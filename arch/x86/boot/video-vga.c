@@ -230,15 +230,15 @@ static int vga_set_mode(struct mode_info *mode)
  */
 static int vga_probe(void)
 {
-	static const char *card_name[] = {
+	static const char *const card_name[] = {
 		"CGA/MDA/HGC", "EGA", "VGA"
 	};
-	static struct mode_info *mode_lists[] = {
+	struct mode_info *mode_lists[] = {
 		cga_modes,
 		ega_modes,
 		vga_modes,
 	};
-	static int mode_count[] = {
+	static const int mode_count[] = {
 		ARRAY_SIZE(cga_modes),
 		ARRAY_SIZE(ega_modes),
 		ARRAY_SIZE(vga_modes),

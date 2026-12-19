@@ -145,7 +145,7 @@ static void display_menu(void)
 	int col;
 
 	nmodes = 0;
-	for (card = video_cards; card < video_cards_end; card++)
+	for_each_video_card(card)
 		nmodes += card->nmodes;
 
 	modes_per_line = 1;
@@ -158,8 +158,12 @@ static void display_menu(void)
 
 	col = 0;
 	ch = '0';
-	for (card = video_cards; card < video_cards_end; card++) {
-		mi = card->modes;
+	for_each_video_card(card) {
+		__unsafe {
+			mi = __unsafe_forge_bidi_indexable(struct mode_info *,
+				card->modes,
+				card->nmodes * sizeof(struct mode_info));
+		}
 		for (i = 0; i < card->nmodes; i++, mi++) {
 			char resbuf[32];
 			int visible = mi->x && mi->y;
@@ -260,14 +264,19 @@ static void restore_screen(void)
 	int ys = boot_params.screen_info.orig_video_lines;
 	int y;
 	addr_t dst = 0;
-	u16 *src = saved.data;
+	u16 *src;
 	struct biosregs ireg;
 
 	if (graphic_mode)
 		return;		/* Can't restore onto a graphic mode */
 
-	if (!src)
+	if (!saved.data)
 		return;		/* No saved screen contents */
+
+	__unsafe {
+		src = __unsafe_forge_bidi_indexable(u16 *, saved.data,
+			saved.x * saved.y * sizeof(u16));
+	}
 
 	/* Restore screen contents */
 
@@ -287,16 +296,18 @@ static void restore_screen(void)
 
 		/* Writes "npad" blank characters to
 		   video_segment:dst and advances dst */
-		asm volatile("pushw %%es ; "
-			     "movw %2,%%es ; "
-			     "shrw %%cx ; "
-			     "jnc 1f ; "
-			     "stosw \n\t"
-			     "1: rep stosl ; "
-			     "popw %%es"
-			     : "+D" (dst), "+c" (npad)
-			     : "bdS" (video_segment),
-			       "a" (0x07200720));
+		__unsafe {
+			asm volatile("pushw %%es ; "
+				     "movw %2,%%es ; "
+				     "shrw %%cx ; "
+				     "jnc 1f ; "
+				     "stosw \n\t"
+				     "1: rep stosl ; "
+				     "popw %%es"
+				     : "+D" (dst), "+c" (npad)
+				     : "bdS" (video_segment),
+				       "a" (0x07200720));
+		}
 	}
 
 	/* Restore cursor position */

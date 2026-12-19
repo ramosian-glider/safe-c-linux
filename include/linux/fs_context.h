@@ -61,13 +61,13 @@ enum fs_value_type {
  * Configuration parameter.
  */
 struct fs_parameter {
-	const char		*key;		/* Parameter name */
+	const char		*__safec_nullable key;	/* Parameter name */
 	enum fs_value_type	type:8;		/* The type of value here */
 	union {
-		char		*string;
-		void		*blob;
-		struct filename	*name;
-		struct file	*file;
+		char		*__safec_nullable string;
+		void		*__safec_nullable blob;
+		struct filename	*__safec_nullable name;
+		struct file	*__safec_nullable file;
 	};
 	size_t	size;
 	int	dirfd;
@@ -75,7 +75,7 @@ struct fs_parameter {
 
 struct p_log {
 	const char *prefix;
-	struct fc_log *log;
+	struct fc_log *__safec_nullable log;
 };
 
 /*
@@ -91,16 +91,20 @@ struct fs_context {
 	const struct fs_context_operations *ops;
 	struct mutex		uapi_mutex;	/* Userspace access mutex */
 	struct file_system_type	*fs_type;
-	void			*fs_private;	/* The filesystem's context */
-	void			*sget_key;
-	struct dentry		*root;		/* The root and superblock */
+	void			*__safec_nullable fs_private;	/* The filesystem's context */
+	void			*__safec_nullable sget_key;
+	struct dentry		*__safec_nullable root;		/* The root and superblock */
 	struct user_namespace	*user_ns;	/* The user namespace for this mount */
+#ifdef CONFIG_NET
 	struct net		*net_ns;	/* The network namespace for this mount */
+#else
+	struct net		*__safec_nullable net_ns;	/* The network namespace for this mount */
+#endif
 	const struct cred	*cred;		/* The mounter's credentials */
 	struct p_log		log;		/* Logging buffer */
-	const char		*source;	/* The source name (eg. dev path) */
-	void			*security;	/* LSM options */
-	void			*s_fs_info;	/* Proposed s_fs_info */
+	const char		*__safec_nullable source;	/* The source name (eg. dev path) */
+	void			*__safec_nullable security;	/* LSM options */
+	void			*__safec_nullable s_fs_info;	/* Proposed s_fs_info */
 	unsigned int		sb_flags;	/* Proposed superblock flags (SB_*) */
 	unsigned int		sb_flags_mask;	/* Superblock flags that were changed */
 	unsigned int		s_iflags;	/* OR'd with sb->s_iflags */
@@ -113,12 +117,12 @@ struct fs_context {
 };
 
 struct fs_context_operations {
-	void (*free)(struct fs_context *fc);
-	int (*dup)(struct fs_context *fc, struct fs_context *src_fc);
-	int (*parse_param)(struct fs_context *fc, struct fs_parameter *param);
-	int (*parse_monolithic)(struct fs_context *fc, void *data);
+	void (*__safec_nullable free)(struct fs_context *fc);
+	int (*__safec_nullable dup)(struct fs_context *fc, struct fs_context *src_fc);
+	int (*__safec_nullable parse_param)(struct fs_context *fc, struct fs_parameter *param);
+	int (*__safec_nullable parse_monolithic)(struct fs_context *fc, void *data);
 	int (*get_tree)(struct fs_context *fc);
-	int (*reconfigure)(struct fs_context *fc);
+	int (*__safec_nullable reconfigure)(struct fs_context *fc);
 };
 
 /*
@@ -135,11 +139,23 @@ extern struct fs_context *fs_context_for_submount(struct file_system_type *fs_ty
 extern struct fs_context *vfs_dup_fs_context(struct fs_context *fc);
 extern int vfs_parse_fs_param(struct fs_context *fc, struct fs_parameter *param);
 extern int vfs_parse_fs_qstr(struct fs_context *fc, const char *key,
-				const struct qstr *value);
+				const struct qstr *__safec_nullable value);
 static inline int vfs_parse_fs_string(struct fs_context *fc, const char *key,
-			       const char *value)
+			       const char *__safec_nullable value)
 {
+#ifdef __SAFE_C__
+	if (!value)
+		return vfs_parse_fs_qstr(fc, key, NULL);
+	{
+		size_t len = strlen(value);
+		const char *__bidi_indexable s = __unsafe_null_terminated_to_indexable(value);
+		struct qstr q = QSTR_LEN((const unsigned char *)s, len);
+
+		return vfs_parse_fs_qstr(fc, key, &q);
+	}
+#else
 	return vfs_parse_fs_qstr(fc, key, value ? &QSTR(value) : NULL);
+#endif
 }
 int vfs_parse_monolithic_sep(struct fs_context *fc, void *data,
 			     char *(*sep)(char **));
@@ -188,12 +204,12 @@ struct fc_log {
 	u8		head;		/* Insertion index in buffer[] */
 	u8		tail;		/* Removal index in buffer[] */
 	u8		need_free;	/* Mask of kfree'able items in buffer[] */
-	struct module	*owner;		/* Owner module for strings that don't then need freeing */
+	struct module	*__safec_nullable owner;		/* Owner module for strings that don't then need freeing */
 	char		*buffer[8];
 };
 
 extern __attribute__((format(printf, 4, 5)))
-void logfc(struct fc_log *log, const char *prefix, char level, const char *fmt, ...);
+void logfc(struct fc_log *__safec_nullable log, const char *__safec_nullable prefix, char level, const char *fmt, ...);
 
 #define __logfc(fc, l, fmt, ...) \
 	logfc((fc)->log.log, NULL, (l), (fmt), ## __VA_ARGS__)

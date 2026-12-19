@@ -27,16 +27,16 @@ struct smp_ops {
 	void (*smp_cpus_done)(unsigned max_cpus);
 
 	void (*stop_other_cpus)(int wait);
-	void (*crash_stop_other_cpus)(void);
+	void (*__safec_nullable crash_stop_other_cpus)(void);
 	void (*smp_send_reschedule)(int cpu);
 
-	void (*cleanup_dead_cpu)(unsigned cpu);
-	void (*poll_sync_state)(void);
+	void (*__safec_nullable cleanup_dead_cpu)(unsigned cpu);
+	void (*__safec_nullable poll_sync_state)(void);
 	int (*kick_ap_alive)(unsigned cpu, struct task_struct *tidle);
 	int (*cpu_disable)(void);
-	void (*cpu_die)(unsigned int cpu);
+	void (*__safec_nullable cpu_die)(unsigned int cpu);
 	void (*play_dead)(void);
-	void (*stop_this_cpu)(void);
+	void (*__safec_nullable stop_this_cpu)(void);
 
 	void (*send_call_func_ipi)(const struct cpumask *mask);
 	void (*send_call_func_single_ipi)(int cpu);
@@ -172,7 +172,16 @@ static inline void wbnoinvd_on_cpus_mask(struct cpumask *cpus)
 
 static inline struct cpumask *cpu_llc_shared_mask(int cpu)
 {
+#ifdef __SAFE_C__
+	struct cpumask *__ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(struct cpumask *,
+					      (unsigned long)cpumask_of(0));
+	}
+	return __ret;
+#else
 	return (struct cpumask *)cpumask_of(0);
+#endif
 }
 
 static inline void __noreturn mwait_play_dead(unsigned int eax_hint) { BUG(); }

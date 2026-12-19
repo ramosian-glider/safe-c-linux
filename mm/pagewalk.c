@@ -10,6 +10,17 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+#define __pw_pt_next(p) ({						\
+	__unsafe {							\
+		(p) = __unsafe_forge_single(__typeof__(*(p)) *,		\
+			(unsigned long)(p) + sizeof(*(p)));		\
+	}								\
+})
+#else
+#define __pw_pt_next(p) ((p)++)
+#endif
+
 /*
  * We want to know the real level where a entry is located ignoring any
  * folding of levels which may be happening. For example if p4d is folded then
@@ -45,7 +56,7 @@ static int walk_pte_range_inner(pte_t *pte, unsigned long addr,
 			/* Non-present before, so for arches that need it. */
 			if (!WARN_ON_ONCE(walk->no_vma))
 				update_mmu_cache(walk->vma, addr, pte);
-		} else {
+		} else if (ops->pte_entry) {
 			err = ops->pte_entry(pte, addr, addr + PAGE_SIZE, walk);
 			if (err)
 				break;
@@ -53,7 +64,7 @@ static int walk_pte_range_inner(pte_t *pte, unsigned long addr,
 		if (addr >= end - PAGE_SIZE)
 			break;
 		addr += PAGE_SIZE;
-		pte++;
+		__pw_pt_next(pte);
 	}
 	return err;
 }
@@ -63,7 +74,7 @@ static int walk_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 {
 	pte_t *pte;
 	int err = 0;
-	spinlock_t *ptl;
+	spinlock_t *__single ptl;
 
 	if (walk->no_vma) {
 		/*
@@ -97,7 +108,7 @@ static int walk_pmd_range(pud_t *pud, unsigned long addr, unsigned long end,
 			  struct mm_walk *walk)
 {
 	pud_t pudval = pudp_get(pud);
-	pmd_t *pmd;
+	pmd_t *__single pmd;
 	unsigned long next;
 	const struct mm_walk_ops *ops = walk->ops;
 	bool has_handler = ops->pte_entry;
@@ -176,7 +187,7 @@ again:
 		if (walk->action == ACTION_AGAIN)
 			goto again;
 
-	} while (pmd++, addr = next, addr != end);
+	} while (__pw_pt_next(pmd), addr = next, addr != end);
 
 	return err;
 }
@@ -184,7 +195,7 @@ again:
 static int walk_pud_range(p4d_t *p4d, unsigned long addr, unsigned long end,
 			  struct mm_walk *walk)
 {
-	pud_t *pud;
+	pud_t *__single pud;
 	unsigned long next;
 	const struct mm_walk_ops *ops = walk->ops;
 	bool has_handler = ops->pmd_entry || ops->pte_entry;
@@ -240,7 +251,7 @@ static int walk_pud_range(p4d_t *p4d, unsigned long addr, unsigned long end,
 
 		if (walk->action == ACTION_AGAIN)
 			goto again;
-	} while (pud++, addr = next, addr != end);
+	} while (__pw_pt_next(pud), addr = next, addr != end);
 
 	return err;
 }
@@ -248,7 +259,7 @@ static int walk_pud_range(p4d_t *p4d, unsigned long addr, unsigned long end,
 static int walk_p4d_range(pgd_t *pgd, unsigned long addr, unsigned long end,
 			  struct mm_walk *walk)
 {
-	p4d_t *p4d;
+	p4d_t *__single p4d;
 	unsigned long next;
 	const struct mm_walk_ops *ops = walk->ops;
 	bool has_handler = ops->pud_entry || ops->pmd_entry || ops->pte_entry;
@@ -278,7 +289,7 @@ static int walk_p4d_range(pgd_t *pgd, unsigned long addr, unsigned long end,
 			err = walk_pud_range(p4d, addr, next, walk);
 		if (err)
 			break;
-	} while (p4d++, addr = next, addr != end);
+	} while (__pw_pt_next(p4d), addr = next, addr != end);
 
 	return err;
 }
@@ -286,7 +297,7 @@ static int walk_p4d_range(pgd_t *pgd, unsigned long addr, unsigned long end,
 static int walk_pgd_range(unsigned long addr, unsigned long end,
 			  struct mm_walk *walk)
 {
-	pgd_t *pgd;
+	pgd_t *__single pgd;
 	unsigned long next;
 	const struct mm_walk_ops *ops = walk->ops;
 	bool has_handler = ops->p4d_entry || ops->pud_entry || ops->pmd_entry ||
@@ -294,10 +305,19 @@ static int walk_pgd_range(unsigned long addr, unsigned long end,
 	bool has_install = ops->install_pte;
 	int err = 0;
 
-	if (walk->pgd)
+	if (walk->pgd) {
+#ifdef __SAFE_C__
+		__unsafe {
+			pgd = __unsafe_forge_single(pgd_t *,
+				(unsigned long)walk->pgd +
+				pgd_index(addr) * sizeof(pgd_t));
+		}
+#else
 		pgd = walk->pgd + pgd_index(addr);
-	else
+#endif
+	} else {
 		pgd = pgd_offset(walk->mm, addr);
+	}
 	do {
 		next = pgd_addr_end(addr, end);
 		if (pgd_none_or_clear_bad(pgd)) {
@@ -319,7 +339,7 @@ static int walk_pgd_range(unsigned long addr, unsigned long end,
 			err = walk_p4d_range(pgd, addr, next, walk);
 		if (err)
 			break;
-	} while (pgd++, addr = next, addr != end);
+	} while (__pw_pt_next(pgd), addr = next, addr != end);
 
 	return err;
 }
@@ -491,12 +511,24 @@ int walk_page_range_mm_unsafe(struct mm_struct *mm, unsigned long start,
 	vma = find_vma(walk.mm, start);
 	do {
 		if (!vma) { /* after the last vma */
+#ifdef __SAFE_C__
+			__unsafe {
+				walk.vma = __unsafe_forge_single(struct vm_area_struct *, 0);
+			}
+#else
 			walk.vma = NULL;
+#endif
 			next = end;
 			if (ops->pte_hole)
 				err = ops->pte_hole(start, next, -1, &walk);
 		} else if (start < vma->vm_start) { /* outside vma */
+#ifdef __SAFE_C__
+			__unsafe {
+				walk.vma = __unsafe_forge_single(struct vm_area_struct *, 0);
+			}
+#else
 			walk.vma = NULL;
+#endif
 			next = min(end, vma->vm_start);
 			if (ops->pte_hole)
 				err = ops->pte_hole(start, next, -1, &walk);
@@ -906,7 +938,7 @@ struct folio *folio_walk_start(struct folio_walk *fw,
 	pud_t *pudp, pud;
 	pmd_t *pmdp, pmd;
 	pte_t *ptep, pte;
-	spinlock_t *ptl;
+	spinlock_t *__single ptl;
 	pgd_t *pgdp;
 	p4d_t *p4dp;
 
@@ -935,7 +967,7 @@ struct folio *folio_walk_start(struct folio_walk *fw,
 
 		entry_size = PUD_SIZE;
 		fw->level = FW_LEVEL_PUD;
-		fw->pudp = pudp;
+		__unsafe { fw->pudp = pudp; }
 		fw->pud = pud;
 
 		if (pud_none(pud)) {
@@ -966,7 +998,7 @@ pmd_table:
 
 		entry_size = PMD_SIZE;
 		fw->level = FW_LEVEL_PMD;
-		fw->pmdp = pmdp;
+		__unsafe { fw->pmdp = pmdp; }
 		fw->pmd = pmd;
 
 		if (pmd_none(pmd)) {
@@ -999,7 +1031,7 @@ pte_table:
 
 	entry_size = PAGE_SIZE;
 	fw->level = FW_LEVEL_PTE;
-	fw->ptep = ptep;
+	__unsafe { fw->ptep = ptep; }
 	fw->pte = pte;
 
 	if (pte_present(pte)) {
@@ -1016,13 +1048,22 @@ pte_table:
 	pte_unmap_unlock(ptep, ptl);
 not_found:
 	vma_pgtable_walk_end(vma);
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct folio *, 0); }
+#else
 	return NULL;
+#endif
 found:
 	if (!zeropage)
 		/* Note: Offset from the mapped page, not the folio start. */
 		fw->page = page + ((addr & (entry_size - 1)) >> PAGE_SHIFT);
-	else
+	else {
+#ifdef __SAFE_C__
+		__unsafe { fw->page = __unsafe_forge_single(struct page *, 0); }
+#else
 		fw->page = NULL;
+#endif
+	}
 	fw->ptl = ptl;
 	return page_folio(page);
 }

@@ -52,14 +52,18 @@ static const char base64_tables[][65] = {
 	INIT_32(0x60, ch_62, ch_63), \
 	[0x80 ... 0xff] = -1 }
 
+#ifndef __SAFE_C__
 __diag_push();
 __diag_ignore(clang, all, "-Wconstant-conversion", "https://github.com/llvm/llvm-project/issues/223923");
+#endif
 static const s8 base64_rev_maps[][256] = {
 	[BASE64_STD] = BASE64_REV_INIT('+', '/'),
 	[BASE64_URLSAFE] = BASE64_REV_INIT('-', '_'),
 	[BASE64_IMAP] = BASE64_REV_INIT('+', ',')
 };
+#ifndef __SAFE_C__
 __diag_pop();
+#endif
 
 #undef BASE64_REV_INIT
 #undef INIT_32
@@ -83,23 +87,41 @@ __diag_pop();
 int base64_encode(const u8 *src, int srclen, char *dst, bool padding, enum base64_variant variant)
 {
 	u32 ac = 0;
+#ifdef __SAFE_C__
+	size_t slen = srclen > 0 ? (size_t)srclen : 0;
+	const u8 *__bidi_indexable s;
+	char *__bidi_indexable dst_start;
+	char *__bidi_indexable cp;
+#else
+	const u8 *s = src;
+	char *dst_start = dst;
 	char *cp = dst;
+#endif
 	const char *base64_table = base64_tables[variant];
 
+#ifdef __SAFE_C__
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(const u8 *, src, slen);
+		dst_start = __unsafe_forge_bidi_indexable(
+			char *, dst, DIV_ROUND_UP(slen, 3) * 4);
+	}
+	cp = dst_start;
+#endif
+
 	while (srclen >= 3) {
-		ac = src[0] << 16 | src[1] << 8 | src[2];
+		ac = s[0] << 16 | s[1] << 8 | s[2];
 		*cp++ = base64_table[ac >> 18];
 		*cp++ = base64_table[(ac >> 12) & 0x3f];
 		*cp++ = base64_table[(ac >> 6) & 0x3f];
 		*cp++ = base64_table[ac & 0x3f];
 
-		src += 3;
+		s += 3;
 		srclen -= 3;
 	}
 
 	switch (srclen) {
 	case 2:
-		ac = src[0] << 16 | src[1] << 8;
+		ac = s[0] << 16 | s[1] << 8;
 		*cp++ = base64_table[ac >> 18];
 		*cp++ = base64_table[(ac >> 12) & 0x3f];
 		*cp++ = base64_table[(ac >> 6) & 0x3f];
@@ -107,7 +129,7 @@ int base64_encode(const u8 *src, int srclen, char *dst, bool padding, enum base6
 			*cp++ = '=';
 		break;
 	case 1:
-		ac = src[0] << 16;
+		ac = s[0] << 16;
 		*cp++ = base64_table[ac >> 18];
 		*cp++ = base64_table[(ac >> 12) & 0x3f];
 		if (padding) {
@@ -116,7 +138,7 @@ int base64_encode(const u8 *src, int srclen, char *dst, bool padding, enum base6
 		}
 		break;
 	}
-	return cp - dst;
+	return cp - dst_start;
 }
 EXPORT_SYMBOL_GPL(base64_encode);
 
@@ -135,11 +157,28 @@ EXPORT_SYMBOL_GPL(base64_encode);
  */
 int base64_decode(const char *src, int srclen, u8 *dst, bool padding, enum base64_variant variant)
 {
-	u8 *bp = dst;
 	s8 input[4];
 	s32 val;
+#ifdef __SAFE_C__
+	size_t slen = srclen > 0 ? (size_t)srclen : 0;
+	u8 *__bidi_indexable dst_start;
+	u8 *__bidi_indexable bp;
+	const u8 *__bidi_indexable s;
+#else
+	u8 *dst_start = dst;
+	u8 *bp = dst;
 	const u8 *s = (const u8 *)src;
+#endif
 	const s8 *base64_rev_tables = base64_rev_maps[variant];
+
+#ifdef __SAFE_C__
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(const u8 *, src, slen);
+		dst_start = __unsafe_forge_bidi_indexable(
+			u8 *, dst, DIV_ROUND_UP(slen, 4) * 3);
+	}
+	bp = dst_start;
+#endif
 
 	while (srclen >= 4) {
 		input[0] = base64_rev_tables[s[0]];
@@ -166,7 +205,7 @@ int base64_decode(const char *src, int srclen, u8 *dst, bool padding, enum base6
 	}
 
 	if (likely(!srclen))
-		return bp - dst;
+		return bp - dst_start;
 	if (padding || srclen == 1)
 		return -1;
 
@@ -183,6 +222,6 @@ int base64_decode(const char *src, int srclen, u8 *dst, bool padding, enum base6
 		*bp++ = val >> 10;
 		*bp++ = val >> 2;
 	}
-	return bp - dst;
+	return bp - dst_start;
 }
 EXPORT_SYMBOL_GPL(base64_decode);

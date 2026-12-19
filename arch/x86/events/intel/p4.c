@@ -704,7 +704,7 @@ static u64 p4_general_events[PERF_COUNT_HW_MAX] = {
 	p4_config_pack_cccr(P4_CCCR_EDGE | P4_CCCR_COMPARE),
 };
 
-static struct p4_event_bind *p4_config_get_bind(u64 config)
+static struct p4_event_bind *__safec_nullable p4_config_get_bind(u64 config)
 {
 	unsigned int evnt = p4_config_unpack_event(config);
 	struct p4_event_bind *bind = NULL;
@@ -723,6 +723,8 @@ static u64 p4_pmu_event_map(int hw_event)
 
 	config = p4_general_events[hw_event];
 	bind = p4_config_get_bind(config);
+	if (!bind)
+		return 0;
 	esel = P4_OPCODE_ESEL(bind->opcode);
 	config |= p4_config_pack_cccr(P4_CCCR_ESEL(esel));
 
@@ -922,8 +924,12 @@ static void p4_pmu_disable_all(void)
 	int idx;
 
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct perf_event *event = cpuc->events[idx];
+		struct perf_event *event;
+
 		if (!test_bit(idx, cpuc->active_mask))
+			continue;
+		event = cpuc->events[idx];
+		if (!event)
 			continue;
 		p4_pmu_disable_event(event);
 	}
@@ -1001,8 +1007,12 @@ static void p4_pmu_enable_all(int added)
 	int idx;
 
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct perf_event *event = cpuc->events[idx];
+		struct perf_event *event;
+
 		if (!test_bit(idx, cpuc->active_mask))
+			continue;
+		event = cpuc->events[idx];
+		if (!event)
 			continue;
 		__p4_pmu_enable_event(event);
 	}
@@ -1053,6 +1063,8 @@ static int p4_pmu_handle_irq(struct pt_regs *regs)
 		}
 
 		event = cpuc->events[idx];
+		if (!event)
+			continue;
 		hwc = &event->hw;
 
 		WARN_ON_ONCE(hwc->idx != idx);
@@ -1238,7 +1250,7 @@ static int p4_next_cntr(int thread, unsigned long *used_mask,
 	return -1;
 }
 
-static int p4_pmu_schedule_events(struct cpu_hw_events *cpuc, int n, int *assign)
+static int p4_pmu_schedule_events(struct cpu_hw_events *cpuc, int n, int *__safec_counted_by_or_null(n) __safec_nullable assign)
 {
 	unsigned long used_mask[BITS_TO_LONGS(X86_PMC_IDX_MAX)];
 	unsigned long escr_mask[BITS_TO_LONGS(P4_ESCR_MSR_TABLE_SIZE)];
@@ -1269,6 +1281,8 @@ again:
 			goto done;
 
 		bind = p4_config_get_bind(hwc->config);
+		if (!bind)
+			goto done;
 		escr_idx = p4_get_escr_idx(bind->escr_msr[thread]);
 		if (unlikely(escr_idx == -1))
 			goto done;

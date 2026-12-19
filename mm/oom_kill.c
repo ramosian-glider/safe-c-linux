@@ -144,7 +144,7 @@ struct task_struct *find_lock_task_mm(struct task_struct *p)
 		task_unlock(t);
 	}
 
-	return NULL;
+	return 0;
 }
 
 /*
@@ -198,6 +198,7 @@ static bool should_dump_unreclaim_slab(void)
  */
 long oom_badness(struct task_struct *p, unsigned long totalpages)
 {
+	struct mm_struct *mm;
 	long points;
 	long adj;
 
@@ -208,6 +209,8 @@ long oom_badness(struct task_struct *p, unsigned long totalpages)
 	if (!p)
 		return LONG_MIN;
 
+	mm = __safec_require_mm(p->mm);
+
 	/*
 	 * Do not even consider tasks which are explicitly marked oom
 	 * unkillable or have been already oom reaped or the are in
@@ -215,7 +218,7 @@ long oom_badness(struct task_struct *p, unsigned long totalpages)
 	 */
 	adj = (long)p->signal->oom_score_adj;
 	if (adj == OOM_SCORE_ADJ_MIN ||
-			mm_flags_test(MMF_OOM_SKIP, p->mm) ||
+			mm_flags_test(MMF_OOM_SKIP, mm) ||
 			in_vfork(p)) {
 		task_unlock(p);
 		return LONG_MIN;
@@ -225,8 +228,8 @@ long oom_badness(struct task_struct *p, unsigned long totalpages)
 	 * The baseline for the badness score is the proportion of RAM that each
 	 * task's rss, pagetable and swap space use.
 	 */
-	points = get_mm_rss_sum(p->mm) + get_mm_counter_sum(p->mm, MM_SWAPENTS) +
-		mm_pgtables_bytes(p->mm) / PAGE_SIZE;
+	points = get_mm_rss_sum(mm) + get_mm_counter_sum(mm, MM_SWAPENTS) +
+		mm_pgtables_bytes(mm) / PAGE_SIZE;
 	task_unlock(p);
 
 	/* Normalize to oom_score_adj units */
@@ -296,9 +299,27 @@ static enum oom_constraint constrained_alloc(struct oom_control *oc)
 	return CONSTRAINT_NONE;
 }
 
-static int oom_evaluate_task(struct task_struct *task, void *arg)
+#ifdef __SAFE_C__
+static inline const char *__null_terminated __oom_panic_scope(void)
 {
-	struct oom_control *oc = arg;
+	if (sysctl_panic_on_oom == 2)
+		return "compulsory";
+	return "system-wide";
+}
+
+static inline const char *__null_terminated __oom_kill_msg(struct oom_control *oc)
+{
+	if (!is_memcg_oom(oc))
+		return "Out of memory";
+	return "Memory cgroup out of memory";
+}
+#else
+#define __oom_panic_scope() (sysctl_panic_on_oom == 2 ? "compulsory" : "system-wide")
+#define __oom_kill_msg(oc) (!is_memcg_oom(oc) ? "Out of memory" : "Memory cgroup out of memory")
+#endif
+
+static int __oom_evaluate_task(struct task_struct *task, struct oom_control *oc)
+{
 	long points;
 
 	if (oom_unkillable_task(task))
@@ -315,7 +336,9 @@ static int oom_evaluate_task(struct task_struct *task, void *arg)
 	 * any memory is quite low.
 	 */
 	if (!is_sysrq_oom(oc) && tsk_is_oom_victim(task)) {
-		if (mm_flags_test(MMF_OOM_SKIP, task->signal->oom_mm))
+		struct mm_struct *__safec_nullable oom_mm = task->signal->oom_mm;
+
+		if (oom_mm && mm_flags_test(MMF_OOM_SKIP, oom_mm))
 			goto next;
 		goto abort;
 	}
@@ -344,8 +367,20 @@ next:
 abort:
 	if (oc->chosen)
 		put_task_struct(oc->chosen);
-	oc->chosen = (void *)-1UL;
+	__unsafe { oc->chosen = __unsafe_forge_single(struct task_struct *, (void *)-1UL); }
 	return 1;
+}
+
+static int oom_evaluate_task(struct task_struct *task, void *arg)
+{
+#ifdef __SAFE_C__
+	struct oom_control *__single oc;
+
+	__unsafe { oc = __unsafe_forge_single(struct oom_control *, arg); }
+	return __oom_evaluate_task(task, oc);
+#else
+	return __oom_evaluate_task(task, arg);
+#endif
 }
 
 /*
@@ -357,21 +392,20 @@ static void select_bad_process(struct oom_control *oc)
 	oc->chosen_points = LONG_MIN;
 
 	if (is_memcg_oom(oc))
-		mem_cgroup_scan_tasks(oc->memcg, oom_evaluate_task, oc);
+		__unsafe { mem_cgroup_scan_tasks(oc->memcg, oom_evaluate_task, oc); }
 	else {
 		struct task_struct *p;
 
 		rcu_read_lock();
 		for_each_process(p)
-			if (oom_evaluate_task(p, oc))
+			if (__oom_evaluate_task(p, oc))
 				break;
 		rcu_read_unlock();
 	}
 }
 
-static int dump_task(struct task_struct *p, void *arg)
+static int __dump_task(struct task_struct *p, struct oom_control *oc)
 {
-	struct oom_control *oc = arg;
 	struct task_struct *task;
 
 	if (oom_unkillable_task(p))
@@ -390,16 +424,30 @@ static int dump_task(struct task_struct *p, void *arg)
 		return 0;
 	}
 
-	pr_info("[%7d] %5d %5d %8lu %8lu %8lu %8lu %9lu %8ld %8lu         %5hd %s\n",
-		task->pid, from_kuid(&init_user_ns, task_uid(task)),
-		task->tgid, task->mm->total_vm, get_mm_rss_sum(task->mm),
-		get_mm_counter_sum(task->mm, MM_ANONPAGES), get_mm_counter_sum(task->mm, MM_FILEPAGES),
-		get_mm_counter_sum(task->mm, MM_SHMEMPAGES), mm_pgtables_bytes(task->mm),
-		get_mm_counter_sum(task->mm, MM_SWAPENTS),
-		task->signal->oom_score_adj, task->comm);
+	__unsafe {
+		pr_info("[%7d] %5d %5d %8lu %8lu %8lu %8lu %9lu %8ld %8lu         %5hd %s\n",
+			task->pid, from_kuid(&init_user_ns, task_uid(task)),
+			task->tgid, task->mm->total_vm, get_mm_rss_sum(task->mm),
+			get_mm_counter_sum(task->mm, MM_ANONPAGES), get_mm_counter_sum(task->mm, MM_FILEPAGES),
+			get_mm_counter_sum(task->mm, MM_SHMEMPAGES), mm_pgtables_bytes(task->mm),
+			get_mm_counter_sum(task->mm, MM_SWAPENTS),
+			task->signal->oom_score_adj, task->comm);
+	}
 	task_unlock(task);
 
 	return 0;
+}
+
+static int dump_task(struct task_struct *p, void *arg)
+{
+#ifdef __SAFE_C__
+	struct oom_control *__single oc;
+
+	__unsafe { oc = __unsafe_forge_single(struct oom_control *, arg); }
+	return __dump_task(p, oc);
+#else
+	return __dump_task(p, arg);
+#endif
 }
 
 /**
@@ -418,7 +466,7 @@ static void dump_tasks(struct oom_control *oc)
 	pr_info("[  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name\n");
 
 	if (is_memcg_oom(oc))
-		mem_cgroup_scan_tasks(oc->memcg, dump_task, oc);
+		__unsafe { mem_cgroup_scan_tasks(oc->memcg, dump_task, oc); }
 	else {
 		struct task_struct *p;
 		int i = 0;
@@ -428,7 +476,7 @@ static void dump_tasks(struct oom_control *oc)
 			/* Avoid potential softlockup warning */
 			if ((++i & 1023) == 0)
 				touch_softlockup_watchdog();
-			dump_task(p, oc);
+			__dump_task(p, oc);
 		}
 		rcu_read_unlock();
 	}
@@ -442,15 +490,19 @@ static void dump_oom_victim(struct oom_control *oc, struct task_struct *victim)
 			nodemask_pr_args(oc->nodemask));
 	cpuset_print_current_mems_allowed();
 	mem_cgroup_print_oom_context(oc->memcg, victim);
-	pr_cont(",task=%s,pid=%d,uid=%d\n", victim->comm, victim->pid,
-		from_kuid(&init_user_ns, task_uid(victim)));
+	__unsafe {
+		pr_cont(",task=%s,pid=%d,uid=%d\n", victim->comm, victim->pid,
+			from_kuid(&init_user_ns, task_uid(victim)));
+	}
 }
 
 static void dump_header(struct oom_control *oc)
 {
-	pr_warn("%s invoked oom-killer: gfp_mask=%#x(%pGg), order=%d, oom_score_adj=%d\n",
-		current->comm, oc->gfp_mask, &oc->gfp_mask, oc->order,
-			current->signal->oom_score_adj);
+	__unsafe {
+		pr_warn("%s invoked oom-killer: gfp_mask=%#x(%pGg), order=%d, oom_score_adj=%d\n",
+			current->comm, oc->gfp_mask, &oc->gfp_mask, oc->order,
+				current->signal->oom_score_adj);
+	}
 	if (!IS_ENABLED(CONFIG_COMPACTION) && oc->order)
 		pr_warn("COMPACTION is disabled!!!\n");
 
@@ -498,13 +550,16 @@ bool process_shares_mm(const struct task_struct *p, const struct mm_struct *mm)
  * OOM Reaper kernel thread which tries to reap the memory used by the OOM
  * victim (if that is possible) to help the OOM killer to move on.
  */
-static struct task_struct *oom_reaper_th;
+static struct task_struct *__safec_nullable oom_reaper_th;
 static DECLARE_WAIT_QUEUE_HEAD(oom_reaper_wait);
-static struct task_struct *oom_reaper_list;
+static struct task_struct *__safec_nullable oom_reaper_list;
 static DEFINE_SPINLOCK(oom_reaper_lock);
 
 static bool __oom_reap_task_mm(struct mm_struct *mm)
 {
+#ifdef __SAFE_C__
+	void *__single entry;
+#endif
 	struct vm_area_struct *vma;
 	bool ret = true;
 	MA_STATE(mas, &mm->mm_mt, ULONG_MAX, ULONG_MAX);
@@ -523,7 +578,12 @@ static bool __oom_reap_task_mm(struct mm_struct *mm)
 	 * Reduce those races by reaping the oom victim from the other end
 	 * of the address space.
 	 */
+#ifdef __SAFE_C__
+	while ((entry = mas_find_rev(&mas, 0)) != NULL) {
+		__unsafe { vma = __unsafe_forge_single(struct vm_area_struct *, entry); }
+#else
 	mas_for_each_rev(&mas, vma, 0) {
+#endif
 		if (vma->vm_flags & (VM_HUGETLB|VM_PFNMAP))
 			continue;
 
@@ -579,11 +639,13 @@ static bool oom_reap_task_mm(struct task_struct *tsk, struct mm_struct *mm)
 	if (!ret)
 		goto out_finish;
 
-	pr_info("oom_reaper: reaped process %d (%s), now anon-rss:%lukB, file-rss:%lukB, shmem-rss:%lukB\n",
+	__unsafe {
+		pr_info("oom_reaper: reaped process %d (%s), now anon-rss:%lukB, file-rss:%lukB, shmem-rss:%lukB\n",
 			task_pid_nr(tsk), tsk->comm,
 			K(get_mm_counter_sum(mm, MM_ANONPAGES)),
 			K(get_mm_counter_sum(mm, MM_FILEPAGES)),
 			K(get_mm_counter_sum(mm, MM_SHMEMPAGES)));
+	}
 out_finish:
 	trace_finish_task_reaping(tsk->pid);
 out_unlock:
@@ -596,7 +658,10 @@ out_unlock:
 static void oom_reap_task(struct task_struct *tsk)
 {
 	int attempts = 0;
-	struct mm_struct *mm = tsk->signal->oom_mm;
+	struct mm_struct *__safec_nullable mm = tsk->signal->oom_mm;
+
+	if (!mm)
+		goto done_no_mm;
 
 	/* Retry the mmap_read_trylock(mm) a few times */
 	while (attempts++ < MAX_OOM_REAP_RETRIES && !oom_reap_task_mm(tsk, mm))
@@ -606,20 +671,26 @@ static void oom_reap_task(struct task_struct *tsk)
 	    mm_flags_test(MMF_OOM_SKIP, mm))
 		goto done;
 
-	pr_info("oom_reaper: unable to reap pid:%d (%s)\n",
-		task_pid_nr(tsk), tsk->comm);
+	__unsafe {
+		pr_info("oom_reaper: unable to reap pid:%d (%s)\n",
+			task_pid_nr(tsk), tsk->comm);
+	}
 	sched_show_task(tsk);
 	debug_show_all_locks();
 
 done:
-	tsk->oom_reaper_list = NULL;
+	tsk->oom_reaper_list = 0;
 
 	/*
 	 * Hide this mm from OOM killer because it has been either reaped or
 	 * somebody can't call mmap_write_unlock(mm).
 	 */
 	mm_flags_set(MMF_OOM_SKIP, mm);
+	goto out_put;
 
+done_no_mm:
+	tsk->oom_reaper_list = 0;
+out_put:
 	/* Drop a reference taken by queue_oom_reaper */
 	put_task_struct(tsk);
 }
@@ -629,12 +700,14 @@ static int oom_reaper(void *unused)
 	set_freezable();
 
 	while (true) {
-		struct task_struct *tsk = NULL;
+		struct task_struct *__safec_nullable tsk = 0;
+		struct task_struct *__safec_nullable next;
 
-		wait_event_freezable(oom_reaper_wait, oom_reaper_list != NULL);
+		wait_event_freezable(oom_reaper_wait, (bool)oom_reaper_list);
 		spin_lock_irq(&oom_reaper_lock);
-		if (oom_reaper_list != NULL) {
-			tsk = oom_reaper_list;
+		next = oom_reaper_list;
+		if (next) {
+			tsk = next;
 			oom_reaper_list = tsk->oom_reaper_list;
 		}
 		spin_unlock_irq(&oom_reaper_lock);
@@ -650,11 +723,11 @@ static void wake_oom_reaper(struct timer_list *timer)
 {
 	struct task_struct *tsk = container_of(timer, struct task_struct,
 			oom_reaper_timer);
-	struct mm_struct *mm = tsk->signal->oom_mm;
+	struct mm_struct *__safec_nullable mm = tsk->signal->oom_mm;
 	unsigned long flags;
 
 	/* The victim managed to terminate on its own - see exit_mmap */
-	if (mm_flags_test(MMF_OOM_SKIP, mm)) {
+	if (mm && mm_flags_test(MMF_OOM_SKIP, mm)) {
 		put_task_struct(tsk);
 		return;
 	}
@@ -678,12 +751,14 @@ static void wake_oom_reaper(struct timer_list *timer)
 #define OOM_REAPER_DELAY (2*HZ)
 static void queue_oom_reaper(struct task_struct *tsk)
 {
+	struct mm_struct *__safec_nullable mm = tsk->signal->oom_mm;
+
 	/* mm is already queued? */
-	if (mm_flags_test_and_set(MMF_OOM_REAP_QUEUED, tsk->signal->oom_mm))
+	if (!mm || mm_flags_test_and_set(MMF_OOM_REAP_QUEUED, mm))
 		return;
 
 	get_task_struct(tsk);
-	timer_setup(&tsk->oom_reaper_timer, wake_oom_reaper, 0);
+	__unsafe { timer_setup(&tsk->oom_reaper_timer, wake_oom_reaper, 0); }
 	tsk->oom_reaper_timer.expires = jiffies + OOM_REAPER_DELAY;
 	add_timer(&tsk->oom_reaper_timer);
 }
@@ -744,7 +819,7 @@ static inline void queue_oom_reaper(struct task_struct *tsk)
 static void mark_oom_victim(struct task_struct *tsk)
 {
 	const struct cred *cred;
-	struct mm_struct *mm = tsk->mm;
+	struct mm_struct *__safec_nullable mm = tsk->mm;
 
 	WARN_ON(oom_killer_disabled);
 	/* OOM killer might race with memcg OOM */
@@ -752,8 +827,8 @@ static void mark_oom_victim(struct task_struct *tsk)
 		return;
 
 	/* oom_mm is bound to the signal struct life time. */
-	if (!cmpxchg(&tsk->signal->oom_mm, NULL, mm))
-		mmgrab(tsk->signal->oom_mm);
+	if (mm && !cmpxchg(&tsk->signal->oom_mm, NULL, mm))
+		mmgrab(mm);
 
 	/*
 	 * Make sure that the process is woken up from uninterruptible sleep
@@ -910,8 +985,10 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 
 	p = find_lock_task_mm(victim);
 	if (!p) {
-		pr_info("%s: OOM victim %d (%s) is already exiting. Skip killing the task\n",
-			message, task_pid_nr(victim), victim->comm);
+		__unsafe {
+			pr_info("%s: OOM victim %d (%s) is already exiting. Skip killing the task\n",
+				message, task_pid_nr(victim), victim->comm);
+		}
 		put_task_struct(victim);
 		return;
 	} else if (victim != p) {
@@ -921,7 +998,7 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 	}
 
 	/* Get a reference to safely compare mm after task_unlock(victim) */
-	mm = victim->mm;
+	mm = __safec_require_mm(victim->mm);
 	mmgrab(mm);
 
 	/* Raise event before sending signal: task reaper must see this */
@@ -933,15 +1010,21 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 	 * in order to prevent the OOM victim from depleting the memory
 	 * reserves from the user space under its control.
 	 */
-	do_send_sig_info(SIGKILL, SEND_SIG_PRIV, victim, PIDTYPE_TGID);
+	__unsafe {
+		do_send_sig_info(SIGKILL,
+				 __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
+				 victim, PIDTYPE_TGID);
+	}
 	mark_oom_victim(victim);
-	pr_err("%s: Killed process %d (%s) total-vm:%lukB, anon-rss:%lukB, file-rss:%lukB, shmem-rss:%lukB, UID:%u pgtables:%lukB oom_score_adj:%d\n",
-		message, task_pid_nr(victim), victim->comm, K(mm->total_vm),
-		K(get_mm_counter_sum(mm, MM_ANONPAGES)),
-		K(get_mm_counter_sum(mm, MM_FILEPAGES)),
-		K(get_mm_counter_sum(mm, MM_SHMEMPAGES)),
-		from_kuid(&init_user_ns, task_uid(victim)),
-		mm_pgtables_bytes(mm) >> 10, victim->signal->oom_score_adj);
+	__unsafe {
+		pr_err("%s: Killed process %d (%s) total-vm:%lukB, anon-rss:%lukB, file-rss:%lukB, shmem-rss:%lukB, UID:%u pgtables:%lukB oom_score_adj:%d\n",
+			message, task_pid_nr(victim), victim->comm, K(mm->total_vm),
+			K(get_mm_counter_sum(mm, MM_ANONPAGES)),
+			K(get_mm_counter_sum(mm, MM_FILEPAGES)),
+			K(get_mm_counter_sum(mm, MM_SHMEMPAGES)),
+			from_kuid(&init_user_ns, task_uid(victim)),
+			mm_pgtables_bytes(mm) >> 10, victim->signal->oom_score_adj);
+	}
 	task_unlock(victim);
 
 	/*
@@ -962,9 +1045,11 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 		if (is_global_init(p)) {
 			can_oom_reap = false;
 			mm_flags_set(MMF_OOM_SKIP, mm);
-			pr_info("oom killer %d (%s) has mm pinned by %d (%s)\n",
-					task_pid_nr(victim), victim->comm,
-					task_pid_nr(p), p->comm);
+			__unsafe {
+				pr_info("oom killer %d (%s) has mm pinned by %d (%s)\n",
+						task_pid_nr(victim), victim->comm,
+						task_pid_nr(p), p->comm);
+			}
 			continue;
 		}
 		/*
@@ -973,7 +1058,11 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 		 */
 		if (unlikely(p->flags & PF_KTHREAD))
 			continue;
-		do_send_sig_info(SIGKILL, SEND_SIG_PRIV, p, PIDTYPE_TGID);
+		__unsafe {
+			do_send_sig_info(SIGKILL,
+					 __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
+					 p, PIDTYPE_TGID);
+		}
 	}
 	rcu_read_unlock();
 
@@ -993,7 +1082,10 @@ static int oom_kill_memcg_member(struct task_struct *task, void *message)
 	if (task->signal->oom_score_adj != OOM_SCORE_ADJ_MIN &&
 	    !is_global_init(task)) {
 		get_task_struct(task);
-		__oom_kill_process(task, message);
+		__unsafe {
+			__oom_kill_process(task,
+				__unsafe_forge_null_terminated(const char *, message));
+		}
 	}
 	return 0;
 }
@@ -1002,6 +1094,7 @@ static void oom_kill_process(struct oom_control *oc, const char *message)
 {
 	struct task_struct *victim = oc->chosen;
 	struct mem_cgroup *oom_group;
+	__unsafe
 	static DEFINE_RATELIMIT_STATE(oom_rs, DEFAULT_RATELIMIT_INTERVAL,
 					      DEFAULT_RATELIMIT_BURST);
 
@@ -1040,8 +1133,10 @@ static void oom_kill_process(struct oom_control *oc, const char *message)
 	if (oom_group) {
 		memcg_memory_event(oom_group, MEMCG_OOM_GROUP_KILL);
 		mem_cgroup_print_oom_group(oom_group);
-		mem_cgroup_scan_tasks(oom_group, oom_kill_memcg_member,
-				      (void *)message);
+		__unsafe {
+			mem_cgroup_scan_tasks(oom_group, oom_kill_memcg_member,
+					      (void *)message);
+		}
 		mem_cgroup_put(oom_group);
 	}
 }
@@ -1067,7 +1162,7 @@ static void check_panic_on_oom(struct oom_control *oc)
 		return;
 	dump_header(oc);
 	panic("Out of memory: %s panic_on_oom is enabled\n",
-		sysctl_panic_on_oom == 2 ? "compulsory" : "system-wide");
+		__oom_panic_scope());
 }
 
 static BLOCKING_NOTIFIER_HEAD(oom_notify_list);
@@ -1158,9 +1253,12 @@ bool out_of_memory(struct oom_control *oc)
 		if (!is_sysrq_oom(oc) && !is_memcg_oom(oc))
 			panic("System is deadlocked on memory\n");
 	}
-	if (oc->chosen && oc->chosen != (void *)-1UL)
-		oom_kill_process(oc, !is_memcg_oom(oc) ? "Out of memory" :
-				 "Memory cgroup out of memory");
+	if (oc->chosen) {
+		bool not_aborted;
+		__unsafe { not_aborted = oc->chosen != (void *)-1UL; }
+		if (not_aborted)
+			oom_kill_process(oc, __oom_kill_msg(oc));
+	}
 	return !!oc->chosen;
 }
 
@@ -1172,6 +1270,7 @@ bool out_of_memory(struct oom_control *oc)
  */
 void pagefault_out_of_memory(void)
 {
+	__unsafe
 	static DEFINE_RATELIMIT_STATE(pfoom_rs, DEFAULT_RATELIMIT_INTERVAL,
 				      DEFAULT_RATELIMIT_BURST);
 
@@ -1212,7 +1311,7 @@ SYSCALL_DEFINE2(process_mrelease, int, pidfd, unsigned int, flags)
 		goto put_task;
 	}
 
-	mm = p->mm;
+	mm = __safec_require_mm(p->mm);
 	mmgrab(mm);
 
 	if (task_will_free_mem(p))

@@ -15,8 +15,16 @@
 
 static int is_ignored(int sig)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return sigismember(&current->blocked, sig) ||
+		       current->sighand->action[sig-1].sa.sa_handler ==
+		       __unsafe_forge_single(__sighandler_t, 1);
+	}
+#else
 	return (sigismember(&current->blocked, sig) ||
 		current->sighand->action[sig-1].sa.sa_handler == SIG_IGN);
+#endif
 }
 
 /**
@@ -53,7 +61,12 @@ int __tty_check_change(struct tty_struct *tty, int sig)
 		} else if (is_current_pgrp_orphaned())
 			ret = -EIO;
 		else {
+#ifdef __SAFE_C__
+			if (pgrp)
+				kill_pgrp(pgrp, sig, 1);
+#else
 			kill_pgrp(pgrp, sig, 1);
+#endif
 			set_thread_flag(TIF_SIGPENDING);
 			ret = -ERESTARTSYS;
 		}
@@ -75,7 +88,7 @@ EXPORT_SYMBOL(tty_check_change);
 void proc_clear_tty(struct task_struct *p)
 {
 	unsigned long flags;
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 
 	spin_lock_irqsave(&p->sighand->siglock, flags);
 	tty = p->signal->tty;
@@ -106,13 +119,26 @@ static void __proc_set_tty(struct tty_struct *tty)
 	 */
 	put_pid(tty->ctrl.session);
 	put_pid(tty->ctrl.pgrp);
-	tty->ctrl.pgrp = get_pid(task_pgrp(current));
-	tty->ctrl.session = get_pid(task_session(current));
+	__unsafe {
+		tty->ctrl.pgrp = get_pid(task_pgrp(current));
+		tty->ctrl.session = get_pid(task_session(current));
+	}
 	spin_unlock_irqrestore(&tty->ctrl.lock, flags);
-	if (current->signal->tty) {
-		tty_debug(tty, "current tty %s not NULL!!\n",
-			  current->signal->tty->name);
-		tty_kref_put(current->signal->tty);
+	{
+		struct tty_struct *__safec_nullable old_tty = current->signal->tty;
+
+		if (old_tty) {
+#ifdef __SAFE_C__
+			__unsafe {
+				tty_debug(tty, "current tty %s not NULL!!\n",
+					  __unsafe_null_terminated_from_indexable(old_tty->name));
+			}
+#else
+			tty_debug(tty, "current tty %s not NULL!!\n",
+				  old_tty->name);
+#endif
+			tty_kref_put(old_tty);
+		}
 	}
 	put_pid(current->signal->tty_old_pgrp);
 	current->signal->tty = tty_kref_get(tty);
@@ -157,13 +183,13 @@ void tty_open_proc_set_tty(struct file *filp, struct tty_struct *tty)
 	read_unlock(&tasklist_lock);
 }
 
-struct tty_struct *get_current_tty(void)
+struct tty_struct *__safec_nullable get_current_tty(void)
 {
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 	unsigned long flags;
 
 	spin_lock_irqsave(&current->sighand->siglock, flags);
-	tty = tty_kref_get(current->signal->tty);
+	tty = tty_kref_get_nullable(current->signal->tty);
 	spin_unlock_irqrestore(&current->sighand->siglock, flags);
 	return tty;
 }
@@ -215,14 +241,24 @@ int tty_signal_session_leader(struct tty_struct *tty, int exit_session)
 				spin_unlock_irq(&p->sighand->siglock);
 				continue;
 			}
+#ifdef __SAFE_C__
+			__unsafe {
+				send_signal_locked(SIGHUP,
+					__unsafe_forge_single(struct kernel_siginfo *, 1),
+					p, PIDTYPE_TGID);
+				send_signal_locked(SIGCONT,
+					__unsafe_forge_single(struct kernel_siginfo *, 1),
+					p, PIDTYPE_TGID);
+			}
+#else
 			send_signal_locked(SIGHUP, SEND_SIG_PRIV, p, PIDTYPE_TGID);
 			send_signal_locked(SIGCONT, SEND_SIG_PRIV, p, PIDTYPE_TGID);
+#endif
 			put_pid(p->signal->tty_old_pgrp);  /* A noop */
 			spin_lock(&tty->ctrl.lock);
 			tty_pgrp = get_pid(tty->ctrl.pgrp);
 			if (tty->ctrl.pgrp)
-				p->signal->tty_old_pgrp =
-					get_pid(tty->ctrl.pgrp);
+				__unsafe { p->signal->tty_old_pgrp = get_pid(tty->ctrl.pgrp); }
 			spin_unlock(&tty->ctrl.lock);
 			spin_unlock_irq(&p->sighand->siglock);
 		} while_each_pid_task(tty->ctrl.session, PIDTYPE_SID, p);
@@ -264,7 +300,7 @@ int tty_signal_session_leader(struct tty_struct *tty, int exit_session)
  */
 void disassociate_ctty(int on_exit)
 {
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 
 	if (!current->signal->leader)
 		return;
@@ -308,8 +344,10 @@ void disassociate_ctty(int on_exit)
 		spin_lock_irqsave(&tty->ctrl.lock, flags);
 		put_pid(tty->ctrl.session);
 		put_pid(tty->ctrl.pgrp);
-		tty->ctrl.session = NULL;
-		tty->ctrl.pgrp = NULL;
+		__unsafe {
+			tty->ctrl.session = NULL;
+			tty->ctrl.pgrp = NULL;
+		}
 		spin_unlock_irqrestore(&tty->ctrl.lock, flags);
 		tty_unlock(tty);
 		tty_kref_put(tty);
@@ -427,7 +465,7 @@ struct pid *tty_get_pgrp(struct tty_struct *tty)
 	pgrp = get_pid(tty->ctrl.pgrp);
 	spin_unlock_irqrestore(&tty->ctrl.lock, flags);
 
-	return pgrp;
+	__unsafe { return __unsafe_forge_single(struct pid *, pgrp); }
 }
 EXPORT_SYMBOL_GPL(tty_get_pgrp);
 
@@ -438,16 +476,23 @@ EXPORT_SYMBOL_GPL(tty_get_pgrp);
  *
  * The caller must hold rcu lock or the tasklist lock.
  */
-static struct pid *session_of_pgrp(struct pid *pgrp)
+static struct pid *__safec_nullable session_of_pgrp(struct pid *pgrp)
 {
-	struct task_struct *p;
-	struct pid *sid = NULL;
+	struct task_struct *__safec_nullable p;
+	struct pid *__safec_nullable sid = NULL;
 
 	p = pid_task(pgrp, PIDTYPE_PGID);
+#ifdef __SAFE_C__
+	if (!p)
+		p = pid_task(pgrp, PIDTYPE_PID);
+	if (p)
+		sid = task_session(p);
+#else
 	if (p == NULL)
 		p = pid_task(pgrp, PIDTYPE_PID);
 	if (p != NULL)
 		sid = task_session(p);
+#endif
 
 	return sid;
 }
@@ -520,7 +565,7 @@ static int tiocspgrp(struct tty_struct *tty, struct tty_struct *real_tty, pid_t 
 		return -EPERM;
 
 	put_pid(real_tty->ctrl.pgrp);
-	real_tty->ctrl.pgrp = get_pid(pgrp);
+	__unsafe { real_tty->ctrl.pgrp = get_pid(pgrp); }
 
 	return 0;
 }
@@ -561,7 +606,13 @@ static int tiocgsid(struct tty_struct *tty, struct tty_struct *real_tty, pid_t _
 long tty_jobctrl_ioctl(struct tty_struct *tty, struct tty_struct *real_tty,
 		       struct file *file, unsigned int cmd, unsigned long arg)
 {
+#ifdef __SAFE_C__
+	void __user *__single p;
+
+	__unsafe { p = __unsafe_forge_single(void __user *, arg); }
+#else
 	void __user *p = (void __user *)arg;
+#endif
 
 	switch (cmd) {
 	case TIOCNOTTY:
@@ -572,11 +623,11 @@ long tty_jobctrl_ioctl(struct tty_struct *tty, struct tty_struct *real_tty,
 	case TIOCSCTTY:
 		return tiocsctty(real_tty, file, arg);
 	case TIOCGPGRP:
-		return tiocgpgrp(tty, real_tty, p);
+		__unsafe { return tiocgpgrp(tty, real_tty, p); }
 	case TIOCSPGRP:
-		return tiocspgrp(tty, real_tty, p);
+		__unsafe { return tiocspgrp(tty, real_tty, p); }
 	case TIOCGSID:
-		return tiocgsid(tty, real_tty, p);
+		__unsafe { return tiocgsid(tty, real_tty, p); }
 	}
 	return -ENOIOCTLCMD;
 }

@@ -26,14 +26,27 @@ struct bus_dma_region {
 static inline dma_addr_t translate_phys_to_dma(struct device *dev,
 		phys_addr_t paddr)
 {
-	const struct bus_dma_region *m;
+	const struct bus_dma_region *__safec_nullable m;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		for (m = dev->dma_range_map; m && m->size;
+		     m = __unsafe_forge_single(const struct bus_dma_region *,
+					       (unsigned long)m + sizeof(*m))) {
+			u64 offset = paddr - m->cpu_start;
+
+			if (paddr >= m->cpu_start && offset < m->size)
+				return m->dma_start + offset;
+		}
+	}
+#else
 	for (m = dev->dma_range_map; m->size; m++) {
 		u64 offset = paddr - m->cpu_start;
 
 		if (paddr >= m->cpu_start && offset < m->size)
 			return m->dma_start + offset;
 	}
+#endif
 
 	/* make sure dma_capable fails when no translation is available */
 	return DMA_MAPPING_ERROR;
@@ -42,14 +55,27 @@ static inline dma_addr_t translate_phys_to_dma(struct device *dev,
 static inline phys_addr_t translate_dma_to_phys(struct device *dev,
 		dma_addr_t dma_addr)
 {
-	const struct bus_dma_region *m;
+	const struct bus_dma_region *__safec_nullable m;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		for (m = dev->dma_range_map; m && m->size;
+		     m = __unsafe_forge_single(const struct bus_dma_region *,
+					       (unsigned long)m + sizeof(*m))) {
+			u64 offset = dma_addr - m->dma_start;
+
+			if (dma_addr >= m->dma_start && offset < m->size)
+				return m->cpu_start + offset;
+		}
+	}
+#else
 	for (m = dev->dma_range_map; m->size; m++) {
 		u64 offset = dma_addr - m->dma_start;
 
 		if (dma_addr >= m->dma_start && offset < m->size)
 			return m->cpu_start + offset;
 	}
+#endif
 
 	return (phys_addr_t)-1;
 }
@@ -58,8 +84,17 @@ static inline dma_addr_t dma_range_map_min(const struct bus_dma_region *map)
 {
 	dma_addr_t ret = (dma_addr_t)U64_MAX;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		for (; map->size;
+		     map = __unsafe_forge_single(const struct bus_dma_region *,
+						 (unsigned long)map + sizeof(*map)))
+			ret = min(ret, map->dma_start);
+	}
+#else
 	for (; map->size; map++)
 		ret = min(ret, map->dma_start);
+#endif
 	return ret;
 }
 
@@ -67,8 +102,17 @@ static inline dma_addr_t dma_range_map_max(const struct bus_dma_region *map)
 {
 	dma_addr_t ret = 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		for (; map->size;
+		     map = __unsafe_forge_single(const struct bus_dma_region *,
+						 (unsigned long)map + sizeof(*map)))
+			ret = max(ret, map->dma_start + map->size - 1);
+	}
+#else
 	for (; map->size; map++)
 		ret = max(ret, map->dma_start + map->size - 1);
+#endif
 	return ret;
 }
 
@@ -153,15 +197,20 @@ static inline bool dma_capable(struct device *dev, dma_addr_t addr, size_t size,
 	    min(addr, end) < phys_to_dma(dev, PFN_PHYS(min_low_pfn)))
 		return false;
 
-	return end <= min_not_zero(*dev->dma_mask, dev->bus_dma_limit);
+	const u64 *__safec_nullable mask = dev->dma_mask;
+
+	if (!mask)
+		return false;
+
+	return end <= min_not_zero(*mask, dev->bus_dma_limit);
 }
 
 u64 dma_direct_get_required_mask(struct device *dev);
-void *dma_direct_alloc(struct device *dev, size_t size, dma_addr_t *dma_handle,
+void *__safec_nullable dma_direct_alloc(struct device *dev, size_t size, dma_addr_t *dma_handle,
 		gfp_t gfp, unsigned long attrs);
 void dma_direct_free(struct device *dev, size_t size, void *cpu_addr,
 		dma_addr_t dma_addr, unsigned long attrs);
-struct page *dma_direct_alloc_pages(struct device *dev, size_t size,
+struct page *__safec_nullable dma_direct_alloc_pages(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, enum dma_data_direction dir, gfp_t gfp);
 void dma_direct_free_pages(struct device *dev, size_t size,
 		struct page *page, dma_addr_t dma_addr,

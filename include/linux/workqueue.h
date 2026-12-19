@@ -299,12 +299,21 @@ static inline unsigned int work_static(struct work_struct *work) { return 0; }
 	} while (0)
 #endif
 
+#ifdef __SAFE_C__
+#define __INIT_WORK(_work, _func, _onstack)				\
+	do {								\
+		__unsafe static __maybe_unused struct lock_class_key __key; \
+									\
+		__INIT_WORK_KEY(_work, _func, _onstack, &__key);	\
+	} while (0)
+#else
 #define __INIT_WORK(_work, _func, _onstack)				\
 	do {								\
 		static __maybe_unused struct lock_class_key __key;	\
 									\
 		__INIT_WORK_KEY(_work, _func, _onstack, &__key);	\
 	} while (0)
+#endif
 
 #define INIT_WORK(_work, _func)						\
 	__INIT_WORK((_work), (_func), 0)
@@ -462,6 +471,28 @@ enum wq_consts {
  * system_bh[_highpri]_wq are convenience interface to softirq. BH work items
  * are executed in the queueing CPU's BH context in the queueing order.
  */
+#ifdef __SAFE_C__
+extern struct workqueue_struct *__safec_nullable system_wq; /* use system_percpu_wq, this will be removed */
+extern struct workqueue_struct *__safec_nullable system_percpu_wq;
+extern struct workqueue_struct *__safec_nullable system_highpri_wq;
+extern struct workqueue_struct *__safec_nullable system_long_wq;
+extern struct workqueue_struct *__safec_nullable system_unbound_wq;
+extern struct workqueue_struct *__safec_nullable system_dfl_wq;
+extern struct workqueue_struct *__safec_nullable system_freezable_wq;
+extern struct workqueue_struct *__safec_nullable system_power_efficient_wq;
+extern struct workqueue_struct *__safec_nullable system_freezable_power_efficient_wq;
+extern struct workqueue_struct *__safec_nullable system_bh_wq;
+extern struct workqueue_struct *__safec_nullable system_bh_highpri_wq;
+extern struct workqueue_struct *__safec_nullable system_dfl_long_wq;
+
+static __always_inline struct workqueue_struct *
+__safec_wq_nonnull(struct workqueue_struct *__safec_nullable wq)
+{
+	if (unlikely(!wq))
+		__builtin_trap();
+	return wq;
+}
+#else
 extern struct workqueue_struct *system_wq; /* use system_percpu_wq, this will be removed */
 extern struct workqueue_struct *system_percpu_wq;
 extern struct workqueue_struct *system_highpri_wq;
@@ -474,6 +505,8 @@ extern struct workqueue_struct *system_freezable_power_efficient_wq;
 extern struct workqueue_struct *system_bh_wq;
 extern struct workqueue_struct *system_bh_highpri_wq;
 extern struct workqueue_struct *system_dfl_long_wq;
+#define __safec_wq_nonnull(wq) (wq)
+#endif
 
 void workqueue_softirq_action(bool highpri);
 void workqueue_softirq_dead(unsigned int cpu);
@@ -514,7 +547,7 @@ void workqueue_softirq_dead(unsigned int cpu);
  * RETURNS:
  * Pointer to the allocated workqueue on success, %NULL on failure.
  */
-__printf(1, 4) struct workqueue_struct *
+__printf(1, 4) struct workqueue_struct *__safec_nullable
 alloc_workqueue_noprof(const char *fmt, unsigned int flags, int max_active, ...);
 #define alloc_workqueue(...)	alloc_hooks(alloc_workqueue_noprof(__VA_ARGS__))
 
@@ -534,7 +567,7 @@ alloc_workqueue_noprof(const char *fmt, unsigned int flags, int max_active, ...)
  * RETURNS:
  * Pointer to the allocated workqueue on success, %NULL on failure.
  */
-__printf(2, 5) struct workqueue_struct *
+__printf(2, 5) struct workqueue_struct *__safec_nullable
 devm_alloc_workqueue_noprof(struct device *dev, const char *fmt,
 			    unsigned int flags, int max_active, ...);
 #define devm_alloc_workqueue(...)	\
@@ -556,7 +589,7 @@ devm_alloc_workqueue_noprof(struct device *dev, const char *fmt,
  * RETURNS:
  * Pointer to the allocated workqueue on success, %NULL on failure.
  */
-__printf(1, 5) struct workqueue_struct *
+__printf(1, 5) struct workqueue_struct *__safec_nullable
 alloc_workqueue_lockdep_map(const char *fmt, unsigned int flags, int max_active,
 			    struct lockdep_map *lockdep_map, ...);
 
@@ -612,7 +645,7 @@ alloc_workqueue_lockdep_map(const char *fmt, unsigned int flags, int max_active,
 
 extern void destroy_workqueue(struct workqueue_struct *wq);
 
-struct workqueue_attrs *alloc_workqueue_attrs_noprof(void);
+struct workqueue_attrs *__safec_nullable alloc_workqueue_attrs_noprof(void);
 #define alloc_workqueue_attrs(...)	alloc_hooks(alloc_workqueue_attrs_noprof(__VA_ARGS__))
 
 void free_workqueue_attrs(struct workqueue_attrs *attrs);
@@ -659,7 +692,7 @@ extern void workqueue_set_max_active(struct workqueue_struct *wq,
 				     int max_active);
 extern void workqueue_set_min_active(struct workqueue_struct *wq,
 				     int min_active);
-extern struct work_struct *current_work(void);
+extern struct work_struct *__safec_nullable current_work(void);
 extern bool current_is_workqueue_rescuer(void);
 extern bool current_is_workqueue_mem_reclaim(void);
 extern bool workqueue_congested(int cpu, struct workqueue_struct *wq);
@@ -739,7 +772,7 @@ static inline bool mod_delayed_work(struct workqueue_struct *wq,
  */
 static inline bool schedule_work_on(int cpu, struct work_struct *work)
 {
-	return queue_work_on(cpu, system_percpu_wq, work);
+	return queue_work_on(cpu, __safec_wq_nonnull(system_percpu_wq), work);
 }
 
 /**
@@ -758,7 +791,7 @@ static inline bool schedule_work_on(int cpu, struct work_struct *work)
  */
 static inline bool schedule_work(struct work_struct *work)
 {
-	return queue_work(system_percpu_wq, work);
+	return queue_work(__safec_wq_nonnull(system_percpu_wq), work);
 }
 
 /**
@@ -795,13 +828,16 @@ static inline bool enable_and_queue_work(struct workqueue_struct *wq,
  * for reasons and steps for converting system-wide workqueues into local workqueues.
  */
 extern void __warn_flushing_systemwide_wq(void)
-	__compiletime_warning("Please avoid flushing system-wide workqueues.");
+#ifndef __SAFE_C__
+	__compiletime_warning("Please avoid flushing system-wide workqueues.")
+#endif
+	;
 
 /* Please stop using this function, for this function will be removed in near future. */
 #define flush_scheduled_work()						\
 ({									\
 	__warn_flushing_systemwide_wq();				\
-	__flush_workqueue(system_percpu_wq);					\
+	__flush_workqueue(__safec_wq_nonnull(system_percpu_wq));	\
 })
 
 #define flush_workqueue(wq)						\
@@ -840,7 +876,7 @@ extern void __warn_flushing_systemwide_wq(void)
 static inline bool schedule_delayed_work_on(int cpu, struct delayed_work *dwork,
 					    unsigned long delay)
 {
-	return queue_delayed_work_on(cpu, system_percpu_wq, dwork, delay);
+	return queue_delayed_work_on(cpu, __safec_wq_nonnull(system_percpu_wq), dwork, delay);
 }
 
 /**
@@ -854,7 +890,7 @@ static inline bool schedule_delayed_work_on(int cpu, struct delayed_work *dwork,
 static inline bool schedule_delayed_work(struct delayed_work *dwork,
 					 unsigned long delay)
 {
-	return queue_delayed_work(system_percpu_wq, dwork, delay);
+	return queue_delayed_work(__safec_wq_nonnull(system_percpu_wq), dwork, delay);
 }
 
 #ifndef CONFIG_SMP
@@ -873,12 +909,21 @@ long work_on_cpu_key(int cpu, long (*fn)(void *),
  * A new key is defined for each caller to make sure the work
  * associated with the function doesn't share its locking class.
  */
+#ifdef __SAFE_C__
+#define work_on_cpu(_cpu, _fn, _arg)			\
+({							\
+	__unsafe static struct lock_class_key __key;	\
+							\
+	work_on_cpu_key(_cpu, _fn, _arg, &__key);	\
+})
+#else
 #define work_on_cpu(_cpu, _fn, _arg)			\
 ({							\
 	static struct lock_class_key __key;		\
 							\
 	work_on_cpu_key(_cpu, _fn, _arg, &__key);	\
 })
+#endif
 
 #endif /* CONFIG_SMP */
 

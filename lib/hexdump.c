@@ -9,6 +9,7 @@
 #include <linux/hex.h>
 #include <linux/kernel.h>
 #include <linux/minmax.h>
+#include <linux/string.h>
 #include <linux/export.h>
 #include <linux/unaligned.h>
 
@@ -63,6 +64,29 @@ EXPORT_SYMBOL(hex_to_bin);
  */
 int hex2bin(u8 *dst, const char *src, size_t count)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable _dst;
+	size_t i = 0;
+
+	__unsafe { _dst = __unsafe_forge_bidi_indexable(u8 *, dst, count); }
+	while (count--) {
+		int hi, lo;
+
+		if (!*src)
+			return -EINVAL;
+		hi = hex_to_bin(*src++);
+		if (unlikely(hi < 0))
+			return -EINVAL;
+		if (!*src)
+			return -EINVAL;
+		lo = hex_to_bin(*src++);
+		if (unlikely(lo < 0))
+			return -EINVAL;
+
+		_dst[i++] = (hi << 4) | lo;
+	}
+	return 0;
+#else
 	while (count--) {
 		int hi, lo;
 
@@ -76,6 +100,7 @@ int hex2bin(u8 *dst, const char *src, size_t count)
 		*dst++ = (hi << 4) | lo;
 	}
 	return 0;
+#endif
 }
 EXPORT_SYMBOL(hex2bin);
 
@@ -87,11 +112,24 @@ EXPORT_SYMBOL(hex2bin);
  */
 char *bin2hex(char *dst, const void *src, size_t count)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable _dst;
+	const unsigned char *__bidi_indexable _src;
+
+	__unsafe {
+		_dst = __unsafe_forge_bidi_indexable(char *, dst, count * 2);
+		_src = __unsafe_forge_bidi_indexable(const unsigned char *, src, count);
+	}
+	while (count--)
+		_dst = hex_byte_pack(_dst, *_src++);
+	__unsafe { return __unsafe_forge_single(char *, _dst); }
+#else
 	const unsigned char *_src = src;
 
 	while (count--)
 		dst = hex_byte_pack(dst, *_src++);
 	return dst;
+#endif
 }
 EXPORT_SYMBOL(bin2hex);
 
@@ -128,12 +166,25 @@ EXPORT_SYMBOL(bin2hex);
 int hex_dump_to_buffer(const void *buf, size_t len, int rowsize, int groupsize,
 		       char *linebuf, size_t linebuflen, bool ascii)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable ptr;
+	char *__bidi_indexable lb;
+#else
 	const u8 *ptr = buf;
+	char *lb = linebuf;
+#endif
 	int ngroups;
 	u8 ch;
 	int j, lx = 0;
 	int ascii_column;
 	int ret;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		ptr = __unsafe_forge_bidi_indexable(const u8 *, buf, len);
+		lb = __unsafe_forge_bidi_indexable(char *, linebuf, linebuflen);
+	}
+#endif
 
 	if (rowsize != 16 && rowsize != 32)
 		rowsize = 16;
@@ -155,34 +206,37 @@ int hex_dump_to_buffer(const void *buf, size_t len, int rowsize, int groupsize,
 		goto nil;
 
 	if (groupsize == 8) {
-		const u64 *ptr8 = buf;
-
 		for (j = 0; j < ngroups; j++) {
-			ret = snprintf(linebuf + lx, linebuflen - lx,
-				       "%s%16.16llx", j ? " " : "",
-				       get_unaligned(ptr8 + j));
+			const char *__null_terminated sep = j ? " " : "";
+			u64 v;
+
+			memcpy(&v, ptr + j * sizeof(v), sizeof(v));
+			ret = snprintf(lb + lx, linebuflen - lx,
+				       "%s%16.16llx", sep, v);
 			if (ret >= linebuflen - lx)
 				goto overflow1;
 			lx += ret;
 		}
 	} else if (groupsize == 4) {
-		const u32 *ptr4 = buf;
-
 		for (j = 0; j < ngroups; j++) {
-			ret = snprintf(linebuf + lx, linebuflen - lx,
-				       "%s%8.8x", j ? " " : "",
-				       get_unaligned(ptr4 + j));
+			const char *__null_terminated sep = j ? " " : "";
+			u32 v;
+
+			memcpy(&v, ptr + j * sizeof(v), sizeof(v));
+			ret = snprintf(lb + lx, linebuflen - lx,
+				       "%s%8.8x", sep, v);
 			if (ret >= linebuflen - lx)
 				goto overflow1;
 			lx += ret;
 		}
 	} else if (groupsize == 2) {
-		const u16 *ptr2 = buf;
-
 		for (j = 0; j < ngroups; j++) {
-			ret = snprintf(linebuf + lx, linebuflen - lx,
-				       "%s%4.4x", j ? " " : "",
-				       get_unaligned(ptr2 + j));
+			const char *__null_terminated sep = j ? " " : "";
+			u16 v;
+
+			memcpy(&v, ptr + j * sizeof(v), sizeof(v));
+			ret = snprintf(lb + lx, linebuflen - lx,
+				       "%s%4.4x", sep, v);
 			if (ret >= linebuflen - lx)
 				goto overflow1;
 			lx += ret;
@@ -192,13 +246,13 @@ int hex_dump_to_buffer(const void *buf, size_t len, int rowsize, int groupsize,
 			if (linebuflen < lx + 2)
 				goto overflow2;
 			ch = ptr[j];
-			linebuf[lx++] = hex_asc_hi(ch);
+			lb[lx++] = hex_asc_hi(ch);
 			if (linebuflen < lx + 2)
 				goto overflow2;
-			linebuf[lx++] = hex_asc_lo(ch);
+			lb[lx++] = hex_asc_lo(ch);
 			if (linebuflen < lx + 2)
 				goto overflow2;
-			linebuf[lx++] = ' ';
+			lb[lx++] = ' ';
 		}
 		if (j)
 			lx--;
@@ -209,19 +263,19 @@ int hex_dump_to_buffer(const void *buf, size_t len, int rowsize, int groupsize,
 	while (lx < ascii_column) {
 		if (linebuflen < lx + 2)
 			goto overflow2;
-		linebuf[lx++] = ' ';
+		lb[lx++] = ' ';
 	}
 	for (j = 0; j < len; j++) {
 		if (linebuflen < lx + 2)
 			goto overflow2;
 		ch = ptr[j];
-		linebuf[lx++] = (isascii(ch) && isprint(ch)) ? ch : '.';
+		lb[lx++] = (isascii(ch) && isprint(ch)) ? ch : '.';
 	}
 nil:
-	linebuf[lx] = '\0';
+	lb[lx] = '\0';
 	return lx;
 overflow2:
-	linebuf[lx++] = '\0';
+	lb[lx++] = '\0';
 overflow1:
 	return ascii ? ascii_column + len : (groupsize * 2 + 1) * ngroups - 1;
 }
@@ -263,9 +317,16 @@ void print_hex_dump(const char *level, const char *prefix_str, int prefix_type,
 		    int rowsize, int groupsize,
 		    const void *buf, size_t len, bool ascii)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable ptr;
+	char linebuf[32 * 3 + 2 + 32 + 1];
+
+	__unsafe { ptr = __unsafe_forge_bidi_indexable(const u8 *, buf, len); }
+#else
 	const u8 *ptr = buf;
-	int i, linelen, remaining = len;
 	unsigned char linebuf[32 * 3 + 2 + 32 + 1];
+#endif
+	int i, linelen, remaining = len;
 
 	if (rowsize != 16 && rowsize != 32)
 		rowsize = 16;

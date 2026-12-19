@@ -214,7 +214,7 @@ static const char *__errname(unsigned err)
  * errname(EIO) -> "EIO"
  * errname(-EIO) -> "-EIO"
  */
-const char *errname(int err)
+const char *__safec_nullable errname(int err)
 {
 	const char *name = __errname(abs(err));
 	if (!name)

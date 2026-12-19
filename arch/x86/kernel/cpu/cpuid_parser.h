@@ -38,13 +38,31 @@
 static inline struct cpuid_regs *cpuid_table_regs_p(const struct cpuid_table *t,
 						    unsigned long regs_offset)
 {
+#ifdef __SAFE_C__
+	struct cpuid_regs *__single __ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(struct cpuid_regs *,
+			(unsigned long)(&t->leaves) + regs_offset);
+	}
+	return __ret;
+#else
 	return (struct cpuid_regs *)((unsigned long)(&t->leaves) + regs_offset);
+#endif
 }
 
 static inline struct leaf_parse_info *cpuid_table_info_p(const struct cpuid_table *t,
 							 unsigned long info_offset)
 {
+#ifdef __SAFE_C__
+	struct leaf_parse_info *__single __ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(struct leaf_parse_info *,
+			(unsigned long)(&t->leaves) + info_offset);
+	}
+	return __ret;
+#else
 	return (struct leaf_parse_info *)((unsigned long)(&t->leaves) + info_offset);
+#endif
 }
 
 /**

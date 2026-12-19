@@ -134,31 +134,31 @@ enum sys_off_mode {
  */
 struct sys_off_data {
 	int mode;
-	void *cb_data;
-	const char *cmd;
-	struct device *dev;
+	void *__safec_nullable cb_data;
+	const char *__safec_nullable cmd;
+	struct device *__safec_nullable dev;
 };
 
 struct sys_off_handler *
 register_sys_off_handler(enum sys_off_mode mode,
 			 int priority,
 			 int (*callback)(struct sys_off_data *data),
-			 void *cb_data);
-void unregister_sys_off_handler(struct sys_off_handler *handler);
+			 void *__safec_nullable cb_data);
+void unregister_sys_off_handler(struct sys_off_handler *__safec_nullable handler);
 
 int devm_register_sys_off_handler(struct device *dev,
 				  enum sys_off_mode mode,
 				  int priority,
 				  int (*callback)(struct sys_off_data *data),
-				  void *cb_data);
+				  void *__safec_nullable cb_data);
 
 int devm_register_power_off_handler(struct device *dev,
 				    int (*callback)(struct sys_off_data *data),
-				    void *cb_data);
+				    void *__safec_nullable cb_data);
 
 int devm_register_restart_handler(struct device *dev,
 				  int (*callback)(struct sys_off_data *data),
-				  void *cb_data);
+				  void *__safec_nullable cb_data);
 
 int register_platform_power_off(void (*power_off)(void));
 void unregister_platform_power_off(void (*power_off)(void));

@@ -130,7 +130,20 @@ struct file_attr;
 #define __TYPE_IS_UL(t)	(__TYPE_AS(t, 0UL))
 #define __TYPE_IS_LL(t) (__TYPE_AS(t, 0LL) || __TYPE_AS(t, 0ULL))
 #define __SC_LONG(t, a) __typeof(__builtin_choose_expr(__TYPE_IS_LL(t), 0LL, 0L)) a
+#ifdef __SAFE_C__
+#define __SC_PTR_TYPE(t) \
+	__typeof__(__builtin_choose_expr(__builtin_classify_type((__force t)0) == 5, (__force t)0, (void *)0))
+#define __SC_NONPTR_TYPE(t) \
+	__typeof__(__builtin_choose_expr(__builtin_classify_type((__force t)0) == 5, 0L, (__force t)0))
+#define __SC_CAST(t, a) __builtin_choose_expr( \
+	__builtin_classify_type((__force t)0) == 5, \
+	__unsafe_forge_single(__SC_PTR_TYPE(t), (unsigned long)(a)), \
+	(__SC_NONPTR_TYPE(t))(a))
+#define __safec_sc_unsafe __unsafe
+#else
 #define __SC_CAST(t, a)	(__force t) a
+#define __safec_sc_unsafe if (1)
+#endif
 #define __SC_TYPE(t, a)	t
 #define __SC_ARGS(t, a)	a
 #define __SC_TEST(t, a) (void)BUILD_BUG_ON_ZERO(!__TYPE_IS_LL(t) && sizeof(t) > sizeof(long))
@@ -259,7 +272,10 @@ static inline int is_syscall_trace_event(struct trace_event_call *tp_event)
 	asmlinkage long __se_sys##name(__MAP(x,__SC_LONG,__VA_ARGS__));	\
 	asmlinkage long __se_sys##name(__MAP(x,__SC_LONG,__VA_ARGS__))	\
 	{								\
-		long ret = __do_sys##name(__MAP(x,__SC_CAST,__VA_ARGS__));\
+		long ret;						\
+		__safec_sc_unsafe {					\
+			ret = __do_sys##name(__MAP(x,__SC_CAST,__VA_ARGS__));\
+		}							\
 		__MAP(x,__SC_TEST,__VA_ARGS__);				\
 		__PROTECT(x, ret,__MAP(x,__SC_ARGS,__VA_ARGS__));	\
 		return ret;						\

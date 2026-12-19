@@ -88,6 +88,35 @@ enum {
 	Opt_err
 };
 
+#ifdef __SAFE_C__
+static int devpts_param_is_u32oct(struct p_log *log,
+				  const struct fs_parameter_spec *p,
+				  struct fs_parameter *param,
+				  struct fs_parse_result *result)
+{
+	struct fs_parameter_spec oct_p = {
+		.name = p->name,
+		.type = p->type,
+		.opt = p->opt,
+		.flags = p->flags,
+	};
+
+	__unsafe {
+		oct_p.data = __unsafe_forge_single(const void *, 8);
+	}
+	return fs_param_is_u32(log, &oct_p, param, result);
+}
+
+static const struct fs_parameter_spec devpts_param_specs[] = {
+	fsparam_gid	("gid",		Opt_gid),
+	fsparam_s32	("max",		Opt_max),
+	__fsparam(devpts_param_is_u32oct, "mode", Opt_mode, 0, NULL),
+	fsparam_flag	("newinstance",	Opt_newinstance),
+	__fsparam(devpts_param_is_u32oct, "ptmxmode", Opt_ptmxmode, 0, NULL),
+	fsparam_uid	("uid",		Opt_uid),
+	{}
+};
+#else
 static const struct fs_parameter_spec devpts_param_specs[] = {
 	fsparam_gid	("gid",		Opt_gid),
 	fsparam_s32	("max",		Opt_max),
@@ -97,6 +126,7 @@ static const struct fs_parameter_spec devpts_param_specs[] = {
 	fsparam_uid	("uid",		Opt_uid),
 	{}
 };
+#endif
 
 struct pts_fs_info {
 	struct ida allocated_ptys;
@@ -107,12 +137,15 @@ struct pts_fs_info {
 
 static inline struct pts_fs_info *DEVPTS_SB(struct super_block *sb)
 {
-	return sb->s_fs_info;
+	__unsafe {
+		return sb->s_fs_info;
+	}
 }
 
 static int devpts_ptmx_path(struct path *path)
 {
 	struct super_block *sb;
+	struct vfsmount *__safec_nullable mnt;
 	int err;
 
 	/* Is a devpts filesystem at "pts" in the same directory? */
@@ -120,10 +153,14 @@ static int devpts_ptmx_path(struct path *path)
 	if (err)
 		return err;
 
+	mnt = path->mnt;
+	if (!mnt)
+		return -ENODEV;
+
 	/* Is the path the root of a devpts filesystem? */
-	sb = path->mnt->mnt_sb;
+	sb = mnt->mnt_sb;
 	if ((sb->s_magic != DEVPTS_SUPER_MAGIC) ||
-	    (path->mnt->mnt_root != sb->s_root))
+	    (mnt->mnt_root != sb->s_root))
 		return -ENODEV;
 
 	return 0;
@@ -150,6 +187,7 @@ static int devpts_ptmx_path(struct path *path)
 struct vfsmount *devpts_mntget(struct file *filp, struct pts_fs_info *fsi)
 {
 	struct path path;
+	struct vfsmount *__safec_nullable mnt;
 	int err = 0;
 
 	path = filp->f_path;
@@ -158,56 +196,78 @@ struct vfsmount *devpts_mntget(struct file *filp, struct pts_fs_info *fsi)
 	/* Walk upward while the start point is a bind mount of
 	 * a single file.
 	 */
-	while (path.mnt->mnt_root == path.dentry)
+	while ((mnt = path.mnt) != NULL && mnt->mnt_root == path.dentry)
 		if (follow_up(&path) == 0)
 			break;
 
 	/* devpts_ptmx_path() finds a devpts fs or returns an error. */
-	if ((path.mnt->mnt_sb->s_magic != DEVPTS_SUPER_MAGIC) ||
-	    (DEVPTS_SB(path.mnt->mnt_sb) != fsi))
+	mnt = path.mnt;
+	if (!mnt) {
+		err = -ENODEV;
+	} else if ((mnt->mnt_sb->s_magic != DEVPTS_SUPER_MAGIC) ||
+		   (DEVPTS_SB(mnt->mnt_sb) != fsi)) {
 		err = devpts_ptmx_path(&path);
+		mnt = path.mnt;
+	}
 	dput(path.dentry);
 	if (!err) {
-		if (DEVPTS_SB(path.mnt->mnt_sb) == fsi)
-			return path.mnt;
+		if (mnt && DEVPTS_SB(mnt->mnt_sb) == fsi)
+			return mnt;
 
 		err = -ENODEV;
 	}
 
-	mntput(path.mnt);
-	return ERR_PTR(err);
+	mntput(mnt);
+	__unsafe {
+		return __unsafe_forge_single(struct vfsmount *, ERR_PTR(err));
+	}
 }
 
 struct pts_fs_info *devpts_acquire(struct file *filp)
 {
-	struct pts_fs_info *result;
+	struct pts_fs_info *__single result;
 	struct path path;
+	struct vfsmount *__safec_nullable mnt;
 	struct super_block *sb;
+	int err;
 
 	path = filp->f_path;
 	path_get(&path);
 
 	/* Has the devpts filesystem already been found? */
-	if (path.mnt->mnt_sb->s_magic != DEVPTS_SUPER_MAGIC) {
-		int err;
-
+	mnt = path.mnt;
+	if (!mnt) {
+		err = -ENODEV;
+		goto out_err;
+	}
+	if (mnt->mnt_sb->s_magic != DEVPTS_SUPER_MAGIC) {
 		err = devpts_ptmx_path(&path);
-		if (err) {
-			result = ERR_PTR(err);
-			goto out;
+		if (err)
+			goto out_err;
+		mnt = path.mnt;
+		if (!mnt) {
+			err = -ENODEV;
+			goto out_err;
 		}
 	}
 
 	/*
 	 * pty code needs to hold extra references in case of last /dev/tty close
 	 */
-	sb = path.mnt->mnt_sb;
+	sb = mnt->mnt_sb;
 	atomic_inc(&sb->s_active);
 	result = DEVPTS_SB(sb);
 
 out:
 	path_put(&path);
 	return result;
+
+out_err:
+	__unsafe {
+		result = __unsafe_forge_single(struct pts_fs_info *,
+					       ERR_PTR(err));
+	}
+	goto out;
 }
 
 void devpts_release(struct pts_fs_info *fsi)
@@ -220,8 +280,24 @@ void devpts_release(struct pts_fs_info *fsi)
  */
 static int devpts_parse_param(struct fs_context *fc, struct fs_parameter *param)
 {
+#ifdef __SAFE_C__
+	struct pts_fs_info *__safec_nullable __single fsi;
+	struct pts_mount_opts *opts;
+
+	__unsafe {
+		fsi = fc->s_fs_info;
+	}
+	if (!fsi)
+		return -EINVAL;
+	opts = &fsi->mount_opts;
+#else
 	struct pts_fs_info *fsi = fc->s_fs_info;
-	struct pts_mount_opts *opts = &fsi->mount_opts;
+	struct pts_mount_opts *opts;
+
+	if (!fsi)
+		return -EINVAL;
+	opts = &fsi->mount_opts;
+#endif
 	struct fs_parse_result result;
 	int opt;
 
@@ -263,12 +339,14 @@ static int mknod_ptmx(struct super_block *sb, struct fs_context *fc)
 	int mode;
 	struct dentry *dentry;
 	struct inode *inode;
-	struct dentry *root = sb->s_root;
+	struct dentry *__safec_nullable root = sb->s_root;
 	struct pts_fs_info *fsi = DEVPTS_SB(sb);
 	struct pts_mount_opts *opts = &fsi->mount_opts;
 	kuid_t ptmx_uid = current_fsuid();
 	kgid_t ptmx_gid = current_fsgid();
 
+	if (!root)
+		return -EINVAL;
 	dentry = simple_start_creating(root, "ptmx");
 	if (IS_ERR(dentry)) {
 		pr_err("Unable to alloc dentry for ptmx node\n");
@@ -308,8 +386,20 @@ static void update_ptmx_mode(struct pts_fs_info *fsi)
 
 static int devpts_reconfigure(struct fs_context *fc)
 {
-	struct pts_fs_info *fsi = DEVPTS_SB(fc->root->d_sb);
+	struct dentry *__safec_nullable root = fc->root;
+	struct pts_fs_info *fsi;
+#ifdef __SAFE_C__
+	struct pts_fs_info *__safec_nullable __single new;
+
+	__unsafe {
+		new = fc->s_fs_info;
+	}
+#else
 	struct pts_fs_info *new = fc->s_fs_info;
+#endif
+	if (!root || !new)
+		return -EINVAL;
+	fsi = DEVPTS_SB(root->d_sb);
 
 	/* Apply the revised options.  We don't want to change ->reserve.
 	 * Ideally, we'd update each option conditionally on it having been
@@ -380,7 +470,9 @@ static int devpts_fill_super(struct super_block *s, struct fs_context *fc)
 	simple_inode_init_ts(inode);
 	inode->i_mode = S_IFDIR | S_IRUGO | S_IXUGO | S_IWUSR;
 	inode->i_op = &simple_dir_inode_operations;
-	inode->i_fop = &simple_dir_operations;
+	__unsafe {
+		inode->i_fop = &simple_dir_operations;
+	}
 	set_nlink(inode, 2);
 
 	s->s_root = d_make_root(inode);
@@ -437,7 +529,9 @@ static int devpts_init_fs_context(struct fs_context *fc)
 	    current->nsproxy->mnt_ns == init_task.nsproxy->mnt_ns)
 		fsi->mount_opts.reserve = true;
 
-	fc->s_fs_info = fsi;
+	__unsafe {
+		fc->s_fs_info = fsi;
+	}
 	fc->ops = &devpts_context_ops;
 	return 0;
 }
@@ -502,16 +596,26 @@ struct dentry *devpts_pty_new(struct pts_fs_info *fsi, int index, void *priv)
 	struct dentry *dentry;
 	struct super_block *sb = fsi->sb;
 	struct inode *inode;
-	struct dentry *root;
+	struct dentry *__safec_nullable root;
 	struct pts_mount_opts *opts;
 	char s[12];
 
 	root = sb->s_root;
+	if (!root) {
+		__unsafe {
+			return __unsafe_forge_single(struct dentry *,
+						     ERR_PTR(-EINVAL));
+		}
+	}
 	opts = &fsi->mount_opts;
 
 	inode = new_inode(sb);
-	if (!inode)
-		return ERR_PTR(-ENOMEM);
+	if (!inode) {
+		__unsafe {
+			return __unsafe_forge_single(struct dentry *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
 
 	inode->i_ino = index + 3;
 	inode->i_uid = opts->setuid ? opts->uid : current_fsuid();
@@ -521,10 +625,16 @@ struct dentry *devpts_pty_new(struct pts_fs_info *fsi, int index, void *priv)
 
 	sprintf(s, "%d", index);
 
-	dentry = d_alloc_name(root, s);
+	__unsafe {
+		dentry = d_alloc_name(root,
+				      __unsafe_forge_null_terminated(const char *, s));
+	}
 	if (!dentry) {
 		iput(inode);
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return __unsafe_forge_single(struct dentry *,
+						     ERR_PTR(-ENOMEM));
+		}
 	}
 	dentry->d_fsdata = priv;
 	d_make_persistent(dentry, inode);
@@ -539,7 +649,7 @@ struct dentry *devpts_pty_new(struct pts_fs_info *fsi, int index, void *priv)
  *
  * Returns whatever was passed as priv in devpts_pty_new for a given inode.
  */
-void *devpts_get_priv(struct dentry *dentry)
+void *__safec_nullable devpts_get_priv(struct dentry *dentry)
 {
 	if (dentry->d_sb->s_magic != DEVPTS_SUPER_MAGIC)
 		return NULL;
@@ -557,7 +667,7 @@ void devpts_pty_kill(struct dentry *dentry)
 	WARN_ON_ONCE(dentry->d_sb->s_magic != DEVPTS_SUPER_MAGIC);
 
 	dentry->d_fsdata = NULL;
-	drop_nlink(dentry->d_inode);
+	drop_nlink(d_inode(dentry));
 	d_drop(dentry);
 	fsnotify_unlink(d_inode(dentry->d_parent), dentry);
 	d_make_discardable(dentry);

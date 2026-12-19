@@ -19,25 +19,25 @@ struct file;
 
 struct subprocess_info {
 	struct work_struct work;
-	struct completion *complete;
+	struct completion *__safec_nullable complete;
 	const char *path;
 	char **argv;
 	char **envp;
 	int wait;
 	int retval;
-	int (*init)(struct subprocess_info *info, struct cred *new);
-	void (*cleanup)(struct subprocess_info *info);
-	void *data;
+	int (*__safec_nullable init)(struct subprocess_info *info, struct cred *new);
+	void (*__safec_nullable cleanup)(struct subprocess_info *info);
+	void *__safec_nullable data;
 } __randomize_layout;
 
 extern int
 call_usermodehelper(const char *path, char **argv, char **envp, int wait);
 
-extern struct subprocess_info *
+extern struct subprocess_info *__safec_nullable
 call_usermodehelper_setup(const char *path, char **argv, char **envp,
 			  gfp_t gfp_mask,
-			  int (*init)(struct subprocess_info *info, struct cred *new),
-			  void (*cleanup)(struct subprocess_info *), void *data);
+			  int (*__safec_nullable init)(struct subprocess_info *info, struct cred *new),
+			  void (*__safec_nullable cleanup)(struct subprocess_info *), void *__safec_nullable data);
 
 extern int
 call_usermodehelper_exec(struct subprocess_info *info, int wait);

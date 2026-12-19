@@ -51,7 +51,7 @@ void generic_bug_clear_once(void);
 
 #else	/* !CONFIG_GENERIC_BUG */
 
-static inline void *find_bug(unsigned long bugaddr)
+static inline void *__safec_nullable find_bug(unsigned long bugaddr)
 {
 	return NULL;
 }
@@ -70,7 +70,8 @@ report_bug_entry(struct bug_entry *bug, struct pt_regs *regs)
 	return BUG_TRAP_TYPE_BUG;
 }
 
-static inline void bug_get_file_line(struct bug_entry *bug, const char **file,
+static inline void bug_get_file_line(struct bug_entry *bug,
+				     const char *_Unchecked __safec_nullable *file,
 				     unsigned int *line)
 {
 	*file = NULL;

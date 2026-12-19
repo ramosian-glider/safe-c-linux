@@ -56,7 +56,7 @@ static inline int task_nice_ioclass(struct task_struct *task)
  */
 static inline int __get_task_ioprio(struct task_struct *p)
 {
-	struct io_context *ioc = p->io_context;
+	struct io_context *__safec_nullable ioc = p->io_context;
 	int prio;
 
 	if (!ioc)

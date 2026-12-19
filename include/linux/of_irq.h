@@ -67,21 +67,21 @@ extern int of_irq_parse_one(struct device_node *device, int index,
 			  struct of_phandle_args *out_irq);
 extern int of_irq_count(struct device_node *dev);
 extern int of_irq_get(struct device_node *dev, int index);
-extern const struct cpumask *of_irq_get_affinity(struct device_node *dev,
+extern const struct cpumask *__safec_nullable of_irq_get_affinity(struct device_node *dev,
 						      int index);
 extern int of_irq_get_byname(struct device_node *dev, const char *name);
 extern int of_irq_to_resource_table(struct device_node *dev,
 		struct resource *res, int nr_irqs);
-extern struct device_node *of_irq_find_parent(struct device_node *child);
+extern struct device_node *__safec_nullable of_irq_find_parent(struct device_node *child);
 extern int of_imap_parser_init(struct of_imap_parser *parser,
 			       struct device_node *node,
 			       struct of_imap_item *item);
-extern struct of_imap_item *of_imap_parser_one(struct of_imap_parser *parser,
+extern struct of_imap_item *__safec_nullable of_imap_parser_one(struct of_imap_parser *parser,
 					       struct of_imap_item *item);
-extern struct irq_domain *of_msi_get_domain(struct device *dev,
+extern struct irq_domain *__safec_nullable of_msi_get_domain(struct device *dev,
 					    const struct device_node *np,
 					    enum irq_domain_bus_token token);
-extern struct irq_domain *of_msi_map_get_device_domain(struct device *dev,
+extern struct irq_domain *__safec_nullable of_msi_map_get_device_domain(struct device *dev,
 							u32 id,
 							u32 bus_token);
 extern void of_msi_configure(struct device *dev, const struct device_node *np);
@@ -107,7 +107,7 @@ static inline int of_irq_get_byname(struct device_node *dev, const char *name)
 {
 	return 0;
 }
-static inline const struct cpumask *of_irq_get_affinity(struct device_node *dev,
+static inline const struct cpumask *__safec_nullable of_irq_get_affinity(struct device_node *dev,
 							int index)
 {
 	return NULL;
@@ -117,7 +117,7 @@ static inline int of_irq_to_resource_table(struct device_node *dev,
 {
 	return 0;
 }
-static inline void *of_irq_find_parent(struct device_node *child)
+static inline void *__safec_nullable of_irq_find_parent(struct device_node *child)
 {
 	return NULL;
 }
@@ -127,18 +127,18 @@ static inline int of_imap_parser_init(struct of_imap_parser *parser,
 {
 	return -ENOSYS;
 }
-static inline struct of_imap_item *of_imap_parser_one(struct of_imap_parser *parser,
+static inline struct of_imap_item *__safec_nullable of_imap_parser_one(struct of_imap_parser *parser,
 						      struct of_imap_item *item)
 {
 	return NULL;
 }
-static inline struct irq_domain *of_msi_get_domain(struct device *dev,
+static inline struct irq_domain *__safec_nullable of_msi_get_domain(struct device *dev,
 						   struct device_node *np,
 						   enum irq_domain_bus_token token)
 {
 	return NULL;
 }
-static inline struct irq_domain *of_msi_map_get_device_domain(struct device *dev,
+static inline struct irq_domain *__safec_nullable of_msi_map_get_device_domain(struct device *dev,
 						u32 id, u32 bus_token)
 {
 	return NULL;

@@ -11,6 +11,19 @@
 #include <linux/rmap.h>
 #include <linux/interval_tree_generic.h>
 
+#ifdef __SAFE_C__
+#undef rb_parent
+static inline struct rb_node *__safec_nullable
+__safec_rb_parent(const struct rb_node *r)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct rb_node *__safec_nullable,
+					     r->__rb_parent_color & ~3);
+	}
+}
+#define rb_parent(r) __safec_rb_parent(r)
+#endif
+
 /* File-backed interval tree (address_space->i_mmap) */
 
 INTERVAL_TREE_DEFINE(struct vm_area_struct, shared.rb,

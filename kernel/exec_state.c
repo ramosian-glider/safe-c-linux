@@ -10,14 +10,33 @@
 #include <linux/slab.h>
 #include <linux/user_namespace.h>
 
+#ifdef __SAFE_C__
+static struct kmem_cache *__safec_nullable task_exec_state_cachep;
+
+__unsafe static __always_inline void __safec_kmem_cache_free_exec_state(
+	struct kmem_cache *s, struct task_exec_state *p)
+{
+	kmem_cache_free(s, p);
+}
+
+__unsafe static __always_inline struct task_exec_state *__safec_nullable
+__safec_kmem_cache_alloc_exec_state(struct kmem_cache *s, gfp_t flags)
+{
+	return kmem_cache_alloc(s, flags);
+}
+#else
 static struct kmem_cache *task_exec_state_cachep;
+#define __safec_kmem_cache_free_exec_state(s, p) kmem_cache_free(s, p)
+#define __safec_kmem_cache_alloc_exec_state(s, flags) kmem_cache_alloc(s, flags)
+#endif
 
 static void __free_task_exec_state(struct rcu_head *rcu)
 {
 	struct task_exec_state *exec_state = container_of(rcu, struct task_exec_state, rcu);
 
 	put_user_ns(exec_state->user_ns);
-	kmem_cache_free(task_exec_state_cachep, exec_state);
+	if (likely(task_exec_state_cachep))
+		__safec_kmem_cache_free_exec_state(task_exec_state_cachep, exec_state);
 }
 
 void put_task_exec_state(struct task_exec_state *exec_state)
@@ -26,11 +45,13 @@ void put_task_exec_state(struct task_exec_state *exec_state)
 		call_rcu(&exec_state->rcu, __free_task_exec_state);
 }
 
-struct task_exec_state *alloc_task_exec_state(struct user_namespace *user_ns)
+struct task_exec_state *__safec_nullable alloc_task_exec_state(struct user_namespace *user_ns)
 {
-	struct task_exec_state *exec_state;
+	struct task_exec_state *__safec_nullable __single exec_state;
 
-	exec_state = kmem_cache_alloc(task_exec_state_cachep, GFP_KERNEL);
+	if (unlikely(!task_exec_state_cachep))
+		return NULL;
+	exec_state = __safec_kmem_cache_alloc_exec_state(task_exec_state_cachep, GFP_KERNEL);
 	if (!exec_state)
 		return NULL;
 	refcount_set(&exec_state->count, 1);
@@ -45,7 +66,10 @@ struct task_exec_state *task_exec_state_rcu(const struct task_struct *tsk)
 
 	exec_state = rcu_dereference_check(tsk->exec_state,
 					   lockdep_is_held(&tsk->alloc_lock));
-	WARN_ON_ONCE(!exec_state);
+	if (!exec_state) {
+		WARN_ON_ONCE(1);
+		__unsafe { return NULL; }
+	}
 	return exec_state;
 }
 
@@ -73,6 +97,8 @@ int task_exec_state_copy(struct task_struct *tsk)
 	struct task_exec_state *src, *dst;
 
 	src = rcu_dereference_protected(current->exec_state, true);
+	if (!src)
+		return -ENOMEM;
 	dst = alloc_task_exec_state(src->user_ns);
 	if (!dst)
 		return -ENOMEM;
@@ -96,7 +122,7 @@ void task_exec_state_set_dumpable(enum task_dumpable value)
 
 	exec_state = rcu_dereference_protected(current->exec_state, true);
 	/* mm-less tasks share init_task's exec_state; never mutate it */
-	if (WARN_ON_ONCE(exec_state == &init_task_exec_state))
+	if (!exec_state || WARN_ON_ONCE(exec_state == &init_task_exec_state))
 		return;
 	WRITE_ONCE(exec_state->dumpable, value);
 }
@@ -107,7 +133,7 @@ enum task_dumpable task_exec_state_get_dumpable(struct task_struct *task)
 
 	guard(rcu)();
 	exec_state = rcu_dereference(task->exec_state);
-	return READ_ONCE(exec_state->dumpable);
+	return exec_state ? READ_ONCE(exec_state->dumpable) : TASK_DUMPABLE_OFF;
 }
 
 void __init exec_state_init(void)

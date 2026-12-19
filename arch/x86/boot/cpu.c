@@ -16,9 +16,9 @@
 #include "boot.h"
 #include "cpustr.h"
 
-static char *cpu_name(int level)
+static const char *cpu_name(int level)
 {
-	static char buf[6];
+	__unsafe static char buf[6];
 
 	if (level == 64) {
 		return "x86-64";
@@ -26,11 +26,11 @@ static char *cpu_name(int level)
 		if (level == 15)
 			level = 6;
 		sprintf(buf, "i%d86", level);
-		return buf;
+		__unsafe { return __unsafe_forge_null_terminated(const char *, buf); }
 	}
 }
 
-static void show_cap_strs(u32 *err_flags)
+static void show_cap_strs(u32 *__bidi_indexable err_flags)
 {
 	int i, j;
 	const unsigned char *msg_strs = (const unsigned char *)x86_cap_strs;
@@ -59,7 +59,11 @@ static void show_cap_strs(u32 *err_flags)
 
 int validate_cpu(void)
 {
+#ifdef __SAFE_C__
+	u32 *__bidi_indexable __safec_nullable err_flags = NULL;
+#else
 	u32 *err_flags;
+#endif
 	int cpu_level, req_level;
 
 	check_cpu(&cpu_level, &req_level, &err_flags);

@@ -8,7 +8,7 @@
 #include <linux/vmalloc.h>
 
 #ifdef CONFIG_MMU
-struct page *__vmalloc_to_page(const void *vmalloc_addr);
+struct page *__safec_nullable __vmalloc_to_page(const void *vmalloc_addr);
 void __init vmalloc_init(void);
 int __must_check vmap_pages_range_noflush(unsigned long addr, unsigned long end,
 		pgprot_t prot, struct page **pages,
@@ -30,7 +30,7 @@ static inline void vunmap_range_noflush(unsigned long start, unsigned long end)
 }
 #endif
 
-struct vm_struct *__get_vm_area_node(unsigned long size,
+struct vm_struct *__safec_nullable __get_vm_area_node(unsigned long size,
 		unsigned long align, unsigned long shift,
 		unsigned long vm_flags, unsigned long start,
 		unsigned long end, int node, gfp_t gfp_mask,

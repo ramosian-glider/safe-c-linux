@@ -30,7 +30,9 @@ static int __init proc_loadavg_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = proc_create_single("loadavg", 0, NULL, loadavg_proc_show);
+	__unsafe {
+		pde = proc_create_single("loadavg", 0, NULL, loadavg_proc_show);
+	}
 	pde_make_permanent(pde);
 	return 0;
 }

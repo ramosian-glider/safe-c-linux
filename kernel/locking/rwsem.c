@@ -277,14 +277,29 @@ static inline bool rwsem_write_trylock(struct rw_semaphore *sem)
  * Return the real task structure pointer of the owner and the embedded
  * flags in the owner. pflags must be non-NULL.
  */
-static inline struct task_struct *
+static inline struct task_struct *__safec_nullable
 rwsem_owner_flags(struct rw_semaphore *sem, unsigned long *pflags)
 {
 	unsigned long owner = atomic_long_read(&sem->owner);
 
 	*pflags = owner & RWSEM_OWNER_FLAGS_MASK;
-	return (struct task_struct *)(owner & ~RWSEM_OWNER_FLAGS_MASK);
+	__unsafe {
+		return __unsafe_forge_single(struct task_struct *__safec_nullable,
+					     owner & ~RWSEM_OWNER_FLAGS_MASK);
+	}
 }
+
+#ifdef __SAFE_C__
+__unsafe static inline struct rw_semaphore *__safec_rwsem_err_ptr(long err)
+{
+	return (struct rw_semaphore *)ERR_PTR(err);
+}
+#else
+static inline struct rw_semaphore *__safec_rwsem_err_ptr(long err)
+{
+	return ERR_PTR(err);
+}
+#endif
 
 /*
  * Guide to the rw_semaphore's count field.
@@ -337,7 +352,7 @@ enum rwsem_waiter_type {
 
 struct rwsem_waiter {
 	struct list_head list;
-	struct task_struct *task;
+	struct task_struct *__safec_nullable task;
 	enum rwsem_waiter_type type;
 	unsigned long timeout;
 	bool handoff_set;
@@ -401,8 +416,8 @@ rwsem_del_waiter(struct rw_semaphore *sem, struct rwsem_waiter *waiter)
 }
 
 static inline
-struct rwsem_waiter *next_waiter(const struct rw_semaphore *sem,
-				 const struct rwsem_waiter *waiter)
+struct rwsem_waiter *__safec_nullable next_waiter(const struct rw_semaphore *sem,
+						 const struct rwsem_waiter *waiter)
 	__must_hold(&sem->wait_lock)
 {
 	struct rwsem_waiter *next = list_first_entry(&waiter->list,
@@ -441,9 +456,13 @@ static void rwsem_mark_wake(struct rw_semaphore *sem,
 	 * the wakeup(s) to perform.
 	 */
 	waiter = sem->first_waiter;
+	if (!waiter)
+		return;
 
 	if (waiter->type == RWSEM_WAITING_FOR_WRITE) {
 		if (wake_type == RWSEM_WAKE_ANY) {
+			struct task_struct *tsk = waiter->task;
+
 			/*
 			 * Mark writer at the front of the queue for wakeup.
 			 * Until the task is actually later awoken later by
@@ -451,7 +470,8 @@ static void rwsem_mark_wake(struct rw_semaphore *sem,
 			 * Readers, on the other hand, will block as they
 			 * will notice the queued writer.
 			 */
-			wake_q_add(wake_q, waiter->task);
+			if (tsk)
+				wake_q_add(wake_q, tsk);
 			lockevent_inc(rwsem_wake_writer);
 		}
 
@@ -470,7 +490,7 @@ static void rwsem_mark_wake(struct rw_semaphore *sem,
 	 * so we can bail out early if a writer stole the lock.
 	 */
 	if (wake_type != RWSEM_WAKE_READ_OWNED) {
-		struct task_struct *owner;
+		struct task_struct *__safec_nullable owner;
 
 		adjustment = RWSEM_READER_BIAS;
 		oldcount = atomic_long_fetch_add(adjustment, &sem->count);
@@ -498,7 +518,8 @@ static void rwsem_mark_wake(struct rw_semaphore *sem,
 		 * the reader is copied over.
 		 */
 		owner = waiter->task;
-		__rwsem_set_reader_owned(sem, owner);
+		if (owner)
+			__rwsem_set_reader_owned(sem, owner);
 	}
 
 	/*
@@ -571,7 +592,8 @@ static void rwsem_mark_wake(struct rw_semaphore *sem,
 		struct task_struct *tsk;
 
 		tsk = waiter->task;
-		get_task_struct(tsk);
+		if (tsk)
+			get_task_struct(tsk);
 
 		/*
 		 * Ensure calling get_task_struct() before setting the reader
@@ -579,12 +601,13 @@ static void rwsem_mark_wake(struct rw_semaphore *sem,
 		 * race with do_exit() by always holding a reference count
 		 * to the task to wakeup.
 		 */
-		smp_store_release(&waiter->task, NULL);
+		smp_store_release(&waiter->task, 0);
 		/*
 		 * Ensure issuing the wakeup (either by us or someone else)
 		 * after setting the reader waiter to nil.
 		 */
-		wake_q_add_safe(wake_q, tsk);
+		if (tsk)
+			wake_q_add_safe(wake_q, tsk);
 	}
 }
 
@@ -629,6 +652,9 @@ static inline bool rwsem_try_write_lock(struct rw_semaphore *sem,
 	struct rwsem_waiter *first = sem->first_waiter;
 	long count, new;
 
+	if (!first)
+		return false;
+
 	lockdep_assert_held(&sem->wait_lock);
 
 	count = atomic_long_read(&sem->count);
@@ -653,7 +679,9 @@ static inline bool rwsem_try_write_lock(struct rw_semaphore *sem,
 			 * if it is an RT task or wait in the wait queue
 			 * for too long.
 			 */
-			if (has_handoff || (!rt_or_dl_task(waiter->task) &&
+			struct task_struct *tsk = waiter->task;
+
+			if (has_handoff || (tsk && !rt_or_dl_task(tsk) &&
 					    !time_after(jiffies, waiter->timeout)))
 				return false;
 
@@ -727,7 +755,7 @@ static inline bool rwsem_try_write_lock_unqueued(struct rw_semaphore *sem)
 
 static inline bool rwsem_can_spin_on_owner(struct rw_semaphore *sem)
 {
-	struct task_struct *owner;
+	struct task_struct *__safec_nullable owner;
 	unsigned long flags;
 	bool ret = true;
 
@@ -753,7 +781,7 @@ static inline bool rwsem_can_spin_on_owner(struct rw_semaphore *sem)
 }
 
 static inline enum owner_state
-rwsem_owner_state(struct task_struct *owner, unsigned long flags)
+rwsem_owner_state(struct task_struct *__safec_nullable owner, unsigned long flags)
 {
 	if (flags & RWSEM_NONSPINNABLE)
 		return OWNER_NONSPINNABLE;
@@ -767,7 +795,7 @@ rwsem_owner_state(struct task_struct *owner, unsigned long flags)
 static noinline enum owner_state
 rwsem_spin_on_owner(struct rw_semaphore *sem)
 {
-	struct task_struct *new, *owner;
+	struct task_struct *__safec_nullable new, *__safec_nullable owner;
 	unsigned long flags, new_flags;
 	enum owner_state state;
 
@@ -775,7 +803,7 @@ rwsem_spin_on_owner(struct rw_semaphore *sem)
 
 	owner = rwsem_owner_flags(sem, &flags);
 	state = rwsem_owner_state(owner, flags);
-	if (state != OWNER_WRITER)
+	if (state != OWNER_WRITER || !owner)
 		return state;
 
 	for (;;) {
@@ -1077,7 +1105,9 @@ queue:
 		}
 		adjustment += RWSEM_FLAG_WAITERS;
 		INIT_LIST_HEAD(&waiter.list);
-		sem->first_waiter = &waiter;
+		__unsafe {
+			sem->first_waiter = &waiter;
+		}
 	} else {
 		list_add_tail(&waiter.list, &first->list);
 	}
@@ -1129,7 +1159,7 @@ out_nolock:
 	__set_current_state(TASK_RUNNING);
 	lockevent_inc(rwsem_rlock_fail);
 	trace_contention_end(sem, -EINTR);
-	return ERR_PTR(-EINTR);
+	return __safec_rwsem_err_ptr(-EINTR);
 }
 
 /*
@@ -1174,7 +1204,9 @@ rwsem_down_write_slowpath(struct rw_semaphore *sem, int state)
 		}
 	} else {
 		INIT_LIST_HEAD(&waiter.list);
-		sem->first_waiter = &waiter;
+		__unsafe {
+			sem->first_waiter = &waiter;
+		}
 		atomic_long_or(RWSEM_FLAG_WAITERS, &sem->count);
 	}
 
@@ -1234,7 +1266,7 @@ out_nolock:
 	rwsem_del_wake_waiter(sem, &waiter, &wake_q);
 	lockevent_inc(rwsem_wlock_fail);
 	trace_contention_end(sem, -EINTR);
-	return ERR_PTR(-EINTR);
+	return __safec_rwsem_err_ptr(-EINTR);
 }
 
 /*

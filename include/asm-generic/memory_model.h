@@ -43,8 +43,29 @@ static inline int pfn_valid(unsigned long pfn)
 #elif defined(CONFIG_SPARSEMEM_VMEMMAP)
 
 /* memmap is virtually contiguous.  */
+#ifdef __SAFE_C__
+#define __pfn_to_page(_pfn) ({						\
+	struct page *__single __safec_p;				\
+	__unsafe {							\
+		__safec_p = __unsafe_forge_single(struct page *,	\
+			(unsigned long)VMEMMAP_START +			\
+			(unsigned long)(_pfn) * sizeof(struct page));	\
+	}								\
+	__safec_p;							\
+})
+#define __page_to_pfn(_pg) ({						\
+	unsigned long __safec_pfn;					\
+	__unsafe {							\
+		__safec_pfn = (unsigned long)((long)((unsigned long)(_pg) - \
+			(unsigned long)VMEMMAP_START) /			\
+			(long)sizeof(struct page));			\
+	}								\
+	__safec_pfn;							\
+})
+#else
 #define __pfn_to_page(pfn)	(vmemmap + (pfn))
 #define __page_to_pfn(page)	(unsigned long)((page) - vmemmap)
+#endif
 
 #elif defined(CONFIG_SPARSEMEM)
 /*

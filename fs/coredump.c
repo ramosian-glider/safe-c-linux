@@ -530,7 +530,7 @@ static int zap_threads(struct task_struct *tsk,
 
 static void coredump_wait_inactive(struct core_state *core_state)
 {
-	struct core_thread *ptr;
+	struct core_thread *__safec_nullable ptr;
 
 	wait_var_event_state(&core_state->threads_remaining,
 			     !atomic_read_acquire(&core_state->threads_remaining),
@@ -560,13 +560,16 @@ static int coredump_wait(int exit_code, struct core_state *core_state)
 
 static void coredump_finish(enum coredump_state state)
 {
-	struct core_thread *curr, *next;
-	struct task_struct *task;
+	struct core_state *__safec_nullable cs;
+	struct core_thread *__safec_nullable curr;
+	struct core_thread *__safec_nullable next;
+	struct task_struct *__safec_nullable task;
 
 	spin_lock_irq(&current->sighand->siglock);
 	if ((state & COREDUMP_STATE_STARTED) && !__fatal_signal_pending(current))
 		current->signal->group_exit_code |= 0x80;
-	next = current->signal->core_state->tasks;
+	cs = current->signal->core_state;
+	next = cs ? cs->tasks : NULL;
 	current->signal->core_state = NULL;
 	spin_unlock_irq(&current->sighand->siglock);
 
@@ -582,7 +585,8 @@ static void coredump_finish(enum coredump_state state)
 		smp_mb();
 		/* Any wakeup now lets the thread exit, rcu keeps it alive. */
 		curr->task = NULL;
-		wake_up_process(task);
+		if (task)
+			wake_up_process(task);
 	}
 }
 
@@ -1187,7 +1191,7 @@ static void coredump_cleanup(struct core_name *cn, struct coredump_params *cprm)
 }
 
 static inline bool coredump_skip(const struct coredump_params *cprm,
-				 const struct linux_binfmt *binfmt)
+				 const struct linux_binfmt *__safec_nullable binfmt)
 {
 	if (!binfmt)
 		return true;
@@ -1274,7 +1278,7 @@ void vfs_coredump(const kernel_siginfo_t *siginfo)
 	struct core_state core_state;
 	struct core_name cn;
 	const struct mm_struct *mm = current->mm;
-	const struct linux_binfmt *binfmt = mm->binfmt;
+	const struct linux_binfmt *__safec_nullable binfmt = mm->binfmt;
 	int argc = 0;
 	struct coredump_params cprm = {
 		.siginfo = siginfo,
@@ -1288,7 +1292,7 @@ void vfs_coredump(const kernel_siginfo_t *siginfo)
 
 	audit_core_dumps(siginfo->si_signo);
 
-	if (coredump_skip(&cprm, binfmt))
+	if (!binfmt || coredump_skip(&cprm, binfmt))
 		return;
 
 	CLASS(prepare_creds, cred)();

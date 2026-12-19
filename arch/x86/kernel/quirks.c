@@ -70,7 +70,7 @@ static enum {
 	ATI_FORCE_HPET_RESUME,
 } force_hpet_resume_type;
 
-static void __iomem *rcba_base;
+static void __iomem *__safec_nullable rcba_base;
 
 static void ich_force_hpet_resume(void)
 {
@@ -82,6 +82,18 @@ static void ich_force_hpet_resume(void)
 	BUG_ON(rcba_base == NULL);
 
 	/* read the Function Disable register, dword mode only */
+#ifdef __SAFE_C__
+	__unsafe {
+		void __iomem *__bidi_indexable base =
+			__unsafe_forge_bidi_indexable(void __iomem *, rcba_base, 0x4000);
+
+		val = readl(base + 0x3404);
+		if (!(val & 0x80))
+			writel(val | 0x80, base + 0x3404);
+
+		val = readl(base + 0x3404);
+	}
+#else
 	val = readl(rcba_base + 0x3404);
 	if (!(val & 0x80)) {
 		/* HPET disabled in HPTC. Trying to enable */
@@ -89,6 +101,7 @@ static void ich_force_hpet_resume(void)
 	}
 
 	val = readl(rcba_base + 0x3404);
+#endif
 	if (!(val & 0x80))
 		BUG();
 	else
@@ -121,6 +134,28 @@ static void ich_force_enable_hpet(struct pci_dev *dev)
 	}
 
 	/* read the Function Disable register, dword mode only */
+#ifdef __SAFE_C__
+	__unsafe {
+		void __iomem *__bidi_indexable base =
+			__unsafe_forge_bidi_indexable(void __iomem *, rcba_base, 0x4000);
+
+		val = readl(base + 0x3404);
+		if (val & 0x80) {
+			/* HPET is enabled in HPTC. Just not reported by BIOS */
+			val = val & 0x3;
+			force_hpet_address = 0xFED00000 | (val << 12);
+			dev_printk(KERN_DEBUG, &dev->dev, "Force enabled HPET at "
+				"0x%lx\n", force_hpet_address);
+			iounmap(rcba_base);
+			return;
+		}
+
+		/* HPET disabled in HPTC. Trying to enable */
+		writel(val | 0x80, base + 0x3404);
+
+		val = readl(base + 0x3404);
+	}
+#else
 	val = readl(rcba_base + 0x3404);
 
 	if (val & 0x80) {
@@ -137,6 +172,7 @@ static void ich_force_enable_hpet(struct pci_dev *dev)
 	writel(val | 0x80, rcba_base + 0x3404);
 
 	val = readl(rcba_base + 0x3404);
+#endif
 	if (!(val & 0x80)) {
 		err = 1;
 	} else {
@@ -177,7 +213,7 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_INTEL, PCI_DEVICE_ID_INTEL_ICH9_7,
 DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_INTEL, 0x3a16,	/* ICH10 */
 			 ich_force_enable_hpet);
 
-static struct pci_dev *cached_dev;
+static struct pci_dev *__safec_nullable cached_dev;
 
 static void hpet_print_force_info(void)
 {
@@ -352,6 +388,9 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_VIA, PCI_DEVICE_ID_VIA_CX700,
 
 static void ati_force_hpet_resume(void)
 {
+	if (!cached_dev)
+		return;
+
 	pci_write_config_dword(cached_dev, 0x14, 0xfed00000);
 	printk(KERN_DEBUG "Force enabled HPET at resume\n");
 }
@@ -426,6 +465,9 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_ATI, PCI_DEVICE_ID_ATI_IXP400_SMBUS,
  */
 static void nvidia_force_hpet_resume(void)
 {
+	if (!cached_dev)
+		return;
+
 	pci_write_config_dword(cached_dev, 0x44, 0xfed00001);
 	printk(KERN_DEBUG "Force enabled HPET at resume\n");
 }

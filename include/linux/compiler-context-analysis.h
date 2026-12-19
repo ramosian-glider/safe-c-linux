@@ -6,7 +6,7 @@
 #ifndef _LINUX_COMPILER_CONTEXT_ANALYSIS_H
 #define _LINUX_COMPILER_CONTEXT_ANALYSIS_H
 
-#if defined(WARN_CONTEXT_ANALYSIS) && !defined(__CHECKER__) && !defined(__GENKSYMS__)
+#if defined(WARN_CONTEXT_ANALYSIS) && !defined(__CHECKER__) && !defined(__GENKSYMS__) && !defined(__SAFE_C__)
 
 /*
  * These attributes define new context lock (Clang: capability) types.
@@ -183,8 +183,13 @@
 # define __try_acquire_shared_ctx_lock(var, ret)	(ret)
 # define __release_ctx_lock(var)			do { } while (0)
 # define __release_shared_ctx_lock(var)		do { } while (0)
+#ifdef __SAFE_C__
+# define __assume_ctx_lock(var)			do { if (0) (void)(var); } while (0)
+# define __assume_shared_ctx_lock(var)		do { if (0) (void)(var); } while (0)
+#else
 # define __assume_ctx_lock(var)			do { (void)(var); } while (0)
 # define __assume_shared_ctx_lock(var)			do { (void)(var); } while (0)
+#endif
 # define context_lock_struct(name, ...)		struct __VA_ARGS__ name
 # define disable_context_analysis()
 # define enable_context_analysis()
@@ -242,8 +247,12 @@
  * their value cannot be determined (e.g. when passing a non-const pointer to an
  * alias as a function argument).
  */
+#ifdef __SAFE_C__
+#define context_unsafe_alias(p) ((void)(p))
+#else
 #define context_unsafe_alias(p) _context_unsafe_alias((void **)&(p))
 static inline void _context_unsafe_alias(void **p) { }
+#endif
 
 /**
  * token_context_lock() - declare an abstract global context lock instance

@@ -64,12 +64,24 @@ static DEFINE_PER_CPU(struct cpu_fbatches, cpu_fbatches) = {
 	.lock_irq = INIT_LOCAL_LOCK(lock_irq),
 };
 
-static void __page_cache_release(struct folio *folio, struct lruvec **lruvecp,
-		unsigned long *flagsp)
+static inline void __folio_lruvec_relock_irqsave(struct folio *folio,
+		struct lruvec *__safec_nullable *lruvecp, unsigned long *flags)
+{
+	__unsafe {
+		folio_lruvec_relock_irqsave(folio,
+			__unsafe_forge_single(struct lruvec **, lruvecp),
+			flags);
+	}
+}
+
+static void __page_cache_release(struct folio *folio,
+				 struct lruvec *__safec_nullable *lruvecp,
+				 unsigned long *flagsp)
 {
 	if (folio_test_lru(folio)) {
-		folio_lruvec_relock_irqsave(folio, lruvecp, flagsp);
-		lruvec_del_folio(*lruvecp, folio);
+		__folio_lruvec_relock_irqsave(folio, lruvecp, flagsp);
+		if (*lruvecp)
+			lruvec_del_folio(*lruvecp, folio);
 		__folio_clear_lru_flags(folio);
 	}
 }
@@ -80,7 +92,11 @@ static void __page_cache_release(struct folio *folio, struct lruvec **lruvecp,
  */
 static void page_cache_release(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	struct lruvec *__single __safec_nullable lruvec = 0;
+#else
 	struct lruvec *lruvec = NULL;
+#endif
 	unsigned long flags;
 
 	__page_cache_release(folio, &lruvec, &flags);
@@ -103,7 +119,7 @@ void __folio_put(struct folio *folio)
 	page_cache_release(folio);
 	folio_unqueue_deferred_split(folio);
 	mem_cgroup_uncharge(folio);
-	free_frozen_pages(&folio->page, folio_order(folio));
+	__unsafe { free_frozen_pages(&folio->page, folio_order(folio)); }
 }
 EXPORT_SYMBOL(__folio_put);
 
@@ -126,9 +142,11 @@ bool folio_ref_count_over_limit_slowpath(const struct folio *folio,
 		return false;
 
 over_limit:
-	pr_warn_ratelimited("folio:%p refcount:%d mapcount:%d mapping:%p index:%#lx reached refcount limit\n",
-			    folio, (int)ref_count, folio_mapcount(folio),
-			    folio_mapping(folio), folio->index);
+	__unsafe {
+		pr_warn_ratelimited("folio:%p refcount:%d mapcount:%d mapping:%p index:%#lx reached refcount limit\n",
+				    folio, (int)ref_count, folio_mapcount(folio),
+				    folio_mapping(folio), folio->index);
+	}
 	return true;
 }
 EXPORT_SYMBOL_GPL(folio_ref_count_over_limit_slowpath);
@@ -166,7 +184,7 @@ static void lru_add(struct lruvec *lruvec, struct folio *folio)
 		 * safe side, underestimate, let page reclaim fix it, rather
 		 * than leaving a page on the unevictable LRU indefinitely.
 		 */
-		folio->mlock_count = 0;
+		__unsafe { folio->mlock_count = 0; }
 		if (!was_unevictable)
 			__count_vm_events(UNEVICTABLE_PGCULLED, nr_pages);
 	}
@@ -178,7 +196,11 @@ static void lru_add(struct lruvec *lruvec, struct folio *folio)
 static void folio_batch_move_lru(struct folio_batch *fbatch, move_fn_t move_fn)
 {
 	int i;
+#ifdef __SAFE_C__
+	struct lruvec *__single __safec_nullable lruvec = 0;
+#else
 	struct lruvec *lruvec = NULL;
+#endif
 	unsigned long flags = 0;
 	struct folio_batch free_fbatch;
 	bool is_lru_add = (move_fn == lru_add);
@@ -211,13 +233,20 @@ static void folio_batch_move_lru(struct folio_batch *fbatch, move_fn_t move_fn)
 			__folio_clear_active(folio);
 			__folio_clear_unevictable(folio);
 			folio_unqueue_deferred_split(folio);
+#ifdef __SAFE_C__
+			__unsafe {
+				fbatch->folios[i] = __unsafe_forge_single(struct folio *, 0);
+			}
+#else
 			fbatch->folios[i] = NULL;
+#endif
 			folio_batch_add(&free_fbatch, folio);
 			continue;
 		}
 
-		folio_lruvec_relock_irqsave(folio, &lruvec, &flags);
-		move_fn(lruvec, folio);
+		__folio_lruvec_relock_irqsave(folio, &lruvec, &flags);
+		if (lruvec)
+			move_fn(lruvec, folio);
 
 		folio_set_lru(folio);
 	}
@@ -237,7 +266,7 @@ static void folio_batch_move_lru(struct folio_batch *fbatch, move_fn_t move_fn)
 static void __folio_batch_add_and_move(struct folio_batch __percpu *fbatch,
 		struct folio *folio, move_fn_t move_fn, bool disable_irq)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	folio_get(folio);
 
@@ -292,6 +321,16 @@ void folio_rotate_reclaimable(struct folio *folio)
 	folio_batch_add_and_move(folio, lru_move_tail);
 }
 
+static inline void __folio_count_memcg_events(struct lruvec *lruvec,
+					      enum vm_event_item idx,
+					      unsigned long count)
+{
+	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
+
+	if (memcg)
+		count_memcg_events(memcg, idx, count);
+}
+
 static void lru_activate(struct lruvec *lruvec, struct folio *folio)
 {
 	long nr_pages = folio_nr_pages(folio);
@@ -306,7 +345,7 @@ static void lru_activate(struct lruvec *lruvec, struct folio *folio)
 	trace_mm_lru_activate(folio);
 
 	__count_vm_events(PGACTIVATE, nr_pages);
-	count_memcg_events(lruvec_memcg(lruvec), PGACTIVATE, nr_pages);
+	__folio_count_memcg_events(lruvec, PGACTIVATE, nr_pages);
 }
 
 #ifdef CONFIG_SMP
@@ -594,8 +633,7 @@ static void lru_deactivate_file(struct lruvec *lruvec, struct folio *folio)
 
 	if (active) {
 		__count_vm_events(PGDEACTIVATE, nr_pages);
-		count_memcg_events(lruvec_memcg(lruvec), PGDEACTIVATE,
-				     nr_pages);
+		__folio_count_memcg_events(lruvec, PGDEACTIVATE, nr_pages);
 	}
 }
 
@@ -612,7 +650,7 @@ static void lru_deactivate(struct lruvec *lruvec, struct folio *folio)
 	lruvec_add_folio(lruvec, folio);
 
 	__count_vm_events(PGDEACTIVATE, nr_pages);
-	count_memcg_events(lruvec_memcg(lruvec), PGDEACTIVATE, nr_pages);
+	__folio_count_memcg_events(lruvec, PGDEACTIVATE, nr_pages);
 }
 
 static void lru_lazyfree(struct lruvec *lruvec, struct folio *folio)
@@ -636,7 +674,7 @@ static void lru_lazyfree(struct lruvec *lruvec, struct folio *folio)
 	lruvec_add_folio(lruvec, folio);
 
 	__count_vm_events(PGLAZYFREE, nr_pages);
-	count_memcg_events(lruvec_memcg(lruvec), PGLAZYFREE, nr_pages);
+	__folio_count_memcg_events(lruvec, PGLAZYFREE, nr_pages);
 }
 
 /*
@@ -1005,15 +1043,30 @@ void lru_cache_disable(void)
  * Context: May be called in process or interrupt context, but not in NMI
  * context.  May be called while holding a spinlock.
  */
-void folios_put_refs(struct folio_batch *folios, unsigned int *refs)
+void folios_put_refs(struct folio_batch *folios, unsigned int *__safec_nullable refs)
 {
 	int i, j;
+#ifdef __SAFE_C__
+	struct lruvec *__single __safec_nullable lruvec = 0;
+	unsigned int *__bidi_indexable ref_arr = 0;
+#else
 	struct lruvec *lruvec = NULL;
+	unsigned int *ref_arr = refs;
+#endif
 	unsigned long flags = 0;
+
+#ifdef __SAFE_C__
+	if (refs && folios->nr) {
+		__unsafe {
+			ref_arr = __unsafe_forge_bidi_indexable(unsigned int *,
+				refs, (size_t)folios->nr * sizeof(*refs));
+		}
+	}
+#endif
 
 	for (i = 0, j = 0; i < folios->nr; i++) {
 		struct folio *folio = folios->folios[i];
-		unsigned int nr_refs = refs ? refs[i] : 1;
+		unsigned int nr_refs = ref_arr ? ref_arr[i] : 1;
 
 		/* Folio batch entry may have been preemptively removed during drain. */
 		if (!folio)
@@ -1076,12 +1129,24 @@ EXPORT_SYMBOL(folios_put_refs);
  * or folio pointers. We ignore any encoded bits, and turn any of
  * them into just a folio that gets free'd.
  */
-void release_pages(release_pages_arg arg, int nr)
+void (release_pages)(release_pages_arg arg, int nr)
 {
 	struct folio_batch fbatch;
 	int refs[FOLIO_BATCH_SIZE];
+#ifdef __SAFE_C__
+	struct encoded_page **__bidi_indexable encoded;
+#else
 	struct encoded_page **encoded = arg.encoded_pages;
+#endif
 	int i;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		encoded = __unsafe_forge_bidi_indexable(
+			struct encoded_page **, arg.encoded_pages,
+			(size_t)(nr > 0 ? nr : 1) * sizeof(*encoded));
+	}
+#endif
 
 	folio_batch_init(&fbatch);
 	for (i = 0; i < nr; i++) {

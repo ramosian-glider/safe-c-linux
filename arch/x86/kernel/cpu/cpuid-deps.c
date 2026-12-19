@@ -106,16 +106,16 @@ static inline void clear_feature(struct cpuinfo_x86 *c, unsigned int feature)
 	 */
 	if (!c) {
 		clear_cpu_cap(&boot_cpu_data, feature);
-		set_bit(feature, (unsigned long *)cpu_caps_cleared);
+		__unsafe { set_bit(feature, (unsigned long *)cpu_caps_cleared); }
 	} else {
-		clear_bit(feature, (unsigned long *)c->x86_capability);
+		__unsafe { clear_bit(feature, (unsigned long *)c->x86_capability); }
 	}
 }
 
 /* Take the capabilities and the BUG bits into account */
 #define MAX_FEATURE_BITS ((NCAPINTS + NBUGINTS) * sizeof(u32) * 8)
 
-static void do_clear_cpu_cap(struct cpuinfo_x86 *c, unsigned int feature)
+static void do_clear_cpu_cap(struct cpuinfo_x86 *__safec_nullable c, unsigned int feature)
 {
 	DECLARE_BITMAP(disable, MAX_FEATURE_BITS);
 	const struct cpuid_dep *d;
@@ -148,7 +148,7 @@ static void do_clear_cpu_cap(struct cpuinfo_x86 *c, unsigned int feature)
 	} while (changed);
 }
 
-void clear_cpu_cap(struct cpuinfo_x86 *c, unsigned int feature)
+void clear_cpu_cap(struct cpuinfo_x86 *__safec_nullable c, unsigned int feature)
 {
 	do_clear_cpu_cap(c, feature);
 }
@@ -163,14 +163,22 @@ void setup_clear_cpu_cap(unsigned int feature)
  * the X86_FEATURE_* numerals to make it easier to identify
  * the feature.
  */
-static const char *x86_feature_name(unsigned int feature, char *buf)
+static const char *x86_feature_name(unsigned int feature, char *__safec_counted_by(16) buf)
 {
 	if (x86_cap_flags[feature])
 		return x86_cap_flags[feature];
 
 	snprintf(buf, 16, "%d*32+%2d", feature / 32, feature % 32);
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated __ret;
+		__unsafe { __ret = __unsafe_null_terminated_from_indexable(buf); }
+		return __ret;
+	}
+#else
 	return buf;
+#endif
 }
 
 void check_cpufeature_deps(struct cpuinfo_x86 *c)

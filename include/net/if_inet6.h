@@ -226,11 +226,20 @@ static inline void ipv6_eth_mc_map(const struct in6_addr *addr, char *buf)
 	 *      |   33  |   33  | DST13 | DST14 | DST15 | DST16 |
 	 *      +-------+-------+-------+-------+-------+-------+
 	 */
+#ifdef __SAFE_C__
+	char *__bidi_indexable p;
 
+	__unsafe { p = __unsafe_forge_bidi_indexable(char *, buf, 6); }
+	p[0] = 0x33;
+	p[1] = 0x33;
+
+	memcpy(p + 2, &addr->s6_addr32[3], sizeof(__u32));
+#else
 	buf[0]= 0x33;
 	buf[1]= 0x33;
 
 	memcpy(buf + 2, &addr->s6_addr32[3], sizeof(__u32));
+#endif
 }
 
 static inline void ipv6_arcnet_mc_map(const struct in6_addr *addr, char *buf)
@@ -241,6 +250,29 @@ static inline void ipv6_arcnet_mc_map(const struct in6_addr *addr, char *buf)
 static inline void ipv6_ib_mc_map(const struct in6_addr *addr,
 				  const unsigned char *broadcast, char *buf)
 {
+#ifdef __SAFE_C__
+	const unsigned char *__bidi_indexable b;
+	char *__bidi_indexable p;
+	unsigned char scope;
+
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(const unsigned char *, broadcast, 20);
+		p = __unsafe_forge_bidi_indexable(char *, buf, 20);
+	}
+	scope = b[5] & 0xF;
+
+	p[0]  = 0;		/* Reserved */
+	p[1]  = 0xff;		/* Multicast QPN */
+	p[2]  = 0xff;
+	p[3]  = 0xff;
+	p[4]  = 0xff;
+	p[5]  = 0x10 | scope;	/* scope from broadcast address */
+	p[6]  = 0x60;		/* IPv6 signature */
+	p[7]  = 0x1b;
+	p[8]  = b[8];		/* P_Key */
+	p[9]  = b[9];
+	memcpy(p + 10, addr->s6_addr + 6, 10);
+#else
 	unsigned char scope = broadcast[5] & 0xF;
 
 	buf[0]  = 0;		/* Reserved */
@@ -254,11 +286,31 @@ static inline void ipv6_ib_mc_map(const struct in6_addr *addr,
 	buf[8]  = broadcast[8];	/* P_Key */
 	buf[9]  = broadcast[9];
 	memcpy(buf + 10, addr->s6_addr + 6, 10);
+#endif
 }
 
 static inline int ipv6_ipgre_mc_map(const struct in6_addr *addr,
 				    const unsigned char *broadcast, char *buf)
 {
+#ifdef __SAFE_C__
+	const unsigned char *__bidi_indexable b;
+	char *__bidi_indexable p;
+
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(const unsigned char *, broadcast, 4);
+		p = __unsafe_forge_bidi_indexable(char *, buf, 4);
+	}
+	if ((b[0] | b[1] | b[2] | b[3]) != 0) {
+		memcpy(p, b, 4);
+	} else {
+		/* v4mapped? */
+		if ((addr->s6_addr32[0] | addr->s6_addr32[1] |
+		     (addr->s6_addr32[2] ^ htonl(0x0000ffff))) != 0)
+			return -EINVAL;
+		memcpy(p, &addr->s6_addr32[3], 4);
+	}
+	return 0;
+#else
 	if ((broadcast[0] | broadcast[1] | broadcast[2] | broadcast[3]) != 0) {
 		memcpy(buf, broadcast, 4);
 	} else {
@@ -269,6 +321,7 @@ static inline int ipv6_ipgre_mc_map(const struct in6_addr *addr,
 		memcpy(buf, &addr->s6_addr32[3], 4);
 	}
 	return 0;
+#endif
 }
 
 #endif

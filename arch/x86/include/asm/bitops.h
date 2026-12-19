@@ -36,21 +36,29 @@
  * bit 0 is the LSB of addr; bit 32 is the LSB of (addr+1).
  */
 
+#ifdef __SAFE_C__
+#define __safec_x86_bit_cb(nr) __counted_by(BIT_WORD(nr) + 1)
+#define __safec_bit_arg(addr) __unsafe_forge_single(volatile unsigned long *, addr)
+#define RLONG_ADDR(x)			 "m" (*__unsafe_forge_single(volatile long *, x))
+#define WBYTE_ADDR(x)			"+m" (*__unsafe_forge_single(volatile char *, x))
+#define CONST_MASK_ADDR(nr, addr)	WBYTE_ADDR(__unsafe_forge_single(volatile char *, (unsigned long)(addr) + ((nr)>>3)))
+#else
+#define __safec_x86_bit_cb(nr)
+#define __safec_bit_arg(addr) addr
 #define RLONG_ADDR(x)			 "m" (*(volatile long *) (x))
 #define WBYTE_ADDR(x)			"+m" (*(volatile char *) (x))
+#define CONST_MASK_ADDR(nr, addr)	WBYTE_ADDR((void *)(addr) + ((nr)>>3))
+#endif
 
 #define ADDR				RLONG_ADDR(addr)
 
-/*
- * We do the locked ops that don't return the old value as
- * a mask operation on a byte.
- */
-#define CONST_MASK_ADDR(nr, addr)	WBYTE_ADDR((void *)(addr) + ((nr)>>3))
 #define CONST_MASK(nr)			(1 << ((nr) & 7))
 
-static __always_inline void
-arch_set_bit(long nr, volatile unsigned long *addr)
+__unsafe static __always_inline void
+arch_set_bit(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
+	long __nr = nr;
+
 	if (__builtin_constant_p(nr)) {
 		asm_inline volatile(LOCK_PREFIX "orb %b1,%0"
 			: CONST_MASK_ADDR(nr, addr)
@@ -58,43 +66,49 @@ arch_set_bit(long nr, volatile unsigned long *addr)
 			: "memory");
 	} else {
 		asm_inline volatile(LOCK_PREFIX __ASM_SIZE(bts) " %1,%0"
-			: : RLONG_ADDR(addr), "Ir" (nr) : "memory");
+			: : RLONG_ADDR(addr), "Ir" (__nr) : "memory");
 	}
 }
 
-static __always_inline void
-arch___set_bit(unsigned long nr, volatile unsigned long *addr)
+__unsafe static __always_inline void
+arch___set_bit(unsigned long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
-	asm volatile(__ASM_SIZE(bts) " %1,%0" : : ADDR, "Ir" (nr) : "memory");
+	unsigned long __nr = nr;
+
+	asm volatile(__ASM_SIZE(bts) " %1,%0" : : ADDR, "Ir" (__nr) : "memory");
 }
 
-static __always_inline void
-arch_clear_bit(long nr, volatile unsigned long *addr)
+__unsafe static __always_inline void
+arch_clear_bit(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
+	long __nr = nr;
+
 	if (__builtin_constant_p(nr)) {
 		asm_inline volatile(LOCK_PREFIX "andb %b1,%0"
 			: CONST_MASK_ADDR(nr, addr)
 			: "iq" (~CONST_MASK(nr)));
 	} else {
 		asm_inline volatile(LOCK_PREFIX __ASM_SIZE(btr) " %1,%0"
-			: : RLONG_ADDR(addr), "Ir" (nr) : "memory");
+			: : RLONG_ADDR(addr), "Ir" (__nr) : "memory");
 	}
 }
 
 static __always_inline void
-arch_clear_bit_unlock(long nr, volatile unsigned long *addr)
+arch_clear_bit_unlock(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
 	barrier();
 	arch_clear_bit(nr, addr);
 }
 
-static __always_inline void
-arch___clear_bit(unsigned long nr, volatile unsigned long *addr)
+__unsafe static __always_inline void
+arch___clear_bit(unsigned long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
-	asm volatile(__ASM_SIZE(btr) " %1,%0" : : ADDR, "Ir" (nr) : "memory");
+	unsigned long __nr = nr;
+
+	asm volatile(__ASM_SIZE(btr) " %1,%0" : : ADDR, "Ir" (__nr) : "memory");
 }
 
-static __always_inline bool arch_xor_unlock_is_negative_byte(unsigned long mask,
+__unsafe static __always_inline bool arch_xor_unlock_is_negative_byte(unsigned long mask,
 		volatile unsigned long *addr)
 {
 	bool negative;
@@ -106,57 +120,66 @@ static __always_inline bool arch_xor_unlock_is_negative_byte(unsigned long mask,
 #define arch_xor_unlock_is_negative_byte arch_xor_unlock_is_negative_byte
 
 static __always_inline void
-arch___clear_bit_unlock(long nr, volatile unsigned long *addr)
+arch___clear_bit_unlock(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
 	arch___clear_bit(nr, addr);
 }
 
-static __always_inline void
-arch___change_bit(unsigned long nr, volatile unsigned long *addr)
+__unsafe static __always_inline void
+arch___change_bit(unsigned long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
-	asm volatile(__ASM_SIZE(btc) " %1,%0" : : ADDR, "Ir" (nr) : "memory");
+	unsigned long __nr = nr;
+
+	asm volatile(__ASM_SIZE(btc) " %1,%0" : : ADDR, "Ir" (__nr) : "memory");
 }
 
-static __always_inline void
-arch_change_bit(long nr, volatile unsigned long *addr)
+__unsafe static __always_inline void
+arch_change_bit(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
+	long __nr = nr;
+
 	if (__builtin_constant_p(nr)) {
 		asm_inline volatile(LOCK_PREFIX "xorb %b1,%0"
 			: CONST_MASK_ADDR(nr, addr)
 			: "iq" (CONST_MASK(nr)));
 	} else {
 		asm_inline volatile(LOCK_PREFIX __ASM_SIZE(btc) " %1,%0"
-			: : RLONG_ADDR(addr), "Ir" (nr) : "memory");
+			: : RLONG_ADDR(addr), "Ir" (__nr) : "memory");
 	}
 }
 
-static __always_inline bool
-arch_test_and_set_bit(long nr, volatile unsigned long *addr)
+__unsafe static __always_inline bool
+arch_test_and_set_bit(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
-	return GEN_BINARY_RMWcc(LOCK_PREFIX __ASM_SIZE(bts), *addr, c, "Ir", nr);
+	long __nr = nr;
+
+	return GEN_BINARY_RMWcc(LOCK_PREFIX __ASM_SIZE(bts), *__safec_bit_arg(addr), c, "Ir", __nr);
 }
 
 static __always_inline bool
-arch_test_and_set_bit_lock(long nr, volatile unsigned long *addr)
+arch_test_and_set_bit_lock(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
 	return arch_test_and_set_bit(nr, addr);
 }
 
-static __always_inline bool
-arch___test_and_set_bit(unsigned long nr, volatile unsigned long *addr)
+__unsafe static __always_inline bool
+arch___test_and_set_bit(unsigned long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
+	unsigned long __nr = nr;
 	bool oldbit;
 
 	asm(__ASM_SIZE(bts) " %2,%1"
 	    : "=@ccc" (oldbit)
-	    : ADDR, "Ir" (nr) : "memory");
+	    : ADDR, "Ir" (__nr) : "memory");
 	return oldbit;
 }
 
-static __always_inline bool
-arch_test_and_clear_bit(long nr, volatile unsigned long *addr)
+__unsafe static __always_inline bool
+arch_test_and_clear_bit(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
-	return GEN_BINARY_RMWcc(LOCK_PREFIX __ASM_SIZE(btr), *addr, c, "Ir", nr);
+	long __nr = nr;
+
+	return GEN_BINARY_RMWcc(LOCK_PREFIX __ASM_SIZE(btr), *__safec_bit_arg(addr), c, "Ir", __nr);
 }
 
 /*
@@ -167,80 +190,100 @@ arch_test_and_clear_bit(long nr, volatile unsigned long *addr)
  * accessed from a hypervisor on the same CPU if running in a VM: don't change
  * this without also updating arch/x86/kernel/kvm.c
  */
-static __always_inline bool
-arch___test_and_clear_bit(unsigned long nr, volatile unsigned long *addr)
+__unsafe static __always_inline bool
+arch___test_and_clear_bit(unsigned long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
+	unsigned long __nr = nr;
 	bool oldbit;
 
 	asm volatile(__ASM_SIZE(btr) " %2,%1"
 		     : "=@ccc" (oldbit)
-		     : ADDR, "Ir" (nr) : "memory");
+		     : ADDR, "Ir" (__nr) : "memory");
 	return oldbit;
 }
 
-static __always_inline bool
-arch___test_and_change_bit(unsigned long nr, volatile unsigned long *addr)
+__unsafe static __always_inline bool
+arch___test_and_change_bit(unsigned long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
+	unsigned long __nr = nr;
 	bool oldbit;
 
 	asm volatile(__ASM_SIZE(btc) " %2,%1"
 		     : "=@ccc" (oldbit)
-		     : ADDR, "Ir" (nr) : "memory");
+		     : ADDR, "Ir" (__nr) : "memory");
 
 	return oldbit;
 }
 
-static __always_inline bool
-arch_test_and_change_bit(long nr, volatile unsigned long *addr)
+__unsafe static __always_inline bool
+arch_test_and_change_bit(long nr, volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
-	return GEN_BINARY_RMWcc(LOCK_PREFIX __ASM_SIZE(btc), *addr, c, "Ir", nr);
+	long __nr = nr;
+
+	return GEN_BINARY_RMWcc(LOCK_PREFIX __ASM_SIZE(btc), *__safec_bit_arg(addr), c, "Ir", __nr);
 }
 
-static __always_inline bool constant_test_bit(long nr, const volatile unsigned long *addr)
+static __always_inline bool constant_test_bit(long nr, const volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
 	return ((1UL << (nr & (BITS_PER_LONG-1))) &
 		(addr[nr >> _BITOPS_LONG_SHIFT])) != 0;
 }
 
-static __always_inline bool constant_test_bit_acquire(long nr, const volatile unsigned long *addr)
+__unsafe static __always_inline bool constant_test_bit_acquire(long nr, const volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
 	bool oldbit;
 
+#ifdef __SAFE_C__
+	asm volatile("testb %2,%1"
+		     : "=@ccnz" (oldbit)
+		     : "m" (*__unsafe_forge_single(const volatile unsigned char *, (unsigned long)addr + (nr >> 3))),
+		       "i" (1 << (nr & 7))
+		     :"memory");
+#else
 	asm volatile("testb %2,%1"
 		     : "=@ccnz" (oldbit)
 		     : "m" (((unsigned char *)addr)[nr >> 3]),
 		       "i" (1 << (nr & 7))
 		     :"memory");
+#endif
 
 	return oldbit;
 }
 
-static __always_inline bool variable_test_bit(long nr, volatile const unsigned long *addr)
+__unsafe static __always_inline bool variable_test_bit(long nr, volatile const unsigned long *__safec_x86_bit_cb(nr) addr)
 {
 	bool oldbit;
 
+#ifdef __SAFE_C__
+	long __nr = nr;
+
+	asm volatile(__ASM_SIZE(bt) " %2,%1"
+		     : "=@ccc" (oldbit)
+		     : "m" (*__unsafe_forge_single(const volatile unsigned long *, addr)), "Ir" (__nr) : "memory");
+#else
 	asm volatile(__ASM_SIZE(bt) " %2,%1"
 		     : "=@ccc" (oldbit)
 		     : "m" (*(unsigned long *)addr), "Ir" (nr) : "memory");
+#endif
 
 	return oldbit;
 }
 
 static __always_inline bool
-arch_test_bit(unsigned long nr, const volatile unsigned long *addr)
+arch_test_bit(unsigned long nr, const volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
 	return __builtin_constant_p(nr) ? constant_test_bit(nr, addr) :
 					  variable_test_bit(nr, addr);
 }
 
 static __always_inline bool
-arch_test_bit_acquire(unsigned long nr, const volatile unsigned long *addr)
+arch_test_bit_acquire(unsigned long nr, const volatile unsigned long *__safec_x86_bit_cb(nr) addr)
 {
 	return __builtin_constant_p(nr) ? constant_test_bit_acquire(nr, addr) :
 					  variable_test_bit(nr, addr);
 }
 
-static __always_inline __attribute_const__ unsigned long variable__ffs(unsigned long word)
+__unsafe static __always_inline __attribute_const__ unsigned long variable__ffs(unsigned long word)
 {
 	asm("tzcnt %1,%0"
 		: "=r" (word)
@@ -281,7 +324,7 @@ static __always_inline __attribute_const__ unsigned long variable_ffz(unsigned l
  *
  * Undefined if no set bit exists, so code should check against 0 first.
  */
-static __always_inline __attribute_const__ unsigned long __fls(unsigned long word)
+__unsafe static __always_inline __attribute_const__ unsigned long __fls(unsigned long word)
 {
 	if (__builtin_constant_p(word))
 		return BITS_PER_LONG - 1 - __builtin_clzl(word);
@@ -295,7 +338,7 @@ static __always_inline __attribute_const__ unsigned long __fls(unsigned long wor
 #undef ADDR
 
 #ifdef __KERNEL__
-static __always_inline __attribute_const__ int variable_ffs(int x)
+__unsafe static __always_inline __attribute_const__ int variable_ffs(int x)
 {
 	int r;
 
@@ -349,7 +392,7 @@ static __always_inline __attribute_const__ int variable_ffs(int x)
  * set bit if value is nonzero. The last (most significant) bit is
  * at position 32.
  */
-static __always_inline __attribute_const__ int fls(unsigned int x)
+__unsafe static __always_inline __attribute_const__ int fls(unsigned int x)
 {
 	int r;
 
@@ -394,7 +437,7 @@ static __always_inline __attribute_const__ int fls(unsigned int x)
  * at position 64.
  */
 #ifdef CONFIG_X86_64
-static __always_inline __attribute_const__ int fls64(__u64 x)
+__unsafe static __always_inline __attribute_const__ int fls64(__u64 x)
 {
 	int bitpos = -1;
 
@@ -427,6 +470,9 @@ static __always_inline __attribute_const__ int fls64(__u64 x)
 #include <asm-generic/bitops/le.h>
 
 #include <asm-generic/bitops/ext2-atomic-setbit.h>
+
+#undef __safec_x86_bit_cb
+#undef __safec_bit_arg
 
 #endif /* __KERNEL__ */
 #endif /* _ASM_X86_BITOPS_H */

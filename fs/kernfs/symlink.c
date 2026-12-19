@@ -39,7 +39,7 @@ struct kernfs_node *kernfs_create_link(struct kernfs_node *parent,
 	 * takes kernfs_rwsem.
 	 */
 	scoped_guard(rwsem_read, &kernfs_root(target)->kernfs_iattr_rwsem) {
-		struct kernfs_iattrs *attrs = READ_ONCE(target->iattr);
+		struct kernfs_iattrs *__safec_nullable attrs = READ_ONCE(target->iattr);
 
 		if (attrs) {
 			uid = attrs->ia_uid;
@@ -48,12 +48,18 @@ struct kernfs_node *kernfs_create_link(struct kernfs_node *parent,
 	}
 
 	kn = kernfs_new_node(parent, name, S_IFLNK|0777, uid, gid, KERNFS_LINK);
-	if (!kn)
-		return ERR_PTR(-ENOMEM);
+	if (!kn) {
+		__unsafe {
+			return __unsafe_forge_single(struct kernfs_node *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
 
 	if (kernfs_ns_enabled(parent))
 		kn->ns = target->ns;
-	kn->symlink.target_kn = target;
+	__unsafe {
+		kn->symlink.target_kn = target;
+	}
 	kernfs_get(target);	/* ref owned by symlink */
 
 	error = kernfs_add_one(kn);
@@ -61,14 +67,28 @@ struct kernfs_node *kernfs_create_link(struct kernfs_node *parent,
 		return kn;
 
 	kernfs_put(kn);
-	return ERR_PTR(error);
+	__unsafe {
+		return __unsafe_forge_single(struct kernfs_node *,
+					     ERR_PTR(error));
+	}
 }
 
 static int kernfs_get_target_path(struct kernfs_node *parent,
 				  struct kernfs_node *target, char *path)
 {
 	struct kernfs_node *base, *kn;
-	char *s = path;
+#ifdef __SAFE_C__
+	char *p;
+	char *s;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(char *, path, PATH_MAX);
+	}
+	s = p;
+#else
+	char *p = path;
+	char *s = p;
+#endif
 	int len = 0;
 
 	/* go up to the root, stop at the base */
@@ -81,10 +101,12 @@ static int kernfs_get_target_path(struct kernfs_node *parent,
 		if (base == kn)
 			break;
 
-		if ((s - path) + 3 >= PATH_MAX)
+		if ((s - p) + 3 >= PATH_MAX)
 			return -ENAMETOOLONG;
 
-		memcpy(s, "../", 4);
+		__unsafe {
+			memcpy(s, "../", 4);
+		}
 		s += 3;
 		base = kernfs_parent(base);
 	}
@@ -100,7 +122,7 @@ static int kernfs_get_target_path(struct kernfs_node *parent,
 	if (len < 2)
 		return -EINVAL;
 	len--;
-	if ((s - path) + len >= PATH_MAX)
+	if ((s - p) + len >= PATH_MAX)
 		return -ENAMETOOLONG;
 
 	/* reverse fillup of target string from target to base */
@@ -110,7 +132,10 @@ static int kernfs_get_target_path(struct kernfs_node *parent,
 		int slen = strlen(name);
 
 		len -= slen;
-		memcpy(s + len, name, slen);
+		__unsafe {
+			memcpy(s + len, __null_terminated_to_indexable(name),
+			       slen);
+		}
 		if (len)
 			s[--len] = '/';
 
@@ -122,10 +147,23 @@ static int kernfs_get_target_path(struct kernfs_node *parent,
 
 static int kernfs_getlink(struct inode *inode, char *path)
 {
+#ifdef __SAFE_C__
+	struct kernfs_node *__single kn;
+	struct kernfs_node *parent;
+	struct kernfs_node *target;
+	struct kernfs_root *root;
+
+	__unsafe {
+		kn = inode->i_private;
+		target = kn->symlink.target_kn;
+	}
+	root = kernfs_root(kn);
+#else
 	struct kernfs_node *kn = inode->i_private;
 	struct kernfs_node *parent;
 	struct kernfs_node *target = kn->symlink.target_kn;
 	struct kernfs_root *root = kernfs_root(kn);
+#endif
 	int error;
 
 	down_read(&root->kernfs_rwsem);
@@ -143,18 +181,31 @@ static const char *kernfs_iop_get_link(struct dentry *dentry,
 	char *body;
 	int error;
 
-	if (!dentry)
-		return ERR_PTR(-ECHILD);
+	if (!dentry) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-ECHILD));
+		}
+	}
 	body = kzalloc(PAGE_SIZE, GFP_KERNEL);
-	if (!body)
-		return ERR_PTR(-ENOMEM);
+	if (!body) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-ENOMEM));
+		}
+	}
 	error = kernfs_getlink(inode, body);
 	if (unlikely(error < 0)) {
 		kfree(body);
-		return ERR_PTR(error);
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(error));
+		}
 	}
 	set_delayed_call(done, kfree_link, body);
-	return body;
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, body);
+	}
 }
 
 const struct inode_operations kernfs_symlink_iops = {

@@ -26,8 +26,15 @@
 static void clear_shadow_entries(struct address_space *mapping,
 				 unsigned long start, unsigned long max)
 {
+#ifdef __SAFE_C__
+	struct xa_state xas = { .xa = &mapping->i_pages, .xa_index = start };
+	void *__single folio;
+
+	__unsafe { xas.xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART); }
+#else
 	XA_STATE(xas, &mapping->i_pages, start);
 	struct folio *folio;
+#endif
 
 	/* Handled by shmem itself, or for DAX we do nothing. */
 	if (shmem_mapping(mapping) || dax_mapping(mapping))
@@ -40,8 +47,13 @@ static void clear_shadow_entries(struct address_space *mapping,
 
 	/* Clear all shadow entries from start to max */
 	xas_for_each(&xas, folio, max) {
-		if (xa_is_value(folio))
+		if (xa_is_value(folio)) {
+#ifdef __SAFE_C__
+			__unsafe { xas_store(&xas, 0); }
+#else
 			xas_store(&xas, NULL);
+#endif
+		}
 	}
 
 	xas_unlock_irq(&xas);
@@ -58,12 +70,27 @@ static void clear_shadow_entries(struct address_space *mapping,
  * either find_get_entries() or find_lock_entries().
  */
 static void truncate_folio_batch_exceptionals(struct address_space *mapping,
-				struct folio_batch *fbatch, pgoff_t *indices)
+				struct folio_batch *fbatch, pgoff_t *indices_in)
 {
-	XA_STATE(xas, &mapping->i_pages, indices[0]);
 	int nr = folio_batch_count(fbatch);
+#ifdef __SAFE_C__
+	pgoff_t *__bidi_indexable indices;
+	struct xa_state xas;
+	void *__single folio;
+	int i, j;
+
+	__unsafe {
+		indices = __unsafe_forge_bidi_indexable(pgoff_t *, indices_in,
+			(size_t)(nr > 0 ? nr : 1) * sizeof(*indices_in));
+	}
+	xas = (struct xa_state){ .xa = &mapping->i_pages, .xa_index = indices[0] };
+	__unsafe { xas.xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART); }
+#else
+	pgoff_t *indices = indices_in;
+	XA_STATE(xas, &mapping->i_pages, indices[0]);
 	struct folio *folio;
 	int i, j;
+#endif
 
 	/* Handled by shmem itself */
 	if (shmem_mapping(mapping))
@@ -105,8 +132,13 @@ static void truncate_folio_batch_exceptionals(struct address_space *mapping,
 	xas_lock_irq(&xas);
 
 	xas_for_each(&xas, folio, indices[nr-1]) {
-		if (xa_is_value(folio))
+		if (xa_is_value(folio)) {
+#ifdef __SAFE_C__
+			__unsafe { xas_store(&xas, 0); }
+#else
 			xas_store(&xas, NULL);
+#endif
+		}
 	}
 
 	xas_unlock_irq(&xas);
@@ -134,8 +166,12 @@ out:
  */
 void folio_invalidate(struct folio *folio, size_t offset, size_t length)
 {
-	const struct address_space_operations *aops = folio->mapping->a_ops;
+	struct address_space *mapping = __mm_folio_mapping(folio);
+	const struct address_space_operations *aops;
 
+	if (!mapping)
+		return;
+	aops = mapping->a_ops;
 	if (aops->invalidate_folio)
 		aops->invalidate_folio(folio, offset, length);
 }
@@ -169,7 +205,7 @@ static void truncate_cleanup_folio(struct folio *folio)
 
 int truncate_inode_folio(struct address_space *mapping, struct folio *folio)
 {
-	if (folio->mapping != mapping)
+	if (__mm_folio_mapping(folio) != mapping)
 		return -EIO;
 
 	truncate_cleanup_folio(folio);
@@ -186,7 +222,11 @@ static int folio_split_or_unmap(struct folio *folio, struct page *split_at,
 		TTU_IGNORE_MLOCK;
 	int ret;
 
+#ifdef __SAFE_C__
+	__unsafe { ret = folio_split(folio, min_order, split_at, 0); }
+#else
 	ret = folio_split(folio, min_order, split_at, NULL);
+#endif
 
 	/*
 	 * If the split fails, unmap the folio, so it will be refaulted
@@ -195,9 +235,13 @@ static int folio_split_or_unmap(struct folio *folio, struct page *split_at,
 	 * Make an exception for shmem/tmpfs that for long time
 	 * intentionally mapped with PMDs across i_size.
 	 */
-	if (ret && !shmem_mapping(folio->mapping)) {
-		try_to_unmap(folio, ttu_flags);
-		WARN_ON(folio_mapped(folio));
+	{
+		struct address_space *mapping = __mm_folio_mapping(folio);
+
+		if (ret && (!mapping || !shmem_mapping(mapping))) {
+			try_to_unmap(folio, ttu_flags);
+			WARN_ON(folio_mapped(folio));
+		}
 	}
 
 	return ret;
@@ -219,7 +263,9 @@ static int folio_split_or_unmap(struct folio *folio, struct page *split_at,
  * Return %true if at least one split succeeded, %false otherwise.
  */
 bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
-				  loff_t lend, pgoff_t *pstart, pgoff_t *pend)
+				  loff_t lend,
+				  pgoff_t *__safec_nullable pstart,
+				  pgoff_t *__safec_nullable pend)
 {
 	loff_t pos = folio_pos(folio);
 	size_t size = folio_size(folio);
@@ -238,61 +284,66 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 		length = lend + 1 - pos - offset;
 
 	if (pstart)
-		*pstart = offset ? folio_next_index(folio) : folio->index;
+		*pstart = offset ? folio_next_index(folio) : __mm_folio_index(folio);
 	if (pend)
-		*pend = (pos + size > (u64)lend) ? folio->index :
+		*pend = (pos + size > (u64)lend) ? __mm_folio_index(folio) :
 						   folio_next_index(folio);
 
 	folio_wait_writeback(folio);
-	if (length == size) {
-		truncate_inode_folio(folio->mapping, folio);
-		return false;
-	}
+	{
+		struct address_space *mapping = __mm_folio_mapping(folio);
 
-	/*
-	 * We may be zeroing pages we're about to discard, but it avoids
-	 * doing a complex calculation here, and then doing the zeroing
-	 * anyway if the page split fails.
-	 */
-	if (!mapping_inaccessible(folio->mapping))
-		folio_zero_range(folio, offset, length);
-
-	if (folio_needs_release(folio))
-		folio_invalidate(folio, offset, length);
-
-	min_order = mapping_min_folio_order(folio->mapping);
-	min_nrbytes = mapping_min_folio_nrbytes(folio->mapping);
-	if (folio_order(folio) == min_order)
-		return false;
-
-	split_at = folio_page(folio, PAGE_ALIGN_DOWN(offset) / PAGE_SIZE);
-	if (!folio_split_or_unmap(folio, split_at, min_order)) {
-		/*
-		 * try to split at offset + length to make sure folios within
-		 * the range can be dropped, especially to avoid memory waste
-		 * for shmem truncate
-		 */
-		struct folio *folio2;
-		pgoff_t end, aligned_end = round_down(pos + offset + length,
-						min_nrbytes) >> PAGE_SHIFT;
-
-		if (pstart)
-			*pstart = round_up(pos + offset,
-					   min_nrbytes) >> PAGE_SHIFT;
-
-		end = aligned_end;
-		if (offset + length == size)
-			goto out;
+		if (!mapping)
+			return false;
+		if (length == size) {
+			truncate_inode_folio(mapping, folio);
+			return false;
+		}
 
 		/*
-		 * After the first split at the start edge, the folio at the
-		 * end edge may be freed and reused concurrently.
-		 * __filemap_get_folio() looks up the straddler at aligned_end
-		 * and returns it locked and ref'd with the mapping
-		 * validated.
+		 * We may be zeroing pages we're about to discard, but it avoids
+		 * doing a complex calculation here, and then doing the zeroing
+		 * anyway if the page split fails.
 		 */
-		folio2 = __filemap_get_folio(folio->mapping, aligned_end,
-					     FGP_LOCK | FGP_NOWAIT, 0);
+		if (!mapping_inaccessible(mapping))
+			folio_zero_range(folio, offset, length);
+
+		if (folio_needs_release(folio))
+			folio_invalidate(folio, offset, length);
+
+		min_order = mapping_min_folio_order(mapping);
+		min_nrbytes = mapping_min_folio_nrbytes(mapping);
+		if (folio_order(folio) == min_order)
+			return false;
+
+		split_at = folio_page(folio, PAGE_ALIGN_DOWN(offset) / PAGE_SIZE);
+		if (!folio_split_or_unmap(folio, split_at, min_order)) {
+			/*
+			 * try to split at offset + length to make sure folios within
+			 * the range can be dropped, especially to avoid memory waste
+			 * for shmem truncate
+			 */
+			struct folio *__single folio2;
+			pgoff_t end, aligned_end = round_down(pos + offset + length,
+							min_nrbytes) >> PAGE_SHIFT;
+
+			if (pstart)
+				*pstart = round_up(pos + offset,
+						   min_nrbytes) >> PAGE_SHIFT;
+
+			end = aligned_end;
+			if (offset + length == size)
+				goto out;
+
+			/*
+			 * After the first split at the start edge, the folio at the
+			 * end edge may be freed and reused concurrently.
+			 * __filemap_get_folio() looks up the straddler at aligned_end
+			 * and returns it locked and ref'd with the mapping
+			 * validated.
+			 */
+			folio2 = __filemap_get_folio(mapping, aligned_end,
+						     FGP_LOCK | FGP_NOWAIT, 0);
 		if (IS_ERR(folio2)) {
 			/*
 			 * No sub-folio straddles the boundary when
@@ -304,7 +355,7 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 			 * the offset edge in the page cache.
 			 */
 			if (PTR_ERR(folio2) != -ENOENT)
-				end = folio->index;
+				end = __mm_folio_index(folio);
 			goto out;
 		}
 
@@ -312,11 +363,19 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 		if (folio_order(folio2) == min_order)
 			goto out_put;
 
-		split_at2 = folio_page(folio2, (aligned_end - folio2->index));
+#ifdef __SAFE_C__
+		__unsafe {
+			split_at2 = __unsafe_forge_single(struct page *,
+				(unsigned long)&folio2->page +
+				(unsigned long)(aligned_end - __mm_folio_index(folio2)) * sizeof(struct page));
+		}
+#else
+		split_at2 = folio_page(folio2, (aligned_end - __mm_folio_index(folio2)));
+#endif
 
 		/* Split failed, keep the straddler intact */
 		if (folio_split_or_unmap(folio2, split_at2, min_order))
-			end = folio2->index;
+			end = __mm_folio_index(folio2);
 
 out_put:
 		folio_unlock(folio2);
@@ -326,8 +385,13 @@ out:
 			*pend = end;
 		return true;
 	}
-	if (!folio_test_dirty(folio))
-		truncate_inode_folio(folio->mapping, folio);
+	}
+	if (!folio_test_dirty(folio)) {
+		struct address_space *mapping = __mm_folio_mapping(folio);
+
+		if (mapping)
+			truncate_inode_folio(mapping, folio);
+	}
 	return false;
 }
 
@@ -652,7 +716,7 @@ static int folio_launder(struct address_space *mapping, struct folio *folio)
 {
 	if (!folio_test_dirty(folio))
 		return 0;
-	if (folio->mapping != mapping || mapping->a_ops->launder_folio == NULL)
+	if (__mm_folio_mapping(folio) != mapping || mapping->a_ops->launder_folio == NULL)
 		return 0;
 	return mapping->a_ops->launder_folio(folio);
 }
@@ -679,7 +743,7 @@ int folio_unmap_invalidate(struct address_space *mapping, struct folio *folio,
 	ret = folio_launder(mapping, folio);
 	if (ret)
 		return ret;
-	if (folio->mapping != mapping)
+	if (__mm_folio_mapping(folio) != mapping)
 		return -EBUSY;
 	if (!filemap_release_folio(folio, gfp))
 		return -EBUSY;
@@ -690,7 +754,11 @@ int folio_unmap_invalidate(struct address_space *mapping, struct folio *folio,
 		goto failed;
 
 	BUG_ON(folio_has_private(folio));
+#ifdef __SAFE_C__
+	__unsafe { __filemap_remove_folio(folio, 0); }
+#else
 	__filemap_remove_folio(folio, NULL);
+#endif
 	xa_unlock_irq(&mapping->i_pages);
 	if (mapping_shrinkable(mapping))
 		inode_lru_list_add(mapping->host);
@@ -762,7 +830,7 @@ int invalidate_inode_pages2_range(struct address_space *mapping,
 			}
 
 			folio_lock(folio);
-			if (unlikely(folio->mapping != mapping)) {
+			if (unlikely(__mm_folio_mapping(folio) != mapping)) {
 				folio_unlock(folio);
 				/*
 				 * Folio might have been replaced: look up

@@ -47,7 +47,7 @@
 unsigned long max_mapnr;
 EXPORT_SYMBOL(max_mapnr);
 
-struct page *mem_map;
+struct page *__safec_nullable mem_map;
 EXPORT_SYMBOL(mem_map);
 #endif
 
@@ -55,7 +55,7 @@ EXPORT_SYMBOL(mem_map);
  * high_memory defines the upper bound on direct map memory, then end
  * of ZONE_NORMAL.
  */
-void *high_memory;
+void *__safec_nullable high_memory;
 EXPORT_SYMBOL(high_memory);
 
 unsigned long zero_page_pfn __ro_after_init;
@@ -65,7 +65,12 @@ EXPORT_SYMBOL(zero_page_pfn);
 const uint8_t empty_zero_page[PAGE_SIZE] __aligned(PAGE_SIZE);
 EXPORT_SYMBOL(empty_zero_page);
 
+#ifdef __SAFE_C__
+static struct page __safec_uninit_zero_page;
+struct page *__zero_page __ro_after_init = &__safec_uninit_zero_page;
+#else
 struct page *__zero_page __ro_after_init;
+#endif
 EXPORT_SYMBOL(__zero_page);
 #endif /* __HAVE_COLOR_ZERO_PAGE */
 
@@ -188,7 +193,7 @@ static __init int set_mminit_loglevel(char *str)
 early_param("mminit_loglevel", set_mminit_loglevel);
 #endif /* CONFIG_DEBUG_MEMORY_INIT */
 
-struct kobject *mm_kobj;
+struct kobject *__safec_nullable mm_kobj;
 
 #ifdef CONFIG_SMP
 s32 vm_committed_as_batch = 32;
@@ -269,6 +274,37 @@ static int __init cmdline_parse_core(char *p, unsigned long *core,
 				     unsigned long *percent)
 {
 	unsigned long long coremem;
+#ifdef __SAFE_C__
+	char *__single ps = p;
+	char *__single endptr = 0;
+
+	if (!p)
+		return -EINVAL;
+
+	/* Value may be a percentage of total memory, otherwise bytes */
+	__unsafe {
+		coremem = simple_strtoull(
+			__unsafe_forge_null_terminated(const char *, ps),
+			&endptr, 0);
+	}
+	if (*endptr == '%') {
+		/* Paranoid check for percent values greater than 100 */
+		WARN_ON(coremem > 100);
+
+		*percent = coremem;
+	} else {
+		__unsafe {
+			coremem = memparse(
+				__unsafe_forge_null_terminated(const char *, ps),
+				&ps);
+		}
+		/* Paranoid check that UL is enough for the coremem value */
+		WARN_ON((coremem >> PAGE_SHIFT) > ULONG_MAX);
+
+		*core = coremem >> PAGE_SHIFT;
+		*percent = 0UL;
+	}
+#else
 	char *endptr;
 
 	if (!p)
@@ -289,6 +325,7 @@ static int __init cmdline_parse_core(char *p, unsigned long *core,
 		*core = coremem >> PAGE_SHIFT;
 		*percent = 0UL;
 	}
+#endif
 	return 0;
 }
 
@@ -301,9 +338,12 @@ bool mirrored_kernelcore __initdata_memblock;
 static int __init cmdline_parse_kernelcore(char *p)
 {
 	/* parse kernelcore=mirror */
-	if (parse_option_str(p, "mirror")) {
-		mirrored_kernelcore = true;
-		return 0;
+	__unsafe {
+		if (parse_option_str(__unsafe_forge_null_terminated(const char *, p),
+				     "mirror")) {
+			mirrored_kernelcore = true;
+			return 0;
+		}
 	}
 
 	return cmdline_parse_core(p, &required_kernelcore,
@@ -509,7 +549,10 @@ restart:
 		kernelcore_remaining = kernelcore_node;
 
 		/* Go through each range of PFNs within this node */
-		for_each_mem_pfn_range(i, nid, &start_pfn, &end_pfn, NULL) {
+		{
+			int dummy_nid;
+
+			for_each_mem_pfn_range(i, nid, &start_pfn, &end_pfn, &dummy_nid) {
 			unsigned long size_pages;
 
 			start_pfn = max(start_pfn, zone_movable_pfn[nid]);
@@ -563,6 +606,7 @@ restart:
 			if (!kernelcore_remaining)
 				break;
 		}
+		}
 	}
 
 	/*
@@ -596,10 +640,20 @@ out:
 static inline void vmemmap_optimization_verify_zone(struct page *page)
 {
 	const unsigned int order = pfn_to_section_compound_order(page_to_pfn(page));
+#ifdef __SAFE_C__
+	struct page *__single next_page;
 
+	__unsafe {
+		next_page = __unsafe_forge_single(struct page *,
+			(unsigned long)page + VMEMMAP_OPTIMIZATION_NR_STRUCT_PAGES * sizeof(*page));
+	}
+	VM_WARN_ON_ONCE(vmemmap_optimizable_order(order) &&
+			page_zone_id(next_page) != page_zone_id(page));
+#else
 	VM_WARN_ON_ONCE(vmemmap_optimizable_order(order) &&
 			page_zone_id(page + VMEMMAP_OPTIMIZATION_NR_STRUCT_PAGES) !=
 			page_zone_id(page));
+#endif
 }
 
 void __meminit __init_single_page(struct page *page, unsigned long pfn,
@@ -612,7 +666,7 @@ void __meminit __init_single_page(struct page *page, unsigned long pfn,
 	page_cpupid_reset_last(page);
 	page_kasan_tag_reset(page);
 
-	INIT_LIST_HEAD(&page->lru);
+	__unsafe { INIT_LIST_HEAD(&page->lru); }
 #ifdef WANT_PAGE_VIRTUAL
 	/* The shift won't overflow because ZONE_NORMAL is below 4G. */
 	if (!is_highmem_idx(zone))
@@ -706,7 +760,7 @@ static __meminit void pageblock_migratetype_init_range(unsigned long pfn,
 	}
 }
 
-struct zone __meminit *pfn_to_zone(unsigned long pfn, int nid)
+struct zone *__safec_nullable __meminit pfn_to_zone(unsigned long pfn, int nid)
 {
 	pg_data_t *pgdat = NODE_DATA(nid);
 
@@ -860,7 +914,9 @@ static unsigned long __init init_unavailable_range(unsigned long spfn,
 
 #ifdef CONFIG_SPARSEMEM_VMEMMAP
 		if (pfn >= next_chunk_pfn) {
-			is_online = pfn_section_valid(__pfn_to_section(pfn), pfn);
+			struct mem_section *ms = __pfn_to_section(pfn);
+
+			is_online = ms ? pfn_section_valid(ms, pfn) : false;
 			next_chunk_pfn = min(SUBSECTION_ALIGN_UP(pfn + 1), epfn);
 		}
 #endif
@@ -886,7 +942,7 @@ static unsigned long __init init_unavailable_range(unsigned long spfn,
 void __meminit memmap_init_range(unsigned long size, int nid, unsigned long zone,
 		unsigned long start_pfn, unsigned long zone_end_pfn,
 		enum meminit_context context,
-		struct vmem_altmap *altmap, int migratetype,
+		struct vmem_altmap *__safec_nullable altmap, int migratetype,
 		bool isolate_pageblock)
 {
 	unsigned long pfn, end_pfn = start_pfn + size;
@@ -1259,11 +1315,13 @@ static unsigned long __init __absent_pages_in_range(int nid,
 	unsigned long start_pfn, end_pfn;
 	int i;
 
+	int dummy_nid;
+
 	/* range is empty, nothing to do */
 	if (!nr_absent)
 		return 0;
 
-	for_each_mem_pfn_range(i, nid, &start_pfn, &end_pfn, NULL) {
+	for_each_mem_pfn_range(i, nid, &start_pfn, &end_pfn, &dummy_nid) {
 		start_pfn = clamp(start_pfn, range_start_pfn, range_end_pfn);
 		end_pfn = clamp(end_pfn, range_start_pfn, range_end_pfn);
 		nr_absent -= end_pfn - start_pfn;
@@ -1343,7 +1401,9 @@ static void __init calc_nr_kernel_pages(void)
 	unsigned long high_zone_low = arch_zone_lowest_possible_pfn[ZONE_HIGHMEM];
 #endif
 
-	for_each_free_mem_range(u, NUMA_NO_NODE, MEMBLOCK_NONE, &start_addr, &end_addr, NULL) {
+	int dummy_nid;
+
+	for_each_free_mem_range(u, NUMA_NO_NODE, MEMBLOCK_NONE, &start_addr, &end_addr, &dummy_nid) {
 		start_pfn = PFN_UP(start_addr);
 		end_pfn   = PFN_DOWN(end_addr);
 
@@ -1644,7 +1704,7 @@ static void __init free_area_init_core(struct pglist_data *pgdat)
 void __init *memmap_alloc(phys_addr_t size, phys_addr_t align,
 			  phys_addr_t min_addr, int nid)
 {
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	/*
 	 * Kmemleak will explicitly scan mem_map by traversing all valid
@@ -1653,10 +1713,15 @@ void __init *memmap_alloc(phys_addr_t size, phys_addr_t align,
 	ptr = memblock_alloc_try_nid_raw(size, align, min_addr,
 					 MEMBLOCK_ALLOC_NOLEAKTRACE, nid);
 
-	if (ptr && size > 0)
-		page_init_poison(ptr, size);
+	if (ptr && size > 0) {
+		__unsafe { page_init_poison(__unsafe_forge_single(struct page *, ptr), size); }
+	}
 
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)ptr); }
+#else
 	return ptr;
+#endif
 }
 
 #ifdef CONFIG_FLATMEM
@@ -1721,7 +1786,9 @@ void __init get_pfn_range_for_nid(unsigned int nid,
 	*start_pfn = -1UL;
 	*end_pfn = 0;
 
-	for_each_mem_pfn_range(i, nid, &this_start_pfn, &this_end_pfn, NULL) {
+	int dummy_nid;
+
+	for_each_mem_pfn_range(i, nid, &this_start_pfn, &this_end_pfn, &dummy_nid) {
 		*start_pfn = min(*start_pfn, this_start_pfn);
 		*end_pfn = max(*end_pfn, this_end_pfn);
 	}
@@ -1820,7 +1887,14 @@ static void __init set_high_memory(void)
 		highmem = PFN_PHYS(arch_zone_lowest_possible_pfn[ZONE_HIGHMEM]);
 #endif
 
+#ifdef __SAFE_C__
+	__unsafe {
+		high_memory = __unsafe_forge_single(void *,
+			(unsigned long)phys_to_virt(highmem - 1) + 1);
+	}
+#else
 	high_memory = phys_to_virt(highmem - 1) + 1;
+#endif
 }
 
 /**
@@ -2360,6 +2434,17 @@ void __init page_alloc_init_late(void)
  *   quantity of entries
  * - limit is the number of hash buckets, not the total allocation size
  */
+#ifdef __SAFE_C__
+static inline const char *__null_terminated __alloc_hash_kind(bool virt, bool huge)
+{
+	if (!virt)
+		return "linear";
+	if (huge)
+		return "vmalloc hugepage";
+	return "vmalloc";
+}
+#endif
+
 void *__init alloc_large_system_hash(const char *tablename,
 				     unsigned long bucketsize,
 				     unsigned long numentries,
@@ -2372,10 +2457,15 @@ void *__init alloc_large_system_hash(const char *tablename,
 {
 	unsigned long long max = high_limit;
 	unsigned long log2qty, size;
+#ifdef __SAFE_C__
+	void *__single __safec_nullable table = 0;
+	const char *__null_terminated tname;
+#else
 	void *table;
+#endif
 	gfp_t gfp_flags;
 	bool virt;
-	bool huge;
+	bool huge = false;
 
 	/* allow the kernel cmdline to have a say */
 	if (!numentries) {
@@ -2443,16 +2533,27 @@ void *__init alloc_large_system_hash(const char *tablename,
 			 * alloc_pages_exact() automatically does
 			 */
 			table = alloc_pages_exact(size, gfp_flags);
-			kmemleak_alloc(table, size, 1, gfp_flags);
+			if (table)
+				kmemleak_alloc(table, size, 1, gfp_flags);
 		}
 	} while (!table && size > PAGE_SIZE && --log2qty);
 
+#ifdef __SAFE_C__
+	__unsafe { tname = __unsafe_forge_null_terminated(const char *, tablename); }
+	if (!table)
+		panic("Failed to allocate %s hash table\n", tname);
+
+	pr_info("%s hash table entries: %ld (order: %d, %lu bytes, %s)\n",
+		tname, 1UL << log2qty, get_order(size), size,
+		__alloc_hash_kind(virt, huge));
+#else
 	if (!table)
 		panic("Failed to allocate %s hash table\n", tablename);
 
 	pr_info("%s hash table entries: %ld (order: %d, %lu bytes, %s)\n",
 		tablename, 1UL << log2qty, get_order(size), size,
 		virt ? (huge ? "vmalloc hugepage" : "vmalloc") : "linear");
+#endif
 
 	if (_hash_shift)
 		*_hash_shift = log2qty;
@@ -2491,8 +2592,10 @@ static bool _init_on_alloc_enabled_early __read_mostly
 				= IS_ENABLED(CONFIG_INIT_ON_ALLOC_DEFAULT_ON);
 static int __init early_init_on_alloc(char *buf)
 {
-
-	return kstrtobool(buf, &_init_on_alloc_enabled_early);
+	__unsafe {
+		return kstrtobool(__unsafe_forge_null_terminated(const char *, buf),
+				  &_init_on_alloc_enabled_early);
+	}
 }
 early_param("init_on_alloc", early_init_on_alloc);
 
@@ -2500,7 +2603,10 @@ static bool _init_on_free_enabled_early __read_mostly
 				= IS_ENABLED(CONFIG_INIT_ON_FREE_DEFAULT_ON);
 static int __init early_init_on_free(char *buf)
 {
-	return kstrtobool(buf, &_init_on_free_enabled_early);
+	__unsafe {
+		return kstrtobool(__unsafe_forge_null_terminated(const char *, buf),
+				  &_init_on_free_enabled_early);
+	}
 }
 early_param("init_on_free", early_init_on_free);
 
@@ -2510,7 +2616,10 @@ static bool check_pages_enabled_early __initdata;
 
 static int __init early_check_pages(char *buf)
 {
-	return kstrtobool(buf, &check_pages_enabled_early);
+	__unsafe {
+		return kstrtobool(__unsafe_forge_null_terminated(const char *, buf),
+				  &check_pages_enabled_early);
+	}
 }
 early_param("check_pages", early_check_pages);
 
@@ -2609,6 +2718,24 @@ static void __init mem_init_print_info(void)
 	unsigned long init_code_size, init_data_size;
 
 	physpages = get_num_physpages();
+#ifdef __SAFE_C__
+	__unsafe {
+		codesize = (unsigned long)_etext - (unsigned long)_stext;
+		datasize = (unsigned long)_edata - (unsigned long)_sdata;
+		rosize = (unsigned long)__end_rodata - (unsigned long)__start_rodata;
+		bss_size = (unsigned long)__bss_stop - (unsigned long)__bss_start;
+		init_data_size = (unsigned long)__init_end - (unsigned long)__init_begin;
+		init_code_size = (unsigned long)_einittext - (unsigned long)_sinittext;
+	}
+#define adj_init_size(start, end, size, pos, adj) \
+	do { \
+		__unsafe { \
+			if ((unsigned long)(start) <= (unsigned long)(pos) && \
+			    (unsigned long)(pos) < (unsigned long)(end) && size > adj) \
+				size -= adj; \
+		} \
+	} while (0)
+#else
 	codesize = _etext - _stext;
 	datasize = _edata - _sdata;
 	rosize = __end_rodata - __start_rodata;
@@ -2628,6 +2755,7 @@ static void __init mem_init_print_info(void)
 		if (&start[0] <= &pos[0] && &pos[0] < &end[0] && size > adj) \
 			size -= adj; \
 	} while (0)
+#endif
 
 	adj_init_size(__init_begin, __init_end, init_data_size,
 		     _sinittext, init_code_size);
@@ -2658,7 +2786,11 @@ static void __init mem_init_print_info(void)
 /*
  * architectures that __HAVE_COLOR_ZERO_PAGE must define this function
  */
+#if defined(__SAFE_C__) && defined(CONFIG_X86)
+void __init arch_setup_zero_pages(void)
+#else
 void __init __weak arch_setup_zero_pages(void)
+#endif
 {
 	__zero_page = virt_to_page(empty_zero_page);
 }
@@ -2670,6 +2802,7 @@ static void __init init_zero_page_pfn(void)
 	zero_page_pfn = page_to_pfn(ZERO_PAGE(0));
 }
 
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
 void __init __weak arch_mm_preinit(void)
 {
 }
@@ -2677,6 +2810,7 @@ void __init __weak arch_mm_preinit(void)
 void __init __weak mem_init(void)
 {
 }
+#endif
 
 void __init mm_core_init_early(void)
 {
@@ -2702,7 +2836,11 @@ void __init mm_core_init(void)
 
 	/* Initializations relying on SMP setup */
 	BUILD_BUG_ON(MAX_ZONELISTS > 2);
+#ifdef __SAFE_C__
+	__unsafe { build_all_zonelists(0); }
+#else
 	build_all_zonelists(NULL);
+#endif
 	page_alloc_init_cpuhp();
 	alloc_tag_sec_init();
 	/*

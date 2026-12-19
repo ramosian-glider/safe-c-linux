@@ -207,7 +207,7 @@ static inline u64 get_possible_counter_mask(void)
 	u64 cntr_mask = x86_pmu.cntr_mask64;
 	int i;
 
-	if (!is_hybrid())
+	if (!is_hybrid() || !x86_pmu.hybrid_pmu)
 		return cntr_mask;
 
 	for (i = 0; i < x86_pmu.num_hybrid_pmus; i++)
@@ -408,6 +408,63 @@ set_ext_hw_attr(struct hw_perf_event *hwc, struct perf_event *event)
 	return x86_pmu_extra_regs(val, event);
 }
 
+#ifdef __SAFE_C__
+static DEFINE_PER_CPU(void *__single __safec_nullable, ext_regs_buf);
+
+static void release_ext_regs_buffers(void)
+{
+	int cpu;
+
+	if (!x86_pmu.ext_regs_mask)
+		return;
+
+	for_each_possible_cpu(cpu) {
+		__unsafe {
+			kfree(per_cpu(ext_regs_buf, cpu));
+			per_cpu(ext_regs_buf, cpu) = NULL;
+		}
+	}
+}
+
+static void reserve_ext_regs_buffers(void)
+{
+	bool compacted = cpu_feature_enabled(X86_FEATURE_XCOMPACTED);
+	unsigned int size;
+	int cpu;
+
+	if (!x86_pmu.ext_regs_mask)
+		return;
+
+	/* Add 64 bytes to satisfy the XSAVE area's 64-byte alignment. */
+	size = xstate_calculate_size(x86_pmu.ext_regs_mask, compacted) + 64;
+
+	for_each_possible_cpu(cpu) {
+		bool ok;
+
+		__unsafe {
+			per_cpu(ext_regs_buf, cpu) = kzalloc_node(size, GFP_KERNEL,
+								  cpu_to_node(cpu));
+			ok = !!per_cpu(ext_regs_buf, cpu);
+		}
+		if (!ok)
+			goto err;
+	}
+
+	return;
+
+err:
+	release_ext_regs_buffers();
+}
+
+static inline struct xregs_state *__safec_nullable get_ext_regs_buf(int cpu)
+{
+	__unsafe {
+		void *__single buf = per_cpu(ext_regs_buf, cpu);
+
+		return buf ? __unsafe_forge_single(struct xregs_state *, ALIGN((unsigned long)buf, 64)) : NULL;
+	}
+}
+#else
 static DEFINE_PER_CPU(struct xregs_state *, ext_regs_buf);
 
 static void release_ext_regs_buffers(void)
@@ -454,6 +511,7 @@ static inline struct xregs_state *get_ext_regs_buf(int cpu)
 
 	return buf ? PTR_ALIGN(buf, 64) : NULL;
 }
+#endif
 
 int x86_reserve_hardware(void)
 {
@@ -847,11 +905,16 @@ void x86_pmu_disable_all(void)
 	int idx;
 
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct hw_perf_event *hwc = &cpuc->events[idx]->hw;
+		struct perf_event *event;
+		struct hw_perf_event *hwc;
 		u64 val;
 
 		if (!test_bit(idx, cpuc->active_mask))
 			continue;
+		event = cpuc->events[idx];
+		if (!event)
+			continue;
+		hwc = &event->hw;
 		rdmsrq(x86_pmu_config_addr(idx), val);
 		if (!(val & ARCH_PERFMON_EVENTSEL_ENABLE))
 			continue;
@@ -905,12 +968,15 @@ void x86_pmu_enable_all(int added)
 	int idx;
 
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct hw_perf_event *hwc = &cpuc->events[idx]->hw;
+		struct perf_event *event;
 
 		if (!test_bit(idx, cpuc->active_mask))
 			continue;
+		event = cpuc->events[idx];
+		if (!event)
+			continue;
 
-		__x86_pmu_enable_event(hwc, ARCH_PERFMON_EVENTSEL_ENABLE);
+		__x86_pmu_enable_event(&event->hw, ARCH_PERFMON_EVENTSEL_ENABLE);
 	}
 }
 
@@ -938,15 +1004,18 @@ inline struct pmu *x86_get_static_pmu(void)
 struct pmu *x86_get_pmu(unsigned int cpu)
 {
 	struct cpu_hw_events *cpuc = &per_cpu(cpu_hw_events, cpu);
+	struct pmu *pmu_ptr = cpuc->pmu;
 
 	/*
 	 * All CPUs of the hybrid type have been offline.
 	 * The x86_get_pmu() should not be invoked.
 	 */
-	if (WARN_ON_ONCE(!cpuc->pmu))
+	if (!pmu_ptr) {
+		WARN_ON_ONCE(1);
 		return &pmu;
+	}
 
-	return cpuc->pmu;
+	return pmu_ptr;
 }
 /*
  * Event scheduler state:
@@ -972,7 +1041,7 @@ struct perf_sched {
 	int			max_events;
 	int			max_gp;
 	int			saved_states;
-	struct event_constraint	**constraints;
+	struct event_constraint	**__safec_counted_by(max_events) constraints;
 	struct sched_state	state;
 	struct sched_state	saved[SCHED_STATES_MAX];
 };
@@ -980,15 +1049,16 @@ struct perf_sched {
 /*
  * Initialize iterator that runs through all events and counters.
  */
-static void perf_sched_init(struct perf_sched *sched, struct event_constraint **constraints,
+static void perf_sched_init(struct perf_sched *sched,
+			    struct event_constraint **__safec_counted_by(num) constraints,
 			    int num, int wmin, int wmax, int gpmax)
 {
 	int idx;
 
 	memset(sched, 0, sizeof(*sched));
-	sched->max_events	= num;
 	sched->max_weight	= wmax;
 	sched->max_gp		= gpmax;
+	sched->max_events	= num;
 	sched->constraints	= constraints;
 
 	for (idx = 0; idx < num; idx++) {
@@ -1129,8 +1199,9 @@ static bool perf_sched_next_event(struct perf_sched *sched)
 /*
  * Assign a counter for each event.
  */
-int perf_assign_events(struct event_constraint **constraints, int n,
-			int wmin, int wmax, int gpmax, int *assign)
+int perf_assign_events(struct event_constraint **__safec_counted_by(n) constraints, int n,
+			int wmin, int wmax, int gpmax,
+			int *__safec_counted_by_or_null(n) __safec_nullable assign)
 {
 	struct perf_sched sched;
 
@@ -1147,7 +1218,7 @@ int perf_assign_events(struct event_constraint **constraints, int n,
 }
 EXPORT_SYMBOL_GPL(perf_assign_events);
 
-int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *assign)
+int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *__safec_counted_by_or_null(n) __safec_nullable assign)
 {
 	struct event_constraint *c;
 	struct perf_event *e;
@@ -1199,6 +1270,8 @@ int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *assign)
 
 		hwc = &cpuc->event_list[i]->hw;
 		c = cpuc->event_constraint[i];
+		if (!c)
+			break;
 
 		/* never assigned */
 		if (hwc->idx == -1)
@@ -1237,6 +1310,7 @@ int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *assign)
 		 * specific counter constraints.
 		 */
 		if (is_ht_workaround_enabled() && !cpuc->is_fake &&
+		    cpuc->excl_cntrs &&
 		    READ_ONCE(cpuc->excl_cntrs->exclusive_present))
 			gpmax /= 2;
 
@@ -1249,8 +1323,11 @@ int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *assign)
 			WARN_ON(gpmax <= 0);
 		}
 
-		unsched = perf_assign_events(cpuc->event_constraint, n, wmin,
-					     wmax, gpmax, assign);
+		if (WARN_ON_ONCE(n < 0 || n > X86_PMC_IDX_MAX))
+			unsched = n;
+		else
+			unsched = perf_assign_events(cpuc->event_constraint, n, wmin,
+						     wmax, gpmax, assign);
 	}
 
 	/*
@@ -1275,7 +1352,11 @@ int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *assign)
 			 */
 			static_call_cond(x86_pmu_put_event_constraints)(cpuc, e);
 
+#ifdef __SAFE_C__
+			__unsafe { cpuc->event_constraint[i] = 0; }
+#else
 			cpuc->event_constraint[i] = NULL;
+#endif
 		}
 	}
 
@@ -1516,7 +1597,11 @@ static void x86_pmu_enable(struct pmu *pmu)
 				hwc->state |= PERF_HES_ARCH;
 
 			x86_pmu_stop(event, PERF_EF_UPDATE);
+#ifdef __SAFE_C__
+			__unsafe { cpuc->events[hwc->idx] = 0; }
+#else
 			cpuc->events[hwc->idx] = NULL;
+#endif
 		}
 
 		/*
@@ -1821,7 +1906,11 @@ static void x86_pmu_del(struct perf_event *event, int flags)
 	 * Not a TXN, therefore cleanup properly.
 	 */
 	x86_pmu_stop(event, PERF_EF_UPDATE);
+#ifdef __SAFE_C__
+	__unsafe { cpuc->events[event->hw.idx] = 0; }
+#else
 	cpuc->events[event->hw.idx] = NULL;
+#endif
 
 	for (i = 0; i < cpuc->n_events; i++) {
 		if (event == cpuc->event_list[i])
@@ -1843,7 +1932,11 @@ static void x86_pmu_del(struct perf_event *event, int flags)
 		cpuc->event_constraint[i-1] = cpuc->event_constraint[i];
 		cpuc->assign[i-1] = cpuc->assign[i];
 	}
+#ifdef __SAFE_C__
+	__unsafe { cpuc->event_constraint[i-1] = 0; }
+#else
 	cpuc->event_constraint[i-1] = NULL;
+#endif
 	--cpuc->n_events;
 	if (intel_cap.perf_metrics)
 		del_nr_metric_event(cpuc, event);
@@ -1864,6 +1957,17 @@ void x86_pmu_clear_perf_regs(struct pt_regs *regs)
 	struct x86_perf_regs *perf_regs = container_of(regs, struct x86_perf_regs, regs);
 
 	perf_regs->abi = PERF_SAMPLE_REGS_ABI_NONE;
+#ifdef __SAFE_C__
+	__unsafe {
+		perf_regs->xmm_regs = 0;
+		perf_regs->ymmh_regs = 0;
+		perf_regs->zmmh_regs = 0;
+		perf_regs->h16zmm_regs = 0;
+		perf_regs->opmask_regs = 0;
+		perf_regs->egpr_regs = 0;
+		perf_regs->ssp = 0;
+	}
+#else
 	perf_regs->xmm_regs = NULL;
 	perf_regs->ymmh_regs = NULL;
 	perf_regs->zmmh_regs = NULL;
@@ -1871,12 +1975,13 @@ void x86_pmu_clear_perf_regs(struct pt_regs *regs)
 	perf_regs->opmask_regs = NULL;
 	perf_regs->egpr_regs = NULL;
 	perf_regs->ssp = NULL;
+#endif
 }
 
 static void update_perf_regs(struct x86_perf_regs *perf_regs,
 			     struct xregs_state *xsave, u64 bitmap)
 {
-	struct cet_user_state *cet;
+	struct cet_user_state *__single cet;
 	u64 mask;
 
 	if (!xsave)
@@ -1885,6 +1990,26 @@ static void update_perf_regs(struct x86_perf_regs *perf_regs,
 	/* Restrict to features actually saved by XSAVES */
 	mask = bitmap & xsave->header.xfeatures;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		if (mask & XFEATURE_MASK_SSE)
+			perf_regs->xmm_space = xsave->i387.xmm_space;
+		if (mask & XFEATURE_MASK_YMM)
+			perf_regs->ymmh = get_xsave_addr(xsave, XFEATURE_YMM);
+		if (mask & XFEATURE_MASK_ZMM_Hi256)
+			perf_regs->zmmh = get_xsave_addr(xsave, XFEATURE_ZMM_Hi256);
+		if (mask & XFEATURE_MASK_Hi16_ZMM)
+			perf_regs->h16zmm = get_xsave_addr(xsave, XFEATURE_Hi16_ZMM);
+		if (mask & XFEATURE_MASK_OPMASK)
+			perf_regs->opmask = get_xsave_addr(xsave, XFEATURE_OPMASK);
+		if (mask & XFEATURE_MASK_APX)
+			perf_regs->egpr = get_xsave_addr(xsave, XFEATURE_APX);
+		if (mask & XFEATURE_MASK_CET_USER) {
+			cet = get_xsave_addr(xsave, XFEATURE_CET_USER);
+			perf_regs->ssp = cet ? &cet->user_ssp : 0;
+		}
+	}
+#else
 	if (mask & XFEATURE_MASK_SSE)
 		perf_regs->xmm_space = xsave->i387.xmm_space;
 	if (mask & XFEATURE_MASK_YMM)
@@ -1901,6 +2026,7 @@ static void update_perf_regs(struct x86_perf_regs *perf_regs,
 		cet = get_xsave_addr(xsave, XFEATURE_CET_USER);
 		perf_regs->ssp = cet ? &cet->user_ssp : NULL;
 	}
+#endif
 }
 
 /*
@@ -1915,7 +2041,11 @@ static void x86_pmu_update_regs_intr(struct perf_event *event,
 	struct x86_perf_regs *perf_regs;
 
 	if (exclude_kernel && !user_mode(regs)) {
+#ifdef __SAFE_C__
+		__unsafe { data->regs_intr.regs = 0; }
+#else
 		data->regs_intr.regs = NULL;
+#endif
 		data->regs_intr.abi = PERF_SAMPLE_REGS_ABI_NONE;
 	} else {
 		data->regs_intr.regs = regs;
@@ -1959,7 +2089,11 @@ static void x86_pmu_get_regs_user(struct perf_sample_data *data,
 		x86_regs_user->regs = *regs_user.regs;
 		data->regs_user.regs = &x86_regs_user->regs;
 	} else {
+#ifdef __SAFE_C__
+		__unsafe { data->regs_user.regs = 0; }
+#else
 		data->regs_user.regs = NULL;
+#endif
 	}
 }
 
@@ -1991,7 +2125,11 @@ static void x86_pmu_update_regs_user(struct perf_event *event,
 		x86_pmu_get_regs_user(data, regs);
 	} else {
 		data->regs_user.abi = PERF_SAMPLE_REGS_ABI_NONE;
+#ifdef __SAFE_C__
+		__unsafe { data->regs_user.regs = 0; }
+#else
 		data->regs_user.regs = NULL;
+#endif
 	}
 
 	data->dyn_size += sizeof(u64);
@@ -2090,14 +2228,17 @@ static void x86_pmu_sample_xregs(struct perf_event *event,
 				 struct pt_regs *regs,
 				 bool from_pebs)
 {
-	struct xregs_state *xsave = get_ext_regs_buf(smp_processor_id());
+	struct xregs_state *__safec_nullable xsave = get_ext_regs_buf(smp_processor_id());
 	u64 sample_type = event->attr.sample_type;
 	struct x86_perf_regs *perf_regs;
 	u64 intr_mask = 0;
 	u64 user_mask = 0;
 
-	if (WARN_ON_ONCE(!xsave) || !in_nmi())
+	if (!xsave || !in_nmi()) {
+		if (!xsave)
+			WARN_ON_ONCE(1);
 		return;
+	}
 
 	if ((sample_type & PERF_SAMPLE_REGS_INTR) && data->regs_intr.regs) {
 		intr_mask |= get_simd_sample_mask(event, PERF_SAMPLE_REGS_INTR);
@@ -2181,6 +2322,8 @@ int x86_pmu_handle_irq(struct pt_regs *regs)
 			continue;
 
 		event = cpuc->events[idx];
+		if (!event)
+			continue;
 		last_period = event->hw.last_period;
 
 		val = static_call(x86_pmu_update)(event);
@@ -2361,6 +2504,9 @@ ssize_t events_sysfs_show(struct device *dev, struct device_attribute *attr, cha
 	if (pmu_attr->event_str)
 		return sprintf(page, "%s\n", pmu_attr->event_str);
 
+	if (!x86_pmu.events_sysfs_show)
+		return 0;
+
 	return x86_pmu.events_sysfs_show(page, config);
 }
 EXPORT_SYMBOL_GPL(events_sysfs_show);
@@ -2395,11 +2541,14 @@ ssize_t events_hybrid_sysfs_show(struct device *dev,
 	struct perf_pmu_events_hybrid_attr *pmu_attr =
 		container_of(attr, struct perf_pmu_events_hybrid_attr, attr);
 	struct x86_hybrid_pmu *pmu;
-	const char *str, *next_str;
+	const char *__null_terminated str, *__null_terminated next_str;
 	int i;
 
 	if (hweight64(pmu_attr->pmu_type) == 1)
 		return sprintf(page, "%s", pmu_attr->event_str);
+
+	if (!x86_pmu.hybrid_pmu)
+		return 0;
 
 	/*
 	 * Hybrid PMUs may support the same event name, but with different
@@ -2418,12 +2567,20 @@ ssize_t events_hybrid_sysfs_show(struct device *dev,
 			continue;
 		if (x86_pmu.hybrid_pmu[i].pmu_type & pmu->pmu_type) {
 			next_str = strchr(str, ';');
-			if (next_str)
+			if (next_str) {
+#ifdef __SAFE_C__
+				size_t len = (const char *_Unchecked)next_str - (const char *_Unchecked)str + 1;
+				return snprintf(page, len, "%s", str);
+#else
 				return snprintf(page, next_str - str + 1, "%s", str);
-			else
+#endif
+			} else {
 				return sprintf(page, "%s", str);
+			}
 		}
 		str = strchr(str, ';');
+		if (!str)
+			break;
 		str++;
 	}
 
@@ -2442,7 +2599,7 @@ EVENT_ATTR(stalled-cycles-frontend,	STALLED_CYCLES_FRONTEND	);
 EVENT_ATTR(stalled-cycles-backend,	STALLED_CYCLES_BACKEND	);
 EVENT_ATTR(ref-cycles,			REF_CPU_CYCLES		);
 
-static struct attribute *empty_attrs;
+static struct attribute *__safec_nullable empty_attrs;
 
 static struct attribute *events_attr[] = {
 	EVENT_PTR(CPU_CYCLES),
@@ -2489,33 +2646,40 @@ ssize_t x86_event_sysfs_show(char *page, u64 config, u64 event)
 	bool pc    = (config & ARCH_PERFMON_EVENTSEL_PIN_CONTROL);
 	bool any   = (config & ARCH_PERFMON_EVENTSEL_ANY);
 	bool inv   = (config & ARCH_PERFMON_EVENTSEL_INV);
+#ifdef __SAFE_C__
+	char *buf;
+
+	__unsafe { buf = __unsafe_forge_bidi_indexable(char *, page, PAGE_SIZE); }
+#else
+	char *buf = page;
+#endif
 	ssize_t ret;
 
 	/*
 	* We have whole page size to spend and just little data
 	* to write, so we can safely use sprintf.
 	*/
-	ret = sprintf(page, "event=0x%02llx", event);
+	ret = sprintf(buf, "event=0x%02llx", event);
 
 	if (umask)
-		ret += sprintf(page + ret, ",umask=0x%02llx", umask);
+		ret += sprintf(buf + ret, ",umask=0x%02llx", umask);
 
 	if (edge)
-		ret += sprintf(page + ret, ",edge");
+		ret += sprintf(buf + ret, ",edge");
 
 	if (pc)
-		ret += sprintf(page + ret, ",pc");
+		ret += sprintf(buf + ret, ",pc");
 
 	if (any)
-		ret += sprintf(page + ret, ",any");
+		ret += sprintf(buf + ret, ",any");
 
 	if (inv)
-		ret += sprintf(page + ret, ",inv");
+		ret += sprintf(buf + ret, ",inv");
 
 	if (cmask)
-		ret += sprintf(page + ret, ",cmask=0x%02llx", cmask);
+		ret += sprintf(buf + ret, ",cmask=0x%02llx", cmask);
 
-	ret += sprintf(page + ret, "\n");
+	ret += sprintf(buf + ret, "\n");
 
 	return ret;
 }
@@ -2652,16 +2816,26 @@ static int __init init_hw_perf_events(void)
 		__EVENT_CONSTRAINT(0, x86_pmu.cntr_mask64,
 				   0, x86_pmu_num_counters(NULL), 0, 0);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		x86_pmu_format_group.attrs = x86_pmu.format_attrs;
+
+		if (!x86_pmu.events_sysfs_show)
+			x86_pmu_events_group.attrs = (struct attribute **)&empty_attrs;
+	}
+#else
 	x86_pmu_format_group.attrs = x86_pmu.format_attrs;
 
 	if (!x86_pmu.events_sysfs_show)
 		x86_pmu_events_group.attrs = &empty_attrs;
+#endif
 
-	pmu.attr_update = x86_pmu.attr_update;
+	if (x86_pmu.attr_update)
+		pmu.attr_update = x86_pmu.attr_update;
 
 	if (!is_hybrid()) {
 		x86_pmu_show_pmu_cap(NULL);
-	} else {
+	} else if (x86_pmu.hybrid_pmu) {
 		int i;
 
 		/*
@@ -2670,15 +2844,17 @@ static int __init init_hw_perf_events(void)
 		 * otherwise some key PMU fields, e.g., capabilities
 		 * initialized in x86_pmu_starting_cpu(), would be overwritten.
 		 */
-		for (i = 0; i < x86_pmu.num_hybrid_pmus; i++)
-			x86_pmu.hybrid_pmu[i].pmu = pmu;
+		for (i = 0; i < x86_pmu.num_hybrid_pmus; i++) {
+			__unsafe { x86_pmu.hybrid_pmu[i].pmu = pmu; }
+		}
 	}
 
 	if (!x86_pmu.read)
 		x86_pmu.read = _x86_pmu_read;
 
-	if (!x86_pmu.guest_get_msrs)
-		x86_pmu.guest_get_msrs = (void *)&__static_call_return0;
+	if (!x86_pmu.guest_get_msrs) {
+		__unsafe { x86_pmu.guest_get_msrs = (void *)&__static_call_return0; }
+	}
 
 	if (!x86_pmu.set_period)
 		x86_pmu.set_period = x86_perf_event_set_period;
@@ -2712,7 +2888,7 @@ static int __init init_hw_perf_events(void)
 		err = perf_pmu_register(&pmu, "cpu", PERF_TYPE_RAW);
 		if (err)
 			goto out2;
-	} else {
+	} else if (x86_pmu.hybrid_pmu) {
 		struct x86_hybrid_pmu *hybrid_pmu;
 		int i, j;
 
@@ -2720,7 +2896,8 @@ static int __init init_hw_perf_events(void)
 			hybrid_pmu = &x86_pmu.hybrid_pmu[i];
 
 			hybrid_pmu->pmu.type = -1;
-			hybrid_pmu->pmu.attr_update = x86_pmu.attr_update;
+			if (x86_pmu.attr_update)
+				hybrid_pmu->pmu.attr_update = x86_pmu.attr_update;
 			hybrid_pmu->pmu.capabilities |= PERF_PMU_CAP_EXTENDED_HW_TYPE;
 
 			err = perf_pmu_register(&hybrid_pmu->pmu, hybrid_pmu->name,
@@ -2871,8 +3048,9 @@ static struct cpu_hw_events *allocate_fake_cpuc(struct pmu *event_pmu)
 	int cpu;
 
 	cpuc = kzalloc_obj(*cpuc);
-	if (!cpuc)
-		return ERR_PTR(-ENOMEM);
+	if (!cpuc) {
+		__unsafe { return __unsafe_forge_single(struct cpu_hw_events *, ERR_PTR(-ENOMEM)); }
+	}
 	cpuc->is_fake = 1;
 
 	if (is_hybrid()) {
@@ -2892,7 +3070,7 @@ static struct cpu_hw_events *allocate_fake_cpuc(struct pmu *event_pmu)
 	return cpuc;
 error:
 	free_fake_cpuc(cpuc);
-	return ERR_PTR(-ENOMEM);
+	__unsafe { return __unsafe_forge_single(struct cpu_hw_events *, ERR_PTR(-ENOMEM)); }
 }
 
 /*
@@ -3123,7 +3301,7 @@ static ssize_t set_attr_rdpmc(struct device *cdev,
 			      struct device_attribute *attr,
 			      const char *buf, size_t count)
 {
-	static DEFINE_MUTEX(rdpmc_mutex);
+	__unsafe static DEFINE_MUTEX(rdpmc_mutex);
 	unsigned long val;
 	ssize_t ret;
 
@@ -3177,7 +3355,13 @@ static ssize_t max_precise_show(struct device *cdev,
 				  struct device_attribute *attr,
 				  char *buf)
 {
+#ifdef __SAFE_C__
+	struct pmu *pmu;
+
+	__unsafe { pmu = __unsafe_forge_single(struct pmu *, dev_get_drvdata(cdev)); }
+#else
 	struct pmu *pmu = dev_get_drvdata(cdev);
+#endif
 
 	return snprintf(buf, PAGE_SIZE, "%d\n", x86_pmu_max_precise(pmu));
 }
@@ -3344,7 +3528,14 @@ perf_callchain_kernel(struct perf_callchain_entry_ctx *entry, struct pt_regs *re
 			return;
 		unwind_start(&state, current, regs, NULL);
 	} else {
+#ifdef __SAFE_C__
+		unsigned long *sp_frame;
+
+		__unsafe { sp_frame = __unsafe_forge_single(unsigned long *, regs->sp); }
+		unwind_start(&state, current, NULL, sp_frame);
+#else
 		unwind_start(&state, current, NULL, (void *)regs->sp);
+#endif
 	}
 
 	for (; !unwind_done(&state); unwind_next_frame(&state)) {
@@ -3383,7 +3574,7 @@ static unsigned long get_segment_base(unsigned int segment)
 		if (idx >= GDT_ENTRIES)
 			return 0;
 
-		desc = raw_cpu_ptr(gdt_page.gdt) + idx;
+		desc = raw_cpu_ptr(&gdt_page)->gdt + idx;
 	}
 
 	return get_desc_base(desc);
@@ -3441,7 +3632,7 @@ void
 perf_callchain_user(struct perf_callchain_entry_ctx *entry, struct pt_regs *regs)
 {
 	struct stack_frame frame;
-	const struct stack_frame __user *fp;
+	const struct stack_frame __user *__single fp;
 	unsigned long ret_addr;
 
 	if (perf_guest_state()) {
@@ -3455,7 +3646,11 @@ perf_callchain_user(struct perf_callchain_entry_ctx *entry, struct pt_regs *regs
 	if (regs->flags & (X86_VM_MASK | PERF_EFLAGS_VM))
 		return;
 
+#ifdef __SAFE_C__
+	__unsafe { fp = __unsafe_forge_single(const struct stack_frame __user *, regs->bp); }
+#else
 	fp = (void __user *)regs->bp;
+#endif
 
 	perf_callchain_store(entry, regs->ip);
 
@@ -3475,9 +3670,19 @@ perf_callchain_user(struct perf_callchain_entry_ctx *entry, struct pt_regs *regs
 	 * to follow frame pointers, otherwise we'll skip immediate caller
 	 * as %rbp is not yet setup.
 	 */
+#ifdef __SAFE_C__
+	if (is_uprobe_at_func_entry(regs)) {
+		const unsigned long __user *sp_ptr;
+
+		__unsafe { sp_ptr = __unsafe_forge_single(const unsigned long __user *, regs->sp); }
+		if (!get_user(ret_addr, sp_ptr))
+			perf_callchain_store(entry, ret_addr);
+	}
+#else
 	if (is_uprobe_at_func_entry(regs) &&
 	    !get_user(ret_addr, (const unsigned long __user *)regs->sp))
 		perf_callchain_store(entry, ret_addr);
+#endif
 
 	while (entry->nr < entry->max_stack) {
 		scoped_user_read_access(fp, out) {
@@ -3486,7 +3691,11 @@ perf_callchain_user(struct perf_callchain_entry_ctx *entry, struct pt_regs *regs
 		}
 
 		perf_callchain_store(entry, frame.return_address);
+#ifdef __SAFE_C__
+		__unsafe { fp = __unsafe_forge_single(const struct stack_frame __user *, frame.next_frame); }
+#else
 		fp = (void __user *)frame.next_frame;
+#endif
 	}
 out:
 	pagefault_enable();

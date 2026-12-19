@@ -654,15 +654,15 @@ struct dma_async_tx_descriptor {
 	struct dma_chan *chan;
 	dma_cookie_t (*tx_submit)(struct dma_async_tx_descriptor *tx);
 	int (*desc_free)(struct dma_async_tx_descriptor *tx);
-	dma_async_tx_callback callback;
-	dma_async_tx_callback_result callback_result;
-	void *callback_param;
-	struct dmaengine_unmap_data *unmap;
+	dma_async_tx_callback __safec_nullable callback;
+	dma_async_tx_callback_result __safec_nullable callback_result;
+	void *__safec_nullable callback_param;
+	struct dmaengine_unmap_data *__safec_nullable unmap;
 	enum dma_desc_metadata_mode desc_metadata_mode;
-	const struct dma_descriptor_metadata_ops *metadata_ops;
+	const struct dma_descriptor_metadata_ops *__safec_nullable metadata_ops;
 #ifdef CONFIG_ASYNC_TX_ENABLE_CHANNEL_SWITCH
-	struct dma_async_tx_descriptor *next;
-	struct dma_async_tx_descriptor *parent;
+	struct dma_async_tx_descriptor *__safec_nullable next;
+	struct dma_async_tx_descriptor *__safec_nullable parent;
 	spinlock_t lock;
 #endif
 };
@@ -675,7 +675,7 @@ static inline void dma_set_unmap(struct dma_async_tx_descriptor *tx,
 	tx->unmap = unmap;
 }
 
-struct dmaengine_unmap_data *
+struct dmaengine_unmap_data *__safec_nullable
 dmaengine_get_unmap_data(struct device *dev, int nr, gfp_t flags);
 void dmaengine_unmap_put(struct dmaengine_unmap_data *unmap);
 #else
@@ -683,7 +683,7 @@ static inline void dma_set_unmap(struct dma_async_tx_descriptor *tx,
 				 struct dmaengine_unmap_data *unmap)
 {
 }
-static inline struct dmaengine_unmap_data *
+static inline struct dmaengine_unmap_data *__safec_nullable
 dmaengine_get_unmap_data(struct device *dev, int nr, gfp_t flags)
 {
 	return NULL;
@@ -719,11 +719,11 @@ static inline void txd_clear_parent(struct dma_async_tx_descriptor *txd)
 static inline void txd_clear_next(struct dma_async_tx_descriptor *txd)
 {
 }
-static inline struct dma_async_tx_descriptor *txd_next(struct dma_async_tx_descriptor *txd)
+static inline struct dma_async_tx_descriptor *__safec_nullable txd_next(struct dma_async_tx_descriptor *txd)
 {
 	return NULL;
 }
-static inline struct dma_async_tx_descriptor *txd_parent(struct dma_async_tx_descriptor *txd)
+static inline struct dma_async_tx_descriptor *__safec_nullable txd_parent(struct dma_async_tx_descriptor *txd)
 {
 	return NULL;
 }
@@ -750,11 +750,11 @@ static inline void txd_clear_next(struct dma_async_tx_descriptor *txd)
 {
 	txd->next = NULL;
 }
-static inline struct dma_async_tx_descriptor *txd_parent(struct dma_async_tx_descriptor *txd)
+static inline struct dma_async_tx_descriptor *__safec_nullable txd_parent(struct dma_async_tx_descriptor *txd)
 {
 	return txd->parent;
 }
-static inline struct dma_async_tx_descriptor *txd_next(struct dma_async_tx_descriptor *txd)
+static inline struct dma_async_tx_descriptor *__safec_nullable txd_next(struct dma_async_tx_descriptor *txd)
 {
 	return txd->next;
 }
@@ -970,11 +970,12 @@ struct dma_device {
 	struct dma_async_tx_descriptor *(*device_prep_slave_sg)(
 		struct dma_chan *chan, struct scatterlist *sgl,
 		unsigned int sg_len, enum dma_transfer_direction direction,
-		unsigned long flags, void *context);
+		unsigned long flags, void *__safec_nullable context);
 	struct dma_async_tx_descriptor *(*device_prep_config_sg)(
 		struct dma_chan *chan, struct scatterlist *sgl,
 		unsigned int sg_len, enum dma_transfer_direction direction,
-		unsigned long flags, struct dma_slave_config *config);
+		unsigned long flags,
+		struct dma_slave_config *__safec_nullable config);
 	struct dma_async_tx_descriptor *(*device_prep_dma_cyclic)(
 		struct dma_chan *chan, dma_addr_t buf_addr, size_t buf_len,
 		size_t period_len, enum dma_transfer_direction direction,
@@ -1009,11 +1010,11 @@ static inline int dmaengine_slave_config(struct dma_chan *chan,
 	return -ENOSYS;
 }
 
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_config_single(struct dma_chan *chan, dma_addr_t buf, size_t len,
 			     enum dma_transfer_direction dir,
 			     unsigned long flags,
-			     struct dma_slave_config *config)
+			     struct dma_slave_config *__safec_nullable config)
 {
 	struct scatterlist sg;
 
@@ -1039,7 +1040,7 @@ dmaengine_prep_config_single(struct dma_chan *chan, dma_addr_t buf, size_t len,
 						  dir, flags, NULL);
 }
 
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_slave_single(struct dma_chan *chan, dma_addr_t buf, size_t len,
 			    enum dma_transfer_direction dir,
 			    unsigned long flags)
@@ -1056,7 +1057,8 @@ dmaengine_prep_slave_single(struct dma_chan *chan, dma_addr_t buf, size_t len,
  * @flags: DMA engine flags - DMA_PREP_REPEAT can be used to mark a cyclic
  *         DMA transfer
  */
-static inline struct dma_async_tx_descriptor *dmaengine_prep_peripheral_dma_vec(
+static inline struct dma_async_tx_descriptor *__safec_nullable
+dmaengine_prep_peripheral_dma_vec(
 	struct dma_chan *chan, const struct dma_vec *vecs, size_t nents,
 	enum dma_transfer_direction dir, unsigned long flags)
 {
@@ -1067,10 +1069,11 @@ static inline struct dma_async_tx_descriptor *dmaengine_prep_peripheral_dma_vec(
 							    dir, flags);
 }
 
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_config_sg(struct dma_chan *chan, struct scatterlist *sgl,
 			 unsigned int sg_len, enum dma_transfer_direction dir,
-			 unsigned long flags, struct dma_slave_config *config)
+			 unsigned long flags,
+			 struct dma_slave_config *__safec_nullable config)
 {
 	if (!chan || !chan->device)
 		return NULL;
@@ -1090,7 +1093,7 @@ dmaengine_prep_config_sg(struct dma_chan *chan, struct scatterlist *sgl,
 						  dir, flags, NULL);
 }
 
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_slave_sg(struct dma_chan *chan, struct scatterlist *sgl,
 			unsigned int sg_len, enum dma_transfer_direction dir,
 			unsigned long flags)
@@ -1125,15 +1128,15 @@ dmaengine_prep_slave_sg(struct dma_chan *chan, struct scatterlist *sgl,
  * Return: Pointer to a prepared DMA async transaction descriptor on success,
  * or %NULL if the transfer could not be prepared.
  */
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_config_sg_safe(struct dma_chan *chan, struct scatterlist *sgl,
 			      unsigned int sg_len,
 			      enum dma_transfer_direction dir,
 			      unsigned long flags,
-			      struct dma_slave_config *config)
+			      struct dma_slave_config *__safec_nullable config)
 {
 	struct dma_async_tx_descriptor *tx;
-	unsigned long spinlock_flags;
+	unsigned long spinlock_flags = 0;
 
 	if (!chan || !chan->device)
 		return NULL;
@@ -1161,11 +1164,11 @@ dmaengine_prep_config_sg_safe(struct dma_chan *chan, struct scatterlist *sgl,
  *
  * Detail see dmaengine_prep_config_sg_safe().
  */
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_config_single_safe(struct dma_chan *chan, dma_addr_t buf,
 				  size_t len, enum dma_transfer_direction dir,
 				  unsigned long flags,
-				  struct dma_slave_config *config)
+				  struct dma_slave_config *__safec_nullable config)
 {
 	struct scatterlist sg;
 
@@ -1178,7 +1181,7 @@ dmaengine_prep_config_single_safe(struct dma_chan *chan, dma_addr_t buf,
 
 #ifdef CONFIG_RAPIDIO_DMA_ENGINE
 struct rio_dma_ext;
-static inline struct dma_async_tx_descriptor *dmaengine_prep_rio_sg(
+static inline struct dma_async_tx_descriptor *__safec_nullable dmaengine_prep_rio_sg(
 	struct dma_chan *chan, struct scatterlist *sgl,	unsigned int sg_len,
 	enum dma_transfer_direction dir, unsigned long flags,
 	struct rio_dma_ext *rio_ext)
@@ -1191,7 +1194,7 @@ static inline struct dma_async_tx_descriptor *dmaengine_prep_rio_sg(
 }
 #endif
 
-static inline struct dma_async_tx_descriptor *dmaengine_prep_dma_cyclic(
+static inline struct dma_async_tx_descriptor *__safec_nullable dmaengine_prep_dma_cyclic(
 		struct dma_chan *chan, dma_addr_t buf_addr, size_t buf_len,
 		size_t period_len, enum dma_transfer_direction dir,
 		unsigned long flags)
@@ -1203,7 +1206,7 @@ static inline struct dma_async_tx_descriptor *dmaengine_prep_dma_cyclic(
 						period_len, dir, flags);
 }
 
-static inline struct dma_async_tx_descriptor *dmaengine_prep_interleaved_dma(
+static inline struct dma_async_tx_descriptor *__safec_nullable dmaengine_prep_interleaved_dma(
 		struct dma_chan *chan, struct dma_interleaved_template *xt,
 		unsigned long flags)
 {
@@ -1224,7 +1227,7 @@ static inline struct dma_async_tx_descriptor *dmaengine_prep_interleaved_dma(
  * @len: The total size of dest
  * @flags: DMA engine flags
  */
-static inline struct dma_async_tx_descriptor *dmaengine_prep_dma_memset(
+static inline struct dma_async_tx_descriptor *__safec_nullable dmaengine_prep_dma_memset(
 		struct dma_chan *chan, dma_addr_t dest, int value, size_t len,
 		unsigned long flags)
 {
@@ -1235,7 +1238,7 @@ static inline struct dma_async_tx_descriptor *dmaengine_prep_dma_memset(
 						    len, flags);
 }
 
-static inline struct dma_async_tx_descriptor *dmaengine_prep_dma_memcpy(
+static inline struct dma_async_tx_descriptor *__safec_nullable dmaengine_prep_dma_memcpy(
 		struct dma_chan *chan, dma_addr_t dest, dma_addr_t src,
 		size_t len, unsigned long flags)
 {
@@ -1276,7 +1279,7 @@ static inline unsigned int dmaengine_get_max_xor(struct dma_chan *chan)
  * Returns a descriptor on success, or NULL if the channel does not support
  * this operation or the request could not be queued.
  */
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_dma_xor(struct dma_chan *chan, dma_addr_t dst, dma_addr_t *src,
 		       unsigned int src_cnt, size_t len, unsigned long flags)
 {
@@ -1304,7 +1307,7 @@ dmaengine_prep_dma_xor(struct dma_chan *chan, dma_addr_t dst, dma_addr_t *src,
  * Returns a descriptor on success, or NULL if the channel does not support
  * this operation or the request could not be queued.
  */
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_dma_xor_val(struct dma_chan *chan, dma_addr_t *src,
 			   unsigned int src_cnt, size_t len,
 			   enum sum_check_flags *result, unsigned long flags)
@@ -1333,7 +1336,7 @@ dmaengine_prep_dma_xor_val(struct dma_chan *chan, dma_addr_t *src,
  * Returns a descriptor on success, or NULL if the channel does not support
  * this operation or the request could not be queued.
  */
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_dma_pq(struct dma_chan *chan, dma_addr_t *dst, dma_addr_t *src,
 		      unsigned int src_cnt, const unsigned char *scf,
 		      size_t len, unsigned long flags)
@@ -1364,7 +1367,7 @@ dmaengine_prep_dma_pq(struct dma_chan *chan, dma_addr_t *dst, dma_addr_t *src,
  * Returns a descriptor on success, or NULL if the channel does not support
  * this operation or the request could not be queued.
  */
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_dma_pq_val(struct dma_chan *chan, dma_addr_t *pq, dma_addr_t *src,
 			  unsigned int src_cnt, const unsigned char *scf,
 			  size_t len, enum sum_check_flags *pqres, unsigned long flags)
@@ -1389,7 +1392,7 @@ static inline bool dmaengine_is_metadata_mode_supported(struct dma_chan *chan,
 #ifdef CONFIG_DMA_ENGINE
 int dmaengine_desc_attach_metadata(struct dma_async_tx_descriptor *desc,
 				   void *data, size_t len);
-void *dmaengine_desc_get_metadata_ptr(struct dma_async_tx_descriptor *desc,
+void *__safec_nullable dmaengine_desc_get_metadata_ptr(struct dma_async_tx_descriptor *desc,
 				      size_t *payload_len, size_t *max_len);
 int dmaengine_desc_set_metadata_len(struct dma_async_tx_descriptor *desc,
 				    size_t payload_len);
@@ -1399,7 +1402,7 @@ static inline int dmaengine_desc_attach_metadata(
 {
 	return -EINVAL;
 }
-static inline void *dmaengine_desc_get_metadata_ptr(
+static inline void *__safec_nullable dmaengine_desc_get_metadata_ptr(
 		struct dma_async_tx_descriptor *desc, size_t *payload_len,
 		size_t *max_len)
 {
@@ -1800,7 +1803,7 @@ static inline void async_dmaengine_get(void)
 static inline void async_dmaengine_put(void)
 {
 }
-static inline struct dma_chan *
+static inline struct dma_chan *__safec_nullable
 async_dma_find_channel(enum dma_transaction_type type)
 {
 	return NULL;
@@ -1875,7 +1878,7 @@ dmaengine_has_cap(struct dma_chan *chan, enum dma_transaction_type tx_type)
  * Returns a descriptor for an interrupt transaction, or NULL if the
  * channel does not support DMA_INTERRUPT.
  */
-static inline struct dma_async_tx_descriptor *
+static inline struct dma_async_tx_descriptor *__safec_nullable
 dmaengine_prep_dma_interrupt(struct dma_chan *chan, unsigned long flags)
 {
 	if (!chan || !chan->device || !chan->device->device_prep_dma_interrupt ||
@@ -1909,7 +1912,8 @@ static inline void dma_async_issue_pending(struct dma_chan *chan)
  * the status of multiple cookies without re-checking hardware state.
  */
 static inline enum dma_status dma_async_is_tx_complete(struct dma_chan *chan,
-	dma_cookie_t cookie, dma_cookie_t *last, dma_cookie_t *used)
+	dma_cookie_t cookie, dma_cookie_t *__safec_nullable last,
+	dma_cookie_t *__safec_nullable used)
 {
 	struct dma_tx_state state;
 	enum dma_status status;
@@ -1945,7 +1949,7 @@ static inline enum dma_status dma_async_is_complete(dma_cookie_t cookie,
 }
 
 static inline void
-dma_set_tx_state(struct dma_tx_state *st, dma_cookie_t last, dma_cookie_t used, u32 residue)
+dma_set_tx_state(struct dma_tx_state *__safec_nullable st, dma_cookie_t last, dma_cookie_t used, u32 residue)
 {
 	if (!st)
 		return;
@@ -1956,13 +1960,14 @@ dma_set_tx_state(struct dma_tx_state *st, dma_cookie_t last, dma_cookie_t used, 
 }
 
 #ifdef CONFIG_DMA_ENGINE
-struct dma_chan *dma_find_channel(enum dma_transaction_type tx_type);
+struct dma_chan *__safec_nullable dma_find_channel(enum dma_transaction_type tx_type);
 enum dma_status dma_sync_wait(struct dma_chan *chan, dma_cookie_t cookie);
 enum dma_status dma_wait_for_async_tx(struct dma_async_tx_descriptor *tx);
 void dma_issue_pending_all(void);
-struct dma_chan *__dma_request_channel(const dma_cap_mask_t *mask,
-				       dma_filter_fn fn, void *fn_param,
-				       struct device_node *np);
+struct dma_chan *__safec_nullable __dma_request_channel(
+	const dma_cap_mask_t *mask,
+	dma_filter_fn __safec_nullable fn, void *__safec_nullable fn_param,
+	struct device_node *__safec_nullable np);
 
 struct dma_chan *dma_request_chan(struct device *dev, const char *name);
 struct dma_chan *dma_request_chan_by_mask(const dma_cap_mask_t *mask);
@@ -1971,7 +1976,7 @@ struct dma_chan *devm_dma_request_chan(struct device *dev, const char *name);
 void dma_release_channel(struct dma_chan *chan);
 int dma_get_slave_caps(struct dma_chan *chan, struct dma_slave_caps *caps);
 #else
-static inline struct dma_chan *dma_find_channel(enum dma_transaction_type tx_type)
+static inline struct dma_chan *__safec_nullable dma_find_channel(enum dma_transaction_type tx_type)
 {
 	return NULL;
 }
@@ -1986,27 +1991,37 @@ static inline enum dma_status dma_wait_for_async_tx(struct dma_async_tx_descript
 static inline void dma_issue_pending_all(void)
 {
 }
-static inline struct dma_chan *__dma_request_channel(const dma_cap_mask_t *mask,
-						     dma_filter_fn fn,
-						     void *fn_param,
-						     struct device_node *np)
+static inline struct dma_chan *__safec_nullable __dma_request_channel(
+	const dma_cap_mask_t *mask,
+	dma_filter_fn __safec_nullable fn,
+	void *__safec_nullable fn_param,
+	struct device_node *__safec_nullable np)
 {
 	return NULL;
 }
 static inline struct dma_chan *dma_request_chan(struct device *dev,
 						const char *name)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return __unsafe_forge_single(struct dma_chan *,
+					     ERR_PTR(-ENODEV));
+	}
 }
 static inline struct dma_chan *dma_request_chan_by_mask(
 						const dma_cap_mask_t *mask)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return __unsafe_forge_single(struct dma_chan *,
+					     ERR_PTR(-ENODEV));
+	}
 }
 
 static inline struct dma_chan *devm_dma_request_chan(struct device *dev, const char *name)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return __unsafe_forge_single(struct dma_chan *,
+					     ERR_PTR(-ENODEV));
+	}
 }
 
 static inline void dma_release_channel(struct dma_chan *chan)
@@ -2070,9 +2085,9 @@ static inline int dmaengine_desc_free(struct dma_async_tx_descriptor *desc)
  */
 static inline void
 dmaengine_desc_set_callback(struct dma_async_tx_descriptor *tx,
-			    dma_async_tx_callback cb,
-			    dma_async_tx_callback_result cb_result,
-			    void *cb_param)
+			    dma_async_tx_callback __safec_nullable cb,
+			    dma_async_tx_callback_result __safec_nullable cb_result,
+			    void *__safec_nullable cb_param)
 {
 	tx->callback = cb;
 	tx->callback_result = cb_result;
@@ -2085,9 +2100,10 @@ void dma_run_dependencies(struct dma_async_tx_descriptor *tx);
 #define dma_request_channel(mask, x, y) \
 	__dma_request_channel(&(mask), x, y, NULL)
 
-static inline struct dma_chan
-*dma_request_slave_channel_compat(const dma_cap_mask_t mask,
-				  dma_filter_fn fn, void *fn_param,
+static inline struct dma_chan *__safec_nullable
+dma_request_slave_channel_compat(const dma_cap_mask_t mask,
+				  dma_filter_fn __safec_nullable fn,
+				  void *__safec_nullable fn_param,
 				  struct device *dev, const char *name)
 {
 	struct dma_chan *chan;

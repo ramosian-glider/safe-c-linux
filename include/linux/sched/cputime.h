@@ -69,7 +69,7 @@ void thread_group_sample_cputime(struct task_struct *tsk, u64 *samples);
  */
 #ifdef CONFIG_POSIX_TIMERS
 static inline
-struct thread_group_cputimer *get_running_cputimer(struct task_struct *tsk)
+struct thread_group_cputimer *__safec_nullable get_running_cputimer(struct task_struct *tsk)
 {
 	struct thread_group_cputimer *cputimer = &tsk->signal->cputimer;
 
@@ -101,7 +101,7 @@ struct thread_group_cputimer *get_running_cputimer(struct task_struct *tsk)
 }
 #else
 static inline
-struct thread_group_cputimer *get_running_cputimer(struct task_struct *tsk)
+struct thread_group_cputimer *__safec_nullable get_running_cputimer(struct task_struct *tsk)
 {
 	return NULL;
 }

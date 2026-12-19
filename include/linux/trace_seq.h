@@ -65,7 +65,15 @@ static inline int trace_seq_used(struct trace_seq *s)
 static inline char *
 trace_seq_buffer_ptr(struct trace_seq *s)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(char *,
+					     (unsigned long)s->buffer +
+					     seq_buf_used(&s->seq));
+	}
+#else
 	return s->buffer + seq_buf_used(&s->seq);
+#endif
 }
 
 /**
@@ -126,7 +134,7 @@ extern void trace_seq_bitmask_list(struct trace_seq *s,
 extern int trace_seq_hex_dump(struct trace_seq *s, const char *prefix_str,
 			      int prefix_type, int rowsize, int groupsize,
 			      const void *buf, size_t len, bool ascii);
-char *trace_seq_acquire(struct trace_seq *s, unsigned int len);
+char *__safec_nullable trace_seq_acquire(struct trace_seq *s, unsigned int len);
 
 #else /* CONFIG_TRACING */
 static inline __printf(2, 3)
@@ -177,7 +185,7 @@ static inline int trace_seq_path(struct trace_seq *s, const struct path *path)
 {
 	return 0;
 }
-static inline char *trace_seq_acquire(struct trace_seq *s, unsigned int len)
+static inline char *__safec_nullable trace_seq_acquire(struct trace_seq *s, unsigned int len)
 {
 	return NULL;
 }

@@ -5,12 +5,20 @@
 extern struct fpstate init_fpstate;
 
 /* CPU feature check wrappers */
-static __always_inline __pure bool use_xsave(void)
+static __always_inline
+#ifndef __SAFE_C__
+__pure
+#endif
+bool use_xsave(void)
 {
 	return cpu_feature_enabled(X86_FEATURE_XSAVE);
 }
 
-static __always_inline __pure bool use_fxsr(void)
+static __always_inline
+#ifndef __SAFE_C__
+__pure
+#endif
+bool use_fxsr(void)
 {
 	return cpu_feature_enabled(X86_FEATURE_FXSR);
 }

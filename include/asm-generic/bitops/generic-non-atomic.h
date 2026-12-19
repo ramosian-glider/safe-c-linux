@@ -24,20 +24,22 @@
  * If it's called on the same region of memory simultaneously, the effect
  * may be that only one operation succeeds.
  */
+#define __safec_bitops_cb(nr) __safec_counted_by(BIT_WORD(nr) + 1)
+
 static __always_inline void
-generic___set_bit(unsigned long nr, volatile unsigned long *addr)
+generic___set_bit(unsigned long nr, volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
 	unsigned long mask = BIT_MASK(nr);
-	unsigned long *p = ((unsigned long *)addr) + BIT_WORD(nr);
+	volatile unsigned long *p = addr + BIT_WORD(nr);
 
 	*p  |= mask;
 }
 
 static __always_inline void
-generic___clear_bit(unsigned long nr, volatile unsigned long *addr)
+generic___clear_bit(unsigned long nr, volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
 	unsigned long mask = BIT_MASK(nr);
-	unsigned long *p = ((unsigned long *)addr) + BIT_WORD(nr);
+	volatile unsigned long *p = addr + BIT_WORD(nr);
 
 	*p &= ~mask;
 }
@@ -52,10 +54,10 @@ generic___clear_bit(unsigned long nr, volatile unsigned long *addr)
  * may be that only one operation succeeds.
  */
 static __always_inline void
-generic___change_bit(unsigned long nr, volatile unsigned long *addr)
+generic___change_bit(unsigned long nr, volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
 	unsigned long mask = BIT_MASK(nr);
-	unsigned long *p = ((unsigned long *)addr) + BIT_WORD(nr);
+	volatile unsigned long *p = addr + BIT_WORD(nr);
 
 	*p ^= mask;
 }
@@ -70,10 +72,10 @@ generic___change_bit(unsigned long nr, volatile unsigned long *addr)
  * but actually fail.  You must protect multiple accesses with a lock.
  */
 static __always_inline bool
-generic___test_and_set_bit(unsigned long nr, volatile unsigned long *addr)
+generic___test_and_set_bit(unsigned long nr, volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
 	unsigned long mask = BIT_MASK(nr);
-	unsigned long *p = ((unsigned long *)addr) + BIT_WORD(nr);
+	volatile unsigned long *p = addr + BIT_WORD(nr);
 	unsigned long old = *p;
 
 	*p = old | mask;
@@ -90,10 +92,10 @@ generic___test_and_set_bit(unsigned long nr, volatile unsigned long *addr)
  * but actually fail.  You must protect multiple accesses with a lock.
  */
 static __always_inline bool
-generic___test_and_clear_bit(unsigned long nr, volatile unsigned long *addr)
+generic___test_and_clear_bit(unsigned long nr, volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
 	unsigned long mask = BIT_MASK(nr);
-	unsigned long *p = ((unsigned long *)addr) + BIT_WORD(nr);
+	volatile unsigned long *p = addr + BIT_WORD(nr);
 	unsigned long old = *p;
 
 	*p = old & ~mask;
@@ -102,10 +104,10 @@ generic___test_and_clear_bit(unsigned long nr, volatile unsigned long *addr)
 
 /* WARNING: non atomic and it can be reordered! */
 static __always_inline bool
-generic___test_and_change_bit(unsigned long nr, volatile unsigned long *addr)
+generic___test_and_change_bit(unsigned long nr, volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
 	unsigned long mask = BIT_MASK(nr);
-	unsigned long *p = ((unsigned long *)addr) + BIT_WORD(nr);
+	volatile unsigned long *p = addr + BIT_WORD(nr);
 	unsigned long old = *p;
 
 	*p = old ^ mask;
@@ -118,7 +120,7 @@ generic___test_and_change_bit(unsigned long nr, volatile unsigned long *addr)
  * @addr: Address to start counting from
  */
 static __always_inline bool
-generic_test_bit(unsigned long nr, const volatile unsigned long *addr)
+generic_test_bit(unsigned long nr, const volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
 	/*
 	 * Unlike the bitops with the '__' prefix above, this one *is* atomic,
@@ -134,9 +136,9 @@ generic_test_bit(unsigned long nr, const volatile unsigned long *addr)
  * @addr: Address to start counting from
  */
 static __always_inline bool
-generic_test_bit_acquire(unsigned long nr, const volatile unsigned long *addr)
+generic_test_bit_acquire(unsigned long nr, const volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
-	unsigned long *p = ((unsigned long *)addr) + BIT_WORD(nr);
+	const volatile unsigned long *p = addr + BIT_WORD(nr);
 	return 1UL & (smp_load_acquire(p) >> (nr & (BITS_PER_LONG-1)));
 }
 
@@ -163,13 +165,18 @@ generic_test_bit_acquire(unsigned long nr, const volatile unsigned long *addr)
  * directly from "regular" code.
  */
 static __always_inline bool
-const_test_bit(unsigned long nr, const volatile unsigned long *addr)
+const_test_bit(unsigned long nr, const volatile unsigned long *__safec_bitops_cb(nr) addr)
 {
+#ifdef __SAFE_C__
+	const volatile unsigned long *p = addr + BIT_WORD(nr);
+#else
 	const unsigned long *p = (const unsigned long *)addr + BIT_WORD(nr);
+#endif
 	unsigned long mask = BIT_MASK(nr);
 	unsigned long val = *p;
 
 	return !!(val & mask);
 }
+#undef __safec_bitops_cb
 
 #endif /* __ASM_GENERIC_BITOPS_GENERIC_NON_ATOMIC_H */

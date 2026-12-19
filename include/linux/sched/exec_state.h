@@ -18,7 +18,7 @@ struct task_exec_state {
 
 extern struct task_exec_state init_task_exec_state;
 
-struct task_exec_state *alloc_task_exec_state(struct user_namespace *user_ns);
+struct task_exec_state *__safec_nullable alloc_task_exec_state(struct user_namespace *user_ns);
 void put_task_exec_state(struct task_exec_state *exec_state);
 struct task_exec_state *task_exec_state_rcu(const struct task_struct *tsk);
 struct task_exec_state *task_exec_state_replace(struct task_struct *tsk,

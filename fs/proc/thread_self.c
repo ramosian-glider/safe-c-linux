@@ -17,14 +17,24 @@ static const char *proc_thread_self_get_link(struct dentry *dentry,
 	pid_t pid = task_pid_nr_ns(current, ns);
 	char *name;
 
-	if (!pid)
-		return ERR_PTR(-ENOENT);
+	if (!pid) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-ENOENT));
+		}
+	}
 	name = kmalloc(10 + 6 + 10 + 1, dentry ? GFP_KERNEL : GFP_ATOMIC);
-	if (unlikely(!name))
-		return dentry ? ERR_PTR(-ENOMEM) : ERR_PTR(-ECHILD);
+	if (unlikely(!name)) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      dentry ? ERR_PTR(-ENOMEM) : ERR_PTR(-ECHILD));
+		}
+	}
 	sprintf(name, "%u/task/%u", tgid, pid);
 	set_delayed_call(done, kfree_link, name);
-	return name;
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, name);
+	}
 }
 
 static const struct inode_operations proc_thread_self_inode_operations = {
@@ -35,10 +45,13 @@ unsigned thread_self_inum __ro_after_init;
 
 int proc_setup_thread_self(struct super_block *s)
 {
+	struct dentry *__safec_nullable root = s->s_root;
 	struct dentry *thread_self;
 	int ret = -ENOMEM;
 
-	thread_self = d_alloc_name(s->s_root, "thread-self");
+	if (!root)
+		return -EINVAL;
+	thread_self = d_alloc_name(root, "thread-self");
 	if (thread_self) {
 		struct inode *inode = new_inode(s);
 		if (inode) {

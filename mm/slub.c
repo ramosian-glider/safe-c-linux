@@ -224,7 +224,7 @@ struct slab_alloc_context {
 	unsigned long caller_addr;
 	size_t orig_size;
 	unsigned int alloc_flags;
-	struct list_lru *lru;
+	struct list_lru *__safec_nullable lru;
 };
 
 /* Structure holding parameters for get_partial_node_bulk() */
@@ -253,8 +253,16 @@ static inline bool kmem_cache_debug(struct kmem_cache *s)
 
 void *fixup_red_left(struct kmem_cache *s, void *p)
 {
-	if (kmem_cache_debug_flags(s, SLAB_RED_ZONE))
+	if (kmem_cache_debug_flags(s, SLAB_RED_ZONE)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			p = __unsafe_forge_single(void *,
+				(unsigned long)p + s->red_left_pad);
+		}
+#else
 		p += s->red_left_pad;
+#endif
+	}
 
 	return p;
 }
@@ -453,7 +461,7 @@ struct node_barn {
 	spinlock_t lock;
 	struct list_head sheaves_full;
 	struct list_head sheaves_empty;
-	struct slab_sheaf *sheaf_partial;
+	struct slab_sheaf *__safec_nullable sheaf_partial;
 	unsigned int nr_full;
 	unsigned int nr_empty;
 };
@@ -479,8 +487,8 @@ struct slab_sheaf {
 struct slub_percpu_sheaves {
 	local_trylock_t lock;
 	struct slab_sheaf *main; /* never NULL when unlocked */
-	struct slab_sheaf *spare; /* empty or full, may be NULL */
-	struct slab_sheaf *rcu_free; /* for batching kfree_rcu() */
+	struct slab_sheaf *__safec_nullable spare; /* empty or full, may be NULL */
+	struct slab_sheaf *__safec_nullable rcu_free; /* for batching kfree_rcu() */
 };
 
 /*
@@ -502,7 +510,7 @@ static inline struct kmem_cache_node *get_node(struct kmem_cache *s, int node)
 	return s->per_node[node].node;
 }
 
-static inline struct node_barn *get_barn_node(struct kmem_cache *s, int node)
+static inline struct node_barn *__safec_nullable get_barn_node(struct kmem_cache *s, int node)
 {
 	return s->per_node[node].barn;
 }
@@ -510,10 +518,402 @@ static inline struct node_barn *get_barn_node(struct kmem_cache *s, int node)
 /*
  * Get the barn of the current cpu's NUMA node. It may be a memoryless node.
  */
-static inline struct node_barn *get_barn(struct kmem_cache *s)
+static inline struct node_barn *__safec_nullable get_barn(struct kmem_cache *s)
 {
 	return get_barn_node(s, numa_node_id());
 }
+
+#ifdef __SAFE_C__
+#define __slub_single __single
+typedef void *__slub_obj_ptr_t;
+
+static inline void *__slub_void_add(const void *p, unsigned long off)
+{
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)p + off); }
+}
+
+static inline void *__slub_void_sub(const void *p, unsigned long off)
+{
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)p - off); }
+}
+
+static inline void __slub_memset_off(const void *base, unsigned long off, int c, size_t len)
+{
+	__unsafe {
+		void *__bidi_indexable dst = __unsafe_forge_bidi_indexable(
+			void *, (unsigned long)base + off, len);
+
+		memset(dst, c, len);
+	}
+}
+
+static inline void *__safec_nullable __slab_freelist(const struct slab *slab)
+{
+	void *__slub_single __safec_nullable ret;
+
+	__unsafe { ret = slab->freelist; }
+	return ret;
+}
+
+static inline void __slab_set_freelist(struct slab *slab, void *__safec_nullable fp)
+{
+	__unsafe { slab->freelist = fp; }
+}
+
+static inline unsigned long __slab_counters(const struct slab *slab)
+{
+	unsigned long ret;
+
+	__unsafe { ret = slab->counters; }
+	return ret;
+}
+
+static inline unsigned long *__slab_counters_ptr(struct slab *slab)
+{
+	unsigned long *ret;
+
+	__unsafe { ret = &slab->counters; }
+	return ret;
+}
+
+static inline void __slab_set_counters(struct slab *slab, unsigned long c)
+{
+	__unsafe { slab->counters = c; }
+}
+
+static inline unsigned int __slab_inuse(const struct slab *slab)
+{
+	unsigned int ret;
+
+	__unsafe { ret = slab->inuse; }
+	return ret;
+}
+
+static inline void __slab_set_inuse(struct slab *slab, unsigned int inuse)
+{
+	__unsafe { slab->inuse = inuse; }
+}
+
+static inline void __slab_add_inuse(struct slab *slab, int delta)
+{
+	__unsafe { slab->inuse += delta; }
+}
+
+static inline unsigned int __slab_objects(const struct slab *slab)
+{
+	unsigned int ret;
+
+	__unsafe { ret = slab->objects; }
+	return ret;
+}
+
+static inline void __slab_set_objects(struct slab *slab, unsigned int objects)
+{
+	__unsafe { slab->objects = objects; }
+}
+
+#ifdef CONFIG_64BIT
+static inline void __slab_set_obj_exts_needs_objcg(struct slab *slab, unsigned int val)
+{
+	__unsafe { slab->obj_exts_needs_objcg = val; }
+}
+#endif
+
+static inline struct list_head *__slab_list(struct slab *slab)
+{
+	struct list_head *ret;
+
+	__unsafe { ret = &slab->slab_list; }
+	return ret;
+}
+
+static inline struct rcu_head *__slab_rcu(struct slab *slab)
+{
+	struct rcu_head *ret;
+
+	__unsafe { ret = &slab->rcu_head; }
+	return ret;
+}
+
+static inline struct slab *__slab_from_list(struct list_head *lh)
+{
+	__unsafe { return container_of(lh, struct slab, slab_list); }
+}
+
+static inline struct slab *__slab_from_rcu(struct rcu_head *rh)
+{
+	__unsafe { return container_of(rh, struct slab, rcu_head); }
+}
+
+static inline void *__safec_nullable __fc_freelist(const struct freelist_counters *fc)
+{
+	void *__slub_single __safec_nullable ret;
+
+	__unsafe { ret = fc->freelist; }
+	return ret;
+}
+
+static inline void __fc_set_freelist(struct freelist_counters *fc, void *__safec_nullable fp)
+{
+	__unsafe { fc->freelist = fp; }
+}
+
+static inline unsigned long __fc_counters(const struct freelist_counters *fc)
+{
+	unsigned long ret;
+
+	__unsafe { ret = fc->counters; }
+	return ret;
+}
+
+static inline void __fc_set_counters(struct freelist_counters *fc, unsigned long c)
+{
+	__unsafe { fc->counters = c; }
+}
+
+static inline unsigned int __fc_inuse(const struct freelist_counters *fc)
+{
+	unsigned int ret;
+
+	__unsafe { ret = fc->inuse; }
+	return ret;
+}
+
+static inline void __fc_set_inuse(struct freelist_counters *fc, unsigned int v)
+{
+	__unsafe { fc->inuse = v; }
+}
+
+static inline void __fc_add_inuse(struct freelist_counters *fc, int delta)
+{
+	__unsafe { fc->inuse += delta; }
+}
+
+static inline unsigned int __fc_objects(const struct freelist_counters *fc)
+{
+	unsigned int ret;
+
+	__unsafe { ret = fc->objects; }
+	return ret;
+}
+
+static inline unsigned int __fc_frozen(const struct freelist_counters *fc)
+{
+	unsigned int ret;
+
+	__unsafe { ret = fc->frozen; }
+	return ret;
+}
+
+static inline struct rcu_head *__sheaf_rcu(struct slab_sheaf *sheaf)
+{
+	__unsafe { return &sheaf->rcu_head; }
+}
+
+static inline struct list_head *__sheaf_barn(struct slab_sheaf *sheaf)
+{
+	__unsafe { return &sheaf->barn_list; }
+}
+
+static inline struct llist_node *__sheaf_llnode(struct slab_sheaf *sheaf)
+{
+	__unsafe { return &sheaf->llnode; }
+}
+
+static inline unsigned int __sheaf_capacity(const struct slab_sheaf *sheaf)
+{
+	unsigned int ret;
+
+	__unsafe { ret = sheaf->capacity; }
+	return ret;
+}
+
+static inline void __sheaf_set_capacity(struct slab_sheaf *sheaf, unsigned int cap)
+{
+	__unsafe { sheaf->capacity = cap; }
+}
+
+static inline bool __sheaf_pfmemalloc(const struct slab_sheaf *sheaf)
+{
+	bool ret;
+
+	__unsafe { ret = sheaf->pfmemalloc; }
+	return ret;
+}
+
+static inline void __sheaf_set_pfmemalloc(struct slab_sheaf *sheaf, bool val)
+{
+	__unsafe { sheaf->pfmemalloc = val; }
+}
+
+static inline struct slab_sheaf *__sheaf_from_rcu(struct rcu_head *rh)
+{
+	__unsafe { return container_of(rh, struct slab_sheaf, rcu_head); }
+}
+
+static inline struct slab_sheaf *__sheaf_from_barn(struct list_head *lh)
+{
+	__unsafe { return container_of(lh, struct slab_sheaf, barn_list); }
+}
+
+static inline struct slab_sheaf *__sheaf_from_llnode(struct llist_node *ll)
+{
+	__unsafe { return container_of(ll, struct slab_sheaf, llnode); }
+}
+
+static inline struct slab_sheaf *__sheaf_first_barn(struct list_head *head)
+{
+	__unsafe { return list_first_entry(head, struct slab_sheaf, barn_list); }
+}
+
+static inline struct slab_sheaf *__sheaf_err_ptr(long err)
+{
+	__unsafe { return __unsafe_forge_single(struct slab_sheaf *, (unsigned long)ERR_PTR(err)); }
+}
+
+static inline __slub_obj_ptr_t *__bidi_indexable
+__sheaf_objs(struct slab_sheaf *sheaf, unsigned int cap)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(__slub_obj_ptr_t *,
+			(unsigned long)sheaf + offsetof(struct slab_sheaf, objects),
+			(size_t)cap * sizeof(__slub_obj_ptr_t));
+	}
+}
+
+static inline size_t __sheaf_size_bytes(unsigned int cap)
+{
+	return size_add(offsetof(struct slab_sheaf, objects),
+			size_mul(cap, sizeof(__slub_obj_ptr_t)));
+}
+
+static inline __slub_obj_ptr_t *__bidi_indexable
+__slub_obj_array(void **p, size_t count)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(__slub_obj_ptr_t *,
+			p, count * sizeof(__slub_obj_ptr_t));
+	}
+}
+
+static inline __slub_obj_ptr_t __safec_nullable *__bidi_indexable
+__slub_nullable_ptr_arr(__slub_obj_ptr_t *__bidi_indexable p)
+{
+	__unsafe {
+		return (__slub_obj_ptr_t __safec_nullable *__bidi_indexable)p;
+	}
+}
+
+static inline __slub_obj_ptr_t *__bidi_indexable
+__slub_nonnull_ptr_arr(__slub_obj_ptr_t __safec_nullable *__bidi_indexable p)
+{
+	__unsafe {
+		return (__slub_obj_ptr_t *__bidi_indexable)p;
+	}
+}
+
+static inline void __slub_clear_page_mapping(struct page *page)
+{
+	__unsafe { page->mapping = NULL; }
+}
+
+static inline void __slub_clear_cpu_sheaves(struct kmem_cache *s)
+{
+	__unsafe { s->cpu_sheaves = NULL; }
+}
+
+static inline void __slub_clear_pcs_main(struct slub_percpu_sheaves *pcs)
+{
+	__unsafe { pcs->main = NULL; }
+}
+
+static inline void __slub_clear_per_node_node(struct kmem_cache *s, int node)
+{
+	__unsafe { s->per_node[node].node = NULL; }
+}
+
+static inline void *__slub_unconst_obj(const void *p)
+{
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)p); }
+}
+
+#define __slub_for_each_slab_safe(slab, tmp, head)			\
+	for (struct list_head *__slub_pos = (head)->next,		\
+	     *__slub_n = __slub_pos->next;				\
+	     ((slab) = __slab_from_list(__slub_pos)), (void)&(tmp),	\
+	     __slub_pos != (head);					\
+	     __slub_pos = __slub_n, __slub_n = __slub_pos->next)
+
+#define __slub_for_each_slab(slab, head)				\
+	for (struct list_head *__slub_pos = (head)->next;		\
+	     ((slab) = __slab_from_list(__slub_pos)),			\
+	     __slub_pos != (head);					\
+	     __slub_pos = __slub_pos->next)
+
+#define __slub_for_each_sheaf_safe(sheaf, tmp, head)			\
+	for (struct list_head *__slub_pos = (head)->next,		\
+	     *__slub_n = __slub_pos->next;				\
+	     ((sheaf) = __sheaf_from_barn(__slub_pos)), (void)&(tmp),	\
+	     __slub_pos != (head);					\
+	     __slub_pos = __slub_n, __slub_n = __slub_pos->next)
+#else
+#define __slub_single
+#define __slub_void_add(p, off)			((void *)((char *)(p) + (off)))
+#define __slub_void_sub(p, off)			((void *)((char *)(p) - (off)))
+#define __slub_memset_off(base, off, c, len) \
+	memset((void *)(base) + (off), (c), (len))
+#define __slab_freelist(slab)			((slab)->freelist)
+#define __slab_set_freelist(slab, fp)		((slab)->freelist = (fp))
+#define __slab_counters(slab)			((slab)->counters)
+#define __slab_counters_ptr(slab)		(&(slab)->counters)
+#define __slab_set_counters(slab, c)		((slab)->counters = (c))
+#define __slab_inuse(slab)			((slab)->inuse)
+#define __slab_set_inuse(slab, v)		((slab)->inuse = (v))
+#define __slab_add_inuse(slab, d)		((slab)->inuse += (d))
+#define __slab_objects(slab)			((slab)->objects)
+#define __slab_set_objects(slab, v)		((slab)->objects = (v))
+#define __slab_set_obj_exts_needs_objcg(slab, v) ((slab)->obj_exts_needs_objcg = (v))
+#define __slab_list(slab)			(&(slab)->slab_list)
+#define __slab_rcu(slab)			(&(slab)->rcu_head)
+#define __slab_from_list(lh)			container_of((lh), struct slab, slab_list)
+#define __slab_from_rcu(rh)			container_of((rh), struct slab, rcu_head)
+#define __fc_freelist(fc)			((fc)->freelist)
+#define __fc_set_freelist(fc, fp)		((fc)->freelist = (fp))
+#define __fc_counters(fc)			((fc)->counters)
+#define __fc_set_counters(fc, c)		((fc)->counters = (c))
+#define __fc_inuse(fc)				((fc)->inuse)
+#define __fc_set_inuse(fc, v)			((fc)->inuse = (v))
+#define __fc_add_inuse(fc, d)			((fc)->inuse += (d))
+#define __fc_objects(fc)			((fc)->objects)
+#define __fc_frozen(fc)				((fc)->frozen)
+#define __sheaf_rcu(sheaf)			(&(sheaf)->rcu_head)
+#define __sheaf_barn(sheaf)			(&(sheaf)->barn_list)
+#define __sheaf_llnode(sheaf)			(&(sheaf)->llnode)
+#define __sheaf_capacity(sheaf)			((sheaf)->capacity)
+#define __sheaf_set_capacity(sheaf, cap)	((sheaf)->capacity = (cap))
+#define __sheaf_pfmemalloc(sheaf)		((sheaf)->pfmemalloc)
+#define __sheaf_set_pfmemalloc(sheaf, v)	((sheaf)->pfmemalloc = (v))
+#define __sheaf_from_rcu(rh)			container_of((rh), struct slab_sheaf, rcu_head)
+#define __sheaf_from_llnode(ll)			container_of((ll), struct slab_sheaf, llnode)
+#define __sheaf_first_barn(head)		list_first_entry((head), struct slab_sheaf, barn_list)
+#define __sheaf_err_ptr(err)			ERR_PTR(err)
+#define __sheaf_objs(sheaf, cap)		((sheaf)->objects)
+#define __sheaf_size_bytes(cap)			struct_size_t(struct slab_sheaf, objects, (cap))
+#define __slub_obj_array(p, count)		(p)
+#define __slub_nullable_ptr_arr(p)		(p)
+#define __slub_nonnull_ptr_arr(p)		(p)
+#define __slub_clear_page_mapping(page)		((page)->mapping = NULL)
+#define __slub_clear_cpu_sheaves(s)		((s)->cpu_sheaves = NULL)
+#define __slub_clear_pcs_main(pcs)		((pcs)->main = NULL)
+#define __slub_clear_per_node_node(s, node)	((s)->per_node[(node)].node = NULL)
+#define __slub_unconst_obj(p)			((void *)(p))
+#define __slub_for_each_slab_safe(slab, tmp, head) \
+	list_for_each_entry_safe((slab), (tmp), (head), slab_list)
+#define __slub_for_each_slab(slab, head) \
+	list_for_each_entry((slab), (head), slab_list)
+#define __slub_for_each_sheaf_safe(sheaf, tmp, head) \
+	list_for_each_entry_safe((sheaf), (tmp), (head), barn_list)
+#endif
 
 /*
  * Iterator over all nodes. The body will be executed for each node that has
@@ -540,7 +940,7 @@ static nodemask_t slab_barn_nodes;
 /*
  * Workqueue used for flushing cpu and kfree_rcu sheaves.
  */
-static struct workqueue_struct *flushwq;
+static struct workqueue_struct *__safec_nullable flushwq;
 
 struct slub_flush_work {
 	struct work_struct work;
@@ -573,31 +973,37 @@ static inline freeptr_t freelist_ptr_encode(const struct kmem_cache *s,
 	return (freeptr_t){.v = encoded};
 }
 
-static inline void *freelist_ptr_decode(const struct kmem_cache *s,
+static inline void *__safec_nullable freelist_ptr_decode(const struct kmem_cache *s,
 					freeptr_t ptr, unsigned long ptr_addr)
 {
-	void *decoded;
+	unsigned long v;
 
 #ifdef CONFIG_SLAB_FREELIST_HARDENED
-	decoded = (void *)(ptr.v ^ s->random ^ swab(ptr_addr));
+	v = ptr.v ^ s->random ^ swab(ptr_addr);
 #else
-	decoded = (void *)ptr.v;
+	v = ptr.v;
 #endif
-	return decoded;
+#ifdef __SAFE_C__
+	__unsafe {
+		return v ? __unsafe_forge_single(void *, v) : NULL;
+	}
+#else
+	return (void *)v;
+#endif
 }
 
-static inline void *get_freepointer(struct kmem_cache *s, void *object)
+static inline void *__safec_nullable get_freepointer(struct kmem_cache *s, void *object)
 {
 	unsigned long ptr_addr;
 	freeptr_t p;
 
 	object = kasan_reset_tag(object);
 	ptr_addr = (unsigned long)object + s->offset;
-	p = *(freeptr_t *)(ptr_addr);
+	__unsafe { p = *__unsafe_forge_single(freeptr_t *, ptr_addr); }
 	return freelist_ptr_decode(s, p, ptr_addr);
 }
 
-static inline void set_freepointer(struct kmem_cache *s, void *object, void *fp)
+static inline void set_freepointer(struct kmem_cache *s, void *object, void *__safec_nullable fp)
 {
 	unsigned long freeptr_addr = (unsigned long)object + s->offset;
 
@@ -605,8 +1011,12 @@ static inline void set_freepointer(struct kmem_cache *s, void *object, void *fp)
 	BUG_ON(object == fp); /* naive detection of double free or corruption */
 #endif
 
-	freeptr_addr = (unsigned long)kasan_reset_tag((void *)freeptr_addr);
-	*(freeptr_t *)freeptr_addr = freelist_ptr_encode(s, fp, freeptr_addr);
+	__unsafe {
+		freeptr_addr = (unsigned long)kasan_reset_tag(
+			__unsafe_forge_single(void *, freeptr_addr));
+		*__unsafe_forge_single(freeptr_t *, freeptr_addr) =
+			freelist_ptr_encode(s, fp, freeptr_addr);
+	}
 }
 
 /*
@@ -630,10 +1040,17 @@ static inline unsigned int get_info_end(struct kmem_cache *s)
 }
 
 /* Loop over all objects in a slab */
+#ifdef __SAFE_C__
+#define for_each_object(__p, __s, __addr, __objects) \
+	for (__p = fixup_red_left(__s, __addr); \
+		(unsigned long)(__p) < (unsigned long)(__addr) + (unsigned long)(__objects) * (__s)->size; \
+		__p = __slub_void_add(__p, (__s)->size))
+#else
 #define for_each_object(__p, __s, __addr, __objects) \
 	for (__p = fixup_red_left(__s, __addr); \
 		__p < (__addr) + (__objects) * (__s)->size; \
 		__p += (__s)->size)
+#endif
 
 static inline unsigned int order_objects(unsigned int order, unsigned int size)
 {
@@ -697,9 +1114,20 @@ __update_freelist_fast(struct slab *slab, struct freelist_counters *old,
 		       struct freelist_counters *new)
 {
 #ifdef system_has_freelist_aba
+#ifdef __SAFE_C__
+	bool ret;
+
+	__unsafe {
+		ret = try_cmpxchg_freelist(&slab->freelist_counters,
+					   &old->freelist_counters,
+					   new->freelist_counters);
+	}
+	return ret;
+#else
 	return try_cmpxchg_freelist(&slab->freelist_counters,
 				    &old->freelist_counters,
 				    new->freelist_counters);
+#endif
 #else
 	return false;
 #endif
@@ -712,11 +1140,11 @@ __update_freelist_slow(struct slab *slab, struct freelist_counters *old,
 	bool ret = false;
 
 	slab_lock(slab);
-	if (slab->freelist == old->freelist &&
-	    slab->counters == old->counters) {
-		slab->freelist = new->freelist;
+	if (__slab_freelist(slab) == __fc_freelist(old) &&
+	    __slab_counters(slab) == __fc_counters(old)) {
+		__slab_set_freelist(slab, __fc_freelist(new));
 		/* prevent tearing for the read in get_partial_node_bulk() */
-		WRITE_ONCE(slab->counters, new->counters);
+		WRITE_ONCE(*__slab_counters_ptr(slab), __fc_counters(new));
 		ret = true;
 	}
 	slab_unlock(slab);
@@ -793,20 +1221,27 @@ static inline bool slab_update_freelist(struct kmem_cache *s, struct slab *slab,
 static inline void set_orig_size(struct kmem_cache *s,
 				void *object, unsigned long orig_size)
 {
-	void *p = kasan_reset_tag(object);
+	void *__slub_single p = kasan_reset_tag(object);
 
 	if (!slub_debug_orig_size(s))
 		return;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		*__unsafe_forge_single(unsigned long *,
+			(unsigned long)p + get_info_end(s) + sizeof(struct track) * 2) = orig_size;
+	}
+#else
 	p += get_info_end(s);
 	p += sizeof(struct track) * 2;
 
 	*(unsigned long *)p = orig_size;
+#endif
 }
 
 static inline unsigned long get_orig_size(struct kmem_cache *s, void *object)
 {
-	void *p = kasan_reset_tag(object);
+	void *__slub_single p = kasan_reset_tag(object);
 
 	if (is_kfence_address(object))
 		return kfence_ksize(object);
@@ -814,10 +1249,17 @@ static inline unsigned long get_orig_size(struct kmem_cache *s, void *object)
 	if (!slub_debug_orig_size(s))
 		return s->object_size;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return *__unsafe_forge_single(unsigned long *,
+			(unsigned long)p + get_info_end(s) + sizeof(struct track) * 2);
+	}
+#else
 	p += get_info_end(s);
 	p += sizeof(struct track) * 2;
 
 	return *(unsigned long *)p;
+#endif
 }
 
 #ifdef CONFIG_SLAB_OBJ_EXT
@@ -1180,7 +1622,7 @@ void print_tracking(struct kmem_cache *s, void *object)
 static void print_slab_info(const struct slab *slab)
 {
 	pr_err("Slab 0x%p objects=%u used=%u fp=0x%p flags=%pGp\n",
-	       slab, slab->objects, slab->inuse, slab->freelist,
+	       slab, __slab_objects(slab), __slab_inuse(slab), __slab_freelist(slab),
 	       &slab->flags.f);
 }
 
@@ -1640,12 +2082,12 @@ static int check_slab(struct kmem_cache *s, struct slab *slab)
 static bool on_freelist(struct kmem_cache *s, struct slab *slab, void *search)
 {
 	int nr = 0;
-	void *fp;
-	void *object = NULL;
+	void *__slub_single __safec_nullable fp;
+	void *__slub_single __safec_nullable object = NULL;
 	int max_objects;
 
-	fp = slab->freelist;
-	while (fp && nr <= slab->objects) {
+	fp = __slab_freelist(slab);
+	while (fp && nr <= __slab_objects(slab)) {
 		if (fp == search)
 			return true;
 		if (!check_valid_pointer(s, slab, fp)) {
@@ -1656,8 +2098,8 @@ static bool on_freelist(struct kmem_cache *s, struct slab *slab, void *search)
 				break;
 			} else {
 				slab_err(s, slab, "Freepointer corrupt");
-				slab->freelist = NULL;
-				slab->inuse = slab->objects;
+				__slab_set_freelist(slab, NULL);
+				__slab_set_inuse(slab, __slab_objects(slab));
 				slab_fix(s, "Freelist cleared");
 				return false;
 			}
@@ -1667,10 +2109,10 @@ static bool on_freelist(struct kmem_cache *s, struct slab *slab, void *search)
 		nr++;
 	}
 
-	if (nr > slab->objects) {
+	if (nr > __slab_objects(slab)) {
 		slab_err(s, slab, "Freelist cycle detected");
-		slab->freelist = NULL;
-		slab->inuse = slab->objects;
+		__slab_set_freelist(slab, NULL);
+		__slab_set_inuse(slab, __slab_objects(slab));
 		slab_fix(s, "Freelist cleared");
 		return false;
 	}
@@ -1679,16 +2121,16 @@ static bool on_freelist(struct kmem_cache *s, struct slab *slab, void *search)
 	if (max_objects > MAX_OBJS_PER_PAGE)
 		max_objects = MAX_OBJS_PER_PAGE;
 
-	if (slab->objects != max_objects) {
+	if (__slab_objects(slab) != max_objects) {
 		slab_err(s, slab, "Wrong number of objects. Found %d but should be %d",
-			 slab->objects, max_objects);
-		slab->objects = max_objects;
+			 __slab_objects(slab), max_objects);
+		__slab_set_objects(slab, max_objects);
 		slab_fix(s, "Number of objects adjusted");
 	}
-	if (slab->inuse != slab->objects - nr) {
+	if (__slab_inuse(slab) != __slab_objects(slab) - nr) {
 		slab_err(s, slab, "Wrong object count. Counter is %d but counted were %d",
-			 slab->inuse, slab->objects - nr);
-		slab->inuse = slab->objects - nr;
+			 __slab_inuse(slab), __slab_objects(slab) - nr);
+		__slab_set_inuse(slab, __slab_objects(slab) - nr);
 		slab_fix(s, "Object count adjusted");
 	}
 	return search == NULL;
@@ -1701,8 +2143,8 @@ static void trace(struct kmem_cache *s, struct slab *slab, void *object,
 		pr_info("TRACE %s %s 0x%p inuse=%d fp=0x%p\n",
 			s->name,
 			alloc ? "alloc" : "free",
-			object, slab->inuse,
-			slab->freelist);
+			object, __slab_inuse(slab),
+			__slab_freelist(slab));
 
 		if (!alloc)
 			print_section(KERN_INFO, "Object ", (void *)object,
@@ -2201,7 +2643,7 @@ int alloc_slab_obj_exts(struct slab *slab, struct kmem_cache *s,
 	unsigned long new_exts;
 	unsigned long old_exts;
 	struct slabobj_ext *vec;
-	size_t sz = slab_obj_ext_size(slab) * slab->objects;
+	size_t sz = slab_obj_ext_size(slab) * __slab_objects(slab);
 
 	gfp &= ~OBJCGS_CLEAR_MASK;
 	/*
@@ -2537,7 +2979,8 @@ static void memcg_alloc_abort_single(struct kmem_cache *s, void *object);
 
 static __fastpath_inline
 bool memcg_slab_post_alloc_hook(struct kmem_cache *s, gfp_t flags,
-				size_t size, void **p,
+				size_t size,
+				void *__slub_single __safec_nullable *__safec_bidi_indexable p,
 				const struct slab_alloc_context *ac)
 {
 	if (likely(!memcg_kmem_online()))
@@ -2547,21 +2990,24 @@ bool memcg_slab_post_alloc_hook(struct kmem_cache *s, gfp_t flags,
 		return true;
 
 	if (likely(__memcg_slab_post_alloc_hook(s, ac->lru, flags,
-						ac->alloc_flags, size, p)))
+						ac->alloc_flags, size,
+						__slub_nonnull_ptr_arr(p))))
 		return true;
 
 	if (likely(size == 1)) {
-		memcg_alloc_abort_single(s, *p);
+		if (*p)
+			memcg_alloc_abort_single(s, *p);
 		*p = NULL;
 	} else {
-		kmem_cache_free_bulk(s, size, p);
+		kmem_cache_free_bulk(s, size, __slub_nonnull_ptr_arr(p));
 	}
 
 	return false;
 }
 
 static __fastpath_inline
-void memcg_slab_free_hook(struct kmem_cache *s, struct slab *slab, void **p,
+void memcg_slab_free_hook(struct kmem_cache *s, struct slab *slab,
+			  void *__slub_single *__safec_bidi_indexable p,
 			  int objects)
 {
 	unsigned long obj_exts;
@@ -2643,14 +3089,16 @@ bool memcg_slab_post_charge(void *p, gfp_t flags)
 #else /* CONFIG_MEMCG */
 static inline bool memcg_slab_post_alloc_hook(struct kmem_cache *s,
 					      gfp_t flags,
-					      size_t size, void **p,
+					      size_t size,
+					      void *__slub_single __safec_nullable *__safec_bidi_indexable p,
 					      const struct slab_alloc_context *ac)
 {
 	return true;
 }
 
 static inline void memcg_slab_free_hook(struct kmem_cache *s, struct slab *slab,
-					void **p, int objects)
+					void *__slub_single *__safec_bidi_indexable p,
+					int objects)
 {
 }
 
@@ -2764,11 +3212,22 @@ bool slab_free_hook(struct kmem_cache *s, void *x, bool init,
 
 		inuse = get_info_end(s);
 		orig_size = get_orig_size(s, x);
-		if (!kasan_has_integrated_init())
+		if (!kasan_has_integrated_init()) {
+#ifdef __SAFE_C__
+			void *__bidi_indexable dst;
+
+			__unsafe {
+				dst = __unsafe_forge_bidi_indexable(
+					void *, kasan_reset_tag(x), orig_size);
+			}
+			memset(dst, 0, orig_size);
+#else
 			memset(kasan_reset_tag(x), 0, orig_size);
+#endif
+		}
 		rsize = (s->flags & SLAB_RED_ZONE) ? s->red_left_pad : 0;
-		memset((char *)kasan_reset_tag(x) + inuse, 0,
-		       s->size - inuse - rsize);
+		__slub_memset_off(kasan_reset_tag(x), inuse, 0,
+				  s->size - inuse - rsize);
 		/*
 		 * Restore orig_size, otherwise kmalloc redzone overwritten
 		 * would be reported
@@ -2781,14 +3240,19 @@ bool slab_free_hook(struct kmem_cache *s, void *x, bool init,
 }
 
 static __fastpath_inline
-bool slab_free_freelist_hook(struct kmem_cache *s, void **head, void **tail,
+bool slab_free_freelist_hook(struct kmem_cache *s,
+			     void *__safec_nullable *head,
+			     void *__safec_nullable *tail,
 			     int *cnt)
 {
 
-	void *object;
-	void *next = *head;
-	void *old_tail = *tail;
+	void *__slub_single object;
+	void *__slub_single __safec_nullable next = *head;
+	void *__slub_single __safec_nullable old_tail = *tail;
 	bool init;
+
+	if (!next)
+		return false;
 
 	if (is_kfence_address(next)) {
 		slab_free_hook(s, next, false, false);
@@ -2819,27 +3283,30 @@ bool slab_free_freelist_hook(struct kmem_cache *s, void **head, void **tail,
 			 */
 			--(*cnt);
 		}
-	} while (object != old_tail);
+	} while (object != old_tail && next);
 
 	return *head != NULL;
 }
 
 static inline void *setup_object(struct kmem_cache *s, void *object)
 {
+	void (*__safec_nullable ctor)(void *) = s->ctor;
+
 	setup_object_debug(s, object);
 	object = kasan_init_slab_obj(s, object);
-	if (unlikely(s->ctor)) {
+	if (unlikely(ctor)) {
 		kasan_unpoison_new_object(s, object);
-		s->ctor(object);
+		ctor(object);
 		kasan_poison_new_object(s, object);
 	}
 	return object;
 }
 
-static struct slab_sheaf *__alloc_empty_sheaf(struct kmem_cache *s, gfp_t gfp,
-				unsigned int alloc_flags, unsigned int capacity)
+static struct slab_sheaf *__safec_nullable
+__alloc_empty_sheaf(struct kmem_cache *s, gfp_t gfp,
+		    unsigned int alloc_flags, unsigned int capacity)
 {
-	struct slab_sheaf *sheaf;
+	struct slab_sheaf *__safec_nullable sheaf;
 	size_t sheaf_size;
 
 	/*
@@ -2850,7 +3317,7 @@ static struct slab_sheaf *__alloc_empty_sheaf(struct kmem_cache *s, gfp_t gfp,
 	if (s->flags & SLAB_KMALLOC)
 		alloc_flags |= SLAB_ALLOC_NO_RECURSE;
 
-	sheaf_size = struct_size(sheaf, objects, capacity);
+	sheaf_size = __sheaf_size_bytes(capacity);
 	sheaf = kmalloc_flags(sheaf_size, gfp | __GFP_ZERO, alloc_flags, NUMA_NO_NODE);
 
 	if (unlikely(!sheaf))
@@ -2863,8 +3330,8 @@ static struct slab_sheaf *__alloc_empty_sheaf(struct kmem_cache *s, gfp_t gfp,
 	return sheaf;
 }
 
-static inline struct slab_sheaf *alloc_empty_sheaf(struct kmem_cache *s,
-				gfp_t gfp, unsigned int alloc_flags)
+static inline struct slab_sheaf *__safec_nullable
+alloc_empty_sheaf(struct kmem_cache *s, gfp_t gfp, unsigned int alloc_flags)
 {
 	if (alloc_flags & SLAB_ALLOC_NO_RECURSE)
 		return NULL;
@@ -2902,8 +3369,8 @@ static void free_empty_sheaf(struct kmem_cache *s, struct slab_sheaf *sheaf)
 }
 
 static unsigned int
-refill_objects(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int min,
-	       unsigned int max);
+refill_objects(struct kmem_cache *s, void *__slub_single *__safec_bidi_indexable p,
+	       gfp_t gfp, unsigned int min, unsigned int max);
 
 static int refill_sheaf(struct kmem_cache *s, struct slab_sheaf *sheaf,
 			 gfp_t gfp)
@@ -2914,8 +3381,8 @@ static int refill_sheaf(struct kmem_cache *s, struct slab_sheaf *sheaf,
 	if (!to_fill)
 		return 0;
 
-	filled = refill_objects(s, &sheaf->objects[sheaf->size], gfp, to_fill,
-				to_fill);
+	filled = refill_objects(s, __sheaf_objs(sheaf, s->sheaf_capacity) + sheaf->size,
+				gfp, to_fill, to_fill);
 
 	sheaf->size += filled;
 
@@ -2933,7 +3400,8 @@ static int refill_sheaf(struct kmem_cache *s, struct slab_sheaf *sheaf,
  */
 #define PCS_BATCH_MAX	32U
 
-static void __kmem_cache_free_bulk(struct kmem_cache *s, size_t size, void **p);
+static void __kmem_cache_free_bulk(struct kmem_cache *s, size_t size,
+				   void *__slub_single *__safec_bidi_indexable p);
 
 /*
  * Free all objects from the main sheaf. In order to perform
@@ -2961,7 +3429,8 @@ static unsigned int __sheaf_flush_main_batch(struct kmem_cache *s)
 	batch = min(PCS_BATCH_MAX, sheaf->size);
 
 	sheaf->size -= batch;
-	memcpy(objects, sheaf->objects + sheaf->size, batch * sizeof(void *));
+	memcpy(objects, __sheaf_objs(sheaf, s->sheaf_capacity) + sheaf->size,
+	       batch * sizeof(void *));
 
 	remaining = sheaf->size;
 
@@ -3019,7 +3488,7 @@ static void sheaf_flush_unused(struct kmem_cache *s, struct slab_sheaf *sheaf)
 
 	stat_add(s, SHEAF_FLUSH, sheaf->size);
 
-	__kmem_cache_free_bulk(s, sheaf->size, &sheaf->objects[0]);
+	__kmem_cache_free_bulk(s, sheaf->size, __sheaf_objs(sheaf, sheaf->size));
 
 	sheaf->size = 0;
 }
@@ -3028,12 +3497,15 @@ static bool __rcu_free_sheaf_prepare(struct kmem_cache *s,
 				     struct slab_sheaf *sheaf)
 {
 	bool init = slab_want_init_on_free(s);
-	void **p = &sheaf->objects[0];
+	void *__slub_single *__safec_bidi_indexable p = __sheaf_objs(sheaf, sheaf->size);
 	unsigned int i = 0;
 	bool pfmemalloc = false;
 
 	while (i < sheaf->size) {
-		struct slab *slab = virt_to_slab(p[i]);
+		struct slab *__slub_single __safec_nullable slab = virt_to_slab(p[i]);
+
+		if (unlikely(!slab))
+			BUG();
 
 		memcg_slab_free_hook(s, slab, p + i, 1);
 		alloc_tagging_slab_free_hook(s, slab, p + i, 1);
@@ -3057,7 +3529,7 @@ static void rcu_free_sheaf_nobarn(struct rcu_head *head)
 	struct slab_sheaf *sheaf;
 	struct kmem_cache *s;
 
-	sheaf = container_of(head, struct slab_sheaf, rcu_head);
+	sheaf = __sheaf_from_rcu(head);
 	s = sheaf->cache;
 
 	__rcu_free_sheaf_prepare(s, sheaf);
@@ -3079,7 +3551,7 @@ static void rcu_free_sheaf_nobarn(struct rcu_head *head)
 static void pcs_flush_all(struct kmem_cache *s)
 {
 	struct slub_percpu_sheaves *pcs;
-	struct slab_sheaf *spare, *rcu_free;
+	struct slab_sheaf *__safec_nullable spare, *__safec_nullable rcu_free;
 
 	local_lock(&s->cpu_sheaves->lock);
 	pcs = this_cpu_ptr(s->cpu_sheaves);
@@ -3098,7 +3570,7 @@ static void pcs_flush_all(struct kmem_cache *s)
 	}
 
 	if (rcu_free)
-		call_rcu(&rcu_free->rcu_head, rcu_free_sheaf_nobarn);
+		call_rcu(__sheaf_rcu(rcu_free), rcu_free_sheaf_nobarn);
 
 	sheaf_flush_main(s);
 }
@@ -3106,20 +3578,24 @@ static void pcs_flush_all(struct kmem_cache *s)
 static void __pcs_flush_all_cpu(struct kmem_cache *s, unsigned int cpu)
 {
 	struct slub_percpu_sheaves *pcs;
+	struct slab_sheaf *__safec_nullable rcu_free;
 
 	pcs = per_cpu_ptr(s->cpu_sheaves, cpu);
 
 	/* The cpu is not executing anymore so we don't need pcs->lock */
 	sheaf_flush_unused(s, pcs->main);
 	if (pcs->spare) {
-		sheaf_flush_unused(s, pcs->spare);
-		free_empty_sheaf(s, pcs->spare);
+		struct slab_sheaf *spare = pcs->spare;
+
+		sheaf_flush_unused(s, spare);
+		free_empty_sheaf(s, spare);
 		pcs->spare = NULL;
 	}
 
-	if (pcs->rcu_free) {
-		call_rcu(&pcs->rcu_free->rcu_head, rcu_free_sheaf_nobarn);
+	rcu_free = pcs->rcu_free;
+	if (rcu_free) {
 		pcs->rcu_free = NULL;
+		call_rcu(__sheaf_rcu(rcu_free), rcu_free_sheaf_nobarn);
 	}
 }
 
@@ -3161,19 +3637,23 @@ static void pcs_destroy(struct kmem_cache *s)
 
 		if (!WARN_ON(pcs->main->size)) {
 			free_empty_sheaf(s, pcs->main);
-			pcs->main = NULL;
+			__slub_clear_pcs_main(pcs);
 		}
 	}
 
 free_pcs:
+#ifdef __SAFE_C__
+	__unsafe { free_percpu((void __percpu *)s->cpu_sheaves); }
+#else
 	free_percpu(s->cpu_sheaves);
-	s->cpu_sheaves = NULL;
+#endif
+	__slub_clear_cpu_sheaves(s);
 }
 
-static struct slab_sheaf *barn_get_empty_sheaf(struct node_barn *barn,
-					       bool allow_spin)
+static struct slab_sheaf *__safec_nullable
+barn_get_empty_sheaf(struct node_barn *barn, bool allow_spin)
 {
-	struct slab_sheaf *empty = NULL;
+	struct slab_sheaf *__safec_nullable empty = NULL;
 	unsigned long flags;
 
 	if (!data_race(barn->nr_empty))
@@ -3185,10 +3665,11 @@ static struct slab_sheaf *barn_get_empty_sheaf(struct node_barn *barn,
 		return NULL;
 
 	if (likely(barn->nr_empty)) {
-		empty = list_first_entry(&barn->sheaves_empty,
-					 struct slab_sheaf, barn_list);
-		list_del(&empty->barn_list);
+		struct slab_sheaf *found = __sheaf_first_barn(&barn->sheaves_empty);
+
+		list_del(__sheaf_barn(found));
 		barn->nr_empty--;
+		empty = found;
 	}
 
 	spin_unlock_irqrestore(&barn->lock, flags);
@@ -3208,7 +3689,7 @@ static void barn_put_empty_sheaf(struct node_barn *barn, struct slab_sheaf *shea
 
 	spin_lock_irqsave(&barn->lock, flags);
 
-	list_add(&sheaf->barn_list, &barn->sheaves_empty);
+	list_add(__sheaf_barn(sheaf), &barn->sheaves_empty);
 	barn->nr_empty++;
 
 	spin_unlock_irqrestore(&barn->lock, flags);
@@ -3220,15 +3701,16 @@ static void barn_put_full_sheaf(struct node_barn *barn, struct slab_sheaf *sheaf
 
 	spin_lock_irqsave(&barn->lock, flags);
 
-	list_add(&sheaf->barn_list, &barn->sheaves_full);
+	list_add(__sheaf_barn(sheaf), &barn->sheaves_full);
 	barn->nr_full++;
 
 	spin_unlock_irqrestore(&barn->lock, flags);
 }
 
-static struct slab_sheaf *barn_get_full_or_empty_sheaf(struct node_barn *barn)
+static struct slab_sheaf *__safec_nullable
+barn_get_full_or_empty_sheaf(struct node_barn *barn)
 {
-	struct slab_sheaf *sheaf = NULL;
+	struct slab_sheaf *__safec_nullable sheaf = NULL;
 	unsigned long flags;
 
 	if (!data_race(barn->nr_full) && !data_race(barn->nr_empty))
@@ -3237,15 +3719,17 @@ static struct slab_sheaf *barn_get_full_or_empty_sheaf(struct node_barn *barn)
 	spin_lock_irqsave(&barn->lock, flags);
 
 	if (barn->nr_full) {
-		sheaf = list_first_entry(&barn->sheaves_full, struct slab_sheaf,
-					barn_list);
-		list_del(&sheaf->barn_list);
+		struct slab_sheaf *found = __sheaf_first_barn(&barn->sheaves_full);
+
+		list_del(__sheaf_barn(found));
 		barn->nr_full--;
+		sheaf = found;
 	} else if (barn->nr_empty) {
-		sheaf = list_first_entry(&barn->sheaves_empty,
-					 struct slab_sheaf, barn_list);
-		list_del(&sheaf->barn_list);
+		struct slab_sheaf *found = __sheaf_first_barn(&barn->sheaves_empty);
+
+		list_del(__sheaf_barn(found));
 		barn->nr_empty--;
+		sheaf = found;
 	}
 
 	spin_unlock_irqrestore(&barn->lock, flags);
@@ -3258,11 +3742,11 @@ static struct slab_sheaf *barn_get_full_or_empty_sheaf(struct node_barn *barn)
  * barn. We ignore the limit on empty sheaves as the number of sheaves doesn't
  * change.
  */
-static struct slab_sheaf *
+static struct slab_sheaf *__safec_nullable
 barn_replace_empty_sheaf(struct node_barn *barn, struct slab_sheaf *empty,
 			 bool allow_spin)
 {
-	struct slab_sheaf *full = NULL;
+	struct slab_sheaf *__safec_nullable full = NULL;
 	unsigned long flags;
 
 	if (!data_race(barn->nr_full))
@@ -3274,12 +3758,13 @@ barn_replace_empty_sheaf(struct node_barn *barn, struct slab_sheaf *empty,
 		return NULL;
 
 	if (likely(barn->nr_full)) {
-		full = list_first_entry(&barn->sheaves_full, struct slab_sheaf,
-					barn_list);
-		list_del(&full->barn_list);
-		list_add(&empty->barn_list, &barn->sheaves_empty);
+		struct slab_sheaf *found = __sheaf_first_barn(&barn->sheaves_full);
+
+		list_del(__sheaf_barn(found));
+		list_add(__sheaf_barn(empty), &barn->sheaves_empty);
 		barn->nr_full--;
 		barn->nr_empty++;
+		full = found;
 	}
 
 	spin_unlock_irqrestore(&barn->lock, flags);
@@ -3295,29 +3780,28 @@ static struct slab_sheaf *
 barn_replace_full_sheaf(struct node_barn *barn, struct slab_sheaf *full,
 			bool allow_spin)
 {
-	struct slab_sheaf *empty;
+	struct slab_sheaf *__slub_single empty;
 	unsigned long flags;
 
 	/* we don't repeat this check under barn->lock as it's not critical */
 	if (data_race(barn->nr_full) >= MAX_FULL_SHEAVES)
-		return ERR_PTR(-E2BIG);
+		return __sheaf_err_ptr(-E2BIG);
 	if (!data_race(barn->nr_empty))
-		return ERR_PTR(-ENOMEM);
+		return __sheaf_err_ptr(-ENOMEM);
 
 	if (likely(allow_spin))
 		spin_lock_irqsave(&barn->lock, flags);
 	else if (!spin_trylock_irqsave(&barn->lock, flags))
-		return ERR_PTR(-EBUSY);
+		return __sheaf_err_ptr(-EBUSY);
 
 	if (likely(barn->nr_empty)) {
-		empty = list_first_entry(&barn->sheaves_empty, struct slab_sheaf,
-					 barn_list);
-		list_del(&empty->barn_list);
-		list_add(&full->barn_list, &barn->sheaves_full);
+		empty = __sheaf_first_barn(&barn->sheaves_empty);
+		list_del(__sheaf_barn(empty));
+		list_add(__sheaf_barn(full), &barn->sheaves_full);
 		barn->nr_empty--;
 		barn->nr_full++;
 	} else {
-		empty = ERR_PTR(-ENOMEM);
+		empty = __sheaf_err_ptr(-ENOMEM);
 	}
 
 	spin_unlock_irqrestore(&barn->lock, flags);
@@ -3349,30 +3833,30 @@ static void barn_shrink(struct kmem_cache *s, struct node_barn *barn)
 	list_splice_init(&barn->sheaves_empty, &empty_list);
 	barn->nr_empty = 0;
 	if (barn->sheaf_partial) {
-		list_add(&barn->sheaf_partial->barn_list, &full_list);
+		list_add(__sheaf_barn(barn->sheaf_partial), &full_list);
 		barn->sheaf_partial = NULL;
 	}
 
 	spin_unlock_irqrestore(&barn->lock, flags);
 
-	list_for_each_entry_safe(sheaf, sheaf2, &full_list, barn_list) {
+	__slub_for_each_sheaf_safe(sheaf, sheaf2, &full_list) {
 		sheaf_flush_unused(s, sheaf);
 		free_empty_sheaf(s, sheaf);
 	}
 
-	list_for_each_entry_safe(sheaf, sheaf2, &empty_list, barn_list)
+	__slub_for_each_sheaf_safe(sheaf, sheaf2, &empty_list)
 		free_empty_sheaf(s, sheaf);
 }
 
 /*
  * Slab allocation and freeing
  */
-static inline struct slab *alloc_slab_page(gfp_t flags, int node,
-					   struct kmem_cache_order_objects oo,
-					   bool allow_spin)
+static inline struct slab *__safec_nullable
+alloc_slab_page(gfp_t flags, int node, struct kmem_cache_order_objects oo,
+		bool allow_spin)
 {
-	struct page *page;
-	struct slab *slab;
+	struct page *__safec_nullable page;
+	struct slab *__safec_nullable slab;
 	unsigned int order = oo_order(oo);
 
 	if (unlikely(!allow_spin))
@@ -3389,6 +3873,10 @@ static inline struct slab *alloc_slab_page(gfp_t flags, int node,
 
 	__SetPageSlab(page);
 	slab = page_slab(page);
+	if (!slab) {
+		WARN_ON_ONCE(1);
+		return NULL;
+	}
 	if (page_is_pfmemalloc(page))
 		slab_set_pfmemalloc(slab);
 
@@ -3475,14 +3963,15 @@ static __always_inline void unaccount_slab(struct slab *slab, int order,
 }
 
 /* Allocate and initialize a slab without building its freelist. */
-static struct slab *allocate_slab(struct kmem_cache *s, gfp_t flags,
-				  unsigned int alloc_flags, int node)
+static struct slab *__safec_nullable
+allocate_slab(struct kmem_cache *s, gfp_t flags, unsigned int alloc_flags,
+	      int node)
 {
 	bool allow_spin = alloc_flags_allow_spinning(alloc_flags);
-	struct slab *slab;
+	struct slab *__safec_nullable slab;
 	struct kmem_cache_order_objects oo = s->oo;
 	gfp_t alloc_gfp;
-	void *start;
+	void *__slub_single start;
 
 	flags &= gfp_allowed_mask;
 
@@ -3511,13 +4000,13 @@ static struct slab *allocate_slab(struct kmem_cache *s, gfp_t flags,
 	}
 
 	/* Initializes frozen, inuse, and any extra 64bit-only flags */
-	slab->counters = 0;
+	__slab_set_counters(slab, 0);
 
-	slab->objects = oo_objects(oo);
+	__slab_set_objects(slab, oo_objects(oo));
 
 #ifdef CONFIG_64BIT
 	if (cache_needs_objcg(s))
-		slab->obj_exts_needs_objcg = 1;
+		__slab_set_obj_exts_needs_objcg(slab, 1);
 #endif
 	slab->slab_cache = s;
 
@@ -3537,8 +4026,8 @@ static struct slab *allocate_slab(struct kmem_cache *s, gfp_t flags,
 	return slab;
 }
 
-static struct slab *new_slab(struct kmem_cache *s, gfp_t flags,
-			     unsigned int alloc_flags, int node)
+static struct slab *__safec_nullable
+new_slab(struct kmem_cache *s, gfp_t flags, unsigned int alloc_flags, int node)
 {
 	if (unlikely(flags & GFP_SLAB_BUG_MASK))
 		flags = kmalloc_fix_flags(flags);
@@ -3557,7 +4046,7 @@ static void __free_slab(struct kmem_cache *s, struct slab *slab, bool allow_spin
 	int pages = 1 << order;
 
 	__slab_clear_pfmemalloc(slab);
-	page->mapping = NULL;
+	__slub_clear_page_mapping(page);
 	__ClearPageSlab(page);
 	mm_account_reclaimed_pages(pages);
 	unaccount_slab(slab, order, s, allow_spin);
@@ -3578,7 +4067,7 @@ static void free_new_slab_nolock(struct kmem_cache *s, struct slab *slab)
 
 static void rcu_free_slab(struct rcu_head *h)
 {
-	struct slab *slab = container_of(h, struct slab, rcu_head);
+	struct slab *slab = __slab_from_rcu(h);
 
 	__free_slab(slab->slab_cache, slab, true);
 }
@@ -3586,22 +4075,22 @@ static void rcu_free_slab(struct rcu_head *h)
 static void free_slab(struct kmem_cache *s, struct slab *slab)
 {
 	if (kmem_cache_debug_flags(s, SLAB_CONSISTENCY_CHECKS)) {
-		void *p;
+		void *__slub_single p;
 
 		slab_pad_check(s, slab);
-		for_each_object(p, s, slab_address(slab), slab->objects)
+		for_each_object(p, s, slab_address(slab), __slab_objects(slab))
 			check_object(s, slab, p, SLUB_RED_INACTIVE);
 	}
 
 	if (unlikely(s->flags & SLAB_TYPESAFE_BY_RCU))
-		call_rcu(&slab->rcu_head, rcu_free_slab);
+		call_rcu(__slab_rcu(slab), rcu_free_slab);
 	else
 		__free_slab(s, slab, true);
 }
 
 static void discard_slab(struct kmem_cache *s, struct slab *slab)
 {
-	dec_slabs_node(s, slab_nid(slab), slab->objects);
+	dec_slabs_node(s, slab_nid(slab), __slab_objects(slab));
 	free_slab(s, slab);
 }
 
@@ -3634,9 +4123,9 @@ static inline void
 __add_partial(struct kmem_cache_node *n, struct slab *slab, enum add_mode mode)
 {
 	if (mode == ADD_TO_TAIL)
-		list_add_tail(&slab->slab_list, &n->partial);
+		list_add_tail(__slab_list(slab), &n->partial);
 	else
-		list_add(&slab->slab_list, &n->partial);
+		list_add(__slab_list(slab), &n->partial);
 	set_node_partial_state(n, slab);
 }
 
@@ -3658,7 +4147,7 @@ static inline void remove_partial(struct kmem_cache_node *n,
 					struct slab *slab)
 {
 	slab_lockdep_assert_held(&n->list_lock);
-	list_del(&slab->slab_list);
+	list_del(__slab_list(slab));
 	clear_node_partial_state(n, slab);
 }
 
@@ -3668,10 +4157,11 @@ static inline void remove_partial(struct kmem_cache_node *n,
  * the alloc_debug_processing() checks and leave the slab on the list, or move
  * it to full list if it was the last free object.
  */
-static void *alloc_single_from_partial(struct kmem_cache *s,
-		struct kmem_cache_node *n, struct slab *slab, int orig_size)
+static void *__safec_nullable
+alloc_single_from_partial(struct kmem_cache *s, struct kmem_cache_node *n,
+			  struct slab *slab, int orig_size)
 {
-	void *object;
+	void *__slub_single __safec_nullable object;
 
 	slab_lockdep_assert_held(&n->list_lock);
 
@@ -3684,16 +4174,18 @@ static void *alloc_single_from_partial(struct kmem_cache *s,
 	}
 #endif
 
-	object = slab->freelist;
-	slab->freelist = get_freepointer(s, object);
-	slab->inuse++;
+	object = __slab_freelist(slab);
+	if (unlikely(!object))
+		return NULL;
+	__slab_set_freelist(slab, get_freepointer(s, object));
+	__slab_add_inuse(slab, 1);
 
 	if (!alloc_debug_processing(s, slab, object, orig_size)) {
 		remove_partial(n, slab);
 		return NULL;
 	}
 
-	if (slab->inuse == slab->objects) {
+	if (__slab_inuse(slab) == __slab_objects(slab)) {
 		remove_partial(n, slab);
 		add_full(s, n, slab);
 	}
@@ -3720,27 +4212,27 @@ static inline void *next_slab_obj(struct kmem_cache *s,
 				iter->pos = 0;
 		} while (unlikely(idx >= iter->page_limit));
 
-		return setup_object(s, (char *)iter->start + idx);
+		return setup_object(s, __slub_void_add(iter->start, idx));
 	}
 #endif
-	return setup_object(s, (char *)iter->start + iter->pos++ * s->size);
+	return setup_object(s, __slub_void_add(iter->start, iter->pos++ * s->size));
 }
 
 /* Build a freelist from the objects not yet allocated from a fresh slab. */
 static inline void build_slab_freelist(struct kmem_cache *s, struct slab *slab,
 				       struct slab_obj_iter *iter)
 {
-	unsigned int nr = slab->objects - slab->inuse;
+	unsigned int nr = __slab_objects(slab) - __slab_inuse(slab);
 	unsigned int i;
-	void *cur, *next;
+	void *__slub_single cur, *__slub_single next;
 
 	if (!nr) {
-		slab->freelist = NULL;
+		__slab_set_freelist(slab, NULL);
 		return;
 	}
 
 	cur = next_slab_obj(s, iter);
-	slab->freelist = cur;
+	__slab_set_freelist(slab, cur);
 
 	for (i = 1; i < nr; i++) {
 		next = next_slab_obj(s, iter);
@@ -3760,12 +4252,12 @@ static inline void init_slab_obj_iter(struct kmem_cache *s, struct slab *slab,
 	iter->start = fixup_red_left(s, slab_address(slab));
 
 #ifdef CONFIG_SLAB_FREELIST_RANDOM
-	iter->random = (slab->objects >= 2 && s->random_seq);
+	iter->random = (__slab_objects(slab) >= 2 && s->random_seq);
 	if (!iter->random)
 		return;
 
 	iter->freelist_count = oo_objects(s->oo);
-	iter->page_limit = slab->objects * s->size;
+	iter->page_limit = __slab_objects(slab) * s->size;
 
 	if (allow_spin) {
 		iter->pos = get_random_u32_below(iter->freelist_count);
@@ -3788,25 +4280,26 @@ static inline void init_slab_obj_iter(struct kmem_cache *s, struct slab *slab,
  * allocated slab. Allocate a single object instead of whole freelist
  * and put the slab to the partial (or full) list.
  */
-static void *alloc_single_from_new_slab(struct kmem_cache *s, struct slab *slab,
-					const struct slab_alloc_context *ac)
+static void *__safec_nullable
+alloc_single_from_new_slab(struct kmem_cache *s, struct slab *slab,
+			   const struct slab_alloc_context *ac)
 {
 	bool allow_spin = alloc_flags_allow_spinning(ac->alloc_flags);
 	struct kmem_cache_node *n;
 	struct slab_obj_iter iter;
 	bool needs_add_partial;
 	unsigned long flags;
-	void *object;
+	void *__slub_single object;
 
 	init_slab_obj_iter(s, slab, &iter, allow_spin);
 	object = next_slab_obj(s, &iter);
-	slab->inuse = 1;
+	__slab_set_inuse(slab, 1);
 
-	needs_add_partial = (slab->objects > 1);
+	needs_add_partial = (__slab_objects(slab) > 1);
 	build_slab_freelist(s, slab, &iter);
 
 	/* alloc_debug_processing() always expects a valid freepointer */
-	set_freepointer(s, object, slab->freelist);
+	set_freepointer(s, object, __slab_freelist(slab));
 
 	if (!alloc_debug_processing(s, slab, object, ac->orig_size)) {
 		/*
@@ -3840,7 +4333,7 @@ static void *alloc_single_from_new_slab(struct kmem_cache *s, struct slab *slab,
 	 * Debug caches require nr_slabs updates under n->list_lock so validation
 	 * cannot race with slab (de)allocations and observe inconsistent state.
 	 */
-	inc_slabs_node(s, slab_nid(slab), slab->objects);
+	inc_slabs_node(s, slab_nid(slab), __slab_objects(slab));
 	spin_unlock_irqrestore(&n->list_lock, flags);
 
 	return object;
@@ -3854,7 +4347,7 @@ static bool get_partial_node_bulk(struct kmem_cache *s,
 				  bool allow_spin)
 {
 	struct slab *slab, *slab2;
-	struct slab *first = NULL, *last = NULL;
+	struct slab *__safec_nullable first = NULL, *__safec_nullable last = NULL;
 	unsigned int total_free = 0;
 	unsigned long flags;
 
@@ -3869,15 +4362,15 @@ static bool get_partial_node_bulk(struct kmem_cache *s,
 	else if (!spin_trylock_irqsave(&n->list_lock, flags))
 		return false;
 
-	list_for_each_entry_safe(slab, slab2, &n->partial, slab_list) {
+	__slub_for_each_slab_safe(slab, slab2, &n->partial) {
 		struct freelist_counters flc;
 		unsigned int slab_free;
 
 		if (!pfmemalloc_match(slab, pc->flags)) {
-			if (first) {
+			if (first && last) {
 				list_bulk_move_tail(&pc->slabs,
-						    &first->slab_list,
-						    &last->slab_list);
+						    __slab_list(first),
+						    __slab_list(last));
 				first = NULL;
 			}
 			continue;
@@ -3890,8 +4383,8 @@ static bool get_partial_node_bulk(struct kmem_cache *s,
 		 * concurrent freeing, so the caller may get more objects than
 		 * requested and must handle that
 		 */
-		flc.counters = data_race(READ_ONCE(slab->counters));
-		slab_free = flc.objects - flc.inuse;
+		__fc_set_counters(&flc, data_race(READ_ONCE(*__slab_counters_ptr(slab))));
+		slab_free = __fc_objects(&flc) - __fc_inuse(&flc);
 
 		/* we have already min and this would get us over the max */
 		if (total_free >= pc->min_objects
@@ -3908,9 +4401,9 @@ static bool get_partial_node_bulk(struct kmem_cache *s,
 			break;
 	}
 
-	if (first)
-		list_bulk_move_tail(&pc->slabs, &first->slab_list,
-				    &last->slab_list);
+	if (first && last)
+		list_bulk_move_tail(&pc->slabs, __slab_list(first),
+				    __slab_list(last));
 
 	spin_unlock_irqrestore(&n->list_lock, flags);
 	return total_free > 0;
@@ -3919,14 +4412,13 @@ static bool get_partial_node_bulk(struct kmem_cache *s,
 /*
  * Try to allocate object from a partial slab on a specific node.
  */
-static void *get_from_partial_node(struct kmem_cache *s,
-				   struct kmem_cache_node *n,
-				   gfp_t gfp_flags,
-				   const struct slab_alloc_context *ac)
+static void *__safec_nullable
+get_from_partial_node(struct kmem_cache *s, struct kmem_cache_node *__safec_nullable n,
+		      gfp_t gfp_flags, const struct slab_alloc_context *ac)
 {
 	struct slab *slab, *slab2;
 	unsigned long flags;
-	void *object = NULL;
+	void *__slub_single __safec_nullable object = NULL;
 
 	/*
 	 * Racy check. If we mistakenly see no partial slabs then we
@@ -3941,7 +4433,7 @@ static void *get_from_partial_node(struct kmem_cache *s,
 		spin_lock_irqsave(&n->list_lock, flags);
 	else if (!spin_trylock_irqsave(&n->list_lock, flags))
 		return NULL;
-	list_for_each_entry_safe(slab, slab2, &n->partial, slab_list) {
+	__slub_for_each_slab_safe(slab, slab2, &n->partial) {
 
 		struct freelist_counters old, new;
 
@@ -3962,17 +4454,19 @@ static void *get_from_partial_node(struct kmem_cache *s,
 		 * it's about to make the slab fully free.
 		 */
 		do {
-			old.freelist = slab->freelist;
-			old.counters = slab->counters;
+			void *__slub_single __safec_nullable old_fp = __slab_freelist(slab);
 
-			new.freelist = get_freepointer(s, old.freelist);
-			new.counters = old.counters;
-			new.inuse++;
+			__fc_set_freelist(&old, old_fp);
+			__fc_set_counters(&old, __slab_counters(slab));
+
+			__fc_set_freelist(&new, old_fp ? get_freepointer(s, old_fp) : NULL);
+			__fc_set_counters(&new, __fc_counters(&old));
+			__fc_add_inuse(&new, 1);
 
 		} while (!__slab_update_freelist(s, slab, &old, &new, "get_from_partial_node"));
 
-		object = old.freelist;
-		if (!new.freelist)
+		object = __fc_freelist(&old);
+		if (!__fc_freelist(&new))
 			remove_partial(n, slab);
 
 		break;
@@ -3984,8 +4478,9 @@ static void *get_from_partial_node(struct kmem_cache *s,
 /*
  * Get an object from somewhere. Search in increasing NUMA distances.
  */
-static void *get_from_any_partial(struct kmem_cache *s, gfp_t gfp_flags,
-				  const struct slab_alloc_context *ac)
+static void *__safec_nullable
+get_from_any_partial(struct kmem_cache *s, gfp_t gfp_flags,
+		     const struct slab_alloc_context *ac)
 {
 #ifdef CONFIG_NUMA
 	struct zonelist *zonelist;
@@ -4036,8 +4531,8 @@ static void *get_from_any_partial(struct kmem_cache *s, gfp_t gfp_flags,
 			if (n && cpuset_zone_allowed(zone, gfp_flags) &&
 					n->nr_partial > s->min_partial) {
 
-				void *object = get_from_partial_node(s, n,
-								gfp_flags, ac);
+				void *__slub_single __safec_nullable object =
+					get_from_partial_node(s, n, gfp_flags, ac);
 
 				if (object) {
 					/*
@@ -4059,11 +4554,12 @@ static void *get_from_any_partial(struct kmem_cache *s, gfp_t gfp_flags,
 /*
  * Get an object from a partial slab
  */
-static void *get_from_partial(struct kmem_cache *s, int node, gfp_t flags,
-			      const struct slab_alloc_context *ac)
+static void *__safec_nullable
+get_from_partial(struct kmem_cache *s, int node, gfp_t flags,
+		 const struct slab_alloc_context *ac)
 {
 	int searchnode = node;
-	void *object;
+	void *__slub_single __safec_nullable object;
 
 	if (node == NUMA_NO_NODE)
 		searchnode = numa_mem_id();
@@ -4122,7 +4618,8 @@ static void flush_all_cpus_locked(struct kmem_cache *s)
 		INIT_WORK(&sfw->work, flush_cpu_sheaves);
 		sfw->skip = false;
 		sfw->s = s;
-		queue_work_on(cpu, flushwq, &sfw->work);
+		if (flushwq)
+			queue_work_on(cpu, flushwq, &sfw->work);
 	}
 
 	for_each_online_cpu(cpu) {
@@ -4161,7 +4658,7 @@ static DEFINE_PER_CPU(struct deferred_percpu_work, deferred_percpu_work) = {
 static void flush_rcu_sheaf(struct work_struct *w)
 {
 	struct slub_percpu_sheaves *pcs;
-	struct slab_sheaf *rcu_free;
+	struct slab_sheaf *__safec_nullable rcu_free;
 	struct slub_flush_work *sfw;
 	struct kmem_cache *s;
 
@@ -4177,7 +4674,7 @@ static void flush_rcu_sheaf(struct work_struct *w)
 	local_unlock(&s->cpu_sheaves->lock);
 
 	if (rcu_free)
-		call_rcu(&rcu_free->rcu_head, rcu_free_sheaf_nobarn);
+		call_rcu(__sheaf_rcu(rcu_free), rcu_free_sheaf_nobarn);
 }
 
 
@@ -4202,7 +4699,8 @@ void flush_rcu_sheaves_on_cache(struct kmem_cache *s)
 
 		INIT_WORK(&sfw->work, flush_rcu_sheaf);
 		sfw->s = s;
-		queue_work_on(cpu, flushwq, &sfw->work);
+		if (flushwq)
+			queue_work_on(cpu, flushwq, &sfw->work);
 	}
 
 	for_each_online_cpu(cpu) {
@@ -4476,25 +4974,25 @@ static inline bool pfmemalloc_match(struct slab *slab, gfp_t gfpflags)
  * Assumes this is performed only for caches without debugging so we
  * don't need to worry about adding the slab to the full list.
  */
-static inline void *get_freelist_nofreeze(struct kmem_cache *s, struct slab *slab,
-					  unsigned int *count)
+static inline void *__safec_nullable
+get_freelist_nofreeze(struct kmem_cache *s, struct slab *slab, unsigned int *count)
 {
 	struct freelist_counters old, new;
 
 	do {
-		old.freelist = slab->freelist;
-		old.counters = slab->counters;
+		__fc_set_freelist(&old, __slab_freelist(slab));
+		__fc_set_counters(&old, __slab_counters(slab));
 
-		new.freelist = NULL;
-		new.counters = old.counters;
-		VM_WARN_ON_ONCE(new.frozen);
+		__fc_set_freelist(&new, NULL);
+		__fc_set_counters(&new, __fc_counters(&old));
+		VM_WARN_ON_ONCE(__fc_frozen(&new));
 
-		new.inuse = old.objects;
+		__fc_set_inuse(&new, __fc_objects(&old));
 
 	} while (!slab_update_freelist(s, slab, &old, &new, "get_freelist_nofreeze"));
 
-	*count = old.objects - old.inuse;
-	return old.freelist;
+	*count = __fc_objects(&old) - __fc_inuse(&old);
+	return __fc_freelist(&old);
 }
 
 /*
@@ -4504,29 +5002,29 @@ static inline void *get_freelist_nofreeze(struct kmem_cache *s, struct slab *sla
  * Note that we also wipe custom freelist pointers.
  */
 static __always_inline void maybe_wipe_obj_freeptr(struct kmem_cache *s,
-						   void *obj)
+						   void *__safec_nullable obj)
 {
 	if (unlikely(slab_want_init_on_free(s)) && obj &&
 	    !freeptr_outside_object(s))
-		memset((void *)((char *)kasan_reset_tag(obj) + s->offset),
-			0, sizeof(void *));
+		__slub_memset_off(kasan_reset_tag(obj), s->offset, 0, sizeof(void *));
 }
 
 static unsigned int alloc_from_new_slab(struct kmem_cache *s, struct slab *slab,
-		void **p, unsigned int count, bool allow_spin)
+		void *__slub_single *__safec_bidi_indexable p, unsigned int count, bool allow_spin)
 {
 	unsigned int allocated = 0;
 	struct slab_obj_iter iter;
 	bool needs_add_partial = true;
 	unsigned long flags;
+	unsigned int objs = __slab_objects(slab);
 
 	/*
 	 * Are we going to put the slab on the partial list?
 	 * Note slab->inuse is 0 on a new slab.
 	 */
-	if (count >= slab->objects) {
+	if (count >= objs) {
 		needs_add_partial = false;
-		count = slab->objects;
+		count = objs;
 	}
 
 	init_slab_obj_iter(s, slab, &iter, allow_spin);
@@ -4535,7 +5033,7 @@ static unsigned int alloc_from_new_slab(struct kmem_cache *s, struct slab *slab,
 		p[allocated] = next_slab_obj(s, &iter);
 		allocated++;
 	}
-	slab->inuse = count;
+	__slab_set_inuse(slab, count);
 	build_slab_freelist(s, slab, &iter);
 
 	if (needs_add_partial) {
@@ -4556,7 +5054,7 @@ static unsigned int alloc_from_new_slab(struct kmem_cache *s, struct slab *slab,
 		spin_unlock_irqrestore(&n->list_lock, flags);
 	}
 
-	inc_slabs_node(s, slab_nid(slab), slab->objects);
+	inc_slabs_node(s, slab_nid(slab), objs);
 	return allocated;
 }
 
@@ -4567,13 +5065,14 @@ static unsigned int alloc_from_new_slab(struct kmem_cache *s, struct slab *slab,
  * We try to allocate from partial slab lists and fall back to allocating a new
  * slab.
  */
-static void *___slab_alloc(struct kmem_cache *s, gfp_t gfpflags, int node,
-			   const struct slab_alloc_context *ac)
+static void *__safec_nullable
+___slab_alloc(struct kmem_cache *s, gfp_t gfpflags, int node,
+	      const struct slab_alloc_context *ac)
 {
 	bool allow_spin = alloc_flags_allow_spinning(ac->alloc_flags);
 	gfp_t trynode_flags;
-	void *object;
-	struct slab *slab;
+	void *__slub_single __safec_nullable object;
+	struct slab *__safec_nullable slab;
 	bool try_thisnode = true;
 
 	stat(s, ALLOC_SLOWPATH);
@@ -4622,9 +5121,11 @@ new_objects:
 		if (likely(object))
 			goto success;
 	} else {
+		void *__slub_single single_obj;
+
 		/* we don't need to check SLAB_STORE_USER here */
-		if (alloc_from_new_slab(s, slab, &object, 1, allow_spin))
-			return object;
+		if (alloc_from_new_slab(s, slab, &single_obj, 1, allow_spin))
+			return single_obj;
 	}
 
 	if (allow_spin)
@@ -4666,7 +5167,8 @@ static __always_inline int apply_strict_numa_policy(int node)
 }
 
 static __fastpath_inline
-struct kmem_cache *slab_pre_alloc_hook(struct kmem_cache *s, gfp_t flags)
+struct kmem_cache *__safec_nullable
+slab_pre_alloc_hook(struct kmem_cache *s, gfp_t flags)
 {
 	flags &= gfp_allowed_mask;
 
@@ -4680,7 +5182,8 @@ struct kmem_cache *slab_pre_alloc_hook(struct kmem_cache *s, gfp_t flags)
 
 static __fastpath_inline
 bool slab_post_alloc_hook(struct kmem_cache *s, gfp_t flags, size_t size,
-			  void **p, const struct slab_alloc_context *ac)
+			  void *__slub_single __safec_nullable *__safec_bidi_indexable p,
+			  const struct slab_alloc_context *ac)
 {
 	bool init = slab_want_init_on_alloc(flags, s);
 	unsigned int zero_size = s->object_size;
@@ -4717,7 +5220,15 @@ bool slab_post_alloc_hook(struct kmem_cache *s, gfp_t flags, size_t size,
 	}
 
 	for (size_t i = 0; i < size; i++) {
-		p[i] = kasan_slab_alloc(s, p[i], init_flags, kasan_init);
+		void *__slub_single __safec_nullable obj = p[i];
+
+		if (unlikely(!obj))
+			continue;
+
+		obj = kasan_slab_alloc(s, obj, init_flags, kasan_init);
+		p[i] = obj;
+		if (unlikely(!obj))
+			continue;
 
 		/*
 		 * memset and hooks come after KASAN as p[i] might get tagged
@@ -4726,14 +5237,25 @@ bool slab_post_alloc_hook(struct kmem_cache *s, gfp_t flags, size_t size,
 		 * its own redzone starting at orig_size, which could happen
 		 * with SLUB zeroing full s->object_size
 		 */
-		if (init && p[i] && !is_kfence_address(p[i]))
-			memset(p[i], 0, zero_size);
+		if (init && !is_kfence_address(obj)) {
+#ifdef __SAFE_C__
+			void *__bidi_indexable dst;
+
+			__unsafe {
+				dst = __unsafe_forge_bidi_indexable(void *, obj,
+								    zero_size);
+			}
+			memset(dst, 0, zero_size);
+#else
+			memset(obj, 0, zero_size);
+#endif
+		}
 
 		if (alloc_flags_allow_spinning(ac->alloc_flags))
-			kmemleak_alloc_recursive(p[i], s->object_size, 1,
+			kmemleak_alloc_recursive(obj, s->object_size, 1,
 						 s->flags, init_flags);
-		kmsan_slab_alloc(s, p[i], init_flags);
-		alloc_tagging_slab_alloc_hook(s, p[i], flags, ac->alloc_flags);
+		kmsan_slab_alloc(s, obj, init_flags);
+		alloc_tagging_slab_alloc_hook(s, obj, flags, ac->alloc_flags);
 	}
 
 	return memcg_slab_post_alloc_hook(s, flags, size, p, ac);
@@ -4747,13 +5269,13 @@ bool slab_post_alloc_hook(struct kmem_cache *s, gfp_t flags, size_t size,
  * initially called). If not successful, returns NULL and the local lock
  * unlocked.
  */
-static struct slub_percpu_sheaves *
+static struct slub_percpu_sheaves *__safec_nullable
 __pcs_replace_empty_main(struct kmem_cache *s, struct slub_percpu_sheaves *pcs,
 			 gfp_t gfp, unsigned int alloc_flags)
 {
-	struct slab_sheaf *empty = NULL;
-	struct slab_sheaf *full;
-	struct node_barn *barn;
+	struct slab_sheaf *__safec_nullable empty = NULL;
+	struct slab_sheaf *__safec_nullable full;
+	struct node_barn *__safec_nullable barn;
 	bool allow_spin;
 
 	slab_lockdep_assert_held(this_cpu_ptr(&s->cpu_sheaves->lock));
@@ -4861,11 +5383,13 @@ barn_put:
 }
 
 static __fastpath_inline
-void *alloc_from_pcs(struct kmem_cache *s, gfp_t gfp, unsigned int alloc_flags, int node)
+void *__safec_nullable
+alloc_from_pcs(struct kmem_cache *s, gfp_t gfp, unsigned int alloc_flags, int node)
 {
 	struct slub_percpu_sheaves *pcs;
+	struct slab_sheaf *main;
 	bool node_requested;
-	void *object;
+	void *__slub_single object;
 
 	node_requested = IS_ENABLED(CONFIG_NUMA) && node != NUMA_NO_NODE;
 
@@ -4884,12 +5408,16 @@ void *alloc_from_pcs(struct kmem_cache *s, gfp_t gfp, unsigned int alloc_flags, 
 	pcs = this_cpu_ptr(s->cpu_sheaves);
 
 	if (unlikely(pcs->main->size == 0)) {
-		pcs = __pcs_replace_empty_main(s, pcs, gfp, alloc_flags);
-		if (unlikely(!pcs))
+		struct slub_percpu_sheaves *__safec_nullable next_pcs;
+
+		next_pcs = __pcs_replace_empty_main(s, pcs, gfp, alloc_flags);
+		if (unlikely(!next_pcs))
 			return NULL;
+		pcs = next_pcs;
 	}
 
-	object = pcs->main->objects[pcs->main->size - 1];
+	main = pcs->main;
+	object = __sheaf_objs(main, s->sheaf_capacity)[main->size - 1];
 
 	if (unlikely(node_requested)) {
 		/*
@@ -4904,7 +5432,7 @@ void *alloc_from_pcs(struct kmem_cache *s, gfp_t gfp, unsigned int alloc_flags, 
 		}
 	}
 
-	pcs->main->size--;
+	main->size--;
 
 	local_unlock(&s->cpu_sheaves->lock);
 
@@ -4914,7 +5442,8 @@ void *alloc_from_pcs(struct kmem_cache *s, gfp_t gfp, unsigned int alloc_flags, 
 }
 
 static __fastpath_inline
-unsigned int alloc_from_pcs_bulk(struct kmem_cache *s, size_t size, void **p)
+unsigned int alloc_from_pcs_bulk(struct kmem_cache *s, size_t size,
+				 void *__slub_single *__safec_bidi_indexable p)
 {
 	struct slub_percpu_sheaves *pcs;
 	struct slab_sheaf *main;
@@ -4929,8 +5458,8 @@ next_batch:
 
 	if (unlikely(pcs->main->size == 0)) {
 
-		struct slab_sheaf *full;
-		struct node_barn *barn;
+		struct slab_sheaf *__safec_nullable full;
+		struct node_barn *__safec_nullable barn;
 
 		if (unlikely(!cache_has_sheaves(s))) {
 			local_unlock(&s->cpu_sheaves->lock);
@@ -4975,7 +5504,8 @@ do_alloc:
 	batch = min(size, main->size);
 
 	main->size -= batch;
-	memcpy(p, main->objects + main->size, batch * sizeof(void *));
+	memcpy(p, __sheaf_objs(main, s->sheaf_capacity) + main->size,
+	       batch * sizeof(void *));
 
 	local_unlock(&s->cpu_sheaves->lock);
 
@@ -5003,14 +5533,17 @@ do_alloc:
  *
  * Otherwise we can simply pick the next object from the lockless free list.
  */
-static __fastpath_inline void *slab_alloc_node(struct kmem_cache *s,
-		gfp_t gfpflags, int node, const struct slab_alloc_context *ac)
+static __fastpath_inline void *__safec_nullable
+slab_alloc_node(struct kmem_cache *s, gfp_t gfpflags, int node,
+		const struct slab_alloc_context *ac)
 {
-	void *object;
+	void *__slub_single __safec_nullable object;
+	struct kmem_cache *__safec_nullable pre;
 
-	s = slab_pre_alloc_hook(s, gfpflags);
-	if (unlikely(!s))
+	pre = slab_pre_alloc_hook(s, gfpflags);
+	if (unlikely(!pre))
 		return NULL;
+	s = pre;
 
 	object = kfence_alloc(s, ac->orig_size, gfpflags);
 	if (unlikely(object))
@@ -5037,7 +5570,7 @@ out:
 
 void *kmem_cache_alloc_noprof(struct kmem_cache *s, gfp_t gfpflags)
 {
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = s->object_size,
@@ -5048,14 +5581,14 @@ void *kmem_cache_alloc_noprof(struct kmem_cache *s, gfp_t gfpflags)
 
 	trace_kmem_cache_alloc(_RET_IP_, ret, s, gfpflags, NUMA_NO_NODE);
 
-	return ret;
+	__unsafe { return ret; }
 }
 EXPORT_SYMBOL(kmem_cache_alloc_noprof);
 
-void *kmem_cache_alloc_lru_noprof(struct kmem_cache *s, struct list_lru *lru,
+void *kmem_cache_alloc_lru_noprof(struct kmem_cache *s, struct list_lru *__safec_nullable lru,
 			   gfp_t gfpflags)
 {
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = s->object_size,
@@ -5067,7 +5600,7 @@ void *kmem_cache_alloc_lru_noprof(struct kmem_cache *s, struct list_lru *lru,
 
 	trace_kmem_cache_alloc(_RET_IP_, ret, s, gfpflags, NUMA_NO_NODE);
 
-	return ret;
+	__unsafe { return ret; }
 }
 EXPORT_SYMBOL(kmem_cache_alloc_lru_noprof);
 
@@ -5095,7 +5628,7 @@ EXPORT_SYMBOL(kmem_cache_charge);
  */
 void *kmem_cache_alloc_node_noprof(struct kmem_cache *s, gfp_t gfpflags, int node)
 {
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = s->object_size,
@@ -5106,7 +5639,7 @@ void *kmem_cache_alloc_node_noprof(struct kmem_cache *s, gfp_t gfpflags, int nod
 
 	trace_kmem_cache_alloc(_RET_IP_, ret, s, gfpflags, node);
 
-	return ret;
+	__unsafe { return ret; }
 }
 EXPORT_SYMBOL(kmem_cache_alloc_node_noprof);
 
@@ -5122,8 +5655,8 @@ EXPORT_SYMBOL(kmem_cache_alloc_node_noprof);
 static bool refill_sheaf_from_barn(struct kmem_cache *s,
 				   struct slab_sheaf *sheaf)
 {
-	struct node_barn *barn = get_barn(s);
-	struct slab_sheaf *src;
+	struct node_barn *__safec_nullable barn = get_barn(s);
+	struct slab_sheaf *__safec_nullable src;
 	unsigned int to_move;
 	unsigned long flags;
 
@@ -5142,25 +5675,29 @@ static bool refill_sheaf_from_barn(struct kmem_cache *s,
 	 * the barn until @sheaf is full or nothing is left.
 	 */
 	while (sheaf->size < s->sheaf_capacity) {
+		struct slab_sheaf *src_nn;
+
 		src = barn->sheaf_partial;
 		barn->sheaf_partial = NULL;
 		if (!src) {
 			if (!barn->nr_full)
 				break;
-			src = list_first_entry(&barn->sheaves_full,
-					       struct slab_sheaf, barn_list);
-			list_del(&src->barn_list);
+			src_nn = __sheaf_first_barn(&barn->sheaves_full);
+			list_del(__sheaf_barn(src_nn));
 			barn->nr_full--;
+		} else {
+			src_nn = src;
 		}
 
-		to_move = min(s->sheaf_capacity - sheaf->size, src->size);
-		src->size -= to_move;
-		memcpy(&sheaf->objects[sheaf->size], &src->objects[src->size],
+		to_move = min(s->sheaf_capacity - sheaf->size, src_nn->size);
+		src_nn->size -= to_move;
+		memcpy(__sheaf_objs(sheaf, s->sheaf_capacity) + sheaf->size,
+		       __sheaf_objs(src_nn, s->sheaf_capacity) + src_nn->size,
 		       to_move * sizeof(void *));
 		sheaf->size += to_move;
 
-		if (src->size) {
-			barn->sheaf_partial = src;
+		if (src_nn->size) {
+			barn->sheaf_partial = src_nn;
 		} else {
 			/*
 			 * No empty-limit check: the sheaf put on the empty list
@@ -5168,7 +5705,7 @@ static bool refill_sheaf_from_barn(struct kmem_cache *s,
 			 * sheaves than before. barn_replace_empty_sheaf() skips
 			 * the check for the same reason.
 			 */
-			list_add(&src->barn_list, &barn->sheaves_empty);
+			list_add(__sheaf_barn(src_nn), &barn->sheaves_empty);
 			barn->nr_empty++;
 		}
 	}
@@ -5205,13 +5742,13 @@ static int __prefill_sheaf_pfmemalloc(struct kmem_cache *s,
 	 * it for when it's returned
 	 */
 	ret = refill_sheaf(s, sheaf, gfp);
-	sheaf->pfmemalloc = true;
+	__sheaf_set_pfmemalloc(sheaf, true);
 
 	return ret;
 }
 
 static bool __kmem_cache_alloc_bulk(struct kmem_cache *s, gfp_t flags,
-		size_t size, void **p);
+		size_t size, void *__slub_single *__safec_bidi_indexable p);
 
 /*
  * returns a sheaf that has at least the requested size
@@ -5223,29 +5760,29 @@ struct slab_sheaf *
 kmem_cache_prefill_sheaf(struct kmem_cache *s, gfp_t gfp, unsigned int size)
 {
 	struct slub_percpu_sheaves *pcs;
-	struct slab_sheaf *sheaf = NULL;
-	struct node_barn *barn;
+	struct slab_sheaf *__safec_nullable sheaf = NULL;
+	struct node_barn *__safec_nullable barn;
 
 	if (unlikely(!size))
-		return NULL;
+		__unsafe { return NULL; }
 
 	if (unlikely(size > s->sheaf_capacity)) {
 
 		sheaf = __alloc_empty_sheaf(s, gfp, SLAB_ALLOC_DEFAULT, size);
 		if (!sheaf)
-			return NULL;
+			__unsafe { return NULL; }
 
 		stat(s, SHEAF_PREFILL_OVERSIZE);
-		sheaf->capacity = size;
+		__sheaf_set_capacity(sheaf, size);
 
 		/*
 		 * we do not need to care about pfmemalloc here because oversize
 		 * sheaves are always flushed and freed when returned
 		 */
 		if (!__kmem_cache_alloc_bulk(s, gfp, size,
-					     &sheaf->objects[0])) {
+					     __sheaf_objs(sheaf, size))) {
 			free_empty_sheaf(s, sheaf);
-			return NULL;
+			__unsafe { return NULL; }
 		}
 
 		sheaf->size = size;
@@ -5279,8 +5816,8 @@ kmem_cache_prefill_sheaf(struct kmem_cache *s, gfp_t gfp, unsigned int size)
 		sheaf = alloc_empty_sheaf(s, gfp, SLAB_ALLOC_DEFAULT);
 
 	if (sheaf) {
-		sheaf->capacity = s->sheaf_capacity;
-		sheaf->pfmemalloc = false;
+		__sheaf_set_capacity(sheaf, s->sheaf_capacity);
+		__sheaf_set_pfmemalloc(sheaf, false);
 
 		if (sheaf->size < size &&
 		    __prefill_sheaf_pfmemalloc(s, sheaf, gfp)) {
@@ -5290,7 +5827,7 @@ kmem_cache_prefill_sheaf(struct kmem_cache *s, gfp_t gfp, unsigned int size)
 		}
 	}
 
-	return sheaf;
+	__unsafe { return sheaf; }
 }
 
 /*
@@ -5307,10 +5844,11 @@ void kmem_cache_return_sheaf(struct kmem_cache *s, gfp_t gfp,
 			     struct slab_sheaf *sheaf)
 {
 	struct slub_percpu_sheaves *pcs;
-	struct node_barn *barn;
+	struct node_barn *__safec_nullable barn;
+	struct slab_sheaf *__safec_nullable rem = sheaf;
 
-	if (unlikely((sheaf->capacity != s->sheaf_capacity)
-		     || sheaf->pfmemalloc)) {
+	if (unlikely((__sheaf_capacity(sheaf) != s->sheaf_capacity)
+		     || __sheaf_pfmemalloc(sheaf))) {
 		sheaf_flush_unused(s, sheaf);
 		free_empty_sheaf(s, sheaf);
 		return;
@@ -5322,13 +5860,13 @@ void kmem_cache_return_sheaf(struct kmem_cache *s, gfp_t gfp,
 
 	if (!pcs->spare) {
 		pcs->spare = sheaf;
-		sheaf = NULL;
+		rem = NULL;
 		stat(s, SHEAF_RETURN_FAST);
 	}
 
 	local_unlock(&s->cpu_sheaves->lock);
 
-	if (!sheaf)
+	if (!rem)
 		return;
 
 	stat(s, SHEAF_RETURN_SLOW);
@@ -5338,13 +5876,13 @@ void kmem_cache_return_sheaf(struct kmem_cache *s, gfp_t gfp,
 	 * simply flush and free it.
 	 */
 	if (!barn || data_race(barn->nr_full) >= MAX_FULL_SHEAVES ||
-	    refill_sheaf(s, sheaf, gfp | __GFP_NOMEMALLOC | __GFP_NOWARN)) {
-		sheaf_flush_unused(s, sheaf);
-		free_empty_sheaf(s, sheaf);
+	    refill_sheaf(s, rem, gfp | __GFP_NOMEMALLOC | __GFP_NOWARN)) {
+		sheaf_flush_unused(s, rem);
+		free_empty_sheaf(s, rem);
 		return;
 	}
 
-	barn_put_full_sheaf(barn, sheaf);
+	barn_put_full_sheaf(barn, rem);
 	stat(s, BARN_PUT);
 }
 
@@ -5364,7 +5902,8 @@ void kmem_cache_return_sheaf(struct kmem_cache *s, gfp_t gfp,
 int kmem_cache_refill_sheaf(struct kmem_cache *s, gfp_t gfp,
 			    struct slab_sheaf **sheafp, unsigned int size)
 {
-	struct slab_sheaf *sheaf;
+	struct slab_sheaf *__safec_nullable sheaf;
+	unsigned int cap;
 
 	/*
 	 * TODO: do we want to support *sheaf == NULL to be equivalent of
@@ -5377,14 +5916,15 @@ int kmem_cache_refill_sheaf(struct kmem_cache *s, gfp_t gfp,
 	if (sheaf->size >= size)
 		return 0;
 
-	if (likely(sheaf->capacity >= size)) {
-		if (likely(sheaf->capacity == s->sheaf_capacity))
+	cap = __sheaf_capacity(sheaf);
+	if (likely(cap >= size)) {
+		if (likely(cap == s->sheaf_capacity))
 			return __prefill_sheaf_pfmemalloc(s, sheaf, gfp);
 
-		if (!__kmem_cache_alloc_bulk(s, gfp, sheaf->capacity - sheaf->size,
-					     &sheaf->objects[sheaf->size]))
+		if (!__kmem_cache_alloc_bulk(s, gfp, cap - sheaf->size,
+					     __sheaf_objs(sheaf, cap) + sheaf->size))
 			return -ENOMEM;
-		sheaf->size = sheaf->capacity;
+		sheaf->size = cap;
 
 		return 0;
 	}
@@ -5419,7 +5959,7 @@ void *
 kmem_cache_alloc_from_sheaf_noprof(struct kmem_cache *s, gfp_t gfp,
 				   struct slab_sheaf *sheaf)
 {
-	void *ret = NULL;
+	void *__slub_single __safec_nullable ret = NULL;
 	const struct slab_alloc_context ac = {
 		.orig_size = s->object_size,
 		.alloc_flags = SLAB_ALLOC_DEFAULT,
@@ -5430,15 +5970,17 @@ kmem_cache_alloc_from_sheaf_noprof(struct kmem_cache *s, gfp_t gfp,
 
 	ret = kfence_alloc(s, s->object_size, gfp);
 
-	if (likely(!ret))
-		ret = sheaf->objects[--sheaf->size];
+	if (likely(!ret)) {
+		sheaf->size--;
+		ret = __sheaf_objs(sheaf, sheaf->size + 1)[sheaf->size];
+	}
 
 	/* add __GFP_NOFAIL to force successful memcg charging */
 	slab_post_alloc_hook(s, gfp | __GFP_NOFAIL, 1, &ret, &ac);
 out:
 	trace_kmem_cache_alloc(_RET_IP_, ret, s, gfp, NUMA_NO_NODE);
 
-	return ret;
+	__unsafe { return ret; }
 }
 
 unsigned int kmem_cache_sheaf_size(struct slab_sheaf *sheaf)
@@ -5450,10 +5992,12 @@ unsigned int kmem_cache_sheaf_size(struct slab_sheaf *sheaf)
  * directly to the page allocator. We use __GFP_COMP, because we will need to
  * know the allocation order to free the pages properly in kfree.
  */
-static void *___kmalloc_large_node(size_t size, gfp_t flags, int node)
+static void *__safec_nullable
+___kmalloc_large_node(size_t size, gfp_t flags, int node)
 {
-	struct page *page;
-	void *ptr = NULL;
+	struct page *__safec_nullable page;
+	void *__slub_single __safec_nullable ret;
+	void *__slub_single ptr;
 	unsigned int order;
 
 	if (WARN_ON_ONCE_GFP(size > KMALLOC_MAX_SIZE, flags))
@@ -5472,48 +6016,59 @@ static void *___kmalloc_large_node(size_t size, gfp_t flags, int node)
 		page = __alloc_frozen_pages_noprof(flags, order, node, NULL,
 						   ALLOC_DEFAULT);
 
-	if (page) {
-		ptr = page_address(page);
-		mod_lruvec_page_state(page, NR_SLAB_UNRECLAIMABLE_B,
-				      PAGE_SIZE << order);
-		__SetPageLargeKmalloc(page);
-	}
+	if (unlikely(!page))
+		return NULL;
 
-	ptr = kasan_kmalloc_large(ptr, size, flags);
-	/* As ptr might get tagged, call kmemleak hook after KASAN. */
-	kmemleak_alloc(ptr, size, 1, flags);
-	kmsan_kmalloc_large(ptr, size, flags);
+	ptr = page_address(page);
+	mod_lruvec_page_state(page, NR_SLAB_UNRECLAIMABLE_B,
+			      PAGE_SIZE << order);
+	__SetPageLargeKmalloc(page);
 
-	return ptr;
+	ret = kasan_kmalloc_large(ptr, size, flags);
+	if (unlikely(!ret))
+		return NULL;
+	/* As ret might get tagged, call kmemleak hook after KASAN. */
+	kmemleak_alloc(ret, size, 1, flags);
+	kmsan_kmalloc_large(ret, size, flags);
+
+	return ret;
 }
 
 void *__kmalloc_large_noprof(size_t size, gfp_t flags)
 {
-	void *ret = ___kmalloc_large_node(size, flags, NUMA_NO_NODE);
+	void *__slub_single __safec_nullable ret =
+		___kmalloc_large_node(size, flags, NUMA_NO_NODE);
 
 	trace_kmalloc(_RET_IP_, ret, size, PAGE_SIZE << get_order(size),
 		      flags, NUMA_NO_NODE);
-	return ret;
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
 }
 EXPORT_SYMBOL(__kmalloc_large_noprof);
 
 void *__kmalloc_large_node_noprof(size_t size, gfp_t flags, int node)
 {
-	void *ret = ___kmalloc_large_node(size, flags, node);
+	void *__slub_single __safec_nullable ret =
+		___kmalloc_large_node(size, flags, node);
 
 	trace_kmalloc(_RET_IP_, ret, size, PAGE_SIZE << get_order(size),
 		      flags, node);
-	return ret;
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
 }
 EXPORT_SYMBOL(__kmalloc_large_node_noprof);
 
 static __always_inline
-void *__do_kmalloc_node(kmem_buckets *b, gfp_t flags, int node,
-			kmalloc_token_t token, const struct slab_alloc_context *ac)
+void *__safec_nullable
+__do_kmalloc_node(kmem_buckets *__safec_nullable b, gfp_t flags, int node,
+		  kmalloc_token_t token, const struct slab_alloc_context *ac)
 {
 	const size_t size = ac->orig_size;
+	struct kmem_cache *__safec_nullable s_maybe;
 	struct kmem_cache *s;
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 
 	if (unlikely(size > KMALLOC_MAX_CACHE_SIZE)) {
 		ret = __kmalloc_large_node_noprof(size, flags, node);
@@ -5522,48 +6077,70 @@ void *__do_kmalloc_node(kmem_buckets *b, gfp_t flags, int node,
 		return ret;
 	}
 
-	if (unlikely(!size))
+	if (unlikely(!size)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			return __unsafe_forge_single(void *,
+				(unsigned long)ZERO_SIZE_PTR);
+		}
+#else
 		return ZERO_SIZE_PTR;
+#endif
+	}
 
-	s = kmalloc_slab(size, b, flags, token, ac->alloc_flags);
+	s_maybe = kmalloc_slab(size, b, flags, token, ac->alloc_flags);
+	if (unlikely(!s_maybe))
+		return NULL;
+	s = s_maybe;
 
 	ret = slab_alloc_node(s, flags, node, ac);
-	ret = kasan_kmalloc(s, ret, size, flags);
+	if (likely(ret))
+		ret = kasan_kmalloc(s, ret, size, flags);
 	trace_kmalloc(ac->caller_addr, ret, size, s->size, flags, node);
 	return ret;
 }
 void *__kmalloc_node_noprof(DECL_KMALLOC_PARAMS(size, b, token), gfp_t flags, int node)
 {
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = size,
 		.alloc_flags = SLAB_ALLOC_DEFAULT,
 	};
 
-	return __do_kmalloc_node(PASS_BUCKET_PARAM(b), flags, node,
-				 PASS_TOKEN_PARAM(token), &ac);
+	ret = __do_kmalloc_node(PASS_BUCKET_PARAM(b), flags, node,
+				PASS_TOKEN_PARAM(token), &ac);
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
 }
 EXPORT_SYMBOL(__kmalloc_node_noprof);
 
 void *__kmalloc_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t flags)
 {
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = size,
 		.alloc_flags = SLAB_ALLOC_DEFAULT,
 	};
 
-	return __do_kmalloc_node(NULL, flags,  NUMA_NO_NODE,
-				 PASS_TOKEN_PARAM(token), &ac);
+	ret = __do_kmalloc_node(NULL, flags, NUMA_NO_NODE,
+				PASS_TOKEN_PARAM(token), &ac);
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
 }
 EXPORT_SYMBOL(__kmalloc_noprof);
 
-static void *__kmalloc_nolock_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t gfp_flags,
-				     int node, const struct slab_alloc_context *ac)
+static void *__safec_nullable
+__kmalloc_nolock_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t gfp_flags,
+			int node, const struct slab_alloc_context *ac)
 {
+	struct kmem_cache *__safec_nullable s_maybe;
 	struct kmem_cache *s;
 	bool can_retry = true;
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 
 	VM_WARN_ON_ONCE(alloc_flags_allow_spinning(ac->alloc_flags));
 	VM_WARN_ON_ONCE(gfp_flags & ~(__GFP_ACCOUNT | __GFP_ZERO |
@@ -5571,8 +6148,16 @@ static void *__kmalloc_nolock_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t gfp_f
 
 	gfp_flags |= __GFP_NOWARN | __GFP_NOMEMALLOC;
 
-	if (unlikely(!size))
+	if (unlikely(!size)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			return __unsafe_forge_single(void *,
+				(unsigned long)ZERO_SIZE_PTR);
+		}
+#else
 		return ZERO_SIZE_PTR;
+#endif
+	}
 
 	if (!can_spin_trylock())
 		return NULL;
@@ -5583,8 +6168,11 @@ retry:
 	if (unlikely(size > KMALLOC_MAX_CACHE_SIZE))
 		return NULL;
 
-	s = kmalloc_slab(size, NULL, gfp_flags, PASS_TOKEN_PARAM(token),
-			 ac->alloc_flags);
+	s_maybe = kmalloc_slab(size, NULL, gfp_flags, PASS_TOKEN_PARAM(token),
+			       ac->alloc_flags);
+	if (unlikely(!s_maybe))
+		return NULL;
+	s = s_maybe;
 
 	if (!(s->flags & __CMPXCHG_DOUBLE) && !kmem_cache_debug(s))
 		/*
@@ -5630,8 +6218,13 @@ retry:
 	}
 
 success:
+	if (unlikely(!ret))
+		return NULL;
+
 	maybe_wipe_obj_freeptr(s, ret);
 	slab_post_alloc_hook(s, gfp_flags, 1, &ret, ac);
+	if (unlikely(!ret))
+		return NULL;
 
 	ret = kasan_kmalloc(s, ret, ac->orig_size, gfp_flags);
 	return ret;
@@ -5645,28 +6238,46 @@ void *_kmalloc_nolock_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t gfp_flags, in
 		.alloc_flags = SLAB_ALLOC_NOLOCK,
 	};
 
+#ifdef __SAFE_C__
+	{
+		void *__slub_single __safec_nullable ret;
+
+		ret = __kmalloc_nolock_noprof(PASS_TOKEN_PARAMS(size, token),
+					      gfp_flags, node, &ac);
+		if (unlikely(!ret))
+			__unsafe { return NULL; }
+		__unsafe {
+			return __unsafe_forge_bidi_indexable(void *, ret, size);
+		}
+	}
+#else
 	return __kmalloc_nolock_noprof(PASS_TOKEN_PARAMS(size, token),
 				       gfp_flags, node, &ac);
+#endif
 }
 EXPORT_SYMBOL_GPL(_kmalloc_nolock_noprof);
 
 void *__kmalloc_node_track_caller_noprof(DECL_KMALLOC_PARAMS(size, b, token), gfp_t flags,
 					 int node, unsigned long caller)
 {
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = caller,
 		.orig_size = size,
 		.alloc_flags = SLAB_ALLOC_DEFAULT,
 	};
 
-	return __do_kmalloc_node(PASS_BUCKET_PARAM(b), flags, node,
-				 PASS_TOKEN_PARAM(token), &ac);
+	ret = __do_kmalloc_node(PASS_BUCKET_PARAM(b), flags, node,
+				PASS_TOKEN_PARAM(token), &ac);
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
 }
 EXPORT_SYMBOL(__kmalloc_node_track_caller_noprof);
 
 void *__kmalloc_cache_noprof(struct kmem_cache *s, gfp_t gfpflags, size_t size)
 {
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = size,
@@ -5677,15 +6288,20 @@ void *__kmalloc_cache_noprof(struct kmem_cache *s, gfp_t gfpflags, size_t size)
 
 	trace_kmalloc(_RET_IP_, ret, size, s->size, gfpflags, NUMA_NO_NODE);
 
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+
 	ret = kasan_kmalloc(s, ret, size, gfpflags);
-	return ret;
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
 }
 EXPORT_SYMBOL(__kmalloc_cache_noprof);
 
 void *__kmalloc_cache_node_noprof(struct kmem_cache *s, gfp_t gfpflags,
 				  int node, size_t size)
 {
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = size,
@@ -5696,8 +6312,13 @@ void *__kmalloc_cache_node_noprof(struct kmem_cache *s, gfp_t gfpflags,
 
 	trace_kmalloc(_RET_IP_, ret, size, s->size, gfpflags, node);
 
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+
 	ret = kasan_kmalloc(s, ret, size, gfpflags);
-	return ret;
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
 }
 EXPORT_SYMBOL(__kmalloc_cache_node_noprof);
 
@@ -5706,9 +6327,11 @@ EXPORT_SYMBOL(__kmalloc_cache_node_noprof);
  * determine on its own whether to handle the allocation via kmalloc_nolock() or
  * normally
  */
-void *__kmalloc_flags_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t flags,
-			     unsigned int alloc_flags, int node)
+void *__safec_nullable
+__kmalloc_flags_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t flags,
+		       unsigned int alloc_flags, int node)
 {
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = size,
@@ -5716,12 +6339,15 @@ void *__kmalloc_flags_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t flags,
 	};
 
 	if (alloc_flags_allow_spinning(alloc_flags)) {
-		return __do_kmalloc_node(NULL, flags, node,
-				PASS_TOKEN_PARAM(token), &ac);
+		ret = __do_kmalloc_node(NULL, flags, node,
+					PASS_TOKEN_PARAM(token), &ac);
 	} else {
-		return __kmalloc_nolock_noprof(PASS_TOKEN_PARAMS(size, token),
-					       flags, node, &ac);
+		ret = __kmalloc_nolock_noprof(PASS_TOKEN_PARAMS(size, token),
+					      flags, node, &ac);
 	}
+	if (unlikely(!ret))
+		return NULL;
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
 }
 
 
@@ -5731,7 +6357,7 @@ static noinline void free_to_partial_list(
 	unsigned long addr)
 {
 	struct kmem_cache_node *n = get_node(s, slab_nid(slab));
-	struct slab *slab_free = NULL;
+	struct slab *__safec_nullable slab_free = NULL;
 	int cnt = bulk_cnt;
 	unsigned long flags;
 	depot_stack_handle_t handle = 0;
@@ -5746,19 +6372,19 @@ static noinline void free_to_partial_list(
 	spin_lock_irqsave(&n->list_lock, flags);
 
 	if (free_debug_processing(s, slab, head, tail, &cnt, addr, handle)) {
-		void *prior = slab->freelist;
+		void *__slub_single __safec_nullable prior = __slab_freelist(slab);
 
 		/* Perform the actual freeing while we still hold the locks */
-		slab->inuse -= cnt;
+		__slab_add_inuse(slab, -cnt);
 		set_freepointer(s, tail, prior);
-		slab->freelist = head;
+		__slab_set_freelist(slab, head);
 
 		/*
 		 * If the slab is empty, and node's partial list is full,
 		 * it should be discarded anyway no matter it's on full or
 		 * partial list.
 		 */
-		if (slab->inuse == 0 && n->nr_partial >= s->min_partial)
+		if (__slab_inuse(slab) == 0 && n->nr_partial >= s->min_partial)
 			slab_free = slab;
 
 		if (!prior) {
@@ -5779,7 +6405,7 @@ static noinline void free_to_partial_list(
 		 * Update the counters while still holding n->list_lock to
 		 * prevent spurious validation warnings
 		 */
-		dec_slabs_node(s, slab_nid(slab_free), slab_free->objects);
+		dec_slabs_node(s, slab_nid(slab_free), __slab_objects(slab_free));
 	}
 
 	spin_unlock_irqrestore(&n->list_lock, flags);
@@ -5804,15 +6430,15 @@ static bool __slab_try_return_freelist(struct kmem_cache *s,
 	struct freelist_counters old, new;
 	unsigned long flags;
 
-	old.freelist = slab->freelist;
-	old.counters = slab->counters;
+	__fc_set_freelist(&old, __slab_freelist(slab));
+	__fc_set_counters(&old, __slab_counters(slab));
 
-	if (old.freelist)
+	if (__fc_freelist(&old))
 		return false;
 
-	new.freelist = head;
-	new.counters = old.counters;
-	new.inuse -= cnt;
+	__fc_set_freelist(&new, head);
+	__fc_set_counters(&new, __fc_counters(&old));
+	__fc_add_inuse(&new, -cnt);
 
 	spin_lock_irqsave(&n->list_lock, flags);
 
@@ -5841,7 +6467,7 @@ static void __slab_free(struct kmem_cache *s, struct slab *slab,
 {
 	bool was_full;
 	struct freelist_counters old, new;
-	struct kmem_cache_node *n = NULL;
+	struct kmem_cache_node *__safec_nullable n = NULL;
 	unsigned long flags;
 	bool on_node_partial;
 
@@ -5856,16 +6482,16 @@ static void __slab_free(struct kmem_cache *s, struct slab *slab,
 			n = NULL;
 		}
 
-		old.freelist = slab->freelist;
-		old.counters = slab->counters;
+		__fc_set_freelist(&old, __slab_freelist(slab));
+		__fc_set_counters(&old, __slab_counters(slab));
 
-		was_full = (old.freelist == NULL);
+		was_full = (__fc_freelist(&old) == NULL);
 
-		set_freepointer(s, tail, old.freelist);
+		set_freepointer(s, tail, __fc_freelist(&old));
 
-		new.freelist = head;
-		new.counters = old.counters;
-		new.inuse -= cnt;
+		__fc_set_freelist(&new, head);
+		__fc_set_counters(&new, __fc_counters(&old));
+		__fc_add_inuse(&new, -cnt);
 
 		/*
 		 * partial->partial: if the slab was on the node partial list,
@@ -5875,7 +6501,7 @@ static void __slab_free(struct kmem_cache *s, struct slab *slab,
 		 * Note that "continue;" in a do-while goes on to evaluate the
 		 * condition below, so we do perform the freelist update.
 		 */
-		if (!was_full && new.inuse)
+		if (!was_full && __fc_inuse(&new))
 			continue;
 
 		/*
@@ -5913,7 +6539,7 @@ static void __slab_free(struct kmem_cache *s, struct slab *slab,
 	/*
 	 * full/partial->empty, exceed: we have enough partial slabs already.
 	 */
-	if (unlikely(!new.inuse && n->nr_partial >= s->min_partial)) {
+	if (unlikely(!__fc_inuse(&new) && n->nr_partial >= s->min_partial)) {
 		/* partial->empty, onlist, exceed */
 		if (likely(!was_full)) {
 			remove_partial(n, slab);
@@ -6008,12 +6634,13 @@ static void __pcs_install_empty_sheaf(struct kmem_cache *s,
  * initially called). If not successful, returns NULL and the local lock
  * unlocked.
  */
-static struct slub_percpu_sheaves *
+static struct slub_percpu_sheaves *__safec_nullable
 __pcs_replace_full_main(struct kmem_cache *s, struct slub_percpu_sheaves *pcs,
 			bool allow_spin)
 {
-	struct slab_sheaf *empty;
-	struct node_barn *barn;
+	struct slab_sheaf *__slub_single __safec_nullable empty;
+	struct slab_sheaf *__slub_single rep;
+	struct node_barn *__safec_nullable barn;
 	bool put_fail;
 
 restart:
@@ -6036,8 +6663,10 @@ restart:
 	if (!pcs->spare) {
 		empty = barn_get_empty_sheaf(barn, allow_spin);
 		if (empty) {
+			struct slab_sheaf *__slub_single found = empty;
+
 			pcs->spare = pcs->main;
-			pcs->main = empty;
+			pcs->main = found;
 			return pcs;
 		}
 		goto alloc_empty;
@@ -6048,16 +6677,16 @@ restart:
 		return pcs;
 	}
 
-	empty = barn_replace_full_sheaf(barn, pcs->main, allow_spin);
+	rep = barn_replace_full_sheaf(barn, pcs->main, allow_spin);
 
-	if (!IS_ERR(empty)) {
+	if (!IS_ERR(rep)) {
 		stat(s, BARN_PUT);
-		pcs->main = empty;
+		pcs->main = rep;
 		return pcs;
 	}
 
 	/* sheaf_flush_unused() doesn't support !allow_spin */
-	if (PTR_ERR(empty) == -E2BIG && allow_spin) {
+	if (PTR_ERR(rep) == -E2BIG && allow_spin) {
 		/* Since we got here, spare exists and is full */
 		struct slab_sheaf *to_flush = pcs->spare;
 
@@ -6136,6 +6765,7 @@ static __fastpath_inline
 bool free_to_pcs(struct kmem_cache *s, void *object, bool allow_spin)
 {
 	struct slub_percpu_sheaves *pcs;
+	struct slab_sheaf *main;
 
 	if (!local_trylock(&s->cpu_sheaves->lock))
 		return false;
@@ -6143,13 +6773,16 @@ bool free_to_pcs(struct kmem_cache *s, void *object, bool allow_spin)
 	pcs = this_cpu_ptr(s->cpu_sheaves);
 
 	if (unlikely(pcs->main->size == s->sheaf_capacity)) {
+		struct slub_percpu_sheaves *__safec_nullable next_pcs;
 
-		pcs = __pcs_replace_full_main(s, pcs, allow_spin);
-		if (unlikely(!pcs))
+		next_pcs = __pcs_replace_full_main(s, pcs, allow_spin);
+		if (unlikely(!next_pcs))
 			return false;
+		pcs = next_pcs;
 	}
 
-	pcs->main->objects[pcs->main->size++] = object;
+	main = pcs->main;
+	__sheaf_objs(main, s->sheaf_capacity)[main->size++] = object;
 
 	local_unlock(&s->cpu_sheaves->lock);
 
@@ -6161,10 +6794,10 @@ bool free_to_pcs(struct kmem_cache *s, void *object, bool allow_spin)
 static void rcu_free_sheaf(struct rcu_head *head)
 {
 	struct slab_sheaf *sheaf;
-	struct node_barn *barn = NULL;
+	struct node_barn *__safec_nullable barn = NULL;
 	struct kmem_cache *s;
 
-	sheaf = container_of(head, struct slab_sheaf, rcu_head);
+	sheaf = __sheaf_from_rcu(head);
 
 	s = sheaf->cache;
 
@@ -6233,7 +6866,7 @@ static DEFINE_WAIT_OVERRIDE_MAP(kfree_rcu_sheaf_map, LD_WAIT_CONFIG);
 bool __kfree_rcu_sheaf(struct kmem_cache *s, void *obj, unsigned int free_flags)
 {
 	struct slub_percpu_sheaves *pcs;
-	struct slab_sheaf *rcu_sheaf;
+	struct slab_sheaf *__safec_nullable rcu_sheaf;
 	bool allow_spin = free_flags_allow_spinning(free_flags);
 
 	VM_WARN_ON_ONCE(IS_ENABLED(CONFIG_PREEMPT_RT) && allow_spin);
@@ -6247,8 +6880,8 @@ bool __kfree_rcu_sheaf(struct kmem_cache *s, void *obj, unsigned int free_flags)
 	pcs = this_cpu_ptr(s->cpu_sheaves);
 
 	if (unlikely(!pcs->rcu_free)) {
-		struct slab_sheaf *empty;
-		struct node_barn *barn;
+		struct slab_sheaf *__safec_nullable empty;
+		struct node_barn *__safec_nullable barn;
 		unsigned int alloc_flags = to_alloc_flags(free_flags);
 
 		/* Bootstrap or debug cache, fall back */
@@ -6306,12 +6939,16 @@ do_free:
 	kasan_mark_rcu_free_pending(obj);
 
 	rcu_sheaf = pcs->rcu_free;
+	if (unlikely(!rcu_sheaf)) {
+		local_unlock(&s->cpu_sheaves->lock);
+		goto fail;
+	}
 
 	/*
 	 * Since we flush immediately when size reaches capacity, we never reach
 	 * this with size already at capacity, so no OOB write is possible.
 	 */
-	rcu_sheaf->objects[rcu_sheaf->size++] = obj;
+	__sheaf_objs(rcu_sheaf, s->sheaf_capacity)[rcu_sheaf->size++] = obj;
 
 	if (likely(rcu_sheaf->size < s->sheaf_capacity)) {
 		rcu_sheaf = NULL;
@@ -6334,10 +6971,10 @@ do_free:
 			struct deferred_percpu_work *dpw;
 
 			dpw = this_cpu_ptr(&deferred_percpu_work);
-			if (llist_add(&rcu_sheaf->llnode, &dpw->rcu_sheaves))
+			if (llist_add(__sheaf_llnode(rcu_sheaf), &dpw->rcu_sheaves))
 				irq_work_queue(&dpw->work);
 		} else {
-			call_rcu(&rcu_sheaf->rcu_head, rcu_free_sheaf);
+			call_rcu(__sheaf_rcu(rcu_sheaf), rcu_free_sheaf);
 		}
 	}
 
@@ -6414,11 +7051,14 @@ check_pfmemalloc:
  * Returns how many objects were freed. Zero means failure and the caller should
  * fall back to __kmem_cache_free_bulk().
  */
-static unsigned int __free_to_pcs_batch(struct kmem_cache *s, size_t size, void **p)
+static unsigned int __free_to_pcs_batch(struct kmem_cache *s, size_t size,
+					void *__slub_single *__safec_bidi_indexable p)
 {
 	struct slub_percpu_sheaves *pcs;
-	struct slab_sheaf *main, *empty;
-	struct node_barn *barn;
+	struct slab_sheaf *main;
+	struct slab_sheaf *__safec_nullable empty;
+	struct slab_sheaf *rep;
+	struct node_barn *__safec_nullable barn;
 	unsigned int batch;
 
 	if (!local_trylock(&s->cpu_sheaves->lock))
@@ -6434,12 +7074,15 @@ static unsigned int __free_to_pcs_batch(struct kmem_cache *s, size_t size, void 
 		goto no_empty;
 
 	if (!pcs->spare) {
+		struct slab_sheaf *found;
+
 		empty = barn_get_empty_sheaf(barn, true);
 		if (!empty)
 			goto no_empty;
 
+		found = empty;
 		pcs->spare = pcs->main;
-		pcs->main = empty;
+		pcs->main = found;
 		goto do_free;
 	}
 
@@ -6448,20 +7091,21 @@ static unsigned int __free_to_pcs_batch(struct kmem_cache *s, size_t size, void 
 		goto do_free;
 	}
 
-	empty = barn_replace_full_sheaf(barn, pcs->main, true);
-	if (IS_ERR(empty)) {
+	rep = barn_replace_full_sheaf(barn, pcs->main, true);
+	if (IS_ERR(rep)) {
 		stat(s, BARN_PUT_FAIL);
 		goto no_empty;
 	}
 
 	stat(s, BARN_PUT);
-	pcs->main = empty;
+	pcs->main = rep;
 
 do_free:
 	main = pcs->main;
 	batch = min(size, s->sheaf_capacity - main->size);
 
-	memcpy(main->objects + main->size, p, batch * sizeof(void *));
+	memcpy(__sheaf_objs(main, s->sheaf_capacity) + main->size, p,
+	       batch * sizeof(void *));
 	main->size += batch;
 
 	local_unlock(&s->cpu_sheaves->lock);
@@ -6481,10 +7125,11 @@ no_empty:
  * Unlike free_to_pcs() this includes the calls to all necessary hooks
  * and the fallback to freeing to slab pages.
  */
-static void free_to_pcs_bulk(struct kmem_cache *s, size_t size, void **p)
+static void free_to_pcs_bulk(struct kmem_cache *s, size_t size,
+			     void *__slub_single *__safec_bidi_indexable p)
 {
 	bool init = slab_want_init_on_free(s);
-	void **remote_objects = p;
+	void *__slub_single *__safec_bidi_indexable remote_objects = p;
 	unsigned int remote_nr = 0;
 
 	/*
@@ -6496,7 +7141,10 @@ static void free_to_pcs_bulk(struct kmem_cache *s, size_t size, void **p)
 	 * [i, size)      - unprocessed objects
 	 */
 	for (unsigned int i = 0; i < size;) {
-		struct slab *slab = virt_to_slab(p[i]);
+		struct slab *__slub_single __safec_nullable slab = virt_to_slab(p[i]);
+
+		if (unlikely(!slab))
+			BUG();
 
 		memcg_slab_free_hook(s, slab, p + i, 1);
 		alloc_tagging_slab_free_hook(s, slab, p + i, 1);
@@ -6550,8 +7198,8 @@ static void deferred_percpu_work_fn(struct irq_work *work)
 {
 	struct deferred_percpu_work *dpw;
 	struct llist_head *objs, *objs_by_rcu, *rcu_sheaves;
-	struct llist_node *llnode, *pos, *t;
-	struct slab_sheaf *sheaf, *next;
+	struct llist_node *__safec_nullable llnode, *pos, *t;
+	struct slab_sheaf *sheaf;
 
 	dpw = container_of(work, struct deferred_percpu_work, work);
 	rcu_sheaves = &dpw->rcu_sheaves;
@@ -6561,14 +7209,21 @@ static void deferred_percpu_work_fn(struct irq_work *work)
 	llnode = llist_del_all(objs);
 	llist_for_each_safe(pos, t, llnode) {
 		struct kmem_cache *s;
-		struct slab *slab;
-		void *x = pos;
+		struct slab *__slub_single __safec_nullable slab;
+		void *__slub_single x;
 
+#ifdef __SAFE_C__
+		__unsafe { x = (void *)pos; }
+#else
+		x = pos;
+#endif
 		slab = virt_to_slab(x);
+		if (unlikely(!slab))
+			continue;
 		s = slab->slab_cache;
 
 		/* Point 'x' back to the beginning of allocated object */
-		x -= s->offset;
+		x = __slub_void_sub(x, s->offset);
 
 		/*
 		 * We used freepointer in 'x' to link 'x' into df->objects.
@@ -6583,28 +7238,50 @@ static void deferred_percpu_work_fn(struct irq_work *work)
 
 	llnode = llist_del_all(objs_by_rcu);
 	llist_for_each_safe(pos, t, llnode) {
+#ifdef __SAFE_C__
+		void *__slub_single head;
+		void *__slub_single objp;
+
+		__unsafe {
+			head = (void *)pos;
+			objp = kvmalloc_obj_start_addr(head);
+			kvfree_call_rcu((struct kvfree_rcu_head *)head, objp);
+		}
+#else
 		void *head = pos;
 		void *objp = kvmalloc_obj_start_addr(head);
 
 		kvfree_call_rcu(head, objp);
+#endif
 	}
 
 	llnode = llist_del_all(rcu_sheaves);
-	llist_for_each_entry_safe(sheaf, next, llnode, llnode)
-		call_rcu(&sheaf->rcu_head, rcu_free_sheaf);
+	llist_for_each_safe(pos, t, llnode) {
+		sheaf = __sheaf_from_llnode(pos);
+		call_rcu(__sheaf_rcu(sheaf), rcu_free_sheaf);
+	}
 }
 
 static void defer_free(struct kmem_cache *s, void *head)
 {
 	struct deferred_percpu_work *dpw;
+	void *__slub_single base;
 
 	guard(preempt)();
 
-	head = kasan_reset_tag(head);
+	base = kasan_reset_tag(head);
 
 	dpw = this_cpu_ptr(&deferred_percpu_work);
-	if (llist_add(head + s->offset, &dpw->objects))
+#ifdef __SAFE_C__
+	__unsafe {
+		if (llist_add(__unsafe_forge_single(struct llist_node *,
+				(unsigned long)base + s->offset), &dpw->objects))
+			irq_work_queue(&dpw->work);
+	}
+#else
+	if (llist_add(base + s->offset, &dpw->objects))
 		irq_work_queue(&dpw->work);
+#endif
 }
 
 void defer_kfree_rcu(struct kvfree_rcu_head *head)
@@ -6614,8 +7291,10 @@ void defer_kfree_rcu(struct kvfree_rcu_head *head)
 	guard(preempt)();
 
 	dpw = this_cpu_ptr(&deferred_percpu_work);
-	if (llist_add((struct llist_node *)head, &dpw->objects_by_rcu))
-		irq_work_queue(&dpw->work);
+	__unsafe {
+		if (llist_add((struct llist_node *)head, &dpw->objects_by_rcu))
+			irq_work_queue(&dpw->work);
+	}
 }
 
 /* Must be called before flush_rcu_sheaves_on_cache() */
@@ -6660,16 +7339,20 @@ void memcg_alloc_abort_single(struct kmem_cache *s, void *object)
 
 static __fastpath_inline
 void slab_free_bulk(struct kmem_cache *s, struct slab *slab, void *head,
-		    void *tail, void **p, int cnt, unsigned long addr)
+		    void *tail, void *__slub_single *__safec_bidi_indexable p,
+		    int cnt, unsigned long addr)
 {
+	void *__slub_single __safec_nullable h = head;
+	void *__slub_single __safec_nullable t = tail;
+
 	memcg_slab_free_hook(s, slab, p, cnt);
 	alloc_tagging_slab_free_hook(s, slab, p, cnt);
 	/*
 	 * With KASAN enabled slab_free_freelist_hook modifies the freelist
 	 * to remove objects, whose reuse must be delayed.
 	 */
-	if (likely(slab_free_freelist_hook(s, &head, &tail, &cnt))) {
-		__slab_free(s, slab, head, tail, cnt, addr);
+	if (likely(slab_free_freelist_hook(s, &h, &t, &cnt)) && h && t) {
+		__slab_free(s, slab, h, t, cnt, addr);
 		stat_add(s, FREE_SLOWPATH, cnt);
 	}
 }
@@ -6713,14 +7396,15 @@ void ___cache_free(struct kmem_cache *cache, void *x, unsigned long addr)
 
 static noinline void warn_free_bad_obj(struct kmem_cache *s, void *obj)
 {
-	struct kmem_cache *cachep;
-	struct slab *slab;
+	struct kmem_cache *__safec_nullable cachep;
+	struct slab *__slub_single __safec_nullable slab;
 
 	slab = virt_to_slab(obj);
-	if (WARN_ONCE(!slab,
-			"kmem_cache_free(%s, %p): object is not in a slab page\n",
-			s->name, obj))
+	if (unlikely(!slab)) {
+		WARN_ONCE(1, "kmem_cache_free(%s, %p): object is not in a slab page\n",
+			  s->name, obj);
 		return;
+	}
 
 	cachep = slab->slab_cache;
 
@@ -6743,7 +7427,7 @@ static noinline void warn_free_bad_obj(struct kmem_cache *s, void *obj)
  */
 void kmem_cache_free(struct kmem_cache *s, void *x)
 {
-	struct slab *slab;
+	struct slab *__slub_single __safec_nullable slab;
 
 	slab = virt_to_slab(x);
 
@@ -6759,6 +7443,9 @@ void kmem_cache_free(struct kmem_cache *s, void *x)
 			return;
 		}
 	}
+
+	if (unlikely(!slab))
+		return;
 
 	trace_kmem_cache_free(_RET_IP_, x, s);
 	slab_free(s, slab, x, _RET_IP_);
@@ -6797,7 +7484,7 @@ static inline size_t slab_ksize(struct slab *slab)
 static size_t __ksize(const void *object)
 {
 	struct page *page;
-	struct slab *slab;
+	struct slab *__slub_single __safec_nullable slab;
 
 	if (unlikely(object == ZERO_SIZE_PTR))
 		return 0;
@@ -6809,8 +7496,10 @@ static size_t __ksize(const void *object)
 
 	slab = page_slab(page);
 	/* Delete this after we're sure there are no users */
-	if (WARN_ON(!slab))
+	if (unlikely(!slab)) {
+		WARN_ON(1);
 		return page_size(page);
+	}
 
 #ifdef CONFIG_SLUB_DEBUG
 	skip_orig_size_check(slab->slab_cache, object);
@@ -6883,15 +7572,15 @@ static void free_large_kmalloc(struct page *page, void *object)
  */
 void kvfree_rcu_cb(struct rcu_head *head)
 {
-	void *obj;
+	void *__slub_single obj;
 
-	obj = kvmalloc_obj_start_addr(head);
+	__unsafe { obj = kvmalloc_obj_start_addr(head); }
 
 	if (is_vmalloc_addr(obj)) {
 		vfree(obj);
 	} else {
 		struct page *page = virt_to_page(obj);
-		struct slab *slab = page_slab(page);
+		struct slab *__slub_single __safec_nullable slab = page_slab(page);
 
 		if (slab)
 			slab_free(slab->slab_cache, slab, obj, _RET_IP_);
@@ -6906,23 +7595,26 @@ void kvfree_rcu_cb(struct rcu_head *head)
  *
  * If @object is NULL, no operation is performed.
  */
-void kfree(const void *object)
+void kfree(const void *__safec_nullable object)
 {
 	struct page *page;
-	struct slab *slab;
+	struct slab *__slub_single __safec_nullable slab;
 	struct kmem_cache *s;
-	void *x = (void *)object;
+	void *__slub_single x;
 
 	trace_kfree(_RET_IP_, object);
 
+	if (unlikely(!object))
+		return;
 	if (unlikely(ZERO_OR_NULL_PTR(object)))
 		return;
 
+	x = __slub_unconst_obj(object);
 	page = virt_to_page(object);
 	slab = page_slab(page);
 	if (!slab) {
 		/* kmalloc_nolock() doesn't support large kmalloc */
-		free_large_kmalloc(page, (void *)object);
+		free_large_kmalloc(page, x);
 		return;
 	}
 
@@ -6940,15 +7632,18 @@ EXPORT_SYMBOL(kfree);
  * will miss kmemleak/kfence book keeping and will cause false positives.
  * large_kmalloc is not supported either.
  */
-void kfree_nolock(const void *object)
+void kfree_nolock(const void *__safec_nullable object)
 {
-	struct slab *slab;
+	struct slab *__slub_single __safec_nullable slab;
 	struct kmem_cache *s;
-	void *x = (void *)object;
+	void *__slub_single x;
 
+	if (unlikely(!object))
+		return;
 	if (unlikely(ZERO_OR_NULL_PTR(object)))
 		return;
 
+	x = __slub_unconst_obj(object);
 	slab = virt_to_slab(object);
 	if (unlikely(!slab)) {
 		WARN_ONCE(1, "large_kmalloc is not supported by kfree_nolock()");
@@ -6999,14 +7694,17 @@ void kfree_nolock(const void *object)
 }
 EXPORT_SYMBOL_GPL(kfree_nolock);
 
-static __always_inline __realloc_size(2) void *
-__do_krealloc(const void *p, size_t new_size, unsigned long align, gfp_t flags, int nid, kmalloc_token_t token)
+static __always_inline __realloc_size(2) void *__safec_nullable
+__do_krealloc(const void *__safec_nullable p, size_t new_size,
+	      unsigned long align, gfp_t flags, int nid, kmalloc_token_t token)
 {
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 	size_t ks = 0;
 	int orig_size = 0;
-	struct kmem_cache *s = NULL;
+	struct kmem_cache *__safec_nullable s = NULL;
 
+	if (unlikely(!p))
+		goto alloc_new;
 	if (unlikely(ZERO_OR_NULL_PTR(p)))
 		goto alloc_new;
 
@@ -7018,7 +7716,7 @@ __do_krealloc(const void *p, size_t new_size, unsigned long align, gfp_t flags, 
 		ks = orig_size = kfence_ksize(p);
 	} else {
 		struct page *page = virt_to_page(p);
-		struct slab *slab = page_slab(page);
+		struct slab *__slub_single __safec_nullable slab = page_slab(page);
 
 		if (!slab) {
 			/* Big kmalloc object */
@@ -7026,9 +7724,11 @@ __do_krealloc(const void *p, size_t new_size, unsigned long align, gfp_t flags, 
 			WARN_ON(ks <= KMALLOC_MAX_CACHE_SIZE);
 			WARN_ON(p != page_address(page));
 		} else {
-			s = slab->slab_cache;
-			orig_size = get_orig_size(s, (void *)p);
-			ks = s->object_size;
+			struct kmem_cache *sc = slab->slab_cache;
+
+			s = sc;
+			orig_size = get_orig_size(sc, __slub_unconst_obj(p));
+			ks = sc->object_size;
 		}
 	}
 
@@ -7054,50 +7754,80 @@ __do_krealloc(const void *p, size_t new_size, unsigned long align, gfp_t flags, 
 	if (want_init_on_alloc(flags)) {
 		kasan_disable_current();
 		if (orig_size && orig_size < new_size)
-			memset(kasan_reset_tag(p) + orig_size, 0, new_size - orig_size);
+			__slub_memset_off(kasan_reset_tag(p), orig_size, 0,
+					  new_size - orig_size);
 		else
-			memset(kasan_reset_tag(p) + new_size, 0, ks - new_size);
+			__slub_memset_off(kasan_reset_tag(p), new_size, 0,
+					  ks - new_size);
 		kasan_enable_current();
 	}
 
 	/* Setup kmalloc redzone when needed */
 	if (s && slub_debug_orig_size(s)) {
-		set_orig_size(s, (void *)p, new_size);
-		if (s->flags & SLAB_RED_ZONE && new_size < ks)
+		set_orig_size(s, __slub_unconst_obj(p), new_size);
+		if (s->flags & SLAB_RED_ZONE && new_size < ks) {
+#ifdef __SAFE_C__
+			__unsafe {
+				void *__bidi_indexable dst = __unsafe_forge_bidi_indexable(
+					void *, (unsigned long)kasan_reset_tag(p) + new_size,
+					ks - new_size);
+
+				memset_no_sanitize_memory(dst, SLUB_RED_ACTIVE,
+							  ks - new_size);
+			}
+#else
 			memset_no_sanitize_memory(kasan_reset_tag(p) + new_size,
 						SLUB_RED_ACTIVE, ks - new_size);
+#endif
+		}
 	}
 
 	p = kasan_krealloc(p, new_size, flags);
-	return (void *)p;
+	if (unlikely(!p))
+		return NULL;
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, p, new_size); }
 
 alloc_new:
 	ret = __kmalloc_node_track_caller_noprof(PASS_KMALLOC_PARAMS(new_size, NULL, token), flags, nid, _RET_IP_);
-	if (ret && p) {
+	if (unlikely(!ret))
+		return NULL;
+	if (p) {
+		size_t copy_sz = min(new_size, (size_t)(orig_size ?: ks));
+
 		/* Disable KASAN checks as the object's redzone is accessed. */
 		kasan_disable_current();
-		memcpy(ret, kasan_reset_tag(p), min(new_size, (size_t)(orig_size ?: ks)));
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(void *, ret, copy_sz),
+			       __unsafe_forge_bidi_indexable(const void *,
+					kasan_reset_tag(p), copy_sz),
+			       copy_sz);
+		}
 		kasan_enable_current();
 	}
 
-	return ret;
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, new_size); }
 }
 
 void *krealloc_node_align_noprof(const void *p, DECL_TOKEN_PARAMS(new_size, token), unsigned long align,
 				 gfp_t flags, int nid)
 {
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 
 	if (unlikely(!new_size)) {
 		kfree(p);
-		return ZERO_SIZE_PTR;
+		__unsafe {
+			return __unsafe_forge_bidi_indexable(void *,
+				ZERO_SIZE_PTR, new_size);
+		}
 	}
 
 	ret = __do_krealloc(p, new_size, align, flags, nid, PASS_TOKEN_PARAM(token));
 	if (ret && kasan_reset_tag(p) != kasan_reset_tag(ret))
 		kfree(p);
 
-	return ret;
+	if (unlikely(!ret))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, new_size); }
 }
 EXPORT_SYMBOL(krealloc_node_align_noprof);
 
@@ -7129,7 +7859,7 @@ void *__kvmalloc_node_noprof(DECL_KMALLOC_PARAMS(size, b, token), unsigned long 
 			     gfp_t flags, int node)
 {
 	bool allow_block;
-	void *ret;
+	void *__slub_single __safec_nullable ret;
 	const struct slab_alloc_context ac = {
 		.caller_addr = _RET_IP_,
 		.orig_size = size,
@@ -7143,13 +7873,16 @@ void *__kvmalloc_node_noprof(DECL_KMALLOC_PARAMS(size, b, token), unsigned long 
 	ret = __do_kmalloc_node(PASS_BUCKET_PARAM(b),
 				kmalloc_gfp_adjust(flags, size),
 				node, PASS_TOKEN_PARAM(token), &ac);
-	if (ret || size <= PAGE_SIZE)
-		return ret;
+	if (ret) {
+		__unsafe { return __unsafe_forge_bidi_indexable(void *, ret, size); }
+	}
+	if (size <= PAGE_SIZE)
+		__unsafe { return NULL; }
 
 	/* Don't even allow crazy sizes */
 	if (unlikely(size > INT_MAX)) {
 		WARN_ON_ONCE(!(flags & __GFP_NOWARN));
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 	/*
@@ -7168,9 +7901,25 @@ void *__kvmalloc_node_noprof(DECL_KMALLOC_PARAMS(size, b, token), unsigned long 
 	 * about the resulting pointer, and cannot play
 	 * protection games.
 	 */
+#ifdef __SAFE_C__
+	{
+		void *__slub_single __safec_nullable vret;
+
+		__unsafe {
+			vret = __vmalloc_node_range_noprof(size, align, VMALLOC_START,
+					VMALLOC_END, flags, PAGE_KERNEL,
+					allow_block ? VM_ALLOW_HUGE_VMAP : 0,
+					node, __unsafe_forge_single(const void *, __builtin_return_address(0)));
+		}
+		if (unlikely(!vret))
+			__unsafe { return NULL; }
+		__unsafe { return __unsafe_forge_bidi_indexable(void *, vret, size); }
+	}
+#else
 	return __vmalloc_node_range_noprof(size, align, VMALLOC_START, VMALLOC_END,
 			flags, PAGE_KERNEL, allow_block ? VM_ALLOW_HUGE_VMAP:0,
 			node, __builtin_return_address(0));
+#endif
 }
 EXPORT_SYMBOL(__kvmalloc_node_noprof);
 
@@ -7184,8 +7933,10 @@ EXPORT_SYMBOL(__kvmalloc_node_noprof);
  *
  * Context: Either preemptible task context or not-NMI interrupt.
  */
-void kvfree(const void *addr)
+void kvfree(const void *__safec_nullable addr)
 {
+	if (!addr)
+		return;
 	if (is_vmalloc_addr(addr))
 		vfree(addr);
 	else
@@ -7221,7 +7972,14 @@ EXPORT_SYMBOL(kvfree_atomic);
 void kvfree_sensitive(const void *addr, size_t len)
 {
 	if (likely(!ZERO_OR_NULL_PTR(addr))) {
+#ifdef __SAFE_C__
+		__unsafe {
+			memzero_explicit(__unsafe_forge_bidi_indexable(void *,
+					(unsigned long)addr, len), len);
+		}
+#else
 		memzero_explicit((void *)addr, len);
+#endif
 		kvfree(addr);
 	}
 }
@@ -7230,34 +7988,47 @@ EXPORT_SYMBOL(kvfree_sensitive);
 void *kvrealloc_node_align_noprof(const void *p, DECL_TOKEN_PARAMS(size, token), unsigned long align,
 				  gfp_t flags, int nid)
 {
-	void *n;
+	void *__slub_single __safec_nullable n;
 
-	if (is_vmalloc_addr(p))
-		return vrealloc_node_align_noprof(p, size, align, flags, nid);
+	if (is_vmalloc_addr(p)) {
+		n = vrealloc_node_align_noprof(p, size, align, flags, nid);
+		if (unlikely(!n))
+			__unsafe { return NULL; }
+		__unsafe { return __unsafe_forge_bidi_indexable(void *, n, size); }
+	}
 
 	n = krealloc_node_align_noprof(p, PASS_TOKEN_PARAMS(size, token), align, kmalloc_gfp_adjust(flags, size), nid);
 	if (!n) {
 		/* We failed to krealloc(), fall back to kvmalloc(). */
 		n = __kvmalloc_node_noprof(PASS_KMALLOC_PARAMS(size, NULL, token), align, flags, nid);
 		if (!n)
-			return NULL;
+			__unsafe { return NULL; }
 
 		if (p) {
+			size_t copy_sz = min(size, ksize(p));
+
 			/* We already know that `p` is not a vmalloc address. */
 			kasan_disable_current();
-			memcpy(n, kasan_reset_tag(p), min(size, ksize(p)));
+			__unsafe {
+				memcpy(__unsafe_forge_bidi_indexable(void *, n, copy_sz),
+				       __unsafe_forge_bidi_indexable(const void *,
+						kasan_reset_tag(p), copy_sz),
+				       copy_sz);
+			}
 			kasan_enable_current();
 
 			kfree(p);
 		}
 	}
 
-	return n;
+	if (unlikely(!n))
+		__unsafe { return NULL; }
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, n, size); }
 }
 EXPORT_SYMBOL(kvrealloc_node_align_noprof);
 
 struct detached_freelist {
-	struct slab *slab;
+	struct slab *__safec_nullable slab;
 	void *tail;
 	void *freelist;
 	int cnt;
@@ -7277,13 +8048,14 @@ struct detached_freelist {
  * to performance reasons.
  */
 static inline
-int build_detached_freelist(struct kmem_cache *s, size_t size,
-			    void **p, struct detached_freelist *df)
+int build_detached_freelist(struct kmem_cache *__safec_nullable s, size_t size,
+			    void *__slub_single *__safec_bidi_indexable p,
+			    struct detached_freelist *df)
 {
 	int lookahead = 3;
-	void *object;
+	void *__slub_single object;
 	struct page *page;
-	struct slab *slab;
+	struct slab *__slub_single __safec_nullable slab;
 	size_t same;
 
 	object = p[--size];
@@ -7341,7 +8113,9 @@ int build_detached_freelist(struct kmem_cache *s, size_t size,
  * Internal bulk free of objects that were not initialised by the post alloc
  * hooks and thus should not be processed by the free hooks
  */
-static void __kmem_cache_free_bulk(struct kmem_cache *s, size_t size, void **p)
+static void __kmem_cache_free_bulk(struct kmem_cache *__safec_nullable s,
+				   size_t size,
+				   void *__slub_single *__safec_bidi_indexable p)
 {
 	if (!size)
 		return;
@@ -7362,60 +8136,67 @@ static void __kmem_cache_free_bulk(struct kmem_cache *s, size_t size, void **p)
 }
 
 /* Note that interrupts must be enabled when calling this function. */
-void kmem_cache_free_bulk(struct kmem_cache *s, size_t size, void **p)
+void kmem_cache_free_bulk(struct kmem_cache *__safec_nullable s, size_t size, void **p)
 {
+	void *__slub_single *__safec_bidi_indexable arr;
+
 	if (!size)
 		return;
+
+	arr = __slub_obj_array(p, size);
 
 	/*
 	 * freeing to sheaves is so incompatible with the detached freelist so
 	 * once we go that way, we have to do everything differently
 	 */
 	if (s && cache_has_sheaves(s)) {
-		free_to_pcs_bulk(s, size, p);
+		free_to_pcs_bulk(s, size, arr);
 		return;
 	}
 
 	do {
 		struct detached_freelist df;
 
-		size = build_detached_freelist(s, size, p, &df);
+		size = build_detached_freelist(s, size, arr, &df);
 		if (!df.slab)
 			continue;
 
-		slab_free_bulk(df.s, df.slab, df.freelist, df.tail, &p[size],
+		slab_free_bulk(df.s, df.slab, df.freelist, df.tail, &arr[size],
 			       df.cnt, _RET_IP_);
 	} while (likely(size));
 }
 EXPORT_SYMBOL(kmem_cache_free_bulk);
 
 static unsigned int
-__refill_objects_node(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int min,
-		      unsigned int max, struct kmem_cache_node *n,
-		      bool allow_spin)
+__refill_objects_node(struct kmem_cache *s, void *__slub_single *__safec_bidi_indexable p,
+		      gfp_t gfp, unsigned int min, unsigned int max,
+		      struct kmem_cache_node *__safec_nullable n, bool allow_spin)
 {
 	struct partial_bulk_context pc;
 	struct slab *slab, *slab2;
 	unsigned int refilled = 0;
 	unsigned long flags;
-	void *object;
+	void *__slub_single __safec_nullable object;
 
 	pc.flags = gfp;
 	pc.min_objects = min;
 	pc.max_objects = max;
 
+	if (!n)
+		return 0;
+
 	if (!get_partial_node_bulk(s, n, &pc, allow_spin))
 		return 0;
 
-	list_for_each_entry_safe(slab, slab2, &pc.slabs, slab_list) {
+	__slub_for_each_slab_safe(slab, slab2, &pc.slabs) {
 
 		unsigned int count;
 
-		list_del(&slab->slab_list);
+		list_del(__slab_list(slab));
 
 		object = get_freelist_nofreeze(s, slab, &count);
 
-		while (count && refilled < max) {
+		while (count && object && refilled < max) {
 			p[refilled] = object;
 			object = get_freepointer(s, object);
 			maybe_wipe_obj_freeptr(s, p[refilled]);
@@ -7431,17 +8212,21 @@ __refill_objects_node(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int mi
 		 * Otherwise we must find the tail object.
 		 */
 		if (unlikely(count)) {
-			void *head = object;
-			void *tail;
+			if (object) {
+				void *__slub_single head = object;
+				void *__slub_single cur = head;
+				void *__slub_single tail = head;
+				void *__slub_single __safec_nullable next_obj;
 
-			if (__slab_try_return_freelist(s, n, slab, head, count))
-				break;
+				if (__slab_try_return_freelist(s, n, slab, head, count))
+					break;
 
-			do {
-				tail = object;
-				object = get_freepointer(s, object);
-			} while (object);
-			__slab_free(s, slab, head, tail, count, _RET_IP_);
+				while ((next_obj = get_freepointer(s, cur))) {
+					tail = next_obj;
+					cur = next_obj;
+				}
+				__slab_free(s, slab, head, tail, count, _RET_IP_);
+			}
 		}
 
 		if (refilled >= max)
@@ -7451,7 +8236,7 @@ __refill_objects_node(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int mi
 	if (unlikely(!list_empty(&pc.slabs))) {
 		spin_lock_irqsave(&n->list_lock, flags);
 
-		list_for_each_entry(slab, &pc.slabs, slab_list)
+		__slub_for_each_slab(slab, &pc.slabs)
 			set_node_partial_state(n, slab);
 
 		list_splice_tail(&pc.slabs, &n->partial);
@@ -7464,8 +8249,8 @@ __refill_objects_node(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int mi
 
 #ifdef CONFIG_NUMA
 static unsigned int
-__refill_objects_any(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int min,
-		     unsigned int max)
+__refill_objects_any(struct kmem_cache *s, void *__slub_single *__safec_bidi_indexable p,
+		     gfp_t gfp, unsigned int min, unsigned int max)
 {
 	struct zonelist *zonelist;
 	struct zoneref *z;
@@ -7515,20 +8300,20 @@ __refill_objects_any(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int min
 }
 #else
 static inline unsigned int
-__refill_objects_any(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int min,
-		     unsigned int max)
+__refill_objects_any(struct kmem_cache *s, void *__slub_single *__safec_bidi_indexable p,
+		     gfp_t gfp, unsigned int min, unsigned int max)
 {
 	return 0;
 }
 #endif
 
 static unsigned int
-refill_objects(struct kmem_cache *s, void **p, gfp_t gfp, unsigned int min,
-	       unsigned int max)
+refill_objects(struct kmem_cache *s, void *__slub_single *__safec_bidi_indexable p,
+	       gfp_t gfp, unsigned int min, unsigned int max)
 {
 	int local_node = numa_mem_id();
 	unsigned int refilled;
-	struct slab *slab;
+	struct slab *__safec_nullable slab;
 
 	refilled = __refill_objects_node(s, p, gfp, min, max,
 					 get_node(s, local_node),
@@ -7560,7 +8345,7 @@ out:
 }
 
 static bool __kmem_cache_alloc_bulk(struct kmem_cache *s, gfp_t flags,
-		size_t size, void **p)
+		size_t size, void *__slub_single *__safec_bidi_indexable p)
 {
 	int i;
 
@@ -7571,11 +8356,13 @@ static bool __kmem_cache_alloc_bulk(struct kmem_cache *s, gfp_t flags,
 			.alloc_flags = SLAB_ALLOC_DEFAULT,
 		};
 		for (i = 0; i < size; i++) {
+			void *__slub_single __safec_nullable obj =
+				___slab_alloc(s, flags, NUMA_NO_NODE, &ac);
 
-			p[i] = ___slab_alloc(s, flags, NUMA_NO_NODE, &ac);
-			if (unlikely(!p[i]))
+			if (unlikely(!obj))
 				goto error;
 
+			p[i] = obj;
 			maybe_wipe_obj_freeptr(s, p[i]);
 		}
 	} else {
@@ -7613,7 +8400,9 @@ bool kmem_cache_alloc_bulk_noprof(struct kmem_cache *s, gfp_t flags,
 		size_t size, void **p)
 {
 	unsigned int i = 0;
-	void *kfence_obj;
+	void *__slub_single __safec_nullable kfence_obj;
+	void *__slub_single *__safec_bidi_indexable arr;
+	struct kmem_cache *__safec_nullable pre;
 	const struct slab_alloc_context ac = {
 		.orig_size = s->object_size,
 		.alloc_flags = SLAB_ALLOC_DEFAULT,
@@ -7622,9 +8411,12 @@ bool kmem_cache_alloc_bulk_noprof(struct kmem_cache *s, gfp_t flags,
 	if (!size)
 		return false;
 
-	s = slab_pre_alloc_hook(s, flags);
-	if (unlikely(!s))
+	arr = __slub_obj_array(p, size);
+
+	pre = slab_pre_alloc_hook(s, flags);
+	if (unlikely(!pre))
 		return false;
+	s = pre;
 
 	/*
 	 * to make things simpler, only assume at most once kfence allocated
@@ -7634,22 +8426,22 @@ bool kmem_cache_alloc_bulk_noprof(struct kmem_cache *s, gfp_t flags,
 
 	if (unlikely(kfence_obj)) {
 		if (unlikely(size == 1)) {
-			p[0] = kfence_obj;
+			arr[0] = kfence_obj;
 			goto out;
 		}
 		size--;
 	}
 
-	i = alloc_from_pcs_bulk(s, size, p);
+	i = alloc_from_pcs_bulk(s, size, arr);
 	if (i < size) {
 		/*
 		 * If we ran out of memory, don't bother with freeing back to
 		 * the percpu sheaves, we have bigger problems.
 		 */
 		if (unlikely(!__kmem_cache_alloc_bulk(s, flags, size - i,
-				p + i))) {
+				arr + i))) {
 			if (i > 0)
-				__kmem_cache_free_bulk(s, i, p);
+				__kmem_cache_free_bulk(s, i, arr);
 			if (kfence_obj)
 				__kfence_free(kfence_obj);
 			return false;
@@ -7660,15 +8452,16 @@ bool kmem_cache_alloc_bulk_noprof(struct kmem_cache *s, gfp_t flags,
 		int idx = get_random_u32_below(size + 1);
 
 		if (idx != size)
-			p[size] = p[idx];
-		p[idx] = kfence_obj;
+			arr[size] = arr[idx];
+		arr[idx] = kfence_obj;
 
 		size++;
 	}
 
 out:
 	/* memcg and kmem_cache debug support and memory initialization */
-	return likely(slab_post_alloc_hook(s, flags, size, p, &ac));
+	return likely(slab_post_alloc_hook(s, flags, size,
+					   __slub_nullable_ptr_arr(arr), &ac));
 }
 EXPORT_SYMBOL(kmem_cache_alloc_bulk_noprof);
 
@@ -7835,6 +8628,7 @@ static inline int alloc_kmem_cache_stats(struct kmem_cache *s)
 
 static int init_percpu_sheaves(struct kmem_cache *s)
 {
+	__unsafe
 	static struct slab_sheaf bootstrap_sheaf = {};
 	int cpu;
 
@@ -7843,7 +8637,7 @@ static int init_percpu_sheaves(struct kmem_cache *s)
 
 		pcs = per_cpu_ptr(s->cpu_sheaves, cpu);
 
-		local_trylock_init(&pcs->lock);
+		__unsafe { local_trylock_init(&pcs->lock); }
 
 		/*
 		 * Bootstrap sheaf has zero size so fast-path allocation fails.
@@ -7863,19 +8657,23 @@ static int init_percpu_sheaves(struct kmem_cache *s)
 		 * For kmalloc caches it's used temporarily during the initial
 		 * bootstrap.
 		 */
-		if (!s->sheaf_capacity)
+		if (!s->sheaf_capacity) {
 			pcs->main = &bootstrap_sheaf;
-		else
-			pcs->main = alloc_empty_sheaf(s, GFP_KERNEL, SLAB_ALLOC_DEFAULT);
+		} else {
+			struct slab_sheaf *__safec_nullable s_main;
 
-		if (!pcs->main)
-			return -ENOMEM;
+			s_main = alloc_empty_sheaf(s, GFP_KERNEL,
+						   SLAB_ALLOC_DEFAULT);
+			if (!s_main)
+				return -ENOMEM;
+			pcs->main = s_main;
+		}
 	}
 
 	return 0;
 }
 
-static struct kmem_cache *kmem_cache_node;
+static struct kmem_cache *__safec_nullable kmem_cache_node;
 
 /*
  * No kmalloc_node yet so do it by hand. We know that this is the first
@@ -7888,36 +8686,50 @@ static struct kmem_cache *kmem_cache_node;
  */
 static void early_kmem_cache_node_alloc(int node)
 {
+	struct kmem_cache *kcn = kmem_cache_node;
+	struct slab *__safec_nullable slab_alloc;
 	struct slab *slab;
+	void *__slub_single __safec_nullable n_raw;
+	void *__slub_single n_obj;
 	struct kmem_cache_node *n;
 	struct slab_obj_iter iter;
 
-	BUG_ON(kmem_cache_node->size < sizeof(struct kmem_cache_node));
+	if (unlikely(!kcn))
+		BUG();
 
-	slab = new_slab(kmem_cache_node, GFP_NOWAIT, SLAB_ALLOC_DEFAULT, node);
+	BUG_ON(kcn->size < sizeof(struct kmem_cache_node));
 
-	BUG_ON(!slab);
+	slab_alloc = new_slab(kcn, GFP_NOWAIT, SLAB_ALLOC_DEFAULT, node);
+
+	BUG_ON(!slab_alloc);
+	slab = slab_alloc;
 	if (slab_nid(slab) != node) {
 		pr_err("SLUB: Unable to allocate memory from node %d\n", node);
 		pr_err("SLUB: Allocating a useless per node structure in order to be able to continue\n");
 	}
 
-	init_slab_obj_iter(kmem_cache_node, slab, &iter, true);
+	init_slab_obj_iter(kcn, slab, &iter, true);
 
-	n = next_slab_obj(kmem_cache_node, &iter);
-	BUG_ON(!n);
-	set_freepointer(kmem_cache_node, n, NULL);
+	n_raw = next_slab_obj(kcn, &iter);
+	BUG_ON(!n_raw);
+	n_obj = n_raw;
+	set_freepointer(kcn, n_obj, NULL);
 
-	slab->inuse = 1;
-	build_slab_freelist(kmem_cache_node, slab, &iter);
+	__slab_set_inuse(slab, 1);
+	build_slab_freelist(kcn, slab, &iter);
 
 #ifdef CONFIG_SLUB_DEBUG
-	init_object(kmem_cache_node, n, SLUB_RED_ACTIVE);
+	init_object(kcn, n_obj, SLUB_RED_ACTIVE);
 #endif
-	n = kasan_slab_alloc(kmem_cache_node, n, GFP_KERNEL, false);
-	kmem_cache_node->per_node[node].node = n;
+	n_obj = kasan_slab_alloc(kcn, n_obj, GFP_KERNEL, false);
+#ifdef __SAFE_C__
+	__unsafe { n = (struct kmem_cache_node *)n_obj; }
+#else
+	n = n_obj;
+#endif
+	kcn->per_node[node].node = n;
 	init_kmem_cache_node(n);
-	inc_slabs_node(kmem_cache_node, node, slab->objects);
+	inc_slabs_node(kcn, node, __slab_objects(slab));
 
 	/*
 	 * No locks need to be taken here as it has just been
@@ -7930,9 +8742,10 @@ static void free_kmem_cache_nodes(struct kmem_cache *s)
 {
 	int node;
 	struct kmem_cache_node *n;
+	struct kmem_cache *kcn = kmem_cache_node;
 
 	for_each_node(node) {
-		struct node_barn *barn = get_barn_node(s, node);
+		struct node_barn *__safec_nullable barn = get_barn_node(s, node);
 
 		if (!barn)
 			continue;
@@ -7944,8 +8757,14 @@ static void free_kmem_cache_nodes(struct kmem_cache *s)
 	}
 
 	for_each_kmem_cache_node(s, node, n) {
-		s->per_node[node].node = NULL;
-		kmem_cache_free(kmem_cache_node, n);
+		__slub_clear_per_node_node(s, node);
+		if (unlikely(!kcn))
+			BUG();
+#ifdef __SAFE_C__
+		__unsafe { kmem_cache_free(kcn, (void *)n); }
+#else
+		kmem_cache_free(kcn, n);
+#endif
 	}
 }
 
@@ -7964,15 +8783,26 @@ static int init_kmem_cache_nodes(struct kmem_cache *s)
 	int node;
 
 	for_each_node_mask(node, slab_nodes) {
-		struct kmem_cache_node *n;
+		struct kmem_cache *kcn;
+		struct kmem_cache_node *__slub_single n;
 
 		if (slab_state == DOWN) {
 			early_kmem_cache_node_alloc(node);
 			continue;
 		}
 
-		n = kmem_cache_alloc_node(kmem_cache_node,
-						GFP_KERNEL, node);
+		kcn = kmem_cache_node;
+		if (!kcn)
+			return 0;
+
+#ifdef __SAFE_C__
+		__unsafe {
+			n = (struct kmem_cache_node *)kmem_cache_alloc_node(
+				kcn, GFP_KERNEL, node);
+		}
+#else
+		n = kmem_cache_alloc_node(kcn, GFP_KERNEL, node);
+#endif
 		if (!n)
 			return 0;
 
@@ -8033,9 +8863,9 @@ static unsigned int calculate_sheaf_capacity(struct kmem_cache *s,
 		capacity = 60;
 
 	/* Increment capacity to make sheaf exactly a kmalloc size bucket */
-	size = struct_size_t(struct slab_sheaf, objects, capacity);
+	size = __sheaf_size_bytes(capacity);
 	size = kmalloc_size_roundup(size);
-	capacity = (size - struct_size_t(struct slab_sheaf, objects, 0)) / sizeof(void *);
+	capacity = (size - __sheaf_size_bytes(0)) / sizeof(void *);
 
 	/*
 	 * Respect an explicit request for capacity that's typically motivated by
@@ -8244,17 +9074,17 @@ static void free_partial(struct kmem_cache *s, struct kmem_cache_node *n)
 
 	BUG_ON(irqs_disabled());
 	spin_lock_irq(&n->list_lock);
-	list_for_each_entry_safe(slab, h, &n->partial, slab_list) {
-		if (!slab->inuse) {
+	__slub_for_each_slab_safe(slab, h, &n->partial) {
+		if (!__slab_inuse(slab)) {
 			remove_partial(n, slab);
-			list_add(&slab->slab_list, &discard);
+			list_add(__slab_list(slab), &discard);
 		} else {
 			list_slab_objects(s, slab);
 		}
 	}
 	spin_unlock_irq(&n->list_lock);
 
-	list_for_each_entry_safe(slab, h, &discard, slab_list)
+	__slub_for_each_slab_safe(slab, h, &discard)
 		discard_slab(s, slab);
 }
 
@@ -8302,13 +9132,14 @@ int __kmem_cache_shutdown(struct kmem_cache *s)
 #ifdef CONFIG_PRINTK
 void __kmem_obj_info(struct kmem_obj_info *kpp, void *object, struct slab *slab)
 {
-	void *base;
+	void *__slub_single base;
 	int __maybe_unused i;
 	unsigned int objnr;
-	void *objp;
-	void *objp0;
+	void *__slub_single objp;
+	void *__slub_single objp0;
 	struct kmem_cache *s = slab->slab_cache;
 	struct track __maybe_unused *trackp;
+	bool bad_objp;
 
 	kpp->kp_ptr = object;
 	kpp->kp_slab = slab;
@@ -8321,11 +9152,22 @@ void __kmem_obj_info(struct kmem_obj_info *kpp, void *object, struct slab *slab)
 	objp = objp0;
 #endif
 	objnr = obj_to_index(s, slab, objp);
-	kpp->kp_data_offset = (unsigned long)((char *)objp0 - (char *)objp);
-	objp = base + s->size * objnr;
+	__unsafe {
+		kpp->kp_data_offset = (unsigned long)((char *)objp0 - (char *)objp);
+	}
+	objp = __slub_void_add(base, s->size * objnr);
 	kpp->kp_objp = objp;
-	if (WARN_ON_ONCE(objp < base || objp >= base + slab->objects * s->size
-			 || (objp - base) % s->size) ||
+#ifdef __SAFE_C__
+	__unsafe {
+		bad_objp = objp < base ||
+			   objp >= __slub_void_add(base, __slab_objects(slab) * s->size) ||
+			   ((unsigned long)objp - (unsigned long)base) % s->size;
+	}
+#else
+	bad_objp = objp < base || objp >= base + __slab_objects(slab) * s->size ||
+		   (objp - base) % s->size;
+#endif
+	if (WARN_ON_ONCE(bad_objp) ||
 	    !(s->flags & SLAB_STORE_USER))
 		return;
 #ifdef CONFIG_SLUB_DEBUG
@@ -8521,8 +9363,9 @@ static int __kmem_cache_do_shrink(struct kmem_cache *s)
 		 * Note that concurrent frees may occur while we hold the
 		 * list_lock. slab->inuse here is the upper limit.
 		 */
-		list_for_each_entry_safe(slab, t, &n->partial, slab_list) {
-			int free = slab->objects - slab->inuse;
+		__slub_for_each_slab_safe(slab, t, &n->partial) {
+			unsigned int objs = __slab_objects(slab);
+			int free = objs - __slab_inuse(slab);
 
 			/* Do not reread slab->inuse */
 			barrier();
@@ -8530,12 +9373,12 @@ static int __kmem_cache_do_shrink(struct kmem_cache *s)
 			/* We do not keep full slabs on the list */
 			BUG_ON(free <= 0);
 
-			if (free == slab->objects) {
-				list_move(&slab->slab_list, &discard);
+			if (free == objs) {
+				list_move(__slab_list(slab), &discard);
 				clear_node_partial_state(n, slab);
-				dec_slabs_node(s, node, slab->objects);
+				dec_slabs_node(s, node, objs);
 			} else if (free <= SHRINK_PROMOTE_MAX)
-				list_move(&slab->slab_list, promote + free - 1);
+				list_move(__slab_list(slab), promote + free - 1);
 		}
 
 		/*
@@ -8548,7 +9391,7 @@ static int __kmem_cache_do_shrink(struct kmem_cache *s)
 		spin_unlock_irqrestore(&n->list_lock, flags);
 
 		/* Release empty slabs */
-		list_for_each_entry_safe(slab, t, &discard, slab_list)
+		__slub_for_each_slab_safe(slab, t, &discard)
 			free_slab(s, slab);
 
 		if (node_nr_slabs(n))
@@ -8580,7 +9423,7 @@ static int slab_mem_going_offline_callback(void)
 
 static int slab_mem_going_online_callback(int nid)
 {
-	struct kmem_cache_node *n;
+	struct kmem_cache_node *__slub_single n;
 	struct kmem_cache *s;
 	int ret = 0;
 
@@ -8615,7 +9458,21 @@ static int slab_mem_going_online_callback(int nid)
 		 *      since memory is not yet available from the node that
 		 *      is brought up.
 		 */
-		n = kmem_cache_alloc(kmem_cache_node, GFP_KERNEL);
+		struct kmem_cache *kcn = kmem_cache_node;
+
+		if (unlikely(!kcn)) {
+			kfree(barn);
+			ret = -ENOMEM;
+			goto out;
+		}
+#ifdef __SAFE_C__
+		__unsafe {
+			n = (struct kmem_cache_node *)kmem_cache_alloc(
+				kcn, GFP_KERNEL);
+		}
+#else
+		n = kmem_cache_alloc(kcn, GFP_KERNEL);
+#endif
 		if (!n) {
 			kfree(barn);
 			ret = -ENOMEM;
@@ -8644,7 +9501,13 @@ out:
 static int slab_memory_callback(struct notifier_block *self,
 				unsigned long action, void *arg)
 {
+#ifdef __SAFE_C__
+	struct node_notify *__slub_single nn;
+
+	__unsafe { nn = (struct node_notify *)arg; }
+#else
 	struct node_notify *nn = arg;
+#endif
 	int nid = nn->nid;
 	int ret = 0;
 
@@ -8675,20 +9538,46 @@ static int slab_memory_callback(struct notifier_block *self,
 
 static struct kmem_cache * __init bootstrap(struct kmem_cache *static_cache)
 {
+	struct kmem_cache *kc = kmem_cache;
 	int node;
-	struct kmem_cache *s = kmem_cache_zalloc(kmem_cache, GFP_NOWAIT);
+	struct kmem_cache *__slub_single __safec_nullable s_alloc;
+	struct kmem_cache *__slub_single s;
 	struct kmem_cache_node *n;
 
-	memcpy(s, static_cache, kmem_cache->object_size);
+	if (unlikely(!kc))
+		BUG();
+#ifdef __SAFE_C__
+	__unsafe {
+		s_alloc = (struct kmem_cache *)kmem_cache_zalloc(kc, GFP_NOWAIT);
+	}
+#else
+	s_alloc = kmem_cache_zalloc(kc, GFP_NOWAIT);
+#endif
+	if (unlikely(!s_alloc))
+		BUG();
+	s = s_alloc;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t obj_size = kc->object_size;
+
+		memcpy(__unsafe_forge_bidi_indexable(void *, s, obj_size),
+		       __unsafe_forge_bidi_indexable(const void *, static_cache,
+						     obj_size),
+		       obj_size);
+	}
+#else
+	memcpy(s, static_cache, kc->object_size);
+#endif
 
 	for_each_kmem_cache_node(s, node, n) {
 		struct slab *p;
 
-		list_for_each_entry(p, &n->partial, slab_list)
+		__slub_for_each_slab(p, &n->partial)
 			p->slab_cache = s;
 
 #ifdef CONFIG_SLUB_DEBUG
-		list_for_each_entry(p, &n->full, slab_list)
+		__slub_for_each_slab(p, &n->full)
 			p->slab_cache = s;
 #endif
 	}
@@ -8732,16 +9621,18 @@ static void __init bootstrap_cache_sheaves(struct kmem_cache *s)
 
 	for_each_possible_cpu(cpu) {
 		struct slub_percpu_sheaves *pcs;
+		struct slab_sheaf *__safec_nullable s_main;
 
 		pcs = per_cpu_ptr(s->cpu_sheaves, cpu);
 
-		pcs->main = __alloc_empty_sheaf(s, GFP_KERNEL,
-				SLAB_ALLOC_DEFAULT, capacity);
+		s_main = __alloc_empty_sheaf(s, GFP_KERNEL,
+					     SLAB_ALLOC_DEFAULT, capacity);
 
-		if (!pcs->main) {
+		if (!s_main) {
 			failed = true;
 			break;
 		}
+		pcs->main = s_main;
 	}
 
 out:
@@ -8761,7 +9652,7 @@ static void __init bootstrap_kmalloc_sheaves(void)
 
 	for (type = KMALLOC_NORMAL; type < NR_KMALLOC_TYPES; type++) {
 		for (int idx = 0; idx < KMALLOC_SHIFT_HIGH + 1; idx++) {
-			struct kmem_cache *s = kmalloc_caches[type][idx];
+			struct kmem_cache *__safec_nullable s = kmalloc_caches[type][idx];
 
 			/* Do not bootstrap twice when caches are aliased */
 			if (s && !cache_has_sheaves(s))
@@ -8772,8 +9663,11 @@ static void __init bootstrap_kmalloc_sheaves(void)
 
 void __init kmem_cache_init(void)
 {
+	__unsafe
 	static __initdata struct kmem_cache boot_kmem_cache,
 		boot_kmem_cache_node;
+	struct kmem_cache *boot_kc = &boot_kmem_cache;
+	struct kmem_cache *boot_kcn = &boot_kmem_cache_node;
 	int node;
 
 	slab_obj_ext_has_codetag_init();
@@ -8784,8 +9678,8 @@ void __init kmem_cache_init(void)
 	/* Inform pointer hashing choice about slub debugging state. */
 	hash_pointers_finalize(__slub_debug_enabled());
 
-	kmem_cache_node = &boot_kmem_cache_node;
-	kmem_cache = &boot_kmem_cache;
+	kmem_cache_node = boot_kcn;
+	kmem_cache = boot_kc;
 
 	/*
 	 * Initialize the nodemask for which we will allocate per node
@@ -8797,7 +9691,7 @@ void __init kmem_cache_init(void)
 	for_each_online_node(node)
 		node_set(node, slab_barn_nodes);
 
-	create_boot_cache(kmem_cache_node, "kmem_cache_node",
+	create_boot_cache(boot_kcn, "kmem_cache_node",
 			sizeof(struct kmem_cache_node),
 			SLAB_HWCACHE_ALIGN | SLAB_NO_SHEAVES | SLAB_NO_OBJ_EXT,
 			0, 0);
@@ -8807,14 +9701,14 @@ void __init kmem_cache_init(void)
 	/* Able to allocate the per node structures */
 	slab_state = PARTIAL;
 
-	create_boot_cache(kmem_cache, "kmem_cache",
+	create_boot_cache(boot_kc, "kmem_cache",
 			offsetof(struct kmem_cache, per_node) +
 				nr_node_ids * sizeof(struct kmem_cache_per_node_ptrs),
 			SLAB_HWCACHE_ALIGN | SLAB_NO_SHEAVES | SLAB_NO_OBJ_EXT,
 			0, 0);
 
-	kmem_cache = bootstrap(&boot_kmem_cache);
-	kmem_cache_node = bootstrap(&boot_kmem_cache_node);
+	kmem_cache = bootstrap(boot_kc);
+	kmem_cache_node = bootstrap(boot_kcn);
 
 	/* Now we can use the kmem_cache to allocate kmalloc slabs */
 	setup_kmalloc_cache_index_table();
@@ -8893,10 +9787,15 @@ int do_kmem_cache_create(struct kmem_cache *s, const char *name,
 	s->min_partial = min_t(unsigned long, MAX_PARTIAL, ilog2(s->size) / 2);
 	s->min_partial = max_t(unsigned long, MIN_PARTIAL, s->min_partial);
 
-	s->cpu_sheaves = alloc_percpu(struct slub_percpu_sheaves);
-	if (!s->cpu_sheaves) {
-		err = -ENOMEM;
-		goto out;
+	{
+		struct slub_percpu_sheaves __percpu *__safec_nullable sheaves;
+
+		sheaves = alloc_percpu(struct slub_percpu_sheaves);
+		if (!sheaves) {
+			err = -ENOMEM;
+			goto out;
+		}
+		s->cpu_sheaves = sheaves;
 	}
 
 #ifdef CONFIG_NUMA

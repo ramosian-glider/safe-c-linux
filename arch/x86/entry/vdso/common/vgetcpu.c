@@ -17,5 +17,13 @@ __vdso_getcpu(unsigned *cpu, unsigned *node, void *unused)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+long getcpu(unsigned *cpu, unsigned *node, void *tcache);
+long getcpu(unsigned *cpu, unsigned *node, void *tcache)
+{
+	return __vdso_getcpu(cpu, node, tcache);
+}
+#else
 long getcpu(unsigned *cpu, unsigned *node, void *tcache)
 	__attribute__((weak, alias("__vdso_getcpu")));
+#endif

@@ -68,7 +68,7 @@ static inline bool tk_is_aux(const struct timekeeper *tk)
 {
 	return tk->id >= TIMEKEEPER_AUX_FIRST && tk->id <= TIMEKEEPER_AUX_LAST;
 }
-static inline struct tk_data *aux_get_tk_data(clockid_t id);
+static inline struct tk_data *__safec_nullable aux_get_tk_data(clockid_t id);
 #else
 static inline bool tk_get_aux_ts64(unsigned int tkid, struct timespec64 *ts)
 {
@@ -79,10 +79,17 @@ static inline bool tk_is_aux(const struct timekeeper *tk)
 {
 	return false;
 }
+#ifdef __SAFE_C__
+static inline struct tk_data *__safec_nullable aux_get_tk_data(clockid_t id)
+{
+	return 0;
+}
+#else
 static inline struct tk_data *aux_get_tk_data(clockid_t id)
 {
 	return NULL;
 }
+#endif
 #endif
 
 static inline void tk_update_aux_offs(struct timekeeper *tk, ktime_t offs)
@@ -299,6 +306,9 @@ static __always_inline u64 tk_clock_read(const struct tk_read_base *tkr)
 {
 	struct clocksource *clock = READ_ONCE(tkr->clock);
 
+	if (!clock)
+		return 0;
+
 	if (static_branch_likely(&clocksource_read_inlined))
 		return arch_inlined_clocksource_read(clock);
 
@@ -318,6 +328,9 @@ static inline void clocksource_enable_inline_read(void)
 static __always_inline u64 tk_clock_read(const struct tk_read_base *tkr)
 {
 	struct clocksource *clock = READ_ONCE(tkr->clock);
+
+	if (!clock)
+		return 0;
 
 	return clock->read(clock);
 }
@@ -456,14 +469,18 @@ static noinline u64 delta_to_ns_safe(const struct tk_read_base *tkr, u64 delta)
 
 static __always_inline u64 timekeeping_cycles_to_ns(const struct tk_read_base *tkr, u64 cycles)
 {
+	const struct clocksource *clock = tkr->clock;
 	/* Calculate the delta since the last update_wall_time() */
 	u64 mask = tkr->mask, delta = (cycles - tkr->cycle_last) & mask;
+
+	if (!clock)
+		return tkr->xtime_nsec >> tkr->shift;
 
 	/*
 	 * This detects both negative motion and the case where the delta
 	 * overflows the multiplication with tkr->mult.
 	 */
-	if (unlikely(delta > tkr->clock->max_cycles)) {
+	if (unlikely(delta > clock->max_cycles)) {
 		/*
 		 * Handle clocksource inconsistency between CPUs to prevent
 		 * time from going backwards by checking for the MSB of the
@@ -668,7 +685,7 @@ EXPORT_SYMBOL_GPL(ktime_get_real_fast_ns);
  */
 static void halt_fast_timekeeper(const struct timekeeper *tk)
 {
-	static struct tk_read_base tkr_dummy;
+	__unsafe static struct tk_read_base tkr_dummy;
 	const struct tk_read_base *tkr = &tk->tkr_mono;
 
 	memcpy(&tkr_dummy, tkr, sizeof(tkr_dummy));
@@ -685,9 +702,28 @@ static void halt_fast_timekeeper(const struct timekeeper *tk)
 
 static RAW_NOTIFIER_HEAD(pvclock_gtod_chain);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void *__safec_tk_to_arg(struct timekeeper *tk)
+{
+	return tk;
+}
+__unsafe static __always_inline void *__safec_cs_to_arg(struct clocksource *cs)
+{
+	return cs;
+}
+__unsafe static __always_inline struct clocksource *__safec_arg_to_cs(void *data)
+{
+	return data;
+}
+#else
+#define __safec_tk_to_arg(tk) ((void *)(tk))
+#define __safec_cs_to_arg(cs) ((void *)(cs))
+#define __safec_arg_to_cs(data) ((struct clocksource *)(data))
+#endif
+
 static void update_pvclock_gtod(struct timekeeper *tk, bool was_set)
 {
-	raw_notifier_call_chain(&pvclock_gtod_chain, was_set, tk);
+	raw_notifier_call_chain(&pvclock_gtod_chain, was_set, __safec_tk_to_arg(tk));
 }
 
 /**
@@ -779,10 +815,11 @@ static inline void tk_update_ns_to_cyc(struct timekeeper *tks, struct timekeeper
 {
 	struct tk_read_base *tkrs = &tks->tkr_mono;
 	struct tk_read_base *tkrc = &tkc->tkr_mono;
+	const struct clocksource *clock = tkrs->clock;
 	unsigned int shift;
 
 	if (!IS_ENABLED(CONFIG_GENERIC_CLOCKEVENTS_COUPLED) ||
-	    !(tkrs->clock->flags & CLOCK_SOURCE_HAS_COUPLED_CLOCK_EVENT))
+	    !clock || !(clock->flags & CLOCK_SOURCE_HAS_COUPLED_CLOCK_EVENT))
 		return;
 
 	if (tkrs->mult == tkrc->mult && tkrs->shift == tkrc->shift)
@@ -802,7 +839,7 @@ static inline void tk_update_ns_to_cyc(struct timekeeper *tks, struct timekeeper
 	 */
 	shift = tkrs->shift + tks->cs_ns_to_cyc_shift;
 	tks->cs_ns_to_cyc_mult = (u32)div_u64(1ULL << shift, tkrs->mult);
-	tks->cs_ns_to_cyc_maxns = div_u64(tkrs->clock->mask, tks->cs_ns_to_cyc_mult);
+	tks->cs_ns_to_cyc_maxns = div_u64(clock->mask, tks->cs_ns_to_cyc_mult);
 }
 
 /*
@@ -880,16 +917,20 @@ static void timekeeping_update_from_shadow(struct tk_data *tkd, unsigned int act
  */
 static void timekeeping_forward_now(struct timekeeper *tk)
 {
+	const struct clocksource *clock = tk->tkr_mono.clock;
 	u64 cycle_now, delta;
+
+	if (!clock)
+		return;
 
 	cycle_now = tk_clock_read(&tk->tkr_mono);
 	delta = clocksource_delta(cycle_now, tk->tkr_mono.cycle_last, tk->tkr_mono.mask,
-				  tk->tkr_mono.clock->max_raw_delta);
+				  clock->max_raw_delta);
 	tk->tkr_mono.cycle_last = cycle_now;
 	tk->tkr_raw.cycle_last  = cycle_now;
 
 	while (delta > 0) {
-		u64 max = tk->tkr_mono.clock->max_cycles;
+		u64 max = clock->max_cycles;
 		u64 incr = delta < max ? delta : max;
 
 		tk->tkr_mono.xtime_nsec += incr * tk->tkr_mono.mult;
@@ -1227,6 +1268,9 @@ static inline u64 tk_clock_read_snapshot(const struct tk_read_base *tkr,
 {
 	struct clocksource *clock = READ_ONCE(tkr->clock);
 
+	if (!clock)
+		return 0;
+
 	if (unlikely(clock->read_snapshot))
 		return clock->read_snapshot(clock, chs);
 
@@ -1303,8 +1347,14 @@ void ktime_get_snapshot_id(clockid_t clock_id, struct system_time_snapshot *syst
 		if (!tk->clock_valid)
 			return;
 
-		now = tk_clock_read_snapshot(&tk->tkr_mono, &chs);
-		systime_snapshot->cs_id = tk->tkr_mono.clock->id;
+		{
+			const struct clocksource *cs = tk->tkr_mono.clock;
+
+			if (!cs)
+				return;
+			now = tk_clock_read_snapshot(&tk->tkr_mono, &chs);
+			systime_snapshot->cs_id = cs->id;
+		}
 
 		systime_snapshot->hw_cycles = chs.hw_cycles;
 		systime_snapshot->hw_csid = chs.hw_csid;
@@ -1461,6 +1511,9 @@ static bool convert_base_to_cs(struct system_counterval_t *scv)
 	struct clocksource_base *base;
 	u32 num, den;
 
+	if (!cs)
+		return false;
+
 	/* The timestamp was taken from the time keeper clock source */
 	if (cs->id == scv->cs_id)
 		return true;
@@ -1489,6 +1542,9 @@ static bool convert_cs_to_base(u64 *cycles, enum clocksource_ids base_id)
 {
 	struct clocksource *cs = tk_core.timekeeper.tkr_mono.clock;
 	struct clocksource_base *base;
+
+	if (!cs)
+		return false;
 
 	/*
 	 * Check whether base_id matches the base clock. Prevent the compiler from
@@ -1573,7 +1629,7 @@ int get_device_system_crosststamp(int (*get_time_fn)
 	ktime_t base_sys, base_raw, *offs;
 	u32 clock_was_set_seq = 0;
 	u64 nsec_sys, nsec_raw;
-	u8 cs_was_changed_seq;
+	u8 cs_was_changed_seq = 0;
 	unsigned int seq;
 	bool do_interp;
 	struct timekeeper *tk;
@@ -1695,7 +1751,8 @@ bool timekeeping_clocksource_has_base(enum clocksource_ids id)
 	 * count. Just prevent the compiler from re-evaluating @base as the
 	 * clocksource might change concurrently.
 	 */
-	struct clocksource_base *base = READ_ONCE(tk_core.timekeeper.tkr_mono.clock->base);
+	const struct clocksource *cs = READ_ONCE(tk_core.timekeeper.tkr_mono.clock);
+	struct clocksource_base *base = cs ? READ_ONCE(cs->base) : NULL;
 
 	return base ? base->id == id : false;
 }
@@ -1859,7 +1916,12 @@ static void __timekeeping_set_tai_offset(struct timekeeper *tk, s32 tai_offset)
  */
 static int change_clocksource(void *data)
 {
+#ifdef __SAFE_C__
+	struct clocksource *__single new = __safec_arg_to_cs(data);
+	struct clocksource *__safec_nullable old = 0;
+#else
 	struct clocksource *new = data, *old = NULL;
+#endif
 
 	/*
 	 * If the clocksource is in a module, get a module reference.
@@ -1912,7 +1974,7 @@ int timekeeping_notify(struct clocksource *clock)
 	/* Disable inlined reads accross the clocksource switch */
 	clocksource_disable_inline_read();
 
-	stop_machine(change_clocksource, clock, NULL);
+	stop_machine(change_clocksource, __safec_cs_to_arg(clock), NULL);
 
 	/*
 	 * If the clocksource has been selected and supports inlined reads
@@ -1959,9 +2021,12 @@ int timekeeping_valid_for_hres(void)
 	int ret;
 
 	do {
+		const struct clocksource *cs;
+
 		seq = read_seqcount_begin(&tk_core.seq);
 
-		ret = tk->tkr_mono.clock->flags & CLOCK_SOURCE_VALID_FOR_HRES;
+		cs = tk->tkr_mono.clock;
+		ret = cs ? (cs->flags & CLOCK_SOURCE_VALID_FOR_HRES) : 0;
 
 	} while (read_seqcount_retry(&tk_core.seq, seq));
 
@@ -1978,9 +2043,12 @@ u64 timekeeping_max_deferment(void)
 	u64 ret;
 
 	do {
+		const struct clocksource *cs;
+
 		seq = read_seqcount_begin(&tk_core.seq);
 
-		ret = tk->tkr_mono.clock->max_idle_ns;
+		cs = tk->tkr_mono.clock;
+		ret = cs ? cs->max_idle_ns : 0;
 
 	} while (read_seqcount_retry(&tk_core.seq, seq));
 
@@ -1997,11 +2065,13 @@ u64 timekeeping_max_deferment(void)
  *
  *  XXX - Do be sure to remove it once all arches implement it.
  */
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
 void __weak read_persistent_clock64(struct timespec64 *ts)
 {
 	ts->tv_sec = 0;
 	ts->tv_nsec = 0;
 }
+#endif
 
 /**
  * read_persistent_wall_and_boot_offset - Read persistent clock, and also offset
@@ -2016,7 +2086,11 @@ void __weak read_persistent_clock64(struct timespec64 *ts)
  * support dedicated boot time clock will provide the best estimate of the
  * boot time.
  */
+#if !defined(__SAFE_C__) || defined(CONFIG_S390)
 void __weak __init
+#else
+void __init
+#endif
 read_persistent_wall_and_boot_offset(struct timespec64 *wall_time,
 				     struct timespec64 *boot_offset)
 {
@@ -2224,7 +2298,7 @@ void timekeeping_resume(void)
 	 * usable source. The rtc part is handled separately in rtc core code.
 	 */
 	cycle_now = tk_clock_read(&tks->tkr_mono);
-	nsec = clocksource_stop_suspend_timing(clock, cycle_now);
+	nsec = clock ? clocksource_stop_suspend_timing(clock, cycle_now) : 0;
 	if (nsec > 0) {
 		ts_delta = ns_to_timespec64(nsec);
 		inject_sleeptime = true;
@@ -2255,7 +2329,7 @@ void timekeeping_resume(void)
 	timerfd_resume();
 }
 
-static void timekeeping_syscore_resume(void *data)
+static void timekeeping_syscore_resume(void *__safec_nullable data)
 {
 	timekeeping_resume();
 }
@@ -2264,7 +2338,7 @@ int timekeeping_suspend(void)
 {
 	struct timekeeper *tks = &tk_core.shadow_timekeeper;
 	struct timespec64 delta, delta_delta;
-	static struct timespec64 old_delta;
+	__unsafe static struct timespec64 old_delta;
 	struct clocksource *curr_clock;
 	unsigned long flags;
 	u64 cycle_now;
@@ -2292,7 +2366,8 @@ int timekeeping_suspend(void)
 	 */
 	curr_clock = tks->tkr_mono.clock;
 	cycle_now = tks->tkr_mono.cycle_last;
-	clocksource_start_suspend_timing(curr_clock, cycle_now);
+	if (curr_clock)
+		clocksource_start_suspend_timing(curr_clock, cycle_now);
 
 	if (persistent_clock_exists) {
 		/*
@@ -2327,7 +2402,7 @@ int timekeeping_suspend(void)
 	return 0;
 }
 
-static int timekeeping_syscore_suspend(void *data)
+static int timekeeping_syscore_suspend(void *__safec_nullable data)
 {
 	return timekeeping_suspend();
 }
@@ -2473,13 +2548,16 @@ static void timekeeping_adjust(struct timekeeper *tk, s64 offset)
 
 	timekeeping_apply_adjustment(tk, offset, mult - tk->tkr_mono.mult);
 
-	if (unlikely(tk->tkr_mono.clock->maxadj &&
-		(abs(tk->tkr_mono.mult - tk->tkr_mono.clock->mult)
-			> tk->tkr_mono.clock->maxadj))) {
-		printk_once(KERN_WARNING
-			"Adjusting %s more than 11%% (%ld vs %ld)\n",
-			tk->tkr_mono.clock->name, (long)tk->tkr_mono.mult,
-			(long)tk->tkr_mono.clock->mult + tk->tkr_mono.clock->maxadj);
+	{
+		const struct clocksource *cs = tk->tkr_mono.clock;
+
+		if (cs && cs->maxadj &&
+		    unlikely(abs(tk->tkr_mono.mult - cs->mult) > cs->maxadj)) {
+			printk_once(KERN_WARNING
+				"Adjusting %s more than 11%% (%ld vs %ld)\n",
+				cs->name, (long)tk->tkr_mono.mult,
+				(long)cs->mult + cs->maxadj);
+		}
 	}
 
 	/*
@@ -2615,17 +2693,18 @@ static bool __timekeeping_advance(struct tk_data *tkd, enum timekeeping_adv_mode
 {
 	struct timekeeper *tk = &tkd->shadow_timekeeper;
 	struct timekeeper *real_tk = &tkd->timekeeper;
+	const struct clocksource *cs = tk->tkr_mono.clock;
 	unsigned int clock_set = 0;
 	int shift = 0, maxshift;
 	u64 offset, orig_offset;
 
 	/* Make sure we're fully resumed: */
-	if (unlikely(timekeeping_suspended))
+	if (!cs || unlikely(timekeeping_suspended))
 		return false;
 
 	offset = clocksource_delta(tk_clock_read(&tk->tkr_mono),
 				   tk->tkr_mono.cycle_last, tk->tkr_mono.mask,
-				   tk->tkr_mono.clock->max_raw_delta);
+				   cs->max_raw_delta);
 	orig_offset = offset;
 	/* Check if there's really nothing to do */
 	if (offset < real_tk->cycle_interval && mode == TK_ADV_TICK)
@@ -2979,14 +3058,16 @@ unsigned long random_get_entropy_fallback(void)
 	struct tk_read_base *tkr = &tk_core.timekeeper.tkr_mono;
 	struct clocksource *clock = READ_ONCE(tkr->clock);
 
-	if (unlikely(timekeeping_suspended || !clock))
+	if (!clock || unlikely(timekeeping_suspended))
 		return 0;
 	return clock->read(clock);
 }
 EXPORT_SYMBOL_GPL(random_get_entropy_fallback);
 
 struct adjtimex_result {
+#ifdef CONFIG_AUDITSYSCALL
 	struct audit_ntp_data	ad;
+#endif
 	struct timespec64	delta;
 	bool			clock_set;
 };
@@ -3032,7 +3113,14 @@ static int __do_adjtimex(struct tk_data *tkd, struct __kernel_timex *txc,
 	}
 
 	orig_tai = tai = tks->tai_offset;
+#ifdef CONFIG_AUDITSYSCALL
 	ret = ntp_adjtimex(tks->id, txc, &ts, &tai, &result->ad);
+#else
+	{
+		struct audit_ntp_data dummy_ad = { };
+		ret = ntp_adjtimex(tks->id, txc, &ts, &tai, &dummy_ad);
+	}
+#endif
 
 	if (tai != orig_tai) {
 		__timekeeping_set_tai_offset(tks, tai);
@@ -3065,7 +3153,9 @@ int do_adjtimex(struct __kernel_timex *txc)
 	if (txc->modes & ADJ_SETOFFSET)
 		audit_tk_injoffset(result.delta);
 
+#ifdef CONFIG_AUDITSYSCALL
 	audit_ntp_log(&result.ad);
+#endif
 
 	if (result.clock_set)
 		clock_was_set(CLOCK_SET_WALL);
@@ -3114,12 +3204,21 @@ static inline unsigned int clockid_to_tkid(unsigned int id)
 	return TIMEKEEPER_AUX_FIRST + id - CLOCK_AUX;
 }
 
+#ifdef __SAFE_C__
+static inline struct tk_data *__safec_nullable aux_get_tk_data(clockid_t id)
+{
+	if (!clockid_is_aux_clock(id))
+		return 0;
+	return &timekeeper_data[clockid_to_tkid(id)];
+}
+#else
 static inline struct tk_data *aux_get_tk_data(clockid_t id)
 {
 	if (!clockid_is_aux_clock(id))
 		return NULL;
 	return &timekeeper_data[clockid_to_tkid(id)];
 }
+#endif
 
 /* Invoked from timekeeping after a clocksource change */
 static void tk_aux_update_clocksource(void)
@@ -3135,8 +3234,14 @@ static void tk_aux_update_clocksource(void)
 		if (!tks->clock_valid)
 			continue;
 
-		timekeeping_forward_now(tks);
-		tk_setup_internals(tks, tk_core.timekeeper.tkr_raw.clock);
+		{
+			struct clocksource *cs = tk_core.timekeeper.tkr_raw.clock;
+
+			if (!cs)
+				continue;
+			timekeeping_forward_now(tks);
+			tk_setup_internals(tks, cs);
+		}
 		timekeeping_update_from_shadow(tkd, TK_UPDATE_ALL);
 	}
 }
@@ -3297,34 +3402,46 @@ static void aux_clock_enable(clockid_t id)
 {
 	struct tk_read_base *tkr_raw = &tk_core.timekeeper.tkr_raw;
 	struct tk_data *aux_tkd = aux_get_tk_data(id);
-	struct timekeeper *aux_tks = &aux_tkd->shadow_timekeeper;
+	struct timekeeper *aux_tks;
+
+	if (!aux_tkd)
+		return;
+	aux_tks = &aux_tkd->shadow_timekeeper;
 
 	/* Prevent the core timekeeper from changing. */
 	guard(raw_spinlock_irq)(&tk_core.lock);
+	{
+		struct clocksource *cs = tkr_raw->clock;
 
-	/*
-	 * Setup the auxiliary clock assuming that the raw core timekeeper
-	 * clock frequency conversion is close enough. Userspace has to
-	 * adjust for the deviation via clock_adjtime(2).
-	 */
-	guard(raw_spinlock_nested)(&aux_tkd->lock);
+		if (!cs)
+			return;
 
-	/* Remove leftovers of a previous registration */
-	memset(aux_tks, 0, sizeof(*aux_tks));
-	/* Restore the timekeeper id */
-	aux_tks->id = aux_tkd->timekeeper.id;
-	/* Setup the timekeeper based on the current system clocksource */
-	tk_setup_internals(aux_tks, tkr_raw->clock);
+		/*
+		 * Setup the auxiliary clock assuming that the raw core timekeeper
+		 * clock frequency conversion is close enough. Userspace has to
+		 * adjust for the deviation via clock_adjtime(2).
+		 */
+		guard(raw_spinlock_nested)(&aux_tkd->lock);
 
-	/* Mark it valid and set it live */
-	aux_tks->clock_valid = true;
-	timekeeping_update_from_shadow(aux_tkd, TK_UPDATE_ALL);
+		/* Remove leftovers of a previous registration */
+		memset(aux_tks, 0, sizeof(*aux_tks));
+		/* Restore the timekeeper id */
+		aux_tks->id = aux_tkd->timekeeper.id;
+		/* Setup the timekeeper based on the current system clocksource */
+		tk_setup_internals(aux_tks, cs);
+
+		/* Mark it valid and set it live */
+		aux_tks->clock_valid = true;
+		timekeeping_update_from_shadow(aux_tkd, TK_UPDATE_ALL);
+	}
 }
 
 static void aux_clock_disable(clockid_t id)
 {
 	struct tk_data *aux_tkd = aux_get_tk_data(id);
 
+	if (!aux_tkd)
+		return;
 	guard(raw_spinlock_irq)(&aux_tkd->lock);
 	aux_tkd->shadow_timekeeper.clock_valid = false;
 	timekeeping_update_from_shadow(aux_tkd, TK_UPDATE_ALL);

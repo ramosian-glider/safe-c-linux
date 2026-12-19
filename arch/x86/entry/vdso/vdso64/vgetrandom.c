@@ -11,5 +11,13 @@ ssize_t __vdso_getrandom(void *buffer, size_t len, unsigned int flags, void *opa
 	return __cvdso_getrandom(buffer, len, flags, opaque_state, opaque_len);
 }
 
+#ifdef __SAFE_C__
+ssize_t getrandom(void *buffer, size_t len, unsigned int flags, void *opaque_state, size_t opaque_len);
+ssize_t getrandom(void *buffer, size_t len, unsigned int flags, void *opaque_state, size_t opaque_len)
+{
+	return __vdso_getrandom(buffer, len, flags, opaque_state, opaque_len);
+}
+#else
 ssize_t getrandom(void *, size_t, unsigned int, void *, size_t)
 	__attribute__((weak, alias("__vdso_getrandom")));
+#endif

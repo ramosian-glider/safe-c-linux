@@ -360,7 +360,20 @@ static long xchg_nr_deferred(struct shrinker *shrinker,
 		return xchg_nr_deferred_memcg(nid, shrinker,
 					      sc->memcg);
 
+#ifdef __SAFE_C__
+	{
+		atomic_long_t *__single nd;
+
+		__unsafe {
+			nd = __unsafe_forge_single(atomic_long_t *,
+				(unsigned long)shrinker->nr_deferred +
+				(unsigned long)nid * sizeof(*nd));
+		}
+		return atomic_long_xchg(nd, 0);
+	}
+#else
 	return atomic_long_xchg(&shrinker->nr_deferred[nid], 0);
+#endif
 }
 
 
@@ -377,7 +390,20 @@ static long add_nr_deferred(long nr, struct shrinker *shrinker,
 		return add_nr_deferred_memcg(nr, nid, shrinker,
 					     sc->memcg);
 
+#ifdef __SAFE_C__
+	{
+		atomic_long_t *__single nd;
+
+		__unsafe {
+			nd = __unsafe_forge_single(atomic_long_t *,
+				(unsigned long)shrinker->nr_deferred +
+				(unsigned long)nid * sizeof(*nd));
+		}
+		return atomic_long_add_return(nr, nd);
+	}
+#else
 	return atomic_long_add_return(nr, &shrinker->nr_deferred[nid]);
+#endif
 }
 
 #define SHRINK_BATCH 128
@@ -630,7 +656,8 @@ static unsigned long shrink_slab_memcg(gfp_t gfp_mask, int nid,
  *
  * Returns the number of reclaimed slab objects.
  */
-unsigned long shrink_slab(gfp_t gfp_mask, int nid, struct mem_cgroup *memcg,
+unsigned long shrink_slab(gfp_t gfp_mask, int nid,
+			  struct mem_cgroup *__safec_nullable memcg,
 			  int priority)
 {
 	unsigned long ret, freed = 0;
@@ -643,8 +670,13 @@ unsigned long shrink_slab(gfp_t gfp_mask, int nid, struct mem_cgroup *memcg,
 	 * shrink, but skip global shrink.  This may result in premature
 	 * oom.
 	 */
-	if (!mem_cgroup_disabled() && !mem_cgroup_is_root(memcg))
-		return shrink_slab_memcg(gfp_mask, nid, memcg, priority);
+	if (!mem_cgroup_disabled()) {
+		if (memcg) {
+			if (!mem_cgroup_is_root(memcg))
+				return shrink_slab_memcg(gfp_mask, nid, memcg,
+							 priority);
+		}
+	}
 
 	/*
 	 * lockless algorithm of global shrink.
@@ -702,8 +734,13 @@ struct shrinker *shrinker_alloc(unsigned int flags, const char *fmt, ...)
 	int err;
 
 	shrinker = kzalloc_obj(struct shrinker);
-	if (!shrinker)
+	if (!shrinker) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(struct shrinker *, 0); }
+#else
 		return NULL;
+#endif
+	}
 
 	va_start(ap, fmt);
 	err = shrinker_debugfs_name_alloc(shrinker, fmt, ap);
@@ -751,7 +788,11 @@ err_flags:
 	shrinker_debugfs_name_free(shrinker);
 err_name:
 	kfree(shrinker);
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct shrinker *, 0); }
+#else
 	return NULL;
+#endif
 }
 EXPORT_SYMBOL_GPL(shrinker_alloc);
 
@@ -788,8 +829,8 @@ static void shrinker_free_rcu_cb(struct rcu_head *head)
 
 void shrinker_free(struct shrinker *shrinker)
 {
-	struct dentry *debugfs_entry = NULL;
-	int debugfs_id;
+	struct dentry *__safec_nullable debugfs_entry = NULL;
+	int debugfs_id = 0;
 
 	if (!shrinker)
 		return;

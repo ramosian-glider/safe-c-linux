@@ -47,9 +47,13 @@
  * (these are usually mapped into the 0x30-0xff vector range)
  */
 
+#ifdef __SAFE_C__
+DEFINE_PER_CPU(vector_irq_t, vector_irq);
+#else
 DEFINE_PER_CPU(vector_irq_t, vector_irq) = {
 	[0 ... NR_VECTORS - 1] = VECTOR_UNUSED,
 };
+#endif
 
 void __init init_ISA_irqs(void)
 {

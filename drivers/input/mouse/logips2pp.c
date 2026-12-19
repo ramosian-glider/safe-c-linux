@@ -189,9 +189,11 @@ static void ps2pp_set_resolution(struct psmouse *psmouse,
 		struct ps2dev *ps2dev = &psmouse->ps2dev;
 		u8 param = 3;
 
-		ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
-		ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
-		ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
+		__unsafe {
+			ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
+			ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
+			ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
+		}
 		ps2_command(ps2dev, &param, PSMOUSE_CMD_SETRES);
 		psmouse->resolution = 800;
 	} else
@@ -204,7 +206,8 @@ static void ps2pp_disconnect(struct psmouse *psmouse)
 			   &psmouse_attr_smartscroll.dattr);
 }
 
-static const struct ps2pp_info *get_model_info(unsigned char model)
+static const struct ps2pp_info *__safec_nullable
+get_model_info(unsigned char model)
 {
 	static const struct ps2pp_info ps2pp_list[] = {
 		{  1,	0,			0 },	/* Simple 2-button mouse */
@@ -365,9 +368,11 @@ int ps2pp_detect(struct psmouse *psmouse, bool set_properties)
 
 	param[0] = 0;
 	ps2_command(ps2dev, param, PSMOUSE_CMD_SETRES);
-	ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
-	ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
-	ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
+	__unsafe {
+		ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
+		ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
+		ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
+	}
 	param[1] = 0;
 	ps2_command(ps2dev, param, PSMOUSE_CMD_GETINFO);
 
@@ -426,7 +431,7 @@ int ps2pp_detect(struct psmouse *psmouse, bool set_properties)
 		psmouse->vendor = "Logitech";
 		psmouse->model = model;
 
-		if (use_ps2pp) {
+		if (use_ps2pp && model_info) {
 			error = ps2pp_setup_protocol(psmouse, model_info);
 			if (error)
 				return error;

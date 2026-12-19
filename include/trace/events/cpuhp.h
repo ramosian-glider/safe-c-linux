@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM cpuhp
 
 #if !defined(_TRACE_CPUHP_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_CPUHP_H
 #define _TRACE_CPUHP_H
+#endif
 
 #include <linux/tracepoint.h>
 

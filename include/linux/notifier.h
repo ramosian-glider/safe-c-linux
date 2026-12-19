@@ -54,29 +54,29 @@ typedef	int (*notifier_fn_t)(struct notifier_block *nb,
 
 struct notifier_block {
 	notifier_fn_t notifier_call;
-	struct notifier_block __rcu *next;
+	struct notifier_block __rcu *__safec_nullable next;
 	int priority;
 };
 
 struct atomic_notifier_head {
 	spinlock_t lock;
-	struct notifier_block __rcu *head;
+	struct notifier_block __rcu *__safec_nullable head;
 };
 
 struct blocking_notifier_head {
 	struct rw_semaphore rwsem;
-	struct notifier_block __rcu *head;
+	struct notifier_block __rcu *__safec_nullable head;
 };
 
 struct raw_notifier_head {
-	struct notifier_block __rcu *head;
+	struct notifier_block __rcu *__safec_nullable head;
 };
 
 struct srcu_notifier_head {
 	struct mutex mutex;
 	struct srcu_usage srcuu;
 	struct srcu_struct srcu;
-	struct notifier_block __rcu *head;
+	struct notifier_block __rcu *__safec_nullable head;
 };
 
 #define ATOMIC_INIT_NOTIFIER_HEAD(name) do {	\
@@ -174,18 +174,18 @@ extern int srcu_notifier_chain_unregister(struct srcu_notifier_head *nh,
 		struct notifier_block *nb);
 
 extern int atomic_notifier_call_chain(struct atomic_notifier_head *nh,
-		unsigned long val, void *v);
+		unsigned long val, void *__safec_nullable v);
 extern int blocking_notifier_call_chain(struct blocking_notifier_head *nh,
-		unsigned long val, void *v);
+		unsigned long val, void *__safec_nullable v);
 extern int raw_notifier_call_chain(struct raw_notifier_head *nh,
-		unsigned long val, void *v);
+		unsigned long val, void *__safec_nullable v);
 extern int srcu_notifier_call_chain(struct srcu_notifier_head *nh,
-		unsigned long val, void *v);
+		unsigned long val, void *__safec_nullable v);
 
 extern int blocking_notifier_call_chain_robust(struct blocking_notifier_head *nh,
-		unsigned long val_up, unsigned long val_down, void *v);
+		unsigned long val_up, unsigned long val_down, void *__safec_nullable v);
 extern int raw_notifier_call_chain_robust(struct raw_notifier_head *nh,
-		unsigned long val_up, unsigned long val_down, void *v);
+		unsigned long val_up, unsigned long val_down, void *__safec_nullable v);
 
 extern bool atomic_notifier_call_chain_is_empty(struct atomic_notifier_head *nh);
 

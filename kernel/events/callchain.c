@@ -15,14 +15,36 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+typedef struct perf_callchain_entry *__safec_nullable callchain_entry_ptr_t;
+#endif
+
 struct callchain_cpus_entries {
 	struct rcu_head			rcu_head;
+	int				nr_cpus;
+#ifdef __SAFE_C__
+	callchain_entry_ptr_t		cpu_entries[] __safec_counted_by(nr_cpus);
+#else
 	struct perf_callchain_entry	*cpu_entries[];
+#endif
 };
 
 int sysctl_perf_event_max_stack __read_mostly = PERF_MAX_STACK_DEPTH;
 int sysctl_perf_event_max_contexts_per_stack __read_mostly = PERF_MAX_CONTEXTS_PER_STACK;
 static const int six_hundred_forty_kb = 640 * 1024;
+
+#ifdef __SAFE_C__
+__unsafe static int __cc_sysctl_zero = 0;
+__unsafe static int __cc_sysctl_1000 = 1000;
+__unsafe static int __cc_640kb = 640 * 1024;
+#define __CC_SYSCTL_ZERO	(&__cc_sysctl_zero)
+#define __CC_SYSCTL_1000	(&__cc_sysctl_1000)
+#define __CC_640KB		(&__cc_640kb)
+#else
+#define __CC_SYSCTL_ZERO	SYSCTL_ZERO
+#define __CC_SYSCTL_1000	SYSCTL_ONE_THOUSAND
+#define __CC_640KB		((void *)&six_hundred_forty_kb)
+#endif
 
 static inline size_t perf_callchain_entry__sizeof(void)
 {
@@ -34,18 +56,76 @@ static inline size_t perf_callchain_entry__sizeof(void)
 static DEFINE_PER_CPU(u8, callchain_recursion[PERF_NR_CONTEXTS]);
 static atomic_t nr_callchain_events;
 static DEFINE_MUTEX(callchain_mutex);
-static struct callchain_cpus_entries *callchain_cpus_entries;
+static struct callchain_cpus_entries *__safec_nullable callchain_cpus_entries;
 
+static inline struct callchain_cpus_entries *__safec_nullable
+alloc_callchain_cpus_entries(int nr_cpus)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		struct callchain_cpus_entries *__safec_nullable entries;
+		size_t size = offsetof(struct callchain_cpus_entries,
+				       cpu_entries[nr_cpus]);
 
-__weak void perf_callchain_kernel(struct perf_callchain_entry_ctx *entry,
+		entries = __unsafe_forge_single(
+			struct callchain_cpus_entries *__safec_nullable,
+			kzalloc(size, GFP_KERNEL));
+		if (entries)
+			entries->nr_cpus = nr_cpus;
+		return entries;
+	}
+#else
+	size_t size = offsetof(struct callchain_cpus_entries, cpu_entries[nr_cpus]);
+	struct callchain_cpus_entries *entries = kzalloc(size, GFP_KERNEL);
+
+	if (entries)
+		entries->nr_cpus = nr_cpus;
+	return entries;
+#endif
+}
+
+static inline struct perf_callchain_entry *__safec_nullable
+alloc_callchain_cpu_entry(size_t size, int node)
+{
+	__unsafe {
+		return __unsafe_forge_single(
+			struct perf_callchain_entry *__safec_nullable,
+			kmalloc_node(size, GFP_KERNEL, node));
+	}
+}
+
+static inline struct perf_callchain_entry *
+callchain_entry_at(struct perf_callchain_entry *base, int rctx)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(
+			struct perf_callchain_entry *,
+			(unsigned long)base +
+				rctx * perf_callchain_entry__sizeof());
+	}
+#else
+	return ((void *)base) + (rctx * perf_callchain_entry__sizeof());
+#endif
+}
+
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
+#ifndef __SAFE_C__
+__weak
+#endif
+void perf_callchain_kernel(struct perf_callchain_entry_ctx *entry,
 				  struct pt_regs *regs)
 {
 }
 
-__weak void perf_callchain_user(struct perf_callchain_entry_ctx *entry,
+#ifndef __SAFE_C__
+__weak
+#endif
+void perf_callchain_user(struct perf_callchain_entry_ctx *entry,
 				struct pt_regs *regs)
 {
 }
+#endif
 
 static void release_callchain_buffers_rcu(struct rcu_head *head)
 {
@@ -54,43 +134,47 @@ static void release_callchain_buffers_rcu(struct rcu_head *head)
 
 	entries = container_of(head, struct callchain_cpus_entries, rcu_head);
 
-	for_each_possible_cpu(cpu)
-		kfree(entries->cpu_entries[cpu]);
+	for_each_possible_cpu(cpu) {
+		struct perf_callchain_entry *__single __safec_nullable entry =
+			entries->cpu_entries[cpu];
+
+		if (entry)
+			kfree(entry);
+	}
 
 	kfree(entries);
 }
 
 static void release_callchain_buffers(void)
 {
-	struct callchain_cpus_entries *entries;
+	struct callchain_cpus_entries *__safec_nullable entries;
 
 	entries = callchain_cpus_entries;
 	RCU_INIT_POINTER(callchain_cpus_entries, NULL);
-	call_rcu(&entries->rcu_head, release_callchain_buffers_rcu);
+	if (entries)
+		call_rcu(&entries->rcu_head, release_callchain_buffers_rcu);
 }
 
 static int alloc_callchain_buffers(void)
 {
 	int cpu;
 	int size;
-	struct callchain_cpus_entries *entries;
+	struct callchain_cpus_entries *__safec_nullable entries;
 
 	/*
 	 * We can't use the percpu allocation API for data that can be
 	 * accessed from NMI. Use a temporary manual per cpu allocation
 	 * until that gets sorted out.
 	 */
-	size = offsetof(struct callchain_cpus_entries, cpu_entries[nr_cpu_ids]);
-
-	entries = kzalloc(size, GFP_KERNEL);
+	entries = alloc_callchain_cpus_entries(nr_cpu_ids);
 	if (!entries)
 		return -ENOMEM;
 
 	size = perf_callchain_entry__sizeof() * PERF_NR_CONTEXTS;
 
 	for_each_possible_cpu(cpu) {
-		entries->cpu_entries[cpu] = kmalloc_node(size, GFP_KERNEL,
-							 cpu_to_node(cpu));
+		entries->cpu_entries[cpu] =
+			alloc_callchain_cpu_entry(size, cpu_to_node(cpu));
 		if (!entries->cpu_entries[cpu])
 			goto fail;
 	}
@@ -100,8 +184,13 @@ static int alloc_callchain_buffers(void)
 	return 0;
 
 fail:
-	for_each_possible_cpu(cpu)
-		kfree(entries->cpu_entries[cpu]);
+	for_each_possible_cpu(cpu) {
+		struct perf_callchain_entry *__single __safec_nullable entry =
+			entries->cpu_entries[cpu];
+
+		if (entry)
+			kfree(entry);
+	}
 	kfree(entries);
 
 	return -ENOMEM;
@@ -154,7 +243,8 @@ void put_callchain_buffers(void)
 struct perf_callchain_entry *get_callchain_entry(int *rctx)
 {
 	int cpu;
-	struct callchain_cpus_entries *entries;
+	struct callchain_cpus_entries *__safec_nullable entries;
+	struct perf_callchain_entry *__safec_nullable entry;
 
 	*rctx = get_recursion_context(this_cpu_ptr(callchain_recursion));
 	if (*rctx == -1)
@@ -167,9 +257,13 @@ struct perf_callchain_entry *get_callchain_entry(int *rctx)
 	}
 
 	cpu = smp_processor_id();
+	entry = entries->cpu_entries[cpu];
+	if (!entry) {
+		put_recursion_context(this_cpu_ptr(callchain_recursion), *rctx);
+		return NULL;
+	}
 
-	return (((void *)entries->cpu_entries[cpu]) +
-		(*rctx * perf_callchain_entry__sizeof()));
+	return callchain_entry_at(entry, *rctx);
 }
 
 void
@@ -238,17 +332,19 @@ get_perf_callchain(struct pt_regs *regs, bool kernel, bool user,
 	ctx.contexts		= 0;
 	ctx.contexts_maxed	= false;
 
-	if (kernel && !user_mode(regs)) {
+	if (kernel && regs && !user_mode(regs)) {
 		if (add_mark)
 			perf_callchain_store_context(&ctx, PERF_CONTEXT_KERNEL);
 		perf_callchain_kernel(&ctx, regs);
 	}
 
 	if (user && !crosstask) {
-		if (!user_mode(regs)) {
+		if (!regs || !user_mode(regs)) {
 			if (!is_user_task(current))
 				goto exit_put;
 			regs = task_pt_regs(current);
+			if (!regs)
+				goto exit_put;
 		}
 
 		if (defer_cookie) {
@@ -277,12 +373,34 @@ exit_put:
 	return entry;
 }
 
+static inline int *callchain_sysctl_data(void *data)
+{
+	__unsafe {
+		return __unsafe_forge_single(int *, data);
+	}
+}
+
 static int perf_event_max_stack_handler(const struct ctl_table *table, int write,
 					void *buffer, size_t *lenp, loff_t *ppos)
 {
+#ifdef __SAFE_C__
+	int *__single value;
+#else
 	int *value = table->data;
-	int new_value = *value, ret;
+#endif
+	int new_value, ret;
 	struct ctl_table new_table = *table;
+
+#ifdef __SAFE_C__
+	{
+		void *__single __safec_nullable data = table->data;
+
+		if (!data)
+			return -EINVAL;
+		value = callchain_sysctl_data(data);
+	}
+#endif
+	new_value = *value;
 
 	new_table.data = &new_value;
 	ret = proc_dointvec_minmax(&new_table, write, buffer, lenp, ppos);
@@ -307,8 +425,8 @@ static const struct ctl_table callchain_sysctl_table[] = {
 		.maxlen		= sizeof(sysctl_perf_event_max_stack),
 		.mode		= 0644,
 		.proc_handler	= perf_event_max_stack_handler,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= (void *)&six_hundred_forty_kb,
+		.extra1		= __CC_SYSCTL_ZERO,
+		.extra2		= __CC_640KB,
 	},
 	{
 		.procname	= "perf_event_max_contexts_per_stack",
@@ -316,8 +434,8 @@ static const struct ctl_table callchain_sysctl_table[] = {
 		.maxlen		= sizeof(sysctl_perf_event_max_contexts_per_stack),
 		.mode		= 0644,
 		.proc_handler	= perf_event_max_stack_handler,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= SYSCTL_ONE_THOUSAND,
+		.extra1		= __CC_SYSCTL_ZERO,
+		.extra2		= __CC_SYSCTL_1000,
 	},
 };
 

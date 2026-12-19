@@ -65,9 +65,9 @@ struct rhashtable_params {
 	u16			min_size;
 	bool			insecure_elasticity;
 	bool			automatic_shrinking;
-	rht_hashfn_t		hashfn;
-	rht_obj_hashfn_t	obj_hashfn;
-	rht_obj_cmpfn_t		obj_cmpfn;
+	rht_hashfn_t		__safec_nullable hashfn;
+	rht_obj_hashfn_t	__safec_nullable obj_hashfn;
+	rht_obj_cmpfn_t		__safec_nullable obj_cmpfn;
 };
 
 struct rhashtable_lockdep_keys {
@@ -123,7 +123,7 @@ struct rhltable {
  */
 struct rhashtable_walker {
 	struct list_head list;
-	struct bucket_table *tbl;
+	struct bucket_table *__safec_nullable tbl;
 };
 
 /**

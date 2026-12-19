@@ -58,11 +58,14 @@ void __section(".inittext") putchar(int ch)
 		serial_putchar(ch);
 }
 
-void __section(".inittext") puts(const char *str)
+void __section(".inittext") puts(const char *__null_terminated _Noescape str)
 {
 	while (*str)
 		putchar(*str++);
 }
+#ifdef __SAFE_C__
+__asm__(".globl puts\n\t.set puts, __safec_boot_puts");
+#endif
 
 /*
  * Read the CMOS clock through the BIOS, and return the

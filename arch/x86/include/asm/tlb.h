@@ -25,7 +25,9 @@ static inline void tlb_flush(struct mmu_gather *tlb)
 
 static inline void invlpg(unsigned long addr)
 {
-	asm volatile("invlpg (%0)" ::"r" (addr) : "memory");
+	__unsafe {
+		asm volatile("invlpg (%0)" ::"r" (addr) : "memory");
+	}
 }
 
 enum addr_stride {
@@ -90,7 +92,9 @@ static inline void __invlpgb(unsigned long asid, unsigned long pcid,
 	VM_WARN_ON_ONCE(addr & ~PAGE_MASK);
 
 	/* INVLPGB; supported in binutils >= 2.36. */
-	asm volatile(".byte 0x0f, 0x01, 0xfe" :: "a" (rax), "c" (ecx), "d" (edx));
+	__unsafe {
+		asm volatile(".byte 0x0f, 0x01, 0xfe" :: "a" (rax), "c" (ecx), "d" (edx));
+	}
 }
 
 static inline void __invlpgb_all(unsigned long asid, unsigned long pcid, u8 flags)
@@ -109,13 +113,17 @@ static inline void __tlbsync(void)
 	cant_migrate();
 
 	/* TLBSYNC: supported in binutils >= 0.36. */
-	asm volatile(".byte 0x0f, 0x01, 0xff" ::: "memory");
+	__unsafe {
+		asm volatile(".byte 0x0f, 0x01, 0xff" ::: "memory");
+	}
 
 	if (!static_cpu_has_bug(X86_BUG_TLBI))
 		return;
 
 	/* TLBSYNC: supported in binutils >= 0.36. */
-	asm volatile(".byte 0x0f, 0x01, 0xff" ::: "memory");
+	__unsafe {
+		asm volatile(".byte 0x0f, 0x01, 0xff" ::: "memory");
+	}
 }
 #else
 /* Some compilers (I'm looking at you clang!) simply can't do DCE */

@@ -60,8 +60,8 @@ struct qdisc_size_table {
 
 /* similar to sk_buff_head, but skb->prev pointer is undefined. */
 struct qdisc_skb_head {
-	struct sk_buff	*head;
-	struct sk_buff	*tail;
+	struct sk_buff	*__safec_nullable head;
+	struct sk_buff	*__safec_nullable tail;
 	__u32		qlen;
 	spinlock_t	lock;
 };
@@ -126,7 +126,7 @@ struct Qdisc {
 		/* Note : we only change qstats.backlog in fast path. */
 		struct gnet_stats_queue	qstats;
 
-		struct sk_buff		*to_free;
+		struct sk_buff		*__safec_nullable to_free;
 	__cacheline_group_end(Qdisc_write);
 
 
@@ -160,13 +160,13 @@ static inline bool qdisc_refcount_dec_if_one(struct Qdisc *qdisc)
  * possible.
  */
 
-static inline struct Qdisc *qdisc_refcount_inc_nz(struct Qdisc *qdisc)
+static inline struct Qdisc *__safec_nullable qdisc_refcount_inc_nz(struct Qdisc *qdisc)
 {
 	if (qdisc->flags & TCQ_F_BUILTIN)
 		return qdisc;
 	if (refcount_inc_not_zero(&qdisc->refcnt))
 		return qdisc;
-	return NULL;
+	return 0;
 }
 
 /* For !TCQ_F_NOLOCK qdisc: callers must either call this within a qdisc
@@ -226,9 +226,9 @@ static inline bool qdisc_run_begin(struct Qdisc *qdisc)
 	return true;
 }
 
-static inline struct sk_buff *qdisc_run_end(struct Qdisc *qdisc)
+static inline struct sk_buff *__safec_nullable qdisc_run_end(struct Qdisc *qdisc)
 {
-	struct sk_buff *to_free = NULL;
+	struct sk_buff *__safec_nullable to_free = NULL;
 
 	if (qdisc->flags & TCQ_F_NOLOCK) {
 		spin_unlock(&qdisc->seqlock);
@@ -575,7 +575,11 @@ static inline int qdisc_qlen_sum(const struct Qdisc *q)
 
 static inline struct qdisc_skb_cb *qdisc_skb_cb(const struct sk_buff *skb)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct qdisc_skb_cb *, (void *)skb->cb); }
+#else
 	return (struct qdisc_skb_cb *)skb->cb;
+#endif
 }
 
 static inline spinlock_t *qdisc_lock(struct Qdisc *qdisc)
@@ -663,7 +667,7 @@ static inline unsigned int qdisc_class_hash(u32 id, u32 mask)
 	return id & mask;
 }
 
-static inline struct Qdisc_class_common *
+static inline struct Qdisc_class_common *__safec_nullable
 qdisc_class_find(const struct Qdisc_class_hash *hash, u32 id)
 {
 	struct Qdisc_class_common *cl;
@@ -673,10 +677,26 @@ qdisc_class_find(const struct Qdisc_class_hash *hash, u32 id)
 		return NULL;
 
 	h = qdisc_class_hash(id, hash->hashmask);
+#ifdef __SAFE_C__
+	{
+		struct hlist_head *__bidi_indexable buckets;
+
+		__unsafe {
+			buckets = __unsafe_forge_bidi_indexable(
+				struct hlist_head *, hash->hash,
+				(size_t)hash->hashsize * sizeof(*buckets));
+		}
+		hlist_for_each_entry(cl, &buckets[h], hnode) {
+			if (cl->classid == id)
+				return cl;
+		}
+	}
+#else
 	hlist_for_each_entry(cl, &hash->hash[h], hnode) {
 		if (cl->classid == id)
 			return cl;
 	}
+#endif
 	return NULL;
 }
 
@@ -1102,11 +1122,13 @@ static inline void qdisc_purge_queue(struct Qdisc *sch)
 static inline void __qdisc_enqueue_tail(struct sk_buff *skb,
 					struct qdisc_skb_head *qh)
 {
-	struct sk_buff *last = qh->tail;
+	struct sk_buff *__safec_nullable last = qh->tail;
 
 	if (last) {
-		skb->next = NULL;
-		last->next = skb;
+		__unsafe {
+			skb->next = NULL;
+			last->next = skb;
+		}
 		qh->tail = skb;
 	} else {
 		qh->tail = skb;
@@ -1125,7 +1147,7 @@ static inline int qdisc_enqueue_tail(struct sk_buff *skb, struct Qdisc *sch)
 static inline void __qdisc_enqueue_head(struct sk_buff *skb,
 					struct qdisc_skb_head *qh)
 {
-	skb->next = qh->head;
+	__unsafe { skb->next = qh->head; }
 
 	if (!qh->head)
 		qh->tail = skb;
@@ -1133,24 +1155,24 @@ static inline void __qdisc_enqueue_head(struct sk_buff *skb,
 	WRITE_ONCE(qh->qlen, qh->qlen + 1);
 }
 
-static inline struct sk_buff *__qdisc_dequeue_head(struct qdisc_skb_head *qh)
+static inline struct sk_buff *__safec_nullable __qdisc_dequeue_head(struct qdisc_skb_head *qh)
 {
-	struct sk_buff *skb = qh->head;
+	struct sk_buff *__safec_nullable skb = qh->head;
 
 	if (likely(skb != NULL)) {
-		qh->head = skb->next;
+		__unsafe { qh->head = skb->next; }
 		WRITE_ONCE(qh->qlen, qh->qlen - 1);
 		if (qh->head == NULL)
 			qh->tail = NULL;
-		skb->next = NULL;
+		__unsafe { skb->next = NULL; }
 	}
 
 	return skb;
 }
 
-static inline struct sk_buff *qdisc_dequeue_internal(struct Qdisc *sch, bool direct)
+static inline struct sk_buff *__safec_nullable qdisc_dequeue_internal(struct Qdisc *sch, bool direct)
 {
-	struct sk_buff *skb;
+	struct sk_buff *__safec_nullable skb;
 
 	skb = __skb_dequeue(&sch->gso_skb);
 	if (skb) {
@@ -1168,9 +1190,9 @@ static inline struct sk_buff *qdisc_dequeue_internal(struct Qdisc *sch, bool dir
 	}
 }
 
-static inline struct sk_buff *qdisc_dequeue_head(struct Qdisc *sch)
+static inline struct sk_buff *__safec_nullable qdisc_dequeue_head(struct Qdisc *sch)
 {
-	struct sk_buff *skb = __qdisc_dequeue_head(&sch->q);
+	struct sk_buff *__safec_nullable skb = __qdisc_dequeue_head(&sch->q);
 
 	if (likely(skb != NULL)) {
 		qdisc_qstats_backlog_dec(sch, skb);
@@ -1190,7 +1212,13 @@ struct tc_skb_cb {
 
 static inline struct tc_skb_cb *tc_skb_cb(const struct sk_buff *skb)
 {
+#ifdef __SAFE_C__
+	struct tc_skb_cb *cb;
+
+	__unsafe { cb = __unsafe_forge_single(struct tc_skb_cb *, (void *)skb->cb); }
+#else
 	struct tc_skb_cb *cb = (struct tc_skb_cb *)skb->cb;
+#endif
 
 	BUILD_BUG_ON(sizeof(*cb) > sizeof_field(struct sk_buff, cb));
 	return cb;
@@ -1246,7 +1274,7 @@ static inline void qdisc_dequeue_drop(struct Qdisc *q, struct sk_buff *skb,
 
 	if (root->flags & TCQ_F_DEQUEUE_DROPS) {
 		tcf_set_qdisc_drop_reason(skb, reason);
-		skb->next = root->to_free;
+		__unsafe { skb->next = root->to_free; }
 		root->to_free = skb;
 	} else {
 		kfree_skb_reason(skb, (enum skb_drop_reason)reason);
@@ -1259,17 +1287,19 @@ static inline void qdisc_dequeue_drop(struct Qdisc *q, struct sk_buff *skb,
  */
 static inline void __qdisc_drop(struct sk_buff *skb, struct sk_buff **to_free)
 {
-	skb->next = *to_free;
+	__unsafe { skb->next = *to_free; }
 	*to_free = skb;
 }
 
 static inline void __qdisc_drop_all(struct sk_buff *skb,
 				    struct sk_buff **to_free)
 {
-	if (skb->prev)
-		skb->prev->next = *to_free;
-	else
-		skb->next = *to_free;
+	__unsafe {
+		if (skb->prev)
+			skb->prev->next = *to_free;
+		else
+			skb->next = *to_free;
+	}
 	*to_free = skb;
 }
 
@@ -1277,7 +1307,7 @@ static inline unsigned int __qdisc_queue_drop_head(struct Qdisc *sch,
 						   struct qdisc_skb_head *qh,
 						   struct sk_buff **to_free)
 {
-	struct sk_buff *skb = __qdisc_dequeue_head(qh);
+	struct sk_buff *__safec_nullable skb = __qdisc_dequeue_head(qh);
 
 	if (likely(skb != NULL)) {
 		unsigned int len = qdisc_pkt_len(skb);
@@ -1290,7 +1320,7 @@ static inline unsigned int __qdisc_queue_drop_head(struct Qdisc *sch,
 	return 0;
 }
 
-static inline struct sk_buff *qdisc_peek_head(struct Qdisc *sch)
+static inline struct sk_buff *__safec_nullable qdisc_peek_head(struct Qdisc *sch)
 {
 	const struct qdisc_skb_head *qh = &sch->q;
 
@@ -1298,9 +1328,9 @@ static inline struct sk_buff *qdisc_peek_head(struct Qdisc *sch)
 }
 
 /* generic pseudo peek method for non-work-conserving qdisc */
-static inline struct sk_buff *qdisc_peek_dequeued(struct Qdisc *sch)
+static inline struct sk_buff *__safec_nullable qdisc_peek_dequeued(struct Qdisc *sch)
 {
-	struct sk_buff *skb = skb_peek(&sch->gso_skb);
+	struct sk_buff *__safec_nullable skb = skb_peek(&sch->gso_skb);
 
 	/* we can reuse ->gso_skb because peek isn't called for root qdiscs */
 	if (!skb) {
@@ -1344,18 +1374,20 @@ static inline void qdisc_update_stats_at_enqueue(struct Qdisc *sch,
 }
 
 /* use instead of qdisc->dequeue() for all qdiscs queried with ->peek() */
-static inline struct sk_buff *qdisc_dequeue_peeked(struct Qdisc *sch)
+static inline struct sk_buff *__safec_nullable qdisc_dequeue_peeked(struct Qdisc *sch)
 {
-	struct sk_buff *skb = skb_peek(&sch->gso_skb);
+	struct sk_buff *__safec_nullable skb = skb_peek(&sch->gso_skb);
 
 	if (skb) {
 		skb = __skb_dequeue(&sch->gso_skb);
-		if (qdisc_is_percpu_stats(sch)) {
-			qdisc_qstats_cpu_backlog_dec(sch, skb);
-			qdisc_qstats_cpu_qlen_dec(sch);
-		} else {
-			qdisc_qstats_backlog_dec(sch, skb);
-			qdisc_qlen_dec(sch);
+		if (likely(skb)) {
+			if (qdisc_is_percpu_stats(sch)) {
+				qdisc_qstats_cpu_backlog_dec(sch, skb);
+				qdisc_qstats_cpu_qlen_dec(sch);
+			} else {
+				qdisc_qstats_backlog_dec(sch, skb);
+				qdisc_qlen_dec(sch);
+			}
 		}
 	} else {
 		skb = sch->dequeue(sch);
@@ -1393,7 +1425,7 @@ static inline struct Qdisc *qdisc_replace(struct Qdisc *sch, struct Qdisc *new,
 	sch_tree_lock(sch);
 	old = *pold;
 	*pold = new;
-	if (old != NULL)
+	if (old)
 		qdisc_purge_queue(old);
 	sch_tree_unlock(sch);
 

@@ -182,6 +182,22 @@ static inline unsigned int crypto_queue_len(struct crypto_queue *queue)
 
 void crypto_inc(u8 *a, unsigned int size);
 
+#ifdef __SAFE_C__
+__unsafe static inline void *crypto_tfm_ctx(struct crypto_tfm *tfm)
+{
+	return __unsafe_forge_single(void *, tfm->__crt_ctx);
+}
+
+__unsafe static inline void *crypto_tfm_ctx_align(struct crypto_tfm *tfm,
+						   unsigned int align)
+{
+	if (align <= crypto_tfm_ctx_alignment())
+		align = 1;
+
+	return __unsafe_forge_single(
+		void *, ALIGN((unsigned long)crypto_tfm_ctx(tfm), align));
+}
+#else
 static inline void *crypto_tfm_ctx(struct crypto_tfm *tfm)
 {
 	return tfm->__crt_ctx;
@@ -195,6 +211,7 @@ static inline void *crypto_tfm_ctx_align(struct crypto_tfm *tfm,
 
 	return PTR_ALIGN(crypto_tfm_ctx(tfm), align);
 }
+#endif
 
 static inline unsigned int crypto_dma_align(void)
 {
@@ -217,12 +234,12 @@ static inline struct crypto_instance *crypto_tfm_alg_instance(
 	return container_of(tfm->__crt_alg, struct crypto_instance, alg);
 }
 
-static inline void *crypto_instance_ctx(struct crypto_instance *inst)
+__unsafe static inline void *crypto_instance_ctx(struct crypto_instance *inst)
 {
-	return inst->__ctx;
+	return __unsafe_forge_single(void *, inst->__ctx);
 }
 
-static inline struct crypto_async_request *crypto_get_backlog(
+static inline struct crypto_async_request *__safec_nullable crypto_get_backlog(
 	struct crypto_queue *queue)
 {
 	return queue->backlog == &queue->list ? NULL :

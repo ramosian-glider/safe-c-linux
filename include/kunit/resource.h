@@ -176,7 +176,7 @@ static inline int kunit_add_resource(struct kunit *test,
 	return __kunit_add_resource(test, init, free, res, data);
 }
 
-static inline struct kunit_resource *
+static inline struct kunit_resource *__safec_nullable
 kunit_find_named_resource(struct kunit *test, const char *name);
 
 /**
@@ -233,7 +233,7 @@ static inline int kunit_add_named_resource(struct kunit *test,
  * specify an @internal_gfp that is compatible with the use context of your
  * resource.
  */
-static inline struct kunit_resource *
+static inline struct kunit_resource *__safec_nullable
 kunit_alloc_and_get_resource(struct kunit *test,
 			     kunit_resource_init_t init,
 			     kunit_resource_free_t free,
@@ -277,7 +277,7 @@ kunit_alloc_and_get_resource(struct kunit *test,
  * specify an @internal_gfp that is compatible with the use context of your
  * resource.
  */
-static inline void *kunit_alloc_resource(struct kunit *test,
+static inline void *__safec_nullable kunit_alloc_resource(struct kunit *test,
 					 kunit_resource_init_t init,
 					 kunit_resource_free_t free,
 					 gfp_t internal_gfp,
@@ -310,7 +310,10 @@ static inline bool kunit_resource_name_match(struct kunit *test,
 					     struct kunit_resource *res,
 					     void *match_name)
 {
-	return res->name && strcmp(res->name, match_name) == 0;
+	__unsafe {
+		return res->name && strcmp(res->name,
+			__unsafe_forge_null_terminated(const char *, match_name)) == 0;
+	}
 }
 
 /**
@@ -319,7 +322,7 @@ static inline bool kunit_resource_name_match(struct kunit *test,
  * @match: match function to be applied to resources/match data.
  * @match_data: data to be used in matching.
  */
-static inline struct kunit_resource *
+static inline struct kunit_resource *__safec_nullable
 kunit_find_resource(struct kunit *test,
 		    kunit_resource_match_t match,
 		    void *match_data)
@@ -347,12 +350,20 @@ kunit_find_resource(struct kunit *test,
  * @test: Test case to which the resource belongs.
  * @name: match name.
  */
-static inline struct kunit_resource *
+static inline struct kunit_resource *__safec_nullable
 kunit_find_named_resource(struct kunit *test,
 			  const char *name)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return kunit_find_resource(test, kunit_resource_name_match,
+					   __unsafe_forge_single(void *,
+								 (unsigned long)name));
+	}
+#else
 	return kunit_find_resource(test, kunit_resource_name_match,
 				   (void *)name);
+#endif
 }
 
 /**
@@ -371,8 +382,16 @@ int kunit_destroy_resource(struct kunit *test,
 static inline int kunit_destroy_named_resource(struct kunit *test,
 					       const char *name)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return kunit_destroy_resource(test, kunit_resource_name_match,
+					      __unsafe_forge_single(void *,
+								    (unsigned long)name));
+	}
+#else
 	return kunit_destroy_resource(test, kunit_resource_name_match,
 				      (void *)name);
+#endif
 }
 
 /**

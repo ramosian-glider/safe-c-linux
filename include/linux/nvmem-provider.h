@@ -190,7 +190,7 @@ void nvmem_layout_driver_unregister(struct nvmem_layout_driver *drv);
 
 static inline struct nvmem_device *nvmem_register(const struct nvmem_config *c)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe { return ERR_PTR(-EOPNOTSUPP); }
 }
 
 static inline void nvmem_unregister(struct nvmem_device *nvmem) {}
@@ -232,11 +232,11 @@ static inline int nvmem_add_cells_from_dt(struct nvmem_device *nvmem,
  * Return: a node pointer with refcount incremented or NULL if no
  * container exists. Use of_node_put() on it when done.
  */
-struct device_node *of_nvmem_layout_get_container(struct nvmem_device *nvmem);
+struct device_node *__safec_nullable of_nvmem_layout_get_container(struct nvmem_device *nvmem);
 
 #else  /* CONFIG_NVMEM && CONFIG_OF */
 
-static inline struct device_node *of_nvmem_layout_get_container(struct nvmem_device *nvmem)
+static inline struct device_node *__safec_nullable of_nvmem_layout_get_container(struct nvmem_device *nvmem)
 {
 	return NULL;
 }

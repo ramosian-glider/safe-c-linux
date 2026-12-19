@@ -24,7 +24,10 @@
 
 static inline struct arphdr *arp_hdr(const struct sk_buff *skb)
 {
-	return (struct arphdr *)skb_network_header(skb);
+	__unsafe {
+		return __unsafe_forge_single(struct arphdr *,
+					     skb_network_header(skb));
+	}
 }
 
 static inline unsigned int arp_hdr_len(const struct net_device *dev)

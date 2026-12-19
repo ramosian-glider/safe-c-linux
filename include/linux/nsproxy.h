@@ -32,13 +32,30 @@ struct fs_struct;
 struct nsproxy {
 	refcount_t count;
 	struct uts_namespace *uts_ns;
+#if defined(CONFIG_POSIX_MQUEUE) || defined(CONFIG_SYSVIPC)
 	struct ipc_namespace *ipc_ns;
+#else
+	struct ipc_namespace *__safec_nullable ipc_ns;
+#endif
 	struct mnt_namespace *mnt_ns;
 	struct pid_namespace *pid_ns_for_children;
+#ifdef CONFIG_NET
 	struct net 	     *net_ns;
+#else
+	struct net 	     *__safec_nullable net_ns;
+#endif
+#ifdef CONFIG_TIME_NS
 	struct time_namespace *time_ns;
 	struct time_namespace *time_ns_for_children;
+#else
+	struct time_namespace *__safec_nullable time_ns;
+	struct time_namespace *__safec_nullable time_ns_for_children;
+#endif
+#ifdef CONFIG_CGROUPS
 	struct cgroup_namespace *cgroup_ns;
+#else
+	struct cgroup_namespace *__safec_nullable cgroup_ns;
+#endif
 };
 extern struct nsproxy init_nsproxy;
 
@@ -58,6 +75,20 @@ struct nsset {
 	const struct cred *cred;
 };
 
+#ifdef __SAFE_C__
+__unsafe static inline struct cred *__safec_nsproxy_cred_unconst(const struct cred *cred)
+{
+	return (struct cred *)cred;
+}
+
+static inline struct cred *__safec_nullable nsset_cred(struct nsset *set)
+{
+	if (set->flags & CLONE_NEWUSER)
+		return __safec_nsproxy_cred_unconst(set->cred);
+
+	return NULL;
+}
+#else
 static inline struct cred *nsset_cred(struct nsset *set)
 {
 	if (set->flags & CLONE_NEWUSER)
@@ -65,6 +96,7 @@ static inline struct cred *nsset_cred(struct nsset *set)
 
 	return NULL;
 }
+#endif
 
 /*
  * the namespaces access rules are:
@@ -101,8 +133,8 @@ void switch_task_namespaces(struct task_struct *tsk, struct nsproxy *new);
 int exec_task_namespaces(void);
 void deactivate_nsproxy(struct nsproxy *ns);
 void nsproxy_free(struct nsproxy *ns);
-int unshare_nsproxy_namespaces(unsigned long, struct nsproxy **,
-	struct cred *, struct fs_struct *);
+int unshare_nsproxy_namespaces(unsigned long, struct nsproxy *__safec_nullable *,
+	struct cred *__safec_nullable, struct fs_struct *__safec_nullable);
 int __init nsproxy_cache_init(void);
 
 static inline void put_nsproxy(struct nsproxy *ns)

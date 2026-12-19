@@ -60,7 +60,7 @@ EXPORT_PER_CPU_SYMBOL(irq_stat);
 
 static struct softirq_action softirq_vec[NR_SOFTIRQS] __cacheline_aligned_in_smp;
 
-DEFINE_PER_CPU(struct task_struct *, ksoftirqd);
+DEFINE_PER_CPU(struct task_struct *__safec_nullable, ksoftirqd);
 
 const char * const softirq_to_name[NR_SOFTIRQS] = {
 	"HI", "TIMER", "NET_TX", "NET_RX", "BLOCK", "IRQ_POLL",
@@ -747,7 +747,7 @@ static inline void tick_irq_exit(void)
 }
 
 #ifdef CONFIG_IRQ_FORCED_THREADING
-DEFINE_PER_CPU(struct task_struct *, ktimerd);
+DEFINE_PER_CPU(struct task_struct *__safec_nullable, ktimerd);
 DEFINE_PER_CPU(unsigned long, pending_timer_softirq);
 
 static void wake_timersd(void)
@@ -869,8 +869,8 @@ void open_softirq(int nr, void (*action)(void))
  * Tasklets
  */
 struct tasklet_head {
-	struct tasklet_struct *head;
-	struct tasklet_struct **tail;
+	struct tasklet_struct *__safec_nullable head;
+	struct tasklet_struct *__safec_nullable *tail;
 };
 
 static DEFINE_PER_CPU(struct tasklet_head, tasklet_vec);
@@ -911,9 +911,20 @@ static bool tasklet_clear_sched(struct tasklet_struct *t)
 	if (test_and_clear_wake_up_bit(TASKLET_STATE_SCHED, &t->state))
 		return true;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		if (t->use_callback)
+			WARN_ONCE(1, "tasklet SCHED state not set: callback %pS\n",
+				  (void *)t->callback);
+		else
+			WARN_ONCE(1, "tasklet SCHED state not set: func %pS\n",
+				  (void *)t->func);
+	}
+#else
 	WARN_ONCE(1, "tasklet SCHED state not set: %s %pS\n",
 		  t->use_callback ? "callback" : "func",
 		  t->use_callback ? (void *)t->callback : (void *)t->func);
+#endif
 
 	return false;
 }
@@ -970,6 +981,37 @@ static void tasklet_callback_cancel_wait_running(void) { }
 #endif
 #endif /* !CONFIG_PREEMPT_RT */
 
+static inline void tasklet_run_one(struct tasklet_struct *t)
+{
+	__unsafe {
+		if (t->use_callback) {
+			trace_tasklet_entry(t, t->callback);
+			t->callback(t);
+			trace_tasklet_exit(t, t->callback);
+		} else {
+			trace_tasklet_entry(t, t->func);
+			t->func(t->data);
+			trace_tasklet_exit(t, t->func);
+		}
+	}
+}
+
+static inline void tasklet_set_callback_ptr(
+	struct tasklet_struct *t, void (*callback)(struct tasklet_struct *))
+{
+	__unsafe {
+		t->callback = callback;
+	}
+}
+
+static inline void tasklet_set_func_ptr(
+	struct tasklet_struct *t, void (*func)(unsigned long))
+{
+	__unsafe {
+		t->func = func;
+	}
+}
+
 static void tasklet_action_common(struct tasklet_head *tl_head,
 				  unsigned int softirq_nr)
 {
@@ -989,17 +1031,8 @@ static void tasklet_action_common(struct tasklet_head *tl_head,
 
 		if (tasklet_trylock(t)) {
 			if (!atomic_read(&t->count)) {
-				if (tasklet_clear_sched(t)) {
-					if (t->use_callback) {
-						trace_tasklet_entry(t, t->callback);
-						t->callback(t);
-						trace_tasklet_exit(t, t->callback);
-					} else {
-						trace_tasklet_entry(t, t->func);
-						t->func(t->data);
-						trace_tasklet_exit(t, t->func);
-					}
-				}
+				if (tasklet_clear_sched(t))
+					tasklet_run_one(t);
 				tasklet_unlock(t);
 				tasklet_callback_sync_wait_running();
 				continue;
@@ -1035,7 +1068,7 @@ void tasklet_setup(struct tasklet_struct *t,
 	t->next = NULL;
 	t->state = 0;
 	atomic_set(&t->count, 0);
-	t->callback = callback;
+	tasklet_set_callback_ptr(t, callback);
 	t->use_callback = true;
 	t->data = 0;
 }
@@ -1047,7 +1080,7 @@ void tasklet_init(struct tasklet_struct *t,
 	t->next = NULL;
 	t->state = 0;
 	atomic_set(&t->count, 0);
-	t->func = func;
+	tasklet_set_func_ptr(t, func);
 	t->use_callback = false;
 	t->data = data;
 }
@@ -1237,22 +1270,37 @@ early_initcall(spawn_ksoftirqd);
  *   GCC does not inline them incorrectly. ]
  */
 
+#ifndef __SAFE_C__
 int __init __weak early_irq_init(void)
 {
 	return 0;
 }
+#endif
 
-int __init __weak arch_probe_nr_irqs(void)
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86_LOCAL_APIC)
+#ifndef __SAFE_C__
+__weak
+#endif
+int __init arch_probe_nr_irqs(void)
 {
 	return NR_IRQS_LEGACY;
 }
 
-int __init __weak arch_early_irq_init(void)
+#ifndef __SAFE_C__
+__weak
+#endif
+int __init arch_early_irq_init(void)
 {
 	return 0;
 }
+#endif
 
-unsigned int __weak arch_dynirq_lower_bound(unsigned int from)
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86_IO_APIC)
+#ifndef __SAFE_C__
+__weak
+#endif
+unsigned int arch_dynirq_lower_bound(unsigned int from)
 {
 	return from;
 }
+#endif

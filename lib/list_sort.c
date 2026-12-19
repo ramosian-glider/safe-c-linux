@@ -4,6 +4,17 @@
 #include <linux/list_sort.h>
 #include <linux/list.h>
 
+static inline struct list_head *list_sort_null(void)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct list_head *, 0);
+	}
+#else
+	return NULL;
+#endif
+}
+
 /*
  * Returns a list organized in an intermediate format suited
  * to chaining of merge() calls: null-terminated, no reserved or
@@ -13,7 +24,7 @@ __attribute__((nonnull(2,3,4)))
 static struct list_head *merge(void *priv, list_cmp_func_t cmp,
 				struct list_head *a, struct list_head *b)
 {
-	struct list_head *head, **tail = &head;
+	struct list_head *__single head, **tail = &head;
 
 	for (;;) {
 		/* if equal, take 'a' -- important for sort stability */
@@ -178,14 +189,18 @@ static void merge_final(void *priv, list_cmp_func_t cmp, struct list_head *head,
 __attribute__((nonnull(2,3)))
 void list_sort(void *priv, struct list_head *head, list_cmp_func_t cmp)
 {
+#ifdef __SAFE_C__
+	struct list_head *list = head->next, *__single pending = list_sort_null();
+#else
 	struct list_head *list = head->next, *pending = NULL;
+#endif
 	size_t count = 0;	/* Count of pending */
 
 	if (list == head->prev)	/* Zero or one elements */
 		return;
 
 	/* Convert to a null-terminated singly-linked list. */
-	head->prev->next = NULL;
+	head->prev->next = list_sort_null();
 
 	/*
 	 * Data structure invariants:
@@ -207,7 +222,7 @@ void list_sort(void *priv, struct list_head *head, list_cmp_func_t cmp)
 	 */
 	do {
 		size_t bits;
-		struct list_head **tail = &pending;
+		struct list_head *__single *tail = &pending;
 
 		/* Find the least-significant clear bit in count */
 		for (bits = count; bits & 1; bits >>= 1)
@@ -226,7 +241,7 @@ void list_sort(void *priv, struct list_head *head, list_cmp_func_t cmp)
 		list->prev = pending;
 		pending = list;
 		list = list->next;
-		pending->next = NULL;
+		pending->next = list_sort_null();
 		count++;
 	} while (list);
 

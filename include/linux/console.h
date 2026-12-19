@@ -84,13 +84,13 @@ enum vc_intensity;
  *		(optional)
  */
 struct consw {
-	struct module *owner;
+	struct module *__safec_nullable owner;
 	const char *(*con_startup)(void);
 	void	(*con_init)(struct vc_data *vc, bool init);
 	void	(*con_deinit)(struct vc_data *vc);
 	void	(*con_clear)(struct vc_data *vc, unsigned int y,
 			     unsigned int x, unsigned int count);
-	void	(*con_putc)(struct vc_data *vc, u16 ca, unsigned int y,
+	void	(*__safec_nullable con_putc)(struct vc_data *vc, u16 ca, unsigned int y,
 			    unsigned int x);
 	void	(*con_putcs)(struct vc_data *vc, const u16 *s,
 			     unsigned int count, unsigned int ypos,
@@ -103,24 +103,24 @@ struct consw {
 	bool	(*con_blank)(struct vc_data *vc, enum vesa_blank_mode blank,
 			     bool mode_switch);
 	bool	(*con_unblank)(struct vc_data *vc, bool mode_switch);
-	int	(*con_font_set)(struct vc_data *vc,
+	int	(*__safec_nullable con_font_set)(struct vc_data *vc,
 				const struct console_font *font,
 				unsigned int vpitch, unsigned int flags);
-	int	(*con_font_get)(struct vc_data *vc, struct console_font *font,
+	int	(*__safec_nullable con_font_get)(struct vc_data *vc, struct console_font *font,
 			unsigned int vpitch);
-	int	(*con_font_default)(struct vc_data *vc,
+	int	(*__safec_nullable con_font_default)(struct vc_data *vc,
 			struct console_font *font, const char *name);
-	int     (*con_resize)(struct vc_data *vc, unsigned int width,
+	int     (*__safec_nullable con_resize)(struct vc_data *vc, unsigned int width,
 			      unsigned int height, bool from_user);
-	void	(*con_set_palette)(struct vc_data *vc,
+	void	(*__safec_nullable con_set_palette)(struct vc_data *vc,
 			const unsigned char *table);
-	void	(*con_scrolldelta)(struct vc_data *vc, int lines);
-	bool	(*con_set_origin)(struct vc_data *vc);
-	void	(*con_save_screen)(struct vc_data *vc);
-	u8	(*con_build_attr)(struct vc_data *vc, u8 color,
+	void	(*__safec_nullable con_scrolldelta)(struct vc_data *vc, int lines);
+	bool	(*__safec_nullable con_set_origin)(struct vc_data *vc);
+	void	(*__safec_nullable con_save_screen)(struct vc_data *vc);
+	u8	(*__safec_nullable con_build_attr)(struct vc_data *vc, u8 color,
 			enum vc_intensity intensity,
 			bool blink, bool underline, bool reverse, bool italic);
-	void	(*con_invert_region)(struct vc_data *vc, u16 *p, int count);
+	void	(*__safec_nullable con_invert_region)(struct vc_data *vc, u16 *p, int count);
 };
 
 extern const struct consw *conswitchp;
@@ -341,13 +341,13 @@ struct nbcon_write_context {
  */
 struct console {
 	char			name[16];
-	void			(*write)(struct console *co, const char *s, unsigned int count);
-	int			(*read)(struct console *co, char *s, unsigned int count);
-	struct tty_driver	*(*device)(struct console *co, int *index);
-	void			(*unblank)(void);
-	int			(*setup)(struct console *co, char *options);
-	int			(*exit)(struct console *co);
-	int			(*match)(struct console *co, char *name, int idx, char *options);
+	void			(*__safec_nullable write)(struct console *co, const char *s, unsigned int count);
+	int			(*__safec_nullable read)(struct console *co, char *s, unsigned int count);
+	struct tty_driver	*__safec_nullable (*__safec_nullable device)(struct console *co, int *index);
+	void			(*__safec_nullable unblank)(void);
+	int			(*__safec_nullable setup)(struct console *co, char *__safec_nullable options);
+	int			(*__safec_nullable exit)(struct console *co);
+	int			(*__safec_nullable match)(struct console *co, char *name, int idx, char *__safec_nullable options);
 	short			flags;
 	short			index;
 	int			cflag;
@@ -355,7 +355,7 @@ struct console {
 	uint			ospeed;
 	u64			seq;
 	unsigned long		dropped;
-	void			*data;
+	void			*__safec_nullable data;
 	struct hlist_node	node;
 
 	/* nbcon console specific members */
@@ -389,7 +389,7 @@ struct console {
 	 * Therefore it must avoid usage of any locking and instead rely
 	 * on the console ownership for synchronization.
 	 */
-	void (*write_atomic)(struct console *con, struct nbcon_write_context *wctxt);
+	void (*__safec_nullable write_atomic)(struct console *con, struct nbcon_write_context *wctxt);
 
 	/**
 	 * @write_thread:
@@ -420,7 +420,7 @@ struct console {
 	 *      would never need to spin which is important especially with
 	 *      PREEMPT_RT.
 	 */
-	void (*write_thread)(struct console *con, struct nbcon_write_context *wctxt);
+	void (*__safec_nullable write_thread)(struct console *con, struct nbcon_write_context *wctxt);
 
 	/**
 	 * @device_lock:
@@ -447,7 +447,7 @@ struct console {
 	 * will be passed again to device_unlock(). It can be ignored if the
 	 * driver does not need it.
 	 */
-	void (*device_lock)(struct console *con, unsigned long *flags);
+	void (*__safec_nullable device_lock)(struct console *con, unsigned long *flags);
 
 	/**
 	 * @device_unlock:
@@ -463,15 +463,15 @@ struct console {
 	 * The flags argument is the value of the same variable that was
 	 * passed to device_lock().
 	 */
-	void (*device_unlock)(struct console *con, unsigned long flags);
+	void (*__safec_nullable device_unlock)(struct console *con, unsigned long flags);
 
 	atomic_t		__private nbcon_state;
 	atomic_long_t		__private nbcon_seq;
 	struct nbcon_context	__private nbcon_device_ctxt;
 	atomic_long_t           __private nbcon_prev_seq;
 
-	struct printk_buffers	*pbufs;
-	struct task_struct	*kthread;
+	struct printk_buffers	*__safec_nullable pbufs;
+	struct task_struct	*__safec_nullable kthread;
 	struct rcuwait		rcuwait;
 	struct irq_work		irq_work;
 };
@@ -702,7 +702,7 @@ static inline bool nbcon_is_braille(struct console *con) { return false; }
 #endif
 
 extern int console_set_on_cmdline;
-extern struct console *early_console;
+extern struct console *__safec_nullable early_console;
 
 enum con_flush_mode {
 	CONSOLE_FLUSH_PENDING,
@@ -718,7 +718,7 @@ extern int console_trylock(void);
 extern void console_unlock(void);
 extern void console_unblank(void);
 extern void console_flush_on_panic(enum con_flush_mode mode);
-extern struct tty_driver *console_device(int *);
+extern struct tty_driver *__safec_nullable console_device(int *);
 extern void console_suspend(struct console *);
 extern void console_resume(struct console *);
 extern int is_console_locked(void);

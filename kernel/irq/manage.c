@@ -666,7 +666,7 @@ int irq_set_vcpu_affinity(unsigned int irq, void *vcpu_info)
 			data = irqd_get_parent_data(data);
 		} while (data);
 
-		if (!data)
+		if (!data || !chip->irq_set_vcpu_affinity)
 			return -ENOSYS;
 		return chip->irq_set_vcpu_affinity(data, vcpu_info);
 	}
@@ -840,11 +840,13 @@ static int set_irq_wake_real(unsigned int irq, unsigned int on)
 	struct irq_desc *desc = irq_to_desc(irq);
 	int ret = -ENXIO;
 
-	if (irq_desc_get_chip(desc)->flags &  IRQCHIP_SKIP_SET_WAKE)
+	struct irq_chip *chip = irq_data_get_irq_chip(&desc->irq_data);
+
+	if (chip->flags & IRQCHIP_SKIP_SET_WAKE)
 		return 0;
 
-	if (desc->irq_data.chip->irq_set_wake)
-		ret = desc->irq_data.chip->irq_set_wake(&desc->irq_data, on);
+	if (chip->irq_set_wake)
+		ret = chip->irq_set_wake(&desc->irq_data, on);
 
 	return ret;
 }
@@ -1142,7 +1144,9 @@ out_unlock:
  */
 static irqreturn_t irq_thread_fn(struct irq_desc *desc,	struct irqaction *action)
 {
-	irqreturn_t ret = action->thread_fn(action->irq, action->dev_id);
+	irqreturn_t ret = action->thread_fn ?
+		__safec_irq_call(action->thread_fn, action->irq, action->dev_id) :
+		IRQ_NONE;
 
 	if (ret == IRQ_HANDLED)
 		atomic_inc(&desc->threads_handled);
@@ -1181,12 +1185,15 @@ static void __irq_thread_dtor(struct irqaction *action)
 {
 	struct task_struct *tsk = current;
 	struct irq_desc *desc;
+	char comm[TASK_COMM_LEN];
 
 	if (WARN_ON_ONCE(!(current->flags & PF_EXITING)))
 		return;
 
+	memcpy(comm, tsk->comm, sizeof(comm));
+	comm[sizeof(comm) - 1] = '\0';
 	pr_err("exiting task \"%s\" (%d) is an active IRQ thread (irq %d)\n",
-	       tsk->comm, tsk->pid, action->irq);
+	       comm, tsk->pid, action->irq);
 
 
 	desc = irq_to_desc(action->irq);
@@ -1213,8 +1220,10 @@ static void irq_wake_secondary(struct irq_desc *desc, struct irqaction *action)
 {
 	struct irqaction *secondary = action->secondary;
 
-	if (WARN_ON_ONCE(!secondary))
+	if (!secondary) {
+		WARN_ON_ONCE(1);
 		return;
+	}
 
 	guard(raw_spinlock_irq)(&desc->lock);
 	__irq_wake_thread(desc, secondary);
@@ -1235,7 +1244,7 @@ static void irq_thread_set_ready(struct irq_desc *desc,
  * ready.
  */
 static void wake_up_and_wait_for_irq_thread_ready(struct irq_desc *desc,
-						  struct irqaction *action)
+						  struct irqaction *__safec_nullable action)
 {
 	if (!action || !action->thread)
 		return;
@@ -1250,7 +1259,15 @@ static void wake_up_and_wait_for_irq_thread_ready(struct irq_desc *desc,
  */
 static int irq_thread(void *data)
 {
+#ifdef __SAFE_C__
+	struct irqaction *__single action;
+
+	__unsafe {
+		action = __unsafe_forge_single(struct irqaction *, data);
+	}
+#else
 	struct irqaction *action = data;
+#endif
 	struct irq_desc *desc = irq_to_desc(action->irq);
 	irqreturn_t (*handler_fn)(struct irq_desc *desc,
 			struct irqaction *action);
@@ -1359,7 +1376,7 @@ static int irq_setup_forced_threading(struct irqaction *new)
 static int irq_request_resources(struct irq_desc *desc)
 {
 	struct irq_data *d = &desc->irq_data;
-	struct irq_chip *c = d->chip;
+	struct irq_chip *c = irq_data_get_irq_chip(d);
 
 	return c->irq_request_resources ? c->irq_request_resources(d) : 0;
 }
@@ -1367,7 +1384,7 @@ static int irq_request_resources(struct irq_desc *desc)
 static void irq_release_resources(struct irq_desc *desc)
 {
 	struct irq_data *d = &desc->irq_data;
-	struct irq_chip *c = d->chip;
+	struct irq_chip *c = irq_data_get_irq_chip(d);
 
 	if (c->irq_release_resources)
 		c->irq_release_resources(d);
@@ -1376,6 +1393,7 @@ static void irq_release_resources(struct irq_desc *desc)
 static bool irq_supports_nmi(struct irq_desc *desc)
 {
 	struct irq_data *d = irq_desc_get_irq_data(desc);
+	struct irq_chip *c = irq_data_get_irq_chip(d);
 
 #ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
 	/* Only IRQs directly managed by the root irqchip can be set as NMI */
@@ -1383,16 +1401,16 @@ static bool irq_supports_nmi(struct irq_desc *desc)
 		return false;
 #endif
 	/* Don't support NMIs for chips behind a slow bus */
-	if (d->chip->irq_bus_lock || d->chip->irq_bus_sync_unlock)
+	if (c->irq_bus_lock || c->irq_bus_sync_unlock)
 		return false;
 
-	return d->chip->flags & IRQCHIP_SUPPORTS_NMI;
+	return c->flags & IRQCHIP_SUPPORTS_NMI;
 }
 
 static int irq_nmi_setup(struct irq_desc *desc)
 {
 	struct irq_data *d = irq_desc_get_irq_data(desc);
-	struct irq_chip *c = d->chip;
+	struct irq_chip *c = irq_data_get_irq_chip(d);
 
 	return c->irq_nmi_setup ? c->irq_nmi_setup(d) : -EINVAL;
 }
@@ -1400,10 +1418,20 @@ static int irq_nmi_setup(struct irq_desc *desc)
 static void irq_nmi_teardown(struct irq_desc *desc)
 {
 	struct irq_data *d = irq_desc_get_irq_data(desc);
-	struct irq_chip *c = d->chip;
+	struct irq_chip *c = irq_data_get_irq_chip(d);
 
 	if (c->irq_nmi_teardown)
 		c->irq_nmi_teardown(d);
+}
+
+static __always_inline struct task_struct *
+irq_thread_kthread_create(struct irqaction *new, unsigned int irq, bool secondary)
+{
+	__unsafe {
+		return kthread_create(irq_thread, new,
+				      secondary ? "irq/%d-s-%s" : "irq/%d-%s",
+				      irq, new->name);
+	}
 }
 
 static int
@@ -1411,13 +1439,7 @@ setup_irq_thread(struct irqaction *new, unsigned int irq, bool secondary)
 {
 	struct task_struct *t;
 
-	if (!secondary) {
-		t = kthread_create(irq_thread, new, "irq/%d-%s", irq,
-				   new->name);
-	} else {
-		t = kthread_create(irq_thread, new, "irq/%d-s-%s", irq,
-				   new->name);
-	}
+	t = irq_thread_kthread_create(new, irq, secondary);
 
 	if (IS_ERR(t))
 		return PTR_ERR(t);
@@ -1450,13 +1472,19 @@ setup_irq_thread(struct irqaction *new, unsigned int irq, bool secondary)
 
 static bool valid_percpu_irqaction(struct irqaction *old, struct irqaction *new)
 {
-	do {
-		if (cpumask_intersects(old->affinity, new->affinity) ||
-		    old->percpu_dev_id == new->percpu_dev_id)
-			return false;
+	const struct cpumask *new_aff = new->affinity;
+	struct irqaction *__safec_nullable cur;
 
-		old = old->next;
-	} while (old);
+	if (!new_aff)
+		return false;
+
+	for (cur = old; cur; cur = cur->next) {
+		const struct cpumask *old_aff = cur->affinity;
+
+		if (!old_aff || cpumask_intersects(old_aff, new_aff) ||
+		    cur->percpu_dev_id == new->percpu_dev_id)
+			return false;
+	}
 
 	return true;
 }
@@ -1478,7 +1506,7 @@ static bool valid_percpu_irqaction(struct irqaction *old, struct irqaction *new)
 static int
 __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 {
-	struct irqaction *old, **old_ptr;
+	struct irqaction *old, *__safec_nullable *old_ptr;
 	unsigned long flags, thread_mask = 0;
 	int ret, nested, shared = 0;
 	bool per_cpu_devid;
@@ -1488,7 +1516,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 
 	if (desc->irq_data.chip == &no_irq_chip)
 		return -ENOSYS;
-	if (!try_module_get(desc->owner))
+	if (desc->owner && !try_module_get(desc->owner))
 		return -ENODEV;
 
 	per_cpu_devid = irq_settings_is_per_cpu_devid(desc);
@@ -1558,7 +1586,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 	 * chip flags, so we can avoid the unmask dance at the end of
 	 * the threaded handler for those.
 	 */
-	if (desc->irq_data.chip->flags & IRQCHIP_ONESHOT_SAFE)
+	if (irq_desc_get_chip(desc)->flags & IRQCHIP_ONESHOT_SAFE)
 		new->flags &= ~IRQF_ONESHOT;
 
 	/*
@@ -1582,7 +1610,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 		ret = irq_request_resources(desc);
 		if (ret) {
 			pr_err("Failed to request resources for %s (irq %d) on irqchip %s\n",
-			       new->name, irq, desc->irq_data.chip->name);
+			       new->name, irq, irq_desc_get_chip(desc)->name);
 			goto out_bus_unlock;
 		}
 	}
@@ -1609,14 +1637,14 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 
 		if (irq_is_nmi(desc) && !per_cpu_devid) {
 			pr_err("Invalid attempt to share NMI for %s (irq %d) on irqchip %s.\n",
-				new->name, irq, desc->irq_data.chip->name);
+				new->name, irq, irq_desc_get_chip(desc)->name);
 			ret = -EINVAL;
 			goto out_unlock;
 		}
 
 		if (per_cpu_devid && !valid_percpu_irqaction(old, new)) {
 			pr_err("Overlapping affinities for %s (irq %d) on irqchip %s.\n",
-				new->name, irq, desc->irq_data.chip->name);
+				new->name, irq, irq_desc_get_chip(desc)->name);
 			ret = -EINVAL;
 			goto out_unlock;
 		}
@@ -1698,7 +1726,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 		new->thread_mask = 1UL << ffz(thread_mask);
 
 	} else if (new->handler == irq_default_primary_handler &&
-		   !(desc->irq_data.chip->flags & IRQCHIP_ONESHOT_SAFE)) {
+		   !(irq_desc_get_chip(desc)->flags & IRQCHIP_ONESHOT_SAFE)) {
 		/*
 		 * The interrupt was requested with handler = NULL, so
 		 * we use the default primary handler for it. But it
@@ -1846,23 +1874,25 @@ out_thread:
 	if (new->thread) {
 		struct task_struct *t = new->thread;
 
-		new->thread = NULL;
+		new->thread = 0;
 		kthread_stop_put(t);
 	}
 	if (new->secondary && new->secondary->thread) {
 		struct task_struct *t = new->secondary->thread;
 
-		new->secondary->thread = NULL;
+		new->secondary->thread = 0;
 		kthread_stop_put(t);
 	}
 out_mput:
-	module_put(desc->owner);
+	if (desc->owner)
+		module_put(desc->owner);
 	return ret;
 }
 
 static void irq_stop_thread(struct irqaction *action)
 {
-	kthread_stop_put(action->thread);
+	if (action->thread)
+		kthread_stop_put(action->thread);
 	wait_on_bit(&action->thread_flags, IRQTF_EXIT_WORK, TASK_UNINTERRUPTIBLE);
 }
 
@@ -1870,10 +1900,11 @@ static void irq_stop_thread(struct irqaction *action)
  * Internal function to unregister an irqaction - used to free
  * regular and special interrupts that are part of the architecture.
  */
-static struct irqaction *__free_irq(struct irq_desc *desc, void *dev_id)
+static struct irqaction *__safec_nullable
+__free_irq(struct irq_desc *desc, void *dev_id)
 {
 	unsigned irq = desc->irq_data.irq;
-	struct irqaction *action, **action_ptr;
+	struct irqaction *action, *__safec_nullable *action_ptr;
 	unsigned long flags;
 
 	WARN(in_interrupt(), "Trying to free IRQ %d from IRQ context!\n", irq);
@@ -1997,7 +2028,8 @@ static struct irqaction *__free_irq(struct irq_desc *desc, void *dev_id)
 	mutex_unlock(&desc->request_mutex);
 
 	irq_chip_pm_put(&desc->irq_data);
-	module_put(desc->owner);
+	if (desc->owner)
+		module_put(desc->owner);
 	kfree(action->secondary);
 	return action;
 }
@@ -2021,7 +2053,7 @@ const void *free_irq(unsigned int irq, void *dev_id)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
 	struct irqaction *action;
-	const char *devname;
+	const char *__null_terminated devname;
 
 	if (!desc || WARN_ON(irq_settings_is_per_cpu_devid(desc)))
 		return NULL;
@@ -2038,24 +2070,32 @@ const void *free_irq(unsigned int irq, void *dev_id)
 
 	devname = action->name;
 	kfree(action);
+#ifdef __SAFE_C__
+	return devname ? __unsafe_null_terminated_to_indexable(devname) : NULL;
+#else
 	return devname;
+#endif
 }
 EXPORT_SYMBOL(free_irq);
 
-static const void *__cleanup_nmi(unsigned int irq, struct irq_desc *desc)
+static const void *__safec_nullable __cleanup_nmi(unsigned int irq, struct irq_desc *desc)
 {
-	struct irqaction *action = NULL;
-	const char *devname = NULL;
+	struct irqaction *__safec_nullable action = NULL;
+	const char *__null_terminated __safec_nullable devname = NULL;
 
 	scoped_guard(raw_spinlock_irqsave, &desc->lock) {
 		irq_nmi_teardown(desc);
 
 		desc->istate &= ~IRQS_NMI;
 
-		if (!WARN_ON(desc->action == NULL)) {
-			action = desc->action;
-			irq_pm_remove_action(desc, action);
-			devname = action->name;
+		if (desc->action) {
+			struct irqaction *act = desc->action;
+
+			action = act;
+			irq_pm_remove_action(desc, act);
+			devname = act->name;
+		} else {
+			WARN_ON(1);
 		}
 		desc->action = NULL;
 
@@ -2072,9 +2112,14 @@ static const void *__cleanup_nmi(unsigned int irq, struct irq_desc *desc)
 	irq_release_resources(desc);
 
 	irq_chip_pm_put(&desc->irq_data);
-	module_put(desc->owner);
+	if (desc->owner)
+		module_put(desc->owner);
 
+#ifdef __SAFE_C__
+	return devname ? __unsafe_null_terminated_to_indexable(devname) : NULL;
+#else
 	return devname;
+#endif
 }
 
 const void *free_nmi(unsigned int irq, void *dev_id)
@@ -2135,8 +2180,9 @@ const void *free_nmi(unsigned int irq, void *dev_id)
  *	IRQF_ONESHOT		Run thread_fn with interrupt line masked
  */
 int request_threaded_irq(unsigned int irq, irq_handler_t handler,
-			 irq_handler_t thread_fn, unsigned long irqflags,
-			 const char *devname, void *dev_id)
+			 irq_handler_t __safec_nullable thread_fn,
+			 unsigned long irqflags, const char *devname,
+			 void *__safec_nullable dev_id)
 {
 	struct irqaction *action;
 	struct irq_desc *desc;
@@ -2394,8 +2440,11 @@ void enable_percpu_nmi(unsigned int irq, unsigned int type)
  */
 bool irq_percpu_is_enabled(unsigned int irq)
 {
-	scoped_irqdesc_get_and_lock(irq, IRQ_GET_DESC_CHECK_PERCPU)
-		return cpumask_test_cpu(smp_processor_id(), scoped_irqdesc->percpu_enabled);
+	scoped_irqdesc_get_and_lock(irq, IRQ_GET_DESC_CHECK_PERCPU) {
+		struct cpumask *__safec_nullable enabled = scoped_irqdesc->percpu_enabled;
+
+		return enabled ? cpumask_test_cpu(smp_processor_id(), enabled) : false;
+	}
 	return false;
 }
 EXPORT_SYMBOL_GPL(irq_percpu_is_enabled);
@@ -2415,10 +2464,11 @@ void disable_percpu_nmi(unsigned int irq)
 /*
  * Internal function to unregister a percpu irqaction.
  */
-static struct irqaction *__free_percpu_irq(unsigned int irq, void __percpu *dev_id)
+static struct irqaction *__safec_nullable
+__free_percpu_irq(unsigned int irq, void __percpu *dev_id)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
-	struct irqaction *action, **action_ptr;
+	struct irqaction *action, *__safec_nullable *action_ptr;
 
 	WARN(in_interrupt(), "Trying to free IRQ %d from IRQ context!\n", irq);
 
@@ -2441,10 +2491,15 @@ static struct irqaction *__free_percpu_irq(unsigned int irq, void __percpu *dev_
 			action_ptr = &action->next;
 		}
 
-		if (cpumask_intersects(desc->percpu_enabled, action->affinity)) {
-			WARN(1, "percpu IRQ %d still enabled on CPU%d!\n", irq,
-			     cpumask_first_and(desc->percpu_enabled, action->affinity));
-			return NULL;
+		{
+			const struct cpumask *aff = action->affinity;
+
+			if (desc->percpu_enabled && aff &&
+			    cpumask_intersects(desc->percpu_enabled, aff)) {
+				WARN(1, "percpu IRQ %d still enabled on CPU%d!\n", irq,
+				     cpumask_first_and(desc->percpu_enabled, aff));
+				return NULL;
+			}
 		}
 
 		/* Found it - now remove it from the list of entries: */
@@ -2459,7 +2514,8 @@ static struct irqaction *__free_percpu_irq(unsigned int irq, void __percpu *dev_
 
 	unregister_handler_proc(irq, action);
 	irq_chip_pm_put(&desc->irq_data);
-	module_put(desc->owner);
+	if (desc->owner)
+		module_put(desc->owner);
 	return action;
 }
 
@@ -2501,10 +2557,11 @@ void free_percpu_nmi(unsigned int irq, void __percpu *dev_id)
 	kfree(__free_percpu_irq(irq, dev_id));
 }
 
-static
-struct irqaction *create_percpu_irqaction(irq_handler_t handler, unsigned long flags,
-					  const char *devname, const cpumask_t *affinity,
-					  void __percpu *dev_id)
+static struct irqaction *__safec_nullable
+create_percpu_irqaction(irq_handler_t handler, unsigned long flags,
+			const char *devname,
+			const cpumask_t *__safec_nullable affinity,
+			void __percpu *dev_id)
 {
 	struct irqaction *action;
 
@@ -2607,7 +2664,8 @@ EXPORT_SYMBOL_GPL(request_percpu_irq_affinity);
  * will fail returning a negative value.
  */
 int request_percpu_nmi(unsigned int irq, irq_handler_t handler, const char *name,
-		       const struct cpumask *affinity, void __percpu *dev_id)
+		       const struct cpumask *__safec_nullable affinity,
+		       void __percpu *dev_id)
 {
 	struct irqaction *action;
 	struct irq_desc *desc;
@@ -2720,7 +2778,7 @@ static int __irq_get_irqchip_state(struct irq_data *data, enum irqchip_irq_state
 		data = irqd_get_parent_data(data);
 	} while (data);
 
-	if (data)
+	if (data && chip->irq_get_irqchip_state)
 		err = chip->irq_get_irqchip_state(data, which, state);
 	return err;
 }
@@ -2765,7 +2823,7 @@ int __irq_set_irqchip_state(struct irq_desc *desc, enum irqchip_irq_state which,
 		data = irqd_get_parent_data(data);
 	} while (data);
 
-	if (data)
+	if (data && chip->irq_set_irqchip_state)
 		return chip->irq_set_irqchip_state(data, which, val);
 	return -EINVAL;
 }

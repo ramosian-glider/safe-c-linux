@@ -36,7 +36,10 @@ EXPORT_SYMBOL(profile_pc);
  */
 static irqreturn_t timer_interrupt(int irq, void *dev_id)
 {
-	global_clock_event->event_handler(global_clock_event);
+	struct clock_event_device *__safec_nullable evt = global_clock_event;
+
+	if (evt && evt->event_handler)
+		evt->event_handler(evt);
 	return IRQ_HANDLED;
 }
 

@@ -366,7 +366,7 @@ EXPORT_SYMBOL(default_llseek);
 
 loff_t vfs_llseek(struct file *file, loff_t offset, int whence)
 {
-	if (!(file->f_mode & FMODE_LSEEK))
+	if (!(file->f_mode & FMODE_LSEEK) || !file->f_op->llseek)
 		return -ESPIPE;
 	return file->f_op->llseek(file, offset, whence);
 }
@@ -470,6 +470,8 @@ static ssize_t new_sync_read(struct file *filp, char __user *buf, size_t len, lo
 	kiocb.ki_pos = (ppos ? *ppos : 0);
 	iov_iter_ubuf(&iter, ITER_DEST, buf, len);
 
+	if (unlikely(!filp->f_op->read_iter))
+		return -EINVAL;
 	ret = filp->f_op->read_iter(&kiocb, &iter);
 	BUG_ON(ret == -EIOCBQUEUED);
 	if (ppos)
@@ -479,9 +481,12 @@ static ssize_t new_sync_read(struct file *filp, char __user *buf, size_t len, lo
 
 static int warn_unsupported(struct file *file, const char *op)
 {
-	pr_warn_ratelimited(
-		"kernel %s not supported for file %pD4 (pid: %d comm: %.20s)\n",
-		op, file, current->pid, current->comm);
+	__unsafe {
+		pr_warn_ratelimited(
+			"kernel %s not supported for file %pD4 (pid: %d comm: %.20s)\n",
+			op, file, current->pid,
+			__unsafe_forge_null_terminated(const char *, current->comm));
+	}
 	return -EINVAL;
 }
 
@@ -495,6 +500,9 @@ ssize_t __kernel_read(struct file *file, void *buf, size_t count, loff_t *pos)
 	struct iov_iter iter;
 	ssize_t ret;
 
+	ssize_t (*__safec_nullable read_iter)(struct kiocb *, struct iov_iter *) =
+		file->f_op->read_iter;
+
 	if (WARN_ON_ONCE(!(file->f_mode & FMODE_READ)))
 		return -EINVAL;
 	if (!(file->f_mode & FMODE_CAN_READ))
@@ -503,13 +511,15 @@ ssize_t __kernel_read(struct file *file, void *buf, size_t count, loff_t *pos)
 	 * Also fail if ->read_iter and ->read are both wired up as that
 	 * implies very convoluted semantics.
 	 */
-	if (unlikely(!file->f_op->read_iter || file->f_op->read))
+	if (unlikely(!read_iter))
+		return warn_unsupported(file, "read");
+	if (unlikely(file->f_op->read))
 		return warn_unsupported(file, "read");
 
 	init_sync_kiocb(&kiocb, file);
 	kiocb.ki_pos = pos ? *pos : 0;
 	iov_iter_kvec(&iter, ITER_DEST, &iov, 1, iov.iov_len);
-	ret = file->f_op->read_iter(&kiocb, &iter);
+	ret = read_iter(&kiocb, &iter);
 	if (ret > 0) {
 		if (pos)
 			*pos = kiocb.ki_pos;
@@ -539,8 +549,20 @@ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_READ))
 		return -EINVAL;
+#ifdef __SAFE_C__
+	{
+		bool ok;
+		__unsafe {
+			ok = access_ok(__unsafe_forge_single(const void __user *, buf),
+				       count);
+		}
+		if (unlikely(!ok))
+			return -EFAULT;
+	}
+#else
 	if (unlikely(!access_ok(buf, count)))
 		return -EFAULT;
+#endif
 
 	ret = rw_verify_area(READ, file, pos, count);
 	if (ret)
@@ -570,8 +592,13 @@ static ssize_t new_sync_write(struct file *filp, const char __user *buf, size_t 
 
 	init_sync_kiocb(&kiocb, filp);
 	kiocb.ki_pos = (ppos ? *ppos : 0);
-	iov_iter_ubuf(&iter, ITER_SOURCE, (void __user *)buf, len);
+	__unsafe {
+		iov_iter_ubuf(&iter, ITER_SOURCE,
+			      __unsafe_forge_single(void __user *, buf), len);
+	}
 
+	if (unlikely(!filp->f_op->write_iter))
+		return -EINVAL;
 	ret = filp->f_op->write_iter(&kiocb, &iter);
 	BUG_ON(ret == -EIOCBQUEUED);
 	if (ret > 0 && ppos)
@@ -585,6 +612,9 @@ ssize_t __kernel_write_iter(struct file *file, struct iov_iter *from, loff_t *po
 	struct kiocb kiocb;
 	ssize_t ret;
 
+	ssize_t (*__safec_nullable write_iter)(struct kiocb *, struct iov_iter *) =
+		file->f_op->write_iter;
+
 	if (WARN_ON_ONCE(!(file->f_mode & FMODE_WRITE)))
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_WRITE))
@@ -593,12 +623,14 @@ ssize_t __kernel_write_iter(struct file *file, struct iov_iter *from, loff_t *po
 	 * Also fail if ->write_iter and ->write are both wired up as that
 	 * implies very convoluted semantics.
 	 */
-	if (unlikely(!file->f_op->write_iter || file->f_op->write))
+	if (unlikely(!write_iter))
+		return warn_unsupported(file, "write");
+	if (unlikely(file->f_op->write))
 		return warn_unsupported(file, "write");
 
 	init_sync_kiocb(&kiocb, file);
 	kiocb.ki_pos = pos ? *pos : 0;
-	ret = file->f_op->write_iter(&kiocb, from);
+	ret = write_iter(&kiocb, from);
 	if (ret > 0) {
 		if (pos)
 			*pos = kiocb.ki_pos;
@@ -612,11 +644,20 @@ ssize_t __kernel_write_iter(struct file *file, struct iov_iter *from, loff_t *po
 /* caller is responsible for file_start_write/file_end_write */
 ssize_t __kernel_write(struct file *file, const void *buf, size_t count, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	struct kvec iov = {
+		.iov_len	= min_t(size_t, count, MAX_RW_COUNT),
+	};
+	struct iov_iter iter;
+
+	__unsafe { iov.iov_base = __unsafe_forge_single(void *, buf); }
+#else
 	struct kvec iov = {
 		.iov_base	= (void *)buf,
 		.iov_len	= min_t(size_t, count, MAX_RW_COUNT),
 	};
 	struct iov_iter iter;
+#endif
 	iov_iter_kvec(&iter, ITER_SOURCE, &iov, 1, iov.iov_len);
 	return __kernel_write_iter(file, &iter, pos);
 }
@@ -652,8 +693,20 @@ ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_WRITE))
 		return -EINVAL;
+#ifdef __SAFE_C__
+	{
+		bool ok;
+		__unsafe {
+			ok = access_ok(__unsafe_forge_single(const void __user *, buf),
+				       count);
+		}
+		if (unlikely(!ok))
+			return -EFAULT;
+	}
+#else
 	if (unlikely(!access_ok(buf, count)))
 		return -EFAULT;
+#endif
 
 	ret = rw_verify_area(WRITE, file, pos, count);
 	if (ret)
@@ -677,7 +730,7 @@ ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_
 }
 
 /* file_ppos returns &file->f_pos or NULL if file is stream */
-static inline loff_t *file_ppos(struct file *file)
+static inline loff_t *__safec_nullable file_ppos(struct file *file)
 {
 	return file->f_mode & FMODE_STREAM ? NULL : &file->f_pos;
 }
@@ -688,12 +741,16 @@ ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
 	ssize_t ret = -EBADF;
 
 	if (!fd_empty(f)) {
+#ifdef __SAFE_C__
+		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
+#else
 		loff_t pos, *ppos = file_ppos(fd_file(f));
+#endif
 		if (ppos) {
 			pos = *ppos;
 			ppos = &pos;
 		}
-		ret = vfs_read(fd_file(f), buf, count, ppos);
+		__unsafe { ret = vfs_read(fd_file(f), buf, count, ppos); }
 		if (ret >= 0 && ppos)
 			fd_file(f)->f_pos = pos;
 	}
@@ -711,12 +768,16 @@ ssize_t ksys_write(unsigned int fd, const char __user *buf, size_t count)
 	ssize_t ret = -EBADF;
 
 	if (!fd_empty(f)) {
+#ifdef __SAFE_C__
+		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
+#else
 		loff_t pos, *ppos = file_ppos(fd_file(f));
+#endif
 		if (ppos) {
 			pos = *ppos;
 			ppos = &pos;
 		}
-		ret = vfs_write(fd_file(f), buf, count, ppos);
+		__unsafe { ret = vfs_write(fd_file(f), buf, count, ppos); }
 		if (ret >= 0 && ppos)
 			fd_file(f)->f_pos = pos;
 	}
@@ -802,10 +863,15 @@ static ssize_t do_iter_readv_writev(struct file *filp, struct iov_iter *iter,
 		return ret;
 	kiocb.ki_pos = (ppos ? *ppos : 0);
 
-	if (type == READ)
+	if (type == READ) {
+		if (unlikely(!filp->f_op->read_iter))
+			return -EINVAL;
 		ret = filp->f_op->read_iter(&kiocb, iter);
-	else
+	} else {
+		if (unlikely(!filp->f_op->write_iter))
+			return -EINVAL;
 		ret = filp->f_op->write_iter(&kiocb, iter);
+	}
 	BUG_ON(ret == -EIOCBQUEUED);
 	if (ppos)
 		*ppos = kiocb.ki_pos;
@@ -825,11 +891,17 @@ static ssize_t do_loop_readv_writev(struct file *filp, struct iov_iter *iter,
 		ssize_t nr;
 
 		if (type == READ) {
-			nr = filp->f_op->read(filp, iter_iov_addr(iter),
-						iter_iov_len(iter), ppos);
+			__unsafe {
+				nr = filp->f_op->read(filp, iter_iov_addr(iter),
+						      iter_iov_len(iter), ppos);
+			}
 		} else {
-			nr = filp->f_op->write(filp, iter_iov_addr(iter),
-						iter_iov_len(iter), ppos);
+			__unsafe {
+				nr = filp->f_op->write(filp,
+						       __unsafe_forge_null_terminated(const char __user *,
+										      iter_iov_addr(iter)),
+						       iter_iov_len(iter), ppos);
+			}
 		}
 
 		if (nr < 0) {
@@ -972,7 +1044,7 @@ static ssize_t vfs_readv(struct file *file, const struct iovec __user *vec,
 			 unsigned long vlen, loff_t *pos, rwf_t flags)
 {
 	struct iovec iovstack[UIO_FASTIOV];
-	struct iovec *iov = iovstack;
+	struct iovec *__single iov = iovstack;
 	struct iov_iter iter;
 	size_t tot_len;
 	ssize_t ret = 0;
@@ -1010,7 +1082,7 @@ static ssize_t vfs_writev(struct file *file, const struct iovec __user *vec,
 			  unsigned long vlen, loff_t *pos, rwf_t flags)
 {
 	struct iovec iovstack[UIO_FASTIOV];
-	struct iovec *iov = iovstack;
+	struct iovec *__single iov = iovstack;
 	struct iov_iter iter;
 	size_t tot_len;
 	ssize_t ret = 0;
@@ -1053,12 +1125,16 @@ static ssize_t do_readv(unsigned long fd, const struct iovec __user *vec,
 	ssize_t ret = -EBADF;
 
 	if (!fd_empty(f)) {
+#ifdef __SAFE_C__
+		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
+#else
 		loff_t pos, *ppos = file_ppos(fd_file(f));
+#endif
 		if (ppos) {
 			pos = *ppos;
 			ppos = &pos;
 		}
-		ret = vfs_readv(fd_file(f), vec, vlen, ppos, flags);
+		__unsafe { ret = vfs_readv(fd_file(f), vec, vlen, ppos, flags); }
 		if (ret >= 0 && ppos)
 			fd_file(f)->f_pos = pos;
 	}
@@ -1076,12 +1152,16 @@ static ssize_t do_writev(unsigned long fd, const struct iovec __user *vec,
 	ssize_t ret = -EBADF;
 
 	if (!fd_empty(f)) {
+#ifdef __SAFE_C__
+		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
+#else
 		loff_t pos, *ppos = file_ppos(fd_file(f));
+#endif
 		if (ppos) {
 			pos = *ppos;
 			ppos = &pos;
 		}
-		ret = vfs_writev(fd_file(f), vec, vlen, ppos, flags);
+		__unsafe { ret = vfs_writev(fd_file(f), vec, vlen, ppos, flags); }
 		if (ret >= 0 && ppos)
 			fd_file(f)->f_pos = pos;
 	}

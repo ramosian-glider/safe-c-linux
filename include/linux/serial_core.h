@@ -378,31 +378,31 @@ struct uart_ops {
 	unsigned int	(*get_mctrl)(struct uart_port *);
 	void		(*stop_tx)(struct uart_port *);
 	void		(*start_tx)(struct uart_port *);
-	void		(*throttle)(struct uart_port *);
-	void		(*unthrottle)(struct uart_port *);
-	void		(*send_xchar)(struct uart_port *, char ch);
+	void		(*__safec_nullable throttle)(struct uart_port *);
+	void		(*__safec_nullable unthrottle)(struct uart_port *);
+	void		(*__safec_nullable send_xchar)(struct uart_port *, char ch);
 	void		(*stop_rx)(struct uart_port *);
-	void		(*start_rx)(struct uart_port *);
-	void		(*enable_ms)(struct uart_port *);
-	void		(*break_ctl)(struct uart_port *, int ctl);
+	void		(*__safec_nullable start_rx)(struct uart_port *);
+	void		(*__safec_nullable enable_ms)(struct uart_port *);
+	void		(*__safec_nullable break_ctl)(struct uart_port *, int ctl);
 	int		(*startup)(struct uart_port *);
 	void		(*shutdown)(struct uart_port *);
-	void		(*flush_buffer)(struct uart_port *);
+	void		(*__safec_nullable flush_buffer)(struct uart_port *);
 	void		(*set_termios)(struct uart_port *, struct ktermios *new,
 				       const struct ktermios *old);
-	void		(*set_ldisc)(struct uart_port *, struct ktermios *);
-	void		(*pm)(struct uart_port *, unsigned int state,
+	void		(*__safec_nullable set_ldisc)(struct uart_port *, struct ktermios *);
+	void		(*__safec_nullable pm)(struct uart_port *, unsigned int state,
 			      unsigned int oldstate);
-	const char	*(*type)(struct uart_port *);
-	void		(*release_port)(struct uart_port *);
-	int		(*request_port)(struct uart_port *);
+	const char	*(*__safec_nullable type)(struct uart_port *);
+	void		(*__safec_nullable release_port)(struct uart_port *);
+	int		(*__safec_nullable request_port)(struct uart_port *);
 	void		(*config_port)(struct uart_port *, int);
-	int		(*verify_port)(struct uart_port *, struct serial_struct *);
-	int		(*ioctl)(struct uart_port *, unsigned int, unsigned long);
+	int		(*__safec_nullable verify_port)(struct uart_port *, struct serial_struct *);
+	int		(*__safec_nullable ioctl)(struct uart_port *, unsigned int, unsigned long);
 #ifdef CONFIG_CONSOLE_POLL
-	int		(*poll_init)(struct uart_port *);
-	void		(*poll_put_char)(struct uart_port *, unsigned char);
-	int		(*poll_get_char)(struct uart_port *);
+	int		(*__safec_nullable poll_init)(struct uart_port *);
+	void		(*__safec_nullable poll_put_char)(struct uart_port *, unsigned char);
+	int		(*__safec_nullable poll_get_char)(struct uart_port *);
 #endif
 };
 
@@ -443,38 +443,38 @@ enum uart_iotype {
 struct uart_port {
 	spinlock_t		lock;			/* port lock */
 	unsigned long		iobase;			/* in/out[bwl] */
-	unsigned char __iomem	*membase;		/* read/write[bwl] */
+	unsigned char __iomem	*__safec_nullable membase;		/* read/write[bwl] */
 	u32			(*serial_in)(struct uart_port *, unsigned int offset);
 	void			(*serial_out)(struct uart_port *, unsigned int offset, u32 val);
-	void			(*set_termios)(struct uart_port *,
+	void			(*__safec_nullable set_termios)(struct uart_port *,
 				               struct ktermios *new,
 				               const struct ktermios *old);
-	void			(*set_ldisc)(struct uart_port *,
+	void			(*__safec_nullable set_ldisc)(struct uart_port *,
 					     struct ktermios *);
-	unsigned int		(*get_mctrl)(struct uart_port *);
-	void			(*set_mctrl)(struct uart_port *, unsigned int);
-	unsigned int		(*get_divisor)(struct uart_port *,
+	unsigned int		(*__safec_nullable get_mctrl)(struct uart_port *);
+	void			(*__safec_nullable set_mctrl)(struct uart_port *, unsigned int);
+	unsigned int		(*__safec_nullable get_divisor)(struct uart_port *,
 					       unsigned int baud,
 					       unsigned int *frac);
-	void			(*set_divisor)(struct uart_port *,
+	void			(*__safec_nullable set_divisor)(struct uart_port *,
 					       unsigned int baud,
 					       unsigned int quot,
 					       unsigned int quot_frac);
-	int			(*get_rxtrig)(struct uart_port *port);
-	int			(*set_rxtrig)(struct uart_port *port, unsigned char bytes);
-	int			(*startup)(struct uart_port *port);
-	void			(*shutdown)(struct uart_port *port);
-	void			(*throttle)(struct uart_port *port);
-	void			(*unthrottle)(struct uart_port *port);
-	void			(*break_ctl)(struct uart_port *port, int break_state);
-	int			(*handle_irq)(struct uart_port *);
-	void			(*pm)(struct uart_port *, unsigned int state,
+	int			(*__safec_nullable get_rxtrig)(struct uart_port *port);
+	int			(*__safec_nullable set_rxtrig)(struct uart_port *port, unsigned char bytes);
+	int			(*__safec_nullable startup)(struct uart_port *port);
+	void			(*__safec_nullable shutdown)(struct uart_port *port);
+	void			(*__safec_nullable throttle)(struct uart_port *port);
+	void			(*__safec_nullable unthrottle)(struct uart_port *port);
+	void			(*__safec_nullable break_ctl)(struct uart_port *port, int break_state);
+	int			(*__safec_nullable handle_irq)(struct uart_port *);
+	void			(*__safec_nullable pm)(struct uart_port *, unsigned int state,
 				      unsigned int old);
-	void			(*handle_break)(struct uart_port *);
-	int			(*rs485_config)(struct uart_port *,
+	void			(*__safec_nullable handle_break)(struct uart_port *);
+	int			(*__safec_nullable rs485_config)(struct uart_port *,
 						struct ktermios *termios,
 						struct serial_rs485 *rs485);
-	int			(*iso7816_config)(struct uart_port *,
+	int			(*__safec_nullable iso7816_config)(struct uart_port *,
 						  struct serial_iso7816 *iso7816);
 	unsigned int		ctrl_id;		/* optional serial core controller id */
 	unsigned int		port_id;		/* optional serial core port id */
@@ -497,7 +497,7 @@ struct uart_port {
 	struct uart_state	*state;			/* pointer to parent state */
 	struct uart_icount	icount;			/* statistics */
 
-	struct console		*cons;			/* struct console, if any */
+	struct console		*__safec_nullable cons;		/* struct console, if any */
 	/* flags must be updated while holding port mutex */
 	upf_t			flags;
 
@@ -582,8 +582,8 @@ struct uart_port {
 	unsigned int		minor;
 	resource_size_t		mapbase;		/* for ioremap */
 	resource_size_t		mapsize;
-	struct device		*dev;			/* serial port physical parent device */
-	struct serial_port_device *port_dev;		/* serial core port device */
+	struct device		*__safec_nullable dev;		/* serial port physical parent device */
+	struct serial_port_device *__safec_nullable port_dev;	/* serial core port device */
 
 	unsigned long		sysrq;			/* sysrq timeout */
 	u8			sysrq_ch;		/* char for sysrq */
@@ -593,15 +593,15 @@ struct uart_port {
 	unsigned char		hub6;			/* this should be in the 8250 driver */
 	unsigned char		suspended;
 	unsigned char		console_reinit;
-	const char		*name;			/* port name */
-	struct attribute_group	*attr_group;		/* port specific attributes */
-	const struct attribute_group **tty_groups;	/* all attributes (serial core use only) */
+	const char		*__safec_nullable name;			/* port name */
+	struct attribute_group	*__safec_nullable attr_group;		/* port specific attributes */
+	const struct attribute_group **__safec_nullable tty_groups;	/* all attributes (serial core use only) */
 	struct serial_rs485     rs485;
 	struct serial_rs485	rs485_supported;	/* Supported mask for serial_rs485 */
-	struct gpio_desc	*rs485_term_gpio;	/* enable RS485 bus termination */
-	struct gpio_desc	*rs485_rx_during_tx_gpio; /* Output GPIO that sets the state of RS485 RX during TX */
+	struct gpio_desc	*__safec_nullable rs485_term_gpio;	/* enable RS485 bus termination */
+	struct gpio_desc	*__safec_nullable rs485_rx_during_tx_gpio; /* Output GPIO that sets the state of RS485 RX during TX */
 	struct serial_iso7816   iso7816;
-	void			*private_data;		/* generic platform data pointer */
+	void			*__safec_nullable private_data;		/* generic platform data pointer */
 };
 
 /*
@@ -668,29 +668,35 @@ static inline bool __uart_port_using_nbcon(struct uart_port *up)
 /* Only for internal port lock wrapper usage. */
 static inline bool __uart_port_nbcon_try_acquire(struct uart_port *up)
 {
-	if (!__uart_port_using_nbcon(up))
+	struct console *__safec_nullable con = up->cons;
+
+	if (!__uart_port_using_nbcon(up) || !con)
 		return true;
 
-	return nbcon_device_try_acquire(up->cons);
+	return nbcon_device_try_acquire(con);
 }
 
 /* Only for internal port lock wrapper usage. */
 static inline void __uart_port_nbcon_acquire(struct uart_port *up)
 {
-	if (!__uart_port_using_nbcon(up))
+	struct console *__safec_nullable con = up->cons;
+
+	if (!__uart_port_using_nbcon(up) || !con)
 		return;
 
-	while (!nbcon_device_try_acquire(up->cons))
+	while (!nbcon_device_try_acquire(con))
 		cpu_relax();
 }
 
 /* Only for internal port lock wrapper usage. */
 static inline void __uart_port_nbcon_release(struct uart_port *up)
 {
-	if (!__uart_port_using_nbcon(up))
+	struct console *__safec_nullable con = up->cons;
+
+	if (!__uart_port_using_nbcon(up) || !con)
 		return;
 
-	nbcon_device_release(up->cons);
+	nbcon_device_release(con);
 }
 
 /**
@@ -839,7 +845,7 @@ struct uart_state {
 
 	atomic_t		refcount;
 	wait_queue_head_t	remove_wait;
-	struct uart_port	*uart_port;
+	struct uart_port	*__safec_nullable uart_port;
 };
 
 #define UART_XMIT_SIZE	PAGE_SIZE
@@ -898,13 +904,13 @@ struct uart_driver {
 	int			 major;
 	int			 minor;
 	int			 nr;
-	struct console		*cons;
+	struct console		*__safec_nullable cons;
 
 	/*
 	 * these are private; the low level driver should not
 	 * touch these; they should be initialised to NULL
 	 */
-	struct uart_state	*state;
+	struct uart_state	*__safec_nullable state;
 	struct tty_driver	*tty_driver;
 };
 
@@ -1076,7 +1082,7 @@ struct earlycon_id {
 	char	name[15];
 	char	name_term;	/* In case compiler didn't '\0' term name */
 	char	compatible[128];
-	int	(*setup)(struct earlycon_device *, const char *options);
+	int	(*__safec_nullable setup)(struct earlycon_device *, const char *options);
 };
 
 extern const struct earlycon_id __earlycon_table[];
@@ -1124,9 +1130,9 @@ int uart_parse_earlycon(char *p, enum uart_iotype *iotype,
 			resource_size_t *addr, char **options);
 void uart_parse_options(const char *options, int *baud, int *parity, int *bits,
 			int *flow);
-int uart_set_options(struct uart_port *port, struct console *co, int baud,
-		     int parity, int bits, int flow);
-struct tty_driver *uart_console_device(struct console *co, int *index);
+int uart_set_options(struct uart_port *port, struct console *__safec_nullable co,
+		     int baud, int parity, int bits, int flow);
+struct tty_driver *__safec_nullable uart_console_device(struct console *co, int *index);
 void uart_console_write(struct uart_port *port, const char *s,
 			unsigned int count,
 			void (*putchar)(struct uart_port *, unsigned char));
@@ -1327,8 +1333,12 @@ static inline int uart_handle_break(struct uart_port *port)
 		port->sysrq = 0;
 	}
 #endif
-	if (port->flags & UPF_SAK)
-		do_SAK(state->port.tty);
+	if (port->flags & UPF_SAK) {
+		struct tty_struct *__safec_nullable tty = state->port.tty;
+
+		if (tty)
+			do_SAK(tty);
+	}
 	return 0;
 }
 

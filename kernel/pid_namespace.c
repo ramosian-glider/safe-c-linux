@@ -164,10 +164,12 @@ static void destroy_pid_namespace_work(struct work_struct *work)
 		container_of(work, struct pid_namespace, work);
 
 	do {
-		struct pid_namespace *parent;
+		struct pid_namespace *__safec_nullable parent;
 
 		parent = ns->parent;
 		destroy_pid_namespace(ns);
+		if (!parent)
+			break;
 		ns = parent;
 	} while (ns != &init_pid_ns && ns_ref_put(ns));
 }
@@ -381,11 +383,11 @@ static void pidns_put(struct ns_common *ns)
 bool pidns_is_ancestor(struct pid_namespace *child,
 		       struct pid_namespace *ancestor)
 {
-	struct pid_namespace *ns;
+	struct pid_namespace *__safec_nullable ns;
 
 	if (child->level < ancestor->level)
 		return false;
-	for (ns = child; ns->level > ancestor->level; ns = ns->parent)
+	for (ns = child; ns && ns->level > ancestor->level; ns = ns->parent)
 		;
 	return ns == ancestor;
 }
@@ -419,10 +421,13 @@ static int pidns_install(struct nsset *nsset, struct ns_common *ns)
 static struct ns_common *pidns_get_parent(struct ns_common *ns)
 {
 	struct pid_namespace *active = task_active_pid_ns(current);
-	struct pid_namespace *pid_ns, *p;
+	struct pid_namespace *__safec_nullable pid_ns;
+	struct pid_namespace *__safec_nullable p;
 
 	/* See if the parent is in the current namespace */
 	pid_ns = p = to_pid_ns(ns)->parent;
+	if (!pid_ns)
+		return ERR_PTR(-EPERM);
 	for (;;) {
 		if (!p)
 			return ERR_PTR(-EPERM);

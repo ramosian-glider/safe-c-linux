@@ -140,7 +140,7 @@ struct kunit_case {
 	struct string_stream *log;
 };
 
-static inline char *kunit_status_to_ok_not_ok(enum kunit_status status)
+static inline const char *kunit_status_to_ok_not_ok(enum kunit_status status)
 {
 	switch (status) {
 	case KUNIT_SKIPPED:
@@ -555,9 +555,28 @@ void kunit_kfree_const(struct kunit *test, const void *x);
  *
  * See kstrdup() and kunit_kmalloc_array() for more information.
  */
-static inline char *kunit_kstrdup(struct kunit *test, const char *str, gfp_t gfp)
+static inline char *__null_terminated __safec_nullable
+kunit_kstrdup(struct kunit *test, const char *__safec_nullable str, gfp_t gfp)
 {
 	size_t len;
+#ifdef __SAFE_C__
+	char *__bidi_indexable __safec_nullable buf;
+
+	if (!str)
+		return NULL;
+
+	len = strlen(str) + 1;
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(char *,
+			kunit_kmalloc(test, len, gfp), len);
+		if (!buf)
+			return NULL;
+		memcpy(buf, __unsafe_forge_bidi_indexable(const void *,
+							  (unsigned long)str, len),
+		       len);
+		return __unsafe_forge_null_terminated(char *, buf);
+	}
+#else
 	char *buf;
 
 	if (!str)
@@ -568,6 +587,7 @@ static inline char *kunit_kstrdup(struct kunit *test, const char *str, gfp_t gfp
 	if (buf)
 		memcpy(buf, str, len);
 	return buf;
+#endif
 }
 
 /**

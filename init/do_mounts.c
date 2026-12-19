@@ -55,7 +55,16 @@ __setup("rw", readwrite);
 
 static int __init root_dev_setup(char *line)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, line);
+	}
+	strscpy(saved_root_name, s, sizeof(saved_root_name));
+#else
 	strscpy(saved_root_name, line, sizeof(saved_root_name));
+#endif
 	return 1;
 }
 
@@ -74,16 +83,30 @@ __setup("rootwait", rootwait_setup);
 static int __init rootwait_timeout_setup(char *str)
 {
 	int sec;
+	int val;
 
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+	if (kstrtoint(s, 0, &sec) || sec < 0) {
+		pr_warn("ignoring invalid rootwait value\n");
+		goto ignore;
+	}
+#else
 	if (kstrtoint(str, 0, &sec) || sec < 0) {
 		pr_warn("ignoring invalid rootwait value\n");
 		goto ignore;
 	}
+#endif
 
-	if (check_mul_overflow(sec, MSEC_PER_SEC, &root_wait)) {
+	if (check_mul_overflow(sec, MSEC_PER_SEC, &val)) {
 		pr_warn("ignoring excessive rootwait value\n");
 		goto ignore;
 	}
+	root_wait = val;
 
 	return 1;
 
@@ -96,14 +119,14 @@ ignore:
 
 __setup("rootwait=", rootwait_timeout_setup);
 
-static char * __initdata root_mount_data;
+static char *__safec_nullable __initdata root_mount_data;
 static int __init root_data_setup(char *str)
 {
 	root_mount_data = str;
 	return 1;
 }
 
-static char * __initdata root_fs_names;
+static char *__safec_nullable __initdata root_fs_names;
 static int __init fs_names_setup(char *str)
 {
 	root_fs_names = str;
@@ -113,8 +136,18 @@ static int __init fs_names_setup(char *str)
 static unsigned int __initdata root_delay;
 static int __init root_delay_setup(char *str)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+	if (kstrtouint(s, 0, &root_delay))
+		return 0;
+#else
 	if (kstrtouint(str, 0, &root_delay))
 		return 0;
+#endif
 	return 1;
 }
 
@@ -123,9 +156,27 @@ __setup("rootfstype=", fs_names_setup);
 __setup("rootdelay=", root_delay_setup);
 
 /* This can return zero length strings. Caller should check */
-static int __init split_fs_names(char *page, size_t size)
+static int __init split_fs_names(char *__safec_sized_by(size) page, size_t size)
 {
 	int count = 1;
+#ifdef __SAFE_C__
+	const char *__null_terminated rfn;
+	size_t i;
+
+	if (!root_fs_names || !size)
+		return 1;
+
+	__unsafe {
+		rfn = __unsafe_forge_null_terminated(const char *, root_fs_names);
+	}
+	strscpy(page, rfn, size);
+	for (i = 0; i < size && page[i]; i++) {
+		if (page[i] == ',') {
+			page[i] = '\0';
+			count++;
+		}
+	}
+#else
 	char *p = page;
 
 	strscpy(p, root_fs_names, size);
@@ -135,45 +186,173 @@ static int __init split_fs_names(char *page, size_t size)
 			count++;
 		}
 	}
+#endif
 
 	return count;
 }
 
-static int __init do_mount_root(const char *name, const char *fs,
-				 const int flags, const void *data)
+static int __init do_mount_root(const char *__null_terminated name,
+				const char *__null_terminated fs,
+				const int flags,
+				const void *__safec_nullable data)
 {
 	struct super_block *s;
-	char *data_page = NULL;
+	char *__safec_nullable data_page = NULL;
 	int ret;
 
 	if (data) {
+#ifdef __SAFE_C__
+		char *__bidi_indexable __safec_nullable buf = kmalloc(PAGE_SIZE, GFP_KERNEL);
+		const char *__null_terminated dstr;
+
+		if (!buf)
+			return -ENOMEM;
+		__unsafe {
+			dstr = __unsafe_forge_null_terminated(const char *, data);
+		}
+		strscpy_pad(buf, dstr, PAGE_SIZE);
+		data_page = buf;
+#else
 		/* init_mount() requires a full page as fifth argument */
 		data_page = kmalloc(PAGE_SIZE, GFP_KERNEL);
 		if (!data_page)
 			return -ENOMEM;
 		strscpy_pad(data_page, data, PAGE_SIZE);
+#endif
 	}
 
-	ret = init_mount(name, "/root", fs, flags, data_page);
+	if (data_page) {
+		ret = init_mount(name, "/root", fs, flags, data_page);
+	} else {
+#ifdef __SAFE_C__
+		__unsafe {
+			ret = init_mount(name, "/root", fs, flags,
+					 __unsafe_forge_single(void *, 0));
+		}
+#else
+		ret = init_mount(name, "/root", fs, flags, NULL);
+#endif
+	}
 	if (ret)
 		goto out;
 
 	init_chdir("/root");
 	s = current->fs->pwd.dentry->d_sb;
 	ROOT_DEV = s->s_dev;
-	printk(KERN_INFO
-	       "VFS: Mounted root (%s filesystem)%s on device %u:%u.\n",
-	       s->s_type->name,
-	       sb_rdonly(s) ? " readonly" : "",
-	       MAJOR(ROOT_DEV), MINOR(ROOT_DEV));
+	{
+		const char *__null_terminated ro_str = sb_rdonly(s) ? " readonly" : "";
+		printk(KERN_INFO
+		       "VFS: Mounted root (%s filesystem)%s on device %u:%u.\n",
+		       s->s_type->name,
+		       ro_str,
+		       MAJOR(ROOT_DEV), MINOR(ROOT_DEV));
+	}
 
 out:
-	kfree(data_page);
+	if (data_page)
+		kfree(data_page);
 	return ret;
 }
 
 void __init mount_root_generic(char *name, char *pretty_name, int flags)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable fs_names = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	const char *__null_terminated name_nt;
+	const char *__null_terminated pretty_nt;
+	char b[BDEVNAME_SIZE];
+	size_t off;
+	int num_fs, i;
+
+	if (!fs_names)
+		panic("VFS: Unable to mount root fs: not enough memory");
+
+	__unsafe {
+		name_nt = __unsafe_forge_null_terminated(const char *, name);
+		pretty_nt = __unsafe_forge_null_terminated(const char *, pretty_name);
+	}
+
+	scnprintf(b, BDEVNAME_SIZE, "unknown-block(%u,%u)",
+		  MAJOR(ROOT_DEV), MINOR(ROOT_DEV));
+	if (root_fs_names)
+		num_fs = split_fs_names(fs_names, PAGE_SIZE);
+	else
+		num_fs = list_bdev_fs_names(fs_names, PAGE_SIZE);
+retry:
+	for (i = 0, off = 0; i < num_fs && off < PAGE_SIZE; i++) {
+		const char *__null_terminated p;
+		size_t step;
+		int err;
+
+		__unsafe {
+			p = __unsafe_forge_null_terminated(const char *, &fs_names[off]);
+		}
+		step = strlen(p) + 1;
+		if (!fs_names[off]) {
+			off += step;
+			continue;
+		}
+		err = do_mount_root(name_nt, p, flags, root_mount_data);
+		switch (err) {
+			case 0:
+				goto out;
+			case -EACCES:
+			case -EINVAL:
+#ifdef CONFIG_BLOCK
+				init_flush_fput();
+#endif
+				off += step;
+				continue;
+		}
+		printk("VFS: Cannot open root device \"%s\" or %s: error %d\n",
+				pretty_nt, b, err);
+		printk("Please append a correct \"root=\" boot option; here are the available partitions:\n");
+		printk_all_partitions();
+
+		if (root_fs_names)
+			num_fs = list_bdev_fs_names(fs_names, PAGE_SIZE);
+		if (!num_fs) {
+			pr_err("Can't find any bdev filesystem to be used for mount!\n");
+		} else {
+			pr_err("List of all bdev filesystems:\n");
+			for (i = 0, off = 0; i < num_fs && off < PAGE_SIZE; i++) {
+				const char *__null_terminated pname;
+
+				__unsafe {
+					pname = __unsafe_forge_null_terminated(
+						const char *, &fs_names[off]);
+				}
+				pr_err(" %s", pname);
+				off += strlen(pname) + 1;
+			}
+			pr_err("\n");
+		}
+
+		panic("VFS: Unable to mount root fs on %s", b);
+	}
+	if (!(flags & SB_RDONLY)) {
+		flags |= SB_RDONLY;
+		goto retry;
+	}
+
+	printk("List of all partitions:\n");
+	printk_all_partitions();
+	printk("No filesystem could mount root, tried: ");
+	for (i = 0, off = 0; i < num_fs && off < PAGE_SIZE; i++) {
+		const char *__null_terminated pname;
+
+		__unsafe {
+			pname = __unsafe_forge_null_terminated(
+				const char *, &fs_names[off]);
+		}
+		printk(" %s", pname);
+		off += strlen(pname) + 1;
+	}
+	printk("\n");
+	panic("VFS: Unable to mount root fs on \"%s\" or %s", pretty_nt, b);
+out:
+	kfree(fs_names);
+#else
 	char *fs_names = kmalloc(PAGE_SIZE, GFP_KERNEL);
 	char *p;
 	char b[BDEVNAME_SIZE];
@@ -242,6 +421,7 @@ retry:
 	panic("VFS: Unable to mount root fs on \"%s\" or %s", pretty_name, b);
 out:
 	kfree(fs_names);
+#endif
 }
  
 #ifdef CONFIG_ROOT_NFS
@@ -323,7 +503,7 @@ static inline void mount_cifs_root(void)
 }
 #endif /* CONFIG_CIFS_ROOT */
 
-static bool __init fs_is_nodev(char *fstype)
+static bool __init fs_is_nodev(const char *__null_terminated fstype)
 {
 	struct file_system_type *fs = get_fs_type(fstype);
 	bool ret = false;
@@ -338,6 +518,43 @@ static bool __init fs_is_nodev(char *fstype)
 
 static int __init mount_nodev_root(char *root_device_name)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable fs_names;
+	const char *__null_terminated root_nt;
+	size_t off;
+	int err = -EINVAL;
+	int num_fs, i;
+
+	fs_names = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	if (!fs_names)
+		return -EINVAL;
+	__unsafe {
+		root_nt = __unsafe_forge_null_terminated(const char *, root_device_name);
+	}
+	num_fs = split_fs_names(fs_names, PAGE_SIZE);
+
+	for (i = 0, off = 0; i < num_fs && off < PAGE_SIZE; i++) {
+		const char *__null_terminated fstype;
+		size_t step;
+
+		__unsafe {
+			fstype = __unsafe_forge_null_terminated(const char *, &fs_names[off]);
+		}
+		step = strlen(fstype) + 1;
+		if (!fs_names[off] || !fs_is_nodev(fstype)) {
+			off += step;
+			continue;
+		}
+		err = do_mount_root(root_nt, fstype, root_mountflags,
+				    root_mount_data);
+		if (!err)
+			break;
+		off += step;
+	}
+
+	kfree(fs_names);
+	return err;
+#else
 	char *fs_names, *fstype;
 	int err = -EINVAL;
 	int num_fs, i;
@@ -361,6 +578,7 @@ static int __init mount_nodev_root(char *root_device_name)
 
 	kfree(fs_names);
 	return err;
+#endif
 }
 
 #ifdef CONFIG_BLOCK
@@ -406,7 +624,26 @@ void __init mount_root(char *root_device_name)
 static void __init wait_for_root(char *root_device_name)
 {
 	ktime_t end;
+#ifdef __SAFE_C__
+	const char *__null_terminated dev_nt;
 
+	if (ROOT_DEV != 0)
+		return;
+
+	__unsafe {
+		dev_nt = __unsafe_forge_null_terminated(const char *, root_device_name);
+	}
+	pr_info("Waiting for root device %s...\n", dev_nt);
+
+	end = ktime_add_ms(ktime_get_raw(), root_wait);
+
+	while (!driver_probe_done() ||
+	       early_lookup_bdev(dev_nt, &ROOT_DEV) < 0) {
+		msleep(5);
+		if (root_wait > 0 && ktime_after(ktime_get_raw(), end))
+			break;
+	}
+#else
 	if (ROOT_DEV != 0)
 		return;
 
@@ -420,6 +657,7 @@ static void __init wait_for_root(char *root_device_name)
 		if (root_wait > 0 && ktime_after(ktime_get_raw(), end))
 			break;
 	}
+#endif
 
 	async_synchronize_full();
 
@@ -429,7 +667,25 @@ static dev_t __init parse_root_device(char *root_device_name)
 {
 	int error;
 	dev_t dev;
+#ifdef __SAFE_C__
+	const char *__null_terminated dev_nt;
 
+	__unsafe {
+		dev_nt = __unsafe_forge_null_terminated(const char *, root_device_name);
+	}
+
+	if (!strncmp(dev_nt, "mtd", 3) ||
+	    !strncmp(dev_nt, "ubi", 3))
+		return Root_Generic;
+	if (strcmp(dev_nt, "/dev/nfs") == 0)
+		return Root_NFS;
+	if (strcmp(dev_nt, "/dev/cifs") == 0)
+		return Root_CIFS;
+	if (strcmp(dev_nt, "/dev/ram") == 0)
+		return Root_RAM0;
+
+	error = early_lookup_bdev(dev_nt, &dev);
+#else
 	if (!strncmp(root_device_name, "mtd", 3) ||
 	    !strncmp(root_device_name, "ubi", 3))
 		return Root_Generic;
@@ -441,6 +697,7 @@ static dev_t __init parse_root_device(char *root_device_name)
 		return Root_RAM0;
 
 	error = early_lookup_bdev(root_device_name, &dev);
+#endif
 	if (error) {
 		if (error == -EINVAL && root_wait) {
 			pr_err("Disabling rootwait; root= is invalid.\n");
@@ -522,7 +779,19 @@ void __init init_rootfs(void)
 	if (IS_ENABLED(CONFIG_TMPFS)) {
 		if (!saved_root_name[0] && !root_fs_names)
 			is_tmpfs = true;
-		else if (root_fs_names && !!strstr(root_fs_names, "tmpfs"))
-			is_tmpfs = true;
+		else if (root_fs_names) {
+#ifdef __SAFE_C__
+			const char *__null_terminated rfn;
+
+			__unsafe {
+				rfn = __unsafe_forge_null_terminated(const char *, root_fs_names);
+			}
+			if (!!strstr(rfn, "tmpfs"))
+				is_tmpfs = true;
+#else
+			if (!!strstr(root_fs_names, "tmpfs"))
+				is_tmpfs = true;
+#endif
+		}
 	}
 }

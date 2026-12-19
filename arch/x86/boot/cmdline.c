@@ -25,12 +25,17 @@ static inline int myisspace(u8 c)
  * Returns the length of the argument (regardless of if it was
  * truncated to fit in the buffer), or -1 on not found.
  */
-int __cmdline_find_option(unsigned long cmdline_ptr, const char *option, char *buffer, int bufsize)
+int __cmdline_find_option(unsigned long cmdline_ptr, const char *option,
+			  char *__safec_counted_by(bufsize) buffer, int bufsize)
 {
 	addr_t cptr;
 	char c;
 	int len = -1;
+#ifdef __SAFE_C__
+	const char *__null_terminated opptr = "";
+#else
 	const char *opptr = NULL;
+#endif
 	char *bufptr = buffer;
 	enum {
 		st_wordstart,	/* Start of word/after whitespace */
@@ -102,7 +107,11 @@ int __cmdline_find_option_bool(unsigned long cmdline_ptr, const char *option)
 	addr_t cptr;
 	char c;
 	int pos = 0, wstart = 0;
+#ifdef __SAFE_C__
+	const char *__null_terminated opptr = "";
+#else
 	const char *opptr = NULL;
+#endif
 	enum {
 		st_wordstart,	/* Start of word/after whitespace */
 		st_wordcmp,	/* Comparing this word */

@@ -236,7 +236,7 @@ void __msi_unlock_descs(struct device *dev);
 DEFINE_LOCK_GUARD_1(msi_descs_lock, struct device, __msi_lock_descs(_T->lock),
 		    __msi_unlock_descs(_T->lock));
 
-struct msi_desc *msi_domain_first_desc(struct device *dev, unsigned int domid,
+struct msi_desc *__safec_nullable msi_domain_first_desc(struct device *dev, unsigned int domid,
 				       enum msi_desc_filter filter);
 
 /**
@@ -250,13 +250,13 @@ struct msi_desc *msi_domain_first_desc(struct device *dev, unsigned int domid,
  * Return: Pointer to the first MSI descriptor matching the search
  *	   criteria, NULL if none found.
  */
-static inline struct msi_desc *msi_first_desc(struct device *dev,
+static inline struct msi_desc *__safec_nullable msi_first_desc(struct device *dev,
 					      enum msi_desc_filter filter)
 {
 	return msi_domain_first_desc(dev, MSI_DEFAULT_DOMAIN, filter);
 }
 
-struct msi_desc *msi_next_desc(struct device *dev, unsigned int domid,
+struct msi_desc *__safec_nullable msi_next_desc(struct device *dev, unsigned int domid,
 			       enum msi_desc_filter filter);
 
 /**
@@ -705,11 +705,11 @@ void pci_msi_unmask_irq(struct irq_data *data);
 u32 pci_msi_domain_get_msi_rid(struct irq_domain *domain, struct pci_dev *pdev);
 u32 pci_msi_map_rid_ctlr_node(struct irq_domain *domain, struct pci_dev *pdev,
 			      struct fwnode_handle **node);
-struct irq_domain *pci_msi_get_device_domain(struct pci_dev *pdev);
+struct irq_domain *__safec_nullable pci_msi_get_device_domain(struct pci_dev *pdev);
 void pci_msix_prepare_desc(struct irq_domain *domain, msi_alloc_info_t *arg,
 			   struct msi_desc *desc);
 #else /* CONFIG_PCI_MSI */
-static inline struct irq_domain *pci_msi_get_device_domain(struct pci_dev *pdev)
+static inline struct irq_domain *__safec_nullable pci_msi_get_device_domain(struct pci_dev *pdev)
 {
 	return NULL;
 }

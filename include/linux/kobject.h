@@ -62,12 +62,12 @@ enum kobject_action {
 };
 
 struct kobject {
-	const char		*name;
+	const char		*__safec_nullable name;
 	struct list_head	entry;
-	struct kobject		*parent;
-	struct kset		*kset;
-	const struct kobj_type	*ktype;
-	struct kernfs_node	*sd; /* sysfs directory entry */
+	struct kobject		*__safec_nullable parent;
+	struct kset		*__safec_nullable kset;
+	const struct kobj_type	*__safec_nullable ktype;
+	struct kernfs_node	*__safec_nullable sd; /* sysfs directory entry */
 	struct kref		kref;
 
 	unsigned int state_initialized:1;
@@ -82,44 +82,47 @@ struct kobject {
 };
 
 __printf(2, 3) int kobject_set_name(struct kobject *kobj, const char *name, ...);
-__printf(2, 0) int kobject_set_name_vargs(struct kobject *kobj, const char *fmt, va_list vargs);
+__printf(2, 0) int kobject_set_name_vargs(struct kobject *kobj,
+					   const char *__safec_nullable fmt,
+					   va_list vargs);
 
-static inline const char *kobject_name(const struct kobject *kobj)
+static inline const char *__safec_nullable kobject_name(const struct kobject *kobj)
 {
 	return kobj->name;
 }
 
 void kobject_init(struct kobject *kobj, const struct kobj_type *ktype);
 __printf(3, 4) __must_check int kobject_add(struct kobject *kobj,
-					    struct kobject *parent,
-					    const char *fmt, ...);
+					    struct kobject *__safec_nullable parent,
+					    const char *__safec_nullable fmt, ...);
 __printf(4, 5) __must_check int kobject_init_and_add(struct kobject *kobj,
 						     const struct kobj_type *ktype,
-						     struct kobject *parent,
-						     const char *fmt, ...);
+						     struct kobject *__safec_nullable parent,
+						     const char *__safec_nullable fmt, ...);
 
-void kobject_del(struct kobject *kobj);
+void kobject_del(struct kobject *__safec_nullable kobj);
 
-struct kobject * __must_check kobject_create_and_add(const char *name, struct kobject *parent);
+struct kobject *__safec_nullable __must_check kobject_create_and_add(const char *name,
+								    struct kobject *__safec_nullable parent);
 
 int __must_check kobject_rename(struct kobject *, const char *new_name);
-int __must_check kobject_move(struct kobject *, struct kobject *);
+int __must_check kobject_move(struct kobject *, struct kobject *__safec_nullable);
 
-struct kobject *kobject_get(struct kobject *kobj);
-struct kobject * __must_check kobject_get_unless_zero(struct kobject *kobj);
-void kobject_put(struct kobject *kobj);
+struct kobject *__safec_nullable kobject_get(struct kobject *__safec_nullable kobj);
+struct kobject *__safec_nullable __must_check kobject_get_unless_zero(struct kobject *__safec_nullable kobj);
+void kobject_put(struct kobject *__safec_nullable kobj);
 
-const struct ns_common *kobject_namespace(const struct kobject *kobj);
+const struct ns_common *__safec_nullable kobject_namespace(const struct kobject *kobj);
 void kobject_get_ownership(const struct kobject *kobj, kuid_t *uid, kgid_t *gid);
-char *kobject_get_path(const struct kobject *kobj, gfp_t flag);
+char *__safec_nullable kobject_get_path(const struct kobject *kobj, gfp_t flag);
 
 struct kobj_type {
-	void (*release)(struct kobject *kobj);
-	const struct sysfs_ops *sysfs_ops;
-	const struct attribute_group **default_groups;
-	const struct kobj_ns_type_operations *(*child_ns_type)(const struct kobject *kobj);
-	const struct ns_common *(*namespace)(const struct kobject *kobj);
-	void (*get_ownership)(const struct kobject *kobj, kuid_t *uid, kgid_t *gid);
+	void (*__safec_nullable release)(struct kobject *kobj);
+	const struct sysfs_ops *__safec_nullable sysfs_ops;
+	const struct attribute_group **__safec_nullable default_groups;
+	const struct kobj_ns_type_operations *__safec_nullable (*__safec_nullable child_ns_type)(const struct kobject *kobj);
+	const struct ns_common *__safec_nullable (*__safec_nullable namespace)(const struct kobject *kobj);
+	void (*__safec_nullable get_ownership)(const struct kobject *kobj, kuid_t *uid, kgid_t *gid);
 };
 
 struct kobj_uevent_env {
@@ -131,22 +134,22 @@ struct kobj_uevent_env {
 };
 
 struct kset_uevent_ops {
-	int (* const filter)(const struct kobject *kobj);
-	const char *(* const name)(const struct kobject *kobj);
-	int (* const uevent)(const struct kobject *kobj, struct kobj_uevent_env *env);
+	int (*__safec_nullable const filter)(const struct kobject *kobj);
+	const char *__safec_nullable (*__safec_nullable const name)(const struct kobject *kobj);
+	int (*__safec_nullable const uevent)(const struct kobject *kobj, struct kobj_uevent_env *env);
 };
 
 struct kobj_attribute {
 	struct attribute attr;
 	__SYSFS_FUNCTION_ALTERNATIVE(
-		ssize_t (*show)(struct kobject *kobj, struct kobj_attribute *attr, char *buf);
-		ssize_t (*show_const)(struct kobject *kobj, const struct kobj_attribute *attr,
+		ssize_t (*__safec_nullable show)(struct kobject *kobj, struct kobj_attribute *attr, char *buf);
+		ssize_t (*__safec_nullable show_const)(struct kobject *kobj, const struct kobj_attribute *attr,
 				      char *buf);
 	);
 	__SYSFS_FUNCTION_ALTERNATIVE(
-		ssize_t (*store)(struct kobject *kobj, struct kobj_attribute *attr,
+		ssize_t (*__safec_nullable store)(struct kobject *kobj, struct kobj_attribute *attr,
 				 const char *buf, size_t count);
-		ssize_t (*store_const)(struct kobject *kobj, const struct kobj_attribute *attr,
+		ssize_t (*__safec_nullable store_const)(struct kobject *kobj, const struct kobj_attribute *attr,
 				       const char *buf, size_t count);
 	);
 };
@@ -156,7 +159,7 @@ typedef ssize_t __kobj_show_handler_const(struct kobject *kobj, const struct kob
 typedef ssize_t __kobj_store_handler_const(struct kobject *kobj, const struct kobj_attribute *attr,
 					   const char *buf, size_t count);
 
-#ifdef CONFIG_CFI
+#if defined(CONFIG_CFI) || defined(__SAFE_C__)
 
 #define __KOBJ_ATTR_SHOW_STORE(_show, _store)						\
 	.show		= _Generic(_show,						\
@@ -236,51 +239,58 @@ struct kset {
 	struct list_head list;
 	spinlock_t list_lock;
 	struct kobject kobj;
-	const struct kset_uevent_ops *uevent_ops;
+	const struct kset_uevent_ops *__safec_nullable uevent_ops;
 } __randomize_layout;
 
 void kset_init(struct kset *kset);
 int __must_check kset_register(struct kset *kset);
 void kset_unregister(struct kset *kset);
-struct kset * __must_check kset_create_and_add(const char *name, const struct kset_uevent_ops *u,
-					       struct kobject *parent_kobj);
+struct kset *__safec_nullable __must_check kset_create_and_add(const char *name,
+							      const struct kset_uevent_ops *__safec_nullable u,
+							      struct kobject *__safec_nullable parent_kobj);
 
-static inline struct kset *to_kset(struct kobject *kobj)
+static inline struct kset *__safec_nullable to_kset(struct kobject *__safec_nullable kobj)
 {
 	return kobj ? container_of(kobj, struct kset, kobj) : NULL;
 }
 
-static inline struct kset *kset_get(struct kset *k)
+static inline struct kset *__safec_nullable kset_get(struct kset *__safec_nullable k)
 {
 	return k ? to_kset(kobject_get(&k->kobj)) : NULL;
 }
 
-static inline void kset_put(struct kset *k)
+static inline void kset_put(struct kset *__safec_nullable k)
 {
-	kobject_put(&k->kobj);
+	if (k)
+		kobject_put(&k->kobj);
 }
 
-static inline const struct kobj_type *get_ktype(const struct kobject *kobj)
+static inline const struct kobj_type *__safec_nullable get_ktype(const struct kobject *kobj)
 {
 	return kobj->ktype;
 }
 
-struct kobject *kset_find_obj(struct kset *, const char *);
+struct kobject *__safec_nullable kset_find_obj(struct kset *, const char *);
 
 /* The global /sys/kernel/ kobject for people to chain off of */
-extern struct kobject *kernel_kobj;
+extern struct kobject *__safec_nullable kernel_kobj;
 /* The global /sys/kernel/mm/ kobject for people to chain off of */
-extern struct kobject *mm_kobj;
+extern struct kobject *__safec_nullable mm_kobj;
 /* The global /sys/hypervisor/ kobject for people to chain off of */
 extern struct kobject *hypervisor_kobj;
 /* The global /sys/power/ kobject for people to chain off of */
 extern struct kobject *power_kobj;
 /* The global /sys/firmware/ kobject for people to chain off of */
-extern struct kobject *firmware_kobj;
+extern struct kobject *__safec_nullable firmware_kobj;
 
 int kobject_uevent(struct kobject *kobj, enum kobject_action action);
+#ifdef __SAFE_C__
+int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
+		       char *_Unchecked __safec_nullable *_Unchecked __safec_nullable envp);
+#else
 int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 			char *envp[]);
+#endif
 int kobject_synth_uevent(struct kobject *kobj, const char *buf, size_t count);
 
 __printf(2, 3)

@@ -85,17 +85,30 @@ EXPORT_SYMBOL_GPL(init_pid_ns);
 
 static  __cacheline_aligned_in_smp DEFINE_SPINLOCK(pidmap_lock);
 
-void put_pid(struct pid *pid)
+static inline struct upid *
+__bidi_indexable
+pid_numbers(struct pid *pid)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct upid *,
+			pid->numbers,
+			(size_t)(pid->level + 1) * sizeof(struct upid));
+	}
+}
+
+void put_pid(struct pid *__safec_nullable pid)
 {
 	struct pid_namespace *ns;
 
 	if (!pid)
 		return;
 
-	ns = pid->numbers[pid->level].ns;
+	ns = pid_numbers(pid)[pid->level].ns;
 	if (refcount_dec_and_test(&pid->count)) {
 		pidfs_free_pid(pid);
-		kmem_cache_free(ns->pid_cachep, pid);
+		__unsafe {
+			kmem_cache_free(ns->pid_cachep, pid);
+		}
 		put_pid_ns(ns);
 	}
 }
@@ -103,7 +116,20 @@ EXPORT_SYMBOL_GPL(put_pid);
 
 static void delayed_put_pid(struct rcu_head *rhp)
 {
+#ifdef __SAFE_C__
+	struct pid *pid;
+
+	__unsafe {
+		unsigned long addr = (unsigned long)rhp - offsetof(struct pid, rcu);
+		unsigned int level = *(const unsigned int *)__unsafe_forge_single(
+			const unsigned int *, addr + offsetof(struct pid, level));
+
+		pid = __unsafe_forge_bidi_indexable(struct pid *, addr,
+			struct_size_t(struct pid, numbers, (size_t)level + 1));
+	}
+#else
 	struct pid *pid = container_of(rhp, struct pid, rcu);
+#endif
 	put_pid(pid);
 }
 
@@ -114,12 +140,12 @@ void free_pid(struct pid *pid)
 
 	lockdep_assert_not_held(&tasklist_lock);
 
-	active_ns = pid->numbers[pid->level].ns;
+	active_ns = pid_numbers(pid)[pid->level].ns;
 	ns_ref_active_put(active_ns);
 
 	spin_lock(&pidmap_lock);
 	for (i = 0; i <= pid->level; i++) {
-		struct upid *upid = pid->numbers + i;
+		struct upid *upid = pid_numbers(pid) + i;
 		struct pid_namespace *ns = upid->ns;
 		switch (--ns->pid_allocated) {
 		case 2:
@@ -144,27 +170,47 @@ void free_pid(struct pid *pid)
 	call_rcu(&pid->rcu, delayed_put_pid);
 }
 
+static inline struct pid *pid_err(long err)
+{
+	__unsafe {
+		return ERR_PTR(err);
+	}
+}
+
 void free_pids(struct pid **pids)
 {
 	int tmp;
+#ifdef __SAFE_C__
+	struct pid *__single *__bidi_indexable pid_arr;
+
+	__unsafe {
+		pid_arr = __unsafe_forge_bidi_indexable(struct pid *__single *,
+				pids, PIDTYPE_MAX * sizeof(struct pid *));
+	}
+#else
+	struct pid **pid_arr = pids;
+#endif
 
 	/*
 	 * This can batch pidmap_lock.
 	 */
 	for (tmp = PIDTYPE_MAX; --tmp >= 0; )
-		if (pids[tmp])
-			free_pid(pids[tmp]);
+		if (pid_arr[tmp])
+			free_pid(pid_arr[tmp]);
 }
 
-struct pid *alloc_pid(struct pid_namespace *ns, pid_t *arg_set_tid,
+struct pid *alloc_pid(struct pid_namespace *ns,
+		      pid_t *__safec_counted_by_or_null(arg_set_tid_size) __safec_nullable arg_set_tid,
 		      size_t arg_set_tid_size)
 {
 	int set_tid[MAX_PID_NS_LEVEL + 1] = {};
 	int pid_max[MAX_PID_NS_LEVEL + 1] = {};
-	struct pid *pid;
+	size_t rem_tids = arg_set_tid_size;
+	struct pid *__single pid;
+	pid_t *__bidi_indexable __safec_nullable tid_arr = arg_set_tid;
 	enum pid_type type;
 	int i, nr;
-	struct pid_namespace *tmp;
+	struct pid_namespace *__safec_nullable tmp;
 	struct upid *upid;
 	int retval = -ENOMEM;
 	bool retried_preload;
@@ -177,20 +223,40 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *arg_set_tid,
 	 * for a process in all nested PID namespaces but arg_set_tid_size must
 	 * never be greater than the current ns->level + 1.
 	 */
-	if (arg_set_tid_size > ns->level + 1)
-		return ERR_PTR(-EINVAL);
+	if (rem_tids > ns->level + 1)
+		return pid_err(-EINVAL);
 
 	/*
 	 * Prep before we take locks:
 	 *
 	 * 1. allocate and fill in pid struct
 	 */
+#ifdef __SAFE_C__
+	{
+		struct pid *__bidi_indexable __safec_nullable wpid;
+
+		__unsafe {
+			void *__single __safec_nullable raw = kmem_cache_alloc(ns->pid_cachep, GFP_KERNEL);
+
+			wpid = raw ? __unsafe_forge_bidi_indexable(struct pid *, raw,
+				struct_size_t(struct pid, numbers, ns->level + 1)) : NULL;
+		}
+		if (!wpid)
+			return pid_err(retval);
+		wpid->level = ns->level;
+		pid = wpid;
+		if (!pid)
+			return pid_err(retval);
+		get_pid_ns(ns);
+	}
+#else
 	pid = kmem_cache_alloc(ns->pid_cachep, GFP_KERNEL);
 	if (!pid)
-		return ERR_PTR(retval);
+		return pid_err(retval);
 
 	get_pid_ns(ns);
 	pid->level = ns->level;
+#endif
 	refcount_set(&pid->count, 1);
 	spin_lock_init(&pid->lock);
 	for (type = 0; type < PIDTYPE_MAX; ++type)
@@ -205,11 +271,11 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *arg_set_tid,
 	 * This stores found pid_max to make sure the used value is the same should
 	 * later code need it.
 	 */
-	for (tmp = ns, i = ns->level; i >= 0; i--) {
+	for (tmp = ns, i = ns->level; tmp && i >= 0; i--) {
 		pid_max[ns->level - i] = READ_ONCE(tmp->pid_max);
 
-		if (arg_set_tid_size) {
-			int tid = set_tid[ns->level - i] = arg_set_tid[ns->level - i];
+		if (rem_tids && tid_arr) {
+			int tid = set_tid[ns->level - i] = tid_arr[ns->level - i];
 
 			retval = -EINVAL;
 			if (tid < 1 || tid >= pid_max[ns->level - i])
@@ -217,7 +283,7 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *arg_set_tid,
 			retval = -EPERM;
 			if (!checkpoint_restore_ns_capable(tmp->user_ns))
 				goto out_abort;
-			arg_set_tid_size--;
+			rem_tids--;
 		}
 
 		tmp = tmp->parent;
@@ -233,7 +299,7 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *arg_set_tid,
 	if (ns->pid_allocated == PIDNS_ADDING)
 		idr_set_cursor(&ns->idr, 0);
 
-	for (tmp = ns, i = ns->level; i >= 0;) {
+	for (tmp = ns, i = ns->level; tmp && i >= 0;) {
 		int tid = set_tid[ns->level - i];
 
 		if (tid) {
@@ -291,8 +357,8 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *arg_set_tid,
 			goto out_free;
 		}
 
-		pid->numbers[i].nr = nr;
-		pid->numbers[i].ns = tmp;
+		pid_numbers(pid)[i].nr = nr;
+		pid_numbers(pid)[i].ns = tmp;
 		i--;
 		retried_preload = false;
 
@@ -324,13 +390,15 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *arg_set_tid,
 	 * error path may try to wakeup the possibly freed ns->child_reaper.
 	 */
 	retval = -ENOMEM;
-	for (upid = pid->numbers + ns->level; upid >= pid->numbers; --upid)
+	for (upid = pid_numbers(pid) + ns->level; upid >= pid_numbers(pid); --upid)
 		if (unlikely(!(upid->ns->pid_allocated & PIDNS_ADDING)))
 			goto out_free;
 
-	for (upid = pid->numbers + ns->level; upid >= pid->numbers; --upid) {
+	for (upid = pid_numbers(pid) + ns->level; upid >= pid_numbers(pid); --upid) {
 		/* Make the PID visible to find_pid_ns. */
-		idr_replace(&upid->ns->idr, pid, upid->nr);
+		__unsafe {
+			idr_replace(&upid->ns->idr, pid, upid->nr);
+		}
 		upid->ns->pid_allocated++;
 	}
 	spin_unlock(&pidmap_lock);
@@ -340,14 +408,14 @@ struct pid *alloc_pid(struct pid_namespace *ns, pid_t *arg_set_tid,
 	retval = pidfs_add_pid(pid);
 	if (unlikely(retval)) {
 		free_pid(pid);
-		pid = ERR_PTR(-ENOMEM);
+		return pid_err(-ENOMEM);
 	}
 
 	return pid;
 
 out_free:
 	while (++i <= ns->level) {
-		upid = pid->numbers + i;
+		upid = pid_numbers(pid) + i;
 		idr_remove(&upid->ns->idr, upid->nr);
 	}
 
@@ -356,8 +424,10 @@ out_free:
 
 out_abort:
 	put_pid_ns(ns);
-	kmem_cache_free(ns->pid_cachep, pid);
-	return ERR_PTR(retval);
+	__unsafe {
+		kmem_cache_free(ns->pid_cachep, pid);
+	}
+	return pid_err(retval);
 }
 
 void disable_pid_allocation(struct pid_namespace *ns)
@@ -369,7 +439,9 @@ void disable_pid_allocation(struct pid_namespace *ns)
 
 struct pid *find_pid_ns(int nr, struct pid_namespace *ns)
 {
-	return idr_find(&ns->idr, nr);
+	__unsafe {
+		return idr_find(&ns->idr, nr);
+	}
 }
 EXPORT_SYMBOL_GPL(find_pid_ns);
 
@@ -400,10 +472,20 @@ void attach_pid(struct task_struct *task, enum pid_type type)
 }
 
 static void __change_pid(struct pid **pids, struct task_struct *task,
-			 enum pid_type type, struct pid *new)
+			 enum pid_type type, struct pid *__safec_nullable new)
 {
 	struct pid **pid_ptr, *pid;
 	int tmp;
+#ifdef __SAFE_C__
+	struct pid *__single *__bidi_indexable pid_arr;
+
+	__unsafe {
+		pid_arr = __unsafe_forge_bidi_indexable(struct pid *__single *,
+				pids, PIDTYPE_MAX * sizeof(struct pid *));
+	}
+#else
+	struct pid **pid_arr = pids;
+#endif
 
 	lockdep_assert_held_write(&tasklist_lock);
 
@@ -411,14 +493,16 @@ static void __change_pid(struct pid **pids, struct task_struct *task,
 	pid = *pid_ptr;
 
 	hlist_del_rcu(&task->pid_links[type]);
-	WRITE_ONCE(*pid_ptr, new);
+	__unsafe {
+		WRITE_ONCE(*pid_ptr, new);
+	}
 
 	for (tmp = PIDTYPE_MAX; --tmp >= 0; )
 		if (pid_has_task(pid, tmp))
 			return;
 
-	WARN_ON(pids[type]);
-	pids[type] = pid;
+	WARN_ON(pid_arr[type]);
+	pid_arr[type] = pid;
 }
 
 void detach_pid(struct pid **pids, struct task_struct *task, enum pid_type type)
@@ -465,7 +549,7 @@ void transfer_pid(struct task_struct *old, struct task_struct *new,
 
 struct task_struct *pid_task(struct pid *pid, enum pid_type type)
 {
-	struct task_struct *result = NULL;
+	struct task_struct *result = 0;
 	if (pid) {
 		struct hlist_node *first;
 		first = rcu_dereference_check(hlist_first_rcu(&pid->tasks[type]),
@@ -489,7 +573,14 @@ struct task_struct *find_task_by_pid_ns(pid_t nr, struct pid_namespace *ns)
 
 struct task_struct *find_task_by_vpid(pid_t vnr)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct task_struct *,
+			(unsigned long)find_task_by_pid_ns(vnr, task_active_pid_ns(current)));
+	}
+#else
 	return find_task_by_pid_ns(vnr, task_active_pid_ns(current));
+#endif
 }
 
 struct task_struct *find_get_task_by_vpid(pid_t nr)
@@ -523,7 +614,13 @@ struct task_struct *get_pid_task(struct pid *pid, enum pid_type type)
 	if (result)
 		get_task_struct(result);
 	rcu_read_unlock();
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct task_struct *, (unsigned long)result);
+	}
+#else
 	return result;
+#endif
 }
 EXPORT_SYMBOL_GPL(get_pid_task);
 
@@ -545,7 +642,7 @@ pid_t pid_nr_ns(struct pid *pid, struct pid_namespace *ns)
 	pid_t nr = 0;
 
 	if (pid && ns && ns->level <= pid->level) {
-		upid = &pid->numbers[ns->level];
+		upid = &pid_numbers(pid)[ns->level];
 		if (upid->ns == ns)
 			nr = upid->nr;
 	}
@@ -576,7 +673,14 @@ EXPORT_SYMBOL(__task_pid_nr_ns);
 
 struct pid_namespace *task_active_pid_ns(struct task_struct *tsk)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct pid_namespace *,
+			(unsigned long)ns_of_pid(task_pid(tsk)));
+	}
+#else
 	return ns_of_pid(task_pid(tsk));
+#endif
 }
 EXPORT_SYMBOL_GPL(task_active_pid_ns);
 
@@ -587,7 +691,9 @@ EXPORT_SYMBOL_GPL(task_active_pid_ns);
  */
 struct pid *find_ge_pid(int nr, struct pid_namespace *ns)
 {
-	return idr_get_next(&ns->idr, &nr);
+	__unsafe {
+		return idr_get_next(&ns->idr, &nr);
+	}
 }
 EXPORT_SYMBOL_GPL(find_ge_pid);
 
@@ -597,7 +703,7 @@ struct pid *pidfd_get_pid(unsigned int fd, unsigned int *flags)
 	struct pid *pid;
 
 	if (fd_empty(f))
-		return ERR_PTR(-EBADF);
+		return pid_err(-EBADF);
 
 	pid = pidfd_pid(fd_file(f));
 	if (!IS_ERR(pid)) {
@@ -619,6 +725,13 @@ struct pid *pidfd_get_pid(unsigned int fd, unsigned int *flags)
  * Return: On success, the task_struct associated with the pidfd.
  *	   On error, a negative errno number will be returned.
  */
+static inline struct task_struct *task_err(long err)
+{
+	__unsafe {
+		return ERR_PTR(err);
+	}
+}
+
 struct task_struct *pidfd_get_task(int pidfd, unsigned int *flags)
 {
 	unsigned int f_flags = 0;
@@ -638,7 +751,7 @@ struct task_struct *pidfd_get_task(int pidfd, unsigned int *flags)
 	default:
 		pid = pidfd_get_pid(pidfd, &f_flags);
 		if (IS_ERR(pid))
-			return ERR_CAST(pid);
+			return task_err(PTR_ERR(pid));
 		type = PIDTYPE_TGID;
 		break;
 	}
@@ -646,7 +759,7 @@ struct task_struct *pidfd_get_task(int pidfd, unsigned int *flags)
 	task = get_pid_task(pid, type);
 	put_pid(pid);
 	if (!task)
-		return ERR_PTR(-ESRCH);
+		return task_err(-ESRCH);
 
 	*flags = f_flags;
 	return task;
@@ -671,7 +784,7 @@ struct task_struct *pidfd_get_task(int pidfd, unsigned int *flags)
 static int pidfd_create(struct pid *pid, unsigned int flags)
 {
 	int pidfd;
-	struct file *pidfd_file;
+	struct file *__single pidfd_file;
 
 	pidfd = pidfd_prepare(pid, flags, &pidfd_file);
 	if (pidfd < 0)
@@ -847,42 +960,33 @@ static __init int pid_namespace_sysctl_init(void)
 }
 subsys_initcall(pid_namespace_sysctl_init);
 
+static inline struct file *file_err(long err)
+{
+	__unsafe {
+		return ERR_PTR(err);
+	}
+}
+
 static struct file *__pidfd_fget(struct task_struct *task, int fd)
 {
-	struct file *file;
+	struct file *__single __safec_nullable file;
 	int ret;
 
 	ret = down_read_killable(&task->signal->exec_update_lock);
 	if (ret)
-		return ERR_PTR(ret);
+		return file_err(ret);
 
 	if (!ptrace_may_access(task, PTRACE_MODE_ATTACH_REALCREDS))
-		file = ERR_PTR(-EPERM);
+		file = file_err(-EPERM);
 	else if (task->flags & PF_EXITING)
-		file = ERR_PTR(-ESRCH);
+		file = file_err(-ESRCH);
 	else
 		file = fget_task(task, fd);
 
 	up_read(&task->signal->exec_update_lock);
 
-	if (!file) {
-		/*
-		 * It is possible that the target thread is exiting; it can be
-		 * either:
-		 * 1. before exit_signals(), which gives a real fd
-		 * 2. before exit_files() takes the task_lock() gives a real fd
-		 * 3. after exit_files() releases task_lock(), ->files is NULL;
-		 *    this has PF_EXITING, since it was set in exit_signals(),
-		 *    __pidfd_fget() returns EBADF.
-		 * In case 3 we get EBADF, but that really means ESRCH, since
-		 * the task is currently exiting and has freed its files
-		 * struct, so we fix it up.
-		 */
-		if (task->flags & PF_EXITING)
-			file = ERR_PTR(-ESRCH);
-		else
-			file = ERR_PTR(-EBADF);
-	}
+	if (!file)
+		return file_err((task->flags & PF_EXITING) ? -ESRCH : -EBADF);
 
 	return file;
 }

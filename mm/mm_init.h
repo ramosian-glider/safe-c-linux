@@ -31,9 +31,9 @@ void *memmap_alloc(phys_addr_t size, phys_addr_t align,
 void memmap_init_range(unsigned long size, int nid, unsigned long zone,
 		unsigned long start_pfn, unsigned long zone_end_pfn,
 		enum meminit_context context,
-		struct vmem_altmap *altmap, int migratetype,
+		struct vmem_altmap *__safec_nullable altmap, int migratetype,
 		bool isolate_pageblock);
-struct zone *pfn_to_zone(unsigned long pfn, int nid);
+struct zone *__safec_nullable pfn_to_zone(unsigned long pfn, int nid);
 
 #if defined CONFIG_COMPACTION || defined CONFIG_CMA
 /* Free whole pageblock and set its migration type to MIGRATE_CMA. */

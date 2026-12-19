@@ -81,9 +81,9 @@ struct irq_redirect {
 struct irq_desc {
 	struct irq_common_data	irq_common_data;
 	struct irq_data		irq_data;
-	struct irqstat __percpu	*kstat_irqs;
+	struct irqstat __percpu	*__safec_nullable kstat_irqs;
 	irq_flow_handler_t	handle_irq;
-	struct irqaction	*action;	/* IRQ action list */
+	struct irqaction	*__safec_nullable action;	/* IRQ action list */
 	unsigned int		status_use_accessors;
 	unsigned int		core_internal_state__do_not_mess_with_it;
 	unsigned int		depth;		/* nested irq disables */
@@ -95,11 +95,11 @@ struct irq_desc {
 	atomic_t		threads_handled;
 	int			threads_handled_last;
 	raw_spinlock_t		lock;
-	struct cpumask		*percpu_enabled;
+	struct cpumask		*__safec_nullable percpu_enabled;
 #ifdef CONFIG_SMP
 	struct irq_redirect	redirect;
-	const struct cpumask	*affinity_hint;
-	struct irq_affinity_notify *affinity_notify;
+	const struct cpumask	*__safec_nullable affinity_hint;
+	struct irq_affinity_notify *__safec_nullable affinity_notify;
 #ifdef CONFIG_GENERIC_PENDING_IRQ
 	cpumask_var_t		pending_mask;
 #endif
@@ -114,11 +114,11 @@ struct irq_desc {
 	unsigned int		force_resume_depth;
 #endif
 #ifdef CONFIG_PROC_FS
-	struct proc_dir_entry	*dir;
+	struct proc_dir_entry	*__safec_nullable dir;
 #endif
 #ifdef CONFIG_GENERIC_IRQ_DEBUGFS
-	struct dentry		*debugfs_file;
-	const char		*dev_name;
+	struct dentry		*__safec_nullable debugfs_file;
+	const char		*__safec_nullable dev_name;
 #endif
 	rcuref_t		refcnt;
 #ifdef CONFIG_SPARSE_IRQ
@@ -127,8 +127,8 @@ struct irq_desc {
 #endif
 	struct mutex		request_mutex;
 	int			parent_irq;
-	struct module		*owner;
-	const char		*name;
+	struct module		*__safec_nullable owner;
+	const char		*__safec_nullable name;
 #ifdef CONFIG_HARDIRQS_SW_RESEND
 	struct hlist_node	resend_node;
 #endif
@@ -146,7 +146,13 @@ extern struct irq_desc irq_desc[NR_IRQS];
 static inline unsigned int irq_desc_kstat_cpu(struct irq_desc *desc,
 					      unsigned int cpu)
 {
+#ifdef __SAFE_C__
+	struct irqstat __percpu *__safec_nullable stats = desc->kstat_irqs;
+
+	return stats ? per_cpu(stats->cnt, cpu) : 0;
+#else
 	return per_cpu(desc->kstat_irqs->cnt, cpu);
+#endif
 }
 
 static inline struct irq_desc *irq_data_to_desc(struct irq_data *data)
@@ -166,17 +172,29 @@ static inline struct irq_data *irq_desc_get_irq_data(struct irq_desc *desc)
 
 static inline struct irq_chip *irq_desc_get_chip(struct irq_desc *desc)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct irq_chip *, (unsigned long)desc->irq_data.chip); }
+#else
 	return desc->irq_data.chip;
+#endif
 }
 
 static inline void *irq_desc_get_chip_data(struct irq_desc *desc)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)desc->irq_data.chip_data); }
+#else
 	return desc->irq_data.chip_data;
+#endif
 }
 
 static inline void *irq_desc_get_handler_data(struct irq_desc *desc)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)desc->irq_common_data.handler_data); }
+#else
 	return desc->irq_common_data.handler_data;
+#endif
 }
 
 /*
@@ -249,7 +267,7 @@ irq_set_chip_handler_name_locked(struct irq_data *data,
 
 	desc->handle_irq = handler;
 	desc->name = name;
-	data->chip = (struct irq_chip *)chip;
+	__unsafe { data->chip = (struct irq_chip *)chip; }
 }
 
 bool irq_check_status_bit(unsigned int irq, unsigned int bitmask);

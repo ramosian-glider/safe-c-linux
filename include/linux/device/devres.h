@@ -49,7 +49,7 @@ static inline void *devm_kzalloc(struct device *dev, size_t size, gfp_t gfp)
 {
 	return devm_kmalloc(dev, size, gfp | __GFP_ZERO);
 }
-static inline void *devm_kmalloc_array(struct device *dev, size_t n, size_t size, gfp_t flags)
+static inline void *__safec_nullable devm_kmalloc_array(struct device *dev, size_t n, size_t size, gfp_t flags)
 {
 	size_t bytes;
 
@@ -58,7 +58,7 @@ static inline void *devm_kmalloc_array(struct device *dev, size_t n, size_t size
 
 	return devm_kmalloc(dev, bytes, flags);
 }
-static inline void *devm_kcalloc(struct device *dev, size_t n, size_t size, gfp_t flags)
+static inline void *__safec_nullable devm_kcalloc(struct device *dev, size_t n, size_t size, gfp_t flags)
 {
 	return devm_kmalloc_array(dev, n, size, flags | __GFP_ZERO);
 }
@@ -164,7 +164,11 @@ static inline void *devm_kcalloc(struct device *dev, size_t n, size_t size, gfp_
 	__devm_alloc_flex(devm_kzalloc, DEV, default_gfp(__VA_ARGS__), \
 			  typeof(P), FAM, COUNT)
 
+#ifdef __SAFE_C__
+static inline void *__safec_nullable __must_check
+#else
 static inline __realloc_size(3, 4) void * __must_check
+#endif
 devm_krealloc_array(struct device *dev, void *p, size_t new_n, size_t new_size, gfp_t flags)
 {
 	size_t bytes;

@@ -25,7 +25,7 @@
 #define task_scs(tsk)		(task_thread_info(tsk)->scs_base)
 #define task_scs_sp(tsk)	(task_thread_info(tsk)->scs_sp)
 
-void *scs_alloc(int node);
+void *__safec_nullable scs_alloc(int node);
 void scs_free(void *s);
 void scs_init(void);
 int scs_prepare(struct task_struct *tsk, int node);
@@ -42,7 +42,17 @@ static inline void scs_task_reset(struct task_struct *tsk)
 
 static inline unsigned long *__scs_magic(void *s)
 {
+#ifdef __SAFE_C__
+	unsigned long *__single __ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(unsigned long *,
+			(unsigned long)s + SCS_SIZE - sizeof(unsigned long));
+	}
+	return __ret;
+#else
 	return (unsigned long *)(s + SCS_SIZE) - 1;
+#endif
 }
 
 static inline bool task_scs_end_corrupted(struct task_struct *tsk)
@@ -71,7 +81,7 @@ static inline bool scs_is_enabled(void)
 
 #else /* CONFIG_SHADOW_CALL_STACK */
 
-static inline void *scs_alloc(int node) { return NULL; }
+static inline void *__safec_nullable scs_alloc(int node) { return NULL; }
 static inline void scs_free(void *s) {}
 static inline void scs_init(void) {}
 static inline void scs_task_reset(struct task_struct *tsk) {}

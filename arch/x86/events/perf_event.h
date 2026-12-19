@@ -343,7 +343,7 @@ static inline bool event_needs_ssp(struct perf_event *event)
 struct amd_nb {
 	int nb_id;  /* NorthBridge id */
 	int refcnt; /* reference count */
-	struct perf_event *owners[X86_PMC_IDX_MAX];
+	struct perf_event *__safec_nullable owners[X86_PMC_IDX_MAX];
 	struct event_constraint event_constraints[X86_PMC_IDX_MAX];
 };
 
@@ -469,7 +469,7 @@ struct cpu_hw_events {
 	/*
 	 * Generic x86 PMC bits
 	 */
-	struct perf_event	*events[X86_PMC_IDX_MAX]; /* in counter order */
+	struct perf_event	*__safec_nullable events[X86_PMC_IDX_MAX]; /* in counter order */
 	unsigned long		active_mask[BITS_TO_LONGS(X86_PMC_IDX_MAX)];
 	unsigned long		dirty[BITS_TO_LONGS(X86_PMC_IDX_MAX)];
 	int			enabled;
@@ -485,7 +485,7 @@ struct cpu_hw_events {
 	u64			tags[X86_PMC_IDX_MAX];
 
 	struct perf_event	*event_list[X86_PMC_IDX_MAX]; /* in enabled order */
-	struct event_constraint	*event_constraint[X86_PMC_IDX_MAX];
+	struct event_constraint	*__safec_nullable event_constraint[X86_PMC_IDX_MAX];
 
 	int			n_excl; /* the number of exclusive events */
 	int			n_late_setup; /* the num of events needs late setup */
@@ -496,10 +496,10 @@ struct cpu_hw_events {
 	/*
 	 * Intel DebugStore bits
 	 */
-	struct debug_store	*ds;
-	void			*ds_bts_vaddr;
+	struct debug_store	*__safec_nullable ds;
+	void			*_Unchecked __safec_nullable ds_bts_vaddr;
 	/* DS based PEBS or arch-PEBS buffer address */
-	void			*pebs_vaddr;
+	void			*_Unchecked __safec_nullable pebs_vaddr;
 	u64			pebs_enabled;
 	int			n_pebs;
 	int			n_large_pebs;
@@ -528,14 +528,14 @@ struct cpu_hw_events {
 	struct perf_branch_entry	lbr_entries[MAX_LBR_ENTRIES];
 	u64				lbr_counters[MAX_LBR_ENTRIES]; /* branch stack extra */
 	union {
-		struct er_account		*lbr_sel;
-		struct er_account		*lbr_ctl;
+		struct er_account		*__safec_nullable lbr_sel;
+		struct er_account		*__safec_nullable lbr_ctl;
 	};
 	u64				br_sel;
-	void				*last_task_ctx;
+	void				*_Unchecked __safec_nullable last_task_ctx;
 	int				last_log_id;
 	int				lbr_select;
-	void				*lbr_xsave;
+	void				*_Unchecked __safec_nullable lbr_xsave;
 
 	/*
 	 * Intel host/guest exclude bits
@@ -553,12 +553,12 @@ struct cpu_hw_events {
 	 * manage shared (per-core, per-cpu) registers
 	 * used on Intel NHM/WSM/SNB
 	 */
-	struct intel_shared_regs	*shared_regs;
+	struct intel_shared_regs	*__safec_nullable shared_regs;
 	/*
 	 * manage exclusive counter access between hyperthread
 	 */
-	struct event_constraint *constraint_list; /* in enable order */
-	struct intel_excl_cntrs		*excl_cntrs;
+	struct event_constraint *__safec_nullable constraint_list; /* in enable order */
+	struct intel_excl_cntrs		*__safec_nullable excl_cntrs;
 	int excl_thread_id; /* 0 or 1 */
 
 	/*
@@ -575,16 +575,16 @@ struct cpu_hw_events {
 	/*
 	 * AMD specific bits
 	 */
-	struct amd_nb			*amd_nb;
+	struct amd_nb			*__safec_nullable amd_nb;
 	int				brs_active; /* BRS is enabled */
 
 	/* Inverted mask of bits to clear in the perf_ctr ctrl registers */
 	u64				perf_ctr_virt_mask;
 	int				n_pair; /* Large increment events */
 
-	void				*kfree_on_online[X86_PERF_KFREE_MAX];
+	void				*_Unchecked __safec_nullable kfree_on_online[X86_PERF_KFREE_MAX];
 
-	struct pmu			*pmu;
+	struct pmu			*__safec_nullable pmu;
 };
 
 #define __EVENT_CONSTRAINT_RANGE(c, e, n, m, w, o, f) {	\
@@ -795,8 +795,21 @@ struct cpu_hw_events {
 /*
  * Check for end marker with weight == -1
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct event_constraint *
+__safec_ec_next(struct event_constraint *e)
+{
+	struct event_constraint *__unsafe_indexable p = e;
+
+	return __unsafe_forge_single(struct event_constraint *, p + 1);
+}
+#define for_each_event_constraint(e, c)	\
+	for ((e) = (c); (e)->weight != -1; (e) = __safec_ec_next(e))
+#else
+#define __safec_ec_next(e) ((e) + 1)
 #define for_each_event_constraint(e, c)	\
 	for ((e) = (c); (e)->weight != -1; (e)++)
+#endif
 
 /*
  * Extra registers for specific events.
@@ -864,7 +877,7 @@ union perf_capabilities {
 };
 
 struct x86_pmu_quirk {
-	struct x86_pmu_quirk *next;
+	struct x86_pmu_quirk *__safec_nullable next;
 	void (*func)(void);
 };
 
@@ -961,9 +974,9 @@ struct x86_hybrid_pmu {
 					[PERF_COUNT_HW_CACHE_MAX]
 					[PERF_COUNT_HW_CACHE_OP_MAX]
 					[PERF_COUNT_HW_CACHE_RESULT_MAX];
-	struct event_constraint		*event_constraints;
-	struct event_constraint		*pebs_constraints;
-	struct extra_reg		*extra_regs;
+	struct event_constraint		*__safec_nullable event_constraints;
+	struct event_constraint		*__safec_nullable pebs_constraints;
+	struct extra_reg		*__safec_nullable extra_regs;
 
 	unsigned int			late_ack	:1,
 					mid_ack		:1,
@@ -1021,29 +1034,29 @@ struct x86_pmu {
 	 */
 	const char	*name;
 	int		version;
-	int		(*handle_irq)(struct pt_regs *);
+	int		(*__safec_nullable handle_irq)(struct pt_regs *);
 	void		(*disable_all)(void);
 	void		(*enable_all)(int added);
 	void		(*enable)(struct perf_event *);
 	void		(*disable)(struct perf_event *);
-	void		(*assign)(struct perf_event *event, int idx);
-	void		(*add)(struct perf_event *);
-	void		(*del)(struct perf_event *);
-	void		(*read)(struct perf_event *event);
-	int		(*set_period)(struct perf_event *event);
-	u64		(*update)(struct perf_event *event);
+	void		(*__safec_nullable assign)(struct perf_event *event, int idx);
+	void		(*__safec_nullable add)(struct perf_event *);
+	void		(*__safec_nullable del)(struct perf_event *);
+	void		(*__safec_nullable read)(struct perf_event *event);
+	int		(*__safec_nullable set_period)(struct perf_event *event);
+	u64		(*__safec_nullable update)(struct perf_event *event);
 	int		(*hw_config)(struct perf_event *event);
-	int		(*schedule_events)(struct cpu_hw_events *cpuc, int n, int *assign);
-	void		(*late_setup)(void);
-	void		(*pebs_enable)(struct perf_event *event);
-	void		(*pebs_disable)(struct perf_event *event);
-	void		(*pebs_enable_all)(void);
-	void		(*pebs_disable_all)(void);
+	int		(*schedule_events)(struct cpu_hw_events *cpuc, int n, int *__safec_counted_by_or_null(n) __safec_nullable assign);
+	void		(*__safec_nullable late_setup)(void);
+	void		(*__safec_nullable pebs_enable)(struct perf_event *event);
+	void		(*__safec_nullable pebs_disable)(struct perf_event *event);
+	void		(*__safec_nullable pebs_enable_all)(void);
+	void		(*__safec_nullable pebs_disable_all)(void);
 	unsigned	eventsel;
 	unsigned	perfctr;
 	unsigned	fixedctr;
-	int		(*addr_offset)(int index, bool eventsel);
-	int		(*rdpmc_index)(int index);
+	int		(*__safec_nullable addr_offset)(int index, bool eventsel);
+	int		(*__safec_nullable rdpmc_index)(int index);
 	u64		(*event_map)(int);
 	int		max_events;
 	u64		config_mask;
@@ -1077,18 +1090,18 @@ struct x86_pmu {
 						 int idx,
 						 struct perf_event *event);
 
-	void		(*put_event_constraints)(struct cpu_hw_events *cpuc,
+	void		(*__safec_nullable put_event_constraints)(struct cpu_hw_events *cpuc,
 						 struct perf_event *event);
 
-	void		(*start_scheduling)(struct cpu_hw_events *cpuc);
+	void		(*__safec_nullable start_scheduling)(struct cpu_hw_events *cpuc);
 
-	void		(*commit_scheduling)(struct cpu_hw_events *cpuc, int idx, int cntr);
+	void		(*__safec_nullable commit_scheduling)(struct cpu_hw_events *cpuc, int idx, int cntr);
 
-	void		(*stop_scheduling)(struct cpu_hw_events *cpuc);
+	void		(*__safec_nullable stop_scheduling)(struct cpu_hw_events *cpuc);
 
-	struct event_constraint *event_constraints;
-	struct x86_pmu_quirk *quirks;
-	void		(*limit_period)(struct perf_event *event, s64 *l);
+	struct event_constraint *__safec_nullable event_constraints;
+	struct x86_pmu_quirk *__safec_nullable quirks;
+	void		(*__safec_nullable limit_period)(struct perf_event *event, s64 *l);
 
 	/* PMI handler bits */
 	unsigned int	late_ack		:1,
@@ -1101,21 +1114,21 @@ struct x86_pmu {
 	int		attr_rdpmc;
 	struct attribute **format_attrs;
 
-	ssize_t		(*events_sysfs_show)(char *page, u64 config);
-	const struct attribute_group **attr_update;
+	ssize_t		(*__safec_nullable events_sysfs_show)(char *page, u64 config);
+	const struct attribute_group **__safec_nullable attr_update;
 
 	unsigned long	attr_freeze_on_smi;
 
 	/*
 	 * CPU Hotplug hooks
 	 */
-	int		(*cpu_prepare)(int cpu);
-	void		(*cpu_starting)(int cpu);
-	void		(*cpu_dying)(int cpu);
-	void		(*cpu_dead)(int cpu);
+	int		(*__safec_nullable cpu_prepare)(int cpu);
+	void		(*__safec_nullable cpu_starting)(int cpu);
+	void		(*__safec_nullable cpu_dying)(int cpu);
+	void		(*__safec_nullable cpu_dead)(int cpu);
 
-	void		(*check_microcode)(void);
-	void		(*sched_task)(struct perf_event_pmu_context *pmu_ctx,
+	void		(*__safec_nullable check_microcode)(void);
+	void		(*__safec_nullable sched_task)(struct perf_event_pmu_context *pmu_ctx,
 				      struct task_struct *task, bool sched_in);
 
 	/*
@@ -1141,10 +1154,10 @@ struct x86_pmu {
 	int		pebs_record_size;
 	int		pebs_buffer_size;
 	u64		pebs_events_mask;
-	int		(*drain_pebs)(struct pt_regs *regs, struct perf_sample_data *data);
-	struct event_constraint *pebs_constraints;
-	void		(*pebs_aliases)(struct perf_event *event);
-	u64		(*pebs_latency_data)(struct perf_event *event, u64 status);
+	int		(*__safec_nullable drain_pebs)(struct pt_regs *__safec_nullable regs, struct perf_sample_data *data);
+	struct event_constraint *__safec_nullable pebs_constraints;
+	void		(*__safec_nullable pebs_aliases)(struct perf_event *event);
+	u64		(*__safec_nullable pebs_latency_data)(struct perf_event *event, u64 status);
 	unsigned long	large_pebs_flags;
 	u64		rtm_abort_event;
 	u64		pebs_capable;
@@ -1163,10 +1176,15 @@ struct x86_pmu {
 		u64	lbr_sel_mask;		   /* LBR_SELECT valid bits */
 		u64	lbr_ctl_mask;		   /* LBR_CTL valid bits */
 	};
+#ifdef __SAFE_C__
+	const int	*__safec_nullable lbr_sel_map;	   /* lbr_select mappings */
+	int		*__safec_nullable lbr_ctl_map;	   /* LBR_CTL mappings */
+#else
 	union {
 		const int	*lbr_sel_map;	   /* lbr_select mappings */
 		int		*lbr_ctl_map;	   /* LBR_CTL mappings */
 	};
+#endif
 	u64		lbr_callstack_users;	   /* lbr callstack system wide users */
 	bool		lbr_double_abort;	   /* duplicated lbr aborts */
 	bool		lbr_pt_coexist;		   /* (LBR|BTS) may coexist with PT */
@@ -1190,10 +1208,10 @@ struct x86_pmu {
 	unsigned int	lbr_br_type:1;
 	unsigned int	lbr_counters:4;
 
-	void		(*lbr_reset)(void);
-	void		(*lbr_read)(struct cpu_hw_events *cpuc);
-	void		(*lbr_save)(void *ctx);
-	void		(*lbr_restore)(void *ctx);
+	void		(*__safec_nullable lbr_reset)(void);
+	void		(*__safec_nullable lbr_read)(struct cpu_hw_events *cpuc);
+	void		(*__safec_nullable lbr_save)(void *ctx);
+	void		(*__safec_nullable lbr_restore)(void *ctx);
 
 	/*
 	 * Intel PT/LBR/BTS are exclusive
@@ -1214,7 +1232,7 @@ struct x86_pmu {
 	/*
 	 * Extra registers for events
 	 */
-	struct extra_reg *extra_regs;
+	struct extra_reg *__safec_nullable extra_regs;
 	unsigned int flags;
 
 	/*
@@ -1226,17 +1244,17 @@ struct x86_pmu {
 	/*
 	 * Intel host/guest support (KVM)
 	 */
-	struct perf_guest_switch_msr *(*guest_get_msrs)(int *nr,
+	struct perf_guest_switch_msr *(*__safec_nullable guest_get_msrs)(int *nr,
 							struct x86_guest_pebs *guest_pebs);
 
 	/*
 	 * Check period value for PERF_EVENT_IOC_PERIOD ioctl.
 	 */
-	int (*check_period) (struct perf_event *event, u64 period);
+	int (*__safec_nullable check_period) (struct perf_event *event, u64 period);
 
-	int (*aux_output_match) (struct perf_event *event);
+	int (*__safec_nullable aux_output_match) (struct perf_event *event);
 
-	void (*filter)(struct pmu *pmu, int cpu, bool *ret);
+	void (*__safec_nullable filter)(struct pmu *pmu, int cpu, bool *ret);
 	/*
 	 * Hybrid support
 	 *
@@ -1246,8 +1264,12 @@ struct x86_pmu {
 	 * unique capabilities.
 	 */
 	int				num_hybrid_pmus;
+#ifdef __SAFE_C__
+	struct x86_hybrid_pmu		*__safec_counted_by_or_null(num_hybrid_pmus) __safec_nullable hybrid_pmu;
+#else
 	struct x86_hybrid_pmu		*hybrid_pmu __counted_by_ptr(num_hybrid_pmus);
-	enum intel_cpu_type (*get_hybrid_cpu_type)	(void);
+#endif
+	enum intel_cpu_type (*__safec_nullable get_hybrid_cpu_type)	(void);
 };
 
 struct x86_perf_task_context_opt {
@@ -1292,7 +1314,7 @@ struct x86_perf_task_context_arch_lbr_xsave {
 
 #define x86_add_quirk(func_)						\
 do {									\
-	static struct x86_pmu_quirk __quirk __initdata = {		\
+	__unsafe static struct x86_pmu_quirk __quirk __initdata = { \
 		.func = func_,						\
 	};								\
 	__quirk.next = x86_pmu.quirks;					\
@@ -1372,16 +1394,39 @@ DECLARE_STATIC_CALL(x86_pmu_pebs_disable_all, *x86_pmu.pebs_disable_all);
 
 static __always_inline struct x86_perf_task_context_opt *task_context_opt(void *ctx)
 {
+#ifdef __SAFE_C__
+	struct x86_perf_task_context_opt *ret;
+
+	__unsafe {
+		if (cpu_feature_enabled(X86_FEATURE_ARCH_LBR))
+			ret = &((struct x86_perf_task_context_arch_lbr *)ctx)->opt;
+		else
+			ret = &((struct x86_perf_task_context *)ctx)->opt;
+	}
+	return ret;
+#else
 	if (cpu_feature_enabled(X86_FEATURE_ARCH_LBR))
 		return &((struct x86_perf_task_context_arch_lbr *)ctx)->opt;
 
 	return &((struct x86_perf_task_context *)ctx)->opt;
+#endif
 }
 
 static inline bool x86_pmu_has_lbr_callstack(void)
 {
+#ifdef __SAFE_C__
+	bool ret;
+
+	__unsafe {
+		const int *__unsafe_indexable map = x86_pmu.lbr_sel_map;
+
+		ret = map && map[PERF_SAMPLE_BRANCH_CALL_STACK_SHIFT] > 0;
+	}
+	return ret;
+#else
 	return  x86_pmu.lbr_sel_map &&
 		x86_pmu.lbr_sel_map[PERF_SAMPLE_BRANCH_CALL_STACK_SHIFT] > 0;
+#endif
 }
 
 DECLARE_PER_CPU(struct cpu_hw_events, cpu_hw_events);
@@ -1410,9 +1455,10 @@ extern u64 __read_mostly hw_cache_extra_regs
 
 u64 x86_perf_event_update(struct perf_event *event);
 
-static inline u64 intel_pmu_topdown_event_update(struct perf_event *event, u64 *val)
+static inline u64 intel_pmu_topdown_event_update(struct perf_event *__safec_nullable event,
+						 u64 *__safec_counted_by_or_null(2) __safec_nullable val)
 {
-	return x86_perf_event_update(event);
+	return event ? x86_perf_event_update(event) : 0;
 }
 DECLARE_STATIC_CALL(intel_pmu_update_topdown_event, intel_pmu_topdown_event_update);
 
@@ -1490,9 +1536,10 @@ static inline void __x86_pmu_enable_event(struct hw_perf_event *hwc,
 
 void x86_pmu_enable_all(int added);
 
-int perf_assign_events(struct event_constraint **constraints, int n,
-			int wmin, int wmax, int gpmax, int *assign);
-int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *assign);
+int perf_assign_events(struct event_constraint **__safec_counted_by(n) constraints, int n,
+			int wmin, int wmax, int gpmax,
+			int *__safec_counted_by_or_null(n) __safec_nullable assign);
+int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *__safec_counted_by_or_null(n) __safec_nullable assign);
 
 void x86_pmu_stop(struct perf_event *event, int flags);
 
@@ -1898,6 +1945,45 @@ u64 pnc_latency_data(struct perf_event *event, u64 status);
 
 u64 nvl_latency_data(struct perf_event *event, u64 status);
 
+#ifdef __SAFE_C__
+extern struct event_constraint intel_core2_pebs_event_constraints[6];
+
+extern struct event_constraint intel_atom_pebs_event_constraints[5];
+
+extern struct event_constraint intel_slm_pebs_event_constraints[2];
+
+extern struct event_constraint intel_glm_pebs_event_constraints[1];
+
+extern struct event_constraint intel_glp_pebs_event_constraints[];
+
+extern struct event_constraint intel_grt_pebs_event_constraints[2];
+
+extern struct event_constraint intel_cmt_pebs_event_constraints[2];
+
+extern struct event_constraint intel_dkt_pebs_event_constraints[2];
+
+extern struct event_constraint intel_nehalem_pebs_event_constraints[12];
+
+extern struct event_constraint intel_westmere_pebs_event_constraints[12];
+
+extern struct event_constraint intel_snb_pebs_event_constraints[9];
+
+extern struct event_constraint intel_ivb_pebs_event_constraints[10];
+
+extern struct event_constraint intel_hsw_pebs_event_constraints[16];
+
+extern struct event_constraint intel_bdw_pebs_event_constraints[16];
+
+extern struct event_constraint intel_skl_pebs_event_constraints[16];
+
+extern struct event_constraint intel_icl_pebs_event_constraints[10];
+
+extern struct event_constraint intel_glc_pebs_event_constraints[12];
+
+extern struct event_constraint intel_lnc_pebs_event_constraints[4];
+
+extern struct event_constraint intel_pnc_pebs_event_constraints[2];
+#else
 extern struct event_constraint intel_core2_pebs_event_constraints[];
 
 extern struct event_constraint intel_atom_pebs_event_constraints[];
@@ -1935,8 +2021,9 @@ extern struct event_constraint intel_glc_pebs_event_constraints[];
 extern struct event_constraint intel_lnc_pebs_event_constraints[];
 
 extern struct event_constraint intel_pnc_pebs_event_constraints[];
+#endif
 
-struct event_constraint *intel_pebs_constraints(struct perf_event *event);
+struct event_constraint *__safec_nullable intel_pebs_constraints(struct perf_event *event);
 
 void intel_pmu_pebs_add(struct perf_event *event);
 

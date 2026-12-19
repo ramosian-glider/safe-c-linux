@@ -13,7 +13,7 @@ static __always_inline u32 __iter_div_u64_rem(u64 dividend, u32 divisor, u64 *re
 		 * Prevent the compiler from optimising this loop into a
 		 * modulo operation.
 		 */
-		OPTIMIZER_HIDE_VAR(dividend);
+		__unsafe { OPTIMIZER_HIDE_VAR(dividend); }
 
 		dividend -= divisor;
 		ret++;
@@ -33,7 +33,7 @@ static __always_inline u32 __iter_div64_u64_rem(u64 dividend, u64 divisor, u64 *
 		 * Prevent the compiler from optimising this loop into a
 		 * modulo operation.
 		 */
-		OPTIMIZER_HIDE_VAR(dividend);
+		__unsafe { OPTIMIZER_HIDE_VAR(dividend); }
 
 		dividend -= divisor;
 		ret++;

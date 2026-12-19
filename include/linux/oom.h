@@ -30,7 +30,7 @@ struct oom_control {
 	struct zonelist *zonelist;
 
 	/* Used to determine mempolicy */
-	const nodemask_t *nodemask;
+	const nodemask_t *__safec_nullable nodemask;
 
 	/* Memory cgroup in which oom is invoked, or NULL for global oom */
 	struct mem_cgroup *memcg;
@@ -109,6 +109,6 @@ extern int unregister_oom_notifier(struct notifier_block *nb);
 extern bool oom_killer_disable(signed long timeout);
 extern void oom_killer_enable(void);
 
-extern struct task_struct *find_lock_task_mm(struct task_struct *p);
+extern struct task_struct *__safec_nullable find_lock_task_mm(struct task_struct *p);
 
 #endif /* _INCLUDE_LINUX_OOM_H */

@@ -22,7 +22,19 @@
 #include <linux/compat.h>
 #include <linux/uaccess.h>
 
+#ifdef __SAFE_C__
+#define dirent_size(dirent, len) (offsetof(typeof(*(dirent)), d_name) + (len))
+#define __safec_user_ptr_add(ptr, off) ({				\
+	typeof(ptr) __ret;						\
+	__unsafe {							\
+		__ret = __unsafe_forge_single(typeof(ptr),		\
+			(unsigned long)(ptr) + (long)(off));		\
+	}								\
+	__ret;								\
+})
+#else
 #define dirent_size(dirent, len) offsetof(typeof(*(dirent)), d_name[len])
+#endif
 
 /*
  * Some filesystems were never converted to '->iterate_shared()'
@@ -75,6 +87,24 @@ EXPORT_SYMBOL(wrap_directory_iterator);
  * Note the "unsafe_put_user()" semantics: we goto a
  * label for errors.
  */
+#ifdef __SAFE_C__
+#define unsafe_copy_dirent_name(_dirent, _src, _len, label) do {		\
+	size_t len = (_len);							\
+	char __user *__single dst;						\
+	const void *__bidi_indexable src;					\
+	__unsafe {								\
+		dst = __unsafe_forge_single(char __user *,			\
+			(unsigned long)(_dirent) +				\
+			offsetof(typeof(*(_dirent)), d_name));			\
+		src = __unsafe_forge_bidi_indexable(const void *, (_src), len);	\
+		unsafe_put_user(0,						\
+			__unsafe_forge_single(char __user *,			\
+				(unsigned long)dst + len),			\
+			label);							\
+		unsafe_copy_to_user(dst, src, len, label);			\
+	}									\
+} while (0)
+#else
 #define unsafe_copy_dirent_name(_dst, _src, _len, label) do {	\
 	char __user *dst = (_dst);				\
 	const char *src = (_src);				\
@@ -82,6 +112,7 @@ EXPORT_SYMBOL(wrap_directory_iterator);
 	unsafe_put_user(0, dst+len, label);			\
 	unsafe_copy_to_user(dst, src, len, label);		\
 } while (0)
+#endif
 
 
 int iterate_dir(struct file *file, struct dir_context *ctx)
@@ -156,8 +187,11 @@ static int verify_dirent_name(const char *name, int len)
 {
 	if (len <= 0 || len >= PATH_MAX)
 		return -EIO;
-	if (memchr(name, '/', len))
-		return -EIO;
+	__unsafe {
+		if (memchr(__unsafe_forge_bidi_indexable(const void *, name, len),
+			   '/', len))
+			return -EIO;
+	}
 	return 0;
 }
 
@@ -209,7 +243,11 @@ static bool fillonedir(struct dir_context *ctx, const char *name, int namlen,
 		unsafe_put_user(d_ino, &dirent->d_ino, efault);
 		unsafe_put_user(offset, &dirent->d_offset, efault);
 		unsafe_put_user(namlen, &dirent->d_namlen, efault);
+#ifdef __SAFE_C__
+		unsafe_copy_dirent_name(dirent, name, namlen, efault);
+#else
 		unsafe_copy_dirent_name(dirent->d_name, name, namlen, efault);
+#endif
 	}
 	return true;
 efault:
@@ -287,17 +325,35 @@ static bool filldir(struct dir_context *ctx, const char *name, int namlen,
 	if (!(flags & FILLDIR_FLAG_NOINTR) && prev_reclen && signal_pending(current))
 		return false;
 	dirent = buf->current_dir;
+#ifdef __SAFE_C__
+	prev = __safec_user_ptr_add(dirent, -(long)prev_reclen);
+#else
 	prev = (void __user *) dirent - prev_reclen;
+#endif
 	scoped_user_write_access_size(prev, reclen + prev_reclen, efault) {
 		/* This might be 'dirent->d_off', but if so it will get overwritten */
 		unsafe_put_user(offset, &prev->d_off, efault);
 		unsafe_put_user(d_ino, &dirent->d_ino, efault);
 		unsafe_put_user(reclen, &dirent->d_reclen, efault);
+#ifdef __SAFE_C__
+		__unsafe {
+			char __user *__single p =
+				__unsafe_forge_single(char __user *,
+						      (unsigned long)dirent + reclen - 1);
+			unsafe_put_user(d_type, p, efault);
+		}
+		unsafe_copy_dirent_name(dirent, name, namlen, efault);
+#else
 		unsafe_put_user(d_type, (char __user *)dirent + reclen - 1, efault);
 		unsafe_copy_dirent_name(dirent->d_name, name, namlen, efault);
+#endif
 	}
 
+#ifdef __SAFE_C__
+	buf->current_dir = __safec_user_ptr_add(dirent, reclen);
+#else
 	buf->current_dir = (void __user *)dirent + reclen;
+#endif
 	buf->prev_reclen = reclen;
 	ctx->count -= reclen;
 	return true;
@@ -326,7 +382,12 @@ SYSCALL_DEFINE3(getdents, unsigned int, fd,
 		error = buf.error;
 	if (buf.prev_reclen) {
 		struct linux_dirent __user * lastdirent;
+#ifdef __SAFE_C__
+		lastdirent = __safec_user_ptr_add(buf.current_dir,
+						  -(long)buf.prev_reclen);
+#else
 		lastdirent = (void __user *)buf.current_dir - buf.prev_reclen;
+#endif
 
 		if (put_user(buf.ctx.pos, &lastdirent->d_off))
 			error = -EFAULT;
@@ -366,18 +427,30 @@ static bool filldir64(struct dir_context *ctx, const char *name, int namlen,
 	if (!(flags & FILLDIR_FLAG_NOINTR) && prev_reclen && signal_pending(current))
 		return false;
 	dirent = buf->current_dir;
+#ifdef __SAFE_C__
+	prev = __safec_user_ptr_add(dirent, -(long)prev_reclen);
+#else
 	prev = (void __user *)dirent - prev_reclen;
+#endif
 	scoped_user_write_access_size(prev, reclen + prev_reclen, efault) {
 		/* This might be 'dirent->d_off', but if so it will get overwritten */
 		unsafe_put_user(offset, &prev->d_off, efault);
 		unsafe_put_user(ino, &dirent->d_ino, efault);
 		unsafe_put_user(reclen, &dirent->d_reclen, efault);
 		unsafe_put_user(d_type, &dirent->d_type, efault);
+#ifdef __SAFE_C__
+		unsafe_copy_dirent_name(dirent, name, namlen, efault);
+#else
 		unsafe_copy_dirent_name(dirent->d_name, name, namlen, efault);
+#endif
 	}
 
 	buf->prev_reclen = reclen;
+#ifdef __SAFE_C__
+	buf->current_dir = __safec_user_ptr_add(dirent, reclen);
+#else
 	buf->current_dir = (void __user *)dirent + reclen;
+#endif
 	ctx->count -= reclen;
 	return true;
 
@@ -408,7 +481,12 @@ SYSCALL_DEFINE3(getdents64, unsigned int, fd,
 		struct linux_dirent64 __user * lastdirent;
 		typeof(lastdirent->d_off) d_off = buf.ctx.pos;
 
+#ifdef __SAFE_C__
+		lastdirent = __safec_user_ptr_add(buf.current_dir,
+						  -(long)buf.prev_reclen);
+#else
 		lastdirent = (void __user *) buf.current_dir - buf.prev_reclen;
+#endif
 		if (put_user(d_off, &lastdirent->d_off))
 			error = -EFAULT;
 		else
@@ -456,7 +534,11 @@ static bool compat_fillonedir(struct dir_context *ctx, const char *name,
 		unsafe_put_user(d_ino, &dirent->d_ino, efault);
 		unsafe_put_user(offset, &dirent->d_offset, efault);
 		unsafe_put_user(namlen, &dirent->d_namlen, efault);
+#ifdef __SAFE_C__
+		unsafe_copy_dirent_name(dirent, name, namlen, efault);
+#else
 		unsafe_copy_dirent_name(dirent->d_name, name, namlen, efault);
+#endif
 	}
 	return true;
 efault:
@@ -528,17 +610,35 @@ static bool compat_filldir(struct dir_context *ctx, const char *name, int namlen
 	if (!(flags & FILLDIR_FLAG_NOINTR) && prev_reclen && signal_pending(current))
 		return false;
 	dirent = buf->current_dir;
+#ifdef __SAFE_C__
+	prev = __safec_user_ptr_add(dirent, -(long)prev_reclen);
+#else
 	prev = (void __user *) dirent - prev_reclen;
+#endif
 	scoped_user_write_access_size(prev, reclen + prev_reclen, efault) {
 		unsafe_put_user(offset, &prev->d_off, efault);
 		unsafe_put_user(d_ino, &dirent->d_ino, efault);
 		unsafe_put_user(reclen, &dirent->d_reclen, efault);
+#ifdef __SAFE_C__
+		__unsafe {
+			char __user *__single p =
+				__unsafe_forge_single(char __user *,
+						      (unsigned long)dirent + reclen - 1);
+			unsafe_put_user(d_type, p, efault);
+		}
+		unsafe_copy_dirent_name(dirent, name, namlen, efault);
+#else
 		unsafe_put_user(d_type, (char __user *)dirent + reclen - 1, efault);
 		unsafe_copy_dirent_name(dirent->d_name, name, namlen, efault);
+#endif
 	}
 
 	buf->prev_reclen = reclen;
+#ifdef __SAFE_C__
+	buf->current_dir = __safec_user_ptr_add(dirent, reclen);
+#else
 	buf->current_dir = (void __user *)dirent + reclen;
+#endif
 	ctx->count -= reclen;
 	return true;
 efault:
@@ -566,7 +666,12 @@ COMPAT_SYSCALL_DEFINE3(getdents, unsigned int, fd,
 		error = buf.error;
 	if (buf.prev_reclen) {
 		struct compat_linux_dirent __user * lastdirent;
+#ifdef __SAFE_C__
+		lastdirent = __safec_user_ptr_add(buf.current_dir,
+						  -(long)buf.prev_reclen);
+#else
 		lastdirent = (void __user *)buf.current_dir - buf.prev_reclen;
+#endif
 
 		if (put_user(buf.ctx.pos, &lastdirent->d_off))
 			error = -EFAULT;

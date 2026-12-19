@@ -67,7 +67,12 @@ static struct vgastate vgastate;
 
 static bool vgacon_set_origin(struct vc_data *c);
 
-static struct uni_pagedict *vgacon_uni_pagedir;
+static inline u16 *vga_ptr(unsigned long addr)
+{
+	__unsafe { return __unsafe_forge_single(u16 *, addr); }
+}
+
+static struct uni_pagedict *__safec_nullable vgacon_uni_pagedir;
 static int vgacon_refcount;
 
 /* Description of the hardware situation */
@@ -89,7 +94,7 @@ static int 		vga_video_font_height;
 static int 		vga_scan_lines		__read_mostly;
 static unsigned int 	vga_rolled_over; /* last vc_origin offset before wrap */
 
-static struct screen_info *vga_si;
+static struct screen_info *__safec_nullable vga_si;
 
 static bool vga_hardscroll_enabled;
 static bool vga_hardscroll_user_enable = true;
@@ -183,9 +188,14 @@ static void vgacon_restore_screen(struct vc_data *c)
 
 static const char *vgacon_startup(void)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated display_desc = "";
+	volatile u16 *__bidi_indexable p;
+#else
 	const char *display_desc = NULL;
-	u16 saved1, saved2;
 	volatile u16 *p;
+#endif
+	u16 saved1, saved2;
 
 	if (!vga_si ||
 	    vga_si->orig_video_isVGA == VIDEO_TYPE_VLFB ||
@@ -214,7 +224,7 @@ static const char *vgacon_startup(void)
 
 	vga_video_num_lines = vga_si->orig_video_lines;
 	vga_video_num_columns = vga_si->orig_video_cols;
-	vgastate.vgabase = NULL;
+	__unsafe { vgastate.vgabase = NULL; }
 
 	if (vga_si->orig_video_mode == 7) {
 		/* Monochrome display */
@@ -222,34 +232,38 @@ static const char *vgacon_startup(void)
 		vga_video_port_reg = VGA_CRT_IM;
 		vga_video_port_val = VGA_CRT_DM;
 		if ((vga_si->orig_video_ega_bx & 0xff) != 0x10) {
-			static struct resource ega_console_resource =
-			    { .name	= "ega",
-			      .flags	= IORESOURCE_IO,
-			      .start	= 0x3B0,
-			      .end	= 0x3BF };
 			vga_video_type = VIDEO_TYPE_EGAM;
 			vga_vram_size = 0x8000;
 			display_desc = "EGA+";
-			request_resource(&ioport_resource,
-					 &ega_console_resource);
+			__unsafe {
+				static struct resource ega_console_resource =
+				    { .name	= "ega",
+				      .flags	= IORESOURCE_IO,
+				      .start	= 0x3B0,
+				      .end	= 0x3BF };
+				request_resource(&ioport_resource,
+						 &ega_console_resource);
+			}
 		} else {
-			static struct resource mda1_console_resource =
-			    { .name	= "mda",
-			      .flags	= IORESOURCE_IO,
-			      .start	= 0x3B0,
-			      .end	= 0x3BB };
-			static struct resource mda2_console_resource =
-			    { .name	= "mda",
-			      .flags	= IORESOURCE_IO,
-			      .start	= 0x3BF,
-			      .end	= 0x3BF };
 			vga_video_type = VIDEO_TYPE_MDA;
 			vga_vram_size = 0x2000;
 			display_desc = "*MDA";
-			request_resource(&ioport_resource,
-					 &mda1_console_resource);
-			request_resource(&ioport_resource,
-					 &mda2_console_resource);
+			__unsafe {
+				static struct resource mda1_console_resource =
+				    { .name	= "mda",
+				      .flags	= IORESOURCE_IO,
+				      .start	= 0x3B0,
+				      .end	= 0x3BB };
+				static struct resource mda2_console_resource =
+				    { .name	= "mda",
+				      .flags	= IORESOURCE_IO,
+				      .start	= 0x3BF,
+				      .end	= 0x3BF };
+				request_resource(&ioport_resource,
+						 &mda1_console_resource);
+				request_resource(&ioport_resource,
+						 &mda2_console_resource);
+			}
 			vga_video_font_height = 14;
 		}
 	} else {
@@ -264,25 +278,29 @@ static const char *vgacon_startup(void)
 			vga_vram_size = 0x8000;
 
 			if (!vga_si->orig_video_isVGA) {
-				static struct resource ega_console_resource =
-				    { .name	= "ega",
-				      .flags	= IORESOURCE_IO,
-				      .start	= 0x3C0,
-				      .end	= 0x3DF };
 				vga_video_type = VIDEO_TYPE_EGAC;
 				display_desc = "EGA";
-				request_resource(&ioport_resource,
-						 &ega_console_resource);
+				__unsafe {
+					static struct resource ega_console_resource =
+					    { .name	= "ega",
+					      .flags	= IORESOURCE_IO,
+					      .start	= 0x3C0,
+					      .end	= 0x3DF };
+					request_resource(&ioport_resource,
+							 &ega_console_resource);
+				}
 			} else {
-				static struct resource vga_console_resource =
-				    { .name	= "vga+",
-				      .flags	= IORESOURCE_IO,
-				      .start	= 0x3C0,
-				      .end	= 0x3DF };
 				vga_video_type = VIDEO_TYPE_VGAC;
 				display_desc = "VGA+";
-				request_resource(&ioport_resource,
-						 &vga_console_resource);
+				__unsafe {
+					static struct resource vga_console_resource =
+					    { .name	= "vga+",
+					      .flags	= IORESOURCE_IO,
+					      .start	= 0x3C0,
+					      .end	= 0x3DF };
+					request_resource(&ioport_resource,
+							 &vga_console_resource);
+				}
 
 				/*
 				 * Normalise the palette registers, to point
@@ -309,16 +327,18 @@ static const char *vgacon_startup(void)
 				}
 			}
 		} else {
-			static struct resource cga_console_resource =
-			    { .name	= "cga",
-			      .flags	= IORESOURCE_IO,
-			      .start	= 0x3D4,
-			      .end	= 0x3D5 };
 			vga_video_type = VIDEO_TYPE_CGA;
 			vga_vram_size = 0x2000;
 			display_desc = "*CGA";
-			request_resource(&ioport_resource,
-					 &cga_console_resource);
+			__unsafe {
+				static struct resource cga_console_resource =
+				    { .name	= "cga",
+				      .flags	= IORESOURCE_IO,
+				      .start	= 0x3D4,
+				      .end	= 0x3D5 };
+				request_resource(&ioport_resource,
+						 &cga_console_resource);
+			}
 			vga_video_font_height = 8;
 		}
 	}
@@ -332,7 +352,11 @@ static const char *vgacon_startup(void)
 	 *      Find out if there is a graphics card present.
 	 *      Are there smarter methods around?
 	 */
-	p = (volatile u16 *) vga_vram_base;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(volatile u16 *,
+						    vga_vram_base,
+						    vga_vram_size);
+	}
 	saved1 = scr_readw(p);
 	saved2 = scr_readw(p + 1);
 	scr_writew(0xAA55, p);
@@ -396,7 +420,7 @@ static void vgacon_init(struct vc_data *c, bool init)
 	c->vc_complement_mask = 0x7700;
 	if (vga_512_chars)
 		c->vc_hi_font_mask = 0x0800;
-	p = *c->uni_pagedict_loc;
+	p = vc_uni_pagedict(c);
 	if (c->uni_pagedict_loc != &vgacon_uni_pagedir) {
 		con_free_unimap(c);
 		c->uni_pagedict_loc = &vgacon_uni_pagedir;
@@ -406,7 +430,7 @@ static void vgacon_init(struct vc_data *c, bool init)
 		con_set_default_unimap(c);
 
 	/* Only set the default if the user didn't deliberately override it */
-	if (global_cursor_default == -1)
+	if (global_cursor_default == -1 && vga_si)
 		global_cursor_default =
 			!(vga_si->flags & VIDEO_FLAGS_NOCURSOR);
 }
@@ -462,15 +486,27 @@ static u8 vgacon_build_attr(struct vc_data *c, u8 color,
 static void vgacon_invert_region(struct vc_data *c, u16 * p, int count)
 {
 	const bool col = vga_can_do_color;
+#ifdef __SAFE_C__
+	u16 *__bidi_indexable ptr;
+
+	if (count <= 0)
+		return;
+	__unsafe {
+		ptr = __unsafe_forge_bidi_indexable(u16 *, p,
+						    (size_t)count * sizeof(*p));
+	}
+#else
+	u16 *ptr = p;
+#endif
 
 	while (count--) {
-		u16 a = scr_readw(p);
+		u16 a = scr_readw(ptr);
 		if (col)
 			a = ((a) & 0x88ff) | (((a) & 0x7000) >> 4) |
 			    (((a) & 0x0700) << 4);
 		else
 			a ^= ((a & 0x0700) == 0x0100) ? 0x7000 : 0x7700;
-		scr_writew(a, p++);
+		scr_writew(a, ptr++);
 	}
 }
 
@@ -595,9 +631,14 @@ static void vgacon_doresize(struct vc_data *c,
 
 static bool vgacon_switch(struct vc_data *c)
 {
+	struct screen_info *si = vga_si;
 	int x = c->vc_cols * VGA_FONTWIDTH;
 	int y = c->vc_rows * c->vc_cell_height;
-	int rows = vga_si->orig_video_lines * vga_default_font_height/
+	int rows;
+
+	if (!si)
+		return false;
+	rows = si->orig_video_lines * vga_default_font_height /
 		c->vc_cell_height;
 	/*
 	 * We need to save screen size here as it's the only way
@@ -611,13 +652,13 @@ static bool vgacon_switch(struct vc_data *c)
 	 * otherwise we get into VGA BIOS */
 
 	if (!vga_is_gfx) {
-		scr_memcpyw((u16 *) c->vc_origin, (u16 *) c->vc_screenbuf,
+		scr_memcpyw(vga_ptr(c->vc_origin), (u16 *) c->vc_screenbuf,
 			    c->vc_screenbuf_size > vga_vram_size ?
 				vga_vram_size : c->vc_screenbuf_size);
 
 		if ((vgacon_xres != x || vgacon_yres != y) &&
 		    (!(vga_video_num_columns % 2) &&
-		     vga_video_num_columns <= vga_si->orig_video_cols &&
+		     vga_video_num_columns <= si->orig_video_cols &&
 		     vga_video_num_lines <= rows))
 			vgacon_doresize(c, c->vc_cols, c->vc_rows);
 	}
@@ -628,10 +669,20 @@ static bool vgacon_switch(struct vc_data *c)
 static void vga_set_palette(struct vc_data *vc, const unsigned char *table)
 {
 	int i, j;
+#ifdef __SAFE_C__
+	const unsigned char *__bidi_indexable tbl;
+
+	__unsafe {
+		tbl = __unsafe_forge_bidi_indexable(const unsigned char *,
+						    table, 16);
+	}
+#else
+	const unsigned char *tbl = table;
+#endif
 
 	vga_w(vgastate.vgabase, VGA_PEL_MSK, 0xff);
 	for (i = j = 0; i < 16; i++) {
-		vga_w(vgastate.vgabase, VGA_PEL_IW, table[i]);
+		vga_w(vgastate.vgabase, VGA_PEL_IW, tbl[i]);
 		vga_w(vgastate.vgabase, VGA_PEL_D, vc->vc_palette[j++] >> 2);
 		vga_w(vgastate.vgabase, VGA_PEL_D, vc->vc_palette[j++] >> 2);
 		vga_w(vgastate.vgabase, VGA_PEL_D, vc->vc_palette[j++] >> 2);
@@ -787,7 +838,7 @@ static bool vgacon_blank(struct vc_data *c, enum vesa_blank_mode blank,
 			return false;
 		}
 		vgacon_set_origin(c);
-		scr_memsetw((void *)vga_vram_base, BLANK, c->vc_screenbuf_size);
+		scr_memsetw(vga_ptr(vga_vram_base), BLANK, c->vc_screenbuf_size);
 		if (mode_switch)
 			vga_is_gfx = true;
 		return true;
@@ -808,7 +859,11 @@ static bool vgacon_unblank(struct vc_data *c, bool mode_switch)
 	}
 
 	if (vga_palette_blanked) {
-		vga_set_palette(c, color_table);
+		__unsafe {
+			vga_set_palette(c,
+					__unsafe_forge_single(const unsigned char *,
+							      color_table));
+		}
 		vga_palette_blanked = false;
 		return false;
 	}
@@ -842,15 +897,9 @@ static int vgacon_do_font_op(struct vgastate *state, char *arg, int set,
 {
 	unsigned short video_port_status = vga_video_port_reg + 6;
 	int font_select = 0x00, beg, i;
-	char *charmap;
+	char *__bidi_indexable charmap;
+	char *__bidi_indexable font;
 	bool clear_attribs = false;
-	if (vga_video_type != VIDEO_TYPE_EGAM) {
-		charmap = (char *) VGA_MAP_MEM(colourmap, 0);
-		beg = 0x0e;
-	} else {
-		charmap = (char *) VGA_MAP_MEM(blackwmap, 0);
-		beg = 0x0a;
-	}
 
 	/*
 	 * All fonts are loaded in slot 0 (0:1 for 512 ch)
@@ -858,6 +907,27 @@ static int vgacon_do_font_op(struct vgastate *state, char *arg, int set,
 
 	if (!arg)
 		return -EINVAL;	/* Return to default font not supported */
+
+	if (vga_video_type != VIDEO_TYPE_EGAM) {
+		__unsafe {
+			charmap = __unsafe_forge_bidi_indexable(char *,
+								VGA_MAP_MEM(colourmap, 0),
+								4 * cmapsz);
+		}
+		beg = 0x0e;
+	} else {
+		__unsafe {
+			charmap = __unsafe_forge_bidi_indexable(char *,
+								VGA_MAP_MEM(blackwmap, 0),
+								4 * cmapsz);
+		}
+		beg = 0x0a;
+	}
+
+	__unsafe {
+		font = __unsafe_forge_bidi_indexable(char *, arg,
+						     (ch512 ? 2 : 1) * cmapsz);
+	}
 
 	font_select = ch512 ? 0x04 : 0x00;
 
@@ -879,37 +949,35 @@ static int vgacon_do_font_op(struct vgastate *state, char *arg, int set,
 	vga_wgfx(state->vgabase, VGA_GFX_MISC, 0x00);
 	raw_spin_unlock_irq(&vga_lock);
 
-	if (arg) {
+	if (set)
+		for (i = 0; i < cmapsz; i++) {
+			vga_writeb(font[i], charmap + i);
+			cond_resched();
+		}
+	else
+		for (i = 0; i < cmapsz; i++) {
+			font[i] = vga_readb(charmap + i);
+			cond_resched();
+		}
+
+	/*
+	 * In 512-character mode, the character map is not contiguous if
+	 * we want to remain EGA compatible -- which we do
+	 */
+
+	if (ch512) {
+		charmap += 2 * cmapsz;
+		font += cmapsz;
 		if (set)
 			for (i = 0; i < cmapsz; i++) {
-				vga_writeb(arg[i], charmap + i);
+				vga_writeb(font[i], charmap + i);
 				cond_resched();
 			}
 		else
 			for (i = 0; i < cmapsz; i++) {
-				arg[i] = vga_readb(charmap + i);
+				font[i] = vga_readb(charmap + i);
 				cond_resched();
 			}
-
-		/*
-		 * In 512-character mode, the character map is not contiguous if
-		 * we want to remain EGA compatible -- which we do
-		 */
-
-		if (ch512) {
-			charmap += 2 * cmapsz;
-			arg += cmapsz;
-			if (set)
-				for (i = 0; i < cmapsz; i++) {
-					vga_writeb(arg[i], charmap + i);
-					cond_resched();
-				}
-			else
-				for (i = 0; i < cmapsz; i++) {
-					arg[i] = vga_readb(charmap + i);
-					cond_resched();
-				}
-		}
 	}
 
 	raw_spin_lock_irq(&vga_lock);
@@ -1008,13 +1076,14 @@ static int vgacon_adjust_height(struct vc_data *vc, unsigned fontheight)
 
 	for (i = 0; i < MAX_NR_CONSOLES; i++) {
 		struct vc_data *c = vc_cons[i].d;
+		const struct consw *sw = c ? c->vc_sw : NULL;
 
-		if (c && c->vc_sw == &vga_con) {
+		if (c && sw && sw == &vga_con) {
 			if (con_is_visible(c)) {
 			        /* void size to cause regs to be rewritten */
 				cursor_size_lastfrom = 0;
 				cursor_size_lastto = 0;
-				c->vc_sw->con_cursor(c, true);
+				sw->con_cursor(c, true);
 			}
 			c->vc_font.height = c->vc_cell_height = fontheight;
 			vc_resize(c, 0, rows);	/* Adjust console size */
@@ -1061,6 +1130,11 @@ static int vgacon_font_get(struct vc_data *c, struct console_font *font, unsigne
 static int vgacon_resize(struct vc_data *c, unsigned int width,
 			 unsigned int height, bool from_user)
 {
+	struct screen_info *si = vga_si;
+
+	if (!si)
+		return -EINVAL;
+
 	if ((width << 1) * height > vga_vram_size)
 		return -EINVAL;
 
@@ -1069,13 +1143,13 @@ static int vgacon_resize(struct vc_data *c, unsigned int width,
 		 * Ho ho!  Someone (svgatextmode, eh?) may have reprogrammed
 		 * the video mode!  Set the new defaults then and go away.
 		 */
-		vga_si->orig_video_cols = width;
-		vga_si->orig_video_lines = height;
+		si->orig_video_cols = width;
+		si->orig_video_lines = height;
 		vga_default_font_height = c->vc_cell_height;
 		return 0;
 	}
-	if (width % 2 || width > vga_si->orig_video_cols ||
-	    height > (vga_si->orig_video_lines * vga_default_font_height)/
+	if (width % 2 || width > si->orig_video_cols ||
+	    height > (si->orig_video_lines * vga_default_font_height)/
 	    c->vc_cell_height)
 		return -EINVAL;
 
@@ -1097,23 +1171,25 @@ static bool vgacon_set_origin(struct vc_data *c)
 
 static void vgacon_save_screen(struct vc_data *c)
 {
-	static int vga_bootup_console = 0;
+	__unsafe {
+		static int vga_bootup_console = 0;
 
-	if (!vga_bootup_console) {
-		/* This is a gross hack, but here is the only place we can
-		 * set bootup console parameters without messing up generic
-		 * console initialization routines.
-		 */
-		vga_bootup_console = 1;
-		c->state.x = vga_si->orig_x;
-		c->state.y = vga_si->orig_y;
+		if (!vga_bootup_console) {
+			/* This is a gross hack, but here is the only place we can
+			 * set bootup console parameters without messing up generic
+			 * console initialization routines.
+			 */
+			vga_bootup_console = 1;
+			c->state.x = vga_si->orig_x;
+			c->state.y = vga_si->orig_y;
+		}
 	}
 
 	/* We can't copy in more than the size of the video buffer,
 	 * or we'll be copying in VGA BIOS */
 
 	if (!vga_is_gfx)
-		scr_memcpyw((u16 *) c->vc_screenbuf, (u16 *) c->vc_origin,
+		scr_memcpyw((u16 *) c->vc_screenbuf, vga_ptr(c->vc_origin),
 			    c->vc_screenbuf_size > vga_vram_size ? vga_vram_size : c->vc_screenbuf_size);
 }
 
@@ -1134,28 +1210,28 @@ static bool vgacon_scroll(struct vc_data *c, unsigned int t, unsigned int b,
 	delta = lines * c->vc_size_row;
 	if (dir == SM_UP) {
 		if (c->vc_scr_end + delta >= vga_vram_end) {
-			scr_memcpyw((u16 *) vga_vram_base,
-				    (u16 *) (oldo + delta),
+			scr_memcpyw(vga_ptr(vga_vram_base),
+				    vga_ptr(oldo + delta),
 				    c->vc_screenbuf_size - delta);
 			c->vc_origin = vga_vram_base;
 			vga_rolled_over = oldo - vga_vram_base;
 		} else
 			c->vc_origin += delta;
-		scr_memsetw((u16 *) (c->vc_origin + c->vc_screenbuf_size -
-				     delta), c->vc_video_erase_char,
+		scr_memsetw(vga_ptr(c->vc_origin + c->vc_screenbuf_size -
+				    delta), c->vc_video_erase_char,
 			    delta);
 	} else {
 		if (oldo - delta < vga_vram_base) {
-			scr_memmovew((u16 *) (vga_vram_end -
-					      c->vc_screenbuf_size +
-					      delta), (u16 *) oldo,
+			scr_memmovew(vga_ptr(vga_vram_end -
+					     c->vc_screenbuf_size +
+					     delta), vga_ptr(oldo),
 				     c->vc_screenbuf_size - delta);
 			c->vc_origin = vga_vram_end - c->vc_screenbuf_size;
 			vga_rolled_over = 0;
 		} else
 			c->vc_origin -= delta;
 		c->vc_scr_end = c->vc_origin + c->vc_screenbuf_size;
-		scr_memsetw((u16 *) (c->vc_origin), c->vc_video_erase_char,
+		scr_memsetw(vga_ptr(c->vc_origin), c->vc_video_erase_char,
 			    delta);
 	}
 	c->vc_scr_end = c->vc_origin + c->vc_screenbuf_size;

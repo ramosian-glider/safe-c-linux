@@ -45,7 +45,7 @@ struct early_load_data {
 };
 
 extern struct early_load_data early_data;
-extern struct ucode_cpu_info ucode_cpu_info[];
+extern struct ucode_cpu_info ucode_cpu_info[NR_CPUS];
 extern u32 microcode_rev[NR_CPUS];
 extern u32 base_rev;
 
@@ -105,13 +105,13 @@ extern bool force_minrev;
 void load_ucode_amd_bsp(struct early_load_data *ed, unsigned int family);
 void load_ucode_amd_ap(unsigned int family);
 void reload_ucode_amd(unsigned int cpu);
-struct microcode_ops *init_amd_microcode(void);
+struct microcode_ops *__safec_nullable init_amd_microcode(void);
 void exit_amd_microcode(void);
 #else /* CONFIG_CPU_SUP_AMD */
 static inline void load_ucode_amd_bsp(struct early_load_data *ed, unsigned int family) { }
 static inline void load_ucode_amd_ap(unsigned int family) { }
 static inline void reload_ucode_amd(unsigned int cpu) { }
-static inline struct microcode_ops *init_amd_microcode(void) { return NULL; }
+static inline struct microcode_ops *__safec_nullable init_amd_microcode(void) { return NULL; }
 static inline void exit_amd_microcode(void) { }
 #endif /* !CONFIG_CPU_SUP_AMD */
 
@@ -119,12 +119,12 @@ static inline void exit_amd_microcode(void) { }
 void load_ucode_intel_bsp(struct early_load_data *ed);
 void load_ucode_intel_ap(void);
 void reload_ucode_intel(void);
-struct microcode_ops *init_intel_microcode(void);
+struct microcode_ops *__safec_nullable init_intel_microcode(void);
 #else /* CONFIG_CPU_SUP_INTEL */
 static inline void load_ucode_intel_bsp(struct early_load_data *ed) { }
 static inline void load_ucode_intel_ap(void) { }
 static inline void reload_ucode_intel(void) { }
-static inline struct microcode_ops *init_intel_microcode(void) { return NULL; }
+static inline struct microcode_ops *__safec_nullable init_intel_microcode(void) { return NULL; }
 #endif  /* !CONFIG_CPU_SUP_INTEL */
 
 #define ucode_dbg(fmt, ...)					\

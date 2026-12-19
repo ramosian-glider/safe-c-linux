@@ -57,8 +57,17 @@ static inline void ratelimit_state_exit(struct ratelimit_state *rs)
 		return;
 
 	m = ratelimit_state_reset_miss(rs);
-	if (m)
+	if (m) {
+#ifdef __SAFE_C__
+		char comm[TASK_COMM_LEN];
+
+		memcpy(comm, current->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+		pr_warn("%s: %d output lines suppressed due to ratelimiting\n", comm, m);
+#else
 		pr_warn("%s: %d output lines suppressed due to ratelimiting\n", current->comm, m);
+#endif
+	}
 }
 
 static inline void

@@ -59,14 +59,44 @@ static inline int valid_hidepid(unsigned int value)
 
 static int proc_parse_hidepid_param(struct fs_context *fc, struct fs_parameter *param)
 {
+#ifdef __SAFE_C__
+	struct proc_fs_context *__single ctx;
+#else
 	struct proc_fs_context *ctx = fc->fs_private;
+#endif
 	struct fs_parameter_spec hidepid_u32_spec = fsparam_u32("hidepid", Opt_hidepid);
 	struct fs_parse_result result;
 	int base = (unsigned long)hidepid_u32_spec.data;
+#ifdef __SAFE_C__
+	const char *__null_terminated str;
+
+	__unsafe { ctx = fc->fs_private; }
+#endif
 
 	if (param->type != fs_value_is_string)
 		return invalf(fc, "proc: unexpected type of hidepid value\n");
 
+#ifdef __SAFE_C__
+	__unsafe {
+		str = __unsafe_forge_null_terminated(const char *, param->string);
+		if (!kstrtouint(str, base, &result.uint_32)) {
+			if (!valid_hidepid(result.uint_32))
+				return invalf(fc, "proc: unknown value of hidepid - %s\n", str);
+			ctx->hidepid = result.uint_32;
+			return 0;
+		}
+		if (!strcmp(str, "off"))
+			ctx->hidepid = HIDEPID_OFF;
+		else if (!strcmp(str, "noaccess"))
+			ctx->hidepid = HIDEPID_NO_ACCESS;
+		else if (!strcmp(str, "invisible"))
+			ctx->hidepid = HIDEPID_INVISIBLE;
+		else if (!strcmp(str, "ptraceable"))
+			ctx->hidepid = HIDEPID_NOT_PTRACEABLE;
+		else
+			return invalf(fc, "proc: unknown value of hidepid - %s\n", str);
+	}
+#else
 	if (!kstrtouint(param->string, base, &result.uint_32)) {
 		if (!valid_hidepid(result.uint_32))
 			return invalf(fc, "proc: unknown value of hidepid - %s\n", param->string);
@@ -84,12 +114,40 @@ static int proc_parse_hidepid_param(struct fs_context *fc, struct fs_parameter *
 		ctx->hidepid = HIDEPID_NOT_PTRACEABLE;
 	else
 		return invalf(fc, "proc: unknown value of hidepid - %s\n", param->string);
+#endif
 
 	return 0;
 }
 
 static int proc_parse_subset_param(struct fs_context *fc, char *value)
 {
+#ifdef __SAFE_C__
+	struct proc_fs_context *__single ctx;
+
+	__unsafe { ctx = fc->fs_private; }
+	__unsafe {
+		char *__null_terminated val = __unsafe_forge_null_terminated(char *, value);
+		while (val) {
+			char *__null_terminated ptr = strchr(val, ',');
+			char *__null_terminated __safec_nullable next = NULL;
+
+			if (ptr != NULL) {
+				if (*ptr != '\0')
+					next = ptr + 1;
+				*ptr = '\0';
+			}
+
+			if (*val != '\0') {
+				if (!strcmp(val, "pid")) {
+					ctx->pidonly = PROC_PIDONLY_ON;
+				} else {
+					return invalf(fc, "proc: unsupported subset option - %s\n", val);
+				}
+			}
+			val = next;
+		}
+	}
+#else
 	struct proc_fs_context *ctx = fc->fs_private;
 
 	while (value) {
@@ -107,6 +165,7 @@ static int proc_parse_subset_param(struct fs_context *fc, char *value)
 		}
 		value = ptr;
 	}
+#endif
 
 	return 0;
 }
@@ -116,8 +175,15 @@ static int proc_parse_pidns_param(struct fs_context *fc,
 				  struct fs_parameter *param,
 				  struct fs_parse_result *result)
 {
+#ifdef __SAFE_C__
+	struct proc_fs_context *__single ctx;
+	struct pid_namespace *target, *active = task_active_pid_ns(current);
+
+	__unsafe { ctx = fc->fs_private; }
+#else
 	struct proc_fs_context *ctx = fc->fs_private;
 	struct pid_namespace *target, *active = task_active_pid_ns(current);
+#endif
 	struct ns_common *ns;
 	struct file *ns_filp __free(fput) = NULL;
 
@@ -168,9 +234,19 @@ static int proc_parse_pidns_param(struct fs_context *fc,
 
 static int proc_parse_param(struct fs_context *fc, struct fs_parameter *param)
 {
+#ifdef __SAFE_C__
+	struct proc_fs_context *__single __safec_nullable ctx;
+#else
 	struct proc_fs_context *ctx = fc->fs_private;
+#endif
 	struct fs_parse_result result;
 	int opt, err;
+
+#ifdef __SAFE_C__
+	__unsafe { ctx = fc->fs_private; }
+	if (!ctx)
+		return -EINVAL;
+#endif
 
 	opt = fs_parse(fc, proc_fs_parameters, param, &result);
 	if (opt < 0)
@@ -188,7 +264,7 @@ static int proc_parse_param(struct fs_context *fc, struct fs_parameter *param)
 		break;
 
 	case Opt_subset:
-		err = proc_parse_subset_param(fc, param->string);
+		__unsafe { err = proc_parse_subset_param(fc, param->string); }
 		if (err)
 			return err;
 		break;
@@ -227,7 +303,15 @@ static int proc_apply_options(struct proc_fs_info *fs_info,
 			       struct fs_context *fc,
 			       struct user_namespace *user_ns)
 {
+#ifdef __SAFE_C__
+	struct proc_fs_context *__single __safec_nullable ctx;
+
+	__unsafe { ctx = fc->fs_private; }
+	if (!ctx)
+		return -EINVAL;
+#else
 	struct proc_fs_context *ctx = fc->fs_private;
+#endif
 
 	if ((ctx->mask & (1 << Opt_subset)) &&
 	    fc->purpose == FS_CONTEXT_FOR_RECONFIGURE &&
@@ -250,10 +334,20 @@ static int proc_apply_options(struct proc_fs_info *fs_info,
 
 static int proc_fill_super(struct super_block *s, struct fs_context *fc)
 {
+#ifdef __SAFE_C__
+	struct proc_fs_context *__single __safec_nullable ctx;
+#else
 	struct proc_fs_context *ctx = fc->fs_private;
+#endif
 	struct inode *root_inode;
 	struct proc_fs_info *fs_info;
 	int ret;
+
+#ifdef __SAFE_C__
+	__unsafe { ctx = fc->fs_private; }
+	if (!ctx)
+		return -EINVAL;
+#endif
 
 	fs_info = kzalloc_obj(*fs_info);
 	if (!fs_info)
@@ -273,7 +367,7 @@ static int proc_fill_super(struct super_block *s, struct fs_context *fc)
 	s->s_magic = PROC_SUPER_MAGIC;
 	s->s_op = &proc_sops;
 	s->s_time_gran = 1;
-	s->s_fs_info = fs_info;
+	__unsafe { s->s_fs_info = fs_info; }
 
 	if (fs_info->pidonly == PROC_PIDONLY_ON)
 		s->s_iflags |= SB_I_RESTRICTED_VARIANT;
@@ -310,8 +404,14 @@ static int proc_fill_super(struct super_block *s, struct fs_context *fc)
 
 static int proc_reconfigure(struct fs_context *fc)
 {
-	struct super_block *sb = fc->root->d_sb;
-	struct proc_fs_info *fs_info = proc_sb_info(sb);
+	struct dentry *__safec_nullable root = fc->root;
+	struct super_block *sb;
+	struct proc_fs_info *fs_info;
+
+	if (!root)
+		return -EINVAL;
+	sb = root->d_sb;
+	fs_info = proc_sb_info(sb);
 
 	sync_filesystem(sb);
 
@@ -325,10 +425,18 @@ static int proc_get_tree(struct fs_context *fc)
 
 static void proc_fs_context_free(struct fs_context *fc)
 {
-	struct proc_fs_context *ctx = fc->fs_private;
+#ifdef __SAFE_C__
+	struct proc_fs_context *__single __safec_nullable ctx;
 
-	put_pid_ns(ctx->pid_ns);
-	kfree(ctx);
+	__unsafe { ctx = fc->fs_private; }
+#else
+	struct proc_fs_context *ctx = fc->fs_private;
+#endif
+
+	if (ctx) {
+		put_pid_ns(ctx->pid_ns);
+		kfree(ctx);
+	}
 }
 
 static const struct fs_context_operations proc_fs_context_ops = {
@@ -349,7 +457,7 @@ static int proc_init_fs_context(struct fs_context *fc)
 	ctx->pid_ns = get_pid_ns(task_active_pid_ns(current));
 	put_user_ns(fc->user_ns);
 	fc->user_ns = get_user_ns(ctx->pid_ns->user_ns);
-	fc->fs_private = ctx;
+	__unsafe { fc->fs_private = ctx; }
 	fc->ops = &proc_fs_context_ops;
 	return 0;
 }
@@ -362,7 +470,7 @@ static void proc_kill_sb(struct super_block *sb)
 	if (fs_info) {
 		put_pid_ns(fs_info->pid_ns);
 		put_cred(fs_info->mounter_cred);
-		kfree_rcu(fs_info, rcu);
+		__unsafe { kfree_rcu(fs_info, rcu); }
 	}
 }
 
@@ -380,6 +488,22 @@ void __init proc_root_init(void)
 	set_proc_pid_nlink();
 	proc_self_init();
 	proc_thread_self_init();
+#ifdef __SAFE_C__
+	__unsafe {
+		proc_symlink("mounts", 0, "self/mounts");
+
+		proc_net_init();
+		proc_mkdir("fs", 0);
+		proc_mkdir("driver", 0);
+		proc_create_mount_point("fs/nfsd"); /* somewhere for the nfsd filesystem to be mounted */
+#if defined(CONFIG_SUN_OPENPROMFS) || defined(CONFIG_SUN_OPENPROMFS_MODULE)
+		/* just give it a mountpoint */
+		proc_create_mount_point("openprom");
+#endif
+		proc_tty_init();
+		proc_mkdir("bus", 0);
+	}
+#else
 	proc_symlink("mounts", NULL, "self/mounts");
 
 	proc_net_init();
@@ -392,6 +516,7 @@ void __init proc_root_init(void)
 #endif
 	proc_tty_init();
 	proc_mkdir("bus", NULL);
+#endif
 	proc_sys_init();
 
 	/*
@@ -406,7 +531,11 @@ static int proc_root_getattr(const struct mnt_idmap *idmap,
 			     const struct path *path, struct kstat *stat,
 			     u32 request_mask, unsigned int query_flags)
 {
-	generic_fillattr(&nop_mnt_idmap, request_mask, d_inode(path->dentry),
+	struct dentry *__safec_nullable dentry = path->dentry;
+
+	if (!dentry)
+		return -ENOENT;
+	generic_fillattr(&nop_mnt_idmap, request_mask, d_inode(dentry),
 			 stat);
 	stat->nlink = proc_root.nlink + nr_processes();
 	return 0;
@@ -414,8 +543,13 @@ static int proc_root_getattr(const struct mnt_idmap *idmap,
 
 static struct dentry *proc_root_lookup(struct inode * dir, struct dentry * dentry, unsigned int flags)
 {
-	if (!proc_pid_lookup(dentry, flags))
+	if (!proc_pid_lookup(dentry, flags)) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 
 	return proc_lookup(dir, dentry, flags);
 }
@@ -454,6 +588,10 @@ static const struct inode_operations proc_root_inode_operations = {
 /*
  * This is the root "inode" in the /proc tree..
  */
+#ifdef __SAFE_C__
+static char proc_root_name[] = "/proc";
+#endif
+
 struct proc_dir_entry proc_root = {
 	.low_ino	= PROCFS_ROOT_INO,
 	.namelen	= 5,
@@ -464,5 +602,9 @@ struct proc_dir_entry proc_root = {
 	.proc_dir_ops	= &proc_root_operations,
 	.parent		= &proc_root,
 	.subdir		= RB_ROOT,
+#ifdef __SAFE_C__
+	.name		= proc_root_name,
+#else
 	.name		= "/proc",
+#endif
 };

@@ -25,7 +25,7 @@ int iova_bitmap_for_each(struct iova_bitmap *bitmap, void *opaque,
 void iova_bitmap_set(struct iova_bitmap *bitmap,
 		     unsigned long iova, size_t length);
 #else
-static inline struct iova_bitmap *iova_bitmap_alloc(unsigned long iova,
+static inline struct iova_bitmap *__safec_nullable iova_bitmap_alloc(unsigned long iova,
 						    size_t length,
 						    unsigned long page_size,
 						    u64 __user *data)

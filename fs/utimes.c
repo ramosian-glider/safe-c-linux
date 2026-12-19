@@ -22,9 +22,60 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 {
 	int error;
 	struct iattr newattrs;
-	struct inode *inode = path->dentry->d_inode;
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
 	struct delegated_inode delegated_inode = { };
 
+	if (!mnt || !dentry)
+		return -ENOENT;
+	inode = d_inode(dentry);
+
+#ifdef __SAFE_C__
+	if (times) {
+		struct timespec64 *__bidi_indexable t;
+
+		__unsafe { t = __unsafe_forge_bidi_indexable(struct timespec64 *, times, 2 * sizeof(struct timespec64)); }
+		if (!nsec_valid(t[0].tv_nsec) ||
+		    !nsec_valid(t[1].tv_nsec))
+			return -EINVAL;
+		if (t[0].tv_nsec == UTIME_NOW &&
+		    t[1].tv_nsec == UTIME_NOW)
+			__unsafe { times = 0; }
+	}
+
+	error = mnt_want_write(mnt);
+	if (error)
+		goto out;
+
+	newattrs.ia_valid = ATTR_CTIME | ATTR_MTIME | ATTR_ATIME;
+	if (times) {
+		struct timespec64 *__bidi_indexable t;
+
+		__unsafe { t = __unsafe_forge_bidi_indexable(struct timespec64 *, times, 2 * sizeof(struct timespec64)); }
+		if (t[0].tv_nsec == UTIME_OMIT)
+			newattrs.ia_valid &= ~ATTR_ATIME;
+		else if (t[0].tv_nsec != UTIME_NOW) {
+			newattrs.ia_atime = t[0];
+			newattrs.ia_valid |= ATTR_ATIME_SET;
+		}
+
+		if (t[1].tv_nsec == UTIME_OMIT)
+			newattrs.ia_valid &= ~ATTR_MTIME;
+		else if (t[1].tv_nsec != UTIME_NOW) {
+			newattrs.ia_mtime = t[1];
+			newattrs.ia_valid |= ATTR_MTIME_SET;
+		}
+		/*
+		 * Tell setattr_prepare(), that this is an explicit time
+		 * update, even if neither ATTR_ATIME_SET nor ATTR_MTIME_SET
+		 * were used.
+		 */
+		newattrs.ia_valid |= ATTR_TIMES_SET;
+	} else {
+		newattrs.ia_valid |= ATTR_TOUCH;
+	}
+#else
 	if (times) {
 		if (!nsec_valid(times[0].tv_nsec) ||
 		    !nsec_valid(times[1].tv_nsec))
@@ -34,7 +85,7 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 			times = NULL;
 	}
 
-	error = mnt_want_write(path->mnt);
+	error = mnt_want_write(mnt);
 	if (error)
 		goto out;
 
@@ -62,9 +113,10 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 	} else {
 		newattrs.ia_valid |= ATTR_TOUCH;
 	}
+#endif
 retry_deleg:
 	inode_lock(inode);
-	error = notify_change(mnt_idmap(path->mnt), path->dentry, &newattrs,
+	error = notify_change(mnt_idmap(mnt), dentry, &newattrs,
 			      &delegated_inode);
 	inode_unlock(inode);
 	if (is_delegated(&delegated_inode)) {
@@ -73,7 +125,7 @@ retry_deleg:
 			goto retry_deleg;
 	}
 
-	mnt_drop_write(path->mnt);
+	mnt_drop_write(mnt);
 out:
 	return error;
 }
@@ -145,9 +197,22 @@ SYSCALL_DEFINE4(utimensat, int, dfd, const char __user *, filename,
 	struct timespec64 tstimes[2];
 
 	if (utimes) {
+#ifdef __SAFE_C__
+		struct __kernel_timespec __user *__bidi_indexable ut;
+
+		__unsafe {
+			ut = __unsafe_forge_bidi_indexable(struct __kernel_timespec __user *,
+							   utimes,
+							   2 * sizeof(struct __kernel_timespec));
+		}
+		if ((get_timespec64(&tstimes[0], &ut[0]) ||
+			get_timespec64(&tstimes[1], &ut[1])))
+			return -EFAULT;
+#else
 		if ((get_timespec64(&tstimes[0], &utimes[0]) ||
 			get_timespec64(&tstimes[1], &utimes[1])))
 			return -EFAULT;
+#endif
 
 		/* Nothing to do, we must not even check the path.  */
 		if (tstimes[0].tv_nsec == UTIME_OMIT &&
@@ -155,7 +220,11 @@ SYSCALL_DEFINE4(utimensat, int, dfd, const char __user *, filename,
 			return 0;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe { return do_utimes(dfd, filename, utimes ? tstimes : 0, flags); }
+#else
 	return do_utimes(dfd, filename, utimes ? tstimes : NULL, flags);
+#endif
 }
 
 #ifdef __ARCH_WANT_SYS_UTIME
@@ -190,7 +259,11 @@ static long do_futimesat(int dfd, const char __user *filename,
 		tstimes[1].tv_nsec = 1000 * times[1].tv_usec;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe { return do_utimes(dfd, filename, utimes ? tstimes : 0, 0); }
+#else
 	return do_utimes(dfd, filename, utimes ? tstimes : NULL, 0);
+#endif
 }
 
 
@@ -203,7 +276,11 @@ SYSCALL_DEFINE3(futimesat, int, dfd, const char __user *, filename,
 SYSCALL_DEFINE2(utimes, char __user *, filename,
 		struct __kernel_old_timeval __user *, utimes)
 {
-	return do_futimesat(AT_FDCWD, filename, utimes);
+	__unsafe {
+		return do_futimesat(AT_FDCWD,
+				    __unsafe_forge_null_terminated(const char __user *, filename),
+				    utimes);
+	}
 }
 
 SYSCALL_DEFINE2(utime, char __user *, filename, struct utimbuf __user *, times)
@@ -217,7 +294,15 @@ SYSCALL_DEFINE2(utime, char __user *, filename, struct utimbuf __user *, times)
 		tv[0].tv_nsec = 0;
 		tv[1].tv_nsec = 0;
 	}
+#ifdef __SAFE_C__
+	__unsafe {
+		return do_utimes(AT_FDCWD,
+				 __unsafe_forge_null_terminated(const char __user *, filename),
+				 times ? tv : 0, 0);
+	}
+#else
 	return do_utimes(AT_FDCWD, filename, times ? tv : NULL, 0);
+#endif
 }
 #endif
 
@@ -239,7 +324,11 @@ SYSCALL_DEFINE2(utime32, const char __user *, filename,
 		tv[0].tv_nsec = 0;
 		tv[1].tv_nsec = 0;
 	}
+#ifdef __SAFE_C__
+	__unsafe { return do_utimes(AT_FDCWD, filename, t ? tv : 0, 0); }
+#else
 	return do_utimes(AT_FDCWD, filename, t ? tv : NULL, 0);
+#endif
 }
 #endif
 
@@ -255,7 +344,11 @@ SYSCALL_DEFINE4(utimensat_time32, unsigned int, dfd, const char __user *, filena
 		if (tv[0].tv_nsec == UTIME_OMIT && tv[1].tv_nsec == UTIME_OMIT)
 			return 0;
 	}
+#ifdef __SAFE_C__
+	__unsafe { return do_utimes(dfd, filename, t ? tv : 0, flags); }
+#else
 	return do_utimes(dfd, filename, t ? tv : NULL, flags);
+#endif
 }
 
 #ifdef __ARCH_WANT_SYS_UTIME32
@@ -276,7 +369,11 @@ static long do_compat_futimesat(unsigned int dfd, const char __user *filename,
 		tv[0].tv_nsec *= 1000;
 		tv[1].tv_nsec *= 1000;
 	}
+#ifdef __SAFE_C__
+	__unsafe { return do_utimes(dfd, filename, t ? tv : 0, 0); }
+#else
 	return do_utimes(dfd, filename, t ? tv : NULL, 0);
+#endif
 }
 
 SYSCALL_DEFINE3(futimesat_time32, unsigned int, dfd,

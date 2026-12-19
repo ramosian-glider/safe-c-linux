@@ -42,7 +42,7 @@ static inline void fserror_pending_dec(struct super_block *sb)
 static inline void fserror_free_event(struct fserror_event *event)
 {
 	fserror_pending_dec(event->sb);
-	mempool_free(event, &fserror_events_pool);
+	__unsafe { mempool_free(event, &fserror_events_pool); }
 }
 
 static void fserror_worker(struct work_struct *work)
@@ -66,10 +66,38 @@ static void fserror_worker(struct work_struct *work)
 			 NULL, 0);
 	}
 
-	iput(event->inode);
+	if (event->inode)
+		iput(event->inode);
 	fserror_free_event(event);
 }
 
+#ifdef __SAFE_C__
+static inline struct fserror_event *__safec_nullable fserror_alloc_event(struct super_block *sb,
+							gfp_t gfp_flags)
+{
+	struct fserror_event *__single __safec_nullable event = 0;
+
+	if (!refcount_inc_not_zero(&sb->s_pending_errors))
+		return 0;
+	if (!(sb->s_flags & SB_ACTIVE))
+		goto out_pending;
+
+	__unsafe { event = mempool_alloc(&fserror_events_pool, gfp_flags); }
+	if (!event)
+		goto out_pending;
+
+	/* mempool_alloc doesn't support GFP_ZERO */
+	memset(event, 0, sizeof(*event));
+	event->sb = sb;
+	INIT_WORK(&event->work, fserror_worker);
+
+	return event;
+
+out_pending:
+	fserror_pending_dec(sb);
+	return 0;
+}
+#else
 static inline struct fserror_event *fserror_alloc_event(struct super_block *sb,
 							gfp_t gfp_flags)
 {
@@ -105,6 +133,7 @@ out_pending:
 	fserror_pending_dec(sb);
 	return NULL;
 }
+#endif
 
 /**
  * fserror_report - report a filesystem error of some kind
@@ -130,7 +159,7 @@ out_pending:
  * the inode is maintained until event handling is complete, and unmount will
  * wait for queued events to drain.
  */
-void fserror_report(struct super_block *sb, struct inode *inode,
+void fserror_report(struct super_block *sb, struct inode *__safec_nullable inode,
 		    enum fserror_type type, loff_t pos, u64 len, int error,
 		    gfp_t gfp)
 {
@@ -174,21 +203,35 @@ void fserror_report(struct super_block *sb, struct inode *inode,
 lost_event:
 	fserror_free_event(event);
 lost:
-	if (inode)
-		pr_err_ratelimited(
+	__unsafe {
+		if (inode)
+			pr_err_ratelimited(
  "%s: lost file I/O error report for ino %llu type %u pos 0x%llx len 0x%llx error %d",
-		       sb->s_id, inode->i_ino, type, pos, len, error);
-	else
-		pr_err_ratelimited(
+			       __unsafe_forge_null_terminated(const char *, sb->s_id),
+			       inode->i_ino, type, pos, len, error);
+		else
+			pr_err_ratelimited(
  "%s: lost filesystem error report for type %u error %d",
-		       sb->s_id, type, error);
+			       __unsafe_forge_null_terminated(const char *, sb->s_id),
+			       type, error);
+	}
 }
 EXPORT_SYMBOL_GPL(fserror_report);
 
 static int __init fserror_init(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return mempool_init(&fserror_events_pool,
+				    FSERROR_DEFAULT_EVENT_POOL_SIZE,
+				    mempool_kmalloc, mempool_kfree,
+				    __unsafe_forge_single(void *,
+					sizeof(struct fserror_event)));
+	}
+#else
 	return mempool_init_kmalloc_pool(&fserror_events_pool,
 					 FSERROR_DEFAULT_EVENT_POOL_SIZE,
 					 sizeof(struct fserror_event));
+#endif
 }
 fs_initcall(fserror_init);

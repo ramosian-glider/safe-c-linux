@@ -1134,11 +1134,14 @@ bool hid_ignore(struct hid_device *hdev)
 		 * input driver.  This avoids disabling valid touchpads and
 		 * other ELAN devices.
 		 */
-		if ((hdev->product == 0x0401 || hdev->product == 0x0400))
-			for (i = 0; strlen(elan_acpi_id[i].id); ++i)
-				if (!strncmp(hdev->name, elan_acpi_id[i].id,
-					     strlen(elan_acpi_id[i].id)))
-					return true;
+		if ((hdev->product == 0x0401 || hdev->product == 0x0400)) {
+			__unsafe {
+				for (i = 0; strlen(elan_acpi_id[i].id); ++i)
+					if (!strncmp(hdev->name, elan_acpi_id[i].id,
+						     strlen(elan_acpi_id[i].id)))
+						return true;
+			}
+		}
 		break;
 	case USB_VENDOR_ID_JIELI_SDK_DEFAULT:
 		/*
@@ -1184,7 +1187,7 @@ static DEFINE_MUTEX(dquirks_lock);
  *
  * Return: NULL if no quirk found, struct hid_device_id * if found.
  */
-static struct hid_device_id *hid_exists_dquirk(const struct hid_device *hdev)
+static struct hid_device_id *__safec_nullable hid_exists_dquirk(const struct hid_device *hdev)
 {
 	struct quirks_list_struct *q;
 	struct hid_device_id *bl_entry = NULL;
@@ -1302,13 +1305,35 @@ int hid_quirks_init(char **quirks_param, __u16 bus, int count)
 	int n = 0, m;
 	unsigned short int vendor, product;
 	u32 quirks;
+#ifdef __SAFE_C__
+	char **__bidi_indexable params;
+
+	if (count <= 0)
+		return 0;
+	__unsafe {
+		params = __unsafe_forge_bidi_indexable(char **, quirks_param,
+						       (size_t)count * sizeof(*quirks_param));
+	}
+#else
+	char **params = quirks_param;
+#endif
 
 	id.bus = bus;
 
-	for (; n < count && quirks_param[n]; n++) {
+	for (; n < count && params[n]; n++) {
+#ifdef __SAFE_C__
+		const char *__null_terminated param;
 
-		m = sscanf(quirks_param[n], "0x%hx:0x%hx:0x%x",
-				&vendor, &product, &quirks);
+		__unsafe {
+			param = __unsafe_forge_null_terminated(const char *,
+							       params[n]);
+		}
+#else
+		const char *param = params[n];
+#endif
+
+		m = sscanf(param, "0x%hx:0x%hx:0x%x",
+			   &vendor, &product, &quirks);
 
 		id.vendor = (__u16)vendor;
 		id.product = (__u16)product;
@@ -1316,7 +1341,7 @@ int hid_quirks_init(char **quirks_param, __u16 bus, int count)
 		if (m != 3 ||
 		    hid_modify_dquirk(&id, quirks) != 0) {
 			pr_warn("Could not parse HID quirk module param %s\n",
-				quirks_param[n]);
+				param);
 		}
 	}
 

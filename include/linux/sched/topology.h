@@ -26,7 +26,7 @@ enum {
 
 struct sd_flag_debug {
 	unsigned int meta_flags;
-	char *name;
+	const char *name;
 };
 extern const struct sd_flag_debug sd_flag_debug[];
 
@@ -90,8 +90,8 @@ struct sched_domain_shared {
 
 struct sched_domain {
 	/* These fields must be setup */
-	struct sched_domain __rcu *parent;	/* top domain must be null terminated */
-	struct sched_domain __rcu *child;	/* bottom domain must be null terminated */
+	struct sched_domain __rcu *__safec_nullable parent;	/* top domain must be null terminated */
+	struct sched_domain __rcu *__safec_nullable child;	/* bottom domain must be null terminated */
 	struct sched_group *groups;	/* the balancing groups of the domain */
 	unsigned long min_interval;	/* Minimum balance interval ms */
 	unsigned long max_interval;	/* Maximum balance interval ms */
@@ -157,12 +157,16 @@ struct sched_domain {
 	unsigned int ttwu_move_affine;
 	unsigned int ttwu_move_balance;
 #endif
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable name;
+#else
 	char *name;
+#endif
 	union {
 		void *private;		/* used during construction */
 		struct rcu_head rcu;	/* used during destruction */
 	};
-	struct sched_domain_shared *shared;
+	struct sched_domain_shared *__safec_nullable shared;
 
 	unsigned int span_weight;
 	/*
@@ -188,16 +192,36 @@ static inline struct cpumask *sched_domain_span(struct sched_domain *sd)
 	 * this means that we have sufficient space for the whole flex array
 	 * *outside* of sizeof(*sd). So use that, and avoid using sd->span.
 	 */
+#ifdef __SAFE_C__
+	struct cpumask *__ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(struct cpumask *,
+					      (unsigned long)sd + sizeof(*sd));
+	}
+	return __ret;
+#else
 	unsigned long *bitmap = (void *)sd + sizeof(*sd);
 	return to_cpumask(bitmap);
+#endif
 }
 
+#ifdef __SAFE_C__
+extern void partition_sched_domains(int ndoms_new,
+	cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms_new) doms_new,
+	struct sched_domain_attr *__safec_nullable dattr_new);
+
+/* Allocate an array of sched domains, for partition_sched_domains(). */
+cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms) alloc_sched_domains(unsigned int ndoms);
+void free_sched_domains(cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms) doms,
+			unsigned int ndoms);
+#else
 extern void partition_sched_domains(int ndoms_new, cpumask_var_t doms_new[],
 				    struct sched_domain_attr *dattr_new);
 
 /* Allocate an array of sched domains, for partition_sched_domains(). */
 cpumask_var_t *alloc_sched_domains(unsigned int ndoms);
 void free_sched_domains(cpumask_var_t doms[], unsigned int ndoms);
+#endif
 
 bool cpus_equal_capacity(int this_cpu, int that_cpu);
 bool cpus_share_cache(int this_cpu, int that_cpu);
@@ -207,17 +231,21 @@ typedef const struct cpumask *(*sched_domain_mask_f)(struct sched_domain_topolog
 typedef int (*sched_domain_flags_f)(void);
 
 struct sd_data {
-	struct sched_domain *__percpu *sd;
-	struct sched_group *__percpu *sg;
-	struct sched_group_capacity *__percpu *sgc;
+	struct sched_domain *__safec_nullable __percpu *__safec_nullable sd;
+	struct sched_group *__safec_nullable __percpu *__safec_nullable sg;
+	struct sched_group_capacity *__safec_nullable __percpu *__safec_nullable sgc;
 };
 
 struct sched_domain_topology_level {
-	sched_domain_mask_f mask;
-	sched_domain_flags_f sd_flags;
+	sched_domain_mask_f __safec_nullable mask;
+	sched_domain_flags_f __safec_nullable sd_flags;
 	int		    numa_level;
 	struct sd_data      data;
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable name;
+#else
 	char                *name;
+#endif
 };
 
 extern void __init set_sched_topology(struct sched_domain_topology_level *tl);

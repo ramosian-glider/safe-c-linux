@@ -241,12 +241,16 @@ again:
 	inc_perf_irq_stat();
 
 	for_each_set_bit(bit, (unsigned long *)&status, X86_PMC_IDX_MAX) {
-		struct perf_event *event = cpuc->events[bit];
+		struct perf_event *event;
 		u64 last_period;
 
 		handled++;
 
 		if (!test_bit(bit, cpuc->active_mask))
+			continue;
+
+		event = cpuc->events[bit];
+		if (!event)
 			continue;
 
 		last_period = event->hw.last_period;

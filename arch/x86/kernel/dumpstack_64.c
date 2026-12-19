@@ -28,7 +28,7 @@ static const char * const exception_stack_names[] = {
 		[ ESTACK_VC2	]	= "#VC2",
 };
 
-const char *stack_type_name(enum stack_type type)
+const char *__safec_nullable stack_type_name(enum stack_type type)
 {
 	BUILD_BUG_ON(N_EXCEPTION_STACKS != 6);
 
@@ -123,33 +123,59 @@ static __always_inline bool in_exception_stack(unsigned long *stack, struct stac
 
 	begin += (unsigned long)ep->offs;
 	end = begin + (unsigned long)ep->size;
+#ifdef __SAFE_C__
+	__unsafe {
+		regs = __unsafe_forge_single(struct pt_regs *, end - sizeof(*regs));
+		info->type	= ep->type;
+		info->begin	= __unsafe_forge_single(unsigned long *, begin);
+		info->end	= __unsafe_forge_single(unsigned long *, end);
+		info->next_sp	= __unsafe_forge_single(unsigned long *, regs->sp);
+	}
+#else
 	regs = (struct pt_regs *)end - 1;
 
 	info->type	= ep->type;
 	info->begin	= (unsigned long *)begin;
 	info->end	= (unsigned long *)end;
 	info->next_sp	= (unsigned long *)regs->sp;
+#endif
 	return true;
 }
 
 static __always_inline bool in_irq_stack(unsigned long *stack, struct stack_info *info)
 {
+#ifdef __SAFE_C__
+	struct irq_stack *__safec_nullable raw_end = this_cpu_read(hardirq_stack_ptr);
+	unsigned long *__single end_s;
+	unsigned long *__single begin_s;
+
+	if (!raw_end)
+		return false;
+
+	__unsafe {
+		begin_s = __unsafe_forge_single(unsigned long *,
+						(unsigned long)raw_end + sizeof(long) - IRQ_STACK_SIZE);
+		end_s = __unsafe_forge_single(unsigned long *,
+					      (unsigned long)raw_end + sizeof(long));
+	}
+	if (stack < begin_s || stack >= end_s)
+		return false;
+
+	info->type	= STACK_TYPE_IRQ;
+	info->begin	= begin_s;
+	info->end	= end_s;
+
+	__unsafe {
+		info->next_sp = __unsafe_forge_single(unsigned long *,
+						      *__unsafe_forge_single(unsigned long *, raw_end));
+	}
+#else
 	unsigned long *end = (unsigned long *)this_cpu_read(hardirq_stack_ptr);
 	unsigned long *begin;
 
-	/*
-	 * @end points directly to the top most stack entry to avoid a -8
-	 * adjustment in the stack switch hotpath. Adjust it back before
-	 * calculating @begin.
-	 */
 	end++;
 	begin = end - (IRQ_STACK_SIZE / sizeof(long));
 
-	/*
-	 * Due to the switching logic RSP can never be == @end because the
-	 * final operation is 'popq %rsp' which means after that RSP points
-	 * to the original stack and not to @end.
-	 */
 	if (stack < begin || stack >= end)
 		return false;
 
@@ -163,6 +189,7 @@ static __always_inline bool in_irq_stack(unsigned long *stack, struct stack_info
 	 * below that.
 	 */
 	info->next_sp = (unsigned long *)*(end - 1);
+#endif
 
 	return true;
 }
@@ -188,7 +215,7 @@ bool noinstr get_stack_info_noinstr(unsigned long *stack, struct task_struct *ta
 	return false;
 }
 
-int get_stack_info(unsigned long *stack, struct task_struct *task,
+int get_stack_info(unsigned long *__safec_nullable stack, struct task_struct *task,
 		   struct stack_info *info, unsigned long *visit_mask)
 {
 	task = task ? : current;

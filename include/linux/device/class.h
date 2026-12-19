@@ -19,6 +19,7 @@
 #include <linux/pm.h>
 #include <linux/device/bus.h>
 
+
 struct device;
 struct fwnode_handle;
 
@@ -50,29 +51,29 @@ struct fwnode_handle;
 struct class {
 	const char		*name;
 
-	const struct attribute_group	*const *class_groups;
-	const struct attribute_group	*const *dev_groups;
+	const struct attribute_group	*const *__safec_nullable class_groups;
+	const struct attribute_group	*const *__safec_nullable dev_groups;
 
-	int (*dev_uevent)(const struct device *dev, struct kobj_uevent_env *env);
-	char *(*devnode)(const struct device *dev, umode_t *mode);
+	int (*__safec_nullable dev_uevent)(const struct device *dev, struct kobj_uevent_env *env);
+	char *__safec_nullable (*__safec_nullable devnode)(const struct device *dev, umode_t *mode);
 
-	void (*class_release)(const struct class *class);
-	void (*dev_release)(struct device *dev);
+	void (*__safec_nullable class_release)(const struct class *class);
+	void (*__safec_nullable dev_release)(struct device *dev);
 
-	int (*shutdown_pre)(struct device *dev);
+	int (*__safec_nullable shutdown_pre)(struct device *dev);
 
-	const struct kobj_ns_type_operations *ns_type;
-	const struct ns_common *(*namespace)(const struct device *dev);
+	const struct kobj_ns_type_operations *__safec_nullable ns_type;
+	const struct ns_common *(*__safec_nullable namespace)(const struct device *dev);
 
-	void (*get_ownership)(const struct device *dev, kuid_t *uid, kgid_t *gid);
+	void (*__safec_nullable get_ownership)(const struct device *dev, kuid_t *uid, kgid_t *gid);
 
-	const struct dev_pm_ops *pm;
+	const struct dev_pm_ops *__safec_nullable pm;
 };
 
 struct class_dev_iter {
 	struct klist_iter		ki;
-	const struct device_type	*type;
-	struct subsys_private		*sp;
+	const struct device_type	*__safec_nullable type;
+	struct subsys_private		*__safec_nullable sp;
 };
 
 int __must_check class_register(const struct class *class);
@@ -86,14 +87,18 @@ int class_compat_create_link(struct class_compat *cls, struct device *dev);
 void class_compat_remove_link(struct class_compat *cls, struct device *dev);
 
 void class_dev_iter_init(struct class_dev_iter *iter, const struct class *class,
-			 const struct device *start, const struct device_type *type);
-struct device *class_dev_iter_next(struct class_dev_iter *iter);
+			 const struct device *__safec_nullable start,
+			 const struct device_type *__safec_nullable type);
+struct device *__safec_nullable class_dev_iter_next(struct class_dev_iter *iter);
 void class_dev_iter_exit(struct class_dev_iter *iter);
 
-int class_for_each_device(const struct class *class, const struct device *start,
-			  void *data, device_iter_t fn);
-struct device *class_find_device(const struct class *class, const struct device *start,
-				 const void *data, device_match_t match);
+int class_for_each_device(const struct class *class,
+			  const struct device *__safec_nullable start,
+			  void *__safec_nullable data, device_iter_t fn);
+struct device *__safec_nullable
+class_find_device(const struct class *class,
+		  const struct device *__safec_nullable start,
+		  const void *__safec_nullable data, device_match_t match);
 
 /**
  * class_find_device_by_name - device iterator for locating a particular device
@@ -101,10 +106,15 @@ struct device *class_find_device(const struct class *class, const struct device 
  * @class: class type
  * @name: name of the device to match
  */
-static inline struct device *class_find_device_by_name(const struct class *class,
-						       const char *name)
+static inline struct device *__safec_nullable
+class_find_device_by_name(const struct class *class, const char *name)
 {
+#ifdef __SAFE_C__
+	return class_find_device(class, NULL, __unsafe_null_terminated_to_indexable(name),
+				 device_match_name);
+#else
 	return class_find_device(class, NULL, name, device_match_name);
+#endif
 }
 
 /**
@@ -113,8 +123,9 @@ static inline struct device *class_find_device_by_name(const struct class *class
  * @class: class type
  * @np: of_node of the device to match.
  */
-static inline struct device *class_find_device_by_of_node(const struct class *class,
-							  const struct device_node *np)
+static inline struct device *__safec_nullable
+class_find_device_by_of_node(const struct class *class,
+			     const struct device_node *__safec_nullable np)
 {
 	return class_find_device(class, NULL, np, device_match_of_node);
 }
@@ -125,8 +136,9 @@ static inline struct device *class_find_device_by_of_node(const struct class *cl
  * @class: class type
  * @fwnode: fwnode of the device to match.
  */
-static inline struct device *class_find_device_by_fwnode(const struct class *class,
-							 const struct fwnode_handle *fwnode)
+static inline struct device *__safec_nullable
+class_find_device_by_fwnode(const struct class *class,
+			    const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return class_find_device(class, NULL, fwnode, device_match_fwnode);
 }
@@ -137,8 +149,8 @@ static inline struct device *class_find_device_by_fwnode(const struct class *cla
  * @class: class type
  * @devt: device type of the device to match.
  */
-static inline struct device *class_find_device_by_devt(const struct class *class,
-						       dev_t devt)
+static inline struct device *__safec_nullable
+class_find_device_by_devt(const struct class *class, dev_t devt)
 {
 	return class_find_device(class, NULL, &devt, device_match_devt);
 }
@@ -151,14 +163,16 @@ struct acpi_device;
  * @class: class type
  * @adev: ACPI_COMPANION device to match.
  */
-static inline struct device *class_find_device_by_acpi_dev(const struct class *class,
-							   const struct acpi_device *adev)
+static inline struct device *__safec_nullable
+class_find_device_by_acpi_dev(const struct class *class,
+			      const struct acpi_device *__safec_nullable adev)
 {
 	return class_find_device(class, NULL, adev, device_match_acpi_dev);
 }
 #else
-static inline struct device *class_find_device_by_acpi_dev(const struct class *class,
-							   const void *adev)
+static inline struct device *__safec_nullable
+class_find_device_by_acpi_dev(const struct class *class,
+			      const void *__safec_nullable adev)
 {
 	return NULL;
 }
@@ -166,9 +180,9 @@ static inline struct device *class_find_device_by_acpi_dev(const struct class *c
 
 struct class_attribute {
 	struct attribute attr;
-	ssize_t (*show)(const struct class *class, const struct class_attribute *attr,
+	ssize_t (*__safec_nullable show)(const struct class *class, const struct class_attribute *attr,
 			char *buf);
-	ssize_t (*store)(const struct class *class, const struct class_attribute *attr,
+	ssize_t (*__safec_nullable store)(const struct class *class, const struct class_attribute *attr,
 			 const char *buf, size_t count);
 };
 
@@ -180,9 +194,9 @@ struct class_attribute {
 	struct class_attribute class_attr_##_name = __ATTR_WO(_name)
 
 int __must_check class_create_file_ns(const struct class *class, const struct class_attribute *attr,
-				      const struct ns_common *ns);
+				      const struct ns_common *__safec_nullable ns);
 void class_remove_file_ns(const struct class *class, const struct class_attribute *attr,
-			  const struct ns_common *ns);
+			  const struct ns_common *__safec_nullable ns);
 
 static inline int __must_check class_create_file(const struct class *class,
 						 const struct class_attribute *attr)
@@ -216,8 +230,8 @@ struct class_interface {
 	struct list_head	node;
 	const struct class	*class;
 
-	int (*add_dev)		(struct device *dev);
-	void (*remove_dev)	(struct device *dev);
+	int (*__safec_nullable add_dev)		(struct device *dev);
+	void (*__safec_nullable remove_dev)	(struct device *dev);
 };
 
 int __must_check class_interface_register(struct class_interface *);
@@ -225,5 +239,6 @@ void class_interface_unregister(struct class_interface *);
 
 struct class * __must_check class_create(const char *name);
 void class_destroy(const struct class *cls);
+
 
 #endif	/* _DEVICE_CLASS_H_ */

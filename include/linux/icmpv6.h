@@ -8,7 +8,10 @@
 
 static inline struct icmp6hdr *icmp6_hdr(const struct sk_buff *skb)
 {
-	return (struct icmp6hdr *)skb_transport_header(skb);
+	__unsafe {
+		return __unsafe_forge_single(struct icmp6hdr *,
+					     skb_transport_header(skb));
+	}
 }
 
 #include <linux/netdevice.h>

@@ -72,14 +72,24 @@ static void __dump_folio(const struct folio *folio, const struct page *page,
 {
 	struct address_space *mapping = folio_mapping(folio);
 	int mapcount = atomic_read(&page->_mapcount) + 1;
-	char *type = "";
+	const char *type = "";
+#ifdef __SAFE_C__
+	pgoff_t folio_idx;
+#endif
 
 	if (page_mapcount_is_type(mapcount))
 		mapcount = 0;
 
+#ifdef __SAFE_C__
+	__unsafe { folio_idx = folio->index; }
+	pr_warn("page: refcount:%d mapcount:%d mapping:%p index:%#lx pfn:%#lx\n",
+			folio_ref_count(folio), mapcount, mapping,
+			folio_idx + idx, pfn);
+#else
 	pr_warn("page: refcount:%d mapcount:%d mapping:%p index:%#lx pfn:%#lx\n",
 			folio_ref_count(folio), mapcount, mapping,
 			folio->index + idx, pfn);
+#endif
 	if (folio_test_large(folio)) {
 		int pincount = 0;
 
@@ -112,11 +122,13 @@ static void __dump_folio(const struct folio *folio, const struct page *page,
 	 * state for debugging, it should be fine to accept a bit of
 	 * inaccuracy here due to racing.
 	 */
-	pr_warn("%sflags: %pGp%s\n", type, &folio->flags,
-		is_migrate_cma_folio(folio, pfn) ? " CMA" : "");
-	if (page_has_type(&folio->page))
-		pr_warn("page_type: %x(%s)\n", folio->page.page_type >> 24,
+	__unsafe {
+		pr_warn("%sflags: %pGp%s\n", type, &folio->flags,
+			is_migrate_cma_folio(folio, pfn) ? " CMA" : "");
+		if (page_has_type(&folio->page))
+			pr_warn("page_type: %x(%s)\n", folio->page.page_type >> 24,
 				page_type_name(folio->page.page_type));
+	}
 
 	print_hex_dump(KERN_WARNING, "raw: ", DUMP_PREFIX_NONE, 32,
 			sizeof(unsigned long), page,

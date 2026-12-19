@@ -62,6 +62,277 @@
 #include "shuffle.h"
 #include "page_reporting.h"
 
+#ifdef __SAFE_C__
+static inline struct page *__bidi_indexable
+__pa_forge_pages(struct page *page, unsigned long nr_pages)
+{
+	struct page *__bidi_indexable ret;
+
+	__unsafe {
+		ret = __unsafe_forge_bidi_indexable(struct page *, page,
+						    nr_pages * sizeof(*page));
+	}
+	return ret;
+}
+
+static inline const struct page *__bidi_indexable
+__pa_forge_const_pages(const struct page *page, unsigned long nr_pages)
+{
+	const struct page *__bidi_indexable ret;
+
+	__unsafe {
+		ret = __unsafe_forge_bidi_indexable(const struct page *, page,
+						    nr_pages * sizeof(*page));
+	}
+	return ret;
+}
+
+static inline struct page *__pa_page_add(struct page *page, long delta)
+{
+	struct page *ret;
+
+	__unsafe {
+		ret = __unsafe_forge_single(struct page *,
+			(unsigned long)page + delta * sizeof(*page));
+	}
+	return ret;
+}
+
+static inline const struct page *__pa_const_page_add(const struct page *page,
+						     long delta)
+{
+	const struct page *ret;
+
+	__unsafe {
+		ret = __unsafe_forge_single(const struct page *,
+			(unsigned long)page + delta * sizeof(*page));
+	}
+	return ret;
+}
+
+static inline struct page *__single *__bidi_indexable
+__pa_forge_page_arr(struct page **page_array, unsigned long nr_pages)
+{
+	struct page *__single *__bidi_indexable ret;
+
+	__unsafe {
+		ret = __unsafe_forge_bidi_indexable(struct page *__single *,
+						    page_array,
+						    nr_pages * sizeof(*page_array));
+	}
+	return ret;
+}
+
+static inline unsigned long *__bidi_indexable
+__pa_forge_bitmap(unsigned long *bitmap, unsigned long nr_words)
+{
+	unsigned long *__bidi_indexable ret;
+
+	__unsafe {
+		ret = __unsafe_forge_bidi_indexable(unsigned long *, bitmap,
+						    nr_words * sizeof(*bitmap));
+	}
+	return ret;
+}
+
+static inline struct zone *__pa_prev_zone(struct zone *zone)
+{
+	struct zone *ret;
+
+	__unsafe {
+		ret = __unsafe_forge_single(struct zone *,
+			(unsigned long)zone - sizeof(*zone));
+	}
+	return ret;
+}
+
+static inline const char *__null_terminated __pa_task_comm(struct task_struct *t)
+{
+	const char *__null_terminated ret;
+
+	__unsafe {
+		ret = __unsafe_forge_null_terminated(const char *, t->comm);
+	}
+	return ret;
+}
+
+static inline struct address_space *__safec_nullable
+__pa_page_mapping(const struct page *page)
+{
+	struct address_space *__safec_nullable ret;
+
+	__unsafe { ret = page->mapping; }
+	return ret;
+}
+
+static inline void __pa_set_page_mapping(struct page *page,
+					 struct address_space *__safec_nullable m)
+{
+	__unsafe { page->mapping = m; }
+}
+
+static inline unsigned long __pa_page_raw_mapping(const struct page *page)
+{
+	unsigned long ret;
+
+	__unsafe { ret = (unsigned long)page->mapping; }
+	return ret;
+}
+
+static inline unsigned long __pa_page_private(const struct page *page)
+{
+	unsigned long ret;
+
+	__unsafe { ret = page->private; }
+	return ret;
+}
+
+static inline void __pa_set_page_private(struct page *page, unsigned long v)
+{
+	__unsafe { page->private = v; }
+}
+
+static inline void __pa_set_folio_mapping(struct folio *folio,
+					  struct address_space *__safec_nullable m)
+{
+	__unsafe { folio->mapping = m; }
+}
+
+static inline unsigned long __pa_folio_private_ulong(const struct folio *folio)
+{
+	unsigned long ret;
+
+	__unsafe { ret = (unsigned long)folio->private; }
+	return ret;
+}
+
+static inline void __pa_set_folio_private_ulong(struct folio *folio,
+						unsigned long v)
+{
+	__unsafe {
+		folio->private = __unsafe_forge_single(void *, v);
+	}
+}
+
+static inline void __pa_clear_folio_private(struct folio *folio)
+{
+	__unsafe { folio->private = 0; }
+}
+
+static inline struct folio *__pa_unsafe_page_to_folio(struct page *head_page)
+{
+	struct folio *ret;
+
+	__unsafe { ret = (struct folio *)head_page; }
+	return ret;
+}
+
+static inline struct list_head *__pa_folio_deferred_list(struct folio *folio)
+{
+	struct list_head *ret;
+
+	__unsafe { ret = &folio->_deferred_list; }
+	return ret;
+}
+
+static inline struct list_head *__pa_page_buddy_list(struct page *page)
+{
+	struct list_head *ret;
+
+	__unsafe { ret = &page->buddy_list; }
+	return ret;
+}
+
+static inline struct page *__safec_nullable
+__pa_first_buddy_page(struct free_area *area, int migratetype)
+{
+	struct page *__safec_nullable ret;
+
+	__unsafe {
+		ret = list_first_entry_or_null(&area->free_list[migratetype],
+					       struct page, buddy_list);
+	}
+	return ret;
+}
+
+static inline struct list_head *__pa_page_pcp_list(struct page *page)
+{
+	struct list_head *ret;
+
+	__unsafe { ret = &page->pcp_list; }
+	return ret;
+}
+
+static inline struct page *__pa_last_pcp_page(struct list_head *list)
+{
+	struct page *ret;
+
+	__unsafe { ret = list_last_entry(list, struct page, pcp_list); }
+	return ret;
+}
+
+static inline struct page *__pa_first_pcp_page(struct list_head *list)
+{
+	struct page *ret;
+
+	__unsafe { ret = list_first_entry(list, struct page, pcp_list); }
+	return ret;
+}
+
+static inline struct llist_node *__pa_page_pcp_llist(struct page *page)
+{
+	struct llist_node *ret;
+
+	__unsafe { ret = &page->pcp_llist; }
+	return ret;
+}
+
+static inline struct page *__pa_pcp_llist_entry(struct llist_node *n)
+{
+	struct page *ret;
+
+	__unsafe { ret = llist_entry(n, struct page, pcp_llist); }
+	return ret;
+}
+
+static inline void *__single __pa_page_to_void_single(unsigned long addr)
+{
+	void *__single ret;
+
+	__unsafe { ret = __unsafe_forge_single(void *, addr); }
+	return ret;
+}
+#else
+#define __pa_forge_pages(p, nr)			(p)
+#define __pa_forge_const_pages(p, nr)		(p)
+#define __pa_page_add(p, delta)			((p) + (delta))
+#define __pa_const_page_add(p, delta)		((p) + (delta))
+#define __pa_forge_page_arr(arr, nr)		(arr)
+#define __pa_forge_bitmap(b, nr)		(b)
+#define __pa_prev_zone(z)			((z) - 1)
+#define __pa_task_comm(t)			((t)->comm)
+#define __pa_page_mapping(p)			((p)->mapping)
+#define __pa_set_page_mapping(p, m)		((p)->mapping = (m))
+#define __pa_page_raw_mapping(p)		((unsigned long)((p)->mapping))
+#define __pa_page_private(p)			((p)->private)
+#define __pa_set_page_private(p, v)		((p)->private = (v))
+#define __pa_set_folio_mapping(f, m)		((f)->mapping = (m))
+#define __pa_folio_private_ulong(f)		((unsigned long)((f)->private))
+#define __pa_set_folio_private_ulong(f, v)	((f)->private = (void *)(v))
+#define __pa_clear_folio_private(f)		((f)->private = NULL)
+#define __pa_unsafe_page_to_folio(p)		((struct folio *)(p))
+#define __pa_folio_deferred_list(f)		(&(f)->_deferred_list)
+#define __pa_page_buddy_list(p)			(&(p)->buddy_list)
+#define __pa_first_buddy_page(area, mt)		\
+	list_first_entry_or_null(&(area)->free_list[(mt)], struct page, buddy_list)
+#define __pa_page_pcp_list(p)			(&(p)->pcp_list)
+#define __pa_last_pcp_page(list)		list_last_entry((list), struct page, pcp_list)
+#define __pa_first_pcp_page(list)		list_first_entry((list), struct page, pcp_list)
+#define __pa_page_pcp_llist(p)			(&(p)->pcp_llist)
+#define __pa_pcp_llist_entry(n)			llist_entry((n), struct page, pcp_llist)
+#define __pa_page_to_void_single(addr)		((void *)(addr))
+#endif
+
 /* Free Page Internal flags: for internal, non-pcp variants of free_pages(). */
 typedef int __bitwise fpi_t;
 
@@ -243,7 +514,7 @@ static int sysctl_lowmem_reserve_ratio[MAX_NR_ZONES] = {
 	[ZONE_MOVABLE] = 0,
 };
 
-char * const zone_names[MAX_NR_ZONES] = {
+const char *__null_terminated const zone_names[MAX_NR_ZONES] = {
 #ifdef CONFIG_ZONE_DMA
 	 "DMA",
 #endif
@@ -332,11 +603,15 @@ static inline bool _deferred_grow_zone(struct zone *zone, unsigned int order)
 #endif /* CONFIG_DEFERRED_STRUCT_PAGE_INIT */
 
 /* Return a pointer to the bitmap storing bits affecting a block of pages */
-static inline unsigned long *get_pageblock_bitmap(const struct page *page,
-							unsigned long pfn)
+static inline unsigned long *__safec_bidi_indexable
+get_pageblock_bitmap(const struct page *page, unsigned long pfn)
 {
 #ifdef CONFIG_SPARSEMEM
-	return section_to_usemap(__pfn_to_section(pfn));
+	struct mem_section *ms = __pfn_to_section(pfn);
+
+	if (unlikely(!ms))
+		BUG();
+	return section_to_usemap(ms);
 #else
 	return page_zone(page)->pageblock_flags;
 #endif /* CONFIG_SPARSEMEM */
@@ -359,9 +634,10 @@ static __always_inline bool is_standalone_pb_bit(enum pageblock_bits pb_bit)
 
 static __always_inline void
 get_pfnblock_bitmap_bitidx(const struct page *page, unsigned long pfn,
-			   unsigned long **bitmap_word, unsigned long *bitidx)
+			   unsigned long *__single *bitmap_word,
+			   unsigned long *bitidx)
 {
-	unsigned long *bitmap;
+	unsigned long *__bidi_indexable bitmap;
 	unsigned long word_bitidx;
 
 #ifdef CONFIG_MEMORY_ISOLATION
@@ -371,9 +647,10 @@ get_pfnblock_bitmap_bitidx(const struct page *page, unsigned long pfn,
 #endif
 	BUILD_BUG_ON(__MIGRATE_TYPE_END > PAGEBLOCK_MIGRATETYPE_MASK);
 
-	bitmap = get_pageblock_bitmap(page, pfn);
 	*bitidx = pfn_to_bitidx(page, pfn);
 	word_bitidx = *bitidx / BITS_PER_LONG;
+	bitmap = __pa_forge_bitmap(get_pageblock_bitmap(page, pfn),
+				   word_bitidx + 1);
 	*bitidx &= (BITS_PER_LONG - 1);
 	*bitmap_word = &bitmap[word_bitidx];
 }
@@ -392,7 +669,7 @@ static unsigned long __get_pfnblock_flags_mask(const struct page *page,
 					       unsigned long pfn,
 					       unsigned long mask)
 {
-	unsigned long *bitmap_word;
+	unsigned long *__single bitmap_word;
 	unsigned long bitidx;
 	unsigned long word;
 
@@ -417,7 +694,7 @@ static unsigned long __get_pfnblock_flags_mask(const struct page *page,
 bool get_pfnblock_bit(const struct page *page, unsigned long pfn,
 		      enum pageblock_bits pb_bit)
 {
-	unsigned long *bitmap_word;
+	unsigned long *__single bitmap_word;
 	unsigned long bitidx;
 
 	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
@@ -464,7 +741,7 @@ get_pfnblock_migratetype(const struct page *page, unsigned long pfn)
 static void __set_pfnblock_flags_mask(struct page *page, unsigned long pfn,
 				      unsigned long flags, unsigned long mask)
 {
-	unsigned long *bitmap_word;
+	unsigned long *__single bitmap_word;
 	unsigned long bitidx;
 	unsigned long word;
 
@@ -487,7 +764,7 @@ static void __set_pfnblock_flags_mask(struct page *page, unsigned long pfn,
 void set_pfnblock_bit(const struct page *page, unsigned long pfn,
 		      enum pageblock_bits pb_bit)
 {
-	unsigned long *bitmap_word;
+	unsigned long *__single bitmap_word;
 	unsigned long bitidx;
 
 	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
@@ -507,7 +784,7 @@ void set_pfnblock_bit(const struct page *page, unsigned long pfn,
 void clear_pfnblock_bit(const struct page *page, unsigned long pfn,
 			enum pageblock_bits pb_bit)
 {
-	unsigned long *bitmap_word;
+	unsigned long *__single bitmap_word;
 	unsigned long bitidx;
 
 	if (WARN_ON_ONCE(!is_standalone_pb_bit(pb_bit)))
@@ -616,13 +893,14 @@ static inline bool __maybe_unused bad_range(struct zone *zone, struct page *page
 /* Allow a burst of 60 reports per minute */
 static DEFINE_RATELIMIT_STATE(bad_page_ratelimit, 60 * HZ, 60);
 
-static void bad_page(struct page *page, const char *reason)
+static void bad_page(struct page *page,
+		     const char *__safec_nullable reason)
 {
 	if (!__ratelimit(&bad_page_ratelimit))
 		goto out;
 
 	pr_alert("BUG: Bad page state in process %s  pfn:%05lx\n",
-		current->comm, page_to_pfn(page));
+		__pa_task_comm(current), page_to_pfn(page));
 	dump_page(page, reason);
 
 	print_modules();
@@ -689,9 +967,14 @@ void __prep_compound_page(struct page *page, unsigned int order)
 {
 	int i;
 	int nr_pages = 1 << order;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pages = __pa_forge_pages(page, nr_pages);
+#else
+	struct page *pages = page;
+#endif
 
 	for (i = 1; i < nr_pages; i++)
-		prep_compound_tail(page + i, page, order);
+		prep_compound_tail(&pages[i], page, order);
 
 	prep_compound_head(page, order);
 }
@@ -713,9 +996,9 @@ static inline void set_buddy_order(struct page *page, unsigned int order)
 }
 
 #ifdef CONFIG_COMPACTION
-static inline struct capture_control *task_capc(struct zone *zone)
+static inline struct capture_control *__safec_nullable task_capc(struct zone *zone)
 {
-	struct capture_control *capc = current->capture_control;
+	struct capture_control *__safec_nullable capc = current->capture_control;
 
 	return unlikely(capc) &&
 		!(current->flags & PF_KTHREAD) &&
@@ -724,7 +1007,7 @@ static inline struct capture_control *task_capc(struct zone *zone)
 }
 
 static inline bool
-compaction_capture(struct capture_control *capc, struct page *page,
+compaction_capture(struct capture_control *__safec_nullable capc, struct page *page,
 		   int order, int migratetype)
 {
 	if (!capc || order != capc->order)
@@ -755,13 +1038,13 @@ compaction_capture(struct capture_control *capc, struct page *page,
 }
 
 #else
-static inline struct capture_control *task_capc(struct zone *zone)
+static inline struct capture_control *__safec_nullable task_capc(struct zone *zone)
 {
 	return NULL;
 }
 
 static inline bool
-compaction_capture(struct capture_control *capc, struct page *page,
+compaction_capture(struct capture_control *__safec_nullable capc, struct page *page,
 		   int order, int migratetype)
 {
 	return false;
@@ -798,9 +1081,11 @@ static inline void __add_to_free_list(struct page *page, struct zone *zone,
 		     get_pageblock_migratetype(page), migratetype, nr_pages);
 
 	if (tail)
-		list_add_tail(&page->buddy_list, &area->free_list[migratetype]);
+		list_add_tail(__pa_page_buddy_list(page),
+			      &area->free_list[migratetype]);
 	else
-		list_add(&page->buddy_list, &area->free_list[migratetype]);
+		list_add(__pa_page_buddy_list(page),
+			 &area->free_list[migratetype]);
 	area->nr_free++;
 
 	if (order >= pageblock_order && !is_migrate_isolate(migratetype))
@@ -823,7 +1108,7 @@ static inline void move_to_free_list(struct page *page, struct zone *zone,
 		     "page type is %d, passed migratetype is %d (nr=%d)\n",
 		     get_pageblock_migratetype(page), old_mt, nr_pages);
 
-	list_move_tail(&page->buddy_list, &area->free_list[new_mt]);
+	list_move_tail(__pa_page_buddy_list(page), &area->free_list[new_mt]);
 
 	account_freepages(zone, -nr_pages, old_mt);
 	account_freepages(zone, nr_pages, new_mt);
@@ -849,7 +1134,7 @@ static inline void __del_page_from_free_list(struct page *page, struct zone *zon
 	if (page_reported(page))
 		__ClearPageReported(page);
 
-	list_del(&page->buddy_list);
+	list_del(__pa_page_buddy_list(page));
 	__ClearPageBuddy(page);
 	set_page_private(page, 0);
 	zone->free_area[order].nr_free--;
@@ -865,11 +1150,10 @@ static inline void del_page_from_free_list(struct page *page, struct zone *zone,
 	account_freepages(zone, -(1 << order), migratetype);
 }
 
-static inline struct page *get_page_from_free_area(struct free_area *area,
-					    int migratetype)
+static inline struct page *__safec_nullable
+get_page_from_free_area(struct free_area *area, int migratetype)
 {
-	return list_first_entry_or_null(&area->free_list[migratetype],
-					struct page, buddy_list);
+	return __pa_first_buddy_page(area, migratetype);
 }
 
 /*
@@ -891,7 +1175,7 @@ buddy_merge_likely(unsigned long pfn, unsigned long buddy_pfn,
 		return false;
 
 	higher_page_pfn = buddy_pfn & pfn;
-	higher_page = page + (higher_page_pfn - pfn);
+	higher_page = __pa_page_add(page, (long)(higher_page_pfn - pfn));
 
 	return find_buddy_page_pfn(higher_page, higher_page_pfn, order + 1,
 			NULL) != NULL;
@@ -901,10 +1185,17 @@ static void change_pageblock_range(struct page *pageblock_page,
 				   int start_order, int migratetype)
 {
 	int nr_pageblocks = 1 << (start_order - pageblock_order);
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pages =
+		__pa_forge_pages(pageblock_page, 1UL << start_order);
+#else
+	struct page *pages = pageblock_page;
+#endif
+	unsigned long off = 0;
 
 	while (nr_pageblocks--) {
-		set_pageblock_migratetype(pageblock_page, migratetype);
-		pageblock_page += pageblock_nr_pages;
+		set_pageblock_migratetype(&pages[off], migratetype);
+		off += pageblock_nr_pages;
 	}
 }
 
@@ -1000,7 +1291,7 @@ static inline void __free_one_page(struct page *page,
 		}
 
 		combined_pfn = buddy_pfn & pfn;
-		page = page + (combined_pfn - pfn);
+		page = __pa_page_add(page, (long)(combined_pfn - pfn));
 		pfn = combined_pfn;
 		order++;
 	}
@@ -1033,7 +1324,7 @@ static inline bool page_expected_state(struct page *page,
 	if (unlikely(atomic_read(&page->_mapcount) != -1))
 		return false;
 
-	if (unlikely((unsigned long)page->mapping |
+	if (unlikely((unsigned long)__pa_page_raw_mapping(page) |
 			page_ref_count(page) |
 #ifdef CONFIG_MEMCG
 			page->memcg_data |
@@ -1045,13 +1336,14 @@ static inline bool page_expected_state(struct page *page,
 	return true;
 }
 
-static const char *page_bad_reason(struct page *page, unsigned long flags)
+static const char *__null_terminated __safec_nullable
+page_bad_reason(struct page *page, unsigned long flags)
 {
-	const char *bad_reason = NULL;
+	const char *__null_terminated __safec_nullable bad_reason = NULL;
 
 	if (unlikely(atomic_read(&page->_mapcount) != -1))
 		bad_reason = "nonzero mapcount";
-	if (unlikely(page->mapping != NULL))
+	if (unlikely(__pa_page_mapping(page) != NULL))
 		bad_reason = "non-NULL mapping";
 	if (unlikely(page_ref_count(page) != 0))
 		bad_reason = "nonzero _refcount";
@@ -1087,7 +1379,7 @@ static inline bool is_check_pages_enabled(void)
 
 static int free_tail_page_prepare(struct page *head_page, struct page *page)
 {
-	struct folio *folio = (struct folio *)head_page;
+	struct folio *folio = __pa_unsafe_page_to_folio(head_page);
 	int ret = 1;
 
 	/*
@@ -1135,7 +1427,7 @@ static int free_tail_page_prepare(struct page *head_page, struct page *page)
 		break;
 	case 2:
 		/* the second tail page: deferred_list overlaps ->mapping */
-		if (unlikely(!list_empty(&folio->_deferred_list))) {
+		if (unlikely(!list_empty(__pa_folio_deferred_list(folio)))) {
 			bad_page(page, "on deferred list");
 			goto out;
 		}
@@ -1156,7 +1448,7 @@ static int free_tail_page_prepare(struct page *head_page, struct page *page)
 			break;
 		fallthrough;
 	default:
-		if (page->mapping != TAIL_MAPPING) {
+		if (__pa_page_raw_mapping(page) != (unsigned long)TAIL_MAPPING) {
 			bad_page(page, "corrupted mapping in tail page");
 			goto out;
 		}
@@ -1172,7 +1464,7 @@ static int free_tail_page_prepare(struct page *head_page, struct page *page)
 	}
 	ret = 0;
 out:
-	page->mapping = NULL;
+	__pa_set_page_mapping(page, NULL);
 	clear_compound_head(page);
 	return ret;
 }
@@ -1222,9 +1514,15 @@ static void clear_highpages_kasan_tagged(struct page *page, int numpages)
 		clear_pages(kasan_reset_tag(page_address(page)), numpages);
 	} else {
 		int i;
+#ifdef __SAFE_C__
+		struct page *__bidi_indexable pages =
+			__pa_forge_pages(page, numpages);
+#else
+		struct page *pages = page;
+#endif
 
 		for (i = 0; i < numpages; i++)
-			clear_highpage_kasan_tagged(page + i);
+			clear_highpage_kasan_tagged(&pages[i]);
 	}
 	kasan_enable_current();
 }
@@ -1367,15 +1665,21 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 	 */
 	if (unlikely(order)) {
 		int i;
+#ifdef __SAFE_C__
+		struct page *__bidi_indexable pages =
+			__pa_forge_pages(page, 1UL << order);
+#else
+		struct page *pages = page;
+#endif
 
 		if (compound) {
-			page[1].flags.f &= ~PAGE_FLAGS_SECOND;
+			pages[1].flags.f &= ~PAGE_FLAGS_SECOND;
 #ifdef NR_PAGES_IN_LARGE_FOLIO
 			folio->_nr_pages = 0;
 #endif
 		}
 		for (i = 1; i < (1 << order); i++) {
-			struct page *tail_page = page + i;
+			struct page *tail_page = &pages[i];
 
 			if (compound)
 				bad += free_tail_page_prepare(page, tail_page);
@@ -1385,7 +1689,7 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 					continue;
 				}
 
-				if (tail_page->private) {
+				if (__pa_page_private(tail_page)) {
 					bad_page(tail_page, "nonzero private");
 					bad++;
 					continue;
@@ -1396,7 +1700,7 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 	}
 	if (folio_test_anon(folio)) {
 		mod_mthp_stat(order, MTHP_STAT_NR_ANON, -1);
-		folio->mapping = NULL;
+		__pa_set_folio_mapping(folio, NULL);
 	}
 	if (unlikely(page_has_type(page)))
 		/* Reset the page_type (which overlays _mapcount) */
@@ -1411,7 +1715,7 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 
 	page_cpupid_reset_last(page);
 	page->flags.f &= ~PAGE_FLAGS_CHECK_AT_PREP;
-	page->private = 0;
+	__pa_set_page_private(page, 0);
 	reset_page_owner(page, order);
 	page_table_check_free(page, order);
 	pgalloc_tag_sub(page, 1 << order);
@@ -1500,12 +1804,12 @@ static void free_pcppages_bulk(struct zone *zone, int count,
 			unsigned long pfn;
 			int mt;
 
-			page = list_last_entry(list, struct page, pcp_list);
+			page = __pa_last_pcp_page(list);
 			pfn = page_to_pfn(page);
 			mt = get_pfnblock_migratetype(page, pfn);
 
 			/* must delete to avoid corrupting pcp list */
-			list_del(&page->pcp_list);
+			list_del(__pa_page_pcp_list(page));
 			count -= nr_pages;
 			pcp->count -= nr_pages;
 
@@ -1543,9 +1847,9 @@ static void add_page_to_zone_llist(struct zone *zone, struct page *page,
 				   unsigned int order)
 {
 	/* Remember the order */
-	page->private = order;
+	__pa_set_page_private(page, order);
 	/* Add the page to the free list */
-	llist_add(&page->pcp_llist, &zone->trylock_free_pages);
+	llist_add(__pa_page_pcp_llist(page), &zone->trylock_free_pages);
 }
 
 static void free_one_page(struct zone *zone, struct page *page,
@@ -1567,17 +1871,18 @@ static void free_one_page(struct zone *zone, struct page *page,
 	/* The lock succeeded. Process deferred pages. */
 	llhead = &zone->trylock_free_pages;
 	if (unlikely(!llist_empty(llhead) && !(fpi_flags & FPI_NOLOCK))) {
-		struct llist_node *llnode;
-		struct page *p, *tmp;
+		struct llist_node *__safec_nullable llnode = llist_del_all(llhead);
 
-		llnode = llist_del_all(llhead);
-		llist_for_each_entry_safe(p, tmp, llnode, pcp_llist) {
-			unsigned int p_order = p->private;
+		while (llnode) {
+			struct llist_node *__safec_nullable next = llnode->next;
+			struct page *p = __pa_pcp_llist_entry(llnode);
+			unsigned int p_order = __pa_page_private(p);
 
 			/* It may end up as a tail of the merged free page. */
-			p->private = 0;
+			__pa_set_page_private(p, 0);
 			split_large_buddy(zone, p, page_to_pfn(p), p_order, fpi_flags);
 			__count_vm_events(PGFREE, 1 << p_order);
+			llnode = next;
 		}
 	}
 	split_large_buddy(zone, page, pfn, order, fpi_flags);
@@ -1600,7 +1905,11 @@ void __meminit __free_pages_core(struct page *page, unsigned int order,
 		enum meminit_context context)
 {
 	unsigned int nr_pages = 1 << order;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable p = __pa_forge_pages(page, nr_pages);
+#else
 	struct page *p = page;
+#endif
 	unsigned int loop;
 
 	/*
@@ -1671,7 +1980,7 @@ void __meminit __free_pages_core(struct page *page, unsigned int order,
  * and pfn walkers shouldn't touch any physical memory range for which they do
  * not recognize any specific metadata in struct pages.
  */
-struct page *__pageblock_pfn_to_page(unsigned long start_pfn,
+struct page *__safec_nullable __pageblock_pfn_to_page(unsigned long start_pfn,
 				     unsigned long end_pfn, struct zone *zone)
 {
 	struct page *start_page;
@@ -1718,11 +2027,16 @@ static inline unsigned int expand(struct zone *zone, struct page *page, int low,
 {
 	unsigned int size = 1 << high;
 	unsigned int nr_added = 0;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pages = __pa_forge_pages(page, size);
+#else
+	struct page *pages = page;
+#endif
 
 	while (high > low) {
 		high--;
 		size >>= 1;
-		VM_BUG_ON_PAGE(bad_range(zone, &page[size]), &page[size]);
+		VM_BUG_ON_PAGE(bad_range(zone, &pages[size]), &pages[size]);
 
 		/*
 		 * Mark as guard pages (or page), that will allow to
@@ -1730,11 +2044,11 @@ static inline unsigned int expand(struct zone *zone, struct page *page, int low,
 		 * Corresponding page table entries will not be touched,
 		 * pages will stay not present in virtual address space
 		 */
-		if (set_page_guard(zone, &page[size], high))
+		if (set_page_guard(zone, &pages[size], high))
 			continue;
 
-		__add_to_free_list(&page[size], zone, high, migratetype, false);
-		set_buddy_order(&page[size], high);
+		__add_to_free_list(&pages[size], zone, high, migratetype, false);
+		set_buddy_order(&pages[size], high);
 		nr_added += size;
 	}
 
@@ -1781,8 +2095,14 @@ static bool check_new_page(struct page *page)
 static inline bool check_new_pages(struct page *page, unsigned int order)
 {
 	if (is_check_pages_enabled()) {
+#ifdef __SAFE_C__
+		struct page *__bidi_indexable pages =
+			__pa_forge_pages(page, 1UL << order);
+#else
+		struct page *pages = page;
+#endif
 		for (int i = 0; i < (1 << order); i++) {
-			struct page *p = page + i;
+			struct page *p = &pages[i];
 
 			if (check_new_page(p))
 				return true;
@@ -1863,8 +2183,14 @@ inline void post_alloc_hook(struct page *page, unsigned int order,
 		 * If memory tags have not been set by KASAN, reset the page
 		 * tags to ensure page_address() dereferencing does not fault.
 		 */
+#ifdef __SAFE_C__
+		struct page *__bidi_indexable pages =
+			__pa_forge_pages(page, 1UL << order);
+#else
+		struct page *pages = page;
+#endif
 		for (i = 0; i != 1 << order; ++i)
-			page_kasan_tag_reset(page + i);
+			page_kasan_tag_reset(&pages[i]);
 	}
 	/* If memory is still not initialized, initialize it now. */
 	if (init)
@@ -1900,7 +2226,7 @@ static void prep_new_page(struct page *page, unsigned int order, gfp_t gfp_flags
  * the smallest available page from the freelists
  */
 static __always_inline
-struct page *__rmqueue_smallest(struct zone *zone, unsigned int order,
+struct page *__safec_nullable __rmqueue_smallest(struct zone *zone, unsigned int order,
 						int migratetype)
 {
 	unsigned int current_order;
@@ -1939,13 +2265,13 @@ static int fallbacks[MIGRATE_PCPTYPES][MIGRATE_PCPTYPES - 1] = {
 };
 
 #ifdef CONFIG_CMA
-static __always_inline struct page *__rmqueue_cma_fallback(struct zone *zone,
+static __always_inline struct page *__safec_nullable __rmqueue_cma_fallback(struct zone *zone,
 					unsigned int order)
 {
 	return __rmqueue_smallest(zone, order, MIGRATE_CMA);
 }
 #else
-static inline struct page *__rmqueue_cma_fallback(struct zone *zone,
+static inline struct page *__safec_nullable __rmqueue_cma_fallback(struct zone *zone,
 					unsigned int order) { return NULL; }
 #endif
 
@@ -1988,7 +2314,8 @@ static int __move_freepages_block(struct zone *zone, unsigned long start_pfn,
 
 static bool prep_move_freepages_block(struct zone *zone, struct page *page,
 				      unsigned long *start_pfn,
-				      int *num_free, int *num_movable)
+				      int *__safec_nullable num_free,
+				      int *__safec_nullable num_movable)
 {
 	unsigned long pfn, start, end;
 
@@ -2010,7 +2337,7 @@ static bool prep_move_freepages_block(struct zone *zone, struct page *page,
 
 	*start_pfn = start;
 
-	if (num_free) {
+	if (num_free && num_movable) {
 		*num_free = 0;
 		*num_movable = 0;
 		for (pfn = start; pfn < end;) {
@@ -2303,7 +2630,7 @@ find_suitable_fallback(struct free_area *area, unsigned int order,
  * pages are free or compatible, we can still claim the whole block, so pages
  * freed in the future will be put on the correct free list.
  */
-static struct page *
+static struct page *__safec_nullable
 try_to_claim_block(struct zone *zone, struct page *page,
 		   int current_order, int order, int start_type,
 		   int block_type, unsigned int alloc_flags)
@@ -2378,7 +2705,7 @@ try_to_claim_block(struct zone *zone, struct page *page,
  * deviation from the rest of this file, to make the for loop
  * condition simpler.
  */
-static __always_inline struct page *
+static __always_inline struct page *__safec_nullable
 __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
 						unsigned int alloc_flags)
 {
@@ -2416,6 +2743,8 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
 			break;
 
 		page = get_page_from_free_area(area, fallback_mt);
+		if (unlikely(!page))
+			continue;
 		page = try_to_claim_block(zone, page, current_order, order,
 					  start_migratetype, fallback_mt,
 					  alloc_flags);
@@ -2433,7 +2762,7 @@ __rmqueue_claim(struct zone *zone, int order, int start_migratetype,
  * Try to steal a single page from some fallback migratetype. Leave the rest of
  * the block as its current migratetype, potentially causing fragmentation.
  */
-static __always_inline struct page *
+static __always_inline struct page *__safec_nullable
 __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
 {
 	struct free_area *area;
@@ -2451,6 +2780,8 @@ __rmqueue_steal(struct zone *zone, int order, int start_migratetype)
 			continue;
 
 		page = get_page_from_free_area(area, fallback_mt);
+		if (unlikely(!page))
+			continue;
 		page_del_and_expand(zone, page, order, current_order, fallback_mt);
 		trace_mm_page_alloc_extfrag(page, order, current_order,
 					    start_migratetype, fallback_mt);
@@ -2471,7 +2802,7 @@ enum rmqueue_mode {
  * Do the hard work of removing an element from the buddy allocator.
  * Call me with the zone->lock already held.
  */
-static __always_inline struct page *
+static __always_inline struct page *__safec_nullable
 __rmqueue(struct zone *zone, unsigned int order, int migratetype,
 	  unsigned int alloc_flags, enum rmqueue_mode *mode)
 {
@@ -2571,7 +2902,7 @@ static int rmqueue_bulk(struct zone *zone, unsigned int order,
 		 * for IO devices that can merge IO requests if the physical
 		 * pages are ordered properly.
 		 */
-		list_add_tail(&page->pcp_list, list);
+		list_add_tail(__pa_page_pcp_list(page), list);
 	}
 	spin_unlock_irqrestore(&zone->lock, flags);
 
@@ -2692,7 +3023,8 @@ void drain_local_pages(struct zone *zone)
  * that need the guarantee that every CPU has drained can disable the
  * optimizing racy check.
  */
-static void __drain_all_pages(struct zone *zone, bool force_all_cpus)
+static void __drain_all_pages(struct zone *__safec_nullable zone,
+			      bool force_all_cpus)
 {
 	int cpu;
 
@@ -2700,7 +3032,7 @@ static void __drain_all_pages(struct zone *zone, bool force_all_cpus)
 	 * Allocate in the BSS so we won't require allocation in
 	 * direct reclaim path for CONFIG_CPUMASK_OFFSTACK=y
 	 */
-	static cpumask_t cpus_with_pcps;
+	__unsafe static cpumask_t cpus_with_pcps;
 
 	/*
 	 * Do not drain if one is already in progress unless it's specific to
@@ -2765,7 +3097,7 @@ static void __drain_all_pages(struct zone *zone, bool force_all_cpus)
  *
  * When zone parameter is non-NULL, spill just the single zone's pages.
  */
-void drain_all_pages(struct zone *zone)
+void drain_all_pages(struct zone *__safec_nullable zone)
 {
 	__drain_all_pages(zone, false);
 }
@@ -2869,7 +3201,7 @@ static bool free_frozen_page_commit(struct zone *zone,
 	pcp->alloc_factor >>= 1;
 	__count_vm_events(PGFREE, 1 << order);
 	pindex = order_to_pindex(migratetype, order);
-	list_add(&page->pcp_list, &pcp->lists[pindex]);
+	list_add(__pa_page_pcp_list(page), &pcp->lists[pindex]);
 	pcp->count += 1 << order;
 
 	batch = READ_ONCE(pcp->batch);
@@ -3024,22 +3356,22 @@ void free_unref_folios(struct folio_batch *folios)
 
 	/* Prepare folios for freeing */
 	for (i = 0, j = 0; i < folios->nr; i++) {
-		struct folio *folio = folios->folios[i];
+		struct folio *__single folio = folios->folios[i];
 		unsigned long pfn = folio_pfn(folio);
 		unsigned int order = folio_order(folio);
 
-		if (!__free_pages_prepare(&folio->page, order, FPI_NONE))
+		if (!__free_pages_prepare(folio_page(folio, 0), order, FPI_NONE))
 			continue;
 		/*
 		 * Free orders not handled on the PCP directly to the
 		 * allocator.
 		 */
 		if (!pcp_allowed_order(order)) {
-			free_one_page(folio_zone(folio), &folio->page,
+			free_one_page(folio_zone(folio), folio_page(folio, 0),
 				      pfn, order, FPI_NONE);
 			continue;
 		}
-		folio->private = (void *)(unsigned long)order;
+		__pa_set_folio_private_ulong(folio, order);
 		if (j != i)
 			folios->folios[j] = folio;
 		j++;
@@ -3047,14 +3379,14 @@ void free_unref_folios(struct folio_batch *folios)
 	folios->nr = j;
 
 	for (i = 0; i < folios->nr; i++) {
-		struct folio *folio = folios->folios[i];
+		struct folio *__single folio = folios->folios[i];
 		struct zone *zone = folio_zone(folio);
 		unsigned long pfn = folio_pfn(folio);
-		unsigned int order = (unsigned long)folio->private;
+		unsigned int order = __pa_folio_private_ulong(folio);
 		int migratetype;
 
-		folio->private = NULL;
-		migratetype = get_pfnblock_migratetype(&folio->page, pfn);
+		__pa_clear_folio_private(folio);
+		migratetype = get_pfnblock_migratetype(folio_page(folio, 0), pfn);
 
 		/* Different zone requires a different pcp lock */
 		if (zone != locked_zone ||
@@ -3070,7 +3402,7 @@ void free_unref_folios(struct folio_batch *folios)
 			 * allocator, see comment in free_frozen_pages.
 			 */
 			if (is_migrate_isolate(migratetype)) {
-				free_one_page(zone, &folio->page, pfn,
+				free_one_page(zone, folio_page(folio, 0), pfn,
 					      order, FPI_NONE);
 				continue;
 			}
@@ -3081,7 +3413,7 @@ void free_unref_folios(struct folio_batch *folios)
 			 */
 			pcp = pcp_spin_trylock(zone->per_cpu_pageset);
 			if (unlikely(!pcp)) {
-				free_one_page(zone, &folio->page, pfn,
+				free_one_page(zone, folio_page(folio, 0), pfn,
 					      order, FPI_NONE);
 				continue;
 			}
@@ -3095,8 +3427,8 @@ void free_unref_folios(struct folio_batch *folios)
 		if (unlikely(migratetype >= MIGRATE_PCPTYPES))
 			migratetype = MIGRATE_MOVABLE;
 
-		trace_mm_page_free_batched(&folio->page);
-		if (!free_frozen_page_commit(zone, pcp, &folio->page,
+		trace_mm_page_free_batched(folio_page(folio, 0));
+		if (!free_frozen_page_commit(zone, pcp, folio_page(folio, 0),
 				migratetype, order, FPI_NONE)) {
 			pcp = NULL;
 			locked_zone = NULL;
@@ -3128,11 +3460,17 @@ static void __split_page(struct page *page, unsigned int order)
 void split_page(struct page *page, unsigned int order)
 {
 	int i;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pages =
+		__pa_forge_pages(page, 1UL << order);
+#else
+	struct page *pages = page;
+#endif
 
 	VM_WARN_ON_PAGE(!page_count(page), page);
 
 	for (i = 1; i < (1 << order); i++)
-		set_page_refcounted(page + i);
+		set_page_refcounted(&pages[i]);
 
 	__split_page(page, order);
 }
@@ -3163,15 +3501,24 @@ int __isolate_free_page(struct page *page, unsigned int order)
 	 * pageblock
 	 */
 	if (order >= pageblock_order - 1) {
-		struct page *endpage = page + (1 << order) - 1;
-		for (; page < endpage; page += pageblock_nr_pages) {
-			int mt = get_pageblock_migratetype(page);
+		unsigned long nr_pages = (1UL << order) - 1;
+#ifdef __SAFE_C__
+		struct page *__bidi_indexable pages =
+			__pa_forge_pages(page, nr_pages);
+#else
+		struct page *pages = page;
+#endif
+		unsigned long off;
+
+		for (off = 0; off < nr_pages; off += pageblock_nr_pages) {
+			struct page *p = &pages[off];
+			int mt = get_pageblock_migratetype(p);
 			/*
 			 * Only change normal pageblocks (i.e., they can merge
 			 * with others)
 			 */
 			if (migratetype_is_mergeable(mt))
-				move_freepages_block(zone, page, mt,
+				move_freepages_block(zone, p, mt,
 						     MIGRATE_MOVABLE);
 		}
 	}
@@ -3227,7 +3574,7 @@ static inline void zone_statistics(struct zone *preferred_zone, struct zone *z,
 }
 
 static __always_inline
-struct page *rmqueue_buddy(struct zone *preferred_zone, struct zone *zone,
+struct page *__safec_nullable rmqueue_buddy(struct zone *preferred_zone, struct zone *zone,
 			   unsigned int order, unsigned int alloc_flags,
 			   int migratetype)
 {
@@ -3334,7 +3681,7 @@ static int nr_pcp_alloc(struct per_cpu_pages *pcp, struct zone *zone, int order)
 
 /* Remove page from the per-cpu list, caller must protect the list */
 static inline
-struct page *__rmqueue_pcplist(struct zone *zone, unsigned int order,
+struct page *__safec_nullable __rmqueue_pcplist(struct zone *zone, unsigned int order,
 			int migratetype,
 			unsigned int alloc_flags,
 			struct per_cpu_pages *pcp,
@@ -3370,8 +3717,8 @@ struct page *__rmqueue_pcplist(struct zone *zone, unsigned int order,
 				return NULL;
 		}
 
-		page = list_first_entry(list, struct page, pcp_list);
-		list_del(&page->pcp_list);
+		page = __pa_first_pcp_page(list);
+		list_del(__pa_page_pcp_list(page));
 		pcp->count -= 1 << order;
 	} while (check_new_pages(page, order));
 
@@ -3379,7 +3726,7 @@ struct page *__rmqueue_pcplist(struct zone *zone, unsigned int order,
 }
 
 /* Lock and remove page from the per-cpu list */
-static struct page *rmqueue_pcplist(struct zone *preferred_zone,
+static struct page *__safec_nullable rmqueue_pcplist(struct zone *preferred_zone,
 			struct zone *zone, unsigned int order,
 			int migratetype, unsigned int alloc_flags)
 {
@@ -3421,7 +3768,7 @@ static struct page *rmqueue_pcplist(struct zone *preferred_zone,
  */
 __no_sanitize_memory
 static inline
-struct page *rmqueue(struct zone *preferred_zone,
+struct page *__safec_nullable rmqueue(struct zone *preferred_zone,
 			struct zone *zone, unsigned int order,
 			gfp_t gfp_flags, unsigned int alloc_flags,
 			int migratetype)
@@ -3785,7 +4132,7 @@ alloc_flags_nofragment(struct zone *zone, gfp_t gfp_mask)
 	 * on UMA that if Normal is populated then so is DMA32.
 	 */
 	BUILD_BUG_ON(ZONE_NORMAL - ZONE_DMA32 != 1);
-	if (nr_online_nodes > 1 && !populated_zone(--zone))
+	if (nr_online_nodes > 1 && !populated_zone(__pa_prev_zone(zone)))
 		return alloc_flags;
 
 	alloc_flags |= ALLOC_NOFRAGMENT;
@@ -3807,7 +4154,7 @@ static inline unsigned int alloc_flags_cma(gfp_t gfp_mask)
  * get_page_from_freelist goes through the zonelist trying to allocate
  * a page.
  */
-static struct page *
+static struct page *__safec_nullable
 get_page_from_freelist(gfp_t gfp_mask, unsigned int order, int alloc_flags,
 						const struct alloc_context *ac)
 {
@@ -3996,7 +4343,8 @@ try_this_zone:
 	return NULL;
 }
 
-static void warn_alloc_show_mem(gfp_t gfp_mask, const nodemask_t *nodemask)
+static void warn_alloc_show_mem(gfp_t gfp_mask,
+				const nodemask_t *__safec_nullable nodemask)
 {
 	unsigned int filter = SHOW_MEM_FILTER_NODES;
 
@@ -4020,7 +4368,7 @@ void warn_alloc(gfp_t gfp_mask, const nodemask_t *nodemask, const char *fmt, ...
 {
 	struct va_format vaf;
 	va_list args;
-	static DEFINE_RATELIMIT_STATE(nopage_rs, 10*HZ, 1);
+	__unsafe static DEFINE_RATELIMIT_STATE(nopage_rs, 10*HZ, 1);
 
 	if ((gfp_mask & __GFP_NOWARN) ||
 	     !__ratelimit(&nopage_rs) ||
@@ -4031,7 +4379,7 @@ void warn_alloc(gfp_t gfp_mask, const nodemask_t *nodemask, const char *fmt, ...
 	vaf.fmt = fmt;
 	vaf.va = &args;
 	pr_warn("%s: %pV, mode:%#x(%pGg), nodemask=%*pbl",
-			current->comm, &vaf, gfp_mask, &gfp_mask,
+			__pa_task_comm(current), &vaf, gfp_mask, &gfp_mask,
 			nodemask_pr_args(nodemask));
 	va_end(args);
 
@@ -4041,7 +4389,7 @@ void warn_alloc(gfp_t gfp_mask, const nodemask_t *nodemask, const char *fmt, ...
 	warn_alloc_show_mem(gfp_mask, nodemask);
 }
 
-static inline struct page *
+static inline struct page *__safec_nullable
 __alloc_pages_cpuset_fallback(gfp_t gfp_mask, unsigned int order,
 			      unsigned int alloc_flags,
 			      const struct alloc_context *ac)
@@ -4060,7 +4408,7 @@ __alloc_pages_cpuset_fallback(gfp_t gfp_mask, unsigned int order,
 	return page;
 }
 
-static inline struct page *
+static inline struct page *__safec_nullable
 __alloc_pages_may_oom(gfp_t gfp_mask, unsigned int order,
 	const struct alloc_context *ac, unsigned long *did_some_progress)
 {
@@ -4325,7 +4673,7 @@ out:
 	return ret;
 }
 #else
-static inline struct page *
+static inline struct page *__safec_nullable
 __alloc_pages_direct_compact(gfp_t gfp_mask, unsigned int order,
 		unsigned int alloc_flags, const struct alloc_context *ac,
 		enum compact_priority prio, enum compact_result *compact_result)
@@ -4470,7 +4818,7 @@ __perform_reclaim(gfp_t gfp_mask, unsigned int order,
 }
 
 /* The really slow allocator path where we enter direct reclaim */
-static inline struct page *
+static inline struct page *__safec_nullable
 __alloc_pages_direct_reclaim(gfp_t gfp_mask, unsigned int order,
 		unsigned int alloc_flags, const struct alloc_context *ac,
 		unsigned long *did_some_progress)
@@ -4755,10 +5103,11 @@ check_retry_cpuset(int cpuset_mems_cookie, struct alloc_context *ac)
 	return false;
 }
 
-static void check_alloc_stall_warn(gfp_t gfp_mask, const nodemask_t *nodemask,
+static void check_alloc_stall_warn(gfp_t gfp_mask,
+				const nodemask_t *__safec_nullable nodemask,
 				unsigned int order, unsigned long alloc_start_time)
 {
-	static DEFINE_SPINLOCK(alloc_stall_lock);
+	__unsafe static DEFINE_SPINLOCK(alloc_stall_lock);
 	unsigned long stall_msecs = jiffies_to_msecs(jiffies - alloc_start_time);
 
 	if (likely(stall_msecs < ALLOC_STALL_WARN_MSECS))
@@ -4781,15 +5130,15 @@ static void check_alloc_stall_warn(gfp_t gfp_mask, const nodemask_t *nodemask,
 	spin_unlock(&alloc_stall_lock);
 
 	pr_warn("%s: page allocation stall for %lu secs: order:%d, mode:%#x(%pGg) nodemask=%*pbl",
-		current->comm, stall_msecs / MSEC_PER_SEC, order, gfp_mask, &gfp_mask,
-		nodemask_pr_args(nodemask));
+		__pa_task_comm(current), stall_msecs / MSEC_PER_SEC, order,
+		gfp_mask, &gfp_mask, nodemask_pr_args(nodemask));
 	cpuset_print_current_mems_allowed();
 	pr_cont("\n");
 	dump_stack();
 	warn_alloc_show_mem(gfp_mask, nodemask);
 }
 
-static inline struct page *
+static inline struct page *__safec_nullable
 __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
 						struct alloc_context *ac)
 {
@@ -4799,7 +5148,7 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
 	bool nofail;
 	struct page *page = NULL;
 	unsigned int alloc_flags;
-	unsigned long did_some_progress;
+	unsigned long did_some_progress = 0;
 	enum compact_priority compact_priority;
 	enum compact_result compact_result;
 	int compaction_retries;
@@ -5141,7 +5490,7 @@ got_pg:
 }
 
 static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
-		int preferred_nid, nodemask_t *nodemask,
+		int preferred_nid, nodemask_t *__safec_nullable nodemask,
 		struct alloc_context *ac, gfp_t *alloc_gfp,
 		unsigned int *alloc_flags)
 {
@@ -5223,12 +5572,18 @@ unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int preferred_nid,
 	unsigned int alloc_flags = ALLOC_WMARK_LOW;
 	unsigned int zonelist_iter_cookie;
 	int nr_populated = 0, nr_account = 0;
+#ifdef __SAFE_C__
+	struct page *__single *__bidi_indexable page_arr =
+		__pa_forge_page_arr(page_array, nr_pages > 0 ? nr_pages : 0);
+#else
+	struct page **page_arr = page_array;
+#endif
 
 	/*
 	 * Skip populated array elements to determine if any pages need
 	 * to be allocated before disabling IRQs.
 	 */
-	while (nr_populated < nr_pages && page_array[nr_populated])
+	while (nr_populated < nr_pages && page_arr[nr_populated])
 		nr_populated++;
 
 	/* No pages requested? */
@@ -5326,7 +5681,7 @@ retry_this_zone:
 	while (nr_populated < nr_pages) {
 
 		/* Skip existing pages */
-		if (page_array[nr_populated]) {
+		if (page_arr[nr_populated]) {
 			nr_populated++;
 			continue;
 		}
@@ -5347,7 +5702,7 @@ retry_this_zone:
 		trace_mm_page_alloc(page, 0, gfp, ac.migratetype);
 		kmsan_alloc_page(page, 0, gfp & ~__GFP_RECLAIM);
 		set_page_refcounted(page);
-		page_array[nr_populated++] = page;
+		page_arr[nr_populated++] = page;
 	}
 
 	pcp_spin_unlock(pcp);
@@ -5361,7 +5716,7 @@ out:
 failed:
 	page = __alloc_pages_noprof(gfp, 0, preferred_nid, nodemask, ALLOC_DEFAULT);
 	if (page)
-		page_array[nr_populated++] = page;
+		page_arr[nr_populated++] = page;
 	goto out;
 }
 EXPORT_SYMBOL_GPL(alloc_pages_bulk_noprof);
@@ -5383,13 +5738,20 @@ EXPORT_SYMBOL_GPL(alloc_pages_bulk_noprof);
  */
 void free_pages_bulk(struct page **page_array, unsigned long nr_pages)
 {
-	while (nr_pages) {
-		unsigned long nr_contig = num_pages_contiguous(page_array, nr_pages);
+#ifdef __SAFE_C__
+	struct page *__single *__bidi_indexable page_arr =
+		__pa_forge_page_arr(page_array, nr_pages);
+#else
+	struct page **page_arr = page_array;
+#endif
 
-		__free_contig_range(page_to_pfn(*page_array), nr_contig);
+	while (nr_pages) {
+		unsigned long nr_contig = num_pages_contiguous(page_arr, nr_pages);
+
+		__free_contig_range(page_to_pfn(*page_arr), nr_contig);
 
 		nr_pages -= nr_contig;
-		page_array += nr_contig;
+		page_arr += nr_contig;
 		cond_resched();
 	}
 }
@@ -5447,8 +5809,8 @@ static const gfp_t gfp_nolock = __GFP_NOWARN | __GFP_ZERO | __GFP_NOMEMALLOC |
 /*
  * This is the 'heart' of the zoned buddy allocator.
  */
-struct page *__alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order,
-		int preferred_nid, nodemask_t *nodemask, unsigned int alloc_flags)
+struct page *__safec_nullable __alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order,
+		int preferred_nid, nodemask_t *__safec_nullable nodemask, unsigned int alloc_flags)
 {
 	struct page *page;
 	gfp_t alloc_gfp; /* The gfp_t that was actually used for allocation */
@@ -5537,8 +5899,8 @@ out:
 }
 EXPORT_SYMBOL(__alloc_frozen_pages_noprof);
 
-struct page *__alloc_pages_noprof(gfp_t gfp, unsigned int order,
-		int preferred_nid, nodemask_t *nodemask, unsigned int alloc_flags)
+struct page *__safec_nullable __alloc_pages_noprof(gfp_t gfp, unsigned int order,
+		int preferred_nid, nodemask_t *__safec_nullable nodemask, unsigned int alloc_flags)
 {
 	struct page *page;
 
@@ -5602,15 +5964,22 @@ static void ___free_pages(struct page *page, unsigned int order,
 	if (put_page_testzero(page))
 		__free_frozen_pages(page, order, fpi_flags);
 	else if (!head) {
-		pgalloc_tag_sub_pages(tag, (1 << order) - 1);
+#ifdef __SAFE_C__
+		struct page *__bidi_indexable pages =
+			__pa_forge_pages(page, 1UL << order);
+#else
+		struct page *pages = page;
+#endif
+		if (tag)
+			pgalloc_tag_sub_pages(tag, (1 << order) - 1);
 		while (order-- > 0) {
 			/*
 			 * The "tail" pages of this non-compound high-order
 			 * page will have no code tags, so to avoid warnings
 			 * mark them as empty.
 			 */
-			clear_page_tag_ref(page + (1 << order));
-			__free_frozen_pages(page + (1 << order), order,
+			clear_page_tag_ref(&pages[1 << order]);
+			__free_frozen_pages(&pages[1 << order], order,
 					    fpi_flags);
 		}
 	}
@@ -5670,23 +6039,29 @@ void free_pages(unsigned long addr, unsigned int order)
 
 EXPORT_SYMBOL(free_pages);
 
-static void *make_alloc_exact(unsigned long addr, unsigned int order,
-		size_t size)
+static void *__safec_nullable make_alloc_exact(unsigned long addr,
+		unsigned int order, size_t size)
 {
 	if (addr) {
 		unsigned long nr = DIV_ROUND_UP(size, PAGE_SIZE);
 		struct page *page = virt_to_page((void *)addr);
-		struct page *last = page + nr;
+#ifdef __SAFE_C__
+		struct page *__bidi_indexable pages =
+			__pa_forge_pages(page, 1UL << order);
+#else
+		struct page *pages = page;
+#endif
+		unsigned long i;
 
 		__split_page(page, order);
-		while (page < --last)
-			set_page_refcounted(last);
+		for (i = nr - 1; i > 0; i--)
+			set_page_refcounted(&pages[i]);
 
-		last = page + (1UL << order);
-		for (page += nr; page < last; page++)
-			__free_pages_ok(page, 0, FPI_TO_TAIL);
+		for (i = nr; i < (1UL << order); i++)
+			__free_pages_ok(&pages[i], 0, FPI_TO_TAIL);
+		return __pa_page_to_void_single(addr);
 	}
-	return (void *)addr;
+	return NULL;
 }
 
 /**
@@ -5708,12 +6083,14 @@ void *alloc_pages_exact_noprof(size_t size, gfp_t gfp_mask)
 {
 	unsigned int order = get_order(size);
 	unsigned long addr;
+	void *__single __safec_nullable p;
 
 	if (WARN_ON_ONCE(gfp_mask & (__GFP_COMP | __GFP_HIGHMEM)))
 		gfp_mask &= ~(__GFP_COMP | __GFP_HIGHMEM);
 
 	addr = get_free_pages_noprof(gfp_mask, order);
-	return make_alloc_exact(addr, order, size);
+	p = make_alloc_exact(addr, order, size);
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, p, size); }
 }
 EXPORT_SYMBOL(alloc_pages_exact_noprof);
 
@@ -5733,6 +6110,7 @@ void *alloc_pages_exact_nid_noprof(int nid, size_t size, gfp_t gfp_mask)
 {
 	unsigned int order = get_order(size);
 	struct page *p;
+	void *__single __safec_nullable virt;
 
 	if (WARN_ON_ONCE(gfp_mask & (__GFP_COMP | __GFP_HIGHMEM)))
 		gfp_mask &= ~(__GFP_COMP | __GFP_HIGHMEM);
@@ -5740,7 +6118,8 @@ void *alloc_pages_exact_nid_noprof(int nid, size_t size, gfp_t gfp_mask)
 	p = alloc_pages_node_noprof(nid, gfp_mask, order);
 	if (!p)
 		return NULL;
-	return make_alloc_exact((unsigned long)page_address(p), order, size);
+	virt = make_alloc_exact((unsigned long)page_address(p), order, size);
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, virt, size); }
 }
 
 /**
@@ -5820,7 +6199,7 @@ static void zoneref_set_zone(struct zone *zone, struct zoneref *zoneref)
  *
  * Add all populated zones of a node to the zonelist.
  */
-static int build_zonerefs_node(pg_data_t *pgdat, struct zoneref *zonerefs)
+static int build_zonerefs_node(pg_data_t *pgdat, struct zonelist *zl, int offset)
 {
 	struct zone *zone;
 	enum zone_type zone_type = MAX_NR_ZONES;
@@ -5828,9 +6207,9 @@ static int build_zonerefs_node(pg_data_t *pgdat, struct zoneref *zonerefs)
 
 	do {
 		zone_type--;
-		zone = pgdat->node_zones + zone_type;
+		zone = &pgdat->node_zones[zone_type];
 		if (populated_zone(zone)) {
-			zoneref_set_zone(zone, &zonerefs[nr_zones++]);
+			zoneref_set_zone(zone, &zl->_zonerefs[offset + nr_zones++]);
 			check_highest_zone(zone_type);
 		}
 	} while (zone_type);
@@ -5940,14 +6319,12 @@ int find_next_best_node_in(int node, nodemask_t *used_node_mask,
  */
 static void build_thisnode_zonelists(pg_data_t *pgdat)
 {
-	struct zoneref *zonerefs;
+	struct zonelist *zl = &pgdat->node_zonelists[ZONELIST_NOFALLBACK];
 	int nr_zones;
 
-	zonerefs = pgdat->node_zonelists[ZONELIST_NOFALLBACK]._zonerefs;
-	nr_zones = build_zonerefs_node(pgdat, zonerefs);
-	zonerefs += nr_zones;
-	zonerefs->zone = NULL;
-	zonerefs->zone_idx = 0;
+	nr_zones = build_zonerefs_node(pgdat, zl, 0);
+	zl->_zonerefs[nr_zones].zone = NULL;
+	zl->_zonerefs[nr_zones].zone_idx = 0;
 }
 
 /*
@@ -5958,7 +6335,8 @@ static void build_thisnode_zonelists(pg_data_t *pgdat)
 static void build_node_zonelist(pg_data_t *pgdat, const nodemask_t *candidates,
 				int zlidx)
 {
-	struct zoneref *zonerefs = pgdat->node_zonelists[zlidx]._zonerefs;
+	struct zonelist *zl = &pgdat->node_zonelists[zlidx];
+	int offset = 0;
 	nodemask_t used_mask = NODE_MASK_NONE;
 	int local_node = pgdat->node_id;
 	int prev_node = local_node;
@@ -5977,13 +6355,13 @@ static void build_node_zonelist(pg_data_t *pgdat, const nodemask_t *candidates,
 		    node_distance(local_node, prev_node))
 			node_load[node] += 1;
 
-		zonerefs += build_zonerefs_node(NODE_DATA(node), zonerefs);
+		offset += build_zonerefs_node(NODE_DATA(node), zl, offset);
 		pr_cont("%d ", node);
 		prev_node = node;
 	}
 
-	zonerefs->zone = NULL;
-	zonerefs->zone_idx = 0;
+	zl->_zonerefs[offset].zone = NULL;
+	zl->_zonerefs[offset].zone_idx = 0;
 	pr_cont("\n");
 }
 
@@ -6017,15 +6395,12 @@ static void setup_min_slab_ratio(void);
 
 static void build_zonelists(pg_data_t *pgdat)
 {
-	struct zoneref *zonerefs;
+	struct zonelist *zl = &pgdat->node_zonelists[ZONELIST_FALLBACK];
 	int nr_zones;
 
-	zonerefs = pgdat->node_zonelists[ZONELIST_FALLBACK]._zonerefs;
-	nr_zones = build_zonerefs_node(pgdat, zonerefs);
-	zonerefs += nr_zones;
-
-	zonerefs->zone = NULL;
-	zonerefs->zone_idx = 0;
+	nr_zones = build_zonerefs_node(pgdat, zl, 0);
+	zl->_zonerefs[nr_zones].zone = NULL;
+	zl->_zonerefs[nr_zones].zone_idx = 0;
 }
 
 #endif	/* CONFIG_NUMA */
@@ -6052,11 +6427,10 @@ static void per_cpu_pages_init(struct per_cpu_pages *pcp, struct per_cpu_zonesta
 static DEFINE_PER_CPU(struct per_cpu_pages, boot_pageset);
 static DEFINE_PER_CPU(struct per_cpu_zonestat, boot_zonestats);
 
-static void __build_all_zonelists(void *data)
+static void __build_all_zonelists(pg_data_t *__safec_nullable self)
 {
 	int nid;
 	int __maybe_unused cpu;
-	pg_data_t *self = data;
 	unsigned long flags;
 
 	/*
@@ -6378,10 +6752,22 @@ void __meminit setup_zone_pageset(struct zone *zone)
 		return;
 
 	/* Size may be 0 on !SMP && !NUMA */
-	if (sizeof(struct per_cpu_zonestat) > 0)
-		zone->per_cpu_zonestats = alloc_percpu(struct per_cpu_zonestat);
+	if (sizeof(struct per_cpu_zonestat) > 0) {
+		struct per_cpu_zonestat __percpu *__safec_nullable zstats;
 
-	zone->per_cpu_pageset = alloc_percpu(struct per_cpu_pages);
+		zstats = alloc_percpu(struct per_cpu_zonestat);
+		if (zstats)
+			zone->per_cpu_zonestats = zstats;
+	}
+
+	{
+		struct per_cpu_pages __percpu *__safec_nullable pcp_set;
+
+		pcp_set = alloc_percpu(struct per_cpu_pages);
+		if (!pcp_set)
+			return;
+		zone->per_cpu_pageset = pcp_set;
+	}
 	for_each_possible_cpu(cpu) {
 		struct per_cpu_pages *pcp;
 		struct per_cpu_zonestat *pzstats;
@@ -6462,9 +6848,13 @@ void __init setup_per_cpu_pageset(void)
 	}
 #endif
 
-	for_each_online_pgdat(pgdat)
-		pgdat->per_cpu_nodestats =
-			alloc_percpu(struct per_cpu_nodestat);
+	for_each_online_pgdat(pgdat) {
+		struct per_cpu_nodestat __percpu *__safec_nullable nodestats;
+
+		nodestats = alloc_percpu(struct per_cpu_nodestat);
+		if (nodestats)
+			pgdat->per_cpu_nodestats = nodestats;
+	}
 }
 
 __meminit void zone_pcp_init(struct zone *zone)
@@ -6513,15 +6903,20 @@ EXPORT_SYMBOL(adjust_managed_page_count);
 void free_reserved_pages(struct page *page, unsigned int order)
 {
 	const unsigned long nr_pages = 1UL << order;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pages = __pa_forge_pages(page, nr_pages);
+#else
+	struct page *pages = page;
+#endif
 	int i;
 
 	VM_WARN_ON_ONCE(!IS_ALIGNED(page_to_pfn(page), nr_pages));
 	VM_WARN_ON_ONCE(order > MAX_PAGE_ORDER);
 
 	for (i = 0; i < nr_pages; i++) {
-		clear_page_tag_ref(page + i);
-		set_page_count(page + i, 0);
-		ClearPageReserved(page + i);
+		clear_page_tag_ref(&pages[i]);
+		set_page_count(&pages[i], 0);
+		ClearPageReserved(&pages[i]);
 	}
 	adjust_managed_page_count(page, nr_pages);
 	__free_frozen_pages(page, order, FPI_NONE);
@@ -6752,7 +7147,7 @@ static void __setup_per_zone_wmarks(void)
 void setup_per_zone_wmarks(void)
 {
 	struct zone *zone;
-	static DEFINE_SPINLOCK(lock);
+	__unsafe static DEFINE_SPINLOCK(lock);
 
 	spin_lock(&lock);
 	__setup_per_zone_wmarks();
@@ -7086,6 +7481,12 @@ static void free_prepared_contig_range(struct page *page,
 		unsigned long nr_pages)
 {
 	unsigned long pfn = page_to_pfn(page);
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pages = __pa_forge_pages(page, nr_pages);
+#else
+	struct page *pages = page;
+#endif
+	unsigned long idx = 0;
 
 	while (nr_pages) {
 		unsigned int order;
@@ -7100,10 +7501,10 @@ static void free_prepared_contig_range(struct page *page,
 		 * Free the chunk as a single block. Our caller has already
 		 * called free_pages_prepare() for each order-0 page.
 		 */
-		__free_frozen_pages(page, order, FPI_PREPARED);
+		__free_frozen_pages(&pages[idx], order, FPI_PREPARED);
 
 		pfn += 1UL << order;
-		page += 1UL << order;
+		idx += 1UL << order;
 		nr_pages -= 1UL << order;
 	}
 }
@@ -7113,7 +7514,7 @@ static void __free_contig_range_common(unsigned long pfn, unsigned long nr_pages
 {
 	struct page *page, *start = NULL;
 	unsigned long nr_start = 0;
-	unsigned long start_sec;
+	unsigned long start_sec = 0;
 	unsigned long i;
 
 	for (i = 0; i < nr_pages; i++) {
@@ -7849,7 +8250,8 @@ bool is_free_buddy_page(const struct page *page)
 	unsigned int order;
 
 	for (order = 0; order < NR_PAGE_ORDERS; order++) {
-		const struct page *head = page - (pfn & ((1 << order) - 1));
+		const struct page *head = __pa_const_page_add(page,
+					-(long)(pfn & ((1 << order) - 1)));
 
 		if (PageBuddy(head) &&
 		    buddy_order_unsafe(head) >= order)
@@ -8115,7 +8517,8 @@ static bool __free_unaccepted(struct page *page)
 
 #endif /* CONFIG_UNACCEPTED_MEMORY */
 
-struct page *alloc_frozen_pages_nolock_noprof(gfp_t gfp_flags, int nid, unsigned int order)
+struct page *__safec_nullable alloc_frozen_pages_nolock_noprof(gfp_t gfp_flags,
+		int nid, unsigned int order)
 {
 	if (nid == NUMA_NO_NODE)
 		nid = numa_node_id();

@@ -22,10 +22,18 @@
 
 #include <asm/thread_info.h>
 
+#ifdef __SAFE_C__
+#include <linux/fdtable.h>
+#include <linux/fs_struct.h>
+#endif
+
 extern struct files_struct init_files;
 extern struct fs_struct init_fs;
-extern struct fs_struct *userspace_init_fs;
+extern struct fs_struct *__safec_nullable userspace_init_fs;
 extern struct nsproxy init_nsproxy;
+#ifdef __SAFE_C__
+extern void __init safec_init_cred_groups(void);
+#endif
 
 #ifndef CONFIG_VIRT_CPU_ACCOUNTING_NATIVE
 #define INIT_PREV_CPUTIME(x)	.prev_cputime = {			\

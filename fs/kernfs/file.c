@@ -35,10 +35,18 @@ struct kernfs_open_node {
  * kernfs_node is on the list or not can be determined by testing the next
  * pointer for %NULL.
  */
+#ifdef __SAFE_C__
+__unsafe static struct kernfs_node kernfs_notify_eol;
+#define KERNFS_NOTIFY_EOL			(&kernfs_notify_eol)
+
+static DEFINE_SPINLOCK(kernfs_notify_lock);
+__unsafe static struct kernfs_node *kernfs_notify_list = KERNFS_NOTIFY_EOL;
+#else
 #define KERNFS_NOTIFY_EOL			((void *)&kernfs_notify_list)
 
 static DEFINE_SPINLOCK(kernfs_notify_lock);
 static struct kernfs_node *kernfs_notify_list = KERNFS_NOTIFY_EOL;
+#endif
 
 /* Compatibility wrappers - use the common hashed node lock */
 static inline struct mutex *kernfs_open_file_mutex_ptr(struct kernfs_node *kn)
@@ -59,12 +67,14 @@ static inline struct mutex *kernfs_open_file_mutex_lock(struct kernfs_node *kn)
  */
 static struct kernfs_open_node *of_on(struct kernfs_open_file *of)
 {
-	return rcu_dereference_protected(of->kn->attr.open,
-					 !list_empty(&of->list));
+	__unsafe {
+		return rcu_dereference_protected(of->kn->attr.open,
+						 !list_empty(&of->list));
+	}
 }
 
 /* Get active reference to kernfs node for an open file */
-static struct kernfs_open_file *kernfs_get_active_of(struct kernfs_open_file *of)
+static struct kernfs_open_file *__safec_nullable kernfs_get_active_of(struct kernfs_open_file *of)
 {
 	/* Skip if file was already released */
 	if (unlikely(of->released))
@@ -101,13 +111,24 @@ static void kernfs_put_active_of(struct kernfs_open_file *of)
 static struct kernfs_open_node *
 kernfs_deref_open_node_locked(struct kernfs_node *kn)
 {
-	return rcu_dereference_protected(kn->attr.open,
-				lockdep_is_held(kernfs_open_file_mutex_ptr(kn)));
+	__unsafe {
+		return rcu_dereference_protected(kn->attr.open,
+					lockdep_is_held(kernfs_open_file_mutex_ptr(kn)));
+	}
 }
 
 static struct kernfs_open_file *kernfs_of(struct file *file)
 {
+#ifdef __SAFE_C__
+	struct seq_file *__single sf;
+
+	__unsafe {
+		sf = file->private_data;
+		return sf->private;
+	}
+#else
 	return ((struct seq_file *)file->private_data)->private;
+#endif
 }
 
 /*
@@ -118,7 +139,9 @@ static const struct kernfs_ops *kernfs_ops(struct kernfs_node *kn)
 {
 	if (kn->flags & KERNFS_LOCKDEP)
 		lockdep_assert_held(kn);
-	return kn->attr.ops;
+	__unsafe {
+		return kn->attr.ops;
+	}
 }
 
 /*
@@ -145,8 +168,18 @@ static const struct kernfs_ops *kernfs_ops(struct kernfs_node *kn)
  */
 static void kernfs_seq_stop_active(struct seq_file *sf, void *v)
 {
+#ifdef __SAFE_C__
+	struct kernfs_open_file *__single of;
+	const struct kernfs_ops *ops;
+
+	__unsafe {
+		of = sf->private;
+	}
+	ops = kernfs_ops(of->kn);
+#else
 	struct kernfs_open_file *of = sf->private;
 	const struct kernfs_ops *ops = kernfs_ops(of->kn);
+#endif
 
 	if (ops->seq_stop)
 		ops->seq_stop(sf, v);
@@ -155,7 +188,15 @@ static void kernfs_seq_stop_active(struct seq_file *sf, void *v)
 
 static void *kernfs_seq_start(struct seq_file *sf, loff_t *ppos)
 {
+#ifdef __SAFE_C__
+	struct kernfs_open_file *__single of;
+
+	__unsafe {
+		of = sf->private;
+	}
+#else
 	struct kernfs_open_file *of = sf->private;
+#endif
 	const struct kernfs_ops *ops;
 
 	/*
@@ -168,7 +209,7 @@ static void *kernfs_seq_start(struct seq_file *sf, loff_t *ppos)
 
 	ops = kernfs_ops(of->kn);
 	if (ops->seq_start) {
-		void *next = ops->seq_start(sf, ppos);
+		void *__single next = ops->seq_start(sf, ppos);
 		/* see the comment above kernfs_seq_stop_active() */
 		if (next == ERR_PTR(-ENODEV))
 			kernfs_seq_stop_active(sf, next);
@@ -179,11 +220,21 @@ static void *kernfs_seq_start(struct seq_file *sf, loff_t *ppos)
 
 static void *kernfs_seq_next(struct seq_file *sf, void *v, loff_t *ppos)
 {
+#ifdef __SAFE_C__
+	struct kernfs_open_file *__single of;
+	const struct kernfs_ops *ops;
+
+	__unsafe {
+		of = sf->private;
+	}
+	ops = kernfs_ops(of->kn);
+#else
 	struct kernfs_open_file *of = sf->private;
 	const struct kernfs_ops *ops = kernfs_ops(of->kn);
+#endif
 
 	if (ops->seq_next) {
-		void *next = ops->seq_next(sf, v, ppos);
+		void *__single next = ops->seq_next(sf, v, ppos);
 		/* see the comment above kernfs_seq_stop_active() */
 		if (next == ERR_PTR(-ENODEV))
 			kernfs_seq_stop_active(sf, next);
@@ -194,13 +245,23 @@ static void *kernfs_seq_next(struct seq_file *sf, void *v, loff_t *ppos)
 		 * terminate after the initial read.
 		 */
 		++*ppos;
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	}
 }
 
 static void kernfs_seq_stop(struct seq_file *sf, void *v)
 {
+#ifdef __SAFE_C__
+	struct kernfs_open_file *__single of;
+
+	__unsafe {
+		of = sf->private;
+	}
+#else
 	struct kernfs_open_file *of = sf->private;
+#endif
 
 	if (v != ERR_PTR(-ENODEV))
 		kernfs_seq_stop_active(sf, v);
@@ -209,11 +270,21 @@ static void kernfs_seq_stop(struct seq_file *sf, void *v)
 
 static int kernfs_seq_show(struct seq_file *sf, void *v)
 {
+#ifdef __SAFE_C__
+	struct kernfs_open_file *__single of;
+
+	__unsafe {
+		of = sf->private;
+		of->event = atomic_read(&of_on(of)->event);
+		return of->kn->attr.ops->seq_show(sf, v);
+	}
+#else
 	struct kernfs_open_file *of = sf->private;
 
 	of->event = atomic_read(&of_on(of)->event);
 
 	return of->kn->attr.ops->seq_show(sf, v);
+#endif
 }
 
 static const struct seq_operations kernfs_seq_ops = {
@@ -362,8 +433,14 @@ out_free:
 
 static void kernfs_vma_open(struct vm_area_struct *vma)
 {
-	struct file *file = vma->vm_file;
-	struct kernfs_open_file *of = kernfs_of(file);
+	struct file *__safec_nullable file = vma->vm_file;
+	struct kernfs_open_file *of;
+
+	if (unlikely(!file)) {
+		WARN_ON_ONCE(1);
+		return;
+	}
+	of = kernfs_of(file);
 
 	if (!of->vm_ops)
 		return;
@@ -379,9 +456,15 @@ static void kernfs_vma_open(struct vm_area_struct *vma)
 
 static vm_fault_t kernfs_vma_fault(struct vm_fault *vmf)
 {
-	struct file *file = vmf->vma->vm_file;
-	struct kernfs_open_file *of = kernfs_of(file);
+	struct file *__safec_nullable file = vmf->vma->vm_file;
+	struct kernfs_open_file *of;
 	vm_fault_t ret;
+
+	if (unlikely(!file)) {
+		WARN_ON_ONCE(1);
+		return VM_FAULT_SIGBUS;
+	}
+	of = kernfs_of(file);
 
 	if (!of->vm_ops)
 		return VM_FAULT_SIGBUS;
@@ -399,9 +482,15 @@ static vm_fault_t kernfs_vma_fault(struct vm_fault *vmf)
 
 static vm_fault_t kernfs_vma_page_mkwrite(struct vm_fault *vmf)
 {
-	struct file *file = vmf->vma->vm_file;
-	struct kernfs_open_file *of = kernfs_of(file);
+	struct file *__safec_nullable file = vmf->vma->vm_file;
+	struct kernfs_open_file *of;
 	vm_fault_t ret;
+
+	if (unlikely(!file)) {
+		WARN_ON_ONCE(1);
+		return VM_FAULT_SIGBUS;
+	}
+	of = kernfs_of(file);
 
 	if (!of->vm_ops)
 		return VM_FAULT_SIGBUS;
@@ -422,9 +511,15 @@ static vm_fault_t kernfs_vma_page_mkwrite(struct vm_fault *vmf)
 static int kernfs_vma_access(struct vm_area_struct *vma, unsigned long addr,
 			     void *buf, int len, int write)
 {
-	struct file *file = vma->vm_file;
-	struct kernfs_open_file *of = kernfs_of(file);
+	struct file *__safec_nullable file = vma->vm_file;
+	struct kernfs_open_file *of;
 	int ret;
+
+	if (unlikely(!file)) {
+		WARN_ON_ONCE(1);
+		return -EINVAL;
+	}
+	of = kernfs_of(file);
 
 	if (!of->vm_ops)
 		return -EINVAL;
@@ -470,6 +565,10 @@ static int kernfs_fop_mmap(struct file *file, struct vm_area_struct *vma)
 		goto out_unlock;
 
 	ops = kernfs_ops(of->kn);
+	if (!ops->mmap) {
+		rc = -ENODEV;
+		goto out_put;
+	}
 	rc = ops->mmap(of, vma);
 	if (rc)
 		goto out_put;
@@ -497,7 +596,9 @@ static int kernfs_fop_mmap(struct file *file, struct vm_area_struct *vma)
 	if (!of->mmapped) {
 		of->mmapped = true;
 		of_on(of)->nr_mmapped++;
-		of->vm_ops = vma->vm_ops;
+		__unsafe {
+			of->vm_ops = vma->vm_ops;
+		}
 	}
 	vma->vm_ops = &kernfs_vm_ops;
 out_put:
@@ -533,8 +634,20 @@ static int kernfs_get_open_node(struct kernfs_node *kn,
 	 * node and can allocate before taking a mutex shared by every node
 	 * hashing to it.
 	 */
+#ifdef __SAFE_C__
+	{
+		bool has_open;
+
+		__unsafe {
+			has_open = !!rcu_access_pointer(kn->attr.open);
+		}
+		if (!has_open)
+			new_on = kzalloc_obj(*new_on);
+	}
+#else
 	if (!rcu_access_pointer(kn->attr.open))
 		new_on = kzalloc_obj(*new_on);
+#endif
 
 	mutex = kernfs_open_file_mutex_lock(kn);
 	on = kernfs_deref_open_node_locked(kn);
@@ -554,7 +667,9 @@ static int kernfs_get_open_node(struct kernfs_node *kn,
 		atomic_set(&on->event, 1);
 		init_waitqueue_head(&on->poll);
 		INIT_LIST_HEAD(&on->files);
-		rcu_assign_pointer(kn->attr.open, on);
+		__unsafe {
+			rcu_assign_pointer(kn->attr.open, on);
+		}
 	}
 
 	list_add_tail(&of->list, &on->files);
@@ -562,7 +677,8 @@ static int kernfs_get_open_node(struct kernfs_node *kn,
 		on->nr_to_release++;
 
 	mutex_unlock(mutex);
-	kfree(new_on);
+	if (new_on)
+		kfree(new_on);
 	return 0;
 }
 
@@ -607,8 +723,10 @@ static void kernfs_unlink_open_file(struct kernfs_node *kn,
 	}
 
 	if (list_empty(&on->files)) {
-		rcu_assign_pointer(kn->attr.open, NULL);
-		kfree_rcu(on, rcu_head);
+		__unsafe {
+			rcu_assign_pointer(kn->attr.open, NULL);
+			kfree_rcu(on, rcu_head);
+		}
 	}
 
 	mutex_unlock(mutex);
@@ -616,8 +734,18 @@ static void kernfs_unlink_open_file(struct kernfs_node *kn,
 
 static int kernfs_fop_open(struct inode *inode, struct file *file)
 {
+#ifdef __SAFE_C__
+	struct kernfs_node *__single kn;
+	struct kernfs_root *root;
+
+	__unsafe {
+		kn = inode->i_private;
+	}
+	root = kernfs_root(kn);
+#else
 	struct kernfs_node *kn = inode->i_private;
 	struct kernfs_root *root = kernfs_root(kn);
+#endif
 	const struct kernfs_ops *ops;
 	struct kernfs_open_file *of;
 	bool has_read, has_write, has_mmap;
@@ -669,12 +797,14 @@ static int kernfs_fop_open(struct inode *inode, struct file *file)
 	 * All three cases look the same.  They're supposed to
 	 * look that way and give @of->mutex different static lockdep keys.
 	 */
-	if (has_mmap)
-		mutex_init(&of->mutex);
-	else if (file->f_mode & FMODE_WRITE)
-		mutex_init(&of->mutex);
-	else
-		mutex_init(&of->mutex);
+	__unsafe {
+		if (has_mmap)
+			mutex_init(&of->mutex);
+		else if (file->f_mode & FMODE_WRITE)
+			mutex_init(&of->mutex);
+		else
+			mutex_init(&of->mutex);
+	}
 
 	of->kn = kn;
 	of->file = file;
@@ -699,7 +829,9 @@ static int kernfs_fop_open(struct inode *inode, struct file *file)
 		error = -ENOMEM;
 		if (!of->prealloc_buf)
 			goto err_free;
-		mutex_init(&of->prealloc_mutex);
+		__unsafe {
+			mutex_init(&of->prealloc_mutex);
+		}
 	}
 
 	/*
@@ -709,13 +841,18 @@ static int kernfs_fop_open(struct inode *inode, struct file *file)
 	 */
 	if (ops->seq_show)
 		error = seq_open(file, &kernfs_seq_ops);
-	else
-		error = seq_open(file, NULL);
+	else {
+		__unsafe {
+			error = seq_open(file, NULL);
+		}
+	}
 	if (error)
 		goto err_free;
 
-	of->seq_file = file->private_data;
-	of->seq_file->private = of;
+	__unsafe {
+		of->seq_file = file->private_data;
+		of->seq_file->private = of;
+	}
 
 	/* seq_file clears PWRITE unconditionally, restore it if WRITE */
 	if (file->f_mode & FMODE_WRITE)
@@ -768,7 +905,9 @@ static void kernfs_release_file(struct kernfs_node *kn,
 		 * need to be able to release files which are deactivated
 		 * and being drained.  Don't use kernfs_ops().
 		 */
-		kn->attr.ops->release(of);
+		__unsafe {
+			kn->attr.ops->release(of);
+		}
 		of->released = true;
 		of_on(of)->nr_to_release--;
 	}
@@ -776,8 +915,17 @@ static void kernfs_release_file(struct kernfs_node *kn,
 
 static int kernfs_fop_release(struct inode *inode, struct file *filp)
 {
+#ifdef __SAFE_C__
+	struct kernfs_node *__single kn;
+	struct kernfs_open_file *of = kernfs_of(filp);
+
+	__unsafe {
+		kn = inode->i_private;
+	}
+#else
 	struct kernfs_node *kn = inode->i_private;
 	struct kernfs_open_file *of = kernfs_of(filp);
+#endif
 
 	if (kn->flags & KERNFS_HAS_RELEASE) {
 		struct mutex *mutex;
@@ -808,7 +956,9 @@ bool kernfs_should_drain_open_files(struct kernfs_node *kn)
 	 */
 
 	rcu_read_lock();
-	on = rcu_dereference(kn->attr.open);
+	__unsafe {
+		on = rcu_dereference(kn->attr.open);
+	}
 	ret = on && (on->nr_mmapped || on->nr_to_release);
 	rcu_read_unlock();
 
@@ -874,16 +1024,29 @@ __poll_t kernfs_generic_poll(struct kernfs_open_file *of, poll_table *wait)
 static __poll_t kernfs_fop_poll(struct file *filp, poll_table *wait)
 {
 	struct kernfs_open_file *of = kernfs_of(filp);
-	struct kernfs_node *kn = kernfs_dentry_node(filp->f_path.dentry);
+	struct dentry *__safec_nullable dentry = filp->f_path.dentry;
+	struct kernfs_node *kn;
 	__poll_t ret;
+
+	if (!dentry)
+		return DEFAULT_POLLMASK|EPOLLERR|EPOLLPRI;
+
+	kn = kernfs_dentry_node(dentry);
 
 	if (!kernfs_get_active_of(of))
 		return DEFAULT_POLLMASK|EPOLLERR|EPOLLPRI;
 
-	if (kn->attr.ops->poll)
-		ret = kn->attr.ops->poll(of, wait);
-	else
-		ret = kernfs_generic_poll(of, wait);
+	if (!kn) {
+		kernfs_put_active_of(of);
+		return DEFAULT_POLLMASK|EPOLLERR|EPOLLPRI;
+	}
+
+	__unsafe {
+		if (kn->attr.ops->poll)
+			ret = kn->attr.ops->poll(of, wait);
+		else
+			ret = kernfs_generic_poll(of, wait);
+	}
 
 	kernfs_put_active_of(of);
 	return ret;
@@ -932,8 +1095,10 @@ repeat:
 		spin_unlock_irq(&kernfs_notify_lock);
 		return;
 	}
-	kernfs_notify_list = kn->attr.notify_next;
-	kn->attr.notify_next = NULL;
+	__unsafe {
+		kernfs_notify_list = kn->attr.notify_next;
+		kn->attr.notify_next = NULL;
+	}
 	spin_unlock_irq(&kernfs_notify_lock);
 
 	root = kernfs_root(kn);
@@ -998,7 +1163,7 @@ repeat:
  */
 void kernfs_notify(struct kernfs_node *kn)
 {
-	static DECLARE_WORK(kernfs_notify_work, kernfs_notify_workfn);
+	__unsafe static DECLARE_WORK(kernfs_notify_work, kernfs_notify_workfn);
 	unsigned long flags;
 	struct kernfs_open_node *on;
 
@@ -1007,20 +1172,26 @@ void kernfs_notify(struct kernfs_node *kn)
 
 	/* kick poll immediately */
 	rcu_read_lock();
-	on = rcu_dereference(kn->attr.open);
+	__unsafe {
+		on = rcu_dereference(kn->attr.open);
+	}
 	if (on) {
 		atomic_inc(&on->event);
-		wake_up_interruptible(&on->poll);
+		__unsafe {
+			wake_up_interruptible(&on->poll);
+		}
 	}
 	rcu_read_unlock();
 
 	/* schedule work to kick fsnotify */
 	spin_lock_irqsave(&kernfs_notify_lock, flags);
-	if (!kn->attr.notify_next) {
-		kernfs_get(kn);
-		kn->attr.notify_next = kernfs_notify_list;
-		kernfs_notify_list = kn;
-		schedule_work(&kernfs_notify_work);
+	__unsafe {
+		if (!kn->attr.notify_next) {
+			kernfs_get(kn);
+			kn->attr.notify_next = kernfs_notify_list;
+			kernfs_notify_list = kn;
+			schedule_work(&kernfs_notify_work);
+		}
 	}
 	spin_unlock_irqrestore(&kernfs_notify_lock, flags);
 }
@@ -1070,11 +1241,17 @@ struct kernfs_node *__kernfs_create_file(struct kernfs_node *parent,
 
 	kn = kernfs_new_node(parent, name, (mode & S_IALLUGO) | S_IFREG,
 			     uid, gid, flags);
-	if (!kn)
-		return ERR_PTR(-ENOMEM);
+	if (!kn) {
+		__unsafe {
+			return __unsafe_forge_single(struct kernfs_node *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
 
-	kn->attr.ops = ops;
-	kn->attr.size = size;
+	__unsafe {
+		kn->attr.ops = ops;
+		kn->attr.size = size;
+	}
 	kn->ns = ns;
 	kn->priv = priv;
 
@@ -1100,7 +1277,10 @@ struct kernfs_node *__kernfs_create_file(struct kernfs_node *parent,
 	rc = kernfs_add_one(kn);
 	if (rc) {
 		kernfs_put(kn);
-		return ERR_PTR(rc);
+		__unsafe {
+			return __unsafe_forge_single(struct kernfs_node *,
+						     ERR_PTR(rc));
+		}
 	}
 	return kn;
 }

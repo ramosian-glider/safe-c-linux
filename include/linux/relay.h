@@ -208,7 +208,16 @@ static inline void relay_write(struct rchan *chan,
 	buf = *this_cpu_ptr(chan->buf);
 	if (unlikely(buf->offset + length > chan->subbuf_size))
 		length = relay_switch_subbuf(buf, length);
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *,
+			(u8 *__unsafe_indexable)buf->data + buf->offset, length),
+		       __unsafe_forge_bidi_indexable(const void *, data, length),
+		       length);
+	}
+#else
 	memcpy(buf->data + buf->offset, data, length);
+#endif
 	buf->offset += length;
 	local_irq_restore(flags);
 }
@@ -234,7 +243,16 @@ static inline void __relay_write(struct rchan *chan,
 	buf = *get_cpu_ptr(chan->buf);
 	if (unlikely(buf->offset + length > buf->chan->subbuf_size))
 		length = relay_switch_subbuf(buf, length);
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *,
+			(u8 *__unsafe_indexable)buf->data + buf->offset, length),
+		       __unsafe_forge_bidi_indexable(const void *, data, length),
+		       length);
+	}
+#else
 	memcpy(buf->data + buf->offset, data, length);
+#endif
 	buf->offset += length;
 	put_cpu_ptr(chan->buf);
 }
@@ -250,9 +268,9 @@ static inline void __relay_write(struct rchan *chan,
  *	Does not protect the buffer at all - caller must provide
  *	appropriate synchronization.
  */
-static inline void *relay_reserve(struct rchan *chan, size_t length)
+static inline void *__safec_nullable relay_reserve(struct rchan *chan, size_t length)
 {
-	void *reserved = NULL;
+	void *__safec_nullable reserved = NULL;
 	struct rchan_buf *buf = *get_cpu_ptr(chan->buf);
 
 	if (unlikely(buf->offset + length > buf->chan->subbuf_size)) {
@@ -260,7 +278,14 @@ static inline void *relay_reserve(struct rchan *chan, size_t length)
 		if (!length)
 			goto end;
 	}
+#ifdef __SAFE_C__
+	__unsafe {
+		reserved = __unsafe_forge_bidi_indexable(void *__safec_nullable,
+			(u8 *__unsafe_indexable)buf->data + buf->offset, length);
+	}
+#else
 	reserved = buf->data + buf->offset;
+#endif
 	buf->offset += length;
 
 end:

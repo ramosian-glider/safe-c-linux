@@ -26,7 +26,7 @@ struct gpio_desc;
 struct gpio_descs {
 	struct gpio_array *info;
 	unsigned int ndescs;
-	struct gpio_desc *desc[];
+	struct gpio_desc *desc[] __safec_counted_by(ndescs);
 };
 
 #define GPIOD_FLAGS_BIT_DIR_SET		BIT(0)
@@ -146,7 +146,7 @@ int gpiod_get_array_value_cansleep(unsigned int array_size,
 				   unsigned long *value_bitmap);
 int gpiod_set_value_cansleep(struct gpio_desc *desc, int value);
 int gpiod_set_array_value_cansleep(unsigned int array_size,
-				   struct gpio_desc **desc_array,
+				   struct gpio_desc **__safec_counted_by(array_size) desc_array,
 				   struct gpio_array *array_info,
 				   unsigned long *value_bitmap);
 int gpiod_get_raw_value_cansleep(const struct gpio_desc *desc);
@@ -205,7 +205,7 @@ static inline struct gpio_desc *__must_check gpiod_get(struct device *dev,
 						       const char *con_id,
 						       enum gpiod_flags flags)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 static inline struct gpio_desc *__must_check
 gpiod_get_index(struct device *dev,
@@ -213,17 +213,17 @@ gpiod_get_index(struct device *dev,
 		unsigned int idx,
 		enum gpiod_flags flags)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 
-static inline struct gpio_desc *__must_check
+static inline struct gpio_desc *__safec_nullable __must_check
 gpiod_get_optional(struct device *dev, const char *con_id,
 		   enum gpiod_flags flags)
 {
 	return NULL;
 }
 
-static inline struct gpio_desc *__must_check
+static inline struct gpio_desc *__safec_nullable __must_check
 gpiod_get_index_optional(struct device *dev, const char *con_id,
 			 unsigned int index, enum gpiod_flags flags)
 {
@@ -234,10 +234,10 @@ static inline struct gpio_descs *__must_check
 gpiod_get_array(struct device *dev, const char *con_id,
 		enum gpiod_flags flags)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 
-static inline struct gpio_descs *__must_check
+static inline struct gpio_descs *__safec_nullable __must_check
 gpiod_get_array_optional(struct device *dev, const char *con_id,
 			 enum gpiod_flags flags)
 {
@@ -274,7 +274,7 @@ devm_gpiod_get(struct device *dev,
 		 const char *con_id,
 		 enum gpiod_flags flags)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 static inline
 struct gpio_desc *__must_check
@@ -283,17 +283,17 @@ devm_gpiod_get_index(struct device *dev,
 		       unsigned int idx,
 		       enum gpiod_flags flags)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 
-static inline struct gpio_desc *__must_check
+static inline struct gpio_desc *__safec_nullable __must_check
 devm_gpiod_get_optional(struct device *dev, const char *con_id,
 			  enum gpiod_flags flags)
 {
 	return NULL;
 }
 
-static inline struct gpio_desc *__must_check
+static inline struct gpio_desc *__safec_nullable __must_check
 devm_gpiod_get_index_optional(struct device *dev, const char *con_id,
 				unsigned int index, enum gpiod_flags flags)
 {
@@ -304,10 +304,10 @@ static inline struct gpio_descs *__must_check
 devm_gpiod_get_array(struct device *dev, const char *con_id,
 		     enum gpiod_flags flags)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 
-static inline struct gpio_descs *__must_check
+static inline struct gpio_descs *__safec_nullable __must_check
 devm_gpiod_get_array_optional(struct device *dev, const char *con_id,
 			      enum gpiod_flags flags)
 {
@@ -443,7 +443,7 @@ static inline int gpiod_set_value_cansleep(struct gpio_desc *desc, int value)
 	return 0;
 }
 static inline int gpiod_set_array_value_cansleep(unsigned int array_size,
-					    struct gpio_desc **desc_array,
+					    struct gpio_desc **__safec_counted_by(array_size) desc_array,
 					    struct gpio_array *array_info,
 					    unsigned long *value_bitmap)
 {
@@ -538,7 +538,7 @@ static inline bool gpiod_is_shared(const struct gpio_desc *desc)
 	return false;
 }
 
-static inline struct gpio_desc *gpio_to_desc(unsigned gpio)
+static inline struct gpio_desc *__safec_nullable gpio_to_desc(unsigned gpio)
 {
 	return NULL;
 }
@@ -556,7 +556,7 @@ struct gpio_desc *fwnode_gpiod_get_index(struct fwnode_handle *fwnode,
 					 enum gpiod_flags flags,
 					 const char *label)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 
 static inline
@@ -566,7 +566,7 @@ struct gpio_desc *devm_fwnode_gpiod_get_index(struct device *dev,
 					      enum gpiod_flags flags,
 					      const char *label)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 
 static inline bool
@@ -643,13 +643,13 @@ struct gpio_desc *devm_fwnode_gpiod_get(struct device *dev,
  * another IS_ERR() code if an error occurred while trying to acquire the GPIO.
  */
 static inline
-struct gpio_desc *devm_fwnode_gpiod_get_optional(struct device *dev,
+struct gpio_desc *__safec_nullable devm_fwnode_gpiod_get_optional(struct device *dev,
 						 struct fwnode_handle *fwnode,
 						 const char *con_id,
 						 enum gpiod_flags flags,
 						 const char *label)
 {
-	struct gpio_desc *desc;
+	struct gpio_desc *__safec_nullable desc;
 
 	desc = devm_fwnode_gpiod_get_index(dev, fwnode, con_id, 0,
 					   flags, label);

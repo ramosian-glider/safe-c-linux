@@ -51,7 +51,7 @@ static struct rb_root_cached memtype_rbroot = RB_ROOT_CACHED;
 
 static int memtype_check_conflict(u64 start, u64 end,
 				  enum page_cache_mode reqtype,
-				  enum page_cache_mode *newtype)
+				  enum page_cache_mode *__safec_nullable newtype)
 {
 	struct memtype *entry_match;
 	enum page_cache_mode found_type = reqtype;
@@ -87,7 +87,8 @@ failure:
 	return -EBUSY;
 }
 
-int memtype_check_insert(struct memtype *entry_new, enum page_cache_mode *ret_type)
+int memtype_check_insert(struct memtype *entry_new,
+			 enum page_cache_mode *__safec_nullable ret_type)
 {
 	int err = 0;
 

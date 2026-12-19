@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM exceptions
 
 #if !defined(_TRACE_PAGE_FAULT_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_PAGE_FAULT_H
 #define _TRACE_PAGE_FAULT_H
+#endif
 
 #include <linux/tracepoint.h>
 

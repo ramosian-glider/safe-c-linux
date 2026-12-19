@@ -52,7 +52,7 @@ static void task_update_io_bitmap(void)
 
 void io_bitmap_exit(struct task_struct *tsk)
 {
-	struct io_bitmap *iobm = tsk->thread.io_bitmap;
+	struct io_bitmap *__safec_nullable iobm = tsk->thread.io_bitmap;
 
 	tsk->thread.io_bitmap = NULL;
 	/*
@@ -72,7 +72,7 @@ long ksys_ioperm(unsigned long from, unsigned long num, int turn_on)
 {
 	struct thread_struct *t = &current->thread;
 	unsigned int i, max_long;
-	struct io_bitmap *iobm;
+	struct io_bitmap *__safec_nullable iobm;
 
 	if ((from + num <= from) || (from + num > IO_BITMAP_BITS))
 		return -EINVAL;

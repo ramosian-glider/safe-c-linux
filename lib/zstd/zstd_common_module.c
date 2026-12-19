@@ -15,6 +15,14 @@
 #include "common/fse.h"
 #include "common/zstd_internal.h"
 
+#ifdef __SAFE_C__
+#undef MODULE_INFO
+#define MODULE_INFO(tag, info)					  \
+	static const char __UNIQUE_ID(modinfo)[]		  \
+		__used __section(".modinfo") __aligned(1)	  \
+		= __MODULE_INFO_PREFIX __stringify(tag) "=" info
+#endif
+
 // Export symbols shared by compress and decompress into a common module
 
 #undef ZSTD_isError   /* defined within zstd_internal.h */

@@ -19,13 +19,13 @@
  */
 struct vma_prepare {
 	struct vm_area_struct *vma;
-	struct vm_area_struct *adj_next;
-	struct file *file;
-	struct address_space *mapping;
-	struct anon_vma *anon_vma;
-	struct vm_area_struct *insert;
-	struct vm_area_struct *remove;
-	struct vm_area_struct *remove2;
+	struct vm_area_struct *__safec_nullable adj_next;
+	struct file *__safec_nullable file;
+	struct address_space *__safec_nullable mapping;
+	struct anon_vma *__safec_nullable anon_vma;
+	struct vm_area_struct *__safec_nullable insert;
+	struct vm_area_struct *__safec_nullable remove;
+	struct vm_area_struct *__safec_nullable remove2;
 
 	bool skip_vma_uprobe :1;
 	bool file_pgoff_unchanged :1;
@@ -42,10 +42,10 @@ struct unlink_vma_file_batch {
  */
 struct vma_munmap_struct {
 	struct vma_iterator *vmi;
-	struct vm_area_struct *vma;     /* The first vma to munmap */
-	struct vm_area_struct *prev;    /* vma before the munmap area */
-	struct vm_area_struct *next;    /* vma after the munmap area */
-	struct list_head *uf;           /* Userfaultfd list_head */
+	struct vm_area_struct *__safec_nullable vma;     /* The first vma to munmap */
+	struct vm_area_struct *__safec_nullable prev;    /* vma before the munmap area */
+	struct vm_area_struct *__safec_nullable next;    /* vma after the munmap area */
+	struct list_head *__safec_nullable uf;           /* Userfaultfd list_head */
 	unsigned long start;            /* Aligned start addr (inclusive) */
 	unsigned long end;              /* Aligned end addr (exclusive) */
 	unsigned long unmap_start;      /* Unmap PTE start */
@@ -90,11 +90,11 @@ struct vma_merge_struct {
 	 *
 	 * next may be assigned by the caller.
 	 */
-	struct vm_area_struct *prev;
-	struct vm_area_struct *middle;
-	struct vm_area_struct *next;
+	struct vm_area_struct *__safec_nullable prev;
+	struct vm_area_struct *__safec_nullable middle;
+	struct vm_area_struct *__safec_nullable next;
 	/* This is the VMA we ultimately target to become the merged VMA. */
-	struct vm_area_struct *target;
+	struct vm_area_struct *__safec_nullable target;
 	/*
 	 * Initially, the start, end, pgoff fields are provided by the caller
 	 * and describe the proposed new VMA range, whether modifying an
@@ -113,15 +113,15 @@ struct vma_merge_struct {
 		vm_flags_t vm_flags;
 		vma_flags_t vma_flags;
 	};
-	struct file *file;
-	struct anon_vma *anon_vma;
-	struct mempolicy *policy;
+	struct file *__safec_nullable file;
+	struct anon_vma *__safec_nullable anon_vma;
+	struct mempolicy *__safec_nullable policy;
 	struct vm_userfaultfd_ctx uffd_ctx;
-	struct anon_vma_name *anon_name;
+	struct anon_vma_name *__safec_nullable anon_name;
 	enum vma_merge_state state;
 
 	/* If copied from (i.e. mremap()'d) the VMA from which we are copying. */
-	struct vm_area_struct *copied_from;
+	struct vm_area_struct *__safec_nullable copied_from;
 
 	/* Flags which callers can use to modify merge behaviour: */
 
@@ -222,15 +222,14 @@ static inline void unmap_pgtable_init(struct unmap_desc *unmap,
 	struct unmap_desc name = {                                             \
 		.mas = &(_vmi)->mas,                                           \
 		.first = _vma,                                                 \
-		.pg_start = _prev ? ((struct vm_area_struct *)_prev)->vm_end : \
-			FIRST_USER_ADDRESS,                                    \
-		.pg_end = _next ? ((struct vm_area_struct *)_next)->vm_start : \
-			USER_PGTABLES_CEILING,                                 \
+		.pg_start = ({ struct vm_area_struct *__safec_nullable __p = (_prev); \
+			__p ? __p->vm_end : FIRST_USER_ADDRESS; }),            \
+		.pg_end = ({ struct vm_area_struct *__safec_nullable __n = (_next); \
+			__n ? __n->vm_start : USER_PGTABLES_CEILING; }),       \
 		.vma_start = _vma_start,                                       \
 		.vma_end = _vma_end,                                           \
-		.tree_end = _next ?                                            \
-			((struct vm_area_struct *)_next)->vm_start :           \
-			USER_PGTABLES_CEILING,                                 \
+		.tree_end = ({ struct vm_area_struct *__safec_nullable __n = (_next); \
+			__n ? __n->vm_start : USER_PGTABLES_CEILING; }),       \
 		.tree_reset = _vma->vm_end,                                    \
 		.mm_wr_locked = true,                                          \
 	}
@@ -399,7 +398,16 @@ static inline int vma_iter_store_gfp(struct vma_iterator *vmi,
 		vma_iter_invalidate(vmi);
 
 	__mas_set_range(&vmi->mas, vma->vm_start, vma->vm_end - 1);
+#ifdef __SAFE_C__
+	{
+		void *__single __vma;
+
+		__unsafe { __vma = vma; }
+		mas_store_gfp(&vmi->mas, __vma, gfp);
+	}
+#else
 	mas_store_gfp(&vmi->mas, vma, gfp);
+#endif
 	if (unlikely(mas_is_err(&vmi->mas)))
 		return -ENOMEM;
 
@@ -424,7 +432,8 @@ static inline void compat_set_vma_from_desc(struct vm_area_struct *vma,
 	/* Mutable fields. Populated with initial state. */
 	vma_set_pgoff(vma, desc->pgoff);
 	if (desc->vm_file != vma->vm_file) {
-		fput(vma->vm_file);
+		if (vma->vm_file)
+			fput(vma->vm_file);
 		vma->vm_file = desc->vm_file;
 	}
 	vma->flags = desc->vma_flags;
@@ -471,7 +480,7 @@ void unmap_region(struct unmap_desc *unmap);
  * flags altered to *@vma_flags.
  */
 __must_check struct vm_area_struct *vma_modify_flags(struct vma_iterator *vmi,
-		struct vm_area_struct *prev, struct vm_area_struct *vma,
+		struct vm_area_struct *__safec_nullable prev, struct vm_area_struct *vma,
 		unsigned long start, unsigned long end, vma_flags_t *vma_flags_ptr);
 
 /**
@@ -494,9 +503,9 @@ __must_check struct vm_area_struct *vma_modify_flags(struct vma_iterator *vmi,
  * anonymous VMA name changed to @new_name.
  */
 __must_check struct vm_area_struct *vma_modify_name(struct vma_iterator *vmi,
-		struct vm_area_struct *prev, struct vm_area_struct *vma,
+		struct vm_area_struct *__safec_nullable prev, struct vm_area_struct *vma,
 		unsigned long start, unsigned long end,
-		struct anon_vma_name *new_name);
+		struct anon_vma_name *__safec_nullable new_name);
 
 /**
  * vma_modify_policy() - Perform any necessary split/merge in preparation for
@@ -518,9 +527,9 @@ __must_check struct vm_area_struct *vma_modify_name(struct vma_iterator *vmi,
  * NUMA policy changed to @new_pol.
  */
 __must_check struct vm_area_struct *vma_modify_policy(struct vma_iterator *vmi,
-		   struct vm_area_struct *prev, struct vm_area_struct *vma,
+		   struct vm_area_struct *__safec_nullable prev, struct vm_area_struct *vma,
 		   unsigned long start, unsigned long end,
-		   struct mempolicy *new_pol);
+		   struct mempolicy *__safec_nullable new_pol);
 
 /**
  * vma_modify_flags_uffd() - Perform any necessary split/merge in preparation for
@@ -545,13 +554,13 @@ __must_check struct vm_area_struct *vma_modify_policy(struct vma_iterator *vmi,
  * flags changed to @vma_flags and its userfaultfd context changed to @new_ctx.
  */
 __must_check struct vm_area_struct *vma_modify_flags_uffd(struct vma_iterator *vmi,
-		struct vm_area_struct *prev, struct vm_area_struct *vma,
+		struct vm_area_struct *__safec_nullable prev, struct vm_area_struct *vma,
 		unsigned long start, unsigned long end, const vma_flags_t *vma_flags,
 		struct vm_userfaultfd_ctx new_ctx, bool give_up_on_oom);
 
-__must_check struct vm_area_struct *vma_merge_new_range(struct vma_merge_struct *vmg);
+__must_check struct vm_area_struct *__safec_nullable vma_merge_new_range(struct vma_merge_struct *vmg);
 
-__must_check struct vm_area_struct *vma_merge_extend(struct vma_iterator *vmi,
+__must_check struct vm_area_struct *__safec_nullable vma_merge_extend(struct vma_iterator *vmi,
 		  struct vm_area_struct *vma, unsigned long delta);
 
 void unlink_file_vma_batch_init(struct unlink_vma_file_batch *vb);
@@ -561,11 +570,11 @@ void unlink_file_vma_batch_final(struct unlink_vma_file_batch *vb);
 void unlink_file_vma_batch_add(struct unlink_vma_file_batch *vb,
 			       struct vm_area_struct *vma);
 
-struct vm_area_struct *copy_vma(struct vm_area_struct **vmap,
+struct vm_area_struct *__safec_nullable copy_vma(struct vm_area_struct **vmap,
 	unsigned long addr, unsigned long len, pgoff_t pgoff,
 	pgoff_t anon_pgoff, bool *need_rmap_locks, bool keep_source);
 
-struct anon_vma *find_mergeable_anon_vma(struct vm_area_struct *vma);
+struct anon_vma *__safec_nullable find_mergeable_anon_vma(struct vm_area_struct *vma);
 
 bool vma_needs_dirty_tracking(struct vm_area_struct *vma);
 bool vma_wants_writenotify(struct vm_area_struct *vma, pgprot_t vm_page_prot);
@@ -575,9 +584,9 @@ void mm_drop_all_locks(struct mm_struct *mm);
 
 unsigned long mmap_region(struct file *file, unsigned long addr,
 		unsigned long len, vma_flags_t vma_flags, unsigned long pgoff,
-		struct list_head *uf);
+		struct list_head *__safec_nullable uf);
 
-int do_brk_flags(struct vma_iterator *vmi, struct vm_area_struct *brkvma,
+int do_brk_flags(struct vma_iterator *vmi, struct vm_area_struct *__safec_nullable brkvma,
 		 unsigned long addr, unsigned long request,
 		 vma_flags_t vma_flags);
 
@@ -611,11 +620,22 @@ static inline pgprot_t vma_pgprot_modify(pgprot_t oldprot, vma_flags_t vma_flags
 }
 #endif
 
+#ifdef __SAFE_C__
+static inline struct vm_area_struct *__safec_nullable vma_prev_limit(struct vma_iterator *vmi,
+						    unsigned long min)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+
+	__unsafe { __ret = (struct vm_area_struct *)mas_prev(&vmi->mas, min); }
+	return __ret;
+}
+#else
 static inline struct vm_area_struct *vma_prev_limit(struct vma_iterator *vmi,
 						    unsigned long min)
 {
 	return mas_prev(&vmi->mas, min);
 }
+#endif
 
 /*
  * These three helpers classifies VMAs for virtual memory accounting.
@@ -665,6 +685,25 @@ static inline void vma_iter_reset(struct vma_iterator *vmi)
 	mas_reset(&vmi->mas);
 }
 
+#ifdef __SAFE_C__
+static inline
+struct vm_area_struct *__safec_nullable vma_iter_prev_range_limit(struct vma_iterator *vmi, unsigned long min)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+
+	__unsafe { __ret = (struct vm_area_struct *)mas_prev_range(&vmi->mas, min); }
+	return __ret;
+}
+
+static inline
+struct vm_area_struct *__safec_nullable vma_iter_next_range_limit(struct vma_iterator *vmi, unsigned long max)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+
+	__unsafe { __ret = (struct vm_area_struct *)mas_next_range(&vmi->mas, max); }
+	return __ret;
+}
+#else
 static inline
 struct vm_area_struct *vma_iter_prev_range_limit(struct vma_iterator *vmi, unsigned long min)
 {
@@ -676,6 +715,7 @@ struct vm_area_struct *vma_iter_next_range_limit(struct vma_iterator *vmi, unsig
 {
 	return mas_next_range(&vmi->mas, max);
 }
+#endif
 
 static inline int vma_iter_area_lowest(struct vma_iterator *vmi, unsigned long min,
 				       unsigned long max, unsigned long size)
@@ -693,20 +733,37 @@ static inline int vma_iter_area_highest(struct vma_iterator *vmi, unsigned long 
  * VMA Iterator functions shared between nommu and mmap
  */
 static inline int vma_iter_prealloc(struct vma_iterator *vmi,
-		struct vm_area_struct *vma)
+		struct vm_area_struct *__safec_nullable vma)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable __vma;
+
+	__unsafe { __vma = vma; }
+	return mas_preallocate(&vmi->mas, __vma, GFP_KERNEL);
+#else
 	return mas_preallocate(&vmi->mas, vma, GFP_KERNEL);
+#endif
 }
 
 static inline void vma_iter_clear(struct vma_iterator *vmi)
 {
-	mas_store_prealloc(&vmi->mas, NULL);
+	__unsafe { mas_store_prealloc(&vmi->mas, NULL); }
 }
 
+#ifdef __SAFE_C__
+static inline struct vm_area_struct *__safec_nullable vma_iter_load(struct vma_iterator *vmi)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+
+	__unsafe { __ret = (struct vm_area_struct *)mas_walk(&vmi->mas); }
+	return __ret;
+}
+#else
 static inline struct vm_area_struct *vma_iter_load(struct vma_iterator *vmi)
 {
 	return mas_walk(&vmi->mas);
 }
+#endif
 
 /* Store a VMA with preallocated memory */
 static inline void vma_iter_store_overwrite(struct vma_iterator *vmi,
@@ -734,7 +791,16 @@ static inline void vma_iter_store_overwrite(struct vma_iterator *vmi,
 		vma_iter_invalidate(vmi);
 
 	__mas_set_range(&vmi->mas, vma->vm_start, vma->vm_end - 1);
+#ifdef __SAFE_C__
+	{
+		void *__single __vma;
+
+		__unsafe { __vma = vma; }
+		mas_store_prealloc(&vmi->mas, __vma);
+	}
+#else
 	mas_store_prealloc(&vmi->mas, vma);
+#endif
 }
 
 static inline void vma_iter_store_new(struct vma_iterator *vmi,
@@ -754,6 +820,44 @@ static inline unsigned long vma_iter_end(struct vma_iterator *vmi)
 	return vmi->mas.last + 1;
 }
 
+#ifdef __SAFE_C__
+static inline
+struct vm_area_struct *__safec_nullable vma_iter_prev_range(struct vma_iterator *vmi)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+
+	__unsafe { __ret = (struct vm_area_struct *)mas_prev_range(&vmi->mas, 0); }
+	return __ret;
+}
+
+/*
+ * Retrieve the next VMA and rewind the iterator to end of the previous VMA, or
+ * if no previous VMA, to index 0.
+ */
+static inline
+struct vm_area_struct *__safec_nullable vma_iter_next_rewind(struct vma_iterator *vmi,
+		struct vm_area_struct *__safec_nullable *__safec_nullable pprev)
+{
+	struct vm_area_struct *__safec_nullable next = vma_next(vmi);
+	struct vm_area_struct *__safec_nullable prev = vma_prev(vmi);
+
+	/*
+	 * Consider the case where no previous VMA exists. We advance to the
+	 * next VMA, skipping any gap, then rewind to the start of the range.
+	 *
+	 * If we were to unconditionally advance to the next range we'd wind up
+	 * at the next VMA again, so we check to ensure there is a previous VMA
+	 * to skip over.
+	 */
+	if (prev)
+		vma_iter_next_range(vmi);
+
+	if (pprev)
+		*pprev = prev;
+
+	return next;
+}
+#else
 static inline
 struct vm_area_struct *vma_iter_prev_range(struct vma_iterator *vmi)
 {
@@ -787,6 +891,7 @@ struct vm_area_struct *vma_iter_next_rewind(struct vma_iterator *vmi,
 
 	return next;
 }
+#endif
 
 #ifdef CONFIG_64BIT
 static inline bool vma_is_sealed(struct vm_area_struct *vma)
@@ -859,8 +964,10 @@ int relocate_vma_down(struct vm_area_struct *vma, unsigned long shift);
 static inline bool map_deny_write_exec(const vma_flags_t *old,
 				       const vma_flags_t *new)
 {
+	struct mm_struct *mm = current->mm;
+
 	/* If MDWE is disabled, we have nothing to deny. */
-	if (!mm_flags_test(MMF_HAS_MDWE, current->mm))
+	if (!mm || !mm_flags_test(MMF_HAS_MDWE, mm))
 		return false;
 
 	/* If the new VMA is not executable, we have nothing to deny. */

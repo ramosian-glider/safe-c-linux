@@ -21,9 +21,15 @@
 #include <asm/page.h>
 #include "internal.h"
 
-void __attribute__((weak)) arch_report_meminfo(struct seq_file *m)
+#if !defined(__SAFE_C__) || (!defined(CONFIG_X86) && !defined(CONFIG_PARISC) && !defined(CONFIG_PPC) && !defined(CONFIG_S390))
+void
+#ifndef __SAFE_C__
+__attribute__((weak))
+#endif
+arch_report_meminfo(struct seq_file *m)
 {
 }
+#endif
 
 static void show_val_kb(struct seq_file *m, const char *s, unsigned long num)
 {
@@ -181,7 +187,9 @@ static int __init proc_meminfo_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = proc_create_single("meminfo", 0, NULL, meminfo_proc_show);
+	__unsafe {
+		pde = proc_create_single("meminfo", 0, NULL, meminfo_proc_show);
+	}
 	pde_make_permanent(pde);
 	return 0;
 }

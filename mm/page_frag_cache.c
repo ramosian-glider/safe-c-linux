@@ -38,7 +38,9 @@ static unsigned long encoded_page_decode_order(unsigned long encoded_page)
 
 static void *encoded_page_decode_virt(unsigned long encoded_page)
 {
-	return (void *)(encoded_page & PAGE_MASK);
+	__unsafe {
+		return __unsafe_forge_single(void *, encoded_page & PAGE_MASK);
+	}
 }
 
 static struct page *encoded_page_decode_page(unsigned long encoded_page)
@@ -46,7 +48,7 @@ static struct page *encoded_page_decode_page(unsigned long encoded_page)
 	return virt_to_page((void *)encoded_page);
 }
 
-static struct page *__page_frag_cache_refill(struct page_frag_cache *nc,
+static struct page *__safec_nullable __page_frag_cache_refill(struct page_frag_cache *nc,
 					     gfp_t gfp_mask)
 {
 	unsigned long order = PAGE_FRAG_CACHE_MAX_ORDER;
@@ -101,8 +103,13 @@ void *__page_frag_alloc_align(struct page_frag_cache *nc,
 	if (unlikely(!encoded_page)) {
 refill:
 		page = __page_frag_cache_refill(nc, gfp_mask);
-		if (!page)
+		if (!page) {
+#ifdef __SAFE_C__
+			__unsafe { return __unsafe_forge_single(void *, 0); }
+#else
 			return NULL;
+#endif
+		}
 
 		encoded_page = nc->encoded_page;
 
@@ -134,7 +141,11 @@ refill:
 			 *
 			 * So in both cases we simply return NULL here.
 			 */
+#ifdef __SAFE_C__
+			__unsafe { return __unsafe_forge_single(void *, 0); }
+#else
 			return NULL;
+#endif
 		}
 
 		page = encoded_page_decode_page(encoded_page);
@@ -159,7 +170,14 @@ refill:
 	nc->pagecnt_bias--;
 	nc->offset = offset + fragsz;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void *,
+			(unsigned long)encoded_page_decode_virt(encoded_page) + offset);
+	}
+#else
 	return encoded_page_decode_virt(encoded_page) + offset;
+#endif
 }
 EXPORT_SYMBOL(__page_frag_alloc_align);
 

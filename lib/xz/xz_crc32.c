@@ -47,10 +47,20 @@ void xz_crc32_init(void)
 
 uint32_t xz_crc32(const uint8_t *buf, size_t size, uint32_t crc)
 {
+#ifdef __SAFE_C__
+	const uint8_t *__unsafe_indexable p = (const uint8_t *__unsafe_indexable)buf;
+#endif
+
 	crc = ~crc;
 
 	while (size != 0) {
+#ifdef __SAFE_C__
+		__unsafe {
+			crc = xz_crc32_table[*p++ ^ (crc & 0xFF)] ^ (crc >> 8);
+		}
+#else
 		crc = xz_crc32_table[*buf++ ^ (crc & 0xFF)] ^ (crc >> 8);
+#endif
 		--size;
 	}
 

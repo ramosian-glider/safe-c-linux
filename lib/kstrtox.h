@@ -6,8 +6,9 @@
 
 #define KSTRTOX_OVERFLOW	(1U << 31)
 const char *_parse_integer_fixup_radix(const char *s, unsigned int *base);
-unsigned int _parse_integer_limit(const char *s, unsigned int base, unsigned long long *res,
-				  size_t max_chars, unsigned long long init);
+unsigned int _parse_integer_limit(const char *__safec_noescape s, unsigned int base,
+				  unsigned long long *res, size_t max_chars,
+				  unsigned long long init);
 
 #define _parse_integer0(s, base, res, ...)						\
 	_parse_integer_limit(s, base, res, INT_MAX, 0)

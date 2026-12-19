@@ -141,10 +141,12 @@ int xstateregs_get(struct task_struct *target, const struct user_regset *regset,
 
 int xstateregs_set(struct task_struct *target, const struct user_regset *regset,
 		  unsigned int pos, unsigned int count,
-		  const void *kbuf, const void __user *ubuf)
+		  const void *__safec_nullable kbuf,
+		  const void __user *__safec_nullable ubuf)
 {
 	struct fpu *fpu = x86_task_fpu(target);
-	struct xregs_state *tmpbuf = NULL;
+	void *__safec_nullable tmpbuf = NULL;
+	const void *__single kptr;
 	int ret;
 
 	if (!cpu_feature_enabled(X86_FEATURE_XSAVE))
@@ -156,19 +158,28 @@ int xstateregs_set(struct task_struct *target, const struct user_regset *regset,
 	if (pos != 0 || count != fpu_user_cfg.max_size)
 		return -EFAULT;
 
-	if (!kbuf) {
-		tmpbuf = vmalloc(count);
-		if (!tmpbuf)
-			return -ENOMEM;
+	if (kbuf) {
+		kptr = kbuf;
+	} else {
+		void *__safec_nullable alloc;
 
-		if (copy_from_user(tmpbuf, ubuf, count)) {
+		if (!ubuf)
+			return -EFAULT;
+
+		alloc = vmalloc(count);
+		if (!alloc)
+			return -ENOMEM;
+		tmpbuf = alloc;
+
+		if (copy_from_user(alloc, ubuf, count)) {
 			ret = -EFAULT;
 			goto out;
 		}
+		kptr = alloc;
 	}
 
 	fpu_force_restore(fpu);
-	ret = copy_uabi_from_kernel_to_xstate(fpu->fpstate, kbuf ?: tmpbuf, &target->thread.pkru);
+	ret = copy_uabi_from_kernel_to_xstate(fpu->fpstate, kptr, &target->thread.pkru);
 
 out:
 	vfree(tmpbuf);

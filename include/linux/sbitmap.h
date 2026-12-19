@@ -73,7 +73,7 @@ struct sbitmap {
 	/**
 	 * @map: Allocated bitmap.
 	 */
-	struct sbitmap_word *map;
+	struct sbitmap_word *__safec_counted_by_or_null(map_nr) __safec_nullable map;
 
 	/**
 	 * @alloc_hint: Cache of last successfully allocated or freed bit.
@@ -126,7 +126,7 @@ struct sbitmap_queue {
 	/**
 	 * @ws: Wait queues.
 	 */
-	struct sbq_wait_state *ws;
+	struct sbq_wait_state *__safec_counted_by_or_null(SBQ_WAIT_QUEUES) __safec_nullable ws;
 
 	/**
 	 * @ws_active: count of currently active ws waitqueues
@@ -185,8 +185,10 @@ static inline unsigned int __map_depth(const struct sbitmap *sb, int index)
 static inline void sbitmap_free(struct sbitmap *sb)
 {
 	free_percpu(sb->alloc_hint);
-	kvfree(sb->map);
-	sb->map = NULL;
+	if (sb->map) {
+		kvfree(sb->map);
+		__safec_set(sb->map, sb->map_nr, NULL, 0);
+	}
 }
 
 /**
@@ -245,6 +247,9 @@ static inline void __sbitmap_for_each_set(struct sbitmap *sb,
 	index = SB_NR_TO_INDEX(sb, start);
 	nr = SB_NR_TO_BIT(sb, start);
 
+	if (!sb->map)
+		return;
+
 	while (scanned < sb->depth) {
 		unsigned long word;
 		unsigned int depth = min_t(unsigned int,
@@ -293,7 +298,7 @@ static inline void sbitmap_for_each_set(struct sbitmap *sb, sb_for_each_fn fn,
 static inline unsigned long *__sbitmap_word(struct sbitmap *sb,
 					    unsigned int bitnr)
 {
-	return &sb->map[SB_NR_TO_INDEX(sb, bitnr)].word;
+	__unsafe { return &sb->map[SB_NR_TO_INDEX(sb, bitnr)].word; }
 }
 
 /* Helpers equivalent to the operations in asm/bitops.h and linux/bitmap.h */
@@ -316,7 +321,13 @@ static inline void sbitmap_clear_bit(struct sbitmap *sb, unsigned int bitnr)
  */
 static inline void sbitmap_deferred_clear_bit(struct sbitmap *sb, unsigned int bitnr)
 {
+#ifdef __SAFE_C__
+	unsigned long *addr;
+
+	__unsafe { addr = &sb->map[SB_NR_TO_INDEX(sb, bitnr)].cleared; }
+#else
 	unsigned long *addr = &sb->map[SB_NR_TO_INDEX(sb, bitnr)].cleared;
+#endif
 
 	set_bit(SB_NR_TO_BIT(sb, bitnr), addr);
 }
@@ -408,7 +419,10 @@ int sbitmap_queue_init_node(struct sbitmap_queue *sbq, unsigned int depth,
  */
 static inline void sbitmap_queue_free(struct sbitmap_queue *sbq)
 {
-	kfree(sbq->ws);
+	if (sbq->ws) {
+		kfree(sbq->ws);
+		sbq->ws = NULL;
+	}
 	sbitmap_free(&sbq->sb);
 }
 
@@ -555,7 +569,7 @@ static inline struct sbq_wait_state *sbq_wait_ptr(struct sbitmap_queue *sbq,
 {
 	struct sbq_wait_state *ws;
 
-	ws = &sbq->ws[atomic_read(wait_index)];
+	__unsafe { ws = &sbq->ws[atomic_read(wait_index)]; }
 	sbq_index_atomic_inc(wait_index);
 	return ws;
 }

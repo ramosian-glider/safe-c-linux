@@ -11,6 +11,7 @@ u32 cpu_vendor[3];
 
 static bool loaded_flags;
 
+__unsafe
 static int has_fpu(void)
 {
 	u16 fcw = -1, fsw = -1;
@@ -34,6 +35,7 @@ static int has_fpu(void)
  * push/pop operations, rather than just saying 'pushf' or 'popf' and
  * letting the compiler choose.
  */
+__unsafe
 bool has_eflag(unsigned long mask)
 {
 	unsigned long f0, f1;
@@ -55,6 +57,7 @@ bool has_eflag(unsigned long mask)
 }
 #endif
 
+__unsafe
 void cpuid_count(u32 id, u32 count, u32 *a, u32 *b, u32 *c, u32 *d)
 {
 	asm volatile("cpuid"

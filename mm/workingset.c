@@ -336,7 +336,7 @@ unlock:
 
 #else /* !CONFIG_LRU_GEN */
 
-static void *lru_gen_eviction(struct folio *folio)
+static void *__safec_nullable lru_gen_eviction(struct folio *folio)
 {
 	return NULL;
 }
@@ -389,7 +389,40 @@ void workingset_age_nonresident(struct lruvec *lruvec, unsigned long nr_pages)
  * Return: a shadow entry to be stored in @folio->mapping->i_pages in place
  * of the evicted @folio so that a later refault can be detected.
  */
-void *workingset_eviction(struct folio *folio, struct mem_cgroup *target_memcg)
+static inline unsigned short __ws_memcg_private_id(struct mem_cgroup *__safec_nullable memcg)
+{
+	__unsafe { return mem_cgroup_private_id(memcg); }
+}
+
+static inline struct lruvec *__ws_memcg_lruvec(struct mem_cgroup *__safec_nullable memcg,
+					       struct pglist_data *pgdat)
+{
+	__unsafe { return mem_cgroup_lruvec(memcg, pgdat); }
+}
+
+static inline void __ws_memcg_flush_stats_ratelimited(struct mem_cgroup *__safec_nullable memcg)
+{
+	__unsafe { mem_cgroup_flush_stats_ratelimited(memcg); }
+}
+
+static inline long __ws_memcg_nr_swap_pages(struct mem_cgroup *__safec_nullable memcg)
+{
+	__unsafe { return mem_cgroup_get_nr_swap_pages(memcg); }
+}
+
+static inline void __ws_memcg_put(struct mem_cgroup *__safec_nullable memcg)
+{
+	__unsafe { mem_cgroup_put(memcg); }
+}
+
+static inline void __ws_mod_lruvec_kmem_state(struct xa_node *node,
+					      enum node_stat_item item, int val)
+{
+	__unsafe { mod_lruvec_kmem_state(node, item, val); }
+}
+
+void *workingset_eviction(struct folio *folio,
+			  struct mem_cgroup *__safec_nullable target_memcg)
 {
 	struct pglist_data *pgdat = folio_pgdat(folio);
 	int file = folio_is_file_lru(folio);
@@ -402,12 +435,22 @@ void *workingset_eviction(struct folio *folio, struct mem_cgroup *target_memcg)
 	VM_BUG_ON_FOLIO(folio_ref_count(folio), folio);
 	VM_BUG_ON_FOLIO(!folio_test_locked(folio), folio);
 
-	if (lru_gen_enabled())
-		return lru_gen_eviction(folio);
+	if (lru_gen_enabled()) {
+		void *__single ev = lru_gen_eviction(folio);
 
-	lruvec = mem_cgroup_lruvec(target_memcg, pgdat);
+		if (!ev) {
+#ifdef __SAFE_C__
+			__unsafe { return __unsafe_forge_single(void *, 0); }
+#else
+			return NULL;
+#endif
+		}
+		return ev;
+	}
+
+	lruvec = __ws_memcg_lruvec(target_memcg, pgdat);
 	/* XXX: target_memcg can be NULL, go through lruvec */
-	memcgid = mem_cgroup_private_id(lruvec_memcg(lruvec));
+	memcgid = __ws_memcg_private_id(lruvec_memcg(lruvec));
 	eviction = atomic_long_read(&lruvec->nonresident_age);
 	eviction >>= bucket_order[file];
 	workingset_age_nonresident(lruvec, folio_nr_pages(folio));
@@ -431,12 +474,12 @@ bool workingset_test_recent(void *shadow, bool file, bool *workingset,
 				bool flush)
 {
 	struct mem_cgroup *eviction_memcg;
-	struct lruvec *eviction_lruvec;
+	struct lruvec *__single eviction_lruvec;
+	struct pglist_data *__single pgdat;
 	unsigned long refault_distance;
 	unsigned long workingset_size;
 	unsigned long refault;
 	int memcgid;
-	struct pglist_data *pgdat;
 	unsigned long eviction;
 
 	if (lru_gen_enabled()) {
@@ -487,9 +530,9 @@ bool workingset_test_recent(void *shadow, bool file, bool *workingset,
 	 * still needed here?
 	 */
 	if (flush)
-		mem_cgroup_flush_stats_ratelimited(eviction_memcg);
+		__ws_memcg_flush_stats_ratelimited(eviction_memcg);
 
-	eviction_lruvec = mem_cgroup_lruvec(eviction_memcg, pgdat);
+	eviction_lruvec = __ws_memcg_lruvec(eviction_memcg, pgdat);
 	refault = atomic_long_read(&eviction_lruvec->nonresident_age);
 
 	/*
@@ -523,7 +566,7 @@ bool workingset_test_recent(void *shadow, bool file, bool *workingset,
 		workingset_size += lruvec_page_state(eviction_lruvec,
 						     NR_INACTIVE_FILE);
 	}
-	if (mem_cgroup_get_nr_swap_pages(eviction_memcg) > 0) {
+	if (__ws_memcg_nr_swap_pages(eviction_memcg) > 0) {
 		workingset_size += lruvec_page_state(eviction_lruvec,
 						     NR_ACTIVE_ANON);
 		if (file) {
@@ -532,7 +575,7 @@ bool workingset_test_recent(void *shadow, bool file, bool *workingset,
 		}
 	}
 
-	mem_cgroup_put(eviction_memcg);
+	__ws_memcg_put(eviction_memcg);
 	return refault_distance <= workingset_size;
 }
 
@@ -571,7 +614,7 @@ void workingset_refault(struct folio *folio, void *shadow)
 	 */
 	nr = folio_nr_pages(folio);
 	memcg = get_mem_cgroup_from_folio(folio);
-	lruvec = mem_cgroup_lruvec(memcg, folio_pgdat(folio));
+	lruvec = __ws_memcg_lruvec(memcg, folio_pgdat(folio));
 	mod_lruvec_state(lruvec, WORKINGSET_REFAULT_BASE + file, nr);
 
 	if (!workingset_test_recent(shadow, file, &workingset, true))
@@ -587,7 +630,7 @@ void workingset_refault(struct folio *folio, void *shadow)
 		mod_lruvec_state(lruvec, WORKINGSET_RESTORE_BASE + file, nr);
 	}
 out:
-	mem_cgroup_put(memcg);
+	__ws_memcg_put(memcg);
 }
 
 /**
@@ -636,14 +679,18 @@ void workingset_update_node(struct xa_node *node)
 	lockdep_assert_held(&node->array->xa_lock);
 
 	if (node->count && node->count == node->nr_values) {
-		if (list_empty(&node->private_list)) {
-			list_lru_add_obj(&shadow_nodes, &node->private_list);
-			__inc_node_page_state(page, WORKINGSET_NODES);
+		__unsafe {
+			if (list_empty(&node->private_list)) {
+				list_lru_add_obj(&shadow_nodes, &node->private_list);
+				__inc_node_page_state(page, WORKINGSET_NODES);
+			}
 		}
 	} else {
-		if (!list_empty(&node->private_list)) {
-			list_lru_del_obj(&shadow_nodes, &node->private_list);
-			__dec_node_page_state(page, WORKINGSET_NODES);
+		__unsafe {
+			if (!list_empty(&node->private_list)) {
+				list_lru_del_obj(&shadow_nodes, &node->private_list);
+				__dec_node_page_state(page, WORKINGSET_NODES);
+			}
 		}
 	}
 }
@@ -710,9 +757,17 @@ static enum lru_status shadow_lru_isolate(struct list_head *item,
 					  struct list_lru_one *lru,
 					  void *arg) __must_hold(lru->lock)
 {
+#ifdef __SAFE_C__
+	struct xa_node *node;
+#else
 	struct xa_node *node = container_of(item, struct xa_node, private_list);
+#endif
 	struct address_space *mapping;
 	int ret;
+
+#ifdef __SAFE_C__
+	__unsafe { node = container_of(item, struct xa_node, private_list); }
+#endif
 
 	/*
 	 * Page cache insertions and deletions synchronously maintain
@@ -760,7 +815,7 @@ static enum lru_status shadow_lru_isolate(struct list_head *item,
 	if (WARN_ON_ONCE(node->count != node->nr_values))
 		goto out_invalid;
 	xa_delete_node(node, workingset_update_node);
-	mod_lruvec_kmem_state(node, WORKINGSET_NODERECLAIM, 1);
+	__ws_mod_lruvec_kmem_state(node, WORKINGSET_NODERECLAIM, 1);
 
 out_invalid:
 	xa_unlock_irq(&mapping->i_pages);
@@ -779,8 +834,15 @@ static unsigned long scan_shadow_nodes(struct shrinker *shrinker,
 				       struct shrink_control *sc)
 {
 	/* list_lru lock nests inside the IRQ-safe i_pages lock */
+#ifdef __SAFE_C__
+	__unsafe {
+		return list_lru_shrink_walk_irq(&shadow_nodes, sc,
+						shadow_lru_isolate, 0);
+	}
+#else
 	return list_lru_shrink_walk_irq(&shadow_nodes, sc, shadow_lru_isolate,
 					NULL);
+#endif
 }
 
 /*

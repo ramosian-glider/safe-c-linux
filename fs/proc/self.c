@@ -16,15 +16,25 @@ static const char *proc_self_get_link(struct dentry *dentry,
 	pid_t tgid = task_tgid_nr_ns(current, ns);
 	char *name;
 
-	if (!tgid)
-		return ERR_PTR(-ENOENT);
+	if (!tgid) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-ENOENT));
+		}
+	}
 	/* max length of unsigned int in decimal + NULL term */
 	name = kmalloc(10 + 1, dentry ? GFP_KERNEL : GFP_ATOMIC);
-	if (unlikely(!name))
-		return dentry ? ERR_PTR(-ENOMEM) : ERR_PTR(-ECHILD);
+	if (unlikely(!name)) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      dentry ? ERR_PTR(-ENOMEM) : ERR_PTR(-ECHILD));
+		}
+	}
 	sprintf(name, "%u", tgid);
 	set_delayed_call(done, kfree_link, name);
-	return name;
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, name);
+	}
 }
 
 static const struct inode_operations proc_self_inode_operations = {
@@ -35,10 +45,13 @@ unsigned self_inum __ro_after_init;
 
 int proc_setup_self(struct super_block *s)
 {
+	struct dentry *__safec_nullable root = s->s_root;
 	struct dentry *self;
 	int ret = -ENOMEM;
 
-	self = d_alloc_name(s->s_root, "self");
+	if (!root)
+		return -EINVAL;
+	self = d_alloc_name(root, "self");
 	if (self) {
 		struct inode *inode = new_inode(s);
 		if (inode) {

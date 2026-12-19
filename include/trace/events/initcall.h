@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM initcall
 
 #if !defined(_TRACE_INITCALL_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_INITCALL_H
 #define _TRACE_INITCALL_H
+#endif
 
 #include <linux/tracepoint.h>
 

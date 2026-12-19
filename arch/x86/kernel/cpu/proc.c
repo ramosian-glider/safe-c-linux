@@ -62,21 +62,29 @@ static void show_cpuinfo_misc(struct seq_file *m, struct cpuinfo_x86 *c)
 
 static int show_cpuinfo(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	struct cpuinfo_x86 *__single c;
+
+	__unsafe { c = __unsafe_forge_single(struct cpuinfo_x86 *, v); }
+#else
 	struct cpuinfo_x86 *c = v;
+#endif
 	unsigned int cpu;
 	int i;
 
 	cpu = c->cpu_index;
-	seq_printf(m, "processor\t: %u\n"
-		   "vendor_id\t: %s\n"
-		   "cpu family\t: %d\n"
-		   "model\t\t: %u\n"
-		   "model name\t: %s\n",
-		   cpu,
-		   c->x86_vendor_id[0] ? c->x86_vendor_id : "unknown",
-		   c->x86,
-		   c->x86_model,
-		   c->x86_model_id[0] ? c->x86_model_id : "unknown");
+	__unsafe {
+		seq_printf(m, "processor\t: %u\n"
+			   "vendor_id\t: %s\n"
+			   "cpu family\t: %d\n"
+			   "model\t\t: %u\n"
+			   "model name\t: %s\n",
+			   cpu,
+			   c->x86_vendor_id[0] ? c->x86_vendor_id : "unknown",
+			   c->x86,
+			   c->x86_model,
+			   c->x86_model_id[0] ? c->x86_model_id : "unknown");
+	}
 
 	if (c->x86_stepping || c->cpuid_level >= 0)
 		seq_printf(m, "stepping\t: %d\n", c->x86_stepping);
@@ -110,8 +118,15 @@ static int show_cpuinfo(struct seq_file *m, void *v)
 	if (cpu_has(c, X86_FEATURE_VMX) && c->vmx_capability[0]) {
 		seq_puts(m, "\nvmx flags\t:");
 		for (i = 0; i < 32*NVMXINTS; i++) {
+#ifdef __SAFE_C__
+			bool has_vmx_cap;
+
+			__unsafe { has_vmx_cap = test_bit(i, (unsigned long *)c->vmx_capability); }
+			if (has_vmx_cap && x86_vmx_flags[i] != NULL)
+#else
 			if (test_bit(i, (unsigned long *)c->vmx_capability) &&
 			    x86_vmx_flags[i] != NULL)
+#endif
 				seq_printf(m, " %s", x86_vmx_flags[i]);
 		}
 	}
@@ -142,11 +157,18 @@ static int show_cpuinfo(struct seq_file *m, void *v)
 	for (i = 0; i < 32; i++) {
 		if (c->x86_power & (1 << i)) {
 			if (i < ARRAY_SIZE(x86_power_flags) &&
-			    x86_power_flags[i])
+			    x86_power_flags[i]) {
+#ifdef __SAFE_C__
+				const char *__null_terminated pflag = x86_power_flags[i];
+				if (pflag[0])
+					seq_putc(m, ' ');
+				seq_puts(m, pflag);
+#else
 				seq_printf(m, "%s%s",
 					   x86_power_flags[i][0] ? " " : "",
 					   x86_power_flags[i]);
-			else
+#endif
+			} else
 				seq_printf(m, " [%d]", i);
 		}
 	}
@@ -156,15 +178,18 @@ static int show_cpuinfo(struct seq_file *m, void *v)
 	return 0;
 }
 
-static void *c_start(struct seq_file *m, loff_t *pos)
+static void *__safec_nullable c_start(struct seq_file *m, loff_t *pos)
 {
 	*pos = cpumask_next(*pos - 1, cpu_online_mask);
-	if ((*pos) < nr_cpu_ids)
-		return &cpu_data(*pos);
+	if ((*pos) < nr_cpu_ids) {
+		__unsafe {
+			return &cpu_data(*pos);
+		}
+	}
 	return NULL;
 }
 
-static void *c_next(struct seq_file *m, void *v, loff_t *pos)
+static void *__safec_nullable c_next(struct seq_file *m, void *v, loff_t *pos)
 {
 	(*pos)++;
 	return c_start(m, pos);

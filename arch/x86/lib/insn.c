@@ -33,6 +33,55 @@
 	v;								\
 })
 
+#ifdef __SAFE_C__
+__unsafe static inline void __insn_set_range(struct insn *insn,
+					     const void *kaddr, int buf_len)
+{
+	const insn_byte_t *__unsafe_indexable __k =
+		(const insn_byte_t *__unsafe_indexable)kaddr;
+
+	insn->kaddr = __unsafe_forge_single(const insn_byte_t *, __k);
+	insn->end_kaddr = __unsafe_forge_single(const insn_byte_t *, __k + buf_len);
+	insn->next_byte = insn->kaddr;
+}
+
+static inline bool __insn_validate_next(const struct insn *insn,
+					size_t size, size_t n)
+{
+	return (const insn_byte_t *__unsafe_indexable)insn->next_byte + size + n <=
+	       (const insn_byte_t *__unsafe_indexable)insn->end_kaddr;
+}
+
+__unsafe static inline void __insn_advance(struct insn *insn, size_t len)
+{
+	insn->next_byte = __unsafe_forge_single(const insn_byte_t *,
+		(const insn_byte_t *__unsafe_indexable)insn->next_byte + len);
+}
+
+__unsafe static inline const void *__bidi_indexable
+__insn_peek_buf(const struct insn *insn, size_t byte_off, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(const void *,
+		(const insn_byte_t *__unsafe_indexable)insn->next_byte + byte_off,
+		size);
+}
+
+#define validate_next(t, insn, n)	\
+	__insn_validate_next((insn), sizeof(t), (n))
+
+#define __get_next(t, insn)	\
+	({ t r = __get_unaligned_t(const t, __insn_peek_buf((insn), 0, sizeof(t))); __insn_advance((insn), sizeof(t)); leXX_to_cpu(t, r); })
+
+#define __peek_nbyte_next(t, insn, n)	\
+	({ t r = __get_unaligned_t(const t, __insn_peek_buf((insn), (n) * sizeof(t), sizeof(t))); leXX_to_cpu(t, r); })
+#else
+#define __insn_set_range(insn, kaddr, buf_len) do { \
+	(insn)->kaddr = (kaddr); \
+	(insn)->end_kaddr = (kaddr) + (buf_len); \
+	(insn)->next_byte = (kaddr); \
+} while (0)
+#define __insn_advance(insn, len) ((insn)->next_byte += (len))
+
 /* Verify next sizeof(t) bytes can be on the same instruction */
 #define validate_next(t, insn, n)	\
 	((insn)->next_byte + sizeof(t) + n <= (insn)->end_kaddr)
@@ -42,6 +91,7 @@
 
 #define __peek_nbyte_next(t, insn, n)	\
 	({ t r = get_unaligned((t *)(insn)->next_byte + n); leXX_to_cpu(t, r); })
+#endif
 
 #define get_next(t, insn)	\
 	({ if (unlikely(!validate_next(t, insn, 0))) goto err_out; __get_next(t, insn); })
@@ -68,9 +118,7 @@ void insn_init(struct insn *insn, const void *kaddr, int buf_len, int x86_64)
 		buf_len = MAX_INSN_SIZE;
 
 	memset(insn, 0, sizeof(*insn));
-	insn->kaddr = kaddr;
-	insn->end_kaddr = kaddr + buf_len;
-	insn->next_byte = kaddr;
+	__insn_set_range(insn, kaddr, buf_len);
 	insn->x86_64 = x86_64;
 	insn->opnd_bytes = 4;
 	if (x86_64)
@@ -83,7 +131,8 @@ static const insn_byte_t xen_prefix[] = { __XEN_EMULATE_PREFIX };
 static const insn_byte_t kvm_prefix[] = { __KVM_EMULATE_PREFIX };
 
 static int __insn_get_emulate_prefix(struct insn *insn,
-				     const insn_byte_t *prefix, size_t len)
+				     const insn_byte_t *__safec_counted_by(len) prefix,
+				     size_t len)
 {
 	size_t i;
 
@@ -93,7 +142,7 @@ static int __insn_get_emulate_prefix(struct insn *insn,
 	}
 
 	insn->emulate_prefix_size = len;
-	insn->next_byte += len;
+	__insn_advance(insn, len);
 
 	return 1;
 
@@ -158,7 +207,7 @@ int insn_get_prefixes(struct insn *insn)
 		}
 found:
 		prefixes->nbytes++;
-		insn->next_byte++;
+		__insn_advance(insn, 1);
 		lb = b;
 		b = peek_next(insn_byte_t, insn);
 		attr = inat_get_opcode_attribute(b);
@@ -181,7 +230,7 @@ found:
 		attr = inat_get_opcode_attribute(b);
 		if (inat_is_rex_prefix(attr)) {
 			insn_field_set(&insn->rex_prefix, b, 1);
-			insn->next_byte++;
+			__insn_advance(insn, 1);
 			if (X86_REX_W(b))
 				/* REX.W overrides opnd_size */
 				insn->opnd_bytes = 8;
@@ -190,7 +239,7 @@ found:
 			b = peek_nbyte_next(insn_byte_t, insn, 1);
 			insn_set_byte(&insn->rex_prefix, 1, b);
 			insn->rex_prefix.nbytes = 2;
-			insn->next_byte += 2;
+			__insn_advance(insn, 2);
 			if (X86_REX_W(b))
 				/* REX.W overrides opnd_size */
 				insn->opnd_bytes = 8;
@@ -225,7 +274,7 @@ found:
 			b2 = peek_nbyte_next(insn_byte_t, insn, 3);
 			insn_set_byte(&insn->vex_prefix, 3, b2);
 			insn->vex_prefix.nbytes = 4;
-			insn->next_byte += 4;
+			__insn_advance(insn, 4);
 			if (insn->x86_64 && X86_VEX_W(b2))
 				/* VEX.W overrides opnd_size */
 				insn->opnd_bytes = 8;
@@ -233,7 +282,7 @@ found:
 			b2 = peek_nbyte_next(insn_byte_t, insn, 2);
 			insn_set_byte(&insn->vex_prefix, 2, b2);
 			insn->vex_prefix.nbytes = 3;
-			insn->next_byte += 3;
+			__insn_advance(insn, 3);
 			if (insn->x86_64 && X86_VEX_W(b2))
 				/* VEX.W/XOP.W overrides opnd_size */
 				insn->opnd_bytes = 8;
@@ -245,7 +294,7 @@ found:
 			 */
 			insn_set_byte(&insn->vex_prefix, 2, b2 & 0x7f);
 			insn->vex_prefix.nbytes = 2;
-			insn->next_byte += 2;
+			__insn_advance(insn, 2);
 		}
 	}
 vex_end:

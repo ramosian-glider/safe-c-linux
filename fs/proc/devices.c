@@ -8,7 +8,15 @@
 
 static int devinfo_show(struct seq_file *f, void *v)
 {
+#ifdef __SAFE_C__
+	int i;
+
+	__unsafe {
+		i = *(loff_t *) v;
+	}
+#else
 	int i = *(loff_t *) v;
+#endif
 
 	if (i < CHRDEV_MAJOR_MAX) {
 		if (i == 0)
@@ -30,14 +38,19 @@ static void *devinfo_start(struct seq_file *f, loff_t *pos)
 {
 	if (*pos < (BLKDEV_MAJOR_MAX + CHRDEV_MAJOR_MAX))
 		return pos;
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 static void *devinfo_next(struct seq_file *f, void *v, loff_t *pos)
 {
 	(*pos)++;
-	if (*pos >= (BLKDEV_MAJOR_MAX + CHRDEV_MAJOR_MAX))
-		return NULL;
+	if (*pos >= (BLKDEV_MAJOR_MAX + CHRDEV_MAJOR_MAX)) {
+		__unsafe {
+			return NULL;
+		}
+	}
 	return pos;
 }
 
@@ -57,7 +70,9 @@ static int __init proc_devices_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = proc_create_seq("devices", 0, NULL, &devinfo_ops);
+	__unsafe {
+		pde = proc_create_seq("devices", 0, NULL, &devinfo_ops);
+	}
 	pde_make_permanent(pde);
 	return 0;
 }

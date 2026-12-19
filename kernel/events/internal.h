@@ -10,6 +10,10 @@
 
 #define RING_BUFFER_WRITABLE		0x01
 
+typedef void *
+__single
+perf_page_ptr_t;
+
 struct perf_buffer {
 	refcount_t			refcount;
 	struct rcu_head			rcu_head;
@@ -49,15 +53,15 @@ struct perf_buffer {
 	int				aux_overwrite;
 	refcount_t			aux_mmap_count;
 	unsigned long			aux_mmap_locked;
-	void				(*free_aux)(void *);
+	void				(*__safec_nullable free_aux)(void *);
 	refcount_t			aux_refcount;
 	int				aux_in_sampling;
 	int				aux_in_pause_resume;
-	void				**aux_pages;
-	void				*aux_priv;
+	perf_page_ptr_t			*__safec_counted_by_or_null(aux_nr_pages) __safec_nullable aux_pages;
+	void				*__safec_nullable aux_priv;
 
 	struct perf_event_mmap_page	*user_page;
-	void				*data_pages[];
+	perf_page_ptr_t			data_pages[] __safec_counted_by(nr_pages);
 };
 
 extern void rb_free(struct perf_buffer *rb);
@@ -79,7 +83,7 @@ static inline void rb_toggle_paused(struct perf_buffer *rb, bool pause)
 		rb->paused = 1;
 }
 
-extern struct perf_buffer *
+extern struct perf_buffer *__safec_nullable
 rb_alloc(int nr_pages, long watermark, int cpu, int flags);
 extern void perf_event_wakeup(struct perf_event *event);
 extern int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
@@ -96,7 +100,7 @@ static inline bool rb_has_aux(struct perf_buffer *rb)
 void perf_event_aux_event(struct perf_event *event, unsigned long head,
 			  unsigned long size, u64 flags);
 
-extern struct page *
+extern struct page *__safec_nullable
 perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff);
 
 #ifdef CONFIG_PERF_USE_VMALLOC
@@ -134,6 +138,42 @@ static inline unsigned long perf_aux_size(struct perf_buffer *rb)
 	return (unsigned long)rb->aux_nr_pages << PAGE_SHIFT;
 }
 
+#ifdef __SAFE_C__
+#define __DEFINE_OUTPUT_COPY_BODY(advance_buf, memcpy_func, ...)	\
+{									\
+	unsigned long size, written;					\
+									\
+	__unsafe {							\
+		do {							\
+			size    = min(handle->size, len);		\
+			written = memcpy_func(__VA_ARGS__);		\
+			written = size - written;			\
+									\
+			len -= written;					\
+			handle->addr = __unsafe_forge_single(void *,	\
+				(unsigned long)handle->addr + written);	\
+			if (advance_buf)				\
+				buf = __unsafe_forge_single(const void *, \
+					(unsigned long)buf + written);	\
+			handle->size -= written;			\
+			if (!handle->size) {				\
+				struct perf_buffer *rb = handle->rb;	\
+				void **__pages;				\
+									\
+				handle->page++;				\
+				handle->page &= rb->nr_pages - 1;	\
+				__pages = __unsafe_forge_bidi_indexable(void **, \
+					rb->data_pages,			\
+					(size_t)rb->nr_pages * sizeof(void *)); \
+				handle->addr = __pages[handle->page];	\
+				handle->size = PAGE_SIZE << page_order(rb); \
+			}						\
+		} while (len && written == size);			\
+	}								\
+									\
+	return len;							\
+}
+#else
 #define __DEFINE_OUTPUT_COPY_BODY(advance_buf, memcpy_func, ...)	\
 {									\
 	unsigned long size, written;					\
@@ -160,6 +200,7 @@ static inline unsigned long perf_aux_size(struct perf_buffer *rb)
 									\
 	return len;							\
 }
+#endif
 
 #define DEFINE_OUTPUT_COPY(func_name, memcpy_func)			\
 static inline unsigned long						\
@@ -179,19 +220,25 @@ __output_custom(struct perf_output_handle *handle, perf_copy_f copy_func,
 static inline unsigned long
 memcpy_common(void *dst, const void *src, unsigned long n)
 {
-	memcpy(dst, src, n);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, dst, n),
+		       __unsafe_forge_bidi_indexable(const void *, src, n), n);
+	}
 	return 0;
 }
 
 DEFINE_OUTPUT_COPY(__output_copy, memcpy_common)
 
 static inline unsigned long
-memcpy_skip(void *dst, const void *src, unsigned long n)
+memcpy_skip(void *dst, const void *__safec_nullable src, unsigned long n)
 {
 	return 0;
 }
 
-DEFINE_OUTPUT_COPY(__output_skip, memcpy_skip)
+static inline unsigned long
+__output_skip(struct perf_output_handle *handle,
+	      const void *__safec_nullable buf, unsigned long len)
+__DEFINE_OUTPUT_COPY_BODY(true, memcpy_skip, handle->addr, buf, size)
 
 #ifndef arch_perf_out_copy_user
 #define arch_perf_out_copy_user arch_perf_out_copy_user
@@ -214,11 +261,21 @@ DEFINE_OUTPUT_COPY(__output_copy_user, arch_perf_out_copy_user)
 static inline int get_recursion_context(u8 *recursion)
 {
 	unsigned char rctx = interrupt_context_level();
+#ifdef __SAFE_C__
+	u8 *__rec;
 
+	__unsafe {
+		__rec = __unsafe_forge_bidi_indexable(u8 *, recursion, PERF_NR_CONTEXTS);
+		if (__rec[rctx])
+			return -1;
+		__rec[rctx]++;
+	}
+#else
 	if (recursion[rctx])
 		return -1;
 
 	recursion[rctx]++;
+#endif
 	barrier();
 
 	return rctx;
@@ -227,7 +284,14 @@ static inline int get_recursion_context(u8 *recursion)
 static inline void put_recursion_context(u8 *recursion, unsigned char rctx)
 {
 	barrier();
+#ifdef __SAFE_C__
+	__unsafe {
+		u8 *__rec = __unsafe_forge_bidi_indexable(u8 *, recursion, PERF_NR_CONTEXTS);
+		__rec[rctx]--;
+	}
+#else
 	recursion[rctx]--;
+#endif
 }
 
 #ifdef CONFIG_HAVE_PERF_USER_STACK_DUMP

@@ -159,10 +159,17 @@ void ps2_drain(struct ps2dev *ps2dev, size_t maxbytes, unsigned int timeout)
 
 	ps2_begin_command(ps2dev);
 
+#ifdef __SAFE_C__
+	serio_pause_rx(ps2dev->serio);
+	ps2dev->flags = PS2_FLAG_CMD;
+	ps2dev->cmdcnt = maxbytes;
+	serio_continue_rx(ps2dev->serio);
+#else
 	scoped_guard(serio_pause_rx, ps2dev->serio) {
 		ps2dev->flags = PS2_FLAG_CMD;
 		ps2dev->cmdcnt = maxbytes;
 	}
+#endif
 
 	wait_event_timeout(ps2dev->wait,
 			   !(ps2dev->flags & PS2_FLAG_CMD),
@@ -221,8 +228,14 @@ static int ps2_adjust_timeout(struct ps2dev *ps2dev,
 		 * use alternative probe to detect it.
 		 */
 		if (ps2dev->cmdbuf[1] == 0xaa) {
+#ifdef __SAFE_C__
+			serio_pause_rx(ps2dev->serio);
+			ps2dev->flags = 0;
+			serio_continue_rx(ps2dev->serio);
+#else
 			scoped_guard(serio_pause_rx, ps2dev->serio)
 				ps2dev->flags = 0;
+#endif
 
 			timeout = 0;
 		}
@@ -232,8 +245,14 @@ static int ps2_adjust_timeout(struct ps2dev *ps2dev,
 		 * won't be 2nd byte of ID response.
 		 */
 		if (!ps2_is_keyboard_id(ps2dev->cmdbuf[1])) {
+#ifdef __SAFE_C__
+			serio_pause_rx(ps2dev->serio);
+			ps2dev->flags = ps2dev->cmdcnt = 0;
+			serio_continue_rx(ps2dev->serio);
+#else
 			scoped_guard(serio_pause_rx, ps2dev->serio)
 				ps2dev->flags = ps2dev->cmdcnt = 0;
+#endif
 
 			timeout = 0;
 		}
@@ -267,6 +286,18 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 	int rc;
 	int i;
 	u8 send_param[16];
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable p_arr = NULL;
+
+	if (param && max(send, receive) > 0) {
+		__unsafe {
+			p_arr = __unsafe_forge_bidi_indexable(u8 *, param,
+							      max(send, receive));
+		}
+	}
+#else
+	u8 *p_arr = param;
+#endif
 
 	if (WARN_ON(receive > sizeof(ps2dev->cmdbuf)))
 		return -EINVAL;
@@ -274,7 +305,13 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 	if (WARN_ON(send && !param))
 		return -EINVAL;
 
-	memcpy(send_param, param, send);
+	if (send && p_arr) {
+#ifdef __SAFE_C__
+		memcpy(send_param, p_arr, send);
+#else
+		memcpy(send_param, param, send);
+#endif
+	}
 
 	/*
 	 * Not using guard notation because we need to break critical
@@ -307,9 +344,9 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 	if (receive) {
 		/* Indicate that we expect response to the command. */
 		ps2dev->flags |= PS2_FLAG_CMD | PS2_FLAG_CMD1;
-		if (param)
+		if (p_arr)
 			for (i = 0; i < receive; i++)
-				ps2dev->cmdbuf[(receive - 1) - i] = param[i];
+				ps2dev->cmdbuf[(receive - 1) - i] = p_arr[i];
 	}
 
 	/*
@@ -324,8 +361,8 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 		goto out_reset_flags;
 
 	/* Send command parameters, if any. */
-	for (i = 0; i < send; i++) {
-		rc = ps2_do_sendbyte(ps2dev, param[i], 200, 2);
+	for (i = 0; p_arr && i < send; i++) {
+		rc = ps2_do_sendbyte(ps2dev, p_arr[i], 200, 2);
 		if (rc)
 			goto out_reset_flags;
 	}
@@ -349,9 +386,9 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 
 	serio_pause_rx(ps2dev->serio);
 
-	if (param) {
+	if (p_arr) {
 		for (i = 0; i < receive; i++)
-			param[i] = ps2dev->cmdbuf[(receive - 1) - i];
+			p_arr[i] = ps2dev->cmdbuf[(receive - 1) - i];
 		kmsan_unpoison_memory(param, receive);
 	}
 
@@ -458,11 +495,13 @@ void ps2_init(struct ps2dev *ps2dev, struct serio *serio,
 	ps2dev->pre_receive_handler = pre_receive_handler;
 	ps2dev->receive_handler = receive_handler;
 
-	mutex_init(&ps2dev->cmd_mutex);
-	lockdep_set_subclass(&ps2dev->cmd_mutex, serio->depth);
+	__unsafe {
+		mutex_init(&ps2dev->cmd_mutex);
+		lockdep_set_subclass(&ps2dev->cmd_mutex, serio->depth);
+	}
 	init_waitqueue_head(&ps2dev->wait);
 	ps2dev->serio = serio;
-	serio_set_drvdata(serio, ps2dev);
+	__unsafe { serio_set_drvdata(serio, ps2dev); }
 }
 EXPORT_SYMBOL(ps2_init);
 
@@ -589,7 +628,13 @@ static void ps2_cleanup(struct ps2dev *ps2dev)
  * to the main protocol handler for future processing.
  */
 irqreturn_t ps2_interrupt(struct serio *serio, u8 data, unsigned int flags) {
+#ifdef __SAFE_C__
+	struct ps2dev *__single ps2dev;
+
+	__unsafe { ps2dev = serio_get_drvdata(serio); }
+#else
 	struct ps2dev *ps2dev = serio_get_drvdata(serio);
+#endif
 	enum ps2_disposition rc;
 
 	rc = ps2dev->pre_receive_handler(ps2dev, data, flags);

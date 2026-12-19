@@ -76,7 +76,8 @@ struct xattr {
 	size_t value_len;
 };
 
-ssize_t __vfs_getxattr(struct dentry *, struct inode *, const char *, void *, size_t);
+ssize_t __vfs_getxattr(struct dentry *, struct inode *, const char *,
+		       void *__safec_nullable, size_t);
 ssize_t vfs_getxattr(const struct mnt_idmap *, struct dentry *, const char *,
 		     void *, size_t);
 ssize_t vfs_listxattr(struct dentry *d, char *list, size_t size);
@@ -97,7 +98,7 @@ int vfs_removexattr(const struct mnt_idmap *, struct dentry *, const char *);
 ssize_t generic_listxattr(struct dentry *dentry, char *buffer, size_t buffer_size);
 int vfs_getxattr_alloc(const struct mnt_idmap *idmap,
 		       struct dentry *dentry, const char *name,
-		       char **xattr_value, size_t size, gfp_t flags);
+		       char *__safec_nullable *xattr_value, size_t size, gfp_t flags);
 
 int xattr_supports_user_prefix(struct inode *inode);
 
@@ -135,7 +136,7 @@ static inline void simple_xattr_limits_init(struct simple_xattr_limits *limits)
 }
 
 void simple_xattrs_free(struct simple_xattr_cache *cache, struct list_head *xattrs,
-			size_t *freed_space);
+			size_t *__safec_nullable freed_space);
 size_t simple_xattr_space(const char *name, size_t size);
 struct simple_xattr *simple_xattr_alloc(const void *value, size_t size);
 void simple_xattr_free(struct simple_xattr *xattr);

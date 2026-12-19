@@ -8,7 +8,7 @@
 
 struct pt_regs;
 
-extern long (*panic_blink)(int state);
+extern long (*__safec_nullable panic_blink)(int state);
 __printf(1, 2)
 void panic(const char *fmt, ...) __noreturn __cold;
 __printf(1, 0)
@@ -20,18 +20,19 @@ extern void oops_enter(void);
 extern void oops_exit(void);
 extern bool oops_may_print(void);
 
-extern bool panic_triggering_all_cpu_backtrace;
-extern int panic_timeout;
-extern unsigned long panic_print;
-extern int panic_on_oops;
-extern int panic_on_warn;
 
-extern unsigned long panic_on_taint;
-extern bool panic_on_taint_nousertaint;
+__unsafe extern bool panic_triggering_all_cpu_backtrace;
+__unsafe extern int panic_timeout;
+__unsafe extern unsigned long panic_print;
+__unsafe extern int panic_on_oops;
+__unsafe extern int panic_on_warn;
 
-extern int sysctl_panic_on_stackoverflow;
+__unsafe extern unsigned long panic_on_taint;
+__unsafe extern bool panic_on_taint_nousertaint;
 
-extern bool crash_kexec_post_notifiers;
+__unsafe extern int sysctl_panic_on_stackoverflow;
+
+__unsafe extern bool crash_kexec_post_notifiers;
 
 extern void __stack_chk_fail(void);
 void abort(void);
@@ -41,7 +42,7 @@ void abort(void);
  * holds a CPU number which is executing panic() currently. A value of
  * PANIC_CPU_INVALID means no CPU has entered panic() or crash_kexec().
  */
-extern atomic_t panic_cpu;
+__unsafe extern atomic_t panic_cpu;
 
 /*
  * panic_redirect_cpu is used when panic is redirected to a specific CPU via
@@ -49,7 +50,7 @@ extern atomic_t panic_cpu;
  * triggered the panic before redirection. A value of PANIC_CPU_INVALID means
  * no redirection has occurred.
  */
-extern atomic_t panic_redirect_cpu;
+__unsafe extern atomic_t panic_redirect_cpu;
 #define PANIC_CPU_INVALID	-1
 
 bool panic_try_start(void);
@@ -95,7 +96,7 @@ static inline void set_arch_panic_timeout(int timeout, int arch_default_timeout)
 struct taint_flag {
 	char c_true;		/* character printed when tainted */
 	char c_false;		/* character printed when not tainted */
-	const char *desc;	/* verbose description of the set taint flag */
+	const char *_Static desc;	/* verbose description of the set taint flag */
 };
 
 extern const struct taint_flag taint_flags[TAINT_FLAGS_COUNT];

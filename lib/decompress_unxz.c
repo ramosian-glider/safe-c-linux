@@ -161,10 +161,37 @@
 #undef kfree
 #undef vmalloc
 #undef vfree
+#ifdef __SAFE_C__
+static inline void __unxz_free(const void *__safec_nullable ptr)
+{
+	if (ptr != NULL) {
+		__unsafe {
+			free(__unsafe_forge_single(void *, ptr));
+		}
+	}
+}
+
+static inline void *__safec_nullable __unxz_vmalloc(unsigned long size)
+{
+	__unsafe {
+		return malloc(size);
+	}
+}
+
+#define kmalloc_obj(type) ({						\
+	typeof(type) *__safec_nullable __p;				\
+	__unsafe { __p = (typeof(type) *__safec_nullable)malloc(sizeof(type)); } \
+	__p;								\
+})
+#define kfree(ptr) __unxz_free(ptr)
+#define vmalloc(size) __unxz_vmalloc(size)
+#define vfree(ptr) __unxz_free(ptr)
+#else
 #define kmalloc_obj(type) malloc(sizeof(type))
 #define kfree(ptr) free(ptr)
 #define vmalloc(size) malloc(size)
 #define vfree(ptr) do { if (ptr != NULL) free(ptr); } while (0)
+#endif
 
 /*
  * FIXME: Not all basic memory functions are provided in architecture-specific
@@ -183,6 +210,18 @@
 #ifndef memeq
 static bool memeq(const void *a, const void *b, size_t size)
 {
+#ifdef __SAFE_C__
+	size_t i;
+
+	__unsafe {
+		const uint8_t *__unsafe_indexable x = (const uint8_t *__unsafe_indexable)a;
+		const uint8_t *__unsafe_indexable y = (const uint8_t *__unsafe_indexable)b;
+
+		for (i = 0; i < size; ++i)
+			if (x[i] != y[i])
+				return false;
+	}
+#else
 	const uint8_t *x = a;
 	const uint8_t *y = b;
 	size_t i;
@@ -190,6 +229,7 @@ static bool memeq(const void *a, const void *b, size_t size)
 	for (i = 0; i < size; ++i)
 		if (x[i] != y[i])
 			return false;
+#endif
 
 	return true;
 }
@@ -198,11 +238,21 @@ static bool memeq(const void *a, const void *b, size_t size)
 #ifndef memzero
 static void memzero(void *buf, size_t size)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		uint8_t *__unsafe_indexable b = (uint8_t *__unsafe_indexable)buf;
+		uint8_t *__unsafe_indexable e = b + size;
+
+		while (b != e)
+			*b++ = '\0';
+	}
+#else
 	uint8_t *b = buf;
 	uint8_t *e = b + size;
 
 	while (b != e)
 		*b++ = '\0';
+#endif
 }
 #endif
 
@@ -210,6 +260,23 @@ static void memzero(void *buf, size_t size)
 /* Not static to avoid a conflict with the prototype in the Linux headers. */
 void *memmove(void *dest, const void *src, size_t size)
 {
+#ifdef __SAFE_C__
+	size_t i;
+
+	__unsafe {
+		uint8_t *__unsafe_indexable d = (uint8_t *__unsafe_indexable)dest;
+		const uint8_t *__unsafe_indexable s = (const uint8_t *__unsafe_indexable)src;
+
+		if (d < s) {
+			for (i = 0; i < size; ++i)
+				d[i] = s[i];
+		} else if (d > s) {
+			i = size;
+			while (i-- > 0)
+				d[i] = s[i];
+		}
+	}
+#else
 	uint8_t *d = dest;
 	const uint8_t *s = src;
 	size_t i;
@@ -222,6 +289,7 @@ void *memmove(void *dest, const void *src, size_t size)
 		while (i-- > 0)
 			d[i] = s[i];
 	}
+#endif
 
 	return dest;
 }
@@ -255,6 +323,12 @@ void *memmove(void *dest, const void *src, size_t size)
  * both input and output buffers are available as a single chunk, i.e. when
  * fill() and flush() won't be used.
  */
+#ifdef __SAFE_C__
+#define _unxz_error(msg) do { __unsafe { error(__unsafe_forge_single(char *, (msg))); } } while (0)
+#else
+#define _unxz_error(msg) error((msg))
+#endif
+
 STATIC int INIT unxz(unsigned char *in, long in_size,
 		     long (*fill)(void *dest, unsigned long size),
 		     long (*flush)(void *src, unsigned long size),
@@ -285,17 +359,41 @@ STATIC int INIT unxz(unsigned char *in, long in_size,
 		b.out = out;
 		b.out_size = (size_t)-1;
 	} else {
+#ifdef __SAFE_C__
+		uint8_t *__safec_nullable tmp_out;
+
+		b.out_size = XZ_IOBUF_SIZE;
+		__unsafe {
+			tmp_out = (uint8_t *__safec_nullable)malloc(XZ_IOBUF_SIZE);
+		}
+		if (tmp_out == NULL)
+			goto error_alloc_out;
+		b.out = tmp_out;
+#else
 		b.out_size = XZ_IOBUF_SIZE;
 		b.out = malloc(XZ_IOBUF_SIZE);
 		if (b.out == NULL)
 			goto error_alloc_out;
+#endif
 	}
 
 	if (in == NULL) {
+#ifdef __SAFE_C__
+		unsigned char *__safec_nullable tmp_in;
+
+		must_free_in = true;
+		__unsafe {
+			tmp_in = (unsigned char *__safec_nullable)malloc(XZ_IOBUF_SIZE);
+		}
+		if (tmp_in == NULL)
+			goto error_alloc_in;
+		in = tmp_in;
+#else
 		must_free_in = true;
 		in = malloc(XZ_IOBUF_SIZE);
 		if (in == NULL)
 			goto error_alloc_in;
+#endif
 	}
 
 	b.in = in;
@@ -361,25 +459,25 @@ STATIC int INIT unxz(unsigned char *in, long in_size,
 
 	case XZ_MEM_ERROR:
 		/* This can occur only in multi-call mode. */
-		error("XZ decompressor ran out of memory");
+		_unxz_error("XZ decompressor ran out of memory");
 		break;
 
 	case XZ_FORMAT_ERROR:
-		error("Input is not in the XZ format (wrong magic bytes)");
+		_unxz_error("Input is not in the XZ format (wrong magic bytes)");
 		break;
 
 	case XZ_OPTIONS_ERROR:
-		error("Input was encoded with settings that are not "
+		_unxz_error("Input was encoded with settings that are not "
 				"supported by this XZ decoder");
 		break;
 
 	case XZ_DATA_ERROR:
 	case XZ_BUF_ERROR:
-		error("XZ-compressed data is corrupt");
+		_unxz_error("XZ-compressed data is corrupt");
 		break;
 
 	default:
-		error("Bug in the XZ decompressor");
+		_unxz_error("Bug in the XZ decompressor");
 		break;
 	}
 
@@ -393,7 +491,7 @@ error_alloc_out:
 	xz_dec_end(s);
 
 error_alloc_state:
-	error("XZ decompressor ran out of memory");
+	_unxz_error("XZ decompressor ran out of memory");
 	return -1;
 }
 

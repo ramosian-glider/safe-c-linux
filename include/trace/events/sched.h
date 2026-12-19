@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM sched
 
 #if !defined(_TRACE_SCHED_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_SCHED_H
 #define _TRACE_SCHED_H
+#endif
 
 #include <linux/kthread.h>
 #include <linux/sched/numa_balancing.h>
@@ -370,7 +372,7 @@ DEFINE_EVENT(sched_process_template, sched_wait_task,
  */
 TRACE_EVENT(sched_process_wait,
 
-	TP_PROTO(struct pid *pid),
+	TP_PROTO(struct pid *__safec_nullable pid),
 
 	TP_ARGS(pid),
 

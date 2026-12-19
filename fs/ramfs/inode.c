@@ -72,11 +72,15 @@ struct inode *ramfs_get_inode(struct super_block *sb,
 			break;
 		case S_IFREG:
 			inode->i_op = &ramfs_file_inode_operations;
-			inode->i_fop = &ramfs_file_operations;
+			__unsafe {
+				inode->i_fop = &ramfs_file_operations;
+			}
 			break;
 		case S_IFDIR:
 			inode->i_op = &ramfs_dir_inode_operations;
-			inode->i_fop = &simple_dir_operations;
+			__unsafe {
+				inode->i_fop = &simple_dir_operations;
+			}
 
 			/* directory inodes start off with i_nlink == 2 (for "." entry) */
 			inc_nlink(inode);
@@ -102,9 +106,11 @@ ramfs_mknod(const struct mnt_idmap *idmap, struct inode *dir,
 	int error = -ENOSPC;
 
 	if (inode) {
-		error = security_inode_init_security(inode, dir,
-						     &dentry->d_name, NULL,
-						     NULL);
+		__unsafe {
+			error = security_inode_init_security(inode, dir,
+							     &dentry->d_name, NULL,
+							     NULL);
+		}
 		if (error) {
 			iput(inode);
 			goto out;
@@ -124,7 +130,9 @@ static struct dentry *ramfs_mkdir(const struct mnt_idmap *idmap, struct inode *d
 	int retval = ramfs_mknod(&nop_mnt_idmap, dir, dentry, mode, 0);
 	if (!retval)
 		inc_nlink(dir);
-	return ERR_PTR(retval);
+	__unsafe {
+		return __unsafe_forge_single(struct dentry *, ERR_PTR(retval));
+	}
 }
 
 static int ramfs_create(const struct mnt_idmap *idmap, struct inode *dir,
@@ -143,9 +151,11 @@ static int ramfs_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 	if (inode) {
 		int l = strlen(symname)+1;
 
-		error = security_inode_init_security(inode, dir,
-						     &dentry->d_name, NULL,
-						     NULL);
+		__unsafe {
+			error = security_inode_init_security(inode, dir,
+							     &dentry->d_name, NULL,
+							     NULL);
+		}
 		if (error) {
 			iput(inode);
 			goto out;
@@ -173,9 +183,11 @@ static int ramfs_tmpfile(const struct mnt_idmap *idmap,
 	if (!inode)
 		return -ENOSPC;
 
-	error = security_inode_init_security(inode, dir,
-					     &file_dentry(file)->d_name, NULL,
-					     NULL);
+	__unsafe {
+		error = security_inode_init_security(inode, dir,
+						     &file_dentry(file)->d_name, NULL,
+						     NULL);
+	}
 	if (error) {
 		iput(inode);
 		goto out;
@@ -204,7 +216,15 @@ static const struct inode_operations ramfs_dir_inode_operations = {
  */
 static int ramfs_show_options(struct seq_file *m, struct dentry *root)
 {
+#ifdef __SAFE_C__
+	struct ramfs_fs_info *__single fsi;
+
+	__unsafe {
+		fsi = root->d_sb->s_fs_info;
+	}
+#else
 	struct ramfs_fs_info *fsi = root->d_sb->s_fs_info;
+#endif
 
 	if (fsi->mount_opts.mode != RAMFS_DEFAULT_MODE)
 		seq_printf(m, ",mode=%o", fsi->mount_opts.mode);
@@ -221,16 +241,52 @@ enum ramfs_param {
 	Opt_mode,
 };
 
+#ifdef __SAFE_C__
+static int ramfs_param_is_u32oct(struct p_log *log,
+				 const struct fs_parameter_spec *p,
+				 struct fs_parameter *param,
+				 struct fs_parse_result *result)
+{
+	struct fs_parameter_spec oct_p = {
+		.name = p->name,
+		.type = p->type,
+		.opt = p->opt,
+		.flags = p->flags,
+	};
+
+	__unsafe {
+		oct_p.data = __unsafe_forge_single(const void *, 8);
+	}
+	return fs_param_is_u32(log, &oct_p, param, result);
+}
+
+const struct fs_parameter_spec ramfs_fs_parameters[] = {
+	__fsparam(ramfs_param_is_u32oct, "mode", Opt_mode, 0, NULL),
+	{}
+};
+#else
 const struct fs_parameter_spec ramfs_fs_parameters[] = {
 	fsparam_u32oct("mode",	Opt_mode),
 	{}
 };
+#endif
 
 static int ramfs_parse_param(struct fs_context *fc, struct fs_parameter *param)
 {
 	struct fs_parse_result result;
+#ifdef __SAFE_C__
+	struct ramfs_fs_info *__safec_nullable __single fsi;
+
+	__unsafe {
+		fsi = fc->s_fs_info;
+	}
+#else
 	struct ramfs_fs_info *fsi = fc->s_fs_info;
+#endif
 	int opt;
+
+	if (!fsi)
+		return -EINVAL;
 
 	opt = fs_parse(fc, ramfs_fs_parameters, param, &result);
 	if (opt == -ENOPARAM) {
@@ -259,7 +315,15 @@ static int ramfs_parse_param(struct fs_context *fc, struct fs_parameter *param)
 
 static int ramfs_fill_super(struct super_block *sb, struct fs_context *fc)
 {
+#ifdef __SAFE_C__
+	struct ramfs_fs_info *__single fsi;
+
+	__unsafe {
+		fsi = sb->s_fs_info;
+	}
+#else
 	struct ramfs_fs_info *fsi = sb->s_fs_info;
+#endif
 	struct inode *inode;
 
 	sb->s_maxbytes		= MAX_LFS_FILESIZE;
@@ -270,7 +334,9 @@ static int ramfs_fill_super(struct super_block *sb, struct fs_context *fc)
 	sb->s_d_flags		= DCACHE_DONTCACHE;
 	sb->s_time_gran		= 1;
 
-	inode = ramfs_get_inode(sb, NULL, S_IFDIR | fsi->mount_opts.mode, 0);
+	__unsafe {
+		inode = ramfs_get_inode(sb, NULL, S_IFDIR | fsi->mount_opts.mode, 0);
+	}
 	sb->s_root = d_make_root(inode);
 	if (!sb->s_root)
 		return -ENOMEM;

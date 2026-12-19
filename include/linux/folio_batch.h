@@ -86,7 +86,7 @@ static inline unsigned folio_batch_add(struct folio_batch *fbatch,
  *
  * Return: The next folio in the queue, or NULL if the queue is empty.
  */
-static inline struct folio *folio_batch_next(struct folio_batch *fbatch)
+static inline struct folio *__safec_nullable folio_batch_next(struct folio_batch *fbatch)
 {
 	if (fbatch->i == fbatch->nr)
 		return NULL;

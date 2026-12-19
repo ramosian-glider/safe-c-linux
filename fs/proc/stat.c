@@ -161,7 +161,9 @@ static int stat_open(struct inode *inode, struct file *file)
 
 	/* minimum size to display an interrupt count : 2 bytes */
 	size += 2 * irq_get_nr_irqs();
-	return single_open_size(file, show_stat, NULL, size);
+	__unsafe {
+		return single_open_size(file, show_stat, NULL, size);
+	}
 }
 
 static const struct proc_ops stat_proc_ops = {
@@ -174,7 +176,9 @@ static const struct proc_ops stat_proc_ops = {
 
 static int __init proc_stat_init(void)
 {
-	proc_create("stat", 0, NULL, &stat_proc_ops);
+	__unsafe {
+		proc_create("stat", 0, NULL, &stat_proc_ops);
+	}
 	return 0;
 }
 fs_initcall(proc_stat_init);

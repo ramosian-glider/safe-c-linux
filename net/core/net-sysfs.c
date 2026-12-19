@@ -1192,13 +1192,16 @@ static void rx_queue_release(struct kobject *kobj)
 	__dev_put(queue->dev);
 }
 
-static const struct ns_common *rx_queue_namespace(const struct kobject *kobj)
+static const struct ns_common *__safec_nullable rx_queue_namespace(const struct kobject *kobj)
 {
 	struct netdev_rx_queue *queue = to_rx_queue(kobj);
 	struct device *dev = &queue->dev->dev;
+	const struct class *__safec_nullable cls = dev->class;
+	const struct ns_common *(*__safec_nullable ns_fn)(const struct device *dev) =
+		cls ? cls->namespace : NULL;
 
-	if (dev->class && dev->class->namespace)
-		return dev->class->namespace(dev);
+	if (ns_fn)
+		return ns_fn(dev);
 
 	return NULL;
 }
@@ -1206,7 +1209,7 @@ static const struct ns_common *rx_queue_namespace(const struct kobject *kobj)
 static void rx_queue_get_ownership(const struct kobject *kobj,
 				   kuid_t *uid, kgid_t *gid)
 {
-	const struct ns_common *ns = rx_queue_namespace(kobj);
+	const struct ns_common *__safec_nullable ns = rx_queue_namespace(kobj);
 
 	net_ns_get_ownership(ns ? container_of(ns, struct net, ns) : NULL,
 			     uid, gid);
@@ -1948,13 +1951,16 @@ static void netdev_queue_release(struct kobject *kobj)
 	__dev_put(queue->dev);
 }
 
-static const struct ns_common *netdev_queue_namespace(const struct kobject *kobj)
+static const struct ns_common *__safec_nullable netdev_queue_namespace(const struct kobject *kobj)
 {
 	struct netdev_queue *queue = to_netdev_queue(kobj);
 	struct device *dev = &queue->dev->dev;
+	const struct class *__safec_nullable cls = dev->class;
+	const struct ns_common *(*__safec_nullable ns_fn)(const struct device *dev) =
+		cls ? cls->namespace : NULL;
 
-	if (dev->class && dev->class->namespace)
-		return dev->class->namespace(dev);
+	if (ns_fn)
+		return ns_fn(dev);
 
 	return NULL;
 }
@@ -1962,7 +1968,7 @@ static const struct ns_common *netdev_queue_namespace(const struct kobject *kobj
 static void netdev_queue_get_ownership(const struct kobject *kobj,
 				       kuid_t *uid, kgid_t *gid)
 {
-	const struct ns_common *ns = netdev_queue_namespace(kobj);
+	const struct ns_common *__safec_nullable ns = netdev_queue_namespace(kobj);
 
 	net_ns_get_ownership(ns ? container_of(ns, struct net, ns) : NULL,
 			     uid, gid);

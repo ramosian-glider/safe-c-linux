@@ -240,14 +240,22 @@ enum cpuhp_state {
 	CPUHP_ONLINE,
 };
 
+#ifdef __SAFE_C__
+__unsafe static inline int (*__safec_nullable __safec_cpuhp_cb(
+	int (*__safec_nullable fn)(unsigned int cpu, struct hlist_node *node)))(unsigned int cpu)
+{
+	return (int (*__safec_nullable)(unsigned int))(void *)fn;
+}
+#endif
+
 int __cpuhp_setup_state(enum cpuhp_state state,	const char *name, bool invoke,
-			int (*startup)(unsigned int cpu),
-			int (*teardown)(unsigned int cpu), bool multi_instance);
+			int (*__safec_nullable startup)(unsigned int cpu),
+			int (*__safec_nullable teardown)(unsigned int cpu), bool multi_instance);
 
 int __cpuhp_setup_state_cpuslocked(enum cpuhp_state state, const char *name,
 				   bool invoke,
-				   int (*startup)(unsigned int cpu),
-				   int (*teardown)(unsigned int cpu),
+				   int (*__safec_nullable startup)(unsigned int cpu),
+				   int (*__safec_nullable teardown)(unsigned int cpu),
 				   bool multi_instance);
 /**
  * cpuhp_setup_state - Setup hotplug state callbacks with calling the @startup
@@ -262,8 +270,8 @@ int __cpuhp_setup_state_cpuslocked(enum cpuhp_state state, const char *name,
  */
 static inline int cpuhp_setup_state(enum cpuhp_state state,
 				    const char *name,
-				    int (*startup)(unsigned int cpu),
-				    int (*teardown)(unsigned int cpu))
+				    int (*__safec_nullable startup)(unsigned int cpu),
+				    int (*__safec_nullable teardown)(unsigned int cpu))
 {
 	return __cpuhp_setup_state(state, name, true, startup, teardown, false);
 }
@@ -282,8 +290,8 @@ static inline int cpuhp_setup_state(enum cpuhp_state state,
  */
 static inline int cpuhp_setup_state_cpuslocked(enum cpuhp_state state,
 					       const char *name,
-					       int (*startup)(unsigned int cpu),
-					       int (*teardown)(unsigned int cpu))
+					       int (*__safec_nullable startup)(unsigned int cpu),
+					       int (*__safec_nullable teardown)(unsigned int cpu))
 {
 	return __cpuhp_setup_state_cpuslocked(state, name, true, startup,
 					      teardown, false);
@@ -302,8 +310,8 @@ static inline int cpuhp_setup_state_cpuslocked(enum cpuhp_state state,
  */
 static inline int cpuhp_setup_state_nocalls(enum cpuhp_state state,
 					    const char *name,
-					    int (*startup)(unsigned int cpu),
-					    int (*teardown)(unsigned int cpu))
+					    int (*__safec_nullable startup)(unsigned int cpu),
+					    int (*__safec_nullable teardown)(unsigned int cpu))
 {
 	return __cpuhp_setup_state(state, name, false, startup, teardown,
 				   false);
@@ -324,8 +332,8 @@ static inline int cpuhp_setup_state_nocalls(enum cpuhp_state state,
  */
 static inline int cpuhp_setup_state_nocalls_cpuslocked(enum cpuhp_state state,
 						     const char *name,
-						     int (*startup)(unsigned int cpu),
-						     int (*teardown)(unsigned int cpu))
+						     int (*__safec_nullable startup)(unsigned int cpu),
+						     int (*__safec_nullable teardown)(unsigned int cpu))
 {
 	return __cpuhp_setup_state_cpuslocked(state, name, false, startup,
 					    teardown, false);
@@ -345,15 +353,22 @@ static inline int cpuhp_setup_state_nocalls_cpuslocked(enum cpuhp_state state,
  */
 static inline int cpuhp_setup_state_multi(enum cpuhp_state state,
 					  const char *name,
-					  int (*startup)(unsigned int cpu,
+					  int (*__safec_nullable startup)(unsigned int cpu,
 							 struct hlist_node *node),
-					  int (*teardown)(unsigned int cpu,
+					  int (*__safec_nullable teardown)(unsigned int cpu,
 							  struct hlist_node *node))
 {
+#ifdef __SAFE_C__
+	return __cpuhp_setup_state(state, name, false,
+				   __safec_cpuhp_cb(startup),
+				   __safec_cpuhp_cb(teardown), true);
+#else
 	return __cpuhp_setup_state(state, name, false,
 				   (void *) startup,
 				   (void *) teardown, true);
+#endif
 }
+
 
 int __cpuhp_state_add_instance(enum cpuhp_state state, struct hlist_node *node,
 			       bool invoke);

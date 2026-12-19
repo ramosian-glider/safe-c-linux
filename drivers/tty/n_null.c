@@ -25,13 +25,20 @@ static ssize_t n_null_write(struct tty_struct *tty, struct file *file,
 static struct tty_ldisc_ops null_ldisc = {
 	.owner		=	THIS_MODULE,
 	.num		=	N_NULL,
+#ifndef __SAFE_C__
 	.name		=	"n_null",
+#endif
 	.read		=	n_null_read,
 	.write		=	n_null_write,
 };
 
 static int __init n_null_init(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		null_ldisc.name = __unsafe_forge_single(char *, "n_null");
+	}
+#endif
 	BUG_ON(tty_register_ldisc(&null_ldisc));
 	return 0;
 }

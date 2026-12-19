@@ -15,7 +15,7 @@
 /*
  * mount.c
  */
-extern struct kernfs_node *sysfs_root_kn;
+extern struct kernfs_node *__safec_nullable sysfs_root_kn;
 
 /*
  * dir.c
@@ -29,10 +29,11 @@ void sysfs_warn_dup(struct kernfs_node *parent, const char *name);
  */
 int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 		const struct attribute *attr, umode_t amode, kuid_t uid,
-		kgid_t gid, const struct ns_common *ns);
+		kgid_t gid, const struct ns_common *__safec_nullable ns);
 int sysfs_add_bin_file_mode_ns(struct kernfs_node *parent,
 		const struct bin_attribute *battr, umode_t mode, size_t size,
-		kuid_t uid, kgid_t gid, const struct ns_common *ns);
+		kuid_t uid, kgid_t gid,
+		const struct ns_common *__safec_nullable ns);
 
 /*
  * symlink.c

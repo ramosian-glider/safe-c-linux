@@ -177,7 +177,7 @@ static inline enum bpf_cgroup_storage_type cgroup_storage_type(
 struct bpf_cgroup_storage *
 cgroup_storage_lookup(struct bpf_cgroup_storage_map *map,
 		      void *key, bool locked);
-struct bpf_cgroup_storage *bpf_cgroup_storage_alloc(struct bpf_prog *prog,
+struct bpf_cgroup_storage *__safec_nullable bpf_cgroup_storage_alloc(struct bpf_prog *prog,
 					enum bpf_cgroup_storage_type stype);
 void bpf_cgroup_storage_free(struct bpf_cgroup_storage *storage);
 void bpf_cgroup_storage_link(struct bpf_cgroup_storage *storage,
@@ -432,7 +432,7 @@ int cgroup_bpf_link_attach(const union bpf_attr *attr, struct bpf_prog *prog);
 int cgroup_bpf_prog_query(const union bpf_attr *attr,
 			  union bpf_attr __user *uattr, u32 uattr_size);
 
-const struct bpf_func_proto *
+const struct bpf_func_proto *__safec_nullable
 cgroup_common_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog);
 #else
 
@@ -467,7 +467,7 @@ static inline int cgroup_bpf_prog_query(const union bpf_attr *attr,
 	return -EINVAL;
 }
 
-static inline const struct bpf_func_proto *
+static inline const struct bpf_func_proto *__safec_nullable
 cgroup_common_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 {
 	return NULL;
@@ -475,7 +475,7 @@ cgroup_common_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 
 static inline int bpf_cgroup_storage_assign(struct bpf_prog_aux *aux,
 					    struct bpf_map *map) { return 0; }
-static inline struct bpf_cgroup_storage *bpf_cgroup_storage_alloc(
+static inline struct bpf_cgroup_storage *__safec_nullable bpf_cgroup_storage_alloc(
 	struct bpf_prog *prog, enum bpf_cgroup_storage_type stype) { return NULL; }
 static inline void bpf_cgroup_storage_free(
 	struct bpf_cgroup_storage *storage) {}

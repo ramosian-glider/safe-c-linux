@@ -42,7 +42,7 @@
  */
 static int convert_prio(int prio)
 {
-	int cpupri;
+	int cpupri = CPUPRI_INVALID;
 
 	switch (prio) {
 	case CPUPRI_INVALID:
@@ -66,7 +66,8 @@ static int convert_prio(int prio)
 }
 
 static inline int __cpupri_find(struct cpupri *cp, struct task_struct *p,
-				struct cpumask *lowest_mask, int idx)
+				struct cpumask *__safec_nullable lowest_mask,
+				int idx)
 {
 	struct cpupri_vec *vec  = &cp->pri_to_cpu[idx];
 	int skip = 0;
@@ -120,7 +121,7 @@ static inline int __cpupri_find(struct cpupri *cp, struct task_struct *p,
 }
 
 int cpupri_find(struct cpupri *cp, struct task_struct *p,
-		struct cpumask *lowest_mask)
+		struct cpumask *__safec_nullable lowest_mask)
 {
 	return cpupri_find_fitness(cp, p, lowest_mask, NULL);
 }
@@ -143,8 +144,8 @@ int cpupri_find(struct cpupri *cp, struct task_struct *p,
  * Return: (int)bool - CPUs were found
  */
 int cpupri_find_fitness(struct cpupri *cp, struct task_struct *p,
-		struct cpumask *lowest_mask,
-		bool (*fitness_fn)(struct task_struct *p, int cpu))
+		struct cpumask *__safec_nullable lowest_mask,
+		bool (*__safec_nullable fitness_fn)(struct task_struct *p, int cpu))
 {
 	int task_pri = convert_prio(p->prio);
 	int idx, cpu;
@@ -210,9 +211,14 @@ int cpupri_find_fitness(struct cpupri *cp, struct task_struct *p,
  */
 void cpupri_set(struct cpupri *cp, int cpu, int newpri)
 {
-	int *currpri = &cp->cpu_to_pri[cpu];
-	int oldpri = *currpri;
+	int *currpri;
+	int oldpri;
 	int do_mb = 0;
+
+	if (!cp->cpu_to_pri)
+		return;
+	currpri = &cp->cpu_to_pri[cpu];
+	oldpri = *currpri;
 
 	newpri = convert_prio(newpri);
 
@@ -288,9 +294,21 @@ int cpupri_init(struct cpupri *cp)
 			goto cleanup;
 	}
 
+#ifdef __SAFE_C__
+	{
+		int *__bidi_indexable __safec_nullable arr =
+			kzalloc_objs(int, nr_cpu_ids);
+
+		if (!arr)
+			goto cleanup;
+		cp->cpu_to_pri = arr;
+		cp->nr_cpus = nr_cpu_ids;
+	}
+#else
 	cp->cpu_to_pri = kzalloc_objs(int, nr_cpu_ids);
 	if (!cp->cpu_to_pri)
 		goto cleanup;
+#endif
 
 	for_each_possible_cpu(i)
 		cp->cpu_to_pri[i] = CPUPRI_INVALID;
@@ -312,6 +330,10 @@ void cpupri_cleanup(struct cpupri *cp)
 	int i;
 
 	kfree(cp->cpu_to_pri);
+#ifdef __SAFE_C__
+	cp->cpu_to_pri = NULL;
+	cp->nr_cpus = 0;
+#endif
 	for (i = 0; i < CPUPRI_NR_PRIORITIES; i++)
 		free_cpumask_var(cp->pri_to_cpu[i].mask);
 }

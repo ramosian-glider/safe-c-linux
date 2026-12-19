@@ -63,6 +63,53 @@ struct mempolicy {
  * The default fast path of a NULL MPOL_DEFAULT policy is always inlined.
  */
 
+#ifdef __SAFE_C__
+extern void __mpol_put(struct mempolicy *pol);
+static inline void mpol_put(struct mempolicy *__safec_nullable pol)
+{
+	if (pol)
+		__mpol_put(pol);
+}
+
+/*
+ * Does mempolicy pol need explicit unref after use?
+ * Currently only needed for shared policies.
+ */
+static inline int mpol_needs_cond_ref(struct mempolicy *__safec_nullable pol)
+{
+	return (pol && (pol->flags & MPOL_F_SHARED));
+}
+
+static inline void mpol_cond_put(struct mempolicy *__safec_nullable pol)
+{
+	if (mpol_needs_cond_ref(pol))
+		__mpol_put(pol);
+}
+
+extern struct mempolicy *__mpol_dup(struct mempolicy *pol);
+static inline struct mempolicy *__safec_nullable mpol_dup(struct mempolicy *__safec_nullable pol)
+{
+	if (pol)
+		pol = __mpol_dup(pol);
+	return pol;
+}
+
+static inline void mpol_get(struct mempolicy *__safec_nullable pol)
+{
+	if (pol)
+		atomic_inc(&pol->refcnt);
+}
+
+extern bool __mpol_equal(struct mempolicy *a, struct mempolicy *b);
+static inline bool mpol_equal(struct mempolicy *__safec_nullable a, struct mempolicy *__safec_nullable b)
+{
+	if (a == b)
+		return true;
+	if (!a || !b)
+		return false;
+	return __mpol_equal(a, b);
+}
+#else
 extern void __mpol_put(struct mempolicy *pol);
 static inline void mpol_put(struct mempolicy *pol)
 {
@@ -106,6 +153,7 @@ static inline bool mpol_equal(struct mempolicy *a, struct mempolicy *b)
 		return true;
 	return __mpol_equal(a, b);
 }
+#endif
 
 /*
  * Tree of shared policies for a shared memory region.
@@ -125,13 +173,13 @@ void mpol_shared_policy_init(struct shared_policy *sp, struct mempolicy *mpol);
 int mpol_set_shared_policy(struct shared_policy *sp,
 			   struct vm_area_struct *vma, struct mempolicy *mpol);
 void mpol_free_shared_policy(struct shared_policy *sp);
-struct mempolicy *mpol_shared_policy_lookup(struct shared_policy *sp,
-					    pgoff_t idx);
+struct mempolicy *__safec_nullable mpol_shared_policy_lookup(struct shared_policy *sp,
+						      pgoff_t idx);
 
-struct mempolicy *get_task_policy(struct task_struct *p);
+struct mempolicy *__safec_nullable get_task_policy(struct task_struct *p);
 struct mempolicy *__get_vma_policy(struct vm_area_struct *vma,
 		unsigned long addr, pgoff_t *ilx);
-struct mempolicy *get_vma_policy(struct vm_area_struct *vma,
+struct mempolicy *__safec_nullable get_vma_policy(struct vm_area_struct *vma,
 		unsigned long addr, int order, pgoff_t *ilx);
 bool vma_policy_mof(struct vm_area_struct *vma);
 
@@ -142,7 +190,8 @@ extern void mpol_rebind_mm(struct mm_struct *mm, nodemask_t *new);
 
 extern int huge_node(struct vm_area_struct *vma,
 				unsigned long addr, gfp_t gfp_flags,
-				struct mempolicy **mpol, nodemask_t **nodemask);
+				struct mempolicy *__safec_nullable *mpol,
+				nodemask_t *__safec_nullable *nodemask);
 extern bool init_nodemask_of_mempolicy(nodemask_t *mask);
 extern bool mempolicy_in_oom_domain(struct task_struct *tsk,
 				const nodemask_t *mask);
@@ -187,32 +236,33 @@ extern int mempolicy_set_node_perf(unsigned int node,
 
 struct mempolicy {};
 
-static inline struct mempolicy *get_task_policy(struct task_struct *p)
+static inline struct mempolicy *__safec_nullable get_task_policy(struct task_struct *p)
 {
 	return NULL;
 }
 
-static inline bool mpol_equal(struct mempolicy *a, struct mempolicy *b)
+static inline bool mpol_equal(struct mempolicy *__safec_nullable a,
+			      struct mempolicy *__safec_nullable b)
 {
 	return true;
 }
 
-static inline void mpol_put(struct mempolicy *pol)
+static inline void mpol_put(struct mempolicy *__safec_nullable pol)
 {
 }
 
-static inline void mpol_cond_put(struct mempolicy *pol)
+static inline void mpol_cond_put(struct mempolicy *__safec_nullable pol)
 {
 }
 
-static inline void mpol_get(struct mempolicy *pol)
+static inline void mpol_get(struct mempolicy *__safec_nullable pol)
 {
 }
 
 struct shared_policy {};
 
 static inline void mpol_shared_policy_init(struct shared_policy *sp,
-						struct mempolicy *mpol)
+						struct mempolicy *__safec_nullable mpol)
 {
 }
 
@@ -220,13 +270,13 @@ static inline void mpol_free_shared_policy(struct shared_policy *sp)
 {
 }
 
-static inline struct mempolicy *
+static inline struct mempolicy *__safec_nullable
 mpol_shared_policy_lookup(struct shared_policy *sp, pgoff_t idx)
 {
 	return NULL;
 }
 
-static inline struct mempolicy *get_vma_policy(struct vm_area_struct *vma,
+static inline struct mempolicy *__safec_nullable get_vma_policy(struct vm_area_struct *vma,
 				unsigned long addr, int order, pgoff_t *ilx)
 {
 	*ilx = 0;
@@ -258,7 +308,8 @@ static inline void mpol_rebind_mm(struct mm_struct *mm, nodemask_t *new)
 
 static inline int huge_node(struct vm_area_struct *vma,
 				unsigned long addr, gfp_t gfp_flags,
-				struct mempolicy **mpol, nodemask_t **nodemask)
+				struct mempolicy *__safec_nullable *mpol,
+				nodemask_t *__safec_nullable *nodemask)
 {
 	*mpol = NULL;
 	*nodemask = NULL;

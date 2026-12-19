@@ -484,10 +484,10 @@ extern const struct fwnode_operations acpi_device_fwnode_ops;
 extern const struct fwnode_operations acpi_data_fwnode_ops;
 extern const struct fwnode_operations acpi_static_fwnode_ops;
 
-bool is_acpi_device_node(const struct fwnode_handle *fwnode);
-bool is_acpi_data_node(const struct fwnode_handle *fwnode);
+bool is_acpi_device_node(const struct fwnode_handle *__safec_nullable fwnode);
+bool is_acpi_data_node(const struct fwnode_handle *__safec_nullable fwnode);
 
-static inline bool is_acpi_node(const struct fwnode_handle *fwnode)
+static inline bool is_acpi_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return (is_acpi_device_node(fwnode) || is_acpi_data_node(fwnode));
 }
@@ -962,7 +962,7 @@ u32 arch_acpi_add_auto_dep(acpi_handle handle);
 
 #else	/* CONFIG_ACPI */
 
-static inline struct acpi_device *
+static inline struct acpi_device *__safec_nullable
 acpi_find_child_device(struct acpi_device *parent, u64 address,
 		       bool check_children)
 {
@@ -974,7 +974,7 @@ static inline bool acpi_has_method(acpi_handle handle, char *name)
 	return false;
 }
 
-static inline struct device *acpi_bus_get_primary_device(struct acpi_device *adev)
+static inline struct device *__safec_nullable acpi_bus_get_primary_device(struct acpi_device *adev)
 {
 	return NULL;
 }
@@ -989,7 +989,7 @@ static inline const char *acpi_device_hid(struct acpi_device *device)
 	return "";
 }
 
-static inline char *acpi_device_uid(struct acpi_device *device)
+static inline char *__safec_nullable acpi_device_uid(struct acpi_device *device)
 {
 	return NULL;
 }

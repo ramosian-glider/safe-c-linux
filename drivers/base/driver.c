@@ -17,10 +17,14 @@
 #include <linux/sysfs.h>
 #include "base.h"
 
-static struct device *next_device(struct klist_iter *i)
+static struct device *__safec_nullable next_device(struct klist_iter *i)
 {
-	struct klist_node *n = klist_next(i);
+	struct klist_node *__safec_nullable n = klist_next(i);
+#ifdef __SAFE_C__
+	struct device *__safec_nullable dev = 0;
+#else
 	struct device *dev = NULL;
+#endif
 	struct device_private *dev_prv;
 
 	if (n) {
@@ -39,20 +43,33 @@ static struct device *next_device(struct klist_iter *i)
  *
  * Iterate over the @drv's list of devices calling @fn for each one.
  */
-int driver_for_each_device(struct device_driver *drv, struct device *start,
-			   void *data, device_iter_t fn)
+int driver_for_each_device(struct device_driver *drv,
+			   struct device *__safec_nullable start,
+			   void *__safec_nullable data, device_iter_t fn)
 {
 	struct klist_iter i;
-	struct device *dev;
+	struct device *__safec_nullable dev;
 	int error = 0;
 
 	if (!drv)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		klist_iter_init_node(&drv->p->klist_devices, &i,
+				     start ? &device_priv(start)->knode_driver : NULL);
+	}
+	while (!error && (dev = next_device(&i))) {
+		__unsafe {
+			error = fn(dev, (void *)data);
+		}
+	}
+#else
 	klist_iter_init_node(&drv->p->klist_devices, &i,
 			     start ? &start->p->knode_driver : NULL);
 	while (!error && (dev = next_device(&i)))
 		error = fn(dev, data);
+#endif
 	klist_iter_exit(&i);
 	return error;
 }
@@ -73,16 +90,35 @@ EXPORT_SYMBOL_GPL(driver_for_each_device);
  * if it does.  If the callback returns non-zero, this function will
  * return to the caller and not iterate over any more devices.
  */
-struct device *driver_find_device(const struct device_driver *drv,
-				  struct device *start, const void *data,
-				  device_match_t match)
+struct device *__safec_nullable
+driver_find_device(const struct device_driver *drv,
+		   struct device *__safec_nullable start,
+		   const void *__safec_nullable data,
+		   device_match_t match)
 {
 	struct klist_iter i;
-	struct device *dev;
+	struct device *__safec_nullable dev;
 
 	if (!drv || !drv->p)
 		return NULL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		klist_iter_init_node(&drv->p->klist_devices, &i,
+				     (start ? &device_priv(start)->knode_driver : NULL));
+	}
+	while ((dev = next_device(&i))) {
+		bool matched;
+
+		__unsafe {
+			matched = match(dev, (const void *)data);
+		}
+		if (matched) {
+			get_device(dev);
+			break;
+		}
+	}
+#else
 	klist_iter_init_node(&drv->p->klist_devices, &i,
 			     (start ? &start->p->knode_driver : NULL));
 	while ((dev = next_device(&i))) {
@@ -91,6 +127,7 @@ struct device *driver_find_device(const struct device_driver *drv,
 			break;
 		}
 	}
+#endif
 	klist_iter_exit(&i);
 	return dev;
 }
@@ -174,10 +211,12 @@ int driver_register(struct device_driver *drv)
 	ret = bus_add_driver(drv);
 	if (ret)
 		return ret;
-	ret = driver_add_groups(drv, drv->groups);
-	if (ret) {
-		bus_remove_driver(drv);
-		return ret;
+	if (drv->groups) {
+		ret = driver_add_groups(drv, drv->groups);
+		if (ret) {
+			bus_remove_driver(drv);
+			return ret;
+		}
 	}
 	kobject_uevent(&drv->p->kobj, KOBJ_ADD);
 	deferred_probe_extend_timeout();
@@ -198,7 +237,8 @@ void driver_unregister(struct device_driver *drv)
 		WARN(1, "Unexpected driver unregister!\n");
 		return;
 	}
-	driver_remove_groups(drv, drv->groups);
+	if (drv->groups)
+		driver_remove_groups(drv, drv->groups);
 	bus_remove_driver(drv);
 }
 EXPORT_SYMBOL_GPL(driver_unregister);

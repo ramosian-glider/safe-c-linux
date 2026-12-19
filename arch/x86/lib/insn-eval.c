@@ -664,7 +664,10 @@ static bool get_desc(struct desc_struct *out, unsigned short sel)
 	if (desc_base > gdt_desc.size)
 		return false;
 
-	*out = *(struct desc_struct *)(gdt_desc.address + desc_base);
+	__unsafe {
+		*out = *__unsafe_forge_single(struct desc_struct *,
+					      gdt_desc.address + desc_base);
+	}
 	return true;
 }
 
@@ -889,14 +892,20 @@ int insn_get_modrm_reg_off(struct insn *insn, struct pt_regs *regs)
  * The register indicated by the reg part of the ModRM byte.
  * The register is obtained as a pointer within pt_regs.
  */
-unsigned long *insn_get_modrm_reg_ptr(struct insn *insn, struct pt_regs *regs)
+unsigned long *__safec_nullable insn_get_modrm_reg_ptr(struct insn *insn, struct pt_regs *regs)
 {
 	int offset;
 
 	offset = insn_get_modrm_reg_off(insn, regs);
 	if (offset < 0)
 		return NULL;
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(unsigned long *, (unsigned long)regs + offset);
+	}
+#else
 	return (void *)regs + offset;
+#endif
 }
 
 /**
@@ -1283,7 +1292,9 @@ static void __user *get_addr_ref_16(struct insn *insn, struct pt_regs *regs)
 		linear_addr &= 0xfffff;
 
 out:
-	return (void __user *)linear_addr;
+	__unsafe {
+		return __unsafe_forge_single(void __user *, linear_addr);
+	}
 }
 
 /**
@@ -1372,7 +1383,9 @@ static void __user *get_addr_ref_32(struct insn *insn, struct pt_regs *regs)
 		linear_addr &= 0xfffff;
 
 out:
-	return (void __user *)linear_addr;
+	__unsafe {
+		return __unsafe_forge_single(void __user *, linear_addr);
+	}
 }
 
 /**
@@ -1430,7 +1443,9 @@ static void __user *get_addr_ref_64(struct insn *insn, struct pt_regs *regs)
 	linear_addr = (unsigned long)eff_addr + seg_base;
 
 out:
-	return (void __user *)linear_addr;
+	__unsafe {
+		return __unsafe_forge_single(void __user *, linear_addr);
+	}
 }
 #endif /* CONFIG_X86_64 */
 
@@ -1452,10 +1467,10 @@ out:
 void __user *insn_get_addr_ref(struct insn *insn, struct pt_regs *regs)
 {
 	if (!insn || !regs)
-		return (void __user *)-1L;
+		goto err;
 
 	if (insn_get_opcode(insn))
-		return (void __user *)-1L;
+		goto err;
 
 	switch (insn->addr_bytes) {
 	case 2:
@@ -1465,8 +1480,16 @@ void __user *insn_get_addr_ref(struct insn *insn, struct pt_regs *regs)
 	case 8:
 		return get_addr_ref_64(insn, regs);
 	default:
-		return (void __user *)-1L;
+		break;
 	}
+err:
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void __user *, (unsigned long)-1L);
+	}
+#else
+	return (void __user *)-1L;
+#endif
 }
 
 int insn_get_effective_ip(struct pt_regs *regs, unsigned long *ip)
@@ -1512,7 +1535,10 @@ int insn_fetch_from_user(struct pt_regs *regs, unsigned char buf[MAX_INSN_SIZE])
 	if (insn_get_effective_ip(regs, &ip))
 		return -EINVAL;
 
-	not_copied = copy_from_user(buf, (void __user *)ip, MAX_INSN_SIZE);
+	__unsafe {
+		not_copied = copy_from_user(buf, __unsafe_forge_single(void __user *, ip),
+					    MAX_INSN_SIZE);
+	}
 
 	return MAX_INSN_SIZE - not_copied;
 }
@@ -1540,7 +1566,11 @@ int insn_fetch_from_user_inatomic(struct pt_regs *regs, unsigned char buf[MAX_IN
 	if (insn_get_effective_ip(regs, &ip))
 		return -EINVAL;
 
-	not_copied = __copy_from_user_inatomic(buf, (void __user *)ip, MAX_INSN_SIZE);
+	__unsafe {
+		not_copied = __copy_from_user_inatomic(buf,
+						       __unsafe_forge_single(void __user *, ip),
+						       MAX_INSN_SIZE);
+	}
 
 	return MAX_INSN_SIZE - not_copied;
 }
@@ -1696,8 +1726,8 @@ bool insn_is_nop(struct insn *insn)
 {
 	u8 b3 = 0, x3 = 0, r3 = 0;
 	u8 b4 = 0, x4 = 0, r4 = 0, m = 0;
-	u8 modrm, modrm_mod, modrm_reg, modrm_rm;
-	u8 sib = 0, sib_scale, sib_index, sib_base;
+	u8 modrm, modrm_mod = 0, modrm_reg = 0, modrm_rm = 0;
+	u8 sib = 0, sib_scale = 0, sib_index = 0, sib_base;
 	u8 nrex, rex;
 	u8 p, rep = 0;
 

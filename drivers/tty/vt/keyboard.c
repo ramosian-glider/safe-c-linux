@@ -49,6 +49,27 @@
 
 #include <asm/irq_regs.h>
 
+#ifdef __SAFE_C__
+extern struct kbdiacruc accent_table[MAX_DIACR];
+#endif
+
+static inline unsigned short *
+__bidi_indexable __safec_nullable
+kbd_key_map(unsigned int idx)
+{
+	unsigned short *m = key_maps[idx];
+#ifdef __SAFE_C__
+	if (!m)
+		return NULL;
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(unsigned short *, m,
+						     (size_t)NR_KEYS * sizeof(*m));
+	}
+#else
+	return m;
+#endif
+}
+
 /*
  * Exported functions/variables
  */
@@ -161,6 +182,14 @@ static bool vt_switch;
  */
 static ATOMIC_NOTIFIER_HEAD(keyboard_notifier_list);
 
+static inline int kbd_notify(unsigned long val,
+			     struct keyboard_notifier_param *p)
+{
+	__unsafe {
+		return atomic_notifier_call_chain(&keyboard_notifier_list, val, p);
+	}
+}
+
 int register_keyboard_notifier(struct notifier_block *nb)
 {
 	return atomic_notifier_chain_register(&keyboard_notifier_list, nb);
@@ -190,7 +219,13 @@ struct getset_keycode_data {
 
 static int getkeycode_helper(struct input_handle *handle, void *data)
 {
+#ifdef __SAFE_C__
+	struct getset_keycode_data *__single d;
+
+	__unsafe { d = __unsafe_forge_single(struct getset_keycode_data *, data); }
+#else
 	struct getset_keycode_data *d = data;
+#endif
 
 	d->error = input_get_keycode(handle->dev, &d->ke);
 
@@ -217,7 +252,13 @@ static int getkeycode(unsigned int scancode)
 
 static int setkeycode_helper(struct input_handle *handle, void *data)
 {
+#ifdef __SAFE_C__
+	struct getset_keycode_data *__single d;
+
+	__unsafe { d = __unsafe_forge_single(struct getset_keycode_data *, data); }
+#else
 	struct getset_keycode_data *d = data;
+#endif
 
 	d->error = input_set_keycode(handle->dev, &d->ke);
 
@@ -249,7 +290,13 @@ static int setkeycode(unsigned int scancode, unsigned int keycode)
 
 static int kd_sound_helper(struct input_handle *handle, void *data)
 {
+#ifdef __SAFE_C__
+	unsigned int *__single hz;
+
+	__unsafe { hz = __unsafe_forge_single(unsigned int *, data); }
+#else
 	unsigned int *hz = data;
+#endif
 	struct input_dev *dev = handle->dev;
 
 	if (test_bit(EV_SND, dev->evbit)) {
@@ -267,15 +314,23 @@ static int kd_sound_helper(struct input_handle *handle, void *data)
 
 static void kd_nosound(struct timer_list *unused)
 {
-	static unsigned int zero;
+	unsigned int zero = 0;
 
 	input_handler_for_each_handle(&kbd_handler, &zero, kd_sound_helper);
 }
 
+#ifdef __SAFE_C__
+static struct timer_list kd_mksound_timer;
+#else
 static DEFINE_TIMER(kd_mksound_timer, kd_nosound);
+#endif
 
 void kd_mksound(unsigned int hz, unsigned int ticks)
 {
+#ifdef __SAFE_C__
+	if (unlikely(!kd_mksound_timer.function))
+		return;
+#endif
 	timer_delete_sync(&kd_mksound_timer);
 
 	input_handler_for_each_handle(&kbd_handler, &hz, kd_sound_helper);
@@ -292,7 +347,16 @@ EXPORT_SYMBOL(kd_mksound);
 static int kbd_rate_helper(struct input_handle *handle, void *data)
 {
 	struct input_dev *dev = handle->dev;
+#ifdef __SAFE_C__
+	struct kbd_repeat *__bidi_indexable rpt;
+
+	__unsafe {
+		rpt = __unsafe_forge_bidi_indexable(struct kbd_repeat *, data,
+						    2 * sizeof(*rpt));
+	}
+#else
 	struct kbd_repeat *rpt = data;
+#endif
 
 	if (test_bit(EV_REP, dev->evbit)) {
 
@@ -333,16 +397,27 @@ static void put_queue(struct vc_data *vc, int ch)
 	tty_flip_buffer_push(&vc->port);
 }
 
-static void puts_queue(struct vc_data *vc, const char *cp)
+static void puts_queue(struct vc_data *vc,
+		       const char *__null_terminated _Noescape cp
+		       )
 {
 	guard(spinlock_irqsave)(&vc->port.lock);
+#ifdef __SAFE_C__
+	size_t len = strlen(cp);
+
+	__unsafe {
+		tty_insert_flip_string(&vc->port,
+			(const u8 *)__unsafe_null_terminated_to_indexable(cp), len);
+	}
+#else
 	tty_insert_flip_string(&vc->port, cp, strlen(cp));
+#endif
 	tty_flip_buffer_push(&vc->port);
 }
 
 static void applkey(struct vc_data *vc, int key, char mode)
 {
-	static char buf[] = { 0x1b, 'O', 0x00, 0x00 };
+	char buf[] = { 0x1b, 'O', 0x00, 0x00 };
 
 	buf[1] = (mode ? 'O' : '[');
 	buf[2] = key;
@@ -409,12 +484,16 @@ static void set_leds(void)
 static void do_compute_shiftstate(void)
 {
 	unsigned int k, sym, val;
+	unsigned short *__bidi_indexable __safec_nullable key_map = kbd_key_map(0);
 
 	shift_state = 0;
 	memset(shift_down, 0, sizeof(shift_down));
 
+	if (!key_map)
+		return;
+
 	for_each_set_bit(k, key_down, min(NR_KEYS, KEY_CNT)) {
-		sym = U(key_maps[0][k]);
+		sym = U(key_map[k]);
 		if (KTYP(sym) != KT_SHIFT && KTYP(sym) != KT_SLOCK)
 			continue;
 
@@ -633,7 +712,7 @@ static void fn_spawn_con(struct vc_data *vc)
 	if (vt_spawn_con.pid)
 		if (kill_pid(vt_spawn_con.pid, vt_spawn_con.sig, 1)) {
 			put_pid(vt_spawn_con.pid);
-			vt_spawn_con.pid = NULL;
+			__unsafe { vt_spawn_con.pid = NULL; }
 		}
 }
 
@@ -762,8 +841,13 @@ static void k_fn(struct vc_data *vc, unsigned char value, char up_flag)
 
 	if ((unsigned)value < ARRAY_SIZE(func_table)) {
 		guard(spinlock_irqsave)(&func_buf_lock);
-		if (func_table[value])
-			puts_queue(vc, func_table[value]);
+		if (func_table[value]) {
+			__unsafe {
+				puts_queue(vc,
+					   __unsafe_forge_null_terminated(const char *,
+									  func_table[value]));
+			}
+		}
 	} else
 		pr_err("k_fn called with value=%d\n", value);
 }
@@ -978,8 +1062,8 @@ module_param(brl_nbchords, uint, 0644);
 
 static void k_brlcommit(struct vc_data *vc, unsigned int pattern, char up_flag)
 {
-	static unsigned long chords;
-	static unsigned committed;
+	__unsafe static unsigned long chords;
+	__unsafe static unsigned committed;
 
 	if (!brl_nbchords)
 		k_deadunicode(vc, BRL_UC_ROW | pattern, up_flag);
@@ -996,8 +1080,8 @@ static void k_brlcommit(struct vc_data *vc, unsigned int pattern, char up_flag)
 
 static void k_brl(struct vc_data *vc, unsigned char value, char up_flag)
 {
-	static unsigned pressed, committing;
-	static unsigned long releasestart;
+	__unsafe static unsigned pressed, committing;
+	__unsafe static unsigned long releasestart;
 
 	if (kbd->kbdmode != VC_UNICODE) {
 		if (!up_flag)
@@ -1160,7 +1244,15 @@ static void kbd_init_leds(void)
 
 static int kbd_update_leds_helper(struct input_handle *handle, void *data)
 {
+#ifdef __SAFE_C__
+	unsigned int *__single lp;
+	unsigned int leds;
+
+	__unsafe { lp = __unsafe_forge_single(unsigned int *, data); }
+	leds = *lp;
+#else
 	unsigned int leds = *(unsigned int *)data;
+#endif
 
 	if (test_bit(EV_LED, handle->dev->evbit)) {
 		input_inject_event(handle, EV_LED, LED_SCROLLL, !!(leds & BIT(0)));
@@ -1425,7 +1517,10 @@ static int emulate_raw(struct vc_data *vc, unsigned int keycode, unsigned char u
 
 static void kbd_rawcode(unsigned char data)
 {
-	struct vc_data *vc = vc_cons[fg_console].d;
+	struct vc_data *__safec_nullable vc = vc_cons[fg_console].d;
+
+	if (!vc)
+		return;
 
 	kbd = &kbd_table[vc->vc_num];
 	if (kbd->kbdmode == VC_RAW)
@@ -1434,20 +1529,27 @@ static void kbd_rawcode(unsigned char data)
 
 static void kbd_keycode(unsigned int keycode, int down, bool hw_raw)
 {
-	struct vc_data *vc = vc_cons[fg_console].d;
-	unsigned short keysym, *key_map;
+	struct vc_data *__safec_nullable vc = vc_cons[fg_console].d;
+	unsigned short keysym;
+	unsigned short *__bidi_indexable __safec_nullable key_map;
+	unsigned short *__bidi_indexable __safec_nullable km0;
 	unsigned char type;
 	bool raw_mode;
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 	int shift_final;
-	struct keyboard_notifier_param param = { .vc = vc, .value = keycode, .down = down };
+	struct keyboard_notifier_param param;
 	int rc;
+
+	if (!vc)
+		return;
+
+	param = (struct keyboard_notifier_param){ .vc = vc, .value = keycode, .down = down };
 
 	tty = tty_port_tty_get(&vc->port);
 
 	if (tty && (!tty->driver_data)) {
 		/* No driver data? Strange. Okay we fix it then. */
-		tty->driver_data = vc;
+		__unsafe { tty->driver_data = vc; }
 	}
 
 	kbd = &kbd_table[vc->vc_num];
@@ -1511,7 +1613,7 @@ static void kbd_keycode(unsigned int keycode, int down, bool hw_raw)
 
 	param.shift = shift_final = (shift_state | kbd->slockstate) ^ kbd->lockstate;
 	param.ledstate = kbd->ledflagstate;
-	key_map = key_maps[shift_final];
+	key_map = kbd_key_map(shift_final);
 
 	/*
 	 * Fall back to the plain map if modifiers are active, the modifier-
@@ -1519,20 +1621,19 @@ static void kbd_keycode(unsigned int keycode, int down, bool hw_raw)
 	 * modifier-aware key type (KT_CUR or KT_CSI). These handlers encode
 	 * the modifier state into the emitted escape sequence.
 	 */
+	km0 = kbd_key_map(0);
 	if (shift_final && keycode < NR_KEYS &&
-	    (!key_map || key_map[keycode] == K_HOLE) && key_maps[0]) {
-		unsigned short plain = key_maps[0][keycode];
+	    (!key_map || key_map[keycode] == K_HOLE) && km0) {
+		unsigned short plain = km0[keycode];
 		unsigned char type = KTYP(plain);
 
 		if (type >= 0xf0 && (type - 0xf0 == KT_CUR || type - 0xf0 == KT_CSI))
-			key_map = key_maps[0];
+			key_map = km0;
 	}
 
-	rc = atomic_notifier_call_chain(&keyboard_notifier_list,
-					KBD_KEYCODE, &param);
+	rc = kbd_notify(KBD_KEYCODE, &param);
 	if (rc == NOTIFY_STOP || !key_map) {
-		atomic_notifier_call_chain(&keyboard_notifier_list,
-					   KBD_UNBOUND_KEYCODE, &param);
+		kbd_notify(KBD_UNBOUND_KEYCODE, &param);
 		do_compute_shiftstate();
 		kbd->slockstate = 0;
 		return;
@@ -1549,8 +1650,7 @@ static void kbd_keycode(unsigned int keycode, int down, bool hw_raw)
 
 	if (type < 0xf0) {
 		param.value = keysym;
-		rc = atomic_notifier_call_chain(&keyboard_notifier_list,
-						KBD_UNICODE, &param);
+		rc = kbd_notify(KBD_UNICODE, &param);
 		if (rc != NOTIFY_STOP)
 			if (down && !(raw_mode || kbd->kbdmode == VC_OFF))
 				k_unicode(vc, keysym, !down);
@@ -1562,15 +1662,14 @@ static void kbd_keycode(unsigned int keycode, int down, bool hw_raw)
 	if (type == KT_LETTER) {
 		type = KT_LATIN;
 		if (vc_kbd_led(kbd, VC_CAPSLOCK)) {
-			key_map = key_maps[shift_final ^ BIT(KG_SHIFT)];
+			key_map = kbd_key_map(shift_final ^ BIT(KG_SHIFT));
 			if (key_map)
 				keysym = key_map[keycode];
 		}
 	}
 
 	param.value = keysym;
-	rc = atomic_notifier_call_chain(&keyboard_notifier_list,
-					KBD_KEYSYM, &param);
+	rc = kbd_notify(KBD_KEYSYM, &param);
 	if (rc == NOTIFY_STOP)
 		return;
 
@@ -1580,7 +1679,7 @@ static void kbd_keycode(unsigned int keycode, int down, bool hw_raw)
 	(*k_handler[type])(vc, KVAL(keysym), !down);
 
 	param.ledstate = kbd->ledflagstate;
-	atomic_notifier_call_chain(&keyboard_notifier_list, KBD_POST_KEYSYM, &param);
+	kbd_notify(KBD_POST_KEYSYM, &param);
 
 	if (type != KT_SLOCK)
 		kbd->slockstate = 0;
@@ -1691,7 +1790,9 @@ static const struct input_device_id kbd_ids[] = {
 	{ },    /* Terminating entry */
 };
 
+#ifndef __SAFE_C__
 MODULE_DEVICE_TABLE(input, kbd_ids);
+#endif
 
 static struct input_handler kbd_handler = {
 	.event		= kbd_event,
@@ -1720,6 +1821,10 @@ int __init kbd_init(void)
 
 	kbd_init_leds();
 
+#ifdef __SAFE_C__
+	__unsafe { timer_setup(&kd_mksound_timer, kd_nosound, 0); }
+#endif
+
 	error = input_register_handler(&kbd_handler);
 	if (error)
 		return error;
@@ -1734,13 +1839,27 @@ int __init kbd_init(void)
 
 static int vt_do_kdgkbdiacr(void __user *udp)
 {
-	struct kbdiacrs __user *a = udp;
-	int i, asize;
+#ifdef __SAFE_C__
+	struct kbdiacrs __user *__single a;
+	void *__single __safec_nullable mem __free(kfree) =
+		kmalloc_objs(struct kbdiacr, MAX_DIACR);
+	struct kbdiacr *__bidi_indexable dia;
 
+	__unsafe { a = __unsafe_forge_single(struct kbdiacrs __user *, udp); }
+	if (!mem)
+		return -ENOMEM;
+	__unsafe {
+		dia = __unsafe_forge_bidi_indexable(struct kbdiacr *, mem,
+						    (size_t)MAX_DIACR * sizeof(*dia));
+	}
+#else
+	struct kbdiacrs __user *a = udp;
 	struct kbdiacr __free(kfree) *dia = kmalloc_objs(struct kbdiacr,
 							 MAX_DIACR);
 	if (!dia)
 		return -ENOMEM;
+#endif
+	int i, asize;
 
 	/* Lock the diacriticals table, make a copy and then
 	   copy it after we unlock */
@@ -1762,10 +1881,18 @@ static int vt_do_kdgkbdiacr(void __user *udp)
 
 static int vt_do_kdgkbdiacruc(void __user *udp)
 {
+#ifdef __SAFE_C__
+	struct kbdiacrsuc __user *__single a;
+	void *__single __safec_nullable buf __free(kfree) =
+		kmalloc_objs(struct kbdiacruc, MAX_DIACR);
+
+	__unsafe { a = __unsafe_forge_single(struct kbdiacrsuc __user *, udp); }
+#else
 	struct kbdiacrsuc __user *a = udp;
+	void __free(kfree) *buf = kmalloc_objs(struct kbdiacruc, MAX_DIACR);
+#endif
 	int asize;
 
-	void __free(kfree) *buf = kmalloc_objs(struct kbdiacruc, MAX_DIACR);
 	if (buf == NULL)
 		return -ENOMEM;
 
@@ -1773,7 +1900,17 @@ static int vt_do_kdgkbdiacruc(void __user *udp)
 	   copy it after we unlock */
 	scoped_guard(spinlock_irqsave, &kbd_event_lock) {
 		asize = accent_table_size;
+#ifdef __SAFE_C__
+		struct kbdiacruc *__bidi_indexable dst;
+
+		__unsafe {
+			dst = __unsafe_forge_bidi_indexable(struct kbdiacruc *, buf,
+							    (size_t)MAX_DIACR * sizeof(*dst));
+		}
+		memcpy(dst, accent_table, asize * sizeof(struct kbdiacruc));
+#else
 		memcpy(buf, accent_table, asize * sizeof(struct kbdiacruc));
+#endif
 	}
 
 	if (put_user(asize, &a->kb_cnt))
@@ -1786,8 +1923,16 @@ static int vt_do_kdgkbdiacruc(void __user *udp)
 
 static int vt_do_kdskbdiacr(void __user *udp, int perm)
 {
+#ifdef __SAFE_C__
+	struct kbdiacrs __user *__single a;
+	void *__single __safec_nullable mem __free(kfree) = NULL;
+	struct kbdiacr *__bidi_indexable __safec_nullable dia = NULL;
+
+	__unsafe { a = __unsafe_forge_single(struct kbdiacrs __user *, udp); }
+#else
 	struct kbdiacrs __user *a = udp;
 	struct kbdiacr __free(kfree) *dia = NULL;
+#endif
 	unsigned int ct;
 	int i;
 
@@ -1799,21 +1944,34 @@ static int vt_do_kdskbdiacr(void __user *udp, int perm)
 		return -EINVAL;
 
 	if (ct) {
+#ifdef __SAFE_C__
+		mem = memdup_array_user(a->kbdiacr, ct, sizeof(struct kbdiacr));
+		if (IS_ERR(mem))
+			return PTR_ERR(mem);
+		__unsafe {
+			dia = __unsafe_forge_bidi_indexable(struct kbdiacr *,
+							    mem,
+							    (size_t)ct * sizeof(*dia));
+		}
+#else
 		dia = memdup_array_user(a->kbdiacr,
 					ct, sizeof(struct kbdiacr));
 		if (IS_ERR(dia))
 			return PTR_ERR(dia);
+#endif
 	}
 
 	guard(spinlock_irqsave)(&kbd_event_lock);
 	accent_table_size = ct;
-	for (i = 0; i < ct; i++) {
-		accent_table[i].diacr =
-				conv_8bit_to_uni(dia[i].diacr);
-		accent_table[i].base =
-				conv_8bit_to_uni(dia[i].base);
-		accent_table[i].result =
-				conv_8bit_to_uni(dia[i].result);
+	if (dia) {
+		for (i = 0; i < ct; i++) {
+			accent_table[i].diacr =
+					conv_8bit_to_uni(dia[i].diacr);
+			accent_table[i].base =
+					conv_8bit_to_uni(dia[i].base);
+			accent_table[i].result =
+					conv_8bit_to_uni(dia[i].result);
+		}
 	}
 
 	return 0;
@@ -1821,9 +1979,16 @@ static int vt_do_kdskbdiacr(void __user *udp, int perm)
 
 static int vt_do_kdskbdiacruc(void __user *udp, int perm)
 {
+#ifdef __SAFE_C__
+	struct kbdiacrsuc __user *__single a;
+	void *__single __safec_nullable buf __free(kfree) = NULL;
+
+	__unsafe { a = __unsafe_forge_single(struct kbdiacrsuc __user *, udp); }
+#else
 	struct kbdiacrsuc __user *a = udp;
-	unsigned int ct;
 	void __free(kfree) *buf = NULL;
+#endif
+	unsigned int ct;
 
 	if (!perm)
 		return -EPERM;
@@ -1841,9 +2006,21 @@ static int vt_do_kdskbdiacruc(void __user *udp, int perm)
 			return PTR_ERR(buf);
 	}
 	guard(spinlock_irqsave)(&kbd_event_lock);
-	if (ct)
+	if (ct && buf) {
+#ifdef __SAFE_C__
+		const struct kbdiacruc *__bidi_indexable src;
+
+		__unsafe {
+			src = __unsafe_forge_bidi_indexable(const struct kbdiacruc *,
+							    buf,
+							    (size_t)ct * sizeof(*src));
+		}
+		memcpy(accent_table, src, ct * sizeof(struct kbdiacruc));
+#else
 		memcpy(accent_table, buf,
 				ct * sizeof(struct kbdiacruc));
+#endif
+	}
 	accent_table_size = ct;
 	return 0;
 }
@@ -1959,11 +2136,11 @@ int vt_do_kbkeycode_ioctl(int cmd, struct kbkeycode __user *user_kbkc, int perm)
 static unsigned short vt_kdgkbent(unsigned char kbdmode, unsigned char idx,
 		unsigned char map)
 {
-	unsigned short *key_map;
+	unsigned short *__bidi_indexable __safec_nullable key_map;
 
 	/* Ensure another thread doesn't free it under us */
 	guard(spinlock_irqsave)(&kbd_event_lock);
-	key_map = key_maps[map];
+	key_map = kbd_key_map(map);
 	if (key_map) {
 		unsigned short val = U(key_map[idx]);
 		if (kbdmode != VC_UNICODE && KTYP(val) >= NR_TYPES)
@@ -1977,14 +2154,15 @@ static unsigned short vt_kdgkbent(unsigned char kbdmode, unsigned char idx,
 static int vt_kdskbent(unsigned char kbdmode, unsigned char idx,
 		unsigned char map, unsigned short val)
 {
-	unsigned short *key_map, oldval;
+	unsigned short *__bidi_indexable __safec_nullable key_map;
+	unsigned short oldval;
 
 	if (!idx && val == K_NOSUCHMAP) {
 		guard(spinlock_irqsave)(&kbd_event_lock);
 		/* deallocate map */
-		key_map = key_maps[map];
+		key_map = kbd_key_map(map);
 		if (map && key_map) {
-			key_maps[map] = NULL;
+			__unsafe { key_maps[map] = NULL; }
 			if (key_map[0] == U(K_ALLOCATED)) {
 				kfree(key_map);
 				keymap_count--;
@@ -2007,28 +2185,62 @@ static int vt_kdskbent(unsigned char kbdmode, unsigned char idx,
 		return 0;
 #endif
 
+#ifdef __SAFE_C__
+	void *__single __safec_nullable new_mem __free(kfree) =
+		kmalloc_array(ARRAY_SIZE(plain_map), sizeof(unsigned short),
+			      GFP_KERNEL);
+	if (!new_mem)
+		return -ENOMEM;
+#else
 	unsigned short __free(kfree) *new_map =
 		kmalloc_array(ARRAY_SIZE(plain_map), sizeof(*new_map),
 			      GFP_KERNEL);
 	if (!new_map)
 		return -ENOMEM;
+#endif
 
 	guard(spinlock_irqsave)(&kbd_event_lock);
-	key_map = key_maps[map];
+	key_map = kbd_key_map(map);
 	if (key_map == NULL) {
 		int j;
 
 		if (keymap_count >= MAX_NR_OF_USER_KEYMAPS && !capable(CAP_SYS_RESOURCE))
 			return -EPERM;
 
-		key_map = key_maps[map] = no_free_ptr(new_map);
-		key_map[0] = U(K_ALLOCATED);
+#ifdef __SAFE_C__
+		unsigned short *__single raw_map = no_free_ptr(new_mem);
+		unsigned short *__bidi_indexable new_km;
+
+		if (!raw_map)
+			return -ENOMEM;
+		key_maps[map] = raw_map;
+		__unsafe {
+			new_km = __unsafe_forge_bidi_indexable(unsigned short *,
+							       raw_map,
+							       (size_t)NR_KEYS *
+							       sizeof(*new_km));
+		}
+#else
+		unsigned short *new_km = key_maps[map] = no_free_ptr(new_map);
+#endif
+		new_km[0] = U(K_ALLOCATED);
 		for (j = 1; j < NR_KEYS; j++)
-			key_map[j] = U(K_HOLE);
+			new_km[j] = U(K_HOLE);
 		keymap_count++;
+		key_map = new_km;
 	}
 
-	oldval = U(key_map[idx]);
+#ifdef __SAFE_C__
+	unsigned short *__bidi_indexable km;
+
+	if (!key_map)
+		return -ENOMEM;
+	km = key_map;
+#else
+	unsigned short *km = key_map;
+#endif
+
+	oldval = U(km[idx]);
 	if (val == oldval)
 		return 0;
 
@@ -2036,7 +2248,7 @@ static int vt_kdskbent(unsigned char kbdmode, unsigned char idx,
 	if ((oldval == K_SAK || val == K_SAK) && !capable(CAP_SYS_ADMIN))
 		return -EPERM;
 
-	key_map[idx] = U(val);
+	km[idx] = U(val);
 	if (!map && (KTYP(oldval) == KT_SHIFT || KTYP(val) == KT_SHIFT))
 		do_compute_shiftstate();
 
@@ -2066,19 +2278,45 @@ int vt_do_kdsk_ioctl(int cmd, struct kbentry __user *user_kbe, int perm,
 	return 0;
 }
 
-static char *vt_kdskbsent(char *kbs, unsigned char cur)
+static void *__safec_nullable vt_kdskbsent(char *kbs, unsigned char cur)
 {
-	static DECLARE_BITMAP(is_kmalloc, MAX_NR_FUNC);
+	__unsafe static DECLARE_BITMAP(is_kmalloc, MAX_NR_FUNC);
 	char *cur_f = func_table[cur];
 
+#ifdef __SAFE_C__
+	if (cur_f) {
+		size_t cur_len;
+		const char *__null_terminated kbs_nt;
+
+		__unsafe {
+			cur_len = strlen(__unsafe_forge_null_terminated(const char *, cur_f));
+			kbs_nt = __unsafe_forge_null_terminated(const char *, kbs);
+		}
+		if (cur_len >= strlen(kbs_nt)) {
+			__unsafe {
+				char *__bidi_indexable dst =
+					__unsafe_forge_bidi_indexable(char *, cur_f, cur_len + 1);
+				snprintf(dst, cur_len + 1, "%s", kbs_nt);
+			}
+			return kbs;
+		}
+	}
+#else
 	if (cur_f && strlen(cur_f) >= strlen(kbs)) {
 		strcpy(cur_f, kbs);
 		return kbs;
 	}
+#endif
 
 	func_table[cur] = kbs;
 
+#ifdef __SAFE_C__
+	if (__test_and_set_bit(cur, is_kmalloc))
+		__unsafe { return __unsafe_forge_single(void *, cur_f); }
+	return NULL;
+#else
 	return __test_and_set_bit(cur, is_kmalloc) ? cur_f : NULL;
+#endif
 }
 
 int vt_do_kdgkb_ioctl(int cmd, struct kbsentry __user *user_kdgkb, int perm)
@@ -2095,12 +2333,32 @@ int vt_do_kdgkb_ioctl(int cmd, struct kbsentry __user *user_kdgkb, int perm)
 		/* size should have been a struct member */
 		ssize_t len = sizeof(user_kdgkb->kb_string);
 
+#ifdef __SAFE_C__
+		void *__single __safec_nullable mem __free(kfree) = kmalloc(len, GFP_KERNEL);
+		char *__bidi_indexable kbs;
+
+		if (!mem)
+			return -ENOMEM;
+		__unsafe { kbs = __unsafe_forge_bidi_indexable(char *, mem, len); }
+
+		scoped_guard(spinlock_irqsave, &func_buf_lock) {
+			const char *__null_terminated src = "";
+
+			if (func_table[kb_func])
+				__unsafe {
+					src = __unsafe_forge_null_terminated(const char *,
+									     func_table[kb_func]);
+				}
+			len = strscpy(kbs, src, len);
+		}
+#else
 		char __free(kfree) *kbs = kmalloc(len, GFP_KERNEL);
 		if (!kbs)
 			return -ENOMEM;
 
 		scoped_guard(spinlock_irqsave, &func_buf_lock)
 			len = strscpy(kbs, func_table[kb_func] ? : "", len);
+#endif
 
 		if (len < 0)
 			return -ENOSPC;
@@ -2110,10 +2368,29 @@ int vt_do_kdgkb_ioctl(int cmd, struct kbsentry __user *user_kdgkb, int perm)
 
 		return 0;
 	}
-	case KDSKBSENT:
+	case KDSKBSENT: {
 		if (!perm || !capable(CAP_SYS_TTY_CONFIG))
 			return -EPERM;
 
+#ifdef __SAFE_C__
+		char *__single __safec_nullable kbs_raw;
+		char *__single kbs;
+		void *__single __safec_nullable free_p __free(kfree) = NULL;
+
+		__unsafe {
+			kbs_raw = strndup_user(__unsafe_forge_null_terminated(const char __user *,
+									      user_kdgkb->kb_string),
+					       sizeof(user_kdgkb->kb_string));
+		}
+		if (IS_ERR(kbs_raw))
+			return PTR_ERR(kbs_raw);
+		if (!kbs_raw)
+			return -ENOMEM;
+		kbs = kbs_raw;
+
+		guard(spinlock_irqsave)(&func_buf_lock);
+		free_p = vt_kdskbsent(kbs, kb_func);
+#else
 		char __free(kfree) *kbs = strndup_user(user_kdgkb->kb_string,
 						       sizeof(user_kdgkb->kb_string));
 		if (IS_ERR(kbs))
@@ -2121,8 +2398,10 @@ int vt_do_kdgkb_ioctl(int cmd, struct kbsentry __user *user_kdgkb, int perm)
 
 		guard(spinlock_irqsave)(&func_buf_lock);
 		kbs = vt_kdskbsent(kbs, kb_func);
+#endif
 
 		return 0;
+	}
 	}
 
 	return 0;
@@ -2136,10 +2415,18 @@ int vt_do_kdskled(unsigned int console, int cmd, unsigned long arg, int perm)
         switch(cmd) {
 	/* the ioctls below read/set the flags usually shown in the leds */
 	/* don't use them - they will go away without warning */
-	case KDGKBLED:
+	case KDGKBLED: {
 		scoped_guard(spinlock_irqsave, &kbd_event_lock)
 			ucval = kb->ledflagstate | (kb->default_ledflagstate << 4);
+#ifdef __SAFE_C__
+		char __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(char __user *, arg); }
+		return put_user(ucval, uarg);
+#else
 		return put_user(ucval, (char __user *)arg);
+#endif
+	}
 
 	case KDSKBLED:
 		if (!perm)
@@ -2155,9 +2442,17 @@ int vt_do_kdskled(unsigned int console, int cmd, unsigned long arg, int perm)
 
 	/* the ioctls below only set the lights, not the functions */
 	/* for those, see KDGKBLED and KDSKBLED above */
-	case KDGETLED:
+	case KDGETLED: {
 		ucval = getledstate();
+#ifdef __SAFE_C__
+		char __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(char __user *, arg); }
+		return put_user(ucval, uarg);
+#else
 		return put_user(ucval, (char __user *)arg);
+#endif
+	}
 
 	case KDSETLED:
 		if (!perm)

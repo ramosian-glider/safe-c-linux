@@ -3667,7 +3667,7 @@ static inline size_t obj_full_size(struct kmem_cache *s)
 	return s->size + sizeof(struct obj_cgroup *);
 }
 
-bool __memcg_slab_post_alloc_hook(struct kmem_cache *s, struct list_lru *lru,
+bool __memcg_slab_post_alloc_hook(struct kmem_cache *s, struct list_lru *__safec_nullable lru,
 				  gfp_t flags, unsigned int slab_alloc_flags,
 				  size_t size, void **p)
 {

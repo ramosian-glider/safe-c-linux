@@ -24,12 +24,12 @@
  */
 struct faux_object {
 	struct faux_device faux_dev;
-	const struct faux_device_ops *faux_ops;
-	const struct attribute_group **groups;
+	const struct faux_device_ops *__safec_nullable faux_ops;
+	const struct attribute_group **__safec_nullable groups;
 };
 #define to_faux_object(dev) container_of_const(dev, struct faux_object, faux_dev.dev)
 
-static struct device *faux_bus_root;
+static struct device *__safec_nullable faux_bus_root;
 
 static int faux_match(struct device *dev, const struct device_driver *drv)
 {
@@ -41,8 +41,8 @@ static int faux_probe(struct device *dev)
 {
 	struct faux_object *faux_obj = to_faux_object(dev);
 	struct faux_device *faux_dev = &faux_obj->faux_dev;
-	const struct faux_device_ops *faux_ops = faux_obj->faux_ops;
-	int ret;
+	const struct faux_device_ops *__safec_nullable faux_ops = faux_obj->faux_ops;
+	int ret = 0;
 
 	if (faux_ops && faux_ops->probe) {
 		ret = faux_ops->probe(faux_dev);
@@ -54,9 +54,11 @@ static int faux_probe(struct device *dev)
 	 * Add groups after the probe succeeds to ensure resources are
 	 * initialized correctly
 	 */
-	ret = device_add_groups(dev, faux_obj->groups);
-	if (ret && faux_ops && faux_ops->remove)
-		faux_ops->remove(faux_dev);
+	if (faux_obj->groups) {
+		ret = device_add_groups(dev, faux_obj->groups);
+		if (ret && faux_ops && faux_ops->remove)
+			faux_ops->remove(faux_dev);
+	}
 
 	return ret;
 }
@@ -65,9 +67,10 @@ static void faux_remove(struct device *dev)
 {
 	struct faux_object *faux_obj = to_faux_object(dev);
 	struct faux_device *faux_dev = &faux_obj->faux_dev;
-	const struct faux_device_ops *faux_ops = faux_obj->faux_ops;
+	const struct faux_device_ops *__safec_nullable faux_ops = faux_obj->faux_ops;
 
-	device_remove_groups(dev, faux_obj->groups);
+	if (faux_obj->groups)
+		device_remove_groups(dev, faux_obj->groups);
 
 	if (faux_ops && faux_ops->remove)
 		faux_ops->remove(faux_dev);
@@ -123,17 +126,18 @@ static void faux_device_release(struct device *dev)
  * * NULL if an error happened with creating the device
  * * pointer to a valid struct faux_device that is registered with sysfs
  */
-struct faux_device *faux_device_create_with_groups(const char *name,
-						   struct device *parent,
-						   const struct faux_device_ops *faux_ops,
-						   const struct attribute_group **groups)
+struct faux_device *__safec_nullable faux_device_create_with_groups(const char *name,
+						   struct device *__safec_nullable parent,
+						   const struct faux_device_ops *__safec_nullable faux_ops,
+						   const struct attribute_group **__safec_nullable groups)
 {
 	struct faux_object *faux_obj;
-	struct faux_device *faux_dev;
+	struct faux_device *__safec_nullable faux_dev;
 	struct device *dev;
+	struct device *__safec_nullable root = faux_bus_root;
 	int ret;
 
-	if (!faux_bus_root)
+	if (!root)
 		return NULL;
 
 	faux_obj = kzalloc_obj(*faux_obj);
@@ -153,7 +157,7 @@ struct faux_device *faux_device_create_with_groups(const char *name,
 	if (parent)
 		dev->parent = parent;
 	else
-		dev->parent = faux_bus_root;
+		dev->parent = root;
 	dev->bus = &faux_bus_type;
 	dev_set_name(dev, "%s", name);
 	device_set_pm_not_required(dev);
@@ -204,9 +208,9 @@ EXPORT_SYMBOL_GPL(faux_device_create_with_groups);
  * * NULL if an error happened with creating the device
  * * pointer to a valid struct faux_device that is registered with sysfs
  */
-struct faux_device *faux_device_create(const char *name,
-				       struct device *parent,
-				       const struct faux_device_ops *faux_ops)
+struct faux_device *__safec_nullable faux_device_create(const char *name,
+				       struct device *__safec_nullable parent,
+				       const struct faux_device_ops *__safec_nullable faux_ops)
 {
 	return faux_device_create_with_groups(name, parent, faux_ops, NULL);
 }
@@ -238,7 +242,9 @@ int __init faux_bus_init(void)
 	struct device *root;
 	int ret;
 
-	root = root_device_register("faux");
+	__unsafe {
+		root = root_device_register("faux");
+	}
 	if (IS_ERR(root))
 		return PTR_ERR(root);
 

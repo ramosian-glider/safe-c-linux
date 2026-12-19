@@ -41,14 +41,14 @@
 #endif
 
 struct dma_block {
-	struct dma_block *next_block;
+	struct dma_block *__safec_nullable next_block;
 	dma_addr_t dma;
 };
 
 struct dma_pool {		/* the pool */
 	struct list_head page_list;
 	spinlock_t lock;
-	struct dma_block *next_block;
+	struct dma_block *__safec_nullable next_block;
 	size_t nr_blocks;
 	size_t nr_active;
 	size_t nr_pages;
@@ -79,11 +79,22 @@ static ssize_t pools_show(struct device *dev, struct device_attribute *attr, cha
 
 	mutex_lock(&pools_lock);
 	list_for_each_entry(pool, &dev->dma_pools, pools) {
+#ifdef __SAFE_C__
+		const char *__null_terminated pname;
+
+		__unsafe { pname = __unsafe_forge_null_terminated(const char *, pool->name); }
+		/* per-pool info, no real statistics yet */
+		size += sysfs_emit_at(buf, size, "%-16s %4zu %4zu %4u %2zu\n",
+				      pname, pool->nr_active,
+				      pool->nr_blocks, pool->size,
+				      pool->nr_pages);
+#else
 		/* per-pool info, no real statistics yet */
 		size += sysfs_emit_at(buf, size, "%-16s %4zu %4zu %4u %2zu\n",
 				      pool->name, pool->nr_active,
 				      pool->nr_blocks, pool->size,
 				      pool->nr_pages);
+#endif
 	}
 	mutex_unlock(&pools_lock);
 
@@ -170,7 +181,11 @@ static void pool_check_block(struct dma_pool *pool, struct dma_block *block,
 static bool pool_block_err(struct dma_pool *pool, void *vaddr, dma_addr_t dma)
 {
 	if (want_init_on_free())
-		memset(vaddr, 0, pool->size);
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(void *, vaddr,
+							     pool->size),
+			       0, pool->size);
+		}
 	return false;
 }
 
@@ -179,7 +194,7 @@ static void pool_init_page(struct dma_pool *pool, struct dma_page *page)
 }
 #endif
 
-static struct dma_block *pool_block_pop(struct dma_pool *pool)
+static struct dma_block *__safec_nullable pool_block_pop(struct dma_pool *pool)
 {
 	struct dma_block *block = pool->next_block;
 
@@ -223,6 +238,15 @@ static void pool_block_push(struct dma_pool *pool, struct dma_block *block,
  * Return: a dma allocation pool with the requested characteristics, or
  * %NULL if one can't be created.
  */
+static inline struct dma_pool *__dma_pool_null(void)
+{
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct dma_pool *, 0); }
+#else
+	return NULL;
+#endif
+}
+
 struct dma_pool *dma_pool_create_node(const char *name, struct device *dev,
 		size_t size, size_t align, size_t boundary, int node)
 {
@@ -231,15 +255,15 @@ struct dma_pool *dma_pool_create_node(const char *name, struct device *dev,
 	bool empty;
 
 	if (!dev)
-		return NULL;
+		return __dma_pool_null();
 
 	if (align == 0)
 		align = 1;
 	else if (align & (align - 1))
-		return NULL;
+		return __dma_pool_null();
 
 	if (size == 0 || size > INT_MAX)
-		return NULL;
+		return __dma_pool_null();
 	if (size < sizeof(struct dma_block))
 		size = sizeof(struct dma_block);
 
@@ -249,13 +273,13 @@ struct dma_pool *dma_pool_create_node(const char *name, struct device *dev,
 	if (!boundary)
 		boundary = allocation;
 	else if ((boundary < size) || (boundary & (boundary - 1)))
-		return NULL;
+		return __dma_pool_null();
 
 	boundary = min(boundary, allocation);
 
 	retval = kzalloc_node(sizeof(*retval), GFP_KERNEL, node);
 	if (!retval)
-		return retval;
+		return __dma_pool_null();
 
 	strscpy(retval->name, name, sizeof(retval->name));
 
@@ -292,7 +316,7 @@ struct dma_pool *dma_pool_create_node(const char *name, struct device *dev,
 			mutex_unlock(&pools_lock);
 			mutex_unlock(&pools_reg_lock);
 			kfree(retval);
-			return NULL;
+			return __dma_pool_null();
 		}
 	}
 	mutex_unlock(&pools_reg_lock);
@@ -303,7 +327,13 @@ EXPORT_SYMBOL(dma_pool_create_node);
 static void pool_initialise_page(struct dma_pool *pool, struct dma_page *page)
 {
 	unsigned int next_boundary = pool->boundary, offset = 0;
+#ifdef __SAFE_C__
+	struct dma_block *__single block;
+	struct dma_block *__single __safec_nullable first = 0;
+	struct dma_block *__single __safec_nullable last = 0;
+#else
 	struct dma_block *block, *first = NULL, *last = NULL;
+#endif
 
 	pool_init_page(pool, page);
 	while (offset + pool->size <= pool->allocation) {
@@ -313,7 +343,14 @@ static void pool_initialise_page(struct dma_pool *pool, struct dma_page *page)
 			continue;
 		}
 
+#ifdef __SAFE_C__
+		__unsafe {
+			block = __unsafe_forge_single(struct dma_block *,
+				(unsigned long)page->vaddr + offset);
+		}
+#else
 		block = page->vaddr + offset;
+#endif
 		block->dma = page->dma + offset;
 		block->next_block = NULL;
 
@@ -327,14 +364,17 @@ static void pool_initialise_page(struct dma_pool *pool, struct dma_page *page)
 		pool->nr_blocks++;
 	}
 
-	last->next_block = pool->next_block;
-	pool->next_block = first;
+	if (likely(last)) {
+		last->next_block = pool->next_block;
+		pool->next_block = first;
+	}
 
 	list_add(&page->page_list, &pool->page_list);
 	pool->nr_pages++;
 }
 
-static struct dma_page *pool_alloc_page(struct dma_pool *pool, gfp_t mem_flags)
+static struct dma_page *__safec_nullable
+pool_alloc_page(struct dma_pool *pool, gfp_t mem_flags)
 {
 	struct dma_page *page;
 
@@ -342,11 +382,16 @@ static struct dma_page *pool_alloc_page(struct dma_pool *pool, gfp_t mem_flags)
 	if (!page)
 		return NULL;
 
-	page->vaddr = dma_alloc_coherent(pool->dev, pool->allocation,
-					 &page->dma, mem_flags);
-	if (!page->vaddr) {
-		kfree(page);
-		return NULL;
+	{
+		void *__single __safec_nullable vaddr;
+
+		vaddr = dma_alloc_coherent(pool->dev, pool->allocation,
+					   &page->dma, mem_flags);
+		if (!vaddr) {
+			kfree(page);
+			return NULL;
+		}
+		page->vaddr = vaddr;
 	}
 
 	return page;
@@ -378,7 +423,14 @@ void dma_pool_destroy(struct dma_pool *pool)
 	mutex_unlock(&pools_reg_lock);
 
 	if (pool->nr_active) {
+#ifdef __SAFE_C__
+		const char *__null_terminated pname;
+
+		__unsafe { pname = __unsafe_forge_null_terminated(const char *, pool->name); }
+		dev_err(pool->dev, "%s %s busy\n", __func__, pname);
+#else
 		dev_err(pool->dev, "%s %s busy\n", __func__, pool->name);
+#endif
 		busy = true;
 	}
 
@@ -423,21 +475,37 @@ void *dma_pool_alloc(struct dma_pool *pool, gfp_t mem_flags,
 		spin_unlock_irqrestore(&pool->lock, flags);
 
 		page = pool_alloc_page(pool, mem_flags & (~__GFP_ZERO));
-		if (!page)
+		if (!page) {
+#ifdef __SAFE_C__
+			__unsafe { return __unsafe_forge_single(void *, 0); }
+#else
 			return NULL;
+#endif
+		}
 
 		spin_lock_irqsave(&pool->lock, flags);
 		pool_initialise_page(pool, page);
 		block = pool_block_pop(pool);
 	}
 	spin_unlock_irqrestore(&pool->lock, flags);
+	if (unlikely(!block)) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(void *, 0); }
+#else
+		return NULL;
+#endif
+	}
 
 	*handle = block->dma;
 	pool_check_block(pool, block, mem_flags);
-	if (want_init_on_alloc(mem_flags))
-		memset(block, 0, pool->size);
+	if (want_init_on_alloc(mem_flags)) {
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(void *, block, pool->size),
+			       0, pool->size);
+		}
+	}
 
-	return block;
+	__unsafe { return __unsafe_forge_single(void *, block); }
 }
 EXPORT_SYMBOL(dma_pool_alloc);
 
@@ -452,7 +520,12 @@ EXPORT_SYMBOL(dma_pool_alloc);
  */
 void dma_pool_free(struct dma_pool *pool, void *vaddr, dma_addr_t dma)
 {
+#ifdef __SAFE_C__
+	struct dma_block *__single block;
+	__unsafe { block = __unsafe_forge_single(struct dma_block *, vaddr); }
+#else
 	struct dma_block *block = vaddr;
+#endif
 	unsigned long flags;
 
 	spin_lock_irqsave(&pool->lock, flags);
@@ -469,14 +542,20 @@ EXPORT_SYMBOL(dma_pool_free);
  */
 static void dmam_pool_release(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	struct dma_pool *__single pool;
+
+	__unsafe { pool = __unsafe_forge_single(struct dma_pool *, *__unsafe_forge_single(void **, res)); }
+#else
 	struct dma_pool *pool = *(struct dma_pool **)res;
+#endif
 
 	dma_pool_destroy(pool);
 }
 
 static int dmam_pool_match(struct device *dev, void *res, void *match_data)
 {
-	return *(struct dma_pool **)res == match_data;
+	__unsafe { return *__unsafe_forge_single(struct dma_pool **, res) == match_data; }
 }
 
 /**
@@ -496,6 +575,25 @@ static int dmam_pool_match(struct device *dev, void *res, void *match_data)
 struct dma_pool *dmam_pool_create(const char *name, struct device *dev,
 				  size_t size, size_t align, size_t allocation)
 {
+#ifdef __SAFE_C__
+	struct dma_pool **__single ptr;
+	struct dma_pool *__single pool;
+
+	__unsafe {
+		ptr = __unsafe_forge_single(struct dma_pool **,
+			devres_alloc(dmam_pool_release, sizeof(*ptr), GFP_KERNEL));
+	}
+	if (!ptr)
+		return __dma_pool_null();
+
+	pool = *ptr = dma_pool_create(name, dev, size, align, allocation);
+	if (pool)
+		__unsafe { devres_add(dev, ptr); }
+	else
+		__unsafe { devres_free(ptr); }
+
+	return pool;
+#else
 	struct dma_pool **ptr, *pool;
 
 	ptr = devres_alloc(dmam_pool_release, sizeof(*ptr), GFP_KERNEL);
@@ -509,6 +607,7 @@ struct dma_pool *dmam_pool_create(const char *name, struct device *dev,
 		devres_free(ptr);
 
 	return pool;
+#endif
 }
 EXPORT_SYMBOL(dmam_pool_create);
 
@@ -522,6 +621,8 @@ void dmam_pool_destroy(struct dma_pool *pool)
 {
 	struct device *dev = pool->dev;
 
-	WARN_ON(devres_release(dev, dmam_pool_release, dmam_pool_match, pool));
+	__unsafe {
+		WARN_ON(devres_release(dev, dmam_pool_release, dmam_pool_match, pool));
+	}
 }
 EXPORT_SYMBOL(dmam_pool_destroy);

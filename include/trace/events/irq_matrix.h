@@ -2,7 +2,9 @@
 #define TRACE_SYSTEM irq_matrix
 
 #if !defined(_TRACE_IRQ_MATRIX_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_IRQ_MATRIX_H
 #define _TRACE_IRQ_MATRIX_H
+#endif
 
 #include <linux/tracepoint.h>
 

@@ -89,7 +89,7 @@ size_t strnlen(const char *s, size_t maxlen)
 /* Works only for digits and letters, but small and fast */
 #define TOLOWER(x) ((x) | 0x20)
 
-static unsigned int simple_guess_base(const char *cp)
+static unsigned int simple_guess_base(const char *__bidi_indexable cp)
 {
 	if (cp[0] == '0') {
 		if (TOLOWER(cp[1]) == 'x' && isxdigit(cp[2]))
@@ -107,8 +107,25 @@ static unsigned int simple_guess_base(const char *cp)
  * @endp: A pointer to the end of the parsed string will be placed here
  * @base: The number base to use
  */
+#ifdef __SAFE_C__
+#ifdef _LINUX_KSTRTOX_H
+__unsafe
+unsigned long long simple_strtoull(const char *cp_in,
+				   char **__safec_nullable endp,
+				   unsigned int base)
+{
+	const char *__bidi_indexable cp = __unsafe_null_terminated_to_indexable(cp_in);
+#else
+__unsafe
+unsigned long long simple_strtoull(const char *__bidi_indexable cp,
+				   char *__bidi_indexable __safec_nullable *__safec_nullable endp,
+				   unsigned int base)
+{
+#endif
+#else
 unsigned long long simple_strtoull(const char *cp, char **endp, unsigned int base)
 {
+#endif
 	unsigned long long result = 0;
 
 	if (!base)
@@ -127,12 +144,32 @@ unsigned long long simple_strtoull(const char *cp, char **endp, unsigned int bas
 		cp++;
 	}
 	if (endp)
+#ifdef __SAFE_C__
+#ifdef _LINUX_KSTRTOX_H
+		*endp = __unsafe_forge_null_terminated(char *, cp);
+#else
+		*endp = (char *__bidi_indexable)cp;
+#endif
+#else
 		*endp = (char *)cp;
+#endif
 
 	return result;
 }
 
+#ifdef __SAFE_C__
+#ifdef _LINUX_KSTRTOX_H
+__unsafe
+long simple_strtol(const char *cp, char **__safec_nullable endp, unsigned int base)
+#else
+__unsafe
+long simple_strtol(const char *__bidi_indexable cp,
+		   char *__bidi_indexable __safec_nullable *__safec_nullable endp,
+		   unsigned int base)
+#endif
+#else
 long simple_strtol(const char *cp, char **endp, unsigned int base)
+#endif
 {
 	if (*cp == '-')
 		return -simple_strtoull(cp + 1, endp, base);
@@ -146,11 +183,19 @@ long simple_strtol(const char *cp, char **endp, unsigned int base)
  */
 size_t strlen(const char *s)
 {
+#ifdef __SAFE_C__
+	size_t n = 0;
+
+	while (*s++)
+		n++;
+	return n;
+#else
 	const char *sc;
 
 	for (sc = s; *sc != '\0'; ++sc)
 		/* nothing */;
 	return sc - s;
+#endif
 }
 
 /**
@@ -158,7 +203,8 @@ size_t strlen(const char *s)
  * @s1: The string to be searched
  * @s2: The string to search for
  */
-char *strstr(const char *s1, const char *s2)
+__unsafe
+char *__safec_nullable strstr(const char *s1, const char *s2)
 {
 	size_t l1, l2;
 
@@ -168,7 +214,10 @@ char *strstr(const char *s1, const char *s2)
 	l1 = strlen(s1);
 	while (l1 >= l2) {
 		l1--;
-		if (!memcmp(s1, s2, l2))
+		if (!memcmp(
+			    __unsafe_forge_bidi_indexable(const void *, s1, l2),
+			    __unsafe_forge_bidi_indexable(const void *, s2, l2),
+			    l2))
 			return (char *)s1;
 		s1++;
 	}
@@ -180,7 +229,8 @@ char *strstr(const char *s1, const char *s2)
  * @s: the string to be searched
  * @c: the character to search for
  */
-char *strchr(const char *s, int c)
+__unsafe
+char *__safec_nullable strchr(const char *s, int c)
 {
 	while (*s != (char)c)
 		if (*s++ == '\0')
@@ -188,6 +238,7 @@ char *strchr(const char *s, int c)
 	return (char *)s;
 }
 
+__unsafe
 static inline u64 __div_u64_rem(u64 dividend, u32 divisor, u32 *remainder)
 {
 	union {
@@ -219,7 +270,7 @@ static inline char _tolower(const char c)
 	return c | 0x20;
 }
 
-static const char *_parse_integer_fixup_radix(const char *s, unsigned int *base)
+static const char *__bidi_indexable _parse_integer_fixup_radix(const char *__bidi_indexable s, unsigned int *base)
 {
 	if (*base == 0) {
 		if (s[0] == '0') {
@@ -243,7 +294,8 @@ static const char *_parse_integer_fixup_radix(const char *s, unsigned int *base)
  *
  * Don't you dare use this function.
  */
-static unsigned int _parse_integer(const char *s,
+__unsafe
+static unsigned int _parse_integer(const char *__bidi_indexable s,
 				   unsigned int base,
 				   unsigned long long *p)
 {
@@ -282,7 +334,8 @@ static unsigned int _parse_integer(const char *s,
 	return rv;
 }
 
-static int _kstrtoull(const char *s, unsigned int base, unsigned long long *res)
+__unsafe
+static int _kstrtoull(const char *__bidi_indexable s, unsigned int base, unsigned long long *res)
 {
 	unsigned long long _res;
 	unsigned int rv;
@@ -305,7 +358,7 @@ static int _kstrtoull(const char *s, unsigned int base, unsigned long long *res)
 	return 0;
 }
 
-static int _kstrtoul(const char *s, unsigned int base, unsigned long *res)
+static int _kstrtoul(const char *__bidi_indexable s, unsigned int base, unsigned long *res)
 {
 	unsigned long long tmp;
 	int rv;
@@ -334,8 +387,19 @@ static int _kstrtoul(const char *s, unsigned int base, unsigned long *res)
  * Returns 0 on success, -ERANGE on overflow and -EINVAL on parsing error.
  * Used as a replacement for the simple_strtoull.
  */
+#if defined(__SAFE_C__) && !defined(_LINUX_KSTRTOX_H)
+__unsafe
+int boot_kstrtoul(const char *__bidi_indexable s, unsigned int base, unsigned long *res)
+#elif defined(__SAFE_C__)
+__unsafe
+int boot_kstrtoul(const char *__null_terminated s_in, unsigned int base, unsigned long *res)
+#else
 int boot_kstrtoul(const char *s, unsigned int base, unsigned long *res)
+#endif
 {
+#if defined(__SAFE_C__) && defined(_LINUX_KSTRTOX_H)
+	const char *__bidi_indexable s = __unsafe_null_terminated_to_indexable(s_in);
+#endif
 	/*
 	 * We want to shortcut function call, but
 	 * __builtin_types_compatible_p(unsigned long, unsigned long long) = 0.

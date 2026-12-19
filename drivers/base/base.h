@@ -54,7 +54,7 @@ struct subsys_private {
 	unsigned int drivers_autoprobe:1;
 	unsigned int no_drivers:1;
 	const struct bus_type *bus;
-	struct device *dev_root;
+	struct device *__safec_nullable dev_root;
 
 	struct kset glue_dirs;
 	const struct class *class;
@@ -63,21 +63,37 @@ struct subsys_private {
 };
 #define to_subsys_private(obj) container_of_const(obj, struct subsys_private, subsys.kobj)
 
-static inline struct subsys_private *subsys_get(struct subsys_private *sp)
+static inline struct subsys_private *__safec_nullable subsys_get(struct subsys_private *__safec_nullable sp)
 {
 	if (sp)
 		kset_get(&sp->subsys);
 	return sp;
 }
 
-static inline void subsys_put(struct subsys_private *sp)
+static inline void subsys_put(struct subsys_private *__safec_nullable sp)
 {
 	if (sp)
 		kset_put(&sp->subsys);
 }
 
-struct subsys_private *bus_to_subsys(const struct bus_type *bus);
-struct subsys_private *class_to_subsys(const struct class *class);
+struct subsys_private *__safec_nullable bus_to_subsys(const struct bus_type *__safec_nullable bus);
+struct subsys_private *__safec_nullable class_to_subsys(const struct class *__safec_nullable class);
+
+#ifdef __SAFE_C__
+__unsafe static inline struct lock_class_key *
+__safec_subsys_lock_key(struct subsys_private *sp)
+{
+	return __unsafe_forge_single(struct lock_class_key *,
+				     (unsigned long)sp +
+				     offsetof(struct subsys_private, lock_key));
+}
+#else
+static inline struct lock_class_key *
+__safec_subsys_lock_key(struct subsys_private *sp)
+{
+	return &sp->lock_key;
+}
+#endif
 
 struct driver_private {
 	struct kobject kobj;
@@ -118,8 +134,8 @@ struct device_private {
 	struct klist_node knode_bus;
 	struct klist_node knode_class;
 	struct list_head deferred_probe;
-	const struct device_driver *async_driver;
-	char *deferred_probe_reason;
+	const struct device_driver *__safec_nullable async_driver;
+	char *__null_terminated __safec_nullable deferred_probe_reason;
 	struct device *device;
 	u8 dead:1;
 };
@@ -131,6 +147,19 @@ struct device_private {
 	container_of(obj, struct device_private, knode_bus)
 #define to_device_private_class(obj)	\
 	container_of(obj, struct device_private, knode_class)
+
+static inline struct device_private *device_priv(const struct device *dev)
+{
+#ifdef __SAFE_C__
+	struct device_private *__safec_nullable p = dev->p;
+
+	if (unlikely(!p))
+		BUG();
+	return p;
+#else
+	return dev->p;
+#endif
+}
 
 /* initialisation functions */
 int devices_init(void);
@@ -163,8 +192,9 @@ bool bus_is_registered(const struct bus_type *bus);
 
 int bus_add_driver(struct device_driver *drv);
 void bus_remove_driver(struct device_driver *drv);
-void device_release_driver_internal(struct device *dev, const struct device_driver *drv,
-				    struct device *parent);
+void device_release_driver_internal(struct device *dev,
+				    const struct device_driver *__safec_nullable drv,
+				    struct device *__safec_nullable parent);
 
 void driver_detach(const struct device_driver *drv);
 void driver_deferred_probe_del(struct device *dev);
@@ -191,7 +221,7 @@ static inline bool dev_has_sync_state(struct device *dev)
 
 static inline void dev_sync_state(struct device *dev)
 {
-	if (dev->bus->sync_state)
+	if (dev->bus && dev->bus->sync_state)
 		dev->bus->sync_state(dev);
 	else if (dev->driver && dev->driver->sync_state)
 		dev->driver->sync_state(dev);
@@ -203,7 +233,8 @@ void driver_remove_groups(const struct device_driver *drv,
 			  const struct attribute_group *const *groups);
 void device_driver_detach(struct device *dev);
 
-static inline void device_set_driver(struct device *dev, const struct device_driver *drv)
+static inline void device_set_driver(struct device *dev,
+				     const struct device_driver *__safec_nullable drv)
 {
 	/*
 	 * Majority (all?) read accesses to dev->driver happens either
@@ -216,7 +247,9 @@ static inline void device_set_driver(struct device *dev, const struct device_dri
 	 * tearing so that READ_ONCE() can safely be used in uevent code.
 	 */
 	// FIXME - this cast should not be needed "soon"
-	WRITE_ONCE(dev->driver, (struct device_driver *)drv);
+	__unsafe {
+		WRITE_ONCE(dev->driver, (struct device_driver *)drv);
+	}
 }
 
 struct devres_node;
@@ -246,18 +279,22 @@ void device_block_probing(void);
 void device_unblock_probing(void);
 void deferred_probe_extend_timeout(void);
 void driver_deferred_probe_trigger(void);
-const char *device_get_devnode(const struct device *dev, umode_t *mode,
-			       kuid_t *uid, kgid_t *gid, const char **tmp);
+const char *__safec_nullable device_get_devnode(const struct device *dev,
+			       umode_t *__safec_nullable mode,
+			       kuid_t *__safec_nullable uid,
+			       kgid_t *__safec_nullable gid,
+			       const char *__null_terminated __safec_nullable *tmp);
 
 /* /sys/devices directory */
-extern struct kset *devices_kset;
+extern struct kset *__safec_nullable devices_kset;
 void devices_kset_move_last(struct device *dev);
 
 #if defined(CONFIG_MODULES) && defined(CONFIG_SYSFS)
-int module_add_driver(struct module *mod, const struct device_driver *drv);
+int module_add_driver(struct module *__safec_nullable mod,
+		      const struct device_driver *drv);
 void module_remove_driver(const struct device_driver *drv);
 #else
-static inline int module_add_driver(struct module *mod,
+static inline int module_add_driver(struct module *__safec_nullable mod,
 				    struct device_driver *drv)
 {
 	return 0;

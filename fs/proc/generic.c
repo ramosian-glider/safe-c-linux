@@ -32,6 +32,34 @@
 
 static DEFINE_RWLOCK(proc_subdir_lock);
 
+#ifdef __SAFE_C__
+struct kmem_cache *__safec_nullable proc_dir_entry_cache __ro_after_init;
+
+void pde_free(struct proc_dir_entry *pde)
+{
+	__unsafe {
+		if (S_ISLNK(pde->mode))
+			kfree(pde->data);
+		if (pde->name != pde->inline_name)
+			kfree(pde->name);
+		kmem_cache_free(proc_dir_entry_cache, pde);
+	}
+}
+
+static int proc_match(const char *name, struct proc_dir_entry *de, unsigned int len)
+{
+	if (len < de->namelen)
+		return -1;
+	if (len > de->namelen)
+		return 1;
+
+	__unsafe {
+		return memcmp(__unsafe_forge_bidi_indexable(const void *, name, len),
+			      __unsafe_forge_bidi_indexable(const void *, de->name, len),
+			      len);
+	}
+}
+#else
 struct kmem_cache *proc_dir_entry_cache __ro_after_init;
 
 void pde_free(struct proc_dir_entry *pde)
@@ -52,6 +80,7 @@ static int proc_match(const char *name, struct proc_dir_entry *de, unsigned int 
 
 	return memcmp(name, de->name, len);
 }
+#endif
 
 static struct proc_dir_entry *pde_subdir_first(struct proc_dir_entry *dir)
 {
@@ -65,7 +94,7 @@ static struct proc_dir_entry *pde_subdir_next(struct proc_dir_entry *dir)
 			     subdir_node);
 }
 
-static struct proc_dir_entry *pde_subdir_find(struct proc_dir_entry *dir,
+static struct proc_dir_entry *__safec_nullable pde_subdir_find(struct proc_dir_entry *dir,
 					      const char *name,
 					      unsigned int len)
 {
@@ -98,7 +127,15 @@ static bool pde_subdir_insert(struct proc_dir_entry *dir,
 		struct proc_dir_entry *this = rb_entry(*new,
 						       struct proc_dir_entry,
 						       subdir_node);
+#ifdef __SAFE_C__
+		int result;
+		__unsafe {
+			result = proc_match(__unsafe_forge_null_terminated(const char *, de->name),
+					    this, de->namelen);
+		}
+#else
 		int result = proc_match(de->name, this, de->namelen);
+#endif
 
 		parent = *new;
 		if (result < 0)
@@ -139,8 +176,14 @@ static int proc_getattr(const struct mnt_idmap *idmap,
 			const struct path *path, struct kstat *stat,
 			u32 request_mask, unsigned int query_flags)
 {
-	struct inode *inode = d_inode(path->dentry);
-	struct proc_dir_entry *de = PDE(inode);
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+	struct proc_dir_entry *de;
+
+	if (!dentry)
+		return -ENOENT;
+	inode = d_inode(dentry);
+	de = PDE(inode);
 	if (de) {
 		nlink_t nlink = READ_ONCE(de->nlink);
 		if (nlink > 0) {
@@ -164,17 +207,18 @@ static const struct inode_operations proc_file_inode_operations = {
 static int __xlate_proc_name(const char *name, struct proc_dir_entry **ret,
 			     const char **residual)
 {
-	const char     		*cp = name, *next;
+	const char     		*cp = name;
+	const char *__null_terminated next;
 	struct proc_dir_entry	*de;
 
 	de = *ret ?: &proc_root;
 	while ((next = strchr(cp, '/')) != NULL) {
-		de = pde_subdir_find(de, cp, next - cp);
+		__unsafe { de = pde_subdir_find(de, cp, next - cp); }
 		if (!de) {
 			WARN(1, "name '%s'\n", name);
 			return -ENOENT;
 		}
-		cp = next + 1;
+		__unsafe { cp = __unsafe_forge_null_terminated(const char *, next + 1); }
 	}
 	*residual = cp;
 	*ret = de;
@@ -249,13 +293,18 @@ struct dentry *proc_lookup_de(struct inode *dir, struct dentry *dentry,
 	struct inode *inode;
 
 	read_lock(&proc_subdir_lock);
-	de = pde_subdir_find(de, dentry->d_name.name, dentry->d_name.len);
+	__unsafe {
+		de = pde_subdir_find(de,
+				     __unsafe_forge_null_terminated(const char *, dentry->d_name.name),
+				     dentry->d_name.len);
+	}
 	if (de) {
 		pde_get(de);
 		read_unlock(&proc_subdir_lock);
 		inode = proc_get_inode(dir->i_sb, de);
-		if (!inode)
-			return ERR_PTR(-ENOMEM);
+		if (!inode) {
+			__unsafe { return ERR_PTR(-ENOMEM); }
+		}
 		/* never reused and so never a mountpoint for long */
 		if (de->flags & PROC_ENTRY_FORCE_LOOKUP)
 			return proc_splice_unmountable(inode, dentry,
@@ -264,7 +313,7 @@ struct dentry *proc_lookup_de(struct inode *dir, struct dentry *dentry,
 					  &proc_misc_dentry_ops);
 	}
 	read_unlock(&proc_subdir_lock);
-	return ERR_PTR(-ENOENT);
+	__unsafe { return ERR_PTR(-ENOENT); }
 }
 
 struct dentry *proc_lookup(struct inode *dir, struct dentry *dentry,
@@ -272,8 +321,9 @@ struct dentry *proc_lookup(struct inode *dir, struct dentry *dentry,
 {
 	struct proc_fs_info *fs_info = proc_sb_info(dir->i_sb);
 
-	if (fs_info->pidonly == PROC_PIDONLY_ON)
-		return ERR_PTR(-ENOENT);
+	if (fs_info->pidonly == PROC_PIDONLY_ON) {
+		__unsafe { return ERR_PTR(-ENOENT); }
+	}
 
 	return proc_lookup_de(dir, dentry, PDE(dir));
 }
@@ -313,11 +363,26 @@ int proc_readdir_de(struct file *file, struct dir_context *ctx,
 		struct proc_dir_entry *next;
 		pde_get(de);
 		read_unlock(&proc_subdir_lock);
+#ifdef __SAFE_C__
+		{
+			bool ok;
+			__unsafe {
+				ok = dir_emit(ctx,
+					      __unsafe_forge_null_terminated(const char *, de->name),
+					      de->namelen, de->low_ino, de->mode >> 12);
+			}
+			if (!ok) {
+				pde_put(de);
+				return 0;
+			}
+		}
+#else
 		if (!dir_emit(ctx, de->name, de->namelen,
 			    de->low_ino, de->mode >> 12)) {
 			pde_put(de);
 			return 0;
 		}
+#endif
 		ctx->pos++;
 		read_lock(&proc_subdir_lock);
 		next = pde_subdir_next(de);
@@ -372,7 +437,13 @@ static const struct inode_operations proc_dir_inode_operations = {
 
 static void pde_set_flags(struct proc_dir_entry *pde)
 {
+#ifdef __SAFE_C__
+	const struct proc_ops *__safec_nullable proc_ops;
+
+	__unsafe { proc_ops = pde->proc_ops; }
+#else
 	const struct proc_ops *proc_ops = pde->proc_ops;
+#endif
 
 	if (!proc_ops)
 		return;
@@ -402,8 +473,11 @@ struct proc_dir_entry *proc_register(struct proc_dir_entry *dir,
 	write_lock(&proc_subdir_lock);
 	dp->parent = dir;
 	if (pde_subdir_insert(dir, dp) == false) {
-		WARN(1, "proc_dir_entry '%s/%s' already registered\n",
-		     dir->name, dp->name);
+		__unsafe {
+			WARN(1, "proc_dir_entry '%s/%s' already registered\n",
+			     __unsafe_forge_null_terminated(const char *, dir->name),
+			     __unsafe_forge_null_terminated(const char *, dp->name));
+		}
 		write_unlock(&proc_subdir_lock);
 		goto out_free_inum;
 	}
@@ -414,9 +488,244 @@ out_free_inum:
 	proc_free_inum(dp->low_ino);
 out_free_entry:
 	pde_free(dp);
+#ifdef __SAFE_C__
+	__unsafe { return 0; }
+#else
 	return NULL;
+#endif
 }
 
+#ifdef __SAFE_C__
+static struct proc_dir_entry *__safec_nullable __proc_create(struct proc_dir_entry *__safec_nullable *parent,
+					  const char *name,
+					  umode_t mode,
+					  nlink_t nlink)
+{
+	struct proc_dir_entry *__single ent = 0;
+	const char *__null_terminated fn;
+	const char *fn_idx;
+	struct qstr qstr;
+
+	__unsafe {
+		if (xlate_proc_name(name, (struct proc_dir_entry **)parent, &fn) != 0)
+			goto out;
+		qstr.name = __unsafe_forge_single(const unsigned char *, fn);
+	}
+	fn_idx = __unsafe_null_terminated_to_indexable(fn);
+	qstr.len = strlen(fn);
+	if (qstr.len == 0) {
+		WARN(1, "empty name\n");
+		return NULL;
+	}
+	if (qstr.len > NAME_MAX) {
+		WARN(1, "name too long\n");
+		return NULL;
+	}
+	if (qstr.len == 1 && fn_idx[0] == '.') {
+		WARN(1, "name '.'\n");
+		return NULL;
+	}
+	if (qstr.len == 2 && fn_idx[0] == '.' && fn_idx[1] == '.') {
+		WARN(1, "name '..'\n");
+		return NULL;
+	}
+	if (*parent == &proc_root && name_to_int(&qstr) != ~0U) {
+		WARN(1, "create '/proc/%s' by hand\n", fn);
+		return NULL;
+	}
+	if (!*parent)
+		return NULL;
+	if (is_empty_pde(*parent)) {
+		WARN(1, "attempt to add to permanently empty directory");
+		return NULL;
+	}
+
+	__unsafe { ent = kmem_cache_zalloc(proc_dir_entry_cache, GFP_KERNEL); }
+	if (!ent)
+		goto out;
+
+	__unsafe {
+		void *__bidi_indexable dst;
+
+		if (qstr.len + 1 <= SIZEOF_PDE_INLINE_NAME) {
+			char *__bidi_indexable inline_buf = pde_inline_name_buf(ent);
+
+			ent->name = __unsafe_forge_single(char *, inline_buf);
+			dst = inline_buf;
+		} else {
+			char *__single km = kmalloc(qstr.len + 1, GFP_KERNEL);
+
+			if (!km) {
+				pde_free(ent);
+				return NULL;
+			}
+			ent->name = km;
+			dst = __unsafe_forge_bidi_indexable(void *, km,
+							    qstr.len + 1);
+		}
+
+		memcpy(dst,
+		       __unsafe_forge_bidi_indexable(const void *, fn, qstr.len + 1),
+		       qstr.len + 1);
+	}
+	ent->namelen = qstr.len;
+	ent->mode = mode;
+	ent->nlink = nlink;
+	ent->subdir = RB_ROOT;
+	refcount_set(&ent->refcnt, 1);
+	spin_lock_init(&ent->pde_unload_lock);
+	INIT_LIST_HEAD(&ent->pde_openers);
+	proc_set_user(ent, (*parent)->uid, (*parent)->gid);
+
+	/* Revalidate everything under /proc/${pid}/net */
+	if ((*parent)->flags & PROC_ENTRY_FORCE_LOOKUP)
+		pde_force_lookup(ent);
+
+out:
+	return ent;
+}
+
+struct proc_dir_entry *proc_symlink(const char *name,
+		struct proc_dir_entry *__safec_nullable parent, const char *dest)
+{
+	struct proc_dir_entry *__safec_nullable __single p = parent;
+	struct proc_dir_entry *__safec_nullable ent;
+
+	ent = __proc_create(&p, name,
+			  (S_IFLNK | S_IRUGO | S_IWUGO | S_IXUGO),1);
+
+	if (ent) {
+		ent->size = strlen(dest);
+		__unsafe {
+			ent->data = kmemdup(
+				__unsafe_forge_bidi_indexable(const void *,
+							      dest, ent->size + 1),
+				ent->size + 1, GFP_KERNEL);
+		}
+		if (ent->data) {
+			ent->proc_iops = &proc_link_inode_operations;
+			__unsafe { return proc_register(p, ent); }
+		} else {
+			pde_free(ent);
+		}
+	}
+	__unsafe { return 0; }
+}
+EXPORT_SYMBOL(proc_symlink);
+
+struct proc_dir_entry *_proc_mkdir(const char *name, umode_t mode,
+		struct proc_dir_entry *__safec_nullable parent, void *__safec_nullable data, bool force_lookup)
+{
+	struct proc_dir_entry *__safec_nullable __single p = parent;
+	struct proc_dir_entry *__safec_nullable ent;
+
+	if (mode == 0)
+		mode = S_IRUGO | S_IXUGO;
+
+	ent = __proc_create(&p, name, S_IFDIR | mode, 2);
+	if (ent) {
+		ent->data = data;
+		__unsafe { ent->proc_dir_ops = &proc_dir_operations; }
+		ent->proc_iops = &proc_dir_inode_operations;
+		if (force_lookup) {
+			pde_force_lookup(ent);
+		}
+		__unsafe { return proc_register(p, ent); }
+	}
+	__unsafe { return 0; }
+}
+EXPORT_SYMBOL_GPL(_proc_mkdir);
+
+#ifdef __SAFE_C__
+struct proc_dir_entry *proc_mkdir_data(const char *name, umode_t mode,
+		struct proc_dir_entry *__safec_nullable parent,
+		void *__safec_nullable data)
+{
+	__unsafe { return _proc_mkdir(name, mode, parent, data, false); }
+}
+#else
+struct proc_dir_entry *proc_mkdir_data(const char *name, umode_t mode,
+		struct proc_dir_entry *parent, void *data)
+{
+	return _proc_mkdir(name, mode, parent, data, false);
+}
+#endif
+EXPORT_SYMBOL_GPL(proc_mkdir_data);
+
+struct proc_dir_entry *proc_mkdir_mode(const char *name, umode_t mode,
+				       struct proc_dir_entry *__safec_nullable parent)
+{
+	__unsafe { return proc_mkdir_data(name, mode, parent, 0); }
+}
+EXPORT_SYMBOL(proc_mkdir_mode);
+
+struct proc_dir_entry *proc_mkdir(const char *name,
+		struct proc_dir_entry *__safec_nullable parent)
+{
+	__unsafe { return proc_mkdir_data(name, 0, parent, 0); }
+}
+EXPORT_SYMBOL(proc_mkdir);
+
+struct proc_dir_entry *proc_create_mount_point(const char *name)
+{
+	umode_t mode = S_IFDIR | S_IRUGO | S_IXUGO;
+	struct proc_dir_entry *__safec_nullable ent, *__single parent = 0;
+
+	ent = __proc_create(&parent, name, mode, 2);
+	if (ent) {
+		ent->data = 0;
+		__unsafe { ent->proc_dir_ops = 0; }
+		ent->proc_iops = 0;
+		__unsafe { return proc_register(parent, ent); }
+	}
+	__unsafe { return 0; }
+}
+EXPORT_SYMBOL(proc_create_mount_point);
+
+struct proc_dir_entry *__safec_nullable proc_create_reg(const char *name, umode_t mode,
+		struct proc_dir_entry *__safec_nullable *parent, void *__safec_nullable data)
+{
+	struct proc_dir_entry *__safec_nullable p;
+
+	if ((mode & S_IFMT) == 0)
+		mode |= S_IFREG;
+	if ((mode & S_IALLUGO) == 0)
+		mode |= S_IRUGO;
+	if (WARN_ON_ONCE(!S_ISREG(mode)))
+		return NULL;
+
+	p = __proc_create(parent, name, mode, 1);
+	if (p) {
+		p->proc_iops = &proc_file_inode_operations;
+		p->data = data;
+	}
+	return p;
+}
+
+struct proc_dir_entry *proc_create_data(const char *name, umode_t mode,
+		struct proc_dir_entry *parent,
+		const struct proc_ops *proc_ops, void *data)
+{
+	struct proc_dir_entry *__safec_nullable p;
+	struct proc_dir_entry *__safec_nullable __single par = parent;
+
+	p = proc_create_reg(name, mode, &par, data);
+	if (!p)
+		__unsafe { return 0; }
+	__unsafe {
+		p->proc_ops = proc_ops;
+		return proc_register(par, p);
+	}
+}
+EXPORT_SYMBOL(proc_create_data);
+
+struct proc_dir_entry *proc_create(const char *name, umode_t mode,
+				   struct proc_dir_entry *parent,
+				   const struct proc_ops *proc_ops)
+{
+	__unsafe { return proc_create_data(name, mode, parent, proc_ops, 0); }
+}
+#else
 static struct proc_dir_entry *__proc_create(struct proc_dir_entry **parent,
 					  const char *name,
 					  umode_t mode,
@@ -609,15 +918,18 @@ struct proc_dir_entry *proc_create(const char *name, umode_t mode,
 {
 	return proc_create_data(name, mode, parent, proc_ops, NULL);
 }
+#endif
 EXPORT_SYMBOL(proc_create);
 
 static int proc_seq_open(struct inode *inode, struct file *file)
 {
 	struct proc_dir_entry *de = PDE(inode);
 
-	if (de->state_size)
-		return seq_open_private(file, de->seq_ops, de->state_size);
-	return seq_open(file, de->seq_ops);
+	__unsafe {
+		if (de->state_size)
+			return seq_open_private(file, de->seq_ops, de->state_size);
+		return seq_open(file, de->seq_ops);
+	}
 }
 
 static int proc_seq_release(struct inode *inode, struct file *file)
@@ -641,6 +953,20 @@ struct proc_dir_entry *proc_create_seq_private(const char *name, umode_t mode,
 		struct proc_dir_entry *parent, const struct seq_operations *ops,
 		unsigned int state_size, void *data)
 {
+#ifdef __SAFE_C__
+	struct proc_dir_entry *__safec_nullable p;
+	struct proc_dir_entry *__safec_nullable __single par = parent;
+
+	p = proc_create_reg(name, mode, &par, data);
+	if (!p)
+		__unsafe { return 0; }
+	__unsafe {
+		p->proc_ops = &proc_seq_ops;
+		p->seq_ops = ops;
+		p->state_size = state_size;
+		return proc_register(par, p);
+	}
+#else
 	struct proc_dir_entry *p;
 
 	p = proc_create_reg(name, mode, &parent, data);
@@ -650,6 +976,7 @@ struct proc_dir_entry *proc_create_seq_private(const char *name, umode_t mode,
 	p->seq_ops = ops;
 	p->state_size = state_size;
 	return proc_register(parent, p);
+#endif
 }
 EXPORT_SYMBOL(proc_create_seq_private);
 
@@ -657,7 +984,7 @@ static int proc_single_open(struct inode *inode, struct file *file)
 {
 	struct proc_dir_entry *de = PDE(inode);
 
-	return single_open(file, de->single_show, de->data);
+	__unsafe { return single_open(file, de->single_show, de->data); }
 }
 
 static const struct proc_ops proc_single_ops = {
@@ -672,6 +999,19 @@ struct proc_dir_entry *proc_create_single_data(const char *name, umode_t mode,
 		struct proc_dir_entry *parent,
 		int (*show)(struct seq_file *, void *), void *data)
 {
+#ifdef __SAFE_C__
+	struct proc_dir_entry *__safec_nullable p;
+	struct proc_dir_entry *__safec_nullable __single par = parent;
+
+	p = proc_create_reg(name, mode, &par, data);
+	if (!p)
+		__unsafe { return 0; }
+	__unsafe {
+		p->proc_ops = &proc_single_ops;
+		p->single_show = show;
+		return proc_register(par, p);
+	}
+#else
 	struct proc_dir_entry *p;
 
 	p = proc_create_reg(name, mode, &parent, data);
@@ -680,6 +1020,7 @@ struct proc_dir_entry *proc_create_single_data(const char *name, umode_t mode,
 	p->proc_ops = &proc_single_ops;
 	p->single_show = show;
 	return proc_register(parent, p);
+#endif
 }
 EXPORT_SYMBOL(proc_create_single_data);
 
@@ -731,7 +1072,10 @@ void remove_proc_entry(const char *name, struct proc_dir_entry *parent)
 	de = pde_subdir_find(parent, fn, len);
 	if (de) {
 		if (unlikely(pde_is_permanent(de))) {
-			WARN(1, "removing permanent /proc entry '%s'", de->name);
+			__unsafe {
+				WARN(1, "removing permanent /proc entry '%s'",
+				     __unsafe_forge_null_terminated(const char *, de->name));
+			}
 			de = NULL;
 		} else {
 			pde_erase(de, parent);
@@ -745,9 +1089,14 @@ void remove_proc_entry(const char *name, struct proc_dir_entry *parent)
 
 	proc_entry_rundown(de);
 
-	WARN(pde_subdir_first(de),
-	     "%s: removing non-empty directory '%s/%s', leaking at least '%s'\n",
-	     __func__, de->parent->name, de->name, pde_subdir_first(de)->name);
+	__unsafe {
+		WARN(pde_subdir_first(de),
+		     "%s: removing non-empty directory '%s/%s', leaking at least '%s'\n",
+		     __func__,
+		     __unsafe_forge_null_terminated(const char *, de->parent->name),
+		     __unsafe_forge_null_terminated(const char *, de->name),
+		     __unsafe_forge_null_terminated(const char *, pde_subdir_first(de)->name));
+	}
 	pde_put(de);
 }
 EXPORT_SYMBOL(remove_proc_entry);
@@ -772,12 +1121,49 @@ int remove_proc_subtree(const char *name, struct proc_dir_entry *parent)
 	}
 	if (unlikely(pde_is_permanent(root))) {
 		write_unlock(&proc_subdir_lock);
-		WARN(1, "removing permanent /proc entry '%s/%s'",
-			root->parent->name, root->name);
+		__unsafe {
+			WARN(1, "removing permanent /proc entry '%s/%s'",
+			     __unsafe_forge_null_terminated(const char *, root->parent->name),
+			     __unsafe_forge_null_terminated(const char *, root->name));
+		}
 		return -EINVAL;
 	}
 	pde_erase(root, parent);
 
+#ifdef __SAFE_C__
+	{
+		struct proc_dir_entry *__safec_nullable cur = root;
+		struct proc_dir_entry *__safec_nullable next_de;
+
+		while (cur) {
+			next_de = pde_subdir_first(cur);
+			if (next_de) {
+				if (unlikely(pde_is_permanent(next_de))) {
+					write_unlock(&proc_subdir_lock);
+					__unsafe {
+						WARN(1, "removing permanent /proc entry '%s/%s'",
+						     __unsafe_forge_null_terminated(const char *, next_de->parent ? next_de->parent->name : ""),
+						     __unsafe_forge_null_terminated(const char *, next_de->name));
+					}
+					return -EINVAL;
+				}
+				pde_erase(next_de, cur);
+				cur = next_de;
+				continue;
+			}
+			next_de = cur->parent;
+			write_unlock(&proc_subdir_lock);
+
+			proc_entry_rundown(cur);
+			if (cur == root)
+				break;
+			pde_put(cur);
+
+			write_lock(&proc_subdir_lock);
+			cur = next_de;
+		}
+	}
+#else
 	de = root;
 	while (1) {
 		next = pde_subdir_first(de);
@@ -803,6 +1189,7 @@ int remove_proc_subtree(const char *name, struct proc_dir_entry *parent)
 		write_lock(&proc_subdir_lock);
 		de = next;
 	}
+#endif
 	pde_put(root);
 	return 0;
 }
@@ -811,14 +1198,18 @@ EXPORT_SYMBOL(remove_proc_subtree);
 void *proc_get_parent_data(const struct inode *inode)
 {
 	struct proc_dir_entry *de = PDE(inode);
-	return de->parent->data;
+	__unsafe { return de->parent->data; }
 }
 EXPORT_SYMBOL_GPL(proc_get_parent_data);
 
 void proc_remove(struct proc_dir_entry *de)
 {
-	if (de)
-		remove_proc_subtree(de->name, de->parent);
+	if (de) {
+		__unsafe {
+			remove_proc_subtree(__unsafe_forge_null_terminated(const char *, de->name),
+					    de->parent);
+		}
+	}
 }
 EXPORT_SYMBOL(proc_remove);
 
@@ -831,14 +1222,17 @@ ssize_t proc_simple_write(struct file *f, const char __user *ubuf, size_t size,
 			  loff_t *_pos)
 {
 	struct proc_dir_entry *pde = PDE(file_inode(f));
-	char *buf;
+	char *__single buf;
 	int ret;
 
 	if (!pde->write)
 		return -EACCES;
 	if (size == 0 || size > PAGE_SIZE - 1)
 		return -EINVAL;
-	buf = memdup_user_nul(ubuf, size);
+	__unsafe {
+		buf = memdup_user_nul(__unsafe_forge_single(const void __user *, ubuf),
+				      size);
+	}
 	if (IS_ERR(buf))
 		return PTR_ERR(buf);
 	ret = pde->write(f, buf, size);

@@ -86,14 +86,26 @@ static inline void eventpoll_release(struct file *file) {}
 
 #if defined(CONFIG_ARM) && defined(CONFIG_OABI_COMPAT)
 /* ARM OABI has an incompatible struct layout and needs a special handler */
-extern struct epoll_event __user *
+extern struct epoll_event __user *__safec_nullable
 epoll_put_uevent(__poll_t revents, __u64 data,
 		 struct epoll_event __user *uevent);
 #else
-static inline struct epoll_event __user *
+static inline struct epoll_event __user *__safec_nullable
 epoll_put_uevent(__poll_t revents, __u64 data,
 		 struct epoll_event __user *uevent)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		scoped_user_write_access_size(uevent, sizeof(*uevent), efault) {
+			unsafe_put_user(revents, &uevent->events, efault);
+			unsafe_put_user(data, &uevent->data, efault);
+		}
+		return __unsafe_forge_single(struct epoll_event __user *,
+					     (unsigned long)uevent + sizeof(*uevent));
+	efault:
+		return NULL;
+	}
+#else
 	scoped_user_write_access_size(uevent, sizeof(*uevent), efault) {
 		unsafe_put_user(revents, &uevent->events, efault);
 		unsafe_put_user(data, &uevent->data, efault);
@@ -102,6 +114,7 @@ epoll_put_uevent(__poll_t revents, __u64 data,
 
 efault:
 	return NULL;
+#endif
 }
 #endif
 

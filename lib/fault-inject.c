@@ -237,7 +237,7 @@ static void debugfs_create_stacktrace_depth(const char *name, umode_t mode,
 #endif /* CONFIG_FAULT_INJECTION_STACKTRACE_FILTER */
 
 struct dentry *fault_create_debugfs_attr(const char *name,
-			struct dentry *parent, struct fault_attr *attr)
+			struct dentry *__safec_nullable parent, struct fault_attr *attr)
 {
 	umode_t mode = S_IFREG | S_IRUSR | S_IWUSR;
 	struct dentry *dir;

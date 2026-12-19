@@ -54,6 +54,38 @@ void __init dump_stack_set_arch_desc(const char *fmt, ...)
  */
 void dump_stack_print_info(const char *log_lvl)
 {
+#ifdef __SAFE_C__
+	char comm_buf[TASK_COMM_LEN];
+	char rel_buf[sizeof(init_utsname()->release)];
+	char ver_buf[sizeof(init_utsname()->version)];
+	const char *__null_terminated comm_nt;
+	const char *__null_terminated rel_nt;
+	const char *__null_terminated ver_nt;
+	const char *__null_terminated kdump_nt;
+	struct new_utsname *uts = init_utsname();
+
+	memcpy(comm_buf, current->comm, sizeof(comm_buf) - 1);
+	comm_buf[sizeof(comm_buf) - 1] = '\0';
+	memcpy(rel_buf, uts->release, sizeof(rel_buf) - 1);
+	rel_buf[sizeof(rel_buf) - 1] = '\0';
+	memcpy(ver_buf, uts->version, sizeof(ver_buf) - 1);
+	ver_buf[sizeof(ver_buf) - 1] = '\0';
+	__unsafe {
+		comm_nt = __unsafe_null_terminated_from_indexable(comm_buf);
+		rel_nt = __unsafe_null_terminated_from_indexable(rel_buf);
+		ver_nt = __unsafe_null_terminated_from_indexable(ver_buf);
+	}
+	kdump_nt = kexec_crash_loaded() ? "Kdump: loaded " : "";
+	printk("%sCPU: %d UID: %u PID: %d Comm: %.20s %s%s %s %.*s %s " BUILD_ID_FMT "\n",
+	       log_lvl, raw_smp_processor_id(),
+	       __kuid_val(current_real_cred()->euid),
+	       current->pid, comm_nt,
+	       kdump_nt,
+	       print_tainted(),
+	       rel_nt,
+	       (int)strcspn(ver_nt, " "),
+	       ver_nt, preempt_model_str(), BUILD_ID_VAL);
+#else
 	printk("%sCPU: %d UID: %u PID: %d Comm: %.20s %s%s %s %.*s %s " BUILD_ID_FMT "\n",
 	       log_lvl, raw_smp_processor_id(),
 	       __kuid_val(current_real_cred()->euid),
@@ -63,13 +95,27 @@ void dump_stack_print_info(const char *log_lvl)
 	       init_utsname()->release,
 	       (int)strcspn(init_utsname()->version, " "),
 	       init_utsname()->version, preempt_model_str(), BUILD_ID_VAL);
+#endif
 
 	if (get_taint())
 		printk("%s%s\n", log_lvl, print_tainted_verbose());
 
-	if (dump_stack_arch_desc_str[0] != '\0')
+	if (dump_stack_arch_desc_str[0] != '\0') {
+#ifdef __SAFE_C__
+		char desc_buf[sizeof(dump_stack_arch_desc_str)];
+		const char *__null_terminated desc_nt;
+
+		memcpy(desc_buf, dump_stack_arch_desc_str, sizeof(desc_buf) - 1);
+		desc_buf[sizeof(desc_buf) - 1] = '\0';
+		__unsafe {
+			desc_nt = __unsafe_null_terminated_from_indexable(desc_buf);
+		}
+		printk("%sHardware name: %s\n", log_lvl, desc_nt);
+#else
 		printk("%sHardware name: %s\n",
 		       log_lvl, dump_stack_arch_desc_str);
+#endif
+	}
 
 	print_worker_info(log_lvl, current);
 	print_stop_info(log_lvl, current);
@@ -91,7 +137,7 @@ void show_regs_print_info(const char *log_lvl)
 static void __dump_stack(const char *log_lvl)
 {
 	dump_stack_print_info(log_lvl);
-	show_stack(NULL, NULL, log_lvl);
+	show_stack(0, NULL, log_lvl);
 }
 
 /**
@@ -103,7 +149,7 @@ static void __dump_stack(const char *log_lvl)
 asmlinkage __visible void dump_stack_lvl(const char *log_lvl)
 {
 	bool in_panic = panic_on_this_cpu();
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	/*
 	 * Permit this cpu to perform nested stack dumps while serialising

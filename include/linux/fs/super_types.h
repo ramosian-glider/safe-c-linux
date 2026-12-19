@@ -81,30 +81,30 @@ enum freeze_holder {
 };
 
 struct super_operations {
-	struct inode *(*alloc_inode)(struct super_block *sb);
-	void (*destroy_inode)(struct inode *inode);
-	void (*free_inode)(struct inode *inode);
-	void (*dirty_inode)(struct inode *inode, int flags);
-	int (*write_inode)(struct inode *inode, struct writeback_control *wbc);
-	int (*sync_inode_metadata)(struct inode *inode,
+	struct inode *(*__safec_nullable alloc_inode)(struct super_block *sb);
+	void (*__safec_nullable destroy_inode)(struct inode *inode);
+	void (*__safec_nullable free_inode)(struct inode *inode);
+	void (*__safec_nullable dirty_inode)(struct inode *inode, int flags);
+	int (*__safec_nullable write_inode)(struct inode *inode, struct writeback_control *wbc);
+	int (*__safec_nullable sync_inode_metadata)(struct inode *inode,
 				   struct writeback_control *wbc);
-	int (*drop_inode)(struct inode *inode);
-	void (*evict_inode)(struct inode *inode);
-	void (*put_super)(struct super_block *sb);
-	int (*sync_fs)(struct super_block *sb, int wait);
-	int (*freeze_super)(struct super_block *sb, enum freeze_holder who,
+	int (*__safec_nullable drop_inode)(struct inode *inode);
+	void (*__safec_nullable evict_inode)(struct inode *inode);
+	void (*__safec_nullable put_super)(struct super_block *sb);
+	int (*__safec_nullable sync_fs)(struct super_block *sb, int wait);
+	int (*__safec_nullable freeze_super)(struct super_block *sb, enum freeze_holder who,
 			    const void *owner);
-	int (*freeze_fs)(struct super_block *sb);
-	int (*thaw_super)(struct super_block *sb, enum freeze_holder who,
+	int (*__safec_nullable freeze_fs)(struct super_block *sb);
+	int (*__safec_nullable thaw_super)(struct super_block *sb, enum freeze_holder who,
 			  const void *owner);
-	int (*unfreeze_fs)(struct super_block *sb);
-	int (*statfs)(struct dentry *dentry, struct kstatfs *kstatfs);
-	void (*umount_begin)(struct super_block *sb);
+	int (*__safec_nullable unfreeze_fs)(struct super_block *sb);
+	int (*__safec_nullable statfs)(struct dentry *dentry, struct kstatfs *kstatfs);
+	void (*__safec_nullable umount_begin)(struct super_block *sb);
 
-	int (*show_options)(struct seq_file *seq, struct dentry *dentry);
-	int (*show_devname)(struct seq_file *seq, struct dentry *dentry);
-	int (*show_path)(struct seq_file *seq, struct dentry *dentry);
-	int (*show_stats)(struct seq_file *seq, struct dentry *dentry);
+	int (*__safec_nullable show_options)(struct seq_file *seq, struct dentry *dentry);
+	int (*__safec_nullable show_devname)(struct seq_file *seq, struct dentry *dentry);
+	int (*__safec_nullable show_path)(struct seq_file *seq, struct dentry *dentry);
+	int (*__safec_nullable show_stats)(struct seq_file *seq, struct dentry *dentry);
 #ifdef CONFIG_QUOTA
 	ssize_t (*quota_read)(struct super_block *sb, int type, char *data,
 			      size_t len, loff_t off);
@@ -112,9 +112,9 @@ struct super_operations {
 			       const char *data, size_t len, loff_t off);
 	struct dquot __rcu **(*get_dquots)(struct inode *inode);
 #endif
-	long (*nr_cached_objects)(struct super_block *sb,
+	long (*__safec_nullable nr_cached_objects)(struct super_block *sb,
 				  struct shrink_control *sc);
-	long (*free_cached_objects)(struct super_block *sb,
+	long (*__safec_nullable free_cached_objects)(struct super_block *sb,
 				    struct shrink_control *sc);
 	/*
 	 * If a filesystem can support graceful removal of a device and
@@ -124,11 +124,11 @@ struct super_operations {
 	 * Non-zero return value or no such callback means the fs will be shutdown
 	 * as usual.
 	 */
-	int (*remove_bdev)(struct super_block *sb, struct block_device *bdev);
-	void (*shutdown)(struct super_block *sb);
+	int (*__safec_nullable remove_bdev)(struct super_block *sb, struct block_device *bdev);
+	void (*__safec_nullable shutdown)(struct super_block *sb);
 
 	/* Report a filesystem error */
-	void (*report_error)(const struct fserror_event *event);
+	void (*__safec_nullable report_error)(const struct fserror_event *event);
 };
 
 /* A superblock's claim on a device, see fs/super.c. */
@@ -150,18 +150,18 @@ struct super_block {
 	const struct super_operations		*s_op;
 	const struct dquot_operations		*dq_op;
 	const struct quotactl_ops		*s_qcop;
-	const struct export_operations		*s_export_op;
+	const struct export_operations		*__safec_nullable s_export_op;
 	unsigned long				s_flags;
 	unsigned long				s_iflags;	/* internal SB_I_* flags */
 	unsigned long				s_magic;
-	struct dentry				*s_root;
+	struct dentry				*__safec_nullable s_root;
 	struct rw_semaphore			s_umount;
 	refcount_t				s_passive;
 	atomic_t				s_active;
 #ifdef CONFIG_SECURITY
 	void					*s_security;
 #endif
-	const struct xattr_handler		*const *s_xattr;
+	const struct xattr_handler		*const *__safec_nullable s_xattr;
 #ifdef CONFIG_FS_ENCRYPTION
 	const struct fscrypt_operations		*s_cop;
 	struct fscrypt_keyring			*s_master_keys; /* master crypto keys in use */
@@ -175,7 +175,7 @@ struct super_block {
 #endif
 	struct hlist_head			s_roots;	/* alternate root dentries for NFS and ex-mountpoints */
 	spinlock_t				s_roots_lock;
-	struct mount				*s_mounts;	/* list of mounts; _not_ for fs use */
+	struct mount				*__safec_nullable s_mounts;	/* list of mounts; _not_ for fs use */
 	struct block_device			*s_bdev;	/* can go away once we use an accessor for @s_bdev_file */
 	struct file				*s_bdev_file;
 	struct backing_dev_info 		*s_bdi;
@@ -235,7 +235,7 @@ struct super_block {
 	 */
 	const char				*s_subtype;
 
-	const struct dentry_operations		*__s_d_op; /* default d_op for dentries */
+	const struct dentry_operations		*__safec_nullable __s_d_op; /* default d_op for dentries */
 
 	struct shrinker				*s_shrink;	/* per-sb shrinker handle */
 

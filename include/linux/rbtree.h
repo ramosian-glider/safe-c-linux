@@ -23,6 +23,7 @@
 #include <linux/stddef.h>
 #include <linux/rcupdate.h>
 
+
 #define rb_parent(r)   ((struct rb_node *)((r)->__rb_parent_color & ~3))
 
 #define	rb_entry(ptr, type, member) container_of(ptr, type, member)
@@ -46,15 +47,15 @@ extern void rb_erase(struct rb_node *, struct rb_root *);
 extern bool rb_erase_linked(struct rb_node_linked *, struct rb_root_linked *);
 
 /* Find logical next and previous nodes in a tree */
-extern struct rb_node *rb_next(const struct rb_node *);
-extern struct rb_node *rb_prev(const struct rb_node *);
+extern struct rb_node *__safec_nullable rb_next(const struct rb_node *);
+extern struct rb_node *__safec_nullable rb_prev(const struct rb_node *);
 
 /*
  * This function returns the first node (in sort order) of the tree.
  */
-static inline struct rb_node *rb_first(const struct rb_root *root)
+static inline struct rb_node *__safec_nullable rb_first(const struct rb_root *root)
 {
-	struct rb_node	*n;
+	struct rb_node	*__safec_nullable n;
 
 	n = root->rb_node;
 	if (!n)
@@ -67,9 +68,9 @@ static inline struct rb_node *rb_first(const struct rb_root *root)
 /*
  * This function returns the last node (in sort order) of the tree.
  */
-static inline struct rb_node *rb_last(const struct rb_root *root)
+static inline struct rb_node *__safec_nullable rb_last(const struct rb_root *root)
 {
-	struct rb_node	*n;
+	struct rb_node	*__safec_nullable n;
 
 	n = root->rb_node;
 	if (!n)
@@ -80,8 +81,8 @@ static inline struct rb_node *rb_last(const struct rb_root *root)
 }
 
 /* Postorder iteration - always visit the parent after its children */
-extern struct rb_node *rb_first_postorder(const struct rb_root *);
-extern struct rb_node *rb_next_postorder(const struct rb_node *);
+extern struct rb_node *__safec_nullable rb_first_postorder(const struct rb_root *);
+extern struct rb_node *__safec_nullable rb_next_postorder(const struct rb_node *__safec_nullable);
 
 /* Fast replacement of a single node without remove/rebalance/add/rebalance */
 extern void rb_replace_node(struct rb_node *victim, struct rb_node *new,
@@ -89,8 +90,8 @@ extern void rb_replace_node(struct rb_node *victim, struct rb_node *new,
 extern void rb_replace_node_rcu(struct rb_node *victim, struct rb_node *new,
 				struct rb_root *root);
 
-static inline void rb_link_node(struct rb_node *node, struct rb_node *parent,
-				struct rb_node **rb_link)
+static inline void rb_link_node(struct rb_node *node, struct rb_node *__safec_nullable parent,
+				struct rb_node *__safec_nullable *rb_link)
 {
 	node->__rb_parent_color = (unsigned long)parent;
 	node->rb_left = node->rb_right = NULL;
@@ -98,8 +99,8 @@ static inline void rb_link_node(struct rb_node *node, struct rb_node *parent,
 	*rb_link = node;
 }
 
-static inline void rb_link_node_rcu(struct rb_node *node, struct rb_node *parent,
-				    struct rb_node **rb_link)
+static inline void rb_link_node_rcu(struct rb_node *node, struct rb_node *__safec_nullable parent,
+				    struct rb_node *__safec_nullable *rb_link)
 {
 	node->__rb_parent_color = (unsigned long)parent;
 	node->rb_left = node->rb_right = NULL;
@@ -148,10 +149,10 @@ static inline void rb_insert_color_cached(struct rb_node *node,
 }
 
 
-static inline struct rb_node *
+static inline struct rb_node *__safec_nullable
 rb_erase_cached(struct rb_node *node, struct rb_root_cached *root)
 {
-	struct rb_node *leftmost = NULL;
+	struct rb_node *__safec_nullable leftmost = NULL;
 
 	if (root->rb_leftmost == node)
 		leftmost = root->rb_leftmost = rb_next(node);
@@ -194,12 +195,12 @@ static inline void rb_replace_node_cached(struct rb_node *victim,
  *
  * Returns @node when it is the new leftmost, or NULL.
  */
-static __always_inline struct rb_node *
+static __always_inline struct rb_node *__safec_nullable
 rb_add_cached(struct rb_node *node, struct rb_root_cached *tree,
 	      bool (*less)(struct rb_node *, const struct rb_node *))
 {
-	struct rb_node **link = &tree->rb_root.rb_node;
-	struct rb_node *parent = NULL;
+	struct rb_node *__safec_nullable *link = &tree->rb_root.rb_node;
+	struct rb_node *__safec_nullable parent = NULL;
 	bool leftmost = true;
 
 	while (*link) {
@@ -221,10 +222,11 @@ rb_add_cached(struct rb_node *node, struct rb_root_cached *tree,
 static __always_inline void
 __rb_add(struct rb_node *node, struct rb_root *tree,
 	 bool (*less)(struct rb_node *, const struct rb_node *),
-	 void (*linkop)(struct rb_node *, struct rb_node *, struct rb_node **))
+	 void (*linkop)(struct rb_node *, struct rb_node *__safec_nullable,
+			struct rb_node *__safec_nullable *))
 {
-	struct rb_node **link = &tree->rb_node;
-	struct rb_node *parent = NULL;
+	struct rb_node *__safec_nullable *link = &tree->rb_node;
+	struct rb_node *__safec_nullable parent = NULL;
 
 	while (*link) {
 		parent = *link;
@@ -243,7 +245,8 @@ __rb_add(struct rb_node *node, struct rb_root *tree,
 	rb_entry((_n), struct rb_node_linked, node)
 
 static inline void
-rb_link_linked_node(struct rb_node *node, struct rb_node *parent, struct rb_node **link)
+rb_link_linked_node(struct rb_node *node, struct rb_node *__safec_nullable parent,
+		    struct rb_node *__safec_nullable *link)
 {
 	if (!parent)
 		return;
@@ -286,7 +289,8 @@ rb_add_linked(struct rb_node_linked *node, struct rb_root_linked *tree,
 
 /* Empty linkop function which is optimized away by the compiler */
 static __always_inline void
-rb_link_noop(struct rb_node *n, struct rb_node *p, struct rb_node **l) { }
+rb_link_noop(struct rb_node *n, struct rb_node *__safec_nullable p,
+	     struct rb_node *__safec_nullable *l) { }
 
 /**
  * rb_add() - insert @node into @tree
@@ -310,13 +314,13 @@ rb_add(struct rb_node *node, struct rb_root *tree,
  * Returns the rb_node matching @node, or NULL when no match is found and @node
  * is inserted.
  */
-static __always_inline struct rb_node *
+static __always_inline struct rb_node *__safec_nullable
 rb_find_add_cached(struct rb_node *node, struct rb_root_cached *tree,
 	    int (*cmp)(const struct rb_node *new, const struct rb_node *exist))
 {
 	bool leftmost = true;
-	struct rb_node **link = &tree->rb_root.rb_node;
-	struct rb_node *parent = NULL;
+	struct rb_node *__safec_nullable *link = &tree->rb_root.rb_node;
+	struct rb_node *__safec_nullable parent = NULL;
 	int c;
 
 	while (*link) {
@@ -347,12 +351,12 @@ rb_find_add_cached(struct rb_node *node, struct rb_root_cached *tree,
  * Returns the rb_node matching @node, or NULL when no match is found and @node
  * is inserted.
  */
-static __always_inline struct rb_node *
+static __always_inline struct rb_node *__safec_nullable
 rb_find_add(struct rb_node *node, struct rb_root *tree,
 	    int (*cmp)(struct rb_node *, const struct rb_node *))
 {
-	struct rb_node **link = &tree->rb_node;
-	struct rb_node *parent = NULL;
+	struct rb_node *__safec_nullable *link = &tree->rb_node;
+	struct rb_node *__safec_nullable parent = NULL;
 	int c;
 
 	while (*link) {
@@ -383,12 +387,12 @@ rb_find_add(struct rb_node *node, struct rb_root *tree,
  * Returns the rb_node matching @node, or NULL when no match is found and @node
  * is inserted.
  */
-static __always_inline struct rb_node *
+static __always_inline struct rb_node *__safec_nullable
 rb_find_add_rcu(struct rb_node *node, struct rb_root *tree,
 		int (*cmp)(struct rb_node *, const struct rb_node *))
 {
-	struct rb_node **link = &tree->rb_node;
-	struct rb_node *parent = NULL;
+	struct rb_node *__safec_nullable *link = &tree->rb_node;
+	struct rb_node *__safec_nullable parent = NULL;
 	int c;
 
 	while (*link) {
@@ -416,11 +420,11 @@ rb_find_add_rcu(struct rb_node *node, struct rb_root *tree,
  *
  * Returns the rb_node matching @key or NULL.
  */
-static __always_inline struct rb_node *
+static __always_inline struct rb_node *__safec_nullable
 rb_find(const void *key, const struct rb_root *tree,
 	int (*cmp)(const void *key, const struct rb_node *))
 {
-	struct rb_node *node = tree->rb_node;
+	struct rb_node *__safec_nullable node = tree->rb_node;
 
 	while (node) {
 		int c = cmp(key, node);
@@ -447,11 +451,11 @@ rb_find(const void *key, const struct rb_root *tree,
  *
  * Returns the rb_node matching @key or NULL.
  */
-static __always_inline struct rb_node *
+static __always_inline struct rb_node *__safec_nullable
 rb_find_rcu(const void *key, const struct rb_root *tree,
 	    int (*cmp)(const void *key, const struct rb_node *))
 {
-	struct rb_node *node = tree->rb_node;
+	struct rb_node *__safec_nullable node = tree->rb_node;
 
 	while (node) {
 		int c = cmp(key, node);
@@ -475,12 +479,12 @@ rb_find_rcu(const void *key, const struct rb_root *tree,
  *
  * Returns the leftmost node matching @key, or NULL.
  */
-static __always_inline struct rb_node *
+static __always_inline struct rb_node *__safec_nullable
 rb_find_first(const void *key, const struct rb_root *tree,
 	      int (*cmp)(const void *key, const struct rb_node *))
 {
-	struct rb_node *node = tree->rb_node;
-	struct rb_node *match = NULL;
+	struct rb_node *__safec_nullable node = tree->rb_node;
+	struct rb_node *__safec_nullable match = NULL;
 
 	while (node) {
 		int c = cmp(key, node);
@@ -505,14 +509,14 @@ rb_find_first(const void *key, const struct rb_root *tree,
  *
  * Returns the next node matching @key, or NULL.
  */
-static __always_inline struct rb_node *
+static __always_inline struct rb_node *__safec_nullable
 rb_next_match(const void *key, struct rb_node *node,
 	      int (*cmp)(const void *key, const struct rb_node *))
 {
-	node = rb_next(node);
-	if (node && cmp(key, node))
-		node = NULL;
-	return node;
+	struct rb_node *__safec_nullable next = rb_next(node);
+	if (next && cmp(key, next))
+		next = NULL;
+	return next;
 }
 
 /**
@@ -525,5 +529,6 @@ rb_next_match(const void *key, struct rb_node *node,
 #define rb_for_each(node, key, tree, cmp) \
 	for ((node) = rb_find_first((key), (tree), (cmp)); \
 	     (node); (node) = rb_next_match((key), (node), (cmp)))
+
 
 #endif	/* _LINUX_RBTREE_H */

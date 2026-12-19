@@ -72,18 +72,26 @@ static inline size_t genradix_depth_size(unsigned depth)
 	return 1UL << genradix_depth_shift(depth);
 }
 
-static inline unsigned genradix_root_to_depth(struct genradix_root *r)
+static inline unsigned genradix_root_to_depth(struct genradix_root *__safec_nullable r)
 {
 	return (unsigned long) r & GENRADIX_DEPTH_MASK;
 }
 
-static inline struct genradix_node *genradix_root_to_node(struct genradix_root *r)
+static inline struct genradix_node *__safec_nullable
+genradix_root_to_node(struct genradix_root *__safec_nullable r)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct genradix_node *__safec_nullable,
+					     (unsigned long) r & ~GENRADIX_DEPTH_MASK);
+	}
+#else
 	return (void *) ((unsigned long) r & ~GENRADIX_DEPTH_MASK);
+#endif
 }
 
 struct __genradix {
-	struct genradix_root		*root;
+	struct genradix_root		*__safec_nullable root;
 };
 
 struct genradix_node {
@@ -182,10 +190,10 @@ static inline size_t __idx_to_offset(size_t idx, size_t obj_size)
 #define __genradix_idx_to_offset(_radix, _idx)			\
 	__idx_to_offset(_idx, __genradix_obj_size(_radix))
 
-static inline void *__genradix_ptr_inlined(struct __genradix *radix, size_t offset)
+static inline void *__safec_nullable __genradix_ptr_inlined(struct __genradix *radix, size_t offset)
 {
-	struct genradix_root *r = READ_ONCE(radix->root);
-	struct genradix_node *n = genradix_root_to_node(r);
+	struct genradix_root *__safec_nullable r = READ_ONCE(radix->root);
+	struct genradix_node *__safec_nullable n = genradix_root_to_node(r);
 	unsigned level		= genradix_root_to_depth(r);
 	unsigned shift		= genradix_depth_shift(level);
 
@@ -194,11 +202,19 @@ static inline void *__genradix_ptr_inlined(struct __genradix *radix, size_t offs
 
 	while (n && shift > GENRADIX_NODE_SHIFT) {
 		shift -= GENRADIX_ARY_SHIFT;
-		n = n->children[offset >> shift];
+		__unsafe {
+			n = n->children[offset >> shift];
+		}
 		offset &= (1UL << shift) - 1;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return n ? (void *)&n->data[offset] : NULL;
+	}
+#else
 	return n ? &n->data[offset] : NULL;
+#endif
 }
 
 #define genradix_ptr_inlined(_radix, _idx)			\
@@ -206,7 +222,7 @@ static inline void *__genradix_ptr_inlined(struct __genradix *radix, size_t offs
 	 __genradix_ptr_inlined(&(_radix)->tree,		\
 			__genradix_idx_to_offset(_radix, _idx)))
 
-void *__genradix_ptr(struct __genradix *, size_t);
+void *__safec_nullable __genradix_ptr(struct __genradix *, size_t);
 
 /**
  * genradix_ptr - get a pointer to a genradix entry

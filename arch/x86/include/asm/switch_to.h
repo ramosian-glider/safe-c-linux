@@ -79,7 +79,8 @@ static inline void update_task_stack(struct task_struct *task)
 }
 
 static inline void kthread_frame_init(struct inactive_task_frame *frame,
-				      int (*fun)(void *), void *arg)
+				      int (*__safec_nullable fun)(void *),
+				      void *__safec_nullable arg)
 {
 	frame->bx = (unsigned long)fun;
 #ifdef CONFIG_X86_32

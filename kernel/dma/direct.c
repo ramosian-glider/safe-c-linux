@@ -18,6 +18,44 @@
 
 #include "direct.h"
 
+static __always_inline void *dma_page_to_cookie(struct page *page)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, page);
+	}
+}
+
+static __always_inline struct page *dma_cookie_to_page(void *cookie)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct page *, cookie);
+	}
+}
+
+static __always_inline const void *dma_return_address_0(void)
+{
+	__unsafe {
+		return __unsafe_forge_single(const void *,
+					     __builtin_return_address(0));
+	}
+}
+
+static __always_inline
+const struct bus_dma_region *__single
+dma_next_range(
+	const struct bus_dma_region *__single m
+	)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(const struct bus_dma_region *,
+					     (unsigned long)m + sizeof(*m));
+	}
+#else
+	return m + 1;
+#endif
+}
+
 /*
  * Most architectures use ZONE_DMA for the first 16 Megabytes, but some use
  * it for entirely different regions. In that case the arch code needs to
@@ -86,8 +124,11 @@ static int dma_set_decrypted(struct device *dev, void *vaddr, size_t size)
 	int ret;
 
 	ret = set_memory_decrypted((unsigned long)vaddr, PFN_UP(size));
-	if (ret)
-		pr_warn_ratelimited("leaking DMA memory that can't be decrypted\n");
+	if (ret) {
+		__unsafe {
+			pr_warn_ratelimited("leaking DMA memory that can't be decrypted\n");
+		}
+	}
 	return ret;
 }
 
@@ -96,13 +137,16 @@ static int dma_set_encrypted(struct device *dev, void *vaddr, size_t size)
 	int ret;
 
 	ret = set_memory_encrypted((unsigned long)vaddr, PFN_UP(size));
-	if (ret)
-		pr_warn_ratelimited("leaking DMA memory that can't be re-encrypted\n");
+	if (ret) {
+		__unsafe {
+			pr_warn_ratelimited("leaking DMA memory that can't be re-encrypted\n");
+		}
+	}
 	return ret;
 }
 
-static struct page *dma_direct_alloc_swiotlb(struct device *dev, size_t size,
-		unsigned long attrs)
+static struct page *__safec_nullable
+dma_direct_alloc_swiotlb(struct device *dev, size_t size, unsigned long attrs)
 {
 	struct page *page = swiotlb_alloc(dev, size, attrs);
 
@@ -114,13 +158,14 @@ static struct page *dma_direct_alloc_swiotlb(struct device *dev, size_t size,
 	return page;
 }
 
-static struct page *__dma_direct_alloc_pages(struct device *dev, size_t size,
-		gfp_t gfp, bool allow_highmem)
+static struct page *__safec_nullable
+__dma_direct_alloc_pages(struct device *dev, size_t size, gfp_t gfp,
+			 bool allow_highmem)
 {
 	int node = dev_to_node(dev);
-	struct page *page;
+	struct page *__safec_nullable page;
 	u64 phys_limit;
-	void *va;
+	void *__safec_nullable va;
 
 	WARN_ON_ONCE(!PAGE_ALIGNED(size));
 
@@ -161,11 +206,12 @@ static bool dma_direct_use_pool(struct device *dev, gfp_t gfp)
 	return !gfpflags_allow_blocking(gfp) && !is_swiotlb_for_alloc(dev);
 }
 
-static struct page *dma_direct_alloc_from_pool(struct device *dev, size_t size,
+static struct page *__safec_nullable
+dma_direct_alloc_from_pool(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, void **cpu_addr, gfp_t gfp,
 		unsigned long attrs)
 {
-	struct page *page;
+	struct page *__safec_nullable page;
 	u64 phys_limit;
 
 	if (WARN_ON_ONCE(!IS_ENABLED(CONFIG_DMA_COHERENT_POOL)))
@@ -197,7 +243,8 @@ static bool dma_direct_use_no_mapping(struct device *dev, unsigned long attrs)
 	return true;
 }
 
-static void *dma_direct_alloc_no_mapping(struct device *dev, size_t size,
+static void *__safec_nullable
+dma_direct_alloc_no_mapping(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, gfp_t gfp)
 {
 	struct page *page;
@@ -214,7 +261,7 @@ static void *dma_direct_alloc_no_mapping(struct device *dev, size_t size,
 	 * Never used for unencrypted allocation
 	 */
 	*dma_handle = phys_to_dma_encrypted(dev, page_to_phys(page));
-	return page;
+	return dma_page_to_cookie(page);
 }
 
 void *dma_direct_alloc(struct device *dev, size_t size,
@@ -223,8 +270,8 @@ void *dma_direct_alloc(struct device *dev, size_t size,
 	bool remap = false, set_uncached = false;
 	bool mark_mem_decrypt = false;
 	bool allow_highmem = true;
-	struct page *page;
-	void *cpu_addr;
+	struct page *__safec_nullable page;
+	void *__single cpu_addr;
 
 	if (force_dma_unencrypted(dev))
 		attrs |= __DMA_ATTR_ALLOC_CC_SHARED;
@@ -319,7 +366,7 @@ setup_page:
 	}
 
 	if (mark_mem_decrypt) {
-		void *lm_addr;
+		void *__single lm_addr;
 
 		lm_addr = page_address(page);
 		if (set_memory_decrypted((unsigned long)lm_addr, PFN_UP(size)))
@@ -334,17 +381,20 @@ setup_page:
 
 		/* create a coherent mapping */
 		cpu_addr = dma_common_contiguous_remap(page, size, prot,
-					__builtin_return_address(0));
+					dma_return_address_0());
 		if (!cpu_addr)
 			goto out_encrypt_pages;
 	} else {
 		cpu_addr = page_address(page);
 	}
 
-	memset(cpu_addr, 0, size);
+	__unsafe {
+		memset(__unsafe_forge_bidi_indexable(void *, cpu_addr, size),
+		       0, size);
+	}
 
 	if (set_uncached) {
-		void *uncached_cpu_addr;
+		void *__single uncached_cpu_addr;
 
 		arch_dma_prep_coherent(page, size);
 		uncached_cpu_addr = arch_dma_set_uncached(cpu_addr, size);
@@ -393,7 +443,7 @@ void dma_direct_free(struct device *dev, size_t size,
 
 	if (dma_direct_use_no_mapping(dev, attrs)) {
 		/* cpu_addr is a struct page cookie, not a kernel address */
-		dma_free_contiguous(dev, cpu_addr, size);
+		dma_free_contiguous(dev, dma_cookie_to_page(cpu_addr), size);
 		return;
 	}
 
@@ -430,11 +480,13 @@ void dma_direct_free(struct device *dev, size_t size,
 	}
 
 	if (mark_mem_encrypted) {
-		void *lm_addr;
+		void *__single lm_addr;
 
 		lm_addr = phys_to_virt(phys);
 		if (set_memory_encrypted((unsigned long)lm_addr, PFN_UP(size))) {
-			pr_warn_ratelimited("leaking DMA memory that can't be re-encrypted\n");
+			__unsafe {
+				pr_warn_ratelimited("leaking DMA memory that can't be re-encrypted\n");
+			}
 			return;
 		}
 	}
@@ -449,8 +501,8 @@ struct page *dma_direct_alloc_pages(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, enum dma_data_direction dir, gfp_t gfp)
 {
 	unsigned long attrs = 0;
-	struct page *page;
-	void *cpu_addr;
+	struct page *__safec_nullable page;
+	void *__single cpu_addr;
 
 	if (force_dma_unencrypted(dev))
 		attrs |= __DMA_ATTR_ALLOC_CC_SHARED;
@@ -477,7 +529,10 @@ struct page *dma_direct_alloc_pages(struct device *dev, size_t size,
 	    dma_set_decrypted(dev, cpu_addr, size))
 		goto out_leak_pages;
 setup_page:
-	memset(cpu_addr, 0, size);
+	__unsafe {
+		memset(__unsafe_forge_bidi_indexable(void *, cpu_addr, size),
+		       0, size);
+	}
 	*dma_handle = phys_to_dma_direct(dev, page_to_phys(page),
 					 attrs & __DMA_ATTR_ALLOC_CC_SHARED);
 	return page;
@@ -490,7 +545,7 @@ void dma_direct_free_pages(struct device *dev, size_t size,
 		enum dma_data_direction dir)
 {
 	phys_addr_t phys;
-	void *vaddr = page_address(page);
+	void *__single vaddr = page_address(page);
 	struct io_tlb_pool *swiotlb_pool;
 	/*
 	 * if the device had requested for an unencrypted buffer,
@@ -526,7 +581,11 @@ void dma_direct_sync_sg_for_device(struct device *dev,
 	int i;
 
 	for_each_sg(sgl, sg, nents, i) {
-		phys_addr_t paddr = dma_to_phys(dev, sg_dma_address(sg));
+		phys_addr_t paddr;
+
+		if (unlikely(!sg))
+			break;
+		paddr = dma_to_phys(dev, sg_dma_address(sg));
 
 		swiotlb_sync_single_for_device(dev, paddr, sg->length, dir);
 
@@ -549,7 +608,11 @@ void dma_direct_sync_sg_for_cpu(struct device *dev,
 	int i;
 
 	for_each_sg(sgl, sg, nents, i) {
-		phys_addr_t paddr = dma_to_phys(dev, sg_dma_address(sg));
+		phys_addr_t paddr;
+
+		if (unlikely(!sg))
+			break;
+		paddr = dma_to_phys(dev, sg_dma_address(sg));
 
 		if (!dev_is_dma_coherent(dev))
 			arch_sync_dma_for_cpu(paddr, sg->length, dir);
@@ -574,7 +637,9 @@ void dma_direct_unmap_sg(struct device *dev, struct scatterlist *sgl,
 	int i;
 	bool need_sync = false;
 
-	for_each_sg(sgl,  sg, nents, i) {
+	for_each_sg(sgl, sg, nents, i) {
+		if (unlikely(!sg))
+			break;
 		if (sg_dma_is_bus_address(sg)) {
 			sg_dma_unmark_bus_address(sg);
 		} else {
@@ -597,6 +662,8 @@ int dma_direct_map_sg(struct device *dev, struct scatterlist *sgl, int nents,
 	bool need_sync = false;
 
 	for_each_sg(sgl, sg, nents, i) {
+		if (unlikely(!sg))
+			break;
 		switch (pci_p2pdma_state(&p2pdma_state, dev, sg_page(sg))) {
 		case PCI_P2PDMA_MAP_THRU_HOST_BRIDGE:
 			/*
@@ -761,12 +828,12 @@ int dma_direct_supported(struct device *dev, u64 mask)
 	return mask >= phys_to_dma_unencrypted(dev, min_mask);
 }
 
-static const struct bus_dma_region *dma_find_range(struct device *dev,
-						   unsigned long start_pfn)
+static const struct bus_dma_region *__safec_nullable
+dma_find_range(struct device *dev, unsigned long start_pfn)
 {
-	const struct bus_dma_region *m;
+	const struct bus_dma_region *__single __safec_nullable m;
 
-	for (m = dev->dma_range_map; PFN_DOWN(m->size); m++) {
+	for (m = dev->dma_range_map; m && PFN_DOWN(m->size); m = dma_next_range(m)) {
 		unsigned long cpu_start_pfn = PFN_DOWN(m->cpu_start);
 
 		if (start_pfn >= cpu_start_pfn &&
@@ -786,7 +853,15 @@ static int check_ram_in_range_map(unsigned long start_pfn,
 				  unsigned long nr_pages, void *data)
 {
 	unsigned long end_pfn = start_pfn + nr_pages;
+#ifdef __SAFE_C__
+	struct device *__single dev;
+
+	__unsafe {
+		dev = __unsafe_forge_single(struct device *, data);
+	}
+#else
 	struct device *dev = data;
+#endif
 
 	while (start_pfn < end_pfn) {
 		const struct bus_dma_region *bdr;
@@ -805,8 +880,10 @@ bool dma_direct_all_ram_mapped(struct device *dev)
 {
 	if (!dev->dma_range_map)
 		return true;
-	return !walk_system_ram_range(0, PFN_DOWN(ULONG_MAX) + 1, dev,
-				      check_ram_in_range_map);
+	__unsafe {
+		return !walk_system_ram_range(0, PFN_DOWN(ULONG_MAX) + 1, dev,
+					      check_ram_in_range_map);
+	}
 }
 
 size_t dma_direct_max_mapping_size(struct device *dev)

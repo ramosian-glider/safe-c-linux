@@ -35,13 +35,13 @@ DEFINE_PER_CPU_PAGE_ALIGNED(struct irq_stack, irq_stack_backing_store) __visible
  */
 static int map_irq_stack(unsigned int cpu)
 {
-	char *stack = (char *)per_cpu_ptr(&irq_stack_backing_store, cpu);
+	struct irq_stack *stack = per_cpu_ptr(&irq_stack_backing_store, cpu);
 	struct page *pages[IRQ_STACK_SIZE / PAGE_SIZE];
-	void *va;
+	void *__single __safec_nullable va;
 	int i;
 
 	for (i = 0; i < IRQ_STACK_SIZE / PAGE_SIZE; i++) {
-		phys_addr_t pa = per_cpu_ptr_to_phys(stack + (i << PAGE_SHIFT));
+		phys_addr_t pa = per_cpu_ptr_to_phys(&stack->stack[i << PAGE_SHIFT]);
 
 		pages[i] = pfn_to_page(pa >> PAGE_SHIFT);
 	}
@@ -51,7 +51,14 @@ static int map_irq_stack(unsigned int cpu)
 		return -ENOMEM;
 
 	/* Store actual TOS to avoid adjustment in the hotpath */
+#ifdef __SAFE_C__
+	__unsafe {
+		per_cpu(hardirq_stack_ptr, cpu) = __unsafe_forge_single(
+			struct irq_stack *, (unsigned long)va + IRQ_STACK_SIZE - 8);
+	}
+#else
 	per_cpu(hardirq_stack_ptr, cpu) = va + IRQ_STACK_SIZE - 8;
+#endif
 	return 0;
 }
 #else
@@ -61,10 +68,20 @@ static int map_irq_stack(unsigned int cpu)
  */
 static int map_irq_stack(unsigned int cpu)
 {
+#ifdef __SAFE_C__
+	void *__single va = per_cpu_ptr(&irq_stack_backing_store, cpu);
+
+	/* Store actual TOS to avoid adjustment in the hotpath */
+	__unsafe {
+		per_cpu(hardirq_stack_ptr, cpu) = __unsafe_forge_single(
+			struct irq_stack *, (unsigned long)va + IRQ_STACK_SIZE - 8);
+	}
+#else
 	void *va = per_cpu_ptr(&irq_stack_backing_store, cpu);
 
 	/* Store actual TOS to avoid adjustment in the hotpath */
 	per_cpu(hardirq_stack_ptr, cpu) = va + IRQ_STACK_SIZE - 8;
+#endif
 	return 0;
 }
 #endif

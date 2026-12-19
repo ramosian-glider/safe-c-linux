@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM dma
 
 #if !defined(_TRACE_DMA_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_DMA_H
 #define _TRACE_DMA_H
+#endif
 
 #include <linux/tracepoint.h>
 #include <linux/dma-direction.h>
@@ -116,14 +118,14 @@ DEFINE_EVENT(dma_unmap, name, \
 DEFINE_UNMAP_EVENT(dma_unmap_phys);
 
 DECLARE_EVENT_CLASS(dma_alloc_class,
-	TP_PROTO(struct device *dev, void *virt_addr, dma_addr_t dma_addr,
+	TP_PROTO(struct device *dev, void *__safec_nullable virt_addr, dma_addr_t dma_addr,
 		 size_t size, enum dma_data_direction dir, gfp_t flags,
 		 unsigned long attrs),
 	TP_ARGS(dev, virt_addr, dma_addr, size, dir, flags, attrs),
 
 	TP_STRUCT__entry(
 		__string(device, dev_name(dev))
-		__field(void *, virt_addr)
+		__field(void *__safec_nullable, virt_addr)
 		__field(u64, dma_addr)
 		__field(size_t, size)
 		__field(gfp_t, flags)
@@ -153,7 +155,7 @@ DECLARE_EVENT_CLASS(dma_alloc_class,
 
 #define DEFINE_ALLOC_EVENT(name) \
 DEFINE_EVENT(dma_alloc_class, name, \
-	TP_PROTO(struct device *dev, void *virt_addr, dma_addr_t dma_addr, \
+	TP_PROTO(struct device *dev, void *__safec_nullable virt_addr, dma_addr_t dma_addr, \
 		 size_t size, enum dma_data_direction dir, gfp_t flags, \
 		 unsigned long attrs), \
 	TP_ARGS(dev, virt_addr, dma_addr, size, dir, flags, attrs))

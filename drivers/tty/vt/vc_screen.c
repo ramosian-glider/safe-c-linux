@@ -80,10 +80,34 @@ struct vcs_poll_data {
 	struct fasync_struct *fasync;
 };
 
+static inline struct vcs_poll_data *__safec_nullable
+vcs_file_poll(struct file *file)
+{
+	__unsafe { return __unsafe_forge_single(struct vcs_poll_data *, file->private_data); }
+}
+
+static inline u16 *
+__bidi_indexable
+vcs_screen_pos(const struct vc_data *vc, unsigned int w_offset, bool viewed,
+	       unsigned int maxcol, unsigned int col)
+{
+	u16 *p = screen_pos(vc, w_offset, viewed);
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u16 *, p,
+				(size_t)(col < maxcol ? maxcol - col : 1) * sizeof(*p));
+	}
+}
+
 static int
 vcs_notifier(struct notifier_block *nb, unsigned long code, void *_param)
 {
+#ifdef __SAFE_C__
+	struct vt_notifier_param *__single param;
+
+	__unsafe { param = __unsafe_forge_single(struct vt_notifier_param *, _param); }
+#else
 	struct vt_notifier_param *param = _param;
+#endif
 	struct vc_data *vc = param->vc;
 	struct vcs_poll_data *poll =
 		container_of(nb, struct vcs_poll_data, notifier);
@@ -121,10 +145,15 @@ vcs_poll_data_free(struct vcs_poll_data *poll)
 	kfree(poll);
 }
 
-static struct vcs_poll_data *
+static struct vcs_poll_data *__safec_nullable
 vcs_poll_data_get(struct file *file)
 {
-	struct vcs_poll_data *poll = file->private_data, *kill = NULL;
+#ifdef __SAFE_C__
+	struct vcs_poll_data *__single __safec_nullable poll = vcs_file_poll(file);
+	struct vcs_poll_data *__single __safec_nullable kill = NULL;
+#else
+	struct vcs_poll_data *poll = vcs_file_poll(file), *kill = NULL;
+#endif
 
 	if (poll)
 		return poll;
@@ -159,11 +188,11 @@ vcs_poll_data_get(struct file *file)
 	 */
 	spin_lock(&file->f_lock);
 	if (!file->private_data) {
-		file->private_data = poll;
+		__unsafe { file->private_data = poll; }
 	} else {
 		/* someone else raced ahead of us */
 		kill = poll;
-		poll = file->private_data;
+		poll = vcs_file_poll(file);
 	}
 	spin_unlock(&file->f_lock);
 	if (kill)
@@ -179,7 +208,7 @@ vcs_poll_data_get(struct file *file)
  *
  * Must be called with console_lock.
  */
-static struct vc_data *vcs_vc(struct inode *inode, bool *viewed)
+static struct vc_data *__safec_nullable vcs_vc(struct inode *inode, bool *viewed)
 {
 	unsigned int currcons = console(inode);
 
@@ -242,11 +271,18 @@ static loff_t vcs_lseek(struct file *file, loff_t offset, int orig)
 	return fixed_size_llseek(file, offset, orig, size);
 }
 
-static int vcs_read_buf_uni(struct vc_data *vc, char *con_buf,
+static int vcs_read_buf_uni(struct vc_data *vc, u8 *con_buf,
 		unsigned int pos, unsigned int count, bool viewed)
 {
 	unsigned int nr, row, col, maxcol = vc->vc_cols;
 	int ret;
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable cbuf;
+
+	__unsafe { cbuf = __unsafe_forge_bidi_indexable(u8 *, con_buf, count); }
+#else
+	u8 *cbuf = con_buf;
+#endif
 
 	ret = vc_uniscr_check(vc);
 	if (ret)
@@ -259,8 +295,8 @@ static int vcs_read_buf_uni(struct vc_data *vc, char *con_buf,
 	do {
 		if (nr > count / 4)
 			nr = count / 4;
-		vc_uniscr_copy_line(vc, con_buf, viewed, row, col, nr);
-		con_buf += nr * 4;
+		vc_uniscr_copy_line(vc, cbuf, viewed, row, col, nr);
+		cbuf += nr * 4;
 		count -= nr * 4;
 		row++;
 		col = 0;
@@ -270,39 +306,55 @@ static int vcs_read_buf_uni(struct vc_data *vc, char *con_buf,
 	return 0;
 }
 
-static void vcs_read_buf_noattr(const struct vc_data *vc, char *con_buf,
+static void vcs_read_buf_noattr(const struct vc_data *vc, u8 *con_buf,
 		unsigned int pos, unsigned int count, bool viewed)
 {
-	u16 *org;
 	unsigned int col, maxcol = vc->vc_cols;
+#ifdef __SAFE_C__
+	u16 *__bidi_indexable org;
+	u8 *__bidi_indexable cbuf;
 
-	org = screen_pos(vc, pos, viewed);
+	__unsafe { cbuf = __unsafe_forge_bidi_indexable(u8 *, con_buf, count); }
+#else
+	u16 *org;
+	u8 *cbuf = con_buf;
+#endif
+
 	col = pos % maxcol;
+	org = vcs_screen_pos(vc, pos, viewed, maxcol, col);
 	pos += maxcol - col;
 
 	while (count-- > 0) {
-		*con_buf++ = (vcs_scr_readw(vc, org++) & 0xff);
+		*cbuf++ = (vcs_scr_readw(vc, org++) & 0xff);
 		if (++col == maxcol) {
-			org = screen_pos(vc, pos, viewed);
+			org = vcs_screen_pos(vc, pos, viewed, maxcol, 0);
 			col = 0;
 			pos += maxcol;
 		}
 	}
 }
 
-static unsigned int vcs_read_buf(const struct vc_data *vc, char *con_buf,
+static unsigned int vcs_read_buf(const struct vc_data *vc, u8 *con_buf,
 		unsigned int pos, unsigned int count, bool viewed,
 		unsigned int *skip)
 {
-	u16 *org, *con_buf16;
 	unsigned int col, maxcol = vc->vc_cols;
 	unsigned int filled = count;
+#ifdef __SAFE_C__
+	u16 *__bidi_indexable org;
+	u8 *__bidi_indexable cbuf;
+
+	__unsafe { cbuf = __unsafe_forge_bidi_indexable(u8 *, con_buf, PAGE_SIZE); }
+#else
+	u16 *org;
+	u8 *cbuf = con_buf;
+#endif
 
 	if (pos < HEADER_SIZE) {
 		/* clamp header values if they don't fit */
-		con_buf[0] = min(vc->vc_rows, 0xFFu);
-		con_buf[1] = min(vc->vc_cols, 0xFFu);
-		getconsxy(vc, con_buf + 2);
+		cbuf[0] = min(vc->vc_rows, 0xFFu);
+		cbuf[1] = min(vc->vc_cols, 0xFFu);
+		getconsxy(vc, cbuf + 2);
 
 		*skip += pos;
 		count += pos;
@@ -314,7 +366,7 @@ static unsigned int vcs_read_buf(const struct vc_data *vc, char *con_buf,
 		/* Advance state pointers and move on. */
 		count -= min(HEADER_SIZE, count);
 		pos = HEADER_SIZE;
-		con_buf += HEADER_SIZE;
+		cbuf += HEADER_SIZE;
 		/* If count >= 0, then pos is even... */
 	} else if (pos & 1) {
 		/*
@@ -335,7 +387,7 @@ static unsigned int vcs_read_buf(const struct vc_data *vc, char *con_buf,
 	pos /= 2;
 	col = pos % maxcol;
 
-	org = screen_pos(vc, pos, viewed);
+	org = vcs_screen_pos(vc, pos, viewed, maxcol, col);
 	pos += maxcol - col;
 
 	/*
@@ -343,13 +395,15 @@ static unsigned int vcs_read_buf(const struct vc_data *vc, char *con_buf,
 	 * We do not copy last byte to userspace if count is odd.
 	 */
 	count = (count + 1) / 2;
-	con_buf16 = (u16 *)con_buf;
 
 	while (count) {
-		*con_buf16++ = vcs_scr_readw(vc, org++);
+		u16 w = vcs_scr_readw(vc, org++);
+
+		memcpy(cbuf, &w, sizeof(w));
+		cbuf += sizeof(w);
 		count--;
 		if (++col == maxcol) {
-			org = screen_pos(vc, pos, viewed);
+			org = vcs_screen_pos(vc, pos, viewed, maxcol, 0);
 			col = 0;
 			pos += maxcol;
 		}
@@ -363,15 +417,32 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 {
 	struct inode *inode = file_inode(file);
 	struct vc_data *vc;
+#ifdef __SAFE_C__
+	struct vcs_poll_data *__single __safec_nullable poll;
+	u8 __user *__bidi_indexable ubuf;
+	void *__single con_mem __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	u8 *__bidi_indexable con_buf;
+#else
 	struct vcs_poll_data *poll;
+	char __user *ubuf = buf;
+	u8 *con_buf __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
+#endif
 	unsigned int read;
 	ssize_t ret;
 	loff_t pos;
 	bool viewed, attr, uni_mode;
 
-	char *con_buf __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
+#ifdef __SAFE_C__
+	if (!con_mem)
+		return -ENOMEM;
+	__unsafe {
+		con_buf = __unsafe_forge_bidi_indexable(u8 *, con_mem, PAGE_SIZE);
+		ubuf = __unsafe_forge_bidi_indexable(u8 __user *, buf, count);
+	}
+#else
 	if (!con_buf)
 		return -ENOMEM;
+#endif
 
 	pos = *ppos;
 
@@ -389,7 +460,7 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 	if (uni_mode && (pos | count) & 3)
 		return -EINVAL;
 
-	poll = file->private_data;
+	poll = vcs_file_poll(file);
 	if (count && poll)
 		poll->event = 0;
 	read = 0;
@@ -448,7 +519,7 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 		 */
 
 		console_unlock();
-		ret = copy_to_user(buf, con_buf + skip, this_round);
+		ret = copy_to_user(ubuf, con_buf + skip, this_round);
 		console_lock();
 
 		if (ret) {
@@ -456,7 +527,7 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 			ret = -EFAULT;
 			break;
 		}
-		buf += this_round;
+		ubuf += this_round;
 		pos += this_round;
 		read += this_round;
 		count -= this_round;
@@ -468,25 +539,33 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 	return ret;
 }
 
-static u16 *vcs_write_buf_noattr(struct vc_data *vc, const char *con_buf,
+static u16 *vcs_write_buf_noattr(struct vc_data *vc, const u8 *con_buf,
 		unsigned int pos, unsigned int count, bool viewed, u16 **org0)
 {
-	u16 *org;
 	unsigned int col, maxcol = vc->vc_cols;
+#ifdef __SAFE_C__
+	u16 *__bidi_indexable org;
+	const u8 *__bidi_indexable cbuf;
 
-	*org0 = org = screen_pos(vc, pos, viewed);
+	__unsafe { cbuf = __unsafe_forge_bidi_indexable(const u8 *, con_buf, count); }
+#else
+	u16 *org;
+	const u8 *cbuf = con_buf;
+#endif
+
 	col = pos % maxcol;
+	*org0 = org = vcs_screen_pos(vc, pos, viewed, maxcol, col);
 	pos += maxcol - col;
 
 	while (count > 0) {
-		unsigned char c = *con_buf++;
+		unsigned char c = *cbuf++;
 
 		count--;
 		vcs_scr_writew(vc,
 			       (vcs_scr_readw(vc, org) & 0xff00) | c, org);
 		org++;
 		if (++col == maxcol) {
-			org = screen_pos(vc, pos, viewed);
+			org = vcs_screen_pos(vc, pos, viewed, maxcol, 0);
 			col = 0;
 			pos += maxcol;
 		}
@@ -508,21 +587,29 @@ static inline u16 vc_compile_le16(u8 hi, u8 lo)
 #endif
 }
 
-static u16 *vcs_write_buf(struct vc_data *vc, const char *con_buf,
+static u16 *__safec_nullable vcs_write_buf(struct vc_data *vc, const u8 *con_buf,
 		unsigned int pos, unsigned int count, bool viewed, u16 **org0)
 {
-	u16 *org;
 	unsigned int col, maxcol = vc->vc_cols;
 	unsigned char c;
+#ifdef __SAFE_C__
+	u16 *__bidi_indexable org;
+	const u8 *__bidi_indexable cbuf;
+
+	__unsafe { cbuf = __unsafe_forge_bidi_indexable(const u8 *, con_buf, count); }
+#else
+	u16 *org;
+	const u8 *cbuf = con_buf;
+#endif
 
 	/* header */
 	if (pos < HEADER_SIZE) {
-		char header[HEADER_SIZE];
+		u8 header[HEADER_SIZE];
 
 		getconsxy(vc, header + 2);
 		while (pos < HEADER_SIZE && count > 0) {
 			count--;
-			header[pos++] = *con_buf++;
+			header[pos++] = *cbuf++;
 		}
 		if (!viewed)
 			putconsxy(vc, header + 2);
@@ -534,18 +621,18 @@ static u16 *vcs_write_buf(struct vc_data *vc, const char *con_buf,
 	pos -= HEADER_SIZE;
 	col = (pos/2) % maxcol;
 
-	*org0 = org = screen_pos(vc, pos/2, viewed);
+	*org0 = org = vcs_screen_pos(vc, pos/2, viewed, maxcol, col);
 
 	/* odd pos -- the first single character */
 	if (pos & 1) {
 		count--;
-		c = *con_buf++;
+		c = *cbuf++;
 		vcs_scr_writew(vc, vc_compile_le16(c, vcs_scr_readw(vc, org)),
 				org);
 		org++;
 		pos++;
 		if (++col == maxcol) {
-			org = screen_pos(vc, pos/2, viewed);
+			org = vcs_screen_pos(vc, pos/2, viewed, maxcol, 0);
 			col = 0;
 		}
 	}
@@ -557,12 +644,12 @@ static u16 *vcs_write_buf(struct vc_data *vc, const char *con_buf,
 	while (count > 1) {
 		unsigned short w;
 
-		w = get_unaligned(((unsigned short *)con_buf));
+		memcpy(&w, cbuf, sizeof(w));
 		vcs_scr_writew(vc, w, org++);
-		con_buf += 2;
+		cbuf += 2;
 		count -= 2;
 		if (++col == maxcol) {
-			org = screen_pos(vc, pos, viewed);
+			org = vcs_screen_pos(vc, pos, viewed, maxcol, 0);
 			col = 0;
 			pos += maxcol;
 		}
@@ -572,7 +659,7 @@ static u16 *vcs_write_buf(struct vc_data *vc, const char *con_buf,
 		return org;
 
 	/* odd pos -- the remaining character */
-	c = *con_buf++;
+	c = *cbuf++;
 	vcs_scr_writew(vc, vc_compile_le16(vcs_scr_readw(vc, org) >> 8, c),
 				org);
 
@@ -584,7 +671,14 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 {
 	struct inode *inode = file_inode(file);
 	struct vc_data *vc;
+#ifdef __SAFE_C__
+	u16 *__single org0;
+	u16 *__single __safec_nullable org;
+	const u8 __user *__bidi_indexable ubuf;
+#else
 	u16 *org0, *org;
+	const char __user *ubuf = buf;
+#endif
 	unsigned int written;
 	int size;
 	ssize_t ret;
@@ -594,9 +688,21 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 	if (use_unicode(inode))
 		return -EOPNOTSUPP;
 
-	char *con_buf __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
+#ifdef __SAFE_C__
+	void *__single con_mem __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	u8 *__bidi_indexable con_buf;
+
+	if (!con_mem)
+		return -ENOMEM;
+	__unsafe {
+		con_buf = __unsafe_forge_bidi_indexable(u8 *, con_mem, PAGE_SIZE);
+		ubuf = __unsafe_forge_bidi_indexable(const u8 __user *, buf, count);
+	}
+#else
+	u8 *con_buf __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
 	if (!con_buf)
 		return -ENOMEM;
+#endif
 
 	pos = *ppos;
 
@@ -628,7 +734,7 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 		 * in the write data from userspace safely.
 		 */
 		console_unlock();
-		ret = copy_from_user(con_buf, buf, this_round);
+		ret = copy_from_user(con_buf, ubuf, this_round);
 		console_lock();
 
 		/* The vc might have been freed or vcs_size might have changed
@@ -678,7 +784,7 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 
 		count -= this_round;
 		written += this_round;
-		buf += this_round;
+		ubuf += this_round;
 		pos += this_round;
 		if (org)
 			update_region(vc, (unsigned long)(org0), org - org0);
@@ -717,7 +823,7 @@ vcs_poll(struct file *file, poll_table *wait)
 static int
 vcs_fasync(int fd, struct file *file, int on)
 {
-	struct vcs_poll_data *poll = file->private_data;
+	struct vcs_poll_data *__single __safec_nullable poll = vcs_file_poll(file);
 
 	if (!poll) {
 		/* don't allocate anything if all we want is disable fasync */
@@ -752,7 +858,7 @@ vcs_open(struct inode *inode, struct file *filp)
 
 static int vcs_release(struct inode *inode, struct file *file)
 {
-	struct vcs_poll_data *poll = file->private_data;
+	struct vcs_poll_data *__single __safec_nullable poll = vcs_file_poll(file);
 
 	if (poll)
 		vcs_poll_data_free(poll);
@@ -775,9 +881,17 @@ static const struct class vc_class = {
 
 void vcs_make_sysfs(int index)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, index + 1), NULL, "vcs%u", index + 1);
+		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, index + 65), NULL, "vcsu%u", index + 1);
+		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, index + 129), NULL, "vcsa%u", index + 1);
+	}
+#else
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, index + 1), NULL, "vcs%u", index + 1);
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, index + 65), NULL, "vcsu%u", index + 1);
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, index + 129), NULL, "vcsa%u", index + 1);
+#endif
 }
 
 void vcs_remove_sysfs(int index)
@@ -796,9 +910,17 @@ int __init vcs_init(void)
 	if (class_register(&vc_class))
 		panic("unable to create vc_class");
 
+#ifdef __SAFE_C__
+	__unsafe {
+		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, 0), NULL, "vcs");
+		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, 64), NULL, "vcsu");
+		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, 128), NULL, "vcsa");
+	}
+#else
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 0), NULL, "vcs");
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 64), NULL, "vcsu");
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 128), NULL, "vcsa");
+#endif
 	for (i = 0; i < MIN_NR_CONSOLES; i++)
 		vcs_make_sysfs(i);
 	return 0;

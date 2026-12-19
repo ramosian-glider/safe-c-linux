@@ -24,16 +24,22 @@ static const struct inode_operations kernfs_iops = {
 	.listxattr	= kernfs_iop_listxattr,
 };
 
-static struct kernfs_iattrs *__kernfs_iattrs(struct kernfs_node *kn, bool alloc)
+static struct kernfs_iattrs *__safec_nullable __kernfs_iattrs(struct kernfs_node *kn, bool alloc)
 {
-	struct kernfs_iattrs *ret __free(kfree) = NULL;
-	struct kernfs_iattrs *attr;
+	struct kernfs_iattrs *__safec_nullable __single ret __free(kfree) = NULL;
+	struct kernfs_iattrs *__safec_nullable __single attr;
 
 	attr = READ_ONCE(kn->iattr);
 	if (attr || !alloc)
 		return attr;
 
-	ret = kmem_cache_zalloc(kernfs_iattrs_cache, GFP_KERNEL);
+#ifdef __SAFE_C__
+	if (!kernfs_iattrs_cache)
+		return NULL;
+#endif
+	__unsafe {
+		ret = kmem_cache_zalloc(kernfs_iattrs_cache, GFP_KERNEL);
+	}
 	if (!ret)
 		return NULL;
 
@@ -49,18 +55,30 @@ static struct kernfs_iattrs *__kernfs_iattrs(struct kernfs_node *kn, bool alloc)
 	simple_xattr_limits_init(&ret->xattr_limits);
 
 	/* If someone raced us, recognize it. */
+#ifdef __SAFE_C__
+	{
+		bool swapped;
+
+		__unsafe {
+			swapped = try_cmpxchg(&kn->iattr, &attr, ret);
+		}
+		if (!swapped)
+			return READ_ONCE(kn->iattr);
+	}
+#else
 	if (!try_cmpxchg(&kn->iattr, &attr, ret))
 		return READ_ONCE(kn->iattr);
+#endif
 
 	return no_free_ptr(ret);
 }
 
-static struct kernfs_iattrs *kernfs_iattrs(struct kernfs_node *kn)
+static struct kernfs_iattrs *__safec_nullable kernfs_iattrs(struct kernfs_node *kn)
 {
 	return __kernfs_iattrs(kn, true);
 }
 
-static struct kernfs_iattrs *kernfs_iattrs_noalloc(struct kernfs_node *kn)
+static struct kernfs_iattrs *__safec_nullable kernfs_iattrs_noalloc(struct kernfs_node *kn)
 {
 	return __kernfs_iattrs(kn, false);
 }
@@ -111,7 +129,15 @@ int kernfs_iop_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 		       struct iattr *iattr)
 {
 	struct inode *inode = d_inode(dentry);
+#ifdef __SAFE_C__
+	struct kernfs_node *__safec_nullable __single kn;
+
+	__unsafe {
+		kn = inode->i_private;
+	}
+#else
 	struct kernfs_node *kn = inode->i_private;
+#endif
 	struct kernfs_root *root;
 	int error;
 
@@ -141,9 +167,15 @@ ssize_t kernfs_iop_listxattr(struct dentry *dentry, char *buf, size_t size)
 	struct kernfs_node *kn = kernfs_dentry_node(dentry);
 	struct kernfs_iattrs *attrs;
 
+	if (!kn)
+		return -ENOENT;
 	attrs = kernfs_iattrs_noalloc(kn);
 
-	return simple_xattr_list(d_inode(dentry), attrs ? &attrs->xattrs : NULL, buf, size);
+	__unsafe {
+		return simple_xattr_list(d_inode(dentry),
+					 attrs ? &attrs->xattrs : NULL,
+					 buf, size);
+	}
 }
 
 static inline void set_default_inode_attr(struct inode *inode, umode_t mode)
@@ -175,17 +207,30 @@ static void kernfs_refresh_inode(struct kernfs_node *kn, struct inode *inode)
 		 */
 		set_inode_attr(inode, attrs);
 
-	if (kernfs_type(kn) == KERNFS_DIR && !(kn->flags & KERNFS_REMOVING))
-		set_nlink(inode, kn->dir.subdirs + 2);
+	if (kernfs_type(kn) == KERNFS_DIR && !(kn->flags & KERNFS_REMOVING)) {
+		__unsafe {
+			set_nlink(inode, kn->dir.subdirs + 2);
+		}
+	}
 }
 
 int kernfs_iop_getattr(const struct mnt_idmap *idmap,
 		       const struct path *path, struct kstat *stat,
 		       u32 request_mask, unsigned int query_flags)
 {
-	struct inode *inode = d_inode(path->dentry);
-	struct kernfs_node *kn = inode->i_private;
-	struct kernfs_root *root = kernfs_root(kn);
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+	struct kernfs_node *__single kn;
+	struct kernfs_root *root;
+
+	if (!dentry)
+		return -ENOENT;
+
+	inode = d_inode(dentry);
+	__unsafe {
+		kn = inode->i_private;
+	}
+	root = kernfs_root(kn);
 
 	down_read(&root->kernfs_iattr_rwsem);
 	kernfs_refresh_inode(kn, inode);
@@ -198,7 +243,9 @@ int kernfs_iop_getattr(const struct mnt_idmap *idmap,
 static void kernfs_init_inode(struct kernfs_node *kn, struct inode *inode)
 {
 	kernfs_get(kn);
-	inode->i_private = kn;
+	__unsafe {
+		inode->i_private = kn;
+	}
 	inode->i_mapping->a_ops = &ram_aops;
 	inode->i_op = &kernfs_iops;
 	inode->i_generation = kernfs_gen(kn);
@@ -210,13 +257,17 @@ static void kernfs_init_inode(struct kernfs_node *kn, struct inode *inode)
 	switch (kernfs_type(kn)) {
 	case KERNFS_DIR:
 		inode->i_op = &kernfs_dir_iops;
-		inode->i_fop = &kernfs_dir_fops;
+		__unsafe {
+			inode->i_fop = &kernfs_dir_fops;
+		}
 		if (kn->flags & KERNFS_EMPTY_DIR)
 			make_empty_dir_inode(inode);
 		break;
 	case KERNFS_FILE:
-		inode->i_size = kn->attr.size;
-		inode->i_fop = &kernfs_file_fops;
+		__unsafe {
+			inode->i_size = kn->attr.size;
+			inode->i_fop = &kernfs_file_fops;
+		}
 		break;
 	case KERNFS_LINK:
 		inode->i_op = &kernfs_symlink_iops;
@@ -263,7 +314,15 @@ struct inode *kernfs_get_inode(struct super_block *sb, struct kernfs_node *kn)
  */
 void kernfs_evict_inode(struct inode *inode)
 {
+#ifdef __SAFE_C__
+	struct kernfs_node *__single kn;
+
+	__unsafe {
+		kn = inode->i_private;
+	}
+#else
 	struct kernfs_node *kn = inode->i_private;
+#endif
 
 	truncate_inode_pages_final(&inode->i_data);
 	clear_inode(inode);
@@ -273,14 +332,16 @@ void kernfs_evict_inode(struct inode *inode)
 int kernfs_iop_permission(const struct mnt_idmap *idmap,
 			  struct inode *inode, int mask)
 {
-	struct kernfs_node *kn;
+	struct kernfs_node *__single kn;
 	struct kernfs_root *root;
 	int ret;
 
 	if (mask & MAY_NOT_BLOCK)
 		return -ECHILD;
 
-	kn = inode->i_private;
+	__unsafe {
+		kn = inode->i_private;
+	}
 	root = kernfs_root(kn);
 
 	down_read(&root->kernfs_iattr_rwsem);
@@ -336,7 +397,15 @@ static int kernfs_vfs_xattr_get(const struct xattr_handler *handler,
 				const char *suffix, void *value, size_t size)
 {
 	const char *name = xattr_full_name(handler, suffix);
+#ifdef __SAFE_C__
+	struct kernfs_node *__single kn;
+
+	__unsafe {
+		kn = inode->i_private;
+	}
+#else
 	struct kernfs_node *kn = inode->i_private;
+#endif
 
 	return kernfs_xattr_get(kn, name, value, size);
 }
@@ -348,7 +417,15 @@ static int kernfs_vfs_xattr_set(const struct xattr_handler *handler,
 				size_t size, int flags)
 {
 	const char *name = xattr_full_name(handler, suffix);
+#ifdef __SAFE_C__
+	struct kernfs_node *__single kn;
+
+	__unsafe {
+		kn = inode->i_private;
+	}
+#else
 	struct kernfs_node *kn = inode->i_private;
+#endif
 
 	return kernfs_xattr_set(kn, name, value, size, flags);
 }
@@ -360,8 +437,18 @@ static int kernfs_vfs_user_xattr_set(const struct xattr_handler *handler,
 				     size_t size, int flags)
 {
 	const char *full_name = xattr_full_name(handler, suffix);
+#ifdef __SAFE_C__
+	struct kernfs_node *__single kn;
+#else
 	struct kernfs_node *kn = inode->i_private;
+#endif
 	struct kernfs_iattrs *attrs;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		kn = inode->i_private;
+	}
+#endif
 
 	if (!(kernfs_root(kn)->flags & KERNFS_ROOT_SUPPORT_USER_XATTR))
 		return -EOPNOTSUPP;

@@ -55,7 +55,7 @@ DEFINE_PER_CPU(bool, kernel_fpu_allowed);
 /*
  * Track which context is using the FPU on the CPU:
  */
-DEFINE_PER_CPU(struct fpu *, fpu_fpregs_owner_ctx);
+DEFINE_PER_CPU(struct fpu *__safec_nullable, fpu_fpregs_owner_ctx);
 
 #ifdef CONFIG_X86_DEBUG_FPU
 struct fpu *x86_task_fpu(struct task_struct *task)
@@ -155,7 +155,9 @@ void save_fpregs_to_fpstate(struct fpu *fpu)
 	 * Legacy FPU register saving, FNSAVE always clears FPU registers,
 	 * so we have to reload them from the memory state.
 	 */
-	asm volatile("fnsave %[fp]; fwait" : [fp] "=m" (fpu->fpstate->regs.fsave));
+	__unsafe {
+		asm volatile("fnsave %[fp]; fwait" : [fp] "=m" (fpu->fpstate->regs.fsave));
+	}
 	frstor(&fpu->fpstate->regs.fsave);
 }
 
@@ -168,11 +170,13 @@ void restore_fpregs_from_fpstate(struct fpstate *fpstate, u64 mask)
 	 * that should be in L1.
 	 */
 	if (unlikely(static_cpu_has_bug(X86_BUG_FXSAVE_LEAK))) {
-		asm volatile(
-			"fnclex\n\t"
-			"emms\n\t"
-			"fildl %[addr]"	/* set F?P to defined value */
-			: : [addr] "m" (*fpstate));
+		__unsafe {
+			asm volatile(
+				"fnclex\n\t"
+				"emms\n\t"
+				"fildl %[addr]"	/* set F?P to defined value */
+				: : [addr] "m" (*fpstate));
+		}
 	}
 
 	if (use_xsave()) {
@@ -512,8 +516,9 @@ void kernel_fpu_begin_mask(unsigned int kfpu_mask)
 	if (likely(kfpu_mask & KFPU_MXCSR) && boot_cpu_has(X86_FEATURE_XMM))
 		ldmxcsr(MXCSR_DEFAULT);
 
-	if (unlikely(kfpu_mask & KFPU_387))
-		asm volatile ("fninit");
+	if (unlikely(kfpu_mask & KFPU_387)) {
+		__unsafe { asm volatile ("fninit"); }
+	}
 }
 EXPORT_SYMBOL_GPL(kernel_fpu_begin_mask);
 
@@ -684,7 +689,16 @@ int fpu_clone(struct task_struct *dst, u64 clone_flags, bool minimal,
 	 * This is safe because task_struct size is a multiple of cacheline size,
 	 * thus x86_task_fpu() will always be cacheline aligned as well.
 	 */
+#ifdef __SAFE_C__
+	struct fpu *dst_fpu;
+
+	__unsafe {
+		dst_fpu = __unsafe_forge_single(struct fpu *,
+						(unsigned long)dst + sizeof(*dst));
+	}
+#else
 	struct fpu *dst_fpu = (void *)dst + sizeof(*dst);
+#endif
 
 	BUILD_BUG_ON(sizeof(*dst) % SMP_CACHE_BYTES != 0);
 
@@ -787,9 +801,11 @@ void fpu__drop(struct task_struct *tsk)
 
 	if (fpu == x86_task_fpu(current)) {
 		/* Ignore delayed exceptions from user space */
-		asm volatile("1: fwait\n"
-			     "2:\n"
-			     _ASM_EXTABLE(1b, 2b));
+		__unsafe {
+			asm volatile("1: fwait\n"
+				     "2:\n"
+				     _ASM_EXTABLE(1b, 2b));
+		}
 		fpregs_deactivate(fpu);
 	}
 

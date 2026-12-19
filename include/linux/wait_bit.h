@@ -32,10 +32,22 @@ int out_of_line_wait_on_bit_timeout(unsigned long *word, int, wait_bit_action_f 
 int out_of_line_wait_on_bit_lock(unsigned long *word, int, wait_bit_action_f *action, unsigned int mode);
 struct wait_queue_head *bit_waitqueue(unsigned long *word, int bit);
 extern void __init wait_bit_init(void);
-extern struct wait_bit_key *__var_wake_key(struct wait_queue_entry *wq_entry, void *arg);
+extern struct wait_bit_key *__safec_nullable __var_wake_key(struct wait_queue_entry *wq_entry, void *arg);
 
 int wake_bit_function(struct wait_queue_entry *wq_entry, unsigned mode, int sync, void *key);
 
+#ifdef __SAFE_C__
+#define DEFINE_WAIT_BIT(name, word, bit)					\
+	struct wait_bit_queue_entry name = {					\
+		.key = __WAIT_BIT_KEY_INITIALIZER(word, bit),			\
+		.wq_entry = {							\
+			.private	= __safec_wait_priv_task(current),	\
+			.func		= wake_bit_function,			\
+			.entry		=					\
+				LIST_HEAD_INIT((name).wq_entry.entry),		\
+		},								\
+	}
+#else
 #define DEFINE_WAIT_BIT(name, word, bit)					\
 	struct wait_bit_queue_entry name = {					\
 		.key = __WAIT_BIT_KEY_INITIALIZER(word, bit),			\
@@ -46,6 +58,7 @@ int wake_bit_function(struct wait_queue_entry *wq_entry, unsigned mode, int sync
 				LIST_HEAD_INIT((name).wq_entry.entry),		\
 		},								\
 	}
+#endif
 
 extern int bit_wait(struct wait_bit_key *key, int mode);
 extern int bit_wait_io(struct wait_bit_key *key, int mode);

@@ -37,7 +37,7 @@ ssize_t kernel_read_file(struct file *file, loff_t offset, void **buf,
 			 enum kernel_read_file_id id)
 {
 	loff_t i_size, pos;
-	ssize_t copied;
+	ssize_t copied = 0;
 	void *allocated = NULL;
 	bool whole_file;
 	int ret;
@@ -85,6 +85,49 @@ ssize_t kernel_read_file(struct file *file, loff_t offset, void **buf,
 
 	pos = offset;
 	copied = 0;
+#ifdef __SAFE_C__
+	{
+		char *__bidi_indexable cur;
+
+		__unsafe {
+			cur = __unsafe_forge_bidi_indexable(char *, *buf, buf_size);
+		}
+		while (copied < buf_size) {
+			ssize_t bytes;
+			size_t wanted = min_t(size_t, buf_size - copied,
+						      i_size - pos);
+
+			bytes = kernel_read(file, cur + copied, wanted, &pos);
+			if (bytes < 0) {
+				ret = bytes;
+				goto out_free;
+			}
+
+			if (bytes == 0)
+				break;
+			copied += bytes;
+		}
+	}
+
+	if (whole_file) {
+		if (pos != i_size) {
+			ret = -EIO;
+			goto out_free;
+		}
+
+		__unsafe {
+			ret = security_kernel_post_read_file(file, *buf, i_size, id);
+		}
+	}
+
+out_free:
+	if (ret < 0) {
+		if (allocated) {
+			vfree(*buf);
+			__unsafe { *buf = 0; }
+		}
+	}
+#else
 	while (copied < buf_size) {
 		ssize_t bytes;
 		size_t wanted = min_t(size_t, buf_size - copied,
@@ -117,6 +160,7 @@ out_free:
 			*buf = NULL;
 		}
 	}
+#endif
 
 out:
 	allow_write_access(file);

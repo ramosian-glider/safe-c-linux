@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM power
 
 #if !defined(_TRACE_POWER_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_POWER_H
 #define _TRACE_POWER_H
+#endif
 
 #include <linux/cpufreq.h>
 #include <linux/ktime.h>

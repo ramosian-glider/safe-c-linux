@@ -595,6 +595,8 @@ static struct printk_buffers panic_nbcon_pbufs;
  * in an unsafe state. Otherwise, on success the caller may assume
  * the console is not in an unsafe state.
  */
+static void nbcon_context_release(struct nbcon_context *ctxt);
+
 static bool nbcon_context_try_acquire(struct nbcon_context *ctxt, bool is_reacquire)
 {
 	struct console *con = ctxt->console;
@@ -623,8 +625,12 @@ out:
 	/* Assign the appropriate buffer for this context. */
 	if (panic_on_this_cpu())
 		ctxt->pbufs = &panic_nbcon_pbufs;
-	else
+	else if (con->pbufs)
 		ctxt->pbufs = con->pbufs;
+	else {
+		nbcon_context_release(ctxt);
+		return false;
+	}
 
 	/* Set the record sequence for this context to print. */
 	ctxt->seq = nbcon_seq_read(ctxt->console);
@@ -698,7 +704,13 @@ static void nbcon_context_release(struct nbcon_context *ctxt)
 
 	} while (!nbcon_state_try_cmpxchg(con, &cur, &new));
 
+#ifdef __SAFE_C__
+	__unsafe {
+		ctxt->pbufs = __unsafe_forge_single(struct printk_buffers *, 0);
+	}
+#else
 	ctxt->pbufs = NULL;
+#endif
 }
 
 /**
@@ -888,8 +900,16 @@ bool nbcon_enter_unsafe(struct nbcon_write_context *wctxt)
 	bool is_owner;
 
 	is_owner = nbcon_context_enter_unsafe(ctxt);
-	if (!is_owner)
+	if (!is_owner) {
+#ifdef __SAFE_C__
+		__unsafe {
+			nbcon_write_context_set_buf(wctxt,
+				__unsafe_forge_single(char *, 0), 0);
+		}
+#else
 		nbcon_write_context_set_buf(wctxt, NULL, 0);
+#endif
+	}
 	return is_owner;
 }
 EXPORT_SYMBOL_GPL(nbcon_enter_unsafe);
@@ -912,8 +932,16 @@ bool nbcon_exit_unsafe(struct nbcon_write_context *wctxt)
 	bool ret;
 
 	ret = nbcon_context_exit_unsafe(ctxt);
-	if (!ret)
+	if (!ret) {
+#ifdef __SAFE_C__
+		__unsafe {
+			nbcon_write_context_set_buf(wctxt,
+				__unsafe_forge_single(char *, 0), 0);
+		}
+#else
 		nbcon_write_context_set_buf(wctxt, NULL, 0);
+#endif
+	}
 	return ret;
 }
 EXPORT_SYMBOL_GPL(nbcon_exit_unsafe);
@@ -942,7 +970,14 @@ void nbcon_reacquire_nobuf(struct nbcon_write_context *wctxt)
 	while (!nbcon_context_try_acquire(ctxt, true))
 		cpu_relax();
 
+#ifdef __SAFE_C__
+	__unsafe {
+		nbcon_write_context_set_buf(wctxt,
+			__unsafe_forge_single(char *, 0), 0);
+	}
+#else
 	nbcon_write_context_set_buf(wctxt, NULL, 0);
+#endif
 }
 EXPORT_SYMBOL_GPL(nbcon_reacquire_nobuf);
 
@@ -1064,10 +1099,12 @@ static bool nbcon_emit_next_record(struct nbcon_write_context *wctxt, bool use_a
 
 	wctxt_load_execution_ctx(wctxt, &pmsg);
 
-	if (use_atomic)
-		con->write_atomic(con, wctxt);
-	else
+	if (use_atomic) {
+		if (con->write_atomic)
+			con->write_atomic(con, wctxt);
+	} else if (con->write_thread) {
 		con->write_thread(con, wctxt);
+	}
 
 	if (!wctxt->outbuf) {
 		/*
@@ -1130,10 +1167,10 @@ static bool nbcon_emit_one(struct nbcon_write_context *wctxt, bool use_atomic)
 {
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
 	struct console *con = ctxt->console;
-	unsigned long flags;
+	unsigned long flags = 0;
 	bool ret = false;
 
-	if (!use_atomic) {
+	if (!use_atomic && con->device_lock) {
 		con->device_lock(con, &flags);
 
 		/*
@@ -1161,7 +1198,7 @@ static bool nbcon_emit_one(struct nbcon_write_context *wctxt, bool use_atomic)
 
 	ret = ctxt->backlog;
 out:
-	if (!use_atomic)
+	if (!use_atomic && con->device_unlock)
 		con->device_unlock(con, flags);
 	return ret;
 }
@@ -1217,9 +1254,20 @@ static bool nbcon_kthread_should_wakeup(struct console *con, struct nbcon_contex
  *
  * Return:	0
  */
+#ifdef __SAFE_C__
+__unsafe static inline struct console *__safec_void_to_console(void *p)
+{
+	return p;
+}
+#endif
+
 static int nbcon_kthread_func(void *__console)
 {
+#ifdef __SAFE_C__
+	struct console *__single con = __safec_void_to_console(__console);
+#else
 	struct console *con = __console;
+#endif
 	struct nbcon_write_context wctxt = {
 		.ctxt.console	= con,
 		.ctxt.prio	= NBCON_PRIO_NORMAL,
@@ -1353,8 +1401,21 @@ void nbcon_kthread_stop(struct console *con)
 		return;
 
 	kthread_stop(con->kthread);
+#ifdef __SAFE_C__
+	__unsafe {
+		con->kthread = __unsafe_forge_single(struct task_struct *, 0);
+	}
+#else
 	con->kthread = NULL;
+#endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static inline void *__safec_console_to_void(struct console *con)
+{
+	return con;
+}
+#endif
 
 /**
  * nbcon_kthread_create - Create a console printer thread
@@ -1381,9 +1442,26 @@ bool nbcon_kthread_create(struct console *con)
 	if (con->kthread)
 		return true;
 
+#ifdef __SAFE_C__
+	{
+		char name[sizeof(con->name)];
+		const char *__null_terminated __name;
+
+		memcpy(name, con->name, sizeof(name));
+		name[sizeof(name) - 1] = '\0';
+		__unsafe {
+			__name = __unsafe_forge_null_terminated(const char *, name);
+		}
+		kt = kthread_run(nbcon_kthread_func, __safec_console_to_void(con),
+				 "pr/%s%d", __name, con->index);
+	}
+#else
 	kt = kthread_run(nbcon_kthread_func, con, "pr/%s%d", con->name, con->index);
+#endif
 	if (IS_ERR(kt)) {
-		con_printk(KERN_ERR, con, "failed to start printing thread\n");
+		__unsafe {
+			con_printk(KERN_ERR, con, "failed to start printing thread\n");
+		}
 		return false;
 	}
 
@@ -1393,7 +1471,7 @@ bool nbcon_kthread_create(struct console *con)
 	 * It is important that console printing threads are scheduled
 	 * shortly after a printk call and with generous runtime budgets.
 	 */
-	sched_set_normal(con->kthread, -20);
+	sched_set_normal(kt, -20);
 
 	return true;
 }
@@ -1508,7 +1586,7 @@ bool nbcon_legacy_emit_next_record(struct console *con, bool *handover,
 {
 	struct nbcon_write_context wctxt = { };
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(&wctxt, ctxt);
-	unsigned long flags;
+	unsigned long flags = 0;
 	bool progress;
 
 	ctxt->console	= con;
@@ -1782,7 +1860,12 @@ bool nbcon_alloc(struct console *con)
 	}
 
 	rcuwait_init(&con->rcuwait);
+#ifdef __SAFE_C__
+	init_irq_work(&con->irq_work, nbcon_irq_work);
+	con->irq_work.node.u_flags = IRQ_WORK_LAZY;
+#else
 	con->irq_work = IRQ_WORK_INIT_LAZY(nbcon_irq_work);
+#endif
 	atomic_long_set(&ACCESS_PRIVATE(con, nbcon_prev_seq), -1UL);
 	nbcon_state_set(con, &state);
 
@@ -1803,14 +1886,22 @@ bool nbcon_alloc(struct console *con)
 	} else {
 		con->pbufs = kmalloc_obj(*con->pbufs);
 		if (!con->pbufs) {
-			con_printk(KERN_ERR, con, "failed to allocate printing buffer\n");
+			__unsafe {
+				con_printk(KERN_ERR, con, "failed to allocate printing buffer\n");
+			}
 			return false;
 		}
 
 		if (printk_kthreads_ready && !have_boot_console) {
 			if (!nbcon_kthread_create(con)) {
 				kfree(con->pbufs);
+#ifdef __SAFE_C__
+				__unsafe {
+					con->pbufs = __unsafe_forge_single(struct printk_buffers *, 0);
+				}
+#else
 				con->pbufs = NULL;
+#endif
 				return false;
 			}
 
@@ -1857,7 +1948,13 @@ void nbcon_free(struct console *con)
 	if (!(con->flags & CON_BOOT))
 		kfree(con->pbufs);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		con->pbufs = __unsafe_forge_single(struct printk_buffers *, 0);
+	}
+#else
 	con->pbufs = NULL;
+#endif
 }
 
 /**

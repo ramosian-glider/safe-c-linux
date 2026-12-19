@@ -14,9 +14,15 @@ enum pid_type {
 
 struct pid;
 
+#ifdef __SAFE_C__
+typedef struct pid *_Unchecked __safec_nullable safec_pid_ptr_t;
+#define DECLARE_PIDS(name, last)					\
+	struct pid *__safec_nullable name[(last) + 1 + BUILD_BUG_ON_ZERO((last) >= PIDTYPE_MAX)]
+#else
 /* An array of struct pid indexed by pid type, PIDTYPE_PID up to @last. */
 #define DECLARE_PIDS(name, last)					\
 	struct pid *name[(last) + 1 + BUILD_BUG_ON_ZERO((last) >= PIDTYPE_MAX)]
+#endif
 
 struct pid_namespace;
 extern struct pid_namespace init_pid_ns;

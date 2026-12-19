@@ -5,6 +5,9 @@
 #include <linux/types.h>
 #include <linux/compiler.h>
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline __attribute_const__ __u32 __arch_swab32(__u32 val)
 {
 	asm("bswapl %0" : "=r" (val) : "0" (val));
@@ -12,6 +15,9 @@ static inline __attribute_const__ __u32 __arch_swab32(__u32 val)
 }
 #define __arch_swab32 __arch_swab32
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline __attribute_const__ __u64 __arch_swab64(__u64 val)
 {
 #ifdef __i386__

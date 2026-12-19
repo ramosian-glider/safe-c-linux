@@ -275,9 +275,9 @@ void *nvdimm_provider_data(struct nvdimm *nvdimm);
 struct nvdimm *__nvdimm_create(struct nvdimm_bus *nvdimm_bus,
 		void *provider_data, const struct attribute_group **groups,
 		unsigned long flags, unsigned long cmd_mask, int num_flush,
-		struct resource *flush_wpq, const char *dimm_id,
-		const struct nvdimm_security_ops *sec_ops,
-		const struct nvdimm_fw_ops *fw_ops);
+		struct resource *flush_wpq, const char *__safec_nullable dimm_id,
+		const struct nvdimm_security_ops *__safec_nullable sec_ops,
+		const struct nvdimm_fw_ops *__safec_nullable fw_ops);
 static inline struct nvdimm *nvdimm_create(struct nvdimm_bus *nvdimm_bus,
 		void *provider_data, const struct attribute_group **groups,
 		unsigned long flags, unsigned long cmd_mask, int num_flush,

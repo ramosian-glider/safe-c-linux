@@ -13,12 +13,12 @@ enum {
 extern int x86_fwspec_is_ioapic(struct irq_fwspec *fwspec);
 extern int x86_fwspec_is_hpet(struct irq_fwspec *fwspec);
 
-extern struct irq_domain *x86_vector_domain;
+extern struct irq_domain *__safec_nullable x86_vector_domain;
 
 extern void init_irq_alloc_info(struct irq_alloc_info *info,
-				const struct cpumask *mask);
+				const struct cpumask *__safec_nullable mask);
 extern void copy_irq_alloc_info(struct irq_alloc_info *dst,
-				struct irq_alloc_info *src);
+				struct irq_alloc_info *__safec_nullable src);
 #endif /* CONFIG_X86_LOCAL_APIC */
 
 #ifdef CONFIG_X86_IO_APIC
@@ -34,8 +34,8 @@ enum ioapic_domain_type {
 
 struct ioapic_domain_cfg {
 	enum ioapic_domain_type		type;
-	const struct irq_domain_ops	*ops;
-	struct device_node		*dev;
+	const struct irq_domain_ops	*__safec_nullable ops;
+	struct device_node		*__safec_nullable dev;
 };
 
 extern const struct irq_domain_ops mp_ioapic_irqdomain_ops;

@@ -28,7 +28,11 @@ extern void *memdup_user_nul(const void __user *, size_t);
  * Return: an ERR_PTR() on failure. Result is physically
  * contiguous, to be freed by kfree().
  */
+#ifndef __SAFE_C__
 static inline __realloc_size(2, 3)
+#else
+__unsafe static inline
+#endif
 void *memdup_array_user(const void __user *src, size_t n, size_t size)
 {
 	size_t nbytes;
@@ -48,7 +52,11 @@ void *memdup_array_user(const void __user *src, size_t n, size_t size)
  * Return: an ERR_PTR() on failure. Result may be not
  * physically contiguous. Use kvfree() to free.
  */
+#ifndef __SAFE_C__
 static inline __realloc_size(2, 3)
+#else
+__unsafe static inline
+#endif
 void *vmemdup_array_user(const void __user *src, size_t n, size_t size)
 {
 	size_t nbytes;
@@ -63,10 +71,8 @@ void *vmemdup_array_user(const void __user *src, size_t n, size_t size)
  * Include machine specific inline routines
  */
 #include <asm/string.h>
+#include <linux/string_libc.h>
 
-#ifndef __HAVE_ARCH_STRCPY
-extern char * strcpy(char *,const char *);
-#endif
 ssize_t sized_strscpy(char *, const char *, size_t);
 
 /*
@@ -145,39 +151,9 @@ ssize_t sized_strscpy(char *, const char *, size_t);
 #define strscpy_pad(dst, src, ...)	\
 	CONCATENATE(__strscpy_pad, COUNT_ARGS(__VA_ARGS__))(dst, src, __VA_ARGS__)
 
-#ifndef __HAVE_ARCH_STRCAT
-extern char * strcat(char *, const char *);
-#endif
-#ifndef __HAVE_ARCH_STRNCAT
-extern char * strncat(char *, const char *, __kernel_size_t);
-#endif
-#ifndef __HAVE_ARCH_STRLCAT
-extern size_t strlcat(char *, const char *, __kernel_size_t);
-#endif
-#ifndef __HAVE_ARCH_STRCMP
-extern int strcmp(const char *,const char *);
-#endif
-#ifndef __HAVE_ARCH_STRNCMP
-extern int strncmp(const char *,const char *,__kernel_size_t);
-#endif
-#ifndef __HAVE_ARCH_STRCASECMP
-extern int strcasecmp(const char *s1, const char *s2);
-#endif
-#ifndef __HAVE_ARCH_STRNCASECMP
-extern int strncasecmp(const char *s1, const char *s2, size_t n);
-#endif
-#ifndef __HAVE_ARCH_STRCHR
-extern char * strchr(const char *,int);
-#endif
-#ifndef __HAVE_ARCH_STRCHRNUL
-extern char * strchrnul(const char *,int);
-#endif
 extern char * strnchrnul(const char *, size_t, int);
 #ifndef __HAVE_ARCH_STRNCHR
 extern char * strnchr(const char *, size_t, int);
-#endif
-#ifndef __HAVE_ARCH_STRRCHR
-extern char * strrchr(const char *,int);
 #endif
 extern char * __must_check skip_spaces(const char *);
 
@@ -188,88 +164,36 @@ static inline __must_check char *strstrip(char *str)
 	return strim(str);
 }
 
-#ifndef __HAVE_ARCH_STRSTR
-extern char * strstr(const char *, const char *);
-#endif
 #ifndef __HAVE_ARCH_STRNSTR
 extern char * strnstr(const char *, const char *, size_t);
 #endif
-#ifndef __HAVE_ARCH_STRLEN
-extern __kernel_size_t strlen(const char *);
-#endif
-#ifndef __HAVE_ARCH_STRNLEN
-extern __kernel_size_t strnlen(const char *,__kernel_size_t);
-#endif
-#ifndef __HAVE_ARCH_STRPBRK
-extern char * strpbrk(const char *,const char *);
-#endif
-#ifndef __HAVE_ARCH_STRSEP
-extern char * strsep(char **,const char *);
-#endif
-#ifndef __HAVE_ARCH_STRSPN
-extern __kernel_size_t strspn(const char *,const char *);
-#endif
-#ifndef __HAVE_ARCH_STRCSPN
-extern __kernel_size_t strcspn(const char *,const char *);
-#endif
 
-#ifndef __HAVE_ARCH_MEMSET
-extern void * memset(void *,int,__kernel_size_t);
-#endif
-
-#ifndef __HAVE_ARCH_MEMSET16
-extern void *memset16(uint16_t *, uint16_t, __kernel_size_t);
-#endif
-
-#ifndef __HAVE_ARCH_MEMSET32
-extern void *memset32(uint32_t *, uint32_t, __kernel_size_t);
-#endif
-
-#ifndef __HAVE_ARCH_MEMSET64
-extern void *memset64(uint64_t *, uint64_t, __kernel_size_t);
-#endif
-
-static inline void *memset_l(unsigned long *p, unsigned long v,
+__unsafe static inline void *memset_l(unsigned long *__safec_counted_by(n) p, unsigned long v,
 		__kernel_size_t n)
 {
 	if (BITS_PER_LONG == 32)
-		return memset32((uint32_t *)p, v, n);
+		return memset32(__unsafe_forge_bidi_indexable(uint32_t *, p, n * sizeof(uint32_t)), v, n);
 	else
-		return memset64((uint64_t *)p, v, n);
+		return memset64(__unsafe_forge_bidi_indexable(uint64_t *, p, n * sizeof(uint64_t)), v, n);
 }
 
-static inline void *memset_p(void **p, void *v, __kernel_size_t n)
+__unsafe static inline void *memset_p(void *_Unchecked *__safec_counted_by(n) p, void *_Unchecked __safec_nullable v,
+		__kernel_size_t n)
 {
 	if (BITS_PER_LONG == 32)
-		return memset32((uint32_t *)p, (uintptr_t)v, n);
+		return memset32(__unsafe_forge_bidi_indexable(uint32_t *, p, n * sizeof(uint32_t)), (uintptr_t)v, n);
 	else
-		return memset64((uint64_t *)p, (uintptr_t)v, n);
+		return memset64(__unsafe_forge_bidi_indexable(uint64_t *, p, n * sizeof(uint64_t)), (uintptr_t)v, n);
 }
 
-extern void **__memcat_p(void **a, void **b);
 #define memcat_p(a, b) ({					\
 	BUILD_BUG_ON_MSG(!__same_type(*(a), *(b)),		\
 			 "type mismatch in memcat_p()");	\
 	(typeof(*a) *)__memcat_p((void **)(a), (void **)(b));	\
 })
 
-#ifndef __HAVE_ARCH_MEMCPY
-extern void * memcpy(void *,const void *,__kernel_size_t);
-#endif
-#ifndef __HAVE_ARCH_MEMMOVE
-extern void * memmove(void *,const void *,__kernel_size_t);
-#endif
 #ifndef __HAVE_ARCH_MEMSCAN
 extern void * memscan(void *,int,__kernel_size_t);
-#endif
-#ifndef __HAVE_ARCH_MEMCMP
-extern int memcmp(const void *,const void *,__kernel_size_t);
-#endif
-#ifndef __HAVE_ARCH_BCMP
-extern int bcmp(const void *,const void *,__kernel_size_t);
-#endif
-#ifndef __HAVE_ARCH_MEMCHR
-extern void * memchr(const void *,int,__kernel_size_t);
 #endif
 #ifndef __HAVE_ARCH_MEMCPY_FLUSHCACHE
 static inline void memcpy_flushcache(void *dst, const void *src, size_t cnt)
@@ -308,7 +232,11 @@ static inline bool mem_is_zero(const void *s, size_t n)
 
 extern void kfree_const(const void *x);
 
+#ifdef __SAFE_C__
+extern char *kstrdup(const char *s, gfp_t gfp);
+#else
 extern char *kstrdup(const char *s, gfp_t gfp) __malloc;
+#endif
 extern const char *kstrdup_const(const char *s, gfp_t gfp);
 extern char *kstrndup(const char *s, size_t len, gfp_t gfp);
 extern void *kmemdup_noprof(const void *src, size_t len, gfp_t gfp) __realloc_size(2);
@@ -319,22 +247,18 @@ extern char *kmemdup_nul(const char *s, size_t len, gfp_t gfp);
 extern void *kmemdup_array(const void *src, size_t count, size_t element_size, gfp_t gfp)
 		__realloc_size(2, 3);
 
-/* lib/argv_split.c */
-extern char **argv_split(gfp_t gfp, const char *str, int *argcp);
-extern void argv_free(char **argv);
-
 DEFINE_FREE(argv_free, char **, if (!IS_ERR_OR_NULL(_T)) argv_free(_T))
 
 /* lib/cmdline.c */
-extern int get_option(char **str, int *pint);
-extern char *get_options(const char *str, int nints, int *ints);
-extern unsigned long long memparse(const char *ptr, char **retptr);
+extern int get_option(char *_Unchecked *str, int *pint);
+extern char *get_options(const char *str, int nints, int *__safec_counted_by(nints) ints);
+extern unsigned long long memparse(const char *ptr, char *_Unchecked *__safec_nullable retptr);
 extern bool parse_option_str(const char *str, const char *option);
-extern char *next_arg(char *args, char **param, char **val);
+extern char *next_arg(char *args, char *_Unchecked *param, char *_Unchecked *val);
 
 extern bool sysfs_streq(const char *s1, const char *s2);
-int match_string(const char * const *array, size_t n, const char *string);
-int __sysfs_match_string(const char * const *array, size_t n, const char *s);
+int match_string(const char *_Unchecked const *__safec_counted_by(n) array, size_t n, const char *string);
+int __sysfs_match_string(const char *_Unchecked const *__safec_counted_by(n) array, size_t n, const char *s);
 
 /**
  * sysfs_match_string - matches given string in an array
@@ -371,7 +295,7 @@ size_t memweight(const void *ptr, size_t bytes);
  * memzero_explicit() doesn't need an arch-specific version as
  * it just invokes the one of memset() implicitly.
  */
-static inline void memzero_explicit(void *s, size_t count)
+static inline void memzero_explicit(void *__safec_sized_by(count) s, size_t count)
 {
 	memset(s, 0, count);
 	barrier_data(s);
@@ -389,7 +313,9 @@ static inline void memzero_explicit(void *s, size_t count)
 static inline const char *kbasename(const char *path)
 {
 	const char *tail = strrchr(path, '/');
-	return tail ? tail + 1 : path;
+	if (tail)
+		return tail + 1;
+	return path;
 }
 
 #if !defined(__NO_FORTIFY) && defined(__OPTIMIZE__) && defined(CONFIG_FORTIFY_SOURCE)
@@ -595,7 +521,17 @@ strends(const char *str, const char *suffix)
 	if (str_len < suffix_len)
 		return false;
 
+#ifdef __SAFE_C__
+	{
+		unsigned int skip = str_len - suffix_len;
+
+		while (skip-- && *str)
+			str++;
+	}
+	return !(strcmp(str, suffix));
+#else
 	return !(strcmp(str + str_len - suffix_len, suffix));
+#endif
 }
 
 #endif /* _LINUX_STRING_H_ */

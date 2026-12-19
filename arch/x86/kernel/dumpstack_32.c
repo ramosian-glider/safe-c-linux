@@ -105,7 +105,7 @@ static bool in_doublefault_stack(unsigned long *stack, struct stack_info *info)
 }
 
 
-int get_stack_info(unsigned long *stack, struct task_struct *task,
+int get_stack_info(unsigned long *__safec_nullable stack, struct task_struct *task,
 		   struct stack_info *info, unsigned long *visit_mask)
 {
 	if (!stack)

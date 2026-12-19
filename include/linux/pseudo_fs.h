@@ -4,15 +4,15 @@
 #include <linux/fs_context.h>
 
 struct pseudo_fs_context {
-	const struct super_operations *ops;
-	const struct export_operations *eops;
-	const struct xattr_handler * const *xattr;
-	const struct dentry_operations *dops;
+	const struct super_operations *__safec_nullable ops;
+	const struct export_operations *__safec_nullable eops;
+	const struct xattr_handler * const *__safec_nullable xattr;
+	const struct dentry_operations *__safec_nullable dops;
 	unsigned long magic;
 	unsigned int s_d_flags;
 };
 
-struct pseudo_fs_context *init_pseudo(struct fs_context *fc,
-				      unsigned long magic);
+struct pseudo_fs_context *__safec_nullable init_pseudo(struct fs_context *fc,
+						       unsigned long magic);
 
 #endif

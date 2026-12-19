@@ -355,8 +355,9 @@ int balance_dirty_pages_ratelimited_flags(struct address_space *mapping,
 
 bool wb_over_bg_thresh(struct bdi_writeback *wb);
 
-struct folio *writeback_iter(struct address_space *mapping,
-		struct writeback_control *wbc, struct folio *folio, int *error);
+struct folio *__safec_nullable writeback_iter(struct address_space *mapping,
+		struct writeback_control *wbc,
+		struct folio *__safec_nullable folio, int *error);
 
 int do_writepages(struct address_space *mapping, struct writeback_control *wbc);
 void writeback_set_ratelimit(void);

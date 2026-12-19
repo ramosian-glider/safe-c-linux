@@ -41,14 +41,14 @@ struct user_struct {
 
 extern int uids_sysfs_init(void);
 
-extern struct user_struct *find_user(kuid_t);
+extern struct user_struct *__safec_nullable find_user(kuid_t);
 
 extern struct user_struct root_user;
 #define INIT_USER (&root_user)
 
 
 /* per-UID process charging. */
-extern struct user_struct * alloc_uid(kuid_t);
+extern struct user_struct *__safec_nullable alloc_uid(kuid_t);
 static inline struct user_struct *get_uid(struct user_struct *u)
 {
 	refcount_inc(&u->__count);

@@ -134,15 +134,15 @@ struct clocksource {
 	enum clocksource_ids	id;
 	enum vdso_clock_mode	vdso_clock_mode;
 	unsigned long		flags;
-	struct clocksource_base *base;
+	struct clocksource_base *__safec_nullable base;
 
-	u64			(*read_snapshot)(struct clocksource *cs, struct clocksource_hw_snapshot *chs);
-	int			(*enable)(struct clocksource *cs);
-	void			(*disable)(struct clocksource *cs);
-	void			(*suspend)(struct clocksource *cs);
-	void			(*resume)(struct clocksource *cs);
-	void			(*mark_unstable)(struct clocksource *cs);
-	void			(*tick_stable)(struct clocksource *cs);
+	u64			(*__safec_nullable read_snapshot)(struct clocksource *cs, struct clocksource_hw_snapshot *chs);
+	int			(*__safec_nullable enable)(struct clocksource *cs);
+	void			(*__safec_nullable disable)(struct clocksource *cs);
+	void			(*__safec_nullable suspend)(struct clocksource *cs);
+	void			(*__safec_nullable resume)(struct clocksource *cs);
+	void			(*__safec_nullable mark_unstable)(struct clocksource *cs);
+	void			(*__safec_nullable tick_stable)(struct clocksource *cs);
 
 	/* private: */
 #ifdef CONFIG_CLOCKSOURCE_WATCHDOG
@@ -152,7 +152,7 @@ struct clocksource {
 	u64			wd_last;
 	unsigned int		wd_cpu;
 #endif
-	struct module		*owner;
+	struct module		*__safec_nullable owner;
 };
 
 /*

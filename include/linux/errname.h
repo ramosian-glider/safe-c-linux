@@ -5,9 +5,9 @@
 #include <linux/stddef.h>
 
 #ifdef CONFIG_SYMBOLIC_ERRNAME
-const char *errname(int err);
+const char *__safec_nullable errname(int err);
 #else
-static inline const char *errname(int err)
+static inline const char *__safec_nullable errname(int err)
 {
 	return NULL;
 }

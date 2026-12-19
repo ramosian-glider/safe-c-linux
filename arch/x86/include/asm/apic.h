@@ -53,7 +53,11 @@ extern void x86_32_probe_apic(void);
 static inline void x86_32_probe_apic(void) { }
 #endif
 
+#ifdef __SAFE_C__
+extern u32 cpuid_to_apicid[NR_CPUS];
+#else
 extern u32 cpuid_to_apicid[];
+#endif
 
 #define CPU_ACPIID_INVALID	U32_MAX
 
@@ -92,16 +96,28 @@ static inline bool apic_from_smp_config(void)
  */
 static inline void native_apic_mem_write(u32 reg, u32 v)
 {
-	volatile u32 *addr = (volatile u32 *)(APIC_BASE + reg);
+	__unsafe {
+		volatile u32 *addr = __unsafe_forge_single(volatile u32 *,
+							   APIC_BASE + reg);
 
-	alternative_io("movl %0, %1", "xchgl %0, %1", X86_BUG_11AP,
-		       ASM_OUTPUT("=r" (v), "=m" (*addr)),
-		       ASM_INPUT("0" (v), "m" (*addr)));
+		alternative_io("movl %0, %1", "xchgl %0, %1", X86_BUG_11AP,
+			       ASM_OUTPUT("=r" (v), "=m" (*addr)),
+			       ASM_INPUT("0" (v), "m" (*addr)));
+	}
 }
 
 static inline u32 native_apic_mem_read(u32 reg)
 {
+#ifdef __SAFE_C__
+	void __iomem *__single addr;
+
+	__unsafe {
+		addr = __unsafe_forge_single(void __iomem *, APIC_BASE + reg);
+	}
+	return readl(addr);
+#else
 	return readl((void __iomem *)(APIC_BASE + reg));
+#endif
 }
 
 static inline void native_apic_mem_eoi(void)
@@ -270,13 +286,13 @@ struct irq_data;
 struct apic {
 	/* Hotpath functions first */
 	void	(*eoi)(void);
-	void	(*native_eoi)(void);
+	void	(*__safec_nullable native_eoi)(void);
 	void	(*write)(u32 reg, u32 v);
 	u32	(*read)(u32 reg);
 
 	/* IPI related functions */
-	void	(*wait_icr_idle)(void);
-	u32	(*safe_wait_icr_idle)(void);
+	void	(*__safec_nullable wait_icr_idle)(void);
+	u32	(*__safec_nullable safe_wait_icr_idle)(void);
 
 	void	(*send_IPI)(int cpu, int vector);
 	void	(*send_IPI_mask)(const struct cpumask *mask, int vector);
@@ -300,41 +316,45 @@ struct apic {
 	u32	max_apic_id;
 
 	/* Probe, setup and smpboot functions */
-	int	(*probe)(void);
-	void	(*setup)(void);
-	void	(*teardown)(void);
+	int	(*__safec_nullable probe)(void);
+	void	(*__safec_nullable setup)(void);
+	void	(*__safec_nullable teardown)(void);
 	int	(*acpi_madt_oem_check)(char *oem_id, char *oem_table_id);
 
-	void	(*init_apic_ldr)(void);
+	void	(*__safec_nullable init_apic_ldr)(void);
 	u32	(*cpu_present_to_apicid)(int mps_cpu);
 
 	u32	(*get_apic_id)(u32 id);
 
 	/* wakeup_secondary_cpu */
-	int	(*wakeup_secondary_cpu)(u32 apicid, unsigned long start_eip, unsigned int cpu);
+	int	(*__safec_nullable wakeup_secondary_cpu)(u32 apicid, unsigned long start_eip, unsigned int cpu);
 	/* wakeup secondary CPU using 64-bit wakeup point */
-	int	(*wakeup_secondary_cpu_64)(u32 apicid, unsigned long start_eip, unsigned int cpu);
+	int	(*__safec_nullable wakeup_secondary_cpu_64)(u32 apicid, unsigned long start_eip, unsigned int cpu);
 
-	void	(*update_vector)(unsigned int cpu, unsigned int vector, bool set);
+	void	(*__safec_nullable update_vector)(unsigned int cpu, unsigned int vector, bool set);
 
+#ifdef __SAFE_C__
+	const char *name;
+#else
 	char	*name;
+#endif
 };
 
 struct apic_override {
-	void	(*eoi)(void);
-	void	(*native_eoi)(void);
-	void	(*write)(u32 reg, u32 v);
-	u32	(*read)(u32 reg);
-	void	(*send_IPI)(int cpu, int vector);
-	void	(*send_IPI_mask)(const struct cpumask *mask, int vector);
-	void	(*send_IPI_mask_allbutself)(const struct cpumask *msk, int vec);
-	void	(*send_IPI_allbutself)(int vector);
-	void	(*send_IPI_all)(int vector);
-	void	(*send_IPI_self)(int vector);
-	u64	(*icr_read)(void);
-	void	(*icr_write)(u32 low, u32 high);
-	int	(*wakeup_secondary_cpu)(u32 apicid, unsigned long start_eip, unsigned int cpu);
-	int	(*wakeup_secondary_cpu_64)(u32 apicid, unsigned long start_eip, unsigned int cpu);
+	void	(*__safec_nullable eoi)(void);
+	void	(*__safec_nullable native_eoi)(void);
+	void	(*__safec_nullable write)(u32 reg, u32 v);
+	u32	(*__safec_nullable read)(u32 reg);
+	void	(*__safec_nullable send_IPI)(int cpu, int vector);
+	void	(*__safec_nullable send_IPI_mask)(const struct cpumask *mask, int vector);
+	void	(*__safec_nullable send_IPI_mask_allbutself)(const struct cpumask *msk, int vec);
+	void	(*__safec_nullable send_IPI_allbutself)(int vector);
+	void	(*__safec_nullable send_IPI_all)(int vector);
+	void	(*__safec_nullable send_IPI_self)(int vector);
+	u64	(*__safec_nullable icr_read)(void);
+	void	(*__safec_nullable icr_write)(u32 low, u32 high);
+	int	(*__safec_nullable wakeup_secondary_cpu)(u32 apicid, unsigned long start_eip, unsigned int cpu);
+	int	(*__safec_nullable wakeup_secondary_cpu_64)(u32 apicid, unsigned long start_eip, unsigned int cpu);
 };
 
 /*
@@ -354,7 +374,7 @@ extern struct apic *apic;
 	__aligned(sizeof(struct apic *))			\
 	__section(".apicdrivers") = { &sym }
 
-extern struct apic *__apicdrivers[], *__apicdrivers_end[];
+__unsafe extern struct apic *__apicdrivers[], *__apicdrivers_end[];
 
 /*
  * APIC functionality to boot other CPUs - only used on SMP:
@@ -369,12 +389,21 @@ extern struct apic_override __x86_apic_override;
 void __init apic_setup_apic_calls(void);
 void __init apic_install_driver(struct apic *driver);
 
+#ifdef __SAFE_C__
+#define apic_update_callback(_callback, _fn) {					\
+		__x86_apic_override._callback = _fn;				\
+		apic->_callback = _fn;						\
+		__unsafe { static_call_update(apic_call_##_callback, _fn); }	\
+		pr_info("APIC: %s() replaced with %ps()\n", #_callback, _fn);	\
+}
+#else
 #define apic_update_callback(_callback, _fn) {					\
 		__x86_apic_override._callback = _fn;				\
 		apic->_callback = _fn;						\
 		static_call_update(apic_call_##_callback, _fn);			\
 		pr_info("APIC: %s() replaced with %ps()\n", #_callback, _fn);	\
 }
+#endif
 
 #define DECLARE_APIC_CALL(__cb)							\
 	DECLARE_STATIC_CALL(apic_call_##__cb, *apic->__cb)
@@ -397,67 +426,67 @@ DECLARE_APIC_CALL(write);
 
 static __always_inline u32 apic_read(u32 reg)
 {
-	return static_call(apic_call_read)(reg);
+	__unsafe { return static_call(apic_call_read)(reg); }
 }
 
 static __always_inline void apic_write(u32 reg, u32 val)
 {
-	static_call(apic_call_write)(reg, val);
+	__unsafe { static_call(apic_call_write)(reg, val); }
 }
 
 static __always_inline void apic_eoi(void)
 {
-	static_call(apic_call_eoi)();
+	__unsafe { static_call(apic_call_eoi)(); }
 }
 
 static __always_inline void apic_native_eoi(void)
 {
-	static_call(apic_call_native_eoi)();
+	__unsafe { static_call(apic_call_native_eoi)(); }
 }
 
 static __always_inline u64 apic_icr_read(void)
 {
-	return static_call(apic_call_icr_read)();
+	__unsafe { return static_call(apic_call_icr_read)(); }
 }
 
 static __always_inline void apic_icr_write(u32 low, u32 high)
 {
-	static_call(apic_call_icr_write)(low, high);
+	__unsafe { static_call(apic_call_icr_write)(low, high); }
 }
 
 static __always_inline void __apic_send_IPI(int cpu, int vector)
 {
-	static_call(apic_call_send_IPI)(cpu, vector);
+	__unsafe { static_call(apic_call_send_IPI)(cpu, vector); }
 }
 
 static __always_inline void __apic_send_IPI_mask(const struct cpumask *mask, int vector)
 {
-	static_call_mod(apic_call_send_IPI_mask)(mask, vector);
+	__unsafe { static_call_mod(apic_call_send_IPI_mask)(mask, vector); }
 }
 
 static __always_inline void __apic_send_IPI_mask_allbutself(const struct cpumask *mask, int vector)
 {
-	static_call(apic_call_send_IPI_mask_allbutself)(mask, vector);
+	__unsafe { static_call(apic_call_send_IPI_mask_allbutself)(mask, vector); }
 }
 
 static __always_inline void __apic_send_IPI_allbutself(int vector)
 {
-	static_call(apic_call_send_IPI_allbutself)(vector);
+	__unsafe { static_call(apic_call_send_IPI_allbutself)(vector); }
 }
 
 static __always_inline void __apic_send_IPI_all(int vector)
 {
-	static_call(apic_call_send_IPI_all)(vector);
+	__unsafe { static_call(apic_call_send_IPI_all)(vector); }
 }
 
 static __always_inline void __apic_send_IPI_self(int vector)
 {
-	static_call_mod(apic_call_send_IPI_self)(vector);
+	__unsafe { static_call_mod(apic_call_send_IPI_self)(vector); }
 }
 
 static __always_inline void apic_wait_icr_idle(void)
 {
-	static_call_cond(apic_call_wait_icr_idle)();
+	__unsafe { static_call_cond(apic_call_wait_icr_idle)(); }
 }
 
 static __always_inline u32 safe_apic_wait_icr_idle(void)
@@ -518,13 +547,28 @@ static inline bool is_vector_pending(unsigned int vector)
  * 16 bytes aligned. The status of each vector is kept in a single
  * bit.
  */
+#ifdef __SAFE_C__
+#define __apic_ptr_offset(type, base, offset) ({		\
+	type *__apic_p;						\
+	__unsafe {						\
+		__apic_p = __unsafe_forge_single(type *,	\
+			(unsigned long)(base) + (offset));	\
+	}							\
+	__apic_p;						\
+})
+#endif
+
 static inline int apic_find_highest_vector(void *bitmap)
 {
 	int vec;
 	u32 *reg;
 
 	for (vec = MAX_APIC_VECTOR - APIC_VECTORS_PER_REG; vec >= 0; vec -= APIC_VECTORS_PER_REG) {
+#ifdef __SAFE_C__
+		reg = __apic_ptr_offset(u32, bitmap, APIC_VECTOR_TO_REG_OFFSET(vec));
+#else
 		reg = bitmap + APIC_VECTOR_TO_REG_OFFSET(vec);
+#endif
 		if (*reg)
 			return __fls(*reg) + vec;
 	}
@@ -534,40 +578,81 @@ static inline int apic_find_highest_vector(void *bitmap)
 
 static inline u32 apic_get_reg(void *regs, int reg)
 {
+#ifdef __SAFE_C__
+	return *__apic_ptr_offset(u32, regs, reg);
+#else
 	return *((u32 *) (regs + reg));
+#endif
 }
 
 static inline void apic_set_reg(void *regs, int reg, u32 val)
 {
+#ifdef __SAFE_C__
+	*__apic_ptr_offset(u32, regs, reg) = val;
+#else
 	*((u32 *) (regs + reg)) = val;
+#endif
 }
 
 static __always_inline u64 apic_get_reg64(void *regs, int reg)
 {
 	BUILD_BUG_ON(reg != APIC_ICR);
+#ifdef __SAFE_C__
+	return *__apic_ptr_offset(u64, regs, reg);
+#else
 	return *((u64 *) (regs + reg));
+#endif
 }
 
 static __always_inline void apic_set_reg64(void *regs, int reg, u64 val)
 {
 	BUILD_BUG_ON(reg != APIC_ICR);
+#ifdef __SAFE_C__
+	*__apic_ptr_offset(u64, regs, reg) = val;
+#else
 	*((u64 *) (regs + reg)) = val;
+#endif
 }
 
 static inline void apic_clear_vector(int vec, void *bitmap)
 {
+#ifdef __SAFE_C__
+	unsigned long *addr = __apic_ptr_offset(unsigned long, bitmap,
+						APIC_VECTOR_TO_REG_OFFSET(vec));
+
+	clear_bit(APIC_VECTOR_TO_BIT_NUMBER(vec), addr);
+#else
 	clear_bit(APIC_VECTOR_TO_BIT_NUMBER(vec), bitmap + APIC_VECTOR_TO_REG_OFFSET(vec));
+#endif
 }
 
 static inline void apic_set_vector(int vec, void *bitmap)
 {
+#ifdef __SAFE_C__
+	unsigned long *addr = __apic_ptr_offset(unsigned long, bitmap,
+						APIC_VECTOR_TO_REG_OFFSET(vec));
+
+	set_bit(APIC_VECTOR_TO_BIT_NUMBER(vec), addr);
+#else
 	set_bit(APIC_VECTOR_TO_BIT_NUMBER(vec), bitmap + APIC_VECTOR_TO_REG_OFFSET(vec));
+#endif
 }
 
 static inline int apic_test_vector(int vec, void *bitmap)
 {
+#ifdef __SAFE_C__
+	unsigned long *addr = __apic_ptr_offset(unsigned long, bitmap,
+						APIC_VECTOR_TO_REG_OFFSET(vec));
+
+	return test_bit(APIC_VECTOR_TO_BIT_NUMBER(vec), addr);
+#else
 	return test_bit(APIC_VECTOR_TO_BIT_NUMBER(vec), bitmap + APIC_VECTOR_TO_REG_OFFSET(vec));
+#endif
 }
+
+#ifdef __SAFE_C__
+#undef __apic_ptr_offset
+#endif
 
 /*
  * Warm reset vector position:

@@ -108,21 +108,22 @@ struct dentry *nullfs_new_file(struct super_block *sb)
 	struct inode *inode;
 
 	inode = new_inode(sb);
-	if (!inode)
-		return ERR_PTR(-ENOMEM);
+	if (!inode) {
+		__unsafe { return ERR_PTR(-ENOMEM); }
+	}
 
 	/* the root directory is 1 */
 	inode->i_ino = 2;
 	inode->i_mode = S_IFREG | 0666;
 	inode->i_op = &nullfs_file_inode_operations;
-	inode->i_fop = &nullfs_file_operations;
+	__unsafe { inode->i_fop = &nullfs_file_operations; }
 	simple_inode_init_ts(inode);
 	inode->i_flags |= S_NOATIME;
 
 	dentry = d_alloc_anon(sb);
 	if (!dentry) {
 		iput(inode);
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 	d_instantiate(dentry, inode);
 	return dentry;
@@ -137,8 +138,15 @@ static int nullfs_fs_fill_super(struct super_block *s, struct fs_context *fc)
 	s->s_blocksize_bits	= PAGE_SHIFT;
 	s->s_magic		= NULL_FS_MAGIC;
 	s->s_op			= &nullfs_super_operations;
+#ifdef __SAFE_C__
+	__unsafe {
+		s->s_export_op	= 0;
+		s->s_xattr	= 0;
+	}
+#else
 	s->s_export_op		= NULL;
 	s->s_xattr		= NULL;
+#endif
 	s->s_time_gran		= 1;
 	s->s_d_flags		= 0;
 
@@ -148,7 +156,7 @@ static int nullfs_fs_fill_super(struct super_block *s, struct fs_context *fc)
 
 	/* nullfs is permanently empty... */
 	make_empty_dir_inode(inode);
-	inode->i_fop = &nullfs_dir_operations;
+	__unsafe { inode->i_fop = &nullfs_dir_operations; }
 	simple_inode_init_ts(inode);
 	inode->i_ino	= 1;
 	/* ... and immutable, reading it leaves no trace either. */

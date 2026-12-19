@@ -182,7 +182,13 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 		      u32 request_mask, unsigned int query_flags)
 {
 	const struct mnt_idmap *idmap;
-	struct inode *inode = d_backing_inode(path->dentry);
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+
+	if (!mnt || !dentry)
+		return -ENOENT;
+	inode = d_backing_inode(dentry);
 
 	memset(stat, 0, sizeof(*stat));
 	stat->result_mask |= STATX_BASIC_STATS;
@@ -210,7 +216,7 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 				  STATX_ATTR_DAX |
 				  STATX_ATTR_VERITY);
 
-	idmap = mnt_idmap(path->mnt);
+	idmap = mnt_idmap(mnt);
 	if (inode->i_op->getattr) {
 		int ret;
 
@@ -300,15 +306,21 @@ static int statx_lookup_flags(int flags)
 static int vfs_statx_path(const struct path *path, int flags, struct kstat *stat,
 			  u32 request_mask)
 {
-	int error = vfs_getattr(path, stat, request_mask, flags);
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	int error;
+
+	if (!mnt)
+		return -ENOENT;
+
+	error = vfs_getattr(path, stat, request_mask, flags);
 	if (error)
 		return error;
 
 	if (request_mask & STATX_MNT_ID_UNIQUE) {
-		stat->mnt_id = real_mount(path->mnt)->mnt_id_unique;
+		stat->mnt_id = real_mount(mnt)->mnt_id_unique;
 		stat->result_mask |= STATX_MNT_ID_UNIQUE;
 	} else {
-		stat->mnt_id = real_mount(path->mnt)->mnt_id;
+		stat->mnt_id = real_mount(mnt)->mnt_id;
 		stat->result_mask |= STATX_MNT_ID;
 	}
 
@@ -342,8 +354,8 @@ static int vfs_statx_fd(int fd, int flags, struct kstat *stat,
  *
  * 0 will be returned on success, and a -ve error code if unsuccessful.
  */
-static int vfs_statx(int dfd, struct filename *filename, int flags,
-	      struct kstat *stat, u32 request_mask)
+static int vfs_statx(int dfd, struct filename *__safec_nullable filename,
+		     int flags, struct kstat *stat, u32 request_mask)
 {
 	struct path path;
 	unsigned int lookup_flags = statx_lookup_flags(flags);
@@ -386,13 +398,20 @@ int vfs_fstatat(int dfd, const char __user *filename,
  */
 static int cp_old_stat(struct kstat *stat, struct __old_kernel_stat __user * statbuf)
 {
+#ifdef __SAFE_C__
+	static _Atomic int warncount = 5;
+#else
 	static int warncount = 5;
+#endif
 	struct __old_kernel_stat tmp;
 
 	if (warncount > 0) {
 		warncount--;
-		printk(KERN_WARNING "VFS: Warning: %s using old stat() call. Recompile your binary.\n",
-			current->comm);
+		__unsafe {
+			printk(KERN_WARNING "VFS: Warning: %s using old stat() call. Recompile your binary.\n",
+			       __unsafe_forge_null_terminated(const char *,
+							      current->comm));
+		}
 	} else if (warncount < 0) {
 		/* it's laughable, but... */
 		warncount = 0;
@@ -564,6 +583,7 @@ static int do_readlinkat(int dfd, const char __user *pathname,
 			 char __user *buf, int bufsiz)
 {
 	struct path path;
+	struct dentry *__safec_nullable dentry;
 	int error;
 	unsigned int lookup_flags = 0;
 
@@ -576,15 +596,18 @@ retry:
 	if (unlikely(error))
 		return error;
 
+	dentry = path.dentry;
 	/*
 	 * AFS mountpoints allow readlink(2) but are not symlinks
 	 */
-	if (d_is_symlink(path.dentry) ||
-	    d_backing_inode(path.dentry)->i_op->readlink) {
-		error = security_inode_readlink(path.dentry);
+	if (!dentry) {
+		error = -ENOENT;
+	} else if (d_is_symlink(dentry) ||
+		   d_backing_inode(dentry)->i_op->readlink) {
+		error = security_inode_readlink(dentry);
 		if (!error) {
 			touch_atime(&path);
-			error = vfs_readlink(path.dentry, buf, bufsiz);
+			error = vfs_readlink(dentry, buf, bufsiz);
 		}
 	} else {
 		error = (name->name[0] == '\0') ? -ENOENT : -EINVAL;
@@ -745,8 +768,9 @@ cp_statx(const struct kstat *stat, struct statx __user *buffer)
 	return copy_to_user(buffer, &tmp, sizeof(tmp)) ? -EFAULT : 0;
 }
 
-int do_statx(int dfd, struct filename *filename, unsigned int flags,
-	     unsigned int mask, struct statx __user *buffer)
+int do_statx(int dfd, struct filename *__safec_nullable filename,
+	     unsigned int flags, unsigned int mask,
+	     struct statx __user *buffer)
 {
 	struct kstat stat;
 	int error;

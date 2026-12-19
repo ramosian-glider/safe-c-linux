@@ -278,7 +278,9 @@ static inline int __sched ___down_common(struct semaphore *sem, long state,
 		list_add_tail(&waiter.list, &first->list);
 	} else {
 		INIT_LIST_HEAD(&waiter.list);
-		sem->first_waiter = &waiter;
+		__unsafe {
+			sem->first_waiter = &waiter;
+		}
 	}
 	waiter.task = current;
 	waiter.up = false;
@@ -347,6 +349,9 @@ static noinline void __sched __up(struct semaphore *sem,
 				  struct wake_q_head *wake_q)
 {
 	struct semaphore_waiter *waiter = sem->first_waiter;
+
+	if (!waiter)
+		return;
 
 	sem_del_waiter(sem, waiter);
 	waiter->up = true;

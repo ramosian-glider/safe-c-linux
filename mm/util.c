@@ -56,8 +56,46 @@ EXPORT_SYMBOL(kfree_const);
  * Return: newly allocated copy of @s with NUL-termination or %NULL in
  * case of error
  */
-static __always_inline char *__kmemdup_nul(const char *s, size_t len, gfp_t gfp)
+#ifdef __SAFE_C__
+static inline struct page *__util_folio_page(struct folio *f, long n)
 {
+	__unsafe {
+		return __unsafe_forge_single(struct page *,
+					     (unsigned long)&f->page +
+					     (unsigned long)n * sizeof(struct page));
+	}
+}
+static inline const char *__null_terminated __util_exceeded(int ret)
+{
+	if (ret)
+		return " - exceeded";
+	return "";
+}
+#define __UTIL_EXCEEDED(ret) __util_exceeded(ret)
+#else
+#define __util_folio_page(f, n) folio_page(f, n)
+#define __UTIL_EXCEEDED(ret) ((ret) ? " - exceeded" : "")
+#endif
+
+static __always_inline char *__safec_nullable __kmemdup_nul(const char *s, size_t len, gfp_t gfp)
+{
+#ifdef __SAFE_C__
+	void *__single __safec_nullable raw;
+	char *__bidi_indexable buf;
+
+	/* '+1' for the NUL terminator */
+	raw = kmalloc_track_caller(len + 1, gfp);
+	if (!raw)
+		return 0;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(char *, raw, len + 1);
+		memcpy(buf, __unsafe_forge_bidi_indexable(const char *, s, len), len);
+		/* Ensure the buf is always NUL-terminated, regardless of @s. */
+		buf[len] = '\0';
+		return __unsafe_forge_single(char *, buf);
+	}
+#else
 	char *buf;
 
 	/* '+1' for the NUL terminator */
@@ -69,6 +107,7 @@ static __always_inline char *__kmemdup_nul(const char *s, size_t len, gfp_t gfp)
 	/* Ensure the buf is always NUL-terminated, regardless of @s. */
 	buf[len] = '\0';
 	return buf;
+#endif
 }
 
 /**
@@ -81,7 +120,9 @@ static __always_inline char *__kmemdup_nul(const char *s, size_t len, gfp_t gfp)
 noinline
 char *kstrdup(const char *s, gfp_t gfp)
 {
-	return s ? __kmemdup_nul(s, strlen(s), gfp) : NULL;
+	__unsafe {
+		return s ? __kmemdup_nul(s, strlen(s), gfp) : NULL;
+	}
 }
 EXPORT_SYMBOL(kstrdup);
 
@@ -101,7 +142,9 @@ const char *kstrdup_const(const char *s, gfp_t gfp)
 	if (is_kernel_rodata((unsigned long)s))
 		return s;
 
-	return kstrdup(s, gfp);
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, kstrdup(s, gfp));
+	}
 }
 EXPORT_SYMBOL(kstrdup_const);
 
@@ -117,7 +160,18 @@ EXPORT_SYMBOL(kstrdup_const);
  */
 char *kstrndup(const char *s, size_t max, gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	size_t len;
+
+	if (!s)
+		__unsafe { return NULL; }
+	__unsafe {
+		len = strnlen(__unsafe_forge_bidi_indexable(const char *, s, max), max);
+		return __kmemdup_nul(s, len, gfp);
+	}
+#else
 	return s ? __kmemdup_nul(s, strnlen(s, max), gfp) : NULL;
+#endif
 }
 EXPORT_SYMBOL(kstrndup);
 
@@ -136,9 +190,14 @@ void *kmemdup_noprof(const void *src, size_t len, gfp_t gfp)
 	void *p;
 
 	p = kmalloc_node_track_caller_noprof(len, gfp, NUMA_NO_NODE, _RET_IP_);
-	if (p)
-		memcpy(p, src, len);
-	return p;
+	__unsafe {
+		if (p)
+			memcpy(__unsafe_forge_bidi_indexable(void *, p, len),
+			       __unsafe_forge_bidi_indexable(const void *, src,
+							     len),
+			       len);
+		return __unsafe_forge_bidi_indexable(void *, p, p ? len : 0);
+	}
 }
 EXPORT_SYMBOL(kmemdup_noprof);
 
@@ -155,7 +214,16 @@ EXPORT_SYMBOL(kmemdup_noprof);
  */
 void *kmemdup_array(const void *src, size_t count, size_t element_size, gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	size_t len = size_mul(element_size, count);
+	void *p = kmemdup(src, len, gfp);
+
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *, p, p ? len : 0);
+	}
+#else
 	return kmemdup(src, size_mul(element_size, count), gfp);
+#endif
 }
 EXPORT_SYMBOL(kmemdup_array);
 
@@ -174,9 +242,14 @@ void *kvmemdup(const void *src, size_t len, gfp_t gfp)
 	void *p;
 
 	p = kvmalloc(len, gfp);
-	if (p)
-		memcpy(p, src, len);
-	return p;
+	__unsafe {
+		if (p)
+			memcpy(__unsafe_forge_bidi_indexable(void *, p, len),
+			       __unsafe_forge_bidi_indexable(const void *, src,
+							     len),
+			       len);
+		return __unsafe_forge_bidi_indexable(void *, p, p ? len : 0);
+	}
 }
 EXPORT_SYMBOL(kvmemdup);
 
@@ -191,11 +264,13 @@ EXPORT_SYMBOL(kvmemdup);
  */
 char *kmemdup_nul(const char *s, size_t len, gfp_t gfp)
 {
-	return s ? __kmemdup_nul(s, len, gfp) : NULL;
+	__unsafe {
+		return s ? __kmemdup_nul(s, len, gfp) : NULL;
+	}
 }
 EXPORT_SYMBOL(kmemdup_nul);
 
-static kmem_buckets *user_buckets __ro_after_init;
+static kmem_buckets *__safec_nullable user_buckets __ro_after_init;
 
 static int __init init_user_buckets(void)
 {
@@ -216,6 +291,23 @@ subsys_initcall(init_user_buckets);
  */
 void *memdup_user(const void __user *src, size_t len)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable p;
+
+	__unsafe {
+		p = kmem_buckets_alloc_track_caller(user_buckets, len,
+						    GFP_USER | __GFP_NOWARN);
+	}
+	if (!p)
+		__unsafe { return __unsafe_forge_bidi_indexable(void *, ERR_PTR(-ENOMEM), len); }
+
+	if (copy_from_user(p, src, len)) {
+		kfree(p);
+		__unsafe { return __unsafe_forge_bidi_indexable(void *, ERR_PTR(-EFAULT), len); }
+	}
+
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, p, len); }
+#else
 	void *p;
 
 	p = kmem_buckets_alloc_track_caller(user_buckets, len, GFP_USER | __GFP_NOWARN);
@@ -228,6 +320,7 @@ void *memdup_user(const void __user *src, size_t len)
 	}
 
 	return p;
+#endif
 }
 EXPORT_SYMBOL(memdup_user);
 
@@ -242,6 +335,22 @@ EXPORT_SYMBOL(memdup_user);
  */
 void *vmemdup_user(const void __user *src, size_t len)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable p;
+
+	__unsafe {
+		p = kmem_buckets_valloc(user_buckets, len, GFP_USER);
+	}
+	if (!p)
+		__unsafe { return __unsafe_forge_bidi_indexable(void *, ERR_PTR(-ENOMEM), len); }
+
+	if (copy_from_user(p, src, len)) {
+		kvfree(p);
+		__unsafe { return __unsafe_forge_bidi_indexable(void *, ERR_PTR(-EFAULT), len); }
+	}
+
+	__unsafe { return __unsafe_forge_bidi_indexable(void *, p, len); }
+#else
 	void *p;
 
 	p = kmem_buckets_valloc(user_buckets, len, GFP_USER);
@@ -254,6 +363,7 @@ void *vmemdup_user(const void __user *src, size_t len)
 	}
 
 	return p;
+#endif
 }
 EXPORT_SYMBOL(vmemdup_user);
 
@@ -266,6 +376,32 @@ EXPORT_SYMBOL(vmemdup_user);
  */
 char *strndup_user(const char __user *s, long n)
 {
+#ifdef __SAFE_C__
+	void *__single raw;
+	char *__bidi_indexable p;
+	long length;
+
+	length = strnlen_user(s, n);
+
+	if (!length)
+		__unsafe { return (char *)ERR_PTR(-EFAULT); }
+
+	if (length > n)
+		__unsafe { return (char *)ERR_PTR(-EINVAL); }
+
+	__unsafe {
+		raw = memdup_user(__unsafe_forge_single(const void __user *, s), length);
+	}
+
+	if (IS_ERR(raw))
+		__unsafe { return (char *)raw; }
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(char *, raw, length);
+		p[length - 1] = '\0';
+		return __unsafe_forge_single(char *, p);
+	}
+#else
 	char *p;
 	long length;
 
@@ -285,6 +421,7 @@ char *strndup_user(const char __user *s, long n)
 	p[length - 1] = '\0';
 
 	return p;
+#endif
 }
 EXPORT_SYMBOL(strndup_user);
 
@@ -327,10 +464,13 @@ int vma_is_stack_for_current(const struct vm_area_struct *vma)
  */
 void vma_set_file(struct vm_area_struct *vma, struct file *file)
 {
+	struct file *__safec_nullable old = vma->vm_file;
+
 	/* Changing an anonymous vma with this is illegal */
 	get_file(file);
-	swap(vma->vm_file, file);
-	fput(file);
+	vma->vm_file = file;
+	if (old)
+		fput(old);
 }
 EXPORT_SYMBOL(vma_set_file);
 
@@ -528,7 +668,7 @@ int __account_locked_vm(struct mm_struct *mm, unsigned long pages, bool inc,
 	pr_debug("%s: [%d] caller %ps %c%lu %lu/%lu%s\n", __func__, task->pid,
 		 (void *)_RET_IP_, (inc) ? '+' : '-', pages << PAGE_SHIFT,
 		 locked_vm << PAGE_SHIFT, task_rlimit(task, RLIMIT_MEMLOCK),
-		 ret ? " - exceeded" : "");
+		 __UTIL_EXCEEDED(ret));
 
 	return ret;
 }
@@ -562,24 +702,28 @@ int account_locked_vm(struct mm_struct *mm, unsigned long pages, bool inc)
 }
 EXPORT_SYMBOL_GPL(account_locked_vm);
 
-unsigned long vm_mmap_pgoff(struct file *file, unsigned long addr,
+unsigned long vm_mmap_pgoff(struct file *__safec_nullable file, unsigned long addr,
 	unsigned long len, unsigned long prot,
 	unsigned long flag, unsigned long pgoff)
 {
 	loff_t off = (loff_t)pgoff << PAGE_SHIFT;
 	unsigned long ret;
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	unsigned long populate;
 	LIST_HEAD(uf);
 
-	ret = security_mmap_file(file, prot, flag);
-	if (!ret)
-		ret = fsnotify_mmap_perm(file, prot, off, len);
+	__unsafe {
+		ret = security_mmap_file(file, prot, flag);
+		if (!ret)
+			ret = fsnotify_mmap_perm(file, prot, off, len);
+	}
 	if (!ret) {
 		if (mmap_write_lock_killable(mm))
 			return -EINTR;
-		ret = do_mmap(file, addr, len, prot, flag, EMPTY_VMA_FLAGS, pgoff,
-			      &populate, &uf);
+		__unsafe {
+			ret = do_mmap(file, addr, len, prot, flag,
+				      EMPTY_VMA_FLAGS, pgoff, &populate, &uf);
+		}
 		mmap_write_unlock(mm);
 		userfaultfd_unmap_complete(mm, &uf);
 		if (populate)
@@ -628,7 +772,7 @@ unsigned long vm_mmap_shadow_stack(unsigned long addr, unsigned long len,
 		unsigned long flags)
 {
 	vma_flags_t vma_flags = VMA_SHADOW_STACK;
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	unsigned long ret, unused;
 
 	flags |= MAP_ANONYMOUS | MAP_PRIVATE;
@@ -659,7 +803,17 @@ void *__vmalloc_array_noprof(size_t n, size_t size, gfp_t flags)
 
 	if (unlikely(check_mul_overflow(n, size, &bytes)))
 		return NULL;
+#ifdef __SAFE_C__
+	{
+		void *__single __safec_nullable p = __vmalloc_noprof(bytes, flags);
+
+		__unsafe {
+			return __unsafe_forge_bidi_indexable(void *, p, p ? bytes : 0);
+		}
+	}
+#else
 	return __vmalloc_noprof(bytes, flags);
+#endif
 }
 EXPORT_SYMBOL(__vmalloc_array_noprof);
 
@@ -710,13 +864,20 @@ EXPORT_SYMBOL(vcalloc_noprof);
  * Return: The raw anon_vma pointer for an anonymous, non-KSM folio, or
  * %NULL otherwise.
  */
-struct anon_vma *folio_anon_vma(const struct folio *folio)
+struct anon_vma *__safec_nullable folio_anon_vma(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	unsigned long mapping = (unsigned long)__mm_folio_mapping(folio);
+#else
 	unsigned long mapping = (unsigned long)folio->mapping;
+#endif
 
 	if ((mapping & FOLIO_MAPPING_FLAGS) != FOLIO_MAPPING_ANON)
 		return NULL;
-	return (void *)(mapping - FOLIO_MAPPING_ANON);
+	__unsafe {
+		return __unsafe_forge_single(struct anon_vma *,
+					     (void *)(mapping - FOLIO_MAPPING_ANON));
+	}
 }
 
 /**
@@ -731,18 +892,18 @@ struct anon_vma *folio_anon_vma(const struct folio *folio)
  * You can call this for folios which aren't in the swap cache or page
  * cache and it will return NULL.
  */
-struct address_space *folio_mapping(const struct folio *folio)
+struct address_space *__safec_nullable folio_mapping(const struct folio *folio)
 {
-	struct address_space *mapping;
+	struct address_space *__safec_nullable mapping;
 
 	/* This happens if someone calls flush_dcache_page on slab page */
 	if (unlikely(folio_test_slab(folio)))
 		return NULL;
 
 	if (unlikely(folio_test_swapcache(folio)))
-		return swap_address_space(folio->swap);
+		__unsafe { return swap_address_space(folio->swap); }
 
-	mapping = folio->mapping;
+	mapping = __mm_folio_mapping(folio);
 	if ((unsigned long)mapping & FOLIO_MAPPING_FLAGS)
 		return NULL;
 
@@ -766,7 +927,7 @@ void folio_copy(struct folio *dst, struct folio *src)
 	long nr = folio_nr_pages(src);
 
 	for (;;) {
-		copy_highpage(folio_page(dst, i), folio_page(src, i));
+		copy_highpage(__util_folio_page(dst, i), __util_folio_page(src, i));
 		if (++i == nr)
 			break;
 		cond_resched();
@@ -780,7 +941,7 @@ int folio_mc_copy(struct folio *dst, struct folio *src)
 	long i = 0;
 
 	for (;;) {
-		if (copy_mc_highpage(folio_page(dst, i), folio_page(src, i)))
+		if (copy_mc_highpage(__util_folio_page(dst, i), __util_folio_page(src, i)))
 			return -EHWPOISON;
 		if (++i == nr)
 			break;
@@ -969,7 +1130,7 @@ EXPORT_SYMBOL_GPL(vm_memory_committed);
  * Note this is a helper function intended to be used by LSMs which
  * wish to use this logic.
  */
-int __vm_enough_memory(const struct mm_struct *mm, long pages, int cap_sys_admin)
+int __vm_enough_memory(const struct mm_struct *__safec_nullable mm, long pages, int cap_sys_admin)
 {
 	long allowed;
 	unsigned long bytes_failed;
@@ -1008,8 +1169,10 @@ int __vm_enough_memory(const struct mm_struct *mm, long pages, int cap_sys_admin
 		return 0;
 error:
 	bytes_failed = pages << PAGE_SHIFT;
-	pr_warn_ratelimited("%s: pid: %d, comm: %s, bytes: %lu not enough memory for the allocation\n",
-			    __func__, current->pid, current->comm, bytes_failed);
+	__unsafe {
+		pr_warn_ratelimited("%s: pid: %d, comm: %s, bytes: %lu not enough memory for the allocation\n",
+				    __func__, current->pid, current->comm, bytes_failed);
+	}
 	vm_unacct_memory(pages);
 
 	return -ENOMEM;
@@ -1031,6 +1194,16 @@ int get_cmdline(struct task_struct *task, char *buffer, int buflen)
 	unsigned int len;
 	struct mm_struct *mm = get_task_mm(task);
 	unsigned long arg_start, arg_end, env_start, env_end;
+#ifdef __SAFE_C__
+	char *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(char *, buffer,
+						    buflen > 0 ? buflen : 0);
+	}
+#else
+	char *buf = buffer;
+#endif
 	if (!mm)
 		goto out;
 	if (!mm->arg_end)
@@ -1048,14 +1221,14 @@ int get_cmdline(struct task_struct *task, char *buffer, int buflen)
 	if (len > buflen)
 		len = buflen;
 
-	res = access_process_vm(task, arg_start, buffer, len, FOLL_FORCE);
+	res = access_process_vm(task, arg_start, buf, len, FOLL_FORCE);
 
 	/*
 	 * If the nul at the end of args has been overwritten, then
 	 * assume application is using setproctitle(3).
 	 */
-	if (res > 0 && buffer[res-1] != '\0' && len < buflen) {
-		len = strnlen(buffer, res);
+	if (res > 0 && buf[res-1] != '\0' && len < buflen) {
+		len = strnlen(buf, res);
 		if (len < res) {
 			res = len;
 		} else {
@@ -1063,9 +1236,9 @@ int get_cmdline(struct task_struct *task, char *buffer, int buflen)
 			if (len > buflen - res)
 				len = buflen - res;
 			res += access_process_vm(task, env_start,
-						 buffer+res, len,
+						 buf+res, len,
 						 FOLL_FORCE);
-			res = strnlen(buffer, res);
+			res = strnlen(buf, res);
 		}
 	}
 out_mm:
@@ -1122,7 +1295,7 @@ int copy_remote_vm_str(struct task_struct *tsk, unsigned long addr,
 
 	mm = get_task_mm(tsk);
 	if (!mm) {
-		*(char *)buf = '\0';
+		__unsafe { *(char *)buf = '\0'; }
 		return -EFAULT;
 	}
 
@@ -1134,8 +1307,27 @@ int copy_remote_vm_str(struct task_struct *tsk, unsigned long addr,
 }
 EXPORT_SYMBOL_GPL(copy_remote_vm_str);
 
-int __weak memcmp_pages(struct page *page1, struct page *page2)
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
+__weak
+#endif
+int memcmp_pages(struct page *page1, struct page *page2)
 {
+#ifdef __SAFE_C__
+	void *__single raw1, *__single raw2;
+	char *__bidi_indexable addr1, *__bidi_indexable addr2;
+	int ret;
+
+	raw1 = kmap_local_page(page1);
+	raw2 = kmap_local_page(page2);
+	__unsafe {
+		addr1 = __unsafe_forge_bidi_indexable(char *, raw1, PAGE_SIZE);
+		addr2 = __unsafe_forge_bidi_indexable(char *, raw2, PAGE_SIZE);
+	}
+	ret = memcmp(addr1, addr2, PAGE_SIZE);
+	kunmap_local(raw2);
+	kunmap_local(raw1);
+	return ret;
+#else
 	char *addr1, *addr2;
 	int ret;
 
@@ -1145,6 +1337,7 @@ int __weak memcmp_pages(struct page *page1, struct page *page2)
 	kunmap_local(addr2);
 	kunmap_local(addr1);
 	return ret;
+#endif
 }
 
 #ifdef CONFIG_PRINTK
@@ -1257,7 +1450,7 @@ void compat_set_desc_from_vma(struct vm_area_desc *desc,
 	memset(desc, 0, sizeof(*desc));
 
 	desc->mm = vma->vm_mm;
-	desc->file = (struct file *)file;
+	__unsafe { desc->file = (struct file *)file; }
 	desc->start = vma->vm_start;
 	desc->end = vma->vm_end;
 
@@ -1316,7 +1509,7 @@ int __compat_vma_mmap(struct vm_area_desc *desc,
 	return mmap_action_complete(vma, &desc->action, /*is_compat=*/true);
 
 err_put:
-	if (desc->vm_file != vma->vm_file)
+	if (desc->vm_file != vma->vm_file && desc->vm_file)
 		fput(desc->vm_file);
 	return err;
 }
@@ -1402,12 +1595,13 @@ static void set_ps_flags(struct page_snapshot *ps, const struct folio *folio,
 void snapshot_page(struct page_snapshot *ps, const struct page *page)
 {
 	unsigned long info, nr_pages = 1;
-	struct folio *foliop;
+	struct folio *__single foliop;
 	int loops = 5;
 
 	ps->pfn = page_to_pfn(page);
 	ps->flags = PAGE_SNAPSHOT_FAITHFUL;
 
+	__unsafe {
 again:
 	memset(&ps->folio_snapshot, 0, sizeof(struct folio));
 	memcpy(&ps->page_snapshot, page, sizeof(*page));
@@ -1427,9 +1621,17 @@ again:
 		if (compound_info_has_mask()) {
 			unsigned long p = (unsigned long)page;
 
+#ifdef __SAFE_C__
+			foliop = __unsafe_forge_single(struct folio *, (void *)(p & info));
+#else
 			foliop = (struct folio *)(p & info);
+#endif
 		} else {
+#ifdef __SAFE_C__
+			foliop = __unsafe_forge_single(struct folio *, (void *)(info - 1));
+#else
 			foliop = (struct folio *)(info - 1);
+#endif
 		}
 
 		ps->idx = folio_page_idx(foliop, page);
@@ -1453,19 +1655,26 @@ again:
 		ps->flags = 0;
 		ps->idx = 0;
 	}
+	}
 }
 
 static int call_vma_mapped(struct vm_area_struct *vma)
 {
 	const struct vm_operations_struct *vm_ops = vma->vm_ops;
-	void *vm_private_data = vma->vm_private_data;
+	struct file *__safec_nullable file = vma->vm_file;
+	void *__single __safec_nullable vm_private_data = vma->vm_private_data;
 	int err;
 
 	if (!vm_ops || !vm_ops->mapped)
 		return 0;
 
+	if (unlikely(!file)) {
+		WARN_ON_ONCE(1);
+		return -EINVAL;
+	}
+
 	err = vm_ops->mapped(vma->vm_start, vma->vm_end, vma_start_pgoff(vma),
-			     vma->vm_file, &vm_private_data);
+			     file, &vm_private_data);
 	if (err)
 		return err;
 
@@ -1508,7 +1717,7 @@ static int mmap_action_finish(struct vm_area_struct *vma,
 	 * invoked if we do NOT merge, so we only clean up the VMA we created.
 	 */
 	len = vma_pages(vma) << PAGE_SHIFT;
-	do_munmap(current->mm, vma->vm_start, len, NULL);
+	__unsafe { do_munmap(current->mm, vma->vm_start, len, NULL); }
 
 	return action->error_override ?: err;
 }
@@ -1669,7 +1878,7 @@ EXPORT_SYMBOL(mmap_action_complete);
 unsigned int folio_pte_batch(struct folio *folio, pte_t *ptep, pte_t pte,
 		unsigned int max_nr)
 {
-	return folio_pte_batch_flags(folio, NULL, ptep, &pte, max_nr, 0);
+	__unsafe { return folio_pte_batch_flags(folio, NULL, ptep, &pte, max_nr, 0); }
 }
 #endif /* CONFIG_MMU */
 

@@ -123,15 +123,15 @@ static inline void cpuhp_lock_release(bool bringup) { }
  * @multi_instance:	State has multiple instances which get added afterwards
  */
 struct cpuhp_step {
-	const char		*name;
+	const char *__safec_nullable name;
 	union {
-		int		(*single)(unsigned int cpu);
-		int		(*multi)(unsigned int cpu,
+		int		(*__safec_nullable single)(unsigned int cpu);
+		int		(*__safec_nullable multi)(unsigned int cpu,
 					 struct hlist_node *node);
 	} startup;
 	union {
-		int		(*single)(unsigned int cpu);
-		int		(*multi)(unsigned int cpu,
+		int		(*__safec_nullable single)(unsigned int cpu);
+		int		(*__safec_nullable multi)(unsigned int cpu,
 					 struct hlist_node *node);
 	} teardown;
 	/* private: */
@@ -142,7 +142,35 @@ struct cpuhp_step {
 };
 
 static DEFINE_MUTEX(cpuhp_state_mutex);
-static struct cpuhp_step cpuhp_hp_states[];
+static struct cpuhp_step cpuhp_hp_states[CPUHP_ONLINE + 1];
+
+static inline int (*__safec_nullable cpuhp_step_single(
+	const struct cpuhp_step *step, bool bringup))(unsigned int cpu)
+{
+	__unsafe {
+		return bringup ? step->startup.single : step->teardown.single;
+	}
+}
+
+static inline int (*__safec_nullable cpuhp_step_multi(
+	const struct cpuhp_step *step, bool bringup))(unsigned int cpu,
+						      struct hlist_node *node)
+{
+	__unsafe {
+		return bringup ? step->startup.multi : step->teardown.multi;
+	}
+}
+
+static inline void cpuhp_step_set_single(
+	struct cpuhp_step *step,
+	int (*__safec_nullable startup)(unsigned int cpu),
+	int (*__safec_nullable teardown)(unsigned int cpu))
+{
+	__unsafe {
+		step->startup.single = startup;
+		step->teardown.single = teardown;
+	}
+}
 
 static struct cpuhp_step *cpuhp_get_step(enum cpuhp_state state)
 {
@@ -151,7 +179,7 @@ static struct cpuhp_step *cpuhp_get_step(enum cpuhp_state state)
 
 static bool cpuhp_step_empty(bool bringup, struct cpuhp_step *step)
 {
-	return bringup ? !step->startup.single : !step->teardown.single;
+	return !cpuhp_step_single(step, bringup);
 }
 
 /**
@@ -167,13 +195,14 @@ static bool cpuhp_step_empty(bool bringup, struct cpuhp_step *step)
  * Return: %0 on success or a negative errno code
  */
 static int cpuhp_invoke_callback(unsigned int cpu, enum cpuhp_state state,
-				 bool bringup, struct hlist_node *node,
-				 struct hlist_node **lastp)
+				 bool bringup,
+				 struct hlist_node *__safec_nullable node,
+				 struct hlist_node *__safec_nullable *__safec_nullable lastp)
 {
 	struct cpuhp_cpu_state *st = per_cpu_ptr(&cpuhp_state, cpu);
 	struct cpuhp_step *step = cpuhp_get_step(state);
-	int (*cbm)(unsigned int cpu, struct hlist_node *node);
-	int (*cb)(unsigned int cpu);
+	int (*__safec_nullable cbm)(unsigned int cpu, struct hlist_node *node);
+	int (*__safec_nullable cb)(unsigned int cpu);
 	int ret, cnt, rollback_ret;
 
 	if (st->fail == state) {
@@ -188,14 +217,18 @@ static int cpuhp_invoke_callback(unsigned int cpu, enum cpuhp_state state,
 
 	if (!step->multi_instance) {
 		WARN_ON_ONCE(lastp && *lastp);
-		cb = bringup ? step->startup.single : step->teardown.single;
+		cb = cpuhp_step_single(step, bringup);
+		if (!cb)
+			return 0;
 
 		trace_cpuhp_enter(cpu, st->target, state, cb);
 		ret = cb(cpu);
 		trace_cpuhp_exit(cpu, st->state, state, ret);
 		return ret;
 	}
-	cbm = bringup ? step->startup.multi : step->teardown.multi;
+	cbm = cpuhp_step_multi(step, bringup);
+	if (!cbm)
+		return 0;
 
 	/* Single invocation for instance add/remove */
 	if (node) {
@@ -229,7 +262,7 @@ static int cpuhp_invoke_callback(unsigned int cpu, enum cpuhp_state state,
 	return 0;
 err:
 	/* Rollback the instances if one failed */
-	cbm = !bringup ? step->startup.multi : step->teardown.multi;
+	cbm = cpuhp_step_multi(step, !bringup);
 	if (!cbm)
 		return ret;
 
@@ -2043,7 +2076,7 @@ int __boot_cpu_id;
 #endif /* CONFIG_SMP */
 
 /* Boot processor state steps */
-static struct cpuhp_step cpuhp_hp_states[] = {
+static struct cpuhp_step cpuhp_hp_states[CPUHP_ONLINE + 1] = {
 	[CPUHP_OFFLINE] = {
 		.name			= "offline",
 		.startup.single		= NULL,
@@ -2285,9 +2318,10 @@ static int cpuhp_reserve_state(enum cpuhp_state state)
 	return -ENOSPC;
 }
 
-static int cpuhp_store_callbacks(enum cpuhp_state state, const char *name,
-				 int (*startup)(unsigned int cpu),
-				 int (*teardown)(unsigned int cpu),
+static int cpuhp_store_callbacks(enum cpuhp_state state,
+				 const char *__safec_nullable name,
+				 int (*__safec_nullable startup)(unsigned int cpu),
+				 int (*__safec_nullable teardown)(unsigned int cpu),
 				 bool multi_instance)
 {
 	/* (Un)Install the callbacks for further cpu hotplug operations */
@@ -2314,17 +2348,16 @@ static int cpuhp_store_callbacks(enum cpuhp_state state, const char *name,
 	if (name && sp->name)
 		return -EBUSY;
 
-	sp->startup.single = startup;
-	sp->teardown.single = teardown;
+	cpuhp_step_set_single(sp, startup, teardown);
 	sp->name = name;
 	sp->multi_instance = multi_instance;
 	INIT_HLIST_HEAD(&sp->list);
 	return ret;
 }
 
-static void *cpuhp_get_teardown_cb(enum cpuhp_state state)
+static void *__safec_nullable cpuhp_get_teardown_cb(enum cpuhp_state state)
 {
-	return cpuhp_get_step(state)->teardown.single;
+	return cpuhp_step_single(cpuhp_get_step(state), false);
 }
 
 /*
@@ -2332,7 +2365,7 @@ static void *cpuhp_get_teardown_cb(enum cpuhp_state state)
  * on the current CPU.
  */
 static int cpuhp_issue_call(int cpu, enum cpuhp_state state, bool bringup,
-			    struct hlist_node *node)
+			    struct hlist_node *__safec_nullable node)
 {
 	struct cpuhp_step *sp = cpuhp_get_step(state);
 	int ret;
@@ -2372,7 +2405,7 @@ static int cpuhp_issue_call(int cpu, enum cpuhp_state state, bool bringup,
  * Note: The teardown callbacks for rollback are not allowed to fail!
  */
 static void cpuhp_rollback_install(int failedcpu, enum cpuhp_state state,
-				   struct hlist_node *node)
+				   struct hlist_node *__safec_nullable node)
 {
 	int cpu;
 
@@ -2406,7 +2439,7 @@ int __cpuhp_state_add_instance_cpuslocked(enum cpuhp_state state,
 
 	mutex_lock(&cpuhp_state_mutex);
 
-	if (!invoke || !sp->startup.multi)
+	if (!invoke || !cpuhp_step_multi(sp, true))
 		goto add_node;
 
 	/*
@@ -2422,7 +2455,7 @@ int __cpuhp_state_add_instance_cpuslocked(enum cpuhp_state state,
 
 		ret = cpuhp_issue_call(cpu, state, true, node);
 		if (ret) {
-			if (sp->teardown.multi)
+			if (cpuhp_step_multi(sp, false))
 				cpuhp_rollback_install(cpu, state, node);
 			goto unlock;
 		}

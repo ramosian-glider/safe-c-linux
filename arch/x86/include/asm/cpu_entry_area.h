@@ -58,8 +58,13 @@ enum exception_stack_ordering {
 #define CEA_ESTACK_SIZE(st)					\
 	sizeof(((struct cea_exception_stacks *)0)->st## _stack)
 
+#ifdef __SAFE_C__
+#define CEA_ESTACK_BOT(ceastp, st)				\
+	((unsigned long)(ceastp) + CEA_ESTACK_OFFS(st))
+#else
 #define CEA_ESTACK_BOT(ceastp, st)				\
 	((unsigned long)&(ceastp)->st## _stack)
+#endif
 
 #define CEA_ESTACK_TOP(ceastp, st)				\
 	(CEA_ESTACK_BOT(ceastp, st) + CEA_ESTACK_SIZE(st))
@@ -132,7 +137,7 @@ struct cpu_entry_area {
 #define CPU_ENTRY_AREA_SIZE		(sizeof(struct cpu_entry_area))
 
 DECLARE_PER_CPU(struct cpu_entry_area *, cpu_entry_area);
-DECLARE_PER_CPU(struct cea_exception_stacks *, cea_exception_stacks);
+DECLARE_PER_CPU(struct cea_exception_stacks *__safec_nullable, cea_exception_stacks);
 
 extern void setup_cpu_entry_areas(void);
 extern void cea_set_pte(void *cea_vaddr, phys_addr_t pa, pgprot_t flags);

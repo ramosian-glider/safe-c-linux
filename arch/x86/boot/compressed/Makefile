@@ -43,6 +43,9 @@ KBUILD_CFLAGS += -D__DISABLE_EXPORTS
 # Disable relocation relaxation in case the link is not PIE.
 KBUILD_CFLAGS += $(call cc-option,-Wa$(comma)-mrelax-relocations=no)
 KBUILD_CFLAGS += -include $(srctree)/include/linux/hidden.h
+ifneq ($(filter -fsafe-c,$(KCFLAGS) $(KBUILD_CFLAGS)),)
+KBUILD_CFLAGS += -mllvm -safec-panic-messages=false
+endif
 
 # sev-decode-insn.c indirectly includes inat-table.c which is generated during
 # compilation and stored in $(objtree). Add the directory to the includes so

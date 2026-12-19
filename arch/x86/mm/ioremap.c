@@ -130,9 +130,26 @@ static void __ioremap_check_other(resource_size_t addr, struct ioremap_desc *des
 		desc->flags |= IORES_MAP_ENCRYPTED;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline struct ioremap_desc *ioremap_desc_from_arg(void *arg)
+{
+	return arg;
+}
+
+#define ioremap_caller_addr() \
+	({ void *__single __safec_ra; __unsafe { __safec_ra = __unsafe_forge_single(void *, __builtin_return_address(0)); } __safec_ra; })
+#else
+static inline struct ioremap_desc *ioremap_desc_from_arg(void *arg)
+{
+	return arg;
+}
+
+#define ioremap_caller_addr() __builtin_return_address(0)
+#endif
+
 static int __ioremap_collect_map_flags(struct resource *res, void *arg)
 {
-	struct ioremap_desc *desc = arg;
+	struct ioremap_desc *desc = ioremap_desc_from_arg(arg);
 
 	if (!(desc->flags & IORES_MAP_SYSTEM_RAM))
 		desc->flags |= __ioremap_check_ram(res);
@@ -180,7 +197,7 @@ static void __ioremap_check_mem(resource_size_t addr, unsigned long size,
  * have to convert them into an offset in a page-aligned mapping, but the
  * caller shouldn't need to know that small detail.
  */
-static void __iomem *
+static void __iomem *__safec_nullable
 __ioremap_caller(resource_size_t phys_addr, unsigned long size,
 		 enum page_cache_mode pcm, void *caller, bool encrypted)
 {
@@ -193,7 +210,7 @@ __ioremap_caller(resource_size_t phys_addr, unsigned long size,
 	enum page_cache_mode new_pcm;
 	pgprot_t prot;
 	int retval;
-	void __iomem *ret_addr;
+	void __iomem *__single ret_addr;
 
 	/* Don't allow wraparound or zero size */
 	last_addr = phys_addr + size - 1;
@@ -301,7 +318,7 @@ __ioremap_caller(resource_size_t phys_addr, unsigned long size,
 	if (ioremap_page_range(vaddr, vaddr + size, phys_addr, prot))
 		goto err_free_area;
 
-	ret_addr = (void __iomem *) (vaddr + offset);
+	__unsafe { ret_addr = __unsafe_forge_single(void __iomem *, vaddr + offset); }
 	mmiotrace_ioremap(unaligned_phys_addr, unaligned_size, ret_addr);
 
 	/*
@@ -340,7 +357,7 @@ err_free_memtype:
  *
  * Must be freed with iounmap.
  */
-void __iomem *ioremap(resource_size_t phys_addr, unsigned long size)
+void __iomem *__safec_nullable ioremap(resource_size_t phys_addr, unsigned long size)
 {
 	/*
 	 * Ideally, this should be:
@@ -353,7 +370,7 @@ void __iomem *ioremap(resource_size_t phys_addr, unsigned long size)
 	enum page_cache_mode pcm = _PAGE_CACHE_MODE_UC_MINUS;
 
 	return __ioremap_caller(phys_addr, size, pcm,
-				__builtin_return_address(0), false);
+				ioremap_caller_addr(), false);
 }
 EXPORT_SYMBOL(ioremap);
 
@@ -381,12 +398,12 @@ EXPORT_SYMBOL(ioremap);
  *
  * Must be freed with iounmap.
  */
-void __iomem *ioremap_uc(resource_size_t phys_addr, unsigned long size)
+void __iomem *__safec_nullable ioremap_uc(resource_size_t phys_addr, unsigned long size)
 {
 	enum page_cache_mode pcm = _PAGE_CACHE_MODE_UC;
 
 	return __ioremap_caller(phys_addr, size, pcm,
-				__builtin_return_address(0), false);
+				ioremap_caller_addr(), false);
 }
 EXPORT_SYMBOL_GPL(ioremap_uc);
 
@@ -400,10 +417,10 @@ EXPORT_SYMBOL_GPL(ioremap_uc);
  *
  * Must be freed with iounmap.
  */
-void __iomem *ioremap_wc(resource_size_t phys_addr, unsigned long size)
+void __iomem *__safec_nullable ioremap_wc(resource_size_t phys_addr, unsigned long size)
 {
 	return __ioremap_caller(phys_addr, size, _PAGE_CACHE_MODE_WC,
-					__builtin_return_address(0), false);
+					ioremap_caller_addr(), false);
 }
 EXPORT_SYMBOL(ioremap_wc);
 
@@ -417,33 +434,33 @@ EXPORT_SYMBOL(ioremap_wc);
  *
  * Must be freed with iounmap.
  */
-void __iomem *ioremap_wt(resource_size_t phys_addr, unsigned long size)
+void __iomem *__safec_nullable ioremap_wt(resource_size_t phys_addr, unsigned long size)
 {
 	return __ioremap_caller(phys_addr, size, _PAGE_CACHE_MODE_WT,
-					__builtin_return_address(0), false);
+					ioremap_caller_addr(), false);
 }
 EXPORT_SYMBOL(ioremap_wt);
 
-void __iomem *ioremap_encrypted(resource_size_t phys_addr, unsigned long size)
+void __iomem *__safec_nullable ioremap_encrypted(resource_size_t phys_addr, unsigned long size)
 {
 	return __ioremap_caller(phys_addr, size, _PAGE_CACHE_MODE_WB,
-				__builtin_return_address(0), true);
+				ioremap_caller_addr(), true);
 }
 EXPORT_SYMBOL(ioremap_encrypted);
 
-void __iomem *ioremap_cache(resource_size_t phys_addr, unsigned long size)
+void __iomem *__safec_nullable ioremap_cache(resource_size_t phys_addr, unsigned long size)
 {
 	return __ioremap_caller(phys_addr, size, _PAGE_CACHE_MODE_WB,
-				__builtin_return_address(0), false);
+				ioremap_caller_addr(), false);
 }
 EXPORT_SYMBOL(ioremap_cache);
 
-void __iomem *ioremap_prot(resource_size_t phys_addr, unsigned long size,
+void __iomem *__safec_nullable ioremap_prot(resource_size_t phys_addr, unsigned long size,
 			   pgprot_t prot)
 {
 	return __ioremap_caller(phys_addr, size,
 				pgprot2cachemode(prot),
-				__builtin_return_address(0), false);
+				ioremap_caller_addr(), false);
 }
 EXPORT_SYMBOL(ioremap_prot);
 
@@ -475,8 +492,10 @@ void iounmap(volatile void __iomem *addr)
 
 	mmiotrace_iounmap(addr);
 
-	addr = (volatile void __iomem *)
-		(PAGE_MASK & (unsigned long __force)addr);
+	__unsafe {
+		addr = __unsafe_forge_single(volatile void __iomem *,
+					     PAGE_MASK & (unsigned long __force)addr);
+	}
 
 	/* Use the vm area unlocked, assuming the caller
 	   ensures there isn't another iounmap for the same address
@@ -502,37 +521,49 @@ void iounmap(volatile void __iomem *addr)
 }
 EXPORT_SYMBOL(iounmap);
 
-void *arch_memremap_wb(phys_addr_t phys_addr, size_t size, unsigned long flags)
+void *__safec_nullable arch_memremap_wb(phys_addr_t phys_addr, size_t size, unsigned long flags)
 {
 	if ((flags & MEMREMAP_DEC) || cc_platform_has(CC_ATTR_HOST_MEM_ENCRYPT))
-		return (void __force *)ioremap_cache(phys_addr, size);
+		return (void __force *__safec_nullable)ioremap_cache(phys_addr, size);
 
-	return (void __force *)ioremap_encrypted(phys_addr, size);
+	return (void __force *__safec_nullable)ioremap_encrypted(phys_addr, size);
 }
 
 /*
  * Convert a physical pointer to a virtual kernel pointer for /dev/mem
  * access
  */
-void *xlate_dev_mem_ptr(phys_addr_t phys)
+void *__safec_nullable xlate_dev_mem_ptr(phys_addr_t phys)
 {
 	unsigned long start  = phys &  PAGE_MASK;
 	unsigned long offset = phys & ~PAGE_MASK;
-	void *vaddr;
+	void *__single __safec_nullable vaddr;
 
 	/* memremap() maps if RAM, otherwise falls back to ioremap() */
 	vaddr = memremap(start, PAGE_SIZE, MEMREMAP_WB);
 
 	/* Only add the offset on success and return NULL if memremap() failed */
-	if (vaddr)
+	if (vaddr) {
+#ifdef __SAFE_C__
+		__unsafe { vaddr = __unsafe_forge_single(void *, (unsigned long)vaddr + offset); }
+#else
 		vaddr += offset;
+#endif
+	}
 
 	return vaddr;
 }
 
 void unxlate_dev_mem_ptr(phys_addr_t phys, void *addr)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_unmap;
+
+	__unsafe { __safec_unmap = __unsafe_forge_single(void *, (unsigned long)addr & PAGE_MASK); }
+	memunmap(__safec_unmap);
+#else
 	memunmap((void *)((unsigned long)addr & PAGE_MASK));
+#endif
 }
 
 #ifdef CONFIG_AMD_MEM_ENCRYPT
@@ -826,7 +857,16 @@ static pte_t bm_pte[PAGE_SIZE/sizeof(pte_t)] __page_aligned_bss;
 static inline pmd_t * __init early_ioremap_pmd(unsigned long addr)
 {
 	/* Don't assume we're using swapper_pg_dir at this point */
+#ifdef __SAFE_C__
+	pgd_t *__bidi_indexable base;
+
+	__unsafe {
+		base = __unsafe_forge_bidi_indexable(pgd_t *, __va(read_cr3_pa()),
+						     PTRS_PER_PGD * sizeof(pgd_t));
+	}
+#else
 	pgd_t *base = __va(read_cr3_pa());
+#endif
 	pgd_t *pgd = &base[pgd_index(addr)];
 	p4d_t *p4d = p4d_offset(pgd, addr);
 	pud_t *pud = pud_offset(p4d, addr);

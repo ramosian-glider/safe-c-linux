@@ -34,7 +34,7 @@ enum {
 struct page;
 
 struct page_frag {
-	struct page *page;
+	struct page *__safec_nullable page;
 #if (BITS_PER_LONG > 32) || (PAGE_SIZE >= 65536)
 	__u32 offset;
 	__u32 size;

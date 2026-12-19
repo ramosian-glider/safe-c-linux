@@ -208,7 +208,19 @@ static unsigned int topo_unit_count(u32 lvlid, enum x86_topology_domains at_leve
 
 	/* Calculate the exclusive end */
 	end = lvlid + (1U << x86_topo_system.dom_shifts[at_level]);
+#ifdef __SAFE_C__
+	{
+		unsigned long *__bidi_indexable m;
+
+		__unsafe {
+			m = __unsafe_forge_bidi_indexable(unsigned long *, map,
+				BITS_TO_LONGS(end) * sizeof(unsigned long));
+		}
+		return bitmap_weight_from(m, lvlid, end);
+	}
+#else
 	return bitmap_weight_from(map, lvlid, end);
+#endif
 }
 
 static __init void topo_register_apic(u32 apic_id, u32 acpi_id, bool present)

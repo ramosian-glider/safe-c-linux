@@ -20,6 +20,22 @@
  * under normal circumstances, used to verify that nobody uses
  * non-initialized list entries.
  */
+#ifdef __SAFE_C__
+#define LIST_POISON1  ((void *)(0x100 + POISON_POINTER_DELTA))
+#define LIST_POISON2  ((void *)(0x122 + POISON_POINTER_DELTA))
+
+/********** include/linux/timer.h **********/
+struct hlist_node;
+extern struct hlist_node __safec_timer_entry_static;
+#define TIMER_ENTRY_STATIC	(&__safec_timer_entry_static)
+
+/********** mm/page_poison.c **********/
+#define PAGE_POISON 0xaa
+
+/********** mm/page_alloc.c ************/
+
+#define TAIL_MAPPING	((void *)(0x400 + POISON_POINTER_DELTA))
+#else
 #define LIST_POISON1  ((void *) 0x100 + POISON_POINTER_DELTA)
 #define LIST_POISON2  ((void *) 0x122 + POISON_POINTER_DELTA)
 
@@ -32,6 +48,7 @@
 /********** mm/page_alloc.c ************/
 
 #define TAIL_MAPPING	((void *) 0x400 + POISON_POINTER_DELTA)
+#endif
 
 /********** mm/slab.c **********/
 /*

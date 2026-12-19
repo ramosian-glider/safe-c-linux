@@ -19,7 +19,7 @@ typedef struct mempool {
 	spinlock_t lock;
 	int min_nr;		/* nr of elements at *elements */
 	int curr_nr;		/* Current nr of elements at *elements */
-	void **elements;
+	void *__safec_nullable *__safec_nullable elements;
 
 	void *pool_data;
 	mempool_alloc_t *alloc;

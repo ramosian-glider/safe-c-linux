@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM capability
 
 #if !defined(_TRACE_CAPABILITY_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_CAPABILITY_H
 #define _TRACE_CAPABILITY_H
+#endif
 
 #include <linux/cred.h>
 #include <linux/tracepoint.h>

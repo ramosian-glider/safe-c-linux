@@ -13,7 +13,7 @@
  */
 struct wmi_device_id {
 	const char guid_string[UUID_STRING_LEN+1];
-	const void *context;
+	const void *_Static __safec_nullable context;
 };
 
 #endif /* ifndef LINUX_DEVICE_ID_WMI_H */

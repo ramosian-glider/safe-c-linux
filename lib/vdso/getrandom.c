@@ -35,6 +35,22 @@ static __always_inline const struct vdso_rng_data *__arch_get_vdso_u_rng_data(vo
 
 static void memcpy_and_zero_src(void *dst, void *src, size_t len)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable d;
+	u8 *__bidi_indexable s;
+
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(u8 *, dst, len);
+		s = __unsafe_forge_bidi_indexable(u8 *, src, len);
+	}
+	if (IS_ENABLED(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)) {
+		if (IS_ENABLED(CONFIG_64BIT))
+			MEMCPY_AND_ZERO_SRC(u64, d, s, len);
+		MEMCPY_AND_ZERO_SRC(u32, d, s, len);
+		MEMCPY_AND_ZERO_SRC(u16, d, s, len);
+	}
+	MEMCPY_AND_ZERO_SRC(u8, d, s, len);
+#else
 	if (IS_ENABLED(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)) {
 		if (IS_ENABLED(CONFIG_64BIT))
 			MEMCPY_AND_ZERO_SRC(u64, dst, src, len);
@@ -42,6 +58,7 @@ static void memcpy_and_zero_src(void *dst, void *src, size_t len)
 		MEMCPY_AND_ZERO_SRC(u16, dst, src, len);
 	}
 	MEMCPY_AND_ZERO_SRC(u8, dst, src, len);
+#endif
 }
 
 /**
@@ -75,15 +92,37 @@ __cvdso_getrandom_data(const struct vdso_rng_data *rng_info, void *buffer, size_
 		       unsigned int flags, void *opaque_state, size_t opaque_len)
 {
 	ssize_t ret = min_t(size_t, INT_MAX & PAGE_MASK /* = MAX_RW_COUNT */, len);
+#ifdef __SAFE_C__
+	struct vgetrandom_state *__single state;
+	u8 *__bidi_indexable buf;
+	u8 *__bidi_indexable orig_buf;
+
+	__unsafe {
+		state = __unsafe_forge_single(struct vgetrandom_state *,
+					      opaque_state);
+		buf = __unsafe_forge_bidi_indexable(u8 *, buffer, len);
+	}
+	orig_buf = buf;
+#else
 	struct vgetrandom_state *state = opaque_state;
+	void *orig_buffer = buffer;
+#endif
 	size_t batch_len, nblocks, orig_len = len;
 	bool in_use, have_retried = false;
-	void *orig_buffer = buffer;
 	u64 current_generation;
 	u32 counter[2] = { 0 };
 
 	if (unlikely(opaque_len == ~0UL && !buffer && !len && !flags)) {
+#ifdef __SAFE_C__
+		struct vgetrandom_opaque_params *__single params;
+
+		__unsafe {
+			params = __unsafe_forge_single(struct vgetrandom_opaque_params *,
+						       opaque_state);
+		}
+#else
 		struct vgetrandom_opaque_params *params = opaque_state;
+#endif
 		params->size_of_opaque_state = sizeof(*state);
 		params->mmap_prot = PROT_READ | PROT_WRITE;
 		params->mmap_flags = MAP_DROPPABLE | MAP_ANONYMOUS;
@@ -197,9 +236,15 @@ more_batch:
 	batch_len = min_t(size_t, sizeof(state->batch) - state->pos, len);
 	if (batch_len) {
 		/* Zeroing at the same time as memcpying helps preserve forward secrecy. */
+#ifdef __SAFE_C__
+		memcpy_and_zero_src(buf, state->batch + state->pos, batch_len);
+		state->pos += batch_len;
+		buf += batch_len;
+#else
 		memcpy_and_zero_src(buffer, state->batch + state->pos, batch_len);
 		state->pos += batch_len;
 		buffer += batch_len;
+#endif
 		len -= batch_len;
 	}
 
@@ -225,7 +270,11 @@ more_batch:
 			}
 
 			have_retried = true;
+#ifdef __SAFE_C__
+			buf = orig_buf;
+#else
 			buffer = orig_buffer;
+#endif
 			goto retry_generation;
 		}
 
@@ -240,8 +289,13 @@ more_batch:
 	/* Generate blocks of RNG output directly into @buffer while there's enough room left. */
 	nblocks = len / CHACHA_BLOCK_SIZE;
 	if (nblocks) {
+#ifdef __SAFE_C__
+		__arch_chacha20_blocks_nostack(buf, state->key, counter, nblocks);
+		buf += nblocks * CHACHA_BLOCK_SIZE;
+#else
 		__arch_chacha20_blocks_nostack(buffer, state->key, counter, nblocks);
 		buffer += nblocks * CHACHA_BLOCK_SIZE;
+#endif
 		len -= nblocks * CHACHA_BLOCK_SIZE;
 	}
 
@@ -256,7 +310,11 @@ more_batch:
 	goto more_batch;
 
 fallback_syscall:
+#ifdef __SAFE_C__
+	return getrandom_syscall(orig_buf, orig_len, flags);
+#else
 	return getrandom_syscall(orig_buffer, orig_len, flags);
+#endif
 }
 
 static __always_inline ssize_t

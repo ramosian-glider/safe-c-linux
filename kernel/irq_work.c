@@ -26,7 +26,8 @@
 
 static DEFINE_PER_CPU(struct llist_head, raised_list);
 static DEFINE_PER_CPU(struct llist_head, lazy_list);
-static DEFINE_PER_CPU(struct task_struct *, irq_workd);
+typedef struct task_struct *__safec_nullable __irq_workd_t;
+static DEFINE_PER_CPU(__irq_workd_t, irq_workd);
 
 static void wake_irq_workd(void)
 {
@@ -69,17 +70,36 @@ static bool irq_work_claim(struct irq_work *work)
 	return true;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct irq_work *__safec_arg_to_irq_work(void *arg)
+{
+	return (struct irq_work *)arg;
+}
+__unsafe static __always_inline void *__safec_irq_work_to_arg(struct irq_work *work)
+{
+	return work;
+}
+#else
+#define __safec_arg_to_irq_work(arg) ((struct irq_work *)(arg))
+#define __safec_irq_work_to_arg(work) ((void *)(work))
+#endif
+
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86_LOCAL_APIC)
 void __weak arch_irq_work_raise(void)
 {
 	/*
 	 * Lame architectures will get the timer tick callback
 	 */
 }
+#endif
 
 static __always_inline void irq_work_raise(struct irq_work *work)
 {
-	if (trace_ipi_send_cpu_enabled() && arch_irq_work_has_interrupt())
-		trace_call__ipi_send_cpu(smp_processor_id(), _RET_IP_, work->func);
+	if (trace_ipi_send_cpu_enabled() && arch_irq_work_has_interrupt()) {
+		__unsafe {
+			trace_call__ipi_send_cpu(smp_processor_id(), _RET_IP_, work->func);
+		}
+	}
 
 	arch_irq_work_raise();
 }
@@ -200,7 +220,7 @@ bool irq_work_needs_cpu(void)
 
 void irq_work_single(void *arg)
 {
-	struct irq_work *work = arg;
+	struct irq_work *work = __safec_arg_to_irq_work(arg);
 	int flags;
 
 	/*
@@ -249,7 +269,7 @@ static void irq_work_run_list(struct llist_head *list)
 
 	llnode = llist_del_all(list);
 	llist_for_each_entry_safe(work, tmp, llnode, node.llist)
-		irq_work_single(work);
+		irq_work_single(__safec_irq_work_to_arg(work));
 }
 
 /* CPU hotplug calls this through smpcfd_dying_cpu() */

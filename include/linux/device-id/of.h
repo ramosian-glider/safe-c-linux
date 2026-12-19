@@ -9,7 +9,7 @@ struct of_device_id {
 	char name[32];
 	char type[32];
 	char compatible[128];
-	const void *data;
+	const void *_Static __safec_nullable data;
 };
 
 #endif /* ifndef LINUX_DEVICE_ID_OF_H */

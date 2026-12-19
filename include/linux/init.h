@@ -112,10 +112,17 @@ typedef void (*exitcall_t)(void);
 #ifdef CONFIG_HAVE_ARCH_PREL32_RELOCATIONS
 typedef int initcall_entry_t;
 
+#ifdef __SAFE_C__
+__unsafe static inline initcall_t initcall_from_entry(initcall_entry_t *entry)
+{
+	return (initcall_t)offset_to_ptr(entry);
+}
+#else
 static inline initcall_t initcall_from_entry(initcall_entry_t *entry)
 {
 	return offset_to_ptr(entry);
 }
+#endif
 #else
 typedef initcall_t initcall_entry_t;
 
@@ -125,22 +132,36 @@ static inline initcall_t initcall_from_entry(initcall_entry_t *entry)
 }
 #endif
 
-extern initcall_entry_t __con_initcall_start[], __con_initcall_end[];
+
+#ifdef __SAFE_C__
+__unsafe extern initcall_entry_t __con_initcall_start[1], __con_initcall_end[1];
+#else
+__unsafe extern initcall_entry_t __con_initcall_start[], __con_initcall_end[];
+#endif
 
 /* Used for constructor calls. */
 typedef void (*ctor_fn_t)(void);
 
 struct file_system_type;
 
+__unsafe extern char *__safec_nullable __null_terminated saved_command_line;
+__unsafe extern void (*__safec_nullable late_time_init)(void);
+
 /* Defined in init/main.c */
 extern int do_one_initcall(initcall_t fn);
-extern char __initdata boot_command_line[];
-extern char *saved_command_line;
-extern unsigned int saved_command_line_len;
-extern unsigned int reset_devices;
+#if defined(__SAFE_C__) && defined(CONFIG_X86)
+#ifndef COMMAND_LINE_SIZE
+#define COMMAND_LINE_SIZE 2048
+#endif
+__unsafe extern char __initdata boot_command_line[COMMAND_LINE_SIZE];
+#else
+__unsafe extern char __initdata boot_command_line[];
+#endif
+__unsafe extern unsigned int saved_command_line_len;
+__unsafe extern unsigned int reset_devices;
 
 /* used by init/main.c */
-void setup_arch(char **);
+void setup_arch(char *_Unchecked *);
 void prepare_namespace(void);
 void __init init_rootfs(void);
 
@@ -149,25 +170,36 @@ void time_init(void);
 void poking_init(void);
 void pgtable_cache_init(void);
 
-extern initcall_entry_t __initcall_start[];
-extern initcall_entry_t __initcall0_start[];
-extern initcall_entry_t __initcall1_start[];
-extern initcall_entry_t __initcall2_start[];
-extern initcall_entry_t __initcall3_start[];
-extern initcall_entry_t __initcall4_start[];
-extern initcall_entry_t __initcall5_start[];
-extern initcall_entry_t __initcall6_start[];
-extern initcall_entry_t __initcall7_start[];
-extern initcall_entry_t __initcall_end[];
+#ifdef __SAFE_C__
+__unsafe extern initcall_entry_t __initcall_start[1];
+__unsafe extern initcall_entry_t __initcall0_start[1];
+__unsafe extern initcall_entry_t __initcall1_start[1];
+__unsafe extern initcall_entry_t __initcall2_start[1];
+__unsafe extern initcall_entry_t __initcall3_start[1];
+__unsafe extern initcall_entry_t __initcall4_start[1];
+__unsafe extern initcall_entry_t __initcall5_start[1];
+__unsafe extern initcall_entry_t __initcall6_start[1];
+__unsafe extern initcall_entry_t __initcall7_start[1];
+__unsafe extern initcall_entry_t __initcall_end[1];
+#else
+__unsafe extern initcall_entry_t __initcall_start[];
+__unsafe extern initcall_entry_t __initcall0_start[];
+__unsafe extern initcall_entry_t __initcall1_start[];
+__unsafe extern initcall_entry_t __initcall2_start[];
+__unsafe extern initcall_entry_t __initcall3_start[];
+__unsafe extern initcall_entry_t __initcall4_start[];
+__unsafe extern initcall_entry_t __initcall5_start[];
+__unsafe extern initcall_entry_t __initcall6_start[];
+__unsafe extern initcall_entry_t __initcall7_start[];
+__unsafe extern initcall_entry_t __initcall_end[];
+#endif
 
-extern struct file_system_type rootfs_fs_type;
+__unsafe extern struct file_system_type rootfs_fs_type;
 
-extern bool rodata_enabled;
+__unsafe extern bool rodata_enabled;
 void mark_rodata_ro(void);
 
-extern void (*late_time_init)(void);
-
-extern bool initcall_debug;
+__unsafe extern bool initcall_debug;
 
 #ifdef MODULE
 extern struct module __this_module;
@@ -316,12 +348,17 @@ extern struct module __this_module;
 #define console_initcall(fn)	___define_initcall(fn, con, .con_initcall)
 
 struct obs_kernel_param {
-	const char *str;
-	int (*setup_func)(char *);
+	const char *_Static str;
+	int (*setup_func)(char *__safec_nullable);
 	int early;
 };
 
+#ifdef __SAFE_C__
+__unsafe
+extern const struct obs_kernel_param __setup_start[1], __setup_end[1];
+#else
 extern const struct obs_kernel_param __setup_start[], __setup_end[];
+#endif
 
 /*
  * Only for really core code.  See moduleparam.h for the normal way.

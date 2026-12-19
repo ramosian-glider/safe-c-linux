@@ -105,6 +105,21 @@ do {								\
 	local_lock_debug_init(lock);				\
 } while (0)
 
+#if defined(__SAFE_C__) && !defined(CONFIG_DEBUG_LOCK_ALLOC)
+#define __local_lock_acquire(lock)					\
+	do {								\
+		_Generic(*(lock),					\
+			local_trylock_t: ({				\
+				__unsafe {				\
+					local_trylock_t *__tl =		\
+						(local_trylock_t *)(lock); \
+					lockdep_assert(__tl->acquired == 0); \
+					WRITE_ONCE(__tl->acquired, 1);	\
+				}					\
+			}),						\
+			local_lock_t: (void)0);				\
+	} while (0)
+#else
 #define __local_lock_acquire(lock)					\
 	do {								\
 		local_trylock_t *__tl;					\
@@ -120,6 +135,7 @@ do {								\
 			local_lock_t *: (void)0);			\
 		local_lock_acquire(__l);				\
 	} while (0)
+#endif
 
 #define __local_lock(lock)					\
 	do {							\
@@ -179,6 +195,21 @@ do {								\
 /* preemption or migration must be disabled before calling __local_lock_is_locked */
 #define __local_lock_is_locked(lock) READ_ONCE(this_cpu_ptr(lock)->acquired)
 
+#if defined(__SAFE_C__) && !defined(CONFIG_DEBUG_LOCK_ALLOC)
+#define __local_lock_release(lock)					\
+	do {								\
+		_Generic(*(lock),					\
+			local_trylock_t: ({				\
+				__unsafe {				\
+					local_trylock_t *__tl =		\
+						(local_trylock_t *)(lock); \
+					lockdep_assert(__tl->acquired == 1); \
+					WRITE_ONCE(__tl->acquired, 0);	\
+				}					\
+			}),						\
+			local_lock_t: (void)0);				\
+	} while (0)
+#else
 #define __local_lock_release(lock)					\
 	do {								\
 		local_trylock_t *__tl;					\
@@ -194,6 +225,7 @@ do {								\
 			}),						\
 			local_lock_t *: (void)0);			\
 	} while (0)
+#endif
 
 #define __local_unlock(lock)					\
 	do {							\
@@ -335,5 +367,12 @@ static __always_inline local_trylock_t *__this_cpu_local_lock(local_trylock_t __
 }
 #endif /* CONFIG_PREEMPT_RT */
 #else  /* WARN_CONTEXT_ANALYSIS */
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT) && !defined(CONFIG_DEBUG_LOCK_ALLOC)
+#define __this_cpu_local_lock(base)					\
+	_Generic(*(base),						\
+		local_trylock_t: this_cpu_ptr((local_trylock_t __percpu *)(base)), \
+		local_lock_t: ((local_lock_t *__single __safec_nullable)NULL))
+#else
 #define __this_cpu_local_lock(base) this_cpu_ptr(base)
+#endif
 #endif /* WARN_CONTEXT_ANALYSIS */

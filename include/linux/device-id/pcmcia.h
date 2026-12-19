@@ -38,11 +38,11 @@ struct pcmcia_device_id {
 	__u32		prod_id_hash[4];
 
 	/* not matched against in kernelspace */
-	const char *	prod_id[4];
+	const char *_Static __safec_nullable	prod_id[4];
 
 	/* not matched against */
 	kernel_ulong_t	driver_info;
-	char *		cisfile;
+	char *_Static __safec_nullable		cisfile;
 };
 
 #endif /* ifndef LINUX_DEVICE_ID_PCMCIA_H */

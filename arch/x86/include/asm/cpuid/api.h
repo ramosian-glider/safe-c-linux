@@ -27,6 +27,7 @@ static inline void native_cpuid(u32 *eax, u32 *ebx,
 				u32 *ecx, u32 *edx)
 {
 	/* ecx is often an input as well as an output. */
+	__unsafe {
 	asm volatile("cpuid"
 	    : "=a" (*eax),
 	      "=b" (*ebx),
@@ -34,6 +35,7 @@ static inline void native_cpuid(u32 *eax, u32 *ebx,
 	      "=d" (*edx)
 	    : "0" (*eax), "2" (*ecx)
 	    : "memory");
+	}
 }
 
 #define NATIVE_CPUID_REG(reg)					\
@@ -125,21 +127,35 @@ static inline u32 cpuid_edx(u32 op)
 	return edx;
 }
 
-static inline void __cpuid_read(u32 leaf, u32 subleaf, u32 *regs)
+static inline void __cpuid_read(u32 leaf, u32 subleaf, u32 *__safec_counted_by(4) regs)
 {
 	regs[CPUID_EAX] = leaf;
 	regs[CPUID_ECX] = subleaf;
 	__cpuid(regs + CPUID_EAX, regs + CPUID_EBX, regs + CPUID_ECX, regs + CPUID_EDX);
 }
 
-#define cpuid_read_subleaf(leaf, subleaf, regs) {	\
-	static_assert(sizeof(*(regs)) == 16);		\
-	__cpuid_read(leaf, subleaf, (u32 *)(regs));	\
+#ifdef __SAFE_C__
+#define __cpuid_regs_ptr(regs) ({				\
+	u32 *__cpuid_p = (u32 *)(regs);				\
+	u32 *__bidi_indexable __cpuid_arr;			\
+	__unsafe {						\
+		__cpuid_arr = __unsafe_forge_bidi_indexable(	\
+			u32 *, __cpuid_p, sizeof(*(regs)));	\
+	}							\
+	__cpuid_arr;						\
+})
+#else
+#define __cpuid_regs_ptr(regs) ((u32 *)(regs))
+#endif
+
+#define cpuid_read_subleaf(leaf, subleaf, regs) {		\
+	static_assert(sizeof(*(regs)) == 16);			\
+	__cpuid_read(leaf, subleaf, __cpuid_regs_ptr(regs));	\
 }
 
-#define cpuid_read(leaf, regs) {			\
-	static_assert(sizeof(*(regs)) == 16);		\
-	__cpuid_read(leaf, 0, (u32 *)(regs));		\
+#define cpuid_read(leaf, regs) {				\
+	static_assert(sizeof(*(regs)) == 16);			\
+	__cpuid_read(leaf, 0, __cpuid_regs_ptr(regs));		\
 }
 
 static inline void __cpuid_read_reg(u32 leaf, u32 subleaf,
@@ -193,7 +209,7 @@ static __always_inline bool cpuid_function_is_indexed(u32 function)
 #define for_each_possible_cpuid_base_hypervisor(function) \
 	for (function = 0x40000000; function < 0x40010000; function += 0x100)
 
-static inline u32 cpuid_base_hypervisor(const char *sig, u32 leaves)
+static inline u32 cpuid_base_hypervisor(const char *__safec_sized_by(12) sig, u32 leaves)
 {
 	u32 base, eax, signature[3];
 

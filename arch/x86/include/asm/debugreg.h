@@ -31,6 +31,33 @@ DECLARE_PER_CPU(unsigned long, cpu_dr7);
 
 static __always_inline unsigned long native_get_debugreg(int regno)
 {
+#ifdef __SAFE_C__
+	unsigned long val = 0;
+
+	switch (regno) {
+	case 0:
+		__unsafe { asm("mov %%db0, %0" :"=r" (val)); }
+		break;
+	case 1:
+		__unsafe { asm("mov %%db1, %0" :"=r" (val)); }
+		break;
+	case 2:
+		__unsafe { asm("mov %%db2, %0" :"=r" (val)); }
+		break;
+	case 3:
+		__unsafe { asm("mov %%db3, %0" :"=r" (val)); }
+		break;
+	case 6:
+		__unsafe { asm("mov %%db6, %0" :"=r" (val)); }
+		break;
+	case 7:
+		__unsafe { asm volatile("mov %%db7, %0" : "=r" (val)); }
+		break;
+	default:
+		BUG();
+	}
+	return val;
+#else
 	unsigned long val;
 
 	switch (regno) {
@@ -69,10 +96,35 @@ static __always_inline unsigned long native_get_debugreg(int regno)
 		BUG();
 	}
 	return val;
+#endif
 }
 
 static __always_inline void native_set_debugreg(int regno, unsigned long value)
 {
+#ifdef __SAFE_C__
+	switch (regno) {
+	case 0:
+		__unsafe { asm("mov %0, %%db0"	::"r" (value)); }
+		break;
+	case 1:
+		__unsafe { asm("mov %0, %%db1"	::"r" (value)); }
+		break;
+	case 2:
+		__unsafe { asm("mov %0, %%db2"	::"r" (value)); }
+		break;
+	case 3:
+		__unsafe { asm("mov %0, %%db3"	::"r" (value)); }
+		break;
+	case 6:
+		__unsafe { asm("mov %0, %%db6"	::"r" (value)); }
+		break;
+	case 7:
+		__unsafe { asm volatile("mov %0, %%db7"	::"r" (value)); }
+		break;
+	default:
+		BUG();
+	}
+#else
 	switch (regno) {
 	case 0:
 		asm("mov %0, %%db0"	::"r" (value));
@@ -104,6 +156,7 @@ static __always_inline void native_set_debugreg(int regno, unsigned long value)
 	default:
 		BUG();
 	}
+#endif
 }
 
 static inline void hw_breakpoint_disable(void)

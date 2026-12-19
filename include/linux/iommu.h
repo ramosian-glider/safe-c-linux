@@ -400,8 +400,8 @@ struct iommu_iotlb_gather {
  * @gather: Range information for a pending IOTLB flush
  */
 struct iommu_dirty_bitmap {
-	struct iova_bitmap *bitmap;
-	struct iommu_iotlb_gather *gather;
+	struct iova_bitmap *__safec_nullable bitmap;
+	struct iommu_iotlb_gather *__safec_nullable gather;
 };
 
 /**
@@ -516,7 +516,15 @@ static inline int __iommu_copy_struct_from_user_array(
 		return -EINVAL;
 	if (!src_array->entry_num)
 		return -EINVAL;
+#ifdef __SAFE_C__
+	__unsafe {
+		src_data.uptr = __unsafe_forge_single(void __user *,
+			(unsigned long)src_array->uptr +
+			src_array->entry_len * index);
+	}
+#else
 	src_data.uptr = src_array->uptr + src_array->entry_len * index;
+#endif
 	src_data.len = src_array->entry_len;
 	src_data.type = src_array->type;
 
@@ -580,10 +588,25 @@ iommu_copy_struct_from_full_user_array(void *kdst, size_t kdst_entry_size,
 
 	/* Copy item by item */
 	for (i = 0; i != user_array->entry_num; i++) {
+#ifdef __SAFE_C__
+		void *__single kdst_item;
+		void __user *__single uptr_item;
+
+		__unsafe {
+			kdst_item = __unsafe_forge_single(void *,
+				(unsigned long)kdst + kdst_entry_size * i);
+			uptr_item = __unsafe_forge_single(void __user *,
+				(unsigned long)user_array->uptr +
+				user_array->entry_len * i);
+		}
+		ret = copy_struct_from_user(kdst_item, kdst_entry_size,
+					    uptr_item, user_array->entry_len);
+#else
 		ret = copy_struct_from_user(
 			kdst + kdst_entry_size * i, kdst_entry_size,
 			user_array->uptr + user_array->entry_len * i,
 			user_array->entry_len);
+#endif
 		if (ret)
 			return ret;
 	}
@@ -879,9 +902,9 @@ struct iommu_fault_param {
 struct dev_iommu {
 	struct mutex lock;
 	struct iommu_fault_param __rcu	*fault_param;
-	struct iommu_fwspec		*fwspec;
+	struct iommu_fwspec		*__safec_nullable fwspec;
 	struct iommu_device		*iommu_dev;
-	void				*priv;
+	void				*__safec_nullable priv;
 	u32				max_pasids;
 	u32				attach_deferred:1;
 	u32				pci_32bit_workaround:1;
@@ -903,7 +926,10 @@ void iommu_device_unlink(struct iommu_device *iommu, struct device *link);
 
 static inline struct iommu_device *dev_to_iommu_device(struct device *dev)
 {
-	return (struct iommu_device *)dev_get_drvdata(dev);
+	__unsafe {
+		return __unsafe_forge_single(struct iommu_device *,
+					     dev_get_drvdata(dev));
+	}
 }
 
 /**
@@ -924,10 +950,18 @@ static inline struct iommu_device *__iommu_get_iommu_dev(struct device *dev)
 
 static inline void iommu_iotlb_gather_init(struct iommu_iotlb_gather *gather)
 {
+#ifdef __SAFE_C__
+	gather->start = ULONG_MAX;
+	gather->end = 0;
+	gather->pgsize = 0;
+	INIT_LIST_HEAD(&gather->freelist.pages);
+	gather->queued = false;
+#else
 	*gather = (struct iommu_iotlb_gather) {
 		.start	= ULONG_MAX,
 		.freelist = IOMMU_PAGES_LIST_INIT(gather->freelist),
 	};
+#endif
 }
 
 extern bool device_iommu_capable(struct device *dev, enum iommu_cap cap);
@@ -942,7 +976,7 @@ extern int iommu_attach_device(struct iommu_domain *domain,
 			       struct device *dev);
 extern void iommu_detach_device(struct iommu_domain *domain,
 				struct device *dev);
-extern struct iommu_domain *iommu_get_domain_for_dev(struct device *dev);
+extern struct iommu_domain *__safec_nullable iommu_get_domain_for_dev(struct device *dev);
 struct iommu_domain *iommu_driver_get_domain_for_dev(struct device *dev);
 extern int iommu_map(struct iommu_domain *domain, unsigned long iova,
 		     phys_addr_t paddr, size_t size, int prot, gfp_t gfp);
@@ -988,7 +1022,7 @@ extern int iommu_group_add_device(struct iommu_group *group,
 extern void iommu_group_remove_device(struct device *dev);
 extern int iommu_group_for_each_dev(struct iommu_group *group, void *data,
 				    int (*fn)(struct device *, void *));
-extern struct iommu_group *iommu_group_get(struct device *dev);
+extern struct iommu_group *__safec_nullable iommu_group_get(struct device *dev);
 extern struct iommu_group *iommu_group_ref_get(struct iommu_group *group);
 extern void iommu_group_put(struct iommu_group *group);
 
@@ -1090,14 +1124,14 @@ static inline void iommu_iotlb_gather_add_page(struct iommu_domain *domain,
 	iommu_iotlb_gather_add_range(gather, iova, size);
 }
 
-static inline bool iommu_iotlb_gather_queued(struct iommu_iotlb_gather *gather)
+static inline bool iommu_iotlb_gather_queued(struct iommu_iotlb_gather *__safec_nullable gather)
 {
 	return gather && gather->queued;
 }
 
 static inline void iommu_dirty_bitmap_init(struct iommu_dirty_bitmap *dirty,
-					   struct iova_bitmap *bitmap,
-					   struct iommu_iotlb_gather *gather)
+					   struct iova_bitmap *__safec_nullable bitmap,
+					   struct iommu_iotlb_gather *__safec_nullable gather)
 {
 	if (gather)
 		iommu_iotlb_gather_init(gather);
@@ -1177,7 +1211,7 @@ struct iommu_mm_data {
 int iommu_fwspec_init(struct device *dev, struct fwnode_handle *iommu_fwnode);
 int iommu_fwspec_add_ids(struct device *dev, const u32 *ids, int num_ids);
 
-static inline struct iommu_fwspec *dev_iommu_fwspec_get(struct device *dev)
+static inline struct iommu_fwspec *__safec_nullable dev_iommu_fwspec_get(struct device *dev)
 {
 	if (dev->iommu)
 		return dev->iommu->fwspec;
@@ -1186,12 +1220,12 @@ static inline struct iommu_fwspec *dev_iommu_fwspec_get(struct device *dev)
 }
 
 static inline void dev_iommu_fwspec_set(struct device *dev,
-					struct iommu_fwspec *fwspec)
+					struct iommu_fwspec *__safec_nullable fwspec)
 {
 	dev->iommu->fwspec = fwspec;
 }
 
-static inline void *dev_iommu_priv_get(struct device *dev)
+static inline void *__safec_nullable dev_iommu_priv_get(struct device *dev)
 {
 	if (dev->iommu)
 		return dev->iommu->priv;
@@ -1244,12 +1278,18 @@ static inline bool device_iommu_capable(struct device *dev, enum iommu_cap cap)
 static inline struct iommu_domain *iommu_paging_domain_alloc_flags(struct device *dev,
 						     unsigned int flags)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return __unsafe_forge_single(struct iommu_domain *,
+					     ERR_PTR(-ENODEV));
+	}
 }
 
 static inline struct iommu_domain *iommu_paging_domain_alloc(struct device *dev)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return __unsafe_forge_single(struct iommu_domain *,
+					     ERR_PTR(-ENODEV));
+	}
 }
 
 static inline void iommu_domain_free(struct iommu_domain *domain)
@@ -1267,7 +1307,7 @@ static inline void iommu_detach_device(struct iommu_domain *domain,
 {
 }
 
-static inline struct iommu_domain *iommu_get_domain_for_dev(struct device *dev)
+static inline struct iommu_domain *__safec_nullable iommu_get_domain_for_dev(struct device *dev)
 {
 	return NULL;
 }
@@ -1359,10 +1399,13 @@ static inline void iommu_detach_group(struct iommu_domain *domain,
 
 static inline struct iommu_group *iommu_group_alloc(void)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return __unsafe_forge_single(struct iommu_group *,
+					     ERR_PTR(-ENODEV));
+	}
 }
 
-static inline void *iommu_group_get_iommudata(struct iommu_group *group)
+static inline void *__safec_nullable iommu_group_get_iommudata(struct iommu_group *group)
 {
 	return NULL;
 }
@@ -1396,7 +1439,7 @@ static inline int iommu_group_for_each_dev(struct iommu_group *group,
 	return -ENODEV;
 }
 
-static inline struct iommu_group *iommu_group_get(struct device *dev)
+static inline struct iommu_group *__safec_nullable iommu_group_get(struct device *dev)
 {
 	return NULL;
 }
@@ -1423,7 +1466,7 @@ static inline int iommu_device_register(struct iommu_device *iommu,
 	return -ENODEV;
 }
 
-static inline struct iommu_device *dev_to_iommu_device(struct device *dev)
+static inline struct iommu_device *__safec_nullable dev_to_iommu_device(struct device *dev)
 {
 	return NULL;
 }
@@ -1438,14 +1481,14 @@ static inline void iommu_iotlb_gather_add_page(struct iommu_domain *domain,
 {
 }
 
-static inline bool iommu_iotlb_gather_queued(struct iommu_iotlb_gather *gather)
+static inline bool iommu_iotlb_gather_queued(struct iommu_iotlb_gather *__safec_nullable gather)
 {
 	return false;
 }
 
 static inline void iommu_dirty_bitmap_init(struct iommu_dirty_bitmap *dirty,
-					   struct iova_bitmap *bitmap,
-					   struct iommu_iotlb_gather *gather)
+					   struct iova_bitmap *__safec_nullable bitmap,
+					   struct iommu_iotlb_gather *__safec_nullable gather)
 {
 }
 
@@ -1492,7 +1535,7 @@ static inline int iommu_fwspec_add_ids(struct device *dev, u32 *ids,
 	return -ENODEV;
 }
 
-static inline struct iommu_fwspec *dev_iommu_fwspec_get(struct device *dev)
+static inline struct iommu_fwspec *__safec_nullable dev_iommu_fwspec_get(struct device *dev)
 {
 	return NULL;
 }
@@ -1625,7 +1668,15 @@ static inline bool tegra_dev_iommu_get_stream_id(struct device *dev, u32 *stream
 	struct iommu_fwspec *fwspec = dev_iommu_fwspec_get(dev);
 
 	if (fwspec && fwspec->num_ids == 1) {
+#ifdef __SAFE_C__
+		__unsafe {
+			u32 *__single ids = __unsafe_forge_single(u32 *,
+								  fwspec->ids);
+			*stream_id = *ids & 0xffff;
+		}
+#else
 		*stream_id = fwspec->ids[0] & 0xffff;
+#endif
 		return true;
 	}
 #endif
@@ -1643,7 +1694,7 @@ static inline void mm_pasid_init(struct mm_struct *mm)
 	 * the other mm running into a use-after-free/double-free problem. To avoid
 	 * the problem, zeroing the iommu_mm pointer of a new mm is needed here.
 	 */
-	mm->iommu_mm = NULL;
+	__unsafe { mm->iommu_mm = NULL; }
 }
 
 static inline bool mm_valid_pasid(struct mm_struct *mm)
@@ -1670,7 +1721,10 @@ void iommu_sva_invalidate_kva_range(unsigned long start, unsigned long end);
 static inline struct iommu_sva *
 iommu_sva_bind_device(struct device *dev, struct mm_struct *mm)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return __unsafe_forge_single(struct iommu_sva *,
+					     ERR_PTR(-ENODEV));
+	}
 }
 
 static inline void iommu_sva_unbind_device(struct iommu_sva *handle)
@@ -1697,7 +1751,7 @@ static inline void iommu_sva_invalidate_kva_range(unsigned long start, unsigned 
 int iopf_queue_add_device(struct iopf_queue *queue, struct device *dev);
 void iopf_queue_remove_device(struct iopf_queue *queue, struct device *dev);
 int iopf_queue_flush_dev(struct device *dev);
-struct iopf_queue *iopf_queue_alloc(const char *name);
+struct iopf_queue *__safec_nullable iopf_queue_alloc(const char *name);
 void iopf_queue_free(struct iopf_queue *queue);
 int iopf_queue_discard_partial(struct iopf_queue *queue);
 void iopf_free_group(struct iopf_group *group);
@@ -1722,7 +1776,7 @@ static inline int iopf_queue_flush_dev(struct device *dev)
 	return -ENODEV;
 }
 
-static inline struct iopf_queue *iopf_queue_alloc(const char *name)
+static inline struct iopf_queue *__safec_nullable iopf_queue_alloc(const char *name)
 {
 	return NULL;
 }

@@ -25,16 +25,30 @@ static __always_inline long do_strnlen_user(const char __user *src, unsigned lon
 	const struct word_at_a_time constants = WORD_AT_A_TIME_CONSTANTS;
 	unsigned long align, res = 0;
 	unsigned long c;
+#ifdef __SAFE_C__
+	unsigned long saddr = (unsigned long)src;
+	unsigned long __user *__single up;
+#endif
 
 	/*
 	 * Do everything aligned. But that means that we
 	 * need to also expand the maximum..
 	 */
 	align = (sizeof(unsigned long) - 1) & (unsigned long)src;
+#ifdef __SAFE_C__
+	saddr -= align;
+	max += align;
+
+	__unsafe {
+		up = __unsafe_forge_single(unsigned long __user *, saddr);
+	}
+	unsafe_get_user(c, up, efault);
+#else
 	src -= align;
 	max += align;
 
 	unsafe_get_user(c, (unsigned long __user *)src, efault);
+#endif
 	c |= aligned_byte_mask(align);
 
 	for (;;) {
@@ -49,7 +63,15 @@ static __always_inline long do_strnlen_user(const char __user *src, unsigned lon
 		if (unlikely(max <= sizeof(unsigned long)))
 			break;
 		max -= sizeof(unsigned long);
+#ifdef __SAFE_C__
+		__unsafe {
+			up = __unsafe_forge_single(unsigned long __user *,
+						   saddr + res);
+		}
+		unsafe_get_user(c, up, efault);
+#else
 		unsafe_get_user(c, (unsigned long __user *)(src+res), efault);
+#endif
 	}
 	res -= align;
 
@@ -99,7 +121,18 @@ long strnlen_user(const char __user *str, long count)
 	if (can_do_masked_user_access()) {
 		long retval;
 
+#ifdef __SAFE_C__
+		const void __user *__single rstr;
+
+		__unsafe {
+			rstr = __unsafe_forge_single(const void __user *,
+						     (unsigned long)str);
+			str = __unsafe_forge_null_terminated(const char __user *,
+				masked_user_read_access_begin(rstr));
+		}
+#else
 		str = masked_user_read_access_begin(str);
+#endif
 		retval = do_strnlen_user(str, count, count);
 		user_read_access_end();
 		return retval;
@@ -118,7 +151,17 @@ long strnlen_user(const char __user *str, long count)
 		if (max > count)
 			max = count;
 
+#ifdef __SAFE_C__
+		const void __user *__single rstr;
+
+		__unsafe {
+			rstr = __unsafe_forge_single(const void __user *,
+						     (unsigned long)str);
+		}
+		if (user_read_access_begin(rstr, max)) {
+#else
 		if (user_read_access_begin(str, max)) {
+#endif
 			retval = do_strnlen_user(str, count, max);
 			user_read_access_end();
 			return retval;

@@ -258,15 +258,17 @@ static inline void __init copy_edd(void)
 void * __init extend_brk(size_t size, size_t align)
 {
 	size_t mask = align - 1;
-	void *ret;
+	void *__bidi_indexable ret;
 
 	BUG_ON(_brk_start == 0);
 	BUG_ON(align & mask);
 
 	_brk_end = (_brk_end + mask) & ~mask;
-	BUG_ON((char *)(_brk_end + size) > __brk_limit);
+	BUG_ON(_brk_end + size > (unsigned long)__brk_limit);
 
-	ret = (void *)_brk_end;
+	__unsafe {
+		ret = __unsafe_forge_bidi_indexable(void *, _brk_end, size);
+	}
 	_brk_end += size;
 
 	memset(ret, 0, size);
@@ -336,7 +338,16 @@ static void __init relocate_initrd(void)
 	printk(KERN_INFO "Allocated new RAMDISK: [mem %#010llx-%#010llx]\n",
 	       relocated_ramdisk, relocated_ramdisk + ramdisk_size - 1);
 
+#ifdef __SAFE_C__
+	{
+		void *__single dst;
+
+		__unsafe { dst = __unsafe_forge_single(void *, initrd_start); }
+		ret = copy_from_early_mem(dst, ramdisk_image, ramdisk_size);
+	}
+#else
 	ret = copy_from_early_mem((void *)initrd_start, ramdisk_image, ramdisk_size);
+#endif
 	if (ret)
 		panic("Copy RAMDISK failed\n");
 
@@ -454,9 +465,35 @@ int __init ima_get_kexec_buffer(void **addr, size_t *size)
 }
 #endif
 
+#ifdef __SAFE_C__
+static inline struct kho_data *__single kho_data_from_void(void *__single p)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct kho_data *, p);
+	}
+}
+
+static inline struct setup_data *__single setup_data_from_void(void *__single p)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct setup_data *, p);
+	}
+}
+#else
+static inline struct kho_data *kho_data_from_void(void *p)
+{
+	return p;
+}
+
+static inline struct setup_data *setup_data_from_void(void *p)
+{
+	return p;
+}
+#endif
+
 static void __init add_kho(u64 phys_addr, u32 data_len)
 {
-	struct kho_data *kho;
+	struct kho_data *__single kho;
 	u64 addr = phys_addr + sizeof(struct setup_data);
 	u64 size = data_len - sizeof(struct setup_data);
 
@@ -465,7 +502,7 @@ static void __init add_kho(u64 phys_addr, u32 data_len)
 		return;
 	}
 
-	kho = early_memremap(addr, size);
+	kho = kho_data_from_void(early_memremap(addr, size));
 	if (!kho) {
 		pr_warn("setup: failed to memremap kho data (0x%llx, 0x%llx)\n",
 			addr, size);
@@ -479,14 +516,14 @@ static void __init add_kho(u64 phys_addr, u32 data_len)
 
 static void __init parse_setup_data(void)
 {
-	struct setup_data *data;
+	struct setup_data *__single data;
 	u64 pa_data, pa_next;
 
 	pa_data = boot_params.hdr.setup_data;
 	while (pa_data) {
 		u32 data_len, data_type;
 
-		data = early_memremap(pa_data, sizeof(*data));
+		data = setup_data_from_void(early_memremap(pa_data, sizeof(*data)));
 		data_len = data->len + sizeof(struct setup_data);
 		data_type = data->type;
 		pa_next = data->next;
@@ -509,10 +546,12 @@ static void __init parse_setup_data(void)
 			add_kho(pa_data, data_len);
 			break;
 		case SETUP_RNG_SEED:
-			data = early_memremap(pa_data, data_len);
-			add_bootloader_randomness(data->data, data->len);
-			/* Zero seed for forward secrecy. */
-			memzero_explicit(data->data, data->len);
+			data = setup_data_from_void(early_memremap(pa_data, data_len));
+			__unsafe {
+				add_bootloader_randomness(data->data, data->len);
+				/* Zero seed for forward secrecy. */
+				memzero_explicit(data->data, data->len);
+			}
 			/* Zero length in case we find ourselves back here by accident. */
 			memzero_explicit(&data->len, sizeof(data->len));
 			early_memunmap(data, data_len);
@@ -568,14 +607,14 @@ static void __init parse_boot_params(void)
 
 static void __init memblock_x86_reserve_range_setup_data(void)
 {
-	struct setup_indirect *indirect;
-	struct setup_data *data;
+	struct setup_indirect indirect_val;
+	struct setup_data *__single data;
 	u64 pa_data, pa_next;
 	u32 len;
 
 	pa_data = boot_params.hdr.setup_data;
 	while (pa_data) {
-		data = early_memremap(pa_data, sizeof(*data));
+		data = setup_data_from_void(early_memremap(pa_data, sizeof(*data)));
 		if (!data) {
 			pr_warn("setup: failed to memremap setup_data entry\n");
 			return;
@@ -589,16 +628,20 @@ static void __init memblock_x86_reserve_range_setup_data(void)
 		if (data->type == SETUP_INDIRECT) {
 			len += data->len;
 			early_memunmap(data, sizeof(*data));
-			data = early_memremap(pa_data, len);
+			data = setup_data_from_void(early_memremap(pa_data, len));
 			if (!data) {
 				pr_warn("setup: failed to memremap indirect setup_data\n");
 				return;
 			}
 
-			indirect = (struct setup_indirect *)data->data;
+			__unsafe {
+				memcpy(&indirect_val, data->data,
+				       sizeof(indirect_val));
+			}
 
-			if (indirect->type != SETUP_INDIRECT)
-				memblock_reserve_kern(indirect->addr, indirect->len);
+			if (indirect_val.type != SETUP_INDIRECT)
+				memblock_reserve_kern(indirect_val.addr,
+						      indirect_val.len);
 		}
 
 		pa_data = pa_next;
@@ -802,8 +845,11 @@ static void __init early_reserve_memory(void)
 	 * __end_of_kernel_reserve symbol must be explicitly reserved with a
 	 * separate memblock_reserve() or they will be discarded.
 	 */
-	memblock_reserve_kern(__pa_symbol(_text),
-			      (unsigned long)__end_of_kernel_reserve - (unsigned long)_text);
+	__unsafe {
+		memblock_reserve_kern(__pa_symbol(_text),
+				      (unsigned long)__end_of_kernel_reserve -
+				      (unsigned long)_text);
+	}
 
 	/*
 	 * The first 4Kb of memory is a BIOS owned area, but generally it is
@@ -906,7 +952,7 @@ void __init setup_arch(char **cmdline_p)
 	 */
 	__flush_tlb_all();
 #else
-	printk(KERN_INFO "Command line: %s\n", boot_command_line);
+	__unsafe { printk(KERN_INFO "Command line: %s\n", boot_command_line); }
 	boot_cpu_data.x86_phys_bits = MAX_PHYSMEM_BITS;
 #endif
 
@@ -936,7 +982,7 @@ void __init setup_arch(char **cmdline_p)
 					     COMMAND_LINE_SIZE);
 #endif
 
-	strscpy(command_line, boot_command_line, COMMAND_LINE_SIZE);
+	__unsafe { strscpy(command_line, boot_command_line, COMMAND_LINE_SIZE); }
 	*cmdline_p = command_line;
 
 	/*
@@ -977,7 +1023,16 @@ void __init setup_arch(char **cmdline_p)
 
 	copy_edd();
 
+#ifdef __SAFE_C__
+	__unsafe {
+		setup_initial_init_mm(__unsafe_forge_single(void *, _text),
+				      __unsafe_forge_single(void *, _etext),
+				      __unsafe_forge_single(void *, _edata),
+				      __unsafe_forge_single(void *, _brk_end));
+	}
+#else
 	setup_initial_init_mm(_text, _etext, _edata, (void *)_brk_end);
+#endif
 
 	/*
 	 * x86_configure_nx() is called before parse_early_param() to detect

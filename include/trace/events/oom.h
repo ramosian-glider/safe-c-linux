@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM oom
 
 #if !defined(_TRACE_OOM_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_OOM_H
 #define _TRACE_OOM_H
+#endif
 #include <linux/tracepoint.h>
 #include <trace/events/mmflags.h>
 

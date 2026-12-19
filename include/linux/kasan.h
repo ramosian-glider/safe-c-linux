@@ -425,7 +425,13 @@ static inline void kasan_poison_new_object(struct kmem_cache *cache,
 static inline void *kasan_init_slab_obj(struct kmem_cache *cache,
 				const void *object)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = (void *)object; }
+	return __ret;
+#else
 	return (void *)object;
+#endif
 }
 
 static inline bool kasan_slab_pre_free(struct kmem_cache *s, void *object,
@@ -449,16 +455,34 @@ static inline void *kasan_slab_alloc(struct kmem_cache *s, void *object,
 static inline void *kasan_kmalloc(struct kmem_cache *s, const void *object,
 				size_t size, gfp_t flags)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = (void *)object; }
+	return __ret;
+#else
 	return (void *)object;
+#endif
 }
 static inline void *kasan_kmalloc_large(const void *ptr, size_t size, gfp_t flags)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = (void *)ptr; }
+	return __ret;
+#else
 	return (void *)ptr;
+#endif
 }
 static inline void *kasan_krealloc(const void *object, size_t new_size,
 				 gfp_t flags)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = (void *)object; }
+	return __ret;
+#else
 	return (void *)object;
+#endif
 }
 static inline bool kasan_mempool_poison_pages(struct page *page, unsigned int order)
 {
@@ -543,7 +567,13 @@ bool kasan_report(const void *addr, size_t size,
 
 static inline void *kasan_reset_tag(const void *addr)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = (void *)addr; }
+	return __ret;
+#else
 	return (void *)addr;
+#endif
 }
 
 #endif /* CONFIG_KASAN_SW_TAGS || CONFIG_KASAN_HW_TAGS*/
@@ -678,7 +708,13 @@ static inline void *kasan_unpoison_vmalloc(const void *start,
 					   unsigned long size,
 					   kasan_vmalloc_flags_t flags)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = (void *)start; }
+	return __ret;
+#else
 	return (void *)start;
+#endif
 }
 static inline void kasan_poison_vmalloc(const void *start, unsigned long size)
 { }

@@ -72,7 +72,7 @@ extern int mnt_want_write(struct vfsmount *mnt);
 extern int mnt_want_write_file(struct file *file);
 extern void mnt_drop_write(struct vfsmount *mnt);
 extern void mnt_drop_write_file(struct file *file);
-extern void mntput(struct vfsmount *mnt);
+extern void mntput(struct vfsmount *__safec_nullable mnt);
 extern struct vfsmount *mntget(struct vfsmount *mnt);
 extern void mnt_make_shortterm(struct vfsmount *mnt);
 extern struct vfsmount *mnt_clone_internal(const struct path *path);
@@ -105,7 +105,11 @@ int do_mount(const char *, const char __user *,
 		     const char *, unsigned long, void *);
 extern const struct path *collect_paths(const struct path *, struct path *, unsigned);
 extern void drop_collected_paths(const struct path *, const struct path *);
+#ifdef __SAFE_C__
+extern void kern_unmount_array(struct vfsmount *_Unchecked *__counted_by_or_null(num) __safec_nullable mnt, unsigned int num);
+#else
 extern void kern_unmount_array(struct vfsmount *mnt[], unsigned int num);
+#endif
 
 extern int cifs_root_data(char **dev, char **opts);
 

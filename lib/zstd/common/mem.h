@@ -111,37 +111,65 @@ MEM_STATIC unsigned MEM_isLittleEndian(void)
 
 MEM_STATIC U16 MEM_read16(const void *memPtr)
 {
+#ifdef __SAFE_C__
+    return __get_unaligned_t(U16, memPtr);
+#else
     return get_unaligned((const U16 *)memPtr);
+#endif
 }
 
 MEM_STATIC U32 MEM_read32(const void *memPtr)
 {
+#ifdef __SAFE_C__
+    return __get_unaligned_t(U32, memPtr);
+#else
     return get_unaligned((const U32 *)memPtr);
+#endif
 }
 
 MEM_STATIC U64 MEM_read64(const void *memPtr)
 {
+#ifdef __SAFE_C__
+    return __get_unaligned_t(U64, memPtr);
+#else
     return get_unaligned((const U64 *)memPtr);
+#endif
 }
 
 MEM_STATIC size_t MEM_readST(const void *memPtr)
 {
+#ifdef __SAFE_C__
+    return __get_unaligned_t(size_t, memPtr);
+#else
     return get_unaligned((const size_t *)memPtr);
+#endif
 }
 
 MEM_STATIC void MEM_write16(void *memPtr, U16 value)
 {
+#ifdef __SAFE_C__
+    __put_unaligned_t(U16, value, memPtr);
+#else
     put_unaligned(value, (U16 *)memPtr);
+#endif
 }
 
 MEM_STATIC void MEM_write32(void *memPtr, U32 value)
 {
+#ifdef __SAFE_C__
+    __put_unaligned_t(U32, value, memPtr);
+#else
     put_unaligned(value, (U32 *)memPtr);
+#endif
 }
 
 MEM_STATIC void MEM_write64(void *memPtr, U64 value)
 {
+#ifdef __SAFE_C__
+    __put_unaligned_t(U64, value, memPtr);
+#else
     put_unaligned(value, (U64 *)memPtr);
+#endif
 }
 
 /*=== Little endian r/w ===*/
@@ -158,13 +186,21 @@ MEM_STATIC void MEM_writeLE16(void *memPtr, U16 val)
 
 MEM_STATIC U32 MEM_readLE24(const void *memPtr)
 {
+#ifdef __SAFE_C__
+    return get_unaligned_le24(memPtr);
+#else
     return MEM_readLE16(memPtr) + (((const BYTE *)memPtr)[2] << 16);
+#endif
 }
 
 MEM_STATIC void MEM_writeLE24(void *memPtr, U32 val)
 {
+#ifdef __SAFE_C__
+	put_unaligned_le24(val, memPtr);
+#else
 	MEM_writeLE16(memPtr, (U16)val);
 	((BYTE *)memPtr)[2] = (BYTE)(val >> 16);
+#endif
 }
 
 MEM_STATIC U32 MEM_readLE32(const void *memPtr)

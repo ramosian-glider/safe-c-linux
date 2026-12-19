@@ -66,16 +66,37 @@ decompress_fn __init decompress_method(const unsigned char *inbuf, long len,
 	const struct compress_format *cf;
 
 	if (len < 2) {
-		if (name)
+		if (name) {
+#ifdef __SAFE_C__
+			__unsafe { *name = __unsafe_forge_single(const char *, 0); }
+#else
 			*name = NULL;
+#endif
+		}
+#ifdef __SAFE_C__
+		{ __unsafe { return __unsafe_forge_single(decompress_fn, 0); } }
+#else
 		return NULL;	/* Need at least this much... */
+#endif
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		const unsigned char *__counted_by(2) buf2 =
+			__unsafe_forge_bidi_indexable(const unsigned char *, inbuf, 2);
+		pr_debug("Compressed data magic: %#.2x %#.2x\n", buf2[0], buf2[1]);
+
+		for (cf = compressed_formats; cf->name; cf++)
+			if (!memcmp(buf2, cf->magic, 2))
+				break;
+	}
+#else
 	pr_debug("Compressed data magic: %#.2x %#.2x\n", inbuf[0], inbuf[1]);
 
 	for (cf = compressed_formats; cf->name; cf++)
 		if (!memcmp(inbuf, cf->magic, 2))
 			break;
+#endif
 
 	if (name)
 		*name = cf->name;

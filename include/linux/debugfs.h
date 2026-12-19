@@ -43,7 +43,7 @@ struct debugfs_u32_array {
 	u32 n_elements;
 };
 
-extern struct dentry *arch_debugfs_dir;
+extern struct dentry *__safec_nullable arch_debugfs_dir;
 
 #define DEFINE_DEBUGFS_ATTRIBUTE_XSIGNED(__fops, __get, __set, __fmt, __is_signed)	\
 static int __fops ## _open(struct inode *inode, struct file *file)	\
@@ -75,15 +75,15 @@ struct debugfs_short_fops {
 
 #if defined(CONFIG_DEBUG_FS)
 
-struct dentry *debugfs_lookup(const char *name, struct dentry *parent);
+struct dentry *debugfs_lookup(const char *name, struct dentry *__safec_nullable parent);
 
 struct dentry *debugfs_create_file_full(const char *name, umode_t mode,
-					struct dentry *parent, void *data,
-					const void *aux,
+					struct dentry *__safec_nullable parent, void *__safec_nullable data,
+					const void *__safec_nullable aux,
 					const struct file_operations *fops);
 struct dentry *debugfs_create_file_short(const char *name, umode_t mode,
-					 struct dentry *parent, void *data,
-					 const void *aux,
+					 struct dentry *__safec_nullable parent, void *__safec_nullable data,
+					 const void *__safec_nullable aux,
 					 const struct debugfs_short_fops *fops);
 
 /**
@@ -139,28 +139,28 @@ struct dentry *debugfs_create_file_short(const char *name, umode_t mode,
 		(name, mode, parent, data, aux, fops)
 
 struct dentry *debugfs_create_file_unsafe(const char *name, umode_t mode,
-				   struct dentry *parent, void *data,
+				   struct dentry *__safec_nullable parent, void *__safec_nullable data,
 				   const struct file_operations *fops);
 
 void debugfs_create_file_size(const char *name, umode_t mode,
-			      struct dentry *parent, void *data,
+			      struct dentry *__safec_nullable parent, void *__safec_nullable data,
 			      const struct file_operations *fops,
 			      loff_t file_size);
 
-struct dentry *debugfs_create_dir(const char *name, struct dentry *parent);
+struct dentry *debugfs_create_dir(const char *name, struct dentry *__safec_nullable parent);
 
-struct dentry *debugfs_create_symlink(const char *name, struct dentry *parent,
+struct dentry *debugfs_create_symlink(const char *name, struct dentry *__safec_nullable parent,
 				      const char *dest);
 
 struct dentry *debugfs_create_automount(const char *name,
-					struct dentry *parent,
+					struct dentry *__safec_nullable parent,
 					debugfs_automount_t f,
-					void *data);
+					void *__safec_nullable data);
 
-void debugfs_remove(struct dentry *dentry);
+void debugfs_remove(struct dentry *__safec_nullable dentry);
 #define debugfs_remove_recursive debugfs_remove
 
-void debugfs_lookup_and_remove(const char *name, struct dentry *parent);
+void debugfs_lookup_and_remove(const char *name, struct dentry *__safec_nullable parent);
 
 void *debugfs_get_aux(const struct file *file);
 
@@ -176,32 +176,32 @@ ssize_t debugfs_attr_write_signed(struct file *file, const char __user *buf,
 
 int debugfs_change_name(struct dentry *dentry, const char *fmt, ...) __printf(2, 3);
 
-void debugfs_create_u8(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_u8(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 		       u8 *value);
-void debugfs_create_u16(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_u16(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			u16 *value);
-void debugfs_create_u32(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_u32(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			u32 *value);
-void debugfs_create_u64(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_u64(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			u64 *value);
-void debugfs_create_ulong(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_ulong(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			  unsigned long *value);
-void debugfs_create_x8(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_x8(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 		       u8 *value);
-void debugfs_create_x16(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_x16(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			u16 *value);
-void debugfs_create_x32(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_x32(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			u32 *value);
-void debugfs_create_x64(const char *name, umode_t mode, struct dentry *parent,
+void debugfs_create_x64(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			u64 *value);
 void debugfs_create_size_t(const char *name, umode_t mode,
-			   struct dentry *parent, size_t *value);
+			   struct dentry *__safec_nullable parent, size_t *value);
 void debugfs_create_atomic_t(const char *name, umode_t mode,
-			     struct dentry *parent, atomic_t *value);
-void debugfs_create_bool(const char *name, umode_t mode, struct dentry *parent,
+			     struct dentry *__safec_nullable parent, atomic_t *value);
+void debugfs_create_bool(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			 bool *value);
 void debugfs_create_str(const char *name, umode_t mode,
-			struct dentry *parent, char **value);
+			struct dentry *__safec_nullable parent, char *__safec_nullable *value);
 
 struct dentry *debugfs_create_blob(const char *name, umode_t mode,
 				  struct dentry *parent,
@@ -260,70 +260,75 @@ void debugfs_leave_cancellation(struct file *file,
  * want to duplicate the design decision mistakes of procfs and devfs again.
  */
 
-static inline struct dentry *debugfs_lookup(const char *name,
-					    struct dentry *parent)
+static inline struct dentry *__debugfs_stub_enodev(void)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
+}
+
+static inline struct dentry *debugfs_lookup(const char *name,
+					    struct dentry *__safec_nullable parent)
+{
+	return __debugfs_stub_enodev();
 }
 
 static inline struct dentry *debugfs_create_file_aux(const char *name,
-					umode_t mode, struct dentry *parent,
-					void *data, void *aux,
+					umode_t mode, struct dentry *__safec_nullable parent,
+					void *__safec_nullable data, void *__safec_nullable aux,
 					const void *fops)
 {
-	return ERR_PTR(-ENODEV);
+	return __debugfs_stub_enodev();
 }
 
 static inline struct dentry *debugfs_create_file(const char *name, umode_t mode,
-					struct dentry *parent, void *data,
+					struct dentry *__safec_nullable parent, void *__safec_nullable data,
 					const void *fops)
 {
-	return ERR_PTR(-ENODEV);
+	return __debugfs_stub_enodev();
 }
 
 static inline struct dentry *debugfs_create_file_unsafe(const char *name,
-					umode_t mode, struct dentry *parent,
-					void *data,
+					umode_t mode, struct dentry *__safec_nullable parent,
+					void *__safec_nullable data,
 					const struct file_operations *fops)
 {
-	return ERR_PTR(-ENODEV);
+	return __debugfs_stub_enodev();
 }
 
 static inline void debugfs_create_file_size(const char *name, umode_t mode,
-					    struct dentry *parent, void *data,
+					    struct dentry *__safec_nullable parent, void *__safec_nullable data,
 					    const struct file_operations *fops,
 					    loff_t file_size)
 { }
 
 static inline struct dentry *debugfs_create_dir(const char *name,
-						struct dentry *parent)
+						struct dentry *__safec_nullable parent)
 {
-	return ERR_PTR(-ENODEV);
+	return __debugfs_stub_enodev();
 }
 
 static inline struct dentry *debugfs_create_symlink(const char *name,
-						    struct dentry *parent,
+						    struct dentry *__safec_nullable parent,
 						    const char *dest)
 {
-	return ERR_PTR(-ENODEV);
+	return __debugfs_stub_enodev();
 }
 
 static inline struct dentry *debugfs_create_automount(const char *name,
-					struct dentry *parent,
+					struct dentry *__safec_nullable parent,
 					debugfs_automount_t f,
-					void *data)
+					void *__safec_nullable data)
 {
-	return ERR_PTR(-ENODEV);
+	return __debugfs_stub_enodev();
 }
 
-static inline void debugfs_remove(struct dentry *dentry)
+static inline void debugfs_remove(struct dentry *__safec_nullable dentry)
 { }
 
-static inline void debugfs_remove_recursive(struct dentry *dentry)
+static inline void debugfs_remove_recursive(struct dentry *__safec_nullable dentry)
 { }
 
 static inline void debugfs_lookup_and_remove(const char *name,
-					     struct dentry *parent)
+					     struct dentry *__safec_nullable parent)
 { }
 
 void *debugfs_get_aux(const struct file *file);
@@ -363,55 +368,55 @@ static inline int __printf(2, 3) debugfs_change_name(struct dentry *dentry,
 }
 
 static inline void debugfs_create_u8(const char *name, umode_t mode,
-				     struct dentry *parent, u8 *value) { }
+				     struct dentry *__safec_nullable parent, u8 *value) { }
 
 static inline void debugfs_create_u16(const char *name, umode_t mode,
-				      struct dentry *parent, u16 *value) { }
+				      struct dentry *__safec_nullable parent, u16 *value) { }
 
 static inline void debugfs_create_u32(const char *name, umode_t mode,
-				      struct dentry *parent, u32 *value) { }
+				      struct dentry *__safec_nullable parent, u32 *value) { }
 
 static inline void debugfs_create_u64(const char *name, umode_t mode,
-				      struct dentry *parent, u64 *value) { }
+				      struct dentry *__safec_nullable parent, u64 *value) { }
 
 static inline void debugfs_create_ulong(const char *name, umode_t mode,
-					struct dentry *parent,
+					struct dentry *__safec_nullable parent,
 					unsigned long *value) { }
 
 static inline void debugfs_create_x8(const char *name, umode_t mode,
-				     struct dentry *parent, u8 *value) { }
+				     struct dentry *__safec_nullable parent, u8 *value) { }
 
 static inline void debugfs_create_x16(const char *name, umode_t mode,
-				      struct dentry *parent, u16 *value) { }
+				      struct dentry *__safec_nullable parent, u16 *value) { }
 
 static inline void debugfs_create_x32(const char *name, umode_t mode,
-				      struct dentry *parent, u32 *value) { }
+				      struct dentry *__safec_nullable parent, u32 *value) { }
 
 static inline void debugfs_create_x64(const char *name, umode_t mode,
-				      struct dentry *parent, u64 *value) { }
+				      struct dentry *__safec_nullable parent, u64 *value) { }
 
 static inline void debugfs_create_size_t(const char *name, umode_t mode,
-					 struct dentry *parent, size_t *value)
+					 struct dentry *__safec_nullable parent, size_t *value)
 { }
 
 static inline void debugfs_create_atomic_t(const char *name, umode_t mode,
-					   struct dentry *parent,
+					   struct dentry *__safec_nullable parent,
 					   atomic_t *value)
 { }
 
 static inline void debugfs_create_bool(const char *name, umode_t mode,
-				       struct dentry *parent, bool *value) { }
+				       struct dentry *__safec_nullable parent, bool *value) { }
 
 static inline void debugfs_create_str(const char *name, umode_t mode,
-				      struct dentry *parent,
-				      char **value)
+				      struct dentry *__safec_nullable parent,
+				      char *__safec_nullable *value)
 { }
 
 static inline struct dentry *debugfs_create_blob(const char *name, umode_t mode,
 				  struct dentry *parent,
 				  struct debugfs_blob_wrapper *blob)
 {
-	return ERR_PTR(-ENODEV);
+	return __debugfs_stub_enodev();
 }
 
 static inline void debugfs_create_regset32(const char *name, umode_t mode,

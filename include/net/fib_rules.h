@@ -120,8 +120,9 @@ static inline bool fib_rule_get_safe(struct fib_rule *rule)
 
 static inline void fib_rule_put(struct fib_rule *rule)
 {
-	if (refcount_dec_and_test(&rule->refcnt))
-		kfree_rcu(rule, rcu);
+	if (refcount_dec_and_test(&rule->refcnt)) {
+		__unsafe { kfree_rcu(rule, rcu); }
+	}
 }
 
 #ifdef CONFIG_NET_L3_MASTER_DEV
@@ -138,10 +139,28 @@ static inline u32 fib_rule_get_table(struct fib_rule *rule,
 }
 #endif
 
+#ifdef __SAFE_C__
+static inline struct nlattr **__counted_by(FRA_TABLE + 1)
+__safec_frh_tb(struct nlattr **nla)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			struct nlattr **, nla,
+			(size_t)(FRA_TABLE + 1) * sizeof(*nla));
+	}
+}
+#endif
+
 static inline u32 frh_get_table(struct fib_rule_hdr *frh, struct nlattr **nla)
 {
+#ifdef __SAFE_C__
+	struct nlattr **__counted_by(FRA_TABLE + 1) tb = __safec_frh_tb(nla);
+	if (tb[FRA_TABLE])
+		return nla_get_u32(tb[FRA_TABLE]);
+#else
 	if (nla[FRA_TABLE])
 		return nla_get_u32(nla[FRA_TABLE]);
+#endif
 	return frh->table;
 }
 

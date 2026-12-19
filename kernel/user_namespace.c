@@ -201,7 +201,7 @@ static void free_user_ns(struct work_struct *work)
 		container_of(work, struct user_namespace, work);
 
 	do {
-		struct ucounts *ucounts = ns->ucounts;
+		struct ucounts *__safec_nullable ucounts = ns->ucounts;
 		parent = ns->parent;
 		ns_tree_remove(ns);
 		if (ns->gid_map.nr_extents > UID_GID_MAP_MAX_BASE_EXTENTS) {
@@ -224,7 +224,8 @@ static void free_user_ns(struct work_struct *work)
 		ns_common_free(ns);
 		/* Concurrent nstree traversal depends on a grace period. */
 		kfree_rcu(ns, ns.ns_rcu);
-		dec_user_namespaces(ucounts);
+		if (ucounts)
+			dec_user_namespaces(ucounts);
 		ns = parent;
 	} while (ns_ref_put(parent));
 }

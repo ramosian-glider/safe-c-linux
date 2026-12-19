@@ -48,8 +48,8 @@ struct dax_holder_operations {
 };
 
 #if IS_ENABLED(CONFIG_DAX)
-struct dax_device *alloc_dax(void *private, const struct dax_operations *ops);
-void *dax_holder(struct dax_device *dax_dev);
+struct dax_device *alloc_dax(void *private, const struct dax_operations *__safec_nullable ops);
+void *__safec_nullable dax_holder(struct dax_device *dax_dev);
 void put_dax(struct dax_device *dax_dev);
 void kill_dax(struct dax_device *dax_dev);
 void dax_write_cache(struct dax_device *dax_dev, bool wc);
@@ -74,14 +74,17 @@ static inline bool daxdev_mapping_supported(const struct vm_area_desc *desc,
 	return dax_synchronous(dax_dev);
 }
 #else
-static inline void *dax_holder(struct dax_device *dax_dev)
+static inline void *__safec_nullable dax_holder(struct dax_device *dax_dev)
 {
 	return NULL;
 }
 static inline struct dax_device *alloc_dax(void *private,
-		const struct dax_operations *ops)
+		const struct dax_operations *__safec_nullable ops)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct dax_device *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 static inline void put_dax(struct dax_device *dax_dev)
 {
@@ -126,8 +129,8 @@ struct writeback_control;
 #if defined(CONFIG_BLOCK) && defined(CONFIG_FS_DAX)
 int dax_add_host(struct dax_device *dax_dev, struct gendisk *disk);
 void dax_remove_host(struct gendisk *disk);
-struct dax_device *fs_dax_get_by_bdev(struct block_device *bdev, u64 *start_off,
-		void *holder, const struct dax_holder_operations *ops);
+struct dax_device *__safec_nullable fs_dax_get_by_bdev(struct block_device *bdev, u64 *start_off,
+		void *__safec_nullable holder, const struct dax_holder_operations *__safec_nullable ops);
 #else
 static inline int dax_add_host(struct dax_device *dax_dev, struct gendisk *disk)
 {
@@ -136,9 +139,9 @@ static inline int dax_add_host(struct dax_device *dax_dev, struct gendisk *disk)
 static inline void dax_remove_host(struct gendisk *disk)
 {
 }
-static inline struct dax_device *fs_dax_get_by_bdev(struct block_device *bdev,
-		u64 *start_off, void *holder,
-		const struct dax_holder_operations *ops)
+static inline struct dax_device *__safec_nullable fs_dax_get_by_bdev(struct block_device *bdev,
+		u64 *start_off, void *__safec_nullable holder,
+		const struct dax_holder_operations *__safec_nullable ops)
 {
 	return NULL;
 }
@@ -176,8 +179,16 @@ static inline int dax_writeback_mapping_range(struct address_space *mapping,
 
 static inline dax_entry_t dax_lock_folio(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	struct address_space *__safec_nullable mapping;
+
+	__unsafe { mapping = folio->mapping; }
+	if (mapping && IS_DAX(mapping->host))
+		return ~0UL;
+#else
 	if (IS_DAX(folio->mapping->host))
 		return ~0UL;
+#endif
 	return 0;
 }
 
@@ -204,7 +215,7 @@ int dax_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
 int dax_truncate_page(struct inode *inode, loff_t pos, bool *did_zero,
 		iomap_iter_next_fn next);
 
-static inline bool dax_page_is_idle(struct page *page)
+static inline bool dax_page_is_idle(struct page *__safec_nullable page)
 {
 	return page && page_ref_count(page) == 0;
 }

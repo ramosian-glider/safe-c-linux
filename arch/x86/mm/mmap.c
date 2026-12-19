@@ -145,7 +145,7 @@ void arch_pick_mmap_layout(struct mm_struct *mm, const struct rlimit *rlim_stack
 
 unsigned long get_mmap_base(int is_legacy)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 
 #ifdef CONFIG_HAVE_ARCH_COMPAT_MMAP_BASES
 	if (in_32bit_syscall()) {
@@ -205,7 +205,7 @@ bool mmap_address_hint_valid(unsigned long addr, unsigned long len)
 /* Can we access it for direct reading/writing? Must be RAM: */
 int valid_phys_addr_range(phys_addr_t addr, size_t count)
 {
-	return addr + count - 1 <= __pa(high_memory - 1);
+	return addr + count - 1 <= __pa((unsigned long)high_memory - 1);
 }
 
 /* Can we access it through mmap? Must be a valid physical address: */

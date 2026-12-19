@@ -95,7 +95,9 @@ struct inet_timewait_sock {
 
 static inline struct inet_timewait_sock *inet_twsk(const struct sock *sk)
 {
-	return (struct inet_timewait_sock *)sk;
+	__unsafe {
+		return __unsafe_forge_single(struct inet_timewait_sock *, sk);
+	}
 }
 
 void inet_twsk_free(struct inet_timewait_sock *tw);

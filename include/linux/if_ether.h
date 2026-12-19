@@ -24,7 +24,7 @@
 
 static inline struct ethhdr *eth_hdr(const struct sk_buff *skb)
 {
-	return (struct ethhdr *)skb_mac_header(skb);
+	__unsafe { return __unsafe_forge_single(struct ethhdr *, skb_mac_header(skb)); }
 }
 
 /* Prefer this version in TX path, instead of
@@ -32,12 +32,12 @@ static inline struct ethhdr *eth_hdr(const struct sk_buff *skb)
  */
 static inline struct ethhdr *skb_eth_hdr(const struct sk_buff *skb)
 {
-	return (struct ethhdr *)skb->data;
+	__unsafe { return __unsafe_forge_single(struct ethhdr *, skb->data); }
 }
 
 static inline struct ethhdr *inner_eth_hdr(const struct sk_buff *skb)
 {
-	return (struct ethhdr *)skb_inner_mac_header(skb);
+	__unsafe { return __unsafe_forge_single(struct ethhdr *, skb_inner_mac_header(skb)); }
 }
 
 int eth_header_parse(const struct sk_buff *skb, const struct net_device *dev,

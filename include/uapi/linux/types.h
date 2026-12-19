@@ -14,8 +14,14 @@
 #include <linux/posix_types.h>
 
 #ifdef __SIZEOF_INT128__
+#ifdef __SAFE_C__
+_Static_assert(_Alignof(__int128) == 16, "__s128/__u128 require 16-byte alignment");
+typedef __signed__ __int128 __s128;
+typedef unsigned __int128 __u128;
+#else
 typedef __signed__ __int128 __s128 __attribute__((aligned(16)));
 typedef unsigned __int128 __u128 __attribute__((aligned(16)));
+#endif
 #endif
 
 /*

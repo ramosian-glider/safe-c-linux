@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM timestamp
 
 #if !defined(_TRACE_TIMESTAMP_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_TIMESTAMP_H
 #define _TRACE_TIMESTAMP_H
+#endif
 
 #include <linux/tracepoint.h>
 #include <linux/fs.h>

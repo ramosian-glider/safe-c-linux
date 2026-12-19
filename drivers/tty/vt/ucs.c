@@ -70,8 +70,18 @@ static_assert(DIV_ROUND_UP(ARRAY_SIZE(ucs_bmp_ranges), UCS_NONBMP_BMP_BITS)
 
 static int width16_cmp(const void *key, const void *element)
 {
+#ifdef __SAFE_C__
+	u16 cp;
+	const struct ucs_width16 *__single entry;
+
+	__unsafe {
+		cp = *(const u16 *)key;
+		entry = element;
+	}
+#else
 	u16 cp = *(u16 *)key;
 	const struct ucs_width16 *entry = element;
+#endif
 
 	if (cp < entry->first)
 		return -1;
@@ -82,8 +92,18 @@ static int width16_cmp(const void *key, const void *element)
 
 static int width32_cmp(const void *key, const void *element)
 {
+#ifdef __SAFE_C__
+	u32 k;
+	const struct ucs_width32 *__single entry;
+
+	__unsafe {
+		k = *(const u32 *)key;
+		entry = element;
+	}
+#else
 	u32 k = *(u32 *)key;
 	const struct ucs_width32 *entry = element;
+#endif
 
 	if (k < entry->first)
 		return -1;
@@ -102,8 +122,8 @@ static int width32_cmp(const void *key, const void *element)
  */
 unsigned int ucs_get_width(u32 cp)
 {
-	const struct ucs_width16 *e16;
-	const struct ucs_width32 *e32;
+	const struct ucs_width16 *__single __safec_nullable e16;
+	const struct ucs_width32 *__single __safec_nullable e32;
 	unsigned int idx;
 	u32 k;
 
@@ -114,25 +134,30 @@ unsigned int ucs_get_width(u32 cp)
 		    bmp > ucs_bmp_ranges[ARRAY_SIZE(ucs_bmp_ranges) - 1].last)
 			return 1;
 
+	e16 = NULL;
+	__unsafe {
 		e16 = __inline_bsearch(&bmp, ucs_bmp_ranges,
 				       ARRAY_SIZE(ucs_bmp_ranges),
 				       sizeof(*ucs_bmp_ranges), width16_cmp);
-		if (!e16)
-			return 1;
-
-		idx = e16 - ucs_bmp_ranges;
-		return (ucs_nonbmp_ranges[idx / UCS_NONBMP_BMP_BITS].last
-			>> (idx % UCS_NONBMP_BMP_BITS)) & 1 ? 2 : 0;
 	}
+	if (!e16)
+		return 1;
+
+	__unsafe { idx = e16 - ucs_bmp_ranges; }
+	return (ucs_nonbmp_ranges[idx / UCS_NONBMP_BMP_BITS].last
+		>> (idx % UCS_NONBMP_BMP_BITS)) & 1 ? 2 : 0;
+}
 
 	k = cp << UCS_CP_SHIFT;
 	if (k < ucs_nonbmp_ranges[0].first ||
 	    k > ucs_nonbmp_ranges[ARRAY_SIZE(ucs_nonbmp_ranges) - 1].last)
 		return 1;
 
-	e32 = __inline_bsearch(&k, ucs_nonbmp_ranges,
-			       ARRAY_SIZE(ucs_nonbmp_ranges),
-			       sizeof(*ucs_nonbmp_ranges), width32_cmp);
+	__unsafe {
+		e32 = __inline_bsearch(&k, ucs_nonbmp_ranges,
+				       ARRAY_SIZE(ucs_nonbmp_ranges),
+				       sizeof(*ucs_nonbmp_ranges), width32_cmp);
+	}
 	if (!e32)
 		return 1;
 	return (e32->last & UCS_NONBMP_W2_FLAG) ? 2 : 0;
@@ -157,8 +182,18 @@ struct compare_key {
 
 static int recomposition_cmp(const void *key, const void *element)
 {
+#ifdef __SAFE_C__
+	const struct compare_key *__single search_key;
+	const struct ucs_recomposition *__single entry;
+
+	__unsafe {
+		search_key = key;
+		entry = element;
+	}
+#else
 	const struct compare_key *search_key = key;
 	const struct ucs_recomposition *entry = element;
+#endif
 
 	/* Compare base character first */
 	if (search_key->base < entry->base)
@@ -191,11 +226,22 @@ u32 ucs_recompose(u32 base, u32 mark)
 		return 0;
 
 	struct compare_key key = { base, mark };
+#ifdef __SAFE_C__
+	struct ucs_recomposition *__single __safec_nullable result;
+
+	__unsafe {
+		result = __inline_bsearch(&key, ucs_recomposition_table,
+					  ARRAY_SIZE(ucs_recomposition_table),
+					  sizeof(*ucs_recomposition_table),
+					  recomposition_cmp);
+	}
+#else
 	struct ucs_recomposition *result =
 		__inline_bsearch(&key, ucs_recomposition_table,
 				 ARRAY_SIZE(ucs_recomposition_table),
 				 sizeof(*ucs_recomposition_table),
 				 recomposition_cmp);
+#endif
 
 	return result ? result->recomposed : 0;
 }
@@ -219,8 +265,18 @@ struct ucs_page_entry {
 
 static int ucs_page_desc_cmp(const void *key, const void *element)
 {
+#ifdef __SAFE_C__
+	u8 page;
+	const struct ucs_page_desc *__single entry;
+
+	__unsafe {
+		page = *(const u8 *)key;
+		entry = element;
+	}
+#else
 	u8 page = *(u8 *)key;
 	const struct ucs_page_desc *entry = element;
+#endif
 
 	if (page < entry->page)
 		return -1;
@@ -231,8 +287,19 @@ static int ucs_page_desc_cmp(const void *key, const void *element)
 
 static int ucs_page_entry_cmp(const void *key, const void *element)
 {
+#ifdef __SAFE_C__
+	u8 offset;
+	const struct ucs_page_entry *__bidi_indexable entry;
+
+	__unsafe {
+		offset = *(const u8 *)key;
+		entry = __unsafe_forge_bidi_indexable(
+			const struct ucs_page_entry *, element, 2 * sizeof(*entry));
+	}
+#else
 	u8 offset = *(u8 *)key;
 	const struct ucs_page_entry *entry = element;
+#endif
 
 	if (offset < entry->offset)
 		return -1;
@@ -259,8 +326,14 @@ static int ucs_page_entry_cmp(const void *key, const void *element)
  */
 u32 ucs_get_fallback(u32 cp)
 {
+#ifdef __SAFE_C__
+	const struct ucs_page_desc *__single __safec_nullable page;
+	const struct ucs_page_entry *__bidi_indexable entry;
+	void *__single __safec_nullable raw_entry;
+#else
 	const struct ucs_page_desc *page;
 	const struct ucs_page_entry *entry;
+#endif
 	u8 page_idx = cp >> 8, offset = cp;
 
 	if (!UCS_IS_BMP(cp))
@@ -274,18 +347,32 @@ u32 ucs_get_fallback(u32 cp)
 	if (cp >= 0xFF01 && cp <= 0xFF5E)
 		return cp - 0xFF01 + 33;
 
-	page = __inline_bsearch(&page_idx, ucs_fallback_pages,
-				ARRAY_SIZE(ucs_fallback_pages),
-				sizeof(*ucs_fallback_pages),
-				ucs_page_desc_cmp);
+	__unsafe {
+		page = __inline_bsearch(&page_idx, ucs_fallback_pages,
+					ARRAY_SIZE(ucs_fallback_pages),
+					sizeof(*ucs_fallback_pages),
+					ucs_page_desc_cmp);
+	}
 	if (!page)
 		return 0;
 
+#ifdef __SAFE_C__
+	raw_entry = __inline_bsearch(&offset, ucs_fallback_entries + page->start,
+				     page->count, sizeof(*ucs_fallback_entries),
+				     ucs_page_entry_cmp);
+	if (!raw_entry)
+		return 0;
+	__unsafe {
+		entry = __unsafe_forge_bidi_indexable(
+			const struct ucs_page_entry *, raw_entry, 2 * sizeof(*entry));
+	}
+#else
 	entry = __inline_bsearch(&offset, ucs_fallback_entries + page->start,
 				 page->count, sizeof(*ucs_fallback_entries),
 				 ucs_page_entry_cmp);
 	if (!entry)
 		return 0;
+#endif
 
 	if (entry->fallback == UCS_PAGE_ENTRY_RANGE_MARKER)
 		entry++;

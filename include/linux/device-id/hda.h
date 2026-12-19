@@ -10,7 +10,7 @@ struct hda_device_id {
 	__u32 vendor_id;
 	__u32 rev_id;
 	__u8 api_version;
-	const char *name;
+	const char *_Static __safec_nullable name;
 	unsigned long driver_data;
 };
 

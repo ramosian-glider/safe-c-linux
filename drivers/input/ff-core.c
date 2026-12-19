@@ -33,15 +33,34 @@ static int check_effect_access(struct ff_device *ff, int effect_id,
 	return 0;
 }
 
+#ifdef __SAFE_C__
+static inline struct ff_effect *__bidi_indexable
+ff_effects_arr(struct ff_device *ff)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct ff_effect *,
+			ff->effects,
+			(size_t)ff->max_effects * sizeof(*ff->effects));
+	}
+}
+#else
+static inline struct ff_effect *ff_effects_arr(struct ff_device *ff)
+{
+	return ff->effects;
+}
+#endif
+
 /*
  * Checks whether 2 effects can be combined together
  */
 static inline int check_effects_compatible(struct ff_effect *e1,
 					   struct ff_effect *e2)
 {
-	return e1->type == e2->type &&
-	       (e1->type != FF_PERIODIC ||
-		e1->u.periodic.waveform == e2->u.periodic.waveform);
+	__unsafe {
+		return e1->type == e2->type &&
+		       (e1->type != FF_PERIODIC ||
+			e1->u.periodic.waveform == e2->u.periodic.waveform);
+	}
 }
 
 /*
@@ -64,15 +83,17 @@ static int compat_effect(struct ff_device *ff, struct ff_effect *effect)
 			    effect->u.rumble.weak_magnitude / 6;
 
 		effect->type = FF_PERIODIC;
-		effect->u.periodic.waveform = FF_SINE;
-		effect->u.periodic.period = 50;
-		effect->u.periodic.magnitude = magnitude;
-		effect->u.periodic.offset = 0;
-		effect->u.periodic.phase = 0;
-		effect->u.periodic.envelope.attack_length = 0;
-		effect->u.periodic.envelope.attack_level = 0;
-		effect->u.periodic.envelope.fade_length = 0;
-		effect->u.periodic.envelope.fade_level = 0;
+		__unsafe {
+			effect->u.periodic.waveform = FF_SINE;
+			effect->u.periodic.period = 50;
+			effect->u.periodic.magnitude = magnitude;
+			effect->u.periodic.offset = 0;
+			effect->u.periodic.phase = 0;
+			effect->u.periodic.envelope.attack_length = 0;
+			effect->u.periodic.envelope.attack_level = 0;
+			effect->u.periodic.envelope.fade_length = 0;
+			effect->u.periodic.envelope.fade_level = 0;
+		}
 
 		return 0;
 
@@ -99,12 +120,29 @@ int input_ff_upload(struct input_dev *dev, struct ff_effect *effect,
 	if (!test_bit(EV_FF, dev->evbit))
 		return -ENOSYS;
 
+	if (!ff)
+		return -ENODEV;
+
 	if (effect->type < FF_EFFECT_MIN || effect->type > FF_EFFECT_MAX ||
 	    !test_bit(effect->type, dev->ffbit)) {
 		dev_dbg(&dev->dev, "invalid or not supported effect type in upload\n");
 		return -EINVAL;
 	}
 
+#ifdef __SAFE_C__
+	bool bad_periodic;
+
+	__unsafe {
+		bad_periodic = effect->type == FF_PERIODIC &&
+			(effect->u.periodic.waveform < FF_WAVEFORM_MIN ||
+			 effect->u.periodic.waveform > FF_WAVEFORM_MAX ||
+			 !test_bit(effect->u.periodic.waveform, dev->ffbit));
+	}
+	if (bad_periodic) {
+		dev_dbg(&dev->dev, "invalid or not supported wave form in upload\n");
+		return -EINVAL;
+	}
+#else
 	if (effect->type == FF_PERIODIC &&
 	    (effect->u.periodic.waveform < FF_WAVEFORM_MIN ||
 	     effect->u.periodic.waveform > FF_WAVEFORM_MAX ||
@@ -112,6 +150,7 @@ int input_ff_upload(struct input_dev *dev, struct ff_effect *effect,
 		dev_dbg(&dev->dev, "invalid or not supported wave form in upload\n");
 		return -EINVAL;
 	}
+#endif
 
 	if (!test_bit(effect->type, ff->ffbit)) {
 		error = compat_effect(ff, effect);
@@ -139,18 +178,18 @@ int input_ff_upload(struct input_dev *dev, struct ff_effect *effect,
 		if (error)
 			return error;
 
-		old = &ff->effects[id];
+		old = &ff_effects_arr(ff)[id];
 
 		if (!check_effects_compatible(effect, old))
 			return -EINVAL;
 	}
 
-	error = ff->upload(dev, effect, old);
+	__unsafe { error = ff->upload(dev, effect, old); }
 	if (error)
 		return error;
 
 	scoped_guard(spinlock_irq, &dev->event_lock) {
-		ff->effects[id] = *effect;
+		ff_effects_arr(ff)[id] = *effect;
 		ff->effect_owners[id] = file;
 	}
 
@@ -168,13 +207,16 @@ static int erase_effect(struct input_dev *dev, int effect_id,
 	struct ff_device *ff = dev->ff;
 	int error;
 
+	if (!ff)
+		return -ENODEV;
+
 	error = check_effect_access(ff, effect_id, file);
 	if (error)
 		return error;
 
 	scoped_guard(spinlock_irq, &dev->event_lock) {
 		ff->playback(dev, effect_id, 0);
-		ff->effect_owners[effect_id] = NULL;
+		__unsafe { ff->effect_owners[effect_id] = NULL; }
 	}
 
 	if (ff->erase) {
@@ -207,6 +249,9 @@ int input_ff_erase(struct input_dev *dev, int effect_id, struct file *file)
 	if (!test_bit(EV_FF, dev->evbit))
 		return -ENOSYS;
 
+	if (!ff)
+		return -ENODEV;
+
 	guard(mutex)(&ff->mutex);
 	return erase_effect(dev, effect_id, file);
 }
@@ -225,6 +270,9 @@ int input_ff_flush(struct input_dev *dev, struct file *file)
 {
 	struct ff_device *ff = dev->ff;
 	int i;
+
+	if (!ff)
+		return 0;
 
 	dev_dbg(&dev->dev, "flushing now\n");
 
@@ -249,7 +297,7 @@ int input_ff_event(struct input_dev *dev, unsigned int type,
 {
 	struct ff_device *ff = dev->ff;
 
-	if (type != EV_FF)
+	if (type != EV_FF || !ff)
 		return 0;
 
 	switch (code) {
@@ -312,7 +360,7 @@ int input_ff_create(struct input_dev *dev, unsigned int max_effects)
 		return -ENOMEM;
 
 	ff->max_effects = max_effects;
-	mutex_init(&ff->mutex);
+	__unsafe { mutex_init(&ff->mutex); }
 
 	dev->flush = input_ff_flush;
 	dev->event = input_ff_event;
@@ -351,7 +399,7 @@ void input_ff_destroy(struct input_dev *dev)
 		kfree(ff->private);
 		kfree(ff->effects);
 		kfree(ff);
-		dev->ff = NULL;
+		__unsafe { dev->ff = NULL; }
 	}
 }
 EXPORT_SYMBOL_GPL(input_ff_destroy);

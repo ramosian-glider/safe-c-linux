@@ -1193,9 +1193,9 @@ void wake_q_add_safe(struct wake_q_head *head, struct task_struct *task)
 
 void wake_up_q(struct wake_q_head *head)
 {
-	struct wake_q_node *node = head->first;
+	struct wake_q_node *__safec_nullable node = head->first;
 
-	while (node != WAKE_Q_TAIL) {
+	while (node && node != WAKE_Q_TAIL) {
 		struct task_struct *task;
 
 		task = container_of(node, struct task_struct, wake_q);
@@ -2655,6 +2655,37 @@ struct set_affinity_pending {
 	struct migration_arg	arg;
 };
 
+typedef struct set_affinity_pending *__safec_nullable __single sched_pending_ptr_t;
+
+static inline sched_pending_ptr_t sched_get_migration_pending(struct task_struct *p)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return (sched_pending_ptr_t)p->migration_pending;
+	}
+#else
+	return p->migration_pending;
+#endif
+}
+
+static inline void sched_set_migration_pending(struct task_struct *p,
+					       sched_pending_ptr_t pending)
+{
+	__unsafe {
+		p->migration_pending = pending;
+	}
+}
+
+static inline void sched_migration_stop_nowait(unsigned int cpu,
+					       cpu_stop_fn_t fn,
+					       struct migration_arg *arg,
+					       struct cpu_stop_work *work)
+{
+	__unsafe {
+		stop_one_cpu_nowait(cpu, fn, arg, work);
+	}
+}
+
 /*
  * Move (not current) task off this CPU, onto the destination CPU. We're doing
  * this because either it can't run here any more (set_cpus_allowed()
@@ -2684,7 +2715,15 @@ static struct rq *__migrate_task(struct rq *rq, struct rq_flags *rf,
  */
 static int migration_cpu_stop(void *data)
 {
+#ifdef __SAFE_C__
+	struct migration_arg *__single arg;
+
+	__unsafe {
+		arg = (struct migration_arg *__single)data;
+	}
+#else
 	struct migration_arg *arg = data;
+#endif
 	struct set_affinity_pending *pending = arg->pending;
 	struct task_struct *p = arg->task;
 	struct rq *rq = this_rq();
@@ -2716,7 +2755,7 @@ static int migration_cpu_stop(void *data)
 	 * If we were passed a pending, then ->stop_pending was set, thus
 	 * p->migration_pending must have remained stable.
 	 */
-	WARN_ON_ONCE(pending && pending != p->migration_pending);
+	WARN_ON_ONCE(pending && pending != sched_get_migration_pending(p));
 
 	/*
 	 * If task_rq(p) != rq, it cannot be migrated here, because we're
@@ -2779,8 +2818,8 @@ static int migration_cpu_stop(void *data)
 		preempt_disable();
 		rq_unlock(rq, &rf);
 		raw_spin_unlock_irqrestore(&p->pi_lock, rf.flags);
-		stop_one_cpu_nowait(task_cpu(p), migration_cpu_stop,
-				    &pending->arg, &pending->stop_work);
+		sched_migration_stop_nowait(task_cpu(p), migration_cpu_stop,
+					    &pending->arg, &pending->stop_work);
 		preempt_enable();
 		return 0;
 	}
@@ -2798,8 +2837,16 @@ out:
 
 int push_cpu_stop(void *arg)
 {
-	struct rq *lowest_rq = NULL, *rq = this_rq();
+	struct rq *lowest_rq = 0, *rq = this_rq();
+#ifdef __SAFE_C__
+	struct task_struct *__single p;
+
+	__unsafe {
+		p = (struct task_struct *__single)arg;
+	}
+#else
 	struct task_struct *p = arg;
+#endif
 
 	raw_spin_lock_irq(&p->pi_lock);
 	raw_spin_rq_lock(rq);
@@ -2847,6 +2894,8 @@ static inline void mm_update_cpus_allowed(struct mm_struct *mm, const cpumask_t 
  */
 void set_cpus_allowed_common(struct task_struct *p, struct affinity_context *ctx)
 {
+	struct mm_struct *mm;
+
 	if (ctx->flags & (SCA_MIGRATE_ENABLE | SCA_MIGRATE_DISABLE)) {
 		p->cpus_ptr = ctx->new_mask;
 		return;
@@ -2854,7 +2903,9 @@ void set_cpus_allowed_common(struct task_struct *p, struct affinity_context *ctx
 
 	cpumask_copy(&p->cpus_mask, ctx->new_mask);
 	p->nr_cpus_allowed = cpumask_weight(ctx->new_mask);
-	mm_update_cpus_allowed(p->mm, ctx->new_mask);
+	mm = p->mm;
+	if (mm)
+		mm_update_cpus_allowed(mm, ctx->new_mask);
 
 	/*
 	 * Swap in a new user_cpus_ptr if SCA_USER flag set
@@ -2894,7 +2945,9 @@ void set_cpus_allowed_force(struct task_struct *p, const struct cpumask *new_mas
 	 * to use kfree() here (when PREEMPT_RT=y), therefore punt to using
 	 * kfree_rcu().
 	 */
-	kfree_rcu((union cpumask_rcuhead *)ac.user_mask, rcu);
+	__unsafe {
+		kfree_rcu((union cpumask_rcuhead *)ac.user_mask, rcu);
+	}
 }
 
 int dup_user_cpus_ptr(struct task_struct *dst, struct task_struct *src,
@@ -2940,9 +2993,9 @@ int dup_user_cpus_ptr(struct task_struct *dst, struct task_struct *src,
 	return 0;
 }
 
-static inline struct cpumask *clear_user_cpus_ptr(struct task_struct *p)
+static inline struct cpumask *__safec_nullable clear_user_cpus_ptr(struct task_struct *p)
 {
-	struct cpumask *user_mask = NULL;
+	struct cpumask *__safec_nullable user_mask = NULL;
 
 	swap(p->user_cpus_ptr, user_mask);
 
@@ -3034,7 +3087,8 @@ static int affine_move_task(struct rq *rq, struct task_struct *p, struct rq_flag
 			    int dest_cpu, unsigned int flags)
 	__releases(__rq_lockp(rq), &p->pi_lock)
 {
-	struct set_affinity_pending my_pending = { }, *pending = NULL;
+	struct set_affinity_pending my_pending = { };
+	sched_pending_ptr_t pending = 0;
 	bool stop_pending, complete = false;
 
 	/*
@@ -3046,7 +3100,7 @@ static int affine_move_task(struct rq *rq, struct task_struct *p, struct rq_flag
 	 */
 	if (cpumask_test_cpu(task_cpu(p), &p->cpus_mask) ||
 	    (task_current_donor(rq, p) && !task_current(rq, p))) {
-		struct task_struct *push_task = NULL;
+		struct task_struct *push_task = 0;
 
 		if ((flags & SCA_MIGRATE_ENABLE) &&
 		    (p->migration_flags & MDF_PUSH) && !rq->push_busy) {
@@ -3058,7 +3112,7 @@ static int affine_move_task(struct rq *rq, struct task_struct *p, struct rq_flag
 		 * If there are pending waiters, but no pending stop_work,
 		 * then complete now.
 		 */
-		pending = p->migration_pending;
+		pending = sched_get_migration_pending(p);
 		if (pending && !pending->stop_pending) {
 			p->migration_pending = NULL;
 			complete = true;
@@ -3067,12 +3121,11 @@ static int affine_move_task(struct rq *rq, struct task_struct *p, struct rq_flag
 		preempt_disable();
 		task_rq_unlock(rq, p, rf);
 		if (push_task) {
-			stop_one_cpu_nowait(rq->cpu, push_cpu_stop,
-					    p, &rq->push_work);
+			sched_push_cpu_stop_nowait(rq->cpu, p, &rq->push_work);
 		}
 		preempt_enable();
 
-		if (complete)
+		if (complete && pending)
 			complete_all(&pending->done);
 
 		return 0;
@@ -3090,22 +3143,24 @@ static int affine_move_task(struct rq *rq, struct task_struct *p, struct rq_flag
 				.pending = &my_pending,
 			};
 
-			p->migration_pending = &my_pending;
+			sched_set_migration_pending(p, &my_pending);
 		} else {
-			pending = p->migration_pending;
-			refcount_inc(&pending->refs);
-			/*
-			 * Affinity has changed, but we've already installed a
-			 * pending. migration_cpu_stop() *must* see this, else
-			 * we risk a completion of the pending despite having a
-			 * task on a disallowed CPU.
-			 *
-			 * Serialized by p->pi_lock, so this is safe.
-			 */
-			pending->arg.dest_cpu = dest_cpu;
+			pending = sched_get_migration_pending(p);
+			if (pending) {
+				refcount_inc(&pending->refs);
+				/*
+				 * Affinity has changed, but we've already installed a
+				 * pending. migration_cpu_stop() *must* see this, else
+				 * we risk a completion of the pending despite having a
+				 * task on a disallowed CPU.
+				 *
+				 * Serialized by p->pi_lock, so this is safe.
+				 */
+				pending->arg.dest_cpu = dest_cpu;
+			}
 		}
 	}
-	pending = p->migration_pending;
+	pending = sched_get_migration_pending(p);
 	/*
 	 * - !MIGRATE_ENABLE:
 	 *   we'll have installed a pending if there wasn't one already.
@@ -3118,7 +3173,8 @@ static int affine_move_task(struct rq *rq, struct task_struct *p, struct rq_flag
 	 *
 	 * Either way, we really should have a @pending here.
 	 */
-	if (WARN_ON_ONCE(!pending)) {
+	if (!pending) {
+		WARN_ON_ONCE(1);
 		task_rq_unlock(rq, p, rf);
 		return -EINVAL;
 	}
@@ -3139,8 +3195,8 @@ static int affine_move_task(struct rq *rq, struct task_struct *p, struct rq_flag
 		preempt_disable();
 		task_rq_unlock(rq, p, rf);
 		if (!stop_pending) {
-			stop_one_cpu_nowait(cpu_of(rq), migration_cpu_stop,
-					    &pending->arg, &pending->stop_work);
+			sched_migration_stop_nowait(cpu_of(rq), migration_cpu_stop,
+						    &pending->arg, &pending->stop_work);
 		}
 		preempt_enable();
 
@@ -3159,7 +3215,7 @@ static int affine_move_task(struct rq *rq, struct task_struct *p, struct rq_flag
 		}
 		task_rq_unlock(rq, p, rf);
 
-		if (complete)
+		if (complete && pending)
 			complete_all(&pending->done);
 	}
 
@@ -3376,8 +3432,23 @@ void force_compatible_cpus_allowed_ptr(struct task_struct *p)
 
 out_set_mask:
 	if (printk_ratelimit()) {
+		char comm[TASK_COMM_LEN];
+#ifdef __SAFE_C__
+		const char *__null_terminated comm_str;
+
+		memcpy(comm, p->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+		__unsafe {
+			comm_str = __unsafe_forge_null_terminated(const char *, comm);
+		}
+#else
+		const char *comm_str = comm;
+
+		memcpy(comm, p->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+#endif
 		printk_deferred("Overriding affinity for process %d (%s) to CPUs %*pbl\n",
-				task_pid_nr(p), p->comm,
+				task_pid_nr(p), comm_str,
 				cpumask_pr_args(override_mask));
 	}
 
@@ -3680,8 +3751,23 @@ out:
 		 * leave kernel.
 		 */
 		if (p->mm && printk_ratelimit()) {
+			char comm[TASK_COMM_LEN];
+#ifdef __SAFE_C__
+			const char *__null_terminated comm_str;
+
+			memcpy(comm, p->comm, sizeof(comm));
+			comm[sizeof(comm) - 1] = '\0';
+			__unsafe {
+				comm_str = __unsafe_forge_null_terminated(const char *, comm);
+			}
+#else
+			const char *comm_str = comm;
+
+			memcpy(comm, p->comm, sizeof(comm));
+			comm[sizeof(comm) - 1] = '\0';
+#endif
 			printk_deferred("process %d (%s) no longer affine to cpu%d\n",
-					task_pid_nr(p), p->comm, cpu);
+					task_pid_nr(p), comm_str, cpu);
 		}
 	}
 
@@ -3719,11 +3805,12 @@ int select_task_rq(struct task_struct *p, int cpu, int *wake_flags)
 	return cpu;
 }
 
-void sched_set_stop_task(int cpu, struct task_struct *stop)
+void sched_set_stop_task(int cpu, struct task_struct *__safec_nullable stop)
 {
+	__unsafe
 	static struct lock_class_key stop_pi_lock;
 	struct sched_param param = { .sched_priority = MAX_RT_PRIO - 1 };
-	struct task_struct *old_stop = cpu_rq(cpu)->stop;
+	struct task_struct *__safec_nullable old_stop = cpu_rq(cpu)->stop;
 
 	if (stop) {
 		/*
@@ -3933,14 +4020,19 @@ ttwu_do_activate(struct rq *rq, struct task_struct *p, int wake_flags,
 
 	ttwu_do_wakeup(p);
 
-	if (p->sched_class->task_woken) {
-		/*
-		 * Our task @p is fully woken up and running; so it's safe to
-		 * drop the rq->lock, hereafter rq is only used for statistics.
-		 */
-		rq_unpin_lock(rq, rf);
-		p->sched_class->task_woken(rq, p);
-		rq_repin_lock(rq, rf);
+	{
+		void (*__safec_nullable task_woken)(struct rq *, struct task_struct *) =
+			p->sched_class->task_woken;
+
+		if (task_woken) {
+			/*
+			 * Our task @p is fully woken up and running; so it's safe to
+			 * drop the rq->lock, hereafter rq is only used for statistics.
+			 */
+			rq_unpin_lock(rq, rf);
+			task_woken(rq, p);
+			rq_repin_lock(rq, rf);
+		}
 	}
 }
 
@@ -3997,7 +4089,15 @@ static int ttwu_runnable(struct task_struct *p, int wake_flags)
 
 void sched_ttwu_pending(void *arg)
 {
+#ifdef __SAFE_C__
+	struct llist_node *__safec_nullable __single llist;
+
+	__unsafe {
+		llist = (struct llist_node *__safec_nullable __single)arg;
+	}
+#else
 	struct llist_node *llist = arg;
+#endif
 	struct rq *rq = this_rq();
 	struct task_struct *p, *t;
 	struct rq_flags rf;
@@ -5068,14 +5168,19 @@ void wake_up_new_task(struct task_struct *p)
 	activate_task(rq, p, en_flags);
 	trace_sched_wakeup_new(p);
 	wakeup_preempt(rq, p, wake_flags);
-	if (p->sched_class->task_woken) {
-		/*
-		 * Nothing relies on rq->lock after this, so it's fine to
-		 * drop it.
-		 */
-		rq_unpin_lock(rq, &rf);
-		p->sched_class->task_woken(rq, p);
-		rq_repin_lock(rq, &rf);
+	{
+		void (*__safec_nullable task_woken)(struct rq *, struct task_struct *) =
+			p->sched_class->task_woken;
+
+		if (task_woken) {
+			/*
+			 * Nothing relies on rq->lock after this, so it's fine to
+			 * drop it.
+			 */
+			rq_unpin_lock(rq, &rf);
+			task_woken(rq, p);
+			rq_repin_lock(rq, &rf);
+		}
 	}
 	task_rq_unlock(rq, p, &rf);
 }
@@ -5258,7 +5363,7 @@ struct balance_callback balance_push_callback = {
 	.func = balance_push,
 };
 
-static inline struct balance_callback *
+static inline struct balance_callback *__safec_nullable
 __splice_balance_callbacks(struct rq *rq, bool split)
 {
 	struct balance_callback *head = rq->balance_callback;
@@ -5283,7 +5388,7 @@ __splice_balance_callbacks(struct rq *rq, bool split)
 	return head;
 }
 
-struct balance_callback *splice_balance_callbacks(struct rq *rq)
+struct balance_callback *__safec_nullable splice_balance_callbacks(struct rq *rq)
 {
 	return __splice_balance_callbacks(rq, true);
 }
@@ -5438,10 +5543,27 @@ static struct rq *finish_task_switch(struct task_struct *prev)
 	 *
 	 * Also, see FORK_PREEMPT_COUNT.
 	 */
-	if (WARN_ONCE(preempt_count() != 2*PREEMPT_DISABLE_OFFSET,
-		      "corrupted preempt_count: %s/%d/0x%x\n",
-		      current->comm, current->pid, preempt_count()))
-		preempt_count_set(FORK_PREEMPT_COUNT);
+	{
+		char comm[TASK_COMM_LEN];
+#ifdef __SAFE_C__
+		const char *__null_terminated comm_str;
+
+		memcpy(comm, current->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+		__unsafe {
+			comm_str = __unsafe_forge_null_terminated(const char *, comm);
+		}
+#else
+		const char *comm_str = comm;
+
+		memcpy(comm, current->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+#endif
+		if (WARN_ONCE(preempt_count() != 2*PREEMPT_DISABLE_OFFSET,
+			      "corrupted preempt_count: %s/%d/0x%x\n",
+			      comm_str, current->pid, preempt_count()))
+			preempt_count_set(FORK_PREEMPT_COUNT);
+	}
 
 	rq->prev_mm = NULL;
 
@@ -5557,6 +5679,9 @@ context_switch(struct rq *rq, struct task_struct *prev,
 	       struct task_struct *next, struct rq_flags *rf)
 	__releases(__rq_lockp(rq))
 {
+	struct mm_struct *prev_active_mm;
+	struct mm_struct *next_mm;
+
 	prepare_task_switch(rq, prev, next);
 
 	/*
@@ -5566,6 +5691,9 @@ context_switch(struct rq *rq, struct task_struct *prev,
 	 */
 	arch_start_context_switch(prev);
 
+	prev_active_mm = __safec_require_mm(prev->active_mm);
+	next_mm = next->mm;
+
 	/*
 	 * kernel -> kernel   lazy + transfer active
 	 *   user -> kernel   lazy + mmgrab_lazy_tlb() active
@@ -5573,16 +5701,16 @@ context_switch(struct rq *rq, struct task_struct *prev,
 	 * kernel ->   user   switch + mmdrop_lazy_tlb() active
 	 *   user ->   user   switch
 	 */
-	if (!next->mm) {				// to kernel
-		enter_lazy_tlb(prev->active_mm, next);
+	if (!next_mm) {					// to kernel
+		enter_lazy_tlb(prev_active_mm, next);
 
-		next->active_mm = prev->active_mm;
+		next->active_mm = prev_active_mm;
 		if (prev->mm)				// from user
-			mmgrab_lazy_tlb(prev->active_mm);
+			mmgrab_lazy_tlb(prev_active_mm);
 		else
 			prev->active_mm = NULL;
 	} else {					// to user
-		membarrier_switch_mm(rq, prev->active_mm, next->mm);
+		membarrier_switch_mm(rq, prev_active_mm, next_mm);
 		/*
 		 * sys_membarrier() requires an smp_mb() between setting
 		 * rq->curr / membarrier_switch_mm() and returning to userspace.
@@ -5591,12 +5719,12 @@ context_switch(struct rq *rq, struct task_struct *prev,
 		 * case 'prev->active_mm == next->mm' through
 		 * finish_task_switch()'s mmdrop().
 		 */
-		switch_mm_irqs_off(prev->active_mm, next->mm, next);
-		lru_gen_use_mm(next->mm);
+		switch_mm_irqs_off(prev_active_mm, next_mm, next);
+		lru_gen_use_mm(next_mm);
 
 		if (!prev->mm) {			// from kernel
 			/* will mmdrop_lazy_tlb() in finish_task_switch(). */
-			rq->prev_mm = prev->active_mm;
+			rq->prev_mm = prev_active_mm;
 			prev->active_mm = NULL;
 		}
 	}
@@ -5738,7 +5866,9 @@ void sched_exec(void)
 
 		arg = (struct migration_arg){ p, dest_cpu };
 	}
-	stop_one_cpu(task_cpu(p), migration_cpu_stop, &arg);
+	__unsafe {
+		stop_one_cpu(task_cpu(p), migration_cpu_stop, &arg);
+	}
 }
 
 DEFINE_PER_CPU(struct kernel_stat, kstat);
@@ -5761,6 +5891,8 @@ static inline void prefetch_curr_exec_start(struct task_struct *p)
 {
 	struct sched_entity *curr = task_rq(p)->cfs.curr;
 
+	if (!curr)
+		return;
 	prefetch(curr);
 	prefetch(&curr->exec_start);
 }
@@ -5813,6 +5945,7 @@ static u64 cpu_resched_latency(struct rq *rq)
 {
 	int latency_warn_ms = READ_ONCE(sysctl_resched_latency_warn_ms);
 	u64 resched_latency, now = rq_clock(rq);
+	__unsafe
 	static bool warned_once;
 
 	if (sysctl_resched_latency_warn_once && warned_once)
@@ -5843,8 +5976,16 @@ static u64 cpu_resched_latency(struct rq *rq)
 static int __init setup_resched_latency_warn_ms(char *str)
 {
 	long val;
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
 
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+	if ((kstrtol(s, 0, &val))) {
+#else
 	if ((kstrtol(str, 0, &val))) {
+#endif
 		pr_warn("Unable to set resched_latency_warn_ms\n");
 		return 1;
 	}
@@ -5866,7 +6007,7 @@ void sched_tick(void)
 	struct task_struct *curr, *donor;
 	struct rq_flags rf;
 	unsigned long hw_pressure;
-	u64 resched_latency;
+	u64 resched_latency = 0;
 
 	if (!cpu_preferred(cpu))
 		sched_push_current_non_preferred_cpu(rq);
@@ -5880,7 +6021,7 @@ void sched_tick(void)
 	curr = rq->curr;
 	donor = rq->donor;
 
-	psi_account_irqtime(rq, curr, NULL);
+	psi_account_irqtime(rq, curr, 0);
 
 	update_rq_clock(rq);
 	hw_pressure = arch_scale_hw_pressure(cpu_of(rq));
@@ -6000,7 +6141,7 @@ static void sched_tick_remote(struct work_struct *work)
 	os = atomic_fetch_add_unless(&twork->state, -1, TICK_SCHED_REMOTE_RUNNING);
 	WARN_ON_ONCE(os == TICK_SCHED_REMOTE_OFFLINE);
 	if (os == TICK_SCHED_REMOTE_RUNNING)
-		queue_delayed_work(system_dfl_wq, dwork, HZ);
+		queue_delayed_work(__safec_wq_nonnull(system_dfl_wq), dwork, HZ);
 }
 
 static void sched_tick_start(int cpu)
@@ -6019,7 +6160,7 @@ static void sched_tick_start(int cpu)
 	if (os == TICK_SCHED_REMOTE_OFFLINE) {
 		twork->cpu = cpu;
 		INIT_DELAYED_WORK(&twork->work, sched_tick_remote);
-		queue_delayed_work(system_dfl_wq, &twork->work, HZ);
+		queue_delayed_work(__safec_wq_nonnull(system_dfl_wq), &twork->work, HZ);
 	}
 }
 
@@ -6158,8 +6299,25 @@ static noinline void __schedule_bug(struct task_struct *prev)
 	if (oops_in_progress)
 		return;
 
-	printk(KERN_ERR "BUG: scheduling while atomic: %s/%d/0x%08x\n",
-		prev->comm, prev->pid, preempt_count());
+	{
+		char comm[TASK_COMM_LEN];
+#ifdef __SAFE_C__
+		const char *__null_terminated comm_str;
+
+		memcpy(comm, prev->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+		__unsafe {
+			comm_str = __unsafe_forge_null_terminated(const char *, comm);
+		}
+#else
+		const char *comm_str = comm;
+
+		memcpy(comm, prev->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+#endif
+		printk(KERN_ERR "BUG: scheduling while atomic: %s/%d/0x%08x\n",
+			comm_str, prev->pid, preempt_count());
+	}
 
 	debug_show_held_locks(prev);
 	print_modules();
@@ -6204,7 +6362,10 @@ static inline void schedule_debug(struct task_struct *prev, bool preempt)
 	rcu_sleep_check();
 	WARN_ON_ONCE(ct_state() == CT_STATE_USER);
 
-	profile_hit(SCHED_PROFILING, __builtin_return_address(0));
+	__unsafe {
+		profile_hit(SCHED_PROFILING,
+			    __unsafe_forge_single(void *, __builtin_return_address(0)));
+	}
 
 	schedstat_inc(this_rq()->sched_count);
 }
@@ -6259,6 +6420,8 @@ __pick_next_task(struct rq *rq, struct rq_flags *rf)
 		/* Assume the next prioritized class is idle_sched_class */
 		if (!p)
 			p = pick_task_idle(rq, rf);
+		if (unlikely(!p))
+			goto restart;
 
 		put_prev_set_next_task(rq, rq->donor, p);
 		return p;
@@ -7352,7 +7515,7 @@ pick_again:
 		struct task_struct *prev_donor = rq->donor;
 
 		rq_set_donor(rq, next);
-		next->blocked_donor = NULL;
+		next->blocked_donor = 0;
 		if (unlikely(next->is_blocked)) {
 			next = find_proxy_task(rq, next, &rf);
 			if (!next) {
@@ -7462,6 +7625,7 @@ void __noreturn do_task_dead(void)
 
 static inline void sched_submit_work(struct task_struct *tsk)
 {
+	__unsafe
 	static DEFINE_WAIT_OVERRIDE_MAP(sched_map, LD_WAIT_CONFIG);
 	unsigned int task_flags;
 
@@ -7726,7 +7890,20 @@ int default_wake_function(wait_queue_entry_t *curr, unsigned mode, int wake_flag
 			  void *key)
 {
 	WARN_ON_ONCE(wake_flags & ~(WF_SYNC|WF_CURRENT_CPU));
+#ifdef __SAFE_C__
+	{
+		struct task_struct *__single p;
+
+		__unsafe {
+			p = (struct task_struct *__single)curr->private;
+		}
+		if (!p)
+			return 0;
+		return try_to_wake_up(p, mode, wake_flags);
+	}
+#else
 	return try_to_wake_up(curr->private, mode, wake_flags);
+#endif
 }
 EXPORT_SYMBOL(default_wake_function);
 
@@ -8126,30 +8303,31 @@ const char *preempt_model_str(void)
 	bool brace = IS_ENABLED(CONFIG_PREEMPT_RT) &&
 		(IS_ENABLED(CONFIG_PREEMPT_DYNAMIC) ||
 		 IS_ENABLED(CONFIG_PREEMPT_LAZY));
+	__unsafe
 	static char buf[128];
 
 	if (IS_ENABLED(CONFIG_PREEMPT_BUILD)) {
 		struct seq_buf s;
+		const char *__null_terminated pfx = brace ? "_{" : "_";
+		const char *__null_terminated comma = brace ? "," : "";
+		const char *__null_terminated rbrace = brace ? "}" : "";
+		const char *__null_terminated dyn_mode =
+			preempt_dynamic_mode >= 0 ?
+			preempt_modes[preempt_dynamic_mode] : "undef";
 
 		seq_buf_init(&s, buf, sizeof(buf));
 		seq_buf_puts(&s, "PREEMPT");
 
 		if (IS_ENABLED(CONFIG_PREEMPT_RT))
-			seq_buf_printf(&s, "%sRT%s",
-				       brace ? "_{" : "_",
-				       brace ? "," : "");
+			seq_buf_printf(&s, "%sRT%s", pfx, comma);
 
 		if (IS_ENABLED(CONFIG_PREEMPT_DYNAMIC)) {
-			seq_buf_printf(&s, "(%s)%s",
-				       preempt_dynamic_mode >= 0 ?
-				       preempt_modes[preempt_dynamic_mode] : "undef",
-				       brace ? "}" : "");
+			seq_buf_printf(&s, "(%s)%s", dyn_mode, rbrace);
 			return seq_buf_str(&s);
 		}
 
 		if (IS_ENABLED(CONFIG_PREEMPT_LAZY)) {
-			seq_buf_printf(&s, "LAZY%s",
-				       brace ? "}" : "");
+			seq_buf_printf(&s, "LAZY%s", rbrace);
 			return seq_buf_str(&s);
 		}
 
@@ -8432,7 +8610,7 @@ void sched_setnuma(struct task_struct *p, int nid)
  */
 static void sched_force_init_mm(void)
 {
-	struct mm_struct *mm = current->active_mm;
+	struct mm_struct *mm = __safec_require_mm(current->active_mm);
 
 	if (mm != &init_mm) {
 		mmgrab_lazy_tlb(&init_mm);
@@ -8598,7 +8776,8 @@ void set_rq_online(struct rq *rq)
 	if (!rq->online) {
 		const struct sched_class *class;
 
-		cpumask_set_cpu(rq->cpu, rq->rd->online);
+		if (rq->rd)
+			cpumask_set_cpu(rq->cpu, rq->rd->online);
 		rq->online = 1;
 
 		for_each_class(class) {
@@ -8619,7 +8798,8 @@ void set_rq_offline(struct rq *rq)
 				class->rq_offline(rq);
 		}
 
-		cpumask_clear_cpu(rq->cpu, rq->rd->online);
+		if (rq->rd)
+			cpumask_clear_cpu(rq->cpu, rq->rd->online);
 		rq->online = 0;
 	}
 }
@@ -11021,7 +11201,7 @@ static void mm_cid_fixup_task_to_cpu(struct task_struct *t, struct mm_struct *mm
 
 static void mm_cid_fixup_tasks_to_cpus(void)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	struct task_struct *t;
 
 	lockdep_assert_held(&mm->mm_cid.mutex);
@@ -11092,20 +11272,22 @@ static void sched_mm_cid_fork(struct task_struct *t)
 
 static bool sched_mm_cid_remove_user(struct task_struct *t)
 {
-	lockdep_assert_held(&t->mm->mm_cid.lock);
+	struct mm_struct *mm = __safec_require_mm(t->mm);
+
+	lockdep_assert_held(&mm->mm_cid.lock);
 
 	t->mm_cid.active = 0;
 	/* Clear the transition bit */
 	t->mm_cid.cid = cid_from_transit_cid(t->mm_cid.cid);
 	mm_unset_cid_on_task(t);
 	hlist_del_init(&t->mm_cid.node);
-	t->mm->mm_cid.users--;
-	return mm_update_max_cids(t->mm);
+	mm->mm_cid.users--;
+	return mm_update_max_cids(mm);
 }
 
 static bool __sched_mm_cid_exit(struct task_struct *t)
 {
-	struct mm_struct *mm = t->mm;
+	struct mm_struct *mm = __safec_require_mm(t->mm);
 
 	if (!sched_mm_cid_remove_user(t))
 		return false;

@@ -67,13 +67,25 @@ struct pi_desc {
  *		read, xchg, read, xchg, read, xchg, read, xchg
  */
 static __always_inline bool pi_harvest_pir(unsigned long *pir,
-					   unsigned long *pir_vals)
+					   unsigned long *__safec_counted_by(NR_PIR_WORDS) pir_vals)
 {
+#ifdef __SAFE_C__
+	unsigned long *__bidi_indexable pir_arr;
+#else
+	unsigned long *pir_arr = pir;
+#endif
 	unsigned long pending = 0;
 	int i;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		pir_arr = __unsafe_forge_bidi_indexable(unsigned long *, pir,
+							NR_PIR_WORDS * sizeof(*pir));
+	}
+#endif
+
 	for (i = 0; i < NR_PIR_WORDS; i++) {
-		pir_vals[i] = READ_ONCE(pir[i]);
+		pir_vals[i] = READ_ONCE(pir_arr[i]);
 		pending |= pir_vals[i];
 	}
 
@@ -84,7 +96,7 @@ static __always_inline bool pi_harvest_pir(unsigned long *pir,
 		if (!pir_vals[i])
 			continue;
 
-		pir_vals[i] = arch_xchg(&pir[i], 0);
+		pir_vals[i] = arch_xchg(&pir_arr[i], 0);
 	}
 
 	return true;

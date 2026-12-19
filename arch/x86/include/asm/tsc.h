@@ -23,9 +23,18 @@ static __always_inline u64 rdtsc(void)
 {
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
+#ifdef __SAFE_C__
+	u64 __ret;
+	__unsafe {
+		asm volatile("rdtsc" : EAX_EDX_RET(val, low, high));
+		__ret = EAX_EDX_VAL(val, low, high);
+	}
+	return __ret;
+#else
 	asm volatile("rdtsc" : EAX_EDX_RET(val, low, high));
 
 	return EAX_EDX_VAL(val, low, high);
+#endif
 }
 
 /**
@@ -54,6 +63,19 @@ static __always_inline u64 rdtsc_ordered(void)
 	 * Thus, use the preferred barrier on the respective CPU, aiming for
 	 * RDTSCP as the default.
 	 */
+#ifdef __SAFE_C__
+	u64 __ret;
+	__unsafe {
+		asm volatile(ALTERNATIVE_2("rdtsc",
+					   "lfence; rdtsc", X86_FEATURE_LFENCE_RDTSC,
+					   "rdtscp", X86_FEATURE_RDTSCP)
+				: EAX_EDX_RET(val, low, high)
+				/* RDTSCP clobbers ECX with MSR_TSC_AUX. */
+				:: "ecx");
+		__ret = EAX_EDX_VAL(val, low, high);
+	}
+	return __ret;
+#else
 	asm volatile(ALTERNATIVE_2("rdtsc",
 				   "lfence; rdtsc", X86_FEATURE_LFENCE_RDTSC,
 				   "rdtscp", X86_FEATURE_RDTSCP)
@@ -62,6 +84,7 @@ static __always_inline u64 rdtsc_ordered(void)
 			:: "ecx");
 
 	return EAX_EDX_VAL(val, low, high);
+#endif
 }
 
 /*
@@ -84,10 +107,18 @@ static inline cycles_t get_cycles(void)
 
 extern void tsc_early_init(void);
 extern void tsc_init(void);
+#ifdef __SAFE_C__
+extern void mark_tsc_unstable(const char *reason);
+#else
 extern void mark_tsc_unstable(char *reason);
+#endif
 extern int unsynchronized_tsc(void);
 extern int check_tsc_unstable(void);
+#ifdef __SAFE_C__
+extern void mark_tsc_async_resets(const char *reason);
+#else
 extern void mark_tsc_async_resets(char *reason);
+#endif
 extern unsigned long native_calibrate_cpu_early(void);
 extern unsigned long native_calibrate_tsc(void);
 extern unsigned long long native_sched_clock_from_tsc(u64 tsc);
@@ -103,7 +134,7 @@ extern bool tsc_store_and_check_tsc_adjust(bool bootcpu);
 extern void tsc_verify_tsc_adjust(bool resume);
 extern void check_tsc_sync_target(void);
 
-extern int notsc_setup(char *);
+extern int notsc_setup(char *__safec_nullable);
 extern void tsc_save_sched_clock_state(void);
 extern void tsc_restore_sched_clock_state(void);
 

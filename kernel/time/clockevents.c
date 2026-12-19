@@ -354,7 +354,7 @@ int clockevents_program_event(struct clock_event_device *dev, ktime_t expires, b
 		  clockevent_get_state(dev));
 
 	/* ktime_t based reprogramming for the broadcast hrtimer device */
-	if (unlikely(dev->features & CLOCK_EVT_FEAT_HRTIMER))
+	if (unlikely(dev->features & CLOCK_EVT_FEAT_HRTIMER) && dev->set_next_ktime)
 		return dev->set_next_ktime(expires, dev);
 
 	if (likely(clockevent_set_next_coupled(dev, expires)))
@@ -410,12 +410,30 @@ static void clockevents_notify_released(void)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void *__safec_ce_unbind_to_arg(struct ce_unbind *cu)
+{
+	return cu;
+}
+__unsafe static __always_inline struct ce_unbind *__safec_arg_to_ce_unbind(void *arg)
+{
+	return arg;
+}
+#else
+#define __safec_ce_unbind_to_arg(cu) ((void *)(cu))
+#define __safec_arg_to_ce_unbind(arg) ((struct ce_unbind *)(arg))
+#endif
+
 /*
  * Try to install a replacement clock event device
  */
 static int clockevents_replace(struct clock_event_device *ced)
 {
+#ifdef __SAFE_C__
+	struct clock_event_device *dev, *__safec_nullable newdev = 0;
+#else
 	struct clock_event_device *dev, *newdev = NULL;
+#endif
 
 	list_for_each_entry(dev, &clockevent_devices, list) {
 		if (dev == ced || !clockevent_state_detached(dev))
@@ -424,10 +442,10 @@ static int clockevents_replace(struct clock_event_device *ced)
 		if (!tick_check_replacement(newdev, dev))
 			continue;
 
-		if (!try_module_get(dev->owner))
+		if (dev->owner && !try_module_get(dev->owner))
 			continue;
 
-		if (newdev)
+		if (newdev && newdev->owner)
 			module_put(newdev->owner);
 		newdev = dev;
 	}
@@ -457,7 +475,11 @@ static int __clockevents_try_unbind(struct clock_event_device *ced, int cpu)
  */
 static void __clockevents_unbind(void *arg)
 {
+#ifdef __SAFE_C__
+	struct ce_unbind *__single cu = __safec_arg_to_ce_unbind(arg);
+#else
 	struct ce_unbind *cu = arg;
+#endif
 	int res;
 
 	raw_spin_lock(&clockevents_lock);
@@ -476,7 +498,8 @@ static int clockevents_unbind(struct clock_event_device *ced, int cpu)
 {
 	struct ce_unbind cu = { .ce = ced, .res = -ENODEV };
 
-	smp_call_function_single(cpu, __clockevents_unbind, &cu, 1);
+	smp_call_function_single(cpu, __clockevents_unbind,
+				 __safec_ce_unbind_to_arg(&cu), 1);
 	return cu.res;
 }
 
@@ -615,8 +638,8 @@ void clockevents_handle_noop(struct clock_event_device *dev)
 {
 }
 
-void __clockevents_exchange_device(struct clock_event_device *old,
-				   struct clock_event_device *new)
+void __clockevents_exchange_device(struct clock_event_device *__safec_nullable old,
+				   struct clock_event_device *__safec_nullable new)
 {
 	/*
 	 * Caller releases a clock event device. We queue it into the
@@ -641,11 +664,11 @@ void __clockevents_exchange_device(struct clock_event_device *old,
  * Called from various tick functions with clockevents_lock held and
  * interrupts disabled.
  */
-void clockevents_exchange_device(struct clock_event_device *old,
-				 struct clock_event_device *new)
+void clockevents_exchange_device(struct clock_event_device *__safec_nullable old,
+				 struct clock_event_device *__safec_nullable new)
 {
 	__clockevents_exchange_device(old, new);
-	if (old)
+	if (old && old->owner)
 		module_put(old->owner);
 }
 
@@ -747,7 +770,11 @@ static ssize_t unbind_device_store(struct device *dev,
 {
 	char name[CS_NAME_LEN];
 	ssize_t ret = sysfs_get_uname(buf, name, count);
+#ifdef __SAFE_C__
+	struct clock_event_device *__safec_nullable ce = 0, *iter;
+#else
 	struct clock_event_device *ce = NULL, *iter;
+#endif
 
 	if (ret < 0)
 		return ret;
@@ -766,7 +793,7 @@ static ssize_t unbind_device_store(struct device *dev,
 	/*
 	 * We hold clockevents_mutex, so ce can't go away
 	 */
-	if (ret == -EAGAIN)
+	if (ret == -EAGAIN && ce)
 		ret = clockevents_unbind(ce, dev->id);
 	mutex_unlock(&clockevents_mutex);
 	return ret ? ret : count;
@@ -825,7 +852,15 @@ static int __init tick_init_sysfs(void)
 
 static int __init clockevents_init_sysfs(void)
 {
+#ifdef __SAFE_C__
+	int err;
+
+	__unsafe {
+		err = subsys_system_register(&clockevents_subsys, NULL);
+	}
+#else
 	int err = subsys_system_register(&clockevents_subsys, NULL);
+#endif
 
 	if (!err)
 		err = tick_init_sysfs();

@@ -94,13 +94,35 @@ static bool match_id(struct pci_dev *pdev, unsigned short vendor, unsigned short
 	return id && id->vendor;
 }
 
+static inline int probe_rom_u8(unsigned long addr, u8 *val)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		const u8 *__bidi_indexable p =
+			__unsafe_forge_bidi_indexable(const u8 *, addr, sizeof(*p));
+
+		return get_kernel_nofault(*val, p);
+	}
+#else
+	return get_kernel_nofault(*val, (const u8 *)addr);
+#endif
+}
+
+static inline int probe_rom_u16(unsigned long addr, u16 *val)
+{
+	__unsafe {
+		return copy_from_kernel_nofault(val, __unsafe_forge_single(const void *, addr),
+						sizeof(*val));
+	}
+}
+
 static bool probe_list(struct pci_dev *pdev, unsigned short vendor,
-		       const void *rom_list)
+		       unsigned long rom_list)
 {
 	unsigned short device;
 
 	do {
-		if (get_kernel_nofault(device, rom_list) != 0)
+		if (probe_rom_u16(rom_list, &device) != 0)
 			device = 0;
 
 		if (device && match_id(pdev, vendor, device))
@@ -112,27 +134,27 @@ static bool probe_list(struct pci_dev *pdev, unsigned short vendor,
 	return !!device;
 }
 
-static struct resource *find_oprom(struct pci_dev *pdev)
+static struct resource *__safec_nullable find_oprom(struct pci_dev *pdev)
 {
-	struct resource *oprom = NULL;
+	struct resource *__safec_nullable oprom = NULL;
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(adapter_rom_resources); i++) {
 		struct resource *res = &adapter_rom_resources[i];
 		unsigned short offset, vendor, device, list, rev;
-		const void *rom;
+		unsigned long rom;
 
 		if (res->end == 0)
 			break;
 
-		rom = isa_bus_to_virt(res->start);
-		if (get_kernel_nofault(offset, rom + 0x18) != 0)
+		rom = (unsigned long)isa_bus_to_virt(res->start);
+		if (probe_rom_u16(rom + 0x18, &offset) != 0)
 			continue;
 
-		if (get_kernel_nofault(vendor, rom + offset + 0x4) != 0)
+		if (probe_rom_u16(rom + offset + 0x4, &vendor) != 0)
 			continue;
 
-		if (get_kernel_nofault(device, rom + offset + 0x6) != 0)
+		if (probe_rom_u16(rom + offset + 0x6, &device) != 0)
 			continue;
 
 		if (match_id(pdev, vendor, device)) {
@@ -140,8 +162,8 @@ static struct resource *find_oprom(struct pci_dev *pdev)
 			break;
 		}
 
-		if (get_kernel_nofault(list, rom + offset + 0x8) == 0 &&
-		    get_kernel_nofault(rev, rom + offset + 0xc) == 0 &&
+		if (probe_rom_u16(rom + offset + 0x8, &list) == 0 &&
+		    probe_rom_u16(rom + offset + 0xc, &rev) == 0 &&
 		    rev >= 3 && list &&
 		    probe_list(pdev, vendor, rom + offset + list)) {
 			oprom = res;
@@ -152,9 +174,9 @@ static struct resource *find_oprom(struct pci_dev *pdev)
 	return oprom;
 }
 
-void __iomem *pci_map_biosrom(struct pci_dev *pdev)
+void __iomem *__safec_nullable pci_map_biosrom(struct pci_dev *pdev)
 {
-	struct resource *oprom = find_oprom(pdev);
+	struct resource *__safec_nullable oprom = find_oprom(pdev);
 
 	if (!oprom)
 		return NULL;
@@ -171,7 +193,7 @@ EXPORT_SYMBOL(pci_unmap_biosrom);
 
 size_t pci_biosrom_size(struct pci_dev *pdev)
 {
-	struct resource *oprom = find_oprom(pdev);
+	struct resource *__safec_nullable oprom = find_oprom(pdev);
 
 	return oprom ? resource_size(oprom) : 0;
 }
@@ -179,19 +201,18 @@ EXPORT_SYMBOL(pci_biosrom_size);
 
 #define ROMSIGNATURE 0xaa55
 
-static int __init romsignature(const unsigned char *rom)
+static int __init romsignature(unsigned long rom)
 {
-	const unsigned short * const ptr = (const unsigned short *)rom;
 	unsigned short sig;
 
-	return get_kernel_nofault(sig, ptr) == 0 && sig == ROMSIGNATURE;
+	return probe_rom_u16(rom, &sig) == 0 && sig == ROMSIGNATURE;
 }
 
-static int __init romchecksum(const unsigned char *rom, unsigned long length)
+static int __init romchecksum(unsigned long rom, unsigned long length)
 {
 	unsigned char sum, c;
 
-	for (sum = 0; length && get_kernel_nofault(c, rom++) == 0; length--)
+	for (sum = 0; length && probe_rom_u8(rom++, &c) == 0; length--)
 		sum += c;
 	return !length && !sum;
 }
@@ -199,20 +220,20 @@ static int __init romchecksum(const unsigned char *rom, unsigned long length)
 void __init probe_roms(void)
 {
 	unsigned long start, length, upper;
-	const unsigned char *rom;
+	unsigned long rom;
 	unsigned char c;
 	int i;
 
 	/* video rom */
 	upper = adapter_rom_resources[0].start;
 	for (start = video_rom_resource.start; start < upper; start += 2048) {
-		rom = isa_bus_to_virt(start);
+		rom = (unsigned long)isa_bus_to_virt(start);
 		if (!romsignature(rom))
 			continue;
 
 		video_rom_resource.start = start;
 
-		if (get_kernel_nofault(c, rom + 2) != 0)
+		if (probe_rom_u8(rom + 2, &c) != 0)
 			continue;
 
 		/* 0 < length <= 0x7f * 512, historically */
@@ -235,7 +256,7 @@ void __init probe_roms(void)
 	upper = system_rom_resource.start;
 
 	/* check for extension rom (ignore length byte!) */
-	rom = isa_bus_to_virt(extension_rom_resource.start);
+	rom = (unsigned long)isa_bus_to_virt(extension_rom_resource.start);
 	if (romsignature(rom)) {
 		length = resource_size(&extension_rom_resource);
 		if (romchecksum(rom, length)) {
@@ -246,11 +267,11 @@ void __init probe_roms(void)
 
 	/* check for adapter roms on 2k boundaries */
 	for (i = 0; i < ARRAY_SIZE(adapter_rom_resources) && start < upper; start += 2048) {
-		rom = isa_bus_to_virt(start);
+		rom = (unsigned long)isa_bus_to_virt(start);
 		if (!romsignature(rom))
 			continue;
 
-		if (get_kernel_nofault(c, rom + 2) != 0)
+		if (probe_rom_u8(rom + 2, &c) != 0)
 			continue;
 
 		/* 0 < length <= 0x7f * 512, historically */

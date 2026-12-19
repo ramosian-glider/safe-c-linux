@@ -9,7 +9,8 @@
 #include <linux/string.h>
 #include <linux/range.h>
 
-int add_range(struct range *range, int az, int nr_range, u64 start, u64 end)
+int add_range(struct range *__safec_counted_by(az) range, int az, int nr_range,
+	      u64 start, u64 end)
 {
 	if (start >= end)
 		return nr_range;
@@ -26,8 +27,8 @@ int add_range(struct range *range, int az, int nr_range, u64 start, u64 end)
 	return nr_range;
 }
 
-int add_range_with_merge(struct range *range, int az, int nr_range,
-		     u64 start, u64 end)
+int add_range_with_merge(struct range *__safec_counted_by(az) range, int az,
+			 int nr_range, u64 start, u64 end)
 {
 	int i;
 
@@ -62,7 +63,8 @@ int add_range_with_merge(struct range *range, int az, int nr_range,
 	return add_range(range, az, nr_range, start, end);
 }
 
-void subtract_range(struct range *range, int az, u64 start, u64 end)
+void subtract_range(struct range *__safec_counted_by(az) range, int az,
+		    u64 start, u64 end)
 {
 	int i, j;
 
@@ -113,8 +115,18 @@ void subtract_range(struct range *range, int az, u64 start, u64 end)
 
 static int cmp_range(const void *x1, const void *x2)
 {
+#ifdef __SAFE_C__
+	const struct range *__single r1;
+	const struct range *__single r2;
+
+	__unsafe {
+		r1 = x1;
+		r2 = x2;
+	}
+#else
 	const struct range *r1 = x1;
 	const struct range *r2 = x2;
+#endif
 
 	if (r1->start < r2->start)
 		return -1;
@@ -123,7 +135,7 @@ static int cmp_range(const void *x1, const void *x2)
 	return 0;
 }
 
-int clean_sort_range(struct range *range, int az)
+int clean_sort_range(struct range *__safec_counted_by(az) range, int az)
 {
 	int i, j, k = az - 1, nr_range = az;
 
@@ -158,7 +170,7 @@ int clean_sort_range(struct range *range, int az)
 	return nr_range;
 }
 
-void sort_range(struct range *range, int nr_range)
+void sort_range(struct range *__safec_counted_by(nr_range) range, int nr_range)
 {
 	/* sort them */
 	sort(range, nr_range, sizeof(struct range), cmp_range, NULL);

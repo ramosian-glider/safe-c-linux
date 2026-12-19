@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM alarmtimer
 
 #if !defined(_TRACE_ALARMTIMER_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_ALARMTIMER_H
 #define _TRACE_ALARMTIMER_H
+#endif
 
 #include <linux/alarmtimer.h>
 #include <linux/rtc.h>

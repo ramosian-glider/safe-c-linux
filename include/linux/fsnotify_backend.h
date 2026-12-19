@@ -341,6 +341,139 @@ struct fsnotify_rename_data {
 	struct inode *target;	/* inode overwritten by rename, or NULL */
 };
 
+#ifdef __SAFE_C__
+static inline struct inode *__safec_nullable fsnotify_data_inode(const void *data, int data_type)
+{
+	__unsafe {
+		switch (data_type) {
+		case FSNOTIFY_EVENT_INODE:
+			return (struct inode *)data;
+		case FSNOTIFY_EVENT_DENTRY:
+			return d_inode(data);
+		case FSNOTIFY_EVENT_PATH:
+			return d_inode(((const struct path *)data)->dentry);
+		case FSNOTIFY_EVENT_FILE_RANGE:
+			return d_inode(file_range_path(data)->dentry);
+		case FSNOTIFY_EVENT_ERROR:
+			return ((struct fs_error_report *)data)->inode;
+		case FSNOTIFY_EVENT_RENAME:
+			return d_inode(((const struct fsnotify_rename_data *)data)->moved);
+		}
+	}
+	return NULL;
+}
+
+static inline struct dentry *__safec_nullable fsnotify_data_dentry(const void *data, int data_type)
+{
+	__unsafe {
+		switch (data_type) {
+		case FSNOTIFY_EVENT_DENTRY:
+			/* Non const is needed for dget() */
+			return (struct dentry *)data;
+		case FSNOTIFY_EVENT_PATH:
+			return ((const struct path *)data)->dentry;
+		case FSNOTIFY_EVENT_FILE_RANGE:
+			return file_range_path(data)->dentry;
+		case FSNOTIFY_EVENT_RENAME:
+			return ((struct fsnotify_rename_data *)data)->moved;
+		}
+	}
+	return NULL;
+}
+
+static inline const struct path *__safec_nullable fsnotify_data_path(const void *data,
+						    int data_type)
+{
+	__unsafe {
+		switch (data_type) {
+		case FSNOTIFY_EVENT_PATH:
+			return data;
+		case FSNOTIFY_EVENT_FILE_RANGE:
+			return file_range_path(data);
+		}
+	}
+	return NULL;
+}
+
+static inline struct super_block *__safec_nullable fsnotify_data_sb(const void *data,
+						   int data_type)
+{
+	__unsafe {
+		switch (data_type) {
+		case FSNOTIFY_EVENT_INODE:
+			return ((struct inode *)data)->i_sb;
+		case FSNOTIFY_EVENT_DENTRY:
+			return ((struct dentry *)data)->d_sb;
+		case FSNOTIFY_EVENT_PATH:
+			return ((const struct path *)data)->dentry->d_sb;
+		case FSNOTIFY_EVENT_FILE_RANGE:
+			return file_range_path(data)->dentry->d_sb;
+		case FSNOTIFY_EVENT_ERROR:
+			return ((struct fs_error_report *)data)->sb;
+		case FSNOTIFY_EVENT_RENAME:
+			return ((const struct fsnotify_rename_data *)data)->moved->d_sb;
+		}
+	}
+	return NULL;
+}
+
+static inline const struct fsnotify_mnt *__safec_nullable fsnotify_data_mnt(const void *data,
+							   int data_type)
+{
+	__unsafe {
+		switch (data_type) {
+		case FSNOTIFY_EVENT_MNT:
+			return data;
+		}
+	}
+	return NULL;
+}
+
+static inline u64 fsnotify_data_mnt_id(const void *data, int data_type)
+{
+	const struct fsnotify_mnt *__safec_nullable mnt_data = fsnotify_data_mnt(data, data_type);
+
+	return mnt_data ? mnt_data->mnt_id : 0;
+}
+
+static inline struct fs_error_report *__safec_nullable fsnotify_data_error_report(
+							const void *data,
+							int data_type)
+{
+	__unsafe {
+		switch (data_type) {
+		case FSNOTIFY_EVENT_ERROR:
+			return (struct fs_error_report *)data;
+		}
+	}
+	return NULL;
+}
+
+static inline struct inode *__safec_nullable fsnotify_data_rename_target(const void *data,
+							int data_type)
+{
+	if (data_type == FSNOTIFY_EVENT_RENAME) {
+		const struct fsnotify_rename_data *__rdata;
+
+		__unsafe { __rdata = (const struct fsnotify_rename_data *)data; }
+		return __rdata->target;
+	}
+	return NULL;
+}
+
+static inline const struct file_range *__safec_nullable fsnotify_data_file_range(
+							const void *data,
+							int data_type)
+{
+	__unsafe {
+		switch (data_type) {
+		case FSNOTIFY_EVENT_FILE_RANGE:
+			return (struct file_range *)data;
+		}
+	}
+	return NULL;
+}
+#else
 static inline struct inode *fsnotify_data_inode(const void *data, int data_type)
 {
 	switch (data_type) {
@@ -461,6 +594,7 @@ static inline const struct file_range *fsnotify_data_file_range(
 		return NULL;
 	}
 }
+#endif
 
 /*
  * Index to merged marks iterator array that correlates to a type of watch.
@@ -514,7 +648,7 @@ static inline void fsnotify_iter_set_report_type(
 	iter_info->report_mask |= (1U << iter_type);
 }
 
-static inline struct fsnotify_mark *fsnotify_iter_mark(
+static inline struct fsnotify_mark *__safec_nullable fsnotify_iter_mark(
 		struct fsnotify_iter_info *iter_info, int iter_type)
 {
 	if (fsnotify_iter_should_report_type(iter_info, iter_type))
@@ -523,7 +657,7 @@ static inline struct fsnotify_mark *fsnotify_iter_mark(
 }
 
 static inline int fsnotify_iter_step(struct fsnotify_iter_info *iter, int type,
-				     struct fsnotify_mark **markp)
+				     struct fsnotify_mark *__safec_nullable *markp)
 {
 	while (type < FSNOTIFY_ITER_TYPE_COUNT) {
 		*markp = fsnotify_iter_mark(iter, type);
@@ -535,7 +669,7 @@ static inline int fsnotify_iter_step(struct fsnotify_iter_info *iter, int type,
 }
 
 #define FSNOTIFY_ITER_FUNCS(name, NAME) \
-static inline struct fsnotify_mark *fsnotify_iter_##name##_mark( \
+static inline struct fsnotify_mark *__safec_nullable fsnotify_iter_##name##_mark( \
 		struct fsnotify_iter_info *iter_info) \
 { \
 	return fsnotify_iter_mark(iter_info, FSNOTIFY_ITER_TYPE_##NAME); \
@@ -597,7 +731,7 @@ struct fsnotify_sb_info {
 	atomic_long_t watched_objects[__FSNOTIFY_PRIO_NUM];
 };
 
-static inline struct fsnotify_sb_info *fsnotify_sb_info(struct super_block *sb)
+static inline struct fsnotify_sb_info *__safec_nullable fsnotify_sb_info(struct super_block *sb)
 {
 #ifdef CONFIG_FSNOTIFY
 	return READ_ONCE(sb->s_fsnotify_info);
@@ -606,9 +740,11 @@ static inline struct fsnotify_sb_info *fsnotify_sb_info(struct super_block *sb)
 #endif
 }
 
-static inline atomic_long_t *fsnotify_sb_watched_objects(struct super_block *sb)
+static inline atomic_long_t *__safec_nullable fsnotify_sb_watched_objects(struct super_block *sb)
 {
-	return &fsnotify_sb_info(sb)->watched_objects[0];
+	struct fsnotify_sb_info *__safec_nullable info = fsnotify_sb_info(sb);
+
+	return info ? &info->watched_objects[0] : NULL;
 }
 
 /*
@@ -667,8 +803,9 @@ struct fsnotify_mark {
 
 /* main fsnotify call to send events */
 extern int fsnotify(__u32 mask, const void *data, int data_type,
-		    struct inode *dir, const struct qstr *name,
-		    struct inode *inode, u32 cookie);
+		    struct inode *__safec_nullable dir,
+		    const struct qstr *__safec_nullable name,
+		    struct inode *__safec_nullable inode, u32 cookie);
 extern int __fsnotify_parent(struct dentry *dentry, __u32 mask, const void *data,
 			   int data_type);
 extern void __fsnotify_inode_delete(struct inode *inode);
@@ -719,7 +856,7 @@ static inline void fsnotify_update_flags(struct dentry *dentry)
 	 * find our entry, so it will spin until we complete here, and update
 	 * us with the new state.
 	 */
-	if (fsnotify_inode_watches_children(dentry->d_parent->d_inode))
+	if (fsnotify_inode_watches_children(d_inode(dentry->d_parent)))
 		dentry->d_flags |= DCACHE_FSNOTIFY_PARENT_WATCHED;
 	else
 		dentry->d_flags &= ~DCACHE_FSNOTIFY_PARENT_WATCHED;
@@ -957,8 +1094,9 @@ static inline int fsnotify_pre_content(const struct path *path,
 }
 
 static inline int fsnotify(__u32 mask, const void *data, int data_type,
-			   struct inode *dir, const struct qstr *name,
-			   struct inode *inode, u32 cookie)
+			   struct inode *__safec_nullable dir,
+			   const struct qstr *__safec_nullable name,
+			   struct inode *__safec_nullable inode, u32 cookie)
 {
 	return 0;
 }

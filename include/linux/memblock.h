@@ -93,8 +93,13 @@ struct memblock_type {
 	unsigned long cnt;
 	unsigned long max;
 	phys_addr_t total_size;
+#ifdef __SAFE_C__
+	struct memblock_region *__safec_counted_by(max) regions;
+	const char *__null_terminated name;
+#else
 	struct memblock_region *regions;
 	char *name;
+#endif
 };
 
 /**
@@ -307,8 +312,10 @@ static inline bool memblock_is_kho_noprsrv(struct memblock_region *m)
 
 int memblock_search_pfn_nid(unsigned long pfn, unsigned long *start_pfn,
 			    unsigned long  *end_pfn);
-void __next_mem_pfn_range(int *idx, int nid, unsigned long *out_start_pfn,
-			  unsigned long *out_end_pfn, int *out_nid);
+void __next_mem_pfn_range(int *idx, int nid,
+			  unsigned long *__safec_nullable out_start_pfn,
+			  unsigned long *__safec_nullable out_end_pfn,
+			  int *__safec_nullable out_nid);
 
 /**
  * for_each_mem_pfn_range - early memory pfn range iterator
@@ -412,15 +419,15 @@ static __always_inline phys_addr_t memblock_phys_alloc(phys_addr_t size,
 					 MEMBLOCK_ALLOC_ACCESSIBLE);
 }
 
-void *memblock_alloc_try_nid_raw(phys_addr_t size, phys_addr_t align,
+void *__safec_nullable memblock_alloc_try_nid_raw(phys_addr_t size, phys_addr_t align,
 				 phys_addr_t min_addr, phys_addr_t max_addr,
 				 int nid);
-void *memblock_alloc_try_nid(phys_addr_t size, phys_addr_t align,
+void *__safec_nullable memblock_alloc_try_nid(phys_addr_t size, phys_addr_t align,
 			     phys_addr_t min_addr, phys_addr_t max_addr,
 			     int nid);
-void *memblock_alloc_hugetlb(phys_addr_t size, int nid, bool exact_nid);
+void *__safec_nullable memblock_alloc_hugetlb(phys_addr_t size, int nid, bool exact_nid);
 
-static __always_inline void *memblock_alloc(phys_addr_t size, phys_addr_t align)
+static __always_inline void *__safec_nullable memblock_alloc(phys_addr_t size, phys_addr_t align)
 {
 	return memblock_alloc_try_nid(size, align, MEMBLOCK_LOW_LIMIT,
 				      MEMBLOCK_ALLOC_ACCESSIBLE, NUMA_NO_NODE);
@@ -432,7 +439,7 @@ void *__memblock_alloc_or_panic(phys_addr_t size, phys_addr_t align,
 #define memblock_alloc_or_panic(size, align)    \
 	 __memblock_alloc_or_panic(size, align, __func__)
 
-static inline void *memblock_alloc_raw(phys_addr_t size,
+static inline void *__safec_nullable memblock_alloc_raw(phys_addr_t size,
 					       phys_addr_t align)
 {
 	return memblock_alloc_try_nid_raw(size, align, MEMBLOCK_LOW_LIMIT,
@@ -440,7 +447,7 @@ static inline void *memblock_alloc_raw(phys_addr_t size,
 					  NUMA_NO_NODE);
 }
 
-static __always_inline void *memblock_alloc_from(phys_addr_t size,
+static __always_inline void *__safec_nullable memblock_alloc_from(phys_addr_t size,
 						phys_addr_t align,
 						phys_addr_t min_addr)
 {
@@ -448,14 +455,14 @@ static __always_inline void *memblock_alloc_from(phys_addr_t size,
 				      MEMBLOCK_ALLOC_ACCESSIBLE, NUMA_NO_NODE);
 }
 
-static inline void *memblock_alloc_low(phys_addr_t size,
+static inline void *__safec_nullable memblock_alloc_low(phys_addr_t size,
 					       phys_addr_t align)
 {
 	return memblock_alloc_try_nid(size, align, MEMBLOCK_LOW_LIMIT,
 				      ARCH_LOW_ADDRESS_LIMIT, NUMA_NO_NODE);
 }
 
-static inline void *memblock_alloc_node(phys_addr_t size,
+static inline void *__safec_nullable memblock_alloc_node(phys_addr_t size,
 						phys_addr_t align, int nid)
 {
 	return memblock_alloc_try_nid(size, align, MEMBLOCK_LOW_LIMIT,

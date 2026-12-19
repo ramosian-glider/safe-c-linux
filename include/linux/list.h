@@ -169,10 +169,12 @@ static __always_inline void __list_add(struct list_head *new,
 	if (!__list_add_valid(new, prev, next))
 		return;
 
-	next->prev = new;
-	new->next = next;
-	new->prev = prev;
-	WRITE_ONCE(prev->next, new);
+	__unsafe {
+		next->prev = new;
+		new->next = next;
+		new->prev = prev;
+		WRITE_ONCE(prev->next, new);
+	}
 }
 
 /**
@@ -189,7 +191,9 @@ static __always_inline void __list_add(struct list_head *new,
 static __always_inline void list_add(struct list_head *new,
 				     struct list_head *head)
 {
-	__list_add(new, head, head->next);
+	__unsafe {
+		__list_add(new, head, head->next);
+	}
 }
 
 
@@ -203,7 +207,9 @@ static __always_inline void list_add(struct list_head *new,
  */
 static inline void list_add_tail(struct list_head *new, struct list_head *head)
 {
-	__list_add(new, head->prev, head);
+	__unsafe {
+		__list_add(new, head->prev, head);
+	}
 }
 
 /**
@@ -219,13 +225,15 @@ static inline void list_add_tail(struct list_head *new, struct list_head *head)
 static inline void list_add_tail_release(struct list_head *new,
 					 struct list_head *head)
 {
-	struct list_head *prev = head->prev;
+	__unsafe {
+		struct list_head *prev = head->prev;
 
-	if (__list_add_valid(new, prev, head)) {
-		new->next = head;
-		new->prev = prev;
-		head->prev = new;
-		smp_store_release(&prev->next, new);
+		if (__list_add_valid(new, prev, head)) {
+			new->next = head;
+			new->prev = prev;
+			head->prev = new;
+			smp_store_release(&prev->next, new);
+		}
 	}
 }
 
@@ -238,8 +246,10 @@ static inline void list_add_tail_release(struct list_head *new,
  */
 static inline void __list_del(struct list_head * prev, struct list_head * next)
 {
-	next->prev = prev;
-	WRITE_ONCE(prev->next, next);
+	__unsafe {
+		next->prev = prev;
+		WRITE_ONCE(prev->next, next);
+	}
 }
 
 /*
@@ -252,8 +262,17 @@ static inline void __list_del(struct list_head * prev, struct list_head * next)
  */
 static inline void __list_del_clearprev(struct list_head *entry)
 {
+#ifdef __SAFE_C__
+	unsigned long __zero = 0;
+
+	__unsafe {
+		__list_del(entry->prev, entry->next);
+		entry->prev = (struct list_head *)__builtin_unsafe_forge_single((const void *)__zero);
+	}
+#else
 	__list_del(entry->prev, entry->next);
 	entry->prev = NULL;
+#endif
 }
 
 static inline void __list_del_entry(struct list_head *entry)
@@ -261,7 +280,9 @@ static inline void __list_del_entry(struct list_head *entry)
 	if (!__list_del_entry_valid(entry))
 		return;
 
-	__list_del(entry->prev, entry->next);
+	__unsafe {
+		__list_del(entry->prev, entry->next);
+	}
 }
 
 /**
@@ -273,8 +294,10 @@ static inline void __list_del_entry(struct list_head *entry)
 static inline void list_del(struct list_head *entry)
 {
 	__list_del_entry(entry);
-	entry->next = LIST_POISON1;
-	entry->prev = LIST_POISON2;
+	__unsafe {
+		entry->next = __unsafe_forge_single(struct list_head *, LIST_POISON1);
+		entry->prev = __unsafe_forge_single(struct list_head *, LIST_POISON2);
+	}
 }
 
 /**
@@ -287,10 +310,12 @@ static inline void list_del(struct list_head *entry)
 static inline void list_replace(struct list_head *old,
 				struct list_head *new)
 {
-	new->next = old->next;
-	new->next->prev = new;
-	new->prev = old->prev;
-	new->prev->next = new;
+	__unsafe {
+		new->next = old->next;
+		new->next->prev = new;
+		new->prev = old->prev;
+		new->prev->next = new;
+	}
 }
 
 /**
@@ -1039,12 +1064,23 @@ static inline int hlist_empty(const struct hlist_head *h)
 
 static inline void __hlist_del(struct hlist_node *n)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct hlist_node *__safec_nullable next = n->next;
+		struct hlist_node *_Unchecked __safec_nullable *pprev = (struct hlist_node *_Unchecked __safec_nullable *)n->pprev;
+
+		WRITE_ONCE(*pprev, next);
+		if (next)
+			WRITE_ONCE(next->pprev, pprev);
+	}
+#else
 	struct hlist_node *next = n->next;
 	struct hlist_node **pprev = n->pprev;
 
 	WRITE_ONCE(*pprev, next);
 	if (next)
 		WRITE_ONCE(next->pprev, pprev);
+#endif
 }
 
 /**
@@ -1057,8 +1093,10 @@ static inline void __hlist_del(struct hlist_node *n)
 static inline void hlist_del(struct hlist_node *n)
 {
 	__hlist_del(n);
-	n->next = LIST_POISON1;
-	n->pprev = LIST_POISON2;
+	__unsafe {
+		n->next = __unsafe_forge_single(struct hlist_node *, LIST_POISON1);
+		n->pprev = __unsafe_forge_single(void *, LIST_POISON2);
+	}
 }
 
 /**
@@ -1085,12 +1123,14 @@ static inline void hlist_del_init(struct hlist_node *n)
  */
 static inline void hlist_add_head(struct hlist_node *n, struct hlist_head *h)
 {
-	struct hlist_node *first = h->first;
-	WRITE_ONCE(n->next, first);
-	if (first)
-		WRITE_ONCE(first->pprev, &n->next);
-	WRITE_ONCE(h->first, n);
-	WRITE_ONCE(n->pprev, &h->first);
+	__unsafe {
+		struct hlist_node *__safec_nullable first = h->first;
+		WRITE_ONCE(n->next, first);
+		if (first)
+			WRITE_ONCE(first->pprev, &n->next);
+		WRITE_ONCE(h->first, n);
+		WRITE_ONCE(n->pprev, &h->first);
+	}
 }
 
 /**
@@ -1101,10 +1141,19 @@ static inline void hlist_add_head(struct hlist_node *n, struct hlist_head *h)
 static inline void hlist_add_before(struct hlist_node *n,
 				    struct hlist_node *next)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		WRITE_ONCE(n->pprev, next->pprev);
+		WRITE_ONCE(n->next, next);
+		WRITE_ONCE(next->pprev, &n->next);
+		WRITE_ONCE(*(struct hlist_node *_Unchecked __safec_nullable *)(n->pprev), n);
+	}
+#else
 	WRITE_ONCE(n->pprev, next->pprev);
 	WRITE_ONCE(n->next, next);
 	WRITE_ONCE(next->pprev, &n->next);
 	WRITE_ONCE(*(n->pprev), n);
+#endif
 }
 
 /**
@@ -1115,12 +1164,14 @@ static inline void hlist_add_before(struct hlist_node *n,
 static inline void hlist_add_behind(struct hlist_node *n,
 				    struct hlist_node *prev)
 {
-	WRITE_ONCE(n->next, prev->next);
-	WRITE_ONCE(prev->next, n);
-	WRITE_ONCE(n->pprev, &prev->next);
+	__unsafe {
+		WRITE_ONCE(n->next, prev->next);
+		WRITE_ONCE(prev->next, n);
+		WRITE_ONCE(n->pprev, &prev->next);
 
-	if (n->next)
-		WRITE_ONCE(n->next->pprev, &n->next);
+		if (n->next)
+			WRITE_ONCE(n->next->pprev, &n->next);
+	}
 }
 
 /**
@@ -1133,7 +1184,7 @@ static inline void hlist_add_behind(struct hlist_node *n,
  */
 static inline void hlist_add_fake(struct hlist_node *n)
 {
-	n->pprev = &n->next;
+	__unsafe { n->pprev = &n->next; }
 }
 
 /**
@@ -1142,7 +1193,13 @@ static inline void hlist_add_fake(struct hlist_node *n)
  */
 static inline bool hlist_fake(struct hlist_node *h)
 {
+#ifdef __SAFE_C__
+	bool __ret;
+	__unsafe { __ret = (h->pprev == &h->next); }
+	return __ret;
+#else
 	return h->pprev == &h->next;
+#endif
 }
 
 /**
@@ -1156,7 +1213,13 @@ static inline bool hlist_fake(struct hlist_node *h)
 static inline bool
 hlist_is_singular_node(struct hlist_node *n, struct hlist_head *h)
 {
+#ifdef __SAFE_C__
+	bool __ret;
+	__unsafe { __ret = (!n->next && n->pprev == &h->first); }
+	return __ret;
+#else
 	return !n->next && n->pprev == &h->first;
+#endif
 }
 
 /**
@@ -1170,10 +1233,12 @@ hlist_is_singular_node(struct hlist_node *n, struct hlist_head *h)
 static inline void hlist_move_list(struct hlist_head *old,
 				   struct hlist_head *new)
 {
-	new->first = old->first;
-	if (new->first)
-		WRITE_ONCE(new->first->pprev, &new->first);
-	old->first = NULL;
+	__unsafe {
+		new->first = old->first;
+		if (new->first)
+			WRITE_ONCE(new->first->pprev, &new->first);
+		old->first = NULL;
+	}
 }
 
 /**
@@ -1188,12 +1253,24 @@ static inline void hlist_splice_init(struct hlist_head *from,
 				     struct hlist_node *last,
 				     struct hlist_head *to)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (to->first)
+			WRITE_ONCE(to->first->pprev, &last->next);
+		last->next = to->first;
+		to->first = from->first;
+		if (from->first)
+			WRITE_ONCE(from->first->pprev, &to->first);
+		from->first = NULL;
+	}
+#else
 	if (to->first)
 		WRITE_ONCE(to->first->pprev, &last->next);
 	last->next = to->first;
 	to->first = from->first;
 	WRITE_ONCE(from->first->pprev, &to->first);
 	from->first = NULL;
+#endif
 }
 
 #define hlist_entry(ptr, type, member) container_of(ptr,type,member)

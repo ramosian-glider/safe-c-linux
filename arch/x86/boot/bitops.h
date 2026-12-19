@@ -19,13 +19,22 @@
 
 static inline bool constant_test_bit(int nr, const void *addr)
 {
+#ifdef __SAFE_C__
+	const u32 *__bidi_indexable p;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(const u32 *, addr,
+						  ((nr >> 5) + 1) * sizeof(u32));
+	}
+#else
 	const u32 *p = addr;
+#endif
 	return ((1UL << (nr & 31)) & (p[nr >> 5])) != 0;
 }
+__unsafe
 static inline bool variable_test_bit(int nr, const void *addr)
 {
 	bool v;
-	const u32 *p = addr;
+	const u32 *__single p = addr;
 
 	asm("btl %2,%1" : "=@ccc" (v) : "m" (*p), "Ir" (nr));
 	return v;
@@ -36,6 +45,7 @@ static inline bool variable_test_bit(int nr, const void *addr)
  constant_test_bit((nr),(addr)) : \
  variable_test_bit((nr),(addr)))
 
+__unsafe
 static inline void set_bit(int nr, void *addr)
 {
 	asm("btsl %1,%0" : "+m" (*(u32 *)addr) : "Ir" (nr));

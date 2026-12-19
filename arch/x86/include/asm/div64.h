@@ -107,13 +107,15 @@ static inline u64 mul_u64_add_u64_div_u64(u64 rax, u64 mul, u64 add, u64 div)
 {
 	u64 rdx;
 
-	asm ("mulq %[mul]" : "+a" (rax), "=d" (rdx) : [mul] "rm" (mul));
+	__unsafe {
+		asm ("mulq %[mul]" : "+a" (rax), "=d" (rdx) : [mul] "rm" (mul));
 
-	if (!statically_true(!add))
-		asm ("addq %[add], %[lo]; adcq $0, %[hi]" :
-			[lo] "+r" (rax), [hi] "+r" (rdx) : [add] "erm" (add));
+		if (!statically_true(!add))
+			asm ("addq %[add], %[lo]; adcq $0, %[hi]" :
+				[lo] "+r" (rax), [hi] "+r" (rdx) : [add] "erm" (add));
 
-	asm ("divq %[div]" : "+a" (rax), "+d" (rdx) : [div] "rm" (div));
+		asm ("divq %[div]" : "+a" (rax), "+d" (rdx) : [div] "rm" (div));
+	}
 
 	return rax;
 }

@@ -22,6 +22,33 @@ struct tty_buffer {
 	u8 data[] __aligned(sizeof(unsigned long));
 };
 
+#ifdef __SAFE_C__
+static inline u8 *__counted_by(rem)
+__safec_tty_ptr(struct tty_buffer *b, unsigned int ofs, unsigned int rem)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u8 *,
+			(unsigned long)b + offsetof(struct tty_buffer, data) + ofs, rem);
+	}
+}
+
+#define char_buf_ptr(b, ofs)						\
+__extension__ ({							\
+	struct tty_buffer *__b = (b);					\
+	unsigned int __ofs = (ofs);					\
+	unsigned int __rem = __ofs <= __b->size ? __b->size - __ofs : 0;\
+	__safec_tty_ptr(__b, __ofs, __rem);				\
+})
+
+#define flag_buf_ptr(b, ofs)						\
+__extension__ ({							\
+	struct tty_buffer *__b = (b);					\
+	unsigned int __ofs = (ofs);					\
+	unsigned int __rem = (__ofs <= __b->size && __b->flags) ?	\
+		__b->size - __ofs : 0;					\
+	__safec_tty_ptr(__b, __b->size + __ofs, __rem);			\
+})
+#else
 static inline u8 *char_buf_ptr(struct tty_buffer *b, unsigned int ofs)
 {
 	return b->data + ofs;
@@ -31,10 +58,11 @@ static inline u8 *flag_buf_ptr(struct tty_buffer *b, unsigned int ofs)
 {
 	return char_buf_ptr(b, ofs) + b->size;
 }
+#endif
 
 struct tty_bufhead {
 	struct tty_buffer *head;	/* Queue head */
-	struct workqueue_struct *flip_wq;
+	struct workqueue_struct *__safec_nullable flip_wq;
 	struct work_struct work;
 	struct mutex	   lock;
 	atomic_t	   priority;

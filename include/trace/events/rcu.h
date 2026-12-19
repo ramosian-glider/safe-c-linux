@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM rcu
 
 #if !defined(_TRACE_RCU_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_RCU_H
 #define _TRACE_RCU_H
+#endif
 
 #include <linux/tracepoint.h>
 

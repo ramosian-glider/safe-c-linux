@@ -96,7 +96,7 @@
 #endif
 
 #undef TRACE_INCLUDE
-#undef __TRACE_INCLUDE
+#undef TRACE_INCLUDE_HELPER
 
 #ifndef TRACE_INCLUDE_FILE
 # define TRACE_INCLUDE_FILE TRACE_SYSTEM
@@ -104,13 +104,13 @@
 #endif
 
 #ifndef TRACE_INCLUDE_PATH
-# define __TRACE_INCLUDE(system) <trace/events/system.h>
+# define TRACE_INCLUDE_HELPER(system) <trace/events/system.h>
 # define UNDEF_TRACE_INCLUDE_PATH
 #else
-# define __TRACE_INCLUDE(system) __stringify(TRACE_INCLUDE_PATH/system.h)
+# define TRACE_INCLUDE_HELPER(system) __stringify(TRACE_INCLUDE_PATH/system.h)
 #endif
 
-# define TRACE_INCLUDE(system) __TRACE_INCLUDE(system)
+# define TRACE_INCLUDE(system) TRACE_INCLUDE_HELPER(system)
 
 /* Let the trace headers be reread */
 #define TRACE_HEADER_MULTI_READ

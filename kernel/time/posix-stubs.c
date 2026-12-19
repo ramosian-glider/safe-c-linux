@@ -33,7 +33,9 @@ SYSCALL_DEFINE2(clock_settime, const clockid_t, which_clock,
 	if (get_timespec64(&new_tp, tp))
 		return -EFAULT;
 
-	return do_sys_settimeofday64(&new_tp, NULL);
+	__unsafe {
+		return do_sys_settimeofday64(&new_tp, NULL);
+	}
 }
 
 static int do_clock_gettime(clockid_t which_clock, struct timespec64 *tp)
@@ -114,8 +116,10 @@ SYSCALL_DEFINE4(clock_nanosleep, const clockid_t, which_clock, int, flags,
 	if (flags & TIMER_ABSTIME)
 		rmtp = NULL;
 	current->restart_block.fn = do_no_restart_syscall;
-	current->restart_block.nanosleep.type = rmtp ? TT_NATIVE : TT_NONE;
-	current->restart_block.nanosleep.rmtp = rmtp;
+	__unsafe {
+		current->restart_block.nanosleep.type = rmtp ? TT_NATIVE : TT_NONE;
+		current->restart_block.nanosleep.rmtp = rmtp;
+	}
 	texp = timespec64_to_ktime(t);
 	if (flags & TIMER_ABSTIME)
 		texp = timens_ktime_to_host(which_clock, texp);
@@ -136,7 +140,9 @@ SYSCALL_DEFINE2(clock_settime32, const clockid_t, which_clock,
 	if (get_old_timespec32(&new_tp, tp))
 		return -EFAULT;
 
-	return do_sys_settimeofday64(&new_tp, NULL);
+	__unsafe {
+		return do_sys_settimeofday64(&new_tp, NULL);
+	}
 }
 
 SYSCALL_DEFINE2(clock_gettime32, clockid_t, which_clock,

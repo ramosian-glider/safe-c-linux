@@ -42,6 +42,12 @@ static inline void hlist_nulls_del_init_rcu(struct hlist_nulls_node *n)
  * hlist_nulls_first_rcu - returns the first element of the hash list.
  * @head: the head of the list.
  */
+#ifdef __SAFE_C__
+#define hlist_nulls_first_rcu(head)	((head)->first)
+#define hlist_nulls_next_rcu(node)	((node)->next)
+#define hlist_nulls_pprev_rcu(node) \
+	(*((struct hlist_nulls_node *_Unchecked __safec_nullable *)(node)->pprev))
+#else
 #define hlist_nulls_first_rcu(head) \
 	(*((struct hlist_nulls_node __rcu __force **)&(head)->first))
 
@@ -58,6 +64,7 @@ static inline void hlist_nulls_del_init_rcu(struct hlist_nulls_node *n)
  */
 #define hlist_nulls_pprev_rcu(node) \
 	(*((struct hlist_nulls_node __rcu __force **)(node)->pprev))
+#endif
 
 /**
  * hlist_nulls_del_rcu - deletes entry from hash list without re-initialization
@@ -81,7 +88,9 @@ static inline void hlist_nulls_del_init_rcu(struct hlist_nulls_node *n)
 static inline void hlist_nulls_del_rcu(struct hlist_nulls_node *n)
 {
 	__hlist_nulls_del(n);
-	WRITE_ONCE(n->pprev, LIST_POISON2);
+	__unsafe {
+		WRITE_ONCE(n->pprev, __unsafe_forge_single(void *, LIST_POISON2));
+	}
 }
 
 /**
@@ -106,13 +115,15 @@ static inline void hlist_nulls_del_rcu(struct hlist_nulls_node *n)
 static inline void hlist_nulls_add_head_rcu(struct hlist_nulls_node *n,
 					struct hlist_nulls_head *h)
 {
-	struct hlist_nulls_node *first = h->first;
+	__unsafe {
+		struct hlist_nulls_node *__safec_nullable first = h->first;
 
-	WRITE_ONCE(n->next, first);
-	WRITE_ONCE(n->pprev, &h->first);
-	rcu_assign_pointer(hlist_nulls_first_rcu(h), n);
-	if (!is_a_nulls(first))
-		WRITE_ONCE(first->pprev, &n->next);
+		WRITE_ONCE(n->next, first);
+		WRITE_ONCE(n->pprev, &h->first);
+		rcu_assign_pointer(hlist_nulls_first_rcu(h), n);
+		if (!is_a_nulls(first))
+			WRITE_ONCE(first->pprev, &n->next);
+	}
 }
 
 /**
@@ -137,6 +148,22 @@ static inline void hlist_nulls_add_head_rcu(struct hlist_nulls_node *n,
 static inline void hlist_nulls_add_tail_rcu(struct hlist_nulls_node *n,
 					    struct hlist_nulls_head *h)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct hlist_nulls_node *__safec_nullable i, *__safec_nullable last = NULL;
+
+		for (i = h->first; i && !is_a_nulls(i); i = i->next)
+			last = i;
+
+		if (last) {
+			WRITE_ONCE(n->next, last->next);
+			WRITE_ONCE(n->pprev, &last->next);
+			rcu_assign_pointer(hlist_nulls_next_rcu(last), n);
+		} else {
+			hlist_nulls_add_head_rcu(n, h);
+		}
+	}
+#else
 	struct hlist_nulls_node *i, *last = NULL;
 
 	/* Note: write side code, so rcu accessors are not needed. */
@@ -150,13 +177,16 @@ static inline void hlist_nulls_add_tail_rcu(struct hlist_nulls_node *n,
 	} else {
 		hlist_nulls_add_head_rcu(n, h);
 	}
+#endif
 }
 
 /* after that hlist_nulls_del will work */
 static inline void hlist_nulls_add_fake(struct hlist_nulls_node *n)
 {
-	WRITE_ONCE(n->pprev, &n->next);
-	WRITE_ONCE(n->next, (struct hlist_nulls_node *)NULLS_MARKER(NULL));
+	__unsafe {
+		WRITE_ONCE(n->pprev, &n->next);
+		WRITE_ONCE(n->next, __unsafe_forge_single(struct hlist_nulls_node *, NULLS_MARKER(NULL)));
+	}
 }
 
 /**
@@ -177,13 +207,15 @@ static inline void hlist_nulls_add_fake(struct hlist_nulls_node *n)
 static inline void hlist_nulls_replace_rcu(struct hlist_nulls_node *old,
 					   struct hlist_nulls_node *new)
 {
-	struct hlist_nulls_node *next = old->next;
+	__unsafe {
+		struct hlist_nulls_node *__safec_nullable next = old->next;
 
-	WRITE_ONCE(new->next, next);
-	WRITE_ONCE(new->pprev, old->pprev);
-	rcu_assign_pointer(hlist_nulls_pprev_rcu(new), new);
-	if (!is_a_nulls(next))
-		WRITE_ONCE(next->pprev, &new->next);
+		WRITE_ONCE(new->next, next);
+		WRITE_ONCE(new->pprev, old->pprev);
+		rcu_assign_pointer(hlist_nulls_pprev_rcu(new), new);
+		if (!is_a_nulls(next))
+			WRITE_ONCE(next->pprev, &new->next);
+	}
 }
 
 /**

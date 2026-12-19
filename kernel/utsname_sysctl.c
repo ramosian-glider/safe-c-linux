@@ -15,7 +15,17 @@
 
 #ifdef CONFIG_SYSCTL
 
-static void *get_uts(const struct ctl_table *table)
+#ifdef __SAFE_C__
+__unsafe static void *__safec_sized_by(len)
+get_uts(const struct ctl_table *table, size_t len)
+{
+	unsigned long offset = (unsigned long)table->data - (unsigned long)&init_uts_ns;
+	struct uts_namespace *uts_ns = current->nsproxy->uts_ns;
+
+	return __unsafe_forge_bidi_indexable(void *, (char *)uts_ns + offset, len);
+}
+#else
+static void *get_uts(const struct ctl_table *table, size_t len)
 {
 	char *which = table->data;
 	struct uts_namespace *uts_ns;
@@ -25,6 +35,7 @@ static void *get_uts(const struct ctl_table *table)
 
 	return which;
 }
+#endif
 
 /*
  *	Special case of dostring for the UTS structure. This has locks
@@ -47,7 +58,7 @@ static int proc_do_uts_string(const struct ctl_table *table, int write,
 	 * support partial writes.
 	 */
 	down_read(&uts_sem);
-	memcpy(tmp_data, get_uts(table), sizeof(tmp_data));
+	memcpy(tmp_data, get_uts(table, sizeof(tmp_data)), sizeof(tmp_data));
 	up_read(&uts_sem);
 	r = proc_dostring(&uts_table, write, buffer, lenp, ppos);
 
@@ -60,9 +71,10 @@ static int proc_do_uts_string(const struct ctl_table *table, int write,
 		 */
 		add_device_randomness(tmp_data, sizeof(tmp_data));
 		down_write(&uts_sem);
-		memcpy(get_uts(table), tmp_data, sizeof(tmp_data));
+		memcpy(get_uts(table, sizeof(tmp_data)), tmp_data, sizeof(tmp_data));
 		up_write(&uts_sem);
-		proc_sys_poll_notify(table->poll);
+		if (table->poll)
+			proc_sys_poll_notify(table->poll);
 	}
 
 	return r;
@@ -131,7 +143,8 @@ void uts_proc_notify(enum uts_proc proc)
 {
 	const struct ctl_table *table = &uts_kern_table[proc];
 
-	proc_sys_poll_notify(table->poll);
+	if (table->poll)
+		proc_sys_poll_notify(table->poll);
 }
 #endif
 

@@ -56,6 +56,16 @@ static unsigned int __read_mostly sysctl_oops_all_cpu_backtrace;
 #endif /* CONFIG_SMP */
 
 int panic_on_oops = IS_ENABLED(CONFIG_PANIC_ON_OOPS);
+
+#ifdef __SAFE_C__
+__unsafe static int __maybe_unused __panic_sysctl_zero = 0;
+__unsafe static int __maybe_unused __panic_sysctl_one = 1;
+#define __PANIC_SYSCTL_ZERO	(&__panic_sysctl_zero)
+#define __PANIC_SYSCTL_ONE	(&__panic_sysctl_one)
+#else
+#define __PANIC_SYSCTL_ZERO	SYSCTL_ZERO
+#define __PANIC_SYSCTL_ONE	SYSCTL_ONE
+#endif
 static unsigned long tainted_mask =
 	IS_ENABLED(CONFIG_RANDSTRUCT) ? (1 << TAINT_RANDSTRUCT) : 0;
 static int pause_on_oops;
@@ -185,8 +195,8 @@ static const struct ctl_table kern_panic_table[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= SYSCTL_ONE,
+		.extra1		= __PANIC_SYSCTL_ZERO,
+		.extra2		= __PANIC_SYSCTL_ONE,
 	},
 	{
 		.procname       = "warn_limit",
@@ -244,7 +254,8 @@ static struct kobj_attribute warn_count_attr = __ATTR_RO(warn_count);
 
 static __init int kernel_panic_sysfs_init(void)
 {
-	sysfs_add_file_to_group(kernel_kobj, &warn_count_attr.attr, NULL);
+	if (kernel_kobj)
+		sysfs_add_file_to_group(kernel_kobj, &warn_count_attr.attr, NULL);
 	return 0;
 }
 late_initcall(kernel_panic_sysfs_init);
@@ -256,13 +267,16 @@ static long no_blink(int state)
 }
 
 /* Returns how long it waited in ms */
-long (*panic_blink)(int state);
+long (*__safec_nullable panic_blink)(int state);
 EXPORT_SYMBOL(panic_blink);
 
 /*
  * Stop ourself in panic -- architecture code may override this
  */
-void __weak __noreturn panic_smp_self_stop(void)
+#ifndef __SAFE_C__
+__weak
+#endif
+void __noreturn panic_smp_self_stop(void)
 {
 	while (1)
 		cpu_relax();
@@ -272,10 +286,15 @@ void __weak __noreturn panic_smp_self_stop(void)
  * Stop ourselves in NMI context if another CPU has already panicked. Arch code
  * may override this to prepare for crash dumping, e.g. save regs info.
  */
-void __weak __noreturn nmi_panic_self_stop(struct pt_regs *regs)
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86) || !defined(CONFIG_SMP)
+#ifndef __SAFE_C__
+__weak
+#endif
+void __noreturn nmi_panic_self_stop(struct pt_regs *regs)
 {
 	panic_smp_self_stop();
 }
+#endif
 
 /*
  * Stop other CPUs in panic.  Architecture dependent code may override this
@@ -283,15 +302,20 @@ void __weak __noreturn nmi_panic_self_stop(struct pt_regs *regs)
  * crash dump, it should save registers of each stopped CPU and disable
  * per-CPU features such as virtualization extensions.
  */
-void __weak crash_smp_send_stop(void)
-{
-	static int cpus_stopped;
+#if !defined(__SAFE_C__) || !defined(CONFIG_CRASH_DUMP)
+__unsafe
+static int crash_cpus_stopped;
 
+#ifndef __SAFE_C__
+__weak
+#endif
+void crash_smp_send_stop(void)
+{
 	/*
 	 * This function can be called twice in panic path, but obviously
 	 * we execute this only once.
 	 */
-	if (cpus_stopped)
+	if (crash_cpus_stopped)
 		return;
 
 	/*
@@ -300,8 +324,9 @@ void __weak crash_smp_send_stop(void)
 	 * situation.
 	 */
 	smp_send_stop();
-	cpus_stopped = 1;
+	crash_cpus_stopped = 1;
 }
+#endif
 
 atomic_t panic_cpu = ATOMIC_INIT(PANIC_CPU_INVALID);
 atomic_t panic_redirect_cpu = ATOMIC_INIT(PANIC_CPU_INVALID);
@@ -575,7 +600,22 @@ static void panic_other_cpus_shutdown(bool crash_kexec)
 		crash_smp_send_stop();
 }
 
-void __weak arch_do_panic(void) {}
+#ifndef __SAFE_C__
+__weak
+#endif
+void arch_do_panic(void) {}
+
+__unsafe
+static char panic_buf[PANIC_MSG_BUFSZ];
+
+static inline const char *
+__null_terminated
+panic_msg_ptr(char *b)
+{
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, b);
+	}
+}
 
 /**
  * vpanic - halt the system
@@ -586,8 +626,9 @@ void __weak arch_do_panic(void) {}
  */
 void vpanic(const char *fmt, va_list args)
 {
-	static char buf[PANIC_MSG_BUFSZ];
 	long i, i_next = 0, len;
+	long (*blink)(int state);
+	const char *__null_terminated panic_msg;
 	int state = 0;
 	bool _crash_kexec_post_notifiers = crash_kexec_post_notifiers;
 
@@ -642,12 +683,13 @@ void vpanic(const char *fmt, va_list args)
 
 	console_verbose();
 	bust_spinlocks(1);
-	len = vscnprintf(buf, sizeof(buf), fmt, args);
+	len = vscnprintf(panic_buf, sizeof(panic_buf), fmt, args);
 
-	if (len && buf[len - 1] == '\n')
-		buf[len - 1] = '\0';
+	if (len && panic_buf[len - 1] == '\n')
+		panic_buf[len - 1] = '\0';
+	panic_msg = panic_msg_ptr(panic_buf);
 
-	pr_emerg("Kernel panic - not syncing: %s\n", buf);
+	pr_emerg("Kernel panic - not syncing: %s\n", panic_msg);
 	/*
 	 * Avoid nested stack-dumping if a panic occurs during oops processing
 	 */
@@ -667,7 +709,7 @@ void vpanic(const char *fmt, va_list args)
 	 * the other CPUs or else we won't be able to debug processes left
 	 * running on them.
 	 */
-	kgdb_panic(buf);
+	kgdb_panic(panic_msg);
 
 	/*
 	 * If we have crashed and we have a crash kernel loaded let it handle
@@ -688,11 +730,11 @@ void vpanic(const char *fmt, va_list args)
 	 * Run any panic handlers, including those that might need to
 	 * add information to the kmsg dump output.
 	 */
-	atomic_notifier_call_chain(&panic_notifier_list, 0, buf);
+	atomic_notifier_call_chain(&panic_notifier_list, 0, panic_buf);
 
 	sys_info(panic_print);
 
-	kmsg_dump_desc(KMSG_DUMP_PANIC, buf);
+	kmsg_dump_desc(KMSG_DUMP_PANIC, panic_msg);
 
 	/*
 	 * If you doubt kdump always works fine in any situation,
@@ -723,8 +765,11 @@ void vpanic(const char *fmt, va_list args)
 		panic_console_replay)
 		console_flush_on_panic(CONSOLE_REPLAY_ALL);
 
-	if (!panic_blink)
+	blink = panic_blink;
+	if (!blink) {
+		blink = no_blink;
 		panic_blink = no_blink;
+	}
 
 	if (panic_timeout > 0) {
 		/*
@@ -736,7 +781,7 @@ void vpanic(const char *fmt, va_list args)
 		for (i = 0; i < panic_timeout * 1000; i += PANIC_TIMER_STEP) {
 			touch_nmi_watchdog();
 			if (i >= i_next) {
-				i += panic_blink(state ^= 1);
+				i += blink(state ^= 1);
 				i_next = i + 3600 / PANIC_BLINK_SPD;
 			}
 			mdelay(PANIC_TIMER_STEP);
@@ -752,7 +797,7 @@ void vpanic(const char *fmt, va_list args)
 			reboot_mode = panic_reboot_mode;
 		emergency_restart();
 	}
-	pr_emerg("---[ end Kernel panic - not syncing: %s ]---\n", buf);
+	pr_emerg("---[ end Kernel panic - not syncing: %s ]---\n", panic_msg);
 
 	arch_do_panic();
 	/* Do not scroll important messages printed above */
@@ -770,7 +815,7 @@ void vpanic(const char *fmt, va_list args)
 	for (i = 0; ; i += PANIC_TIMER_STEP) {
 		touch_softlockup_watchdog();
 		if (i >= i_next) {
-			i += panic_blink(state ^= 1);
+			i += blink(state ^= 1);
 			i_next = i + 3600 / PANIC_BLINK_SPD;
 		}
 		mdelay(PANIC_TIMER_STEP);
@@ -979,10 +1024,12 @@ static void spin_msec(int msecs)
  * It just happens that oops_enter() and oops_exit() are identically
  * implemented...
  */
+__unsafe
+static int oops_spin_counter;
+
 static void do_oops_enter_exit(void)
 {
 	unsigned long flags;
-	static int spin_counter;
 
 	if (!pause_on_oops)
 		return;
@@ -993,18 +1040,18 @@ static void do_oops_enter_exit(void)
 		pause_on_oops_flag = 1;
 	} else {
 		/* We need to stall this CPU */
-		if (!spin_counter) {
+		if (!oops_spin_counter) {
 			/* This CPU gets to do the counting */
-			spin_counter = pause_on_oops;
+			oops_spin_counter = pause_on_oops;
 			do {
 				spin_unlock(&pause_on_oops_lock);
 				spin_msec(MSEC_PER_SEC);
 				spin_lock(&pause_on_oops_lock);
-			} while (--spin_counter);
+			} while (--oops_spin_counter);
 			pause_on_oops_flag = 0;
 		} else {
 			/* This CPU waits for a different one */
-			while (spin_counter) {
+			while (oops_spin_counter) {
 				spin_unlock(&pause_on_oops_lock);
 				spin_msec(1);
 				spin_lock(&pause_on_oops_lock);
@@ -1078,22 +1125,44 @@ void __warn(const char *file, int line, void *caller, unsigned taint,
 
 	disable_trace_on_warning();
 
-	if (file) {
-		pr_warn("WARNING: %s:%d at %pS, CPU#%d: %s/%d\n",
-			file, line, caller,
-			raw_smp_processor_id(), current->comm, current->pid);
-	} else {
-		pr_warn("WARNING: at %pS, CPU#%d: %s/%d\n",
-			caller,
-			raw_smp_processor_id(), current->comm, current->pid);
+	{
+		char comm[TASK_COMM_LEN];
+		int pid = current->pid;
+#ifdef __SAFE_C__
+		const char *__null_terminated pcomm;
+
+		memcpy(comm, current->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+		__unsafe {
+			pcomm = __unsafe_forge_null_terminated(const char *,
+							       comm);
+		}
+#else
+		const char *pcomm = comm;
+
+		memcpy(comm, current->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+#endif
+		if (file) {
+			pr_warn("WARNING: %s:%d at %pS, CPU#%d: %s/%d\n",
+				file, line, caller,
+				raw_smp_processor_id(), pcomm, pid);
+		} else {
+			pr_warn("WARNING: at %pS, CPU#%d: %s/%d\n",
+				caller,
+				raw_smp_processor_id(), pcomm, pid);
+		}
 	}
 
 #pragma GCC diagnostic push
 #ifndef __clang__
 #pragma GCC diagnostic ignored "-Wsuggest-attribute=format"
 #endif
-	if (args)
-		vprintk(args->fmt, args->args);
+	if (args) {
+		__unsafe {
+			vprintk(args->fmt, args->args);
+		}
+	}
 #pragma GCC diagnostic pop
 
 	print_modules();
@@ -1235,20 +1304,52 @@ static int __init oops_setup(char *s)
 {
 	if (!s)
 		return -EINVAL;
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__null_terminated str =
+			__unsafe_forge_null_terminated(const char *, s);
+
+		if (!strcmp(str, "panic"))
+			panic_on_oops = 1;
+	}
+#else
 	if (!strcmp(s, "panic"))
 		panic_on_oops = 1;
+#endif
 	return 0;
 }
 early_param("oops", oops_setup);
 
 static int __init panic_on_taint_setup(char *s)
 {
-	char *taint_str;
+	char taint_buf[32];
+	size_t len;
+	const char *__null_terminated str;
+	const char *__null_terminated taint_str;
 
 	if (!s)
 		return -EINVAL;
 
-	taint_str = strsep(&s, ",");
+	__unsafe {
+		str = __unsafe_forge_null_terminated(const char *, s);
+	}
+	len = strcspn(str, ",");
+	if (!len || len >= sizeof(taint_buf))
+		return -EINVAL;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy(taint_buf, __unsafe_null_terminated_to_indexable(str),
+		       len);
+	}
+#else
+	memcpy(taint_buf, str, len);
+#endif
+	taint_buf[len] = '\0';
+	__unsafe {
+		taint_str = __unsafe_forge_null_terminated(const char *,
+							   taint_buf);
+	}
 	if (kstrtoul(taint_str, 16, &panic_on_taint))
 		return -EINVAL;
 
@@ -1258,8 +1359,17 @@ static int __init panic_on_taint_setup(char *s)
 	if (!panic_on_taint)
 		return -EINVAL;
 
-	if (s && !strcmp(s, "nousertaint"))
-		panic_on_taint_nousertaint = true;
+	{
+		size_t i;
+
+		for (i = 0; i < len && *str; i++)
+			str++;
+	}
+	if (*str == ',') {
+		str++;
+		if (!strcmp(str, "nousertaint"))
+			panic_on_taint_nousertaint = true;
+	}
 
 	pr_info("panic_on_taint: bitmask=0x%lx nousertaint_mode=%s\n",
 		panic_on_taint, str_enabled_disabled(panic_on_taint_nousertaint));

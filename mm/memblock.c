@@ -153,7 +153,7 @@ struct memblock_type physmem = {
  *  For architectures that do not keep memblock data after init, this
  * pointer will be reset to NULL at memblock_discard()
  */
-static __refdata struct memblock_type *memblock_memory = &memblock.memory;
+static __refdata struct memblock_type *__safec_nullable memblock_memory = &memblock.memory;
 
 #define memblock_dbg(fmt, ...)						\
 	do {								\
@@ -347,8 +347,10 @@ again:
 					    NUMA_NO_NODE, flags);
 
 	if (!ret && (flags & MEMBLOCK_MIRROR)) {
-		pr_warn_ratelimited("Could not allocate %pap bytes of mirrored memory\n",
-			&size);
+		__unsafe {
+			pr_warn_ratelimited("Could not allocate %pap bytes of mirrored memory\n",
+				&size);
+		}
 		flags &= ~MEMBLOCK_MIRROR;
 		goto again;
 	}
@@ -425,7 +427,12 @@ static int __init_memblock memblock_double_array(struct memblock_type *type,
 						phys_addr_t new_area_start,
 						phys_addr_t new_area_size)
 {
+#ifdef __SAFE_C__
+	struct memblock_region *__bidi_indexable __safec_nullable new_array;
+	struct memblock_region *__single old_array;
+#else
 	struct memblock_region *new_array, *old_array;
+#endif
 	phys_addr_t old_alloc_size, new_alloc_size;
 	phys_addr_t old_size, new_size, addr, new_end;
 	int use_slab = slab_is_available();
@@ -455,7 +462,18 @@ static int __init_memblock memblock_double_array(struct memblock_type *type,
 
 	/* Try to find some space for it */
 	if (use_slab) {
+#ifdef __SAFE_C__
+		void *__single __safec_nullable raw = kmalloc(new_size, GFP_KERNEL);
+
+		__unsafe {
+			new_array = raw ?
+				__unsafe_forge_bidi_indexable(struct memblock_region *,
+							      raw, new_size) :
+				NULL;
+		}
+#else
 		new_array = kmalloc(new_size, GFP_KERNEL);
+#endif
 		addr = new_array ? __pa(new_array) : 0;
 	} else {
 		/* only exclude range when trying to double reserved.regions */
@@ -474,12 +492,16 @@ static int __init_memblock memblock_double_array(struct memblock_type *type,
 			/* The memory may not have been accepted, yet. */
 			accept_memory(addr, new_alloc_size);
 
-			new_array = __va(addr);
+			__unsafe {
+				new_array = __unsafe_forge_bidi_indexable(
+					struct memblock_region *, __va(addr),
+					new_alloc_size);
+			}
 		} else {
 			new_array = NULL;
 		}
 	}
-	if (!addr) {
+	if (!addr || !new_array) {
 		pr_err("memblock: Failed to double %s array from %ld to %ld entries !\n",
 		       type->name, type->max, type->max * 2);
 		return -1;
@@ -923,7 +945,7 @@ static unsigned long __free_reserved_area(phys_addr_t start, phys_addr_t end,
 
 	for_each_valid_pfn(pfn, PFN_UP(start), PFN_DOWN(end)) {
 		struct page *page = pfn_to_page(pfn);
-		void *direct_map_addr;
+		void *__single direct_map_addr;
 
 		/*
 		 * 'direct_map_addr' might be different from the kernel virtual
@@ -936,9 +958,14 @@ static unsigned long __free_reserved_area(phys_addr_t start, phys_addr_t end,
 		 * Perform a kasan-unchecked memset() since this memory
 		 * has not been initialized.
 		 */
-		direct_map_addr = kasan_reset_tag(direct_map_addr);
-		if ((unsigned int)poison <= 0xFF)
-			memset(direct_map_addr, poison, PAGE_SIZE);
+		__unsafe {
+			direct_map_addr = kasan_reset_tag(direct_map_addr);
+			if ((unsigned int)poison <= 0xFF)
+				memset(__unsafe_forge_bidi_indexable(void *,
+								     direct_map_addr,
+								     PAGE_SIZE),
+				       poison, PAGE_SIZE);
+		}
 
 		free_reserved_page(page);
 		pages++;
@@ -957,6 +984,15 @@ unsigned long free_reserved_area(void *start, void *end, int poison, const char 
 	 * Use the address included in the range for the conversion and add back
 	 * 1 afterwards.
 	 */
+#ifdef __SAFE_C__
+	if (__is_kernel((unsigned long)start)) {
+		start_pa = __pa_symbol(start);
+		__unsafe { end_pa = __pa_symbol((void *)((unsigned long)end - 1)) + 1; }
+	} else {
+		start_pa = __pa(start);
+		__unsafe { end_pa = __pa((void *)((unsigned long)end - 1)) + 1; }
+	}
+#else
 	if (__is_kernel((unsigned long)start)) {
 		start_pa = __pa_symbol(start);
 		end_pa = __pa_symbol(end - 1) + 1;
@@ -964,6 +1000,7 @@ unsigned long free_reserved_area(void *start, void *end, int poison, const char 
 		start_pa = __pa(start);
 		end_pa = __pa(end - 1) + 1;
 	}
+#endif
 
 	if (IS_ENABLED(CONFIG_ARCH_KEEP_MEMBLOCK)) {
 		if (start_pa < end_pa)
@@ -1461,12 +1498,13 @@ void __init_memblock __next_mem_range_rev(u64 *idx, int nid,
  * Common iterator interface used to define for_each_mem_pfn_range().
  */
 void __init_memblock __next_mem_pfn_range(int *idx, int nid,
-				unsigned long *out_start_pfn,
-				unsigned long *out_end_pfn, int *out_nid)
+				unsigned long *__safec_nullable out_start_pfn,
+				unsigned long *__safec_nullable out_end_pfn,
+				int *__safec_nullable out_nid)
 {
 	struct memblock_type *type = &memblock.memory;
-	struct memblock_region *r;
-	int r_nid;
+	struct memblock_region *r = NULL;
+	int r_nid = MAX_NUMNODES;
 
 	while (++*idx < type->cnt) {
 		r = &type->regions[*idx];
@@ -1477,7 +1515,7 @@ void __init_memblock __next_mem_pfn_range(int *idx, int nid,
 		if (!numa_valid_node(nid) || nid == r_nid)
 			break;
 	}
-	if (*idx >= type->cnt) {
+	if (!r || *idx >= type->cnt) {
 		*idx = -1;
 		return;
 	}
@@ -1614,8 +1652,10 @@ again:
 
 	if (flags & MEMBLOCK_MIRROR) {
 		flags &= ~MEMBLOCK_MIRROR;
-		pr_warn_ratelimited("Could not allocate %pap bytes of mirrored memory\n",
-			&size);
+		__unsafe {
+			pr_warn_ratelimited("Could not allocate %pap bytes of mirrored memory\n",
+				&size);
+		}
 		goto again;
 	}
 
@@ -1688,7 +1728,7 @@ phys_addr_t __init memblock_phys_alloc_try_nid(phys_addr_t size, phys_addr_t ali
  * Return:
  * Virtual address of allocated memory block on success, NULL on failure.
  */
-static void * __init memblock_alloc_internal(
+static void *__safec_nullable __init memblock_alloc_internal(
 				phys_addr_t size, phys_addr_t align,
 				phys_addr_t min_addr, phys_addr_t max_addr,
 				int nid)
@@ -1837,14 +1877,17 @@ void * __init memblock_alloc_try_nid(
 			phys_addr_t min_addr, phys_addr_t max_addr,
 			int nid)
 {
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	memblock_dbg("%s: %llu bytes align=0x%llx nid=%d from=%pa max_addr=%pa %pS\n",
 		     __func__, (u64)size, (u64)align, nid, &min_addr,
 		     &max_addr, (void *)_RET_IP_);
 	ptr = memblock_alloc_internal(size, align, min_addr, max_addr, nid);
 	if (ptr)
-		memset(ptr, 0, size);
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(void *, ptr, size),
+			       0, size);
+		}
 
 	return ptr;
 }
@@ -1862,7 +1905,7 @@ void * __init memblock_alloc_try_nid(
 void *__init __memblock_alloc_or_panic(phys_addr_t size, phys_addr_t align,
 				       const char *func)
 {
-	void *addr = memblock_alloc(size, align);
+	void *__single __safec_nullable addr = memblock_alloc(size, align);
 
 	if (unlikely(!addr))
 		panic("%s: Failed to allocate %pap bytes\n", func, &size);
@@ -2007,7 +2050,9 @@ void __init memblock_cap_memory_range(phys_addr_t base, phys_addr_t size)
 	if (!size)
 		return;
 
-	if (!memblock_memory->total_size) {
+	struct memblock_type *__safec_nullable m = memblock_memory;
+
+	if (!m || !m->total_size) {
 		pr_warn("%s: No memory registered yet\n", __func__);
 		return;
 	}
@@ -2216,8 +2261,10 @@ void __init memblock_allow_resize(void)
 
 static int __init early_memblock(char *p)
 {
-	if (p && strstr(p, "debug"))
-		memblock_debug = 1;
+	__unsafe {
+		if (p && strstr(__unsafe_forge_null_terminated(const char *, p), "debug"))
+			memblock_debug = 1;
+	}
 	return 0;
 }
 early_param("memblock", early_memblock);
@@ -2230,8 +2277,19 @@ static void __init free_memmap(unsigned long start_pfn, unsigned long end_pfn)
 	/*
 	 * Convert start_pfn/end_pfn to a struct page pointer.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		start_pg = __unsafe_forge_single(struct page *,
+				(unsigned long)pfn_to_page(start_pfn - 1) +
+				sizeof(struct page));
+		end_pg = __unsafe_forge_single(struct page *,
+				(unsigned long)pfn_to_page(end_pfn - 1) +
+				sizeof(struct page));
+	}
+#else
 	start_pg = pfn_to_page(start_pfn - 1) + 1;
 	end_pg = pfn_to_page(end_pfn - 1) + 1;
+#endif
 
 	/*
 	 * Convert to physical addresses, and round start upwards and end
@@ -2494,7 +2552,7 @@ static void __init reserved_mem_add(phys_addr_t start, phys_addr_t size,
 	strscpy(map->name, name);
 }
 
-static struct reserve_mem_table *reserve_mem_find_by_name_nolock(const char *name)
+static struct reserve_mem_table *__safec_nullable reserve_mem_find_by_name_nolock(const char *name)
 {
 	struct reserve_mem_table *map;
 	int i;
@@ -2547,7 +2605,7 @@ int reserve_mem_release_by_name(const char *name)
 {
 	char buf[RESERVE_MEM_NAME_SIZE + 12];
 	struct reserve_mem_table *map;
-	void *start, *end;
+	void *__single start, *__single end;
 
 	guard(mutex)(&reserve_mem_lock);
 	map = reserve_mem_find_by_name_nolock(name);
@@ -2555,9 +2613,19 @@ int reserve_mem_release_by_name(const char *name)
 		return 0;
 
 	start = phys_to_virt(map->start);
+#ifdef __SAFE_C__
+	__unsafe {
+		end = __unsafe_forge_single(void *,
+					    (void *)((unsigned long)start + map->size));
+		snprintf(buf, sizeof(buf), "reserve_mem:%s", name);
+		free_reserved_area(start, end, 0,
+				   __unsafe_forge_null_terminated(const char *, buf));
+	}
+#else
 	end = start + map->size;
 	snprintf(buf, sizeof(buf), "reserve_mem:%s", name);
 	free_reserved_area(start, end, 0, buf);
+#endif
 	map->size = 0;
 
 	return 1;
@@ -2765,6 +2833,83 @@ static bool __init reserve_mem_kho_revive(const char *name, phys_addr_t size,
 static int __init reserve_mem(char *p)
 {
 	phys_addr_t start, size, align, tmp;
+#ifdef __SAFE_C__
+	const char *__null_terminated name_nt;
+	char *__bidi_indexable cur;
+	char *__bidi_indexable end_ptr;
+	char *_Unchecked __single endp;
+	unsigned long oldp;
+	size_t plen;
+	int len;
+
+	if (!p)
+		goto err_param;
+
+	/* Check if there's room for more reserved memory */
+	if (reserved_mem_count >= RESERVE_MEM_MAX_ENTRIES) {
+		pr_err("reserve_mem: no more room for reserved memory\n");
+		return -EBUSY;
+	}
+
+	__unsafe {
+		plen = strlen(__unsafe_forge_null_terminated(const char *, p));
+		cur = __unsafe_forge_bidi_indexable(char *, p, plen + 1);
+		end_ptr = cur + plen;
+		oldp = (unsigned long)cur;
+		size = memparse(__unsafe_forge_null_terminated(const char *, cur), &endp);
+		if (!size || (unsigned long)endp == oldp)
+			goto err_param;
+
+		cur = __unsafe_forge_bidi_indexable(char *, endp,
+						    (size_t)((unsigned long)end_ptr - (unsigned long)endp) + 1);
+		if (*cur != ':')
+			goto err_param;
+
+		cur++;
+		align = memparse(__unsafe_forge_null_terminated(const char *, cur), &endp);
+		cur = __unsafe_forge_bidi_indexable(char *, endp,
+						    (size_t)((unsigned long)end_ptr - (unsigned long)endp) + 1);
+		if (*cur != ':')
+			goto err_param;
+
+		if (!IS_ALIGNED(size, PAGE_SIZE) || !IS_ALIGNED(align, PAGE_SIZE)) {
+			pr_err("reserve_mem: size and align must be multiples of the page size\n");
+			return -EINVAL;
+		}
+
+		if (!align)
+			align = PAGE_SIZE;
+
+		cur++;
+		name_nt = __unsafe_forge_null_terminated(const char *, cur);
+		len = strlen(name_nt);
+		if (!len || len >= RESERVE_MEM_NAME_SIZE)
+			goto err_param;
+
+		for (; *cur; cur++) {
+			if (!isspace(*cur))
+				break;
+		}
+		if (!*cur)
+			goto err_param;
+
+		if (reserve_mem_find_by_name(name_nt, &start, &tmp)) {
+			pr_err("reserve_mem: name \"%s\" was already used\n", name_nt);
+			return -EBUSY;
+		}
+
+		if (reserve_mem_kho_revive(name_nt, size, align))
+			return 1;
+
+		start = memblock_phys_alloc(size, align);
+		if (!start) {
+			pr_err("reserve_mem: memblock allocation failed\n");
+			return -ENOMEM;
+		}
+
+		reserved_mem_add(start, size, name_nt);
+	}
+#else
 	char *name;
 	char *oldp;
 	int len;
@@ -2835,6 +2980,7 @@ static int __init reserve_mem(char *p)
 	}
 
 	reserved_mem_add(start, size, name);
+#endif
 
 	return 1;
 err_param:

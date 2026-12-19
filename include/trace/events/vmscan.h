@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM vmscan
 
 #if !defined(_TRACE_VMSCAN_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_VMSCAN_H
 #define _TRACE_VMSCAN_H
+#endif
 
 #include <linux/types.h>
 #include <linux/tracepoint.h>
@@ -27,10 +29,12 @@
 		{RECLAIM_WB_ASYNC,	"RECLAIM_WB_ASYNC"}	\
 		) : "RECLAIM_WB_NONE"
 
+#ifndef _VMSCAN_THROTTLE_WRITEBACK
 #define _VMSCAN_THROTTLE_WRITEBACK	(1 << VMSCAN_THROTTLE_WRITEBACK)
 #define _VMSCAN_THROTTLE_ISOLATED	(1 << VMSCAN_THROTTLE_ISOLATED)
 #define _VMSCAN_THROTTLE_NOPROGRESS	(1 << VMSCAN_THROTTLE_NOPROGRESS)
 #define _VMSCAN_THROTTLE_CONGESTED	(1 << VMSCAN_THROTTLE_CONGESTED)
+#endif
 
 #define show_throttle_flags(flags)						\
 	(flags) ? __print_flags(flags, "|",					\
@@ -176,7 +180,7 @@ TRACE_EVENT(mm_vmscan_wakeup_kswapd,
 
 DECLARE_EVENT_CLASS(mm_vmscan_direct_reclaim_begin_template,
 
-	TP_PROTO(gfp_t gfp_flags, int order, struct mem_cgroup *memcg),
+	TP_PROTO(gfp_t gfp_flags, int order, struct mem_cgroup *__safec_nullable memcg),
 
 	TP_ARGS(gfp_flags, order, memcg),
 
@@ -202,7 +206,7 @@ DECLARE_EVENT_CLASS(mm_vmscan_direct_reclaim_begin_template,
 
 DEFINE_EVENT(mm_vmscan_direct_reclaim_begin_template, mm_vmscan_direct_reclaim_begin,
 
-	TP_PROTO(gfp_t gfp_flags, int order, struct mem_cgroup *memcg),
+	TP_PROTO(gfp_t gfp_flags, int order, struct mem_cgroup *__safec_nullable memcg),
 
 	TP_ARGS(gfp_flags, order, memcg)
 );
@@ -210,7 +214,7 @@ DEFINE_EVENT(mm_vmscan_direct_reclaim_begin_template, mm_vmscan_direct_reclaim_b
 #ifdef CONFIG_MEMCG
 DEFINE_EVENT(mm_vmscan_direct_reclaim_begin_template, mm_vmscan_memcg_reclaim_begin,
 
-	TP_PROTO(gfp_t gfp_flags, int order, struct mem_cgroup *memcg),
+	TP_PROTO(gfp_t gfp_flags, int order, struct mem_cgroup *__safec_nullable memcg),
 
 	TP_ARGS(gfp_flags, order, memcg)
 );
@@ -218,7 +222,7 @@ DEFINE_EVENT(mm_vmscan_direct_reclaim_begin_template, mm_vmscan_memcg_reclaim_be
 
 DECLARE_EVENT_CLASS(mm_vmscan_direct_reclaim_end_template,
 
-	TP_PROTO(unsigned long nr_reclaimed, struct mem_cgroup *memcg),
+	TP_PROTO(unsigned long nr_reclaimed, struct mem_cgroup *__safec_nullable memcg),
 
 	TP_ARGS(nr_reclaimed, memcg),
 
@@ -241,7 +245,7 @@ DECLARE_EVENT_CLASS(mm_vmscan_direct_reclaim_end_template,
 
 DEFINE_EVENT(mm_vmscan_direct_reclaim_end_template, mm_vmscan_direct_reclaim_end,
 
-	TP_PROTO(unsigned long nr_reclaimed, struct mem_cgroup *memcg),
+	TP_PROTO(unsigned long nr_reclaimed, struct mem_cgroup *__safec_nullable memcg),
 
 	TP_ARGS(nr_reclaimed, memcg)
 );
@@ -249,7 +253,7 @@ DEFINE_EVENT(mm_vmscan_direct_reclaim_end_template, mm_vmscan_direct_reclaim_end
 #ifdef CONFIG_MEMCG
 DEFINE_EVENT(mm_vmscan_direct_reclaim_end_template, mm_vmscan_memcg_reclaim_end,
 
-	TP_PROTO(unsigned long nr_reclaimed, struct mem_cgroup *memcg),
+	TP_PROTO(unsigned long nr_reclaimed, struct mem_cgroup *__safec_nullable memcg),
 
 	TP_ARGS(nr_reclaimed, memcg)
 );
@@ -259,7 +263,7 @@ TRACE_EVENT(mm_shrink_slab_start,
 	TP_PROTO(struct shrinker *shr, struct shrink_control *sc,
 		long nr_objects_to_shrink, unsigned long cache_items,
 		unsigned long long delta, unsigned long total_scan,
-		int priority, struct mem_cgroup *memcg),
+		int priority, struct mem_cgroup *__safec_nullable memcg),
 
 	TP_ARGS(shr, sc, nr_objects_to_shrink, cache_items, delta, total_scan,
 		priority, memcg),
@@ -573,7 +577,7 @@ TRACE_EVENT(mm_vmscan_node_reclaim_begin,
 
 DEFINE_EVENT(mm_vmscan_direct_reclaim_end_template, mm_vmscan_node_reclaim_end,
 
-	TP_PROTO(unsigned long nr_reclaimed, struct mem_cgroup *memcg),
+	TP_PROTO(unsigned long nr_reclaimed, struct mem_cgroup *__safec_nullable memcg),
 
 	TP_ARGS(nr_reclaimed, memcg)
 );

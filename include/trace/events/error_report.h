@@ -8,7 +8,9 @@
 #define TRACE_SYSTEM error_report
 
 #if !defined(_TRACE_ERROR_REPORT_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_ERROR_REPORT_H
 #define _TRACE_ERROR_REPORT_H
+#endif
 
 #include <linux/tracepoint.h>
 

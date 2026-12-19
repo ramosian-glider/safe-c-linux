@@ -24,7 +24,7 @@
 static gate_desc bringup_idt_table[NUM_EXCEPTION_VECTORS] __page_aligned_data;
 
 /* This may run while still in the direct mapping */
-void startup_64_load_idt(void *vc_handler)
+void startup_64_load_idt(void *__safec_nullable vc_handler)
 {
 	struct desc_ptr desc = {
 		.address = (unsigned long)rip_rel_ptr(bringup_idt_table),
@@ -37,7 +37,11 @@ void startup_64_load_idt(void *vc_handler)
 	if (vc_handler) {
 		init_idt_data(&data, X86_TRAP_VC, vc_handler);
 		idt_init_desc(&idt_desc, &data);
-		native_write_idt_entry((gate_desc *)desc.address, X86_TRAP_VC, &idt_desc);
+		__unsafe {
+			native_write_idt_entry(
+				__unsafe_forge_single(gate_desc *, desc.address),
+				X86_TRAP_VC, &idt_desc);
+		}
 	}
 
 	native_load_idt(&desc);
@@ -48,8 +52,19 @@ void startup_64_load_idt(void *vc_handler)
  */
 void __init startup_64_setup_gdt_idt(void)
 {
-	struct gdt_page *gp = rip_rel_ptr((void *)(__force unsigned long)&gdt_page);
+#ifdef __SAFE_C__
+	struct gdt_page *__single gp;
+	void *__single __safec_nullable handler = 0;
+
+	__unsafe {
+		gp = rip_rel_ptr(__unsafe_forge_single(void *, (unsigned long)&gdt_page));
+	}
+#else
+	struct gdt_page *gp;
 	void *handler = NULL;
+
+	gp = rip_rel_ptr((void *)(__force unsigned long)&gdt_page);
+#endif
 
 	struct desc_ptr startup_gdt_descr = {
 		.address = (unsigned long)gp->gdt,
@@ -60,9 +75,11 @@ void __init startup_64_setup_gdt_idt(void)
 	native_load_gdt(&startup_gdt_descr);
 
 	/* New GDT is live - reload data segment registers */
-	asm volatile("movl %%eax, %%ds\n"
-		     "movl %%eax, %%ss\n"
-		     "movl %%eax, %%es\n" : : "a"(__KERNEL_DS) : "memory");
+	__unsafe {
+		asm volatile("movl %%eax, %%ds\n"
+			     "movl %%eax, %%ss\n"
+			     "movl %%eax, %%es\n" : : "a"(__KERNEL_DS) : "memory");
+	}
 
 	if (IS_ENABLED(CONFIG_AMD_MEM_ENCRYPT))
 		handler = rip_rel_ptr(vc_no_ghcb);

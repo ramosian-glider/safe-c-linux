@@ -164,10 +164,10 @@ static inline void inet_sk_init_flowi4(const struct inet_sock *inet,
 }
 
 struct rtable *ip_route_output_key_hash(struct net *net, struct flowi4 *flp,
-					const struct sk_buff *skb);
+					const struct sk_buff *__safec_nullable skb);
 struct rtable *ip_route_output_key_hash_rcu(struct net *net, struct flowi4 *flp,
 					    struct fib_result *res,
-					    const struct sk_buff *skb);
+					    const struct sk_buff *__safec_nullable skb);
 
 static inline struct rtable *__ip_route_output_key(struct net *net,
 						   struct flowi4 *flp)
@@ -176,7 +176,7 @@ static inline struct rtable *__ip_route_output_key(struct net *net,
 }
 
 struct rtable *ip_route_output_flow(struct net *, struct flowi4 *flp,
-				    const struct sock *sk);
+				    const struct sock *__safec_nullable sk);
 struct dst_entry *ipv4_blackhole_route(struct net *net,
 				       struct dst_entry *dst_orig);
 
@@ -205,7 +205,7 @@ static inline struct rtable *ip_route_output(struct net *net, __be32 daddr,
 }
 
 static inline struct rtable *ip_route_output_ports(struct net *net, struct flowi4 *fl4,
-						   const struct sock *sk,
+						   const struct sock *__safec_nullable sk,
 						   __be32 daddr, __be32 saddr,
 						   __be16 dport, __be16 sport,
 						   __u8 proto, __u8 tos, int oif)
@@ -405,7 +405,7 @@ static inline int ip4_dst_hoplimit(const struct dst_entry *dst)
 	return hoplimit;
 }
 
-static inline struct neighbour *ip_neigh_gw4(struct net_device *dev,
+static inline struct neighbour *__safec_nullable ip_neigh_gw4(struct net_device *dev,
 					     __be32 daddr)
 {
 	struct neighbour *neigh;
@@ -420,7 +420,7 @@ static inline struct neighbour *ip_neigh_gw4(struct net_device *dev,
 	return neigh;
 }
 
-static inline struct neighbour *ip_neigh_for_gw(struct rtable *rt,
+static inline struct neighbour *__safec_nullable ip_neigh_for_gw(struct rtable *rt,
 						struct sk_buff *skb,
 						bool *is_v6gw)
 {

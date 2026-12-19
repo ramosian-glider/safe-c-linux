@@ -72,6 +72,8 @@
  * This metadata is used to optimize the gap updating code and in reverse
  * searching for gaps or any other code that needs to find the end of the data.
  */
+typedef void __rcu *__safec_nullable mt_slot_t;
+
 struct maple_metadata {
 	unsigned char end;	/* end of data */
 	unsigned char gap;	/* offset of largest gap */
@@ -102,9 +104,9 @@ struct maple_range_64 {
 	struct maple_pnode *parent;
 	unsigned long pivot[MAPLE_RANGE64_SLOTS - 1];
 	union {
-		void __rcu *slot[MAPLE_RANGE64_SLOTS];
+		mt_slot_t slot[MAPLE_RANGE64_SLOTS];
 		struct {
-			void __rcu *pad[MAPLE_RANGE64_SLOTS - 1];
+			mt_slot_t pad[MAPLE_RANGE64_SLOTS - 1];
 			struct maple_metadata meta;
 		};
 	};
@@ -122,14 +124,14 @@ struct maple_range_64 {
 struct maple_arange_64 {
 	struct maple_pnode *parent;
 	unsigned long pivot[MAPLE_ARANGE64_SLOTS - 1];
-	void __rcu *slot[MAPLE_ARANGE64_SLOTS];
+	mt_slot_t slot[MAPLE_ARANGE64_SLOTS];
 	unsigned long gap[MAPLE_ARANGE64_SLOTS];
 	struct maple_metadata meta;
 };
 
 struct maple_topiary {
 	struct maple_pnode *parent;
-	struct maple_enode *next; /* Overlaps the pivot */
+	struct maple_enode *__safec_nullable next; /* Overlaps the pivot */
 };
 
 enum maple_type {
@@ -173,7 +175,7 @@ struct maple_copy {
 		enum maple_type mt;
 	} src[4];
 	/* Simulated node */
-	void __rcu *slot[3];
+	mt_slot_t slot[3];
 	unsigned long gap[3];
 	unsigned long min;
 	union {
@@ -266,7 +268,7 @@ struct maple_tree {
 #endif
 	};
 	unsigned int	ma_flags;
-	void __rcu      *ma_root;
+	mt_slot_t       ma_root;
 };
 
 /**
@@ -326,7 +328,7 @@ struct maple_node {
 	union {
 		struct {
 			struct maple_pnode *parent;
-			void __rcu *slot[MAPLE_NODE_SLOTS];
+			mt_slot_t slot[MAPLE_NODE_SLOTS];
 		};
 		struct {
 			void *pad;
@@ -351,12 +353,12 @@ struct maple_node {
  * safely at a later date.  This is done to support RCU.
  */
 struct ma_topiary {
-	struct maple_enode *head;
-	struct maple_enode *tail;
+	struct maple_enode *__safec_nullable head;
+	struct maple_enode *__safec_nullable tail;
 	struct maple_tree *mtree;
 };
 
-void *mtree_load(struct maple_tree *mt, unsigned long index);
+void *__safec_nullable mtree_load(struct maple_tree *mt, unsigned long index);
 
 int mtree_insert(struct maple_tree *mt, unsigned long index,
 		void *entry, gfp_t gfp);
@@ -472,11 +474,11 @@ struct ma_state {
 	struct maple_tree *tree;	/* The tree we're operating in */
 	unsigned long index;		/* The index we're operating on - range start */
 	unsigned long last;		/* The last index we're operating on - range end */
-	struct maple_enode *node;	/* The node containing this entry */
+	struct maple_enode *__safec_nullable node;	/* The node containing this entry */
 	unsigned long min;		/* The minimum index of this node - implied pivot min */
 	unsigned long max;		/* The maximum index of this node - implied pivot max */
-	struct slab_sheaf *sheaf;	/* Allocated nodes for this operation */
-	struct maple_node *alloc;	/* A single allocated node for fast path writes */
+	struct slab_sheaf *__safec_nullable sheaf;	/* Allocated nodes for this operation */
+	struct maple_node *__safec_nullable alloc;	/* A single allocated node for fast path writes */
 	unsigned long node_request;	/* The number of nodes to allocate for this operation */
 	enum maple_status status;	/* The status of the state (active, start, none, etc) */
 	unsigned char depth;		/* depth of tree descent during write */
@@ -501,9 +503,9 @@ struct ma_wr_state {
 	unsigned char offset_end;	/* The offset where the write ends */
 	unsigned long *pivots;		/* mas->node->pivots pointer */
 	unsigned long end_piv;		/* The pivot at the offset end */
-	void __rcu **slots;		/* mas->node->slots pointer */
-	void *entry;			/* The entry to write */
-	void *content;			/* The existing entry that is being overwritten */
+	mt_slot_t *slots;		/* mas->node->slots pointer */
+	void *__safec_nullable entry;		/* The entry to write */
+	void *__safec_nullable content;		/* The existing entry that is being overwritten */
 	unsigned char vacant_height;	/* Height of lowest node with free space */
 	unsigned char sufficient_height;/* Height of lowest node with min sufficiency + 1 nodes */
 };
@@ -562,15 +564,15 @@ struct ma_wr_state {
 	}
 
 void *mas_walk(struct ma_state *mas);
-void *mas_store(struct ma_state *mas, void *entry);
+void *__safec_nullable mas_store(struct ma_state *mas, void *__safec_nullable entry);
 void *mas_erase(struct ma_state *mas);
-int mas_store_gfp(struct ma_state *mas, void *entry, gfp_t gfp);
+int mas_store_gfp(struct ma_state *mas, void *__safec_nullable entry, gfp_t gfp);
 void mas_store_prealloc(struct ma_state *mas, void *entry);
 void *mas_find(struct ma_state *mas, unsigned long max);
 void *mas_find_range(struct ma_state *mas, unsigned long max);
 void *mas_find_rev(struct ma_state *mas, unsigned long min);
 void *mas_find_range_rev(struct ma_state *mas, unsigned long max);
-int mas_preallocate(struct ma_state *mas, void *entry, gfp_t gfp);
+int mas_preallocate(struct ma_state *mas, void *__safec_nullable entry, gfp_t gfp);
 int mas_alloc_cyclic(struct ma_state *mas, unsigned long *startp,
 		void *entry, unsigned long range_lo, unsigned long range_hi,
 		unsigned long *next, gfp_t gfp);

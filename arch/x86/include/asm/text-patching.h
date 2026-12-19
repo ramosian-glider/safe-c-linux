@@ -34,14 +34,14 @@ extern void text_poke_apply_relocation(u8 *buf, const u8 * const instr, size_t i
 extern void *text_poke(void *addr, const void *opcode, size_t len);
 extern void smp_text_poke_sync_each_cpu(void);
 extern void *text_poke_kgdb(void *addr, const void *opcode, size_t len);
-extern void *text_poke_copy(void *addr, const void *opcode, size_t len);
+extern void *__safec_nullable text_poke_copy(void *addr, const void *opcode, size_t len);
 #define text_poke_copy text_poke_copy
-extern void *text_poke_copy_locked(void *addr, const void *opcode, size_t len, bool core_ok);
-extern void *text_poke_set(void *addr, int c, size_t len);
+extern void *__safec_nullable text_poke_copy_locked(void *addr, const void *opcode, size_t len, bool core_ok);
+extern void *__safec_nullable text_poke_set(void *addr, int c, size_t len);
 extern int smp_text_poke_int3_handler(struct pt_regs *regs);
-extern void smp_text_poke_single(void *addr, const void *opcode, size_t len, const void *emulate);
+extern void smp_text_poke_single(void *addr, const void *opcode, size_t len, const void *__safec_nullable emulate);
 
-extern void smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate);
+extern void smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *__safec_nullable emulate);
 extern void smp_text_poke_batch_finish(void);
 
 #define INT3_INSN_SIZE		1
@@ -92,6 +92,39 @@ union text_poke_insn {
 static __always_inline
 void __text_gen_insn(void *buf, u8 opcode, const void *addr, const void *dest, int size)
 {
+#ifdef __SAFE_C__
+	union text_poke_insn *__single insn;
+
+	__unsafe {
+		insn = __unsafe_forge_single(union text_poke_insn *, buf);
+	}
+
+	BUG_ON(size < text_opcode_size(opcode));
+
+	/*
+	 * Hide the addresses to avoid the compiler folding in constants when
+	 * referencing code, these can mess up annotations like
+	 * ANNOTATE_NOENDBR.
+	 */
+	__unsafe {
+		OPTIMIZER_HIDE_VAR(insn);
+		OPTIMIZER_HIDE_VAR(addr);
+		OPTIMIZER_HIDE_VAR(dest);
+	}
+
+	insn->opcode = opcode;
+
+	if (size > 1) {
+		insn->disp = (long)dest - ((long)addr + size);
+		if (size == 2) {
+			/*
+			 * Ensure that for JMP8 the displacement
+			 * actually fits the signed byte.
+			 */
+			BUG_ON((insn->disp >> 31) != (insn->disp >> 7));
+		}
+	}
+#else
 	union text_poke_insn *insn = buf;
 
 	BUG_ON(size < text_opcode_size(opcode));
@@ -117,8 +150,10 @@ void __text_gen_insn(void *buf, u8 opcode, const void *addr, const void *dest, i
 			BUG_ON((insn->disp >> 31) != (insn->disp >> 7));
 		}
 	}
+#endif
 }
 
+__unsafe
 static __always_inline
 void *text_gen_insn(u8 opcode, const void *addr, const void *dest)
 {
@@ -128,7 +163,7 @@ void *text_gen_insn(u8 opcode, const void *addr, const void *dest)
 }
 
 extern int after_bootmem;
-extern __ro_after_init struct mm_struct *text_poke_mm;
+extern __ro_after_init struct mm_struct *__safec_nullable text_poke_mm;
 extern __ro_after_init unsigned long text_poke_mm_addr;
 
 #ifndef CONFIG_UML_X86
@@ -152,13 +187,19 @@ void int3_emulate_push(struct pt_regs *regs, unsigned long val)
 	 * FIXUP_FRAME macro.
 	 */
 	regs->sp -= sizeof(unsigned long);
-	*(unsigned long *)regs->sp = val;
+	__unsafe { *__unsafe_forge_single(unsigned long *, regs->sp) = val; }
 }
 
 static __always_inline
 unsigned long int3_emulate_pop(struct pt_regs *regs)
 {
+#ifdef __SAFE_C__
+	unsigned long val;
+
+	__unsafe { val = *__unsafe_forge_single(unsigned long *, regs->sp); }
+#else
 	unsigned long val = *(unsigned long *)regs->sp;
+#endif
 	regs->sp += sizeof(unsigned long);
 	return val;
 }

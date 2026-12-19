@@ -46,11 +46,15 @@ struct irq_info {
 	struct			hlist_node node;
 	int			irq;
 	spinlock_t		lock;	/* Protects list not the hash */
-	struct list_head	*head;
+	struct list_head	*__safec_nullable head;
 };
 
 #define IRQ_HASH_BITS		5	/* Can be adjusted later */
+#ifdef __SAFE_C__
+static struct hlist_head irq_lists[1 << IRQ_HASH_BITS];
+#else
 static DEFINE_HASHTABLE(irq_lists, IRQ_HASH_BITS);
+#endif
 static DEFINE_MUTEX(hash_mutex);	/* Used to walk the hash */
 
 static bool skip_txen_test;
@@ -73,18 +77,29 @@ MODULE_PARM_DESC(skip_txen_test, "Skip checking for the TXEN bug at init time");
  */
 static irqreturn_t serial8250_interrupt(int irq, void *dev_id)
 {
+#ifdef __SAFE_C__
+	struct irq_info *__single i;
+
+	__unsafe { i = dev_id; }
+#else
 	struct irq_info *i = dev_id;
+#endif
+	struct list_head *__safec_nullable head;
 	struct list_head *l, *end = NULL;
 	int pass_counter = 0, handled = 0;
 
 	guard(spinlock)(&i->lock);
 
-	l = i->head;
+	head = i->head;
+	if (!head)
+		return IRQ_NONE;
+
+	l = head;
 	do {
 		struct uart_8250_port *up = list_entry(l, struct uart_8250_port, list);
 		struct uart_port *port = &up->port;
 
-		if (port->handle_irq(port)) {
+		if (port->handle_irq && port->handle_irq(port)) {
 			handled = 1;
 			end = NULL;
 		} else if (end == NULL)
@@ -92,7 +107,7 @@ static irqreturn_t serial8250_interrupt(int irq, void *dev_id)
 
 		l = l->next;
 
-		if (l == i->head && pass_counter++ > PASS_LIMIT)
+		if (l == head && pass_counter++ > PASS_LIMIT)
 			break;
 	} while (l != end);
 
@@ -108,19 +123,24 @@ static irqreturn_t serial8250_interrupt(int irq, void *dev_id)
  */
 static void serial_do_unlink(struct irq_info *i, struct uart_8250_port *up)
 {
+	struct list_head *__safec_nullable head;
+	bool free_info = false;
+
 	spin_lock_irq(&i->lock);
 
-	if (!list_empty(i->head)) {
-		if (i->head == &up->list)
-			i->head = i->head->next;
+	head = i->head;
+	if (head && !list_empty(head)) {
+		if (head == &up->list)
+			i->head = head->next;
 		list_del(&up->list);
 	} else {
-		BUG_ON(i->head != &up->list);
+		BUG_ON(head != &up->list);
 		i->head = NULL;
+		free_info = true;
 	}
 	spin_unlock_irq(&i->lock);
 	/* List empty so throw away the hash node */
-	if (i->head == NULL) {
+	if (free_info) {
 		hlist_del(&i->node);
 		kfree(i);
 	}
@@ -143,7 +163,7 @@ static struct irq_info *serial_get_or_create_irq_info(const struct uart_8250_por
 
 	i = kzalloc_obj(*i);
 	if (i == NULL)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	spin_lock_init(&i->lock);
 	i->irq = up->port.irq;
@@ -162,8 +182,10 @@ static int serial_link_irq_chain(struct uart_8250_port *up)
 		return PTR_ERR(i);
 
 	scoped_guard(spinlock_irq, &i->lock) {
-		if (i->head) {
-			list_add(&up->list, i->head);
+		struct list_head *__safec_nullable head = i->head;
+
+		if (head) {
+			list_add(&up->list, head);
 
 			return 0;
 		}
@@ -172,7 +194,7 @@ static int serial_link_irq_chain(struct uart_8250_port *up)
 		i->head = &up->list;
 	}
 
-	ret = request_irq(up->port.irq, serial8250_interrupt, up->port.irqflags, up->port.name, i);
+	__unsafe { ret = request_irq(up->port.irq, serial8250_interrupt, up->port.irqflags, up->port.name, i); }
 	if (ret < 0)
 		serial_do_unlink(i, up);
 
@@ -187,11 +209,13 @@ static void serial_unlink_irq_chain(struct uart_8250_port *up)
 
 	hash_for_each_possible(irq_lists, i, node, up->port.irq)
 		if (i->irq == up->port.irq) {
-			if (WARN_ON(i->head == NULL))
+			struct list_head *__safec_nullable head = i->head;
+
+			if (WARN_ON(head == NULL) || !head)
 				return;
 
-			if (list_empty(i->head))
-				free_irq(up->port.irq, i);
+			if (list_empty(head))
+				__unsafe { free_irq(up->port.irq, i); }
 
 			serial_do_unlink(i, up);
 
@@ -211,7 +235,8 @@ static void serial8250_timeout(struct timer_list *t)
 {
 	struct uart_8250_port *up = timer_container_of(up, t, timer);
 
-	up->port.handle_irq(&up->port);
+	if (up->port.handle_irq)
+		up->port.handle_irq(&up->port);
 	mod_timer(&up->timer, jiffies + uart_poll_timeout(&up->port));
 }
 
@@ -307,7 +332,7 @@ static void univ8250_release_irq(struct uart_8250_port *up)
 		serial_unlink_irq_chain(up);
 }
 
-const struct uart_ops *univ8250_port_base_ops;
+const struct uart_ops *__safec_nullable univ8250_port_base_ops;
 struct uart_ops univ8250_port_ops;
 
 static const struct uart_8250_ops univ8250_driver_ops = {
@@ -340,7 +365,7 @@ static inline void serial8250_apply_quirks(struct uart_8250_port *up)
 	up->port.quirks |= skip_txen_test ? UPQ_NO_TXEN_TEST : 0;
 }
 
-struct uart_8250_port *serial8250_setup_port(int index)
+struct uart_8250_port *__safec_nullable serial8250_setup_port(int index)
 {
 	struct uart_8250_port *up;
 
@@ -356,7 +381,7 @@ struct uart_8250_port *serial8250_setup_port(int index)
 		univ8250_port_base_ops = up->port.ops;
 	up->port.ops = &univ8250_port_ops;
 
-	timer_setup(&up->timer, serial8250_timeout, 0);
+	__unsafe { timer_setup(&up->timer, serial8250_timeout, 0); }
 
 	up->ops = &univ8250_driver_ops;
 
@@ -381,7 +406,7 @@ void __init serial8250_register_ports(struct uart_driver *drv, struct device *de
 		up->port.dev = dev;
 
 		if (uart_console_registered(&up->port))
-			pm_runtime_get_sync(up->port.dev);
+			pm_runtime_get_sync(dev);
 
 		serial8250_apply_quirks(up);
 		uart_add_one_port(drv, &up->port);
@@ -420,7 +445,7 @@ static void univ8250_console_device_unlock(struct console *co, unsigned long fla
 	__uart_port_unlock_irqrestore(up, flags);
 }
 
-static int univ8250_console_setup(struct console *co, char *options)
+static int univ8250_console_setup(struct console *co, char *__safec_nullable options)
 {
 	struct uart_8250_port *up;
 	struct uart_port *port;
@@ -449,9 +474,15 @@ static int univ8250_console_setup(struct console *co, char *options)
 	/* link port to console */
 	uart_port_set_cons(port, co);
 
+#ifdef __SAFE_C__
+	__unsafe { retval = serial8250_console_setup(port, options, false); }
+	if (retval != 0)
+		__unsafe { uart_port_set_cons(port, NULL); }
+#else
 	retval = serial8250_console_setup(port, options, false);
 	if (retval != 0)
 		uart_port_set_cons(port, NULL);
+#endif
 	return retval;
 }
 
@@ -482,18 +513,19 @@ static int univ8250_console_exit(struct console *co)
  *	Returns 0 if console matches; otherwise non-zero to use default matching
  */
 static int univ8250_console_match(struct console *co, char *name, int idx,
-				  char *options)
+				  char *__safec_nullable options)
 {
 	char match[] = "uart";	/* 8250-specific earlycon name */
 	enum uart_iotype iotype;
 	resource_size_t addr;
 	int i;
 
-	if (strncmp(name, match, 4) != 0)
-		return -ENODEV;
-
-	if (uart_parse_earlycon(options, &iotype, &addr, &options))
-		return -ENODEV;
+	__unsafe {
+		if (strncmp(__unsafe_forge_null_terminated(const char *, name), match, 4) != 0)
+			return -ENODEV;
+		if (uart_parse_earlycon(options, &iotype, &addr, &options))
+			return -ENODEV;
+	}
 
 	/* try to match the port specified on the command line */
 	for (i = 0; i < nr_uarts; i++) {
@@ -510,7 +542,7 @@ static int univ8250_console_match(struct console *co, char *name, int idx,
 
 		co->index = i;
 		uart_port_set_cons(port, co);
-		return serial8250_console_setup(port, options, true);
+		__unsafe { return serial8250_console_setup(port, options, true); }
 	}
 
 	return -ENODEV;
@@ -528,7 +560,9 @@ static struct console univ8250_console = {
 	.match		= univ8250_console_match,
 	.flags		= CON_PRINTBUFFER | CON_ANYTIME | CON_NBCON,
 	.index		= -1,
+#ifndef __SAFE_C__
 	.data		= &serial8250_reg,
+#endif
 };
 
 static int __init univ8250_console_init(void)
@@ -536,6 +570,9 @@ static int __init univ8250_console_init(void)
 	if (nr_uarts == 0)
 		return -ENODEV;
 
+#ifdef __SAFE_C__
+	__unsafe { univ8250_console.data = &serial8250_reg; }
+#endif
 	serial8250_isa_init_ports();
 	register_console(&univ8250_console);
 	return 0;
@@ -606,12 +643,18 @@ int __init early_serial_setup(struct uart_port *port)
  */
 void serial8250_suspend_port(struct uart_8250_port *up)
 {
-	struct uart_port *port = &up->port;
+	struct uart_port *__single port = &up->port;
 
 	if (uart_console(port)) {
 		/* No irq_work may be queued when suspending */
+#ifdef __SAFE_C__
+		uart_port_lock_irq(port);
+		up->console_msr_work_allow = false;
+		uart_port_unlock_irq(port);
+#else
 		scoped_guard(uart_port_lock_irq, port)
 			up->console_msr_work_allow = false;
+#endif
 		irq_work_sync(&up->console_msr_work);
 
 		if (!console_suspend_enabled && port->type != PORT_8250) {
@@ -694,7 +737,7 @@ static bool serial8250_match_port(const struct uart_port *port1,
 		return false;
 }
 
-static struct uart_8250_port *serial8250_find_match_or_unused(const struct uart_port *port)
+static struct uart_8250_port *__safec_nullable serial8250_find_match_or_unused(const struct uart_port *port)
 {
 	int i;
 
@@ -805,7 +848,7 @@ static int __serial8250_register_8250_port(struct uart_8250_port *uart,
 		if (IS_ERR(gpios))
 			return PTR_ERR(gpios);
 
-		uart->gpios = gpios;
+		__unsafe { uart->gpios = gpios; }
 	}
 
 	serial8250_set_defaults(uart);
@@ -851,8 +894,12 @@ static int __serial8250_register_8250_port(struct uart_8250_port *uart,
 
 	/* Check the type (again)! It might have changed by the port.type assignment above. */
 	if (uart->port.type != PORT_8250_CIR) {
-		if (uart_console_registered(&uart->port))
-			pm_runtime_get_sync(uart->port.dev);
+		if (uart_console_registered(&uart->port)) {
+			struct device *__safec_nullable pdev = uart->port.dev;
+
+			if (pdev)
+				pm_runtime_get_sync(pdev);
+		}
 
 		if (serial8250_isa_config != NULL)
 			serial8250_isa_config(0, &uart->port,
@@ -863,7 +910,7 @@ static int __serial8250_register_8250_port(struct uart_8250_port *uart,
 					&uart->port);
 		if (ret)
 			return ret;
-	} else {
+	} else if (uart->port.dev) {
 		dev_info(uart->port.dev,
 			"skipping CIR port at 0x%lx / 0x%llx, IRQ %d\n",
 			uart->port.iobase,
@@ -906,7 +953,7 @@ struct uart_8250_port *serial8250_register_8250_port(const struct uart_8250_port
 	int ret;
 
 	if (up->port.uartclk == 0)
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	guard(mutex)(&serial_mutex);
 
@@ -918,18 +965,25 @@ struct uart_8250_port *serial8250_register_8250_port(const struct uart_8250_port
 		 */
 		uart = serial8250_setup_port(nr_uarts);
 		if (!uart)
-			return ERR_PTR(-ENOSPC);
+			__unsafe { return ERR_PTR(-ENOSPC); }
 		nr_uarts++;
 	}
 
 	/* Check if it is CIR already. We check this below again, see there why. */
 	if (uart->port.type == PORT_8250_CIR)
-		return ERR_PTR(-ENODEV);
+		__unsafe { return ERR_PTR(-ENODEV); }
 
 	ret = __serial8250_register_8250_port(uart, up);
 	if (ret < 0) {
+#ifdef __SAFE_C__
+		__unsafe {
+			uart->port.dev = 0;
+			return ERR_PTR(ret);
+		}
+#else
 		uart->port.dev = NULL;
 		return ERR_PTR(ret);
+#endif
 	}
 
 	return uart;
@@ -963,7 +1017,11 @@ void serial8250_unregister_port(struct uart_8250_port *uart)
 		serial8250_apply_quirks(uart);
 		uart_add_one_port(&serial8250_reg, &uart->port);
 	} else {
+#ifdef __SAFE_C__
+		__unsafe { uart->port.dev = 0; }
+#else
 		uart->port.dev = NULL;
+#endif
 	}
 }
 EXPORT_SYMBOL(serial8250_unregister_port);

@@ -33,7 +33,12 @@ int simple_getattr(const struct mnt_idmap *idmap, const struct path *path,
 		   struct kstat *stat, u32 request_mask,
 		   unsigned int query_flags)
 {
-	struct inode *inode = d_inode(path->dentry);
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+
+	if (!dentry)
+		return -ENOENT;
+	inode = d_inode(dentry);
 	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
 	stat->blocks = inode->i_mapping->nrpages << (PAGE_SHIFT - 9);
 	return 0;
@@ -68,23 +73,40 @@ EXPORT_SYMBOL(always_delete_dentry);
  */
 struct dentry *simple_lookup(struct inode *dir, struct dentry *dentry, unsigned int flags)
 {
+#ifdef __SAFE_C__
+	unsigned int len;
+
+	__unsafe { len = dentry->d_name.len; }
+	if (len > NAME_MAX)
+		__unsafe { return ERR_PTR(-ENAMETOOLONG); }
+#else
 	if (dentry->d_name.len > NAME_MAX)
 		return ERR_PTR(-ENAMETOOLONG);
+#endif
 	if (!dentry->d_op && !(dentry->d_flags & DCACHE_DONTCACHE)) {
 		spin_lock(&dentry->d_lock);
 		dentry->d_flags |= DCACHE_DONTCACHE;
 		spin_unlock(&dentry->d_lock);
 	}
-	if (IS_ENABLED(CONFIG_UNICODE) && IS_CASEFOLDED(dir))
+	if (IS_ENABLED(CONFIG_UNICODE) && IS_CASEFOLDED(dir)) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 
+#ifdef __SAFE_C__
+	__unsafe { return d_splice_alias(0, dentry); }
+#else
 	return d_splice_alias(NULL, dentry);
+#endif
 }
 EXPORT_SYMBOL(simple_lookup);
 
 int dcache_dir_open(struct inode *inode, struct file *file)
 {
-	file->private_data = d_alloc_cursor(file->f_path.dentry);
+	__unsafe { file->private_data = d_alloc_cursor(file->f_path.dentry); }
 
 	return file->private_data ? 0 : -ENOMEM;
 }
@@ -92,7 +114,15 @@ EXPORT_SYMBOL(dcache_dir_open);
 
 int dcache_dir_close(struct inode *inode, struct file *file)
 {
+#ifdef __SAFE_C__
+	struct dentry *__single __safec_nullable cursor;
+
+	__unsafe { cursor = file->private_data; }
+	if (cursor)
+		dput(cursor);
+#else
 	dput(file->private_data);
+#endif
 	return 0;
 }
 EXPORT_SYMBOL(dcache_dir_close);
@@ -104,12 +134,22 @@ EXPORT_SYMBOL(dcache_dir_close);
  * found, dentry is grabbed and returned to caller.
  * If no such element exists, NULL is returned.
  */
+#ifdef __SAFE_C__
+static struct dentry *__safec_nullable scan_positives(struct dentry *cursor,
+					struct hlist_node **p,
+					loff_t count,
+					struct dentry *__safec_nullable last)
+{
+	struct dentry *dentry = cursor->d_parent;
+	struct dentry *__safec_nullable found = NULL;
+#else
 static struct dentry *scan_positives(struct dentry *cursor,
 					struct hlist_node **p,
 					loff_t count,
 					struct dentry *last)
 {
 	struct dentry *dentry = cursor->d_parent, *found = NULL;
+#endif
 
 	spin_lock(&dentry->d_lock);
 	while (*p) {
@@ -138,13 +178,17 @@ static struct dentry *scan_positives(struct dentry *cursor,
 		}
 	}
 	spin_unlock(&dentry->d_lock);
-	dput(last);
+	if (last)
+		dput(last);
 	return found;
 }
 
 loff_t dcache_dir_lseek(struct file *file, loff_t offset, int whence)
 {
-	struct dentry *dentry = file->f_path.dentry;
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+
+	if (!dentry)
+		return -ENOENT;
 	switch (whence) {
 		case 1:
 			offset += file->f_pos;
@@ -157,10 +201,17 @@ loff_t dcache_dir_lseek(struct file *file, loff_t offset, int whence)
 			return -EINVAL;
 	}
 	if (offset != file->f_pos) {
+#ifdef __SAFE_C__
+		struct dentry *__single cursor;
+		struct dentry *__safec_nullable to = NULL;
+
+		__unsafe { cursor = file->private_data; }
+#else
 		struct dentry *cursor = file->private_data;
 		struct dentry *to = NULL;
+#endif
 
-		inode_lock_shared(dentry->d_inode);
+		inode_lock_shared(d_inode(dentry));
 
 		if (offset > 2)
 			to = scan_positives(cursor, &dentry->d_children.first,
@@ -170,11 +221,12 @@ loff_t dcache_dir_lseek(struct file *file, loff_t offset, int whence)
 		if (to)
 			hlist_add_behind(&cursor->d_sib, &to->d_sib);
 		spin_unlock(&dentry->d_lock);
-		dput(to);
+		if (to)
+			dput(to);
 
 		file->f_pos = offset;
 
-		inode_unlock_shared(dentry->d_inode);
+		inode_unlock_shared(d_inode(dentry));
 	}
 	return offset;
 }
@@ -188,9 +240,22 @@ EXPORT_SYMBOL(dcache_dir_lseek);
 
 int dcache_readdir(struct file *file, struct dir_context *ctx)
 {
-	struct dentry *dentry = file->f_path.dentry;
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+#ifdef __SAFE_C__
+	struct dentry *__single cursor;
+	struct dentry *__safec_nullable next = NULL;
+
+	if (!dentry)
+		return -ENOENT;
+
+	__unsafe { cursor = file->private_data; }
+#else
 	struct dentry *cursor = file->private_data;
 	struct dentry *next = NULL;
+
+	if (!dentry)
+		return -ENOENT;
+#endif
 	struct hlist_node **p;
 
 	if (!dir_emit_dots(file, ctx))
@@ -202,10 +267,26 @@ int dcache_readdir(struct file *file, struct dir_context *ctx)
 		p = &cursor->d_sib.next;
 
 	while ((next = scan_positives(cursor, p, 1, next)) != NULL) {
+#ifdef __SAFE_C__
+		{
+			bool ok;
+
+			__unsafe {
+				ok = dir_emit(ctx,
+					      __unsafe_forge_null_terminated(const char *, next->d_name.name),
+					      next->d_name.len,
+					      d_inode(next)->i_ino,
+					      fs_umode_to_dtype(d_inode(next)->i_mode));
+			}
+			if (!ok)
+				break;
+		}
+#else
 		if (!dir_emit(ctx, next->d_name.name, next->d_name.len,
 			      d_inode(next)->i_ino,
 			      fs_umode_to_dtype(d_inode(next)->i_mode)))
 			break;
+#endif
 		ctx->pos++;
 		p = &next->d_sib.next;
 	}
@@ -214,7 +295,8 @@ int dcache_readdir(struct file *file, struct dir_context *ctx)
 	if (next)
 		hlist_add_before(&cursor->d_sib, &next->d_sib);
 	spin_unlock(&dentry->d_lock);
-	dput(next);
+	if (next)
+		dput(next);
 
 	return 0;
 }
@@ -255,7 +337,7 @@ enum {
 
 static void offset_set(struct dentry *dentry, long offset)
 {
-	dentry->d_fsdata = (void *)offset;
+	__unsafe { dentry->d_fsdata = __unsafe_forge_single(void *, offset); }
 }
 
 static long dentry2offset(struct dentry *dentry)
@@ -302,8 +384,11 @@ int simple_offset_add(struct offset_ctx *octx, struct dentry *dentry)
 	if (dentry2offset(dentry) != 0)
 		return -EBUSY;
 
-	ret = mas_alloc_cyclic(&mas, &offset, dentry, DIR_OFFSET_MIN,
-			       DIR_OFFSET_MAX, &octx->next_offset, GFP_KERNEL);
+	__unsafe {
+		ret = mas_alloc_cyclic(&mas, &offset, dentry, DIR_OFFSET_MIN,
+				       DIR_OFFSET_MAX, &octx->next_offset,
+				       GFP_KERNEL);
+	}
 	if (unlikely(ret < 0))
 		return ret == -EBUSY ? -ENOSPC : ret;
 
@@ -318,7 +403,7 @@ static int simple_offset_replace(struct offset_ctx *octx, struct dentry *dentry,
 
 	MA_STATE(mas, &octx->mt, offset, offset);
 
-	ret = mas_store_gfp(&mas, dentry, GFP_KERNEL);
+	__unsafe { ret = mas_store_gfp(&mas, dentry, GFP_KERNEL); }
 	if (ret)
 		return ret;
 	offset_set(dentry, offset);
@@ -362,12 +447,17 @@ void simple_offset_remove(struct offset_ctx *octx, struct dentry *dentry)
 void simple_offset_rename(struct inode *old_dir, struct dentry *old_dentry,
 			  struct inode *new_dir, struct dentry *new_dentry)
 {
-	struct offset_ctx *old_ctx = old_dir->i_op->get_offset_ctx(old_dir);
-	struct offset_ctx *new_ctx = new_dir->i_op->get_offset_ctx(new_dir);
+	struct offset_ctx *old_ctx;
+	struct offset_ctx *new_ctx;
 	long new_offset = dentry2offset(new_dentry);
 
 	if (WARN_ON(!new_offset))
 		return;
+	if (!old_dir->i_op->get_offset_ctx || !new_dir->i_op->get_offset_ctx)
+		return;
+
+	old_ctx = old_dir->i_op->get_offset_ctx(old_dir);
+	new_ctx = new_dir->i_op->get_offset_ctx(new_dir);
 
 	simple_offset_remove(old_ctx, old_dentry);
 	offset_set(new_dentry, 0);
@@ -392,8 +482,16 @@ int simple_offset_rename_exchange(struct inode *old_dir,
 				  struct inode *new_dir,
 				  struct dentry *new_dentry)
 {
-	struct offset_ctx *old_ctx = old_dir->i_op->get_offset_ctx(old_dir);
-	struct offset_ctx *new_ctx = new_dir->i_op->get_offset_ctx(new_dir);
+	struct offset_ctx *(*old_get)(struct inode *) = old_dir->i_op->get_offset_ctx;
+	struct offset_ctx *(*new_get)(struct inode *) = new_dir->i_op->get_offset_ctx;
+	struct offset_ctx *old_ctx;
+	struct offset_ctx *new_ctx;
+
+	if (!old_get || !new_get)
+		return -EINVAL;
+
+	old_ctx = old_get(old_dir);
+	new_ctx = new_get(new_dir);
 	long old_index = dentry2offset(old_dentry);
 	long new_index = dentry2offset(new_dentry);
 	int ret;
@@ -404,14 +502,14 @@ int simple_offset_rename_exchange(struct inode *old_dir,
 	if (WARN_ON(!old_index || !new_index))
 		return -EINVAL;
 
-	ret = mas_store_gfp(&new_mas, old_dentry, GFP_KERNEL);
+	__unsafe { ret = mas_store_gfp(&new_mas, old_dentry, GFP_KERNEL); }
 	if (WARN_ON(ret))
 		return ret;
 
-	ret = mas_store_gfp(&old_mas, new_dentry, GFP_KERNEL);
+	__unsafe { ret = mas_store_gfp(&old_mas, new_dentry, GFP_KERNEL); }
 	if (WARN_ON(ret)) {
 		mas_set(&new_mas, new_index);
-		mas_store_gfp(&new_mas, new_dentry, GFP_KERNEL);
+		__unsafe { mas_store_gfp(&new_mas, new_dentry, GFP_KERNEL); }
 		return ret;
 	}
 
@@ -468,8 +566,12 @@ static bool offset_dir_emit(struct dir_context *ctx, struct dentry *dentry)
 {
 	struct inode *inode = d_inode(dentry);
 
-	return dir_emit(ctx, dentry->d_name.name, dentry->d_name.len,
-			inode->i_ino, fs_umode_to_dtype(inode->i_mode));
+	__unsafe {
+		return dir_emit(ctx,
+				__unsafe_forge_null_terminated(const char *, dentry->d_name.name),
+				dentry->d_name.len, inode->i_ino,
+				fs_umode_to_dtype(inode->i_mode));
+	}
 }
 
 /*
@@ -481,14 +583,19 @@ static bool offset_dir_emit(struct dir_context *ctx, struct dentry *dentry)
 static void offset_iterate_dir(struct file *file, struct dir_context *ctx)
 {
 	struct inode *inode = file_inode(file);
-	struct offset_ctx *octx = inode->i_op->get_offset_ctx(inode);
+	struct offset_ctx *(*get_ctx)(struct inode *) = inode->i_op->get_offset_ctx;
+	struct offset_ctx *octx;
 	loff_t start = ctx->pos == DIR_OFFSET_FIRST ? DIR_OFFSET_MAX : ctx->pos;
-	struct dentry *dentry;
+	struct dentry *__single __safec_nullable dentry;
+	if (!get_ctx)
+		return;
+
+	octx = get_ctx(inode);
 
 	MA_STATE(mas, &octx->mt, start, start);
 
 	for (;;) {
-		dentry = mas_find_rev(&mas, DIR_OFFSET_MIN);
+		__unsafe { dentry = mas_find_rev(&mas, DIR_OFFSET_MIN); }
 		if (!dentry)
 			break;
 		VFS_WARN_ON_ONCE(!(dentry->d_flags & DCACHE_PERSISTENT));
@@ -545,7 +652,12 @@ const struct file_operations simple_offset_dir_operations = {
 
 struct dentry *find_next_child(struct dentry *parent, struct dentry *prev)
 {
+#ifdef __SAFE_C__
+	struct dentry *__safec_nullable child = NULL;
+	struct dentry *d;
+#else
 	struct dentry *child = NULL, *d;
+#endif
 
 	spin_lock(&parent->d_lock);
 	d = prev ? d_next_sibling(prev) : d_first_child(parent);
@@ -560,10 +672,21 @@ struct dentry *find_next_child(struct dentry *parent, struct dentry *prev)
 		}
 	}
 	spin_unlock(&parent->d_lock);
-	dput(prev);
-	return child;
+	if (prev)
+		dput(prev);
+	__unsafe { return child; }
 }
 EXPORT_SYMBOL(find_next_child);
+
+#ifdef __SAFE_C__
+static inline struct dentry *__safec_nullable
+__safec_find_next_child(struct dentry *parent, struct dentry *__safec_nullable prev)
+{
+	return find_next_child(parent, prev);
+}
+#else
+#define __safec_find_next_child(parent, prev) find_next_child(parent, prev)
+#endif
 
 static void __simple_recursive_removal(struct dentry *dentry,
                               void (*callback)(struct dentry *),
@@ -571,31 +694,38 @@ static void __simple_recursive_removal(struct dentry *dentry,
 {
 	struct dentry *this = dget(dentry);
 	while (true) {
+#ifdef __SAFE_C__
+		struct dentry *__safec_nullable victim = NULL;
+		struct dentry *__safec_nullable child;
+#else
 		struct dentry *victim = NULL, *child;
-		struct inode *inode = this->d_inode;
+#endif
+		struct inode *inode = d_inode(this);
 
 		inode_lock_nested(inode, I_MUTEX_CHILD);
 		if (d_is_dir(this))
 			inode->i_flags |= S_DEAD;
-		while ((child = find_next_child(this, victim)) == NULL) {
+		while ((child = __safec_find_next_child(this, victim)) == NULL) {
+			struct dentry *v = this;
+
 			// kill and ascend
 			// update metadata while it's still locked
 			inode_set_ctime_current(inode);
 			clear_nlink(inode);
 			inode_unlock(inode);
-			victim = this;
-			this = this->d_parent;
-			inode = this->d_inode;
-			if (!locked || victim != dentry)
+			victim = v;
+			this = v->d_parent;
+			inode = d_inode(this);
+			if (!locked || v != dentry)
 				inode_lock_nested(inode, I_MUTEX_CHILD);
-			if (simple_positive(victim)) {
-				d_invalidate(victim);	// avoid lost mounts
+			if (simple_positive(v)) {
+				d_invalidate(v);	// avoid lost mounts
 				if (callback)
-					callback(victim);
-				fsnotify_delete(inode, d_inode(victim), victim);
-				d_make_discardable(victim);
+					callback(v);
+				fsnotify_delete(inode, d_inode(v), v);
+				d_make_discardable(v);
 			}
-			if (victim == dentry) {
+			if (v == dentry) {
 				inode_set_mtime_to_ts(inode,
 						      inode_set_ctime_current(inode));
 				if (d_is_dir(dentry))
@@ -623,7 +753,16 @@ void simple_remove_by_name(struct dentry *parent, const char *name,
 {
 	struct dentry *dentry;
 
+#ifdef __SAFE_C__
+	{
+		struct qstr qname = { .len = strlen(name) };
+
+		__unsafe { qname.name = __unsafe_forge_single(const unsigned char *, name); }
+		dentry = lookup_noperm_positive_unlocked(&qname, parent);
+	}
+#else
 	dentry = lookup_noperm_positive_unlocked(&QSTR(name), parent);
+#endif
 	if (!IS_ERR(dentry)) {
 		simple_recursive_removal(dentry, callback);
 		dput(dentry);	// paired with lookup_noperm_positive_unlocked()
@@ -645,8 +784,17 @@ static const struct super_operations simple_super_operations = {
 
 static int pseudo_fs_fill_super(struct super_block *s, struct fs_context *fc)
 {
+#ifdef __SAFE_C__
+	struct pseudo_fs_context *__safec_nullable __single ctx;
+
+	__unsafe { ctx = fc->fs_private; }
+#else
 	struct pseudo_fs_context *ctx = fc->fs_private;
+#endif
 	struct inode *root;
+
+	if (!ctx)
+		return -EINVAL;
 
 	s->s_maxbytes = MAX_LFS_FILESIZE;
 	s->s_blocksize = PAGE_SIZE;
@@ -695,15 +843,15 @@ static const struct fs_context_operations pseudo_fs_context_ops = {
  * Common helper for pseudo-filesystems (sockfs, pipefs, bdev - stuff that
  * will never be mountable)
  */
-struct pseudo_fs_context *init_pseudo(struct fs_context *fc,
-					unsigned long magic)
+struct pseudo_fs_context *__safec_nullable init_pseudo(struct fs_context *fc,
+						       unsigned long magic)
 {
 	struct pseudo_fs_context *ctx;
 
 	ctx = kzalloc_obj(struct pseudo_fs_context);
 	if (likely(ctx)) {
 		ctx->magic = magic;
-		fc->fs_private = ctx;
+		__unsafe { fc->fs_private = ctx; }
 		fc->ops = &pseudo_fs_context_ops;
 		fc->sb_flags |= SB_NOUSER;
 		fc->s_iflags |= SB_I_NOEXEC | SB_I_NODEV;
@@ -962,7 +1110,13 @@ static int simple_write_end(const struct kiocb *iocb,
 			    loff_t pos, unsigned len, unsigned copied,
 			    struct folio *folio, void *fsdata)
 {
+#ifdef __SAFE_C__
+	struct inode *inode;
+
+	__unsafe { inode = folio->mapping->host; }
+#else
 	struct inode *inode = folio->mapping->host;
+#endif
 	loff_t last_pos = pos + copied;
 
 	/* zero the stale part of the folio if we did a short copy */
@@ -999,6 +1153,16 @@ const struct address_space_operations ram_aops = {
 };
 EXPORT_SYMBOL(ram_aops);
 
+#ifdef __SAFE_C__
+__unsafe static inline const struct tree_descr *
+__safec_tree_descr_at(const struct tree_descr *files, int idx)
+{
+	const struct tree_descr *__unsafe_indexable f = files;
+
+	return __unsafe_forge_single(const struct tree_descr *, f + idx);
+}
+#endif
+
 /*
  * the inodes created here are not hashed. If you use iunique to generate
  * unique inode values later for this filesystem, then you must take care
@@ -1028,11 +1192,42 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 	inode->i_mode = S_IFDIR | 0755;
 	simple_inode_init_ts(inode);
 	inode->i_op = &simple_dir_inode_operations;
-	inode->i_fop = &simple_dir_operations;
+	__unsafe { inode->i_fop = &simple_dir_operations; }
 	set_nlink(inode, 2);
 	s->s_root = d_make_root(inode);
 	if (!s->s_root)
 		return -ENOMEM;
+#ifdef __SAFE_C__
+	for (i = 0; ; i++) {
+		const struct tree_descr *f = __safec_tree_descr_at(files, i);
+
+		if (f->name && !f->name[0])
+			break;
+		if (!f->name)
+			continue;
+
+		/* warn if it tries to conflict with the root inode */
+		if (unlikely(i == 1))
+			printk(KERN_WARNING "%s: %s passed in a files array"
+				"with an index of 1!\n", __func__,
+				s->s_type->name);
+
+		dentry = d_alloc_name(s->s_root, f->name);
+		if (!dentry)
+			return -ENOMEM;
+		inode = new_inode(s);
+		if (!inode) {
+			dput(dentry);
+			return -ENOMEM;
+		}
+		inode->i_mode = S_IFREG | f->mode;
+		simple_inode_init_ts(inode);
+		__unsafe { inode->i_fop = f->ops; }
+		inode->i_ino = i;
+		d_make_persistent(dentry, inode);
+		dput(dentry);
+	}
+#else
 	for (i = 0; !files->name || files->name[0]; i++, files++) {
 		if (!files->name)
 			continue;
@@ -1058,6 +1253,7 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 		d_make_persistent(dentry, inode);
 		dput(dentry);
 	}
+#endif
 	return 0;
 }
 EXPORT_SYMBOL(simple_fill_super);
@@ -1066,9 +1262,22 @@ static DEFINE_SPINLOCK(pin_fs_lock);
 
 int simple_pin_fs(struct file_system_type *type, struct vfsmount **mount, int *count)
 {
-	struct vfsmount *mnt = NULL;
+	struct vfsmount *__safec_nullable mnt = NULL;
 	spin_lock(&pin_fs_lock);
 	if (unlikely(!*mount)) {
+#ifdef __SAFE_C__
+		struct vfsmount *new_mnt;
+
+		spin_unlock(&pin_fs_lock);
+		__unsafe { new_mnt = vfs_kern_mount(type, SB_KERNMOUNT, type->name, 0); }
+		if (IS_ERR(new_mnt))
+			return PTR_ERR(new_mnt);
+		spin_lock(&pin_fs_lock);
+		if (!*mount)
+			*mount = new_mnt;
+		else
+			mnt = new_mnt;
+#else
 		spin_unlock(&pin_fs_lock);
 		mnt = vfs_kern_mount(type, SB_KERNMOUNT, type->name, NULL);
 		if (IS_ERR(mnt))
@@ -1078,24 +1287,31 @@ int simple_pin_fs(struct file_system_type *type, struct vfsmount **mount, int *c
 			*mount = mnt;
 			mnt = NULL;
 		}
+#endif
 	}
 	++*count;
 	spin_unlock(&pin_fs_lock);
-	mntput(mnt);
+	if (mnt)
+		mntput(mnt);
 	return 0;
 }
 EXPORT_SYMBOL(simple_pin_fs);
 
 void simple_release_fs(struct vfsmount **mount, int *count)
 {
-	struct vfsmount *mnt = NULL;
+	struct vfsmount *__safec_nullable mnt = NULL;
 	spin_lock(&pin_fs_lock);
 	if (!--*count) {
 		mnt = *mount;
+#ifdef __SAFE_C__
+		__unsafe { *mount = 0; }
+#else
 		*mount = NULL;
+#endif
 	}
 	spin_unlock(&pin_fs_lock);
-	mntput(mnt);
+	if (mnt)
+		mntput(mnt);
 }
 EXPORT_SYMBOL(simple_release_fs);
 
@@ -1125,7 +1341,16 @@ ssize_t simple_read_from_buffer(void __user *to, size_t count, loff_t *ppos,
 		return 0;
 	if (count > available - pos)
 		count = available - pos;
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__bidi_indexable src =
+			__unsafe_forge_bidi_indexable(const char *, from, available);
+
+		ret = copy_to_user(to, src + pos, count);
+	}
+#else
 	ret = copy_to_user(to, from + pos, count);
+#endif
 	if (ret == count)
 		return -EFAULT;
 	count -= ret;
@@ -1160,7 +1385,16 @@ ssize_t simple_write_to_buffer(void *to, size_t available, loff_t *ppos,
 		return 0;
 	if (count > available - pos)
 		count = available - pos;
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__bidi_indexable dst =
+			__unsafe_forge_bidi_indexable(char *, to, available);
+
+		res = copy_from_user(dst + pos, from, count);
+	}
+#else
 	res = copy_from_user(to + pos, from, count);
+#endif
 	if (res == count)
 		return -EFAULT;
 	count -= res;
@@ -1194,7 +1428,17 @@ ssize_t memory_read_from_buffer(void *to, size_t count, loff_t *ppos,
 		return 0;
 	if (count > available - pos)
 		count = available - pos;
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__bidi_indexable src =
+			__unsafe_forge_bidi_indexable(const char *, from, available);
+
+		memcpy(__unsafe_forge_bidi_indexable(void *, to, count),
+		       src + pos, count);
+	}
+#else
 	memcpy(to, from + pos, count);
+#endif
 	*ppos = pos + count;
 
 	return count;
@@ -1210,7 +1454,13 @@ EXPORT_SYMBOL(memory_read_from_buffer);
 
 void simple_transaction_set(struct file *file, size_t n)
 {
+#ifdef __SAFE_C__
+	struct simple_transaction_argresp *__single ar;
+
+	__unsafe { ar = file->private_data; }
+#else
 	struct simple_transaction_argresp *ar = file->private_data;
+#endif
 
 	BUG_ON(n > SIMPLE_TRANSACTION_LIMIT);
 
@@ -1226,14 +1476,16 @@ EXPORT_SYMBOL(simple_transaction_set);
 char *simple_transaction_get(struct file *file, const char __user *buf, size_t size)
 {
 	struct simple_transaction_argresp *ar;
-	static DEFINE_SPINLOCK(simple_transaction_lock);
+	__unsafe static DEFINE_SPINLOCK(simple_transaction_lock);
 
-	if (size > SIMPLE_TRANSACTION_LIMIT - 1)
-		return ERR_PTR(-EFBIG);
+	if (size > SIMPLE_TRANSACTION_LIMIT - 1) {
+		__unsafe { return __unsafe_forge_single(char *, ERR_PTR(-EFBIG)); }
+	}
 
 	ar = kzalloc(PAGE_SIZE, GFP_KERNEL);
-	if (!ar)
-		return ERR_PTR(-ENOMEM);
+	if (!ar) {
+		__unsafe { return __unsafe_forge_single(char *, ERR_PTR(-ENOMEM)); }
+	}
 
 	spin_lock(&simple_transaction_lock);
 
@@ -1241,27 +1493,62 @@ char *simple_transaction_get(struct file *file, const char __user *buf, size_t s
 	if (file->private_data) {
 		spin_unlock(&simple_transaction_lock);
 		kfree(ar);
-		return ERR_PTR(-EBUSY);
+		__unsafe { return __unsafe_forge_single(char *, ERR_PTR(-EBUSY)); }
 	}
 
 	file->private_data = ar;
 
 	spin_unlock(&simple_transaction_lock);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__bidi_indexable data = __unsafe_forge_bidi_indexable(
+			char *,
+			(char *__unsafe_indexable)ar +
+			offsetof(struct simple_transaction_argresp, data),
+			SIMPLE_TRANSACTION_LIMIT);
+
+		if (copy_from_user(data,
+				   __unsafe_forge_single(const void __user *, buf),
+				   size))
+			return __unsafe_forge_single(char *, ERR_PTR(-EFAULT));
+
+		return __unsafe_forge_single(char *, data);
+	}
+#else
 	if (copy_from_user(ar->data, buf, size))
 		return ERR_PTR(-EFAULT);
 
 	return ar->data;
+#endif
 }
 EXPORT_SYMBOL(simple_transaction_get);
 
 ssize_t simple_transaction_read(struct file *file, char __user *buf, size_t size, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	struct simple_transaction_argresp *__single __safec_nullable ar;
+
+	__unsafe { ar = file->private_data; }
+	if (!ar)
+		return 0;
+	__unsafe {
+		const char *__bidi_indexable data = __unsafe_forge_bidi_indexable(
+			const char *,
+			(const char *__unsafe_indexable)ar +
+			offsetof(struct simple_transaction_argresp, data),
+			SIMPLE_TRANSACTION_LIMIT);
+
+		return simple_read_from_buffer(__unsafe_forge_single(void __user *, buf),
+					       size, pos, data, ar->size);
+	}
+#else
 	struct simple_transaction_argresp *ar = file->private_data;
 
 	if (!ar)
 		return 0;
 	return simple_read_from_buffer(buf, size, pos, ar->data, ar->size);
+#endif
 }
 EXPORT_SYMBOL(simple_transaction_read);
 
@@ -1300,9 +1587,10 @@ int simple_attr_open(struct inode *inode, struct file *file,
 	attr->set = set;
 	attr->data = inode->i_private;
 	attr->fmt = fmt;
-	mutex_init(&attr->mutex);
-
-	file->private_data = attr;
+	__unsafe {
+		mutex_init(&attr->mutex);
+		file->private_data = attr;
+	}
 
 	return nonseekable_open(inode, file);
 }
@@ -1319,11 +1607,11 @@ EXPORT_SYMBOL_GPL(simple_attr_release);	/* GPL-only?  This?  Really? */
 ssize_t simple_attr_read(struct file *file, char __user *buf,
 			 size_t len, loff_t *ppos)
 {
-	struct simple_attr *attr;
+	struct simple_attr *__single attr;
 	size_t size;
 	ssize_t ret;
 
-	attr = file->private_data;
+	__unsafe { attr = file->private_data; }
 
 	if (!attr->get)
 		return -EACCES;
@@ -1342,8 +1630,10 @@ ssize_t simple_attr_read(struct file *file, char __user *buf,
 		if (ret)
 			goto out;
 
-		size = scnprintf(attr->get_buf, sizeof(attr->get_buf),
-				 attr->fmt, (unsigned long long)val);
+		__unsafe {
+			size = scnprintf(attr->get_buf, sizeof(attr->get_buf),
+					 attr->fmt, (unsigned long long)val);
+		}
 	}
 
 	ret = simple_read_from_buffer(buf, len, ppos, attr->get_buf, size);
@@ -1357,12 +1647,12 @@ EXPORT_SYMBOL_GPL(simple_attr_read);
 static ssize_t simple_attr_write_xsigned(struct file *file, const char __user *buf,
 			  size_t len, loff_t *ppos, bool is_signed)
 {
-	struct simple_attr *attr;
+	struct simple_attr *__single attr;
 	unsigned long long val;
 	size_t size;
 	ssize_t ret;
 
-	attr = file->private_data;
+	__unsafe { attr = file->private_data; }
 	if (!attr->set)
 		return -EACCES;
 
@@ -1372,6 +1662,29 @@ static ssize_t simple_attr_write_xsigned(struct file *file, const char __user *b
 
 	ret = -EFAULT;
 	size = min(sizeof(attr->set_buf) - 1, len);
+#ifdef __SAFE_C__
+	{
+		unsigned long not_copied;
+
+		__unsafe {
+			not_copied = copy_from_user(attr->set_buf,
+						    __unsafe_forge_single(const void __user *, buf),
+						    size);
+		}
+		if (not_copied)
+			goto out;
+	}
+
+	attr->set_buf[size] = '\0';
+	__unsafe {
+		const char *s = __unsafe_forge_null_terminated(const char *,
+							       attr->set_buf);
+		if (is_signed)
+			ret = kstrtoll(s, 0, &val);
+		else
+			ret = kstrtoull(s, 0, &val);
+	}
+#else
 	if (copy_from_user(attr->set_buf, buf, size))
 		goto out;
 
@@ -1380,6 +1693,7 @@ static ssize_t simple_attr_write_xsigned(struct file *file, const char __user *b
 		ret = kstrtoll(attr->set_buf, 0, &val);
 	else
 		ret = kstrtoull(attr->set_buf, 0, &val);
+#endif
 	if (ret)
 		goto out;
 	ret = attr->set(attr->data, val);
@@ -1419,9 +1733,17 @@ EXPORT_SYMBOL_GPL(simple_attr_write_signed);
 int generic_encode_ino32_fh(struct inode *inode, __u32 *fh, int *max_len,
 			    struct inode *parent)
 {
+#ifdef __SAFE_C__
+	struct fid *__single fid;
+#else
 	struct fid *fid = (void *)fh;
+#endif
 	int len = *max_len;
 	int type = FILEID_INO32_GEN;
+
+#ifdef __SAFE_C__
+	__unsafe { fid = (void *)fh; }
+#endif
 
 	if (parent && (len < 4)) {
 		*max_len = 4;
@@ -1461,10 +1783,15 @@ struct dentry *generic_fh_to_dentry(struct super_block *sb, struct fid *fid,
 		int fh_len, int fh_type, struct inode *(*get_inode)
 			(struct super_block *sb, u64 ino, u32 gen))
 {
-	struct inode *inode = NULL;
+	struct inode *__safec_nullable inode = NULL;
 
-	if (fh_len < 2)
+	if (fh_len < 2) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 
 	switch (fh_type) {
 	case FILEID_INO32_GEN:
@@ -1473,7 +1800,7 @@ struct dentry *generic_fh_to_dentry(struct super_block *sb, struct fid *fid,
 		break;
 	}
 
-	return d_obtain_alias(inode);
+	__unsafe { return d_obtain_alias(inode); }
 }
 EXPORT_SYMBOL_GPL(generic_fh_to_dentry);
 
@@ -1494,10 +1821,15 @@ struct dentry *generic_fh_to_parent(struct super_block *sb, struct fid *fid,
 		int fh_len, int fh_type, struct inode *(*get_inode)
 			(struct super_block *sb, u64 ino, u32 gen))
 {
-	struct inode *inode = NULL;
+	struct inode *__safec_nullable inode = NULL;
 
-	if (fh_len <= 2)
+	if (fh_len <= 2) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 
 	switch (fh_type) {
 	case FILEID_INO32_GEN_PARENT:
@@ -1506,7 +1838,7 @@ struct dentry *generic_fh_to_parent(struct super_block *sb, struct fid *fid,
 		break;
 	}
 
-	return d_obtain_alias(inode);
+	__unsafe { return d_obtain_alias(inode); }
 }
 EXPORT_SYMBOL_GPL(generic_fh_to_parent);
 
@@ -1640,8 +1972,9 @@ struct inode *alloc_anon_inode(struct super_block *s)
 	};
 	struct inode *inode = new_inode_pseudo(s);
 
-	if (!inode)
-		return ERR_PTR(-ENOMEM);
+	if (!inode) {
+		__unsafe { return ERR_PTR(-ENOMEM); }
+	}
 
 	inode->i_ino = get_next_ino();
 	inode->i_mapping->a_ops = &anon_aops;
@@ -1683,7 +2016,9 @@ EXPORT_SYMBOL(alloc_anon_inode);
 const char *simple_get_link(struct dentry *dentry, struct inode *inode,
 			    struct delayed_call *done)
 {
-	return inode->i_link;
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, inode->i_link);
+	}
 }
 EXPORT_SYMBOL(simple_get_link);
 
@@ -1697,7 +2032,7 @@ EXPORT_SYMBOL(simple_symlink_inode_operations);
  */
 static struct dentry *empty_dir_lookup(struct inode *dir, struct dentry *dentry, unsigned int flags)
 {
-	return ERR_PTR(-ENOENT);
+	__unsafe { return ERR_PTR(-ENOENT); }
 }
 
 static int empty_dir_setattr(const struct mnt_idmap *idmap,
@@ -1750,13 +2085,21 @@ void make_empty_dir_inode(struct inode *inode)
 
 	inode->i_op = &empty_dir_inode_operations;
 	inode->i_opflags &= ~IOP_XATTR;
-	inode->i_fop = &empty_dir_operations;
+	__unsafe { inode->i_fop = &empty_dir_operations; }
 }
 
 bool is_empty_dir_inode(struct inode *inode)
 {
+#ifdef __SAFE_C__
+	const struct file_operations *fop;
+
+	__unsafe { fop = inode->i_fop; }
+	return (fop == &empty_dir_operations) &&
+		(inode->i_op == &empty_dir_inode_operations);
+#else
 	return (inode->i_fop == &empty_dir_operations) &&
 		(inode->i_op == &empty_dir_inode_operations);
+#endif
 }
 
 #if IS_ENABLED(CONFIG_UNICODE)
@@ -2107,16 +2450,26 @@ EXPORT_SYMBOL(simple_inode_init_ts);
 
 struct dentry *stashed_dentry_get(struct dentry **stashed)
 {
-	struct dentry *dentry;
+	struct dentry *__safec_nullable dentry;
 
 	guard(rcu)();
 	dentry = rcu_dereference(*stashed);
-	if (!dentry)
+	if (!dentry) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 	if (IS_ERR(dentry))
 		return dentry;
-	if (!lockref_get_not_dead(&dentry->d_lockref))
+	if (!lockref_get_not_dead(&dentry->d_lockref)) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 	return dentry;
 }
 
@@ -2126,13 +2479,20 @@ static struct dentry *prepare_anon_dentry(struct dentry **stashed,
 {
 	struct dentry *dentry;
 	struct inode *inode;
+#ifdef __SAFE_C__
+	const struct stashed_operations *__single sops;
+#else
 	const struct stashed_operations *sops = sb->s_fs_info;
+#endif
 	int ret;
 
+#ifdef __SAFE_C__
+	__unsafe { sops = sb->s_fs_info; }
+#endif
 	inode = new_inode_pseudo(sb);
 	if (!inode) {
 		sops->put_data(data);
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 
 	inode->i_flags |= S_IMMUTABLE;
@@ -2142,7 +2502,7 @@ static struct dentry *prepare_anon_dentry(struct dentry **stashed,
 	ret = sops->init_inode(inode, data);
 	if (ret < 0) {
 		iput(inode);
-		return ERR_PTR(ret);
+		__unsafe { return ERR_PTR(ret); }
 	}
 
 	/* Notice when this is changed. */
@@ -2151,11 +2511,11 @@ static struct dentry *prepare_anon_dentry(struct dentry **stashed,
 	dentry = d_alloc_anon(sb);
 	if (!dentry) {
 		iput(inode);
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 
 	/* Store address of location where dentry's supposed to be stashed. */
-	dentry->d_fsdata = stashed;
+	__unsafe { dentry->d_fsdata = stashed; }
 
 	/* @data is now owned by the fs */
 	d_instantiate(dentry, inode);
@@ -2166,7 +2526,7 @@ struct dentry *stash_dentry(struct dentry **stashed, struct dentry *dentry)
 {
 	guard(rcu)();
 	for (;;) {
-		struct dentry *old;
+		struct dentry *__safec_nullable old;
 
 		/* Assume any old dentry was cleared out. */
 		old = cmpxchg(stashed, NULL, dentry);
@@ -2204,7 +2564,13 @@ int path_from_stashed(struct dentry **stashed, struct vfsmount *mnt, void *data,
 		      struct path *path)
 {
 	struct dentry *dentry, *res;
+#ifdef __SAFE_C__
+	const struct stashed_operations *__single sops;
+
+	__unsafe { sops = mnt->mnt_sb->s_fs_info; }
+#else
 	const struct stashed_operations *sops = mnt->mnt_sb->s_fs_info;
+#endif
 
 	/* See if dentry can be reused. */
 	res = stashed_dentry_get(stashed);
@@ -2242,9 +2608,16 @@ make_path:
 
 void stashed_dentry_prune(struct dentry *dentry)
 {
+#ifdef __SAFE_C__
+	struct dentry *__single *__single __safec_nullable stashed;
+#else
 	struct dentry **stashed = dentry->d_fsdata;
+#endif
 	struct inode *inode = d_inode(dentry);
 
+#ifdef __SAFE_C__
+	__unsafe { stashed = dentry->d_fsdata; }
+#endif
 	if (WARN_ON_ONCE(!stashed))
 		return;
 
@@ -2272,12 +2645,20 @@ void stashed_dentry_prune(struct dentry *dentry)
  */
 struct dentry *simple_start_creating(struct dentry *parent, const char *name)
 {
+#ifdef __SAFE_C__
+	struct qstr qname = { .len = strlen(name) };
+#else
 	struct qstr qname = QSTR(name);
+#endif
 	int err;
 
+#ifdef __SAFE_C__
+	__unsafe { qname.name = __unsafe_forge_single(const unsigned char *, name); }
+#endif
 	err = lookup_noperm_common(&qname, parent);
-	if (err)
-		return ERR_PTR(err);
+	if (err) {
+		__unsafe { return ERR_PTR(err); }
+	}
 	return start_dirop(parent, &qname, LOOKUP_CREATE | LOOKUP_EXCL);
 }
 EXPORT_SYMBOL(simple_start_creating);

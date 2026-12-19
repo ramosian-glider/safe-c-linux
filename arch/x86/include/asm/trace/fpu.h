@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM x86_fpu
 
 #if !defined(_TRACE_FPU_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_FPU_H
 #define _TRACE_FPU_H
+#endif
 
 #include <linux/tracepoint.h>
 

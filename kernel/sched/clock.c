@@ -62,12 +62,18 @@
  * This is default implementation.
  * Architectures and sub-architectures can override this.
  */
-notrace unsigned long long __weak sched_clock(void)
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
+notrace unsigned long long
+#ifndef __SAFE_C__
+__weak
+#endif
+sched_clock(void)
 {
 	return (unsigned long long)(jiffies - INITIAL_JIFFIES)
 					* (NSEC_PER_SEC / HZ);
 }
 EXPORT_SYMBOL_GPL(sched_clock);
+#endif
 
 static DEFINE_STATIC_KEY_FALSE(sched_clock_running);
 
@@ -505,7 +511,11 @@ notrace u64 sched_clock_cpu(int cpu)
  * On bare metal this function should return the same as local_clock.
  * Architectures and sub-architectures can override this.
  */
+#if defined(__SAFE_C__) && defined(CONFIG_X86)
+notrace u64 running_clock(void)
+#else
 notrace u64 __weak running_clock(void)
+#endif
 {
 	return local_clock();
 }

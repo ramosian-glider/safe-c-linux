@@ -56,6 +56,7 @@
 #include <linux/types.h>
 #include <linux/gfp.h>
 
+
 struct percpu_ref;
 typedef void (percpu_ref_func_t)(struct percpu_ref *);
 
@@ -95,7 +96,7 @@ enum {
 struct percpu_ref_data {
 	atomic_long_t		count;
 	percpu_ref_func_t	*release;
-	percpu_ref_func_t	*confirm_switch;
+	percpu_ref_func_t	*__safec_nullable confirm_switch;
 	bool			force_atomic:1;
 	bool			allow_reinit:1;
 	struct rcu_head		rcu;
@@ -123,11 +124,11 @@ int __must_check percpu_ref_init(struct percpu_ref *ref,
 				 gfp_t gfp);
 void percpu_ref_exit(struct percpu_ref *ref);
 void percpu_ref_switch_to_atomic(struct percpu_ref *ref,
-				 percpu_ref_func_t *confirm_switch);
+				 percpu_ref_func_t *__safec_nullable confirm_switch);
 void percpu_ref_switch_to_atomic_sync(struct percpu_ref *ref);
 void percpu_ref_switch_to_percpu(struct percpu_ref *ref);
 void percpu_ref_kill_and_confirm(struct percpu_ref *ref,
-				 percpu_ref_func_t *confirm_kill);
+				 percpu_ref_func_t *__safec_nullable confirm_kill);
 void percpu_ref_resurrect(struct percpu_ref *ref);
 void percpu_ref_reinit(struct percpu_ref *ref);
 bool percpu_ref_is_zero(struct percpu_ref *ref);
@@ -155,6 +156,7 @@ static inline void percpu_ref_kill(struct percpu_ref *ref)
  * because doing so forces the compiler to generate two conditional
  * branches as it can't assume that @ref->percpu_count is not NULL.
  */
+__unsafe
 static inline bool __ref_is_percpu(struct percpu_ref *ref,
 					  unsigned long __percpu **percpu_countp)
 {
@@ -182,7 +184,7 @@ static inline bool __ref_is_percpu(struct percpu_ref *ref,
 	if (unlikely(percpu_ptr & __PERCPU_REF_ATOMIC_DEAD))
 		return false;
 
-	*percpu_countp = (unsigned long __percpu *)percpu_ptr;
+	*percpu_countp = __unsafe_forge_single(unsigned long __percpu *, percpu_ptr);
 	return true;
 }
 
@@ -197,7 +199,7 @@ static inline bool __ref_is_percpu(struct percpu_ref *ref,
  */
 static inline void percpu_ref_get_many(struct percpu_ref *ref, unsigned long nr)
 {
-	unsigned long __percpu *percpu_count;
+	unsigned long __percpu *__single percpu_count;
 
 	rcu_read_lock();
 
@@ -235,7 +237,7 @@ static inline void percpu_ref_get(struct percpu_ref *ref)
 static inline bool percpu_ref_tryget_many(struct percpu_ref *ref,
 					  unsigned long nr)
 {
-	unsigned long __percpu *percpu_count;
+	unsigned long __percpu *__single percpu_count;
 	bool ret;
 
 	rcu_read_lock();
@@ -275,7 +277,7 @@ static inline bool percpu_ref_tryget(struct percpu_ref *ref)
  */
 static inline bool percpu_ref_tryget_live_rcu(struct percpu_ref *ref)
 {
-	unsigned long __percpu *percpu_count;
+	unsigned long __percpu *__single percpu_count;
 	bool ret = false;
 
 	WARN_ON_ONCE(!rcu_read_lock_held());
@@ -326,7 +328,7 @@ static inline bool percpu_ref_tryget_live(struct percpu_ref *ref)
  */
 static inline void percpu_ref_put_many(struct percpu_ref *ref, unsigned long nr)
 {
-	unsigned long __percpu *percpu_count;
+	unsigned long __percpu *__single percpu_count;
 
 	rcu_read_lock();
 
@@ -365,5 +367,6 @@ static inline bool percpu_ref_is_dying(struct percpu_ref *ref)
 {
 	return ref->percpu_count_ptr & __PERCPU_REF_DEAD;
 }
+
 
 #endif

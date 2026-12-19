@@ -63,8 +63,8 @@ struct subsys_interface {
 	const char *name;
 	const struct bus_type *subsys;
 	struct list_head node;
-	int (*add_dev)(struct device *dev, struct subsys_interface *sif);
-	void (*remove_dev)(struct device *dev, struct subsys_interface *sif);
+	int (*__safec_nullable add_dev)(struct device *dev, struct subsys_interface *sif);
+	void (*__safec_nullable remove_dev)(struct device *dev, struct subsys_interface *sif);
 };
 
 int subsys_interface_register(struct subsys_interface *sif);
@@ -89,14 +89,14 @@ int subsys_virtual_register(const struct bus_type *subsys,
  *			the device must hold a reference to its parent.
  */
 struct device_type {
-	const char *name;
-	const struct attribute_group **groups;
-	int (*uevent)(const struct device *dev, struct kobj_uevent_env *env);
-	char *(*devnode)(const struct device *dev, umode_t *mode,
+	const char *__safec_nullable name;
+	const struct attribute_group **__safec_nullable groups;
+	int (*__safec_nullable uevent)(const struct device *dev, struct kobj_uevent_env *env);
+	char *__safec_nullable (*__safec_nullable devnode)(const struct device *dev, umode_t *mode,
 			 kuid_t *uid, kgid_t *gid);
-	void (*release)(struct device *dev);
+	void (*__safec_nullable release)(struct device *dev);
 
-	const struct dev_pm_ops *pm;
+	const struct dev_pm_ops *__safec_nullable pm;
 	bool need_parent_lock;
 };
 
@@ -111,15 +111,15 @@ struct device_type {
 struct device_attribute {
 	struct attribute	attr;
 	__SYSFS_FUNCTION_ALTERNATIVE(
-		ssize_t (*show)(struct device *dev, struct device_attribute *attr,
+		ssize_t (*__safec_nullable show)(struct device *dev, struct device_attribute *attr,
 				char *buf);
-		ssize_t (*show_const)(struct device *dev, const struct device_attribute *attr,
+		ssize_t (*__safec_nullable show_const)(struct device *dev, const struct device_attribute *attr,
 				      char *buf);
 	);
 	__SYSFS_FUNCTION_ALTERNATIVE(
-		ssize_t (*store)(struct device *dev, struct device_attribute *attr,
+		ssize_t (*__safec_nullable store)(struct device *dev, struct device_attribute *attr,
 				 const char *buf, size_t count);
-		ssize_t (*store_const)(struct device *dev, const struct device_attribute *attr,
+		ssize_t (*__safec_nullable store_const)(struct device *dev, const struct device_attribute *attr,
 				       const char *buf, size_t count);
 	);
 };
@@ -154,7 +154,7 @@ typedef ssize_t __device_show_handler_const(struct device *dev, const struct dev
 typedef ssize_t __device_store_handler_const(struct device *dev, const struct device_attribute *attr,
 					     const char *buf, size_t count);
 
-#ifdef CONFIG_CFI
+#if defined(CONFIG_CFI) || defined(__SAFE_C__)
 
 #define __DEVICE_ATTR_SHOW_STORE(_show, _store)						\
 	.show		= _Generic(_show,						\
@@ -707,22 +707,22 @@ enum struct_device_flags {
  */
 struct device {
 	struct kobject kobj;
-	struct device		*parent;
+	struct device		*__safec_nullable parent;
 
-	struct device_private	*p;
+	struct device_private	*__safec_nullable p;
 
-	const char		*init_name; /* initial name of the device */
-	const struct device_type *type;
+	const char		*__safec_nullable init_name; /* initial name of the device */
+	const struct device_type *__safec_nullable type;
 
-	const struct bus_type	*bus;	/* type of bus device is on */
-	struct device_driver *driver;	/* which driver has allocated this
+	const struct bus_type	*__safec_nullable bus;	/* type of bus device is on */
+	struct device_driver *__safec_nullable driver;	/* which driver has allocated this
 					   device */
-	void		*platform_data;	/* Platform specific data, device
+	void		*__safec_nullable platform_data;	/* Platform specific data, device
 					   core doesn't touch it */
 	void		*driver_data;	/* Driver data, set and get with
 					   dev_set_drvdata/dev_get_drvdata */
 	struct {
-		const char	*name;
+		const char	*__safec_nullable name;
 		spinlock_t	lock;
 	} driver_override;
 	struct mutex		mutex;	/* mutex to synchronize calls to
@@ -731,38 +731,38 @@ struct device {
 
 	struct dev_links_info	links;
 	struct dev_pm_info	power;
-	struct dev_pm_domain	*pm_domain;
+	struct dev_pm_domain	*__safec_nullable pm_domain;
 
 #ifdef CONFIG_ENERGY_MODEL
-	struct em_perf_domain	*em_pd;
+	struct em_perf_domain	*__safec_nullable em_pd;
 #endif
 
 #ifdef CONFIG_PINCTRL
-	struct dev_pin_info	*pins;
+	struct dev_pin_info	*__safec_nullable pins;
 #endif
 	struct dev_msi_info	msi;
 #ifdef CONFIG_ARCH_HAS_DMA_OPS
-	const struct dma_map_ops *dma_ops;
+	const struct dma_map_ops *__safec_nullable dma_ops;
 #endif
-	u64		*dma_mask;	/* dma mask (if dma'able device) */
+	u64		*__safec_nullable dma_mask;	/* dma mask (if dma'able device) */
 	u64		coherent_dma_mask;/* Like dma_mask, but for
 					     alloc_coherent mappings as
 					     not all hardware supports
 					     64 bit addresses for consistent
 					     allocations such descriptors. */
 	u64		bus_dma_limit;	/* upstream dma constraint */
-	const struct bus_dma_region *dma_range_map;
+	const struct bus_dma_region *__safec_nullable dma_range_map;
 
-	struct device_dma_parameters *dma_parms;
+	struct device_dma_parameters *__safec_nullable dma_parms;
 
 	struct list_head	dma_pools;	/* dma pools (if dma'ble) */
 
 #ifdef CONFIG_DMA_DECLARE_COHERENT
-	struct dma_coherent_mem	*dma_mem; /* internal for coherent mem
+	struct dma_coherent_mem	*__safec_nullable dma_mem; /* internal for coherent mem
 					     override */
 #endif
 #ifdef CONFIG_DMA_CMA
-	struct cma *cma_area;		/* contiguous memory area for dma
+	struct cma *__safec_nullable cma_area;		/* contiguous memory area for dma
 					   allocations */
 #endif
 #ifdef CONFIG_SWIOTLB
@@ -776,8 +776,8 @@ struct device {
 	/* arch specific additions */
 	struct dev_archdata	archdata;
 
-	struct device_node	*of_node; /* associated device tree node */
-	struct fwnode_handle	*fwnode; /* firmware device node */
+	struct device_node	*__safec_nullable of_node; /* associated device tree node */
+	struct fwnode_handle	*__safec_nullable fwnode; /* firmware device node */
 
 #ifdef CONFIG_NUMA
 	int		numa_node;	/* NUMA node this device is close to */
@@ -788,14 +788,14 @@ struct device {
 	spinlock_t		devres_lock;
 	struct list_head	devres_head;
 
-	const struct class	*class;
-	const struct attribute_group **groups;	/* optional groups */
+	const struct class	*__safec_nullable class;
+	const struct attribute_group **__safec_nullable groups;	/* optional groups */
 
-	void	(*release)(struct device *dev);
-	struct iommu_group	*iommu_group;
-	struct dev_iommu	*iommu;
+	void	(*__safec_nullable release)(struct device *dev);
+	struct iommu_group	*__safec_nullable iommu_group;
+	struct dev_iommu	*__safec_nullable iommu;
 
-	struct device_physical_location *physical_location;
+	struct device_physical_location *__safec_nullable physical_location;
 
 	enum device_removable	removable;
 
@@ -935,11 +935,14 @@ static inline bool device_iommu_mapped(struct device *dev)
  */
 static inline const char *dev_name(const struct device *dev)
 {
+	const char *__safec_null_terminated __safec_nullable name;
+
 	/* Use the init name until the kobject becomes available */
 	if (dev->init_name)
 		return dev->init_name;
 
-	return kobject_name(&dev->kobj);
+	name = kobject_name(&dev->kobj);
+	return name ? : "(null)";
 }
 
 /**
@@ -975,7 +978,7 @@ static inline void set_dev_node(struct device *dev, int node)
 }
 #endif
 
-static inline struct irq_domain *dev_get_msi_domain(const struct device *dev)
+static inline struct irq_domain *__safec_nullable dev_get_msi_domain(const struct device *dev)
 {
 #ifdef CONFIG_GENERIC_MSI_IRQ
 	return dev->msi.domain;
@@ -1001,7 +1004,7 @@ static inline void dev_set_drvdata(struct device *dev, void *data)
 	dev->driver_data = data;
 }
 
-static inline struct pm_subsys_data *dev_to_psd(struct device *dev)
+static inline struct pm_subsys_data *__safec_nullable dev_to_psd(struct device *__safec_nullable dev)
 {
 	return dev ? dev->power.subsys_data : NULL;
 }
@@ -1179,8 +1182,8 @@ int device_for_each_child_reverse(struct device *parent, void *data,
 int device_for_each_child_reverse_from(struct device *parent,
 				       struct device *from, void *data,
 				       device_iter_t fn);
-struct device *device_find_child(struct device *parent, const void *data,
-				 device_match_t match);
+struct device *__safec_nullable device_find_child(struct device *parent, const void *__safec_nullable data,
+					   device_match_t match);
 /**
  * device_find_child_by_name - device iterator for locating a child device.
  * @parent: parent struct device
@@ -1191,11 +1194,19 @@ struct device *device_find_child(struct device *parent, const void *data,
  *
  * NOTE: you will need to drop the reference with put_device() after use.
  */
+#ifdef __SAFE_C__
+static inline struct device *__safec_nullable device_find_child_by_name(struct device *parent,
+								  const char *name)
+{
+	return device_find_child(parent, __unsafe_null_terminated_to_indexable(name), device_match_name);
+}
+#else
 static inline struct device *device_find_child_by_name(struct device *parent,
 						       const char *name)
 {
 	return device_find_child(parent, name, device_match_name);
 }
+#endif
 
 /**
  * device_find_any_child - device iterator for locating a child device, if any.
@@ -1206,7 +1217,7 @@ static inline struct device *device_find_child_by_name(struct device *parent,
  *
  * NOTE: you will need to drop the reference with put_device() after use.
  */
-static inline struct device *device_find_any_child(struct device *parent)
+static inline struct device *__safec_nullable device_find_any_child(struct device *parent)
 {
 	return device_find_child(parent, NULL, device_match_any);
 }
@@ -1278,7 +1289,7 @@ void device_remove_of_node(struct device *dev);
 void device_set_of_node_from_dev(struct device *dev, const struct device *dev2);
 struct device *get_dev_from_fwnode(struct fwnode_handle *fwnode);
 
-static inline struct device_node *dev_of_node(struct device *dev)
+static inline struct device_node *__safec_nullable dev_of_node(struct device *__safec_nullable dev)
 {
 	if (!IS_ENABLED(CONFIG_OF) || !dev)
 		return NULL;
@@ -1295,7 +1306,8 @@ static inline int dev_num_vf(struct device *dev)
 /*
  * Root device objects for grouping under /sys/devices
  */
-struct device *__root_device_register(const char *name, struct module *owner);
+struct device *__root_device_register(const char *name,
+				      struct module *__safec_nullable owner);
 
 /* This is a macro to avoid include problems with THIS_MODULE */
 #define root_device_register(name) \
@@ -1303,7 +1315,7 @@ struct device *__root_device_register(const char *name, struct module *owner);
 
 void root_device_unregister(struct device *root);
 
-static inline void *dev_get_platdata(const struct device *dev)
+static inline void *__safec_nullable dev_get_platdata(const struct device *dev)
 {
 	return dev->platform_data;
 }
@@ -1336,9 +1348,9 @@ device_create_with_groups(const struct class *cls, struct device *parent, dev_t 
 void device_destroy(const struct class *cls, dev_t devt);
 
 int __must_check device_add_groups(struct device *dev,
-				   const struct attribute_group *const *groups);
+				   const struct attribute_group *const *__safec_nullable groups);
 void device_remove_groups(struct device *dev,
-			  const struct attribute_group *const *groups);
+			  const struct attribute_group *const *__safec_nullable groups);
 
 static inline int __must_check device_add_group(struct device *dev,
 					const struct attribute_group *grp)

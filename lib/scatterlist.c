@@ -84,8 +84,11 @@ int sg_nents_for_dma(struct scatterlist *sgl, unsigned int sglen, size_t len)
 	struct scatterlist *sg;
 	int i, nents = 0;
 
-	for_each_sg(sgl, sg, sglen, i)
+	for_each_sg(sgl, sg, sglen, i) {
+		if (!sg)
+			break;
 		nents += DIV_ROUND_UP(sg_dma_len(sg), len);
+	}
 	return nents;
 }
 EXPORT_SYMBOL(sg_nents_for_dma);
@@ -109,10 +112,14 @@ struct scatterlist *sg_last(struct scatterlist *sgl, unsigned int nents)
 	struct scatterlist *sg, *ret = NULL;
 	unsigned int i;
 
-	for_each_sg(sgl, sg, nents, i)
+	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			break;
 		ret = sg;
+	}
 
-	BUG_ON(!sg_is_last(ret));
+	if (!ret || !sg_is_last(ret))
+		BUG();
 	return ret;
 }
 EXPORT_SYMBOL(sg_last);
@@ -129,8 +136,21 @@ EXPORT_SYMBOL(sg_last);
  **/
 void sg_init_table(struct scatterlist *sgl, unsigned int nents)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t bytes = sizeof(*sgl) * nents;
+
+		memset(__unsafe_forge_bidi_indexable(void *, sgl, bytes), 0,
+		       bytes);
+		sg_init_marker(
+			__unsafe_forge_bidi_indexable(struct scatterlist *,
+						      sgl, bytes),
+			nents);
+	}
+#else
 	memset(sgl, 0, sizeof(*sgl) * nents);
 	sg_init_marker(sgl, nents);
+#endif
 }
 EXPORT_SYMBOL(sg_init_table);
 
@@ -152,7 +172,7 @@ EXPORT_SYMBOL(sg_init_one);
  * The default behaviour of sg_alloc_table() is to use these kmalloc/kfree
  * helpers.
  */
-static struct scatterlist *sg_kmalloc(unsigned int nents, gfp_t gfp_mask)
+static struct scatterlist *__safec_nullable sg_kmalloc(unsigned int nents, gfp_t gfp_mask)
 {
 	if (nents == SG_MAX_SINGLE_ALLOC) {
 		/*
@@ -164,9 +184,28 @@ static struct scatterlist *sg_kmalloc(unsigned int nents, gfp_t gfp_mask)
 		 * false-positive) we need to inform kmemleak of all the
 		 * intermediate allocations.
 		 */
-		void *ptr = (void *) __get_free_page(gfp_mask);
-		kmemleak_alloc(ptr, PAGE_SIZE, 1, gfp_mask);
-		return ptr;
+		unsigned long addr = __get_free_page(gfp_mask);
+
+		if (!addr)
+			return NULL;
+#ifdef __SAFE_C__
+		{
+			void *__single ptr;
+			struct scatterlist *__bidi_indexable sg;
+
+			__unsafe {
+				ptr = __unsafe_forge_single(void *, (void *)addr);
+				kmemleak_alloc(ptr, PAGE_SIZE, 1, gfp_mask);
+				sg = __unsafe_forge_bidi_indexable(
+					struct scatterlist *, ptr,
+					SG_MAX_SINGLE_ALLOC * sizeof(*sg));
+			}
+			return sg;
+		}
+#else
+		kmemleak_alloc((void *)addr, PAGE_SIZE, 1, gfp_mask);
+		return (struct scatterlist *)addr;
+#endif
 	} else
 		return kmalloc_objs(struct scatterlist, nents, gfp_mask);
 }
@@ -206,7 +245,7 @@ void __sg_free_table(struct sg_table *table, unsigned int max_ents,
 		return;
 
 	sgl = table->sgl;
-	while (num_ents) {
+	while (num_ents && sgl) {
 		unsigned int alloc_size = num_ents;
 		unsigned int sg_size;
 
@@ -234,7 +273,9 @@ void __sg_free_table(struct sg_table *table, unsigned int max_ents,
 		curr_max_ents = max_ents;
 	}
 
-	table->sgl = NULL;
+	__unsafe {
+		table->sgl = __unsafe_forge_single(struct scatterlist *, NULL);
+	}
 }
 EXPORT_SYMBOL(__sg_free_table);
 
@@ -293,7 +334,7 @@ int __sg_alloc_table(struct sg_table *table, unsigned int nents,
 	struct scatterlist *sg, *prv;
 	unsigned int left;
 	unsigned curr_max_ents = nents_first_chunk ?: max_ents;
-	unsigned prv_max_ents;
+	unsigned prv_max_ents = 0;
 
 	memset(table, 0, sizeof(*table));
 
@@ -386,16 +427,31 @@ int sg_alloc_table(struct sg_table *table, unsigned int nents, gfp_t gfp_mask)
 }
 EXPORT_SYMBOL(sg_alloc_table);
 
+#ifdef __SAFE_C__
+static __always_inline struct scatterlist *sg_err_ptr(long err)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct scatterlist *, (void *)err);
+	}
+}
+#else
+#define sg_err_ptr(err) ERR_PTR(err)
+#endif
+
 static struct scatterlist *get_next_sg(struct sg_append_table *table,
 				       struct scatterlist *cur,
 				       unsigned long needed_sges,
 				       gfp_t gfp_mask)
 {
-	struct scatterlist *new_sg, *next_sg;
+	struct scatterlist *new_sg, *next_sg = NULL;
 	unsigned int alloc_size;
 
 	if (cur) {
-		next_sg = sg_next(cur);
+		struct scatterlist *__safec_nullable nsg = sg_next(cur);
+
+		if (!nsg)
+			return sg_err_ptr(-EINVAL);
+		next_sg = nsg;
 		/* Check if last entry should be keeped for chainning */
 		if (!sg_is_last(next_sg) || needed_sges == 1)
 			return next_sg;
@@ -404,9 +460,11 @@ static struct scatterlist *get_next_sg(struct sg_append_table *table,
 	alloc_size = min_t(unsigned long, needed_sges, SG_MAX_SINGLE_ALLOC);
 	new_sg = sg_kmalloc(alloc_size, gfp_mask);
 	if (!new_sg)
-		return ERR_PTR(-ENOMEM);
+		return sg_err_ptr(-ENOMEM);
 	sg_init_table(new_sg, alloc_size);
 	if (cur) {
+		if (!next_sg)
+			return sg_err_ptr(-EINVAL);
 		table->total_nents += alloc_size - 1;
 		__sg_chain(next_sg, new_sg);
 	} else {
@@ -463,6 +521,17 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 	unsigned int added_nents = 0;
 	struct scatterlist *s = sgt_append->prv;
 	struct page *last_pg;
+#ifdef __SAFE_C__
+	struct page *__single *__bidi_indexable pages_arr;
+
+	__unsafe {
+		pages_arr = __unsafe_forge_bidi_indexable(
+			struct page *__single *, pages,
+			(size_t)n_pages * sizeof(*pages));
+	}
+#else
+	struct page **pages_arr = pages;
+#endif
 
 	/*
 	 * The algorithm below requires max_segment to be aligned to PAGE_SIZE
@@ -484,14 +553,14 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 		/* Merge contiguous pages into the last SG */
 		prv_len = sgt_append->prv->length;
 		next_pfn = (sg_phys(sgt_append->prv) + prv_len) / PAGE_SIZE;
-		if (page_to_pfn(pages[0]) == next_pfn) {
+		if (page_to_pfn(pages_arr[0]) == next_pfn) {
 			last_pg = pfn_to_page(next_pfn - 1);
-			while (n_pages && pages_are_mergeable(pages[0], last_pg)) {
+			while (n_pages && pages_are_mergeable(pages_arr[0], last_pg)) {
 				if (sgt_append->prv->length + PAGE_SIZE > max_segment)
 					break;
 				sgt_append->prv->length += PAGE_SIZE;
-				last_pg = pages[0];
-				pages++;
+				last_pg = pages_arr[0];
+				pages_arr++;
 				n_pages--;
 			}
 			if (!n_pages)
@@ -505,7 +574,7 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 	for (i = 1; i < n_pages; i++) {
 		seg_len += PAGE_SIZE;
 		if (seg_len >= max_segment ||
-		    !pages_are_mergeable(pages[i], pages[i - 1])) {
+		    !pages_are_mergeable(pages_arr[i], pages_arr[i - 1])) {
 			chunks++;
 			seg_len = 0;
 		}
@@ -521,7 +590,7 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 		for (j = cur_page + 1; j < n_pages; j++) {
 			seg_len += PAGE_SIZE;
 			if (seg_len >= max_segment ||
-			    !pages_are_mergeable(pages[j], pages[j - 1]))
+			    !pages_are_mergeable(pages_arr[j], pages_arr[j - 1]))
 				break;
 		}
 
@@ -538,7 +607,7 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 			return PTR_ERR(s);
 		}
 		chunk_size = ((j - cur_page) << PAGE_SHIFT) - offset;
-		sg_set_page(s, pages[cur_page],
+		sg_set_page(s, pages_arr[cur_page],
 			    min_t(unsigned long, size, chunk_size), offset);
 		added_nents++;
 		size -= chunk_size;
@@ -819,6 +888,8 @@ static bool sg_miter_get_next_page(struct sg_mapping_iter *miter)
 			return false;
 
 		sg = miter->piter.sg;
+		if (!sg)
+			return false;
 
 		miter->__offset = miter->piter.sg_pgoffset ? 0 : sg->offset;
 		miter->piter.sg_pgoffset += miter->__offset >> PAGE_SHIFT;
@@ -944,8 +1015,10 @@ void sg_miter_stop(struct sg_mapping_iter *miter)
 		else
 			kunmap(miter->page);
 
-		miter->page = NULL;
-		miter->addr = NULL;
+		__unsafe {
+			miter->page = __unsafe_forge_single(struct page *, NULL);
+			miter->addr = __unsafe_forge_single(void *, NULL);
+		}
 		miter->length = 0;
 		miter->consumed = 0;
 	}
@@ -965,14 +1038,34 @@ EXPORT_SYMBOL(sg_miter_stop);
  * Returns the number of copied bytes.
  *
  **/
-size_t sg_copy_buffer(struct scatterlist *sgl, unsigned int nents, void *buf,
-		      size_t buflen, off_t skip, bool to_buffer)
+static size_t __sg_copy_buffer(struct scatterlist *sgl, unsigned int nents,
+			       void *__safec_nullable to_buf,
+			       const void *__safec_nullable from_buf,
+			       size_t buflen, off_t skip)
 {
 	unsigned int offset = 0;
 	struct sg_mapping_iter miter;
 	unsigned int sg_flags = SG_MITER_LOCAL;
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable to_b = 0;
+	const u8 *__bidi_indexable from_b = 0;
 
-	if (to_buffer)
+	if (to_buf) {
+		__unsafe {
+			to_b = __unsafe_forge_bidi_indexable(u8 *, to_buf, buflen);
+		}
+	}
+	if (from_buf) {
+		__unsafe {
+			from_b = __unsafe_forge_bidi_indexable(const u8 *, from_buf, buflen);
+		}
+	}
+#else
+	u8 *to_b = to_buf;
+	const u8 *from_b = from_buf;
+#endif
+
+	if (to_buf)
 		sg_flags |= SG_MITER_FROM_SG;
 	else
 		sg_flags |= SG_MITER_TO_SG;
@@ -987,10 +1080,21 @@ size_t sg_copy_buffer(struct scatterlist *sgl, unsigned int nents, void *buf,
 
 		len = min(miter.length, buflen - offset);
 
-		if (to_buffer)
-			memcpy(buf + offset, miter.addr, len);
-		else
-			memcpy(miter.addr, buf + offset, len);
+		if (to_b)
+			__unsafe {
+				memcpy(to_b + offset,
+				       __unsafe_forge_bidi_indexable(const void *,
+								     miter.addr,
+								     len),
+				       len);
+			}
+		else if (from_b)
+			__unsafe {
+				memcpy(__unsafe_forge_bidi_indexable(void *,
+								     miter.addr,
+								     len),
+				       from_b + offset, len);
+			}
 
 		offset += len;
 	}
@@ -998,6 +1102,14 @@ size_t sg_copy_buffer(struct scatterlist *sgl, unsigned int nents, void *buf,
 	sg_miter_stop(&miter);
 
 	return offset;
+}
+
+size_t sg_copy_buffer(struct scatterlist *sgl, unsigned int nents, void *buf,
+		      size_t buflen, off_t skip, bool to_buffer)
+{
+	if (to_buffer)
+		return __sg_copy_buffer(sgl, nents, buf, 0, buflen, skip);
+	return __sg_copy_buffer(sgl, nents, 0, buf, buflen, skip);
 }
 EXPORT_SYMBOL(sg_copy_buffer);
 
@@ -1014,7 +1126,7 @@ EXPORT_SYMBOL(sg_copy_buffer);
 size_t sg_copy_from_buffer(struct scatterlist *sgl, unsigned int nents,
 			   const void *buf, size_t buflen)
 {
-	return sg_copy_buffer(sgl, nents, (void *)buf, buflen, 0, false);
+	return __sg_copy_buffer(sgl, nents, 0, buf, buflen, 0);
 }
 EXPORT_SYMBOL(sg_copy_from_buffer);
 
@@ -1031,7 +1143,7 @@ EXPORT_SYMBOL(sg_copy_from_buffer);
 size_t sg_copy_to_buffer(struct scatterlist *sgl, unsigned int nents,
 			 void *buf, size_t buflen)
 {
-	return sg_copy_buffer(sgl, nents, buf, buflen, 0, true);
+	return __sg_copy_buffer(sgl, nents, buf, 0, buflen, 0);
 }
 EXPORT_SYMBOL(sg_copy_to_buffer);
 
@@ -1049,7 +1161,7 @@ EXPORT_SYMBOL(sg_copy_to_buffer);
 size_t sg_pcopy_from_buffer(struct scatterlist *sgl, unsigned int nents,
 			    const void *buf, size_t buflen, off_t skip)
 {
-	return sg_copy_buffer(sgl, nents, (void *)buf, buflen, skip, false);
+	return __sg_copy_buffer(sgl, nents, 0, buf, buflen, skip);
 }
 EXPORT_SYMBOL(sg_pcopy_from_buffer);
 
@@ -1096,7 +1208,11 @@ size_t sg_zero_buffer(struct scatterlist *sgl, unsigned int nents,
 		unsigned int len;
 
 		len = min(miter.length, buflen - offset);
-		memset(miter.addr, 0, len);
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(void *, miter.addr,
+							     len),
+			       0, len);
+		}
 
 		offset += len;
 	}
@@ -1116,15 +1232,40 @@ static ssize_t extract_user_to_sg(struct iov_iter *iter,
 				  unsigned int sg_max,
 				  iov_iter_extraction_t extraction_flags)
 {
+#ifdef __SAFE_C__
+	struct scatterlist *__bidi_indexable sgl_arr;
+	struct scatterlist *__bidi_indexable sg;
+	struct page *__single *__single pages;
+	struct page *__single *__bidi_indexable pages_cur;
+#else
 	struct scatterlist *sg = sgtable->sgl + sgtable->nents;
 	struct page **pages;
+#endif
 	unsigned int npages;
 	ssize_t ret = 0, res;
 	size_t len, off;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		sgl_arr = __unsafe_forge_bidi_indexable(
+			struct scatterlist *, sgtable->sgl,
+			(size_t)(sgtable->nents + sg_max) * sizeof(*sg));
+		sg = sgl_arr + sgtable->nents;
+		pages_cur = __unsafe_forge_bidi_indexable(
+			struct page *__single *,
+			(char *)sg + array_size(sg_max, sizeof(struct scatterlist)),
+			(size_t)sg_max * sizeof(*pages_cur));
+		pages_cur -= sg_max;
+		pages_cur = __unsafe_forge_bidi_indexable(
+			struct page *__single *, pages_cur,
+			(size_t)sg_max * sizeof(*pages_cur));
+		pages = __unsafe_forge_single(struct page *__single *, pages_cur);
+	}
+#else
 	/* We decant the page list into the tail of the scatterlist */
 	pages = (void *)sg + array_size(sg_max, sizeof(struct scatterlist));
 	pages -= sg_max;
+#endif
 
 	do {
 		res = iov_iter_extract_pages(iter, &pages, maxsize, sg_max,
@@ -1138,6 +1279,34 @@ static ssize_t extract_user_to_sg(struct iov_iter *iter,
 		npages = DIV_ROUND_UP(off + len, PAGE_SIZE);
 		sg_max -= npages;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			pages_cur = __unsafe_forge_bidi_indexable(
+				struct page *__single *, pages,
+				(size_t)npages * sizeof(*pages_cur));
+		}
+		for (; npages > 0; npages--) {
+			struct page *page = *pages_cur;
+			size_t seg = min_t(size_t, PAGE_SIZE - off, len);
+
+			if (WARN_ON_ONCE(!page)) {
+				res = -EFAULT;
+				goto failed;
+			}
+			__unsafe {
+				*pages_cur++ = __unsafe_forge_single(struct page *, NULL);
+			}
+			sg_set_page(sg, page, seg, off);
+			sgtable->nents++;
+			sg++;
+			len -= seg;
+			off = 0;
+		}
+		__unsafe {
+			pages = __unsafe_forge_single(struct page *__single *,
+						      pages_cur);
+		}
+#else
 		for (; npages > 0; npages--) {
 			struct page *page = *pages;
 			size_t seg = min_t(size_t, PAGE_SIZE - off, len);
@@ -1149,13 +1318,28 @@ static ssize_t extract_user_to_sg(struct iov_iter *iter,
 			len -= seg;
 			off = 0;
 		}
+#endif
 	} while (maxsize > 0 && sg_max > 0);
 
 	return ret;
 
 failed:
+#ifdef __SAFE_C__
+	if (sgtable->nents > sgtable->orig_nents) {
+		struct scatterlist *__bidi_indexable fsgl;
+
+		__unsafe {
+			fsgl = __unsafe_forge_bidi_indexable(
+				struct scatterlist *, sgtable->sgl,
+				(size_t)sgtable->nents * sizeof(*fsgl));
+		}
+		while (sgtable->nents > sgtable->orig_nents)
+			unpin_user_page(sg_page(&fsgl[--sgtable->nents]));
+	}
+#else
 	while (sgtable->nents > sgtable->orig_nents)
 		unpin_user_page(sg_page(&sgtable->sgl[--sgtable->nents]));
+#endif
 	return res;
 }
 
@@ -1169,13 +1353,31 @@ static ssize_t extract_bvec_to_sg(struct iov_iter *iter,
 				  unsigned int sg_max,
 				  iov_iter_extraction_t extraction_flags)
 {
+#ifdef __SAFE_C__
+	const struct bio_vec *__bidi_indexable bv;
+	struct scatterlist *__bidi_indexable sg;
+	unsigned long nr_segs;
+
+	__unsafe {
+		nr_segs = iter->nr_segs;
+		bv = __unsafe_forge_bidi_indexable(
+			const struct bio_vec *, iter->bvec,
+			(size_t)nr_segs * sizeof(*bv));
+		sg = __unsafe_forge_bidi_indexable(
+			struct scatterlist *, sgtable->sgl,
+			(size_t)(sgtable->nents + sg_max) * sizeof(*sg)) +
+		     sgtable->nents;
+	}
+#else
 	const struct bio_vec *bv = iter->bvec;
 	struct scatterlist *sg = sgtable->sgl + sgtable->nents;
+	unsigned long nr_segs = iter->nr_segs;
+#endif
 	unsigned long start = iter->iov_offset;
 	unsigned int i;
 	ssize_t ret = 0;
 
-	for (i = 0; i < iter->nr_segs; i++) {
+	for (i = 0; i < nr_segs; i++) {
 		size_t off, len;
 
 		len = bv[i].bv_len;
@@ -1215,13 +1417,31 @@ static ssize_t extract_kvec_to_sg(struct iov_iter *iter,
 				  unsigned int sg_max,
 				  iov_iter_extraction_t extraction_flags)
 {
+#ifdef __SAFE_C__
+	const struct kvec *__bidi_indexable kv;
+	struct scatterlist *__bidi_indexable sg;
+	unsigned long nr_segs;
+
+	__unsafe {
+		nr_segs = iter->nr_segs;
+		kv = __unsafe_forge_bidi_indexable(
+			const struct kvec *, iter->kvec,
+			(size_t)nr_segs * sizeof(*kv));
+		sg = __unsafe_forge_bidi_indexable(
+			struct scatterlist *, sgtable->sgl,
+			(size_t)(sgtable->nents + sg_max) * sizeof(*sg)) +
+		     sgtable->nents;
+	}
+#else
 	const struct kvec *kv = iter->kvec;
 	struct scatterlist *sg = sgtable->sgl + sgtable->nents;
+	unsigned long nr_segs = iter->nr_segs;
+#endif
 	unsigned long start = iter->iov_offset;
 	unsigned int i;
 	ssize_t ret = 0;
 
-	for (i = 0; i < iter->nr_segs; i++) {
+	for (i = 0; i < nr_segs; i++) {
 		struct page *page;
 		unsigned long kaddr;
 		size_t off, len, seg;
@@ -1241,10 +1461,30 @@ static ssize_t extract_kvec_to_sg(struct iov_iter *iter,
 		ret += len;
 		do {
 			seg = min_t(size_t, len, PAGE_SIZE - off);
+#ifdef __SAFE_C__
+			{
+				const void *__single paddr;
+
+				__unsafe {
+					paddr = __unsafe_forge_single(const void *,
+								      (void *)kaddr);
+				}
+				if (is_vmalloc_or_module_addr(paddr))
+					page = vmalloc_to_page(paddr);
+				else
+					page = virt_to_page(paddr);
+			}
+#else
 			if (is_vmalloc_or_module_addr((void *)kaddr))
 				page = vmalloc_to_page((void *)kaddr);
 			else
 				page = virt_to_page((void *)kaddr);
+#endif
+			if (!page) {
+				WARN_ON_ONCE(1);
+				ret -= len;
+				break;
+			}
 
 			sg_set_page(sg, page, seg, off);
 			sgtable->nents++;
@@ -1277,9 +1517,27 @@ static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
 				   unsigned int sg_max,
 				   iov_iter_extraction_t extraction_flags)
 {
+#ifdef __SAFE_C__
+	const struct folio_queue *folioq;
+	struct scatterlist *__bidi_indexable sg;
+	unsigned int slot;
+	size_t iter_count;
+
+	__unsafe {
+		folioq = iter->folioq;
+		slot = iter->folioq_slot;
+		iter_count = iter->count;
+		sg = __unsafe_forge_bidi_indexable(
+			struct scatterlist *, sgtable->sgl,
+			(size_t)(sgtable->nents + sg_max) * sizeof(*sg)) +
+		     sgtable->nents;
+	}
+#else
 	const struct folio_queue *folioq = iter->folioq;
 	struct scatterlist *sg = sgtable->sgl + sgtable->nents;
 	unsigned int slot = iter->folioq_slot;
+	size_t iter_count = iter->count;
+#endif
 	ssize_t ret = 0;
 	size_t offset = iter->iov_offset;
 
@@ -1312,7 +1570,7 @@ static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
 			slot++;
 			if (slot >= folioq_nr_slots(folioq)) {
 				if (!folioq->next) {
-					WARN_ON_ONCE(ret < iter->count);
+					WARN_ON_ONCE(ret < iter_count);
 					break;
 				}
 				folioq = folioq->next;
@@ -1321,10 +1579,12 @@ static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
 		}
 	} while (sg_max > 0 && ret < maxsize);
 
-	iter->folioq = folioq;
-	iter->folioq_slot = slot;
+	__unsafe {
+		iter->folioq = folioq;
+		iter->folioq_slot = slot;
+		iter->count -= ret;
+	}
 	iter->iov_offset = offset;
-	iter->count -= ret;
 	return ret;
 }
 
@@ -1338,10 +1598,26 @@ static ssize_t extract_xarray_to_sg(struct iov_iter *iter,
 				    unsigned int sg_max,
 				    iov_iter_extraction_t extraction_flags)
 {
+#ifdef __SAFE_C__
+	struct scatterlist *__bidi_indexable sg;
+	struct xarray *xa;
+	void *__single entry;
+	loff_t start;
+
+	__unsafe {
+		sg = __unsafe_forge_bidi_indexable(
+			struct scatterlist *, sgtable->sgl,
+			(size_t)(sgtable->nents + sg_max) * sizeof(*sg)) +
+		     sgtable->nents;
+		xa = iter->xarray;
+		start = iter->xarray_start + iter->iov_offset;
+	}
+#else
 	struct scatterlist *sg = sgtable->sgl + sgtable->nents;
 	struct xarray *xa = iter->xarray;
 	struct folio *folio;
 	loff_t start = iter->xarray_start + iter->iov_offset;
+#endif
 	pgoff_t index = start / PAGE_SIZE;
 	ssize_t ret = 0;
 	size_t offset, len;
@@ -1349,11 +1625,24 @@ static ssize_t extract_xarray_to_sg(struct iov_iter *iter,
 
 	rcu_read_lock();
 
+#ifdef __SAFE_C__
+	xas_for_each(&xas, entry, ULONG_MAX) {
+		struct folio *__single folio;
+
+		if (xas_retry(&xas, entry))
+			continue;
+		if (WARN_ON(xa_is_value(entry)))
+			break;
+		__unsafe {
+			folio = __unsafe_forge_single(struct folio *, entry);
+		}
+#else
 	xas_for_each(&xas, folio, ULONG_MAX) {
 		if (xas_retry(&xas, folio))
 			continue;
 		if (WARN_ON(xa_is_value(folio)))
 			break;
+#endif
 		if (WARN_ON(folio_test_hugetlb(folio)))
 			break;
 

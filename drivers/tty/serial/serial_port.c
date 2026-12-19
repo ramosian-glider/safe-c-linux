@@ -101,16 +101,18 @@ static void serial_base_port_set_tx(struct uart_port *port,
 
 void serial_base_port_startup(struct uart_port *port)
 {
-	struct serial_port_device *port_dev = port->port_dev;
+	struct serial_port_device *__safec_nullable port_dev = port->port_dev;
 
-	serial_base_port_set_tx(port, port_dev, true);
+	if (port_dev)
+		serial_base_port_set_tx(port, port_dev, true);
 }
 
 void serial_base_port_shutdown(struct uart_port *port)
 {
-	struct serial_port_device *port_dev = port->port_dev;
+	struct serial_port_device *__safec_nullable port_dev = port->port_dev;
 
-	serial_base_port_set_tx(port, port_dev, false);
+	if (port_dev)
+		serial_base_port_set_tx(port, port_dev, false);
 }
 
 static DEFINE_RUNTIME_DEV_PM_OPS(serial_port_pm,
@@ -198,9 +200,15 @@ EXPORT_SYMBOL(uart_remove_one_port);
  */
 static int __uart_read_properties(struct uart_port *port, bool use_defaults)
 {
-	struct device *dev = port->dev;
+	struct device *__safec_nullable pdev = port->dev;
+	struct device *dev;
+	struct device_node *np;
 	u32 value;
 	int ret;
+
+	if (!pdev)
+		return -ENODEV;
+	dev = pdev;
 
 	/* Read optional UART functional clock frequency */
 	device_property_read_u32(dev, "clock-frequency", &port->uartclk);
@@ -259,9 +267,12 @@ static int __uart_read_properties(struct uart_port *port, bool use_defaults)
 		port->flags |= UPF_SKIP_TEST;
 
 	/* Get index of serial line, if found in DT aliases */
-	ret = of_alias_get_id(dev_of_node(dev), "serial");
-	if (ret >= 0)
-		port->line = ret;
+	np = dev_of_node(dev);
+	if (np) {
+		ret = of_alias_get_id(np, "serial");
+		if (ret >= 0)
+			port->line = ret;
+	}
 
 	if (dev_is_platform(dev))
 		ret = platform_get_irq(to_platform_device(dev), 0);
@@ -270,7 +281,7 @@ static int __uart_read_properties(struct uart_port *port, bool use_defaults)
 		if (ret < 0)
 			ret = -ENXIO;
 	} else
-		ret = fwnode_irq_get(dev_fwnode(dev), 0);
+		ret = fwnode_irq_get(__dev_fwnode(dev), 0);
 	if (ret == -EPROBE_DEFER)
 		return ret;
 	if (ret > 0)

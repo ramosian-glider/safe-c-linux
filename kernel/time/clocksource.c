@@ -101,8 +101,8 @@ EXPORT_SYMBOL_GPL(clocks_calc_mult_shift);
  * override_name:
  *	Name of the user-specified clocksource.
  */
-static struct clocksource *curr_clocksource;
-static struct clocksource *suspend_clocksource;
+static struct clocksource *__safec_nullable curr_clocksource;
+static struct clocksource *__safec_nullable suspend_clocksource;
 static LIST_HEAD(clocksource_list);
 static DEFINE_MUTEX(clocksource_mutex);
 static char override_name[CS_NAME_LEN];
@@ -114,7 +114,7 @@ static void clocksource_watchdog_work(struct work_struct *work);
 static void clocksource_select(void);
 
 static LIST_HEAD(watchdog_list);
-static struct clocksource *watchdog;
+static struct clocksource *__safec_nullable watchdog;
 static struct timer_list watchdog_timer;
 static DECLARE_WORK(watchdog_work, clocksource_watchdog_work);
 static DEFINE_SPINLOCK(watchdog_lock);
@@ -442,8 +442,10 @@ static bool watchdog_check_freq(struct clocksource *cs, bool reset_pending)
 	unsigned int ppm_shift = SHIFT_4000PPM;
 	u64 wd_ts0, wd_ts1, cs_ts;
 
+	struct clocksource *wd = watchdog;
+
 	watchdog_data.result = WD_SUCCESS;
-	if (!watchdog) {
+	if (!wd) {
 		watchdog_data.result = WD_FREQ_NO_WATCHDOG;
 		return false;
 	}
@@ -457,23 +459,23 @@ static bool watchdog_check_freq(struct clocksource *cs, bool reset_pending)
 	 * larger allowance because thefirmware supplied frequencies can be
 	 * way off.
 	 */
-	if (watchdog->flags & CLOCK_SOURCE_CALIBRATED && cs->flags & CLOCK_SOURCE_CALIBRATED)
+	if (wd->flags & CLOCK_SOURCE_CALIBRATED && cs->flags & CLOCK_SOURCE_CALIBRATED)
 		ppm_shift = SHIFT_500PPM;
 
 	for (int retries = 0; retries < WATCHDOG_FREQ_RETRIES; retries++) {
 		s64 wd_last, cs_last, wd_seq, wd_delta, cs_delta, max_delta;
 
 		scoped_guard(irq) {
-			wd_ts0 = watchdog->read(watchdog);
+			wd_ts0 = wd->read(wd);
 			cs_ts = cs->read(cs);
-			wd_ts1 = watchdog->read(watchdog);
+			wd_ts1 = wd->read(wd);
 		}
 
 		wd_last = cs->wd_last;
 		cs_last = cs->cs_last;
 
 		/* Validate the watchdog readout window */
-		wd_seq = cycles_to_nsec_safe(watchdog, wd_ts0, wd_ts1);
+		wd_seq = cycles_to_nsec_safe(wd, wd_ts0, wd_ts1);
 		if (wd_seq > WATCHDOG_READOUT_MAX_NS) {
 			/* Store for printout in case all retries fail */
 			watchdog_data.wd_seq = wd_seq;
@@ -489,7 +491,7 @@ static bool watchdog_check_freq(struct clocksource *cs, bool reset_pending)
 			goto reset;
 
 		/* Calculate the nanosecond deltas from the last invocation */
-		wd_delta = cycles_to_nsec_safe(watchdog, wd_last, wd_ts0);
+		wd_delta = cycles_to_nsec_safe(wd, wd_last, wd_ts0);
 		cs_delta = cycles_to_nsec_safe(cs, cs_last, cs_ts);
 
 		watchdog_data.wd_delta = wd_delta;
@@ -501,7 +503,7 @@ static bool watchdog_check_freq(struct clocksource *cs, bool reset_pending)
 		 * clocksources to overflow.
 		 */
 		max_delta = max(wd_delta, cs_delta);
-		if (max_delta > cs->max_idle_ns || max_delta > watchdog->max_idle_ns)
+		if (max_delta > cs->max_idle_ns || max_delta > wd->max_idle_ns)
 			goto reset;
 
 		/*
@@ -571,16 +573,21 @@ static DEFINE_RATELIMIT_STATE(ratelimit_state, 5 * HZ, 2);
 
 static void watchdog_print_freq_timeout(struct clocksource *cs)
 {
-	if (!__ratelimit(&ratelimit_state))
+	struct clocksource *wd = watchdog;
+
+	if (!wd || !__ratelimit(&ratelimit_state))
 		return;
 	pr_info("Watchdog %s read timed out. Readout sequence took: %lluns\n",
-		watchdog->name, watchdog_data.wd_seq);
+		wd->name, watchdog_data.wd_seq);
 }
 
 static void watchdog_print_freq_skew(struct clocksource *cs)
 {
+	struct clocksource *wd = watchdog;
+
 	pr_warn("Marking clocksource %s unstable due to frequency skew\n", cs->name);
-	pr_warn("Watchdog    %20s interval: %16lluns\n", watchdog->name, watchdog_data.wd_delta);
+	if (wd)
+		pr_warn("Watchdog    %20s interval: %16lluns\n", wd->name, watchdog_data.wd_delta);
 	pr_warn("Clocksource %20s interval: %16lluns\n", cs->name, watchdog_data.cs_delta);
 }
 
@@ -719,7 +726,7 @@ static void clocksource_enqueue_watchdog(struct clocksource *cs)
 
 static void clocksource_select_watchdog(bool fallback)
 {
-	struct clocksource *cs, *old_wd;
+	struct clocksource *cs, *__safec_nullable old_wd;
 	unsigned long flags;
 
 	spin_lock_irqsave(&watchdog_lock, flags);
@@ -866,7 +873,7 @@ static void __clocksource_suspend_select(struct clocksource *cs)
  */
 static void clocksource_suspend_select(bool fallback)
 {
-	struct clocksource *cs, *old_suspend;
+	struct clocksource *cs, *__safec_nullable old_suspend;
 
 	old_suspend = suspend_clocksource;
 	if (fallback)
@@ -896,7 +903,9 @@ static void clocksource_suspend_select(bool fallback)
  */
 void clocksource_start_suspend_timing(struct clocksource *cs, u64 start_cycles)
 {
-	if (!suspend_clocksource)
+	struct clocksource *scs = suspend_clocksource;
+
+	if (!scs)
 		return;
 
 	/*
@@ -909,13 +918,12 @@ void clocksource_start_suspend_timing(struct clocksource *cs, u64 start_cycles)
 		return;
 	}
 
-	if (suspend_clocksource->enable &&
-	    suspend_clocksource->enable(suspend_clocksource)) {
+	if (scs->enable && scs->enable(scs)) {
 		pr_warn_once("Failed to enable the non-suspend-able clocksource.\n");
 		return;
 	}
 
-	suspend_start = suspend_clocksource->read(suspend_clocksource);
+	suspend_start = scs->read(scs);
 }
 
 /**
@@ -934,9 +942,10 @@ void clocksource_start_suspend_timing(struct clocksource *cs, u64 start_cycles)
  */
 u64 clocksource_stop_suspend_timing(struct clocksource *cs, u64 cycle_now)
 {
+	struct clocksource *scs = suspend_clocksource;
 	u64 now, nsec = 0;
 
-	if (!suspend_clocksource)
+	if (!scs)
 		return 0;
 
 	/*
@@ -947,17 +956,17 @@ u64 clocksource_stop_suspend_timing(struct clocksource *cs, u64 cycle_now)
 	if (clocksource_is_suspend(cs))
 		now = cycle_now;
 	else
-		now = suspend_clocksource->read(suspend_clocksource);
+		now = scs->read(scs);
 
 	if (now > suspend_start)
-		nsec = cycles_to_nsec_safe(suspend_clocksource, suspend_start, now);
+		nsec = cycles_to_nsec_safe(scs, suspend_start, now);
 
 	/*
 	 * Disable the suspend timer to save power if current clocksource is
 	 * not the suspend timer.
 	 */
-	if (!clocksource_is_suspend(cs) && suspend_clocksource->disable)
-		suspend_clocksource->disable(suspend_clocksource);
+	if (!clocksource_is_suspend(cs) && scs->disable)
+		scs->disable(scs);
 
 	return nsec;
 }
@@ -1082,7 +1091,8 @@ static inline void clocksource_update_max_deferment(struct clocksource *cs)
 	cs->max_raw_delta = (cs->mask >> 1) + (cs->mask >> 2) + (cs->mask >> 3);
 }
 
-static struct clocksource *clocksource_find_best(bool oneshot, bool skipcur)
+static struct clocksource *__safec_nullable
+clocksource_find_best(bool oneshot, bool skipcur)
 {
 	struct clocksource *cs;
 
@@ -1109,12 +1119,14 @@ static struct clocksource *clocksource_find_best(bool oneshot, bool skipcur)
 static void __clocksource_select(bool skipcur)
 {
 	bool oneshot = tick_oneshot_mode_active();
-	struct clocksource *best, *cs;
+	struct clocksource *__safec_nullable best;
+	struct clocksource *chosen, *cs;
 
 	/* Find the best suitable clocksource */
 	best = clocksource_find_best(oneshot, skipcur);
 	if (!best)
 		return;
+	chosen = best;
 
 	if (!strlen(override_name))
 		goto found;
@@ -1148,14 +1160,14 @@ static void __clocksource_select(bool skipcur)
 			}
 		} else
 			/* Override clocksource can be used. */
-			best = cs;
+			chosen = cs;
 		break;
 	}
 
 found:
-	if (curr_clocksource != best && !timekeeping_notify(best)) {
-		pr_info("Switched to clocksource %s\n", best->name);
-		curr_clocksource = best;
+	if (curr_clocksource != chosen && !timekeeping_notify(chosen)) {
+		pr_info("Switched to clocksource %s\n", chosen->name);
+		curr_clocksource = chosen;
 	}
 }
 
@@ -1332,7 +1344,15 @@ EXPORT_SYMBOL_GPL(__clocksource_register_scale);
 
 static void __devm_clocksource_unregister(void *data)
 {
+#ifdef __SAFE_C__
+	struct clocksource *__single cs;
+
+	__unsafe {
+		cs = __unsafe_forge_single(struct clocksource *, data);
+	}
+#else
 	struct clocksource *cs = data;
+#endif
 
 	clocksource_unregister(cs);
 }
@@ -1346,7 +1366,9 @@ int __devm_clocksource_register_scale(struct device *dev, struct clocksource *cs
 	if (ret)
 		return ret;
 
-	return devm_add_action_or_reset(dev, __devm_clocksource_unregister, cs);
+	__unsafe {
+		return devm_add_action_or_reset(dev, __devm_clocksource_unregister, cs);
+	}
 }
 EXPORT_SYMBOL_GPL(__devm_clocksource_register_scale);
 
@@ -1417,16 +1439,21 @@ static ssize_t current_clocksource_show(struct device *dev,
 					struct device_attribute *attr,
 					char *buf)
 {
+	struct clocksource *cs;
 	ssize_t count = 0;
 
 	mutex_lock(&clocksource_mutex);
-	count = sysfs_emit(buf, "%s\n", curr_clocksource->name);
+	cs = curr_clocksource;
+	if (cs)
+		count = sysfs_emit(buf, "%s\n", cs->name);
 	mutex_unlock(&clocksource_mutex);
 
 	return count;
 }
 
-ssize_t sysfs_get_uname(const char *buf, char *dst, size_t cnt)
+ssize_t sysfs_get_uname(const char *buf,
+			char *__safec_counted_by(CS_NAME_LEN) dst,
+			size_t cnt)
 {
 	size_t ret = cnt;
 
@@ -1434,11 +1461,21 @@ ssize_t sysfs_get_uname(const char *buf, char *dst, size_t cnt)
 	if (!cnt || cnt >= CS_NAME_LEN)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *b = __unsafe_forge_bidi_indexable(const char *, buf, cnt);
+		if (b[cnt - 1] == '\n')
+			cnt--;
+		if (cnt > 0)
+			memcpy(dst, b, cnt);
+	}
+#else
 	/* strip of \n: */
 	if (buf[cnt-1] == '\n')
 		cnt--;
 	if (cnt > 0)
 		memcpy(dst, buf, cnt);
+#endif
 	dst[cnt] = 0;
 	return ret;
 }
@@ -1520,6 +1557,13 @@ static ssize_t available_clocksource_show(struct device *dev,
 {
 	struct clocksource *src;
 	ssize_t count = 0;
+#ifdef __SAFE_C__
+	char *p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE); }
+#else
+	char *p = buf;
+#endif
 
 	mutex_lock(&clocksource_mutex);
 	list_for_each_entry(src, &clocksource_list, list) {
@@ -1529,13 +1573,13 @@ static ssize_t available_clocksource_show(struct device *dev,
 		 */
 		if (!tick_oneshot_mode_active() ||
 		    (src->flags & CLOCK_SOURCE_VALID_FOR_HRES))
-			count += snprintf(buf + count,
+			count += snprintf(p + count,
 				  max((ssize_t)PAGE_SIZE - count, (ssize_t)0),
 				  "%s ", src->name);
 	}
 	mutex_unlock(&clocksource_mutex);
 
-	count += snprintf(buf + count,
+	count += snprintf(p + count,
 			  max((ssize_t)PAGE_SIZE - count, (ssize_t)0), "\n");
 
 	return count;
@@ -1548,7 +1592,14 @@ static struct attribute *clocksource_attrs[] = {
 	&dev_attr_available_clocksource.attr,
 	NULL
 };
+#ifdef __SAFE_C__
+static const struct attribute_group clocksource_group = {
+	.attrs = clocksource_attrs,
+};
+__ATTRIBUTE_GROUPS(clocksource);
+#else
 ATTRIBUTE_GROUPS(clocksource);
+#endif
 
 static const struct bus_type clocksource_subsys = {
 	.name = "clocksource",
@@ -1563,7 +1614,15 @@ static struct device device_clocksource = {
 
 static int __init init_clocksource_sysfs(void)
 {
+#ifdef __SAFE_C__
+	int error;
+
+	__unsafe {
+		error = subsys_system_register(&clocksource_subsys, NULL);
+	}
+#else
 	int error = subsys_system_register(&clocksource_subsys, NULL);
+#endif
 
 	if (error)
 		return error;
@@ -1585,13 +1644,21 @@ device_initcall(init_clocksource_sysfs);
  * Takes a clocksource= boot argument and uses it
  * as the clocksource override name.
  */
-static int __init boot_override_clocksource(char* str)
+static int __init __boot_override_clocksource(const char *_Noescape __safec_nullable str)
 {
 	mutex_lock(&clocksource_mutex);
 	if (str)
 		strscpy(override_name, str);
 	mutex_unlock(&clocksource_mutex);
 	return 1;
+}
+
+static int __init boot_override_clocksource(char *str)
+{
+	__unsafe {
+		return __boot_override_clocksource(
+			__unsafe_forge_null_terminated(const char *__safec_nullable, str));
+	}
 }
 
 __setup("clocksource=", boot_override_clocksource);
@@ -1603,14 +1670,21 @@ __setup("clocksource=", boot_override_clocksource);
  * DEPRECATED! Takes a clock= boot argument and uses it
  * as the clocksource override name
  */
-static int __init boot_override_clock(char* str)
+static int __init boot_override_clock(char *str)
 {
-	if (!strcmp(str, "pmtmr")) {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+#else
+	const char *s = str;
+#endif
+	if (!strcmp(s, "pmtmr")) {
 		pr_warn("clock=pmtmr is deprecated - use clocksource=acpi_pm\n");
-		return boot_override_clocksource("acpi_pm");
+		return __boot_override_clocksource("acpi_pm");
 	}
 	pr_warn("clock= boot option is deprecated - use clocksource=xyz\n");
-	return boot_override_clocksource(str);
+	return __boot_override_clocksource(s);
 }
 
 __setup("clock=", boot_override_clock);

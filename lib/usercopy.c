@@ -44,10 +44,45 @@ int check_zeroed_user(const void __user *from, size_t size)
 {
 	unsigned long val;
 	uintptr_t align = (uintptr_t) from % sizeof(unsigned long);
+#ifdef __SAFE_C__
+	uintptr_t faddr = (uintptr_t)from;
+	const void __user *__single aligned_from;
+	unsigned long __user *__single up;
+#endif
 
 	if (unlikely(size == 0))
 		return 1;
 
+#ifdef __SAFE_C__
+	faddr -= align;
+	size += align;
+
+	__unsafe {
+		aligned_from = __unsafe_forge_single(const void __user *, faddr);
+	}
+	if (!user_read_access_begin(aligned_from, size))
+		return -EFAULT;
+
+	__unsafe {
+		up = __unsafe_forge_single(unsigned long __user *, faddr);
+	}
+	unsafe_get_user(val, up, err_fault);
+	if (align)
+		val &= ~aligned_byte_mask(align);
+
+	while (size > sizeof(unsigned long)) {
+		if (unlikely(val))
+			goto done;
+
+		faddr += sizeof(unsigned long);
+		size -= sizeof(unsigned long);
+
+		__unsafe {
+			up = __unsafe_forge_single(unsigned long __user *, faddr);
+		}
+		unsafe_get_user(val, up, err_fault);
+	}
+#else
 	from -= align;
 	size += align;
 
@@ -67,6 +102,7 @@ int check_zeroed_user(const void __user *from, size_t size)
 
 		unsafe_get_user(val, (unsigned long __user *) from, err_fault);
 	}
+#endif
 
 	if (size < sizeof(unsigned long))
 		val &= aligned_byte_mask(size);

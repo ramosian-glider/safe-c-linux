@@ -56,7 +56,7 @@ struct request_sock {
 #define rsk_window_clamp		__req_common.skc_window_clamp
 #define rsk_rcv_wnd			__req_common.skc_rcv_wnd
 
-	struct request_sock		*dl_next;
+	struct request_sock		*__safec_nullable dl_next;
 	u16				mss;
 	u8				num_retrans; /* number of retransmits */
 	u8				syncookie:1; /* True if
@@ -68,8 +68,8 @@ struct request_sock {
 	u32				ts_recent;
 	struct timer_list		rsk_timer;
 	const struct request_sock_ops	*rsk_ops;
-	struct sock			*sk;
-	struct saved_syn __rcu		*saved_syn;
+	struct sock			*__safec_nullable sk;
+	struct saved_syn __rcu		*__safec_nullable saved_syn;
 	u32				secid;
 	u32				peer_secid;
 	u32				timeout;
@@ -77,12 +77,16 @@ struct request_sock {
 
 static inline struct request_sock *inet_reqsk(const struct sock *sk)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct request_sock *, (void *)sk); }
+#else
 	return (struct request_sock *)sk;
+#endif
 }
 
 static inline struct sock *req_to_sk(struct request_sock *req)
 {
-	return (struct sock *)req;
+	__unsafe { return __unsafe_forge_single(struct sock *, req); }
 }
 
 /**
@@ -91,10 +95,10 @@ static inline struct sock *req_to_sk(struct request_sock *req)
  * @refcounted: is set to true if the socket is reference-counted
  * @prefetched: is set to true if the socket was assigned from bpf
  */
-static inline struct sock *skb_steal_sock(struct sk_buff *skb,
-					  bool *refcounted, bool *prefetched)
+static inline struct sock *__safec_nullable skb_steal_sock(struct sk_buff *skb,
+							    bool *refcounted, bool *prefetched)
 {
-	struct sock *sk = skb->sk;
+	struct sock *__safec_nullable sk = skb->sk;
 
 	if (!sk) {
 		*prefetched = false;
@@ -109,8 +113,10 @@ static inline struct sock *skb_steal_sock(struct sk_buff *skb,
 			struct request_sock *req = inet_reqsk(sk);
 
 			*refcounted = false;
-			sk = req->rsk_listener;
-			req->rsk_listener = NULL;
+			__unsafe {
+				sk = req->rsk_listener;
+				req->rsk_listener = NULL;
+			}
 			return sk;
 		}
 #endif
@@ -119,8 +125,10 @@ static inline struct sock *skb_steal_sock(struct sk_buff *skb,
 		*refcounted = true;
 	}
 
-	skb->destructor = NULL;
-	skb->sk = NULL;
+	__unsafe {
+		skb->destructor = NULL;
+		skb->sk = NULL;
+	}
 	return sk;
 }
 
@@ -183,8 +191,8 @@ struct request_sock_queue {
 	atomic_t		qlen;
 	atomic_t		young;
 
-	struct request_sock	*rskq_accept_head;
-	struct request_sock	*rskq_accept_tail;
+	struct request_sock	*__safec_nullable rskq_accept_head;
+	struct request_sock	*__safec_nullable rskq_accept_tail;
 	struct fastopen_queue	fastopenq;  /* Check max_qlen != 0 to determine
 					     * if TFO is enabled.
 					     */
@@ -198,10 +206,10 @@ static inline bool reqsk_queue_empty(const struct request_sock_queue *queue)
 	return READ_ONCE(queue->rskq_accept_head) == NULL;
 }
 
-static inline struct request_sock *reqsk_queue_remove(struct request_sock_queue *queue,
-						      struct sock *parent)
+static inline struct request_sock *__safec_nullable
+reqsk_queue_remove(struct request_sock_queue *queue, struct sock *parent)
 {
-	struct request_sock *req;
+	struct request_sock *__safec_nullable req;
 
 	spin_lock_bh(&queue->rskq_lock);
 	req = queue->rskq_accept_head;

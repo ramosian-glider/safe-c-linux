@@ -8,44 +8,51 @@ extern unsigned int mxcsr_feature_mask;
 
 static inline void ldmxcsr(u32 mxcsr)
 {
-	asm volatile("ldmxcsr %0" :: "m" (mxcsr));
+	__unsafe {
+		asm volatile("ldmxcsr %0" :: "m" (mxcsr));
+	}
 }
 
 /*
  * Returns 0 on success or the trap number when the operation raises an
  * exception.
  */
+#define __safec_fpu_unsafe(stmt) do { __unsafe { stmt; } } while (0)
+
 #define user_insn(insn, output, input...)				\
 ({									\
 	int err;							\
 									\
 	might_fault();							\
 									\
+	__safec_fpu_unsafe(						\
 	asm volatile(ASM_STAC "\n"					\
 		     "1: " #insn "\n"					\
 		     "2: " ASM_CLAC "\n"				\
 		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_FAULT_MCE_SAFE)	\
 		     : [err] "=a" (err), output				\
-		     : "0"(0), input);					\
+		     : "0"(0), input));					\
 	err;								\
 })
 
 #define kernel_insn_err(insn, output, input...)				\
 ({									\
 	int err;							\
+	__safec_fpu_unsafe(						\
 	asm volatile("1:" #insn "\n\t"					\
 		     "2:\n"						\
 		     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_EFAULT_REG, %[err]) \
 		     : [err] "=r" (err), output				\
-		     : "0"(0), input);					\
+		     : "0"(0), input));					\
 	err;								\
 })
 
 #define kernel_insn(insn, output, input...)				\
+	__safec_fpu_unsafe(						\
 	asm volatile("1:" #insn "\n\t"					\
 		     "2:\n"						\
 		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_FPU_RESTORE)	\
-		     : output : input)
+		     : output : input))
 
 static inline int fnsave_to_user_sigframe(struct fregs_state __user *fx)
 {
@@ -102,10 +109,11 @@ static inline int frstor_from_user_sigframe(struct fregs_state __user *fx)
 
 static inline void fxsave(struct fxregs_state *fx)
 {
+	__safec_fpu_unsafe(
 	if (IS_ENABLED(CONFIG_X86_32))
 		asm volatile( "fxsave %[fx]" : [fx] "=m" (*fx));
 	else
-		asm volatile("fxsaveq %[fx]" : [fx] "=m" (*fx));
+		asm volatile("fxsaveq %[fx]" : [fx] "=m" (*fx)));
 }
 
 #endif

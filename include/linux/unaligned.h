@@ -73,6 +73,101 @@ static inline void put_unaligned_be64(u64 val, void *p)
 	__put_unaligned_t(__be64, cpu_to_be64(val), p);
 }
 
+#ifdef __SAFE_C__
+static inline u32 __get_unaligned_be24(const u8 *__counted_by(3) p)
+{
+	return p[0] << 16 | p[1] << 8 | p[2];
+}
+
+static inline u32 get_unaligned_be24(const void *p)
+{
+	__unsafe {
+		const u8 *__counted_by(3) __p =
+			__unsafe_forge_bidi_indexable(const u8 *, p, 3);
+		return __get_unaligned_be24(__p);
+	}
+}
+
+static inline u32 __get_unaligned_le24(const u8 *__counted_by(3) p)
+{
+	return p[0] | p[1] << 8 | p[2] << 16;
+}
+
+static inline u32 get_unaligned_le24(const void *p)
+{
+	__unsafe {
+		const u8 *__counted_by(3) __p =
+			__unsafe_forge_bidi_indexable(const u8 *, p, 3);
+		return __get_unaligned_le24(__p);
+	}
+}
+
+static inline void __put_unaligned_be24(const u32 val, u8 *__counted_by(3) p)
+{
+	p[0] = (val >> 16) & 0xff;
+	p[1] = (val >> 8) & 0xff;
+	p[2] = val & 0xff;
+}
+
+static inline void put_unaligned_be24(const u32 val, void *p)
+{
+	__unsafe {
+		u8 *__counted_by(3) __p =
+			__unsafe_forge_bidi_indexable(u8 *, p, 3);
+		__put_unaligned_be24(val, __p);
+	}
+}
+
+static inline void __put_unaligned_le24(const u32 val, u8 *__counted_by(3) p)
+{
+	p[0] = val & 0xff;
+	p[1] = (val >> 8) & 0xff;
+	p[2] = (val >> 16) & 0xff;
+}
+
+static inline void put_unaligned_le24(const u32 val, void *p)
+{
+	__unsafe {
+		u8 *__counted_by(3) __p =
+			__unsafe_forge_bidi_indexable(u8 *, p, 3);
+		__put_unaligned_le24(val, __p);
+	}
+}
+
+static inline void __put_unaligned_be48(const u64 val, u8 *__counted_by(6) p)
+{
+	p[0] = (val >> 40) & 0xff;
+	p[1] = (val >> 32) & 0xff;
+	p[2] = (val >> 24) & 0xff;
+	p[3] = (val >> 16) & 0xff;
+	p[4] = (val >> 8) & 0xff;
+	p[5] = val & 0xff;
+}
+
+static inline void put_unaligned_be48(const u64 val, void *p)
+{
+	__unsafe {
+		u8 *__counted_by(6) __p =
+			__unsafe_forge_bidi_indexable(u8 *, p, 6);
+		__put_unaligned_be48(val, __p);
+	}
+}
+
+static inline u64 __get_unaligned_be48(const u8 *__counted_by(6) p)
+{
+	return (u64)p[0] << 40 | (u64)p[1] << 32 | (u64)p[2] << 24 |
+		p[3] << 16 | p[4] << 8 | p[5];
+}
+
+static inline u64 get_unaligned_be48(const void *p)
+{
+	__unsafe {
+		const u8 *__counted_by(6) __p =
+			__unsafe_forge_bidi_indexable(const u8 *, p, 6);
+		return __get_unaligned_be48(__p);
+	}
+}
+#else
 static inline u32 __get_unaligned_be24(const u8 *p)
 {
 	return p[0] << 16 | p[1] << 8 | p[2];
@@ -142,5 +237,6 @@ static inline u64 get_unaligned_be48(const void *p)
 {
 	return __get_unaligned_be48(p);
 }
+#endif
 
 #endif /* __LINUX_UNALIGNED_H */

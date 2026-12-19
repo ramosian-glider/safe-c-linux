@@ -16,6 +16,14 @@
 
 #include "common/zstd_deps.h"
 
+#ifdef __SAFE_C__
+#undef MODULE_INFO
+#define MODULE_INFO(tag, info)					  \
+	static const char __UNIQUE_ID(modinfo)[]		  \
+		__used __section(".modinfo") __aligned(1)	  \
+		= __MODULE_INFO_PREFIX __stringify(tag) "=" info
+#endif
+
 /* Common symbols. zstd_compress must depend on zstd_decompress. */
 
 unsigned int zstd_is_error(size_t code)
@@ -73,8 +81,13 @@ EXPORT_SYMBOL(zstd_free_ddict);
 
 zstd_dctx *zstd_init_dctx(void *workspace, size_t workspace_size)
 {
-	if (workspace == NULL)
+	if (workspace == NULL) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(zstd_dctx *, 0); }
+#else
 		return NULL;
+#endif
+	}
 	return ZSTD_initStaticDCtx(workspace, workspace_size);
 }
 EXPORT_SYMBOL(zstd_init_dctx);
@@ -104,8 +117,13 @@ EXPORT_SYMBOL(zstd_dstream_workspace_bound);
 zstd_dstream *zstd_init_dstream(size_t max_window_size, void *workspace,
 	size_t workspace_size)
 {
-	if (workspace == NULL)
+	if (workspace == NULL) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(zstd_dstream *, 0); }
+#else
 		return NULL;
+#endif
+	}
 	(void)max_window_size;
 	return ZSTD_initStaticDStream(workspace, workspace_size);
 }

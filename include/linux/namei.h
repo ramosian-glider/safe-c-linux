@@ -199,7 +199,15 @@ extern int __must_check nd_jump_link(const struct path *path);
 
 static inline void nd_terminate_link(void *name, size_t len, size_t maxlen)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__bidi_indexable p = __unsafe_forge_bidi_indexable(
+			char *, name, min(len, maxlen) + 1);
+		p[min(len, maxlen)] = '\0';
+	}
+#else
 	((char *) name)[min(len, maxlen)] = '\0';
+#endif
 }
 
 /**

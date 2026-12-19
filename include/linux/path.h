@@ -6,8 +6,8 @@ struct dentry;
 struct vfsmount;
 
 struct path {
-	struct vfsmount *mnt;
-	struct dentry *dentry;
+	struct vfsmount *__safec_nullable mnt;
+	struct dentry *__safec_nullable dentry;
 } __randomize_layout;
 
 extern void path_get(const struct path *);

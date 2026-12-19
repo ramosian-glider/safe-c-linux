@@ -30,9 +30,9 @@ static inline struct mount *next_slave(struct mount *p)
 }
 
 /* locks: namespace_shared && is_mounted(mnt) */
-static struct mount *get_peer_under_root(struct mount *mnt,
-					 struct mnt_namespace *ns,
-					 const struct path *root)
+static struct mount *__safec_nullable get_peer_under_root(struct mount *mnt,
+							  struct mnt_namespace *__safec_nullable ns,
+							  const struct path *root)
 {
 	struct mount *m = mnt;
 
@@ -55,7 +55,7 @@ static struct mount *get_peer_under_root(struct mount *mnt,
  */
 int get_dominating_id(struct mount *mnt, const struct path *root)
 {
-	struct mount *m;
+	struct mount *__safec_nullable m;
 
 	for (m = mnt->mnt_master; m != NULL; m = m->mnt_master) {
 		struct mount *d = get_peer_under_root(m, mnt->mnt_ns, root);
@@ -71,7 +71,8 @@ static inline bool will_be_unmounted(struct mount *m)
 	return m->mnt.mnt_flags & MNT_UMOUNT;
 }
 
-static void transfer_propagation(struct mount *mnt, struct mount *to)
+static void transfer_propagation(struct mount *mnt,
+				 struct mount *__safec_nullable to)
 {
 	struct hlist_node *p = NULL, *n;
 	struct mount *m;
@@ -83,7 +84,7 @@ static void transfer_propagation(struct mount *mnt, struct mount *to)
 		else
 			p = &m->mnt_slave;
 	}
-	if (p)
+	if (p && to)
 		hlist_splice_init(&mnt->mnt_slave_list, p, &to->mnt_slave_list);
 }
 
@@ -92,7 +93,7 @@ static void transfer_propagation(struct mount *mnt, struct mount *to)
  */
 void change_mnt_propagation(struct mount *mnt, int type)
 {
-	struct mount *m = mnt->mnt_master;
+	struct mount *__safec_nullable m = mnt->mnt_master;
 
 	if (type == MS_SHARED) {
 		set_mnt_shared(mnt);
@@ -123,10 +124,10 @@ void change_mnt_propagation(struct mount *mnt, int type)
 	}
 }
 
-static struct mount *trace_transfers(struct mount *m)
+static struct mount *__safec_nullable trace_transfers(struct mount *m)
 {
 	while (1) {
-		struct mount *next = next_peer(m);
+		struct mount *__safec_nullable next = next_peer(m);
 
 		if (next != m) {
 			list_del_init(&m->mnt_share);
@@ -149,12 +150,15 @@ static struct mount *trace_transfers(struct mount *m)
 	}
 }
 
-static void set_destinations(struct mount *m, struct mount *master)
+static void set_destinations(struct mount *m,
+			     struct mount *__safec_nullable master)
 {
-	struct mount *next;
+	struct mount *__safec_nullable next;
 
 	while ((next = m->mnt_master) != master) {
 		m->mnt_master = master;
+		if (!next)
+			break;
 		m = next;
 	}
 }
@@ -174,11 +178,11 @@ void bulk_make_private(struct list_head *set)
 	}
 }
 
-static struct mount *__propagation_next(struct mount *m,
-					 struct mount *origin)
+static struct mount *__safec_nullable __propagation_next(struct mount *m,
+							 struct mount *origin)
 {
 	while (1) {
-		struct mount *master = m->mnt_master;
+		struct mount *__safec_nullable master = m->mnt_master;
 
 		if (master == origin->mnt_master) {
 			struct mount *next = next_peer(m);
@@ -187,6 +191,8 @@ static struct mount *__propagation_next(struct mount *m,
 			return next_slave(m);
 
 		/* back at master */
+		if (!master)
+			return NULL;
 		m = master;
 	}
 }
@@ -201,8 +207,8 @@ static struct mount *__propagation_next(struct mount *m,
  * vfsmount found while iterating with propagation_next() is
  * a peer of one we'd found earlier.
  */
-static struct mount *propagation_next(struct mount *m,
-					 struct mount *origin)
+static struct mount *__safec_nullable propagation_next(struct mount *m,
+						       struct mount *origin)
 {
 	/* are there any slaves of this mount? */
 	if (!IS_MNT_NEW(m) && !hlist_empty(&m->mnt_slave_list))
@@ -211,13 +217,13 @@ static struct mount *propagation_next(struct mount *m,
 	return __propagation_next(m, origin);
 }
 
-static struct mount *skip_propagation_subtree(struct mount *m,
-						struct mount *origin)
+static struct mount *__safec_nullable skip_propagation_subtree(struct mount *m,
+								struct mount *origin)
 {
 	/*
 	 * Advance m past everything that gets propagation from it.
 	 */
-	struct mount *p = __propagation_next(m, origin);
+	struct mount *__safec_nullable p = __propagation_next(m, origin);
 
 	while (p && peers(m, p))
 		p = __propagation_next(p, origin);
@@ -225,7 +231,8 @@ static struct mount *skip_propagation_subtree(struct mount *m,
 	return p;
 }
 
-static struct mount *next_group(struct mount *m, struct mount *origin)
+static struct mount *__safec_nullable next_group(struct mount *m,
+						 struct mount *origin)
 {
 	while (1) {
 		while (1) {
@@ -242,9 +249,11 @@ static struct mount *next_group(struct mount *m, struct mount *origin)
 		}
 		/* m is the last peer */
 		while (1) {
-			struct mount *master = m->mnt_master;
+			struct mount *__safec_nullable master = m->mnt_master;
 			if (m->mnt_slave.next)
 				return next_slave(m);
+			if (!master)
+				return NULL;
 			m = next_peer(master);
 			if (master->mnt_group_id == origin->mnt_group_id)
 				break;
@@ -266,8 +275,17 @@ static bool need_secondary(struct mount *m, struct mountpoint *dest_mp)
 	if (!is_subdir(dest_mp->m_dentry, m->mnt.mnt_root))
 		return false;
 	/* skip if m is in the anon_ns */
+#ifdef __SAFE_C__
+	{
+		struct mnt_namespace *__safec_nullable mns = m->mnt_ns;
+
+		if (!mns || is_anon_ns(mns))
+			return false;
+	}
+#else
 	if (is_anon_ns(m->mnt_ns))
 		return false;
+#endif
 	return true;
 }
 
@@ -275,7 +293,8 @@ static struct mount *find_master(struct mount *m,
 				struct mount *last_copy,
 				struct mount *original)
 {
-	struct mount *p;
+	struct mount *__safec_nullable p;
+	struct mount *__safec_nullable cur;
 
 	// ascend until there's a copy for something with the same master
 	for (;;) {
@@ -284,16 +303,17 @@ static struct mount *find_master(struct mount *m,
 			break;
 		m = p;
 	}
-	while (!peers(last_copy, original)) {
-		struct mount *parent = last_copy->mnt_parent;
+	cur = last_copy;
+	while (cur && !peers(cur, original)) {
+		struct mount *parent = cur->mnt_parent;
 		if (parent->mnt_master == p) {
 			if (!peers(parent, m))
-				last_copy = last_copy->mnt_master;
+				cur = cur->mnt_master;
 			break;
 		}
-		last_copy = last_copy->mnt_master;
+		cur = cur->mnt_master;
 	}
-	return last_copy;
+	return cur ? cur : last_copy;
 }
 
 /**
@@ -311,11 +331,20 @@ static struct mount *find_master(struct mount *m,
 int propagate_mnt(struct mount *dest_mnt, struct mountpoint *dest_mp,
 		  struct mount *source_mnt, struct hlist_head *tree_list)
 {
+#ifdef __SAFE_C__
+	struct mount *__safec_nullable m;
+	struct mount *n, *copy = source_mnt, *this;
+#else
 	struct mount *m, *n, *copy, *this;
+#endif
 	int err = 0, type;
 
-	if (dest_mnt->mnt_master)
-		SET_MNT_MARK(dest_mnt->mnt_master);
+	{
+		struct mount *__safec_nullable master = dest_mnt->mnt_master;
+
+		if (master)
+			SET_MNT_MARK(master);
+	}
 
 	/* iterate over peer groups, depth first */
 	for (m = dest_mnt; m && !err; m = next_group(m, dest_mnt)) {
@@ -344,11 +373,23 @@ int propagate_mnt(struct mount *dest_mnt, struct mountpoint *dest_mp,
 			}
 			scoped_guard(mount_locked_reader)
 				mnt_set_mountpoint(n, dest_mp, this);
-			if (n->mnt_master)
-				SET_MNT_MARK(n->mnt_master);
+			{
+				struct mount *__safec_nullable master = n->mnt_master;
+
+				if (master)
+					SET_MNT_MARK(master);
+			}
 			copy = this;
 			hlist_add_head(&this->mnt_hash, tree_list);
+#ifdef __SAFE_C__
+			{
+				struct mnt_namespace *__safec_nullable n_ns = n->mnt_ns;
+
+				err = n_ns ? count_mounts(n_ns, this) : -EINVAL;
+			}
+#else
 			err = count_mounts(n->mnt_ns, this);
+#endif
 			if (err)
 				break;
 			type = CL_MAKE_SHARED;
@@ -356,12 +397,18 @@ int propagate_mnt(struct mount *dest_mnt, struct mountpoint *dest_mp,
 	}
 
 	hlist_for_each_entry(n, tree_list, mnt_hash) {
-		m = n->mnt_parent;
-		if (m->mnt_master)
-			CLEAR_MNT_MARK(m->mnt_master);
+		struct mount *mp = n->mnt_parent;
+		struct mount *__safec_nullable master = mp->mnt_master;
+
+		if (master)
+			CLEAR_MNT_MARK(master);
 	}
-	if (dest_mnt->mnt_master)
-		CLEAR_MNT_MARK(dest_mnt->mnt_master);
+	{
+		struct mount *__safec_nullable master = dest_mnt->mnt_master;
+
+		if (master)
+			CLEAR_MNT_MARK(master);
+	}
 	return err;
 }
 
@@ -402,7 +449,7 @@ bool propagation_would_overmount(const struct mount *from,
 	if (to->mnt.mnt_root != mp->m_dentry)
 		return false;
 
-	for (const struct mount *m = to; m; m = m->mnt_master) {
+	for (const struct mount *__safec_nullable m = to; m; m = m->mnt_master) {
 		if (peers(from, m))
 			return true;
 	}
@@ -413,10 +460,12 @@ bool propagation_would_overmount(const struct mount *from,
 /* Does @m receive propagation from @parent? */
 static bool receives_from(struct mount *m, struct mount *parent)
 {
+	struct mount *__safec_nullable cur = m;
+
 	if (m == parent)
 		return false;
-	for (; m; m = m->mnt_master)
-		if (m == parent || peers(m, parent))
+	for (; cur; cur = cur->mnt_master)
+		if (cur == parent || peers(cur, parent))
 			return true;
 	return false;
 }
@@ -427,7 +476,8 @@ static bool receives_from(struct mount *m, struct mount *parent)
  * well. So it's the next candidate in the chain. Otherwise the chain ends at
  * @m.
  */
-static struct mount *next_candidate(struct mount *m, struct mount *victim)
+static struct mount *__safec_nullable next_candidate(struct mount *m,
+						     struct mount *victim)
 {
 	if (!receives_from(m, victim->mnt_parent))
 		return NULL;
@@ -502,7 +552,7 @@ int propagate_mount_busy(struct mount *mnt, int refcnt)
 {
 	struct mount *parent = mnt->mnt_parent;
 	struct dentry *mp = mnt->mnt_mountpoint;
-	struct mount *m;
+	struct mount *__safec_nullable m;
 
 	/*
 	 * quickly check if the current mount can be unmounted.
@@ -538,7 +588,12 @@ int propagate_mount_busy(struct mount *mnt, int refcnt)
 void propagate_mount_unlock(struct mount *mnt)
 {
 	struct mount *parent = mnt->mnt_parent;
+#ifdef __SAFE_C__
+	struct mount *__safec_nullable m;
+	struct mount *child;
+#else
 	struct mount *m, *child;
+#endif
 
 	BUG_ON(parent == mnt);
 
@@ -572,7 +627,12 @@ static void remove_from_candidate_list(struct mount *m)
 static void gather_candidates(struct list_head *set,
 			      struct list_head *candidates)
 {
+#ifdef __SAFE_C__
+	struct mount *m, *p;
+	struct mount *__safec_nullable q;
+#else
 	struct mount *m, *p, *q;
+#endif
 
 	list_for_each_entry(m, set, mnt_list) {
 		if (is_candidate(m))
@@ -749,7 +809,7 @@ void propagate_umount(struct list_head *set)
 	// now to_umount consists of all acceptable candidates
 	// deal with reparenting of surviving overmounts on those
 	list_for_each_entry(m, &to_umount, mnt_list) {
-		struct mount *over = m->overmount;
+		struct mount *__safec_nullable over = m->overmount;
 		if (over && !will_be_unmounted(over))
 			reparent(over);
 	}

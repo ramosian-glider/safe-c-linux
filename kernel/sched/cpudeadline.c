@@ -26,9 +26,14 @@ static inline int right_child(int i)
 static void cpudl_heapify_down(struct cpudl *cp, int idx)
 {
 	int l, r, largest;
+	int orig_cpu;
+	u64 orig_dl;
 
-	int orig_cpu = cp->elements[idx].cpu;
-	u64 orig_dl = cp->elements[idx].dl;
+	if (!cp->elements)
+		return;
+
+	orig_cpu = cp->elements[idx].cpu;
+	orig_dl = cp->elements[idx].dl;
 
 	if (left_child(idx) >= cp->size)
 		return;
@@ -69,9 +74,14 @@ static void cpudl_heapify_down(struct cpudl *cp, int idx)
 static void cpudl_heapify_up(struct cpudl *cp, int idx)
 {
 	int p;
+	int orig_cpu;
+	u64 orig_dl;
 
-	int orig_cpu = cp->elements[idx].cpu;
-	u64 orig_dl = cp->elements[idx].dl;
+	if (!cp->elements)
+		return;
+
+	orig_cpu = cp->elements[idx].cpu;
+	orig_dl = cp->elements[idx].dl;
 
 	if (idx == 0)
 		return;
@@ -94,6 +104,9 @@ static void cpudl_heapify_up(struct cpudl *cp, int idx)
 
 static void cpudl_heapify(struct cpudl *cp, int idx)
 {
+	if (!cp->elements)
+		return;
+
 	if (idx > 0 && dl_time_before(cp->elements[parent(idx)].dl,
 				cp->elements[idx].dl))
 		cpudl_heapify_up(cp, idx);
@@ -103,7 +116,7 @@ static void cpudl_heapify(struct cpudl *cp, int idx)
 
 static inline int cpudl_maximum(struct cpudl *cp)
 {
-	return cp->elements[0].cpu;
+	return cp->elements ? cp->elements[0].cpu : -1;
 }
 
 /*
@@ -152,6 +165,7 @@ int cpudl_find(struct cpudl *cp, struct task_struct *p,
 		WARN_ON(best_cpu != -1 && !cpu_present(best_cpu));
 
 		if (cpumask_test_cpu(best_cpu, &p->cpus_mask) &&
+		    cp->elements &&
 		    dl_time_before(dl_se->deadline, cp->elements[0].dl)) {
 			if (later_mask)
 				cpumask_set_cpu(best_cpu, later_mask);
@@ -180,6 +194,11 @@ void cpudl_clear(struct cpudl *cp, int cpu, bool online)
 	WARN_ON(!cpu_present(cpu));
 
 	raw_spin_lock_irqsave(&cp->lock, flags);
+	if (!cp->elements) {
+		WARN_ON_ONCE(1);
+		raw_spin_unlock_irqrestore(&cp->lock, flags);
+		return;
+	}
 
 	old_idx = cp->elements[cpu].idx;
 	if (old_idx == IDX_INVALID) {
@@ -223,6 +242,11 @@ void cpudl_set(struct cpudl *cp, int cpu, u64 dl)
 	WARN_ON(!cpu_present(cpu));
 
 	raw_spin_lock_irqsave(&cp->lock, flags);
+	if (!cp->elements) {
+		WARN_ON_ONCE(1);
+		raw_spin_unlock_irqrestore(&cp->lock, flags);
+		return;
+	}
 
 	old_idx = cp->elements[cpu].idx;
 	if (old_idx == IDX_INVALID) {
@@ -253,11 +277,18 @@ int cpudl_init(struct cpudl *cp)
 	cp->size = 0;
 
 	cp->elements = kzalloc_objs(struct cpudl_item, nr_cpu_ids);
+#ifdef __SAFE_C__
+	cp->nr_cpus = nr_cpu_ids;
+#endif
 	if (!cp->elements)
 		return -ENOMEM;
 
 	if (!zalloc_cpumask_var(&cp->free_cpus, GFP_KERNEL)) {
 		kfree(cp->elements);
+		cp->elements = NULL;
+#ifdef __SAFE_C__
+		cp->nr_cpus = 0;
+#endif
 		return -ENOMEM;
 	}
 

@@ -51,6 +51,10 @@ flags-$(X86_USER_SHADOW_STACK) += $(call cc-option, -fcf-protection=return)
 
 flags-$(CONFIG_MITIGATION_RETPOLINE) += $(RETPOLINE_VDSO_CFLAGS)
 
+ifneq ($(filter -fsafe-c,$(KCFLAGS) $(KBUILD_CFLAGS)),)
+flags-y += -mllvm -safec-panic-messages=false
+endif
+
 # These need to be conditional on $(vobjs) as they do not apply to
 # the output vdso*-image.o files which are standard kernel objects.
 $(vobjs) : KBUILD_AFLAGS := \

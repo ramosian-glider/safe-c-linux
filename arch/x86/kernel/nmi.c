@@ -171,7 +171,15 @@ static int nmi_handle(unsigned int type, struct pt_regs *regs)
 		thishandled = a->handler(type, regs);
 		handled += thishandled;
 		delta = sched_clock() - delta;
+#ifdef __SAFE_C__
+		{
+			void *__single __safec_h;
+			__unsafe { __safec_h = (void *)a->handler; }
+			trace_nmi_handler(__safec_h, (int)delta, thishandled);
+		}
+#else
 		trace_nmi_handler(a->handler, (int)delta, thishandled);
+#endif
 
 		nmi_check_duration(a, delta);
 	}

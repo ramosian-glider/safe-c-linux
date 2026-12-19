@@ -24,7 +24,7 @@
 void x86_init_rdrand(struct cpuinfo_x86 *c)
 {
 	enum { SAMPLES = 8, MIN_CHANGE = 5 };
-	unsigned long sample, prev;
+	unsigned long sample, prev = 0;
 	bool failure = false;
 	size_t i, changed;
 

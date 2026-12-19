@@ -430,7 +430,7 @@ static int fs3270_open(struct inode *inode, struct file *filp)
 	minor = iminor(file_inode(filp));
 	/* Check for minor 0 multiplexer. */
 	if (minor == 0) {
-		struct tty_struct *tty = get_current_tty();
+		struct tty_struct *__safec_nullable tty = get_current_tty();
 
 		if (!tty || tty->driver->major != IBM_TTY3270_MAJOR) {
 			tty_kref_put(tty);

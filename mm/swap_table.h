@@ -131,7 +131,8 @@ static inline unsigned long folio_to_swp_tb(struct folio *folio, unsigned char f
 	return pfn_to_swp_tb(folio_pfn(folio), flags);
 }
 
-static inline unsigned long shadow_to_swp_tb(void *shadow, unsigned char flags)
+static inline unsigned long shadow_to_swp_tb(void *__safec_nullable shadow,
+					     unsigned char flags)
 {
 	BUILD_BUG_ON((BITS_PER_XA_VALUE + 1) !=
 		     BITS_PER_BYTE * sizeof(unsigned long));
@@ -158,7 +159,14 @@ static inline bool swp_tb_is_folio(unsigned long swp_tb)
 
 static inline bool swp_tb_is_shadow(unsigned long swp_tb)
 {
+#ifdef __SAFE_C__
+	const void *__single __p;
+
+	__unsafe { __p = __unsafe_forge_single(const void *, swp_tb); }
+	return xa_is_value(__p);
+#else
 	return xa_is_value((void *)swp_tb);
+#endif
 }
 
 static inline bool swp_tb_is_bad(unsigned long swp_tb)
@@ -185,7 +193,19 @@ static inline void *swp_tb_to_shadow(unsigned long swp_tb)
 {
 	VM_WARN_ON(!swp_tb_is_shadow(swp_tb));
 	/* No shift needed, xa_value is stored as it is in the lower bits. */
+#ifdef __SAFE_C__
+	{
+		void *__single __ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(void *,
+						      swp_tb & ~SWP_TB_FLAGS_MASK);
+		}
+		return __ret;
+	}
+#else
 	return (void *)(swp_tb & ~SWP_TB_FLAGS_MASK);
+#endif
 }
 
 static inline unsigned char __swp_tb_get_count(unsigned long swp_tb)

@@ -404,8 +404,8 @@ static inline void aria_diff_byte(u32 *t1, u32 *t2, u32 *t3)
 }
 
 /* Key XOR Layer */
-static inline void aria_add_round_key(u32 *rk, u32 *t0, u32 *t1, u32 *t2,
-				      u32 *t3)
+static inline void aria_add_round_key(u32 *__safec_counted_by(ARIA_RD_KEY_WORDS) rk,
+				      u32 *t0, u32 *t1, u32 *t2, u32 *t3)
 {
 	*t0 ^= rk[0];
 	*t1 ^= rk[1];
@@ -431,7 +431,9 @@ static inline void aria_subst_diff_even(u32 *t0, u32 *t1, u32 *t2, u32 *t3)
 }
 
 /* Q, R Macro expanded ARIA GSRK */
-static inline void aria_gsrk(u32 *rk, u32 *x, u32 *y, u32 n)
+static inline void aria_gsrk(u32 *__safec_counted_by(ARIA_RD_KEY_WORDS) rk,
+			     u32 *__safec_counted_by(ARIA_RD_KEY_WORDS) x,
+			     u32 *__safec_counted_by(ARIA_RD_KEY_WORDS) y, u32 n)
 {
 	int q = 4 - (n / 32);
 	int r = n % 32;

@@ -46,11 +46,11 @@ static inline int vmap_page_range(unsigned long addr, unsigned long end,
  * Managed iomap interface
  */
 #ifdef CONFIG_HAS_IOPORT_MAP
-void __iomem * devm_ioport_map(struct device *dev, unsigned long port,
+void __iomem *__safec_nullable devm_ioport_map(struct device *dev, unsigned long port,
 			       unsigned int nr);
 void devm_ioport_unmap(struct device *dev, void __iomem *addr);
 #else
-static inline void __iomem *devm_ioport_map(struct device *dev,
+static inline void __iomem *__safec_nullable devm_ioport_map(struct device *dev,
 					     unsigned long port,
 					     unsigned int nr)
 {
@@ -62,11 +62,11 @@ static inline void devm_ioport_unmap(struct device *dev, void __iomem *addr)
 }
 #endif
 
-void __iomem *devm_ioremap(struct device *dev, resource_size_t offset,
+void __iomem *__safec_nullable devm_ioremap(struct device *dev, resource_size_t offset,
 			   resource_size_t size);
-void __iomem *devm_ioremap_uc(struct device *dev, resource_size_t offset,
+void __iomem *__safec_nullable devm_ioremap_uc(struct device *dev, resource_size_t offset,
 				   resource_size_t size);
-void __iomem *devm_ioremap_wc(struct device *dev, resource_size_t offset,
+void __iomem *__safec_nullable devm_ioremap_wc(struct device *dev, resource_size_t offset,
 				   resource_size_t size);
 void devm_iounmap(struct device *dev, void __iomem *addr);
 int check_signature(const volatile void __iomem *io_addr,
@@ -95,8 +95,8 @@ pgprot_t __init early_memremap_pgprot_adjust(resource_size_t phys_addr,
  */
 #ifndef pci_remap_cfgspace
 #define pci_remap_cfgspace pci_remap_cfgspace
-static inline void __iomem *pci_remap_cfgspace(phys_addr_t offset,
-					       size_t size)
+static inline void __iomem *__safec_nullable pci_remap_cfgspace(phys_addr_t offset,
+								   size_t size)
 {
 	return ioremap_np(offset, size) ?: ioremap(offset, size);
 }
@@ -155,7 +155,7 @@ enum {
 	MEMREMAP_DEC = 1 << 4,
 };
 
-void *memremap(resource_size_t offset, size_t size, unsigned long flags);
+void *__safec_nullable memremap(resource_size_t offset, size_t size, unsigned long flags);
 void memunmap(void *addr);
 
 /*

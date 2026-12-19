@@ -122,6 +122,8 @@ void sysfs_delete_link(struct kobject *kobj, struct kobject *targ,
 			const char *name)
 {
 	const struct ns_common *ns = NULL;
+	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable targ_sd;
 
 	/*
 	 * We don't own @target and it may be removed at any time.
@@ -129,10 +131,12 @@ void sysfs_delete_link(struct kobject *kobj, struct kobject *targ,
 	 * sysfs_remove_dir() for details.
 	 */
 	spin_lock(&sysfs_symlink_target_lock);
-	if (targ->sd && kernfs_ns_enabled(kobj->sd))
-		ns = targ->sd->ns;
+	targ_sd = targ->sd;
+	if (targ_sd && sd && kernfs_ns_enabled(sd))
+		ns = targ_sd->ns;
 	spin_unlock(&sysfs_symlink_target_lock);
-	kernfs_remove_by_name_ns(kobj->sd, name, ns);
+	if (sd)
+		kernfs_remove_by_name_ns(sd, name, ns);
 }
 
 /**
@@ -148,6 +152,9 @@ void sysfs_remove_link(struct kobject *kobj, const char *name)
 		parent = sysfs_root_kn;
 	else
 		parent = kobj->sd;
+
+	if (!parent)
+		return;
 
 	kernfs_remove_by_name(parent, name);
 }
@@ -165,7 +172,7 @@ EXPORT_SYMBOL_GPL(sysfs_remove_link);
  */
 int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *targ,
 			 const char *old, const char *new,
-			 const struct ns_common *new_ns)
+			 const struct ns_common *__safec_nullable new_ns)
 {
 	struct kernfs_node *parent, *kn = NULL;
 	const struct ns_common *old_ns = NULL;
@@ -175,6 +182,9 @@ int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *targ,
 		parent = sysfs_root_kn;
 	else
 		parent = kobj->sd;
+
+	if (!parent)
+		return -ENOENT;
 
 	if (targ->sd)
 		old_ns = targ->sd->ns;
@@ -187,8 +197,10 @@ int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *targ,
 	result = -EINVAL;
 	if (kernfs_type(kn) != KERNFS_LINK)
 		goto out;
-	if (kn->symlink.target_kn->priv != targ)
-		goto out;
+	__unsafe {
+		if (kn->symlink.target_kn->priv != targ)
+			goto out;
+	}
 
 	result = kernfs_rename_ns(kn, parent, new, new_ns);
 

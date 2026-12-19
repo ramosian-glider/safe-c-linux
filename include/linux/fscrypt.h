@@ -213,7 +213,14 @@ static inline struct fscrypt_inode_info **
 fscrypt_inode_info_addr(const struct inode *inode)
 {
 	VFS_WARN_ON_ONCE(inode->i_sb->s_cop->inode_info_offs == 0);
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct fscrypt_inode_info **,
+			(unsigned long)inode + inode->i_sb->s_cop->inode_info_offs);
+	}
+#else
 	return (void *)inode + inode->i_sb->s_cop->inode_info_offs;
+#endif
 }
 
 /*
@@ -232,7 +239,7 @@ fscrypt_get_inode_info_raw(const struct inode *inode)
 	return ci;
 }
 
-static inline struct fscrypt_inode_info *
+static inline struct fscrypt_inode_info *__safec_nullable
 fscrypt_get_inode_info(const struct inode *inode)
 {
 	/*
@@ -241,7 +248,14 @@ fscrypt_get_inode_info(const struct inode *inode)
 	 * executing a RELEASE barrier.  Use smp_load_acquire() here to safely
 	 * ACQUIRE the memory the other task published.
 	 */
+#ifdef __SAFE_C__
+	struct fscrypt_inode_info *__safec_nullable ret;
+
+	__unsafe { ret = smp_load_acquire(fscrypt_inode_info_addr(inode)); }
+	return ret;
+#else
 	return smp_load_acquire(fscrypt_inode_info_addr(inode));
+#endif
 }
 
 /**
@@ -358,23 +372,43 @@ int fscrypt_decrypt_block_inplace(const struct inode *inode, struct page *page,
 
 static inline bool fscrypt_is_bounce_page(struct page *page)
 {
+#ifdef __SAFE_C__
+	bool ret;
+
+	__unsafe { ret = (page->mapping == NULL); }
+	return ret;
+#else
 	return page->mapping == NULL;
+#endif
 }
 
 static inline struct page *fscrypt_pagecache_page(struct page *bounce_page)
 {
-	return (struct page *)page_private(bounce_page);
+	__unsafe {
+		return __unsafe_forge_single(struct page *,
+					     page_private(bounce_page));
+	}
 }
 
 static inline bool fscrypt_is_bounce_folio(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	bool ret;
+
+	__unsafe { ret = (folio->mapping == NULL); }
+	return ret;
+#else
 	return folio->mapping == NULL;
+#endif
 }
 
 static inline
 struct folio *fscrypt_pagecache_folio(const struct folio *bounce_folio)
 {
-	return bounce_folio->private;
+	__unsafe {
+		return __unsafe_forge_single(struct folio *,
+					     bounce_folio->private);
+	}
 }
 
 void fscrypt_free_bounce_page(struct page *bounce_page);
@@ -389,7 +423,7 @@ int fscrypt_context_for_new_inode(void *ctx, struct inode *inode);
 int fscrypt_set_context(struct inode *inode, void *fs_data);
 
 struct fscrypt_dummy_policy {
-	const union fscrypt_policy *policy;
+	const union fscrypt_policy *__safec_nullable policy;
 };
 
 int fscrypt_parse_test_dummy_encryption(const struct fs_parameter *param,
@@ -406,8 +440,10 @@ fscrypt_is_dummy_policy_set(const struct fscrypt_dummy_policy *dummy_policy)
 static inline void
 fscrypt_free_dummy_policy(struct fscrypt_dummy_policy *dummy_policy)
 {
-	kfree(dummy_policy->policy);
-	dummy_policy->policy = NULL;
+	if (dummy_policy->policy) {
+		kfree(dummy_policy->policy);
+		dummy_policy->policy = NULL;
+	}
 }
 
 /* keyring.c */
@@ -478,7 +514,7 @@ static inline void fscrypt_set_ops(struct super_block *sb,
 }
 #else  /* !CONFIG_FS_ENCRYPTION */
 
-static inline struct fscrypt_inode_info *
+static inline struct fscrypt_inode_info *__safec_nullable
 fscrypt_get_inode_info(const struct inode *inode)
 {
 	return NULL;
@@ -508,7 +544,7 @@ static inline void fscrypt_prepare_dentry(struct dentry *dentry,
 static inline struct page *fscrypt_encrypt_pagecache_blocks(struct folio *folio,
 		size_t len, size_t offs, gfp_t gfp_flags)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe { return __unsafe_forge_single(struct page *, ERR_PTR(-EOPNOTSUPP)); }
 }
 
 static inline int fscrypt_encrypt_block_inplace(const struct inode *inode,
@@ -535,7 +571,7 @@ static inline bool fscrypt_is_bounce_page(struct page *page)
 static inline struct page *fscrypt_pagecache_page(struct page *bounce_page)
 {
 	WARN_ON_ONCE(1);
-	return ERR_PTR(-EINVAL);
+	__unsafe { return __unsafe_forge_single(struct page *, ERR_PTR(-EINVAL)); }
 }
 
 static inline bool fscrypt_is_bounce_folio(const struct folio *folio)
@@ -547,7 +583,7 @@ static inline
 struct folio *fscrypt_pagecache_folio(const struct folio *bounce_folio)
 {
 	WARN_ON_ONCE(1);
-	return ERR_PTR(-EINVAL);
+	__unsafe { return __unsafe_forge_single(struct folio *, ERR_PTR(-EINVAL)); }
 }
 
 static inline void fscrypt_free_bounce_page(struct page *bounce_page)
@@ -684,7 +720,14 @@ static inline int fscrypt_setup_filename(struct inode *dir,
 
 	memset(fname, 0, sizeof(*fname));
 	fname->usr_fname = iname;
+#ifdef __SAFE_C__
+	__unsafe {
+		fname->disk_name.name = __unsafe_forge_single(unsigned char *,
+			(unsigned long)iname->name);
+	}
+#else
 	fname->disk_name.name = (unsigned char *)iname->name;
+#endif
 	fname->disk_name.len = iname->len;
 	return 0;
 }
@@ -719,7 +762,21 @@ static inline bool fscrypt_match_name(const struct fscrypt_name *fname,
 	/* Encryption support disabled; use standard comparison */
 	if (de_name_len != fname->disk_name.len)
 		return false;
+#ifdef __SAFE_C__
+	{
+		const u8 *__bidi_indexable __de;
+		const unsigned char *__bidi_indexable __disk;
+
+		__unsafe {
+			__de = __unsafe_forge_bidi_indexable(const u8 *, de_name, de_name_len);
+			__disk = __unsafe_forge_bidi_indexable(const unsigned char *,
+				fname->disk_name.name, fname->disk_name.len);
+		}
+		return !memcmp(__de, __disk, fname->disk_name.len);
+	}
+#else
 	return !memcmp(de_name, fname->disk_name.name, fname->disk_name.len);
+#endif
 }
 
 static inline u64 fscrypt_fname_siphash(const struct inode *dir,
@@ -798,7 +855,14 @@ static inline int fscrypt_prepare_symlink(struct inode *dir,
 {
 	if (IS_ENCRYPTED(dir))
 		return -EOPNOTSUPP;
+#ifdef __SAFE_C__
+	__unsafe {
+		disk_link->name = __unsafe_forge_single(unsigned char *,
+			(unsigned long)target);
+	}
+#else
 	disk_link->name = (unsigned char *)target;
+#endif
 	disk_link->len = len + 1;
 	if (disk_link->len > max_len)
 		return -ENAMETOOLONG;
@@ -818,7 +882,10 @@ static inline const char *fscrypt_get_symlink(struct inode *inode,
 					      unsigned int max_size,
 					      struct delayed_call *done)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *,
+			ERR_PTR(-EOPNOTSUPP));
+	}
 }
 
 static inline int fscrypt_symlink_getattr(const struct path *path,
@@ -979,9 +1046,18 @@ static inline int fscrypt_prepare_lookup(struct inode *dir,
 		return __fscrypt_prepare_lookup(dir, dentry, fname);
 
 	memset(fname, 0, sizeof(*fname));
+#ifdef __SAFE_C__
+	__unsafe {
+		fname->usr_fname = &dentry->d_name;
+		fname->disk_name.name = __unsafe_forge_single(unsigned char *,
+			(unsigned long)dentry->d_name.name);
+		fname->disk_name.len = dentry->d_name.len;
+	}
+#else
 	fname->usr_fname = &dentry->d_name;
 	fname->disk_name.name = (unsigned char *)dentry->d_name.name;
 	fname->disk_name.len = dentry->d_name.len;
+#endif
 
 	fscrypt_prepare_dentry(dentry, false);
 

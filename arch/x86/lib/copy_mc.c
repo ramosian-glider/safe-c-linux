@@ -76,7 +76,20 @@ unsigned long __must_check copy_mc_to_kernel(void *dst, const void *src, unsigne
 		instrument_memcpy_after(dst, src, len, ret);
 		return ret;
 	}
+#ifdef __SAFE_C__
+	{
+		void *__bidi_indexable d;
+		const void *__bidi_indexable s;
+
+		__unsafe {
+			d = __unsafe_forge_bidi_indexable(void *, dst, len);
+			s = __unsafe_forge_bidi_indexable(const void *, src, len);
+		}
+		memcpy(d, s, len);
+	}
+#else
 	memcpy(dst, src, len);
+#endif
 	return 0;
 }
 EXPORT_SYMBOL_GPL(copy_mc_to_kernel);

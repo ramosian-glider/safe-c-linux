@@ -31,7 +31,18 @@
 static inline
 void init_irq_work(struct irq_work *work, void (*func)(struct irq_work *))
 {
+#ifdef __SAFE_C__
+	work->node.llist.next = NULL;
+	work->node.u_flags = 0;
+#ifdef CONFIG_64BIT
+	work->node.src = 0;
+	work->node.dst = 0;
+#endif
+	work->func = func;
+	rcuwait_init(&work->irqwait);
+#else
 	*work = IRQ_WORK_INIT(func);
+#endif
 }
 
 static inline bool irq_work_is_pending(struct irq_work *work)

@@ -52,7 +52,11 @@ static void parse_earlyprintk(void)
 	int port = 0;
 
 	if (cmdline_find_option("earlyprintk", arg, sizeof(arg)) > 0) {
+#if defined(__SAFE_C__) && defined(_LINUX_KSTRTOX_H)
+		char *__single e;
+#else
 		char *e;
+#endif
 
 		if (!strncmp(arg, "serial", 6)) {
 			port = DEFAULT_SERIAL_PORT;
@@ -69,11 +73,21 @@ static void parse_earlyprintk(void)
 		 *	"ttyS0,115200"
 		 */
 		if (pos == 7 && !strncmp(arg + pos, "0x", 2)) {
+#if defined(__SAFE_C__) && defined(_LINUX_KSTRTOX_H)
+			__unsafe {
+				port = simple_strtoull(__unsafe_forge_null_terminated(const char *, arg + pos), &e, 16);
+				if (port == 0 || (unsigned long)(arg + pos) == (unsigned long)e)
+					port = DEFAULT_SERIAL_PORT;
+				else
+					pos = (unsigned long)e - (unsigned long)arg;
+			}
+#else
 			port = simple_strtoull(arg + pos, &e, 16);
 			if (port == 0 || arg + pos == e)
 				port = DEFAULT_SERIAL_PORT;
 			else
 				pos = e - arg;
+#endif
 		} else if (!strncmp(arg + pos, "ttyS", 4)) {
 			/* += strlen("ttyS"); */
 			pos += 4;
@@ -87,8 +101,15 @@ static void parse_earlyprintk(void)
 		if (arg[pos] == ',')
 			pos++;
 
+#if defined(__SAFE_C__) && defined(_LINUX_KSTRTOX_H)
+		__unsafe {
+			baud = simple_strtoull(__unsafe_forge_null_terminated(const char *, arg + pos), &e, 0);
+		}
+		if (baud == 0 || (unsigned long)(arg + pos) == (unsigned long)e)
+#else
 		baud = simple_strtoull(arg + pos, &e, 0);
 		if (baud == 0 || arg + pos == e)
+#endif
 			baud = DEFAULT_BAUD;
 	}
 
@@ -113,7 +134,11 @@ static unsigned int probe_baud(int port)
 
 static void parse_console_uart8250(void)
 {
+#if defined(__SAFE_C__) && defined(_LINUX_KSTRTOX_H)
+	char optstr[64], *__single options;
+#else
 	char optstr[64], *options;
+#endif
 	int baud;
 	int port = 0;
 
@@ -124,6 +149,27 @@ static void parse_console_uart8250(void)
 	if (cmdline_find_option("console", optstr, sizeof(optstr)) <= 0)
 		return;
 
+#if defined(__SAFE_C__) && defined(_LINUX_KSTRTOX_H)
+	__unsafe {
+		if (!strncmp(optstr, "uart8250,io,", 12))
+			port = simple_strtoull(__unsafe_forge_null_terminated(const char *, optstr + 12), &options, 0);
+		else if (!strncmp(optstr, "uart,io,", 8))
+			port = simple_strtoull(__unsafe_forge_null_terminated(const char *, optstr + 8), &options, 0);
+		else
+			return;
+	}
+
+	if (options && (options[0] == ',')) {
+		__unsafe {
+			baud = simple_strtoull(__unsafe_forge_null_terminated(const char *,
+				__unsafe_forge_bidi_indexable(char *, options, 2) + 1), NULL, 0);
+		}
+		if (!baud)
+			baud = DEFAULT_BAUD;
+	} else {
+		baud = probe_baud(port);
+	}
+#else
 	options = optstr;
 
 	if (!strncmp(options, "uart8250,io,", 12))
@@ -140,6 +186,7 @@ static void parse_console_uart8250(void)
 	} else {
 		baud = probe_baud(port);
 	}
+#endif
 
 	if (port)
 		early_serial_init(port, baud);

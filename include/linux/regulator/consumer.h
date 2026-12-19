@@ -150,9 +150,9 @@ struct regulator_bulk_data {
 #if defined(CONFIG_REGULATOR)
 
 /* regulator get and put */
-struct regulator *__must_check regulator_get(struct device *dev,
+struct regulator *__safec_nullable __must_check regulator_get(struct device *dev,
 					     const char *id);
-struct regulator *__must_check devm_regulator_get(struct device *dev,
+struct regulator *__safec_nullable __must_check devm_regulator_get(struct device *dev,
 					     const char *id);
 struct regulator *__must_check regulator_get_exclusive(struct device *dev,
 						       const char *id);
@@ -274,7 +274,7 @@ int regulator_set_suspend_voltage(struct regulator *regulator, int min_uV,
 				  int max_uV, suspend_state_t state);
 
 /* driver data - core doesn't touch */
-void *regulator_get_drvdata(struct regulator *regulator);
+void *__safec_nullable regulator_get_drvdata(struct regulator *regulator);
 void regulator_set_drvdata(struct regulator *regulator, void *data);
 
 /* misc helpers */
@@ -291,7 +291,7 @@ bool regulator_is_equal(struct regulator *reg1, struct regulator *reg2);
  * Make sure client drivers will still build on systems with no software
  * controllable voltage or current regulators.
  */
-static inline struct regulator *__must_check regulator_get(struct device *dev,
+static inline struct regulator *__safec_nullable __must_check regulator_get(struct device *dev,
 	const char *id)
 {
 	/* Nothing except the stubbed out regulator API should be
@@ -305,7 +305,7 @@ static inline struct regulator *__must_check regulator_get(struct device *dev,
 	return NULL;
 }
 
-static inline struct regulator *__must_check
+static inline struct regulator *__safec_nullable __must_check
 devm_regulator_get(struct device *dev, const char *id)
 {
 	return NULL;
@@ -314,13 +314,13 @@ devm_regulator_get(struct device *dev, const char *id)
 static inline struct regulator *__must_check
 regulator_get_exclusive(struct device *dev, const char *id)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline struct regulator *__must_check
 devm_regulator_get_exclusive(struct device *dev, const char *id)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline int devm_regulator_get_enable(struct device *dev, const char *id)
@@ -343,14 +343,14 @@ static inline int devm_regulator_get_enable_read_voltage(struct device *dev,
 static inline struct regulator *__must_check
 regulator_get_optional(struct device *dev, const char *id)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 
 static inline struct regulator *__must_check
 devm_regulator_get_optional(struct device *dev, const char *id)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline void regulator_put(struct regulator *regulator)
@@ -577,7 +577,7 @@ static inline int regulator_allow_bypass(struct regulator *regulator,
 
 static inline struct regmap *regulator_get_regmap(struct regulator *regulator)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe { return ERR_PTR(-EOPNOTSUPP); }
 }
 
 static inline int regulator_get_hardware_vsel_register(struct regulator *regulator,
@@ -642,7 +642,7 @@ static inline int regulator_set_suspend_voltage(struct regulator *regulator,
 	return -EINVAL;
 }
 
-static inline void *regulator_get_drvdata(struct regulator *regulator)
+static inline void *__safec_nullable regulator_get_drvdata(struct regulator *regulator)
 {
 	return NULL;
 }
@@ -696,14 +696,14 @@ static inline struct regulator *__must_check of_regulator_get_optional(struct de
 								       struct device_node *node,
 								       const char *id)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline struct regulator *__must_check devm_of_regulator_get_optional(struct device *dev,
 									    struct device_node *node,
 									    const char *id)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline int of_regulator_bulk_get_all(struct device *dev, struct device_node *np,

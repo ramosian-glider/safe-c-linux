@@ -10,7 +10,7 @@
 /* PAUSE is a good thing to insert into busy-wait loops. */
 static __always_inline void native_pause(void)
 {
-	asm volatile("pause" ::: "memory");
+	__unsafe { asm volatile("pause" ::: "memory"); }
 }
 
 static __always_inline void cpu_relax(void)

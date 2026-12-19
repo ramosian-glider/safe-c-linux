@@ -156,40 +156,46 @@ static inline void le64_add_cpu(__le64 *var, u64 val)
 	*var = cpu_to_le64(le64_to_cpu(*var) + val);
 }
 
+#ifdef __SAFE_C__
+#define __safec_bo_cb(n) __counted_by(n)
+#else
+#define __safec_bo_cb(n)
+#endif
+
 /* XXX: this stuff can be optimized */
-static inline void le32_to_cpu_array(u32 *buf, unsigned int words)
+static inline void le32_to_cpu_array(u32 *__safec_bo_cb(words) buf, unsigned int words)
 {
-	while (words--) {
-		__le32_to_cpus(buf);
-		buf++;
-	}
+	unsigned int i;
+
+	for (i = 0; i < words; i++)
+		__le32_to_cpus(&buf[i]);
 }
 
-static inline void cpu_to_le32_array(u32 *buf, unsigned int words)
+static inline void cpu_to_le32_array(u32 *__safec_bo_cb(words) buf, unsigned int words)
 {
-	while (words--) {
-		__cpu_to_le32s(buf);
-		buf++;
-	}
+	unsigned int i;
+
+	for (i = 0; i < words; i++)
+		__cpu_to_le32s(&buf[i]);
 }
 
-static inline void le64_to_cpu_array(u64 *buf, unsigned int words)
+static inline void le64_to_cpu_array(u64 *__safec_bo_cb(words) buf, unsigned int words)
 {
-	while (words--) {
-		__le64_to_cpus(buf);
-		buf++;
-	}
+	unsigned int i;
+
+	for (i = 0; i < words; i++)
+		__le64_to_cpus(&buf[i]);
 }
 
-static inline void cpu_to_le64_array(u64 *buf, unsigned int words)
+static inline void cpu_to_le64_array(u64 *__safec_bo_cb(words) buf, unsigned int words)
 {
-	while (words--) {
-		__cpu_to_le64s(buf);
-		buf++;
-	}
+	unsigned int i;
+
+	for (i = 0; i < words; i++)
+		__cpu_to_le64s(&buf[i]);
 }
 
-static inline void memcpy_from_le32(u32 *dst, const __le32 *src, size_t words)
+static inline void memcpy_from_le32(u32 *__safec_bo_cb(words) dst, const __le32 *__safec_bo_cb(words) src, size_t words)
 {
 	size_t i;
 
@@ -197,7 +203,7 @@ static inline void memcpy_from_le32(u32 *dst, const __le32 *src, size_t words)
 		dst[i] = le32_to_cpu(src[i]);
 }
 
-static inline void memcpy_to_le32(__le32 *dst, const u32 *src, size_t words)
+static inline void memcpy_to_le32(__le32 *__safec_bo_cb(words) dst, const u32 *__safec_bo_cb(words) src, size_t words)
 {
 	size_t i;
 
@@ -220,7 +226,7 @@ static inline void be64_add_cpu(__be64 *var, u64 val)
 	*var = cpu_to_be64(be64_to_cpu(*var) + val);
 }
 
-static inline void cpu_to_be32_array(__be32 *dst, const u32 *src, size_t len)
+static inline void cpu_to_be32_array(__be32 *__safec_bo_cb(len) dst, const u32 *__safec_bo_cb(len) src, size_t len)
 {
 	size_t i;
 
@@ -228,12 +234,14 @@ static inline void cpu_to_be32_array(__be32 *dst, const u32 *src, size_t len)
 		dst[i] = cpu_to_be32(src[i]);
 }
 
-static inline void be32_to_cpu_array(u32 *dst, const __be32 *src, size_t len)
+static inline void be32_to_cpu_array(u32 *__safec_bo_cb(len) dst, const __be32 *__safec_bo_cb(len) src, size_t len)
 {
 	size_t i;
 
 	for (i = 0; i < len; i++)
 		dst[i] = be32_to_cpu(src[i]);
 }
+
+#undef __safec_bo_cb
 
 #endif /* _LINUX_BYTEORDER_GENERIC_H */

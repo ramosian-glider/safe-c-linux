@@ -39,12 +39,12 @@
 
 static __always_inline void clac(void)
 {
-	alternative("", "clac", X86_FEATURE_SMAP);
+	__unsafe { alternative("", "clac", X86_FEATURE_SMAP); }
 }
 
 static __always_inline void stac(void)
 {
-	alternative("", "stac", X86_FEATURE_SMAP);
+	__unsafe { alternative("", "stac", X86_FEATURE_SMAP); }
 }
 
 /*
@@ -64,34 +64,47 @@ static __always_inline void stac(void)
 
 static __always_inline void lass_clac(void)
 {
-	alternative("", "clac", X86_FEATURE_LASS);
+	__unsafe { alternative("", "clac", X86_FEATURE_LASS); }
 }
 
 static __always_inline void lass_stac(void)
 {
-	alternative("", "stac", X86_FEATURE_LASS);
+	__unsafe { alternative("", "stac", X86_FEATURE_LASS); }
 }
 
 static __always_inline unsigned long smap_save(void)
 {
 	unsigned long flags;
 
+#ifdef __SAFE_C__
+	flags = 0;
+	__unsafe {
+		asm volatile ("# smap_save\n\t"
+			      ALTERNATIVE(ANNOTATE_IGNORE_ALTERNATIVE "\n\t"
+					  "", "pushf; pop %0; clac",
+					  X86_FEATURE_SMAP)
+			      : "=rm" (flags) : : "memory", "cc");
+	}
+#else
 	asm volatile ("# smap_save\n\t"
 		      ALTERNATIVE(ANNOTATE_IGNORE_ALTERNATIVE "\n\t"
 				  "", "pushf; pop %0; clac",
 				  X86_FEATURE_SMAP)
 		      : "=rm" (flags) : : "memory", "cc");
+#endif
 
 	return flags;
 }
 
 static __always_inline void smap_restore(unsigned long flags)
 {
-	asm volatile ("# smap_restore\n\t"
-		      ALTERNATIVE(ANNOTATE_IGNORE_ALTERNATIVE "\n\t"
-				  "", "push %0; popf",
-				  X86_FEATURE_SMAP)
-		      : : "g" (flags) : "memory", "cc");
+	__unsafe {
+		asm volatile ("# smap_restore\n\t"
+			      ALTERNATIVE(ANNOTATE_IGNORE_ALTERNATIVE "\n\t"
+					  "", "push %0; popf",
+					  X86_FEATURE_SMAP)
+			      : : "g" (flags) : "memory", "cc");
+	}
 }
 
 /* These macros can be used in asm() statements */

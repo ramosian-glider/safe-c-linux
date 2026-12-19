@@ -17,7 +17,7 @@ DEFINE_STATIC_KEY_TRUE(efficient_ffs_key);
 
 /* If __ffs is available, the even/odd algorithm benchmarks slower. */
 
-static unsigned long binary_gcd(unsigned long a, unsigned long b)
+static unsigned long __attribute_const__ binary_gcd(unsigned long a, unsigned long b)
 {
 	unsigned long r = a | b;
 
@@ -40,6 +40,19 @@ static unsigned long binary_gcd(unsigned long a, unsigned long b)
 
 #endif
 
+#if !defined(CONFIG_CPU_NO_EFFICIENT_FFS)
+#ifdef __SAFE_C__
+static __always_inline bool __attribute_const__ gcd_has_efficient_ffs(void)
+{
+	__unsafe {
+		return static_branch_likely(&efficient_ffs_key);
+	}
+}
+#else
+#define gcd_has_efficient_ffs() static_branch_likely(&efficient_ffs_key)
+#endif
+#endif
+
 /* If normalization is done by loops, the even/odd algorithm is a win. */
 
 /**
@@ -55,7 +68,7 @@ unsigned long gcd(unsigned long a, unsigned long b)
 		return r;
 
 #if !defined(CONFIG_CPU_NO_EFFICIENT_FFS)
-	if (static_branch_likely(&efficient_ffs_key))
+	if (gcd_has_efficient_ffs())
 		return binary_gcd(a, b);
 #endif
 

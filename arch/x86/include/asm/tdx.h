@@ -204,8 +204,8 @@ u64 tdh_phymem_page_wbinvd_hkid(u64 hkid, kvm_pfn_t pfn);
 #else
 static inline void tdx_init(void) { }
 static inline u32 tdx_get_nr_guest_keyids(void) { return 0; }
-static inline const char *tdx_dump_mce_info(struct mce *m) { return NULL; }
-static inline const struct tdx_sys_info *tdx_get_sysinfo(void) { return NULL; }
+static inline const char *__safec_nullable tdx_dump_mce_info(struct mce *m) { return NULL; }
+static inline const struct tdx_sys_info *__safec_nullable tdx_get_sysinfo(void) { return NULL; }
 static inline void tdx_sys_disable(void) { }
 #endif	/* CONFIG_INTEL_TDX_HOST */
 

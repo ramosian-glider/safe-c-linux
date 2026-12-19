@@ -193,7 +193,7 @@ static inline bool sb_is_blkdev_sb(struct super_block *sb)
 }
 
 #if IS_ENABLED(CONFIG_UNICODE)
-static inline struct unicode_map *sb_encoding(const struct super_block *sb)
+static inline struct unicode_map *__safec_nullable sb_encoding(const struct super_block *sb)
 {
 	return sb->s_encoding;
 }
@@ -210,7 +210,7 @@ static inline bool sb_same_encoding(const struct super_block *sb1,
 		(sb1->s_encoding_flags == sb2->s_encoding_flags));
 }
 #else
-static inline struct unicode_map *sb_encoding(const struct super_block *sb)
+static inline struct unicode_map *__safec_nullable sb_encoding(const struct super_block *sb)
 {
 	return NULL;
 }

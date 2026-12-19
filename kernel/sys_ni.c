@@ -90,7 +90,9 @@ COND_SYSCALL(kexec_load);
 COND_SYSCALL_COMPAT(kexec_load);
 COND_SYSCALL(init_module);
 COND_SYSCALL(delete_module);
+#ifndef __SAFE_C__
 COND_SYSCALL(syslog);
+#endif
 COND_SYSCALL(setregid);
 COND_SYSCALL(setgid);
 COND_SYSCALL(setreuid);
@@ -159,7 +161,9 @@ COND_SYSCALL(sendmsg);
 COND_SYSCALL_COMPAT(sendmsg);
 COND_SYSCALL(recvmsg);
 COND_SYSCALL_COMPAT(recvmsg);
+#ifndef __SAFE_C__
 COND_SYSCALL(mremap);
+#endif
 COND_SYSCALL(add_key);
 COND_SYSCALL(request_key);
 COND_SYSCALL(keyctl);
@@ -176,6 +180,7 @@ COND_SYSCALL(lsm_list_modules);
 /* CONFIG_MMU only */
 COND_SYSCALL(swapon);
 COND_SYSCALL(swapoff);
+#ifndef __SAFE_C__
 COND_SYSCALL(mprotect);
 COND_SYSCALL(msync);
 COND_SYSCALL(mlock);
@@ -183,10 +188,23 @@ COND_SYSCALL(munlock);
 COND_SYSCALL(mlockall);
 COND_SYSCALL(munlockall);
 COND_SYSCALL(mincore);
+#else
+#if 0
+COND_SYSCALL(mprotect);
+COND_SYSCALL(msync);
+COND_SYSCALL(mlock);
+COND_SYSCALL(munlock);
+COND_SYSCALL(mlockall);
+COND_SYSCALL(munlockall);
+COND_SYSCALL(mincore);
+#endif
+#endif
 COND_SYSCALL(madvise);
 COND_SYSCALL(process_madvise);
+#ifndef __SAFE_C__
 COND_SYSCALL(process_mrelease);
 COND_SYSCALL(remap_file_pages);
+#endif
 COND_SYSCALL(mbind);
 COND_SYSCALL(get_mempolicy);
 COND_SYSCALL(set_mempolicy);
@@ -194,9 +212,11 @@ COND_SYSCALL(migrate_pages);
 COND_SYSCALL(move_pages);
 COND_SYSCALL(set_mempolicy_home_node);
 COND_SYSCALL(cachestat);
+#ifndef __SAFE_C__
 COND_SYSCALL(mseal);
 
 COND_SYSCALL(perf_event_open);
+#endif
 COND_SYSCALL(accept4);
 COND_SYSCALL(recvmmsg);
 COND_SYSCALL(recvmmsg_time32);
@@ -245,19 +265,24 @@ COND_SYSCALL(finit_module);
 /* operate on Secure Computing state */
 COND_SYSCALL(seccomp);
 
+#ifndef __SAFE_C__
 COND_SYSCALL(memfd_create);
+#endif
 
 /* access BPF programs and maps */
 COND_SYSCALL(bpf);
 
 /* execveat */
+#ifndef __SAFE_C__
 COND_SYSCALL(execveat);
+#endif
 
 COND_SYSCALL(userfaultfd);
 
 /* membarrier */
 COND_SYSCALL(membarrier);
 
+#ifndef __SAFE_C__
 COND_SYSCALL(mlock2);
 
 COND_SYSCALL(copy_file_range);
@@ -266,6 +291,7 @@ COND_SYSCALL(copy_file_range);
 COND_SYSCALL(pkey_mprotect);
 COND_SYSCALL(pkey_alloc);
 COND_SYSCALL(pkey_free);
+#endif
 
 /* memfd_secret */
 COND_SYSCALL(memfd_secret);
@@ -351,10 +377,14 @@ COND_SYSCALL(ppoll_time32);
 COND_SYSCALL_COMPAT(ppoll_time32);
 COND_SYSCALL(utimensat_time32);
 COND_SYSCALL(clock_adjtime32);
+#ifndef __SAFE_C__
 COND_SYSCALL(gettimeofday);
+#endif
 COND_SYSCALL_COMPAT(gettimeofday);
+#ifndef __SAFE_C__
 COND_SYSCALL(time);
 COND_SYSCALL(stime);
+#endif
 
 /*
  * The syscalls below are not found in include/uapi/asm-generic/unistd.h

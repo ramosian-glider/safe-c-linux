@@ -1493,7 +1493,8 @@ static bool elf_fdpic_core_dump(struct coredump_params *cprm)
 	struct elf_shdr *shdr4extnum = NULL;
 	Elf_Half e_phnum;
 	elf_addr_t e_shoff;
-	struct core_thread *ct;
+	struct core_state *__safec_nullable cs;
+	struct core_thread *__safec_nullable ct;
 	struct elf_thread_status *tmp;
 
 	/* alloc memory for large data structures: too large to be on stack */
@@ -1504,10 +1505,14 @@ static bool elf_fdpic_core_dump(struct coredump_params *cprm)
 	if (!psinfo)
 		goto end_coredump;
 
-	for (ct = current->signal->core_state->tasks;
-					ct; ct = ct->next) {
+	cs = current->signal->core_state;
+	for (ct = cs ? cs->tasks : NULL; ct; ct = ct->next) {
+		struct task_struct *__safec_nullable task = ct->task;
+
+		if (!task)
+			continue;
 		tmp = elf_dump_thread_status(cprm->siginfo->si_signo,
-					     ct->task, &thread_status_size);
+					     task, &thread_status_size);
 		if (!tmp)
 			goto end_coredump;
 

@@ -10,7 +10,9 @@
 #include <linux/tick.h>
 
 /* Workaround to allow gradual conversion of architecture code */
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
 void __weak arch_do_signal_or_restart(struct pt_regs *regs) { }
+#endif
 
 #ifdef CONFIG_HAVE_GENERIC_TIF_BITS
 #define EXIT_TO_USER_MODE_WORK_LOOP	(EXIT_TO_USER_MODE_WORK & ~_TIF_RSEQ)

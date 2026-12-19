@@ -415,10 +415,23 @@ static __always_inline size_t __must_check size_sub(size_t minuend, size_t subtr
  *
  * Return: number of bytes needed or SIZE_MAX on overflow.
  */
+#ifdef __SAFE_C__
+#define __must_be_flex_array(p, member) 0
+#elif defined(__clang__) && __clang_major__ >= 24
+#define __must_be_flex_array(p, member)					\
+	__BUILD_BUG_ON_ZERO_MSG(					\
+		!_Generic(&((p)->member),				\
+			  __typeof__(&((p)->member)[0]) *: 0,		\
+			  default: 1),					\
+		"must be array")
+#else
+#define __must_be_flex_array(p, member) __must_be_array((p)->member)
+#endif
+
 #define flex_array_size(p, member, count)				\
 	__builtin_choose_expr(__is_constexpr(count),			\
-		(count) * sizeof(*(p)->member) + __must_be_array((p)->member),	\
-		size_mul(count, sizeof(*(p)->member)) + __must_be_array((p)->member))
+		(count) * sizeof(*(p)->member) + __must_be_flex_array(p, member), \
+		size_mul(count, sizeof(*(p)->member)) + __must_be_flex_array(p, member))
 
 /**
  * struct_size() - Calculate size of structure with trailing flexible array.
@@ -544,7 +557,7 @@ static __always_inline size_t __must_check size_sub(size_t minuend, size_t subtr
  */
 #define STACK_FLEX_ARRAY_SIZE(name, array)						\
 	(__member_size((name)->array) / sizeof(*(name)->array) +			\
-						__must_be_array((name)->array))
+						__must_be_flex_array(name, array))
 
 /**
  * typeof_flex_counter() - Return the type of the counter variable of a given

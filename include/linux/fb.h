@@ -624,7 +624,7 @@ static inline void unlock_fb_info(struct fb_info *info)
 	mutex_unlock(&info->lock);
 }
 
-static inline struct device *dev_of_fbinfo(const struct fb_info *info)
+static inline struct device *__safec_nullable dev_of_fbinfo(const struct fb_info *info)
 {
 #ifdef CONFIG_FB_DEVICE
 	return info->dev;
@@ -636,6 +636,26 @@ static inline struct device *dev_of_fbinfo(const struct fb_info *info)
 static inline void __fb_pad_aligned_buffer(u8 *dst, u32 d_pitch, const u8 *src, u32 s_pitch,
 					   u32 height)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable d;
+	const u8 *__bidi_indexable s;
+	u32 i, j;
+
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(u8 *, dst,
+						  (size_t)height * d_pitch);
+		s = __unsafe_forge_bidi_indexable(const u8 *, src,
+						  (size_t)height * s_pitch);
+	}
+	d_pitch -= s_pitch;
+
+	for (i = height; i--; ) {
+		/* s_pitch is a few bytes at the most, memcpy is suboptimal */
+		for (j = 0; j < s_pitch; j++)
+			*d++ = *s++;
+		d += d_pitch;
+	}
+#else
 	u32 i, j;
 
 	d_pitch -= s_pitch;
@@ -646,6 +666,7 @@ static inline void __fb_pad_aligned_buffer(u8 *dst, u32 d_pitch, const u8 *src, 
 			*dst++ = *src++;
 		dst += d_pitch;
 	}
+#endif
 }
 
 /* fb_defio.c */
@@ -756,10 +777,10 @@ extern void framebuffer_release(struct fb_info *info);
 extern void fb_bl_default_curve(struct fb_info *fb_info, u8 off, u8 min, u8 max);
 
 #if IS_ENABLED(CONFIG_FB_BACKLIGHT)
-struct backlight_device *fb_bl_device(struct fb_info *info);
+struct backlight_device *__safec_nullable fb_bl_device(struct fb_info *info);
 void fb_bl_notify_blank(struct fb_info *info, int old_blank);
 #else
-static inline struct backlight_device *fb_bl_device(struct fb_info *info)
+static inline struct backlight_device *__safec_nullable fb_bl_device(struct fb_info *info)
 {
 	return NULL;
 }

@@ -53,7 +53,7 @@ mctrl_gpio_get_outputs(struct mctrl_gpios *gpios, unsigned int *mctrl);
 /*
  * Returns the associated struct gpio_desc to the modem line gidx
  */
-struct gpio_desc *mctrl_gpio_to_gpiod(struct mctrl_gpios *gpios,
+struct gpio_desc *__safec_nullable mctrl_gpio_to_gpiod(struct mctrl_gpios *gpios,
 				      enum mctrl_gpio_idx gidx);
 
 /*
@@ -63,7 +63,7 @@ struct gpio_desc *mctrl_gpio_to_gpiod(struct mctrl_gpios *gpios,
  * Returns a pointer to the allocated mctrl structure if ok, -ENOMEM on
  * allocation error.
  */
-struct mctrl_gpios *mctrl_gpio_init(struct uart_port *port, unsigned int idx);
+struct mctrl_gpios *__safec_nullable mctrl_gpio_init(struct uart_port *port, unsigned int idx);
 
 /*
  * Request and set direction of modem control line GPIOs.
@@ -71,7 +71,7 @@ struct mctrl_gpios *mctrl_gpio_init(struct uart_port *port, unsigned int idx);
  * Returns a pointer to the allocated mctrl structure if ok, -ENOMEM on
  * allocation error.
  */
-struct mctrl_gpios *mctrl_gpio_init_noauto(struct device *dev,
+struct mctrl_gpios *__safec_nullable mctrl_gpio_init_noauto(struct device *dev,
 					   unsigned int idx);
 
 /*
@@ -121,20 +121,20 @@ mctrl_gpio_get_outputs(struct mctrl_gpios *gpios, unsigned int *mctrl)
 }
 
 static inline
-struct gpio_desc *mctrl_gpio_to_gpiod(struct mctrl_gpios *gpios,
+struct gpio_desc *__safec_nullable mctrl_gpio_to_gpiod(struct mctrl_gpios *gpios,
 				      enum mctrl_gpio_idx gidx)
 {
 	return NULL;
 }
 
 static inline
-struct mctrl_gpios *mctrl_gpio_init(struct uart_port *port, unsigned int idx)
+struct mctrl_gpios *__safec_nullable mctrl_gpio_init(struct uart_port *port, unsigned int idx)
 {
 	return NULL;
 }
 
 static inline
-struct mctrl_gpios *mctrl_gpio_init_noauto(struct device *dev, unsigned int idx)
+struct mctrl_gpios *__safec_nullable mctrl_gpio_init_noauto(struct device *dev, unsigned int idx)
 {
 	return NULL;
 }

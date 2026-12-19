@@ -6,12 +6,21 @@
 #include <linux/sched/signal.h>
 #include <linux/types.h>
 
+#ifdef __SAFE_C__
+#define __RCUWAIT_INITIALIZER(name)		\
+	{ .task = (struct task_struct __rcu *_Unchecked __safec_nullable)0, }
+#else
 #define __RCUWAIT_INITIALIZER(name)		\
 	{ .task = NULL, }
+#endif
 
 static inline void rcuwait_init(struct rcuwait *w)
 {
+#ifdef __SAFE_C__
+	w->task = (struct task_struct __rcu *_Unchecked __safec_nullable)0;
+#else
 	w->task = NULL;
+#endif
 }
 
 /*

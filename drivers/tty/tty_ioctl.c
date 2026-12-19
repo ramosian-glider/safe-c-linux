@@ -354,10 +354,16 @@ int tty_set_termios(struct tty_struct *tty, struct ktermios *new_termios)
 EXPORT_SYMBOL_GPL(tty_set_termios);
 
 
+#ifdef __SAFE_C__
+#define __tty_weak
+#else
+#define __tty_weak __weak
+#endif
+
 /*
  * Translate a "termio" structure into a "termios". Ugh.
  */
-__weak int user_termio_to_kernel_termios(struct ktermios *termios,
+__tty_weak int user_termio_to_kernel_termios(struct ktermios *termios,
 						struct termio __user *termio)
 {
 	struct termio v;
@@ -377,7 +383,7 @@ __weak int user_termio_to_kernel_termios(struct ktermios *termios,
 /*
  * Translate a "termios" structure into a "termio". Ugh.
  */
-__weak int kernel_termios_to_user_termio(struct termio __user *termio,
+__tty_weak int kernel_termios_to_user_termio(struct termio __user *termio,
 						struct ktermios *termios)
 {
 	struct termio v;
@@ -392,22 +398,22 @@ __weak int kernel_termios_to_user_termio(struct termio __user *termio,
 }
 
 #ifdef TCGETS2
-__weak int user_termios_to_kernel_termios(struct ktermios *k,
+__tty_weak int user_termios_to_kernel_termios(struct ktermios *k,
 						 struct termios2 __user *u)
 {
 	return copy_from_user(k, u, sizeof(struct termios2));
 }
-__weak int kernel_termios_to_user_termios(struct termios2 __user *u,
+__tty_weak int kernel_termios_to_user_termios(struct termios2 __user *u,
 						 struct ktermios *k)
 {
 	return copy_to_user(u, k, sizeof(struct termios2));
 }
-__weak int user_termios_to_kernel_termios_1(struct ktermios *k,
+__tty_weak int user_termios_to_kernel_termios_1(struct ktermios *k,
 						   struct termios __user *u)
 {
 	return copy_from_user(k, u, sizeof(struct termios));
 }
-__weak int kernel_termios_to_user_termios_1(struct termios __user *u,
+__tty_weak int kernel_termios_to_user_termios_1(struct termios __user *u,
 						   struct ktermios *k)
 {
 	return copy_to_user(u, k, sizeof(struct termios));
@@ -415,12 +421,12 @@ __weak int kernel_termios_to_user_termios_1(struct termios __user *u,
 
 #else
 
-__weak int user_termios_to_kernel_termios(struct ktermios *k,
+__tty_weak int user_termios_to_kernel_termios(struct ktermios *k,
 						 struct termios __user *u)
 {
 	return copy_from_user(k, u, sizeof(struct termios));
 }
-__weak int kernel_termios_to_user_termios(struct termios __user *u,
+__tty_weak int kernel_termios_to_user_termios(struct termios __user *u,
 						 struct ktermios *k)
 {
 	return copy_to_user(u, k, sizeof(struct termios));
@@ -441,7 +447,7 @@ __weak int kernel_termios_to_user_termios(struct termios __user *u,
  *
  * Returns: 0 on success, an error otherwise
  */
-static int set_termios(struct tty_struct *tty, void __user *arg, int opt)
+static int set_termios(struct tty_struct *tty, void __user *__single arg, int opt)
 {
 	struct ktermios tmp_termios;
 	struct tty_ldisc *ld;
@@ -455,23 +461,33 @@ static int set_termios(struct tty_struct *tty, void __user *arg, int opt)
 	up_read(&tty->termios_rwsem);
 
 	if (opt & TERMIOS_TERMIO) {
-		if (user_termio_to_kernel_termios(&tmp_termios,
-						(struct termio __user *)arg))
-			return -EFAULT;
+		__unsafe {
+			if (user_termio_to_kernel_termios(&tmp_termios,
+							(struct termio __user *)arg))
+				return -EFAULT;
+		}
 #ifdef TCGETS2
 	} else if (opt & TERMIOS_OLD) {
-		if (user_termios_to_kernel_termios_1(&tmp_termios,
-						(struct termios __user *)arg))
-			return -EFAULT;
+		__unsafe {
+			if (user_termios_to_kernel_termios_1(&tmp_termios,
+							(struct termios __user *)arg))
+				return -EFAULT;
+		}
 	} else {
-		if (user_termios_to_kernel_termios(&tmp_termios,
-						(struct termios2 __user *)arg))
-			return -EFAULT;
+		__unsafe {
+			if (user_termios_to_kernel_termios(&tmp_termios,
+							(struct termios2 __user *)arg))
+				return -EFAULT;
+		}
 	}
 #else
-	} else if (user_termios_to_kernel_termios(&tmp_termios,
-					(struct termios __user *)arg))
-		return -EFAULT;
+	} else {
+		__unsafe {
+			if (user_termios_to_kernel_termios(&tmp_termios,
+							(struct termios __user *)arg))
+				return -EFAULT;
+		}
+	}
 #endif
 
 	/* If old style Bfoo values are used then load c_ispeed/c_ospeed
@@ -765,12 +781,18 @@ static int tty_change_softcar(struct tty_struct *tty, bool enable)
 int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 {
 	struct tty_struct *real_tty;
+#ifdef __SAFE_C__
+	void __user *__single p;
+
+	__unsafe { p = __unsafe_forge_single(void __user *, arg); }
+#else
 	void __user *p = (void __user *)arg;
+#endif
 	int ret = 0;
 	struct ktermios kterm;
 
 	if (tty->driver->type == TTY_DRIVER_TYPE_PTY &&
-	    tty->driver->subtype == PTY_TYPE_MASTER)
+	    tty->driver->subtype == PTY_TYPE_MASTER && tty->link)
 		real_tty = tty->link;
 	else
 		real_tty = tty;
@@ -804,19 +826,28 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 #ifndef TCGETS2
 	case TCGETS:
 		copy_termios(real_tty, &kterm);
-		if (kernel_termios_to_user_termios((struct termios __user *)arg, &kterm))
-			ret = -EFAULT;
+		__unsafe {
+			if (kernel_termios_to_user_termios(
+				__unsafe_forge_single(struct termios __user *, arg), &kterm))
+				ret = -EFAULT;
+		}
 		return ret;
 #else
 	case TCGETS:
 		copy_termios(real_tty, &kterm);
-		if (kernel_termios_to_user_termios_1((struct termios __user *)arg, &kterm))
-			ret = -EFAULT;
+		__unsafe {
+			if (kernel_termios_to_user_termios_1(
+				__unsafe_forge_single(struct termios __user *, arg), &kterm))
+				ret = -EFAULT;
+		}
 		return ret;
 	case TCGETS2:
 		copy_termios(real_tty, &kterm);
-		if (kernel_termios_to_user_termios((struct termios2 __user *)arg, &kterm))
-			ret = -EFAULT;
+		__unsafe {
+			if (kernel_termios_to_user_termios(
+				__unsafe_forge_single(struct termios2 __user *, arg), &kterm))
+				ret = -EFAULT;
+		}
 		return ret;
 	case TCSETSF2:
 		return set_termios(real_tty, p,  TERMIOS_FLUSH | TERMIOS_WAIT);
@@ -826,7 +857,7 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 		return set_termios(real_tty, p, 0);
 #endif
 	case TCGETA:
-		return get_termio(real_tty, p);
+		__unsafe { return get_termio(real_tty, p); }
 	case TCSETAF:
 		return set_termios(real_tty, p, TERMIOS_FLUSH | TERMIOS_WAIT | TERMIOS_TERMIO);
 	case TCSETAW:
@@ -836,16 +867,21 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 #ifndef TCGETS2
 	case TIOCGLCKTRMIOS:
 		copy_termios_locked(real_tty, &kterm);
-		if (kernel_termios_to_user_termios((struct termios __user *)arg, &kterm))
-			ret = -EFAULT;
+		__unsafe {
+			if (kernel_termios_to_user_termios(
+				__unsafe_forge_single(struct termios __user *, arg), &kterm))
+				ret = -EFAULT;
+		}
 		return ret;
 	case TIOCSLCKTRMIOS:
 		if (!checkpoint_restore_ns_capable(&init_user_ns))
 			return -EPERM;
 		copy_termios_locked(real_tty, &kterm);
-		if (user_termios_to_kernel_termios(&kterm,
-					       (struct termios __user *) arg))
-			return -EFAULT;
+		__unsafe {
+			if (user_termios_to_kernel_termios(&kterm,
+				__unsafe_forge_single(struct termios __user *, arg)))
+				return -EFAULT;
+		}
 		down_write(&real_tty->termios_rwsem);
 		real_tty->termios_locked = kterm;
 		up_write(&real_tty->termios_rwsem);
@@ -853,16 +889,21 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 #else
 	case TIOCGLCKTRMIOS:
 		copy_termios_locked(real_tty, &kterm);
-		if (kernel_termios_to_user_termios_1((struct termios __user *)arg, &kterm))
-			ret = -EFAULT;
+		__unsafe {
+			if (kernel_termios_to_user_termios_1(
+				__unsafe_forge_single(struct termios __user *, arg), &kterm))
+				ret = -EFAULT;
+		}
 		return ret;
 	case TIOCSLCKTRMIOS:
 		if (!checkpoint_restore_ns_capable(&init_user_ns))
 			return -EPERM;
 		copy_termios_locked(real_tty, &kterm);
-		if (user_termios_to_kernel_termios_1(&kterm,
-					       (struct termios __user *) arg))
-			return -EFAULT;
+		__unsafe {
+			if (user_termios_to_kernel_termios_1(&kterm,
+				__unsafe_forge_single(struct termios __user *, arg)))
+				return -EFAULT;
+		}
 		down_write(&real_tty->termios_rwsem);
 		real_tty->termios_locked = kterm;
 		up_write(&real_tty->termios_rwsem);
@@ -877,12 +918,31 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 #endif
 	case TIOCGSOFTCAR:
 		copy_termios(real_tty, &kterm);
+#ifdef __SAFE_C__
+		{
+			int __user *__single uarg;
+
+			__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
+			ret = put_user((kterm.c_cflag & CLOCAL) ? 1 : 0, uarg);
+		}
+#else
 		ret = put_user((kterm.c_cflag & CLOCAL) ? 1 : 0,
 						(int __user *)arg);
+#endif
 		return ret;
 	case TIOCSSOFTCAR:
+#ifdef __SAFE_C__
+		{
+			unsigned int __user *__single uarg;
+
+			__unsafe { uarg = __unsafe_forge_single(unsigned int __user *, arg); }
+			if (get_user(arg, uarg))
+				return -EFAULT;
+		}
+#else
 		if (get_user(arg, (unsigned int __user *) arg))
 			return -EFAULT;
+#endif
 		return tty_change_softcar(real_tty, arg);
 	default:
 		return -ENOIOCTLCMD;

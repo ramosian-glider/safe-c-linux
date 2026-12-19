@@ -78,7 +78,7 @@
  */
 struct alloc_context {
 	struct zonelist *zonelist;
-	const nodemask_t *nodemask;
+	const nodemask_t *__safec_nullable nodemask;
 	struct zoneref *preferred_zoneref;
 	int migratetype;
 
@@ -111,7 +111,14 @@ struct alloc_context {
 static inline unsigned int buddy_order(struct page *page)
 {
 	/* PageBuddy() must be checked by the caller */
+#ifdef __SAFE_C__
+	unsigned int __ret;
+
+	__unsafe { __ret = page_private(page); }
+	return __ret;
+#else
 	return page_private(page);
+#endif
 }
 
 /*
@@ -125,7 +132,19 @@ static inline unsigned int buddy_order(struct page *page)
  * times, potentially observing different values in the tests and the actual
  * use of the result.
  */
-#define buddy_order_unsafe(page)	READ_ONCE(page_private(page))
+static inline unsigned long buddy_order_unsafe(const struct page *page)
+{
+#ifdef __SAFE_C__
+	unsigned long __safec_priv;
+
+	__unsafe {
+		__safec_priv = *(const volatile unsigned long *)&page->private;
+	}
+	return __safec_priv;
+#else
+	return READ_ONCE(page_private(page));
+#endif
+}
 
 /*
  * This function checks whether a page is free && is the buddy
@@ -198,25 +217,33 @@ __find_buddy_pfn(unsigned long page_pfn, unsigned int order)
  *
  * Return: the found buddy page or NULL if not found.
  */
-static inline struct page *find_buddy_page_pfn(struct page *page,
-			unsigned long pfn, unsigned int order, unsigned long *buddy_pfn)
+static inline struct page *__safec_nullable find_buddy_page_pfn(struct page *page,
+			unsigned long pfn, unsigned int order,
+			unsigned long *__safec_nullable buddy_pfn)
 {
 	unsigned long __buddy_pfn = __find_buddy_pfn(pfn, order);
 	struct page *buddy;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		buddy = __unsafe_forge_single(struct page *,
+			(unsigned long)page + (__buddy_pfn - pfn) * sizeof(*page));
+	}
+#else
 	buddy = page + (__buddy_pfn - pfn);
+#endif
 	if (buddy_pfn)
 		*buddy_pfn = __buddy_pfn;
 
 	if (page_is_buddy(page, buddy, order))
 		return buddy;
-	return NULL;
+	return 0;
 }
 
-extern struct page *__pageblock_pfn_to_page(unsigned long start_pfn,
+extern struct page *__safec_nullable __pageblock_pfn_to_page(unsigned long start_pfn,
 				unsigned long end_pfn, struct zone *zone);
 
-static inline struct page *pageblock_pfn_to_page(unsigned long start_pfn,
+static inline struct page *__safec_nullable pageblock_pfn_to_page(unsigned long start_pfn,
 				unsigned long end_pfn, struct zone *zone)
 {
 	if (zone_is_contiguous(zone))
@@ -234,17 +261,18 @@ extern bool free_pages_prepare(struct page *page, unsigned int order);
 
 extern int user_min_free_kbytes;
 
-struct page *__alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order, int nid,
-		nodemask_t *nodemask, unsigned int alloc_flags);
+struct page *__safec_nullable __alloc_frozen_pages_noprof(gfp_t gfp,
+		unsigned int order, int nid, nodemask_t *__safec_nullable nodemask,
+		unsigned int alloc_flags);
 #define __alloc_frozen_pages(...) \
 	alloc_hooks(__alloc_frozen_pages_noprof(__VA_ARGS__))
 void free_frozen_pages(struct page *page, unsigned int order);
 void free_unref_folios(struct folio_batch *fbatch);
 
 #ifdef CONFIG_NUMA
-struct page *alloc_frozen_pages_noprof(gfp_t, unsigned int order);
+struct page *__safec_nullable alloc_frozen_pages_noprof(gfp_t, unsigned int order);
 #else
-static inline struct page *alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order)
+static inline struct page *__safec_nullable alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order)
 {
 	return __alloc_frozen_pages_noprof(gfp, order, numa_node_id(), NULL,
 					   ALLOC_DEFAULT);
@@ -254,13 +282,15 @@ static inline struct page *alloc_frozen_pages_noprof(gfp_t gfp, unsigned int ord
 #define alloc_frozen_pages(...) \
 	alloc_hooks(alloc_frozen_pages_noprof(__VA_ARGS__))
 
-struct page *alloc_frozen_pages_nolock_noprof(gfp_t gfp_flags, int nid, unsigned int order);
+struct page *__safec_nullable alloc_frozen_pages_nolock_noprof(gfp_t gfp_flags,
+		int nid, unsigned int order);
 #define alloc_frozen_pages_nolock(...) \
 	alloc_hooks(alloc_frozen_pages_nolock_noprof(__VA_ARGS__))
 void free_frozen_pages_nolock(struct page *page, unsigned int order);
 
-struct page *__alloc_pages_noprof(gfp_t gfp, unsigned int order, int preferred_nid,
-		nodemask_t *nodemask, unsigned int alloc_flags);
+struct page *__safec_nullable __alloc_pages_noprof(gfp_t gfp, unsigned int order,
+		int preferred_nid, nodemask_t *__safec_nullable nodemask,
+		unsigned int alloc_flags);
 #define __alloc_pages(...)			alloc_hooks(__alloc_pages_noprof(__VA_ARGS__))
 
 extern void zone_pcp_reset(struct zone *zone);
@@ -327,7 +357,7 @@ static inline int gfp_migratetype(const gfp_t gfp_flags)
 
 bool decay_pcp_high(struct zone *zone, struct per_cpu_pages *pcp);
 void drain_zone_pages(struct zone *zone, struct per_cpu_pages *pcp);
-void drain_all_pages(struct zone *zone);
+void drain_all_pages(struct zone *__safec_nullable zone);
 
 void page_alloc_init_cpuhp(void);
 void page_alloc_sysctl_init(void);

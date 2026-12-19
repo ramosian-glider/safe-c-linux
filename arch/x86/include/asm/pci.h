@@ -34,7 +34,11 @@ extern int noioapicreroute;
 
 static inline struct pci_sysdata *to_pci_sysdata(const struct pci_bus *bus)
 {
+#ifdef __SAFE_C__
+	__unsafe { return (struct pci_sysdata *)bus->sysdata; }
+#else
 	return bus->sysdata;
+#endif
 }
 
 #ifdef CONFIG_PCI

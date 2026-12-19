@@ -35,14 +35,40 @@ unsigned int vclocks_used __read_mostly;
 unsigned int __read_mostly vdso64_enabled = 1;
 #endif
 
+__unsafe static inline void __user *vdso_user_ptr(unsigned long addr)
+{
+	return __unsafe_forge_single(void __user *, addr);
+}
+
+static inline int vdso_do_munmap(struct mm_struct *mm, unsigned long start,
+				 size_t len)
+{
+	__unsafe {
+		return do_munmap(mm, start, len, NULL);
+	}
+}
+
 int __init init_vdso_image(const struct vdso_image *image)
 {
 	BUILD_BUG_ON(VDSO_CLOCKMODE_MAX >= 32);
 	BUG_ON(image->size % PAGE_SIZE != 0);
 
+#ifdef __SAFE_C__
+	struct alt_instr *__safec_bidi_indexable alt_start;
+	struct alt_instr *__safec_bidi_indexable alt_end;
+
+	__unsafe {
+		alt_start = __unsafe_forge_bidi_indexable(struct alt_instr *,
+							  image->data + image->alt,
+							  image->alt_len);
+		alt_end = alt_start + image->alt_len / sizeof(*alt_start);
+	}
+	apply_alternatives(alt_start, alt_end);
+#else
 	apply_alternatives((struct alt_instr *)(image->data + image->alt),
 			   (struct alt_instr *)(image->data + image->alt +
 						image->alt_len));
+#endif
 
 	return 0;
 }
@@ -58,7 +84,11 @@ static vm_fault_t vdso_fault(const struct vm_special_mapping *sm,
 		return VM_FAULT_SIGBUS;
 
 	vmf->page = virt_to_page(image->data + (vmf->pgoff << PAGE_SHIFT));
-	get_page(vmf->page);
+	{
+		struct page *__safec_nullable pg = vmf->page;
+		if (pg)
+			get_page(pg);
+	}
 	return 0;
 }
 
@@ -104,7 +134,7 @@ static int vdso_mremap(const struct vm_special_mapping *sm,
 	const struct vdso_image *image = current->mm->context.vdso_image;
 
 	vdso_fix_landing(image, new_vma);
-	current->mm->context.vdso = (void __user *)new_vma->vm_start;
+	current->mm->context.vdso = vdso_user_ptr(new_vma->vm_start);
 	vdso_futex_robust_unlock_update_ips();
 
 	return 0;
@@ -116,7 +146,7 @@ static vm_fault_t vvar_vclock_fault(const struct vm_special_mapping *sm,
 	switch (vmf->pgoff) {
 	case VDSO_PAGE_PVCLOCK_OFFSET:
 	{
-		struct pvclock_vsyscall_time_info *pvti =
+		struct pvclock_vsyscall_time_info *__safec_nullable pvti =
 			pvclock_get_pvti_cpu0_va();
 
 		if (pvti && vclock_was_used(VDSO_CLOCKMODE_PVCLOCK))
@@ -154,7 +184,7 @@ static const struct vm_special_mapping vvar_vclock_mapping = {
  */
 static int map_vdso(const struct vdso_image *image, unsigned long addr)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma;
 	unsigned long text_start;
 	int ret = 0;
@@ -162,8 +192,11 @@ static int map_vdso(const struct vdso_image *image, unsigned long addr)
 	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 
-	addr = get_unmapped_area(NULL, addr,
-				 image->size + __VDSO_PAGES * PAGE_SIZE, 0, 0);
+	__unsafe {
+		addr = get_unmapped_area(NULL, addr,
+					 image->size + __VDSO_PAGES * PAGE_SIZE,
+					 0, 0);
+	}
 	if (IS_ERR_VALUE(addr)) {
 		ret = addr;
 		goto up_fail;
@@ -190,7 +223,7 @@ static int map_vdso(const struct vdso_image *image, unsigned long addr)
 	vma = vdso_install_vvar_mapping(mm, addr);
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
-		do_munmap(mm, text_start, image->size, NULL);
+		vdso_do_munmap(mm, text_start, image->size);
 		goto up_fail;
 	}
 
@@ -203,13 +236,13 @@ static int map_vdso(const struct vdso_image *image, unsigned long addr)
 
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
-		do_munmap(mm, text_start, image->size, NULL);
-		do_munmap(mm, addr, VDSO_NR_PAGES * PAGE_SIZE, NULL);
+		vdso_do_munmap(mm, text_start, image->size);
+		vdso_do_munmap(mm, addr, VDSO_NR_PAGES * PAGE_SIZE);
 		goto up_fail;
 	}
 
-	current->mm->context.vdso = (void __user *)text_start;
-	current->mm->context.vdso_image = image;
+	mm->context.vdso = vdso_user_ptr(text_start);
+	mm->context.vdso_image = image;
 
 	vdso_futex_robust_unlock_update_ips();
 
@@ -220,7 +253,7 @@ up_fail:
 
 int map_vdso_once(const struct vdso_image *image, unsigned long addr)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma;
 	VMA_ITERATOR(vmi, mm, 0);
 
@@ -296,10 +329,22 @@ bool arch_syscall_is_vdso_sigreturn(struct pt_regs *regs)
 }
 
 #ifdef CONFIG_X86_64
+#ifdef __SAFE_C__
+static __init int vdso_setup(char *__safec_nullable s)
+{
+	if (!s)
+		return 0;
+	__unsafe {
+		vdso64_enabled = simple_strtoul(s, NULL, 0);
+	}
+	return 1;
+}
+#else
 static __init int vdso_setup(char *s)
 {
 	vdso64_enabled = simple_strtoul(s, NULL, 0);
 	return 1;
 }
+#endif
 __setup("vdso=", vdso_setup);
 #endif /* CONFIG_X86_64 */

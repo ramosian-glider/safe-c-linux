@@ -123,12 +123,20 @@ DECLARE_STATIC_KEY_FALSE(__fpu_state_size_dynamic);
 #ifdef CONFIG_X86_64
 DECLARE_STATIC_KEY_FALSE(__fpu_state_size_dynamic);
 
-static __always_inline __pure bool fpu_state_size_dynamic(void)
+static __always_inline
+#ifndef __SAFE_C__
+__pure
+#endif
+bool fpu_state_size_dynamic(void)
 {
 	return static_branch_unlikely(&__fpu_state_size_dynamic);
 }
 #else
-static __always_inline __pure bool fpu_state_size_dynamic(void)
+static __always_inline
+#ifndef __SAFE_C__
+__pure
+#endif
+bool fpu_state_size_dynamic(void)
 {
 	return false;
 }

@@ -64,6 +64,12 @@ static unsigned long get_align_bits(struct file *filp)
 
 static int __init control_va_addr_alignment(char *str)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+#else
+	const char *s = str;
+#endif
+
 	/* guard against enabling this on other CPU families */
 	if (va_align.flags < 0)
 		return 1;
@@ -71,16 +77,19 @@ static int __init control_va_addr_alignment(char *str)
 	if (*str == 0)
 		return 1;
 
-	if (!strcmp(str, "32"))
+#ifdef __SAFE_C__
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+#endif
+	if (!strcmp(s, "32"))
 		va_align.flags = ALIGN_VA_32;
-	else if (!strcmp(str, "64"))
+	else if (!strcmp(s, "64"))
 		va_align.flags = ALIGN_VA_64;
-	else if (!strcmp(str, "off"))
+	else if (!strcmp(s, "off"))
 		va_align.flags = 0;
-	else if (!strcmp(str, "on"))
+	else if (!strcmp(s, "on"))
 		va_align.flags = ALIGN_VA_32 | ALIGN_VA_64;
 	else
-		pr_warn("invalid option value: 'align_va_addr=%s'\n", str);
+		pr_warn("invalid option value: 'align_va_addr=%s'\n", s);
 
 	return 1;
 }
@@ -131,10 +140,11 @@ static inline unsigned long stack_guard_placement(vm_flags_t vm_flags)
 }
 
 unsigned long
-arch_get_unmapped_area(struct file *filp, unsigned long addr, unsigned long len,
-		       unsigned long pgoff, unsigned long flags, vm_flags_t vm_flags)
+arch_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
+		       unsigned long len, unsigned long pgoff,
+		       unsigned long flags, vm_flags_t vm_flags)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma;
 	struct vm_unmapped_area_info info = {};
 	unsigned long begin, end;
@@ -171,12 +181,13 @@ arch_get_unmapped_area(struct file *filp, unsigned long addr, unsigned long len,
 }
 
 unsigned long
-arch_get_unmapped_area_topdown(struct file *filp, unsigned long addr0,
-			  unsigned long len, unsigned long pgoff,
-			  unsigned long flags, vm_flags_t vm_flags)
+arch_get_unmapped_area_topdown(struct file *__safec_nullable filp,
+			       unsigned long addr0, unsigned long len,
+			       unsigned long pgoff, unsigned long flags,
+			       vm_flags_t vm_flags)
 {
 	struct vm_area_struct *vma;
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	unsigned long addr = addr0;
 	struct vm_unmapped_area_info info = {};
 

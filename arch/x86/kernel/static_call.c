@@ -48,7 +48,7 @@ static const u8 unlockinsn[] = { 0x3e, 0x3e, 0xc6, 0x00, 0x00 };
 #endif
 #endif
 
-static u8 __is_Jcc(u8 *insn) /* Jcc.d32 */
+static u8 __is_Jcc(const u8 *__safec_counted_by(2) insn) /* Jcc.d32 */
 {
 	u8 ret = 0;
 
@@ -73,49 +73,85 @@ asm (".global __static_call_return\n\t"
      ".size __static_call_return, . - __static_call_return \n\t");
 
 static void __ref __static_call_transform(void *insn, enum insn_type type,
-					  void *func, bool modinit)
+					  void *__safec_nullable func, bool modinit)
 {
-	const void *emulate = NULL;
+	const void *__safec_nullable emulate = NULL;
 	int size = CALL_INSN_SIZE;
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable code;
+	const u8 *__bidi_indexable insn_bytes;
+#else
 	const void *code;
+#endif
 	u8 op, buf[6];
 
+#ifdef __SAFE_C__
+	__unsafe {
+		insn_bytes = __unsafe_forge_bidi_indexable(const u8 *, insn, 6);
+	}
+	if ((type == JMP || type == RET) && (op = __is_Jcc(insn_bytes)))
+		type = JCC;
+#else
 	if ((type == JMP || type == RET) && (op = __is_Jcc(insn)))
 		type = JCC;
+#endif
 
 	switch (type) {
 	case CALL:
+		if (!func) {
+			WARN_ON_ONCE(1);
+			return;
+		}
 		func = callthunks_translate_call_dest(func);
-		code = text_gen_insn(CALL_INSN_OPCODE, insn, func);
+		__unsafe {
+			code = __unsafe_forge_bidi_indexable(const u8 *,
+				text_gen_insn(CALL_INSN_OPCODE, insn, func),
+				CALL_INSN_SIZE);
+		}
 		if (func == &__static_call_return0) {
 			emulate = code;
-			code = &xor5rax;
+			code = xor5rax;
 		}
 		if (func == &__WARN_trap) {
 			emulate = code;
-			code = &warninsn;
+			code = warninsn;
 		}
 #ifdef CONFIG_PARAVIRT_SPINLOCKS
 		if (func == &__raw_callee_save___native_queued_spin_unlock) {
 			emulate = code;
-			code = &unlockinsn;
+			code = unlockinsn;
 		}
 #endif
 		break;
 
 	case NOP:
-		code = x86_nops[5];
+		__unsafe {
+			code = __unsafe_forge_bidi_indexable(const u8 *, x86_nops[5], 5);
+		}
 		break;
 
 	case JMP:
-		code = text_gen_insn(JMP32_INSN_OPCODE, insn, func);
+		if (!func) {
+			WARN_ON_ONCE(1);
+			return;
+		}
+		__unsafe {
+			code = __unsafe_forge_bidi_indexable(const u8 *,
+				text_gen_insn(JMP32_INSN_OPCODE, insn, func),
+				JMP32_INSN_SIZE);
+		}
 		break;
 
 	case RET:
-		if (cpu_wants_rethunk_at(insn))
-			code = text_gen_insn(JMP32_INSN_OPCODE, insn, x86_return_thunk);
-		else
-			code = &retinsn;
+		if (cpu_wants_rethunk_at(insn)) {
+			__unsafe {
+				code = __unsafe_forge_bidi_indexable(const u8 *,
+					text_gen_insn(JMP32_INSN_OPCODE, insn, x86_return_thunk),
+					JMP32_INSN_SIZE);
+			}
+		} else {
+			code = retinsn;
+		}
 		break;
 
 	case JCC:
@@ -126,13 +162,28 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
 		}
 
 		buf[0] = 0x0f;
+#ifdef __SAFE_C__
+		__unsafe {
+			__text_gen_insn(buf + 1, op, insn_bytes + 1, func, 5);
+		}
+#else
 		__text_gen_insn(buf+1, op, insn+1, func, 5);
+#endif
 		code = buf;
 		size = 6;
 
 		break;
 	}
 
+#ifdef __SAFE_C__
+	if (memcmp(insn_bytes, code, size) == 0)
+		return;
+
+	if (system_state == SYSTEM_BOOTING || modinit)
+		return text_poke_early(insn, code, size);
+
+	smp_text_poke_single(insn, code, size, emulate);
+#else
 	if (memcmp(insn, code, size) == 0)
 		return;
 
@@ -140,9 +191,10 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
 		return text_poke_early(insn, code, size);
 
 	smp_text_poke_single(insn, code, size, emulate);
+#endif
 }
 
-static void __static_call_validate(u8 *insn, bool tail, bool tramp)
+static void __static_call_validate(const u8 *__safec_counted_by(8) insn, bool tail, bool tramp)
 {
 	u8 opcode = insn[0];
 
@@ -157,11 +209,26 @@ static void __static_call_validate(u8 *insn, bool tail, bool tramp)
 		    __is_Jcc(insn))
 			return;
 	} else {
+#ifdef __SAFE_C__
+		bool is_nop5;
+
+		__unsafe {
+			is_nop5 = !memcmp(insn,
+				__unsafe_forge_bidi_indexable(const void *, x86_nops[5], 5),
+				5);
+		}
+		if (opcode == CALL_INSN_OPCODE ||
+		    is_nop5 ||
+		    !memcmp(insn, xor5rax, 5) ||
+		    !memcmp(insn, warninsn, 5))
+			return;
+#else
 		if (opcode == CALL_INSN_OPCODE ||
 		    !memcmp(insn, x86_nops[5], 5) ||
 		    !memcmp(insn, xor5rax, 5) ||
 		    !memcmp(insn, warninsn, 5))
 			return;
+#endif
 #ifdef CONFIG_PARAVIRT_SPINLOCKS
 		if (!memcmp(insn, unlockinsn, 5))
 			return;
@@ -190,17 +257,23 @@ static inline enum insn_type __sc_insn(bool null, bool tail)
 	return 2*tail + null;
 }
 
-void arch_static_call_transform(void *site, void *tramp, void *func, bool tail)
+void arch_static_call_transform(void *__safec_nullable site, void *__safec_nullable tramp, void *__safec_nullable func, bool tail)
 {
 	mutex_lock(&text_mutex);
 
 	if (tramp && !site) {
-		__static_call_validate(tramp, true, true);
+		__unsafe {
+			__static_call_validate(__unsafe_forge_bidi_indexable(const u8 *, tramp, 8),
+					       true, true);
+		}
 		__static_call_transform(tramp, __sc_insn(!func, true), func, false);
 	}
 
 	if (IS_ENABLED(CONFIG_HAVE_STATIC_CALL_INLINE) && site) {
-		__static_call_validate(site, tail, false);
+		__unsafe {
+			__static_call_validate(__unsafe_forge_bidi_indexable(const u8 *, site, 8),
+					       tail, false);
+		}
 		__static_call_transform(site, __sc_insn(!func, tail), func, false);
 	}
 

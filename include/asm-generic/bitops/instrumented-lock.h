@@ -20,7 +20,9 @@
  *
  * This operation is atomic and provides release barrier semantics.
  */
-static inline void clear_bit_unlock(long nr, volatile unsigned long *addr)
+#define __safec_il_cb(nr) __safec_counted_by(BIT_WORD(nr) + 1)
+
+static inline void clear_bit_unlock(long nr, volatile unsigned long *__safec_il_cb(nr) addr)
 {
 	kcsan_release();
 	instrument_atomic_write(addr + BIT_WORD(nr), sizeof(long));
@@ -36,7 +38,7 @@ static inline void clear_bit_unlock(long nr, volatile unsigned long *addr)
  * memory operation. It can be used for an unlock if no other CPUs can
  * concurrently modify other bits in the word.
  */
-static inline void __clear_bit_unlock(long nr, volatile unsigned long *addr)
+static inline void __clear_bit_unlock(long nr, volatile unsigned long *__safec_il_cb(nr) addr)
 {
 	kcsan_release();
 	instrument_write(addr + BIT_WORD(nr), sizeof(long));
@@ -52,11 +54,13 @@ static inline void __clear_bit_unlock(long nr, volatile unsigned long *addr)
  * the returned value is 0.
  * It can be used to implement bit locks.
  */
-static inline bool test_and_set_bit_lock(long nr, volatile unsigned long *addr)
+static inline bool test_and_set_bit_lock(long nr, volatile unsigned long *__safec_il_cb(nr) addr)
 {
 	instrument_atomic_read_write(addr + BIT_WORD(nr), sizeof(long));
 	return arch_test_and_set_bit_lock(nr, addr);
 }
+
+#undef __safec_il_cb
 
 /**
  * xor_unlock_is_negative_byte - XOR a single byte in memory and test if

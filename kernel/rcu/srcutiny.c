@@ -36,8 +36,13 @@ static int init_srcu_struct_fields(struct srcu_struct *ssp)
 {
 	ssp->srcu_lock_nesting[0] = 0;
 	ssp->srcu_lock_nesting[1] = 0;
+#ifdef __SAFE_C__
+	__unsafe { init_swait_queue_head(&ssp->srcu_wq); }
+	__unsafe { ssp->srcu_cb_head = __unsafe_forge_single(struct rcu_head *, 0); }
+#else
 	init_swait_queue_head(&ssp->srcu_wq);
 	ssp->srcu_cb_head = NULL;
+#endif
 	ssp->srcu_cb_tail = &ssp->srcu_cb_head;
 	ssp->srcu_gp_running = false;
 	ssp->srcu_gp_waiting = false;
@@ -48,7 +53,12 @@ static int init_srcu_struct_fields(struct srcu_struct *ssp)
 	INIT_LIST_HEAD(&ssp->srcu_work.entry);
 	init_irq_work(&ssp->srcu_irq_work, srcu_tiny_irq_work);
 	init_llist_head(&ssp->defer_cbs);
+#ifdef __SAFE_C__
+	init_irq_work(&ssp->defer_iw, srcu_defer_drain);
+	ssp->defer_iw.node.u_flags = IRQ_WORK_HARD_IRQ;
+#else
 	ssp->defer_iw = IRQ_WORK_INIT_HARD(srcu_defer_drain);
+#endif
 	return 0;
 }
 
@@ -153,7 +163,11 @@ void srcu_drive_gp(struct work_struct *wp)
 	WRITE_ONCE(ssp->srcu_gp_running, true);
 	local_irq_disable();
 	lh = ssp->srcu_cb_head;
+#ifdef __SAFE_C__
+	__unsafe { ssp->srcu_cb_head = __unsafe_forge_single(struct rcu_head *, 0); }
+#else
 	ssp->srcu_cb_head = NULL;
+#endif
 	ssp->srcu_cb_tail = &ssp->srcu_cb_head;
 	local_irq_enable();
 	idx = (ssp->srcu_idx & 0x2) / 2;
@@ -269,7 +283,12 @@ static void __srcu_defer_drain(struct srcu_struct *ssp)
 	/* Re-issued newest-first; nothing depends on call_srcu() ordering. */
 	local_irq_save(flags);
 	llist_for_each_safe(node, next, llist_del_all(&ssp->defer_cbs)) {
+#ifdef __SAFE_C__
+		struct rcu_head *rhp;
+		__unsafe { rhp = __unsafe_forge_single(struct rcu_head *, node); }
+#else
 		struct rcu_head *rhp = (struct rcu_head *)node;
+#endif
 
 		srcu_do_enqueue(ssp, rhp, rhp->func);
 	}
@@ -287,6 +306,13 @@ void srcu_defer_drain(struct irq_work *iw)
 }
 EXPORT_SYMBOL_GPL(srcu_defer_drain);
 
+#ifdef __SAFE_C__
+__unsafe static inline struct llist_node *__safec_rcu_to_llist(struct rcu_head *rhp)
+{
+	return (struct llist_node *)rhp;
+}
+#endif
+
 void call_srcu(struct srcu_struct *ssp, struct rcu_head *rhp,
 	       rcu_callback_t func)
 {
@@ -298,7 +324,11 @@ void call_srcu(struct srcu_struct *ssp, struct rcu_head *rhp,
 			return;
 		}
 		rhp->func = func;
+#ifdef __SAFE_C__
+		if (llist_add(__safec_rcu_to_llist(rhp), &ssp->defer_cbs))
+#else
 		if (llist_add((struct llist_node *)rhp, &ssp->defer_cbs))
+#endif
 			irq_work_queue(&ssp->defer_iw);
 		return;
 	}

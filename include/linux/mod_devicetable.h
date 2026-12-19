@@ -10,6 +10,13 @@
 
 #ifdef __KERNEL__
 #include <linux/types.h>
+#else
+#ifndef __safec_nullable
+#define __safec_nullable
+#endif
+#ifndef _Static
+#define _Static
+#endif
 #endif
 
 #include "device-id/acpi.h"

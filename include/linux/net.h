@@ -97,7 +97,16 @@ static inline int sockopt_expand_out(sockopt_t *opt, size_t size)
 			 iov_iter_count(&opt->iter_out) != (size_t)opt->optlen))
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	{
+		void __user *__single __ubuf;
+
+		__unsafe { __ubuf = opt->iter_out.ubuf; }
+		iov_iter_ubuf(&opt->iter_out, ITER_DEST, __ubuf, size);
+	}
+#else
 	iov_iter_ubuf(&opt->iter_out, ITER_DEST, opt->iter_out.ubuf, size);
+#endif
 
 	return 0;
 }
@@ -407,6 +416,26 @@ static inline bool sendpage_ok(struct page *page)
  */
 static inline bool sendpages_ok(struct page *page, size_t len, size_t offset)
 {
+#ifdef __SAFE_C__
+	struct page *p;
+	size_t count = 0;
+
+	__unsafe {
+		p = __unsafe_forge_single(struct page *,
+					  (unsigned long)page +
+					  (offset >> PAGE_SHIFT) * sizeof(*page));
+	}
+	while (count < len) {
+		if (!sendpage_ok(p))
+			return false;
+
+		__unsafe {
+			p = __unsafe_forge_single(struct page *,
+						  (unsigned long)p + sizeof(*p));
+		}
+		count += PAGE_SIZE;
+	}
+#else
 	struct page *p = page + (offset >> PAGE_SHIFT);
 	size_t count = 0;
 
@@ -417,6 +446,7 @@ static inline bool sendpages_ok(struct page *page, size_t len, size_t offset)
 		p++;
 		count += PAGE_SIZE;
 	}
+#endif
 
 	return true;
 }

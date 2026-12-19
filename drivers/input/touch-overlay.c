@@ -77,13 +77,16 @@ int touch_overlay_map(struct list_head *list, struct input_dev *input)
 	struct touch_overlay_segment *segment;
 	int error;
 
+	if (!dev)
+		return 0;
+
 	struct fwnode_handle *overlay __free(fwnode_handle) =
 		device_get_named_child_node(dev, "touch-overlay");
 	if (!overlay)
 		return 0;
 
 	fwnode_for_each_available_child_node(overlay, fw_segment) {
-		segment = devm_kzalloc_obj(dev, *segment);
+		__unsafe { segment = devm_kzalloc_obj(dev, *segment); }
 		if (!segment) {
 			fwnode_handle_put(fw_segment);
 			return -ENOMEM;
@@ -181,8 +184,14 @@ static bool touch_overlay_button_event(struct input_dev *input,
 				       struct input_mt_pos *pos, int slot)
 {
 	struct input_mt *mt = input->mt;
-	struct input_mt_slot *s = &mt->slots[slot];
-	bool button_contact = touch_overlay_segment_event(segment, pos);
+	struct input_mt_slot *s;
+	bool button_contact;
+
+	if (!mt)
+		return false;
+
+	s = &mt->slots[slot];
+	button_contact = touch_overlay_segment_event(segment, pos);
 
 	if (segment->slot == slot && segment->pressed) {
 		/* sliding out of the button releases it */
@@ -218,6 +227,9 @@ void touch_overlay_sync_frame(struct list_head *list, struct input_dev *input)
 	struct input_mt *mt = input->mt;
 	struct input_mt_slot *s;
 	struct list_head *ptr;
+
+	if (!mt)
+		return;
 
 	list_for_each(ptr, list) {
 		segment = list_entry(ptr, struct touch_overlay_segment, list);

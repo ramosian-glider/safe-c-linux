@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM irq_vectors
 
 #if !defined(_TRACE_IRQ_VECTORS_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_IRQ_VECTORS_H
 #define _TRACE_IRQ_VECTORS_H
+#endif
 
 #include <linux/tracepoint.h>
 

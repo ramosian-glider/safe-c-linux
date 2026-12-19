@@ -246,9 +246,21 @@ static void alps_report_buttons(struct input_dev *dev1, struct input_dev *dev2,
 		input_sync(dev2);
 }
 
+#ifdef __SAFE_C__
+static inline struct alps_data *__single alps_priv(struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->private; }
+}
+#else
+static inline struct alps_data *alps_priv(struct psmouse *psmouse)
+{
+	return psmouse->private;
+}
+#endif
+
 static void alps_process_packet_v1_v2(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char *packet = psmouse->packet;
 	struct input_dev *dev = psmouse->dev;
 	struct input_dev *dev2 = priv->dev2;
@@ -510,7 +522,7 @@ static void alps_set_slot(struct input_dev *dev, int slot, int x, int y)
 
 static void alps_report_mt_data(struct psmouse *psmouse, int n)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	struct input_dev *dev = psmouse->dev;
 	struct alps_fields *f = &priv->f;
 	int i, slot[MAX_TOUCHES];
@@ -524,7 +536,7 @@ static void alps_report_mt_data(struct psmouse *psmouse, int n)
 
 static void alps_report_semi_mt_data(struct psmouse *psmouse, int fingers)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	struct input_dev *dev = psmouse->dev;
 	struct alps_fields *f = &priv->f;
 
@@ -555,7 +567,7 @@ static void alps_report_semi_mt_data(struct psmouse *psmouse, int fingers)
 
 static void alps_process_trackstick_packet_v3(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char *packet = psmouse->packet;
 	struct input_dev *dev = priv->dev2;
 	int x, y, z, left, right, middle;
@@ -621,7 +633,8 @@ static void alps_process_trackstick_packet_v3(struct psmouse *psmouse)
 	return;
 }
 
-static void alps_decode_buttons_v3(struct alps_fields *f, unsigned char *p)
+static void alps_decode_buttons_v3(struct alps_fields *f,
+				   unsigned char *__bidi_indexable p)
 {
 	f->left = !!(p[3] & 0x01);
 	f->right = !!(p[3] & 0x02);
@@ -632,9 +645,16 @@ static void alps_decode_buttons_v3(struct alps_fields *f, unsigned char *p)
 	f->ts_middle = !!(p[3] & 0x40);
 }
 
-static int alps_decode_pinnacle(struct alps_fields *f, unsigned char *p,
+static int alps_decode_pinnacle(struct alps_fields *f, unsigned char *p_in,
 				 struct psmouse *psmouse)
 {
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(unsigned char *, p_in, 6); }
+#else
+	unsigned char *p = p_in;
+#endif
 	f->first_mp = !!(p[4] & 0x40);
 	f->is_mp = !!(p[0] & 0x40);
 
@@ -658,9 +678,16 @@ static int alps_decode_pinnacle(struct alps_fields *f, unsigned char *p,
 	return 0;
 }
 
-static int alps_decode_rushmore(struct alps_fields *f, unsigned char *p,
+static int alps_decode_rushmore(struct alps_fields *f, unsigned char *p_in,
 				 struct psmouse *psmouse)
 {
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(unsigned char *, p_in, 6); }
+#else
+	unsigned char *p = p_in;
+#endif
 	f->first_mp = !!(p[4] & 0x40);
 	f->is_mp = !!(p[5] & 0x40);
 
@@ -686,11 +713,18 @@ static int alps_decode_rushmore(struct alps_fields *f, unsigned char *p,
 	return 0;
 }
 
-static int alps_decode_dolphin(struct alps_fields *f, unsigned char *p,
+static int alps_decode_dolphin(struct alps_fields *f, unsigned char *p_in,
 				struct psmouse *psmouse)
 {
 	u64 palm_data = 0;
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(unsigned char *, p_in, 6); }
+#else
+	unsigned char *p = p_in;
+#endif
 
 	f->first_mp = !!(p[0] & 0x02);
 	f->is_mp = !!(p[0] & 0x20);
@@ -725,7 +759,7 @@ static int alps_decode_dolphin(struct alps_fields *f, unsigned char *p,
 
 static void alps_process_touchpad_packet_v3_v5(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char *packet = psmouse->packet;
 	struct input_dev *dev2 = priv->dev2;
 	struct alps_fields *f = &priv->f;
@@ -823,7 +857,7 @@ static void alps_process_packet_v3(struct psmouse *psmouse)
 
 static void alps_process_packet_v6(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char *packet = psmouse->packet;
 	struct input_dev *dev = psmouse->dev;
 	struct input_dev *dev2 = priv->dev2;
@@ -889,7 +923,7 @@ static void alps_process_packet_v6(struct psmouse *psmouse)
 
 static void alps_process_packet_v4(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char *packet = psmouse->packet;
 	struct alps_fields *f = &priv->f;
 	int offset;
@@ -949,7 +983,11 @@ static bool alps_is_valid_package_v7(struct psmouse *psmouse)
 	return true;
 }
 
+#ifdef __SAFE_C__
+static unsigned char alps_get_packet_id_v7(unsigned char *__bidi_indexable byte)
+#else
 static unsigned char alps_get_packet_id_v7(char *byte)
+#endif
 {
 	unsigned char packet_id;
 
@@ -967,8 +1005,8 @@ static unsigned char alps_get_packet_id_v7(char *byte)
 	return packet_id;
 }
 
-static void alps_get_finger_coordinate_v7(struct input_mt_pos *mt,
-					  unsigned char *pkt,
+static void alps_get_finger_coordinate_v7(struct input_mt_pos *__bidi_indexable mt,
+					  unsigned char *__bidi_indexable pkt,
 					  unsigned char pkt_id)
 {
 	mt[0].x = ((pkt[2] & 0x80) << 4);
@@ -1012,7 +1050,7 @@ static void alps_get_finger_coordinate_v7(struct input_mt_pos *mt,
 	mt[1].y = 0x7FF - mt[1].y;
 }
 
-static int alps_get_mt_count(struct input_mt_pos *mt)
+static int alps_get_mt_count(struct input_mt_pos *__bidi_indexable mt)
 {
 	int i, fingers = 0;
 
@@ -1025,11 +1063,18 @@ static int alps_get_mt_count(struct input_mt_pos *mt)
 }
 
 static int alps_decode_packet_v7(struct alps_fields *f,
-				  unsigned char *p,
+				  unsigned char *p_in,
 				  struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char pkt_id;
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(unsigned char *, p_in, 6); }
+#else
+	unsigned char *p = p_in;
+#endif
 
 	pkt_id = alps_get_packet_id_v7(p);
 	if (pkt_id == V7_PACKET_ID_IDLE)
@@ -1088,7 +1133,7 @@ static int alps_decode_packet_v7(struct alps_fields *f,
 
 static void alps_process_trackstick_packet_v7(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char *packet = psmouse->packet;
 	struct input_dev *dev2 = priv->dev2;
 	int x, y, z;
@@ -1116,7 +1161,7 @@ static void alps_process_trackstick_packet_v7(struct psmouse *psmouse)
 
 static void alps_process_touchpad_packet_v7(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	struct input_dev *dev = psmouse->dev;
 	struct alps_fields *f = &priv->f;
 
@@ -1146,7 +1191,7 @@ static void alps_process_packet_v7(struct psmouse *psmouse)
 		alps_process_touchpad_packet_v7(psmouse);
 }
 
-static enum SS4_PACKET_ID alps_get_pkt_id_ss4_v2(unsigned char *byte)
+static enum SS4_PACKET_ID alps_get_pkt_id_ss4_v2(unsigned char *__bidi_indexable byte)
 {
 	enum SS4_PACKET_ID pkt_id = SS4_PACKET_ID_IDLE;
 
@@ -1176,11 +1221,18 @@ static enum SS4_PACKET_ID alps_get_pkt_id_ss4_v2(unsigned char *byte)
 }
 
 static int alps_decode_ss4_v2(struct alps_fields *f,
-			      unsigned char *p, struct psmouse *psmouse)
+			      unsigned char *p_in, struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	enum SS4_PACKET_ID pkt_id;
 	unsigned int no_data_x, no_data_y;
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(unsigned char *, p_in, 6); }
+#else
+	unsigned char *p = p_in;
+#endif
 
 	pkt_id = alps_get_pkt_id_ss4_v2(p);
 
@@ -1314,7 +1366,7 @@ static int alps_decode_ss4_v2(struct alps_fields *f,
 
 static void alps_process_packet_ss4_v2(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char *packet = psmouse->packet;
 	struct input_dev *dev = psmouse->dev;
 	struct input_dev *dev2 = priv->dev2;
@@ -1409,10 +1461,19 @@ static int alps_do_register_bare_ps2_mouse(struct alps_data *priv)
 		return -ENOMEM;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		scnprintf(priv->phys3, sizeof(priv->phys3), "%s/%s",
+			  __unsafe_null_terminated_from_indexable(psmouse->ps2dev.serio->phys),
+			  (priv->dev2 ? (const char *__null_terminated)"input2" : "input1"));
+		dev3->phys = __unsafe_null_terminated_from_indexable(priv->phys3);
+	}
+#else
 	scnprintf(priv->phys3, sizeof(priv->phys3), "%s/%s",
 		  psmouse->ps2dev.serio->phys,
 		  (priv->dev2 ? "input2" : "input1"));
 	dev3->phys = priv->phys3;
+#endif
 
 	/*
 	 * format of input device name is: "protocol vendor name"
@@ -1465,16 +1526,22 @@ static void alps_register_bare_ps2_mouse(struct work_struct *work)
 			 * Save the error code so that we can detect that we
 			 * already tried to create the device.
 			 */
-			priv->dev3 = ERR_PTR(error);
+			__unsafe { priv->dev3 = ERR_PTR(error); }
 		}
 	}
 }
 
+#ifdef __SAFE_C__
+static void alps_report_bare_ps2_packet(struct psmouse *psmouse,
+					unsigned char *__bidi_indexable packet,
+					bool report_buttons)
+#else
 static void alps_report_bare_ps2_packet(struct psmouse *psmouse,
 					unsigned char packet[],
 					bool report_buttons)
+#endif
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	struct input_dev *dev, *dev2 = NULL;
 
 	/* Figure out which device to use to report the bare packet */
@@ -1503,7 +1570,7 @@ static void alps_report_bare_ps2_packet(struct psmouse *psmouse,
 
 static psmouse_ret_t alps_handle_interleaved_ps2(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 
 	if (psmouse->pktcnt < 6)
 		return PSMOUSE_GOOD_DATA;
@@ -1609,7 +1676,7 @@ static void alps_flush_packet(struct timer_list *t)
 
 static psmouse_ret_t alps_process_byte(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 
 	/*
 	 * Check if we are dealing with a bare PS/2 packet, presumably from
@@ -1690,18 +1757,30 @@ static psmouse_ret_t alps_process_byte(struct psmouse *psmouse)
 static int alps_command_mode_send_nibble(struct psmouse *psmouse, int nibble)
 {
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	int command;
-	unsigned char *param;
 	unsigned char dummy[4];
+#ifdef __SAFE_C__
+	const struct alps_nibble_commands *__bidi_indexable cmds;
+#else
+	const struct alps_nibble_commands *cmds = priv->nibble_commands;
+#endif
 
 	BUG_ON(nibble > 0xf);
 
-	command = priv->nibble_commands[nibble].command;
-	param = (command & 0x0f00) ?
-		dummy : (unsigned char *)&priv->nibble_commands[nibble].data;
+#ifdef __SAFE_C__
+	__unsafe {
+		cmds = __unsafe_forge_bidi_indexable(
+			const struct alps_nibble_commands *,
+			priv->nibble_commands,
+			16 * sizeof(*priv->nibble_commands));
+	}
+#endif
+	command = cmds[nibble].command;
+	if (!(command & 0x0f00))
+		dummy[0] = cmds[nibble].data;
 
-	if (ps2_command(ps2dev, param, command))
+	if (ps2_command(ps2dev, dummy, command))
 		return -1;
 
 	return 0;
@@ -1710,11 +1789,21 @@ static int alps_command_mode_send_nibble(struct psmouse *psmouse, int nibble)
 static int alps_command_mode_set_addr(struct psmouse *psmouse, int addr)
 {
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	int i, nibble;
 
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe { rc = ps2_command(ps2dev, NULL, priv->addr_command); }
+		if (rc)
+			return -1;
+	}
+#else
 	if (ps2_command(ps2dev, NULL, priv->addr_command))
 		return -1;
+#endif
 
 	for (i = 12; i >= 0; i -= 4) {
 		nibble = (addr >> i) & 0xf;
@@ -1769,18 +1858,39 @@ static int alps_command_mode_write_reg(struct psmouse *psmouse, int addr,
 }
 
 static int alps_rpt_cmd(struct psmouse *psmouse, int init_command,
-			int repeated_command, unsigned char *param)
+			int repeated_command, unsigned char *param_in)
 {
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable param;
+
+	__unsafe { param = __unsafe_forge_bidi_indexable(unsigned char *, param_in, 4); }
+#else
+	unsigned char *param = param_in;
+#endif
 
 	param[0] = 0;
 	if (init_command && ps2_command(ps2dev, param, init_command))
 		return -EIO;
 
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(ps2dev, NULL, repeated_command) ||
+			     ps2_command(ps2dev, NULL, repeated_command) ||
+			     ps2_command(ps2dev, NULL, repeated_command);
+		}
+		if (rc)
+			return -EIO;
+	}
+#else
 	if (ps2_command(ps2dev,  NULL, repeated_command) ||
 	    ps2_command(ps2dev,  NULL, repeated_command) ||
 	    ps2_command(ps2dev,  NULL, repeated_command))
 		return -EIO;
+#endif
 
 	param[0] = param[1] = param[2] = 0xff;
 	if (ps2_command(ps2dev, param, PSMOUSE_CMD_GETINFO))
@@ -1791,7 +1901,11 @@ static int alps_rpt_cmd(struct psmouse *psmouse, int init_command,
 	return 0;
 }
 
+#ifdef __SAFE_C__
+static bool alps_check_valid_firmware_id(unsigned char *__bidi_indexable id)
+#else
 static bool alps_check_valid_firmware_id(unsigned char id[])
+#endif
 {
 	if (id[0] == 0x73)
 		return true;
@@ -1827,8 +1941,16 @@ static int alps_enter_command_mode(struct psmouse *psmouse)
 static inline int alps_exit_command_mode(struct psmouse *psmouse)
 {
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
+#ifdef __SAFE_C__
+	int rc;
+
+	__unsafe { rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM); }
+	if (rc)
+		return -1;
+#else
 	if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM))
 		return -1;
+#endif
 	return 0;
 }
 
@@ -1842,11 +1964,24 @@ static int alps_passthrough_mode_v2(struct psmouse *psmouse, bool enable)
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
 	int cmd = enable ? PSMOUSE_CMD_SETSCALE21 : PSMOUSE_CMD_SETSCALE11;
 
+#ifdef __SAFE_C__
+	int rc;
+
+	__unsafe {
+		rc = ps2_command(ps2dev, NULL, cmd) ||
+		     ps2_command(ps2dev, NULL, cmd) ||
+		     ps2_command(ps2dev, NULL, cmd) ||
+		     ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE);
+	}
+	if (rc)
+		return -1;
+#else
 	if (ps2_command(ps2dev, NULL, cmd) ||
 	    ps2_command(ps2dev, NULL, cmd) ||
 	    ps2_command(ps2dev, NULL, cmd) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE))
 		return -1;
+#endif
 
 	/* we may get 3 more bytes, just ignore them */
 	ps2_drain(ps2dev, 3, 100);
@@ -1859,6 +1994,21 @@ static int alps_absolute_mode_v1_v2(struct psmouse *psmouse)
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
 
 	/* Try ALPS magic knock - 4 disable before enable */
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL);
+		}
+		return rc ? -1 : 0;
+	}
+#else
 	if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
@@ -1871,6 +2021,7 @@ static int alps_absolute_mode_v1_v2(struct psmouse *psmouse)
 	 * get in our way
 	 */
 	return ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL);
+#endif
 }
 
 static int alps_monitor_mode_send_word(struct psmouse *psmouse, u16 word)
@@ -1896,12 +2047,28 @@ static int alps_monitor_mode_write_reg(struct psmouse *psmouse,
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
 
 	/* 0x0A0 is the command to write the word */
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe { rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE); }
+		if (rc ||
+		    alps_monitor_mode_send_word(psmouse, 0x0A0) ||
+		    alps_monitor_mode_send_word(psmouse, addr) ||
+		    alps_monitor_mode_send_word(psmouse, value))
+			return -1;
+		__unsafe { rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE); }
+		if (rc)
+			return -1;
+	}
+#else
 	if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE) ||
 	    alps_monitor_mode_send_word(psmouse, 0x0A0) ||
 	    alps_monitor_mode_send_word(psmouse, addr) ||
 	    alps_monitor_mode_send_word(psmouse, value) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE))
 		return -1;
+#endif
 
 	return 0;
 }
@@ -1910,6 +2077,28 @@ static int alps_monitor_mode(struct psmouse *psmouse, bool enable)
 {
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
 
+#ifdef __SAFE_C__
+	int rc;
+
+	if (enable) {
+		__unsafe {
+			rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_RESET_WRAP) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_GETINFO) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE21) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE21) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_GETINFO);
+		}
+		if (rc)
+			return -1;
+	} else {
+		__unsafe { rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_RESET_WRAP); }
+		if (rc)
+			return -1;
+	}
+#else
 	if (enable) {
 		/* EC E9 F5 F5 E7 E6 E7 E9 to enter monitor mode */
 		if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_RESET_WRAP) ||
@@ -1926,6 +2115,7 @@ static int alps_monitor_mode(struct psmouse *psmouse, bool enable)
 		if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_RESET_WRAP))
 			return -1;
 	}
+#endif
 
 	return 0;
 }
@@ -1972,11 +2162,14 @@ static int alps_tap_mode(struct psmouse *psmouse, int enable)
 	unsigned char tap_arg = enable ? 0x0A : 0x00;
 	unsigned char param[4];
 
-	if (ps2_command(ps2dev, param, PSMOUSE_CMD_GETINFO) ||
-	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
-	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
-	    ps2_command(ps2dev, &tap_arg, cmd))
+	if (ps2_command(ps2dev, param, PSMOUSE_CMD_GETINFO))
 		return -1;
+	__unsafe {
+		if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
+		    ps2_command(ps2dev, NULL, PSMOUSE_CMD_DISABLE) ||
+		    ps2_command(ps2dev, &tap_arg, cmd))
+			return -1;
+	}
 
 	if (alps_get_status(psmouse, param))
 		return -1;
@@ -1990,7 +2183,7 @@ static int alps_tap_mode(struct psmouse *psmouse, int enable)
  */
 static int alps_poll(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	unsigned char buf[sizeof(psmouse->packet)];
 	bool poll_failed;
 
@@ -2020,7 +2213,7 @@ static int alps_poll(struct psmouse *psmouse)
 
 static int alps_hw_init_v1_v2(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 
 	if ((priv->flags & ALPS_PASS) &&
 	    alps_passthrough_mode_v2(psmouse, true)) {
@@ -2043,10 +2236,25 @@ static int alps_hw_init_v1_v2(struct psmouse *psmouse)
 	}
 
 	/* ALPS needs stream mode, otherwise it won't report any data */
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(&psmouse->ps2dev, NULL,
+					 PSMOUSE_CMD_SETSTREAM);
+		}
+		if (rc) {
+			psmouse_err(psmouse, "Failed to enable stream mode\n");
+			return -1;
+		}
+	}
+#else
 	if (ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_SETSTREAM)) {
 		psmouse_err(psmouse, "Failed to enable stream mode\n");
 		return -1;
 	}
+#endif
 
 	return 0;
 }
@@ -2056,12 +2264,28 @@ static int alps_trackstick_enter_extended_mode_v3_v6(struct psmouse *psmouse)
 {
 	unsigned char param[2] = {0xC8, 0x14};
 
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_SETSCALE11) ||
+			     ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_SETSCALE11) ||
+			     ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_SETSCALE11) ||
+			     ps2_command(&psmouse->ps2dev, &param[0], PSMOUSE_CMD_SETRATE) ||
+			     ps2_command(&psmouse->ps2dev, &param[1], PSMOUSE_CMD_SETRATE);
+		}
+		if (rc)
+			return -1;
+	}
+#else
 	if (ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_SETSCALE11) ||
 	    ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_SETSCALE11) ||
 	    ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_SETSCALE11) ||
 	    ps2_command(&psmouse->ps2dev, &param[0], PSMOUSE_CMD_SETRATE) ||
 	    ps2_command(&psmouse->ps2dev, &param[1], PSMOUSE_CMD_SETRATE))
 		return -1;
+#endif
 
 	return 0;
 }
@@ -2220,7 +2444,7 @@ static int alps_setup_trackstick_v3(struct psmouse *psmouse, int reg_base)
 
 static int alps_hw_init_v3(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
 	int reg_val;
 	unsigned char param[4];
@@ -2271,11 +2495,26 @@ static int alps_hw_init_v3(struct psmouse *psmouse)
 
 	/* Set rate and enable data reporting */
 	param[0] = 0x64;
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(ps2dev, param, PSMOUSE_CMD_SETRATE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+		}
+		if (rc) {
+			psmouse_err(psmouse, "Failed to enable data reporting\n");
+			return -1;
+		}
+	}
+#else
 	if (ps2_command(ps2dev, param, PSMOUSE_CMD_SETRATE) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE)) {
 		psmouse_err(psmouse, "Failed to enable data reporting\n");
 		return -1;
 	}
+#endif
 
 	return 0;
 
@@ -2292,7 +2531,7 @@ error:
 static int alps_get_v3_v7_resolution(struct psmouse *psmouse, int reg_pitch)
 {
 	int reg, x_pitch, y_pitch, x_electrode, y_electrode, x_phys, y_phys;
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 
 	reg = alps_command_mode_read_reg(psmouse, reg_pitch);
 	if (reg < 0)
@@ -2330,7 +2569,7 @@ static int alps_get_v3_v7_resolution(struct psmouse *psmouse, int reg_pitch)
 
 static int alps_hw_init_rushmore_v3(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
 	int reg_val, ret = -1;
 
@@ -2366,7 +2605,7 @@ static int alps_hw_init_rushmore_v3(struct psmouse *psmouse)
 		goto error;
 
 	alps_exit_command_mode(psmouse);
-	return ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+	__unsafe { return ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE); }
 
 error:
 	alps_exit_command_mode(psmouse);
@@ -2444,11 +2683,26 @@ static int alps_hw_init_v4(struct psmouse *psmouse)
 
 	/* Set rate and enable data reporting */
 	param[0] = 0x64;
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(ps2dev, param, PSMOUSE_CMD_SETRATE) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+		}
+		if (rc) {
+			psmouse_err(psmouse, "Failed to enable data reporting\n");
+			return -1;
+		}
+	}
+#else
 	if (ps2_command(ps2dev, param, PSMOUSE_CMD_SETRATE) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE)) {
 		psmouse_err(psmouse, "Failed to enable data reporting\n");
 		return -1;
 	}
+#endif
 
 	return 0;
 
@@ -2462,25 +2716,59 @@ error:
 	return -1;
 }
 
+#ifdef __SAFE_C__
+static int alps_get_otp_values_ss4_v2(struct psmouse *psmouse,
+				      unsigned char index,
+				      unsigned char *__bidi_indexable otp)
+#else
 static int alps_get_otp_values_ss4_v2(struct psmouse *psmouse,
 				      unsigned char index, unsigned char otp[])
+#endif
 {
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
 
 	switch (index) {
 	case 0:
+#ifdef __SAFE_C__
+		{
+			int rc;
+
+			__unsafe {
+				rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM) ||
+				     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM) ||
+				     ps2_command(ps2dev, otp, PSMOUSE_CMD_GETINFO);
+			}
+			if (rc)
+				return -1;
+		}
+#else
 		if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM)  ||
 		    ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM)  ||
 		    ps2_command(ps2dev, otp, PSMOUSE_CMD_GETINFO))
 			return -1;
+#endif
 
 		break;
 
 	case 1:
+#ifdef __SAFE_C__
+		{
+			int rc;
+
+			__unsafe {
+				rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL) ||
+				     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL) ||
+				     ps2_command(ps2dev, otp, PSMOUSE_CMD_GETINFO);
+			}
+			if (rc)
+				return -1;
+		}
+#else
 		if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL)  ||
 		    ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL)  ||
 		    ps2_command(ps2dev, otp, PSMOUSE_CMD_GETINFO))
 			return -1;
+#endif
 
 		break;
 	}
@@ -2488,8 +2776,13 @@ static int alps_get_otp_values_ss4_v2(struct psmouse *psmouse,
 	return 0;
 }
 
+#ifdef __SAFE_C__
+static int alps_update_device_area_ss4_v2(unsigned char (*__bidi_indexable otp)[4],
+					  struct alps_data *priv)
+#else
 static int alps_update_device_area_ss4_v2(unsigned char otp[][4],
 					  struct alps_data *priv)
+#endif
 {
 	int num_x_electrode;
 	int num_y_electrode;
@@ -2533,8 +2826,13 @@ static int alps_update_device_area_ss4_v2(unsigned char otp[][4],
 	return 0;
 }
 
+#ifdef __SAFE_C__
+static int alps_update_btn_info_ss4_v2(unsigned char (*__bidi_indexable otp)[4],
+				       struct alps_data *priv)
+#else
 static int alps_update_btn_info_ss4_v2(unsigned char otp[][4],
 				       struct alps_data *priv)
+#endif
 {
 	unsigned char is_btnless;
 
@@ -2549,9 +2847,15 @@ static int alps_update_btn_info_ss4_v2(unsigned char otp[][4],
 	return 0;
 }
 
+#ifdef __SAFE_C__
+static int alps_update_dual_info_ss4_v2(unsigned char (*__bidi_indexable otp)[4],
+					struct alps_data *priv,
+					struct psmouse *psmouse)
+#else
 static int alps_update_dual_info_ss4_v2(unsigned char otp[][4],
 					struct alps_data *priv,
 					struct psmouse *psmouse)
+#endif
 {
 	bool is_dual = false;
 	int reg_val = 0;
@@ -2568,7 +2872,7 @@ static int alps_update_dual_info_ss4_v2(unsigned char otp[][4],
 									0xD7);
 			}
 			alps_exit_command_mode(psmouse);
-			ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+			__unsafe { ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE); }
 
 			if (reg_val == 0x0C || reg_val == 0x1D)
 				is_dual = true;
@@ -2613,12 +2917,28 @@ static int alps_dolphin_get_device_area(struct psmouse *psmouse,
 		return -1;
 
 	param[0] = 0x0a;
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_RESET_WRAP) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL);
+		}
+		if (rc ||
+		    ps2_command(ps2dev, &param[0], PSMOUSE_CMD_SETRATE) ||
+		    ps2_command(ps2dev, &param[0], PSMOUSE_CMD_SETRATE))
+			return -1;
+	}
+#else
 	if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_RESET_WRAP) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETPOLL) ||
 	    ps2_command(ps2dev, &param[0], PSMOUSE_CMD_SETRATE) ||
 	    ps2_command(ps2dev, &param[0], PSMOUSE_CMD_SETRATE))
 		return -1;
+#endif
 
 	if (ps2_command(ps2dev, param, PSMOUSE_CMD_GETINFO))
 		return -1;
@@ -2657,10 +2977,24 @@ static int alps_hw_init_dolphin_v1(struct psmouse *psmouse)
 	param[0] = 0x64;
 	param[1] = 0x28;
 
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM);
+		}
+		if (rc ||
+		    ps2_command(ps2dev, &param[0], PSMOUSE_CMD_SETRATE) ||
+		    ps2_command(ps2dev, &param[1], PSMOUSE_CMD_SETRATE))
+			return -1;
+	}
+#else
 	if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM) ||
 	    ps2_command(ps2dev, &param[0], PSMOUSE_CMD_SETRATE) ||
 	    ps2_command(ps2dev, &param[1], PSMOUSE_CMD_SETRATE))
 		return -1;
+#endif
 
 	return 0;
 }
@@ -2687,7 +3021,7 @@ static int alps_hw_init_v7(struct psmouse *psmouse)
 		goto error;
 
 	alps_exit_command_mode(psmouse);
-	return ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+	__unsafe { return ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE); }
 
 error:
 	alps_exit_command_mode(psmouse);
@@ -2701,12 +3035,27 @@ static int alps_hw_init_ss4_v2(struct psmouse *psmouse)
 	int ret = -1;
 
 	/* enter absolute mode */
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM) ||
+			     ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM);
+		}
+		if (rc ||
+		    ps2_command(ps2dev, &param[0], PSMOUSE_CMD_SETRATE) ||
+		    ps2_command(ps2dev, &param[1], PSMOUSE_CMD_SETRATE))
+			goto error;
+	}
+#else
 	if (ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM) ||
 	    ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSTREAM) ||
 	    ps2_command(ps2dev, &param[0], PSMOUSE_CMD_SETRATE) ||
 	    ps2_command(ps2dev, &param[1], PSMOUSE_CMD_SETRATE)) {
 		goto error;
 	}
+#endif
 
 	/* T.B.D. Decread noise packet number, delete in the future */
 	if (alps_exit_command_mode(psmouse) ||
@@ -2716,7 +3065,7 @@ static int alps_hw_init_ss4_v2(struct psmouse *psmouse)
 	}
 	alps_exit_command_mode(psmouse);
 
-	return ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+	__unsafe { return ps2_command(ps2dev, NULL, PSMOUSE_CMD_ENABLE); }
 
 error:
 	alps_exit_command_mode(psmouse);
@@ -2727,9 +3076,10 @@ static int alps_set_protocol(struct psmouse *psmouse,
 			     struct alps_data *priv,
 			     const struct alps_protocol_info *protocol)
 {
-	psmouse->private = priv;
-
-	timer_setup(&priv->timer, alps_flush_packet, 0);
+	__unsafe {
+		psmouse->private = priv;
+		timer_setup(&priv->timer, alps_flush_packet, 0);
+	}
 
 	priv->proto_version = protocol->version;
 	priv->byte0 = protocol->byte0;
@@ -2850,16 +3200,23 @@ static int alps_set_protocol(struct psmouse *psmouse,
 	return 0;
 }
 
-static const struct alps_protocol_info *alps_match_table(unsigned char *e7,
-							 unsigned char *ec)
+static const struct alps_protocol_info *__safec_nullable
+alps_match_table(unsigned char *e7, unsigned char *ec)
 {
 	const struct alps_model_info *model;
 	int i;
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable e7_arr;
+
+	__unsafe { e7_arr = __unsafe_forge_bidi_indexable(unsigned char *, e7, 3); }
+#else
+	unsigned char *e7_arr = e7;
+#endif
 
 	for (i = 0; i < ARRAY_SIZE(alps_model_data); i++) {
 		model = &alps_model_data[i];
 
-		if (!memcmp(e7, model->signature, sizeof(model->signature)))
+		if (!memcmp(e7_arr, model->signature, sizeof(model->signature)))
 			return &model->protocol_info;
 	}
 
@@ -2959,7 +3316,7 @@ static int alps_identify(struct psmouse *psmouse, struct alps_data *priv)
 
 static int alps_reconnect(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 
 	psmouse_reset(psmouse);
 
@@ -2971,7 +3328,7 @@ static int alps_reconnect(struct psmouse *psmouse)
 
 static void alps_disconnect(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 
 	psmouse_reset(psmouse);
 	timer_shutdown_sync(&priv->timer);
@@ -3042,7 +3399,7 @@ static void alps_set_abs_params_ss4_v2(struct alps_data *priv,
 
 int alps_init(struct psmouse *psmouse)
 {
-	struct alps_data *priv = psmouse->private;
+	struct alps_data *priv = alps_priv(psmouse);
 	struct input_dev *dev1 = psmouse->dev;
 	int error;
 
@@ -3104,9 +3461,17 @@ int alps_init(struct psmouse *psmouse)
 			goto init_fail;
 		}
 
+#ifdef __SAFE_C__
+		__unsafe {
+			scnprintf(priv->phys2, sizeof(priv->phys2), "%s/input1",
+				  __unsafe_null_terminated_from_indexable(psmouse->ps2dev.serio->phys));
+			dev2->phys = __unsafe_null_terminated_from_indexable(priv->phys2);
+		}
+#else
 		scnprintf(priv->phys2, sizeof(priv->phys2), "%s/input1",
 			  psmouse->ps2dev.serio->phys);
 		dev2->phys = priv->phys2;
+#endif
 
 		/*
 		 * format of input device name is: "protocol vendor name"
@@ -3170,7 +3535,7 @@ init_fail:
 	 * it here.
 	 */
 	kfree(psmouse->private);
-	psmouse->private = NULL;
+	__unsafe { psmouse->private = NULL; }
 	return error;
 }
 
@@ -3228,7 +3593,7 @@ int alps_detect(struct psmouse *psmouse, bool set_properties)
 		 * we succeed and set_properties is true.
 		 */
 		kfree(priv);
-		psmouse->private = NULL;
+		__unsafe { psmouse->private = NULL; }
 	}
 
 	return 0;

@@ -19,14 +19,19 @@
 
 static void perf_output_wakeup(struct perf_output_handle *handle)
 {
+	struct perf_event *event = handle->event;
+
 	atomic_set(&handle->rb->poll, EPOLLIN | EPOLLRDNORM);
 
-	handle->event->pending_wakeup = 1;
+	if (!event)
+		return;
 
-	if (*perf_event_fasync(handle->event) && !handle->event->pending_kill)
-		handle->event->pending_kill = POLL_IN;
+	event->pending_wakeup = 1;
 
-	irq_work_queue(&handle->event->pending_irq);
+	if (*perf_event_fasync(event) && !event->pending_kill)
+		event->pending_kill = POLL_IN;
+
+	irq_work_queue(&event->pending_irq);
 }
 
 /*
@@ -242,7 +247,14 @@ __perf_output_begin(struct perf_output_handle *handle,
 
 	handle->page = (offset >> page_shift) & (rb->nr_pages - 1);
 	offset &= (1UL << page_shift) - 1;
+#ifdef __SAFE_C__
+	__unsafe {
+		handle->addr = __unsafe_forge_single(void *,
+			(unsigned long)rb->data_pages[handle->page] + offset);
+	}
+#else
 	handle->addr = rb->data_pages[handle->page] + offset;
+#endif
 	handle->size = (1UL << page_shift) - offset;
 
 	if (unlikely(have_lost)) {
@@ -338,7 +350,9 @@ ring_buffer_init(struct perf_buffer *rb, long watermark, int flags)
 	if (!rb->nr_pages)
 		rb->paused = 1;
 
-	mutex_init(&rb->aux_mutex);
+	__unsafe {
+		mutex_init(&rb->aux_mutex);
+	}
 	rb->mmap_user = get_current_user();
 	refcount_set(&rb->mmap_count, 1);
 }
@@ -442,7 +456,10 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 		 * store that will be enabled on successful return
 		 */
 		if (!handle->size) { /* A, matches D */
-			perf_event_disable_inatomic(handle->event);
+			struct perf_event *event = handle->event;
+
+			if (event)
+				perf_event_disable_inatomic(event);
 			perf_output_wakeup(handle);
 			WRITE_ONCE(rb->aux_nest, 0);
 			goto err_put;
@@ -522,17 +539,25 @@ void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 	 */
 	if (size ||
 	    (handle->aux_flags & ~(u64)(PERF_AUX_FLAG_PMU_FORMAT_TYPE_MASK |
-					PERF_AUX_FLAG_OVERWRITE)))
-		perf_event_aux_event(handle->event, aux_head, size,
-				     handle->aux_flags);
+					PERF_AUX_FLAG_OVERWRITE))) {
+		struct perf_event *event = handle->event;
+
+		if (event)
+			perf_event_aux_event(event, aux_head, size,
+					     handle->aux_flags);
+	}
 
 	WRITE_ONCE(rb->user_page->aux_head, rb->aux_head);
 	if (rb_need_aux_wakeup(rb))
 		wakeup = true;
 
 	if (wakeup) {
-		if (handle->aux_flags & PERF_AUX_FLAG_TRUNCATED)
-			perf_event_disable_inatomic(handle->event);
+		if (handle->aux_flags & PERF_AUX_FLAG_TRUNCATED) {
+			struct perf_event *event = handle->event;
+
+			if (event)
+				perf_event_disable_inatomic(event);
+		}
 		perf_output_wakeup(handle);
 	}
 
@@ -590,7 +615,7 @@ long perf_output_copy_aux(struct perf_output_handle *aux_handle,
 {
 	struct perf_buffer *rb = aux_handle->rb;
 	unsigned long tocopy, remainder, len = 0;
-	void *addr;
+	void *__single addr;
 
 	from &= (rb->aux_nr_pages << PAGE_SHIFT) - 1;
 	to &= (rb->aux_nr_pages << PAGE_SHIFT) - 1;
@@ -599,11 +624,18 @@ long perf_output_copy_aux(struct perf_output_handle *aux_handle,
 		tocopy = PAGE_SIZE - offset_in_page(from);
 		if (to > from)
 			tocopy = min(tocopy, to - from);
-		if (!tocopy)
+		if (!tocopy || !rb->aux_pages)
 			break;
 
 		addr = rb->aux_pages[from >> PAGE_SHIFT];
+#ifdef __SAFE_C__
+		__unsafe {
+			addr = __unsafe_forge_single(void *,
+				(unsigned long)addr + offset_in_page(from));
+		}
+#else
 		addr += offset_in_page(from);
+#endif
 
 		remainder = perf_output_copy(handle, addr, tocopy);
 		if (remainder)
@@ -619,7 +651,14 @@ long perf_output_copy_aux(struct perf_output_handle *aux_handle,
 
 #define PERF_AUX_GFP	(GFP_KERNEL | __GFP_ZERO | __GFP_NOWARN | __GFP_NORETRY)
 
-static struct page *rb_alloc_aux_page(int node, int order)
+static inline unsigned long rb_page_order(struct page *page)
+{
+	__unsafe {
+		return page_private(page);
+	}
+}
+
+static struct page *__safec_nullable rb_alloc_aux_page(int node, int order)
 {
 	struct page *page;
 
@@ -646,7 +685,11 @@ static struct page *rb_alloc_aux_page(int node, int order)
 
 static void rb_free_aux_page(struct perf_buffer *rb, int idx)
 {
-	struct page *page = virt_to_page(rb->aux_pages[idx]);
+	struct page *page;
+
+	if (!rb->aux_pages)
+		return;
+	page = virt_to_page(rb->aux_pages[idx]);
 
 	set_page_private(page, 0);
 	__free_page(page);
@@ -665,17 +708,24 @@ static void __rb_free_aux(struct perf_buffer *rb)
 	WARN_ON_ONCE(in_atomic());
 
 	if (rb->aux_priv) {
-		rb->free_aux(rb->aux_priv);
+		if (rb->free_aux)
+			rb->free_aux(rb->aux_priv);
 		rb->free_aux = NULL;
 		rb->aux_priv = NULL;
 	}
 
 	if (rb->aux_nr_pages) {
+		void *aux_pages;
+
 		for (pg = 0; pg < rb->aux_nr_pages; pg++)
 			rb_free_aux_page(rb, pg);
 
-		kfree(rb->aux_pages);
+		__unsafe {
+			aux_pages = rb->aux_pages;
+		}
+		rb->aux_pages = NULL;
 		rb->aux_nr_pages = 0;
+		kfree(aux_pages);
 	}
 }
 
@@ -716,31 +766,62 @@ int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
 		watermark = 0;
 	}
 
+	perf_page_ptr_t *
+	__bidi_indexable
+	aux_pages;
+	int filled = 0;
+
 	/*
 	 * kcalloc_node() is unable to allocate buffer if the size is larger
 	 * than: PAGE_SIZE << MAX_PAGE_ORDER; directly bail out in this case.
 	 */
 	if (get_order((unsigned long)nr_pages * sizeof(void *)) > MAX_PAGE_ORDER)
 		return -ENOMEM;
-	rb->aux_pages = kcalloc_node(nr_pages, sizeof(void *), GFP_KERNEL,
-				     node);
-	if (!rb->aux_pages)
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__single __safec_nullable raw = kcalloc_node(nr_pages,
+							  sizeof(void *),
+							  GFP_KERNEL, node);
+		aux_pages = __unsafe_forge_bidi_indexable(perf_page_ptr_t *,
+				raw, raw ? (size_t)nr_pages * sizeof(void *) : 0);
+	}
+#else
+	aux_pages = kcalloc_node(nr_pages, sizeof(void *), GFP_KERNEL, node);
+#endif
+	if (!aux_pages)
 		return -ENOMEM;
 
 	rb->free_aux = event->pmu->free_aux;
-	for (rb->aux_nr_pages = 0; rb->aux_nr_pages < nr_pages;) {
-		struct page *page;
-		int last, order;
+	while (filled < nr_pages) {
+		struct page *__safec_nullable page;
+		int idx, count, order;
 
-		order = min(max_order, ilog2(nr_pages - rb->aux_nr_pages));
+		order = min(max_order, ilog2(nr_pages - filled));
 		page = rb_alloc_aux_page(node, order);
-		if (!page)
+		if (!page) {
+			rb->aux_pages = aux_pages;
+			rb->aux_nr_pages = filled;
 			goto out;
+		}
 
-		for (last = rb->aux_nr_pages + (1 << page_private(page));
-		     last > rb->aux_nr_pages; rb->aux_nr_pages++)
-			rb->aux_pages[rb->aux_nr_pages] = page_address(page++);
+		count = 1 << rb_page_order(page);
+		for (idx = 0; idx < count; idx++) {
+#ifdef __SAFE_C__
+			struct page *__single subpage;
+
+			__unsafe {
+				subpage = __unsafe_forge_single(struct page *,
+					(unsigned long)page +
+					idx * sizeof(struct page));
+			}
+			aux_pages[filled++] = page_address(subpage);
+#else
+			aux_pages[filled++] = page_address(page + idx);
+#endif
+		}
 	}
+	rb->aux_pages = aux_pages;
+	rb->aux_nr_pages = filled;
 
 	/*
 	 * In overwrite mode, PMUs that don't support SG may not handle more
@@ -752,9 +833,12 @@ int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
 	    overwrite) {
 		struct page *page = virt_to_page(rb->aux_pages[0]);
 
-		if (page_private(page) != max_order)
+		if (rb_page_order(page) != max_order)
 			goto out;
 	}
+
+	if (!event->pmu->setup_aux)
+		goto out;
 
 	rb->aux_priv = event->pmu->setup_aux(event, rb->aux_pages, nr_pages,
 					     overwrite);
@@ -795,7 +879,7 @@ void rb_free_aux(struct perf_buffer *rb)
  * Back perf_mmap() with regular GFP_KERNEL-0 pages.
  */
 
-static struct page *
+static struct page *__safec_nullable
 __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 {
 	if (pgoff > rb->nr_pages)
@@ -807,7 +891,7 @@ __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 	return virt_to_page(rb->data_pages[pgoff - 1]);
 }
 
-static void *perf_mmap_alloc_page(int cpu)
+static void *__safec_nullable perf_mmap_alloc_page(int cpu)
 {
 	struct page *page;
 	int node;
@@ -827,10 +911,12 @@ static void perf_mmap_free_page(void *addr)
 	__free_page(page);
 }
 
-struct perf_buffer *rb_alloc(int nr_pages, long watermark, int cpu, int flags)
+struct perf_buffer *__safec_nullable
+rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 {
 	struct perf_buffer *rb;
 	unsigned long size;
+	void *__single __safec_nullable page_addr;
 	int i, node;
 
 	size = sizeof(struct perf_buffer);
@@ -844,17 +930,20 @@ struct perf_buffer *rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 	if (!rb)
 		goto fail;
 
-	rb->user_page = perf_mmap_alloc_page(cpu);
-	if (!rb->user_page)
+	page_addr = perf_mmap_alloc_page(cpu);
+	if (!page_addr)
 		goto fail_user_page;
-
-	for (i = 0; i < nr_pages; i++) {
-		rb->data_pages[i] = perf_mmap_alloc_page(cpu);
-		if (!rb->data_pages[i])
-			goto fail_data_pages;
+	__unsafe {
+		rb->user_page = page_addr;
 	}
 
 	rb->nr_pages = nr_pages;
+	for (i = 0; i < nr_pages; i++) {
+		page_addr = perf_mmap_alloc_page(cpu);
+		if (!page_addr)
+			goto fail_data_pages;
+		rb->data_pages[i] = page_addr;
+	}
 
 	ring_buffer_init(rb, watermark, flags);
 
@@ -884,7 +973,7 @@ void rb_free(struct perf_buffer *rb)
 }
 
 #else
-static struct page *
+static struct page *__safec_nullable
 __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 {
 	/* The '>' counts in the user page. */
@@ -909,7 +998,8 @@ void rb_free(struct perf_buffer *rb)
 	schedule_work(&rb->work);
 }
 
-struct perf_buffer *rb_alloc(int nr_pages, long watermark, int cpu, int flags)
+struct perf_buffer *__safec_nullable
+rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 {
 	struct perf_buffer *rb;
 	unsigned long size;
@@ -931,9 +1021,9 @@ struct perf_buffer *rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 		goto fail_all_buf;
 
 	rb->user_page = all_buf;
-	rb->data_pages[0] = all_buf + PAGE_SIZE;
 	if (nr_pages) {
 		rb->nr_pages = 1;
+		rb->data_pages[0] = all_buf + PAGE_SIZE;
 		rb->page_order = ilog2(nr_pages);
 	}
 
@@ -950,7 +1040,7 @@ fail:
 
 #endif
 
-struct page *
+struct page *__safec_nullable
 perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 {
 	if (rb->aux_nr_pages) {
@@ -961,6 +1051,8 @@ perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 		/* AUX space */
 		if (pgoff >= rb->aux_pgoff) {
 			int aux_pgoff = array_index_nospec(pgoff - rb->aux_pgoff, rb->aux_nr_pages);
+			if (!rb->aux_pages)
+				return NULL;
 			return virt_to_page(rb->aux_pages[aux_pgoff]);
 		}
 	}

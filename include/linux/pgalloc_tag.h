@@ -34,7 +34,7 @@ union pgtag_ref_handle {
 
 extern struct alloc_tag_module_section module_tags;
 
-static inline struct alloc_tag *module_idx_to_tag(pgalloc_tag_idx idx)
+static inline struct alloc_tag *__safec_nullable module_idx_to_tag(pgalloc_tag_idx idx)
 {
 	return &module_tags.first_tag[idx - kernel_tags.count];
 }
@@ -46,7 +46,7 @@ static inline pgalloc_tag_idx module_tag_to_idx(struct alloc_tag *tag)
 
 #else /* CONFIG_MODULES */
 
-static inline struct alloc_tag *module_idx_to_tag(pgalloc_tag_idx idx)
+static inline struct alloc_tag *__safec_nullable module_idx_to_tag(pgalloc_tag_idx idx)
 {
 	pr_warn("invalid page tag reference %lu\n", (unsigned long)idx);
 	return NULL;
@@ -173,9 +173,9 @@ static inline void clear_page_tag_ref(struct page *page)
 }
 
 /* Should be called only if mem_alloc_profiling_enabled() */
-static inline struct alloc_tag *__pgalloc_tag_get(struct page *page)
+static inline struct alloc_tag *__safec_nullable __pgalloc_tag_get(struct page *page)
 {
-	struct alloc_tag *tag = NULL;
+	struct alloc_tag *__safec_nullable tag = NULL;
 	union pgtag_ref_handle handle;
 	union codetag_ref ref;
 
@@ -189,7 +189,7 @@ static inline struct alloc_tag *__pgalloc_tag_get(struct page *page)
 	return tag;
 }
 
-static inline struct alloc_tag *pgalloc_tag_get(struct page *page)
+static inline struct alloc_tag *__safec_nullable pgalloc_tag_get(struct page *page)
 {
 	if (mem_alloc_profiling_enabled())
 		return __pgalloc_tag_get(page);
@@ -207,7 +207,7 @@ static inline void clear_page_tag_ref(struct page *page) {}
 static inline void alloc_tag_sec_init(void) {}
 static inline void pgalloc_tag_split(struct folio *folio, int old_order, int new_order) {}
 static inline void pgalloc_tag_swap(struct folio *new, struct folio *old) {}
-static inline struct alloc_tag *pgalloc_tag_get(struct page *page) { return NULL; }
+static inline struct alloc_tag *__safec_nullable pgalloc_tag_get(struct page *page) { return NULL; }
 
 #endif /* CONFIG_MEM_ALLOC_PROFILING */
 

@@ -327,9 +327,15 @@ pte_t *pte_offset_map_ro_nolock(struct mm_struct *mm, pmd_t *pmd,
 	pte_t *pte;
 
 	pte = __pte_offset_map(pmd, addr, &pmdval);
-	if (likely(pte))
+	if (likely(pte)) {
 		*ptlp = pte_lockptr(mm, &pmdval);
+		return pte;
+	}
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(pte_t *, 0); }
+#else
 	return pte;
+#endif
 }
 
 pte_t *pte_offset_map_rw_nolock(struct mm_struct *mm, pmd_t *pmd,
@@ -340,9 +346,15 @@ pte_t *pte_offset_map_rw_nolock(struct mm_struct *mm, pmd_t *pmd,
 
 	VM_WARN_ON_ONCE(!pmdvalp);
 	pte = __pte_offset_map(pmd, addr, pmdvalp);
-	if (likely(pte))
+	if (likely(pte)) {
 		*ptlp = pte_lockptr(mm, pmdvalp);
+		return pte;
+	}
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(pte_t *, 0); }
+#else
 	return pte;
+#endif
 }
 
 /*
@@ -417,8 +429,13 @@ pte_t *pte_offset_map_lock(struct mm_struct *mm, pmd_t *pmd,
 	pte_t *pte;
 again:
 	pte = __pte_offset_map(pmd, addr, &pmdval);
-	if (unlikely(!pte))
+	if (unlikely(!pte)) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(pte_t *, 0); }
+#else
 		return pte;
+#endif
+	}
 	ptl = pte_lockptr(mm, &pmdval);
 	spin_lock(ptl);
 	if (likely(pmd_same(pmdval, pmdp_get_lockless(pmd)))) {

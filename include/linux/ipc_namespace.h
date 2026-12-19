@@ -156,11 +156,15 @@ static inline struct ipc_namespace *get_ipc_ns_not_zero(struct ipc_namespace *ns
 
 extern void put_ipc_ns(struct ipc_namespace *ns);
 #else
+#if defined(CONFIG_POSIX_MQUEUE) || defined(CONFIG_SYSVIPC)
 static inline struct ipc_namespace *copy_ipcs(u64 flags,
 	struct user_namespace *user_ns, struct ipc_namespace *ns)
 {
-	if (flags & CLONE_NEWIPC)
-		return ERR_PTR(-EINVAL);
+	if (flags & CLONE_NEWIPC) {
+		__unsafe {
+			return __unsafe_forge_single(struct ipc_namespace *, ERR_PTR(-EINVAL));
+		}
+	}
 
 	return ns;
 }
@@ -178,6 +182,36 @@ static inline struct ipc_namespace *get_ipc_ns_not_zero(struct ipc_namespace *ns
 static inline void put_ipc_ns(struct ipc_namespace *ns)
 {
 }
+#else
+static inline struct ipc_namespace *__safec_nullable copy_ipcs(u64 flags,
+	struct user_namespace *user_ns, struct ipc_namespace *__safec_nullable ns)
+{
+	if (flags & CLONE_NEWIPC) {
+		__unsafe {
+			return __unsafe_forge_single(struct ipc_namespace *__safec_nullable,
+						     ERR_PTR(-EINVAL));
+		}
+	}
+
+	return ns;
+}
+
+static inline struct ipc_namespace *__safec_nullable
+get_ipc_ns(struct ipc_namespace *__safec_nullable ns)
+{
+	return ns;
+}
+
+static inline struct ipc_namespace *__safec_nullable
+get_ipc_ns_not_zero(struct ipc_namespace *__safec_nullable ns)
+{
+	return ns;
+}
+
+static inline void put_ipc_ns(struct ipc_namespace *__safec_nullable ns)
+{
+}
+#endif
 #endif
 
 #ifdef CONFIG_POSIX_MQUEUE_SYSCTL

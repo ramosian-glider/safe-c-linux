@@ -106,27 +106,47 @@ typedef uintptr_t uptrval;
  **************************************/
 static FORCE_INLINE U16 LZ4_read16(const void *ptr)
 {
+#ifdef __SAFE_C__
+	return __get_unaligned_t(U16, ptr);
+#else
 	return get_unaligned((const U16 *)ptr);
+#endif
 }
 
 static FORCE_INLINE U32 LZ4_read32(const void *ptr)
 {
+#ifdef __SAFE_C__
+	return __get_unaligned_t(U32, ptr);
+#else
 	return get_unaligned((const U32 *)ptr);
+#endif
 }
 
 static FORCE_INLINE size_t LZ4_read_ARCH(const void *ptr)
 {
+#ifdef __SAFE_C__
+	return __get_unaligned_t(size_t, ptr);
+#else
 	return get_unaligned((const size_t *)ptr);
+#endif
 }
 
 static FORCE_INLINE void LZ4_write16(void *memPtr, U16 value)
 {
+#ifdef __SAFE_C__
+	__put_unaligned_t(U16, value, memPtr);
+#else
 	put_unaligned(value, (U16 *)memPtr);
+#endif
 }
 
 static FORCE_INLINE void LZ4_write32(void *memPtr, U32 value)
 {
+#ifdef __SAFE_C__
+	__put_unaligned_t(U32, value, memPtr);
+#else
 	put_unaligned(value, (U32 *)memPtr);
+#endif
 }
 
 static FORCE_INLINE U16 LZ4_readLE16(const void *memPtr)
@@ -152,6 +172,21 @@ static FORCE_INLINE void LZ4_writeLE16(void *memPtr, U16 value)
 
 static FORCE_INLINE void LZ4_copy8(void *dst, const void *src)
 {
+#ifdef __SAFE_C__
+#if LZ4_ARCH64
+	__put_unaligned_t(U64, __get_unaligned_t(U64, src), dst);
+#else
+	__unsafe {
+		const U32 *__counted_by(2) s32 =
+			__unsafe_forge_bidi_indexable(const U32 *, src, 8);
+		U32 *__counted_by(2) d32 =
+			__unsafe_forge_bidi_indexable(U32 *, dst, 8);
+
+		put_unaligned(get_unaligned(s32), d32);
+		put_unaligned(get_unaligned(s32 + 1), d32 + 1);
+	}
+#endif
+#else
 #if LZ4_ARCH64
 	U64 a = get_unaligned((const U64 *)src);
 
@@ -163,6 +198,7 @@ static FORCE_INLINE void LZ4_copy8(void *dst, const void *src)
 	put_unaligned(a, (U32 *)dst);
 	put_unaligned(b, (U32 *)dst + 1);
 #endif
+#endif
 }
 
 /*
@@ -172,15 +208,18 @@ static FORCE_INLINE void LZ4_copy8(void *dst, const void *src)
 static FORCE_INLINE void LZ4_wildCopy(void *dstPtr,
 	const void *srcPtr, void *dstEnd)
 {
-	BYTE *d = (BYTE *)dstPtr;
-	const BYTE *s = (const BYTE *)srcPtr;
-	BYTE *const e = (BYTE *)dstEnd;
+	__unsafe {
+		BYTE *__unsafe_indexable d = (BYTE *__unsafe_indexable)dstPtr;
+		const BYTE *__unsafe_indexable s = (const BYTE *__unsafe_indexable)srcPtr;
+		BYTE *__unsafe_indexable const e = (BYTE *__unsafe_indexable)dstEnd;
 
-	do {
-		LZ4_copy8(d, s);
-		d += 8;
-		s += 8;
-	} while (d < e);
+		do {
+			LZ4_copy8(__unsafe_forge_single(void *, d),
+				  __unsafe_forge_single(const void *, s));
+			d += 8;
+			s += 8;
+		} while (d < e);
+	}
 }
 
 static FORCE_INLINE unsigned int LZ4_NbCommonBytes(register size_t val)
@@ -197,6 +236,51 @@ static FORCE_INLINE unsigned int LZ4_count(
 	const BYTE *pMatch,
 	const BYTE *pInLimit)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		const BYTE *__unsafe_indexable in = (const BYTE *__unsafe_indexable)pIn;
+		const BYTE *__unsafe_indexable match = (const BYTE *__unsafe_indexable)pMatch;
+		const BYTE *__unsafe_indexable const inLimit = (const BYTE *__unsafe_indexable)pInLimit;
+		const BYTE *__unsafe_indexable const pStart = in;
+
+		while (likely(in < inLimit - (STEPSIZE - 1))) {
+			size_t const diff =
+				LZ4_read_ARCH(__unsafe_forge_single(const void *, match)) ^
+				LZ4_read_ARCH(__unsafe_forge_single(const void *, in));
+
+			if (!diff) {
+				in += STEPSIZE;
+				match += STEPSIZE;
+				continue;
+			}
+
+			in += LZ4_NbCommonBytes(diff);
+
+			return (unsigned int)(in - pStart);
+		}
+
+#if LZ4_ARCH64
+		if ((in < (inLimit - 3))
+			&& (LZ4_read32(__unsafe_forge_single(const void *, match)) ==
+			    LZ4_read32(__unsafe_forge_single(const void *, in)))) {
+			in += 4;
+			match += 4;
+		}
+#endif
+
+		if ((in < (inLimit - 1))
+			&& (LZ4_read16(__unsafe_forge_single(const void *, match)) ==
+			    LZ4_read16(__unsafe_forge_single(const void *, in)))) {
+			in += 2;
+			match += 2;
+		}
+
+		if ((in < inLimit) && (*match == *in))
+			in++;
+
+		return (unsigned int)(in - pStart);
+	}
+#else
 	const BYTE *const pStart = pIn;
 
 	while (likely(pIn < pInLimit - (STEPSIZE - 1))) {
@@ -231,6 +315,7 @@ static FORCE_INLINE unsigned int LZ4_count(
 		pIn++;
 
 	return (unsigned int)(pIn - pStart);
+#endif
 }
 
 typedef enum { noLimit = 0, limitedOutput = 1 } limitedOutput_directive;

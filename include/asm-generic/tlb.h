@@ -200,7 +200,15 @@ struct mmu_table_batch {
 #ifndef CONFIG_HAVE_ARCH_TLB_REMOVE_TABLE
 static inline void __tlb_remove_table(void *table)
 {
+#ifdef __SAFE_C__
+	struct ptdesc *ptdesc;
+
+	__unsafe {
+		ptdesc = __unsafe_forge_single(struct ptdesc *, table);
+	}
+#else
 	struct ptdesc *ptdesc = (struct ptdesc *)table;
+#endif
 
 	pagetable_dtor_free(ptdesc);
 }
@@ -228,7 +236,7 @@ void tlb_remove_table_sync_rcu(void);
 #define MMU_GATHER_BUNDLE	8
 
 struct mmu_gather_batch {
-	struct mmu_gather_batch	*next;
+	struct mmu_gather_batch	*__safec_nullable next;
 	unsigned int		nr;
 	unsigned int		max;
 	struct encoded_page	*encoded_pages[];
@@ -271,7 +279,7 @@ static inline void tlb_flush_rmaps(struct mmu_gather *tlb, struct vm_area_struct
 struct mmu_gather {
 	struct mm_struct	*mm;
 
-	struct mmu_table_batch	*batch;
+	struct mmu_table_batch	*__safec_nullable batch;
 
 	unsigned long		start;
 	unsigned long		end;
@@ -467,7 +475,14 @@ static inline void tlb_remove_page(struct mmu_gather *tlb, struct page *page)
 
 static inline void tlb_remove_ptdesc(struct mmu_gather *tlb, struct ptdesc *pt)
 {
+#ifdef __SAFE_C__
+	void *__single table;
+
+	__unsafe { table = pt; }
+	tlb_remove_table(tlb, table);
+#else
 	tlb_remove_table(tlb, pt);
+#endif
 }
 
 static inline void tlb_change_page_size(struct mmu_gather *tlb,
@@ -615,6 +630,22 @@ static inline void __tlb_remove_tlb_entry(struct mmu_gather *tlb, pte_t *ptep, u
 static inline void tlb_remove_tlb_entries(struct mmu_gather *tlb,
 		pte_t *ptep, unsigned int nr, unsigned long address)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+
+	tlb_flush_pte_range(tlb, address, PAGE_SIZE * nr);
+	__unsafe {
+		__ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep,
+			(nr ? (size_t)nr : 1) * sizeof(pte_t));
+	}
+	for (;;) {
+		__tlb_remove_tlb_entry(tlb, __ptep, address);
+		if (--nr == 0)
+			break;
+		__ptep++;
+		address += PAGE_SIZE;
+	}
+#else
 	tlb_flush_pte_range(tlb, address, PAGE_SIZE * nr);
 	for (;;) {
 		__tlb_remove_tlb_entry(tlb, ptep, address);
@@ -623,6 +654,7 @@ static inline void tlb_remove_tlb_entries(struct mmu_gather *tlb,
 		ptep++;
 		address += PAGE_SIZE;
 	}
+#endif
 }
 
 #define tlb_remove_huge_tlb_entry(h, tlb, ptep, address)	\

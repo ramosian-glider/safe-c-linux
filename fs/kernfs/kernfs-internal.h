@@ -40,7 +40,7 @@ struct kernfs_root {
 	spinlock_t		kernfs_idr_lock;	/* root->ino_idr */
 	u32			last_id_lowbits;
 	u32			id_highbits;
-	struct kernfs_syscall_ops *syscall_ops;
+	struct kernfs_syscall_ops *__safec_nullable syscall_ops;
 
 	/* list of kernfs_super_info of this root, protected by kernfs_rwsem */
 	struct list_head	supers;
@@ -77,7 +77,9 @@ static inline struct kernfs_root *kernfs_root(const struct kernfs_node *kn)
 	knp = rcu_dereference(kn->__parent);
 	if (knp)
 		kn = knp;
-	return kn->dir.root;
+	__unsafe {
+		return kn->dir.root;
+	}
 }
 
 /*
@@ -98,12 +100,19 @@ struct kernfs_super_info {
 	 * instance.  If multiple tags become necessary, make the following
 	 * an array and compare kernfs_node tag against every entry.
 	 */
-	const struct ns_common	*ns;
+	const struct ns_common	*__safec_nullable ns;
 
 	/* anchored at kernfs_root->supers, protected by kernfs_rwsem */
 	struct list_head	node;
 };
+#ifdef __SAFE_C__
+__unsafe static inline struct kernfs_super_info *kernfs_info(const struct super_block *sb)
+{
+	return __unsafe_forge_single(struct kernfs_super_info *, sb->s_fs_info);
+}
+#else
 #define kernfs_info(SB) ((struct kernfs_super_info *)(SB->s_fs_info))
+#endif
 
 static inline bool kernfs_root_is_locked(const struct kernfs_node *kn)
 {
@@ -144,38 +153,47 @@ static inline struct kernfs_node *kernfs_parent(const struct kernfs_node *kn)
 				     !atomic_read(&kn->count));
 }
 
-static inline struct kernfs_node *kernfs_dentry_node(struct dentry *dentry)
+static inline struct kernfs_node *__safec_nullable kernfs_dentry_node(struct dentry *dentry)
 {
 	if (d_really_is_negative(dentry))
 		return NULL;
-	return d_inode(dentry)->i_private;
+	__unsafe {
+		return __unsafe_forge_single(struct kernfs_node *__safec_nullable,
+					     d_inode(dentry)->i_private);
+	}
 }
 
 static inline void kernfs_set_rev(struct kernfs_node *parent,
 				  struct dentry *dentry)
 {
-	WRITE_ONCE(dentry->d_time, READ_ONCE(parent->dir.rev));
+	__unsafe {
+		WRITE_ONCE(dentry->d_time, READ_ONCE(parent->dir.rev));
+	}
 }
 
 static inline void kernfs_inc_rev(struct kernfs_node *parent)
 {
-	lockdep_assert_held_write(&parent->dir.root->kernfs_rwsem);
-	WRITE_ONCE(parent->dir.rev, parent->dir.rev + 1);
+	__unsafe {
+		lockdep_assert_held_write(&parent->dir.root->kernfs_rwsem);
+		WRITE_ONCE(parent->dir.rev, parent->dir.rev + 1);
+	}
 }
 
 static inline bool kernfs_dir_changed(struct kernfs_node *parent,
 				      struct dentry *dentry)
 {
-	return READ_ONCE(parent->dir.rev) != READ_ONCE(dentry->d_time);
+	__unsafe {
+		return READ_ONCE(parent->dir.rev) != READ_ONCE(dentry->d_time);
+	}
 }
 
 extern const struct super_operations kernfs_sops;
-extern struct kmem_cache *kernfs_node_cache, *kernfs_iattrs_cache;
+extern struct kmem_cache *__safec_nullable kernfs_node_cache, *__safec_nullable kernfs_iattrs_cache;
 
 /*
  * inode.c
  */
-extern const struct xattr_handler * const kernfs_xattr_handlers[];
+extern const struct xattr_handler * const kernfs_xattr_handlers[4];
 void kernfs_evict_inode(struct inode *inode);
 int kernfs_iop_permission(const struct mnt_idmap *idmap,
 			  struct inode *inode, int mask);
@@ -197,7 +215,7 @@ extern const struct inode_operations kernfs_dir_iops;
 struct kernfs_node *kernfs_get_active(struct kernfs_node *kn);
 void kernfs_put_active(struct kernfs_node *kn);
 int kernfs_add_one(struct kernfs_node *kn);
-struct kernfs_node *kernfs_new_node(struct kernfs_node *parent,
+struct kernfs_node *__safec_nullable kernfs_new_node(struct kernfs_node *parent,
 				    const char *name, umode_t mode,
 				    kuid_t uid, kgid_t gid,
 				    unsigned flags);
@@ -218,14 +236,16 @@ extern const struct inode_operations kernfs_symlink_iops;
 /*
  * kernfs locks
  */
-extern struct kernfs_global_locks *kernfs_locks;
+extern struct kernfs_global_locks *__safec_nullable kernfs_locks;
 
 /* Hashed mutex helpers - protect per-node data structures */
 static inline struct mutex *kernfs_node_lock_ptr(struct kernfs_node *kn)
 {
 	int idx = hash_ptr(kn, NR_KERNFS_LOCK_BITS);
 
-	return &kernfs_locks->node_mutex[idx];
+	__unsafe {
+		return &kernfs_locks->node_mutex[idx];
+	}
 }
 
 static inline struct mutex *kernfs_node_lock(struct kernfs_node *kn)

@@ -21,6 +21,18 @@ bool __init cmdline_has_extra_options(void);
  */
 #endif
 
+#ifndef __safec_nullable
+#ifdef __SAFE_C__
+#define __safec_nullable _Nullable
+#define __safec_counted_by(x) __counted_by(x)
+#define __safec_sized_by(x) __sized_by(x)
+#else
+#define __safec_nullable
+#define __safec_counted_by(x)
+#define __safec_sized_by(x)
+#endif
+#endif
+
 #define BOOTCONFIG_MAGIC	"#BOOTCONFIG\n"
 #define BOOTCONFIG_MAGIC_LEN	12
 #define BOOTCONFIG_ALIGN_SHIFT	2
@@ -40,13 +52,21 @@ bool __init cmdline_has_extra_options(void);
  * The checksum will be used with the BOOTCONFIG_MAGIC and the size for
  * embedding the bootconfig in the initrd image.
  */
-static inline __init uint32_t xbc_calc_checksum(const void *data, uint32_t size)
+static inline __init uint32_t xbc_calc_checksum(const void *__safec_sized_by(size) data, uint32_t size)
 {
-	const unsigned char *p = data;
-	uint32_t ret = 0;
+	const unsigned char *p;
+	uint32_t ret = 0, i;
 
-	while (size--)
-		ret += *p++;
+#ifdef __SAFE_C__
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(const unsigned char *,
+						  data, size);
+	}
+#else
+	p = data;
+#endif
+	for (i = 0; i < size; i++)
+		ret += p[i];
 
 	return ret;
 }
@@ -75,17 +95,18 @@ struct xbc_node {
  * keeping the terminal null byte of the bootconfig data, and return the
  * unpadded bootconfig size.
  */
-static inline __init uint32_t xbc_exclude_padding(const char *data, uint32_t size)
+static inline __init uint32_t xbc_exclude_padding(const char *__safec_counted_by(size) data, uint32_t size)
 {
+	uint32_t unpadded = size;
 	int i;
 
 	for (i = 0; i < BOOTCONFIG_ALIGN - 1; i++) {
-		if (size <= 1 || data[size - 1] != '\0' || data[size - 2] != '\0')
+		if (unpadded <= 1 || data[unpadded - 1] != '\0' || data[unpadded - 2] != '\0')
 			break;
-		size--;
+		unpadded--;
 	}
 
-	return size;
+	return unpadded;
 }
 
 #define XBC_NODE_MAX	8192
@@ -149,17 +170,17 @@ static inline __init bool xbc_node_is_leaf(struct xbc_node *node)
 }
 
 /* Tree-based key-value access APIs */
-struct xbc_node * __init xbc_node_find_subkey(struct xbc_node *parent,
+struct xbc_node * __init xbc_node_find_subkey(struct xbc_node *__safec_nullable parent,
 					     const char *key);
 
-const char * __init xbc_node_find_value(struct xbc_node *parent,
+const char * __init xbc_node_find_value(struct xbc_node *__safec_nullable parent,
 					const char *key,
-					struct xbc_node **vnode);
+					struct xbc_node **__safec_nullable vnode);
 
-struct xbc_node * __init xbc_node_find_next_leaf(struct xbc_node *root,
-						 struct xbc_node *leaf);
+struct xbc_node * __init xbc_node_find_next_leaf(struct xbc_node *__safec_nullable root,
+						 struct xbc_node *__safec_nullable node);
 
-const char * __init xbc_node_find_next_key_value(struct xbc_node *root,
+const char * __init xbc_node_find_next_key_value(struct xbc_node *__safec_nullable root,
 						 struct xbc_node **leaf);
 
 /**
@@ -173,7 +194,7 @@ const char * __init xbc_node_find_next_key_value(struct xbc_node *root,
  * key-only (non-value) entry.
  */
 static inline const char * __init
-xbc_find_value(const char *key, struct xbc_node **vnode)
+xbc_find_value(const char *key, struct xbc_node **__safec_nullable vnode)
 {
 	return xbc_node_find_value(NULL, key, vnode);
 }
@@ -290,16 +311,16 @@ static inline struct xbc_node * __init xbc_node_get_subkey(struct xbc_node *node
 	xbc_node_for_each_key_value(NULL, knode, value)
 
 /* Compose partial key */
-int __init xbc_node_compose_key_after(struct xbc_node *root,
+int __init xbc_node_compose_key_after(struct xbc_node *__safec_nullable root,
 			struct xbc_node *node, char *buf, size_t size);
 
 /* Render key/value pairs under @root as a flat cmdline string */
 typedef bool (*xbc_cmdline_filter_fn)(struct xbc_node *node, const char *key, void *data);
 
-int __init xbc_snprint_cmdline_filter(char *buf, size_t size, struct xbc_node *root,
-				      xbc_cmdline_filter_fn filter, void *data);
+int __init xbc_snprint_cmdline_filter(char *__safec_nullable buf, size_t size, struct xbc_node *root,
+				      xbc_cmdline_filter_fn __safec_nullable filter, void *__safec_nullable data);
 
-static inline int __init xbc_snprint_cmdline(char *buf, size_t size, struct xbc_node *root)
+static inline int __init xbc_snprint_cmdline(char *__safec_nullable buf, size_t size, struct xbc_node *root)
 {
 	return xbc_snprint_cmdline_filter(buf, size, root, NULL, NULL);
 }
@@ -331,9 +352,9 @@ void __init xbc_exit(void);
 
 /* XBC embedded bootconfig data in kernel */
 #ifdef CONFIG_BOOT_CONFIG_EMBED
-const char * __init xbc_get_embedded_bootconfig(size_t *size);
+const char *__safec_nullable __init xbc_get_embedded_bootconfig(size_t *size);
 #else
-static inline const char *xbc_get_embedded_bootconfig(size_t *size)
+static inline const char *__safec_nullable xbc_get_embedded_bootconfig(size_t *size)
 {
 	return NULL;
 }

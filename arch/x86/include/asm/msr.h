@@ -67,20 +67,24 @@ static __always_inline u64 __rdmsr(u32 msr)
 {
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
-	asm volatile("1: rdmsr\n"
-		     "2:\n"
-		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_RDMSR)
-		     : EAX_EDX_RET(val, low, high) : "c" (msr));
+	__unsafe {
+		asm volatile("1: rdmsr\n"
+			     "2:\n"
+			     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_RDMSR)
+			     : EAX_EDX_RET(val, low, high) : "c" (msr));
+	}
 
 	return EAX_EDX_VAL(val, low, high);
 }
 
 static __always_inline void __wrmsrq(u32 msr, u64 val)
 {
-	asm volatile("1: wrmsr\n"
-		     "2:\n"
-		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_WRMSR)
-		     : : "c" (msr), "a" ((u32)val), "d" ((u32)(val >> 32)) : "memory");
+	__unsafe {
+		asm volatile("1: wrmsr\n"
+			     "2:\n"
+			     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_WRMSR)
+			     : : "c" (msr), "a" ((u32)val), "d" ((u32)(val >> 32)) : "memory");
+	}
 }
 
 #define native_rdmsr(msr, val1, val2)			\
@@ -118,11 +122,22 @@ static inline int native_read_msr_safe(u32 msr, u64 *p)
 	int err;
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
+#ifdef __SAFE_C__
+	err = 0;
+	__unsafe {
+		asm volatile("1: rdmsr ; xor %[err],%[err]\n"
+			     "2:\n\t"
+			     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_RDMSR_SAFE, %[err])
+			     : [err] "=r" (err), EAX_EDX_RET(val, low, high)
+			     : "c" (msr));
+	}
+#else
 	asm volatile("1: rdmsr ; xor %[err],%[err]\n"
 		     "2:\n\t"
 		     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_RDMSR_SAFE, %[err])
 		     : [err] "=r" (err), EAX_EDX_RET(val, low, high)
 		     : "c" (msr));
+#endif
 	if (tracepoint_enabled(read_msr))
 		do_trace_read_msr(msr, EAX_EDX_VAL(val, low, high), err);
 
@@ -145,12 +160,24 @@ static inline int notrace native_write_msr_safe(u32 msr, u64 val)
 {
 	int err;
 
+#ifdef __SAFE_C__
+	err = 0;
+	__unsafe {
+		asm volatile("1: wrmsr ; xor %[err],%[err]\n"
+			     "2:\n\t"
+			     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_WRMSR_SAFE, %[err])
+			     : [err] "=a" (err)
+			     : "c" (msr), "0" ((u32)val), "d" ((u32)(val >> 32))
+			     : "memory");
+	}
+#else
 	asm volatile("1: wrmsr ; xor %[err],%[err]\n"
 		     "2:\n\t"
 		     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_WRMSR_SAFE, %[err])
 		     : [err] "=a" (err)
 		     : "c" (msr), "0" ((u32)val), "d" ((u32)(val >> 32))
 		     : "memory");
+#endif
 	if (tracepoint_enabled(write_msr))
 		do_trace_write_msr(msr, val, err);
 	return err;
@@ -163,7 +190,9 @@ static inline u64 native_read_pmc(int counter)
 {
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
-	asm volatile("rdpmc" : EAX_EDX_RET(val, low, high) : "c" (counter));
+	__unsafe {
+		asm volatile("rdpmc" : EAX_EDX_RET(val, low, high) : "c" (counter));
+	}
 	if (tracepoint_enabled(rdpmc))
 		do_trace_rdpmc(counter, EAX_EDX_VAL(val, low, high), 0);
 	return EAX_EDX_VAL(val, low, high);
@@ -237,9 +266,11 @@ static __always_inline void wrmsrns(u32 msr, u64 val)
 	 * WRMSR is 2 bytes.  WRMSRNS is 3 bytes.  Pad WRMSR with a redundant
 	 * DS prefix to avoid a trailing NOP.
 	 */
-	asm volatile("1: " ALTERNATIVE("ds wrmsr", ASM_WRMSRNS, X86_FEATURE_WRMSRNS)
-		     "2: " _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_WRMSR)
-		     : : "c" (msr), "a" ((u32)val), "d" ((u32)(val >> 32)));
+	__unsafe {
+		asm volatile("1: " ALTERNATIVE("ds wrmsr", ASM_WRMSRNS, X86_FEATURE_WRMSRNS)
+			     "2: " _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_WRMSR)
+			     : : "c" (msr), "a" ((u32)val), "d" ((u32)(val >> 32)));
+	}
 }
 
 /*
@@ -250,8 +281,8 @@ static inline int wrmsr_safe(u32 msr, u32 low, u32 high)
 	return wrmsrq_safe(msr, (u64)high << 32 | low);
 }
 
-struct msr __percpu *msrs_alloc(void);
-void msrs_free(struct msr __percpu *msrs);
+struct msr __percpu *__safec_nullable msrs_alloc(void);
+void msrs_free(struct msr __percpu *__safec_nullable msrs);
 int msr_set_bit(u32 msr, u8 bit);
 int msr_clear_bit(u32 msr, u8 bit);
 

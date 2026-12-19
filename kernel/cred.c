@@ -33,14 +33,64 @@ do {									\
 } while (0)
 #endif
 
-static struct kmem_cache *cred_jar;
+static struct kmem_cache *__safec_nullable cred_jar;
+
+static inline struct cred *cred_from_rcu(struct rcu_head *rcu)
+{
+	__unsafe {
+		return container_of(rcu, struct cred, rcu);
+	}
+}
+
+static inline void cred_free_slab(struct cred *cred)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		if (cred_jar)
+			kmem_cache_free(cred_jar, cred);
+	}
+#else
+	kmem_cache_free(cred_jar, cred);
+#endif
+}
+
+static inline struct cred *__safec_nullable cred_alloc_slab(gfp_t gfp, bool zero)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__single __safec_nullable p;
+
+		if (!cred_jar)
+			return NULL;
+		p = zero ? kmem_cache_zalloc(cred_jar, gfp) :
+			   kmem_cache_alloc(cred_jar, gfp);
+		return __unsafe_forge_single(struct cred *__safec_nullable, p);
+	}
+#else
+	if (!cred_jar)
+		return NULL;
+	return zero ? kmem_cache_zalloc(cred_jar, gfp) :
+		      kmem_cache_alloc(cred_jar, gfp);
+#endif
+}
+
+static inline struct cred *cred_unconst(const struct cred *c)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct cred *, (void *)c);
+	}
+#else
+	return (struct cred *)c;
+#endif
+}
 
 /*
  * The RCU callback to actually dispose of a set of credentials
  */
 static void put_cred_rcu(struct rcu_head *rcu)
 {
-	struct cred *cred = container_of(rcu, struct cred, rcu);
+	struct cred *cred = cred_from_rcu(rcu);
 
 	kdebug("put_cred_rcu(%p)", cred);
 
@@ -59,7 +109,14 @@ static void put_cred_rcu(struct rcu_head *rcu)
 	if (cred->ucounts)
 		put_ucounts(cred->ucounts);
 	put_user_ns(cred->user_ns);
-	kmem_cache_free(cred_jar, cred);
+	cred_free_slab(cred);
+}
+
+static inline void cred_call_rcu_free(struct cred *cred)
+{
+	__unsafe {
+		call_rcu(&cred->rcu, put_cred_rcu);
+	}
 }
 
 /**
@@ -77,10 +134,13 @@ void __put_cred(struct cred *cred)
 	BUG_ON(cred == current->cred);
 	BUG_ON(cred == current->real_cred);
 
-	if (cred->non_rcu)
-		put_cred_rcu(&cred->rcu);
-	else
-		call_rcu(&cred->rcu, put_cred_rcu);
+	if (cred->non_rcu) {
+		__unsafe {
+			put_cred_rcu(&cred->rcu);
+		}
+	} else {
+		cred_call_rcu_free(cred);
+	}
 }
 EXPORT_SYMBOL(__put_cred);
 
@@ -94,11 +154,11 @@ void exit_creds(struct task_struct *tsk)
 	kdebug("exit_creds(%u,%p,%p,{%ld})", tsk->pid, tsk->real_cred, tsk->cred,
 	       atomic_long_read(&tsk->cred->usage));
 
-	real_cred = (struct cred *) tsk->real_cred;
-	tsk->real_cred = NULL;
+	real_cred = cred_unconst(tsk->real_cred);
+	__unsafe { tsk->real_cred = NULL; }
 
-	cred = (struct cred *) tsk->cred;
-	tsk->cred = NULL;
+	cred = cred_unconst(tsk->cred);
+	__unsafe { tsk->cred = NULL; }
 
 	if (real_cred == cred) {
 		put_cred_many(cred, 2);
@@ -143,11 +203,11 @@ EXPORT_SYMBOL(get_task_cred);
  * Allocate blank credentials, such that the credentials can be filled in at a
  * later date without risk of ENOMEM.
  */
-struct cred *cred_alloc_blank(void)
+struct cred *__safec_nullable cred_alloc_blank(void)
 {
-	struct cred *new;
+	struct cred *__single __safec_nullable new;
 
-	new = kmem_cache_zalloc(cred_jar, GFP_KERNEL);
+	new = cred_alloc_slab(GFP_KERNEL, true);
 	if (!new)
 		return NULL;
 
@@ -176,13 +236,13 @@ error:
  *
  * Call commit_creds() or abort_creds() to clean up.
  */
-struct cred *prepare_creds(void)
+struct cred *__safec_nullable prepare_creds(void)
 {
 	struct task_struct *task = current;
 	const struct cred *old;
-	struct cred *new;
+	struct cred *__single __safec_nullable new;
 
-	new = kmem_cache_alloc(cred_jar, GFP_KERNEL);
+	new = cred_alloc_slab(GFP_KERNEL, false);
 	if (!new)
 		return NULL;
 
@@ -208,7 +268,14 @@ struct cred *prepare_creds(void)
 	new->security = NULL;
 #endif
 
+#ifdef __SAFE_C__
+	__unsafe {
+		new->ucounts = __unsafe_forge_single(struct ucounts *,
+			(unsigned long)get_ucounts(new->ucounts));
+	}
+#else
 	new->ucounts = get_ucounts(new->ucounts);
+#endif
 	if (!new->ucounts)
 		goto error;
 
@@ -232,8 +299,13 @@ struct cred *prepare_exec_creds(void)
 	struct cred *new;
 
 	new = prepare_creds();
-	if (!new)
+	if (!new) {
+#ifdef __SAFE_C__
+		__unsafe { return NULL; }
+#else
 		return new;
+#endif
+	}
 
 #ifdef CONFIG_KEYS
 	/* newly exec'd tasks don't get a thread keyring */
@@ -557,15 +629,15 @@ void __init cred_init(void)
  *
  * Returns the new credentials or NULL if out of memory.
  */
-struct cred *prepare_kernel_cred(struct task_struct *daemon)
+struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *daemon)
 {
 	const struct cred *old;
-	struct cred *new;
+	struct cred *__single __safec_nullable new;
 
 	if (WARN_ON_ONCE(!daemon))
 		return NULL;
 
-	new = kmem_cache_alloc(cred_jar, GFP_KERNEL);
+	new = cred_alloc_slab(GFP_KERNEL, false);
 	if (!new)
 		return NULL;
 
@@ -573,7 +645,9 @@ struct cred *prepare_kernel_cred(struct task_struct *daemon)
 
 	old = get_task_cred(daemon);
 
-	*new = *old;
+	__unsafe {
+		*new = *old;
+	}
 	new->non_rcu = 0;
 	atomic_long_set(&new->usage, 1);
 	get_uid(new->user);
@@ -591,7 +665,14 @@ struct cred *prepare_kernel_cred(struct task_struct *daemon)
 #ifdef CONFIG_SECURITY
 	new->security = NULL;
 #endif
+#ifdef __SAFE_C__
+	__unsafe {
+		new->ucounts = __unsafe_forge_single(struct ucounts *,
+			(unsigned long)get_ucounts(new->ucounts));
+	}
+#else
 	new->ucounts = get_ucounts(new->ucounts);
+#endif
 	if (!new->ucounts)
 		goto error;
 

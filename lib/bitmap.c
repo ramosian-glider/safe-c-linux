@@ -11,6 +11,31 @@
 #include <linux/export.h>
 #include <linux/slab.h>
 
+#ifdef __SAFE_C__
+static __always_inline __attribute_const__ unsigned long *__bidi_indexable
+bm_mut(unsigned long *p, unsigned long nbits)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			unsigned long *, p,
+			BITS_TO_LONGS(nbits) * sizeof(unsigned long));
+	}
+}
+
+static __always_inline __attribute_const__ const unsigned long *__bidi_indexable
+bm_const(const unsigned long *p, unsigned long nbits)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			const unsigned long *, p,
+			BITS_TO_LONGS(nbits) * sizeof(unsigned long));
+	}
+}
+#else
+#define bm_mut(p, nbits) (p)
+#define bm_const(p, nbits) (p)
+#endif
+
 /**
  * DOC: bitmap introduction
  *
@@ -37,13 +62,15 @@
 bool __bitmap_equal(const unsigned long *bitmap1,
 		    const unsigned long *bitmap2, unsigned int bits)
 {
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
 	unsigned int k, lim = bits/BITS_PER_LONG;
 	for (k = 0; k < lim; ++k)
-		if (bitmap1[k] != bitmap2[k])
+		if (b1[k] != b2[k])
 			return false;
 
 	if (bits % BITS_PER_LONG)
-		if ((bitmap1[k] ^ bitmap2[k]) & BITMAP_LAST_WORD_MASK(bits))
+		if ((b1[k] ^ b2[k]) & BITMAP_LAST_WORD_MASK(bits))
 			return false;
 
 	return true;
@@ -55,27 +82,32 @@ bool __bitmap_or_equal(const unsigned long *bitmap1,
 		       const unsigned long *bitmap3,
 		       unsigned int bits)
 {
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
+	const unsigned long *b3 = bm_const(bitmap3, bits);
 	unsigned int k, lim = bits / BITS_PER_LONG;
 	unsigned long tmp;
 
 	for (k = 0; k < lim; ++k) {
-		if ((bitmap1[k] | bitmap2[k]) != bitmap3[k])
+		if ((b1[k] | b2[k]) != b3[k])
 			return false;
 	}
 
 	if (!(bits % BITS_PER_LONG))
 		return true;
 
-	tmp = (bitmap1[k] | bitmap2[k]) ^ bitmap3[k];
+	tmp = (b1[k] | b2[k]) ^ b3[k];
 	return (tmp & BITMAP_LAST_WORD_MASK(bits)) == 0;
 }
 EXPORT_SYMBOL(__bitmap_or_equal);
 
 void __bitmap_complement(unsigned long *dst, const unsigned long *src, unsigned int bits)
 {
+	unsigned long *d = bm_mut(dst, bits);
+	const unsigned long *s = bm_const(src, bits);
 	unsigned int k, lim = BITS_TO_LONGS(bits);
 	for (k = 0; k < lim; ++k)
-		dst[k] = ~src[k];
+		d[k] = ~s[k];
 }
 EXPORT_SYMBOL(__bitmap_complement);
 
@@ -93,6 +125,8 @@ EXPORT_SYMBOL(__bitmap_complement);
 void __bitmap_shift_right(unsigned long *dst, const unsigned long *src,
 			unsigned shift, unsigned nbits)
 {
+	unsigned long *d = bm_mut(dst, nbits);
+	const unsigned long *s = bm_const(src, nbits);
 	unsigned k, lim = BITS_TO_LONGS(nbits);
 	unsigned off = shift/BITS_PER_LONG, rem = shift % BITS_PER_LONG;
 	unsigned long mask = BITMAP_LAST_WORD_MASK(nbits);
@@ -106,19 +140,19 @@ void __bitmap_shift_right(unsigned long *dst, const unsigned long *src,
 		if (!rem || off + k + 1 >= lim)
 			upper = 0;
 		else {
-			upper = src[off + k + 1];
+			upper = s[off + k + 1];
 			if (off + k + 1 == lim - 1)
 				upper &= mask;
 			upper <<= (BITS_PER_LONG - rem);
 		}
-		lower = src[off + k];
+		lower = s[off + k];
 		if (off + k == lim - 1)
 			lower &= mask;
 		lower >>= rem;
-		dst[k] = lower | upper;
+		d[k] = lower | upper;
 	}
 	if (off)
-		memset(&dst[lim - off], 0, off*sizeof(unsigned long));
+		memset(&d[lim - off], 0, off*sizeof(unsigned long));
 }
 EXPORT_SYMBOL(__bitmap_shift_right);
 
@@ -138,6 +172,8 @@ EXPORT_SYMBOL(__bitmap_shift_right);
 void __bitmap_shift_left(unsigned long *dst, const unsigned long *src,
 			unsigned int shift, unsigned int nbits)
 {
+	unsigned long *d = bm_mut(dst, nbits);
+	const unsigned long *s = bm_const(src, nbits);
 	int k;
 	unsigned int lim = BITS_TO_LONGS(nbits);
 	unsigned int off = shift/BITS_PER_LONG, rem = shift % BITS_PER_LONG;
@@ -149,14 +185,14 @@ void __bitmap_shift_left(unsigned long *dst, const unsigned long *src,
 		 * word below and make them the bottom rem bits of result.
 		 */
 		if (rem && k > 0)
-			lower = src[k - 1] >> (BITS_PER_LONG - rem);
+			lower = s[k - 1] >> (BITS_PER_LONG - rem);
 		else
 			lower = 0;
-		upper = src[k] << rem;
-		dst[k + off] = lower | upper;
+		upper = s[k] << rem;
+		d[k + off] = lower | upper;
 	}
 	if (off)
-		memset(dst, 0, off*sizeof(unsigned long));
+		memset(d, 0, off*sizeof(unsigned long));
 }
 EXPORT_SYMBOL(__bitmap_shift_left);
 
@@ -200,44 +236,49 @@ EXPORT_SYMBOL(__bitmap_shift_left);
 void bitmap_cut(unsigned long *dst, const unsigned long *src,
 		unsigned int first, unsigned int cut, unsigned int nbits)
 {
+	unsigned long *d = bm_mut(dst, nbits);
+	const unsigned long *s = bm_const(src, nbits);
 	unsigned int len = BITS_TO_LONGS(nbits);
 	unsigned long keep = 0, carry;
 	int i;
 
 	if (first % BITS_PER_LONG) {
-		keep = src[first / BITS_PER_LONG] &
+		keep = s[first / BITS_PER_LONG] &
 		       (~0UL >> (BITS_PER_LONG - first % BITS_PER_LONG));
 	}
 
-	memmove(dst, src, len * sizeof(*dst));
+	memmove(d, s, len * sizeof(*d));
 
 	while (cut--) {
 		for (i = first / BITS_PER_LONG; i < len; i++) {
 			if (i < len - 1)
-				carry = dst[i + 1] & 1UL;
+				carry = d[i + 1] & 1UL;
 			else
 				carry = 0;
 
-			dst[i] = (dst[i] >> 1) | (carry << (BITS_PER_LONG - 1));
+			d[i] = (d[i] >> 1) | (carry << (BITS_PER_LONG - 1));
 		}
 	}
 
-	dst[first / BITS_PER_LONG] &= ~0UL << (first % BITS_PER_LONG);
-	dst[first / BITS_PER_LONG] |= keep;
+	d[first / BITS_PER_LONG] &= ~0UL << (first % BITS_PER_LONG);
+	d[first / BITS_PER_LONG] |= keep;
 }
 EXPORT_SYMBOL(bitmap_cut);
 
 bool __bitmap_and(unsigned long *dst, const unsigned long *bitmap1,
 				const unsigned long *bitmap2, unsigned int bits)
 {
+	unsigned long *d = bm_mut(dst, bits);
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
 	unsigned int k;
 	unsigned int lim = bits/BITS_PER_LONG;
 	unsigned long result = 0;
 
 	for (k = 0; k < lim; k++)
-		result |= (dst[k] = bitmap1[k] & bitmap2[k]);
+		result |= (d[k] = b1[k] & b2[k]);
 	if (bits % BITS_PER_LONG)
-		result |= (dst[k] = bitmap1[k] & bitmap2[k] &
+		result |= (d[k] = b1[k] & b2[k] &
 			   BITMAP_LAST_WORD_MASK(bits));
 	return result != 0;
 }
@@ -246,36 +287,45 @@ EXPORT_SYMBOL(__bitmap_and);
 void __bitmap_or(unsigned long *dst, const unsigned long *bitmap1,
 				const unsigned long *bitmap2, unsigned int bits)
 {
+	unsigned long *d = bm_mut(dst, bits);
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
 	unsigned int k;
 	unsigned int nr = BITS_TO_LONGS(bits);
 
 	for (k = 0; k < nr; k++)
-		dst[k] = bitmap1[k] | bitmap2[k];
+		d[k] = b1[k] | b2[k];
 }
 EXPORT_SYMBOL(__bitmap_or);
 
 void __bitmap_xor(unsigned long *dst, const unsigned long *bitmap1,
 				const unsigned long *bitmap2, unsigned int bits)
 {
+	unsigned long *d = bm_mut(dst, bits);
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
 	unsigned int k;
 	unsigned int nr = BITS_TO_LONGS(bits);
 
 	for (k = 0; k < nr; k++)
-		dst[k] = bitmap1[k] ^ bitmap2[k];
+		d[k] = b1[k] ^ b2[k];
 }
 EXPORT_SYMBOL(__bitmap_xor);
 
 bool __bitmap_andnot(unsigned long *dst, const unsigned long *bitmap1,
 				const unsigned long *bitmap2, unsigned int bits)
 {
+	unsigned long *d = bm_mut(dst, bits);
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
 	unsigned int k;
 	unsigned int lim = bits/BITS_PER_LONG;
 	unsigned long result = 0;
 
 	for (k = 0; k < lim; k++)
-		result |= (dst[k] = bitmap1[k] & ~bitmap2[k]);
+		result |= (d[k] = b1[k] & ~b2[k]);
 	if (bits % BITS_PER_LONG)
-		result |= (dst[k] = bitmap1[k] & ~bitmap2[k] &
+		result |= (d[k] = b1[k] & ~b2[k] &
 			   BITMAP_LAST_WORD_MASK(bits));
 	return result != 0;
 }
@@ -285,24 +335,30 @@ void __bitmap_replace(unsigned long *dst,
 		      const unsigned long *old, const unsigned long *new,
 		      const unsigned long *mask, unsigned int nbits)
 {
+	unsigned long *d = bm_mut(dst, nbits);
+	const unsigned long *o = bm_const(old, nbits);
+	const unsigned long *n = bm_const(new, nbits);
+	const unsigned long *m = bm_const(mask, nbits);
 	unsigned int k;
 	unsigned int nr = BITS_TO_LONGS(nbits);
 
 	for (k = 0; k < nr; k++)
-		dst[k] = (old[k] & ~mask[k]) | (new[k] & mask[k]);
+		d[k] = (o[k] & ~m[k]) | (n[k] & m[k]);
 }
 EXPORT_SYMBOL(__bitmap_replace);
 
 bool __bitmap_intersects(const unsigned long *bitmap1,
 			 const unsigned long *bitmap2, unsigned int bits)
 {
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
 	unsigned int k, lim = bits/BITS_PER_LONG;
 	for (k = 0; k < lim; ++k)
-		if (bitmap1[k] & bitmap2[k])
+		if (b1[k] & b2[k])
 			return true;
 
 	if (bits % BITS_PER_LONG)
-		if ((bitmap1[k] & bitmap2[k]) & BITMAP_LAST_WORD_MASK(bits))
+		if ((b1[k] & b2[k]) & BITMAP_LAST_WORD_MASK(bits))
 			return true;
 	return false;
 }
@@ -312,14 +368,17 @@ bool __bitmap_intersects_and(const unsigned long *bitmap1,
 			     const unsigned long *bitmap2,
 			     const unsigned long *bitmap3, unsigned int bits)
 {
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
+	const unsigned long *b3 = bm_const(bitmap3, bits);
 	unsigned int k, lim = bits / BITS_PER_LONG;
 
 	for (k = 0; k < lim; ++k)
-		if (bitmap1[k] & bitmap2[k] & bitmap3[k])
+		if (b1[k] & b2[k] & b3[k])
 			return true;
 
 	if (bits % BITS_PER_LONG)
-		if ((bitmap1[k] & bitmap2[k] & bitmap3[k]) & BITMAP_LAST_WORD_MASK(bits))
+		if ((b1[k] & b2[k] & b3[k]) & BITMAP_LAST_WORD_MASK(bits))
 			return true;
 	return false;
 }
@@ -328,13 +387,15 @@ EXPORT_SYMBOL(__bitmap_intersects_and);
 bool __bitmap_subset(const unsigned long *bitmap1,
 		     const unsigned long *bitmap2, unsigned int bits)
 {
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
 	unsigned int k, lim = bits/BITS_PER_LONG;
 	for (k = 0; k < lim; ++k)
-		if (bitmap1[k] & ~bitmap2[k])
+		if (b1[k] & ~b2[k])
 			return false;
 
 	if (bits % BITS_PER_LONG)
-		if ((bitmap1[k] & ~bitmap2[k]) & BITMAP_LAST_WORD_MASK(bits))
+		if ((b1[k] & ~b2[k]) & BITMAP_LAST_WORD_MASK(bits))
 			return false;
 	return true;
 }
@@ -355,42 +416,58 @@ EXPORT_SYMBOL(__bitmap_subset);
 
 unsigned int __bitmap_weight(const unsigned long *bitmap, unsigned int bits)
 {
-	return BITMAP_WEIGHT(bitmap[idx], bits);
+	const unsigned long *b = bm_const(bitmap, bits);
+
+	return BITMAP_WEIGHT(b[idx], bits);
 }
 EXPORT_SYMBOL(__bitmap_weight);
 
 unsigned int __bitmap_weight_and(const unsigned long *bitmap1,
 				const unsigned long *bitmap2, unsigned int bits)
 {
-	return BITMAP_WEIGHT(bitmap1[idx] & bitmap2[idx], bits);
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
+
+	return BITMAP_WEIGHT(b1[idx] & b2[idx], bits);
 }
 EXPORT_SYMBOL(__bitmap_weight_and);
 
 unsigned int __bitmap_weight_andnot(const unsigned long *bitmap1,
 				const unsigned long *bitmap2, unsigned int bits)
 {
-	return BITMAP_WEIGHT(bitmap1[idx] & ~bitmap2[idx], bits);
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
+
+	return BITMAP_WEIGHT(b1[idx] & ~b2[idx], bits);
 }
 EXPORT_SYMBOL(__bitmap_weight_andnot);
 
 unsigned int __bitmap_weighted_or(unsigned long *dst, const unsigned long *bitmap1,
 				  const unsigned long *bitmap2, unsigned int bits)
 {
-	return BITMAP_WEIGHT(({dst[idx] = bitmap1[idx] | bitmap2[idx]; dst[idx]; }), bits);
+	unsigned long *d = bm_mut(dst, bits);
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
+
+	return BITMAP_WEIGHT(({d[idx] = b1[idx] | b2[idx]; d[idx]; }), bits);
 }
 EXPORT_SYMBOL(__bitmap_weighted_or);
 
 unsigned int __bitmap_weighted_xor(unsigned long *dst, const unsigned long *bitmap1,
 				  const unsigned long *bitmap2, unsigned int bits)
 {
-	return BITMAP_WEIGHT(({dst[idx] = bitmap1[idx] ^ bitmap2[idx]; dst[idx]; }), bits);
+	unsigned long *d = bm_mut(dst, bits);
+	const unsigned long *b1 = bm_const(bitmap1, bits);
+	const unsigned long *b2 = bm_const(bitmap2, bits);
+
+	return BITMAP_WEIGHT(({d[idx] = b1[idx] ^ b2[idx]; d[idx]; }), bits);
 }
 EXPORT_SYMBOL(__bitmap_weighted_xor);
 
 void __bitmap_set(unsigned long *map, unsigned int start, int len)
 {
-	unsigned long *p = map + BIT_WORD(start);
 	const unsigned int size = start + len;
+	unsigned long *p = bm_mut(map, size) + BIT_WORD(start);
 	int bits_to_set = BITS_PER_LONG - (start % BITS_PER_LONG);
 	unsigned long mask_to_set = BITMAP_FIRST_WORD_MASK(start);
 
@@ -410,8 +487,8 @@ EXPORT_SYMBOL(__bitmap_set);
 
 void __bitmap_clear(unsigned long *map, unsigned int start, int len)
 {
-	unsigned long *p = map + BIT_WORD(start);
 	const unsigned int size = start + len;
+	unsigned long *p = bm_mut(map, size) + BIT_WORD(start);
 	int bits_to_clear = BITS_PER_LONG - (start % BITS_PER_LONG);
 	unsigned long mask_to_clear = BITMAP_FIRST_WORD_MASK(start);
 
@@ -452,16 +529,17 @@ unsigned long bitmap_find_next_zero_area_off(unsigned long *map,
 					     unsigned long align_mask,
 					     unsigned long align_offset)
 {
+	unsigned long *m = bm_mut(map, size);
 	unsigned long end, i, off;
 
-	for_each_clear_bit_from(start, map, size) {
+	for_each_clear_bit_from(start, m, size) {
 		start = __ALIGN_MASK(start + align_offset, align_mask) - align_offset;
 		end = start + nr;
 		if (end > size)
 			break;
 
 		off = round_down(start, BITS_PER_LONG);
-		i = find_last_bit(map + start / BITS_PER_LONG, end - off) + off;
+		i = find_last_bit(m + start / BITS_PER_LONG, end - off) + off;
 		if (i >= end || i < start)
 			return start;
 
@@ -492,10 +570,26 @@ EXPORT_SYMBOL(bitmap_find_next_zero_area_off);
  */
 static int bitmap_pos_to_ord(const unsigned long *buf, unsigned int pos, unsigned int nbits)
 {
+#ifdef __SAFE_C__
+	{
+		const unsigned long *__bidi_indexable b;
+
+		if (pos >= nbits)
+			return -1;
+		__unsafe {
+			b = __unsafe_forge_bidi_indexable(const unsigned long *,
+				buf, BITS_TO_LONGS(nbits) * sizeof(unsigned long));
+		}
+		if (!test_bit(pos, b))
+			return -1;
+		return bitmap_weight(b, pos);
+	}
+#else
 	if (pos >= nbits || !test_bit(pos, buf))
 		return -1;
 
 	return bitmap_weight(buf, pos);
+#endif
 }
 
 /**
@@ -538,6 +632,33 @@ void bitmap_remap(unsigned long *dst, const unsigned long *src,
 
 	if (dst == src)		/* following doesn't handle inplace remaps */
 		return;
+#ifdef __SAFE_C__
+	{
+		size_t bm_bytes = BITS_TO_LONGS(nbits) * sizeof(unsigned long);
+		unsigned long *__bidi_indexable d;
+		const unsigned long *__bidi_indexable s;
+		const unsigned long *__bidi_indexable o;
+		const unsigned long *__bidi_indexable n_bm;
+
+		__unsafe {
+			d = __unsafe_forge_bidi_indexable(unsigned long *, dst, bm_bytes);
+			s = __unsafe_forge_bidi_indexable(const unsigned long *, src, bm_bytes);
+			o = __unsafe_forge_bidi_indexable(const unsigned long *, old, bm_bytes);
+			n_bm = __unsafe_forge_bidi_indexable(const unsigned long *, new, bm_bytes);
+		}
+		bitmap_zero(d, nbits);
+
+		w = bitmap_weight(n_bm, nbits);
+		for_each_set_bit(oldbit, s, nbits) {
+			int n = bitmap_pos_to_ord(o, oldbit, nbits);
+
+			if (n < 0 || w == 0)
+				set_bit(oldbit, d);	/* identity map */
+			else
+				set_bit(find_nth_bit(n_bm, nbits, n % w), d);
+		}
+	}
+#else
 	bitmap_zero(dst, nbits);
 
 	w = bitmap_weight(new, nbits);
@@ -549,6 +670,7 @@ void bitmap_remap(unsigned long *dst, const unsigned long *src,
 		else
 			set_bit(find_nth_bit(new, nbits, n % w), dst);
 	}
+#endif
 }
 EXPORT_SYMBOL(bitmap_remap);
 
@@ -581,12 +703,32 @@ EXPORT_SYMBOL(bitmap_remap);
 int bitmap_bitremap(int oldbit, const unsigned long *old,
 				const unsigned long *new, int bits)
 {
+#ifdef __SAFE_C__
+	{
+		size_t bm_bytes = bits > 0 ? BITS_TO_LONGS(bits) * sizeof(unsigned long) : 0;
+		const unsigned long *__bidi_indexable o;
+		const unsigned long *__bidi_indexable n_bm;
+		int w, n;
+
+		__unsafe {
+			o = __unsafe_forge_bidi_indexable(const unsigned long *, old, bm_bytes);
+			n_bm = __unsafe_forge_bidi_indexable(const unsigned long *, new, bm_bytes);
+		}
+		w = bitmap_weight(n_bm, bits);
+		n = bitmap_pos_to_ord(o, oldbit, bits);
+		if (n < 0 || w == 0)
+			return oldbit;
+		else
+			return find_nth_bit(n_bm, bits, n % w);
+	}
+#else
 	int w = bitmap_weight(new, bits);
 	int n = bitmap_pos_to_ord(old, oldbit, bits);
 	if (n < 0 || w == 0)
 		return oldbit;
 	else
 		return find_nth_bit(new, bits, n % w);
+#endif
 }
 EXPORT_SYMBOL(bitmap_bitremap);
 
@@ -752,8 +894,12 @@ void bitmap_fold(unsigned long *dst, const unsigned long *orig,
 
 unsigned long *bitmap_alloc(unsigned int nbits, gfp_t flags)
 {
-	return kmalloc_array(BITS_TO_LONGS(nbits), sizeof(unsigned long),
-			     flags);
+	__unsafe {
+		return __unsafe_forge_single(
+			unsigned long *,
+			kmalloc_array(BITS_TO_LONGS(nbits), sizeof(unsigned long),
+				      flags));
+	}
 }
 EXPORT_SYMBOL(bitmap_alloc);
 
@@ -765,8 +911,12 @@ EXPORT_SYMBOL(bitmap_zalloc);
 
 unsigned long *bitmap_alloc_node(unsigned int nbits, gfp_t flags, int node)
 {
-	return kmalloc_array_node(BITS_TO_LONGS(nbits), sizeof(unsigned long),
-				  flags, node);
+	__unsafe {
+		return __unsafe_forge_single(
+			unsigned long *,
+			kmalloc_array_node(BITS_TO_LONGS(nbits),
+					   sizeof(unsigned long), flags, node));
+	}
 }
 EXPORT_SYMBOL(bitmap_alloc_node);
 
@@ -784,7 +934,15 @@ EXPORT_SYMBOL(bitmap_free);
 
 static void devm_bitmap_free(void *data)
 {
+#ifdef __SAFE_C__
+	unsigned long *__single bitmap;
+
+	__unsafe {
+		bitmap = __unsafe_forge_single(unsigned long *, data);
+	}
+#else
 	unsigned long *bitmap = data;
+#endif
 
 	bitmap_free(bitmap);
 }
@@ -792,6 +950,26 @@ static void devm_bitmap_free(void *data)
 unsigned long *devm_bitmap_alloc(struct device *dev,
 				 unsigned int nbits, gfp_t flags)
 {
+#ifdef __SAFE_C__
+	unsigned long *__single __safec_nullable bitmap;
+	int ret;
+
+	bitmap = bitmap_alloc(nbits, flags);
+	if (!bitmap) {
+		__unsafe {
+			return __unsafe_forge_single(unsigned long *, NULL);
+		}
+	}
+
+	ret = devm_add_action_or_reset(dev, devm_bitmap_free, bitmap);
+	if (ret) {
+		__unsafe {
+			return __unsafe_forge_single(unsigned long *, NULL);
+		}
+	}
+
+	return bitmap;
+#else
 	unsigned long *bitmap;
 	int ret;
 
@@ -804,6 +982,7 @@ unsigned long *devm_bitmap_alloc(struct device *dev,
 		return NULL;
 
 	return bitmap;
+#endif
 }
 EXPORT_SYMBOL_GPL(devm_bitmap_alloc);
 
@@ -824,17 +1003,29 @@ EXPORT_SYMBOL_GPL(devm_bitmap_zalloc);
 void bitmap_from_arr32(unsigned long *bitmap, const u32 *buf, unsigned int nbits)
 {
 	unsigned int i, halfwords;
+	unsigned long *bm = bm_mut(bitmap, nbits);
+#ifdef __SAFE_C__
+	const u32 *__bidi_indexable src;
 
 	halfwords = DIV_ROUND_UP(nbits, 32);
+	__unsafe {
+		src = __unsafe_forge_bidi_indexable(
+			const u32 *, buf, (size_t)halfwords * sizeof(u32));
+	}
+#else
+	const u32 *src = buf;
+
+	halfwords = DIV_ROUND_UP(nbits, 32);
+#endif
 	for (i = 0; i < halfwords; i++) {
-		bitmap[i/2] = (unsigned long) buf[i];
+		bm[i/2] = (unsigned long) src[i];
 		if (++i < halfwords)
-			bitmap[i/2] |= ((unsigned long) buf[i]) << 32;
+			bm[i/2] |= ((unsigned long) src[i]) << 32;
 	}
 
 	/* Clear tail bits in last word beyond nbits. */
 	if (nbits % BITS_PER_LONG)
-		bitmap[(halfwords - 1) / 2] &= BITMAP_LAST_WORD_MASK(nbits);
+		bm[(halfwords - 1) / 2] &= BITMAP_LAST_WORD_MASK(nbits);
 }
 EXPORT_SYMBOL(bitmap_from_arr32);
 
@@ -847,17 +1038,29 @@ EXPORT_SYMBOL(bitmap_from_arr32);
 void bitmap_to_arr32(u32 *buf, const unsigned long *bitmap, unsigned int nbits)
 {
 	unsigned int i, halfwords;
+	const unsigned long *bm = bm_const(bitmap, nbits);
+#ifdef __SAFE_C__
+	u32 *__bidi_indexable dst;
 
 	halfwords = DIV_ROUND_UP(nbits, 32);
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(
+			u32 *, buf, (size_t)halfwords * sizeof(u32));
+	}
+#else
+	u32 *dst = buf;
+
+	halfwords = DIV_ROUND_UP(nbits, 32);
+#endif
 	for (i = 0; i < halfwords; i++) {
-		buf[i] = (u32) (bitmap[i/2] & UINT_MAX);
+		dst[i] = (u32) (bm[i/2] & UINT_MAX);
 		if (++i < halfwords)
-			buf[i] = (u32) (bitmap[i/2] >> 32);
+			dst[i] = (u32) (bm[i/2] >> 32);
 	}
 
 	/* Clear tail bits in last element of array beyond nbits. */
 	if (nbits % BITS_PER_LONG)
-		buf[halfwords - 1] &= (u32) (UINT_MAX >> ((-nbits) & 31));
+		dst[halfwords - 1] &= (u32) (UINT_MAX >> ((-nbits) & 31));
 }
 EXPORT_SYMBOL(bitmap_to_arr32);
 #endif

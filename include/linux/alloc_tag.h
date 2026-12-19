@@ -264,10 +264,14 @@ static inline bool alloc_tag_is_inaccurate(struct alloc_tag *tag) { return false
 	_res;								\
 })
 
+#if defined(__SAFE_C__) && !defined(CONFIG_MEM_ALLOC_PROFILING)
+#define alloc_hooks(_do_alloc)	(_do_alloc)
+#else
 #define alloc_hooks(_do_alloc)						\
 ({									\
 	DEFINE_ALLOC_TAG(_alloc_tag);					\
 	alloc_hooks_tag(&_alloc_tag, _do_alloc);			\
 })
+#endif
 
 #endif /* _LINUX_ALLOC_TAG_H */

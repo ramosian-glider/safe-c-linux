@@ -92,7 +92,7 @@ static inline u32 sig_prepare_pkru(void)
  */
 void __user *
 get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
-	     void __user **fpstate)
+	     void __user *__safec_nullable *fpstate)
 {
 	struct k_sigaction *ka = &ksig->ka;
 	int ia32_frame = is_ia32_frame(ksig);
@@ -130,7 +130,9 @@ get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
 	}
 
 	sp = fpu__alloc_mathframe(sp, ia32_frame, &buf_fx, &math_size);
-	*fpstate = (void __user *)sp;
+	__unsafe {
+		*fpstate = __unsafe_forge_single(void __user *, sp);
+	}
 
 	sp -= frame_size;
 
@@ -150,16 +152,45 @@ get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
 	if (unlikely((nested_altstack || entering_altstack) &&
 		     !__on_sig_stack(sp))) {
 
-		if (show_unhandled_signals && printk_ratelimit())
-			pr_info("%s[%d] overflowed sigaltstack\n",
-				current->comm, task_pid_nr(current));
+		if (show_unhandled_signals && printk_ratelimit()) {
+			__unsafe {
+				pr_info("%s[%d] overflowed sigaltstack\n",
+					current->comm, task_pid_nr(current));
+			}
+		}
 
+#ifdef __SAFE_C__
+		__unsafe {
+			return __unsafe_forge_single(void __user *, (unsigned long)-1L);
+		}
+#else
 		return (void __user *)-1L;
+#endif
 	}
 
 	/* Update PKRU to enable access to the alternate signal stack. */
 	pkru = sig_prepare_pkru();
 	/* save i387 and extended state */
+#ifdef __SAFE_C__
+	{
+		bool ok;
+
+		__unsafe {
+			ok = copy_fpstate_to_sigframe(*fpstate,
+						      __unsafe_forge_single(void __user *, buf_fx),
+						      math_size, pkru);
+		}
+		if (!ok) {
+			write_pkru(pkru);
+			__unsafe {
+				return __unsafe_forge_single(void __user *, (unsigned long)-1L);
+			}
+		}
+	}
+	__unsafe {
+		return __unsafe_forge_single(void __user *, sp);
+	}
+#else
 	if (!copy_fpstate_to_sigframe(*fpstate, (void __user *)buf_fx, math_size, pkru)) {
 		/*
 		 * Restore PKRU to the original, user-defined value; disable
@@ -170,6 +201,7 @@ get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
 	}
 
 	return (void __user *)sp;
+#endif
 }
 
 /*
@@ -257,8 +289,16 @@ handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 	bool stepping, failed;
 	struct fpu *fpu = x86_task_fpu(current);
 
+#ifdef __SAFE_C__
+	if (v8086_mode(regs))
+		__unsafe {
+			save_v86_state(__unsafe_forge_single(struct kernel_vm86_regs *, regs),
+				       VM86_SIGNAL);
+		}
+#else
 	if (v8086_mode(regs))
 		save_v86_state((struct kernel_vm86_regs *) regs, VM86_SIGNAL);
+#endif
 
 	/* Are we from a system call? */
 	if (syscall_get_nr(current, regs) != -1) {
@@ -365,16 +405,22 @@ void arch_do_signal_or_restart(struct pt_regs *regs)
 	restore_saved_sigmask();
 }
 
-void signal_fault(struct pt_regs *regs, void __user *frame, char *where)
+#ifdef __SAFE_C__
+void signal_fault(struct pt_regs *regs, const void __user *frame, const char *where)
+#else
+void signal_fault(struct pt_regs *regs, const void __user *frame, char *where)
+#endif
 {
 	struct task_struct *me = current;
 
 	if (show_unhandled_signals && printk_ratelimit()) {
-		printk("%s"
-		       "%s[%d] bad frame in %s frame:%p ip:%lx sp:%lx orax:%lx",
-		       task_pid_nr(current) > 1 ? KERN_INFO : KERN_EMERG,
-		       me->comm, me->pid, where, frame,
-		       regs->ip, regs->sp, regs->orig_ax);
+		__unsafe {
+			printk("%s"
+			       "%s[%d] bad frame in %s frame:%p ip:%lx sp:%lx orax:%lx",
+			       task_pid_nr(current) > 1 ? KERN_INFO : KERN_EMERG,
+			       me->comm, me->pid, where, frame,
+			       regs->ip, regs->sp, regs->orig_ax);
+		}
 		print_vma_addr(KERN_CONT " in ", regs->ip);
 		pr_cont("\n");
 	}
@@ -391,7 +437,16 @@ static bool strict_sigaltstack_size __ro_after_init = false;
 
 static int __init strict_sas_size(char *arg)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, arg);
+	}
+	return kstrtobool(s, &strict_sigaltstack_size) == 0;
+#else
 	return kstrtobool(arg, &strict_sigaltstack_size) == 0;
+#endif
 }
 __setup("strict_sas_size", strict_sas_size);
 

@@ -32,7 +32,7 @@ static void input_dev_poller_queue_work(struct input_dev_poller *poller)
 	if (delay >= HZ)
 		delay = round_jiffies_relative(delay);
 
-	queue_delayed_work(system_freezable_wq, &poller->work, delay);
+	queue_delayed_work(__safec_wq_nonnull(system_freezable_wq), &poller->work, delay);
 }
 
 static void input_dev_poller_work(struct work_struct *work)
@@ -105,21 +105,21 @@ static bool input_dev_ensure_poller(struct input_dev *dev)
 
 void input_set_poll_interval(struct input_dev *dev, unsigned int interval)
 {
-	if (input_dev_ensure_poller(dev))
+	if (input_dev_ensure_poller(dev) && dev->poller)
 		dev->poller->poll_interval = interval;
 }
 EXPORT_SYMBOL(input_set_poll_interval);
 
 void input_set_min_poll_interval(struct input_dev *dev, unsigned int interval)
 {
-	if (input_dev_ensure_poller(dev))
+	if (input_dev_ensure_poller(dev) && dev->poller)
 		dev->poller->poll_interval_min = interval;
 }
 EXPORT_SYMBOL(input_set_min_poll_interval);
 
 void input_set_max_poll_interval(struct input_dev *dev, unsigned int interval)
 {
-	if (input_dev_ensure_poller(dev))
+	if (input_dev_ensure_poller(dev) && dev->poller)
 		dev->poller->poll_interval_max = interval;
 }
 EXPORT_SYMBOL(input_set_max_poll_interval);
@@ -141,6 +141,9 @@ static ssize_t input_dev_get_poll_interval(struct device *dev,
 {
 	struct input_dev *input = to_input_dev(dev);
 
+	if (!input->poller)
+		return -ENODEV;
+
 	return sprintf(buf, "%d\n", input->poller->poll_interval);
 }
 
@@ -152,6 +155,9 @@ static ssize_t input_dev_set_poll_interval(struct device *dev,
 	struct input_dev_poller *poller = input->poller;
 	unsigned int interval;
 	int err;
+
+	if (!poller)
+		return -ENODEV;
 
 	err = kstrtouint(buf, 0, &interval);
 	if (err)
@@ -184,6 +190,9 @@ static ssize_t input_dev_get_poll_max(struct device *dev,
 {
 	struct input_dev *input = to_input_dev(dev);
 
+	if (!input->poller)
+		return -ENODEV;
+
 	return sprintf(buf, "%d\n", input->poller->poll_interval_max);
 }
 
@@ -193,6 +202,9 @@ static ssize_t input_dev_get_poll_min(struct device *dev,
 				     struct device_attribute *attr, char *buf)
 {
 	struct input_dev *input = to_input_dev(dev);
+
+	if (!input->poller)
+		return -ENODEV;
 
 	return sprintf(buf, "%d\n", input->poller->poll_interval_min);
 }

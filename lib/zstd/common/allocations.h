@@ -24,26 +24,36 @@
 
 /* custom memory allocation functions */
 
-MEM_STATIC void* ZSTD_customMalloc(size_t size, ZSTD_customMem customMem)
+MEM_STATIC void* __safec_nullable ZSTD_customMalloc(size_t size, ZSTD_customMem customMem)
 {
     if (customMem.customAlloc)
         return customMem.customAlloc(customMem.opaque, size);
     return ZSTD_malloc(size);
 }
 
-MEM_STATIC void* ZSTD_customCalloc(size_t size, ZSTD_customMem customMem)
+MEM_STATIC void* __safec_nullable ZSTD_customCalloc(size_t size, ZSTD_customMem customMem)
 {
     if (customMem.customAlloc) {
         /* calloc implemented as malloc+memset;
          * not as efficient as calloc, but next best guess for custom malloc */
+#ifdef __SAFE_C__
+        void* __single const ptr = customMem.customAlloc(customMem.opaque, size);
+        if (ptr) {
+            __unsafe {
+                ZSTD_memset(__unsafe_forge_bidi_indexable(void*, ptr, size), 0, size);
+            }
+        }
+        return ptr;
+#else
         void* const ptr = customMem.customAlloc(customMem.opaque, size);
         ZSTD_memset(ptr, 0, size);
         return ptr;
+#endif
     }
     return ZSTD_calloc(1, size);
 }
 
-MEM_STATIC void ZSTD_customFree(void* ptr, ZSTD_customMem customMem)
+MEM_STATIC void ZSTD_customFree(void* __safec_nullable ptr, ZSTD_customMem customMem)
 {
     if (ptr!=NULL) {
         if (customMem.customFree)

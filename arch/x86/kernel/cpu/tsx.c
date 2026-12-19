@@ -168,14 +168,23 @@ static void tsx_dev_mode_disable(void)
 
 static int __init tsx_parse_cmdline(char *str)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+#else
+	const char *s = str;
+#endif
+
 	if (!str)
 		return -EINVAL;
 
-	if (!strcmp(str, "on")) {
+#ifdef __SAFE_C__
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+#endif
+	if (!strcmp(s, "on")) {
 		tsx_ctrl_state = TSX_CTRL_ENABLE;
-	} else if (!strcmp(str, "off")) {
+	} else if (!strcmp(s, "off")) {
 		tsx_ctrl_state = TSX_CTRL_DISABLE;
-	} else if (!strcmp(str, "auto")) {
+	} else if (!strcmp(s, "auto")) {
 		tsx_ctrl_state = TSX_CTRL_AUTO;
 	} else {
 		tsx_ctrl_state = TSX_CTRL_DISABLE;

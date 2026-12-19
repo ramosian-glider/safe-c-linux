@@ -352,7 +352,7 @@ struct kmem_cache_args {
 	 *
 	 * %NULL means no constructor.
 	 */
-	void (*ctor)(void *);
+	void (*__safec_nullable ctor)(void *);
 	/**
 	 * @sheaf_capacity: Enable sheaves of given capacity for the cache.
 	 *
@@ -392,7 +392,7 @@ struct kmem_cache *__kmem_cache_create_args(const char *name,
 					    slab_flags_t flags);
 static inline struct kmem_cache *
 __kmem_cache_create(const char *name, unsigned int size, unsigned int align,
-		    slab_flags_t flags, void (*ctor)(void *))
+		    slab_flags_t flags, void (*__safec_nullable ctor)(void *))
 {
 	struct kmem_cache_args kmem_args = {
 		.align	= align,
@@ -424,7 +424,7 @@ static inline struct kmem_cache *
 kmem_cache_create_usercopy(const char *name, unsigned int size,
 			   unsigned int align, slab_flags_t flags,
 			   unsigned int useroffset, unsigned int usersize,
-			   void (*ctor)(void *))
+			   void (*__safec_nullable ctor)(void *))
 {
 	struct kmem_cache_args kmem_args = {
 		.align		= align,
@@ -445,8 +445,15 @@ __kmem_cache_default_args(const char *name, unsigned int size,
 	struct kmem_cache_args kmem_default_args = {};
 
 	/* Make sure we don't get passed garbage. */
-	if (WARN_ON_ONCE(args))
+	if (WARN_ON_ONCE(args)) {
+#ifdef __SAFE_C__
+		struct kmem_cache *__ret;
+		__unsafe { __ret = (struct kmem_cache *)ERR_PTR(-EINVAL); }
+		return __ret;
+#else
 		return ERR_PTR(-EINVAL);
+#endif
+	}
 
 	return __kmem_cache_create_args(name, size, &kmem_default_args, flags);
 }
@@ -592,9 +599,9 @@ void *krealloc_node_align(const void *p, size_t new_size, unsigned long align, g
 #define krealloc_node(_o, _s, _f, _n)	krealloc_node_align(_o, _s, 1, _f, _n)
 #define krealloc(...)			krealloc_node(__VA_ARGS__, NUMA_NO_NODE)
 
-void kfree(const void *objp);
-void kfree_nolock(const void *objp);
-void kfree_sensitive(const void *objp);
+void kfree(const void *__safec_nullable objp);
+void kfree_nolock(const void *__safec_nullable objp);
+void kfree_sensitive(const void *__safec_nullable objp);
 
 DEFINE_FREE(kfree, void *, if (!IS_ERR_OR_NULL(_T)) kfree(_T))
 DEFINE_FREE(kfree_sensitive, void *, if (_T) kfree_sensitive(_T))
@@ -738,7 +745,7 @@ enum kmalloc_cache_type {
 	NR_KMALLOC_TYPES
 };
 
-typedef struct kmem_cache * kmem_buckets[KMALLOC_SHIFT_HIGH + 1];
+typedef struct kmem_cache *__safec_nullable kmem_buckets[KMALLOC_SHIFT_HIGH + 1];
 
 extern kmem_buckets kmalloc_caches[NR_KMALLOC_TYPES];
 
@@ -855,7 +862,7 @@ void *kmem_cache_alloc_noprof(struct kmem_cache *cachep,
 			      gfp_t flags) __assume_slab_alignment __malloc;
 #define kmem_cache_alloc(...)			alloc_hooks(kmem_cache_alloc_noprof(__VA_ARGS__))
 
-void *kmem_cache_alloc_lru_noprof(struct kmem_cache *s, struct list_lru *lru,
+void *kmem_cache_alloc_lru_noprof(struct kmem_cache *s, struct list_lru *__safec_nullable lru,
 			    gfp_t gfpflags) __assume_slab_alignment __malloc;
 #define kmem_cache_alloc_lru(...)	alloc_hooks(kmem_cache_alloc_lru_noprof(__VA_ARGS__))
 
@@ -890,9 +897,9 @@ void *kmem_cache_alloc_lru_noprof(struct kmem_cache *s, struct list_lru *lru,
 bool kmem_cache_charge(void *objp, gfp_t gfpflags);
 void kmem_cache_free(struct kmem_cache *s, void *objp);
 
-kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
+kmem_buckets *__safec_nullable kmem_buckets_create(const char *name, slab_flags_t flags,
 				  unsigned int useroffset, unsigned int usersize,
-				  void (*ctor)(void *));
+				  void (*__safec_nullable ctor)(void *));
 
 /*
  * Bulk allocation and freeing operations. These are accelerated in an
@@ -901,7 +908,7 @@ kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
  *
  * Note that interrupts must be enabled when calling these functions.
  */
-void kmem_cache_free_bulk(struct kmem_cache *s, size_t size, void **p);
+void kmem_cache_free_bulk(struct kmem_cache *__safec_nullable s, size_t size, void **p);
 
 bool kmem_cache_alloc_bulk_noprof(struct kmem_cache *s, gfp_t flags,
 		size_t size, void **p);
@@ -979,6 +986,18 @@ void *__kmalloc_large_noprof(size_t size, gfp_t flags)
 void *__kmalloc_large_node_noprof(size_t size, gfp_t flags, int node)
 				__assume_page_alignment __alloc_size(1);
 
+#ifdef __SAFE_C__
+static __always_inline struct kmem_cache *
+__kmalloc_cache_nonnull(struct kmem_cache *__safec_nullable s)
+{
+	if (unlikely(!s))
+		__builtin_trap();
+	return s;
+}
+#else
+#define __kmalloc_cache_nonnull(s) (s)
+#endif
+
 static __always_inline __alloc_size(1) void *_kmalloc_noprof(size_t size, gfp_t flags, kmalloc_token_t token)
 {
 	if (__builtin_constant_p(size) && size) {
@@ -989,7 +1008,7 @@ static __always_inline __alloc_size(1) void *_kmalloc_noprof(size_t size, gfp_t 
 
 		index = kmalloc_index(size);
 		return __kmalloc_cache_noprof(
-				kmalloc_caches[kmalloc_type(flags, token)][index],
+				__kmalloc_cache_nonnull(kmalloc_caches[kmalloc_type(flags, token)][index]),
 				flags, size);
 	}
 	return __kmalloc_noprof(PASS_TOKEN_PARAMS(size, token), flags);
@@ -1194,7 +1213,7 @@ static __always_inline __alloc_size(1) void *_kmalloc_node_noprof(size_t size, g
 
 		index = kmalloc_index(size);
 		return __kmalloc_cache_node_noprof(
-				kmalloc_caches[kmalloc_type(flags, token)][index],
+				__kmalloc_cache_nonnull(kmalloc_caches[kmalloc_type(flags, token)][index]),
 				flags, node, size);
 	}
 	return __kmalloc_node_noprof(PASS_KMALLOC_PARAMS(size, NULL, token), flags, node);
@@ -1202,7 +1221,11 @@ static __always_inline __alloc_size(1) void *_kmalloc_node_noprof(size_t size, g
 #define kmalloc_node_noprof(...)		_kmalloc_node_noprof(__VA_ARGS__, __kmalloc_token(__VA_ARGS__))
 #define kmalloc_node(...)			alloc_hooks(kmalloc_node_noprof(__VA_ARGS__))
 
+#ifdef __SAFE_C__
+static inline void *__safec_nullable _kmalloc_array_noprof(size_t n, size_t size, gfp_t flags, kmalloc_token_t token)
+#else
 static inline __alloc_size(1, 2) void *_kmalloc_array_noprof(size_t n, size_t size, gfp_t flags, kmalloc_token_t token)
+#endif
 {
 	size_t bytes;
 
@@ -1222,10 +1245,17 @@ void *kmalloc_array(size_t n, size_t size, gfp_t flags);
 #endif
 #define kmalloc_array(n, size, flags)		alloc_hooks(kmalloc_array_noprof(n, size, flags))
 
+#ifdef __SAFE_C__
+static inline void *__safec_nullable __must_check _krealloc_array_noprof(void *p,
+							 size_t new_n,
+							 size_t new_size,
+							 gfp_t flags, kmalloc_token_t token)
+#else
 static inline __realloc_size(2, 3) void * __must_check _krealloc_array_noprof(void *p,
 								       size_t new_n,
 								       size_t new_size,
 								       gfp_t flags, kmalloc_token_t token)
+#endif
 {
 	size_t bytes;
 
@@ -1285,8 +1315,13 @@ void *__kmalloc_node_track_caller_noprof(DECL_KMALLOC_PARAMS(size, b, token), gf
 #define kmalloc_track_caller_noprof(...)	\
 		kmalloc_node_track_caller_noprof(__VA_ARGS__, NUMA_NO_NODE, _RET_IP_)
 
+#ifdef __SAFE_C__
+static inline void *__safec_nullable _kmalloc_array_node_noprof(size_t n, size_t size, gfp_t flags,
+					       int node, kmalloc_token_t token)
+#else
 static inline __alloc_size(1, 2) void *_kmalloc_array_node_noprof(size_t n, size_t size, gfp_t flags,
 								  int node, kmalloc_token_t token)
+#endif
 {
 	size_t bytes;
 
@@ -1363,7 +1398,11 @@ void *kvmalloc_node(size_t size, gfp_t flags, int node);
 #define kmem_buckets_valloc(_b, _size, _flags)	\
 	alloc_hooks(__kvmalloc_node_noprof(PASS_KMALLOC_PARAMS(_size, _b, __kmalloc_token(_size)), 1, _flags, NUMA_NO_NODE))
 
+#ifdef __SAFE_C__
+static inline void *__safec_nullable
+#else
 static inline __alloc_size(1, 2) void *
+#endif
 _kvmalloc_array_node_noprof(size_t n, size_t size, gfp_t flags, int node, kmalloc_token_t token)
 {
 	size_t bytes;
@@ -1419,7 +1458,7 @@ void *kvrealloc_node_align(const void *p, size_t size, unsigned long align, gfp_
 #define kvrealloc_node(_p, _s, _f, _n)		kvrealloc_node_align(_p, _s, 1, _f, _n)
 #define kvrealloc(...)				kvrealloc_node(__VA_ARGS__, NUMA_NO_NODE)
 
-extern void kvfree(const void *addr);
+extern void kvfree(const void *__safec_nullable addr);
 DEFINE_FREE(kvfree, void *, if (!IS_ERR_OR_NULL(_T)) kvfree(_T))
 
 extern void kvfree_atomic(const void *addr);

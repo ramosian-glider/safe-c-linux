@@ -73,13 +73,13 @@
 #define PERCPU_DYNAMIC_RESERVE		(20 << PERCPU_DYNAMIC_SIZE_SHIFT)
 #endif
 
-extern void *pcpu_base_addr;
-extern const unsigned long *pcpu_unit_offsets;
+extern void *__safec_nullable pcpu_base_addr;
+extern const unsigned long *__unsafe_indexable __safec_nullable pcpu_unit_offsets;
 
 struct pcpu_group_info {
 	int			nr_units;	/* aligned # of units */
 	unsigned long		base_offset;	/* base address offset */
-	unsigned int		*cpu_map;	/* unit->cpu map, empty
+	unsigned int		*__safec_counted_by(nr_units) cpu_map;	/* unit->cpu map, empty
 						 * entries contain NR_CPUS */
 };
 
@@ -92,7 +92,7 @@ struct pcpu_alloc_info {
 	size_t			alloc_size;
 	size_t			__ai_size;	/* internal, don't use */
 	int			nr_groups;	/* 0 if grouping unnecessary */
-	struct pcpu_group_info	groups[];
+	struct pcpu_group_info	groups[] __safec_counted_by(nr_groups);
 };
 
 enum pcpu_fc {
@@ -109,7 +109,7 @@ extern enum pcpu_fc pcpu_chosen_fc;
 typedef int (pcpu_fc_cpu_to_node_fn_t)(int cpu);
 typedef int (pcpu_fc_cpu_distance_fn_t)(unsigned int from, unsigned int to);
 
-extern struct pcpu_alloc_info * __init pcpu_alloc_alloc_info(int nr_groups,
+extern struct pcpu_alloc_info *__safec_nullable __init pcpu_alloc_alloc_info(int nr_groups,
 							     int nr_units);
 extern void __init pcpu_free_alloc_info(struct pcpu_alloc_info *ai);
 
@@ -127,14 +127,14 @@ extern int __init pcpu_page_first_chunk(size_t reserved_size,
 				pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn);
 #endif
 
-extern bool __is_kernel_percpu_address(unsigned long addr, unsigned long *can_addr);
+extern bool __is_kernel_percpu_address(unsigned long addr, unsigned long *__safec_nullable can_addr);
 extern bool is_kernel_percpu_address(unsigned long addr);
 
 #if !defined(CONFIG_SMP) || !defined(CONFIG_HAVE_SETUP_PER_CPU_AREA)
 extern void __init setup_per_cpu_areas(void);
 #endif
 
-extern void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved,
+extern void __percpu *__safec_nullable pcpu_alloc_noprof(size_t size, size_t align, bool reserved,
 				   gfp_t gfp) __alloc_size(1);
 
 #define __alloc_percpu_gfp(_size, _align, _gfp)				\
@@ -154,9 +154,9 @@ extern void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved
 	((typeof(type) __percpu *)pcpu_alloc_noprof(sizeof(type),	\
 					__alignof__(type), false, GFP_KERNEL))
 
-extern void free_percpu(void __percpu *__pdata);
+extern void free_percpu(void __percpu *__safec_nullable __pdata);
 
-DEFINE_FREE(free_percpu, void __percpu *, free_percpu(_T))
+DEFINE_FREE(free_percpu, void __percpu *__safec_nullable, free_percpu(_T))
 
 extern phys_addr_t per_cpu_ptr_to_phys(void *addr);
 

@@ -266,7 +266,8 @@ void __swap_cache_add_folio(struct swap_cluster_info *ci,
 
 static void __swap_cache_do_del_folio(struct swap_cluster_info *ci,
 				      struct folio *folio,
-				      swp_entry_t entry, void *shadow)
+				      swp_entry_t entry,
+				      void *__safec_nullable shadow)
 {
 	unsigned long old_tb;
 	struct swap_info_struct *si;
@@ -327,7 +328,8 @@ static void __swap_cache_do_del_folio(struct swap_cluster_info *ci,
  * should be disabled.
  */
 void __swap_cache_del_folio(struct swap_cluster_info *ci, struct folio *folio,
-			    swp_entry_t entry, void *shadow, bool swapout)
+			    swp_entry_t entry, void *__safec_nullable shadow,
+			    bool swapout)
 {
 	unsigned long nr_pages = folio_nr_pages(folio);
 

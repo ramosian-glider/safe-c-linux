@@ -146,7 +146,7 @@ static void ppin_init(struct cpuinfo_x86 *c)
 {
 	const struct x86_cpu_id *id;
 	unsigned long long val;
-	struct ppin_info *info;
+	struct ppin_info *__single info;
 
 	id = x86_match_cpu(ppin_cpuids);
 	if (!id)
@@ -156,7 +156,9 @@ static void ppin_init(struct cpuinfo_x86 *c)
 	 * Testing the presence of the MSR is not enough. Need to check
 	 * that the PPIN_CTL allows reading of the PPIN.
 	 */
-	info = (struct ppin_info *)id->driver_data;
+	__unsafe {
+		info = __unsafe_forge_single(struct ppin_info *, id->driver_data);
+	}
 
 	if (rdmsrq_safe(info->msr_ppin_ctl, &val))
 		goto clear_ppin;
@@ -303,19 +305,21 @@ static inline bool flag_is_changeable_p(unsigned long flag)
 	 * the CPUID. Add "volatile" to not allow gcc to
 	 * optimize the subsequent calls to this function.
 	 */
-	asm volatile ("pushfl		\n\t"
-		      "pushfl		\n\t"
-		      "popl %0		\n\t"
-		      "movl %0, %1	\n\t"
-		      "xorl %2, %0	\n\t"
-		      "pushl %0		\n\t"
-		      "popfl		\n\t"
-		      "pushfl		\n\t"
-		      "popl %0		\n\t"
-		      "popfl		\n\t"
+	__unsafe {
+		asm volatile ("pushfl		\n\t"
+			      "pushfl		\n\t"
+			      "popl %0		\n\t"
+			      "movl %0, %1	\n\t"
+			      "xorl %2, %0	\n\t"
+			      "pushl %0		\n\t"
+			      "popfl		\n\t"
+			      "pushfl		\n\t"
+			      "popl %0		\n\t"
+			      "popfl		\n\t"
 
-		      : "=&r" (f1), "=&r" (f2)
-		      : "ir" (flag));
+			      : "=&r" (f1), "=&r" (f2)
+			      : "ir" (flag));
+	}
 
 	return (f1 ^ f2) & flag;
 }
@@ -458,7 +462,9 @@ void native_write_cr0(unsigned long val)
 	unsigned long bits_missing = 0;
 
 set_register:
-	asm volatile("mov %0,%%cr0": "+r" (val) : : "memory");
+	__unsafe {
+		asm volatile("mov %0,%%cr0": "+r" (val) : : "memory");
+	}
 
 	if (static_branch_likely(&cr_pinning)) {
 		if (unlikely((val & X86_CR0_WP) != X86_CR0_WP)) {
@@ -477,7 +483,9 @@ void __no_profile native_write_cr4(unsigned long val)
 	unsigned long bits_changed = 0;
 
 set_register:
-	asm volatile("mov %0,%%cr4": "+r" (val) : : "memory");
+	__unsafe {
+		asm volatile("mov %0,%%cr4": "+r" (val) : : "memory");
+	}
 
 	if (static_branch_likely(&cr_pinning)) {
 		if (unlikely((val & cr4_pinned_mask) != cr4_pinned_bits)) {
@@ -541,7 +549,7 @@ static void __init setup_cr_pinning(void)
 static __init int x86_nofsgsbase_setup(char *arg)
 {
 	/* Require an exact match without trailing characters. */
-	if (strlen(arg))
+	if (arg[0] != '\0')
 		return 0;
 
 	/* Do not emit a message if the feature is not present. */
@@ -725,7 +733,7 @@ static void filter_cpuid_features(struct cpuinfo_x86 *c, bool warn)
  */
 
 /* Look up CPU names by table lookup. */
-static const char *table_lookup_model(struct cpuinfo_x86 *c)
+static const char *__safec_nullable table_lookup_model(struct cpuinfo_x86 *c)
 {
 #ifdef CONFIG_X86_32
 	const struct legacy_cpu_model_info *info;
@@ -823,16 +831,16 @@ static const struct cpu_dev *cpu_devs[X86_VENDOR_NUM] = {};
 
 static void get_model_name(struct cpuinfo_x86 *c)
 {
-	unsigned int *v;
+	u32 regs[12];
 	char *p, *q, *s;
 
 	if (c->extended_cpuid_level < 0x80000004)
 		return;
 
-	v = (unsigned int *)c->x86_model_id;
-	cpuid(0x80000002, &v[0], &v[1], &v[2], &v[3]);
-	cpuid(0x80000003, &v[4], &v[5], &v[6], &v[7]);
-	cpuid(0x80000004, &v[8], &v[9], &v[10], &v[11]);
+	cpuid(0x80000002, &regs[0], &regs[1], &regs[2], &regs[3]);
+	cpuid(0x80000003, &regs[4], &regs[5], &regs[6], &regs[7]);
+	cpuid(0x80000004, &regs[8], &regs[9], &regs[10], &regs[11]);
+	memcpy(c->x86_model_id, regs, sizeof(regs));
 	c->x86_model_id[48] = 0;
 
 	/* Trim whitespace */
@@ -919,12 +927,16 @@ void get_cpu_vendor(struct cpuinfo_x86 *c)
 	int i;
 
 	for (i = 0; i < X86_VENDOR_NUM; i++) {
+		const char *__null_terminated __safec_nullable ident0,
+			   *__null_terminated __safec_nullable ident1;
+
 		if (!cpu_devs[i])
 			break;
 
-		if (!strcmp(v, cpu_devs[i]->c_ident[0]) ||
-		    (cpu_devs[i]->c_ident[1] &&
-		     !strcmp(v, cpu_devs[i]->c_ident[1]))) {
+		ident0 = cpu_devs[i]->c_ident[0];
+		ident1 = cpu_devs[i]->c_ident[1];
+		if ((ident0 && !strcmp(v, ident0)) ||
+		    (ident1 && !strcmp(v, ident1))) {
 
 			this_cpu = cpu_devs[i];
 			c->x86_vendor = this_cpu->c_x86_vendor;
@@ -932,8 +944,14 @@ void get_cpu_vendor(struct cpuinfo_x86 *c)
 		}
 	}
 
-	pr_err_once("CPU: vendor_id '%s' unknown, using generic init.\n" \
-		    "CPU: Your system may be unstable.\n", v);
+	{
+		char vid[sizeof(c->x86_vendor_id)];
+
+		memcpy(vid, v, sizeof(vid));
+		vid[sizeof(vid) - 1] = '\0';
+		pr_err_once("CPU: vendor_id '%s' unknown, using generic init.\n" \
+			    "CPU: Your system may be unstable.\n", vid);
+	}
 
 	c->x86_vendor = X86_VENDOR_UNKNOWN;
 	this_cpu = &default_cpu;
@@ -943,11 +961,13 @@ void cpu_detect(struct cpuinfo_x86 *c)
 {
 	const struct leaf_0x0_0 *l0 = cpuid_leaf(c, 0x0);
 	const struct leaf_0x1_0 *l1;
+	u32 vid[3];
 
 	c->cpuid_level = l0->max_std_leaf;
-	*(u32 *)&c->x86_vendor_id[0] = l0->cpu_vendorid_0;
-	*(u32 *)&c->x86_vendor_id[4] = l0->cpu_vendorid_1;
-	*(u32 *)&c->x86_vendor_id[8] = l0->cpu_vendorid_2;
+	vid[0] = l0->cpu_vendorid_0;
+	vid[1] = l0->cpu_vendorid_1;
+	vid[2] = l0->cpu_vendorid_2;
+	memcpy(c->x86_vendor_id, vid, sizeof(vid));
 
 	c->x86 = 4;
 
@@ -1657,14 +1677,26 @@ static void detect_nopl(void)
 
 static inline bool parse_set_clear_cpuid(char *arg, bool set)
 {
-	char *opt;
 	int taint = 0;
 
 	while (arg) {
 		bool found = false;
 		unsigned int bit;
+#ifdef __SAFE_C__
+		const char *__null_terminated __safec_nullable opt;
+		const char *__null_terminated action = set ? "setcpuid" : "clearcpuid";
+
+		__unsafe {
+			opt = __unsafe_forge_null_terminated(const char *, strsep(&arg, ","));
+		}
+		if (!opt)
+			continue;
+#else
+		char *opt;
+		const char *action = set ? "setcpuid" : "clearcpuid";
 
 		opt = strsep(&arg, ",");
+#endif
 
 		/*
 		 * Handle naked numbers first for feature flags which don't
@@ -1697,8 +1729,8 @@ static inline bool parse_set_clear_cpuid(char *arg, bool set)
 		}
 
 		for (bit = 0; bit < 32 * (NCAPINTS + NBUGINTS); bit++) {
-			const char *flag;
-			const char *kind;
+			const char *__null_terminated flag;
+			const char *__null_terminated kind;
 
 			if (bit < 32 * NCAPINTS) {
 				flag = x86_cap_flags[bit];
@@ -1729,7 +1761,7 @@ static inline bool parse_set_clear_cpuid(char *arg, bool set)
 		}
 
 		if (!found)
-			pr_warn("%s: unknown CPU flag: %s", set ? "setcpuid" : "clearcpuid", opt);
+			pr_warn("%s: unknown CPU flag: %s", action, opt);
 	}
 
 	return taint;
@@ -1893,10 +1925,24 @@ static void __init early_identify_cpu(struct cpuinfo_x86 *c)
 
 void __init init_cpu_devs(void)
 {
-	const struct cpu_dev *const *cdev;
+	const struct cpu_dev *const *__safec_bidi_indexable cdev;
+	const struct cpu_dev *const *__safec_bidi_indexable cdev_end;
 	int count = 0;
 
-	for (cdev = __x86_cpu_dev_start; cdev < __x86_cpu_dev_end; cdev++) {
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t bytes = (uintptr_t)__x86_cpu_dev_end - (uintptr_t)__x86_cpu_dev_start;
+
+		cdev = __unsafe_forge_bidi_indexable(const struct cpu_dev *const *,
+						     __x86_cpu_dev_start, bytes);
+		cdev_end = cdev + bytes / sizeof(*cdev);
+	}
+#else
+	cdev = __x86_cpu_dev_start;
+	cdev_end = __x86_cpu_dev_end;
+#endif
+
+	for (; cdev < cdev_end; cdev++) {
 		const struct cpu_dev *cpudev = *cdev;
 
 		if (count >= X86_VENDOR_NUM)
@@ -2082,10 +2128,10 @@ no_cpuid:
 
 	/* If the model name is still unset, do table lookup. */
 	if (!c->x86_model_id[0]) {
-		const char *p;
+		const char *__null_terminated __safec_nullable p;
 		p = table_lookup_model(c);
 		if (p)
-			strcpy(c->x86_model_id, p);
+			snprintf(c->x86_model_id, sizeof(c->x86_model_id), "%s", p);
 		else
 			/* Last resort... */
 			sprintf(c->x86_model_id, "%02x/%02x",
@@ -2195,20 +2241,45 @@ void identify_secondary_cpu(unsigned int cpu)
 
 void print_cpu_info(struct cpuinfo_x86 *c)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable vendor = NULL;
+	const char *__null_terminated model_str;
+	char model_buf[sizeof(c->x86_model_id)];
+	char vendor_buf[sizeof(c->x86_vendor_id)];
+#else
 	const char *vendor = NULL;
+	const char *model_str = c->x86_model_id;
+#endif
 
 	if (c->x86_vendor < X86_VENDOR_NUM) {
 		vendor = this_cpu->c_vendor;
 	} else {
-		if (c->cpuid_level >= 0)
+		if (c->cpuid_level >= 0) {
+#ifdef __SAFE_C__
+			memcpy(vendor_buf, c->x86_vendor_id, sizeof(vendor_buf));
+			vendor_buf[sizeof(vendor_buf) - 1] = '\0';
+			__unsafe {
+				vendor = __unsafe_forge_null_terminated(const char *, vendor_buf);
+			}
+#else
 			vendor = c->x86_vendor_id;
+#endif
+		}
 	}
 
-	if (vendor && !strstr(c->x86_model_id, vendor))
+#ifdef __SAFE_C__
+	memcpy(model_buf, c->x86_model_id, sizeof(model_buf));
+	model_buf[sizeof(model_buf) - 1] = '\0';
+	__unsafe {
+		model_str = __unsafe_forge_null_terminated(const char *, model_buf);
+	}
+#endif
+
+	if (vendor && !strstr(model_str, vendor))
 		pr_cont("%s ", vendor);
 
 	if (c->x86_model_id[0])
-		pr_cont("%s", c->x86_model_id);
+		pr_cont("%s", model_str);
 	else
 		pr_cont("%d86", c->x86);
 
@@ -2281,7 +2352,7 @@ static inline void idt_syscall_init(void)
 		 */
 		wrmsrq_safe(MSR_IA32_SYSENTER_CS, (u64)__KERNEL_CS);
 		wrmsrq_safe(MSR_IA32_SYSENTER_ESP,
-			    (unsigned long)(cpu_entry_stack(smp_processor_id()) + 1));
+			    (unsigned long)cpu_entry_stack(smp_processor_id()) + sizeof(struct entry_stack));
 		wrmsrq_safe(MSR_IA32_SYSENTER_EIP, (u64)entry_SYSENTER_compat);
 	} else {
 		wrmsrq_cstar((unsigned long)entry_SYSCALL32_ignore);
@@ -2379,13 +2450,14 @@ static inline void setup_getcpu(int cpu)
 #ifdef CONFIG_X86_64
 static inline void tss_setup_ist(struct tss_struct *tss)
 {
-	/* Set up the per-CPU TSS IST stacks */
-	tss->x86_tss.ist[IST_INDEX_DF] = __this_cpu_ist_top_va(DF);
-	tss->x86_tss.ist[IST_INDEX_NMI] = __this_cpu_ist_top_va(NMI);
-	tss->x86_tss.ist[IST_INDEX_DB] = __this_cpu_ist_top_va(DB);
-	tss->x86_tss.ist[IST_INDEX_MCE] = __this_cpu_ist_top_va(MCE);
-	/* Only mapped when SEV-ES is active */
-	tss->x86_tss.ist[IST_INDEX_VC] = __this_cpu_ist_top_va(VC);
+	__unsafe {
+		tss->x86_tss.ist[IST_INDEX_DF] = __this_cpu_ist_top_va(DF);
+		tss->x86_tss.ist[IST_INDEX_NMI] = __this_cpu_ist_top_va(NMI);
+		tss->x86_tss.ist[IST_INDEX_DB] = __this_cpu_ist_top_va(DB);
+		tss->x86_tss.ist[IST_INDEX_MCE] = __this_cpu_ist_top_va(MCE);
+		/* Only mapped when SEV-ES is active */
+		tss->x86_tss.ist[IST_INDEX_VC] = __this_cpu_ist_top_va(VC);
+	}
 }
 #else /* CONFIG_X86_64 */
 static inline void tss_setup_ist(struct tss_struct *tss) { }
@@ -2507,7 +2579,7 @@ void cpu_init(void)
 	 * sp0 points to the entry trampoline stack regardless of what task
 	 * is running.
 	 */
-	load_sp0((unsigned long)(cpu_entry_stack(cpu) + 1));
+	load_sp0((unsigned long)cpu_entry_stack(cpu) + sizeof(struct entry_stack));
 
 	load_mm_ldt(&init_mm);
 
@@ -2676,7 +2748,14 @@ void __init arch_cpu_finalize_init(void)
 /* Control TLB flushing methods */
 static int __init tlbi_setup(char *str)
 {
-	if (!strcmp(str, "ipi"))
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+#else
+	const char *s = str;
+#endif
+	if (!strcmp(s, "ipi"))
 		setup_clear_cpu_cap(X86_FEATURE_INVLPGB);
 
 	return 1;

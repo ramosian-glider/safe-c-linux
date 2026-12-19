@@ -123,7 +123,16 @@ struct bvec_iter_all {
 static __always_inline const struct bio_vec *
 __bvec_iter_bvec(const struct bio_vec *bvecs, const struct bvec_iter iter)
 {
+#ifdef __SAFE_C__
+	const struct bio_vec *__ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(const struct bio_vec *,
+			(unsigned long)bvecs + (unsigned long)iter.bi_idx * sizeof(struct bio_vec));
+	}
+	return __ret;
+#else
 	return bvecs + iter.bi_idx;
+#endif
 }
 
 /* multi-page (mp_bvec) helpers */
@@ -179,8 +188,18 @@ bvec_iter_len(const struct bio_vec *bvecs, const struct bvec_iter iter)
 static __always_inline struct page *
 bvec_iter_page(const struct bio_vec *bvecs, const struct bvec_iter iter)
 {
+#ifdef __SAFE_C__
+	struct page *__ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(struct page *,
+			(unsigned long)mp_bvec_iter_page(bvecs, iter) +
+			(unsigned long)mp_bvec_iter_page_idx(bvecs, iter) * sizeof(struct page));
+	}
+	return __ret;
+#else
 	return mp_bvec_iter_page(bvecs, iter) +
 		mp_bvec_iter_page_idx(bvecs, iter);
+#endif
 }
 
 static __always_inline struct bio_vec
@@ -207,10 +226,24 @@ static inline bool bvec_iter_advance(const struct bio_vec *bv,
 	iter->bi_size -= bytes;
 	bytes += iter->bi_offset;
 
+#ifdef __SAFE_C__
+	while (bytes) {
+		const struct bio_vec *__cur;
+		__unsafe {
+			__cur = __unsafe_forge_single(const struct bio_vec *,
+				(unsigned long)bv + (unsigned long)idx * sizeof(struct bio_vec));
+		}
+		if (bytes < __cur->bv_len)
+			break;
+		bytes -= __cur->bv_len;
+		idx++;
+	}
+#else
 	while (bytes && bytes >= bv[idx].bv_len) {
 		bytes -= bv[idx].bv_len;
 		idx++;
 	}
+#endif
 
 	iter->bi_idx = idx;
 	iter->bi_offset = bytes;
@@ -225,8 +258,16 @@ static inline void bvec_iter_advance_single(const struct bio_vec *bv,
 				struct bvec_iter *iter, unsigned int bytes)
 {
 	unsigned int done = iter->bi_offset + bytes;
-
+#ifdef __SAFE_C__
+	const struct bio_vec *__cur;
+	__unsafe {
+		__cur = __unsafe_forge_single(const struct bio_vec *,
+			(unsigned long)bv + (unsigned long)iter->bi_idx * sizeof(struct bio_vec));
+	}
+	if (done == __cur->bv_len) {
+#else
 	if (done == bv[iter->bi_idx].bv_len) {
+#endif
 		done = 0;
 		iter->bi_idx++;
 	}
@@ -260,10 +301,25 @@ static inline void bvec_advance(const struct bio_vec *bvec,
 	struct bio_vec *bv = &iter_all->bv;
 
 	if (iter_all->done) {
+#ifdef __SAFE_C__
+		__unsafe {
+			bv->bv_page = __unsafe_forge_single(struct page *,
+				(unsigned long)bv->bv_page + sizeof(struct page));
+		}
+#else
 		bv->bv_page++;
+#endif
 		bv->bv_offset = 0;
 	} else {
+#ifdef __SAFE_C__
+		__unsafe {
+			bv->bv_page = __unsafe_forge_single(struct page *,
+				(unsigned long)bvec->bv_page +
+				(unsigned long)(bvec->bv_offset >> PAGE_SHIFT) * sizeof(struct page));
+		}
+#else
 		bv->bv_page = bvec->bv_page + (bvec->bv_offset >> PAGE_SHIFT);
+#endif
 		bv->bv_offset = bvec->bv_offset & ~PAGE_MASK;
 	}
 	bv->bv_len = min_t(unsigned int, PAGE_SIZE - bv->bv_offset,
@@ -307,7 +363,7 @@ static inline void memcpy_from_bvec(char *to, struct bio_vec *bvec)
  *
  * Must be called on single-page bvecs only.
  */
-static inline void memcpy_to_bvec(struct bio_vec *bvec, const char *from)
+static inline void memcpy_to_bvec(struct bio_vec *bvec, const void *from)
 {
 	memcpy_to_page(bvec->bv_page, bvec->bv_offset, from, bvec->bv_len);
 }
@@ -332,7 +388,18 @@ static inline void memzero_bvec(struct bio_vec *bvec)
 static inline void *bvec_virt(struct bio_vec *bvec)
 {
 	WARN_ON_ONCE(PageHighMem(bvec->bv_page));
+#ifdef __SAFE_C__
+	{
+		void *__single __ret;
+		__unsafe {
+			__ret = __unsafe_forge_single(void *,
+				(unsigned long)page_address(bvec->bv_page) + bvec->bv_offset);
+		}
+		return __ret;
+	}
+#else
 	return page_address(bvec->bv_page) + bvec->bv_offset;
+#endif
 }
 
 /**

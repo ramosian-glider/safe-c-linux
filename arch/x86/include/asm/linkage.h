@@ -5,15 +5,21 @@
 #include <linux/stringify.h>
 #include <asm/ibt.h>
 
+#ifndef __SAFE_C__
 #undef notrace
 #define notrace __attribute__((no_instrument_function))
+#endif
 
 #ifdef CONFIG_64BIT
 /*
  * The generic version tends to create spurious ENDBR instructions under
  * certain conditions.
  */
+#ifdef __SAFE_C__
+#define _THIS_IP_ ({ unsigned long __here = 0; __unsafe { asm ("lea 0(%%rip), %0" : "=r" (__here)); } __here; })
+#else
 #define _THIS_IP_ ({ unsigned long __here; asm ("lea 0(%%rip), %0" : "=r" (__here)); __here; })
+#endif
 #endif
 
 #ifdef CONFIG_X86_32
@@ -147,6 +153,9 @@
  */
 #ifdef __ASSEMBLER__
 #define SYM_PIC_ALIAS(sym)	SYM_ALIAS(__pi_ ## sym, sym, SYM_L_GLOBAL)
+#elif defined(__SAFE_C__)
+/* Emitted via arch/x86/boot/startup/exports.h PROVIDE() since __alias__ is disallowed. */
+#define SYM_PIC_ALIAS(sym)
 #else
 #define SYM_PIC_ALIAS(sym)	extern typeof(sym) __PASTE(__pi_, sym) __alias(sym)
 #endif

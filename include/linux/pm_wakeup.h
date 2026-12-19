@@ -105,8 +105,8 @@ static inline bool device_out_band_wakeup(struct device *dev)
 }
 
 /* drivers/base/power/wakeup.c */
-extern struct wakeup_source *wakeup_source_register(struct device *dev,
-						    const char *name);
+extern struct wakeup_source *__safec_nullable wakeup_source_register(struct device *__safec_nullable dev,
+							      const char *name);
 extern void wakeup_source_unregister(struct wakeup_source *ws);
 extern int wakeup_sources_read_lock(void);
 extern void wakeup_sources_read_unlock(int idx);
@@ -135,8 +135,8 @@ static inline bool device_can_wakeup(struct device *dev)
 	return dev->power.can_wakeup;
 }
 
-static inline struct wakeup_source *wakeup_source_register(struct device *dev,
-							   const char *name)
+static inline struct wakeup_source *__safec_nullable wakeup_source_register(struct device *__safec_nullable dev,
+								     const char *name)
 {
 	return NULL;
 }
@@ -242,9 +242,25 @@ static inline int device_init_wakeup(struct device *dev, bool enable)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void *__safec_device_to_void(struct device *dev)
+{
+	return dev;
+}
+
+__unsafe static inline struct device *__safec_void_to_device(void *data)
+{
+	return data;
+}
+#endif
+
 static void device_disable_wakeup(void *dev)
 {
+#ifdef __SAFE_C__
+	device_init_wakeup(__safec_void_to_device(dev), false);
+#else
 	device_init_wakeup(dev, false);
+#endif
 }
 
 /**
@@ -256,7 +272,12 @@ static void device_disable_wakeup(void *dev)
 static inline int devm_device_init_wakeup(struct device *dev)
 {
 	device_init_wakeup(dev, true);
+#ifdef __SAFE_C__
+	return devm_add_action_or_reset(dev, device_disable_wakeup,
+					__safec_device_to_void(dev));
+#else
 	return devm_add_action_or_reset(dev, device_disable_wakeup, dev);
+#endif
 }
 
 #endif /* _LINUX_PM_WAKEUP_H */

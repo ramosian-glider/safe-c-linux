@@ -16,12 +16,15 @@
 static inline unsigned long *pt_regs_nr(struct pt_regs *regs, int nr)
 {
 	int reg_offset = pt_regs_offset(regs, nr);
-	static unsigned long __dummy;
+	__unsafe static unsigned long __dummy;
 
 	if (WARN_ON_ONCE(reg_offset < 0))
 		return &__dummy;
 
-	return (unsigned long *)((unsigned long)regs + reg_offset);
+	__unsafe {
+		return __unsafe_forge_single(unsigned long *,
+					     (unsigned long)regs + reg_offset);
+	}
 }
 
 static inline unsigned long
@@ -68,8 +71,21 @@ static bool ex_handler_zeropad(const struct exception_table_entry *e,
 	if (len > MAX_INSN_SIZE)
 		return false;
 
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = insn_decode(&insn, __unsafe_forge_single(void *, regs->ip),
+					 len, INSN_MODE_KERN);
+		}
+		if (rc)
+			return false;
+	}
+#else
 	if (insn_decode(&insn, (void *) regs->ip, len, INSN_MODE_KERN))
 		return false;
+#endif
 	if (insn.length != len)
 		return false;
 
@@ -91,7 +107,9 @@ static bool ex_handler_zeropad(const struct exception_table_entry *e,
 	if (!reg)
 		return false;
 
-	*reg = *(unsigned long *)addr >> (offset * 8);
+	__unsafe {
+		*reg = *__unsafe_forge_single(unsigned long *, addr) >> (offset * 8);
+	}
 	return ex_handler_default(e, regs);
 }
 
@@ -194,9 +212,11 @@ static bool ex_handler_msr(const struct exception_table_entry *fixup,
 static bool ex_handler_clear_fs(const struct exception_table_entry *fixup,
 				struct pt_regs *regs)
 {
-	if (cpu_feature_enabled(X86_BUG_NULL_SEG))
-		asm volatile ("mov %0, %%fs" : : "rm" (__USER_DS));
-	asm volatile ("mov %0, %%fs" : : "rm" (0));
+	__unsafe {
+		if (cpu_feature_enabled(X86_BUG_NULL_SEG))
+			asm volatile ("mov %0, %%fs" : : "rm" (__USER_DS));
+		asm volatile ("mov %0, %%fs" : : "rm" (0));
+	}
 	return ex_handler_default(fixup, regs);
 }
 

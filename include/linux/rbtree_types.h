@@ -2,21 +2,22 @@
 #ifndef _LINUX_RBTREE_TYPES_H
 #define _LINUX_RBTREE_TYPES_H
 
+
 struct rb_node {
 	unsigned long  __rb_parent_color;
-	struct rb_node *rb_right;
-	struct rb_node *rb_left;
+	struct rb_node *__safec_nullable rb_right;
+	struct rb_node *__safec_nullable rb_left;
 } __attribute__((aligned(sizeof(long))));
 /* The alignment might seem pointless, but allegedly CRIS needs it */
 
 struct rb_node_linked {
 	struct rb_node		node;
-	struct rb_node_linked	*prev;
-	struct rb_node_linked	*next;
+	struct rb_node_linked	*__safec_nullable prev;
+	struct rb_node_linked	*__safec_nullable next;
 };
 
 struct rb_root {
-	struct rb_node *rb_node;
+	struct rb_node *__safec_nullable rb_node;
 };
 
 /*
@@ -31,7 +32,7 @@ struct rb_root {
  */
 struct rb_root_cached {
 	struct rb_root rb_root;
-	struct rb_node *rb_leftmost;
+	struct rb_node *__safec_nullable rb_leftmost;
 };
 
 /*
@@ -40,8 +41,9 @@ struct rb_root_cached {
  */
 struct rb_root_linked {
 	struct rb_root		rb_root;
-	struct rb_node_linked	*rb_leftmost;
+	struct rb_node_linked	*__safec_nullable rb_leftmost;
 };
+
 
 #define RB_ROOT (struct rb_root) { NULL, }
 #define RB_ROOT_CACHED (struct rb_root_cached) { {NULL, }, NULL }

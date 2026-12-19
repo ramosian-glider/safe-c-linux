@@ -62,7 +62,7 @@ extern const __be32 *of_translate_dma_region(struct device_node *dev, const __be
 extern u64 of_translate_address(struct device_node *np, const __be32 *addr);
 extern int of_address_to_resource(struct device_node *dev, int index,
 				  struct resource *r);
-extern void __iomem *of_iomap(struct device_node *device, int index);
+extern void __iomem *__safec_nullable of_iomap(struct device_node *device, int index);
 void __iomem *of_io_request_and_map(struct device_node *device,
 				    int index, const char *name);
 
@@ -70,7 +70,7 @@ void __iomem *of_io_request_and_map(struct device_node *device,
  * the address space flags too. The PCI version uses a BAR number
  * instead of an absolute index
  */
-extern const __be32 *__of_get_address(struct device_node *dev, int index, int bar_no,
+extern const __be32 *__safec_nullable __of_get_address(struct device_node *dev, int index, int bar_no,
 				      u64 *size, unsigned int *flags);
 
 int of_property_read_reg(struct device_node *np, int idx, u64 *addr, u64 *size);
@@ -79,7 +79,7 @@ extern int of_pci_range_parser_init(struct of_pci_range_parser *parser,
 			struct device_node *node);
 extern int of_pci_dma_range_parser_init(struct of_pci_range_parser *parser,
 			struct device_node *node);
-extern struct of_pci_range *of_pci_range_parser_one(
+extern struct of_pci_range *__safec_nullable of_pci_range_parser_one(
 					struct of_pci_range_parser *parser,
 					struct of_pci_range *range);
 extern int of_pci_address_to_resource(struct device_node *dev, int bar,
@@ -103,7 +103,7 @@ static inline u64 of_translate_address(struct device_node *np,
 	return OF_BAD_ADDR;
 }
 
-static inline const __be32 *__of_get_address(struct device_node *dev, int index, int bar_no,
+static inline const __be32 *__safec_nullable __of_get_address(struct device_node *dev, int index, int bar_no,
 					     u64 *size, unsigned int *flags)
 {
 	return NULL;
@@ -126,7 +126,7 @@ static inline int of_pci_dma_range_parser_init(struct of_pci_range_parser *parse
 	return -ENOSYS;
 }
 
-static inline struct of_pci_range *of_pci_range_parser_one(
+static inline struct of_pci_range *__safec_nullable of_pci_range_parser_one(
 					struct of_pci_range_parser *parser,
 					struct of_pci_range *range)
 {
@@ -161,7 +161,7 @@ static inline bool of_dma_is_coherent(struct device_node *np)
 #ifdef CONFIG_OF
 extern int of_address_to_resource(struct device_node *dev, int index,
 				  struct resource *r);
-void __iomem *of_iomap(struct device_node *node, int index);
+void __iomem *__safec_nullable of_iomap(struct device_node *node, int index);
 #else
 static inline int of_address_to_resource(struct device_node *dev, int index,
 					 struct resource *r)
@@ -169,20 +169,20 @@ static inline int of_address_to_resource(struct device_node *dev, int index,
 	return -EINVAL;
 }
 
-static inline void __iomem *of_iomap(struct device_node *device, int index)
+static inline void __iomem *__safec_nullable of_iomap(struct device_node *device, int index)
 {
 	return NULL;
 }
 #endif
 #define of_range_parser_init of_pci_range_parser_init
 
-static inline const __be32 *of_get_address(struct device_node *dev, int index,
+static inline const __be32 *__safec_nullable of_get_address(struct device_node *dev, int index,
 					   u64 *size, unsigned int *flags)
 {
 	return __of_get_address(dev, index, -1, size, flags);
 }
 
-static inline const __be32 *of_get_pci_address(struct device_node *dev, int bar_no,
+static inline const __be32 *__safec_nullable of_get_pci_address(struct device_node *dev, int bar_no,
 					       u64 *size, unsigned int *flags)
 {
 	return __of_get_address(dev, -1, bar_no, size, flags);

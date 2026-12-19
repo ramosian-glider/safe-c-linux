@@ -118,7 +118,8 @@ static struct kobj_attribute oops_count_attr = __ATTR_RO(oops_count);
 
 static __init int kernel_exit_sysfs_init(void)
 {
-	sysfs_add_file_to_group(kernel_kobj, &oops_count_attr.attr, NULL);
+	if (kernel_kobj)
+		sysfs_add_file_to_group(kernel_kobj, &oops_count_attr.attr, NULL);
 	return 0;
 }
 late_initcall(kernel_exit_sysfs_init);
@@ -161,7 +162,7 @@ static void __exit_signal(struct release_task_post *post, struct task_struct *ts
 	struct signal_struct *sig = tsk->signal;
 	bool group_dead = thread_group_leader(tsk);
 	struct sighand_struct *sighand;
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty = NULL;
 	u64 utime, stime;
 
 	sighand = rcu_dereference_check(tsk->sighand,
@@ -176,8 +177,10 @@ static void __exit_signal(struct release_task_post *post, struct task_struct *ts
 		 * If there is any task waiting for the group exit
 		 * then notify it:
 		 */
-		if (sig->notify_count > 0 && !--sig->notify_count)
-			wake_up_process(sig->group_exec_task);
+		if (sig->notify_count > 0 && !--sig->notify_count) {
+			if (sig->group_exec_task)
+				wake_up_process(sig->group_exec_task);
+		}
 
 		if (tsk == sig->curr_target)
 			sig->curr_target = next_thread(tsk);
@@ -200,7 +203,9 @@ static void __exit_signal(struct release_task_post *post, struct task_struct *ts
 	sig->nivcsw += tsk->nivcsw;
 	sig->inblock += task_io_get_inblock(tsk);
 	sig->oublock += task_io_get_oublock(tsk);
+#if !defined(__SAFE_C__) || defined(CONFIG_TASK_XACCT) || defined(CONFIG_TASK_IO_ACCOUNTING)
 	task_io_accounting_add(&sig->ioac, &tsk->ioac);
+#endif
 	sig->sum_sched_runtime += tsk->se.sum_exec_runtime;
 	sig->nr_threads--;
 	__unhash_process(post, tsk, group_dead);
@@ -211,11 +216,13 @@ static void __exit_signal(struct release_task_post *post, struct task_struct *ts
 	 * the smp_acquire__after_ctrl_dep() in the sighand == NULL
 	 * path of lock_task_sighand().
 	 */
-	smp_store_release(&tsk->sighand, NULL);
+	__unsafe {
+		smp_store_release(&tsk->sighand, NULL);
+	}
 	spin_unlock(&sighand->siglock);
 
 	__cleanup_sighand(sighand);
-	if (group_dead)
+	if (group_dead && tty)
 		tty_kref_put(tty);
 }
 
@@ -236,9 +243,11 @@ void put_task_struct_rcu_user(struct task_struct *task)
 		call_rcu(&task->rcu, delayed_put_task_struct);
 }
 
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
 void __weak release_thread(struct task_struct *dead_task)
 {
 }
+#endif
 
 void release_task(struct task_struct *p)
 {
@@ -289,7 +298,8 @@ repeat:
 	}
 
 	write_unlock_irq(&tasklist_lock);
-	proc_flush_pid(thread_pid);
+	if (thread_pid)
+		proc_flush_pid(thread_pid);
 	put_pid(thread_pid);
 	exit_cred_namespaces(p);
 	add_device_randomness(&p->se.sum_exec_runtime,
@@ -352,7 +362,7 @@ EXPORT_SYMBOL_GPL(rcuwait_wake_up);
  * "I ask you, have you ever known what it is to be an orphan?"
  */
 static int will_become_orphaned_pgrp(struct pid *pgrp,
-					struct task_struct *ignored_task)
+					struct task_struct *__safec_nullable ignored_task)
 {
 	struct task_struct *p;
 
@@ -375,7 +385,7 @@ int is_current_pgrp_orphaned(void)
 	int retval;
 
 	read_lock(&tasklist_lock);
-	retval = will_become_orphaned_pgrp(task_pgrp(current), NULL);
+	retval = will_become_orphaned_pgrp(task_pgrp(current), 0);
 	read_unlock(&tasklist_lock);
 
 	return retval;
@@ -399,28 +409,44 @@ static bool has_stopped_jobs(struct pid *pgrp)
  * send them a SIGHUP and then a SIGCONT. (POSIX 3.2.2.2)
  */
 static void
-kill_orphaned_pgrp(struct task_struct *tsk, struct task_struct *parent)
+kill_orphaned_pgrp(struct task_struct *tsk, struct task_struct *__safec_nullable parent)
 {
 	struct pid *pgrp = task_pgrp(tsk);
-	struct task_struct *ignored_task = tsk;
+	struct task_struct *p;
+	struct task_struct *__safec_nullable ignored_task = tsk;
 
-	if (!parent)
+	if (!parent) {
 		/* exit: our father is in a different pgrp than
 		 * we are and we were the only connection outside.
 		 */
-		parent = tsk->real_parent;
-	else
+		p = tsk->real_parent;
+	} else {
 		/* reparent: our child is in a different pgrp than
 		 * we are, and it was the only connection outside.
 		 */
-		ignored_task = NULL;
+		p = parent;
+		ignored_task = 0;
+	}
 
-	if (task_pgrp(parent) != pgrp &&
-	    task_session(parent) == task_session(tsk) &&
+	if (task_pgrp(p) != pgrp &&
+	    task_session(p) == task_session(tsk) &&
 	    will_become_orphaned_pgrp(pgrp, ignored_task) &&
 	    has_stopped_jobs(pgrp)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			__kill_pgrp_info(SIGHUP,
+					 __unsafe_forge_single(struct kernel_siginfo *,
+							       (void *)1UL),
+					 pgrp);
+			__kill_pgrp_info(SIGCONT,
+					 __unsafe_forge_single(struct kernel_siginfo *,
+							       (void *)1UL),
+					 pgrp);
+		}
+#else
 		__kill_pgrp_info(SIGHUP, SEND_SIG_PRIV, pgrp);
 		__kill_pgrp_info(SIGCONT, SEND_SIG_PRIV, pgrp);
+#endif
 	}
 }
 
@@ -430,10 +456,10 @@ static void coredump_task_exit(struct task_struct *tsk,
 	struct core_thread self;
 
 	self.task = tsk;
-	if (self.task->flags & PF_SIGNALED)
+	if (tsk->flags & PF_SIGNALED)
 		self.next = xchg(&core_state->tasks, &self);
 	else
-		self.task = NULL;
+		self.task = 0;
 	/*
 	 * Implies mb(), the result of xchg() must be visible
 	 * to the dumper.
@@ -588,7 +614,7 @@ static void exit_mm(void)
 		exit_oom_victim();
 }
 
-static struct task_struct *find_alive_thread(struct task_struct *p)
+static struct task_struct *__safec_nullable find_alive_thread(struct task_struct *p)
 {
 	struct task_struct *t;
 
@@ -596,7 +622,7 @@ static struct task_struct *find_alive_thread(struct task_struct *p)
 		if (!(t->flags & PF_EXITING))
 			return t;
 	}
-	return NULL;
+	return 0;
 }
 
 static struct task_struct *find_child_reaper(struct task_struct *father,
@@ -749,7 +775,7 @@ static void exit_notify(struct task_struct *tsk, int group_dead)
 	forget_original_parent(tsk, &dead);
 
 	if (group_dead)
-		kill_orphaned_pgrp(tsk->group_leader, NULL);
+		kill_orphaned_pgrp(tsk->group_leader, 0);
 
 	tsk->exit_state = EXIT_ZOMBIE;
 
@@ -772,8 +798,10 @@ static void exit_notify(struct task_struct *tsk, int group_dead)
 	}
 
 	/* mt-exec, de_thread() is waiting for group leader */
-	if (unlikely(tsk->signal->notify_count < 0))
-		wake_up_process(tsk->signal->group_exec_task);
+	if (unlikely(tsk->signal->notify_count < 0)) {
+		if (tsk->signal->group_exec_task)
+			wake_up_process(tsk->signal->group_exec_task);
+	}
 	write_unlock_irq(&tasklist_lock);
 
 	list_for_each_entry_safe(p, n, &dead, ptrace_entry) {
@@ -872,7 +900,7 @@ static void synchronize_group_exit(struct task_struct *tsk, long code)
 {
 	struct sighand_struct *sighand = tsk->sighand;
 	struct signal_struct *signal = tsk->signal;
-	struct core_state *core_state;
+	struct core_state *__safec_nullable core_state;
 
 	spin_lock_irq(&sighand->siglock);
 	signal->quick_threads--;
@@ -1004,8 +1032,16 @@ void __noreturn do_exit(long code)
 	if (tsk->io_context)
 		exit_io_context(tsk);
 
+#ifdef __SAFE_C__
+	{
+		struct pipe_inode_info *__safec_nullable splice_pipe = tsk->splice_pipe;
+		if (splice_pipe)
+			free_pipe_info(splice_pipe);
+	}
+#else
 	if (tsk->splice_pipe)
 		free_pipe_info(tsk->splice_pipe);
+#endif
 
 	if (tsk->task_frag.page)
 		put_page(tsk->task_frag.page);
@@ -1044,14 +1080,36 @@ void __noreturn make_task_dead(int signr)
 		panic("Attempted to kill the idle task!");
 
 	if (unlikely(irqs_disabled())) {
+#ifdef __SAFE_C__
+		const char *__null_terminated comm;
+
+		__unsafe {
+			comm = __unsafe_forge_null_terminated(const char *,
+							      current->comm);
+		}
+		pr_info("note: %s[%d] exited with irqs disabled\n",
+			comm, task_pid_nr(current));
+#else
 		pr_info("note: %s[%d] exited with irqs disabled\n",
 			current->comm, task_pid_nr(current));
+#endif
 		local_irq_enable();
 	}
 	if (unlikely(in_atomic())) {
+#ifdef __SAFE_C__
+		const char *__null_terminated comm;
+
+		__unsafe {
+			comm = __unsafe_forge_null_terminated(const char *,
+							      current->comm);
+		}
+		pr_info("note: %s[%d] exited with preempt_count %d\n",
+			comm, task_pid_nr(current), preempt_count());
+#else
 		pr_info("note: %s[%d] exited with preempt_count %d\n",
 			current->comm, task_pid_nr(current),
 			preempt_count());
+#endif
 		preempt_count_set(PREEMPT_ENABLED);
 	}
 
@@ -1258,8 +1316,10 @@ static int wait_task_zombie(struct wait_opts *wo, struct task_struct *p)
 		maxrss = max(sig->maxrss, sig->cmaxrss);
 		if (psig->cmaxrss < maxrss)
 			psig->cmaxrss = maxrss;
+#if !defined(__SAFE_C__) || defined(CONFIG_TASK_XACCT) || defined(CONFIG_TASK_IO_ACCOUNTING)
 		task_io_accounting_add(&psig->ioac, &p->ioac);
 		task_io_accounting_add(&psig->ioac, &sig->ioac);
+#endif
 		write_sequnlock_irq(&psig->stats_lock);
 	}
 
@@ -1301,7 +1361,7 @@ out_info:
 	return pid;
 }
 
-static int *task_stopped_code(struct task_struct *p, bool ptrace)
+static int *__safec_nullable task_stopped_code(struct task_struct *p, bool ptrace)
 {
 	if (ptrace) {
 		if (task_is_traced(p) && !(p->jobctl & JOBCTL_LISTENING))
@@ -1606,12 +1666,26 @@ bool pid_child_should_wake(struct wait_opts *wo, struct task_struct *p)
 	return true;
 }
 
+static inline struct task_struct *child_wait_task(void *key)
+{
+	__unsafe {
+		return key;
+	}
+}
+
+static inline void *child_wait_key(struct task_struct *p)
+{
+	__unsafe {
+		return p;
+	}
+}
+
 static int child_wait_callback(wait_queue_entry_t *wait, unsigned mode,
 				int sync, void *key)
 {
 	struct wait_opts *wo = container_of(wait, struct wait_opts,
 						child_wait);
-	struct task_struct *p = key;
+	struct task_struct *p = child_wait_task(key);
 
 	if (pid_child_should_wake(wo, p))
 		return default_wake_function(wait, mode, sync, key);
@@ -1622,7 +1696,7 @@ static int child_wait_callback(wait_queue_entry_t *wait, unsigned mode,
 void __wake_up_parent(struct task_struct *p, struct task_struct *parent)
 {
 	__wake_up_sync_key(&parent->signal->wait_chldexit,
-			   TASK_INTERRUPTIBLE, p);
+			   TASK_INTERRUPTIBLE, child_wait_key(p));
 }
 
 static bool is_effectively_child(struct wait_opts *wo, bool ptrace,
@@ -1719,7 +1793,9 @@ static long do_wait(struct wait_opts *wo)
 	trace_sched_process_wait(wo->wo_pid);
 
 	init_waitqueue_func_entry(&wo->child_wait, child_wait_callback);
-	wo->child_wait.private = current;
+	__unsafe {
+		wo->child_wait.private = current;
+	}
 	add_wait_queue(&current->signal->wait_chldexit, &wo->child_wait);
 
 	do {
@@ -1738,11 +1814,11 @@ static long do_wait(struct wait_opts *wo)
 }
 
 int kernel_waitid_prepare(struct wait_opts *wo, int which, pid_t upid,
-			  struct waitid_info *infop, int options,
-			  struct rusage *ru)
+			  struct waitid_info *__safec_nullable infop,
+			  int options, struct rusage *__safec_nullable ru)
 {
 	unsigned int f_flags = 0;
-	struct pid *pid = NULL;
+	struct pid *__safec_nullable pid = NULL;
 	enum pid_type type;
 
 	if (options & ~(WNOHANG|WNOWAIT|WEXITED|WSTOPPED|WCONTINUED|
@@ -1798,7 +1874,7 @@ int kernel_waitid_prepare(struct wait_opts *wo, int which, pid_t upid,
 }
 
 static long kernel_waitid(int which, pid_t upid, struct waitid_info *infop,
-			  int options, struct rusage *ru)
+			  int options, struct rusage *__safec_nullable ru)
 {
 	struct wait_opts wo;
 	long ret;
@@ -1835,12 +1911,14 @@ SYSCALL_DEFINE5(waitid, int, which, pid_t, upid, struct siginfo __user *,
 	if (!user_write_access_begin(infop, sizeof(*infop)))
 		return -EFAULT;
 
-	unsafe_put_user(signo, &infop->si_signo, Efault);
-	unsafe_put_user(0, &infop->si_errno, Efault);
-	unsafe_put_user(info.cause, &infop->si_code, Efault);
-	unsafe_put_user(info.pid, &infop->si_pid, Efault);
-	unsafe_put_user(info.uid, &infop->si_uid, Efault);
-	unsafe_put_user(info.status, &infop->si_status, Efault);
+	__unsafe {
+		unsafe_put_user(signo, &infop->si_signo, Efault);
+		unsafe_put_user(0, &infop->si_errno, Efault);
+		unsafe_put_user(info.cause, &infop->si_code, Efault);
+		unsafe_put_user(info.pid, &infop->si_pid, Efault);
+		unsafe_put_user(info.uid, &infop->si_uid, Efault);
+		unsafe_put_user(info.status, &infop->si_status, Efault);
+	}
 	user_write_access_end();
 	return err;
 Efault:
@@ -1978,12 +2056,14 @@ COMPAT_SYSCALL_DEFINE5(waitid,
 	if (!user_write_access_begin(infop, sizeof(*infop)))
 		return -EFAULT;
 
-	unsafe_put_user(signo, &infop->si_signo, Efault);
-	unsafe_put_user(0, &infop->si_errno, Efault);
-	unsafe_put_user(info.cause, &infop->si_code, Efault);
-	unsafe_put_user(info.pid, &infop->si_pid, Efault);
-	unsafe_put_user(info.uid, &infop->si_uid, Efault);
-	unsafe_put_user(info.status, &infop->si_status, Efault);
+	__unsafe {
+		unsafe_put_user(signo, &infop->si_signo, Efault);
+		unsafe_put_user(0, &infop->si_errno, Efault);
+		unsafe_put_user(info.cause, &infop->si_code, Efault);
+		unsafe_put_user(info.pid, &infop->si_pid, Efault);
+		unsafe_put_user(info.uid, &infop->si_uid, Efault);
+		unsafe_put_user(info.status, &infop->si_status, Efault);
+	}
 	user_write_access_end();
 	return err;
 Efault:
@@ -1999,7 +2079,10 @@ Efault:
  *
  * See https://gcc.gnu.org/bugzilla/show_bug.cgi?id=88345#c11
  */
-__weak __function_aligned void abort(void)
+#ifndef __SAFE_C__
+__weak
+#endif
+__function_aligned void abort(void)
 {
 	BUG();
 

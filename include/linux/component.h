@@ -99,7 +99,7 @@ int component_master_add_with_match(struct device *,
 	const struct component_master_ops *, struct component_match *);
 void component_match_add_release(struct device *parent,
 	struct component_match **matchptr,
-	void (*release)(struct device *, void *),
+	void (*__safec_nullable release)(struct device *, void *),
 	int (*compare)(struct device *, void *), void *compare_data);
 void component_match_add_typed(struct device *parent,
 	struct component_match **matchptr,

@@ -67,16 +67,31 @@ static inline unsigned long find_zero(unsigned long mask)
  * and the next page not being mapped, take the exception and
  * return zeroes in the non-existing part.
  */
-static inline unsigned long load_unaligned_zeropad(const void *addr)
+static inline
+#ifdef __SAFE_C__
+__pure
+#endif
+unsigned long load_unaligned_zeropad(const void *addr)
 {
 	unsigned long ret;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		asm volatile(
+			"1:	mov %[mem], %[ret]\n"
+			"2:\n"
+			_ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_ZEROPAD)
+			: [ret] "=r" (ret)
+			: [mem] "m" (*__unsafe_forge_single(const unsigned long *, addr)));
+	}
+#else
 	asm volatile(
 		"1:	mov %[mem], %[ret]\n"
 		"2:\n"
 		_ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_ZEROPAD)
 		: [ret] "=r" (ret)
 		: [mem] "m" (*(unsigned long *)addr));
+#endif
 
 	return ret;
 }

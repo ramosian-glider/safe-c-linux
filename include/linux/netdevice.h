@@ -407,7 +407,7 @@ struct napi_struct {
 	/* CPU on which NAPI has been scheduled for processing */
 	int			list_owner;
 	struct net_device	*dev;
-	struct sk_buff		*skb;
+	struct sk_buff		*__safec_nullable skb;
 	struct gro_node		gro;
 	struct hrtimer		timer;
 	/* all fields past this point are write-protected by netdev_lock */
@@ -2717,7 +2717,14 @@ static inline void net_prefetch(void *p)
 {
 	prefetch(p);
 #if L1_CACHE_BYTES < 128
+#ifdef __SAFE_C__
+	__unsafe {
+		prefetch(__unsafe_forge_single(const void *,
+					       (const void *)((unsigned long)p + L1_CACHE_BYTES)));
+	}
+#else
 	prefetch((u8 *)p + L1_CACHE_BYTES);
+#endif
 #endif
 }
 
@@ -2725,7 +2732,14 @@ static inline void net_prefetchw(void *p)
 {
 	prefetchw(p);
 #if L1_CACHE_BYTES < 128
+#ifdef __SAFE_C__
+	__unsafe {
+		prefetchw(__unsafe_forge_single(void *,
+						(void *)((unsigned long)p + L1_CACHE_BYTES)));
+	}
+#else
 	prefetchw((u8 *)p + L1_CACHE_BYTES);
+#endif
 #endif
 }
 
@@ -2745,7 +2759,20 @@ struct netdev_queue *netdev_get_tx_queue(const struct net_device *dev,
 					 unsigned int index)
 {
 	DEBUG_NET_WARN_ON_ONCE(index >= dev->num_tx_queues);
+#ifdef __SAFE_C__
+	{
+		struct netdev_queue *txq;
+
+		__unsafe {
+			txq = __unsafe_forge_bidi_indexable(struct netdev_queue *,
+							    dev->_tx,
+							    dev->num_tx_queues * sizeof(*dev->_tx));
+		}
+		return &txq[index];
+	}
+#else
 	return &dev->_tx[index];
+#endif
 }
 
 static inline struct netdev_queue *skb_get_tx_queue(const struct net_device *dev,
@@ -2761,9 +2788,20 @@ static inline void netdev_for_each_tx_queue(struct net_device *dev,
 					    void *arg)
 {
 	unsigned int i;
+#ifdef __SAFE_C__
+	struct netdev_queue *txq;
 
+	__unsafe {
+		txq = __unsafe_forge_bidi_indexable(struct netdev_queue *,
+						    dev->_tx,
+						    dev->num_tx_queues * sizeof(*dev->_tx));
+	}
+	for (i = 0; i < dev->num_tx_queues; i++)
+		f(dev, &txq[i], arg);
+#else
 	for (i = 0; i < dev->num_tx_queues; i++)
 		f(dev, &dev->_tx[i], arg);
+#endif
 }
 
 u16 netdev_pick_tx(struct net_device *dev, struct sk_buff *skb,
@@ -2792,7 +2830,9 @@ static inline void netdev_reset_rx_headroom(struct net_device *dev)
 	netdev_set_rx_headroom(dev, -1);
 }
 
-static inline void *netdev_get_ml_priv(struct net_device *dev,
+static inline void *
+__safec_nullable
+netdev_get_ml_priv(struct net_device *dev,
 				       enum netdev_ml_priv_type type)
 {
 	if (dev->ml_priv_type != type)
@@ -2844,7 +2884,7 @@ void dev_net_set(struct net_device *dev, struct net *net)
  */
 static inline void *netdev_priv(const struct net_device *dev)
 {
-	return (void *)dev->priv;
+	__unsafe { return __unsafe_forge_single(void *, (void *)dev->priv); }
 }
 
 /**
@@ -2853,6 +2893,7 @@ static inline void *netdev_priv(const struct net_device *dev)
  *
  * Returns: net_device to which @priv belongs
  */
+__unsafe
 static inline struct net_device *netdev_from_priv(const void *priv)
 {
 	/*
@@ -2862,7 +2903,15 @@ static inline struct net_device *netdev_from_priv(const void *priv)
 	 * https://gcc.gnu.org/bugzilla/show_bug.cgi?id=127875
 	 */
 	OPTIMIZER_HIDE_VAR(priv);
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct net_device *,
+		(unsigned long)priv - offsetof(struct net_device, priv));
+#elif defined(__clang__) && __clang_major__ >= 24
+	return (struct net_device *)((void *)priv -
+				     offsetof(struct net_device, priv));
+#else
 	return container_of(priv, struct net_device, priv);
+#endif
 }
 
 /* Set the sysfs physical device reference for the network logical device
@@ -2957,7 +3006,20 @@ netif_napi_add_config_locked(struct net_device *dev, struct napi_struct *napi,
 			     int (*poll)(struct napi_struct *, int), int index)
 {
 	napi->index = index;
+#ifdef __SAFE_C__
+	{
+		struct napi_config *cfg;
+
+		__unsafe {
+			cfg = __unsafe_forge_bidi_indexable(struct napi_config *,
+							    dev->napi_config,
+							    dev->num_napi_configs * sizeof(*dev->napi_config));
+		}
+		napi->config = &cfg[index];
+	}
+#else
 	napi->config = &dev->napi_config[index];
+#endif
 	netif_napi_add_weight_locked(dev, napi, poll, NAPI_POLL_WEIGHT);
 }
 
@@ -3095,7 +3157,9 @@ void dev_lstats_read(struct net_device *dev, u64 *packets, u64 *bytes);
 
 static inline void dev_sw_netstats_rx_add(struct net_device *dev, unsigned int len)
 {
-	struct pcpu_sw_netstats *tstats = this_cpu_ptr(dev->tstats);
+	struct pcpu_sw_netstats *tstats;
+
+	__unsafe { tstats = this_cpu_ptr(dev->tstats); }
 
 	u64_stats_update_begin(&tstats->syncp);
 	u64_stats_add(&tstats->rx_bytes, len);
@@ -3107,7 +3171,9 @@ static inline void dev_sw_netstats_tx_add(struct net_device *dev,
 					  unsigned int packets,
 					  unsigned int len)
 {
-	struct pcpu_sw_netstats *tstats = this_cpu_ptr(dev->tstats);
+	struct pcpu_sw_netstats *tstats;
+
+	__unsafe { tstats = this_cpu_ptr(dev->tstats); }
 
 	u64_stats_update_begin(&tstats->syncp);
 	u64_stats_add(&tstats->tx_bytes, len);
@@ -3117,7 +3183,9 @@ static inline void dev_sw_netstats_tx_add(struct net_device *dev,
 
 static inline void dev_lstats_add(struct net_device *dev, unsigned int len)
 {
-	struct pcpu_lstats *lstats = this_cpu_ptr(dev->lstats);
+	struct pcpu_lstats *lstats;
+
+	__unsafe { lstats = this_cpu_ptr(dev->lstats); }
 
 	u64_stats_update_begin(&lstats->syncp);
 	u64_stats_add(&lstats->bytes, len);
@@ -3128,7 +3196,9 @@ static inline void dev_lstats_add(struct net_device *dev, unsigned int len)
 static inline void dev_dstats_rx_add(struct net_device *dev,
 				     unsigned int len)
 {
-	struct pcpu_dstats *dstats = this_cpu_ptr(dev->dstats);
+	struct pcpu_dstats *dstats;
+
+	__unsafe { dstats = this_cpu_ptr(dev->dstats); }
 
 	u64_stats_update_begin(&dstats->syncp);
 	u64_stats_inc(&dstats->rx_packets);
@@ -3138,7 +3208,9 @@ static inline void dev_dstats_rx_add(struct net_device *dev,
 
 static inline void dev_dstats_rx_dropped(struct net_device *dev)
 {
-	struct pcpu_dstats *dstats = this_cpu_ptr(dev->dstats);
+	struct pcpu_dstats *dstats;
+
+	__unsafe { dstats = this_cpu_ptr(dev->dstats); }
 
 	u64_stats_update_begin(&dstats->syncp);
 	u64_stats_inc(&dstats->rx_drops);
@@ -3148,7 +3220,9 @@ static inline void dev_dstats_rx_dropped(struct net_device *dev)
 static inline void dev_dstats_rx_dropped_add(struct net_device *dev,
 					     unsigned int packets)
 {
-	struct pcpu_dstats *dstats = this_cpu_ptr(dev->dstats);
+	struct pcpu_dstats *dstats;
+
+	__unsafe { dstats = this_cpu_ptr(dev->dstats); }
 
 	u64_stats_update_begin(&dstats->syncp);
 	u64_stats_add(&dstats->rx_drops, packets);
@@ -3158,7 +3232,9 @@ static inline void dev_dstats_rx_dropped_add(struct net_device *dev,
 static inline void dev_dstats_tx_add(struct net_device *dev,
 				     unsigned int len)
 {
-	struct pcpu_dstats *dstats = this_cpu_ptr(dev->dstats);
+	struct pcpu_dstats *dstats;
+
+	__unsafe { dstats = this_cpu_ptr(dev->dstats); }
 
 	u64_stats_update_begin(&dstats->syncp);
 	u64_stats_inc(&dstats->tx_packets);
@@ -3168,7 +3244,9 @@ static inline void dev_dstats_tx_add(struct net_device *dev,
 
 static inline void dev_dstats_tx_dropped(struct net_device *dev)
 {
-	struct pcpu_dstats *dstats = this_cpu_ptr(dev->dstats);
+	struct pcpu_dstats *dstats;
+
+	__unsafe { dstats = this_cpu_ptr(dev->dstats); }
 
 	u64_stats_update_begin(&dstats->syncp);
 	u64_stats_inc(&dstats->tx_drops);
@@ -3303,7 +3381,7 @@ int unregister_netdevice_notifier_dev_net(struct net_device *dev,
 
 struct netdev_notifier_info {
 	struct net_device	*dev;
-	struct netlink_ext_ack	*extack;
+	struct netlink_ext_ack	*__safec_nullable extack;
 };
 
 struct netdev_notifier_info_ext {
@@ -3386,6 +3464,7 @@ netdev_notifier_info_to_dev(const struct netdev_notifier_info *info)
 }
 
 static inline struct netlink_ext_ack *
+__safec_nullable
 netdev_notifier_info_to_extack(const struct netdev_notifier_info *info)
 {
 	return info->extack;
@@ -3419,30 +3498,42 @@ int call_netdevice_notifiers_info(unsigned long val,
 	for (; (d = xa_find(&(net)->dev_by_index, &ifindex,		\
 			    ULONG_MAX, XA_PRESENT)); ifindex++)
 
-static inline struct net_device *next_net_device(struct net_device *dev)
+static inline struct net_device *
+__safec_nullable
+next_net_device(struct net_device *dev)
 {
 	struct list_head *lh;
 	struct net *net;
 
 	net = dev_net(dev);
 	lh = dev->dev_list.next;
-	return lh == &net->dev_base_head ? NULL : net_device_entry(lh);
+	__unsafe {
+		return lh == &net->dev_base_head ? NULL : net_device_entry(lh);
+	}
 }
 
-static inline struct net_device *next_net_device_rcu(struct net_device *dev)
+static inline struct net_device *
+__safec_nullable
+next_net_device_rcu(struct net_device *dev)
 {
 	struct list_head *lh;
 	struct net *net;
 
 	net = dev_net(dev);
 	lh = rcu_dereference(list_next_rcu(&dev->dev_list));
-	return lh == &net->dev_base_head ? NULL : net_device_entry(lh);
+	__unsafe {
+		return lh == &net->dev_base_head ? NULL : net_device_entry(lh);
+	}
 }
 
-static inline struct net_device *first_net_device(struct net *net)
+static inline struct net_device *
+__safec_nullable
+first_net_device(struct net *net)
 {
-	return list_empty(&net->dev_base_head) ? NULL :
-		net_device_entry(net->dev_base_head.next);
+	__unsafe {
+		return list_empty(&net->dev_base_head) ? NULL :
+			net_device_entry(net->dev_base_head.next);
+	}
 }
 
 struct net_device *dev_getbyhwaddr(struct net *net, unsigned short type,
@@ -3477,12 +3568,12 @@ int dev_loopback_xmit(struct net *net, struct sock *sk, struct sk_buff *newskb);
 u16 dev_pick_tx_zero(struct net_device *dev, struct sk_buff *skb,
 		     struct net_device *sb_dev);
 
-int __dev_queue_xmit(struct sk_buff *skb, struct net_device *sb_dev);
+int __dev_queue_xmit(struct sk_buff *skb, struct net_device *__safec_nullable sb_dev);
 int __dev_direct_xmit(struct sk_buff *skb, u16 queue_id);
 
 static inline int dev_queue_xmit(struct sk_buff *skb)
 {
-	return __dev_queue_xmit(skb, NULL);
+	__unsafe { return __dev_queue_xmit(skb, NULL); }
 }
 
 static inline int dev_queue_xmit_accel(struct sk_buff *skb,
@@ -3502,7 +3593,7 @@ static inline int dev_direct_xmit(struct sk_buff *skb, u16 queue_id)
 }
 
 int register_netdevice(struct net_device *dev);
-void unregister_netdevice_queue(struct net_device *dev, struct list_head *head);
+void unregister_netdevice_queue(struct net_device *dev, struct list_head *__safec_nullable head);
 void unregister_netdevice_many(struct list_head *head);
 bool unregister_netdevice_queued(const struct net_device *dev);
 
@@ -3513,13 +3604,13 @@ static inline void unregister_netdevice(struct net_device *dev)
 
 #ifdef CONFIG_DEBUG_NET_SMALL_RTNL
 void unregister_netdevice_queue_net(struct net *net, struct net_device *dev,
-				    struct list_head *head);
+				    struct list_head *__safec_nullable head);
 void unregister_netdevice_many_net(struct net *net);
 void unregister_netdevice_queue_many_net(struct net *net, struct list_head *head);
 #else
 static inline void unregister_netdevice_queue_net(struct net *net,
 						  struct net_device *dev,
-						  struct list_head *head)
+						  struct list_head *__safec_nullable head)
 {
 	unregister_netdevice_queue(dev, head);
 }
@@ -3564,7 +3655,9 @@ static inline int dev_hard_header(struct sk_buff *skb, struct net_device *dev,
 static inline int dev_parse_header(const struct sk_buff *skb,
 				   unsigned char *haddr)
 {
-	const struct net_device *dev = skb->dev;
+	const struct net_device *dev;
+
+	__unsafe { dev = skb->dev; }
 
 	if (!dev->header_ops || !dev->header_ops->parse)
 		return 0;
@@ -3573,7 +3666,9 @@ static inline int dev_parse_header(const struct sk_buff *skb,
 
 static inline __be16 dev_parse_header_protocol(const struct sk_buff *skb)
 {
-	const struct net_device *dev = skb->dev;
+	const struct net_device *dev;
+
+	__unsafe { dev = skb->dev; }
 
 	if (!dev->header_ops || !dev->header_ops->parse_protocol)
 		return 0;
@@ -3589,8 +3684,14 @@ static inline bool dev_validate_header(const struct net_device *dev,
 	if (len < dev->min_header_len)
 		return false;
 
-	if (dev->header_ops && dev->header_ops->validate)
-		return dev->header_ops->validate(ll_header, len);
+	if (dev->header_ops && dev->header_ops->validate) {
+		__unsafe {
+			return dev->header_ops->validate(
+				__unsafe_forge_null_terminated(const char *,
+							       ll_header),
+				len);
+		}
+	}
 
 	return false;
 }
@@ -4092,9 +4193,21 @@ static inline void netdev_reset_queue(struct net_device *dev_queue)
 static inline u16 netdev_cap_txqueue(struct net_device *dev, u16 queue_index)
 {
 	if (unlikely(queue_index >= dev->real_num_tx_queues)) {
+#ifdef __SAFE_C__
+		const char *__null_terminated name;
+
+		__unsafe {
+			name = __unsafe_forge_null_terminated(const char *,
+							      dev->name);
+		}
+		net_warn_ratelimited("%s selects TX queue %d, but real number of TX queues is %d\n",
+				     name, queue_index,
+				     dev->real_num_tx_queues);
+#else
 		net_warn_ratelimited("%s selects TX queue %d, but real number of TX queues is %d\n",
 				     dev->name, queue_index,
 				     dev->real_num_tx_queues);
+#endif
 		return 0;
 	}
 
@@ -4508,7 +4621,16 @@ static __always_inline int ____dev_forward_skb(struct net_device *dev,
 		return NET_RX_DROP;
 	}
 
+#ifdef __SAFE_C__
+	{
+		struct net_device *skb_dev;
+
+		__unsafe { skb_dev = skb->dev; }
+		skb_scrub_packet(skb, !net_eq(dev_net(dev), dev_net(skb_dev)));
+	}
+#else
 	skb_scrub_packet(skb, !net_eq(dev_net(dev), dev_net(skb->dev)));
+#endif
 	skb->priority = 0;
 	return 0;
 }
@@ -4549,11 +4671,11 @@ static inline void __dev_hold(struct net_device *dev)
 }
 
 static inline void __netdev_tracker_alloc(struct net_device *dev,
-					  netdevice_tracker *tracker,
+					  netdevice_tracker *__safec_nullable tracker,
 					  gfp_t gfp)
 {
 #ifdef CONFIG_NET_DEV_REFCNT_TRACKER
-	ref_tracker_alloc(&dev->refcnt_tracker, tracker, gfp);
+	__unsafe { ref_tracker_alloc(&dev->refcnt_tracker, tracker, gfp); }
 #endif
 }
 
@@ -4570,15 +4692,15 @@ static inline void netdev_tracker_alloc(struct net_device *dev,
 }
 
 static inline void netdev_tracker_free(struct net_device *dev,
-				       netdevice_tracker *tracker)
+				       netdevice_tracker *__safec_nullable tracker)
 {
 #ifdef CONFIG_NET_DEV_REFCNT_TRACKER
-	ref_tracker_free(&dev->refcnt_tracker, tracker);
+	__unsafe { ref_tracker_free(&dev->refcnt_tracker, tracker); }
 #endif
 }
 
 static inline void netdev_hold(struct net_device *dev,
-			       netdevice_tracker *tracker, gfp_t gfp)
+			       netdevice_tracker *__safec_nullable tracker, gfp_t gfp)
 {
 	if (dev) {
 		__dev_hold(dev);
@@ -4587,7 +4709,7 @@ static inline void netdev_hold(struct net_device *dev,
 }
 
 static inline void netdev_put(struct net_device *dev,
-			      netdevice_tracker *tracker)
+			      netdevice_tracker *__safec_nullable tracker)
 {
 	if (dev) {
 		netdev_tracker_free(dev, tracker);
@@ -5732,9 +5854,20 @@ extern struct pernet_operations __net_initdata loopback_net_ops;
 
 static inline const char *netdev_name(const struct net_device *dev)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated name;
+
+	__unsafe {
+		name = __unsafe_forge_null_terminated(const char *, dev->name);
+	}
+	if (!dev->name[0] || strchr(name, '%'))
+		return "(unnamed net_device)";
+	return name;
+#else
 	if (!dev->name[0] || strchr(dev->name, '%'))
 		return "(unnamed net_device)";
 	return dev->name;
+#endif
 }
 
 /* Caller holds RTNL, netdev->lock or RCU */
@@ -5756,7 +5889,19 @@ static inline const char *netdev_reg_state(const struct net_device *dev)
 	case NETREG_DUMMY: return " (dummy)";
 	}
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated name;
+
+		__unsafe {
+			name = __unsafe_forge_null_terminated(const char *,
+							      dev->name);
+		}
+		WARN_ONCE(1, "%s: unknown reg_state %d\n", name, reg_state);
+	}
+#else
 	WARN_ONCE(1, "%s: unknown reg_state %d\n", dev->name, reg_state);
+#endif
 	return " (unknown)";
 }
 

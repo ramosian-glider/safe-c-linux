@@ -68,7 +68,7 @@ static __always_inline int resilient_virt_spin_lock(rqspinlock_t *lock)
 
 struct rqspinlock_held {
 	int cnt;
-	void *locks[RES_NR_HELD];
+	void *__safec_nullable locks[RES_NR_HELD];
 };
 
 DECLARE_PER_CPU_ALIGNED(struct rqspinlock_held, rqspinlock_held_locks);

@@ -48,7 +48,7 @@ enum timekeeper_ids {
  * realtime from any context.
  */
 struct tk_read_base {
-	struct clocksource	*clock;
+	struct clocksource	*__safec_nullable clock;
 	u64			mask;
 	u64			cycle_last;
 	u32			mult;

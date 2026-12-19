@@ -81,9 +81,39 @@
 #include <trace/events/sched.h>
 
 /* For vma exec functions. */
+#ifdef __SAFE_C__
+#ifdef CONFIG_MMU
+int create_init_stack_vma(struct mm_struct *mm, struct vm_area_struct **vmap,
+			  unsigned long *top_mem_p);
+int relocate_vma_down(struct vm_area_struct *vma, unsigned long shift);
+#endif
+#else
 #include "../mm/internal.h"
+#endif
 
 static int bprm_creds_from_file(struct linux_binprm *bprm);
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct file *__safec_file_err(long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline struct linux_binprm *__safec_bprm_err(long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline struct linux_binprm *
+__safec_bprm_err_cast(const void *p)
+{
+	return ERR_CAST(p);
+}
+#else
+#define __safec_file_err(err)		ERR_PTR(err)
+#define __safec_bprm_err(err)		ERR_PTR(err)
+#define __safec_bprm_err_cast(p)	ERR_CAST(p)
+#endif
 
 int suid_dumpable = 0;
 
@@ -116,11 +146,17 @@ static inline void put_binfmt(struct linux_binfmt * fmt)
 
 bool path_noexec(const struct path *path)
 {
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct dentry *__safec_nullable dentry = path->dentry;
+
+	if (!mnt || !dentry)
+		return true;
+
 	/* If it's an anonymous inode make sure that we catch any shenanigans. */
-	VFS_WARN_ON_ONCE(IS_ANON_FILE(d_inode(path->dentry)) &&
-			 !(path->mnt->mnt_sb->s_iflags & SB_I_NOEXEC));
-	return (path->mnt->mnt_flags & MNT_NOEXEC) ||
-	       (path->mnt->mnt_sb->s_iflags & SB_I_NOEXEC);
+	VFS_WARN_ON_ONCE(IS_ANON_FILE(d_inode(dentry)) &&
+			 !(mnt->mnt_sb->s_iflags & SB_I_NOEXEC));
+	return (mnt->mnt_flags & MNT_NOEXEC) ||
+	       (mnt->mnt_sb->s_iflags & SB_I_NOEXEC);
 }
 
 #ifdef CONFIG_MMU
@@ -142,13 +178,16 @@ static void acct_arg_size(struct linux_binprm *bprm, unsigned long pages)
 	add_mm_counter(mm, MM_ANONPAGES, diff);
 }
 
-static struct page *get_arg_page(struct linux_binprm *bprm, unsigned long pos,
-		int write)
+static struct page *__safec_nullable get_arg_page(struct linux_binprm *bprm,
+		unsigned long pos, int write)
 {
-	struct page *page;
+	struct page *__single page;
 	struct vm_area_struct *vma = bprm->vma;
-	struct mm_struct *mm = bprm->mm;
+	struct mm_struct *__safec_nullable mm = bprm->mm;
 	int ret;
+
+	if (unlikely(!mm))
+		return NULL;
 
 	/*
 	 * Avoid relying on expanding the stack down in GUP (which
@@ -201,8 +240,8 @@ static inline void acct_arg_size(struct linux_binprm *bprm, unsigned long pages)
 {
 }
 
-static struct page *get_arg_page(struct linux_binprm *bprm, unsigned long pos,
-		int write)
+static struct page *__safec_nullable get_arg_page(struct linux_binprm *bprm,
+		unsigned long pos, int write)
 {
 	struct page *page;
 
@@ -258,12 +297,22 @@ static bool valid_arg_len(struct linux_binprm *bprm, long len)
 static int bprm_mm_init(struct linux_binprm *bprm)
 {
 	int err;
+#ifdef __SAFE_C__
+	struct mm_struct *__safec_nullable mm = 0;
+
+	mm = mm_alloc();
+	err = -ENOMEM;
+	if (!mm)
+		goto err;
+	bprm->mm = mm;
+#else
 	struct mm_struct *mm = NULL;
 
 	bprm->mm = mm = mm_alloc();
 	err = -ENOMEM;
 	if (!mm)
 		goto err;
+#endif
 
 	/* Staged for would_dump() narrowing; consumed by begin_new_exec(). */
 	bprm->user_ns = get_user_ns(current_user_ns());
@@ -297,13 +346,47 @@ struct user_arg_ptr {
 	bool is_compat;
 #endif
 	union {
+#ifdef __SAFE_C__
+		const char __user *const __user *__unsafe_indexable __safec_nullable native;
+#ifdef CONFIG_COMPAT
+		const compat_uptr_t __user *__unsafe_indexable __safec_nullable compat;
+#endif
+#else
 		const char __user *const __user *native;
 #ifdef CONFIG_COMPAT
 		const compat_uptr_t __user *compat;
 #endif
+#endif
 	} ptr;
 };
 
+#ifdef __SAFE_C__
+static const void __user *__safec_nullable
+get_user_arg_ptr(struct user_arg_ptr argv, int nr)
+{
+	const char __user *__safec_nullable __unsafe_indexable native;
+
+#ifdef CONFIG_COMPAT
+	if (unlikely(argv.is_compat)) {
+		compat_uptr_t compat;
+
+		__unsafe {
+			if (get_user(compat, argv.ptr.compat + nr))
+				return ERR_PTR(-EFAULT);
+		}
+
+		return compat_ptr(compat);
+	}
+#endif
+
+	__unsafe {
+		if (get_user(native, argv.ptr.native + nr))
+			return ERR_PTR(-EFAULT);
+
+		return __unsafe_forge_single(const void __user *, native);
+	}
+}
+#else
 static const char __user *get_user_arg_ptr(struct user_arg_ptr argv, int nr)
 {
 	const char __user *native;
@@ -324,6 +407,7 @@ static const char __user *get_user_arg_ptr(struct user_arg_ptr argv, int nr)
 
 	return native;
 }
+#endif
 
 /*
  * count() counts the number of strings in array ARGV.
@@ -332,6 +416,27 @@ static int count(struct user_arg_ptr argv, int max)
 {
 	int i = 0;
 
+#ifdef __SAFE_C__
+	if (argv.ptr.native != NULL) {
+		for (;;) {
+			const void __user *__single __safec_nullable p = get_user_arg_ptr(argv, i);
+
+			if (!p)
+				break;
+
+			if (IS_ERR(p))
+				return -EFAULT;
+
+			if (i >= max)
+				return -E2BIG;
+			++i;
+
+			if (fatal_signal_pending(current))
+				return -ERESTARTNOHAND;
+			cond_resched();
+		}
+	}
+#else
 	if (argv.ptr.native != NULL) {
 		for (;;) {
 			const char __user *p = get_user_arg_ptr(argv, i);
@@ -351,10 +456,12 @@ static int count(struct user_arg_ptr argv, int max)
 			cond_resched();
 		}
 	}
+#endif
 	return i;
 }
 
-static int count_strings_kernel(const char *const *argv)
+static int count_strings_kernel(
+	const char *__safec_nullable const *__indexable __safec_nullable argv)
 {
 	int i;
 
@@ -453,22 +560,43 @@ static int bprm_stack_limits(struct linux_binprm *bprm)
 static int copy_strings(int argc, struct user_arg_ptr argv,
 			struct linux_binprm *bprm)
 {
+#ifdef __SAFE_C__
+	struct page *__safec_nullable kmapped_page = 0;
+	char *__safec_nullable __bidi_indexable kaddr = 0;
+#else
 	struct page *kmapped_page = NULL;
 	char *kaddr = NULL;
+#endif
 	unsigned long kpos = 0;
 	int ret;
 
 	while (argc-- > 0) {
+#ifdef __SAFE_C__
+		const void __user *__single __safec_nullable ustr;
+		const char __user *__unsafe_indexable str;
+#else
 		const char __user *str;
+#endif
 		int len;
 		unsigned long pos;
 
 		ret = -EFAULT;
+#ifdef __SAFE_C__
+		ustr = get_user_arg_ptr(argv, argc);
+		if (IS_ERR(ustr) || !ustr)
+			goto out;
+
+		__unsafe {
+			str = (const char __user *__unsafe_indexable)ustr;
+			len = strnlen_user((const char __user *)ustr, MAX_ARG_STRLEN);
+		}
+#else
 		str = get_user_arg_ptr(argv, argc);
 		if (IS_ERR(str))
 			goto out;
 
 		len = strnlen_user(str, MAX_ARG_STRLEN);
+#endif
 		if (!len)
 			goto out;
 
@@ -506,7 +634,7 @@ static int copy_strings(int argc, struct user_arg_ptr argv,
 			len -= bytes_to_copy;
 
 			if (!kmapped_page || kpos != (pos & PAGE_MASK)) {
-				struct page *page;
+				struct page *__safec_nullable page;
 
 				page = get_arg_page(bprm, pos, 1);
 				if (!page) {
@@ -516,25 +644,68 @@ static int copy_strings(int argc, struct user_arg_ptr argv,
 
 				if (kmapped_page) {
 					flush_dcache_page(kmapped_page);
+#ifdef __SAFE_C__
+					if (kaddr)
+						kunmap_local(kaddr);
+#else
 					kunmap_local(kaddr);
+#endif
 					put_arg_page(kmapped_page);
 				}
 				kmapped_page = page;
+#ifdef __SAFE_C__
+				__unsafe {
+					kaddr = __unsafe_forge_bidi_indexable(
+						char *, kmap_local_page(kmapped_page),
+						PAGE_SIZE);
+				}
+				if (unlikely(!kaddr)) {
+					ret = -EFAULT;
+					goto out;
+				}
+#else
 				kaddr = kmap_local_page(kmapped_page);
+#endif
 				kpos = pos & PAGE_MASK;
 				flush_arg_page(bprm, kpos, kmapped_page);
 			}
+#ifdef __SAFE_C__
+			if (unlikely(!kaddr)) {
+				ret = -EFAULT;
+				goto out;
+			}
+			{
+				unsigned long cpy;
+
+				__unsafe {
+					cpy = copy_from_user(
+						kaddr + offset,
+						__unsafe_forge_single(const void __user *, str),
+						bytes_to_copy);
+				}
+				if (cpy) {
+					ret = -EFAULT;
+					goto out;
+				}
+			}
+#else
 			if (copy_from_user(kaddr+offset, str, bytes_to_copy)) {
 				ret = -EFAULT;
 				goto out;
 			}
+#endif
 		}
 	}
 	ret = 0;
 out:
 	if (kmapped_page) {
 		flush_dcache_page(kmapped_page);
+#ifdef __SAFE_C__
+		if (kaddr)
+			kunmap_local(kaddr);
+#else
 		kunmap_local(kaddr);
+#endif
 		put_arg_page(kmapped_page);
 	}
 	return ret;
@@ -545,6 +716,45 @@ out:
  */
 int copy_string_kernel(const char *arg, struct linux_binprm *bprm)
 {
+#ifdef __SAFE_C__
+	int len;
+	unsigned long pos = bprm->p;
+	const char *__bidi_indexable p;
+
+	__unsafe {
+		len = strnlen(__unsafe_forge_bidi_indexable(const char *, arg,
+							    MAX_ARG_STRLEN),
+			      MAX_ARG_STRLEN) + 1 /* terminating NUL */;
+	}
+	if (len == 0)
+		return -EFAULT;
+	if (!valid_arg_len(bprm, len))
+		return -E2BIG;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(const char *, arg, len); }
+	/* We're going to work our way backwards. */
+	p += len;
+	bprm->p -= len;
+	if (bprm_hit_stack_limit(bprm))
+		return -E2BIG;
+
+	while (len > 0) {
+		unsigned int page_rem = offset_in_page(pos) ?: PAGE_SIZE;
+		unsigned int bytes_to_copy = min_t(unsigned int, len, page_rem);
+		struct page *__safec_nullable page;
+
+		pos -= bytes_to_copy;
+		p -= bytes_to_copy;
+		len -= bytes_to_copy;
+
+		page = get_arg_page(bprm, pos, 1);
+		if (!page)
+			return -E2BIG;
+		flush_arg_page(bprm, pos & PAGE_MASK, page);
+		memcpy_to_page(page, offset_in_page(pos), p, bytes_to_copy);
+		put_arg_page(page);
+	}
+#else
 	int len = strnlen(arg, MAX_ARG_STRLEN) + 1 /* terminating NUL */;
 	unsigned long pos = bprm->p;
 
@@ -575,16 +785,27 @@ int copy_string_kernel(const char *arg, struct linux_binprm *bprm)
 		memcpy_to_page(page, offset_in_page(pos), arg, bytes_to_copy);
 		put_arg_page(page);
 	}
+#endif
 
 	return 0;
 }
 EXPORT_SYMBOL(copy_string_kernel);
 
-static int copy_strings_kernel(int argc, const char *const *argv,
-			       struct linux_binprm *bprm)
+static int copy_strings_kernel(int argc,
+	const char *__safec_nullable const *__indexable __safec_nullable argv,
+	struct linux_binprm *bprm)
 {
 	while (argc-- > 0) {
+#ifdef __SAFE_C__
+		const char *__safec_nullable arg = argv ? argv[argc] : NULL;
+		int ret;
+
+		if (!arg)
+			return -EFAULT;
+		ret = copy_string_kernel(arg, bprm);
+#else
 		int ret = copy_string_kernel(argv[argc], bprm);
+#endif
 		if (ret < 0)
 			return ret;
 		if (fatal_signal_pending(current))
@@ -606,9 +827,13 @@ int setup_arg_pages(struct linux_binprm *bprm,
 {
 	int ret;
 	unsigned long stack_shift;
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma = bprm->vma;
+#ifdef __SAFE_C__
+	struct vm_area_struct *__single prev = 0;
+#else
 	struct vm_area_struct *prev = NULL;
+#endif
 	vm_flags_t vm_flags;
 	unsigned long stack_base;
 	unsigned long stack_size;
@@ -715,7 +940,7 @@ int setup_arg_pages(struct linux_binprm *bprm,
 #else
 	stack_base = vma->vm_end - stack_expand;
 #endif
-	current->mm->start_stack = bprm->p;
+	mm->start_stack = bprm->p;
 	ret = expand_stack_locked(vma, stack_base);
 	if (ret)
 		ret = -EFAULT;
@@ -769,7 +994,11 @@ EXPORT_SYMBOL(transfer_args_to_stack);
 static struct file *do_open_execat(int fd, struct filename *name, int flags)
 {
 	int err;
+#ifdef __SAFE_C__
+	struct file *__safec_nullable file __free(fput) = 0;
+#else
 	struct file *file __free(fput) = NULL;
+#endif
 	struct open_flags open_exec_flags = {
 		.open_flag = O_LARGEFILE | O_RDONLY | __FMODE_EXEC,
 		.acc_mode = MAY_EXEC,
@@ -779,16 +1008,18 @@ static struct file *do_open_execat(int fd, struct filename *name, int flags)
 
 	if ((flags &
 	     ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH | AT_EXECVE_CHECK)) != 0)
-		return ERR_PTR(-EINVAL);
+		return __safec_file_err(-EINVAL);
 	if (flags & AT_SYMLINK_NOFOLLOW)
 		open_exec_flags.lookup_flags &= ~LOOKUP_FOLLOW;
 
 	file = do_file_open(fd, name, &open_exec_flags);
+	if (unlikely(!file))
+		return __safec_file_err(-ENOENT);
 	if (IS_ERR(file))
 		return file;
 
 	if (path_noexec(&file->f_path))
-		return ERR_PTR(-EACCES);
+		return __safec_file_err(-EACCES);
 
 	/*
 	 * In the past the regular type check was here. It moved to may_open() in
@@ -796,11 +1027,11 @@ static struct file *do_open_execat(int fd, struct filename *name, int flags)
 	 * an invariant that all non-regular files error out before we get here.
 	 */
 	if (WARN_ON_ONCE(!S_ISREG(file_inode(file)->i_mode)))
-		return ERR_PTR(-EACCES);
+		return __safec_file_err(-EACCES);
 
 	err = exe_file_deny_write_access(file);
 	if (err)
-		return ERR_PTR(err);
+		return __safec_file_err(err);
 
 	return no_free_ptr(file);
 }
@@ -843,12 +1074,18 @@ EXPORT_SYMBOL(read_code);
 static int exec_mmap(struct linux_binprm *bprm)
 {
 	struct task_exec_state *exec_state __free(put_task_exec_state) = NULL;
-	struct mm_struct *mm = bprm->mm;
+	struct mm_struct *__safec_nullable mm = bprm->mm;
+	struct user_namespace *__safec_nullable user_ns = bprm->user_ns;
 	struct task_struct *tsk;
 	struct mm_struct *old_mm, *active_mm;
 	int ret;
 
-	exec_state = alloc_task_exec_state(bprm->user_ns);
+	if (unlikely(!mm))
+		return -EINVAL;
+	if (unlikely(!user_ns))
+		return -EINVAL;
+
+	exec_state = alloc_task_exec_state(user_ns);
 	if (!exec_state)
 		return -ENOMEM;
 
@@ -879,7 +1116,7 @@ static int exec_mmap(struct linux_binprm *bprm)
 	membarrier_exec_mmap(mm);
 
 	local_irq_disable();
-	active_mm = tsk->active_mm;
+	active_mm = __safec_require_mm(tsk->active_mm);
 	tsk->active_mm = mm;
 	tsk->mm = mm;
 	sched_cache_exec_mmap(tsk, mm);
@@ -894,7 +1131,7 @@ static int exec_mmap(struct linux_binprm *bprm)
 	 */
 	if (!IS_ENABLED(CONFIG_ARCH_WANT_IRQS_OFF_ACTIVATE_MM))
 		local_irq_enable();
-	activate_mm(active_mm, mm);
+	__unsafe { activate_mm(active_mm, mm); }
 	if (IS_ENABLED(CONFIG_ARCH_WANT_IRQS_OFF_ACTIVATE_MM))
 		local_irq_enable();
 	lru_gen_add_mm(mm);
@@ -1036,7 +1273,7 @@ static int de_thread(struct task_struct *tsk)
 		release_task(leader);
 	}
 
-	sig->group_exec_task = NULL;
+	sig->group_exec_task = 0;
 	sig->notify_count = 0;
 
 no_thread_group:
@@ -1049,7 +1286,7 @@ no_thread_group:
 killed:
 	/* protects against exit_notify() and __exit_signal() */
 	read_lock(&tasklist_lock);
-	sig->group_exec_task = NULL;
+	sig->group_exec_task = 0;
 	sig->notify_count = 0;
 	read_unlock(&tasklist_lock);
 	return -EAGAIN;
@@ -1067,12 +1304,21 @@ static int unshare_sighand(struct task_struct *me)
 	struct sighand_struct *oldsighand = me->sighand;
 
 	if (refcount_read(&oldsighand->count) != 1) {
+#ifdef __SAFE_C__
+		struct sighand_struct *__safec_nullable __single newsighand;
+		/*
+		 * This ->sighand is shared with the CLONE_SIGHAND
+		 * but not CLONE_THREAD task, switch to the new one.
+		 */
+		__unsafe { newsighand = kmem_cache_alloc(sighand_cachep, GFP_KERNEL); }
+#else
 		struct sighand_struct *newsighand;
 		/*
 		 * This ->sighand is shared with the CLONE_SIGHAND
 		 * but not CLONE_THREAD task, switch to the new one.
 		 */
 		newsighand = kmem_cache_alloc(sighand_cachep, GFP_KERNEL);
+#endif
 		if (!newsighand)
 			return -ENOMEM;
 
@@ -1097,11 +1343,28 @@ static int unshare_sighand(struct task_struct *me)
  */
 void __set_task_comm(struct task_struct *tsk, const char *buf, bool exec)
 {
+#ifdef __SAFE_C__
+	size_t len;
+
+	__unsafe {
+		len = strnlen(__unsafe_forge_bidi_indexable(const char *, buf,
+							    sizeof(tsk->comm) - 1),
+			      sizeof(tsk->comm) - 1);
+	}
+	trace_task_rename(tsk, buf);
+	__unsafe {
+		memcpy(tsk->comm,
+		       __unsafe_forge_bidi_indexable(const void *, buf, len),
+		       len);
+	}
+	memset(&tsk->comm[len], 0, sizeof(tsk->comm) - len);
+#else
 	size_t len = strnlen(buf, sizeof(tsk->comm) - 1);
 
 	trace_task_rename(tsk, buf);
 	memcpy(tsk->comm, buf, len);
 	memset(&tsk->comm[len], 0, sizeof(tsk->comm) - len);
+#endif
 	perf_event_comm(tsk, exec);
 }
 
@@ -1112,7 +1375,7 @@ void __set_task_comm(struct task_struct *tsk, const char *buf, bool exec)
 static struct file *bprm_identity_file(const struct linux_binprm *bprm)
 {
 	if (bprm->interp_flags & BINPRM_FLAGS_TRANSPARENT_INTERP)
-		return bprm->executable;
+		return bprm->executable ?: bprm->file;
 	return bprm->file;
 }
 
@@ -1125,7 +1388,11 @@ static struct file *bprm_identity_file(const struct linux_binprm *bprm)
 int begin_new_exec(struct linux_binprm * bprm)
 {
 	struct task_struct *me = current;
+#ifdef __SAFE_C__
+	struct files_struct *__single __safec_nullable files = 0;
+#else
 	struct files_struct *files = NULL;
+#endif
 	int retval;
 
 	/* A pending PT_INTERP substitution this format cannot consume. */
@@ -1200,13 +1467,21 @@ int begin_new_exec(struct linux_binprm * bprm)
 	 * not visible until then. Doing it here also ensures
 	 * we don't race against replace_mm_exe_file().
 	 */
-	retval = set_mm_exe_file(bprm->mm, bprm_identity_file(bprm));
+	{
+		struct mm_struct *__safec_nullable bprm_mm = bprm->mm;
+
+		if (unlikely(!bprm_mm)) {
+			retval = -ENOEXEC;
+			goto out;
+		}
+		retval = set_mm_exe_file(bprm_mm, bprm_identity_file(bprm));
+	}
 	if (retval)
 		goto out;
 
 	/* If the binary is not readable then enforce mm->dumpable=0 */
 	would_dump(bprm, bprm->file);
-	if (bprm->have_execfd)
+	if (bprm->have_execfd && bprm->executable)
 		would_dump(bprm, bprm->executable);
 
 	/*
@@ -1285,8 +1560,12 @@ int begin_new_exec(struct linux_binprm * bprm)
 		 * detecting a concurrent rename and just want a terminated name.
 		 */
 		rcu_read_lock();
-		__set_task_comm(me, smp_load_acquire(&comm_file->f_path.dentry->d_name.name),
+		__unsafe {
+			__set_task_comm(me,
+				__unsafe_forge_null_terminated(const char *,
+					smp_load_acquire(&comm_file->f_path.dentry->d_name.name)),
 				true);
+		}
 		rcu_read_unlock();
 	} else {
 		__set_task_comm(me, kbasename(bprm->filename), true);
@@ -1297,17 +1576,25 @@ int begin_new_exec(struct linux_binprm * bprm)
 	WRITE_ONCE(me->self_exec_id, me->self_exec_id + 1);
 	flush_signal_handlers(me, 0);
 
-	retval = set_cred_ucounts(bprm->cred);
-	if (retval < 0)
-		goto out_unlock;
+	{
+		struct cred *__safec_nullable cred = bprm->cred;
 
-	/*
-	 * install the new credentials for this executable
-	 */
-	security_bprm_committing_creds(bprm);
+		if (unlikely(!cred)) {
+			retval = -ENOEXEC;
+			goto out_unlock;
+		}
+		retval = set_cred_ucounts(cred);
+		if (retval < 0)
+			goto out_unlock;
 
-	commit_creds(bprm->cred);
-	bprm->cred = NULL;
+		/*
+		 * install the new credentials for this executable
+		 */
+		security_bprm_committing_creds(bprm);
+
+		commit_creds(cred);
+		bprm->cred = NULL;
+	}
 
 	/*
 	 * Disable monitoring for regular users
@@ -1326,7 +1613,12 @@ int begin_new_exec(struct linux_binprm * bprm)
 
 	/* Pass the opened binary to the interpreter. */
 	if (bprm->have_execfd) {
-		struct file *executable = bprm->executable;
+		struct file *__safec_nullable executable = bprm->executable;
+
+		if (unlikely(!executable)) {
+			retval = -ENOEXEC;
+			goto out_unlock;
+		}
 
 		/* mm->exe_file carries its own write denial now so drop it. */
 		exe_file_allow_write_access(executable);
@@ -1356,18 +1648,22 @@ void would_dump(struct linux_binprm *bprm, struct file *file)
 	struct inode *inode = file_inode(file);
 	const struct mnt_idmap *idmap = file_mnt_idmap(file);
 	if (inode_permission(idmap, inode, MAY_READ) < 0) {
-		struct user_namespace *old, *user_ns;
+		struct user_namespace *__safec_nullable old_ns = bprm->user_ns;
+		struct user_namespace *user_ns;
+
 		bprm->interp_flags |= BINPRM_FLAGS_ENFORCE_NONDUMP;
+		if (unlikely(!old_ns))
+			return;
 
 		/* Ensure bprm->user_ns contains the executable. */
-		user_ns = old = bprm->user_ns;
+		user_ns = old_ns;
 		while ((user_ns != &init_user_ns) &&
 		       !privileged_wrt_inode_uidgid(user_ns, idmap, inode))
 			user_ns = user_ns->parent;
 
-		if (old != user_ns) {
+		if (old_ns != user_ns) {
 			bprm->user_ns = get_user_ns(user_ns);
-			put_user_ns(old);
+			put_user_ns(old_ns);
 		}
 	}
 }
@@ -1377,8 +1673,9 @@ void setup_new_exec(struct linux_binprm * bprm)
 {
 	/* Setup things that can depend upon the personality */
 	struct task_struct *me = current;
+	struct mm_struct *mm = __safec_require_mm(me->mm);
 
-	arch_pick_mmap_layout(me->mm, &bprm->rlim_stack);
+	arch_pick_mmap_layout(mm, &bprm->rlim_stack);
 
 	arch_setup_new_exec();
 
@@ -1386,7 +1683,7 @@ void setup_new_exec(struct linux_binprm * bprm)
 	 * depend on TIF_32BIT which is only updated in flush_thread() on
 	 * some architectures like powerpc
 	 */
-	me->mm->task_size = TASK_SIZE;
+	mm->task_size = TASK_SIZE;
 	up_write(&me->signal->exec_update_lock);
 	mutex_unlock(&me->signal->cred_guard_mutex);
 
@@ -1428,7 +1725,7 @@ static int prepare_bprm_creds(struct linux_binprm *bprm)
 }
 
 /* Matches do_open_execat() */
-static void do_close_execat(struct file *file)
+static void do_close_execat(struct file *__safec_nullable file)
 {
 	if (!file)
 		return;
@@ -1495,6 +1792,18 @@ static void free_bprm(struct linux_binprm *bprm)
 	do_close_execat(bprm->file);
 	do_close_execat(bprm->executable);
 	/* If a binfmt changed the interp, free it. */
+#ifdef __SAFE_C__
+	if (bprm->interp && bprm->interp != bprm->filename)
+		kfree(__unsafe_null_terminated_to_indexable(bprm->interp));
+	if (bprm->bpf_interp)
+		kfree(__null_terminated_to_indexable(bprm->bpf_interp));
+	if (bprm->bpf_interp_file)
+		fput(bprm->bpf_interp_file);
+	if (bprm->bpf_interp_arg)
+		kfree(__null_terminated_to_indexable(bprm->bpf_interp_arg));
+	if (bprm->fdpath)
+		kfree(__null_terminated_to_indexable(bprm->fdpath));
+#else
 	if (bprm->interp != bprm->filename)
 		kfree(bprm->interp);
 	kfree(bprm->bpf_interp);
@@ -1502,6 +1811,7 @@ static void free_bprm(struct linux_binprm *bprm)
 		fput(bprm->bpf_interp_file);
 	kfree(bprm->bpf_interp_arg);
 	kfree(bprm->fdpath);
+#endif
 	kfree(bprm);
 }
 
@@ -1513,12 +1823,12 @@ static struct linux_binprm *alloc_bprm(int fd, struct filename *filename, int fl
 
 	file = do_open_execat(fd, filename, flags);
 	if (IS_ERR(file))
-		return ERR_CAST(file);
+		return __safec_bprm_err_cast(file);
 
 	bprm = kzalloc_obj(*bprm);
 	if (!bprm) {
 		do_close_execat(file);
-		return ERR_PTR(-ENOMEM);
+		return __safec_bprm_err(-ENOMEM);
 	}
 
 	bprm->file = file;
@@ -1526,15 +1836,37 @@ static struct linux_binprm *alloc_bprm(int fd, struct filename *filename, int fl
 	if (fd == AT_FDCWD || filename->name[0] == '/') {
 		bprm->filename = filename->name;
 	} else {
+#ifdef __SAFE_C__
+		char *__safec_nullable fdpath;
+
 		if (filename->name[0] == '\0') {
-			bprm->fdpath = kasprintf(GFP_KERNEL, "/dev/fd/%d", fd);
+			fdpath = kasprintf(GFP_KERNEL, "/dev/fd/%d", fd);
 			bprm->comm_from_dentry = 1;
 		} else {
-			bprm->fdpath = kasprintf(GFP_KERNEL, "/dev/fd/%d/%s",
-						  fd, filename->name);
+			fdpath = kasprintf(GFP_KERNEL, "/dev/fd/%d/%s",
+					   fd, filename->name);
 		}
-		if (!bprm->fdpath)
+		if (!fdpath)
 			goto out_free;
+		__unsafe {
+			bprm->fdpath = __unsafe_forge_null_terminated(const char *, fdpath);
+			bprm->filename = __unsafe_forge_null_terminated(const char *, fdpath);
+		}
+#else
+		const char *__safec_nullable fdpath;
+
+		if (filename->name[0] == '\0') {
+			fdpath = kasprintf(GFP_KERNEL, "/dev/fd/%d", fd);
+			bprm->comm_from_dentry = 1;
+		} else {
+			fdpath = kasprintf(GFP_KERNEL, "/dev/fd/%d/%s",
+					   fd, filename->name);
+		}
+		if (!fdpath)
+			goto out_free;
+		bprm->fdpath = fdpath;
+		bprm->filename = fdpath;
+#endif
 
 		/*
 		 * Record that a name derived from an O_CLOEXEC fd will be
@@ -1547,8 +1879,6 @@ static struct linux_binprm *alloc_bprm(int fd, struct filename *filename, int fl
 		 */
 		if (get_close_on_exec(fd))
 			bprm->interp_flags |= BINPRM_FLAGS_PATH_INACCESSIBLE;
-
-		bprm->filename = bprm->fdpath;
 	}
 	bprm->interp = bprm->filename;
 
@@ -1573,7 +1903,7 @@ static struct linux_binprm *alloc_bprm(int fd, struct filename *filename, int fl
 
 out_free:
 	free_bprm(bprm);
-	return ERR_PTR(retval);
+	return __safec_bprm_err(retval);
 }
 
 DEFINE_CLASS(bprm, struct linux_binprm *, if (!IS_ERR(_T)) free_bprm(_T),
@@ -1581,6 +1911,22 @@ DEFINE_CLASS(bprm, struct linux_binprm *, if (!IS_ERR(_T)) free_bprm(_T),
 
 int bprm_change_interp(const char *interp, struct linux_binprm *bprm)
 {
+#ifdef __SAFE_C__
+	char *__safec_nullable new_interp;
+
+	/* If a binfmt changed the interp, free it first. */
+	if (bprm->interp && bprm->interp != bprm->filename)
+		kfree(__unsafe_null_terminated_to_indexable(bprm->interp));
+	new_interp = kstrdup(interp, GFP_KERNEL);
+	if (!new_interp) {
+		bprm->interp = NULL;
+		return -ENOMEM;
+	}
+	__unsafe {
+		bprm->interp = __unsafe_forge_null_terminated(const char *, new_interp);
+	}
+	return 0;
+#else
 	/* If a binfmt changed the interp, free it first. */
 	if (bprm->interp != bprm->filename)
 		kfree(bprm->interp);
@@ -1588,6 +1934,7 @@ int bprm_change_interp(const char *interp, struct linux_binprm *bprm)
 	if (!bprm->interp)
 		return -ENOMEM;
 	return 0;
+#endif
 }
 EXPORT_SYMBOL(bprm_change_interp);
 
@@ -1642,13 +1989,14 @@ static void bprm_fill_uid(struct linux_binprm *bprm, struct file *file)
 {
 	/* Handle suid and sgid on files */
 	const struct mnt_idmap *idmap;
+	struct vfsmount *__safec_nullable mnt = file->f_path.mnt;
 	struct inode *inode = file_inode(file);
 	unsigned int mode;
 	vfsuid_t vfsuid;
 	vfsgid_t vfsgid;
 	int err;
 
-	if (!mnt_may_suid(file->f_path.mnt))
+	if (!mnt || !mnt_may_suid(mnt))
 		return;
 
 	if (task_no_new_privs(current))
@@ -1674,19 +2022,26 @@ static void bprm_fill_uid(struct linux_binprm *bprm, struct file *file)
 	if (err)
 		return;
 
-	/* We ignore suid/sgid if there are no mappings for them in the ns */
-	if (!vfsuid_has_mapping(bprm->cred->user_ns, vfsuid) ||
-	    !vfsgid_has_mapping(bprm->cred->user_ns, vfsgid))
-		return;
+	{
+		struct cred *__safec_nullable cred = bprm->cred;
 
-	if (mode & S_ISUID) {
-		bprm->per_clear |= PER_CLEAR_ON_SETID;
-		bprm->cred->euid = vfsuid_into_kuid(vfsuid);
-	}
+		if (unlikely(!cred))
+			return;
 
-	if ((mode & (S_ISGID | S_IXGRP)) == (S_ISGID | S_IXGRP)) {
-		bprm->per_clear |= PER_CLEAR_ON_SETID;
-		bprm->cred->egid = vfsgid_into_kgid(vfsgid);
+		/* We ignore suid/sgid if there are no mappings for them in the ns */
+		if (!vfsuid_has_mapping(cred->user_ns, vfsuid) ||
+		    !vfsgid_has_mapping(cred->user_ns, vfsgid))
+			return;
+
+		if (mode & S_ISUID) {
+			bprm->per_clear |= PER_CLEAR_ON_SETID;
+			cred->euid = vfsuid_into_kuid(vfsuid);
+		}
+
+		if ((mode & (S_ISGID | S_IXGRP)) == (S_ISGID | S_IXGRP)) {
+			bprm->per_clear |= PER_CLEAR_ON_SETID;
+			cred->egid = vfsgid_into_kgid(vfsgid);
+		}
 	}
 }
 
@@ -1696,7 +2051,13 @@ static void bprm_fill_uid(struct linux_binprm *bprm, struct file *file)
 static int bprm_creds_from_file(struct linux_binprm *bprm)
 {
 	/* Compute creds based on which file? */
-	struct file *file = bprm->execfd_creds ? bprm->executable : bprm->file;
+	struct file *__safec_nullable exec_file = bprm->executable;
+	struct file *file;
+
+	if (bprm->execfd_creds && exec_file)
+		file = exec_file;
+	else
+		file = bprm->file;
 
 	bprm_fill_uid(bprm, file);
 	return security_bprm_creds_from_file(bprm, file);
@@ -1724,8 +2085,8 @@ static int prepare_binprm(struct linux_binprm *bprm)
 int remove_arg_zero(struct linux_binprm *bprm)
 {
 	unsigned long offset;
-	char *kaddr;
-	struct page *page;
+	char *__bidi_indexable kaddr;
+	struct page *__safec_nullable page;
 
 	if (!bprm->argc)
 		return 0;
@@ -1735,7 +2096,10 @@ int remove_arg_zero(struct linux_binprm *bprm)
 		page = get_arg_page(bprm, bprm->p, 0);
 		if (!page)
 			return -EFAULT;
-		kaddr = kmap_local_page(page);
+		__unsafe {
+			kaddr = __unsafe_forge_bidi_indexable(
+				char *, kmap_local_page(page), PAGE_SIZE);
+		}
 
 		for (; offset < PAGE_SIZE && kaddr[offset];
 				offset++, bprm->p++)
@@ -1956,15 +2320,19 @@ static int do_execveat_common(int fd, struct filename *filename,
 			return retval;
 		bprm->argc = 1;
 
-		pr_warn_once("process '%s' launched '%s' with NULL argv: empty string added\n",
-			     current->comm, bprm->filename);
+		__unsafe {
+			pr_warn_once("process '%s' launched '%s' with NULL argv: empty string added\n",
+				     __unsafe_forge_null_terminated(const char *, current->comm),
+				     bprm->filename);
+		}
 	}
 
 	return bprm_execve(bprm);
 }
 
 int kernel_execve(const char *kernel_filename,
-		  const char *const *argv, const char *const *envp)
+		  const char *__safec_nullable const *__indexable __safec_nullable argv,
+		  const char *__safec_nullable const *__indexable __safec_nullable envp)
 {
 	int retval;
 
@@ -2009,9 +2377,9 @@ int kernel_execve(const char *kernel_filename,
 	return bprm_execve(bprm);
 }
 
-void set_binfmt(struct linux_binfmt *new)
+void set_binfmt(struct linux_binfmt *__safec_nullable new)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 
 	if (mm->binfmt)
 		module_put(mm->binfmt->module);
@@ -2090,6 +2458,16 @@ static int proc_dointvec_minmax_coredump(const struct ctl_table *table, int writ
 	return error;
 }
 
+#ifdef __SAFE_C__
+static int exec_sysctl_zero = 0;
+static int exec_sysctl_two = 2;
+#define EXEC_SYSCTL_ZERO	(&exec_sysctl_zero)
+#define EXEC_SYSCTL_TWO		(&exec_sysctl_two)
+#else
+#define EXEC_SYSCTL_ZERO	SYSCTL_ZERO
+#define EXEC_SYSCTL_TWO		SYSCTL_TWO
+#endif
+
 static const struct ctl_table fs_exec_sysctls[] = {
 	{
 		.procname	= "suid_dumpable",
@@ -2097,8 +2475,8 @@ static const struct ctl_table fs_exec_sysctls[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax_coredump,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= SYSCTL_TWO,
+		.extra1		= EXEC_SYSCTL_ZERO,
+		.extra2		= EXEC_SYSCTL_TWO,
 	},
 };
 

@@ -42,7 +42,11 @@ void __ref *vmemmap_alloc_block(unsigned long size, int node)
 	if (slab_is_available()) {
 		gfp_t gfp_mask = GFP_KERNEL|__GFP_RETRY_MAYFAIL|__GFP_NOWARN;
 		int order = get_order(size);
+#ifdef __SAFE_C__
+		static _Atomic int warned;
+#else
 		static bool warned;
+#endif
 		struct page *page;
 
 		page = alloc_pages_node(node, gfp_mask, order);
@@ -50,21 +54,28 @@ void __ref *vmemmap_alloc_block(unsigned long size, int node)
 			return page_address(page);
 
 		if (!warned) {
+#ifdef __SAFE_C__
+			__unsafe {
+				warn_alloc(gfp_mask & ~__GFP_NOWARN, 0,
+					   "vmemmap alloc failure: order:%u", order);
+			}
+#else
 			warn_alloc(gfp_mask & ~__GFP_NOWARN, NULL,
 				   "vmemmap alloc failure: order:%u", order);
-			warned = true;
+#endif
+			warned = 1;
 		}
 		return NULL;
 	} else
 		return memmap_alloc(size, size, __pa(MAX_DMA_ADDRESS), node);
 }
 
-static void * __meminit altmap_alloc_block_buf(unsigned long size,
+static void *__safec_nullable __meminit altmap_alloc_block_buf(unsigned long size,
 					       struct vmem_altmap *altmap);
 
 /* need to make sure size is all the same during early stage */
-void * __meminit vmemmap_alloc_block_buf(unsigned long size, int node,
-					 struct vmem_altmap *altmap)
+void *__safec_nullable __meminit vmemmap_alloc_block_buf(unsigned long size, int node,
+					 struct vmem_altmap *__safec_nullable altmap)
 {
 	if (altmap)
 		return altmap_alloc_block_buf(size, altmap);
@@ -87,7 +98,7 @@ static unsigned long __meminit vmem_altmap_nr_free(struct vmem_altmap *altmap)
 	return 0;
 }
 
-static void * __meminit altmap_alloc_block_buf(unsigned long size,
+static void *__safec_nullable __meminit altmap_alloc_block_buf(unsigned long size,
 					       struct vmem_altmap *altmap)
 {
 	unsigned long pfn, nr_pfns, nr_align;
@@ -128,8 +139,13 @@ void __meminit vmemmap_verify(pte_t *pte, int node,
 int __meminit section_nr_vmemmap_pages(unsigned long pfn, unsigned long nr_pages)
 {
 	const struct mem_section *ms = __pfn_to_section(pfn);
-	const int order = section_compound_order(ms);
-	const unsigned long pages_per_compound = 1UL << order;
+	int order;
+	unsigned long pages_per_compound;
+
+	if (!ms)
+		return 0;
+	order = section_compound_order(ms);
+	pages_per_compound = 1UL << order;
 
 	VM_WARN_ON_ONCE(!IS_ALIGNED(pfn | nr_pages, PAGES_PER_SUBSECTION));
 	VM_WARN_ON_ONCE(nr_pages > PAGES_PER_SECTION);
@@ -150,13 +166,23 @@ int __meminit section_nr_vmemmap_pages(unsigned long pfn, unsigned long nr_pages
 	return 0;
 }
 
-static void * __meminit vmemmap_alloc_block_zero(unsigned long size, int node)
+static void *__safec_nullable __meminit vmemmap_alloc_block_zero(unsigned long size, int node)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable p = vmemmap_alloc_block(size, node);
+	void *__safec_bidi_indexable bp;
+
+	if (!p)
+		return NULL;
+	__unsafe { bp = __unsafe_forge_bidi_indexable(void *, p, size); }
+	memset(bp, 0, size);
+#else
 	void *p = vmemmap_alloc_block(size, node);
 
 	if (!p)
 		return NULL;
 	memset(p, 0, size);
+#endif
 
 	return p;
 }
@@ -234,8 +260,8 @@ struct page __ref *vmemmap_shared_tail_page(unsigned int order, struct zone *zon
 }
 #endif
 
-static __meminit void *vmemmap_alloc_pte(unsigned long pfn, int node,
-		struct vmem_altmap *altmap)
+static __meminit void *__safec_nullable vmemmap_alloc_pte(unsigned long pfn, int node,
+		struct vmem_altmap *__safec_nullable altmap)
 {
 	struct zone *zone;
 	struct page *page;
@@ -254,6 +280,8 @@ static __meminit void *vmemmap_alloc_pte(unsigned long pfn, int node,
 	 * used. Obtain ZONE_DEVICE directly from the node instead.
 	 */
 	zone = slab_is_available() ? device_zone(node) : pfn_to_zone(pfn, node);
+	if (!zone)
+		return NULL;
 	page = vmemmap_shared_tail_page(order, zone);
 	if (!page)
 		return NULL;
@@ -281,15 +309,15 @@ static __meminit void *vmemmap_alloc_pte(unsigned long pfn, int node,
 	return page_address(page);
 }
 
-static pte_t * __meminit vmemmap_pte_populate(pmd_t *pmd, unsigned long addr, int node,
-		struct vmem_altmap *altmap)
+static pte_t *__safec_nullable __meminit vmemmap_pte_populate(pmd_t *pmd, unsigned long addr, int node,
+		struct vmem_altmap *__safec_nullable altmap)
 {
 	pte_t *pte = pte_offset_kernel(pmd, addr);
 	unsigned long pfn = page_to_pfn((struct page *)addr);
 
 	if (pte_none(ptep_get(pte))) {
 		pte_t entry;
-		void *p = vmemmap_alloc_pte(pfn, node, altmap);
+		void *__single __safec_nullable p = vmemmap_alloc_pte(pfn, node, altmap);
 
 		if (!p)
 			return NULL;
@@ -301,59 +329,102 @@ static pte_t * __meminit vmemmap_pte_populate(pmd_t *pmd, unsigned long addr, in
 	return pte;
 }
 
-static pmd_t * __meminit vmemmap_pmd_populate(pud_t *pud, unsigned long addr, int node)
+static pmd_t *__safec_nullable __meminit vmemmap_pmd_populate(pud_t *pud, unsigned long addr, int node)
 {
 	pmd_t *pmd = pmd_offset(pud, addr);
 	if (pmd_none(*pmd)) {
+#ifdef __SAFE_C__
+		void *__single __safec_nullable p = vmemmap_alloc_block_zero(PAGE_SIZE, node);
+		if (!p)
+			return NULL;
+		kernel_pte_init(p);
+		__unsafe {
+			pmd_populate_kernel(&init_mm, pmd,
+					    __unsafe_forge_single(pte_t *, p));
+		}
+#else
 		void *p = vmemmap_alloc_block_zero(PAGE_SIZE, node);
 		if (!p)
 			return NULL;
 		kernel_pte_init(p);
 		pmd_populate_kernel(&init_mm, pmd, p);
+#endif
 	}
 	return pmd;
 }
 
-static pud_t * __meminit vmemmap_pud_populate(p4d_t *p4d, unsigned long addr, int node)
+static pud_t *__safec_nullable __meminit vmemmap_pud_populate(p4d_t *p4d, unsigned long addr, int node)
 {
 	pud_t *pud = pud_offset(p4d, addr);
 	if (pud_none(*pud)) {
+#ifdef __SAFE_C__
+		void *__single __safec_nullable p = vmemmap_alloc_block_zero(PAGE_SIZE, node);
+		if (!p)
+			return NULL;
+		pmd_init(p);
+		__unsafe {
+			pud_populate(&init_mm, pud,
+				     __unsafe_forge_single(pmd_t *, p));
+		}
+#else
 		void *p = vmemmap_alloc_block_zero(PAGE_SIZE, node);
 		if (!p)
 			return NULL;
 		pmd_init(p);
 		pud_populate(&init_mm, pud, p);
+#endif
 	}
 	return pud;
 }
 
-static p4d_t * __meminit vmemmap_p4d_populate(pgd_t *pgd, unsigned long addr, int node)
+static p4d_t *__safec_nullable __meminit vmemmap_p4d_populate(pgd_t *pgd, unsigned long addr, int node)
 {
 	p4d_t *p4d = p4d_offset(pgd, addr);
 	if (p4d_none(*p4d)) {
+#ifdef __SAFE_C__
+		void *__single __safec_nullable p = vmemmap_alloc_block_zero(PAGE_SIZE, node);
+		if (!p)
+			return NULL;
+		pud_init(p);
+		__unsafe {
+			p4d_populate_kernel(addr, p4d,
+					    __unsafe_forge_single(pud_t *, p));
+		}
+#else
 		void *p = vmemmap_alloc_block_zero(PAGE_SIZE, node);
 		if (!p)
 			return NULL;
 		pud_init(p);
 		p4d_populate_kernel(addr, p4d, p);
+#endif
 	}
 	return p4d;
 }
 
-static pgd_t * __meminit vmemmap_pgd_populate(unsigned long addr, int node)
+static pgd_t *__safec_nullable __meminit vmemmap_pgd_populate(unsigned long addr, int node)
 {
 	pgd_t *pgd = pgd_offset_k(addr);
 	if (pgd_none(*pgd)) {
+#ifdef __SAFE_C__
+		void *__single __safec_nullable p = vmemmap_alloc_block_zero(PAGE_SIZE, node);
+		if (!p)
+			return NULL;
+		__unsafe {
+			pgd_populate_kernel(addr, pgd,
+					    __unsafe_forge_single(p4d_t *, p));
+		}
+#else
 		void *p = vmemmap_alloc_block_zero(PAGE_SIZE, node);
 		if (!p)
 			return NULL;
 		pgd_populate_kernel(addr, pgd, p);
+#endif
 	}
 	return pgd;
 }
 
 int __meminit vmemmap_populate_basepages(unsigned long start, unsigned long end,
-					 int node, struct vmem_altmap *altmap)
+					 int node, struct vmem_altmap *__safec_nullable altmap)
 {
 	pgd_t *pgd;
 	p4d_t *p4d;
@@ -402,10 +473,15 @@ void vmemmap_wrprotect_hvo(unsigned long addr, unsigned long end,
 
 	for (maddr = addr + headsize; maddr < end; maddr += PAGE_SIZE) {
 		pte = virt_to_kpte(maddr);
+		if (!pte) {
+			WARN_ON_ONCE(1);
+			continue;
+		}
 		ptep_set_wrprotect(&init_mm, maddr, pte);
 	}
 }
 
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86_64)
 void __weak __meminit vmemmap_set_pmd(pmd_t *pmd, void *p, int node,
 				      unsigned long addr, unsigned long next)
 {
@@ -421,9 +497,10 @@ int __weak __meminit vmemmap_check_pmd(pmd_t *pmd, int node,
 
 	return 1;
 }
+#endif
 
 int __meminit vmemmap_populate_hugepages(unsigned long start, unsigned long end,
-					 int node, struct vmem_altmap *altmap)
+					 int node, struct vmem_altmap *__safec_nullable altmap)
 {
 	unsigned long addr;
 	unsigned long next;
@@ -436,6 +513,10 @@ int __meminit vmemmap_populate_hugepages(unsigned long start, unsigned long end,
 		unsigned long pfn = page_to_pfn((struct page *)addr);
 		const struct mem_section *ms = __pfn_to_section(pfn);
 
+		if (!ms) {
+			WARN_ON_ONCE(1);
+			return -EINVAL;
+		}
 		next = pmd_addr_end(addr, end);
 
 		pgd = vmemmap_pgd_populate(addr, node);
@@ -452,7 +533,7 @@ int __meminit vmemmap_populate_hugepages(unsigned long start, unsigned long end,
 
 		pmd = pmd_offset(pud, addr);
 		if (pmd_none(pmdp_get(pmd)) && !section_vmemmap_optimizable(ms)) {
-			void *p;
+			void *__single __safec_nullable p;
 
 			p = vmemmap_alloc_block_buf(PMD_SIZE, node, altmap);
 			if (p) {
@@ -507,7 +588,19 @@ static void subsection_mask_set(unsigned long *map, unsigned long pfn,
 	int idx = subsection_map_index(pfn);
 	int end = subsection_map_index(pfn + nr_pages - 1);
 
+#ifdef __SAFE_C__
+	{
+		unsigned long *__bidi_indexable m;
+
+		__unsafe {
+			m = __unsafe_forge_bidi_indexable(unsigned long *, map,
+				BITS_TO_LONGS(end + 1) * sizeof(unsigned long));
+		}
+		bitmap_set(m, idx, end - idx + 1);
+	}
+#else
 	bitmap_set(map, idx, end - idx + 1);
+#endif
 }
 
 static void __init sparse_init_subsection_map_range(unsigned long pfn, unsigned long nr_pages)
@@ -522,6 +615,10 @@ static void __init sparse_init_subsection_map_range(unsigned long pfn, unsigned 
 		pfns = min(nr_pages, PAGES_PER_SECTION
 				- (pfn & ~PAGE_SECTION_MASK));
 		ms = __nr_to_section(nr);
+		if (!ms || !ms->usage) {
+			WARN_ON_ONCE(1);
+			continue;
+		}
 		subsection_mask_set(ms->usage->subsection_map, pfn, pfns);
 
 		pr_debug("%s: sec: %lu pfns: %lu set(%d, %d)\n", __func__, nr,

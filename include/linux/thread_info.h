@@ -21,7 +21,18 @@
  * including <asm/current.h> can cause a circular dependency on some platforms.
  */
 #include <asm/current.h>
+#ifdef __SAFE_C__
+#define current_thread_info() ({					\
+	struct thread_info *__safec_ti;					\
+	__unsafe {							\
+		__safec_ti = __unsafe_forge_single(struct thread_info *, \
+						   (unsigned long)current); \
+	}								\
+	__safec_ti;							\
+})
+#else
 #define current_thread_info() ((struct thread_info *)current)
+#endif
 #endif
 
 #include <linux/bitops.h>

@@ -43,8 +43,8 @@ enum vmpressure_levels {
 struct mem_cgroup;
 
 #ifdef CONFIG_MEMCG
-void vmpressure(gfp_t gfp, int order, struct mem_cgroup *memcg, bool tree,
-		unsigned long scanned, unsigned long reclaimed);
+void vmpressure(gfp_t gfp, int order, struct mem_cgroup *__safec_nullable memcg,
+		bool tree, unsigned long scanned, unsigned long reclaimed);
 extern void vmpressure_init(struct vmpressure *vmpr);
 extern void vmpressure_cleanup(struct vmpressure *vmpr);
 extern struct vmpressure *memcg_to_vmpressure(struct mem_cgroup *memcg);
@@ -80,7 +80,8 @@ static inline void vmpressure_v1_account_tree(struct vmpressure *vmpr,
 #endif /* CONFIG_MEMCG_V1 */
 
 #else /* !CONFIG_MEMCG */
-static inline void vmpressure(gfp_t gfp, int order, struct mem_cgroup *memcg,
+static inline void vmpressure(gfp_t gfp, int order,
+			      struct mem_cgroup *__safec_nullable memcg,
 			      bool tree, unsigned long scanned,
 			      unsigned long reclaimed) {}
 static inline void vmpressure_prio(gfp_t gfp, struct mem_cgroup *memcg,

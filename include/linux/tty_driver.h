@@ -451,50 +451,50 @@ enum tty_driver_subtype {
  * they are optional, and can be filled in with a %NULL pointer.
  */
 struct tty_operations {
-	struct tty_struct * (*lookup)(struct tty_driver *driver,
+	struct tty_struct * (*__safec_nullable lookup)(struct tty_driver *driver,
 			struct file *filp, int idx);
-	int  (*install)(struct tty_driver *driver, struct tty_struct *tty);
-	void (*remove)(struct tty_driver *driver, struct tty_struct *tty);
-	int  (*open)(struct tty_struct * tty, struct file * filp);
-	void (*close)(struct tty_struct * tty, struct file * filp);
-	void (*shutdown)(struct tty_struct *tty);
-	void (*cleanup)(struct tty_struct *tty);
-	ssize_t (*write)(struct tty_struct *tty, const u8 *buf, size_t count);
-	int  (*put_char)(struct tty_struct *tty, u8 ch);
-	void (*flush_chars)(struct tty_struct *tty);
-	unsigned int (*write_room)(struct tty_struct *tty);
-	unsigned int (*chars_in_buffer)(struct tty_struct *tty);
-	int  (*ioctl)(struct tty_struct *tty,
+	int  (*__safec_nullable install)(struct tty_driver *driver, struct tty_struct *tty);
+	void (*__safec_nullable remove)(struct tty_driver *driver, struct tty_struct *tty);
+	int  (*__safec_nullable open)(struct tty_struct * tty, struct file * filp);
+	void (*__safec_nullable close)(struct tty_struct * tty, struct file * filp);
+	void (*__safec_nullable shutdown)(struct tty_struct *tty);
+	void (*__safec_nullable cleanup)(struct tty_struct *tty);
+	ssize_t (*__safec_nullable write)(struct tty_struct *tty, const u8 *buf, size_t count);
+	int  (*__safec_nullable put_char)(struct tty_struct *tty, u8 ch);
+	void (*__safec_nullable flush_chars)(struct tty_struct *tty);
+	unsigned int (*__safec_nullable write_room)(struct tty_struct *tty);
+	unsigned int (*__safec_nullable chars_in_buffer)(struct tty_struct *tty);
+	int  (*__safec_nullable ioctl)(struct tty_struct *tty,
 		    unsigned int cmd, unsigned long arg);
-	long (*compat_ioctl)(struct tty_struct *tty,
+	long (*__safec_nullable compat_ioctl)(struct tty_struct *tty,
 			     unsigned int cmd, unsigned long arg);
-	void (*set_termios)(struct tty_struct *tty, const struct ktermios *old);
-	void (*throttle)(struct tty_struct * tty);
-	void (*unthrottle)(struct tty_struct * tty);
-	void (*stop)(struct tty_struct *tty);
-	void (*start)(struct tty_struct *tty);
-	void (*hangup)(struct tty_struct *tty);
-	int (*break_ctl)(struct tty_struct *tty, int state);
-	void (*flush_buffer)(struct tty_struct *tty);
-	int (*ldisc_ok)(struct tty_struct *tty, int ldisc);
-	void (*set_ldisc)(struct tty_struct *tty);
-	void (*wait_until_sent)(struct tty_struct *tty, int timeout);
-	void (*send_xchar)(struct tty_struct *tty, u8 ch);
-	int (*tiocmget)(struct tty_struct *tty);
-	int (*tiocmset)(struct tty_struct *tty,
+	void (*__safec_nullable set_termios)(struct tty_struct *tty, const struct ktermios *old);
+	void (*__safec_nullable throttle)(struct tty_struct * tty);
+	void (*__safec_nullable unthrottle)(struct tty_struct * tty);
+	void (*__safec_nullable stop)(struct tty_struct *tty);
+	void (*__safec_nullable start)(struct tty_struct *tty);
+	void (*__safec_nullable hangup)(struct tty_struct *tty);
+	int (*__safec_nullable break_ctl)(struct tty_struct *tty, int state);
+	void (*__safec_nullable flush_buffer)(struct tty_struct *tty);
+	int (*__safec_nullable ldisc_ok)(struct tty_struct *tty, int ldisc);
+	void (*__safec_nullable set_ldisc)(struct tty_struct *tty);
+	void (*__safec_nullable wait_until_sent)(struct tty_struct *tty, int timeout);
+	void (*__safec_nullable send_xchar)(struct tty_struct *tty, u8 ch);
+	int (*__safec_nullable tiocmget)(struct tty_struct *tty);
+	int (*__safec_nullable tiocmset)(struct tty_struct *tty,
 			unsigned int set, unsigned int clear);
-	int (*resize)(struct tty_struct *tty, struct winsize *ws);
-	int (*get_icount)(struct tty_struct *tty,
+	int (*__safec_nullable resize)(struct tty_struct *tty, struct winsize *ws);
+	int (*__safec_nullable get_icount)(struct tty_struct *tty,
 				struct serial_icounter_struct *icount);
-	int  (*get_serial)(struct tty_struct *tty, struct serial_struct *p);
-	int  (*set_serial)(struct tty_struct *tty, struct serial_struct *p);
-	void (*show_fdinfo)(struct tty_struct *tty, struct seq_file *m);
+	int  (*__safec_nullable get_serial)(struct tty_struct *tty, struct serial_struct *p);
+	int  (*__safec_nullable set_serial)(struct tty_struct *tty, struct serial_struct *p);
+	void (*__safec_nullable show_fdinfo)(struct tty_struct *tty, struct seq_file *m);
 #ifdef CONFIG_CONSOLE_POLL
-	int (*poll_init)(struct tty_driver *driver, int line, char *options);
-	int (*poll_get_char)(struct tty_driver *driver, int line);
-	void (*poll_put_char)(struct tty_driver *driver, int line, char ch);
+	int (*__safec_nullable poll_init)(struct tty_driver *driver, int line, char *options);
+	int (*__safec_nullable poll_get_char)(struct tty_driver *driver, int line);
+	void (*__safec_nullable poll_put_char)(struct tty_driver *driver, int line, char ch);
 #endif
-	int (*proc_show)(struct seq_file *m, void *driver);
+	int (*__safec_nullable proc_show)(struct seq_file *m, void *driver);
 } __randomize_layout;
 
 /**
@@ -538,8 +538,8 @@ struct tty_operations {
 struct tty_driver {
 	struct kref kref;
 	struct cdev **cdevs;
-	struct module	*owner;
-	const char	*driver_name;
+	struct module	*__safec_nullable owner;
+	const char	*__safec_nullable driver_name;
 	const char	*name;
 	int	name_base;
 	int	major;
@@ -549,9 +549,9 @@ struct tty_driver {
 	enum tty_driver_subtype subtype;
 	struct ktermios init_termios;
 	unsigned long	flags;
-	struct proc_dir_entry *proc_entry;
+	struct proc_dir_entry *__safec_nullable proc_entry;
 	struct tty_driver *other;
-	struct workqueue_struct *flip_wq;
+	struct workqueue_struct *__safec_nullable flip_wq;
 
 	/*
 	 * Pointer to the tty data structures
@@ -559,7 +559,7 @@ struct tty_driver {
 	struct tty_struct **ttys;
 	struct tty_port **ports;
 	struct ktermios **termios;
-	void *driver_state;
+	void *__safec_nullable driver_state;
 
 	/*
 	 * Driver methods
@@ -571,7 +571,8 @@ struct tty_driver {
 
 extern struct list_head tty_drivers;
 
-struct tty_driver *__tty_alloc_driver(unsigned int lines, struct module *owner,
+struct tty_driver *__tty_alloc_driver(unsigned int lines,
+		struct module *__safec_nullable owner,
 		unsigned long flags);
 struct tty_driver *tty_find_polling_driver(char *name, int *line);
 

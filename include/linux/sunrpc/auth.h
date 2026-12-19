@@ -187,7 +187,7 @@ void			rpcauth_clear_credcache(struct rpc_cred_cache *);
 char *			rpcauth_stringify_acceptor(struct rpc_cred *);
 
 static inline
-struct rpc_cred *get_rpccred(struct rpc_cred *cred)
+struct rpc_cred *__safec_nullable get_rpccred(struct rpc_cred *__safec_nullable cred)
 {
 	if (cred != NULL && refcount_inc_not_zero(&cred->cr_count))
 		return cred;

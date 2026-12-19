@@ -32,13 +32,14 @@ static void delay_loop(u64 __loops);
  * during boot.
  */
 static void (*delay_fn)(u64) __ro_after_init = delay_loop;
-static void (*delay_halt_fn)(u64 start, u64 cycles) __ro_after_init;
+static void (*__safec_nullable delay_halt_fn)(u64 start, u64 cycles) __ro_after_init;
 
 /* simple loop based delay: */
 static void delay_loop(u64 __loops)
 {
 	unsigned long loops = (unsigned long)__loops;
 
+	__unsafe {
 	asm volatile(
 		"	test %0,%0	\n"
 		"	jz 3f		\n"
@@ -55,6 +56,7 @@ static void delay_loop(u64 __loops)
 		: "+a" (loops)
 		:
 	);
+	}
 }
 
 /* TSC based delay: */
@@ -158,6 +160,8 @@ static void delay_halt(u64 __cycles)
 	start = rdtsc_ordered();
 
 	for (;;) {
+		if (!delay_halt_fn)
+			break;
 		delay_halt_fn(start, cycles);
 		end = rdtsc_ordered();
 
@@ -208,9 +212,11 @@ noinline void __const_udelay(unsigned long xloops)
 	int d0;
 
 	xloops *= 4;
+	__unsafe {
 	asm("mull %%edx"
 		:"=d" (xloops), "=&a" (d0)
 		:"1" (xloops), "0" (lpj * (HZ / 4)));
+	}
 
 	__delay(++xloops);
 }

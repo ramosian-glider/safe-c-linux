@@ -44,6 +44,17 @@
 #include <asm/shared/io.h>
 #include <asm/special_insns.h>
 
+#ifdef __SAFE_C__
+#define build_mmio_read(name, size, type, reg, barrier) \
+static inline type name(const volatile void __iomem *addr) \
+{ type ret = 0; __unsafe { asm volatile("mov" size " %1,%0":reg (ret) \
+:"m" (*__unsafe_forge_single(const volatile type __force *, addr)) barrier); } return ret; }
+
+#define build_mmio_write(name, size, type, reg, barrier) \
+static inline void name(type val, volatile void __iomem *addr) \
+{ __unsafe { asm volatile("mov" size " %0,%1": :reg (val), \
+"m" (*__unsafe_forge_single(volatile type __force *, addr)) barrier); } }
+#else
 #define build_mmio_read(name, size, type, reg, barrier) \
 static inline type name(const volatile void __iomem *addr) \
 { type ret; asm volatile("mov" size " %1,%0":reg (ret) \
@@ -53,6 +64,7 @@ static inline type name(const volatile void __iomem *addr) \
 static inline void name(type val, volatile void __iomem *addr) \
 { asm volatile("mov" size " %0,%1": :reg (val), \
 "m" (*(volatile type __force *)addr) barrier); }
+#endif
 
 build_mmio_read(readb, "b", unsigned char, "=q", :"memory")
 build_mmio_read(readw, "w", unsigned short, "=r", :"memory")
@@ -126,7 +138,11 @@ extern int valid_mmap_phys_addr_range(unsigned long pfn, size_t size);
  *	this function
  */
 
+#ifdef __SAFE_C__
+static inline phys_addr_t virt_to_phys(const volatile void *_Unchecked __safec_nullable address)
+#else
 static inline phys_addr_t virt_to_phys(volatile void *address)
+#endif
 {
 	return __pa(address);
 }
@@ -156,7 +172,11 @@ static inline void *phys_to_virt(phys_addr_t address)
  * However, we truncate the address to unsigned int to avoid undesirable
  * promotions in legacy drivers.
  */
+#ifdef __SAFE_C__
+static inline unsigned int isa_virt_to_bus(const volatile void *_Unchecked __safec_nullable address)
+#else
 static inline unsigned int isa_virt_to_bus(volatile void *address)
+#endif
 {
 	return (unsigned int)virt_to_phys(address);
 }
@@ -166,16 +186,16 @@ static inline unsigned int isa_virt_to_bus(volatile void *address)
  * The default ioremap() behavior is non-cached; if you need something
  * else, you probably want one of the following.
  */
-extern void __iomem *ioremap_uc(resource_size_t offset, unsigned long size);
+extern void __iomem *__safec_nullable ioremap_uc(resource_size_t offset, unsigned long size);
 #define ioremap_uc ioremap_uc
-extern void __iomem *ioremap_cache(resource_size_t offset, unsigned long size);
+extern void __iomem *__safec_nullable ioremap_cache(resource_size_t offset, unsigned long size);
 #define ioremap_cache ioremap_cache
-extern void __iomem *ioremap_prot(resource_size_t offset, unsigned long size,  pgprot_t prot);
+extern void __iomem *__safec_nullable ioremap_prot(resource_size_t offset, unsigned long size,  pgprot_t prot);
 #define ioremap_prot ioremap_prot
-extern void __iomem *ioremap_encrypted(resource_size_t phys_addr, unsigned long size);
+extern void __iomem *__safec_nullable ioremap_encrypted(resource_size_t phys_addr, unsigned long size);
 #define ioremap_encrypted ioremap_encrypted
 
-void *arch_memremap_wb(phys_addr_t phys_addr, size_t size, unsigned long flags);
+void *__safec_nullable arch_memremap_wb(phys_addr_t phys_addr, size_t size, unsigned long flags);
 #define arch_memremap_wb arch_memremap_wb
 
 /**
@@ -192,7 +212,7 @@ void *arch_memremap_wb(phys_addr_t phys_addr, size_t size, unsigned long flags);
  * If the area you are trying to map is a PCI BAR you should have a
  * look at pci_iomap().
  */
-void __iomem *ioremap(resource_size_t offset, unsigned long size);
+void __iomem *__safec_nullable ioremap(resource_size_t offset, unsigned long size);
 #define ioremap ioremap
 
 extern void iounmap(volatile void __iomem *addr);
@@ -217,9 +237,19 @@ void memset_io(volatile void __iomem *, int, size_t);
 static inline void __iowrite32_copy(void __iomem *to, const void *from,
 				    size_t count)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__unsafe_indexable __to = to;
+		const void *__unsafe_indexable __from = from;
+		asm volatile("rep movsl"
+			     : "+D"(__to), "+S"(__from), "+c"(count)
+			     : : "memory");
+	}
+#else
 	asm volatile("rep movsl"
 		     : "+D"(to), "+S"(from), "+c"(count)
 		     : : "memory");
+#endif
 }
 #define __iowrite32_copy __iowrite32_copy
 #endif
@@ -255,6 +285,67 @@ static inline void slow_down_io(void)
 	native_io_delay();
 }
 
+#ifdef __SAFE_C__
+#define BUILDIO(bwl, type)						\
+static inline void out##bwl##_p(type value, u16 port)			\
+{									\
+	out##bwl(value, port);						\
+	slow_down_io();							\
+}									\
+									\
+static inline type in##bwl##_p(u16 port)				\
+{									\
+	type value = in##bwl(port);					\
+	slow_down_io();							\
+	return value;							\
+}									\
+									\
+static inline void outs##bwl(u16 port, const void *addr, unsigned long count) \
+{									\
+	if (cc_platform_has(CC_ATTR_GUEST_UNROLL_STRING_IO)) {		\
+		const type *__bidi_indexable value;			\
+		__unsafe {						\
+			value = __unsafe_forge_bidi_indexable(const type *, \
+					addr, count * sizeof(type));	\
+		}							\
+		while (count) {						\
+			out##bwl(*value, port);				\
+			value++;					\
+			count--;					\
+		}							\
+	} else {							\
+		__unsafe {						\
+			const void *__unsafe_indexable __addr = addr;	\
+			asm volatile("rep outs" #bwl			\
+				     : "+S"(__addr), "+c"(count)	\
+				     : "d"(port) : "memory");		\
+		}							\
+	}								\
+}									\
+									\
+static inline void ins##bwl(u16 port, void *addr, unsigned long count)	\
+{									\
+	if (cc_platform_has(CC_ATTR_GUEST_UNROLL_STRING_IO)) {		\
+		type *__bidi_indexable value;				\
+		__unsafe {						\
+			value = __unsafe_forge_bidi_indexable(type *,	\
+					addr, count * sizeof(type));	\
+		}							\
+		while (count) {						\
+			*value = in##bwl(port);				\
+			value++;					\
+			count--;					\
+		}							\
+	} else {							\
+		__unsafe {						\
+			void *__unsafe_indexable __addr = addr;		\
+			asm volatile("rep ins" #bwl			\
+				     : "+D"(__addr), "+c"(count)	\
+				     : "d"(port) : "memory");		\
+		}							\
+	}								\
+}
+#else
 #define BUILDIO(bwl, type)						\
 static inline void out##bwl##_p(type value, u16 port)			\
 {									\
@@ -300,6 +391,7 @@ static inline void ins##bwl(u16 port, void *addr, unsigned long count)	\
 			     : "d"(port) : "memory");			\
 	}								\
 }
+#endif
 
 BUILDIO(b, u8)
 BUILDIO(w, u16)
@@ -320,7 +412,7 @@ BUILDIO(l, u32)
 #define outsw outsw
 #define outsl outsl
 
-extern void *xlate_dev_mem_ptr(phys_addr_t phys);
+extern void *__safec_nullable xlate_dev_mem_ptr(phys_addr_t phys);
 extern void unxlate_dev_mem_ptr(phys_addr_t phys, void *addr);
 
 #define xlate_dev_mem_ptr xlate_dev_mem_ptr
@@ -328,9 +420,9 @@ extern void unxlate_dev_mem_ptr(phys_addr_t phys, void *addr);
 
 extern int ioremap_change_attr(unsigned long vaddr, unsigned long size,
 				enum page_cache_mode pcm);
-extern void __iomem *ioremap_wc(resource_size_t offset, unsigned long size);
+extern void __iomem *__safec_nullable ioremap_wc(resource_size_t offset, unsigned long size);
 #define ioremap_wc ioremap_wc
-extern void __iomem *ioremap_wt(resource_size_t offset, unsigned long size);
+extern void __iomem *__safec_nullable ioremap_wt(resource_size_t offset, unsigned long size);
 #define ioremap_wt ioremap_wt
 
 extern bool is_early_ioremap_ptep(pte_t *ptep);
@@ -388,6 +480,20 @@ static inline bool phys_mem_access_encrypted(unsigned long phys_addr,
 static inline void iosubmit_cmds512(void __iomem *dst, const void *src,
 				    size_t count)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable from;
+	const u8 *__bidi_indexable end;
+
+	__unsafe {
+		from = __unsafe_forge_bidi_indexable(const u8 *, src, count * 64);
+	}
+	end = from + count * 64;
+
+	while (from < end) {
+		movdir64b_io(dst, from);
+		from += 64;
+	}
+#else
 	const u8 *from = src;
 	const u8 *end = from + count * 64;
 
@@ -395,6 +501,7 @@ static inline void iosubmit_cmds512(void __iomem *dst, const void *src,
 		movdir64b_io(dst, from);
 		from += 64;
 	}
+#endif
 }
 
 #endif /* _ASM_X86_IO_H */

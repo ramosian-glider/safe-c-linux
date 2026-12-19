@@ -8,6 +8,7 @@
 #define DEVID_FIELD(devid, field) \
 	DEFINE(OFF_##devid##_##field, offsetof(struct devid, field))
 
+__unsafe
 int main(void)
 {
 	DEVID(usb_device_id);

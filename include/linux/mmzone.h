@@ -848,6 +848,9 @@ struct per_cpu_zonestat {
 	 */
 	unsigned long vm_numa_event[NR_VM_NUMA_EVENT_ITEMS];
 #endif
+#if !defined(CONFIG_SMP) && !defined(CONFIG_NUMA) && defined(__SAFE_C__)
+	char __safec_pad;
+#endif
 };
 
 struct per_cpu_nodestat {
@@ -977,7 +980,7 @@ struct zone {
 	int node;
 #endif
 	struct pglist_data	*zone_pgdat;
-	struct per_cpu_pages	__percpu *per_cpu_pageset;
+	struct per_cpu_pages	__percpu *__safec_nullable per_cpu_pageset;
 	struct per_cpu_zonestat	__percpu *per_cpu_zonestats;
 	/*
 	 * the high and batch values are copied to individual pagesets for
@@ -1308,7 +1311,13 @@ static inline enum zone_type page_zonenum(const struct page *page)
 
 static inline enum zone_type folio_zonenum(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	enum zone_type __ret;
+	__unsafe { __ret = memdesc_zonenum(&folio->flags); }
+	return __ret;
+#else
 	return memdesc_zonenum(&folio->flags);
+#endif
 }
 
 #ifdef CONFIG_ZONE_DEVICE
@@ -1317,7 +1326,7 @@ static inline bool memdesc_is_zone_device(const memdesc_flags_t *mdf)
 	return memdesc_zonenum(mdf) == ZONE_DEVICE;
 }
 
-static inline struct dev_pagemap *page_pgmap(const struct page *page)
+static inline struct dev_pagemap *__safec_nullable page_pgmap(const struct page *page)
 {
 	VM_WARN_ON_ONCE_PAGE(!memdesc_is_zone_device(&page->flags), page);
 	return page_folio(page)->pgmap;
@@ -1353,7 +1362,7 @@ static inline bool zone_device_pages_have_same_pgmap(const struct page *a,
 {
 	return true;
 }
-static inline struct dev_pagemap *page_pgmap(const struct page *page)
+static inline struct dev_pagemap *__safec_nullable page_pgmap(const struct page *page)
 {
 	return NULL;
 }
@@ -1366,7 +1375,13 @@ static inline bool is_zone_device_page(const struct page *page)
 
 static inline bool folio_is_zone_device(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	bool __ret;
+	__unsafe { __ret = memdesc_is_zone_device(&folio->flags); }
+	return __ret;
+#else
 	return memdesc_is_zone_device(&folio->flags);
+#endif
 }
 
 static inline bool is_zone_movable_page(const struct page *page)
@@ -1423,7 +1438,7 @@ enum {
  * here to avoid dereferences into large structures and lookups of tables
  */
 struct zoneref {
-	struct zone *zone;	/* Pointer to actual zone */
+	struct zone *__safec_nullable zone;	/* Pointer to actual zone */
 	int zone_idx;		/* zone_idx(zoneref->zone) */
 };
 
@@ -1449,7 +1464,7 @@ struct zonelist {
  * It must be declared for SPARSEMEM as well because there are configurations
  * that rely on that.
  */
-extern struct page *mem_map;
+extern struct page *__safec_nullable mem_map;
 
 #ifdef CONFIG_MEMORY_FAILURE
 /*
@@ -1538,7 +1553,7 @@ typedef struct pglist_data {
 #ifdef CONFIG_MEMORY_HOTPLUG
 	struct mutex kswapd_lock;
 #endif
-	struct task_struct *kswapd;	/* Protected by kswapd_lock */
+	struct task_struct *__safec_nullable kswapd;	/* Protected by kswapd_lock */
 	int kswapd_order;
 	enum zone_type kswapd_highest_zoneidx;
 
@@ -1852,7 +1867,7 @@ extern struct zone *next_zone(struct zone *zone);
 			; /* do nothing */		\
 		else
 
-static inline struct zone *zonelist_zone(struct zoneref *zoneref)
+static inline struct zone *__safec_nullable zonelist_zone(struct zoneref *zoneref)
 {
 	/* Memory hotplug rewrites zonelists in place. */
 	return READ_ONCE(zoneref->zone);
@@ -1863,9 +1878,10 @@ static inline int zonelist_zone_idx(const struct zoneref *zoneref)
 	return zoneref->zone_idx;
 }
 
-struct zoneref *__next_zones_zonelist(struct zoneref *z,
-					enum zone_type highest_zoneidx,
-					const nodemask_t *nodes);
+struct zoneref *__safec_bidi_indexable
+__next_zones_zonelist(struct zoneref *__safec_bidi_indexable z,
+		      enum zone_type highest_zoneidx,
+		      const nodemask_t *__safec_nullable nodes);
 
 /**
  * next_zones_zonelist - Returns the next zone at or below highest_zoneidx within the allowed nodemask using a cursor within a zonelist as a starting point
@@ -1882,9 +1898,10 @@ struct zoneref *__next_zones_zonelist(struct zoneref *z,
  * Return: the next zone at or below highest_zoneidx within the allowed
  * nodemask using a cursor within a zonelist as a starting point
  */
-static __always_inline struct zoneref *next_zones_zonelist(struct zoneref *z,
-					enum zone_type highest_zoneidx,
-					const nodemask_t *nodes)
+static __always_inline struct zoneref *__safec_bidi_indexable
+next_zones_zonelist(struct zoneref *__safec_bidi_indexable z,
+		    enum zone_type highest_zoneidx,
+		    const nodemask_t *__safec_nullable nodes)
 {
 	if (likely(!nodes && zonelist_zone_idx(z) <= highest_zoneidx))
 		return z;
@@ -1908,9 +1925,10 @@ static __always_inline struct zoneref *next_zones_zonelist(struct zoneref *z,
  *
  * Return: Zoneref pointer for the first suitable zone found
  */
-static inline struct zoneref *first_zones_zonelist(struct zonelist *zonelist,
-					enum zone_type highest_zoneidx,
-					const nodemask_t *nodes)
+static inline struct zoneref *__safec_bidi_indexable
+first_zones_zonelist(struct zonelist *zonelist,
+		     enum zone_type highest_zoneidx,
+		     const nodemask_t *__safec_nullable nodes)
 {
 	return next_zones_zonelist(zonelist->_zonerefs,
 							highest_zoneidx, nodes);
@@ -2086,17 +2104,29 @@ struct mem_section {
 #define NR_SECTION_ROOTS	DIV_ROUND_UP(NR_MEM_SECTIONS, SECTIONS_PER_ROOT)
 
 #ifdef CONFIG_SPARSEMEM_EXTREME
-extern struct mem_section **mem_section;
+extern struct mem_section *__safec_nullable *__safec_nullable mem_section;
 #else
 extern struct mem_section mem_section[NR_SECTION_ROOTS][SECTIONS_PER_ROOT];
 #endif
 
-static inline unsigned long *section_to_usemap(struct mem_section *ms)
+static inline unsigned long *__safec_bidi_indexable
+section_to_usemap(struct mem_section *ms)
 {
+#ifdef __SAFE_C__
+	unsigned long *__bidi_indexable __ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_bidi_indexable(unsigned long *,
+			ms->usage->pageblock_flags,
+			BITS_TO_LONGS(SECTION_BLOCKFLAGS_BITS) * sizeof(unsigned long));
+	}
+	return __ret;
+#else
 	return ms->usage->pageblock_flags;
+#endif
 }
 
-static inline struct mem_section *__nr_to_section(unsigned long nr)
+static inline struct mem_section *__safec_nullable __nr_to_section(unsigned long nr)
 {
 	unsigned long root = SECTION_NR_TO_ROOT(nr);
 
@@ -2104,10 +2134,31 @@ static inline struct mem_section *__nr_to_section(unsigned long nr)
 		return NULL;
 
 #ifdef CONFIG_SPARSEMEM_EXTREME
+#ifdef __SAFE_C__
+	{
+		unsigned long __root_addr, __row_addr;
+
+		__unsafe {
+			if (!mem_section)
+				return NULL;
+			__root_addr = (unsigned long)mem_section + root * sizeof(struct mem_section *);
+			__row_addr = *(unsigned long *)__unsafe_forge_single(unsigned long *, __root_addr);
+			if (!__row_addr)
+				return NULL;
+			return __unsafe_forge_single(struct mem_section *,
+						     __row_addr + (nr % SECTIONS_PER_ROOT) * sizeof(struct mem_section));
+		}
+	}
+#else
 	if (!mem_section || !mem_section[root])
 		return NULL;
 #endif
+#endif
+#ifndef __SAFE_C__
 	return &mem_section[root][nr % SECTIONS_PER_ROOT];
+#elif !defined(CONFIG_SPARSEMEM_EXTREME)
+	return &mem_section[root][nr % SECTIONS_PER_ROOT];
+#endif
 }
 
 /*
@@ -2145,15 +2196,23 @@ static inline struct page *__section_mem_map_addr(struct mem_section *section)
 {
 	unsigned long map = section->section_mem_map;
 	map &= SECTION_MAP_MASK;
+#ifdef __SAFE_C__
+	{
+		struct page *__ret;
+		__unsafe { __ret = __unsafe_forge_single(struct page *, map); }
+		return __ret;
+	}
+#else
 	return (struct page *)map;
+#endif
 }
 
-static inline int valid_section(const struct mem_section *section)
+static inline int valid_section(const struct mem_section *__safec_nullable section)
 {
 	return (section && (section->section_mem_map & SECTION_HAS_MEM_MAP));
 }
 
-static inline int early_section(const struct mem_section *section)
+static inline int early_section(const struct mem_section *__safec_nullable section)
 {
 	return (section && (section->section_mem_map & SECTION_IS_EARLY));
 }
@@ -2168,30 +2227,30 @@ static inline int early_section_nr(unsigned long nr)
 	return early_section(__nr_to_section(nr));
 }
 
-static inline int online_section(const struct mem_section *section)
+static inline int online_section(const struct mem_section *__safec_nullable section)
 {
 	return (section && (section->section_mem_map & SECTION_IS_ONLINE));
 }
 
 #ifdef CONFIG_ZONE_DEVICE
-static inline int online_device_section(const struct mem_section *section)
+static inline int online_device_section(const struct mem_section *__safec_nullable section)
 {
 	unsigned long flags = SECTION_IS_ONLINE | SECTION_TAINT_ZONE_DEVICE;
 
 	return section && ((section->section_mem_map & flags) == flags);
 }
 
-static inline struct zone *device_zone(int nid)
+static inline struct zone *__safec_nullable device_zone(int nid)
 {
 	return &NODE_DATA(nid)->node_zones[ZONE_DEVICE];
 }
 #else
-static inline int online_device_section(const struct mem_section *section)
+static inline int online_device_section(const struct mem_section *__safec_nullable section)
 {
 	return 0;
 }
 
-static inline struct zone *device_zone(int nid)
+static inline struct zone *__safec_nullable device_zone(int nid)
 {
 	return NULL;
 }
@@ -2207,7 +2266,7 @@ void online_mem_sections(unsigned long start_pfn, unsigned long end_pfn);
 void offline_mem_sections(unsigned long start_pfn, unsigned long end_pfn);
 #endif
 
-static inline struct mem_section *__pfn_to_section(unsigned long pfn)
+static inline struct mem_section *__safec_nullable __pfn_to_section(unsigned long pfn)
 {
 	return __nr_to_section(pfn_to_section_nr(pfn));
 }
@@ -2290,7 +2349,7 @@ static inline int pfn_valid(unsigned long pfn)
 		return 0;
 	ms = __pfn_to_section(pfn);
 	rcu_read_lock_sched();
-	if (!valid_section(ms)) {
+	if (!ms || !valid_section(ms)) {
 		rcu_read_unlock_sched();
 		return 0;
 	}
@@ -2314,7 +2373,7 @@ static inline unsigned long first_valid_pfn(unsigned long pfn, unsigned long end
 	while (nr <= __highest_used_section_nr && pfn < end_pfn) {
 		struct mem_section *ms = __pfn_to_section(pfn);
 
-		if (valid_section(ms) &&
+		if (ms && valid_section(ms) &&
 		    (early_section(ms) || pfn_section_first_valid(ms, &pfn))) {
 			rcu_read_unlock_sched();
 			return pfn;

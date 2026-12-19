@@ -78,7 +78,16 @@ static struct pt_cap_desc {
 u32 intel_pt_validate_cap(u32 *caps, enum pt_capabilities capability)
 {
 	struct pt_cap_desc *cd = &pt_caps[capability];
-	u32 c = caps[cd->leaf * PT_CPUID_REGS_NUM + cd->reg];
+	u32 c;
+#ifdef __SAFE_C__
+	__unsafe {
+		u32 *__bidi_indexable p = __unsafe_forge_bidi_indexable(u32 *,
+			caps, sizeof(pt_pmu.caps));
+		c = p[cd->leaf * PT_CPUID_REGS_NUM + cd->reg];
+	}
+#else
+	c = caps[cd->leaf * PT_CPUID_REGS_NUM + cd->reg];
+#endif
 	unsigned int shift = __ffs(cd->mask);
 
 	return (c & cd->mask) >> shift;
@@ -265,12 +274,12 @@ static int __init pt_pmu_hw_init(void)
 
 		de_attr->attr.attr.mode		= S_IRUGO;
 		de_attr->attr.show		= pt_cap_show;
-		de_attr->var			= (void *)i;
+		__unsafe { de_attr->var = __unsafe_forge_single(void *, i); }
 
 		attrs[i] = &de_attr->attr.attr;
 	}
 
-	pt_cap_group.attrs = attrs;
+	__unsafe { pt_cap_group.attrs = attrs; }
 
 	return 0;
 
@@ -463,7 +472,12 @@ static const struct pt_address_range {
 
 static u64 pt_config_filters(struct perf_event *event)
 {
+#ifdef __SAFE_C__
+	struct pt_filters *__single __safec_nullable filters;
+	__unsafe { filters = event->hw.addr_filters; }
+#else
 	struct pt_filters *filters = event->hw.addr_filters;
+#endif
 	struct pt *pt = this_cpu_ptr(&pt_ctx);
 	unsigned int range = 0;
 	u64 rtit_ctl = 0;
@@ -525,10 +539,27 @@ static void pt_config_enable(struct perf_event *event)
 	WRITE_ONCE(pt->pause_allowed, 1);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct pt_buffer *__safec_nullable
+pt_get_aux_buf(struct perf_output_handle *handle, struct perf_event *__safec_nullable event)
+{
+	return event ? perf_aux_output_begin(handle, event) : perf_get_aux(handle);
+}
+#else
+#define pt_get_aux_buf(handle, event) \
+	((event) ? perf_aux_output_begin((handle), (event)) : perf_get_aux(handle))
+#endif
+
 static void pt_config(struct perf_event *event)
 {
 	struct pt *pt = this_cpu_ptr(&pt_ctx);
+#ifdef __SAFE_C__
+	struct pt_buffer *__single __safec_nullable buf = pt_get_aux_buf(&pt->handle, NULL);
+	if (!buf)
+		return;
+#else
 	struct pt_buffer *buf = perf_get_aux(&pt->handle);
+#endif
 	u64 reg;
 
 	/* First round: clear STATUS, in particular the PSB byte counter. */
@@ -634,7 +665,7 @@ static inline struct topa_page *topa_to_page(struct topa *topa)
 
 static inline struct topa_page *topa_entry_to_page(struct topa_entry *te)
 {
-	return (struct topa_page *)((unsigned long)te & PAGE_MASK);
+	__unsafe { return __unsafe_forge_single(struct topa_page *, (unsigned long)te & PAGE_MASK); }
 }
 
 static inline phys_addr_t topa_pfn(struct topa *topa)
@@ -643,21 +674,35 @@ static inline phys_addr_t topa_pfn(struct topa *topa)
 }
 
 /* make -1 stand for the last table entry */
-#define TOPA_ENTRY(t, i)				\
-	((i) == -1					\
-		? &topa_to_page(t)->table[(t)->last]	\
-		: &topa_to_page(t)->table[(i)])
-#define TOPA_ENTRY_SIZE(t, i) (sizes(TOPA_ENTRY((t), (i))->size))
-#define TOPA_ENTRY_PAGES(t, i) (1 << TOPA_ENTRY((t), (i))->size)
+static inline struct topa_entry *topa_entry(struct topa *t, int i)
+{
+	return (i == -1)
+		? &topa_to_page(t)->table[t->last]
+		: &topa_to_page(t)->table[i];
+}
+
+static inline unsigned int topa_entry_size(struct topa *t, int i)
+{
+	return sizes(topa_entry(t, i)->size);
+}
+
+static inline unsigned int topa_entry_pages(struct topa *t, int i)
+{
+	return 1 << topa_entry(t, i)->size;
+}
+
+#define TOPA_ENTRY(t, i)	topa_entry((t), (i))
+#define TOPA_ENTRY_SIZE(t, i)	topa_entry_size((t), (i))
+#define TOPA_ENTRY_PAGES(t, i)	topa_entry_pages((t), (i))
 
 static void pt_config_buffer(struct pt_buffer *buf)
 {
 	struct pt *pt = this_cpu_ptr(&pt_ctx);
 	u64 reg, mask;
-	void *base;
+	void *__single base;
 
 	if (buf->single) {
-		base = buf->data_pages[0];
+		__unsafe { base = buf->data_pages[0]; }
 		mask = (buf->nr_pages * PAGE_SIZE - 1) >> 7;
 	} else {
 		base = topa_to_page(buf->cur)->table;
@@ -684,17 +729,17 @@ static void pt_config_buffer(struct pt_buffer *buf)
  *
  * Return:	On success, return the pointer to ToPA table page.
  */
-static struct topa *topa_alloc(int cpu, gfp_t gfp)
+static struct topa *__safec_nullable topa_alloc(int cpu, gfp_t gfp)
 {
 	int node = cpu_to_node(cpu);
-	struct topa_page *tp;
+	struct topa_page *__single tp;
 	struct page *p;
 
 	p = alloc_pages_node(node, gfp | __GFP_ZERO, 0);
 	if (!p)
 		return NULL;
 
-	tp = page_address(p);
+	__unsafe { tp = page_address(p); }
 	tp->topa.last = 0;
 
 	/*
@@ -780,8 +825,10 @@ static int topa_insert_pages(struct pt_buffer *buf, int cpu, gfp_t gfp)
 	int order = 0;
 	struct page *p;
 
-	p = virt_to_page(buf->data_pages[buf->nr_pages]);
-	order = page_private(p);
+	__unsafe {
+		p = virt_to_page(buf->data_pages[buf->nr_pages]);
+		order = page_private(p);
+	}
 
 	if (topa_table_full(topa)) {
 		topa = topa_alloc(cpu, gfp);
@@ -876,7 +923,13 @@ static void pt_buffer_advance(struct pt_buffer *buf)
  */
 static void pt_update_head(struct pt *pt)
 {
+#ifdef __SAFE_C__
+	struct pt_buffer *__single __safec_nullable buf = pt_get_aux_buf(&pt->handle, NULL);
+	if (!buf)
+		return;
+#else
 	struct pt_buffer *buf = perf_get_aux(&pt->handle);
+#endif
 	bool wrapped = buf->wrapped;
 	u64 topa_idx, base, old;
 
@@ -930,7 +983,13 @@ static size_t pt_buffer_region_size(struct pt_buffer *buf)
  */
 static void pt_handle_status(struct pt *pt)
 {
+#ifdef __SAFE_C__
+	struct pt_buffer *__single __safec_nullable buf = pt_get_aux_buf(&pt->handle, NULL);
+	if (!buf)
+		return;
+#else
 	struct pt_buffer *buf = perf_get_aux(&pt->handle);
+#endif
 	int advance = 0;
 	u64 status;
 
@@ -966,12 +1025,19 @@ static void pt_handle_status(struct pt *pt)
 	if (!intel_pt_validate_hw_cap(PT_CAP_topa_multiple_entries) &&
 	    !buf->snapshot &&
 	    pt_buffer_region_size(buf) - buf->output_off <= TOPA_PMI_MARGIN) {
-		void *head = pt_buffer_region(buf);
+		void *__single head = pt_buffer_region(buf);
+		size_t rsz = pt_buffer_region_size(buf);
 
 		/* everything within this margin needs to be zeroed out */
+#ifdef __SAFE_C__
+		__unsafe {
+			void *__bidi_indexable p = __unsafe_forge_bidi_indexable(void *, head, rsz);
+			memset(p + buf->output_off, 0, rsz - buf->output_off);
+		}
+#else
 		memset(head + buf->output_off, 0,
-		       pt_buffer_region_size(buf) -
-		       buf->output_off);
+		       rsz - buf->output_off);
+#endif
 		advance++;
 	}
 
@@ -990,11 +1056,11 @@ static void pt_handle_status(struct pt *pt)
 static void pt_read_offset(struct pt_buffer *buf)
 {
 	struct pt *pt = this_cpu_ptr(&pt_ctx);
-	struct topa_page *tp;
+	struct topa_page *__single tp;
 
 	if (!buf->single) {
 		rdmsrq(MSR_IA32_RTIT_OUTPUT_BASE, pt->output_base);
-		tp = phys_to_virt(pt->output_base);
+		__unsafe { tp = phys_to_virt(pt->output_base); }
 		buf->cur = &tp->topa;
 	}
 
@@ -1006,7 +1072,7 @@ static void pt_read_offset(struct pt_buffer *buf)
 		buf->cur_idx = (pt->output_mask & 0xffffff80) >> 7;
 }
 
-static struct topa_entry *
+static struct topa_entry *__safec_nullable
 pt_topa_entry_for_page(struct pt_buffer *buf, unsigned int pg)
 {
 	struct topa_page *tp;
@@ -1081,12 +1147,23 @@ static struct topa_entry *
 pt_topa_prev_entry(struct pt_buffer *buf, struct topa_entry *te)
 {
 	unsigned long table = (unsigned long)te & ~(PAGE_SIZE - 1);
+#ifdef __SAFE_C__
+	struct topa_page *__single tp;
+	struct topa *topa;
+
+	__unsafe { tp = __unsafe_forge_single(struct topa_page *, table); }
+	if (tp->table != te) {
+		size_t idx = (size_t)(te - tp->table);
+		return &tp->table[idx - 1];
+	}
+#else
 	struct topa_page *tp;
 	struct topa *topa;
 
 	tp = (struct topa_page *)table;
 	if (tp->table != te)
 		return --te;
+#endif
 
 	topa = &tp->topa;
 	if (topa == buf->first)
@@ -1155,6 +1232,8 @@ static int pt_buffer_reset_markers(struct pt_buffer *buf,
 	if (idx != buf->stop_pos) {
 		buf->stop_pos = idx;
 		buf->stop_te = pt_topa_entry_for_page(buf, idx);
+		if (!buf->stop_te)
+			return -EINVAL;
 		buf->stop_te = pt_topa_prev_entry(buf, buf->stop_te);
 	}
 
@@ -1169,8 +1248,13 @@ static int pt_buffer_reset_markers(struct pt_buffer *buf,
 	if (idx != buf->intr_pos) {
 		buf->intr_pos = idx;
 		buf->intr_te = pt_topa_entry_for_page(buf, idx);
+		if (!buf->intr_te)
+			return -EINVAL;
 		buf->intr_te = pt_topa_prev_entry(buf, buf->intr_te);
 	}
+
+	if (!buf->stop_te || !buf->intr_te)
+		return -EINVAL;
 
 	buf->stop_te->stop = 1;
 	buf->stop_te->intr = 1;
@@ -1206,6 +1290,8 @@ static void pt_buffer_reset_offsets(struct pt_buffer *buf, unsigned long head)
 	if (!buf->single) {
 		pg = (head >> PAGE_SHIFT) & (buf->nr_pages - 1);
 		te = pt_topa_entry_for_page(buf, pg);
+		if (!te)
+			return;
 
 		cur_tp = topa_entry_to_page(te);
 		buf->cur = &cur_tp->topa;
@@ -1280,7 +1366,7 @@ static int pt_buffer_init_topa(struct pt_buffer *buf, int cpu,
 
 static int pt_buffer_try_single(struct pt_buffer *buf, int nr_pages)
 {
-	struct page *p = virt_to_page(buf->data_pages[0]);
+	struct page *p;
 	int ret = -ENOTSUPP, order = 0;
 
 	/*
@@ -1295,7 +1381,10 @@ static int pt_buffer_try_single(struct pt_buffer *buf, int nr_pages)
 	if (!intel_pt_validate_hw_cap(PT_CAP_single_range_output))
 		goto out;
 
-	order = page_private(p);
+	__unsafe {
+		p = virt_to_page(buf->data_pages[0]);
+		order = page_private(p);
+	}
 
 	if (1 << order != nr_pages)
 		goto out;
@@ -1328,7 +1417,7 @@ out:
  *
  * Return:	Our private PT buffer structure.
  */
-static void *
+static void *__safec_nullable
 pt_buffer_setup_aux(struct perf_event *event, void **pages,
 		    int nr_pages, bool snapshot)
 {
@@ -1354,15 +1443,16 @@ pt_buffer_setup_aux(struct perf_event *event, void **pages,
 		return NULL;
 
 	buf->snapshot = snapshot;
-	buf->data_pages = pages;
+	__unsafe { buf->data_pages = pages; }
 	buf->stop_pos = -1;
 	buf->intr_pos = -1;
 
 	INIT_LIST_HEAD(&buf->tables);
 
 	ret = pt_buffer_try_single(buf, nr_pages);
-	if (!ret)
-		return buf;
+	if (!ret) {
+		__unsafe { return buf; }
+	}
 
 	ret = pt_buffer_init_topa(buf, cpu, nr_pages, GFP_KERNEL);
 	if (ret) {
@@ -1370,7 +1460,7 @@ pt_buffer_setup_aux(struct perf_event *event, void **pages,
 		return NULL;
 	}
 
-	return buf;
+	__unsafe { return buf; }
 }
 
 /**
@@ -1379,7 +1469,13 @@ pt_buffer_setup_aux(struct perf_event *event, void **pages,
  */
 static void pt_buffer_free_aux(void *data)
 {
+#ifdef __SAFE_C__
+	struct pt_buffer *__single buf;
+
+	__unsafe { buf = data; }
+#else
 	struct pt_buffer *buf = data;
+#endif
 
 	pt_buffer_fini_topa(buf);
 	kfree(buf);
@@ -1397,9 +1493,20 @@ static int pt_addr_filters_init(struct perf_event *event)
 	if (!filters)
 		return -ENOMEM;
 
-	if (event->parent)
+	if (event->parent) {
+#ifdef __SAFE_C__
+		__unsafe {
+			if (event->parent->hw.addr_filters)
+				memcpy(filters,
+				       __unsafe_forge_bidi_indexable(const void *,
+						event->parent->hw.addr_filters, sizeof(*filters)),
+				       sizeof(*filters));
+		}
+#else
 		memcpy(filters, event->parent->hw.addr_filters,
 		       sizeof(*filters));
+#endif
+	}
 
 	event->hw.addr_filters = filters;
 
@@ -1458,8 +1565,20 @@ static void pt_event_addr_filters_sync(struct perf_event *event)
 {
 	struct perf_addr_filters_head *head = perf_event_addr_filters(event);
 	unsigned long msr_a, msr_b;
+#ifdef __SAFE_C__
+	struct perf_addr_filter_range *fr;
+	struct pt_filters *__single __safec_nullable filters;
+
+	__unsafe {
+		fr = __unsafe_forge_bidi_indexable(struct perf_addr_filter_range *,
+			event->addr_filter_ranges,
+			sizeof(*fr) * event->pmu->nr_addr_filters);
+		filters = event->hw.addr_filters;
+	}
+#else
 	struct perf_addr_filter_range *fr = event->addr_filter_ranges;
 	struct pt_filters *filters = event->hw.addr_filters;
+#endif
 	struct perf_addr_filter *filter;
 	int range = 0;
 
@@ -1510,7 +1629,7 @@ static void pt_event_addr_filters_sync(struct perf_event *event)
 void intel_pt_interrupt(void)
 {
 	struct pt *pt = this_cpu_ptr(&pt_ctx);
-	struct pt_buffer *buf;
+	struct pt_buffer *__single __safec_nullable buf;
 	struct perf_event *event = pt->handle.event;
 
 	/*
@@ -1526,7 +1645,7 @@ void intel_pt_interrupt(void)
 
 	pt_config_stop(event);
 
-	buf = perf_get_aux(&pt->handle);
+	buf = pt_get_aux_buf(&pt->handle, NULL);
 	if (!buf)
 		return;
 
@@ -1543,7 +1662,7 @@ void intel_pt_interrupt(void)
 	if (!(event->hw.state & PERF_HES_STOPPED)) {
 		int ret;
 
-		buf = perf_aux_output_begin(&pt->handle, event);
+		buf = pt_get_aux_buf(&pt->handle, event);
 		if (!buf) {
 			event->hw.state |= PERF_HES_STOPPED;
 			WRITE_ONCE(pt->resume_allowed, 0);
@@ -1609,7 +1728,7 @@ static void pt_event_start(struct perf_event *event, int mode)
 {
 	struct hw_perf_event *hwc = &event->hw;
 	struct pt *pt = this_cpu_ptr(&pt_ctx);
-	struct pt_buffer *buf;
+	struct pt_buffer *__single __safec_nullable buf;
 
 	if (mode & PERF_EF_RESUME) {
 		if (READ_ONCE(pt->resume_allowed)) {
@@ -1643,7 +1762,7 @@ static void pt_event_start(struct perf_event *event, int mode)
 		return;
 	}
 
-	buf = perf_aux_output_begin(&pt->handle, event);
+	buf = pt_get_aux_buf(&pt->handle, event);
 	if (!buf)
 		goto fail_stop;
 
@@ -1669,7 +1788,7 @@ fail_stop:
 static void pt_event_stop(struct perf_event *event, int mode)
 {
 	struct pt *pt = this_cpu_ptr(&pt_ctx);
-	struct pt_buffer *buf;
+	struct pt_buffer *__single __safec_nullable buf;
 
 	if (mode & PERF_EF_PAUSE) {
 		if (READ_ONCE(pt->pause_allowed))
@@ -1700,7 +1819,7 @@ static void pt_event_stop(struct perf_event *event, int mode)
 	if (event->hw.state & PERF_HES_UPTODATE)
 		return;
 
-	buf = perf_get_aux(&pt->handle);
+	buf = pt_get_aux_buf(&pt->handle, NULL);
 	if (!buf)
 		return;
 
@@ -1736,12 +1855,18 @@ static long pt_event_snapshot_aux(struct perf_event *event,
 				  unsigned long size)
 {
 	struct pt *pt = this_cpu_ptr(&pt_ctx);
+#ifdef __SAFE_C__
+	struct pt_buffer *__single __safec_nullable buf = pt_get_aux_buf(&pt->handle, NULL);
+#else
 	struct pt_buffer *buf = perf_get_aux(&pt->handle);
+#endif
 	unsigned long from = 0, to;
 	long ret;
 
-	if (WARN_ON_ONCE(!buf))
+	if (!buf) {
+		WARN_ON_ONCE(1);
 		return 0;
+	}
 
 	/*
 	 * Sampling is only allowed on snapshot events;

@@ -34,19 +34,31 @@
 #include <asm/io.h>
 #include <asm/serial.h>
 
+static inline u8 __iomem *early_serial8250_membase(struct uart_port *port, int offset)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(u8 __iomem *,
+					     (unsigned long)port->membase + offset);
+	}
+#else
+	return port->membase + offset;
+#endif
+}
+
 static unsigned int serial8250_early_in(struct uart_port *port, int offset)
 {
 	offset <<= port->regshift;
 
 	switch (port->iotype) {
 	case UPIO_MEM:
-		return readb(port->membase + offset);
+		return readb(early_serial8250_membase(port, offset));
 	case UPIO_MEM16:
-		return readw(port->membase + offset);
+		return readw(early_serial8250_membase(port, offset));
 	case UPIO_MEM32:
-		return readl(port->membase + offset);
+		return readl(early_serial8250_membase(port, offset));
 	case UPIO_MEM32BE:
-		return ioread32be(port->membase + offset);
+		return ioread32be(early_serial8250_membase(port, offset));
 #ifdef CONFIG_HAS_IOPORT
 	case UPIO_PORT:
 		return inb(port->iobase + offset);
@@ -62,16 +74,16 @@ static void serial8250_early_out(struct uart_port *port, int offset, int value)
 
 	switch (port->iotype) {
 	case UPIO_MEM:
-		writeb(value, port->membase + offset);
+		writeb(value, early_serial8250_membase(port, offset));
 		break;
 	case UPIO_MEM16:
-		writew(value, port->membase + offset);
+		writew(value, early_serial8250_membase(port, offset));
 		break;
 	case UPIO_MEM32:
-		writel(value, port->membase + offset);
+		writel(value, early_serial8250_membase(port, offset));
 		break;
 	case UPIO_MEM32BE:
-		iowrite32be(value, port->membase + offset);
+		iowrite32be(value, early_serial8250_membase(port, offset));
 		break;
 #ifdef CONFIG_HAS_IOPORT
 	case UPIO_PORT:
@@ -100,7 +112,15 @@ static void serial_putc(struct uart_port *port, unsigned char c)
 static void early_serial8250_write(struct console *console,
 					const char *s, unsigned int count)
 {
+#ifdef __SAFE_C__
+	struct earlycon_device *__single device;
+
+	__unsafe { device = console->data; }
+#else
 	struct earlycon_device *device = console->data;
+#endif
+	if (!device)
+		return;
 	struct uart_port *port = &device->port;
 
 	uart_console_write(port, s, count, serial_putc);
@@ -168,7 +188,13 @@ int __init early_serial8250_setup(struct earlycon_device *device,
 		init_port(device);
 
 	device->con->write = early_serial8250_write;
+#ifdef CONFIG_CONSOLE_POLL
 	device->con->read = early_serial8250_read;
+#elif defined(__SAFE_C__)
+	__unsafe { device->con->read = NULL; }
+#else
+	device->con->read = early_serial8250_read;
+#endif
 	return 0;
 }
 EARLYCON_DECLARE(uart8250, early_serial8250_setup);
@@ -187,9 +213,19 @@ static int __init early_serial8250_xscale_setup(struct earlycon_device *device,
 	 * address for the big endian byte target, add it explicitly
 	 * if running on BE32.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned long addr = ALIGN_DOWN((unsigned long)device->port.membase, 4);
+
+		if (IS_ENABLED(CONFIG_CPU_ENDIAN_BE32))
+			addr += 3;
+		device->port.membase = __unsafe_forge_single(unsigned char __iomem *, addr);
+	}
+#else
 	device->port.membase = PTR_ALIGN_DOWN(device->port.membase, 4);
 	if (IS_ENABLED(CONFIG_CPU_ENDIAN_BE32))
 		device->port.membase += 3;
+#endif
 	device->port.regshift = 2;
 
 	return early_serial8250_setup(device, options);

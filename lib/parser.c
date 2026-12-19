@@ -31,6 +31,89 @@
  * match extremely simple token=arg style patterns. If the pattern is found,
  * the location(s) of the arguments will be returned in the @args array.
  */
+#ifdef __SAFE_C__
+static int match_one(char *__null_terminated s, const char *__safec_nullable p,
+		     substring_t *__indexable __safec_nullable args)
+{
+	if (!p)
+		return 1;
+
+	__unsafe {
+		char *__unsafe_indexable __s = (char *__unsafe_indexable)s;
+		const char *__unsafe_indexable __p = (const char *__unsafe_indexable)p;
+		const char *__unsafe_indexable meta;
+		int argc = 0;
+
+		while (1) {
+			int len = -1;
+			meta = strchr(__unsafe_forge_null_terminated(const char *, __p), '%');
+			if (!meta)
+				return strcmp(__unsafe_forge_null_terminated(const char *, __p),
+					      __unsafe_forge_null_terminated(const char *, __s)) == 0;
+
+			if (strncmp(__unsafe_forge_null_terminated(const char *, __p),
+				    __unsafe_forge_null_terminated(const char *, __s),
+				    (size_t)(meta - __p)))
+				return 0;
+
+			__s += meta - __p;
+			__p = meta + 1;
+
+			if (isdigit(*__p)) {
+				char *__single __endp = NULL;
+				len = simple_strtoul(__unsafe_forge_null_terminated(const char *, __p),
+						     &__endp, 10);
+				__p = (const char *__unsafe_indexable)__endp;
+			} else if (*__p == '%') {
+				if (*__s++ != '%')
+					return 0;
+				__p++;
+				continue;
+			}
+
+			if (!args || argc >= MAX_OPT_ARGS)
+				return 0;
+
+			args[argc].from = __unsafe_forge_single(char *, __s);
+			switch (*__p++) {
+			case 's': {
+				size_t str_len = strlen(__unsafe_forge_null_terminated(const char *, __s));
+
+				if (str_len == 0)
+					return 0;
+				if (len == -1 || len > str_len)
+					len = str_len;
+				args[argc].to = __unsafe_forge_single(char *, __s + len);
+				break;
+			}
+			case 'd':
+				simple_strtol(__unsafe_forge_null_terminated(const char *, __s),
+					      &args[argc].to, 0);
+				goto num;
+			case 'u':
+				simple_strtoul(__unsafe_forge_null_terminated(const char *, __s),
+					       &args[argc].to, 0);
+				goto num;
+			case 'o':
+				simple_strtoul(__unsafe_forge_null_terminated(const char *, __s),
+					       &args[argc].to, 8);
+				goto num;
+			case 'x':
+				simple_strtoul(__unsafe_forge_null_terminated(const char *, __s),
+					       &args[argc].to, 16);
+			num:
+				if (args[argc].to == args[argc].from)
+					return 0;
+				break;
+			default:
+				return 0;
+			}
+			__s = (char *__unsafe_indexable)args[argc].to;
+			argc++;
+		}
+	}
+}
+#else
 static int match_one(char *s, const char *p, substring_t args[])
 {
 	char *meta;
@@ -97,6 +180,7 @@ static int match_one(char *s, const char *p, substring_t args[])
 		argc++;
 	}
 }
+#endif
 
 /**
  * match_token - Find a token (and optional args) in a string
@@ -112,7 +196,13 @@ static int match_one(char *s, const char *p, substring_t args[])
  * format identifiers which will be taken into account when matching the
  * tokens, and whose locations will be returned in the @args array.
  */
+#ifdef __SAFE_C__
+int match_token(char *__null_terminated s,
+		const struct match_token *__indexable table,
+		substring_t *__indexable __safec_nullable args)
+#else
 int match_token(char *s, const match_table_t table, substring_t args[])
+#endif
 {
 	const struct match_token *p;
 
@@ -137,7 +227,7 @@ EXPORT_SYMBOL(match_token);
  */
 static int match_number(substring_t *s, int *result, int base)
 {
-	char *endp;
+	char *__single endp;
 	char buf[NUMBER_BUF_LEN];
 	int ret;
 	long val;
@@ -145,7 +235,10 @@ static int match_number(substring_t *s, int *result, int base)
 	if (match_strlcpy(buf, s, NUMBER_BUF_LEN) >= NUMBER_BUF_LEN)
 		return -ERANGE;
 	ret = 0;
-	val = simple_strtol(buf, &endp, base);
+	__unsafe {
+		val = simple_strtol(__unsafe_forge_null_terminated(const char *, buf),
+				    &endp, base);
+	}
 	if (endp == buf)
 		ret = -EINVAL;
 	else if (val < (long)INT_MIN || val > (long)INT_MAX)
@@ -175,7 +268,10 @@ static int match_u64int(substring_t *s, u64 *result, int base)
 
 	if (match_strlcpy(buf, s, NUMBER_BUF_LEN) >= NUMBER_BUF_LEN)
 		return -ERANGE;
-	ret = kstrtoull(buf, base, &val);
+	__unsafe {
+		ret = kstrtoull(__unsafe_forge_null_terminated(const char *, buf),
+				base, &val);
+	}
 	if (!ret)
 		*result = val;
 	return ret;
@@ -214,7 +310,10 @@ int match_uint(substring_t *s, unsigned int *result)
 	if (match_strlcpy(buf, s, NUMBER_BUF_LEN) >= NUMBER_BUF_LEN)
 		return -ERANGE;
 
-	return kstrtouint(buf, 10, result);
+	__unsafe {
+		return kstrtouint(__unsafe_forge_null_terminated(const char *, buf),
+				  10, result);
+	}
 }
 EXPORT_SYMBOL(match_uint);
 
@@ -305,7 +404,7 @@ bool match_wildcard(const char *pattern, const char *str)
 				s++;
 				p++;
 			} else {
-				if (!star)
+				if (!star || !*str)
 					return false;
 				str++;
 				s = str;
@@ -333,8 +432,22 @@ EXPORT_SYMBOL(match_wildcard);
  *
  * Return: length of @src.
  */
-size_t match_strlcpy(char *dest, const substring_t *src, size_t size)
+size_t match_strlcpy(char *__safec_sized_by(size) dest, const substring_t *src, size_t size)
 {
+#ifdef __SAFE_C__
+	size_t ret;
+
+	ret = (const char *__unsafe_indexable)src->to -
+	      (const char *__unsafe_indexable)src->from;
+	if (size) {
+		size_t len = ret >= size ? size - 1 : ret;
+		__unsafe {
+			memcpy(dest, __unsafe_forge_bidi_indexable(const void *, src->from, len), len);
+		}
+		dest[len] = '\0';
+	}
+	return ret;
+#else
 	size_t ret = src->to - src->from;
 
 	if (size) {
@@ -343,6 +456,7 @@ size_t match_strlcpy(char *dest, const substring_t *src, size_t size)
 		dest[len] = '\0';
 	}
 	return ret;
+#endif
 }
 EXPORT_SYMBOL(match_strlcpy);
 
@@ -357,8 +471,17 @@ EXPORT_SYMBOL(match_strlcpy);
  * Return: the address of the newly allocated NUL-terminated string or
  * %NULL on error.
  */
-char *match_strdup(const substring_t *s)
+char *__safec_nullable match_strdup(const substring_t *s)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t len = (const char *__unsafe_indexable)s->to -
+			     (const char *__unsafe_indexable)s->from;
+		return kmemdup_nul(__unsafe_forge_null_terminated(const char *, s->from),
+				   len, GFP_KERNEL);
+	}
+#else
 	return kmemdup_nul(s->from, s->to - s->from, GFP_KERNEL);
+#endif
 }
 EXPORT_SYMBOL(match_strdup);

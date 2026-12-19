@@ -12,7 +12,7 @@ struct timer_list {
 	 */
 	struct hlist_node	entry;
 	unsigned long		expires;
-	void			(*function)(struct timer_list *);
+	void			(*__safec_nullable function)(struct timer_list *);
 	u32			flags;
 
 #ifdef CONFIG_LOCKDEP

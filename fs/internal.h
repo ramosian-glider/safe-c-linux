@@ -50,8 +50,8 @@ extern int finish_clean_context(struct fs_context *fc);
 /*
  * namei.c
  */
-extern int filename_lookup(int dfd, struct filename *name, unsigned flags,
-			   struct path *path, const struct path *root);
+extern int filename_lookup(int dfd, struct filename *__safec_nullable name, unsigned flags,
+			   struct path *path, const struct path *__safec_nullable root);
 int filename_rmdir(int dfd, struct filename *name);
 int filename_unlinkat(int dfd, struct filename *name);
 int may_linkat(const struct mnt_idmap *idmap, const struct path *link);
@@ -89,7 +89,8 @@ extern void dissolve_on_fput(struct vfsmount *);
 extern bool may_mount(void);
 
 int path_mount(const char *dev_name, const struct path *path,
-		const char *type_page, unsigned long flags, void *data_page);
+		const char *type_page, unsigned long flags,
+		void *__safec_nullable data_page);
 int path_umount(const struct path *path, int flags);
 int path_pivot_root(struct path *new, struct path *old);
 
@@ -111,10 +112,17 @@ void backing_file_set_user_path(struct file *f, const struct path *path);
 
 static inline void file_put_write_access(struct file *file)
 {
+	struct vfsmount *__safec_nullable mnt = file->f_path.mnt;
+
 	put_write_access(file->f_inode);
-	mnt_put_write_access(file->f_path.mnt);
-	if (unlikely(file->f_mode & FMODE_BACKING))
-		mnt_put_write_access(backing_file_user_path(file)->mnt);
+	if (mnt)
+		mnt_put_write_access(mnt);
+	if (unlikely(file->f_mode & FMODE_BACKING)) {
+		struct vfsmount *__safec_nullable user_mnt = backing_file_user_path(file)->mnt;
+
+		if (user_mnt)
+			mnt_put_write_access(user_mnt);
+	}
 }
 
 static inline void put_file_access(struct file *file)
@@ -257,8 +265,9 @@ struct file *open_namespace_file(struct ns_common *ns);
  * fs/stat.c:
  */
 
-int do_statx(int dfd, struct filename *filename, unsigned int flags,
-	     unsigned int mask, struct statx __user *buffer);
+int do_statx(int dfd, struct filename *__safec_nullable filename,
+	     unsigned int flags, unsigned int mask,
+	     struct statx __user *buffer);
 int do_statx_fd(int fd, unsigned int flags, unsigned int mask,
 		struct statx __user *buffer);
 
@@ -350,7 +359,9 @@ struct dentry *stashed_dentry_get(struct dentry **stashed);
  */
 static inline bool path_mounted(const struct path *path)
 {
-	return path->mnt->mnt_root == path->dentry;
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+
+	return mnt && mnt->mnt_root == path->dentry;
 }
 void file_f_owner_release(struct file *file);
 bool file_seek_cur_needs_f_lock(struct file *file);

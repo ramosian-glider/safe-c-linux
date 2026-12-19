@@ -19,8 +19,41 @@ static int
 objpool_init_percpu_slot(struct objpool_head *pool,
 			 struct objpool_slot *slot,
 			 int nodes, void *context,
-			 objpool_init_obj_cb objinit)
+			 objpool_init_obj_cb __safec_nullable objinit
+			 )
 {
+#ifdef __SAFE_C__
+	char *__unsafe_indexable obj;
+	int i;
+
+	__unsafe {
+		obj = ((char *__unsafe_indexable)slot) +
+		      offsetof(struct objpool_slot, entries) +
+		      (size_t)pool->capacity * sizeof(void *);
+	}
+
+	/* initialize elements of percpu objpool_slot */
+	slot->mask = pool->capacity - 1;
+
+	for (i = 0; i < nodes; i++) {
+		if (objinit) {
+			int rc;
+			__unsafe {
+				rc = objinit(__unsafe_forge_single(void *, obj), context);
+			}
+			if (rc)
+				return rc;
+		}
+		__unsafe {
+			*__objpool_slot_entry_ptr(slot, slot->tail & slot->mask) =
+				__unsafe_forge_single(void *, obj);
+			obj = obj + pool->obj_size;
+		}
+		slot->tail++;
+		slot->last = slot->tail;
+		pool->nr_objs++;
+	}
+#else
 	void *obj = (void *)&slot->entries[pool->capacity];
 	int i;
 
@@ -39,6 +72,7 @@ objpool_init_percpu_slot(struct objpool_head *pool,
 		slot->last = slot->tail;
 		pool->nr_objs++;
 	}
+#endif
 
 	return 0;
 }
@@ -46,7 +80,9 @@ objpool_init_percpu_slot(struct objpool_head *pool,
 /* allocate and initialize percpu slots */
 static int
 objpool_init_percpu_slots(struct objpool_head *pool, int nr_objs,
-			  void *context, objpool_init_obj_cb objinit)
+			  void *context,
+			  objpool_init_obj_cb __safec_nullable objinit
+			  )
 {
 	int i, cpu_count = 0;
 
@@ -65,8 +101,14 @@ objpool_init_percpu_slots(struct objpool_head *pool, int nr_objs,
 			nodes++;
 		cpu_count++;
 
+#ifdef __SAFE_C__
+		size = offsetof(struct objpool_slot, entries) +
+			pool->capacity * sizeof(void *) +
+			pool->obj_size * nodes;
+#else
 		size = struct_size(slot, entries, pool->capacity) +
 			pool->obj_size * nodes;
+#endif
 
 		/*
 		 * here we allocate percpu-slot & objs together in a single
@@ -81,16 +123,30 @@ objpool_init_percpu_slots(struct objpool_head *pool, int nr_objs,
 		slot = NULL;
 
 		if ((pool->gfp & (GFP_ATOMIC | GFP_KERNEL)) != GFP_ATOMIC)
-			slot = __vmalloc_node(size, sizeof(void *), pool->gfp,
-				cpu_to_node(i), __builtin_return_address(0));
+			__unsafe {
+				slot = __vmalloc_node(size, sizeof(void *), pool->gfp,
+					cpu_to_node(i),
+					__unsafe_forge_single(const void *, __builtin_return_address(0)));
+			}
 
 		if (!slot) {
 			slot = kmalloc_node(size, pool->gfp, cpu_to_node(i));
 			if (!slot)
 				return -ENOMEM;
 		}
+#ifdef __SAFE_C__
+		__unsafe {
+			struct objpool_slot *__safec_nullable *__unsafe_indexable slots;
+			memset(__unsafe_forge_bidi_indexable(void *, (unsigned long)slot, size), 0, size);
+			if (!pool->cpu_slots)
+				return -EINVAL;
+			slots = (struct objpool_slot *__safec_nullable *__unsafe_indexable)pool->cpu_slots;
+			slots[i] = slot;
+		}
+#else
 		memset(slot, 0, size);
 		pool->cpu_slots[i] = slot;
+#endif
 
 		/* initialize the objpool_slot of cpu node i */
 		rc = objpool_init_percpu_slot(pool, slot, nodes, context, objinit);
@@ -109,15 +165,28 @@ static void objpool_fini_percpu_slots(struct objpool_head *pool)
 	if (!pool->cpu_slots)
 		return;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		struct objpool_slot *__safec_nullable *__unsafe_indexable slots =
+			(struct objpool_slot *__safec_nullable *__unsafe_indexable)pool->cpu_slots;
+		for (i = 0; i < nr_cpu_ids; i++)
+			if (slots[i])
+				kvfree(slots[i]);
+		kfree(pool->cpu_slots);
+	}
+#else
 	for (i = 0; i < nr_cpu_ids; i++)
 		kvfree(pool->cpu_slots[i]);
 	kfree(pool->cpu_slots);
+#endif
 }
 
 /* initialize object pool and pre-allocate objects */
 int objpool_init(struct objpool_head *pool, int nr_objs, int object_size,
-		gfp_t gfp, void *context, objpool_init_obj_cb objinit,
-		objpool_fini_cb release)
+		gfp_t gfp, void *context,
+		objpool_init_obj_cb __safec_nullable objinit,
+		objpool_fini_cb __safec_nullable release
+		)
 {
 	int rc, capacity, slot_size;
 

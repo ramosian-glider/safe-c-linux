@@ -62,7 +62,11 @@ static ssize_t kpage_read(struct file *file, char __user *buf,
 		enum kpage_operation op)
 {
 	const unsigned long max_dump_pfn = get_max_dump_pfn();
+#ifdef __SAFE_C__
+	u64 __user *out;
+#else
 	u64 __user *out = (u64 __user *)buf;
+#endif
 	struct page *page;
 	unsigned long src = *ppos;
 	unsigned long pfn;
@@ -75,6 +79,11 @@ static ssize_t kpage_read(struct file *file, char __user *buf,
 	if (src >= max_dump_pfn * KPMSIZE)
 		return 0;
 	count = min_t(unsigned long, count, (max_dump_pfn * KPMSIZE) - src);
+#ifdef __SAFE_C__
+	__unsafe {
+		out = __unsafe_forge_bidi_indexable(u64 __user *, buf, count);
+	}
+#endif
 
 	while (count > 0) {
 		/*
@@ -113,9 +122,11 @@ static ssize_t kpage_read(struct file *file, char __user *buf,
 		cond_resched();
 	}
 
-	*ppos += (char __user *)out - buf;
-	if (!ret)
-		ret = (char __user *)out - buf;
+	__unsafe {
+		*ppos += (char __user *)out - buf;
+		if (!ret)
+			ret = (char __user *)out - buf;
+	}
 	return ret;
 }
 
@@ -158,7 +169,9 @@ u64 stable_page_flags(const struct page *page)
 
 	snapshot_page(&ps, page);
 	folio = &ps.folio_snapshot;
-	k = folio->flags.f;
+	__unsafe {
+		k = folio->flags.f;
+	}
 
 	/*
 	 * pseudo flags for the well known (anonymous) memory mapped pages
@@ -277,10 +290,20 @@ static const struct proc_ops kpagecgroup_proc_ops = {
 
 static int __init proc_page_init(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		proc_create("kpagecount", S_IRUSR, NULL, &kpagecount_proc_ops);
+		proc_create("kpageflags", S_IRUSR, NULL, &kpageflags_proc_ops);
+#ifdef CONFIG_MEMCG
+		proc_create("kpagecgroup", S_IRUSR, NULL, &kpagecgroup_proc_ops);
+#endif
+	}
+#else
 	proc_create("kpagecount", S_IRUSR, NULL, &kpagecount_proc_ops);
 	proc_create("kpageflags", S_IRUSR, NULL, &kpageflags_proc_ops);
 #ifdef CONFIG_MEMCG
 	proc_create("kpagecgroup", S_IRUSR, NULL, &kpagecgroup_proc_ops);
+#endif
 #endif
 	return 0;
 }

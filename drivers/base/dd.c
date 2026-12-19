@@ -70,11 +70,23 @@ static bool async_probe_default;
  */
 static bool defer_all_probes;
 
+#ifdef __SAFE_C__
+static void __device_set_deferred_probe_reason(const struct device *dev,
+					       char *__null_terminated __safec_nullable reason)
+{
+	struct device_private *p = device_priv(dev);
+
+	if (p->deferred_probe_reason)
+		kfree(__null_terminated_to_indexable(p->deferred_probe_reason));
+	p->deferred_probe_reason = reason;
+}
+#else
 static void __device_set_deferred_probe_reason(const struct device *dev, char *reason)
 {
 	kfree(dev->p->deferred_probe_reason);
 	dev->p->deferred_probe_reason = reason;
 }
+#endif
 
 /*
  * deferred_probe_work_func() - Retry probing devices in the active list.
@@ -136,20 +148,24 @@ void driver_deferred_probe_add(struct device *dev)
 	if (!dev_can_match(dev))
 		return;
 
+	struct device_private *p = device_priv(dev);
+
 	mutex_lock(&deferred_probe_mutex);
-	if (list_empty(&dev->p->deferred_probe)) {
+	if (list_empty(&p->deferred_probe)) {
 		dev_dbg(dev, "Added to deferred list\n");
-		list_add_tail(&dev->p->deferred_probe, &deferred_probe_pending_list);
+		list_add_tail(&p->deferred_probe, &deferred_probe_pending_list);
 	}
 	mutex_unlock(&deferred_probe_mutex);
 }
 
 void driver_deferred_probe_del(struct device *dev)
 {
+	struct device_private *p = device_priv(dev);
+
 	mutex_lock(&deferred_probe_mutex);
-	if (!list_empty(&dev->p->deferred_probe)) {
+	if (!list_empty(&p->deferred_probe)) {
 		dev_dbg(dev, "Removed from deferred list\n");
-		list_del_init(&dev->p->deferred_probe);
+		list_del_init(&p->deferred_probe);
 		__device_set_deferred_probe_reason(dev, NULL);
 	}
 	mutex_unlock(&deferred_probe_mutex);
@@ -194,7 +210,7 @@ void driver_deferred_probe_trigger(void)
 	 * Kick the re-probe thread.  It may already be scheduled, but it is
 	 * safe to kick it again.
 	 */
-	queue_work(system_dfl_wq, &deferred_probe_work);
+	queue_work(__safec_wq_nonnull(system_dfl_wq), &deferred_probe_work);
 }
 
 /**
@@ -229,11 +245,25 @@ void device_unblock_probing(void)
 void device_set_deferred_probe_reason(const struct device *dev, struct va_format *vaf)
 {
 	const char *drv = dev_driver_string(dev);
+#ifdef __SAFE_C__
+	char *__null_terminated __safec_nullable reason = 0;
+	char *raw;
+#else
 	char *reason;
+#endif
 
 	mutex_lock(&deferred_probe_mutex);
 
+#ifdef __SAFE_C__
+	raw = kasprintf(GFP_KERNEL, "%s: %pV", drv, vaf);
+	if (raw) {
+		__unsafe {
+			reason = __unsafe_forge_null_terminated(char *, raw);
+		}
+	}
+#else
 	reason = kasprintf(GFP_KERNEL, "%s: %pV", drv, vaf);
+#endif
 	__device_set_deferred_probe_reason(dev, reason);
 
 	mutex_unlock(&deferred_probe_mutex);
@@ -264,8 +294,11 @@ static int __init deferred_probe_timeout_setup(char *str)
 {
 	int timeout;
 
-	if (!kstrtoint(str, 10, &timeout))
-		driver_deferred_probe_timeout = timeout;
+	__unsafe {
+		if (!kstrtoint(__unsafe_forge_null_terminated(const char *, str),
+			       10, &timeout))
+			driver_deferred_probe_timeout = timeout;
+	}
 	return 1;
 }
 __setup("deferred_probe_timeout=", deferred_probe_timeout_setup);
@@ -316,7 +349,11 @@ static void deferred_probe_timeout_work_func(struct work_struct *work)
 
 	fw_devlink_probing_done();
 }
+#ifdef __SAFE_C__
+static struct delayed_work deferred_probe_timeout_work;
+#else
 static DECLARE_DELAYED_WORK(deferred_probe_timeout_work, deferred_probe_timeout_work_func);
+#endif
 
 void deferred_probe_extend_timeout(void)
 {
@@ -325,7 +362,8 @@ void deferred_probe_extend_timeout(void)
 	 * start a new one.
 	 */
 	if (delayed_work_pending(&deferred_probe_timeout_work) &&
-	    mod_delayed_work(system_percpu_wq, &deferred_probe_timeout_work,
+	    mod_delayed_work(__safec_wq_nonnull(system_percpu_wq),
+			     &deferred_probe_timeout_work,
 			     secs_to_jiffies(driver_deferred_probe_timeout)))
 		pr_debug("Extended deferred probe timeout by %d secs\n",
 					driver_deferred_probe_timeout);
@@ -340,8 +378,16 @@ void deferred_probe_extend_timeout(void)
  */
 static int deferred_probe_initcall(void)
 {
+#ifdef __SAFE_C__
+	INIT_DELAYED_WORK(&deferred_probe_timeout_work, deferred_probe_timeout_work_func);
+	__unsafe {
+		debugfs_create_file("devices_deferred", 0444, NULL, NULL,
+				    &deferred_devs_fops);
+	}
+#else
 	debugfs_create_file("devices_deferred", 0444, NULL, NULL,
 			    &deferred_devs_fops);
+#endif
 
 	driver_deferred_probe_enable = true;
 	driver_deferred_probe_trigger();
@@ -373,13 +419,20 @@ late_initcall(deferred_probe_initcall);
 
 static void __exit deferred_probe_exit(void)
 {
-	debugfs_lookup_and_remove("devices_deferred", NULL);
+	__unsafe {
+		debugfs_lookup_and_remove("devices_deferred", NULL);
+	}
 }
 __exitcall(deferred_probe_exit);
 
 int __device_set_driver_override(struct device *dev, const char *s, size_t len)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable new = 0;
+	const char *__null_terminated old;
+#else
 	const char *new = NULL, *old;
+#endif
 
 	if (!s)
 		return -EINVAL;
@@ -413,17 +466,37 @@ int __device_set_driver_override(struct device *dev, const char *s, size_t len)
 	 * the driver_override.name.
 	 */
 	if (len) {
+#ifdef __SAFE_C__
+		char *raw = kstrndup(s, len, GFP_KERNEL);
+		if (!raw)
+			return -ENOMEM;
+		__unsafe {
+			new = __unsafe_forge_null_terminated(const char *, raw);
+		}
+#else
 		new = kstrndup(s, len, GFP_KERNEL);
 		if (!new)
 			return -ENOMEM;
+#endif
 	}
 
 	scoped_guard(spinlock, &dev->driver_override.lock) {
 		old = dev->driver_override.name;
+#ifdef __SAFE_C__
+		__unsafe {
+			dev->driver_override.name = (const char *)new;
+		}
+#else
 		dev->driver_override.name = new;
+#endif
 	}
 
+#ifdef __SAFE_C__
+	if (old)
+		kfree(__null_terminated_to_indexable(old));
+#else
 	kfree(old);
+#endif
 
 	return 0;
 }
@@ -440,21 +513,32 @@ EXPORT_SYMBOL_GPL(__device_set_driver_override);
  */
 bool device_is_bound(struct device *dev)
 {
+#ifdef __SAFE_C__
+	struct device_private *__safec_nullable p = dev->p;
+
+	return p && klist_node_attached(&p->knode_driver);
+#else
 	return dev->p && klist_node_attached(&dev->p->knode_driver);
+#endif
 }
 EXPORT_SYMBOL_GPL(device_is_bound);
 
 static void driver_bound(struct device *dev)
 {
+	struct device_driver *drv = dev->driver;
+
+	if (!drv)
+		return;
+
 	if (device_is_bound(dev)) {
 		dev_warn(dev, "%s: device already bound\n", __func__);
 		return;
 	}
 
-	dev_dbg(dev, "driver: '%s': %s: bound to device\n", dev->driver->name,
+	dev_dbg(dev, "driver: '%s': %s: bound to device\n", drv->name,
 		__func__);
 
-	klist_add_tail(&dev->p->knode_driver, &dev->driver->p->klist_devices);
+	klist_add_tail(&device_priv(dev)->knode_driver, &drv->p->klist_devices);
 	device_links_driver_bound(dev);
 
 	device_pm_check_callbacks(dev);
@@ -474,7 +558,8 @@ static ssize_t coredump_store(struct device *dev, struct device_attribute *attr,
 			    const char *buf, size_t count)
 {
 	device_lock(dev);
-	dev->driver->coredump(dev);
+	if (dev->driver && dev->driver->coredump)
+		dev->driver->coredump(dev);
 	device_unlock(dev);
 
 	return count;
@@ -483,21 +568,29 @@ static DEVICE_ATTR_WO(coredump);
 
 static int driver_sysfs_add(struct device *dev)
 {
+	struct device_driver *drv = dev->driver;
+	const char *__safec_null_terminated __safec_nullable kname;
 	int ret;
+
+	if (!drv)
+		return -ENODEV;
 
 	bus_notify(dev, BUS_NOTIFY_BIND_DRIVER);
 
-	ret = sysfs_create_link(&dev->driver->p->kobj, &dev->kobj,
-				kobject_name(&dev->kobj));
+	kname = kobject_name(&dev->kobj);
+	if (!kname)
+		return -EINVAL;
+
+	ret = sysfs_create_link(&drv->p->kobj, &dev->kobj, kname);
 	if (ret)
 		goto fail;
 
-	ret = sysfs_create_link(&dev->kobj, &dev->driver->p->kobj,
+	ret = sysfs_create_link(&dev->kobj, &drv->p->kobj,
 				"driver");
 	if (ret)
 		goto rm_dev;
 
-	if (!IS_ENABLED(CONFIG_DEV_COREDUMP) || !dev->driver->coredump)
+	if (!IS_ENABLED(CONFIG_DEV_COREDUMP) || !drv->coredump)
 		return 0;
 
 	ret = device_create_file(dev, &dev_attr_coredump);
@@ -507,8 +600,7 @@ static int driver_sysfs_add(struct device *dev)
 	sysfs_remove_link(&dev->kobj, "driver");
 
 rm_dev:
-	sysfs_remove_link(&dev->driver->p->kobj,
-			  kobject_name(&dev->kobj));
+	sysfs_remove_link(&drv->p->kobj, kname);
 
 fail:
 	return ret;
@@ -519,9 +611,13 @@ static void driver_sysfs_remove(struct device *dev)
 	struct device_driver *drv = dev->driver;
 
 	if (drv) {
+		const char *__safec_null_terminated __safec_nullable kname =
+			kobject_name(&dev->kobj);
+
 		if (drv->coredump)
 			device_remove_file(dev, &dev_attr_coredump);
-		sysfs_remove_link(&drv->p->kobj, kobject_name(&dev->kobj));
+		if (kname)
+			sysfs_remove_link(&drv->p->kobj, kname);
 		sysfs_remove_link(&dev->kobj, "driver");
 	}
 }
@@ -593,14 +689,16 @@ static DEVICE_ATTR_RW(state_synced);
 
 static void device_unbind_cleanup(struct device *dev)
 {
-	if (dev->driver->p_cb.post_unbind_rust)
+	if (dev->driver && dev->driver->p_cb.post_unbind_rust)
 		dev->driver->p_cb.post_unbind_rust(dev);
 	devres_release_all(dev);
 	arch_teardown_dma_ops(dev);
 	kfree(dev->dma_range_map);
-	dev->dma_range_map = NULL;
-	device_set_driver(dev, NULL);
-	dev_set_drvdata(dev, NULL);
+	__unsafe {
+		dev->dma_range_map = NULL;
+		device_set_driver(dev, NULL);
+		dev_set_drvdata(dev, NULL);
+	}
 	dev_pm_domain_detach(dev, dev->power.detach_power_off);
 	if (dev->pm_domain && dev->pm_domain->dismiss)
 		dev->pm_domain->dismiss(dev);
@@ -610,20 +708,23 @@ static void device_unbind_cleanup(struct device *dev)
 
 static void device_remove(struct device *dev)
 {
+	struct device_driver *drv = dev->driver;
+
 	device_remove_file(dev, &dev_attr_state_synced);
-	device_remove_groups(dev, dev->driver->dev_groups);
+	if (drv)
+		device_remove_groups(dev, drv->dev_groups);
 
 	if (dev->bus && dev->bus->remove)
 		dev->bus->remove(dev);
-	else if (dev->driver->remove)
-		dev->driver->remove(dev);
+	else if (drv && drv->remove)
+		drv->remove(dev);
 }
 
 static int call_driver_probe(struct device *dev, const struct device_driver *drv)
 {
 	int ret = 0;
 
-	if (dev->bus->probe)
+	if (dev->bus && dev->bus->probe)
 		ret = dev->bus->probe(dev);
 	else if (drv->probe)
 		ret = drv->probe(dev);
@@ -686,7 +787,7 @@ re_probe:
 	if (ret)
 		goto pinctrl_bind_failed;
 
-	if (dev->bus->dma_configure) {
+	if (dev->bus && dev->bus->dma_configure) {
 		ret = dev->bus->dma_configure(dev);
 		if (ret)
 			goto pinctrl_bind_failed;
@@ -829,7 +930,7 @@ static int __driver_probe_device(const struct device_driver *drv, struct device 
 {
 	int ret = 0;
 
-	if (dev->p->dead || !device_is_registered(dev))
+	if (device_priv(dev)->dead || !device_is_registered(dev))
 		return -ENODEV;
 	if (dev->driver)
 		return -EBUSY;
@@ -908,7 +1009,9 @@ static int driver_probe_device(const struct device_driver *drv, struct device *d
 			driver_deferred_probe_trigger();
 	}
 	atomic_dec(&probe_count);
-	wake_up_all(&probe_waitqueue);
+	__unsafe {
+		wake_up_all(&probe_waitqueue);
+	}
 	return ret;
 }
 
@@ -916,7 +1019,11 @@ static inline bool cmdline_requested_async_probing(const char *drv_name)
 {
 	bool async_drv;
 
-	async_drv = parse_option_str(async_probe_drv_names, drv_name);
+	__unsafe {
+		async_drv = parse_option_str(
+			__unsafe_forge_null_terminated(const char *, async_probe_drv_names),
+			drv_name);
+	}
 
 	return (async_probe_default != async_drv);
 }
@@ -924,11 +1031,26 @@ static inline bool cmdline_requested_async_probing(const char *drv_name)
 /* The option format is "driver_async_probe=drv_name1,drv_name2,..." */
 static int __init save_async_options(char *buf)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__null_terminated sbuf =
+			__unsafe_forge_null_terminated(const char *, buf);
+		const char *__null_terminated names =
+			__unsafe_forge_null_terminated(const char *, async_probe_drv_names);
+
+		if (strlen(sbuf) >= ASYNC_DRV_NAMES_MAX_LEN)
+			pr_warn("Too long list of driver names for 'driver_async_probe'!\n");
+
+		strscpy(async_probe_drv_names, sbuf, ASYNC_DRV_NAMES_MAX_LEN);
+		async_probe_default = parse_option_str(names, "*");
+	}
+#else
 	if (strlen(buf) >= ASYNC_DRV_NAMES_MAX_LEN)
 		pr_warn("Too long list of driver names for 'driver_async_probe'!\n");
 
 	strscpy(async_probe_drv_names, buf, ASYNC_DRV_NAMES_MAX_LEN);
 	async_probe_default = parse_option_str(async_probe_drv_names, "*");
+#endif
 
 	return 1;
 }
@@ -989,7 +1111,12 @@ struct device_attach_data {
 
 static int __device_attach_driver(struct device_driver *drv, void *_data)
 {
+#ifdef __SAFE_C__
+	struct device_attach_data *__single data;
+	__unsafe { data = _data; }
+#else
 	struct device_attach_data *data = _data;
+#endif
 	struct device *dev = data->dev;
 	bool async_allowed;
 	int ret;
@@ -1039,7 +1166,8 @@ static int __device_attach_driver(struct device_driver *drv, void *_data)
  * Normally this will just be the @dev lock, but when called for a USB
  * interface, @parent lock will be held as well.
  */
-static void __device_driver_lock(struct device *dev, struct device *parent)
+static void __device_driver_lock(struct device *dev,
+				 struct device *__safec_nullable parent)
 {
 	if (dev->type && dev->type->need_parent_lock && parent)
 		device_lock(parent);
@@ -1055,7 +1183,8 @@ static void __device_driver_lock(struct device *dev, struct device *parent)
  * Normally this will just be the @dev lock, but when called for a
  * USB interface, @parent lock will be released as well.
  */
-static void __device_driver_unlock(struct device *dev, struct device *parent)
+static void __device_driver_unlock(struct device *dev,
+				   struct device *__safec_nullable parent)
 {
 	device_unlock(dev);
 	if (dev->type && dev->type->need_parent_lock && parent)
@@ -1064,7 +1193,12 @@ static void __device_driver_unlock(struct device *dev, struct device *parent)
 
 static void __device_attach_async_helper(void *_dev, async_cookie_t cookie)
 {
+#ifdef __SAFE_C__
+	struct device *__single dev;
+	__unsafe { dev = _dev; }
+#else
 	struct device *dev = _dev;
+#endif
 	struct device_attach_data data = {
 		.dev		= dev,
 		.check_async	= true,
@@ -1079,13 +1213,15 @@ static void __device_attach_async_helper(void *_dev, async_cookie_t cookie)
 	 * and deferred probe processing happens all at once with
 	 * multiple threads.
 	 */
-	if (dev->p->dead || dev->driver)
+	if (device_priv(dev)->dead || dev->driver)
 		goto out_unlock;
 
 	if (dev->parent)
 		pm_runtime_get_sync(dev->parent);
 
-	bus_for_each_drv(dev->bus, NULL, &data, __device_attach_driver);
+	__unsafe {
+		bus_for_each_drv(dev->bus, NULL, &data, __device_attach_driver);
+	}
 	dev_dbg(dev, "async probe completed\n");
 
 	pm_request_idle(dev);
@@ -1104,7 +1240,7 @@ static int __device_attach(struct device *dev, bool allow_async)
 	bool async = false;
 
 	device_lock(dev);
-	if (dev->p->dead) {
+	if (device_priv(dev)->dead) {
 		goto out_unlock;
 	} else if (dev->driver) {
 		if (device_is_bound(dev)) {
@@ -1128,8 +1264,10 @@ static int __device_attach(struct device *dev, bool allow_async)
 		if (dev->parent)
 			pm_runtime_get_sync(dev->parent);
 
-		ret = bus_for_each_drv(dev->bus, NULL, &data,
-					__device_attach_driver);
+		__unsafe {
+			ret = bus_for_each_drv(dev->bus, NULL, &data,
+						__device_attach_driver);
+		}
 		if (!ret && allow_async && data.have_async) {
 			/*
 			 * If we could not find appropriate driver
@@ -1222,24 +1360,37 @@ EXPORT_SYMBOL_GPL(device_driver_attach);
 
 static void __driver_attach_async_helper(void *_dev, async_cookie_t cookie)
 {
+#ifdef __SAFE_C__
+	struct device *__single dev;
+	__unsafe { dev = _dev; }
+#else
 	struct device *dev = _dev;
-	const struct device_driver *drv;
+#endif
+	const struct device_driver *__safec_nullable drv;
 	int ret;
 
-	__device_driver_lock(dev, dev->parent);
-	drv = dev->p->async_driver;
-	dev->p->async_driver = NULL;
-	ret = driver_probe_device(drv, dev);
-	__device_driver_unlock(dev, dev->parent);
+	struct device_private *p = device_priv(dev);
 
-	dev_dbg(dev, "driver %s async attach completed: %d\n", drv->name, ret);
+	__device_driver_lock(dev, dev->parent);
+	drv = p->async_driver;
+	p->async_driver = NULL;
+	if (drv) {
+		ret = driver_probe_device(drv, dev);
+		dev_dbg(dev, "driver %s async attach completed: %d\n", drv->name, ret);
+	}
+	__device_driver_unlock(dev, dev->parent);
 
 	put_device(dev);
 }
 
 static int __driver_attach(struct device *dev, void *data)
 {
+#ifdef __SAFE_C__
+	const struct device_driver *__single drv;
+	__unsafe { drv = data; }
+#else
 	const struct device_driver *drv = data;
+#endif
 	bool async = false;
 	int ret;
 
@@ -1285,9 +1436,9 @@ static int __driver_attach(struct device *dev, void *data)
 		 */
 		dev_dbg(dev, "probing driver %s asynchronously\n", drv->name);
 		device_lock(dev);
-		if (!dev->driver && !dev->p->async_driver) {
+		if (!dev->driver && !device_priv(dev)->async_driver) {
 			get_device(dev);
-			dev->p->async_driver = drv;
+			device_priv(dev)->async_driver = drv;
 			async = true;
 		}
 		device_unlock(dev);
@@ -1315,7 +1466,9 @@ static int __driver_attach(struct device *dev, void *data)
 int driver_attach(const struct device_driver *drv)
 {
 	/* The (void *) will be put back to const * in __driver_attach() */
-	return bus_for_each_dev(drv->bus, NULL, (void *)drv, __driver_attach);
+	__unsafe {
+		return bus_for_each_dev(drv->bus, NULL, (void *)drv, __driver_attach);
+	}
 }
 EXPORT_SYMBOL_GPL(driver_attach);
 
@@ -1323,7 +1476,8 @@ EXPORT_SYMBOL_GPL(driver_attach);
  * __device_release_driver() must be called with @dev lock held.
  * When called for a USB interface, @dev->parent lock must be held as well.
  */
-static void __device_release_driver(struct device *dev, struct device *parent)
+static void __device_release_driver(struct device *dev,
+				    struct device *__safec_nullable parent)
 {
 	struct device_driver *drv;
 
@@ -1362,7 +1516,7 @@ static void __device_release_driver(struct device *dev, struct device *parent)
 		device_unbind_cleanup(dev);
 		device_links_driver_cleanup(dev);
 
-		klist_remove(&dev->p->knode_driver);
+		klist_remove(&device_priv(dev)->knode_driver);
 		device_pm_check_callbacks(dev);
 
 		bus_notify(dev, BUS_NOTIFY_UNBOUND_DRIVER);
@@ -1371,8 +1525,8 @@ static void __device_release_driver(struct device *dev, struct device *parent)
 }
 
 void device_release_driver_internal(struct device *dev,
-				    const struct device_driver *drv,
-				    struct device *parent)
+				    const struct device_driver *__safec_nullable drv,
+				    struct device *__safec_nullable parent)
 {
 	__device_driver_lock(dev, parent);
 

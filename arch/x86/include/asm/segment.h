@@ -242,7 +242,7 @@ static inline unsigned long vdso_encode_cpunode(int cpu, unsigned long node)
 	return (node << VDSO_CPUNODE_BITS) | cpu;
 }
 
-static inline void vdso_read_cpunode(unsigned *cpu, unsigned *node)
+static inline void vdso_read_cpunode(unsigned *__safec_nullable cpu, unsigned *__safec_nullable node)
 {
 	unsigned long p;
 
@@ -254,10 +254,12 @@ static inline void vdso_read_cpunode(unsigned *cpu, unsigned *node)
 	 *
 	 * If RDPID is available, use it.
 	 */
-	alternative_io ("lsl %[seg],%k[p]",
-			"rdpid %[p]",
-			X86_FEATURE_RDPID,
-			[p] "=r" (p), [seg] "r" (__CPUNODE_SEG));
+	__unsafe {
+		alternative_io ("lsl %[seg],%k[p]",
+				"rdpid %[p]",
+				X86_FEATURE_RDPID,
+				[p] "=r" (p), [seg] "r" (__CPUNODE_SEG));
+	}
 
 	if (cpu)
 		*cpu = (p & VDSO_CPUNODE_MASK);
@@ -302,6 +304,17 @@ extern const char xen_early_idt_handler_array[NUM_EXCEPTION_VECTORS][XEN_EARLY_I
  * failure to fully clear the cached descriptor is only observable for
  * FS and GS.
  */
+#ifdef __SAFE_C__
+#define LOAD_SEGMENT(seg)						\
+static inline void __loadsegment_##seg(u16 value)			\
+{									\
+	__unsafe {							\
+		asm volatile("1:	movl %k0,%%" #seg "\n"		\
+			     _ASM_EXTABLE_TYPE_REG(1b, 1b, EX_TYPE_ZERO_REG, %k0)\
+			     : "+r" (value) : : "memory");		\
+	}								\
+}
+#else
 #define LOAD_SEGMENT(seg)						\
 static inline void __loadsegment_##seg(u16 value)			\
 {									\
@@ -309,6 +322,7 @@ static inline void __loadsegment_##seg(u16 value)			\
 		     _ASM_EXTABLE_TYPE_REG(1b, 1b, EX_TYPE_ZERO_REG, %k0)\
 		     : "+r" (value) : : "memory");			\
 }
+#endif
 
 LOAD_SEGMENT(ss)
 LOAD_SEGMENT(ds)
@@ -327,10 +341,12 @@ LOAD_SEGMENT(gs)
 
 static inline void __loadsegment_fs(u16 value)
 {
-	asm volatile("1:	movw %0, %%fs\n"
-		     "2:\n"
-		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_CLEAR_FS)
-		     : : ASM_INPUT_RM (value) : "memory");
+	__unsafe {
+		asm volatile("1:	movw %0, %%fs\n"
+			     "2:\n"
+			     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_CLEAR_FS)
+			     : : ASM_INPUT_RM (value) : "memory");
+	}
 }
 
 /* __loadsegment_gs is intentionally undefined.  Use load_gs_index instead. */
@@ -344,6 +360,17 @@ static inline void __loadsegment_fs(u16 value)
 /*
  * Save a segment register away:
  */
+#ifdef __SAFE_C__
+#define SAVE_SEGMENT(seg)				\
+static inline unsigned long __savesegment_##seg(void)	\
+{							\
+	unsigned long v;				\
+	__unsafe {					\
+		asm volatile("movl %%" #seg ",%k0" : "=r" (v));	\
+	}						\
+	return v;					\
+}
+#else
 #define SAVE_SEGMENT(seg)				\
 static inline unsigned long __savesegment_##seg(void)	\
 {							\
@@ -351,6 +378,7 @@ static inline unsigned long __savesegment_##seg(void)	\
 	asm volatile("movl %%" #seg ",%k0" : "=r" (v));	\
 	return v;					\
 }
+#endif
 
 SAVE_SEGMENT(cs)
 SAVE_SEGMENT(ss)

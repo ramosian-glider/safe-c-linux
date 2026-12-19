@@ -34,20 +34,20 @@ enum {
 
 struct proc_ops {
 	unsigned int proc_flags;
-	int	(*proc_open)(struct inode *, struct file *);
-	ssize_t	(*proc_read)(struct file *, char __user *, size_t, loff_t *);
-	ssize_t (*proc_read_iter)(struct kiocb *, struct iov_iter *);
-	ssize_t	(*proc_write)(struct file *, const char __user *, size_t, loff_t *);
+	int	(*__safec_nullable proc_open)(struct inode *, struct file *);
+	ssize_t	(*__safec_nullable proc_read)(struct file *, char __user *, size_t, loff_t *);
+	ssize_t (*__safec_nullable proc_read_iter)(struct kiocb *, struct iov_iter *);
+	ssize_t	(*__safec_nullable proc_write)(struct file *, const char __user *, size_t, loff_t *);
 	/* mandatory unless nonseekable_open() or equivalent is used */
-	loff_t	(*proc_lseek)(struct file *, loff_t, int);
-	int	(*proc_release)(struct inode *, struct file *);
-	__poll_t (*proc_poll)(struct file *, struct poll_table_struct *);
-	long	(*proc_ioctl)(struct file *, unsigned int, unsigned long);
+	loff_t	(*__safec_nullable proc_lseek)(struct file *, loff_t, int);
+	int	(*__safec_nullable proc_release)(struct inode *, struct file *);
+	__poll_t (*__safec_nullable proc_poll)(struct file *, struct poll_table_struct *);
+	long	(*__safec_nullable proc_ioctl)(struct file *, unsigned int, unsigned long);
 #ifdef CONFIG_COMPAT
-	long	(*proc_compat_ioctl)(struct file *, unsigned int, unsigned long);
+	long	(*__safec_nullable proc_compat_ioctl)(struct file *, unsigned int, unsigned long);
 #endif
-	int	(*proc_mmap)(struct file *, struct vm_area_struct *);
-	unsigned long (*proc_get_unmapped_area)(struct file *, unsigned long, unsigned long, unsigned long, unsigned long);
+	int	(*__safec_nullable proc_mmap)(struct file *, struct vm_area_struct *);
+	unsigned long (*__safec_nullable proc_get_unmapped_area)(struct file *, unsigned long, unsigned long, unsigned long, unsigned long);
 } __randomize_layout;
 
 /* definitions for hide_pid field */
@@ -75,7 +75,13 @@ struct proc_fs_info {
 
 static inline struct proc_fs_info *proc_sb_info(struct super_block *sb)
 {
+#ifdef __SAFE_C__
+	struct proc_fs_info *__ret;
+	__unsafe { __ret = (struct proc_fs_info *)sb->s_fs_info; }
+	return __ret;
+#else
 	return sb->s_fs_info;
+#endif
 }
 
 #ifdef CONFIG_PROC_FS
@@ -86,34 +92,34 @@ extern void proc_root_init(void);
 extern void proc_flush_pid(struct pid *);
 
 extern struct proc_dir_entry *proc_symlink(const char *,
-		struct proc_dir_entry *, const char *);
-struct proc_dir_entry *_proc_mkdir(const char *, umode_t, struct proc_dir_entry *, void *, bool);
-extern struct proc_dir_entry *proc_mkdir(const char *, struct proc_dir_entry *);
+		struct proc_dir_entry *__safec_nullable, const char *);
+struct proc_dir_entry *_proc_mkdir(const char *, umode_t, struct proc_dir_entry *__safec_nullable, void *__safec_nullable, bool);
+extern struct proc_dir_entry *proc_mkdir(const char *, struct proc_dir_entry *__safec_nullable);
 extern struct proc_dir_entry *proc_mkdir_data(const char *, umode_t,
-					      struct proc_dir_entry *, void *);
+					      struct proc_dir_entry *__safec_nullable, void *__safec_nullable);
 extern struct proc_dir_entry *proc_mkdir_mode(const char *, umode_t,
-					      struct proc_dir_entry *);
+					      struct proc_dir_entry *__safec_nullable);
 struct proc_dir_entry *proc_create_mount_point(const char *name);
 
 struct proc_dir_entry *proc_create_seq_private(const char *name, umode_t mode,
-		struct proc_dir_entry *parent, const struct seq_operations *ops,
-		unsigned int state_size, void *data);
+		struct proc_dir_entry *__safec_nullable parent, const struct seq_operations *ops,
+		unsigned int state_size, void *__safec_nullable data);
 #define proc_create_seq_data(name, mode, parent, ops, data) \
 	proc_create_seq_private(name, mode, parent, ops, 0, data)
 #define proc_create_seq(name, mode, parent, ops) \
 	proc_create_seq_private(name, mode, parent, ops, 0, NULL)
 struct proc_dir_entry *proc_create_single_data(const char *name, umode_t mode,
-		struct proc_dir_entry *parent,
-		int (*show)(struct seq_file *, void *), void *data);
+		struct proc_dir_entry *__safec_nullable parent,
+		int (*show)(struct seq_file *, void *), void *__safec_nullable data);
 #define proc_create_single(name, mode, parent, show) \
 	proc_create_single_data(name, mode, parent, show, NULL)
  
 extern struct proc_dir_entry *proc_create_data(const char *, umode_t,
-					       struct proc_dir_entry *,
+					       struct proc_dir_entry *__safec_nullable,
 					       const struct proc_ops *,
-					       void *);
+					       void *__safec_nullable);
 
-struct proc_dir_entry *proc_create(const char *name, umode_t mode, struct proc_dir_entry *parent, const struct proc_ops *proc_ops);
+struct proc_dir_entry *proc_create(const char *name, umode_t mode, struct proc_dir_entry *__safec_nullable parent, const struct proc_ops *proc_ops);
 extern void proc_set_size(struct proc_dir_entry *, loff_t);
 extern void proc_set_user(struct proc_dir_entry *, kuid_t, kgid_t);
 
@@ -173,24 +179,24 @@ static inline void proc_root_init(void)
 {
 }
 
-static inline void proc_flush_pid(struct pid *pid)
+static inline void proc_flush_pid(struct pid *__safec_nullable pid)
 {
 }
 
 static inline struct proc_dir_entry *proc_symlink(const char *name,
-		struct proc_dir_entry *parent,const char *dest) { return NULL;}
+		struct proc_dir_entry *__safec_nullable parent, const char *dest) { return NULL; }
 static inline struct proc_dir_entry *proc_mkdir(const char *name,
-	struct proc_dir_entry *parent) {return NULL;}
+	struct proc_dir_entry *__safec_nullable parent) {return NULL;}
 static inline struct proc_dir_entry *proc_create_mount_point(const char *name) { return NULL; }
 static inline struct proc_dir_entry *_proc_mkdir(const char *name, umode_t mode,
-		struct proc_dir_entry *parent, void *data, bool force_lookup)
+		struct proc_dir_entry *__safec_nullable parent, void *__safec_nullable data, bool force_lookup)
 {
 	return NULL;
 }
 static inline struct proc_dir_entry *proc_mkdir_data(const char *name,
-	umode_t mode, struct proc_dir_entry *parent, void *data) { return NULL; }
+	umode_t mode, struct proc_dir_entry *__safec_nullable parent, void *__safec_nullable data) { return NULL; }
 static inline struct proc_dir_entry *proc_mkdir_mode(const char *name,
-	umode_t mode, struct proc_dir_entry *parent) { return NULL; }
+	umode_t mode, struct proc_dir_entry *__safec_nullable parent) { return NULL; }
 #define proc_create_seq_private(name, mode, parent, ops, size, data) ({NULL;})
 #define proc_create_seq_data(name, mode, parent, ops, data) ({NULL;})
 #define proc_create_seq(name, mode, parent, ops) ({NULL;})
@@ -234,7 +240,13 @@ struct net;
 static inline struct proc_dir_entry *proc_net_mkdir(
 	struct net *net, const char *name, struct proc_dir_entry *parent)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return _proc_mkdir(name, 0, parent, (void *)net, true);
+	}
+#else
 	return _proc_mkdir(name, 0, parent, net, true);
+#endif
 }
 
 struct ns_common;

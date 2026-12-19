@@ -21,7 +21,11 @@
 #define GHCB_PROTOCOL_MAX	2ULL
 #define GHCB_DEFAULT_USAGE	0ULL
 
+#ifdef __SAFE_C__
+#define	VMGEXIT()			{ __unsafe { asm volatile("rep; vmmcall\n\r"); } }
+#else
 #define	VMGEXIT()			{ asm volatile("rep; vmmcall\n\r"); }
+#endif
 
 struct boot_params;
 
@@ -477,10 +481,12 @@ static inline int rmpadjust(unsigned long vaddr, bool rmp_psize, unsigned long a
 	int rc;
 
 	/* "rmpadjust" mnemonic support in binutils 2.36 and newer */
+	__unsafe {
 	asm volatile(".byte 0xF3,0x0F,0x01,0xFE\n\t"
 		     : "=a"(rc)
 		     : "a"(vaddr), "c"(rmp_psize), "d"(attrs)
 		     : "memory", "cc");
+	}
 
 	return rc;
 }
@@ -490,10 +496,12 @@ static inline int pvalidate(unsigned long vaddr, bool rmp_psize, bool validate)
 	int rc;
 
 	/* "pvalidate" mnemonic support in binutils 2.36 and newer */
+	__unsafe {
 	asm volatile(".byte 0xF2, 0x0F, 0x01, 0xFF\n\t"
 		     : "=@ccc"(no_rmpupdate), "=a"(rc)
 		     : "a"(vaddr), "c"(rmp_psize), "d"(validate)
 		     : "memory", "cc");
+	}
 
 	if (no_rmpupdate)
 		return PVALIDATE_FAIL_NOUPDATE;
@@ -524,7 +532,7 @@ void snp_kexec_finish(void);
 void snp_kexec_begin(void);
 
 int snp_msg_init(struct snp_msg_desc *mdesc, int vmpck_id);
-struct snp_msg_desc *snp_msg_alloc(void);
+struct snp_msg_desc *__safec_nullable snp_msg_alloc(void);
 void snp_msg_free(struct snp_msg_desc *mdesc);
 int snp_send_guest_request(struct snp_msg_desc *mdesc, struct snp_guest_req *req);
 
@@ -583,8 +591,19 @@ struct psc_desc {
 static inline void sev_evict_cache(void *va, int npages)
 {
 	volatile u8 val __always_unused;
+#ifdef __SAFE_C__
+	u8 *bytes;
+#else
 	u8 *bytes = va;
+#endif
 	int page_idx;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		bytes = __unsafe_forge_bidi_indexable(u8 *, va,
+				npages > 0 ? (size_t)npages * PAGE_SIZE : 0);
+	}
+#endif
 
 	/*
 	 * For SEV guests, a read from the first/last cache-lines of a 4K page
@@ -633,7 +652,7 @@ static inline void set_pte_enc_mask(pte_t *kpte, unsigned long pfn, pgprot_t new
 static inline void snp_kexec_finish(void) { }
 static inline void snp_kexec_begin(void) { }
 static inline int snp_msg_init(struct snp_msg_desc *mdesc, int vmpck_id) { return -1; }
-static inline struct snp_msg_desc *snp_msg_alloc(void) { return NULL; }
+static inline struct snp_msg_desc *__safec_nullable snp_msg_alloc(void) { return NULL; }
 static inline void snp_msg_free(struct snp_msg_desc *mdesc) { }
 static inline int snp_send_guest_request(struct snp_msg_desc *mdesc,
 					 struct snp_guest_req *req) { return -ENODEV; }

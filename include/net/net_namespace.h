@@ -232,11 +232,27 @@ extern struct task_struct *cleanup_net_task;
 #else /* CONFIG_NET_NS */
 #include <linux/sched.h>
 #include <linux/nsproxy.h>
+#ifdef CONFIG_NET
 static inline struct net *copy_net_ns(u64 flags,
 	struct user_namespace *user_ns, struct net *old_net)
+#else
+static inline struct net *__safec_nullable copy_net_ns(u64 flags,
+	struct user_namespace *user_ns, struct net *__safec_nullable old_net)
+#endif
 {
-	if (flags & CLONE_NEWNET)
+	if (flags & CLONE_NEWNET) {
+#ifdef __SAFE_C__
+		struct net *__safec_nullable __ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(struct net *__safec_nullable,
+						      ERR_PTR(-EINVAL));
+		}
+		return __ret;
+#else
 		return ERR_PTR(-EINVAL);
+#endif
+	}
 	return old_net;
 }
 
@@ -251,12 +267,31 @@ static inline void net_ns_barrier(void) {}
 
 static inline struct ns_common *get_net_ns(struct ns_common *ns)
 {
+#ifdef __SAFE_C__
+	struct ns_common *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct ns_common *,
+					      ERR_PTR(-EINVAL));
+	}
+	return __ret;
+#else
 	return ERR_PTR(-EINVAL);
+#endif
 }
 
 static inline struct net *get_net_ns_by_fd(int fd)
 {
+#ifdef __SAFE_C__
+	struct net *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct net *, ERR_PTR(-EINVAL));
+	}
+	return __ret;
+#else
 	return ERR_PTR(-EINVAL);
+#endif
 }
 #endif /* CONFIG_NET_NS */
 
@@ -288,17 +323,7 @@ static inline struct net *get_net(struct net *net)
 	return net;
 }
 
-static inline struct net *maybe_get_net(struct net *net)
-{
-	/* Used when we know struct net exists but we
-	 * aren't guaranteed a previous reference count
-	 * exists.  If the reference count is zero this
-	 * function fails and returns NULL.
-	 */
-	if (!ns_ref_get(net))
-		net = NULL;
-	return net;
-}
+static inline struct net *__safec_nullable maybe_get_net(struct net *net)
 
 /* Try using put_net_track() instead */
 static inline void put_net(struct net *net)
@@ -323,6 +348,7 @@ void net_passive_dec(struct net *net);
 
 #else
 
+#ifdef CONFIG_NET
 static inline struct net *get_net(struct net *net)
 {
 	return net;
@@ -336,14 +362,30 @@ static inline struct net *maybe_get_net(struct net *net)
 {
 	return net;
 }
+#else
+static inline struct net *__safec_nullable get_net(struct net *__safec_nullable net)
+{
+	return net;
+}
+
+static inline void put_net(struct net *__safec_nullable net)
+{
+}
+
+static inline struct net *__safec_nullable maybe_get_net(struct net *__safec_nullable net)
+{
+	return net;
+}
+#endif
 
 static inline
-int net_eq(const struct net *net1, const struct net *net2)
+int net_eq(const struct net *__safec_nullable net1,
+	   const struct net *__safec_nullable net2)
 {
 	return 1;
 }
 
-static inline int check_net(const struct net *net)
+static inline int check_net(const struct net *__safec_nullable net)
 {
 	return 1;
 }

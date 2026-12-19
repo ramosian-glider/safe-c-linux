@@ -97,24 +97,53 @@ static size_t ZSTD_DDictHashSet_getIndex(const ZSTD_DDictHashSet* hashSet, U32 d
  * If inserting a DDict with a dictID that already exists in the set, replaces the one in the set.
  * Returns 0 if successful, or a zstd error code if something went wrong.
  */
+#ifdef __SAFE_C__
+static const ZSTD_DDict* __safec_nullable ZSTD_DDictHashSet_readTable(
+        const ZSTD_DDict* __safec_nullable *__safec_nullable tblPtr, size_t idx) {
+    if (!tblPtr) return NULL;
+    __unsafe {
+        const ZSTD_DDict* __safec_nullable *__unsafe_indexable tbl =
+            (const ZSTD_DDict* __safec_nullable *__unsafe_indexable)tblPtr;
+        return tbl[idx];
+    }
+}
+
+static void ZSTD_DDictHashSet_writeTable(
+        const ZSTD_DDict* __safec_nullable *__safec_nullable tblPtr, size_t idx,
+        const ZSTD_DDict* __safec_nullable ddict) {
+    if (!tblPtr) return;
+    __unsafe {
+        const ZSTD_DDict* __safec_nullable *__unsafe_indexable tbl =
+            (const ZSTD_DDict* __safec_nullable *__unsafe_indexable)tblPtr;
+        tbl[idx] = ddict;
+    }
+}
+#else
+#define ZSTD_DDictHashSet_readTable(tblPtr, idx) ((tblPtr)[(idx)])
+#define ZSTD_DDictHashSet_writeTable(tblPtr, idx, val) ((tblPtr)[(idx)] = (val))
+#endif
+
 static size_t ZSTD_DDictHashSet_emplaceDDict(ZSTD_DDictHashSet* hashSet, const ZSTD_DDict* ddict) {
     const U32 dictID = ZSTD_getDictID_fromDDict(ddict);
     size_t idx = ZSTD_DDictHashSet_getIndex(hashSet, dictID);
     const size_t idxRangeMask = hashSet->ddictPtrTableSize - 1;
     RETURN_ERROR_IF(hashSet->ddictPtrCount == hashSet->ddictPtrTableSize, GENERIC, "Hash set is full!");
     DEBUGLOG(4, "Hashed index: for dictID: %u is %zu", dictID, idx);
-    while (hashSet->ddictPtrTable[idx] != NULL) {
+    for (;;) {
+        const ZSTD_DDict* __safec_nullable entry = ZSTD_DDictHashSet_readTable(hashSet->ddictPtrTable, idx);
+        if (!entry)
+            break;
         /* Replace existing ddict if inserting ddict with same dictID */
-        if (ZSTD_getDictID_fromDDict(hashSet->ddictPtrTable[idx]) == dictID) {
+        if (ZSTD_getDictID_fromDDict(entry) == dictID) {
             DEBUGLOG(4, "DictID already exists, replacing rather than adding");
-            hashSet->ddictPtrTable[idx] = ddict;
+            ZSTD_DDictHashSet_writeTable(hashSet->ddictPtrTable, idx, ddict);
             return 0;
         }
         idx &= idxRangeMask;
         idx++;
     }
     DEBUGLOG(4, "Final idx after probing for dictID %u is: %zu", dictID, idx);
-    hashSet->ddictPtrTable[idx] = ddict;
+    ZSTD_DDictHashSet_writeTable(hashSet->ddictPtrTable, idx, ddict);
     hashSet->ddictPtrCount++;
     return 0;
 }
@@ -125,22 +154,40 @@ static size_t ZSTD_DDictHashSet_emplaceDDict(ZSTD_DDictHashSet* hashSet, const Z
  */
 static size_t ZSTD_DDictHashSet_expand(ZSTD_DDictHashSet* hashSet, ZSTD_customMem customMem) {
     size_t newTableSize = hashSet->ddictPtrTableSize * DDICT_HASHSET_RESIZE_FACTOR;
+#ifdef __SAFE_C__
+    void* __single __safec_nullable rawNewTable = ZSTD_customCalloc(sizeof(ZSTD_DDict*) * newTableSize, customMem);
+    const ZSTD_DDict* __safec_nullable *__safec_nullable newTable = NULL;
+    const ZSTD_DDict* __safec_nullable *__safec_nullable oldTable = hashSet->ddictPtrTable;
+#else
     const ZSTD_DDict** newTable = (const ZSTD_DDict**)ZSTD_customCalloc(sizeof(ZSTD_DDict*) * newTableSize, customMem);
     const ZSTD_DDict** oldTable = hashSet->ddictPtrTable;
+#endif
     size_t oldTableSize = hashSet->ddictPtrTableSize;
     size_t i;
 
     DEBUGLOG(4, "Expanding DDict hash table! Old size: %zu new size: %zu", oldTableSize, newTableSize);
+#ifdef __SAFE_C__
+    RETURN_ERROR_IF(!rawNewTable, memory_allocation, "Expanded hashset allocation failed!");
+    __unsafe { newTable = __unsafe_forge_single(const ZSTD_DDict* __safec_nullable *, rawNewTable); }
+#else
     RETURN_ERROR_IF(!newTable, memory_allocation, "Expanded hashset allocation failed!");
+#endif
     hashSet->ddictPtrTable = newTable;
     hashSet->ddictPtrTableSize = newTableSize;
     hashSet->ddictPtrCount = 0;
     for (i = 0; i < oldTableSize; ++i) {
-        if (oldTable[i] != NULL) {
-            FORWARD_IF_ERROR(ZSTD_DDictHashSet_emplaceDDict(hashSet, oldTable[i]), "");
+        const ZSTD_DDict* __safec_nullable entry = ZSTD_DDictHashSet_readTable(oldTable, i);
+        if (entry != NULL) {
+            FORWARD_IF_ERROR(ZSTD_DDictHashSet_emplaceDDict(hashSet, entry), "");
         }
     }
+#ifdef __SAFE_C__
+    if (oldTable) {
+        __unsafe { ZSTD_customFree(__unsafe_forge_single(void*, oldTable), customMem); }
+    }
+#else
     ZSTD_customFree((void*)oldTable, customMem);
+#endif
     DEBUGLOG(4, "Finished re-hash");
     return 0;
 }
@@ -148,12 +195,15 @@ static size_t ZSTD_DDictHashSet_expand(ZSTD_DDictHashSet* hashSet, ZSTD_customMe
 /* Fetches a DDict with the given dictID
  * Returns the ZSTD_DDict* with the requested dictID. If it doesn't exist, then returns NULL.
  */
-static const ZSTD_DDict* ZSTD_DDictHashSet_getDDict(ZSTD_DDictHashSet* hashSet, U32 dictID) {
+static const ZSTD_DDict* __safec_nullable ZSTD_DDictHashSet_getDDict(ZSTD_DDictHashSet* hashSet, U32 dictID) {
     size_t idx = ZSTD_DDictHashSet_getIndex(hashSet, dictID);
     const size_t idxRangeMask = hashSet->ddictPtrTableSize - 1;
+    const ZSTD_DDict* __safec_nullable entry;
     DEBUGLOG(4, "Hashed index: for dictID: %u is %zu", dictID, idx);
     for (;;) {
-        size_t currDictID = ZSTD_getDictID_fromDDict(hashSet->ddictPtrTable[idx]);
+        size_t currDictID;
+        entry = ZSTD_DDictHashSet_readTable(hashSet->ddictPtrTable, idx);
+        currDictID = entry ? ZSTD_getDictID_fromDDict(entry) : 0;
         if (currDictID == dictID || currDictID == 0) {
             /* currDictID == 0 implies a NULL ddict entry */
             break;
@@ -163,14 +213,31 @@ static const ZSTD_DDict* ZSTD_DDictHashSet_getDDict(ZSTD_DDictHashSet* hashSet, 
         }
     }
     DEBUGLOG(4, "Final idx after probing for dictID %u is: %zu", dictID, idx);
-    return hashSet->ddictPtrTable[idx];
+    return entry;
 }
 
 /* Allocates space for and returns a ddict hash set
  * The hash set's ZSTD_DDict* table has all values automatically set to NULL to begin with.
  * Returns NULL if allocation failed.
  */
-static ZSTD_DDictHashSet* ZSTD_createDDictHashSet(ZSTD_customMem customMem) {
+static ZSTD_DDictHashSet* __safec_nullable ZSTD_createDDictHashSet(ZSTD_customMem customMem) {
+#ifdef __SAFE_C__
+    void* __single __safec_nullable rawRet = ZSTD_customMalloc(sizeof(ZSTD_DDictHashSet), customMem);
+    ZSTD_DDictHashSet* ret = NULL;
+    void* __single __safec_nullable rawTable;
+    DEBUGLOG(4, "Allocating new hash set");
+    if (!rawRet)
+        return NULL;
+    __unsafe { ret = __unsafe_forge_single(ZSTD_DDictHashSet*, rawRet); }
+    rawTable = ZSTD_customCalloc(DDICT_HASHSET_TABLE_BASE_SIZE * sizeof(ZSTD_DDict*), customMem);
+    if (!rawTable) {
+        __unsafe { ZSTD_customFree(__unsafe_forge_single(void*, ret), customMem); }
+        return NULL;
+    }
+    __unsafe {
+        ret->ddictPtrTable = __unsafe_forge_single(const ZSTD_DDict* __safec_nullable *, rawTable);
+    }
+#else
     ZSTD_DDictHashSet* ret = (ZSTD_DDictHashSet*)ZSTD_customMalloc(sizeof(ZSTD_DDictHashSet), customMem);
     DEBUGLOG(4, "Allocating new hash set");
     if (!ret)
@@ -180,6 +247,7 @@ static ZSTD_DDictHashSet* ZSTD_createDDictHashSet(ZSTD_customMem customMem) {
         ZSTD_customFree(ret, customMem);
         return NULL;
     }
+#endif
     ret->ddictPtrTableSize = DDICT_HASHSET_TABLE_BASE_SIZE;
     ret->ddictPtrCount = 0;
     return ret;
@@ -188,13 +256,13 @@ static ZSTD_DDictHashSet* ZSTD_createDDictHashSet(ZSTD_customMem customMem) {
 /* Frees the table of ZSTD_DDict* within a hashset, then frees the hashset itself.
  * Note: The ZSTD_DDict* within the table are NOT freed.
  */
-static void ZSTD_freeDDictHashSet(ZSTD_DDictHashSet* hashSet, ZSTD_customMem customMem) {
+static void ZSTD_freeDDictHashSet(ZSTD_DDictHashSet* __safec_nullable hashSet, ZSTD_customMem customMem) {
     DEBUGLOG(4, "Freeing ddict hash set");
     if (hashSet && hashSet->ddictPtrTable) {
-        ZSTD_customFree((void*)hashSet->ddictPtrTable, customMem);
+        __unsafe { ZSTD_customFree(__unsafe_forge_single(void*, hashSet->ddictPtrTable), customMem); }
     }
     if (hashSet) {
-        ZSTD_customFree(hashSet, customMem);
+        __unsafe { ZSTD_customFree(__unsafe_forge_single(void*, hashSet), customMem); }
     }
 }
 
@@ -217,7 +285,7 @@ size_t ZSTD_sizeof_DCtx (const ZSTD_DCtx* dctx)
 {
     if (dctx==NULL) return 0;   /* support sizeof NULL */
     return sizeof(*dctx)
-           + ZSTD_sizeof_DDict(dctx->ddictLocal)
+           + (dctx->ddictLocal ? ZSTD_sizeof_DDict(dctx->ddictLocal) : 0)
            + dctx->inBuffSize + dctx->outBuffSize;
 }
 
@@ -269,8 +337,29 @@ static void ZSTD_initDCtx_internal(ZSTD_DCtx* dctx)
 #endif
 }
 
+#ifdef __SAFE_C__
+static ZSTD_DCtx* ZSTD_nullDCtx(void)
+{
+    __unsafe { return __unsafe_forge_single(ZSTD_DCtx*, 0); }
+}
+#else
+#define ZSTD_nullDCtx() NULL
+#endif
+
 ZSTD_DCtx* ZSTD_initStaticDCtx(void *workspace, size_t workspaceSize)
 {
+#ifdef __SAFE_C__
+    ZSTD_DCtx* dctx;
+
+    if ((size_t)workspace & 7) return ZSTD_nullDCtx();  /* 8-aligned */
+    if (workspaceSize < sizeof(ZSTD_DCtx)) return ZSTD_nullDCtx();  /* minimum size */
+
+    __unsafe { dctx = __unsafe_forge_single(ZSTD_DCtx*, workspace); }
+    ZSTD_initDCtx_internal(dctx);
+    dctx->staticSize = workspaceSize;
+    __unsafe { dctx->inBuff = __unsafe_forge_single(char*, (ZSTD_DCtx* __unsafe_indexable)dctx + 1); }
+    return dctx;
+#else
     ZSTD_DCtx* const dctx = (ZSTD_DCtx*) workspace;
 
     if ((size_t)workspace & 7) return NULL;  /* 8-aligned */
@@ -280,17 +369,29 @@ ZSTD_DCtx* ZSTD_initStaticDCtx(void *workspace, size_t workspaceSize)
     dctx->staticSize = workspaceSize;
     dctx->inBuff = (char*)(dctx+1);
     return dctx;
+#endif
 }
 
 static ZSTD_DCtx* ZSTD_createDCtx_internal(ZSTD_customMem customMem) {
-    if ((!customMem.customAlloc) ^ (!customMem.customFree)) return NULL;
+    if ((!customMem.customAlloc) ^ (!customMem.customFree)) return ZSTD_nullDCtx();
 
+#ifdef __SAFE_C__
+    {   void* __single __safec_nullable raw = ZSTD_customMalloc(sizeof(ZSTD_DCtx), customMem);
+        ZSTD_DCtx* dctx;
+        if (!raw) return ZSTD_nullDCtx();
+        __unsafe { dctx = __unsafe_forge_single(ZSTD_DCtx*, raw); }
+        dctx->customMem = customMem;
+        ZSTD_initDCtx_internal(dctx);
+        return dctx;
+    }
+#else
     {   ZSTD_DCtx* const dctx = (ZSTD_DCtx*)ZSTD_customMalloc(sizeof(*dctx), customMem);
         if (!dctx) return NULL;
         dctx->customMem = customMem;
         ZSTD_initDCtx_internal(dctx);
         return dctx;
     }
+#endif
 }
 
 ZSTD_DCtx* ZSTD_createDCtx_advanced(ZSTD_customMem customMem)
@@ -306,7 +407,8 @@ ZSTD_DCtx* ZSTD_createDCtx(void)
 
 static void ZSTD_clearDict(ZSTD_DCtx* dctx)
 {
-    ZSTD_freeDDict(dctx->ddictLocal);
+    if (dctx->ddictLocal)
+        ZSTD_freeDDict(dctx->ddictLocal);
     dctx->ddictLocal = NULL;
     dctx->ddict = NULL;
     dctx->dictUses = ZSTD_dont_use;
@@ -324,7 +426,7 @@ size_t ZSTD_freeDCtx(ZSTD_DCtx* dctx)
             ZSTD_freeDDictHashSet(dctx->ddictSet, cMem);
             dctx->ddictSet = NULL;
         }
-        ZSTD_customFree(dctx, cMem);
+        __unsafe { ZSTD_customFree(__unsafe_forge_single(void*, dctx), cMem); }
         return 0;
     }
 }
@@ -332,8 +434,16 @@ size_t ZSTD_freeDCtx(ZSTD_DCtx* dctx)
 /* no longer useful */
 void ZSTD_copyDCtx(ZSTD_DCtx* dstDCtx, const ZSTD_DCtx* srcDCtx)
 {
+#ifdef __SAFE_C__
+    size_t const toCopy = offsetof(ZSTD_DCtx, inBuff);
+    __unsafe {
+        ZSTD_memcpy(__unsafe_forge_bidi_indexable(void*, dstDCtx, toCopy),
+                    __unsafe_forge_bidi_indexable(const void*, srcDCtx, toCopy), toCopy);
+    }
+#else
     size_t const toCopy = (size_t)((char*)(&dstDCtx->inBuff) - (char*)dstDCtx);
     ZSTD_memcpy(dstDCtx, srcDCtx, toCopy);  /* no need to copy workspace */
+#endif
 }
 
 /* Given a dctx with a digested frame params, re-selects the correct ZSTD_DDict based on
@@ -347,8 +457,8 @@ void ZSTD_copyDCtx(ZSTD_DCtx* dstDCtx, const ZSTD_DCtx* srcDCtx)
 static void ZSTD_DCtx_selectFrameDDict(ZSTD_DCtx* dctx) {
     assert(dctx->refMultipleDDicts && dctx->ddictSet);
     DEBUGLOG(4, "Adjusting DDict based on requested dict ID from frame");
-    if (dctx->ddict) {
-        const ZSTD_DDict* frameDDict = ZSTD_DDictHashSet_getDDict(dctx->ddictSet, dctx->fParams.dictID);
+    if (dctx->ddict && dctx->ddictSet) {
+        const ZSTD_DDict* __safec_nullable frameDDict = ZSTD_DDictHashSet_getDDict(dctx->ddictSet, dctx->fParams.dictID);
         if (frameDDict) {
             DEBUGLOG(4, "DDict found!");
             ZSTD_clearDict(dctx);
@@ -402,7 +512,7 @@ static size_t ZSTD_frameHeaderSize_internal(const void* src, size_t srcSize, ZST
     size_t const minInputSize = ZSTD_startingInputLength(format);
     RETURN_ERROR_IF(srcSize < minInputSize, srcSize_wrong, "");
 
-    {   BYTE const fhd = ((const BYTE*)src)[minInputSize-1];
+    {   BYTE const fhd = ZSTD_readByteAt(src, minInputSize-1);
         U32 const dictID= fhd & 3;
         U32 const singleSegment = (fhd >> 5) & 1;
         U32 const fcsId = fhd >> 6;
@@ -430,7 +540,6 @@ size_t ZSTD_frameHeaderSize(const void* src, size_t srcSize)
 **           or an error code, which can be tested using ZSTD_isError() */
 size_t ZSTD_getFrameHeader_advanced(ZSTD_FrameHeader* zfhPtr, const void* src, size_t srcSize, ZSTD_format_e format)
 {
-    const BYTE* ip = (const BYTE*)src;
     size_t const minInputSize = ZSTD_startingInputLength(format);
 
     DEBUGLOG(5, "ZSTD_getFrameHeader_advanced: minInputSize = %zu, srcSize = %zu", minInputSize, srcSize);
@@ -471,7 +580,7 @@ size_t ZSTD_getFrameHeader_advanced(ZSTD_FrameHeader* zfhPtr, const void* src, s
             zfhPtr->frameType = ZSTD_skippableFrame;
             zfhPtr->dictID = MEM_readLE32(src) - ZSTD_MAGIC_SKIPPABLE_START;
             zfhPtr->headerSize = ZSTD_SKIPPABLEHEADERSIZE;
-            zfhPtr->frameContentSize = MEM_readLE32((const char *)src + ZSTD_FRAMEIDSIZE);
+            zfhPtr->frameContentSize = MEM_readLE32(ZSTD_ptrAdd_c(src, ZSTD_FRAMEIDSIZE));
             return 0;
         }
         RETURN_ERROR(prefix_unknown, "");
@@ -483,7 +592,9 @@ size_t ZSTD_getFrameHeader_advanced(ZSTD_FrameHeader* zfhPtr, const void* src, s
         zfhPtr->headerSize = (U32)fhsize;
     }
 
-    {   BYTE const fhdByte = ip[minInputSize-1];
+    __unsafe {
+        const BYTE* __unsafe_indexable ip = (const BYTE* __unsafe_indexable)src;
+        BYTE const fhdByte = ip[minInputSize-1];
         size_t pos = minInputSize;
         U32 const dictIDSizeCode = fhdByte&3;
         U32 const checksumFlag = (fhdByte>>2)&1;
@@ -509,8 +620,8 @@ size_t ZSTD_getFrameHeader_advanced(ZSTD_FrameHeader* zfhPtr, const void* src, s
                 ZSTD_FALLTHROUGH;
             case 0 : break;
             case 1 : dictID = ip[pos]; pos++; break;
-            case 2 : dictID = MEM_readLE16(ip+pos); pos+=2; break;
-            case 3 : dictID = MEM_readLE32(ip+pos); pos+=4; break;
+            case 2 : dictID = MEM_readLE16(ZSTD_cvoid(ip+pos)); pos+=2; break;
+            case 3 : dictID = MEM_readLE32(ZSTD_cvoid(ip+pos)); pos+=4; break;
         }
         switch(fcsID)
         {
@@ -518,9 +629,9 @@ size_t ZSTD_getFrameHeader_advanced(ZSTD_FrameHeader* zfhPtr, const void* src, s
                 assert(0);  /* impossible */
                 ZSTD_FALLTHROUGH;
             case 0 : if (singleSegment) frameContentSize = ip[pos]; break;
-            case 1 : frameContentSize = MEM_readLE16(ip+pos)+256; break;
-            case 2 : frameContentSize = MEM_readLE32(ip+pos); break;
-            case 3 : frameContentSize = MEM_readLE64(ip+pos); break;
+            case 1 : frameContentSize = MEM_readLE16(ZSTD_cvoid(ip+pos))+256; break;
+            case 2 : frameContentSize = MEM_readLE32(ZSTD_cvoid(ip+pos)); break;
+            case 3 : frameContentSize = MEM_readLE64(ZSTD_cvoid(ip+pos)); break;
         }
         if (singleSegment) windowSize = frameContentSize;
 
@@ -569,7 +680,7 @@ static size_t readSkippableFrameSize(void const* src, size_t srcSize)
 
     RETURN_ERROR_IF(srcSize < ZSTD_SKIPPABLEHEADERSIZE, srcSize_wrong, "");
 
-    sizeU32 = MEM_readLE32((BYTE const*)src + ZSTD_FRAMEIDSIZE);
+    sizeU32 = MEM_readLE32(ZSTD_ptrAdd_c(src, ZSTD_FRAMEIDSIZE));
     RETURN_ERROR_IF((U32)(sizeU32 + ZSTD_SKIPPABLEHEADERSIZE) < sizeU32,
                     frameParameter_unsupported, "");
     {   size_t const skippableSize = skippableHeaderSize + sizeU32;
@@ -606,7 +717,7 @@ size_t ZSTD_readSkippableFrame(void* dst, size_t dstCapacity,
 
         /* deliver payload */
         if (skippableContentSize > 0  && dst != NULL)
-            ZSTD_memcpy(dst, (const BYTE *)src + ZSTD_SKIPPABLEHEADERSIZE, skippableContentSize);
+            ZSTD_memcpy(dst, ZSTD_ptrAdd_c(src, ZSTD_SKIPPABLEHEADERSIZE), skippableContentSize);
         if (magicVariant != NULL)
             *magicVariant = magicNumber - ZSTD_MAGIC_SKIPPABLE_START;
         return skippableContentSize;
@@ -630,7 +741,7 @@ unsigned long long ZSTD_findDecompressedSize(const void* src, size_t srcSize)
             if (ZSTD_isError(skippableSize)) return ZSTD_CONTENTSIZE_ERROR;
             assert(skippableSize <= srcSize);
 
-            src = (const BYTE *)src + skippableSize;
+            src = ZSTD_ptrAdd_c(src, skippableSize);
             srcSize -= skippableSize;
             continue;
         }
@@ -647,7 +758,7 @@ unsigned long long ZSTD_findDecompressedSize(const void* src, size_t srcSize)
             if (ZSTD_isError(frameSrcSize)) return ZSTD_CONTENTSIZE_ERROR;
             assert(frameSrcSize <= srcSize);
 
-            src = (const BYTE *)src + frameSrcSize;
+            src = ZSTD_ptrAdd_c(src, frameSrcSize);
             srcSize -= frameSrcSize;
         }
     }  /* while (srcSize >= ZSTD_frameHeaderSize_prefix) */
@@ -721,9 +832,9 @@ static ZSTD_frameSizeInfo ZSTD_findFrameSizeInfo(const void* src, size_t srcSize
         assert(ZSTD_isError(frameSizeInfo.compressedSize) ||
                frameSizeInfo.compressedSize <= srcSize);
         return frameSizeInfo;
-    } else {
-        const BYTE* ip = (const BYTE*)src;
-        const BYTE* const ipstart = ip;
+    } else __unsafe {
+        const BYTE* __unsafe_indexable ip = (const BYTE* __unsafe_indexable)src;
+        const BYTE* __unsafe_indexable const ipstart = ip;
         size_t remainingSize = srcSize;
         size_t nbBlocks = 0;
         ZSTD_FrameHeader zfh;
@@ -742,7 +853,7 @@ static ZSTD_frameSizeInfo ZSTD_findFrameSizeInfo(const void* src, size_t srcSize
         /* Iterate over each block */
         while (1) {
             blockProperties_t blockProperties;
-            size_t const cBlockSize = ZSTD_getcBlockSize(ip, remainingSize, &blockProperties);
+            size_t const cBlockSize = ZSTD_getcBlockSize(ZSTD_cvoid(ip), remainingSize, &blockProperties);
             if (ZSTD_isError(cBlockSize))
                 return ZSTD_errorFrameSizeInfo(cBlockSize);
 
@@ -802,7 +913,7 @@ unsigned long long ZSTD_decompressBound(const void* src, size_t srcSize)
         if (ZSTD_isError(compressedSize) || decompressedBound == ZSTD_CONTENTSIZE_ERROR)
             return ZSTD_CONTENTSIZE_ERROR;
         assert(srcSize >= compressedSize);
-        src = (const BYTE*)src + compressedSize;
+        src = ZSTD_ptrAdd_c(src, compressedSize);
         srcSize -= compressedSize;
         bound += decompressedBound;
     }
@@ -842,7 +953,7 @@ size_t ZSTD_decompressionMargin(void const* src, size_t srcSize)
         }
 
         assert(srcSize >= compressedSize);
-        src = (const BYTE*)src + compressedSize;
+        src = ZSTD_ptrAdd_c(src, compressedSize);
         srcSize -= compressedSize;
     }
 
@@ -862,7 +973,7 @@ size_t ZSTD_insertBlock(ZSTD_DCtx* dctx, const void* blockStart, size_t blockSiz
 {
     DEBUGLOG(5, "ZSTD_insertBlock: %u bytes", (unsigned)blockSize);
     ZSTD_checkContinuity(dctx, blockStart, blockSize);
-    dctx->previousDstEnd = (const char*)blockStart + blockSize;
+    dctx->previousDstEnd = ZSTD_ptrAdd_c(blockStart, blockSize);
     return blockSize;
 }
 
@@ -910,11 +1021,20 @@ static size_t ZSTD_decompressFrame(ZSTD_DCtx* dctx,
                                    void* dst, size_t dstCapacity,
                              const void** srcPtr, size_t *srcSizePtr)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+    const BYTE* __unsafe_indexable const istart = (const BYTE* __unsafe_indexable)(*srcPtr);
+    const BYTE* __unsafe_indexable ip = istart;
+    BYTE* __unsafe_indexable const ostart = (BYTE* __unsafe_indexable)dst;
+    BYTE* __unsafe_indexable const oend = dstCapacity != 0 ? ostart + dstCapacity : ostart;
+    BYTE* __unsafe_indexable op = ostart;
+#else
     const BYTE* const istart = (const BYTE*)(*srcPtr);
     const BYTE* ip = istart;
     BYTE* const ostart = (BYTE*)dst;
     BYTE* const oend = dstCapacity != 0 ? ostart + dstCapacity : ostart;
     BYTE* op = ostart;
+#endif
     size_t remainingSrcSize = *srcSizePtr;
 
     DEBUGLOG(4, "ZSTD_decompressFrame (srcSize:%i)", (int)*srcSizePtr);
@@ -926,11 +1046,11 @@ static size_t ZSTD_decompressFrame(ZSTD_DCtx* dctx,
 
     /* Frame Header */
     {   size_t const frameHeaderSize = ZSTD_frameHeaderSize_internal(
-                ip, ZSTD_FRAMEHEADERSIZE_PREFIX(dctx->format), dctx->format);
+                ZSTD_cvoid(ip), ZSTD_FRAMEHEADERSIZE_PREFIX(dctx->format), dctx->format);
         if (ZSTD_isError(frameHeaderSize)) return frameHeaderSize;
         RETURN_ERROR_IF(remainingSrcSize < frameHeaderSize+ZSTD_blockHeaderSize,
                         srcSize_wrong, "");
-        FORWARD_IF_ERROR( ZSTD_decodeFrameHeader(dctx, ip, frameHeaderSize) , "");
+        FORWARD_IF_ERROR( ZSTD_decodeFrameHeader(dctx, ZSTD_cvoid(ip), frameHeaderSize) , "");
         ip += frameHeaderSize; remainingSrcSize -= frameHeaderSize;
     }
 
@@ -940,10 +1060,10 @@ static size_t ZSTD_decompressFrame(ZSTD_DCtx* dctx,
 
     /* Loop on each block */
     while (1) {
-        BYTE* oBlockEnd = oend;
+        BYTE* __unsafe_indexable oBlockEnd = oend;
         size_t decodedSize;
         blockProperties_t blockProperties;
-        size_t const cBlockSize = ZSTD_getcBlockSize(ip, remainingSrcSize, &blockProperties);
+        size_t const cBlockSize = ZSTD_getcBlockSize(ZSTD_cvoid(ip), remainingSrcSize, &blockProperties);
         if (ZSTD_isError(cBlockSize)) return cBlockSize;
 
         ip += ZSTD_blockHeaderSize;
@@ -971,14 +1091,14 @@ static size_t ZSTD_decompressFrame(ZSTD_DCtx* dctx,
         {
         case bt_compressed:
             assert(dctx->isFrameDecompression == 1);
-            decodedSize = ZSTD_decompressBlock_internal(dctx, op, (size_t)(oBlockEnd-op), ip, cBlockSize, not_streaming);
+            decodedSize = ZSTD_decompressBlock_internal(dctx, ZSTD_mvoid(op), (size_t)(oBlockEnd-op), ZSTD_cvoid(ip), cBlockSize, not_streaming);
             break;
         case bt_raw :
             /* Use oend instead of oBlockEnd because this function is safe to overlap. It uses memmove. */
-            decodedSize = ZSTD_copyRawBlock(op, (size_t)(oend-op), ip, cBlockSize);
+            decodedSize = ZSTD_copyRawBlock(ZSTD_mvoid(op), (size_t)(oend-op), ZSTD_cvoid(ip), cBlockSize);
             break;
         case bt_rle :
-            decodedSize = ZSTD_setRleBlock(op, (size_t)(oBlockEnd-op), *ip, blockProperties.origSize);
+            decodedSize = ZSTD_setRleBlock(ZSTD_mvoid(op), (size_t)(oBlockEnd-op), *ip, blockProperties.origSize);
             break;
         case bt_reserved :
         default:
@@ -987,7 +1107,7 @@ static size_t ZSTD_decompressFrame(ZSTD_DCtx* dctx,
         FORWARD_IF_ERROR(decodedSize, "Block decompression failure");
         DEBUGLOG(5, "Decompressed block of dSize = %u", (unsigned)decodedSize);
         if (dctx->validateChecksum) {
-            xxh64_update(&dctx->xxhState, op, decodedSize);
+            xxh64_update(&dctx->xxhState, ZSTD_cvoid(op), decodedSize);
         }
         if (decodedSize) /* support dst = NULL,0 */ {
             op += decodedSize;
@@ -1007,7 +1127,7 @@ static size_t ZSTD_decompressFrame(ZSTD_DCtx* dctx,
         if (!dctx->forceIgnoreChecksum) {
             U32 const checkCalc = (U32)xxh64_digest(&dctx->xxhState);
             U32 checkRead;
-            checkRead = MEM_readLE32(ip);
+            checkRead = MEM_readLE32(ZSTD_cvoid(ip));
             RETURN_ERROR_IF(checkRead != checkCalc, checksum_wrong, "");
         }
         ip += 4;
@@ -1016,9 +1136,16 @@ static size_t ZSTD_decompressFrame(ZSTD_DCtx* dctx,
     ZSTD_DCtx_trace_end(dctx, (U64)(op-ostart), (U64)(ip-istart), /* streaming */ 0);
     /* Allow caller to get size read */
     DEBUGLOG(4, "ZSTD_decompressFrame: decompressed frame of size %i, consuming %i bytes of input", (int)(op-ostart), (int)(ip - (const BYTE*)*srcPtr));
+#ifdef __SAFE_C__
+    *srcPtr = __unsafe_forge_single(const void*, ip);
+    *srcSizePtr = remainingSrcSize;
+    return (size_t)(op-ostart);
+    }
+#else
     *srcPtr = ip;
     *srcSizePtr = remainingSrcSize;
     return (size_t)(op-ostart);
+#endif
 }
 
 static
@@ -1026,10 +1153,10 @@ ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
 size_t ZSTD_decompressMultiFrame(ZSTD_DCtx* dctx,
                                         void* dst, size_t dstCapacity,
                                   const void* src, size_t srcSize,
-                                  const void* dict, size_t dictSize,
-                                  const ZSTD_DDict* ddict)
+                                  const void* __safec_nullable dict, size_t dictSize,
+                                  const ZSTD_DDict* __safec_nullable ddict)
 {
-    void* const dststart = dst;
+    void* __single const dststart = dst;
     int moreThan1Frame = 0;
 
     DEBUGLOG(5, "ZSTD_decompressMultiFrame");
@@ -1052,7 +1179,7 @@ size_t ZSTD_decompressMultiFrame(ZSTD_DCtx* dctx,
                 FORWARD_IF_ERROR(skippableSize, "invalid skippable frame");
                 assert(skippableSize <= srcSize);
 
-                src = (const BYTE *)src + skippableSize;
+                src = ZSTD_ptrAdd_c(src, skippableSize);
                 srcSize -= skippableSize;
                 continue; /* check next frame */
         }   }
@@ -1063,7 +1190,11 @@ size_t ZSTD_decompressMultiFrame(ZSTD_DCtx* dctx,
         } else {
             /* this will initialize correctly with no dict if dict == NULL, so
              * use this in all cases but ddict */
-            FORWARD_IF_ERROR(ZSTD_decompressBegin_usingDict(dctx, dict, dictSize), "");
+            if (dict && dictSize) {
+                FORWARD_IF_ERROR(ZSTD_decompressBegin_usingDict(dctx, dict, dictSize), "");
+            } else {
+                FORWARD_IF_ERROR(ZSTD_decompressBegin(dctx), "");
+            }
         }
         ZSTD_checkContinuity(dctx, dst, dstCapacity);
 
@@ -1083,7 +1214,7 @@ size_t ZSTD_decompressMultiFrame(ZSTD_DCtx* dctx,
             if (ZSTD_isError(res)) return res;
             assert(res <= dstCapacity);
             if (res != 0)
-                dst = (BYTE*)dst + res;
+                dst = ZSTD_ptrAdd(dst, res);
             dstCapacity -= res;
         }
         moreThan1Frame = 1;
@@ -1091,7 +1222,7 @@ size_t ZSTD_decompressMultiFrame(ZSTD_DCtx* dctx,
 
     RETURN_ERROR_IF(srcSize, srcSize_wrong, "input not entirely consumed");
 
-    return (size_t)((BYTE*)dst - (BYTE*)dststart);
+    return ZSTD_ptrDiff(dst, dststart);
 }
 
 size_t ZSTD_decompress_usingDict(ZSTD_DCtx* dctx,
@@ -1103,7 +1234,7 @@ size_t ZSTD_decompress_usingDict(ZSTD_DCtx* dctx,
 }
 
 
-static ZSTD_DDict const* ZSTD_getDDict(ZSTD_DCtx* dctx)
+static ZSTD_DDict const* __safec_nullable ZSTD_getDDict(ZSTD_DCtx* dctx)
 {
     switch (dctx->dictUses) {
     default:
@@ -1122,7 +1253,7 @@ static ZSTD_DDict const* ZSTD_getDDict(ZSTD_DCtx* dctx)
 
 size_t ZSTD_decompressDCtx(ZSTD_DCtx* dctx, void* dst, size_t dstCapacity, const void* src, size_t srcSize)
 {
-    return ZSTD_decompress_usingDDict(dctx, dst, dstCapacity, src, srcSize, ZSTD_getDDict(dctx));
+    return ZSTD_decompressMultiFrame(dctx, dst, dstCapacity, src, srcSize, NULL, 0, ZSTD_getDDict(dctx));
 }
 
 
@@ -1282,7 +1413,7 @@ size_t ZSTD_decompressContinue(ZSTD_DCtx* dctx, void* dst, size_t dstCapacity, c
                 dctx->expected -= rSize;
                 break;
             case bt_rle :
-                rSize = ZSTD_setRleBlock(dst, dstCapacity, *(const BYTE*)src, dctx->rleSize);
+                rSize = ZSTD_setRleBlock(dst, dstCapacity, ZSTD_readByteAt(src, 0), dctx->rleSize);
                 dctx->expected = 0;  /* Streaming not supported */
                 break;
             case bt_reserved :   /* should never happen */
@@ -1294,7 +1425,7 @@ size_t ZSTD_decompressContinue(ZSTD_DCtx* dctx, void* dst, size_t dstCapacity, c
             DEBUGLOG(5, "ZSTD_decompressContinue: decoded size from block : %u", (unsigned)rSize);
             dctx->decodedSize += rSize;
             if (dctx->validateChecksum) xxh64_update(&dctx->xxhState, dst, rSize);
-            dctx->previousDstEnd = (char*)dst + rSize;
+            dctx->previousDstEnd = ZSTD_ptrAdd_c(dst, rSize);
 
             /* Stay on the same stage until we are finished streaming the block. */
             if (dctx->expected > 0) {
@@ -1361,9 +1492,19 @@ size_t ZSTD_decompressContinue(ZSTD_DCtx* dctx, void* dst, size_t dstCapacity, c
 static size_t ZSTD_refDictContent(ZSTD_DCtx* dctx, const void* dict, size_t dictSize)
 {
     dctx->dictEnd = dctx->previousDstEnd;
+#ifdef __SAFE_C__
+    __unsafe {
+        ptrdiff_t const prevOffset =
+            (dctx->previousDstEnd && dctx->prefixStart)
+            ? (const char* __unsafe_indexable)dctx->previousDstEnd - (const char* __unsafe_indexable)dctx->prefixStart
+            : 0;
+        dctx->virtualStart = __unsafe_forge_single(const void*, (const char* __unsafe_indexable)dict - prevOffset);
+    }
+#else
     dctx->virtualStart = (const char*)dict - ((const char*)(dctx->previousDstEnd) - (const char*)(dctx->prefixStart));
+#endif
     dctx->prefixStart = dict;
-    dctx->previousDstEnd = (const char*)dict + dictSize;
+    dctx->previousDstEnd = ZSTD_ptrAdd_c(dict, dictSize);
 #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
     dctx->dictContentBeginForFuzzing = dctx->prefixStart;
     dctx->dictContentEndForFuzzing = dctx->previousDstEnd;
@@ -1378,8 +1519,14 @@ size_t
 ZSTD_loadDEntropy(ZSTD_entropyDTables_t* entropy,
                   const void* const dict, size_t const dictSize)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+    const BYTE* __unsafe_indexable dictPtr = (const BYTE* __unsafe_indexable)dict;
+    const BYTE* __unsafe_indexable const dictEnd = dictPtr + dictSize;
+#else
     const BYTE* dictPtr = (const BYTE*)dict;
     const BYTE* const dictEnd = dictPtr + dictSize;
+#endif
 
     RETURN_ERROR_IF(dictSize <= 8, dictionary_corrupted, "dict is too small");
     assert(MEM_readLE32(dict) == ZSTD_MAGIC_DICTIONARY);   /* dict must be valid */
@@ -1388,16 +1535,16 @@ ZSTD_loadDEntropy(ZSTD_entropyDTables_t* entropy,
     ZSTD_STATIC_ASSERT(offsetof(ZSTD_entropyDTables_t, OFTable) == offsetof(ZSTD_entropyDTables_t, LLTable) + sizeof(entropy->LLTable));
     ZSTD_STATIC_ASSERT(offsetof(ZSTD_entropyDTables_t, MLTable) == offsetof(ZSTD_entropyDTables_t, OFTable) + sizeof(entropy->OFTable));
     ZSTD_STATIC_ASSERT(sizeof(entropy->LLTable) + sizeof(entropy->OFTable) + sizeof(entropy->MLTable) >= HUF_DECOMPRESS_WORKSPACE_SIZE);
-    {   void* const workspace = &entropy->LLTable;   /* use fse tables as temporary workspace; implies fse tables are grouped together */
+    {   void* __single const workspace = &entropy->LLTable;   /* use fse tables as temporary workspace; implies fse tables are grouped together */
         size_t const workspaceSize = sizeof(entropy->LLTable) + sizeof(entropy->OFTable) + sizeof(entropy->MLTable);
 #ifdef HUF_FORCE_DECOMPRESS_X1
         /* in minimal huffman, we always use X1 variants */
         size_t const hSize = HUF_readDTableX1_wksp(entropy->hufTable,
-                                                dictPtr, dictEnd - dictPtr,
+                                                ZSTD_cvoid(dictPtr), (size_t)(dictEnd - dictPtr),
                                                 workspace, workspaceSize, /* flags */ 0);
 #else
         size_t const hSize = HUF_readDTableX2_wksp(entropy->hufTable,
-                                                dictPtr, (size_t)(dictEnd - dictPtr),
+                                                ZSTD_cvoid(dictPtr), (size_t)(dictEnd - dictPtr),
                                                 workspace, workspaceSize, /* flags */ 0);
 #endif
         RETURN_ERROR_IF(HUF_isError(hSize), dictionary_corrupted, "");
@@ -1406,7 +1553,7 @@ ZSTD_loadDEntropy(ZSTD_entropyDTables_t* entropy,
 
     {   short offcodeNCount[MaxOff+1];
         unsigned offcodeMaxValue = MaxOff, offcodeLog;
-        size_t const offcodeHeaderSize = FSE_readNCount(offcodeNCount, &offcodeMaxValue, &offcodeLog, dictPtr, (size_t)(dictEnd-dictPtr));
+        size_t const offcodeHeaderSize = FSE_readNCount(offcodeNCount, &offcodeMaxValue, &offcodeLog, ZSTD_cvoid(dictPtr), (size_t)(dictEnd-dictPtr));
         RETURN_ERROR_IF(FSE_isError(offcodeHeaderSize), dictionary_corrupted, "");
         RETURN_ERROR_IF(offcodeMaxValue > MaxOff, dictionary_corrupted, "");
         RETURN_ERROR_IF(offcodeLog > OffFSELog, dictionary_corrupted, "");
@@ -1421,7 +1568,7 @@ ZSTD_loadDEntropy(ZSTD_entropyDTables_t* entropy,
 
     {   short matchlengthNCount[MaxML+1];
         unsigned matchlengthMaxValue = MaxML, matchlengthLog;
-        size_t const matchlengthHeaderSize = FSE_readNCount(matchlengthNCount, &matchlengthMaxValue, &matchlengthLog, dictPtr, (size_t)(dictEnd-dictPtr));
+        size_t const matchlengthHeaderSize = FSE_readNCount(matchlengthNCount, &matchlengthMaxValue, &matchlengthLog, ZSTD_cvoid(dictPtr), (size_t)(dictEnd-dictPtr));
         RETURN_ERROR_IF(FSE_isError(matchlengthHeaderSize), dictionary_corrupted, "");
         RETURN_ERROR_IF(matchlengthMaxValue > MaxML, dictionary_corrupted, "");
         RETURN_ERROR_IF(matchlengthLog > MLFSELog, dictionary_corrupted, "");
@@ -1436,7 +1583,7 @@ ZSTD_loadDEntropy(ZSTD_entropyDTables_t* entropy,
 
     {   short litlengthNCount[MaxLL+1];
         unsigned litlengthMaxValue = MaxLL, litlengthLog;
-        size_t const litlengthHeaderSize = FSE_readNCount(litlengthNCount, &litlengthMaxValue, &litlengthLog, dictPtr, (size_t)(dictEnd-dictPtr));
+        size_t const litlengthHeaderSize = FSE_readNCount(litlengthNCount, &litlengthMaxValue, &litlengthLog, ZSTD_cvoid(dictPtr), (size_t)(dictEnd-dictPtr));
         RETURN_ERROR_IF(FSE_isError(litlengthHeaderSize), dictionary_corrupted, "");
         RETURN_ERROR_IF(litlengthMaxValue > MaxLL, dictionary_corrupted, "");
         RETURN_ERROR_IF(litlengthLog > LLFSELog, dictionary_corrupted, "");
@@ -1453,13 +1600,18 @@ ZSTD_loadDEntropy(ZSTD_entropyDTables_t* entropy,
     {   int i;
         size_t const dictContentSize = (size_t)(dictEnd - (dictPtr+12));
         for (i=0; i<3; i++) {
-            U32 const rep = MEM_readLE32(dictPtr); dictPtr += 4;
+            U32 const rep = MEM_readLE32(ZSTD_cvoid(dictPtr)); dictPtr += 4;
             RETURN_ERROR_IF(rep==0 || rep > dictContentSize,
                             dictionary_corrupted, "");
             entropy->rep[i] = rep;
     }   }
 
+#ifdef __SAFE_C__
+    return (size_t)(dictPtr - (const BYTE* __unsafe_indexable)dict);
+    }
+#else
     return (size_t)(dictPtr - (const BYTE*)dict);
+#endif
 }
 
 static size_t ZSTD_decompress_insertDictionary(ZSTD_DCtx* dctx, const void* dict, size_t dictSize)
@@ -1469,12 +1621,12 @@ static size_t ZSTD_decompress_insertDictionary(ZSTD_DCtx* dctx, const void* dict
         if (magic != ZSTD_MAGIC_DICTIONARY) {
             return ZSTD_refDictContent(dctx, dict, dictSize);   /* pure content mode */
     }   }
-    dctx->dictID = MEM_readLE32((const char*)dict + ZSTD_FRAMEIDSIZE);
+    dctx->dictID = MEM_readLE32(ZSTD_ptrAdd_c(dict, ZSTD_FRAMEIDSIZE));
 
     /* load entropy tables */
     {   size_t const eSize = ZSTD_loadDEntropy(&dctx->entropy, dict, dictSize);
         RETURN_ERROR_IF(ZSTD_isError(eSize), dictionary_corrupted, "");
-        dict = (const char*)dict + eSize;
+        dict = ZSTD_ptrAdd_c(dict, eSize);
         dictSize -= eSize;
     }
     dctx->litEntropy = dctx->fseEntropy = 1;
@@ -1521,14 +1673,14 @@ size_t ZSTD_decompressBegin_usingDict(ZSTD_DCtx* dctx, const void* dict, size_t 
 
 /* ======   ZSTD_DDict   ====== */
 
-size_t ZSTD_decompressBegin_usingDDict(ZSTD_DCtx* dctx, const ZSTD_DDict* ddict)
+static size_t ZSTD_decompressBegin_usingDDict_opt(ZSTD_DCtx* dctx, const ZSTD_DDict* __safec_nullable ddict)
 {
     DEBUGLOG(4, "ZSTD_decompressBegin_usingDDict");
     assert(dctx != NULL);
     if (ddict) {
-        const char* const dictStart = (const char*)ZSTD_DDict_dictContent(ddict);
+        const void* __single __safec_nullable const dictStart = ZSTD_DDict_dictContent(ddict);
         size_t const dictSize = ZSTD_DDict_dictSize(ddict);
-        const void* const dictEnd = dictStart + dictSize;
+        const void* __single __safec_nullable const dictEnd = dictStart ? ZSTD_ptrAdd_c(dictStart, dictSize) : NULL;
         dctx->ddictIsCold = (dctx->dictEnd != dictEnd);
         DEBUGLOG(4, "DDict is %s",
                     dctx->ddictIsCold ? "~cold~" : "hot!");
@@ -1540,6 +1692,11 @@ size_t ZSTD_decompressBegin_usingDDict(ZSTD_DCtx* dctx, const ZSTD_DDict* ddict)
     return 0;
 }
 
+size_t ZSTD_decompressBegin_usingDDict(ZSTD_DCtx* dctx, const ZSTD_DDict* ddict)
+{
+    return ZSTD_decompressBegin_usingDDict_opt(dctx, ddict);
+}
+
 /*! ZSTD_getDictID_fromDict() :
  *  Provides the dictID stored within dictionary.
  *  if @return == 0, the dictionary is not conformant with Zstandard specification.
@@ -1548,7 +1705,7 @@ unsigned ZSTD_getDictID_fromDict(const void* dict, size_t dictSize)
 {
     if (dictSize < 8) return 0;
     if (MEM_readLE32(dict) != ZSTD_MAGIC_DICTIONARY) return 0;
-    return MEM_readLE32((const char*)dict + ZSTD_FRAMEIDSIZE);
+    return MEM_readLE32(ZSTD_ptrAdd_c(dict, ZSTD_FRAMEIDSIZE));
 }
 
 /*! ZSTD_getDictID_fromFrame() :
@@ -1669,12 +1826,35 @@ size_t ZSTD_initDStream_usingDict(ZSTD_DStream* zds, const void* dict, size_t di
     return ZSTD_startingInputLength(zds->format);
 }
 
+static size_t ZSTD_DCtx_refDDict_internal(ZSTD_DCtx* dctx, const ZSTD_DDict* __safec_nullable ddict)
+{
+    RETURN_ERROR_IF(dctx->streamStage != zdss_init, stage_wrong, "");
+    ZSTD_clearDict(dctx);
+    if (ddict) {
+        dctx->ddict = ddict;
+        dctx->dictUses = ZSTD_use_indefinitely;
+        if (dctx->refMultipleDDicts == ZSTD_rmd_refMultipleDDicts) {
+            ZSTD_DDictHashSet* __safec_nullable set = dctx->ddictSet;
+            if (set == NULL) {
+                set = ZSTD_createDDictHashSet(dctx->customMem);
+                if (!set) {
+                    RETURN_ERROR(memory_allocation, "Failed to allocate memory for hash set!");
+                }
+                dctx->ddictSet = set;
+            }
+            assert(!dctx->staticSize);  /* Impossible: ddictSet cannot have been allocated if static dctx */
+            FORWARD_IF_ERROR(ZSTD_DDictHashSet_addDDict(set, ddict, dctx->customMem), "");
+        }
+    }
+    return 0;
+}
+
 /* note : this variant can't fail */
 size_t ZSTD_initDStream(ZSTD_DStream* zds)
 {
     DEBUGLOG(4, "ZSTD_initDStream");
     FORWARD_IF_ERROR(ZSTD_DCtx_reset(zds, ZSTD_reset_session_only), "");
-    FORWARD_IF_ERROR(ZSTD_DCtx_refDDict(zds, NULL), "");
+    FORWARD_IF_ERROR(ZSTD_DCtx_refDDict_internal(zds, NULL), "");
     return ZSTD_startingInputLength(zds->format);
 }
 
@@ -1702,23 +1882,7 @@ size_t ZSTD_resetDStream(ZSTD_DStream* dctx)
 
 size_t ZSTD_DCtx_refDDict(ZSTD_DCtx* dctx, const ZSTD_DDict* ddict)
 {
-    RETURN_ERROR_IF(dctx->streamStage != zdss_init, stage_wrong, "");
-    ZSTD_clearDict(dctx);
-    if (ddict) {
-        dctx->ddict = ddict;
-        dctx->dictUses = ZSTD_use_indefinitely;
-        if (dctx->refMultipleDDicts == ZSTD_rmd_refMultipleDDicts) {
-            if (dctx->ddictSet == NULL) {
-                dctx->ddictSet = ZSTD_createDDictHashSet(dctx->customMem);
-                if (!dctx->ddictSet) {
-                    RETURN_ERROR(memory_allocation, "Failed to allocate memory for hash set!");
-                }
-            }
-            assert(!dctx->staticSize);  /* Impossible: ddictSet cannot have been allocated if static dctx */
-            FORWARD_IF_ERROR(ZSTD_DDictHashSet_addDDict(dctx->ddictSet, ddict, dctx->customMem), "");
-        }
-    }
-    return 0;
+    return ZSTD_DCtx_refDDict_internal(dctx, ddict);
 }
 
 /* ZSTD_DCtx_setMaxWindowSize() :
@@ -1978,13 +2142,16 @@ static size_t ZSTD_checkOutBuffer(ZSTD_DStream const* zds, ZSTD_outBuffer const*
  * NOTE: You must break after calling this function since the streamStage is modified.
  */
 static size_t ZSTD_decompressContinueStream(
-            ZSTD_DStream* zds, char** op, char* oend,
+            ZSTD_DStream* zds, void** op, const void* oend,
             void const* src, size_t srcSize) {
     int const isSkipFrame = ZSTD_isSkipFrame(zds);
     if (zds->outBufferMode == ZSTD_bm_buffered) {
         size_t const dstSize = isSkipFrame ? 0 : zds->outBuffSize - zds->outStart;
-        size_t const decodedSize = ZSTD_decompressContinue(zds,
-                zds->outBuff + zds->outStart, dstSize, src, srcSize);
+        size_t decodedSize;
+        if (!zds->outBuff)
+            RETURN_ERROR(memory_allocation, "outBuff NULL");
+        decodedSize = ZSTD_decompressContinue(zds,
+                ZSTD_ptrAdd(zds->outBuff, zds->outStart), dstSize, src, srcSize);
         FORWARD_IF_ERROR(decodedSize, "");
         if (!decodedSize && !isSkipFrame) {
             zds->streamStage = zdss_read;
@@ -1994,10 +2161,10 @@ static size_t ZSTD_decompressContinueStream(
         }
     } else {
         /* Write directly into the output buffer */
-        size_t const dstSize = isSkipFrame ? 0 : (size_t)(oend - *op);
+        size_t const dstSize = isSkipFrame ? 0 : ZSTD_ptrDiff(oend, *op);
         size_t const decodedSize = ZSTD_decompressContinue(zds, *op, dstSize, src, srcSize);
         FORWARD_IF_ERROR(decodedSize, "");
-        *op += decodedSize;
+        *op = ZSTD_ptrAdd(*op, decodedSize);
         /* Flushing is not needed. */
         zds->streamStage = zdss_read;
         assert(*op <= oend);
@@ -2008,14 +2175,14 @@ static size_t ZSTD_decompressContinueStream(
 
 size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inBuffer* input)
 {
-    const char* const src = (const char*)input->src;
-    const char* const istart = input->pos != 0 ? src + input->pos : src;
-    const char* const iend = input->size != 0 ? src + input->size : src;
-    const char* ip = istart;
-    char* const dst = (char*)output->dst;
-    char* const ostart = output->pos != 0 ? dst + output->pos : dst;
-    char* const oend = output->size != 0 ? dst + output->size : dst;
-    char* op = ostart;
+    const void* __single const src = input->src;
+    const void* __single const istart = input->pos != 0 ? ZSTD_ptrAdd_c(src, input->pos) : src;
+    const void* __single const iend = input->size != 0 ? ZSTD_ptrAdd_c(src, input->size) : src;
+    const void* __single ip = istart;
+    void* __single const dst = output->dst;
+    void* __single const ostart = output->pos != 0 ? ZSTD_ptrAdd(dst, output->pos) : dst;
+    void* __single const oend = output->size != 0 ? ZSTD_ptrAdd(dst, output->size) : dst;
+    void* __single op = ostart;
     U32 someMoreWork = 1;
 
     DEBUGLOG(5, "ZSTD_decompressStream");
@@ -2045,7 +2212,7 @@ size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inB
             ZSTD_FALLTHROUGH;
 
         case zdss_loadHeader :
-            DEBUGLOG(5, "stage zdss_loadHeader (srcSize : %u)", (U32)(iend - ip));
+            DEBUGLOG(5, "stage zdss_loadHeader (srcSize : %u)", (U32)ZSTD_ptrDiff(iend, ip));
             {   size_t const hSize = ZSTD_getFrameHeader_advanced(&zds->fParams, zds->headerBuffer, zds->lhSize, zds->format);
                 if (zds->refMultipleDDicts && zds->ddictSet) {
                     ZSTD_DCtx_selectFrameDDict(zds);
@@ -2055,7 +2222,7 @@ size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inB
                 }
                 if (hSize != 0) {   /* need more input */
                     size_t const toLoad = hSize - zds->lhSize;   /* if hSize!=0, hSize > zds->lhSize */
-                    size_t const remainingInput = (size_t)(iend-ip);
+                    size_t const remainingInput = ZSTD_ptrDiff(iend, ip);
                     assert(iend >= ip);
                     if (toLoad > remainingInput) {   /* not enough input to load full header */
                         if (remainingInput > 0) {
@@ -2071,23 +2238,23 @@ size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inB
                         return (MAX((size_t)ZSTD_FRAMEHEADERSIZE_MIN(zds->format), hSize) - zds->lhSize) + ZSTD_blockHeaderSize;   /* remaining header bytes + next block header */
                     }
                     assert(ip != NULL);
-                    ZSTD_memcpy(zds->headerBuffer + zds->lhSize, ip, toLoad); zds->lhSize = hSize; ip += toLoad;
+                    ZSTD_memcpy(zds->headerBuffer + zds->lhSize, ip, toLoad); zds->lhSize = hSize; ip = ZSTD_ptrAdd_c(ip, toLoad);
                     break;
             }   }
 
             /* check for single-pass mode opportunity */
             if (zds->fParams.frameContentSize != ZSTD_CONTENTSIZE_UNKNOWN
                 && zds->fParams.frameType != ZSTD_skippableFrame
-                && (U64)(size_t)(oend-op) >= zds->fParams.frameContentSize) {
-                size_t const cSize = ZSTD_findFrameCompressedSize_advanced(istart, (size_t)(iend-istart), zds->format);
-                if (cSize <= (size_t)(iend-istart)) {
+                && (U64)ZSTD_ptrDiff(oend, op) >= zds->fParams.frameContentSize) {
+                size_t const cSize = ZSTD_findFrameCompressedSize_advanced(istart, ZSTD_ptrDiff(iend, istart), zds->format);
+                if (cSize <= ZSTD_ptrDiff(iend, istart)) {
                     /* shortcut : using single-pass mode */
-                    size_t const decompressedSize = ZSTD_decompress_usingDDict(zds, op, (size_t)(oend-op), istart, cSize, ZSTD_getDDict(zds));
+                    size_t const decompressedSize = ZSTD_decompressMultiFrame(zds, op, ZSTD_ptrDiff(oend, op), istart, cSize, NULL, 0, ZSTD_getDDict(zds));
                     if (ZSTD_isError(decompressedSize)) return decompressedSize;
                     DEBUGLOG(4, "shortcut to single-pass ZSTD_decompress_usingDDict()");
                     assert(istart != NULL);
-                    ip = istart + cSize;
-                    op = op ? op + decompressedSize : op; /* can occur if frameContentSize = 0 (empty frame) */
+                    ip = ZSTD_ptrAdd_c(istart, cSize);
+                    op = op ? ZSTD_ptrAdd(op, decompressedSize) : op; /* can occur if frameContentSize = 0 (empty frame) */
                     zds->expected = 0;
                     zds->streamStage = zdss_init;
                     someMoreWork = 0;
@@ -2098,13 +2265,13 @@ size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inB
             if (zds->outBufferMode == ZSTD_bm_stable
                 && zds->fParams.frameType != ZSTD_skippableFrame
                 && zds->fParams.frameContentSize != ZSTD_CONTENTSIZE_UNKNOWN
-                && (U64)(size_t)(oend-op) < zds->fParams.frameContentSize) {
+                && (U64)ZSTD_ptrDiff(oend, op) < zds->fParams.frameContentSize) {
                 RETURN_ERROR(dstSize_tooSmall, "ZSTD_obm_stable passed but ZSTD_outBuffer is too small");
             }
 
             /* Consume header (see ZSTDds_decodeFrameHeader) */
             DEBUGLOG(4, "Consume header");
-            FORWARD_IF_ERROR(ZSTD_decompressBegin_usingDDict(zds, ZSTD_getDDict(zds)), "");
+            FORWARD_IF_ERROR(ZSTD_decompressBegin_usingDDict_opt(zds, ZSTD_getDDict(zds)), "");
 
             if (zds->format == ZSTD_f_zstd1
                 && (MEM_readLE32(zds->headerBuffer) & ZSTD_MAGIC_SKIPPABLE_MASK) == ZSTD_MAGIC_SKIPPABLE_START) {  /* skippable frame */
@@ -2150,14 +2317,20 @@ size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inB
                                 bufferSize > zds->staticSize - sizeof(ZSTD_DCtx),
                                 memory_allocation, "");
                         } else {
+                            void* __single __safec_nullable newInBuff;
                             ZSTD_customFree(zds->inBuff, zds->customMem);
                             zds->inBuffSize = 0;
                             zds->outBuffSize = 0;
-                            zds->inBuff = (char*)ZSTD_customMalloc(bufferSize, zds->customMem);
-                            RETURN_ERROR_IF(zds->inBuff == NULL, memory_allocation, "");
+                            newInBuff = ZSTD_customMalloc(bufferSize, zds->customMem);
+                            RETURN_ERROR_IF(newInBuff == NULL, memory_allocation, "");
+                            __unsafe { zds->inBuff = __unsafe_forge_single(char*, newInBuff); }
                         }
                         zds->inBuffSize = neededInBuffSize;
-                        zds->outBuff = zds->inBuff + zds->inBuffSize;
+                        {
+                            char* __safec_nullable inB = zds->inBuff;
+                            RETURN_ERROR_IF(inB == NULL, memory_allocation, "");
+                            zds->outBuff = ZSTD_charPtrAdd(inB, zds->inBuffSize);
+                        }
                         zds->outBuffSize = neededOutBuffSize;
             }   }   }
             zds->streamStage = zdss_read;
@@ -2165,17 +2338,17 @@ size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inB
 
         case zdss_read:
             DEBUGLOG(5, "stage zdss_read");
-            {   size_t const neededInSize = ZSTD_nextSrcSizeToDecompressWithInputSize(zds, (size_t)(iend - ip));
+            {   size_t const neededInSize = ZSTD_nextSrcSizeToDecompressWithInputSize(zds, ZSTD_ptrDiff(iend, ip));
                 DEBUGLOG(5, "neededInSize = %u", (U32)neededInSize);
                 if (neededInSize==0) {  /* end of frame */
                     zds->streamStage = zdss_init;
                     someMoreWork = 0;
                     break;
                 }
-                if ((size_t)(iend-ip) >= neededInSize) {  /* decode directly from src */
+                if (ZSTD_ptrDiff(iend, ip) >= neededInSize) {  /* decode directly from src */
                     FORWARD_IF_ERROR(ZSTD_decompressContinueStream(zds, &op, oend, ip, neededInSize), "");
                     assert(ip != NULL);
-                    ip += neededInSize;
+                    ip = ZSTD_ptrAdd_c(ip, neededInSize);
                     /* Function modifies the stage so we must break */
                     break;
             }   }
@@ -2189,34 +2362,43 @@ size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inB
                 int const isSkipFrame = ZSTD_isSkipFrame(zds);
                 size_t loadedSize;
                 /* At this point we shouldn't be decompressing a block that we can stream. */
-                assert(neededInSize == ZSTD_nextSrcSizeToDecompressWithInputSize(zds, (size_t)(iend - ip)));
+                assert(neededInSize == ZSTD_nextSrcSizeToDecompressWithInputSize(zds, ZSTD_ptrDiff(iend, ip)));
                 if (isSkipFrame) {
-                    loadedSize = MIN(toLoad, (size_t)(iend-ip));
+                    loadedSize = MIN(toLoad, ZSTD_ptrDiff(iend, ip));
                 } else {
+                    char* __safec_nullable inB = zds->inBuff;
                     RETURN_ERROR_IF(toLoad > zds->inBuffSize - zds->inPos,
                                     corruption_detected,
                                     "should never happen");
-                    loadedSize = ZSTD_limitCopy(zds->inBuff + zds->inPos, toLoad, ip, (size_t)(iend-ip));
+                    RETURN_ERROR_IF(inB == NULL, memory_allocation, "");
+                    loadedSize = ZSTD_limitCopy(ZSTD_ptrAdd(inB, zds->inPos), toLoad, ip, ZSTD_ptrDiff(iend, ip));
                 }
                 if (loadedSize != 0) {
                     /* ip may be NULL */
-                    ip += loadedSize;
+                    ip = ZSTD_ptrAdd_c(ip, loadedSize);
                     zds->inPos += loadedSize;
                 }
                 if (loadedSize < toLoad) { someMoreWork = 0; break; }   /* not enough input, wait for more */
 
                 /* decode loaded input */
                 zds->inPos = 0;   /* input is consumed */
-                FORWARD_IF_ERROR(ZSTD_decompressContinueStream(zds, &op, oend, zds->inBuff, neededInSize), "");
+                {
+                    char* __safec_nullable inB = zds->inBuff;
+                    RETURN_ERROR_IF(inB == NULL, memory_allocation, "");
+                    FORWARD_IF_ERROR(ZSTD_decompressContinueStream(zds, &op, oend, inB, neededInSize), "");
+                }
                 /* Function modifies the stage so we must break */
                 break;
             }
         case zdss_flush:
             {
                 size_t const toFlushSize = zds->outEnd - zds->outStart;
-                size_t const flushedSize = ZSTD_limitCopy(op, (size_t)(oend-op), zds->outBuff + zds->outStart, toFlushSize);
+                char* __safec_nullable outB = zds->outBuff;
+                size_t flushedSize;
+                RETURN_ERROR_IF(outB == NULL, memory_allocation, "");
+                flushedSize = ZSTD_limitCopy(op, ZSTD_ptrDiff(oend, op), ZSTD_ptrAdd_c(outB, zds->outStart), toFlushSize);
 
-                op = op ? op + flushedSize : op;
+                op = op ? ZSTD_ptrAdd(op, flushedSize) : op;
 
                 zds->outStart += flushedSize;
                 if (flushedSize == toFlushSize) {  /* flush completed */
@@ -2240,8 +2422,8 @@ size_t ZSTD_decompressStream(ZSTD_DStream* zds, ZSTD_outBuffer* output, ZSTD_inB
     }   }
 
     /* result */
-    input->pos = (size_t)(ip - (const char*)(input->src));
-    output->pos = (size_t)(op - (char*)(output->dst));
+    input->pos = ZSTD_ptrDiff(ip, input->src);
+    output->pos = ZSTD_ptrDiff(op, output->dst);
 
     /* Update the expected output buffer for ZSTD_obm_stable. */
     zds->expectedOutBuffer = *output;

@@ -31,7 +31,17 @@ static ssize_t boot_params_data_read(struct file *fp, struct kobject *kobj,
 				     const struct bin_attribute *bin_attr,
 				     char *buf, loff_t off, size_t count)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(char *, buf, count),
+		       __unsafe_forge_bidi_indexable(const void *,
+						     (const u8 *)&boot_params + off,
+						     count),
+		       count);
+	}
+#else
 	memcpy(buf, (void *)&boot_params + off, count);
+#endif
 	return count;
 }
 
@@ -61,16 +71,52 @@ static const struct attribute_group boot_params_attr_group = {
 
 static int kobj_to_setup_data_nr(struct kobject *kobj, int *nr)
 {
-	const char *name;
+	const char *__safec_null_terminated __safec_nullable name = kobject_name(kobj);
 
-	name = kobject_name(kobj);
+	if (!name)
+		return -EINVAL;
+
 	return kstrtoint(name, 10, nr);
+}
+
+static inline struct setup_data *__safec_nullable
+setup_data_remap(u64 paddr, size_t size)
+{
+#ifdef __SAFE_C__
+	void *__single __safec_nullable raw = memremap(paddr, size, MEMREMAP_WB);
+
+	if (!raw)
+		return NULL;
+	__unsafe {
+		return __unsafe_forge_single(struct setup_data *, raw);
+	}
+#else
+	return memremap(paddr, size, MEMREMAP_WB);
+#endif
+}
+
+static inline void read_setup_indirect(const struct setup_data *data,
+					 struct setup_indirect *ind)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		const u8 *__unsafe_indexable raw = (const u8 *)data;
+
+		memcpy(ind,
+		       __unsafe_forge_bidi_indexable(const void *,
+						     raw + offsetof(struct setup_data, data),
+						     sizeof(*ind)),
+		       sizeof(*ind));
+	}
+#else
+	memcpy(ind, data->data, sizeof(*ind));
+#endif
 }
 
 static int get_setup_data_paddr(int nr, u64 *paddr)
 {
 	int i = 0;
-	struct setup_data *data;
+	struct setup_data *__safec_nullable data;
 	u64 pa_data = boot_params.hdr.setup_data;
 
 	while (pa_data) {
@@ -78,7 +124,7 @@ static int get_setup_data_paddr(int nr, u64 *paddr)
 			*paddr = pa_data;
 			return 0;
 		}
-		data = memremap(pa_data, sizeof(*data), MEMREMAP_WB);
+		data = setup_data_remap(pa_data, sizeof(*data));
 		if (!data)
 			return -ENOMEM;
 
@@ -92,29 +138,29 @@ static int get_setup_data_paddr(int nr, u64 *paddr)
 static int __init get_setup_data_size(int nr, size_t *size)
 {
 	u64 pa_data = boot_params.hdr.setup_data, pa_next;
-	struct setup_indirect *indirect;
-	struct setup_data *data;
+	struct setup_data *__safec_nullable data;
 	int i = 0;
 	u32 len;
 
 	while (pa_data) {
-		data = memremap(pa_data, sizeof(*data), MEMREMAP_WB);
+		data = setup_data_remap(pa_data, sizeof(*data));
 		if (!data)
 			return -ENOMEM;
 		pa_next = data->next;
 
 		if (nr == i) {
 			if (data->type == SETUP_INDIRECT) {
+				struct setup_indirect indirect;
+
 				len = sizeof(*data) + data->len;
 				memunmap(data);
-				data = memremap(pa_data, len, MEMREMAP_WB);
+				data = setup_data_remap(pa_data, len);
 				if (!data)
 					return -ENOMEM;
 
-				indirect = (struct setup_indirect *)data->data;
-
-				if (indirect->type != SETUP_INDIRECT)
-					*size = indirect->len;
+				read_setup_indirect(data, &indirect);
+				if (indirect.type != SETUP_INDIRECT)
+					*size = indirect.len;
 				else
 					*size = data->len;
 			} else {
@@ -135,8 +181,7 @@ static int __init get_setup_data_size(int nr, size_t *size)
 static ssize_t type_show(struct kobject *kobj,
 			 struct kobj_attribute *attr, char *buf)
 {
-	struct setup_indirect *indirect;
-	struct setup_data *data;
+	struct setup_data *__safec_nullable data;
 	int nr, ret;
 	u64 paddr;
 	u32 len;
@@ -148,20 +193,21 @@ static ssize_t type_show(struct kobject *kobj,
 	ret = get_setup_data_paddr(nr, &paddr);
 	if (ret)
 		return ret;
-	data = memremap(paddr, sizeof(*data), MEMREMAP_WB);
+	data = setup_data_remap(paddr, sizeof(*data));
 	if (!data)
 		return -ENOMEM;
 
 	if (data->type == SETUP_INDIRECT) {
+		struct setup_indirect indirect;
+
 		len = sizeof(*data) + data->len;
 		memunmap(data);
-		data = memremap(paddr, len, MEMREMAP_WB);
+		data = setup_data_remap(paddr, len);
 		if (!data)
 			return -ENOMEM;
 
-		indirect = (struct setup_indirect *)data->data;
-
-		ret = sprintf(buf, "0x%x\n", indirect->type);
+		read_setup_indirect(data, &indirect);
+		ret = sprintf(buf, "0x%x\n", indirect.type);
 	} else {
 		ret = sprintf(buf, "0x%x\n", data->type);
 	}
@@ -176,11 +222,10 @@ static ssize_t setup_data_data_read(struct file *fp,
 				    char *buf,
 				    loff_t off, size_t count)
 {
-	struct setup_indirect *indirect;
-	struct setup_data *data;
+	struct setup_data *__safec_nullable data;
+	void *__bidi_indexable __safec_nullable p;
 	int nr, ret = 0;
 	u64 paddr, len;
-	void *p;
 
 	ret = kobj_to_setup_data_nr(kobj, &nr);
 	if (ret)
@@ -189,28 +234,24 @@ static ssize_t setup_data_data_read(struct file *fp,
 	ret = get_setup_data_paddr(nr, &paddr);
 	if (ret)
 		return ret;
-	data = memremap(paddr, sizeof(*data), MEMREMAP_WB);
+	data = setup_data_remap(paddr, sizeof(*data));
 	if (!data)
 		return -ENOMEM;
 
 	if (data->type == SETUP_INDIRECT) {
+		struct setup_indirect indirect;
+
 		len = sizeof(*data) + data->len;
 		memunmap(data);
-		data = memremap(paddr, len, MEMREMAP_WB);
+		data = setup_data_remap(paddr, len);
 		if (!data)
 			return -ENOMEM;
 
-		indirect = (struct setup_indirect *)data->data;
-
-		if (indirect->type != SETUP_INDIRECT) {
-			paddr = indirect->addr;
-			len = indirect->len;
+		read_setup_indirect(data, &indirect);
+		if (indirect.type != SETUP_INDIRECT) {
+			paddr = indirect.addr;
+			len = indirect.len;
 		} else {
-			/*
-			 * Even though this is technically undefined, return
-			 * the data as though it is a normal setup_data struct.
-			 * This will at least allow it to be inspected.
-			 */
 			paddr += sizeof(*data);
 			len = data->len;
 		}
@@ -231,12 +272,29 @@ static ssize_t setup_data_data_read(struct file *fp,
 		goto out;
 
 	ret = count;
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__single mapped = memremap(paddr, len, MEMREMAP_WB);
+
+		p = mapped ? __unsafe_forge_bidi_indexable(void *, mapped, len) : NULL;
+	}
+#else
 	p = memremap(paddr, len, MEMREMAP_WB);
+#endif
 	if (!p) {
 		ret = -ENOMEM;
 		goto out;
 	}
+#ifdef __SAFE_C__
+	{
+		void *__bidi_indexable dst;
+
+		__unsafe { dst = __unsafe_forge_bidi_indexable(void *, buf, count); }
+		memcpy(dst, p + off, count);
+	}
+#else
 	memcpy(buf, p + off, count);
+#endif
 	memunmap(p);
 out:
 	memunmap(data);
@@ -273,11 +331,18 @@ static int __init create_setup_data_node(struct kobject *parent,
 {
 	int ret = 0;
 	size_t size;
-	struct kobject *kobj;
+	struct kobject *__safec_nullable kobj;
 	char name[16]; /* should be enough for setup_data nodes numbers */
 	snprintf(name, 16, "%d", nr);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		kobj = kobject_create_and_add(__unsafe_null_terminated_from_indexable(name),
+					      parent);
+	}
+#else
 	kobj = kobject_create_and_add(name, parent);
+#endif
 	if (!kobj)
 		return -ENOMEM;
 
@@ -306,12 +371,12 @@ static void __init cleanup_setup_data_node(struct kobject *kobj)
 static int __init get_setup_data_total_num(u64 pa_data, int *nr)
 {
 	int ret = 0;
-	struct setup_data *data;
+	struct setup_data *__safec_nullable data;
 
 	*nr = 0;
 	while (pa_data) {
 		*nr += 1;
-		data = memremap(pa_data, sizeof(*data), MEMREMAP_WB);
+		data = setup_data_remap(pa_data, sizeof(*data));
 		if (!data) {
 			ret = -ENOMEM;
 			goto out;

@@ -26,9 +26,21 @@
 
 #undef CYTP_DEBUG_VERBOSE  /* define this and DEBUG for more verbose dump */
 
+#ifdef __SAFE_C__
+static inline struct cytp_data *__single cytp_priv(struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->private; }
+}
+#else
+static inline struct cytp_data *cytp_priv(struct psmouse *psmouse)
+{
+	return psmouse->private;
+}
+#endif
+
 static void cypress_set_packet_size(struct psmouse *psmouse, unsigned int n)
 {
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 	cytp->pkt_size = n;
 }
 
@@ -91,11 +103,18 @@ static int cypress_ps2_ext_cmd(struct psmouse *psmouse, u8 prefix, u8 nibble)
 	return rc;
 }
 
-static bool cypress_verify_cmd_state(struct psmouse *psmouse, u8 cmd, u8* param)
+static bool cypress_verify_cmd_state(struct psmouse *psmouse, u8 cmd, u8 *param_in)
 {
 	bool rate_match = false;
 	bool resolution_match = false;
 	int i;
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable param;
+
+	__unsafe { param = __unsafe_forge_bidi_indexable(u8 *, param_in, 3); }
+#else
+	u8 *param = param_in;
+#endif
 
 	/* callers will do further checking. */
 	if (cmd == CYTP_CMD_READ_CYPRESS_ID ||
@@ -177,7 +196,7 @@ int cypress_detect(struct psmouse *psmouse, bool set_properties)
 
 static int cypress_read_fw_version(struct psmouse *psmouse)
 {
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 	u8 param[3];
 
 	if (cypress_send_ext_cmd(psmouse, CYTP_CMD_READ_CYPRESS_ID, param))
@@ -206,7 +225,7 @@ static int cypress_read_fw_version(struct psmouse *psmouse)
 
 static int cypress_read_tp_metrics(struct psmouse *psmouse)
 {
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 	u8 param[8];
 
 	/* set default values for tp metrics. */
@@ -294,7 +313,7 @@ static int cypress_query_hardware(struct psmouse *psmouse)
 
 static int cypress_set_absolute_mode(struct psmouse *psmouse)
 {
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 	u8 param[3];
 	int error;
 
@@ -316,7 +335,7 @@ static int cypress_set_absolute_mode(struct psmouse *psmouse)
  */
 static void cypress_reset(struct psmouse *psmouse)
 {
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 
 	cytp->mode = 0;
 
@@ -476,7 +495,7 @@ static void cypress_process_packet(struct psmouse *psmouse, bool zero_pkt)
 {
 	int i;
 	struct input_dev *input = psmouse->dev;
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 	struct cytp_report_data report_data;
 	struct cytp_contact *contact;
 	struct input_mt_pos pos[CYTP_MAX_MT_SLOTS];
@@ -522,7 +541,7 @@ static psmouse_ret_t cypress_validate_byte(struct psmouse *psmouse)
 	int contact_cnt;
 	int index = psmouse->pktcnt - 1;
 	u8 *packet = psmouse->packet;
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 
 	if (index < 0 || index > cytp->pkt_size)
 		return PSMOUSE_BAD_DATA;
@@ -561,7 +580,7 @@ static psmouse_ret_t cypress_validate_byte(struct psmouse *psmouse)
 
 static psmouse_ret_t cypress_protocol_handler(struct psmouse *psmouse)
 {
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 
 	if (psmouse->pktcnt >= cytp->pkt_size) {
 		cypress_process_packet(psmouse, 0);
@@ -573,7 +592,7 @@ static psmouse_ret_t cypress_protocol_handler(struct psmouse *psmouse)
 
 static void cypress_set_rate(struct psmouse *psmouse, unsigned int rate)
 {
-	struct cytp_data *cytp = psmouse->private;
+	struct cytp_data *cytp = cytp_priv(psmouse);
 	u8 rate_param;
 
 	if (rate >= 80) {
@@ -592,7 +611,7 @@ static void cypress_disconnect(struct psmouse *psmouse)
 {
 	cypress_reset(psmouse);
 	kfree(psmouse->private);
-	psmouse->private = NULL;
+	__unsafe { psmouse->private = NULL; }
 }
 
 static int cypress_reconnect(struct psmouse *psmouse)
@@ -668,7 +687,7 @@ err_exit:
 	 */
 	cypress_reset(psmouse);
 
-	psmouse->private = NULL;
+	__unsafe { psmouse->private = NULL; }
 	kfree(cytp);
 
 	return error;

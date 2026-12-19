@@ -68,9 +68,18 @@ u64 perf_reg_value(struct pt_regs *regs, int idx)
 
 		if (perf_regs->abi & PERF_SAMPLE_REGS_ABI_SIMD) {
 			if (idx <= PERF_REG_X86_R31) {
+#ifdef __SAFE_C__
+				u64 *__unsafe_indexable r;
+
+				__unsafe { r = perf_regs->egpr_regs; }
+				if (!r)
+					return 0;
+				__unsafe { return r[idx - PERF_REG_X86_R16]; }
+#else
 				if (!perf_regs->egpr_regs)
 					return 0;
 				return perf_regs->egpr_regs[idx - PERF_REG_X86_R16];
+#endif
 			}
 			if (idx == PERF_REG_X86_SSP) {
 				if (!perf_regs->ssp)
@@ -79,9 +88,18 @@ u64 perf_reg_value(struct pt_regs *regs, int idx)
 			}
 		} else {
 			if (idx >= PERF_REG_X86_XMM0 && idx < PERF_REG_X86_XMM_MAX) {
+#ifdef __SAFE_C__
+				u64 *__unsafe_indexable r;
+
+				__unsafe { r = perf_regs->xmm_regs; }
+				if (!r)
+					return 0;
+				__unsafe { return r[idx - PERF_REG_X86_XMM0]; }
+#else
 				if (!perf_regs->xmm_regs)
 					return 0;
 				return perf_regs->xmm_regs[idx - PERF_REG_X86_XMM0];
+#endif
 			}
 		}
 	}
@@ -108,9 +126,20 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 		if (WARN_ON_ONCE(idx >= PERF_X86_SIMD_PRED_REGS_MAX ||
 				 qwords_idx >= PERF_X86_OPMASK_QWORDS))
 			return 0;
+#ifdef __SAFE_C__
+		{
+			u64 *__unsafe_indexable r;
+
+			__unsafe { r = perf_regs->opmask_regs; }
+			if (!r)
+				return 0;
+			__unsafe { return r[idx]; }
+		}
+#else
 		if (!perf_regs->opmask_regs)
 			return 0;
 		return perf_regs->opmask_regs[idx];
+#endif
 	}
 
 	if (WARN_ON_ONCE(idx >= PERF_X86_SIMD_VEC_REGS_MAX ||
@@ -118,27 +147,72 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 		return 0;
 
 	if (idx >= PERF_X86_H16ZMM_BASE) {
+#ifdef __SAFE_C__
+		u64 *__unsafe_indexable r;
+
+		__unsafe { r = perf_regs->h16zmm_regs; }
+		if (!r)
+			return 0;
+		__unsafe {
+			return r[(idx - PERF_X86_H16ZMM_BASE) *
+				 PERF_X86_ZMM_QWORDS + qwords_idx];
+		}
+#else
 		if (!perf_regs->h16zmm_regs)
 			return 0;
 		return perf_regs->h16zmm_regs[(idx - PERF_X86_H16ZMM_BASE) *
 					PERF_X86_ZMM_QWORDS + qwords_idx];
+#endif
 	}
 
 	if (qwords_idx < PERF_X86_XMM_QWORDS) {
+#ifdef __SAFE_C__
+		u64 *__unsafe_indexable r;
+
+		__unsafe { r = perf_regs->xmm_regs; }
+		if (!r)
+			return 0;
+		__unsafe { return r[idx * PERF_X86_XMM_QWORDS + qwords_idx]; }
+#else
 		if (!perf_regs->xmm_regs)
 			return 0;
 		return perf_regs->xmm_regs[idx * PERF_X86_XMM_QWORDS +
 					   qwords_idx];
+#endif
 	} else if (qwords_idx < PERF_X86_YMM_QWORDS) {
+#ifdef __SAFE_C__
+		u64 *__unsafe_indexable r;
+
+		__unsafe { r = perf_regs->ymmh_regs; }
+		if (!r)
+			return 0;
+		__unsafe {
+			return r[idx * PERF_X86_YMMH_QWORDS +
+				 qwords_idx - PERF_X86_XMM_QWORDS];
+		}
+#else
 		if (!perf_regs->ymmh_regs)
 			return 0;
 		return perf_regs->ymmh_regs[idx * PERF_X86_YMMH_QWORDS +
 					    qwords_idx - PERF_X86_XMM_QWORDS];
+#endif
 	} else if (qwords_idx < PERF_X86_ZMM_QWORDS) {
+#ifdef __SAFE_C__
+		u64 *__unsafe_indexable r;
+
+		__unsafe { r = perf_regs->zmmh_regs; }
+		if (!r)
+			return 0;
+		__unsafe {
+			return r[idx * PERF_X86_ZMMH_QWORDS +
+				 qwords_idx - PERF_X86_YMM_QWORDS];
+		}
+#else
 		if (!perf_regs->zmmh_regs)
 			return 0;
 		return perf_regs->zmmh_regs[idx * PERF_X86_ZMMH_QWORDS +
 					    qwords_idx - PERF_X86_YMM_QWORDS];
+#endif
 	}
 
 	return 0;
@@ -277,7 +351,11 @@ void perf_get_regs_user(struct perf_regs *regs_user,
 	if (regs->sp > (unsigned long)&user_regs->r11 &&
 	    regs->sp <= (unsigned long)(user_regs + 1)) {
 		regs_user->abi = PERF_SAMPLE_REGS_ABI_NONE;
+#ifdef __SAFE_C__
+		__unsafe { regs_user->regs = 0; }
+#else
 		regs_user->regs = NULL;
+#endif
 		return;
 	}
 

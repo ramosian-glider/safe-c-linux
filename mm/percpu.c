@@ -144,34 +144,79 @@ static unsigned int pcpu_low_unit_cpu __ro_after_init;
 static unsigned int pcpu_high_unit_cpu __ro_after_init;
 
 /* the address of the first chunk which starts with the kernel static area */
-void *pcpu_base_addr __ro_after_init;
+void *__safec_nullable pcpu_base_addr __ro_after_init;
 
-static const int *pcpu_unit_map __ro_after_init;		/* cpu -> unit */
-const unsigned long *pcpu_unit_offsets __ro_after_init;	/* cpu -> unit offset */
+static const int *__bidi_indexable __safec_nullable pcpu_unit_map __ro_after_init;	/* cpu -> unit */
+const unsigned long *__unsafe_indexable __safec_nullable pcpu_unit_offsets __ro_after_init;	/* cpu -> unit offset */
 
 /* group information, used for vm allocation */
 static int pcpu_nr_groups __ro_after_init;
-static const unsigned long *pcpu_group_offsets __ro_after_init;
-static const size_t *pcpu_group_sizes __ro_after_init;
+static const unsigned long *__bidi_indexable __safec_nullable pcpu_group_offsets __ro_after_init;
+static const size_t *__bidi_indexable __safec_nullable pcpu_group_sizes __ro_after_init;
 
 /*
  * The first chunk which always exists.  Note that unlike other
  * chunks, this one can be allocated and mapped in several different
  * ways and thus often doesn't live in the vmalloc area.
  */
-struct pcpu_chunk *pcpu_first_chunk __ro_after_init;
+struct pcpu_chunk *__safec_nullable pcpu_first_chunk __ro_after_init;
 
 /*
  * Optional reserved chunk.  This chunk reserves part of the first
  * chunk and serves it for reserved allocations.  When the reserved
  * region doesn't exist, the following variable is NULL.
  */
-struct pcpu_chunk *pcpu_reserved_chunk __ro_after_init;
+struct pcpu_chunk *__safec_nullable pcpu_reserved_chunk __ro_after_init;
 
 DEFINE_SPINLOCK(pcpu_lock);	/* all internal data structures */
 static DEFINE_MUTEX(pcpu_alloc_mutex);	/* chunk create/destroy, [de]pop, map ext */
 
+#ifdef __SAFE_C__
+struct list_head *__bidi_indexable __safec_nullable pcpu_chunk_lists __ro_after_init; /* chunk list slots */
+
+static inline struct list_head *__pcpu_chunk_list(int slot)
+{
+	struct list_head *__bidi_indexable lists = pcpu_chunk_lists;
+
+	BUG_ON(!lists);
+	return &lists[slot];
+}
+
+static inline struct pcpu_block_md *__bidi_indexable
+__pcpu_md_blocks(struct pcpu_chunk *chunk)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct pcpu_block_md *,
+						     chunk->md_blocks,
+						     (size_t)pcpu_chunk_nr_blocks(chunk) *
+						     sizeof(struct pcpu_block_md));
+	}
+}
+
+static inline unsigned long __pcpu_unit_offset(unsigned int cpu)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(const unsigned long *,
+						     pcpu_unit_offsets,
+						     (size_t)nr_cpu_ids *
+						     sizeof(unsigned long))[cpu];
+	}
+}
+
+static inline void *__pcpu_base_add(void *base, long off)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, (unsigned long)base + off);
+	}
+}
+#else
 struct list_head *pcpu_chunk_lists __ro_after_init; /* chunk list slots */
+
+#define __pcpu_chunk_list(slot) (&pcpu_chunk_lists[(slot)])
+#define __pcpu_md_blocks(chunk) ((chunk)->md_blocks)
+#define __pcpu_unit_offset(cpu) (pcpu_unit_offsets[(cpu)])
+#define __pcpu_base_add(base, off) ((base) + (off))
+#endif
 
 /*
  * The number of empty populated pages, protected by pcpu_lock.
@@ -212,16 +257,16 @@ static void pcpu_schedule_balance_work(void)
  * RETURNS:
  * True if the address is served from this chunk.
  */
-static bool pcpu_addr_in_chunk(struct pcpu_chunk *chunk, void *addr)
+static bool pcpu_addr_in_chunk(struct pcpu_chunk *__safec_nullable chunk, void *addr)
 {
-	void *start_addr, *end_addr;
+	void *__single start_addr, *__single end_addr;
 
 	if (!chunk)
 		return false;
 
-	start_addr = chunk->base_addr + chunk->start_offset;
-	end_addr = chunk->base_addr + chunk->nr_pages * PAGE_SIZE -
-		   chunk->end_offset;
+	start_addr = __pcpu_base_add(chunk->base_addr, chunk->start_offset);
+	end_addr = __pcpu_base_add(chunk->base_addr,
+				   chunk->nr_pages * PAGE_SIZE - chunk->end_offset);
 
 	return addr >= start_addr && addr < end_addr;
 }
@@ -251,25 +296,38 @@ static int pcpu_chunk_slot(const struct pcpu_chunk *chunk)
 }
 
 /* set the pointer to a chunk in a page struct */
-static void pcpu_set_page_chunk(struct page *page, struct pcpu_chunk *pcpu)
+static void pcpu_set_page_chunk(struct page *page, struct pcpu_chunk *__safec_nullable pcpu)
 {
-	page->private = (unsigned long)pcpu;
+	__unsafe { page->private = (unsigned long)pcpu; }
 }
 
 /* obtain pointer to a chunk from a page struct */
-static struct pcpu_chunk *pcpu_get_page_chunk(struct page *page)
+static struct pcpu_chunk *__safec_nullable pcpu_get_page_chunk(struct page *page)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct pcpu_chunk *, (void *)page->private);
+	}
+#else
 	return (struct pcpu_chunk *)page->private;
+#endif
 }
 
 static int __maybe_unused pcpu_page_idx(unsigned int cpu, int page_idx)
 {
+#ifdef __SAFE_C__
+	const int *__bidi_indexable map = pcpu_unit_map;
+
+	BUG_ON(!map);
+	return map[cpu] * pcpu_unit_pages + page_idx;
+#else
 	return pcpu_unit_map[cpu] * pcpu_unit_pages + page_idx;
+#endif
 }
 
 static unsigned long pcpu_unit_page_offset(unsigned int cpu, int page_idx)
 {
-	return pcpu_unit_offsets[cpu] + (page_idx << PAGE_SHIFT);
+	return __pcpu_unit_offset(cpu) + (page_idx << PAGE_SHIFT);
 }
 
 static unsigned long pcpu_chunk_addr(struct pcpu_chunk *chunk,
@@ -285,8 +343,14 @@ static unsigned long pcpu_chunk_addr(struct pcpu_chunk *chunk,
  */
 static unsigned long *pcpu_index_alloc_map(struct pcpu_chunk *chunk, int index)
 {
-	return chunk->alloc_map +
-	       (index * PCPU_BITMAP_BLOCK_BITS / BITS_PER_LONG);
+	__unsafe {
+		return __unsafe_forge_single(unsigned long *,
+			__unsafe_forge_bidi_indexable(unsigned long *,
+						      chunk->alloc_map,
+						      (size_t)BITS_TO_LONGS(pcpu_chunk_map_bits(chunk)) *
+						      sizeof(unsigned long)) +
+			(index * PCPU_BITMAP_BLOCK_BITS / BITS_PER_LONG));
+	}
 }
 
 static unsigned long pcpu_off_to_block_index(int off)
@@ -367,10 +431,10 @@ static void pcpu_next_md_free_region(struct pcpu_chunk *chunk, int *bit_off,
 {
 	int i = pcpu_off_to_block_index(*bit_off);
 	int block_off = pcpu_off_to_block_off(*bit_off);
-	struct pcpu_block_md *block;
+	struct pcpu_block_md *__bidi_indexable block;
 
 	*bits = 0;
-	for (block = chunk->md_blocks + i; i < pcpu_chunk_nr_blocks(chunk);
+	for (block = __pcpu_md_blocks(chunk) + i; i < pcpu_chunk_nr_blocks(chunk);
 	     block++, i++) {
 		/* handles contig area across blocks */
 		if (*bits) {
@@ -422,10 +486,10 @@ static void pcpu_next_fit_region(struct pcpu_chunk *chunk, int alloc_bits,
 {
 	int i = pcpu_off_to_block_index(*bit_off);
 	int block_off = pcpu_off_to_block_off(*bit_off);
-	struct pcpu_block_md *block;
+	struct pcpu_block_md *__bidi_indexable block;
 
 	*bits = 0;
-	for (block = chunk->md_blocks + i; i < pcpu_chunk_nr_blocks(chunk);
+	for (block = __pcpu_md_blocks(chunk) + i; i < pcpu_chunk_nr_blocks(chunk);
 	     block++, i++) {
 		/* handles contig area across blocks */
 		if (*bits) {
@@ -501,7 +565,7 @@ static void pcpu_next_fit_region(struct pcpu_chunk *chunk, int alloc_bits,
  * RETURNS:
  * Pointer to the allocated area on success, NULL on failure.
  */
-static void *pcpu_mem_zalloc(size_t size, gfp_t gfp)
+static void *__safec_nullable pcpu_mem_zalloc(size_t size, gfp_t gfp)
 {
 	if (WARN_ON_ONCE(!slab_is_available()))
 		return NULL;
@@ -518,19 +582,31 @@ static void *pcpu_mem_zalloc(size_t size, gfp_t gfp)
  *
  * Free @ptr.  @ptr should have been allocated using pcpu_mem_zalloc().
  */
-static void pcpu_mem_free(void *ptr)
+static void pcpu_mem_free(void *__safec_nullable ptr)
 {
-	kvfree(ptr);
+	if (ptr)
+		kvfree(ptr);
 }
+
+#ifdef __SAFE_C__
+static inline void __pcpu_free_chunk_mem(struct pcpu_chunk *chunk)
+{
+	__unsafe {
+		kvfree((void *)chunk);
+	}
+}
+#else
+#define __pcpu_free_chunk_mem(chunk) pcpu_mem_free((chunk))
+#endif
 
 static void __pcpu_chunk_move(struct pcpu_chunk *chunk, int slot,
 			      bool move_front)
 {
 	if (chunk != pcpu_reserved_chunk) {
 		if (move_front)
-			list_move(&chunk->list, &pcpu_chunk_lists[slot]);
+			list_move(&chunk->list, __pcpu_chunk_list(slot));
 		else
-			list_move_tail(&chunk->list, &pcpu_chunk_lists[slot]);
+			list_move_tail(&chunk->list, __pcpu_chunk_list(slot));
 	}
 }
 
@@ -572,7 +648,7 @@ static void pcpu_isolate_chunk(struct pcpu_chunk *chunk)
 		chunk->isolated = true;
 		pcpu_nr_empty_pop_pages -= chunk->nr_empty_pop_pages;
 	}
-	list_move(&chunk->list, &pcpu_chunk_lists[pcpu_to_depopulate_slot]);
+	list_move(&chunk->list, __pcpu_chunk_list(pcpu_to_depopulate_slot));
 }
 
 static void pcpu_reintegrate_chunk(struct pcpu_chunk *chunk)
@@ -721,7 +797,7 @@ static void pcpu_block_update_scan(struct pcpu_chunk *chunk, int bit_off,
 		return;
 
 	s_index = pcpu_off_to_block_index(bit_off);
-	block = chunk->md_blocks + s_index;
+	block = __pcpu_md_blocks(chunk) + s_index;
 
 	/* scan backwards in case of alignment skipping free bits */
 	l_bit = find_last_bit(pcpu_index_alloc_map(chunk, s_index), s_off);
@@ -772,7 +848,7 @@ static void pcpu_chunk_refresh_hint(struct pcpu_chunk *chunk, bool full_scan)
  */
 static void pcpu_block_refresh_hint(struct pcpu_chunk *chunk, int index)
 {
-	struct pcpu_block_md *block = chunk->md_blocks + index;
+	struct pcpu_block_md *block = __pcpu_md_blocks(chunk) + index;
 	unsigned long *alloc_map = pcpu_index_alloc_map(chunk, index);
 	unsigned int start, end;	/* region start, region end */
 
@@ -809,7 +885,15 @@ static void pcpu_block_update_hint_alloc(struct pcpu_chunk *chunk, int bit_off,
 {
 	struct pcpu_block_md *chunk_md = &chunk->chunk_md;
 	int nr_empty_pages = 0;
+#ifdef __SAFE_C__
+	struct pcpu_block_md *__bidi_indexable s_block;
+	struct pcpu_block_md *__bidi_indexable e_block;
+	struct pcpu_block_md *__bidi_indexable block;
+	struct pcpu_block_md *__bidi_indexable md_base = __pcpu_md_blocks(chunk);
+#else
 	struct pcpu_block_md *s_block, *e_block, *block;
+	struct pcpu_block_md *md_base = chunk->md_blocks;
+#endif
 	int s_index, e_index;	/* block indexes of the freed allocation */
 	int s_off, e_off;	/* block offsets of the freed allocation */
 
@@ -824,8 +908,8 @@ static void pcpu_block_update_hint_alloc(struct pcpu_chunk *chunk, int bit_off,
 	s_off = pcpu_off_to_block_off(bit_off);
 	e_off = pcpu_off_to_block_off(bit_off + bits - 1) + 1;
 
-	s_block = chunk->md_blocks + s_index;
-	e_block = chunk->md_blocks + e_index;
+	s_block = __pcpu_md_blocks(chunk) + s_index;
+	e_block = __pcpu_md_blocks(chunk) + e_index;
 
 	/*
 	 * Update s_block.
@@ -963,7 +1047,15 @@ static void pcpu_block_update_hint_free(struct pcpu_chunk *chunk, int bit_off,
 					int bits)
 {
 	int nr_empty_pages = 0;
+#ifdef __SAFE_C__
+	struct pcpu_block_md *__bidi_indexable s_block;
+	struct pcpu_block_md *__bidi_indexable e_block;
+	struct pcpu_block_md *__bidi_indexable block;
+	struct pcpu_block_md *__bidi_indexable md_base = __pcpu_md_blocks(chunk);
+#else
 	struct pcpu_block_md *s_block, *e_block, *block;
+	struct pcpu_block_md *md_base = chunk->md_blocks;
+#endif
 	int s_index, e_index;	/* block indexes of the freed allocation */
 	int s_off, e_off;	/* block offsets of the freed allocation */
 	int start, end;		/* start and end of the whole free area */
@@ -979,8 +1071,8 @@ static void pcpu_block_update_hint_free(struct pcpu_chunk *chunk, int bit_off,
 	s_off = pcpu_off_to_block_off(bit_off);
 	e_off = pcpu_off_to_block_off(bit_off + bits - 1) + 1;
 
-	s_block = chunk->md_blocks + s_index;
-	e_block = chunk->md_blocks + e_index;
+	s_block = md_base + s_index;
+	e_block = md_base + e_index;
 
 	/*
 	 * Check if the freed area aligns with the block->contig_hint.
@@ -1322,13 +1414,19 @@ static void pcpu_init_md_block(struct pcpu_block_md *block, int nr_bits)
 
 static void pcpu_init_md_blocks(struct pcpu_chunk *chunk)
 {
+#ifdef __SAFE_C__
+	struct pcpu_block_md *__bidi_indexable md_block;
+	struct pcpu_block_md *__bidi_indexable md_base = __pcpu_md_blocks(chunk);
+#else
 	struct pcpu_block_md *md_block;
+	struct pcpu_block_md *md_base = chunk->md_blocks;
+#endif
 
 	/* init the chunk's block */
 	pcpu_init_md_block(&chunk->chunk_md, pcpu_chunk_map_bits(chunk));
 
-	for (md_block = chunk->md_blocks;
-	     md_block != chunk->md_blocks + pcpu_chunk_nr_blocks(chunk);
+	for (md_block = md_base;
+	     md_block != md_base + pcpu_chunk_nr_blocks(chunk);
 	     md_block++)
 		pcpu_init_md_block(md_block, PCPU_BITMAP_BLOCK_BITS);
 }
@@ -1349,7 +1447,7 @@ static void pcpu_init_md_blocks(struct pcpu_chunk *chunk)
 static struct pcpu_chunk * __init pcpu_alloc_first_chunk(unsigned long tmp_addr,
 							 int map_size)
 {
-	struct pcpu_chunk *chunk;
+	struct pcpu_chunk *__bidi_indexable chunk;
 	unsigned long aligned_addr;
 	int start_offset, offset_bits, region_size, region_bits;
 	size_t alloc_size;
@@ -1361,13 +1459,38 @@ static struct pcpu_chunk * __init pcpu_alloc_first_chunk(unsigned long tmp_addr,
 	region_size = ALIGN(start_offset + map_size, PAGE_SIZE);
 
 	/* allocate chunk */
+#ifdef __SAFE_C__
+	{
+		int pop_longs = BITS_TO_LONGS(region_size >> PAGE_SHIFT);
+		size_t pop_off = ALIGN(sizeof(*chunk), sizeof(unsigned long));
+
+		alloc_size = pop_off + (size_t)pop_longs * sizeof(unsigned long);
+		__unsafe {
+			u8 *__bidi_indexable buf =
+				__unsafe_forge_bidi_indexable(u8 *,
+					memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES),
+					alloc_size);
+			unsigned long *__bidi_indexable pop =
+				__unsafe_forge_bidi_indexable(unsigned long *,
+					buf + pop_off,
+					(size_t)pop_longs * sizeof(unsigned long));
+
+			chunk = (struct pcpu_chunk *)buf;
+			__safec_set(chunk->populated, chunk->nr_populated_longs,
+				    pop, pop_longs);
+		}
+	}
+#else
 	alloc_size = struct_size(chunk, populated,
 				 BITS_TO_LONGS(region_size >> PAGE_SHIFT));
 	chunk = memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES);
+#endif
 
 	INIT_LIST_HEAD(&chunk->list);
 
-	chunk->base_addr = (void *)aligned_addr;
+	__unsafe {
+		chunk->base_addr = __unsafe_forge_single(void *, aligned_addr);
+	}
 	chunk->start_offset = start_offset;
 	chunk->end_offset = region_size - chunk->start_offset - map_size;
 
@@ -1375,14 +1498,43 @@ static struct pcpu_chunk * __init pcpu_alloc_first_chunk(unsigned long tmp_addr,
 	region_bits = pcpu_chunk_map_bits(chunk);
 
 	alloc_size = BITS_TO_LONGS(region_bits) * sizeof(chunk->alloc_map[0]);
+#ifdef __SAFE_C__
+	__unsafe {
+		int alloc_longs = BITS_TO_LONGS(region_bits);
+		unsigned long *__bidi_indexable amap =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES),
+				alloc_size);
+
+		__safec_set(chunk->alloc_map, chunk->nr_alloc_map_longs,
+			    amap, alloc_longs);
+	}
+#else
 	chunk->alloc_map = memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES);
+#endif
 
 	alloc_size =
 		BITS_TO_LONGS(region_bits + 1) * sizeof(chunk->bound_map[0]);
+#ifdef __SAFE_C__
+	__unsafe {
+		int bound_longs = BITS_TO_LONGS(region_bits + 1);
+		unsigned long *__bidi_indexable bmap =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES),
+				alloc_size);
+
+		__safec_set(chunk->bound_map, chunk->nr_bound_map_longs,
+			    bmap, bound_longs);
+	}
+#else
 	chunk->bound_map = memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES);
+#endif
 
 	alloc_size = pcpu_chunk_nr_blocks(chunk) * sizeof(chunk->md_blocks[0]);
-	chunk->md_blocks = memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES);
+	__unsafe {
+		chunk->md_blocks = __unsafe_forge_single(struct pcpu_block_md *,
+							 memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES));
+	}
 #ifdef NEED_PCPUOBJ_EXT
 	/* first chunk is free to use */
 	chunk->obj_exts = NULL;
@@ -1426,39 +1578,112 @@ static struct pcpu_chunk * __init pcpu_alloc_first_chunk(unsigned long tmp_addr,
 	return chunk;
 }
 
-static struct pcpu_chunk *pcpu_alloc_chunk(gfp_t gfp)
+static struct pcpu_chunk *__safec_nullable pcpu_alloc_chunk(gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	struct pcpu_chunk *__bidi_indexable chunk;
+	void *__single __safec_nullable raw;
+#else
 	struct pcpu_chunk *chunk;
+#endif
 	int region_bits;
 
+#ifdef __SAFE_C__
+	raw = pcpu_mem_zalloc(pcpu_chunk_struct_size, gfp);
+	if (!raw)
+		return NULL;
+	__unsafe {
+		int pop_longs = BITS_TO_LONGS(pcpu_unit_pages);
+		size_t pop_off = ALIGN(sizeof(*chunk), sizeof(unsigned long));
+		u8 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(u8 *, raw,
+						      pcpu_chunk_struct_size);
+		unsigned long *__bidi_indexable pop =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				buf + pop_off,
+				(size_t)pop_longs * sizeof(unsigned long));
+
+		chunk = (struct pcpu_chunk *)buf;
+		__safec_set(chunk->populated, chunk->nr_populated_longs,
+			    pop, pop_longs);
+	}
+#else
 	chunk = pcpu_mem_zalloc(pcpu_chunk_struct_size, gfp);
 	if (!chunk)
 		return NULL;
+#endif
 
 	INIT_LIST_HEAD(&chunk->list);
 	chunk->nr_pages = pcpu_unit_pages;
 	region_bits = pcpu_chunk_map_bits(chunk);
 
+#ifdef __SAFE_C__
+	{
+		int alloc_longs = BITS_TO_LONGS(region_bits);
+		void *__single __safec_nullable raw_amap =
+			pcpu_mem_zalloc(alloc_longs * sizeof(chunk->alloc_map[0]),
+					gfp);
+
+		if (!raw_amap)
+			goto alloc_map_fail;
+		__unsafe {
+			unsigned long *__bidi_indexable amap =
+				__unsafe_forge_bidi_indexable(unsigned long *,
+					raw_amap,
+					(size_t)alloc_longs * sizeof(chunk->alloc_map[0]));
+
+			__safec_set(chunk->alloc_map, chunk->nr_alloc_map_longs,
+				    amap, alloc_longs);
+		}
+	}
+#else
 	chunk->alloc_map = pcpu_mem_zalloc(BITS_TO_LONGS(region_bits) *
 					   sizeof(chunk->alloc_map[0]), gfp);
 	if (!chunk->alloc_map)
 		goto alloc_map_fail;
+#endif
 
+#ifdef __SAFE_C__
+	{
+		int bound_longs = BITS_TO_LONGS(region_bits + 1);
+		void *__single __safec_nullable raw_bmap =
+			pcpu_mem_zalloc(bound_longs * sizeof(chunk->bound_map[0]),
+					gfp);
+
+		if (!raw_bmap)
+			goto bound_map_fail;
+		__unsafe {
+			unsigned long *__bidi_indexable bmap =
+				__unsafe_forge_bidi_indexable(unsigned long *,
+					raw_bmap,
+					(size_t)bound_longs * sizeof(chunk->bound_map[0]));
+
+			__safec_set(chunk->bound_map, chunk->nr_bound_map_longs,
+				    bmap, bound_longs);
+		}
+	}
+#else
 	chunk->bound_map = pcpu_mem_zalloc(BITS_TO_LONGS(region_bits + 1) *
 					   sizeof(chunk->bound_map[0]), gfp);
 	if (!chunk->bound_map)
 		goto bound_map_fail;
+#endif
 
-	chunk->md_blocks = pcpu_mem_zalloc(pcpu_chunk_nr_blocks(chunk) *
-					   sizeof(chunk->md_blocks[0]), gfp);
+	__unsafe {
+		chunk->md_blocks = __unsafe_forge_single(struct pcpu_block_md *,
+			pcpu_mem_zalloc(pcpu_chunk_nr_blocks(chunk) *
+					sizeof(chunk->md_blocks[0]), gfp));
+	}
 	if (!chunk->md_blocks)
 		goto md_blocks_fail;
 
 #ifdef NEED_PCPUOBJ_EXT
 	if (need_pcpuobj_ext()) {
-		chunk->obj_exts =
-			pcpu_mem_zalloc(pcpu_chunk_map_bits(chunk) *
-					sizeof(struct pcpuobj_ext), gfp);
+		__unsafe {
+			chunk->obj_exts = __unsafe_forge_single(struct pcpuobj_ext *,
+				pcpu_mem_zalloc(pcpu_chunk_map_bits(chunk) *
+						sizeof(struct pcpuobj_ext), gfp));
+		}
 		if (!chunk->obj_exts)
 			goto objcg_fail;
 	}
@@ -1480,7 +1705,7 @@ md_blocks_fail:
 bound_map_fail:
 	pcpu_mem_free(chunk->alloc_map);
 alloc_map_fail:
-	pcpu_mem_free(chunk);
+	__pcpu_free_chunk_mem(chunk);
 
 	return NULL;
 }
@@ -1495,7 +1720,7 @@ static void pcpu_free_chunk(struct pcpu_chunk *chunk)
 	pcpu_mem_free(chunk->md_blocks);
 	pcpu_mem_free(chunk->bound_map);
 	pcpu_mem_free(chunk->alloc_map);
-	pcpu_mem_free(chunk);
+	__pcpu_free_chunk_mem(chunk);
 }
 
 /**
@@ -1568,7 +1793,7 @@ static void pcpu_depopulate_chunk(struct pcpu_chunk *chunk,
 				  int page_start, int page_end);
 static void pcpu_post_unmap_tlb_flush(struct pcpu_chunk *chunk,
 				      int page_start, int page_end);
-static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp);
+static struct pcpu_chunk *__safec_nullable pcpu_create_chunk(gfp_t gfp);
 static void pcpu_destroy_chunk(struct pcpu_chunk *chunk);
 static struct page *pcpu_addr_to_page(void *addr);
 static int __init pcpu_verify_alloc_info(const struct pcpu_alloc_info *ai);
@@ -1589,7 +1814,7 @@ static int __init pcpu_verify_alloc_info(const struct pcpu_alloc_info *ai);
  * RETURNS:
  * The address of the found chunk.
  */
-static struct pcpu_chunk *pcpu_chunk_addr_search(void *addr)
+static struct pcpu_chunk *__safec_nullable pcpu_chunk_addr_search(void *addr)
 {
 	/* is it in the dynamic region (first chunk)? */
 	if (pcpu_addr_in_chunk(pcpu_first_chunk, addr))
@@ -1606,13 +1831,21 @@ static struct pcpu_chunk *pcpu_chunk_addr_search(void *addr)
 	 * space.  Note that any possible cpu id can be used here, so
 	 * there's no need to worry about preemption or cpu hotplug.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		addr = __unsafe_forge_single(void *,
+					     (unsigned long)addr +
+					     __pcpu_unit_offset(raw_smp_processor_id()));
+	}
+#else
 	addr += pcpu_unit_offsets[raw_smp_processor_id()];
+#endif
 	return pcpu_get_page_chunk(pcpu_addr_to_page(addr));
 }
 
 #ifdef CONFIG_MEMCG
 static bool pcpu_memcg_pre_alloc_hook(size_t size, gfp_t gfp,
-				      struct obj_cgroup **objcgp)
+				      struct obj_cgroup *__safec_nullable *objcgp)
 {
 	struct obj_cgroup *objcg;
 
@@ -1630,9 +1863,9 @@ static bool pcpu_memcg_pre_alloc_hook(size_t size, gfp_t gfp,
 	return true;
 }
 
-static void pcpu_memcg_post_alloc_hook(struct obj_cgroup *objcg,
-				       struct pcpu_chunk *chunk, int off,
-				       size_t size)
+static void pcpu_memcg_post_alloc_hook(struct obj_cgroup *__safec_nullable objcg,
+				       struct pcpu_chunk *__safec_nullable chunk,
+				       int off, size_t size)
 {
 	if (!objcg)
 		return;
@@ -1674,14 +1907,15 @@ static void pcpu_memcg_free_hook(struct pcpu_chunk *chunk, int off, size_t size)
 
 #else /* CONFIG_MEMCG */
 static bool
-pcpu_memcg_pre_alloc_hook(size_t size, gfp_t gfp, struct obj_cgroup **objcgp)
+pcpu_memcg_pre_alloc_hook(size_t size, gfp_t gfp,
+			  struct obj_cgroup *__safec_nullable *objcgp)
 {
 	return true;
 }
 
-static void pcpu_memcg_post_alloc_hook(struct obj_cgroup *objcg,
-				       struct pcpu_chunk *chunk, int off,
-				       size_t size)
+static void pcpu_memcg_post_alloc_hook(struct obj_cgroup *__safec_nullable objcg,
+				       struct pcpu_chunk *__safec_nullable chunk,
+				       int off, size_t size)
 {
 }
 
@@ -1737,14 +1971,14 @@ void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved,
 	gfp_t pcpu_gfp;
 	bool is_atomic;
 	bool do_warn;
-	struct obj_cgroup *objcg = NULL;
-	static atomic_t warn_limit = ATOMIC_INIT(10);
+	struct obj_cgroup *__safec_nullable objcg = NULL;
+	__unsafe static atomic_t warn_limit = ATOMIC_INIT(10);
 	struct pcpu_chunk *chunk, *next;
 	const char *err;
 	int slot, off, cpu, ret;
 	unsigned long flags;
-	void __percpu *ptr;
-	size_t bits, bit_align;
+	void __percpu *__single ptr;
+	size_t alloc_size, bits, bit_align;
 
 	gfp = current_gfp_context(gfp);
 	/*
@@ -1770,18 +2004,18 @@ void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved,
 	if (unlikely(align < PCPU_MIN_ALLOC_SIZE))
 		align = PCPU_MIN_ALLOC_SIZE;
 
-	size = ALIGN(size, PCPU_MIN_ALLOC_SIZE);
-	bits = size >> PCPU_MIN_ALLOC_SHIFT;
+	alloc_size = ALIGN(size, PCPU_MIN_ALLOC_SIZE);
+	bits = alloc_size >> PCPU_MIN_ALLOC_SHIFT;
 	bit_align = align >> PCPU_MIN_ALLOC_SHIFT;
 
-	if (unlikely(!size || size > PCPU_MIN_UNIT_SIZE || align > PAGE_SIZE ||
-		     !is_power_of_2(align))) {
+	if (unlikely(!alloc_size || alloc_size > PCPU_MIN_UNIT_SIZE ||
+		     align > PAGE_SIZE || !is_power_of_2(align))) {
 		WARN(do_warn, "illegal size (%zu) or align (%zu) for percpu allocation\n",
-		     size, align);
+		     alloc_size, align);
 		return NULL;
 	}
 
-	if (unlikely(!pcpu_memcg_pre_alloc_hook(size, gfp, &objcg)))
+	if (unlikely(!pcpu_memcg_pre_alloc_hook(alloc_size, gfp, &objcg)))
 		return NULL;
 
 	if (!is_atomic) {
@@ -1793,7 +2027,7 @@ void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved,
 		if (gfp & __GFP_NOFAIL) {
 			mutex_lock(&pcpu_alloc_mutex);
 		} else if (mutex_lock_killable(&pcpu_alloc_mutex)) {
-			pcpu_memcg_post_alloc_hook(objcg, NULL, 0, size);
+			pcpu_memcg_post_alloc_hook(objcg, NULL, 0, alloc_size);
 			return NULL;
 		}
 	}
@@ -1820,8 +2054,8 @@ void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved,
 
 restart:
 	/* search through normal chunks */
-	for (slot = pcpu_size_to_slot(size); slot <= pcpu_free_slot; slot++) {
-		list_for_each_entry_safe(chunk, next, &pcpu_chunk_lists[slot],
+	for (slot = pcpu_size_to_slot(alloc_size); slot <= pcpu_free_slot; slot++) {
+		list_for_each_entry_safe(chunk, next, __pcpu_chunk_list(slot),
 					 list) {
 			off = pcpu_find_block_fit(chunk, bits, bit_align,
 						  is_atomic);
@@ -1847,7 +2081,7 @@ restart:
 	}
 
 	/* No space left.  Create a new chunk. */
-	if (list_empty(&pcpu_chunk_lists[pcpu_free_slot])) {
+	if (list_empty(__pcpu_chunk_list(pcpu_free_slot))) {
 		chunk = pcpu_create_chunk(pcpu_gfp);
 		if (!chunk) {
 			err = "failed to allocate new chunk";
@@ -1863,7 +2097,7 @@ restart:
 	goto restart;
 
 area_found:
-	pcpu_stats_area_alloc(chunk, size);
+	pcpu_stats_area_alloc(chunk, alloc_size);
 
 	if (pcpu_nr_empty_pop_pages < PCPU_EMPTY_POP_PAGES_LOW)
 		pcpu_schedule_balance_work();
@@ -1875,7 +2109,7 @@ area_found:
 		unsigned int page_end, rs, re;
 
 		rs = PFN_DOWN(off);
-		page_end = PFN_UP(off + size);
+		page_end = PFN_UP(off + alloc_size);
 
 		for_each_clear_bitrange_from(rs, re, chunk->populated, page_end) {
 			WARN_ON(chunk->immutable);
@@ -1896,33 +2130,47 @@ area_found:
 	}
 
 	/* clear the areas and return address relative to base address */
-	for_each_possible_cpu(cpu)
-		memset((void *)pcpu_chunk_addr(chunk, cpu, 0) + off, 0, size);
+	for_each_possible_cpu(cpu) {
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(void *,
+				(void *)(pcpu_chunk_addr(chunk, cpu, 0) + off),
+				alloc_size), 0, alloc_size);
+		}
+	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		ptr = __unsafe_forge_single(void __percpu *,
+			__addr_to_pcpu_ptr(__pcpu_base_add(chunk->base_addr, off)));
+	}
+#else
 	ptr = __addr_to_pcpu_ptr(chunk->base_addr + off);
-	kmemleak_alloc_percpu(ptr, size, gfp);
+#endif
+	kmemleak_alloc_percpu(ptr, alloc_size, gfp);
 
-	trace_percpu_alloc_percpu(_RET_IP_, reserved, is_atomic, size, align,
+	trace_percpu_alloc_percpu(_RET_IP_, reserved, is_atomic, alloc_size, align,
 				  chunk->base_addr, off, ptr,
-				  pcpu_obj_full_size(size), gfp);
+				  pcpu_obj_full_size(alloc_size), gfp);
 
-	pcpu_memcg_post_alloc_hook(objcg, chunk, off, size);
+	pcpu_memcg_post_alloc_hook(objcg, chunk, off, alloc_size);
 
-	pcpu_alloc_tag_alloc_hook(chunk, off, size);
+	pcpu_alloc_tag_alloc_hook(chunk, off, alloc_size);
 
-	return ptr;
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void __percpu *, ptr, size);
+	}
 
 fail_unlock:
 	spin_unlock_irqrestore(&pcpu_lock, flags);
 fail:
-	trace_percpu_alloc_percpu_fail(reserved, is_atomic, size, align);
+	trace_percpu_alloc_percpu_fail(reserved, is_atomic, alloc_size, align);
 
 	if (do_warn) {
 		int remaining = atomic_dec_if_positive(&warn_limit);
 
 		if (remaining >= 0) {
 			pr_warn("allocation failed, size=%zu align=%zu atomic=%d, %s\n",
-				size, align, is_atomic, err);
+				alloc_size, align, is_atomic, err);
 			if (!is_atomic)
 				dump_stack();
 			if (remaining == 0)
@@ -1938,7 +2186,7 @@ fail:
 		mutex_unlock(&pcpu_alloc_mutex);
 	}
 
-	pcpu_memcg_post_alloc_hook(objcg, NULL, 0, size);
+	pcpu_memcg_post_alloc_hook(objcg, NULL, 0, alloc_size);
 
 	return NULL;
 }
@@ -1958,7 +2206,7 @@ EXPORT_SYMBOL_GPL(pcpu_alloc_noprof);
 static void pcpu_balance_free(bool empty_only)
 {
 	LIST_HEAD(to_free);
-	struct list_head *free_head = &pcpu_chunk_lists[pcpu_free_slot];
+	struct list_head *free_head = __pcpu_chunk_list(pcpu_free_slot);
 	struct pcpu_chunk *chunk, *next;
 
 	lockdep_assert_held(&pcpu_lock);
@@ -2045,7 +2293,7 @@ retry_pop:
 		if (!nr_to_pop)
 			break;
 
-		list_for_each_entry(chunk, &pcpu_chunk_lists[slot], list) {
+		list_for_each_entry(chunk, __pcpu_chunk_list(slot), list) {
 			nr_unpop = chunk->nr_pages - chunk->nr_populated;
 			if (nr_unpop)
 				break;
@@ -2119,7 +2367,7 @@ static void pcpu_reclaim_populated(void)
 	 * allocator not touching the populated bitmap.
 	 */
 	while ((chunk = list_first_entry_or_null(
-			&pcpu_chunk_lists[pcpu_to_depopulate_slot],
+			__pcpu_chunk_list(pcpu_to_depopulate_slot),
 			struct pcpu_chunk, list))) {
 		WARN_ON(chunk->immutable);
 
@@ -2147,7 +2395,7 @@ static void pcpu_reclaim_populated(void)
 			 * i and perform the depopulation to cover the last
 			 * (first) page in the chunk.
 			 */
-			block = chunk->md_blocks + i;
+			block = __pcpu_md_blocks(chunk) + i;
 			if (block->contig_hint == PCPU_BITMAP_BLOCK_BITS &&
 			    test_bit(i, chunk->populated)) {
 				if (end == -1)
@@ -2188,7 +2436,7 @@ static void pcpu_reclaim_populated(void)
 			pcpu_reintegrate_chunk(chunk);
 		else
 			list_move_tail(&chunk->list,
-				       &pcpu_chunk_lists[pcpu_sidelined_slot]);
+				       __pcpu_chunk_list(pcpu_sidelined_slot));
 	}
 }
 
@@ -2236,9 +2484,9 @@ static void pcpu_balance_workfn(struct work_struct *work)
  * CONTEXT:
  * Can be called from atomic context.
  */
-void free_percpu(void __percpu *ptr)
+void free_percpu(void __percpu *__safec_nullable ptr)
 {
-	void *addr;
+	void *__single addr;
 	struct pcpu_chunk *chunk;
 	unsigned long flags;
 	int size, off;
@@ -2251,6 +2499,10 @@ void free_percpu(void __percpu *ptr)
 
 	addr = __pcpu_ptr_to_addr(ptr);
 	chunk = pcpu_chunk_addr_search(addr);
+	if (!chunk) {
+		WARN_ON_ONCE(1);
+		return;
+	}
 	off = addr - chunk->base_addr;
 
 	spin_lock_irqsave(&pcpu_lock, flags);
@@ -2275,7 +2527,7 @@ void free_percpu(void __percpu *ptr)
 	if (!chunk->isolated && chunk->free_bytes == pcpu_unit_size) {
 		struct pcpu_chunk *pos;
 
-		list_for_each_entry(pos, &pcpu_chunk_lists[pcpu_free_slot], list)
+		list_for_each_entry(pos, __pcpu_chunk_list(pcpu_free_slot), list)
 			if (pos != chunk) {
 				need_balance = true;
 				break;
@@ -2302,9 +2554,23 @@ bool __is_kernel_percpu_address(unsigned long addr, unsigned long *can_addr)
 	unsigned int cpu;
 
 	for_each_possible_cpu(cpu) {
+#ifdef __SAFE_C__
+		unsigned long start_addr = (unsigned long)per_cpu_ptr(base, cpu);
+#else
 		void *start = per_cpu_ptr(base, cpu);
 		void *va = (void *)addr;
+#endif
 
+#ifdef __SAFE_C__
+		if (addr >= start_addr && addr < start_addr + static_size) {
+			if (can_addr) {
+				*can_addr = addr - start_addr;
+				*can_addr += (unsigned long)
+					per_cpu_ptr(base, get_boot_cpu_id());
+			}
+			return true;
+		}
+#else
 		if (va >= start && va < start + static_size) {
 			if (can_addr) {
 				*can_addr = (unsigned long) (va - start);
@@ -2313,6 +2579,7 @@ bool __is_kernel_percpu_address(unsigned long addr, unsigned long *can_addr)
 			}
 			return true;
 		}
+#endif
 	}
 #endif
 	/* on UP, can't distinguish from other static vars, always false */
@@ -2360,7 +2627,7 @@ bool is_kernel_percpu_address(unsigned long addr)
  */
 phys_addr_t per_cpu_ptr_to_phys(void *addr)
 {
-	void __percpu *base = __addr_to_pcpu_ptr(pcpu_base_addr);
+	void __percpu *__single base = __addr_to_pcpu_ptr(pcpu_base_addr);
 	bool in_first_chunk = false;
 	unsigned long first_low, first_high;
 	unsigned int cpu;
@@ -2382,12 +2649,22 @@ phys_addr_t per_cpu_ptr_to_phys(void *addr)
 	if ((unsigned long)addr >= first_low &&
 	    (unsigned long)addr < first_high) {
 		for_each_possible_cpu(cpu) {
+#ifdef __SAFE_C__
+			unsigned long start_addr = (unsigned long)per_cpu_ptr(base, cpu);
+
+			if ((unsigned long)addr >= start_addr &&
+			    (unsigned long)addr < start_addr + pcpu_unit_size) {
+				in_first_chunk = true;
+				break;
+			}
+#else
 			void *start = per_cpu_ptr(base, cpu);
 
 			if (addr >= start && addr < start + pcpu_unit_size) {
 				in_first_chunk = true;
 				break;
 			}
+#endif
 		}
 	}
 
@@ -2422,7 +2699,7 @@ struct pcpu_alloc_info * __init pcpu_alloc_alloc_info(int nr_groups,
 {
 	struct pcpu_alloc_info *ai;
 	size_t base_size, ai_size;
-	void *ptr;
+	void *__single __safec_nullable ptr;
 	int unit;
 
 	base_size = ALIGN(struct_size(ai, groups, nr_groups),
@@ -2432,16 +2709,41 @@ struct pcpu_alloc_info * __init pcpu_alloc_alloc_info(int nr_groups,
 	ptr = memblock_alloc(PFN_ALIGN(ai_size), PAGE_SIZE);
 	if (!ptr)
 		return NULL;
-	ai = ptr;
-	ptr += base_size;
+	{
+#ifdef __SAFE_C__
+		void *__single ptr_nn = ptr;
+		struct pcpu_alloc_info *__bidi_indexable ai_bidi;
+#else
+		void *ptr_nn = ptr;
+#endif
+		struct pcpu_group_info *g;
 
-	ai->groups[0].cpu_map = ptr;
-
-	for (unit = 0; unit < nr_units; unit++)
-		ai->groups[0].cpu_map[unit] = NR_CPUS;
-
-	ai->nr_groups = nr_groups;
-	ai->__ai_size = PFN_ALIGN(ai_size);
+#ifdef __SAFE_C__
+		__unsafe {
+			ai_bidi = __unsafe_forge_bidi_indexable(
+				struct pcpu_alloc_info *, ptr_nn, base_size);
+			ptr_nn = __unsafe_forge_single(void *,
+						       (unsigned long)ptr_nn + base_size);
+		}
+		ai_bidi->nr_groups = nr_groups;
+		ai_bidi->__ai_size = PFN_ALIGN(ai_size);
+		ai = ai_bidi;
+#else
+		ai = ptr_nn;
+		ptr_nn += base_size;
+		ai->nr_groups = nr_groups;
+		ai->__ai_size = PFN_ALIGN(ai_size);
+#endif
+		g = &ai->groups[0];
+		g->nr_units = nr_units;
+		__unsafe {
+			g->cpu_map = __unsafe_forge_bidi_indexable(
+				unsigned int *, ptr_nn,
+				(size_t)nr_units * sizeof(g->cpu_map[0]));
+		}
+		for (unit = 0; unit < nr_units; unit++)
+			g->cpu_map[unit] = NR_CPUS;
+	}
 
 	return ai;
 }
@@ -2454,7 +2756,7 @@ struct pcpu_alloc_info * __init pcpu_alloc_alloc_info(int nr_groups,
  */
 void __init pcpu_free_alloc_info(struct pcpu_alloc_info *ai)
 {
-	memblock_free(ai, ai->__ai_size);
+	__unsafe { memblock_free(ai, ai->__ai_size); }
 }
 
 /**
@@ -2573,11 +2875,12 @@ void __init pcpu_setup_first_chunk(const struct pcpu_alloc_info *ai,
 {
 	size_t size_sum = ai->static_size + ai->reserved_size + ai->dyn_size;
 	size_t static_size, dyn_size;
-	unsigned long *group_offsets;
-	size_t *group_sizes;
-	unsigned long *unit_off;
+	unsigned long *__bidi_indexable group_offsets;
+	size_t *__bidi_indexable group_sizes;
+	unsigned long *__bidi_indexable unit_off;
 	unsigned int cpu;
-	int *unit_map;
+	int *__bidi_indexable unit_map;
+	struct list_head *__bidi_indexable chunk_lists;
 	int group, unit, i;
 	unsigned long tmp_addr;
 	size_t alloc_size;
@@ -2612,16 +2915,32 @@ void __init pcpu_setup_first_chunk(const struct pcpu_alloc_info *ai,
 
 	/* process group information and build config tables accordingly */
 	alloc_size = ai->nr_groups * sizeof(group_offsets[0]);
-	group_offsets = memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES);
+	__unsafe {
+		group_offsets = __unsafe_forge_bidi_indexable(unsigned long *,
+			memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES),
+			alloc_size);
+	}
 
 	alloc_size = ai->nr_groups * sizeof(group_sizes[0]);
-	group_sizes = memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES);
+	__unsafe {
+		group_sizes = __unsafe_forge_bidi_indexable(size_t *,
+			memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES),
+			alloc_size);
+	}
 
 	alloc_size = nr_cpu_ids * sizeof(unit_map[0]);
-	unit_map = memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES);
+	__unsafe {
+		unit_map = __unsafe_forge_bidi_indexable(int *,
+			memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES),
+			alloc_size);
+	}
 
 	alloc_size = nr_cpu_ids * sizeof(unit_off[0]);
-	unit_off = memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES);
+	__unsafe {
+		unit_off = __unsafe_forge_bidi_indexable(unsigned long *,
+			memblock_alloc_or_panic(alloc_size, SMP_CACHE_BYTES),
+			alloc_size);
+	}
 
 	for (cpu = 0; cpu < nr_cpu_ids; cpu++)
 		unit_map[cpu] = UINT_MAX;
@@ -2675,8 +2994,14 @@ void __init pcpu_setup_first_chunk(const struct pcpu_alloc_info *ai,
 	pcpu_unit_pages = ai->unit_size >> PAGE_SHIFT;
 	pcpu_unit_size = pcpu_unit_pages << PAGE_SHIFT;
 	pcpu_atom_size = ai->atom_size;
+#ifdef __SAFE_C__
+	pcpu_chunk_struct_size = ALIGN(sizeof(struct pcpu_chunk),
+				       sizeof(unsigned long)) +
+		(size_t)BITS_TO_LONGS(pcpu_unit_pages) * sizeof(unsigned long);
+#else
 	pcpu_chunk_struct_size = struct_size((struct pcpu_chunk *)0, populated,
 					     BITS_TO_LONGS(pcpu_unit_pages));
+#endif
 
 	pcpu_stats_save_ai(ai);
 
@@ -2690,12 +3015,16 @@ void __init pcpu_setup_first_chunk(const struct pcpu_alloc_info *ai,
 	pcpu_free_slot = pcpu_sidelined_slot + 1;
 	pcpu_to_depopulate_slot = pcpu_free_slot + 1;
 	pcpu_nr_slots = pcpu_to_depopulate_slot + 1;
-	pcpu_chunk_lists = memblock_alloc_or_panic(pcpu_nr_slots *
-					  sizeof(pcpu_chunk_lists[0]),
-					  SMP_CACHE_BYTES);
+	__unsafe {
+		chunk_lists = __unsafe_forge_bidi_indexable(struct list_head *,
+			memblock_alloc_or_panic(pcpu_nr_slots * sizeof(chunk_lists[0]),
+						SMP_CACHE_BYTES),
+			(size_t)pcpu_nr_slots * sizeof(chunk_lists[0]));
+	}
 
 	for (i = 0; i < pcpu_nr_slots; i++)
-		INIT_LIST_HEAD(&pcpu_chunk_lists[i]);
+		INIT_LIST_HEAD(&chunk_lists[i]);
+	pcpu_chunk_lists = chunk_lists;
 
 	/*
 	 * The end of the static region needs to be aligned with the
@@ -2724,10 +3053,14 @@ void __init pcpu_setup_first_chunk(const struct pcpu_alloc_info *ai,
 		pcpu_reserved_chunk = pcpu_alloc_first_chunk(tmp_addr,
 						ai->reserved_size);
 	tmp_addr = (unsigned long)base_addr + static_size + ai->reserved_size;
-	pcpu_first_chunk = pcpu_alloc_first_chunk(tmp_addr, dyn_size);
+	{
+		struct pcpu_chunk *first_chunk =
+			pcpu_alloc_first_chunk(tmp_addr, dyn_size);
 
-	pcpu_nr_empty_pop_pages = pcpu_first_chunk->nr_empty_pop_pages;
-	pcpu_chunk_relocate(pcpu_first_chunk, -1);
+		pcpu_first_chunk = first_chunk;
+		pcpu_nr_empty_pop_pages = first_chunk->nr_empty_pop_pages;
+		pcpu_chunk_relocate(first_chunk, -1);
+	}
 
 	/* include all regions of the first chunk */
 	pcpu_nr_populated += PFN_DOWN(size_sum);
@@ -3341,7 +3674,7 @@ void __init setup_per_cpu_areas(void)
 		roundup_pow_of_two(max_t(size_t, PCPU_MIN_UNIT_SIZE,
 					 PERCPU_DYNAMIC_RESERVE));
 	struct pcpu_alloc_info *ai;
-	void *fc;
+	void *__single __safec_nullable fc;
 
 	ai = pcpu_alloc_alloc_info(1, 1);
 	fc = memblock_alloc_from(unit_size, PAGE_SIZE, __pa(MAX_DMA_ADDRESS));
@@ -3354,8 +3687,15 @@ void __init setup_per_cpu_areas(void)
 	ai->unit_size = unit_size;
 	ai->atom_size = unit_size;
 	ai->alloc_size = unit_size;
-	ai->groups[0].nr_units = 1;
-	ai->groups[0].cpu_map[0] = 0;
+	{
+		struct pcpu_group_info *g = &ai->groups[0];
+
+		g->nr_units = 1;
+#ifdef __SAFE_C__
+		g->cpu_map = g->cpu_map;
+#endif
+		g->cpu_map[0] = 0;
+	}
 
 	pcpu_setup_first_chunk(ai, fc);
 	pcpu_free_alloc_info(ai);

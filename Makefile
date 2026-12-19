@@ -825,6 +825,9 @@ CC_FLAGS_DIALECT += $(CONFIG_CC_MS_EXTENSIONS)
 ifdef CONFIG_CC_IS_CLANG
 CC_FLAGS_DIALECT += -Wno-gnu
 CC_FLAGS_DIALECT += -Wno-microsoft-anon-tag
+ifneq ($(filter -fsafe-c,$(KCFLAGS) $(KBUILD_CFLAGS)),)
+CC_FLAGS_DIALECT += -fms-extensions
+endif
 endif
 export CC_FLAGS_DIALECT
 KBUILD_CFLAGS += $(CC_FLAGS_DIALECT)
@@ -941,6 +944,11 @@ KBUILD_CFLAGS += -O2
 KBUILD_RUSTFLAGS += -Copt-level=2
 else ifdef CONFIG_CC_OPTIMIZE_FOR_SIZE
 KBUILD_CFLAGS += -Os
+ifdef CONFIG_CC_IS_CLANG
+# Clang 24 enables HotColdSplitting at -Os, which miscompiles
+# ASM_CALL_CONSTRAINT ("+r"(current_stack_pointer)) across .cold boundaries.
+KBUILD_CFLAGS += $(call cc-option,-Xclang -fno-split-cold-code)
+endif
 KBUILD_RUSTFLAGS += -Copt-level=s
 endif
 
@@ -1163,6 +1171,9 @@ endif
 
 # arch Makefile may override CC so keep this after arch Makefile is included
 NOSTDINC_FLAGS += -nostdinc
+ifneq ($(filter -fsafe-c,$(KCFLAGS)),)
+NOSTDINC_FLAGS += -idirafter $(shell $(CC) -print-resource-dir)/include
+endif
 
 # To gain proper coverage for CONFIG_UBSAN_BOUNDS and CONFIG_FORTIFY_SOURCE,
 # the kernel uses only C99 flexible arrays for dynamically sized trailing

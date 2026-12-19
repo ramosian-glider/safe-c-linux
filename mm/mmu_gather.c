@@ -19,39 +19,64 @@
 
 static bool tlb_next_batch(struct mmu_gather *tlb)
 {
-	struct mmu_gather_batch *batch;
+	struct mmu_gather_batch *batch = tlb->active;
+	struct mmu_gather_batch *__safec_nullable next = batch->next;
 
 	/* Limit batching if we have delayed rmaps pending */
 	if (tlb->delayed_rmap && tlb->active != &tlb->local)
 		return false;
 
-	batch = tlb->active;
-	if (batch->next) {
-		tlb->active = batch->next;
+	if (next) {
+		tlb->active = next;
 		return true;
 	}
 
 	if (tlb->batch_count == MAX_GATHER_BATCH_COUNT)
 		return false;
 
-	batch = (void *)__get_free_page(GFP_NOWAIT);
-	if (!batch)
+#ifdef __SAFE_C__
+	__unsafe {
+		next = __unsafe_forge_single(struct mmu_gather_batch *,
+					     __get_free_page(GFP_NOWAIT));
+	}
+#else
+	next = (void *)__get_free_page(GFP_NOWAIT);
+#endif
+	if (!next)
 		return false;
 
 	tlb->batch_count++;
-	batch->next = NULL;
-	batch->nr   = 0;
-	batch->max  = MAX_GATHER_BATCH;
+	next->next = NULL;
+	next->nr   = 0;
+	next->max  = MAX_GATHER_BATCH;
 
-	tlb->active->next = batch;
-	tlb->active = batch;
+	tlb->active->next = next;
+	tlb->active = next;
 
 	return true;
 }
 
+#ifdef __SAFE_C__
+static inline struct encoded_page **__bidi_indexable
+__tlb_encoded_pages(struct mmu_gather_batch *batch)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct encoded_page **,
+			batch->encoded_pages,
+			(size_t)batch->max * sizeof(*batch->encoded_pages));
+	}
+}
+#else
+static inline struct encoded_page **
+__tlb_encoded_pages(struct mmu_gather_batch *batch)
+{
+	return batch->encoded_pages;
+}
+#endif
+
 static void tlb_flush_rmap_batch(struct mmu_gather_batch *batch, struct vm_area_struct *vma)
 {
-	struct encoded_page **pages = batch->encoded_pages;
+	struct encoded_page **__bidi_indexable pages = __tlb_encoded_pages(batch);
 
 	for (int i = 0; i < batch->nr; i++) {
 		struct encoded_page *enc = pages[i];
@@ -100,7 +125,7 @@ void tlb_flush_rmaps(struct mmu_gather *tlb, struct vm_area_struct *vma)
 
 static void __tlb_batch_free_encoded_pages(struct mmu_gather_batch *batch)
 {
-	struct encoded_page **pages = batch->encoded_pages;
+	struct encoded_page **__bidi_indexable pages = __tlb_encoded_pages(batch);
 	unsigned int nr, nr_pages;
 
 	while (batch->nr) {
@@ -143,7 +168,7 @@ static void __tlb_batch_free_encoded_pages(struct mmu_gather_batch *batch)
 
 static void tlb_batch_pages_flush(struct mmu_gather *tlb)
 {
-	struct mmu_gather_batch *batch;
+	struct mmu_gather_batch *__safec_nullable batch;
 
 	for (batch = &tlb->local; batch && batch->nr; batch = batch->next)
 		__tlb_batch_free_encoded_pages(batch);
@@ -152,7 +177,7 @@ static void tlb_batch_pages_flush(struct mmu_gather *tlb)
 
 static void tlb_batch_list_free(struct mmu_gather *tlb)
 {
-	struct mmu_gather_batch *batch, *next;
+	struct mmu_gather_batch *__safec_nullable batch, *__safec_nullable next;
 
 	for (batch = tlb->local.next; batch; batch = next) {
 		next = batch->next;
@@ -167,6 +192,7 @@ static bool __tlb_remove_folio_pages_size(struct mmu_gather *tlb,
 {
 	int flags = delay_rmap ? ENCODED_PAGE_BIT_DELAY_RMAP : 0;
 	struct mmu_gather_batch *batch;
+	struct encoded_page **__bidi_indexable pages;
 
 	VM_BUG_ON(!tlb->end);
 	if (delay_rmap)
@@ -179,13 +205,14 @@ static bool __tlb_remove_folio_pages_size(struct mmu_gather *tlb,
 #endif
 
 	batch = tlb->active;
+	pages = __tlb_encoded_pages(batch);
 	/* Add the pages before deciding whether we need to flush. */
 	if (likely(nr_pages == 1)) {
-		batch->encoded_pages[batch->nr++] = encode_page(page, flags);
+		pages[batch->nr++] = encode_page(page, flags);
 	} else {
 		flags |= ENCODED_PAGE_BIT_NR_PAGES_NEXT;
-		batch->encoded_pages[batch->nr++] = encode_page(page, flags);
-		batch->encoded_pages[batch->nr++] = encode_nr_pages(nr_pages);
+		pages[batch->nr++] = encode_page(page, flags);
+		pages[batch->nr++] = encode_nr_pages(nr_pages);
 	}
 	/* Flush pending references well before new references are refused. */
 	if (unlikely((unsigned int)folio_ref_count(page_folio(page)) >=
@@ -220,12 +247,29 @@ bool __tlb_remove_page_size(struct mmu_gather *tlb, struct page *page, int page_
 
 #endif /* MMU_GATHER_NO_GATHER */
 
+#ifdef __SAFE_C__
+static inline void **__bidi_indexable
+__tlb_table_slots(struct mmu_table_batch *batch)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void **,
+			batch->tables, MAX_TABLE_BATCH * sizeof(void *));
+	}
+}
+#else
+static inline void **__tlb_table_slots(struct mmu_table_batch *batch)
+{
+	return batch->tables;
+}
+#endif
+
 static void __tlb_remove_table_free(struct mmu_table_batch *batch)
 {
+	void **tables = __tlb_table_slots(batch);
 	int i;
 
 	for (i = 0; i < batch->nr; i++)
-		__tlb_remove_table(batch->tables[i]);
+		__tlb_remove_table(tables[i]);
 
 	free_page((unsigned long)batch);
 }
@@ -281,7 +325,11 @@ void tlb_remove_table_sync_one(void)
 	 * It is however sufficient for software page-table walkers that rely on
 	 * IRQ disabling.
 	 */
+#ifdef __SAFE_C__
+	__unsafe { smp_call_function(tlb_remove_table_smp_sync, 0, 1); }
+#else
 	smp_call_function(tlb_remove_table_smp_sync, NULL, 1);
+#endif
 }
 
 static void tlb_remove_table_rcu(struct rcu_head *head)
@@ -331,18 +379,29 @@ static inline void tlb_table_invalidate(struct mmu_gather *tlb)
 #ifdef CONFIG_PT_RECLAIM
 static inline void __tlb_remove_table_one_rcu(struct rcu_head *head)
 {
-	struct ptdesc *ptdesc;
+	__unsafe {
+		struct ptdesc *ptdesc;
 
-	ptdesc = container_of(head, struct ptdesc, pt_rcu_head);
-	__tlb_remove_table(ptdesc);
+		ptdesc = container_of(head, struct ptdesc, pt_rcu_head);
+		__tlb_remove_table(ptdesc);
+	}
 }
 
 static inline void __tlb_remove_table_one(void *table)
 {
+#ifdef __SAFE_C__
+	struct ptdesc *__single ptdesc;
+
+	__unsafe {
+		ptdesc = __unsafe_forge_single(struct ptdesc *, table);
+		call_rcu(&ptdesc->pt_rcu_head, __tlb_remove_table_one_rcu);
+	}
+#else
 	struct ptdesc *ptdesc;
 
 	ptdesc = table;
 	call_rcu(&ptdesc->pt_rcu_head, __tlb_remove_table_one_rcu);
+#endif
 }
 #else
 static inline void __tlb_remove_table_one(void *table)
@@ -359,31 +418,42 @@ static void tlb_remove_table_one(void *table)
 
 static void tlb_table_flush(struct mmu_gather *tlb)
 {
-	struct mmu_table_batch **batch = &tlb->batch;
+	struct mmu_table_batch *__safec_nullable batch = tlb->batch;
 
-	if (*batch) {
+	if (batch) {
 		tlb_table_invalidate(tlb);
-		tlb_remove_table_free(*batch);
-		*batch = NULL;
+		tlb_remove_table_free(batch);
+		tlb->batch = NULL;
 	}
 }
 
 void tlb_remove_table(struct mmu_gather *tlb, void *table)
 {
-	struct mmu_table_batch **batch = &tlb->batch;
+	struct mmu_table_batch *__safec_nullable maybe_batch = tlb->batch;
+	struct mmu_table_batch *batch;
 
-	if (*batch == NULL) {
-		*batch = (struct mmu_table_batch *)__get_free_page(GFP_NOWAIT);
-		if (*batch == NULL) {
+	if (!maybe_batch) {
+		__unsafe {
+			maybe_batch = __unsafe_forge_single(struct mmu_table_batch *,
+							    __get_free_page(GFP_NOWAIT));
+		}
+		if (!maybe_batch) {
 			tlb_table_invalidate(tlb);
 			tlb_remove_table_one(table);
 			return;
 		}
-		(*batch)->nr = 0;
+		maybe_batch->nr = 0;
+		tlb->batch = maybe_batch;
 	}
+	batch = maybe_batch;
 
-	(*batch)->tables[(*batch)->nr++] = table;
-	if ((*batch)->nr == MAX_TABLE_BATCH)
+	{
+		void **__bidi_indexable tables = __tlb_table_slots(batch);
+		unsigned int idx = batch->nr++;
+
+		tables[idx] = table;
+	}
+	if (batch->nr == MAX_TABLE_BATCH)
 		tlb_table_flush(tlb);
 }
 

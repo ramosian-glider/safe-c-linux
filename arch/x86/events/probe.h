@@ -6,13 +6,13 @@
 struct perf_msr {
 	u64			msr;
 	struct attribute_group	*grp;
-	bool			(*test)(int idx, void *data);
+	bool			(*__safec_nullable test)(int idx, void *__safec_nullable data);
 	bool			no_check;
 	u64			mask;
 };
 
 unsigned long
-perf_msr_probe(struct perf_msr *msr, int cnt, bool no_zero, void *data);
+perf_msr_probe(struct perf_msr *__safec_counted_by(cnt) msr, int cnt, bool no_zero, void *_Unchecked __safec_nullable data);
 
 #define __PMU_EVENT_GROUP(_name)			\
 static struct attribute *attrs_##_name[] = {		\

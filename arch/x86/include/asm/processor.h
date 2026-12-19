@@ -433,7 +433,7 @@ struct irq_stack {
 	char		stack[IRQ_STACK_SIZE];
 } __aligned(IRQ_STACK_SIZE);
 
-DECLARE_PER_CPU_CACHE_HOT(struct irq_stack *, hardirq_stack_ptr);
+DECLARE_PER_CPU_CACHE_HOT(struct irq_stack *__safec_nullable, hardirq_stack_ptr);
 #ifdef CONFIG_X86_64
 DECLARE_PER_CPU_CACHE_HOT(bool, hardirq_stack_inuse);
 #else
@@ -492,7 +492,7 @@ struct thread_struct {
 #endif
 
 	/* Save middle states of ptrace breakpoints */
-	struct perf_event	*ptrace_bps[HBP_NUM];
+	struct perf_event	*__safec_nullable ptrace_bps[HBP_NUM];
 	/* Debug status used for traps, single steps, etc... */
 	unsigned long           virtual_dr6;
 	/* Keep track of the exact dr7 value set by the user */
@@ -506,7 +506,7 @@ struct thread_struct {
 	struct vm86		*vm86;
 #endif
 	/* IO permissions: */
-	struct io_bitmap	*io_bitmap;
+	struct io_bitmap	*__safec_nullable io_bitmap;
 
 	/*
 	 * IOPL. Privilege level dependent I/O permission which is
@@ -536,6 +536,15 @@ struct thread_struct {
 
 #ifdef CONFIG_X86_DEBUG_FPU
 extern struct fpu *x86_task_fpu(struct task_struct *task);
+#elif defined(__SAFE_C__)
+# define x86_task_fpu(task) ({						\
+	struct fpu *__single __safec_fpu;				\
+	__unsafe {							\
+		__safec_fpu = __unsafe_forge_single(struct fpu *,	\
+			(unsigned long)(task) + sizeof(*(task)));	\
+	}								\
+	__safec_fpu;							\
+})
 #else
 # define x86_task_fpu(task)	((struct fpu *)((void *)(task) + sizeof(*(task))))
 #endif
@@ -557,7 +566,7 @@ native_load_sp0(unsigned long sp0)
 static __always_inline void native_swapgs(void)
 {
 #ifdef CONFIG_X86_64
-	asm volatile("swapgs" ::: "memory");
+	__unsafe { asm volatile("swapgs" ::: "memory"); }
 #endif
 }
 
@@ -639,36 +648,81 @@ extern char			ignore_fpu_irq;
  * It's not worth to care about 3dnow prefetches for the K6
  * because they are microcoded there and very slow.
  */
+#ifdef __SAFE_C__
+static inline void prefetch(const void *__safec_nullable x)
+{
+	__unsafe {
+		const char *__unsafe_indexable __p =
+			(const char *__unsafe_indexable)x;
+		alternative_input(BASE_PREFETCH, "prefetchnta %1",
+				  X86_FEATURE_XMM,
+				  "m" (*__p));
+	}
+}
+#else
 static inline void prefetch(const void *x)
 {
 	alternative_input(BASE_PREFETCH, "prefetchnta %1",
 			  X86_FEATURE_XMM,
 			  "m" (*(const char *)x));
 }
+#endif
 
 /*
  * 3dnow prefetch to get an exclusive cache line.
  * Useful for spinlocks to avoid one state transition in the
  * cache coherency protocol:
  */
+#ifdef __SAFE_C__
+static __always_inline void prefetchw(const void *__safec_nullable x)
+{
+	__unsafe {
+		const char *__unsafe_indexable __p =
+			(const char *__unsafe_indexable)x;
+		alternative_input(BASE_PREFETCH, "prefetchw %1",
+				  X86_FEATURE_3DNOWPREFETCH,
+				  "m" (*__p));
+	}
+}
+#else
 static __always_inline void prefetchw(const void *x)
 {
 	alternative_input(BASE_PREFETCH, "prefetchw %1",
 			  X86_FEATURE_3DNOWPREFETCH,
 			  "m" (*(const char *)x));
 }
+#endif
 
 #define TOP_OF_INIT_STACK ((unsigned long)&init_stack + sizeof(init_stack) - \
 			   TOP_OF_KERNEL_STACK_PADDING)
 
+#ifdef __SAFE_C__
+#define task_top_of_stack(task) ((unsigned long)task_pt_regs(task) + sizeof(struct pt_regs))
+#else
 #define task_top_of_stack(task) ((unsigned long)(task_pt_regs(task) + 1))
+#endif
 
+#ifdef __SAFE_C__
+#define task_pt_regs(task) \
+({									\
+	unsigned long __ptr = (unsigned long)task_stack_page(task);	\
+	struct pt_regs *__single __safec_regs;				\
+	__ptr += THREAD_SIZE - TOP_OF_KERNEL_STACK_PADDING -		\
+		 sizeof(struct pt_regs);				\
+	__unsafe {							\
+		__safec_regs = __unsafe_forge_single(struct pt_regs *,	\
+						     __ptr);		\
+	}								\
+	__safec_regs;							\
+})
+#else
 #define task_pt_regs(task) \
 ({									\
 	unsigned long __ptr = (unsigned long)task_stack_page(task);	\
 	__ptr += THREAD_SIZE - TOP_OF_KERNEL_STACK_PADDING;		\
 	((struct pt_regs *)__ptr) - 1;					\
 })
+#endif
 
 #ifdef CONFIG_X86_32
 #define INIT_THREAD  {							  \
@@ -729,8 +783,10 @@ static inline u32 per_cpu_core_id(unsigned int cpu)
  */
 static __always_inline void amd_clear_divider(void)
 {
-	asm volatile(ALTERNATIVE("", "div %2\n\t", X86_BUG_DIV0)
-		     :: "a" (0), "d" (0), "r" (1));
+	__unsafe {
+		asm volatile(ALTERNATIVE("", "div %2\n\t", X86_BUG_DIV0)
+			     :: "a" (0), "d" (0), "r" (1));
+	}
 }
 
 extern void amd_check_microcode(void);
@@ -750,7 +806,7 @@ bool xen_set_default_idle(void);
 #define xen_set_default_idle 0
 #endif
 
-void __noreturn stop_this_cpu(void *dummy);
+void __noreturn stop_this_cpu(void *__safec_nullable dummy);
 extern bool x86_hypervisor_present;
 void microcode_check(struct cpuinfo_x86 *prev_info);
 void store_cpu_caps(struct cpuinfo_x86 *info);
@@ -793,7 +849,7 @@ extern bool gds_ucode_mitigated(void);
  */
 static inline void weak_wrmsr_fence(void)
 {
-	alternative("mfence; lfence", "", ALT_NOT(X86_FEATURE_APIC_MSRS_FENCE));
+	__unsafe { alternative("mfence; lfence", "", ALT_NOT(X86_FEATURE_APIC_MSRS_FENCE)); }
 }
 
 #endif /* _ASM_X86_PROCESSOR_H */

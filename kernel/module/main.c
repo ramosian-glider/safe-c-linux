@@ -935,7 +935,7 @@ static ssize_t show_refcnt(const struct module_attribute *mattr,
 static const struct module_attribute modinfo_refcnt =
 	__ATTR(refcnt, 0444, show_refcnt, NULL);
 
-void __module_get(struct module *module)
+void __module_get(struct module *__safec_nullable module)
 {
 	if (module) {
 		atomic_inc(&module->refcnt);
@@ -944,7 +944,7 @@ void __module_get(struct module *module)
 }
 EXPORT_SYMBOL(__module_get);
 
-bool try_module_get(struct module *module)
+bool try_module_get(struct module *__safec_nullable module)
 {
 	bool ret = true;
 
@@ -960,7 +960,7 @@ bool try_module_get(struct module *module)
 }
 EXPORT_SYMBOL(try_module_get);
 
-void module_put(struct module *module)
+void module_put(struct module *__safec_nullable module)
 {
 	int ret;
 

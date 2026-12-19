@@ -116,7 +116,7 @@ static inline void log_post_read_mmio(u64 val, u8 width, const volatile void __i
 #define __raw_readb __raw_readb
 static inline u8 __raw_readb(const volatile void __iomem *addr)
 {
-	return *(const volatile u8 __force *)addr;
+	__unsafe { return *__unsafe_forge_single(const volatile u8 __force *, addr); }
 }
 #endif
 
@@ -124,7 +124,7 @@ static inline u8 __raw_readb(const volatile void __iomem *addr)
 #define __raw_readw __raw_readw
 static inline u16 __raw_readw(const volatile void __iomem *addr)
 {
-	return *(const volatile u16 __force *)addr;
+	__unsafe { return *__unsafe_forge_single(const volatile u16 __force *, addr); }
 }
 #endif
 
@@ -132,7 +132,7 @@ static inline u16 __raw_readw(const volatile void __iomem *addr)
 #define __raw_readl __raw_readl
 static inline u32 __raw_readl(const volatile void __iomem *addr)
 {
-	return *(const volatile u32 __force *)addr;
+	__unsafe { return *__unsafe_forge_single(const volatile u32 __force *, addr); }
 }
 #endif
 
@@ -141,7 +141,7 @@ static inline u32 __raw_readl(const volatile void __iomem *addr)
 #define __raw_readq __raw_readq
 static inline u64 __raw_readq(const volatile void __iomem *addr)
 {
-	return *(const volatile u64 __force *)addr;
+	__unsafe { return *__unsafe_forge_single(const volatile u64 __force *, addr); }
 }
 #endif
 #endif /* CONFIG_64BIT */
@@ -150,7 +150,7 @@ static inline u64 __raw_readq(const volatile void __iomem *addr)
 #define __raw_writeb __raw_writeb
 static inline void __raw_writeb(u8 value, volatile void __iomem *addr)
 {
-	*(volatile u8 __force *)addr = value;
+	__unsafe { *__unsafe_forge_single(volatile u8 __force *, addr) = value; }
 }
 #endif
 
@@ -158,7 +158,7 @@ static inline void __raw_writeb(u8 value, volatile void __iomem *addr)
 #define __raw_writew __raw_writew
 static inline void __raw_writew(u16 value, volatile void __iomem *addr)
 {
-	*(volatile u16 __force *)addr = value;
+	__unsafe { *__unsafe_forge_single(volatile u16 __force *, addr) = value; }
 }
 #endif
 
@@ -166,7 +166,7 @@ static inline void __raw_writew(u16 value, volatile void __iomem *addr)
 #define __raw_writel __raw_writel
 static inline void __raw_writel(u32 value, volatile void __iomem *addr)
 {
-	*(volatile u32 __force *)addr = value;
+	__unsafe { *__unsafe_forge_single(volatile u32 __force *, addr) = value; }
 }
 #endif
 
@@ -175,7 +175,7 @@ static inline void __raw_writel(u32 value, volatile void __iomem *addr)
 #define __raw_writeq __raw_writeq
 static inline void __raw_writeq(u64 value, volatile void __iomem *addr)
 {
-	*(volatile u64 __force *)addr = value;
+	__unsafe { *__unsafe_forge_single(volatile u64 __force *, addr) = value; }
 }
 #endif
 #endif /* CONFIG_64BIT */
@@ -436,7 +436,16 @@ static inline void readsb(const volatile void __iomem *addr, void *buffer,
 			  unsigned int count)
 {
 	if (count) {
+#ifdef __SAFE_C__
+		u8 *__bidi_indexable buf;
+
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(u8 *, buffer,
+					(size_t)count * sizeof(*buf));
+		}
+#else
 		u8 *buf = buffer;
+#endif
 
 		do {
 			u8 x = __raw_readb(addr);
@@ -452,7 +461,16 @@ static inline void readsw(const volatile void __iomem *addr, void *buffer,
 			  unsigned int count)
 {
 	if (count) {
+#ifdef __SAFE_C__
+		u16 *__bidi_indexable buf;
+
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(u16 *, buffer,
+					(size_t)count * sizeof(*buf));
+		}
+#else
 		u16 *buf = buffer;
+#endif
 
 		do {
 			u16 x = __raw_readw(addr);
@@ -468,7 +486,16 @@ static inline void readsl(const volatile void __iomem *addr, void *buffer,
 			  unsigned int count)
 {
 	if (count) {
+#ifdef __SAFE_C__
+		u32 *__bidi_indexable buf;
+
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(u32 *, buffer,
+					(size_t)count * sizeof(*buf));
+		}
+#else
 		u32 *buf = buffer;
+#endif
 
 		do {
 			u32 x = __raw_readl(addr);
@@ -485,7 +512,16 @@ static inline void readsq(const volatile void __iomem *addr, void *buffer,
 			  unsigned int count)
 {
 	if (count) {
+#ifdef __SAFE_C__
+		u64 *__bidi_indexable buf;
+
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(u64 *, buffer,
+					(size_t)count * sizeof(*buf));
+		}
+#else
 		u64 *buf = buffer;
+#endif
 
 		do {
 			u64 x = __raw_readq(addr);
@@ -502,7 +538,16 @@ static inline void writesb(volatile void __iomem *addr, const void *buffer,
 			   unsigned int count)
 {
 	if (count) {
+#ifdef __SAFE_C__
+		const u8 *__bidi_indexable buf;
+
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(const u8 *, buffer,
+					(size_t)count * sizeof(*buf));
+		}
+#else
 		const u8 *buf = buffer;
+#endif
 
 		do {
 			__raw_writeb(*buf++, addr);
@@ -517,7 +562,16 @@ static inline void writesw(volatile void __iomem *addr, const void *buffer,
 			   unsigned int count)
 {
 	if (count) {
+#ifdef __SAFE_C__
+		const u16 *__bidi_indexable buf;
+
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(const u16 *, buffer,
+					(size_t)count * sizeof(*buf));
+		}
+#else
 		const u16 *buf = buffer;
+#endif
 
 		do {
 			__raw_writew(*buf++, addr);
@@ -532,7 +586,16 @@ static inline void writesl(volatile void __iomem *addr, const void *buffer,
 			   unsigned int count)
 {
 	if (count) {
+#ifdef __SAFE_C__
+		const u32 *__bidi_indexable buf;
+
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(const u32 *, buffer,
+					(size_t)count * sizeof(*buf));
+		}
+#else
 		const u32 *buf = buffer;
+#endif
 
 		do {
 			__raw_writel(*buf++, addr);
@@ -548,7 +611,16 @@ static inline void writesq(volatile void __iomem *addr, const void *buffer,
 			   unsigned int count)
 {
 	if (count) {
+#ifdef __SAFE_C__
+		const u64 *__bidi_indexable buf;
+
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(const u64 *, buffer,
+					(size_t)count * sizeof(*buf));
+		}
+#else
 		const u64 *buf = buffer;
+#endif
 
 		do {
 			__raw_writeq(*buf++, addr);
@@ -1176,7 +1248,7 @@ static inline void __iomem *ioremap(phys_addr_t addr, size_t size)
  */
 #ifndef ioremap_uc
 #define ioremap_uc ioremap_uc
-static inline void __iomem *ioremap_uc(phys_addr_t offset, size_t size)
+static inline void __iomem *__safec_nullable ioremap_uc(phys_addr_t offset, size_t size)
 {
 	return NULL;
 }
@@ -1193,7 +1265,7 @@ static inline void __iomem *ioremap_uc(phys_addr_t offset, size_t size)
  */
 #ifndef ioremap_np
 #define ioremap_np ioremap_np
-static inline void __iomem *ioremap_np(phys_addr_t offset, size_t size)
+static inline void __iomem *__safec_nullable ioremap_np(phys_addr_t offset, size_t size)
 {
 	return NULL;
 }
@@ -1203,11 +1275,27 @@ static inline void __iomem *ioremap_np(phys_addr_t offset, size_t size)
 #ifndef CONFIG_GENERIC_IOMAP
 #ifndef ioport_map
 #define ioport_map ioport_map
+#ifdef __SAFE_C__
+static inline void __iomem *__safec_nullable ioport_map(unsigned long port, unsigned int nr)
+{
+	void __iomem *addr;
+
+	port &= IO_SPACE_LIMIT;
+	if (port > MMIO_UPPER_LIMIT)
+		return (void __iomem *__safec_nullable)0;
+	__unsafe {
+		addr = __unsafe_forge_single(void __iomem *,
+					     (unsigned long)PCI_IOBASE + port);
+	}
+	return addr;
+}
+#else
 static inline void __iomem *ioport_map(unsigned long port, unsigned int nr)
 {
 	port &= IO_SPACE_LIMIT;
 	return (port > MMIO_UPPER_LIMIT) ? NULL : PCI_IOBASE + port;
 }
+#endif
 #define ARCH_HAS_GENERIC_IOPORT_MAP
 #endif
 

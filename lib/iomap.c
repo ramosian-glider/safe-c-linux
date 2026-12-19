@@ -39,11 +39,24 @@
 
 static void bad_io_access(unsigned long port, const char *access)
 {
+#ifdef __SAFE_C__
+	static _Atomic int count = 10;
+	int old = __c11_atomic_load(&count, __ATOMIC_RELAXED);
+
+	while (old > 0 &&
+	       !__c11_atomic_compare_exchange_weak(&count, &old, old - 1,
+						   __ATOMIC_RELAXED,
+						   __ATOMIC_RELAXED))
+		;
+	if (old > 0)
+		WARN(1, KERN_ERR "Bad IO access at port %#lx (%s)\n", port, access);
+#else
 	static int count = 10;
 	if (count) {
 		count--;
 		WARN(1, KERN_ERR "Bad IO access at port %#lx (%s)\n", port, access);
 	}
+#endif
 }
 
 /*
@@ -307,6 +320,26 @@ EXPORT_SYMBOL(__iowrite64be_hi_lo);
  * order" (we also don't have IO barriers).
  */
 #ifndef mmio_insb
+#ifdef __SAFE_C__
+static inline void mmio_insb(const void __iomem *addr,
+			     u8 *__counted_by(count) dst, unsigned long count)
+{
+	for (unsigned long i = 0; i < count; i++)
+		dst[i] = __raw_readb(addr);
+}
+static inline void mmio_insw(const void __iomem *addr,
+			     u16 *__counted_by(count) dst, unsigned long count)
+{
+	for (unsigned long i = 0; i < count; i++)
+		dst[i] = __raw_readw(addr);
+}
+static inline void mmio_insl(const void __iomem *addr,
+			     u32 *__counted_by(count) dst, unsigned long count)
+{
+	for (unsigned long i = 0; i < count; i++)
+		dst[i] = __raw_readl(addr);
+}
+#else
 static inline void mmio_insb(const void __iomem *addr, u8 *dst, int count)
 {
 	while (--count >= 0) {
@@ -332,8 +365,29 @@ static inline void mmio_insl(const void __iomem *addr, u32 *dst, int count)
 	}
 }
 #endif
+#endif
 
 #ifndef mmio_outsb
+#ifdef __SAFE_C__
+static inline void mmio_outsb(void __iomem *addr,
+			      const u8 *__counted_by(count) src, unsigned long count)
+{
+	for (unsigned long i = 0; i < count; i++)
+		__raw_writeb(src[i], addr);
+}
+static inline void mmio_outsw(void __iomem *addr,
+			      const u16 *__counted_by(count) src, unsigned long count)
+{
+	for (unsigned long i = 0; i < count; i++)
+		__raw_writew(src[i], addr);
+}
+static inline void mmio_outsl(void __iomem *addr,
+			      const u32 *__counted_by(count) src, unsigned long count)
+{
+	for (unsigned long i = 0; i < count; i++)
+		__raw_writel(src[i], addr);
+}
+#else
 static inline void mmio_outsb(void __iomem *addr, const u8 *src, int count)
 {
 	while (--count >= 0) {
@@ -356,24 +410,61 @@ static inline void mmio_outsl(void __iomem *addr, const u32 *src, int count)
 	}
 }
 #endif
+#endif
 
 void ioread8_rep(const void __iomem *addr, void *dst, unsigned long count)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(u8 *, dst,
+						    count * sizeof(*buf));
+	}
+	IO_COND(addr, insb(port, buf, count), mmio_insb(addr, buf, count));
+	/* KMSAN must treat values read from devices as initialized. */
+	kmsan_unpoison_memory(buf, count);
+#else
 	IO_COND(addr, insb(port,dst,count), mmio_insb(addr, dst, count));
 	/* KMSAN must treat values read from devices as initialized. */
 	kmsan_unpoison_memory(dst, count);
+#endif
 }
 void ioread16_rep(const void __iomem *addr, void *dst, unsigned long count)
 {
+#ifdef __SAFE_C__
+	u16 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(u16 *, dst,
+						    count * sizeof(*buf));
+	}
+	IO_COND(addr, insw(port, buf, count), mmio_insw(addr, buf, count));
+	/* KMSAN must treat values read from devices as initialized. */
+	kmsan_unpoison_memory(buf, count * 2);
+#else
 	IO_COND(addr, insw(port,dst,count), mmio_insw(addr, dst, count));
 	/* KMSAN must treat values read from devices as initialized. */
 	kmsan_unpoison_memory(dst, count * 2);
+#endif
 }
 void ioread32_rep(const void __iomem *addr, void *dst, unsigned long count)
 {
+#ifdef __SAFE_C__
+	u32 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(u32 *, dst,
+						    count * sizeof(*buf));
+	}
+	IO_COND(addr, insl(port, buf, count), mmio_insl(addr, buf, count));
+	/* KMSAN must treat values read from devices as initialized. */
+	kmsan_unpoison_memory(buf, count * 4);
+#else
 	IO_COND(addr, insl(port,dst,count), mmio_insl(addr, dst, count));
 	/* KMSAN must treat values read from devices as initialized. */
 	kmsan_unpoison_memory(dst, count * 4);
+#endif
 }
 EXPORT_SYMBOL(ioread8_rep);
 EXPORT_SYMBOL(ioread16_rep);
@@ -381,21 +472,57 @@ EXPORT_SYMBOL(ioread32_rep);
 
 void iowrite8_rep(void __iomem *addr, const void *src, unsigned long count)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(const u8 *, src,
+						    count * sizeof(*buf));
+	}
+	/* Make sure uninitialized memory isn't copied to devices. */
+	kmsan_check_memory(buf, count);
+	IO_COND(addr, outsb(port, buf, count), mmio_outsb(addr, buf, count));
+#else
 	/* Make sure uninitialized memory isn't copied to devices. */
 	kmsan_check_memory(src, count);
 	IO_COND(addr, outsb(port, src, count), mmio_outsb(addr, src, count));
+#endif
 }
 void iowrite16_rep(void __iomem *addr, const void *src, unsigned long count)
 {
+#ifdef __SAFE_C__
+	const u16 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(const u16 *, src,
+						    count * sizeof(*buf));
+	}
+	/* Make sure uninitialized memory isn't copied to devices. */
+	kmsan_check_memory(buf, count * 2);
+	IO_COND(addr, outsw(port, buf, count), mmio_outsw(addr, buf, count));
+#else
 	/* Make sure uninitialized memory isn't copied to devices. */
 	kmsan_check_memory(src, count * 2);
 	IO_COND(addr, outsw(port, src, count), mmio_outsw(addr, src, count));
+#endif
 }
 void iowrite32_rep(void __iomem *addr, const void *src, unsigned long count)
 {
+#ifdef __SAFE_C__
+	const u32 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(const u32 *, src,
+						    count * sizeof(*buf));
+	}
+	/* Make sure uninitialized memory isn't copied to devices. */
+	kmsan_check_memory(buf, count * 4);
+	IO_COND(addr, outsl(port, buf, count), mmio_outsl(addr, buf, count));
+#else
 	/* Make sure uninitialized memory isn't copied to devices. */
 	kmsan_check_memory(src, count * 4);
 	IO_COND(addr, outsl(port, src,count), mmio_outsl(addr, src, count));
+#endif
 }
 EXPORT_SYMBOL(iowrite8_rep);
 EXPORT_SYMBOL(iowrite16_rep);
@@ -407,7 +534,13 @@ void __iomem *ioport_map(unsigned long port, unsigned int nr)
 {
 	if (port > PIO_MASK)
 		return NULL;
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void __iomem *, port + PIO_OFFSET);
+	}
+#else
 	return (void __iomem *) (unsigned long) (port + PIO_OFFSET);
+#endif
 }
 
 void ioport_unmap(void __iomem *addr)

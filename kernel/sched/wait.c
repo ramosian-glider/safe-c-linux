@@ -95,7 +95,8 @@ EXPORT_SYMBOL(remove_wait_queue);
  * zero in this (rare) case, and we handle it by continuing to scan the queue.
  */
 static int __wake_up_common(struct wait_queue_head *wq_head, unsigned int mode,
-			int nr_exclusive, int wake_flags, void *key)
+			int nr_exclusive, int wake_flags,
+			void *__safec_nullable key)
 {
 	wait_queue_entry_t *curr, *next;
 	bool poll_woken = false;
@@ -108,7 +109,9 @@ static int __wake_up_common(struct wait_queue_head *wq_head, unsigned int mode,
 
 		if ((flags & WQ_FLAG_POLL_EXCLUSIVE) && poll_woken)
 			continue;
-		ret = curr->func(curr, mode, wake_flags, key);
+		__unsafe {
+			ret = curr->func(curr, mode, wake_flags, key);
+		}
 		if (ret < 0)
 			break;
 		if (!ret)
@@ -123,7 +126,8 @@ static int __wake_up_common(struct wait_queue_head *wq_head, unsigned int mode,
 }
 
 static int __wake_up_common_lock(struct wait_queue_head *wq_head, unsigned int mode,
-			int nr_exclusive, int wake_flags, void *key)
+			int nr_exclusive, int wake_flags,
+			void *__safec_nullable key)
 {
 	unsigned long flags;
 	int remaining;
@@ -148,7 +152,7 @@ static int __wake_up_common_lock(struct wait_queue_head *wq_head, unsigned int m
  * tasks that were awaken.
  */
 int __wake_up(struct wait_queue_head *wq_head, unsigned int mode,
-	      int nr_exclusive, void *key)
+	      int nr_exclusive, void *__safec_nullable key)
 {
 	return __wake_up_common_lock(wq_head, mode, nr_exclusive, 0, key);
 }
@@ -187,7 +191,7 @@ EXPORT_SYMBOL_GPL(__wake_up_locked_key);
  * before accessing the task state.
  */
 void __wake_up_sync_key(struct wait_queue_head *wq_head, unsigned int mode,
-			void *key)
+			void *__safec_nullable key)
 {
 	if (unlikely(!wq_head))
 		return;
@@ -222,7 +226,10 @@ EXPORT_SYMBOL_GPL(__wake_up_sync);	/* For internal use only */
 
 void __wake_up_pollfree(struct wait_queue_head *wq_head)
 {
-	__wake_up(wq_head, TASK_NORMAL, 0, poll_to_key(EPOLLHUP | POLLFREE));
+	__unsafe {
+		__wake_up(wq_head, TASK_NORMAL, 0,
+			  __unsafe_forge_single(void *, poll_to_key(EPOLLHUP | POLLFREE)));
+	}
 	/* POLLFREE must have cleared the queue. */
 	WARN_ON_ONCE(waitqueue_active(wq_head));
 }
@@ -275,7 +282,9 @@ EXPORT_SYMBOL(prepare_to_wait_exclusive);
 void init_wait_entry(struct wait_queue_entry *wq_entry, int flags)
 {
 	wq_entry->flags = flags;
-	wq_entry->private = current;
+	__unsafe {
+		wq_entry->private = current;
+	}
 	wq_entry->func = autoremove_wake_function;
 	INIT_LIST_HEAD(&wq_entry->entry);
 }
@@ -469,6 +478,8 @@ int woken_wake_bit_function(struct wait_queue_entry *wq_entry, unsigned mode, in
 	smp_mb(); /* C */
 	wq_entry->flags |= WQ_FLAG_WOKEN;
 
-	return default_wake_function(wq_entry, mode, sync, key);
+	__unsafe {
+		return default_wake_function(wq_entry, mode, sync, key);
+	}
 }
 EXPORT_SYMBOL(woken_wake_bit_function);

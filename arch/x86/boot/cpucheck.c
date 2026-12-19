@@ -109,7 +109,8 @@ static int check_cpuflags(void)
  *
  * *err_flags_ptr is set to the flags error array if there are flags missing.
  */
-int check_cpu(int *cpu_level_ptr, int *req_level_ptr, u32 **err_flags_ptr)
+int check_cpu(int *__safec_nullable cpu_level_ptr, int *__safec_nullable req_level_ptr,
+	      u32 *__bidi_indexable __safec_nullable *__safec_nullable err_flags_ptr)
 {
 	int err;
 
@@ -164,9 +165,11 @@ int check_cpu(int *cpu_level_ptr, int *req_level_ptr, u32 **err_flags_ptr)
 		m_tmp = m;
 		m_tmp.l = ~0;
 		raw_wrmsr(0x80860004, &m_tmp);
-		asm("cpuid"
-		    : "+a" (level), "=d" (cpu.flags[0])
-		    : : "ecx", "ebx");
+		__unsafe {
+			asm("cpuid"
+			    : "+a" (level), "=d" (cpu.flags[0])
+			    : : "ecx", "ebx");
+		}
 		raw_wrmsr(0x80860004, &m);
 
 		err = check_cpuflags();

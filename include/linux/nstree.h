@@ -25,7 +25,7 @@ extern struct ns_tree_root uts_ns_tree;
 void ns_tree_node_init(struct ns_tree_node *node);
 void ns_tree_root_init(struct ns_tree_root *root);
 bool ns_tree_node_empty(const struct ns_tree_node *node);
-struct rb_node *ns_tree_node_add(struct ns_tree_node *node,
+struct rb_node *__safec_nullable ns_tree_node_add(struct ns_tree_node *node,
 				  struct ns_tree_root *root,
 				  int (*cmp)(struct rb_node *, const struct rb_node *));
 void ns_tree_node_del(struct ns_tree_node *node, struct ns_tree_root *root);
@@ -44,8 +44,8 @@ void ns_tree_node_del(struct ns_tree_node *node, struct ns_tree_root *root);
 u64 __ns_tree_gen_id(struct ns_common *ns, u64 id);
 void __ns_tree_add(struct ns_common *ns, struct ns_tree_root *ns_tree);
 void __ns_tree_remove(struct ns_common *ns, struct ns_tree_root *ns_tree);
-struct ns_common *ns_tree_lookup_rcu(u64 ns_id, int ns_type);
-struct ns_common *__ns_tree_adjoined_rcu(struct ns_common *ns,
+struct ns_common *__safec_nullable ns_tree_lookup_rcu(u64 ns_id, int ns_type);
+struct ns_common *__safec_nullable __ns_tree_adjoined_rcu(struct ns_common *ns,
 					 struct ns_tree_root *ns_tree,
 					 bool previous);
 

@@ -15,8 +15,24 @@
 #include "slab.h"
 #include "internal.h"
 
+static inline struct list_lru_node *
+__list_lru_node(struct list_lru *lru, int nid)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		struct list_lru_node *__bidi_indexable nodes;
+
+		nodes = __unsafe_forge_bidi_indexable(struct list_lru_node *,
+			lru->node, (size_t)nr_node_ids * sizeof(*lru->node));
+		return &nodes[nid];
+	}
+#else
+	return &lru->node[nid];
+#endif
+}
+
 static inline void lock_list_lru(struct list_lru_one *l, bool irq,
-				 unsigned long *irq_flags)
+				 unsigned long *__safec_nullable irq_flags)
 {
 	if (irq_flags)
 		spin_lock_irqsave(&l->lock, *irq_flags);
@@ -27,7 +43,7 @@ static inline void lock_list_lru(struct list_lru_one *l, bool irq,
 }
 
 static inline void unlock_list_lru(struct list_lru_one *l, bool irq_off,
-				   unsigned long *irq_flags)
+				   unsigned long *__safec_nullable irq_flags)
 {
 	if (irq_flags)
 		spin_unlock_irqrestore(&l->lock, *irq_flags);
@@ -137,15 +153,16 @@ static inline bool list_lru_memcg_aware(struct list_lru *lru)
 static inline struct list_lru_one *
 list_lru_from_memcg(struct list_lru *lru, int nid, struct mem_cgroup *memcg)
 {
-	return &lru->node[nid].lru;
+	return &__list_lru_node(lru, nid)->lru;
 }
 
 static inline struct list_lru_one *
 lock_list_lru_of_memcg(struct list_lru *lru, int nid,
 		       struct mem_cgroup **memcg, bool irq,
-		       unsigned long *irq_flags, bool skip_empty)
+		       unsigned long *__safec_nullable irq_flags,
+		       bool skip_empty)
 {
-	struct list_lru_one *l = &lru->node[nid].lru;
+	struct list_lru_one *l = &__list_lru_node(lru, nid)->lru;
 
 	lock_list_lru(l, irq, irq_flags);
 
@@ -203,7 +220,7 @@ bool __list_lru_add(struct list_lru *lru, struct list_lru_one *l,
 		 */
 		if (!l->nr_items++)
 			set_shrinker_bit(memcg, nid, lru_shrinker_id(lru));
-		atomic_long_inc(&lru->node[nid].nr_items);
+		atomic_long_inc(&__list_lru_node(lru, nid)->nr_items);
 		return true;
 	}
 	return false;
@@ -216,7 +233,7 @@ bool __list_lru_del(struct list_lru *lru, struct list_lru_one *l,
 	if (!list_empty(item)) {
 		list_del_init(item);
 		l->nr_items--;
-		atomic_long_dec(&lru->node[nid].nr_items);
+		atomic_long_dec(&__list_lru_node(lru, nid)->nr_items);
 		return true;
 	}
 	return false;
@@ -254,10 +271,16 @@ bool list_lru_add_obj(struct list_lru *lru, struct list_head *item)
 
 	if (list_lru_memcg_aware(lru)) {
 		rcu_read_lock();
-		ret = list_lru_add(lru, item, nid, mem_cgroup_from_virt(item));
+		__unsafe {
+			ret = list_lru_add(lru, item, nid, mem_cgroup_from_virt(item));
+		}
 		rcu_read_unlock();
 	} else {
+#ifdef __SAFE_C__
+		__unsafe { ret = list_lru_add(lru, item, nid, 0); }
+#else
 		ret = list_lru_add(lru, item, nid, NULL);
+#endif
 	}
 
 	return ret;
@@ -284,10 +307,16 @@ bool list_lru_del_obj(struct list_lru *lru, struct list_head *item)
 
 	if (list_lru_memcg_aware(lru)) {
 		rcu_read_lock();
-		ret = list_lru_del(lru, item, nid, mem_cgroup_from_virt(item));
+		__unsafe {
+			ret = list_lru_del(lru, item, nid, mem_cgroup_from_virt(item));
+		}
 		rcu_read_unlock();
 	} else {
+#ifdef __SAFE_C__
+		__unsafe { ret = list_lru_del(lru, item, nid, 0); }
+#else
 		ret = list_lru_del(lru, item, nid, NULL);
+#endif
 	}
 
 	return ret;
@@ -331,7 +360,7 @@ unsigned long list_lru_count_node(struct list_lru *lru, int nid)
 {
 	struct list_lru_node *nlru;
 
-	nlru = &lru->node[nid];
+	nlru = __list_lru_node(lru, nid);
 	return atomic_long_read(&nlru->nr_items);
 }
 EXPORT_SYMBOL_GPL(list_lru_count_node);
@@ -341,7 +370,7 @@ __list_lru_walk_one(struct list_lru *lru, int nid, struct mem_cgroup *memcg,
 		    list_lru_walk_cb isolate, void *cb_arg,
 		    unsigned long *nr_to_walk, bool irq_off)
 {
-	struct list_lru_node *nlru = &lru->node[nid];
+	struct list_lru_node *nlru = __list_lru_node(lru, nid);
 	struct list_lru_one *l = NULL;
 	struct list_head *item, *n;
 	unsigned long isolated = 0;
@@ -419,8 +448,15 @@ unsigned long list_lru_walk_node(struct list_lru *lru, int nid,
 {
 	long isolated = 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		isolated += list_lru_walk_one(lru, nid, 0, isolate, cb_arg,
+					      nr_to_walk);
+	}
+#else
 	isolated += list_lru_walk_one(lru, nid, NULL, isolate, cb_arg,
 				      nr_to_walk);
+#endif
 
 #ifdef CONFIG_MEMCG
 	if (*nr_to_walk > 0 && list_lru_memcg_aware(lru)) {
@@ -706,7 +742,7 @@ int __list_lru_init(struct list_lru *lru, bool memcg_aware, struct shrinker *shr
 		return -ENOMEM;
 
 	for_each_node(i)
-		init_one_lru(lru, &lru->node[i].lru);
+		init_one_lru(lru, &__list_lru_node(lru, i)->lru);
 
 	memcg_init_list_lru(lru, memcg_aware);
 	list_lru_register(lru);
@@ -725,7 +761,11 @@ void list_lru_destroy(struct list_lru *lru)
 
 	memcg_destroy_list_lru(lru);
 	kfree(lru->node);
+#ifdef __SAFE_C__
+	__unsafe { lru->node = __unsafe_forge_single(struct list_lru_node *, 0); }
+#else
 	lru->node = NULL;
+#endif
 
 #ifdef CONFIG_MEMCG
 	lru->shrinker_id = -1;

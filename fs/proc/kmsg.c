@@ -19,28 +19,44 @@
 
 static int kmsg_open(struct inode * inode, struct file * file)
 {
-	return do_syslog(SYSLOG_ACTION_OPEN, NULL, 0, SYSLOG_FROM_PROC);
+	__unsafe {
+		return do_syslog(SYSLOG_ACTION_OPEN, NULL, 0, SYSLOG_FROM_PROC);
+	}
 }
 
 static int kmsg_release(struct inode * inode, struct file * file)
 {
-	(void) do_syslog(SYSLOG_ACTION_CLOSE, NULL, 0, SYSLOG_FROM_PROC);
+	__unsafe {
+		(void) do_syslog(SYSLOG_ACTION_CLOSE, NULL, 0, SYSLOG_FROM_PROC);
+	}
 	return 0;
 }
 
 static ssize_t kmsg_read(struct file *file, char __user *buf,
 			 size_t count, loff_t *ppos)
 {
-	if ((file->f_flags & O_NONBLOCK) &&
-	    !do_syslog(SYSLOG_ACTION_SIZE_UNREAD, NULL, 0, SYSLOG_FROM_PROC))
-		return -EAGAIN;
+	if (file->f_flags & O_NONBLOCK) {
+		int unread;
+		__unsafe {
+			unread = do_syslog(SYSLOG_ACTION_SIZE_UNREAD, NULL, 0,
+					   SYSLOG_FROM_PROC);
+		}
+		if (!unread)
+			return -EAGAIN;
+	}
 	return do_syslog(SYSLOG_ACTION_READ, buf, count, SYSLOG_FROM_PROC);
 }
 
 static __poll_t kmsg_poll(struct file *file, poll_table *wait)
 {
+	int unread;
+
 	poll_wait(file, &log_wait, wait);
-	if (do_syslog(SYSLOG_ACTION_SIZE_UNREAD, NULL, 0, SYSLOG_FROM_PROC))
+	__unsafe {
+		unread = do_syslog(SYSLOG_ACTION_SIZE_UNREAD, NULL, 0,
+				   SYSLOG_FROM_PROC);
+	}
+	if (unread)
 		return EPOLLIN | EPOLLRDNORM;
 	return 0;
 }
@@ -57,7 +73,9 @@ static const struct proc_ops kmsg_proc_ops = {
 
 static int __init proc_kmsg_init(void)
 {
-	proc_create("kmsg", S_IRUSR, NULL, &kmsg_proc_ops);
+	__unsafe {
+		proc_create("kmsg", S_IRUSR, NULL, &kmsg_proc_ops);
+	}
 	return 0;
 }
 fs_initcall(proc_kmsg_init);

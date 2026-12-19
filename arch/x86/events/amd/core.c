@@ -428,6 +428,11 @@ static void __amd_put_nb_event_constraints(struct cpu_hw_events *cpuc,
 	struct amd_nb *nb = cpuc->amd_nb;
 	int i;
 
+#ifdef __SAFE_C__
+	if (!nb)
+		return;
+#endif
+
 	/*
 	 * need to scan whole list because event may not have
 	 * been assigned during scheduling
@@ -437,7 +442,7 @@ static void __amd_put_nb_event_constraints(struct cpu_hw_events *cpuc,
 	 * when we come here
 	 */
 	for_each_set_bit(i, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct perf_event *tmp = event;
+		struct perf_event *__single __safec_nullable tmp = event;
 
 		if (try_cmpxchg(nb->owners + i, &tmp, NULL))
 			break;
@@ -495,6 +500,11 @@ __amd_get_nb_event_constraints(struct cpu_hw_events *cpuc, struct perf_event *ev
 	if (cpuc->is_fake)
 		return c;
 
+#ifdef __SAFE_C__
+	if (!nb)
+		return &emptyconstraint;
+#endif
+
 	/*
 	 * detect if already present, if so reuse
 	 *
@@ -534,7 +544,7 @@ __amd_get_nb_event_constraints(struct cpu_hw_events *cpuc, struct perf_event *ev
 	return &nb->event_constraints[new];
 }
 
-static struct amd_nb *amd_alloc_nb(int cpu)
+static struct amd_nb *__safec_nullable amd_alloc_nb(int cpu)
 {
 	struct amd_nb *nb;
 	int i;
@@ -604,7 +614,7 @@ static int amd_pmu_cpu_prepare(int cpu)
 static void amd_pmu_cpu_starting(int cpu)
 {
 	struct cpu_hw_events *cpuc = &per_cpu(cpu_hw_events, cpu);
-	void **onln = &cpuc->kfree_on_online[X86_PERF_KFREE_SHARED];
+	void *_Unchecked __safec_nullable *onln = &cpuc->kfree_on_online[X86_PERF_KFREE_SHARED];
 	struct amd_nb *nb;
 	int i, nb_id;
 
@@ -619,18 +629,22 @@ static void amd_pmu_cpu_starting(int cpu)
 
 	for_each_online_cpu(i) {
 		nb = per_cpu(cpu_hw_events, i).amd_nb;
-		if (WARN_ON_ONCE(!nb))
+		if (!nb) {
+			WARN_ON_ONCE(1);
 			continue;
+		}
 
 		if (nb->nb_id == nb_id) {
-			*onln = cpuc->amd_nb;
+			__unsafe { *onln = cpuc->amd_nb; }
 			cpuc->amd_nb = nb;
 			break;
 		}
 	}
 
-	cpuc->amd_nb->nb_id = nb_id;
-	cpuc->amd_nb->refcnt++;
+	if (cpuc->amd_nb) {
+		cpuc->amd_nb->nb_id = nb_id;
+		cpuc->amd_nb->refcnt++;
+	}
 }
 
 static void amd_pmu_cpu_dead(int cpu)
@@ -764,12 +778,14 @@ static void __amd_pmu_enable_all(void)
 		if (!test_bit(idx, cpuc->active_mask))
 			continue;
 
+		struct perf_event *event = cpuc->events[idx];
+
 		/*
 		 * FIXME: cpuc->events[idx] can become NULL in a subtle race
 		 * condition with NMI->throttle->x86_pmu_stop().
 		 */
-		if (cpuc->events[idx])
-			amd_pmu_enable_event(cpuc->events[idx]);
+		if (event)
+			amd_pmu_enable_event(event);
 	}
 }
 
@@ -945,7 +961,17 @@ static int amd_pmu_v2_snapshot_branch_stack(struct perf_branch_entry *entries, u
 
 	amd_pmu_lbr_read();
 	cnt = min(cnt, x86_pmu.lbr_nr);
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t bytes = sizeof(struct perf_branch_entry) * cnt;
+
+		memcpy(__unsafe_forge_bidi_indexable(struct perf_branch_entry *,
+						     entries, bytes),
+		       cpuc->lbr_entries, bytes);
+	}
+#else
 	memcpy(entries, cpuc->lbr_entries, sizeof(struct perf_branch_entry) * cnt);
+#endif
 
 	amd_pmu_v2_enable_all(0);
 	local_irq_restore(flags);
@@ -956,6 +982,7 @@ static int amd_pmu_v2_snapshot_branch_stack(struct perf_branch_entry *entries, u
 static int amd_pmu_v2_handle_irq(struct pt_regs *regs)
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	__unsafe
 	static atomic64_t status_warned = ATOMIC64_INIT(0);
 	u64 reserved, status, mask, new_bits, prev_bits;
 	struct perf_sample_data data;
@@ -999,6 +1026,8 @@ static int amd_pmu_v2_handle_irq(struct pt_regs *regs)
 			continue;
 
 		event = cpuc->events[idx];
+		if (!event)
+			continue;
 		hwc = &event->hw;
 		x86_perf_event_update(event);
 		mask = BIT_ULL(idx);

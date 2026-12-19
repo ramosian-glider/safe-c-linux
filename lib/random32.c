@@ -72,23 +72,41 @@ EXPORT_SYMBOL(prandom_u32_state);
  *	This is used for pseudo-randomness with no outside seeding.
  *	For more random results, use get_random_bytes().
  */
-void prandom_bytes_state(struct rnd_state *state, void *buf, size_t bytes)
+void prandom_bytes_state(struct rnd_state *state,
+			 void *__safec_sized_by(bytes) buf, size_t bytes)
 {
-	u8 *ptr = buf;
+	size_t rem_bytes = bytes;
+#ifdef __SAFE_C__
+	u8 *ptr;
 
-	while (bytes >= sizeof(u32)) {
+	__unsafe {
+		ptr = __unsafe_forge_bidi_indexable(u8 *, buf, rem_bytes);
+	}
+#else
+	u8 *ptr = buf;
+#endif
+
+	while (rem_bytes >= sizeof(u32)) {
+#ifdef __SAFE_C__
+		u32 val = prandom_u32_state(state);
+
+		__unsafe {
+			put_unaligned(val, (u32 *)ptr);
+		}
+#else
 		put_unaligned(prandom_u32_state(state), (u32 *) ptr);
+#endif
 		ptr += sizeof(u32);
-		bytes -= sizeof(u32);
+		rem_bytes -= sizeof(u32);
 	}
 
-	if (bytes > 0) {
+	if (rem_bytes > 0) {
 		u32 rem = prandom_u32_state(state);
 		do {
 			*ptr++ = (u8) rem;
-			bytes--;
+			rem_bytes--;
 			rem >>= BITS_PER_BYTE;
-		} while (bytes > 0);
+		} while (rem_bytes > 0);
 	}
 }
 EXPORT_SYMBOL(prandom_bytes_state);

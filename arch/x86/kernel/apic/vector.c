@@ -37,12 +37,21 @@ struct apic_chip_data {
 				has_reserved		: 1;
 };
 
-struct irq_domain *x86_vector_domain;
+struct irq_domain *__safec_nullable x86_vector_domain;
 EXPORT_SYMBOL_GPL(x86_vector_domain);
 static DEFINE_RAW_SPINLOCK(vector_lock);
 static cpumask_var_t vector_searchmask;
 static struct irq_chip lapic_controller;
-static struct irq_matrix *vector_matrix;
+static struct irq_matrix *__safec_nullable vector_matrix;
+
+static inline struct irq_matrix *x86_vector_matrix(void)
+{
+	struct irq_matrix *__safec_nullable m = vector_matrix;
+
+	if (!m)
+		BUG();
+	return m;
+}
 #ifdef CONFIG_SMP
 
 static void vector_cleanup_callback(struct timer_list *tmr);
@@ -72,13 +81,14 @@ void unlock_vector_lock(void)
 }
 
 void init_irq_alloc_info(struct irq_alloc_info *info,
-			 const struct cpumask *mask)
+			 const struct cpumask *__safec_nullable mask)
 {
 	memset(info, 0, sizeof(*info));
 	info->mask = mask;
 }
 
-void copy_irq_alloc_info(struct irq_alloc_info *dst, struct irq_alloc_info *src)
+void copy_irq_alloc_info(struct irq_alloc_info *dst,
+			 struct irq_alloc_info *__safec_nullable src)
 {
 	if (src)
 		*dst = *src;
@@ -86,7 +96,45 @@ void copy_irq_alloc_info(struct irq_alloc_info *dst, struct irq_alloc_info *src)
 		memset(dst, 0, sizeof(*dst));
 }
 
-static struct apic_chip_data *apic_chip_data(struct irq_data *irqd)
+#ifdef __SAFE_C__
+__unsafe static inline struct apic_chip_data *__safec_nullable
+apic_chip_data_from_ptr(void *__safec_nullable p)
+{
+	return p;
+}
+
+__unsafe static inline struct irq_alloc_info *
+irq_alloc_info_from_arg(void *arg)
+{
+	return arg;
+}
+
+static inline const char *__null_terminated
+fwname_skip_prefix(const char *__null_terminated s, size_t n)
+{
+	while (n-- && *s)
+		s++;
+	return s;
+}
+#else
+static inline struct apic_chip_data *apic_chip_data_from_ptr(void *p)
+{
+	return p;
+}
+
+static inline struct irq_alloc_info *irq_alloc_info_from_arg(void *arg)
+{
+	return arg;
+}
+
+static inline const char *fwname_skip_prefix(const char *s, size_t n)
+{
+	return s + n;
+}
+#endif
+
+static struct apic_chip_data *__safec_nullable
+apic_chip_data_nullable(struct irq_data *__safec_nullable irqd)
 {
 	if (!irqd)
 		return NULL;
@@ -94,20 +142,32 @@ static struct apic_chip_data *apic_chip_data(struct irq_data *irqd)
 	while (irqd->parent_data)
 		irqd = irqd->parent_data;
 
-	return irqd->chip_data;
+	return apic_chip_data_from_ptr(irqd->chip_data);
+}
+
+static struct apic_chip_data *apic_chip_data(struct irq_data *irqd)
+{
+	struct apic_chip_data *__safec_nullable apicd = apic_chip_data_nullable(irqd);
+
+	if (!apicd)
+		BUG();
+	return apicd;
 }
 
 struct irq_cfg *irqd_cfg(struct irq_data *irqd)
 {
 	struct apic_chip_data *apicd = apic_chip_data(irqd);
 
-	return apicd ? &apicd->hw_irq_cfg : NULL;
+	return &apicd->hw_irq_cfg;
 }
 EXPORT_SYMBOL_GPL(irqd_cfg);
 
-struct irq_cfg *irq_cfg(unsigned int irq)
+struct irq_cfg *__safec_nullable irq_cfg(unsigned int irq)
 {
-	return irqd_cfg(irq_get_irq_data(irq));
+	struct irq_data *__safec_nullable irqd = irq_get_irq_data(irq);
+	struct apic_chip_data *__safec_nullable apicd = apic_chip_data_nullable(irqd);
+
+	return apicd ? &apicd->hw_irq_cfg : NULL;
 }
 
 static struct apic_chip_data *alloc_apic_chip_data(int node)
@@ -144,7 +204,7 @@ static void apic_update_irq_cfg(struct irq_data *irqd, unsigned int vector,
 static void apic_free_vector(unsigned int cpu, unsigned int vector, bool managed)
 {
 	apic_update_vector(cpu, vector, false);
-	irq_matrix_free(vector_matrix, cpu, vector, managed);
+	irq_matrix_free(x86_vector_matrix(), cpu, vector, managed);
 }
 
 static void chip_data_update(struct irq_data *irqd, unsigned int newvec, unsigned int newcpu)
@@ -187,8 +247,21 @@ static void chip_data_update(struct irq_data *irqd, unsigned int newvec, unsigne
 setnew:
 	apicd->vector = newvec;
 	apicd->cpu = newcpu;
+#ifdef __SAFE_C__
+	{
+		struct irq_desc *__single __safec_nullable prev_desc;
+
+		__unsafe {
+			prev_desc = __unsafe_forge_single(struct irq_desc *,
+							  (unsigned long)per_cpu(vector_irq, newcpu)[newvec]);
+		}
+		BUG_ON(!IS_ERR_OR_NULL(prev_desc));
+		__unsafe { per_cpu(vector_irq, newcpu)[newvec] = desc; }
+	}
+#else
 	BUG_ON(!IS_ERR_OR_NULL(per_cpu(vector_irq, newcpu)[newvec]));
 	per_cpu(vector_irq, newcpu)[newvec] = desc;
+#endif
 	apic_update_irq_cfg(irqd, newvec, newcpu);
 }
 
@@ -208,7 +281,7 @@ static int reserve_managed_vector(struct irq_data *irqd)
 
 	raw_spin_lock_irqsave(&vector_lock, flags);
 	apicd->is_managed = true;
-	ret = irq_matrix_reserve_managed(vector_matrix, affmsk);
+	ret = irq_matrix_reserve_managed(x86_vector_matrix(), affmsk);
 	raw_spin_unlock_irqrestore(&vector_lock, flags);
 	trace_vector_reserve_managed(irqd->irq, ret);
 	return ret;
@@ -218,7 +291,7 @@ static void reserve_irq_vector_locked(struct irq_data *irqd)
 {
 	struct apic_chip_data *apicd = apic_chip_data(irqd);
 
-	irq_matrix_reserve(vector_matrix);
+	irq_matrix_reserve(x86_vector_matrix());
 	apicd->can_reserve = true;
 	apicd->has_reserved = true;
 	irqd_set_can_reserve(irqd);
@@ -263,7 +336,7 @@ assign_vector_locked(struct irq_data *irqd, const struct cpumask *dest)
 	if (apicd->move_in_progress || !hlist_unhashed(&apicd->clist))
 		return -EBUSY;
 
-	vector = irq_matrix_alloc(vector_matrix, dest, resvd, &cpu);
+	vector = irq_matrix_alloc(x86_vector_matrix(), dest, resvd, &cpu);
 	trace_vector_alloc(irqd->irq, vector, resvd, vector);
 	if (vector < 0)
 		return vector;
@@ -338,7 +411,7 @@ assign_managed_vector(struct irq_data *irqd, const struct cpumask *dest)
 	/* set_affinity might call here for nothing */
 	if (apicd->vector && cpumask_test_cpu(apicd->cpu, vector_searchmask))
 		return 0;
-	vector = irq_matrix_alloc_managed(vector_matrix, vector_searchmask,
+	vector = irq_matrix_alloc_managed(x86_vector_matrix(), vector_searchmask,
 					  &cpu);
 	trace_vector_alloc_managed(irqd->irq, vector, vector);
 	if (vector < 0)
@@ -362,7 +435,7 @@ static void clear_irq_vector(struct irq_data *irqd)
 	trace_vector_clear(irqd->irq, vector, apicd->cpu, apicd->prev_vector,
 			   apicd->prev_cpu);
 
-	per_cpu(vector_irq, apicd->cpu)[vector] = VECTOR_SHUTDOWN;
+	__unsafe { per_cpu(vector_irq, apicd->cpu)[vector] = VECTOR_SHUTDOWN; }
 	apic_free_vector(apicd->cpu, vector, managed);
 	apicd->vector = 0;
 
@@ -371,7 +444,7 @@ static void clear_irq_vector(struct irq_data *irqd)
 	if (!vector)
 		return;
 
-	per_cpu(vector_irq, apicd->prev_cpu)[vector] = VECTOR_SHUTDOWN;
+	__unsafe { per_cpu(vector_irq, apicd->prev_cpu)[vector] = VECTOR_SHUTDOWN; }
 	apic_free_vector(apicd->prev_cpu, vector, managed);
 	apicd->prev_vector = 0;
 	apicd->move_in_progress = 0;
@@ -490,29 +563,36 @@ static void vector_free_reserved_and_managed(struct irq_data *irqd)
 			      apicd->has_reserved);
 
 	if (apicd->has_reserved)
-		irq_matrix_remove_reserved(vector_matrix);
+		irq_matrix_remove_reserved(x86_vector_matrix());
 	if (apicd->is_managed)
-		irq_matrix_remove_managed(vector_matrix, dest);
+		irq_matrix_remove_managed(x86_vector_matrix(), dest);
 }
 
 static void x86_vector_free_irqs(struct irq_domain *domain,
 				 unsigned int virq, unsigned int nr_irqs)
 {
-	struct apic_chip_data *apicd;
-	struct irq_data *irqd;
+	struct irq_domain *__safec_nullable vec_dom = x86_vector_domain;
+	struct irq_domain *dom;
+	struct apic_chip_data *__safec_nullable apicd;
+	struct irq_data *__safec_nullable irqd;
 	unsigned long flags;
 	int i;
 
+	if (!vec_dom)
+		return;
+	dom = vec_dom;
+
 	for (i = 0; i < nr_irqs; i++) {
-		irqd = irq_domain_get_irq_data(x86_vector_domain, virq + i);
+		irqd = irq_domain_get_irq_data(dom, virq + i);
 		if (irqd && irqd->chip_data) {
 			raw_spin_lock_irqsave(&vector_lock, flags);
 			clear_irq_vector(irqd);
 			vector_free_reserved_and_managed(irqd);
-			apicd = irqd->chip_data;
+			apicd = apic_chip_data_from_ptr(irqd->chip_data);
 			irq_domain_reset_irq_data(irqd);
 			raw_spin_unlock_irqrestore(&vector_lock, flags);
-			free_apic_chip_data(apicd);
+			if (apicd)
+				free_apic_chip_data(apicd);
 		}
 	}
 }
@@ -548,9 +628,9 @@ static bool vector_configure_legacy(unsigned int virq, struct irq_data *irqd,
 static int x86_vector_alloc_irqs(struct irq_domain *domain, unsigned int virq,
 				 unsigned int nr_irqs, void *arg)
 {
-	struct irq_alloc_info *info = arg;
+	struct irq_alloc_info *info = irq_alloc_info_from_arg(arg);
 	struct apic_chip_data *apicd;
-	struct irq_data *irqd;
+	struct irq_data *__safec_nullable irqd;
 	int i, err, node;
 
 	if (apic_is_disabled)
@@ -566,7 +646,8 @@ static int x86_vector_alloc_irqs(struct irq_domain *domain, unsigned int virq,
 
 	for (i = 0; i < nr_irqs; i++) {
 		irqd = irq_domain_get_irq_data(domain, virq + i);
-		BUG_ON(!irqd);
+		if (!irqd)
+			BUG();
 		node = irq_data_get_node(irqd);
 		WARN_ON_ONCE(irqd->chip_data);
 		apicd = alloc_apic_chip_data(node);
@@ -577,7 +658,7 @@ static int x86_vector_alloc_irqs(struct irq_domain *domain, unsigned int virq,
 
 		apicd->irq = virq + i;
 		irqd->chip = &lapic_controller;
-		irqd->chip_data = apicd;
+		__unsafe { irqd->chip_data = apicd; }
 		irqd->hwirq = virq + i;
 		irqd_set_single_target(irqd);
 		/*
@@ -627,7 +708,7 @@ static void x86_vector_debug_show(struct seq_file *m, struct irq_domain *d,
 	int irq;
 
 	if (!irqd) {
-		irq_matrix_debug_show(m, vector_matrix, ind);
+		irq_matrix_debug_show(m, x86_vector_matrix(), ind);
 		return;
 	}
 
@@ -663,28 +744,50 @@ static void x86_vector_debug_show(struct seq_file *m, struct irq_domain *d,
 
 int x86_fwspec_is_ioapic(struct irq_fwspec *fwspec)
 {
-	if (fwspec->param_count != 1)
+	struct fwnode_handle *__safec_nullable fwnode = fwspec->fwnode;
+	struct device_node *__safec_nullable np;
+
+	if (fwspec->param_count != 1 || !fwnode)
 		return 0;
 
-	if (is_fwnode_irqchip(fwspec->fwnode)) {
-		const char *fwname = fwnode_get_name(fwspec->fwnode);
+	if (is_fwnode_irqchip(fwnode)) {
+#ifdef __SAFE_C__
+		const char *__null_terminated __safec_nullable fwname;
+
+		__unsafe {
+			fwname = __unsafe_forge_null_terminated(const char *,
+								fwnode_get_name(fwnode));
+		}
+#else
+		const char *fwname = fwnode_get_name(fwnode);
+#endif
 		return fwname && !strncmp(fwname, "IO-APIC-", 8) &&
-			simple_strtol(fwname+8, NULL, 10) == fwspec->param[0];
+			simple_strtol(fwname_skip_prefix(fwname, 8), NULL, 10) == fwspec->param[0];
 	}
-	return to_of_node(fwspec->fwnode) &&
-		of_device_is_compatible(to_of_node(fwspec->fwnode),
-					"intel,ce4100-ioapic");
+	np = to_of_node(fwnode);
+	return np && of_device_is_compatible(np, "intel,ce4100-ioapic");
 }
 
 int x86_fwspec_is_hpet(struct irq_fwspec *fwspec)
 {
-	if (fwspec->param_count != 1)
+	struct fwnode_handle *__safec_nullable fwnode = fwspec->fwnode;
+
+	if (fwspec->param_count != 1 || !fwnode)
 		return 0;
 
-	if (is_fwnode_irqchip(fwspec->fwnode)) {
-		const char *fwname = fwnode_get_name(fwspec->fwnode);
+	if (is_fwnode_irqchip(fwnode)) {
+#ifdef __SAFE_C__
+		const char *__null_terminated __safec_nullable fwname;
+
+		__unsafe {
+			fwname = __unsafe_forge_null_terminated(const char *,
+								fwnode_get_name(fwnode));
+		}
+#else
+		const char *fwname = fwnode_get_name(fwnode);
+#endif
 		return fwname && !strncmp(fwname, "HPET-MSI-", 9) &&
-			simple_strtol(fwname+9, NULL, 10) == fwspec->param[0];
+			simple_strtol(fwname_skip_prefix(fwname, 9), NULL, 10) == fwspec->param[0];
 	}
 	return 0;
 }
@@ -748,7 +851,7 @@ void lapic_assign_legacy_vector(unsigned int irq, bool replace)
 	 * and movable in the cpu hotplug check and it prevents managed
 	 * irq reservation from touching it.
 	 */
-	irq_matrix_assign_system(vector_matrix, ISA_IRQ_VECTOR(irq), replace);
+	irq_matrix_assign_system(x86_vector_matrix(), ISA_IRQ_VECTOR(irq), replace);
 }
 
 void __init lapic_update_legacy_vectors(void)
@@ -776,13 +879,13 @@ void __init lapic_assign_system_vectors(void)
 	unsigned int i, vector;
 
 	for_each_set_bit(vector, system_vectors, NR_VECTORS)
-		irq_matrix_assign_system(vector_matrix, vector, false);
+		irq_matrix_assign_system(x86_vector_matrix(), vector, false);
 
 	if (nr_legacy_irqs() > 1)
 		lapic_assign_legacy_vector(PIC_CASCADE_IR, false);
 
 	/* System vectors are reserved, online it */
-	irq_matrix_online(vector_matrix);
+	irq_matrix_online(x86_vector_matrix());
 
 	/* Mark the preallocated legacy interrupts */
 	for (i = 0; i < nr_legacy_irqs(); i++) {
@@ -792,20 +895,24 @@ void __init lapic_assign_system_vectors(void)
 		 * in the IO/APIC code.
 		 */
 		if (i != PIC_CASCADE_IR)
-			irq_matrix_assign(vector_matrix, ISA_IRQ_VECTOR(i));
+			irq_matrix_assign(x86_vector_matrix(), ISA_IRQ_VECTOR(i));
 	}
 }
 
 int __init arch_early_irq_init(void)
 {
-	struct fwnode_handle *fn;
+	struct fwnode_handle *__safec_nullable fn;
+	struct irq_domain *__safec_nullable dom;
+	struct irq_matrix *__safec_nullable vm;
 
 	fn = irq_domain_alloc_named_fwnode("VECTOR");
-	BUG_ON(!fn);
-	x86_vector_domain = irq_domain_create_tree(fn, &x86_vector_domain_ops,
-						   NULL);
-	BUG_ON(x86_vector_domain == NULL);
-	irq_set_default_domain(x86_vector_domain);
+	if (!fn)
+		BUG();
+	dom = irq_domain_create_tree(fn, &x86_vector_domain_ops, NULL);
+	if (!dom)
+		BUG();
+	x86_vector_domain = dom;
+	irq_set_default_domain(dom);
 
 	BUG_ON(!alloc_cpumask_var(&vector_searchmask, GFP_KERNEL));
 
@@ -813,16 +920,18 @@ int __init arch_early_irq_init(void)
 	 * Allocate the vector matrix allocator data structure and limit the
 	 * search area.
 	 */
-	vector_matrix = irq_alloc_matrix(NR_VECTORS, FIRST_EXTERNAL_VECTOR,
-					 FIRST_SYSTEM_VECTOR);
-	BUG_ON(!vector_matrix);
+	vm = irq_alloc_matrix(NR_VECTORS, FIRST_EXTERNAL_VECTOR,
+			      FIRST_SYSTEM_VECTOR);
+	if (!vm)
+		BUG();
+	vector_matrix = vm;
 
 	return arch_early_ioapic_init();
 }
 
 #ifdef CONFIG_SMP
 
-static struct irq_desc *__setup_vector_irq(int vector)
+static struct irq_desc *__safec_nullable __setup_vector_irq(int vector)
 {
 	int isairq = vector - ISA_IRQ_VECTOR(0);
 
@@ -843,7 +952,7 @@ void lapic_online(void)
 	lockdep_assert_held(&vector_lock);
 
 	/* Online the vector matrix array for this CPU */
-	irq_matrix_online(vector_matrix);
+	irq_matrix_online(x86_vector_matrix());
 
 	/*
 	 * The interrupt affinity logic never targets interrupts to offline
@@ -869,7 +978,7 @@ void lapic_offline(void)
 	/* In case the vector cleanup timer has not expired */
 	__vector_cleanup(cl, false);
 
-	irq_matrix_offline(vector_matrix);
+	irq_matrix_offline(x86_vector_matrix());
 	WARN_ON_ONCE(timer_delete_sync_try(&cl->timer) < 0);
 	WARN_ON_ONCE(!hlist_empty(&cl->head));
 
@@ -1163,15 +1272,15 @@ int lapic_can_unplug_cpu(void)
 	int ret = 0;
 
 	raw_spin_lock(&vector_lock);
-	tomove = irq_matrix_allocated(vector_matrix);
-	avl = irq_matrix_available(vector_matrix, true);
+	tomove = irq_matrix_allocated(x86_vector_matrix());
+	avl = irq_matrix_available(x86_vector_matrix(), true);
 	if (avl < tomove) {
 		pr_warn("CPU %u has %u vectors, %u available. Cannot disable CPU\n",
 			cpu, tomove, avl);
 		ret = -ENOSPC;
 		goto out;
 	}
-	rsvd = irq_matrix_reserved(vector_matrix);
+	rsvd = irq_matrix_reserved(x86_vector_matrix());
 	if (avl < rsvd) {
 		pr_warn("Reserved vectors %u > available %u. IRQ request may fail\n",
 			rsvd, avl);
@@ -1354,8 +1463,17 @@ static int show_lapic __initdata = 1;
 static __init int setup_show_lapic(char *arg)
 {
 	int num = -1;
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
 
-	if (strcmp(arg, "all") == 0) {
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, arg);
+	}
+#else
+	const char *s = arg;
+#endif
+
+	if (strcmp(s, "all") == 0) {
 		show_lapic = CONFIG_NR_CPUS;
 	} else {
 		get_option(&arg, &num);

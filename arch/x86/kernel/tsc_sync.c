@@ -40,7 +40,11 @@ static struct timer_list tsc_sync_check_timer;
  */
 bool __read_mostly tsc_async_resets;
 
+#ifdef __SAFE_C__
+void mark_tsc_async_resets(const char *reason)
+#else
 void mark_tsc_async_resets(char *reason)
+#endif
 {
 	if (tsc_async_resets)
 		return;

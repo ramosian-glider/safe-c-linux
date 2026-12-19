@@ -58,7 +58,19 @@
 
 static unsigned int i_hash_mask __ro_after_init;
 static unsigned int i_hash_shift __ro_after_init;
+#ifdef __SAFE_C__
+static struct hlist_head *__safec_nullable __single inode_hashtable __ro_after_init;
+
+__unsafe static inline struct hlist_head *inode_hash_bucket(unsigned long h)
+{
+	struct hlist_head *__unsafe_indexable ht = inode_hashtable;
+
+	return __unsafe_forge_single(struct hlist_head *, ht + h);
+}
+#else
 static struct hlist_head *inode_hashtable __ro_after_init;
+#define inode_hash_bucket(h) (inode_hashtable + (h))
+#endif
 static __cacheline_aligned_in_smp DEFINE_SPINLOCK(inode_hash_lock);
 
 /*
@@ -72,7 +84,7 @@ EXPORT_SYMBOL(empty_aops);
 static DEFINE_PER_CPU(unsigned long, nr_inodes);
 static DEFINE_PER_CPU(unsigned long, nr_unused);
 
-static struct kmem_cache *inode_cachep __ro_after_init;
+static struct kmem_cache *__safec_nullable __single inode_cachep __ro_after_init;
 
 static long get_nr_inodes(void)
 {
@@ -233,7 +245,9 @@ int inode_init_always_gfp(struct super_block *sb, struct inode *inode, gfp_t gfp
 	atomic64_set(&inode->i_sequence, 0);
 	atomic_set(&inode->i_count, 1);
 	inode->i_op = &empty_iops;
-	inode->i_fop = &no_open_fops;
+	__unsafe {
+		inode->i_fop = &no_open_fops;
+	}
 	inode->i_ino = 0;
 	inode->__i_nlink = 1;
 	inode->i_opflags = 0;
@@ -249,9 +263,11 @@ int inode_init_always_gfp(struct super_block *sb, struct inode *inode, gfp_t gfp
 	inode->i_blocks = 0;
 	inode->i_bytes = 0;
 	inode->i_generation = 0;
-	inode->i_pipe = NULL;
-	inode->i_cdev = NULL;
-	inode->i_link = NULL;
+	__unsafe {
+		inode->i_pipe = NULL;
+		inode->i_cdev = NULL;
+		inode->i_link = NULL;
+	}
 	inode->i_dir_seq = 0;
 	inode->i_rdev = 0;
 	inode->dirtied_when = 0;
@@ -263,10 +279,16 @@ int inode_init_always_gfp(struct super_block *sb, struct inode *inode, gfp_t gfp
 #endif
 
 	spin_lock_init(&inode->i_lock);
+#if !defined(__SAFE_C__) || defined(CONFIG_LOCKDEP)
 	lockdep_set_class(&inode->i_lock, &sb->s_type->i_lock_key);
+#endif
 
-	init_rwsem(&inode->i_rwsem);
+	__unsafe {
+		init_rwsem(&inode->i_rwsem);
+	}
+#if !defined(__SAFE_C__) || defined(CONFIG_LOCKDEP)
 	lockdep_set_class(&inode->i_rwsem, &sb->s_type->i_mutex_key);
+#endif
 
 	atomic_set(&inode->i_dio_count, 0);
 
@@ -277,15 +299,23 @@ int inode_init_always_gfp(struct super_block *sb, struct inode *inode, gfp_t gfp
 	atomic_set(&mapping->i_mmap_writable, 0);
 	mapping_set_gfp_mask(mapping, GFP_HIGHUSER_MOVABLE);
 	mapping->writeback_index = 0;
-	init_rwsem(&mapping->invalidate_lock);
+	__unsafe {
+		init_rwsem(&mapping->invalidate_lock);
+	}
+#if !defined(__SAFE_C__) || defined(CONFIG_LOCKDEP)
 	lockdep_set_class_and_name(&mapping->invalidate_lock,
 				   &sb->s_type->invalidate_lock_key,
 				   "mapping.invalidate_lock");
+#endif
 	if (sb->s_iflags & SB_I_STABLE_WRITES)
 		mapping_set_stable_writes(mapping);
-	inode->i_private = NULL;
+	__unsafe {
+		inode->i_private = NULL;
+	}
 	inode->i_mapping = mapping;
-	INIT_HLIST_HEAD(&inode->i_dentry);	/* buggered by rcu freeing */
+	__unsafe {
+		INIT_HLIST_HEAD(&inode->i_dentry);	/* buggered by rcu freeing */
+	}
 #ifdef CONFIG_FS_POSIX_ACL
 	inode->i_acl = inode->i_default_acl = ACL_NOT_CACHED;
 #endif
@@ -293,7 +323,9 @@ int inode_init_always_gfp(struct super_block *sb, struct inode *inode, gfp_t gfp
 #ifdef CONFIG_FSNOTIFY
 	inode->i_fsnotify_mask = 0;
 #endif
-	inode->i_flctx = NULL;
+	__unsafe {
+		inode->i_flctx = NULL;
+	}
 
 	if (unlikely(security_inode_alloc(inode, gfp)))
 		return -ENOMEM;
@@ -306,17 +338,21 @@ EXPORT_SYMBOL(inode_init_always_gfp);
 
 void free_inode_nonrcu(struct inode *inode)
 {
-	kmem_cache_free(inode_cachep, inode);
+	__unsafe {
+		kmem_cache_free(inode_cachep, inode);
+	}
 }
 EXPORT_SYMBOL(free_inode_nonrcu);
 
 static void i_callback(struct rcu_head *head)
 {
-	struct inode *inode = container_of(head, struct inode, i_rcu);
-	if (inode->free_inode)
-		inode->free_inode(inode);
-	else
-		free_inode_nonrcu(inode);
+	__unsafe {
+		struct inode *inode = container_of(head, struct inode, i_rcu);
+		if (inode->free_inode)
+			inode->free_inode(inode);
+		else
+			free_inode_nonrcu(inode);
+	}
 }
 
 /**
@@ -332,25 +368,36 @@ static void i_callback(struct rcu_head *head)
 struct inode *alloc_inode(struct super_block *sb)
 {
 	const struct super_operations *ops = sb->s_op;
-	struct inode *inode;
+	struct inode *__single inode;
 
 	if (ops->alloc_inode)
 		inode = ops->alloc_inode(sb);
-	else
+	else {
+#ifdef __SAFE_C__
+		__unsafe {
+			inode = (struct inode *)alloc_inode_sb(sb, inode_cachep, GFP_KERNEL);
+		}
+#else
 		inode = alloc_inode_sb(sb, inode_cachep, GFP_KERNEL);
+#endif
+	}
 
-	if (!inode)
-		return NULL;
+	if (!inode) {
+		__unsafe { return NULL; }
+	}
 
 	if (unlikely(inode_init_always(sb, inode))) {
 		if (ops->destroy_inode) {
 			ops->destroy_inode(inode);
-			if (!ops->free_inode)
-				return NULL;
+			if (!ops->free_inode) {
+				__unsafe { return NULL; }
+			}
 		}
-		inode->free_inode = ops->free_inode;
-		i_callback(&inode->i_rcu);
-		return NULL;
+		__unsafe {
+			inode->free_inode = ops->free_inode;
+			i_callback(&inode->i_rcu);
+			return NULL;
+		}
 	}
 
 	return inode;
@@ -388,8 +435,10 @@ static void destroy_inode(struct inode *inode)
 		if (!ops->free_inode)
 			return;
 	}
-	inode->free_inode = ops->free_inode;
-	call_rcu(&inode->i_rcu, i_callback);
+	__unsafe {
+		inode->free_inode = ops->free_inode;
+		call_rcu(&inode->i_rcu, i_callback);
+	}
 }
 
 /**
@@ -473,7 +522,9 @@ EXPORT_SYMBOL(inc_nlink);
 static void __address_space_init_once(struct address_space *mapping)
 {
 	xa_init_flags(&mapping->i_pages, XA_FLAGS_LOCK_IRQ | XA_FLAGS_ACCOUNT);
-	init_rwsem(&mapping->i_mmap_rwsem);
+	__unsafe {
+		init_rwsem(&mapping->i_mmap_rwsem);
+	}
 	spin_lock_init(&mapping->i_private_lock);
 	mapping->i_mmap = RB_ROOT_CACHED;
 }
@@ -494,7 +545,9 @@ void inode_init_once(struct inode *inode)
 {
 	memset(inode, 0, sizeof(*inode));
 	INIT_HLIST_NODE(&inode->i_hash);
-	INIT_LIST_HEAD(&inode->i_devices);
+	__unsafe {
+		INIT_LIST_HEAD(&inode->i_devices);
+	}
 	INIT_LIST_HEAD(&inode->i_io_list);
 	INIT_LIST_HEAD(&inode->i_wb_list);
 	INIT_LIST_HEAD(&inode->i_lru);
@@ -506,7 +559,15 @@ EXPORT_SYMBOL(inode_init_once);
 
 static void init_once(void *foo)
 {
+#ifdef __SAFE_C__
+	struct inode *__single inode;
+
+	__unsafe {
+		inode = (struct inode *) foo;
+	}
+#else
 	struct inode *inode = (struct inode *) foo;
+#endif
 
 	inode_init_once(inode);
 }
@@ -671,7 +732,7 @@ static unsigned long hash(struct super_block *sb, u64 hashval)
  */
 void __insert_inode_hash(struct inode *inode, u64 hashval)
 {
-	struct hlist_head *b = inode_hashtable + hash(inode->i_sb, hashval);
+	struct hlist_head *b = inode_hash_bucket(hash(inode->i_sb, hashval));
 
 	spin_lock(&inode_hash_lock);
 	spin_lock(&inode->i_lock);
@@ -699,56 +760,50 @@ EXPORT_SYMBOL(__remove_inode_hash);
 
 void dump_mapping(const struct address_space *mapping)
 {
-	struct inode *host;
-	const struct address_space_operations *a_ops;
-	struct hlist_node *dentry_first;
-	struct dentry *dentry_ptr;
-	struct dentry dentry;
-	char fname[64] = {};
-	u64 ino;
+	__unsafe {
+		struct inode *__single host;
+		const struct address_space_operations *__single a_ops;
+		struct hlist_node *__single dentry_first;
+		struct dentry *__single dentry_ptr;
+		struct dentry dentry;
+		char fname[64] = {};
+		u64 ino;
 
-	/*
-	 * If mapping is an invalid pointer, we don't want to crash
-	 * accessing it, so probe everything depending on it carefully.
-	 */
-	if (get_kernel_nofault(host, &mapping->host) ||
-	    get_kernel_nofault(a_ops, &mapping->a_ops)) {
-		pr_warn("invalid mapping:%px\n", mapping);
-		return;
+		if (get_kernel_nofault(host, &mapping->host) ||
+		    get_kernel_nofault(a_ops, &mapping->a_ops)) {
+			pr_warn("invalid mapping:%px\n", mapping);
+			return;
+		}
+
+		if (!host) {
+			pr_warn("aops:%ps\n", a_ops);
+			return;
+		}
+
+		if (get_kernel_nofault(dentry_first, &host->i_dentry.first) ||
+		    get_kernel_nofault(ino, &host->i_ino)) {
+			pr_warn("aops:%ps invalid inode:%px\n", a_ops, host);
+			return;
+		}
+
+		if (!dentry_first) {
+			pr_warn("aops:%ps ino:%llx\n", a_ops, ino);
+			return;
+		}
+
+		dentry_ptr = container_of(dentry_first, struct dentry, d_alias);
+		if (get_kernel_nofault(dentry, dentry_ptr) ||
+		    !dentry.d_parent || !dentry.d_name.name) {
+			pr_warn("aops:%ps ino:%llx invalid dentry:%px\n",
+					a_ops, ino, dentry_ptr);
+			return;
+		}
+
+		if (strncpy_from_kernel_nofault(fname, dentry.d_name.name, 63) < 0)
+			strscpy(fname, "<invalid>");
+		pr_warn("aops:%ps ino:%llx dentry name(?):\"%s\"\n",
+			a_ops, ino, fname);
 	}
-
-	if (!host) {
-		pr_warn("aops:%ps\n", a_ops);
-		return;
-	}
-
-	if (get_kernel_nofault(dentry_first, &host->i_dentry.first) ||
-	    get_kernel_nofault(ino, &host->i_ino)) {
-		pr_warn("aops:%ps invalid inode:%px\n", a_ops, host);
-		return;
-	}
-
-	if (!dentry_first) {
-		pr_warn("aops:%ps ino:%llx\n", a_ops, ino);
-		return;
-	}
-
-	dentry_ptr = container_of(dentry_first, struct dentry, d_alias);
-	if (get_kernel_nofault(dentry, dentry_ptr) ||
-	    !dentry.d_parent || !dentry.d_name.name) {
-		pr_warn("aops:%ps ino:%llx invalid dentry:%px\n",
-				a_ops, ino, dentry_ptr);
-		return;
-	}
-
-	if (strncpy_from_kernel_nofault(fname, dentry.d_name.name, 63) < 0)
-		strscpy(fname, "<invalid>");
-	/*
-	 * Even if strncpy_from_kernel_nofault() succeeded,
-	 * the fname could be unreliable
-	 */
-	pr_warn("aops:%ps ino:%llx dentry name(?):\"%s\"\n",
-		a_ops, ino, fname);
 }
 
 void clear_inode(struct inode *inode)
@@ -831,8 +886,10 @@ static void evict(struct inode *inode)
 		truncate_inode_pages_final(&inode->i_data);
 		clear_inode(inode);
 	}
-	if (S_ISCHR(inode->i_mode) && inode->i_cdev)
-		cd_forget(inode);
+	__unsafe {
+		if (S_ISCHR(inode->i_mode) && inode->i_cdev)
+			cd_forget(inode);
+	}
 
 	remove_inode_hash(inode);
 
@@ -939,7 +996,15 @@ EXPORT_SYMBOL_GPL(evict_inodes);
 static enum lru_status inode_lru_isolate(struct list_head *item,
 		struct list_lru_one *lru, void *arg)
 {
+#ifdef __SAFE_C__
+	struct list_head *__single freeable;
+
+	__unsafe {
+		freeable = (struct list_head *)arg;
+	}
+#else
 	struct list_head *freeable = arg;
+#endif
 	struct inode	*inode = container_of(item, struct inode, i_lru);
 
 	/*
@@ -1027,8 +1092,10 @@ long prune_icache_sb(struct super_block *sb, struct shrink_control *sc)
 	LIST_HEAD(freeable);
 	long freed;
 
-	freed = list_lru_shrink_walk(&sb->s_inode_lru, sc,
-				     inode_lru_isolate, &freeable);
+	__unsafe {
+		freed = list_lru_shrink_walk(&sb->s_inode_lru, sc,
+					     inode_lru_isolate, &freeable);
+	}
 	dispose_list(&freeable);
 	return freed;
 }
@@ -1039,7 +1106,7 @@ static bool igrab_from_hash(struct inode *inode);
 /*
  * Called with the inode lock held.
  */
-static struct inode *find_inode(struct super_block *sb,
+static struct inode *__safec_nullable find_inode(struct super_block *sb,
 				struct hlist_head *head,
 				int (*test)(struct inode *, void *),
 				void *data, bool hash_locked,
@@ -1072,7 +1139,10 @@ repeat:
 		if (unlikely(inode_state_read(inode) & I_CREATING)) {
 			spin_unlock(&inode->i_lock);
 			rcu_read_unlock();
-			return ERR_PTR(-ESTALE);
+			__unsafe {
+				return __unsafe_forge_single(struct inode *,
+							     ERR_PTR(-ESTALE));
+			}
 		}
 		__iget(inode);
 		*isnew = !!(inode_state_read(inode) & I_NEW);
@@ -1088,7 +1158,7 @@ repeat:
  * find_inode_fast is the fast path version of find_inode, see the comment at
  * iget_locked for details.
  */
-static struct inode *find_inode_fast(struct super_block *sb,
+static struct inode *__safec_nullable find_inode_fast(struct super_block *sb,
 				struct hlist_head *head, u64 ino,
 				bool hash_locked, bool *isnew)
 {
@@ -1119,7 +1189,10 @@ repeat:
 		if (unlikely(inode_state_read(inode) & I_CREATING)) {
 			spin_unlock(&inode->i_lock);
 			rcu_read_unlock();
-			return ERR_PTR(-ESTALE);
+			__unsafe {
+				return __unsafe_forge_single(struct inode *,
+							     ERR_PTR(-ESTALE));
+			}
 		}
 		__iget(inode);
 		*isnew = !!(inode_state_read(inode) & I_NEW);
@@ -1207,7 +1280,9 @@ void lockdep_annotate_inode_mutex_key(struct inode *inode)
 			/*
 			 * ensure nobody is actually holding i_rwsem
 			 */
-			init_rwsem(&inode->i_rwsem);
+			__unsafe {
+				init_rwsem(&inode->i_rwsem);
+			}
 			lockdep_set_class(&inode->i_rwsem,
 					  &type->i_mutex_dir_key);
 		}
@@ -1319,7 +1394,7 @@ struct inode *inode_insert5(struct inode *inode, u64 hashval,
 			    int (*test)(struct inode *, void *),
 			    int (*set)(struct inode *, void *), void *data)
 {
-	struct hlist_head *head = inode_hashtable + hash(inode->i_sb, hashval);
+	struct hlist_head *head = inode_hash_bucket(hash(inode->i_sb, hashval));
 	struct inode *old;
 	bool isnew;
 
@@ -1334,8 +1409,9 @@ again:
 		 * Use the old inode instead of the preallocated one.
 		 */
 		spin_unlock(&inode_hash_lock);
-		if (IS_ERR(old))
-			return NULL;
+		if (IS_ERR(old)) {
+			__unsafe { return NULL; }
+		}
 		if (unlikely(isnew))
 			wait_on_new_inode(old);
 		if (unlikely(inode_unhashed(old))) {
@@ -1347,7 +1423,7 @@ again:
 
 	if (set && unlikely(set(inode, data))) {
 		spin_unlock(&inode_hash_lock);
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 	/*
@@ -1426,7 +1502,7 @@ struct inode *iget5_locked_rcu(struct super_block *sb, u64 hashval,
 		int (*test)(struct inode *, void *),
 		int (*set)(struct inode *, void *), void *data)
 {
-	struct hlist_head *head = inode_hashtable + hash(sb, hashval);
+	struct hlist_head *head = inode_hash_bucket(hash(sb, hashval));
 	struct inode *inode, *new;
 	bool isnew;
 
@@ -1435,8 +1511,9 @@ struct inode *iget5_locked_rcu(struct super_block *sb, u64 hashval,
 again:
 	inode = find_inode(sb, head, test, data, false, &isnew);
 	if (inode) {
-		if (IS_ERR(inode))
-			return NULL;
+		if (IS_ERR(inode)) {
+			__unsafe { return NULL; }
+		}
 		if (unlikely(isnew))
 			wait_on_new_inode(inode);
 		if (unlikely(inode_unhashed(inode))) {
@@ -1452,7 +1529,7 @@ again:
 		if (unlikely(inode != new))
 			destroy_inode(new);
 	}
-	return inode;
+	__unsafe { return inode; }
 }
 EXPORT_SYMBOL_GPL(iget5_locked_rcu);
 
@@ -1471,7 +1548,7 @@ EXPORT_SYMBOL_GPL(iget5_locked_rcu);
  */
 struct inode *iget_locked(struct super_block *sb, u64 ino)
 {
-	struct hlist_head *head = inode_hashtable + hash(sb, ino);
+	struct hlist_head *head = inode_hash_bucket(hash(sb, ino));
 	struct inode *inode;
 	bool isnew;
 
@@ -1480,8 +1557,9 @@ struct inode *iget_locked(struct super_block *sb, u64 ino)
 again:
 	inode = find_inode_fast(sb, head, ino, false, &isnew);
 	if (inode) {
-		if (IS_ERR(inode))
-			return NULL;
+		if (IS_ERR(inode)) {
+			__unsafe { return NULL; }
+		}
 		if (unlikely(isnew))
 			wait_on_new_inode(inode);
 		if (unlikely(inode_unhashed(inode))) {
@@ -1520,8 +1598,9 @@ again:
 		 */
 		spin_unlock(&inode_hash_lock);
 		destroy_inode(inode);
-		if (IS_ERR(old))
-			return NULL;
+		if (IS_ERR(old)) {
+			__unsafe { return NULL; }
+		}
 		inode = old;
 		if (unlikely(isnew))
 			wait_on_new_inode(inode);
@@ -1530,7 +1609,7 @@ again:
 			goto again;
 		}
 	}
-	return inode;
+	__unsafe { return inode; }
 }
 EXPORT_SYMBOL(iget_locked);
 
@@ -1543,7 +1622,7 @@ EXPORT_SYMBOL(iget_locked);
  */
 static int test_inode_iunique(struct super_block *sb, u64 ino)
 {
-	struct hlist_head *b = inode_hashtable + hash(sb, ino);
+	struct hlist_head *b = inode_hash_bucket(hash(sb, ino));
 	struct inode *inode;
 
 	hlist_for_each_entry_rcu(inode, b, i_hash) {
@@ -1574,8 +1653,8 @@ ino_t iunique(struct super_block *sb, ino_t max_reserved)
 	 * error if st_ino won't fit in target struct field. Use 32bit counter
 	 * here to attempt to avoid that.
 	 */
-	static DEFINE_SPINLOCK(iunique_lock);
-	static unsigned int counter;
+	__unsafe static DEFINE_SPINLOCK(iunique_lock);
+	__unsafe static unsigned int counter;
 	ino_t res;
 
 	rcu_read_lock();
@@ -1626,7 +1705,7 @@ struct inode *igrab(struct inode *inode)
 		 */
 		inode = NULL;
 	}
-	return inode;
+	__unsafe { return inode; }
 }
 EXPORT_SYMBOL(igrab);
 
@@ -1689,14 +1768,14 @@ static bool igrab_from_hash(struct inode *inode)
 struct inode *ilookup5_nowait(struct super_block *sb, u64 hashval,
 		int (*test)(struct inode *, void *), void *data, bool *isnew)
 {
-	struct hlist_head *head = inode_hashtable + hash(sb, hashval);
+	struct hlist_head *head = inode_hash_bucket(hash(sb, hashval));
 	struct inode *inode;
 
 	spin_lock(&inode_hash_lock);
 	inode = find_inode(sb, head, test, data, true, isnew);
 	spin_unlock(&inode_hash_lock);
 
-	return IS_ERR(inode) ? NULL : inode;
+	__unsafe { return IS_ERR(inode) ? NULL : inode; }
 }
 EXPORT_SYMBOL(ilookup5_nowait);
 
@@ -1749,7 +1828,7 @@ EXPORT_SYMBOL(ilookup5);
  */
 struct inode *ilookup(struct super_block *sb, u64 ino)
 {
-	struct hlist_head *head = inode_hashtable + hash(sb, ino);
+	struct hlist_head *head = inode_hash_bucket(hash(sb, ino));
 	struct inode *inode;
 	bool isnew;
 
@@ -1759,8 +1838,9 @@ again:
 	inode = find_inode_fast(sb, head, ino, false, &isnew);
 
 	if (inode) {
-		if (IS_ERR(inode))
-			return NULL;
+		if (IS_ERR(inode)) {
+			__unsafe { return NULL; }
+		}
 		if (unlikely(isnew))
 			wait_on_new_inode(inode);
 		if (unlikely(inode_unhashed(inode))) {
@@ -1768,7 +1848,7 @@ again:
 			goto again;
 		}
 	}
-	return inode;
+	__unsafe { return inode; }
 }
 EXPORT_SYMBOL(ilookup);
 
@@ -1801,7 +1881,7 @@ struct inode *find_inode_nowait(struct super_block *sb,
 					     void *),
 				void *data)
 {
-	struct hlist_head *head = inode_hashtable + hash(sb, hashval);
+	struct hlist_head *head = inode_hash_bucket(hash(sb, hashval));
 	struct inode *inode, *ret_inode = NULL;
 	int mval;
 
@@ -1818,7 +1898,7 @@ struct inode *find_inode_nowait(struct super_block *sb,
 	}
 out:
 	spin_unlock(&inode_hash_lock);
-	return ret_inode;
+	__unsafe { return ret_inode; }
 }
 EXPORT_SYMBOL(find_inode_nowait);
 
@@ -1846,7 +1926,7 @@ EXPORT_SYMBOL(find_inode_nowait);
 struct inode *find_inode_rcu(struct super_block *sb, u64 hashval,
 			     int (*test)(struct inode *, void *), void *data)
 {
-	struct hlist_head *head = inode_hashtable + hash(sb, hashval);
+	struct hlist_head *head = inode_hash_bucket(hash(sb, hashval));
 	struct inode *inode;
 
 	RCU_LOCKDEP_WARN(!rcu_read_lock_held(),
@@ -1858,7 +1938,7 @@ struct inode *find_inode_rcu(struct super_block *sb, u64 hashval,
 		    test(inode, data))
 			return inode;
 	}
-	return NULL;
+	__unsafe { return NULL; }
 }
 EXPORT_SYMBOL(find_inode_rcu);
 
@@ -1884,7 +1964,7 @@ EXPORT_SYMBOL(find_inode_rcu);
 struct inode *find_inode_by_ino_rcu(struct super_block *sb,
 				    u64 ino)
 {
-	struct hlist_head *head = inode_hashtable + hash(sb, ino);
+	struct hlist_head *head = inode_hash_bucket(hash(sb, ino));
 	struct inode *inode;
 
 	RCU_LOCKDEP_WARN(!rcu_read_lock_held(),
@@ -1896,7 +1976,7 @@ struct inode *find_inode_by_ino_rcu(struct super_block *sb,
 		    !(inode_state_read_once(inode) & (I_FREEING | I_WILL_FREE)))
 		    return inode;
 	}
-	return NULL;
+	__unsafe { return NULL; }
 }
 EXPORT_SYMBOL(find_inode_by_ino_rcu);
 
@@ -1904,7 +1984,7 @@ int insert_inode_locked(struct inode *inode)
 {
 	struct super_block *sb = inode->i_sb;
 	u64 ino = inode->i_ino;
-	struct hlist_head *head = inode_hashtable + hash(sb, ino);
+	struct hlist_head *head = inode_hash_bucket(hash(sb, ino));
 	bool isnew;
 
 	might_sleep();
@@ -2287,9 +2367,11 @@ EXPORT_SYMBOL(generic_update_time);
  */
 bool atime_needs_update(const struct path *path, struct inode *inode)
 {
-	struct vfsmount *mnt = path->mnt;
+	struct vfsmount *__safec_nullable mnt = path->mnt;
 	struct timespec64 now, atime;
 
+	if (!mnt)
+		return false;
 	if (inode->i_flags & S_NOATIME)
 		return false;
 
@@ -2323,8 +2405,13 @@ bool atime_needs_update(const struct path *path, struct inode *inode)
 
 void touch_atime(const struct path *path)
 {
-	struct vfsmount *mnt = path->mnt;
-	struct inode *inode = d_inode(path->dentry);
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+
+	if (!mnt || !dentry)
+		return;
+	inode = d_inode(dentry);
 
 	if (!atime_needs_update(path, inode))
 		return;
@@ -2387,7 +2474,9 @@ static int __remove_privs(const struct mnt_idmap *idmap,
 	 * Note we call this on write, so notify_change will not
 	 * encounter any conflicting delegations:
 	 */
-	return notify_change(idmap, dentry, &newattrs, NULL);
+	__unsafe {
+		return notify_change(idmap, dentry, &newattrs, NULL);
+	}
 }
 
 static int file_remove_privs_flags(struct file *file, unsigned int flags)
@@ -2644,7 +2733,16 @@ static void __wait_on_freeing_inode(struct inode *inode, bool hash_locked, bool 
 static __initdata unsigned long ihash_entries;
 static int __init set_ihash_entries(char *str)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+	return kstrtoul(s, 0, &ihash_entries) == 0;
+#else
 	return kstrtoul(str, 0, &ihash_entries) == 0;
+#endif
 }
 __setup("ihash_entries=", set_ihash_entries);
 
@@ -2659,67 +2757,75 @@ void __init inode_init_early(void)
 	if (hashdist)
 		return;
 
-	inode_hashtable =
-		alloc_large_system_hash("Inode-cache",
-					sizeof(struct hlist_head),
-					ihash_entries,
-					14,
-					HASH_EARLY | HASH_ZERO,
-					&i_hash_shift,
-					&i_hash_mask,
-					0,
-					0);
+	__unsafe {
+		inode_hashtable = __unsafe_forge_single(struct hlist_head *,
+			alloc_large_system_hash("Inode-cache",
+						sizeof(struct hlist_head),
+						ihash_entries,
+						14,
+						HASH_EARLY | HASH_ZERO,
+						&i_hash_shift,
+						&i_hash_mask,
+						0,
+						0));
+	}
 }
 
 void __init inode_init(void)
 {
 	/* inode slab cache */
-	inode_cachep = kmem_cache_create("inode_cache",
-					 sizeof(struct inode),
-					 0,
-					 (SLAB_RECLAIM_ACCOUNT|SLAB_PANIC|
-					 SLAB_ACCOUNT),
-					 init_once);
+	__unsafe {
+		inode_cachep = kmem_cache_create("inode_cache",
+						 sizeof(struct inode),
+						 0,
+						 (SLAB_RECLAIM_ACCOUNT|SLAB_PANIC|
+						 SLAB_ACCOUNT),
+						 init_once);
+	}
 
 	/* Hash may have been set up in inode_init_early */
 	if (!hashdist)
 		return;
 
-	inode_hashtable =
-		alloc_large_system_hash("Inode-cache",
-					sizeof(struct hlist_head),
-					ihash_entries,
-					14,
-					HASH_ZERO,
-					&i_hash_shift,
-					&i_hash_mask,
-					0,
-					0);
+	__unsafe {
+		inode_hashtable = __unsafe_forge_single(struct hlist_head *,
+			alloc_large_system_hash("Inode-cache",
+						sizeof(struct hlist_head),
+						ihash_entries,
+						14,
+						HASH_ZERO,
+						&i_hash_shift,
+						&i_hash_mask,
+						0,
+						0));
+	}
 }
 
 void init_special_inode(struct inode *inode, umode_t mode, dev_t rdev)
 {
 	inode->i_mode = mode;
-	switch (inode->i_mode & S_IFMT) {
-	case S_IFCHR:
-		inode->i_fop = &def_chr_fops;
-		inode->i_rdev = rdev;
-		break;
-	case S_IFBLK:
-		if (IS_ENABLED(CONFIG_BLOCK))
-			inode->i_fop = &def_blk_fops;
-		inode->i_rdev = rdev;
-		break;
-	case S_IFIFO:
-		inode->i_fop = &pipefifo_fops;
-		break;
-	case S_IFSOCK:
-		/* leave it no_open_fops */
-		break;
-	default:
-		pr_debug("init_special_inode: bogus i_mode (%o) for inode %s:%llu\n",
-			 mode, inode->i_sb->s_id, inode->i_ino);
-		break;
+	__unsafe {
+		switch (inode->i_mode & S_IFMT) {
+		case S_IFCHR:
+			inode->i_fop = &def_chr_fops;
+			inode->i_rdev = rdev;
+			break;
+		case S_IFBLK:
+			if (IS_ENABLED(CONFIG_BLOCK))
+				inode->i_fop = &def_blk_fops;
+			inode->i_rdev = rdev;
+			break;
+		case S_IFIFO:
+			inode->i_fop = &pipefifo_fops;
+			break;
+		case S_IFSOCK:
+			/* leave it no_open_fops */
+			break;
+		default:
+			pr_debug("init_special_inode: bogus i_mode (%o) for inode %s:%llu\n",
+				 mode, inode->i_sb->s_id, inode->i_ino);
+			break;
+		}
 	}
 }
 EXPORT_SYMBOL(init_special_inode);
@@ -2738,7 +2844,7 @@ EXPORT_SYMBOL(init_special_inode);
  * checking is to be performed on the raw inode simply pass @nop_mnt_idmap.
  */
 void inode_init_owner(const struct mnt_idmap *idmap, struct inode *inode,
-		      const struct inode *dir, umode_t mode)
+		      const struct inode *__safec_nullable dir, umode_t mode)
 {
 	inode_fsuid_set(inode, idmap);
 	if (dir && dir->i_mode & S_ISGID) {

@@ -524,19 +524,20 @@ static int elf_add_symbol(struct elf *elf, struct symbol *sym)
 	sym->offset = sym->sym.st_value;
 	sym->len = sym->sym.st_size;
 
-	__sym_for_each(iter, &sym->sec->symbol_tree, sym->offset, sym->offset) {
-		if (!is_undef_sym(iter) && iter->offset == sym->offset &&
-		    iter->type == sym->type && iter->len == sym->len)
-			iter->alias = sym;
+	if (!is_undef_sym(sym)) {
+		__sym_for_each(iter, &sym->sec->symbol_tree, sym->offset, sym->offset) {
+			if (!is_undef_sym(iter) && iter->offset == sym->offset &&
+			    iter->type == sym->type && iter->len == sym->len)
+				iter->alias = sym;
+		}
+		__sym_insert(sym, &sym->sec->symbol_tree);
+		pnode = rb_prev(&sym->node);
+		if (pnode)
+			entry = &rb_entry(pnode, struct symbol, node)->list;
+		else
+			entry = &sym->sec->symbol_list;
+		list_add(&sym->list, entry);
 	}
-
-	__sym_insert(sym, &sym->sec->symbol_tree);
-	pnode = rb_prev(&sym->node);
-	if (pnode)
-		entry = &rb_entry(pnode, struct symbol, node)->list;
-	else
-		entry = &sym->sec->symbol_list;
-	list_add(&sym->list, entry);
 
 	sym->demangled_name = demangle_name(sym);
 	if (!sym->demangled_name)

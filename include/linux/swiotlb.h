@@ -40,9 +40,9 @@ struct scatterlist;
 
 unsigned long swiotlb_default_pool_size(void);
 void __init swiotlb_init_remap(bool addressing_limit, unsigned int flags,
-	int (*remap)(void *tlb, unsigned long nslabs));
+	int (*__safec_nullable remap)(void *tlb, unsigned long nslabs));
 int swiotlb_init_late(size_t size, gfp_t gfp_mask,
-	int (*remap)(void *tlb, unsigned long nslabs));
+	int (*__safec_nullable remap)(void *tlb, unsigned long nslabs));
 extern void __init swiotlb_update_mem_attributes(void);
 
 #ifdef CONFIG_SWIOTLB
@@ -74,13 +74,13 @@ extern void __init swiotlb_update_mem_attributes(void);
 struct io_tlb_pool {
 	phys_addr_t start;
 	phys_addr_t end;
-	void *vaddr;
+	void *__unsafe_indexable __safec_nullable vaddr;
 	unsigned long nslabs;
 	bool late_alloc;
 	unsigned int nareas;
 	unsigned int area_nslabs;
-	struct io_tlb_area *areas;
-	struct io_tlb_slot *slots;
+	struct io_tlb_area *__safec_counted_by_or_null(nareas) __safec_nullable areas;
+	struct io_tlb_slot *__safec_counted_by_or_null(nslabs) __safec_nullable slots;
 #ifdef CONFIG_SWIOTLB_DYNAMIC
 	struct list_head node;
 	struct rcu_work dyn_free;
@@ -132,7 +132,7 @@ struct io_tlb_mem {
 #endif
 };
 
-struct io_tlb_pool *__swiotlb_find_pool(struct device *dev, phys_addr_t paddr);
+struct io_tlb_pool *__safec_nullable __swiotlb_find_pool(struct device *dev, phys_addr_t paddr);
 
 /**
  * swiotlb_find_pool() - find swiotlb pool to which a physical address belongs
@@ -146,7 +146,7 @@ struct io_tlb_pool *__swiotlb_find_pool(struct device *dev, phys_addr_t paddr);
  * * NULL if @paddr does not point into a bounce buffer. As such, this function
  *   can be used to determine if @paddr denotes a swiotlb bounce buffer.
  */
-static inline struct io_tlb_pool *swiotlb_find_pool(struct device *dev,
+static inline struct io_tlb_pool *__safec_nullable swiotlb_find_pool(struct device *dev,
 		phys_addr_t paddr)
 {
 	struct io_tlb_mem *mem = dev->dma_io_tlb_mem;
@@ -201,7 +201,7 @@ static inline void swiotlb_dev_init(struct device *dev)
 {
 }
 
-static inline struct io_tlb_pool *swiotlb_find_pool(struct device *dev,
+static inline struct io_tlb_pool *__safec_nullable swiotlb_find_pool(struct device *dev,
 		phys_addr_t paddr)
 {
 	return NULL;
@@ -289,7 +289,7 @@ static inline void swiotlb_sync_single_for_cpu(struct device *dev,
 extern void swiotlb_print_info(void);
 
 #ifdef CONFIG_DMA_RESTRICTED_POOL
-struct page *swiotlb_alloc(struct device *dev, size_t size,
+struct page *__safec_nullable swiotlb_alloc(struct device *dev, size_t size,
 		unsigned long attrs);
 bool swiotlb_free(struct device *dev, struct page *page, size_t size);
 void swiotlb_free_from_pool(struct device *dev,
@@ -300,7 +300,7 @@ static inline bool is_swiotlb_for_alloc(struct device *dev)
 	return dev->dma_io_tlb_mem->for_alloc;
 }
 #else
-static inline struct page *swiotlb_alloc(struct device *dev, size_t size,
+static inline struct page *__safec_nullable swiotlb_alloc(struct device *dev, size_t size,
 		unsigned long attrs)
 {
 	return NULL;

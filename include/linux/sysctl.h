@@ -53,7 +53,11 @@ struct ctl_dir;
 #define SYSCTL_MAXOLDUID		((void *)&sysctl_vals[10])
 #define SYSCTL_NEG_ONE			((void *)&sysctl_vals[11])
 
+#ifdef __SAFE_C__
+extern int sysctl_vals[12];
+#else
 extern const int sysctl_vals[];
+#endif
 
 #define SYSCTL_LONG_ZERO	((void *)&sysctl_long_vals[0])
 #define SYSCTL_LONG_ONE		((void *)&sysctl_long_vals[1])
@@ -72,7 +76,11 @@ extern const int sysctl_vals[];
 #define SYSCTL_USER_TO_KERN(dir) (!!(dir))
 #define SYSCTL_KERN_TO_USER(dir) (!dir)
 
+#ifdef __SAFE_C__
+extern unsigned long sysctl_long_vals[3];
+#else
 extern const unsigned long sysctl_long_vals[];
+#endif
 
 typedef int proc_handler(const struct ctl_table *ctl, int dir, void *buf,
 			 size_t *lenp, loff_t *ppos);
@@ -208,7 +216,16 @@ struct ctl_table_poll {
 
 static inline void *proc_sys_poll_event(struct ctl_table_poll *poll)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(void *, (unsigned long)atomic_read(&poll->event));
+	}
+	return __ret;
+#else
 	return (void *)(unsigned long)atomic_read(&poll->event);
+#endif
 }
 
 #define __CTL_TABLE_POLL_INITIALIZER(name) {				\
@@ -221,13 +238,13 @@ static inline void *proc_sys_poll_event(struct ctl_table_poll *poll)
 /* A sysctl table is an array of struct ctl_table: */
 struct ctl_table {
 	const char *procname;		/* Text ID for /proc/sys */
-	void *data;
+	void *__safec_nullable data;
 	int maxlen;
 	umode_t mode;
-	proc_handler *proc_handler;	/* Callback for text formatting */
-	struct ctl_table_poll *poll;
-	void *extra1;
-	void *extra2;
+	proc_handler *__safec_nullable proc_handler;	/* Callback for text formatting */
+	struct ctl_table_poll *__safec_nullable poll;
+	void *__safec_nullable extra1;
+	void *__safec_nullable extra2;
 } __randomize_layout;
 
 struct ctl_node {
@@ -251,16 +268,22 @@ struct ctl_node {
  *                                            target to serve as a mount point
  */
 struct ctl_table_header {
+#ifndef __SAFE_C__
 	union {
 		struct {
+#endif
 			const struct ctl_table *ctl_table;
 			int ctl_table_size;
 			int used;
 			int count;
 			int nreg;
+#ifndef __SAFE_C__
 		};
 		struct rcu_head rcu;
 	};
+#else
+		struct rcu_head rcu;
+#endif
 	struct completion *unregistering;
 	const struct ctl_table *ctl_table_arg;
 	struct ctl_table_root *root;
@@ -307,14 +330,18 @@ extern void retire_sysctl_set(struct ctl_table_set *set);
 
 struct ctl_table_header *__register_sysctl_table(
 	struct ctl_table_set *set,
-	const char *path, const struct ctl_table *table, size_t table_size);
-struct ctl_table_header *register_sysctl_sz(const char *path, const struct ctl_table *table,
-					    size_t table_size);
+	const char *path,
+	const struct ctl_table *__safec_counted_by(table_size) table,
+	size_t table_size);
+struct ctl_table_header *register_sysctl_sz(const char *path,
+	const struct ctl_table *__safec_counted_by(table_size) table,
+	size_t table_size);
 void unregister_sysctl_table(struct ctl_table_header * table);
 
 extern int sysctl_init_bases(void);
-extern void __register_sysctl_init(const char *path, const struct ctl_table *table,
-				 const char *table_name, size_t table_size);
+extern void __register_sysctl_init(const char *path,
+	const struct ctl_table *__safec_counted_by(table_size) table,
+	const char *table_name, size_t table_size);
 #define register_sysctl_init(path, table)	\
 	__register_sysctl_init(path, table, #table, ARRAY_SIZE(table))
 extern struct ctl_table_header *register_sysctl_mount_point(const char *path);
@@ -337,8 +364,8 @@ static inline struct ctl_table_header *register_sysctl_mount_point(const char *p
 }
 
 static inline struct ctl_table_header *register_sysctl_sz(const char *path,
-							  const struct ctl_table *table,
-							  size_t table_size)
+	const struct ctl_table *__safec_counted_by(table_size) table,
+	size_t table_size)
 {
 	return NULL;
 }

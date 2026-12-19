@@ -78,6 +78,38 @@ EXPORT_SYMBOL(__siphash_aligned);
 
 u64 __siphash_unaligned(const void *data, size_t len, const siphash_key_t *key)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
+	const u8 *end;
+	const u8 left = len & (sizeof(u64) - 1);
+	u64 m;
+	PREAMBLE(len)
+	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, data, len); }
+	end = p + len - (len % sizeof(u64));
+	for (; p != end; p += sizeof(u64)) {
+		m = get_unaligned_le64(p);
+		v3 ^= m;
+		SIPROUND;
+		SIPROUND;
+		v0 ^= m;
+	}
+#if defined(CONFIG_DCACHE_WORD_ACCESS) && BITS_PER_LONG == 64
+	if (left)
+		b |= le64_to_cpu((__force __le64)(load_unaligned_zeropad(p) &
+						  bytemask_from_count(left)));
+#else
+	switch (left) {
+	case 7: b |= ((u64)end[6]) << 48; fallthrough;
+	case 6: b |= ((u64)end[5]) << 40; fallthrough;
+	case 5: b |= ((u64)end[4]) << 32; fallthrough;
+	case 4: b |= get_unaligned_le32(end); break;
+	case 3: b |= ((u64)end[2]) << 16; fallthrough;
+	case 2: b |= get_unaligned_le16(end); break;
+	case 1: b |= end[0];
+	}
+#endif
+	POSTAMBLE
+#else
 	const u8 *end = data + len - (len % sizeof(u64));
 	const u8 left = len & (sizeof(u64) - 1);
 	u64 m;
@@ -105,6 +137,7 @@ u64 __siphash_unaligned(const void *data, size_t len, const siphash_key_t *key)
 	}
 #endif
 	POSTAMBLE
+#endif
 }
 EXPORT_SYMBOL(__siphash_unaligned);
 
@@ -279,6 +312,37 @@ EXPORT_SYMBOL(__hsiphash_aligned);
 u32 __hsiphash_unaligned(const void *data, size_t len,
 			 const hsiphash_key_t *key)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
+	const u8 *end;
+	const u8 left = len & (sizeof(u64) - 1);
+	u64 m;
+	HPREAMBLE(len)
+	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, data, len); }
+	end = p + len - (len % sizeof(u64));
+	for (; p != end; p += sizeof(u64)) {
+		m = get_unaligned_le64(p);
+		v3 ^= m;
+		HSIPROUND;
+		v0 ^= m;
+	}
+#if defined(CONFIG_DCACHE_WORD_ACCESS) && BITS_PER_LONG == 64
+	if (left)
+		b |= le64_to_cpu((__force __le64)(load_unaligned_zeropad(p) &
+						  bytemask_from_count(left)));
+#else
+	switch (left) {
+	case 7: b |= ((u64)end[6]) << 48; fallthrough;
+	case 6: b |= ((u64)end[5]) << 40; fallthrough;
+	case 5: b |= ((u64)end[4]) << 32; fallthrough;
+	case 4: b |= get_unaligned_le32(end); break;
+	case 3: b |= ((u64)end[2]) << 16; fallthrough;
+	case 2: b |= get_unaligned_le16(end); break;
+	case 1: b |= end[0];
+	}
+#endif
+	HPOSTAMBLE
+#else
 	const u8 *end = data + len - (len % sizeof(u64));
 	const u8 left = len & (sizeof(u64) - 1);
 	u64 m;
@@ -305,6 +369,7 @@ u32 __hsiphash_unaligned(const void *data, size_t len,
 	}
 #endif
 	HPOSTAMBLE
+#endif
 }
 EXPORT_SYMBOL(__hsiphash_unaligned);
 

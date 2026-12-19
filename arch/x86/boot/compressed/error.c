@@ -7,14 +7,18 @@
 #include "misc.h"
 #include "error.h"
 
-void warn(const char *m)
+void warn(const char *__null_terminated m)
 {
 	error_putstr("\n\n");
 	error_putstr(m);
 	error_putstr("\n\n");
 }
 
+#ifdef __SAFE_C__
+__unsafe void error(const char *__null_terminated m)
+#else
 void error(char *m)
+#endif
 {
 	warn(m);
 	error_putstr(" -- System halted");

@@ -11,11 +11,11 @@
 
 struct net;
 
-void do_trace_netlink_extack(const char *msg);
+void do_trace_netlink_extack(const char *_Noescape msg);
 
 static inline struct nlmsghdr *nlmsg_hdr(const struct sk_buff *skb)
 {
-	return (struct nlmsghdr *)skb->data;
+	__unsafe { return __unsafe_forge_single(struct nlmsghdr *, skb->data); }
 }
 
 enum netlink_skb_flags {
@@ -32,7 +32,18 @@ struct netlink_skb_parms {
 	int			nsid;
 };
 
+#ifdef __SAFE_C__
+#define NETLINK_CB(skb) (*({						\
+	struct netlink_skb_parms *__cb;					\
+	__unsafe {							\
+		__cb = __unsafe_forge_single(struct netlink_skb_parms *, \
+					     (void *)((skb)->cb));	\
+	}								\
+	__cb;								\
+}))
+#else
 #define NETLINK_CB(skb)		(*(struct netlink_skb_parms*)&((skb)->cb))
+#endif
 #define NETLINK_CREDS(skb)	(&NETLINK_CB((skb)).creds)
 #define NETLINK_CTX_SIZE	48
 
@@ -54,7 +65,7 @@ struct netlink_kernel_cfg {
 };
 
 struct sock *__netlink_kernel_create(struct net *net, int unit,
-					    struct module *module,
+					    struct module *__safec_nullable module,
 					    struct netlink_kernel_cfg *cfg);
 static inline struct sock *
 netlink_kernel_create(struct net *net, int unit, struct netlink_kernel_cfg *cfg)
@@ -80,10 +91,10 @@ netlink_kernel_create(struct net *net, int unit, struct netlink_kernel_cfg *cfg)
  *	directly, use %NL_SET_ERR_MSG_FMT
  */
 struct netlink_ext_ack {
-	const char *_msg;
-	const struct nlattr *bad_attr;
-	const struct nla_policy *policy;
-	const struct nlattr *miss_nest;
+	const char *__safec_nullable _msg;
+	const struct nlattr *__safec_nullable bad_attr;
+	const struct nla_policy *__safec_nullable policy;
+	const struct nlattr *__safec_nullable miss_nest;
 	u16 miss_type;
 	u8 cookie[NETLINK_MAX_COOKIE_LEN];
 	u8 cookie_len;
@@ -97,7 +108,7 @@ struct netlink_ext_ack {
  */
 #define NL_SET_ERR_MSG(extack, msg) do {		\
 	static const char __msg[] = msg;		\
-	struct netlink_ext_ack *__extack = (extack);	\
+	struct netlink_ext_ack *__safec_nullable __extack = (extack); \
 							\
 	do_trace_netlink_extack(__msg);			\
 							\
@@ -108,8 +119,30 @@ struct netlink_ext_ack {
 /* We splice fmt with %s at each end even in the snprintf so that both calls
  * can use the same string constant, avoiding its duplication in .ro
  */
+#ifdef __SAFE_C__
+static inline const char *__single __null_terminated
+__safec_extack_fmt_msg(const char *__bidi_indexable buf)
+{
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, buf);
+	}
+}
+
+#define __nl_set_extack_fmt_msg(__extack) do {				       \
+	const char *__single __null_terminated __safec_msg =		       \
+		__safec_extack_fmt_msg((__extack)->_msg_buf);		       \
+	do_trace_netlink_extack(__safec_msg);				       \
+	(__extack)->_msg = __safec_msg;					       \
+} while (0)
+#else
+#define __nl_set_extack_fmt_msg(__extack) do {				       \
+	do_trace_netlink_extack((__extack)->_msg_buf);			       \
+	(__extack)->_msg = (__extack)->_msg_buf;			       \
+} while (0)
+#endif
+
 #define NL_SET_ERR_MSG_FMT(extack, fmt, args...) do {			       \
-	struct netlink_ext_ack *__extack = (extack);			       \
+	struct netlink_ext_ack *__safec_nullable __extack = (extack);	       \
 									       \
 	if (!__extack)							       \
 		break;							       \
@@ -119,9 +152,7 @@ struct netlink_ext_ack {
 		net_warn_ratelimited("%s" fmt "%s", "truncated extack: ",      \
 				     ##args, "\n");			       \
 									       \
-	do_trace_netlink_extack(__extack->_msg_buf);			       \
-									       \
-	__extack->_msg = __extack->_msg_buf;				       \
+	__nl_set_extack_fmt_msg(__extack);				       \
 } while (0)
 
 #define NL_SET_ERR_MSG_MOD(extack, msg)			\
@@ -151,7 +182,7 @@ struct netlink_ext_ack {
 
 #define NL_SET_ERR_MSG_ATTR_POL(extack, attr, pol, msg) do {	\
 	static const char __msg[] = msg;			\
-	struct netlink_ext_ack *__extack = (extack);		\
+	struct netlink_ext_ack *__safec_nullable __extack = (extack); \
 								\
 	do_trace_netlink_extack(__msg);				\
 								\
@@ -163,7 +194,7 @@ struct netlink_ext_ack {
 } while (0)
 
 #define NL_SET_ERR_MSG_ATTR_POL_FMT(extack, attr, pol, fmt, args...) do {	\
-	struct netlink_ext_ack *__extack = (extack);				\
+	struct netlink_ext_ack *__safec_nullable __extack = (extack);		\
 										\
 	if (!__extack)								\
 		break;								\
@@ -174,9 +205,7 @@ struct netlink_ext_ack {
 		net_warn_ratelimited("%s" fmt "%s", "truncated extack: ",       \
 				     ##args, "\n");				\
 										\
-	do_trace_netlink_extack(__extack->_msg_buf);				\
-										\
-	__extack->_msg = __extack->_msg_buf;					\
+	__nl_set_extack_fmt_msg(__extack);					\
 	__extack->bad_attr = (attr);						\
 	__extack->policy = (pol);						\
 } while (0)
@@ -188,7 +217,7 @@ struct netlink_ext_ack {
 	NL_SET_ERR_MSG_ATTR_POL_FMT(extack, attr, NULL, msg, ##args)
 
 #define NL_SET_ERR_ATTR_MISS(extack, nest, type)  do {	\
-	struct netlink_ext_ack *__extack = (extack);	\
+	struct netlink_ext_ack *__safec_nullable __extack = (extack); \
 							\
 	if (__extack) {					\
 		__extack->miss_nest = (nest);		\
@@ -196,6 +225,23 @@ struct netlink_ext_ack {
 	}						\
 } while (0)
 
+#ifdef __SAFE_C__
+#define NL_REQ_ATTR_CHECK(extack, nest, tb, type) ({		\
+	u32 __attr = (type);					\
+	struct nlattr **__bidi_indexable __tb;			\
+	int __retval;						\
+								\
+	__unsafe {						\
+		__tb = __unsafe_forge_bidi_indexable(		\
+			struct nlattr **, (tb),			\
+			((size_t)__attr + 1) * sizeof(*__tb));	\
+	}							\
+	__retval = !__tb[__attr];				\
+	if (__retval)						\
+		NL_SET_ERR_ATTR_MISS((extack), (nest), __attr);	\
+	__retval;						\
+})
+#else
 #define NL_REQ_ATTR_CHECK(extack, nest, tb, type) ({		\
 	struct nlattr **__tb = (tb);				\
 	u32 __attr = (type);					\
@@ -206,8 +252,9 @@ struct netlink_ext_ack {
 		NL_SET_ERR_ATTR_MISS((extack), (nest), __attr);	\
 	__retval;						\
 })
+#endif
 
-static inline void nl_set_extack_cookie_u64(struct netlink_ext_ack *extack,
+static inline void nl_set_extack_cookie_u64(struct netlink_ext_ack *__safec_nullable extack,
 					    u64 cookie)
 {
 	if (!extack)
@@ -222,7 +269,7 @@ int __netlink_change_ngroups(struct sock *sk, unsigned int groups);
 int netlink_change_ngroups(struct sock *sk, unsigned int groups);
 void __netlink_clear_multicast_users(struct sock *sk, unsigned int group);
 void netlink_ack(struct sk_buff *in_skb, struct nlmsghdr *nlh, int err,
-		 const struct netlink_ext_ack *extack);
+		 const struct netlink_ext_ack *__safec_nullable extack);
 int netlink_has_listeners(struct sock *sk, unsigned int group);
 bool netlink_strict_get_check(struct sk_buff *skb);
 
@@ -247,18 +294,19 @@ int netlink_attachskb(struct sock *sk, struct sk_buff *skb,
 void netlink_detachskb(struct sock *sk, struct sk_buff *skb);
 int netlink_sendskb(struct sock *sk, struct sk_buff *skb);
 
-static inline struct sk_buff *
+static inline struct sk_buff *__safec_nullable
 netlink_skb_clone(struct sk_buff *skb, gfp_t gfp_mask)
 {
-	struct sk_buff *nskb;
+	struct sk_buff *__safec_nullable nskb;
 
 	nskb = skb_clone(skb, gfp_mask);
 	if (!nskb)
 		return NULL;
 
 	/* This is a large skb, set destructor callback to release head */
-	if (is_vmalloc_addr(skb->head))
-		nskb->destructor = skb->destructor;
+	if (is_vmalloc_addr(skb->head)) {
+		__unsafe { nskb->destructor = skb->destructor; }
+	}
 
 	return nskb;
 }
@@ -286,8 +334,8 @@ struct netlink_callback {
 	int			(*done)(struct netlink_callback *cb);
 	void			*data;
 	/* the module that dump function belong to */
-	struct module		*module;
-	struct netlink_ext_ack	*extack;
+	struct module		*__safec_nullable module;
+	struct netlink_ext_ack	*__safec_nullable extack;
 	u16			family;
 	u16			answer_flags;
 	u32			min_dump_alloc;
@@ -321,9 +369,9 @@ struct netlink_dump_control {
 	int (*start)(struct netlink_callback *);
 	int (*dump)(struct sk_buff *skb, struct netlink_callback *);
 	int (*done)(struct netlink_callback *);
-	struct netlink_ext_ack *extack;
+	struct netlink_ext_ack *__safec_nullable extack;
 	void *data;
-	struct module *module;
+	struct module *__safec_nullable module;
 	u32 min_dump_alloc;
 	int flags;
 };
@@ -343,7 +391,7 @@ static inline int netlink_dump_start(struct sock *ssk, struct sk_buff *skb,
 
 struct netlink_tap {
 	struct net_device *dev;
-	struct module *module;
+	struct module *__safec_nullable module;
 	struct list_head list;
 };
 

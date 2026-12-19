@@ -233,9 +233,21 @@ struct byd_data {
 	bool touch;
 };
 
+#ifdef __SAFE_C__
+static inline struct byd_data *__single byd_priv(struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->private; }
+}
+#else
+static inline struct byd_data *byd_priv(struct psmouse *psmouse)
+{
+	return psmouse->private;
+}
+#endif
+
 static void byd_report_input(struct psmouse *psmouse)
 {
-	struct byd_data *priv = psmouse->private;
+	struct byd_data *priv = byd_priv(psmouse);
 	struct input_dev *dev = psmouse->dev;
 
 	input_report_key(dev, BTN_TOUCH, priv->touch);
@@ -271,7 +283,7 @@ static void byd_clear_touch(struct timer_list *t)
 
 static psmouse_ret_t byd_process_byte(struct psmouse *psmouse)
 {
-	struct byd_data *priv = psmouse->private;
+	struct byd_data *priv = byd_priv(psmouse);
 	u8 *pkt = psmouse->packet;
 
 	if (psmouse->pktcnt > 0 && !(pkt[0] & PS2_ALWAYS_1)) {
@@ -420,6 +432,16 @@ static int byd_reconnect(struct psmouse *psmouse)
 
 static void byd_disconnect(struct psmouse *psmouse)
 {
+#ifdef __SAFE_C__
+	struct byd_data *__single __safec_nullable priv;
+
+	__unsafe { priv = psmouse->private; }
+	if (priv) {
+		timer_shutdown_sync(&priv->timer);
+		kfree(priv);
+		__unsafe { psmouse->private = NULL; }
+	}
+#else
 	struct byd_data *priv = psmouse->private;
 
 	if (priv) {
@@ -427,6 +449,7 @@ static void byd_disconnect(struct psmouse *psmouse)
 		kfree(psmouse->private);
 		psmouse->private = NULL;
 	}
+#endif
 }
 
 int byd_detect(struct psmouse *psmouse, bool set_properties)
@@ -474,9 +497,10 @@ int byd_init(struct psmouse *psmouse)
 		return -ENOMEM;
 
 	priv->psmouse = psmouse;
-	timer_setup(&priv->timer, byd_clear_touch, 0);
-
-	psmouse->private = priv;
+	__unsafe {
+		timer_setup(&priv->timer, byd_clear_touch, 0);
+		psmouse->private = priv;
+	}
 	psmouse->disconnect = byd_disconnect;
 	psmouse->reconnect = byd_reconnect;
 	psmouse->protocol_handler = byd_process_byte;

@@ -40,7 +40,10 @@ static inline struct posix_acl *
 posix_acl_from_xattr(struct user_namespace *user_ns, const void *value,
 		     size_t size)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct posix_acl *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 #endif
 

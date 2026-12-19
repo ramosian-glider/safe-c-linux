@@ -15,38 +15,46 @@
  *	are layered on top of these, with appropriate locking added.
  */
 
-static int notifier_chain_register(struct notifier_block **nl,
+static int notifier_chain_register(struct notifier_block *__safec_nullable *nl,
 				   struct notifier_block *n,
 				   bool unique_priority)
 {
-	while ((*nl) != NULL) {
-		if (unlikely((*nl) == n)) {
+	struct notifier_block *__safec_nullable cur;
+
+	while ((cur = *nl) != NULL) {
+		if (unlikely(cur == n)) {
 			WARN(1, "notifier callback %ps already registered",
 			     n->notifier_call);
 			return -EEXIST;
 		}
-		if (n->priority > (*nl)->priority)
+		if (n->priority > cur->priority)
 			break;
-		if (n->priority == (*nl)->priority && unique_priority)
+		if (n->priority == cur->priority && unique_priority)
 			return -EBUSY;
-		nl = &((*nl)->next);
+		nl = &(cur->next);
 	}
 	n->next = *nl;
 	rcu_assign_pointer(*nl, n);
-	trace_notifier_register((void *)n->notifier_call);
+	__unsafe {
+		trace_notifier_register((void *)n->notifier_call);
+	}
 	return 0;
 }
 
-static int notifier_chain_unregister(struct notifier_block **nl,
+static int notifier_chain_unregister(struct notifier_block *__safec_nullable *nl,
 		struct notifier_block *n)
 {
-	while ((*nl) != NULL) {
-		if ((*nl) == n) {
+	struct notifier_block *__safec_nullable cur;
+
+	while ((cur = *nl) != NULL) {
+		if (cur == n) {
 			rcu_assign_pointer(*nl, n->next);
-			trace_notifier_unregister((void *)n->notifier_call);
+			__unsafe {
+				trace_notifier_unregister((void *)n->notifier_call);
+			}
 			return 0;
 		}
-		nl = &((*nl)->next);
+		nl = &(cur->next);
 	}
 	return -ENOENT;
 }
@@ -63,12 +71,13 @@ static int notifier_chain_unregister(struct notifier_block **nl,
  *	Return:		notifier_call_chain returns the value returned by the
  *			last notifier function called.
  */
-static int notifier_call_chain(struct notifier_block **nl,
-			       unsigned long val, void *v,
-			       int nr_to_call, int *nr_calls)
+static int notifier_call_chain(struct notifier_block *__safec_nullable *nl,
+			       unsigned long val, void *__safec_nullable v,
+			       int nr_to_call, int *__safec_nullable nr_calls)
 {
 	int ret = NOTIFY_DONE;
-	struct notifier_block *nb, *next_nb;
+	struct notifier_block *__safec_nullable nb;
+	struct notifier_block *__safec_nullable next_nb;
 
 	nb = rcu_dereference_raw(*nl);
 
@@ -82,8 +91,12 @@ static int notifier_call_chain(struct notifier_block **nl,
 			continue;
 		}
 #endif
-		trace_notifier_run((void *)nb->notifier_call);
-		ret = nb->notifier_call(nb, val, v);
+		__unsafe {
+			trace_notifier_run((void *)nb->notifier_call);
+		}
+		__unsafe {
+			ret = nb->notifier_call(nb, val, v);
+		}
 
 		if (nr_calls)
 			(*nr_calls)++;
@@ -112,9 +125,9 @@ NOKPROBE_SYMBOL(notifier_call_chain);
  *
  * Return:	the return value of the @val_up call.
  */
-static int notifier_call_chain_robust(struct notifier_block **nl,
+static int notifier_call_chain_robust(struct notifier_block *__safec_nullable *nl,
 				     unsigned long val_up, unsigned long val_down,
-				     void *v)
+				     void *__safec_nullable v)
 {
 	int ret, nr = 0;
 
@@ -203,9 +216,38 @@ struct atomic_notifier_chain_devres {
 	struct notifier_block *nb;
 };
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct atomic_notifier_chain_devres *
+__safec_res_to_atomic_dr(void *res)
+{
+	return res;
+}
+__unsafe static __always_inline struct atomic_notifier_chain_devres *__safec_nullable
+__safec_alloc_atomic_dr(size_t size, gfp_t gfp,
+			void (*action)(struct device *, void *))
+{
+	return devres_alloc(action, size, gfp);
+}
+__unsafe static __always_inline void __safec_free_atomic_dr(
+	struct atomic_notifier_chain_devres *dr)
+{
+	devres_free(dr);
+}
+__unsafe static __always_inline void __safec_add_atomic_dr(
+	struct device *dev, struct atomic_notifier_chain_devres *dr)
+{
+	devres_add(dev, dr);
+}
+#else
+#define __safec_res_to_atomic_dr(res) ((struct atomic_notifier_chain_devres *)(res))
+#define __safec_alloc_atomic_dr(sz, gfp, act) devres_alloc(act, sz, gfp)
+#define __safec_free_atomic_dr(dr) devres_free(dr)
+#define __safec_add_atomic_dr(dev, dr) devres_add(dev, dr)
+#endif
+
 static void devm_atomic_notifier_chain_unregister(struct device *dev, void *res)
 {
-	struct atomic_notifier_chain_devres *dr = res;
+	struct atomic_notifier_chain_devres *dr = __safec_res_to_atomic_dr(res);
 
 	atomic_notifier_chain_unregister(dr->nh, dr->nb);
 }
@@ -228,23 +270,23 @@ int devm_atomic_notifier_chain_register(struct device *dev,
 					struct atomic_notifier_head *nh,
 					struct notifier_block *nb)
 {
-	struct atomic_notifier_chain_devres *dr;
+	struct atomic_notifier_chain_devres *__safec_nullable __single dr;
 	int ret;
 
-	dr = devres_alloc(devm_atomic_notifier_chain_unregister,
-			  sizeof(*dr), GFP_KERNEL);
+	dr = __safec_alloc_atomic_dr(sizeof(*dr), GFP_KERNEL,
+				     devm_atomic_notifier_chain_unregister);
 	if (!dr)
 		return -ENOMEM;
 
 	ret = atomic_notifier_chain_register(nh, nb);
 	if (ret) {
-		devres_free(dr);
+		__safec_free_atomic_dr(dr);
 		return ret;
 	}
 
 	dr->nh = nh;
 	dr->nb = nb;
-	devres_add(dev, dr);
+	__safec_add_atomic_dr(dev, dr);
 
 	return 0;
 }
@@ -407,10 +449,39 @@ struct blocking_notifier_chain_devres {
 	struct notifier_block *nb;
 };
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct blocking_notifier_chain_devres *
+__safec_res_to_blocking_dr(void *res)
+{
+	return res;
+}
+__unsafe static __always_inline struct blocking_notifier_chain_devres *__safec_nullable
+__safec_alloc_blocking_dr(size_t size, gfp_t gfp,
+			  void (*action)(struct device *, void *))
+{
+	return devres_alloc(action, size, gfp);
+}
+__unsafe static __always_inline void __safec_free_blocking_dr(
+	struct blocking_notifier_chain_devres *dr)
+{
+	devres_free(dr);
+}
+__unsafe static __always_inline void __safec_add_blocking_dr(
+	struct device *dev, struct blocking_notifier_chain_devres *dr)
+{
+	devres_add(dev, dr);
+}
+#else
+#define __safec_res_to_blocking_dr(res) ((struct blocking_notifier_chain_devres *)(res))
+#define __safec_alloc_blocking_dr(sz, gfp, act) devres_alloc(act, sz, gfp)
+#define __safec_free_blocking_dr(dr) devres_free(dr)
+#define __safec_add_blocking_dr(dev, dr) devres_add(dev, dr)
+#endif
+
 static void devm_blocking_notifier_chain_unregister(struct device *dev,
 						    void *res)
 {
-	struct blocking_notifier_chain_devres *dr = res;
+	struct blocking_notifier_chain_devres *dr = __safec_res_to_blocking_dr(res);
 
 	blocking_notifier_chain_unregister(dr->nh, dr->nb);
 }
@@ -432,23 +503,23 @@ int devm_blocking_notifier_chain_register(struct device *dev,
 					  struct blocking_notifier_head *nh,
 					  struct notifier_block *nb)
 {
-	struct blocking_notifier_chain_devres *dr;
+	struct blocking_notifier_chain_devres *__safec_nullable __single dr;
 	int ret;
 
-	dr = devres_alloc(devm_blocking_notifier_chain_unregister,
-			  sizeof(*dr), GFP_KERNEL);
+	dr = __safec_alloc_blocking_dr(sizeof(*dr), GFP_KERNEL,
+				       devm_blocking_notifier_chain_unregister);
 	if (!dr)
 		return -ENOMEM;
 
 	ret = blocking_notifier_chain_register(nh, nb);
 	if (ret) {
-		devres_free(dr);
+		__safec_free_blocking_dr(dr);
 		return ret;
 	}
 
 	dr->nh = nh;
 	dr->nb = nb;
-	devres_add(dev, dr);
+	__safec_add_blocking_dr(dev, dr);
 
 	return 0;
 }
@@ -668,14 +739,25 @@ EXPORT_SYMBOL_GPL(srcu_notifier_call_chain);
  */
 void srcu_init_notifier_head(struct srcu_notifier_head *nh)
 {
-	mutex_init(&nh->mutex);
-	if (init_srcu_struct(&nh->srcu) < 0)
-		BUG();
+	__unsafe {
+		mutex_init(&nh->mutex);
+		if (init_srcu_struct(&nh->srcu) < 0)
+			BUG();
+	}
 	nh->head = NULL;
 }
 EXPORT_SYMBOL_GPL(srcu_init_notifier_head);
 
 static ATOMIC_NOTIFIER_HEAD(die_chain);
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void *__safec_die_args_to_arg(struct die_args *args)
+{
+	return args;
+}
+#else
+#define __safec_die_args_to_arg(args) ((void *)(args))
+#endif
 
 int notrace notify_die(enum die_val val, const char *str,
 	       struct pt_regs *regs, long err, int trap, int sig)
@@ -690,7 +772,8 @@ int notrace notify_die(enum die_val val, const char *str,
 	};
 	RCU_LOCKDEP_WARN(!rcu_is_watching(),
 			   "notify_die called but RCU thinks we're quiescent");
-	return atomic_notifier_call_chain(&die_chain, val, &args);
+	return atomic_notifier_call_chain(&die_chain, val,
+					  __safec_die_args_to_arg(&args));
 }
 NOKPROBE_SYMBOL(notify_die);
 

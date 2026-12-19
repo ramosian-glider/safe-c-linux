@@ -52,10 +52,17 @@ static inline bool eventfd_signal_allowed(void)
  * pretend to work in !CONFIG_EVENTFD configurations. Namely, AIO.
  */
 
+#ifdef __SAFE_C__
+__unsafe static inline struct eventfd_ctx *eventfd_ctx_fdget(int fd)
+{
+	return (struct eventfd_ctx *)ERR_PTR(-ENOSYS);
+}
+#else
 static inline struct eventfd_ctx *eventfd_ctx_fdget(int fd)
 {
 	return ERR_PTR(-ENOSYS);
 }
+#endif
 
 static inline void eventfd_signal_mask(struct eventfd_ctx *ctx, __poll_t mask)
 {

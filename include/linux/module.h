@@ -45,10 +45,10 @@ struct exception_table_entry;
 
 struct module_kobject {
 	struct kobject kobj;
-	struct module *mod;
-	struct kobject *drivers_dir;
-	struct module_param_attrs *mp;
-	struct completion *kobj_completion;
+	struct module *__safec_nullable mod;
+	struct kobject *__safec_nullable drivers_dir;
+	struct module_param_attrs *__safec_nullable mp;
+	struct completion *__safec_nullable kobj_completion;
 } __randomize_layout;
 
 struct module_attribute {
@@ -157,7 +157,7 @@ extern void cleanup_module(void);
 #define __initconst_or_module __initconst
 #endif /*CONFIG_MODULES*/
 
-struct module_kobject *lookup_or_create_module_kobject(const char *name);
+struct module_kobject *__safec_nullable lookup_or_create_module_kobject(const char *name);
 
 /* For userspace: you can also call me... */
 #define MODULE_ALIAS(_alias) MODULE_INFO(alias, _alias)
@@ -616,8 +616,8 @@ static inline bool module_is_coming(struct module *mod)
         return mod->state == MODULE_STATE_COMING;
 }
 
-struct module *__module_text_address(unsigned long addr);
-struct module *__module_address(unsigned long addr);
+struct module *__safec_nullable __module_text_address(unsigned long addr);
+struct module *__safec_nullable __module_address(unsigned long addr);
 bool is_module_address(unsigned long addr);
 bool __is_module_percpu_address(unsigned long addr, unsigned long *can_addr);
 bool is_module_percpu_address(unsigned long addr);
@@ -674,7 +674,7 @@ void symbol_put_addr(void *addr);
 
 /* Sometimes we know we already have a refcount, and it's easier not
    to handle the error case (which only happens with rmmod --wait). */
-extern void __module_get(struct module *module);
+extern void __module_get(struct module *__safec_nullable module);
 
 /**
  * try_module_get() - take module refcount unless module is being removed
@@ -706,7 +706,7 @@ extern void __module_get(struct module *module);
  *
  * Returns true if the reference count was successfully incremented.
  */
-extern bool try_module_get(struct module *module);
+extern bool try_module_get(struct module *__safec_nullable module);
 
 /**
  * module_put() - release a reference count to a module
@@ -716,17 +716,17 @@ extern bool try_module_get(struct module *module);
  * when you are finished you must call module_put() to release that reference
  * count.
  */
-extern void module_put(struct module *module);
+extern void module_put(struct module *__safec_nullable module);
 
 #else /*!CONFIG_MODULE_UNLOAD*/
-static inline bool try_module_get(struct module *module)
+static inline bool try_module_get(struct module *__safec_nullable module)
 {
 	return !module || module_is_live(module);
 }
-static inline void module_put(struct module *module)
+static inline void module_put(struct module *__safec_nullable module)
 {
 }
-static inline void __module_get(struct module *module)
+static inline void __module_get(struct module *__safec_nullable module)
 {
 }
 #define symbol_put(x) do { } while (0)
@@ -758,7 +758,7 @@ int unregister_module_notifier(struct notifier_block *nb);
 
 extern void print_modules(void);
 
-static inline bool module_requested_async_probing(struct module *module)
+static inline bool module_requested_async_probing(struct module *__safec_nullable module)
 {
 	return module && module->async_probe_requested;
 }
@@ -779,6 +779,17 @@ void add_taint_module(struct module *mod, unsigned flag,
 
 #else /* !CONFIG_MODULES... */
 
+#ifdef __SAFE_C__
+static inline struct module *__safec_nullable __module_address(unsigned long addr)
+{
+	return (struct module *__safec_nullable)0;
+}
+
+static inline struct module *__safec_nullable __module_text_address(unsigned long addr)
+{
+	return (struct module *__safec_nullable)0;
+}
+#else
 static inline struct module *__module_address(unsigned long addr)
 {
 	return NULL;
@@ -788,6 +799,7 @@ static inline struct module *__module_text_address(unsigned long addr)
 {
 	return NULL;
 }
+#endif
 
 static inline bool is_module_address(unsigned long addr)
 {
@@ -831,16 +843,16 @@ static inline bool within_module(unsigned long addr, const struct module *mod)
 #define symbol_put(x) do { } while (0)
 #define symbol_put_addr(x) do { } while (0)
 
-static inline void __module_get(struct module *module)
+static inline void __module_get(struct module *__safec_nullable module)
 {
 }
 
-static inline bool try_module_get(struct module *module)
+static inline bool try_module_get(struct module *__safec_nullable module)
 {
 	return true;
 }
 
-static inline void module_put(struct module *module)
+static inline void module_put(struct module *__safec_nullable module)
 {
 }
 
@@ -863,7 +875,7 @@ static inline void print_modules(void)
 {
 }
 
-static inline bool module_requested_async_probing(struct module *module)
+static inline bool module_requested_async_probing(struct module *__safec_nullable module)
 {
 	return false;
 }
@@ -893,7 +905,7 @@ static inline void add_taint_module(struct module *mod, unsigned flag,
 #endif /* CONFIG_MODULES */
 
 #ifdef CONFIG_SYSFS
-extern struct kset *module_kset;
+extern struct kset *__safec_nullable module_kset;
 extern const struct kobj_type module_ktype;
 #endif /* CONFIG_SYSFS */
 

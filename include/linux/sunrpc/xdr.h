@@ -58,7 +58,7 @@ struct xdr_buf {
 			tail[1];	/* Appended after page data */
 
 	struct bio_vec	*bvec;
-	struct page **	pages;		/* Array of pages */
+	struct page **__safec_nullable	pages;		/* Array of pages */
 	unsigned int	page_base,	/* Start of page data */
 			page_len,	/* Length of page data */
 			flags;		/* Flags for data disposition */
@@ -128,7 +128,7 @@ xdr_buf_init(struct xdr_buf *buf, void *start, size_t len)
  * Miscellaneous XDR helper functions
  */
 __be32 *xdr_encode_opaque_fixed(__be32 *p, const void *ptr, unsigned int len);
-__be32 *xdr_encode_opaque(__be32 *p, const void *ptr, unsigned int len);
+__be32 *xdr_encode_opaque(__be32 *p, const void *__safec_nullable ptr, unsigned int len);
 __be32 *xdr_encode_string(__be32 *p, const char *s);
 __be32 *xdr_encode_netobj(__be32 *p, const struct xdr_netobj *);
 
@@ -168,21 +168,45 @@ static inline __be32 *
 xdr_encode_hyper(__be32 *p, __u64 val)
 {
 	put_unaligned_be64(val, p);
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(__be32 *,
+					     (unsigned long)p + 2 * sizeof(__be32));
+	}
+#else
 	return p + 2;
+#endif
 }
 
 static inline __be32 *
 xdr_decode_hyper(__be32 *p, __u64 *valp)
 {
 	*valp = get_unaligned_be64(p);
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(__be32 *,
+					     (unsigned long)p + 2 * sizeof(__be32));
+	}
+#else
 	return p + 2;
+#endif
 }
 
 static inline __be32 *
 xdr_decode_opaque_fixed(__be32 *p, void *ptr, unsigned int len)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, ptr, len),
+		       __unsafe_forge_bidi_indexable(const void *, p, len),
+		       len);
+		return __unsafe_forge_single(__be32 *,
+					     (unsigned long)p + XDR_QUADLEN(len) * sizeof(__be32));
+	}
+#else
 	memcpy(ptr, p, len);
 	return p + XDR_QUADLEN(len);
+#endif
 }
 
 static inline void xdr_netobj_dup(struct xdr_netobj *dst,
@@ -198,7 +222,13 @@ static inline void xdr_netobj_dup(struct xdr_netobj *dst,
 static inline int
 xdr_adjust_iovec(struct kvec *iov, __be32 *p)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return iov->iov_len = ((unsigned long)p - (unsigned long)iov->iov_base);
+	}
+#else
 	return iov->iov_len = ((u8 *) p - (u8 *) iov->iov_base);
+#endif
 }
 
 /*
@@ -296,9 +326,9 @@ extern unsigned int xdr_stream_zero(struct xdr_stream *xdr, unsigned int offset,
  * access.
  */
 static inline void
-xdr_set_scratch_buffer(struct xdr_stream *xdr, void *buf, size_t buflen)
+xdr_set_scratch_buffer(struct xdr_stream *xdr, void *__safec_nullable buf, size_t buflen)
 {
-	xdr->scratch.iov_base = buf;
+	__unsafe { xdr->scratch.iov_base = buf; }
 	xdr->scratch.iov_len = buflen;
 }
 
@@ -439,8 +469,15 @@ static inline int xdr_stream_encode_item_absent(struct xdr_stream *xdr)
  */
 static inline __be32 *xdr_encode_bool(__be32 *p, u32 n)
 {
-	*p++ = n ? xdr_one : xdr_zero;
-	return p;
+	*p = n ? xdr_one : xdr_zero;
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(__be32 *,
+					     (unsigned long)p + sizeof(*p));
+	}
+#else
+	return p + 1;
+#endif
 }
 
 /**
@@ -543,11 +580,18 @@ xdr_stream_encode_opaque_inline(struct xdr_stream *xdr, void **ptr, size_t len)
 	__be32 *p = xdr_reserve_space(xdr, count);
 
 	if (unlikely(!p)) {
-		*ptr = NULL;
+		__unsafe { *ptr = NULL; }
 		return -EMSGSIZE;
 	}
 	xdr_encode_opaque(p, NULL, len);
+#ifdef __SAFE_C__
+	__unsafe {
+		*ptr = __unsafe_forge_single(void *,
+					     (unsigned long)p + sizeof(*p));
+	}
+#else
 	*ptr = ++p;
+#endif
 	return count;
 }
 
@@ -606,16 +650,27 @@ xdr_stream_encode_opaque(struct xdr_stream *xdr, const void *ptr, size_t len)
  */
 static inline ssize_t
 xdr_stream_encode_uint32_array(struct xdr_stream *xdr,
-		const __u32 *array, size_t array_size)
+		const __u32 *__safec_counted_by_or_null(array_size) array, size_t array_size)
 {
 	ssize_t ret = (array_size+1) * sizeof(__u32);
 	__be32 *p = xdr_reserve_space(xdr, ret);
 
 	if (unlikely(!p))
 		return -EMSGSIZE;
+#ifdef __SAFE_C__
+	__unsafe {
+		__be32 *__cur = __unsafe_forge_bidi_indexable(__be32 *, p, ret);
+		size_t __i;
+
+		*__cur++ = cpu_to_be32(array_size);
+		for (__i = 0; __i < array_size; __i++)
+			*__cur++ = cpu_to_be32p(&array[__i]);
+	}
+#else
 	*p++ = cpu_to_be32(array_size);
 	for (; array_size > 0; p++, array++, array_size--)
 		*p = cpu_to_be32p(array);
+#endif
 	return ret;
 }
 
@@ -772,7 +827,7 @@ xdr_stream_decode_opaque_inline(struct xdr_stream *xdr, void **ptr, size_t maxle
 	__be32 *p;
 	__u32 len;
 
-	*ptr = NULL;
+	__unsafe { *ptr = NULL; }
 	if (unlikely(xdr_stream_decode_u32(xdr, &len) < 0))
 		return -EBADMSG;
 	if (len != 0) {
@@ -799,7 +854,7 @@ xdr_stream_decode_opaque_inline(struct xdr_stream *xdr, void **ptr, size_t maxle
  */
 static inline ssize_t
 xdr_stream_decode_uint32_array(struct xdr_stream *xdr,
-		__u32 *array, size_t array_size)
+		__u32 *__safec_counted_by_or_null(array_size) array, size_t array_size)
 {
 	__be32 *p;
 	__u32 len;
@@ -814,6 +869,28 @@ xdr_stream_decode_uint32_array(struct xdr_stream *xdr,
 		return -EBADMSG;
 	if (array == NULL)
 		return len;
+#ifdef __SAFE_C__
+	{
+		size_t __count, __i;
+		const __be32 *__cur;
+
+		if (len <= array_size) {
+			if (len < array_size)
+				memset(array + len, 0, (array_size - len) * sizeof(*array));
+			__count = len;
+			retval = len;
+		} else {
+			__count = array_size;
+			retval = -EMSGSIZE;
+		}
+		__unsafe {
+			__cur = __unsafe_forge_bidi_indexable(const __be32 *, p,
+							      __count * sizeof(*p));
+		}
+		for (__i = 0; __i < __count; __i++)
+			array[__i] = be32_to_cpup(&__cur[__i]);
+	}
+#else
 	if (len <= array_size) {
 		if (len < array_size)
 			memset(array+len, 0, (array_size-len)*sizeof(*array));
@@ -823,6 +900,7 @@ xdr_stream_decode_uint32_array(struct xdr_stream *xdr,
 		retval = -EMSGSIZE;
 	for (; array_size > 0; p++, array++, array_size--)
 		*array = be32_to_cpup(p);
+#endif
 	return retval;
 }
 

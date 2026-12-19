@@ -7,7 +7,8 @@
 
 static int cmdline_proc_show(struct seq_file *m, void *v)
 {
-	seq_puts(m, saved_command_line);
+	if (saved_command_line)
+		seq_puts(m, saved_command_line);
 	seq_putc(m, '\n');
 	return 0;
 }
@@ -16,7 +17,9 @@ static int __init proc_cmdline_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = proc_create_single("cmdline", 0, NULL, cmdline_proc_show);
+	__unsafe {
+		pde = proc_create_single("cmdline", 0, NULL, cmdline_proc_show);
+	}
 	pde_make_permanent(pde);
 	pde->size = saved_command_line_len + 1;
 	return 0;

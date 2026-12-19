@@ -38,8 +38,8 @@
 /* FIXME: all this needs locking */
 static struct vc_selection {
 	struct mutex lock;
-	struct vc_data *cons;			/* must not be deallocated */
-	char *buffer;
+	struct vc_data *__safec_nullable cons;	/* must not be deallocated */
+	char *__safec_nullable buffer;
 	unsigned int buf_len;
 	volatile int start;			/* cleared by clear_selection */
 	int end;
@@ -54,21 +54,31 @@ static struct vc_selection {
 /* set reverse video on characters s-e of console with selection. */
 static inline void highlight(const int s, const int e)
 {
-	invert_screen(vc_sel.cons, s, e-s+2, true);
+	struct vc_data *__safec_nullable cons = vc_sel.cons;
+
+	if (cons)
+		invert_screen(cons, s, e-s+2, true);
 }
 
 /* use complementary color to show the pointer */
 static inline void highlight_pointer(const int where)
 {
-	complement_pos(vc_sel.cons, where);
+	struct vc_data *__safec_nullable cons = vc_sel.cons;
+
+	if (cons)
+		complement_pos(cons, where);
 }
 
 static u32
 sel_pos(int n, bool unicode)
 {
+	struct vc_data *__safec_nullable cons = vc_sel.cons;
+
+	if (!cons)
+		return 0;
 	if (unicode)
-		return screen_glyph_unicode(vc_sel.cons, n / 2);
-	return inverse_translate(vc_sel.cons, screen_glyph(vc_sel.cons, n),
+		return screen_glyph_unicode(cons, n / 2);
+	return inverse_translate(cons, screen_glyph(cons, n),
 			false);
 }
 
@@ -90,7 +100,7 @@ void clear_selection(void)
 }
 EXPORT_SYMBOL_GPL(clear_selection);
 
-bool vc_is_sel(const struct vc_data *vc)
+bool vc_is_sel(const struct vc_data *__safec_nullable vc)
 {
 	return vc == vc_sel.cons;
 }
@@ -140,7 +150,7 @@ static inline int atedge(const int p, int size_row)
 }
 
 /* stores the char in UTF8 and returns the number of bytes used (1-4) */
-static int store_utf8(u32 c, char *p)
+static int store_utf8(u32 c, char *__bidi_indexable p)
 {
 	if (c < 0x80) {
 		/*  0******* */
@@ -209,11 +219,33 @@ int set_selection_user(const struct tiocl_selection __user *sel,
 
 static int vc_selection_store_chars(struct vc_data *vc, bool unicode)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable bp;
+	char *__bidi_indexable obp;
+	char *__bidi_indexable buf;
+	void *__single __safec_nullable raw;
+	size_t nr = (vc_sel.end - vc_sel.start) / 2 + 1;
+	size_t esz = unicode ? 4 : 1;
+#else
 	char *bp, *obp;
+#endif
 	unsigned int i;
 
 	/* Allocate a new buffer before freeing the old one ... */
 	/* chars can take up to 4 bytes with unicode */
+#ifdef __SAFE_C__
+	raw = kmalloc_array(nr, esz, GFP_KERNEL | __GFP_NOWARN);
+	if (!raw) {
+		printk(KERN_WARNING "selection: kmalloc() failed\n");
+		clear_selection();
+		return -ENOMEM;
+	}
+	__unsafe { buf = __unsafe_forge_bidi_indexable(char *, raw, nr * esz); }
+	kfree(vc_sel.buffer);
+	vc_sel.buffer = buf;
+	bp = buf;
+	obp = buf;
+#else
 	bp = kmalloc_array((vc_sel.end - vc_sel.start) / 2 + 1, unicode ? 4 : 1,
 			   GFP_KERNEL | __GFP_NOWARN);
 	if (!bp) {
@@ -225,6 +257,7 @@ static int vc_selection_store_chars(struct vc_data *vc, bool unicode)
 	vc_sel.buffer = bp;
 
 	obp = bp;
+#endif
 	for (i = vc_sel.start; i <= vc_sel.end; i += 2) {
 		u32 c = sel_pos(i, unicode);
 		if (unicode)
@@ -243,7 +276,11 @@ static int vc_selection_store_chars(struct vc_data *vc, bool unicode)
 			obp = bp;
 		}
 	}
+#ifdef __SAFE_C__
+	vc_sel.buf_len = bp - buf;
+#else
 	vc_sel.buf_len = bp - vc_sel.buffer;
+#endif
 
 	return 0;
 }
@@ -375,9 +412,14 @@ static int vc_selection(struct vc_data *vc, struct tiocl_selection *v,
 
 int set_selection_kernel(struct tiocl_selection *v, struct tty_struct *tty)
 {
+	struct vc_data *__safec_nullable vc;
+
 	guard(mutex)(&vc_sel.lock);
 	guard(console_lock)();
-	return vc_selection(vc_cons[fg_console].d, v, tty);
+	vc = vc_cons[fg_console].d;
+	if (!vc)
+		return -ENXIO;
+	return vc_selection(vc, v, tty);
 }
 EXPORT_SYMBOL_GPL(set_selection_kernel);
 
@@ -390,18 +432,36 @@ EXPORT_SYMBOL_GPL(set_selection_kernel);
  */
 int paste_selection(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct vc_data *__single vc;
+	struct wait_queue_entry wait;
+#else
 	struct vc_data *vc = tty->driver_data;
+	DECLARE_WAITQUEUE(wait, current);
+#endif
 	int	pasted = 0;
 	size_t count;
 	struct  tty_ldisc *ld;
-	DECLARE_WAITQUEUE(wait, current);
 	int ret = 0;
-
-	bool bp = vc->vc_bracketed_paste;
+	bool bp;
 	static const char bracketed_paste_start[] = "\033[200~";
 	static const char bracketed_paste_end[]   = "\033[201~";
-	const char *bps = bp ? bracketed_paste_start : NULL;
-	const char *bpe = bp ? bracketed_paste_end : NULL;
+#ifdef __SAFE_C__
+	const char *__bidi_indexable __safec_nullable bps;
+	const char *__bidi_indexable __safec_nullable bpe;
+
+	__unsafe {
+		vc = tty->driver_data;
+		init_waitqueue_entry(&wait, current);
+		INIT_LIST_HEAD(&wait.entry);
+	}
+#else
+	const char *bps;
+	const char *bpe;
+#endif
+	bp = vc->vc_bracketed_paste;
+	bps = bp ? bracketed_paste_start : NULL;
+	bpe = bp ? bracketed_paste_end : NULL;
 
 	scoped_guard(console_lock)
 		poke_blanked_console();
@@ -428,7 +488,14 @@ int paste_selection(struct tty_struct *tty)
 		__set_current_state(TASK_RUNNING);
 
 		if (bps) {
+#ifdef __SAFE_C__
+			__unsafe {
+				bps += tty_ldisc_receive_buf(ld, bps, NULL,
+					strlen(__unsafe_null_terminated_from_indexable(bps)));
+			}
+#else
 			bps += tty_ldisc_receive_buf(ld, bps, NULL, strlen(bps));
+#endif
 			if (*bps != '\0')
 				continue;
 			bps = NULL;
@@ -436,14 +503,34 @@ int paste_selection(struct tty_struct *tty)
 
 		if (vc_sel.buf_len > pasted) {
 			count = vc_sel.buf_len - pasted;
+#ifdef __SAFE_C__
+			{
+				char *__bidi_indexable sel_buf;
+
+				__unsafe {
+					sel_buf = __unsafe_forge_bidi_indexable(
+						char *, vc_sel.buffer, vc_sel.buf_len);
+					pasted += tty_ldisc_receive_buf(ld, sel_buf + pasted,
+									NULL, count);
+				}
+			}
+#else
 			pasted += tty_ldisc_receive_buf(ld, vc_sel.buffer + pasted,
 							NULL, count);
+#endif
 			if (vc_sel.buf_len > pasted)
 				continue;
 		}
 
 		if (bpe) {
+#ifdef __SAFE_C__
+			__unsafe {
+				bpe += tty_ldisc_receive_buf(ld, bpe, NULL,
+					strlen(__unsafe_null_terminated_from_indexable(bpe)));
+			}
+#else
 			bpe += tty_ldisc_receive_buf(ld, bpe, NULL, strlen(bpe));
+#endif
 			if (*bpe == '\0')
 				bpe = NULL;
 		}

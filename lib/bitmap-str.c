@@ -13,6 +13,47 @@
 
 #include "kstrtox.h"
 
+#ifdef __SAFE_C__
+typedef const char *__bidi_indexable bm_str_t;
+typedef const char *__bidi_indexable __safec_nullable bm_str_null_t;
+typedef const char *__unsafe_indexable bm_rev_t;
+
+static __always_inline bm_str_null_t bm_err_str(long err)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(const char *,
+						     ERR_PTR(err), 0);
+	}
+}
+
+static __always_inline bm_rev_t bm_err_rev(long err)
+{
+	__unsafe {
+		return __unsafe_forge_single(const char *, ERR_PTR(err));
+	}
+}
+
+static __always_inline bool bm_rev_is_err(bm_rev_t p)
+{
+	__unsafe {
+		return IS_ERR(__unsafe_forge_single(const void *, p));
+	}
+}
+
+static __always_inline long bm_rev_ptr_err(bm_rev_t p)
+{
+	__unsafe {
+		return PTR_ERR(__unsafe_forge_single(const void *, p));
+	}
+}
+#else
+typedef const char *bm_str_t;
+typedef const char *bm_str_null_t;
+typedef const char *bm_rev_t;
+#define bm_err_str(err) ERR_PTR(err)
+#define bm_err_rev(err) ERR_PTR(err)
+#endif
+
 /**
  * bitmap_parse_user - convert an ASCII hex string in a user buffer into a bitmap
  *
@@ -26,14 +67,29 @@ int bitmap_parse_user(const char __user *ubuf,
 			unsigned int ulen, unsigned long *maskp,
 			int nmaskbits)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable buf;
+	const char *__null_terminated s;
+#else
 	char *buf;
+#endif
 	int ret;
 
-	buf = memdup_user_nul(ubuf, ulen);
+	__unsafe {
+		buf = memdup_user_nul(
+			__unsafe_forge_single(const void __user *, ubuf), ulen);
+	}
 	if (IS_ERR(buf))
 		return PTR_ERR(buf);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, buf);
+	}
+	ret = bitmap_parse(s, UINT_MAX, maskp, nmaskbits);
+#else
 	ret = bitmap_parse(buf, UINT_MAX, maskp, nmaskbits);
+#endif
 
 	kfree(buf);
 	return ret;
@@ -54,8 +110,24 @@ EXPORT_SYMBOL(bitmap_parse_user);
 static int bitmap_print_to_buf(bool list, char *buf, const unsigned long *maskp,
 		int nmaskbits, loff_t off, size_t count)
 {
-	const char *fmt = list ? "%*pbl\n" : "%*pb\n";
 	ssize_t size;
+#ifdef __SAFE_C__
+	char *__single __safec_nullable data;
+
+	data = list ? kasprintf(GFP_KERNEL, "%*pbl\n", nmaskbits, maskp)
+		    : kasprintf(GFP_KERNEL, "%*pb\n", nmaskbits, maskp);
+	if (!data)
+		return -ENOMEM;
+
+	__unsafe {
+		const char *__null_terminated s =
+			__unsafe_forge_null_terminated(const char *, data);
+
+		size = memory_read_from_buffer(buf, count, &off, data,
+					       strlen(s) + 1);
+	}
+#else
+	const char *fmt = list ? "%*pbl\n" : "%*pb\n";
 	void *data;
 
 	data = kasprintf(GFP_KERNEL, fmt, nmaskbits, maskp);
@@ -63,6 +135,7 @@ static int bitmap_print_to_buf(bool list, char *buf, const unsigned long *maskp,
 		return -ENOMEM;
 
 	size = memory_read_from_buffer(buf, count, &off, data, strlen(data) + 1);
+#endif
 	kfree(data);
 
 	return size;
@@ -188,9 +261,19 @@ struct region {
 static void bitmap_set_region(const struct region *r, unsigned long *bitmap)
 {
 	unsigned int start = r->start;
+#ifdef __SAFE_C__
+	unsigned long *__bidi_indexable bmap;
+
+	__unsafe {
+		bmap = __unsafe_forge_bidi_indexable(unsigned long *, bitmap,
+			BITS_TO_LONGS(r->nbits) * sizeof(unsigned long));
+	}
+#else
+	unsigned long *bmap = bitmap;
+#endif
 
 	do {
-		bitmap_set(bitmap, start, min(r->end - start + 1, r->off));
+		bitmap_set(bmap, start, min(r->end - start + 1, r->off));
 	} while (!check_add_overflow(start, r->group_len, &start) &&
 		 start <= r->end);
 }
@@ -206,8 +289,8 @@ static int bitmap_check_region(const struct region *r)
 	return 0;
 }
 
-static const char *bitmap_getnum(const char *str, unsigned int *num,
-				 unsigned int lastbit)
+static bm_str_null_t bitmap_getnum(bm_str_t str, unsigned int *num,
+				   unsigned int lastbit)
 {
 	unsigned long long n;
 	unsigned int len;
@@ -217,11 +300,15 @@ static const char *bitmap_getnum(const char *str, unsigned int *num,
 		return str + 1;
 	}
 
-	len = _parse_integer(str, 10, &n);
+	__unsafe {
+		len = _parse_integer(
+			__unsafe_forge_null_terminated(const char *, str),
+			10, &n);
+	}
 	if (!len)
-		return ERR_PTR(-EINVAL);
+		return bm_err_str(-EINVAL);
 	if (len & KSTRTOX_OVERFLOW || n != (unsigned int)n)
-		return ERR_PTR(-EOVERFLOW);
+		return bm_err_str(-EOVERFLOW);
 
 	*num = n;
 	return str + len;
@@ -246,7 +333,7 @@ static inline bool end_of_region(char c)
  * The format allows commas and whitespaces at the beginning
  * of the region.
  */
-static const char *bitmap_find_region(const char *str)
+static bm_str_null_t bitmap_find_region(bm_str_t str)
 {
 	while (__end_of_region(*str))
 		str++;
@@ -254,19 +341,28 @@ static const char *bitmap_find_region(const char *str)
 	return end_of_str(*str) ? NULL : str;
 }
 
-static const char *bitmap_find_region_reverse(const char *start, const char *end)
+static bm_rev_t bitmap_find_region_reverse(bm_rev_t start, bm_rev_t end)
 {
-	while (start <= end && __end_of_region(*end))
-		end--;
+	__unsafe {
+		while (start <= end && __end_of_region(*end))
+			end--;
 
-	return end;
+		return end;
+	}
 }
 
-static const char *bitmap_parse_region(const char *str, struct region *r)
+static bm_str_null_t bitmap_parse_region(bm_str_t str, struct region *r)
 {
 	unsigned int lastbit = r->nbits - 1;
+	bm_str_null_t s;
+	int cmp;
 
-	if (!strncasecmp(str, "all", 3)) {
+	__unsafe {
+		cmp = strncasecmp(
+			__unsafe_forge_null_terminated(const char *, str),
+			"all", 3);
+	}
+	if (!cmp) {
 		r->start = 0;
 		r->end = lastbit;
 		str += 3;
@@ -274,40 +370,44 @@ static const char *bitmap_parse_region(const char *str, struct region *r)
 		goto check_pattern;
 	}
 
-	str = bitmap_getnum(str, &r->start, lastbit);
-	if (IS_ERR(str))
-		return str;
+	s = bitmap_getnum(str, &r->start, lastbit);
+	if (IS_ERR(s) || !s)
+		return s;
+	str = s;
 
 	if (end_of_region(*str))
 		goto no_end;
 
 	if (*str != '-')
-		return ERR_PTR(-EINVAL);
+		return bm_err_str(-EINVAL);
 
-	str = bitmap_getnum(str + 1, &r->end, lastbit);
-	if (IS_ERR(str))
-		return str;
+	s = bitmap_getnum(str + 1, &r->end, lastbit);
+	if (IS_ERR(s) || !s)
+		return s;
+	str = s;
 
 check_pattern:
 	if (end_of_region(*str))
 		goto no_pattern;
 
 	if (*str != ':')
-		return ERR_PTR(-EINVAL);
+		return bm_err_str(-EINVAL);
 
-	str = bitmap_getnum(str + 1, &r->off, lastbit);
-	if (IS_ERR(str))
-		return str;
+	s = bitmap_getnum(str + 1, &r->off, lastbit);
+	if (IS_ERR(s) || !s)
+		return s;
+	str = s;
 
 	if (*str != '/')
-		return ERR_PTR(-EINVAL);
+		return bm_err_str(-EINVAL);
 
-	str = bitmap_getnum(str + 1, &r->group_len, lastbit);
-	if (IS_ERR(str))
-		return str;
+	s = bitmap_getnum(str + 1, &r->group_len, lastbit);
+	if (IS_ERR(s) || !s)
+		return s;
+	str = s;
 
 	if (!end_of_region(*str))
-		return ERR_PTR(-EINVAL);
+		return bm_err_str(-EINVAL);
 
 	return end_of_str(*str) ? NULL : str;
 
@@ -352,18 +452,34 @@ int bitmap_parselist(const char *buf, unsigned long *maskp, int nmaskbits)
 {
 	struct region r;
 	long ret;
+	bm_str_null_t s;
 
 	r.nbits = nmaskbits;
-	bitmap_zero(maskp, r.nbits);
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned long *__bidi_indexable dst =
+			__unsafe_forge_bidi_indexable(unsigned long *, maskp,
+				BITS_TO_LONGS(r.nbits) * sizeof(unsigned long));
 
-	while (buf) {
-		buf = bitmap_find_region(buf);
-		if (buf == NULL)
+		bitmap_zero(dst, r.nbits);
+	}
+#else
+	bitmap_zero(maskp, r.nbits);
+#endif
+
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(const char *, buf,
+						  strlen(buf) + 1);
+	}
+
+	while (s) {
+		s = bitmap_find_region(s);
+		if (s == NULL)
 			return 0;
 
-		buf = bitmap_parse_region(buf, &r);
-		if (IS_ERR(buf))
-			return PTR_ERR(buf);
+		s = bitmap_parse_region(s, &r);
+		if (IS_ERR(s))
+			return PTR_ERR(s);
 
 		ret = bitmap_check_region(&r);
 		if (ret)
@@ -393,23 +509,64 @@ int bitmap_parselist_user(const char __user *ubuf,
 			unsigned int ulen, unsigned long *maskp,
 			int nmaskbits)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable buf;
+	const char *__null_terminated s;
+#else
 	char *buf;
+#endif
 	int ret;
 
-	buf = memdup_user_nul(ubuf, ulen);
+	__unsafe {
+		buf = memdup_user_nul(
+			__unsafe_forge_single(const void __user *, ubuf), ulen);
+	}
 	if (IS_ERR(buf))
 		return PTR_ERR(buf);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, buf);
+	}
+	ret = bitmap_parselist(s, maskp, nmaskbits);
+#else
 	ret = bitmap_parselist(buf, maskp, nmaskbits);
+#endif
 
 	kfree(buf);
 	return ret;
 }
 EXPORT_SYMBOL(bitmap_parselist_user);
 
-static const char *bitmap_get_x32_reverse(const char *start,
-					const char *end, u32 *num)
+static bm_rev_t bitmap_get_x32_reverse(bm_rev_t start, bm_rev_t end, u32 *num)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		u32 ret = 0;
+		int c, i;
+
+		for (i = 0; i < 32; i += 4) {
+			c = hex_to_bin(*end--);
+			if (c < 0)
+				return bm_err_rev(-EINVAL);
+
+			ret |= c << i;
+
+			if (start > end || __end_of_region(*end))
+				goto out;
+		}
+
+		/*
+		 * Eight digits have been consumed and the next character is not a
+		 * separator: another hex digit means the chunk does not fit in 32
+		 * bits, anything else is an illegal character.
+		 */
+		return bm_err_rev(hex_to_bin(*end) >= 0 ? -EOVERFLOW : -EINVAL);
+out:
+		*num = ret;
+		return end;
+	}
+#else
 	u32 ret = 0;
 	int c, i;
 
@@ -433,6 +590,7 @@ static const char *bitmap_get_x32_reverse(const char *start,
 out:
 	*num = ret;
 	return end;
+#endif
 }
 
 /**
@@ -454,32 +612,66 @@ out:
 int bitmap_parse(const char *start, unsigned int buflen,
 		unsigned long *maskp, int nmaskbits)
 {
-	const char *end = strnchrnul(start, buflen, '\n') - 1;
 	int chunks = BITS_TO_U32(nmaskbits);
+#ifdef __SAFE_C__
+	bm_rev_t s_start;
+	bm_rev_t end;
+	u32 *__bidi_indexable bitmap;
+#else
+	const char *s_start = start;
+	const char *end = strnchrnul(start, buflen, '\n') - 1;
 	u32 *bitmap = (u32 *)maskp;
+#endif
 	int unset_bit;
 	int chunk;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		s_start = (bm_rev_t)__unsafe_forge_single(const char *, start);
+		end = (bm_rev_t)strnchrnul(
+			__unsafe_forge_single(const char *, start),
+			buflen, '\n') - 1;
+		bitmap = __unsafe_forge_bidi_indexable(
+			u32 *, maskp, (size_t)chunks * sizeof(u32));
+	}
+#endif
+
 	for (chunk = 0; ; chunk++) {
-		end = bitmap_find_region_reverse(start, end);
-		if (start > end)
+		end = bitmap_find_region_reverse(s_start, end);
+		if (s_start > end)
 			break;
 
 		if (!chunks--)
 			return -EOVERFLOW;
 
 #if defined(CONFIG_64BIT) && defined(__BIG_ENDIAN)
-		end = bitmap_get_x32_reverse(start, end, &bitmap[chunk ^ 1]);
+		end = bitmap_get_x32_reverse(s_start, end, &bitmap[chunk ^ 1]);
 #else
-		end = bitmap_get_x32_reverse(start, end, &bitmap[chunk]);
+		end = bitmap_get_x32_reverse(s_start, end, &bitmap[chunk]);
 #endif
+#ifdef __SAFE_C__
+		if (bm_rev_is_err(end))
+			return bm_rev_ptr_err(end);
+#else
 		if (IS_ERR(end))
 			return PTR_ERR(end);
+#endif
 	}
 
 	unset_bit = (BITS_TO_U32(nmaskbits) - chunks) * 32;
 	if (unset_bit < nmaskbits) {
+#ifdef __SAFE_C__
+		__unsafe {
+			unsigned long *__bidi_indexable dst =
+				__unsafe_forge_bidi_indexable(unsigned long *,
+					maskp,
+					BITS_TO_LONGS(nmaskbits) * sizeof(unsigned long));
+
+			bitmap_clear(dst, unset_bit, nmaskbits - unset_bit);
+		}
+#else
 		bitmap_clear(maskp, unset_bit, nmaskbits - unset_bit);
+#endif
 		return 0;
 	}
 

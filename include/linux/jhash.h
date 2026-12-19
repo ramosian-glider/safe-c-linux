@@ -70,16 +70,28 @@
 static inline u32 jhash(const void *key, u32 length, u32 initval)
 {
 	u32 a, b, c;
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable k;
+
+	__unsafe { k = __unsafe_forge_bidi_indexable(const u8 *, key, length); }
+#else
 	const u8 *k = key;
+#endif
 
 	/* Set up the internal state */
 	a = b = c = JHASH_INITVAL + length + initval;
 
 	/* All but the last block: affect some 32 bits of (a,b,c) */
 	while (length > 12) {
+#ifdef __SAFE_C__
+		a += __get_unaligned_t(u32, k);
+		b += __get_unaligned_t(u32, k + 4);
+		c += __get_unaligned_t(u32, k + 8);
+#else
 		a += get_unaligned((u32 *)k);
 		b += get_unaligned((u32 *)(k + 4));
 		c += get_unaligned((u32 *)(k + 8));
+#endif
 		__jhash_mix(a, b, c);
 		length -= 12;
 		k += 12;
@@ -117,25 +129,35 @@ static inline u32 jhash(const void *key, u32 length, u32 initval)
 static inline u32 jhash2(const u32 *k, u32 length, u32 initval)
 {
 	u32 a, b, c;
+#ifdef __SAFE_C__
+	const u32 *__bidi_indexable p;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(const u32 *, k,
+						  (size_t)length * sizeof(*k));
+	}
+#else
+	const u32 *p = k;
+#endif
 
 	/* Set up the internal state */
 	a = b = c = JHASH_INITVAL + (length<<2) + initval;
 
 	/* Handle most of the key */
 	while (length > 3) {
-		a += k[0];
-		b += k[1];
-		c += k[2];
+		a += p[0];
+		b += p[1];
+		c += p[2];
 		__jhash_mix(a, b, c);
 		length -= 3;
-		k += 3;
+		p += 3;
 	}
 
 	/* Handle the last 3 u32's */
 	switch (length) {
-	case 3: c += k[2];	fallthrough;
-	case 2: b += k[1];	fallthrough;
-	case 1: a += k[0];
+	case 3: c += p[2];	fallthrough;
+	case 2: b += p[1];	fallthrough;
+	case 1: a += p[0];
 		__jhash_final(a, b, c);
 		break;
 	case 0:	/* Nothing left to add */

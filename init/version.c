@@ -25,9 +25,22 @@ static int __init early_hostname(char *arg)
 	if (!arg)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, arg);
+		}
+		if (strscpy(init_uts_ns.name.nodename, s, bufsize) < 0)
+			pr_warn("hostname parameter exceeds %zu characters and will be truncated\n",
+				maxlen);
+	}
+#else
 	if (strscpy(init_uts_ns.name.nodename, arg, bufsize) < 0)
 		pr_warn("hostname parameter exceeds %zu characters and will be truncated\n",
 			maxlen);
+#endif
 
 	return 0;
 }
@@ -47,9 +60,11 @@ BUILD_LTO_INFO;
  * They are compiled with __weak first, and without __weak later.
  */
 
+#ifndef __SAFE_C__
 struct uts_namespace init_uts_ns __weak;
 const char linux_banner[] __weak;
 
 #include "version-timestamp.c"
+#endif
 
 EXPORT_SYMBOL_GPL(init_uts_ns);

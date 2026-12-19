@@ -200,12 +200,12 @@ static inline void arch_free_page(struct page *page, int order) { }
 static inline void arch_alloc_page(struct page *page, int order) { }
 #endif
 
-struct folio *__folio_alloc_noprof(gfp_t gfp, unsigned int order, int preferred_nid,
-		nodemask_t *nodemask);
+struct folio *__safec_nullable __folio_alloc_noprof(gfp_t gfp, unsigned int order, int preferred_nid,
+		nodemask_t *__safec_nullable nodemask);
 #define __folio_alloc(...)			alloc_hooks(__folio_alloc_noprof(__VA_ARGS__))
 
 unsigned long alloc_pages_bulk_noprof(gfp_t gfp, int preferred_nid,
-				nodemask_t *nodemask, int nr_pages,
+				nodemask_t *__safec_nullable nodemask, int nr_pages,
 				struct page **page_array);
 #define __alloc_pages_bulk(...)			alloc_hooks(alloc_pages_bulk_noprof(__VA_ARGS__))
 
@@ -249,7 +249,7 @@ static inline void warn_if_node_offline(int this_node, gfp_t gfp_mask)
 }
 
 static inline
-struct folio *__folio_alloc_node_noprof(gfp_t gfp, unsigned int order, int nid)
+struct folio *__safec_nullable __folio_alloc_node_noprof(gfp_t gfp, unsigned int order, int nid)
 {
 	warn_if_node_offline(nid, gfp);
 
@@ -263,32 +263,32 @@ struct folio *__folio_alloc_node_noprof(gfp_t gfp, unsigned int order, int nid)
  * prefer the current CPU's closest node. Otherwise node must be valid and
  * online.
  */
-struct page *alloc_pages_node_noprof(int nid, gfp_t gfp_mask, unsigned int order);
+struct page *__safec_nullable alloc_pages_node_noprof(int nid, gfp_t gfp_mask, unsigned int order);
 
 #define  alloc_pages_node(...)			alloc_hooks(alloc_pages_node_noprof(__VA_ARGS__))
 
 #ifdef CONFIG_NUMA
-struct page *alloc_pages_noprof(gfp_t gfp, unsigned int order);
-struct folio *folio_alloc_noprof(gfp_t gfp, unsigned int order);
-struct folio *folio_alloc_mpol_noprof(gfp_t gfp, unsigned int order,
-		struct mempolicy *mpol, pgoff_t ilx, int nid);
-struct folio *vma_alloc_folio_noprof(gfp_t gfp, int order, struct vm_area_struct *vma,
+struct page *__safec_nullable alloc_pages_noprof(gfp_t gfp, unsigned int order);
+struct folio *__safec_nullable folio_alloc_noprof(gfp_t gfp, unsigned int order);
+struct folio *__safec_nullable folio_alloc_mpol_noprof(gfp_t gfp, unsigned int order,
+		struct mempolicy *__safec_nullable mpol, pgoff_t ilx, int nid);
+struct folio *__safec_nullable vma_alloc_folio_noprof(gfp_t gfp, int order, struct vm_area_struct *vma,
 		unsigned long addr);
 #else
-static inline struct page *alloc_pages_noprof(gfp_t gfp_mask, unsigned int order)
+static inline struct page *__safec_nullable alloc_pages_noprof(gfp_t gfp_mask, unsigned int order)
 {
 	return alloc_pages_node_noprof(numa_node_id(), gfp_mask, order);
 }
-static inline struct folio *folio_alloc_noprof(gfp_t gfp, unsigned int order)
+static inline struct folio *__safec_nullable folio_alloc_noprof(gfp_t gfp, unsigned int order)
 {
 	return __folio_alloc_node_noprof(gfp, order, numa_node_id());
 }
-static inline struct folio *folio_alloc_mpol_noprof(gfp_t gfp, unsigned int order,
-		struct mempolicy *mpol, pgoff_t ilx, int nid)
+static inline struct folio *__safec_nullable folio_alloc_mpol_noprof(gfp_t gfp, unsigned int order,
+		struct mempolicy *__safec_nullable mpol, pgoff_t ilx, int nid)
 {
 	return folio_alloc_noprof(gfp, order);
 }
-static inline struct folio *vma_alloc_folio_noprof(gfp_t gfp, int order,
+static inline struct folio *__safec_nullable vma_alloc_folio_noprof(gfp_t gfp, int order,
 		struct vm_area_struct *vma, unsigned long addr)
 {
 	return folio_alloc_noprof(gfp, order);
@@ -302,16 +302,25 @@ static inline struct folio *vma_alloc_folio_noprof(gfp_t gfp, int order,
 
 #define alloc_page(gfp_mask) alloc_pages(gfp_mask, 0)
 
-static inline struct page *alloc_page_vma_noprof(gfp_t gfp,
+static inline struct page *__safec_nullable alloc_page_vma_noprof(gfp_t gfp,
 		struct vm_area_struct *vma, unsigned long addr)
 {
-	struct folio *folio = vma_alloc_folio_noprof(gfp, 0, vma, addr);
+	struct folio *__safec_nullable folio = vma_alloc_folio_noprof(gfp, 0, vma, addr);
 
+#ifdef __SAFE_C__
+	struct page *__safec_p;
+
+	if (!folio)
+		return NULL;
+	__unsafe { __safec_p = &folio->page; }
+	return __safec_p;
+#else
 	return &folio->page;
+#endif
 }
 #define alloc_page_vma(...)			alloc_hooks(alloc_page_vma_noprof(__VA_ARGS__))
 
-struct page *alloc_pages_nolock_noprof(gfp_t gfp_flags, int nid, unsigned int order);
+struct page *__safec_nullable alloc_pages_nolock_noprof(gfp_t gfp_flags, int nid, unsigned int order);
 #define alloc_pages_nolock(...)			alloc_hooks(alloc_pages_nolock_noprof(__VA_ARGS__))
 
 extern unsigned long get_free_pages_noprof(gfp_t gfp_mask, unsigned int order);
@@ -320,12 +329,12 @@ extern unsigned long get_free_pages_noprof(gfp_t gfp_mask, unsigned int order);
 extern unsigned long get_zeroed_page_noprof(gfp_t gfp_mask);
 #define get_zeroed_page(...)			alloc_hooks(get_zeroed_page_noprof(__VA_ARGS__))
 
-void *alloc_pages_exact_noprof(size_t size, gfp_t gfp_mask) __alloc_size(1);
+void *__safec_nullable alloc_pages_exact_noprof(size_t size, gfp_t gfp_mask) __alloc_size(1);
 #define alloc_pages_exact(...)			alloc_hooks(alloc_pages_exact_noprof(__VA_ARGS__))
 
 void free_pages_exact(void *virt, size_t size);
 
-void *alloc_pages_exact_nid_noprof(int nid, size_t size, gfp_t gfp_mask) __alloc_size(2);
+void *__safec_nullable alloc_pages_exact_nid_noprof(int nid, size_t size, gfp_t gfp_mask) __alloc_size(2);
 #define alloc_pages_exact_nid(...)					\
 	alloc_hooks(alloc_pages_exact_nid_noprof(__VA_ARGS__))
 
@@ -379,7 +388,7 @@ static inline bool gfp_compaction_allowed(gfp_t gfp_mask)
 	return IS_ENABLED(CONFIG_COMPACTION) && (gfp_mask & __GFP_IO);
 }
 
-extern gfp_t vma_thp_gfp_mask(struct vm_area_struct *vma);
+extern gfp_t vma_thp_gfp_mask(struct vm_area_struct *__safec_nullable vma);
 
 #ifdef CONFIG_CONTIG_ALLOC
 

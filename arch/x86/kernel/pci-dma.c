@@ -20,7 +20,7 @@
 
 static bool disable_dac_quirk __read_mostly;
 
-const struct dma_map_ops *dma_ops;
+const struct dma_map_ops *__safec_nullable dma_ops;
 EXPORT_SYMBOL(dma_ops);
 
 #ifdef CONFIG_IOMMU_DEBUG
@@ -108,11 +108,76 @@ void __init pci_iommu_alloc(void)
 
 static __init int iommu_setup(char *p)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+#endif
 	iommu_merge = 1;
 
 	if (!p)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, p);
+	}
+	while (*s) {
+		if (!strncmp(s, "off", 3))
+			no_iommu = 1;
+		if (!strncmp(s, "force", 5))
+			force_iommu = 1;
+		if (!strncmp(s, "noforce", 7)) {
+			iommu_merge = 0;
+			force_iommu = 0;
+		}
+		if (!strncmp(s, "biomerge", 8)) {
+			iommu_merge = 1;
+			force_iommu = 1;
+		}
+		if (!strncmp(s, "panic", 5))
+			panic_on_overflow = 1;
+		if (!strncmp(s, "nopanic", 7))
+			panic_on_overflow = 0;
+		if (!strncmp(s, "merge", 5)) {
+			iommu_merge = 1;
+			force_iommu = 1;
+		}
+		if (!strncmp(s, "nomerge", 7))
+			iommu_merge = 0;
+		if (!strncmp(s, "forcesac", 8))
+			pr_warn("forcesac option ignored.\n");
+		if (!strncmp(s, "allowdac", 8))
+			pr_warn("allowdac option ignored.\n");
+		if (!strncmp(s, "nodac", 5))
+			pr_warn("nodac option ignored.\n");
+		if (!strncmp(s, "usedac", 6)) {
+			disable_dac_quirk = true;
+			return 1;
+		}
+#ifdef CONFIG_SWIOTLB
+		if (!strncmp(s, "soft", 4))
+			x86_swiotlb_enable = true;
+#endif
+		if (!strncmp(s, "pt", 2))
+			iommu_set_default_passthrough(true);
+		if (!strncmp(s, "nopt", 4))
+			iommu_set_default_translated(true);
+
+		__unsafe {
+			gart_parse_options(__unsafe_forge_single(char *, s));
+		}
+
+		{
+			const char *__null_terminated __safec_nullable next = strchr(s, ',');
+
+			if (!next)
+				break;
+			next++;
+			if (!*next)
+				break;
+			s = next;
+		}
+	}
+#else
 	while (*p) {
 		if (!strncmp(p, "off", 3))
 			no_iommu = 1;
@@ -163,6 +228,7 @@ static __init int iommu_setup(char *p)
 		if (*p == ',')
 			++p;
 	}
+#endif
 	return 0;
 }
 early_param("iommu", iommu_setup);

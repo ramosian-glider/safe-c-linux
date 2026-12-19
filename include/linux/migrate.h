@@ -7,7 +7,7 @@
 #include <linux/migrate_mode.h>
 #include <linux/hugetlb.h>
 
-typedef struct folio *new_folio_t(struct folio *folio, unsigned long private);
+typedef struct folio *__safec_nullable new_folio_t(struct folio *folio, unsigned long private);
 typedef void free_folio_t(struct folio *folio, unsigned long private);
 
 struct migration_target_control;
@@ -56,11 +56,12 @@ extern const char *migrate_reason_names[MR_TYPES];
 void putback_movable_pages(struct list_head *l);
 int migrate_folio(struct address_space *mapping, struct folio *dst,
 		struct folio *src, enum migrate_mode mode);
-int migrate_pages(struct list_head *l, new_folio_t new, free_folio_t free,
+int migrate_pages(struct list_head *l, new_folio_t new,
+		free_folio_t *__safec_nullable free,
 		unsigned long private, enum migrate_mode mode,
 		enum migrate_reason reason,
-		unsigned int *ret_succeeded);
-struct folio *alloc_migration_target(struct folio *src, unsigned long private);
+		unsigned int *__safec_nullable ret_succeeded);
+struct folio *__safec_nullable alloc_migration_target(struct folio *src, unsigned long private);
 bool isolate_movable_ops_page(struct page *page, isolate_mode_t mode);
 bool isolate_folio_to_list(struct folio *folio, struct list_head *list);
 
@@ -77,11 +78,11 @@ int set_movable_ops(const struct movable_operations *ops, enum pagetype type);
 
 static inline void putback_movable_pages(struct list_head *l) {}
 static inline int migrate_pages(struct list_head *l, new_folio_t new,
-		free_folio_t free, unsigned long private,
+		free_folio_t *__safec_nullable free, unsigned long private,
 		enum migrate_mode mode, enum migrate_reason reason,
-		unsigned int *ret_succeeded)
+		unsigned int *__safec_nullable ret_succeeded)
 	{ return -ENOSYS; }
-static inline struct folio *alloc_migration_target(struct folio *src,
+static inline struct folio *__safec_nullable alloc_migration_target(struct folio *src,
 		unsigned long private)
 	{ return NULL; }
 static inline bool isolate_movable_ops_page(struct page *page, isolate_mode_t mode)
@@ -139,7 +140,7 @@ static inline int migrate_misplaced_folio(struct folio *folio, int node)
 #define MIGRATE_PFN_ANON_RMAP	(1UL << 5)	/* mm internal */
 #define MIGRATE_PFN_SHIFT	6
 
-static inline struct page *migrate_pfn_to_page(unsigned long mpfn)
+static inline struct page *__safec_nullable migrate_pfn_to_page(unsigned long mpfn)
 {
 	if (!(mpfn & MIGRATE_PFN_VALID))
 		return NULL;

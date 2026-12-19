@@ -12,10 +12,19 @@ struct device;
 struct file;
 struct task_struct;
 
+#ifdef __SAFE_C__
+static inline bool string_is_terminated(const char *__counted_by(len) s, int len)
+{
+	if (len <= 0)
+		return false;
+	return memchr(s, '\0', len) ? true : false;
+}
+#else
 static inline bool string_is_terminated(const char *s, int len)
 {
 	return memchr(s, '\0', len) ? true : false;
 }
+#endif
 
 /* Descriptions of the types of units to print in */
 enum string_size_units {
@@ -98,16 +107,46 @@ static inline int string_escape_str_any_np(const char *src, char *dst,
 
 static inline void string_upper(char *dst, const char *src)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__unsafe_indexable __dst = dst;
+		char __c;
+
+		do {
+			__c = *src;
+			*__dst++ = toupper(__c);
+			if (!__c)
+				break;
+			src++;
+		} while (1);
+	}
+#else
 	do {
 		*dst++ = toupper(*src);
 	} while (*src++);
+#endif
 }
 
 static inline void string_lower(char *dst, const char *src)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__unsafe_indexable __dst = dst;
+		char __c;
+
+		do {
+			__c = *src;
+			*__dst++ = tolower(__c);
+			if (!__c)
+				break;
+			src++;
+		} while (1);
+	}
+#else
 	do {
 		*dst++ = tolower(*src);
 	} while (*src++);
+#endif
 }
 
 char *kstrdup_quotable(const char *src, gfp_t gfp);

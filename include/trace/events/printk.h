@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM printk
 
 #if !defined(_TRACE_PRINTK_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_PRINTK_H
 #define _TRACE_PRINTK_H
+#endif
 
 #include <linux/tracepoint.h>
 

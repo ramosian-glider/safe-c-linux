@@ -41,13 +41,28 @@
 #define	MIN(a, b) (((a) < (b)) ? (a) : (b))
 #endif
 
+static void INIT _lzma_error(void (*error)(char *x), const char *msg)
+{
+	__unsafe {
+		error(__unsafe_forge_single(char *, msg));
+	}
+}
+
 static long long INIT read_int(unsigned char *ptr, int size)
 {
 	int i;
 	long long ret = 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned char *__unsafe_indexable p = ptr;
+		for (i = 0; i < size; i++)
+			ret = (ret << 8) | p[size-i-1];
+	}
+#else
 	for (i = 0; i < size; i++)
 		ret = (ret << 8) | ptr[size-i-1];
+#endif
 	return ret;
 }
 
@@ -68,9 +83,9 @@ static long long INIT read_int(unsigned char *ptr, int size)
 
 struct rc {
 	long (*fill)(void*, unsigned long);
-	uint8_t *ptr;
-	uint8_t *buffer;
-	uint8_t *buffer_end;
+	uint8_t *__unsafe_indexable ptr;
+	uint8_t *__unsafe_indexable buffer;
+	uint8_t *__unsafe_indexable buffer_end;
 	long buffer_size;
 	uint32_t code;
 	uint32_t range;
@@ -92,11 +107,22 @@ static long INIT nofill(void *buffer, unsigned long len)
 /* Called twice: once at startup and once in rc_normalize() */
 static void INIT rc_read(struct rc *rc)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		rc->buffer_size = rc->fill(__unsafe_forge_single(char *, rc->buffer),
+					   LZMA_IOBUF_SIZE);
+		if (rc->buffer_size <= 0)
+			_lzma_error(rc->error, "unexpected EOF");
+		rc->ptr = rc->buffer;
+		rc->buffer_end = rc->buffer + rc->buffer_size;
+	}
+#else
 	rc->buffer_size = rc->fill((char *)rc->buffer, LZMA_IOBUF_SIZE);
 	if (rc->buffer_size <= 0)
 		rc->error("unexpected EOF");
 	rc->ptr = rc->buffer;
 	rc->buffer_end = rc->buffer + rc->buffer_size;
+#endif
 }
 
 /* Called once */
@@ -108,10 +134,12 @@ static inline void INIT rc_init(struct rc *rc,
 		rc->fill = fill;
 	else
 		rc->fill = nofill;
-	rc->buffer = (uint8_t *)buffer;
-	rc->buffer_size = buffer_size;
-	rc->buffer_end = rc->buffer + rc->buffer_size;
-	rc->ptr = rc->buffer;
+	__unsafe {
+		rc->buffer = (uint8_t *__unsafe_indexable)buffer;
+		rc->buffer_size = buffer_size;
+		rc->buffer_end = rc->buffer + rc->buffer_size;
+		rc->ptr = rc->buffer;
+	}
 
 	rc->code = 0;
 	rc->range = 0xFFFFFFFF;
@@ -122,9 +150,11 @@ static inline void INIT rc_init_code(struct rc *rc)
 	int i;
 
 	for (i = 0; i < 5; i++) {
-		if (rc->ptr >= rc->buffer_end)
-			rc_read(rc);
-		rc->code = (rc->code << 8) | *rc->ptr++;
+		__unsafe {
+			if (rc->ptr >= rc->buffer_end)
+				rc_read(rc);
+			rc->code = (rc->code << 8) | *rc->ptr++;
+		}
 	}
 }
 
@@ -132,10 +162,12 @@ static inline void INIT rc_init_code(struct rc *rc)
 /* Called twice, but one callsite is in inline'd rc_is_bit_0_helper() */
 static void INIT rc_do_normalize(struct rc *rc)
 {
-	if (rc->ptr >= rc->buffer_end)
-		rc_read(rc);
-	rc->range <<= 8;
-	rc->code = (rc->code << 8) | *rc->ptr++;
+	__unsafe {
+		if (rc->ptr >= rc->buffer_end)
+			rc_read(rc);
+		rc->range <<= 8;
+		rc->code = (rc->code << 8) | *rc->ptr++;
+	}
 }
 static inline void INIT rc_normalize(struct rc *rc)
 {
@@ -147,34 +179,58 @@ static inline void INIT rc_normalize(struct rc *rc)
 /* Why rc_is_bit_0_helper exists?
  *Because we want to always expose (rc->code < rc->bound) to optimizer
  */
-static inline uint32_t INIT rc_is_bit_0_helper(struct rc *rc, uint16_t *p)
+static inline uint32_t INIT rc_is_bit_0_helper(struct rc *rc,
+					       uint16_t *__unsafe_indexable p
+					       )
 {
 	rc_normalize(rc);
-	rc->bound = *p * (rc->range >> RC_MODEL_TOTAL_BITS);
+	__unsafe {
+		rc->bound = *p * (rc->range >> RC_MODEL_TOTAL_BITS);
+	}
 	return rc->bound;
 }
-static inline int INIT rc_is_bit_0(struct rc *rc, uint16_t *p)
+static inline int INIT rc_is_bit_0(struct rc *rc,
+				   uint16_t *__unsafe_indexable p
+				   )
 {
+#ifdef __SAFE_C__
+	uint32_t t;
+	__unsafe {
+		t = rc_is_bit_0_helper(rc, p);
+	}
+#else
 	uint32_t t = rc_is_bit_0_helper(rc, p);
+#endif
 	return rc->code < t;
 }
 
 /* Called ~10 times, but very small, thus inlined */
-static inline void INIT rc_update_bit_0(struct rc *rc, uint16_t *p)
+static inline void INIT rc_update_bit_0(struct rc *rc,
+					uint16_t *__unsafe_indexable p
+					)
 {
 	rc->range = rc->bound;
-	*p += ((1 << RC_MODEL_TOTAL_BITS) - *p) >> RC_MOVE_BITS;
+	__unsafe {
+		*p += ((1 << RC_MODEL_TOTAL_BITS) - *p) >> RC_MOVE_BITS;
+	}
 }
-static inline void INIT rc_update_bit_1(struct rc *rc, uint16_t *p)
+static inline void INIT rc_update_bit_1(struct rc *rc,
+					uint16_t *__unsafe_indexable p
+					)
 {
 	rc->range -= rc->bound;
 	rc->code -= rc->bound;
-	*p -= *p >> RC_MOVE_BITS;
+	__unsafe {
+		*p -= *p >> RC_MOVE_BITS;
+	}
 }
 
 /* Called 4 times in unlzma loop */
-static int INIT rc_get_bit(struct rc *rc, uint16_t *p, int *symbol)
+static int INIT rc_get_bit(struct rc *rc,
+			   uint16_t *__unsafe_indexable p,
+			   int *symbol)
 {
+	__unsafe {
 	if (rc_is_bit_0(rc, p)) {
 		rc_update_bit_0(rc, p);
 		*symbol *= 2;
@@ -183,6 +239,7 @@ static int INIT rc_get_bit(struct rc *rc, uint16_t *p, int *symbol)
 		rc_update_bit_1(rc, p);
 		*symbol = *symbol * 2 + 1;
 		return 1;
+	}
 	}
 }
 
@@ -200,13 +257,17 @@ static inline int INIT rc_direct_bit(struct rc *rc)
 
 /* Called twice */
 static inline void INIT
-rc_bit_tree_decode(struct rc *rc, uint16_t *p, int num_levels, int *symbol)
+rc_bit_tree_decode(struct rc *rc,
+		   uint16_t *__unsafe_indexable p,
+		   int num_levels, int *symbol)
 {
 	int i = num_levels;
 
 	*symbol = 1;
 	while (i--)
-		rc_get_bit(rc, p + *symbol, symbol);
+		__unsafe {
+			rc_get_bit(rc, p + *symbol, symbol);
+		}
 	*symbol -= 1 << num_levels;
 }
 
@@ -277,7 +338,7 @@ struct lzma_header {
 
 
 struct writer {
-	uint8_t *buffer;
+	uint8_t *__unsafe_indexable buffer;
 	uint8_t previous_byte;
 	size_t buffer_pos;
 	int bufsize;
@@ -300,6 +361,7 @@ static inline size_t INIT get_pos(struct writer *wr)
 static inline uint8_t INIT peek_old_byte(struct writer *wr,
 						uint32_t offs)
 {
+	__unsafe {
 	if (!wr->flush) {
 		int32_t pos;
 		while (offs > wr->header->dict_size)
@@ -312,18 +374,22 @@ static inline uint8_t INIT peek_old_byte(struct writer *wr,
 			pos += wr->header->dict_size;
 		return wr->buffer[pos];
 	}
+	}
 
 }
 
 static inline int INIT write_byte(struct writer *wr, uint8_t byte)
 {
+	__unsafe {
 	wr->buffer[wr->buffer_pos++] = wr->previous_byte = byte;
 	if (wr->flush && wr->buffer_pos == wr->header->dict_size) {
 		wr->buffer_pos = 0;
 		wr->global_pos += wr->header->dict_size;
-		if (wr->flush((char *)wr->buffer, wr->header->dict_size)
+		if (wr->flush(__unsafe_forge_single(char *, wr->buffer),
+			      wr->header->dict_size)
 				!= wr->header->dict_size)
 			return -1;
+	}
 	}
 	return 0;
 }
@@ -347,10 +413,13 @@ static inline int INIT copy_bytes(struct writer *wr,
 }
 
 static inline int INIT process_bit0(struct writer *wr, struct rc *rc,
-				     struct cstate *cst, uint16_t *p,
-				     int pos_state, uint16_t *prob,
+				     struct cstate *cst,
+				     uint16_t *__unsafe_indexable p,
+				     int pos_state,
+				     uint16_t *__unsafe_indexable prob,
 				     int lc, uint32_t literal_pos_mask) {
 	int mi = 1;
+	__unsafe {
 	rc_update_bit_0(rc, prob);
 	prob = (p + LZMA_LITERAL +
 		(LZMA_LIT_SIZE
@@ -362,7 +431,7 @@ static inline int INIT process_bit0(struct writer *wr, struct rc *rc,
 		int match_byte = peek_old_byte(wr, cst->rep0);
 		do {
 			int bit;
-			uint16_t *prob_lit;
+			uint16_t *__unsafe_indexable prob_lit;
 
 			match_byte <<= 1;
 			bit = match_byte & 0x100;
@@ -377,7 +446,7 @@ static inline int INIT process_bit0(struct writer *wr, struct rc *rc,
 		} while (mi < 0x100);
 	}
 	while (mi < 0x100) {
-		uint16_t *prob_lit = prob + mi;
+		uint16_t *__unsafe_indexable prob_lit = prob + mi;
 		rc_get_bit(rc, prob_lit, &mi);
 	}
 	if (cst->state < 4)
@@ -388,16 +457,21 @@ static inline int INIT process_bit0(struct writer *wr, struct rc *rc,
 		cst->state -= 6;
 
 	return write_byte(wr, mi);
+	}
 }
 
 static inline int INIT process_bit1(struct writer *wr, struct rc *rc,
-					    struct cstate *cst, uint16_t *p,
-					    int pos_state, uint16_t *prob) {
+					    struct cstate *cst,
+					    uint16_t *__unsafe_indexable p,
+					    int pos_state,
+					    uint16_t *__unsafe_indexable prob
+					    ) {
 	int offset;
-	uint16_t *prob_len;
+	uint16_t *__unsafe_indexable prob_len;
 	int num_bits;
 	int len;
 
+	__unsafe {
 	rc_update_bit_1(rc, prob);
 	prob = p + LZMA_IS_REP + cst->state;
 	if (rc_is_bit_0(rc, prob)) {
@@ -532,6 +606,7 @@ static inline int INIT process_bit1(struct writer *wr, struct rc *rc,
 	len += LZMA_MATCH_MIN_LEN;
 
 	return copy_bytes(wr, cst->rep0, len);
+	}
 }
 
 
@@ -564,7 +639,7 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	else
 		inbuf = malloc(LZMA_IOBUF_SIZE);
 	if (!inbuf) {
-		error("Could not allocate input buffer");
+		_lzma_error(error, "Could not allocate input buffer");
 		goto exit_0;
 	}
 
@@ -580,13 +655,15 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	rc_init(&rc, fill, inbuf, in_len);
 
 	for (i = 0; i < sizeof(header); i++) {
-		if (rc.ptr >= rc.buffer_end)
-			rc_read(&rc);
-		((unsigned char *)&header)[i] = *rc.ptr++;
+		__unsafe {
+			if (rc.ptr >= rc.buffer_end)
+				rc_read(&rc);
+			((unsigned char *)&header)[i] = *rc.ptr++;
+		}
 	}
 
 	if (header.pos >= (9 * 5 * 5)) {
-		error("bad header");
+		_lzma_error(error, "bad header");
 		goto exit_1;
 	}
 
@@ -611,11 +688,13 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	if (header.dict_size == 0)
 		header.dict_size = 1;
 
+	__unsafe {
 	if (output)
 		wr.buffer = output;
 	else {
 		wr.bufsize = MIN(header.dst_size, header.dict_size);
 		wr.buffer = large_malloc(wr.bufsize);
+	}
 	}
 	if (wr.buffer == NULL)
 		goto exit_1;
@@ -632,35 +711,49 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 
 	while (get_pos(&wr) < header.dst_size) {
 		int pos_state =	get_pos(&wr) & pos_state_mask;
+#ifdef __SAFE_C__
+		__unsafe {
+		uint16_t *__unsafe_indexable prob = p + LZMA_IS_MATCH +
+			(cst.state << LZMA_NUM_POS_BITS_MAX) + pos_state;
+#else
 		uint16_t *prob = p + LZMA_IS_MATCH +
 			(cst.state << LZMA_NUM_POS_BITS_MAX) + pos_state;
+#endif
 		if (rc_is_bit_0(&rc, prob)) {
 			if (process_bit0(&wr, &rc, &cst, p, pos_state, prob,
 					lc, literal_pos_mask)) {
-				error("LZMA data is corrupt");
+				_lzma_error(error, "LZMA data is corrupt");
 				goto exit_3;
 			}
 		} else {
 			if (process_bit1(&wr, &rc, &cst, p, pos_state, prob)) {
-				error("LZMA data is corrupt");
+				_lzma_error(error, "LZMA data is corrupt");
 				goto exit_3;
 			}
 			if (cst.rep0 == 0)
 				break;
 		}
+#ifdef __SAFE_C__
+		}
+#endif
 		if (rc.buffer_size <= 0)
 			goto exit_3;
 	}
 
+	__unsafe {
 	if (posp)
 		*posp = rc.ptr-rc.buffer;
-	if (!wr.flush || wr.flush(wr.buffer, wr.buffer_pos) == wr.buffer_pos)
+	if (!wr.flush || wr.flush(__unsafe_forge_single(void *, wr.buffer),
+				  wr.buffer_pos) == wr.buffer_pos)
 		ret = 0;
+	}
 exit_3:
 	large_free(p);
 exit_2:
 	if (!output)
-		large_free(wr.buffer);
+		__unsafe {
+			large_free(__unsafe_forge_single(void *, wr.buffer));
+		}
 exit_1:
 	if (!buf)
 		free(inbuf);

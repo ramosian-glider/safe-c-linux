@@ -34,6 +34,15 @@ int __percpu_counter_init_many(struct percpu_counter *fbc, s64 amount,
 			       gfp_t gfp, u32 nr_counters,
 			       struct lock_class_key *key);
 
+#ifdef __SAFE_C__
+#define percpu_counter_init_many(fbc, value, gfp, nr_counters)		\
+	({								\
+		__unsafe static struct lock_class_key __key;		\
+									\
+		__percpu_counter_init_many(fbc, value, gfp, nr_counters,\
+					   &__key);			\
+	})
+#else
 #define percpu_counter_init_many(fbc, value, gfp, nr_counters)		\
 	({								\
 		static struct lock_class_key __key;			\
@@ -41,6 +50,7 @@ int __percpu_counter_init_many(struct percpu_counter *fbc, s64 amount,
 		__percpu_counter_init_many(fbc, value, gfp, nr_counters,\
 					   &__key);			\
 	})
+#endif
 
 
 #define percpu_counter_init(fbc, value, gfp)				\
@@ -136,7 +146,7 @@ struct percpu_counter {
 	s64 count;
 };
 
-static inline int percpu_counter_init_many(struct percpu_counter *fbc,
+static inline int percpu_counter_init_many(struct percpu_counter *__safec_counted_by(nr_counters) fbc,
 					   s64 amount, gfp_t gfp,
 					   u32 nr_counters)
 {

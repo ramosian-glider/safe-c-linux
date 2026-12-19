@@ -2194,7 +2194,8 @@ int phy_suspend(struct phy_device *phydev);
 int phy_resume(struct phy_device *phydev);
 int __phy_resume(struct phy_device *phydev);
 int phy_loopback(struct phy_device *phydev, bool enable, int speed);
-struct phy_device *phy_find_next(struct mii_bus *bus, struct phy_device *pos);
+struct phy_device *__safec_nullable phy_find_next(struct mii_bus *bus,
+						   struct phy_device *__safec_nullable pos);
 int phy_attach_direct(struct net_device *dev, struct phy_device *phydev,
 		      u32 flags, phy_interface_t interface);
 int phy_connect_direct(struct net_device *dev, struct phy_device *phydev,
@@ -2221,7 +2222,7 @@ bool phy_check_valid(int speed, int duplex, unsigned long *features);
 int phy_restart_aneg(struct phy_device *phydev);
 int phy_reset_after_clk_enable(struct phy_device *phydev);
 
-static inline struct phy_device *phy_find_first(struct mii_bus *bus)
+static inline struct phy_device *__safec_nullable phy_find_first(struct mii_bus *bus)
 {
 	return phy_find_next(bus, NULL);
 }

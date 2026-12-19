@@ -34,7 +34,9 @@ static int __init proc_uptime_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = proc_create_single("uptime", 0, NULL, uptime_proc_show);
+	__unsafe {
+		pde = proc_create_single("uptime", 0, NULL, uptime_proc_show);
+	}
 	pde_make_permanent(pde);
 	return 0;
 }

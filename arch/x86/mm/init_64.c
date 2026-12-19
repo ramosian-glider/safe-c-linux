@@ -112,6 +112,54 @@ EXPORT_SYMBOL(__default_kernel_pte_mask);
 
 int force_personality32;
 
+static inline struct ptdesc *init64_ptdesc_from_list(struct list_head *node)
+{
+	__unsafe { return container_of(node, struct ptdesc, pt_list); }
+}
+
+static inline pgd_t *__safec_bidi_indexable init64_pgd_from_ptdesc(struct ptdesc *ptdesc)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(pgd_t *, ptdesc_address(ptdesc),
+						     PTRS_PER_PGD * sizeof(pgd_t));
+	}
+}
+
+static inline p4d_t *__safec_bidi_indexable init64_p4d_page(void *p)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(p4d_t *, p, PTRS_PER_P4D * sizeof(p4d_t));
+	}
+}
+
+static inline pud_t *__safec_bidi_indexable init64_pud_page(void *p)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(pud_t *, p, PTRS_PER_PUD * sizeof(pud_t));
+	}
+}
+
+static inline pmd_t *__safec_bidi_indexable init64_pmd_page(void *p)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(pmd_t *, p, PTRS_PER_PMD * sizeof(pmd_t));
+	}
+}
+
+static inline pte_t *__safec_bidi_indexable init64_pte_page(void *p)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(pte_t *, p, PTRS_PER_PTE * sizeof(pte_t));
+	}
+}
+
+static inline void *__safec_bidi_indexable init64_vmem_buf(unsigned long addr, unsigned long len)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *, (void *)addr, len);
+	}
+}
+
 /*
  * noexec32=on|off
  * Control non executable heap for 32bit processes.
@@ -121,9 +169,16 @@ int force_personality32;
  */
 static int __init nonx32_setup(char *str)
 {
-	if (!strcmp(str, "on"))
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+#else
+	const char *s = str;
+#endif
+	if (!strcmp(s, "on"))
 		force_personality32 &= ~READ_IMPLIES_EXEC;
-	else if (!strcmp(str, "off"))
+	else if (!strcmp(s, "off"))
 		force_personality32 |= READ_IMPLIES_EXEC;
 	return 1;
 }
@@ -135,7 +190,7 @@ static void sync_global_pgds_l5(unsigned long start, unsigned long end)
 
 	for (addr = start; addr <= end; addr = ALIGN(addr + 1, PGDIR_SIZE)) {
 		const pgd_t *pgd_ref = pgd_offset_k(addr);
-		struct ptdesc *ptdesc;
+		struct list_head *pos;
 
 		/* Check for overflow */
 		if (addr < start)
@@ -145,11 +200,12 @@ static void sync_global_pgds_l5(unsigned long start, unsigned long end)
 			continue;
 
 		spin_lock(&pgd_lock);
-		list_for_each_entry(ptdesc, &pgd_list, pt_list) {
+		list_for_each(pos, &pgd_list) {
+			struct ptdesc *ptdesc = init64_ptdesc_from_list(pos);
 			pgd_t *pgd;
 			spinlock_t *pgt_lock;
 
-			pgd = (pgd_t *)ptdesc_address(ptdesc) + pgd_index(addr);
+			pgd = init64_pgd_from_ptdesc(ptdesc) + pgd_index(addr);
 			/* the pgt_lock only for Xen */
 			pgt_lock = &pgd_page_get_mm(ptdesc)->page_table_lock;
 			spin_lock(pgt_lock);
@@ -173,7 +229,7 @@ static void sync_global_pgds_l4(unsigned long start, unsigned long end)
 	for (addr = start; addr <= end; addr = ALIGN(addr + 1, PGDIR_SIZE)) {
 		pgd_t *pgd_ref = pgd_offset_k(addr);
 		const p4d_t *p4d_ref;
-		struct ptdesc *ptdesc;
+		struct list_head *pos;
 
 		/*
 		 * With folded p4d, pgd_none() is always false, we need to
@@ -186,12 +242,13 @@ static void sync_global_pgds_l4(unsigned long start, unsigned long end)
 			continue;
 
 		spin_lock(&pgd_lock);
-		list_for_each_entry(ptdesc, &pgd_list, pt_list) {
+		list_for_each(pos, &pgd_list) {
+			struct ptdesc *ptdesc = init64_ptdesc_from_list(pos);
 			pgd_t *pgd;
 			p4d_t *p4d;
 			spinlock_t *pgt_lock;
 
-			pgd = (pgd_t *)ptdesc_address(ptdesc) + pgd_index(addr);
+			pgd = init64_pgd_from_ptdesc(ptdesc) + pgd_index(addr);
 			p4d = p4d_offset(pgd, addr);
 			/* the pgt_lock only for Xen */
 			pgt_lock = &pgd_page_get_mm(ptdesc)->page_table_lock;
@@ -246,16 +303,20 @@ void arch_sync_kernel_mappings(unsigned long start, unsigned long end)
  */
 static __ref void *spp_getpage(void)
 {
-	void *ptr;
+	void *__single __safec_nullable ptr;
+	const char *__null_terminated phase;
 
-	if (after_bootmem)
-		ptr = (void *) get_zeroed_page(GFP_ATOMIC);
-	else
+	if (after_bootmem) {
+		__unsafe {
+			ptr = __unsafe_forge_single(void *, (void *)get_zeroed_page(GFP_ATOMIC));
+		}
+	} else {
 		ptr = memblock_alloc(PAGE_SIZE, PAGE_SIZE);
+	}
 
 	if (!ptr || ((unsigned long)ptr & ~PAGE_MASK)) {
-		panic("set_pte_phys: cannot allocate page data %s\n",
-			after_bootmem ? "after bootmem" : "");
+		phase = after_bootmem ? "after bootmem" : "";
+		panic("set_pte_phys: cannot allocate page data %s\n", phase);
 	}
 
 	pr_debug("spp_getpage %p\n", ptr);
@@ -266,7 +327,7 @@ static __ref void *spp_getpage(void)
 static p4d_t *fill_p4d(pgd_t *pgd, unsigned long vaddr)
 {
 	if (pgd_none(*pgd)) {
-		p4d_t *p4d = (p4d_t *)spp_getpage();
+		p4d_t *p4d = init64_p4d_page(spp_getpage());
 		pgd_populate(&init_mm, pgd, p4d);
 		if (p4d != p4d_offset(pgd, 0))
 			printk(KERN_ERR "PAGETABLE BUG #00! %p <-> %p\n",
@@ -278,7 +339,7 @@ static p4d_t *fill_p4d(pgd_t *pgd, unsigned long vaddr)
 static pud_t *fill_pud(p4d_t *p4d, unsigned long vaddr)
 {
 	if (p4d_none(*p4d)) {
-		pud_t *pud = (pud_t *)spp_getpage();
+		pud_t *pud = init64_pud_page(spp_getpage());
 		p4d_populate(&init_mm, p4d, pud);
 		if (pud != pud_offset(p4d, 0))
 			printk(KERN_ERR "PAGETABLE BUG #01! %p <-> %p\n",
@@ -290,7 +351,7 @@ static pud_t *fill_pud(p4d_t *p4d, unsigned long vaddr)
 static pmd_t *fill_pmd(pud_t *pud, unsigned long vaddr)
 {
 	if (pud_none(*pud)) {
-		pmd_t *pmd = (pmd_t *) spp_getpage();
+		pmd_t *pmd = init64_pmd_page(spp_getpage());
 		pud_populate(&init_mm, pud, pmd);
 		if (pmd != pmd_offset(pud, 0))
 			printk(KERN_ERR "PAGETABLE BUG #02! %p <-> %p\n",
@@ -302,7 +363,7 @@ static pmd_t *fill_pmd(pud_t *pud, unsigned long vaddr)
 static pte_t *fill_pte(pmd_t *pmd, unsigned long vaddr)
 {
 	if (pmd_none(*pmd)) {
-		pte_t *pte = (pte_t *) spp_getpage();
+		pte_t *pte = init64_pte_page(spp_getpage());
 		pmd_populate_kernel(&init_mm, pmd, pte);
 		if (pte != pte_offset_kernel(pmd, 0))
 			printk(KERN_ERR "PAGETABLE BUG #03!\n");
@@ -326,7 +387,7 @@ static void __set_pte_vaddr(pud_t *pud, unsigned long vaddr, pte_t new_pte)
 
 void set_pte_vaddr_p4d(p4d_t *p4d_page, unsigned long vaddr, pte_t new_pte)
 {
-	p4d_t *p4d = p4d_page + p4d_index(vaddr);
+	p4d_t *p4d = init64_p4d_page(p4d_page) + p4d_index(vaddr);
 	pud_t *pud = fill_pud(p4d, vaddr);
 
 	__set_pte_vaddr(pud, vaddr, new_pte);
@@ -334,7 +395,7 @@ void set_pte_vaddr_p4d(p4d_t *p4d_page, unsigned long vaddr, pte_t new_pte)
 
 void set_pte_vaddr_pud(pud_t *pud_page, unsigned long vaddr, pte_t new_pte)
 {
-	pud_t *pud = pud_page + pud_index(vaddr);
+	pud_t *pud = init64_pud_page(pud_page) + pud_index(vaddr);
 
 	__set_pte_vaddr(pud, vaddr, new_pte);
 }
@@ -395,19 +456,19 @@ static void __init __init_extra_mapping(unsigned long phys, unsigned long size,
 	for (; size; phys += PMD_SIZE, size -= PMD_SIZE) {
 		pgd = pgd_offset_k((unsigned long)__va(phys));
 		if (pgd_none(*pgd)) {
-			p4d = (p4d_t *) spp_getpage();
+			p4d = init64_p4d_page(spp_getpage());
 			set_pgd(pgd, __pgd(__pa(p4d) | _KERNPG_TABLE |
 						_PAGE_USER));
 		}
 		p4d = p4d_offset(pgd, (unsigned long)__va(phys));
 		if (p4d_none(*p4d)) {
-			pud = (pud_t *) spp_getpage();
+			pud = init64_pud_page(spp_getpage());
 			set_p4d(p4d, __p4d(__pa(pud) | _KERNPG_TABLE |
 						_PAGE_USER));
 		}
 		pud = pud_offset(p4d, (unsigned long)__va(phys));
 		if (pud_none(*pud)) {
-			pmd = (pmd_t *) spp_getpage();
+			pmd = init64_pmd_page(spp_getpage());
 			set_pud(pud, __pud(__pa(pmd) | _KERNPG_TABLE |
 						_PAGE_USER));
 		}
@@ -456,9 +517,12 @@ void __init cleanup_highmap(void)
 		vaddr_end = __START_KERNEL_map + (max_pfn_mapped << PAGE_SHIFT);
 
 	for (; vaddr + PMD_SIZE - 1 < vaddr_end; pmd++, vaddr += PMD_SIZE) {
+		unsigned long text_start;
+
 		if (pmd_none(*pmd))
 			continue;
-		if (vaddr < (unsigned long) _text || vaddr > end)
+		__unsafe { text_start = (unsigned long)_text; }
+		if (vaddr < text_start || vaddr > end)
 			set_pmd(pmd, __pmd(0));
 	}
 }
@@ -468,7 +532,8 @@ void __init cleanup_highmap(void)
  * It returns the last physical address mapped.
  */
 static unsigned long __meminit
-phys_pte_init(pte_t *pte_page, unsigned long paddr, unsigned long paddr_end,
+phys_pte_init(pte_t *__safec_bidi_indexable pte_page,
+	      unsigned long paddr, unsigned long paddr_end,
 	      pgprot_t prot, bool init)
 {
 	unsigned long pages = 0, paddr_next;
@@ -519,7 +584,8 @@ phys_pte_init(pte_t *pte_page, unsigned long paddr, unsigned long paddr_end,
  * It returns the last physical address mapped.
  */
 static unsigned long __meminit
-phys_pmd_init(pmd_t *pmd_page, unsigned long paddr, unsigned long paddr_end,
+phys_pmd_init(pmd_t *__safec_bidi_indexable pmd_page,
+	      unsigned long paddr, unsigned long paddr_end,
 	      unsigned long page_size_mask, pgprot_t prot, bool init)
 {
 	unsigned long pages = 0, paddr_next;
@@ -529,7 +595,7 @@ phys_pmd_init(pmd_t *pmd_page, unsigned long paddr, unsigned long paddr_end,
 
 	for (; i < PTRS_PER_PMD; i++, paddr = paddr_next) {
 		pmd_t *pmd = pmd_page + pmd_index(paddr);
-		pte_t *pte;
+		pte_t *__safec_bidi_indexable pte;
 		pgprot_t new_prot = prot;
 
 		paddr_next = (paddr & PMD_MASK) + PMD_SIZE;
@@ -546,7 +612,14 @@ phys_pmd_init(pmd_t *pmd_page, unsigned long paddr, unsigned long paddr_end,
 		if (!pmd_none(*pmd)) {
 			if (!pmd_leaf(*pmd)) {
 				spin_lock(&init_mm.page_table_lock);
+#ifdef __SAFE_C__
+				__unsafe {
+					pte = init64_pte_page(__unsafe_forge_single(void *,
+								(void *)pmd_page_vaddr(*pmd)));
+				}
+#else
 				pte = (pte_t *)pmd_page_vaddr(*pmd);
+#endif
 				paddr_last = phys_pte_init(pte, paddr,
 							   paddr_end, prot,
 							   init);
@@ -585,7 +658,7 @@ phys_pmd_init(pmd_t *pmd_page, unsigned long paddr, unsigned long paddr_end,
 			continue;
 		}
 
-		pte = alloc_low_page();
+		pte = init64_pte_page(alloc_low_page());
 		paddr_last = phys_pte_init(pte, paddr, paddr_end, new_prot, init);
 
 		spin_lock(&init_mm.page_table_lock);
@@ -603,7 +676,8 @@ phys_pmd_init(pmd_t *pmd_page, unsigned long paddr, unsigned long paddr_end,
  * It returns the last physical address mapped.
  */
 static unsigned long __meminit
-phys_pud_init(pud_t *pud_page, unsigned long paddr, unsigned long paddr_end,
+phys_pud_init(pud_t *__safec_bidi_indexable pud_page,
+	      unsigned long paddr, unsigned long paddr_end,
 	      unsigned long page_size_mask, pgprot_t _prot, bool init)
 {
 	unsigned long pages = 0, paddr_next;
@@ -613,7 +687,7 @@ phys_pud_init(pud_t *pud_page, unsigned long paddr, unsigned long paddr_end,
 
 	for (; i < PTRS_PER_PUD; i++, paddr = paddr_next) {
 		pud_t *pud;
-		pmd_t *pmd;
+		pmd_t *__safec_bidi_indexable pmd;
 		pgprot_t prot = _prot;
 
 		vaddr = (unsigned long)__va(paddr);
@@ -632,7 +706,7 @@ phys_pud_init(pud_t *pud_page, unsigned long paddr, unsigned long paddr_end,
 
 		if (!pud_none(*pud)) {
 			if (!pud_leaf(*pud)) {
-				pmd = pmd_offset(pud, 0);
+				pmd = init64_pmd_page(pmd_offset(pud, 0));
 				paddr_last = phys_pmd_init(pmd, paddr,
 							   paddr_end,
 							   page_size_mask,
@@ -671,7 +745,7 @@ phys_pud_init(pud_t *pud_page, unsigned long paddr, unsigned long paddr_end,
 			continue;
 		}
 
-		pmd = alloc_low_page();
+		pmd = init64_pmd_page(alloc_low_page());
 		paddr_last = phys_pmd_init(pmd, paddr, paddr_end,
 					   page_size_mask, prot, init);
 
@@ -686,7 +760,8 @@ phys_pud_init(pud_t *pud_page, unsigned long paddr, unsigned long paddr_end,
 }
 
 static unsigned long __meminit
-phys_p4d_init(p4d_t *p4d_page, unsigned long paddr, unsigned long paddr_end,
+phys_p4d_init(p4d_t *__safec_bidi_indexable p4d_page,
+	      unsigned long paddr, unsigned long paddr_end,
 	      unsigned long page_size_mask, pgprot_t prot, bool init)
 {
 	unsigned long vaddr, vaddr_end, vaddr_next, paddr_next, paddr_last;
@@ -696,12 +771,12 @@ phys_p4d_init(p4d_t *p4d_page, unsigned long paddr, unsigned long paddr_end,
 	vaddr_end = (unsigned long)__va(paddr_end);
 
 	if (!pgtable_l5_enabled())
-		return phys_pud_init((pud_t *) p4d_page, paddr, paddr_end,
+		return phys_pud_init(init64_pud_page(p4d_page), paddr, paddr_end,
 				     page_size_mask, prot, init);
 
 	for (; vaddr < vaddr_end; vaddr = vaddr_next) {
 		p4d_t *p4d = p4d_page + p4d_index(vaddr);
-		pud_t *pud;
+		pud_t *__safec_bidi_indexable pud;
 
 		vaddr_next = (vaddr & P4D_MASK) + P4D_SIZE;
 		paddr = __pa(vaddr);
@@ -718,13 +793,13 @@ phys_p4d_init(p4d_t *p4d_page, unsigned long paddr, unsigned long paddr_end,
 		}
 
 		if (!p4d_none(*p4d)) {
-			pud = pud_offset(p4d, 0);
+			pud = init64_pud_page(pud_offset(p4d, 0));
 			paddr_last = phys_pud_init(pud, paddr, __pa(vaddr_end),
 					page_size_mask, prot, init);
 			continue;
 		}
 
-		pud = alloc_low_page();
+		pud = init64_pud_page(alloc_low_page());
 		paddr_last = phys_pud_init(pud, paddr, __pa(vaddr_end),
 					   page_size_mask, prot, init);
 
@@ -752,12 +827,19 @@ __kernel_physical_mapping_init(unsigned long paddr_start,
 
 	for (; vaddr < vaddr_end; vaddr = vaddr_next) {
 		pgd_t *pgd = pgd_offset_k(vaddr);
-		p4d_t *p4d;
+		p4d_t *__safec_bidi_indexable p4d;
 
 		vaddr_next = (vaddr & PGDIR_MASK) + PGDIR_SIZE;
 
 		if (pgd_val(*pgd)) {
+#ifdef __SAFE_C__
+			__unsafe {
+				p4d = init64_p4d_page(__unsafe_forge_single(void *,
+								(void *)pgd_page_vaddr(*pgd)));
+			}
+#else
 			p4d = (p4d_t *)pgd_page_vaddr(*pgd);
+#endif
 			paddr_last = phys_p4d_init(p4d, __pa(vaddr),
 						   __pa(vaddr_end),
 						   page_size_mask,
@@ -765,7 +847,7 @@ __kernel_physical_mapping_init(unsigned long paddr_start,
 			continue;
 		}
 
-		p4d = alloc_low_page();
+		p4d = init64_p4d_page(alloc_low_page());
 		paddr_last = phys_p4d_init(p4d, __pa(vaddr), __pa(vaddr_end),
 					   page_size_mask, prot, init);
 
@@ -852,13 +934,15 @@ static unsigned long unused_pmd_start __meminitdata;
 
 static void __meminit vmemmap_flush_unused_pmd(void)
 {
+	unsigned long len;
+
 	if (!unused_pmd_start)
 		return;
 	/*
 	 * Clears (unused_pmd_start, PMD_END]
 	 */
-	memset((void *)unused_pmd_start, PAGE_UNUSED,
-	       ALIGN(unused_pmd_start, PMD_SIZE) - unused_pmd_start);
+	len = ALIGN(unused_pmd_start, PMD_SIZE) - unused_pmd_start;
+	memset(init64_vmem_buf(unused_pmd_start, len), PAGE_UNUSED, len);
 	unused_pmd_start = 0;
 }
 
@@ -873,9 +957,9 @@ static bool __meminit vmemmap_pmd_is_unused(unsigned long addr, unsigned long en
 	 * for the whole range.
 	 */
 	vmemmap_flush_unused_pmd();
-	memset((void *)addr, PAGE_UNUSED, end - addr);
+	memset(init64_vmem_buf(addr, end - addr), PAGE_UNUSED, end - addr);
 
-	return !memchr_inv((void *)start, PAGE_UNUSED, PMD_SIZE);
+	return !memchr_inv(init64_vmem_buf(start, PMD_SIZE), PAGE_UNUSED, PMD_SIZE);
 }
 #endif
 
@@ -888,7 +972,7 @@ static void __meminit __vmemmap_use_sub_pmd(unsigned long start)
 	 * case the first memmap never gets initialized e.g., because the memory
 	 * block never gets onlined).
 	 */
-	memset((void *)start, 0, sizeof(struct page));
+	memset(init64_vmem_buf(start, sizeof(struct page)), 0, sizeof(struct page));
 }
 
 static void __meminit vmemmap_use_sub_pmd(unsigned long start, unsigned long end)
@@ -930,7 +1014,7 @@ static void __meminit vmemmap_use_new_sub_pmd(unsigned long start, unsigned long
 	 * Mark with PAGE_UNUSED the unused parts of the new memmap range
 	 */
 	if (!IS_ALIGNED(start, PMD_SIZE))
-		memset((void *)page, PAGE_UNUSED, start - page);
+		memset(init64_vmem_buf(page, start - page), PAGE_UNUSED, start - page);
 
 	/*
 	 * We want to avoid memset(PAGE_UNUSED) when populating the vmemmap of
@@ -1349,8 +1433,16 @@ void __init mem_init(void)
 	x86_init.hyper.init_after_bootmem();
 
 	/* Register memory areas for /proc/kcore */
-	if (get_gate_vma(&init_mm))
+	if (get_gate_vma(&init_mm)) {
+#ifdef __SAFE_C__
+		void *__single vsyscall_addr;
+
+		__unsafe { vsyscall_addr = __unsafe_forge_single(void *, (void *)VSYSCALL_ADDR); }
+		kclist_add(&kcore_vsyscall, vsyscall_addr, PAGE_SIZE, KCORE_USER);
+#else
 		kclist_add(&kcore_vsyscall, (void *)VSYSCALL_ADDR, PAGE_SIZE, KCORE_USER);
+#endif
+	}
 
 	preallocate_vmalloc_pages();
 }
@@ -1359,12 +1451,22 @@ int kernel_set_to_readonly;
 
 void mark_rodata_ro(void)
 {
-	unsigned long start = PFN_ALIGN(_text);
-	unsigned long rodata_start = PFN_ALIGN(__start_rodata);
-	unsigned long end = (unsigned long)__end_rodata_hpage_align;
-	unsigned long text_end = PFN_ALIGN(_etext);
-	unsigned long rodata_end = PFN_ALIGN(__end_rodata);
+	unsigned long start;
+	unsigned long rodata_start;
+	unsigned long end;
+	unsigned long text_end;
+	unsigned long rodata_end;
+	unsigned long sdata_start;
 	unsigned long all_end;
+
+	__unsafe {
+		start = PFN_ALIGN(_text);
+		rodata_start = PFN_ALIGN(__start_rodata);
+		end = (unsigned long)__end_rodata_hpage_align;
+		text_end = PFN_ALIGN(_etext);
+		rodata_end = PFN_ALIGN(__end_rodata);
+		sdata_start = (unsigned long)_sdata;
+	}
 
 	printk(KERN_INFO "Write protecting the kernel read-only data: %luk\n",
 	       (end - start) >> 10);
@@ -1397,10 +1499,14 @@ void mark_rodata_ro(void)
 	set_memory_ro(start, (end-start) >> PAGE_SHIFT);
 #endif
 
-	free_kernel_image_pages("unused kernel image (text/rodata gap)",
-				(void *)text_end, (void *)rodata_start);
-	free_kernel_image_pages("unused kernel image (rodata/data gap)",
-				(void *)rodata_end, (void *)_sdata);
+	__unsafe {
+		free_kernel_image_pages("unused kernel image (text/rodata gap)",
+					__unsafe_forge_single(void *, (void *)text_end),
+					__unsafe_forge_single(void *, (void *)rodata_start));
+		free_kernel_image_pages("unused kernel image (rodata/data gap)",
+					__unsafe_forge_single(void *, (void *)rodata_end),
+					__unsafe_forge_single(void *, (void *)sdata_start));
+	}
 }
 
 /*
@@ -1480,12 +1586,13 @@ unsigned long memory_block_size_bytes(void)
  * Initialise the sparsemem vmemmap using huge-pages at the PMD level.
  */
 static long __meminitdata addr_start, addr_end;
-static void __meminitdata *p_start, *p_end;
+static unsigned long __meminitdata p_start, p_end;
 static int __meminitdata node_start;
 
 void __meminit vmemmap_set_pmd(pmd_t *pmd, void *p, int node,
 			       unsigned long addr, unsigned long next)
 {
+	unsigned long phys_p = (unsigned long)p;
 	pte_t entry;
 
 	entry = pfn_pte(__pa(p) >> PAGE_SHIFT,
@@ -1493,17 +1600,23 @@ void __meminit vmemmap_set_pmd(pmd_t *pmd, void *p, int node,
 	set_pmd(pmd, __pmd(pte_val(entry)));
 
 	/* check to see if we have contiguous blocks */
-	if (p_end != p || node_start != node) {
-		if (p_start)
-			pr_debug(" [%lx-%lx] PMD -> [%p-%p] on node %d\n",
-				addr_start, addr_end-1, p_start, p_end-1, node_start);
+	if (p_end != phys_p || node_start != node) {
+		if (p_start) {
+			__unsafe {
+				pr_debug(" [%lx-%lx] PMD -> [%p-%p] on node %d\n",
+					 addr_start, addr_end - 1,
+					 __unsafe_forge_single(void *, (void *)p_start),
+					 __unsafe_forge_single(void *, (void *)(p_end - 1)),
+					 node_start);
+			}
+		}
 		addr_start = addr;
 		node_start = node;
-		p_start = p;
+		p_start = phys_p;
 	}
 
 	addr_end = addr + PMD_SIZE;
-	p_end = p + PMD_SIZE;
+	p_end = phys_p + PMD_SIZE;
 
 	if (!IS_ALIGNED(addr, PMD_SIZE) ||
 		!IS_ALIGNED(next, PMD_SIZE))
@@ -1524,7 +1637,7 @@ int __meminit vmemmap_check_pmd(pmd_t *pmd, int node,
 }
 
 int __meminit vmemmap_populate(unsigned long start, unsigned long end, int node,
-		struct vmem_altmap *altmap)
+		struct vmem_altmap *__safec_nullable altmap)
 {
 	int err;
 
@@ -1549,10 +1662,15 @@ int __meminit vmemmap_populate(unsigned long start, unsigned long end, int node,
 void __meminit vmemmap_populate_print_last(void)
 {
 	if (p_start) {
-		pr_debug(" [%lx-%lx] PMD -> [%p-%p] on node %d\n",
-			addr_start, addr_end-1, p_start, p_end-1, node_start);
-		p_start = NULL;
-		p_end = NULL;
+		__unsafe {
+			pr_debug(" [%lx-%lx] PMD -> [%p-%p] on node %d\n",
+				 addr_start, addr_end - 1,
+				 __unsafe_forge_single(void *, (void *)p_start),
+				 __unsafe_forge_single(void *, (void *)(p_end - 1)),
+				 node_start);
+		}
+		p_start = 0;
+		p_end = 0;
 		node_start = 0;
 	}
 }

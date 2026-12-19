@@ -167,7 +167,7 @@ err:
 err_ksm:
 	mmap_write_unlock(mm);
 err_free:
-	*vmap = NULL;
+	__unsafe { *vmap = NULL; }
 	vm_area_free(vma);
 	return err;
 }

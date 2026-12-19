@@ -25,10 +25,12 @@ extern void debug_dma_unmap_sg(struct device *dev, struct scatterlist *sglist,
 			       int nelems, int dir, unsigned long attrs);
 
 extern void debug_dma_alloc_coherent(struct device *dev, size_t size,
-				     dma_addr_t dma_addr, void *virt,
+				     dma_addr_t dma_addr,
+				     void *__safec_nullable virt,
 				     unsigned long attrs);
 
-extern void debug_dma_free_coherent(struct device *dev, size_t size, void *virt,
+extern void debug_dma_free_coherent(struct device *dev, size_t size,
+				    void *__safec_nullable virt,
 				    dma_addr_t addr, unsigned long attrs);
 
 extern void debug_dma_sync_single_for_cpu(struct device *dev,
@@ -78,13 +80,15 @@ static inline void debug_dma_unmap_sg(struct device *dev,
 }
 
 static inline void debug_dma_alloc_coherent(struct device *dev, size_t size,
-					    dma_addr_t dma_addr, void *virt,
+					    dma_addr_t dma_addr,
+					    void *__safec_nullable virt,
 					    unsigned long attrs)
 {
 }
 
 static inline void debug_dma_free_coherent(struct device *dev, size_t size,
-					   void *virt, dma_addr_t addr,
+					   void *__safec_nullable virt,
+					   dma_addr_t addr,
 					   unsigned long attrs)
 {
 }

@@ -21,6 +21,31 @@
  *	the values[M, M+1, ..., N] into the ints array in get_options.
  */
 
+#ifdef __SAFE_C__
+static int get_range(char *_Unchecked *str, int *pint, int n)
+{
+	__unsafe {
+		char *__null_terminated s =
+			__unsafe_forge_null_terminated(char *, *str);
+		int *__bidi_indexable p =
+			__unsafe_forge_bidi_indexable(int *, pint,
+						      (n > 0 ? (size_t)n : 1) * sizeof(int));
+		int x, inc_counter, upper_range;
+
+		if (!*s)
+			return -EINVAL;
+		s++;
+		upper_range = simple_strtol(s, NULL, 0);
+		*str = __unsafe_forge_single(char *, s);
+		/* Keep the sign of the result when the difference doesn't fit */
+		if (check_sub_overflow(upper_range, *p, &inc_counter))
+			inc_counter = upper_range < *p ? -1 : INT_MAX;
+		for (x = *p; n && x < upper_range; x++, n--)
+			*p++ = x;
+		return inc_counter;
+	}
+}
+#else
 static int get_range(char **str, int *pint, int n)
 {
 	int x, inc_counter, upper_range;
@@ -34,6 +59,7 @@ static int get_range(char **str, int *pint, int n)
 		*pint++ = x;
 	return inc_counter;
 }
+#endif
 
 /**
  *	get_option - Parse integer from an option string
@@ -56,6 +82,46 @@ static int get_range(char **str, int *pint, int n)
  *	for the sake of simplification.
  */
 
+#ifdef __SAFE_C__
+int get_option(char *_Unchecked *str, int *pint)
+{
+	const char *__null_terminated __safec_nullable cur;
+	char *__single endp;
+	int value;
+
+	__unsafe {
+		cur = __unsafe_forge_null_terminated(const char *, *str);
+	}
+	if (!cur || !(*cur))
+		return 0;
+	{
+		const char *__null_terminated p = cur;
+
+		if (*p == '-')
+			value = -simple_strtoull(++p, &endp, 0);
+		else
+			value = simple_strtoull(p, &endp, 0);
+	}
+	__unsafe {
+		*str = endp;
+	}
+	if (pint)
+		*pint = value;
+	if (cur == endp)
+		return 0;
+	if (*endp == ',') {
+		__unsafe {
+			*str = __unsafe_forge_single(
+				char *, (char *__unsafe_indexable)endp + 1);
+		}
+		return 2;
+	}
+	if (*endp == '-')
+		return 3;
+
+	return 1;
+}
+#else
 int get_option(char **str, int *pint)
 {
 	char *cur = *str;
@@ -80,6 +146,7 @@ int get_option(char **str, int *pint)
 
 	return 1;
 }
+#endif
 EXPORT_SYMBOL(get_option);
 
 /**
@@ -107,12 +174,39 @@ EXPORT_SYMBOL(get_option);
  *	completely parseable).
  */
 
-char *get_options(const char *str, int nints, int *ints)
+char *get_options(const char *str, int nints, int *__safec_counted_by(nints) ints)
 {
 	bool validate = (nints == 0);
 	int res, i = 1;
 
 	while (i < nints || validate) {
+#ifdef __SAFE_C__
+		int *pint;
+		char *__single _Unchecked s;
+
+		__unsafe {
+			pint = validate ? __unsafe_forge_single(int *, ints)
+					: &ints[i];
+			s = __unsafe_forge_single(char *, str);
+		}
+		res = get_option(&s, pint);
+		__unsafe {
+			str = __unsafe_forge_null_terminated(const char *, s);
+		}
+		if (res == 0)
+			break;
+		if (res == 3) {
+			int n = validate ? 0 : nints - i;
+			int range_nums;
+
+			__unsafe {
+				s = __unsafe_forge_single(char *, str);
+			}
+			range_nums = get_range(&s, pint, n);
+			__unsafe {
+				str = __unsafe_forge_null_terminated(const char *, s);
+			}
+#else
 		int *pint = validate ? ints : ints + i;
 
 		res = get_option((char **)&str, pint);
@@ -123,6 +217,7 @@ char *get_options(const char *str, int nints, int *ints)
 			int range_nums;
 
 			range_nums = get_range((char **)&str, pint, n);
+#endif
 			if (range_nums < 0)
 				break;
 			/* The range didn't fit, so the array is full */
@@ -144,8 +239,16 @@ char *get_options(const char *str, int nints, int *ints)
 		if (res == 1)
 			break;
 	}
+#ifdef __SAFE_C__
+	__unsafe {
+		int *__single i0 = __unsafe_forge_single(int *, ints);
+		*i0 = i - 1;
+		return __unsafe_forge_single(char *, str);
+	}
+#else
 	ints[0] = i - 1;
 	return (char *)str;
+#endif
 }
 EXPORT_SYMBOL(get_options);
 
@@ -161,9 +264,9 @@ EXPORT_SYMBOL(get_options);
  *	by the value as specified by suffix, if any.
  */
 
-unsigned long long memparse(const char *ptr, char **retptr)
+unsigned long long memparse(const char *ptr, char *_Unchecked *__safec_nullable retptr)
 {
-	char *endptr;	/* local pointer to end of parsed string */
+	char *__single endptr;	/* local pointer to end of parsed string */
 	unsigned long long ret = simple_strtoull(ptr, &endptr, 0);
 	unsigned int shl = 0;
 
@@ -201,11 +304,21 @@ unsigned long long memparse(const char *ptr, char **retptr)
 		/* Have valid suffix with preceding number. */
 		if (unlikely(check_shl_overflow(ret, shl, &ret)))
 			ret = ULLONG_MAX;
+#ifdef __SAFE_C__
+		__unsafe {
+			endptr = __unsafe_forge_single(
+				char *, (char *__unsafe_indexable)endptr + 1);
+		}
+#else
 		endptr++;
+#endif
 	}
 
-	if (retptr)
-		*retptr = endptr;
+	if (retptr) {
+		__unsafe {
+			*retptr = endptr;
+		}
+	}
 
 	return ret;
 }
@@ -223,9 +336,14 @@ EXPORT_SYMBOL(memparse);
  */
 bool parse_option_str(const char *str, const char *option)
 {
+	size_t optlen = strlen(option);
+
 	while (*str) {
-		if (!strncmp(str, option, strlen(option))) {
-			str += strlen(option);
+		if (!strncmp(str, option, optlen)) {
+			size_t n = optlen;
+
+			while (n-- && *str)
+				str++;
 			if (!*str || *str == ',')
 				return true;
 		}
@@ -245,6 +363,73 @@ bool parse_option_str(const char *str, const char *option)
  * You can use " around spaces, but can't escape ".
  * Hyphens and underscores equivalent in parameter names.
  */
+#ifdef __SAFE_C__
+char *next_arg(char *args, char *_Unchecked *param, char *_Unchecked *val)
+{
+	size_t arglen;
+	char *__bidi_indexable p;
+	unsigned int i, equals = 0;
+	int in_quote = 0, quoted = 0;
+
+	__unsafe {
+		arglen = strlen(__unsafe_forge_null_terminated(const char *,
+							       args)) + 1;
+		p = __unsafe_forge_bidi_indexable(char *, args, arglen);
+	}
+
+	if (*p == '"') {
+		p++;
+		in_quote = 1;
+		quoted = 1;
+	}
+
+	for (i = 0; p[i]; i++) {
+		if (isspace(p[i]) && !in_quote)
+			break;
+		if (equals == 0) {
+			if (p[i] == '=')
+				equals = i;
+		}
+		if (p[i] == '"')
+			in_quote = !in_quote;
+	}
+
+	__unsafe {
+		*param = __unsafe_forge_single(char *, p);
+		if (!equals) {
+			*val = NULL;
+		} else {
+			char *__bidi_indexable v;
+
+			p[equals] = '\0';
+			v = p + equals + 1;
+			/* Don't include quotes in value. */
+			if (*v == '"') {
+				v++;
+				if (p[i - 1] == '"')
+					p[i - 1] = '\0';
+			}
+			*val = __unsafe_forge_single(char *, v);
+		}
+	}
+	if (quoted && i > 0 && p[i - 1] == '"')
+		p[i - 1] = '\0';
+
+	if (p[i]) {
+		p[i] = '\0';
+		p += i + 1;
+	} else {
+		p += i;
+	}
+
+	/* Chew up trailing spaces. */
+	__unsafe {
+		return __unsafe_forge_single(
+			char *,
+			skip_spaces(__unsafe_forge_null_terminated(const char *, p)));
+	}
+}
+#else
 char *next_arg(char *args, char **param, char **val)
 {
 	unsigned int i, equals = 0;
@@ -293,4 +478,5 @@ char *next_arg(char *args, char **param, char **val)
 	/* Chew up trailing spaces. */
 	return skip_spaces(args);
 }
+#endif
 EXPORT_SYMBOL(next_arg);

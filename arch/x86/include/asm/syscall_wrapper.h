@@ -82,11 +82,21 @@ extern long __ia32_sys_ni_syscall(const struct pt_regs *regs);
 	SYSCALL_PT_ARGS(x, __SC_COMPAT_CAST,				\
 			__MAP(x, __SC_TYPE, __VA_ARGS__))		\
 
+#ifdef __SAFE_C__
+#define __SYS_STUB0(abi, name)						\
+	long __##abi##_##name(const struct pt_regs *regs);		\
+	ALLOW_ERROR_INJECTION(__##abi##_##name, ERRNO);			\
+	long __##abi##_##name(const struct pt_regs *regs)		\
+	{								\
+		return __do_##name(regs);				\
+	}
+#else
 #define __SYS_STUB0(abi, name)						\
 	long __##abi##_##name(const struct pt_regs *regs);		\
 	ALLOW_ERROR_INJECTION(__##abi##_##name, ERRNO);			\
 	long __##abi##_##name(const struct pt_regs *regs)		\
 		__alias(__do_##name);
+#endif
 
 #define __SYS_STUBx(abi, name, ...)					\
 	long __##abi##_##name(const struct pt_regs *regs);		\
@@ -96,12 +106,21 @@ extern long __ia32_sys_ni_syscall(const struct pt_regs *regs);
 		return __se_##name(__VA_ARGS__);			\
 	}
 
+#ifdef __SAFE_C__
+#define __COND_SYSCALL(abi, name)					\
+	long __##abi##_##name(const struct pt_regs *__unused);		\
+	long __##abi##_##name(const struct pt_regs *__unused)		\
+	{								\
+		return sys_ni_syscall();				\
+	}
+#else
 #define __COND_SYSCALL(abi, name)					\
 	__weak long __##abi##_##name(const struct pt_regs *__unused);	\
 	__weak long __##abi##_##name(const struct pt_regs *__unused)	\
 	{								\
 		return sys_ni_syscall();				\
 	}
+#endif
 
 #ifdef CONFIG_X86_64
 #define __X64_SYS_STUB0(name)						\
@@ -227,7 +246,10 @@ extern long __ia32_sys_ni_syscall(const struct pt_regs *regs);
 	__IA32_SYS_STUBx(x, name, __VA_ARGS__)				\
 	static long __se_sys##name(__MAP(x,__SC_LONG,__VA_ARGS__))	\
 	{								\
-		long ret = __do_sys##name(__MAP(x,__SC_CAST,__VA_ARGS__));\
+		long ret;						\
+		__safec_sc_unsafe {					\
+			ret = __do_sys##name(__MAP(x,__SC_CAST,__VA_ARGS__));\
+		}							\
 		__MAP(x,__SC_TEST,__VA_ARGS__);				\
 		__PROTECT(x, ret,__MAP(x,__SC_ARGS,__VA_ARGS__));	\
 		return ret;						\

@@ -59,7 +59,11 @@ static inline void ndelay(unsigned long x)
 extern unsigned long lpj_fine;
 void calibrate_delay(void);
 unsigned long calibrate_delay_is_known(void);
+#ifdef __SAFE_C__
+void calibration_delay_done(void);
+#else
 void __attribute__((weak)) calibration_delay_done(void);
+#endif
 void msleep(unsigned int msecs);
 unsigned long msleep_interruptible(unsigned int msecs);
 void usleep_range_state(unsigned long min, unsigned long max,

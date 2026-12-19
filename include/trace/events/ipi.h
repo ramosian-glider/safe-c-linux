@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM ipi
 
 #if !defined(_TRACE_IPI_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_IPI_H
 #define _TRACE_IPI_H
+#endif
 
 #include <linux/tracepoint.h>
 

@@ -76,6 +76,9 @@ vmlinux_link()
 
 	objs="${objs} .vmlinux.export.o"
 	objs="${objs} init/version-timestamp.o"
+	if [ -n "${safec_stubso:-}" ]; then
+		objs="${objs} ${safec_stubso}"
+	fi
 
 	if [ "${SRCARCH}" = "um" ]; then
 		wl=-Wl,
@@ -175,6 +178,7 @@ cleanup()
 {
 	rm -f .btf.*
 	rm -f .tmp_vmlinux.nm-sort
+	rm -f .tmp_safec_stubs.*
 	rm -f System.map
 	rm -f vmlinux
 	rm -f vmlinux.map
@@ -204,6 +208,24 @@ btfids_vmlinux=
 kallsymso=
 strip_debug=
 generate_map=
+safec_stubso=
+
+if [ -n "${PYTHON3:-}" ] || command -v python3 >/dev/null 2>&1; then
+	safec_inputs=".vmlinux.export.o init/version-timestamp.o ${arch_vmlinux_o}"
+	if is_enabled CONFIG_LTO_CLANG || is_enabled CONFIG_X86_KERNEL_IBT ||
+	   is_enabled CONFIG_KLP_BUILD; then
+		safec_inputs="vmlinux.o ${safec_inputs}"
+	else
+		safec_inputs="vmlinux.a ${KBUILD_VMLINUX_LIBS} ${safec_inputs}"
+	fi
+	"${PYTHON3:-python3}" "${srctree}/scripts/gen-safec-stubs.py" \
+			--nm "${NM}" --out .tmp_safec_stubs.S ${safec_inputs}
+	if [ -f .tmp_safec_stubs.S ]; then
+		info AS .tmp_safec_stubs.o
+		${CC} ${CLANG_FLAGS} ${KBUILD_AFLAGS} -c -o .tmp_safec_stubs.o .tmp_safec_stubs.S
+		safec_stubso=.tmp_safec_stubs.o
+	fi
+fi
 
 # Use "make UT=1" to trigger warnings on unused tracepoints
 case "${WARN_ON_UNUSED_TRACEPOINTS}" in

@@ -32,10 +32,26 @@ static inline void copy_user_page(void *to, void *from, unsigned long vaddr,
 	vma_alloc_folio(GFP_HIGHUSER_MOVABLE | __GFP_ZERO, 0, vma, vaddr)
 
 #ifndef __pa
+#ifdef __SAFE_C__
+#define __pa(x) ({							\
+	unsigned long __safec_pa_x;					\
+	__unsafe { __safec_pa_x = (unsigned long)(x); }			\
+	__phys_addr(__safec_pa_x);					\
+})
+#else
 #define __pa(x)		__phys_addr((unsigned long)(x))
 #endif
+#endif
 
+#ifdef __SAFE_C__
+#define __pa_nodebug(x) ({						\
+	unsigned long __safec_pa_x;					\
+	__unsafe { __safec_pa_x = (unsigned long)(x); }			\
+	__phys_addr_nodebug(__safec_pa_x);				\
+})
+#else
 #define __pa_nodebug(x)	__phys_addr_nodebug((unsigned long)(x))
+#endif
 /* __pa_symbol should be used for C visible symbols.
    This seems to be the official gcc blessed way to do such arithmetic. */
 /*
@@ -45,11 +61,32 @@ static inline void copy_user_page(void *to, void *from, unsigned long vaddr,
  * case properly. Once all supported versions of gcc understand it, we can
  * remove this Voodoo magic stuff. (i.e. once gcc3.x is deprecated)
  */
+#ifdef __SAFE_C__
+#define __pa_symbol(x) ({						\
+	unsigned long __safec_pa_sym;					\
+	__unsafe {							\
+		__safec_pa_sym = __phys_reloc_hide((unsigned long)(x));	\
+	}								\
+	__phys_addr_symbol(__safec_pa_sym);				\
+})
+#else
 #define __pa_symbol(x) \
 	__phys_addr_symbol(__phys_reloc_hide((unsigned long)(x)))
+#endif
 
 #ifndef __va
+#ifdef __SAFE_C__
+#define __va(x) ({							\
+	void *__single __safec_va;					\
+	__unsafe {							\
+		__safec_va = __unsafe_forge_single(void *,		\
+			(unsigned long)(x) + PAGE_OFFSET);		\
+	}								\
+	__safec_va;							\
+})
+#else
 #define __va(x)			((void *)((unsigned long)(x)+PAGE_OFFSET))
+#endif
 #endif
 
 #define __boot_va(x)		__va(x)

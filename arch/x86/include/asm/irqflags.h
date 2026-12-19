@@ -23,35 +23,46 @@ extern __always_inline unsigned long native_save_fl(void)
 	 * it evaluates its effective address -- this is part of the
 	 * documented behavior of the "pop" instruction.
 	 */
+#ifdef __SAFE_C__
+	flags = 0;
+	__unsafe {
+		asm volatile("# __raw_save_flags\n\t"
+			     "pushf ; pop %0"
+			     : ASM_OUTPUT_RM (flags)
+			     : /* no input */
+			     : "memory");
+	}
+#else
 	asm volatile("# __raw_save_flags\n\t"
 		     "pushf ; pop %0"
 		     : ASM_OUTPUT_RM (flags)
 		     : /* no input */
 		     : "memory");
+#endif
 
 	return flags;
 }
 
 static __always_inline void native_irq_disable(void)
 {
-	asm volatile("cli": : :"memory");
+	__unsafe { asm volatile("cli": : :"memory"); }
 }
 
 static __always_inline void native_irq_enable(void)
 {
-	asm volatile("sti": : :"memory");
+	__unsafe { asm volatile("sti": : :"memory"); }
 }
 
 static __always_inline void native_safe_halt(void)
 {
 	x86_idle_clear_cpu_buffers();
-	asm volatile("sti; hlt": : :"memory");
+	__unsafe { asm volatile("sti; hlt": : :"memory"); }
 }
 
 static __always_inline void native_halt(void)
 {
 	x86_idle_clear_cpu_buffers();
-	asm volatile("hlt": : :"memory");
+	__unsafe { asm volatile("hlt": : :"memory"); }
 }
 
 static __always_inline int native_irqs_disabled_flags(unsigned long flags)

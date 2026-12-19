@@ -9,7 +9,12 @@
 int zlib_inflate_blob(void *gunzip_buf, unsigned int sz,
 		      const void *buf, unsigned int len)
 {
+#ifdef __SAFE_C__
+	const u8 *__single zbuf;
+	__unsafe { zbuf = __unsafe_forge_single(const u8 *, buf); }
+#else
 	const u8 *zbuf = buf;
+#endif
 	struct z_stream_s *strm;
 	int rc;
 
@@ -26,7 +31,7 @@ int zlib_inflate_blob(void *gunzip_buf, unsigned int sz,
 	 */
 	strm->next_in = zbuf;
 	strm->avail_in = len;
-	strm->next_out = gunzip_buf;
+	__unsafe { strm->next_out = __unsafe_forge_single(Byte *, gunzip_buf); }
 	strm->avail_out = sz;
 
 	rc = zlib_inflateInit2(strm, -MAX_WBITS);

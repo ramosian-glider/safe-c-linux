@@ -23,6 +23,22 @@ struct dev_pm_opp;
 struct device;
 struct opp_table;
 
+#ifdef __SAFE_C__
+__unsafe static inline struct opp_table *__safec_opp_table_err_ptr(long err)
+{
+	return (struct opp_table *)ERR_PTR(err);
+}
+__unsafe static inline struct dev_pm_opp *__safec_opp_err_ptr(long err)
+{
+	return (struct dev_pm_opp *)ERR_PTR(err);
+}
+#define __safec_opp_table_err(err) __safec_opp_table_err_ptr(err)
+#define __safec_opp_err(err) __safec_opp_err_ptr(err)
+#else
+#define __safec_opp_table_err(err) ERR_PTR(err)
+#define __safec_opp_err(err) ERR_PTR(err)
+#endif
+
 enum dev_pm_opp_event {
 	OPP_EVENT_ADD, OPP_EVENT_REMOVE, OPP_EVENT_ENABLE, OPP_EVENT_DISABLE,
 	OPP_EVENT_ADJUST_VOLTAGE,
@@ -224,12 +240,12 @@ int dev_pm_opp_sync_regulators(struct device *dev);
 #else
 static inline struct opp_table *dev_pm_opp_get_opp_table(struct device *dev)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_table_err(-EOPNOTSUPP);
 }
 
 static inline struct opp_table *dev_pm_opp_get_opp_table_indexed(struct device *dev, int index)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_table_err(-EOPNOTSUPP);
 }
 
 static inline struct opp_table *dev_pm_opp_get_opp_table_ref(struct opp_table *opp_table)
@@ -309,75 +325,75 @@ static inline unsigned long dev_pm_opp_get_suspend_opp_freq(struct device *dev)
 static inline struct dev_pm_opp *dev_pm_opp_find_freq_exact(struct device *dev,
 					unsigned long freq, bool available)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_find_key_exact(struct device *dev,
 							   struct dev_pm_opp_key *key,
 							   bool available)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *
 dev_pm_opp_find_freq_exact_indexed(struct device *dev, unsigned long freq,
 				   u32 index, bool available)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_find_freq_floor(struct device *dev,
 					unsigned long *freq)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *
 dev_pm_opp_find_freq_floor_indexed(struct device *dev, unsigned long *freq, u32 index)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_find_freq_ceil(struct device *dev,
 					unsigned long *freq)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *
 dev_pm_opp_find_freq_ceil_indexed(struct device *dev, unsigned long *freq, u32 index)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_find_level_exact(struct device *dev,
 					unsigned int level)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_find_level_ceil(struct device *dev,
 					unsigned int *level)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_find_level_floor(struct device *dev,
 							     unsigned int *level)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_find_bw_ceil(struct device *dev,
 					unsigned int *bw, int index)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_find_bw_floor(struct device *dev,
 					unsigned int *bw, int index)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline struct dev_pm_opp *dev_pm_opp_get(struct dev_pm_opp *opp)
@@ -451,7 +467,7 @@ static inline int dev_pm_opp_config_clks_simple(struct device *dev,
 static inline struct dev_pm_opp *dev_pm_opp_xlate_required_opp(struct opp_table *src_table,
 				struct opp_table *dst_table, struct dev_pm_opp *src_opp)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	return __safec_opp_err(-EOPNOTSUPP);
 }
 
 static inline int dev_pm_opp_xlate_performance_state(struct opp_table *src_table, struct opp_table *dst_table, unsigned int pstate)
@@ -518,8 +534,8 @@ int devm_pm_opp_of_add_table(struct device *dev);
 int dev_pm_opp_of_cpumask_add_table(const struct cpumask *cpumask);
 void dev_pm_opp_of_cpumask_remove_table(const struct cpumask *cpumask);
 int dev_pm_opp_of_get_sharing_cpus(struct device *cpu_dev, struct cpumask *cpumask);
-struct device_node *dev_pm_opp_of_get_opp_desc_node(struct device *dev);
-struct device_node *dev_pm_opp_get_of_node(struct dev_pm_opp *opp);
+struct device_node *__safec_nullable dev_pm_opp_of_get_opp_desc_node(struct device *dev);
+struct device_node *__safec_nullable dev_pm_opp_get_of_node(struct dev_pm_opp *opp);
 int of_get_required_opp_performance_state(struct device_node *np, int index);
 bool dev_pm_opp_of_has_required_opp(struct device *dev);
 int dev_pm_opp_of_find_icc_paths(struct device *dev, struct opp_table *opp_table);
@@ -569,12 +585,12 @@ static inline int dev_pm_opp_of_get_sharing_cpus(struct device *cpu_dev, struct 
 	return -EOPNOTSUPP;
 }
 
-static inline struct device_node *dev_pm_opp_of_get_opp_desc_node(struct device *dev)
+static inline struct device_node *__safec_nullable dev_pm_opp_of_get_opp_desc_node(struct device *dev)
 {
 	return NULL;
 }
 
-static inline struct device_node *dev_pm_opp_get_of_node(struct dev_pm_opp *opp)
+static inline struct device_node *__safec_nullable dev_pm_opp_get_of_node(struct dev_pm_opp *opp)
 {
 	return NULL;
 }
@@ -632,7 +648,11 @@ static inline int dev_pm_opp_add(struct device *dev, unsigned long freq,
 
 /* Regulators helpers */
 static inline int dev_pm_opp_set_regulators(struct device *dev,
+#ifdef __SAFE_C__
+					    const char * const *names)
+#else
 					    const char * const names[])
+#endif
 {
 	struct dev_pm_opp_config config = {
 		.regulator_names = names,
@@ -647,7 +667,11 @@ static inline void dev_pm_opp_put_regulators(int token)
 }
 
 static inline int devm_pm_opp_set_regulators(struct device *dev,
+#ifdef __SAFE_C__
+					     const char * const *names)
+#else
 					     const char * const names[])
+#endif
 {
 	struct dev_pm_opp_config config = {
 		.regulator_names = names,
@@ -750,12 +774,27 @@ static inline unsigned long dev_pm_opp_get_freq(struct dev_pm_opp *opp)
 
 static inline int dev_pm_opp_set_level(struct device *dev, unsigned int level)
 {
+#ifdef __SAFE_C__
+	struct dev_pm_opp *opp = dev_pm_opp_find_level_exact(dev, level);
+	int ret;
+
+	if (IS_ERR(opp))
+		return PTR_ERR(opp);
+
+	ret = dev_pm_opp_set_opp(dev, opp);
+	dev_pm_opp_put(opp);
+	return ret;
+#else
 	struct dev_pm_opp *opp __free(put_opp) = dev_pm_opp_find_level_exact(dev, level);
 
 	if (IS_ERR(opp))
 		return PTR_ERR(opp);
 
 	return dev_pm_opp_set_opp(dev, opp);
+#endif
 }
+
+#undef __safec_opp_table_err
+#undef __safec_opp_err
 
 #endif		/* __LINUX_OPP_H__ */

@@ -22,10 +22,10 @@ struct css_set;
 
 struct kernel_clone_args {
 	u64 flags;
-	int __user *pidfd;
-	int __user *child_tid;
-	int __user *parent_tid;
-	const char *name;
+	int __user *__safec_nullable pidfd;
+	int __user *__safec_nullable child_tid;
+	int __user *__safec_nullable parent_tid;
+	const char *__safec_nullable name;
 	int exit_signal;
 	u32 kthread:1;
 	u32 io_thread:1;
@@ -35,15 +35,15 @@ struct kernel_clone_args {
 	unsigned long stack;
 	unsigned long stack_size;
 	unsigned long tls;
-	pid_t *set_tid;
+	pid_t *__safec_counted_by_or_null(set_tid_size) __safec_nullable set_tid;
 	/* Number of elements in *set_tid */
 	size_t set_tid_size;
 	int cgroup;
 	int idle;
-	int (*fn)(void *);
-	void *fn_arg;
-	struct cgroup *cgrp;
-	struct css_set *cset;
+	int (*__safec_nullable fn)(void *);
+	void *_Unchecked __safec_nullable fn_arg;
+	struct cgroup *__safec_nullable cgrp;
+	struct css_set *__safec_nullable cset;
 	unsigned int kill_seq;
 };
 
@@ -96,14 +96,15 @@ extern __noreturn void do_group_exit(int);
 extern void exit_files(struct task_struct *);
 
 extern pid_t kernel_clone(struct kernel_clone_args *kargs);
-struct task_struct *copy_process(struct pid *pid, int trace, int node,
+struct task_struct *copy_process(struct pid *__safec_nullable pid, int trace, int node,
 				 struct kernel_clone_args *args);
 struct task_struct *create_io_thread(int (*fn)(void *), void *arg, int node);
 struct task_struct *fork_idle(int);
-extern pid_t kernel_thread(int (*fn)(void *), void *arg, const char *name,
-			    unsigned long flags);
-extern pid_t user_mode_thread(int (*fn)(void *), void *arg, unsigned long flags);
-extern long kernel_wait4(pid_t, int __user *, int, struct rusage *);
+extern pid_t kernel_thread(int (*fn)(void *), void *_Unchecked __safec_nullable arg,
+			   const char *__safec_nullable name, unsigned long flags);
+extern pid_t user_mode_thread(int (*fn)(void *), void *_Unchecked __safec_nullable arg,
+			      unsigned long flags);
+extern long kernel_wait4(pid_t, int __user *__safec_nullable, int, struct rusage *__safec_nullable);
 int kernel_wait(pid_t pid, int *stat);
 
 extern void free_task(struct task_struct *tsk);
@@ -117,10 +118,19 @@ static inline struct task_struct *get_task_struct(struct task_struct *t)
 	return t;
 }
 
+#ifdef __SAFE_C__
+static inline struct task_struct *__safec_nullable tryget_task_struct(struct task_struct *t)
+{
+	if (!refcount_inc_not_zero(&t->usage))
+		return (struct task_struct *__safec_nullable)0;
+	return t;
+}
+#else
 static inline struct task_struct *tryget_task_struct(struct task_struct *t)
 {
 	return refcount_inc_not_zero(&t->usage) ? t : NULL;
 }
+#endif
 
 extern void __put_task_struct(struct task_struct *t);
 extern void __put_task_struct_rcu_cb(struct rcu_head *rhp);
@@ -193,12 +203,12 @@ static inline void arch_thread_struct_whitelist(unsigned long *offset,
 #endif
 
 #ifdef CONFIG_VMAP_STACK
-static inline struct vm_struct *task_stack_vm_area(const struct task_struct *t)
+static inline struct vm_struct *__safec_nullable task_stack_vm_area(const struct task_struct *t)
 {
 	return t->stack_vm_area;
 }
 #else
-static inline struct vm_struct *task_stack_vm_area(const struct task_struct *t)
+static inline struct vm_struct *__safec_nullable task_stack_vm_area(const struct task_struct *t)
 {
 	return NULL;
 }

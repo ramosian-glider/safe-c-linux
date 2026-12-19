@@ -21,7 +21,7 @@ static inline u32 arp_hashfn(const void *pkey, const struct net_device *dev, u32
 }
 
 #ifdef CONFIG_INET
-static inline struct neighbour *__ipv4_neigh_lookup_noref(struct net_device *dev, u32 key)
+static inline struct neighbour *__safec_nullable __ipv4_neigh_lookup_noref(struct net_device *dev, u32 key)
 {
 	struct neigh_table *tbl = arp_table(dev_net(dev));
 
@@ -32,13 +32,13 @@ static inline struct neighbour *__ipv4_neigh_lookup_noref(struct net_device *dev
 }
 #else
 static inline
-struct neighbour *__ipv4_neigh_lookup_noref(struct net_device *dev, u32 key)
+struct neighbour *__safec_nullable __ipv4_neigh_lookup_noref(struct net_device *dev, u32 key)
 {
 	return NULL;
 }
 #endif
 
-static inline struct neighbour *__ipv4_neigh_lookup(struct net_device *dev, u32 key)
+static inline struct neighbour *__safec_nullable __ipv4_neigh_lookup(struct net_device *dev, u32 key)
 {
 	struct neighbour *n;
 

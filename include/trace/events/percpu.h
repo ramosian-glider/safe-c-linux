@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM percpu
 
 #if !defined(_TRACE_PERCPU_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_PERCPU_H
 #define _TRACE_PERCPU_H
+#endif
 
 #include <linux/tracepoint.h>
 #include <trace/events/mmflags.h>

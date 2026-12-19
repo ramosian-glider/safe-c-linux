@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM nmi
 
 #if !defined(_TRACE_NMI_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_NMI_H
 #define _TRACE_NMI_H
+#endif
 
 #include <linux/ktime.h>
 #include <linux/tracepoint.h>

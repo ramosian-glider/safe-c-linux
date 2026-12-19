@@ -26,20 +26,30 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+static struct kobj_map *__safec_nullable cdev_map __ro_after_init;
+
+__unsafe static inline struct char_device_struct *__safec_err_chrdev(long err)
+{
+	return ERR_PTR(err);
+}
+#else
 static struct kobj_map *cdev_map __ro_after_init;
+#define __safec_err_chrdev(err) ERR_PTR(err)
+#endif
 
 static DEFINE_MUTEX(chrdevs_lock);
 
 #define CHRDEV_MAJOR_HASH_SIZE 255
 
 static struct char_device_struct {
-	struct char_device_struct *next;
+	struct char_device_struct *__safec_nullable next;
 	unsigned int major;
 	unsigned int baseminor;
 	int minorct;
 	char name[64];
-	struct cdev *cdev;		/* will die */
-} *chrdevs[CHRDEV_MAJOR_HASH_SIZE];
+	struct cdev *__safec_nullable cdev;		/* will die */
+} *__safec_nullable chrdevs[CHRDEV_MAJOR_HASH_SIZE];
 
 /* index in the above */
 static inline int major_to_index(unsigned major)
@@ -51,12 +61,20 @@ static inline int major_to_index(unsigned major)
 
 void chrdev_show(struct seq_file *f, off_t offset)
 {
-	struct char_device_struct *cd;
+	struct char_device_struct *__safec_nullable cd;
 
 	mutex_lock(&chrdevs_lock);
 	for (cd = chrdevs[major_to_index(offset)]; cd; cd = cd->next) {
-		if (cd->major == offset)
+		if (cd->major == offset) {
+#ifdef __SAFE_C__
+			__unsafe {
+				seq_printf(f, "%3d %s\n", cd->major,
+					   __unsafe_null_terminated_from_indexable(cd->name));
+			}
+#else
 			seq_printf(f, "%3d %s\n", cd->major, cd->name);
+#endif
+		}
 	}
 	mutex_unlock(&chrdevs_lock);
 }
@@ -66,7 +84,7 @@ void chrdev_show(struct seq_file *f, off_t offset)
 static int find_dynamic_major(void)
 {
 	int i;
-	struct char_device_struct *cd;
+	struct char_device_struct *__safec_nullable cd;
 
 	for (i = ARRAY_SIZE(chrdevs)-1; i >= CHRDEV_MAJOR_DYN_END; i--) {
 		if (chrdevs[i] == NULL)
@@ -98,26 +116,27 @@ static struct char_device_struct *
 __register_chrdev_region(unsigned int major, unsigned int baseminor,
 			   int minorct, const char *name)
 {
-	struct char_device_struct *cd __free(kfree) = NULL;
-	struct char_device_struct *curr, *prev = NULL;
+	struct char_device_struct *__safec_nullable cd __free(kfree) = NULL;
+	struct char_device_struct *__safec_nullable curr;
+	struct char_device_struct *__safec_nullable prev = NULL;
 	int ret;
 	int i;
 
 	if (major >= CHRDEV_MAJOR_MAX) {
 		pr_err("CHRDEV \"%s\" major requested (%u) is greater than the maximum (%u)\n",
 		       name, major, CHRDEV_MAJOR_MAX-1);
-		return ERR_PTR(-EINVAL);
+		return __safec_err_chrdev(-EINVAL);
 	}
 
 	if (minorct > MINORMASK + 1 - baseminor) {
 		pr_err("CHRDEV \"%s\" minor range requested (%u-%u) is out of range of maximum range (%u-%u) for a single major\n",
 			name, baseminor, baseminor + minorct - 1, 0, MINORMASK);
-		return ERR_PTR(-EINVAL);
+		return __safec_err_chrdev(-EINVAL);
 	}
 
 	cd = kzalloc_obj(struct char_device_struct);
 	if (cd == NULL)
-		return ERR_PTR(-ENOMEM);
+		return __safec_err_chrdev(-ENOMEM);
 
 	guard(mutex)(&chrdevs_lock);
 
@@ -126,7 +145,7 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 		if (ret < 0) {
 			pr_err("CHRDEV \"%s\" dynamic allocation region is full\n",
 			       name);
-			return ERR_PTR(ret);
+			return __safec_err_chrdev(ret);
 		}
 		major = ret;
 	}
@@ -146,7 +165,7 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 		if (curr->baseminor >= baseminor + minorct)
 			break;
 
-		return ERR_PTR(ret);
+		return __safec_err_chrdev(ret);
 	}
 
 	cd->major = major;
@@ -165,18 +184,30 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 	return_ptr(cd);
 }
 
+#ifdef __SAFE_C__
+static struct char_device_struct *__safec_nullable
+__unregister_chrdev_region(unsigned major, unsigned baseminor, int minorct)
+{
+	struct char_device_struct *__safec_nullable cd = NULL;
+	struct char_device_struct *__safec_nullable *cp;
+#else
 static struct char_device_struct *
 __unregister_chrdev_region(unsigned major, unsigned baseminor, int minorct)
 {
 	struct char_device_struct *cd = NULL, **cp;
+#endif
 	int i = major_to_index(major);
 
 	mutex_lock(&chrdevs_lock);
-	for (cp = &chrdevs[i]; *cp; cp = &(*cp)->next)
-		if ((*cp)->major == major &&
-		    (*cp)->baseminor == baseminor &&
-		    (*cp)->minorct == minorct)
+	for (cp = &chrdevs[i]; *cp; ) {
+		struct char_device_struct *curr = *cp;
+
+		if (curr->major == major &&
+		    curr->baseminor == baseminor &&
+		    curr->minorct == minorct)
 			break;
+		cp = &curr->next;
+	}
 	if (*cp) {
 		cd = *cp;
 		*cp = cd->next;
@@ -213,8 +244,12 @@ int register_chrdev_region(dev_t from, unsigned count, const char *name)
 fail:
 	to = n;
 	for (n = from; n < to; n = next) {
+		struct char_device_struct *__safec_nullable old;
+
 		next = MKDEV(MAJOR(n)+1, 0);
-		kfree(__unregister_chrdev_region(MAJOR(n), MINOR(n), next - n));
+		old = __unregister_chrdev_region(MAJOR(n), MINOR(n), next - n);
+		if (old)
+			kfree(old);
 	}
 	return PTR_ERR(cd);
 }
@@ -267,7 +302,7 @@ int __register_chrdev(unsigned int major, unsigned int baseminor,
 		      const struct file_operations *fops)
 {
 	struct char_device_struct *cd;
-	struct cdev *cdev;
+	struct cdev *__safec_nullable cdev;
 	int err = -ENOMEM;
 
 	cd = __register_chrdev_region(major, baseminor, count, name);
@@ -294,7 +329,13 @@ int __register_chrdev(unsigned int major, unsigned int baseminor,
 out:
 	kobject_put(&cdev->kobj);
 out2:
-	kfree(__unregister_chrdev_region(cd->major, baseminor, count));
+	{
+		struct char_device_struct *__safec_nullable old;
+
+		old = __unregister_chrdev_region(cd->major, baseminor, count);
+		if (old)
+			kfree(old);
+	}
 	return err;
 }
 
@@ -313,10 +354,14 @@ void unregister_chrdev_region(dev_t from, unsigned count)
 	dev_t n, next;
 
 	for (n = from; n < to; n = next) {
+		struct char_device_struct *__safec_nullable cd;
+
 		next = MKDEV(MAJOR(n)+1, 0);
 		if (next > to)
 			next = to;
-		kfree(__unregister_chrdev_region(MAJOR(n), MINOR(n), next - n));
+		cd = __unregister_chrdev_region(MAJOR(n), MINOR(n), next - n);
+		if (cd)
+			kfree(cd);
 	}
 }
 
@@ -334,20 +379,24 @@ void unregister_chrdev_region(dev_t from, unsigned count)
 void __unregister_chrdev(unsigned int major, unsigned int baseminor,
 			 unsigned int count, const char *name)
 {
-	struct char_device_struct *cd;
+	struct char_device_struct *__safec_nullable cd;
 
 	cd = __unregister_chrdev_region(major, baseminor, count);
-	if (cd && cd->cdev)
-		cdev_del(cd->cdev);
-	kfree(cd);
+	if (cd) {
+		struct cdev *__safec_nullable cdev = cd->cdev;
+
+		if (cdev)
+			cdev_del(cdev);
+		kfree(cd);
+	}
 }
 
 static __cacheline_aligned_in_smp DEFINE_SPINLOCK(cdev_lock);
 
-static struct kobject *cdev_get(struct cdev *p)
+static struct kobject *__safec_nullable cdev_get(struct cdev *p)
 {
-	struct module *owner = p->owner;
-	struct kobject *kobj;
+	struct module *__safec_nullable owner = p->owner;
+	struct kobject *__safec_nullable kobj;
 
 	if (!try_module_get(owner))
 		return NULL;
@@ -357,10 +406,10 @@ static struct kobject *cdev_get(struct cdev *p)
 	return kobj;
 }
 
-void cdev_put(struct cdev *p)
+void cdev_put(struct cdev *__safec_nullable p)
 {
 	if (p) {
-		struct module *owner = p->owner;
+		struct module *__safec_nullable owner = p->owner;
 		kobject_put(&p->kobj);
 		module_put(owner);
 	}
@@ -372,23 +421,34 @@ void cdev_put(struct cdev *p)
 static int chrdev_open(struct inode *inode, struct file *filp)
 {
 	const struct file_operations *fops;
-	struct cdev *p;
-	struct cdev *new = NULL;
+	struct cdev *__safec_nullable p;
+	struct cdev *__safec_nullable new = NULL;
 	int ret = 0;
 
 	spin_lock(&cdev_lock);
-	p = inode->i_cdev;
+	__unsafe { p = inode->i_cdev; }
 	if (!p) {
-		struct kobject *kobj;
+		struct kobject *__safec_nullable kobj;
 		int idx;
 		spin_unlock(&cdev_lock);
-		kobj = kobj_lookup(cdev_map, inode->i_rdev, &idx);
+		__unsafe { kobj = kobj_lookup(cdev_map, inode->i_rdev, &idx); }
 		if (!kobj)
 			return -ENXIO;
 		new = container_of(kobj, struct cdev, kobj);
 		spin_lock(&cdev_lock);
 		/* Check i_cdev again in case somebody beat us to it while
 		   we dropped the lock. */
+#ifdef __SAFE_C__
+		__unsafe {
+			p = inode->i_cdev;
+			if (!p) {
+				inode->i_cdev = p = new;
+				list_add(&inode->i_devices, &p->list);
+				new = 0;
+			} else if (!cdev_get(p))
+				ret = -ENXIO;
+		}
+#else
 		p = inode->i_cdev;
 		if (!p) {
 			inode->i_cdev = p = new;
@@ -396,12 +456,15 @@ static int chrdev_open(struct inode *inode, struct file *filp)
 			new = NULL;
 		} else if (!cdev_get(p))
 			ret = -ENXIO;
+#endif
 	} else if (!cdev_get(p))
 		ret = -ENXIO;
 	spin_unlock(&cdev_lock);
 	cdev_put(new);
 	if (ret)
 		return ret;
+	if (!p)
+		return -ENXIO;
 
 	ret = -ENXIO;
 	fops = fops_get(p->ops);
@@ -425,8 +488,15 @@ static int chrdev_open(struct inode *inode, struct file *filp)
 void cd_forget(struct inode *inode)
 {
 	spin_lock(&cdev_lock);
+#ifdef __SAFE_C__
+	__unsafe {
+		list_del_init(&inode->i_devices);
+		inode->i_cdev = 0;
+	}
+#else
 	list_del_init(&inode->i_devices);
 	inode->i_cdev = NULL;
+#endif
 	inode->i_mapping = &inode->i_data;
 	spin_unlock(&cdev_lock);
 }
@@ -436,9 +506,17 @@ static void cdev_purge(struct cdev *cdev)
 	spin_lock(&cdev_lock);
 	while (!list_empty(&cdev->list)) {
 		struct inode *inode;
+#ifdef __SAFE_C__
+		__unsafe {
+			inode = container_of(cdev->list.next, struct inode, i_devices);
+			list_del_init(&inode->i_devices);
+			inode->i_cdev = 0;
+		}
+#else
 		inode = container_of(cdev->list.next, struct inode, i_devices);
 		list_del_init(&inode->i_devices);
 		inode->i_cdev = NULL;
+#endif
 	}
 	spin_unlock(&cdev_lock);
 }
@@ -453,15 +531,28 @@ const struct file_operations def_chr_fops = {
 	.llseek = noop_llseek,
 };
 
-static struct kobject *exact_match(dev_t dev, int *part, void *data)
+static struct kobject *__safec_nullable exact_match(dev_t dev, int *part,
+						     void *__safec_nullable data)
 {
-	struct cdev *p = data;
+	struct cdev *__single __safec_nullable p;
+
+	if (!data)
+		return NULL;
+	__unsafe { p = data; }
+	if (!p)
+		return NULL;
 	return &p->kobj;
 }
 
-static int exact_lock(dev_t dev, void *data)
+static int exact_lock(dev_t dev, void *__safec_nullable data)
 {
-	struct cdev *p = data;
+	struct cdev *__single __safec_nullable p;
+
+	if (!data)
+		return -1;
+	__unsafe { p = data; }
+	if (!p)
+		return -1;
 	return cdev_get(p) ? 0 : -1;
 }
 
@@ -487,8 +578,15 @@ int cdev_add(struct cdev *p, dev_t dev, unsigned count)
 		goto err;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		error = kobj_map(cdev_map, dev, count, 0,
+				 exact_match, exact_lock, (void *)p);
+	}
+#else
 	error = kobj_map(cdev_map, dev, count, NULL,
 			 exact_match, exact_lock, p);
+#endif
 	if (error)
 		goto err;
 
@@ -497,8 +595,17 @@ int cdev_add(struct cdev *p, dev_t dev, unsigned count)
 	return 0;
 
 err:
+#ifdef __SAFE_C__
+	__unsafe {
+		if (p->kobj.name) {
+			kfree_const(__unsafe_null_terminated_to_indexable(p->kobj.name));
+			p->kobj.name = NULL;
+		}
+	}
+#else
 	kfree_const(p->kobj.name);
 	p->kobj.name = NULL;
+#endif
 	return error;
 }
 
@@ -583,7 +690,7 @@ void cdev_device_del(struct cdev *cdev, struct device *dev)
 
 static void cdev_unmap(dev_t dev, unsigned count)
 {
-	kobj_unmap(cdev_map, dev, count);
+	__unsafe { kobj_unmap(cdev_map, dev, count); }
 }
 
 /**
@@ -607,7 +714,7 @@ void cdev_del(struct cdev *p)
 static void cdev_default_release(struct kobject *kobj)
 {
 	struct cdev *p = container_of(kobj, struct cdev, kobj);
-	struct kobject *parent = kobj->parent;
+	struct kobject *__safec_nullable parent = kobj->parent;
 
 	cdev_purge(p);
 	kobject_put(parent);
@@ -616,7 +723,7 @@ static void cdev_default_release(struct kobject *kobj)
 static void cdev_dynamic_release(struct kobject *kobj)
 {
 	struct cdev *p = container_of(kobj, struct cdev, kobj);
-	struct kobject *parent = kobj->parent;
+	struct kobject *__safec_nullable parent = kobj->parent;
 
 	cdev_purge(p);
 	kfree(p);
@@ -636,9 +743,9 @@ static struct kobj_type ktype_cdev_dynamic = {
  *
  * Allocates and returns a cdev structure, or NULL on failure.
  */
-struct cdev *cdev_alloc(void)
+struct cdev *__safec_nullable cdev_alloc(void)
 {
-	struct cdev *p = kzalloc_obj(struct cdev);
+	struct cdev *__safec_nullable p = kzalloc_obj(struct cdev);
 	if (p) {
 		INIT_LIST_HEAD(&p->list);
 		kobject_init(&p->kobj, &ktype_cdev_dynamic);
@@ -662,7 +769,8 @@ void cdev_init(struct cdev *cdev, const struct file_operations *fops)
 	cdev->ops = fops;
 }
 
-static struct kobject *base_probe(dev_t dev, int *part, void *data)
+static struct kobject *__safec_nullable base_probe(dev_t dev, int *part,
+						    void *__safec_nullable data)
 {
 	if (request_module("char-major-%d-%d", MAJOR(dev), MINOR(dev)) > 0)
 		/* Make old-style 2.4 aliases work */

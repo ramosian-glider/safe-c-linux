@@ -246,46 +246,68 @@ static int copy_mnt_idmap(struct uid_gid_map *map_from,
 		return 0;
 	}
 
-	forward = kmemdup_array(map_from->forward, nr_extents,
-				sizeof(struct uid_gid_extent),
-				GFP_KERNEL_ACCOUNT);
-	if (!forward)
-		return -ENOMEM;
+	__unsafe {
+		forward = kmemdup_array(map_from->forward, nr_extents,
+					sizeof(struct uid_gid_extent),
+					GFP_KERNEL_ACCOUNT);
+		if (!forward)
+			return -ENOMEM;
 
-	reverse = kmemdup_array(map_from->reverse, nr_extents,
-				sizeof(struct uid_gid_extent),
-				GFP_KERNEL_ACCOUNT);
-	if (!reverse) {
-		kfree(forward);
-		return -ENOMEM;
+		reverse = kmemdup_array(map_from->reverse, nr_extents,
+					sizeof(struct uid_gid_extent),
+					GFP_KERNEL_ACCOUNT);
+		if (!reverse) {
+			kfree(forward);
+			return -ENOMEM;
+		}
+
+		/*
+		 * The idmapping isn't exposed anywhere so we don't need to care
+		 * about ordering between extent pointers and @nr_extents
+		 * initialization.
+		 */
+		map_to->forward = forward;
+		map_to->reverse = reverse;
+		map_to->nr_extents = nr_extents;
 	}
-
-	/*
-	 * The idmapping isn't exposed anywhere so we don't need to care
-	 * about ordering between extent pointers and @nr_extents
-	 * initialization.
-	 */
-	map_to->forward = forward;
-	map_to->reverse = reverse;
-	map_to->nr_extents = nr_extents;
 	return 0;
 }
 
 static void free_mnt_idmap(struct mnt_idmap *idmap)
 {
-	if (idmap->uid_map.nr_extents > UID_GID_MAP_MAX_BASE_EXTENTS) {
-		kfree(idmap->uid_map.forward);
-		kfree(idmap->uid_map.reverse);
-	}
-	if (idmap->gid_map.nr_extents > UID_GID_MAP_MAX_BASE_EXTENTS) {
-		kfree(idmap->gid_map.forward);
-		kfree(idmap->gid_map.reverse);
+	__unsafe {
+		if (idmap->uid_map.nr_extents > UID_GID_MAP_MAX_BASE_EXTENTS) {
+			kfree(idmap->uid_map.forward);
+			kfree(idmap->uid_map.reverse);
+		}
+		if (idmap->gid_map.nr_extents > UID_GID_MAP_MAX_BASE_EXTENTS) {
+			kfree(idmap->gid_map.forward);
+			kfree(idmap->gid_map.reverse);
+		}
 	}
 	kfree(idmap);
 }
 
 struct mnt_idmap *alloc_mnt_idmap(struct user_namespace *mnt_userns)
 {
+#ifdef __SAFE_C__
+	struct mnt_idmap *__single idmap;
+	int ret;
+
+	__unsafe { idmap = kzalloc_obj(struct mnt_idmap, GFP_KERNEL_ACCOUNT); }
+	if (!idmap)
+		__unsafe { return ERR_PTR(-ENOMEM); }
+
+	refcount_set(&idmap->count, 1);
+	ret = copy_mnt_idmap(&mnt_userns->uid_map, &idmap->uid_map);
+	if (!ret)
+		ret = copy_mnt_idmap(&mnt_userns->gid_map, &idmap->gid_map);
+	if (ret) {
+		free_mnt_idmap(idmap);
+		__unsafe { idmap = ERR_PTR(ret); }
+	}
+	return idmap;
+#else
 	struct mnt_idmap *idmap;
 	int ret;
 
@@ -302,6 +324,7 @@ struct mnt_idmap *alloc_mnt_idmap(struct user_namespace *mnt_userns)
 		idmap = ERR_PTR(ret);
 	}
 	return idmap;
+#endif
 }
 
 /**
@@ -314,7 +337,13 @@ struct mnt_idmap *alloc_mnt_idmap(struct user_namespace *mnt_userns)
  */
 const struct mnt_idmap *mnt_idmap_get(const struct mnt_idmap *idmap)
 {
+#ifdef __SAFE_C__
+	struct mnt_idmap *__single nonconst_idmap;
+
+	__unsafe { nonconst_idmap = __unsafe_forge_single(struct mnt_idmap *, idmap); }
+#else
 	struct mnt_idmap *nonconst_idmap = (struct mnt_idmap *)idmap;
+#endif
 
 	if (idmap != &nop_mnt_idmap && idmap != &invalid_mnt_idmap)
 		refcount_inc(&nonconst_idmap->count);
@@ -332,7 +361,13 @@ EXPORT_SYMBOL_GPL(mnt_idmap_get);
  */
 void mnt_idmap_put(const struct mnt_idmap *idmap)
 {
+#ifdef __SAFE_C__
+	struct mnt_idmap *__single nonconst_idmap;
+
+	__unsafe { nonconst_idmap = __unsafe_forge_single(struct mnt_idmap *, idmap); }
+#else
 	struct mnt_idmap *nonconst_idmap = (struct mnt_idmap *)idmap;
+#endif
 
 	if (idmap != &nop_mnt_idmap && idmap != &invalid_mnt_idmap &&
 	    refcount_dec_and_test(&nonconst_idmap->count))
@@ -367,8 +402,20 @@ int statmount_mnt_idmap(const struct mnt_idmap *idmap, struct seq_file *seq, boo
 
 		if (map->nr_extents <= UID_GID_MAP_MAX_BASE_EXTENTS)
 			extent = &map->extent[idx];
-		else
+		else {
+#ifdef __SAFE_C__
+			const struct uid_gid_extent *__bidi_indexable fwd;
+
+			__unsafe {
+				fwd = __unsafe_forge_bidi_indexable(const struct uid_gid_extent *,
+								    map->forward,
+								    (size_t)map->nr_extents * sizeof(struct uid_gid_extent));
+			}
+			extent = &fwd[idx];
+#else
 			extent = &map->forward[idx];
+#endif
+		}
 
 		/*
 		 * Verify that the whole range of the mapping can be

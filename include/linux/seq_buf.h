@@ -77,8 +77,18 @@ seq_buf_has_overflowed(struct seq_buf *s)
 static inline void
 seq_buf_set_overflow(struct seq_buf *s)
 {
-	if (s->len < s->size)
+	if (s->len < s->size) {
+#ifdef __SAFE_C__
+		__unsafe {
+			char *__bidi_indexable __buf =
+				__unsafe_forge_bidi_indexable(char *, s->buffer,
+							      s->size);
+			memset(__buf + s->len, 0, s->size - s->len);
+		}
+#else
 		memset(s->buffer + s->len, 0, s->size - s->len);
+#endif
+	}
 
 	s->len = s->size + 1;
 }
@@ -103,7 +113,20 @@ seq_buf_init_append(struct seq_buf *s, char *buf, unsigned int size)
 {
 	s->buffer = buf;
 	s->size = size;
+#ifdef __SAFE_C__
+	if (size) {
+		__unsafe {
+			const char *__bidi_indexable __buf =
+				__unsafe_forge_bidi_indexable(const char *, buf,
+							      size);
+			s->len = strnlen(__buf, size);
+		}
+	} else {
+		s->len = 0;
+	}
+#else
 	s->len = strnlen(buf, size);
+#endif
 	if (s->len == size)
 		seq_buf_set_overflow(s);
 }
@@ -142,7 +165,16 @@ static inline size_t __seq_buf_terminate(struct seq_buf *s)
 	else
 		end = s->size - 1;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__bidi_indexable __buf =
+			__unsafe_forge_bidi_indexable(char *, s->buffer,
+						      s->size);
+		__buf[end] = 0;
+	}
+#else
 	s->buffer[end] = 0;
+#endif
 
 	return end;
 }
@@ -177,7 +209,9 @@ static inline const char *seq_buf_str(struct seq_buf *s)
 
 	__seq_buf_terminate(s);
 
-	return s->buffer;
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, s->buffer);
+	}
 }
 
 /**
@@ -241,12 +275,22 @@ static inline void seq_buf_terminate(struct seq_buf *s)
  * Returns: the number of bytes available in the buffer, or zero if
  * there's no space.
  */
-static inline size_t seq_buf_get_buf(struct seq_buf *s, char **bufp)
+static inline size_t seq_buf_get_buf(struct seq_buf *s,
+				     char *__bidi_indexable __safec_nullable *bufp)
 {
 	WARN_ON(s->len > s->size + 1);
 
 	if (s->len < s->size) {
+#ifdef __SAFE_C__
+		__unsafe {
+			char *__bidi_indexable __buf =
+				__unsafe_forge_bidi_indexable(char *, s->buffer,
+							      s->size);
+			*bufp = __buf + s->len;
+		}
+#else
 		*bufp = s->buffer + s->len;
+#endif
 		return s->size - s->len;
 	}
 
@@ -288,7 +332,16 @@ static inline int seq_buf_pop(struct seq_buf *s)
 		return -1;
 
 	s->len--;
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__bidi_indexable __buf =
+			__unsafe_forge_bidi_indexable(char *, s->buffer,
+						      s->size);
+		return (unsigned int)__buf[s->len];
+	}
+#else
 	return (unsigned int)s->buffer[s->len];
+#endif
 }
 
 extern __printf(2, 3)

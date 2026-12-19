@@ -19,7 +19,7 @@
  *    +---------------------+
  */
 
-static inline struct mutex_waiter *
+static inline struct mutex_waiter *__safec_nullable
 __ww_waiter_first(struct mutex *lock)
 	__must_hold(&lock->wait_lock)
 {
@@ -31,7 +31,7 @@ __ww_waiter_first(struct mutex *lock)
  *
  * Should iterate like: W1, W2, W3
  */
-static inline struct mutex_waiter *
+static inline struct mutex_waiter *__safec_nullable
 __ww_waiter_next(struct mutex *lock, struct mutex_waiter *w)
 	__must_hold(&lock->wait_lock)
 {
@@ -51,7 +51,7 @@ __ww_waiter_next(struct mutex *lock, struct mutex_waiter *w)
  *
  * Should iterate like: W3, W2, W1
  */
-static inline struct mutex_waiter *
+static inline struct mutex_waiter *__safec_nullable
 __ww_waiter_prev(struct mutex *lock, struct mutex_waiter *w)
 	__must_hold(&lock->wait_lock)
 {
@@ -65,7 +65,7 @@ __ww_waiter_prev(struct mutex *lock, struct mutex_waiter *w)
 	return list_prev_entry(w, list);
 }
 
-static inline struct mutex_waiter *
+static inline struct mutex_waiter *__safec_nullable
 __ww_waiter_last(struct mutex *lock)
 	__must_hold(&lock->wait_lock)
 {
@@ -77,13 +77,13 @@ __ww_waiter_last(struct mutex *lock)
 }
 
 static inline void
-__ww_waiter_add(struct mutex *lock, struct mutex_waiter *waiter, struct mutex_waiter *pos)
+__ww_waiter_add(struct mutex *lock, struct mutex_waiter *waiter, struct mutex_waiter *__safec_nullable pos)
 	__must_hold(&lock->wait_lock)
 {
 	__mutex_add_waiter(lock, waiter, pos);
 }
 
-static inline struct task_struct *
+static inline struct task_struct *__safec_nullable
 __ww_mutex_owner(struct mutex *lock)
 {
 	return __mutex_owner(lock);
@@ -119,7 +119,7 @@ static inline void lockdep_assert_wait_lock_held(struct mutex *lock)
 #define MUTEX_WAITER	rt_mutex_waiter
 #define WAIT_LOCK	rtmutex.wait_lock
 
-static inline struct rt_mutex_waiter *
+static inline struct rt_mutex_waiter *__safec_nullable
 __ww_waiter_first(struct rt_mutex *lock)
 	__must_hold(&lock->rtmutex.wait_lock)
 {
@@ -129,7 +129,7 @@ __ww_waiter_first(struct rt_mutex *lock)
 	return rb_entry(n, struct rt_mutex_waiter, tree.entry);
 }
 
-static inline struct rt_mutex_waiter *
+static inline struct rt_mutex_waiter *__safec_nullable
 __ww_waiter_next(struct rt_mutex *lock, struct rt_mutex_waiter *w)
 {
 	struct rb_node *n = rb_next(&w->tree.entry);
@@ -138,7 +138,7 @@ __ww_waiter_next(struct rt_mutex *lock, struct rt_mutex_waiter *w)
 	return rb_entry(n, struct rt_mutex_waiter, tree.entry);
 }
 
-static inline struct rt_mutex_waiter *
+static inline struct rt_mutex_waiter *__safec_nullable
 __ww_waiter_prev(struct rt_mutex *lock, struct rt_mutex_waiter *w)
 {
 	struct rb_node *n = rb_prev(&w->tree.entry);
@@ -147,7 +147,7 @@ __ww_waiter_prev(struct rt_mutex *lock, struct rt_mutex_waiter *w)
 	return rb_entry(n, struct rt_mutex_waiter, tree.entry);
 }
 
-static inline struct rt_mutex_waiter *
+static inline struct rt_mutex_waiter *__safec_nullable
 __ww_waiter_last(struct rt_mutex *lock)
 	__must_hold(&lock->rtmutex.wait_lock)
 {
@@ -158,12 +158,12 @@ __ww_waiter_last(struct rt_mutex *lock)
 }
 
 static inline void
-__ww_waiter_add(struct rt_mutex *lock, struct rt_mutex_waiter *waiter, struct rt_mutex_waiter *pos)
+__ww_waiter_add(struct rt_mutex *lock, struct rt_mutex_waiter *waiter, struct rt_mutex_waiter *__safec_nullable pos)
 {
 	/* RT unconditionally adds the waiter first and then removes it on error */
 }
 
-static inline struct task_struct *
+static inline struct task_struct *__safec_nullable
 __ww_mutex_owner(struct rt_mutex *lock)
 {
 	return rt_mutex_owner(&lock->rtmutex);
@@ -312,7 +312,7 @@ static bool
 __ww_mutex_die(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
 	       struct ww_acquire_ctx *ww_ctx, struct wake_q_head *wake_q)
 {
-	if (!ww_ctx->is_wait_die)
+	if (!ww_ctx->is_wait_die || !waiter->ww_ctx)
 		return false;
 
 	if (waiter->ww_ctx->acquired > 0 && __ww_ctx_less(waiter->ww_ctx, ww_ctx)) {
@@ -340,7 +340,7 @@ __ww_mutex_die(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
  */
 static bool __ww_mutex_wound(struct MUTEX *lock,
 			     struct ww_acquire_ctx *ww_ctx,
-			     struct ww_acquire_ctx *hold_ctx,
+			     struct ww_acquire_ctx *__safec_nullable hold_ctx,
 			     struct wake_q_head *wake_q)
 	__must_hold(&lock->WAIT_LOCK)
 {
@@ -506,7 +506,7 @@ __ww_mutex_check_kill(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
 	__must_hold(&lock->WAIT_LOCK)
 {
 	struct ww_mutex *ww = container_of(lock, struct ww_mutex, base);
-	struct ww_acquire_ctx *hold_ctx = READ_ONCE(ww->ctx);
+	struct ww_acquire_ctx *__safec_nullable hold_ctx = READ_ONCE(ww->ctx);
 	struct MUTEX_WAITER *cur;
 
 	if (ctx->acquired == 0)
@@ -552,11 +552,11 @@ __ww_mutex_check_kill(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
 static inline int
 __ww_mutex_add_waiter(struct MUTEX_WAITER *waiter,
 		      struct MUTEX *lock,
-		      struct ww_acquire_ctx *ww_ctx,
+		      struct ww_acquire_ctx *__safec_nullable ww_ctx,
 		      struct wake_q_head *wake_q)
 	__must_hold(&lock->WAIT_LOCK)
 {
-	struct MUTEX_WAITER *cur, *pos = NULL;
+	struct MUTEX_WAITER *cur, *__safec_nullable pos = NULL;
 	bool is_wait_die;
 
 	if (!ww_ctx) {
@@ -624,12 +624,14 @@ __ww_mutex_add_waiter(struct MUTEX_WAITER *waiter,
 
 static inline void __ww_mutex_unlock(struct ww_mutex *lock)
 {
-	if (lock->ctx) {
+	struct ww_acquire_ctx *__safec_nullable ctx = lock->ctx;
+
+	if (ctx) {
 #ifdef DEBUG_WW_MUTEXES
-		DEBUG_LOCKS_WARN_ON(!lock->ctx->acquired);
+		DEBUG_LOCKS_WARN_ON(!ctx->acquired);
 #endif
-		if (lock->ctx->acquired > 0)
-			lock->ctx->acquired--;
+		if (ctx->acquired > 0)
+			ctx->acquired--;
 		lock->ctx = NULL;
 	}
 }

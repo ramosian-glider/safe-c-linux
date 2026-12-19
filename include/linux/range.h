@@ -27,18 +27,18 @@ static inline bool range_overlaps(const struct range *r1,
 	return r1->start <= r2->end && r1->end >= r2->start;
 }
 
-int add_range(struct range *range, int az, int nr_range,
+int add_range(struct range *__safec_counted_by(az) range, int az, int nr_range,
 		u64 start, u64 end);
 
 
-int add_range_with_merge(struct range *range, int az, int nr_range,
+int add_range_with_merge(struct range *__safec_counted_by(az) range, int az, int nr_range,
 				u64 start, u64 end);
 
-void subtract_range(struct range *range, int az, u64 start, u64 end);
+void subtract_range(struct range *__safec_counted_by(az) range, int az, u64 start, u64 end);
 
-int clean_sort_range(struct range *range, int az);
+int clean_sort_range(struct range *__safec_counted_by(az) range, int az);
 
-void sort_range(struct range *range, int nr_range);
+void sort_range(struct range *__safec_counted_by(nr_range) range, int nr_range);
 
 #define DEFINE_RANGE(_start, _end)		\
 (struct range) {				\

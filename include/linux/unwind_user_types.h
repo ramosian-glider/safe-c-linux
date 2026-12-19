@@ -22,7 +22,7 @@ enum unwind_user_type {
 
 struct unwind_stacktrace {
 	unsigned int	nr;
-	unsigned long	*entries;
+	unsigned long	*__safec_counted_by_or_null(nr) __safec_nullable entries;
 };
 
 struct unwind_user_frame {

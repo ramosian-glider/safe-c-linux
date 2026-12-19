@@ -13,12 +13,12 @@
 #include <linux/kmsan_string.h>
 #endif
 
+#include <asm/string_64_libc.h>
+
 #define __HAVE_ARCH_MEMCPY 1
-extern void *memcpy(void *to, const void *from, size_t len);
 extern void *__memcpy(void *to, const void *from, size_t len);
 
 #define __HAVE_ARCH_MEMSET
-void *memset(void *s, int c, size_t n);
 void *__memset(void *s, int c, size_t n);
 KCFI_REFERENCE(__memset);
 
@@ -27,9 +27,21 @@ KCFI_REFERENCE(__memset);
  * memsetXX() from lib/string.c under KMSAN.
  */
 #if !defined(CONFIG_KMSAN)
+
 #define __HAVE_ARCH_MEMSET16
-static inline void *memset16(uint16_t *s, uint16_t v, size_t n)
+__unsafe static inline void *memset16(uint16_t *__safec_counted_by(n) s, uint16_t v, size_t n)
 {
+#ifdef __SAFE_C__
+	uint16_t *__unsafe_indexable dst = s;
+	size_t count = n;
+	asm volatile (
+		"rep stosw"
+		: "+D" (dst), "+c" (count)
+		: "a" (v)
+		: "memory"
+	);
+	return __unsafe_forge_single(void *, s);
+#else
 	const auto s0 = s;
 	asm volatile (
 		"rep stosw"
@@ -38,11 +50,23 @@ static inline void *memset16(uint16_t *s, uint16_t v, size_t n)
 		: "memory"
 	);
 	return s0;
+#endif
 }
 
 #define __HAVE_ARCH_MEMSET32
-static inline void *memset32(uint32_t *s, uint32_t v, size_t n)
+__unsafe static inline void *memset32(uint32_t *__safec_counted_by(n) s, uint32_t v, size_t n)
 {
+#ifdef __SAFE_C__
+	uint32_t *__unsafe_indexable dst = s;
+	size_t count = n;
+	asm volatile (
+		"rep stosl"
+		: "+D" (dst), "+c" (count)
+		: "a" (v)
+		: "memory"
+	);
+	return __unsafe_forge_single(void *, s);
+#else
 	const auto s0 = s;
 	asm volatile (
 		"rep stosl"
@@ -51,11 +75,23 @@ static inline void *memset32(uint32_t *s, uint32_t v, size_t n)
 		: "memory"
 	);
 	return s0;
+#endif
 }
 
 #define __HAVE_ARCH_MEMSET64
-static inline void *memset64(uint64_t *s, uint64_t v, size_t n)
+__unsafe static inline void *memset64(uint64_t *__safec_counted_by(n) s, uint64_t v, size_t n)
 {
+#ifdef __SAFE_C__
+	uint64_t *__unsafe_indexable dst = s;
+	size_t count = n;
+	asm volatile (
+		"rep stosq"
+		: "+D" (dst), "+c" (count)
+		: "a" (v)
+		: "memory"
+	);
+	return __unsafe_forge_single(void *, s);
+#else
 	const auto s0 = s;
 	asm volatile (
 		"rep stosq"
@@ -64,59 +100,53 @@ static inline void *memset64(uint64_t *s, uint64_t v, size_t n)
 		: "memory"
 	);
 	return s0;
+#endif
 }
 #endif
 
 #define __HAVE_ARCH_MEMMOVE
-void *memmove(void *dest, const void *src, size_t count);
 void *__memmove(void *dest, const void *src, size_t count);
 KCFI_REFERENCE(__memmove);
 
-int memcmp(const void *cs, const void *ct, size_t count);
-size_t strlen(const char *s);
-char *strcpy(char *dest, const char *src);
-char *strcat(char *dest, const char *src);
-int strcmp(const char *cs, const char *ct);
-
 #ifdef CONFIG_ARCH_HAS_UACCESS_FLUSHCACHE
 #define __HAVE_ARCH_MEMCPY_FLUSHCACHE 1
-void __memcpy_flushcache(void *dst, const void *src, size_t cnt);
+void __memcpy_flushcache(void *__safec_sized_by(cnt) dst, const void *__safec_sized_by(cnt) src, size_t cnt);
 
-static __always_inline void movnti_4(void *dst, const void *src)
+__unsafe static __always_inline void movnti_4(void *__safec_sized_by(4) dst, const void *__safec_sized_by(4) src)
 {
 	asm volatile("movntil %1, %0"
-		     : "=m"(*(u32 *)dst)
-		     : "r"(*(const u32 *)src)
+		     : "=m"(*__unsafe_forge_single(u32 *, dst))
+		     : "r"(*__unsafe_forge_single(const u32 *, src))
 		     : "memory");
 }
 
-static __always_inline void movnti_8(void *dst, const void *src)
+__unsafe static __always_inline void movnti_8(void *__safec_sized_by(8) dst, const void *__safec_sized_by(8) src)
 {
 	asm volatile("movntiq %1, %0"
-		     : "=m"(*(u64 *)dst)
-		     : "r"(*(const u64 *)src)
+		     : "=m"(*__unsafe_forge_single(u64 *, dst))
+		     : "r"(*__unsafe_forge_single(const u64 *, src))
 		     : "memory");
 }
 
-static __always_inline void movnti_16(void *dst, const void *src)
+__unsafe static __always_inline void movnti_16(void *__safec_sized_by(16) dst, const void *__safec_sized_by(16) src)
 {
 	movnti_8(dst, src);
-	movnti_8(dst + 8, src + 8);
+	movnti_8((u8 *)dst + 8, (const u8 *)src + 8);
 }
 
-static __always_inline void movnti_32(void *dst, const void *src)
+__unsafe static __always_inline void movnti_32(void *__safec_sized_by(32) dst, const void *__safec_sized_by(32) src)
 {
 	movnti_16(dst, src);
-	movnti_16(dst + 16, src + 16);
+	movnti_16((u8 *)dst + 16, (const u8 *)src + 16);
 }
 
-static __always_inline void movnti_64(void *dst, const void *src)
+__unsafe static __always_inline void movnti_64(void *__safec_sized_by(64) dst, const void *__safec_sized_by(64) src)
 {
 	movnti_32(dst, src);
-	movnti_32(dst + 32, src + 32);
+	movnti_32((u8 *)dst + 32, (const u8 *)src + 32);
 }
 
-static __always_inline void memcpy_flushcache(void *dst, const void *src,
+__unsafe static __always_inline void memcpy_flushcache(void *__safec_sized_by(cnt) dst, const void *__safec_sized_by(cnt) src,
 					      size_t cnt)
 {
 	if (!__builtin_constant_p(cnt))
@@ -133,10 +163,10 @@ static __always_inline void memcpy_flushcache(void *dst, const void *src,
 	case 8:  movnti_8(dst, src); break;
 	case 16: movnti_16(dst, src); break;
 	case 32: movnti_32(dst, src); break;
-	case 48: movnti_32(dst, src); movnti_16(dst + 32, src + 32); break;
+	case 48: movnti_32(dst, src); movnti_16((u8 *)dst + 32, (const u8 *)src + 32); break;
 	case 64: movnti_64(dst, src); break;
-	case 80: movnti_64(dst, src); movnti_16(dst + 64, src + 64); break;
-	case 96: movnti_64(dst, src); movnti_32(dst + 64, src + 64); break;
+	case 80: movnti_64(dst, src); movnti_16((u8 *)dst + 64, (const u8 *)src + 64); break;
+	case 96: movnti_64(dst, src); movnti_32((u8 *)dst + 64, (const u8 *)src + 64); break;
 	default: __memcpy_flushcache(dst, src, cnt); break;
 	}
 }
@@ -146,13 +176,14 @@ static __always_inline void memcpy_flushcache(void *dst, const void *src,
  * Reuse the existing x86 flushcache backend as the non-temporal copy
  * primitive.
  */
-static __always_inline void memcpy_nontemporal(void *dst, const void *src,
+static __always_inline void memcpy_nontemporal(void *__safec_sized_by(cnt) dst, const void *__safec_sized_by(cnt) src,
 		size_t cnt)
 {
 	memcpy_flushcache(dst, src, cnt);
 }
 
 #endif
+
 
 #endif /* __KERNEL__ */
 

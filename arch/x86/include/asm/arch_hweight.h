@@ -12,6 +12,19 @@
 #define REG_OUT "a"
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned int __arch_hweight32(unsigned int w)
+{
+	unsigned int res;
+
+	asm_inline (ALTERNATIVE("call __sw_hweight32",
+				"popcntl %[val], %[cnt]", X86_FEATURE_POPCNT)
+			 : [cnt] "=" REG_OUT (res)
+			 : [val] REG_IN (w));
+
+	return res;
+}
+#else
 static __always_inline unsigned int __arch_hweight32(unsigned int w)
 {
 	unsigned int res;
@@ -23,6 +36,7 @@ static __always_inline unsigned int __arch_hweight32(unsigned int w)
 
 	return res;
 }
+#endif
 
 static inline unsigned int __arch_hweight16(unsigned int w)
 {
@@ -41,6 +55,19 @@ static inline unsigned long __arch_hweight64(__u64 w)
 		__arch_hweight32((u32)(w >> 32));
 }
 #else
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long __arch_hweight64(__u64 w)
+{
+	unsigned long res;
+
+	asm_inline (ALTERNATIVE("call __sw_hweight64",
+				"popcntq %[val], %[cnt]", X86_FEATURE_POPCNT)
+			 : [cnt] "=" REG_OUT (res)
+			 : [val] REG_IN (w));
+
+	return res;
+}
+#else
 static __always_inline unsigned long __arch_hweight64(__u64 w)
 {
 	unsigned long res;
@@ -52,6 +79,7 @@ static __always_inline unsigned long __arch_hweight64(__u64 w)
 
 	return res;
 }
+#endif
 #endif /* CONFIG_X86_32 */
 
 #endif

@@ -144,7 +144,7 @@ extern void setup_ioapic_ids_from_mpc(void);
 extern int mp_find_ioapic(u32 gsi);
 extern int mp_find_ioapic_pin(int ioapic, u32 gsi);
 extern int mp_map_gsi_to_irq(u32 gsi, unsigned int flags,
-			     struct irq_alloc_info *info);
+			     struct irq_alloc_info *__safec_nullable info);
 extern void mp_unmap_irq(int irq);
 extern int mp_register_ioapic(int id, u32 address, u32 gsi_base,
 			      struct ioapic_domain_cfg *cfg);
@@ -185,7 +185,7 @@ static inline void print_IO_APICs(void) {}
 #define gsi_top (NR_IRQS_LEGACY)
 static inline int mp_find_ioapic(u32 gsi) { return 0; }
 static inline int mp_map_gsi_to_irq(u32 gsi, unsigned int flags,
-				    struct irq_alloc_info *info)
+				    struct irq_alloc_info *__safec_nullable info)
 {
 	return gsi;
 }

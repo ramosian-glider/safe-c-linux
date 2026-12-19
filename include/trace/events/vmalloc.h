@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM vmalloc
 
 #if !defined(_TRACE_VMALLOC_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_VMALLOC_H
 #define _TRACE_VMALLOC_H
+#endif
 
 #include <linux/tracepoint.h>
 

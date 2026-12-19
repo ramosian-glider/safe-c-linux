@@ -20,15 +20,27 @@ static inline unsigned int bio_max_segs(unsigned int nr_segs)
 	return min(nr_segs, BIO_MAX_VECS);
 }
 
+#ifdef __SAFE_C__
+static __always_inline struct bio_vec *__bio_io_vec(const struct bio *bio)
+{
+	struct bio_vec *vec;
+
+	__unsafe { vec = bio->bi_io_vec; }
+	return vec;
+}
+#else
+#define __bio_io_vec(bio)	((bio)->bi_io_vec)
+#endif
+
 #define bio_iter_iovec(bio, iter)				\
-	bvec_iter_bvec((bio)->bi_io_vec, (iter))
+	bvec_iter_bvec(__bio_io_vec(bio), (iter))
 
 #define bio_iter_page(bio, iter)				\
-	bvec_iter_page((bio)->bi_io_vec, (iter))
+	bvec_iter_page(__bio_io_vec(bio), (iter))
 #define bio_iter_len(bio, iter)					\
-	bvec_iter_len((bio)->bi_io_vec, (iter))
+	bvec_iter_len(__bio_io_vec(bio), (iter))
 #define bio_iter_offset(bio, iter)				\
-	bvec_iter_offset((bio)->bi_io_vec, (iter))
+	bvec_iter_offset(__bio_io_vec(bio), (iter))
 
 #define bio_page(bio)		bio_iter_page((bio), (bio)->bi_iter)
 #define bio_offset(bio)		bio_iter_offset((bio), (bio)->bi_iter)
@@ -64,7 +76,7 @@ static inline void bio_clear_flag(struct bio *bio, unsigned int bit)
 /*
  * Check whether this bio carries any data or not. A NULL bio is allowed.
  */
-static inline bool bio_has_data(struct bio *bio)
+static inline bool bio_has_data(struct bio *__safec_nullable bio)
 {
 	if (bio &&
 	    bio->bi_iter.bi_size &&
@@ -84,6 +96,23 @@ static inline bool bio_no_advance_iter(const struct bio *bio)
 	       op_is_dmabuf(bio->bi_opf);
 }
 
+#ifdef __SAFE_C__
+static inline void *__safec_nullable bio_data(struct bio *__safec_nullable bio)
+{
+	if (bio_has_data(bio)) {
+		void *__single __ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(void *,
+				(unsigned long)page_address(bio_page(bio)) +
+				bio_offset(bio));
+		}
+		return __ret;
+	}
+
+	return NULL;
+}
+#else
 static inline void *bio_data(struct bio *bio)
 {
 	if (bio_has_data(bio))
@@ -91,6 +120,7 @@ static inline void *bio_data(struct bio *bio)
 
 	return NULL;
 }
+#endif
 
 static inline bool bio_next_segment(const struct bio *bio,
 				    struct bvec_iter_all *iter)
@@ -98,7 +128,20 @@ static inline bool bio_next_segment(const struct bio *bio,
 	if (iter->idx >= bio->bi_vcnt)
 		return false;
 
+#ifdef __SAFE_C__
+	{
+		struct bio_vec *bvec;
+
+		__unsafe {
+			bvec = __unsafe_forge_single(struct bio_vec *,
+				(unsigned long)__bio_io_vec(bio) +
+				(unsigned long)iter->idx * sizeof(struct bio_vec));
+		}
+		bvec_advance(bvec, iter);
+	}
+#else
 	bvec_advance(&bio->bi_io_vec[iter->idx], iter);
+#endif
 	return true;
 }
 
@@ -118,7 +161,7 @@ static inline void bio_advance_iter(const struct bio *bio,
 		iter->bi_size -= bytes;
 		iter->bi_offset += bytes;
 	} else {
-		bvec_iter_advance(bio->bi_io_vec, iter, bytes);
+		bvec_iter_advance(__bio_io_vec(bio), iter, bytes);
 		/* TODO: It is reasonable to complete bio with error here. */
 	}
 }
@@ -134,7 +177,7 @@ static inline void bio_advance_iter_single(const struct bio *bio,
 		iter->bi_size -= bytes;
 		iter->bi_offset += bytes;
 	} else {
-		bvec_iter_advance_single(bio->bi_io_vec, iter, bytes);
+		bvec_iter_advance_single(__bio_io_vec(bio), iter, bytes);
 	}
 }
 
@@ -172,7 +215,7 @@ static inline void bio_advance(struct bio *bio, unsigned int nbytes)
 #define __bio_for_each_bvec(bvl, bio, iter, start)		\
 	for (iter = (start);						\
 	     (iter).bi_size &&						\
-		((bvl = mp_bvec_iter_bvec((bio)->bi_io_vec, (iter))), 1); \
+		((bvl = mp_bvec_iter_bvec(__bio_io_vec(bio), (iter))), 1); \
 	     bio_advance_iter_single((bio), &(iter), (bvl).bv_len))
 
 /* iterate over multi-page bvec */
@@ -248,7 +291,7 @@ static inline void bio_cnt_set(struct bio *bio, unsigned int count)
 static inline struct bio_vec *bio_first_bvec_all(struct bio *bio)
 {
 	WARN_ON_ONCE(bio_flagged(bio, BIO_CLONED));
-	return bio->bi_io_vec;
+	return __bio_io_vec(bio);
 }
 
 static inline struct page *bio_first_page_all(struct bio *bio)
@@ -269,7 +312,7 @@ static inline struct folio *bio_first_folio_all(struct bio *bio)
  *	boundary).
  */
 struct folio_iter {
-	struct folio *folio;
+	struct folio *__safec_nullable folio;
 	size_t offset;
 	size_t length;
 	/* private: for use by the iterator */
@@ -281,19 +324,34 @@ struct folio_iter {
 static inline void bio_first_folio(struct folio_iter *fi, struct bio *bio,
 				   int i)
 {
+	struct folio *folio;
+#ifdef __SAFE_C__
+	struct bio_vec *bvec = bio_first_bvec_all(bio);
+
+	if (unlikely(i >= bio->bi_vcnt)) {
+		fi->folio = NULL;
+		return;
+	}
+	__unsafe {
+		bvec = __unsafe_forge_single(struct bio_vec *,
+			(unsigned long)bvec + (long)i * (long)sizeof(*bvec));
+	}
+#else
 	struct bio_vec *bvec = bio_first_bvec_all(bio) + i;
 
 	if (unlikely(i >= bio->bi_vcnt)) {
 		fi->folio = NULL;
 		return;
 	}
+#endif
 
-	fi->folio = bvec_folio(bvec);
+	folio = bvec_folio(bvec);
+	fi->folio = folio;
 	fi->offset = bvec->bv_offset +
-			PAGE_SIZE * folio_page_idx(fi->folio, bvec->bv_page);
+			PAGE_SIZE * folio_page_idx(folio, bvec->bv_page);
 	fi->_seg_count = bvec->bv_len;
-	fi->length = min(folio_size(fi->folio) - fi->offset, fi->_seg_count);
-	fi->_next = folio_next(fi->folio);
+	fi->length = min(folio_size(folio) - fi->offset, fi->_seg_count);
+	fi->_next = folio_next(folio);
 	fi->_i = i;
 }
 
@@ -301,10 +359,12 @@ static inline void bio_next_folio(struct folio_iter *fi, struct bio *bio)
 {
 	fi->_seg_count -= fi->length;
 	if (fi->_seg_count) {
-		fi->folio = fi->_next;
+		struct folio *folio = fi->_next;
+
+		fi->folio = folio;
 		fi->offset = 0;
-		fi->length = min(folio_size(fi->folio), fi->_seg_count);
-		fi->_next = folio_next(fi->folio);
+		fi->length = min(folio_size(folio), fi->_seg_count);
+		fi->_next = folio_next(folio);
 	} else {
 		bio_first_folio(fi, bio, fi->_i + 1);
 	}
@@ -585,8 +645,8 @@ static inline void bio_set_dev(struct bio *bio, struct block_device *bdev)
  * fast access to the tail.
  */
 struct bio_list {
-	struct bio *head;
-	struct bio *tail;
+	struct bio *__safec_nullable head;
+	struct bio *__safec_nullable tail;
 };
 
 static inline int bio_list_empty(const struct bio_list *bl)
@@ -607,7 +667,7 @@ static inline void bio_list_init(struct bio_list *bl)
 static inline unsigned bio_list_size(const struct bio_list *bl)
 {
 	unsigned sz = 0;
-	struct bio *bio;
+	struct bio *__safec_nullable bio;
 
 	bio_list_for_each(bio, bl)
 		sz++;
@@ -617,7 +677,7 @@ static inline unsigned bio_list_size(const struct bio_list *bl)
 
 static inline void bio_list_add(struct bio_list *bl, struct bio *bio)
 {
-	bio->bi_next = NULL;
+	__unsafe { bio->bi_next = NULL; }
 
 	if (bl->tail)
 		bl->tail->bi_next = bio;
@@ -629,7 +689,7 @@ static inline void bio_list_add(struct bio_list *bl, struct bio *bio)
 
 static inline void bio_list_add_head(struct bio_list *bl, struct bio *bio)
 {
-	bio->bi_next = bl->head;
+	__unsafe { bio->bi_next = bl->head; }
 
 	bl->head = bio;
 
@@ -663,19 +723,46 @@ static inline void bio_list_merge_head(struct bio_list *bl,
 	if (!bl2->head)
 		return;
 
-	if (bl->head)
-		bl2->tail->bi_next = bl->head;
-	else
+	if (bl->head) {
+		if (bl2->tail)
+			bl2->tail->bi_next = bl->head;
+	} else {
 		bl->tail = bl2->tail;
+	}
 
 	bl->head = bl2->head;
 }
 
-static inline struct bio *bio_list_peek(struct bio_list *bl)
+static inline struct bio *__safec_nullable bio_list_peek(struct bio_list *bl)
 {
 	return bl->head;
 }
 
+#ifdef __SAFE_C__
+static inline struct bio *__safec_nullable bio_list_pop(struct bio_list *bl)
+{
+	struct bio *__safec_nullable bio = bl->head;
+
+	if (bio) {
+		__unsafe { bl->head = bl->head->bi_next; }
+		if (!bl->head)
+			bl->tail = NULL;
+
+		__unsafe { bio->bi_next = NULL; }
+	}
+
+	return bio;
+}
+
+static inline struct bio *__safec_nullable bio_list_get(struct bio_list *bl)
+{
+	struct bio *__safec_nullable bio = bl->head;
+
+	bl->head = bl->tail = NULL;
+
+	return bio;
+}
+#else
 static inline struct bio *bio_list_pop(struct bio_list *bl)
 {
 	struct bio *bio = bl->head;
@@ -699,6 +786,7 @@ static inline struct bio *bio_list_get(struct bio_list *bl)
 
 	return bio;
 }
+#endif
 
 /*
  * Increment chain count for the bio. Make sure the CHAIN flag update

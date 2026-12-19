@@ -48,25 +48,36 @@ struct gdt_page {
 DECLARE_PER_CPU_PAGE_ALIGNED(struct gdt_page, gdt_page);
 
 /* Provide the original GDT */
-static inline struct desc_struct *get_cpu_gdt_rw(unsigned int cpu)
+static inline struct desc_struct *__safec_counted_by(GDT_ENTRIES) get_cpu_gdt_rw(unsigned int cpu)
 {
 	return per_cpu(gdt_page, cpu).gdt;
 }
 
 /* Provide the current original GDT */
-static inline struct desc_struct *get_current_gdt_rw(void)
+static inline struct desc_struct *__safec_counted_by(GDT_ENTRIES) get_current_gdt_rw(void)
 {
 	return this_cpu_ptr(&gdt_page)->gdt;
 }
 
 /* Provide the fixmap address of the remapped GDT */
+#ifdef __SAFE_C__
+static inline struct desc_struct *__counted_by(GDT_ENTRIES) get_cpu_gdt_ro(int cpu)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct desc_struct *,
+			&get_cpu_entry_area(cpu)->gdt,
+			GDT_ENTRIES * sizeof(struct desc_struct));
+	}
+}
+#else
 static inline struct desc_struct *get_cpu_gdt_ro(int cpu)
 {
 	return (struct desc_struct *)&get_cpu_entry_area(cpu)->gdt;
 }
+#endif
 
 /* Provide the current read-only GDT */
-static inline struct desc_struct *get_current_gdt_ro(void)
+static inline struct desc_struct *__safec_counted_by(GDT_ENTRIES) get_current_gdt_ro(void)
 {
 	return get_cpu_gdt_ro(smp_processor_id());
 }
@@ -99,9 +110,19 @@ static inline void pack_gate(gate_desc *gate, unsigned type, unsigned long func,
 
 static inline int desc_empty(const void *ptr)
 {
+#ifdef __SAFE_C__
+	const u32 *__bidi_indexable desc;
+
+	__unsafe {
+		desc = __unsafe_forge_bidi_indexable(const u32 *, ptr,
+						     2 * sizeof(u32));
+	}
+	return !(desc[0] | desc[1]);
+#else
 	const u32 *desc = ptr;
 
 	return !(desc[0] | desc[1]);
+#endif
 }
 
 #ifdef CONFIG_PARAVIRT_XXL
@@ -110,8 +131,13 @@ static inline int desc_empty(const void *ptr)
 #define load_TR_desc()				native_load_tr_desc()
 #define load_gdt(dtr)				native_load_gdt(dtr)
 #define load_idt(dtr)				native_load_idt(dtr)
+#ifdef __SAFE_C__
+#define load_tr(tr)				do { __unsafe { asm volatile("ltr %0"::"m" (tr)); } } while (0)
+#define load_ldt(ldt)				do { __unsafe { asm volatile("lldt %0"::"m" (ldt)); } } while (0)
+#else
 #define load_tr(tr)				asm volatile("ltr %0"::"m" (tr))
 #define load_ldt(ldt)				asm volatile("lldt %0"::"m" (ldt))
+#endif
 
 #define store_gdt(dtr)				native_store_gdt(dtr)
 #define store_tr(tr)				(tr = native_store_tr())
@@ -132,16 +158,40 @@ static inline void paravirt_free_ldt(struct desc_struct *ldt, unsigned entries)
 }
 #endif	/* CONFIG_PARAVIRT_XXL */
 
+#ifdef __SAFE_C__
+#define store_ldt(ldt) do { __unsafe { asm("sldt %0" : "=m"(ldt)); } } while (0)
+#else
 #define store_ldt(ldt) asm("sldt %0" : "=m"(ldt))
+#endif
 
 static inline void native_write_idt_entry(gate_desc *idt, int entry, const gate_desc *gate)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		gate_desc *__single __dst =
+			__unsafe_forge_single(gate_desc *,
+				(unsigned long)idt + (long)entry * sizeof(*idt));
+		memcpy(__dst, gate, sizeof(*gate));
+	}
+#else
 	memcpy(&idt[entry], gate, sizeof(*gate));
+#endif
 }
 
 static inline void native_write_ldt_entry(struct desc_struct *ldt, int entry, const void *desc)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct desc_struct *__single __dst =
+			__unsafe_forge_single(struct desc_struct *,
+				(unsigned long)ldt + (long)entry * sizeof(*ldt));
+		const void *__bidi_indexable __src =
+			__unsafe_forge_bidi_indexable(const void *, desc, 8);
+		memcpy(__dst, __src, 8);
+	}
+#else
 	memcpy(&ldt[entry], desc, 8);
+#endif
 }
 
 static inline void
@@ -155,13 +205,25 @@ native_write_gdt_entry(struct desc_struct *gdt, int entry, const void *desc, int
 	default:	size = sizeof(*gdt);		break;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__bidi_indexable __dst =
+			__unsafe_forge_bidi_indexable(void *,
+				(unsigned long)gdt + (long)entry * sizeof(*gdt),
+				size);
+		const void *__bidi_indexable __src =
+			__unsafe_forge_bidi_indexable(const void *, desc, size);
+		memcpy(__dst, __src, size);
+	}
+#else
 	memcpy(&gdt[entry], desc, size);
+#endif
 }
 
 static inline void set_tssldt_descriptor(void *d, unsigned long addr,
 					 unsigned type, unsigned size)
 {
-	struct ldttss_desc *desc = d;
+	struct ldttss_desc *__single desc = d;
 
 	memset(desc, 0, sizeof(*desc));
 
@@ -189,11 +251,11 @@ static inline void __set_tss_desc(unsigned cpu, unsigned int entry, struct x86_h
 
 #define set_tss_desc(cpu, addr) __set_tss_desc(cpu, GDT_ENTRY_TSS, addr)
 
-static inline void native_set_ldt(const void *addr, unsigned int entries)
+static inline void native_set_ldt(const void *__safec_nullable addr, unsigned int entries)
 {
-	if (likely(entries == 0))
-		asm volatile("lldt %w0"::"q" (0));
-	else {
+	if (likely(entries == 0)) {
+		__unsafe { asm volatile("lldt %w0"::"q" (0)); }
+	} else {
 		unsigned cpu = smp_processor_id();
 		ldt_desc ldt;
 
@@ -201,28 +263,28 @@ static inline void native_set_ldt(const void *addr, unsigned int entries)
 				      entries * LDT_ENTRY_SIZE - 1);
 		write_gdt_entry(get_cpu_gdt_rw(cpu), GDT_ENTRY_LDT,
 				&ldt, DESC_LDT);
-		asm volatile("lldt %w0"::"q" (GDT_ENTRY_LDT*8));
+		__unsafe { asm volatile("lldt %w0"::"q" (GDT_ENTRY_LDT*8)); }
 	}
 }
 
 static inline void native_load_gdt(const struct desc_ptr *dtr)
 {
-	asm volatile("lgdt %0"::"m" (*dtr));
+	__unsafe { asm volatile("lgdt %0"::"m" (*dtr)); }
 }
 
 static __always_inline void native_load_idt(const struct desc_ptr *dtr)
 {
-	asm volatile("lidt %0"::"m" (*dtr));
+	__unsafe { asm volatile("lidt %0"::"m" (*dtr)); }
 }
 
 static inline void native_store_gdt(struct desc_ptr *dtr)
 {
-	asm volatile("sgdt %0":"=m" (*dtr));
+	__unsafe { asm volatile("sgdt %0":"=m" (*dtr)); }
 }
 
 static inline void store_idt(struct desc_ptr *dtr)
 {
-	asm volatile("sidt %0":"=m" (*dtr));
+	__unsafe { asm volatile("sidt %0":"=m" (*dtr)); }
 }
 
 static inline void native_gdt_invalidate(void)
@@ -269,14 +331,14 @@ static inline void native_load_tr_desc(void)
 		load_direct_gdt(cpu);
 		restore = 1;
 	}
-	asm volatile("ltr %w0"::"q" (GDT_ENTRY_TSS*8));
+	__unsafe { asm volatile("ltr %w0"::"q" (GDT_ENTRY_TSS*8)); }
 	if (restore)
 		load_fixmap_gdt(cpu);
 }
 #else
 static inline void native_load_tr_desc(void)
 {
-	asm volatile("ltr %w0"::"q" (GDT_ENTRY_TSS*8));
+	__unsafe { asm volatile("ltr %w0"::"q" (GDT_ENTRY_TSS*8)); }
 }
 #endif
 
@@ -284,7 +346,12 @@ static inline unsigned long native_store_tr(void)
 {
 	unsigned long tr;
 
+#ifdef __SAFE_C__
+	tr = 0;
+	__unsafe { asm volatile("str %0":"=r" (tr)); }
+#else
 	asm volatile("str %0":"=r" (tr));
+#endif
 
 	return tr;
 }
@@ -344,7 +411,11 @@ static inline void invalidate_tss_limit(void)
 {
 	DEBUG_LOCKS_WARN_ON(preemptible());
 
+#if defined(__SAFE_C__) && defined(CONFIG_THREAD_INFO_IN_TASK)
+	if (unlikely(test_ti_thread_flag(&current->thread_info, TIF_IO_BITMAP)))
+#else
 	if (unlikely(test_thread_flag(TIF_IO_BITMAP)))
+#endif
 		force_reload_TR();
 	else
 		this_cpu_write(__tss_limit_invalid, true);
@@ -429,7 +500,11 @@ static inline void idt_init_desc(gate_desc *gate, const struct idt_data *d)
 #endif
 }
 
+#ifdef __SAFE_C__
+extern DECLARE_BITMAP(system_vectors, NR_VECTORS);
+#else
 extern unsigned long system_vectors[];
+#endif
 
 extern void load_current_idt(void);
 extern void idt_setup_early_handler(void);

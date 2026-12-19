@@ -39,13 +39,15 @@
 #ifndef memmove
 #define memmove		memmove
 /* Functions used by the included decompressor code below. */
+#ifndef __SAFE_C__
 void *memmove(void *dest, const void *src, size_t n);
+#endif
 #endif
 
 /*
  * This is set up by the setup-routine at boot-time
  */
-struct boot_params *boot_params_ptr;
+struct boot_params *__safec_nullable boot_params_ptr;
 
 struct port_io_ops pio_ops;
 
@@ -53,7 +55,7 @@ memptr free_mem_ptr;
 memptr free_mem_end_ptr;
 int spurious_nmi_count;
 
-static char *vidmem;
+static char *__bidi_indexable __safec_nullable vidmem;
 static int vidport;
 
 /* These might be accessed before .bss is cleared, so use .data instead. */
@@ -96,6 +98,8 @@ static void scroll(void)
 {
 	int i;
 
+	if (!vidmem)
+		return;
 	memmove(vidmem, vidmem + cols * 2, (lines - 1) * cols * 2);
 	for (i = (lines - 1) * cols * 2; i < lines * cols * 2; i += 2)
 		vidmem[i] = ' ';
@@ -115,7 +119,7 @@ static void serial_putchar(int ch)
 	outb(ch, early_serial_base + TXR);
 }
 
-void __putstr(const char *s)
+void __putstr(const char *__null_terminated _Noescape s)
 {
 	int x, y, pos;
 	char c;
@@ -129,11 +133,17 @@ void __putstr(const char *s)
 		}
 	}
 
-	if (lines == 0 || cols == 0)
+	if (!vidmem || lines == 0 || cols == 0)
 		return;
 
-	x = boot_params_ptr->screen_info.orig_x;
-	y = boot_params_ptr->screen_info.orig_y;
+	struct boot_params *bp = boot_params_ptr;
+#ifdef __SAFE_C__
+	if (!bp)
+		return;
+#endif
+
+	x = bp->screen_info.orig_x;
+	y = bp->screen_info.orig_y;
 
 	while ((c = *s++) != '\0') {
 		if (c == '\n') {
@@ -154,8 +164,8 @@ void __putstr(const char *s)
 		}
 	}
 
-	boot_params_ptr->screen_info.orig_x = x;
-	boot_params_ptr->screen_info.orig_y = y;
+	bp->screen_info.orig_x = x;
+	bp->screen_info.orig_y = y;
 
 	pos = (x + cols * y) * 2;	/* Update cursor position */
 	outb(14, vidport);
@@ -278,19 +288,36 @@ static inline void handle_relocations(void *output, unsigned long output_len,
 { }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+static size_t parse_elf(void *output_in)
+{
+	unsigned char *__unsafe_indexable output = output_in;
+#else
 static size_t parse_elf(void *output)
 {
+#endif
 #ifdef CONFIG_X86_64
 	Elf64_Ehdr ehdr;
+#ifdef __SAFE_C__
+	Elf64_Phdr *__bidi_indexable __safec_nullable phdrs;
+	Elf64_Phdr *__single phdr;
+#else
 	Elf64_Phdr *phdrs, *phdr;
+#endif
 #else
 	Elf32_Ehdr ehdr;
+#ifdef __SAFE_C__
+	Elf32_Phdr *__bidi_indexable __safec_nullable phdrs;
+	Elf32_Phdr *__single phdr;
+#else
 	Elf32_Phdr *phdrs, *phdr;
 #endif
-	void *dest;
+#endif
+	void *__unsafe_indexable dest;
 	int i;
 
-	memcpy(&ehdr, output, sizeof(ehdr));
+	memcpy(&ehdr, __unsafe_forge_bidi_indexable(const void *, output, sizeof(ehdr)), sizeof(ehdr));
 	if (ehdr.e_ident[EI_MAG0] != ELFMAG0 ||
 	   ehdr.e_ident[EI_MAG1] != ELFMAG1 ||
 	   ehdr.e_ident[EI_MAG2] != ELFMAG2 ||
@@ -299,11 +326,16 @@ static size_t parse_elf(void *output)
 
 	debug_putstr("Parsing ELF... ");
 
-	phdrs = malloc(sizeof(*phdrs) * ehdr.e_phnum);
+	phdrs = __unsafe_forge_bidi_indexable(typeof(phdrs),
+		malloc(sizeof(*phdrs) * ehdr.e_phnum),
+		sizeof(*phdrs) * ehdr.e_phnum);
 	if (!phdrs)
 		error("Failed to allocate space for phdrs");
 
-	memcpy(phdrs, output + ehdr.e_phoff, sizeof(*phdrs) * ehdr.e_phnum);
+	memcpy(phdrs,
+	       __unsafe_forge_bidi_indexable(const void *, output + ehdr.e_phoff,
+					     sizeof(*phdrs) * ehdr.e_phnum),
+	       sizeof(*phdrs) * ehdr.e_phnum);
 
 	for (i = 0; i < ehdr.e_phnum; i++) {
 		phdr = &phdrs[i];
@@ -320,7 +352,9 @@ static size_t parse_elf(void *output)
 #else
 			dest = (void *)(phdr->p_paddr);
 #endif
-			memmove(dest, output + phdr->p_offset, phdr->p_filesz);
+			memmove(__unsafe_forge_bidi_indexable(void *, dest, phdr->p_filesz),
+				__unsafe_forge_bidi_indexable(const void *, output + phdr->p_offset, phdr->p_filesz),
+				phdr->p_filesz);
 			break;
 		default: /* Ignore other PT_* */ break;
 		}
@@ -338,7 +372,11 @@ const unsigned long kernel_total_size = VO__end - VO__text;
 
 static u8 boot_heap[BOOT_HEAP_SIZE] __aligned(4);
 
+#ifdef __SAFE_C__
+extern unsigned char input_data[1];
+#else
 extern unsigned char input_data[];
+#endif
 extern unsigned int input_len, output_len;
 
 unsigned long decompress_kernel(unsigned char *outbuf, unsigned long virt_addr,
@@ -351,9 +389,14 @@ unsigned long decompress_kernel(unsigned char *outbuf, unsigned long virt_addr,
 		free_mem_end_ptr = (unsigned long)boot_heap + sizeof(boot_heap);
 	}
 
-	if (__decompress(input_data, input_len, NULL, NULL, outbuf, output_len,
-			 NULL, error) < 0)
-		return ULONG_MAX;
+	__unsafe {
+		if (__decompress(__unsafe_forge_bidi_indexable(unsigned char *,
+				 input_data, input_len), input_len, NULL, NULL,
+				 __unsafe_forge_bidi_indexable(unsigned char *,
+				 outbuf, output_len), output_len,
+				 NULL, error) < 0)
+			return ULONG_MAX;
+	}
 
 	entry = parse_elf(outbuf);
 	handle_relocations(outbuf, output_len, virt_addr);
@@ -404,6 +447,25 @@ static void early_sev_detect(void)
  *             |-------uncompressed kernel image---------|
  *
  */
+#ifdef __SAFE_C__
+static void __boot_decompress_error(char *x)
+{
+	__unsafe { error(__unsafe_forge_null_terminated(const char *, x)); }
+}
+
+__unsafe
+asmlinkage __visible void *extract_kernel(void *_Unchecked rmode, unsigned char *output_in)
+{
+	unsigned char *__unsafe_indexable output = output_in;
+	unsigned long virt_addr = LOAD_PHYSICAL_ADDR;
+	memptr heap = (memptr)boot_heap;
+	unsigned long needed_size;
+	unsigned long output_addr;
+	size_t entry_offset;
+
+	/* Retain x86 boot parameters pointer passed from startup_32/64. */
+	boot_params_ptr = __unsafe_forge_single(struct boot_params *, rmode);
+#else
 asmlinkage __visible void *extract_kernel(void *rmode, unsigned char *output)
 {
 	unsigned long virt_addr = LOAD_PHYSICAL_ADDR;
@@ -413,6 +475,7 @@ asmlinkage __visible void *extract_kernel(void *rmode, unsigned char *output)
 
 	/* Retain x86 boot parameters pointer passed from startup_32/64. */
 	boot_params_ptr = rmode;
+#endif
 
 	/* Clear flags intended for solely in-kernel use. */
 	boot_params_ptr->hdr.loadflags &= ~KASLR_FLAG;
@@ -422,10 +485,10 @@ asmlinkage __visible void *extract_kernel(void *rmode, unsigned char *output)
 	sanitize_boot_params(boot_params_ptr);
 
 	if (boot_params_ptr->screen_info.orig_video_mode == 7) {
-		vidmem = (char *) 0xb0000;
+		__unsafe { vidmem = __unsafe_forge_bidi_indexable(char *, 0xb0000, 0x8000); }
 		vidport = 0x3b4;
 	} else {
-		vidmem = (char *) 0xb8000;
+		__unsafe { vidmem = __unsafe_forge_bidi_indexable(char *, 0xb8000, 0x8000); }
 		vidport = 0x3d4;
 	}
 
@@ -487,10 +550,19 @@ asmlinkage __visible void *extract_kernel(void *rmode, unsigned char *output)
 	debug_putaddr(trampoline_32bit);
 #endif
 
+#ifdef __SAFE_C__
+	output_addr = (unsigned long)output;
+	choose_random_location((unsigned long)input_data, input_len,
+				&output_addr,
+				needed_size,
+				&virt_addr);
+	output = __unsafe_forge_single(unsigned char *, output_addr);
+#else
 	choose_random_location((unsigned long)input_data, input_len,
 				(unsigned long *)&output,
 				needed_size,
 				&virt_addr);
+#endif
 
 	/* Validate memory location choices. */
 	if ((unsigned long)output & (MIN_KERNEL_ALIGN - 1))
@@ -518,7 +590,12 @@ asmlinkage __visible void *extract_kernel(void *rmode, unsigned char *output)
 		accept_memory(__pa(output), needed_size);
 	}
 
+#ifdef __SAFE_C__
+	entry_offset = decompress_kernel(__unsafe_forge_single(unsigned char *, output),
+					 virt_addr, __boot_decompress_error);
+#else
 	entry_offset = decompress_kernel(output, virt_addr, error);
+#endif
 
 	debug_putstr("done.\nBooting the kernel (entry_offset: 0x");
 	debug_puthex(entry_offset);
@@ -533,5 +610,5 @@ asmlinkage __visible void *extract_kernel(void *rmode, unsigned char *output)
 		error_putstr("\n");
 	}
 
-	return output + entry_offset;
+	__unsafe { return __unsafe_forge_single(void *, output + entry_offset); }
 }

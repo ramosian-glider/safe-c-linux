@@ -19,7 +19,7 @@
  * in asm/dma.h.
  */
 
-static void i8237A_resume(void *data)
+static void i8237A_resume(void *__safec_nullable data)
 {
 	unsigned long flags;
 	int i;

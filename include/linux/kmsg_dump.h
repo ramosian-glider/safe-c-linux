@@ -66,7 +66,7 @@ struct kmsg_dumper {
 };
 
 #ifdef CONFIG_PRINTK
-void kmsg_dump_desc(enum kmsg_dump_reason reason, const char *desc);
+void kmsg_dump_desc(enum kmsg_dump_reason reason, const char *__safec_nullable desc);
 
 bool kmsg_dump_get_line(struct kmsg_dump_iter *iter, bool syslog,
 			char *line, size_t size, size_t *len);
@@ -82,7 +82,7 @@ int kmsg_dump_unregister(struct kmsg_dumper *dumper);
 
 const char *kmsg_dump_reason_str(enum kmsg_dump_reason reason);
 #else
-static inline void kmsg_dump_desc(enum kmsg_dump_reason reason, const char *desc)
+static inline void kmsg_dump_desc(enum kmsg_dump_reason reason, const char *__safec_nullable desc)
 {
 }
 

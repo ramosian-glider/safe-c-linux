@@ -22,6 +22,7 @@ static void set_idt_entry(int vector, void (*handler)(void))
 }
 
 /* Have this here so we don't need to include <asm/desc.h> */
+__unsafe
 static void load_boot_idt(const struct desc_ptr *dtr)
 {
 	asm volatile("lidt %0"::"m" (*dtr));

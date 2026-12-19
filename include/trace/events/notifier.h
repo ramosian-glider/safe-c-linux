@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM notifier
 
 #if !defined(_TRACE_NOTIFIERS_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_NOTIFIERS_H
 #define _TRACE_NOTIFIERS_H
+#endif
 
 #include <linux/tracepoint.h>
 

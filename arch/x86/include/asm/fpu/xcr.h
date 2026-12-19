@@ -9,7 +9,7 @@ static __always_inline u64 xgetbv(u32 index)
 {
 	u32 eax, edx;
 
-	asm volatile("xgetbv" : "=a" (eax), "=d" (edx) : "c" (index));
+	__unsafe { asm volatile("xgetbv" : "=a" (eax), "=d" (edx) : "c" (index)); }
 	return eax + ((u64)edx << 32);
 }
 
@@ -18,7 +18,7 @@ static inline void xsetbv(u32 index, u64 value)
 	u32 eax = value;
 	u32 edx = value >> 32;
 
-	asm volatile("xsetbv" :: "a" (eax), "d" (edx), "c" (index));
+	__unsafe { asm volatile("xsetbv" :: "a" (eax), "d" (edx), "c" (index)); }
 }
 
 /*

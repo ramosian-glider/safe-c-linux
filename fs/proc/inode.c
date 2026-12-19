@@ -47,11 +47,41 @@ static void proc_evict_inode(struct inode *inode)
 	}
 }
 
+#ifdef __SAFE_C__
+static struct kmem_cache *__safec_nullable proc_inode_cachep __ro_after_init;
+static struct kmem_cache *__safec_nullable pde_opener_cache __ro_after_init;
+
+static inline const struct proc_ops *pde_proc_ops(const struct proc_dir_entry *pde)
+{
+	__unsafe { return pde->proc_ops; }
+}
+#else
 static struct kmem_cache *proc_inode_cachep __ro_after_init;
 static struct kmem_cache *pde_opener_cache __ro_after_init;
 
+static inline const struct proc_ops *pde_proc_ops(const struct proc_dir_entry *pde)
+{
+	return pde->proc_ops;
+}
+#endif
+
 static struct inode *proc_alloc_inode(struct super_block *sb)
 {
+#ifdef __SAFE_C__
+	struct proc_inode *__single ei;
+
+	__unsafe { ei = alloc_inode_sb(sb, proc_inode_cachep, GFP_KERNEL); }
+	if (!ei)
+		__unsafe { return 0; }
+	ei->pid = 0;
+	ei->fd = 0;
+	__unsafe { ei->op.proc_get_link = 0; }
+	ei->pde = 0;
+	ei->sysctl = 0;
+	ei->sysctl_entry = 0;
+	INIT_HLIST_NODE(&ei->sibling_inodes);
+	ei->ns_ops = 0;
+#else
 	struct proc_inode *ei;
 
 	ei = alloc_inode_sb(sb, proc_inode_cachep, GFP_KERNEL);
@@ -65,6 +95,7 @@ static struct inode *proc_alloc_inode(struct super_block *sb)
 	ei->sysctl_entry = NULL;
 	INIT_HLIST_NODE(&ei->sibling_inodes);
 	ei->ns_ops = NULL;
+#endif
 	return &ei->vfs_inode;
 }
 
@@ -77,18 +108,41 @@ static void proc_free_inode(struct inode *inode)
 	/* Let go of any associated proc directory entry */
 	if (ei->pde)
 		pde_put(ei->pde);
-	kmem_cache_free(proc_inode_cachep, PROC_I(inode));
+	__unsafe { kmem_cache_free(proc_inode_cachep, PROC_I(inode)); }
 }
 
 static void init_once(void *foo)
 {
+#ifdef __SAFE_C__
+	struct proc_inode *__single ei;
+
+	__unsafe { ei = (struct proc_inode *)foo; }
+#else
 	struct proc_inode *ei = (struct proc_inode *) foo;
+#endif
 
 	inode_init_once(&ei->vfs_inode);
 }
 
 void __init proc_init_kmemcache(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		proc_inode_cachep = kmem_cache_create("proc_inode_cache",
+						     sizeof(struct proc_inode),
+						     0, (SLAB_RECLAIM_ACCOUNT|
+							SLAB_ACCOUNT|
+							SLAB_PANIC),
+						     init_once);
+		pde_opener_cache =
+			kmem_cache_create("pde_opener", sizeof(struct pde_opener), 0,
+					  SLAB_ACCOUNT|SLAB_PANIC, 0);
+		proc_dir_entry_cache = kmem_cache_create_usercopy(
+			"proc_dir_entry", SIZEOF_PDE, 0, SLAB_PANIC,
+			offsetof(struct proc_dir_entry, inline_name),
+			SIZEOF_PDE_INLINE_NAME, 0);
+	}
+#else
 	proc_inode_cachep = kmem_cache_create("proc_inode_cache",
 					     sizeof(struct proc_inode),
 					     0, (SLAB_RECLAIM_ACCOUNT|
@@ -102,6 +156,7 @@ void __init proc_init_kmemcache(void)
 		"proc_dir_entry", SIZEOF_PDE, 0, SLAB_PANIC,
 		offsetof(struct proc_dir_entry, inline_name),
 		SIZEOF_PDE_INLINE_NAME, NULL);
+#endif
 	BUILD_BUG_ON(sizeof(struct proc_dir_entry) >= SIZEOF_PDE);
 }
 
@@ -202,8 +257,16 @@ static inline int use_pde(struct proc_dir_entry *pde)
 
 static void unuse_pde(struct proc_dir_entry *pde)
 {
-	if (unlikely(atomic_dec_return(&pde->in_use) == BIAS))
+	if (unlikely(atomic_dec_return(&pde->in_use) == BIAS)) {
+#ifdef __SAFE_C__
+		struct completion *__safec_nullable c = pde->pde_unload_completion;
+
+		if (c)
+			complete(c);
+#else
 		complete(pde->pde_unload_completion);
+#endif
+	}
 }
 
 /*
@@ -228,18 +291,23 @@ static void close_pdeo(struct proc_dir_entry *pde, struct pde_opener *pdeo)
 	if (pdeo->closing) {
 		/* somebody else is doing that, just wait */
 		DECLARE_COMPLETION_ONSTACK(c);
-		pdeo->c = &c;
+		__unsafe { pdeo->c = &c; }
 		spin_unlock(&pde->pde_unload_lock);
 		wait_for_completion(&c);
 	} else {
 		struct file *file;
-		struct completion *c;
+		struct completion *__safec_nullable c;
 
 		pdeo->closing = true;
 		spin_unlock(&pde->pde_unload_lock);
 
 		file = pdeo->file;
-		pde->proc_ops->proc_release(file_inode(file), file);
+		{
+			const auto release = pde_proc_ops(pde)->proc_release;
+
+			if (release)
+				release(file_inode(file), file);
+		}
 
 		spin_lock(&pde->pde_unload_lock);
 		/* Strictly after ->proc_release, see above. */
@@ -248,7 +316,7 @@ static void close_pdeo(struct proc_dir_entry *pde, struct pde_opener *pdeo)
 		spin_unlock(&pde->pde_unload_lock);
 		if (unlikely(c))
 			complete(c);
-		kmem_cache_free(pde_opener_cache, pdeo);
+		__unsafe { kmem_cache_free(pde_opener_cache, pdeo); }
 	}
 }
 
@@ -256,7 +324,7 @@ void proc_entry_rundown(struct proc_dir_entry *de)
 {
 	DECLARE_COMPLETION_ONSTACK(c);
 	/* Wait until all existing callers into module are done. */
-	de->pde_unload_completion = &c;
+	__unsafe { de->pde_unload_completion = &c; }
 	if (atomic_add_return(BIAS, &de->in_use) != BIAS)
 		wait_for_completion(&c);
 
@@ -278,9 +346,16 @@ static loff_t proc_reg_llseek(struct file *file, loff_t offset, int whence)
 	loff_t rv = -EINVAL;
 
 	if (pde_is_permanent(pde)) {
-		return pde->proc_ops->proc_lseek(file, offset, whence);
+		const auto lseek = pde_proc_ops(pde)->proc_lseek;
+
+		if (lseek)
+			return lseek(file, offset, whence);
+		return rv;
 	} else if (use_pde(pde)) {
-		rv = pde->proc_ops->proc_lseek(file, offset, whence);
+		const auto lseek = pde_proc_ops(pde)->proc_lseek;
+
+		if (lseek)
+			rv = lseek(file, offset, whence);
 		unuse_pde(pde);
 	}
 	return rv;
@@ -289,21 +364,31 @@ static loff_t proc_reg_llseek(struct file *file, loff_t offset, int whence)
 static ssize_t proc_reg_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 {
 	struct proc_dir_entry *pde = PDE(file_inode(iocb->ki_filp));
-	ssize_t ret;
+	ssize_t ret = -EIO;
 
-	if (pde_is_permanent(pde))
-		return pde->proc_ops->proc_read_iter(iocb, iter);
+	if (pde_is_permanent(pde)) {
+		const auto read_iter = pde_proc_ops(pde)->proc_read_iter;
+
+		if (read_iter)
+			return read_iter(iocb, iter);
+		return ret;
+	}
 
 	if (!use_pde(pde))
 		return -EIO;
-	ret = pde->proc_ops->proc_read_iter(iocb, iter);
+	{
+		const auto read_iter = pde_proc_ops(pde)->proc_read_iter;
+
+		if (read_iter)
+			ret = read_iter(iocb, iter);
+	}
 	unuse_pde(pde);
 	return ret;
 }
 
 static ssize_t pde_read(struct proc_dir_entry *pde, struct file *file, char __user *buf, size_t count, loff_t *ppos)
 {
-	const auto read = pde->proc_ops->proc_read;
+	const auto read = pde_proc_ops(pde)->proc_read;
 	if (read)
 		return read(file, buf, count, ppos);
 	return -EIO;
@@ -325,7 +410,7 @@ static ssize_t proc_reg_read(struct file *file, char __user *buf, size_t count, 
 
 static ssize_t pde_write(struct proc_dir_entry *pde, struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 {
-	const auto write = pde->proc_ops->proc_write;
+	const auto write = pde_proc_ops(pde)->proc_write;
 	if (write)
 		return write(file, buf, count, ppos);
 	return -EIO;
@@ -347,7 +432,7 @@ static ssize_t proc_reg_write(struct file *file, const char __user *buf, size_t 
 
 static __poll_t pde_poll(struct proc_dir_entry *pde, struct file *file, struct poll_table_struct *pts)
 {
-	const auto poll = pde->proc_ops->proc_poll;
+	const auto poll = pde_proc_ops(pde)->proc_poll;
 	if (poll)
 		return poll(file, pts);
 	return DEFAULT_POLLMASK;
@@ -369,7 +454,7 @@ static __poll_t proc_reg_poll(struct file *file, struct poll_table_struct *pts)
 
 static long pde_ioctl(struct proc_dir_entry *pde, struct file *file, unsigned int cmd, unsigned long arg)
 {
-	const auto ioctl = pde->proc_ops->proc_ioctl;
+	const auto ioctl = pde_proc_ops(pde)->proc_ioctl;
 	if (ioctl)
 		return ioctl(file, cmd, arg);
 	return -ENOTTY;
@@ -392,7 +477,7 @@ static long proc_reg_unlocked_ioctl(struct file *file, unsigned int cmd, unsigne
 #ifdef CONFIG_COMPAT
 static long pde_compat_ioctl(struct proc_dir_entry *pde, struct file *file, unsigned int cmd, unsigned long arg)
 {
-	const auto compat_ioctl = pde->proc_ops->proc_compat_ioctl;
+	const auto compat_ioctl = pde_proc_ops(pde)->proc_compat_ioctl;
 	if (compat_ioctl)
 		return compat_ioctl(file, cmd, arg);
 	return -ENOTTY;
@@ -414,7 +499,7 @@ static long proc_reg_compat_ioctl(struct file *file, unsigned int cmd, unsigned 
 
 static int pde_mmap(struct proc_dir_entry *pde, struct file *file, struct vm_area_struct *vma)
 {
-	const auto mmap = pde->proc_ops->proc_mmap;
+	const auto mmap = pde_proc_ops(pde)->proc_mmap;
 	if (mmap)
 		return mmap(file, vma);
 	return -EIO;
@@ -439,8 +524,10 @@ pde_get_unmapped_area(struct proc_dir_entry *pde, struct file *file, unsigned lo
 			   unsigned long len, unsigned long pgoff,
 			   unsigned long flags)
 {
-	if (pde->proc_ops->proc_get_unmapped_area)
-		return pde->proc_ops->proc_get_unmapped_area(file, orig_addr, len, pgoff, flags);
+	const auto get_area = pde_proc_ops(pde)->proc_get_unmapped_area;
+
+	if (get_area)
+		return get_area(file, orig_addr, len, pgoff, flags);
 
 #ifdef CONFIG_MMU
 	return mm_get_unmapped_area(file, orig_addr, len, pgoff, flags);
@@ -471,13 +558,13 @@ static int proc_reg_open(struct inode *inode, struct file *file)
 	struct proc_dir_entry *pde = PDE(inode);
 	int rv = 0;
 	typeof_member(struct proc_ops, proc_open) open;
-	struct pde_opener *pdeo;
+	struct pde_opener *__single __safec_nullable pdeo = NULL;
 
 	if (!pde_has_proc_lseek(pde))
 		file->f_mode &= ~FMODE_LSEEK;
 
 	if (pde_is_permanent(pde)) {
-		open = pde->proc_ops->proc_open;
+		open = pde_proc_ops(pde)->proc_open;
 		if (open)
 			rv = open(inode, file);
 		return rv;
@@ -497,20 +584,20 @@ static int proc_reg_open(struct inode *inode, struct file *file)
 	if (!use_pde(pde))
 		return -ENOENT;
 
-	const auto release = pde->proc_ops->proc_release;
+	const auto release = pde_proc_ops(pde)->proc_release;
 	if (release) {
-		pdeo = kmem_cache_alloc(pde_opener_cache, GFP_KERNEL);
+		__unsafe { pdeo = kmem_cache_alloc(pde_opener_cache, GFP_KERNEL); }
 		if (!pdeo) {
 			rv = -ENOMEM;
 			goto out_unuse;
 		}
 	}
 
-	open = pde->proc_ops->proc_open;
+	open = pde_proc_ops(pde)->proc_open;
 	if (open)
 		rv = open(inode, file);
 
-	if (release) {
+	if (pdeo) {
 		if (rv == 0) {
 			/* To know what to release. */
 			pdeo->file = file;
@@ -519,8 +606,9 @@ static int proc_reg_open(struct inode *inode, struct file *file)
 			spin_lock(&pde->pde_unload_lock);
 			list_add(&pdeo->lh, &pde->pde_openers);
 			spin_unlock(&pde->pde_unload_lock);
-		} else
-			kmem_cache_free(pde_opener_cache, pdeo);
+		} else {
+			__unsafe { kmem_cache_free(pde_opener_cache, pdeo); }
+		}
 	}
 
 out_unuse:
@@ -534,7 +622,7 @@ static int proc_reg_release(struct inode *inode, struct file *file)
 	struct pde_opener *pdeo;
 
 	if (pde_is_permanent(pde)) {
-		const auto release = pde->proc_ops->proc_release;
+		const auto release = pde_proc_ops(pde)->proc_release;
 		if (release)
 			return release(inode, file);
 		return 0;
@@ -607,7 +695,7 @@ static const struct file_operations proc_iter_file_ops_compat = {
 
 static void proc_put_link(void *p)
 {
-	unuse_pde(p);
+	__unsafe { unuse_pde(p); }
 }
 
 static const char *proc_get_link(struct dentry *dentry,
@@ -615,10 +703,13 @@ static const char *proc_get_link(struct dentry *dentry,
 				 struct delayed_call *done)
 {
 	struct proc_dir_entry *pde = PDE(inode);
-	if (!use_pde(pde))
-		return ERR_PTR(-EINVAL);
-	set_delayed_call(done, proc_put_link, pde);
-	return pde->data;
+	if (!use_pde(pde)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
+	__unsafe {
+		set_delayed_call(done, proc_put_link, pde);
+		return __unsafe_forge_null_terminated(const char *, pde->data);
+	}
 }
 
 const struct inode_operations proc_link_inode_operations = {
@@ -631,10 +722,14 @@ struct inode *proc_get_inode(struct super_block *sb, struct proc_dir_entry *de)
 
 	if (!inode) {
 		pde_put(de);
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
 	}
 
-	inode->i_private = de->data;
+	__unsafe { inode->i_private = de->data; }
 	inode->i_ino = de->low_ino;
 	simple_inode_init_ts(inode);
 	PROC_I(inode)->pde = de;
@@ -653,6 +748,33 @@ struct inode *proc_get_inode(struct super_block *sb, struct proc_dir_entry *de)
 	if (de->nlink)
 		set_nlink(inode, de->nlink);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		if (S_ISREG(inode->i_mode)) {
+			inode->i_op = de->proc_iops;
+			if (pde_has_proc_read_iter(de))
+				inode->i_fop = &proc_iter_file_ops;
+			else
+				inode->i_fop = &proc_reg_file_ops;
+#ifdef CONFIG_COMPAT
+			if (pde_has_proc_compat_ioctl(de)) {
+				if (pde_has_proc_read_iter(de))
+					inode->i_fop = &proc_iter_file_ops_compat;
+				else
+					inode->i_fop = &proc_reg_file_ops_compat;
+			}
+#endif
+		} else if (S_ISDIR(inode->i_mode)) {
+			inode->i_op = de->proc_iops;
+			inode->i_fop = de->proc_dir_ops;
+		} else if (S_ISLNK(inode->i_mode)) {
+			inode->i_op = de->proc_iops;
+			inode->i_fop = 0;
+		} else {
+			BUG();
+		}
+	}
+#else
 	if (S_ISREG(inode->i_mode)) {
 		inode->i_op = de->proc_iops;
 		if (pde_has_proc_read_iter(de))
@@ -676,5 +798,6 @@ struct inode *proc_get_inode(struct super_block *sb, struct proc_dir_entry *de)
 	} else {
 		BUG();
 	}
+#endif
 	return inode;
 }

@@ -43,7 +43,7 @@
 
 #include "internal.h"
 
-static struct microcode_ops *microcode_ops;
+static struct microcode_ops *__safec_nullable microcode_ops;
 static bool dis_ucode_ldr;
 
 bool force_minrev = IS_ENABLED(CONFIG_MICROCODE_LATE_FORCE_MINREV);
@@ -141,23 +141,48 @@ bool __init microcode_loader_disabled(void)
 static void __init early_parse_cmdline(void)
 {
 	char cmd_buf[64] = {};
-	char *s, *p = cmd_buf;
 
 	if (cmdline_find_option(boot_command_line, "microcode", cmd_buf, sizeof(cmd_buf)) > 0) {
-		while ((s = strsep(&p, ","))) {
+		size_t idx = 0;
+
+		while (idx < sizeof(cmd_buf) && cmd_buf[idx]) {
+			size_t tok_len = 0;
+
+			while (idx + tok_len < sizeof(cmd_buf) &&
+			       cmd_buf[idx + tok_len] &&
+			       cmd_buf[idx + tok_len] != ',')
+				tok_len++;
+
 			if (IS_ENABLED(CONFIG_MICROCODE_DBG)) {
-				if (strstr(s, "base_rev=")) {
-					/* advance to the option arg */
-					strsep(&s, "=");
-					if (kstrtouint(s, 16, &base_rev)) { ; }
+				const char *tag = "base_rev=";
+				size_t tag_len = strlen(tag);
+				size_t k;
+
+				for (k = 0; k + tag_len <= tok_len; k++) {
+					if (!memcmp(&cmd_buf[idx + k], tag, tag_len)) {
+						char rev_buf[32] = {};
+						size_t val_off = idx + k + tag_len;
+						size_t val_len = min(tok_len - (k + tag_len),
+								     sizeof(rev_buf) - 1);
+
+						memcpy(rev_buf, &cmd_buf[val_off], val_len);
+						if (kstrtouint(rev_buf, 16, &base_rev)) { ; }
+						break;
+					}
 				}
 			}
 
-			if (!strcmp("force_minrev", s))
+			if (tok_len == strlen("force_minrev") &&
+			    !memcmp(&cmd_buf[idx], "force_minrev", tok_len))
 				force_minrev = true;
 
-			if (!strcmp(s, "dis_ucode_ldr"))
+			if (tok_len == strlen("dis_ucode_ldr") &&
+			    !memcmp(&cmd_buf[idx], "dis_ucode_ldr", tok_len))
 				dis_ucode_ldr = true;
+
+			idx += tok_len;
+			if (idx < sizeof(cmd_buf) && cmd_buf[idx] == ',')
+				idx++;
 		}
 	}
 
@@ -265,7 +290,9 @@ struct cpio_data __init find_microcode_in_initrd(const char *path)
 	if (initrd_start)
 		start = initrd_start;
 
-	return find_cpio_data(path, (void *)start, size, NULL);
+	__unsafe {
+		return find_cpio_data(path, __unsafe_forge_single(void *, start), size, NULL);
+	}
 #else /* !CONFIG_BLK_DEV_INITRD */
 	return (struct cpio_data){ NULL, 0, "" };
 #endif
@@ -293,7 +320,7 @@ static void reload_early_microcode(unsigned int cpu)
 }
 
 /* fake device for request_firmware */
-static struct faux_device *microcode_fdev;
+static struct faux_device *__safec_nullable microcode_fdev;
 
 #ifdef CONFIG_MICROCODE_LATE_LOADING
 /*
@@ -812,8 +839,10 @@ static const struct attribute_group mc_attr_group = {
 
 static void microcode_fini_cpu(int cpu)
 {
-	if (microcode_ops->microcode_fini_cpu)
-		microcode_ops->microcode_fini_cpu(cpu);
+	const struct microcode_ops *ops = microcode_ops;
+
+	if (ops && ops->microcode_fini_cpu)
+		ops->microcode_fini_cpu(cpu);
 }
 
 /**
@@ -824,13 +853,15 @@ void microcode_bsp_resume(void)
 	int cpu = smp_processor_id();
 	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
 
-	if (uci->mc)
-		microcode_ops->apply_microcode(cpu);
-	else
+	if (uci->mc) {
+		if (microcode_ops)
+			microcode_ops->apply_microcode(cpu);
+	} else {
 		reload_early_microcode(cpu);
+	}
 }
 
-static void microcode_bsp_syscore_resume(void *data)
+static void microcode_bsp_syscore_resume(void *__safec_nullable data)
 {
 	microcode_bsp_resume();
 }
@@ -846,7 +877,10 @@ static struct syscore mc_syscore = {
 static int mc_cpu_online(unsigned int cpu)
 {
 	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
-	struct device *dev = get_cpu_device(cpu);
+	struct device *__safec_nullable dev = get_cpu_device(cpu);
+
+	if (!dev || !microcode_ops)
+		return -ENODEV;
 
 	memset(uci, 0, sizeof(*uci));
 
@@ -862,10 +896,11 @@ static int mc_cpu_online(unsigned int cpu)
 
 static int mc_cpu_down_prep(unsigned int cpu)
 {
-	struct device *dev = get_cpu_device(cpu);
+	struct device *__safec_nullable dev = get_cpu_device(cpu);
 
 	microcode_fini_cpu(cpu);
-	sysfs_remove_group(&dev->kobj, &mc_attr_group);
+	if (dev)
+		sysfs_remove_group(&dev->kobj, &mc_attr_group);
 	return 0;
 }
 

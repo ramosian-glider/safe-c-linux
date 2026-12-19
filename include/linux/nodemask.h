@@ -111,11 +111,11 @@ extern unsigned int nr_online_nodes;
  */
 #define nodemask_pr_args(maskp)	__nodemask_pr_numnodes(maskp), \
 				__nodemask_pr_bits(maskp)
-static __always_inline unsigned int __nodemask_pr_numnodes(const nodemask_t *m)
+static __always_inline unsigned int __nodemask_pr_numnodes(const nodemask_t *__safec_nullable m)
 {
 	return m ? nr_node_ids : 0;
 }
-static __always_inline const unsigned long *__nodemask_pr_bits(const nodemask_t *m)
+static __always_inline const unsigned long *__safec_nullable __nodemask_pr_bits(const nodemask_t *__safec_nullable m)
 {
 	return m ? m->bits : NULL;
 }

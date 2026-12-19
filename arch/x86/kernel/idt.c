@@ -194,15 +194,16 @@ bool idt_is_f00f_address(unsigned long address)
 #endif
 
 static __init void
-idt_setup_from_table(gate_desc *idt, const struct idt_data *t, int size, bool sys)
+idt_setup_from_table(gate_desc *idt, const struct idt_data *__safec_counted_by(size) t, int size, bool sys)
 {
 	gate_desc desc;
+	int i;
 
-	for (; size > 0; t++, size--) {
-		idt_init_desc(&desc, t);
-		write_idt_entry(idt, t->vector, &desc);
+	for (i = 0; i < size; i++) {
+		idt_init_desc(&desc, &t[i]);
+		write_idt_entry(idt, t[i].vector, &desc);
 		if (sys)
-			set_bit(t->vector, system_vectors);
+			set_bit(t[i].vector, system_vectors);
 	}
 }
 
@@ -283,8 +284,10 @@ static void __init idt_map_in_cea(void)
 	 * location of the kernel, and to defend the IDT against arbitrary
 	 * memory write vulnerabilities.
 	 */
-	cea_set_pte(CPU_ENTRY_AREA_RO_IDT_VADDR, __pa_symbol(idt_table),
-		    PAGE_KERNEL_RO);
+	__unsafe {
+		cea_set_pte(__unsafe_forge_single(void *, CPU_ENTRY_AREA_RO_IDT_VADDR),
+			    __pa_symbol(idt_table), PAGE_KERNEL_RO);
+	}
 	idt_descr.address = CPU_ENTRY_AREA_RO_IDT;
 }
 
@@ -294,12 +297,15 @@ static void __init idt_map_in_cea(void)
 void __init idt_setup_apic_and_irq_gates(void)
 {
 	int i = FIRST_EXTERNAL_VECTOR;
-	void *entry;
+	void *__single entry;
 
 	idt_setup_from_table(idt_table, apic_idts, ARRAY_SIZE(apic_idts), true);
 
 	for_each_clear_bit_from(i, system_vectors, FIRST_SYSTEM_VECTOR) {
-		entry = irq_entries_start + IDT_ALIGN * (i - FIRST_EXTERNAL_VECTOR);
+		__unsafe {
+			entry = __unsafe_forge_single(void *,
+				irq_entries_start + IDT_ALIGN * (i - FIRST_EXTERNAL_VECTOR));
+		}
 		set_intr_gate(i, entry);
 	}
 
@@ -310,7 +316,10 @@ void __init idt_setup_apic_and_irq_gates(void)
 		 * system_vectors bitmap. Otherwise they show up in
 		 * /proc/interrupts.
 		 */
-		entry = spurious_entries_start + IDT_ALIGN * (i - FIRST_SYSTEM_VECTOR);
+		__unsafe {
+			entry = __unsafe_forge_single(void *,
+				spurious_entries_start + IDT_ALIGN * (i - FIRST_SYSTEM_VECTOR));
+		}
 		set_intr_gate(i, entry);
 	}
 #endif

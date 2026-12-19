@@ -12,16 +12,31 @@
  */
 
 #ifdef CONFIG_X86_32
+#ifdef __SAFE_C__
+#define mb() __unsafe { asm volatile(ALTERNATIVE("lock addl $0,-4(%%esp)", "mfence", \
+				      X86_FEATURE_XMM2) ::: "memory", "cc"); }
+#define rmb() __unsafe { asm volatile(ALTERNATIVE("lock addl $0,-4(%%esp)", "lfence", \
+				       X86_FEATURE_XMM2) ::: "memory", "cc"); }
+#define wmb() __unsafe { asm volatile(ALTERNATIVE("lock addl $0,-4(%%esp)", "sfence", \
+				       X86_FEATURE_XMM) ::: "memory", "cc"); }
+#else
 #define mb() asm volatile(ALTERNATIVE("lock addl $0,-4(%%esp)", "mfence", \
 				      X86_FEATURE_XMM2) ::: "memory", "cc")
 #define rmb() asm volatile(ALTERNATIVE("lock addl $0,-4(%%esp)", "lfence", \
 				       X86_FEATURE_XMM2) ::: "memory", "cc")
 #define wmb() asm volatile(ALTERNATIVE("lock addl $0,-4(%%esp)", "sfence", \
 				       X86_FEATURE_XMM) ::: "memory", "cc")
+#endif
+#else
+#ifdef __SAFE_C__
+#define __mb()	do { __unsafe { asm volatile("mfence":::"memory"); } } while (0)
+#define __rmb()	do { __unsafe { asm volatile("lfence":::"memory"); } } while (0)
+#define __wmb()	do { __unsafe { asm volatile("sfence" ::: "memory"); } } while (0)
 #else
 #define __mb()	asm volatile("mfence":::"memory")
 #define __rmb()	asm volatile("lfence":::"memory")
 #define __wmb()	asm volatile("sfence" ::: "memory")
+#endif
 #endif
 
 /**
@@ -33,6 +48,20 @@
  * Returns:
  *     0 - (@idx < @sz)
  */
+#ifdef __SAFE_C__
+#define array_index_mask_nospec(idx,sz) ({	\
+	typeof((idx)+(sz)) __idx = (idx);	\
+	typeof(__idx) __sz = (sz);		\
+	unsigned long __mask;			\
+	__unsafe {				\
+		asm volatile ("cmp %1,%2; sbb %0,%0"	\
+				:"=r" (__mask)		\
+				:ASM_INPUT_G (__sz),	\
+				 "r" (__idx)		\
+				:"cc");			\
+	}					\
+	__mask; })
+#else
 #define array_index_mask_nospec(idx,sz) ({	\
 	typeof((idx)+(sz)) __idx = (idx);	\
 	typeof(__idx) __sz = (sz);		\
@@ -43,6 +72,7 @@
 			 "r" (__idx)		\
 			:"cc");			\
 	__mask; })
+#endif
 
 /* Prevent speculative execution past this barrier. */
 #define barrier_nospec() alternative("", "lfence", X86_FEATURE_LFENCE_RDTSC)

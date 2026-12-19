@@ -18,19 +18,42 @@
  * try_get_task_stack() instead.  task_stack_page will return a pointer
  * that could get freed out from under you.
  */
+#ifdef __SAFE_C__
+static __always_inline void *__sized_by(THREAD_SIZE) task_stack_page(const struct task_struct *task)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *, task->stack, THREAD_SIZE);
+	}
+}
+#else
 static __always_inline void *task_stack_page(const struct task_struct *task)
 {
 	return task->stack;
 }
+#endif
 
 #define setup_thread_stack(new,old)	do { } while(0)
 
 static __always_inline unsigned long *end_of_stack(const struct task_struct *task)
 {
+#ifdef __SAFE_C__
+	unsigned long *__ret;
+	__unsafe {
+#ifdef CONFIG_STACK_GROWSUP
+		__ret = __unsafe_forge_single(unsigned long *,
+			(unsigned long)task->stack + THREAD_SIZE - sizeof(unsigned long));
+#else
+		__ret = __unsafe_forge_single(unsigned long *,
+			(unsigned long)task->stack);
+#endif
+	}
+	return __ret;
+#else
 #ifdef CONFIG_STACK_GROWSUP
 	return (unsigned long *)((unsigned long)task->stack + THREAD_SIZE) - 1;
 #else
 	return task->stack;
+#endif
 #endif
 }
 
@@ -65,15 +88,24 @@ static inline unsigned long *end_of_stack(const struct task_struct *p)
 #endif
 
 #ifdef CONFIG_THREAD_INFO_IN_TASK
+#ifdef __SAFE_C__
+static inline void *__safec_nullable __sized_by_or_null(THREAD_SIZE) try_get_task_stack(struct task_struct *tsk)
+{
+	if (refcount_inc_not_zero(&tsk->stack_refcount))
+		return task_stack_page(tsk);
+	return NULL;
+}
+#else
 static inline void *try_get_task_stack(struct task_struct *tsk)
 {
 	return refcount_inc_not_zero(&tsk->stack_refcount) ?
 		task_stack_page(tsk) : NULL;
 }
+#endif
 
 extern void put_task_stack(struct task_struct *tsk);
 #else
-static inline void *try_get_task_stack(struct task_struct *tsk)
+static inline void *__safec_nullable __safec_sized_by_or_null(THREAD_SIZE) try_get_task_stack(struct task_struct *tsk)
 {
 	return task_stack_page(tsk);
 }
@@ -88,10 +120,18 @@ void exit_task_stack_account(struct task_struct *tsk);
 
 static inline int object_is_on_stack(const void *obj)
 {
+#ifdef __SAFE_C__
+	unsigned long stack = (unsigned long)task_stack_page(current);
+	unsigned long addr;
+
+	__unsafe { addr = (unsigned long)kasan_reset_tag(obj); }
+	return (addr >= stack) && (addr < stack + THREAD_SIZE);
+#else
 	void *stack = task_stack_page(current);
 
 	obj = kasan_reset_tag(obj);
 	return (obj >= stack) && (obj < (stack + THREAD_SIZE));
+#endif
 }
 
 extern void thread_stack_cache_init(void);

@@ -33,7 +33,15 @@ static void copy_boot_params(void)
 		u16 cl_magic;
 		u16 cl_offset;
 	};
+#ifdef __SAFE_C__
+	const struct old_cmdline *oldcmd;
+	__unsafe {
+		oldcmd = __unsafe_forge_single(const struct old_cmdline *,
+					       (unsigned long)OLD_CL_ADDRESS);
+	}
+#else
 	const struct old_cmdline * const oldcmd = absolute_pointer(OLD_CL_ADDRESS);
+#endif
 
 	BUILD_BUG_ON(sizeof(boot_params) != 4096);
 	memcpy(&boot_params.hdr, &hdr, sizeof(hdr));
@@ -120,8 +128,12 @@ static void init_heap(void)
 	char *stack_end;
 
 	if (boot_params.hdr.loadflags & CAN_USE_HEAP) {
-		stack_end = (char *) (current_stack_pointer - STACK_SIZE);
-		heap_end = (char *) ((size_t)boot_params.hdr.heap_end_ptr + 0x200);
+		__unsafe {
+			stack_end = __unsafe_forge_single(char *,
+				current_stack_pointer - STACK_SIZE);
+			heap_end = __unsafe_forge_single(char *,
+				(size_t)boot_params.hdr.heap_end_ptr + 0x200);
+		}
 		if (heap_end > stack_end)
 			heap_end = stack_end;
 	} else {

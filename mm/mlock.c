@@ -58,7 +58,8 @@ EXPORT_SYMBOL(can_do_mlock);
  * indicate the unevictable state.
  */
 
-static struct lruvec *__mlock_folio(struct folio *folio, struct lruvec *lruvec)
+static struct lruvec *__safec_nullable __mlock_folio(struct folio *folio,
+		struct lruvec *__safec_nullable lruvec)
 {
 	/* There is nothing more we can do while it's off LRU */
 	if (!folio_test_clear_lru(folio))
@@ -84,15 +85,16 @@ static struct lruvec *__mlock_folio(struct folio *folio, struct lruvec *lruvec)
 	}
 
 	if (folio_test_unevictable(folio)) {
-		if (folio_test_mlocked(folio))
-			folio->mlock_count++;
+		if (folio_test_mlocked(folio)) {
+			__unsafe { folio->mlock_count++; }
+		}
 		goto out;
 	}
 
 	lruvec_del_folio(lruvec, folio);
 	folio_clear_active(folio);
 	folio_set_unevictable(folio);
-	folio->mlock_count = !!folio_test_mlocked(folio);
+	__unsafe { folio->mlock_count = !!folio_test_mlocked(folio); }
 	lruvec_add_folio(lruvec, folio);
 	__count_vm_events(UNEVICTABLE_PGCULLED, folio_nr_pages(folio));
 out:
@@ -100,7 +102,8 @@ out:
 	return lruvec;
 }
 
-static struct lruvec *__mlock_new_folio(struct folio *folio, struct lruvec *lruvec)
+static struct lruvec *__mlock_new_folio(struct folio *folio,
+		struct lruvec *__safec_nullable lruvec)
 {
 	VM_BUG_ON_FOLIO(folio_test_lru(folio), folio);
 
@@ -111,7 +114,7 @@ static struct lruvec *__mlock_new_folio(struct folio *folio, struct lruvec *lruv
 		goto out;
 
 	folio_set_unevictable(folio);
-	folio->mlock_count = !!folio_test_mlocked(folio);
+	__unsafe { folio->mlock_count = !!folio_test_mlocked(folio); }
 	__count_vm_events(UNEVICTABLE_PGCULLED, folio_nr_pages(folio));
 out:
 	lruvec_add_folio(lruvec, folio);
@@ -119,7 +122,8 @@ out:
 	return lruvec;
 }
 
-static struct lruvec *__munlock_folio(struct folio *folio, struct lruvec *lruvec)
+static struct lruvec *__safec_nullable __munlock_folio(struct folio *folio,
+		struct lruvec *__safec_nullable lruvec)
 {
 	int nr_pages = folio_nr_pages(folio);
 	bool isolated = false;
@@ -132,10 +136,12 @@ static struct lruvec *__munlock_folio(struct folio *folio, struct lruvec *lruvec
 
 	if (folio_test_unevictable(folio)) {
 		/* Then mlock_count is maintained, but might undercount */
-		if (folio->mlock_count)
-			folio->mlock_count--;
-		if (folio->mlock_count)
-			goto out;
+		__unsafe {
+			if (folio->mlock_count)
+				folio->mlock_count--;
+			if (folio->mlock_count)
+				goto out;
+		}
 	}
 	/* else assume that was the last mlock: reclaim will fix it if not */
 
@@ -149,7 +155,8 @@ munlock:
 	}
 
 	/* folio_evictable() has to be checked *after* clearing Mlocked */
-	if (isolated && folio_test_unevictable(folio) && folio_evictable(folio)) {
+	if (isolated && lruvec && folio_test_unevictable(folio) &&
+	    folio_evictable(folio)) {
 		lruvec_del_folio(lruvec, folio);
 		folio_clear_unevictable(folio);
 		lruvec_add_folio(lruvec, folio);
@@ -168,12 +175,18 @@ out:
 #define NEW_FOLIO 0x2
 static inline struct folio *mlock_lru(struct folio *folio)
 {
-	return (struct folio *)((unsigned long)folio + LRU_FOLIO);
+	__unsafe {
+		return __unsafe_forge_single(struct folio *,
+					     (unsigned long)folio + LRU_FOLIO);
+	}
 }
 
 static inline struct folio *mlock_new(struct folio *folio)
 {
-	return (struct folio *)((unsigned long)folio + NEW_FOLIO);
+	__unsafe {
+		return __unsafe_forge_single(struct folio *,
+					     (unsigned long)folio + NEW_FOLIO);
+	}
 }
 
 /*
@@ -185,15 +198,23 @@ static inline struct folio *mlock_new(struct folio *folio)
  */
 static void mlock_folio_batch(struct folio_batch *fbatch)
 {
+#ifdef __SAFE_C__
+	struct lruvec *__single __safec_nullable lruvec = 0;
+	struct folio *__single folio;
+#else
 	struct lruvec *lruvec = NULL;
-	unsigned long mlock;
 	struct folio *folio;
+#endif
+	unsigned long mlock;
 	int i;
 
 	for (i = 0; i < folio_batch_count(fbatch); i++) {
 		folio = fbatch->folios[i];
 		mlock = (unsigned long)folio & (LRU_FOLIO | NEW_FOLIO);
-		folio = (struct folio *)((unsigned long)folio - mlock);
+		__unsafe {
+			folio = __unsafe_forge_single(struct folio *,
+						      (unsigned long)folio - mlock);
+		}
 		fbatch->folios[i] = folio;
 
 		if (mlock & LRU_FOLIO)
@@ -341,7 +362,12 @@ static int mlock_pte_range(pmd_t *pmd, unsigned long addr,
 {
 	struct vm_area_struct *vma = walk->vma;
 	const bool lock = walk->private;
+#ifdef __SAFE_C__
+	spinlock_t *__single __safec_nullable ptl;
+	spinlock_t *__single pte_ptl;
+#else
 	spinlock_t *ptl;
+#endif
 	pte_t *start_pte, *pte;
 	pte_t ptent;
 	struct folio *folio;
@@ -364,7 +390,12 @@ static int mlock_pte_range(pmd_t *pmd, unsigned long addr,
 		goto out;
 	}
 
+#ifdef __SAFE_C__
+	start_pte = pte_offset_map_lock(vma->vm_mm, pmd, addr, &pte_ptl);
+	ptl = pte_ptl;
+#else
 	start_pte = pte_offset_map_lock(vma->vm_mm, pmd, addr, &ptl);
+#endif
 	if (!start_pte) {
 		walk->action = ACTION_AGAIN;
 		return 0;
@@ -393,7 +424,8 @@ next_entry:
 	}
 	pte_unmap(start_pte);
 out:
-	spin_unlock(ptl);
+	if (ptl)
+		spin_unlock(ptl);
 	cond_resched();
 	return 0;
 }
@@ -435,7 +467,14 @@ static void mlock_vma_pages_range(struct vm_area_struct *vma,
 	vma_overwrite_flags(vma, walk_flags);
 
 	lru_add_drain();
+#ifdef __SAFE_C__
+	__unsafe {
+		walk_page_range_vma(vma, start, end, &mlock_walk_ops,
+				    __unsafe_forge_single(void *, (unsigned long)lock));
+	}
+#else
 	walk_page_range_vma(vma, start, end, &mlock_walk_ops, (void *)lock);
+#endif
 	lru_add_drain();
 
 	if (lock)
@@ -452,7 +491,7 @@ static void mlock_vma_pages_range(struct vm_area_struct *vma,
  * For vmas that pass the filters, merge/split as appropriate.
  */
 static int mlock_fixup(struct vma_iterator *vmi, struct vm_area_struct *vma,
-	       struct vm_area_struct **prev, unsigned long start,
+	       struct vm_area_struct *__safec_nullable *prev, unsigned long start,
 	       unsigned long end, vma_flags_t *new_vma_flags)
 {
 	const vma_flags_t old_vma_flags = vma->flags;
@@ -507,8 +546,13 @@ static int apply_vma_lock_flags(unsigned long start, size_t len,
 				const vma_flags_t *flags)
 {
 	unsigned long nstart, end, tmp;
+#ifdef __SAFE_C__
+	struct vm_area_struct *vma;
+	struct vm_area_struct *__single __safec_nullable prev;
+#else
 	struct vm_area_struct *vma, *prev;
-	VMA_ITERATOR(vmi, current->mm, start);
+#endif
+	VMA_ITERATOR(vmi, __safec_current_mm(), start);
 
 	VM_BUG_ON(offset_in_page(start));
 	VM_BUG_ON(len != PAGE_ALIGN(len));
@@ -606,6 +650,7 @@ static int __mlock_posix_error_return(long retval)
 static __must_check int do_mlock(unsigned long start, size_t len,
 				 vma_flags_t *flags)
 {
+	struct mm_struct *mm;
 	unsigned long locked;
 	unsigned long lock_limit;
 	int error = -ENOMEM;
@@ -622,10 +667,11 @@ static __must_check int do_mlock(unsigned long start, size_t len,
 	lock_limit >>= PAGE_SHIFT;
 	locked = len >> PAGE_SHIFT;
 
-	if (mmap_write_lock_killable(current->mm))
+	mm = __safec_current_mm();
+	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 
-	locked += current->mm->locked_vm;
+	locked += mm->locked_vm;
 	if ((locked > lock_limit) && (!capable(CAP_IPC_LOCK))) {
 		/*
 		 * It is possible that the regions requested intersect with
@@ -633,15 +679,14 @@ static __must_check int do_mlock(unsigned long start, size_t len,
 		 * should not be counted to new mlock increment count. So check
 		 * and adjust locked count if necessary.
 		 */
-		locked -= count_mm_mlocked_page_nr(current->mm,
-				start, len);
+		locked -= count_mm_mlocked_page_nr(mm, start, len);
 	}
 
 	/* check against resource limits */
 	if ((locked <= lock_limit) || capable(CAP_IPC_LOCK))
 		error = apply_vma_lock_flags(start, len, flags);
 
-	mmap_write_unlock(current->mm);
+	mmap_write_unlock(mm);
 	if (error)
 		return error;
 
@@ -673,6 +718,7 @@ SYSCALL_DEFINE3(mlock2, unsigned long, start, size_t, len, int, flags)
 
 SYSCALL_DEFINE2(munlock, unsigned long, start, size_t, len)
 {
+	struct mm_struct *mm = __safec_current_mm();
 	vma_flags_t flags = EMPTY_VMA_FLAGS;
 	int ret;
 
@@ -681,10 +727,10 @@ SYSCALL_DEFINE2(munlock, unsigned long, start, size_t, len)
 	len = PAGE_ALIGN(len + (offset_in_page(start)));
 	start &= PAGE_MASK;
 
-	if (mmap_write_lock_killable(current->mm))
+	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 	ret = apply_vma_lock_flags(start, len, &flags);
-	mmap_write_unlock(current->mm);
+	mmap_write_unlock(mm);
 
 	return ret;
 }
@@ -702,9 +748,14 @@ SYSCALL_DEFINE2(munlock, unsigned long, start, size_t, len)
  */
 static int apply_mlockall_flags(int flags)
 {
-	VMA_ITERATOR(vmi, current->mm, 0);
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
+	VMA_ITERATOR(vmi, mm, 0);
+#ifdef __SAFE_C__
+	struct vm_area_struct *vma;
+	struct vm_area_struct *__single __safec_nullable prev = 0;
+#else
 	struct vm_area_struct *vma, *prev = NULL;
+#endif
 	vma_flags_t to_add = EMPTY_VMA_FLAGS;
 
 	vma_flags_clear_mask(&mm->def_vma_flags, VMA_LOCKED_MASK);
@@ -744,6 +795,7 @@ out:
 
 SYSCALL_DEFINE1(mlockall, int, flags)
 {
+	struct mm_struct *mm;
 	unsigned long lock_limit;
 	int ret;
 
@@ -757,14 +809,15 @@ SYSCALL_DEFINE1(mlockall, int, flags)
 	lock_limit = rlimit(RLIMIT_MEMLOCK);
 	lock_limit >>= PAGE_SHIFT;
 
-	if (mmap_write_lock_killable(current->mm))
+	mm = __safec_current_mm();
+	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 
 	ret = -ENOMEM;
-	if (!(flags & MCL_CURRENT) || (current->mm->total_vm <= lock_limit) ||
+	if (!(flags & MCL_CURRENT) || (mm->total_vm <= lock_limit) ||
 	    capable(CAP_IPC_LOCK))
 		ret = apply_mlockall_flags(flags);
-	mmap_write_unlock(current->mm);
+	mmap_write_unlock(mm);
 	if (!ret && (flags & MCL_CURRENT))
 		mm_populate(0, TASK_SIZE);
 
@@ -773,12 +826,13 @@ SYSCALL_DEFINE1(mlockall, int, flags)
 
 SYSCALL_DEFINE0(munlockall)
 {
+	struct mm_struct *mm = __safec_current_mm();
 	int ret;
 
-	if (mmap_write_lock_killable(current->mm))
+	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 	ret = apply_mlockall_flags(0);
-	mmap_write_unlock(current->mm);
+	mmap_write_unlock(mm);
 	return ret;
 }
 

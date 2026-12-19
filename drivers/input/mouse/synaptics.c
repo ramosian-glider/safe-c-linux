@@ -478,41 +478,47 @@ struct min_max_quirk {
 	u32 x_min, x_max, y_min, y_max;
 };
 
+#ifdef __SAFE_C__
+#define SYN_PNP_IDS(...) (const char *__null_terminated const []){ __VA_ARGS__ }
+#else
+#define SYN_PNP_IDS(...) (const char * const []){ __VA_ARGS__ }
+#endif
+
 static const struct min_max_quirk min_max_pnpid_table[] = {
 	{
-		(const char * const []){"LEN0033", NULL},
+		SYN_PNP_IDS("LEN0033", NULL),
 		{ANY_BOARD_ID, ANY_BOARD_ID},
 		1024, 5052, 2258, 4832
 	},
 	{
-		(const char * const []){"LEN0042", NULL},
+		SYN_PNP_IDS("LEN0042", NULL),
 		{ANY_BOARD_ID, ANY_BOARD_ID},
 		1232, 5710, 1156, 4696
 	},
 	{
-		(const char * const []){"LEN0034", "LEN0036", "LEN0037",
-					"LEN0039", "LEN2002", "LEN2004",
-					NULL},
+		SYN_PNP_IDS("LEN0034", "LEN0036", "LEN0037",
+			    "LEN0039", "LEN2002", "LEN2004",
+			    NULL),
 		{ANY_BOARD_ID, 2961},
 		1024, 5112, 2024, 4832
 	},
 	{
-		(const char * const []){"LEN2000", NULL},
+		SYN_PNP_IDS("LEN2000", NULL),
 		{ANY_BOARD_ID, ANY_BOARD_ID},
 		1024, 5113, 2021, 4832
 	},
 	{
-		(const char * const []){"LEN2001", NULL},
+		SYN_PNP_IDS("LEN2001", NULL),
 		{ANY_BOARD_ID, ANY_BOARD_ID},
 		1024, 5022, 2508, 4832
 	},
 	{
-		(const char * const []){"LEN2006", NULL},
+		SYN_PNP_IDS("LEN2006", NULL),
 		{2691, 2691},
 		1024, 5045, 2457, 4832
 	},
 	{
-		(const char * const []){"LEN2006", NULL},
+		SYN_PNP_IDS("LEN2006", NULL),
 		{ANY_BOARD_ID, ANY_BOARD_ID},
 		1264, 5675, 1171, 4688
 	},
@@ -572,9 +578,26 @@ static bool synaptics_has_agm(struct synaptics_data *priv)
 		SYN_CAP_IMAGE_SENSOR(priv->info.ext_cap_0c));
 }
 
+#ifdef __SAFE_C__
+static inline struct synaptics_data *__single
+synaptics_priv(struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->private; }
+}
+#else
+static inline struct synaptics_data *synaptics_priv(struct psmouse *psmouse)
+{
+	return psmouse->private;
+}
+#endif
+
 static int synaptics_set_advanced_gesture_mode(struct psmouse *psmouse)
 {
+#ifdef __SAFE_C__
+	u8 param = 0xc8;
+#else
 	static u8 param = 0xc8;
+#endif
 	int error;
 
 	error = ps2_sliced_command(&psmouse->ps2dev, SYN_QUE_MODEL);
@@ -590,7 +613,7 @@ static int synaptics_set_advanced_gesture_mode(struct psmouse *psmouse)
 
 static int synaptics_set_mode(struct psmouse *psmouse)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 	int error;
 
 	priv->mode = 0;
@@ -622,7 +645,7 @@ static int synaptics_set_mode(struct psmouse *psmouse)
 
 static void synaptics_set_rate(struct psmouse *psmouse, unsigned int rate)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 
 	if (rate >= 80) {
 		priv->mode |= SYN_BIT_HIGH_RATE;
@@ -640,9 +663,15 @@ static void synaptics_set_rate(struct psmouse *psmouse, unsigned int rate)
  ****************************************************************************/
 static int synaptics_pt_write(struct serio *serio, u8 c)
 {
-	struct psmouse *parent = psmouse_from_serio(serio->parent);
+	struct serio *parent_serio = serio->parent;
+	struct psmouse *parent;
 	u8 rate_param = SYN_PS_CLIENT_CMD; /* indicates that we want pass-through port */
 	int error;
+
+	if (!parent_serio)
+		return -ENODEV;
+
+	parent = psmouse_from_serio(parent_serio);
 
 	error = ps2_sliced_command(&parent->ps2dev, c);
 	if (error)
@@ -657,8 +686,15 @@ static int synaptics_pt_write(struct serio *serio, u8 c)
 
 static int synaptics_pt_start(struct serio *serio)
 {
-	struct psmouse *parent = psmouse_from_serio(serio->parent);
-	struct synaptics_data *priv = parent->private;
+	struct serio *parent_serio = serio->parent;
+	struct psmouse *parent;
+	struct synaptics_data *priv;
+
+	if (!parent_serio)
+		return -ENODEV;
+
+	parent = psmouse_from_serio(parent_serio);
+	priv = synaptics_priv(parent);
 
 	guard(serio_pause_rx)(parent->ps2dev.serio);
 	priv->pt_port = serio;
@@ -668,17 +704,31 @@ static int synaptics_pt_start(struct serio *serio)
 
 static void synaptics_pt_stop(struct serio *serio)
 {
-	struct psmouse *parent = psmouse_from_serio(serio->parent);
-	struct synaptics_data *priv = parent->private;
+	struct serio *parent_serio = serio->parent;
+	struct psmouse *parent;
+	struct synaptics_data *priv;
+
+	if (!parent_serio)
+		return;
+
+	parent = psmouse_from_serio(parent_serio);
+	priv = synaptics_priv(parent);
 
 	guard(serio_pause_rx)(parent->ps2dev.serio);
-	priv->pt_port = NULL;
+	__unsafe { priv->pt_port = NULL; }
 }
 
 static int synaptics_pt_open(struct serio *serio)
 {
-	struct psmouse *parent = psmouse_from_serio(serio->parent);
-	struct synaptics_data *priv = parent->private;
+	struct serio *parent_serio = serio->parent;
+	struct psmouse *parent;
+	struct synaptics_data *priv;
+
+	if (!parent_serio)
+		return -ENODEV;
+
+	parent = psmouse_from_serio(parent_serio);
+	priv = synaptics_priv(parent);
 
 	guard(serio_pause_rx)(parent->ps2dev.serio);
 	priv->pt_port_open = true;
@@ -688,19 +738,27 @@ static int synaptics_pt_open(struct serio *serio)
 
 static void synaptics_pt_close(struct serio *serio)
 {
-	struct psmouse *parent = psmouse_from_serio(serio->parent);
-	struct synaptics_data *priv = parent->private;
+	struct serio *parent_serio = serio->parent;
+	struct psmouse *parent;
+	struct synaptics_data *priv;
+
+	if (!parent_serio)
+		return;
+
+	parent = psmouse_from_serio(parent_serio);
+	priv = synaptics_priv(parent);
 
 	guard(serio_pause_rx)(parent->ps2dev.serio);
 	priv->pt_port_open = false;
 }
 
-static int synaptics_is_pt_packet(u8 *buf)
+static int synaptics_is_pt_packet(u8 *__bidi_indexable buf)
 {
 	return (buf[0] & 0xFC) == 0x84 && (buf[3] & 0xCC) == 0xC4;
 }
 
-static void synaptics_pass_pt_packet(struct synaptics_data *priv, u8 *packet)
+static void synaptics_pass_pt_packet(struct synaptics_data *priv,
+				     u8 *__bidi_indexable packet)
 {
 	struct serio *ptport;
 
@@ -724,7 +782,7 @@ static void synaptics_pass_pt_packet(struct synaptics_data *priv, u8 *packet)
 
 static void synaptics_pt_activate(struct psmouse *psmouse)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 	struct psmouse *child = psmouse_from_serio(priv->pt_port);
 
 	/* adjust the touchpad to child's choice of protocol */
@@ -763,18 +821,33 @@ static void synaptics_pt_create(struct psmouse *psmouse)
 
 	psmouse->pt_activate = synaptics_pt_activate;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		psmouse_info(psmouse, "serio: %s port at %s\n",
+			     __unsafe_null_terminated_from_indexable(serio->name),
+			     __unsafe_null_terminated_from_indexable(psmouse->phys));
+		serio_register_port(serio);
+	}
+#else
 	psmouse_info(psmouse, "serio: %s port at %s\n",
 		     serio->name, psmouse->phys);
 	serio_register_port(serio);
+#endif
 }
 
 /*****************************************************************************
  *	Functions to interpret the absolute mode packets
  ****************************************************************************/
 
+#ifdef __SAFE_C__
+static void synaptics_parse_agm(const u8 *__bidi_indexable buf,
+				struct synaptics_data *priv,
+				struct synaptics_hw_state *hw)
+#else
 static void synaptics_parse_agm(const u8 buf[],
 				struct synaptics_data *priv,
 				struct synaptics_hw_state *hw)
+#endif
 {
 	struct synaptics_hw_state *agm = &priv->agm;
 	int agm_packet_type;
@@ -799,9 +872,15 @@ static void synaptics_parse_agm(const u8 buf[],
 	}
 }
 
+#ifdef __SAFE_C__
+static void synaptics_parse_ext_buttons(const u8 *__bidi_indexable buf,
+					struct synaptics_data *priv,
+					struct synaptics_hw_state *hw)
+#else
 static void synaptics_parse_ext_buttons(const u8 buf[],
 					struct synaptics_data *priv,
 					struct synaptics_hw_state *hw)
+#endif
 {
 	unsigned int ext_bits =
 		(SYN_CAP_MULTI_BUTTON_NO(priv->info.ext_cap) + 1) >> 1;
@@ -811,9 +890,15 @@ static void synaptics_parse_ext_buttons(const u8 buf[],
 	hw->ext_buttons |= (buf[5] & ext_mask) << ext_bits;
 }
 
+#ifdef __SAFE_C__
+static int synaptics_parse_hw_state(const u8 *__bidi_indexable buf,
+				    struct synaptics_data *priv,
+				    struct synaptics_hw_state *hw)
+#else
 static int synaptics_parse_hw_state(const u8 buf[],
 				    struct synaptics_data *priv,
 				    struct synaptics_hw_state *hw)
+#endif
 {
 	memset(hw, 0, sizeof(struct synaptics_hw_state));
 
@@ -961,7 +1046,7 @@ static void synaptics_report_ext_buttons(struct psmouse *psmouse,
 					 const struct synaptics_hw_state *hw)
 {
 	struct input_dev *dev = psmouse->dev;
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 	int ext_bits = (SYN_CAP_MULTI_BUTTON_NO(priv->info.ext_cap) + 1) >> 1;
 	int i;
 
@@ -1007,7 +1092,7 @@ static void synaptics_report_buttons(struct psmouse *psmouse,
 				     const struct synaptics_hw_state *hw)
 {
 	struct input_dev *dev = psmouse->dev;
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 
 	input_report_key(dev, BTN_LEFT, hw->left);
 	input_report_key(dev, BTN_RIGHT, hw->right);
@@ -1028,7 +1113,7 @@ static void synaptics_report_mt_data(struct psmouse *psmouse,
 				     int num_fingers)
 {
 	struct input_dev *dev = psmouse->dev;
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 	const struct synaptics_hw_state *hw[2] = { sgm, &priv->agm };
 	struct input_mt_pos pos[2];
 	int slot[2], nsemi, i;
@@ -1066,7 +1151,7 @@ static void synaptics_report_mt_data(struct psmouse *psmouse,
 static void synaptics_image_sensor_process(struct psmouse *psmouse,
 					   struct synaptics_hw_state *sgm)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 	int num_fingers;
 
 	/*
@@ -1102,7 +1187,7 @@ static bool synaptics_has_multifinger(struct synaptics_data *priv)
 static void synaptics_process_packet(struct psmouse *psmouse)
 {
 	struct input_dev *dev = psmouse->dev;
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 	struct synaptics_device_info *info = &priv->info;
 	struct synaptics_hw_state hw;
 	int num_fingers;
@@ -1247,7 +1332,7 @@ synaptics_detect_pkt_type(struct psmouse *psmouse)
 
 static psmouse_ret_t synaptics_process_byte(struct psmouse *psmouse)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 
 	if (psmouse->pktcnt >= 6) { /* Full packet received */
 		if (unlikely(priv->pkt_type == SYN_NEWABS))
@@ -1400,7 +1485,7 @@ static int set_input_params(struct psmouse *psmouse,
 static ssize_t synaptics_show_disable_gesture(struct psmouse *psmouse,
 					      void *data, char *buf)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 
 	return sprintf(buf, "%c\n", priv->disable_gesture ? '1' : '0');
 }
@@ -1409,7 +1494,7 @@ static ssize_t synaptics_set_disable_gesture(struct psmouse *psmouse,
 					     void *data, const char *buf,
 					     size_t len)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 	unsigned int value;
 	int err;
 
@@ -1441,7 +1526,7 @@ PSMOUSE_DEFINE_ATTR(disable_gesture, S_IWUSR | S_IRUGO, NULL,
 
 static void synaptics_disconnect(struct psmouse *psmouse)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 
 	/*
 	 * We might have left a breadcrumb when trying to
@@ -1456,12 +1541,12 @@ static void synaptics_disconnect(struct psmouse *psmouse)
 
 	synaptics_reset(psmouse);
 	kfree(priv);
-	psmouse->private = NULL;
+	__unsafe { psmouse->private = NULL; }
 }
 
 static int synaptics_reconnect(struct psmouse *psmouse)
 {
-	struct synaptics_data *priv = psmouse->private;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
 	struct synaptics_device_info info;
 	u8 param[2];
 	int retry = 0;
@@ -1600,9 +1685,10 @@ static int synaptics_init_ps2(struct psmouse *psmouse,
 
 	synaptics_apply_quirks(psmouse, info);
 
-	psmouse->private = priv = kzalloc_obj(*priv);
+	priv = kzalloc_obj(*priv);
 	if (!priv)
 		return -ENOMEM;
+	__unsafe { psmouse->private = priv; }
 
 	priv->info = *info;
 	priv->absolute_mode = absolute_mode;
@@ -1661,7 +1747,7 @@ static int synaptics_init_ps2(struct psmouse *psmouse,
 	psmouse->set_rate = synaptics_set_rate;
 	psmouse->disconnect = synaptics_disconnect;
 	psmouse->reconnect = synaptics_reconnect;
-	psmouse->fast_reconnect = NULL;
+	__unsafe { psmouse->fast_reconnect = NULL; }
 	psmouse->cleanup = synaptics_reset;
 	/* Synaptics can usually stay in sync without extra help */
 	psmouse->resync_time = 0;

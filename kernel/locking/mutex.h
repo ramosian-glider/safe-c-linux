@@ -15,7 +15,7 @@
 struct mutex_waiter {
 	struct list_head	list;
 	struct task_struct	*task;
-	struct ww_acquire_ctx	*ww_ctx;
+	struct ww_acquire_ctx	*__safec_nullable ww_ctx;
 #ifdef CONFIG_DEBUG_MUTEXES
 	void			*magic;
 #endif
@@ -41,14 +41,17 @@ struct mutex_waiter {
  *
  * DO NOT USE (outside of mutex & scheduler code).
  */
-static inline struct task_struct *__mutex_owner(struct mutex *lock)
+static inline struct task_struct *__safec_nullable __mutex_owner(struct mutex *lock)
 {
 	if (!lock)
-		return NULL;
-	return (struct task_struct *)(atomic_long_read(&lock->owner) & ~MUTEX_FLAGS);
+		return 0;
+	__unsafe {
+		return __unsafe_forge_single(struct task_struct *__safec_nullable,
+			atomic_long_read(&lock->owner) & ~MUTEX_FLAGS);
+	}
 }
 
-static inline struct mutex *get_task_blocked_on(struct task_struct *p)
+static inline struct mutex *__safec_nullable get_task_blocked_on(struct task_struct *p)
 {
 	guard(raw_spinlock_irqsave)(&p->blocked_lock);
 	return __get_task_blocked_on(p);

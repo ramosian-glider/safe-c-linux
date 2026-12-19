@@ -53,12 +53,12 @@ static inline void guid_copy(guid_t *dst, const guid_t *src)
 	memcpy(dst, src, sizeof(guid_t));
 }
 
-static inline void import_guid(guid_t *dst, const __u8 *src)
+static inline void import_guid(guid_t *dst, const __u8 *__safec_counted_by(UUID_SIZE) src)
 {
 	memcpy(dst, src, sizeof(guid_t));
 }
 
-static inline void export_guid(__u8 *dst, const guid_t *src)
+static inline void export_guid(__u8 *__safec_counted_by(UUID_SIZE) dst, const guid_t *src)
 {
 	memcpy(dst, src, sizeof(guid_t));
 }
@@ -78,12 +78,12 @@ static inline void uuid_copy(uuid_t *dst, const uuid_t *src)
 	memcpy(dst, src, sizeof(uuid_t));
 }
 
-static inline void import_uuid(uuid_t *dst, const __u8 *src)
+static inline void import_uuid(uuid_t *dst, const __u8 *__safec_counted_by(UUID_SIZE) src)
 {
 	memcpy(dst, src, sizeof(uuid_t));
 }
 
-static inline void export_uuid(__u8 *dst, const uuid_t *src)
+static inline void export_uuid(__u8 *__safec_counted_by(UUID_SIZE) dst, const uuid_t *src)
 {
 	memcpy(dst, src, sizeof(uuid_t));
 }

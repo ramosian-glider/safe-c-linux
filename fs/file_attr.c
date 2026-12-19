@@ -317,10 +317,13 @@ EXPORT_SYMBOL(vfs_fileattr_set);
 
 int ioctl_getflags(struct file *file, unsigned int __user *argp)
 {
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
 	struct file_kattr fa = { .flags_valid = true }; /* hint only */
 	int err;
 
-	err = vfs_fileattr_get(file->f_path.dentry, &fa);
+	if (!dentry)
+		return -ENOENT;
+	err = vfs_fileattr_get(dentry, &fa);
 	if (!err)
 		err = put_user(fa.flags, argp);
 	return err;
@@ -329,11 +332,13 @@ int ioctl_getflags(struct file *file, unsigned int __user *argp)
 int ioctl_setflags(struct file *file, unsigned int __user *argp)
 {
 	const struct mnt_idmap *idmap = file_mnt_idmap(file);
-	struct dentry *dentry = file->f_path.dentry;
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
 	struct file_kattr fa = {};
 	unsigned int flags;
 	int err;
 
+	if (!dentry)
+		return -ENOENT;
 	err = get_user(flags, argp);
 	if (!err) {
 		err = mnt_want_write_file(file);
@@ -348,12 +353,16 @@ int ioctl_setflags(struct file *file, unsigned int __user *argp)
 
 int ioctl_fsgetxattr(struct file *file, void __user *argp)
 {
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
 	struct file_kattr fa = { .fsx_valid = true }; /* hint only */
 	int err;
 
-	err = vfs_fileattr_get(file->f_path.dentry, &fa);
-	if (!err)
-		err = copy_fsxattr_to_user(&fa, argp);
+	if (!dentry)
+		return -ENOENT;
+	err = vfs_fileattr_get(dentry, &fa);
+	if (!err) {
+		__unsafe { err = copy_fsxattr_to_user(&fa, argp); }
+	}
 
 	return err;
 }
@@ -361,11 +370,13 @@ int ioctl_fsgetxattr(struct file *file, void __user *argp)
 int ioctl_fssetxattr(struct file *file, void __user *argp)
 {
 	const struct mnt_idmap *idmap = file_mnt_idmap(file);
-	struct dentry *dentry = file->f_path.dentry;
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
 	struct file_kattr fa = {};
 	int err;
 
-	err = copy_fsxattr_from_user(&fa, argp);
+	if (!dentry)
+		return -ENOENT;
+	__unsafe { err = copy_fsxattr_from_user(&fa, argp); }
 	if (!err) {
 		err = mnt_want_write_file(file);
 		if (!err) {
@@ -381,6 +392,7 @@ SYSCALL_DEFINE5(file_getattr, int, dfd, const char __user *, filename,
 		unsigned int, at_flags)
 {
 	struct path filepath __free(path_put) = {};
+	struct dentry *__safec_nullable dentry;
 	unsigned int lookup_flags = 0;
 	struct file_attr fattr;
 	struct file_kattr fa = { .flags_valid = true }; /* hint only */
@@ -416,7 +428,11 @@ SYSCALL_DEFINE5(file_getattr, int, dfd, const char __user *, filename,
 			return error;
 	}
 
-	error = vfs_fileattr_get(filepath.dentry, &fa);
+	dentry = filepath.dentry;
+	if (!dentry)
+		return -ENOENT;
+
+	error = vfs_fileattr_get(dentry, &fa);
 	if (error == -ENOIOCTLCMD || error == -ENOTTY)
 		error = -EOPNOTSUPP;
 	if (error)
@@ -434,6 +450,8 @@ SYSCALL_DEFINE5(file_setattr, int, dfd, const char __user *, filename,
 		unsigned int, at_flags)
 {
 	struct path filepath __free(path_put) = {};
+	struct vfsmount *__safec_nullable mnt;
+	struct dentry *__safec_nullable dentry;
 	unsigned int lookup_flags = 0;
 	struct file_attr fattr;
 	struct file_kattr fa = {};
@@ -478,13 +496,17 @@ SYSCALL_DEFINE5(file_setattr, int, dfd, const char __user *, filename,
 			return error;
 	}
 
-	error = mnt_want_write(filepath.mnt);
+	mnt = filepath.mnt;
+	dentry = filepath.dentry;
+	if (!mnt || !dentry)
+		return -ENOENT;
+
+	error = mnt_want_write(mnt);
 	if (!error) {
-		error = vfs_fileattr_set(mnt_idmap(filepath.mnt),
-					 filepath.dentry, &fa);
+		error = vfs_fileattr_set(mnt_idmap(mnt), dentry, &fa);
 		if (error == -ENOIOCTLCMD || error == -ENOTTY)
 			error = -EOPNOTSUPP;
-		mnt_drop_write(filepath.mnt);
+		mnt_drop_write(mnt);
 	}
 
 	return error;

@@ -200,7 +200,9 @@ struct pneigh_entry {
 #define NEIGH_NUM_HASH_RND	4
 
 struct neigh_hash_table {
-	struct hlist_head	*hash_heads;
+	struct hlist_head	*hash_heads
+				__safec_counted_by(1U << hash_shift)
+				;
 	unsigned int		hash_shift;
 	__u32			hash_rnd[NEIGH_NUM_HASH_RND];
 	struct rcu_head		rcu;
@@ -257,7 +259,15 @@ static inline int neigh_parms_family(struct neigh_parms *p)
 
 static inline void *neighbour_priv(const struct neighbour *n)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void *,
+					     (void *)((unsigned long)n +
+						      n->tbl->entry_size));
+	}
+#else
 	return (char *)n + n->tbl->entry_size;
+#endif
 }
 
 /* flags for neigh_update() */
@@ -289,19 +299,45 @@ extern const struct nla_policy nda_policy[];
 
 static inline bool neigh_key_eq32(const struct neighbour *n, const void *pkey)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		const u32 *n32 = __unsafe_forge_single(const u32 *,
+						       n->primary_key);
+		const u32 *p32 = __unsafe_forge_single(const u32 *, pkey);
+
+		return *n32 == *p32;
+	}
+#else
 	return *(const u32 *)n->primary_key == *(const u32 *)pkey;
+#endif
 }
 
 static inline bool neigh_key_eq128(const struct neighbour *n, const void *pkey)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		const u32 *n32 = __unsafe_forge_bidi_indexable(const u32 *,
+							       n->primary_key,
+							       4 * sizeof(u32));
+		const u32 *p32 = __unsafe_forge_bidi_indexable(const u32 *,
+							       pkey,
+							       4 * sizeof(u32));
+
+		return ((n32[0] ^ p32[0]) | (n32[1] ^ p32[1]) |
+			(n32[2] ^ p32[2]) | (n32[3] ^ p32[3])) == 0;
+	}
+#else
 	const u32 *n32 = (const u32 *)n->primary_key;
 	const u32 *p32 = pkey;
 
 	return ((n32[0] ^ p32[0]) | (n32[1] ^ p32[1]) |
 		(n32[2] ^ p32[2]) | (n32[3] ^ p32[3])) == 0;
+#endif
 }
 
-static inline struct neighbour *___neigh_lookup_noref(
+static inline struct neighbour *
+__safec_nullable
+___neigh_lookup_noref(
 	struct neigh_table *tbl,
 	bool (*key_eq)(const struct neighbour *n, const void *pkey),
 	__u32 (*hash)(const void *pkey,
@@ -322,7 +358,9 @@ static inline struct neighbour *___neigh_lookup_noref(
 	return NULL;
 }
 
-static inline struct neighbour *__neigh_lookup_noref(struct neigh_table *tbl,
+static inline struct neighbour *
+__safec_nullable
+__neigh_lookup_noref(struct neigh_table *tbl,
 						     const void *pkey,
 						     struct net_device *dev)
 {
@@ -492,7 +530,16 @@ static inline int neigh_hh_bridge(struct hh_cache *hh, struct sk_buff *skb)
 
 	do {
 		seq = read_seqbegin(&hh->hh_lock);
+#ifdef __SAFE_C__
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(void *,
+							     (void *)((unsigned long)skb->data - hh_alen),
+							     hh_alen),
+			       hh->hh_data, ETH_ALEN + hh_alen - ETH_HLEN);
+		}
+#else
 		memcpy(skb->data - hh_alen, hh->hh_data, ETH_ALEN + hh_alen - ETH_HLEN);
+#endif
 	} while (read_seqretry(&hh->hh_lock, seq));
 	return 0;
 }
@@ -516,15 +563,33 @@ static inline int neigh_hh_output(const struct hh_cache *hh, struct sk_buff *skb
 			 */
 			if (likely(skb_headroom(skb) >= HH_DATA_MOD)) {
 				/* this is inlined by gcc */
+#ifdef __SAFE_C__
+				__unsafe {
+					memcpy(__unsafe_forge_bidi_indexable(void *,
+									     (void *)((unsigned long)skb->data - HH_DATA_MOD),
+									     HH_DATA_MOD),
+					       hh->hh_data, HH_DATA_MOD);
+				}
+#else
 				memcpy(skb->data - HH_DATA_MOD, hh->hh_data,
 				       HH_DATA_MOD);
+#endif
 			}
 		} else {
 			hh_alen = HH_DATA_ALIGN(hh_len);
 
 			if (likely(skb_headroom(skb) >= hh_alen)) {
+#ifdef __SAFE_C__
+				__unsafe {
+					memcpy(__unsafe_forge_bidi_indexable(void *,
+									     (void *)((unsigned long)skb->data - hh_alen),
+									     hh_alen),
+					       hh->hh_data, hh_alen);
+				}
+#else
 				memcpy(skb->data - hh_alen, hh->hh_data,
 				       hh_alen);
+#endif
 			}
 		}
 	} while (read_seqretry(&hh->hh_lock, seq));
@@ -570,7 +635,11 @@ static inline void neigh_ha_snapshot(char *dst, const struct neighbour *n,
 
 	do {
 		seq = read_seqbegin(&n->ha_lock);
-		memcpy(dst, n->ha, dev->addr_len);
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(void *, dst,
+							     dev->addr_len),
+			       n->ha, dev->addr_len);
+		}
 	} while (read_seqretry(&n->ha_lock, seq));
 }
 

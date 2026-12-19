@@ -35,6 +35,13 @@ struct irqaction chained_action = {
 	.handler = bad_chained_irq,
 };
 
+static __always_inline struct irq_chip *irq_chip_unconst(const struct irq_chip *chip)
+{
+	__unsafe {
+		return (struct irq_chip *)chip;
+	}
+}
+
 /**
  * irq_set_chip - set the irq chip for an irq
  * @irq:	irq number
@@ -45,7 +52,7 @@ int irq_set_chip(unsigned int irq, const struct irq_chip *chip)
 	int ret = -EINVAL;
 
 	scoped_irqdesc_get_and_lock(irq, 0) {
-		scoped_irqdesc->irq_data.chip = (struct irq_chip *)(chip ?: &no_irq_chip);
+		scoped_irqdesc->irq_data.chip = irq_chip_unconst(chip ?: &no_irq_chip);
 		ret = 0;
 	}
 	if (!ret) {
@@ -241,9 +248,11 @@ static void irq_enable(struct irq_desc *desc)
 	if (!irqd_irq_disabled(&desc->irq_data)) {
 		unmask_irq(desc);
 	} else {
+		struct irq_chip *chip = irq_desc_get_chip(desc);
+
 		irq_state_clr_disabled(desc);
-		if (desc->irq_data.chip->irq_enable) {
-			desc->irq_data.chip->irq_enable(&desc->irq_data);
+		if (chip->irq_enable) {
+			chip->irq_enable(&desc->irq_data);
 			irq_state_clr_masked(desc);
 		} else {
 			unmask_irq(desc);
@@ -254,13 +263,14 @@ static void irq_enable(struct irq_desc *desc)
 static int __irq_startup(struct irq_desc *desc)
 {
 	struct irq_data *d = irq_desc_get_irq_data(desc);
+	struct irq_chip *chip = irq_data_get_irq_chip(d);
 	int ret = 0;
 
 	/* Warn if this interrupt is not activated but try nevertheless */
 	WARN_ON_ONCE(!irqd_is_activated(d));
 
-	if (d->chip->irq_startup) {
-		ret = d->chip->irq_startup(d);
+	if (chip->irq_startup) {
+		ret = chip->irq_startup(d);
 		irq_state_clr_disabled(desc);
 		irq_state_clr_masked(desc);
 	} else {
@@ -273,6 +283,7 @@ static int __irq_startup(struct irq_desc *desc)
 int irq_startup(struct irq_desc *desc, bool resend, bool force)
 {
 	struct irq_data *d = irq_desc_get_irq_data(desc);
+	struct irq_chip *chip = irq_data_get_irq_chip(d);
 	const struct cpumask *aff = irq_data_get_affinity_mask(d);
 	int ret = 0;
 
@@ -283,10 +294,10 @@ int irq_startup(struct irq_desc *desc, bool resend, bool force)
 	} else {
 		switch (__irq_startup_managed(desc, aff, force)) {
 		case IRQ_STARTUP_NORMAL:
-			if (d->chip->flags & IRQCHIP_AFFINITY_PRE_STARTUP)
+			if (chip->flags & IRQCHIP_AFFINITY_PRE_STARTUP)
 				irq_setup_affinity(desc);
 			ret = __irq_startup(desc);
-			if (!(d->chip->flags & IRQCHIP_AFFINITY_PRE_STARTUP))
+			if (!(chip->flags & IRQCHIP_AFFINITY_PRE_STARTUP))
 				irq_setup_affinity(desc);
 			break;
 		case IRQ_STARTUP_MANAGED:
@@ -332,10 +343,12 @@ void irq_shutdown(struct irq_desc *desc)
 		 * CPU hotunplug preserves the actual disabled state when the
 		 * CPU comes back online. See irq_startup_managed().
 		 */
+		struct irq_chip *chip = irq_desc_get_chip(desc);
+
 		desc->depth++;
 
-		if (desc->irq_data.chip->irq_shutdown) {
-			desc->irq_data.chip->irq_shutdown(&desc->irq_data);
+		if (chip->irq_shutdown) {
+			chip->irq_shutdown(&desc->irq_data);
 			irq_state_set_disabled(desc);
 			irq_state_set_masked(desc);
 		} else {
@@ -364,9 +377,11 @@ static void __irq_disable(struct irq_desc *desc, bool mask)
 		if (mask)
 			mask_irq(desc);
 	} else {
+		struct irq_chip *chip = irq_desc_get_chip(desc);
+
 		irq_state_set_disabled(desc);
-		if (desc->irq_data.chip->irq_disable) {
-			desc->irq_data.chip->irq_disable(&desc->irq_data);
+		if (chip->irq_disable) {
+			chip->irq_disable(&desc->irq_data);
 			irq_state_set_masked(desc);
 		} else if (mask) {
 			mask_irq(desc);
@@ -401,61 +416,73 @@ void irq_disable(struct irq_desc *desc)
 
 void irq_percpu_enable(struct irq_desc *desc, unsigned int cpu)
 {
-	if (desc->irq_data.chip->irq_enable)
-		desc->irq_data.chip->irq_enable(&desc->irq_data);
-	else
-		desc->irq_data.chip->irq_unmask(&desc->irq_data);
-	cpumask_set_cpu(cpu, desc->percpu_enabled);
+	struct irq_chip *chip = irq_desc_get_chip(desc);
+
+	if (chip->irq_enable)
+		chip->irq_enable(&desc->irq_data);
+	else if (chip->irq_unmask)
+		chip->irq_unmask(&desc->irq_data);
+	if (desc->percpu_enabled)
+		cpumask_set_cpu(cpu, desc->percpu_enabled);
 }
 
 void irq_percpu_disable(struct irq_desc *desc, unsigned int cpu)
 {
-	if (desc->irq_data.chip->irq_disable)
-		desc->irq_data.chip->irq_disable(&desc->irq_data);
-	else
-		desc->irq_data.chip->irq_mask(&desc->irq_data);
-	cpumask_clear_cpu(cpu, desc->percpu_enabled);
+	struct irq_chip *chip = irq_desc_get_chip(desc);
+
+	if (chip->irq_disable)
+		chip->irq_disable(&desc->irq_data);
+	else if (chip->irq_mask)
+		chip->irq_mask(&desc->irq_data);
+	if (desc->percpu_enabled)
+		cpumask_clear_cpu(cpu, desc->percpu_enabled);
 }
 
 static inline void mask_ack_irq(struct irq_desc *desc)
 {
-	if (desc->irq_data.chip->irq_mask_ack) {
-		desc->irq_data.chip->irq_mask_ack(&desc->irq_data);
+	struct irq_chip *chip = irq_desc_get_chip(desc);
+
+	if (chip->irq_mask_ack) {
+		chip->irq_mask_ack(&desc->irq_data);
 		irq_state_set_masked(desc);
 	} else {
 		mask_irq(desc);
-		if (desc->irq_data.chip->irq_ack)
-			desc->irq_data.chip->irq_ack(&desc->irq_data);
+		if (chip->irq_ack)
+			chip->irq_ack(&desc->irq_data);
 	}
 }
 
 void mask_irq(struct irq_desc *desc)
 {
+	struct irq_chip *chip = irq_desc_get_chip(desc);
+
 	if (irqd_irq_masked(&desc->irq_data))
 		return;
 
-	if (desc->irq_data.chip->irq_mask) {
-		desc->irq_data.chip->irq_mask(&desc->irq_data);
+	if (chip->irq_mask) {
+		chip->irq_mask(&desc->irq_data);
 		irq_state_set_masked(desc);
 	}
 }
 
 void unmask_irq(struct irq_desc *desc)
 {
+	struct irq_chip *chip = irq_desc_get_chip(desc);
+
 	if (!irqd_irq_masked(&desc->irq_data))
 		return;
 
-	if (desc->irq_data.chip->irq_unmask) {
-		desc->irq_data.chip->irq_unmask(&desc->irq_data);
+	if (chip->irq_unmask) {
+		chip->irq_unmask(&desc->irq_data);
 		irq_state_clr_masked(desc);
 	}
 }
 
 void unmask_threaded_irq(struct irq_desc *desc)
 {
-	struct irq_chip *chip = desc->irq_data.chip;
+	struct irq_chip *chip = irq_desc_get_chip(desc);
 
-	if (chip->flags & IRQCHIP_EOI_THREADED)
+	if ((chip->flags & IRQCHIP_EOI_THREADED) && chip->irq_eoi)
 		chip->irq_eoi(&desc->irq_data);
 
 	unmask_irq(desc);
@@ -590,8 +617,12 @@ void handle_nested_irq(unsigned int irq)
 	}
 
 	action_ret = IRQ_NONE;
-	for_each_action_of_desc(desc, action)
-		action_ret |= action->thread_fn(action->irq, action->dev_id);
+	for_each_action_of_desc(desc, action) {
+		if (action->thread_fn)
+			action_ret |= __safec_irq_call(action->thread_fn,
+						       action->irq,
+						       action->dev_id);
+	}
 
 	if (!irq_settings_no_debug(desc))
 		note_interrupt(desc, action_ret);
@@ -704,7 +735,8 @@ EXPORT_SYMBOL_GPL(handle_level_irq);
 static void cond_unmask_eoi_irq(struct irq_desc *desc, struct irq_chip *chip)
 {
 	if (!(desc->istate & IRQS_ONESHOT)) {
-		chip->irq_eoi(&desc->irq_data);
+		if (chip->irq_eoi)
+			chip->irq_eoi(&desc->irq_data);
 		return;
 	}
 	/*
@@ -715,16 +747,17 @@ static void cond_unmask_eoi_irq(struct irq_desc *desc, struct irq_chip *chip)
 	 */
 	if (!irqd_irq_disabled(&desc->irq_data) &&
 	    irqd_irq_masked(&desc->irq_data) && !desc->threads_oneshot) {
-		chip->irq_eoi(&desc->irq_data);
+		if (chip->irq_eoi)
+			chip->irq_eoi(&desc->irq_data);
 		unmask_irq(desc);
-	} else if (!(chip->flags & IRQCHIP_EOI_THREADED)) {
+	} else if (!(chip->flags & IRQCHIP_EOI_THREADED) && chip->irq_eoi) {
 		chip->irq_eoi(&desc->irq_data);
 	}
 }
 
 static inline void cond_eoi_irq(struct irq_chip *chip, struct irq_data *data)
 {
-	if (!(chip->flags & IRQCHIP_EOI_IF_HANDLED))
+	if (!(chip->flags & IRQCHIP_EOI_IF_HANDLED) && chip->irq_eoi)
 		chip->irq_eoi(data);
 }
 
@@ -739,7 +772,7 @@ static inline void cond_eoi_irq(struct irq_chip *chip, struct irq_data *data)
  */
 void handle_fasteoi_irq(struct irq_desc *desc)
 {
-	struct irq_chip *chip = desc->irq_data.chip;
+	struct irq_chip *chip = irq_desc_get_chip(desc);
 
 	guard(raw_spinlock)(&desc->lock);
 
@@ -798,12 +831,14 @@ void handle_fasteoi_nmi(struct irq_desc *desc)
 
 	__kstat_incr_irqs_this_cpu(desc);
 
-	trace_irq_handler_entry(irq, action);
-	/*
-	 * NMIs cannot be shared, there is only one action.
-	 */
-	res = action->handler(irq, action->dev_id);
-	trace_irq_handler_exit(irq, action, res);
+	if (likely(action)) {
+		trace_irq_handler_entry(irq, action);
+		/*
+		 * NMIs cannot be shared, there is only one action.
+		 */
+		res = __safec_irq_call(action->handler, irq, action->dev_id);
+		trace_irq_handler_exit(irq, action, res);
+	}
 
 	if (chip->irq_eoi)
 		chip->irq_eoi(&desc->irq_data);
@@ -837,7 +872,8 @@ void handle_edge_irq(struct irq_desc *desc)
 	kstat_incr_irqs_this_cpu(desc);
 
 	/* Start handling the irq */
-	desc->irq_data.chip->irq_ack(&desc->irq_data);
+	if (irq_desc_get_chip(desc)->irq_ack)
+		irq_desc_get_chip(desc)->irq_ack(&desc->irq_data);
 
 	do {
 		if (unlikely(!desc->action)) {
@@ -918,22 +954,28 @@ void handle_percpu_devid_irq(struct irq_desc *desc)
 	if (chip->irq_ack)
 		chip->irq_ack(&desc->irq_data);
 
-	for (action = desc->action; action; action = action->next)
-		if (cpumask_test_cpu(cpu, action->affinity))
+	for (action = desc->action; action; action = action->next) {
+		const struct cpumask *aff = action->affinity;
+
+		if (aff && cpumask_test_cpu(cpu, aff))
 			break;
+	}
 
 	if (likely(action)) {
 		trace_irq_handler_entry(irq, action);
 		res = action->handler(irq, raw_cpu_ptr(action->percpu_dev_id));
 		trace_irq_handler_exit(irq, action, res);
 	} else {
-		bool enabled = cpumask_test_cpu(cpu, desc->percpu_enabled);
+		bool enabled = desc->percpu_enabled &&
+			cpumask_test_cpu(cpu, desc->percpu_enabled);
 
-		if (enabled)
+		if (enabled) {
 			irq_percpu_disable(desc, cpu);
-
-		pr_err_once("Spurious%s percpu IRQ%u on CPU%u\n",
-			    enabled ? " and unmasked" : "", irq, cpu);
+			pr_err_once("Spurious and unmasked percpu IRQ%u on CPU%u\n",
+				    irq, cpu);
+		} else {
+			pr_err_once("Spurious percpu IRQ%u on CPU%u\n", irq, cpu);
+		}
 	}
 
 	if (!in_nmi())
@@ -944,12 +986,12 @@ void handle_percpu_devid_irq(struct irq_desc *desc)
 }
 
 static void
-__irq_do_set_handler(struct irq_desc *desc, irq_flow_handler_t handle,
-		     int is_chained, const char *name)
+__irq_do_set_handler(struct irq_desc *desc, irq_flow_handler_t __safec_nullable handle,
+		     int is_chained, const char *__safec_nullable name)
 {
-	if (!handle) {
-		handle = handle_bad_irq;
-	} else {
+	irq_flow_handler_t fn = handle ?: handle_bad_irq;
+
+	if (handle) {
 		struct irq_data *irq_data = &desc->irq_data;
 #ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
 		/*
@@ -978,7 +1020,7 @@ __irq_do_set_handler(struct irq_desc *desc, irq_flow_handler_t handle,
 	}
 
 	/* Uninstall? */
-	if (handle == handle_bad_irq) {
+	if (fn == handle_bad_irq) {
 		if (desc->irq_data.chip != &no_irq_chip)
 			mask_ack_irq(desc);
 		irq_state_set_disabled(desc);
@@ -988,10 +1030,10 @@ __irq_do_set_handler(struct irq_desc *desc, irq_flow_handler_t handle,
 		}
 		desc->depth = 1;
 	}
-	desc->handle_irq = handle;
+	desc->handle_irq = fn;
 	desc->name = name;
 
-	if (handle != handle_bad_irq && is_chained) {
+	if (fn != handle_bad_irq && is_chained) {
 		unsigned int type = irqd_get_trigger_type(&desc->irq_data);
 
 		/*
@@ -1004,7 +1046,7 @@ __irq_do_set_handler(struct irq_desc *desc, irq_flow_handler_t handle,
 		 */
 		if (type != IRQ_TYPE_NONE) {
 			__irq_set_trigger(desc, type);
-			desc->handle_irq = handle;
+			desc->handle_irq = fn;
 		}
 
 		irq_settings_set_noprobe(desc);
@@ -1017,8 +1059,8 @@ __irq_do_set_handler(struct irq_desc *desc, irq_flow_handler_t handle,
 	irq_proc_update_valid(desc);
 }
 
-void __irq_set_handler(unsigned int irq, irq_flow_handler_t handle, int is_chained,
-		       const char *name)
+void __irq_set_handler(unsigned int irq, irq_flow_handler_t __safec_nullable handle, int is_chained,
+		       const char *__safec_nullable name)
 {
 	scoped_irqdesc_get_and_buslock(irq, 0)
 		__irq_do_set_handler(scoped_irqdesc, handle, is_chained, name);
@@ -1038,10 +1080,11 @@ void irq_set_chained_handler_and_data(unsigned int irq, irq_flow_handler_t handl
 EXPORT_SYMBOL_GPL(irq_set_chained_handler_and_data);
 
 void
-irq_set_chip_and_handler_name(unsigned int irq, const struct irq_chip *chip,
-			      irq_flow_handler_t handle, const char *name)
+irq_set_chip_and_handler_name(unsigned int irq, const struct irq_chip *__safec_nullable chip,
+			      irq_flow_handler_t __safec_nullable handle,
+			      const char *__safec_nullable name)
 {
-	irq_set_chip(irq, chip);
+	irq_set_chip(irq, chip ?: &no_irq_chip);
 	__irq_set_handler(irq, handle, 0, name);
 }
 EXPORT_SYMBOL_GPL(irq_set_chip_and_handler_name);
@@ -1167,7 +1210,8 @@ void handle_fasteoi_ack_irq(struct irq_desc *desc)
 	if (desc->istate & IRQS_ONESHOT)
 		mask_irq(desc);
 
-	desc->irq_data.chip->irq_ack(&desc->irq_data);
+	if (desc->irq_data.chip->irq_ack)
+		desc->irq_data.chip->irq_ack(&desc->irq_data);
 
 	handle_irq_event(desc);
 
@@ -1210,7 +1254,8 @@ EXPORT_SYMBOL_GPL(handle_fasteoi_mask_irq);
 void irq_chip_pre_redirect_parent(struct irq_data *data)
 {
 	data = data->parent_data;
-	data->chip->irq_pre_redirect(data);
+	if (data && data->chip->irq_pre_redirect)
+		data->chip->irq_pre_redirect(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_pre_redirect_parent);
 #endif
@@ -1228,12 +1273,17 @@ int irq_chip_set_parent_state(struct irq_data *data,
 			      enum irqchip_irq_state which,
 			      bool val)
 {
-	data = data->parent_data;
+	struct irq_chip *chip;
 
-	if (!data || !data->chip->irq_set_irqchip_state)
+	data = data->parent_data;
+	if (!data)
 		return 0;
 
-	return data->chip->irq_set_irqchip_state(data, which, val);
+	chip = irq_data_get_irq_chip(data);
+	if (!chip->irq_set_irqchip_state)
+		return 0;
+
+	return chip->irq_set_irqchip_state(data, which, val);
 }
 EXPORT_SYMBOL_GPL(irq_chip_set_parent_state);
 
@@ -1250,12 +1300,17 @@ int irq_chip_get_parent_state(struct irq_data *data,
 			      enum irqchip_irq_state which,
 			      bool *state)
 {
-	data = data->parent_data;
+	struct irq_chip *chip;
 
-	if (!data || !data->chip->irq_get_irqchip_state)
+	data = data->parent_data;
+	if (!data)
 		return 0;
 
-	return data->chip->irq_get_irqchip_state(data, which, state);
+	chip = irq_data_get_irq_chip(data);
+	if (!chip->irq_get_irqchip_state)
+		return 0;
+
+	return chip->irq_get_irqchip_state(data, which, state);
 }
 EXPORT_SYMBOL_GPL(irq_chip_get_parent_state);
 
@@ -1269,9 +1324,16 @@ EXPORT_SYMBOL_GPL(irq_chip_get_parent_state);
 void irq_chip_shutdown_parent(struct irq_data *data)
 {
 	struct irq_data *parent = data->parent_data;
+	struct irq_chip *chip;
 
-	if (parent->chip->irq_shutdown)
-		parent->chip->irq_shutdown(parent);
+	if (!parent) {
+		WARN_ON_ONCE(1);
+		return;
+	}
+
+	chip = irq_data_get_irq_chip(parent);
+	if (chip->irq_shutdown)
+		chip->irq_shutdown(parent);
 	else
 		irq_chip_disable_parent(data);
 }
@@ -1287,9 +1349,16 @@ EXPORT_SYMBOL_GPL(irq_chip_shutdown_parent);
 unsigned int irq_chip_startup_parent(struct irq_data *data)
 {
 	struct irq_data *parent = data->parent_data;
+	struct irq_chip *chip;
 
-	if (parent->chip->irq_startup)
-		return parent->chip->irq_startup(parent);
+	if (!parent) {
+		WARN_ON_ONCE(1);
+		return 0;
+	}
+
+	chip = irq_data_get_irq_chip(parent);
+	if (chip->irq_startup)
+		return chip->irq_startup(parent);
 
 	irq_chip_enable_parent(data);
 	return 0;
@@ -1303,11 +1372,16 @@ EXPORT_SYMBOL_GPL(irq_chip_startup_parent);
  */
 void irq_chip_enable_parent(struct irq_data *data)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	if (data->chip->irq_enable)
-		data->chip->irq_enable(data);
-	else
-		data->chip->irq_unmask(data);
+	if (!data)
+		return;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_enable)
+		chip->irq_enable(data);
+	else if (chip->irq_unmask)
+		chip->irq_unmask(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_enable_parent);
 
@@ -1318,11 +1392,16 @@ EXPORT_SYMBOL_GPL(irq_chip_enable_parent);
  */
 void irq_chip_disable_parent(struct irq_data *data)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	if (data->chip->irq_disable)
-		data->chip->irq_disable(data);
-	else
-		data->chip->irq_mask(data);
+	if (!data)
+		return;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_disable)
+		chip->irq_disable(data);
+	else if (chip->irq_mask)
+		chip->irq_mask(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_disable_parent);
 
@@ -1332,8 +1411,14 @@ EXPORT_SYMBOL_GPL(irq_chip_disable_parent);
  */
 void irq_chip_ack_parent(struct irq_data *data)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	data->chip->irq_ack(data);
+	if (!data)
+		return;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_ack)
+		chip->irq_ack(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_ack_parent);
 
@@ -1343,8 +1428,14 @@ EXPORT_SYMBOL_GPL(irq_chip_ack_parent);
  */
 void irq_chip_mask_parent(struct irq_data *data)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	data->chip->irq_mask(data);
+	if (!data)
+		return;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_mask)
+		chip->irq_mask(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_mask_parent);
 
@@ -1354,8 +1445,14 @@ EXPORT_SYMBOL_GPL(irq_chip_mask_parent);
  */
 void irq_chip_mask_ack_parent(struct irq_data *data)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	data->chip->irq_mask_ack(data);
+	if (!data)
+		return;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_mask_ack)
+		chip->irq_mask_ack(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_mask_ack_parent);
 
@@ -1365,8 +1462,14 @@ EXPORT_SYMBOL_GPL(irq_chip_mask_ack_parent);
  */
 void irq_chip_unmask_parent(struct irq_data *data)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	data->chip->irq_unmask(data);
+	if (!data)
+		return;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_unmask)
+		chip->irq_unmask(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_unmask_parent);
 
@@ -1376,8 +1479,14 @@ EXPORT_SYMBOL_GPL(irq_chip_unmask_parent);
  */
 void irq_chip_eoi_parent(struct irq_data *data)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	data->chip->irq_eoi(data);
+	if (!data)
+		return;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_eoi)
+		chip->irq_eoi(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_eoi_parent);
 
@@ -1392,9 +1501,14 @@ EXPORT_SYMBOL_GPL(irq_chip_eoi_parent);
 int irq_chip_set_affinity_parent(struct irq_data *data,
 				 const struct cpumask *dest, bool force)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	if (data->chip->irq_set_affinity)
-		return data->chip->irq_set_affinity(data, dest, force);
+	if (!data)
+		return -ENOSYS;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_set_affinity)
+		return chip->irq_set_affinity(data, dest, force);
 
 	return -ENOSYS;
 }
@@ -1409,10 +1523,15 @@ EXPORT_SYMBOL_GPL(irq_chip_set_affinity_parent);
  */
 int irq_chip_set_type_parent(struct irq_data *data, unsigned int type)
 {
-	data = data->parent_data;
+	struct irq_chip *chip;
 
-	if (data->chip->irq_set_type)
-		return data->chip->irq_set_type(data, type);
+	data = data->parent_data;
+	if (!data)
+		return -ENOSYS;
+
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_set_type)
+		return chip->irq_set_type(data, type);
 
 	return -ENOSYS;
 }
@@ -1442,9 +1561,14 @@ EXPORT_SYMBOL_GPL(irq_chip_retrigger_hierarchy);
  */
 int irq_chip_set_vcpu_affinity_parent(struct irq_data *data, void *vcpu_info)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	if (data->chip->irq_set_vcpu_affinity)
-		return data->chip->irq_set_vcpu_affinity(data, vcpu_info);
+	if (!data)
+		return -ENOSYS;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_set_vcpu_affinity)
+		return chip->irq_set_vcpu_affinity(data, vcpu_info);
 
 	return -ENOSYS;
 }
@@ -1458,13 +1582,18 @@ EXPORT_SYMBOL_GPL(irq_chip_set_vcpu_affinity_parent);
  */
 int irq_chip_set_wake_parent(struct irq_data *data, unsigned int on)
 {
-	data = data->parent_data;
+	struct irq_chip *chip;
 
-	if (data->chip->flags & IRQCHIP_SKIP_SET_WAKE)
+	data = data->parent_data;
+	if (!data)
+		return -ENOSYS;
+
+	chip = irq_data_get_irq_chip(data);
+	if (chip->flags & IRQCHIP_SKIP_SET_WAKE)
 		return 0;
 
-	if (data->chip->irq_set_wake)
-		return data->chip->irq_set_wake(data, on);
+	if (chip->irq_set_wake)
+		return chip->irq_set_wake(data, on);
 
 	return -ENOSYS;
 }
@@ -1476,10 +1605,15 @@ EXPORT_SYMBOL_GPL(irq_chip_set_wake_parent);
  */
 int irq_chip_request_resources_parent(struct irq_data *data)
 {
-	data = data->parent_data;
+	struct irq_chip *chip;
 
-	if (data->chip->irq_request_resources)
-		return data->chip->irq_request_resources(data);
+	data = data->parent_data;
+	if (!data)
+		return 0;
+
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_request_resources)
+		return chip->irq_request_resources(data);
 
 	/* no error on missing optional irq_chip::irq_request_resources */
 	return 0;
@@ -1492,9 +1626,14 @@ EXPORT_SYMBOL_GPL(irq_chip_request_resources_parent);
  */
 void irq_chip_release_resources_parent(struct irq_data *data)
 {
+	struct irq_chip *chip;
+
 	data = data->parent_data;
-	if (data->chip->irq_release_resources)
-		data->chip->irq_release_resources(data);
+	if (!data)
+		return;
+	chip = irq_data_get_irq_chip(data);
+	if (chip->irq_release_resources)
+		chip->irq_release_resources(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_release_resources_parent);
 #endif /* CONFIG_IRQ_DOMAIN_HIERARCHY */
@@ -1533,11 +1672,14 @@ int irq_chip_compose_msi_msg(struct irq_data *data, struct msi_msg *msg)
 	if (!pos)
 		return -ENOSYS;
 
-	pos->chip->irq_compose_msi_msg(pos, msg);
+	struct irq_chip *chip = irq_data_get_irq_chip(pos);
+	if (!chip->irq_compose_msi_msg)
+		return -ENOSYS;
+	chip->irq_compose_msi_msg(pos, msg);
 	return 0;
 }
 
-static struct device *irq_get_pm_device(struct irq_data *data)
+static struct device *__safec_nullable irq_get_pm_device(struct irq_data *data)
 {
 	if (data->domain)
 		return data->domain->pm_dev;

@@ -6,7 +6,11 @@
 #error Please do not include kernel proper namespace headers
 #endif
 
+#ifdef __SAFE_C__
+typedef guid_t efi_guid_t;
+#else
 typedef guid_t efi_guid_t __aligned(__alignof__(u32));
+#endif
 
 #define EFI_GUID(a, b, c, d...) (efi_guid_t){ {					\
 	(a) & 0xff, ((a) >> 8) & 0xff, ((a) >> 16) & 0xff, ((a) >> 24) & 0xff,	\

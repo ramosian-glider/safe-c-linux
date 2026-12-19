@@ -946,7 +946,9 @@ static inline int pte_none(pte_t pte)
 	return !(pte.pte & ~(_PAGE_KNL_ERRATUM_MASK));
 }
 
+#ifndef __HAVE_ARCH_PTE_SAME
 #define __HAVE_ARCH_PTE_SAME
+#endif
 static inline int pte_same(pte_t a, pte_t b)
 {
 	return a.pte == b.pte;
@@ -1044,9 +1046,19 @@ static inline int pud_present(pud_t pud)
 	return pud_flags(pud) & _PAGE_PRESENT;
 }
 
-static inline pmd_t *pud_pgtable(pud_t pud)
+static inline pmd_t *__safec_bidi_indexable pud_pgtable(pud_t pud)
 {
+#ifdef __SAFE_C__
+	pmd_t *__bidi_indexable __ret;
+	__unsafe {
+		__ret = __unsafe_forge_bidi_indexable(pmd_t *,
+			__va(pud_val(pud) & pud_pfn_mask(pud)),
+			PTRS_PER_PMD * sizeof(pmd_t));
+	}
+	return __ret;
+#else
 	return (pmd_t *)__va(pud_val(pud) & pud_pfn_mask(pud));
+#endif
 }
 
 /*
@@ -1078,9 +1090,19 @@ static inline int p4d_present(p4d_t p4d)
 	return p4d_flags(p4d) & _PAGE_PRESENT;
 }
 
-static inline pud_t *p4d_pgtable(p4d_t p4d)
+static inline pud_t *__safec_bidi_indexable p4d_pgtable(p4d_t p4d)
 {
+#ifdef __SAFE_C__
+	pud_t *__bidi_indexable __ret;
+	__unsafe {
+		__ret = __unsafe_forge_bidi_indexable(pud_t *,
+			__va(p4d_val(p4d) & p4d_pfn_mask(p4d)),
+			PTRS_PER_PUD * sizeof(pud_t));
+	}
+	return __ret;
+#else
 	return (pud_t *)__va(p4d_val(p4d) & p4d_pfn_mask(p4d));
+#endif
 }
 
 /*
@@ -1125,11 +1147,24 @@ static inline unsigned long pgd_page_vaddr(pgd_t pgd)
 #define pgd_page(pgd)	pfn_to_page(pgd_pfn(pgd))
 
 /* to find an entry in a page-table-directory. */
-static inline p4d_t *p4d_offset(pgd_t *pgd, unsigned long address)
+static inline p4d_t *__safec_bidi_indexable p4d_offset(pgd_t *pgd, unsigned long address)
 {
+#ifdef __SAFE_C__
+	p4d_t *__bidi_indexable __ret;
+	__unsafe {
+		if (!pgtable_l5_enabled())
+			__ret = __unsafe_forge_bidi_indexable(p4d_t *, pgd, sizeof(p4d_t));
+		else
+			__ret = __unsafe_forge_bidi_indexable(p4d_t *,
+				pgd_page_vaddr(*pgd), PTRS_PER_P4D * sizeof(p4d_t)) +
+				p4d_index(address);
+	}
+	return __ret;
+#else
 	if (!pgtable_l5_enabled())
 		return (p4d_t *)pgd;
 	return (p4d_t *)pgd_page_vaddr(*pgd) + p4d_index(address);
+#endif
 }
 
 static inline int pgd_bad(pgd_t pgd)
@@ -1469,6 +1504,31 @@ static inline p4d_t *user_to_kernel_p4dp(p4d_t *p4dp)
  */
 static inline void clone_pgd_range(pgd_t *dst, pgd_t *src, int count)
 {
+#ifdef __SAFE_C__
+	pgd_t *__bidi_indexable __dst, *__bidi_indexable __src;
+
+	__unsafe {
+		__dst = __unsafe_forge_bidi_indexable(pgd_t *, dst, count * sizeof(pgd_t));
+		__src = __unsafe_forge_bidi_indexable(pgd_t *, src, count * sizeof(pgd_t));
+	}
+	memcpy(__dst, __src, count * sizeof(pgd_t));
+#ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION
+	if (!cpu_feature_enabled(X86_FEATURE_PTI))
+		return;
+	/* Clone the user space pgd as well */
+	{
+		pgd_t *__bidi_indexable __udst, *__bidi_indexable __usrc;
+
+		__unsafe {
+			__udst = __unsafe_forge_bidi_indexable(pgd_t *,
+				kernel_to_user_pgdp(dst), count * sizeof(pgd_t));
+			__usrc = __unsafe_forge_bidi_indexable(pgd_t *,
+				kernel_to_user_pgdp(src), count * sizeof(pgd_t));
+		}
+		memcpy(__udst, __usrc, count * sizeof(pgd_t));
+	}
+#endif
+#else
 	memcpy(dst, src, count * sizeof(pgd_t));
 #ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION
 	if (!cpu_feature_enabled(X86_FEATURE_PTI))
@@ -1476,6 +1536,7 @@ static inline void clone_pgd_range(pgd_t *dst, pgd_t *src, int count)
 	/* Clone the user space pgd as well */
 	memcpy(kernel_to_user_pgdp(dst), kernel_to_user_pgdp(src),
 	       count * sizeof(pgd_t));
+#endif
 #endif
 }
 
@@ -1501,7 +1562,7 @@ static inline void update_mmu_cache(struct vm_area_struct *vma,
 		unsigned long addr, pte_t *ptep)
 {
 }
-static inline void update_mmu_cache_range(struct vm_fault *vmf,
+static inline void update_mmu_cache_range(struct vm_fault *__safec_nullable vmf,
 		struct vm_area_struct *vma, unsigned long addr,
 		pte_t *ptep, unsigned int nr)
 {

@@ -47,6 +47,23 @@ static unsigned long __init sme_postprocess_startup(struct boot_params *bp,
 	 * attribute.
 	 */
 	if (sme_get_me_mask()) {
+#ifdef __SAFE_C__
+		pmdval_t *__bidi_indexable pmd_arr;
+
+		__unsafe {
+			paddr = (unsigned long)rip_rel_ptr(__unsafe_forge_single(void *, (unsigned long)__start_bss_decrypted));
+			paddr_end = (unsigned long)rip_rel_ptr(__unsafe_forge_single(void *, (unsigned long)__end_bss_decrypted));
+			pmd_arr = __unsafe_forge_bidi_indexable(pmdval_t *, pmd,
+								PTRS_PER_PMD * sizeof(pmdval_t));
+		}
+
+		for (; paddr < paddr_end; paddr += PMD_SIZE) {
+			early_snp_set_memory_shared(paddr, paddr, PTRS_PER_PMD);
+
+			i = pmd_index(paddr - p2v_offset);
+			pmd_arr[i] -= sme_get_me_mask();
+		}
+#else
 		paddr = (unsigned long)rip_rel_ptr(__start_bss_decrypted);
 		paddr_end = (unsigned long)rip_rel_ptr(__end_bss_decrypted);
 
@@ -66,6 +83,7 @@ static unsigned long __init sme_postprocess_startup(struct boot_params *bp,
 			i = pmd_index(paddr - p2v_offset);
 			pmd[i] -= sme_get_me_mask();
 		}
+#endif
 	}
 
 	/*
@@ -87,6 +105,29 @@ static unsigned long __init sme_postprocess_startup(struct boot_params *bp,
 unsigned long __init __startup_64(unsigned long p2v_offset,
 				  struct boot_params *bp)
 {
+#ifdef __SAFE_C__
+	typedef pmd_t early_pgt_row_t[PTRS_PER_PMD];
+	early_pgt_row_t *__bidi_indexable early_pgts;
+	unsigned long physaddr;
+	unsigned long va_text, va_end;
+	unsigned long pgtable_flags;
+	unsigned long load_delta;
+	pgdval_t *__bidi_indexable pgd;
+	p4dval_t *__bidi_indexable p4d;
+	pudval_t *__bidi_indexable pud;
+	pmdval_t *__bidi_indexable pmd, pmd_entry;
+	bool la57;
+	int i;
+
+	__unsafe {
+		early_pgts = __unsafe_forge_bidi_indexable(
+			early_pgt_row_t *,
+			rip_rel_ptr(early_dynamic_pgts),
+			sizeof(early_dynamic_pgts));
+		physaddr = (unsigned long)rip_rel_ptr(
+			__unsafe_forge_single(void *, (unsigned long)_text));
+	}
+#else
 	pmd_t (*early_pgts)[PTRS_PER_PMD] = rip_rel_ptr(early_dynamic_pgts);
 	unsigned long physaddr = (unsigned long)rip_rel_ptr(_text);
 	unsigned long va_text, va_end;
@@ -98,6 +139,7 @@ unsigned long __init __startup_64(unsigned long p2v_offset,
 	pmdval_t *pmd, pmd_entry;
 	bool la57;
 	int i;
+#endif
 
 	la57 = check_la57_support();
 
@@ -116,18 +158,33 @@ unsigned long __init __startup_64(unsigned long p2v_offset,
 		for (;;);
 
 	va_text = physaddr - p2v_offset;
+#ifdef __SAFE_C__
+	__unsafe {
+		va_end = (unsigned long)rip_rel_ptr(
+			__unsafe_forge_single(void *, (unsigned long)_end)) - p2v_offset;
+	}
+#else
 	va_end  = (unsigned long)rip_rel_ptr(_end) - p2v_offset;
+#endif
 
 	/* Include the SME encryption mask in the fixup value */
 	load_delta += sme_get_me_mask();
 
 	/* Fixup the physical addresses in the page table */
 
-	pgd = rip_rel_ptr(early_top_pgt);
+	__unsafe {
+		pgd = __unsafe_forge_bidi_indexable(pgdval_t *,
+						    rip_rel_ptr(early_top_pgt),
+						    PTRS_PER_PGD * sizeof(pgdval_t));
+	}
 	pgd[pgd_index(__START_KERNEL_map)] += load_delta;
 
 	if (la57) {
-		p4d = (p4dval_t *)rip_rel_ptr(level4_kernel_pgt);
+		__unsafe {
+			p4d = __unsafe_forge_bidi_indexable(p4dval_t *,
+							    rip_rel_ptr(level4_kernel_pgt),
+							    PTRS_PER_P4D * sizeof(p4dval_t));
+		}
 		p4d[MAX_PTRS_PER_P4D - 1] += load_delta;
 
 		pgd[pgd_index(__START_KERNEL_map)] = (pgdval_t)p4d | _PAGE_TABLE;
@@ -146,14 +203,22 @@ unsigned long __init __startup_64(unsigned long p2v_offset,
 	 * it avoids problems around wraparound.
 	 */
 
-	pud = &early_pgts[0]->pmd;
-	pmd = &early_pgts[1]->pmd;
+	__unsafe {
+		pud = __unsafe_forge_bidi_indexable(pudval_t *, &early_pgts[0]->pmd,
+						    PTRS_PER_PUD * sizeof(pudval_t));
+		pmd = __unsafe_forge_bidi_indexable(pmdval_t *, &early_pgts[1]->pmd,
+						    PTRS_PER_PMD * sizeof(pmdval_t));
+	}
 	next_early_pgt = 2;
 
 	pgtable_flags = _KERNPG_TABLE_NOENC + sme_get_me_mask();
 
 	if (la57) {
-		p4d = &early_pgts[next_early_pgt++]->pmd;
+		__unsafe {
+			p4d = __unsafe_forge_bidi_indexable(
+				p4dval_t *, &early_pgts[next_early_pgt++]->pmd,
+				PTRS_PER_P4D * sizeof(p4dval_t));
+		}
 
 		i = (physaddr >> PGDIR_SHIFT) % PTRS_PER_PGD;
 		pgd[i + 0] = (pgdval_t)p4d + pgtable_flags;
@@ -198,6 +263,22 @@ unsigned long __init __startup_64(unsigned long p2v_offset,
 	 * error, causing the BIOS to halt the system.
 	 */
 
+#ifdef __SAFE_C__
+	__unsafe {
+		pmd = __unsafe_forge_bidi_indexable(pmdval_t *,
+						    rip_rel_ptr(level2_kernel_pgt),
+						    PTRS_PER_PMD * sizeof(pmdval_t));
+	}
+	for (i = 0; i < pmd_index(va_text); i++)
+		pmd[i] &= ~_PAGE_PRESENT;
+	for (; i <= pmd_index(va_end); i++)
+		if (pmd[i] & _PAGE_PRESENT)
+			pmd[i] += load_delta;
+	for (; i < PTRS_PER_PMD; i++)
+		pmd[i] &= ~_PAGE_PRESENT;
+
+	return sme_postprocess_startup(bp, pmd, p2v_offset);
+#else
 	pmd = rip_rel_ptr(level2_kernel_pgt);
 
 	/* invalidate pages before the kernel image */
@@ -214,4 +295,5 @@ unsigned long __init __startup_64(unsigned long p2v_offset,
 		pmd[i] &= ~_PAGE_PRESENT;
 
 	return sme_postprocess_startup(bp, pmd, p2v_offset);
+#endif
 }

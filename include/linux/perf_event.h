@@ -211,7 +211,7 @@ struct hw_perf_event {
 	 * PMU would store hardware filter configuration
 	 * here.
 	 */
-	void				*addr_filters;
+	void				*_Unchecked __safec_nullable addr_filters;
 
 	/* Last sync'ed generation of filters */
 	unsigned long			addr_filters_gen;
@@ -322,7 +322,11 @@ enum perf_pmu_scope {
 
 struct perf_output_handle;
 
+#ifdef __SAFE_C__
+#define PMU_NULL_DEV	__unsafe_forge_single(struct device *, ~0UL)
+#else
 #define PMU_NULL_DEV	((void *)(~0UL))
+#endif
 
 /**
  * struct pmu - generic performance monitoring unit
@@ -333,12 +337,12 @@ struct pmu {
 	spinlock_t			events_lock;
 	struct list_head		events;
 
-	struct module			*module;
-	struct device			*dev;
-	struct device			*parent;
-	const struct attribute_group	**attr_groups;
-	const struct attribute_group	**attr_update;
-	const char			*name;
+	struct module			*__safec_nullable module;
+	struct device			*__safec_nullable dev;
+	struct device			*__safec_nullable parent;
+	const struct attribute_group	**__safec_nullable attr_groups;
+	const struct attribute_group	**__safec_nullable attr_update;
+	const char			*__safec_nullable name;
 	int				type;
 
 	/*
@@ -351,7 +355,7 @@ struct pmu {
 	 */
 	unsigned int			scope;
 
-	struct perf_cpu_pmu_context * __percpu *cpu_pmu_context;
+	struct perf_cpu_pmu_context * __percpu *__safec_nullable cpu_pmu_context;
 	atomic_t			exclusive_cnt; /* < 0: cpu; > 0: tsk */
 	int				task_ctx_nr;
 	int				hrtimer_interval_ms;
@@ -363,8 +367,8 @@ struct pmu {
 	 * Fully disable/enable this PMU, can be used to protect from the PMI
 	 * as well as for lazy/batch writing of the MSRs.
 	 */
-	void (*pmu_enable)		(struct pmu *pmu); /* optional */
-	void (*pmu_disable)		(struct pmu *pmu); /* optional */
+	void (*__safec_nullable pmu_enable)	(struct pmu *pmu); /* optional */
+	void (*__safec_nullable pmu_disable)	(struct pmu *pmu); /* optional */
 
 	/*
 	 * Try and initialize the event for this PMU.
@@ -388,8 +392,8 @@ struct pmu {
 	 * Notification that the event was mapped or unmapped.  Called
 	 * in the context of the mapping task.
 	 */
-	void (*event_mapped)		(struct perf_event *event, struct mm_struct *mm); /* optional */
-	void (*event_unmapped)		(struct perf_event *event, struct mm_struct *mm); /* optional */
+	void (*__safec_nullable event_mapped)	(struct perf_event *event, struct mm_struct *mm); /* optional */
+	void (*__safec_nullable event_unmapped)	(struct perf_event *event, struct mm_struct *mm); /* optional */
 
 	/*
 	 * Flags for ->add()/->del()/ ->start()/->stop(). There are
@@ -483,7 +487,7 @@ struct pmu {
 	 *
 	 * Optional.
 	 */
-	void (*start_txn)		(struct pmu *pmu, unsigned int txn_flags);
+	void (*__safec_nullable start_txn)	(struct pmu *pmu, unsigned int txn_flags);
 	/*
 	 * If ->start_txn() disabled the ->add() schedulability test
 	 * then ->commit_txn() is required to perform one. On success
@@ -492,44 +496,44 @@ struct pmu {
 	 *
 	 * Optional.
 	 */
-	int  (*commit_txn)		(struct pmu *pmu);
+	int  (*__safec_nullable commit_txn)	(struct pmu *pmu);
 	/*
 	 * Will cancel the transaction, assumes ->del() is called
 	 * for each successful ->add() during the transaction.
 	 *
 	 * Optional.
 	 */
-	void (*cancel_txn)		(struct pmu *pmu);
+	void (*__safec_nullable cancel_txn)	(struct pmu *pmu);
 
 	/*
 	 * Will return the value for perf_event_mmap_page::index for this event,
 	 * if no implementation is provided it will default to 0 (see
 	 * perf_event_idx_default).
 	 */
-	int (*event_idx)		(struct perf_event *event); /*optional */
+	int (*__safec_nullable event_idx)	(struct perf_event *event); /*optional */
 
 	/*
 	 * context-switches callback
 	 */
-	void (*sched_task)		(struct perf_event_pmu_context *pmu_ctx,
-					 struct task_struct *task, bool sched_in);
+	void (*__safec_nullable sched_task)	(struct perf_event_pmu_context *pmu_ctx,
+						 struct task_struct *task, bool sched_in);
 
 	/*
 	 * Kmem cache of PMU specific data
 	 */
-	struct kmem_cache		*task_ctx_cache;
+	struct kmem_cache		*__safec_nullable task_ctx_cache;
 
 	/*
 	 * Set up pmu-private data structures for an AUX area
 	 */
-	void *(*setup_aux)		(struct perf_event *event, void **pages,
+	void *__safec_nullable (*__safec_nullable setup_aux)(struct perf_event *event, void **pages,
 					 int nr_pages, bool overwrite);
 					/* optional */
 
 	/*
 	 * Free pmu-private AUX data structures
 	 */
-	void (*free_aux)		(void *aux); /* optional */
+	void (*__safec_nullable free_aux)(void *aux); /* optional */
 
 	/*
 	 * Take a snapshot of the AUX buffer without touching the event
@@ -540,9 +544,9 @@ struct pmu {
 	 *
 	 * Optional.
 	 */
-	long (*snapshot_aux)		(struct perf_event *event,
-					 struct perf_output_handle *handle,
-					 unsigned long size);
+	long (*__safec_nullable snapshot_aux)	(struct perf_event *event,
+						 struct perf_output_handle *handle,
+						 unsigned long size);
 
 	/*
 	 * Validate address range filters: make sure the HW supports the
@@ -552,8 +556,8 @@ struct pmu {
 	 * Runs in the context of the ioctl()ing process and is not serialized
 	 * with the rest of the PMU callbacks.
 	 */
-	int (*addr_filters_validate)	(struct list_head *filters);
-					/* optional */
+	int (*__safec_nullable addr_filters_validate)	(struct list_head *filters);
+							/* optional */
 
 	/*
 	 * Synchronize address range filter configuration:
@@ -566,8 +570,8 @@ struct pmu {
 	 * May (and should) traverse event::addr_filters::list, for which its
 	 * caller provides necessary serialization.
 	 */
-	void (*addr_filters_sync)	(struct perf_event *event);
-					/* optional */
+	void (*__safec_nullable addr_filters_sync)	(struct perf_event *event);
+							/* optional */
 
 	/*
 	 * Check if event can be used for aux_output purposes for
@@ -576,19 +580,19 @@ struct pmu {
 	 * Runs from perf_event_open(). Should return 0 for "no match"
 	 * or non-zero for "match".
 	 */
-	int (*aux_output_match)		(struct perf_event *event);
-					/* optional */
+	int (*__safec_nullable aux_output_match)	(struct perf_event *event);
+							/* optional */
 
 	/*
 	 * Skip programming this PMU on the given CPU. Typically needed for
 	 * big.LITTLE things.
 	 */
-	bool (*filter)			(struct pmu *pmu, int cpu); /* optional */
+	bool (*__safec_nullable filter)		(struct pmu *pmu, int cpu); /* optional */
 
 	/*
 	 * Check period value for PERF_EVENT_IOC_PERIOD ioctl.
 	 */
-	int (*check_period)		(struct perf_event *event, u64 value); /* optional */
+	int (*__safec_nullable check_period)	(struct perf_event *event, u64 value); /* optional */
 };
 
 enum perf_addr_filter_action_t {
@@ -835,7 +839,7 @@ struct perf_event {
 	 * is added. This pmu_ctx can be of other pmu for sw event when that
 	 * sw event is part of a group which also contains non-sw events.
 	 */
-	struct perf_event_pmu_context	*pmu_ctx;
+	struct perf_event_pmu_context	*__safec_nullable pmu_ctx;
 	atomic_long_t			refcount;
 
 	/*
@@ -850,13 +854,13 @@ struct perf_event {
 	 */
 	struct mutex			child_mutex;
 	struct list_head		child_list;
-	struct perf_event		*parent;
+	struct perf_event		*__safec_nullable parent;
 
 	int				oncpu;
 	int				cpu;
 
 	struct list_head		owner_entry;
-	struct task_struct		*owner;
+	struct task_struct		*__safec_nullable owner;
 
 	/* mmap bits */
 	struct mutex			mmap_mutex;
@@ -890,9 +894,9 @@ struct perf_event {
 	unsigned long			addr_filters_gen;
 
 	/* for aux_output events */
-	struct perf_event		*aux_event;
+	struct perf_event		*__safec_nullable aux_event;
 
-	void (*destroy)(struct perf_event *);
+	void (*__safec_nullable destroy)(struct perf_event *);
 	struct rcu_head			rcu_head;
 
 	struct pid_namespace		*ns;
@@ -902,7 +906,7 @@ struct perf_event {
 
 	u64				(*clock)(void);
 	perf_overflow_handler_t		overflow_handler;
-	void				*overflow_handler_context;
+	void				*_Unchecked __safec_nullable overflow_handler_context;
 	struct bpf_prog			*prog;
 	u64				bpf_cookie;
 
@@ -963,7 +967,7 @@ struct perf_event {
  */
 struct perf_event_pmu_context {
 	struct pmu			*pmu;
-	struct perf_event_context       *ctx;
+	struct perf_event_context       *__safec_nullable ctx;
 
 	struct list_head		pmu_ctx_entry;
 
@@ -1053,7 +1057,7 @@ struct perf_event_context {
 	 * These fields let us detect when two contexts have both
 	 * been cloned (inherited) from a common ancestor.
 	 */
-	struct perf_event_context	*parent_ctx;
+	struct perf_event_context	*__safec_nullable parent_ctx;
 	u64				parent_gen;
 	u64				generation;
 	int				pin_count;
@@ -1112,7 +1116,7 @@ struct perf_ctx_data {
 
 struct perf_cpu_pmu_context {
 	struct perf_event_pmu_context	epc;
-	struct perf_event_pmu_context	*task_epc;
+	struct perf_event_pmu_context	*__safec_nullable task_epc;
 
 	struct list_head		sched_cb_entry;
 	int				sched_cb_usage;
@@ -1132,7 +1136,7 @@ struct perf_cpu_pmu_context {
  */
 struct perf_cpu_context {
 	struct perf_event_context	ctx;
-	struct perf_event_context	*task_ctx;
+	struct perf_event_context	*__safec_nullable task_ctx;
 	int				online;
 
 #ifdef CONFIG_CGROUP_PERF
@@ -1149,7 +1153,7 @@ struct perf_cpu_context {
 };
 
 struct perf_output_handle {
-	struct perf_event		*event;
+	struct perf_event		*__safec_nullable event;
 	struct perf_buffer		*rb;
 	unsigned long			wakeup;
 	unsigned long			size;
@@ -1209,13 +1213,13 @@ perf_cgroup_from_task(struct task_struct *task, struct perf_event_context *ctx)
 
 extern struct perf_event_context *perf_cpu_task_ctx(void);
 
-extern void *perf_aux_output_begin(struct perf_output_handle *handle,
+extern void *__safec_nullable perf_aux_output_begin(struct perf_output_handle *handle,
 				   struct perf_event *event);
 extern void perf_aux_output_end(struct perf_output_handle *handle,
 				unsigned long size);
 extern int perf_aux_output_skip(struct perf_output_handle *handle,
 				unsigned long size);
-extern void *perf_get_aux(struct perf_output_handle *handle);
+extern void *__safec_nullable perf_get_aux(struct perf_output_handle *handle);
 extern void perf_aux_output_flag(struct perf_output_handle *handle, u64 flags);
 extern void perf_event_itrace_started(struct perf_event *event);
 
@@ -1251,9 +1255,9 @@ extern int perf_event_release_kernel(struct perf_event *event);
 extern struct perf_event *
 perf_event_create_kernel_counter(struct perf_event_attr *attr,
 				 int cpu,
-				 struct task_struct *task,
+				 struct task_struct *__safec_nullable task,
 				 perf_overflow_handler_t callback,
-				 void *context);
+				 void *__safec_nullable context);
 
 extern void perf_pmu_migrate_context(struct pmu *pmu,
 				     int src_cpu, int dst_cpu);
@@ -1330,8 +1334,8 @@ struct perf_sample_data {
 	 */
 	u64				ip;
 	struct perf_callchain_entry	*callchain;
-	struct perf_raw_record		*raw;
-	struct perf_branch_stack	*br_stack;
+	struct perf_raw_record		*__safec_nullable raw;
+	struct perf_branch_stack	*__safec_nullable br_stack;
 	u64				*br_stack_cntr;
 	union perf_sample_weight	weight;
 	union  perf_mem_data_src	data_src;
@@ -1407,7 +1411,9 @@ static inline void perf_sample_save_raw_data(struct perf_sample_data *data,
 		sum += frag->size;
 		if (perf_raw_frag_last(frag))
 			break;
-		frag = frag->next;
+		__unsafe {
+			frag = frag->next;
+		}
 	} while (1);
 
 	size = round_up(sum + sizeof(u32), sizeof(u64));
@@ -1568,7 +1574,13 @@ static inline int is_software_event(struct perf_event *event)
  */
 static inline int in_software_context(struct perf_event *event)
 {
+#ifdef __SAFE_C__
+	struct perf_event_pmu_context *__safec_nullable epc = event->pmu_ctx;
+
+	return epc && epc->pmu->task_ctx_nr == perf_sw_context;
+#else
 	return event->pmu_ctx->pmu->task_ctx_nr == perf_sw_context;
+#endif
 }
 
 static inline int is_exclusive_pmu(struct pmu *pmu)
@@ -1741,23 +1753,42 @@ DECLARE_PER_CPU(struct perf_callchain_entry, perf_callchain_entry);
 
 extern void perf_callchain_user(struct perf_callchain_entry_ctx *entry, struct pt_regs *regs);
 extern void perf_callchain_kernel(struct perf_callchain_entry_ctx *entry, struct pt_regs *regs);
-extern struct perf_callchain_entry *
-get_perf_callchain(struct pt_regs *regs, bool kernel, bool user,
+extern struct perf_callchain_entry *__safec_nullable
+get_perf_callchain(struct pt_regs *__safec_nullable regs, bool kernel, bool user,
 		   u32 max_stack, bool crosstask, bool add_mark, u64 defer_cookie);
 extern int get_callchain_buffers(int max_stack);
 extern void put_callchain_buffers(void);
-extern struct perf_callchain_entry *get_callchain_entry(int *rctx);
+extern struct perf_callchain_entry *__safec_nullable get_callchain_entry(int *rctx);
 extern void put_callchain_entry(int rctx);
 
 extern int sysctl_perf_event_max_stack;
 extern int sysctl_perf_event_max_contexts_per_stack;
+
+#ifdef __SAFE_C__
+static inline void __perf_callchain_store_ip(struct perf_callchain_entry *entry,
+					     u64 ip)
+{
+	__unsafe {
+		u64 *__bidi_indexable ips =
+			__unsafe_forge_bidi_indexable(u64 *,
+						      (unsigned long)entry +
+						      offsetof(struct perf_callchain_entry, ip),
+						      (entry->nr + 1) * sizeof(u64));
+		ips[entry->nr++] = ip;
+	}
+}
+#endif
 
 static inline int perf_callchain_store_context(struct perf_callchain_entry_ctx *ctx, u64 ip)
 {
 	if (ctx->contexts < sysctl_perf_event_max_contexts_per_stack) {
 		struct perf_callchain_entry *entry = ctx->entry;
 
+#ifdef __SAFE_C__
+		__perf_callchain_store_ip(entry, ip);
+#else
 		entry->ip[entry->nr++] = ip;
+#endif
 		++ctx->contexts;
 		return 0;
 	} else {
@@ -1771,7 +1802,11 @@ static inline int perf_callchain_store(struct perf_callchain_entry_ctx *ctx, u64
 	if (ctx->nr < ctx->max_stack && !ctx->contexts_maxed) {
 		struct perf_callchain_entry *entry = ctx->entry;
 
+#ifdef __SAFE_C__
+		__perf_callchain_store_ip(entry, ip);
+#else
 		entry->ip[entry->nr++] = ip;
+#endif
 		++ctx->nr;
 		return 0;
 	} else {

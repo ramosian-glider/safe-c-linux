@@ -15,8 +15,8 @@ struct mnt_namespace {
 	struct mount *	root;
 	struct {
 		struct rb_root	mounts;		 /* Protected by namespace_sem */
-		struct rb_node	*mnt_last_node;	 /* last (rightmost) mount in the rbtree */
-		struct rb_node	*mnt_first_node; /* first (leftmost) mount in the rbtree */
+		struct rb_node	*__safec_nullable mnt_last_node;	 /* last (rightmost) mount in the rbtree */
+		struct rb_node	*__safec_nullable mnt_first_node; /* first (leftmost) mount in the rbtree */
 	};
 	struct user_namespace	*user_ns;
 	struct ucounts		*ucounts;
@@ -54,11 +54,15 @@ struct mount {
 	struct mount *mnt_parent;
 	struct dentry *mnt_mountpoint;
 	struct vfsmount mnt;
+#ifndef __SAFE_C__
 	union {
+#endif
 		struct rb_node mnt_node; /* node in the ns->mounts rbtree */
 		struct rcu_head mnt_rcu;
 		struct llist_node mnt_llist;
+#ifndef __SAFE_C__
 	};
+#endif
 #ifdef CONFIG_SMP
 	struct mnt_pcp __percpu *mnt_pcp;
 #else
@@ -67,8 +71,8 @@ struct mount {
 #endif
 	struct list_head mnt_mounts;	/* list of children, anchored here */
 	struct list_head mnt_child;	/* and going through their mnt_child */
-	struct mount *mnt_next_for_sb;	/* the next two fields are hlist_node, */
-	struct mount * __aligned(1) *mnt_pprev_for_sb;
+	struct mount *__safec_nullable mnt_next_for_sb;	/* the next two fields are hlist_node, */
+	struct mount *__safec_nullable __aligned(1) *__safec_nullable mnt_pprev_for_sb;
 					/* except that LSB of pprev is stolen */
 #define WRITE_HOLD 1			/* ... for use by mnt_hold_writers() */
 	const char *mnt_devname;	/* Name of device e.g. /dev/dsk/hda1 */
@@ -77,7 +81,7 @@ struct mount {
 	struct list_head mnt_share;	/* circular list of shared mounts */
 	struct hlist_head mnt_slave_list;/* list of slave mounts */
 	struct hlist_node mnt_slave;	/* slave list entry */
-	struct mount *mnt_master;	/* slave is on master->mnt_slave_list */
+	struct mount *__safec_nullable mnt_master;	/* slave is on master->mnt_slave_list */
 	/*
 	 * Containing namespace (active or deactivating, non-refcounted).
 	 * Normally protected by namespace_sem.
@@ -86,17 +90,21 @@ struct mount {
 	 * reference (because an RCU delay happens between a namespace being
 	 * deactivated and the corresponding passive refcount drop).
 	 */
-	struct mnt_namespace *mnt_ns;
+	struct mnt_namespace *__safec_nullable mnt_ns;
 	struct mountpoint *mnt_mp;	/* where is it mounted */
+#ifndef __SAFE_C__
 	union {
+#endif
 		struct hlist_node mnt_mp_list;	/* list mounts with the same mountpoint */
 		struct hlist_node mnt_umount;	/* on the unmounted list */
+#ifndef __SAFE_C__
 	};
+#endif
 #ifdef CONFIG_FSNOTIFY
 	struct fsnotify_mark_connector __rcu *mnt_fsnotify_marks;
 	__u32 mnt_fsnotify_mask;
 	struct list_head to_notify;	/* need to queue notification */
-	struct mnt_namespace *prev_ns;	/* previous namespace (NULL if none) */
+	struct mnt_namespace *__safec_nullable prev_ns;	/* previous namespace (NULL if none) */
 #endif
 	int mnt_t_flags;		/* namespace_sem-protected flags */
 	int mnt_id;			/* mount identifier, reused */
@@ -107,7 +115,7 @@ struct mount {
 	struct mnt_cover *mnt_cover;	/* the one it may leave behind */
 	struct hlist_head mnt_covers;	/* left behind by its unmounted children */
 	struct hlist_node mnt_ns_visible; /* link in ns->mnt_visible_mounts */
-	struct mount *overmount;	/* mounted on ->mnt_root */
+	struct mount *__safec_nullable overmount;	/* mounted on ->mnt_root */
 } __randomize_layout;
 
 enum {
@@ -150,7 +158,13 @@ extern int __legitimize_mnt(struct vfsmount *, unsigned);
 
 static inline bool __path_is_mountpoint(const struct path *path)
 {
-	struct mount *m = __lookup_mnt(path->mnt, path->dentry);
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct mount *m;
+
+	if (!mnt || !dentry)
+		return false;
+	m = __lookup_mnt(mnt, dentry);
 	return m && likely(!(m->mnt.mnt_flags & MNT_SYNC_UMOUNT));
 }
 
@@ -199,9 +213,17 @@ static inline bool is_anon_ns(struct mnt_namespace *ns)
 
 static inline bool anon_ns_root(const struct mount *m)
 {
+#ifdef __SAFE_C__
+	struct mnt_namespace *__safec_nullable ns = READ_ONCE(m->mnt_ns);
+
+	if (!ns || IS_ERR(ns))
+		return false;
+	return is_anon_ns(ns) && m == ns->root;
+#else
 	struct mnt_namespace *ns = READ_ONCE(m->mnt_ns);
 
 	return !IS_ERR_OR_NULL(ns) && is_anon_ns(ns) && m == ns->root;
+#endif
 }
 
 static inline bool mnt_ns_attached(const struct mount *mnt)
@@ -216,7 +238,16 @@ static inline bool mnt_ns_empty(const struct mnt_namespace *ns)
 
 static inline void move_from_ns(struct mount *mnt)
 {
+#ifdef __SAFE_C__
+	struct mnt_namespace *__safec_nullable ns = mnt->mnt_ns;
+
+	if (!ns) {
+		WARN_ON(1);
+		return;
+	}
+#else
 	struct mnt_namespace *ns = mnt->mnt_ns;
+#endif
 	WARN_ON(!mnt_ns_attached(mnt));
 	if (ns->mnt_last_node == &mnt->mnt_node)
 		ns->mnt_last_node = rb_prev(&mnt->mnt_node);
@@ -243,12 +274,26 @@ static inline void mnt_notify_add(struct mount *m)
 	/* queued already under this namespace_sem hold */
 	if (!list_empty(&m->to_notify))
 		return;
+#ifdef __SAFE_C__
+	{
+		struct mnt_namespace *__safec_nullable mns = m->mnt_ns;
+		struct mnt_namespace *__safec_nullable pns = m->prev_ns;
+
+		/* Optimize the case where there are no watches */
+		if ((mns && mns->n_fsnotify_marks) ||
+		    (pns && pns->n_fsnotify_marks))
+			list_add_tail(&m->to_notify, &notify_list);
+		else
+			m->prev_ns = mns;
+	}
+#else
 	/* Optimize the case where there are no watches */
 	if ((m->mnt_ns && m->mnt_ns->n_fsnotify_marks) ||
 	    (m->prev_ns && m->prev_ns->n_fsnotify_marks))
 		list_add_tail(&m->to_notify, &notify_list);
 	else
 		m->prev_ns = m->mnt_ns;
+#endif
 }
 #else
 static inline void mnt_notify_add(struct mount *m)
@@ -258,12 +303,14 @@ static inline void mnt_notify_add(struct mount *m)
 
 static inline struct mount *topmost_overmount(struct mount *m)
 {
-	while (m->overmount)
-		m = m->overmount;
+	struct mount *__safec_nullable over;
+
+	while ((over = m->overmount))
+		m = over;
 	return m;
 }
 
-static inline bool __test_write_hold(struct mount * __aligned(1) *val)
+static inline bool __test_write_hold(struct mount *__safec_nullable __aligned(1) *__safec_nullable val)
 {
 	return (unsigned long)val & WRITE_HOLD;
 }
@@ -275,14 +322,28 @@ static inline bool test_write_hold(const struct mount *m)
 
 static inline void set_write_hold(struct mount *m)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		m->mnt_pprev_for_sb = __unsafe_forge_single(struct mount *__safec_nullable __aligned(1) *,
+			(unsigned long)m->mnt_pprev_for_sb | WRITE_HOLD);
+	}
+#else
 	m->mnt_pprev_for_sb = (void *)((unsigned long)m->mnt_pprev_for_sb
 				       | WRITE_HOLD);
+#endif
 }
 
 static inline void clear_write_hold(struct mount *m)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		m->mnt_pprev_for_sb = __unsafe_forge_single(struct mount *__safec_nullable __aligned(1) *,
+			(unsigned long)m->mnt_pprev_for_sb & ~WRITE_HOLD);
+	}
+#else
 	m->mnt_pprev_for_sb = (void *)((unsigned long)m->mnt_pprev_for_sb
 				       & ~WRITE_HOLD);
+#endif
 }
 
 struct mnt_namespace *mnt_ns_from_dentry(struct dentry *dentry);

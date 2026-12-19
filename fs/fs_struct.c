@@ -88,7 +88,7 @@ void free_fs_struct(struct fs_struct *fs)
 {
 	path_put(&fs->root);
 	path_put(&fs->pwd);
-	kmem_cache_free(fs_cachep, fs);
+	__unsafe { kmem_cache_free(fs_cachep, fs); }
 }
 
 void exit_fs(struct task_struct *tsk)
@@ -99,8 +99,15 @@ void exit_fs(struct task_struct *tsk)
 		int kill;
 		task_lock(tsk);
 		read_seqlock_excl(&fs->seq);
+#ifdef __SAFE_C__
+		__unsafe {
+			tsk->real_fs = 0;
+			tsk->fs = 0;
+		}
+#else
 		tsk->real_fs = NULL;
 		tsk->fs = NULL;
+#endif
 		kill = !--fs->users;
 		read_sequnlock_excl(&fs->seq);
 		task_unlock(tsk);
@@ -111,7 +118,12 @@ void exit_fs(struct task_struct *tsk)
 
 struct fs_struct *copy_fs_struct(struct fs_struct *old)
 {
+#ifdef __SAFE_C__
+	struct fs_struct *__single __safec_nullable fs;
+	__unsafe { fs = kmem_cache_alloc(fs_cachep, GFP_KERNEL); }
+#else
 	struct fs_struct *fs = kmem_cache_alloc(fs_cachep, GFP_KERNEL);
+#endif
 	/* We don't need to lock fs - think why ;-) */
 	if (fs) {
 		fs->users = 1;
@@ -126,7 +138,7 @@ struct fs_struct *copy_fs_struct(struct fs_struct *old)
 		path_get(&fs->pwd);
 		read_sequnlock_excl(&old->seq);
 	}
-	return fs;
+	__unsafe { return fs; }
 }
 
 int unshare_fs_struct(void)
@@ -185,16 +197,19 @@ EXPORT_SYMBOL_GPL(unshare_fs_struct);
  */
 static inline void validate_fs_switch(struct fs_struct *old_fs)
 {
+	struct fs_struct *__safec_nullable u_fs;
+
 	might_sleep();
 
 	if (likely(current->pid != 1))
 		return;
+	u_fs = userspace_init_fs;
 	/* @old_fs may be dangling but for comparison it's fine */
-	if (old_fs != userspace_init_fs)
+	if (!u_fs || old_fs != u_fs)
 		return;
 	pr_warn("VFS: Pid 1 stopped sharing filesystem state\n");
-	set_fs_root(userspace_init_fs, &init_fs.root);
-	set_fs_pwd(userspace_init_fs, &init_fs.root);
+	set_fs_root(u_fs, &init_fs.root);
+	set_fs_pwd(u_fs, &init_fs.root);
 }
 
 struct fs_struct *switch_fs_struct(struct fs_struct *new_fs)
@@ -215,7 +230,7 @@ struct fs_struct *switch_fs_struct(struct fs_struct *new_fs)
 	}
 
 	validate_fs_switch(fs);
-	return new_fs;
+	__unsafe { return new_fs; }
 }
 
 /* to be mentioned only in INIT_TASK */
@@ -225,7 +240,7 @@ struct fs_struct init_fs = {
 	.umask		= 0022,
 };
 
-struct fs_struct *userspace_init_fs __ro_after_init;
+struct fs_struct *__safec_nullable userspace_init_fs __ro_after_init;
 EXPORT_SYMBOL_GPL(userspace_init_fs);
 
 void __init init_userspace_fs(void)

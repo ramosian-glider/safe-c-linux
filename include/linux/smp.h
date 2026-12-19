@@ -23,7 +23,7 @@ typedef bool (*smp_cond_func_t)(int cpu, void *info);
 struct __call_single_data {
 	struct __call_single_node node;
 	smp_call_func_t func;
-	void *info;
+	void *_Unchecked __safec_nullable info;
 };
 
 #define CSD_INIT(_func, _info) \
@@ -31,7 +31,10 @@ struct __call_single_data {
 
 /* Use __aligned() to avoid to use 2 cache lines for 1 csd */
 typedef struct __call_single_data call_single_data_t
-	__aligned(sizeof(struct __call_single_data));
+#ifndef __SAFE_C__
+	__aligned(sizeof(struct __call_single_data))
+#endif
+	;
 
 #define INIT_CSD(_csd, _func, _info)		\
 do {						\
@@ -47,10 +50,10 @@ extern void __smp_call_single_queue(int cpu, struct llist_node *node);
 /* total number of cpus in this system (may exceed NR_CPUS) */
 extern unsigned int total_cpus;
 
-int smp_call_function_single(int cpuid, smp_call_func_t func, void *info, bool wait);
-
-void on_each_cpu_cond_mask(smp_cond_func_t cond_func, smp_call_func_t func,
-			   void *info, bool wait, const struct cpumask *mask);
+int smp_call_function_single(int cpuid, smp_call_func_t func,
+			     void *__safec_nullable info, bool wait);
+void on_each_cpu_cond_mask(smp_cond_func_t __safec_nullable cond_func, smp_call_func_t func,
+			   void *__safec_nullable info, bool wait, const struct cpumask *mask);
 
 int smp_call_function_single_async(int cpu, call_single_data_t *csd);
 
@@ -66,7 +69,7 @@ int panic_smp_redirect_cpu(int target_cpu, void *msg);
 /*
  * Call a function on all processors
  */
-static inline void on_each_cpu(smp_call_func_t func, void *info, int wait)
+static inline void on_each_cpu(smp_call_func_t func, void *__safec_nullable info, int wait)
 {
 	on_each_cpu_cond_mask(NULL, func, info, wait, cpu_online_mask);
 }
@@ -88,7 +91,7 @@ static inline void on_each_cpu(smp_call_func_t func, void *info, int wait)
  * early_boot_irqs_disabled is set.
  */
 static inline void on_each_cpu_mask(const struct cpumask *mask,
-				    smp_call_func_t func, void *info, bool wait)
+				    smp_call_func_t func, void *__safec_nullable info, bool wait)
 {
 	on_each_cpu_cond_mask(NULL, func, info, wait, mask);
 }
@@ -100,7 +103,7 @@ static inline void on_each_cpu_mask(const struct cpumask *mask,
  * set. Use local_irq_save/restore() instead of local_irq_disable/enable().
  */
 static inline void on_each_cpu_cond(smp_cond_func_t cond_func,
-				    smp_call_func_t func, void *info, bool wait)
+				    smp_call_func_t func, void *__safec_nullable info, bool wait)
 {
 	on_each_cpu_cond_mask(cond_func, func, info, wait, cpu_online_mask);
 }
@@ -159,12 +162,12 @@ extern void smp_cpus_done(unsigned int max_cpus);
 /*
  * Call a function on all other processors
  */
-void smp_call_function(smp_call_func_t func, void *info, int wait);
+void smp_call_function(smp_call_func_t func, void *__safec_nullable info, int wait);
 void smp_call_function_many(const struct cpumask *mask,
-			    smp_call_func_t func, void *info, bool wait);
+			    smp_call_func_t func, void *__safec_nullable info, bool wait);
 
 int smp_call_function_any(const struct cpumask *mask,
-			  smp_call_func_t func, void *info, int wait);
+			  smp_call_func_t func, void *__safec_nullable info, int wait);
 
 void kick_all_cpus_sync(void);
 void wake_up_all_idle_cpus(void);
@@ -197,7 +200,7 @@ static inline void smp_send_stop(void) { }
  *	These macros fold the SMP functionality into a single CPU system
  */
 #define raw_smp_processor_id()			0
-static inline void up_smp_call_function(smp_call_func_t func, void *info)
+static inline void up_smp_call_function(smp_call_func_t func, void *__safec_nullable info)
 {
 }
 #define smp_call_function(func, info, wait) \
@@ -210,7 +213,7 @@ static inline void call_function_init(void) { }
 
 static inline int
 smp_call_function_any(const struct cpumask *mask, smp_call_func_t func,
-		      void *info, int wait)
+		      void *__safec_nullable info, int wait)
 {
 	return smp_call_function_single(0, func, info, wait);
 }

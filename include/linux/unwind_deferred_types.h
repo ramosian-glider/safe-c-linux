@@ -8,7 +8,7 @@
 struct unwind_cache {
 	unsigned long		unwind_completed;
 	unsigned int		nr_entries;
-	unsigned long		entries[];
+	unsigned long		entries[] __safec_counted_by(nr_entries);
 };
 
 /*
@@ -34,7 +34,7 @@ union unwind_task_id {
 
 struct unwind_task_info {
 	atomic_long_t		unwind_mask;
-	struct unwind_cache	*cache;
+	struct unwind_cache	*__safec_nullable cache;
 	struct callback_head	work;
 	union unwind_task_id	id;
 };

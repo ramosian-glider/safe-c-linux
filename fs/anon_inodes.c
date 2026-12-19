@@ -26,8 +26,8 @@
 
 #include "internal.h"
 
-static struct vfsmount *anon_inode_mnt __ro_after_init;
-static struct inode *anon_inode_inode __ro_after_init;
+static struct vfsmount *__safec_nullable anon_inode_mnt __ro_after_init;
+static struct inode *__safec_nullable anon_inode_inode __ro_after_init;
 
 /*
  * User space expects anonymous inodes to have no file type in st_mode.
@@ -50,7 +50,12 @@ int anon_inode_getattr(const struct mnt_idmap *idmap, const struct path *path,
 		       struct kstat *stat, u32 request_mask,
 		       unsigned int query_flags)
 {
-	struct inode *inode = d_inode(path->dentry);
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+
+	if (!dentry)
+		return -ENOENT;
+	inode = d_inode(dentry);
 
 	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
 	stat->mode &= ~S_IFMT;
@@ -73,8 +78,10 @@ static const struct inode_operations anon_inode_operations = {
  */
 static char *anon_inodefs_dname(struct dentry *dentry, char *buffer, int buflen)
 {
-	return dynamic_dname(buffer, buflen, "anon_inode:%s",
-				dentry->d_name.name);
+	__unsafe {
+		return dynamic_dname(buffer, buflen, "anon_inode:%s",
+				     __unsafe_forge_null_terminated(const char *, dentry->d_name.name));
+	}
 }
 
 static const struct dentry_operations anon_inodefs_dentry_operations = {
@@ -119,11 +126,21 @@ struct inode *anon_inode_make_secure_inode(struct super_block *sb, const char *n
 		return inode;
 	inode->i_flags &= ~S_PRIVATE;
 	inode->i_op = &anon_inode_operations;
+#ifdef __SAFE_C__
+	{
+		struct qstr qname = { .len = strlen(name) };
+
+		__unsafe { qname.name = __unsafe_forge_single(const unsigned char *, name); }
+		error = security_inode_init_security_anon(inode, &qname,
+							  context_inode);
+	}
+#else
 	error =	security_inode_init_security_anon(inode, &QSTR(name),
 						  context_inode);
+#endif
 	if (error) {
 		iput(inode);
-		return ERR_PTR(error);
+		__unsafe { return ERR_PTR(error); }
 	}
 	return inode;
 }
@@ -136,22 +153,31 @@ static struct file *__anon_inode_getfile(const char *name,
 					 bool make_inode)
 {
 	struct inode *inode;
-	struct file *file;
+	struct file *__single file;
 
-	if (fops->owner && !try_module_get(fops->owner))
-		return ERR_PTR(-ENOENT);
+	if (fops->owner && !try_module_get(fops->owner)) {
+		__unsafe { return ERR_PTR(-ENOENT); }
+	}
 
 	if (make_inode) {
+		if (!anon_inode_mnt) {
+			__unsafe { file = ERR_PTR(-ENODEV); }
+			goto err;
+		}
 		inode =	anon_inode_make_secure_inode(anon_inode_mnt->mnt_sb,
 						     name, context_inode);
 		if (IS_ERR(inode)) {
-			file = ERR_CAST(inode);
+			__unsafe { file = ERR_CAST(inode); }
 			goto err;
 		}
 	} else {
+		if (!anon_inode_mnt || !anon_inode_inode) {
+			__unsafe { file = ERR_PTR(-ENODEV); }
+			goto err;
+		}
 		inode =	anon_inode_inode;
 		if (IS_ERR(inode)) {
-			file = ERR_PTR(-ENODEV);
+			__unsafe { file = ERR_PTR(-ENODEV); }
 			goto err;
 		}
 		/*
@@ -199,7 +225,11 @@ struct file *anon_inode_getfile(const char *name,
 				const struct file_operations *fops,
 				void *priv, int flags)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __anon_inode_getfile(name, fops, priv, flags, 0, false); }
+#else
 	return __anon_inode_getfile(name, fops, priv, flags, NULL, false);
+#endif
 }
 EXPORT_SYMBOL_GPL(anon_inode_getfile);
 
@@ -227,7 +257,11 @@ struct file *anon_inode_getfile_fmode(const char *name,
 {
 	struct file *file;
 
+#ifdef __SAFE_C__
+	__unsafe { file = __anon_inode_getfile(name, fops, priv, flags, 0, false); }
+#else
 	file = __anon_inode_getfile(name, fops, priv, flags, NULL, false);
+#endif
 	if (!IS_ERR(file))
 		file->f_mode |= f_mode;
 
@@ -302,7 +336,11 @@ static int __anon_inode_getfd(const char *name,
 int anon_inode_getfd(const char *name, const struct file_operations *fops,
 		     void *priv, int flags)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __anon_inode_getfd(name, fops, priv, flags, 0, false); }
+#else
 	return __anon_inode_getfd(name, fops, priv, flags, NULL, false);
+#endif
 }
 EXPORT_SYMBOL_GPL(anon_inode_getfd);
 
@@ -342,6 +380,20 @@ int anon_inode_create_getfd(const char *name, const struct file_operations *fops
 
 static int __init anon_inode_init(void)
 {
+#ifdef __SAFE_C__
+	struct vfsmount *mnt = kern_mount(&anon_inode_fs_type);
+	struct inode *inode;
+
+	if (IS_ERR(mnt))
+		panic("anon_inode_init() kernel mount failed (%ld)\n", PTR_ERR(mnt));
+	anon_inode_mnt = mnt;
+
+	inode = alloc_anon_inode(mnt->mnt_sb);
+	if (IS_ERR(inode))
+		panic("anon_inode_init() inode allocation failed (%ld)\n", PTR_ERR(inode));
+	inode->i_op = &anon_inode_operations;
+	anon_inode_inode = inode;
+#else
 	anon_inode_mnt = kern_mount(&anon_inode_fs_type);
 	if (IS_ERR(anon_inode_mnt))
 		panic("anon_inode_init() kernel mount failed (%ld)\n", PTR_ERR(anon_inode_mnt));
@@ -350,6 +402,7 @@ static int __init anon_inode_init(void)
 	if (IS_ERR(anon_inode_inode))
 		panic("anon_inode_init() inode allocation failed (%ld)\n", PTR_ERR(anon_inode_inode));
 	anon_inode_inode->i_op = &anon_inode_operations;
+#endif
 
 	return 0;
 }

@@ -61,6 +61,17 @@ static const u32 sha256_K[64] = {
 #define s0(x) (ror32((x), 7) ^ ror32((x), 18) ^ ((x) >> 3))
 #define s1(x) (ror32((x), 17) ^ ror32((x), 19) ^ ((x) >> 10))
 
+#ifdef __SAFE_C__
+static inline void LOAD_OP(int I, u32 *__counted_by(64) W, const u8 *__counted_by(64) input)
+{
+	W[I] = get_unaligned_be32(input + I * 4);
+}
+
+static inline void BLEND_OP(int I, u32 *__counted_by(64) W)
+{
+	W[I] = s1(W[I - 2]) + W[I - 7] + s0(W[I - 15]) + W[I - 16];
+}
+#else
 static inline void LOAD_OP(int I, u32 *W, const u8 *input)
 {
 	W[I] = get_unaligned_be32((__u32 *)input + I);
@@ -70,6 +81,7 @@ static inline void BLEND_OP(int I, u32 *W)
 {
 	W[I] = s1(W[I - 2]) + W[I - 7] + s0(W[I - 15]) + W[I - 16];
 }
+#endif
 
 #define SHA256_ROUND(i, a, b, c, d, e, f, g, h)                    \
 	do {                                                       \
@@ -80,8 +92,14 @@ static inline void BLEND_OP(int I, u32 *W)
 		h = t1 + t2;                                       \
 	} while (0)
 
+#ifdef __SAFE_C__
+static void sha256_block_generic(struct sha256_block_state *state,
+				 const u8 *__counted_by(64) input,
+				 u32 *__counted_by(64) W)
+#else
 static void sha256_block_generic(struct sha256_block_state *state,
 				 const u8 *input, u32 W[64])
+#endif
 {
 	u32 a, b, c, d, e, f, g, h;
 	int i;
@@ -143,6 +161,19 @@ static void sha256_block_generic(struct sha256_block_state *state,
 }
 
 static void __maybe_unused
+#ifdef __SAFE_C__
+sha256_blocks_generic(struct sha256_block_state *state,
+		      const u8 *__counted_by(nblocks * SHA256_BLOCK_SIZE) data,
+		      size_t nblocks)
+{
+	u32 W[64];
+
+	for (size_t i = 0; i < nblocks; i++)
+		sha256_block_generic(state, data + i * SHA256_BLOCK_SIZE, W);
+
+	memzero_explicit(W, sizeof(W));
+}
+#else
 sha256_blocks_generic(struct sha256_block_state *state,
 		      const u8 *data, size_t nblocks)
 {
@@ -155,6 +186,7 @@ sha256_blocks_generic(struct sha256_block_state *state,
 
 	memzero_explicit(W, sizeof(W));
 }
+#endif
 
 #if defined(CONFIG_CRYPTO_LIB_SHA256_ARCH) && !defined(__DISABLE_EXPORTS)
 #include "sha256.h" /* $(SRCARCH)/sha256.h */
@@ -185,6 +217,13 @@ EXPORT_SYMBOL_GPL(sha256_init);
 void __sha256_update(struct __sha256_ctx *ctx, const u8 *data, size_t len)
 {
 	size_t partial = ctx->bytecount % SHA256_BLOCK_SIZE;
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, data, len); }
+#else
+	const u8 *p = data;
+#endif
 
 	ctx->bytecount += len;
 
@@ -194,8 +233,8 @@ void __sha256_update(struct __sha256_ctx *ctx, const u8 *data, size_t len)
 		if (partial) {
 			size_t l = SHA256_BLOCK_SIZE - partial;
 
-			memcpy(&ctx->buf[partial], data, l);
-			data += l;
+			memcpy(&ctx->buf[partial], p, l);
+			p += l;
 			len -= l;
 
 			sha256_blocks(&ctx->state, ctx->buf, 1);
@@ -205,13 +244,13 @@ void __sha256_update(struct __sha256_ctx *ctx, const u8 *data, size_t len)
 		len %= SHA256_BLOCK_SIZE;
 
 		if (nblocks) {
-			sha256_blocks(&ctx->state, data, nblocks);
-			data += nblocks * SHA256_BLOCK_SIZE;
+			sha256_blocks(&ctx->state, p, nblocks);
+			p += nblocks * SHA256_BLOCK_SIZE;
 		}
 		partial = 0;
 	}
 	if (len)
-		memcpy(&ctx->buf[partial], data, len);
+		memcpy(&ctx->buf[partial], p, len);
 }
 EXPORT_SYMBOL(__sha256_update);
 
@@ -220,6 +259,13 @@ static void __sha256_final(struct __sha256_ctx *ctx,
 {
 	u64 bitcount = ctx->bytecount << 3;
 	size_t partial = ctx->bytecount % SHA256_BLOCK_SIZE;
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable o;
+
+	__unsafe { o = __unsafe_forge_bidi_indexable(u8 *, out, digest_size); }
+#else
+	u8 *o = out;
+#endif
 
 	ctx->buf[partial++] = 0x80;
 	if (partial > SHA256_BLOCK_SIZE - 8) {
@@ -228,11 +274,11 @@ static void __sha256_final(struct __sha256_ctx *ctx,
 		partial = 0;
 	}
 	memset(&ctx->buf[partial], 0, SHA256_BLOCK_SIZE - 8 - partial);
-	*(__be64 *)&ctx->buf[SHA256_BLOCK_SIZE - 8] = cpu_to_be64(bitcount);
+	put_unaligned_be64(bitcount, &ctx->buf[SHA256_BLOCK_SIZE - 8]);
 	sha256_blocks(&ctx->state, ctx->buf, 1);
 
 	for (size_t i = 0; i < digest_size; i += 4)
-		put_unaligned_be32(ctx->state.h[i / 4], out + i);
+		put_unaligned_be32(ctx->state.h[i / 4], o + i);
 }
 
 void sha224_final(struct sha224_ctx *ctx, u8 out[SHA224_DIGEST_SIZE])
@@ -341,7 +387,17 @@ static void __hmac_sha256_preparekey(struct sha256_block_state *istate,
 		else
 			sha256(raw_key, raw_key_len, derived_key.b);
 	} else {
+#ifdef __SAFE_C__
+		const u8 *__bidi_indexable k;
+
+		__unsafe {
+			k = __unsafe_forge_bidi_indexable(const u8 *, raw_key,
+							  raw_key_len);
+		}
+		memcpy(derived_key.b, k, raw_key_len);
+#else
 		memcpy(derived_key.b, raw_key, raw_key_len);
+#endif
 	}
 
 	for (size_t i = 0; i < ARRAY_SIZE(derived_key.w); i++)
@@ -403,18 +459,25 @@ EXPORT_SYMBOL_GPL(hmac_sha256_init_usingrawkey);
 static void __hmac_sha256_final(struct __hmac_sha256_ctx *ctx,
 				u8 *out, size_t digest_size)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable o;
+
+	__unsafe { o = __unsafe_forge_bidi_indexable(u8 *, out, digest_size); }
+#else
+	u8 *o = out;
+#endif
 	/* Generate the padded input for the outer hash in ctx->sha_ctx.buf. */
 	__sha256_final(&ctx->sha_ctx, ctx->sha_ctx.buf, digest_size);
 	memset(&ctx->sha_ctx.buf[digest_size], 0,
 	       SHA256_BLOCK_SIZE - digest_size);
 	ctx->sha_ctx.buf[digest_size] = 0x80;
-	*(__be32 *)&ctx->sha_ctx.buf[SHA256_BLOCK_SIZE - 4] =
-		cpu_to_be32(8 * (SHA256_BLOCK_SIZE + digest_size));
+	put_unaligned_be32(8 * (SHA256_BLOCK_SIZE + digest_size),
+			   &ctx->sha_ctx.buf[SHA256_BLOCK_SIZE - 4]);
 
 	/* Compute the outer hash, which gives the HMAC value. */
 	sha256_blocks(&ctx->ostate, ctx->sha_ctx.buf, 1);
 	for (size_t i = 0; i < digest_size; i += 4)
-		put_unaligned_be32(ctx->ostate.h[i / 4], out + i);
+		put_unaligned_be32(ctx->ostate.h[i / 4], o + i);
 
 	memzero_explicit(ctx, sizeof(*ctx));
 }

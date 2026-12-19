@@ -37,7 +37,7 @@ enum {
 	BTS_STATE_ACTIVE,
 };
 
-static struct bts_ctx __percpu *bts_ctx;
+static struct bts_ctx __percpu *__safec_nullable bts_ctx;
 
 #define BTS_RECORD_SIZE		24
 #define BTS_SAFETY_MARGIN	4080
@@ -58,7 +58,7 @@ struct bts_buffer {
 	local_t		data_size;
 	local_t		head;
 	unsigned long	end;
-	void		**data_pages;
+	void		**__safec_counted_by(nr_pages) data_pages;
 	struct bts_phys	buf[] __counted_by(nr_bufs);
 };
 
@@ -66,7 +66,7 @@ static struct pmu bts_pmu;
 
 static int buf_nr_pages(struct page *page)
 {
-	return 1 << page_private(page);
+	__unsafe { return 1 << page_private(page); }
 }
 
 static size_t buf_size(struct page *page)
@@ -74,7 +74,7 @@ static size_t buf_size(struct page *page)
 	return buf_nr_pages(page) * PAGE_SIZE;
 }
 
-static void *
+static void *__safec_nullable
 bts_buffer_setup_aux(struct perf_event *event, void **pages,
 		     int nr_pages, bool overwrite)
 {
@@ -85,10 +85,19 @@ bts_buffer_setup_aux(struct perf_event *event, void **pages,
 	unsigned long offset;
 	size_t size = nr_pages << PAGE_SHIFT;
 	int pg, nr_buf, pad;
+#ifdef __SAFE_C__
+	void **p_arr;
+
+	__unsafe {
+		p_arr = __unsafe_forge_bidi_indexable(void **, pages, sizeof(void *) * nr_pages);
+	}
+#else
+	void **p_arr = pages;
+#endif
 
 	/* count all the high order buffers */
 	for (pg = 0, nr_buf = 0; pg < nr_pages;) {
-		page = virt_to_page(pages[pg]);
+		page = virt_to_page(p_arr[pg]);
 		pg += buf_nr_pages(page);
 		nr_buf++;
 	}
@@ -103,16 +112,25 @@ bts_buffer_setup_aux(struct perf_event *event, void **pages,
 	if (!bb)
 		return NULL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		bb->nr_bufs = nr_buf;
+		bb->snapshot = overwrite;
+		bb->nr_pages = nr_pages;
+		bb->data_pages = p_arr;
+	}
+#else
 	bb->nr_pages = nr_pages;
 	bb->nr_bufs = nr_buf;
 	bb->snapshot = overwrite;
 	bb->data_pages = pages;
+#endif
 	bb->real_size = size - size % BTS_RECORD_SIZE;
 
 	for (pg = 0, nr_buf = 0, offset = 0, pad = 0; nr_buf < bb->nr_bufs; nr_buf++) {
 		unsigned int __nr_pages;
 
-		page = virt_to_page(pages[pg]);
+		page = virt_to_page(p_arr[pg]);
 		__nr_pages = buf_nr_pages(page);
 		bb->buf[nr_buf].page = page;
 		bb->buf[nr_buf].offset = offset;
@@ -125,7 +143,7 @@ bts_buffer_setup_aux(struct perf_event *event, void **pages,
 		offset += __nr_pages << PAGE_SHIFT;
 	}
 
-	return bb;
+	__unsafe { return bb; }
 }
 
 static void bts_buffer_free_aux(void *data)
@@ -146,6 +164,9 @@ bts_config_buffer(struct bts_buffer *bb)
 	struct bts_phys *phys = &bb->buf[bb->cur_buf];
 	unsigned long index, thresh = 0, end = phys->size;
 	struct page *page = phys->page;
+
+	if (!ds)
+		return;
 
 	index = local_read(&bb->head);
 
@@ -175,18 +196,43 @@ static void bts_buffer_pad_out(struct bts_phys *phys, unsigned long head)
 {
 	unsigned long index = head - phys->offset;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__bidi_indexable p = __unsafe_forge_bidi_indexable(void *,
+			page_address(phys->page), phys->size);
+		memset(p + index, 0, phys->size - index);
+	}
+#else
 	memset(page_address(phys->page) + index, 0, phys->size - index);
+#endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct bts_buffer *__safec_nullable
+bts_get_aux_buf(struct perf_output_handle *handle, struct perf_event *__safec_nullable event)
+{
+	return event ? perf_aux_output_begin(handle, event) : perf_get_aux(handle);
+}
+#else
+#define bts_get_aux_buf(handle, event) \
+	((event) ? perf_aux_output_begin((handle), (event)) : perf_get_aux(handle))
+#endif
 
 static void bts_update(struct bts_ctx *bts)
 {
 	int cpu = raw_smp_processor_id();
 	struct debug_store *ds = per_cpu(cpu_hw_events, cpu).ds;
+#ifdef __SAFE_C__
+	struct bts_buffer *__single __safec_nullable bb = bts_get_aux_buf(&bts->handle, NULL);
+#else
 	struct bts_buffer *bb = perf_get_aux(&bts->handle);
-	unsigned long index = ds->bts_index - ds->bts_buffer_base, old, head;
+#endif
+	unsigned long index, old, head;
 
-	if (!bb)
+	if (!bb || !ds)
 		return;
+
+	index = ds->bts_index - ds->bts_buffer_base;
 
 	head = index + bts_buffer_offset(bb, bb->cur_buf);
 	old = local_xchg(&bb->head, head);
@@ -230,7 +276,13 @@ bts_buffer_reset(struct bts_buffer *bb, struct perf_output_handle *handle);
 static void __bts_event_start(struct perf_event *event)
 {
 	struct bts_ctx *bts = this_cpu_ptr(bts_ctx);
+#ifdef __SAFE_C__
+	struct bts_buffer *__single __safec_nullable bb = bts_get_aux_buf(&bts->handle, NULL);
+	if (!bb)
+		return;
+#else
 	struct bts_buffer *bb = perf_get_aux(&bts->handle);
+#endif
 	u64 config = 0;
 
 	if (!bb->snapshot)
@@ -259,10 +311,10 @@ static void bts_event_start(struct perf_event *event, int flags)
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
 	struct bts_ctx *bts = this_cpu_ptr(bts_ctx);
-	struct bts_buffer *bb;
+	struct bts_buffer *__single __safec_nullable bb;
 
-	bb = perf_aux_output_begin(&bts->handle, event);
-	if (!bb)
+	bb = bts_get_aux_buf(&bts->handle, event);
+	if (!bb || !cpuc->ds)
 		goto fail_stop;
 
 	if (bts_buffer_reset(bb, &bts->handle))
@@ -304,14 +356,14 @@ static void bts_event_stop(struct perf_event *event, int flags)
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
 	struct bts_ctx *bts = this_cpu_ptr(bts_ctx);
-	struct bts_buffer *bb = NULL;
+	struct bts_buffer *__single __safec_nullable bb = NULL;
 	int state = READ_ONCE(bts->state);
 
 	if (state == BTS_STATE_ACTIVE)
 		__bts_event_stop(event, BTS_STATE_STOPPED);
 
 	if (state != BTS_STATE_STOPPED)
-		bb = perf_get_aux(&bts->handle);
+		bb = bts_get_aux_buf(&bts->handle, NULL);
 
 	event->hw.state |= PERF_HES_STOPPED;
 
@@ -327,10 +379,12 @@ static void bts_event_stop(struct perf_event *event, int flags)
 					    local_xchg(&bb->data_size, 0));
 		}
 
-		cpuc->ds->bts_index = bts->ds_back.bts_buffer_base;
-		cpuc->ds->bts_buffer_base = bts->ds_back.bts_buffer_base;
-		cpuc->ds->bts_absolute_maximum = bts->ds_back.bts_absolute_maximum;
-		cpuc->ds->bts_interrupt_threshold = bts->ds_back.bts_interrupt_threshold;
+		if (cpuc->ds) {
+			cpuc->ds->bts_index = bts->ds_back.bts_buffer_base;
+			cpuc->ds->bts_buffer_base = bts->ds_back.bts_buffer_base;
+			cpuc->ds->bts_absolute_maximum = bts->ds_back.bts_absolute_maximum;
+			cpuc->ds->bts_interrupt_threshold = bts->ds_back.bts_interrupt_threshold;
+		}
 	}
 }
 
@@ -460,7 +514,7 @@ int intel_bts_interrupt(void)
 	struct debug_store *ds = this_cpu_ptr(&cpu_hw_events)->ds;
 	struct bts_ctx *bts;
 	struct perf_event *event;
-	struct bts_buffer *bb;
+	struct bts_buffer *__single __safec_nullable bb;
 	s64 old_head;
 	int err = -ENOSPC, handled = 0;
 
@@ -483,7 +537,7 @@ int intel_bts_interrupt(void)
 	if (READ_ONCE(bts->state) == BTS_STATE_STOPPED)
 		return handled;
 
-	bb = perf_get_aux(&bts->handle);
+	bb = bts_get_aux_buf(&bts->handle, NULL);
 	if (!bb)
 		return handled;
 
@@ -504,7 +558,7 @@ int intel_bts_interrupt(void)
 
 	perf_aux_output_end(&bts->handle, local_xchg(&bb->data_size, 0));
 
-	bb = perf_aux_output_begin(&bts->handle, event);
+	bb = bts_get_aux_buf(&bts->handle, event);
 	if (bb)
 		err = bts_buffer_reset(bb, &bts->handle);
 
@@ -622,7 +676,7 @@ static __init int bts_init(void)
 		return -ENODEV;
 	}
 
-	bts_ctx = alloc_percpu(struct bts_ctx);
+	__unsafe { bts_ctx = alloc_percpu(struct bts_ctx); }
 	if (!bts_ctx)
 		return -ENOMEM;
 

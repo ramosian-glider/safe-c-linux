@@ -660,9 +660,29 @@ static inline bool sk_user_data_is_nocopy(const struct sock *sk)
  * The caller must be holding sk->sk_callback_lock.
  */
 static inline void *
+__safec_nullable
 __locked_read_sk_user_data_with_flags(const struct sock *sk,
 				      uintptr_t flags)
 {
+#ifdef __SAFE_C__
+	uintptr_t sk_user_data;
+
+	__unsafe {
+		sk_user_data = (uintptr_t)rcu_dereference_check(
+			*(void __rcu * const *)&sk->sk_user_data,
+			lockdep_is_held(&sk->sk_callback_lock));
+	}
+
+	WARN_ON_ONCE(flags & SK_USER_DATA_PTRMASK);
+
+	if ((sk_user_data & flags) == flags) {
+		__unsafe {
+			return __unsafe_forge_single(void *,
+						     (void *)(sk_user_data & SK_USER_DATA_PTRMASK));
+		}
+	}
+	return NULL;
+#else
 	uintptr_t sk_user_data =
 		(uintptr_t)rcu_dereference_check(__sk_user_data(sk),
 						 lockdep_is_held(&sk->sk_callback_lock));
@@ -672,6 +692,7 @@ __locked_read_sk_user_data_with_flags(const struct sock *sk,
 	if ((sk_user_data & flags) == flags)
 		return (void *)(sk_user_data & SK_USER_DATA_PTRMASK);
 	return NULL;
+#endif
 }
 
 /**
@@ -683,9 +704,28 @@ __locked_read_sk_user_data_with_flags(const struct sock *sk,
  * @flags: flag bits
  */
 static inline void *
+__safec_nullable
 __rcu_dereference_sk_user_data_with_flags(const struct sock *sk,
 					  uintptr_t flags)
 {
+#ifdef __SAFE_C__
+	uintptr_t sk_user_data;
+
+	__unsafe {
+		sk_user_data = (uintptr_t)rcu_dereference(
+			*(void __rcu * const *)&sk->sk_user_data);
+	}
+
+	WARN_ON_ONCE(flags & SK_USER_DATA_PTRMASK);
+
+	if ((sk_user_data & flags) == flags) {
+		__unsafe {
+			return __unsafe_forge_single(void *,
+						     (void *)(sk_user_data & SK_USER_DATA_PTRMASK));
+		}
+	}
+	return NULL;
+#else
 	uintptr_t sk_user_data = (uintptr_t)rcu_dereference(__sk_user_data(sk));
 
 	WARN_ON_ONCE(flags & SK_USER_DATA_PTRMASK);
@@ -693,6 +733,7 @@ __rcu_dereference_sk_user_data_with_flags(const struct sock *sk,
 	if ((sk_user_data & flags) == flags)
 		return (void *)(sk_user_data & SK_USER_DATA_PTRMASK);
 	return NULL;
+#endif
 }
 
 #define rcu_dereference_sk_user_data(sk)				\
@@ -763,45 +804,59 @@ static inline void sk_peek_offset_fwd(struct sock *sk, int val)
  */
 static inline struct sock *sk_entry(const struct hlist_node *node)
 {
-	return hlist_entry(node, struct sock, sk_node);
+	__unsafe { return hlist_entry(node, struct sock, sk_node); }
 }
 
 static inline struct sock *__sk_head(const struct hlist_head *head)
 {
-	return hlist_entry(head->first, struct sock, sk_node);
+	__unsafe { return hlist_entry(head->first, struct sock, sk_node); }
 }
 
-static inline struct sock *sk_head(const struct hlist_head *head)
+static inline struct sock *
+__safec_nullable
+sk_head(const struct hlist_head *head)
 {
 	return hlist_empty(head) ? NULL : __sk_head(head);
 }
 
 static inline struct sock *__sk_nulls_head(const struct hlist_nulls_head *head)
 {
-	return hlist_nulls_entry(head->first, struct sock, sk_nulls_node);
+	__unsafe {
+		return hlist_nulls_entry(head->first, struct sock, sk_nulls_node);
+	}
 }
 
-static inline struct sock *sk_nulls_head(const struct hlist_nulls_head *head)
+static inline struct sock *
+__safec_nullable
+sk_nulls_head(const struct hlist_nulls_head *head)
 {
 	return hlist_nulls_empty(head) ? NULL : __sk_nulls_head(head);
 }
 
-static inline struct sock *sk_next(const struct sock *sk)
+static inline struct sock *
+__safec_nullable
+sk_next(const struct sock *sk)
 {
-	return hlist_entry_safe(sk->sk_node.next, struct sock, sk_node);
+	__unsafe {
+		return hlist_entry_safe(sk->sk_node.next, struct sock, sk_node);
+	}
 }
 
-static inline struct sock *sk_nulls_next(const struct sock *sk)
+static inline struct sock *
+__safec_nullable
+sk_nulls_next(const struct sock *sk)
 {
-	return (!is_a_nulls(sk->sk_nulls_node.next)) ?
-		hlist_nulls_entry(sk->sk_nulls_node.next,
-				  struct sock, sk_nulls_node) :
-		NULL;
+	__unsafe {
+		return (!is_a_nulls(sk->sk_nulls_node.next)) ?
+			hlist_nulls_entry(sk->sk_nulls_node.next,
+					  struct sock, sk_nulls_node) :
+			NULL;
+	}
 }
 
 static inline bool sk_unhashed(const struct sock *sk)
 {
-	return hlist_unhashed(&sk->sk_node);
+	__unsafe { return hlist_unhashed(&sk->sk_node); }
 }
 
 static inline bool sk_hashed(const struct sock *sk)
@@ -816,7 +871,7 @@ static inline void sk_node_init(struct hlist_node *node)
 
 static inline void __sk_del_node(struct sock *sk)
 {
-	__hlist_del(&sk->sk_node);
+	__unsafe { __hlist_del(&sk->sk_node); }
 }
 
 /* NB: equivalent to hlist_del_init_rcu */
@@ -824,7 +879,7 @@ static inline bool __sk_del_node_init(struct sock *sk)
 {
 	if (sk_hashed(sk)) {
 		__sk_del_node(sk);
-		sk_node_init(&sk->sk_node);
+		__unsafe { sk_node_init(&sk->sk_node); }
 		return true;
 	}
 	return false;
@@ -863,7 +918,7 @@ static inline bool sk_del_node_init(struct sock *sk)
 static inline bool __sk_nulls_del_node_init_rcu(struct sock *sk)
 {
 	if (sk_hashed(sk)) {
-		hlist_nulls_del_init_rcu(&sk->sk_nulls_node);
+		__unsafe { hlist_nulls_del_init_rcu(&sk->sk_nulls_node); }
 		return true;
 	}
 	return false;
@@ -883,8 +938,10 @@ static inline bool sk_nulls_replace_node_init_rcu(struct sock *old,
 						  struct sock *new)
 {
 	if (sk_hashed(old)) {
-		hlist_nulls_replace_init_rcu(&old->sk_nulls_node,
-					     &new->sk_nulls_node);
+		__unsafe {
+			hlist_nulls_replace_init_rcu(&old->sk_nulls_node,
+						     &new->sk_nulls_node);
+		}
 		__sock_put(old);
 		return true;
 	}
@@ -894,7 +951,7 @@ static inline bool sk_nulls_replace_node_init_rcu(struct sock *old,
 
 static inline void __sk_add_node(struct sock *sk, struct hlist_head *list)
 {
-	hlist_add_head(&sk->sk_node, list);
+	__unsafe { hlist_add_head(&sk->sk_node, list); }
 }
 
 static inline void sk_add_node(struct sock *sk, struct hlist_head *list)
@@ -907,26 +964,27 @@ static inline void sk_add_node_rcu(struct sock *sk, struct hlist_head *list)
 {
 	sock_hold(sk);
 	if (IS_ENABLED(CONFIG_IPV6) && sk->sk_reuseport &&
-	    sk->sk_family == AF_INET6)
-		hlist_add_tail_rcu(&sk->sk_node, list);
-	else
-		hlist_add_head_rcu(&sk->sk_node, list);
+	    sk->sk_family == AF_INET6) {
+		__unsafe { hlist_add_tail_rcu(&sk->sk_node, list); }
+	} else {
+		__unsafe { hlist_add_head_rcu(&sk->sk_node, list); }
+	}
 }
 
 static inline void sk_add_node_tail_rcu(struct sock *sk, struct hlist_head *list)
 {
 	sock_hold(sk);
-	hlist_add_tail_rcu(&sk->sk_node, list);
+	__unsafe { hlist_add_tail_rcu(&sk->sk_node, list); }
 }
 
 static inline void __sk_nulls_add_node_rcu(struct sock *sk, struct hlist_nulls_head *list)
 {
-	hlist_nulls_add_head_rcu(&sk->sk_nulls_node, list);
+	__unsafe { hlist_nulls_add_head_rcu(&sk->sk_nulls_node, list); }
 }
 
 static inline void __sk_nulls_add_node_tail_rcu(struct sock *sk, struct hlist_nulls_head *list)
 {
-	hlist_nulls_add_tail_rcu(&sk->sk_nulls_node, list);
+	__unsafe { hlist_nulls_add_tail_rcu(&sk->sk_nulls_node, list); }
 }
 
 static inline void sk_nulls_add_node_rcu(struct sock *sk, struct hlist_nulls_head *list)
@@ -1142,11 +1200,12 @@ static inline void __sk_add_backlog(struct sock *sk, struct sk_buff *skb)
 
 	if (!sk->sk_backlog.tail)
 		WRITE_ONCE(sk->sk_backlog.head, skb);
-	else
-		sk->sk_backlog.tail->next = skb;
+	else {
+		__unsafe { sk->sk_backlog.tail->next = skb; }
+	}
 
 	WRITE_ONCE(sk->sk_backlog.tail, skb);
-	skb->next = NULL;
+	__unsafe { skb->next = NULL; }
 }
 
 /*
@@ -1276,10 +1335,14 @@ struct sk_psock;
  */
 static inline void sk_prot_clear_nulls(struct sock *sk, int size)
 {
-	if (offsetof(struct sock, sk_node.next) != 0)
-		memset(sk, 0, offsetof(struct sock, sk_node.next));
-	memset(&sk->sk_node.pprev, 0,
-	       size - offsetof(struct sock, sk_node.pprev));
+	__unsafe {
+		if (offsetof(struct sock, sk_node.next) != 0)
+			memset(__unsafe_forge_bidi_indexable(void *, sk, size),
+			       0, offsetof(struct sock, sk_node.next));
+		memset(__unsafe_forge_bidi_indexable(void *, &sk->sk_node.pprev,
+						     size - offsetof(struct sock, sk_node.pprev)),
+		       0, size - offsetof(struct sock, sk_node.pprev));
+	}
 }
 
 struct proto_accept_arg {
@@ -1564,7 +1627,18 @@ void __sk_mem_reclaim(struct sock *sk, int amount);
 /* sysctl_mem values are in pages */
 static inline long sk_prot_mem_limits(const struct sock *sk, int index)
 {
+#ifdef __SAFE_C__
+	long *mem;
+
+	__unsafe {
+		mem = __unsafe_forge_bidi_indexable(long *,
+						    sk->sk_prot->sysctl_mem,
+						    3 * sizeof(long));
+	}
+	return READ_ONCE(mem[index]);
+#else
 	return READ_ONCE(sk->sk_prot->sysctl_mem[index]);
+#endif
 }
 
 static inline int sk_mem_pages(int amt)
@@ -1834,7 +1908,13 @@ static inline void sock_release_ownership(struct sock *sk)
 /* no reclassification while locks are held */
 static inline bool sock_allow_reclassification(const struct sock *csk)
 {
+#ifdef __SAFE_C__
+	struct sock *sk;
+
+	__unsafe { sk = (struct sock *)csk; }
+#else
 	struct sock *sk = (struct sock *)csk;
+#endif
 
 	return !sock_owned_by_user_nocheck(sk) &&
 		!spin_is_locked(&sk->sk_lock.slock);
@@ -1860,9 +1940,11 @@ void tcp_wfree(struct sk_buff *skb);
 
 static inline bool is_skb_wmem(const struct sk_buff *skb)
 {
-	return skb->destructor == sock_wfree ||
-	       (IS_ENABLED(CONFIG_INET) && skb->destructor == __sock_wfree) ||
-	       (IS_ENABLED(CONFIG_INET) && skb->destructor == tcp_wfree);
+	__unsafe {
+		return skb->destructor == sock_wfree ||
+		       (IS_ENABLED(CONFIG_INET) && skb->destructor == __sock_wfree) ||
+		       (IS_ENABLED(CONFIG_INET) && skb->destructor == tcp_wfree);
+	}
 }
 
 struct sk_buff *sock_omalloc(struct sock *sk, unsigned long size,
@@ -1880,7 +1962,7 @@ static inline void skb_set_owner_edemux(struct sk_buff *skb, struct sock *sk)
 	skb_orphan(skb);
 	if (refcount_inc_not_zero(&sk->sk_refcnt)) {
 		skb->sk = sk;
-		skb->destructor = sock_edemux;
+		__unsafe { skb->destructor = sock_edemux; }
 	}
 }
 #else
@@ -2142,7 +2224,7 @@ static inline void sock_orphan(struct sock *sk)
 	write_lock_bh(&sk->sk_callback_lock);
 	sock_set_flag(sk, SOCK_DEAD);
 	sk_set_socket(sk, NULL);
-	sk->sk_wq  = NULL;
+	__unsafe { sk->sk_wq  = NULL; }
 	write_unlock_bh(&sk->sk_callback_lock);
 }
 
@@ -2204,6 +2286,7 @@ __sk_dst_get(const struct sock *sk)
 }
 
 static inline struct dst_entry *
+__safec_nullable
 sk_dst_get(const struct sock *sk)
 {
 	struct dst_entry *dst;
@@ -2234,7 +2317,7 @@ static inline void dst_negative_advice(struct sock *sk)
 }
 
 static inline void
-__sk_dst_set(struct sock *sk, struct dst_entry *dst)
+__sk_dst_set(struct sock *sk, struct dst_entry *__safec_nullable dst)
 {
 	struct dst_entry *old_dst;
 
@@ -2242,18 +2325,20 @@ __sk_dst_set(struct sock *sk, struct dst_entry *dst)
 	WRITE_ONCE(sk->sk_dst_pending_confirm, 0);
 	old_dst = rcu_dereference_protected(sk->sk_dst_cache,
 					    lockdep_sock_is_held(sk));
-	rcu_assign_pointer(sk->sk_dst_cache, dst);
+	__unsafe { rcu_assign_pointer(sk->sk_dst_cache, dst); }
 	dst_release(old_dst);
 }
 
 static inline void
-sk_dst_set(struct sock *sk, struct dst_entry *dst)
+sk_dst_set(struct sock *sk, struct dst_entry *__safec_nullable dst)
 {
 	struct dst_entry *old_dst;
 
 	sk_tx_queue_clear(sk);
 	WRITE_ONCE(sk->sk_dst_pending_confirm, 0);
-	old_dst = unrcu_pointer(xchg(&sk->sk_dst_cache, RCU_INITIALIZER(dst)));
+	__unsafe {
+		old_dst = unrcu_pointer(xchg(&sk->sk_dst_cache, RCU_INITIALIZER(dst)));
+	}
 	dst_release(old_dst);
 }
 
@@ -2331,7 +2416,7 @@ static inline void sk_gso_disable(struct sock *sk)
 bool sk_has_decrypt_user(const struct sock *sk);
 
 static inline int skb_do_copy_data_nocache(struct sock *sk, struct sk_buff *skb,
-					   struct iov_iter *from, char *to,
+					   struct iov_iter *from, void *to,
 					   int copy, int offset)
 {
 	if (skb->ip_summed == CHECKSUM_NONE) {
@@ -2368,8 +2453,18 @@ static inline int skb_copy_to_page_nocache(struct sock *sk, struct iov_iter *fro
 {
 	int err;
 
+#ifdef __SAFE_C__
+	void *__single to;
+
+	__unsafe {
+		to = __unsafe_forge_single(void *,
+					   (void *)((unsigned long)page_address(page) + off));
+	}
+	err = skb_do_copy_data_nocache(sk, skb, from, to, copy, skb->len);
+#else
 	err = skb_do_copy_data_nocache(sk, skb, from, page_address(page) + off,
 				       copy, skb->len);
+#endif
 	if (err)
 		return err;
 
@@ -2493,7 +2588,7 @@ static inline void skb_set_owner_r(struct sk_buff *skb, struct sock *sk)
 {
 	skb_orphan(skb);
 	skb->sk = sk;
-	skb->destructor = sock_rfree;
+	__unsafe { skb->destructor = sock_rfree; }
 	atomic_add(skb->truesize, &sk->sk_rmem_alloc);
 	sk_mem_charge(sk, skb->truesize);
 }
@@ -2502,14 +2597,16 @@ static inline __must_check bool skb_set_owner_sk_safe(struct sk_buff *skb, struc
 {
 	if (sk && refcount_inc_not_zero(&sk->sk_refcnt)) {
 		skb_orphan(skb);
-		skb->destructor = sock_efree;
+		__unsafe { skb->destructor = sock_efree; }
 		skb->sk = sk;
 		return true;
 	}
 	return false;
 }
 
-static inline struct sk_buff *skb_clone_and_charge_r(struct sk_buff *skb, struct sock *sk)
+static inline struct sk_buff *
+__safec_nullable
+skb_clone_and_charge_r(struct sk_buff *skb, struct sock *sk)
 {
 	skb = skb_clone(skb, sk_gfp_mask(sk, GFP_ATOMIC));
 	if (skb) {
@@ -2524,7 +2621,14 @@ static inline struct sk_buff *skb_clone_and_charge_r(struct sk_buff *skb, struct
 
 static inline void skb_prepare_for_gro(struct sk_buff *skb)
 {
+#ifdef __SAFE_C__
+	bool is_wfree;
+
+	__unsafe { is_wfree = skb->destructor == sock_wfree; }
+	if (!is_wfree) {
+#else
 	if (skb->destructor != sock_wfree) {
+#endif
 		skb_orphan(skb);
 		return;
 	}
@@ -2738,7 +2842,9 @@ static inline bool mem_cgroup_sk_under_memory_pressure(const struct sock *sk)
 	return false;
 }
 #else
-static inline struct mem_cgroup *mem_cgroup_from_sk(const struct sock *sk)
+static inline struct mem_cgroup *
+__safec_nullable
+mem_cgroup_from_sk(const struct sock *sk)
 {
 	return NULL;
 }
@@ -2790,8 +2896,20 @@ struct sock_skb_cb {
 #define SOCK_SKB_CB_OFFSET (sizeof_field(struct sk_buff, cb) - \
 			    sizeof(struct sock_skb_cb))
 
+#ifdef __SAFE_C__
+#define SOCK_SKB_CB(__skb) ({						\
+	struct sock_skb_cb *__cb;					\
+	__unsafe {							\
+		__cb = __unsafe_forge_single(struct sock_skb_cb *,	\
+					     (void *)((__skb)->cb +	\
+						      SOCK_SKB_CB_OFFSET)); \
+	}								\
+	__cb;								\
+})
+#else
 #define SOCK_SKB_CB(__skb) ((struct sock_skb_cb *)((__skb)->cb + \
 			    SOCK_SKB_CB_OFFSET))
+#endif
 
 #define sock_skb_cb_check_size(size) \
 	BUILD_BUG_ON((size) > SOCK_SKB_CB_OFFSET)
@@ -3034,7 +3152,7 @@ static inline bool
 skb_sk_is_prefetched(struct sk_buff *skb)
 {
 #ifdef CONFIG_INET
-	return skb->destructor == sock_pfree;
+	__unsafe { return skb->destructor == sock_pfree; }
 #else
 	return false;
 #endif /* CONFIG_INET */
@@ -3104,8 +3222,20 @@ DECLARE_STATIC_KEY_FALSE(net_high_order_alloc_disable_key);
 static inline int sk_get_wmem0(const struct sock *sk, const struct proto *proto)
 {
 	/* Does this proto have per netns sysctl_wmem ? */
-	if (proto->sysctl_wmem_offset)
+	if (proto->sysctl_wmem_offset) {
+#ifdef __SAFE_C__
+		int *ptr;
+
+		__unsafe {
+			ptr = __unsafe_forge_single(int *,
+						    (void *)((unsigned long)sock_net(sk) +
+							     proto->sysctl_wmem_offset));
+		}
+		return READ_ONCE(*ptr);
+#else
 		return READ_ONCE(*(int *)((void *)sock_net(sk) + proto->sysctl_wmem_offset));
+#endif
+	}
 
 	return READ_ONCE(*proto->sysctl_wmem);
 }
@@ -3113,8 +3243,20 @@ static inline int sk_get_wmem0(const struct sock *sk, const struct proto *proto)
 static inline int sk_get_rmem0(const struct sock *sk, const struct proto *proto)
 {
 	/* Does this proto have per netns sysctl_rmem ? */
-	if (proto->sysctl_rmem_offset)
+	if (proto->sysctl_rmem_offset) {
+#ifdef __SAFE_C__
+		int *ptr;
+
+		__unsafe {
+			ptr = __unsafe_forge_single(int *,
+						    (void *)((unsigned long)sock_net(sk) +
+							     proto->sysctl_rmem_offset));
+		}
+		return READ_ONCE(*ptr);
+#else
 		return READ_ONCE(*(int *)((void *)sock_net(sk) + proto->sysctl_rmem_offset));
+#endif
+	}
 
 	return READ_ONCE(*proto->sysctl_rmem);
 }

@@ -20,7 +20,7 @@
 
 static inline struct udphdr *udp_hdr(const struct sk_buff *skb)
 {
-	return (struct udphdr *)skb_transport_header(skb);
+	__unsafe { return __unsafe_forge_single(struct udphdr *, skb_transport_header(skb)); }
 }
 
 static inline unsigned int udp_get_len(const struct sk_buff *skb,
@@ -257,7 +257,7 @@ static inline void udp_allow_gso(struct sock *sk)
 	hlist_nulls_for_each_entry_rcu(__up, node, list, udp_lrpa_node)
 #endif
 
-static inline struct sock *udp_tunnel_sk(const struct net *net, bool is_ipv6)
+static inline struct sock *__safec_nullable udp_tunnel_sk(const struct net *net, bool is_ipv6)
 {
 #if IS_ENABLED(CONFIG_NET_UDP_TUNNEL)
 	return rcu_dereference(net->ipv4.udp_tunnel_gro[is_ipv6].sk);

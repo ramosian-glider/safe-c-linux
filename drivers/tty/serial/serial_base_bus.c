@@ -32,11 +32,11 @@ static const struct device_type serial_port_type = {
 
 static int serial_base_match(struct device *dev, const struct device_driver *drv)
 {
-	if (dev->type == &serial_ctrl_type &&
+	if (dev->type == &serial_ctrl_type && serial_ctrl_type.name &&
 	    str_has_prefix(drv->name, serial_ctrl_type.name))
 		return 1;
 
-	if (dev->type == &serial_port_type &&
+	if (dev->type == &serial_port_type && serial_port_type.name &&
 	    str_has_prefix(drv->name, serial_port_type.name))
 		return 1;
 
@@ -79,16 +79,23 @@ static int serial_base_device_init(struct uart_port *port,
 	device_set_node(dev, fwnode_handle_get(dev_fwnode(parent_dev)));
 
 	if (!serial_base_initialized) {
-		dev_dbg(port->dev, "uart_add_one_port() called before arch_initcall()?\n");
+		if (port->dev)
+			dev_dbg(port->dev, "uart_add_one_port() called before arch_initcall()?\n");
 		return -EPROBE_DEFER;
 	}
 
-	if (type == &serial_ctrl_type)
-		return dev_set_name(dev, "%s:%d", dev_name(port->dev), ctrl_id);
+	{
+		struct device *__safec_nullable pdev = port->dev;
 
-	if (type == &serial_port_type)
-		return dev_set_name(dev, "%s:%d.%d", dev_name(port->dev),
-				    ctrl_id, port_id);
+		if (!pdev)
+			return -ENODEV;
+		if (type == &serial_ctrl_type)
+			return dev_set_name(dev, "%s:%d", dev_name(pdev), ctrl_id);
+
+		if (type == &serial_port_type)
+			return dev_set_name(dev, "%s:%d.%d", dev_name(pdev),
+					    ctrl_id, port_id);
+	}
 
 	return -EINVAL;
 }
@@ -118,7 +125,7 @@ struct serial_ctrl_device *serial_base_ctrl_add(struct uart_port *port,
 
 	ctrl_dev = kzalloc_obj(*ctrl_dev);
 	if (!ctrl_dev)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	ida_init(&ctrl_dev->port_ida);
 
@@ -138,7 +145,7 @@ struct serial_ctrl_device *serial_base_ctrl_add(struct uart_port *port,
 err_put_device:
 	put_device(&ctrl_dev->dev);
 
-	return ERR_PTR(err);
+	__unsafe { return ERR_PTR(err); }
 }
 
 static void serial_base_port_release(struct device *dev)
@@ -158,7 +165,7 @@ struct serial_port_device *serial_base_port_add(struct uart_port *port,
 
 	port_dev = kzalloc_obj(*port_dev);
 	if (!port_dev)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	/* Device driver specified port_id vs automatic assignment? */
 	if (port->port_id) {
@@ -169,7 +176,7 @@ struct serial_port_device *serial_base_port_add(struct uart_port *port,
 	err = ida_alloc_range(&ctrl_dev->port_ida, min, max, GFP_KERNEL);
 	if (err < 0) {
 		kfree(port_dev);
-		return ERR_PTR(err);
+		__unsafe { return ERR_PTR(err); }
 	}
 
 	port->port_id = err;
@@ -193,7 +200,7 @@ err_put_device:
 	put_device(&port_dev->dev);
 	ida_free(&ctrl_dev->port_ida, port->port_id);
 
-	return ERR_PTR(err);
+	__unsafe { return ERR_PTR(err); }
 }
 
 void serial_base_port_device_remove(struct serial_port_device *port_dev)
@@ -229,17 +236,23 @@ void serial_base_port_device_remove(struct serial_port_device *port_dev)
 int serial_base_match_and_update_preferred_console(struct uart_driver *drv,
 						   struct uart_port *port)
 {
+	struct device *__safec_nullable dev = port->dev;
 	const char *port_match __free(kfree) = NULL;
 	int ret;
 
-	port_match = kasprintf(GFP_KERNEL, "%s:%d.%d", dev_name(port->dev),
+	if (!dev)
+		return -ENODEV;
+
+	port_match = kasprintf(GFP_KERNEL, "%s:%d.%d", dev_name(dev),
 			       port->ctrl_id, port->port_id);
 	if (!port_match)
 		return -ENOMEM;
 
-	ret = match_devname_and_update_preferred_console(port_match,
-							 drv->dev_name,
-							 port->line);
+	__unsafe {
+		ret = match_devname_and_update_preferred_console(
+			__unsafe_forge_null_terminated(const char *, port_match),
+			drv->dev_name, port->line);
+	}
 	if (ret == -ENOENT)
 		return 0;
 

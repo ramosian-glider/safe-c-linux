@@ -58,12 +58,61 @@ static void uart_change_pm(struct uart_state *state,
 
 static void uart_port_shutdown(struct tty_port *port);
 
+#ifdef __SAFE_C__
+static inline struct uart_state *__single uart_tty_state(struct tty_struct *tty)
+{
+	__unsafe { return tty->driver_data; }
+}
+
+static inline struct uart_state *__single __safec_nullable
+uart_tty_state_or_null(struct tty_struct *tty)
+{
+	__unsafe { return tty->driver_data; }
+}
+
+static inline struct tty_port *__single uart_dev_tty_port(struct device *dev)
+{
+	__unsafe { return dev_get_drvdata(dev); }
+}
+#else
+static inline struct uart_state *uart_tty_state(struct tty_struct *tty)
+{
+	return tty->driver_data;
+}
+
+static inline struct uart_state *uart_tty_state_or_null(struct tty_struct *tty)
+{
+	return tty->driver_data;
+}
+
+static inline struct tty_port *uart_dev_tty_port(struct device *dev)
+{
+	return dev_get_drvdata(dev);
+}
+#endif
+
+static inline struct uart_state *uart_drv_state(struct uart_driver *drv,
+						unsigned int line)
+{
+#ifdef __SAFE_C__
+	struct uart_state *__bidi_indexable states;
+
+	__unsafe {
+		states = __unsafe_forge_bidi_indexable(struct uart_state *,
+			drv->state, drv->nr * sizeof(*drv->state));
+	}
+	return &states[line];
+#else
+	return drv->state + line;
+#endif
+}
+
 static int uart_dcd_enabled(struct uart_port *uport)
 {
 	return !!(uport->status & UPSTAT_DCD_ENABLE);
 }
 
-static inline struct uart_port *uart_port_ref(struct uart_state *state)
+static inline struct uart_port *__safec_nullable uart_port_ref(struct uart_state *state)
 {
 	if (atomic_add_unless(&state->refcount, 1, 0))
 		return state->uart_port;
@@ -76,9 +125,10 @@ static inline void uart_port_deref(struct uart_port *uport)
 		wake_up(&uport->state->remove_wait);
 }
 
-static inline struct uart_port *uart_port_ref_lock(struct uart_state *state, unsigned long *flags)
+static inline struct uart_port *__safec_nullable
+uart_port_ref_lock(struct uart_state *state, unsigned long *flags)
 {
-	struct uart_port *uport = uart_port_ref(state);
+	struct uart_port *__safec_nullable uport = uart_port_ref(state);
 
 	if (uport)
 		uart_port_lock_irqsave(uport, flags);
@@ -86,7 +136,8 @@ static inline struct uart_port *uart_port_ref_lock(struct uart_state *state, uns
 	return uport;
 }
 
-static inline void uart_port_unlock_deref(struct uart_port *uport, unsigned long flags)
+static inline void uart_port_unlock_deref(struct uart_port *__safec_nullable uport,
+					  unsigned long flags)
 {
 	if (uport) {
 		uart_port_unlock_irqrestore(uport, flags);
@@ -94,7 +145,7 @@ static inline void uart_port_unlock_deref(struct uart_port *uport, unsigned long
 	}
 }
 
-static inline struct uart_port *uart_port_check(struct uart_state *state)
+static inline struct uart_port *__safec_nullable uart_port_check(struct uart_state *state)
 {
 	lockdep_assert_held(&state->port.mutex);
 	return state->uart_port;
@@ -125,7 +176,7 @@ EXPORT_SYMBOL(uart_write_wakeup);
 
 static void uart_stop(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct uart_port *port;
 	unsigned long flags;
 
@@ -137,8 +188,11 @@ static void uart_stop(struct tty_struct *tty)
 
 static void uart_port_start_tx(struct uart_port *port)
 {
-	struct serial_port_device *port_dev = port->port_dev;
+	struct serial_port_device *__safec_nullable port_dev = port->port_dev;
 	int err;
+
+	if (!port_dev)
+		return;
 
 	/* Increment the runtime PM usage count for the active check below */
 	err = pm_runtime_get(&port_dev->dev);
@@ -152,15 +206,20 @@ static void uart_port_start_tx(struct uart_port *port)
 	 * enabled, serial_port_runtime_resume() calls start_tx() again
 	 * after enabling the device.
 	 */
-	if (!pm_runtime_enabled(port->dev) || pm_runtime_active(&port_dev->dev))
-		port->ops->start_tx(port);
+	{
+		struct device *__safec_nullable dev = port->dev;
+
+		if (!dev || !pm_runtime_enabled(dev) ||
+		    pm_runtime_active(&port_dev->dev))
+			port->ops->start_tx(port);
+	}
 	pm_runtime_mark_last_busy(&port_dev->dev);
 	pm_runtime_put_autosuspend(&port_dev->dev);
 }
 
 static void __uart_start(struct uart_state *state)
 {
-	struct uart_port *port = state->uart_port;
+	struct uart_port *__safec_nullable port = state->uart_port;
 
 	if (!port || port->flags & UPF_DEAD || uart_tx_stopped(port))
 		return;
@@ -170,7 +229,7 @@ static void __uart_start(struct uart_state *state)
 
 static void uart_start(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct uart_port *port;
 	unsigned long flags;
 
@@ -206,7 +265,7 @@ static void uart_port_dtr_rts(struct uart_port *uport, bool active)
 static void uart_change_line_settings(struct tty_struct *tty, struct uart_state *state,
 				      const struct ktermios *old_termios)
 {
-	struct uart_port *uport = uart_port_check(state);
+	struct uart_port *__safec_nullable uport = uart_port_check(state);
 	struct ktermios *termios;
 	bool old_hw_stopped;
 
@@ -214,7 +273,7 @@ static void uart_change_line_settings(struct tty_struct *tty, struct uart_state 
 	 * If we have no tty, termios, or the port does not exist,
 	 * then we can't set the parameters for this port.
 	 */
-	if (!tty || uport->type == PORT_UNKNOWN)
+	if (!tty || !uport || uport->type == PORT_UNKNOWN)
 		return;
 
 	termios = &tty->termios;
@@ -294,7 +353,7 @@ static void uart_free_xmit_buf(struct tty_port *port)
 	 */
 	uport = uart_port_ref_lock(state, &flags);
 	xmit_buf = port->xmit_buf;
-	port->xmit_buf = NULL;
+	__unsafe { port->xmit_buf = NULL; }
 	INIT_KFIFO(port->xmit_fifo);
 	uart_port_unlock_deref(uport, flags);
 
@@ -308,10 +367,10 @@ static void uart_free_xmit_buf(struct tty_port *port)
 static int uart_port_startup(struct tty_struct *tty, struct uart_state *state,
 			     bool init_hw)
 {
-	struct uart_port *uport = uart_port_check(state);
+	struct uart_port *__safec_nullable uport = uart_port_check(state);
 	int retval;
 
-	if (uport->type == PORT_UNKNOWN)
+	if (!uport || uport->type == PORT_UNKNOWN)
 		return 1;
 
 	/*
@@ -336,7 +395,7 @@ static int uart_port_startup(struct tty_struct *tty, struct uart_state *state,
 		/*
 		 * Initialise the hardware port settings.
 		 */
-		uart_change_line_settings(tty, state, NULL);
+		__unsafe { uart_change_line_settings(tty, state, NULL); }
 
 		/*
 		 * Setup the RTS and DTR signals once the
@@ -361,7 +420,7 @@ static int uart_startup(struct tty_struct *tty, struct uart_state *state,
 			bool init_hw)
 {
 	struct tty_port *port = &state->port;
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 	int retval;
 
 	if (tty_port_initialized(port))
@@ -392,7 +451,7 @@ out_base_port_startup:
  */
 static void uart_shutdown(struct tty_struct *tty, struct uart_state *state)
 {
-	struct uart_port *uport = uart_port_check(state);
+	struct uart_port *__safec_nullable uport = uart_port_check(state);
 	struct tty_port *port = &state->port;
 
 	/*
@@ -586,7 +645,7 @@ EXPORT_SYMBOL(uart_get_divisor);
 
 static int uart_put_char(struct tty_struct *tty, u8 c)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct uart_port *port;
 	unsigned long flags;
 	int ret = 0;
@@ -610,7 +669,11 @@ static void uart_flush_chars(struct tty_struct *tty)
 
 static ssize_t uart_write(struct tty_struct *tty, const u8 *buf, size_t count)
 {
+#ifdef __SAFE_C__
+	struct uart_state *__safec_nullable state = uart_tty_state_or_null(tty);
+#else
 	struct uart_state *state = tty->driver_data;
+#endif
 	struct uart_port *port;
 	unsigned long flags;
 	int ret = 0;
@@ -619,8 +682,15 @@ static ssize_t uart_write(struct tty_struct *tty, const u8 *buf, size_t count)
 	 * This means you called this function _after_ the port was
 	 * closed.  No cookie for you.
 	 */
+#ifdef __SAFE_C__
+	if (!state) {
+		WARN_ON(1);
+		return -EL3HLT;
+	}
+#else
 	if (WARN_ON(!state))
 		return -EL3HLT;
+#endif
 
 	port = uart_port_ref_lock(state, &flags);
 	if (!state->port.xmit_buf) {
@@ -638,7 +708,7 @@ static ssize_t uart_write(struct tty_struct *tty, const u8 *buf, size_t count)
 
 static unsigned int uart_write_room(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct uart_port *port;
 	unsigned long flags;
 	unsigned int ret;
@@ -654,7 +724,7 @@ static unsigned int uart_write_room(struct tty_struct *tty)
 
 static unsigned int uart_chars_in_buffer(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct uart_port *port;
 	unsigned long flags;
 	unsigned int ret;
@@ -667,7 +737,11 @@ static unsigned int uart_chars_in_buffer(struct tty_struct *tty)
 
 static void uart_flush_buffer(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct uart_state *__safec_nullable state = uart_tty_state_or_null(tty);
+#else
 	struct uart_state *state = tty->driver_data;
+#endif
 	struct uart_port *port;
 	unsigned long flags;
 
@@ -675,8 +749,15 @@ static void uart_flush_buffer(struct tty_struct *tty)
 	 * This means you called this function _after_ the port was
 	 * closed.  No cookie for you.
 	 */
+#ifdef __SAFE_C__
+	if (!state) {
+		WARN_ON(1);
+		return;
+	}
+#else
 	if (WARN_ON(!state))
 		return;
+#endif
 
 	pr_debug("uart_flush_buffer(%d) called\n", tty->index);
 
@@ -710,8 +791,8 @@ EXPORT_SYMBOL_GPL(uart_xchar_out);
  */
 static void uart_send_xchar(struct tty_struct *tty, u8 ch)
 {
-	struct uart_state *state = tty->driver_data;
-	struct uart_port *port;
+	struct uart_state *state = uart_tty_state(tty);
+	struct uart_port *__safec_nullable port;
 
 	port = uart_port_ref(state);
 	if (!port)
@@ -731,9 +812,9 @@ static void uart_send_xchar(struct tty_struct *tty, u8 ch)
 
 static void uart_throttle(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	upstat_t mask = UPSTAT_SYNC_FIFO;
-	struct uart_port *port;
+	struct uart_port *__safec_nullable port;
 
 	port = uart_port_ref(state);
 	if (!port)
@@ -745,7 +826,8 @@ static void uart_throttle(struct tty_struct *tty)
 		mask |= UPSTAT_AUTORTS;
 
 	if (port->status & mask) {
-		port->ops->throttle(port);
+		if (port->ops->throttle)
+			port->ops->throttle(port);
 		mask &= ~port->status;
 	}
 
@@ -760,9 +842,9 @@ static void uart_throttle(struct tty_struct *tty)
 
 static void uart_unthrottle(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	upstat_t mask = UPSTAT_SYNC_FIFO;
-	struct uart_port *port;
+	struct uart_port *__safec_nullable port;
 
 	port = uart_port_ref(state);
 	if (!port)
@@ -774,7 +856,8 @@ static void uart_unthrottle(struct tty_struct *tty)
 		mask |= UPSTAT_AUTORTS;
 
 	if (port->status & mask) {
-		port->ops->unthrottle(port);
+		if (port->ops->unthrottle)
+			port->ops->unthrottle(port);
 		mask &= ~port->status;
 	}
 
@@ -790,7 +873,7 @@ static void uart_unthrottle(struct tty_struct *tty)
 static int uart_get_info(struct tty_port *port, struct serial_struct *retinfo)
 {
 	struct uart_state *state = container_of(port, struct uart_state, port);
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 
 	/* Initialize structure in case we error out later to prevent any stack info leakage. */
 	*retinfo = (struct serial_struct){};
@@ -821,7 +904,7 @@ static int uart_get_info(struct tty_port *port, struct serial_struct *retinfo)
 	retinfo->hub6	    = uport->hub6;
 	retinfo->io_type         = uport->iotype;
 	retinfo->iomem_reg_shift = uport->regshift;
-	retinfo->iomem_base      = (void *)(unsigned long)uport->mapbase;
+	__unsafe { retinfo->iomem_base = __unsafe_forge_single(void *, (unsigned long)uport->mapbase); }
 
 	return 0;
 }
@@ -829,7 +912,7 @@ static int uart_get_info(struct tty_port *port, struct serial_struct *retinfo)
 static int uart_get_info_user(struct tty_struct *tty,
 			 struct serial_struct *ss)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct tty_port *port = &state->port;
 
 	return uart_get_info(port, ss) < 0 ? -EIO : 0;
@@ -894,7 +977,7 @@ static int uart_set_info(struct tty_struct *tty, struct tty_port *port,
 			 struct uart_state *state,
 			 struct serial_struct *new_info)
 {
-	struct uart_port *uport = uart_port_check(state);
+	struct uart_port *__safec_nullable uport = uart_port_check(state);
 	unsigned long new_port;
 	unsigned int old_custom_divisor, close_delay, closing_wait;
 	bool change_irq, change_port;
@@ -1019,12 +1102,21 @@ static int uart_set_info(struct tty_struct *tty, struct tty_port *port,
 			 * instead of clearing it, then bitch about it.
 			 */
 			if (uport->flags & UPF_SPD_MASK) {
+#ifdef __SAFE_C__
+				__unsafe {
+					dev_notice_ratelimited(uport->dev,
+					       "%s sets custom speed on %s. This is deprecated.\n",
+					      __unsafe_null_terminated_from_indexable(current->comm),
+					      __unsafe_forge_null_terminated(const char *, tty_name(port->tty)));
+				}
+#else
 				dev_notice_ratelimited(uport->dev,
 				       "%s sets custom speed on %s. This is deprecated.\n",
 				      current->comm,
 				      tty_name(port->tty));
+#endif
 			}
-			uart_change_line_settings(tty, state, NULL);
+			__unsafe { uart_change_line_settings(tty, state, NULL); }
 		}
 
 		return 0;
@@ -1041,7 +1133,7 @@ static int uart_set_info(struct tty_struct *tty, struct tty_port *port,
 
 static int uart_set_info_user(struct tty_struct *tty, struct serial_struct *ss)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct tty_port *port = &state->port;
 
 	guard(rwsem_write)(&tty->termios_rwsem);
@@ -1065,8 +1157,11 @@ static int uart_set_info_user(struct tty_struct *tty, struct serial_struct *ss)
 static int uart_get_lsr_info(struct tty_struct *tty,
 			struct uart_state *state, unsigned int __user *value)
 {
-	struct uart_port *uport = uart_port_check(state);
+	struct uart_port *__safec_nullable uport = uart_port_check(state);
 	unsigned int result;
+
+	if (!uport)
+		return -EIO;
 
 	result = uport->ops->tx_empty(uport);
 
@@ -1086,9 +1181,9 @@ static int uart_get_lsr_info(struct tty_struct *tty,
 
 static int uart_tiocmget(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct tty_port *port = &state->port;
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 
 	guard(mutex)(&port->mutex);
 
@@ -1104,9 +1199,9 @@ static int uart_tiocmget(struct tty_struct *tty)
 static int
 uart_tiocmset(struct tty_struct *tty, unsigned int set, unsigned int clear)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct tty_port *port = &state->port;
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 
 	guard(mutex)(&port->mutex);
 
@@ -1121,9 +1216,9 @@ uart_tiocmset(struct tty_struct *tty, unsigned int set, unsigned int clear)
 
 static int uart_break_ctl(struct tty_struct *tty, int break_state)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct tty_port *port = &state->port;
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 
 	guard(mutex)(&port->mutex);
 
@@ -1140,7 +1235,7 @@ static int uart_break_ctl(struct tty_struct *tty, int break_state)
 static int uart_do_autoconfig(struct tty_struct *tty, struct uart_state *state)
 {
 	struct tty_port *port = &state->port;
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 	int flags, ret;
 
 	if (!capable(CAP_SYS_ADMIN))
@@ -1211,9 +1306,18 @@ static void uart_enable_ms(struct uart_port *uport)
  */
 static int uart_wait_modem_status(struct tty_struct *tty, struct uart_state *state, unsigned long arg)
 {
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 	struct tty_port *port = &state->port;
+#ifdef __SAFE_C__
+	struct wait_queue_entry wait;
+
+	__unsafe {
+		init_waitqueue_entry(&wait, current);
+		INIT_LIST_HEAD(&wait.entry);
+	}
+#else
 	DECLARE_WAITQUEUE(wait, current);
+#endif
 	struct uart_icount cprev, cnow;
 	int ret;
 
@@ -1286,7 +1390,7 @@ out_deref:
 static int uart_get_icount(struct tty_struct *tty,
 			  struct serial_icounter_struct *icount)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct uart_icount cnow;
 	struct uart_port *uport;
 	unsigned long flags;
@@ -1348,7 +1452,7 @@ static void uart_sanitize_serial_rs485_delays(struct uart_port *port,
 					      struct serial_rs485 *rs485)
 {
 	if (!port->rs485_supported.delay_rts_before_send) {
-		if (rs485->delay_rts_before_send) {
+		if (rs485->delay_rts_before_send && port->dev) {
 			dev_warn_ratelimited(port->dev,
 				"%s (%u): RTS delay before sending not supported\n",
 				port->name, port->line);
@@ -1356,13 +1460,14 @@ static void uart_sanitize_serial_rs485_delays(struct uart_port *port,
 		rs485->delay_rts_before_send = 0;
 	} else if (rs485->delay_rts_before_send > RS485_MAX_RTS_DELAY) {
 		rs485->delay_rts_before_send = RS485_MAX_RTS_DELAY;
-		dev_warn_ratelimited(port->dev,
-			"%s (%u): RTS delay before sending clamped to %u ms\n",
-			port->name, port->line, rs485->delay_rts_before_send);
+		if (port->dev)
+			dev_warn_ratelimited(port->dev,
+				"%s (%u): RTS delay before sending clamped to %u ms\n",
+				port->name, port->line, rs485->delay_rts_before_send);
 	}
 
 	if (!port->rs485_supported.delay_rts_after_send) {
-		if (rs485->delay_rts_after_send) {
+		if (rs485->delay_rts_after_send && port->dev) {
 			dev_warn_ratelimited(port->dev,
 				"%s (%u): RTS delay after sending not supported\n",
 				port->name, port->line);
@@ -1370,9 +1475,10 @@ static void uart_sanitize_serial_rs485_delays(struct uart_port *port,
 		rs485->delay_rts_after_send = 0;
 	} else if (rs485->delay_rts_after_send > RS485_MAX_RTS_DELAY) {
 		rs485->delay_rts_after_send = RS485_MAX_RTS_DELAY;
-		dev_warn_ratelimited(port->dev,
-			"%s (%u): RTS delay after sending clamped to %u ms\n",
-			port->name, port->line, rs485->delay_rts_after_send);
+		if (port->dev)
+			dev_warn_ratelimited(port->dev,
+				"%s (%u): RTS delay after sending clamped to %u ms\n",
+				port->name, port->line, rs485->delay_rts_after_send);
 	}
 }
 
@@ -1400,16 +1506,18 @@ static void uart_sanitize_serial_rs485(struct uart_port *port, struct serial_rs4
 			rs485->flags |= SER_RS485_RTS_ON_SEND;
 			rs485->flags &= ~SER_RS485_RTS_AFTER_SEND;
 
-			dev_warn_ratelimited(port->dev,
-				"%s (%u): invalid RTS setting, using RTS_ON_SEND instead\n",
-				port->name, port->line);
+			if (port->dev)
+				dev_warn_ratelimited(port->dev,
+					"%s (%u): invalid RTS setting, using RTS_ON_SEND instead\n",
+					port->name, port->line);
 		} else {
 			rs485->flags |= SER_RS485_RTS_AFTER_SEND;
 			rs485->flags &= ~SER_RS485_RTS_ON_SEND;
 
-			dev_warn_ratelimited(port->dev,
-				"%s (%u): invalid RTS setting, using RTS_AFTER_SEND instead\n",
-				port->name, port->line);
+			if (port->dev)
+				dev_warn_ratelimited(port->dev,
+					"%s (%u): invalid RTS setting, using RTS_AFTER_SEND instead\n",
+					port->name, port->line);
 		}
 	}
 
@@ -1452,8 +1560,11 @@ static int uart_rs485_config(struct uart_port *port)
 	uart_set_rs485_termination(port, rs485);
 	uart_set_rs485_rx_during_tx(port, rs485);
 
+	if (!port->rs485_config)
+		return -ENOTTY;
+
 	scoped_guard(uart_port_lock_irqsave, port)
-		ret = port->rs485_config(port, NULL, rs485);
+		__unsafe { ret = port->rs485_config(port, NULL, rs485); }
 	if (ret) {
 		memset(rs485, 0, sizeof(*rs485));
 		/* unset GPIOs */
@@ -1496,6 +1607,9 @@ static int uart_set_rs485_config(struct tty_struct *tty, struct uart_port *port,
 	uart_sanitize_serial_rs485(port, &rs485);
 	uart_set_rs485_termination(port, &rs485);
 	uart_set_rs485_rx_during_tx(port, &rs485);
+
+	if (!port->rs485_config)
+		return -ENOTTY;
 
 	scoped_guard(uart_port_lock_irqsave, port) {
 		ret = port->rs485_config(port, &tty->termios, &rs485);
@@ -1577,10 +1691,16 @@ static int uart_set_iso7816_config(struct uart_port *port,
 static int
 uart_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct tty_port *port = &state->port;
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
+#ifdef __SAFE_C__
+	void __user *__single uarg;
+
+	__unsafe { uarg = __unsafe_forge_single(void __user *, arg); }
+#else
 	void __user *uarg = (void __user *)arg;
+#endif
 	int ret = -ENOIOCTLCMD;
 
 	/* This ioctl doesn't rely on the hardware to be present. */
@@ -1615,23 +1735,23 @@ uart_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 
 		switch (cmd) {
 		case TIOCSERGETLSR: /* Get line status register */
-			ret = uart_get_lsr_info(tty, state, uarg);
+			__unsafe { ret = uart_get_lsr_info(tty, state, uarg); }
 			break;
 
 		case TIOCGRS485:
-			ret = uart_get_rs485_config(uport, uarg);
+			__unsafe { ret = uart_get_rs485_config(uport, uarg); }
 			break;
 
 		case TIOCSRS485:
-			ret = uart_set_rs485_config(tty, uport, uarg);
+			__unsafe { ret = uart_set_rs485_config(tty, uport, uarg); }
 			break;
 
 		case TIOCSISO7816:
-			ret = uart_set_iso7816_config(state->uart_port, uarg);
+			__unsafe { ret = uart_set_iso7816_config(state->uart_port, uarg); }
 			break;
 
 		case TIOCGISO7816:
-			ret = uart_get_iso7816_config(state->uart_port, uarg);
+			__unsafe { ret = uart_get_iso7816_config(state->uart_port, uarg); }
 			break;
 		default:
 			if (uport->ops->ioctl)
@@ -1648,8 +1768,8 @@ uart_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 
 static void uart_set_ldisc(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
-	struct uart_port *uport;
+	struct uart_state *state = uart_tty_state(tty);
+	struct uart_port *__safec_nullable uport;
 
 	guard(mutex)(&state->port.mutex);
 	uport = uart_port_check(state);
@@ -1663,8 +1783,8 @@ static void uart_set_ldisc(struct tty_struct *tty)
 static void uart_set_termios(struct tty_struct *tty,
 			     const struct ktermios *old_termios)
 {
-	struct uart_state *state = tty->driver_data;
-	struct uart_port *uport;
+	struct uart_state *state = uart_tty_state(tty);
+	struct uart_port *__safec_nullable uport;
 	unsigned int cflag = tty->termios.c_cflag;
 	unsigned int iflag_mask = IGNBRK|BRKINT|IGNPAR|PARMRK|INPCK;
 	bool sw_changed = false;
@@ -1723,13 +1843,25 @@ static void uart_set_termios(struct tty_struct *tty,
  */
 static void uart_close(struct tty_struct *tty, struct file *filp)
 {
+#ifdef __SAFE_C__
+	struct uart_state *__safec_nullable state = uart_tty_state_or_null(tty);
+#else
 	struct uart_state *state = tty->driver_data;
+#endif
 
 	if (!state) {
+#ifdef __SAFE_C__
+		struct uart_driver *__single drv;
+
+		__unsafe { drv = tty->driver->driver_state; }
+#else
 		struct uart_driver *drv = tty->driver->driver_state;
+#endif
 		struct tty_port *port;
 
-		state = drv->state + tty->index;
+		if (!drv)
+			return;
+		state = uart_drv_state(drv, tty->index);
 		port = &state->port;
 		guard(spinlock_irq)(&port->lock);
 		--port->count;
@@ -1738,23 +1870,31 @@ static void uart_close(struct tty_struct *tty, struct file *filp)
 
 	pr_debug("uart_close(%d) called\n", tty->index);
 
-	tty_port_close(tty->port, tty, filp);
+	{
+		struct tty_port *__safec_nullable port = tty->port;
+
+		if (port)
+			tty_port_close(port, tty, filp);
+	}
 }
 
 static void uart_tty_port_shutdown(struct tty_port *port)
 {
 	struct uart_state *state = container_of(port, struct uart_state, port);
-	struct uart_port *uport = uart_port_check(state);
+	struct uart_port *__safec_nullable uport = uart_port_check(state);
 
 	/*
 	 * At this point, we stop accepting input.  To do this, we
 	 * disable the receive line status interrupts.
 	 */
-	if (WARN(!uport, "detached port still initialized!\n"))
+	if (!uport) {
+		WARN(1, "detached port still initialized!\n");
 		return;
+	}
 
-	scoped_guard(uart_port_lock_irq, uport)
-		uport->ops->stop_rx(uport);
+	uart_port_lock_irq(uport);
+	uport->ops->stop_rx(uport);
+	uart_port_unlock_irq(uport);
 
 	serial_base_port_shutdown(uport);
 	uart_port_shutdown(port);
@@ -1773,8 +1913,8 @@ static void uart_tty_port_shutdown(struct tty_port *port)
 
 static void uart_wait_until_sent(struct tty_struct *tty, int timeout)
 {
-	struct uart_state *state = tty->driver_data;
-	struct uart_port *port;
+	struct uart_state *state = uart_tty_state(tty);
+	struct uart_port *__safec_nullable port;
 	unsigned long char_time, expire, fifo_timeout;
 
 	port = uart_port_ref(state);
@@ -1848,9 +1988,9 @@ static void uart_wait_until_sent(struct tty_struct *tty, int timeout)
  */
 static void uart_hangup(struct tty_struct *tty)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	struct tty_port *port = &state->port;
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 
 	pr_debug("uart_hangup(%d)\n", tty->index);
 
@@ -1876,7 +2016,7 @@ static void uart_hangup(struct tty_struct *tty)
 static void uart_port_shutdown(struct tty_port *port)
 {
 	struct uart_state *state = container_of(port, struct uart_state, port);
-	struct uart_port *uport = uart_port_check(state);
+	struct uart_port *__safec_nullable uport = uart_port_check(state);
 
 	/*
 	 * clear delta_msr_wait queue to avoid mem leaks: we may free
@@ -1910,8 +2050,15 @@ static bool uart_carrier_raised(struct tty_port *port)
 	 * raised -- but report carrier raised if it does anyway so open will
 	 * continue and not sleep
 	 */
+#ifdef __SAFE_C__
+	if (!uport) {
+		WARN_ON(1);
+		return true;
+	}
+#else
 	if (WARN_ON(!uport))
 		return true;
+#endif
 	uart_enable_ms(uport);
 	mctrl = uport->ops->get_mctrl(uport);
 	uart_port_unlock_deref(uport, flags);
@@ -1922,7 +2069,7 @@ static bool uart_carrier_raised(struct tty_port *port)
 static void uart_dtr_rts(struct tty_port *port, bool active)
 {
 	struct uart_state *state = container_of(port, struct uart_state, port);
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 
 	uport = uart_port_ref(state);
 	if (!uport)
@@ -1933,10 +2080,21 @@ static void uart_dtr_rts(struct tty_port *port, bool active)
 
 static int uart_install(struct tty_driver *driver, struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct uart_driver *__single drv;
+	struct uart_state *state;
+
+	__unsafe { drv = driver->driver_state; }
+	if (!drv)
+		return -ENODEV;
+	state = uart_drv_state(drv, tty->index);
+	__unsafe { tty->driver_data = state; }
+#else
 	struct uart_driver *drv = driver->driver_state;
 	struct uart_state *state = drv->state + tty->index;
 
 	tty->driver_data = state;
+#endif
 
 	return tty_standard_install(driver, tty);
 }
@@ -1953,7 +2111,7 @@ static int uart_install(struct tty_driver *driver, struct tty_struct *tty)
  */
 static int uart_open(struct tty_struct *tty, struct file *filp)
 {
-	struct uart_state *state = tty->driver_data;
+	struct uart_state *state = uart_tty_state(tty);
 	int retval;
 
 	retval = tty_port_open(&state->port, tty, filp);
@@ -1966,7 +2124,7 @@ static int uart_open(struct tty_struct *tty, struct file *filp)
 static int uart_port_activate(struct tty_port *port, struct tty_struct *tty)
 {
 	struct uart_state *state = container_of(port, struct uart_state, port);
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 	int ret;
 
 	uport = uart_port_check(state);
@@ -1985,15 +2143,22 @@ static int uart_port_activate(struct tty_port *port, struct tty_struct *tty)
 
 static const char *uart_type(struct uart_port *port)
 {
-	const char *str = NULL;
+	if (port->ops->type) {
+#ifdef __SAFE_C__
+		const char *__null_terminated __safec_nullable str =
+			port->ops->type(port);
 
-	if (port->ops->type)
-		str = port->ops->type(port);
+		if (str)
+			__unsafe { return __unsafe_forge_single(const char *, str); }
+#else
+		const char *str = port->ops->type(port);
 
-	if (!str)
-		str = "unknown";
+		if (str)
+			return str;
+#endif
+	}
 
-	return str;
+	return "unknown";
 }
 
 bool uart_iotype_mmio(enum uart_iotype iotype)
@@ -2030,7 +2195,7 @@ static void uart_line_info(struct seq_file *m, struct uart_state *state)
 {
 	struct tty_port *port = &state->port;
 	enum uart_pm_state pm_state;
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 	char ioinfos[64];
 	char stat_buf[32];
 	unsigned int status;
@@ -2055,8 +2220,9 @@ static void uart_line_info(struct seq_file *m, struct uart_state *state)
 		pm_state = state->pm_state;
 		if (pm_state != UART_PM_STATE_ON)
 			uart_change_pm(state, UART_PM_STATE_ON);
-		scoped_guard(uart_port_lock_irq, uport)
-			status = uport->ops->get_mctrl(uport);
+		uart_port_lock_irq(uport);
+		status = uport->ops->get_mctrl(uport);
+		uart_port_unlock_irq(uport);
 		if (pm_state != UART_PM_STATE_ON)
 			uart_change_pm(state, pm_state);
 
@@ -2093,7 +2259,11 @@ static void uart_line_info(struct seq_file *m, struct uart_state *state)
 		if (stat_buf[0])
 			stat_buf[0] = ' ';
 
+#ifdef __SAFE_C__
+		__unsafe { seq_puts(m, __unsafe_null_terminated_from_indexable(stat_buf)); }
+#else
 		seq_puts(m, stat_buf);
+#endif
 	}
 	seq_putc(m, '\n');
 #undef STATBIT
@@ -2102,13 +2272,31 @@ static void uart_line_info(struct seq_file *m, struct uart_state *state)
 
 static int uart_proc_show(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	struct tty_driver *__single ttydrv;
+	struct uart_driver *__single drv;
+	int i;
+
+	__unsafe {
+		ttydrv = m->private;
+		drv = ttydrv->driver_state;
+	}
+	seq_printf(m, "serinfo:1.0 driver%s%s revision:%s\n", "", "", "");
+	if (!drv)
+		return 0;
+	for (i = 0; i < drv->nr; i++)
+		uart_line_info(m, uart_drv_state(drv, i));
+#else
 	struct tty_driver *ttydrv = m->private;
 	struct uart_driver *drv = ttydrv->driver_state;
 	int i;
 
 	seq_printf(m, "serinfo:1.0 driver%s%s revision:%s\n", "", "", "");
+	if (!drv)
+		return 0;
 	for (i = 0; i < drv->nr; i++)
 		uart_line_info(m, drv->state + i);
+#endif
 	return 0;
 }
 #endif
@@ -2133,10 +2321,18 @@ void uart_console_write(struct uart_port *port, const char *s,
 {
 	unsigned int i;
 
-	for (i = 0; i < count; i++, s++) {
-		if (*s == '\n')
+	for (i = 0; i < count; i++) {
+		unsigned char c = *s;
+
+		if (!c) {
+			putchar(port, c);
+			break;
+		}
+		if (i < count - 1)
+			s++;
+		if (c == '\n')
 			putchar(port, '\r');
-		putchar(port, *s);
+		putchar(port, c);
 	}
 }
 EXPORT_SYMBOL_GPL(uart_console_write);
@@ -2167,6 +2363,51 @@ int uart_parse_earlycon(char *p, enum uart_iotype *iotype,
 	if (!p)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	{
+		const char *__bidi_indexable bp;
+		const char *__null_terminated np;
+		char *__null_terminated __safec_nullable opt;
+
+		__unsafe {
+			np = __unsafe_forge_null_terminated(const char *, p);
+			bp = __unsafe_forge_bidi_indexable(const char *, p, strlen(np) + 1);
+		}
+		if (strncmp(bp, "mmio,", 5) == 0) {
+			*iotype = UPIO_MEM;
+			bp += 5;
+		} else if (strncmp(bp, "mmio16,", 7) == 0) {
+			*iotype = UPIO_MEM16;
+			bp += 7;
+		} else if (strncmp(bp, "mmio32,", 7) == 0) {
+			*iotype = UPIO_MEM32;
+			bp += 7;
+		} else if (strncmp(bp, "mmio32be,", 9) == 0) {
+			*iotype = UPIO_MEM32BE;
+			bp += 9;
+		} else if (strncmp(bp, "mmio32native,", 13) == 0) {
+			*iotype = IS_ENABLED(CONFIG_CPU_BIG_ENDIAN) ?
+				UPIO_MEM32BE : UPIO_MEM32;
+			bp += 13;
+		} else if (strncmp(bp, "io,", 3) == 0) {
+			*iotype = UPIO_PORT;
+			bp += 3;
+		} else if (strncmp(bp, "0x", 2) == 0) {
+			*iotype = UPIO_MEM;
+		} else {
+			return -EINVAL;
+		}
+
+		__unsafe {
+			np = __unsafe_null_terminated_from_indexable(bp);
+			*addr = simple_strtoull(np, NULL, 0);
+			opt = strchr(np, ',');
+			if (opt)
+				opt++;
+			*options = __unsafe_forge_single(char *, opt);
+		}
+	}
+#else
 	if (strncmp(p, "mmio,", 5) == 0) {
 		*iotype = UPIO_MEM;
 		p += 5;
@@ -2202,6 +2443,7 @@ int uart_parse_earlycon(char *p, enum uart_iotype *iotype,
 		p++;
 
 	*options = p;
+#endif
 	return 0;
 }
 EXPORT_SYMBOL_GPL(uart_parse_earlycon);
@@ -2249,11 +2491,11 @@ EXPORT_SYMBOL_GPL(uart_parse_options);
  * early initialization of the serial-console lock.
  */
 int
-uart_set_options(struct uart_port *port, struct console *co,
+uart_set_options(struct uart_port *port, struct console *__safec_nullable co,
 		 int baud, int parity, int bits, int flow)
 {
 	struct ktermios termios;
-	static struct ktermios dummy;
+	static const struct ktermios dummy;
 
 	/*
 	 * Ensure that the serial-console lock is initialised early.
@@ -2332,7 +2574,7 @@ EXPORT_SYMBOL_GPL(uart_set_options);
 static void uart_change_pm(struct uart_state *state,
 			   enum uart_pm_state pm_state)
 {
-	struct uart_port *port = uart_port_check(state);
+	struct uart_port *__safec_nullable port = uart_port_check(state);
 
 	if (state->pm_state != pm_state) {
 		if (port && port->ops->pm)
@@ -2348,7 +2590,13 @@ struct uart_match {
 
 static int serial_match_port(struct device *dev, const void *data)
 {
+#ifdef __SAFE_C__
+	const struct uart_match *__single match;
+
+	__unsafe { match = data; }
+#else
 	const struct uart_match *match = data;
+#endif
 	struct tty_driver *tty_drv = match->driver->tty_driver;
 	dev_t devt = MKDEV(tty_drv->major, tty_drv->minor_start) +
 		match->port->line;
@@ -2358,20 +2606,22 @@ static int serial_match_port(struct device *dev, const void *data)
 
 int uart_suspend_port(struct uart_driver *drv, struct uart_port *uport)
 {
-	struct uart_state *state = drv->state + uport->line;
+	struct uart_state *state = uart_drv_state(drv, uport->line);
 	struct tty_port *port = &state->port;
-	struct device *tty_dev;
+	struct serial_port_device *__safec_nullable port_dev = uport->port_dev;
+	struct device *__safec_nullable tty_dev;
 	struct uart_match match = {uport, drv};
 
 	guard(mutex)(&port->mutex);
 
-	tty_dev = device_find_child(&uport->port_dev->dev, &match, serial_match_port);
+	tty_dev = port_dev ? device_find_child(&port_dev->dev, &match, serial_match_port) : NULL;
 	if (tty_dev && device_may_wakeup(tty_dev)) {
 		enable_irq_wake(uport->irq);
 		put_device(tty_dev);
 		return 0;
 	}
-	put_device(tty_dev);
+	if (tty_dev)
+		put_device(tty_dev);
 
 	/*
 	 * Nothing to do if the console is not suspending
@@ -2384,7 +2634,8 @@ int uart_suspend_port(struct uart_driver *drv, struct uart_port *uport)
 			guard(uart_port_lock_irq)(uport);
 			uport->ops->stop_rx(uport);
 		}
-		device_set_awake_path(uport->dev);
+		if (uport->dev)
+			device_set_awake_path(uport->dev);
 		return 0;
 	}
 
@@ -2398,22 +2649,22 @@ int uart_suspend_port(struct uart_driver *drv, struct uart_port *uport)
 		tty_port_set_suspended(port, true);
 		tty_port_set_initialized(port, false);
 
-		scoped_guard(uart_port_lock_irq, uport) {
-			ops->stop_tx(uport);
-			if (!(uport->rs485.flags & SER_RS485_ENABLED))
-				ops->set_mctrl(uport, 0);
-			/* save mctrl so it can be restored on resume */
-			mctrl = uport->mctrl;
-			uport->mctrl = 0;
-			ops->stop_rx(uport);
-		}
+		uart_port_lock_irq(uport);
+		ops->stop_tx(uport);
+		if (!(uport->rs485.flags & SER_RS485_ENABLED))
+			ops->set_mctrl(uport, 0);
+		/* save mctrl so it can be restored on resume */
+		mctrl = uport->mctrl;
+		uport->mctrl = 0;
+		ops->stop_rx(uport);
+		uart_port_unlock_irq(uport);
 
 		/*
 		 * Wait for the transmitter to empty.
 		 */
 		for (tries = 3; !ops->tx_empty(uport) && tries; tries--)
 			msleep(10);
-		if (!tries)
+		if (!tries && uport->dev)
 			dev_err(uport->dev, "%s: Unable to drain transmitter\n",
 				uport->name);
 
@@ -2435,22 +2686,26 @@ EXPORT_SYMBOL(uart_suspend_port);
 
 int uart_resume_port(struct uart_driver *drv, struct uart_port *uport)
 {
-	struct uart_state *state = drv->state + uport->line;
+	struct uart_state *state = uart_drv_state(drv, uport->line);
 	struct tty_port *port = &state->port;
-	struct device *tty_dev;
+	struct serial_port_device *__safec_nullable port_dev = uport->port_dev;
+	struct device *__safec_nullable tty_dev;
 	struct uart_match match = {uport, drv};
 	struct ktermios termios;
 
 	guard(mutex)(&port->mutex);
 
-	tty_dev = device_find_child(&uport->port_dev->dev, &match, serial_match_port);
-	if (!uport->suspended && device_may_wakeup(tty_dev)) {
-		if (irqd_is_wakeup_set(irq_get_irq_data((uport->irq))))
+	tty_dev = port_dev ? device_find_child(&port_dev->dev, &match, serial_match_port) : NULL;
+	if (!uport->suspended && tty_dev && device_may_wakeup(tty_dev)) {
+		struct irq_data *__safec_nullable d = irq_get_irq_data(uport->irq);
+
+		if (d && irqd_is_wakeup_set(d))
 			disable_irq_wake(uport->irq);
 		put_device(tty_dev);
 		return 0;
 	}
-	put_device(tty_dev);
+	if (tty_dev)
+		put_device(tty_dev);
 	uport->suspended = 0;
 
 	/*
@@ -2468,12 +2723,16 @@ int uart_resume_port(struct uart_driver *drv, struct uart_port *uport)
 		/*
 		 * If that's unset, use the tty termios setting.
 		 */
-		if (port->tty && termios.c_cflag == 0)
-			termios = port->tty->termios;
+		{
+			struct tty_struct *__safec_nullable tty = port->tty;
+
+			if (tty && termios.c_cflag == 0)
+				termios = tty->termios;
+		}
 
 		if (console_suspend_enabled)
 			uart_change_pm(state, UART_PM_STATE_ON);
-		uport->ops->set_termios(uport, &termios, NULL);
+		__unsafe { uport->ops->set_termios(uport, &termios, NULL); }
 		if (!console_suspend_enabled && uport->ops->start_rx) {
 			guard(uart_port_lock_irq)(uport);
 			uport->ops->start_rx(uport);
@@ -2487,23 +2746,25 @@ int uart_resume_port(struct uart_driver *drv, struct uart_port *uport)
 		int ret;
 
 		uart_change_pm(state, UART_PM_STATE_ON);
-		scoped_guard(uart_port_lock_irq, uport)
-			if (!(uport->rs485.flags & SER_RS485_ENABLED))
-				ops->set_mctrl(uport, 0);
+		uart_port_lock_irq(uport);
+		if (!(uport->rs485.flags & SER_RS485_ENABLED))
+			ops->set_mctrl(uport, 0);
+		uart_port_unlock_irq(uport);
 		if (console_suspend_enabled || !uart_console(uport)) {
 			/* Protected by port mutex for now */
-			struct tty_struct *tty = port->tty;
+			struct tty_struct *__safec_nullable tty = port->tty;
 
 			ret = ops->startup(uport);
 			if (ret == 0) {
-				if (tty)
-					uart_change_line_settings(tty, state, NULL);
-				uart_rs485_config(uport);
-				scoped_guard(uart_port_lock_irq, uport) {
-					if (!(uport->rs485.flags & SER_RS485_ENABLED))
-						ops->set_mctrl(uport, uport->mctrl);
-					ops->start_tx(uport);
+				if (tty) {
+					__unsafe { uart_change_line_settings(tty, state, NULL); }
 				}
+				uart_rs485_config(uport);
+				uart_port_lock_irq(uport);
+				if (!(uport->rs485.flags & SER_RS485_ENABLED))
+					ops->set_mctrl(uport, uport->mctrl);
+				ops->start_tx(uport);
+				uart_port_unlock_irq(uport);
 				tty_port_set_initialized(port, true);
 			} else {
 				/*
@@ -2559,6 +2820,24 @@ uart_report_port(struct uart_driver *drv, struct uart_port *port)
 
 	uart_get_ioinfos(port, ioinfos, sizeof(ioinfos));
 
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__null_terminated dname =
+			port->dev ? __unsafe_forge_null_terminated(const char *, dev_name(port->dev)) : "";
+
+		pr_info("%s%s%s%s (irq = %u, base_baud = %u) is a %s\n",
+			dname, port->dev ? (const char *__null_terminated)": " : "",
+			__unsafe_forge_null_terminated(const char *, port->name),
+			__unsafe_null_terminated_from_indexable(ioinfos),
+			port->irq, port->uartclk / 16, uart_type(port));
+
+		if (port->flags & UPF_MAGIC_MULTIPLIER)
+			pr_info("%s%s%s extra baud rates supported: %u, %u",
+				dname, port->dev ? (const char *__null_terminated)": " : "",
+				__unsafe_forge_null_terminated(const char *, port->name),
+				port->uartclk / 8, port->uartclk / 4);
+	}
+#else
 	pr_info("%s%s%s%s (irq = %u, base_baud = %u) is a %s\n",
 		port->dev ? dev_name(port->dev) : "",
 		port->dev ? ": " : "",
@@ -2571,6 +2850,7 @@ uart_report_port(struct uart_driver *drv, struct uart_port *port)
 			port->dev ? ": " : "",
 			port->name,
 			port->uartclk / 8, port->uartclk / 4);
+#endif
 }
 
 static void
@@ -2662,7 +2942,7 @@ static int uart_poll_init(struct tty_driver *driver, int line, char *options)
 	struct uart_state *state = drv->state + line;
 	enum uart_pm_state pm_state;
 	struct tty_port *tport;
-	struct uart_port *port;
+	struct uart_port *__safec_nullable port;
 	int baud = 9600;
 	int bits = 8;
 	int parity = 'n';
@@ -2809,8 +3089,10 @@ int uart_register_driver(struct uart_driver *drv)
 	if (!drv->state)
 		goto out;
 
-	normal = tty_alloc_driver(drv->nr, TTY_DRIVER_REAL_RAW |
-			TTY_DRIVER_DYNAMIC_DEV);
+	__unsafe {
+		normal = tty_alloc_driver(drv->nr, TTY_DRIVER_REAL_RAW |
+				TTY_DRIVER_DYNAMIC_DEV);
+	}
 	if (IS_ERR(normal)) {
 		retval = PTR_ERR(normal);
 		goto out_kfree;
@@ -2827,14 +3109,14 @@ int uart_register_driver(struct uart_driver *drv)
 	normal->init_termios	= tty_std_termios;
 	normal->init_termios.c_cflag = B9600 | CS8 | CREAD | HUPCL | CLOCAL;
 	normal->init_termios.c_ispeed = normal->init_termios.c_ospeed = 9600;
-	normal->driver_state    = drv;
+	__unsafe { normal->driver_state = drv; }
 	tty_set_operations(normal, &uart_ops);
 
 	/*
 	 * Initialise the UART state(s).
 	 */
 	for (i = 0; i < drv->nr; i++) {
-		struct uart_state *state = drv->state + i;
+		struct uart_state *state = uart_drv_state(drv, i);
 		struct tty_port *port = &state->port;
 
 		tty_port_init(port);
@@ -2846,12 +3128,19 @@ int uart_register_driver(struct uart_driver *drv)
 		return retval;
 
 	for (i = 0; i < drv->nr; i++)
-		tty_port_destroy(&drv->state[i].port);
+		tty_port_destroy(&uart_drv_state(drv, i)->port);
 	tty_driver_kref_put(normal);
+#ifdef __SAFE_C__
+	__unsafe { drv->tty_driver = NULL; }
+out_kfree:
+	kfree(drv->state);
+	__unsafe { drv->state = NULL; }
+#else
 	drv->tty_driver = NULL;
 out_kfree:
 	kfree(drv->state);
 	drv->state = NULL;
+#endif
 out:
 	return retval;
 }
@@ -2875,16 +3164,26 @@ void uart_unregister_driver(struct uart_driver *drv)
 	tty_unregister_driver(p);
 	tty_driver_kref_put(p);
 	for (i = 0; i < drv->nr; i++)
-		tty_port_destroy(&drv->state[i].port);
+		tty_port_destroy(&uart_drv_state(drv, i)->port);
 	kfree(drv->state);
-	drv->state = NULL;
-	drv->tty_driver = NULL;
+	__unsafe {
+		drv->state = NULL;
+		drv->tty_driver = NULL;
+	}
 }
 EXPORT_SYMBOL(uart_unregister_driver);
 
-struct tty_driver *uart_console_device(struct console *co, int *index)
+struct tty_driver *__safec_nullable uart_console_device(struct console *co, int *index)
 {
+#ifdef __SAFE_C__
+	struct uart_driver *__single p;
+
+	__unsafe { p = co->data; }
+#else
 	struct uart_driver *p = co->data;
+#endif
+	if (!p)
+		return NULL;
 	*index = co->index;
 	return p->tty_driver;
 }
@@ -2894,7 +3193,7 @@ static ssize_t uartclk_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%d\n", tmp.baud_base * 16);
@@ -2904,7 +3203,7 @@ static ssize_t type_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%d\n", tmp.type);
@@ -2914,7 +3213,7 @@ static ssize_t line_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%d\n", tmp.line);
@@ -2924,7 +3223,7 @@ static ssize_t port_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 	unsigned long ioaddr;
 
 	uart_get_info(port, &tmp);
@@ -2938,7 +3237,7 @@ static ssize_t irq_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%d\n", tmp.irq);
@@ -2948,7 +3247,7 @@ static ssize_t flags_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "0x%X\n", tmp.flags);
@@ -2958,7 +3257,7 @@ static ssize_t xmit_fifo_size_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%d\n", tmp.xmit_fifo_size);
@@ -2968,7 +3267,7 @@ static ssize_t close_delay_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%u\n", tmp.close_delay);
@@ -2978,7 +3277,7 @@ static ssize_t closing_wait_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%u\n", tmp.closing_wait);
@@ -2988,7 +3287,7 @@ static ssize_t custom_divisor_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%d\n", tmp.custom_divisor);
@@ -2998,7 +3297,7 @@ static ssize_t io_type_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%u\n", tmp.io_type);
@@ -3008,7 +3307,7 @@ static ssize_t iomem_base_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "0x%lX\n", (unsigned long)tmp.iomem_base);
@@ -3018,7 +3317,7 @@ static ssize_t iomem_reg_shift_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct serial_struct tmp;
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 
 	uart_get_info(port, &tmp);
 	return sprintf(buf, "%u\n", tmp.iomem_reg_shift);
@@ -3027,9 +3326,9 @@ static ssize_t iomem_reg_shift_show(struct device *dev,
 static ssize_t console_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 	struct uart_state *state = container_of(port, struct uart_state, port);
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 	bool console = false;
 
 	scoped_guard(mutex, &port->mutex) {
@@ -3044,9 +3343,9 @@ static ssize_t console_show(struct device *dev,
 static ssize_t console_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct tty_port *port = dev_get_drvdata(dev);
+	struct tty_port *port = uart_dev_tty_port(dev);
 	struct uart_state *state = container_of(port, struct uart_state, port);
-	struct uart_port *uport;
+	struct uart_port *__safec_nullable uport;
 	bool oldconsole, newconsole;
 	int ret;
 
@@ -3061,15 +3360,21 @@ static ssize_t console_store(struct device *dev,
 
 	oldconsole = uart_console_registered(uport);
 	if (oldconsole && !newconsole) {
-		ret = unregister_console(uport->cons);
+		struct console *__safec_nullable con = uport->cons;
+
+		if (!con)
+			return -ENOENT;
+		ret = unregister_console(con);
 		if (ret < 0)
 			return ret;
 	} else if (!oldconsole && newconsole) {
-		if (!uart_console(uport))
+		struct console *__safec_nullable con = uport->cons;
+
+		if (!uart_console(uport) || !con)
 			return -ENOENT;
 
 		uport->console_reinit = 1;
-		register_console(uport->cons);
+		register_console(con);
 	}
 
 	return count;
@@ -3133,15 +3438,18 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 	if (uport->line >= drv->nr)
 		return -EINVAL;
 
-	state = drv->state + uport->line;
+	state = uart_drv_state(drv, uport->line);
 	port = &state->port;
 
 	guard(mutex)(&port->mutex);
 	if (state->uart_port)
 		return -EINVAL;
 
-	uport->name = kasprintf(GFP_KERNEL, "%s%u", drv->dev_name,
-				drv->tty_driver->name_base + uport->line);
+	__unsafe {
+		uport->name = __unsafe_forge_null_terminated(const char *,
+			kasprintf(GFP_KERNEL, "%s%u", drv->dev_name,
+				  drv->tty_driver->name_base + uport->line));
+	}
 	if (!uport->name)
 		return -ENOMEM;
 
@@ -3149,12 +3457,27 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 	 * uart_configure_port() may set uport->attr_group and register the
 	 * console. Allocate room for both groups and a NULL terminator first.
 	 */
+#ifdef __SAFE_C__
+	{
+		const struct attribute_group **__bidi_indexable groups;
+
+		groups = kzalloc_objs(*uport->tty_groups, 3);
+		if (!groups) {
+			if (uport->name)
+				kfree(__unsafe_null_terminated_to_indexable(uport->name));
+			return -ENOMEM;
+		}
+		groups[0] = &tty_dev_attr_group;
+		uport->tty_groups = groups;
+	}
+#else
 	uport->tty_groups = kzalloc_objs(*uport->tty_groups, 3);
 	if (!uport->tty_groups) {
 		kfree(uport->name);
 		return -ENOMEM;
 	}
 	uport->tty_groups[0] = &tty_dev_attr_group;
+#endif
 
 	/* Link the port to the driver state table and vice versa */
 	atomic_set(&state->refcount, 1);
@@ -3170,11 +3493,20 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 		uart_port_spin_lock_init(uport);
 
 	state->pm_state = UART_PM_STATE_UNDEFINED;
-	uart_port_set_cons(uport, drv->cons);
+	if (drv->cons)
+		uart_port_set_cons(uport, drv->cons);
 	uport->minor = drv->tty_driver->minor_start + uport->line;
 
 	if (uport->cons && uport->dev)
+#ifdef __SAFE_C__
+		__unsafe {
+			of_console_check(uport->dev->of_node,
+					 __unsafe_null_terminated_from_indexable(uport->cons->name),
+					 uport->line);
+		}
+#else
 		of_console_check(uport->dev->of_node, uport->cons->name, uport->line);
+#endif
 
 	/*
 	 * TTY port has to be linked with the driver before register_console()
@@ -3187,7 +3519,16 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 	port->console = uart_console(uport);
 
 	if (uport->attr_group)
+#ifdef __SAFE_C__
+		__unsafe {
+			const struct attribute_group **__bidi_indexable groups =
+				__unsafe_forge_bidi_indexable(const struct attribute_group **,
+					uport->tty_groups, 3 * sizeof(*uport->tty_groups));
+			groups[1] = uport->attr_group;
+		}
+#else
 		uport->tty_groups[1] = uport->attr_group;
+#endif
 
 	/* Ensure serdev drivers can call serdev_device_open() right away */
 	uport->flags &= ~UPF_DEAD;
@@ -3196,15 +3537,18 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 	 * Register the port whether it's detected or not.  This allows
 	 * setserial to be used to alter this port's parameters.
 	 */
-	tty_dev = tty_port_register_device_attr_serdev(port, drv->tty_driver,
-			uport->line, uport->dev, &uport->port_dev->dev, port,
-			uport->tty_groups);
+	__unsafe {
+		tty_dev = tty_port_register_device_attr_serdev(port, drv->tty_driver,
+				uport->line, uport->dev, &uport->port_dev->dev, port,
+				uport->tty_groups);
+	}
 	if (!IS_ERR(tty_dev)) {
 		device_set_wakeup_capable(tty_dev, 1);
 	} else {
 		uport->flags |= UPF_DEAD;
-		dev_err(uport->dev, "Cannot register tty device on line %u\n",
-		       uport->line);
+		if (uport->dev)
+			dev_err(uport->dev, "Cannot register tty device on line %u\n",
+			       uport->line);
 	}
 
 	return 0;
@@ -3224,13 +3568,13 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 static void serial_core_remove_one_port(struct uart_driver *drv,
 					struct uart_port *uport)
 {
-	struct uart_state *state = drv->state + uport->line;
+	struct uart_state *state = uart_drv_state(drv, uport->line);
 	struct tty_port *port = &state->port;
-	struct uart_port *uart_port;
+	struct uart_port *__safec_nullable uart_port;
 
 	scoped_guard(mutex, &port->mutex) {
 		uart_port = uart_port_check(state);
-		if (uart_port != uport)
+		if (uart_port != uport && uport->dev)
 			dev_alert(uport->dev, "Removing wrong port: %p != %p\n", uart_port, uport);
 
 		if (!uart_port)
@@ -3263,18 +3607,23 @@ static void serial_core_remove_one_port(struct uart_driver *drv,
 	if (uport->type != PORT_UNKNOWN && uport->ops->release_port)
 		uport->ops->release_port(uport);
 	kfree(uport->tty_groups);
+#ifdef __SAFE_C__
+	if (uport->name)
+		kfree(__unsafe_null_terminated_to_indexable(uport->name));
+#else
 	kfree(uport->name);
+#endif
 
 	/*
 	 * Indicate that there isn't a port here anymore.
 	 */
 	uport->type = PORT_UNKNOWN;
-	uport->port_dev = NULL;
+	__unsafe { uport->port_dev = NULL; }
 
 	guard(mutex)(&port->mutex);
 	WARN_ON(atomic_dec_return(&state->refcount) < 0);
 	wait_event(state->remove_wait, !atomic_read(&state->refcount));
-	state->uart_port = NULL;
+	__unsafe { state->uart_port = NULL; }
 }
 
 static struct serial_ctrl_device *
@@ -3289,8 +3638,8 @@ serial_core_get_ctrl_dev(struct serial_port_device *port_dev)
  * Find a registered serial core controller device if one exists. Returns
  * the first device matching the ctrl_id. Caller must hold port_mutex.
  */
-static struct serial_ctrl_device *serial_core_ctrl_find(struct uart_driver *drv,
-							struct device *phys_dev,
+static struct serial_ctrl_device *__safec_nullable serial_core_ctrl_find(struct uart_driver *drv,
+							struct device *__safec_nullable phys_dev,
 							int ctrl_id)
 {
 	struct uart_state *state;
@@ -3299,13 +3648,20 @@ static struct serial_ctrl_device *serial_core_ctrl_find(struct uart_driver *drv,
 	lockdep_assert_held(&port_mutex);
 
 	for (i = 0; i < drv->nr; i++) {
-		state = drv->state + i;
-		if (!state->uart_port || !state->uart_port->port_dev)
+		struct uart_port *__safec_nullable uport;
+		struct serial_port_device *__safec_nullable port_dev;
+
+		state = uart_drv_state(drv, i);
+		uport = state->uart_port;
+		if (!uport)
+			continue;
+		port_dev = uport->port_dev;
+		if (!port_dev)
 			continue;
 
-		if (state->uart_port->dev == phys_dev &&
-		    state->uart_port->ctrl_id == ctrl_id)
-			return serial_core_get_ctrl_dev(state->uart_port->port_dev);
+		if (uport->dev == phys_dev &&
+		    uport->ctrl_id == ctrl_id)
+			return serial_core_get_ctrl_dev(port_dev);
 	}
 
 	return NULL;
@@ -3313,7 +3669,11 @@ static struct serial_ctrl_device *serial_core_ctrl_find(struct uart_driver *drv,
 
 static struct serial_ctrl_device *serial_core_ctrl_device_add(struct uart_port *port)
 {
-	return serial_base_ctrl_add(port, port->dev);
+	struct device *__safec_nullable dev = port->dev;
+
+	if (!dev)
+		__unsafe { return ERR_PTR(-ENODEV); }
+	return serial_base_ctrl_add(port, dev);
 }
 
 static int serial_core_port_device_add(struct serial_ctrl_device *ctrl_dev,
@@ -3335,7 +3695,10 @@ static int serial_core_port_device_add(struct serial_ctrl_device *ctrl_dev,
  */
 int serial_core_register_port(struct uart_driver *drv, struct uart_port *port)
 {
-	struct serial_ctrl_device *ctrl_dev, *new_ctrl_dev = NULL;
+	struct serial_ctrl_device *__safec_nullable found_ctrl_dev;
+	struct serial_ctrl_device *__safec_nullable new_ctrl_dev = NULL;
+	struct serial_ctrl_device *ctrl_dev;
+	struct serial_port_device *__safec_nullable port_dev;
 	int ret;
 
 	guard(mutex)(&port_mutex);
@@ -3347,12 +3710,16 @@ int serial_core_register_port(struct uart_driver *drv, struct uart_port *port)
 	port->flags |= UPF_DEAD;
 
 	/* Inititalize a serial core controller device if needed */
-	ctrl_dev = serial_core_ctrl_find(drv, port->dev, port->ctrl_id);
-	if (!ctrl_dev) {
-		new_ctrl_dev = serial_core_ctrl_device_add(port);
-		if (IS_ERR(new_ctrl_dev))
-			return PTR_ERR(new_ctrl_dev);
-		ctrl_dev = new_ctrl_dev;
+	found_ctrl_dev = serial_core_ctrl_find(drv, port->dev, port->ctrl_id);
+	if (!found_ctrl_dev) {
+		struct serial_ctrl_device *added = serial_core_ctrl_device_add(port);
+
+		if (IS_ERR(added))
+			return PTR_ERR(added);
+		new_ctrl_dev = added;
+		ctrl_dev = added;
+	} else {
+		ctrl_dev = found_ctrl_dev;
 	}
 
 	/*
@@ -3375,11 +3742,14 @@ int serial_core_register_port(struct uart_driver *drv, struct uart_port *port)
 	return 0;
 
 err_unregister_port_dev:
-	serial_base_port_device_remove(port->port_dev);
-	port->port_dev = NULL;
+	port_dev = port->port_dev;
+	if (port_dev)
+		serial_base_port_device_remove(port_dev);
+	__unsafe { port->port_dev = NULL; }
 
 err_unregister_ctrl_dev:
-	serial_base_ctrl_device_remove(new_ctrl_dev);
+	if (new_ctrl_dev)
+		serial_base_ctrl_device_remove(new_ctrl_dev);
 
 	return ret;
 }
@@ -3390,8 +3760,8 @@ err_unregister_ctrl_dev:
  */
 void serial_core_unregister_port(struct uart_driver *drv, struct uart_port *port)
 {
-	struct device *phys_dev = port->dev;
-	struct serial_port_device *port_dev;
+	struct device *__safec_nullable phys_dev = port->dev;
+	struct serial_port_device *__safec_nullable port_dev;
 	struct serial_ctrl_device *ctrl_dev;
 	int ctrl_id = port->ctrl_id;
 
@@ -3431,7 +3801,7 @@ void serial_core_unregister_port(struct uart_driver *drv, struct uart_port *port
 void uart_handle_dcd_change(struct uart_port *uport, bool active)
 {
 	struct tty_port *port = &uport->state->port;
-	struct tty_struct *tty = port->tty;
+	struct tty_struct *__safec_nullable tty = port->tty;
 	struct tty_ldisc *ld;
 
 	lockdep_assert_held_once(&uport->lock);
@@ -3578,7 +3948,8 @@ EXPORT_SYMBOL_GPL(uart_try_toggle_sysrq);
 int uart_get_rs485_mode(struct uart_port *port)
 {
 	struct serial_rs485 *rs485conf = &port->rs485;
-	struct device *dev = port->dev;
+	struct device *__safec_nullable pdev = port->dev;
+	struct device *dev;
 	enum gpiod_flags dflags;
 	struct gpio_desc *desc;
 	u32 rs485_delay[2];
@@ -3592,7 +3963,10 @@ int uart_get_rs485_mode(struct uart_port *port)
 	 * node exists, then don't touch rs485 config and keep initial rs485
 	 * properties set by driver.
 	 */
-	if (!dev_fwnode(dev))
+	if (!pdev)
+		return 0;
+	dev = pdev;
+	if (!__dev_fwnode(dev))
 		return 0;
 
 	ret = device_property_read_u32_array(dev, "rs485-rts-delay",
@@ -3635,7 +4009,7 @@ int uart_get_rs485_mode(struct uart_port *port)
 	desc = devm_gpiod_get_optional(dev, "rs485-term", GPIOD_OUT_LOW);
 	if (IS_ERR(desc))
 		return dev_err_probe(dev, PTR_ERR(desc), "Cannot get rs485-term-gpios\n");
-	port->rs485_term_gpio = desc;
+	__unsafe { port->rs485_term_gpio = desc; }
 	if (port->rs485_term_gpio)
 		port->rs485_supported.flags |= SER_RS485_TERMINATE_BUS;
 
@@ -3644,7 +4018,7 @@ int uart_get_rs485_mode(struct uart_port *port)
 	desc = devm_gpiod_get_optional(dev, "rs485-rx-during-tx", dflags);
 	if (IS_ERR(desc))
 		return dev_err_probe(dev, PTR_ERR(desc), "Cannot get rs485-rx-during-tx-gpios\n");
-	port->rs485_rx_during_tx_gpio = desc;
+	__unsafe { port->rs485_rx_during_tx_gpio = desc; }
 	if (port->rs485_rx_during_tx_gpio)
 		port->rs485_supported.flags |= SER_RS485_RX_DURING_TX;
 

@@ -48,8 +48,19 @@ static __always_inline void unwind_reset_info(void)
 	current->unwind_info.id.id = 0;
 
 	if (unlikely(info->cache)) {
+#ifdef __SAFE_C__
+		struct unwind_cache *__single c = info->cache;
+
+		c->unwind_completed = 0;
+		__unsafe {
+			info->cache = __unsafe_forge_bidi_indexable(
+				struct unwind_cache *, c, sizeof(*c));
+			info->cache->nr_entries = 0;
+		}
+#else
 		info->cache->nr_entries = 0;
 		info->cache->unwind_completed = 0;
+#endif
 	}
 }
 

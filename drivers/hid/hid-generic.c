@@ -26,7 +26,13 @@ static struct hid_driver hid_generic;
 static int __check_hid_generic(struct device_driver *drv, void *data)
 {
 	struct hid_driver *hdrv = to_hid_driver(drv);
+#ifdef __SAFE_C__
+	struct hid_device *__single hdev;
+
+	__unsafe { hdev = data; }
+#else
 	struct hid_device *hdev = data;
+#endif
 
 	if (hdrv == &hid_generic)
 		return 0;
@@ -50,8 +56,10 @@ static bool hid_generic_match(struct hid_device *hdev,
 	 * If any other driver wants the device, leave the device to this other
 	 * driver.
 	 */
-	if (bus_for_each_drv(&hid_bus_type, NULL, hdev, __check_hid_generic))
-		return false;
+	__unsafe {
+		if (bus_for_each_drv(&hid_bus_type, NULL, hdev, __check_hid_generic))
+			return false;
+	}
 
 	return true;
 }
@@ -82,7 +90,9 @@ static const struct hid_device_id hid_table[] = {
 	{ HID_DEVICE(HID_BUS_ANY, HID_GROUP_ANY, HID_ANY_ID, HID_ANY_ID) },
 	{ }
 };
+#ifndef __SAFE_C__
 MODULE_DEVICE_TABLE(hid, hid_table);
+#endif
 
 static struct hid_driver hid_generic = {
 	.name = "hid-generic",
@@ -91,7 +101,21 @@ static struct hid_driver hid_generic = {
 	.probe = hid_generic_probe,
 	.reset_resume = hid_generic_reset_resume,
 };
+#ifdef __SAFE_C__
+static int __init hid_generic_init(void)
+{
+	__unsafe { return hid_register_driver(&hid_generic); }
+}
+module_init(hid_generic_init);
+
+static void __exit hid_generic_exit(void)
+{
+	hid_unregister_driver(&hid_generic);
+}
+module_exit(hid_generic_exit);
+#else
 module_hid_driver(hid_generic);
+#endif
 
 MODULE_AUTHOR("Henrik Rydberg");
 MODULE_DESCRIPTION("HID generic driver");

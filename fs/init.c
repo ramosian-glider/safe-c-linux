@@ -31,7 +31,8 @@ int __init init_pivot_root(const char *new_root, const char *put_old)
 }
 
 int __init init_mount(const char *dev_name, const char *dir_name,
-		const char *type_page, unsigned long flags, void *data_page)
+		const char *type_page, unsigned long flags,
+		void *__safec_nullable data_page)
 {
 	struct path path;
 	int ret;
@@ -99,16 +100,22 @@ dput_and_out:
 int __init init_chown(const char *filename, uid_t user, gid_t group, int flags)
 {
 	int lookup_flags = (flags & AT_SYMLINK_NOFOLLOW) ? 0 : LOOKUP_FOLLOW;
+	struct vfsmount *__safec_nullable mnt;
 	struct path path;
 	int error;
 
 	error = kern_path(filename, lookup_flags, &path);
 	if (error)
 		return error;
-	error = mnt_want_write(path.mnt);
+	mnt = path.mnt;
+	if (!mnt) {
+		path_put(&path);
+		return -EINVAL;
+	}
+	error = mnt_want_write(mnt);
 	if (!error) {
 		error = chown_common(&path, user, group);
-		mnt_drop_write(path.mnt);
+		mnt_drop_write(mnt);
 	}
 	path_put(&path);
 	return error;
@@ -157,40 +164,86 @@ int __init init_stat(const char *filename, struct kstat *stat, int flags)
 
 int __init init_mknod(const char *filename, umode_t mode, unsigned int dev)
 {
+#ifdef __SAFE_C__
+	struct filename *name = getname_kernel(filename);
+	int ret = filename_mknodat(AT_FDCWD, name, mode, dev);
+	putname(name);
+	return ret;
+#else
 	CLASS(filename_kernel, name)(filename);
 	return filename_mknodat(AT_FDCWD, name, mode, dev);
+#endif
 }
 
 int __init init_link(const char *oldname, const char *newname)
 {
+#ifdef __SAFE_C__
+	struct filename *old = getname_kernel(oldname);
+	struct filename *new = getname_kernel(newname);
+	int ret = filename_linkat(AT_FDCWD, old, AT_FDCWD, new, 0);
+	putname(new);
+	putname(old);
+	return ret;
+#else
 	CLASS(filename_kernel, old)(oldname);
 	CLASS(filename_kernel, new)(newname);
 	return filename_linkat(AT_FDCWD, old, AT_FDCWD, new, 0);
+#endif
 }
 
 int __init init_symlink(const char *oldname, const char *newname)
 {
+#ifdef __SAFE_C__
+	struct filename *old = getname_kernel(oldname);
+	struct filename *new = getname_kernel(newname);
+	int ret = filename_symlinkat(old, AT_FDCWD, new);
+	putname(new);
+	putname(old);
+	return ret;
+#else
 	CLASS(filename_kernel, old)(oldname);
 	CLASS(filename_kernel, new)(newname);
 	return filename_symlinkat(old, AT_FDCWD, new);
+#endif
 }
 
 int __init init_unlink(const char *pathname)
 {
+#ifdef __SAFE_C__
+	struct filename *name = getname_kernel(pathname);
+	int ret = filename_unlinkat(AT_FDCWD, name);
+	putname(name);
+	return ret;
+#else
 	CLASS(filename_kernel, name)(pathname);
 	return filename_unlinkat(AT_FDCWD, name);
+#endif
 }
 
 int __init init_mkdir(const char *pathname, umode_t mode)
 {
+#ifdef __SAFE_C__
+	struct filename *name = getname_kernel(pathname);
+	int ret = filename_mkdirat(AT_FDCWD, name, mode);
+	putname(name);
+	return ret;
+#else
 	CLASS(filename_kernel, name)(pathname);
 	return filename_mkdirat(AT_FDCWD, name, mode);
+#endif
 }
 
 int __init init_rmdir(const char *pathname)
 {
+#ifdef __SAFE_C__
+	struct filename *name = getname_kernel(pathname);
+	int ret = filename_rmdir(AT_FDCWD, name);
+	putname(name);
+	return ret;
+#else
 	CLASS(filename_kernel, name)(pathname);
 	return filename_rmdir(AT_FDCWD, name);
+#endif
 }
 
 int __init init_utimes(char *filename, struct timespec64 *ts)
@@ -198,7 +251,18 @@ int __init init_utimes(char *filename, struct timespec64 *ts)
 	struct path path;
 	int error;
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, filename);
+		}
+		error = kern_path(s, 0, &path);
+	}
+#else
 	error = kern_path(filename, 0, &path);
+#endif
 	if (error)
 		return error;
 	error = vfs_utimes(&path, ts);

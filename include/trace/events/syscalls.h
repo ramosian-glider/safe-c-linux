@@ -5,7 +5,9 @@
 #define TRACE_INCLUDE_FILE syscalls
 
 #if !defined(_TRACE_EVENTS_SYSCALLS_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_EVENTS_SYSCALLS_H
 #define _TRACE_EVENTS_SYSCALLS_H
+#endif
 
 #include <linux/tracepoint.h>
 

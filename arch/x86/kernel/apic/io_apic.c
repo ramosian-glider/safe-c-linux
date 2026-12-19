@@ -108,15 +108,61 @@ static struct ioapic {
 	/* # of IRQ routing registers */
 	int				nr_registers;
 	/* Saved state during suspend/resume, or while enabling intr-remap. */
-	struct IO_APIC_route_entry	*saved_registers;
+	struct IO_APIC_route_entry	*__safec_nullable saved_registers;
 	/* I/O APIC config */
 	struct mpc_ioapic		mp_config;
 	/* IO APIC gsi routing info */
 	struct mp_ioapic_gsi		gsi_config;
 	struct ioapic_domain_cfg	irqdomain_cfg;
-	struct irq_domain		*irqdomain;
-	struct resource			*iomem_res;
+	struct irq_domain		*__safec_nullable irqdomain;
+	struct resource			*__safec_nullable iomem_res;
 } ioapics[MAX_IO_APICS];
+
+static inline struct IO_APIC_route_entry *__safec_bidi_indexable
+ioapic_saved_regs(int apic)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct IO_APIC_route_entry *,
+						     ioapics[apic].saved_registers,
+						     (size_t)ioapics[apic].nr_registers *
+						     sizeof(struct IO_APIC_route_entry));
+	}
+}
+
+static inline struct mp_chip_data *__safec_nullable
+irq_mp_chip_data(void *__safec_nullable p)
+{
+#ifdef __SAFE_C__
+	__unsafe { return (struct mp_chip_data *__single __safec_nullable)p; }
+#else
+	return p;
+#endif
+}
+
+static inline void *ioapic_alloc_info_to_arg(struct irq_alloc_info *info)
+{
+#ifdef __SAFE_C__
+	__unsafe { return (void *)info; }
+#else
+	return info;
+#endif
+}
+
+static inline struct irq_alloc_info *__safec_nullable
+ioapic_alloc_info_from_arg(void *__safec_nullable arg)
+{
+#ifdef __SAFE_C__
+	__unsafe { return (struct irq_alloc_info *__single __safec_nullable)arg; }
+#else
+	return arg;
+#endif
+}
+
+static inline void ioapic_set_chip_data(struct irq_data *irq_data,
+					struct mp_chip_data *data)
+{
+	__unsafe { irq_data->chip_data = data; }
+}
 
 #define mpc_ioapic_ver(ioapic_idx)	ioapics[ioapic_idx].mp_config.apicver
 
@@ -152,7 +198,7 @@ static inline bool mp_is_legacy_irq(int irq)
 	return irq >= 0 && irq < nr_legacy_irqs();
 }
 
-static inline struct irq_domain *mp_ioapic_irqdomain(int ioapic)
+static inline struct irq_domain *__safec_nullable mp_ioapic_irqdomain(int ioapic)
 {
 	return ioapics[ioapic].irqdomain;
 }
@@ -255,10 +301,17 @@ struct io_apic {
 	unsigned int eoi;
 };
 
-static __attribute_const__ struct io_apic __iomem *io_apic_base(int idx)
+static struct io_apic __iomem *io_apic_base(int idx)
 {
-	return (void __iomem *) __fix_to_virt(FIX_IO_APIC_BASE_0 + idx)
+	unsigned long addr = __fix_to_virt(FIX_IO_APIC_BASE_0 + idx)
 		+ (mpc_ioapic_addr(idx) & ~PAGE_MASK);
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct io_apic __iomem *, (void *)addr);
+	}
+#else
+	return (void __iomem *)addr;
+#endif
 }
 
 static inline void io_apic_eoi(unsigned int apic, unsigned int vector)
@@ -401,8 +454,14 @@ static void io_apic_sync(struct irq_pin_list *entry)
 
 static void mask_ioapic_irq(struct irq_data *irq_data)
 {
+#ifdef __SAFE_C__
+	struct mp_chip_data *__single __safec_nullable data = irq_mp_chip_data(irq_data->chip_data);
+#else
 	struct mp_chip_data *data = irq_data->chip_data;
+#endif
 
+	if (!data)
+		return;
 	guard(raw_spinlock_irqsave)(&ioapic_lock);
 	io_apic_modify_irq(data, true, &io_apic_sync);
 }
@@ -414,8 +473,14 @@ static void __unmask_ioapic(struct mp_chip_data *data)
 
 static void unmask_ioapic_irq(struct irq_data *irq_data)
 {
+#ifdef __SAFE_C__
+	struct mp_chip_data *__single __safec_nullable data = irq_mp_chip_data(irq_data->chip_data);
+#else
 	struct mp_chip_data *data = irq_data->chip_data;
+#endif
 
+	if (!data)
+		return;
 	guard(raw_spinlock_irqsave)(&ioapic_lock);
 	__unmask_ioapic(data);
 }
@@ -565,7 +630,7 @@ int save_ioapic_entries(void)
 		}
 
 		for_each_pin(apic, pin)
-			ioapics[apic].saved_registers[pin] = ioapic_read_entry(apic, pin);
+			ioapic_saved_regs(apic)[pin] = ioapic_read_entry(apic, pin);
 	}
 
 	return err;
@@ -585,7 +650,7 @@ void mask_ioapic_entries(void)
 		for_each_pin(apic, pin) {
 			struct IO_APIC_route_entry entry;
 
-			entry = ioapics[apic].saved_registers[pin];
+			entry = ioapic_saved_regs(apic)[pin];
 			if (!entry.masked) {
 				entry.masked = true;
 				ioapic_write_entry(apic, pin, entry);
@@ -606,7 +671,7 @@ int restore_ioapic_entries(void)
 			continue;
 
 		for_each_pin(apic, pin)
-			ioapic_write_entry(apic, pin, ioapics[apic].saved_registers[pin]);
+			ioapic_write_entry(apic, pin, ioapic_saved_regs(apic)[pin]);
 	}
 	return 0;
 }
@@ -861,7 +926,14 @@ static void mp_register_handler(unsigned int irq, bool level)
 
 static bool mp_check_pin_attr(int irq, struct irq_alloc_info *info)
 {
+#ifdef __SAFE_C__
+	struct mp_chip_data *__single __safec_nullable data = irq_mp_chip_data(irq_get_chip_data(irq));
+#else
 	struct mp_chip_data *data = irq_get_chip_data(irq);
+#endif
+
+	if (!data)
+		return false;
 
 	/*
 	 * setup_IO_APIC_irqs() programs all legacy IRQs with default trigger
@@ -907,7 +979,7 @@ static int alloc_irq_from_domain(struct irq_domain *domain, int ioapic, u32 gsi,
 	}
 
 	return __irq_domain_alloc_irqs(domain, irq, 1, ioapic_alloc_attr_node(info),
-				       info, legacy, NULL);
+				       ioapic_alloc_info_to_arg(info), legacy, NULL);
 }
 
 /*
@@ -923,9 +995,9 @@ static int alloc_irq_from_domain(struct irq_domain *domain, int ioapic, u32 gsi,
 static int alloc_isa_irq_from_domain(struct irq_domain *domain, int irq, int ioapic, int pin,
 				     struct irq_alloc_info *info)
 {
-	struct irq_data *irq_data = irq_get_irq_data(irq);
+	struct irq_data *__safec_nullable irq_data = irq_get_irq_data(irq);
 	int node = ioapic_alloc_attr_node(info);
-	struct mp_chip_data *data;
+	struct mp_chip_data *__single __safec_nullable data;
 
 	/*
 	 * Legacy ISA IRQ has already been allocated, just add pin to
@@ -935,15 +1007,22 @@ static int alloc_isa_irq_from_domain(struct irq_domain *domain, int irq, int ioa
 	if (irq_data && irq_data->parent_data) {
 		if (!mp_check_pin_attr(irq, info))
 			return -EBUSY;
-		if (!add_pin_to_irq_node(irq_data->chip_data, node, ioapic, info->ioapic.pin))
+		data = irq_mp_chip_data(irq_data->chip_data);
+		if (!data)
+			return -EINVAL;
+		if (!add_pin_to_irq_node(data, node, ioapic, info->ioapic.pin))
 			return -ENOMEM;
 	} else {
 		info->flags |= X86_IRQ_ALLOC_LEGACY;
-		irq = __irq_domain_alloc_irqs(domain, irq, 1, node, info, true, NULL);
+		irq = __irq_domain_alloc_irqs(domain, irq, 1, node,
+					      ioapic_alloc_info_to_arg(info), true, NULL);
 		if (irq >= 0) {
 			irq_data = irq_domain_get_irq_data(domain, irq);
-			data = irq_data->chip_data;
-			data->isa_irq = true;
+			if (irq_data) {
+				data = irq_mp_chip_data(irq_data->chip_data);
+				if (data)
+					data->isa_irq = true;
+			}
 		}
 	}
 
@@ -951,16 +1030,18 @@ static int alloc_isa_irq_from_domain(struct irq_domain *domain, int irq, int ioa
 }
 
 static int mp_map_pin_to_irq(u32 gsi, int idx, int ioapic, int pin,
-			     unsigned int flags, struct irq_alloc_info *info)
+			     unsigned int flags, struct irq_alloc_info *__safec_nullable info)
 {
-	struct irq_domain *domain = mp_ioapic_irqdomain(ioapic);
+	struct irq_domain *__safec_nullable domain = mp_ioapic_irqdomain(ioapic);
+	struct irq_domain *d;
 	struct irq_alloc_info tmp;
-	struct mp_chip_data *data;
+	struct mp_chip_data *__single __safec_nullable data;
 	bool legacy = false;
-	int irq;
+	int irq = 0;
 
 	if (!domain)
 		return -ENOSYS;
+	d = domain;
 
 	if (idx >= 0 && test_bit(mp_irqs[idx].srcbus, mp_bus_not_pci)) {
 		irq = mp_irqs[idx].srcbusirq;
@@ -980,22 +1061,23 @@ static int mp_map_pin_to_irq(u32 gsi, int idx, int ioapic, int pin,
 	guard(mutex)(&ioapic_mutex);
 	if (!(flags & IOAPIC_MAP_ALLOC)) {
 		if (!legacy) {
-			irq = irq_find_mapping(domain, pin);
+			irq = irq_find_mapping(d, pin);
 			if (irq == 0)
 				irq = -ENOENT;
 		}
 	} else {
 		ioapic_copy_alloc_attr(&tmp, info, gsi, ioapic, pin);
 		if (legacy)
-			irq = alloc_isa_irq_from_domain(domain, irq,
+			irq = alloc_isa_irq_from_domain(d, irq,
 							ioapic, pin, &tmp);
-		else if ((irq = irq_find_mapping(domain, pin)) == 0)
-			irq = alloc_irq_from_domain(domain, ioapic, gsi, &tmp);
+		else if ((irq = irq_find_mapping(d, pin)) == 0)
+			irq = alloc_irq_from_domain(d, ioapic, gsi, &tmp);
 		else if (!mp_check_pin_attr(irq, &tmp))
 			irq = -EBUSY;
 		if (irq >= 0) {
-			data = irq_get_chip_data(irq);
-			data->count++;
+			data = irq_mp_chip_data(irq_get_chip_data(irq));
+			if (data)
+				data->count++;
 		}
 	}
 	return irq;
@@ -1028,7 +1110,8 @@ static int pin_2_irq(int idx, int ioapic, int pin, unsigned int flags)
 	return  mp_map_pin_to_irq(gsi, idx, ioapic, pin, flags, NULL);
 }
 
-int mp_map_gsi_to_irq(u32 gsi, unsigned int flags, struct irq_alloc_info *info)
+int mp_map_gsi_to_irq(u32 gsi, unsigned int flags,
+		      struct irq_alloc_info *__safec_nullable info)
 {
 	int ioapic, pin, idx;
 
@@ -1046,13 +1129,13 @@ int mp_map_gsi_to_irq(u32 gsi, unsigned int flags, struct irq_alloc_info *info)
 
 void mp_unmap_irq(int irq)
 {
-	struct irq_data *irq_data = irq_get_irq_data(irq);
-	struct mp_chip_data *data;
+	struct irq_data *__safec_nullable irq_data = irq_get_irq_data(irq);
+	struct mp_chip_data *__single __safec_nullable data;
 
 	if (!irq_data || !irq_data->domain)
 		return;
 
-	data = irq_data->chip_data;
+	data = irq_mp_chip_data(irq_data->chip_data);
 	if (!data || data->isa_irq)
 		return;
 
@@ -1154,18 +1237,25 @@ static void io_apic_print_entries(unsigned int apic, unsigned int nr_entries)
 
 	apic_dbg("IOAPIC %d:\n", apic);
 	for (i = 0; i <= nr_entries; i++) {
+		const char *__null_terminated state_str;
+		const char *__null_terminated trig_str;
+		const char *__null_terminated pol_str;
+
 		entry = ioapic_read_entry(apic, i);
+		state_str = entry.masked ? "disabled" : "enabled ";
+		trig_str = entry.is_level ? "level" : "edge ";
+		pol_str = entry.active_low ? "low " : "high";
 		snprintf(buf, sizeof(buf), " pin%02x, %s, %s, %s, V(%02X), IRR(%1d), S(%1d)",
-			 i, entry.masked ? "disabled" : "enabled ",
-			 entry.is_level ? "level" : "edge ",
-			 entry.active_low ? "low " : "high",
+			 i, state_str, trig_str, pol_str,
 			 entry.vector, entry.irr, entry.delivery_status);
 		if (entry.ir_format) {
 			apic_dbg("%s, remapped, I(%04X),  Z(%X)\n", buf,
 				 (entry.ir_index_15 << 15) | entry.ir_index_0_14, entry.ir_zero);
 		} else {
+			const char *__null_terminated mode_str =
+				entry.dest_mode_logical ? "logical " : "physical";
 			apic_dbg("%s, %s, D(%02X%02X), M(%1d)\n", buf,
-				 entry.dest_mode_logical ? "logical " : "physical",
+				 mode_str,
 				 entry.virt_destid_8_14, entry.destid_0_7, entry.delivery_mode);
 		}
 	}
@@ -1246,12 +1336,12 @@ void __init print_IO_APICs(void)
 	for_each_active_irq(irq) {
 		struct irq_pin_list *entry;
 		struct irq_chip *chip;
-		struct mp_chip_data *data;
+		struct mp_chip_data *__single __safec_nullable data;
 
 		chip = irq_get_chip(irq);
 		if (chip != &ioapic_chip && chip != &ioapic_ir_chip)
 			continue;
-		data = irq_get_chip_data(irq);
+		data = irq_mp_chip_data(irq_get_chip_data(irq));
 		if (!data)
 			continue;
 		if (list_empty(&data->irq_2_pin))
@@ -1571,7 +1661,15 @@ static unsigned int startup_ioapic_irq(struct irq_data *data)
 		if (legacy_pic->irq_pending(irq))
 			was_pending = 1;
 	}
-	__unmask_ioapic(data->chip_data);
+	{
+#ifdef __SAFE_C__
+		struct mp_chip_data *__single __safec_nullable mcd = irq_mp_chip_data(data->chip_data);
+#else
+		struct mp_chip_data *mcd = data->chip_data;
+#endif
+		if (mcd)
+			__unmask_ioapic(mcd);
+	}
 	return was_pending;
 }
 
@@ -1635,7 +1733,12 @@ static inline void ioapic_finish_move(struct irq_data *data, bool moveit)
 		 * accurate and is causing problems then it is a hardware bug
 		 * and you can go talk to the chipset vendor about it.
 		 */
-		if (!io_apic_level_ack_pending(data->chip_data))
+#ifdef __SAFE_C__
+		struct mp_chip_data *__single __safec_nullable mcd = irq_mp_chip_data(data->chip_data);
+#else
+		struct mp_chip_data *mcd = data->chip_data;
+#endif
+		if (mcd && !io_apic_level_ack_pending(mcd))
 			irq_move_masked_irq(data);
 		/* If the IRQ is masked in the core, leave it: */
 		if (!irqd_irq_masked(data))
@@ -1711,8 +1814,14 @@ static void ioapic_ack_level(struct irq_data *irq_data)
 	 * at the cpu.
 	 */
 	if (!(v & (1 << (i & 0x1f)))) {
+#ifdef __SAFE_C__
+		struct mp_chip_data *__single __safec_nullable mcd = irq_mp_chip_data(irq_data->chip_data);
+#else
+		struct mp_chip_data *mcd = irq_data->chip_data;
+#endif
 		irq_stat_inc_and_enable(IRQ_COUNT_IOAPIC_MISROUTED);
-		eoi_ioapic_pin(cfg->vector, irq_data->chip_data);
+		if (mcd)
+			eoi_ioapic_pin(cfg->vector, mcd);
 	}
 
 	ioapic_finish_move(irq_data, moveit);
@@ -1720,7 +1829,11 @@ static void ioapic_ack_level(struct irq_data *irq_data)
 
 static void ioapic_ir_ack_level(struct irq_data *irq_data)
 {
+#ifdef __SAFE_C__
+	struct mp_chip_data *__single __safec_nullable data = irq_mp_chip_data(irq_data->chip_data);
+#else
 	struct mp_chip_data *data = irq_data->chip_data;
+#endif
 
 	/*
 	 * Intr-remapping uses pin number as the virtual vector
@@ -1729,7 +1842,8 @@ static void ioapic_ir_ack_level(struct irq_data *irq_data)
 	 * EOI we use the pin number.
 	 */
 	apic_ack_irq(irq_data);
-	eoi_ioapic_pin(data->entry.vector, data);
+	if (data)
+		eoi_ioapic_pin(data->entry.vector, data);
 }
 
 /*
@@ -1783,8 +1897,15 @@ static void ioapic_setup_msg_from_msi(struct irq_data *irq_data,
 
 static void ioapic_configure_entry(struct irq_data *irqd)
 {
+#ifdef __SAFE_C__
+	struct mp_chip_data *__single __safec_nullable mpd = irq_mp_chip_data(irqd->chip_data);
+#else
 	struct mp_chip_data *mpd = irqd->chip_data;
+#endif
 	struct irq_pin_list *entry;
+
+	if (!mpd)
+		return;
 
 	ioapic_setup_msg_from_msi(irqd, &mpd->entry);
 
@@ -1794,8 +1915,11 @@ static void ioapic_configure_entry(struct irq_data *irqd)
 
 static int ioapic_set_affinity(struct irq_data *irq_data, const struct cpumask *mask, bool force)
 {
-	struct irq_data *parent = irq_data->parent_data;
+	struct irq_data *__safec_nullable parent = irq_data->parent_data;
 	int ret;
+
+	if (!parent || !parent->chip || !parent->chip->irq_set_affinity)
+		return -EINVAL;
 
 	ret = parent->chip->irq_set_affinity(parent, mask, force);
 
@@ -1823,11 +1947,15 @@ static int ioapic_set_affinity(struct irq_data *irq_data, const struct cpumask *
 static int ioapic_irq_get_chip_state(struct irq_data *irqd, enum irqchip_irq_state which,
 				     bool *state)
 {
+#ifdef __SAFE_C__
+	struct mp_chip_data *__single __safec_nullable mcd = irq_mp_chip_data(irqd->chip_data);
+#else
 	struct mp_chip_data *mcd = irqd->chip_data;
+#endif
 	struct IO_APIC_route_entry rentry;
 	struct irq_pin_list *p;
 
-	if (which != IRQCHIP_STATE_ACTIVE)
+	if (which != IRQCHIP_STATE_ACTIVE || !mcd)
 		return -EINVAL;
 
 	*state = false;
@@ -2006,20 +2134,19 @@ early_param("disable_timer_pin_1", disable_timer_pin_setup);
 
 static int __init mp_alloc_timer_irq(int ioapic, int pin)
 {
-	struct irq_domain *domain = mp_ioapic_irqdomain(ioapic);
-	int irq = -1;
+	struct irq_domain *__safec_nullable domain = mp_ioapic_irqdomain(ioapic);
+	struct irq_domain *d;
+	struct irq_alloc_info info;
 
-	if (domain) {
-		struct irq_alloc_info info;
+	if (!domain)
+		return -1;
+	d = domain;
 
-		ioapic_set_alloc_attr(&info, NUMA_NO_NODE, 0, 0);
-		info.devid = mpc_ioapic_id(ioapic);
-		info.ioapic.pin = pin;
-		guard(mutex)(&ioapic_mutex);
-		irq = alloc_isa_irq_from_domain(domain, 0, ioapic, pin, &info);
-	}
-
-	return irq;
+	ioapic_set_alloc_attr(&info, NUMA_NO_NODE, 0, 0);
+	info.devid = mpc_ioapic_id(ioapic);
+	info.ioapic.pin = pin;
+	guard(mutex)(&ioapic_mutex);
+	return alloc_isa_irq_from_domain(d, 0, ioapic, pin, &info);
 }
 
 static void __init replace_pin_at_irq_node(struct mp_chip_data *data, int node,
@@ -2048,15 +2175,18 @@ static void __init replace_pin_at_irq_node(struct mp_chip_data *data, int node,
  */
 static inline void __init check_timer(void)
 {
-	struct irq_data *irq_data = irq_get_irq_data(0);
-	struct mp_chip_data *data = irq_data->chip_data;
-	struct irq_cfg *cfg = irqd_cfg(irq_data);
+	struct irq_data *__safec_nullable irq_data = irq_get_irq_data(0);
+	struct mp_chip_data *__single __safec_nullable data;
+	struct irq_cfg *cfg;
 	int node = cpu_to_node(0);
 	int apic1, pin1, apic2, pin2;
 	int no_pin1 = 0;
 
-	if (!global_clock_event)
+	if (!global_clock_event || !irq_data)
 		return;
+
+	data = irq_mp_chip_data(irq_data->chip_data);
+	cfg = irqd_cfg(irq_data);
 
 	local_irq_disable();
 
@@ -2115,7 +2245,7 @@ static inline void __init check_timer(void)
 			int idx = find_irq_entry(apic1, pin1, mp_INT);
 
 			if (idx != -1 && irq_is_level(idx))
-				unmask_ioapic_irq(irq_get_irq_data(0));
+				unmask_ioapic_irq(irq_data);
 		}
 		irq_domain_deactivate_irq(irq_data);
 		irq_domain_activate_irq(irq_data, false);
@@ -2134,7 +2264,8 @@ static inline void __init check_timer(void)
 		/*
 		 * legacy devices should be connected to IO APIC #0
 		 */
-		replace_pin_at_irq_node(data, node, apic1, pin1, apic2, pin2);
+		if (data)
+			replace_pin_at_irq_node(data, node, apic1, pin1, apic2, pin2);
 		irq_domain_deactivate_irq(irq_data);
 		irq_domain_activate_irq(irq_data, false);
 		legacy_pic->unmask(0);
@@ -2214,20 +2345,24 @@ static int mp_irqdomain_create(int ioapic)
 	int hwirqs = mp_ioapic_pin_count(ioapic);
 	struct ioapic *ip = &ioapics[ioapic];
 	struct ioapic_domain_cfg *cfg = &ip->irqdomain_cfg;
-	struct irq_domain *parent;
-	struct fwnode_handle *fn;
+	struct irq_domain *__safec_nullable parent;
+	struct fwnode_handle *__safec_nullable fn;
 	struct irq_fwspec fwspec;
 
 	if (cfg->type == IOAPIC_DOMAIN_INVALID)
 		return 0;
 
 	/* Handle device tree enumerated APICs proper */
-	if (cfg->dev) {
-		fn = of_fwnode_handle(cfg->dev);
-	} else {
-		fn = irq_domain_alloc_named_id_fwnode("IO-APIC", mpc_ioapic_id(ioapic));
-		if (!fn)
-			return -ENOMEM;
+	{
+		struct device_node *__safec_nullable dev = cfg->dev;
+
+		if (dev) {
+			fn = of_fwnode_handle(dev);
+		} else {
+			fn = irq_domain_alloc_named_id_fwnode("IO-APIC", mpc_ioapic_id(ioapic));
+			if (!fn)
+				return -ENOMEM;
+		}
 	}
 
 	fwspec.fwnode = fn;
@@ -2236,16 +2371,18 @@ static int mp_irqdomain_create(int ioapic)
 
 	parent = irq_find_matching_fwspec(&fwspec, DOMAIN_BUS_GENERIC_MSI);
 	if (!parent) {
-		if (!cfg->dev)
+		if (!cfg->dev && fn)
 			irq_domain_free_fwnode(fn);
 		return -ENODEV;
 	}
 
-	ip->irqdomain = irq_domain_create_hierarchy(parent, 0, hwirqs, fn, cfg->ops,
-						    (void *)(long)ioapic);
+	__unsafe {
+		ip->irqdomain = irq_domain_create_hierarchy(parent, 0, hwirqs, fn, cfg->ops,
+							    __unsafe_forge_single(void *, (long)ioapic));
+	}
 	if (!ip->irqdomain) {
 		/* Release fw handle if it was allocated above */
-		if (!cfg->dev)
+		if (!cfg->dev && fn)
 			irq_domain_free_fwnode(fn);
 		return -ENOMEM;
 	}
@@ -2259,11 +2396,14 @@ static int mp_irqdomain_create(int ioapic)
 static void ioapic_destroy_irqdomain(int idx)
 {
 	struct ioapic_domain_cfg *cfg = &ioapics[idx].irqdomain_cfg;
-	struct fwnode_handle *fn = ioapics[idx].irqdomain->fwnode;
+	struct irq_domain *__safec_nullable domain = ioapics[idx].irqdomain;
 
-	if (ioapics[idx].irqdomain) {
-		irq_domain_remove(ioapics[idx].irqdomain);
-		if (!cfg->dev)
+	if (domain) {
+		struct irq_domain *d = domain;
+		struct fwnode_handle *__safec_nullable fn = d->fwnode;
+
+		irq_domain_remove(d);
+		if (!cfg->dev && fn)
 			irq_domain_free_fwnode(fn);
 		ioapics[idx].irqdomain = NULL;
 	}
@@ -2306,12 +2446,12 @@ static void resume_ioapic_id(int ioapic_idx)
 	}
 }
 
-static int ioapic_suspend(void *data)
+static int ioapic_suspend(void *__safec_nullable data)
 {
 	return save_ioapic_entries();
 }
 
-static void ioapic_resume(void *data)
+static void ioapic_resume(void *__safec_nullable data)
 {
 	int ioapic_idx;
 
@@ -2495,13 +2635,13 @@ static int io_apic_get_version(int ioapic)
  */
 #define IOAPIC_RESOURCE_NAME_SIZE 11
 
-static struct resource *ioapic_resources;
+static struct resource *__safec_nullable ioapic_resources;
 
-static struct resource * __init ioapic_setup_resources(void)
+static struct resource *__safec_nullable __init ioapic_setup_resources(void)
 {
-	struct resource *res;
+	struct resource *__safec_bidi_indexable res;
 	unsigned long n;
-	char *mem;
+	char *__safec_bidi_indexable mem;
 	int i;
 
 	if (nr_ioapics == 0)
@@ -2510,22 +2650,31 @@ static struct resource * __init ioapic_setup_resources(void)
 	n = IOAPIC_RESOURCE_NAME_SIZE + sizeof(struct resource);
 	n *= nr_ioapics;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		mem = __unsafe_forge_bidi_indexable(char *,
+						    memblock_alloc_or_panic(n, SMP_CACHE_BYTES),
+						    n);
+		res = (struct resource *)mem;
+	}
+#else
 	mem = memblock_alloc_or_panic(n, SMP_CACHE_BYTES);
 	res = (void *)mem;
+#endif
 
 	mem += sizeof(struct resource) * nr_ioapics;
 
 	for_each_ioapic(i) {
-		res[i].name = mem;
-		res[i].flags = IORESOURCE_MEM | IORESOURCE_BUSY;
 		snprintf(mem, IOAPIC_RESOURCE_NAME_SIZE, "IOAPIC %u", i);
+		__unsafe { res[i].name = __unsafe_forge_null_terminated(const char *, mem); }
+		res[i].flags = IORESOURCE_MEM | IORESOURCE_BUSY;
 		mem += IOAPIC_RESOURCE_NAME_SIZE;
 		ioapics[i].iomem_res = &res[i];
 	}
 
-	ioapic_resources = res;
+	ioapic_resources = &res[0];
 
-	return res;
+	return &res[0];
 }
 
 static void io_apic_set_fixmap(enum fixed_addresses idx, phys_addr_t phys)
@@ -2549,10 +2698,9 @@ static void io_apic_set_fixmap(enum fixed_addresses idx, phys_addr_t phys)
 void __init io_apic_init_mappings(void)
 {
 	unsigned long ioapic_phys, idx = FIX_IO_APIC_BASE_0;
-	struct resource *ioapic_res;
 	int i;
 
-	ioapic_res = ioapic_setup_resources();
+	ioapic_setup_resources();
 	for_each_ioapic(i) {
 		if (smp_found_config) {
 			ioapic_phys = mpc_ioapic_addr(i);
@@ -2578,26 +2726,26 @@ fake_ioapic_page:
 				__fix_to_virt(idx) + (ioapic_phys & ~PAGE_MASK), ioapic_phys);
 		idx++;
 
-		ioapic_res->start = ioapic_phys;
-		ioapic_res->end = ioapic_phys + IO_APIC_SLOT_SIZE - 1;
-		ioapic_res++;
+		if (ioapics[i].iomem_res) {
+			ioapics[i].iomem_res->start = ioapic_phys;
+			ioapics[i].iomem_res->end = ioapic_phys + IO_APIC_SLOT_SIZE - 1;
+		}
 	}
 }
 
 void __init ioapic_insert_resources(void)
 {
-	struct resource *r = ioapic_resources;
 	int i;
 
-	if (!r) {
+	if (!ioapic_resources) {
 		if (nr_ioapics > 0)
 			pr_err("IO APIC resources couldn't be allocated.\n");
 		return;
 	}
 
 	for_each_ioapic(i) {
-		insert_resource(&iomem_resource, r);
-		r++;
+		if (ioapics[i].iomem_res)
+			insert_resource(&iomem_resource, ioapics[i].iomem_res);
 	}
 }
 
@@ -2781,10 +2929,10 @@ int mp_unregister_ioapic(u32 gsi_base)
 	for_each_pin(ioapic, pin) {
 		u32 gsi = mp_pin_to_gsi(ioapic, pin);
 		int irq = mp_map_gsi_to_irq(gsi, 0, NULL);
-		struct mp_chip_data *data;
+		struct mp_chip_data *__single __safec_nullable data;
 
 		if (irq >= 0) {
-			data = irq_get_chip_data(irq);
+			data = irq_mp_chip_data(irq_get_chip_data(irq));
 			if (data && data->count) {
 				pr_warn("pin%d on IOAPIC%d is still in use.\n",	pin, ioapic);
 				return -EBUSY;
@@ -2857,7 +3005,11 @@ static void mp_preconfigure_entry(struct mp_chip_data *data)
 int mp_irqdomain_alloc(struct irq_domain *domain, unsigned int virq,
 		       unsigned int nr_irqs, void *arg)
 {
+#ifdef __SAFE_C__
+	struct irq_alloc_info *__single __safec_nullable info = ioapic_alloc_info_from_arg(arg);
+#else
 	struct irq_alloc_info *info = arg;
+#endif
 	struct mp_chip_data *data;
 	struct irq_data *irq_data;
 	int ret, ioapic, pin;
@@ -2878,7 +3030,8 @@ int mp_irqdomain_alloc(struct irq_domain *domain, unsigned int virq,
 	if (!data)
 		return -ENOMEM;
 
-	ret = irq_domain_alloc_irqs_parent(domain, virq, nr_irqs, info);
+	ret = irq_domain_alloc_irqs_parent(domain, virq, nr_irqs,
+					   ioapic_alloc_info_to_arg(info));
 	if (ret < 0)
 		goto free_data;
 
@@ -2886,7 +3039,7 @@ int mp_irqdomain_alloc(struct irq_domain *domain, unsigned int virq,
 	irq_data->hwirq = info->ioapic.pin;
 	irq_data->chip = (domain->parent == x86_vector_domain) ?
 			  &ioapic_chip : &ioapic_ir_chip;
-	irq_data->chip_data = data;
+	ioapic_set_chip_data(irq_data, data);
 	mp_irqdomain_get_attr(mp_pin_to_gsi(ioapic, pin), data, info);
 
 	if (!add_pin_to_irq_node(data, ioapic_alloc_attr_node(info), ioapic, pin)) {
@@ -2917,15 +3070,18 @@ void mp_irqdomain_free(struct irq_domain *domain, unsigned int virq,
 		       unsigned int nr_irqs)
 {
 	struct irq_data *irq_data;
-	struct mp_chip_data *data;
+	struct mp_chip_data *__single __safec_nullable data;
 
 	BUG_ON(nr_irqs != 1);
 	irq_data = irq_domain_get_irq_data(domain, virq);
 	if (irq_data && irq_data->chip_data) {
-		data = irq_data->chip_data;
-		__remove_pin_from_irq(data, mp_irqdomain_ioapic_idx(domain), (int)irq_data->hwirq);
-		WARN_ON(!list_empty(&data->irq_2_pin));
-		kfree(irq_data->chip_data);
+		data = irq_mp_chip_data(irq_data->chip_data);
+		if (data) {
+			__remove_pin_from_irq(data, mp_irqdomain_ioapic_idx(domain),
+					      (int)irq_data->hwirq);
+			WARN_ON(!list_empty(&data->irq_2_pin));
+			kfree(data);
+		}
 	}
 	irq_domain_free_irqs_top(domain, virq, nr_irqs);
 }

@@ -9,6 +9,12 @@
 #include <asm/x86_init.h>
 #endif
 
+#ifdef __SAFE_C__
+#define __I8042_CSTR(s)		((const char *__null_terminated)(s))
+#else
+#define __I8042_CSTR(s)		(s)
+#endif
+
 /*
  * Names.
  */
@@ -69,6 +75,15 @@ static inline void i8042_write_command(int val)
 
 #include <linux/dmi.h>
 
+#ifdef __SAFE_C__
+struct i8042_quirk_data {
+	unsigned long val;
+};
+#define I8042_QUIRK_DATA(q)	(&(struct i8042_quirk_data){ (q) })
+#else
+#define I8042_QUIRK_DATA(q)	((void *)(q))
+#endif
+
 #define SERIO_QUIRK_NOKBD		BIT(0)
 #define SERIO_QUIRK_NOAUX		BIT(1)
 #define SERIO_QUIRK_NOMUX		BIT(2)
@@ -99,14 +114,14 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ALIENWARE"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Sentia"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "X750LN"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Asus X450LCP */
@@ -114,7 +129,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "X450LCP"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_NEVER)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_NEVER)
 	},
 	{
 		/*
@@ -125,7 +140,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Zenbook UX425QA_UM425QA"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_PROBE_DEFER | SERIO_QUIRK_RESET_NEVER)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_PROBE_DEFER | SERIO_QUIRK_RESET_NEVER)
 	},
 	{
 		/* ASUS ZenBook UX425UA/QA */
@@ -133,7 +148,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "ZenBook UX425"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_PROBE_DEFER | SERIO_QUIRK_RESET_NEVER)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_PROBE_DEFER | SERIO_QUIRK_RESET_NEVER)
 	},
 	{
 		/* ASUS ZenBook UM325UA/QA */
@@ -141,7 +156,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "ZenBook UX325"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_PROBE_DEFER | SERIO_QUIRK_RESET_NEVER)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_PROBE_DEFER | SERIO_QUIRK_RESET_NEVER)
 	},
 	/*
 	 * On some Asus laptops, just running self tests cause problems.
@@ -151,14 +166,14 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
 			DMI_MATCH(DMI_CHASSIS_TYPE, "10"), /* Notebook */
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_NEVER)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_NEVER)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
 			DMI_MATCH(DMI_CHASSIS_TYPE, "31"), /* Convertible Notebook */
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_NEVER)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_NEVER)
 	},
 	{
 		/* ASUS P65UP5 - AUX LOOP command does not raise AUX IRQ */
@@ -167,7 +182,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_NAME, "P/I-P65UP5"),
 			DMI_MATCH(DMI_BOARD_VERSION, "REV 2.X"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* ASUS G1S */
@@ -176,14 +191,14 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_NAME, "G1S"),
 			DMI_MATCH(DMI_BOARD_VERSION, "1.0"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 1360"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Acer Aspire 5710 */
@@ -191,7 +206,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5710"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Acer Aspire 7738 */
@@ -199,7 +214,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 7738"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Acer Aspire 5536 */
@@ -208,7 +223,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5536"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "0100"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/*
@@ -220,7 +235,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5738"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Acer Aspire One 150 */
@@ -228,7 +243,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "AOA150"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Acer Aspire One 532h */
@@ -236,63 +251,63 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "AO532h"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire A114-31"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire A314-31"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire A315-31"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire AG15-42P"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire ES1-132"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire ES1-332"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire ES1-432"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "TravelMate Spin B118-RN"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	/*
 	 * Some Wistron based laptops need us to explicitly enable the 'Dritek
@@ -306,7 +321,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5100"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer Aspire 5610 */
@@ -314,7 +329,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5610"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer Aspire 5630 */
@@ -322,7 +337,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5630"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer Aspire 5650 */
@@ -330,7 +345,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5650"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer Aspire 5680 */
@@ -338,7 +353,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5680"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer Aspire 5720 */
@@ -346,7 +361,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 5720"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer Aspire 9110 */
@@ -354,7 +369,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Aspire 9110"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer TravelMate 660 */
@@ -362,7 +377,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "TravelMate 660"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer TravelMate 2490 */
@@ -370,7 +385,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "TravelMate 2490"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer TravelMate 4280 */
@@ -378,7 +393,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "TravelMate 4280"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DRITEK)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DRITEK)
 	},
 	{
 		/* Acer TravelMate P459-G2-M */
@@ -386,7 +401,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "TravelMate P459-G2-M"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Amoi M636/A737 */
@@ -394,14 +409,14 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Amoi Electronics CO.,LTD."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "M636/A737 platform"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "ByteSpeed LLC"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "ByteSpeed Laptop C15B"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Compal HEL80I */
@@ -409,7 +424,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "COMPAL"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "HEL80I"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		.matches = {
@@ -417,7 +432,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "ProLiant"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "8500"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		.matches = {
@@ -425,7 +440,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "ProLiant"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "DL760"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Advent 4211 */
@@ -433,7 +448,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "DIXONSXP"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Advent 4211"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Dell Embedded Box PC 3000 */
@@ -441,7 +456,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Embedded Box PC 3000"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Dell XPS M1530 */
@@ -449,7 +464,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "XPS M1530"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Dell Vostro 1510 */
@@ -457,7 +472,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Vostro1510"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Dell Vostro V13 */
@@ -465,7 +480,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Vostro V13"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_NOTIMEOUT)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_NOTIMEOUT)
 	},
 	{
 		/* Dell Vostro 1320 */
@@ -473,7 +488,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Vostro 1320"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Dell Vostro 1520 */
@@ -481,7 +496,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Vostro 1520"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Dell Vostro 1720 */
@@ -489,7 +504,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Vostro 1720"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Entroware Proteus */
@@ -498,7 +513,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "Proteus"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "EL07R4"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS)
 	},
 	/*
 	 * Some Fujitsu notebooks are having trouble with touchpads if
@@ -513,7 +528,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "P7010"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu Lifebook P5020D */
@@ -521,7 +536,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LifeBook P Series"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu Lifebook S2000 */
@@ -529,7 +544,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LifeBook S Series"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu Lifebook S6230 */
@@ -537,7 +552,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LifeBook S6230"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu Lifebook T725 laptop */
@@ -545,7 +560,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK T725"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_NOTIMEOUT)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_NOTIMEOUT)
 	},
 	{
 		/* Fujitsu Lifebook U745 */
@@ -553,7 +568,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK U745"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu T70H */
@@ -561,7 +576,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "FMVLT70H"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu A544 laptop */
@@ -570,7 +585,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK A544"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOTIMEOUT)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOTIMEOUT)
 	},
 	{
 		/* Fujitsu AH544 laptop */
@@ -579,7 +594,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK AH544"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOTIMEOUT)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOTIMEOUT)
 	},
 	{
 		/* Fujitsu U574 laptop */
@@ -588,7 +603,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK U574"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOTIMEOUT)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOTIMEOUT)
 	},
 	{
 		/* Fujitsu UH554 laptop */
@@ -596,7 +611,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK UH544"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOTIMEOUT)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOTIMEOUT)
 	},
 	{
 		/* Fujitsu Lifebook P7010 */
@@ -604,7 +619,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU SIEMENS"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "0000000000"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu-Siemens Lifebook T3010 */
@@ -612,7 +627,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU SIEMENS"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK T3010"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu-Siemens Lifebook E4010 */
@@ -620,7 +635,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU SIEMENS"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK E4010"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu-Siemens Amilo Pro 2010 */
@@ -628,7 +643,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU SIEMENS"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "AMILO Pro V2010"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu-Siemens Amilo Pro 2030 */
@@ -636,7 +651,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU SIEMENS"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "AMILO PRO V2030"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu Lifebook A574/H */
@@ -644,7 +659,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "FMVA0501PZ"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu Lifebook E756 */
@@ -653,7 +668,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK E756"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Fujitsu Lifebook E5411 */
@@ -661,7 +676,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU CLIENT COMPUTING LIMITED"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK E5411"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOAUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOAUX)
 	},
 	{
 		/* Fujitsu Lifebook U728 */
@@ -669,7 +684,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK U728"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOAUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOAUX)
 	},
 	{
 		/* Fujitsu LIFEBOOK U7410 */
@@ -678,7 +693,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "FUJITSU CLIENT COMPUTING LIMITED"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "LIFEBOOK U7410"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Gigabyte M912 */
@@ -687,7 +702,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "M912"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "01"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Gigabyte Spring Peak - defines wrong chassis type */
@@ -695,7 +710,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "GIGABYTE"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Spring Peak"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Gigabyte T1005 - defines wrong chassis type ("Other") */
@@ -703,7 +718,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "GIGABYTE"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "T1005"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Gigabyte T1005M/P - defines wrong chassis type ("Other") */
@@ -711,7 +726,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "GIGABYTE"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "T1005M/P"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	/*
 	 * Some laptops need keyboard reset before probing for the trackpad to get
@@ -723,7 +738,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "GIGABYTE"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "P35V2"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_KBDRESET)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_KBDRESET)
 	},
 		{
 		/* Aorus branded Gigabyte X3 Plus - Elantech touchpad */
@@ -731,7 +746,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "GIGABYTE"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "X3"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_KBDRESET)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_KBDRESET)
 	},
 	{
 		/* Gigabyte P34 - Elantech touchpad */
@@ -739,7 +754,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "GIGABYTE"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "P34"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_KBDRESET)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_KBDRESET)
 	},
 	{
 		/* Gigabyte P57 - Elantech touchpad */
@@ -747,7 +762,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "GIGABYTE"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "P57"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_KBDRESET)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_KBDRESET)
 	},
 	{
 		/* Gericom Bellagio */
@@ -755,7 +770,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Gericom"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "N34AS6"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Gigabyte M1022M netbook */
@@ -764,7 +779,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_NAME, "M1022E"),
 			DMI_MATCH(DMI_BOARD_VERSION, "1.02"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		.matches = {
@@ -772,7 +787,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "HP Pavilion dv9700"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "Rev 1"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/*
@@ -784,7 +799,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Hewlett-Packard"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Pavilion dv4000 (EA032EA#ABF)"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/*
@@ -796,7 +811,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "HP Pavilion Notebook PC"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "HP Pavilion Notebook ZT1000"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/*
@@ -807,7 +822,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Hewlett-Packard"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Pavilion dv4000 (EH476UA#ABL)"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Newer HP Pavilion dv4 models */
@@ -815,7 +830,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Hewlett-Packard"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "HP Pavilion dv4 Notebook PC"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_NOTIMEOUT)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_NOTIMEOUT)
 	},
 	{
 		/* IBM 2656 */
@@ -823,7 +838,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "IBM"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "2656"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Avatar AVIU-145A6 */
@@ -831,7 +846,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Intel"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "IC4I"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Intel MBO Desktop D845PESV */
@@ -839,7 +854,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_VENDOR, "Intel Corporation"),
 			DMI_MATCH(DMI_BOARD_NAME, "D845PESV"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOPNP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOPNP)
 	},
 	{
 		/*
@@ -850,7 +865,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_VENDOR, "Intel Corporation"),
 			DMI_MATCH(DMI_BOARD_NAME, "D54250WYK"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOPNP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOPNP)
 	},
 	{
 		/* Lenovo 3000 n100 */
@@ -858,7 +873,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "076804U"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Lenovo XiaoXin Air 12 */
@@ -866,7 +881,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "80UN"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Lenovo LaVie Z */
@@ -874,7 +889,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "Lenovo LaVie Z"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Lenovo Ideapad U455 */
@@ -882,7 +897,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "20046"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Lenovo ThinkPad L460 */
@@ -890,7 +905,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "ThinkPad L460"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Lenovo ThinkPad Twist S230u */
@@ -898,7 +913,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "33474HU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* LG Electronics X110 */
@@ -906,7 +921,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_VENDOR, "LG Electronics Inc."),
 			DMI_MATCH(DMI_BOARD_NAME, "X110"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Medion Akoya Mini E1210 */
@@ -914,7 +929,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "MEDION"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "E1210"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* Medion Akoya E1222 */
@@ -922,7 +937,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "MEDION"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "E122X"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	{
 		/* MSI Wind U-100 */
@@ -930,7 +945,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_VENDOR, "MICRO-STAR INTERNATIONAL CO., LTD"),
 			DMI_MATCH(DMI_BOARD_NAME, "U-100"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS | SERIO_QUIRK_NOPNP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS | SERIO_QUIRK_NOPNP)
 	},
 	{
 		/*
@@ -942,7 +957,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Matsushita"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "CF-29"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Medion Akoya E7225 */
@@ -951,7 +966,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "Akoya E7225"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "1.0"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Microsoft Virtual Machine */
@@ -960,7 +975,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "Virtual Machine"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "VS2005R2"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Medion MAM 2070 */
@@ -969,7 +984,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "MAM 2070"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "5a"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* TUXEDO BU1406 */
@@ -977,7 +992,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Notebook"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "N24_25BU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* OQO Model 01 */
@@ -986,14 +1001,14 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "ZEPTO"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "00"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "PEGATRON CORPORATION"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "C15B"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Acer Aspire 5 A515 */
@@ -1001,7 +1016,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_VENDOR, "PK"),
 			DMI_MATCH(DMI_BOARD_NAME, "Grumpy_PK"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOPNP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOPNP)
 	},
 	{
 		/* ULI EV4873 - AUX LOOP does not work properly */
@@ -1010,7 +1025,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "EV4873"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "5a"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/*
@@ -1022,7 +1037,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_NAME, "HDAMB"),
 			DMI_MATCH(DMI_BOARD_VERSION, "Rev E"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	{
 		/* Sharp Actius MM20 */
@@ -1030,7 +1045,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "SHARP"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "PC-MM20 Series"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/*
@@ -1042,7 +1057,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Sony Corporation"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "VGN-FZ240E"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/*
@@ -1054,7 +1069,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Sony Corporation"),
 			DMI_MATCH(DMI_BOARD_NAME, "VAIO"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/* Sony Vaio FS-115b */
@@ -1062,7 +1077,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Sony Corporation"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "VGN-FS115B"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		/*
@@ -1073,28 +1088,28 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "Sony Corporation"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "VGN-CS"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCEMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCEMUX)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "TOSHIBA"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "Satellite P10"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "TOSHIBA"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "EQUIUM A110"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_SYS_VENDOR, "TOSHIBA"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "SATELLITE C850D"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX)
 	},
 	/*
 	 * A lot of modern Clevo barebones have touchpad and/or keyboard issues
@@ -1108,14 +1123,14 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_BOARD_VENDOR, "TUXEDO"),
 			DMI_MATCH(DMI_BOARD_NAME, "AURA1501"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_VENDOR, "TUXEDO"),
 			DMI_MATCH(DMI_BOARD_NAME, "EDUBOOK1502"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		/* Mivvy M310 */
@@ -1123,7 +1138,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "VIOOO"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "N10"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_RESET_ALWAYS)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_RESET_ALWAYS)
 	},
 	/*
 	 * Some laptops need keyboard reset before probing for the trackpad to get
@@ -1135,7 +1150,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_SYS_VENDOR, "XMG"),
 			DMI_MATCH(DMI_PRODUCT_NAME, "C504"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_KBDRESET)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_KBDRESET)
 	},
 	{
 		/* Blue FB5601 */
@@ -1144,7 +1159,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "FB5601"),
 			DMI_MATCH(DMI_PRODUCT_VERSION, "M606"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOLOOP)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOLOOP)
 	},
 	/*
 	 * Some TongFang barebones have touchpad and/or keyboard issues after
@@ -1159,63 +1174,63 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "GM6XGxX"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "GMxXGxx"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "GMxXGxX"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "GMxHGxx"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "XxHP4NAx"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "XxKK4NAx_XxSP4NAx"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "X5KK45xS_X5SP45xS"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "X6KK45xU_X6SP45xU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "WUJIE Series-X5SP4NAG"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
 	},
 	/*
@@ -1230,49 +1245,49 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "LAPQC71A"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "LAPQC71B"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "N140CU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "N141CU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "N150CU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "NH5xAx"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "NHxxRZQ"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "NL5xRU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	/*
 	 * At least one modern Clevo barebone has the touchpad connected both
@@ -1288,33 +1303,33 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "NS50MU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOAUX |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOAUX |
 					SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "NS50_70MU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOAUX |
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOAUX |
 					SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "NS5x_7xPU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOAUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOAUX)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "NJ50_70CU"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "P640RE"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		/*
@@ -1325,14 +1340,14 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 		.matches = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "P65xH"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		/* Clevo P650RS, 650RP6, Sager NP8152-S, and others */
 		.matches = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "P65xRP"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		/*
@@ -1343,7 +1358,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 		.matches = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "P65_P67H"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		/*
@@ -1354,7 +1369,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 		.matches = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "P65_67RP"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		/*
@@ -1365,7 +1380,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 		.matches = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "P65_67RS"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		/*
@@ -1376,62 +1391,62 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 		.matches = {
 			DMI_MATCH(DMI_PRODUCT_NAME, "P67xRP"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "PB50_70DFx,DDx"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "PB51RF"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "PB71RD"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "PC70DR"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "PCX0DX"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "PCX0DX_GN20"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	/* See comment on TUXEDO InfinityBook S17 Gen6 / Clevo NS70MU above */
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "PD5x_7xPNP_PNR_PNN_PNT"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_NOAUX)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_NOAUX)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "X170SM"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		.matches = {
 			DMI_MATCH(DMI_BOARD_NAME, "X170KM-G"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_FORCENORESTORE)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_FORCENORESTORE)
 	},
 	{
 		/*
@@ -1445,7 +1460,7 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 			DMI_EXACT_MATCH(DMI_BOARD_VENDOR, "AYANEO"),
 			DMI_MATCH(DMI_BOARD_NAME, "KUN"),
 		},
-		.driver_data = (void *)(SERIO_QUIRK_DIRECT)
+		.driver_data = I8042_QUIRK_DATA(SERIO_QUIRK_DIRECT)
 	},
 	{ }
 };
@@ -1502,7 +1517,10 @@ static void i8042_pnp_id_to_string(struct pnp_id *id, char *dst, int dst_size)
 	seq_buf_printf(&sb, "PNP:");
 
 	while (id) {
-		seq_buf_printf(&sb, " %s", id->id);
+		__unsafe {
+			seq_buf_printf(&sb, " %s",
+				       __unsafe_forge_null_terminated(const char *, id->id));
+		}
 		id = id->next;
 	}
 }
@@ -1520,11 +1538,23 @@ static int i8042_pnp_kbd_probe(struct pnp_dev *dev, const struct pnp_device_id *
 	if (pnp_irq_valid(dev,0))
 		i8042_pnp_kbd_irq = pnp_irq(dev, 0);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		scnprintf(i8042_pnp_kbd_name, sizeof(i8042_pnp_kbd_name), "%s%s%s",
+			  __unsafe_forge_null_terminated(const char *, did->id),
+			  strlen(name) ? __I8042_CSTR(":") : "", name);
+	}
+#else
 	scnprintf(i8042_pnp_kbd_name, sizeof(i8042_pnp_kbd_name), "%s%s%s",
 		  did->id, strlen(name) ? ":" : "", name);
+#endif
 	i8042_pnp_id_to_string(dev->id, i8042_kbd_firmware_id,
 			       sizeof(i8042_kbd_firmware_id));
+#ifdef __SAFE_C__
+	i8042_kbd_fwnode = dev_fwnode((struct device *__single)&dev->dev);
+#else
 	i8042_kbd_fwnode = dev_fwnode(&dev->dev);
+#endif
 
 	/* Keyboard ports are always supposed to be wakeup-enabled */
 	device_set_wakeup_enable(&dev->dev, true);
@@ -1546,8 +1576,16 @@ static int i8042_pnp_aux_probe(struct pnp_dev *dev, const struct pnp_device_id *
 	if (pnp_irq_valid(dev, 0))
 		i8042_pnp_aux_irq = pnp_irq(dev, 0);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		scnprintf(i8042_pnp_aux_name, sizeof(i8042_pnp_aux_name), "%s%s%s",
+			  __unsafe_forge_null_terminated(const char *, did->id),
+			  strlen(name) ? __I8042_CSTR(":") : "", name);
+	}
+#else
 	scnprintf(i8042_pnp_aux_name, sizeof(i8042_pnp_aux_name), "%s%s%s",
 		  did->id, strlen(name) ? ":" : "", name);
+#endif
 	i8042_pnp_id_to_string(dev->id, i8042_aux_firmware_id,
 			       sizeof(i8042_aux_firmware_id));
 
@@ -1573,7 +1611,9 @@ static const struct pnp_device_id pnp_kbd_devids[] = {
 	{ .id = "CPQA0D7" },
 	{ }
 };
+#ifndef __SAFE_C__
 MODULE_DEVICE_TABLE(pnp, pnp_kbd_devids);
+#endif
 
 static struct pnp_driver i8042_pnp_kbd_driver = {
 	.name           = "i8042 kbd",
@@ -1599,7 +1639,9 @@ static const struct pnp_device_id pnp_aux_devids[] = {
 	{ .id = "SYN0801" },
 	{ },
 };
+#ifndef __SAFE_C__
 MODULE_DEVICE_TABLE(pnp, pnp_aux_devids);
+#endif
 
 static struct pnp_driver i8042_pnp_aux_driver = {
 	.name           = "i8042 aux",
@@ -1669,12 +1711,25 @@ static int __init i8042_pnp_init(void)
 		snprintf(aux_irq_str, sizeof(aux_irq_str),
 			"%d", i8042_pnp_aux_irq);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		pr_info("PNP: PS/2 Controller [%s%s%s] at %#x,%#x irq %s%s%s\n",
+			__unsafe_forge_null_terminated(const char *, i8042_pnp_kbd_name),
+			(i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? __I8042_CSTR(",") : "",
+			__unsafe_forge_null_terminated(const char *, i8042_pnp_aux_name),
+			i8042_pnp_data_reg, i8042_pnp_command_reg,
+			__unsafe_forge_null_terminated(const char *, kbd_irq_str),
+			(i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? __I8042_CSTR(",") : "",
+			__unsafe_forge_null_terminated(const char *, aux_irq_str));
+	}
+#else
 	pr_info("PNP: PS/2 Controller [%s%s%s] at %#x,%#x irq %s%s%s\n",
 		i8042_pnp_kbd_name, (i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? "," : "",
 		i8042_pnp_aux_name,
 		i8042_pnp_data_reg, i8042_pnp_command_reg,
 		kbd_irq_str, (i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? "," : "",
 		aux_irq_str);
+#endif
 
 #if defined(__ia64__)
 	if (!i8042_pnp_kbd_devices)
@@ -1749,7 +1804,15 @@ static void __init i8042_check_quirks(void)
 	if (!device_quirk_info)
 		return;
 
+#ifdef __SAFE_C__
+	if (!device_quirk_info->driver_data)
+		return;
+	__unsafe {
+		quirks = ((const struct i8042_quirk_data *)device_quirk_info->driver_data)->val;
+	}
+#else
 	quirks = (uintptr_t)device_quirk_info->driver_data;
+#endif
 
 	if (quirks & SERIO_QUIRK_NOKBD)
 		i8042_nokbd = true;
@@ -1822,30 +1885,30 @@ static int __init i8042_platform_init(void)
 	i8042_check_quirks();
 
 	pr_debug("Active quirks (empty means none):%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
-		i8042_nokbd ? " nokbd" : "",
-		i8042_noaux ? " noaux" : "",
-		i8042_nomux ? " nomux" : "",
-		i8042_unlock ? " unlock" : "",
-		i8042_probe_defer ? "probe_defer" : "",
+		i8042_nokbd ? __I8042_CSTR(" nokbd") : "",
+		i8042_noaux ? __I8042_CSTR(" noaux") : "",
+		i8042_nomux ? __I8042_CSTR(" nomux") : "",
+		i8042_unlock ? __I8042_CSTR(" unlock") : "",
+		i8042_probe_defer ? __I8042_CSTR("probe_defer") : "",
 		i8042_reset == I8042_RESET_DEFAULT ?
-			"" : i8042_reset == I8042_RESET_ALWAYS ?
-				" reset_always" : " reset_never",
-		i8042_direct ? " direct" : "",
-		i8042_dumbkbd ? " dumbkbd" : "",
-		i8042_noloop ? " noloop" : "",
-		i8042_notimeout ? " notimeout" : "",
-		i8042_kbdreset ? " kbdreset" : "",
+			__I8042_CSTR("") : i8042_reset == I8042_RESET_ALWAYS ?
+				__I8042_CSTR(" reset_always") : __I8042_CSTR(" reset_never"),
+		i8042_direct ? __I8042_CSTR(" direct") : "",
+		i8042_dumbkbd ? __I8042_CSTR(" dumbkbd") : "",
+		i8042_noloop ? __I8042_CSTR(" noloop") : "",
+		i8042_notimeout ? __I8042_CSTR(" notimeout") : "",
+		i8042_kbdreset ? __I8042_CSTR(" kbdreset") : "",
 #ifdef CONFIG_X86
-		i8042_dritek ? " dritek" : "",
+		i8042_dritek ? __I8042_CSTR(" dritek") : "",
 #else
 		"",
 #endif
 #ifdef CONFIG_PNP
-		i8042_nopnp ? " nopnp" : "",
+		i8042_nopnp ? __I8042_CSTR(" nopnp") : "",
 #else
 		"",
 #endif
-		i8042_forcenorestore ? " forcenorestore" : "");
+		i8042_forcenorestore ? __I8042_CSTR(" forcenorestore") : "");
 
 	retval = i8042_pnp_init();
 	if (retval)
@@ -1858,7 +1921,9 @@ static int __init i8042_platform_init(void)
 	 * resume from S3. So we do it here and hope that nothing breaks.
 	 */
 	i8042_command(&a20_on, 0x10d1);
-	i8042_command(NULL, 0x00ff);	/* Null command for SMM firmware */
+	__unsafe {
+		i8042_command(NULL, 0x00ff);	/* Null command for SMM firmware */
+	}
 #endif /* CONFIG_X86 */
 
 	return retval;

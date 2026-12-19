@@ -434,7 +434,7 @@ ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			     acpi_get_statistics(struct acpi_statistics *stats))
 ACPI_EXTERNAL_RETURN_PTR(const char
-			  *acpi_format_exception(acpi_status exception))
+			  *__safec_nullable acpi_format_exception(acpi_status exception))
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status acpi_purge_cached_objects(void))
 
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status

@@ -978,9 +978,9 @@ long compat_put_bitmap(compat_ulong_t __user *umask, unsigned long *mask,
  * appropriately converted them already.
  */
 #ifndef compat_ptr
-static inline void __user *compat_ptr(compat_uptr_t uptr)
+__unsafe static inline void __user *compat_ptr(compat_uptr_t uptr)
 {
-	return (void __user *)(unsigned long)uptr;
+	return __unsafe_forge_single(void __user *, (unsigned long)uptr);
 }
 #endif
 

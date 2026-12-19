@@ -29,10 +29,246 @@
 
 #include "radix-tree.h"
 
+#ifdef __SAFE_C__
+typedef void *__single rt_entry_t;
+typedef void *__single __safec_nullable rt_entry_null_t;
+typedef struct radix_tree_node *__single rt_node_t;
+typedef struct radix_tree_node *__single __safec_nullable rt_node_null_t;
+typedef void __rcu **__single rt_slot_ptr_t;
+typedef void __rcu **__single __safec_nullable rt_slot_null_ptr_t;
+typedef void __rcu *_Unchecked *__safec_nullable rt_iter_slot_t;
+
+static __always_inline void *rt_ret_void(rt_entry_null_t p)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, p);
+	}
+}
+
+static __always_inline rt_node_t rt_entry_to_node_ul(unsigned long addr)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct radix_tree_node *,
+					     addr & ~RADIX_TREE_INTERNAL_NODE);
+	}
+}
+
+static __always_inline void *rt_node_to_entry_ul(unsigned long addr)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *,
+					     addr | RADIX_TREE_INTERNAL_NODE);
+	}
+}
+
+static __always_inline bool rt_is_internal_ul(unsigned long addr)
+{
+	return (addr & RADIX_TREE_ENTRY_MASK) == RADIX_TREE_INTERNAL_NODE;
+}
+
+static __always_inline void *rt_node_to_void(rt_node_null_t n)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, n);
+	}
+}
+
+static __always_inline rt_node_null_t rt_kmem_alloc(gfp_t gfp)
+{
+	if (unlikely(!radix_tree_node_cachep))
+		return NULL;
+	__unsafe {
+		return __unsafe_forge_single(
+			struct radix_tree_node *,
+			kmem_cache_alloc(radix_tree_node_cachep, gfp));
+	}
+}
+
+static __always_inline void rt_kmem_free(struct radix_tree_node *node)
+{
+	if (unlikely(!radix_tree_node_cachep))
+		return;
+	__unsafe {
+		kmem_cache_free(radix_tree_node_cachep, node);
+	}
+}
+
+static __always_inline struct rcu_head *
+rt_rcu_head(struct radix_tree_node *node)
+{
+	__unsafe {
+		return &node->rcu_head;
+	}
+}
+
+static __always_inline struct radix_tree_node *
+rt_node_from_rcu(struct rcu_head *head)
+{
+	__unsafe {
+		return container_of(head, struct radix_tree_node, rcu_head);
+	}
+}
+
+static __always_inline struct list_head *
+rt_private_list(struct radix_tree_node *node)
+{
+	__unsafe {
+		return &node->private_list;
+	}
+}
+
+static __always_inline rt_node_null_t
+rt_slot_as_node(const struct radix_tree_node *parent, unsigned int offset)
+{
+	__unsafe {
+		return __unsafe_forge_single(
+			struct radix_tree_node *,
+			rcu_dereference_raw(parent->slots[offset]));
+	}
+}
+
+static __always_inline rt_node_null_t
+rt_head_as_node(const struct radix_tree_root *root)
+{
+	__unsafe {
+		return __unsafe_forge_single(
+			struct radix_tree_node *,
+			rcu_dereference_raw(root->xa_head));
+	}
+}
+
+static __always_inline void rt_set_parent(struct radix_tree_node *node,
+					  rt_node_null_t parent)
+{
+	__unsafe {
+		node->parent = __unsafe_forge_single(
+			struct radix_tree_node *, parent);
+	}
+}
+
+static __always_inline void rt_set_root_head(struct radix_tree_root *root,
+					     rt_node_null_t child)
+{
+	__unsafe {
+		root->xa_head = __unsafe_forge_single(void __rcu *, child);
+	}
+}
+
+static __always_inline void rt_clear_slot(struct radix_tree_node *node,
+					  unsigned int offset)
+{
+	__unsafe {
+		node->slots[offset] = NULL;
+	}
+}
+
+static __always_inline void __rcu **
+rt_root_slot(const struct radix_tree_root *root)
+{
+	__unsafe {
+		return __unsafe_forge_single(
+			void __rcu **,
+			&((struct radix_tree_root *)root)->xa_head);
+	}
+}
+
+static __always_inline void __rcu **rt_ret_slot(void __rcu **__safec_nullable s)
+{
+	__unsafe {
+		return __unsafe_forge_single(void __rcu **, s);
+	}
+}
+
+static __always_inline void __rcu *_Unchecked *__safec_nullable
+rt_ret_unchecked_slot(void __rcu **__safec_nullable s)
+{
+	__unsafe {
+		return __unsafe_forge_single(void __rcu *_Unchecked *, s);
+	}
+}
+
+static __always_inline void __rcu **
+rt_slot_checked(void __rcu *_Unchecked *__safec_nullable s)
+{
+	__unsafe {
+		return __unsafe_forge_single(void __rcu **, s);
+	}
+}
+
+static __always_inline void __rcu **rt_err_slot(long err)
+{
+	__unsafe {
+		return __unsafe_forge_single(void __rcu **, ERR_PTR(err));
+	}
+}
+
+static __always_inline void
+rt_store_nodep(struct radix_tree_node **nodep, rt_node_null_t node)
+{
+	__unsafe {
+		*nodep = __unsafe_forge_single(struct radix_tree_node *, node);
+	}
+}
+
+static __always_inline void
+rt_iter_set_node(struct radix_tree_iter *iter, rt_node_null_t node)
+{
+	__unsafe {
+		iter->node = __unsafe_forge_single(
+			struct radix_tree_node *, node);
+	}
+}
+
+static __always_inline rt_node_t rt_ctor_node(void *arg)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct radix_tree_node *, arg);
+	}
+}
+#else
+typedef void *rt_entry_t;
+typedef void *rt_entry_null_t;
+typedef struct radix_tree_node *rt_node_t;
+typedef struct radix_tree_node *rt_node_null_t;
+typedef void __rcu **rt_slot_ptr_t;
+typedef void __rcu **rt_slot_null_ptr_t;
+typedef void __rcu **rt_iter_slot_t;
+#define rt_ret_void(p) (p)
+#define rt_entry_to_node_ul(addr) \
+	((struct radix_tree_node *)((addr) & ~RADIX_TREE_INTERNAL_NODE))
+#define rt_node_to_entry_ul(addr) ((void *)((addr) | RADIX_TREE_INTERNAL_NODE))
+#define rt_is_internal_ul(addr) radix_tree_is_internal_node((void *)(addr))
+#define rt_node_to_void(n) ((void *)(n))
+#define rt_kmem_alloc(gfp) kmem_cache_alloc(radix_tree_node_cachep, (gfp))
+#define rt_kmem_free(node) kmem_cache_free(radix_tree_node_cachep, (node))
+#define rt_rcu_head(node) (&(node)->rcu_head)
+#define rt_node_from_rcu(head) \
+	container_of((head), struct radix_tree_node, rcu_head)
+#define rt_private_list(node) (&(node)->private_list)
+#define rt_slot_as_node(p, off) \
+	((struct radix_tree_node *)rcu_dereference_raw((p)->slots[off]))
+#define rt_head_as_node(r) \
+	((struct radix_tree_node *)rcu_dereference_raw((r)->xa_head))
+#define rt_set_parent(n, p) ((n)->parent = (p))
+#define rt_set_root_head(r, c) ((r)->xa_head = (void __rcu *)(c))
+#define rt_clear_slot(n, off) ((n)->slots[off] = NULL)
+#define rt_root_slot(r) ((void __rcu **)&(r)->xa_head)
+#define rt_ret_slot(s) (s)
+#define rt_ret_unchecked_slot(s) (s)
+#define rt_slot_checked(s) (s)
+#define rt_err_slot(err) ERR_PTR(err)
+#define rt_store_nodep(np, n) (*(np) = (n))
+#define rt_iter_set_node(it, n) ((it)->node = (n))
+#define rt_ctor_node(arg) ((struct radix_tree_node *)(arg))
+#endif
+
+#define rt_is_internal(ptr) rt_is_internal_ul((unsigned long)(ptr))
+#define rt_is_retry(ptr) ((unsigned long)(ptr) == (unsigned long)RADIX_TREE_RETRY)
+
 /*
  * Radix tree node cache.
  */
-struct kmem_cache *radix_tree_node_cachep;
+struct kmem_cache *__safec_nullable radix_tree_node_cachep;
 
 /*
  * The radix tree is variable-height, so an insert operation not only has
@@ -64,31 +300,24 @@ DEFINE_PER_CPU(struct radix_tree_preload, radix_tree_preloads) = {
 };
 EXPORT_PER_CPU_SYMBOL_GPL(radix_tree_preloads);
 
-static inline struct radix_tree_node *entry_to_node(void *ptr)
-{
-	return (void *)((unsigned long)ptr & ~RADIX_TREE_INTERNAL_NODE);
-}
-
-static inline void *node_to_entry(void *ptr)
-{
-	return (void *)((unsigned long)ptr | RADIX_TREE_INTERNAL_NODE);
-}
+#define entry_to_node(ptr) rt_entry_to_node_ul((unsigned long)(ptr))
+#define node_to_entry(ptr) rt_node_to_entry_ul((unsigned long)(ptr))
 
 #define RADIX_TREE_RETRY	XA_RETRY_ENTRY
 
 static inline unsigned long
-get_slot_offset(const struct radix_tree_node *parent, void __rcu **slot)
+get_slot_offset(rt_node_null_t parent, void __rcu **slot)
 {
 	return parent ? slot - parent->slots : 0;
 }
 
 static unsigned int radix_tree_descend(const struct radix_tree_node *parent,
-			struct radix_tree_node **nodep, unsigned long index)
+			rt_node_null_t *nodep, unsigned long index)
 {
 	unsigned int offset = (index >> parent->shift) & RADIX_TREE_MAP_MASK;
-	void __rcu **entry = rcu_dereference_raw(parent->slots[offset]);
+	rt_node_null_t entry = rt_slot_as_node(parent, offset);
 
-	*nodep = (void *)entry;
+	*nodep = entry;
 	return offset;
 }
 
@@ -229,13 +458,13 @@ static unsigned long next_index(unsigned long index,
  * This assumes that the caller has performed appropriate preallocation, and
  * that the caller has pinned this thread of control to the current CPU.
  */
-static struct radix_tree_node *
-radix_tree_node_alloc(gfp_t gfp_mask, struct radix_tree_node *parent,
+static rt_node_null_t
+radix_tree_node_alloc(gfp_t gfp_mask, rt_node_null_t parent,
 			struct radix_tree_root *root,
 			unsigned int shift, unsigned int offset,
 			unsigned int count, unsigned int nr_values)
 {
-	struct radix_tree_node *ret = NULL;
+	rt_node_null_t ret = NULL;
 
 	/*
 	 * Preload code isn't irq safe and it doesn't make sense to use
@@ -250,8 +479,7 @@ radix_tree_node_alloc(gfp_t gfp_mask, struct radix_tree_node *parent,
 		 * cache first for the new node to get accounted to the memory
 		 * cgroup.
 		 */
-		ret = kmem_cache_alloc(radix_tree_node_cachep,
-				       gfp_mask | __GFP_NOWARN);
+		ret = rt_kmem_alloc(gfp_mask | __GFP_NOWARN);
 		if (ret)
 			goto out;
 
@@ -261,27 +489,30 @@ radix_tree_node_alloc(gfp_t gfp_mask, struct radix_tree_node *parent,
 		 * kmem_cache_alloc)
 		 */
 		rtp = this_cpu_ptr(&radix_tree_preloads);
-		if (rtp->nr) {
-			ret = rtp->nodes;
-			rtp->nodes = ret->parent;
+		if (rtp->nr && rtp->nodes) {
+			rt_node_t pre = rtp->nodes;
+
+			ret = pre;
+			rtp->nodes = pre->parent;
 			rtp->nr--;
 		}
 		/*
 		 * Update the allocation stack trace as this is more useful
 		 * for debugging.
 		 */
-		kmemleak_update_trace(ret);
+		if (ret)
+			kmemleak_update_trace(ret);
 		goto out;
 	}
-	ret = kmem_cache_alloc(radix_tree_node_cachep, gfp_mask);
+	ret = rt_kmem_alloc(gfp_mask);
 out:
-	BUG_ON(radix_tree_is_internal_node(ret));
+	BUG_ON(rt_is_internal(ret));
 	if (ret) {
 		ret->shift = shift;
 		ret->offset = offset;
 		ret->count = count;
 		ret->nr_values = nr_values;
-		ret->parent = parent;
+		rt_set_parent(ret, parent);
 		ret->array = root;
 	}
 	return ret;
@@ -289,8 +520,7 @@ out:
 
 void radix_tree_node_rcu_free(struct rcu_head *head)
 {
-	struct radix_tree_node *node =
-			container_of(head, struct radix_tree_node, rcu_head);
+	struct radix_tree_node *node = rt_node_from_rcu(head);
 
 	/*
 	 * Must only free zeroed nodes into the slab.  We can be left with
@@ -299,15 +529,15 @@ void radix_tree_node_rcu_free(struct rcu_head *head)
 	 */
 	memset(node->slots, 0, sizeof(node->slots));
 	memset(node->tags, 0, sizeof(node->tags));
-	INIT_LIST_HEAD(&node->private_list);
+	INIT_LIST_HEAD(rt_private_list(node));
 
-	kmem_cache_free(radix_tree_node_cachep, node);
+	rt_kmem_free(node);
 }
 
 static inline void
 radix_tree_node_free(struct radix_tree_node *node)
 {
-	call_rcu(&node->rcu_head, radix_tree_node_rcu_free);
+	call_rcu(rt_rcu_head(node), radix_tree_node_rcu_free);
 }
 
 /*
@@ -322,7 +552,7 @@ radix_tree_node_free(struct radix_tree_node *node)
 static __must_check int __radix_tree_preload(gfp_t gfp_mask, unsigned nr)
 {
 	struct radix_tree_preload *rtp;
-	struct radix_tree_node *node;
+	rt_node_null_t node;
 	int ret = -ENOMEM;
 
 	/*
@@ -335,7 +565,7 @@ static __must_check int __radix_tree_preload(gfp_t gfp_mask, unsigned nr)
 	rtp = this_cpu_ptr(&radix_tree_preloads);
 	while (rtp->nr < nr) {
 		local_unlock(&radix_tree_preloads.lock);
-		node = kmem_cache_alloc(radix_tree_node_cachep, gfp_mask);
+		node = rt_kmem_alloc(gfp_mask);
 		if (node == NULL)
 			goto out;
 		local_lock(&radix_tree_preloads.lock);
@@ -345,7 +575,7 @@ static __must_check int __radix_tree_preload(gfp_t gfp_mask, unsigned nr)
 			rtp->nodes = node;
 			rtp->nr++;
 		} else {
-			kmem_cache_free(radix_tree_node_cachep, node);
+			rt_kmem_free(node);
 		}
 	}
 	ret = 0;
@@ -386,16 +616,16 @@ int radix_tree_maybe_preload(gfp_t gfp_mask)
 EXPORT_SYMBOL(radix_tree_maybe_preload);
 
 static unsigned radix_tree_load_root(const struct radix_tree_root *root,
-		struct radix_tree_node **nodep, unsigned long *maxindex)
+		rt_node_null_t *nodep, unsigned long *maxindex)
 {
-	struct radix_tree_node *node = rcu_dereference_raw(root->xa_head);
+	rt_node_null_t node = rt_head_as_node(root);
 
 	*nodep = node;
 
-	if (likely(radix_tree_is_internal_node(node))) {
-		node = entry_to_node(node);
-		*maxindex = node_maxindex(node);
-		return node->shift + RADIX_TREE_MAP_SHIFT;
+	if (likely(rt_is_internal(node))) {
+		rt_node_t real = entry_to_node(node);
+		*maxindex = node_maxindex(real);
+		return real->shift + RADIX_TREE_MAP_SHIFT;
 	}
 
 	*maxindex = 0;
@@ -408,7 +638,7 @@ static unsigned radix_tree_load_root(const struct radix_tree_root *root,
 static int radix_tree_extend(struct radix_tree_root *root, gfp_t gfp,
 				unsigned long index, unsigned int shift)
 {
-	void *entry;
+	rt_entry_null_t entry;
 	unsigned int maxshift;
 	int tag;
 
@@ -422,7 +652,7 @@ static int radix_tree_extend(struct radix_tree_root *root, gfp_t gfp,
 		goto out;
 
 	do {
-		struct radix_tree_node *node = radix_tree_node_alloc(gfp, NULL,
+		rt_node_null_t node = radix_tree_node_alloc(gfp, NULL,
 							root, shift, 0, 1, 0);
 		if (!node)
 			return -ENOMEM;
@@ -442,9 +672,9 @@ static int radix_tree_extend(struct radix_tree_root *root, gfp_t gfp,
 		}
 
 		BUG_ON(shift > BITS_PER_LONG);
-		if (radix_tree_is_internal_node(entry)) {
+		if (entry && radix_tree_is_internal_node(entry)) {
 			entry_to_node(entry)->parent = node;
-		} else if (xa_is_value(entry)) {
+		} else if (entry && xa_is_value(entry)) {
 			/* Moving a value entry root->xa_head to a node */
 			node->nr_values = 1;
 		}
@@ -452,9 +682,9 @@ static int radix_tree_extend(struct radix_tree_root *root, gfp_t gfp,
 		 * entry was already in the radix tree, so we do not need
 		 * rcu_assign_pointer here
 		 */
-		node->slots[0] = (void __rcu *)entry;
+		node->slots[0] = (void __rcu *)rt_ret_void(entry);
 		entry = node_to_entry(node);
-		rcu_assign_pointer(root->xa_head, entry);
+		rcu_assign_pointer(root->xa_head, rt_ret_void(entry));
 		shift += RADIX_TREE_MAP_SHIFT;
 	} while (shift <= maxshift);
 out:
@@ -470,12 +700,13 @@ static inline bool radix_tree_shrink(struct radix_tree_root *root)
 	bool shrunk = false;
 
 	for (;;) {
-		struct radix_tree_node *node = rcu_dereference_raw(root->xa_head);
-		struct radix_tree_node *child;
+		rt_node_null_t raw_node = rt_head_as_node(root);
+		rt_node_t node;
+		rt_node_null_t child;
 
-		if (!radix_tree_is_internal_node(node))
+		if (!rt_is_internal(raw_node))
 			break;
-		node = entry_to_node(node);
+		node = entry_to_node(raw_node);
 
 		/*
 		 * The candidate node has more than one child, or its child
@@ -483,7 +714,7 @@ static inline bool radix_tree_shrink(struct radix_tree_root *root)
 		 */
 		if (node->count != 1)
 			break;
-		child = rcu_dereference_raw(node->slots[0]);
+		child = rt_slot_as_node(node, 0);
 		if (!child)
 			break;
 
@@ -495,8 +726,8 @@ static inline bool radix_tree_shrink(struct radix_tree_root *root)
 		if (!node->shift && is_idr(root))
 			break;
 
-		if (radix_tree_is_internal_node(child))
-			entry_to_node(child)->parent = NULL;
+		if (rt_is_internal(child))
+			rt_set_parent(entry_to_node(child), NULL);
 
 		/*
 		 * We don't need rcu_assign_pointer(), since we are simply
@@ -505,7 +736,7 @@ static inline bool radix_tree_shrink(struct radix_tree_root *root)
 		 * (node->slots[0]), it will be safe to dereference the new
 		 * one (root->xa_head) as far as dependent read barriers go.
 		 */
-		root->xa_head = (void __rcu *)child;
+		rt_set_root_head(root, child);
 		if (is_idr(root) && !tag_get(node, IDR_FREE, 0))
 			root_tag_clear(root, IDR_FREE);
 
@@ -528,11 +759,11 @@ static inline bool radix_tree_shrink(struct radix_tree_root *root)
 		 * to force callers to retry.
 		 */
 		node->count = 0;
-		if (!radix_tree_is_internal_node(child)) {
+		if (!rt_is_internal(child)) {
 			node->slots[0] = (void __rcu *)RADIX_TREE_RETRY;
 		}
 
-		WARN_ON_ONCE(!list_empty(&node->private_list));
+		WARN_ON_ONCE(!list_empty(rt_private_list(node)));
 		radix_tree_node_free(node);
 		shrunk = true;
 	}
@@ -541,12 +772,12 @@ static inline bool radix_tree_shrink(struct radix_tree_root *root)
 }
 
 static bool delete_node(struct radix_tree_root *root,
-			struct radix_tree_node *node)
+			rt_node_t node)
 {
 	bool deleted = false;
 
 	do {
-		struct radix_tree_node *parent;
+		rt_node_null_t parent;
 
 		if (node->count) {
 			if (node_to_entry(node) ==
@@ -557,7 +788,7 @@ static bool delete_node(struct radix_tree_root *root,
 
 		parent = node->parent;
 		if (parent) {
-			parent->slots[node->offset] = NULL;
+			rt_clear_slot(parent, node->offset);
 			parent->count--;
 		} else {
 			/*
@@ -566,15 +797,17 @@ static bool delete_node(struct radix_tree_root *root,
 			 */
 			if (!is_idr(root))
 				root_tag_clear_all(root);
-			root->xa_head = NULL;
+			rt_set_root_head(root, NULL);
 		}
 
-		WARN_ON_ONCE(!list_empty(&node->private_list));
+		WARN_ON_ONCE(!list_empty(rt_private_list(node)));
 		radix_tree_node_free(node);
 		deleted = true;
 
+		if (!parent)
+			break;
 		node = parent;
-	} while (node);
+	} while (true);
 
 	return deleted;
 }
@@ -596,11 +829,11 @@ static bool delete_node(struct radix_tree_root *root,
  *	Returns -ENOMEM, or 0 for success.
  */
 static int __radix_tree_create(struct radix_tree_root *root,
-		unsigned long index, struct radix_tree_node **nodep,
-		void __rcu ***slotp)
+		unsigned long index, rt_node_null_t *nodep,
+		rt_slot_ptr_t *slotp)
 {
-	struct radix_tree_node *node = NULL, *child;
-	void __rcu **slot = (void __rcu **)&root->xa_head;
+	rt_node_null_t node = NULL, child;
+	rt_slot_ptr_t slot = rt_root_slot(root);
 	unsigned long maxindex;
 	unsigned int shift, offset = 0;
 	unsigned long max = index;
@@ -614,31 +847,37 @@ static int __radix_tree_create(struct radix_tree_root *root,
 		if (error < 0)
 			return error;
 		shift = error;
-		child = rcu_dereference_raw(root->xa_head);
+		child = rt_head_as_node(root);
 	}
 
 	while (shift > 0) {
+		rt_node_t cur;
+
 		shift -= RADIX_TREE_MAP_SHIFT;
 		if (child == NULL) {
 			/* Have to add a child node.  */
-			child = radix_tree_node_alloc(gfp, node, root, shift,
-							offset, 0, 0);
-			if (!child)
+			rt_node_null_t alloc = radix_tree_node_alloc(
+				gfp, node, root, shift, offset, 0, 0);
+			if (!alloc)
 				return -ENOMEM;
-			rcu_assign_pointer(*slot, node_to_entry(child));
+			rcu_assign_pointer(*slot, node_to_entry(alloc));
 			if (node)
 				node->count++;
-		} else if (!radix_tree_is_internal_node(child))
+			cur = alloc;
+		} else if (!rt_is_internal(child)) {
 			break;
+		} else {
+			cur = entry_to_node(child);
+		}
 
 		/* Go a level down */
-		node = entry_to_node(child);
-		offset = radix_tree_descend(node, &child, index);
-		slot = &node->slots[offset];
+		node = cur;
+		offset = radix_tree_descend(cur, &child, index);
+		slot = &cur->slots[offset];
 	}
 
 	if (nodep)
-		*nodep = node;
+		rt_store_nodep(nodep, node);
 	if (slotp)
 		*slotp = slot;
 	return 0;
@@ -656,30 +895,35 @@ static int __radix_tree_create(struct radix_tree_root *root,
 static void radix_tree_free_nodes(struct radix_tree_node *node)
 {
 	unsigned offset = 0;
-	struct radix_tree_node *child = entry_to_node(node);
+	rt_node_t top = entry_to_node(node);
+	rt_node_null_t child = top;
 
 	for (;;) {
-		void *entry = rcu_dereference_raw(child->slots[offset]);
-		if (xa_is_node(entry) && child->shift) {
+		rt_entry_null_t entry;
+
+		if (!child)
+			break;
+		entry = rcu_dereference_raw(child->slots[offset]);
+		if (entry && xa_is_node(entry) && child->shift) {
 			child = entry_to_node(entry);
 			offset = 0;
 			continue;
 		}
 		offset++;
-		while (offset == RADIX_TREE_MAP_SIZE) {
-			struct radix_tree_node *old = child;
-			offset = child->offset + 1;
-			child = child->parent;
-			WARN_ON_ONCE(!list_empty(&old->private_list));
+		while (child && offset == RADIX_TREE_MAP_SIZE) {
+			rt_node_t old = child;
+			offset = old->offset + 1;
+			child = old->parent;
+			WARN_ON_ONCE(!list_empty(rt_private_list(old)));
 			radix_tree_node_free(old);
-			if (old == entry_to_node(node))
+			if (old == top)
 				return;
 		}
 	}
 }
 
-static inline int insert_entries(struct radix_tree_node *node,
-		void __rcu **slot, void *item)
+static inline int insert_entries(rt_node_null_t node,
+		void __rcu **slot, rt_entry_t item)
 {
 	if (*slot)
 		return -EEXIST;
@@ -703,8 +947,8 @@ static inline int insert_entries(struct radix_tree_node *node,
 int radix_tree_insert(struct radix_tree_root *root, unsigned long index,
 			void *item)
 {
-	struct radix_tree_node *node;
-	void __rcu **slot;
+	rt_node_null_t node;
+	rt_slot_ptr_t slot;
 	int error;
 
 	BUG_ON(radix_tree_is_internal_node(item));
@@ -730,6 +974,45 @@ int radix_tree_insert(struct radix_tree_root *root, unsigned long index,
 }
 EXPORT_SYMBOL(radix_tree_insert);
 
+static rt_entry_null_t rt_radix_tree_lookup(const struct radix_tree_root *root,
+			  unsigned long index,
+			  rt_node_null_t *__safec_nullable nodep,
+			  rt_slot_null_ptr_t *__safec_nullable slotp,
+			  bool *__safec_nullable valid)
+{
+	rt_node_null_t node, parent;
+	unsigned long maxindex;
+	rt_slot_ptr_t slot;
+
+ restart:
+	parent = NULL;
+	slot = rt_root_slot(root);
+	radix_tree_load_root(root, &node, &maxindex);
+	if (index > maxindex)
+		return NULL;
+
+	while (rt_is_internal(node)) {
+		rt_node_t cur = entry_to_node(node);
+		unsigned offset;
+
+		parent = cur;
+		offset = radix_tree_descend(cur, &node, index);
+		slot = cur->slots + offset;
+		if (rt_is_retry(node))
+			goto restart;
+		if (cur->shift == 0)
+			break;
+	}
+
+	if (valid)
+		*valid = true;
+	if (nodep)
+		*nodep = parent;
+	if (slotp)
+		*slotp = slot;
+	return rt_node_to_void(node);
+}
+
 /**
  *	__radix_tree_lookup	-	lookup an item in a radix tree
  *	@root:		radix tree root
@@ -748,34 +1031,19 @@ void *__radix_tree_lookup(const struct radix_tree_root *root,
 			  unsigned long index, struct radix_tree_node **nodep,
 			  void __rcu ***slotp)
 {
-	struct radix_tree_node *node, *parent;
-	unsigned long maxindex;
-	void __rcu **slot;
+	rt_node_null_t parent = NULL;
+	rt_slot_null_ptr_t slot = NULL;
+	bool valid = false;
+	rt_entry_null_t res;
 
- restart:
-	parent = NULL;
-	slot = (void __rcu **)&root->xa_head;
-	radix_tree_load_root(root, &node, &maxindex);
-	if (index > maxindex)
-		return NULL;
-
-	while (radix_tree_is_internal_node(node)) {
-		unsigned offset;
-
-		parent = entry_to_node(node);
-		offset = radix_tree_descend(parent, &node, index);
-		slot = parent->slots + offset;
-		if (node == RADIX_TREE_RETRY)
-			goto restart;
-		if (parent->shift == 0)
-			break;
+	res = rt_radix_tree_lookup(root, index, &parent, &slot, &valid);
+	if (valid) {
+		if (nodep)
+			rt_store_nodep(nodep, parent);
+		if (slotp)
+			*slotp = rt_ret_slot(slot);
 	}
-
-	if (nodep)
-		*nodep = parent;
-	if (slotp)
-		*slotp = slot;
-	return node;
+	return rt_ret_void(res);
 }
 
 /**
@@ -794,10 +1062,10 @@ void *__radix_tree_lookup(const struct radix_tree_root *root,
 void __rcu **radix_tree_lookup_slot(const struct radix_tree_root *root,
 				unsigned long index)
 {
-	void __rcu **slot;
+	rt_slot_ptr_t slot;
 
 	if (!__radix_tree_lookup(root, index, NULL, &slot))
-		return NULL;
+		return rt_ret_slot(NULL);
 	return slot;
 }
 EXPORT_SYMBOL(radix_tree_lookup_slot);
@@ -820,19 +1088,8 @@ void *radix_tree_lookup(const struct radix_tree_root *root, unsigned long index)
 }
 EXPORT_SYMBOL(radix_tree_lookup);
 
-static void replace_slot(void __rcu **slot, void *item,
-		struct radix_tree_node *node, int count, int values)
-{
-	if (node && (count || values)) {
-		node->count += count;
-		node->nr_values += values;
-	}
-
-	rcu_assign_pointer(*slot, item);
-}
-
 static bool node_tag_get(const struct radix_tree_root *root,
-				const struct radix_tree_node *node,
+				rt_node_null_t node,
 				unsigned int tag, unsigned int offset)
 {
 	if (node)
@@ -848,8 +1105,8 @@ static bool node_tag_get(const struct radix_tree_root *root,
  * deleted.
  */
 static int calculate_count(struct radix_tree_root *root,
-				struct radix_tree_node *node, void __rcu **slot,
-				void *item, void *old)
+				rt_node_null_t node, void __rcu **slot,
+				rt_entry_null_t item, rt_entry_null_t old)
 {
 	if (is_idr(root)) {
 		unsigned offset = get_slot_offset(node, slot);
@@ -860,6 +1117,40 @@ static int calculate_count(struct radix_tree_root *root,
 			return 1;
 	}
 	return !!item - !!old;
+}
+
+static void rt_replace_slot(void __rcu **slot, rt_entry_null_t item,
+		rt_node_null_t node, int count, int values)
+{
+	if (node && (count || values)) {
+		node->count += count;
+		node->nr_values += values;
+	}
+
+	rcu_assign_pointer(*slot, rt_ret_void(item));
+}
+
+static void rt_radix_tree_replace(struct radix_tree_root *root,
+			  rt_node_null_t node,
+			  void __rcu **slot, rt_entry_null_t item)
+{
+	rt_entry_null_t old = rcu_dereference_raw(*slot);
+	int values = !!(item && xa_is_value(item)) - !!(old && xa_is_value(old));
+	int count = calculate_count(root, node, slot, item, old);
+
+	/*
+	 * This function supports replacing value entries and
+	 * deleting entries, but that needs accounting against the
+	 * node unless the slot is root->xa_head.
+	 */
+	WARN_ON_ONCE(!node && (slot != rt_root_slot(root)) &&
+			(count || values));
+	rt_replace_slot(slot, item, node, count, values);
+
+	if (!node)
+		return;
+
+	delete_node(root, node);
 }
 
 /**
@@ -874,25 +1165,9 @@ static int calculate_count(struct radix_tree_root *root,
  */
 void __radix_tree_replace(struct radix_tree_root *root,
 			  struct radix_tree_node *node,
-			  void __rcu **slot, void *item)
+			  void __rcu **slot, void *__safec_nullable item)
 {
-	void *old = rcu_dereference_raw(*slot);
-	int values = !!xa_is_value(item) - !!xa_is_value(old);
-	int count = calculate_count(root, node, slot, item, old);
-
-	/*
-	 * This function supports replacing value entries and
-	 * deleting entries, but that needs accounting against the
-	 * node unless the slot is root->xa_head.
-	 */
-	WARN_ON_ONCE(!node && (slot != (void __rcu **)&root->xa_head) &&
-			(count || values));
-	replace_slot(slot, item, node, count, values);
-
-	if (!node)
-		return;
-
-	delete_node(root, node);
+	rt_radix_tree_replace(root, node, slot, item);
 }
 
 /**
@@ -912,9 +1187,9 @@ void __radix_tree_replace(struct radix_tree_root *root,
  * radix_tree_iter_replace().
  */
 void radix_tree_replace_slot(struct radix_tree_root *root,
-			     void __rcu **slot, void *item)
+			     void __rcu **slot, void *__safec_nullable item)
 {
-	__radix_tree_replace(root, NULL, slot, item);
+	rt_radix_tree_replace(root, NULL, slot, item);
 }
 EXPORT_SYMBOL(radix_tree_replace_slot);
 
@@ -930,13 +1205,13 @@ EXPORT_SYMBOL(radix_tree_replace_slot);
  */
 void radix_tree_iter_replace(struct radix_tree_root *root,
 				const struct radix_tree_iter *iter,
-				void __rcu **slot, void *item)
+				void __rcu **slot, void *__safec_nullable item)
 {
-	__radix_tree_replace(root, iter->node, slot, item);
+	rt_radix_tree_replace(root, iter->node, slot, item);
 }
 
 static void node_tag_set(struct radix_tree_root *root,
-				struct radix_tree_node *node,
+				rt_node_null_t node,
 				unsigned int tag, unsigned int offset)
 {
 	while (node) {
@@ -967,33 +1242,34 @@ static void node_tag_set(struct radix_tree_root *root,
 void *radix_tree_tag_set(struct radix_tree_root *root,
 			unsigned long index, unsigned int tag)
 {
-	struct radix_tree_node *node, *parent;
+	rt_node_null_t node, parent;
 	unsigned long maxindex;
 
 	radix_tree_load_root(root, &node, &maxindex);
 	BUG_ON(index > maxindex);
 
-	while (radix_tree_is_internal_node(node)) {
+	while (rt_is_internal(node)) {
+		rt_node_t cur = entry_to_node(node);
 		unsigned offset;
 
-		parent = entry_to_node(node);
-		offset = radix_tree_descend(parent, &node, index);
+		parent = cur;
+		offset = radix_tree_descend(cur, &node, index);
 		BUG_ON(!node);
 
-		if (!tag_get(parent, tag, offset))
-			tag_set(parent, tag, offset);
+		if (!tag_get(cur, tag, offset))
+			tag_set(cur, tag, offset);
 	}
 
 	/* set the root's tag bit */
 	if (!root_tag_get(root, tag))
 		root_tag_set(root, tag);
 
-	return node;
+	return rt_node_to_void(node);
 }
 EXPORT_SYMBOL(radix_tree_tag_set);
 
 static void node_tag_clear(struct radix_tree_root *root,
-				struct radix_tree_node *node,
+				rt_node_null_t node,
 				unsigned int tag, unsigned int offset)
 {
 	while (node) {
@@ -1029,25 +1305,27 @@ static void node_tag_clear(struct radix_tree_root *root,
 void *radix_tree_tag_clear(struct radix_tree_root *root,
 			unsigned long index, unsigned int tag)
 {
-	struct radix_tree_node *node, *parent;
+	rt_node_null_t node, parent;
 	unsigned long maxindex;
 	int offset = 0;
 
 	radix_tree_load_root(root, &node, &maxindex);
 	if (index > maxindex)
-		return NULL;
+		return rt_node_to_void(NULL);
 
 	parent = NULL;
 
-	while (radix_tree_is_internal_node(node)) {
-		parent = entry_to_node(node);
-		offset = radix_tree_descend(parent, &node, index);
+	while (rt_is_internal(node)) {
+		rt_node_t cur = entry_to_node(node);
+
+		parent = cur;
+		offset = radix_tree_descend(cur, &node, index);
 	}
 
 	if (node)
 		node_tag_clear(root, parent, tag, offset);
 
-	return node;
+	return rt_node_to_void(node);
 }
 EXPORT_SYMBOL(radix_tree_tag_clear);
 
@@ -1081,7 +1359,7 @@ void radix_tree_iter_tag_clear(struct radix_tree_root *root,
 int radix_tree_tag_get(const struct radix_tree_root *root,
 			unsigned long index, unsigned int tag)
 {
-	struct radix_tree_node *node, *parent;
+	rt_node_null_t node, parent;
 	unsigned long maxindex;
 
 	if (!root_tag_get(root, tag))
@@ -1091,15 +1369,16 @@ int radix_tree_tag_get(const struct radix_tree_root *root,
 	if (index > maxindex)
 		return 0;
 
-	while (radix_tree_is_internal_node(node)) {
+	while (rt_is_internal(node)) {
+		rt_node_t cur = entry_to_node(node);
 		unsigned offset;
 
-		parent = entry_to_node(node);
-		offset = radix_tree_descend(parent, &node, index);
+		parent = cur;
+		offset = radix_tree_descend(cur, &node, index);
 
-		if (!tag_get(parent, tag, offset))
+		if (!tag_get(cur, tag, offset))
 			return 0;
-		if (node == RADIX_TREE_RETRY)
+		if (rt_is_retry(node))
 			break;
 	}
 
@@ -1109,7 +1388,7 @@ EXPORT_SYMBOL(radix_tree_tag_get);
 
 /* Construct iter->tags bit-mask from node->tags[tag] array */
 static void set_iter_tags(struct radix_tree_iter *iter,
-				struct radix_tree_node *node, unsigned offset,
+				rt_node_null_t node, unsigned offset,
 				unsigned tag)
 {
 	unsigned tag_long = offset / BITS_PER_LONG;
@@ -1133,7 +1412,8 @@ static void set_iter_tags(struct radix_tree_iter *iter,
 	}
 }
 
-void __rcu **radix_tree_iter_resume(void __rcu **slot,
+void __rcu *_Unchecked *__safec_nullable radix_tree_iter_resume(
+					void __rcu **slot,
 					struct radix_tree_iter *iter)
 {
 	iter->index = __radix_tree_iter_add(iter, 1);
@@ -1151,11 +1431,13 @@ EXPORT_SYMBOL(radix_tree_iter_resume);
  * @flags:	RADIX_TREE_ITER_* flags and tag index
  * Returns:	pointer to chunk first slot, or NULL if iteration is over
  */
-void __rcu **radix_tree_next_chunk(const struct radix_tree_root *root,
+void __rcu *_Unchecked *__safec_nullable radix_tree_next_chunk(
+			     const struct radix_tree_root *root,
 			     struct radix_tree_iter *iter, unsigned flags)
 {
 	unsigned tag = flags & RADIX_TREE_ITER_TAG_MASK;
-	struct radix_tree_node *node, *child;
+	rt_node_null_t node, child;
+	rt_node_t cur;
 	unsigned long index, offset, maxindex;
 
 	if ((flags & RADIX_TREE_ITER_TAGGED) && !root_tag_get(root, tag))
@@ -1181,60 +1463,61 @@ void __rcu **radix_tree_next_chunk(const struct radix_tree_root *root,
 	if (!child)
 		return NULL;
 
-	if (!radix_tree_is_internal_node(child)) {
+	if (!rt_is_internal(child)) {
 		/* Single-slot tree */
 		iter->index = index;
 		iter->next_index = maxindex + 1;
 		iter->tags = 1;
-		iter->node = NULL;
-		return (void __rcu **)&root->xa_head;
+		rt_iter_set_node(iter, NULL);
+		return rt_ret_unchecked_slot(rt_root_slot(root));
 	}
 
 	do {
-		node = entry_to_node(child);
-		offset = radix_tree_descend(node, &child, index);
+		cur = entry_to_node(child);
+		node = cur;
+		offset = radix_tree_descend(cur, &child, index);
 
 		if ((flags & RADIX_TREE_ITER_TAGGED) ?
-				!tag_get(node, tag, offset) : !child) {
+				!tag_get(cur, tag, offset) : !child) {
 			/* Hole detected */
 			if (flags & RADIX_TREE_ITER_CONTIG)
 				return NULL;
 
 			if (flags & RADIX_TREE_ITER_TAGGED)
-				offset = radix_tree_find_next_bit(node, tag,
+				offset = radix_tree_find_next_bit(cur, tag,
 						offset + 1);
 			else
 				while (++offset	< RADIX_TREE_MAP_SIZE) {
-					void *slot = rcu_dereference_raw(
-							node->slots[offset]);
+					rt_entry_null_t slot = rcu_dereference_raw(
+							cur->slots[offset]);
 					if (slot)
 						break;
 				}
-			index &= ~node_maxindex(node);
-			index += offset << node->shift;
+			index &= ~node_maxindex(cur);
+			index += offset << cur->shift;
 			/* Overflow after ~0UL */
 			if (!index)
 				return NULL;
 			if (offset == RADIX_TREE_MAP_SIZE)
 				goto restart;
-			child = rcu_dereference_raw(node->slots[offset]);
+			child = rt_slot_as_node(cur, offset);
 		}
 
 		if (!child)
 			goto restart;
-		if (child == RADIX_TREE_RETRY)
+		if (rt_is_retry(child))
 			break;
-	} while (node->shift && radix_tree_is_internal_node(child));
+	} while (cur->shift && rt_is_internal(child));
 
 	/* Update the iterator state */
-	iter->index = (index &~ node_maxindex(node)) | offset;
-	iter->next_index = (index | node_maxindex(node)) + 1;
-	iter->node = node;
+	iter->index = (index &~ node_maxindex(cur)) | offset;
+	iter->next_index = (index | node_maxindex(cur)) + 1;
+	iter->node = cur;
 
 	if (flags & RADIX_TREE_ITER_TAGGED)
-		set_iter_tags(iter, node, offset, tag);
+		set_iter_tags(iter, cur, offset, tag);
 
-	return node->slots + offset;
+	return rt_ret_unchecked_slot(cur->slots + offset);
 }
 EXPORT_SYMBOL(radix_tree_next_chunk);
 
@@ -1263,20 +1546,37 @@ radix_tree_gang_lookup(const struct radix_tree_root *root, void **results,
 			unsigned long first_index, unsigned int max_items)
 {
 	struct radix_tree_iter iter;
-	void __rcu **slot;
+	rt_iter_slot_t slot;
+#ifdef __SAFE_C__
+	void *__single *__bidi_indexable safe_results;
+#else
+	void **safe_results = results;
+#endif
 	unsigned int ret = 0;
 
 	if (unlikely(!max_items))
 		return 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		safe_results = __unsafe_forge_bidi_indexable(
+			void *__single *, results,
+			(size_t)max_items * sizeof(void *));
+	}
+#endif
 	radix_tree_for_each_slot(slot, root, &iter, first_index) {
-		results[ret] = rcu_dereference_raw(*slot);
-		if (!results[ret])
+		rt_entry_null_t item;
+
+		if (!slot)
 			continue;
-		if (radix_tree_is_internal_node(results[ret])) {
+		item = rcu_dereference_raw(*slot);
+		if (!item)
+			continue;
+		if (radix_tree_is_internal_node(item)) {
 			slot = radix_tree_iter_retry(&iter);
 			continue;
 		}
+		safe_results[ret] = item;
 		if (++ret == max_items)
 			break;
 	}
@@ -1304,20 +1604,37 @@ radix_tree_gang_lookup_tag(const struct radix_tree_root *root, void **results,
 		unsigned int tag)
 {
 	struct radix_tree_iter iter;
-	void __rcu **slot;
+	rt_iter_slot_t slot;
+#ifdef __SAFE_C__
+	void *__single *__bidi_indexable safe_results;
+#else
+	void **safe_results = results;
+#endif
 	unsigned int ret = 0;
 
 	if (unlikely(!max_items))
 		return 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		safe_results = __unsafe_forge_bidi_indexable(
+			void *__single *, results,
+			(size_t)max_items * sizeof(void *));
+	}
+#endif
 	radix_tree_for_each_tagged(slot, root, &iter, first_index, tag) {
-		results[ret] = rcu_dereference_raw(*slot);
-		if (!results[ret])
+		rt_entry_null_t item;
+
+		if (!slot)
 			continue;
-		if (radix_tree_is_internal_node(results[ret])) {
+		item = rcu_dereference_raw(*slot);
+		if (!item)
+			continue;
+		if (radix_tree_is_internal_node(item)) {
 			slot = radix_tree_iter_retry(&iter);
 			continue;
 		}
+		safe_results[ret] = item;
 		if (++ret == max_items)
 			break;
 	}
@@ -1345,14 +1662,26 @@ radix_tree_gang_lookup_tag_slot(const struct radix_tree_root *root,
 		unsigned int max_items, unsigned int tag)
 {
 	struct radix_tree_iter iter;
-	void __rcu **slot;
+	rt_iter_slot_t slot;
+#ifdef __SAFE_C__
+	void __rcu **__single *__bidi_indexable safe_results;
+#else
+	void __rcu ***safe_results = results;
+#endif
 	unsigned int ret = 0;
 
 	if (unlikely(!max_items))
 		return 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		safe_results = __unsafe_forge_bidi_indexable(
+			void __rcu **__single *, results,
+			(size_t)max_items * sizeof(void __rcu **));
+	}
+#endif
 	radix_tree_for_each_tagged(slot, root, &iter, first_index, tag) {
-		results[ret] = slot;
+		safe_results[ret] = rt_slot_checked(slot);
 		if (++ret == max_items)
 			break;
 	}
@@ -1362,10 +1691,10 @@ radix_tree_gang_lookup_tag_slot(const struct radix_tree_root *root,
 EXPORT_SYMBOL(radix_tree_gang_lookup_tag_slot);
 
 static bool __radix_tree_delete(struct radix_tree_root *root,
-				struct radix_tree_node *node, void __rcu **slot)
+				rt_node_null_t node, void __rcu **slot)
 {
-	void *old = rcu_dereference_raw(*slot);
-	int values = xa_is_value(old) ? -1 : 0;
+	rt_entry_null_t old = rcu_dereference_raw(*slot);
+	int values = (old && xa_is_value(old)) ? -1 : 0;
 	unsigned offset = get_slot_offset(node, slot);
 	int tag;
 
@@ -1375,7 +1704,7 @@ static bool __radix_tree_delete(struct radix_tree_root *root,
 		for (tag = 0; tag < RADIX_TREE_MAX_TAGS; tag++)
 			node_tag_clear(root, node, tag, offset);
 
-	replace_slot(slot, NULL, node, -1, values);
+	rt_replace_slot(slot, NULL, node, -1, values);
 	return node && delete_node(root, node);
 }
 
@@ -1399,6 +1728,28 @@ void radix_tree_iter_delete(struct radix_tree_root *root,
 }
 EXPORT_SYMBOL(radix_tree_iter_delete);
 
+static rt_entry_null_t rt_delete_item(struct radix_tree_root *root,
+			     unsigned long index, rt_entry_null_t item)
+{
+	rt_node_null_t node = NULL;
+	rt_slot_null_ptr_t slot = NULL;
+	rt_entry_null_t entry;
+
+	entry = rt_radix_tree_lookup(root, index, &node, &slot, NULL);
+	if (!slot)
+		return NULL;
+	if (!entry && (!is_idr(root) || node_tag_get(root, node, IDR_FREE,
+						get_slot_offset(node, slot))))
+		return NULL;
+
+	if (item && entry != item)
+		return NULL;
+
+	__radix_tree_delete(root, node, slot);
+
+	return entry;
+}
+
 /**
  * radix_tree_delete_item - delete an item from a radix tree
  * @root: radix tree root
@@ -1413,23 +1764,7 @@ EXPORT_SYMBOL(radix_tree_iter_delete);
 void *radix_tree_delete_item(struct radix_tree_root *root,
 			     unsigned long index, void *item)
 {
-	struct radix_tree_node *node = NULL;
-	void __rcu **slot = NULL;
-	void *entry;
-
-	entry = __radix_tree_lookup(root, index, &node, &slot);
-	if (!slot)
-		return NULL;
-	if (!entry && (!is_idr(root) || node_tag_get(root, node, IDR_FREE,
-						get_slot_offset(node, slot))))
-		return NULL;
-
-	if (item && entry != item)
-		return NULL;
-
-	__radix_tree_delete(root, node, slot);
-
-	return entry;
+	return rt_ret_void(rt_delete_item(root, index, item));
 }
 EXPORT_SYMBOL(radix_tree_delete_item);
 
@@ -1444,7 +1779,7 @@ EXPORT_SYMBOL(radix_tree_delete_item);
  */
 void *radix_tree_delete(struct radix_tree_root *root, unsigned long index)
 {
-	return radix_tree_delete_item(root, index, NULL);
+	return rt_ret_void(rt_delete_item(root, index, NULL));
 }
 EXPORT_SYMBOL(radix_tree_delete);
 
@@ -1477,8 +1812,8 @@ void __rcu **idr_get_free(struct radix_tree_root *root,
 			      struct radix_tree_iter *iter, gfp_t gfp,
 			      unsigned long max)
 {
-	struct radix_tree_node *node = NULL, *child;
-	void __rcu **slot = (void __rcu **)&root->xa_head;
+	rt_node_null_t node = NULL, child;
+	rt_slot_ptr_t slot = rt_root_slot(root);
 	unsigned long maxindex, start = iter->next_index;
 	unsigned int shift, offset = 0;
 
@@ -1487,51 +1822,64 @@ void __rcu **idr_get_free(struct radix_tree_root *root,
 	if (!radix_tree_tagged(root, IDR_FREE))
 		start = max(start, maxindex + 1);
 	if (start > max)
-		return ERR_PTR(-ENOSPC);
+		return rt_err_slot(-ENOSPC);
 
 	if (start > maxindex) {
 		int error = radix_tree_extend(root, gfp, start, shift);
 		if (error < 0)
-			return ERR_PTR(error);
+			return rt_err_slot(error);
 		shift = error;
-		child = rcu_dereference_raw(root->xa_head);
+		child = rt_head_as_node(root);
 	}
 	if (start == 0 && shift == 0)
 		shift = RADIX_TREE_MAP_SHIFT;
 
 	while (shift) {
+		rt_node_t cur;
+
 		shift -= RADIX_TREE_MAP_SHIFT;
 		if (child == NULL) {
 			/* Have to add a child node.  */
-			child = radix_tree_node_alloc(gfp, node, root, shift,
-							offset, 0, 0);
-			if (!child)
-				return ERR_PTR(-ENOMEM);
-			all_tag_set(child, IDR_FREE);
-			rcu_assign_pointer(*slot, node_to_entry(child));
+			rt_node_null_t alloc = radix_tree_node_alloc(
+				gfp, node, root, shift, offset, 0, 0);
+			if (!alloc)
+				return rt_err_slot(-ENOMEM);
+			all_tag_set(alloc, IDR_FREE);
+			rcu_assign_pointer(*slot, node_to_entry(alloc));
 			if (node)
 				node->count++;
-		} else if (!radix_tree_is_internal_node(child))
+			cur = alloc;
+		} else if (!rt_is_internal(child)) {
 			break;
-
-		node = entry_to_node(child);
-		offset = radix_tree_descend(node, &child, start);
-		if (!tag_get(node, IDR_FREE, offset)) {
-			offset = radix_tree_find_next_bit(node, IDR_FREE,
-							offset + 1);
-			start = next_index(start, node, offset);
-			if (start > max || start == 0)
-				return ERR_PTR(-ENOSPC);
-			while (offset == RADIX_TREE_MAP_SIZE) {
-				offset = node->offset + 1;
-				node = node->parent;
-				if (!node)
-					goto grow;
-				shift = node->shift;
-			}
-			child = rcu_dereference_raw(node->slots[offset]);
+		} else {
+			cur = entry_to_node(child);
 		}
-		slot = &node->slots[offset];
+
+		node = cur;
+		offset = radix_tree_descend(cur, &child, start);
+		if (!tag_get(cur, IDR_FREE, offset)) {
+			rt_node_t p = cur;
+
+			offset = radix_tree_find_next_bit(cur, IDR_FREE,
+							offset + 1);
+			start = next_index(start, cur, offset);
+			if (start > max || start == 0)
+				return rt_err_slot(-ENOSPC);
+			while (offset == RADIX_TREE_MAP_SIZE) {
+				rt_node_null_t pp = p->parent;
+
+				offset = p->offset + 1;
+				if (!pp)
+					goto grow;
+				p = pp;
+				shift = p->shift;
+			}
+			node = p;
+			child = rt_slot_as_node(p, offset);
+			slot = &p->slots[offset];
+		} else {
+			slot = &cur->slots[offset];
+		}
 	}
 
 	iter->index = start;
@@ -1539,7 +1887,7 @@ void __rcu **idr_get_free(struct radix_tree_root *root,
 		iter->next_index = 1 + min(max, (start | node_maxindex(node)));
 	else
 		iter->next_index = 1;
-	iter->node = node;
+	rt_iter_set_node(iter, node);
 	set_iter_tags(iter, node, offset, IDR_FREE);
 
 	return slot;
@@ -1558,10 +1906,10 @@ void __rcu **idr_get_free(struct radix_tree_root *root,
  */
 void idr_destroy(struct idr *idr)
 {
-	struct radix_tree_node *node = rcu_dereference_raw(idr->idr_rt.xa_head);
-	if (radix_tree_is_internal_node(node))
-		radix_tree_free_nodes(node);
-	idr->idr_rt.xa_head = NULL;
+	rt_node_null_t node = rt_head_as_node(&idr->idr_rt);
+	if (rt_is_internal(node))
+		radix_tree_free_nodes(entry_to_node(node));
+	rt_set_root_head(&idr->idr_rt, NULL);
 	root_tag_set(&idr->idr_rt, IDR_FREE);
 }
 EXPORT_SYMBOL(idr_destroy);
@@ -1569,23 +1917,23 @@ EXPORT_SYMBOL(idr_destroy);
 static void
 radix_tree_node_ctor(void *arg)
 {
-	struct radix_tree_node *node = arg;
+	rt_node_t node = rt_ctor_node(arg);
 
 	memset(node, 0, sizeof(*node));
-	INIT_LIST_HEAD(&node->private_list);
+	INIT_LIST_HEAD(rt_private_list(node));
 }
 
 static int radix_tree_cpu_dead(unsigned int cpu)
 {
 	struct radix_tree_preload *rtp;
-	struct radix_tree_node *node;
 
 	/* Free per-cpu pool of preloaded nodes */
 	rtp = &per_cpu(radix_tree_preloads, cpu);
-	while (rtp->nr) {
-		node = rtp->nodes;
+	while (rtp->nr && rtp->nodes) {
+		rt_node_t node = rtp->nodes;
+
 		rtp->nodes = node->parent;
-		kmem_cache_free(radix_tree_node_cachep, node);
+		rt_kmem_free(node);
 		rtp->nr--;
 	}
 	return 0;

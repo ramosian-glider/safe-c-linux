@@ -39,6 +39,23 @@
 int lzo1x_decompress_safe(const unsigned char *in, size_t in_len,
 			  unsigned char *out, size_t *out_len)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+	unsigned char *__unsafe_indexable op;
+	const unsigned char *__unsafe_indexable ip;
+	size_t t, next;
+	size_t state = 0;
+	const unsigned char *__unsafe_indexable m_pos;
+	const unsigned char *__unsafe_indexable const ip_end =
+		(const unsigned char *__unsafe_indexable)in + in_len;
+	unsigned char *__unsafe_indexable const op_end =
+		(unsigned char *__unsafe_indexable)out + *out_len;
+
+	unsigned char bitstream_version;
+
+	op = (unsigned char *__unsafe_indexable)out;
+	ip = (const unsigned char *__unsafe_indexable)in;
+#else
 	unsigned char *op;
 	const unsigned char *ip;
 	size_t t, next;
@@ -51,6 +68,7 @@ int lzo1x_decompress_safe(const unsigned char *in, size_t in_len,
 
 	op = out;
 	ip = in;
+#endif
 
 	if (unlikely(in_len < 3))
 		goto input_overrun;
@@ -77,7 +95,7 @@ int lzo1x_decompress_safe(const unsigned char *in, size_t in_len,
 			if (likely(state == 0)) {
 				if (unlikely(t == 0)) {
 					size_t offset;
-					const unsigned char *ip_last = ip;
+					const unsigned char *__unsafe_indexable ip_last = ip;
 
 					while (unlikely(*ip == 0)) {
 						ip++;
@@ -94,8 +112,8 @@ int lzo1x_decompress_safe(const unsigned char *in, size_t in_len,
 copy_literal_run:
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
 				if (likely(HAVE_IP(t + 15) && HAVE_OP(t + 15))) {
-					const unsigned char *ie = ip + t;
-					unsigned char *oe = op + t;
+					const unsigned char *__unsafe_indexable ie = ip + t;
+					unsigned char *__unsafe_indexable oe = op + t;
 					do {
 						COPY8(op, ip);
 						op += 8;
@@ -145,7 +163,7 @@ copy_literal_run:
 			t = (t & 31) + (3 - 1);
 			if (unlikely(t == 2)) {
 				size_t offset;
-				const unsigned char *ip_last = ip;
+				const unsigned char *__unsafe_indexable ip_last = ip;
 
 				while (unlikely(*ip == 0)) {
 					ip++;
@@ -160,13 +178,13 @@ copy_literal_run:
 				NEED_IP(2);
 			}
 			m_pos = op - 1;
-			next = get_unaligned_le16(ip);
+			next = get_unaligned_le16(__unsafe_forge_single(const void *, ip));
 			ip += 2;
 			m_pos -= next >> 2;
 			next &= 3;
 		} else {
 			NEED_IP(2);
-			next = get_unaligned_le16(ip);
+			next = get_unaligned_le16(__unsafe_forge_single(const void *, ip));
 			if (((next & 0xfffc) == 0xfffc) &&
 			    ((t & 0xf8) == 0x18) &&
 			    likely(bitstream_version)) {
@@ -175,7 +193,7 @@ copy_literal_run:
 				t |= ip[2] << 3;
 				t += MIN_ZERO_RUN_LENGTH;
 				NEED_OP(t);
-				memset(op, 0, t);
+				memset(__unsafe_forge_bidi_indexable(void *, op, t), 0, t);
 				op += t;
 				next &= 3;
 				ip += 3;
@@ -186,7 +204,7 @@ copy_literal_run:
 				t = (t & 7) + (3 - 1);
 				if (unlikely(t == 2)) {
 					size_t offset;
-					const unsigned char *ip_last = ip;
+					const unsigned char *__unsafe_indexable ip_last = ip;
 
 					while (unlikely(*ip == 0)) {
 						ip++;
@@ -199,7 +217,7 @@ copy_literal_run:
 					offset = (offset << 8) - offset;
 					t += offset + 7 + *ip++;
 					NEED_IP(2);
-					next = get_unaligned_le16(ip);
+					next = get_unaligned_le16(__unsafe_forge_single(const void *, ip));
 				}
 				ip += 2;
 				m_pos -= next >> 2;
@@ -212,7 +230,7 @@ copy_literal_run:
 		TEST_LB(m_pos);
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
 		if (op - m_pos >= 8) {
-			unsigned char *oe = op + t;
+			unsigned char *__unsafe_indexable oe = op + t;
 			if (likely(HAVE_OP(t + 15))) {
 				do {
 					COPY8(op, m_pos);
@@ -239,7 +257,7 @@ copy_literal_run:
 		} else
 #endif
 		{
-			unsigned char *oe = op + t;
+			unsigned char *__unsafe_indexable oe = op + t;
 			NEED_OP(t);
 			op[0] = m_pos[0];
 			op[1] = m_pos[1];
@@ -286,6 +304,9 @@ output_overrun:
 lookbehind_overrun:
 	*out_len = op - out;
 	return LZO_E_LOOKBEHIND_OVERRUN;
+#ifdef __SAFE_C__
+	}
+#endif
 }
 #ifndef STATIC
 EXPORT_SYMBOL_GPL(lzo1x_decompress_safe);

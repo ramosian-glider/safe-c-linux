@@ -135,7 +135,16 @@ const void *fdt_offset_ptr(const void *fdt, int offset, unsigned int checklen);
 #endif
 static inline void *fdt_offset_ptr_w(void *fdt, int offset, int checklen)
 {
+#ifdef __SAFE_C__
+	void *__single ret;
+
+	__unsafe {
+		ret = __unsafe_forge_single(void *, (uintptr_t)fdt_offset_ptr(fdt, offset, checklen));
+	}
+	return ret;
+#else
 	return (void *)(uintptr_t)fdt_offset_ptr(fdt, offset, checklen);
+#endif
 }
 
 /**
@@ -161,33 +170,82 @@ uint32_t fdt_next_tag(const void *fdt, int offset, int *nextoffset);
  */
 static inline uint16_t fdt16_ld(const fdt16_t *p)
 {
+#ifdef __SAFE_C__
+	uint16_t ret;
+
+	__unsafe {
+		const uint8_t *__unsafe_indexable up = (const uint8_t *__unsafe_indexable)p;
+		ret = ((uint16_t)up[0] << 8) | up[1];
+	}
+	return ret;
+#else
 	const uint8_t *bp = (const uint8_t *)p;
 
 	return ((uint16_t)bp[0] << 8) | bp[1];
+#endif
 }
 
 static inline uint32_t fdt32_ld(const fdt32_t *p)
 {
+#ifdef __SAFE_C__
+	uint32_t ret;
+
+	__unsafe {
+		const uint8_t *__unsafe_indexable bp = (const uint8_t *__unsafe_indexable)p;
+		ret = ((uint32_t)bp[0] << 24)
+			| ((uint32_t)bp[1] << 16)
+			| ((uint32_t)bp[2] << 8)
+			| bp[3];
+	}
+	return ret;
+#else
 	const uint8_t *bp = (const uint8_t *)p;
 
 	return ((uint32_t)bp[0] << 24)
 		| ((uint32_t)bp[1] << 16)
 		| ((uint32_t)bp[2] << 8)
 		| bp[3];
+#endif
 }
 
 static inline void fdt32_st(void *property, uint32_t value)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		uint8_t *__unsafe_indexable bp = (uint8_t *__unsafe_indexable)property;
+		bp[0] = value >> 24;
+		bp[1] = (value >> 16) & 0xff;
+		bp[2] = (value >> 8) & 0xff;
+		bp[3] = value & 0xff;
+	}
+#else
 	uint8_t *bp = (uint8_t *)property;
 
 	bp[0] = value >> 24;
 	bp[1] = (value >> 16) & 0xff;
 	bp[2] = (value >> 8) & 0xff;
 	bp[3] = value & 0xff;
+#endif
 }
 
 static inline uint64_t fdt64_ld(const fdt64_t *p)
 {
+#ifdef __SAFE_C__
+	uint64_t ret;
+
+	__unsafe {
+		const uint8_t *__unsafe_indexable bp = (const uint8_t *__unsafe_indexable)p;
+		ret = ((uint64_t)bp[0] << 56)
+			| ((uint64_t)bp[1] << 48)
+			| ((uint64_t)bp[2] << 40)
+			| ((uint64_t)bp[3] << 32)
+			| ((uint64_t)bp[4] << 24)
+			| ((uint64_t)bp[5] << 16)
+			| ((uint64_t)bp[6] << 8)
+			| bp[7];
+	}
+	return ret;
+#else
 	const uint8_t *bp = (const uint8_t *)p;
 
 	return ((uint64_t)bp[0] << 56)
@@ -198,10 +256,24 @@ static inline uint64_t fdt64_ld(const fdt64_t *p)
 		| ((uint64_t)bp[5] << 16)
 		| ((uint64_t)bp[6] << 8)
 		| bp[7];
+#endif
 }
 
 static inline void fdt64_st(void *property, uint64_t value)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		uint8_t *__unsafe_indexable bp = (uint8_t *__unsafe_indexable)property;
+		bp[0] = value >> 56;
+		bp[1] = (value >> 48) & 0xff;
+		bp[2] = (value >> 40) & 0xff;
+		bp[3] = (value >> 32) & 0xff;
+		bp[4] = (value >> 24) & 0xff;
+		bp[5] = (value >> 16) & 0xff;
+		bp[6] = (value >> 8) & 0xff;
+		bp[7] = value & 0xff;
+	}
+#else
 	uint8_t *bp = (uint8_t *)property;
 
 	bp[0] = value >> 56;
@@ -212,6 +284,7 @@ static inline void fdt64_st(void *property, uint64_t value)
 	bp[5] = (value >> 16) & 0xff;
 	bp[6] = (value >> 8) & 0xff;
 	bp[7] = value & 0xff;
+#endif
 }
 
 /**********************************************************************/
@@ -734,8 +807,17 @@ static inline struct fdt_property *fdt_get_property_by_offset_w(void *fdt,
 								int offset,
 								int *lenp)
 {
+#ifdef __SAFE_C__
+	struct fdt_property *ret;
+	__unsafe {
+		ret = __unsafe_forge_single(struct fdt_property *,
+			(uintptr_t)fdt_get_property_by_offset(fdt, offset, lenp));
+	}
+	return ret;
+#else
 	return (struct fdt_property *)(uintptr_t)
 		fdt_get_property_by_offset(fdt, offset, lenp);
+#endif
 }
 
 /**
@@ -761,8 +843,18 @@ static inline struct fdt_property *
 fdt_get_property_namelen_w(void *fdt, int nodeoffset, const char *name,
 			   int namelen, int *lenp)
 {
+#ifdef __SAFE_C__
+	struct fdt_property *ret;
+	__unsafe {
+		ret = __unsafe_forge_single(struct fdt_property *,
+			(uintptr_t)fdt_get_property_namelen(
+				fdt, nodeoffset, name, namelen, lenp));
+	}
+	return ret;
+#else
 	return (struct fdt_property *)(uintptr_t)fdt_get_property_namelen(
 		fdt, nodeoffset, name, namelen, lenp);
+#endif
 }
 #endif
 
@@ -800,8 +892,17 @@ static inline struct fdt_property *fdt_get_property_w(void *fdt, int nodeoffset,
 						      const char *name,
 						      int *lenp)
 {
+#ifdef __SAFE_C__
+	struct fdt_property *ret;
+	__unsafe {
+		ret = __unsafe_forge_single(struct fdt_property *,
+			(uintptr_t)fdt_get_property(fdt, nodeoffset, name, lenp));
+	}
+	return ret;
+#else
 	return (struct fdt_property *)(uintptr_t)
 		fdt_get_property(fdt, nodeoffset, name, lenp);
+#endif
 }
 
 /**
@@ -860,8 +961,18 @@ static inline void *fdt_getprop_namelen_w(void *fdt, int nodeoffset,
 					  const char *name, int namelen,
 					  int *lenp)
 {
+#ifdef __SAFE_C__
+	void *__single ret;
+	__unsafe {
+		ret = __unsafe_forge_single(void *,
+			(uintptr_t)fdt_getprop_namelen(fdt, nodeoffset, name,
+						       namelen, lenp));
+	}
+	return ret;
+#else
 	return (void *)(uintptr_t)fdt_getprop_namelen(fdt, nodeoffset, name,
 						      namelen, lenp);
+#endif
 }
 #endif
 
@@ -898,7 +1009,16 @@ const void *fdt_getprop(const void *fdt, int nodeoffset,
 static inline void *fdt_getprop_w(void *fdt, int nodeoffset,
 				  const char *name, int *lenp)
 {
+#ifdef __SAFE_C__
+	void *__single ret;
+	__unsafe {
+		ret = __unsafe_forge_single(void *,
+			(uintptr_t)fdt_getprop(fdt, nodeoffset, name, lenp));
+	}
+	return ret;
+#else
 	return (void *)(uintptr_t)fdt_getprop(fdt, nodeoffset, name, lenp);
+#endif
 }
 
 /**

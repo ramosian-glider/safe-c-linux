@@ -35,14 +35,40 @@ static unsigned long kernel_si_mask;
 unsigned long sys_info_parse_param(char *str)
 {
 	unsigned long si_bits = 0;
-	char *s, *name;
+#ifdef __SAFE_C__
+	const char *__bidi_indexable p;
+#else
+	const char *p = str;
+#endif
 	int i;
 
-	s = str;
-	while ((name = strsep(&s, ",")) && *name) {
-		i = match_string(si_names, ARRAY_SIZE(si_names), name);
-		if (i >= 0)
-			__set_bit(i, &si_bits);
+#ifdef __SAFE_C__
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(const char *, str,
+						  strlen(__unsafe_forge_null_terminated(const char *, str)) + 1);
+	}
+#endif
+	while (*p) {
+		const char *end = p;
+		size_t tok_len;
+
+		while (*end && *end != ',')
+			end++;
+		tok_len = end - p;
+		if (!tok_len)
+			break;
+		for (i = 0; i < ARRAY_SIZE(si_names); i++) {
+			size_t nlen = strlen(si_names[i]);
+
+			if (tok_len == nlen &&
+			    !memcmp(p, __null_terminated_to_indexable(si_names[i]), nlen)) {
+				__set_bit(i, &si_bits);
+				break;
+			}
+		}
+		if (*end != ',')
+			break;
+		p = end + 1;
 	}
 
 	return si_bits;
@@ -52,7 +78,7 @@ unsigned long sys_info_parse_param(char *str)
 
 static int sys_info_write_handler(const struct ctl_table *table,
 				  void *buffer, size_t *lenp, loff_t *ppos,
-				  unsigned long *si_bits_global)
+				  char *names, unsigned long *si_bits_global)
 {
 	unsigned long si_bits;
 	int ret;
@@ -61,7 +87,7 @@ static int sys_info_write_handler(const struct ctl_table *table,
 	if (ret)
 		return ret;
 
-	si_bits = sys_info_parse_param(table->data);
+	si_bits = sys_info_parse_param(names);
 
 	/* The access to the global value is not synchronized. */
 	WRITE_ONCE(*si_bits_global, si_bits);
@@ -71,11 +97,12 @@ static int sys_info_write_handler(const struct ctl_table *table,
 
 static int sys_info_read_handler(const struct ctl_table *table,
 				 void *buffer, size_t *lenp, loff_t *ppos,
+				 char *__safec_counted_by(maxlen) names, size_t maxlen,
 				 unsigned long *si_bits_global)
 {
 	unsigned long si_bits;
 	unsigned int len = 0;
-	char *delim = "";
+	const char *__null_terminated delim = "";
 	unsigned int i;
 
 	/* The access to the global value is not synchronized. */
@@ -83,7 +110,7 @@ static int sys_info_read_handler(const struct ctl_table *table,
 
 	for_each_set_bit(i, &si_bits, ARRAY_SIZE(si_names)) {
 		if (*si_names[i]) {
-			len += scnprintf(table->data + len, table->maxlen - len,
+			len += scnprintf(names + len, maxlen - len,
 					 "%s%s", delim, si_names[i]);
 			delim = ",";
 		}
@@ -97,8 +124,17 @@ int sysctl_sys_info_handler(const struct ctl_table *ro_table, int write,
 					  loff_t *ppos)
 {
 	struct ctl_table table;
+	unsigned long *si_bits_global;
 	unsigned int i;
 	size_t maxlen;
+
+	if (!ro_table->data)
+		return -EINVAL;
+
+	__unsafe {
+		si_bits_global = __unsafe_forge_single(unsigned long *,
+							 ro_table->data);
+	}
 
 	maxlen = 0;
 	for (i = 0; i < ARRAY_SIZE(si_names); i++)
@@ -113,9 +149,11 @@ int sysctl_sys_info_handler(const struct ctl_table *ro_table, int write,
 	table.maxlen = maxlen;
 
 	if (write)
-		return sys_info_write_handler(&table, buffer, lenp, ppos, ro_table->data);
+		return sys_info_write_handler(&table, buffer, lenp, ppos,
+					      names, si_bits_global);
 	else
-		return sys_info_read_handler(&table, buffer, lenp, ppos, ro_table->data);
+		return sys_info_read_handler(&table, buffer, lenp, ppos,
+					     names, maxlen, si_bits_global);
 }
 
 static const struct ctl_table sys_info_sysctls[] = {

@@ -11,16 +11,22 @@
 #include <linux/kernel.h>
 #include <linux/sizes.h>
 
-asmlinkage void blake2s_compress_ssse3(struct blake2s_ctx *ctx,
-				       const u8 *data, size_t nblocks, u32 inc);
-asmlinkage void blake2s_compress_avx512(struct blake2s_ctx *ctx,
-					const u8 *data, size_t nblocks, u32 inc);
+asmlinkage void blake2s_compress_ssse3(
+	struct blake2s_ctx *ctx,
+	const u8 *__safec_counted_by(nblocks * BLAKE2S_BLOCK_SIZE) data,
+	size_t nblocks, u32 inc);
+asmlinkage void blake2s_compress_avx512(
+	struct blake2s_ctx *ctx,
+	const u8 *__safec_counted_by(nblocks * BLAKE2S_BLOCK_SIZE) data,
+	size_t nblocks, u32 inc);
 
 static __ro_after_init DEFINE_STATIC_KEY_FALSE(blake2s_use_ssse3);
 static __ro_after_init DEFINE_STATIC_KEY_FALSE(blake2s_use_avx512);
 
-static void blake2s_compress(struct blake2s_ctx *ctx,
-			     const u8 *data, size_t nblocks, u32 inc)
+static void blake2s_compress(
+	struct blake2s_ctx *ctx,
+	const u8 *__safec_counted_by(nblocks * BLAKE2S_BLOCK_SIZE) data,
+	size_t nblocks, u32 inc)
 {
 	/* SIMD disables preemption, so relax after processing each page. */
 	BUILD_BUG_ON(SZ_4K / BLAKE2S_BLOCK_SIZE < 8);
@@ -30,6 +36,25 @@ static void blake2s_compress(struct blake2s_ctx *ctx,
 		return;
 	}
 
+#ifdef __SAFE_C__
+	{
+		size_t done = 0;
+
+		do {
+			const size_t blocks = min_t(size_t, nblocks - done,
+						    SZ_4K / BLAKE2S_BLOCK_SIZE);
+			const u8 *chunk = data + done * BLAKE2S_BLOCK_SIZE;
+
+			kernel_fpu_begin();
+			if (static_branch_likely(&blake2s_use_avx512))
+				blake2s_compress_avx512(ctx, chunk, blocks, inc);
+			else
+				blake2s_compress_ssse3(ctx, chunk, blocks, inc);
+			kernel_fpu_end();
+			done += blocks;
+		} while (done < nblocks);
+	}
+#else
 	do {
 		const size_t blocks = min_t(size_t, nblocks,
 					    SZ_4K / BLAKE2S_BLOCK_SIZE);
@@ -44,6 +69,7 @@ static void blake2s_compress(struct blake2s_ctx *ctx,
 		data += blocks * BLAKE2S_BLOCK_SIZE;
 		nblocks -= blocks;
 	} while (nblocks);
+#endif
 }
 
 #define blake2s_mod_init_arch blake2s_mod_init_arch

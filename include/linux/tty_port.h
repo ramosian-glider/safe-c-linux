@@ -31,17 +31,17 @@ struct tty_struct;
  *	the port itself.
  */
 struct tty_port_operations {
-	bool (*carrier_raised)(struct tty_port *port);
-	void (*dtr_rts)(struct tty_port *port, bool active);
-	void (*shutdown)(struct tty_port *port);
-	int (*activate)(struct tty_port *port, struct tty_struct *tty);
-	void (*destruct)(struct tty_port *port);
+	bool (*__safec_nullable carrier_raised)(struct tty_port *port);
+	void (*__safec_nullable dtr_rts)(struct tty_port *port, bool active);
+	void (*__safec_nullable shutdown)(struct tty_port *port);
+	int (*__safec_nullable activate)(struct tty_port *port, struct tty_struct *tty);
+	void (*__safec_nullable destruct)(struct tty_port *port);
 };
 
 struct tty_port_client_operations {
 	size_t (*receive_buf)(struct tty_port *port, const u8 *cp, const u8 *fp,
 			      size_t count);
-	void (*lookahead_buf)(struct tty_port *port, const u8 *cp,
+	void (*__safec_nullable lookahead_buf)(struct tty_port *port, const u8 *cp,
 			      const u8 *fp, size_t count);
 	void (*write_wakeup)(struct tty_port *port);
 };
@@ -100,9 +100,9 @@ extern const struct tty_port_client_operations tty_port_default_client_ops;
  */
 struct tty_port {
 	struct tty_bufhead	buf;
-	struct tty_struct	*tty;
-	struct tty_struct	*itty;
-	const struct tty_port_operations *ops;
+	struct tty_struct	*__safec_nullable tty;
+	struct tty_struct	*__safec_nullable itty;
+	const struct tty_port_operations *__safec_nullable ops;
 	const struct tty_port_client_operations *client_ops;
 	spinlock_t		lock;
 	int			blocked_open;
@@ -114,13 +114,13 @@ struct tty_port {
 	unsigned char		console:1;
 	struct mutex		mutex;
 	struct mutex		buf_mutex;
-	u8			*xmit_buf;
+	u8			*__safec_nullable xmit_buf;
 	DECLARE_KFIFO_PTR(xmit_fifo, u8);
 	unsigned int		close_delay;
 	unsigned int		closing_wait;
 	int			drain_delay;
 	struct kref		kref;
-	void			*client_data;
+	void			*__safec_nullable client_data;
 };
 
 /* tty_port::iflags bits -- use atomic bit ops */
@@ -138,7 +138,8 @@ struct tty_port {
 					   kernel */
 
 void tty_port_init(struct tty_port *port);
-void tty_port_link_wq(struct tty_port *port, struct workqueue_struct *flip_wq);
+void tty_port_link_wq(struct tty_port *port,
+		      struct workqueue_struct *__safec_nullable flip_wq);
 void tty_port_link_device(struct tty_port *port, struct tty_driver *driver,
 		unsigned index);
 struct device *tty_port_register_device(struct tty_port *port,
@@ -159,7 +160,7 @@ void tty_port_free_xmit_buf(struct tty_port *port);
 void tty_port_destroy(struct tty_port *port);
 void tty_port_put(struct tty_port *port);
 
-static inline struct tty_port *tty_port_get(struct tty_port *port)
+static inline struct tty_port *__safec_nullable tty_port_get(struct tty_port *__safec_nullable port)
 {
 	if (port && kref_get_unless_zero(&port->kref))
 		return port;
@@ -174,8 +175,10 @@ static inline struct tty_port *tty_port_get(struct tty_port *port)
 static inline void tty_port_link_driver_wq(struct tty_port *port,
 					   struct tty_driver *driver)
 {
-	if (!port->buf.flip_wq)
-		tty_port_link_wq(port, driver->flip_wq);
+	struct workqueue_struct *__safec_nullable drv_wq = driver->flip_wq;
+
+	if (!port->buf.flip_wq && drv_wq)
+		tty_port_link_wq(port, drv_wq);
 }
 
 /* If the cts flow control is enabled, return true. */
@@ -239,8 +242,9 @@ static inline void tty_port_set_kopened(struct tty_port *port, bool val)
 	assign_bit(TTY_PORT_KOPENED, &port->iflags, val);
 }
 
-struct tty_struct *tty_port_tty_get(struct tty_port *port);
-void tty_port_tty_set(struct tty_port *port, struct tty_struct *tty);
+struct tty_struct *__safec_nullable tty_port_tty_get(struct tty_port *port);
+void tty_port_tty_set(struct tty_port *port,
+		      struct tty_struct *__safec_nullable tty);
 bool tty_port_carrier_raised(struct tty_port *port);
 void tty_port_raise_dtr_rts(struct tty_port *port);
 void tty_port_lower_dtr_rts(struct tty_port *port);
@@ -266,7 +270,7 @@ static inline int tty_port_users(struct tty_port *port)
 }
 
 #ifdef CONFIG_TTY
-void tty_kref_put(struct tty_struct *tty);
+void tty_kref_put(struct tty_struct *__safec_nullable tty);
 __DEFINE_CLASS_IS_CONDITIONAL(tty_port_tty, true);
 __DEFINE_UNLOCK_GUARD(tty_port_tty, struct tty_struct, tty_kref_put(_T->lock));
 static inline class_tty_port_tty_t class_tty_port_tty_constructor(struct tty_port *tport)
@@ -274,7 +278,7 @@ static inline class_tty_port_tty_t class_tty_port_tty_constructor(struct tty_por
 	class_tty_port_tty_t _t = {
 		.lock = tty_port_tty_get(tport),
 	};
-	return _t;
+	__unsafe { return _t; }
 }
 #define scoped_tty()	((struct tty_struct *)(__guard_ptr(tty_port_tty)(&scope)))
 #endif

@@ -30,7 +30,7 @@ static u32 orig_umwait_control_cached __ro_after_init;
  */
 static DEFINE_MUTEX(umwait_lock);
 
-static void umwait_update_control_msr(void * unused)
+static void umwait_update_control_msr(void *__safec_nullable unused)
 {
 	lockdep_assert_irqs_disabled();
 	wrmsrq(MSR_IA32_UMWAIT_CONTROL, READ_ONCE(umwait_control_cached));
@@ -86,7 +86,7 @@ static int umwait_cpu_offline(unsigned int cpu)
  * trust the firmware nor does it matter if the same value is written
  * again.
  */
-static void umwait_syscore_resume(void *data)
+static void umwait_syscore_resume(void *__safec_nullable data)
 {
 	umwait_update_control_msr(NULL);
 }

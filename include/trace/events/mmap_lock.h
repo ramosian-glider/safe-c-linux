@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM mmap_lock
 
 #if !defined(_TRACE_MMAP_LOCK_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_MMAP_LOCK_H
 #define _TRACE_MMAP_LOCK_H
+#endif
 
 #include <linux/memcontrol.h>
 #include <linux/tracepoint.h>

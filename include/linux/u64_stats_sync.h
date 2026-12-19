@@ -79,6 +79,23 @@ static inline u64 u64_stats_read(const u64_stats_t *p)
 	return local64_read(&p->v);
 }
 
+#ifdef __SAFE_C__
+static inline void *__sized_by(len) u64_stats_copy(void *__sized_by(len) dst,
+						    const void *__sized_by(len) src,
+						    size_t len)
+{
+	BUILD_BUG_ON(len % sizeof(u64_stats_t));
+	__unsafe {
+		u64 *__bidi_indexable __dst =
+			__unsafe_forge_bidi_indexable(u64 *, dst, len);
+		const local64_t *__bidi_indexable __src =
+			__unsafe_forge_bidi_indexable(const local64_t *, src, len);
+		for (size_t i = 0; i < len / sizeof(u64_stats_t); i++)
+			__dst[i] = local64_read(&__src[i]);
+	}
+	return dst;
+}
+#else
 static inline void *u64_stats_copy(void *dst, const void *src, size_t len)
 {
 	BUILD_BUG_ON(len % sizeof(u64_stats_t));
@@ -86,6 +103,7 @@ static inline void *u64_stats_copy(void *dst, const void *src, size_t len)
 		((u64 *)dst)[i] = local64_read(&((local64_t *)src)[i]);
 	return dst;
 }
+#endif
 
 static inline void u64_stats_set(u64_stats_t *p, u64 val)
 {
@@ -134,7 +152,9 @@ static inline u64 u64_stats_read(const u64_stats_t *p)
 	return p->v;
 }
 
-static inline void *u64_stats_copy(void *dst, const void *src, size_t len)
+static inline void *__safec_sized_by(len) u64_stats_copy(void *__safec_sized_by(len) dst,
+						    const void *__safec_sized_by(len) src,
+						    size_t len)
 {
 	BUILD_BUG_ON(len % sizeof(u64_stats_t));
 	return memcpy(dst, src, len);

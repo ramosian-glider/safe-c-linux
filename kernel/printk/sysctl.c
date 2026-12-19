@@ -10,6 +10,23 @@
 
 static const int ten_thousand = 10000;
 
+#ifdef __SAFE_C__
+__unsafe extern int console_printk[4];
+__unsafe static int __safec_sysctl_zero = 0;
+__unsafe static int __safec_sysctl_one = 1;
+__unsafe static int __safec_sysctl_two = 2;
+__unsafe static int __safec_ten_thousand = 10000;
+#define __PK_SYSCTL_ZERO	(&__safec_sysctl_zero)
+#define __PK_SYSCTL_ONE		(&__safec_sysctl_one)
+#define __PK_SYSCTL_TWO		(&__safec_sysctl_two)
+#define __PK_SYSCTL_10K		(&__safec_ten_thousand)
+#else
+#define __PK_SYSCTL_ZERO	SYSCTL_ZERO
+#define __PK_SYSCTL_ONE		SYSCTL_ONE
+#define __PK_SYSCTL_TWO		SYSCTL_TWO
+#define __PK_SYSCTL_10K		((void *)&ten_thousand)
+#endif
+
 static int proc_dointvec_minmax_sysadmin(const struct ctl_table *table, int write,
 				void *buffer, size_t *lenp, loff_t *ppos)
 {
@@ -47,8 +64,8 @@ static const struct ctl_table printk_sysctls[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= (void *)&ten_thousand,
+		.extra1		= __PK_SYSCTL_ZERO,
+		.extra2		= __PK_SYSCTL_10K,
 	},
 	{
 		.procname	= "printk_devkmsg",
@@ -63,8 +80,8 @@ static const struct ctl_table printk_sysctls[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax_sysadmin,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= SYSCTL_ONE,
+		.extra1		= __PK_SYSCTL_ZERO,
+		.extra2		= __PK_SYSCTL_ONE,
 	},
 	{
 		.procname	= "kptr_restrict",
@@ -72,8 +89,8 @@ static const struct ctl_table printk_sysctls[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax_sysadmin,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= SYSCTL_TWO,
+		.extra1		= __PK_SYSCTL_ZERO,
+		.extra2		= __PK_SYSCTL_TWO,
 	},
 };
 

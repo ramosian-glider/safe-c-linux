@@ -39,6 +39,39 @@ extern void __add_wrong_size(void)
  * An exchange-type operation, which takes a value and a pointer, and
  * returns the old value.
  */
+#ifdef __SAFE_C__
+#define __xchg_op(ptr, arg, op, lock)					\
+	({								\
+	        __typeof__ (*(ptr)) __ret = (arg);			\
+		__unsafe {						\
+			switch (sizeof(*(ptr))) {			\
+			case __X86_CASE_B:				\
+				asm_inline volatile (lock #op "b %b0, %1" \
+					      : "+q" (__ret), "+m" (*(ptr)) \
+					      : : "memory", "cc");	\
+				break;					\
+			case __X86_CASE_W:				\
+				asm_inline volatile (lock #op "w %w0, %1" \
+					      : "+r" (__ret), "+m" (*(ptr)) \
+					      : : "memory", "cc");	\
+				break;					\
+			case __X86_CASE_L:				\
+				asm_inline volatile (lock #op "l %0, %1" \
+					      : "+r" (__ret), "+m" (*(ptr)) \
+					      : : "memory", "cc");	\
+				break;					\
+			case __X86_CASE_Q:				\
+				asm_inline volatile (lock #op "q %q0, %1" \
+					      : "+r" (__ret), "+m" (*(ptr)) \
+					      : : "memory", "cc");	\
+				break;					\
+			default:					\
+				__ ## op ## _wrong_size();		\
+			}						\
+		}							\
+		__ret;							\
+	})
+#else
 #define __xchg_op(ptr, arg, op, lock)					\
 	({								\
 	        __typeof__ (*(ptr)) __ret = (arg);			\
@@ -68,6 +101,7 @@ extern void __add_wrong_size(void)
 		}							\
 		__ret;							\
 	})
+#endif
 
 /*
  * Note: no "lock" prefix even on SMP: xchg always implies lock anyway.
@@ -82,6 +116,57 @@ extern void __add_wrong_size(void)
  * store NEW in MEM.  Return the initial value in MEM.  Success is
  * indicated by comparing RETURN with OLD.
  */
+#ifdef __SAFE_C__
+#define __raw_cmpxchg(ptr, old, new, size, lock)			\
+({									\
+	__typeof__(*(ptr)) __ret;					\
+	__typeof__(*(ptr)) __old = (old);				\
+	__typeof__(*(ptr)) __new = (new);				\
+	__unsafe {							\
+		switch (size) {						\
+		case __X86_CASE_B:					\
+		{							\
+			volatile u8 *__ptr = (volatile u8 *)(ptr);	\
+			asm_inline volatile(lock "cmpxchgb %2, %1"	\
+				     : "=a" (__ret), "+m" (*__ptr)	\
+				     : "q" (__new), "0" (__old)		\
+				     : "memory");			\
+			break;						\
+		}							\
+		case __X86_CASE_W:					\
+		{							\
+			volatile u16 *__ptr = (volatile u16 *)(ptr);	\
+			asm_inline volatile(lock "cmpxchgw %2, %1"	\
+				     : "=a" (__ret), "+m" (*__ptr)	\
+				     : "r" (__new), "0" (__old)		\
+				     : "memory");			\
+			break;						\
+		}							\
+		case __X86_CASE_L:					\
+		{							\
+			volatile u32 *__ptr = (volatile u32 *)(ptr);	\
+			asm_inline volatile(lock "cmpxchgl %2, %1"	\
+				     : "=a" (__ret), "+m" (*__ptr)	\
+				     : "r" (__new), "0" (__old)		\
+				     : "memory");			\
+			break;						\
+		}							\
+		case __X86_CASE_Q:					\
+		{							\
+			volatile u64 *__ptr = (volatile u64 *)(ptr);	\
+			asm_inline volatile(lock "cmpxchgq %2, %1"	\
+				     : "=a" (__ret), "+m" (*__ptr)	\
+				     : "r" (__new), "0" (__old)		\
+				     : "memory");			\
+			break;						\
+		}							\
+		default:						\
+			__cmpxchg_wrong_size();				\
+		}							\
+	}								\
+	__ret;								\
+})
+#else
 #define __raw_cmpxchg(ptr, old, new, size, lock)			\
 ({									\
 	__typeof__(*(ptr)) __ret;					\
@@ -129,6 +214,7 @@ extern void __add_wrong_size(void)
 	}								\
 	__ret;								\
 })
+#endif
 
 #define __cmpxchg(ptr, old, new, size)					\
 	__raw_cmpxchg((ptr), (old), (new), (size), LOCK_PREFIX)
@@ -155,6 +241,68 @@ extern void __add_wrong_size(void)
 	__cmpxchg_local(ptr, old, new, sizeof(*(ptr)))
 
 
+#ifdef __SAFE_C__
+#define __raw_try_cmpxchg(_ptr, _pold, _new, size, lock)		\
+({									\
+	bool success;							\
+	__typeof__(_ptr) _old = (__typeof__(_ptr))(_pold);		\
+	__typeof__(*(_ptr)) __old = *_old;				\
+	__typeof__(*(_ptr)) __new = (_new);				\
+	__unsafe {							\
+		switch (size) {						\
+		case __X86_CASE_B:					\
+		{							\
+			volatile u8 *__ptr = (volatile u8 *)(_ptr);	\
+			asm_inline volatile(lock "cmpxchgb %[new], %[ptr]" \
+				     : "=@ccz" (success),		\
+				       [ptr] "+m" (*__ptr),		\
+				       [old] "+a" (__old)		\
+				     : [new] "q" (__new)		\
+				     : "memory");			\
+			break;						\
+		}							\
+		case __X86_CASE_W:					\
+		{							\
+			volatile u16 *__ptr = (volatile u16 *)(_ptr);	\
+			asm_inline volatile(lock "cmpxchgw %[new], %[ptr]" \
+				     : "=@ccz" (success),		\
+				       [ptr] "+m" (*__ptr),		\
+				       [old] "+a" (__old)		\
+				     : [new] "r" (__new)		\
+				     : "memory");			\
+			break;						\
+		}							\
+		case __X86_CASE_L:					\
+		{							\
+			volatile u32 *__ptr = (volatile u32 *)(_ptr);	\
+			asm_inline volatile(lock "cmpxchgl %[new], %[ptr]" \
+				     : "=@ccz" (success),		\
+				       [ptr] "+m" (*__ptr),		\
+				       [old] "+a" (__old)		\
+				     : [new] "r" (__new)		\
+				     : "memory");			\
+			break;						\
+		}							\
+		case __X86_CASE_Q:					\
+		{							\
+			volatile u64 *__ptr = (volatile u64 *)(_ptr);	\
+			asm_inline volatile(lock "cmpxchgq %[new], %[ptr]" \
+				     : "=@ccz" (success),		\
+				       [ptr] "+m" (*__ptr),		\
+				       [old] "+a" (__old)		\
+				     : [new] "r" (__new)		\
+				     : "memory");			\
+			break;						\
+		}							\
+		default:						\
+			__cmpxchg_wrong_size();				\
+		}							\
+		if (unlikely(!success))					\
+			*_old = __old;					\
+	}								\
+	likely(success);						\
+})
+#else
 #define __raw_try_cmpxchg(_ptr, _pold, _new, size, lock)		\
 ({									\
 	bool success;							\
@@ -213,6 +361,7 @@ extern void __add_wrong_size(void)
 		*_old = __old;						\
 	likely(success);						\
 })
+#endif
 
 #define __try_cmpxchg(ptr, pold, new, size)				\
 	__raw_try_cmpxchg((ptr), (pold), (new), (size), LOCK_PREFIX)

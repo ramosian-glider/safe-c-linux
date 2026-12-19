@@ -15,7 +15,7 @@ struct memtype {
 	struct rb_node		rb;
 };
 
-static inline char *cattr_name(enum page_cache_mode pcm)
+static inline const char *__null_terminated cattr_name(enum page_cache_mode pcm)
 {
 	switch (pcm) {
 	case _PAGE_CACHE_MODE_UC:		return "uncached";
@@ -30,17 +30,17 @@ static inline char *cattr_name(enum page_cache_mode pcm)
 
 #ifdef CONFIG_X86_PAT
 extern int memtype_check_insert(struct memtype *entry_new,
-				enum page_cache_mode *new_type);
-extern struct memtype *memtype_erase(u64 start, u64 end);
-extern struct memtype *memtype_lookup(u64 addr);
+				enum page_cache_mode *__safec_nullable new_type);
+extern struct memtype *__safec_nullable memtype_erase(u64 start, u64 end);
+extern struct memtype *__safec_nullable memtype_lookup(u64 addr);
 extern int memtype_copy_nth_element(struct memtype *entry_out, loff_t pos);
 #else
 static inline int memtype_check_insert(struct memtype *entry_new,
-				       enum page_cache_mode *new_type)
+				       enum page_cache_mode *__safec_nullable new_type)
 { return 0; }
-static inline struct memtype *memtype_erase(u64 start, u64 end)
+static inline struct memtype *__safec_nullable memtype_erase(u64 start, u64 end)
 { return NULL; }
-static inline struct memtype *memtype_lookup(u64 addr)
+static inline struct memtype *__safec_nullable memtype_lookup(u64 addr)
 { return NULL; }
 static inline int memtype_copy_nth_element(struct memtype *out, loff_t pos)
 { return 0; }

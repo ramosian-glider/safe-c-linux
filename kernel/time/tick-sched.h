@@ -10,7 +10,7 @@ enum tick_device_mode {
 };
 
 struct tick_device {
-	struct clock_event_device *evtdev;
+	struct clock_event_device *__safec_nullable evtdev;
 	enum tick_device_mode mode;
 };
 

@@ -167,7 +167,10 @@ extern void syscall_unregfunc(void);
 #ifdef CONFIG_HAVE_ARCH_PREL32_RELOCATIONS
 static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 {
-	return offset_to_ptr(p);
+	__unsafe {
+		return __unsafe_forge_single(struct tracepoint *,
+					     offset_to_ptr(p));
+	}
 }
 
 #define __TRACEPOINT_ENTRY(name)					\
@@ -197,6 +200,8 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
  */
 
 #ifndef DECLARE_TRACE
+
+#ifndef __DECLARE_TRACE_COMMON
 
 #define TP_PROTO(args...)	args
 #define TP_ARGS(args...)	args
@@ -529,6 +534,8 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 # define tracepoint_string(str) str
 # define __tracepoint_string
 #endif
+
+#endif /* __DECLARE_TRACE_COMMON */
 
 #define DECLARE_TRACE(name, proto, args)				\
 	__DECLARE_TRACE(name##_tp, PARAMS(proto), PARAMS(args),		\

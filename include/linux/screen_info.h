@@ -141,11 +141,11 @@ int screen_info_pixel_format(const struct screen_info *si, struct pixel_format *
 
 #if defined(CONFIG_PCI)
 void screen_info_apply_fixups(void);
-struct pci_dev *screen_info_pci_dev(const struct screen_info *si);
+struct pci_dev *__safec_nullable screen_info_pci_dev(const struct screen_info *si);
 #else
 static inline void screen_info_apply_fixups(void)
 { }
-static inline struct pci_dev *screen_info_pci_dev(const struct screen_info *si)
+static inline struct pci_dev *__safec_nullable screen_info_pci_dev(const struct screen_info *si)
 {
 	return NULL;
 }

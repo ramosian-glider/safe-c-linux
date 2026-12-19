@@ -29,9 +29,38 @@
 #include <linux/limits.h>
 #include <linux/stddef.h>
 
+#ifdef __SAFE_C__
+#define ZSTD_memcpy(d, s, n) ({					\
+	size_t __zn = (n);					\
+	__unsafe {						\
+		__builtin_memcpy(				\
+			__unsafe_forge_bidi_indexable(void *, (d), __zn), \
+			__unsafe_forge_bidi_indexable(const void *, (s), __zn), \
+			__zn);					\
+	}							\
+})
+#define ZSTD_memmove(d, s, n) ({				\
+	size_t __zn = (n);					\
+	__unsafe {						\
+		__builtin_memmove(				\
+			__unsafe_forge_bidi_indexable(void *, (d), __zn), \
+			__unsafe_forge_bidi_indexable(const void *, (s), __zn), \
+			__zn);					\
+	}							\
+})
+#define ZSTD_memset(d, c, n) ({					\
+	size_t __zn = (n);					\
+	__unsafe {						\
+		__builtin_memset(				\
+			__unsafe_forge_bidi_indexable(void *, (d), __zn), \
+			(c), __zn);				\
+	}							\
+})
+#else
 #define ZSTD_memcpy(d,s,n) __builtin_memcpy((d),(s),(n))
 #define ZSTD_memmove(d,s,n) __builtin_memmove((d),(s),(n))
 #define ZSTD_memset(d,s,n) __builtin_memset((d),(s),(n))
+#endif
 
 #endif /* ZSTD_DEPS_COMMON */
 
@@ -47,9 +76,15 @@
 #ifndef ZSTD_DEPS_MALLOC
 #define ZSTD_DEPS_MALLOC
 
+#ifdef __SAFE_C__
+#define ZSTD_malloc(s) ({ (void)(s); (void *__single)0; })
+#define ZSTD_free(p) ((void)(p))
+#define ZSTD_calloc(n,s) ({ (void)(n); (void)(s); (void *__single)0; })
+#else
 #define ZSTD_malloc(s) ({ (void)(s); NULL; })
 #define ZSTD_free(p) ((void)(p))
 #define ZSTD_calloc(n,s) ({ (void)(n); (void)(s); NULL; })
+#endif
 
 #endif /* ZSTD_DEPS_MALLOC */
 #endif /* ZSTD_DEPS_NEED_MALLOC */

@@ -54,37 +54,68 @@ extern struct ms_hyperv_tsc_page hvclock_page
 	__attribute__((visibility("hidden")));
 #endif
 
+#ifdef __SAFE_C__
+#ifdef CONFIG_X86_64
+#define __safec_vdso_arg1 "D"
+#define __safec_vdso_arg2 "S"
+#else
+#define __safec_vdso_arg1 "b"
+#define __safec_vdso_arg2 "c"
+#endif
+
+#define __safec_vdso_syscall2(name, suf32, a1, a2)			\
+	({								\
+		long _sys_num_ret = __sys_nr(name, suf32);		\
+		__unsafe {						\
+			asm_inline volatile(				\
+				__sys_instr				\
+				: "+a" (_sys_num_ret)			\
+				: __safec_vdso_arg1 ((long)(a1)),	\
+				  __safec_vdso_arg2 ((long)(a2))	\
+				: __sys_clobber);			\
+		}							\
+		_sys_num_ret;						\
+	})
+#else
+#define __safec_vdso_syscall2(name, suf32, a1, a2)			\
+	VDSO_SYSCALL2(name, suf32, a1, a2)
+#endif
+
 static __always_inline
-long clock_gettime_fallback(clockid_t _clkid, struct __kernel_timespec *_ts)
+long clock_gettime_fallback(clockid_t _clkid,
+			    struct __kernel_timespec *__safec_nullable _ts)
 {
-	return VDSO_SYSCALL2(clock_gettime,64,_clkid,_ts);
+	return __safec_vdso_syscall2(clock_gettime, 64, _clkid, _ts);
 }
 
 static __always_inline
-long gettimeofday_fallback(struct __kernel_old_timeval *_tv,
-			   struct timezone *_tz)
+long gettimeofday_fallback(struct __kernel_old_timeval *__safec_nullable _tv,
+			   struct timezone *__safec_nullable _tz)
 {
-	return VDSO_SYSCALL2(gettimeofday,,_tv,_tz);
+	return __safec_vdso_syscall2(gettimeofday, , _tv, _tz);
 }
 
 static __always_inline
-long clock_getres_fallback(clockid_t _clkid, struct __kernel_timespec *_ts)
+long clock_getres_fallback(clockid_t _clkid,
+			   struct __kernel_timespec *__safec_nullable _ts)
 {
-	return VDSO_SYSCALL2(clock_getres,_time64,_clkid,_ts);
+	return __safec_vdso_syscall2(clock_getres, _time64, _clkid, _ts);
 }
 
 #ifndef CONFIG_X86_64
 
 static __always_inline
-long clock_gettime32_fallback(clockid_t _clkid, struct old_timespec32 *_ts)
+long clock_gettime32_fallback(clockid_t _clkid,
+			      struct old_timespec32 *__safec_nullable _ts)
 {
-	return VDSO_SYSCALL2(clock_gettime,,_clkid,_ts);
+	return __safec_vdso_syscall2(clock_gettime, , _clkid, _ts);
 }
 
 static __always_inline long
-clock_getres32_fallback(clockid_t _clkid, struct old_timespec32 *_ts)
+clock_getres32_fallback(clockid_t _clkid,
+			  struct old_timespec32 *__safec_nullable _ts)
 {
-	return VDSO_SYSCALL2(clock_getres,,_clkid,_ts);
+	return __safec_vdso_syscall2(clock_getres, , _clkid, _ts);
 }
 
 #endif

@@ -32,13 +32,13 @@ struct serio {
 	/* Protects critical sections from port's interrupt handler */
 	spinlock_t lock;
 
-	int (*write)(struct serio *, unsigned char);
-	int (*open)(struct serio *);
-	void (*close)(struct serio *);
-	int (*start)(struct serio *);
-	void (*stop)(struct serio *);
+	int (*__safec_nullable write)(struct serio *, unsigned char);
+	int (*__safec_nullable open)(struct serio *);
+	void (*__safec_nullable close)(struct serio *);
+	int (*__safec_nullable start)(struct serio *);
+	void (*__safec_nullable stop)(struct serio *);
 
-	struct serio *parent;
+	struct serio *__safec_nullable parent;
 	/* Entry in parent->children list */
 	struct list_head child_node;
 	struct list_head children;
@@ -49,7 +49,7 @@ struct serio {
 	 * serio->drv is accessed from interrupt handlers; when modifying
 	 * caller should acquire serio->drv_mutex and serio->lock.
 	 */
-	struct serio_driver *drv;
+	struct serio_driver *__safec_nullable drv;
 	/* Protects serio->drv so attributes can pin current driver */
 	struct mutex drv_mutex;
 
@@ -61,23 +61,23 @@ struct serio {
 	 * For use by PS/2 layer when several ports share hardware and
 	 * may get indigestion when exposed to concurrent access (i8042).
 	 */
-	struct mutex *ps2_cmd_mutex;
+	struct mutex *__safec_nullable ps2_cmd_mutex;
 };
 #define to_serio_port(d)	container_of(d, struct serio, dev)
 
 struct serio_driver {
-	const char *description;
+	const char *__safec_nullable description;
 
-	const struct serio_device_id *id_table;
+	const struct serio_device_id *__safec_nullable id_table;
 	bool manual_bind;
 
-	void (*write_wakeup)(struct serio *);
+	void (*__safec_nullable write_wakeup)(struct serio *);
 	irqreturn_t (*interrupt)(struct serio *, unsigned char, unsigned int);
 	int  (*connect)(struct serio *, struct serio_driver *drv);
-	int  (*reconnect)(struct serio *);
-	int  (*fast_reconnect)(struct serio *);
+	int  (*__safec_nullable reconnect)(struct serio *);
+	int  (*__safec_nullable fast_reconnect)(struct serio *);
 	void (*disconnect)(struct serio *);
-	void (*cleanup)(struct serio *);
+	void (*__safec_nullable cleanup)(struct serio *);
 
 	struct device_driver driver;
 };

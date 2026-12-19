@@ -26,6 +26,27 @@ static int __init early_initrdmem(char *p)
 {
 	phys_addr_t start;
 	unsigned long size;
+#ifdef __SAFE_C__
+	char *__single endp;
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, p);
+	}
+	start = memparse(s, &endp);
+	if (*endp == ',') {
+		const char *__null_terminated next;
+
+		__unsafe {
+			next = __unsafe_forge_null_terminated(const char *,
+					(unsigned long)endp + 1);
+		}
+		size = memparse(next, NULL);
+
+		phys_initrd_start = start;
+		phys_initrd_size = size;
+	}
+#else
 	char *endp;
 
 	start = memparse(p, &endp);
@@ -35,6 +56,7 @@ static int __init early_initrdmem(char *p)
 		phys_initrd_start = start;
 		phys_initrd_size = size;
 	}
+#endif
 	return 0;
 }
 early_param("initrdmem", early_initrdmem);

@@ -38,6 +38,29 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+#define __mp_pt_next(p) ({						\
+	__unsafe {							\
+		(p) = __unsafe_forge_single(__typeof__(*(p)) *,		\
+			(unsigned long)(p) + sizeof(*(p)));		\
+	}								\
+})
+#else
+#define __mp_pt_next(p) ((p)++)
+#endif
+
+static inline struct page *__mp_page_at(struct page *first_page, int idx)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct page *,
+			(unsigned long)first_page + (unsigned long)idx * sizeof(*first_page));
+	}
+#else
+	return first_page + idx;
+#endif
+}
+
 static bool maybe_change_pte_writable(struct vm_area_struct *vma, pte_t pte)
 {
 	if (WARN_ON_ONCE(!vma_test(vma, VMA_WRITE_BIT)))
@@ -103,8 +126,9 @@ bool can_change_pte_writable(struct vm_area_struct *vma, unsigned long addr,
 	return can_change_shared_pte_writable(vma, pte);
 }
 
-static int mprotect_folio_pte_batch(struct folio *folio, pte_t *ptep,
-				    pte_t pte, int max_nr_ptes, fpb_t flags)
+static int mprotect_folio_pte_batch(struct folio *__safec_nullable folio,
+				    pte_t *ptep, pte_t pte, int max_nr_ptes,
+				    fpb_t flags)
 {
 	/* No underlying folio, so cannot batch */
 	if (!folio)
@@ -113,7 +137,13 @@ static int mprotect_folio_pte_batch(struct folio *folio, pte_t *ptep,
 	if (!folio_test_large(folio))
 		return 1;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return folio_pte_batch_flags(folio, 0, ptep, &pte, max_nr_ptes, flags);
+	}
+#else
 	return folio_pte_batch_flags(folio, NULL, ptep, &pte, max_nr_ptes, flags);
+#endif
 }
 
 /* Set nr_ptes number of ptes, starting from idx */
@@ -126,7 +156,14 @@ static __always_inline void prot_commit_flush_ptes(struct vm_area_struct *vma,
 	 * then the nr_ptes passed here is <= batch size - idx.
 	 */
 	addr += idx * PAGE_SIZE;
+#ifdef __SAFE_C__
+	__unsafe {
+		ptep = __unsafe_forge_single(pte_t *,
+			(unsigned long)ptep + (unsigned long)idx * sizeof(*ptep));
+	}
+#else
 	ptep += idx;
+#endif
 	oldpte = pte_advance_pfn(oldpte, idx);
 	ptent = pte_advance_pfn(ptent, idx);
 
@@ -149,7 +186,7 @@ static __always_inline int page_anon_exclusive_batch(int start_idx, int max_len,
 	int idx;
 
 	for (idx = start_idx + 1; idx < start_idx + max_len; ++idx) {
-		if (expected_anon_exclusive != PageAnonExclusive(first_page + idx))
+		if (expected_anon_exclusive != PageAnonExclusive(__mp_page_at(first_page, idx)))
 			break;
 	}
 	return idx - start_idx;
@@ -178,7 +215,7 @@ static __always_inline void commit_anon_folio_batch(struct vm_area_struct *vma,
 	int len;
 
 	while (nr_ptes) {
-		expected_anon_exclusive = PageAnonExclusive(first_page + batch_idx);
+		expected_anon_exclusive = PageAnonExclusive(__mp_page_at(first_page, batch_idx));
 		len = page_anon_exclusive_batch(batch_idx, nr_ptes,
 					first_page, expected_anon_exclusive);
 		prot_commit_flush_ptes(vma, addr, ptep, oldpte, ptent, len,
@@ -189,7 +226,9 @@ static __always_inline void commit_anon_folio_batch(struct vm_area_struct *vma,
 }
 
 static __always_inline void set_write_prot_commit_flush_ptes(struct vm_area_struct *vma,
-		struct folio *folio, struct page *page, unsigned long addr, pte_t *ptep,
+		struct folio *__safec_nullable folio,
+		struct page *__safec_nullable page,
+		unsigned long addr, pte_t *ptep,
 		pte_t oldpte, pte_t ptent, int nr_ptes, struct mmu_gather *tlb)
 {
 	bool set_write;
@@ -202,10 +241,10 @@ static __always_inline void set_write_prot_commit_flush_ptes(struct vm_area_stru
 	}
 
 	set_write = maybe_change_pte_writable(vma, ptent) &&
-		    (folio && folio_test_anon(folio));
-	if (!set_write) {
+		    (folio && page && folio_test_anon(folio));
+	if (!set_write || !folio || !page) {
 		prot_commit_flush_ptes(vma, addr, ptep, oldpte, ptent, nr_ptes,
-				       /* idx = */ 0, set_write, tlb);
+				       /* idx = */ 0, false, tlb);
 		return;
 	}
 	commit_anon_folio_batch(vma, folio, page, addr, ptep, oldpte, ptent, nr_ptes, tlb);
@@ -281,7 +320,9 @@ static long change_softleaf_pte(struct vm_area_struct *vma,
 static __always_inline void change_present_ptes(struct mmu_gather *tlb,
 		struct vm_area_struct *vma, unsigned long addr, pte_t *ptep,
 		int nr_ptes, unsigned long end, pgprot_t newprot,
-		struct folio *folio, struct page *page, unsigned long cp_flags)
+		struct folio *__safec_nullable folio,
+		struct page *__safec_nullable page,
+		unsigned long cp_flags)
 {
 	const bool uffd_prot = cp_flags & (MM_CP_UFFD_WP | MM_CP_UFFD_RWP);
 	const bool uffd_prot_resolve = cp_flags &
@@ -332,10 +373,16 @@ static long change_pte_range(struct mmu_gather *tlb,
 		struct vm_area_struct *vma, pmd_t *pmd, unsigned long addr,
 		unsigned long end, pgprot_t newprot, unsigned long cp_flags)
 {
+#ifdef __SAFE_C__
+	pte_t *__single pte;
+	pte_t oldpte;
+	spinlock_t *__single ptl;
+#else
 	pte_t *pte, oldpte;
 	spinlock_t *ptl;
+#endif
 	long pages = 0;
-	bool is_private_single_threaded;
+	bool is_private_single_threaded = false;
 	bool prot_numa = cp_flags & MM_CP_PROT_NUMA;
 	bool uffd_rwp = cp_flags & MM_CP_UFFD_RWP;
 	bool uffd_wp = cp_flags & MM_CP_UFFD_WP;
@@ -357,7 +404,7 @@ static long change_pte_range(struct mmu_gather *tlb,
 		if (pte_present(oldpte)) {
 			const fpb_t flags = FPB_RESPECT_SOFT_DIRTY | FPB_RESPECT_WRITE;
 			int max_nr_ptes = (end - addr) >> PAGE_SHIFT;
-			struct folio *folio = NULL;
+			struct folio *__safec_nullable folio = 0;
 			struct page *page;
 
 			/* Already in the desired state. */
@@ -431,9 +478,19 @@ static long change_pte_range(struct mmu_gather *tlb,
 		} else  {
 			pages += change_softleaf_pte(vma, addr, pte, oldpte, cp_flags);
 		}
+#ifdef __SAFE_C__
+	} while (({ __unsafe { pte = __unsafe_forge_single(pte_t *, (unsigned long)pte + (unsigned long)nr_ptes * sizeof(*pte)); } }),
+		 addr += nr_ptes * PAGE_SIZE, addr != end);
+	lazy_mmu_mode_disable();
+	__unsafe {
+		pte_unmap_unlock(__unsafe_forge_single(pte_t *,
+				 (unsigned long)pte - sizeof(*pte)), ptl);
+	}
+#else
 	} while (pte += nr_ptes, addr += nr_ptes * PAGE_SIZE, addr != end);
 	lazy_mmu_mode_disable();
 	pte_unmap_unlock(pte - 1, ptl);
+#endif
 
 	return pages;
 }
@@ -505,7 +562,7 @@ static inline long change_pmd_range(struct mmu_gather *tlb,
 		struct vm_area_struct *vma, pud_t *pud, unsigned long addr,
 		unsigned long end, pgprot_t newprot, unsigned long cp_flags)
 {
-	pmd_t *pmd;
+	pmd_t *__single pmd;
 	unsigned long next;
 	long pages = 0;
 	unsigned long nr_huge_updates = 0;
@@ -564,7 +621,7 @@ again:
 		pages += ret;
 next:
 		cond_resched();
-	} while (pmd++, addr = next, addr != end);
+	} while (__mp_pt_next(pmd), addr = next, addr != end);
 
 	if (nr_huge_updates)
 		count_vm_numa_events(NUMA_HUGE_PTE_UPDATES, nr_huge_updates);
@@ -576,7 +633,12 @@ static inline long change_pud_range(struct mmu_gather *tlb,
 		unsigned long end, pgprot_t newprot, unsigned long cp_flags)
 {
 	struct mmu_notifier_range range;
+#ifdef __SAFE_C__
+	pud_t *__single pudp;
+	pud_t pud;
+#else
 	pud_t *pudp, pud;
+#endif
 	unsigned long next;
 	long pages = 0, ret;
 
@@ -622,7 +684,7 @@ again:
 
 		pages += change_pmd_range(tlb, vma, pudp, addr, next, newprot,
 					  cp_flags);
-	} while (pudp++, addr = next, addr != end);
+	} while (__mp_pt_next(pudp), addr = next, addr != end);
 
 	if (range.start)
 		mmu_notifier_invalidate_range_end(&range);
@@ -634,7 +696,7 @@ static inline long change_p4d_range(struct mmu_gather *tlb,
 		struct vm_area_struct *vma, pgd_t *pgd, unsigned long addr,
 		unsigned long end, pgprot_t newprot, unsigned long cp_flags)
 {
-	p4d_t *p4d;
+	p4d_t *__single p4d;
 	unsigned long next;
 	long pages = 0, ret;
 
@@ -648,7 +710,7 @@ static inline long change_p4d_range(struct mmu_gather *tlb,
 			continue;
 		pages += change_pud_range(tlb, vma, p4d, addr, next, newprot,
 					  cp_flags);
-	} while (p4d++, addr = next, addr != end);
+	} while (__mp_pt_next(p4d), addr = next, addr != end);
 
 	return pages;
 }
@@ -658,7 +720,7 @@ static long change_protection_range(struct mmu_gather *tlb,
 		unsigned long end, pgprot_t newprot, unsigned long cp_flags)
 {
 	struct mm_struct *mm = vma->vm_mm;
-	pgd_t *pgd;
+	pgd_t *__single pgd;
 	unsigned long next;
 	long pages = 0, ret;
 
@@ -676,7 +738,7 @@ static long change_protection_range(struct mmu_gather *tlb,
 			continue;
 		pages += change_p4d_range(tlb, vma, pgd, addr, next, newprot,
 					  cp_flags);
-	} while (pgd++, addr = next, addr != end);
+	} while (__mp_pt_next(pgd), addr = next, addr != end);
 
 	tlb_end_vma(tlb, vma);
 
@@ -727,11 +789,16 @@ long change_protection(struct mmu_gather *tlb,
 	return pages;
 }
 
+static inline pgprot_t __mp_walk_pgprot(struct mm_walk *walk)
+{
+	__unsafe { return *__unsafe_forge_single(pgprot_t *, walk->private); }
+}
+
 static int prot_none_pte_entry(pte_t *pte, unsigned long addr,
 			       unsigned long next, struct mm_walk *walk)
 {
 	return pfn_modify_allowed(pte_pfn(ptep_get(pte)),
-				  *(pgprot_t *)(walk->private)) ?
+				  __mp_walk_pgprot(walk)) ?
 		0 : -EACCES;
 }
 
@@ -742,7 +809,7 @@ static int prot_none_hugetlb_entry(pte_t *pte, unsigned long hmask,
 {
 	const pte_t entry = huge_ptep_get(walk->mm, addr, pte);
 
-	if (pfn_modify_allowed(pte_pfn(entry), *(pgprot_t *)(walk->private)))
+	if (pfn_modify_allowed(pte_pfn(entry), __mp_walk_pgprot(walk)))
 		return 0;
 	return -EACCES;
 }
@@ -871,13 +938,19 @@ static int do_mprotect_pkey(unsigned long start, size_t len,
 		unsigned long prot, int pkey)
 {
 	unsigned long nstart, end, tmp, reqprot;
+#ifdef __SAFE_C__
+	struct vm_area_struct *vma;
+	struct vm_area_struct *__single prev;
+#else
 	struct vm_area_struct *vma, *prev;
+#endif
 	int error;
 	const int grows = prot & (PROT_GROWSDOWN|PROT_GROWSUP);
 	const bool rier = (current->personality & READ_IMPLIES_EXEC) &&
 				(prot & PROT_READ);
 	struct mmu_gather tlb;
 	struct vma_iterator vmi;
+	struct mm_struct *mm;
 
 	start = untagged_addr(start);
 
@@ -897,8 +970,9 @@ static int do_mprotect_pkey(unsigned long start, size_t len,
 		return -EINVAL;
 
 	reqprot = prot;
+	mm = __safec_current_mm();
 
-	if (mmap_write_lock_killable(current->mm))
+	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 
 	/*
@@ -906,10 +980,10 @@ static int do_mprotect_pkey(unsigned long start, size_t len,
 	 * them use it here.
 	 */
 	error = -EINVAL;
-	if ((pkey != -1) && !mm_pkey_is_allocated(current->mm, pkey))
+	if ((pkey != -1) && !mm_pkey_is_allocated(mm, pkey))
 		goto out;
 
-	vma_iter_init(&vmi, current->mm, start);
+	vma_iter_init(&vmi, mm, start);
 	vma = vma_find(&vmi, end);
 	error = -ENOMEM;
 	if (!vma)
@@ -937,7 +1011,7 @@ static int do_mprotect_pkey(unsigned long start, size_t len,
 	if (start > vma->vm_start)
 		prev = vma;
 
-	tlb_gather_mmu(&tlb, current->mm);
+	tlb_gather_mmu(&tlb, mm);
 	nstart = start;
 	tmp = vma->vm_start;
 	for_each_vma_range(vmi, vma, end) {
@@ -1012,7 +1086,7 @@ static int do_mprotect_pkey(unsigned long start, size_t len,
 		error = -ENOMEM;
 
 out:
-	mmap_write_unlock(current->mm);
+	mmap_write_unlock(mm);
 	return error;
 }
 
@@ -1032,6 +1106,7 @@ SYSCALL_DEFINE4(pkey_mprotect, unsigned long, start, size_t, len,
 
 SYSCALL_DEFINE2(pkey_alloc, unsigned long, flags, unsigned long, init_val)
 {
+	struct mm_struct *mm;
 	int pkey;
 	int ret;
 
@@ -1042,8 +1117,9 @@ SYSCALL_DEFINE2(pkey_alloc, unsigned long, flags, unsigned long, init_val)
 	if (init_val & ~PKEY_ACCESS_MASK)
 		return -EINVAL;
 
-	mmap_write_lock(current->mm);
-	pkey = mm_pkey_alloc(current->mm);
+	mm = __safec_current_mm();
+	mmap_write_lock(mm);
+	pkey = mm_pkey_alloc(mm);
 
 	ret = -ENOSPC;
 	if (pkey == -1)
@@ -1051,22 +1127,23 @@ SYSCALL_DEFINE2(pkey_alloc, unsigned long, flags, unsigned long, init_val)
 
 	ret = arch_set_user_pkey_access(pkey, init_val);
 	if (ret) {
-		mm_pkey_free(current->mm, pkey);
+		mm_pkey_free(mm, pkey);
 		goto out;
 	}
 	ret = pkey;
 out:
-	mmap_write_unlock(current->mm);
+	mmap_write_unlock(mm);
 	return ret;
 }
 
 SYSCALL_DEFINE1(pkey_free, int, pkey)
 {
+	struct mm_struct *mm = __safec_current_mm();
 	int ret;
 
-	mmap_write_lock(current->mm);
-	ret = mm_pkey_free(current->mm, pkey);
-	mmap_write_unlock(current->mm);
+	mmap_write_lock(mm);
+	ret = mm_pkey_free(mm, pkey);
+	mmap_write_unlock(mm);
 
 	/*
 	 * We could provide warnings or errors if any VMA still

@@ -1208,9 +1208,57 @@ void set_cpu_possible(unsigned int cpu, bool possible);
  *
  * This does the conversion, and can be used as a constant initializer.
  */
+#ifdef __SAFE_C__
+#define to_cpumask(bitmap) ({						\
+	__auto_type __safec_bm = (bitmap);				\
+	(void)sizeof(__check_is_bitmap(_Generic(			\
+		(typeof(*(__safec_bm)) *)0,				\
+		const void *: &(const unsigned long){ 0 },		\
+		void *: &(unsigned long){ 0 },				\
+		default: __safec_bm)));					\
+	_Generic((typeof(*(__safec_bm)) *)0,				\
+		const unsigned long *: ({				\
+			const struct cpumask *__safec_cm;		\
+			__unsafe {					\
+				__safec_cm = __unsafe_forge_single(	\
+					const struct cpumask *,		\
+					(unsigned long)__safec_bm);	\
+			}						\
+			__safec_cm;					\
+		}),							\
+		unsigned long *: ({					\
+			struct cpumask *__safec_m;			\
+			__unsafe {					\
+				__safec_m = __unsafe_forge_single(	\
+					struct cpumask *,		\
+					(unsigned long)__safec_bm);	\
+			}						\
+			__safec_m;					\
+		}),							\
+		const void *: ({					\
+			const struct cpumask *__safec_cm;		\
+			__unsafe {					\
+				__safec_cm = __unsafe_forge_single(	\
+					const struct cpumask *,		\
+					(unsigned long)__safec_bm);	\
+			}						\
+			__safec_cm;					\
+		}),							\
+		void *: ({						\
+			struct cpumask *__safec_m;			\
+			__unsafe {					\
+				__safec_m = __unsafe_forge_single(	\
+					struct cpumask *,		\
+					(unsigned long)__safec_bm);	\
+			}						\
+			__safec_m;					\
+		}));							\
+})
+#else
 #define to_cpumask(bitmap)						\
 	((struct cpumask *)(1 ? (bitmap)				\
 			    : (void *)sizeof(__check_is_bitmap(bitmap))))
+#endif
 
 static __always_inline int __check_is_bitmap(const unsigned long *bitmap)
 {

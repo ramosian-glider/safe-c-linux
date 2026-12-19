@@ -35,16 +35,17 @@ static void touchscreen_set_params(struct input_dev *dev,
 				   unsigned long axis,
 				   int min, int max, int fuzz)
 {
+	struct input_absinfo *__safec_counted_by_or_null(ABS_CNT) __safec_nullable dev_absinfo = dev->absinfo;
 	struct input_absinfo *absinfo;
 
-	if (!test_bit(axis, dev->absbit)) {
+	if (!test_bit(axis, dev->absbit) || !dev_absinfo) {
 		dev_warn(&dev->dev,
 			 "Parameters are specified but the axis %lu is not set up\n",
 			 axis);
 		return;
 	}
 
-	absinfo = &dev->absinfo[axis];
+	absinfo = &dev_absinfo[axis];
 	absinfo->minimum = min;
 	absinfo->maximum = max;
 	absinfo->fuzz = fuzz;
@@ -71,6 +72,9 @@ void touchscreen_parse_properties(struct input_dev *input, bool multitouch,
 	unsigned int axis, axis_x, axis_y;
 	unsigned int minimum, maximum, fuzz;
 	bool data_present;
+
+	if (!dev)
+		return;
 
 	input_alloc_absinfo(input);
 	if (!input->absinfo)

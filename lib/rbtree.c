@@ -12,6 +12,27 @@
 #include <linux/rbtree_augmented.h>
 #include <linux/export.h>
 
+#ifdef __SAFE_C__
+#undef rb_parent
+#define rb_parent(r) __rb_parent((r)->__rb_parent_color)
+#define __rb_null __safec_nullable
+
+static inline struct rb_node *__safec_nullable
+rb_unconst(const struct rb_node *__safec_nullable n)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct rb_node *__safec_nullable,
+					     (unsigned long)n);
+	}
+}
+#else
+#define __rb_null
+static inline struct rb_node *rb_unconst(const struct rb_node *n)
+{
+	return (struct rb_node *)n;
+}
+#endif
+
 /*
  * red-black trees properties:  https://en.wikipedia.org/wiki/Rbtree
  *
@@ -61,9 +82,13 @@ static inline void rb_set_black(struct rb_node *rb)
 	rb->__rb_parent_color += RB_BLACK;
 }
 
-static inline struct rb_node *rb_red_parent(struct rb_node *red)
+static inline struct rb_node *__rb_null
+rb_red_parent(struct rb_node *red)
 {
-	return (struct rb_node *)red->__rb_parent_color;
+	__unsafe {
+		return __unsafe_forge_single(struct rb_node *__safec_nullable,
+					     red->__rb_parent_color);
+	}
 }
 
 /*
@@ -75,7 +100,7 @@ static inline void
 __rb_rotate_set_parents(struct rb_node *old, struct rb_node *new,
 			struct rb_root *root, int color)
 {
-	struct rb_node *parent = rb_parent(old);
+	struct rb_node *__rb_null parent = rb_parent(old);
 	new->__rb_parent_color = old->__rb_parent_color;
 	rb_set_parent_color(old, new, color);
 	__rb_change_child(old, new, parent, root);
@@ -85,13 +110,17 @@ static __always_inline void
 __rb_insert(struct rb_node *node, struct rb_root *root,
 	    void (*augment_rotate)(struct rb_node *old, struct rb_node *new))
 {
-	struct rb_node *parent = rb_red_parent(node), *gparent, *tmp;
+	struct rb_node *__rb_null cur_parent = rb_red_parent(node);
+	struct rb_node *__rb_null gparent;
+	struct rb_node *__rb_null tmp;
 
 	while (true) {
+		struct rb_node *parent;
+
 		/*
 		 * Loop invariant: node is red.
 		 */
-		if (unlikely(!parent)) {
+		if (unlikely(!cur_parent)) {
 			/*
 			 * The inserted node is root. Either this is the
 			 * first node, or we recursed at Case 1 below and
@@ -100,6 +129,7 @@ __rb_insert(struct rb_node *node, struct rb_root *root,
 			rb_set_parent_color(node, NULL, RB_BLACK);
 			break;
 		}
+		parent = cur_parent;
 
 		/*
 		 * If there is a black parent, we are done.
@@ -111,6 +141,8 @@ __rb_insert(struct rb_node *node, struct rb_root *root,
 			break;
 
 		gparent = rb_red_parent(parent);
+		if (unlikely(!gparent))
+			break;
 
 		tmp = gparent->rb_right;
 		if (parent != tmp) {	/* parent == gparent->rb_left */
@@ -131,8 +163,8 @@ __rb_insert(struct rb_node *node, struct rb_root *root,
 				rb_set_parent_color(tmp, gparent, RB_BLACK);
 				rb_set_parent_color(parent, gparent, RB_BLACK);
 				node = gparent;
-				parent = rb_parent(node);
-				rb_set_parent_color(node, parent, RB_RED);
+				cur_parent = rb_parent(node);
+				rb_set_parent_color(node, cur_parent, RB_RED);
 				continue;
 			}
 
@@ -187,8 +219,8 @@ __rb_insert(struct rb_node *node, struct rb_root *root,
 				rb_set_parent_color(tmp, gparent, RB_BLACK);
 				rb_set_parent_color(parent, gparent, RB_BLACK);
 				node = gparent;
-				parent = rb_parent(node);
-				rb_set_parent_color(node, parent, RB_RED);
+				cur_parent = rb_parent(node);
+				rb_set_parent_color(node, cur_parent, RB_RED);
 				continue;
 			}
 
@@ -227,7 +259,10 @@ static __always_inline void
 ____rb_erase_color(struct rb_node *parent, struct rb_root *root,
 	void (*augment_rotate)(struct rb_node *old, struct rb_node *new))
 {
-	struct rb_node *node = NULL, *sibling, *tmp1, *tmp2;
+	struct rb_node *__rb_null node = NULL;
+	struct rb_node *__rb_null sibling;
+	struct rb_node *__rb_null tmp1;
+	struct rb_node *__rb_null tmp2;
 
 	while (true) {
 		/*
@@ -239,6 +274,8 @@ ____rb_erase_color(struct rb_node *parent, struct rb_root *root,
 		 */
 		sibling = parent->rb_right;
 		if (node != sibling) {	/* node == parent->rb_left */
+			if (unlikely(!sibling))
+				break;
 			if (rb_is_red(sibling)) {
 				/*
 				 * Case 1 - left rotate at parent
@@ -252,16 +289,21 @@ ____rb_erase_color(struct rb_node *parent, struct rb_root *root,
 				tmp1 = sibling->rb_left;
 				WRITE_ONCE(parent->rb_right, tmp1);
 				WRITE_ONCE(sibling->rb_left, parent);
-				rb_set_parent_color(tmp1, parent, RB_BLACK);
+				if (tmp1)
+					rb_set_parent_color(tmp1, parent, RB_BLACK);
 				__rb_rotate_set_parents(parent, sibling, root,
 							RB_RED);
 				augment_rotate(parent, sibling);
 				sibling = tmp1;
+				if (unlikely(!sibling))
+					break;
 			}
 			tmp1 = sibling->rb_right;
 			if (!tmp1 || rb_is_black(tmp1)) {
 				tmp2 = sibling->rb_left;
 				if (!tmp2 || rb_is_black(tmp2)) {
+					struct rb_node *__rb_null next_parent;
+
 					/*
 					 * Case 2 - sibling color flip
 					 * (p could be either color here)
@@ -282,10 +324,12 @@ ____rb_erase_color(struct rb_node *parent, struct rb_root *root,
 					if (rb_is_red(parent))
 						rb_set_black(parent);
 					else {
+						next_parent = rb_parent(parent);
 						node = parent;
-						parent = rb_parent(node);
-						if (parent)
+						if (next_parent) {
+							parent = next_parent;
 							continue;
+						}
 					}
 					break;
 				}
@@ -342,7 +386,8 @@ ____rb_erase_color(struct rb_node *parent, struct rb_root *root,
 			tmp2 = sibling->rb_left;
 			WRITE_ONCE(parent->rb_right, tmp2);
 			WRITE_ONCE(sibling->rb_left, parent);
-			rb_set_parent_color(tmp1, sibling, RB_BLACK);
+			if (tmp1)
+				rb_set_parent_color(tmp1, sibling, RB_BLACK);
 			if (tmp2)
 				rb_set_parent(tmp2, parent);
 			__rb_rotate_set_parents(parent, sibling, root,
@@ -351,31 +396,40 @@ ____rb_erase_color(struct rb_node *parent, struct rb_root *root,
 			break;
 		} else {
 			sibling = parent->rb_left;
+			if (unlikely(!sibling))
+				break;
 			if (rb_is_red(sibling)) {
 				/* Case 1 - right rotate at parent */
 				tmp1 = sibling->rb_right;
 				WRITE_ONCE(parent->rb_left, tmp1);
 				WRITE_ONCE(sibling->rb_right, parent);
-				rb_set_parent_color(tmp1, parent, RB_BLACK);
+				if (tmp1)
+					rb_set_parent_color(tmp1, parent, RB_BLACK);
 				__rb_rotate_set_parents(parent, sibling, root,
 							RB_RED);
 				augment_rotate(parent, sibling);
 				sibling = tmp1;
+				if (unlikely(!sibling))
+					break;
 			}
 			tmp1 = sibling->rb_left;
 			if (!tmp1 || rb_is_black(tmp1)) {
 				tmp2 = sibling->rb_right;
 				if (!tmp2 || rb_is_black(tmp2)) {
+					struct rb_node *__rb_null next_parent;
+
 					/* Case 2 - sibling color flip */
 					rb_set_parent_color(sibling, parent,
 							    RB_RED);
 					if (rb_is_red(parent))
 						rb_set_black(parent);
 					else {
+						next_parent = rb_parent(parent);
 						node = parent;
-						parent = rb_parent(node);
-						if (parent)
+						if (next_parent) {
+							parent = next_parent;
 							continue;
+						}
 					}
 					break;
 				}
@@ -395,7 +449,8 @@ ____rb_erase_color(struct rb_node *parent, struct rb_root *root,
 			tmp2 = sibling->rb_right;
 			WRITE_ONCE(parent->rb_left, tmp2);
 			WRITE_ONCE(sibling->rb_right, parent);
-			rb_set_parent_color(tmp1, sibling, RB_BLACK);
+			if (tmp1)
+				rb_set_parent_color(tmp1, sibling, RB_BLACK);
 			if (tmp2)
 				rb_set_parent(tmp2, parent);
 			__rb_rotate_set_parents(parent, sibling, root,
@@ -477,9 +532,9 @@ void __rb_insert_augmented(struct rb_node *node, struct rb_root *root,
 }
 EXPORT_SYMBOL(__rb_insert_augmented);
 
-struct rb_node *rb_next(const struct rb_node *node)
+struct rb_node *__rb_null rb_next(const struct rb_node *node)
 {
-	struct rb_node *parent;
+	struct rb_node *__rb_null parent;
 
 	if (RB_EMPTY_NODE(node))
 		return NULL;
@@ -492,7 +547,7 @@ struct rb_node *rb_next(const struct rb_node *node)
 		node = node->rb_right;
 		while (node->rb_left)
 			node = node->rb_left;
-		return (struct rb_node *)node;
+		return rb_unconst(node);
 	}
 
 	/*
@@ -509,9 +564,9 @@ struct rb_node *rb_next(const struct rb_node *node)
 }
 EXPORT_SYMBOL(rb_next);
 
-struct rb_node *rb_prev(const struct rb_node *node)
+struct rb_node *__rb_null rb_prev(const struct rb_node *node)
 {
-	struct rb_node *parent;
+	struct rb_node *__rb_null parent;
 
 	if (RB_EMPTY_NODE(node))
 		return NULL;
@@ -524,7 +579,7 @@ struct rb_node *rb_prev(const struct rb_node *node)
 		node = node->rb_left;
 		while (node->rb_right)
 			node = node->rb_right;
-		return (struct rb_node *)node;
+		return rb_unconst(node);
 	}
 
 	/*
@@ -541,7 +596,7 @@ EXPORT_SYMBOL(rb_prev);
 void rb_replace_node(struct rb_node *victim, struct rb_node *new,
 		     struct rb_root *root)
 {
-	struct rb_node *parent = rb_parent(victim);
+	struct rb_node *__rb_null parent = rb_parent(victim);
 
 	/* Copy the pointers/colour from the victim to the replacement */
 	*new = *victim;
@@ -558,7 +613,7 @@ EXPORT_SYMBOL(rb_replace_node);
 void rb_replace_node_rcu(struct rb_node *victim, struct rb_node *new,
 			 struct rb_root *root)
 {
-	struct rb_node *parent = rb_parent(victim);
+	struct rb_node *__rb_null parent = rb_parent(victim);
 
 	/* Copy the pointers/colour from the victim to the replacement */
 	*new = *victim;
@@ -577,7 +632,8 @@ void rb_replace_node_rcu(struct rb_node *victim, struct rb_node *new,
 }
 EXPORT_SYMBOL(rb_replace_node_rcu);
 
-static struct rb_node *rb_left_deepest_node(const struct rb_node *node)
+static struct rb_node *__rb_null
+rb_left_deepest_node(const struct rb_node *node)
 {
 	for (;;) {
 		if (node->rb_left)
@@ -585,13 +641,14 @@ static struct rb_node *rb_left_deepest_node(const struct rb_node *node)
 		else if (node->rb_right)
 			node = node->rb_right;
 		else
-			return (struct rb_node *)node;
+			return rb_unconst(node);
 	}
 }
 
-struct rb_node *rb_next_postorder(const struct rb_node *node)
+struct rb_node *__rb_null
+rb_next_postorder(const struct rb_node *__rb_null node)
 {
-	const struct rb_node *parent;
+	const struct rb_node *__rb_null parent;
 	if (!node)
 		return NULL;
 	parent = rb_parent(node);
@@ -604,11 +661,12 @@ struct rb_node *rb_next_postorder(const struct rb_node *node)
 	} else
 		/* Otherwise we are the parent's right node, and the parent
 		 * should be next */
-		return (struct rb_node *)parent;
+		return rb_unconst(parent);
 }
 EXPORT_SYMBOL(rb_next_postorder);
 
-struct rb_node *rb_first_postorder(const struct rb_root *root)
+struct rb_node *__rb_null
+rb_first_postorder(const struct rb_root *root)
 {
 	if (!root->rb_node)
 		return NULL;

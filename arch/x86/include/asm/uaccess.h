@@ -32,11 +32,19 @@ extern int __get_user_bad(void);
 
 #define __uaccess_begin() stac()
 #define __uaccess_end()   clac()
+#ifdef __SAFE_C__
+#define __uaccess_begin_nospec()	\
+({					\
+	stac();				\
+	__unsafe { barrier_nospec(); }	\
+})
+#else
 #define __uaccess_begin_nospec()	\
 ({					\
 	stac();				\
 	barrier_nospec();		\
 })
+#endif
 
 /*
  * This is the smallest unsigned integer type that can fit a value
@@ -68,6 +76,25 @@ extern int __get_user_bad(void);
  * Clang/LLVM cares about the size of the register, but still wants
  * the base register for something that ends up being a pair.
  */
+#ifdef __SAFE_C__
+#define do_get_user_call(fn,x,ptr)					\
+({									\
+	int __ret_gu = 0;						\
+	__unsafe {							\
+		__inttype(*(ptr)) __val_gu = 0;				\
+		struct { __typeof__(*(ptr)) v; } __gu_tmp;		\
+		const void __user *__unsafe_indexable __ptr_gu = (ptr);	\
+		__chk_user_ptr(__ptr_gu);				\
+		asm volatile("call __" #fn "_%c[size]"			\
+			     : "=a" (__ret_gu), "=d" (__val_gu)		\
+			     : "0" (__ptr_gu), [size] "i" (sizeof(*(ptr)))); \
+		instrument_get_user(__val_gu);				\
+		__builtin_memcpy(&__gu_tmp, &__val_gu, sizeof(__gu_tmp)); \
+		(x) = __gu_tmp.v;					\
+	}								\
+	__builtin_expect(__ret_gu, 0);					\
+})
+#else
 #define do_get_user_call(fn,x,ptr)					\
 ({									\
 	int __ret_gu;							\
@@ -81,6 +108,7 @@ extern int __get_user_bad(void);
 	(x) = (__force __typeof__(*(ptr))) __val_gu;			\
 	__builtin_expect(__ret_gu, 0);					\
 })
+#endif
 
 /**
  * get_user - Get a simple variable from user space.
@@ -104,6 +132,21 @@ extern int __get_user_bad(void);
 
 
 #ifdef CONFIG_X86_32
+#ifdef __SAFE_C__
+#define __put_user_goto_u64(x, addr, label)			\
+do {								\
+	__unsafe {						\
+		const void __user *__unsafe_indexable __pu_addr = (addr); \
+		asm goto("\n"					\
+			     "1:	movl %%eax,0(%1)\n"	\
+			     "2:	movl %%edx,4(%1)\n"	\
+			     _ASM_EXTABLE_UA(1b, %l2)		\
+			     _ASM_EXTABLE_UA(2b, %l2)		\
+			     : : "A" (x), "r" (__pu_addr)	\
+			     : : label);			\
+	}							\
+} while (0)
+#else
 #define __put_user_goto_u64(x, addr, label)			\
 	asm goto("\n"					\
 		     "1:	movl %%eax,0(%1)\n"		\
@@ -112,6 +155,7 @@ extern int __get_user_bad(void);
 		     _ASM_EXTABLE_UA(2b, %l2)			\
 		     : : "A" (x), "r" (addr)			\
 		     : : label)
+#endif
 
 #else
 #define __put_user_goto_u64(x, ptr, label) \
@@ -135,6 +179,30 @@ extern void __put_user_8(void);
  * involved in the ptr expression (possibly implicitly generated due
  * to KASAN) from clobbering %ax.
  */
+#ifdef __SAFE_C__
+#define do_put_user_call(fn,x,ptr)					\
+({									\
+	int __ret_pu = 0;						\
+	__unsafe {							\
+		void __user *__unsafe_indexable __ptr_pu;		\
+		__inttype(*(ptr)) __val_pu;				\
+		__typeof__(*(ptr)) __x = (x); /* eval x once */		\
+		void __user *__unsafe_indexable __ptr = (ptr); /* eval ptr once */ \
+		__chk_user_ptr(__ptr);					\
+		__ptr_pu = __ptr;					\
+		__val_pu = (__force __inttype(*(ptr)))__x;		\
+		asm volatile("call __" #fn "_%c[size]"			\
+			     : "=c" (__ret_pu)				\
+			     : "0" (__ptr_pu),				\
+			       "a" (__val_pu),				\
+			       [size] "i" (sizeof(*(ptr)))		\
+			     :"ebx");					\
+		instrument_put_user(__x, __unsafe_forge_single(const void __user *, __ptr), \
+				    sizeof(*(ptr)));			\
+	}								\
+	__builtin_expect(__ret_pu, 0);					\
+})
+#else
 #define do_put_user_call(fn,x,ptr)					\
 ({									\
 	int __ret_pu;							\
@@ -155,6 +223,7 @@ extern void __put_user_8(void);
 	instrument_put_user(__x, __ptr, sizeof(*(ptr)));		\
 	__builtin_expect(__ret_pu, 0);					\
 })
+#endif
 
 /**
  * put_user - Write a simple value into user space.
@@ -175,6 +244,34 @@ extern void __put_user_8(void);
  */
 #define put_user(x, ptr) ({ might_fault(); do_put_user_call(put_user,x,ptr); })
 
+#ifdef __SAFE_C__
+#define __put_user_size(x, ptr, size, label)				\
+do {									\
+	__unsafe {							\
+		__typeof__(*(ptr)) __x = (x); /* eval x once */		\
+		void __user *__unsafe_indexable __ptr = (ptr); /* eval ptr once */ \
+		__chk_user_ptr(__ptr);					\
+		switch (size) {						\
+		case 1:							\
+			__put_user_goto(__x, __ptr, "b", "iq", label);	\
+			break;						\
+		case 2:							\
+			__put_user_goto(__x, __ptr, "w", "ir", label);	\
+			break;						\
+		case 4:							\
+			__put_user_goto(__x, __ptr, "l", "ir", label);	\
+			break;						\
+		case 8:							\
+			__put_user_goto_u64(__x, __ptr, label);		\
+			break;						\
+		default:						\
+			__put_user_bad();				\
+		}							\
+		instrument_put_user(__x, __unsafe_forge_single(const void __user *, __ptr), \
+				    size);				\
+	}								\
+} while (0)
+#else
 #define __put_user_size(x, ptr, size, label)				\
 do {									\
 	__typeof__(*(ptr)) __x = (x); /* eval x once */			\
@@ -198,6 +295,7 @@ do {									\
 	}								\
 	instrument_put_user(__x, __ptr, size);				\
 } while (0)
+#endif
 
 #ifdef CONFIG_CC_HAS_ASM_GOTO_OUTPUT
 
@@ -215,6 +313,35 @@ do {									\
 	__get_user_asm(x, ptr, "q", "=r", label)
 #endif
 
+#ifdef __SAFE_C__
+#define __get_user_size(x, ptr, size, label)				\
+do {									\
+	__unsafe {							\
+		const void __user *__unsafe_indexable __ptr = (ptr);	\
+		__chk_user_ptr(__ptr);					\
+		switch (size) {						\
+		case 1:	{						\
+			unsigned char x_u8__;				\
+			__get_user_asm(x_u8__, __ptr, "b", "=q", label); \
+			(x) = x_u8__;					\
+			break;						\
+		}							\
+		case 2:							\
+			__get_user_asm(x, __ptr, "w", "=r", label);	\
+			break;						\
+		case 4:							\
+			__get_user_asm(x, __ptr, "l", "=r", label);	\
+			break;						\
+		case 8:							\
+			__get_user_asm_u64(x, __ptr, label);		\
+			break;						\
+		default:						\
+			(x) = __get_user_bad();				\
+		}							\
+		instrument_get_user(x);					\
+	}								\
+} while (0)
+#else
 #define __get_user_size(x, ptr, size, label)				\
 do {									\
 	__chk_user_ptr(ptr);						\
@@ -239,7 +366,21 @@ do {									\
 	}								\
 	instrument_get_user(x);						\
 } while (0)
+#endif
 
+#ifdef __SAFE_C__
+#define __get_user_asm(x, addr, itype, ltype, label)			\
+do {									\
+	__unsafe {							\
+		asm_goto_output("\n"					\
+			     "1:	mov"itype" %[umem],%[output]\n"	\
+			     _ASM_EXTABLE_UA(1b, %l2)			\
+			     : [output] ltype(x)			\
+			     : [umem] "m" (__m(addr))			\
+			     : : label);				\
+	}								\
+} while (0)
+#else
 #define __get_user_asm(x, addr, itype, ltype, label)			\
 	asm_goto_output("\n"						\
 		     "1:	mov"itype" %[umem],%[output]\n"		\
@@ -247,6 +388,7 @@ do {									\
 		     : [output] ltype(x)				\
 		     : [umem] "m" (__m(addr))				\
 		     : : label)
+#endif
 
 #else // !CONFIG_CC_HAS_ASM_GOTO_OUTPUT
 
@@ -276,6 +418,35 @@ do {									\
 	 __get_user_asm(x, ptr, retval, "q")
 #endif
 
+#ifdef __SAFE_C__
+#define __get_user_size(x, ptr, size, retval)				\
+do {									\
+	__unsafe {							\
+		unsigned char x_u8__;					\
+		const void __user *__unsafe_indexable __ptr = (ptr);	\
+									\
+		retval = 0;						\
+		__chk_user_ptr(__ptr);					\
+		switch (size) {						\
+		case 1:							\
+			__get_user_asm(x_u8__, __ptr, retval, "b");	\
+			(x) = x_u8__;					\
+			break;						\
+		case 2:							\
+			__get_user_asm(x, __ptr, retval, "w");		\
+			break;						\
+		case 4:							\
+			__get_user_asm(x, __ptr, retval, "l");		\
+			break;						\
+		case 8:							\
+			__get_user_asm_u64(x, __ptr, retval);		\
+			break;						\
+		default:						\
+			(x) = __get_user_bad();				\
+		}							\
+	}								\
+} while (0)
+#else
 #define __get_user_size(x, ptr, size, retval)				\
 do {									\
 	unsigned char x_u8__;						\
@@ -300,7 +471,25 @@ do {									\
 		(x) = __get_user_bad();					\
 	}								\
 } while (0)
+#endif
 
+#ifdef __SAFE_C__
+#define __get_user_asm(x, addr, err, itype)				\
+do {									\
+	__unsafe {							\
+		asm volatile("\n"					\
+			     "1:	mov"itype" %[umem],%[output]\n"	\
+			     "2:\n"					\
+			     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_EFAULT_REG | \
+						   EX_FLAG_CLEAR_AX,	\
+						   %[errout])		\
+			     : [errout] "=r" (err),			\
+			       [output] "=a" (x)			\
+			     : [umem] "m" (__m(addr)),			\
+			       "0" (err));				\
+	}								\
+} while (0)
+#else
 #define __get_user_asm(x, addr, err, itype)				\
 	asm volatile("\n"						\
 		     "1:	mov"itype" %[umem],%[output]\n"		\
@@ -312,10 +501,32 @@ do {									\
 		       [output] "=a" (x)				\
 		     : [umem] "m" (__m(addr)),				\
 		       "0" (err))
+#endif
 
 #endif // CONFIG_CC_HAS_ASM_GOTO_OUTPUT
 
 #ifdef CONFIG_CC_HAS_ASM_GOTO_TIED_OUTPUT
+#ifdef __SAFE_C__
+#define __try_cmpxchg_user_asm(itype, ltype, _ptr, _pold, _new, label)	({ \
+	bool success = false;						\
+	__typeof__(_ptr) _old = (__typeof__(_ptr))(_pold);		\
+	__typeof__(*(_ptr)) __old = *_old;				\
+	__typeof__(*(_ptr)) __new = (_new);				\
+	__unsafe {							\
+		asm_goto_output("\n"					\
+			     "1: " LOCK_PREFIX "cmpxchg"itype" %[new], %[ptr]\n"\
+			     _ASM_EXTABLE_UA(1b, %l[label])		\
+			     : "=@ccz" (success),			\
+			       [ptr] "+m" (*(_ptr)),			\
+			       [old] "+a" (__old)			\
+			     : [new] ltype (__new)			\
+			     : "memory"					\
+			     : label);					\
+	}								\
+	if (unlikely(!success))						\
+		*_old = __old;						\
+	likely(success);					})
+#else
 #define __try_cmpxchg_user_asm(itype, ltype, _ptr, _pold, _new, label)	({ \
 	bool success;							\
 	__typeof__(_ptr) _old = (__typeof__(_ptr))(_pold);		\
@@ -333,6 +544,7 @@ do {									\
 	if (unlikely(!success))						\
 		*_old = __old;						\
 	likely(success);					})
+#endif
 
 #ifdef CONFIG_X86_32
 #define __try_cmpxchg64_user_asm(_ptr, _pold, _new, label)	({	\
@@ -355,6 +567,32 @@ do {									\
 	likely(success);					})
 #endif // CONFIG_X86_32
 #else  // !CONFIG_CC_HAS_ASM_GOTO_TIED_OUTPUT
+#ifdef __SAFE_C__
+#define __try_cmpxchg_user_asm(itype, ltype, _ptr, _pold, _new, label)	({ \
+	int __err = 0;							\
+	bool success = false;						\
+	__typeof__(_ptr) _old = (__typeof__(_ptr))(_pold);		\
+	__typeof__(*(_ptr)) __old = *_old;				\
+	__typeof__(*(_ptr)) __new = (_new);				\
+	__unsafe {							\
+		asm volatile("\n"					\
+			     "1: " LOCK_PREFIX "cmpxchg"itype" %[new], %[ptr]\n"\
+			     "2:\n"					\
+			     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_EFAULT_REG, \
+						   %[errout])		\
+			     : "=@ccz" (success),			\
+			       [errout] "+r" (__err),			\
+			       [ptr] "+m" (*(_ptr)),			\
+			       [old] "+a" (__old)			\
+			     : [new] ltype (__new)			\
+			     : "memory");				\
+	}								\
+	if (unlikely(__err))						\
+		goto label;						\
+	if (unlikely(!success))						\
+		*_old = __old;						\
+	likely(success);					})
+#else
 #define __try_cmpxchg_user_asm(itype, ltype, _ptr, _pold, _new, label)	({ \
 	int __err = 0;							\
 	bool success;							\
@@ -377,6 +615,7 @@ do {									\
 	if (unlikely(!success))						\
 		*_old = __old;						\
 	likely(success);					})
+#endif
 
 #ifdef CONFIG_X86_32
 /*
@@ -414,19 +653,36 @@ do {									\
 
 /* FIXME: this hack is definitely wrong -AK */
 struct __large_struct { unsigned long buf[100]; };
+#ifdef __SAFE_C__
+#define __m(x) (*__unsafe_forge_single(struct __large_struct __user *, (x)))
+#else
 #define __m(x) (*(struct __large_struct __user *)(x))
+#endif
 
 /*
  * Tell gcc we read from memory instead of writing: this is because
  * we do not write to any memory gcc knows about, so there are no
  * aliasing issues.
  */
+#ifdef __SAFE_C__
+#define __put_user_goto(x, addr, itype, ltype, label)			\
+do {									\
+	__unsafe {							\
+		asm goto("\n"						\
+			"1:	mov"itype" %0,%1\n"			\
+			_ASM_EXTABLE_UA(1b, %l2)			\
+			: : ltype(x), "m" (__m(addr))			\
+			: : label);					\
+	}								\
+} while (0)
+#else
 #define __put_user_goto(x, addr, itype, ltype, label)			\
 	asm goto("\n"							\
 		"1:	mov"itype" %0,%1\n"				\
 		_ASM_EXTABLE_UA(1b, %l2)				\
 		: : ltype(x), "m" (__m(addr))				\
 		: : label)
+#endif
 
 extern unsigned long
 copy_from_user_nmi(void *to, const void __user *from, unsigned long n);
@@ -478,13 +734,40 @@ static __must_check __always_inline bool user_access_begin(const void __user *pt
 	__put_user_size((__typeof__(*(ptr)))(x), (ptr), sizeof(*(ptr)), label)
 
 #ifdef CONFIG_CC_HAS_ASM_GOTO_OUTPUT
+#ifdef __SAFE_C__
+#define arch_unsafe_get_user(x, ptr, err_label)					\
+do {										\
+	__inttype(*(ptr)) __gu_val = 0;						\
+	struct { __typeof__(*(ptr)) v; } __gu_tmp;				\
+	__get_user_size(__gu_val, (ptr), sizeof(*(ptr)), err_label);		\
+	__unsafe {								\
+		__builtin_memcpy(&__gu_tmp, &__gu_val, sizeof(__gu_tmp));	\
+	}									\
+	(x) = __gu_tmp.v;							\
+} while (0)
+#else
 #define arch_unsafe_get_user(x, ptr, err_label)					\
 do {										\
 	__inttype(*(ptr)) __gu_val;						\
 	__get_user_size(__gu_val, (ptr), sizeof(*(ptr)), err_label);		\
 	(x) = (__force __typeof__(*(ptr)))__gu_val;				\
 } while (0)
+#endif
 #else // !CONFIG_CC_HAS_ASM_GOTO_OUTPUT
+#ifdef __SAFE_C__
+#define arch_unsafe_get_user(x, ptr, err_label)					\
+do {										\
+	int __gu_err = 0;							\
+	__inttype(*(ptr)) __gu_val = 0;						\
+	struct { __typeof__(*(ptr)) v; } __gu_tmp;				\
+	__get_user_size(__gu_val, (ptr), sizeof(*(ptr)), __gu_err);		\
+	__unsafe {								\
+		__builtin_memcpy(&__gu_tmp, &__gu_val, sizeof(__gu_tmp));	\
+	}									\
+	(x) = __gu_tmp.v;							\
+	if (unlikely(__gu_err)) goto err_label;					\
+} while (0)
+#else
 #define arch_unsafe_get_user(x, ptr, err_label)					\
 do {										\
 	int __gu_err;								\
@@ -493,6 +776,7 @@ do {										\
 	(x) = (__force __typeof__(*(ptr)))__gu_val;				\
 	if (unlikely(__gu_err)) goto err_label;					\
 } while (0)
+#endif
 #endif // CONFIG_CC_HAS_ASM_GOTO_OUTPUT
 
 extern void __try_cmpxchg_user_wrong_size(void);
@@ -544,6 +828,36 @@ _label:									\
  * We want the unsafe accessors to always be inlined and use
  * the error labels - thus the macro games.
  */
+#ifdef __SAFE_C__
+#define unsafe_copy_loop(dst, src, len, type, label)				\
+	while (len >= sizeof(type)) {						\
+		type __val;							\
+		__unsafe {							\
+			__val = *(const type *)(src);				\
+		}								\
+		unsafe_put_user(__val, (type __user *)(dst), label);		\
+		dst += sizeof(type);						\
+		src += sizeof(type);						\
+		len -= sizeof(type);						\
+	}
+
+#define unsafe_copy_to_user(_dst,_src,_len,label)			\
+do {									\
+	size_t __ucu_len = (_len);					\
+	char __user *__bidi_indexable __ucu_dst;			\
+	const char *__bidi_indexable __ucu_src;				\
+	__unsafe {							\
+		__ucu_dst = __unsafe_forge_bidi_indexable(char __user *, \
+							  (_dst), __ucu_len); \
+		__ucu_src = __unsafe_forge_bidi_indexable(const char *,	\
+							  (_src), __ucu_len); \
+	}								\
+	unsafe_copy_loop(__ucu_dst, __ucu_src, __ucu_len, u64, label);	\
+	unsafe_copy_loop(__ucu_dst, __ucu_src, __ucu_len, u32, label);	\
+	unsafe_copy_loop(__ucu_dst, __ucu_src, __ucu_len, u16, label);	\
+	unsafe_copy_loop(__ucu_dst, __ucu_src, __ucu_len, u8, label);	\
+} while (0)
+#else
 #define unsafe_copy_loop(dst, src, len, type, label)				\
 	while (len >= sizeof(type)) {						\
 		unsafe_put_user(*(type *)(src),(type __user *)(dst),label);	\
@@ -562,6 +876,7 @@ do {									\
 	unsafe_copy_loop(__ucu_dst, __ucu_src, __ucu_len, u16, label);	\
 	unsafe_copy_loop(__ucu_dst, __ucu_src, __ucu_len, u8, label);	\
 } while (0)
+#endif
 
 #ifdef CONFIG_CC_HAS_ASM_GOTO_OUTPUT
 #define arch_get_kernel_nofault(dst, src, type, err_label)		\

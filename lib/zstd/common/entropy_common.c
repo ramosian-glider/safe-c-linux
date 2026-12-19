@@ -43,6 +43,131 @@ FORCE_INLINE_TEMPLATE
 size_t FSE_readNCount_body(short* normalizedCounter, unsigned* maxSVPtr, unsigned* tableLogPtr,
                            const void* headerBuffer, size_t hbSize)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+        const BYTE* __unsafe_indexable const istart = (const BYTE* __unsafe_indexable)headerBuffer;
+        const BYTE* __unsafe_indexable const iend = istart + hbSize;
+        const BYTE* __unsafe_indexable ip = istart;
+        short* __unsafe_indexable const nc = (short* __unsafe_indexable)normalizedCounter;
+        int nbBits;
+        int remaining;
+        int threshold;
+        U32 bitStream;
+        int bitCount;
+        unsigned charnum = 0;
+        unsigned const maxSV1 = *maxSVPtr + 1;
+        int previous0 = 0;
+
+        if (hbSize < 8) {
+            char buffer[8] = {0};
+            ZSTD_memcpy(buffer, __unsafe_forge_bidi_indexable(const void*, headerBuffer, hbSize), hbSize);
+            {   size_t const countSize = FSE_readNCount(normalizedCounter, maxSVPtr, tableLogPtr,
+                                                        buffer, sizeof(buffer));
+                if (FSE_isError(countSize)) return countSize;
+                if (countSize > hbSize) return ERROR(corruption_detected);
+                return countSize;
+        }   }
+        assert(hbSize >= 8);
+
+        ZSTD_memset(__unsafe_forge_bidi_indexable(void*, normalizedCounter,
+                                                  (*maxSVPtr + 1) * sizeof(normalizedCounter[0])),
+                    0, (*maxSVPtr + 1) * sizeof(normalizedCounter[0]));
+        bitStream = MEM_readLE32(__unsafe_forge_single(const void*, ip));
+        nbBits = (bitStream & 0xF) + FSE_MIN_TABLELOG;
+        if (nbBits > FSE_TABLELOG_ABSOLUTE_MAX) return ERROR(tableLog_tooLarge);
+        bitStream >>= 4;
+        bitCount = 4;
+        *tableLogPtr = nbBits;
+        remaining = (1 << nbBits) + 1;
+        threshold = 1 << nbBits;
+        nbBits++;
+
+        for (;;) {
+            if (previous0) {
+                int repeats = ZSTD_countTrailingZeros32(~bitStream | 0x80000000) >> 1;
+                while (repeats >= 12) {
+                    charnum += 3 * 12;
+                    if (LIKELY(ip <= iend - 7)) {
+                        ip += 3;
+                    } else {
+                        bitCount -= (int)(8 * (iend - 7 - ip));
+                        bitCount &= 31;
+                        ip = iend - 4;
+                    }
+                    bitStream = MEM_readLE32(__unsafe_forge_single(const void*, ip)) >> bitCount;
+                    repeats = ZSTD_countTrailingZeros32(~bitStream | 0x80000000) >> 1;
+                }
+                charnum += 3 * repeats;
+                bitStream >>= 2 * repeats;
+                bitCount += 2 * repeats;
+
+                assert((bitStream & 3) < 3);
+                charnum += bitStream & 3;
+                bitCount += 2;
+
+                if (charnum >= maxSV1) break;
+
+                if (LIKELY(ip <= iend - 7) || (ip + (bitCount >> 3) <= iend - 4)) {
+                    assert((bitCount >> 3) <= 3);
+                    ip += bitCount >> 3;
+                    bitCount &= 7;
+                } else {
+                    bitCount -= (int)(8 * (iend - 4 - ip));
+                    bitCount &= 31;
+                    ip = iend - 4;
+                }
+                bitStream = MEM_readLE32(__unsafe_forge_single(const void*, ip)) >> bitCount;
+            }
+            {
+                int const max = (2 * threshold - 1) - remaining;
+                int count;
+
+                if ((bitStream & (threshold - 1)) < (U32)max) {
+                    count = bitStream & (threshold - 1);
+                    bitCount += nbBits - 1;
+                } else {
+                    count = bitStream & (2 * threshold - 1);
+                    if (count >= threshold) count -= max;
+                    bitCount += nbBits;
+                }
+
+                count--;
+                if (count >= 0) {
+                    remaining -= count;
+                } else {
+                    assert(count == -1);
+                    remaining += count;
+                }
+                nc[charnum++] = (short)count;
+                previous0 = !count;
+
+                assert(threshold > 1);
+                if (remaining < threshold) {
+                    if (remaining <= 1) break;
+                    nbBits = ZSTD_highbit32(remaining) + 1;
+                    threshold = 1 << (nbBits - 1);
+                }
+                if (charnum >= maxSV1) break;
+
+                if (LIKELY(ip <= iend - 7) || (ip + (bitCount >> 3) <= iend - 4)) {
+                    ip += bitCount >> 3;
+                    bitCount &= 7;
+                } else {
+                    bitCount -= (int)(8 * (iend - 4 - ip));
+                    bitCount &= 31;
+                    ip = iend - 4;
+                }
+                bitStream = MEM_readLE32(__unsafe_forge_single(const void*, ip)) >> bitCount;
+        }   }
+        if (remaining != 1) return ERROR(corruption_detected);
+        if (charnum > maxSV1) return ERROR(maxSymbolValue_tooSmall);
+        if (bitCount > 32) return ERROR(corruption_detected);
+        *maxSVPtr = charnum - 1;
+
+        ip += (bitCount + 7) >> 3;
+        return ip - istart;
+    }
+#else
     const BYTE* const istart = (const BYTE*) headerBuffer;
     const BYTE* const iend = istart + hbSize;
     const BYTE* ip = istart;
@@ -185,6 +310,7 @@ size_t FSE_readNCount_body(short* normalizedCounter, unsigned* maxSVPtr, unsigne
 
     ip += (bitCount+7)>>3;
     return ip-istart;
+#endif
 }
 
 /* Avoids the FORCE_INLINE of the _body() function. */
@@ -247,6 +373,65 @@ HUF_readStats_body(BYTE* huffWeight, size_t hwSize, U32* rankStats,
                    void* workSpace, size_t wkspSize,
                    int bmi2)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+        U32 weightTotal;
+        const BYTE* __unsafe_indexable ip = (const BYTE* __unsafe_indexable)src;
+        BYTE* __unsafe_indexable const hw = (BYTE* __unsafe_indexable)huffWeight;
+        U32* __unsafe_indexable const rs = (U32* __unsafe_indexable)rankStats;
+        size_t iSize;
+        size_t oSize;
+
+        if (!srcSize) return ERROR(srcSize_wrong);
+        iSize = ip[0];
+
+        if (iSize >= 128) {
+            oSize = iSize - 127;
+            iSize = ((oSize + 1) / 2);
+            if (iSize + 1 > srcSize) return ERROR(srcSize_wrong);
+            if (oSize >= hwSize) return ERROR(corruption_detected);
+            ip += 1;
+            {   U32 n;
+                for (n = 0; n < oSize; n += 2) {
+                    hw[n]     = ip[n / 2] >> 4;
+                    hw[n + 1] = ip[n / 2] & 15;
+            }   }
+        } else {
+            if (iSize + 1 > srcSize) return ERROR(srcSize_wrong);
+            oSize = FSE_decompress_wksp_bmi2(huffWeight, hwSize - 1,
+                                             __unsafe_forge_single(const void*, ip + 1),
+                                             iSize, 6, workSpace, wkspSize, bmi2);
+            if (FSE_isError(oSize)) return oSize;
+        }
+
+        ZSTD_memset(__unsafe_forge_bidi_indexable(void*, rankStats, (HUF_TABLELOG_MAX + 1) * sizeof(U32)),
+                    0, (HUF_TABLELOG_MAX + 1) * sizeof(U32));
+        weightTotal = 0;
+        {   U32 n; for (n = 0; n < oSize; n++) {
+                if (hw[n] > HUF_TABLELOG_MAX) return ERROR(corruption_detected);
+                rs[hw[n]]++;
+                weightTotal += (1 << hw[n]) >> 1;
+        }   }
+        if (weightTotal == 0) return ERROR(corruption_detected);
+
+        {   U32 const tableLog = ZSTD_highbit32(weightTotal) + 1;
+            if (tableLog > HUF_TABLELOG_MAX) return ERROR(corruption_detected);
+            *tableLogPtr = tableLog;
+            {   U32 const total = 1 << tableLog;
+                U32 const rest = total - weightTotal;
+                U32 const verif = 1 << ZSTD_highbit32(rest);
+                U32 const lastWeight = ZSTD_highbit32(rest) + 1;
+                if (verif != rest) return ERROR(corruption_detected);
+                hw[oSize] = (BYTE)lastWeight;
+                rs[lastWeight]++;
+        }   }
+
+        if ((rs[1] < 2) || (rs[1] & 1)) return ERROR(corruption_detected);
+
+        *nbSymbolsPtr = (U32)(oSize + 1);
+        return iSize + 1;
+    }
+#else
     U32 weightTotal;
     const BYTE* ip = (const BYTE*) src;
     size_t iSize;
@@ -304,6 +489,7 @@ HUF_readStats_body(BYTE* huffWeight, size_t hwSize, U32* rankStats,
     /* results */
     *nbSymbolsPtr = (U32)(oSize+1);
     return iSize+1;
+#endif
 }
 
 /* Avoids the FORCE_INLINE of the _body() function. */

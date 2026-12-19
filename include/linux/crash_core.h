@@ -73,8 +73,8 @@ struct kexec_segment;
 #define KEXEC_CRASH_HP_REMOVE_MEMORY		4
 #define KEXEC_CRASH_HP_INVALID_CPU		-1U
 
-extern void __crash_kexec(struct pt_regs *regs);
-extern void crash_kexec(struct pt_regs *regs);
+extern void __crash_kexec(struct pt_regs *__safec_nullable regs);
+extern void crash_kexec(struct pt_regs *__safec_nullable regs);
 int kexec_should_crash(struct task_struct *p);
 int kexec_crash_loaded(void);
 void crash_save_cpu(struct pt_regs *regs, int cpu);
@@ -90,8 +90,8 @@ extern int arch_crash_exclude_mem_range(struct crash_mem **mem,
 struct pt_regs;
 struct task_struct;
 struct kimage;
-static inline void __crash_kexec(struct pt_regs *regs) { }
-static inline void crash_kexec(struct pt_regs *regs) { }
+static inline void __crash_kexec(struct pt_regs *__safec_nullable regs) { }
+static inline void crash_kexec(struct pt_regs *__safec_nullable regs) { }
 static inline int kexec_should_crash(struct task_struct *p) { return 0; }
 static inline int kexec_crash_loaded(void) { return 0; }
 static inline void crash_save_cpu(struct pt_regs *regs, int cpu) {};

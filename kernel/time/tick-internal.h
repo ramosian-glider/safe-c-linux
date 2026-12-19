@@ -30,7 +30,7 @@ extern void tick_offline_cpu(unsigned int cpu);
 extern void tick_shutdown(void);
 extern void tick_suspend(void);
 extern void tick_resume(void);
-extern bool tick_check_replacement(struct clock_event_device *curdev,
+extern bool tick_check_replacement(struct clock_event_device *__safec_nullable curdev,
 				   struct clock_event_device *newdev);
 extern void tick_install_replacement(struct clock_event_device *dev);
 extern int tick_is_oneshot_available(void);
@@ -55,10 +55,10 @@ static inline void clockevent_set_state(struct clock_event_device *dev,
 }
 
 extern void clockevents_shutdown(struct clock_event_device *dev);
-extern void __clockevents_exchange_device(struct clock_event_device *old,
-					  struct clock_event_device *new);
-extern void clockevents_exchange_device(struct clock_event_device *old,
-					struct clock_event_device *new);
+extern void __clockevents_exchange_device(struct clock_event_device *__safec_nullable old,
+					  struct clock_event_device *__safec_nullable new);
+extern void clockevents_exchange_device(struct clock_event_device *__safec_nullable old,
+					struct clock_event_device *__safec_nullable new);
 extern void clockevents_switch_state(struct clock_event_device *dev,
 				     enum clock_event_state state);
 extern int clockevents_program_event(struct clock_event_device *dev,
@@ -79,7 +79,7 @@ extern void tick_set_periodic_handler(struct clock_event_device *dev, int broadc
 extern int tick_broadcast_update_freq(struct clock_event_device *dev, u32 freq);
 extern struct tick_device *tick_get_broadcast_device(void);
 extern struct cpumask *tick_get_broadcast_mask(void);
-extern const struct clock_event_device *tick_get_wakeup_device(int cpu);
+extern const struct clock_event_device *__safec_nullable tick_get_wakeup_device(int cpu);
 # else /* !CONFIG_GENERIC_CLOCKEVENTS_BROADCAST: */
 static inline void tick_install_broadcast_device(struct clock_event_device *dev, int cpu) { }
 static inline int tick_is_broadcast_device(struct clock_event_device *dev) { return 0; }
@@ -213,4 +213,6 @@ void hrtimers_resume_local(void);
 #define JIFFIES_SHIFT	8
 #endif
 
-extern ssize_t sysfs_get_uname(const char *buf, char *dst, size_t cnt);
+extern ssize_t sysfs_get_uname(const char *buf,
+			       char *__safec_counted_by(CS_NAME_LEN) dst,
+			       size_t cnt);

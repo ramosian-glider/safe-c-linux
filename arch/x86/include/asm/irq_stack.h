@@ -78,6 +78,27 @@
  *     Function calls can clobber anything except the callee-saved
  *     registers. Tell the compiler.
  */
+#ifdef __SAFE_C__
+#define call_on_stack(stack, func, asm_call, argconstr...)		\
+__unsafe {								\
+	unsigned long __tos = (unsigned long)(stack);			\
+									\
+	asm_inline volatile(						\
+	"movq	%[tos], %%r11				\n"		\
+	"movq	%%rsp, (%%r11)				\n"		\
+	"movq	%%r11, %%rsp				\n"		\
+									\
+	asm_call							\
+									\
+	"popq	%%rsp					\n"		\
+									\
+	: [tos] "+r" (__tos)						\
+	: [__func] "i" (func) argconstr					\
+	: "cc", "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10",	\
+	  "r11", "memory"						\
+	);								\
+}
+#else
 #define call_on_stack(stack, func, asm_call, argconstr...)		\
 {									\
 	register void *tos asm("r11");					\
@@ -98,6 +119,7 @@
 	  "memory"							\
 	);								\
 }
+#endif
 
 #define ASM_CALL_ARG0							\
 	"1: call %c[__func]				\n"		\

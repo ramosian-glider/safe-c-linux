@@ -37,7 +37,7 @@ static int bad_inode_create(const struct mnt_idmap *idmap,
 static struct dentry *bad_inode_lookup(struct inode *dir,
 			struct dentry *dentry, unsigned int flags)
 {
-	return ERR_PTR(-EIO);
+	__unsafe { return ERR_PTR(-EIO); }
 }
 
 static int bad_inode_link (struct dentry *old_dentry, struct inode *dir,
@@ -61,7 +61,7 @@ static int bad_inode_symlink(const struct mnt_idmap *idmap,
 static struct dentry *bad_inode_mkdir(const struct mnt_idmap *idmap, struct inode *dir,
 				      struct dentry *dentry, umode_t mode)
 {
-	return ERR_PTR(-EIO);
+	__unsafe { return ERR_PTR(-EIO); }
 }
 
 static int bad_inode_rmdir (struct inode *dir, struct dentry *dentry)
@@ -118,12 +118,14 @@ static const char *bad_inode_get_link(struct dentry *dentry,
 				      struct inode *inode,
 				      struct delayed_call *done)
 {
-	return ERR_PTR(-EIO);
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, ERR_PTR(-EIO));
+	}
 }
 
 static struct posix_acl *bad_inode_get_acl(struct inode *inode, int type, bool rcu)
 {
-	return ERR_PTR(-EIO);
+	__unsafe { return ERR_PTR(-EIO); }
 }
 
 static int bad_inode_fiemap(struct inode *inode,
@@ -212,7 +214,7 @@ void make_bad_inode(struct inode *inode)
 	simple_inode_init_ts(inode);
 	inode->i_op = &bad_inode_ops;	
 	inode->i_opflags &= ~IOP_XATTR;
-	inode->i_fop = &bad_file_ops;	
+	__unsafe { inode->i_fop = &bad_file_ops; }
 }
 EXPORT_SYMBOL(make_bad_inode);
 

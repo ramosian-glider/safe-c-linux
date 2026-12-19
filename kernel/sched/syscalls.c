@@ -621,15 +621,15 @@ change:
 #endif /* CONFIG_RT_GROUP_SCHED */
 		if (dl_bandwidth_enabled() && dl_policy(policy) &&
 				!(attr->sched_flags & SCHED_FLAG_SUGOV)) {
-			cpumask_t *span = rq->rd->span;
+			struct root_domain *rd = rq->rd;
 
 			/*
 			 * Don't allow tasks with an affinity mask smaller than
 			 * the entire root_domain to become SCHED_DEADLINE. We
 			 * will also fail if there's no bandwidth available.
 			 */
-			if (!cpumask_subset(span, &p->cpus_mask) ||
-			    rq->rd->dl_bw.bw == 0) {
+			if (!rd || !cpumask_subset(rd->span, &p->cpus_mask) ||
+			    rd->dl_bw.bw == 0) {
 				retval = -EPERM;
 				goto unlock;
 			}
@@ -1153,7 +1153,9 @@ int __sched_setaffinity(struct task_struct *p, struct affinity_context *ctx)
 	cpuset_cpus_allowed(p, cpus_allowed);
 	cpumask_and(new_mask, ctx->new_mask, cpus_allowed);
 
-	ctx->new_mask = new_mask;
+	__unsafe {
+		ctx->new_mask = new_mask;
+	}
 	ctx->flags |= SCA_CHECK;
 
 	retval = dl_task_check_affinity(p, new_mask);
@@ -1181,8 +1183,8 @@ int __sched_setaffinity(struct task_struct *p, struct affinity_context *ctx)
 		 * by that old user_cpus_ptr.
 		 */
 		if (unlikely((ctx->flags & SCA_USER) && ctx->user_mask)) {
-			bool empty = !cpumask_and(new_mask, new_mask,
-						  ctx->user_mask);
+			struct cpumask *um = ctx->user_mask;
+			bool empty = !um || !cpumask_and(new_mask, new_mask, um);
 
 			if (empty)
 				cpumask_copy(new_mask, cpus_allowed);
@@ -1434,7 +1436,10 @@ again:
 		if (task_rq(p) != p_rq)
 			goto again;
 
-		if (!curr->sched_class->yield_to_task)
+		bool (*__safec_nullable yield_to_fn)(struct rq *, struct task_struct *) =
+			curr->sched_class->yield_to_task;
+
+		if (!yield_to_fn)
 			return 0;
 
 		if (curr->sched_class != p->sched_class)
@@ -1443,7 +1448,7 @@ again:
 		if (task_on_cpu(p_rq, p) || !task_is_running(p))
 			return 0;
 
-		yielded = curr->sched_class->yield_to_task(rq, p);
+		yielded = yield_to_fn(rq, p);
 		if (yielded) {
 			schedstat_inc(rq->yld_count);
 			/*

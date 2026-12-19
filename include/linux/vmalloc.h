@@ -85,7 +85,7 @@ struct vmap_area {
 	 */
 	union {
 		unsigned long subtree_max_size; /* in "free" tree */
-		struct vm_struct *vm;           /* in "busy" tree */
+		struct vm_struct *__safec_nullable vm;           /* in "busy" tree */
 	};
 	unsigned long flags; /* mark type of vm_map_ram area */
 };
@@ -146,64 +146,64 @@ static inline pgprot_t arch_vmap_pgprot_tagged(pgprot_t prot)
  *	Highlevel APIs for driver use
  */
 extern void vm_unmap_ram(const void *mem, unsigned int count);
-extern void *vm_map_ram(struct page **pages, unsigned int count, int node);
+extern void *__safec_nullable vm_map_ram(struct page **pages, unsigned int count, int node);
 extern void vm_unmap_aliases(void);
 
-extern void *vmalloc_noprof(unsigned long size) __alloc_size(1);
+extern void *__safec_nullable vmalloc_noprof(unsigned long size) __alloc_size(1);
 #define vmalloc(...)		alloc_hooks(vmalloc_noprof(__VA_ARGS__))
 
-extern void *vzalloc_noprof(unsigned long size) __alloc_size(1);
+extern void *__safec_nullable vzalloc_noprof(unsigned long size) __alloc_size(1);
 #define vzalloc(...)		alloc_hooks(vzalloc_noprof(__VA_ARGS__))
 
-extern void *vmalloc_user_noprof(unsigned long size) __alloc_size(1);
+extern void *__safec_nullable vmalloc_user_noprof(unsigned long size) __alloc_size(1);
 #define vmalloc_user(...)	alloc_hooks(vmalloc_user_noprof(__VA_ARGS__))
 
-extern void *vmalloc_node_noprof(unsigned long size, int node) __alloc_size(1);
+extern void *__safec_nullable vmalloc_node_noprof(unsigned long size, int node) __alloc_size(1);
 #define vmalloc_node(...)	alloc_hooks(vmalloc_node_noprof(__VA_ARGS__))
 
-extern void *vzalloc_node_noprof(unsigned long size, int node) __alloc_size(1);
+extern void *__safec_nullable vzalloc_node_noprof(unsigned long size, int node) __alloc_size(1);
 #define vzalloc_node(...)	alloc_hooks(vzalloc_node_noprof(__VA_ARGS__))
 
-extern void *vmalloc_32_noprof(unsigned long size) __alloc_size(1);
+extern void *__safec_nullable vmalloc_32_noprof(unsigned long size) __alloc_size(1);
 #define vmalloc_32(...)		alloc_hooks(vmalloc_32_noprof(__VA_ARGS__))
 
-extern void *vmalloc_32_user_noprof(unsigned long size) __alloc_size(1);
+extern void *__safec_nullable vmalloc_32_user_noprof(unsigned long size) __alloc_size(1);
 #define vmalloc_32_user(...)	alloc_hooks(vmalloc_32_user_noprof(__VA_ARGS__))
 
-extern void *__vmalloc_noprof(unsigned long size, gfp_t gfp_mask) __alloc_size(1);
+extern void *__safec_nullable __vmalloc_noprof(unsigned long size, gfp_t gfp_mask) __alloc_size(1);
 #define __vmalloc(...)		alloc_hooks(__vmalloc_noprof(__VA_ARGS__))
 
-extern void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
+extern void *__safec_nullable __vmalloc_node_range_noprof(unsigned long size, unsigned long align,
 			unsigned long start, unsigned long end, gfp_t gfp_mask,
 			pgprot_t prot, unsigned long vm_flags, int node,
 			const void *caller) __alloc_size(1);
 #define __vmalloc_node_range(...)	alloc_hooks(__vmalloc_node_range_noprof(__VA_ARGS__))
 
-void *__vmalloc_node_noprof(unsigned long size, unsigned long align, gfp_t gfp_mask,
+void *__safec_nullable __vmalloc_node_noprof(unsigned long size, unsigned long align, gfp_t gfp_mask,
 		int node, const void *caller) __alloc_size(1);
 #define __vmalloc_node(...)	alloc_hooks(__vmalloc_node_noprof(__VA_ARGS__))
 
-void *vmalloc_huge_node_noprof(unsigned long size, gfp_t gfp_mask, int node) __alloc_size(1);
+void *__safec_nullable vmalloc_huge_node_noprof(unsigned long size, gfp_t gfp_mask, int node) __alloc_size(1);
 #define vmalloc_huge_node(...)	alloc_hooks(vmalloc_huge_node_noprof(__VA_ARGS__))
 
-static inline void *vmalloc_huge(unsigned long size, gfp_t gfp_mask)
+static inline void *__safec_nullable vmalloc_huge(unsigned long size, gfp_t gfp_mask)
 {
 	return vmalloc_huge_node(size, gfp_mask, NUMA_NO_NODE);
 }
 
-extern void *__vmalloc_array_noprof(size_t n, size_t size, gfp_t flags) __alloc_size(1, 2);
+extern void *__safec_nullable __vmalloc_array_noprof(size_t n, size_t size, gfp_t flags) __alloc_size(1, 2);
 #define __vmalloc_array(...)	alloc_hooks(__vmalloc_array_noprof(__VA_ARGS__))
 
-extern void *vmalloc_array_noprof(size_t n, size_t size) __alloc_size(1, 2);
+extern void *__safec_nullable vmalloc_array_noprof(size_t n, size_t size) __alloc_size(1, 2);
 #define vmalloc_array(...)	alloc_hooks(vmalloc_array_noprof(__VA_ARGS__))
 
-extern void *__vcalloc_noprof(size_t n, size_t size, gfp_t flags) __alloc_size(1, 2);
+extern void *__safec_nullable __vcalloc_noprof(size_t n, size_t size, gfp_t flags) __alloc_size(1, 2);
 #define __vcalloc(...)		alloc_hooks(__vcalloc_noprof(__VA_ARGS__))
 
-extern void *vcalloc_noprof(size_t n, size_t size) __alloc_size(1, 2);
+extern void *__safec_nullable vcalloc_noprof(size_t n, size_t size) __alloc_size(1, 2);
 #define vcalloc(...)		alloc_hooks(vcalloc_noprof(__VA_ARGS__))
 
-void *__must_check vrealloc_node_align_noprof(const void *p, size_t size,
+void *__safec_nullable __must_check vrealloc_node_align_noprof(const void *__safec_nullable p, size_t size,
 		unsigned long align, gfp_t flags, int nid) __realloc_size(2);
 #define vrealloc_node_noprof(_p, _s, _f, _nid)	\
 	vrealloc_node_align_noprof(_p, _s, 1, _f, _nid)
@@ -213,14 +213,14 @@ void *__must_check vrealloc_node_align_noprof(const void *p, size_t size,
 #define vrealloc_node(...)			alloc_hooks(vrealloc_node_noprof(__VA_ARGS__))
 #define vrealloc(...)				alloc_hooks(vrealloc_noprof(__VA_ARGS__))
 
-extern void vfree(const void *addr);
-extern void vfree_atomic(const void *addr);
+extern void vfree(const void *__safec_nullable addr);
+extern void vfree_atomic(const void *__safec_nullable addr);
 
-DEFINE_FREE(vfree, void *, if (!IS_ERR_OR_NULL(_T)) vfree(_T))
+DEFINE_FREE(vfree, void *__safec_nullable, if (!IS_ERR_OR_NULL(_T)) vfree(_T))
 
-extern void *vmap(struct page **pages, unsigned int count,
+extern void *__safec_nullable vmap(struct page **pages, unsigned int count,
 			unsigned long flags, pgprot_t prot);
-void *vmap_pfn(unsigned long *pfns, unsigned int count, pgprot_t prot);
+void *__safec_nullable vmap_pfn(unsigned long *pfns, unsigned int count, pgprot_t prot);
 extern void vunmap(const void *addr);
 
 extern int remap_vmalloc_range_partial(struct vm_area_struct *vma,
@@ -247,17 +247,17 @@ static inline size_t get_vm_area_size(const struct vm_struct *area)
 
 }
 
-extern struct vm_struct *get_vm_area(unsigned long size, unsigned long flags);
-extern struct vm_struct *get_vm_area_caller(unsigned long size,
+extern struct vm_struct *__safec_nullable get_vm_area(unsigned long size, unsigned long flags);
+extern struct vm_struct *__safec_nullable get_vm_area_caller(unsigned long size,
 					unsigned long flags, const void *caller);
-extern struct vm_struct *__get_vm_area_caller(unsigned long size,
+extern struct vm_struct *__safec_nullable __get_vm_area_caller(unsigned long size,
 					unsigned long flags,
 					unsigned long start, unsigned long end,
 					const void *caller);
 void free_vm_area(struct vm_struct *area);
-extern struct vm_struct *remove_vm_area(const void *addr);
-extern struct vm_struct *find_vm_area(const void *addr);
-struct vmap_area *find_vmap_area(unsigned long addr);
+extern struct vm_struct *__safec_nullable remove_vm_area(const void *addr);
+extern struct vm_struct *__safec_nullable find_vm_area(const void *addr);
+struct vmap_area *__safec_nullable find_vmap_area(unsigned long addr);
 
 static inline bool is_vm_area_hugepages(const void *addr)
 {
@@ -269,7 +269,7 @@ static inline bool is_vm_area_hugepages(const void *addr)
 	 * allocated in the vmalloc layer.
 	 */
 #ifdef CONFIG_HAVE_ARCH_HUGE_VMALLOC
-	struct vm_struct *area = find_vm_area(addr);
+	struct vm_struct *__safec_nullable area = find_vm_area(addr);
 
 	return area && area->page_order > 0;
 #else
@@ -300,7 +300,7 @@ void vunmap_range(unsigned long addr, unsigned long end);
 
 static inline void set_vm_flush_reset_perms(void *addr)
 {
-	struct vm_struct *vm = find_vm_area(addr);
+	struct vm_struct *__safec_nullable vm = find_vm_area(addr);
 
 	if (vm)
 		vm->flags |= VM_FLUSH_RESET_PERMS;
@@ -312,13 +312,13 @@ static inline void set_vm_flush_reset_perms(void *addr) {}
 #endif /* CONFIG_MMU */
 
 #if defined(CONFIG_MMU) && defined(CONFIG_SMP)
-struct vm_struct **pcpu_get_vm_areas(const unsigned long *offsets,
+struct vm_struct **__safec_nullable pcpu_get_vm_areas(const unsigned long *offsets,
 				     const size_t *sizes, int nr_vms,
 				     size_t align, gfp_t gfp);
 
 void pcpu_free_vm_areas(struct vm_struct **vms, int nr_vms);
 # else
-static inline struct vm_struct **
+static inline struct vm_struct **__safec_nullable
 pcpu_get_vm_areas(const unsigned long *offsets,
 		const size_t *sizes, int nr_vms,
 		size_t align, gfp_t gfp)

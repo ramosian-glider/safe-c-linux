@@ -430,16 +430,20 @@ static inline bool trace_event_try_get_ref(struct trace_event_call *call)
 {
 	if (call->flags & TRACE_EVENT_FL_DYNAMIC)
 		return trace_event_dyn_try_get_ref(call);
-	else
-		return try_module_get(call->module);
+	__unsafe {
+		return try_module_get(__unsafe_forge_single(struct module *,
+							    call->module));
+	}
 }
 
 static inline void trace_event_put_ref(struct trace_event_call *call)
 {
 	if (call->flags & TRACE_EVENT_FL_DYNAMIC)
 		trace_event_dyn_put_ref(call);
-	else
-		module_put(call->module);
+	__unsafe {
+		module_put(__unsafe_forge_single(struct module *,
+						 call->module));
+	}
 }
 
 #ifdef CONFIG_PERF_EVENTS
@@ -466,6 +470,20 @@ static inline bool bpf_prog_array_valid(struct trace_event_call *call)
 }
 #endif
 
+#ifdef __SAFE_C__
+static inline const char *__safec_nullable
+trace_event_name(struct trace_event_call *call)
+{
+	__unsafe {
+		if (call->flags & TRACE_EVENT_FL_CUSTOM)
+			return call->name;
+		else if (call->flags & TRACE_EVENT_FL_TRACEPOINT)
+			return call->tp ? call->tp->name : NULL;
+		else
+			return call->name;
+	}
+}
+#else
 static inline const char *
 trace_event_name(struct trace_event_call *call)
 {
@@ -476,6 +494,7 @@ trace_event_name(struct trace_event_call *call)
 	else
 		return call->name;
 }
+#endif
 
 static inline struct list_head *
 trace_get_fields(struct trace_event_call *event_call)
@@ -788,7 +807,7 @@ struct bpf_raw_tp_link;
 int bpf_probe_register(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link);
 int bpf_probe_unregister(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link);
 
-struct bpf_raw_event_map *bpf_get_raw_tracepoint(const char *name);
+struct bpf_raw_event_map *__safec_nullable bpf_get_raw_tracepoint(const char *name);
 void bpf_put_raw_tracepoint(struct bpf_raw_event_map *btp);
 int bpf_get_perf_event_info(const struct perf_event *event, u32 *prog_id,
 			    u32 *fd_type, const char **buf,
@@ -830,10 +849,17 @@ static inline int bpf_probe_unregister(struct bpf_raw_event_map *btp, struct bpf
 {
 	return -EOPNOTSUPP;
 }
+#ifdef __SAFE_C__
+static inline struct bpf_raw_event_map *__safec_nullable bpf_get_raw_tracepoint(const char *name)
+{
+	return (struct bpf_raw_event_map *__safec_nullable)0;
+}
+#else
 static inline struct bpf_raw_event_map *bpf_get_raw_tracepoint(const char *name)
 {
 	return NULL;
 }
+#endif
 static inline void bpf_put_raw_tracepoint(struct bpf_raw_event_map *btp)
 {
 }

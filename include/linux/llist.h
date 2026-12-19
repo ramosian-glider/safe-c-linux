@@ -54,11 +54,11 @@
 #include <linux/types.h>
 
 struct llist_head {
-	struct llist_node *first;
+	struct llist_node *__safec_nullable first;
 };
 
 struct llist_node {
-	struct llist_node *next;
+	struct llist_node *__safec_nullable next;
 };
 
 #define LLIST_HEAD_INIT(name)	{ NULL }
@@ -218,7 +218,7 @@ static inline bool llist_empty(const struct llist_head *head)
 	return READ_ONCE(head->first) == NULL;
 }
 
-static inline struct llist_node *llist_next(struct llist_node *node)
+static inline struct llist_node *__safec_nullable llist_next(struct llist_node *node)
 {
 	return READ_ONCE(node->next);
 }
@@ -235,7 +235,7 @@ static inline bool llist_add_batch(struct llist_node *new_first,
 				   struct llist_node *new_last,
 				   struct llist_head *head)
 {
-	struct llist_node *first = READ_ONCE(head->first);
+	struct llist_node *__single __safec_nullable first = READ_ONCE(head->first);
 
 	do {
 		new_last->next = first;
@@ -278,20 +278,20 @@ static inline bool __llist_add(struct llist_node *new, struct llist_head *head)
  * return the pointer to the first entry.  The order of entries
  * deleted is from the newest to the oldest added one.
  */
-static inline struct llist_node *llist_del_all(struct llist_head *head)
+static inline struct llist_node *__safec_nullable llist_del_all(struct llist_head *head)
 {
 	return xchg(&head->first, NULL);
 }
 
-static inline struct llist_node *__llist_del_all(struct llist_head *head)
+static inline struct llist_node *__safec_nullable __llist_del_all(struct llist_head *head)
 {
-	struct llist_node *first = head->first;
+	struct llist_node *__safec_nullable first = head->first;
 
 	head->first = NULL;
 	return first;
 }
 
-extern struct llist_node *llist_del_first(struct llist_head *head);
+extern struct llist_node *__safec_nullable llist_del_first(struct llist_head *head);
 
 /**
  * llist_del_first_init - delete first entry from lock-list and mark is as being off-list
@@ -300,9 +300,9 @@ extern struct llist_node *llist_del_first(struct llist_head *head);
  * This behave the same as llist_del_first() except that llist_init_node() is called
  * on the returned node so that llist_on_list() will report false for the node.
  */
-static inline struct llist_node *llist_del_first_init(struct llist_head *head)
+static inline struct llist_node *__safec_nullable llist_del_first_init(struct llist_head *head)
 {
-	struct llist_node *n = llist_del_first(head);
+	struct llist_node *__safec_nullable n = llist_del_first(head);
 
 	if (n)
 		init_llist_node(n);

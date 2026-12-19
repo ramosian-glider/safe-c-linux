@@ -83,8 +83,11 @@ static inline bool ia32_enabled_verbose(void)
 {
 	bool enabled = ia32_enabled();
 
-	if (IS_ENABLED(CONFIG_IA32_EMULATION) && !enabled)
-		pr_notice_once("32-bit emulation disabled. You can reenable with ia32_emulation=on\n");
+	if (IS_ENABLED(CONFIG_IA32_EMULATION) && !enabled) {
+		__unsafe {
+			pr_notice_once("32-bit emulation disabled. You can reenable with ia32_emulation=on\n");
+		}
+	}
 
 	return enabled;
 }

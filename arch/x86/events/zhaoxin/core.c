@@ -386,11 +386,15 @@ again:
 	}
 
 	for_each_set_bit(bit, (unsigned long *)&status, X86_PMC_IDX_MAX) {
-		struct perf_event *event = cpuc->events[bit];
+		struct perf_event *event;
 
 		handled++;
 
 		if (!test_bit(bit, cpuc->active_mask))
+			continue;
+
+		event = cpuc->events[bit];
+		if (!event)
 			continue;
 
 		x86_perf_event_update(event);
@@ -481,7 +485,7 @@ static const struct x86_pmu zhaoxin_pmu __initconst = {
 	.events_sysfs_show	= zhaoxin_event_sysfs_show,
 };
 
-static const struct { int id; char *name; } zx_arch_events_map[] __initconst = {
+static const struct { int id; const char *name; } zx_arch_events_map[] __initconst = {
 	{ PERF_COUNT_HW_CPU_CYCLES, "cpu cycles" },
 	{ PERF_COUNT_HW_INSTRUCTIONS, "instructions" },
 	{ PERF_COUNT_HW_BUS_CYCLES, "bus cycles" },

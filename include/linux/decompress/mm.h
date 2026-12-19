@@ -39,7 +39,7 @@
 STATIC_RW_DATA unsigned long malloc_ptr;
 STATIC_RW_DATA int malloc_count;
 
-MALLOC_VISIBLE void *malloc(int size)
+MALLOC_VISIBLE void *__safec_sized_by_or_null(size) __safec_nullable malloc(int size)
 {
 	void *p;
 
@@ -50,7 +50,7 @@ MALLOC_VISIBLE void *malloc(int size)
 
 	malloc_ptr = (malloc_ptr + 7) & ~7;     /* Align */
 
-	p = (void *)malloc_ptr;
+	__unsafe { p = __unsafe_forge_bidi_indexable(void *, malloc_ptr, size); }
 	malloc_ptr += size;
 
 	if (free_mem_end_ptr && malloc_ptr >= free_mem_end_ptr)
@@ -60,7 +60,7 @@ MALLOC_VISIBLE void *malloc(int size)
 	return p;
 }
 
-MALLOC_VISIBLE void free(void *where)
+MALLOC_VISIBLE void free(void *_Unchecked __safec_nullable where)
 {
 	malloc_count--;
 	if (!malloc_count)

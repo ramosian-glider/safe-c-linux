@@ -213,7 +213,7 @@ struct kernfs_node {
 
 	struct rb_node		rb;
 
-	const struct ns_common	*ns;	/* namespace tag */
+	const struct ns_common	*__safec_nullable ns;	/* namespace tag */
 	unsigned int		hash;	/* ns + name hash */
 	unsigned short		flags;
 	umode_t			mode;
@@ -231,7 +231,7 @@ struct kernfs_node {
 	u64			id;
 
 	void			*priv;
-	struct kernfs_iattrs	*iattr;
+	struct kernfs_iattrs	*__safec_nullable iattr;
 
 	struct rcu_head		rcu;
 };
@@ -244,14 +244,14 @@ struct kernfs_node {
  * kernfs_node parameter.
  */
 struct kernfs_syscall_ops {
-	int (*show_options)(struct seq_file *sf, struct kernfs_root *root);
+	int (*__safec_nullable show_options)(struct seq_file *sf, struct kernfs_root *root);
 
-	int (*mkdir)(struct kernfs_node *parent, const char *name,
+	int (*__safec_nullable mkdir)(struct kernfs_node *parent, const char *name,
 		     umode_t mode);
-	int (*rmdir)(struct kernfs_node *kn);
-	int (*rename)(struct kernfs_node *kn, struct kernfs_node *new_parent,
+	int (*__safec_nullable rmdir)(struct kernfs_node *kn);
+	int (*__safec_nullable rename)(struct kernfs_node *kn, struct kernfs_node *new_parent,
 		      const char *new_name);
-	int (*show_path)(struct seq_file *sf, struct kernfs_node *kn,
+	int (*__safec_nullable show_path)(struct seq_file *sf, struct kernfs_node *kn,
 			 struct kernfs_root *root);
 };
 
@@ -274,7 +274,7 @@ struct kernfs_open_file {
 	size_t			atomic_write_len;
 	bool			mmapped:1;
 	bool			released:1;
-	const struct vm_operations_struct *vm_ops;
+	const struct vm_operations_struct *__safec_nullable vm_ops;
 };
 
 struct kernfs_ops {
@@ -282,8 +282,8 @@ struct kernfs_ops {
 	 * Optional open/release methods.  Both are called with
 	 * @of->seq_file populated.
 	 */
-	int (*open)(struct kernfs_open_file *of);
-	void (*release)(struct kernfs_open_file *of);
+	int (*__safec_nullable open)(struct kernfs_open_file *of);
+	void (*__safec_nullable release)(struct kernfs_open_file *of);
 
 	/*
 	 * Read is handled by either seq_file or raw_read().
@@ -296,13 +296,13 @@ struct kernfs_ops {
 	 * read() is bounced through kernel buffer and a read larger than
 	 * PAGE_SIZE results in partial operation of PAGE_SIZE.
 	 */
-	int (*seq_show)(struct seq_file *sf, void *v);
+	int (*__safec_nullable seq_show)(struct seq_file *sf, void *v);
 
-	void *(*seq_start)(struct seq_file *sf, loff_t *ppos);
-	void *(*seq_next)(struct seq_file *sf, void *v, loff_t *ppos);
-	void (*seq_stop)(struct seq_file *sf, void *v);
+	void *(*__safec_nullable seq_start)(struct seq_file *sf, loff_t *ppos);
+	void *(*__safec_nullable seq_next)(struct seq_file *sf, void *v, loff_t *ppos);
+	void (*__safec_nullable seq_stop)(struct seq_file *sf, void *v);
 
-	ssize_t (*read)(struct kernfs_open_file *of, char *buf, size_t bytes,
+	ssize_t (*__safec_nullable read)(struct kernfs_open_file *of, char *buf, size_t bytes,
 			loff_t off);
 
 	/*
@@ -320,14 +320,14 @@ struct kernfs_ops {
 	 * ->prealloc.  Provide ->read and ->write with ->prealloc.
 	 */
 	bool prealloc;
-	ssize_t (*write)(struct kernfs_open_file *of, char *buf, size_t bytes,
+	ssize_t (*__safec_nullable write)(struct kernfs_open_file *of, char *buf, size_t bytes,
 			 loff_t off);
 
-	__poll_t (*poll)(struct kernfs_open_file *of,
+	__poll_t (*__safec_nullable poll)(struct kernfs_open_file *of,
 			 struct poll_table_struct *pt);
 
-	int (*mmap)(struct kernfs_open_file *of, struct vm_area_struct *vma);
-	loff_t (*llseek)(struct kernfs_open_file *of, loff_t offset, int whence);
+	int (*__safec_nullable mmap)(struct kernfs_open_file *of, struct vm_area_struct *vma);
+	loff_t (*__safec_nullable llseek)(struct kernfs_open_file *of, loff_t offset, int whence);
 };
 
 /*
@@ -335,7 +335,7 @@ struct kernfs_ops {
  */
 struct kernfs_fs_context {
 	struct kernfs_root	*root;		/* Root of the hierarchy being mounted */
-	struct ns_common	*ns_tag;	/* Namespace tag of the mount (or NULL) */
+	struct ns_common	*__safec_nullable ns_tag;	/* Namespace tag of the mount (or NULL) */
 	unsigned long		magic;		/* File system specific magic number */
 
 	/* The following are set/used by kernfs_mount() */
@@ -388,7 +388,7 @@ static inline ino_t kernfs_gen(struct kernfs_node *kn)
 static inline void kernfs_enable_ns(struct kernfs_node *kn)
 {
 	WARN_ON_ONCE(kernfs_type(kn) != KERNFS_DIR);
-	WARN_ON_ONCE(!RB_EMPTY_ROOT(&kn->dir.children));
+	__unsafe { WARN_ON_ONCE(!RB_EMPTY_ROOT(&kn->dir.children)); }
 	kn->flags |= KERNFS_NS;
 }
 
@@ -404,17 +404,18 @@ static inline bool kernfs_ns_enabled(struct kernfs_node *kn)
 }
 
 int kernfs_name(struct kernfs_node *kn, char *buf, size_t buflen);
-int kernfs_path_from_node(struct kernfs_node *kn_to, struct kernfs_node *kn_from,
+int kernfs_path_from_node(struct kernfs_node *kn_to,
+			  struct kernfs_node *__safec_nullable kn_from,
 			  char *buf, size_t buflen);
 void pr_cont_kernfs_name(struct kernfs_node *kn);
 void pr_cont_kernfs_path(struct kernfs_node *kn);
 struct kernfs_node *kernfs_get_parent(struct kernfs_node *kn);
 struct kernfs_node *kernfs_find_and_get_ns(struct kernfs_node *parent,
 					   const char *name,
-					   const struct ns_common *ns);
+					   const struct ns_common *__safec_nullable ns);
 struct kernfs_node *kernfs_walk_and_get_ns(struct kernfs_node *parent,
 					   const char *path,
-					   const struct ns_common *ns);
+					   const struct ns_common *__safec_nullable ns);
 void kernfs_get(struct kernfs_node *kn);
 void kernfs_put(struct kernfs_node *kn);
 
@@ -424,7 +425,7 @@ struct inode *kernfs_get_inode(struct super_block *sb, struct kernfs_node *kn);
 
 struct dentry *kernfs_node_dentry(struct kernfs_node *kn,
 				  struct super_block *sb);
-struct kernfs_root *kernfs_create_root(struct kernfs_syscall_ops *scops,
+struct kernfs_root *kernfs_create_root(struct kernfs_syscall_ops *__safec_nullable scops,
 				       unsigned int flags, void *priv);
 void kernfs_destroy_root(struct kernfs_root *root);
 unsigned int kernfs_root_flags(struct kernfs_node *kn);
@@ -433,7 +434,7 @@ struct kernfs_node *kernfs_create_dir_ns(struct kernfs_node *parent,
 					 const char *name, umode_t mode,
 					 kuid_t uid, kgid_t gid,
 					 void *priv,
-					 const struct ns_common *ns);
+					 const struct ns_common *__safec_nullable ns);
 struct kernfs_node *kernfs_create_empty_dir(struct kernfs_node *parent,
 					    const char *name);
 struct kernfs_node *__kernfs_create_file(struct kernfs_node *parent,
@@ -454,9 +455,10 @@ void kernfs_break_active_protection(struct kernfs_node *kn);
 void kernfs_unbreak_active_protection(struct kernfs_node *kn);
 bool kernfs_remove_self(struct kernfs_node *kn);
 int kernfs_remove_by_name_ns(struct kernfs_node *parent, const char *name,
-			     const struct ns_common *ns);
+			     const struct ns_common *__safec_nullable ns);
 int kernfs_rename_ns(struct kernfs_node *kn, struct kernfs_node *new_parent,
-		     const char *new_name, const struct ns_common *new_ns);
+		     const char *new_name,
+		     const struct ns_common *__safec_nullable new_ns);
 int kernfs_setattr(struct kernfs_node *kn, const struct iattr *iattr);
 __poll_t kernfs_generic_poll(struct kernfs_open_file *of,
 			     struct poll_table_struct *pt);
@@ -467,7 +469,7 @@ int kernfs_xattr_get(struct kernfs_node *kn, const char *name,
 int kernfs_xattr_set(struct kernfs_node *kn, const char *name,
 		     const void *value, size_t size, int flags);
 
-const struct ns_common *kernfs_super_ns(struct super_block *sb);
+const struct ns_common *__safec_nullable kernfs_super_ns(struct super_block *sb);
 int kernfs_get_tree(struct fs_context *fc);
 void kernfs_free_fs_context(struct fs_context *fc);
 void kernfs_kill_sb(struct super_block *sb);
@@ -490,7 +492,7 @@ static inline int kernfs_name(struct kernfs_node *kn, char *buf, size_t buflen)
 { return -ENOSYS; }
 
 static inline int kernfs_path_from_node(struct kernfs_node *root_kn,
-					struct kernfs_node *kn,
+					struct kernfs_node *__safec_nullable kn,
 					char *buf, size_t buflen)
 { return -ENOSYS; }
 
@@ -502,11 +504,11 @@ static inline struct kernfs_node *kernfs_get_parent(struct kernfs_node *kn)
 
 static inline struct kernfs_node *
 kernfs_find_and_get_ns(struct kernfs_node *parent, const char *name,
-		       const struct ns_common *ns)
+		       const struct ns_common *__safec_nullable ns)
 { return NULL; }
 static inline struct kernfs_node *
 kernfs_walk_and_get_ns(struct kernfs_node *parent, const char *path,
-		       const struct ns_common *ns)
+		       const struct ns_common *__safec_nullable ns)
 { return NULL; }
 
 static inline void kernfs_get(struct kernfs_node *kn) { }
@@ -534,7 +536,7 @@ static inline unsigned int kernfs_root_flags(struct kernfs_node *kn)
 static inline struct kernfs_node *
 kernfs_create_dir_ns(struct kernfs_node *parent, const char *name,
 		     umode_t mode, kuid_t uid, kgid_t gid,
-		     void *priv, const struct ns_common *ns)
+		     void *priv, const struct ns_common *__safec_nullable ns)
 { return ERR_PTR(-ENOSYS); }
 
 static inline struct kernfs_node *
@@ -559,13 +561,13 @@ static inline bool kernfs_remove_self(struct kernfs_node *kn)
 
 static inline int kernfs_remove_by_name_ns(struct kernfs_node *kn,
 					   const char *name,
-					   const struct ns_common *ns)
+					   const struct ns_common *__safec_nullable ns)
 { return -ENOSYS; }
 
 static inline int kernfs_rename_ns(struct kernfs_node *kn,
 				   struct kernfs_node *new_parent,
 				   const char *new_name,
-				   const struct ns_common *new_ns)
+				   const struct ns_common *__safec_nullable new_ns)
 { return -ENOSYS; }
 
 static inline int kernfs_setattr(struct kernfs_node *kn,
@@ -586,7 +588,7 @@ static inline int kernfs_xattr_set(struct kernfs_node *kn, const char *name,
 				   const void *value, size_t size, int flags)
 { return -ENOSYS; }
 
-static inline const struct ns_common *kernfs_super_ns(struct super_block *sb)
+static inline const struct ns_common *__safec_nullable kernfs_super_ns(struct super_block *sb)
 { return NULL; }
 
 static inline int kernfs_get_tree(struct fs_context *fc)
@@ -650,5 +652,6 @@ static inline int kernfs_rename(struct kernfs_node *kn,
 {
 	return kernfs_rename_ns(kn, new_parent, new_name, NULL);
 }
+
 
 #endif	/* __LINUX_KERNFS_H */

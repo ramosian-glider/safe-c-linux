@@ -152,7 +152,18 @@ static inline sector_t iomap_sector(const struct iomap *iomap, loff_t pos)
  */
 static inline void *iomap_inline_data(const struct iomap *iomap, loff_t pos)
 {
+#ifdef __SAFE_C__
+	void *__single ret;
+
+	__unsafe {
+		u8 *__unsafe_indexable p = (u8 *__unsafe_indexable)iomap->inline_data;
+
+		ret = __unsafe_forge_single(void *, p + (pos - iomap->offset));
+	}
+	return ret;
+#else
 	return iomap->inline_data + pos - iomap->offset;
+#endif
 }
 
 /*

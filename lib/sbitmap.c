@@ -114,6 +114,32 @@ int sbitmap_init_node(struct sbitmap *sb, unsigned int depth, int shift,
 
 	sb->shift = shift;
 	sb->depth = depth;
+#ifdef __SAFE_C__
+	{
+		unsigned int new_nr = DIV_ROUND_UP(sb->depth, bits_per_word);
+
+		__safec_set(sb->map, sb->map_nr, NULL, 0);
+		if (depth == 0)
+			return 0;
+		sb->round_robin = round_robin;
+		if (alloc_hint) {
+			if (init_alloc_hint(sb, flags))
+				return -ENOMEM;
+		} else {
+			sb->alloc_hint = NULL;
+		}
+		{
+			struct sbitmap_word *__bidi_indexable map =
+				kvzalloc_node(new_nr * sizeof(*sb->map), flags, node);
+
+			__safec_set(sb->map, sb->map_nr, map, map ? new_nr : 0);
+		}
+		if (!sb->map) {
+			free_percpu(sb->alloc_hint);
+			return -ENOMEM;
+		}
+	}
+#else
 	sb->map_nr = DIV_ROUND_UP(sb->depth, bits_per_word);
 	sb->round_robin = round_robin;
 
@@ -134,6 +160,7 @@ int sbitmap_init_node(struct sbitmap *sb, unsigned int depth, int shift,
 		free_percpu(sb->alloc_hint);
 		return -ENOMEM;
 	}
+#endif
 
 	for (i = 0; i < sb->map_nr; i++)
 		raw_spin_lock_init(&sb->map[i].swap_lock);
@@ -151,7 +178,8 @@ void sbitmap_resize(struct sbitmap *sb, unsigned int depth)
 		sbitmap_deferred_clear(&sb->map[i], 0, 0, 0);
 
 	sb->depth = depth;
-	sb->map_nr = DIV_ROUND_UP(sb->depth, bits_per_word);
+	__safec_set(sb->map, sb->map_nr, sb->map,
+		    DIV_ROUND_UP(sb->depth, bits_per_word));
 }
 EXPORT_SYMBOL_GPL(sbitmap_resize);
 

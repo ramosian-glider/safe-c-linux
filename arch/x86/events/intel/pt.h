@@ -80,8 +80,8 @@ struct pt_buffer {
 	bool			single;
 	bool			wrapped;
 	long			stop_pos, intr_pos;
-	struct topa_entry	*stop_te, *intr_te;
-	void			**data_pages;
+	struct topa_entry	*__safec_nullable stop_te, *__safec_nullable intr_te;
+	void			**__unsafe_indexable data_pages;
 };
 
 #define PT_FILTERS_NUM	4

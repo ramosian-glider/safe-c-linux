@@ -32,13 +32,13 @@ struct uart_8250_port;
  */
 struct plat_serial8250_port {
 	unsigned long	iobase;		/* io base address */
-	void __iomem	*membase;	/* ioremap cookie or NULL */
+	void __iomem	*__safec_nullable membase;	/* ioremap cookie or NULL */
 	resource_size_t	mapbase;	/* resource base */
 	resource_size_t	mapsize;
 	unsigned int	uartclk;	/* UART clock rate */
 	unsigned int	irq;		/* interrupt number */
 	unsigned long	irqflags;	/* request_irq flags */
-	void            *private_data;
+	void            *__safec_nullable private_data;
 	unsigned char	regshift;	/* register shift */
 	unsigned char	iotype;		/* UPIO_* */
 	unsigned char	hub6;
@@ -46,20 +46,20 @@ struct plat_serial8250_port {
 	unsigned int	type;		/* If UPF_FIXED_TYPE */
 	upf_t		flags;		/* UPF_* flags */
 	u16		bugs;		/* port bugs */
-	u32		(*serial_in)(struct uart_port *, unsigned int offset);
-	void		(*serial_out)(struct uart_port *, unsigned int offset, u32 val);
-	u32		(*dl_read)(struct uart_8250_port *up);
-	void		(*dl_write)(struct uart_8250_port *up, u32 value);
-	void		(*set_termios)(struct uart_port *,
+	u32		(*__safec_nullable serial_in)(struct uart_port *, unsigned int offset);
+	void		(*__safec_nullable serial_out)(struct uart_port *, unsigned int offset, u32 val);
+	u32		(*__safec_nullable dl_read)(struct uart_8250_port *up);
+	void		(*__safec_nullable dl_write)(struct uart_8250_port *up, u32 value);
+	void		(*__safec_nullable set_termios)(struct uart_port *,
 			               struct ktermios *new,
 			               const struct ktermios *old);
-	void		(*set_ldisc)(struct uart_port *,
+	void		(*__safec_nullable set_ldisc)(struct uart_port *,
 				     struct ktermios *);
-	unsigned int	(*get_mctrl)(struct uart_port *);
-	int		(*handle_irq)(struct uart_port *);
-	void		(*pm)(struct uart_port *, unsigned int state,
+	unsigned int	(*__safec_nullable get_mctrl)(struct uart_port *);
+	int		(*__safec_nullable handle_irq)(struct uart_port *);
+	void		(*__safec_nullable pm)(struct uart_port *, unsigned int state,
 			      unsigned old);
-	void		(*handle_break)(struct uart_port *);
+	void		(*__safec_nullable handle_break)(struct uart_port *);
 };
 
 /*
@@ -139,7 +139,7 @@ struct uart_8250_port {
 						 *   if no_console_suspend
 						 */
 	unsigned char		probe;
-	struct mctrl_gpios	*gpios;
+	struct mctrl_gpios	*__safec_nullable gpios;
 #define UART_PROBE_RSA	(1 << 0)
 
 	/*
@@ -165,16 +165,16 @@ struct uart_8250_port {
 	unsigned char		msr_saved_flags;
 	struct irq_work		console_msr_work;
 
-	struct uart_8250_dma	*dma;
+	struct uart_8250_dma	*__safec_nullable dma;
 	const struct uart_8250_ops *ops;
 
 	/* 8250 specific callbacks */
 	u32			(*dl_read)(struct uart_8250_port *up);
 	void			(*dl_write)(struct uart_8250_port *up, u32 value);
 
-	struct uart_8250_em485 *em485;
-	void			(*rs485_start_tx)(struct uart_8250_port *up, bool toggle_ier);
-	void			(*rs485_stop_tx)(struct uart_8250_port *up, bool toggle_ier);
+	struct uart_8250_em485 *__safec_nullable em485;
+	void			(*__safec_nullable rs485_start_tx)(struct uart_8250_port *up, bool toggle_ier);
+	void			(*__safec_nullable rs485_stop_tx)(struct uart_8250_port *up, bool toggle_ier);
 
 	/* Serial port overrun backoff */
 	struct delayed_work overrun_backoff;

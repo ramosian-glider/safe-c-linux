@@ -295,10 +295,18 @@ struct bio {
 #define BIO_MAX_SIZE		UINT_MAX /* max value of bi_iter.bi_size */
 #define BIO_MAX_SECTORS		(BIO_MAX_SIZE >> SECTOR_SHIFT)
 
+#ifdef __SAFE_C__
+__unsafe static inline struct bio_vec *bio_inline_vecs(struct bio *bio)
+{
+	return __unsafe_forge_single(struct bio_vec *,
+				     (unsigned long)bio + sizeof(*bio));
+}
+#else
 static inline struct bio_vec *bio_inline_vecs(struct bio *bio)
 {
 	return (struct bio_vec *)(bio + 1);
 }
+#endif
 
 /*
  * bio flags

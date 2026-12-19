@@ -144,13 +144,30 @@ static ssize_t init_pkru_write_file(struct file *file,
 	u32 new_init_pkru;
 
 	len = min(count, sizeof(buf) - 1);
-	if (copy_from_user(buf, user_buf, len))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(__unsafe_forge_single(void *, buf),
+				   __unsafe_forge_single(const void __user *, user_buf),
+				   len))
+			return -EFAULT;
+	}
 
 	/* Make the buffer a valid string that we can not overrun */
 	buf[len] = '\0';
+#ifdef __SAFE_C__
+	{
+		int rc;
+
+		__unsafe {
+			rc = kstrtouint(__unsafe_forge_null_terminated(const char *, buf),
+					0, &new_init_pkru);
+		}
+		if (rc)
+			return -EINVAL;
+	}
+#else
 	if (kstrtouint(buf, 0, &new_init_pkru))
 		return -EINVAL;
+#endif
 
 	/*
 	 * Don't allow insane settings that will blow the system
@@ -185,9 +202,19 @@ late_initcall(create_init_pkru_value);
 static __init int setup_init_pkru(char *opt)
 {
 	u32 new_init_pkru;
+#ifdef __SAFE_C__
+	int rc;
 
+	__unsafe {
+		rc = kstrtouint(__unsafe_forge_null_terminated(const char *, opt),
+				0, &new_init_pkru);
+	}
+	if (rc)
+		return 1;
+#else
 	if (kstrtouint(opt, 0, &new_init_pkru))
 		return 1;
+#endif
 
 	WRITE_ONCE(init_pkru_value, new_init_pkru);
 

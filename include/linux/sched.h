@@ -627,7 +627,7 @@ struct sched_rt_entity {
 	unsigned short			on_rq;
 	unsigned short			on_list;
 
-	struct sched_rt_entity		*back;
+	struct sched_rt_entity		*__safec_nullable back;
 #ifdef CONFIG_RT_GROUP_SCHED
 	struct sched_rt_entity		*parent;
 	/* rq on which this entity is (to be) queued: */
@@ -638,7 +638,7 @@ struct sched_rt_entity {
 } __randomize_layout;
 
 struct rq_flags;
-typedef struct task_struct *(*dl_server_pick_f)(struct sched_dl_entity *, struct rq_flags *rf);
+typedef struct task_struct *__safec_nullable (*dl_server_pick_f)(struct sched_dl_entity *, struct rq_flags *rf);
 
 struct sched_dl_entity {
 	struct rb_node			rb_node;
@@ -812,7 +812,7 @@ enum perf_event_task_context {
 #define PERF_NR_CONTEXTS	4
 
 struct wake_q_node {
-	struct wake_q_node *next;
+	struct wake_q_node *__safec_nullable next;
 };
 
 struct kmap_ctrl {
@@ -942,9 +942,9 @@ struct task_struct {
 	unsigned long			max_allowed_capacity;
 	int				nr_cpus_allowed;
 	const cpumask_t			*cpus_ptr;
-	cpumask_t			*user_cpus_ptr;
+	cpumask_t			*__safec_nullable user_cpus_ptr;
 	cpumask_t			cpus_mask;
-	void				*migration_pending;
+	void				*__safec_nullable migration_pending;
 	unsigned short			migration_disabled;
 	unsigned short			migration_flags;
 
@@ -980,10 +980,10 @@ struct task_struct {
 	struct plist_node		pushable_tasks;
 	struct rb_node			pushable_dl_tasks;
 
-	struct mm_struct		*mm;
-	struct mm_struct		*active_mm;
+	struct mm_struct		*__safec_nullable mm;
+	struct mm_struct		*__safec_nullable active_mm;
 
-	struct task_exec_state __rcu	*exec_state;
+	struct task_exec_state __rcu	*__safec_nullable exec_state;
 
 	int				exit_state;
 	int				exit_code;
@@ -1120,16 +1120,16 @@ struct task_struct {
 	struct hlist_node		pid_links[PIDTYPE_MAX];
 	struct list_head		thread_node;
 
-	struct completion		*vfork_done;
+	struct completion		*__safec_nullable vfork_done;
 
 	/* CLONE_CHILD_SETTID: */
-	int __user			*set_child_tid;
+	int __user			*__safec_nullable set_child_tid;
 
 	/* CLONE_CHILD_CLEARTID: */
-	int __user			*clear_child_tid;
+	int __user			*__safec_nullable clear_child_tid;
 
 	/* PF_KTHREAD | PF_IO_WORKER */
-	void				*worker_private;
+	void				*__safec_nullable worker_private;
 
 	u64				utime;
 	u64				stime;
@@ -1170,7 +1170,7 @@ struct task_struct {
 	/* Process credentials: */
 
 	/* Tracer's credentials at attach: */
-	const struct cred __rcu		*ptracer_cred;
+	const struct cred __rcu		*__safec_nullable ptracer_cred;
 
 	/* Objective and real subjective task credentials (COW): */
 	const struct cred __rcu		*real_cred;
@@ -1196,7 +1196,7 @@ struct task_struct {
 	 */
 	char				comm[TASK_COMM_LEN];
 
-	struct nameidata		*nameidata;
+	struct nameidata		*__safec_nullable nameidata;
 
 #ifdef CONFIG_SYSVIPC
 	struct sysv_sem			sysvsem;
@@ -1233,7 +1233,7 @@ struct task_struct {
 	size_t				sas_ss_size;
 	unsigned int			sas_ss_flags;
 
-	struct callback_head		*task_works;
+	struct callback_head		*__safec_nullable task_works;
 
 #ifdef CONFIG_AUDIT
 #ifdef CONFIG_AUDITSYSCALL
@@ -1261,12 +1261,12 @@ struct task_struct {
 	/* PI waiters blocked on a rt_mutex held by this task: */
 	struct rb_root_cached		pi_waiters;
 	/* Updated under owner's pi_lock and rq lock */
-	struct task_struct		*pi_top_task;
+	struct task_struct		*__safec_nullable pi_top_task;
 	/* Deadlock detection and priority inheritance handling: */
 	struct rt_mutex_waiter		*pi_blocked_on;
 #endif
 
-	struct mutex			*blocked_on;	/* lock we're blocked on */
+	struct mutex			*__safec_nullable blocked_on;	/* lock we're blocked on */
 	raw_spinlock_t			blocked_lock;
 
 	/*
@@ -1274,7 +1274,7 @@ struct task_struct {
 	 * donor stack. Set in schedule() -> find_proxy_task() and only stable
 	 * under preempt_disable().
 	 */
-	struct task_struct		*blocked_donor;
+	struct task_struct		*__safec_nullable blocked_donor;
 
 #ifdef CONFIG_DETECT_HUNG_TASK_BLOCKER
 	/*
@@ -1320,12 +1320,12 @@ struct task_struct {
 	struct bio_list			*bio_list;
 
 	/* Stack plugging: */
-	struct blk_plug			*plug;
+	struct blk_plug			*__safec_nullable plug;
 
 	/* VM state: */
-	struct reclaim_state		*reclaim_state;
+	struct reclaim_state		*__safec_nullable reclaim_state;
 
-	struct io_context		*io_context;
+	struct io_context		*__safec_nullable io_context;
 
 #ifdef CONFIG_COMPACTION
 	struct capture_control		*capture_control;
@@ -1372,10 +1372,10 @@ struct task_struct {
 
 #ifdef CONFIG_PERF_EVENTS
 	u8				perf_recursion[PERF_NR_CONTEXTS];
-	struct perf_event_context	*perf_event_ctxp;
+	struct perf_event_context	*__safec_nullable perf_event_ctxp;
 	struct mutex			perf_event_mutex;
 	struct list_head		perf_event_list;
-	struct perf_ctx_data __rcu	*perf_ctx_data;
+	struct perf_ctx_data __rcu	*__safec_nullable perf_ctx_data;
 #endif
 	struct task_ipi_mask		__private ipi_mask;
 #ifdef CONFIG_DEBUG_PREEMPT
@@ -1452,7 +1452,7 @@ struct task_struct {
 	struct tlbflush_unmap_batch	tlb_ubc;
 
 	/* Cache last used pipe for splice(): */
-	struct pipe_inode_info		*splice_pipe;
+	struct pipe_inode_info		*__safec_nullable splice_pipe;
 
 	struct page_frag		task_frag;
 
@@ -1582,7 +1582,7 @@ struct task_struct {
 	unsigned int			memcg_nr_pages_over_high;
 
 	/* Used by memcontrol for targeted memcg charge: */
-	struct mem_cgroup		*active_memcg;
+	struct mem_cgroup		*__safec_nullable active_memcg;
 
 	/* Cache for current->cgroups->memcg->nodeinfo[nid]->objcg lookups: */
 	struct obj_cgroup		*objcg;
@@ -1610,11 +1610,11 @@ struct task_struct {
 	refcount_t			rcu_users;
 	int				pagefault_disabled;
 #ifdef CONFIG_MMU
-	struct task_struct		*oom_reaper_list;
+	struct task_struct		*__safec_nullable oom_reaper_list;
 	struct timer_list		oom_reaper_timer;
 #endif
 #ifdef CONFIG_VMAP_STACK
-	struct vm_struct		*stack_vm_area;
+	struct vm_struct		*__safec_nullable stack_vm_area;
 #endif
 #ifdef CONFIG_THREAD_INFO_IN_TASK
 	/* A live task holds one reference: */
@@ -1795,7 +1795,7 @@ static inline bool is_lazy_mmu_mode_active(void)
 }
 #endif
 
-extern struct pid __rcu *cad_pid;
+extern struct pid __rcu *__safec_nullable cad_pid;
 
 /*
  * Per process flags
@@ -2025,7 +2025,7 @@ extern unsigned long init_stack[THREAD_SIZE / sizeof(unsigned long)];
  */
 
 extern struct task_struct *find_task_by_vpid(pid_t nr);
-extern struct task_struct *find_task_by_pid_ns(pid_t nr, struct pid_namespace *ns);
+extern struct task_struct *__safec_nullable find_task_by_pid_ns(pid_t nr, struct pid_namespace *ns);
 
 /*
  * find a task by its virtual pid and get the task struct
@@ -2200,7 +2200,7 @@ extern int __cond_resched_rwlock_write(rwlock_t *lock) __must_hold(lock);
 
 #ifndef CONFIG_PREEMPT_RT
 
-static inline struct mutex *__get_task_blocked_on(struct task_struct *p)
+static inline struct mutex *__safec_nullable __get_task_blocked_on(struct task_struct *p)
 {
 	lockdep_assert_held_once(&p->blocked_lock);
 	return p->blocked_on;
@@ -2222,7 +2222,7 @@ static inline void __set_task_blocked_on(struct task_struct *p, struct mutex *m)
 	p->blocked_on = m;
 }
 
-static inline void __clear_task_blocked_on(struct task_struct *p, struct mutex *m)
+static inline void __clear_task_blocked_on(struct task_struct *p, struct mutex *__safec_nullable m)
 {
 	/* Currently we serialize blocked_on under the task::blocked_lock */
 	lockdep_assert_held_once(&p->blocked_lock);
@@ -2235,7 +2235,7 @@ static inline void __clear_task_blocked_on(struct task_struct *p, struct mutex *
 	p->blocked_on = NULL;
 }
 
-static inline void clear_task_blocked_on(struct task_struct *p, struct mutex *m)
+static inline void clear_task_blocked_on(struct task_struct *p, struct mutex *__safec_nullable m)
 {
 	guard(raw_spinlock_irqsave)(&p->blocked_lock);
 	__clear_task_blocked_on(p, m);
@@ -2335,7 +2335,7 @@ static inline void sched_core_fork(struct task_struct *p) { }
 static inline int sched_core_idle_cpu(int cpu) { return idle_cpu(cpu); }
 #endif
 
-extern void sched_set_stop_task(int cpu, struct task_struct *stop);
+extern void sched_set_stop_task(int cpu, struct task_struct *__safec_nullable stop);
 
 #ifdef CONFIG_MEM_ALLOC_PROFILING
 static __always_inline struct alloc_tag *alloc_tag_save(struct alloc_tag *tag)
@@ -2439,7 +2439,18 @@ DECLARE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
 #else
 #define this_rq_raw() PERCPU_PTR(&runqueues)
 #endif
+#ifdef __SAFE_C__
+#define this_rq_pinned() (*({						\
+	unsigned int *__safec_p;					\
+	__unsafe {							\
+		__safec_p = __unsafe_forge_single(unsigned int *,	\
+			(unsigned long)this_rq_raw() + RQ_nr_pinned);	\
+	}								\
+	__safec_p;							\
+}))
+#else
 #define this_rq_pinned() (*(unsigned int *)((void *)this_rq_raw() + RQ_nr_pinned))
+#endif
 
 static inline void __migrate_enable(void)
 {
@@ -2527,5 +2538,19 @@ extern void migrate_enable(void);
 #endif /* MODULE */
 
 DEFINE_LOCK_GUARD_0(migrate, migrate_disable(), migrate_enable())
+
+#ifdef __SAFE_C__
+static __always_inline struct mm_struct *
+__safec_require_mm(struct mm_struct *__safec_nullable mm)
+{
+	if (unlikely(!mm))
+		__builtin_trap();
+	return mm;
+}
+#define __safec_current_mm()	__safec_require_mm(current->mm)
+#else
+#define __safec_require_mm(mm)	(mm)
+#define __safec_current_mm()	(current->mm)
+#endif
 
 #endif

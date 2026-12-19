@@ -18,20 +18,21 @@
 
 struct kobj_map {
 	struct probe {
-		struct probe *next;
+		struct probe *__safec_nullable next;
 		dev_t dev;
 		unsigned long range;
-		struct module *owner;
+		struct module *__safec_nullable owner;
 		kobj_probe_t *get;
-		int (*lock)(dev_t, void *);
-		void *data;
-	} *probes[255];
+		int (*__safec_nullable lock)(dev_t, void *__safec_nullable);
+		void *__safec_nullable data;
+	} *__safec_nullable probes[255];
 	struct mutex *lock;
 };
 
 int kobj_map(struct kobj_map *domain, dev_t dev, unsigned long range,
-	     struct module *module, kobj_probe_t *probe,
-	     int (*lock)(dev_t, void *), void *data)
+	     struct module *__safec_nullable module, kobj_probe_t *probe,
+	     int (*__safec_nullable lock)(dev_t, void *__safec_nullable),
+	     void *__safec_nullable data)
 {
 	unsigned int n = MAJOR(dev + range - 1) - MAJOR(dev) + 1;
 	unsigned int index = MAJOR(dev);
@@ -55,7 +56,7 @@ int kobj_map(struct kobj_map *domain, dev_t dev, unsigned long range,
 	}
 	mutex_lock(domain->lock);
 	for (i = 0, p -= n; i < n; i++, p++, index++) {
-		struct probe **s = &domain->probes[index % 255];
+		struct probe *__safec_nullable *s = &domain->probes[index % 255];
 		while (*s && (*s)->range < range)
 			s = &(*s)->next;
 		p->next = *s;
@@ -70,14 +71,14 @@ void kobj_unmap(struct kobj_map *domain, dev_t dev, unsigned long range)
 	unsigned int n = MAJOR(dev + range - 1) - MAJOR(dev) + 1;
 	unsigned int index = MAJOR(dev);
 	unsigned int i;
-	struct probe *found = NULL;
+	struct probe *__safec_nullable found = NULL;
 
 	if (n > 255)
 		n = 255;
 
 	mutex_lock(domain->lock);
 	for (i = 0; i < n; i++, index++) {
-		struct probe **s;
+		struct probe *__safec_nullable *s;
 		for (s = &domain->probes[index % 255]; *s; s = &(*s)->next) {
 			struct probe *p = *s;
 			if (p->dev == dev && p->range == range) {
@@ -89,21 +90,24 @@ void kobj_unmap(struct kobj_map *domain, dev_t dev, unsigned long range)
 		}
 	}
 	mutex_unlock(domain->lock);
-	kfree(found);
+	if (found)
+		kfree(found);
 }
 
-struct kobject *kobj_lookup(struct kobj_map *domain, dev_t dev, int *index)
+struct kobject *__safec_nullable kobj_lookup(struct kobj_map *domain,
+					     dev_t dev, int *index)
 {
-	struct kobject *kobj;
-	struct probe *p;
+	struct kobject *__safec_nullable kobj;
+	struct probe *__safec_nullable p;
 	unsigned long best = ~0UL;
 
 retry:
 	mutex_lock(domain->lock);
 	for (p = domain->probes[MAJOR(dev) % 255]; p; p = p->next) {
-		struct kobject *(*probe)(dev_t, int *, void *);
-		struct module *owner;
-		void *data;
+		struct kobject *__safec_nullable (*probe)(dev_t, int *,
+							  void *__safec_nullable);
+		struct module *__safec_nullable owner;
+		void *__single __safec_nullable data;
 
 		if (p->dev > dev || p->dev + p->range - 1 < dev)
 			continue;
@@ -132,10 +136,11 @@ retry:
 	return NULL;
 }
 
-struct kobj_map *kobj_map_init(kobj_probe_t *base_probe, struct mutex *lock)
+struct kobj_map *__safec_nullable kobj_map_init(kobj_probe_t *base_probe,
+						struct mutex *lock)
 {
-	struct kobj_map *p = kmalloc_obj(struct kobj_map);
-	struct probe *base = kzalloc_obj(*base);
+	struct kobj_map *__safec_nullable p = kmalloc_obj(struct kobj_map);
+	struct probe *__safec_nullable base = kzalloc_obj(*base);
 	int i;
 
 	if ((p == NULL) || (base == NULL)) {

@@ -131,9 +131,18 @@ static bool inode_io_list_move_locked(struct inode *inode,
 
 static void wb_wakeup(struct bdi_writeback *wb)
 {
+#ifdef __SAFE_C__
+	struct workqueue_struct *__safec_nullable wq = bdi_wq;
+#endif
+
 	spin_lock_irq(&wb->work_lock);
+#ifdef __SAFE_C__
+	if (wq && test_bit(WB_registered, &wb->state))
+		mod_delayed_work(wq, &wb->dwork, 0);
+#else
 	if (test_bit(WB_registered, &wb->state))
 		mod_delayed_work(bdi_wq, &wb->dwork, 0);
+#endif
 	spin_unlock_irq(&wb->work_lock);
 }
 
@@ -154,11 +163,19 @@ static void wb_wakeup(struct bdi_writeback *wb)
 static void wb_wakeup_delayed(struct bdi_writeback *wb)
 {
 	unsigned long timeout;
+#ifdef __SAFE_C__
+	struct workqueue_struct *__safec_nullable wq = bdi_wq;
+#endif
 
 	timeout = msecs_to_jiffies(dirty_writeback_interval * 10);
 	spin_lock_irq(&wb->work_lock);
+#ifdef __SAFE_C__
+	if (wq && test_bit(WB_registered, &wb->state))
+		queue_delayed_work(wq, &wb->dwork, timeout);
+#else
 	if (test_bit(WB_registered, &wb->state))
 		queue_delayed_work(bdi_wq, &wb->dwork, timeout);
+#endif
 	spin_unlock_irq(&wb->work_lock);
 }
 
@@ -180,6 +197,10 @@ static void finish_writeback_work(struct wb_writeback_work *work)
 static void wb_queue_work(struct bdi_writeback *wb,
 			  struct wb_writeback_work *work)
 {
+#ifdef __SAFE_C__
+	struct workqueue_struct *__safec_nullable wq = bdi_wq;
+#endif
+
 	trace_writeback_queue(wb, work);
 
 	if (work->done)
@@ -187,10 +208,17 @@ static void wb_queue_work(struct bdi_writeback *wb,
 
 	spin_lock_irq(&wb->work_lock);
 
+#ifdef __SAFE_C__
+	if (wq && test_bit(WB_registered, &wb->state)) {
+		list_add_tail(&work->list, &wb->work_list);
+		mod_delayed_work(wq, &wb->dwork, 0);
+	} else
+#else
 	if (test_bit(WB_registered, &wb->state)) {
 		list_add_tail(&work->list, &wb->work_list);
 		mod_delayed_work(bdi_wq, &wb->dwork, 0);
 	} else
+#endif
 		finish_writeback_work(work);
 
 	spin_unlock_irq(&wb->work_lock);
@@ -203,9 +231,13 @@ static bool wb_wait_for_completion_cb(struct wb_completion *done)
 
 	done->progress_stamp = jiffies;
 	if (timeout && (waited_secs > timeout))
-		pr_info("INFO: The task %s:%d has been waiting for writeback "
-			"completion for more than %lu seconds.",
-			current->comm, current->pid, waited_secs);
+		__unsafe {
+			pr_info("INFO: The task %s:%d has been waiting for writeback "
+				"completion for more than %lu seconds.",
+				__unsafe_forge_null_terminated(const char *,
+							       current->comm),
+				current->pid, waited_secs);
+		}
 
 	return !atomic_read(&done->cnt);
 }
@@ -1758,7 +1790,7 @@ static void requeue_inode(struct inode *inode, struct bdi_writeback *wb,
 	}
 }
 
-static bool __sync_lazytime(struct inode *inode)
+static bool wb_sync_lazytime(struct inode *inode)
 {
 	spin_lock(&inode->i_lock);
 	if (!(inode_state_read(inode) & I_DIRTY_TIME)) {
@@ -1767,7 +1799,8 @@ static bool __sync_lazytime(struct inode *inode)
 	}
 	inode_state_clear(inode, I_DIRTY_TIME);
 	spin_unlock(&inode->i_lock);
-	inode->i_op->sync_lazytime(inode);
+	if (inode->i_op->sync_lazytime)
+		inode->i_op->sync_lazytime(inode);
 	return true;
 }
 
@@ -1778,7 +1811,7 @@ bool sync_lazytime(struct inode *inode)
 
 	trace_writeback_lazytime(inode);
 	if (inode->i_op->sync_lazytime)
-		return __sync_lazytime(inode);
+		return wb_sync_lazytime(inode);
 	mark_inode_dirty_sync(inode);
 	return true;
 }
@@ -1885,9 +1918,11 @@ __writeback_single_inode(struct inode *inode, struct writeback_control *wbc)
 		spin_lock(&inode->i_lock);
 		inode_state_clear(inode, I_METADATA_WRITEBACK);
 		spin_unlock(&inode->i_lock);
-		err = inode->i_sb->s_op->sync_inode_metadata(inode, wbc);
-		if (ret == 0)
-			ret = err;
+		if (inode->i_sb->s_op->sync_inode_metadata) {
+			err = inode->i_sb->s_op->sync_inode_metadata(inode, wbc);
+			if (ret == 0)
+				ret = err;
+		}
 	}
 	wbc->unpinned_netfs_wb = false;
 	trace_writeback_single_inode(inode, wbc, nr_to_write);
@@ -2348,15 +2383,24 @@ static long wb_writeback(struct bdi_writeback *wb,
 /*
  * Return the next wb_writeback_work struct that hasn't been processed yet.
  */
-static struct wb_writeback_work *get_next_work_item(struct bdi_writeback *wb)
+static struct wb_writeback_work *__safec_nullable
+get_next_work_item(struct bdi_writeback *wb)
 {
-	struct wb_writeback_work *work = NULL;
+	struct wb_writeback_work *__safec_nullable work = NULL;
 
 	spin_lock_irq(&wb->work_lock);
 	if (!list_empty(&wb->work_list)) {
+#ifdef __SAFE_C__
+		struct wb_writeback_work *w = list_entry(wb->work_list.next,
+							 struct wb_writeback_work,
+							 list);
+		list_del_init(&w->list);
+		work = w;
+#else
 		work = list_entry(wb->work_list.next,
 				  struct wb_writeback_work, list);
 		list_del_init(&work->list);
+#endif
 	}
 	spin_unlock_irq(&wb->work_lock);
 	return work;
@@ -2464,7 +2508,7 @@ static long wb_check_start_dontcache(struct bdi_writeback *wb)
  */
 static long wb_do_writeback(struct bdi_writeback *wb)
 {
-	struct wb_writeback_work *work;
+	struct wb_writeback_work *__safec_nullable work;
 	long wrote = 0;
 
 	set_bit(WB_writeback_running, &wb->state);
@@ -2630,7 +2674,11 @@ void wakeup_flusher_threads(enum wb_reason reason)
  * eventually gets pushed out to disk.
  */
 static void wakeup_dirtytime_writeback(struct work_struct *w);
+#ifdef __SAFE_C__
+static struct delayed_work dirtytime_work;
+#else
 static DECLARE_DELAYED_WORK(dirtytime_work, wakeup_dirtytime_writeback);
+#endif
 
 static void wakeup_dirtytime_writeback(struct work_struct *w)
 {
@@ -2658,12 +2706,19 @@ static int dirtytime_interval_handler(const struct ctl_table *table, int write,
 	ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
 	if (ret == 0 && write) {
 		if (dirtytime_expire_interval)
-			mod_delayed_work(system_percpu_wq, &dirtytime_work, 0);
+			mod_delayed_work(__safec_wq_nonnull(system_percpu_wq), &dirtytime_work, 0);
 		else
 			cancel_delayed_work_sync(&dirtytime_work);
 	}
 	return ret;
 }
+
+#ifdef __SAFE_C__
+static int wb_sysctl_zero = 0;
+#define WB_SYSCTL_ZERO	(&wb_sysctl_zero)
+#else
+#define WB_SYSCTL_ZERO	SYSCTL_ZERO
+#endif
 
 static const struct ctl_table vm_fs_writeback_table[] = {
 	{
@@ -2672,12 +2727,15 @@ static const struct ctl_table vm_fs_writeback_table[] = {
 		.maxlen		= sizeof(dirtytime_expire_interval),
 		.mode		= 0644,
 		.proc_handler	= dirtytime_interval_handler,
-		.extra1		= SYSCTL_ZERO,
+		.extra1		= WB_SYSCTL_ZERO,
 	},
 };
 
 static int __init start_dirtytime_writeback(void)
 {
+#ifdef __SAFE_C__
+	INIT_DELAYED_WORK(&dirtytime_work, wakeup_dirtytime_writeback);
+#endif
 	if (dirtytime_expire_interval)
 		schedule_delayed_work(&dirtytime_work,
 				      round_jiffies_relative(dirtytime_expire_interval * HZ));
@@ -2717,7 +2775,7 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 {
 	struct super_block *sb = inode->i_sb;
 	int dirtytime = 0;
-	struct bdi_writeback *wb = NULL;
+	struct bdi_writeback *__safec_nullable wb = NULL;
 
 	trace_writeback_mark_inode_dirty(inode, flags);
 
@@ -2780,7 +2838,11 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 	if ((inode_state_read(inode) & flags) != flags) {
 		const int was_dirty = inode_state_read(inode) & I_DIRTY;
 
+#ifdef __SAFE_C__
+		__unsafe { inode_attach_wb(inode, 0); }
+#else
 		inode_attach_wb(inode, NULL);
+#endif
 
 		inode_state_set(inode, flags);
 
@@ -2790,7 +2852,11 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 		 * list handling so that we don't move inodes under flush worker's
 		 * hands.
 		 */
+#ifdef __SAFE_C__
+		if (!was_dirty && wb) {
+#else
 		if (!was_dirty) {
+#endif
 			wb = locked_inode_to_wb_and_lock_list(inode);
 			spin_lock(&inode->i_lock);
 		}
@@ -2819,7 +2885,11 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 		 * If the inode was already on b_dirty/b_io/b_more_io, don't
 		 * reposition it (that would break b_dirty time-ordering).
 		 */
+#ifdef __SAFE_C__
+		if (!was_dirty && wb) {
+#else
 		if (!was_dirty) {
+#endif
 			struct list_head *dirty_list;
 			bool wakeup_bdi = false;
 

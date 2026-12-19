@@ -671,6 +671,31 @@ static inline void __unused_size_checks(void)
 #define GHCB_BITMAP_IDX(field)							\
 	(offsetof(struct ghcb_save_area, field) / sizeof(u64))
 
+#ifdef __SAFE_C__
+#define DEFINE_GHCB_ACCESSORS(field)						\
+	static __always_inline bool ghcb_##field##_is_valid(const struct ghcb *ghcb) \
+	{									\
+		unsigned int __idx = GHCB_BITMAP_IDX(field);			\
+		return !!(ghcb->save.valid_bitmap[__idx >> 3] & (1U << (__idx & 7))); \
+	}									\
+										\
+	static __always_inline u64 ghcb_get_##field(struct ghcb *ghcb)		\
+	{									\
+		return ghcb->save.field;					\
+	}									\
+										\
+	static __always_inline u64 ghcb_get_##field##_if_valid(struct ghcb *ghcb) \
+	{									\
+		return ghcb_##field##_is_valid(ghcb) ? ghcb->save.field : 0;	\
+	}									\
+										\
+	static __always_inline void ghcb_set_##field(struct ghcb *ghcb, u64 value) \
+	{									\
+		unsigned int __idx = GHCB_BITMAP_IDX(field);			\
+		ghcb->save.valid_bitmap[__idx >> 3] |= (1U << (__idx & 7));	\
+		ghcb->save.field = value;					\
+	}
+#else
 #define DEFINE_GHCB_ACCESSORS(field)						\
 	static __always_inline bool ghcb_##field##_is_valid(const struct ghcb *ghcb) \
 	{									\
@@ -694,6 +719,7 @@ static inline void __unused_size_checks(void)
 			  (unsigned long *)&ghcb->save.valid_bitmap);		\
 		ghcb->save.field = value;					\
 	}
+#endif
 
 DEFINE_GHCB_ACCESSORS(cpl)
 DEFINE_GHCB_ACCESSORS(rip)

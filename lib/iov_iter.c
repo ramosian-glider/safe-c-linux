@@ -20,9 +20,20 @@ size_t copy_to_user_iter(void __user *iter_to, size_t progress,
 	if (should_fail_usercopy())
 		return len;
 	if (access_ok(iter_to, len)) {
+#ifdef __SAFE_C__
+		const void *__single src;
+
+		__unsafe {
+			src = __unsafe_forge_single(
+				const void *, (uintptr_t)from + progress);
+		}
+		instrument_copy_to_user(iter_to, src, len);
+		len = raw_copy_to_user(iter_to, src, len);
+#else
 		from += progress;
 		instrument_copy_to_user(iter_to, from, len);
 		len = raw_copy_to_user(iter_to, from, len);
+#endif
 	}
 	return len;
 }
@@ -36,8 +47,20 @@ size_t copy_to_user_iter_nofault(void __user *iter_to, size_t progress,
 	if (should_fail_usercopy())
 		return len;
 
+#ifdef __SAFE_C__
+	{
+		const void *__single src;
+
+		__unsafe {
+			src = __unsafe_forge_single(
+				const void *, (uintptr_t)from + progress);
+		}
+		res = copy_to_user_nofault(iter_to, src, len);
+	}
+#else
 	from += progress;
 	res = copy_to_user_nofault(iter_to, from, len);
+#endif
 	return res < 0 ? len : res;
 }
 
@@ -60,12 +83,26 @@ size_t copy_from_user_iter(void __user *iter_from, size_t progress,
 		 * lead to nasty side effects *after* the copy is
 		 * finished:
 		 */
-		barrier_nospec();
+		__unsafe { barrier_nospec(); }
 	}
+#ifdef __SAFE_C__
+	{
+		void *__single dst;
+
+		__unsafe {
+			dst = __unsafe_forge_single(
+				void *, (uintptr_t)to + progress);
+		}
+		instrument_copy_from_user_before(dst, iter_from, len);
+		res = raw_copy_from_user(dst, iter_from, len);
+		instrument_copy_from_user_after(dst, iter_from, len, res);
+	}
+#else
 	to += progress;
 	instrument_copy_from_user_before(to, iter_from, len);
 	res = raw_copy_from_user(to, iter_from, len);
 	instrument_copy_from_user_after(to, iter_from, len, res);
+#endif
 
 	return res;
 }
@@ -74,7 +111,18 @@ static __always_inline
 size_t memcpy_to_iter(void *iter_to, size_t progress,
 		      size_t len, void *from, void *priv2)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable src;
+
+	__unsafe {
+		src = __unsafe_forge_bidi_indexable(
+			const u8 *, (uintptr_t)from + progress, len);
+		memcpy(__unsafe_forge_bidi_indexable(void *, iter_to, len), src,
+		       len);
+	}
+#else
 	memcpy(iter_to, from + progress, len);
+#endif
 	return 0;
 }
 
@@ -82,7 +130,20 @@ static __always_inline
 size_t memcpy_from_iter(void *iter_from, size_t progress,
 			size_t len, void *to, void *priv2)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable dst;
+
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(
+			u8 *, (uintptr_t)to + progress, len);
+		memcpy(dst,
+		       __unsafe_forge_bidi_indexable(const void *, iter_from,
+						     len),
+		       len);
+	}
+#else
 	memcpy(to + progress, iter_from, len);
+#endif
 	return 0;
 }
 
@@ -103,15 +164,58 @@ size_t fault_in_iov_iter_readable(const struct iov_iter *i, size_t size)
 {
 	if (iter_is_ubuf(i)) {
 		size_t n = min(size, iov_iter_count(i));
+#ifdef __SAFE_C__
+		const char __user *__null_terminated uaddr;
+
+		__unsafe {
+			uaddr = __unsafe_forge_null_terminated(
+				const char __user *,
+				(uintptr_t)i->ubuf + i->iov_offset);
+		}
+		n -= fault_in_readable(uaddr, n);
+#else
 		n -= fault_in_readable(i->ubuf + i->iov_offset, n);
+#endif
 		return size - n;
 	} else if (iter_is_iovec(i)) {
 		size_t count = min(size, iov_iter_count(i));
-		const struct iovec *p;
+#ifdef __SAFE_C__
+		const struct iovec *__bidi_indexable p;
 		size_t skip;
+		unsigned long nr_segs;
+
+		__unsafe {
+			nr_segs = i->nr_segs;
+			p = __unsafe_forge_bidi_indexable(
+				const struct iovec *, iter_iov(i),
+				nr_segs * sizeof(*p));
+		}
+#else
+		const struct iovec *p = iter_iov(i);
+		size_t skip;
+#endif
 
 		size -= count;
-		for (p = iter_iov(i), skip = i->iov_offset; count; p++, skip = 0) {
+#ifdef __SAFE_C__
+		for (skip = i->iov_offset; count; p++, skip = 0) {
+			size_t len = min(count, p->iov_len - skip);
+			size_t ret;
+			const char __user *__null_terminated uaddr;
+
+			if (unlikely(!len))
+				continue;
+			__unsafe {
+				uaddr = __unsafe_forge_null_terminated(
+					const char __user *,
+					(uintptr_t)p->iov_base + skip);
+			}
+			ret = fault_in_readable(uaddr, len);
+			count -= len - ret;
+			if (ret)
+				break;
+		}
+#else
+		for (skip = i->iov_offset; count; p++, skip = 0) {
 			size_t len = min(count, p->iov_len - skip);
 			size_t ret;
 
@@ -122,6 +226,7 @@ size_t fault_in_iov_iter_readable(const struct iov_iter *i, size_t size)
 			if (ret)
 				break;
 		}
+#endif
 		return count + size;
 	}
 	return 0;
@@ -146,15 +251,58 @@ size_t fault_in_iov_iter_writeable(const struct iov_iter *i, size_t size)
 {
 	if (iter_is_ubuf(i)) {
 		size_t n = min(size, iov_iter_count(i));
+#ifdef __SAFE_C__
+		char __user *__null_terminated uaddr;
+
+		__unsafe {
+			uaddr = __unsafe_forge_null_terminated(
+				char __user *,
+				(uintptr_t)i->ubuf + i->iov_offset);
+		}
+		n -= fault_in_safe_writeable(uaddr, n);
+#else
 		n -= fault_in_safe_writeable(i->ubuf + i->iov_offset, n);
+#endif
 		return size - n;
 	} else if (iter_is_iovec(i)) {
 		size_t count = min(size, iov_iter_count(i));
-		const struct iovec *p;
+#ifdef __SAFE_C__
+		const struct iovec *__bidi_indexable p;
 		size_t skip;
+		unsigned long nr_segs;
+
+		__unsafe {
+			nr_segs = i->nr_segs;
+			p = __unsafe_forge_bidi_indexable(
+				const struct iovec *, iter_iov(i),
+				nr_segs * sizeof(*p));
+		}
+#else
+		const struct iovec *p = iter_iov(i);
+		size_t skip;
+#endif
 
 		size -= count;
-		for (p = iter_iov(i), skip = i->iov_offset; count; p++, skip = 0) {
+#ifdef __SAFE_C__
+		for (skip = i->iov_offset; count; p++, skip = 0) {
+			size_t len = min(count, p->iov_len - skip);
+			size_t ret;
+			char __user *__null_terminated uaddr;
+
+			if (unlikely(!len))
+				continue;
+			__unsafe {
+				uaddr = __unsafe_forge_null_terminated(
+					char __user *,
+					(uintptr_t)p->iov_base + skip);
+			}
+			ret = fault_in_safe_writeable(uaddr, len);
+			count -= len - ret;
+			if (ret)
+				break;
+		}
+#else
+		for (skip = i->iov_offset; count; p++, skip = 0) {
 			size_t len = min(count, p->iov_len - skip);
 			size_t ret;
 
@@ -165,6 +313,7 @@ size_t fault_in_iov_iter_writeable(const struct iov_iter *i, size_t size)
 			if (ret)
 				break;
 		}
+#endif
 		return count + size;
 	}
 	return 0;
@@ -194,8 +343,18 @@ size_t _copy_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
 		return 0;
 	if (user_backed_iter(i))
 		might_fault();
+#ifdef __SAFE_C__
+	{
+		void *__single p;
+
+		__unsafe { p = __unsafe_forge_single(void *, addr); }
+		return iterate_and_advance(i, bytes, p,
+					   copy_to_user_iter, memcpy_to_iter);
+	}
+#else
 	return iterate_and_advance(i, bytes, (void *)addr,
 				   copy_to_user_iter, memcpy_to_iter);
+#endif
 }
 EXPORT_SYMBOL(_copy_to_iter);
 
@@ -205,9 +364,20 @@ size_t copy_to_user_iter_mc(void __user *iter_to, size_t progress,
 			    size_t len, void *from, void *priv2)
 {
 	if (access_ok(iter_to, len)) {
+#ifdef __SAFE_C__
+		const void *__single src;
+
+		__unsafe {
+			src = __unsafe_forge_single(
+				const void *, (uintptr_t)from + progress);
+		}
+		instrument_copy_to_user(iter_to, src, len);
+		len = copy_mc_to_user(iter_to, src, len);
+#else
 		from += progress;
 		instrument_copy_to_user(iter_to, from, len);
 		len = copy_mc_to_user(iter_to, from, len);
+#endif
 	}
 	return len;
 }
@@ -216,7 +386,17 @@ static __always_inline
 size_t memcpy_to_iter_mc(void *iter_to, size_t progress,
 			 size_t len, void *from, void *priv2)
 {
+#ifdef __SAFE_C__
+	const void *__single src;
+
+	__unsafe {
+		src = __unsafe_forge_single(
+			const void *, (uintptr_t)from + progress);
+	}
+	return copy_mc_to_kernel(iter_to, src, len);
+#else
 	return copy_mc_to_kernel(iter_to, from + progress, len);
+#endif
 }
 
 /**
@@ -249,8 +429,18 @@ size_t _copy_mc_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
 		return 0;
 	if (user_backed_iter(i))
 		might_fault();
+#ifdef __SAFE_C__
+	{
+		void *__single p;
+
+		__unsafe { p = __unsafe_forge_single(void *, addr); }
+		return iterate_and_advance(i, bytes, p,
+					   copy_to_user_iter_mc, memcpy_to_iter_mc);
+	}
+#else
 	return iterate_and_advance(i, bytes, (void *)addr,
 				   copy_to_user_iter_mc, memcpy_to_iter_mc);
+#endif
 }
 EXPORT_SYMBOL_GPL(_copy_mc_to_iter);
 #endif /* CONFIG_ARCH_HAS_COPY_MC */
@@ -277,7 +467,14 @@ static __always_inline
 size_t copy_from_user_iter_nocache(void __user *iter_from, size_t progress,
 				   size_t len, void *to, void *priv2)
 {
+#ifdef __SAFE_C__
+	void *__single dst;
+
+	__unsafe { dst = __unsafe_forge_single(void *, (uintptr_t)to + progress); }
+	return copy_from_user_inatomic_nontemporal(dst, iter_from, len);
+#else
 	return copy_from_user_inatomic_nontemporal(to + progress, iter_from, len);
+#endif
 }
 
 size_t _copy_from_iter_nocache(void *addr, size_t bytes, struct iov_iter *i)
@@ -296,14 +493,33 @@ static __always_inline
 size_t copy_from_user_iter_flushcache(void __user *iter_from, size_t progress,
 				      size_t len, void *to, void *priv2)
 {
+#ifdef __SAFE_C__
+	void *__single dst;
+
+	__unsafe { dst = __unsafe_forge_single(void *, (uintptr_t)to + progress); }
+	return copy_from_user_flushcache(dst, iter_from, len);
+#else
 	return copy_from_user_flushcache(to + progress, iter_from, len);
+#endif
 }
 
 static __always_inline
 size_t memcpy_from_iter_flushcache(void *iter_from, size_t progress,
 				   size_t len, void *to, void *priv2)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy_flushcache(
+			__unsafe_forge_bidi_indexable(void *,
+						      (uintptr_t)to + progress,
+						      len),
+			__unsafe_forge_bidi_indexable(const void *, iter_from,
+						      len),
+			len);
+	}
+#else
 	memcpy_flushcache(to + progress, iter_from, len);
+#endif
 	return 0;
 }
 
@@ -362,16 +578,39 @@ size_t copy_page_to_iter(struct page *page, size_t offset, size_t bytes,
 			 struct iov_iter *i)
 {
 	size_t res = 0;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pg;
+#else
+	struct page *pg = page;
+#endif
 	if (!page_copy_sane(page, offset, bytes))
 		return 0;
 	if (WARN_ON_ONCE(i->data_source))
 		return 0;
-	page += offset / PAGE_SIZE; // first subpage
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t np = DIV_ROUND_UP(offset + bytes, PAGE_SIZE);
+
+		pg = __unsafe_forge_bidi_indexable(struct page *, page,
+						   np * sizeof(*pg));
+	}
+#endif
+	pg += offset / PAGE_SIZE; // first subpage
 	offset %= PAGE_SIZE;
 	while (1) {
-		void *kaddr = kmap_local_page(page);
+#ifdef __SAFE_C__
+		void *__single kaddr = kmap_local_page(pg);
 		size_t n = min(bytes, (size_t)PAGE_SIZE - offset);
+		const void *__single kptr;
+
+		__unsafe { kptr = __unsafe_forge_single(const void *, (uintptr_t)kaddr + offset); }
+		n = _copy_to_iter(kptr, n, i);
+#else
+		void *kaddr = kmap_local_page(pg);
+		size_t n = min(bytes, (size_t)PAGE_SIZE - offset);
+
 		n = _copy_to_iter(kaddr + offset, n, i);
+#endif
 		kunmap_local(kaddr);
 		res += n;
 		bytes -= n;
@@ -379,7 +618,7 @@ size_t copy_page_to_iter(struct page *page, size_t offset, size_t bytes,
 			break;
 		offset += n;
 		if (offset == PAGE_SIZE) {
-			page++;
+			pg++;
 			offset = 0;
 		}
 	}
@@ -391,20 +630,44 @@ size_t copy_page_to_iter_nofault(struct page *page, unsigned offset, size_t byte
 				 struct iov_iter *i)
 {
 	size_t res = 0;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pg;
+#else
+	struct page *pg = page;
+#endif
 
 	if (!page_copy_sane(page, offset, bytes))
 		return 0;
 	if (WARN_ON_ONCE(i->data_source))
 		return 0;
-	page += offset / PAGE_SIZE; // first subpage
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t np = DIV_ROUND_UP(offset + bytes, PAGE_SIZE);
+
+		pg = __unsafe_forge_bidi_indexable(struct page *, page,
+						   np * sizeof(*pg));
+	}
+#endif
+	pg += offset / PAGE_SIZE; // first subpage
 	offset %= PAGE_SIZE;
 	while (1) {
-		void *kaddr = kmap_local_page(page);
+#ifdef __SAFE_C__
+		void *__single kaddr = kmap_local_page(pg);
+		size_t n = min(bytes, (size_t)PAGE_SIZE - offset);
+		void *__single kptr;
+
+		__unsafe { kptr = __unsafe_forge_single(void *, (uintptr_t)kaddr + offset); }
+		n = iterate_and_advance(i, n, kptr,
+					copy_to_user_iter_nofault,
+					memcpy_to_iter);
+#else
+		void *kaddr = kmap_local_page(pg);
 		size_t n = min(bytes, (size_t)PAGE_SIZE - offset);
 
 		n = iterate_and_advance(i, n, kaddr + offset,
 					copy_to_user_iter_nofault,
 					memcpy_to_iter);
+#endif
 		kunmap_local(kaddr);
 		res += n;
 		bytes -= n;
@@ -412,7 +675,7 @@ size_t copy_page_to_iter_nofault(struct page *page, unsigned offset, size_t byte
 			break;
 		offset += n;
 		if (offset == PAGE_SIZE) {
-			page++;
+			pg++;
 			offset = 0;
 		}
 	}
@@ -424,14 +687,37 @@ size_t copy_page_from_iter(struct page *page, size_t offset, size_t bytes,
 			 struct iov_iter *i)
 {
 	size_t res = 0;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable pg;
+#else
+	struct page *pg = page;
+#endif
 	if (!page_copy_sane(page, offset, bytes))
 		return 0;
-	page += offset / PAGE_SIZE; // first subpage
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t np = DIV_ROUND_UP(offset + bytes, PAGE_SIZE);
+
+		pg = __unsafe_forge_bidi_indexable(struct page *, page,
+						   np * sizeof(*pg));
+	}
+#endif
+	pg += offset / PAGE_SIZE; // first subpage
 	offset %= PAGE_SIZE;
 	while (1) {
-		void *kaddr = kmap_local_page(page);
+#ifdef __SAFE_C__
+		void *__single kaddr = kmap_local_page(pg);
 		size_t n = min(bytes, (size_t)PAGE_SIZE - offset);
+		void *__single kptr;
+
+		__unsafe { kptr = __unsafe_forge_single(void *, (uintptr_t)kaddr + offset); }
+		n = _copy_from_iter(kptr, n, i);
+#else
+		void *kaddr = kmap_local_page(pg);
+		size_t n = min(bytes, (size_t)PAGE_SIZE - offset);
+
 		n = _copy_from_iter(kaddr + offset, n, i);
+#endif
 		kunmap_local(kaddr);
 		res += n;
 		bytes -= n;
@@ -439,7 +725,7 @@ size_t copy_page_from_iter(struct page *page, size_t offset, size_t bytes,
 			break;
 		offset += n;
 		if (offset == PAGE_SIZE) {
-			page++;
+			pg++;
 			offset = 0;
 		}
 	}
@@ -458,7 +744,10 @@ static __always_inline
 size_t zero_to_iter(void *iter_to, size_t progress,
 		    size_t len, void *priv, void *priv2)
 {
-	memset(iter_to, 0, len);
+	__unsafe {
+		memset(__unsafe_forge_bidi_indexable(void *, iter_to, len), 0,
+		       len);
+	}
 	return 0;
 }
 
@@ -473,14 +762,25 @@ size_t copy_folio_from_iter_atomic(struct folio *folio, size_t offset,
 		size_t bytes, struct iov_iter *i)
 {
 	size_t n, copied = 0;
+#ifdef __SAFE_C__
+	struct page *fpage;
 
+	__unsafe { fpage = &folio->page; }
+	if (!page_copy_sane(fpage, offset, bytes))
+		return 0;
+#else
 	if (!page_copy_sane(&folio->page, offset, bytes))
 		return 0;
+#endif
 	if (WARN_ON_ONCE(!i->data_source))
 		return 0;
 
 	do {
+#ifdef __SAFE_C__
+		void *__single to = kmap_local_folio(folio, offset);
+#else
 		char *to = kmap_local_folio(folio, offset);
+#endif
 
 		n = bytes - copied;
 		if (folio_test_partial_kmap(folio) &&
@@ -501,6 +801,32 @@ EXPORT_SYMBOL(copy_folio_from_iter_atomic);
 
 static void iov_iter_bvec_advance(struct iov_iter *i, size_t size)
 {
+#ifdef __SAFE_C__
+	const struct bio_vec *__bidi_indexable bvec, *__bidi_indexable end;
+	const struct bio_vec *__bidi_indexable bvec0;
+	unsigned long nr_segs;
+
+	__unsafe {
+		if (!i->count)
+			return;
+		i->count -= size;
+
+		size += i->iov_offset;
+
+		nr_segs = i->nr_segs;
+		bvec0 = __unsafe_forge_bidi_indexable(
+			const struct bio_vec *, i->bvec,
+			nr_segs * sizeof(*bvec0));
+		for (bvec = bvec0, end = bvec0 + nr_segs; bvec < end; bvec++) {
+			if (likely(size < bvec->bv_len))
+				break;
+			size -= bvec->bv_len;
+		}
+		i->iov_offset = size;
+		i->nr_segs -= bvec - bvec0;
+		i->bvec = __unsafe_forge_single(const struct bio_vec *, bvec);
+	}
+#else
 	const struct bio_vec *bvec, *end;
 
 	if (!i->count)
@@ -517,10 +843,36 @@ static void iov_iter_bvec_advance(struct iov_iter *i, size_t size)
 	i->iov_offset = size;
 	i->nr_segs -= bvec - i->bvec;
 	i->bvec = bvec;
+#endif
 }
 
 static void iov_iter_iovec_advance(struct iov_iter *i, size_t size)
 {
+#ifdef __SAFE_C__
+	const struct iovec *__bidi_indexable iov, *__bidi_indexable end;
+	const struct iovec *__bidi_indexable iov0;
+	unsigned long nr_segs;
+
+	__unsafe {
+		if (!i->count)
+			return;
+		i->count -= size;
+
+		size += i->iov_offset; // from beginning of current segment
+		nr_segs = i->nr_segs;
+		iov0 = __unsafe_forge_bidi_indexable(
+			const struct iovec *, iter_iov(i),
+			nr_segs * sizeof(*iov0));
+		for (iov = iov0, end = iov0 + nr_segs; iov < end; iov++) {
+			if (likely(size < iov->iov_len))
+				break;
+			size -= iov->iov_len;
+		}
+		i->iov_offset = size;
+		i->nr_segs -= iov - iov0;
+		i->__iov = __unsafe_forge_single(const struct iovec *, iov);
+	}
+#else
 	const struct iovec *iov, *end;
 
 	if (!i->count)
@@ -536,16 +888,30 @@ static void iov_iter_iovec_advance(struct iov_iter *i, size_t size)
 	i->iov_offset = size;
 	i->nr_segs -= iov - iter_iov(i);
 	i->__iov = iov;
+#endif
 }
 
 static void iov_iter_folioq_advance(struct iov_iter *i, size_t size)
 {
+#ifdef __SAFE_C__
+	const struct folio_queue *folioq;
+	unsigned int slot;
+
+	__unsafe {
+		if (!i->count)
+			return;
+		i->count -= size;
+		folioq = i->folioq;
+		slot = i->folioq_slot;
+	}
+#else
 	const struct folio_queue *folioq = i->folioq;
 	unsigned int slot = i->folioq_slot;
 
 	if (!i->count)
 		return;
 	i->count -= size;
+#endif
 
 	if (slot >= folioq_nr_slots(folioq)) {
 		folioq = folioq->next;
@@ -567,12 +933,34 @@ static void iov_iter_folioq_advance(struct iov_iter *i, size_t size)
 	} while (size);
 
 	i->iov_offset = size;
-	i->folioq_slot = slot;
-	i->folioq = folioq;
+	__unsafe {
+		i->folioq_slot = slot;
+		i->folioq = folioq;
+	}
 }
 
 void iov_iter_advance(struct iov_iter *i, size_t size)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (unlikely(i->count < size))
+			size = i->count;
+	}
+	if (likely(iter_is_ubuf(i)) || unlikely(iov_iter_is_xarray(i)) ||
+	    unlikely(iov_iter_is_dmabuf_map(i))) {
+		i->iov_offset += size;
+		__unsafe { i->count -= size; }
+	} else if (likely(iter_is_iovec(i) || iov_iter_is_kvec(i))) {
+		/* iovec and kvec have identical layouts */
+		iov_iter_iovec_advance(i, size);
+	} else if (iov_iter_is_bvec(i)) {
+		iov_iter_bvec_advance(i, size);
+	} else if (iov_iter_is_folioq(i)) {
+		iov_iter_folioq_advance(i, size);
+	} else if (iov_iter_is_discard(i)) {
+		__unsafe { i->count -= size; }
+	}
+#else
 	if (unlikely(i->count < size))
 		size = i->count;
 	if (likely(iter_is_ubuf(i)) || unlikely(iov_iter_is_xarray(i)) ||
@@ -589,13 +977,24 @@ void iov_iter_advance(struct iov_iter *i, size_t size)
 	} else if (iov_iter_is_discard(i)) {
 		i->count -= size;
 	}
+#endif
 }
 EXPORT_SYMBOL(iov_iter_advance);
 
 static void iov_iter_folioq_revert(struct iov_iter *i, size_t unroll)
 {
+#ifdef __SAFE_C__
+	const struct folio_queue *folioq;
+	unsigned int slot;
+
+	__unsafe {
+		folioq = i->folioq;
+		slot = i->folioq_slot;
+	}
+#else
 	const struct folio_queue *folioq = i->folioq;
 	unsigned int slot = i->folioq_slot;
+#endif
 
 	for (;;) {
 		size_t fsize;
@@ -614,8 +1013,10 @@ static void iov_iter_folioq_revert(struct iov_iter *i, size_t unroll)
 		unroll -= fsize;
 	}
 
-	i->folioq_slot = slot;
-	i->folioq = folioq;
+	__unsafe {
+		i->folioq_slot = slot;
+		i->folioq = folioq;
+	}
 }
 
 void iov_iter_revert(struct iov_iter *i, size_t unroll)
@@ -624,7 +1025,7 @@ void iov_iter_revert(struct iov_iter *i, size_t unroll)
 		return;
 	if (WARN_ON(unroll > MAX_RW_COUNT))
 		return;
-	i->count += unroll;
+	__unsafe { i->count += unroll; }
 	if (unlikely(iov_iter_is_discard(i)))
 		return;
 	if (unroll <= i->iov_offset) {
@@ -639,6 +1040,27 @@ void iov_iter_revert(struct iov_iter *i, size_t unroll)
 			* aren't pinned.
 			*/
 	} else if (iov_iter_is_bvec(i)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			const struct bio_vec *bvec = i->bvec;
+
+			while (1) {
+				size_t n;
+
+				bvec = __unsafe_forge_single(
+					const struct bio_vec *,
+					(uintptr_t)bvec - sizeof(*bvec));
+				n = bvec->bv_len;
+				i->nr_segs++;
+				if (unroll <= n) {
+					i->bvec = bvec;
+					i->iov_offset = n - unroll;
+					return;
+				}
+				unroll -= n;
+			}
+		}
+#else
 		const struct bio_vec *bvec = i->bvec;
 		while (1) {
 			size_t n = (--bvec)->bv_len;
@@ -650,10 +1072,32 @@ void iov_iter_revert(struct iov_iter *i, size_t unroll)
 			}
 			unroll -= n;
 		}
+#endif
 	} else if (iov_iter_is_folioq(i)) {
 		i->iov_offset = 0;
 		iov_iter_folioq_revert(i, unroll);
 	} else { /* same logics for iovec and kvec */
+#ifdef __SAFE_C__
+		__unsafe {
+			const struct iovec *iov = iter_iov(i);
+
+			while (1) {
+				size_t n;
+
+				iov = __unsafe_forge_single(
+					const struct iovec *,
+					(uintptr_t)iov - sizeof(*iov));
+				n = iov->iov_len;
+				i->nr_segs++;
+				if (unroll <= n) {
+					i->__iov = iov;
+					i->iov_offset = n - unroll;
+					return;
+				}
+				unroll -= n;
+			}
+		}
+#else
 		const struct iovec *iov = iter_iov(i);
 		while (1) {
 			size_t n = (--iov)->iov_len;
@@ -665,6 +1109,7 @@ void iov_iter_revert(struct iov_iter *i, size_t unroll)
 			}
 			unroll -= n;
 		}
+#endif
 	}
 }
 EXPORT_SYMBOL(iov_iter_revert);
@@ -674,6 +1119,23 @@ EXPORT_SYMBOL(iov_iter_revert);
  */
 size_t iov_iter_single_seg_count(const struct iov_iter *i)
 {
+#ifdef __SAFE_C__
+	size_t count;
+
+	__unsafe {
+		count = i->count;
+		if (i->nr_segs > 1) {
+			if (likely(iter_is_iovec(i) || iov_iter_is_kvec(i)))
+				return min(count, iter_iov(i)->iov_len - i->iov_offset);
+			if (iov_iter_is_bvec(i))
+				return min(count, i->bvec->bv_len - i->iov_offset);
+		}
+		if (unlikely(iov_iter_is_folioq(i)))
+			return !count ? 0 :
+				umin(folioq_folio_size(i->folioq, i->folioq_slot), count);
+	}
+	return count;
+#else
 	if (i->nr_segs > 1) {
 		if (likely(iter_is_iovec(i) || iov_iter_is_kvec(i)))
 			return min(i->count, iter_iov(i)->iov_len - i->iov_offset);
@@ -684,6 +1146,7 @@ size_t iov_iter_single_seg_count(const struct iov_iter *i)
 		return !i->count ? 0 :
 			umin(folioq_folio_size(i->folioq, i->folioq_slot), i->count);
 	return i->count;
+#endif
 }
 EXPORT_SYMBOL(iov_iter_single_seg_count);
 
@@ -814,10 +1277,26 @@ EXPORT_SYMBOL(iov_iter_discard);
 
 static unsigned long iov_iter_alignment_iovec(const struct iov_iter *i)
 {
+#ifdef __SAFE_C__
+	const struct iovec *__bidi_indexable iov;
+	unsigned long res = 0;
+	size_t size;
+	size_t skip = i->iov_offset;
+	unsigned long nr_segs;
+
+	__unsafe {
+		size = i->count;
+		nr_segs = i->nr_segs;
+		iov = __unsafe_forge_bidi_indexable(
+			const struct iovec *, iter_iov(i),
+			nr_segs * sizeof(*iov));
+	}
+#else
 	const struct iovec *iov = iter_iov(i);
 	unsigned long res = 0;
 	size_t size = i->count;
 	size_t skip = i->iov_offset;
+#endif
 
 	do {
 		size_t len = iov->iov_len - skip;
@@ -836,10 +1315,26 @@ static unsigned long iov_iter_alignment_iovec(const struct iov_iter *i)
 
 static unsigned long iov_iter_alignment_bvec(const struct iov_iter *i)
 {
+#ifdef __SAFE_C__
+	const struct bio_vec *__bidi_indexable bvec;
+	unsigned res = 0;
+	size_t size;
+	unsigned skip = i->iov_offset;
+	unsigned long nr_segs;
+
+	__unsafe {
+		size = i->count;
+		nr_segs = i->nr_segs;
+		bvec = __unsafe_forge_bidi_indexable(
+			const struct bio_vec *, i->bvec,
+			nr_segs * sizeof(*bvec));
+	}
+#else
 	const struct bio_vec *bvec = i->bvec;
 	unsigned res = 0;
 	size_t size = i->count;
 	unsigned skip = i->iov_offset;
+#endif
 
 	do {
 		size_t len = bvec->bv_len - skip;
@@ -857,6 +1352,41 @@ static unsigned long iov_iter_alignment_bvec(const struct iov_iter *i)
 
 unsigned long iov_iter_alignment(const struct iov_iter *i)
 {
+#ifdef __SAFE_C__
+	size_t size;
+
+	__unsafe { size = i->count; }
+	if (likely(iter_is_ubuf(i))) {
+		if (size) {
+			unsigned long addr;
+
+			__unsafe { addr = (unsigned long)i->ubuf; }
+			return (addr + i->iov_offset) | size;
+		}
+		return 0;
+	}
+
+	/* An empty iterator may have no segment array at all. */
+	if (!size)
+		return 0;
+
+	/* iovec and kvec have identical layouts */
+	if (likely(iter_is_iovec(i) || iov_iter_is_kvec(i)))
+		return iov_iter_alignment_iovec(i);
+
+	if (iov_iter_is_bvec(i))
+		return iov_iter_alignment_bvec(i);
+
+	/* With both xarray and folioq types, we're dealing with whole folios. */
+	if (iov_iter_is_folioq(i) || iov_iter_is_dmabuf_map(i))
+		return i->iov_offset | size;
+	if (iov_iter_is_xarray(i)) {
+		loff_t xstart;
+
+		__unsafe { xstart = i->xarray_start; }
+		return (xstart + i->iov_offset) | size;
+	}
+#else
 	if (likely(iter_is_ubuf(i))) {
 		size_t size = i->count;
 		if (size)
@@ -880,6 +1410,7 @@ unsigned long iov_iter_alignment(const struct iov_iter *i)
 		return i->iov_offset | i->count;
 	if (iov_iter_is_xarray(i))
 		return (i->xarray_start + i->iov_offset) | i->count;
+#endif
 
 	return 0;
 }
@@ -889,6 +1420,39 @@ unsigned long iov_iter_gap_alignment(const struct iov_iter *i)
 {
 	unsigned long res = 0;
 	unsigned long v = 0;
+#ifdef __SAFE_C__
+	size_t size;
+	unsigned long nr_segs;
+	const struct iovec *__bidi_indexable iov_arr;
+	unsigned k;
+
+	if (iter_is_ubuf(i) || iov_iter_is_dmabuf_map(i))
+		return 0;
+
+	if (WARN_ON(!iter_is_iovec(i)))
+		return ~0U;
+
+	__unsafe {
+		size = i->count;
+		nr_segs = i->nr_segs;
+		iov_arr = __unsafe_forge_bidi_indexable(
+			const struct iovec *, iter_iov(i),
+			nr_segs * sizeof(*iov_arr));
+	}
+
+	for (k = 0; k < nr_segs; k++) {
+		const struct iovec *iov = &iov_arr[k];
+		if (iov->iov_len) {
+			unsigned long base = (unsigned long)iov->iov_base;
+			if (v) // if not the first one
+				res |= base | v; // this start | previous end
+			v = base + iov->iov_len;
+			if (size <= iov->iov_len)
+				break;
+			size -= iov->iov_len;
+		}
+	}
+#else
 	size_t size = i->count;
 	unsigned k;
 
@@ -910,6 +1474,7 @@ unsigned long iov_iter_gap_alignment(const struct iov_iter *i)
 			size -= iov->iov_len;
 		}
 	}
+#endif
 	return res;
 }
 EXPORT_SYMBOL(iov_iter_gap_alignment);
@@ -934,10 +1499,23 @@ static ssize_t iter_folioq_get_pages(struct iov_iter *iter,
 				     struct page ***ppages, size_t maxsize,
 				     unsigned maxpages, size_t *_start_offset)
 {
+#ifdef __SAFE_C__
+	const struct folio_queue *folioq;
+	struct page *__single *__bidi_indexable pages;
+	unsigned int slot;
+	size_t extracted = 0, count, iov_offset = iter->iov_offset;
+
+	__unsafe {
+		folioq = iter->folioq;
+		slot = iter->folioq_slot;
+		count = iter->count;
+	}
+#else
 	const struct folio_queue *folioq = iter->folioq;
 	struct page **pages;
 	unsigned int slot = iter->folioq_slot;
 	size_t extracted = 0, count = iter->count, iov_offset = iter->iov_offset;
+#endif
 
 	if (slot >= folioq_nr_slots(folioq)) {
 		folioq = folioq->next;
@@ -950,7 +1528,11 @@ static ssize_t iter_folioq_get_pages(struct iov_iter *iter,
 	if (!maxpages)
 		return -ENOMEM;
 	*_start_offset = iov_offset & ~PAGE_MASK;
-	pages = *ppages;
+	__unsafe {
+		pages = __unsafe_forge_bidi_indexable(
+			struct page *__single *, *ppages,
+			(size_t)maxpages * sizeof(*pages));
+	}
 
 	for (;;) {
 		struct folio *folio = folioq_folio(folioq, slot);
@@ -982,21 +1564,55 @@ static ssize_t iter_folioq_get_pages(struct iov_iter *iter,
 		}
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		iter->count = count;
+		iter->folioq = folioq;
+		iter->folioq_slot = slot;
+	}
+	iter->iov_offset = iov_offset;
+#else
 	iter->count = count;
 	iter->iov_offset = iov_offset;
 	iter->folioq = folioq;
 	iter->folioq_slot = slot;
+#endif
 	return extracted;
 }
 
-static ssize_t iter_xarray_populate_pages(struct page **pages, struct xarray *xa,
+static ssize_t iter_xarray_populate_pages(struct page *__single *__safec_counted_by(nr_pages) pages,
+					  struct xarray *xa,
 					  pgoff_t index, unsigned int nr_pages)
 {
 	XA_STATE(xas, xa, index);
+#ifdef __SAFE_C__
+	void *__single entry;
+#else
 	struct folio *folio;
+#endif
 	unsigned int ret = 0;
 
 	rcu_read_lock();
+#ifdef __SAFE_C__
+	for (entry = xas_load(&xas); entry; entry = xas_next(&xas)) {
+		struct folio *__single folio;
+
+		if (xas_retry(&xas, entry))
+			continue;
+
+		/* Has the folio moved or been split? */
+		if (unlikely(entry != xas_reload(&xas))) {
+			xas_reset(&xas);
+			continue;
+		}
+
+		__unsafe { folio = __unsafe_forge_single(struct folio *, entry); }
+		pages[ret] = folio_file_page(folio, xas.xa_index);
+		folio_get(folio);
+		if (++ret == nr_pages)
+			break;
+	}
+#else
 	for (folio = xas_load(&xas); folio; folio = xas_next(&xas)) {
 		if (xas_retry(&xas, folio))
 			continue;
@@ -1012,6 +1628,7 @@ static ssize_t iter_xarray_populate_pages(struct page **pages, struct xarray *xa
 		if (++ret == nr_pages)
 			break;
 	}
+#endif
 	rcu_read_unlock();
 	return ret;
 }
@@ -1024,7 +1641,7 @@ static ssize_t iter_xarray_get_pages(struct iov_iter *i,
 	pgoff_t index;
 	loff_t pos;
 
-	pos = i->xarray_start + i->iov_offset;
+	__unsafe { pos = i->xarray_start + i->iov_offset; }
 	index = pos >> PAGE_SHIFT;
 	offset = pos & ~PAGE_MASK;
 	*_start_offset = offset;
@@ -1032,13 +1649,28 @@ static ssize_t iter_xarray_get_pages(struct iov_iter *i,
 	count = want_pages_array(pages, maxsize, offset, maxpages);
 	if (!count)
 		return -ENOMEM;
+#ifdef __SAFE_C__
+	{
+		struct xarray *xa;
+		struct page *__single *__bidi_indexable p;
+
+		__unsafe {
+			xa = i->xarray;
+			p = __unsafe_forge_bidi_indexable(
+				struct page *__single *, *pages,
+				(size_t)count * sizeof(*p));
+		}
+		nr = iter_xarray_populate_pages(p, xa, index, count);
+	}
+#else
 	nr = iter_xarray_populate_pages(*pages, i->xarray, index, count);
+#endif
 	if (nr == 0)
 		return 0;
 
 	maxsize = min_t(size_t, nr * PAGE_SIZE - offset, maxsize);
 	i->iov_offset += maxsize;
-	i->count -= maxsize;
+	__unsafe { i->count -= maxsize; }
 	return maxsize;
 }
 
@@ -1048,9 +1680,40 @@ static unsigned long first_iovec_segment(const struct iov_iter *i, size_t *size)
 	size_t skip;
 	long k;
 
-	if (iter_is_ubuf(i))
-		return (unsigned long)i->ubuf + i->iov_offset;
+	if (iter_is_ubuf(i)) {
+#ifdef __SAFE_C__
+		unsigned long addr;
 
+		__unsafe { addr = (unsigned long)i->ubuf; }
+		return addr + i->iov_offset;
+#else
+		return (unsigned long)i->ubuf + i->iov_offset;
+#endif
+	}
+
+#ifdef __SAFE_C__
+	{
+		unsigned long nr_segs;
+		const struct iovec *__bidi_indexable iov_arr;
+
+		__unsafe {
+			nr_segs = i->nr_segs;
+			iov_arr = __unsafe_forge_bidi_indexable(
+				const struct iovec *, iter_iov(i),
+				nr_segs * sizeof(*iov_arr));
+		}
+		for (k = 0, skip = i->iov_offset; k < nr_segs; k++, skip = 0) {
+			const struct iovec *iov = &iov_arr[k];
+			size_t len = iov->iov_len - skip;
+
+			if (unlikely(!len))
+				continue;
+			if (*size > len)
+				*size = len;
+			return (unsigned long)iov->iov_base + skip;
+		}
+	}
+#else
 	for (k = 0, skip = i->iov_offset; k < i->nr_segs; k++, skip = 0) {
 		const struct iovec *iov = iter_iov(i) + k;
 		size_t len = iov->iov_len - skip;
@@ -1061,6 +1724,7 @@ static unsigned long first_iovec_segment(const struct iov_iter *i, size_t *size)
 			*size = len;
 		return (unsigned long)iov->iov_base + skip;
 	}
+#endif
 	BUG(); // if it had been empty, we wouldn't get called
 }
 
@@ -1071,11 +1735,29 @@ static struct page *first_bvec_segment(const struct iov_iter *i,
 	struct page *page;
 	size_t skip = i->iov_offset, len;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		const struct bio_vec *bvec = i->bvec;
+		size_t np;
+
+		len = bvec->bv_len - skip;
+		if (*size > len)
+			*size = len;
+		skip += bvec->bv_offset;
+		np = skip / PAGE_SIZE;
+		page = __unsafe_forge_single(
+			struct page *,
+			__unsafe_forge_bidi_indexable(
+				struct page *, bvec->bv_page,
+				(np + 1) * sizeof(*page)) + np);
+	}
+#else
 	len = i->bvec->bv_len - skip;
 	if (*size > len)
 		*size = len;
 	skip += i->bvec->bv_offset;
 	page = i->bvec->bv_page + skip / PAGE_SIZE;
+#endif
 	*start = skip % PAGE_SIZE;
 	return page;
 }
@@ -1086,8 +1768,10 @@ static ssize_t __iov_iter_get_pages_alloc(struct iov_iter *i,
 {
 	unsigned int n, gup_flags = 0;
 
-	if (maxsize > i->count)
-		maxsize = i->count;
+	__unsafe {
+		if (maxsize > i->count)
+			maxsize = i->count;
+	}
 	if (!maxsize)
 		return 0;
 	if (maxsize > MAX_RW_COUNT)
@@ -1116,6 +1800,42 @@ static ssize_t __iov_iter_get_pages_alloc(struct iov_iter *i,
 		return maxsize;
 	}
 	if (iov_iter_is_bvec(i)) {
+#ifdef __SAFE_C__
+		struct page *__single *__bidi_indexable p;
+		struct page *__bidi_indexable pg;
+		struct page *__single page;
+
+		page = first_bvec_segment(i, &maxsize, start);
+		n = want_pages_array(pages, maxsize, *start, maxpages);
+		if (!n)
+			return -ENOMEM;
+		__unsafe {
+			p = __unsafe_forge_bidi_indexable(
+				struct page *__single *, *pages,
+				(size_t)n * sizeof(*p));
+			pg = __unsafe_forge_bidi_indexable(
+				struct page *, page,
+				(size_t)n * sizeof(*pg));
+		}
+		for (int k = 0; k < n; k++) {
+			struct folio *folio = page_folio(&pg[k]);
+			p[k] = &pg[k];
+			if (!folio_test_slab(folio))
+				folio_get(folio);
+		}
+		maxsize = min_t(size_t, maxsize, n * PAGE_SIZE - *start);
+		__unsafe {
+			i->count -= maxsize;
+			i->iov_offset += maxsize;
+			if (i->iov_offset == i->bvec->bv_len) {
+				i->iov_offset = 0;
+				i->bvec = __unsafe_forge_single(
+					const struct bio_vec *,
+					(uintptr_t)i->bvec + sizeof(*i->bvec));
+				i->nr_segs--;
+			}
+		}
+#else
 		struct page **p;
 		struct page *page;
 
@@ -1138,6 +1858,7 @@ static ssize_t __iov_iter_get_pages_alloc(struct iov_iter *i,
 			i->bvec++;
 			i->nr_segs--;
 		}
+#endif
 		return maxsize;
 	}
 	if (iov_iter_is_folioq(i))
@@ -1163,12 +1884,12 @@ ssize_t iov_iter_get_pages_alloc2(struct iov_iter *i,
 {
 	ssize_t len;
 
-	*pages = NULL;
+	__unsafe { *pages = __unsafe_forge_single(struct page **, NULL); }
 
 	len = __iov_iter_get_pages_alloc(i, pages, maxsize, ~0U, start);
 	if (len <= 0) {
 		kvfree(*pages);
-		*pages = NULL;
+		__unsafe { *pages = __unsafe_forge_single(struct page **, NULL); }
 	}
 	return len;
 }
@@ -1176,6 +1897,40 @@ EXPORT_SYMBOL(iov_iter_get_pages_alloc2);
 
 static int iov_npages(const struct iov_iter *i, int maxpages)
 {
+#ifdef __SAFE_C__
+	size_t skip = i->iov_offset, size;
+	unsigned long nr_segs;
+	const struct iovec *__bidi_indexable p;
+	int npages = 0;
+
+	__unsafe {
+		size = i->count;
+		nr_segs = i->nr_segs;
+		p = __unsafe_forge_bidi_indexable(
+			const struct iovec *, iter_iov(i),
+			nr_segs * sizeof(*p));
+	}
+
+	for (; size; skip = 0, p++) {
+		const void __user *__single uaddr;
+		unsigned offs;
+		size_t len = min(p->iov_len - skip, size);
+
+		__unsafe {
+			uaddr = __unsafe_forge_single(
+				const void __user *,
+				(uintptr_t)p->iov_base + skip);
+		}
+		offs = offset_in_page(uaddr);
+
+		if (len) {
+			size -= len;
+			npages += DIV_ROUND_UP(offs + len, PAGE_SIZE);
+			if (unlikely(npages > maxpages))
+				return maxpages;
+		}
+	}
+#else
 	size_t skip = i->iov_offset, size = i->count;
 	const struct iovec *p;
 	int npages = 0;
@@ -1191,11 +1946,36 @@ static int iov_npages(const struct iov_iter *i, int maxpages)
 				return maxpages;
 		}
 	}
+#endif
 	return npages;
 }
 
 static int bvec_npages(const struct iov_iter *i, int maxpages)
 {
+#ifdef __SAFE_C__
+	size_t skip = i->iov_offset, size;
+	unsigned long nr_segs;
+	const struct bio_vec *__bidi_indexable p;
+	int npages = 0;
+
+	__unsafe {
+		size = i->count;
+		nr_segs = i->nr_segs;
+		p = __unsafe_forge_bidi_indexable(
+			const struct bio_vec *, i->bvec,
+			nr_segs * sizeof(*p));
+	}
+
+	for (; size; skip = 0, p++) {
+		unsigned offs = (p->bv_offset + skip) % PAGE_SIZE;
+		size_t len = min(p->bv_len - skip, size);
+
+		size -= len;
+		npages += DIV_ROUND_UP(offs + len, PAGE_SIZE);
+		if (unlikely(npages > maxpages))
+			return maxpages;
+	}
+#else
 	size_t skip = i->iov_offset, size = i->count;
 	const struct bio_vec *p;
 	int npages = 0;
@@ -1209,11 +1989,47 @@ static int bvec_npages(const struct iov_iter *i, int maxpages)
 		if (unlikely(npages > maxpages))
 			return maxpages;
 	}
+#endif
 	return npages;
 }
 
 int iov_iter_npages(const struct iov_iter *i, int maxpages)
 {
+#ifdef __SAFE_C__
+	size_t count;
+
+	__unsafe { count = i->count; }
+	if (unlikely(!count))
+		return 0;
+	if (likely(iter_is_ubuf(i))) {
+		unsigned offs;
+		int npages;
+
+		__unsafe {
+			offs = offset_in_page((unsigned long)i->ubuf + i->iov_offset);
+		}
+		npages = DIV_ROUND_UP(offs + count, PAGE_SIZE);
+		return min(npages, maxpages);
+	}
+	/* iovec and kvec have identical layouts */
+	if (likely(iter_is_iovec(i) || iov_iter_is_kvec(i)))
+		return iov_npages(i, maxpages);
+	if (iov_iter_is_bvec(i))
+		return bvec_npages(i, maxpages);
+	if (iov_iter_is_folioq(i)) {
+		unsigned offset = i->iov_offset % PAGE_SIZE;
+		int npages = DIV_ROUND_UP(offset + count, PAGE_SIZE);
+		return min(npages, maxpages);
+	}
+	if (iov_iter_is_xarray(i)) {
+		unsigned offset;
+		int npages;
+
+		__unsafe { offset = (i->xarray_start + i->iov_offset) % PAGE_SIZE; }
+		npages = DIV_ROUND_UP(offset + count, PAGE_SIZE);
+		return min(npages, maxpages);
+	}
+#else
 	if (unlikely(!i->count))
 		return 0;
 	if (likely(iter_is_ubuf(i))) {
@@ -1236,6 +2052,7 @@ int iov_iter_npages(const struct iov_iter *i, int maxpages)
 		int npages = DIV_ROUND_UP(offset + i->count, PAGE_SIZE);
 		return min(npages, maxpages);
 	}
+#endif
 	return 0;
 }
 EXPORT_SYMBOL(iov_iter_npages);
@@ -1243,6 +2060,28 @@ EXPORT_SYMBOL(iov_iter_npages);
 const void *dup_iter(struct iov_iter *new, struct iov_iter *old, gfp_t flags)
 {
 	*new = *old;
+#ifdef __SAFE_C__
+	if (iov_iter_is_bvec(new)) {
+		const struct bio_vec *bvec;
+
+		__unsafe {
+			bvec = kmemdup_array(new->bvec, new->nr_segs,
+					     sizeof(struct bio_vec), flags);
+			new->bvec = bvec;
+		}
+		return bvec;
+	} else if (iov_iter_is_kvec(new) || iter_is_iovec(new)) {
+		/* iovec and kvec have identical layout */
+		const struct iovec *iov;
+
+		__unsafe {
+			iov = kmemdup_array(new->__iov, new->nr_segs,
+					    sizeof(struct iovec), flags);
+			new->__iov = iov;
+		}
+		return iov;
+	}
+#else
 	if (iov_iter_is_bvec(new))
 		return new->bvec = kmemdup_array(new->bvec,
 				    new->nr_segs, sizeof(struct bio_vec),
@@ -1252,6 +2091,7 @@ const void *dup_iter(struct iov_iter *new, struct iov_iter *old, gfp_t flags)
 		return new->__iov = kmemdup_array(new->__iov,
 				   new->nr_segs, sizeof(struct iovec),
 				   flags);
+#endif
 	return NULL;
 }
 EXPORT_SYMBOL(dup_iter);
@@ -1259,6 +2099,44 @@ EXPORT_SYMBOL(dup_iter);
 static __noclone int copy_compat_iovec_from_user(struct iovec *iov,
 		const struct iovec __user *uvec, u32 nr_segs)
 {
+#ifdef __SAFE_C__
+	const struct compat_iovec __user *__bidi_indexable uiov;
+	const struct compat_iovec __user *__single uiov_single;
+	struct iovec *__bidi_indexable iov_arr;
+	int ret = -EFAULT;
+	u32 i;
+
+	__unsafe {
+		uiov = __unsafe_forge_bidi_indexable(
+			const struct compat_iovec __user *,
+			(const void __user *)uvec,
+			(size_t)nr_segs * sizeof(*uiov));
+		uiov_single = __unsafe_forge_single(
+			const struct compat_iovec __user *, uiov);
+		iov_arr = __unsafe_forge_bidi_indexable(
+			struct iovec *, iov,
+			(size_t)nr_segs * sizeof(*iov_arr));
+	}
+
+	if (!user_access_begin(uiov_single, nr_segs * sizeof(*uiov)))
+		return -EFAULT;
+
+	for (i = 0; i < nr_segs; i++) {
+		compat_uptr_t buf;
+		compat_ssize_t len;
+
+		unsafe_get_user(len, &uiov[i].iov_len, uaccess_end);
+		unsafe_get_user(buf, &uiov[i].iov_base, uaccess_end);
+
+		/* check for compat_size_t not fitting in compat_ssize_t .. */
+		if (len < 0) {
+			ret = -EINVAL;
+			goto uaccess_end;
+		}
+		iov_arr[i].iov_base = compat_ptr(buf);
+		iov_arr[i].iov_len = len;
+	}
+#else
 	const struct compat_iovec __user *uiov =
 		(const struct compat_iovec __user *)uvec;
 	int ret = -EFAULT;
@@ -1282,6 +2160,7 @@ static __noclone int copy_compat_iovec_from_user(struct iovec *iov,
 		iov[i].iov_base = compat_ptr(buf);
 		iov[i].iov_len = len;
 	}
+#endif
 
 	ret = 0;
 uaccess_end:
@@ -1293,7 +2172,40 @@ static __noclone int copy_iovec_from_user(struct iovec *iov,
 		const struct iovec __user *uiov, unsigned long nr_segs)
 {
 	int ret = -EFAULT;
+#ifdef __SAFE_C__
+	const struct iovec __user *__bidi_indexable uiov_cur;
+	struct iovec *__bidi_indexable iov_cur;
 
+	__unsafe {
+		uiov_cur = __unsafe_forge_bidi_indexable(
+			const struct iovec __user *, uiov,
+			nr_segs * sizeof(*uiov_cur));
+		iov_cur = __unsafe_forge_bidi_indexable(
+			struct iovec *, iov,
+			nr_segs * sizeof(*iov_cur));
+	}
+
+	if (!user_access_begin(uiov, nr_segs * sizeof(*uiov)))
+		return -EFAULT;
+
+	do {
+		void __user *__single buf;
+		ssize_t len;
+
+		unsafe_get_user(len, &uiov_cur->iov_len, uaccess_end);
+		unsafe_get_user(buf, &uiov_cur->iov_base, uaccess_end);
+
+		/* check for size_t not fitting in ssize_t .. */
+		if (unlikely(len < 0)) {
+			ret = -EINVAL;
+			goto uaccess_end;
+		}
+		iov_cur->iov_base = buf;
+		iov_cur->iov_len = len;
+
+		uiov_cur++; iov_cur++;
+	} while (--nr_segs);
+#else
 	if (!user_access_begin(uiov, nr_segs * sizeof(*uiov)))
 		return -EFAULT;
 
@@ -1314,12 +2226,24 @@ static __noclone int copy_iovec_from_user(struct iovec *iov,
 
 		uiov++; iov++;
 	} while (--nr_segs);
+#endif
 
 	ret = 0;
 uaccess_end:
 	user_access_end();
 	return ret;
 }
+
+#ifdef __SAFE_C__
+static __always_inline struct iovec *iov_err_ptr(long err)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct iovec *, (void *)err);
+	}
+}
+#else
+#define iov_err_ptr(err) ERR_PTR(err)
+#endif
 
 struct iovec *iovec_from_user(const struct iovec __user *uvec,
 		unsigned long nr_segs, unsigned long fast_segs,
@@ -1336,11 +2260,11 @@ struct iovec *iovec_from_user(const struct iovec __user *uvec,
 	if (nr_segs == 0)
 		return iov;
 	if (nr_segs > UIO_MAXIOV)
-		return ERR_PTR(-EINVAL);
+		return iov_err_ptr(-EINVAL);
 	if (nr_segs > fast_segs) {
 		iov = kmalloc_objs(struct iovec, nr_segs);
 		if (!iov)
-			return ERR_PTR(-ENOMEM);
+			return iov_err_ptr(-ENOMEM);
 	}
 
 	if (unlikely(compat))
@@ -1350,7 +2274,7 @@ struct iovec *iovec_from_user(const struct iovec __user *uvec,
 	if (ret) {
 		if (iov != fast_iov)
 			kfree(iov);
-		return ERR_PTR(ret);
+		return iov_err_ptr(ret);
 	}
 
 	return iov;
@@ -1366,7 +2290,7 @@ static ssize_t __import_iovec_ubuf(int type, const struct iovec __user *uvec,
 	struct iovec *iov = *iovp;
 	ssize_t ret;
 
-	*iovp = NULL;
+	__unsafe { *iovp = __unsafe_forge_single(struct iovec *, NULL); }
 
 	if (compat)
 		ret = copy_compat_iovec_from_user(iov, uvec, 1);
@@ -1378,7 +2302,7 @@ static ssize_t __import_iovec_ubuf(int type, const struct iovec __user *uvec,
 	ret = import_ubuf(type, iov->iov_base, iov->iov_len, i);
 	if (unlikely(ret))
 		return ret;
-	return i->count;
+	__unsafe { return i->count; }
 }
 
 ssize_t __import_iovec(int type, const struct iovec __user *uvec,
@@ -1388,13 +2312,16 @@ ssize_t __import_iovec(int type, const struct iovec __user *uvec,
 	ssize_t total_len = 0;
 	unsigned long seg;
 	struct iovec *iov;
+#ifdef __SAFE_C__
+	struct iovec *__bidi_indexable iov_arr;
+#endif
 
 	if (nr_segs == 1)
 		return __import_iovec_ubuf(type, uvec, iovp, i, compat);
 
 	iov = iovec_from_user(uvec, nr_segs, fast_segs, *iovp, compat);
 	if (IS_ERR(iov)) {
-		*iovp = NULL;
+		__unsafe { *iovp = __unsafe_forge_single(struct iovec *, NULL); }
 		return PTR_ERR(iov);
 	}
 
@@ -1406,6 +2333,35 @@ ssize_t __import_iovec(int type, const struct iovec __user *uvec,
 	 * Linux caps all read/write calls to MAX_RW_COUNT, and avoids the
 	 * overflow case.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		iov_arr = __unsafe_forge_bidi_indexable(
+			struct iovec *, iov,
+			nr_segs * sizeof(*iov_arr));
+	}
+	for (seg = 0; seg < nr_segs; seg++) {
+		ssize_t len = (ssize_t)iov_arr[seg].iov_len;
+
+		if (!access_ok(iov_arr[seg].iov_base, len)) {
+			if (iov != *iovp)
+				kfree(iov);
+			__unsafe { *iovp = __unsafe_forge_single(struct iovec *, NULL); }
+			return -EFAULT;
+		}
+
+		if (len > MAX_RW_COUNT - total_len) {
+			len = MAX_RW_COUNT - total_len;
+			iov_arr[seg].iov_len = len;
+		}
+		total_len += len;
+	}
+
+	iov_iter_init(i, type, iov, nr_segs, total_len);
+	if (iov == *iovp)
+		__unsafe { *iovp = __unsafe_forge_single(struct iovec *, NULL); }
+	else
+		*iovp = iov;
+#else
 	for (seg = 0; seg < nr_segs; seg++) {
 		ssize_t len = (ssize_t)iov[seg].iov_len;
 
@@ -1428,6 +2384,7 @@ ssize_t __import_iovec(int type, const struct iovec __user *uvec,
 		*iovp = NULL;
 	else
 		*iovp = iov;
+#endif
 	return total_len;
 }
 
@@ -1493,7 +2450,7 @@ void iov_iter_restore(struct iov_iter *i, struct iov_iter_state *state)
 			 !iov_iter_is_dmabuf_map(i)))
 		return;
 	i->iov_offset = state->iov_offset;
-	i->count = state->count;
+	__unsafe { i->count = state->count; }
 	if (iter_is_ubuf(i) || iov_iter_is_dmabuf_map(i))
 		return;
 	/*
@@ -1506,11 +2463,27 @@ void iov_iter_restore(struct iov_iter *i, struct iov_iter_state *state)
 	 * not. Be safe and handle it separately.
 	 */
 	BUILD_BUG_ON(sizeof(struct iovec) != sizeof(struct kvec));
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned long delta = state->nr_segs - i->nr_segs;
+
+		if (iov_iter_is_bvec(i))
+			i->bvec = __unsafe_forge_single(
+				const struct bio_vec *,
+				(uintptr_t)i->bvec - delta * sizeof(*i->bvec));
+		else
+			i->__iov = __unsafe_forge_single(
+				const struct iovec *,
+				(uintptr_t)i->__iov - delta * sizeof(*i->__iov));
+		i->nr_segs = state->nr_segs;
+	}
+#else
 	if (iov_iter_is_bvec(i))
 		i->bvec -= state->nr_segs - i->nr_segs;
 	else
 		i->__iov -= state->nr_segs - i->nr_segs;
 	i->nr_segs = state->nr_segs;
+#endif
 }
 EXPORT_SYMBOL_FOR_MODULES(iov_iter_restore, "vmw_vsock_virtio_transport_common");
 
@@ -1524,10 +2497,22 @@ static ssize_t iov_iter_extract_folioq_pages(struct iov_iter *i,
 					     iov_iter_extraction_t extraction_flags,
 					     size_t *offset0)
 {
+#ifdef __SAFE_C__
+	const struct folio_queue *folioq;
+	struct page *__single *__bidi_indexable p;
+	unsigned int nr = 0;
+	size_t extracted = 0, offset, slot;
+
+	__unsafe {
+		folioq = i->folioq;
+		slot = i->folioq_slot;
+	}
+#else
 	const struct folio_queue *folioq = i->folioq;
 	struct page **p;
 	unsigned int nr = 0;
 	size_t extracted = 0, offset, slot = i->folioq_slot;
+#endif
 
 	if (slot >= folioq_nr_slots(folioq)) {
 		folioq = folioq->next;
@@ -1542,7 +2527,11 @@ static ssize_t iov_iter_extract_folioq_pages(struct iov_iter *i,
 	maxpages = want_pages_array(pages, maxsize, offset, maxpages);
 	if (!maxpages)
 		return -ENOMEM;
-	p = *pages;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(
+			struct page *__single *, *pages,
+			(size_t)maxpages * sizeof(*p));
+	}
 
 	for (;;) {
 		struct folio *folio = folioq_folio(folioq, slot);
@@ -1551,7 +2540,7 @@ static ssize_t iov_iter_extract_folioq_pages(struct iov_iter *i,
 
 		if (offset < fsize) {
 			part = umin(part, umin(maxsize - extracted, fsize - offset));
-			i->count -= part;
+			__unsafe { i->count -= part; }
 			i->iov_offset += part;
 			extracted += part;
 
@@ -1571,8 +2560,10 @@ static ssize_t iov_iter_extract_folioq_pages(struct iov_iter *i,
 		}
 	}
 
-	i->folioq = folioq;
-	i->folioq_slot = slot;
+	__unsafe {
+		i->folioq = folioq;
+		i->folioq_slot = slot;
+	}
 	return extracted;
 }
 
@@ -1586,6 +2577,60 @@ static ssize_t iov_iter_extract_xarray_pages(struct iov_iter *i,
 					     iov_iter_extraction_t extraction_flags,
 					     size_t *offset0)
 {
+#ifdef __SAFE_C__
+	struct page *__single *__bidi_indexable p;
+	void *__single entry;
+	unsigned int nr = 0, offset;
+	loff_t pos;
+	bool will_alloc = !*pages;
+	struct xarray *xa;
+
+	__unsafe {
+		pos = i->xarray_start + i->iov_offset;
+		xa = i->xarray;
+	}
+	XA_STATE(xas, xa, pos >> PAGE_SHIFT);
+
+	offset = pos & ~PAGE_MASK;
+	*offset0 = offset;
+
+	maxpages = want_pages_array(pages, maxsize, offset, maxpages);
+	if (!maxpages)
+		return -ENOMEM;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(
+			struct page *__single *, *pages,
+			(size_t)maxpages * sizeof(*p));
+	}
+
+	rcu_read_lock();
+	for (entry = xas_load(&xas); entry; entry = xas_next(&xas)) {
+		struct folio *__single folio;
+
+		if (xas_retry(&xas, entry))
+			continue;
+
+		/* Has the folio moved or been split? */
+		if (unlikely(entry != xas_reload(&xas))) {
+			xas_reset(&xas);
+			continue;
+		}
+
+		__unsafe { folio = __unsafe_forge_single(struct folio *, entry); }
+		p[nr++] = folio_file_page(folio, xas.xa_index);
+		if (nr == maxpages)
+			break;
+	}
+	rcu_read_unlock();
+
+	if (!nr) {
+		if (will_alloc) {
+			kvfree(*pages);
+			__unsafe { *pages = __unsafe_forge_single(struct page **, NULL); }
+		}
+		return 0;
+	}
+#else
 	struct page **p;
 	struct folio *folio;
 	unsigned int nr = 0, offset;
@@ -1625,6 +2670,7 @@ static ssize_t iov_iter_extract_xarray_pages(struct iov_iter *i,
 		}
 		return 0;
 	}
+#endif
 
 	maxsize = min_t(size_t, nr * PAGE_SIZE - offset, maxsize);
 	iov_iter_advance(i, maxsize);
@@ -1644,7 +2690,61 @@ static ssize_t iov_iter_extract_bvec_pages(struct iov_iter *i,
 	size_t skip = i->iov_offset, size = 0;
 	struct bvec_iter bi;
 	int k = 0;
+#ifdef __SAFE_C__
+	struct page *__single *__bidi_indexable p;
+	unsigned long nr_segs;
 
+	__unsafe {
+		nr_segs = i->nr_segs;
+		if (nr_segs == 0)
+			return 0;
+		if (i->iov_offset == i->bvec->bv_len) {
+			i->iov_offset = 0;
+			i->nr_segs--;
+			i->bvec = __unsafe_forge_single(
+				const struct bio_vec *,
+				(uintptr_t)i->bvec + sizeof(*i->bvec));
+			skip = 0;
+		}
+		nr_segs = i->nr_segs;
+	}
+	bi.bi_idx = 0;
+	bi.bi_size = maxsize;
+	bi.bi_offset = skip;
+
+	maxpages = want_pages_array(pages, maxsize, skip, maxpages);
+	if (!maxpages)
+		return -ENOMEM;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(
+			struct page *__single *, *pages,
+			(size_t)maxpages * sizeof(*p));
+	}
+
+	while (bi.bi_size && bi.bi_idx < nr_segs) {
+		struct bio_vec bv;
+
+		__unsafe { bv = bvec_iter_bvec(i->bvec, bi); }
+
+		if (k) {
+			if (bv.bv_offset)
+				break;
+		} else {
+			*offset0 = bv.bv_offset;
+		}
+
+		p[k++] = bv.bv_page;
+		size += bv.bv_len;
+
+		if (k >= maxpages)
+			break;
+
+		if (bv.bv_offset + bv.bv_len != PAGE_SIZE)
+			break;
+
+		__unsafe { bvec_iter_advance_single(i->bvec, &bi, bv.bv_len); }
+	}
+#else
 	if (i->nr_segs == 0)
 		return 0;
 
@@ -1695,6 +2795,7 @@ static ssize_t iov_iter_extract_bvec_pages(struct iov_iter *i,
 
 		bvec_iter_advance_single(i->bvec, &bi, bv.bv_len);
 	}
+#endif
 
 	iov_iter_advance(i, size);
 	return size;
@@ -1710,6 +2811,63 @@ static ssize_t iov_iter_extract_kvec_pages(struct iov_iter *i,
 					   iov_iter_extraction_t extraction_flags,
 					   size_t *offset0)
 {
+#ifdef __SAFE_C__
+	struct page *__single *__bidi_indexable p;
+	struct page *page;
+	unsigned long kv_addr;
+	size_t skip = i->iov_offset, offset, len, size;
+	int k;
+
+	for (;;) {
+		__unsafe {
+			if (i->nr_segs == 0)
+				return 0;
+			size = min(maxsize, i->kvec->iov_len - skip);
+			if (size)
+				break;
+			i->iov_offset = 0;
+			i->nr_segs--;
+			i->kvec = __unsafe_forge_single(
+				const struct kvec *,
+				(uintptr_t)i->kvec + sizeof(*i->kvec));
+		}
+		skip = 0;
+	}
+
+	__unsafe { kv_addr = (unsigned long)i->kvec->iov_base + skip; }
+	offset = kv_addr & ~PAGE_MASK;
+	*offset0 = offset;
+
+	maxpages = want_pages_array(pages, size, offset, maxpages);
+	if (!maxpages)
+		return -ENOMEM;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(
+			struct page *__single *, *pages,
+			(size_t)maxpages * sizeof(*p));
+	}
+
+	kv_addr &= PAGE_MASK;
+	len = offset + size;
+	for (k = 0; k < maxpages; k++) {
+		size_t seg = min_t(size_t, len, PAGE_SIZE);
+		const void *__single kaddr;
+
+		__unsafe { kaddr = __unsafe_forge_single(const void *, (const void *)kv_addr); }
+		if (is_vmalloc_or_module_addr(kaddr))
+			page = vmalloc_to_page(kaddr);
+		else
+			page = virt_to_page(kaddr);
+		if (!page) {
+			WARN_ON_ONCE(1);
+			return -EFAULT;
+		}
+
+		p[k] = page;
+		len -= seg;
+		kv_addr += PAGE_SIZE;
+	}
+#else
 	struct page **p, *page;
 	const void *kaddr;
 	size_t skip = i->iov_offset, offset, len, size;
@@ -1750,6 +2908,7 @@ static ssize_t iov_iter_extract_kvec_pages(struct iov_iter *i,
 		len -= seg;
 		kaddr += PAGE_SIZE;
 	}
+#endif
 
 	size = min_t(size_t, size, maxpages * PAGE_SIZE - offset);
 	iov_iter_advance(i, size);
@@ -1798,7 +2957,7 @@ static ssize_t iov_iter_extract_user_pages(struct iov_iter *i,
 	if (unlikely(res <= 0)) {
 		if (will_alloc) {
 			kvfree(*pages);
-			*pages = NULL;
+			__unsafe { *pages = __unsafe_forge_single(struct page **, NULL); }
 		}
 		return res;
 	}
@@ -1858,7 +3017,7 @@ ssize_t iov_iter_extract_pages(struct iov_iter *i,
 			       iov_iter_extraction_t extraction_flags,
 			       size_t *offset0)
 {
-	maxsize = min_t(size_t, min_t(size_t, maxsize, i->count), MAX_RW_COUNT);
+	__unsafe { maxsize = min_t(size_t, min_t(size_t, maxsize, i->count), MAX_RW_COUNT); }
 	if (!maxsize)
 		return 0;
 
@@ -1889,6 +3048,37 @@ EXPORT_SYMBOL_GPL(iov_iter_extract_pages);
 static unsigned int get_contig_folio_len(struct page **pages,
 		unsigned int *num_pages, size_t left, size_t offset)
 {
+#ifdef __SAFE_C__
+	struct folio *folio = page_folio(*pages);
+	size_t contig_sz = min_t(size_t, PAGE_SIZE - offset, left);
+	unsigned int max_pages, i;
+	size_t folio_offset, len;
+	struct page *__single *__bidi_indexable pgs;
+
+	folio_offset = PAGE_SIZE * folio_page_idx(folio, *pages) + offset;
+	len = min(folio_size(folio) - folio_offset, left);
+
+	/*
+	 * We might COW a single page in the middle of a large folio, so we have
+	 * to check that all pages belong to the same folio.
+	 */
+	left -= contig_sz;
+	max_pages = DIV_ROUND_UP(offset + len, PAGE_SIZE);
+	__unsafe {
+		pgs = __unsafe_forge_bidi_indexable(
+			struct page *__single *, pages,
+			(size_t)max_pages * sizeof(*pgs));
+	}
+	for (i = 1; i < max_pages; i++) {
+		size_t next = min_t(size_t, PAGE_SIZE, left);
+
+		if (page_folio(pgs[i]) != folio ||
+		    (uintptr_t)pgs[i] != (uintptr_t)pgs[i - 1] + sizeof(struct page))
+			break;
+		contig_sz += next;
+		left -= next;
+	}
+#else
 	struct folio *folio = page_folio(pages[0]);
 	size_t contig_sz = min_t(size_t, PAGE_SIZE - offset, left);
 	unsigned int max_pages, i;
@@ -1912,6 +3102,7 @@ static unsigned int get_contig_folio_len(struct page **pages,
 		contig_sz += next;
 		left -= next;
 	}
+#endif
 
 	*num_pages = i;
 	return contig_sz;
@@ -1945,7 +3136,13 @@ ssize_t iov_iter_extract_bvecs(struct iov_iter *iter, struct bio_vec *bv,
 	unsigned short entries_left = max_vecs - *nr_vecs;
 	unsigned short nr_pages, i = 0;
 	size_t left, offset, len;
+#ifdef __SAFE_C__
+	struct bio_vec *__bidi_indexable bv_arr;
+	struct page *__single *__single pages;
+	struct page *__single *__bidi_indexable pgs;
+#else
 	struct page **pages;
+#endif
 	ssize_t size;
 
 	/*
@@ -1972,6 +3169,53 @@ ssize_t iov_iter_extract_bvecs(struct iov_iter *iter, struct bio_vec *bv,
 	 * without overwriting the temporary page array.
 	 */
 	BUILD_BUG_ON(PAGE_PTRS_PER_BVEC < 2);
+#ifdef __SAFE_C__
+	__unsafe {
+		bv_arr = __unsafe_forge_bidi_indexable(
+			struct bio_vec *, bv,
+			(size_t)max_vecs * sizeof(*bv_arr));
+		pages = __unsafe_forge_single(
+			struct page *__single *,
+			(struct page **)(bv_arr + *nr_vecs) +
+			entries_left * (PAGE_PTRS_PER_BVEC - 1));
+	}
+
+	size = iov_iter_extract_pages(iter, &pages, max_size, entries_left,
+			extraction_flags, &offset);
+	if (unlikely(size <= 0))
+		return size ? size : -EFAULT;
+
+	nr_pages = DIV_ROUND_UP(offset + size, PAGE_SIZE);
+	__unsafe {
+		pgs = __unsafe_forge_bidi_indexable(
+			struct page *__single *, pages,
+			(size_t)nr_pages * sizeof(*pgs));
+	}
+	for (left = size; left > 0; left -= len) {
+		unsigned int nr_to_add;
+		struct page **sub_pages;
+
+		if (*nr_vecs > 0 &&
+		    !zone_device_pages_have_same_pgmap(bv_arr[*nr_vecs - 1].bv_page,
+				pgs[i]))
+			break;
+
+		__unsafe {
+			sub_pages = __unsafe_forge_single(struct page **, &pgs[i]);
+		}
+		len = get_contig_folio_len(sub_pages, &nr_to_add, left, offset);
+		bvec_set_page(&bv_arr[*nr_vecs], pgs[i], len, offset);
+		i += nr_to_add;
+		(*nr_vecs)++;
+		offset = 0;
+	}
+
+	iov_iter_revert(iter, left);
+	if (iov_iter_extract_will_pin(iter)) {
+		while (i < nr_pages)
+			unpin_user_page(pgs[i++]);
+	}
+#else
 	pages = (struct page **)(bv + *nr_vecs) +
 		entries_left * (PAGE_PTRS_PER_BVEC - 1);
 
@@ -2001,6 +3245,7 @@ ssize_t iov_iter_extract_bvecs(struct iov_iter *iter, struct bio_vec *bv,
 		while (i < nr_pages)
 			unpin_user_page(pages[i++]);
 	}
+#endif
 	return size - left;
 }
 EXPORT_SYMBOL_GPL(iov_iter_extract_bvecs);

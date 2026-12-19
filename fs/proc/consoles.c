@@ -27,7 +27,15 @@ static int show_console_dev(struct seq_file *m, void *v)
 		{ CON_ANYTIME,		'a' },
 	};
 	char flags[ARRAY_SIZE(con_flags) + 1];
+#ifdef __SAFE_C__
+	struct console *__single con;
+
+	__unsafe {
+		con = (struct console *)v;
+	}
+#else
 	struct console *con = v;
+#endif
 	unsigned int a;
 	dev_t dev = 0;
 
@@ -56,7 +64,17 @@ static int show_console_dev(struct seq_file *m, void *v)
 	flags[a] = 0;
 
 	seq_setwidth(m, 21 - 1);
+#ifdef __SAFE_C__
+	{
+		char name[sizeof(con->name)];
+
+		memcpy(name, con->name, sizeof(name));
+		name[sizeof(name) - 1] = '\0';
+		seq_printf(m, "%s%d", name, con->index);
+	}
+#else
 	seq_printf(m, "%s%d", con->name, con->index);
+#endif
 	seq_pad(m, ' ');
 	seq_printf(m, "%c%c%c (%s)", con->read ? 'R' : '-',
 		   ((con->flags & CON_NBCON) || con->write) ? 'W' : '-',
@@ -71,7 +89,7 @@ static int show_console_dev(struct seq_file *m, void *v)
 static void *c_start(struct seq_file *m, loff_t *pos)
 	__acquires(&console_mutex)
 {
-	struct console *con;
+	struct console *__safec_nullable __single con;
 	loff_t off = 0;
 
 	/*
@@ -84,15 +102,28 @@ static void *c_start(struct seq_file *m, loff_t *pos)
 		if (off++ == *pos)
 			break;
 
-	return con;
+	__unsafe {
+		return __unsafe_forge_single(void *, con);
+	}
 }
 
 static void *c_next(struct seq_file *m, void *v, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	struct console *__single con;
+
+	__unsafe {
+		con = (struct console *)v;
+		++*pos;
+		return __unsafe_forge_single(void *,
+			hlist_entry_safe(con->node.next, struct console, node));
+	}
+#else
 	struct console *con = v;
 
 	++*pos;
 	return hlist_entry_safe(con->node.next, struct console, node);
+#endif
 }
 
 static void c_stop(struct seq_file *m, void *v)
@@ -110,7 +141,9 @@ static const struct seq_operations consoles_op = {
 
 static int __init proc_consoles_init(void)
 {
-	proc_create_seq("consoles", 0, NULL, &consoles_op);
+	__unsafe {
+		proc_create_seq("consoles", 0, NULL, &consoles_op);
+	}
 	return 0;
 }
 fs_initcall(proc_consoles_init);

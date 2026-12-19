@@ -16,7 +16,7 @@ static DEFINE_PER_CPU_PAGE_ALIGNED(struct entry_stack_page, entry_stack_storage)
 
 #ifdef CONFIG_X86_64
 static DEFINE_PER_CPU_PAGE_ALIGNED(struct exception_stacks, exception_stacks);
-DEFINE_PER_CPU(struct cea_exception_stacks*, cea_exception_stacks);
+DEFINE_PER_CPU(struct cea_exception_stacks *__safec_nullable, cea_exception_stacks);
 
 static DEFINE_PER_CPU_READ_MOSTLY(unsigned long, _cea_offset);
 
@@ -72,7 +72,9 @@ noinstr struct cpu_entry_area *get_cpu_entry_area(int cpu)
 	unsigned long va = CPU_ENTRY_AREA_PER_CPU + cea_offset(cpu) * CPU_ENTRY_AREA_SIZE;
 	BUILD_BUG_ON(sizeof(struct cpu_entry_area) % PAGE_SIZE != 0);
 
-	return (struct cpu_entry_area *) va;
+	__unsafe {
+		return __unsafe_forge_single(struct cpu_entry_area *, va);
+	}
 }
 EXPORT_SYMBOL(get_cpu_entry_area);
 
@@ -98,8 +100,27 @@ void cea_set_pte(void *cea_vaddr, phys_addr_t pa, pgprot_t flags)
 static void __init
 cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable dst;
+	char *__bidi_indexable src;
+	int i;
+
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(char *, cea_vaddr,
+						    (size_t)pages * PAGE_SIZE);
+		src = __unsafe_forge_bidi_indexable(char *, ptr,
+						    (size_t)pages * PAGE_SIZE);
+	}
+	for (i = 0; i < pages; i++, dst += PAGE_SIZE, src += PAGE_SIZE)
+		__unsafe {
+			cea_set_pte(__unsafe_forge_single(void *, dst),
+				    per_cpu_ptr_to_phys(__unsafe_forge_single(void *, src)),
+				    prot);
+		}
+#else
 	for ( ; pages; pages--, cea_vaddr+= PAGE_SIZE, ptr += PAGE_SIZE)
 		cea_set_pte(cea_vaddr, per_cpu_ptr_to_phys(ptr), prot);
+#endif
 }
 
 static void __init percpu_setup_debug_store(unsigned int cpu)

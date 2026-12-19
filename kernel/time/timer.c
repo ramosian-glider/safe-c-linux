@@ -62,6 +62,11 @@ __visible u64 jiffies_64 __cacheline_aligned_in_smp = INITIAL_JIFFIES;
 
 EXPORT_SYMBOL(jiffies_64);
 
+#ifdef __SAFE_C__
+struct hlist_node __safec_timer_entry_static;
+EXPORT_SYMBOL_GPL(__safec_timer_entry_static);
+#endif
+
 /*
  * The timer wheel has LVL_DEPTH array levels. Each level provides an array of
  * LVL_SIZE buckets. Each level is driven by its own clock and therefore each
@@ -250,7 +255,7 @@ EXPORT_SYMBOL(jiffies_64);
  */
 struct timer_base {
 	raw_spinlock_t		lock;
-	struct timer_list	*running_timer;
+	struct timer_list	*__safec_nullable running_timer;
 #ifdef CONFIG_PREEMPT_RT
 	spinlock_t		expiry_lock;
 	atomic_t		timer_waiters;
@@ -807,7 +812,8 @@ static inline void debug_timer_assert_init(struct timer_list *timer)
 static void do_init_timer(struct timer_list *timer,
 			  void (*func)(struct timer_list *),
 			  unsigned int flags,
-			  const char *name, struct lock_class_key *key);
+			  const char *__safec_nullable name,
+			  struct lock_class_key *__safec_nullable key);
 
 void timer_init_key_on_stack(struct timer_list *timer,
 			     void (*func)(struct timer_list *),
@@ -852,7 +858,8 @@ static inline void debug_assert_init(struct timer_list *timer)
 static void do_init_timer(struct timer_list *timer,
 			  void (*func)(struct timer_list *),
 			  unsigned int flags,
-			  const char *name, struct lock_class_key *key)
+			  const char *__safec_nullable name,
+			  struct lock_class_key *__safec_nullable key)
 {
 	timer->entry.pprev = NULL;
 	timer->function = func;
@@ -876,7 +883,8 @@ static void do_init_timer(struct timer_list *timer,
  */
 void timer_init_key(struct timer_list *timer,
 		    void (*func)(struct timer_list *), unsigned int flags,
-		    const char *name, struct lock_class_key *key)
+		    const char *__safec_nullable name,
+		    struct lock_class_key *__safec_nullable key)
 {
 	debug_init(timer);
 	do_init_timer(timer, func, flags, name, key);
@@ -892,7 +900,9 @@ static inline void detach_timer(struct timer_list *timer, bool clear_pending)
 	__hlist_del(entry);
 	if (clear_pending)
 		WRITE_ONCE(entry->pprev, NULL);
-	entry->next = LIST_POISON2;
+	__unsafe {
+		entry->next = __unsafe_forge_single(struct hlist_node *, LIST_POISON2);
+	}
 }
 
 static int detach_if_pending(struct timer_list *timer, struct timer_base *base,
@@ -1018,7 +1028,7 @@ static struct timer_base *lock_timer_base(struct timer_list *timer,
 static inline int
 __mod_timer(struct timer_list *timer, unsigned long expires, unsigned int options)
 {
-	unsigned long clk = 0, flags, bucket_expiry;
+	unsigned long clk = 0, flags, bucket_expiry = 0;
 	struct timer_base *base, *new_base;
 	unsigned int idx = UINT_MAX;
 	int ret = 0;
@@ -1784,8 +1794,9 @@ static void expire_timers(struct timer_base *base, struct hlist_head *head)
 
 		fn = timer->function;
 
-		if (WARN_ON_ONCE(!fn)) {
+		if (!fn) {
 			/* Should never happen. Emphasis on should! */
+			WARN_ON_ONCE(1);
 			base->running_timer = NULL;
 			continue;
 		}
@@ -1806,7 +1817,7 @@ static void expire_timers(struct timer_base *base, struct hlist_head *head)
 }
 
 static int collect_expired_timers(struct timer_base *base,
-				  struct hlist_head *heads)
+				  struct hlist_head *__safec_counted_by(LVL_DEPTH) heads)
 {
 	unsigned long clk = base->clk = base->next_expiry;
 	struct hlist_head *vec;
@@ -1818,7 +1829,7 @@ static int collect_expired_timers(struct timer_base *base,
 
 		if (__test_and_clear_bit(idx, base->pending_map)) {
 			vec = base->vectors + idx;
-			hlist_move_list(vec, heads++);
+			hlist_move_list(vec, &heads[levels]);
 			levels++;
 		}
 		/* Is it time to look at the next level? */

@@ -23,7 +23,7 @@
 
 static inline struct tcphdr *tcp_hdr(const struct sk_buff *skb)
 {
-	return (struct tcphdr *)skb_transport_header(skb);
+	__unsafe { return __unsafe_forge_single(struct tcphdr *, skb_transport_header(skb)); }
 }
 
 static inline unsigned int __tcp_hdrlen(const struct tcphdr *th)
@@ -38,7 +38,7 @@ static inline unsigned int tcp_hdrlen(const struct sk_buff *skb)
 
 static inline struct tcphdr *inner_tcp_hdr(const struct sk_buff *skb)
 {
-	return (struct tcphdr *)skb_inner_transport_header(skb);
+	__unsafe { return __unsafe_forge_single(struct tcphdr *, skb_inner_transport_header(skb)); }
 }
 
 static inline unsigned int inner_tcp_hdrlen(const struct sk_buff *skb)
@@ -542,8 +542,8 @@ struct tcp_sock {
 	/* fastopen_rsk points to request_sock that resulted in this big
 	 * socket. Used to retransmit SYNACKs etc.
 	 */
-	struct request_sock __rcu *fastopen_rsk;
-	struct saved_syn *saved_syn;
+	struct request_sock __rcu *__safec_nullable fastopen_rsk;
+	struct saved_syn *__safec_nullable saved_syn;
 };
 
 enum tsq_enum {
@@ -605,7 +605,11 @@ struct tcp_timewait_sock {
 
 static inline struct tcp_timewait_sock *tcp_twsk(const struct sock *sk)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct tcp_timewait_sock *, (void *)sk); }
+#else
 	return (struct tcp_timewait_sock *)sk;
+#endif
 }
 
 static inline bool tcp_passive_fastopen(const struct sock *sk)
@@ -631,7 +635,7 @@ static inline void tcp_move_syn(struct tcp_sock *tp,
 
 static inline void tcp_saved_syn_free(struct tcp_sock *tp)
 {
-	kfree_rcu(tp->saved_syn, rcu);
+	__unsafe { kfree_rcu(tp->saved_syn, rcu); }
 	tp->saved_syn = NULL;
 }
 

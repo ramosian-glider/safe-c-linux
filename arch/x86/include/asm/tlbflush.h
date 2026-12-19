@@ -71,6 +71,10 @@ struct tlb_context {
 	u64 tlb_gen;
 };
 
+#ifdef __SAFE_C__
+extern struct mm_struct __safec_loaded_mm_switching;
+#endif
+
 struct tlb_state {
 	/*
 	 * cpu_tlbstate.loaded_mm should match CR3 whenever interrupts
@@ -85,7 +89,11 @@ struct tlb_state {
 	 */
 	struct mm_struct *loaded_mm;
 
+#ifdef __SAFE_C__
+#define LOADED_MM_SWITCHING (&__safec_loaded_mm_switching)
+#else
 #define LOADED_MM_SWITCHING ((struct mm_struct *)1UL)
+#endif
 
 	/* Last user mm for optimizing IBPB */
 	union {
@@ -205,7 +213,7 @@ static inline void cr4_init_shadow(void)
 }
 
 extern unsigned long mmu_cr4_features;
-extern u32 *trampoline_cr4_features;
+extern u32 *__safec_nullable trampoline_cr4_features;
 
 /* How many pages can be invalidated with one INVLPGB. */
 extern u16 invlpgb_count_max;
@@ -248,7 +256,7 @@ struct flush_tlb_info {
 	 *   will be NULL, .end will be TLB_FLUSH_ALL, and .new_tlb_gen
 	 *   will be zero.
 	 */
-	struct mm_struct	*mm;
+	struct mm_struct	*__safec_nullable mm;
 	unsigned long		start;
 	unsigned long		end;
 	u64			new_tlb_gen;
@@ -314,7 +322,7 @@ static inline void mm_clear_asid_transition(struct mm_struct *mm)
 	WRITE_ONCE(mm->context.asid_transition, false);
 }
 
-static inline bool mm_in_asid_transition(struct mm_struct *mm)
+static inline bool mm_in_asid_transition(struct mm_struct *__safec_nullable mm)
 {
 	if (!cpu_feature_enabled(X86_FEATURE_INVLPGB))
 		return false;
@@ -329,7 +337,7 @@ static inline void mm_init_global_asid(struct mm_struct *mm) { }
 static inline void mm_free_global_asid(struct mm_struct *mm) { }
 static inline void mm_assign_global_asid(struct mm_struct *mm, u16 asid) { }
 static inline void mm_clear_asid_transition(struct mm_struct *mm) { }
-static inline bool mm_in_asid_transition(struct mm_struct *mm) { return false; }
+static inline bool mm_in_asid_transition(struct mm_struct *__safec_nullable mm) { return false; }
 #endif /* CONFIG_BROADCAST_TLB_FLUSH */
 
 #define flush_tlb_mm(mm)						\

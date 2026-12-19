@@ -16,11 +16,24 @@
  * WARNING: any const qualifier of @ptr is lost.
  * Do not use container_of() in new code.
  */
+#ifdef __SAFE_C__
+#define container_of(ptr, type, member) ({				\
+	static_assert(__same_type(*(ptr), typeof_member(type, member)) || \
+		      __same_type(*(ptr), void),			\
+		      "pointer type mismatch in container_of()");	\
+	type *__safec_c;						\
+	__unsafe {							\
+		__safec_c = __unsafe_forge_single(type *,		\
+			(unsigned long)(ptr) - offsetof(type, member));	\
+	}								\
+	__safec_c; })
+#else
 #define container_of(ptr, type, member) ({				\
 	static_assert(__same_type(*(ptr), typeof_member(type, member)) || \
 		      __same_type(*(ptr), void),			\
 		      "pointer type mismatch in container_of()");	\
 	(type *)((void *)(ptr) - offsetof(type, member)); })
+#endif
 
 /**
  * container_of_const - cast a member of a structure out to the containing

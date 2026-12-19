@@ -262,7 +262,12 @@ struct held_lock {
 /*
  * The class key takes no space if lockdep is disabled:
  */
-struct lock_class_key { };
+struct lock_class_key {
+#ifdef __SAFE_C__
+	/* Safe-C rejects &__key -> __single conversions for zero-sized structs. */
+	char __safec_pad;
+#endif
+};
 
 /*
  * The lockdep_map takes no space if lockdep is disabled:

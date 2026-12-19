@@ -274,7 +274,7 @@ struct handle_to_path_ctx {
 struct export_operations {
 	int (*encode_fh)(struct inode *inode, __u32 *fh, int *max_len,
 			struct inode *parent);
-	struct dentry * (*fh_to_dentry)(struct super_block *sb, struct fid *fid,
+	struct dentry *__safec_nullable (*fh_to_dentry)(struct super_block *sb, struct fid *fid,
 			int fh_len, int fh_type);
 	struct dentry * (*fh_to_parent)(struct super_block *sb, struct fid *fid,
 			int fh_len, int fh_type);
@@ -314,31 +314,31 @@ exportfs_cannot_lock(const struct export_operations *export_ops)
 }
 
 extern int exportfs_encode_inode_fh(struct inode *inode, struct fid *fid,
-				    int *max_len, struct inode *parent,
+				    int *max_len, struct inode *__safec_nullable parent,
 				    int flags);
 extern int exportfs_encode_fh(struct dentry *dentry, struct fid *fid,
 			      int *max_len, int flags);
 
-static inline bool exportfs_can_encode_fid(const struct export_operations *nop)
+static inline bool exportfs_can_encode_fid(const struct export_operations *__safec_nullable nop)
 {
 	return !nop || nop->encode_fh;
 }
 
-static inline bool exportfs_can_decode_fh(const struct export_operations *nop)
+static inline bool exportfs_can_decode_fh(const struct export_operations *__safec_nullable nop)
 {
 	return nop && nop->fh_to_dentry;
 }
 
-static inline bool exportfs_may_export(const struct export_operations *nop)
+static inline bool exportfs_may_export(const struct export_operations *__safec_nullable nop)
 {
 	/*
 	 * Do not allow nfs export for filesystems with custom ->open() or
 	 * ->permission() ops, which nfsd does not respect (e.g. pidfs, nsfs).
 	 */
-	return exportfs_can_decode_fh(nop) && !nop->open && !nop->permission;
+	return nop && exportfs_can_decode_fh(nop) && !nop->open && !nop->permission;
 }
 
-static inline bool exportfs_can_encode_fh(const struct export_operations *nop,
+static inline bool exportfs_can_encode_fh(const struct export_operations *__safec_nullable nop,
 					  int fh_flags)
 {
 	/*

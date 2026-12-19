@@ -10,7 +10,7 @@
 
 static inline void print_irq_desc(unsigned int irq, struct irq_desc *desc)
 {
-	static DEFINE_RATELIMIT_STATE(ratelimit, 5 * HZ, 5);
+	__unsafe static DEFINE_RATELIMIT_STATE(ratelimit, 5 * HZ, 5);
 
 	if (!__ratelimit(&ratelimit))
 		return;

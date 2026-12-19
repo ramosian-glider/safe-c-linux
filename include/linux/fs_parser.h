@@ -13,7 +13,7 @@
 struct path;
 
 struct constant_table {
-	const char	*name;
+	const char	*__safec_nullable name;
 	int		value;
 };
 
@@ -38,14 +38,14 @@ fs_param_type fs_param_is_bool, fs_param_is_u32, fs_param_is_s32, fs_param_is_u6
  * should be used to generate elements of this type.
  */
 struct fs_parameter_spec {
-	const char		*name;
-	fs_param_type		*type;	/* The desired parameter type */
+	const char		*__safec_nullable name;
+	fs_param_type		*__safec_nullable type;	/* The desired parameter type */
 	u8			opt;	/* Option number (returned by fs_parse()) */
 	unsigned short		flags;
 #define fs_param_neg_with_no	0x0002	/* "noxxx" is negative param */
 #define fs_param_can_be_empty	0x0004	/* "xxx=" is allowed */
 #define fs_param_deprecated	0x0008	/* The param is deprecated */
-	const void		*data;
+	const void *__safec_nullable __unsafe_indexable data;
 };
 
 /*
@@ -82,7 +82,11 @@ extern int fs_lookup_param(struct fs_context *fc,
 			   unsigned int flags,
 			   struct path *_path);
 
+#ifdef __SAFE_C__
+extern int lookup_constant(const struct constant_table *tbl, const char *name, int not_found);
+#else
 extern int lookup_constant(const struct constant_table tbl[], const char *name, int not_found);
+#endif
 
 #ifdef CONFIG_VALIDATE_FS_PARSER
 extern bool fs_validate_description(const char *name,
@@ -116,10 +120,17 @@ static inline bool fs_validate_description(const char *name,
 			__fsparam(NULL, NAME, OPT, fs_param_neg_with_no, NULL)
 #define fsparam_bool(NAME, OPT)	__fsparam(fs_param_is_bool, NAME, OPT, 0, NULL)
 #define fsparam_u32(NAME, OPT)	__fsparam(fs_param_is_u32, NAME, OPT, 0, NULL)
+#ifdef __SAFE_C__
+#define fsparam_u32oct(NAME, OPT) \
+			__fsparam(fs_param_is_u32, NAME, OPT, 0, (const void *_Unchecked)8)
+#define fsparam_u32hex(NAME, OPT) \
+			__fsparam(fs_param_is_u32, NAME, OPT, 0, (const void *_Unchecked)16)
+#else
 #define fsparam_u32oct(NAME, OPT) \
 			__fsparam(fs_param_is_u32, NAME, OPT, 0, (void *)8)
 #define fsparam_u32hex(NAME, OPT) \
 			__fsparam(fs_param_is_u32, NAME, OPT, 0, (void *)16)
+#endif
 #define fsparam_s32(NAME, OPT)	__fsparam(fs_param_is_s32, NAME, OPT, 0, NULL)
 #define fsparam_u64(NAME, OPT)	__fsparam(fs_param_is_u64, NAME, OPT, 0, NULL)
 #define fsparam_enum(NAME, OPT, array)	__fsparam(fs_param_is_enum, NAME, OPT, 0, array)

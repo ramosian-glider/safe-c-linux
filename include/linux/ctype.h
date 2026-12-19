@@ -18,7 +18,11 @@
 #define _X	0x40	/* hex digit */
 #define _SP	0x80	/* hard space (0x20) */
 
+#ifdef __SAFE_C__
+extern const unsigned char _ctype[256];
+#else
 extern const unsigned char _ctype[];
+#endif
 
 #define __ismask(x) (_ctype[(int)(unsigned char)(x)])
 

@@ -26,7 +26,7 @@
  * wakeup path.
  */
 static DEFINE_SPINLOCK(kernfs_pr_cont_lock);
-static char kernfs_pr_cont_buf[PATH_MAX];	/* protected by pr_cont_lock */
+__unsafe static char kernfs_pr_cont_buf[PATH_MAX];	/* protected by pr_cont_lock */
 
 #define rb_to_kn(X) rb_entry((X), struct kernfs_node, rb)
 
@@ -64,7 +64,7 @@ static size_t kernfs_depth(struct kernfs_node *from, struct kernfs_node *to)
 	return depth;
 }
 
-static struct kernfs_node *kernfs_common_ancestor(struct kernfs_node *a,
+static struct kernfs_node *__safec_nullable kernfs_common_ancestor(struct kernfs_node *a,
 						  struct kernfs_node *b)
 {
 	size_t da, db;
@@ -124,50 +124,65 @@ static struct kernfs_node *kernfs_common_ancestor(struct kernfs_node *a,
  * greater than @buflen, @buf contains the truncated path with the trailing
  * '\0'.  On error, -errno is returned.
  */
-static int kernfs_path_from_node_locked(struct kernfs_node *kn_to,
-					struct kernfs_node *kn_from,
+static int kernfs_path_from_node_locked(struct kernfs_node *__safec_nullable kn_to,
+					struct kernfs_node *__safec_nullable kn_from,
 					char *buf, size_t buflen)
 {
-	struct kernfs_node *kn, *common;
+	struct kernfs_node *kn, *__safec_nullable common;
 	const char parent_str[] = "/..";
 	size_t depth_from, depth_to, len = 0;
 	ssize_t copied;
 	int i, j;
+#ifdef __SAFE_C__
+	char *p;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(char *, buf, buflen);
+	}
+#else
+	char *p = buf;
+#endif
 
 	if (!kn_to)
 		return strscpy(buf, "(null)", buflen);
 
 	if (!kn_from)
 		kn_from = kernfs_root(kn_to)->kn;
+	if (!kn_from)
+		return -EINVAL;
 
 	if (kn_from == kn_to)
 		return strscpy(buf, "/", buflen);
 
 	common = kernfs_common_ancestor(kn_from, kn_to);
-	if (WARN_ON(!common))
+	if (!common) {
+		WARN_ON(1);
 		return -EINVAL;
+	}
 
 	depth_to = kernfs_depth(common, kn_to);
 	depth_from = kernfs_depth(common, kn_from);
 
-	buf[0] = '\0';
+	__unsafe {
+		p[0] = '\0';
 
-	for (i = 0; i < depth_from; i++) {
-		copied = strscpy(buf + len, parent_str, buflen - len);
-		if (copied < 0)
-			return copied;
-		len += copied;
-	}
+		for (i = 0; i < depth_from; i++) {
+			copied = strscpy(p + len, parent_str, buflen - len);
+			if (copied < 0)
+				return copied;
+			len += copied;
+		}
 
-	/* Calculate how many bytes we need for the rest */
-	for (i = depth_to - 1; i >= 0; i--) {
-		const char *name;
+		/* Calculate how many bytes we need for the rest */
+		for (i = depth_to - 1; i >= 0; i--) {
+			const char *__null_terminated name;
 
-		for (kn = kn_to, j = 0; j < i; j++)
-			kn = rcu_dereference(kn->__parent);
+			for (kn = kn_to, j = 0; j < i; j++)
+				kn = rcu_dereference(kn->__parent);
 
-		name = rcu_dereference(kn->name);
-		len += scnprintf(buf + len, buflen - len, "/%s", name);
+			name = rcu_dereference(kn->name);
+			len += scnprintf(p + len, buflen - len, "/%s", name);
+		}
 	}
 
 	return len;
@@ -221,7 +236,8 @@ int kernfs_name(struct kernfs_node *kn, char *buf, size_t buflen)
  * greater than @buflen, @buf contains the truncated path with the trailing
  * '\0'.  On error, -errno is returned.
  */
-int kernfs_path_from_node(struct kernfs_node *to, struct kernfs_node *from,
+int kernfs_path_from_node(struct kernfs_node *to,
+			  struct kernfs_node *__safec_nullable from,
 			  char *buf, size_t buflen)
 {
 	struct kernfs_root *root;
@@ -251,7 +267,9 @@ void pr_cont_kernfs_name(struct kernfs_node *kn)
 	spin_lock_irqsave(&kernfs_pr_cont_lock, flags);
 
 	kernfs_name(kn, kernfs_pr_cont_buf, sizeof(kernfs_pr_cont_buf));
-	pr_cont("%s", kernfs_pr_cont_buf);
+	__unsafe {
+		pr_cont("%s", kernfs_pr_cont_buf);
+	}
 
 	spin_unlock_irqrestore(&kernfs_pr_cont_lock, flags);
 }
@@ -279,7 +297,9 @@ void pr_cont_kernfs_path(struct kernfs_node *kn)
 		goto out;
 	}
 
-	pr_cont("%s", kernfs_pr_cont_buf);
+	__unsafe {
+		pr_cont("%s", kernfs_pr_cont_buf);
+	}
 
 out:
 	spin_unlock_irqrestore(&kernfs_pr_cont_lock, flags);
@@ -316,7 +336,7 @@ struct kernfs_node *kernfs_get_parent(struct kernfs_node *kn)
  * Use the 64-bit namespace id instead of raw pointers for hashing
  * and comparison to avoid leaking kernel addresses to userspace.
  */
-static u64 kernfs_ns_id(const struct ns_common *ns)
+static u64 kernfs_ns_id(const struct ns_common *__safec_nullable ns)
 {
 	return ns ? ns->ns_id : 0;
 }
@@ -329,7 +349,7 @@ static u64 kernfs_ns_id(const struct ns_common *ns)
  *	Return: 31-bit hash of ns + name (so it fits in an off_t)
  */
 static unsigned int kernfs_name_hash(const char *name,
-				     const struct ns_common *ns)
+				     const struct ns_common *__safec_nullable ns)
 {
 	unsigned long hash = init_name_hash(kernfs_ns_id(ns));
 
@@ -346,7 +366,8 @@ static unsigned int kernfs_name_hash(const char *name,
 }
 
 static int kernfs_name_compare(unsigned int hash, const char *name,
-			       const struct ns_common *ns, const struct kernfs_node *kn)
+			       const struct ns_common *__safec_nullable ns,
+			       const struct kernfs_node *kn)
 {
 	u64 ns_id = kernfs_ns_id(ns);
 	u64 kn_ns_id = kernfs_ns_id(kn->ns);
@@ -359,7 +380,11 @@ static int kernfs_name_compare(unsigned int hash, const char *name,
 		return -1;
 	if (ns_id > kn_ns_id)
 		return 1;
-	return strcmp(name, kernfs_rcu_name(kn));
+	__unsafe {
+		return strcmp(__unsafe_forge_null_terminated(const char *, name),
+			      __unsafe_forge_null_terminated(const char *,
+							     kernfs_rcu_name(kn)));
+	}
 }
 
 static int kernfs_sd_compare(const struct kernfs_node *left,
@@ -388,7 +413,9 @@ static int kernfs_link_sibling(struct kernfs_node *kn)
 	struct rb_node **node;
 
 	kn_parent = kernfs_parent(kn);
-	node = &kn_parent->dir.children.rb_node;
+	__unsafe {
+		node = &kn_parent->dir.children.rb_node;
+	}
 
 	while (*node) {
 		struct kernfs_node *pos;
@@ -407,12 +434,14 @@ static int kernfs_link_sibling(struct kernfs_node *kn)
 
 	/* add new node and rebalance the tree */
 	rb_link_node(&kn->rb, parent, node);
-	rb_insert_color(&kn->rb, &kn_parent->dir.children);
+	__unsafe {
+		rb_insert_color(&kn->rb, &kn_parent->dir.children);
 
-	/* successfully added, account subdir number */
-	down_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
-	if (kernfs_type(kn) == KERNFS_DIR)
-		kn_parent->dir.subdirs++;
+		/* successfully added, account subdir number */
+		down_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
+		if (kernfs_type(kn) == KERNFS_DIR)
+			kn_parent->dir.subdirs++;
+	}
 	kernfs_inc_rev(kn_parent);
 	up_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
 
@@ -441,12 +470,14 @@ static bool kernfs_unlink_sibling(struct kernfs_node *kn)
 
 	kn_parent = kernfs_parent(kn);
 	down_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
-	if (kernfs_type(kn) == KERNFS_DIR)
-		kn_parent->dir.subdirs--;
-	kernfs_inc_rev(kn_parent);
-	up_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
+	__unsafe {
+		if (kernfs_type(kn) == KERNFS_DIR)
+			kn_parent->dir.subdirs--;
+		kernfs_inc_rev(kn_parent);
+		up_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
 
-	rb_erase(&kn->rb, &kn_parent->dir.children);
+		rb_erase(&kn->rb, &kn_parent->dir.children);
+	}
 	RB_CLEAR_NODE(&kn->rb);
 	return true;
 }
@@ -463,11 +494,17 @@ static bool kernfs_unlink_sibling(struct kernfs_node *kn)
  */
 struct kernfs_node *kernfs_get_active(struct kernfs_node *kn)
 {
-	if (unlikely(!kn))
-		return NULL;
+	if (unlikely(!kn)) {
+		__unsafe {
+			return NULL;
+		}
+	}
 
-	if (!atomic_inc_unless_negative(&kn->active))
-		return NULL;
+	if (!atomic_inc_unless_negative(&kn->active)) {
+		__unsafe {
+			return NULL;
+		}
+	}
 
 	if (kernfs_lockdep(kn))
 		rwsem_acquire_read(&kn->dep_map, 0, 1, _RET_IP_);
@@ -494,7 +531,9 @@ void kernfs_put_active(struct kernfs_node *kn)
 	if (likely(v != KN_DEACTIVATED_BIAS))
 		return;
 
-	wake_up_all(&kernfs_root(kn)->deactivate_waitq);
+	__unsafe {
+		wake_up_all(&kernfs_root(kn)->deactivate_waitq);
+	}
 }
 
 /**
@@ -569,6 +608,19 @@ static void kernfs_free_rcu(struct rcu_head *rcu)
 {
 	struct kernfs_node *kn = container_of(rcu, struct kernfs_node, rcu);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__null_terminated name = rcu_access_pointer(kn->name);
+
+		/* If the whole node goes away, then name can't be used outside */
+		kfree_const(__unsafe_null_terminated_to_indexable(name));
+
+		if (kn->iattr)
+			kmem_cache_free(kernfs_iattrs_cache, kn->iattr);
+
+		kmem_cache_free(kernfs_node_cache, kn);
+	}
+#else
 	/* If the whole node goes away, then name can't be used outside */
 	kfree_const(rcu_access_pointer(kn->name));
 
@@ -576,6 +628,7 @@ static void kernfs_free_rcu(struct rcu_head *rcu)
 		kmem_cache_free(kernfs_iattrs_cache, kn->iattr);
 
 	kmem_cache_free(kernfs_node_cache, kn);
+#endif
 }
 
 /**
@@ -607,11 +660,13 @@ void kernfs_put(struct kernfs_node *kn)
 			  rcu_dereference(kn->name), atomic_read(&kn->active));
 	}
 
-	if (kernfs_type(kn) == KERNFS_LINK)
-		kernfs_put(kn->symlink.target_kn);
+	__unsafe {
+		if (kernfs_type(kn) == KERNFS_LINK)
+			kernfs_put(kn->symlink.target_kn);
 
-	if (kn->iattr)
-		simple_xattrs_free(&root->xa_cache, &kn->iattr->xattrs, NULL);
+		if (kn->iattr)
+			simple_xattrs_free(&root->xa_cache, &kn->iattr->xattrs, NULL);
+	}
 
 	spin_lock(&root->kernfs_idr_lock);
 	idr_remove(&root->ino_idr, (u32)kernfs_ino(kn));
@@ -627,7 +682,9 @@ void kernfs_put(struct kernfs_node *kn)
 		/* just released the root kn, free @root too */
 		idr_destroy(&root->ino_idr);
 		simple_xattr_cache_cleanup(&root->xa_cache);
-		kfree_rcu(root, rcu);
+		__unsafe {
+			kfree_rcu(root, rcu);
+		}
 	}
 }
 EXPORT_SYMBOL_GPL(kernfs_put);
@@ -645,38 +702,56 @@ EXPORT_SYMBOL_GPL(kernfs_put);
  */
 struct kernfs_node *kernfs_node_from_dentry(struct dentry *dentry)
 {
-	if (dentry->d_sb->s_op == &kernfs_sops)
-		return kernfs_dentry_node(dentry);
-	return NULL;
+	__unsafe {
+		if (dentry->d_sb->s_op == &kernfs_sops)
+			return kernfs_dentry_node(dentry);
+		return NULL;
+	}
 }
 
-static struct kernfs_node *__kernfs_new_node(struct kernfs_root *root,
-					     struct kernfs_node *parent,
+static struct kernfs_node *__safec_nullable __kernfs_new_node(struct kernfs_root *root,
+					     struct kernfs_node *__safec_nullable parent,
 					     const char *name, umode_t mode,
 					     kuid_t uid, kgid_t gid,
 					     unsigned flags)
 {
-	struct kernfs_node *kn;
+	struct kernfs_node *__single kn;
+	const char *__safec_nullable __null_terminated kname;
 	u32 id_highbits;
 	int ret;
 
-	name = kstrdup_const(name, GFP_KERNEL);
-	if (!name)
+	kname = kstrdup_const(name, GFP_KERNEL);
+	if (!kname)
 		return NULL;
+	name = kname;
 
+#ifdef __SAFE_C__
+	if (!kernfs_node_cache)
+		goto err_out1;
+	__unsafe {
+		kn = kmem_cache_zalloc(kernfs_node_cache, GFP_KERNEL);
+	}
+#else
 	kn = kmem_cache_zalloc(kernfs_node_cache, GFP_KERNEL);
+#endif
 	if (!kn)
 		goto err_out1;
 
 	idr_preload(GFP_KERNEL);
 	spin_lock(&root->kernfs_idr_lock);
-	ret = idr_alloc_cyclic(&root->ino_idr, kn, 1, 0, GFP_ATOMIC);
+	__unsafe {
+		ret = idr_alloc_cyclic(&root->ino_idr, kn, 1, 0, GFP_ATOMIC);
+	}
 	if (ret >= 0 && ret < root->last_id_lowbits)
 		root->id_highbits++;
 	id_highbits = root->id_highbits;
 	root->last_id_lowbits = ret;
 	spin_unlock(&root->kernfs_idr_lock);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT) && !defined(CONFIG_DEBUG_LOCK_ALLOC)
+	preempt_enable();
+#else
 	idr_preload_end();
+#endif
 	if (ret < 0)
 		goto err_out2;
 
@@ -714,24 +789,34 @@ static struct kernfs_node *__kernfs_new_node(struct kernfs_root *root,
 	return kn;
 
  err_out4:
-	RCU_INIT_POINTER(kn->__parent, NULL);
-	kernfs_put(parent);
-	if (kn->iattr) {
-		simple_xattrs_free(&root->xa_cache, &kn->iattr->xattrs, NULL);
-		kmem_cache_free(kernfs_iattrs_cache, kn->iattr);
+	__unsafe {
+		RCU_INIT_POINTER(kn->__parent, NULL);
+		kernfs_put(parent);
+		if (kn->iattr) {
+			simple_xattrs_free(&root->xa_cache, &kn->iattr->xattrs, NULL);
+			kmem_cache_free(kernfs_iattrs_cache, kn->iattr);
+		}
 	}
  err_out3:
 	spin_lock(&root->kernfs_idr_lock);
 	idr_remove(&root->ino_idr, (u32)kernfs_ino(kn));
 	spin_unlock(&root->kernfs_idr_lock);
  err_out2:
-	kmem_cache_free(kernfs_node_cache, kn);
+	__unsafe {
+		kmem_cache_free(kernfs_node_cache, kn);
+	}
  err_out1:
+#ifdef __SAFE_C__
+	__unsafe {
+		kfree_const(__unsafe_null_terminated_to_indexable(name));
+	}
+#else
 	kfree_const(name);
+#endif
 	return NULL;
 }
 
-struct kernfs_node *kernfs_new_node(struct kernfs_node *parent,
+struct kernfs_node *__safec_nullable kernfs_new_node(struct kernfs_node *parent,
 				    const char *name, umode_t mode,
 				    kuid_t uid, kgid_t gid,
 				    unsigned flags)
@@ -747,7 +832,7 @@ struct kernfs_node *kernfs_new_node(struct kernfs_node *parent,
 		/* this code block imitates inode_init_owner() for
 		 * kernfs
 		 */
-		struct kernfs_iattrs *attrs = READ_ONCE(parent->iattr);
+		struct kernfs_iattrs *__safec_nullable attrs = READ_ONCE(parent->iattr);
 
 		if (attrs)
 			gid = KGIDT_INIT(READ_ONCE(attrs->ia_gid.val));
@@ -775,13 +860,15 @@ struct kernfs_node *kernfs_new_node(struct kernfs_node *parent,
 struct kernfs_node *kernfs_find_and_get_node_by_id(struct kernfs_root *root,
 						   u64 id)
 {
-	struct kernfs_node *kn;
+	struct kernfs_node *__safec_nullable __single kn;
 	ino_t ino = kernfs_id_ino(id);
 	u32 gen = kernfs_id_gen(id);
 
 	rcu_read_lock();
 
-	kn = idr_find(&root->ino_idr, (u32)ino);
+	__unsafe {
+		kn = idr_find(&root->ino_idr, (u32)ino);
+	}
 	if (!kn)
 		goto err_unlock;
 
@@ -807,7 +894,9 @@ struct kernfs_node *kernfs_find_and_get_node_by_id(struct kernfs_root *root,
 	return kn;
 err_unlock:
 	rcu_read_unlock();
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 /**
@@ -825,7 +914,7 @@ err_unlock:
 int kernfs_add_one(struct kernfs_node *kn)
 {
 	struct kernfs_root *root = kernfs_root(kn);
-	struct kernfs_iattrs *ps_iattr;
+	struct kernfs_iattrs *__safec_nullable ps_iattr;
 	struct kernfs_node *parent;
 	bool has_ns;
 	int ret;
@@ -835,10 +924,25 @@ int kernfs_add_one(struct kernfs_node *kn)
 
 	ret = -EINVAL;
 	has_ns = kernfs_ns_enabled(parent);
+#ifdef __SAFE_C__
+	{
+		bool bad_ns;
+
+		__unsafe {
+			bad_ns = WARN(has_ns != (bool)kn->ns,
+				      KERN_WARNING "kernfs: ns %s in '%s' for '%s'\n",
+				      has_ns ? "required" : "invalid",
+				      kernfs_rcu_name(parent), kernfs_rcu_name(kn));
+		}
+		if (bad_ns)
+			goto out_unlock;
+	}
+#else
 	if (WARN(has_ns != (bool)kn->ns, KERN_WARNING "kernfs: ns %s in '%s' for '%s'\n",
 		 has_ns ? "required" : "invalid",
 		 kernfs_rcu_name(parent), kernfs_rcu_name(kn)))
 		goto out_unlock;
+#endif
 
 	if (kernfs_type(parent) != KERNFS_DIR)
 		goto out_unlock;
@@ -896,19 +1000,25 @@ out_unlock:
  *
  * Return: pointer to the found kernfs_node on success, %NULL on failure.
  */
-static struct kernfs_node *kernfs_find_ns(struct kernfs_node *parent,
-					  const unsigned char *name,
-					  const struct ns_common *ns)
+static struct kernfs_node *__safec_nullable kernfs_find_ns(struct kernfs_node *parent,
+					  const char *name,
+					  const struct ns_common *__safec_nullable ns)
 {
-	struct rb_node *node = parent->dir.children.rb_node;
+	struct rb_node *node;
 	bool has_ns = kernfs_ns_enabled(parent);
 	unsigned int hash;
+
+	__unsafe {
+		node = parent->dir.children.rb_node;
+	}
 
 	lockdep_assert_held(&kernfs_root(parent)->kernfs_rwsem);
 
 	if (has_ns != (bool)ns) {
-		WARN(1, KERN_WARNING "kernfs: ns %s in '%s' for '%s'\n",
-		     has_ns ? "required" : "invalid", kernfs_rcu_name(parent), name);
+		__unsafe {
+			WARN(1, KERN_WARNING "kernfs: ns %s in '%s' for '%s'\n",
+			     has_ns ? "required" : "invalid", kernfs_rcu_name(parent), name);
+		}
 		return NULL;
 	}
 
@@ -929,30 +1039,39 @@ static struct kernfs_node *kernfs_find_ns(struct kernfs_node *parent,
 	return NULL;
 }
 
-static struct kernfs_node *kernfs_walk_ns(struct kernfs_node *parent,
-					  const unsigned char *path,
-					  const struct ns_common *ns)
+static struct kernfs_node *__safec_nullable kernfs_walk_ns(struct kernfs_node *parent,
+					  const char *path,
+					  const struct ns_common *__safec_nullable ns)
 {
 	ssize_t len;
+#ifdef __SAFE_C__
+	char *__single p;
+	char *__null_terminated name;
+#else
 	char *p, *name;
+#endif
 
 	lockdep_assert_held_read(&kernfs_root(parent)->kernfs_rwsem);
 
 	spin_lock_irq(&kernfs_pr_cont_lock);
 
-	len = strscpy(kernfs_pr_cont_buf, path, sizeof(kernfs_pr_cont_buf));
+	__unsafe {
+		len = strscpy(kernfs_pr_cont_buf, path, sizeof(kernfs_pr_cont_buf));
 
-	if (len < 0) {
-		spin_unlock_irq(&kernfs_pr_cont_lock);
-		return NULL;
-	}
+		if (len < 0) {
+			spin_unlock_irq(&kernfs_pr_cont_lock);
+			return NULL;
+		}
 
-	p = kernfs_pr_cont_buf;
+		p = kernfs_pr_cont_buf;
 
-	while ((name = strsep(&p, "/")) && parent) {
-		if (*name == '\0')
-			continue;
-		parent = kernfs_find_ns(parent, name, ns);
+		while ((name = __unsafe_forge_null_terminated(char *,
+							      strsep(&p, "/"))) &&
+		       parent) {
+			if (*name == '\0')
+				continue;
+			parent = kernfs_find_ns(parent, name, ns);
+		}
 	}
 
 	spin_unlock_irq(&kernfs_pr_cont_lock);
@@ -973,17 +1092,20 @@ static struct kernfs_node *kernfs_walk_ns(struct kernfs_node *parent,
  */
 struct kernfs_node *kernfs_find_and_get_ns(struct kernfs_node *parent,
 					   const char *name,
-					   const struct ns_common *ns)
+					   const struct ns_common *__safec_nullable ns)
 {
-	struct kernfs_node *kn;
+	struct kernfs_node *__safec_nullable kn;
 	struct kernfs_root *root = kernfs_root(parent);
 
 	down_read(&root->kernfs_rwsem);
 	kn = kernfs_find_ns(parent, name, ns);
-	kernfs_get(kn);
+	if (kn)
+		kernfs_get(kn);
 	up_read(&root->kernfs_rwsem);
 
-	return kn;
+	__unsafe {
+		return kn;
+	}
 }
 EXPORT_SYMBOL_GPL(kernfs_find_and_get_ns);
 
@@ -1000,17 +1122,20 @@ EXPORT_SYMBOL_GPL(kernfs_find_and_get_ns);
  */
 struct kernfs_node *kernfs_walk_and_get_ns(struct kernfs_node *parent,
 					   const char *path,
-					   const struct ns_common *ns)
+					   const struct ns_common *__safec_nullable ns)
 {
-	struct kernfs_node *kn;
+	struct kernfs_node *__safec_nullable kn;
 	struct kernfs_root *root = kernfs_root(parent);
 
 	down_read(&root->kernfs_rwsem);
 	kn = kernfs_walk_ns(parent, path, ns);
-	kernfs_get(kn);
+	if (kn)
+		kernfs_get(kn);
 	up_read(&root->kernfs_rwsem);
 
-	return kn;
+	__unsafe {
+		return kn;
+	}
 }
 
 unsigned int kernfs_root_flags(struct kernfs_node *kn)
@@ -1027,21 +1152,27 @@ unsigned int kernfs_root_flags(struct kernfs_node *kn)
  * Return: the root of the new hierarchy on success, ERR_PTR() value on
  * failure.
  */
-struct kernfs_root *kernfs_create_root(struct kernfs_syscall_ops *scops,
+struct kernfs_root *kernfs_create_root(struct kernfs_syscall_ops *__safec_nullable scops,
 				       unsigned int flags, void *priv)
 {
 	struct kernfs_root *root;
 	struct kernfs_node *kn;
 
 	root = kzalloc_obj(*root);
-	if (!root)
-		return ERR_PTR(-ENOMEM);
+	if (!root) {
+		__unsafe {
+			return __unsafe_forge_single(struct kernfs_root *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
 
 	idr_init(&root->ino_idr);
 	spin_lock_init(&root->kernfs_idr_lock);
-	init_rwsem(&root->kernfs_rwsem);
-	init_rwsem(&root->kernfs_iattr_rwsem);
-	init_rwsem(&root->kernfs_supers_rwsem);
+	__unsafe {
+		init_rwsem(&root->kernfs_rwsem);
+		init_rwsem(&root->kernfs_iattr_rwsem);
+		init_rwsem(&root->kernfs_supers_rwsem);
+	}
 	INIT_LIST_HEAD(&root->supers);
 	rwlock_init(&root->kernfs_rename_lock);
 
@@ -1062,11 +1193,16 @@ struct kernfs_root *kernfs_create_root(struct kernfs_syscall_ops *scops,
 	if (!kn) {
 		idr_destroy(&root->ino_idr);
 		kfree(root);
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return __unsafe_forge_single(struct kernfs_root *,
+						     ERR_PTR(-ENOMEM));
+		}
 	}
 
 	kn->priv = priv;
-	kn->dir.root = root;
+	__unsafe {
+		kn->dir.root = root;
+	}
 
 	root->syscall_ops = scops;
 	root->flags = flags;
@@ -1124,7 +1260,7 @@ struct kernfs_node *kernfs_create_dir_ns(struct kernfs_node *parent,
 					 const char *name, umode_t mode,
 					 kuid_t uid, kgid_t gid,
 					 void *priv,
-					 const struct ns_common *ns)
+					 const struct ns_common *__safec_nullable ns)
 {
 	struct kernfs_node *kn;
 	int rc;
@@ -1132,12 +1268,18 @@ struct kernfs_node *kernfs_create_dir_ns(struct kernfs_node *parent,
 	/* allocate */
 	kn = kernfs_new_node(parent, name, mode | S_IFDIR,
 			     uid, gid, KERNFS_DIR);
-	if (!kn)
-		return ERR_PTR(-ENOMEM);
+	if (!kn) {
+		__unsafe {
+			return __unsafe_forge_single(struct kernfs_node *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
 
-	kn->dir.root = parent->dir.root;
-	kn->ns = ns;
-	kn->priv = priv;
+	__unsafe {
+		kn->dir.root = parent->dir.root;
+		kn->ns = ns;
+		kn->priv = priv;
+	}
 
 	/* link in */
 	rc = kernfs_add_one(kn);
@@ -1145,7 +1287,10 @@ struct kernfs_node *kernfs_create_dir_ns(struct kernfs_node *parent,
 		return kn;
 
 	kernfs_put(kn);
-	return ERR_PTR(rc);
+	__unsafe {
+		return __unsafe_forge_single(struct kernfs_node *,
+					     ERR_PTR(rc));
+	}
 }
 
 /**
@@ -1164,13 +1309,19 @@ struct kernfs_node *kernfs_create_empty_dir(struct kernfs_node *parent,
 	/* allocate */
 	kn = kernfs_new_node(parent, name, S_IRUGO|S_IXUGO|S_IFDIR,
 			     GLOBAL_ROOT_UID, GLOBAL_ROOT_GID, KERNFS_DIR);
-	if (!kn)
-		return ERR_PTR(-ENOMEM);
+	if (!kn) {
+		__unsafe {
+			return __unsafe_forge_single(struct kernfs_node *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
 
 	kn->flags |= KERNFS_EMPTY_DIR;
-	kn->dir.root = parent->dir.root;
-	kn->ns = NULL;
-	kn->priv = NULL;
+	__unsafe {
+		kn->dir.root = parent->dir.root;
+		kn->ns = NULL;
+		kn->priv = NULL;
+	}
 
 	/* link in */
 	rc = kernfs_add_one(kn);
@@ -1178,15 +1329,28 @@ struct kernfs_node *kernfs_create_empty_dir(struct kernfs_node *parent,
 		return kn;
 
 	kernfs_put(kn);
-	return ERR_PTR(rc);
+	__unsafe {
+		return __unsafe_forge_single(struct kernfs_node *,
+					     ERR_PTR(rc));
+	}
 }
 
 static int kernfs_dop_revalidate(struct inode *dir, const struct qstr *name,
 				 struct dentry *dentry, unsigned int flags)
 {
+#ifdef __SAFE_C__
+	struct kernfs_node *__single parent;
+	struct kernfs_node *kn;
+	const char *__null_terminated kn_name;
+
+	__unsafe {
+		parent = dir->i_private;
+	}
+#else
 	struct kernfs_node *parent = dir->i_private;
 	struct kernfs_node *kn;
 	const char *kn_name;
+#endif
 
 	if (flags & LOOKUP_RCU)
 		return -ECHILD;
@@ -1207,6 +1371,8 @@ static int kernfs_dop_revalidate(struct inode *dir, const struct qstr *name,
 	}
 
 	kn = kernfs_dentry_node(dentry);
+	if (!kn)
+		return 0;
 
 	guard(rcu)();
 
@@ -1220,9 +1386,14 @@ static int kernfs_dop_revalidate(struct inode *dir, const struct qstr *name,
 
 	/* The kernfs node has been renamed */
 	kn_name = kernfs_rcu_name(kn);
-	if (name->len != strlen(kn_name) ||
-	    memcmp(name->name, kn_name, name->len))
-		return 0;
+	__unsafe {
+		if (name->len != strlen(kn_name) ||
+		    memcmp(__unsafe_forge_bidi_indexable(const void *,
+							 name->name, name->len),
+			   __null_terminated_to_indexable(kn_name),
+			   name->len))
+			return 0;
+	}
 
 	/*
 	 * The kernfs node has been moved to a different namespace.
@@ -1233,9 +1404,11 @@ static int kernfs_dop_revalidate(struct inode *dir, const struct qstr *name,
 	 * KERNFS_REMOVING, are updated under kernfs_rwsem and are not read
 	 * here, so racing with them is intentional and harmless.
 	 */
-	if (data_race(kernfs_ns_enabled(parent)) &&
-	    kernfs_info(dir->i_sb)->ns != READ_ONCE(kn->ns))
-		return 0;
+	__unsafe {
+		if (data_race(kernfs_ns_enabled(parent)) &&
+		    kernfs_info(dir->i_sb)->ns != READ_ONCE(kn->ns))
+			return 0;
+	}
 
 	return 1;
 }
@@ -1248,18 +1421,35 @@ static struct dentry *kernfs_iop_lookup(struct inode *dir,
 					struct dentry *dentry,
 					unsigned int flags)
 {
+#ifdef __SAFE_C__
+	struct kernfs_node *__single parent;
+	struct kernfs_node *__safec_nullable kn;
+	struct kernfs_root *root;
+	struct inode *__safec_nullable __single inode = NULL;
+	const struct ns_common *__safec_nullable ns = NULL;
+
+	__unsafe {
+		parent = dir->i_private;
+	}
+#else
 	struct kernfs_node *parent = dir->i_private;
 	struct kernfs_node *kn;
 	struct kernfs_root *root;
 	struct inode *inode = NULL;
 	const struct ns_common *ns = NULL;
+#endif
 
 	root = kernfs_root(parent);
 	down_read(&root->kernfs_rwsem);
 	if (kernfs_ns_enabled(parent))
 		ns = kernfs_info(dir->i_sb)->ns;
 
-	kn = kernfs_find_ns(parent, dentry->d_name.name, ns);
+	__unsafe {
+		kn = kernfs_find_ns(parent,
+				    __unsafe_forge_null_terminated(const char *,
+								   dentry->d_name.name),
+				    ns);
+	}
 	/* attach dentry and inode */
 	if (kn) {
 		/* Inactive nodes are invisible to the VFS so don't
@@ -1267,11 +1457,17 @@ static struct dentry *kernfs_iop_lookup(struct inode *dir,
 		 */
 		if (!kernfs_active(kn)) {
 			up_read(&root->kernfs_rwsem);
-			return NULL;
+			__unsafe {
+				return NULL;
+			}
 		}
 		inode = kernfs_get_inode(dir->i_sb, kn);
-		if (!inode)
-			inode = ERR_PTR(-ENOMEM);
+		if (!inode) {
+			__unsafe {
+				inode = __unsafe_forge_single(struct inode *,
+							      ERR_PTR(-ENOMEM));
+			}
+		}
 	}
 	/*
 	 * Needed for negative dentry validation.
@@ -1284,34 +1480,65 @@ static struct dentry *kernfs_iop_lookup(struct inode *dir,
 	up_read(&root->kernfs_rwsem);
 
 	/* instantiate and hash (possibly negative) dentry */
-	return d_splice_alias(inode, dentry);
+	__unsafe {
+		return d_splice_alias(inode, dentry);
+	}
 }
 
 static struct dentry *kernfs_iop_mkdir(const struct mnt_idmap *idmap,
 				       struct inode *dir, struct dentry *dentry,
 				       umode_t mode)
 {
+#ifdef __SAFE_C__
+	struct kernfs_node *__single parent;
+	struct kernfs_syscall_ops *__safec_nullable scops;
+
+	__unsafe {
+		parent = dir->i_private;
+	}
+	scops = kernfs_root(parent)->syscall_ops;
+#else
 	struct kernfs_node *parent = dir->i_private;
 	struct kernfs_syscall_ops *scops = kernfs_root(parent)->syscall_ops;
+#endif
 	int ret;
 
-	if (!scops || !scops->mkdir)
-		return ERR_PTR(-EPERM);
+	if (!scops || !scops->mkdir) {
+		__unsafe {
+			return __unsafe_forge_single(struct dentry *,
+						     ERR_PTR(-EPERM));
+		}
+	}
 
-	if (!kernfs_get_active(parent))
-		return ERR_PTR(-ENODEV);
+	if (!kernfs_get_active(parent)) {
+		__unsafe {
+			return __unsafe_forge_single(struct dentry *,
+						     ERR_PTR(-ENODEV));
+		}
+	}
 
-	ret = scops->mkdir(parent, dentry->d_name.name, mode);
+	__unsafe {
+		ret = scops->mkdir(parent,
+				   __unsafe_forge_null_terminated(const char *,
+								  dentry->d_name.name),
+				   mode);
+	}
 
 	kernfs_put_active(parent);
-	return ERR_PTR(ret);
+	__unsafe {
+		return __unsafe_forge_single(struct dentry *, ERR_PTR(ret));
+	}
 }
 
 static int kernfs_iop_rmdir(struct inode *dir, struct dentry *dentry)
 {
 	struct kernfs_node *kn  = kernfs_dentry_node(dentry);
-	struct kernfs_syscall_ops *scops = kernfs_root(kn)->syscall_ops;
+	struct kernfs_syscall_ops *__safec_nullable scops;
 	int ret;
+
+	if (!kn)
+		return -ENOENT;
+	scops = kernfs_root(kn)->syscall_ops;
 
 	if (!scops || !scops->rmdir)
 		return -EPERM;
@@ -1331,9 +1558,22 @@ static int kernfs_iop_rename(const struct mnt_idmap *idmap,
 			     unsigned int flags)
 {
 	struct kernfs_node *kn = kernfs_dentry_node(old_dentry);
+#ifdef __SAFE_C__
+	struct kernfs_node *__single new_parent;
+	struct kernfs_syscall_ops *__safec_nullable scops;
+
+	__unsafe {
+		new_parent = new_dir->i_private;
+	}
+#else
 	struct kernfs_node *new_parent = new_dir->i_private;
-	struct kernfs_syscall_ops *scops = kernfs_root(kn)->syscall_ops;
+	struct kernfs_syscall_ops *scops;
+#endif
 	int ret;
+
+	if (!kn)
+		return -ENOENT;
+	scops = kernfs_root(kn)->syscall_ops;
 
 	if (flags)
 		return -EINVAL;
@@ -1349,7 +1589,11 @@ static int kernfs_iop_rename(const struct mnt_idmap *idmap,
 		return -ENODEV;
 	}
 
-	ret = scops->rename(kn, new_parent, new_dentry->d_name.name);
+	__unsafe {
+		ret = scops->rename(kn, new_parent,
+				    __unsafe_forge_null_terminated(const char *,
+								   new_dentry->d_name.name));
+	}
 
 	kernfs_put_active(new_parent);
 	kernfs_put_active(kn);
@@ -1380,7 +1624,9 @@ static struct kernfs_node *kernfs_leftmost_descendant(struct kernfs_node *pos)
 		if (kernfs_type(pos) != KERNFS_DIR)
 			break;
 
-		rbn = rb_first(&pos->dir.children);
+		__unsafe {
+			rbn = rb_first(&pos->dir.children);
+		}
 		if (!rbn)
 			break;
 
@@ -1401,7 +1647,7 @@ static struct kernfs_node *kernfs_leftmost_descendant(struct kernfs_node *pos)
  *
  * Return: the next descendant to visit or %NULL when done.
  */
-static struct kernfs_node *kernfs_next_descendant_post(struct kernfs_node *pos,
+static struct kernfs_node *__safec_nullable kernfs_next_descendant_post(struct kernfs_node *__safec_nullable pos,
 						       struct kernfs_node *root)
 {
 	struct rb_node *rbn;
@@ -1582,7 +1828,7 @@ static void __kernfs_remove(struct kernfs_node *kn)
 		 * to decide who's responsible for cleanups.
 		 */
 		if (!parent || kernfs_unlink_sibling(pos)) {
-			struct kernfs_iattrs *ps_iattr =
+			struct kernfs_iattrs *__safec_nullable ps_iattr =
 				parent ? parent->iattr : NULL;
 
 			down_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
@@ -1733,22 +1979,24 @@ bool kernfs_remove_self(struct kernfs_node *kn)
 		ret = true;
 	} else {
 		wait_queue_head_t *waitq = &kernfs_root(kn)->deactivate_waitq;
-		DEFINE_WAIT(wait);
+		__unsafe {
+			DEFINE_WAIT(wait);
 
-		while (true) {
-			prepare_to_wait(waitq, &wait, TASK_UNINTERRUPTIBLE);
+			while (true) {
+				prepare_to_wait(waitq, &wait, TASK_UNINTERRUPTIBLE);
 
-			if ((kn->flags & KERNFS_SUICIDED) &&
-			    atomic_read(&kn->active) == KN_DEACTIVATED_BIAS)
-				break;
+				if ((kn->flags & KERNFS_SUICIDED) &&
+				    atomic_read(&kn->active) == KN_DEACTIVATED_BIAS)
+					break;
 
-			up_write(&root->kernfs_rwsem);
-			up_read(&root->kernfs_supers_rwsem);
-			schedule();
-			down_read(&root->kernfs_supers_rwsem);
-			down_write(&root->kernfs_rwsem);
+				up_write(&root->kernfs_rwsem);
+				up_read(&root->kernfs_supers_rwsem);
+				schedule();
+				down_read(&root->kernfs_supers_rwsem);
+				down_write(&root->kernfs_rwsem);
+			}
+			finish_wait(waitq, &wait);
 		}
-		finish_wait(waitq, &wait);
 		WARN_ON_ONCE(!RB_EMPTY_NODE(&kn->rb));
 		ret = false;
 	}
@@ -1775,7 +2023,7 @@ bool kernfs_remove_self(struct kernfs_node *kn)
  * Return: %0 on success, -ENOENT if such entry doesn't exist.
  */
 int kernfs_remove_by_name_ns(struct kernfs_node *parent, const char *name,
-			     const struct ns_common *ns)
+			     const struct ns_common *__safec_nullable ns)
 {
 	struct kernfs_node *kn;
 	struct kernfs_root *root;
@@ -1816,13 +2064,13 @@ int kernfs_remove_by_name_ns(struct kernfs_node *parent, const char *name,
  * Return: %0 on success, -errno on failure.
  */
 int kernfs_rename_ns(struct kernfs_node *kn, struct kernfs_node *new_parent,
-		     const char *new_name, const struct ns_common *new_ns)
+		     const char *new_name, const struct ns_common *__safec_nullable new_ns)
 {
 	struct kernfs_node *old_parent;
-	const char *dup_name = NULL;
-	const char *put_name = NULL;
+	const char *__safec_nullable __null_terminated dup_name = NULL;
+	const char *__safec_nullable __null_terminated put_name = NULL;
 	struct kernfs_root *root;
-	const char *old_name;
+	const char *__null_terminated old_name;
 	bool reparent;
 	int error;
 
@@ -1889,7 +2137,9 @@ int kernfs_rename_ns(struct kernfs_node *kn, struct kernfs_node *new_parent,
 
 	if (reparent)
 		rcu_assign_pointer(kn->__parent, new_parent);
-	WRITE_ONCE(kn->ns, new_ns);
+	__unsafe {
+		WRITE_ONCE(kn->ns, new_ns);
+	}
 	if (new_name)
 		rcu_assign_pointer(kn->name, new_name);
 
@@ -1898,7 +2148,9 @@ int kernfs_rename_ns(struct kernfs_node *kn, struct kernfs_node *new_parent,
 	if (reparent)
 		kernfs_put(old_parent);
 
-	kn->hash = kernfs_name_hash(new_name ?: old_name, kn->ns);
+	__unsafe {
+		kn->hash = kernfs_name_hash(new_name ?: old_name, kn->ns);
+	}
 	kernfs_link_sibling(kn);
 
 	if (new_name && !is_kernel_rodata((unsigned long)old_name))
@@ -1907,15 +2159,29 @@ int kernfs_rename_ns(struct kernfs_node *kn, struct kernfs_node *new_parent,
 	error = 0;
  out:
 	up_write(&root->kernfs_rwsem);
+#ifdef __SAFE_C__
+	__unsafe {
+		if (dup_name)
+			kfree_const(__unsafe_null_terminated_to_indexable(dup_name));
+	}
+	if (put_name) {
+		__unsafe {
+			kfree_rcu_mightsleep((void *)put_name);
+		}
+	}
+#else
 	kfree_const(dup_name);
 	if (put_name)
 		kfree_rcu_mightsleep(put_name);
+#endif
 	return error;
 }
 
 static int kernfs_dir_fop_release(struct inode *inode, struct file *filp)
 {
-	kernfs_put(filp->private_data);
+	__unsafe {
+		kernfs_put(filp->private_data);
+	}
 	return 0;
 }
 
@@ -1923,9 +2189,9 @@ static int kernfs_dir_fop_release(struct inode *inode, struct file *filp)
  * Find where a listing left off.  @resumed says whether @pos is still that
  * entry; if not, the search falls back to @hash, keyed by @name if given.
  */
-static struct kernfs_node *kernfs_dir_pos(const struct ns_common *ns,
-	struct kernfs_node *parent, loff_t hash, struct kernfs_node *pos,
-	const char *name, bool *resumed)
+static struct kernfs_node *__safec_nullable kernfs_dir_pos(const struct ns_common *__safec_nullable ns,
+	struct kernfs_node *parent, loff_t hash, struct kernfs_node *__safec_nullable pos,
+	const char *__safec_nullable name, bool *__safec_nullable resumed)
 {
 	if (resumed)
 		*resumed = false;
@@ -1946,7 +2212,11 @@ static struct kernfs_node *kernfs_dir_pos(const struct ns_common *ns,
 			*resumed = true;
 	}
 	if (!pos && (hash > 1) && (hash < INT_MAX)) {
-		struct rb_node *node = parent->dir.children.rb_node;
+		struct rb_node *node;
+
+		__unsafe {
+			node = parent->dir.children.rb_node;
+		}
 
 		/*
 		 * Keep a node only on the way left, so the search ends on the
@@ -1976,8 +2246,8 @@ static struct kernfs_node *kernfs_dir_pos(const struct ns_common *ns,
 	return pos;
 }
 
-static struct kernfs_node *kernfs_dir_next_pos(const struct ns_common *ns,
-	struct kernfs_node *parent, loff_t hash, struct kernfs_node *pos,
+static struct kernfs_node *__safec_nullable kernfs_dir_next_pos(const struct ns_common *__safec_nullable ns,
+	struct kernfs_node *parent, loff_t hash, struct kernfs_node *__safec_nullable pos,
 	const char *name)
 {
 	bool resumed;
@@ -1999,12 +2269,21 @@ static struct kernfs_node *kernfs_dir_next_pos(const struct ns_common *ns,
 
 static int kernfs_fop_readdir(struct file *file, struct dir_context *ctx)
 {
-	struct dentry *dentry = file->f_path.dentry;
-	struct kernfs_node *parent = kernfs_dentry_node(dentry);
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+	struct kernfs_node *parent;
+#ifdef __SAFE_C__
+	struct kernfs_node *__safec_nullable __single pos;
+#else
 	struct kernfs_node *pos = file->private_data;
+#endif
 	char *name __free(kfree) = NULL;
 	struct kernfs_root *root;
-	const struct ns_common *ns = NULL;
+	const struct ns_common *__safec_nullable ns = NULL;
+
+	if (!dentry)
+		return -ENOENT;
+
+	parent = kernfs_dentry_node(dentry);
 
 	if (!dir_emit_dots(file, ctx))
 		return 0;
@@ -2017,15 +2296,22 @@ static int kernfs_fop_readdir(struct file *file, struct dir_context *ctx)
 	if (!name)
 		return -ENOMEM;
 
+	if (!parent)
+		return -ENOENT;
+
 	root = kernfs_root(parent);
 	down_read(&root->kernfs_rwsem);
 
 	if (kernfs_ns_enabled(parent))
 		ns = kernfs_info(dentry->d_sb)->ns;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		pos = file->private_data;
+	}
+#endif
 	for (pos = kernfs_dir_pos(ns, parent, ctx->pos, pos, NULL, NULL);
-	     pos;
-	     pos = kernfs_dir_next_pos(ns, parent, ctx->pos, pos, name)) {
+	     pos;) {
 		unsigned int type = fs_umode_to_dtype(pos->mode);
 		ino_t ino = kernfs_ino(pos);
 		int len;
@@ -2040,7 +2326,9 @@ static int kernfs_fop_readdir(struct file *file, struct dir_context *ctx)
 			break;
 
 		ctx->pos = pos->hash;
-		file->private_data = pos;
+		__unsafe {
+			file->private_data = pos;
+		}
 		kernfs_get(pos);
 
 		/*
@@ -2048,12 +2336,32 @@ static int kernfs_fop_readdir(struct file *file, struct dir_context *ctx)
 		 * above and kernfs_dir_pos() rechecks it on the way back.
 		 */
 		up_read(&root->kernfs_rwsem);
+#ifdef __SAFE_C__
+		{
+			bool ok;
+
+			__unsafe {
+				ok = dir_emit(ctx,
+					      __unsafe_forge_null_terminated(const char *, name),
+					      len, ino, type);
+			}
+			if (!ok)
+				return 0;
+		}
+#else
 		if (!dir_emit(ctx, name, len, ino, type))
 			return 0;
+#endif
 		down_read(&root->kernfs_rwsem);
+		__unsafe {
+			pos = kernfs_dir_next_pos(ns, parent, ctx->pos, pos,
+						  __unsafe_forge_null_terminated(const char *, name));
+		}
 	}
 	up_read(&root->kernfs_rwsem);
-	file->private_data = NULL;
+	__unsafe {
+		file->private_data = NULL;
+	}
 	ctx->pos = INT_MAX;
 	return 0;
 }

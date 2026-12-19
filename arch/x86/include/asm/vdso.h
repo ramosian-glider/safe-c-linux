@@ -18,12 +18,12 @@
 #include <linux/mm_types.h>
 
 struct vdso_image {
-	void *data;
+	void *__safec_sized_by(size) data;
 	unsigned long size;   /* Always a multiple of PAGE_SIZE */
 
 	unsigned long alt, alt_len;
 	unsigned long extable_base, extable_len;
-	const void *extable;
+	const void *__safec_sized_by_or_null(extable_len) extable;
 
 	long sym___kernel_sigreturn;
 	long sym___kernel_rt_sigreturn;

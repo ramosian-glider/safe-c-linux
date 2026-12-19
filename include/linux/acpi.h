@@ -867,7 +867,7 @@ static inline int acpi_dev_uid_to_integer(struct acpi_device *adev, u64 *integer
 	return -ENODEV;
 }
 
-static inline struct acpi_device *
+static inline struct acpi_device *__safec_nullable
 acpi_dev_get_first_match_dev(const char *hid, const char *uid, s64 hrv)
 {
 	return NULL;
@@ -880,27 +880,27 @@ static inline bool acpi_reduced_hardware(void)
 
 static inline void acpi_dev_put(struct acpi_device *adev) {}
 
-static inline bool is_acpi_node(const struct fwnode_handle *fwnode)
+static inline bool is_acpi_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return false;
 }
 
-static inline bool is_acpi_device_node(const struct fwnode_handle *fwnode)
+static inline bool is_acpi_device_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return false;
 }
 
-static inline struct acpi_device *to_acpi_device_node(const struct fwnode_handle *fwnode)
+static inline struct acpi_device *__safec_nullable to_acpi_device_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return NULL;
 }
 
-static inline bool is_acpi_data_node(const struct fwnode_handle *fwnode)
+static inline bool is_acpi_data_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return false;
 }
 
-static inline struct acpi_data_node *to_acpi_data_node(const struct fwnode_handle *fwnode)
+static inline struct acpi_data_node *__safec_nullable to_acpi_data_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return NULL;
 }
@@ -911,12 +911,12 @@ static inline bool acpi_data_node_match(const struct fwnode_handle *fwnode,
 	return false;
 }
 
-static inline struct fwnode_handle *acpi_fwnode_handle(struct acpi_device *adev)
+static inline struct fwnode_handle *__safec_nullable acpi_fwnode_handle(struct acpi_device *adev)
 {
 	return NULL;
 }
 
-static inline acpi_handle acpi_device_handle(struct acpi_device *adev)
+static inline acpi_handle __safec_nullable acpi_device_handle(struct acpi_device *adev)
 {
 	return NULL;
 }
@@ -933,7 +933,7 @@ static inline void acpi_preset_companion(struct device *dev,
 
 static inline void acpi_device_clear_deps(struct device *dev) {}
 
-static inline const char *acpi_dev_name(struct acpi_device *adev)
+static inline const char *__safec_nullable acpi_dev_name(struct acpi_device *adev)
 {
 	return NULL;
 }
@@ -1000,19 +1000,19 @@ static inline int acpi_nvs_for_each_region(int (*func)(__u64, __u64, void *),
 
 struct acpi_device_id;
 
-static inline const struct acpi_device_id *acpi_match_acpi_device(
+static inline const struct acpi_device_id *__safec_nullable acpi_match_acpi_device(
 	const struct acpi_device_id *ids, const struct acpi_device *adev)
 {
 	return NULL;
 }
 
-static inline const struct acpi_device_id *acpi_match_device(
+static inline const struct acpi_device_id *__safec_nullable acpi_match_device(
 	const struct acpi_device_id *ids, const struct device *dev)
 {
 	return NULL;
 }
 
-static inline const void *acpi_device_get_match_data(const struct device *dev)
+static inline const void *__safec_nullable acpi_device_get_match_data(const struct device *dev)
 {
 	return NULL;
 }
@@ -1029,7 +1029,7 @@ static inline bool acpi_check_dsm(acpi_handle handle, const guid_t *guid,
 	return false;
 }
 
-static inline union acpi_object *acpi_evaluate_dsm(acpi_handle handle,
+static inline union acpi_object *__safec_nullable acpi_evaluate_dsm(acpi_handle handle,
 						   const guid_t *guid,
 						   u64 rev, u64 func,
 						   union acpi_object *argv4)
@@ -1037,7 +1037,7 @@ static inline union acpi_object *acpi_evaluate_dsm(acpi_handle handle,
 	return NULL;
 }
 
-static inline union acpi_object *acpi_evaluate_dsm_typed(acpi_handle handle,
+static inline union acpi_object *__safec_nullable acpi_evaluate_dsm_typed(acpi_handle handle,
 							 const guid_t *guid,
 							 u64 rev, u64 func,
 							 union acpi_object *argv4,
@@ -1058,7 +1058,7 @@ static inline int acpi_device_modalias(struct device *dev,
 	return -ENODEV;
 }
 
-static inline struct platform_device *
+static inline struct platform_device *__safec_nullable
 acpi_create_platform_device(struct acpi_device *adev,
 			    const struct property_entry *properties)
 {
@@ -1113,7 +1113,7 @@ static inline int acpi_reconfig_notifier_unregister(struct notifier_block *nb)
 	return -EINVAL;
 }
 
-static inline struct acpi_device *acpi_resource_consumer(struct resource *res)
+static inline struct acpi_device *__safec_nullable acpi_resource_consumer(struct resource *res)
 {
 	return NULL;
 }
@@ -1125,10 +1125,10 @@ static inline int acpi_get_local_address(acpi_handle handle, u32 *addr)
 
 static inline const char *acpi_get_subsystem_id(acpi_handle handle)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
-static inline struct device *acpi_bus_find_device_by_name(const char *name)
+static inline struct device *__safec_nullable acpi_bus_find_device_by_name(const char *name)
 {
 	return NULL;
 }
@@ -1158,7 +1158,7 @@ static inline bool acpi_sleep_state_supported(u8 sleep_state)
 	return false;
 }
 
-static inline acpi_handle acpi_get_processor_handle(int cpu)
+static inline acpi_handle __safec_nullable acpi_get_processor_handle(int cpu)
 {
 	return NULL;
 }
@@ -1343,8 +1343,8 @@ bool acpi_gpio_get_irq_resource(struct acpi_resource *ares,
 				struct acpi_resource_gpio **agpio);
 bool acpi_gpio_get_io_resource(struct acpi_resource *ares,
 			       struct acpi_resource_gpio **agpio);
-int acpi_dev_gpio_irq_wake_get_by(struct acpi_device *adev, const char *con_id, int index,
-				  bool *wake_capable);
+int acpi_dev_gpio_irq_wake_get_by(struct acpi_device *adev, const char *__safec_nullable con_id, int index,
+				  bool *__safec_nullable wake_capable);
 #else
 static inline bool acpi_gpio_get_irq_resource(struct acpi_resource *ares,
 					      struct acpi_resource_gpio **agpio)
@@ -1356,20 +1356,20 @@ static inline bool acpi_gpio_get_io_resource(struct acpi_resource *ares,
 {
 	return false;
 }
-static inline int acpi_dev_gpio_irq_wake_get_by(struct acpi_device *adev, const char *con_id,
-						int index, bool *wake_capable)
+static inline int acpi_dev_gpio_irq_wake_get_by(struct acpi_device *adev, const char *__safec_nullable con_id,
+						int index, bool *__safec_nullable wake_capable)
 {
 	return -ENXIO;
 }
 #endif
 
 static inline int acpi_dev_gpio_irq_wake_get(struct acpi_device *adev, int index,
-					     bool *wake_capable)
+					     bool *__safec_nullable wake_capable)
 {
 	return acpi_dev_gpio_irq_wake_get_by(adev, NULL, index, wake_capable);
 }
 
-static inline int acpi_dev_gpio_irq_get_by(struct acpi_device *adev, const char *con_id,
+static inline int acpi_dev_gpio_irq_get_by(struct acpi_device *adev, const char *__safec_nullable con_id,
 					   int index)
 {
 	return acpi_dev_gpio_irq_wake_get_by(adev, con_id, index, NULL);
@@ -1512,7 +1512,7 @@ static inline struct fwnode_handle *
 acpi_graph_get_next_endpoint(const struct fwnode_handle *fwnode,
 			     struct fwnode_handle *prev)
 {
-	return ERR_PTR(-ENXIO);
+	__unsafe { return ERR_PTR(-ENXIO); }
 }
 
 static inline int
@@ -1568,7 +1568,7 @@ int acpi_irq_get(acpi_handle handle, unsigned int index, struct resource *res)
 {
 	return -EINVAL;
 }
-static inline const struct cpumask *acpi_irq_get_affinity(acpi_handle handle,
+static inline const struct cpumask *__safec_nullable acpi_irq_get_affinity(acpi_handle handle,
 							  unsigned int index)
 {
 	return NULL;

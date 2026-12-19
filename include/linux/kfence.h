@@ -25,7 +25,7 @@ extern unsigned long kfence_sample_interval;
  * extended guard page, but otherwise has no special purpose.
  */
 #define KFENCE_POOL_SIZE ((CONFIG_KFENCE_NUM_OBJECTS + 1) * 2 * PAGE_SIZE)
-extern char *__kfence_pool;
+extern char *__safec_nullable __kfence_pool;
 
 DECLARE_STATIC_KEY_FALSE(kfence_allocation_key);
 extern atomic_t kfence_allocation_gate;
@@ -55,7 +55,7 @@ static __always_inline bool is_kfence_address(const void *addr)
 	 * where __kfence_pool == NULL && addr < KFENCE_POOL_SIZE. Keep it in
 	 * the slow-path after the range-check!
 	 */
-	return unlikely((unsigned long)((char *)addr - __kfence_pool) < KFENCE_POOL_SIZE && __kfence_pool);
+	return unlikely(((unsigned long)addr - (unsigned long)__kfence_pool) < KFENCE_POOL_SIZE && __kfence_pool);
 }
 
 /**
@@ -97,7 +97,7 @@ void kfence_shutdown_cache(struct kmem_cache *s);
  * Allocate a KFENCE object. Allocators must not call this function directly,
  * use kfence_alloc() instead.
  */
-void *__kfence_alloc(struct kmem_cache *s, size_t size, gfp_t flags);
+void *__safec_nullable __kfence_alloc(struct kmem_cache *s, size_t size, gfp_t flags);
 
 /**
  * kfence_alloc() - allocate a KFENCE object with a low probability
@@ -115,7 +115,7 @@ void *__kfence_alloc(struct kmem_cache *s, size_t size, gfp_t flags);
  * probability using a static branch (the probability is controlled by the
  * kfence.sample_interval boot parameter).
  */
-static __always_inline void *kfence_alloc(struct kmem_cache *s, size_t size, gfp_t flags)
+static __always_inline void *__safec_nullable kfence_alloc(struct kmem_cache *s, size_t size, gfp_t flags)
 {
 #if defined(CONFIG_KFENCE_STATIC_KEYS) || CONFIG_KFENCE_SAMPLE_INTERVAL == 0
 	if (!static_branch_unlikely(&kfence_allocation_key))
@@ -155,7 +155,7 @@ size_t kfence_ksize(const void *addr);
  * object at either end of the page. This helper function is used to find the
  * beginning of a KFENCE-allocated object.
  */
-void *kfence_object_start(const void *addr);
+void *__safec_nullable kfence_object_start(const void *addr);
 
 /**
  * __kfence_free() - release a KFENCE heap object to KFENCE pool
@@ -203,7 +203,7 @@ static __always_inline __must_check bool kfence_free(void *addr)
  * cases KFENCE prints an error message and marks the offending page as
  * present, so that the kernel can proceed.
  */
-bool __must_check kfence_handle_page_fault(unsigned long addr, bool is_write, struct pt_regs *regs);
+bool __must_check kfence_handle_page_fault(unsigned long addr, bool is_write, struct pt_regs *__safec_nullable regs);
 
 #ifdef CONFIG_PRINTK
 struct kmem_obj_info;
@@ -230,13 +230,13 @@ static inline bool is_kfence_address(const void *addr) { return false; }
 static inline void kfence_alloc_pool_and_metadata(void) { }
 static inline void kfence_init(void) { }
 static inline void kfence_shutdown_cache(struct kmem_cache *s) { }
-static inline void *kfence_alloc(struct kmem_cache *s, size_t size, gfp_t flags) { return NULL; }
+static inline void *__safec_nullable kfence_alloc(struct kmem_cache *s, size_t size, gfp_t flags) { return NULL; }
 static inline size_t kfence_ksize(const void *addr) { return 0; }
-static inline void *kfence_object_start(const void *addr) { return NULL; }
+static inline void *__safec_nullable kfence_object_start(const void *addr) { return NULL; }
 static inline void __kfence_free(void *addr) { }
 static inline bool __must_check kfence_free(void *addr) { return false; }
 static inline bool __must_check kfence_handle_page_fault(unsigned long addr, bool is_write,
-							 struct pt_regs *regs)
+							 struct pt_regs *__safec_nullable regs)
 {
 	return false;
 }

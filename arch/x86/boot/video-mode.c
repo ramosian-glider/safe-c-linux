@@ -31,6 +31,7 @@ int graphic_mode;	/* Graphic mode with linear frame buffer */
 void probe_cards(int unsafe)
 {
 	struct card_info *card;
+	__unsafe
 	static u8 probed[2];
 
 	if (probed[unsafe])
@@ -38,7 +39,7 @@ void probe_cards(int unsafe)
 
 	probed[unsafe] = 1;
 
-	for (card = video_cards; card < video_cards_end; card++) {
+	for_each_video_card(card) {
 		if (card->unsafe == unsafe) {
 			if (card->probe)
 				card->nmodes = card->probe();
@@ -55,8 +56,12 @@ int mode_defined(u16 mode)
 	struct mode_info *mi;
 	int i;
 
-	for (card = video_cards; card < video_cards_end; card++) {
-		mi = card->modes;
+	for_each_video_card(card) {
+		__unsafe {
+			mi = __unsafe_forge_bidi_indexable(struct mode_info *,
+				card->modes,
+				card->nmodes * sizeof(struct mode_info));
+		}
 		for (i = 0; i < card->nmodes; i++, mi++) {
 			if (mi->mode == mode)
 				return 1;
@@ -78,8 +83,12 @@ static int raw_set_mode(u16 mode, u16 *real_mode)
 
 	/* Scan for mode based on fixed ID, position, or resolution */
 	nmode = 0;
-	for (card = video_cards; card < video_cards_end; card++) {
-		mi = card->modes;
+	for_each_video_card(card) {
+		__unsafe {
+			mi = __unsafe_forge_bidi_indexable(struct mode_info *,
+				card->modes,
+				card->nmodes * sizeof(struct mode_info));
+		}
 		for (i = 0; i < card->nmodes; i++, mi++) {
 			int visible = mi->x || mi->y;
 
@@ -96,7 +105,7 @@ static int raw_set_mode(u16 mode, u16 *real_mode)
 	}
 
 	/* Nothing found?  Is it an "exceptional" (unprobed) mode? */
-	for (card = video_cards; card < video_cards_end; card++) {
+	for_each_video_card(card) {
 		if (mode >= card->xmode_first &&
 		    mode < card->xmode_first+card->xmode_n) {
 			struct mode_info mix;

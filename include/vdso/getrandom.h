@@ -54,7 +54,11 @@ struct vgetrandom_state {
  * to any stack or memory outside of the parameters passed to it, in order to mitigate stack data
  * leaking into forked child processes.
  */
-extern void __arch_chacha20_blocks_nostack(u8 *dst_bytes, const u32 *key, u32 *counter, size_t nblocks);
+extern void __arch_chacha20_blocks_nostack(u8 *dst_bytes, const u32 *key, u32 *counter, size_t nblocks)
+#ifdef __SAFE_C__
+	__attribute__((annotate("safec_types")))
+#endif
+	;
 
 /**
  * __vdso_getrandom - Architecture-specific vDSO implementation of getrandom() syscall.

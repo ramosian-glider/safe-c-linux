@@ -736,30 +736,30 @@ struct x86_perf_regs {
 	struct pt_regs	regs;
 	u64		abi;
 	union {
-		u64	*xmm_regs;
-		u32	*xmm_space;	/* for xsaves */
+		u64	*__safec_nullable xmm_regs;
+		u32	*__safec_nullable xmm_space;	/* for xsaves */
 	};
 	union {
-		u64	*ymmh_regs;
-		struct ymmh_struct *ymmh;
+		u64	*__safec_nullable ymmh_regs;
+		struct ymmh_struct *__safec_nullable ymmh;
 	};
 	union {
-		u64	*zmmh_regs;
-		struct avx_512_zmm_uppers_state *zmmh;
+		u64	*__safec_nullable zmmh_regs;
+		struct avx_512_zmm_uppers_state *__safec_nullable zmmh;
 	};
 	union {
-		u64	*h16zmm_regs;
-		struct avx_512_hi16_state *h16zmm;
+		u64	*__safec_nullable h16zmm_regs;
+		struct avx_512_hi16_state *__safec_nullable h16zmm;
 	};
 	union {
-		u64	*opmask_regs;
-		struct avx_512_opmask_state *opmask;
+		u64	*__safec_nullable opmask_regs;
+		struct avx_512_opmask_state *__safec_nullable opmask;
 	};
 	union {
-		u64	*egpr_regs;
-		struct apx_state *egpr;
+		u64	*__safec_nullable egpr_regs;
+		struct apx_state *__safec_nullable egpr;
 	};
-	u64	*ssp;
+	u64	*__safec_nullable ssp;
 };
 
 extern unsigned long perf_arch_instruction_pointer(struct pt_regs *regs);

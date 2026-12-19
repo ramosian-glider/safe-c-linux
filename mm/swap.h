@@ -36,7 +36,7 @@ struct swap_io_ctx;
 #define swap_entry_order(order)	0
 #endif
 
-extern struct swap_info_struct *swap_info[];
+extern struct swap_info_struct *swap_info[MAX_SWAPFILES];
 
 /*
  * We use this to track usage of a cluster. A cluster is a block of swap disk
@@ -82,10 +82,10 @@ enum swap_cluster_flags {
 
 extern int vm_swappiness;
 
-static inline int mem_cgroup_swappiness(const struct mem_cgroup *memcg)
+static inline int mem_cgroup_swappiness(const struct mem_cgroup *__safec_nullable memcg)
 {
 #ifdef CONFIG_MEMCG_V1
-	if (!cgroup_subsys_on_dfl(memory_cgrp_subsys) &&
+	if (memcg && !cgroup_subsys_on_dfl(memory_cgrp_subsys) &&
 	    !mem_cgroup_disabled() && !mem_cgroup_is_root(memcg))
 		return READ_ONCE(memcg->swappiness);
 #endif
@@ -124,7 +124,20 @@ static inline struct swap_cluster_info *__swap_offset_to_cluster(
 {
 	VM_WARN_ON_ONCE(percpu_ref_is_zero(&si->users)); /* race with swapoff */
 	VM_WARN_ON_ONCE(offset >= roundup(si->max, SWAPFILE_CLUSTER));
+#ifdef __SAFE_C__
+	{
+		struct swap_cluster_info *__single __ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(struct swap_cluster_info *,
+				(unsigned long)si->cluster_info +
+				(offset / SWAPFILE_CLUSTER) * sizeof(struct swap_cluster_info));
+		}
+		return __ret;
+	}
+#else
 	return &si->cluster_info[offset / SWAPFILE_CLUSTER];
+#endif
 }
 
 static inline struct swap_cluster_info *__swap_entry_to_cluster(swp_entry_t entry)
@@ -173,10 +186,20 @@ static inline struct swap_cluster_info *swap_cluster_lock(
 static inline struct swap_cluster_info *__swap_cluster_get_and_lock(
 		const struct folio *folio, bool irq)
 {
+#ifdef __SAFE_C__
+	swp_entry_t entry;
+
+	VM_WARN_ON_ONCE_FOLIO(!folio_test_locked(folio), folio);
+	VM_WARN_ON_ONCE_FOLIO(!folio_test_swapcache(folio), folio);
+	__unsafe { entry = folio->swap; }
+	return __swap_cluster_lock(__swap_entry_to_info(entry),
+				   swp_offset(entry), irq);
+#else
 	VM_WARN_ON_ONCE_FOLIO(!folio_test_locked(folio), folio);
 	VM_WARN_ON_ONCE_FOLIO(!folio_test_swapcache(folio), folio);
 	return __swap_cluster_lock(__swap_entry_to_info(folio->swap),
 				   swp_offset(folio->swap), irq);
+#endif
 }
 
 /*
@@ -245,7 +268,7 @@ extern int swap_retry_table_alloc(swp_entry_t entry, gfp_t gfp);
  */
 int folio_alloc_swap(struct folio *folio);
 int folio_dup_swap(struct folio *folio, struct page *page);
-void folio_put_swap(struct folio *folio, struct page *page);
+void folio_put_swap(struct folio *folio, struct page *__safec_nullable page);
 
 /* For internal use */
 extern void __swap_cluster_free_entries(struct swap_info_struct *si,
@@ -287,8 +310,15 @@ static inline loff_t swap_dev_pos(swp_entry_t entry)
 static inline bool folio_matches_swap_entry(const struct folio *folio,
 					    swp_entry_t entry)
 {
+#ifdef __SAFE_C__
+	swp_entry_t folio_entry;
+	long nr_pages = folio_nr_pages(folio);
+
+	__unsafe { folio_entry = folio->swap; }
+#else
 	swp_entry_t folio_entry = folio->swap;
 	long nr_pages = folio_nr_pages(folio);
+#endif
 
 	VM_WARN_ON_ONCE_FOLIO(!folio_test_locked(folio), folio);
 	if (!folio_test_swapcache(folio))
@@ -309,8 +339,8 @@ static inline bool folio_matches_swap_entry(const struct folio *folio,
  * - See the comment of get_swap_device() for more complex usage.
  */
 bool swap_cache_has_folio(swp_entry_t entry);
-struct folio *swap_cache_get_folio(swp_entry_t entry);
-void *swap_cache_get_shadow(swp_entry_t entry);
+struct folio *__safec_nullable swap_cache_get_folio(swp_entry_t entry);
+void *__safec_nullable swap_cache_get_shadow(swp_entry_t entry);
 void swap_cache_del_folio(struct folio *folio);
 struct folio *__swap_cache_alloc_folio(swp_entry_t target_entry, gfp_t gfp_mask,
 				       unsigned long orders, struct vm_fault *vmf,
@@ -319,7 +349,8 @@ struct folio *__swap_cache_alloc_folio(swp_entry_t target_entry, gfp_t gfp_mask,
 void __swap_cache_add_folio(struct swap_cluster_info *ci,
 			    struct folio *folio, swp_entry_t entry);
 void __swap_cache_del_folio(struct swap_cluster_info *ci,
-			    struct folio *folio, swp_entry_t entry, void *shadow,
+			    struct folio *folio, swp_entry_t entry,
+			    void *__safec_nullable shadow,
 			    bool swapout);
 void __swap_cache_replace_folio(struct swap_cluster_info *ci,
 				struct folio *old, struct folio *new);
@@ -327,40 +358,40 @@ void __swap_cache_replace_folio(struct swap_cluster_info *ci,
 void show_swap_cache_info(void);
 struct folio *read_swap_cache_async(struct swap_io_ctx *ctx, swp_entry_t entry,
 		gfp_t gfp_mask, struct vm_area_struct *vma, unsigned long addr);
-struct folio *swap_cluster_readahead(swp_entry_t entry, gfp_t flag,
+struct folio *__safec_nullable swap_cluster_readahead(swp_entry_t entry, gfp_t flag,
 		struct mempolicy *mpol, pgoff_t ilx);
-struct folio *swapin_readahead(swp_entry_t entry, gfp_t flag,
+struct folio *__safec_nullable swapin_readahead(swp_entry_t entry, gfp_t flag,
 		struct vm_fault *vmf);
-struct folio *swapin_sync(swp_entry_t entry, gfp_t flag, unsigned long orders,
+struct folio *__safec_nullable swapin_sync(swp_entry_t entry, gfp_t flag, unsigned long orders,
 			   struct vm_fault *vmf, struct mempolicy *mpol, pgoff_t ilx);
 void swap_update_readahead(struct folio *folio, struct vm_area_struct *vma,
 			   unsigned long addr);
 
 #else /* CONFIG_SWAP */
 
-static inline struct swap_cluster_info *swap_cluster_get_and_lock(
+static inline struct swap_cluster_info *__safec_nullable swap_cluster_get_and_lock(
 		struct folio *folio)
 {
-	return NULL;
+	return 0;
 }
 
-static inline struct swap_cluster_info *swap_cluster_get_and_lock_irq(
+static inline struct swap_cluster_info *__safec_nullable swap_cluster_get_and_lock_irq(
 		struct folio *folio)
 {
-	return NULL;
+	return 0;
 }
 
-static inline void swap_cluster_unlock(struct swap_cluster_info *ci)
+static inline void swap_cluster_unlock(struct swap_cluster_info *__safec_nullable ci)
 {
 }
 
-static inline void swap_cluster_unlock_irq(struct swap_cluster_info *ci)
+static inline void swap_cluster_unlock_irq(struct swap_cluster_info *__safec_nullable ci)
 {
 }
 
-static inline struct swap_info_struct *__swap_entry_to_info(swp_entry_t entry)
+static inline struct swap_info_struct *__safec_nullable __swap_entry_to_info(swp_entry_t entry)
 {
-	return NULL;
+	return 0;
 }
 
 static inline int folio_alloc_swap(struct folio *folio)
@@ -373,7 +404,7 @@ static inline int folio_dup_swap(struct folio *folio, struct page *page)
 	return -EINVAL;
 }
 
-static inline void folio_put_swap(struct folio *folio, struct page *page)
+static inline void folio_put_swap(struct folio *folio, struct page *__safec_nullable page)
 {
 }
 
@@ -385,9 +416,9 @@ static inline void swap_write_submit(struct swap_io_ctx *ctx)
 {
 }
 
-static inline struct address_space *swap_address_space(swp_entry_t entry)
+static inline struct address_space *__safec_nullable swap_address_space(swp_entry_t entry)
 {
-	return NULL;
+	return 0;
 }
 
 static inline bool folio_matches_swap_entry(const struct folio *folio, swp_entry_t entry)
@@ -399,27 +430,29 @@ static inline void show_swap_cache_info(void)
 {
 }
 
-static inline struct folio *swap_cluster_readahead(swp_entry_t entry,
-			gfp_t gfp_mask, struct mempolicy *mpol, pgoff_t ilx)
+static inline struct folio *__safec_nullable swap_cluster_readahead(swp_entry_t entry,
+			gfp_t gfp_mask, struct mempolicy *__safec_nullable mpol,
+			pgoff_t ilx)
 {
-	return NULL;
+	return 0;
 }
 
-static inline struct folio *swapin_readahead(swp_entry_t swp, gfp_t gfp_mask,
+static inline struct folio *__safec_nullable swapin_readahead(swp_entry_t swp, gfp_t gfp_mask,
 			struct vm_fault *vmf)
 {
-	return NULL;
+	return 0;
 }
 
-static inline struct folio *swapin_sync(
+static inline struct folio *__safec_nullable swapin_sync(
 	swp_entry_t entry, gfp_t flag, unsigned long orders,
-	struct vm_fault *vmf, struct mempolicy *mpol, pgoff_t ilx)
+	struct vm_fault *__safec_nullable vmf,
+	struct mempolicy *__safec_nullable mpol, pgoff_t ilx)
 {
-	return NULL;
+	return 0;
 }
 
 static inline void swap_update_readahead(struct folio *folio,
-		struct vm_area_struct *vma, unsigned long addr)
+		struct vm_area_struct *__safec_nullable vma, unsigned long addr)
 {
 }
 
@@ -438,14 +471,14 @@ static inline bool swap_cache_has_folio(swp_entry_t entry)
 	return false;
 }
 
-static inline struct folio *swap_cache_get_folio(swp_entry_t entry)
+static inline struct folio *__safec_nullable swap_cache_get_folio(swp_entry_t entry)
 {
-	return NULL;
+	return 0;
 }
 
-static inline void *swap_cache_get_shadow(swp_entry_t entry)
+static inline void *__safec_nullable swap_cache_get_shadow(swp_entry_t entry)
 {
-	return NULL;
+	return 0;
 }
 
 static inline void swap_cache_del_folio(struct folio *folio)
@@ -453,12 +486,13 @@ static inline void swap_cache_del_folio(struct folio *folio)
 }
 
 static inline void __swap_cache_del_folio(struct swap_cluster_info *ci,
-		struct folio *folio, swp_entry_t entry, void *shadow,
+		struct folio *folio, swp_entry_t entry,
+		void *__safec_nullable shadow,
 		bool swapout)
 {
 }
 
-static inline void __swap_cache_replace_folio(struct swap_cluster_info *ci,
+static inline void __swap_cache_replace_folio(struct swap_cluster_info *__safec_nullable ci,
 		struct folio *old, struct folio *new)
 {
 }
@@ -467,6 +501,6 @@ static inline void __swap_cache_replace_folio(struct swap_cluster_info *ci,
 extern const struct swap_ops swap_bdev_ops;
 
 int shmem_writeout(struct swap_io_ctx *ctx, struct folio *folio,
-		struct list_head *folio_list);
+		struct list_head *__safec_nullable folio_list);
 
 #endif /* _MM_SWAP_H */

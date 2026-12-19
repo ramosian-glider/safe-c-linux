@@ -43,7 +43,11 @@
  */
 static void warn_setuid_and_fcaps_mixed(const char *fname)
 {
+#ifdef __SAFE_C__
+	static _Atomic int warned;
+#else
 	static int warned;
+#endif
 	if (!warned) {
 		printk(KERN_INFO "warning: `%s' has both setuid-root and"
 			" effective capabilities. Therefore not raising all"
@@ -139,7 +143,8 @@ int cap_capable(const struct cred *cred, struct user_namespace *target_ns,
  * Determine whether the current process may set the system clock and timezone
  * information, returning 0 if permission granted, -ve if denied.
  */
-int cap_settime(const struct timespec64 *ts, const struct timezone *tz)
+int cap_settime(const struct timespec64 *ts,
+		const struct timezone *__safec_nullable tz)
 {
 	if (!capable(CAP_SYS_TIME))
 		return -EPERM;
@@ -426,9 +431,9 @@ int cap_inode_getsecurity(const struct mnt_idmap *idmap,
 	vfsuid_t vfsroot;
 	u32 nsmagic, magic;
 	uid_t root, mappedroot;
-	char *tmpbuf = NULL;
+	char *__single __safec_nullable tmpbuf = NULL;
 	struct vfs_cap_data *cap;
-	struct vfs_ns_cap_data *nscap = NULL;
+	struct vfs_ns_cap_data *__safec_nullable nscap = NULL;
 	struct dentry *dentry;
 	struct user_namespace *fs_ns;
 
@@ -446,12 +451,24 @@ int cap_inode_getsecurity(const struct mnt_idmap *idmap,
 		goto out_free;
 
 	fs_ns = inode->i_sb->s_user_ns;
-	cap = (struct vfs_cap_data *) tmpbuf;
+	__unsafe {
+		cap = __unsafe_forge_single(struct vfs_cap_data *, tmpbuf);
+	}
 	if (is_v2header(size, cap)) {
 		root = 0;
 	} else if (is_v3header(size, cap)) {
+#ifdef __SAFE_C__
+		struct vfs_ns_cap_data *v3;
+
+		__unsafe {
+			v3 = __unsafe_forge_single(struct vfs_ns_cap_data *, tmpbuf);
+		}
+		nscap = v3;
+		root = le32_to_cpu(v3->rootid);
+#else
 		nscap = (struct vfs_ns_cap_data *) tmpbuf;
 		root = le32_to_cpu(nscap->rootid);
+#endif
 	} else {
 		size = -EINVAL;
 		goto out_free;
@@ -468,10 +485,14 @@ int cap_inode_getsecurity(const struct mnt_idmap *idmap,
 	if (mappedroot != (uid_t)-1 && mappedroot != (uid_t)0) {
 		size = sizeof(struct vfs_ns_cap_data);
 		if (alloc) {
+			struct vfs_ns_cap_data *out_nscap;
+
 			if (!nscap) {
+				struct vfs_ns_cap_data *__safec_nullable new_nscap;
+
 				/* v2 -> v3 conversion */
-				nscap = kzalloc(size, GFP_ATOMIC);
-				if (!nscap) {
+				new_nscap = kzalloc(size, GFP_ATOMIC);
+				if (!new_nscap) {
 					size = -ENOMEM;
 					goto out_free;
 				}
@@ -479,14 +500,17 @@ int cap_inode_getsecurity(const struct mnt_idmap *idmap,
 				magic = le32_to_cpu(cap->magic_etc);
 				if (magic & VFS_CAP_FLAGS_EFFECTIVE)
 					nsmagic |= VFS_CAP_FLAGS_EFFECTIVE;
-				memcpy(&nscap->data, &cap->data, sizeof(__le32) * 2 * VFS_CAP_U32);
-				nscap->magic_etc = cpu_to_le32(nsmagic);
+				memcpy(&new_nscap->data, &cap->data,
+				       sizeof(__le32) * 2 * VFS_CAP_U32);
+				new_nscap->magic_etc = cpu_to_le32(nsmagic);
+				out_nscap = new_nscap;
 			} else {
 				/* use allocated v3 buffer */
 				tmpbuf = NULL;
+				out_nscap = nscap;
 			}
-			nscap->rootid = cpu_to_le32(mappedroot);
-			*buffer = nscap;
+			out_nscap->rootid = cpu_to_le32(mappedroot);
+			*buffer = out_nscap;
 		}
 		goto out_free;
 	}
@@ -499,10 +523,14 @@ int cap_inode_getsecurity(const struct mnt_idmap *idmap,
 	/* This comes from a parent namespace.  Return as a v2 capability */
 	size = sizeof(struct vfs_cap_data);
 	if (alloc) {
+		struct vfs_cap_data *out_cap;
+
 		if (nscap) {
+			struct vfs_cap_data *__safec_nullable new_cap;
+
 			/* v3 -> v2 conversion */
-			cap = kzalloc(size, GFP_ATOMIC);
-			if (!cap) {
+			new_cap = kzalloc(size, GFP_ATOMIC);
+			if (!new_cap) {
 				size = -ENOMEM;
 				goto out_free;
 			}
@@ -510,16 +538,20 @@ int cap_inode_getsecurity(const struct mnt_idmap *idmap,
 			nsmagic = le32_to_cpu(nscap->magic_etc);
 			if (nsmagic & VFS_CAP_FLAGS_EFFECTIVE)
 				magic |= VFS_CAP_FLAGS_EFFECTIVE;
-			memcpy(&cap->data, &nscap->data, sizeof(__le32) * 2 * VFS_CAP_U32);
-			cap->magic_etc = cpu_to_le32(magic);
+			memcpy(&new_cap->data, &nscap->data,
+			       sizeof(__le32) * 2 * VFS_CAP_U32);
+			new_cap->magic_etc = cpu_to_le32(magic);
+			out_cap = new_cap;
 		} else {
 			/* use unconverted v2 */
 			tmpbuf = NULL;
+			out_cap = cap;
 		}
-		*buffer = cap;
+		*buffer = out_cap;
 	}
 out_free:
-	kfree(tmpbuf);
+	if (tmpbuf)
+		kfree(tmpbuf);
 	return size;
 }
 
@@ -533,7 +565,15 @@ out_free:
 static vfsuid_t rootid_from_xattr(const void *value, size_t size,
 				  struct user_namespace *task_ns)
 {
+#ifdef __SAFE_C__
+	const struct vfs_ns_cap_data *nscap;
+
+	__unsafe {
+		nscap = __unsafe_forge_single(const struct vfs_ns_cap_data *, value);
+	}
+#else
 	const struct vfs_ns_cap_data *nscap = value;
+#endif
 	uid_t rootid = 0;
 
 	if (size == XATTR_CAPS_SZ_3)
@@ -571,7 +611,15 @@ int cap_convert_nscap(const struct mnt_idmap *idmap, struct dentry *dentry,
 {
 	struct vfs_ns_cap_data *nscap;
 	uid_t nsrootid;
+#ifdef __SAFE_C__
+	const struct vfs_cap_data *cap;
+
+	__unsafe {
+		cap = __unsafe_forge_single(const struct vfs_cap_data *, *ivalue);
+	}
+#else
 	const struct vfs_cap_data *cap = *ivalue;
+#endif
 	__u32 magic, nsmagic;
 	struct inode *inode = d_backing_inode(dentry);
 	struct user_namespace *task_ns = current_user_ns(),
@@ -628,8 +676,11 @@ static inline int bprm_caps_from_vfs_caps(struct cpu_vfs_cap_data *caps,
 					  bool *effective,
 					  bool *has_fcap)
 {
-	struct cred *new = bprm->cred;
+	struct cred *__safec_nullable new = bprm->cred;
 	int ret = 0;
+
+	if (unlikely(!new))
+		return -EINVAL;
 
 	if (caps->magic_etc & VFS_CAP_FLAGS_EFFECTIVE)
 		*effective = true;
@@ -691,8 +742,10 @@ int get_vfs_caps_from_disk(const struct mnt_idmap *idmap,
 		return -ENODATA;
 
 	fs_ns = inode->i_sb->s_user_ns;
-	size = __vfs_getxattr((struct dentry *)dentry, inode,
-			      XATTR_NAME_CAPS, &data, XATTR_CAPS_SZ);
+	__unsafe {
+		size = __vfs_getxattr((struct dentry *)dentry, inode,
+				      XATTR_NAME_CAPS, &data, XATTR_CAPS_SZ);
+	}
 	if (size == -ENODATA || size == -EOPNOTSUPP)
 		/* no data, that's ok */
 		return -ENODATA;
@@ -764,14 +817,23 @@ static int get_file_caps(struct linux_binprm *bprm, const struct file *file,
 			 bool *effective, bool *has_fcap)
 {
 	int rc = 0;
+	struct cred *__safec_nullable cred = bprm->cred;
 	struct cpu_vfs_cap_data vcaps;
+	struct vfsmount *__safec_nullable mnt = file->f_path.mnt;
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
 
-	cap_clear(bprm->cred->cap_permitted);
+	if (unlikely(!cred))
+		return -EINVAL;
+
+	cap_clear(cred->cap_permitted);
 
 	if (!file_caps_enabled)
 		return 0;
 
-	if (!mnt_may_suid(file->f_path.mnt))
+	if (!mnt || !dentry)
+		return 0;
+
+	if (!mnt_may_suid(mnt))
 		return 0;
 
 	/*
@@ -779,11 +841,11 @@ static int get_file_caps(struct linux_binprm *bprm, const struct file *file,
 	 * explicit that capability bits are limited to s_user_ns and its
 	 * descendants.
 	 */
-	if (!current_in_userns(file->f_path.mnt->mnt_sb->s_user_ns))
+	if (!current_in_userns(mnt->mnt_sb->s_user_ns))
 		return 0;
 
 	rc = get_vfs_caps_from_disk(file_mnt_idmap(file),
-				    file->f_path.dentry, &vcaps);
+				    dentry, &vcaps);
 	if (rc < 0) {
 		if (rc == -EINVAL)
 			printk(KERN_NOTICE "Invalid argument reading file caps for %s\n",
@@ -797,7 +859,7 @@ static int get_file_caps(struct linux_binprm *bprm, const struct file *file,
 
 out:
 	if (rc)
-		cap_clear(bprm->cred->cap_permitted);
+		cap_clear(cred->cap_permitted);
 
 	return rc;
 }
@@ -829,7 +891,10 @@ static void handle_privileged_root(struct linux_binprm *bprm, bool has_fcap,
 				   bool *effective, kuid_t root_uid)
 {
 	const struct cred *old = current_cred();
-	struct cred *new = bprm->cred;
+	struct cred *__safec_nullable new = bprm->cred;
+
+	if (unlikely(!new))
+		return;
 
 	if (!root_privileged())
 		return;
@@ -920,10 +985,13 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 {
 	/* Process setpcap binaries and capabilities for uid 0 */
 	const struct cred *old = current_cred();
-	struct cred *new = bprm->cred;
+	struct cred *__safec_nullable new = bprm->cred;
 	bool effective = false, has_fcap = false, id_changed;
 	int ret;
 	kuid_t root_uid;
+
+	if (unlikely(!new))
+		return -EINVAL;
 
 	if (WARN_ON(!cap_ambient_invariant_ok(old)))
 		return -EPERM;
@@ -1451,7 +1519,7 @@ int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
  *
  * Return: 0 if permission granted, negative error code if not.
  */
-int cap_vm_enough_memory(struct mm_struct *mm, long pages)
+int cap_vm_enough_memory(struct mm_struct *__safec_nullable mm, long pages)
 {
 	return cap_capable(current_cred(), &init_user_ns, CAP_SYS_ADMIN,
 			   CAP_OPT_NOAUDIT);

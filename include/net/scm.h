@@ -67,9 +67,10 @@ static __inline__ void unix_get_peersec_dgram(struct socket *sock, struct scm_co
 #endif /* CONFIG_SECURITY_NETWORK */
 
 static __inline__ void scm_set_cred(struct scm_cookie *scm,
-				    struct pid *pid, kuid_t uid, kgid_t gid)
+				    struct pid *__safec_nullable pid,
+				    kuid_t uid, kgid_t gid)
 {
-	scm->creds.pid = pid_vnr(pid);
+	scm->creds.pid = pid ? pid_vnr(pid) : 0;
 	scm->creds.uid = uid;
 	scm->creds.gid = gid;
 }

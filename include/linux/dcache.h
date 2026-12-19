@@ -100,16 +100,16 @@ struct dentry {
 	struct qstr __d_name;		/* for use ONLY in fs/dcache.c */
 	const struct qstr d_name;
 	};
-	struct inode *d_inode;		/* Where the name belongs to - NULL is
+	struct inode *__safec_nullable d_inode;		/* Where the name belongs to - NULL is
 					 * negative */
 	union shortname_store d_shortname;
 	/* --- cacheline 1 boundary (64 bytes) was 32 bytes ago --- */
 
 	/* Ref lookup also touches following */
-	const struct dentry_operations *d_op;
+	const struct dentry_operations *__safec_nullable d_op;
 	struct super_block *d_sb;	/* The root of the dentry tree */
 	unsigned long d_time;		/* used by d_revalidate */
-	void *d_fsdata;			/* fs-specific data */
+	void *__safec_nullable d_fsdata;			/* fs-specific data */
 	/* --- cacheline 2 boundary (128 bytes) --- */
 	struct lockref d_lockref;	/* per-dentry lock and refcount
 					 * keep separate from RCU lookup area if
@@ -138,7 +138,7 @@ struct dentry {
 		 * this dentry to get killed .  Remains NULL for almost all
 		 * negative dentries.
 		 */
-		struct completion_list *waiters;
+		struct completion_list *__safec_nullable waiters;
 	};
 };
 
@@ -160,23 +160,23 @@ enum d_real_type {
 };
 
 struct dentry_operations {
-	int (*d_revalidate)(struct inode *, const struct qstr *,
+	int (*__safec_nullable d_revalidate)(struct inode *, const struct qstr *,
 			    struct dentry *, unsigned int);
-	int (*d_weak_revalidate)(struct dentry *, unsigned int);
-	int (*d_hash)(const struct dentry *, struct qstr *);
-	int (*d_compare)(const struct dentry *,
+	int (*__safec_nullable d_weak_revalidate)(struct dentry *, unsigned int);
+	int (*__safec_nullable d_hash)(const struct dentry *, struct qstr *);
+	int (*__safec_nullable d_compare)(const struct dentry *,
 			unsigned int, const char *, const struct qstr *);
-	int (*d_delete)(const struct dentry *);
-	int (*d_init)(struct dentry *);
-	void (*d_release)(struct dentry *);
-	void (*d_prune)(struct dentry *);
-	void (*d_iput)(struct dentry *, struct inode *);
-	char *(*d_dname)(struct dentry *, char *, int);
-	struct vfsmount *(*d_automount)(struct path *);
-	int (*d_manage)(const struct path *, bool);
-	struct dentry *(*d_real)(struct dentry *, enum d_real_type type);
-	bool (*d_unalias_trylock)(const struct dentry *);
-	void (*d_unalias_unlock)(const struct dentry *);
+	int (*__safec_nullable d_delete)(const struct dentry *);
+	int (*__safec_nullable d_init)(struct dentry *);
+	void (*__safec_nullable d_release)(struct dentry *);
+	void (*__safec_nullable d_prune)(struct dentry *);
+	void (*__safec_nullable d_iput)(struct dentry *, struct inode *);
+	char *(*__safec_nullable d_dname)(struct dentry *, char *, int);
+	struct vfsmount *(*__safec_nullable d_automount)(struct path *);
+	int (*__safec_nullable d_manage)(const struct path *, bool);
+	struct dentry *(*__safec_nullable d_real)(struct dentry *, enum d_real_type type);
+	bool (*__safec_nullable d_unalias_trylock)(const struct dentry *);
+	void (*__safec_nullable d_unalias_unlock)(const struct dentry *);
 } ____cacheline_aligned;
 
 /*
@@ -251,7 +251,7 @@ extern seqlock_t rename_lock;
 /*
  * These are the low-level FS interfaces to the dcache..
  */
-extern void d_instantiate(struct dentry *, struct inode *);
+extern void d_instantiate(struct dentry *, struct inode *__safec_nullable);
 extern void d_instantiate_new(struct dentry *, struct inode *);
 extern void __d_drop(struct dentry *dentry);
 extern void d_drop(struct dentry *dentry);
@@ -262,11 +262,11 @@ extern struct dentry * d_alloc(struct dentry *, const struct qstr *);
 extern struct dentry * d_alloc_anon(struct super_block *);
 extern struct dentry * d_alloc_parallel(struct dentry *, const struct qstr *);
 extern struct dentry * d_alloc_trylock(struct dentry *, struct qstr *);
-extern struct dentry * d_splice_alias(struct inode *, struct dentry *);
+extern struct dentry * d_splice_alias(struct inode *__safec_nullable, struct dentry *);
 struct dentry *d_duplicate(struct dentry *dentry);
 /* weird procfs mess; *NOT* exported */
-extern struct dentry * d_splice_alias_ops(struct inode *, struct dentry *,
-					  const struct dentry_operations *);
+extern struct dentry * d_splice_alias_ops(struct inode *__safec_nullable, struct dentry *,
+					  const struct dentry_operations *__safec_nullable);
 extern struct dentry * d_add_ci(struct dentry *, struct inode *, struct qstr *);
 extern bool d_same_name(const struct dentry *dentry, const struct dentry *parent,
 			const struct qstr *name);
@@ -278,7 +278,7 @@ extern void shrink_dcache_parent(struct dentry *);
 extern void d_invalidate(struct dentry *);
 
 /* only used at mount-time */
-extern struct dentry * d_make_root(struct inode *);
+extern struct dentry * d_make_root(struct inode *__safec_nullable);
 
 extern void d_mark_tmpfile(struct file *, struct inode *);
 int d_mark_tmpfile_name(struct file *file, const struct qstr *name);
@@ -299,7 +299,7 @@ extern int path_has_submounts(const struct path *);
  */
 extern void d_rehash(struct dentry *);
  
-extern void d_add(struct dentry *, struct inode *);
+extern void d_add(struct dentry *, struct inode *__safec_nullable);
 
 /* used for rename() and baskets */
 extern void d_move(struct dentry *, struct dentry *);
@@ -432,7 +432,7 @@ static inline void d_lookup_done(struct dentry *dentry)
 		__d_lookup_unhash_wake(dentry);
 }
 
-extern void dput(struct dentry *);
+extern void dput(struct dentry *__safec_nullable);
 
 static inline bool d_managed(const struct dentry *dentry)
 {
@@ -597,7 +597,7 @@ static inline void d_lookup_acquire(struct dentry *dentry)
  */
 static inline struct inode *d_inode(const struct dentry *dentry)
 {
-	return dentry->d_inode;
+	__unsafe { return __unsafe_forge_single(struct inode *, dentry->d_inode); }
 }
 
 /**
@@ -609,7 +609,10 @@ static inline struct inode *d_inode(const struct dentry *dentry)
  */
 static inline struct inode *d_inode_rcu(const struct dentry *dentry)
 {
-	return READ_ONCE(dentry->d_inode);
+	__unsafe {
+		return __unsafe_forge_single(struct inode *,
+					     READ_ONCE(dentry->d_inode));
+	}
 }
 
 /**
@@ -624,7 +627,15 @@ static inline struct inode *d_inode_rcu(const struct dentry *dentry)
  */
 static inline struct inode *d_backing_inode(const struct dentry *upper)
 {
+#ifdef __SAFE_C__
+	struct inode *inode;
+
+	__unsafe {
+		inode = __unsafe_forge_single(struct inode *, upper->d_inode);
+	}
+#else
 	struct inode *inode = upper->d_inode;
+#endif
 
 	return inode;
 }
@@ -641,7 +652,8 @@ static inline struct inode *d_backing_inode(const struct dentry *upper)
  */
 static inline struct dentry *d_real(struct dentry *dentry, enum d_real_type type)
 {
-	if (unlikely(dentry->d_flags & DCACHE_OP_REAL))
+	if (unlikely(dentry->d_flags & DCACHE_OP_REAL) &&
+	    dentry->d_op && dentry->d_op->d_real)
 		return dentry->d_op->d_real(dentry, type);
 	else
 		return dentry;
@@ -654,10 +666,21 @@ static inline struct dentry *d_real(struct dentry *dentry, enum d_real_type type
  * If dentry is on a union/overlay, then return the underlying, real inode.
  * Otherwise return d_inode().
  */
+#ifdef __SAFE_C__
+__unsafe static inline struct dentry *__safec_dentry_unconst(const struct dentry *dentry)
+{
+	return (struct dentry *)dentry;
+}
+#endif
+
 static inline struct inode *d_real_inode(const struct dentry *dentry)
 {
 	/* This usage of d_real() results in const dentry */
+#ifdef __SAFE_C__
+	return d_inode(d_real(__safec_dentry_unconst(dentry), D_REAL_DATA));
+#else
 	return d_inode(d_real((struct dentry *) dentry, D_REAL_DATA));
+#endif
 }
 
 struct name_snapshot {
@@ -677,7 +700,7 @@ static inline struct dentry *d_next_sibling(const struct dentry *dentry)
 	return hlist_entry_safe(dentry->d_sib.next, struct dentry, d_sib);
 }
 
-void set_default_d_op(struct super_block *, const struct dentry_operations *);
+void set_default_d_op(struct super_block *, const struct dentry_operations *__safec_nullable);
 struct dentry *d_make_persistent(struct dentry *, struct inode *);
 void d_make_discardable(struct dentry *dentry);
 

@@ -30,6 +30,14 @@ static __always_inline long do_strncpy_from_user(char *dst, const char __user *s
 {
 	const struct word_at_a_time constants = WORD_AT_A_TIME_CONSTANTS;
 	unsigned long res = 0;
+#ifdef __SAFE_C__
+	char *__bidi_indexable d;
+	unsigned long saddr = (unsigned long)src;
+
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(char *, dst, count);
+	}
+#endif
 
 	if (IS_UNALIGNED(src, dst))
 		goto byte_at_a_time;
@@ -38,7 +46,17 @@ static __always_inline long do_strncpy_from_user(char *dst, const char __user *s
 		unsigned long c, data, mask;
 
 		/* Fall back to byte-at-a-time if we get a page fault */
+#ifdef __SAFE_C__
+		unsigned long __user *__single up;
+
+		__unsafe {
+			up = __unsafe_forge_single(unsigned long __user *,
+						   saddr + res);
+		}
+		unsafe_get_user(c, up, byte_at_a_time);
+#else
 		unsafe_get_user(c, (unsigned long __user *)(src+res), byte_at_a_time);
+#endif
 
 		/*
 		 * Note that we mask out the bytes following the NUL. This is
@@ -55,11 +73,23 @@ static __always_inline long do_strncpy_from_user(char *dst, const char __user *s
 			data = prep_zero_mask(c, data, &constants);
 			data = create_zero_mask(data);
 			mask = zero_bytemask(data);
+#ifdef __SAFE_C__
+			{
+				unsigned long v = c & mask;
+
+				memcpy(d + res, &v, sizeof(v));
+			}
+#else
 			*(unsigned long *)(dst+res) = c & mask;
+#endif
 			return res + find_zero(data);
 		}
 
+#ifdef __SAFE_C__
+		memcpy(d + res, &c, sizeof(c));
+#else
 		*(unsigned long *)(dst+res) = c;
+#endif
 
 		res += sizeof(unsigned long);
 		max -= sizeof(unsigned long);
@@ -69,8 +99,19 @@ byte_at_a_time:
 	while (max) {
 		char c;
 
+#ifdef __SAFE_C__
+		const char __user *__single cp;
+
+		__unsafe {
+			cp = __unsafe_forge_single(const char __user *,
+						   saddr + res);
+		}
+		unsafe_get_user(c, cp, efault);
+		d[res] = c;
+#else
 		unsafe_get_user(c,src+res, efault);
 		dst[res] = c;
+#endif
 		if (!c)
 			return res;
 		res++;
@@ -126,7 +167,18 @@ long strncpy_from_user(char *dst, const char __user *src, long count)
 	if (can_do_masked_user_access()) {
 		long retval;
 
+#ifdef __SAFE_C__
+		const void __user *__single rsrc;
+
+		__unsafe {
+			rsrc = __unsafe_forge_single(const void __user *,
+						     (unsigned long)src);
+			src = __unsafe_forge_null_terminated(const char __user *,
+				masked_user_read_access_begin(rsrc));
+		}
+#else
 		src = masked_user_read_access_begin(src);
+#endif
 		retval = do_strncpy_from_user(dst, src, count, count);
 		user_read_access_end();
 		return retval;
@@ -145,7 +197,17 @@ long strncpy_from_user(char *dst, const char __user *src, long count)
 		if (max > count)
 			max = count;
 
+#ifdef __SAFE_C__
+		const void __user *__single rsrc;
+
+		__unsafe {
+			rsrc = __unsafe_forge_single(const void __user *,
+						     (unsigned long)src);
+		}
+		if (user_read_access_begin(rsrc, max)) {
+#else
 		if (user_read_access_begin(src, max)) {
+#endif
 			retval = do_strncpy_from_user(dst, src, count, max);
 			user_read_access_end();
 			return retval;

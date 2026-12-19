@@ -39,11 +39,21 @@
 static DEFINE_SPINLOCK(percpu_ref_switch_lock);
 static DECLARE_WAIT_QUEUE_HEAD(percpu_ref_switch_waitq);
 
+#ifdef __SAFE_C__
+static unsigned long __percpu *__safec_nullable percpu_count_ptr(struct percpu_ref *ref)
+{
+	__unsafe {
+		return __unsafe_forge_single(unsigned long __percpu *,
+			ref->percpu_count_ptr & ~__PERCPU_REF_ATOMIC_DEAD);
+	}
+}
+#else
 static unsigned long __percpu *percpu_count_ptr(struct percpu_ref *ref)
 {
 	return (unsigned long __percpu *)
 		(ref->percpu_count_ptr & ~__PERCPU_REF_ATOMIC_DEAD);
 }
+#endif
 
 /**
  * percpu_ref_init - initialize a percpu refcount
@@ -75,7 +85,10 @@ int percpu_ref_init(struct percpu_ref *ref, percpu_ref_func_t *release,
 
 	data = kzalloc_obj(*ref->data, gfp);
 	if (!data) {
-		free_percpu((void __percpu *)ref->percpu_count_ptr);
+		__unsafe {
+			free_percpu(__unsafe_forge_single(void __percpu *,
+							  ref->percpu_count_ptr));
+		}
 		ref->percpu_count_ptr = 0;
 		return -ENOMEM;
 	}
@@ -140,7 +153,9 @@ void percpu_ref_exit(struct percpu_ref *ref)
 	spin_lock_irqsave(&percpu_ref_switch_lock, flags);
 	ref->percpu_count_ptr |= atomic_long_read(&ref->data->count) <<
 		__PERCPU_REF_FLAG_BITS;
-	ref->data = NULL;
+	__unsafe {
+		ref->data = __unsafe_forge_single(struct percpu_ref_data *, NULL);
+	}
 	spin_unlock_irqrestore(&percpu_ref_switch_lock, flags);
 
 	kfree(data);
@@ -153,7 +168,8 @@ static void percpu_ref_call_confirm_rcu(struct rcu_head *rcu)
 			struct percpu_ref_data, rcu);
 	struct percpu_ref *ref = data->ref;
 
-	data->confirm_switch(ref);
+	if (data->confirm_switch)
+		data->confirm_switch(ref);
 	data->confirm_switch = NULL;
 	wake_up_all(&percpu_ref_switch_waitq);
 
@@ -170,12 +186,17 @@ static void percpu_ref_switch_to_atomic_rcu(struct rcu_head *rcu)
 			struct percpu_ref_data, rcu);
 	struct percpu_ref *ref = data->ref;
 	unsigned long __percpu *percpu_count = percpu_count_ptr(ref);
+#ifdef __SAFE_C__
+	static _Atomic int underflows;
+#else
 	static atomic_t underflows;
+#endif
 	unsigned long count = 0;
 	int cpu;
 
-	for_each_possible_cpu(cpu)
-		count += *per_cpu_ptr(percpu_count, cpu);
+	if (percpu_count)
+		for_each_possible_cpu(cpu)
+			count += *per_cpu_ptr(percpu_count, cpu);
 
 	pr_debug("global %lu percpu %lu\n",
 		 atomic_long_read(&data->count), count);
@@ -197,10 +218,20 @@ static void percpu_ref_switch_to_atomic_rcu(struct rcu_head *rcu)
 	if (WARN_ONCE(atomic_long_read(&data->count) <= 0,
 		      "percpu ref (%ps) <= 0 (%ld) after switching to atomic",
 		      data->release, atomic_long_read(&data->count)) &&
+#ifdef __SAFE_C__
+	    __c11_atomic_load(&underflows, __ATOMIC_RELAXED) < 3 &&
+	    __c11_atomic_fetch_add(&underflows, 1, __ATOMIC_RELAXED) < 3) {
+		pr_err("%s(): percpu_ref underflow", __func__);
+		__unsafe {
+			mem_dump_obj((void *)data);
+		}
+	}
+#else
 	    atomic_inc_return(&underflows) < 4) {
 		pr_err("%s(): percpu_ref underflow", __func__);
 		mem_dump_obj(data);
 	}
+#endif
 
 	/* @ref is viewed as dead on all CPUs, send out switch confirmation */
 	percpu_ref_call_confirm_rcu(rcu);
@@ -211,7 +242,7 @@ static void percpu_ref_noop_confirm_switch(struct percpu_ref *ref)
 }
 
 static void __percpu_ref_switch_to_atomic(struct percpu_ref *ref,
-					  percpu_ref_func_t *confirm_switch)
+					  percpu_ref_func_t *__safec_nullable confirm_switch)
 {
 	if (ref->percpu_count_ptr & __PERCPU_REF_ATOMIC) {
 		if (confirm_switch)
@@ -263,7 +294,7 @@ static void __percpu_ref_switch_to_percpu(struct percpu_ref *ref)
 }
 
 static void __percpu_ref_switch_mode(struct percpu_ref *ref,
-				     percpu_ref_func_t *confirm_switch)
+				     percpu_ref_func_t *__safec_nullable confirm_switch)
 {
 	struct percpu_ref_data *data = ref->data;
 
@@ -304,7 +335,7 @@ static void __percpu_ref_switch_mode(struct percpu_ref *ref,
  * switching to atomic mode, this function can be called from any context.
  */
 void percpu_ref_switch_to_atomic(struct percpu_ref *ref,
-				 percpu_ref_func_t *confirm_switch)
+				 percpu_ref_func_t *__safec_nullable confirm_switch)
 {
 	unsigned long flags;
 
@@ -381,7 +412,7 @@ EXPORT_SYMBOL_GPL(percpu_ref_switch_to_percpu);
  * There are no implied RCU grace periods between kill and release.
  */
 void percpu_ref_kill_and_confirm(struct percpu_ref *ref,
-				 percpu_ref_func_t *confirm_kill)
+				 percpu_ref_func_t *__safec_nullable confirm_kill)
 {
 	unsigned long flags;
 
@@ -409,7 +440,7 @@ EXPORT_SYMBOL_GPL(percpu_ref_kill_and_confirm);
  */
 bool percpu_ref_is_zero(struct percpu_ref *ref)
 {
-	unsigned long __percpu *percpu_count;
+	unsigned long __percpu *__single percpu_count;
 	unsigned long count, flags;
 
 	if (__ref_is_percpu(ref, &percpu_count))
@@ -462,7 +493,7 @@ EXPORT_SYMBOL_GPL(percpu_ref_reinit);
  */
 void percpu_ref_resurrect(struct percpu_ref *ref)
 {
-	unsigned long __percpu *percpu_count;
+	unsigned long __percpu *__single percpu_count;
 	unsigned long flags;
 
 	spin_lock_irqsave(&percpu_ref_switch_lock, flags);

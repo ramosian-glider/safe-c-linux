@@ -13,7 +13,11 @@
 #include "smp.h"
 
 /* Linker adds these: start and end of __cpuidle functions */
+#ifdef __SAFE_C__
+__unsafe extern char __cpuidle_text_start[1], __cpuidle_text_end[1];
+#else
 extern char __cpuidle_text_start[], __cpuidle_text_end[];
+#endif
 
 /**
  * sched_idle_set_state - Record idle state for the current CPU.
@@ -77,14 +81,33 @@ static noinline int __cpuidle cpu_idle_poll(void)
 }
 
 /* Weak implementations for optional arch specific functions */
-void __weak arch_cpu_idle_prepare(void) { }
-void __weak arch_cpu_idle_enter(void) { }
-void __weak arch_cpu_idle_exit(void) { }
-void __weak __noreturn arch_cpu_idle_dead(void) { while (1); }
-void __weak arch_cpu_idle(void)
+#ifndef __SAFE_C__
+__weak
+#endif
+void arch_cpu_idle_prepare(void) { }
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
+#ifndef __SAFE_C__
+__weak
+#endif
+void arch_cpu_idle_enter(void) { }
+#endif
+#ifndef __SAFE_C__
+__weak
+#endif
+void arch_cpu_idle_exit(void) { }
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
+#ifndef __SAFE_C__
+__weak
+#endif
+void __noreturn arch_cpu_idle_dead(void) { while (1); }
+#ifndef __SAFE_C__
+__weak
+#endif
+void arch_cpu_idle(void)
 {
 	cpu_idle_force_poll = 1;
 }
+#endif
 
 #ifdef CONFIG_GENERIC_CLOCKEVENTS_BROADCAST_IDLE
 DEFINE_STATIC_KEY_FALSE(arch_needs_tick_broadcast);
@@ -181,7 +204,7 @@ static void idle_call_stop_or_retain_tick(bool stop_tick)
 static void cpuidle_idle_call(bool stop_tick)
 {
 	struct cpuidle_device *dev = cpuidle_get_device();
-	struct cpuidle_driver *drv = cpuidle_get_cpu_driver(dev);
+	struct cpuidle_driver *drv = dev ? cpuidle_get_cpu_driver(dev) : NULL;
 	int next_state, entered_state;
 
 	/*
@@ -193,7 +216,7 @@ static void cpuidle_idle_call(bool stop_tick)
 		return;
 	}
 
-	if (cpuidle_not_available(drv, dev)) {
+	if (!dev || !drv || cpuidle_not_available(drv, dev)) {
 		idle_call_stop_or_retain_tick(stop_tick);
 
 		default_idle_call();

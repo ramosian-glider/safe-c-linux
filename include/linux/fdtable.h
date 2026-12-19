@@ -69,8 +69,27 @@ struct dentry;
 /*
  * The caller must ensure that fd table isn't shared or hold rcu or file lock
  */
-static inline struct file *files_lookup_fd_raw(struct files_struct *files, unsigned int fd)
+static inline struct file *__safec_nullable files_lookup_fd_raw(struct files_struct *files, unsigned int fd)
 {
+#ifdef __SAFE_C__
+	struct file *__safec_nullable ret;
+
+	__unsafe {
+		struct fdtable *fdt = rcu_dereference_raw(files->fdt);
+		unsigned long mask = array_index_mask_nospec(fd, fdt->max_fds);
+		struct file __rcu **__bidi_indexable fds =
+			__unsafe_forge_bidi_indexable(struct file __rcu **,
+						      fdt->fd,
+						      fdt->max_fds *
+						      sizeof(struct file *));
+		struct file *__safec_nullable needs_masking;
+
+		needs_masking = rcu_dereference_raw(fds[fd & mask]);
+		ret = __unsafe_forge_single(struct file *__safec_nullable,
+					    mask & (unsigned long)needs_masking);
+	}
+	return ret;
+#else
 	struct fdtable *fdt = rcu_dereference_raw(files->fdt);
 	unsigned long mask = array_index_mask_nospec(fd, fdt->max_fds);
 	struct file *needs_masking;
@@ -83,9 +102,10 @@ static inline struct file *files_lookup_fd_raw(struct files_struct *files, unsig
 	 */
 	needs_masking = rcu_dereference_raw(fdt->fd[fd&mask]);
 	return (struct file *)(mask & (unsigned long)needs_masking);
+#endif
 }
 
-static inline struct file *files_lookup_fd_locked(struct files_struct *files, unsigned int fd)
+static inline struct file *__safec_nullable files_lookup_fd_locked(struct files_struct *files, unsigned int fd)
 {
 	RCU_LOCKDEP_WARN(!lockdep_is_held(&files->file_lock),
 			   "suspicious rcu_dereference_check() usage");
@@ -94,14 +114,30 @@ static inline struct file *files_lookup_fd_locked(struct files_struct *files, un
 
 static inline bool close_on_exec(unsigned int fd, const struct files_struct *files)
 {
+#ifdef __SAFE_C__
+	const struct fdtable *fdt = files_fdtable(files);
+	const unsigned long *coe;
+	bool ret;
+
+	if (fd >= fdt->max_fds)
+		return false;
+	__unsafe {
+		coe = __unsafe_forge_bidi_indexable(const unsigned long *,
+			fdt->close_on_exec,
+			(size_t)BITS_TO_LONGS(fdt->max_fds) * sizeof(unsigned long));
+		ret = test_bit(fd, coe);
+	}
+	return ret;
+#else
 	return test_bit(fd, files_fdtable(files)->close_on_exec);
+#endif
 }
 
 struct task_struct;
 
 void put_files_struct(struct files_struct *fs);
 void switch_files_struct(struct task_struct *tsk, struct files_struct *files);
-int unshare_fd(unsigned long unshare_flags, struct files_struct **new_fdp);
+int unshare_fd(unsigned long unshare_flags, struct files_struct *__safec_nullable *new_fdp);
 enum fd_range_flags {
 	/* Leave behind all descriptors outside of the specified range. */
 	FD_RANGE_EXCEPT		= (1U << 0),
@@ -114,15 +150,15 @@ struct fd_range {
 	unsigned int from, to;
 	enum fd_range_flags flags;
 };
-struct files_struct *dup_fd(struct files_struct *, struct fd_range *) __latent_entropy;
+struct files_struct *dup_fd(struct files_struct *, struct fd_range *__safec_nullable) __latent_entropy;
 void close_cloexec_files(struct files_struct *);
 int iterate_fd(struct files_struct *, unsigned,
 		int (*)(const void *, struct file *, unsigned),
 		const void *);
 
 extern int close_fd(unsigned int fd);
-extern struct file *file_close_fd(unsigned int fd);
+extern struct file *__safec_nullable file_close_fd(unsigned int fd);
 
-extern struct kmem_cache *files_cachep;
+extern struct kmem_cache *__safec_nullable files_cachep;
 
 #endif /* __LINUX_FDTABLE_H */

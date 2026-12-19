@@ -1175,7 +1175,7 @@ SYSCALL_DEFINE2(setpgid, pid_t, pid, pid_t, pgid)
 	if (err)
 		goto out;
 
-	if (task_pgrp(p) != pgrp)
+	if (pgrp && task_pgrp(p) != pgrp)
 		change_pid(pids, p, PIDTYPE_PGID, pgrp);
 
 	err = 0;
@@ -1194,9 +1194,12 @@ static int do_getpgid(pid_t pid)
 	int retval;
 
 	rcu_read_lock();
-	if (!pid)
+	if (!pid) {
+		retval = -ESRCH;
 		grp = task_pgrp(current);
-	else {
+		if (!grp)
+			goto out;
+	} else {
 		retval = -ESRCH;
 		p = find_task_by_vpid(pid);
 		if (!p)
@@ -1236,9 +1239,12 @@ SYSCALL_DEFINE1(getsid, pid_t, pid)
 	int retval;
 
 	rcu_read_lock();
-	if (!pid)
+	if (!pid) {
+		retval = -ESRCH;
 		sid = task_session(current);
-	else {
+		if (!sid)
+			goto out;
+	} else {
 		retval = -ESRCH;
 		p = find_task_by_vpid(pid);
 		if (!p)
@@ -1330,7 +1336,7 @@ static int override_release(char __user *release, size_t len)
 	int ret = 0;
 
 	if (current->personality & UNAME26) {
-		const char *rest = UTS_RELEASE;
+		const char *__null_terminated rest = UTS_RELEASE;
 		char buf[65] = { 0 };
 		int ndots = 0;
 		unsigned v;
@@ -2003,6 +2009,7 @@ static int validate_prctl_map_addr(struct prctl_mm_map *prctl_map)
 	unsigned long mmap_max_addr = TASK_SIZE;
 	int error = -EINVAL, i;
 
+#ifndef __SAFE_C__
 	static const unsigned char offsets[] = {
 		offsetof(struct prctl_mm_map, start_code),
 		offsetof(struct prctl_mm_map, end_code),
@@ -2028,6 +2035,27 @@ static int validate_prctl_map_addr(struct prctl_mm_map *prctl_map)
 		    (unsigned long)val < mmap_min_addr)
 			goto out;
 	}
+#else
+	const u64 vals[] = {
+		prctl_map->start_code,
+		prctl_map->end_code,
+		prctl_map->start_data,
+		prctl_map->end_data,
+		prctl_map->start_brk,
+		prctl_map->brk,
+		prctl_map->start_stack,
+		prctl_map->arg_start,
+		prctl_map->arg_end,
+		prctl_map->env_start,
+		prctl_map->env_end,
+	};
+
+	for (i = 0; i < ARRAY_SIZE(vals); i++) {
+		if ((unsigned long)vals[i] >= mmap_max_addr ||
+		    (unsigned long)vals[i] < mmap_min_addr)
+			goto out;
+	}
+#endif
 
 	/*
 	 * Make sure the pairs are ordered.
@@ -2064,7 +2092,7 @@ static int prctl_set_mm_map(int opt, const void __user *addr, unsigned long data
 {
 	struct prctl_mm_map prctl_map = { .exe_fd = (u32)-1, };
 	unsigned long user_auxv[AT_VECTOR_SIZE];
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	int error;
 
 	BUILD_BUG_ON(sizeof(user_auxv) != sizeof(mm->saved_auxv));
@@ -2168,6 +2196,72 @@ static int prctl_set_mm_map(int opt, const void __user *addr, unsigned long data
 }
 #endif /* CONFIG_CHECKPOINT_RESTORE */
 
+#ifdef __SAFE_C__
+__unsafe static inline void __user *sys_uptr(unsigned long addr)
+{
+	return __unsafe_forge_single(void __user *, addr);
+}
+
+__unsafe static inline const void __user *sys_cuptr(unsigned long addr)
+{
+	return __unsafe_forge_single(const void __user *, addr);
+}
+
+__unsafe static inline const char __user *__null_terminated sys_ucstr(unsigned long addr)
+{
+	return __unsafe_forge_null_terminated(const char __user *, addr);
+}
+
+__unsafe static inline char __user *sys_uchar_ptr(unsigned long addr)
+{
+	return __unsafe_forge_single(char __user *, addr);
+}
+
+__unsafe static inline int __user *sys_uint_ptr(unsigned long addr)
+{
+	return __unsafe_forge_single(int __user *, addr);
+}
+
+__unsafe static inline int __user * __user *sys_uint_pptr(unsigned long addr)
+{
+	return __unsafe_forge_single(int __user * __user *, addr);
+}
+
+__unsafe static inline unsigned long __user *sys_uulong_ptr(unsigned long addr)
+{
+	return __unsafe_forge_single(unsigned long __user *, addr);
+}
+
+__unsafe static inline long sys_strncpy_comm(unsigned char *comm, unsigned long arg2)
+{
+	return strncpy_from_user((char *)comm, (char __user *)arg2,
+				 sizeof(current->comm) - 1);
+}
+
+__unsafe static inline void sys_set_task_comm(struct task_struct *me,
+					      const unsigned char *comm)
+{
+	__set_task_comm(me, (const char *)comm, false);
+}
+
+__unsafe static inline long sys_get_task_comm_to_user(struct task_struct *me,
+						      unsigned long arg2)
+{
+	unsigned char comm[sizeof(me->comm)];
+
+	get_task_comm(comm, me);
+	return copy_to_user(sys_uptr(arg2), comm, sizeof(comm));
+}
+#else
+#define sys_uptr(addr) ((void __user *)(addr))
+#define sys_cuptr(addr) ((const void __user *)(addr))
+#define sys_ucstr(addr) ((const char __user *)(addr))
+#define sys_uchar_ptr(addr) ((char __user *)(addr))
+#define sys_uint_ptr(addr) ((int __user *)(addr))
+#define sys_uint_pptr(addr) ((int __user * __user *)(addr))
+#define sys_uulong_ptr(addr) ((unsigned long __user *)(addr))
+#endif
+
 static int prctl_set_auxv(struct mm_struct *mm, unsigned long addr,
 			  unsigned long len)
 {
@@ -2182,7 +2276,7 @@ static int prctl_set_auxv(struct mm_struct *mm, unsigned long addr,
 	if (len > sizeof(user_auxv))
 		return -EINVAL;
 
-	if (copy_from_user(user_auxv, (const void __user *)addr, len))
+	if (copy_from_user(user_auxv, sys_cuptr(addr), len))
 		return -EFAULT;
 
 	/* Make sure the last entry is always AT_NULL */
@@ -2201,7 +2295,7 @@ static int prctl_set_auxv(struct mm_struct *mm, unsigned long addr,
 static int prctl_set_mm(int opt, unsigned long addr,
 			unsigned long arg4, unsigned long arg5)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	struct prctl_mm_map prctl_map = {
 		.auxv = NULL,
 		.auxv_size = 0,
@@ -2365,44 +2459,78 @@ static int propagate_has_child_subreaper(struct task_struct *p, void *data)
 	return 1;
 }
 
-int __weak arch_prctl_spec_ctrl_get(struct task_struct *t, unsigned long which)
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_prctl_spec_ctrl_get(struct task_struct *t, unsigned long which)
 {
 	return -EINVAL;
 }
 
-int __weak arch_prctl_spec_ctrl_set(struct task_struct *t, unsigned long which,
-				    unsigned long ctrl)
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_prctl_spec_ctrl_set(struct task_struct *t, unsigned long which,
+			 unsigned long ctrl)
+{
+	return -EINVAL;
+}
+#endif
+
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_get_shadow_stack_status(struct task_struct *t, unsigned long __user *status)
 {
 	return -EINVAL;
 }
 
-int __weak arch_get_shadow_stack_status(struct task_struct *t, unsigned long __user *status)
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_set_shadow_stack_status(struct task_struct *t, unsigned long status)
 {
 	return -EINVAL;
 }
 
-int __weak arch_set_shadow_stack_status(struct task_struct *t, unsigned long status)
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_lock_shadow_stack_status(struct task_struct *t, unsigned long status)
 {
 	return -EINVAL;
 }
 
-int __weak arch_lock_shadow_stack_status(struct task_struct *t, unsigned long status)
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_prctl_get_branch_landing_pad_state(struct task_struct *t,
+					   unsigned long __user *state)
 {
 	return -EINVAL;
 }
 
-int __weak arch_prctl_get_branch_landing_pad_state(struct task_struct *t,
-						   unsigned long __user *state)
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_prctl_set_branch_landing_pad_state(struct task_struct *t, unsigned long state)
 {
 	return -EINVAL;
 }
 
-int __weak arch_prctl_set_branch_landing_pad_state(struct task_struct *t, unsigned long state)
-{
-	return -EINVAL;
-}
-
-int __weak arch_prctl_lock_branch_landing_pad_state(struct task_struct *t)
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_prctl_lock_branch_landing_pad_state(struct task_struct *t)
 {
 	return -EINVAL;
 }
@@ -2416,7 +2544,7 @@ static int prctl_set_vma(unsigned long opt, unsigned long addr,
 
 	switch (opt) {
 	case PR_SET_VMA_ANON_NAME:
-		error = set_anon_vma_name(addr, size, (const char __user *)arg);
+		error = set_anon_vma_name(addr, size, sys_ucstr(arg));
 		break;
 	default:
 		error = -EINVAL;
@@ -2427,11 +2555,12 @@ static int prctl_set_vma(unsigned long opt, unsigned long addr,
 
 static inline unsigned long get_current_mdwe(void)
 {
+	struct mm_struct *mm = __safec_current_mm();
 	unsigned long ret = 0;
 
-	if (mm_flags_test(MMF_HAS_MDWE, current->mm))
+	if (mm_flags_test(MMF_HAS_MDWE, mm))
 		ret |= PR_MDWE_REFUSE_EXEC_GAIN;
-	if (mm_flags_test(MMF_HAS_MDWE_NO_INHERIT, current->mm))
+	if (mm_flags_test(MMF_HAS_MDWE_NO_INHERIT, mm))
 		ret |= PR_MDWE_NO_INHERIT;
 
 	return ret;
@@ -2440,6 +2569,7 @@ static inline unsigned long get_current_mdwe(void)
 static inline int prctl_set_mdwe(unsigned long bits, unsigned long arg3,
 				 unsigned long arg4, unsigned long arg5)
 {
+	struct mm_struct *mm;
 	unsigned long current_bits;
 
 	if (arg3 || arg4 || arg5)
@@ -2463,10 +2593,11 @@ static inline int prctl_set_mdwe(unsigned long bits, unsigned long arg3,
 	if (current_bits && current_bits != bits)
 		return -EPERM; /* Cannot unset the flags */
 
+	mm = __safec_current_mm();
 	if (bits & PR_MDWE_NO_INHERIT)
-		mm_flags_set(MMF_HAS_MDWE_NO_INHERIT, current->mm);
+		mm_flags_set(MMF_HAS_MDWE_NO_INHERIT, mm);
 	if (bits & PR_MDWE_REFUSE_EXEC_GAIN)
-		mm_flags_set(MMF_HAS_MDWE, current->mm);
+		mm_flags_set(MMF_HAS_MDWE, mm);
 
 	return 0;
 }
@@ -2481,7 +2612,7 @@ static inline int prctl_get_mdwe(unsigned long arg2, unsigned long arg3,
 
 static int prctl_get_auxv(void __user *addr, unsigned long len)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	unsigned long size = min_t(unsigned long, sizeof(mm->saved_auxv), len);
 
 	if (size && copy_to_user(addr, mm->saved_auxv, size))
@@ -2492,7 +2623,7 @@ static int prctl_get_auxv(void __user *addr, unsigned long len)
 static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
 				 unsigned long arg4, unsigned long arg5)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 
 	if (arg2 || arg3 || arg4 || arg5)
 		return -EINVAL;
@@ -2508,7 +2639,7 @@ static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
 static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
 				 unsigned long arg4, unsigned long arg5)
 {
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 
 	if (arg4 || arg5)
 		return -EINVAL;
@@ -2516,7 +2647,7 @@ static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
 	/* Flags are only allowed when disabling. */
 	if ((!thp_disable && flags) || (flags & ~PR_THP_DISABLE_EXCEPT_ADVISED))
 		return -EINVAL;
-	if (mmap_write_lock_killable(current->mm))
+	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 	if (thp_disable) {
 		if (flags & PR_THP_DISABLE_EXCEPT_ADVISED) {
@@ -2530,7 +2661,7 @@ static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
 		mm_flags_clear(MMF_DISABLE_THP_COMPLETELY, mm);
 		mm_flags_clear(MMF_DISABLE_THP_EXCEPT_ADVISED, mm);
 	}
-	mmap_write_unlock(current->mm);
+	mmap_write_unlock(mm);
 	return 0;
 }
 
@@ -2565,7 +2696,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		read_unlock(&tasklist_lock);
 		break;
 	case PR_GET_PDEATHSIG:
-		error = put_user(me->pdeath_signal, (int __user *)arg2);
+		error = put_user(me->pdeath_signal, sys_uint_ptr(arg2));
 		break;
 	case PR_GET_DUMPABLE:
 		error = task_exec_state_get_dumpable(me);
@@ -2605,16 +2736,27 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		break;
 	case PR_SET_NAME:
 		comm[sizeof(me->comm) - 1] = 0;
+#ifdef __SAFE_C__
+		if (sys_strncpy_comm(comm, arg2) < 0)
+			return -EFAULT;
+		sys_set_task_comm(me, comm);
+#else
 		if (strncpy_from_user(comm, (char __user *)arg2,
 				      sizeof(me->comm) - 1) < 0)
 			return -EFAULT;
 		set_task_comm(me, comm);
+#endif
 		proc_comm_connector(me);
 		break;
 	case PR_GET_NAME:
+#ifdef __SAFE_C__
+		if (sys_get_task_comm_to_user(me, arg2))
+			return -EFAULT;
+#else
 		get_task_comm(comm, me);
 		if (copy_to_user((char __user *)arg2, comm, sizeof(comm)))
 			return -EFAULT;
+#endif
 		break;
 	case PR_GET_ENDIAN:
 		error = GET_ENDIAN(me, arg2);
@@ -2626,7 +2768,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		error = prctl_get_seccomp();
 		break;
 	case PR_SET_SECCOMP:
-		error = prctl_set_seccomp(arg2, (char __user *)arg3);
+		error = prctl_set_seccomp(arg2, sys_uchar_ptr(arg3));
 		break;
 	case PR_GET_TSC:
 		error = GET_TSC_CTL(arg2);
@@ -2693,18 +2835,22 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		error = prctl_set_mm(arg2, arg3, arg4, arg5);
 		break;
 	case PR_GET_TID_ADDRESS:
-		error = prctl_get_tid_address(me, (int __user * __user *)arg2);
+		error = prctl_get_tid_address(me, sys_uint_pptr(arg2));
 		break;
 	case PR_SET_CHILD_SUBREAPER:
 		me->signal->is_child_subreaper = !!arg2;
 		if (!arg2)
 			break;
 
-		walk_process_tree(me, propagate_has_child_subreaper, NULL);
+		{
+			int unused = 0;
+
+			walk_process_tree(me, propagate_has_child_subreaper, &unused);
+		}
 		break;
 	case PR_GET_CHILD_SUBREAPER:
 		error = put_user(me->signal->is_child_subreaper,
-				 (int __user *)arg2);
+				 sys_uint_ptr(arg2));
 		break;
 	case PR_SET_NO_NEW_PRIVS:
 		if (arg2 != 1 || arg3 || arg4 || arg5)
@@ -2804,7 +2950,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		break;
 	case PR_SET_SYSCALL_USER_DISPATCH:
 		error = set_syscall_user_dispatch(arg2, arg3, arg4,
-						  (char __user *) arg5);
+						  sys_uchar_ptr(arg5));
 		break;
 #ifdef CONFIG_SCHED_CORE
 	case PR_SCHED_CORE:
@@ -2833,27 +2979,35 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 	case PR_GET_AUXV:
 		if (arg4 || arg5)
 			return -EINVAL;
-		error = prctl_get_auxv((void __user *)arg2, arg3);
+		error = prctl_get_auxv(sys_uptr(arg2), arg3);
 		break;
 #ifdef CONFIG_KSM
-	case PR_SET_MEMORY_MERGE:
+	case PR_SET_MEMORY_MERGE: {
+		struct mm_struct *mm;
+
 		if (arg3 || arg4 || arg5)
 			return -EINVAL;
-		if (mmap_write_lock_killable(me->mm))
+		mm = __safec_require_mm(me->mm);
+		if (mmap_write_lock_killable(mm))
 			return -EINTR;
 
 		if (arg2)
-			error = ksm_enable_merge_any(me->mm);
+			error = ksm_enable_merge_any(mm);
 		else
-			error = ksm_disable_merge_any(me->mm);
-		mmap_write_unlock(me->mm);
+			error = ksm_disable_merge_any(mm);
+		mmap_write_unlock(mm);
 		break;
-	case PR_GET_MEMORY_MERGE:
+	}
+	case PR_GET_MEMORY_MERGE: {
+		struct mm_struct *mm;
+
 		if (arg2 || arg3 || arg4 || arg5)
 			return -EINVAL;
 
-		error = !!mm_flags_test(MMF_VM_MERGE_ANY, me->mm);
+		mm = __safec_require_mm(me->mm);
+		error = !!mm_flags_test(MMF_VM_MERGE_ANY, mm);
 		break;
+	}
 #endif
 	case PR_RISCV_V_SET_CONTROL:
 		error = RISCV_V_SET_CONTROL(arg2);
@@ -2867,7 +3021,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 	case PR_GET_SHADOW_STACK_STATUS:
 		if (arg3 || arg4 || arg5)
 			return -EINVAL;
-		error = arch_get_shadow_stack_status(me, (unsigned long __user *) arg2);
+		error = arch_get_shadow_stack_status(me, sys_uulong_ptr(arg2));
 		break;
 	case PR_SET_SHADOW_STACK_STATUS:
 		if (arg3 || arg4 || arg5)
@@ -2897,7 +3051,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 			return -EINVAL;
 		if (arg4 || arg5)
 			return -EINVAL;
-		error = arch_prctl_get_branch_landing_pad_state(me, (unsigned long __user *)arg3);
+		error = arch_prctl_get_branch_landing_pad_state(me, sys_uulong_ptr(arg3));
 		break;
 	case PR_SET_CFI:
 		if (arg2 != PR_CFI_BRANCH_LANDING_PADS)

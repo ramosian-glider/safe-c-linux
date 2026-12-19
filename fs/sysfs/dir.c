@@ -37,7 +37,8 @@ void sysfs_warn_dup(struct kernfs_node *parent, const char *name)
  * @kobj: object we're creating directory for
  * @ns: the namespace tag to use
  */
-int sysfs_create_dir_ns(struct kobject *kobj, const struct ns_common *ns)
+int sysfs_create_dir_ns(struct kobject *kobj,
+			const struct ns_common *__safec_nullable ns)
 {
 	struct kernfs_node *parent, *kn;
 	kuid_t uid;
@@ -56,11 +57,16 @@ int sysfs_create_dir_ns(struct kobject *kobj, const struct ns_common *ns)
 
 	kobject_get_ownership(kobj, &uid, &gid);
 
-	kn = kernfs_create_dir_ns(parent, kobject_name(kobj), 0755, uid, gid,
-				  kobj, ns);
+	__unsafe {
+		kn = kernfs_create_dir_ns(parent, kobject_name(kobj), 0755, uid, gid,
+					  kobj, ns);
+	}
 	if (IS_ERR(kn)) {
-		if (PTR_ERR(kn) == -EEXIST)
-			sysfs_warn_dup(parent, kobject_name(kobj));
+		if (PTR_ERR(kn) == -EEXIST) {
+			const char *__safec_null_terminated __safec_nullable kname = kobject_name(kobj);
+
+			sysfs_warn_dup(parent, kname ? kname : "<NULL>");
+		}
 		return PTR_ERR(kn);
 	}
 
@@ -93,7 +99,9 @@ void sysfs_remove_dir(struct kobject *kobj)
 	 * can safely dereference @kobj->sd.
 	 */
 	spin_lock(&sysfs_symlink_target_lock);
-	kobj->sd = NULL;
+	__unsafe {
+		kobj->sd = NULL;
+	}
 	spin_unlock(&sysfs_symlink_target_lock);
 
 	if (kn) {
@@ -103,27 +111,36 @@ void sysfs_remove_dir(struct kobject *kobj)
 }
 
 int sysfs_rename_dir_ns(struct kobject *kobj, const char *new_name,
-			const struct ns_common *new_ns)
+			const struct ns_common *__safec_nullable new_ns)
 {
+	struct kernfs_node *__safec_nullable kn = kobj->sd;
 	struct kernfs_node *parent;
 	int ret;
 
-	parent = kernfs_get_parent(kobj->sd);
-	ret = kernfs_rename_ns(kobj->sd, parent, new_name, new_ns);
+	if (!kn)
+		return -ENOENT;
+	parent = kernfs_get_parent(kn);
+	ret = kernfs_rename_ns(kn, parent, new_name, new_ns);
 	kernfs_put(parent);
 	return ret;
 }
 
-int sysfs_move_dir_ns(struct kobject *kobj, struct kobject *new_parent_kobj,
-		      const struct ns_common *new_ns)
+int sysfs_move_dir_ns(struct kobject *kobj,
+		      struct kobject *__safec_nullable new_parent_kobj,
+		      const struct ns_common *__safec_nullable new_ns)
 {
-	struct kernfs_node *kn = kobj->sd;
+	struct kernfs_node *__safec_nullable kn = kobj->sd;
+	struct kernfs_node *__safec_nullable new_parent_sd;
 	struct kernfs_node *new_parent;
 
-	new_parent = new_parent_kobj && new_parent_kobj->sd ?
-		new_parent_kobj->sd : sysfs_root_kn;
+	if (!kn)
+		return -ENOENT;
+	new_parent_sd = new_parent_kobj ? new_parent_kobj->sd : NULL;
+	new_parent = new_parent_sd ? : sysfs_root_kn;
 
-	return kernfs_rename_ns(kn, new_parent, NULL, new_ns);
+	__unsafe {
+		return kernfs_rename_ns(kn, new_parent, NULL, new_ns);
+	}
 }
 
 /**
@@ -133,8 +150,11 @@ int sysfs_move_dir_ns(struct kobject *kobj, struct kobject *new_parent_kobj,
  */
 int sysfs_create_mount_point(struct kobject *parent_kobj, const char *name)
 {
-	struct kernfs_node *kn, *parent = parent_kobj->sd;
+	struct kernfs_node *kn;
+	struct kernfs_node *__safec_nullable parent = parent_kobj->sd;
 
+	if (!parent)
+		return -ENOENT;
 	kn = kernfs_create_empty_dir(parent, name);
 	if (IS_ERR(kn)) {
 		if (PTR_ERR(kn) == -EEXIST)
@@ -154,8 +174,9 @@ EXPORT_SYMBOL_GPL(sysfs_create_mount_point);
  */
 void sysfs_remove_mount_point(struct kobject *parent_kobj, const char *name)
 {
-	struct kernfs_node *parent = parent_kobj->sd;
+	struct kernfs_node *__safec_nullable parent = parent_kobj->sd;
 
-	kernfs_remove_by_name_ns(parent, name, NULL);
+	if (parent)
+		kernfs_remove_by_name_ns(parent, name, NULL);
 }
 EXPORT_SYMBOL_GPL(sysfs_remove_mount_point);

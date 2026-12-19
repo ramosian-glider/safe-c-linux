@@ -114,7 +114,8 @@ static void attribute_container_release(struct device *classdev)
 	struct device *dev = classdev->parent;
 
 	kfree(ic);
-	put_device(dev);
+	if (dev)
+		put_device(dev);
 }
 
 /**
@@ -177,12 +178,21 @@ attribute_container_add_device(struct device *dev,
 /* FIXME: can't break out of this unless klist_iter_exit is also
  * called before doing the break
  */
+#ifdef __SAFE_C__
+#define klist_for_each_entry(pos, head, member, iter) \
+	for (klist_iter_init(head, iter); (pos = ({ \
+		struct klist_node *__safec_nullable n = klist_next(iter); \
+		n ? container_of(n, typeof(*pos), member) : \
+			({ klist_iter_exit(iter) ; (typeof(*pos) *__single __safec_nullable)0; }); \
+	})) != 0;)
+#else
 #define klist_for_each_entry(pos, head, member, iter) \
 	for (klist_iter_init(head, iter); (pos = ({ \
 		struct klist_node *n = klist_next(iter); \
 		n ? container_of(n, typeof(*pos), member) : \
 			({ klist_iter_exit(iter) ; NULL; }); \
 	})) != NULL;)
+#endif
 
 
 /**
@@ -210,7 +220,7 @@ attribute_container_remove_device(struct device *dev,
 
 	mutex_lock(&attribute_container_mutex);
 	list_for_each_entry(cont, &attribute_container_list, node) {
-		struct internal_container *ic;
+		struct internal_container *__single __safec_nullable ic;
 		struct klist_iter iter;
 
 		if (attribute_container_no_classdevs(cont))
@@ -243,11 +253,19 @@ do_attribute_container_device_trigger_safe(struct device *dev,
 						       struct device *, struct device *))
 {
 	int ret;
+#ifdef __SAFE_C__
+	struct internal_container *__single __safec_nullable ic;
+	struct internal_container *__single __safec_nullable failed;
+#else
 	struct internal_container *ic, *failed;
+#endif
 	struct klist_iter iter;
 
-	if (attribute_container_no_classdevs(cont))
-		return fn(cont, dev, NULL);
+	if (attribute_container_no_classdevs(cont)) {
+		__unsafe {
+			return fn(cont, dev, NULL);
+		}
+	}
 
 	klist_for_each_entry(ic, &cont->containers, node, &iter) {
 		if (dev == ic->classdev.parent) {
@@ -356,14 +374,16 @@ attribute_container_device_trigger(struct device *dev,
 
 	mutex_lock(&attribute_container_mutex);
 	list_for_each_entry(cont, &attribute_container_list, node) {
-		struct internal_container *ic;
+		struct internal_container *__single __safec_nullable ic;
 		struct klist_iter iter;
 
 		if (!cont->match(cont, dev))
 			continue;
 
 		if (attribute_container_no_classdevs(cont)) {
-			fn(cont, dev, NULL);
+			__unsafe {
+				fn(cont, dev, NULL);
+			}
 			continue;
 		}
 
@@ -399,11 +419,13 @@ attribute_container_add_attrs(struct device *classdev)
 	if (cont->grp)
 		return sysfs_create_group(&classdev->kobj, cont->grp);
 
-	for (i = 0; attrs[i]; i++) {
-		sysfs_attr_init(&attrs[i]->attr);
-		error = device_create_file(classdev, attrs[i]);
-		if (error)
-			return error;
+	__unsafe {
+		for (i = 0; attrs[i]; i++) {
+			sysfs_attr_init(&attrs[i]->attr);
+			error = device_create_file(classdev, attrs[i]);
+			if (error)
+				return error;
+		}
 	}
 
 	return 0;
@@ -455,8 +477,10 @@ attribute_container_remove_attrs(struct device *classdev)
 		return ;
 	}
 
-	for (i = 0; attrs[i]; i++)
-		device_remove_file(classdev, attrs[i]);
+	__unsafe {
+		for (i = 0; attrs[i]; i++)
+			device_remove_file(classdev, attrs[i]);
+	}
 }
 
 /**
@@ -487,8 +511,13 @@ struct device *
 attribute_container_find_class_device(struct attribute_container *cont,
 				      struct device *dev)
 {
+#ifdef __SAFE_C__
+	struct device *__safec_nullable cdev = 0;
+	struct internal_container *__single __safec_nullable ic;
+#else
 	struct device *cdev = NULL;
 	struct internal_container *ic;
+#endif
 	struct klist_iter iter;
 
 	klist_for_each_entry(ic, &cont->containers, node, &iter) {
@@ -500,6 +529,15 @@ attribute_container_find_class_device(struct attribute_container *cont,
 		}
 	}
 
+	if (!cdev) {
+#ifdef __SAFE_C__
+		__unsafe {
+			return __unsafe_forge_single(struct device *, 0);
+		}
+#else
+		return NULL;
+#endif
+	}
 	return cdev;
 }
 EXPORT_SYMBOL_GPL(attribute_container_find_class_device);

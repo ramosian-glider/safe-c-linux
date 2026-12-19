@@ -430,22 +430,49 @@ struct crypto_tfm {
 struct crypto_tfm *crypto_alloc_base(const char *alg_name, u32 type, u32 mask);
 void crypto_destroy_tfm(void *mem, struct crypto_tfm *tfm);
 
+#ifdef __SAFE_C__
+__unsafe static inline void crypto_free_tfm(struct crypto_tfm *tfm)
+{
+	crypto_destroy_tfm(tfm, tfm);
+}
+#else
 static inline void crypto_free_tfm(struct crypto_tfm *tfm)
 {
 	return crypto_destroy_tfm(tfm, tfm);
 }
+#endif
 
 /*
  * Transform helpers which query the underlying algorithm.
  */
 static inline const char *crypto_tfm_alg_name(struct crypto_tfm *tfm)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated __ret;
+
+	__unsafe {
+		__ret = __unsafe_null_terminated_from_indexable(
+			tfm->__crt_alg->cra_name);
+	}
+	return __ret;
+#else
 	return tfm->__crt_alg->cra_name;
+#endif
 }
 
 static inline const char *crypto_tfm_alg_driver_name(struct crypto_tfm *tfm)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated __ret;
+
+	__unsafe {
+		__ret = __unsafe_null_terminated_from_indexable(
+			tfm->__crt_alg->cra_driver_name);
+	}
+	return __ret;
+#else
 	return tfm->__crt_alg->cra_driver_name;
+#endif
 }
 
 static inline unsigned int crypto_tfm_alg_blocksize(struct crypto_tfm *tfm)

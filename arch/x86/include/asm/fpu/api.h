@@ -106,7 +106,7 @@ extern void switch_fpu_return(void);
  * the feature there as well - this can be used to print error (or success)
  * messages.
  */
-extern int cpu_has_xfeatures(u64 xfeatures_mask, const char **feature_name);
+extern int cpu_has_xfeatures(u64 xfeatures_mask, const char **__safec_nullable feature_name);
 
 /* Trap handling */
 extern int  fpu__exception_code(struct fpu *fpu, int trap_nr);
@@ -121,7 +121,7 @@ extern void fpu__resume_cpu(void);
 
 /* State tracking */
 DECLARE_PER_CPU(bool, kernel_fpu_allowed);
-DECLARE_PER_CPU(struct fpu *, fpu_fpregs_owner_ctx);
+DECLARE_PER_CPU(struct fpu *__safec_nullable, fpu_fpregs_owner_ctx);
 
 /* Process cleanup */
 #ifdef CONFIG_X86_64
@@ -135,7 +135,7 @@ extern void fpstate_clear_xstate_component(struct fpstate *fpstate, unsigned int
 
 extern u64 xstate_get_guest_group_perm(void);
 
-extern void *get_xsave_addr(struct xregs_state *xsave, int xfeature_nr);
+extern void *__safec_nullable get_xsave_addr(struct xregs_state *xsave, int xfeature_nr);
 
 
 /* KVM specific functions */

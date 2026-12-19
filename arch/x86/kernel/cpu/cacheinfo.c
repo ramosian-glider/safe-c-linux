@@ -502,7 +502,12 @@ static int __cache_amd_cpumap_setup(unsigned int cpu, int index,
 			if (!this_cpu_ci->info_list)
 				continue;
 
+#ifdef __SAFE_C__
+			ci = &__safec_cacheinfo_list(this_cpu_ci->info_list,
+						     this_cpu_ci->num_leaves)[index];
+#else
 			ci = this_cpu_ci->info_list + index;
+#endif
 			for_each_cpu(sibling, cpu_llc_shared_mask(cpu)) {
 				if (!cpu_online(sibling))
 					continue;
@@ -526,7 +531,12 @@ static int __cache_amd_cpumap_setup(unsigned int cpu, int index,
 			if ((apicid < first) || (apicid > last))
 				continue;
 
+#ifdef __SAFE_C__
+			ci = &__safec_cacheinfo_list(this_cpu_ci->info_list,
+						     this_cpu_ci->num_leaves)[index];
+#else
 			ci = this_cpu_ci->info_list + index;
+#endif
 
 			for_each_online_cpu(sibling) {
 				apicid = cpu_data(sibling).topo.apicid;
@@ -558,7 +568,12 @@ static void __cache_cpumap_setup(unsigned int cpu, int index,
 			return;
 	}
 
+#ifdef __SAFE_C__
+	ci = &__safec_cacheinfo_list(this_cpu_ci->info_list,
+				     this_cpu_ci->num_leaves)[index];
+#else
 	ci = this_cpu_ci->info_list + index;
+#endif
 	num_threads_sharing = 1 + id4->eax.split.num_threads_sharing;
 
 	cpumask_set_cpu(cpu, &ci->shared_cpu_map);
@@ -575,14 +590,19 @@ static void __cache_cpumap_setup(unsigned int cpu, int index,
 			if (i == cpu || !sib_cpu_ci->info_list)
 				continue;
 
+#ifdef __SAFE_C__
+			sibling_ci = &__safec_cacheinfo_list(sib_cpu_ci->info_list,
+							     sib_cpu_ci->num_leaves)[index];
+#else
 			sibling_ci = sib_cpu_ci->info_list + index;
+#endif
 			cpumask_set_cpu(i, &ci->shared_cpu_map);
 			cpumask_set_cpu(cpu, &sibling_ci->shared_cpu_map);
 		}
 }
 
 static void ci_info_init(struct cacheinfo *ci, const struct _cpuid4_info *id4,
-			 struct amd_northbridge *nb)
+			 struct amd_northbridge *__safec_nullable nb)
 {
 	ci->id				= id4->id;
 	ci->attributes			= CACHE_ID;
@@ -593,7 +613,9 @@ static void ci_info_init(struct cacheinfo *ci, const struct _cpuid4_info *id4,
 	ci->size			= id4->size;
 	ci->number_of_sets		= id4->ecx.split.number_of_sets + 1;
 	ci->physical_line_partition	= id4->ebx.split.physical_line_partition + 1;
-	ci->priv			= nb;
+	__unsafe {
+		ci->priv		= nb;
+	}
 }
 
 int init_cache_level(unsigned int cpu)
@@ -610,10 +632,16 @@ int init_cache_level(unsigned int cpu)
 int populate_cache_leaves(unsigned int cpu)
 {
 	struct cpu_cacheinfo *this_cpu_ci = get_cpu_cacheinfo(cpu);
+#ifdef __SAFE_C__
+	struct cacheinfo *__bidi_indexable ci =
+		__safec_cacheinfo_list(this_cpu_ci->info_list,
+				       this_cpu_ci->num_leaves);
+#else
 	struct cacheinfo *ci = this_cpu_ci->info_list;
+#endif
 	u8 cpu_vendor = boot_cpu_data.x86_vendor;
 	u32 apicid = cpu_data(cpu).topo.apicid;
-	struct amd_northbridge *nb = NULL;
+	struct amd_northbridge *__safec_nullable nb = NULL;
 	struct _cpuid4_info id4 = {};
 	int idx, ret;
 

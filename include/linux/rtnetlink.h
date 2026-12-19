@@ -11,8 +11,9 @@
 
 extern int rtnetlink_send(struct sk_buff *skb, struct net *net, u32 pid, u32 group, int echo);
 
-static inline int rtnetlink_maybe_send(struct sk_buff *skb, struct net *net,
-				       u32 pid, u32 group, int echo)
+static inline int rtnetlink_maybe_send(struct sk_buff *__safec_nullable skb,
+				       struct net *net, u32 pid, u32 group,
+				       int echo)
 {
 	return !skb ? 0 : rtnetlink_send(skb, net, pid, group, echo);
 }
@@ -196,7 +197,8 @@ static inline bool netdev_xmit_skip_txqueue(bool skip)
 
 void rtnetlink_init(void);
 void __rtnl_unlock(void);
-void rtnl_kfree_skbs(struct sk_buff *head, struct sk_buff *tail);
+void rtnl_kfree_skbs(struct sk_buff *__safec_nullable head,
+		     struct sk_buff *__safec_nullable tail);
 
 /* Shared by rtnl_fdb_dump() and various ndo_fdb_dump() helpers. */
 struct ndo_fdb_dump_context {
@@ -210,13 +212,13 @@ extern int ndo_dflt_fdb_dump(struct sk_buff *skb,
 			     struct net_device *filter_dev,
 			     int *idx);
 extern int ndo_dflt_fdb_add(struct ndmsg *ndm,
-			    struct nlattr *tb[],
+			    struct nlattr **tb,
 			    struct net_device *dev,
 			    const unsigned char *addr,
 			    u16 vid,
 			    u16 flags);
 extern int ndo_dflt_fdb_del(struct ndmsg *ndm,
-			    struct nlattr *tb[],
+			    struct nlattr **tb,
 			    struct net_device *dev,
 			    const unsigned char *addr,
 			    u16 vid);

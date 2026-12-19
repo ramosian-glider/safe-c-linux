@@ -1271,7 +1271,7 @@ static inline bool is_transparent_hugepage(const struct folio *folio)
 		folio_test_large_rmappable(folio);
 }
 
-static unsigned long __thp_get_unmapped_area(struct file *filp,
+static unsigned long __thp_get_unmapped_area(struct file *__safec_nullable filp,
 		unsigned long addr, unsigned long len,
 		loff_t off, unsigned long flags, unsigned long size,
 		vma_flags_t vma_flags)
@@ -1317,9 +1317,9 @@ static unsigned long __thp_get_unmapped_area(struct file *filp,
 	return ret;
 }
 
-unsigned long thp_get_unmapped_area_vmaflags(struct file *filp, unsigned long addr,
-		unsigned long len, unsigned long pgoff, unsigned long flags,
-		vma_flags_t vma_flags)
+unsigned long thp_get_unmapped_area_vmaflags(struct file *__safec_nullable filp,
+		unsigned long addr, unsigned long len, unsigned long pgoff,
+		unsigned long flags, vma_flags_t vma_flags)
 {
 	unsigned long ret;
 	loff_t off = (loff_t)pgoff << PAGE_SHIFT;
@@ -1333,8 +1333,9 @@ unsigned long thp_get_unmapped_area_vmaflags(struct file *filp, unsigned long ad
 					     vma_flags);
 }
 
-unsigned long thp_get_unmapped_area(struct file *filp, unsigned long addr,
-		unsigned long len, unsigned long pgoff, unsigned long flags)
+unsigned long thp_get_unmapped_area(struct file *__safec_nullable filp,
+		unsigned long addr, unsigned long len, unsigned long pgoff,
+		unsigned long flags)
 {
 	return thp_get_unmapped_area_vmaflags(filp, addr, len, pgoff, flags,
 					      EMPTY_VMA_FLAGS);

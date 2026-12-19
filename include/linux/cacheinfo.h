@@ -67,13 +67,13 @@ struct cacheinfo {
 #define CACHE_ALLOCATE_POLICY_MASK	\
 	(CACHE_READ_ALLOCATE | CACHE_WRITE_ALLOCATE)
 #define CACHE_ID		BIT(4)
-	void *fw_token;
+	void *__safec_nullable fw_token;
 	bool disable_sysfs;
-	void *priv;
+	void *__safec_nullable priv;
 };
 
 struct cpu_cacheinfo {
-	struct cacheinfo *info_list;
+	struct cacheinfo *__safec_nullable info_list;
 	unsigned int per_cpu_data_slice_size;
 	unsigned int num_levels;
 	unsigned int num_leaves;
@@ -90,7 +90,7 @@ int populate_cache_leaves(unsigned int cpu);
 int cache_setup_acpi(unsigned int cpu);
 bool last_level_cache_is_valid(unsigned int cpu);
 bool last_level_cache_is_shared(unsigned int cpu_x, unsigned int cpu_y);
-struct cacheinfo *get_cpu_cacheinfo_llc(unsigned int cpu);
+struct cacheinfo *__safec_nullable get_cpu_cacheinfo_llc(unsigned int cpu);
 int fetch_cache_info(unsigned int cpu);
 int detect_cache_attributes(unsigned int cpu);
 #ifndef CONFIG_ACPI_PPTT
@@ -113,13 +113,45 @@ int acpi_get_cache_info(unsigned int cpu,
 			unsigned int *levels, unsigned int *split_levels);
 #endif
 
-const struct attribute_group *cache_get_priv_group(struct cacheinfo *this_leaf);
+const struct attribute_group *__safec_nullable cache_get_priv_group(struct cacheinfo *this_leaf);
 
 /*
  * Get the cacheinfo structure for the cache associated with @cpu at
  * level @level.
  * cpuhp lock must be held.
  */
+#ifdef __SAFE_C__
+__unsafe static inline struct cacheinfo *__counted_by(num_leaves)
+__safec_cacheinfo_list(struct cacheinfo *__safec_nullable info_list, unsigned int num_leaves)
+{
+	return __unsafe_forge_bidi_indexable(struct cacheinfo *, info_list,
+					     num_leaves * sizeof(struct cacheinfo));
+}
+
+static inline struct cacheinfo *__safec_nullable get_cpu_cacheinfo_level(int cpu, int level)
+{
+	struct cpu_cacheinfo *ci = get_cpu_cacheinfo(cpu);
+	struct cacheinfo *__safec_nullable raw_list = ci->info_list;
+	struct cacheinfo *info_list;
+	int i;
+
+	lockdep_assert_cpus_held();
+
+	if (!raw_list)
+		return NULL;
+
+	info_list = __safec_cacheinfo_list(raw_list, ci->num_leaves);
+	for (i = 0; i < ci->num_leaves; i++) {
+		if (info_list[i].level == level) {
+			if (info_list[i].attributes & CACHE_ID)
+				return &info_list[i];
+			return NULL;
+		}
+	}
+
+	return NULL;
+}
+#else
 static inline struct cacheinfo *get_cpu_cacheinfo_level(int cpu, int level)
 {
 	struct cpu_cacheinfo *ci = get_cpu_cacheinfo(cpu);
@@ -137,6 +169,7 @@ static inline struct cacheinfo *get_cpu_cacheinfo_level(int cpu, int level)
 
 	return NULL;
 }
+#endif
 
 #if defined(CONFIG_ARM64) || defined(CONFIG_ARM)
 #define use_arch_cache_info()	(true)

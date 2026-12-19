@@ -426,8 +426,32 @@ typedef struct {
     U32 deltaNbBits;
 } FSE_symbolCompressionTransform; /* total 8 bytes */
 
+#ifdef __SAFE_C__
+MEM_STATIC FSE_symbolCompressionTransform FSE_readSymbolTT(const void* symbolTTPtr, U32 symbol)
+{
+    FSE_symbolCompressionTransform tt;
+    __unsafe {
+        const FSE_symbolCompressionTransform* __unsafe_indexable p =
+            (const FSE_symbolCompressionTransform* __unsafe_indexable)symbolTTPtr;
+        tt = p[symbol];
+    }
+    return tt;
+}
+#endif
+
 MEM_STATIC void FSE_initCState(FSE_CState_t* statePtr, const FSE_CTable* ct)
 {
+#ifdef __SAFE_C__
+    const U32 tableLog = MEM_read16(ct);
+    statePtr->value = (ptrdiff_t)1<<tableLog;
+    __unsafe {
+        statePtr->stateTable = __unsafe_forge_single(const void*,
+            (unsigned long)ct + 2 * sizeof(U16));
+        statePtr->symbolTT = __unsafe_forge_single(const void*,
+            (unsigned long)ct + (1 + (tableLog ? (1U<<(tableLog-1)) : 1)) * sizeof(*ct));
+    }
+    statePtr->stateLog = tableLog;
+#else
     const void* ptr = ct;
     const U16* u16ptr = (const U16*) ptr;
     const U32 tableLog = MEM_read16(ptr);
@@ -435,6 +459,7 @@ MEM_STATIC void FSE_initCState(FSE_CState_t* statePtr, const FSE_CTable* ct)
     statePtr->stateTable = u16ptr+2;
     statePtr->symbolTT = ct + 1 + (tableLog ? (1<<(tableLog-1)) : 1);
     statePtr->stateLog = tableLog;
+#endif
 }
 
 
@@ -444,21 +469,44 @@ MEM_STATIC void FSE_initCState(FSE_CState_t* statePtr, const FSE_CTable* ct)
 MEM_STATIC void FSE_initCState2(FSE_CState_t* statePtr, const FSE_CTable* ct, U32 symbol)
 {
     FSE_initCState(statePtr, ct);
+#ifdef __SAFE_C__
+    {   FSE_symbolCompressionTransform const symbolTT = FSE_readSymbolTT(statePtr->symbolTT, symbol);
+        U32 nbBitsOut  = (U32)((symbolTT.deltaNbBits + (1<<15)) >> 16);
+        statePtr->value = (nbBitsOut << 16) - symbolTT.deltaNbBits;
+        __unsafe {
+            const U16* __unsafe_indexable stateTable =
+                (const U16* __unsafe_indexable)(statePtr->stateTable);
+            statePtr->value = stateTable[(statePtr->value >> nbBitsOut) + symbolTT.deltaFindState];
+        }
+    }
+#else
     {   const FSE_symbolCompressionTransform symbolTT = ((const FSE_symbolCompressionTransform*)(statePtr->symbolTT))[symbol];
         const U16* stateTable = (const U16*)(statePtr->stateTable);
         U32 nbBitsOut  = (U32)((symbolTT.deltaNbBits + (1<<15)) >> 16);
         statePtr->value = (nbBitsOut << 16) - symbolTT.deltaNbBits;
         statePtr->value = stateTable[(statePtr->value >> nbBitsOut) + symbolTT.deltaFindState];
     }
+#endif
 }
 
 MEM_STATIC void FSE_encodeSymbol(BIT_CStream_t* bitC, FSE_CState_t* statePtr, unsigned symbol)
 {
+#ifdef __SAFE_C__
+    FSE_symbolCompressionTransform const symbolTT = FSE_readSymbolTT(statePtr->symbolTT, symbol);
+    U32 const nbBitsOut  = (U32)((statePtr->value + symbolTT.deltaNbBits) >> 16);
+    BIT_addBits(bitC, (BitContainerType)statePtr->value, nbBitsOut);
+    __unsafe {
+        const U16* __unsafe_indexable const stateTable =
+            (const U16* __unsafe_indexable)(statePtr->stateTable);
+        statePtr->value = stateTable[ (statePtr->value >> nbBitsOut) + symbolTT.deltaFindState];
+    }
+#else
     FSE_symbolCompressionTransform const symbolTT = ((const FSE_symbolCompressionTransform*)(statePtr->symbolTT))[symbol];
     const U16* const stateTable = (const U16*)(statePtr->stateTable);
     U32 const nbBitsOut  = (U32)((statePtr->value + symbolTT.deltaNbBits) >> 16);
     BIT_addBits(bitC, (BitContainerType)statePtr->value, nbBitsOut);
     statePtr->value = stateTable[ (statePtr->value >> nbBitsOut) + symbolTT.deltaFindState];
+#endif
 }
 
 MEM_STATIC void FSE_flushCState(BIT_CStream_t* bitC, const FSE_CState_t* statePtr)
@@ -475,8 +523,13 @@ MEM_STATIC void FSE_flushCState(BIT_CStream_t* bitC, const FSE_CState_t* statePt
  * note 2 : if freq[symbolValue]==0, @return a fake cost of tableLog+1 bits */
 MEM_STATIC U32 FSE_getMaxNbBits(const void* symbolTTPtr, U32 symbolValue)
 {
+#ifdef __SAFE_C__
+    FSE_symbolCompressionTransform const symbolTT = FSE_readSymbolTT(symbolTTPtr, symbolValue);
+    return (symbolTT.deltaNbBits + ((1<<16)-1)) >> 16;
+#else
     const FSE_symbolCompressionTransform* symbolTT = (const FSE_symbolCompressionTransform*) symbolTTPtr;
     return (symbolTT[symbolValue].deltaNbBits + ((1<<16)-1)) >> 16;
+#endif
 }
 
 /* FSE_bitCost() :
@@ -485,6 +538,21 @@ MEM_STATIC U32 FSE_getMaxNbBits(const void* symbolTTPtr, U32 symbolValue)
  * note 2 : if freq[symbolValue]==0, @return a fake cost of tableLog+1 bits */
 MEM_STATIC U32 FSE_bitCost(const void* symbolTTPtr, U32 tableLog, U32 symbolValue, U32 accuracyLog)
 {
+#ifdef __SAFE_C__
+    FSE_symbolCompressionTransform const symbolTT = FSE_readSymbolTT(symbolTTPtr, symbolValue);
+    U32 const minNbBits = symbolTT.deltaNbBits >> 16;
+    U32 const threshold = (minNbBits+1) << 16;
+    assert(tableLog < 16);
+    assert(accuracyLog < 31-tableLog);  /* ensure enough room for renormalization double shift */
+    {   U32 const tableSize = 1 << tableLog;
+        U32 const deltaFromThreshold = threshold - (symbolTT.deltaNbBits + tableSize);
+        U32 const normalizedDeltaFromThreshold = (deltaFromThreshold << accuracyLog) >> tableLog;   /* linear interpolation (very approximate) */
+        U32 const bitMultiplier = 1 << accuracyLog;
+        assert(symbolTT.deltaNbBits + tableSize <= threshold);
+        assert(normalizedDeltaFromThreshold <= bitMultiplier);
+        return (minNbBits+1)*bitMultiplier - normalizedDeltaFromThreshold;
+    }
+#else
     const FSE_symbolCompressionTransform* symbolTT = (const FSE_symbolCompressionTransform*) symbolTTPtr;
     U32 const minNbBits = symbolTT[symbolValue].deltaNbBits >> 16;
     U32 const threshold = (minNbBits+1) << 16;
@@ -498,6 +566,7 @@ MEM_STATIC U32 FSE_bitCost(const void* symbolTTPtr, U32 tableLog, U32 symbolValu
         assert(normalizedDeltaFromThreshold <= bitMultiplier);
         return (minNbBits+1)*bitMultiplier - normalizedDeltaFromThreshold;
     }
+#endif
 }
 
 
@@ -515,24 +584,60 @@ typedef struct
     unsigned char  nbBits;
 } FSE_decode_t;   /* size == U32 */
 
+#ifdef __SAFE_C__
+MEM_STATIC FSE_decode_t FSE_readDInfo(const FSE_DState_t* DStatePtr)
+{
+    FSE_decode_t DInfo;
+    __unsafe {
+        const FSE_decode_t* __unsafe_indexable tbl =
+            (const FSE_decode_t* __unsafe_indexable)(DStatePtr->table);
+        DInfo = tbl[DStatePtr->state];
+    }
+    return DInfo;
+}
+#endif
+
 MEM_STATIC void FSE_initDState(FSE_DState_t* DStatePtr, BIT_DStream_t* bitD, const FSE_DTable* dt)
 {
+#ifdef __SAFE_C__
+    FSE_DTableHeader DTableH;
+    __unsafe {
+        ZSTD_memcpy(&DTableH,
+                    __unsafe_forge_bidi_indexable(const void*, dt, sizeof(DTableH)),
+                    sizeof(DTableH));
+    }
+    DStatePtr->state = BIT_readBits(bitD, DTableH.tableLog);
+    BIT_reloadDStream(bitD);
+    __unsafe {
+        DStatePtr->table = __unsafe_forge_single(const void*,
+            (unsigned long)dt + sizeof(*dt));
+    }
+#else
     const void* ptr = dt;
     const FSE_DTableHeader* const DTableH = (const FSE_DTableHeader*)ptr;
     DStatePtr->state = BIT_readBits(bitD, DTableH->tableLog);
     BIT_reloadDStream(bitD);
     DStatePtr->table = dt + 1;
+#endif
 }
 
 MEM_STATIC BYTE FSE_peekSymbol(const FSE_DState_t* DStatePtr)
 {
+#ifdef __SAFE_C__
+    FSE_decode_t const DInfo = FSE_readDInfo(DStatePtr);
+#else
     FSE_decode_t const DInfo = ((const FSE_decode_t*)(DStatePtr->table))[DStatePtr->state];
+#endif
     return DInfo.symbol;
 }
 
 MEM_STATIC void FSE_updateState(FSE_DState_t* DStatePtr, BIT_DStream_t* bitD)
 {
+#ifdef __SAFE_C__
+    FSE_decode_t const DInfo = FSE_readDInfo(DStatePtr);
+#else
     FSE_decode_t const DInfo = ((const FSE_decode_t*)(DStatePtr->table))[DStatePtr->state];
+#endif
     U32 const nbBits = DInfo.nbBits;
     size_t const lowBits = BIT_readBits(bitD, nbBits);
     DStatePtr->state = DInfo.newState + lowBits;
@@ -540,7 +645,11 @@ MEM_STATIC void FSE_updateState(FSE_DState_t* DStatePtr, BIT_DStream_t* bitD)
 
 MEM_STATIC BYTE FSE_decodeSymbol(FSE_DState_t* DStatePtr, BIT_DStream_t* bitD)
 {
+#ifdef __SAFE_C__
+    FSE_decode_t const DInfo = FSE_readDInfo(DStatePtr);
+#else
     FSE_decode_t const DInfo = ((const FSE_decode_t*)(DStatePtr->table))[DStatePtr->state];
+#endif
     U32 const nbBits = DInfo.nbBits;
     BYTE const symbol = DInfo.symbol;
     size_t const lowBits = BIT_readBits(bitD, nbBits);
@@ -553,7 +662,11 @@ MEM_STATIC BYTE FSE_decodeSymbol(FSE_DState_t* DStatePtr, BIT_DStream_t* bitD)
     unsafe, only works if no symbol has a probability > 50% */
 MEM_STATIC BYTE FSE_decodeSymbolFast(FSE_DState_t* DStatePtr, BIT_DStream_t* bitD)
 {
+#ifdef __SAFE_C__
+    FSE_decode_t const DInfo = FSE_readDInfo(DStatePtr);
+#else
     FSE_decode_t const DInfo = ((const FSE_decode_t*)(DStatePtr->table))[DStatePtr->state];
+#endif
     U32 const nbBits = DInfo.nbBits;
     BYTE const symbol = DInfo.symbol;
     size_t const lowBits = BIT_readBitsFast(bitD, nbBits);

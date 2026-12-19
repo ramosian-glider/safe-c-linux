@@ -12,23 +12,23 @@ struct cpu_dev {
 	const char	*c_vendor;
 
 	/* some have two possibilities for cpuid string */
-	const char	*c_ident[2];
+	const char	*__safec_nullable c_ident[2];
 
-	void            (*c_early_init)(struct cpuinfo_x86 *);
-	void		(*c_bsp_init)(struct cpuinfo_x86 *);
-	void		(*c_init)(struct cpuinfo_x86 *);
-	void		(*c_identify)(struct cpuinfo_x86 *);
-	void		(*c_detect_tlb)(struct cpuinfo_x86 *);
+	void            (*__safec_nullable c_early_init)(struct cpuinfo_x86 *);
+	void		(*__safec_nullable c_bsp_init)(struct cpuinfo_x86 *);
+	void		(*__safec_nullable c_init)(struct cpuinfo_x86 *);
+	void		(*__safec_nullable c_identify)(struct cpuinfo_x86 *);
+	void		(*__safec_nullable c_detect_tlb)(struct cpuinfo_x86 *);
 	int		c_x86_vendor;
 #ifdef CONFIG_X86_32
 	/* Optional vendor specific routine to obtain the cache size. */
-	unsigned int	(*legacy_cache_size)(struct cpuinfo_x86 *,
+	unsigned int	(*__safec_nullable legacy_cache_size)(struct cpuinfo_x86 *,
 					     unsigned int);
 
 	/* Family/stepping-based lookup table for model names. */
 	struct legacy_cpu_model_info {
 		int		family;
-		const char	*model_names[16];
+		const char	*__safec_nullable model_names[16];
 	}		legacy_models[5];
 #endif
 };
@@ -67,9 +67,9 @@ void cacheinfo_amd_init_llc_id(struct cpuinfo_x86 *c, u16 die_id);
 void cacheinfo_hygon_init_llc_id(struct cpuinfo_x86 *c);
 
 #if defined(CONFIG_AMD_NB) && defined(CONFIG_SYSFS)
-struct amd_northbridge *amd_init_l3_cache(int index);
+struct amd_northbridge *__safec_nullable amd_init_l3_cache(int index);
 #else
-static inline struct amd_northbridge *amd_init_l3_cache(int index)
+static inline struct amd_northbridge *__safec_nullable amd_init_l3_cache(int index)
 {
 	return NULL;
 }

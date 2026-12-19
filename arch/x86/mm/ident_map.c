@@ -8,13 +8,23 @@ static void free_pte(struct x86_mapping_info *info, pmd_t *pmd)
 {
 	pte_t *pte = pte_offset_kernel(pmd, 0);
 
-	info->free_pgt_page(pte, info->context);
+	if (info->free_pgt_page)
+		__unsafe { info->free_pgt_page(pte, info->context); }
 }
 
 static void free_pmd(struct x86_mapping_info *info, pud_t *pud)
 {
+#ifdef __SAFE_C__
+	pmd_t *__bidi_indexable pmd;
+	int i;
+
+	__unsafe {
+		pmd = __unsafe_forge_bidi_indexable(pmd_t *, pmd_offset(pud, 0), PAGE_SIZE);
+	}
+#else
 	pmd_t *pmd = pmd_offset(pud, 0);
 	int i;
+#endif
 
 	for (i = 0; i < PTRS_PER_PMD; i++) {
 		if (!pmd_present(pmd[i]))
@@ -26,13 +36,23 @@ static void free_pmd(struct x86_mapping_info *info, pud_t *pud)
 		free_pte(info, &pmd[i]);
 	}
 
-	info->free_pgt_page(pmd, info->context);
+	if (info->free_pgt_page)
+		__unsafe { info->free_pgt_page(pmd, info->context); }
 }
 
 static void free_pud(struct x86_mapping_info *info, p4d_t *p4d)
 {
+#ifdef __SAFE_C__
+	pud_t *__bidi_indexable pud;
+	int i;
+
+	__unsafe {
+		pud = __unsafe_forge_bidi_indexable(pud_t *, pud_offset(p4d, 0), PAGE_SIZE);
+	}
+#else
 	pud_t *pud = pud_offset(p4d, 0);
 	int i;
+#endif
 
 	for (i = 0; i < PTRS_PER_PUD; i++) {
 		if (!pud_present(pud[i]))
@@ -44,13 +64,23 @@ static void free_pud(struct x86_mapping_info *info, p4d_t *p4d)
 		free_pmd(info, &pud[i]);
 	}
 
-	info->free_pgt_page(pud, info->context);
+	if (info->free_pgt_page)
+		__unsafe { info->free_pgt_page(pud, info->context); }
 }
 
 static void free_p4d(struct x86_mapping_info *info, pgd_t *pgd)
 {
+#ifdef __SAFE_C__
+	p4d_t *__bidi_indexable p4d;
+	int i;
+
+	__unsafe {
+		p4d = __unsafe_forge_bidi_indexable(p4d_t *, p4d_offset(pgd, 0), PAGE_SIZE);
+	}
+#else
 	p4d_t *p4d = p4d_offset(pgd, 0);
 	int i;
+#endif
 
 	for (i = 0; i < PTRS_PER_P4D; i++) {
 		if (!p4d_present(p4d[i]))
@@ -59,13 +89,23 @@ static void free_p4d(struct x86_mapping_info *info, pgd_t *pgd)
 		free_pud(info, &p4d[i]);
 	}
 
-	if (pgtable_l5_enabled())
-		info->free_pgt_page(p4d, info->context);
+	if (pgtable_l5_enabled() && info->free_pgt_page)
+		__unsafe { info->free_pgt_page(p4d, info->context); }
 }
 
-void kernel_ident_mapping_free(struct x86_mapping_info *info, pgd_t *pgd)
+void kernel_ident_mapping_free(struct x86_mapping_info *info, pgd_t *pgd_in)
 {
+#ifdef __SAFE_C__
+	pgd_t *__bidi_indexable pgd;
 	int i;
+
+	__unsafe {
+		pgd = __unsafe_forge_bidi_indexable(pgd_t *, pgd_in, PAGE_SIZE);
+	}
+#else
+	pgd_t *pgd = pgd_in;
+	int i;
+#endif
 
 	for (i = 0; i < PTRS_PER_PGD; i++) {
 		if (!pgd_present(pgd[i]))
@@ -74,12 +114,22 @@ void kernel_ident_mapping_free(struct x86_mapping_info *info, pgd_t *pgd)
 		free_p4d(info, &pgd[i]);
 	}
 
-	info->free_pgt_page(pgd, info->context);
+	if (info->free_pgt_page)
+		__unsafe { info->free_pgt_page(pgd, info->context); }
 }
 
-static void ident_pmd_init(struct x86_mapping_info *info, pmd_t *pmd_page,
+static void ident_pmd_init(struct x86_mapping_info *info, pmd_t *pmd_page_in,
 			   unsigned long addr, unsigned long end)
 {
+#ifdef __SAFE_C__
+	pmd_t *__bidi_indexable pmd_page;
+
+	__unsafe {
+		pmd_page = __unsafe_forge_bidi_indexable(pmd_t *, pmd_page_in, PAGE_SIZE);
+	}
+#else
+	pmd_t *pmd_page = pmd_page_in;
+#endif
 	addr &= PMD_MASK;
 	for (; addr < end; addr += PMD_SIZE) {
 		pmd_t *pmd = pmd_page + pmd_index(addr);
@@ -91,9 +141,18 @@ static void ident_pmd_init(struct x86_mapping_info *info, pmd_t *pmd_page,
 	}
 }
 
-static int ident_pud_init(struct x86_mapping_info *info, pud_t *pud_page,
+static int ident_pud_init(struct x86_mapping_info *info, pud_t *pud_page_in,
 			  unsigned long addr, unsigned long end)
 {
+#ifdef __SAFE_C__
+	pud_t *__bidi_indexable pud_page;
+
+	__unsafe {
+		pud_page = __unsafe_forge_bidi_indexable(pud_t *, pud_page_in, PAGE_SIZE);
+	}
+#else
+	pud_t *pud_page = pud_page_in;
+#endif
 	unsigned long next;
 
 	for (; addr < end; addr = next) {
@@ -132,7 +191,9 @@ static int ident_pud_init(struct x86_mapping_info *info, pud_t *pud_page,
 			ident_pmd_init(info, pmd, addr, next);
 			continue;
 		}
-		pmd = (pmd_t *)info->alloc_pgt_page(info->context);
+		if (!info->alloc_pgt_page)
+			return -ENOMEM;
+		__unsafe { pmd = __unsafe_forge_single(pmd_t *, info->alloc_pgt_page(info->context)); }
 		if (!pmd)
 			return -ENOMEM;
 		ident_pmd_init(info, pmd, addr, next);
@@ -142,9 +203,18 @@ static int ident_pud_init(struct x86_mapping_info *info, pud_t *pud_page,
 	return 0;
 }
 
-static int ident_p4d_init(struct x86_mapping_info *info, p4d_t *p4d_page,
+static int ident_p4d_init(struct x86_mapping_info *info, p4d_t *p4d_page_in,
 			  unsigned long addr, unsigned long end)
 {
+#ifdef __SAFE_C__
+	p4d_t *__bidi_indexable p4d_page;
+
+	__unsafe {
+		p4d_page = __unsafe_forge_bidi_indexable(p4d_t *, p4d_page_in, PAGE_SIZE);
+	}
+#else
+	p4d_t *p4d_page = p4d_page_in;
+#endif
 	unsigned long next;
 	int result;
 
@@ -161,7 +231,9 @@ static int ident_p4d_init(struct x86_mapping_info *info, p4d_t *p4d_page,
 
 			continue;
 		}
-		pud = (pud_t *)info->alloc_pgt_page(info->context);
+		if (!info->alloc_pgt_page)
+			return -ENOMEM;
+		__unsafe { pud = __unsafe_forge_single(pud_t *, info->alloc_pgt_page(info->context)); }
 		if (!pud)
 			return -ENOMEM;
 
@@ -175,9 +247,18 @@ static int ident_p4d_init(struct x86_mapping_info *info, p4d_t *p4d_page,
 	return 0;
 }
 
-int kernel_ident_mapping_init(struct x86_mapping_info *info, pgd_t *pgd_page,
+int kernel_ident_mapping_init(struct x86_mapping_info *info, pgd_t *pgd_page_in,
 			      unsigned long pstart, unsigned long pend)
 {
+#ifdef __SAFE_C__
+	pgd_t *__bidi_indexable pgd_page;
+
+	__unsafe {
+		pgd_page = __unsafe_forge_bidi_indexable(pgd_t *, pgd_page_in, PAGE_SIZE);
+	}
+#else
+	pgd_t *pgd_page = pgd_page_in;
+#endif
 	unsigned long addr = pstart + info->offset;
 	unsigned long end = pend + info->offset;
 	unsigned long next;
@@ -203,7 +284,9 @@ int kernel_ident_mapping_init(struct x86_mapping_info *info, pgd_t *pgd_page,
 			continue;
 		}
 
-		p4d = (p4d_t *)info->alloc_pgt_page(info->context);
+		if (!info->alloc_pgt_page)
+			return -ENOMEM;
+		__unsafe { p4d = __unsafe_forge_single(p4d_t *, info->alloc_pgt_page(info->context)); }
 		if (!p4d)
 			return -ENOMEM;
 		result = ident_p4d_init(info, p4d, addr, next);

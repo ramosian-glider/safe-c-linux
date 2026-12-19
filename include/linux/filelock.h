@@ -193,7 +193,7 @@ static inline bool lock_is_write(struct file_lock *fl)
 
 static inline void locks_wake_up_waiter(struct file_lock_core *flc)
 {
-	wake_up(&flc->flc_wait);
+	__unsafe { wake_up(&flc->flc_wait); }
 }
 
 static inline void locks_wake_up(struct file_lock *fl)
@@ -246,7 +246,7 @@ void show_fd_locks(struct seq_file *f,
 bool locks_owner_has_blockers(struct file_lock_context *flctx,
 			fl_owner_t owner);
 
-static inline struct file_lock_context *
+static inline struct file_lock_context *__safec_nullable
 locks_inode_context(const struct inode *inode)
 {
 	/*
@@ -445,7 +445,7 @@ static inline bool locks_owner_has_blockers(struct file_lock_context *flctx,
 	return false;
 }
 
-static inline struct file_lock_context *
+static inline struct file_lock_context *__safec_nullable
 locks_inode_context(const struct inode *inode)
 {
 	return NULL;
@@ -514,7 +514,7 @@ static inline int break_deleg(struct inode *inode, unsigned int flags)
 }
 
 struct delegated_inode {
-	struct inode *di_inode;
+	struct inode *__safec_nullable di_inode;
 };
 
 static inline bool is_delegated(struct delegated_inode *di)
@@ -537,7 +537,7 @@ static inline bool is_delegated(struct delegated_inode *di)
  * is returned, then @di will be populated (if non-NULL).
  */
 static inline int try_break_deleg(struct inode *inode, unsigned int flags,
-				  struct delegated_inode *di)
+				  struct delegated_inode *__safec_nullable di)
 {
 	int ret;
 
@@ -554,9 +554,12 @@ static inline int try_break_deleg(struct inode *inode, unsigned int flags,
 static inline int break_deleg_wait(struct delegated_inode *di)
 {
 	struct inode *inode = di->di_inode;
-	struct super_block *sb = inode->i_sb;
+	struct super_block *sb;
 	int ret;
 
+	if (!inode)
+		return 0;
+	sb = inode->i_sb;
 	ret = break_deleg(inode, 0);
 	iput(inode);
 	deactivate_super(sb);
@@ -582,7 +585,11 @@ static inline int break_layout(struct inode *inode, bool wait)
 }
 
 #else /* !CONFIG_FILE_LOCKING */
-struct delegated_inode { };
+struct delegated_inode {
+#ifdef __SAFE_C__
+	char __safec_dummy;
+#endif
+};
 
 static inline bool is_delegated(struct delegated_inode *di)
 {
@@ -600,7 +607,7 @@ static inline int break_deleg(struct inode *inode, unsigned int flags)
 }
 
 static inline int try_break_deleg(struct inode *inode, unsigned int flags,
-				  struct delegated_inode *delegated_inode)
+				  struct delegated_inode *__safec_nullable delegated_inode)
 {
 	return 0;
 }

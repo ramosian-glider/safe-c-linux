@@ -29,6 +29,19 @@ static int sched_rt_handler(const struct ctl_table *table, int write, void *buff
 		size_t *lenp, loff_t *ppos);
 static int sched_rr_handler(const struct ctl_table *table, int write, void *buffer,
 		size_t *lenp, loff_t *ppos);
+#ifdef __SAFE_C__
+__unsafe static int __safec_rt_sysctl_one = 1;
+__unsafe static int __safec_rt_sysctl_int_max = INT_MAX;
+__unsafe static int __safec_rt_sysctl_neg_one = -1;
+#define __RT_SYSCTL_ONE		(&__safec_rt_sysctl_one)
+#define __RT_SYSCTL_INT_MAX	(&__safec_rt_sysctl_int_max)
+#define __RT_SYSCTL_NEG_ONE	(&__safec_rt_sysctl_neg_one)
+#else
+#define __RT_SYSCTL_ONE		SYSCTL_ONE
+#define __RT_SYSCTL_INT_MAX	SYSCTL_INT_MAX
+#define __RT_SYSCTL_NEG_ONE	SYSCTL_NEG_ONE
+#endif
+
 static const struct ctl_table sched_rt_sysctls[] = {
 	{
 		.procname       = "sched_rt_period_us",
@@ -36,8 +49,8 @@ static const struct ctl_table sched_rt_sysctls[] = {
 		.maxlen         = sizeof(int),
 		.mode           = 0644,
 		.proc_handler   = sched_rt_handler,
-		.extra1         = SYSCTL_ONE,
-		.extra2         = SYSCTL_INT_MAX,
+		.extra1         = __RT_SYSCTL_ONE,
+		.extra2         = __RT_SYSCTL_INT_MAX,
 	},
 	{
 		.procname       = "sched_rt_runtime_us",
@@ -45,7 +58,7 @@ static const struct ctl_table sched_rt_sysctls[] = {
 		.maxlen         = sizeof(int),
 		.mode           = 0644,
 		.proc_handler   = sched_rt_handler,
-		.extra1         = SYSCTL_NEG_ONE,
+		.extra1         = __RT_SYSCTL_NEG_ONE,
 		.extra2         = (void *)&sysctl_sched_rt_period,
 	},
 	{
@@ -338,15 +351,19 @@ static inline bool need_pull_rt_task(struct rq *rq, struct task_struct *prev)
 
 static inline int rt_overloaded(struct rq *rq)
 {
-	return atomic_read(&rq->rd->rto_count);
+	struct root_domain *rd = rq->rd;
+
+	return rd ? atomic_read(&rd->rto_count) : 0;
 }
 
 static inline void rt_set_overload(struct rq *rq)
 {
-	if (!rq->online)
+	struct root_domain *rd = rq->rd;
+
+	if (!rq->online || !rd)
 		return;
 
-	cpumask_set_cpu(rq->cpu, rq->rd->rto_mask);
+	cpumask_set_cpu(rq->cpu, rd->rto_mask);
 	/*
 	 * Make sure the mask is visible before we set
 	 * the overload count. That is checked to determine
@@ -357,17 +374,19 @@ static inline void rt_set_overload(struct rq *rq)
 	 * Matched by the barrier in pull_rt_task().
 	 */
 	smp_wmb();
-	atomic_inc(&rq->rd->rto_count);
+	atomic_inc(&rd->rto_count);
 }
 
 static inline void rt_clear_overload(struct rq *rq)
 {
-	if (!rq->online)
+	struct root_domain *rd = rq->rd;
+
+	if (!rq->online || !rd)
 		return;
 
 	/* the order here really doesn't matter */
-	atomic_dec(&rq->rd->rto_count);
-	cpumask_clear_cpu(rq->cpu, rq->rd->rto_mask);
+	atomic_dec(&rd->rto_count);
+	cpumask_clear_cpu(rq->cpu, rd->rto_mask);
 }
 
 static inline int has_pushable_tasks(struct rq *rq)
@@ -516,7 +535,7 @@ static inline struct task_group *next_task_group(struct task_group *tg)
 #define for_each_sched_rt_entity(rt_se) \
 	for (; rt_se; rt_se = rt_se->parent)
 
-static inline struct rt_rq *group_rt_rq(struct sched_rt_entity *rt_se)
+static inline struct rt_rq *__safec_nullable group_rt_rq(struct sched_rt_entity *rt_se)
 {
 	return rt_se->my_q;
 }
@@ -913,9 +932,9 @@ typedef struct rt_rq *rt_rq_iter_t;
 #define for_each_sched_rt_entity(rt_se) \
 	for (; rt_se; rt_se = NULL)
 
-static inline struct rt_rq *group_rt_rq(struct sched_rt_entity *rt_se)
+static inline struct rt_rq *__safec_nullable group_rt_rq(struct sched_rt_entity *rt_se)
 {
-	return NULL;
+	return 0;
 }
 
 static inline void sched_rt_rq_enqueue(struct rt_rq *rt_rq)
@@ -1057,7 +1076,7 @@ inc_rt_prio_smp(struct rt_rq *rt_rq, int prio, int prev_prio)
 	if (IS_ENABLED(CONFIG_RT_GROUP_SCHED) && &rq->rt != rt_rq)
 		return;
 
-	if (rq->online && prio < prev_prio)
+	if (rq->online && prio < prev_prio && rq->rd)
 		cpupri_set(&rq->rd->cpupri, rq->cpu, prio);
 }
 
@@ -1072,7 +1091,7 @@ dec_rt_prio_smp(struct rt_rq *rt_rq, int prio, int prev_prio)
 	if (IS_ENABLED(CONFIG_RT_GROUP_SCHED) && &rq->rt != rt_rq)
 		return;
 
-	if (rq->online && rt_rq->highest_prio.curr != prev_prio)
+	if (rq->online && rt_rq->highest_prio.curr != prev_prio && rq->rd)
 		cpupri_set(&rq->rd->cpupri, rq->cpu, rt_rq->highest_prio.curr);
 }
 
@@ -1219,12 +1238,12 @@ static void __delist_rt_entity(struct sched_rt_entity *rt_se, struct rt_prio_arr
 	rt_se->on_list = 0;
 }
 
-static inline struct sched_statistics *
+static inline struct sched_statistics *__safec_nullable
 __schedstats_from_rt_se(struct sched_rt_entity *rt_se)
 {
 	/* schedstats is not supported for rt group. */
 	if (!rt_entity_is_task(rt_se))
-		return NULL;
+		return 0;
 
 	return &rt_task_of(rt_se)->stats;
 }
@@ -1233,7 +1252,7 @@ static inline void
 update_stats_wait_start_rt(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se)
 {
 	struct sched_statistics *stats;
-	struct task_struct *p = NULL;
+	struct task_struct *p = 0;
 
 	if (!schedstat_enabled())
 		return;
@@ -1252,7 +1271,7 @@ static inline void
 update_stats_enqueue_sleeper_rt(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se)
 {
 	struct sched_statistics *stats;
-	struct task_struct *p = NULL;
+	struct task_struct *p = 0;
 
 	if (!schedstat_enabled())
 		return;
@@ -1282,7 +1301,7 @@ static inline void
 update_stats_wait_end_rt(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se)
 {
 	struct sched_statistics *stats;
-	struct task_struct *p = NULL;
+	struct task_struct *p = 0;
 
 	if (!schedstat_enabled())
 		return;
@@ -1301,7 +1320,7 @@ static inline void
 update_stats_dequeue_rt(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se,
 			int flags)
 {
-	struct task_struct *p = NULL;
+	struct task_struct *p = 0;
 	struct rq *rq = rq_of_rt_rq(rt_rq);
 
 	if (!schedstat_enabled())
@@ -1389,6 +1408,9 @@ static void dequeue_rt_stack(struct sched_rt_entity *rt_se, unsigned int flags)
 		rt_se->back = back;
 		back = rt_se;
 	}
+
+	if (!back)
+		return;
 
 	rt_nr_running = rt_rq_of_se(back)->rt_nr_running;
 
@@ -1575,8 +1597,10 @@ out:
 
 static void check_preempt_equal_prio(struct rq *rq, struct task_struct *p)
 {
-	if (rq->curr->nr_cpus_allowed == 1 ||
-	    !cpupri_find(&rq->rd->cpupri, rq->donor, NULL))
+	struct root_domain *rd = rq->rd;
+
+	if (!rd || rq->curr->nr_cpus_allowed == 1 ||
+	    !cpupri_find(&rd->cpupri, rq->donor, NULL))
 		return;
 
 	/*
@@ -1584,7 +1608,7 @@ static void check_preempt_equal_prio(struct rq *rq, struct task_struct *p)
 	 * see if it is pushed or pulled somewhere else.
 	 */
 	if (p->nr_cpus_allowed != 1 &&
-	    cpupri_find(&rq->rd->cpupri, p, NULL))
+	    cpupri_find(&rd->cpupri, p, NULL))
 		return;
 
 	/*
@@ -1683,10 +1707,10 @@ static inline void set_next_task_rt(struct rq *rq, struct task_struct *p, enum s
 	rt_queue_push_tasks(rq);
 }
 
-static struct sched_rt_entity *pick_next_rt_entity(struct rt_rq *rt_rq)
+static struct sched_rt_entity *__safec_nullable pick_next_rt_entity(struct rt_rq *rt_rq)
 {
 	struct rt_prio_array *array = &rt_rq->active;
-	struct sched_rt_entity *next = NULL;
+	struct sched_rt_entity *next;
 	struct list_head *queue;
 	int idx;
 
@@ -1695,13 +1719,13 @@ static struct sched_rt_entity *pick_next_rt_entity(struct rt_rq *rt_rq)
 
 	queue = array->queue + idx;
 	if (WARN_ON_ONCE(list_empty(queue)))
-		return NULL;
+		return 0;
 	next = list_entry(queue->next, struct sched_rt_entity, run_list);
 
 	return next;
 }
 
-static struct task_struct *_pick_next_task_rt(struct rq *rq)
+static struct task_struct *__safec_nullable _pick_next_task_rt(struct rq *rq)
 {
 	struct sched_rt_entity *rt_se;
 	struct rt_rq *rt_rq  = &rq->rt;
@@ -1709,19 +1733,19 @@ static struct task_struct *_pick_next_task_rt(struct rq *rq)
 	do {
 		rt_se = pick_next_rt_entity(rt_rq);
 		if (unlikely(!rt_se))
-			return NULL;
+			return 0;
 		rt_rq = group_rt_rq(rt_se);
 	} while (rt_rq);
 
 	return rt_task_of(rt_se);
 }
 
-static struct task_struct *pick_task_rt(struct rq *rq, struct rq_flags *rf)
+static struct task_struct *__safec_nullable pick_task_rt(struct rq *rq, struct rq_flags *rf)
 {
 	struct task_struct *p;
 
 	if (!sched_rt_runnable(rq))
-		return NULL;
+		return 0;
 
 	p = _pick_next_task_rt(rq);
 
@@ -1757,20 +1781,20 @@ static void put_prev_task_rt(struct rq *rq, struct task_struct *p, struct task_s
  * Return the highest pushable rq's task, which is suitable to be executed
  * on the CPU, NULL otherwise
  */
-static struct task_struct *pick_highest_pushable_task(struct rq *rq, int cpu)
+static struct task_struct *__safec_nullable pick_highest_pushable_task(struct rq *rq, int cpu)
 {
 	struct plist_head *head = &rq->rt.pushable_tasks;
 	struct task_struct *p;
 
 	if (!has_pushable_tasks(rq))
-		return NULL;
+		return 0;
 
 	plist_for_each_entry(p, head, pushable_tasks) {
 		if (task_is_pushable(rq, p, cpu))
 			return p;
 	}
 
-	return NULL;
+	return 0;
 }
 
 static DEFINE_PER_CPU(cpumask_var_t, local_cpu_mask);
@@ -1866,13 +1890,13 @@ static int find_lowest_rq(struct task_struct *task)
 	return -1;
 }
 
-static struct task_struct *pick_next_pushable_task(struct rq *rq)
+static struct task_struct *__safec_nullable pick_next_pushable_task(struct rq *rq)
 {
 	struct plist_head *head = &rq->rt.pushable_tasks;
-	struct task_struct *i, *p = NULL;
+	struct task_struct *i, *p = 0;
 
 	if (!has_pushable_tasks(rq))
-		return NULL;
+		return 0;
 
 	plist_for_each_entry(i, head, pushable_tasks) {
 		/* skip tasks that cannot be migrated */
@@ -1883,7 +1907,7 @@ static struct task_struct *pick_next_pushable_task(struct rq *rq)
 	}
 
 	if (!p)
-		return NULL;
+		return 0;
 
 	BUG_ON(rq->cpu != task_cpu(p));
 	BUG_ON(task_current(rq, p));
@@ -1897,9 +1921,9 @@ static struct task_struct *pick_next_pushable_task(struct rq *rq)
 }
 
 /* Will lock the rq it finds */
-static struct rq *find_lock_lowest_rq(struct task_struct *task, struct rq *rq)
+static struct rq *__safec_nullable find_lock_lowest_rq(struct task_struct *task, struct rq *rq)
 {
-	struct rq *lowest_rq = NULL;
+	struct rq *lowest_rq = 0;
 	int tries;
 	int cpu;
 
@@ -1917,7 +1941,7 @@ static struct rq *find_lock_lowest_rq(struct task_struct *task, struct rq *rq)
 			 * retrying does not release any lock and is unlikely
 			 * to yield a different result.
 			 */
-			lowest_rq = NULL;
+			lowest_rq = 0;
 			break;
 		}
 
@@ -1938,7 +1962,7 @@ static struct rq *find_lock_lowest_rq(struct task_struct *task, struct rq *rq)
 				     task != pick_next_pushable_task(rq))) {
 
 				double_unlock_balance(rq, lowest_rq);
-				lowest_rq = NULL;
+				lowest_rq = 0;
 				break;
 			}
 		}
@@ -1949,7 +1973,7 @@ static struct rq *find_lock_lowest_rq(struct task_struct *task, struct rq *rq)
 
 		/* try again */
 		double_unlock_balance(rq, lowest_rq);
-		lowest_rq = NULL;
+		lowest_rq = 0;
 	}
 
 	return lowest_rq;
@@ -1985,7 +2009,7 @@ retry:
 	}
 
 	if (is_migration_disabled(next_task)) {
-		struct task_struct *push_task = NULL;
+		struct task_struct *push_task = 0;
 		int cpu;
 
 		if (!pull || rq->push_busy)
@@ -2017,8 +2041,7 @@ retry:
 		if (push_task) {
 			preempt_disable();
 			raw_spin_rq_unlock(rq);
-			stop_one_cpu_nowait(rq->cpu, push_cpu_stop,
-					    push_task, &rq->push_work);
+			sched_push_cpu_stop_nowait(rq->cpu, push_task, &rq->push_work);
 			preempt_enable();
 			raw_spin_rq_lock(rq);
 		}
@@ -2278,9 +2301,14 @@ static void pull_rt_task(struct rq *this_rq)
 	 */
 	smp_rmb();
 
+	struct root_domain *rd = this_rq->rd;
+
+	if (!rd)
+		return;
+
 	/* If we are the only overloaded CPU do nothing */
 	if (rt_overload_count == 1 &&
-	    cpumask_test_cpu(this_rq->cpu, this_rq->rd->rto_mask))
+	    cpumask_test_cpu(this_rq->cpu, rd->rto_mask))
 		return;
 
 #ifdef HAVE_RT_PUSH_IPI
@@ -2290,7 +2318,7 @@ static void pull_rt_task(struct rq *this_rq)
 	}
 #endif
 
-	for_each_cpu(cpu, this_rq->rd->rto_mask) {
+	for_each_cpu(cpu, rd->rto_mask) {
 		if (this_cpu == cpu)
 			continue;
 
@@ -2312,7 +2340,7 @@ static void pull_rt_task(struct rq *this_rq)
 		 * double_lock_balance, and another CPU could
 		 * alter this_rq
 		 */
-		push_task = NULL;
+		push_task = 0;
 		double_lock_balance(this_rq, src_rq);
 
 		/*
@@ -2359,8 +2387,7 @@ skip:
 		if (push_task) {
 			preempt_disable();
 			raw_spin_rq_unlock(this_rq);
-			stop_one_cpu_nowait(src_rq->cpu, push_cpu_stop,
-					    push_task, &src_rq->push_work);
+			sched_push_cpu_stop_nowait(src_rq->cpu, push_task, &src_rq->push_work);
 			preempt_enable();
 			raw_spin_rq_lock(this_rq);
 		}
@@ -2395,7 +2422,8 @@ static void rq_online_rt(struct rq *rq)
 
 	__enable_runtime(rq);
 
-	cpupri_set(&rq->rd->cpupri, rq->cpu, rq->rt.highest_prio.curr);
+	if (rq->rd)
+		cpupri_set(&rq->rd->cpupri, rq->cpu, rq->rt.highest_prio.curr);
 }
 
 /* Assumes rq->lock is held */
@@ -2406,7 +2434,8 @@ static void rq_offline_rt(struct rq *rq)
 
 	__disable_runtime(rq);
 
-	cpupri_set(&rq->rd->cpupri, rq->cpu, CPUPRI_INVALID);
+	if (rq->rd)
+		cpupri_set(&rq->rd->cpupri, rq->cpu, CPUPRI_INVALID);
 }
 
 /*
@@ -2873,6 +2902,7 @@ static int sched_rt_handler(const struct ctl_table *table, int write, void *buff
 		size_t *lenp, loff_t *ppos)
 {
 	int old_period, old_runtime;
+	__unsafe
 	static DEFINE_MUTEX(mutex);
 	int ret;
 
@@ -2915,6 +2945,7 @@ static int sched_rr_handler(const struct ctl_table *table, int write, void *buff
 		size_t *lenp, loff_t *ppos)
 {
 	int ret;
+	__unsafe
 	static DEFINE_MUTEX(mutex);
 
 	mutex_lock(&mutex);

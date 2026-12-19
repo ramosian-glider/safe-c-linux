@@ -29,15 +29,15 @@ struct smpboot_thread_data;
  * @thread_comm:	The base name of the thread
  */
 struct smp_hotplug_thread {
-	struct task_struct		* __percpu *store;
+	struct task_struct		*__safec_nullable __percpu *store;
 	struct list_head		list;
 	int				(*thread_should_run)(unsigned int cpu);
 	void				(*thread_fn)(unsigned int cpu);
-	void				(*create)(unsigned int cpu);
-	void				(*setup)(unsigned int cpu);
-	void				(*cleanup)(unsigned int cpu, bool online);
-	void				(*park)(unsigned int cpu);
-	void				(*unpark)(unsigned int cpu);
+	void				(*__safec_nullable create)(unsigned int cpu);
+	void				(*__safec_nullable setup)(unsigned int cpu);
+	void				(*__safec_nullable cleanup)(unsigned int cpu, bool online);
+	void				(*__safec_nullable park)(unsigned int cpu);
+	void				(*__safec_nullable unpark)(unsigned int cpu);
 	bool				selfparking;
 	const char			*thread_comm;
 };

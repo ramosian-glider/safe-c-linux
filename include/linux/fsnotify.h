@@ -55,10 +55,16 @@ static inline int fsnotify_name(__u32 mask, const void *data, int data_type,
 	return fsnotify(mask, data, data_type, dir, name, NULL, cookie);
 }
 
+static inline const struct qstr *__fsnotify_dentry_name(const struct dentry *dentry)
+{
+	__unsafe { return &dentry->d_name; }
+}
+
 static inline void fsnotify_dirent(struct inode *dir, struct dentry *dentry,
 				   __u32 mask)
 {
-	fsnotify_name(mask, dentry, FSNOTIFY_EVENT_DENTRY, dir, &dentry->d_name, 0);
+	fsnotify_name(mask, dentry, FSNOTIFY_EVENT_DENTRY, dir,
+		      __fsnotify_dentry_name(dentry), 0);
 }
 
 static inline void fsnotify_inode(struct inode *inode, __u32 mask)
@@ -110,7 +116,11 @@ static inline void fsnotify_dentry(struct dentry *dentry, __u32 mask)
 
 static inline int fsnotify_path(const struct path *path, __u32 mask)
 {
-	return fsnotify_parent(path->dentry, mask, path, FSNOTIFY_EVENT_PATH);
+	struct dentry *__safec_nullable dentry = path->dentry;
+
+	if (!dentry)
+		return 0;
+	return fsnotify_parent(dentry, mask, path, FSNOTIFY_EVENT_PATH);
 }
 
 static inline int fsnotify_file(struct file *file, __u32 mask)
@@ -251,12 +261,12 @@ static inline void fsnotify_move(struct inode *old_dir, struct inode *new_dir,
 				 int isdir, struct inode *target,
 				 struct dentry *moved)
 {
-	struct inode *source = moved->d_inode;
+	struct inode *source = d_inode(moved);
 	u32 fs_cookie = fsnotify_get_cookie();
 	__u32 old_dir_mask = FS_MOVED_FROM;
 	__u32 new_dir_mask = FS_MOVED_TO;
 	__u32 rename_mask = FS_RENAME;
-	const struct qstr *new_name = &moved->d_name;
+	const struct qstr *new_name = __fsnotify_dentry_name(moved);
 	struct fsnotify_rename_data rd = {
 		.moved = moved,
 		.target = target,
@@ -341,7 +351,7 @@ static inline void fsnotify_link(struct inode *dir, struct inode *inode,
 	audit_inode_child(dir, new_dentry, AUDIT_TYPE_CHILD_CREATE);
 
 	fsnotify_name(FS_CREATE, inode, FSNOTIFY_EVENT_INODE,
-		      dir, &new_dentry->d_name, 0);
+		      dir, __fsnotify_dentry_name(new_dentry), 0);
 }
 
 /*
@@ -360,8 +370,8 @@ static inline void fsnotify_delete(struct inode *dir, struct inode *inode,
 	if (S_ISDIR(inode->i_mode))
 		mask |= FS_ISDIR;
 
-	fsnotify_name(mask, inode, FSNOTIFY_EVENT_INODE, dir, &dentry->d_name,
-		      0);
+	fsnotify_name(mask, inode, FSNOTIFY_EVENT_INODE, dir,
+		      __fsnotify_dentry_name(dentry), 0);
 }
 
 /**

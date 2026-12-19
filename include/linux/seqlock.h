@@ -39,8 +39,8 @@
  */
 #define KCSAN_SEQLOCK_REGION_MAX 1000
 
-static inline void __seqcount_init(seqcount_t *s, const char *name,
-					  struct lock_class_key *key)
+static inline void __seqcount_init(seqcount_t *s, const char *__safec_nullable name,
+					  struct lock_class_key *__safec_nullable key)
 {
 	/*
 	 * Make sure we are not reinitializing a held lock:
@@ -58,11 +58,19 @@ static inline void __seqcount_init(seqcount_t *s, const char *name,
  * seqcount_init() - runtime initializer for seqcount_t
  * @s: Pointer to the seqcount_t instance
  */
+#ifdef __SAFE_C__
+# define seqcount_init(s)						\
+	do {								\
+		__unsafe static struct lock_class_key __key;		\
+		__seqcount_init((s), #s, &__key);			\
+	} while (0)
+#else
 # define seqcount_init(s)						\
 	do {								\
 		static struct lock_class_key __key;			\
 		__seqcount_init((s), #s, &__key);			\
 	} while (0)
+#endif
 
 static inline void seqcount_lockdep_reader_access(const seqcount_t *s)
 {
@@ -1328,6 +1336,18 @@ __scoped_seqlock_next(struct ss_tmp *sst, seqlock_t *lock, enum ss_state target)
  * the alias analysis of the compiler will recognize that the pointer @s is an
  * alias to @_seqlock passed to read_seqbegin(_seqlock) below.
  */
+#ifdef __SAFE_C__
+static __always_inline void __scoped_seqlock_cleanup_ctx(struct ss_tmp *__single *s)
+	__releases_shared(*((seqlock_t **)s)) __no_context_analysis {}
+
+#define __scoped_seqlock_read(_seqlock, _target, _s)			\
+	for (struct ss_tmp _s __cleanup(__scoped_seqlock_cleanup) =	\
+	     { .state = ss_lockless, .data = read_seqbegin(_seqlock) }, \
+	     *__single __UNIQUE_ID(ctx) __cleanup(__scoped_seqlock_cleanup_ctx) = \
+		({ struct ss_tmp *__single __p; __unsafe { __p = __unsafe_forge_single(struct ss_tmp *, _seqlock); } __p; }); \
+	     _s.state != ss_done;					\
+	     __scoped_seqlock_next(&_s, _seqlock, _target))
+#else
 static __always_inline void __scoped_seqlock_cleanup_ctx(struct ss_tmp **s)
 	__releases_shared(*((seqlock_t **)s)) __no_context_analysis {}
 
@@ -1338,6 +1358,7 @@ static __always_inline void __scoped_seqlock_cleanup_ctx(struct ss_tmp **s)
 		(struct ss_tmp *)_seqlock;				\
 	     _s.state != ss_done;					\
 	     __scoped_seqlock_next(&_s, _seqlock, _target))
+#endif
 
 /**
  * scoped_seqlock_read() - execute the read-side critical section

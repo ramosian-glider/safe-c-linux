@@ -49,18 +49,24 @@ static unsigned int mp_hash_shift __ro_after_init;
 static __initdata unsigned long mhash_entries;
 static int __init set_mhash_entries(char *str)
 {
-	return kstrtoul(str, 0, &mhash_entries) == 0;
+	__unsafe {
+		return kstrtoul(__unsafe_forge_null_terminated(const char *, str),
+				0, &mhash_entries) == 0;
+	}
 }
 __setup("mhash_entries=", set_mhash_entries);
 
 static __initdata unsigned long mphash_entries;
 static int __init set_mphash_entries(char *str)
 {
-	return kstrtoul(str, 0, &mphash_entries) == 0;
+	__unsafe {
+		return kstrtoul(__unsafe_forge_null_terminated(const char *, str),
+				0, &mphash_entries) == 0;
+	}
 }
 __setup("mphash_entries=", set_mphash_entries);
 
-static char * __initdata initramfs_options;
+static char *__safec_nullable __initdata initramfs_options;
 static int __init initramfs_options_setup(char *str)
 {
 	initramfs_options = str;
@@ -77,15 +83,15 @@ static DEFINE_IDA(mnt_group_ida);
 #define MNT_UNIQUE_ID_OFFSET (1ULL << 31)
 static u64 mnt_id_ctr = MNT_UNIQUE_ID_OFFSET;
 
-static struct hlist_head *mount_hashtable __ro_after_init;
-static struct hlist_head *mountpoint_hashtable __ro_after_init;
-static struct kmem_cache *mnt_cache __ro_after_init;
-struct vfsmount *knullfs __ro_after_init;	/* private nullfs instance */
-static struct vfsmount *knullfs_file __ro_after_init;	/* its regular file */
+static struct hlist_head *__safec_nullable __single mount_hashtable __ro_after_init;
+static struct hlist_head *__safec_nullable __single mountpoint_hashtable __ro_after_init;
+static struct kmem_cache *__safec_nullable mnt_cache __ro_after_init;
+struct vfsmount *__safec_nullable knullfs __ro_after_init;	/* private nullfs instance */
+static struct vfsmount *__safec_nullable knullfs_file __ro_after_init;	/* its regular file */
 static DECLARE_RWSEM(namespace_sem);
 static HLIST_HEAD(unmounted);	/* protected by namespace_sem */
 static LIST_HEAD(ex_mountpoints); /* protected by namespace_sem */
-static struct mnt_namespace *emptied_ns; /* protected by namespace_sem */
+static struct mnt_namespace *__safec_nullable emptied_ns; /* protected by namespace_sem */
 
 static inline void namespace_lock(void);
 static void namespace_unlock(void);
@@ -110,12 +116,12 @@ struct mount_kattr {
 	unsigned int propagation;
 	unsigned int lookup_flags;
 	enum mount_kattr_flags_t kflags;
-	struct user_namespace *mnt_userns;
-	const struct mnt_idmap *mnt_idmap;
+	struct user_namespace *__safec_nullable mnt_userns;
+	const struct mnt_idmap *__safec_nullable mnt_idmap;
 };
 
 /* /sys/fs */
-struct kobject *fs_kobj __ro_after_init;
+struct kobject *__safec_nullable fs_kobj __ro_after_init;
 EXPORT_SYMBOL_GPL(fs_kobj);
 
 /*
@@ -128,7 +134,7 @@ EXPORT_SYMBOL_GPL(fs_kobj);
  */
 __cacheline_aligned_in_smp DEFINE_SEQLOCK(mount_lock);
 
-static void mnt_ns_release(struct mnt_namespace *ns)
+static void mnt_ns_release(struct mnt_namespace *__safec_nullable ns)
 {
 	/* keep alive for {list,stat}mount() */
 	if (ns && refcount_dec_and_test(&ns->passive)) {
@@ -167,7 +173,7 @@ static void mnt_ns_tree_remove(struct mnt_namespace *ns)
  * counter has changed we need to retry. If the sequence counter is
  * still the same we know the search actually failed.
  */
-static struct mnt_namespace *lookup_mnt_ns(u64 mnt_ns_id)
+static struct mnt_namespace *__safec_nullable lookup_mnt_ns(u64 mnt_ns_id)
 {
 	struct mnt_namespace *mnt_ns;
 	struct ns_common *ns;
@@ -201,14 +207,32 @@ static inline struct hlist_head *m_hash(struct vfsmount *mnt, struct dentry *den
 	unsigned long tmp = ((unsigned long)mnt / L1_CACHE_BYTES);
 	tmp += ((unsigned long)dentry / L1_CACHE_BYTES);
 	tmp = tmp + (tmp >> m_hash_shift);
+#ifdef __SAFE_C__
+	__unsafe {
+		struct hlist_head *__unsafe_indexable ht = mount_hashtable;
+
+		return __unsafe_forge_single(struct hlist_head *,
+					     ht + (tmp & m_hash_mask));
+	}
+#else
 	return &mount_hashtable[tmp & m_hash_mask];
+#endif
 }
 
 static inline struct hlist_head *mp_hash(struct dentry *dentry)
 {
 	unsigned long tmp = ((unsigned long)dentry / L1_CACHE_BYTES);
 	tmp = tmp + (tmp >> mp_hash_shift);
+#ifdef __SAFE_C__
+	__unsafe {
+		struct hlist_head *__unsafe_indexable ht = mountpoint_hashtable;
+
+		return __unsafe_forge_single(struct hlist_head *,
+					     ht + (tmp & mp_hash_mask));
+	}
+#else
 	return &mountpoint_hashtable[tmp & mp_hash_mask];
+#endif
 }
 
 /*
@@ -229,7 +253,10 @@ static int mnt_alloc_id(struct mount *mnt)
 	int res;
 
 	xa_lock(&mnt_id_xa);
-	res = __xa_alloc(&mnt_id_xa, &mnt->mnt_id, mnt, xa_limit_31b, GFP_KERNEL);
+	__unsafe {
+		res = __xa_alloc(&mnt_id_xa, &mnt->mnt_id, mnt, xa_limit_31b,
+				 GFP_KERNEL);
+	}
 	if (!res)
 		mnt->mnt_id_unique = ++mnt_id_ctr;
 	xa_unlock(&mnt_id_xa);
@@ -311,9 +338,20 @@ int mnt_get_count(struct mount *mnt)
 #endif
 }
 
-static struct mount *alloc_vfsmnt(const char *name)
+static struct mount *__safec_nullable alloc_vfsmnt(const char *__safec_nullable name)
 {
+#ifdef __SAFE_C__
+	struct mount *__single __safec_nullable mnt = NULL;
+
+	if (!mnt_cache)
+		return NULL;
+	__unsafe {
+		mnt = __unsafe_forge_single(struct mount *__safec_nullable,
+					    kmem_cache_zalloc(mnt_cache, GFP_KERNEL));
+	}
+#else
 	struct mount *mnt = kmem_cache_zalloc(mnt_cache, GFP_KERNEL);
+#endif
 	if (mnt) {
 		int err;
 
@@ -365,13 +403,24 @@ static struct mount *alloc_vfsmnt(const char *name)
 
 #ifdef CONFIG_SMP
 out_free_devname:
+#ifdef __SAFE_C__
+	kfree_const(__unsafe_null_terminated_to_indexable(mnt->mnt_devname));
+#else
 	kfree_const(mnt->mnt_devname);
+#endif
 #endif
 out_free_id:
 	mnt_free_id(mnt);
 out_free_cache:
 	kfree(mnt->mnt_cover);
+#ifdef __SAFE_C__
+	__unsafe {
+		if (mnt_cache)
+			kmem_cache_free(mnt_cache, mnt);
+	}
+#else
 	kmem_cache_free(mnt_cache, mnt);
+#endif
 	return NULL;
 }
 
@@ -547,16 +596,20 @@ EXPORT_SYMBOL_GPL(mnt_want_write);
  */
 int mnt_get_write_access_file(struct file *file)
 {
+	struct vfsmount *__safec_nullable mnt = file->f_path.mnt;
+
+	if (!mnt)
+		return -EINVAL;
 	if (file->f_mode & FMODE_WRITER) {
 		/*
 		 * Superblock may have become readonly while there are still
 		 * writable fd's, e.g. due to a fs error with errors=remount-ro
 		 */
-		if (__mnt_is_readonly(file->f_path.mnt))
+		if (__mnt_is_readonly(mnt))
 			return -EROFS;
 		return 0;
 	}
-	return mnt_get_write_access(file->f_path.mnt);
+	return mnt_get_write_access(mnt);
 }
 
 /**
@@ -613,8 +666,12 @@ EXPORT_SYMBOL_GPL(mnt_drop_write);
 
 void mnt_put_write_access_file(struct file *file)
 {
-	if (!(file->f_mode & FMODE_WRITER))
-		mnt_put_write_access(file->f_path.mnt);
+	if (!(file->f_mode & FMODE_WRITER)) {
+		struct vfsmount *__safec_nullable mnt = file->f_path.mnt;
+
+		if (mnt)
+			mnt_put_write_access(mnt);
+	}
 }
 
 void mnt_drop_write_file(struct file *file)
@@ -699,17 +756,18 @@ static inline void mnt_unhold_writers(struct mount *mnt)
 
 static inline void mnt_del_instance(struct mount *m)
 {
-	struct mount **p = m->mnt_pprev_for_sb;
-	struct mount *next = m->mnt_next_for_sb;
+	struct mount *__safec_nullable *__safec_nullable p = m->mnt_pprev_for_sb;
+	struct mount *__safec_nullable next = m->mnt_next_for_sb;
 
 	if (next)
 		next->mnt_pprev_for_sb = p;
-	*p = next;
+	if (p)
+		*p = next;
 }
 
 static inline void mnt_add_instance(struct mount *m, struct super_block *s)
 {
-	struct mount *first = s->s_mounts;
+	struct mount *__safec_nullable first = s->s_mounts;
 
 	if (first)
 		first->mnt_pprev_for_sb = &m->mnt_next_for_sb;
@@ -739,7 +797,7 @@ int sb_prepare_remount_readonly(struct super_block *sb)
 
 	guard(mount_locked_reader)();
 
-	for (struct mount *m = sb->s_mounts; m; m = m->mnt_next_for_sb) {
+	for (struct mount *__safec_nullable m = sb->s_mounts; m; m = m->mnt_next_for_sb) {
 		if (!(m->mnt.mnt_flags & MNT_READONLY)) {
 			err = mnt_hold_writers(m);
 			if (err)
@@ -751,7 +809,7 @@ int sb_prepare_remount_readonly(struct super_block *sb)
 
 	if (!err)
 		sb_start_ro_state_change(sb);
-	for (struct mount *m = sb->s_mounts; m; m = m->mnt_next_for_sb) {
+	for (struct mount *__safec_nullable m = sb->s_mounts; m; m = m->mnt_next_for_sb) {
 		if (test_write_hold(m))
 			clear_write_hold(m);
 	}
@@ -764,11 +822,22 @@ static void free_vfsmnt(struct mount *mnt)
 	mnt_idmap_put(mnt_idmap(&mnt->mnt));
 	/* NULL if it left it behind */
 	kfree(mnt->mnt_cover);
+#ifdef __SAFE_C__
+	kfree_const(__unsafe_null_terminated_to_indexable(mnt->mnt_devname));
+#else
 	kfree_const(mnt->mnt_devname);
+#endif
 #ifdef CONFIG_SMP
 	free_percpu(mnt->mnt_pcp);
 #endif
+#ifdef __SAFE_C__
+	__unsafe {
+		if (mnt_cache)
+			kmem_cache_free(mnt_cache, mnt);
+	}
+#else
 	kmem_cache_free(mnt_cache, mnt);
+#endif
 }
 
 static void delayed_free_vfsmnt(struct rcu_head *head)
@@ -801,14 +870,15 @@ int __legitimize_mnt(struct vfsmount *bastard, unsigned seq)
 }
 
 /* call under rcu_read_lock */
-static bool legitimize_mnt(struct vfsmount *bastard, unsigned seq)
+static bool legitimize_mnt(struct vfsmount *__safec_nullable bastard, unsigned seq)
 {
 	int res = __legitimize_mnt(bastard, seq);
 	if (likely(!res))
 		return true;
 	if (unlikely(res < 0)) {
 		rcu_read_unlock();
-		mntput(bastard);
+		if (bastard)
+			mntput(bastard);
 		rcu_read_lock();
 	}
 	return false;
@@ -842,10 +912,26 @@ struct mount *__lookup_mnt(struct vfsmount *mnt, struct dentry *dentry)
 	/* a lockless caller rechecks mount_lock after a miss, a stale flag is harmless */
 	if (unlikely(data_race(mnt->mnt_flags) & MNT_UMOUNT)) {
 		hlist_for_each_entry_rcu(cover, &real_mount(mnt)->mnt_covers, node)
-			if (cover->dentry == dentry)
-				return real_mount(d_is_dir(dentry) ? knullfs : knullfs_file);
+			if (cover->dentry == dentry) {
+				if (d_is_dir(dentry)) {
+#ifdef __SAFE_C__
+					if (!knullfs)
+						__unsafe { return 0; }
+#endif
+					return real_mount(knullfs);
+				}
+#ifdef __SAFE_C__
+				if (!knullfs_file)
+					__unsafe { return 0; }
+#endif
+				return real_mount(knullfs_file);
+			}
 	}
+#ifdef __SAFE_C__
+	__unsafe { return 0; }
+#else
 	return NULL;
+#endif
 }
 
 /**
@@ -857,17 +943,27 @@ struct mount *__lookup_mnt(struct vfsmount *mnt, struct dentry *dentry)
  */
 struct vfsmount *lookup_mnt(const struct path *path)
 {
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
 	struct mount *child_mnt;
-	struct vfsmount *m;
+	struct vfsmount *__safec_nullable m = NULL;
 	unsigned seq;
+
+	if (!path_mnt || !path_dentry)
+		goto out;
 
 	rcu_read_lock();
 	do {
 		seq = read_seqbegin(&mount_lock);
-		child_mnt = __lookup_mnt(path->mnt, path->dentry);
+		child_mnt = __lookup_mnt(path_mnt, path_dentry);
 		m = child_mnt ? &child_mnt->mnt : NULL;
 	} while (!legitimize_mnt(m, seq));
 	rcu_read_unlock();
+out:
+#ifdef __SAFE_C__
+	if (!m)
+		__unsafe { return 0; }
+#endif
 	return m;
 }
 
@@ -1003,18 +1099,26 @@ static inline int check_mnt(const struct mount *mnt)
 static inline bool check_anonymous_mnt(struct mount *mnt)
 {
 	u64 seq;
+#ifdef __SAFE_C__
+	struct mnt_namespace *__safec_nullable ns = mnt->mnt_ns;
 
+	if (!ns || !is_anon_ns(ns))
+		return false;
+
+	seq = ns->seq_origin;
+#else
 	if (!is_anon_ns(mnt->mnt_ns))
 		return false;
 
 	seq = mnt->mnt_ns->seq_origin;
+#endif
 	return !seq || (seq == current->nsproxy->mnt_ns->ns.ns_id);
 }
 
 /*
  * vfsmount lock must be held for write
  */
-static void touch_mnt_namespace(struct mnt_namespace *ns)
+static void touch_mnt_namespace(struct mnt_namespace *__safec_nullable ns)
 {
 	if (ns) {
 		ns->event = ++event;
@@ -1048,7 +1152,11 @@ static void __umount_mnt(struct mount *mnt, struct list_head *shrink_list)
 	hlist_del_init_rcu(&mnt->mnt_hash);
 	hlist_del_init(&mnt->mnt_mp_list);
 	mp = mnt->mnt_mp;
+#ifdef __SAFE_C__
+	__unsafe { mnt->mnt_mp = 0; }
+#else
 	mnt->mnt_mp = NULL;
+#endif
 	maybe_free_mountpoint(mp, shrink_list);
 }
 
@@ -1071,7 +1179,11 @@ static void leave_cover(struct mount *mnt)
 {
 	struct mnt_cover *cover = mnt->mnt_cover;
 
+#ifdef __SAFE_C__
+	__unsafe { mnt->mnt_cover = 0; }
+#else
 	mnt->mnt_cover = NULL;
+#endif
 	cover->dentry = mnt->mnt_mountpoint;
 	cover->mp = mnt->mnt_mp;
 	/* keeps the mountpoint once @mnt has let go of it */
@@ -1087,7 +1199,7 @@ static void drop_cover(struct mnt_cover *cover, struct list_head *shrink_list)
 	hlist_del_rcu(&cover->node);
 	hlist_del(&cover->pin);
 	maybe_free_mountpoint(cover->mp, shrink_list);
-	kfree_rcu(cover, rcu);
+	__unsafe { kfree_rcu(cover, rcu); }
 }
 
 /*
@@ -1152,7 +1264,7 @@ void mnt_change_mountpoint(struct mount *parent, struct mountpoint *mp, struct m
 	maybe_free_mountpoint(old_mp, &ex_mountpoints);
 }
 
-static inline struct mount *node_to_mount(struct rb_node *node)
+static inline struct mount *__safec_nullable node_to_mount(struct rb_node *__safec_nullable node)
 {
 	return node ? rb_entry(node, struct mount, mnt_node) : NULL;
 }
@@ -1167,7 +1279,7 @@ static void mnt_add_to_ns(struct mnt_namespace *ns, struct mount *mnt)
 	WRITE_ONCE(mnt->mnt_ns, ns);
 	while (*link) {
 		parent = *link;
-		if (mnt->mnt_id_unique < node_to_mount(parent)->mnt_id_unique) {
+		if (mnt->mnt_id_unique < rb_entry(parent, struct mount, mnt_node)->mnt_id_unique) {
 			link = &parent->rb_left;
 			mnt_last_node = false;
 		} else {
@@ -1190,7 +1302,7 @@ static void mnt_add_to_ns(struct mnt_namespace *ns, struct mount *mnt)
 	mnt_notify_add(mnt);
 }
 
-static struct mount *next_mnt(struct mount *p, struct mount *root)
+static struct mount *__safec_nullable next_mnt(struct mount *p, struct mount *root)
 {
 	struct list_head *next = p->mnt_mounts.next;
 	if (next == &p->mnt_mounts) {
@@ -1221,10 +1333,19 @@ static struct mount *skip_mnt_tree(struct mount *p)
  */
 static void commit_tree(struct mount *mnt)
 {
+#ifdef __SAFE_C__
+	struct mnt_namespace *__safec_nullable n = mnt->mnt_parent->mnt_ns;
+
+	if (!n) {
+		WARN_ON_ONCE(1);
+		return;
+	}
+#else
 	struct mnt_namespace *n = mnt->mnt_parent->mnt_ns;
+#endif
 
 	if (!mnt_ns_attached(mnt)) {
-		for (struct mount *m = mnt; m; m = next_mnt(m, mnt))
+		for (struct mount *__safec_nullable m = mnt; m; m = next_mnt(m, mnt))
 			mnt_add_to_ns(n, m);
 		n->nr_mounts += n->pending_mounts;
 		n->pending_mounts = 0;
@@ -1259,19 +1380,22 @@ static void setup_mnt(struct mount *m, struct dentry *root)
  */
 struct vfsmount *vfs_create_mount(struct fs_context *fc)
 {
-	struct mount *mnt;
+	struct dentry *__safec_nullable root = fc->root;
+	struct mount *__safec_nullable mnt;
 
-	if (!fc->root)
-		return ERR_PTR(-EINVAL);
+	if (!root) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	mnt = alloc_vfsmnt(fc->source);
-	if (!mnt)
-		return ERR_PTR(-ENOMEM);
+	if (!mnt) {
+		__unsafe { return ERR_PTR(-ENOMEM); }
+	}
 
 	if (fc->sb_flags & SB_KERNMOUNT)
 		mnt->mnt.mnt_flags = MNT_INTERNAL;
 
-	setup_mnt(mnt, fc->root);
+	setup_mnt(mnt, root);
 
 	return &mnt->mnt;
 }
@@ -1281,18 +1405,24 @@ struct vfsmount *fc_mount(struct fs_context *fc)
 {
 	int err = vfs_get_tree(fc);
 	if (!err) {
-		up_write(&fc->root->d_sb->s_umount);
+		struct dentry *__safec_nullable root = fc->root;
+
+		if (!root) {
+			__unsafe { return ERR_PTR(-EINVAL); }
+		}
+		up_write(&root->d_sb->s_umount);
 		return vfs_create_mount(fc);
 	}
-	return ERR_PTR(err);
+	__unsafe { return ERR_PTR(err); }
 }
 EXPORT_SYMBOL(fc_mount);
 
 struct vfsmount *fc_mount_longterm(struct fs_context *fc)
 {
 	struct vfsmount *mnt = fc_mount(fc);
-	if (!IS_ERR(mnt))
-		real_mount(mnt)->mnt_ns = MNT_NS_INTERNAL;
+	if (!IS_ERR(mnt)) {
+		__unsafe { real_mount(mnt)->mnt_ns = MNT_NS_INTERNAL; }
+	}
 	return mnt;
 }
 EXPORT_SYMBOL(fc_mount_longterm);
@@ -1302,15 +1432,17 @@ struct vfsmount *vfs_kern_mount(struct file_system_type *type,
 				void *data)
 {
 	struct fs_context *fc;
-	struct vfsmount *mnt;
+	struct vfsmount *__single mnt;
 	int ret = 0;
 
-	if (!type)
-		return ERR_PTR(-EINVAL);
+	if (!type) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	fc = fs_context_for_mount(type, flags);
-	if (IS_ERR(fc))
-		return ERR_CAST(fc);
+	if (IS_ERR(fc)) {
+		__unsafe { return ERR_CAST(fc); }
+	}
 
 	if (name)
 		ret = vfs_parse_fs_string(fc, "source", name);
@@ -1318,8 +1450,9 @@ struct vfsmount *vfs_kern_mount(struct file_system_type *type,
 		ret = parse_monolithic_mount_data(fc, data);
 	if (!ret)
 		mnt = fc_mount(fc);
-	else
-		mnt = ERR_PTR(ret);
+	else {
+		__unsafe { mnt = ERR_PTR(ret); }
+	}
 
 	put_fs_context(fc);
 	return mnt;
@@ -1329,12 +1462,13 @@ EXPORT_SYMBOL_GPL(vfs_kern_mount);
 static struct mount *clone_mnt(struct mount *old, struct dentry *root,
 					int flag)
 {
-	struct mount *mnt;
+	struct mount *__safec_nullable mnt;
 	int err;
 
 	mnt = alloc_vfsmnt(old->mnt_devname);
-	if (!mnt)
-		return ERR_PTR(-ENOMEM);
+	if (!mnt) {
+		__unsafe { return ERR_PTR(-ENOMEM); }
+	}
 
 	mnt->mnt.mnt_flags = READ_ONCE(old->mnt.mnt_flags) &
 			     ~MNT_INTERNAL_FLAGS;
@@ -1367,16 +1501,20 @@ static struct mount *clone_mnt(struct mount *old, struct dentry *root,
 	if ((flag & CL_SLAVE) && old->mnt_group_id) {
 		hlist_add_head(&mnt->mnt_slave, &old->mnt_slave_list);
 		mnt->mnt_master = old;
-	} else if (IS_MNT_SLAVE(old)) {
-		hlist_add_behind(&mnt->mnt_slave, &old->mnt_slave);
-		mnt->mnt_master = old->mnt_master;
+	} else {
+		struct mount *__safec_nullable master = old->mnt_master;
+
+		if (master) {
+			hlist_add_behind(&mnt->mnt_slave, &old->mnt_slave);
+			mnt->mnt_master = master;
+		}
 	}
 	return mnt;
 
  out_free:
 	mnt_free_id(mnt);
 	free_vfsmnt(mnt);
-	return ERR_PTR(err);
+	__unsafe { return ERR_PTR(err); }
 }
 
 static void cleanup_mnt(struct mount *mnt)
@@ -1412,7 +1550,11 @@ static void delayed_mntput(struct work_struct *unused)
 	llist_for_each_entry_safe(m, t, node, mnt_llist)
 		cleanup_mnt(m);
 }
+#ifdef __SAFE_C__
+static struct delayed_work delayed_mntput_work;
+#else
 static DECLARE_DELAYED_WORK(delayed_mntput_work, delayed_mntput);
+#endif
 
 static void noinline mntput_no_expire_slowpath(struct mount *mnt)
 {
@@ -1485,7 +1627,7 @@ static void mntput_no_expire(struct mount *mnt)
 	mntput_no_expire_slowpath(mnt);
 }
 
-void mntput(struct vfsmount *mnt)
+void mntput(struct vfsmount *__safec_nullable mnt)
 {
 	if (mnt) {
 		struct mount *m = real_mount(mnt);
@@ -1512,8 +1654,13 @@ EXPORT_SYMBOL(mntget);
  */
 void mnt_make_shortterm(struct vfsmount *mnt)
 {
-	if (mnt)
+	if (mnt) {
+#ifdef __SAFE_C__
+		__unsafe { WRITE_ONCE(real_mount(mnt)->mnt_ns, 0); }
+#else
 		WRITE_ONCE(real_mount(mnt)->mnt_ns, NULL);
+#endif
+	}
 }
 
 /**
@@ -1529,10 +1676,11 @@ void mnt_make_shortterm(struct vfsmount *mnt)
  */
 bool path_is_mountpoint(const struct path *path)
 {
+	struct dentry *__safec_nullable dentry = path->dentry;
 	unsigned seq;
 	bool res;
 
-	if (!d_mountpoint(path->dentry))
+	if (!dentry || !d_mountpoint(dentry))
 		return false;
 
 	rcu_read_lock();
@@ -1548,10 +1696,17 @@ EXPORT_SYMBOL(path_is_mountpoint);
 
 struct vfsmount *mnt_clone_internal(const struct path *path)
 {
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct dentry *__safec_nullable dentry = path->dentry;
 	struct mount *p;
-	p = clone_mnt(real_mount(path->mnt), path->dentry, CL_PRIVATE);
-	if (IS_ERR(p))
-		return ERR_CAST(p);
+
+	if (!mnt || !dentry) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
+	p = clone_mnt(real_mount(mnt), dentry, CL_PRIVATE);
+	if (IS_ERR(p)) {
+		__unsafe { return ERR_CAST(p); }
+	}
 	p->mnt.mnt_flags |= MNT_INTERNAL;
 	return &p->mnt;
 }
@@ -1560,16 +1715,16 @@ struct vfsmount *mnt_clone_internal(const struct path *path)
  * Returns the mount which either has the specified mnt_id, or has the next
  * smallest id afer the specified one.
  */
-static struct mount *mnt_find_id_at(struct mnt_namespace *ns, u64 mnt_id)
+static struct mount *__safec_nullable mnt_find_id_at(struct mnt_namespace *ns, u64 mnt_id)
 {
-	struct rb_node *node = ns->mounts.rb_node;
-	struct mount *ret = NULL;
+	struct rb_node *__safec_nullable node = ns->mounts.rb_node;
+	struct mount *__safec_nullable ret = NULL;
 
 	while (node) {
-		struct mount *m = node_to_mount(node);
+		struct mount *m = rb_entry(node, struct mount, mnt_node);
 
 		if (mnt_id <= m->mnt_id_unique) {
-			ret = node_to_mount(node);
+			ret = m;
 			if (mnt_id == m->mnt_id_unique)
 				break;
 			node = node->rb_left;
@@ -1584,16 +1739,16 @@ static struct mount *mnt_find_id_at(struct mnt_namespace *ns, u64 mnt_id)
  * Returns the mount which either has the specified mnt_id, or has the next
  * greater id before the specified one.
  */
-static struct mount *mnt_find_id_at_reverse(struct mnt_namespace *ns, u64 mnt_id)
+static struct mount *__safec_nullable mnt_find_id_at_reverse(struct mnt_namespace *ns, u64 mnt_id)
 {
-	struct rb_node *node = ns->mounts.rb_node;
-	struct mount *ret = NULL;
+	struct rb_node *__safec_nullable node = ns->mounts.rb_node;
+	struct mount *__safec_nullable ret = NULL;
 
 	while (node) {
-		struct mount *m = node_to_mount(node);
+		struct mount *m = rb_entry(node, struct mount, mnt_node);
 
 		if (mnt_id >= m->mnt_id_unique) {
-			ret = node_to_mount(node);
+			ret = m;
 			if (mnt_id == m->mnt_id_unique)
 				break;
 			node = node->rb_right;
@@ -1609,26 +1764,41 @@ static struct mount *mnt_find_id_at_reverse(struct mnt_namespace *ns, u64 mnt_id
 /* iterator; we want it to have access to namespace_sem, thus here... */
 static void *m_start(struct seq_file *m, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	struct proc_mounts *__single p;
+	struct mount *__safec_nullable mnt;
+
+	__unsafe { p = m->private; }
+#else
 	struct proc_mounts *p = m->private;
 	struct mount *mnt;
+#endif
 
 	down_read(&namespace_sem);
 
 	mnt = mnt_find_id_at(p->ns, *pos);
 	if (mnt)
 		*pos = mnt->mnt_id_unique;
-	return mnt;
+	__unsafe { return __unsafe_forge_single(void *, mnt); }
 }
 
 static void *m_next(struct seq_file *m, void *v, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	struct mount *__single mnt;
+	struct rb_node *__safec_nullable node;
+
+	__unsafe { mnt = v; }
+	node = rb_next(&mnt->mnt_node);
+#else
 	struct mount *mnt = v;
 	struct rb_node *node = rb_next(&mnt->mnt_node);
+#endif
 
 	if (node) {
-		struct mount *next = node_to_mount(node);
+		struct mount *next = rb_entry(node, struct mount, mnt_node);
 		*pos = next->mnt_id_unique;
-		return next;
+		__unsafe { return __unsafe_forge_single(void *, next); }
 	}
 
 	/*
@@ -1636,7 +1806,11 @@ static void *m_next(struct seq_file *m, void *v, loff_t *pos)
 	 * iteration restarts, mnt_find_id_at() returns NULL.
 	 */
 	*pos = mnt->mnt_id_unique + 1;
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(void *, 0); }
+#else
 	return NULL;
+#endif
 }
 
 static void m_stop(struct seq_file *m, void *v)
@@ -1646,8 +1820,18 @@ static void m_stop(struct seq_file *m, void *v)
 
 static int m_show(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	struct proc_mounts *__single p;
+	struct mount *__single r;
+
+	__unsafe {
+		p = m->private;
+		r = v;
+	}
+#else
 	struct proc_mounts *p = m->private;
 	struct mount *r = v;
+#endif
 	return p->show(m, &r->mnt);
 }
 
@@ -1675,7 +1859,7 @@ int may_umount_tree(struct vfsmount *m)
 
 	/* write lock needed for mnt_get_count */
 	lock_mount_hash();
-	for (struct mount *p = mnt; p; p = next_mnt(p, mnt)) {
+	for (struct mount *__safec_nullable p = mnt; p; p = next_mnt(p, mnt)) {
 		if (mnt_get_count(p) > (p == mnt ? 2 : 1)) {
 			busy = true;
 			break;
@@ -1718,6 +1902,25 @@ EXPORT_SYMBOL(may_umount);
 #ifdef CONFIG_FSNOTIFY
 static void mnt_notify(struct mount *p)
 {
+#ifdef __SAFE_C__
+	struct mnt_namespace *__safec_nullable pns = p->prev_ns;
+	struct mnt_namespace *__safec_nullable mns = p->mnt_ns;
+
+	if (!pns && mns) {
+		fsnotify_mnt_attach(mns, &p->mnt);
+	} else if (pns && !mns) {
+		fsnotify_mnt_detach(pns, &p->mnt);
+	} else if (pns == mns) {
+		if (mns)
+			fsnotify_mnt_move(mns, &p->mnt);
+	} else {
+		if (pns)
+			fsnotify_mnt_detach(pns, &p->mnt);
+		if (mns)
+			fsnotify_mnt_attach(mns, &p->mnt);
+	}
+	p->prev_ns = mns;
+#else
 	if (!p->prev_ns && p->mnt_ns) {
 		fsnotify_mnt_attach(p->mnt_ns, &p->mnt);
 	} else if (p->prev_ns && !p->mnt_ns) {
@@ -1729,6 +1932,7 @@ static void mnt_notify(struct mount *p)
 		fsnotify_mnt_attach(p->mnt_ns, &p->mnt);
 	}
 	p->prev_ns = p->mnt_ns;
+#endif
 }
 
 static void notify_mnt_list(void)
@@ -1765,7 +1969,7 @@ static void namespace_unlock(void)
 	struct hlist_head head;
 	struct hlist_node *p;
 	struct mount *m;
-	struct mnt_namespace *ns = emptied_ns;
+	struct mnt_namespace *__safec_nullable ns = emptied_ns;
 	LIST_HEAD(list);
 
 	hlist_move_list(&unmounted, &head);
@@ -1837,13 +2041,13 @@ static void umount_tree(struct mount *mnt, enum umount_tree_flags how)
 		propagate_mount_unlock(mnt);
 
 	/* Gather the mounts to umount */
-	for (p = mnt; p; p = next_mnt(p, mnt)) {
+	for (struct mount *__safec_nullable m = mnt; m; m = next_mnt(m, mnt)) {
 		/* A mount is unmounted once. */
-		VFS_WARN_ON_ONCE(p->mnt.mnt_flags & MNT_UMOUNT);
-		p->mnt.mnt_flags |= MNT_UMOUNT;
-		if (mnt_ns_attached(p))
-			move_from_ns(p);
-		list_add_tail(&p->mnt_list, &tmp_list);
+		VFS_WARN_ON_ONCE(m->mnt.mnt_flags & MNT_UMOUNT);
+		m->mnt.mnt_flags |= MNT_UMOUNT;
+		if (mnt_ns_attached(m))
+			move_from_ns(m);
+		list_add_tail(&m->mnt_list, &tmp_list);
 	}
 
 	/* Hide the mounts from mnt_mounts */
@@ -1858,7 +2062,7 @@ static void umount_tree(struct mount *mnt, enum umount_tree_flags how)
 	bulk_make_private(&tmp_list);
 
 	while (!list_empty(&tmp_list)) {
-		struct mnt_namespace *ns;
+		struct mnt_namespace *__safec_nullable ns;
 		p = list_first_entry(&tmp_list, struct mount, mnt_list);
 		list_del_init(&p->mnt_expire);
 		list_del_init(&p->mnt_list);
@@ -1867,7 +2071,11 @@ static void umount_tree(struct mount *mnt, enum umount_tree_flags how)
 			ns->nr_mounts--;
 			__touch_mnt_namespace(ns);
 		}
+#ifdef __SAFE_C__
+		__unsafe { WRITE_ONCE(p->mnt_ns, 0); }
+#else
 		WRITE_ONCE(p->mnt_ns, NULL);
+#endif
 		if (how & UMOUNT_SYNC)
 			p->mnt.mnt_flags |= MNT_SYNC_UMOUNT;
 
@@ -1901,14 +2109,23 @@ static int do_umount_root(struct super_block *sb)
 
 	down_write(&sb->s_umount);
 	if (!sb_rdonly(sb)) {
+		struct dentry *__safec_nullable root = sb->s_root;
 		struct fs_context *fc;
 
-		fc = fs_context_for_reconfigure(sb->s_root, SB_RDONLY,
+		if (!root) {
+			up_write(&sb->s_umount);
+			return -EINVAL;
+		}
+		fc = fs_context_for_reconfigure(root, SB_RDONLY,
 						SB_RDONLY);
 		if (IS_ERR(fc)) {
 			ret = PTR_ERR(fc);
 		} else {
+#ifdef __SAFE_C__
+			__unsafe { ret = parse_monolithic_mount_data(fc, 0); }
+#else
 			ret = parse_monolithic_mount_data(fc, NULL);
+#endif
 			if (!ret)
 				ret = reconfigure_super(fc);
 			put_fs_context(fc);
@@ -2076,8 +2293,16 @@ static void warn_mandlock(void)
 
 static int can_umount(const struct path *path, int flags)
 {
-	struct mount *mnt = real_mount(path->mnt);
-	struct super_block *sb = path->dentry->d_sb;
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
+	struct mount *mnt;
+	struct super_block *sb;
+
+	if (!path_mnt || !path_dentry)
+		return -EINVAL;
+
+	mnt = real_mount(path_mnt);
+	sb = path_dentry->d_sb;
 
 	if (!may_mount())
 		return -EPERM;
@@ -2095,15 +2320,23 @@ static int can_umount(const struct path *path, int flags)
 // caller is responsible for flags being sane
 int path_umount(const struct path *path, int flags)
 {
-	struct mount *mnt = real_mount(path->mnt);
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
+	struct mount *mnt;
 	int ret;
+
+	if (!path_mnt) {
+		dput(path_dentry);
+		return -EINVAL;
+	}
+	mnt = real_mount(path_mnt);
 
 	ret = can_umount(path, flags);
 	if (!ret)
 		ret = do_umount(mnt, flags);
 
 	/* we mustn't call path_put() as that would clear mnt_expiry_mark */
-	dput(path->dentry);
+	dput(path_dentry);
 	mntput_no_expire(mnt);
 	return ret;
 }
@@ -2120,7 +2353,11 @@ static int ksys_umount(char __user *name, int flags)
 
 	if (!(flags & UMOUNT_NOFOLLOW))
 		lookup_flags |= LOOKUP_FOLLOW;
-	ret = user_path_at(AT_FDCWD, name, lookup_flags, &path);
+	__unsafe {
+		ret = user_path_at(AT_FDCWD,
+				   __unsafe_forge_null_terminated(const char __user *, name),
+				   lookup_flags, &path);
+	}
 	if (ret)
 		return ret;
 	return path_umount(&path, flags);
@@ -2145,13 +2382,13 @@ SYSCALL_DEFINE1(oldumount, char __user *, name)
 
 static bool is_mnt_ns_file(struct dentry *dentry)
 {
-	struct ns_common *ns;
+	struct ns_common *__single ns;
 
 	/* Is this a proxy for a mount namespace? */
 	if (dentry->d_op != &ns_dentry_operations)
 		return false;
 
-	ns = d_inode(dentry)->i_private;
+	__unsafe { ns = d_inode(dentry)->i_private; }
 
 	return ns->ops == &mntns_operations;
 }
@@ -2163,14 +2400,23 @@ struct ns_common *from_mnt_ns(struct mnt_namespace *mnt)
 
 struct mnt_namespace *get_sequential_mnt_ns(struct mnt_namespace *mntns, bool previous)
 {
-	struct ns_common *ns;
+	struct ns_common *__safec_nullable ns;
 
 	guard(rcu)();
 
 	for (;;) {
 		ns = ns_tree_adjoined_rcu(mntns, previous);
+#ifdef __SAFE_C__
+		if (!ns || IS_ERR(ns)) {
+			__unsafe {
+				return ns ? ERR_CAST(ns) :
+					__unsafe_forge_single(struct mnt_namespace *, ERR_PTR(-ENOENT));
+			}
+		}
+#else
 		if (IS_ERR(ns))
 			return ERR_CAST(ns);
+#endif
 
 		mntns = to_mnt_ns(ns);
 
@@ -2196,10 +2442,15 @@ struct mnt_namespace *get_sequential_mnt_ns(struct mnt_namespace *mntns, bool pr
 
 struct mnt_namespace *mnt_ns_from_dentry(struct dentry *dentry)
 {
-	if (!is_mnt_ns_file(dentry))
+	if (!is_mnt_ns_file(dentry)) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 
-	return to_mnt_ns(get_proc_ns(dentry->d_inode));
+	__unsafe { return to_mnt_ns(get_proc_ns(dentry->d_inode)); }
 }
 
 static bool mnt_ns_loop(struct dentry *dentry)
@@ -2218,6 +2469,17 @@ static bool mnt_ns_loop(struct dentry *dentry)
 struct mount *copy_tree(struct mount *src_root, struct dentry *dentry,
 					int flag)
 {
+#ifdef __SAFE_C__
+	struct mount *res, *src_parent, *src_root_child,
+		*__safec_nullable src_mnt, *dst_parent;
+	struct mount *__single dst_mnt;
+
+	if (!(flag & CL_COPY_UNBINDABLE) && IS_MNT_UNBINDABLE(src_root))
+		__unsafe { return ERR_PTR(-EINVAL); }
+
+	if (!(flag & CL_COPY_MNT_NS_FILE) && is_mnt_ns_file(dentry))
+		__unsafe { return ERR_PTR(-EINVAL); }
+#else
 	struct mount *res, *src_parent, *src_root_child, *src_mnt,
 		*dst_parent, *dst_mnt;
 
@@ -2226,6 +2488,7 @@ struct mount *copy_tree(struct mount *src_root, struct dentry *dentry,
 
 	if (!(flag & CL_COPY_MNT_NS_FILE) && is_mnt_ns_file(dentry))
 		return ERR_PTR(-EINVAL);
+#endif
 
 	res = dst_mnt = clone_mnt(src_root, dentry, flag);
 	if (IS_ERR(dst_mnt))
@@ -2238,12 +2501,12 @@ struct mount *copy_tree(struct mount *src_root, struct dentry *dentry,
 			continue;
 
 		for (src_mnt = src_root_child; src_mnt;
-		    src_mnt = next_mnt(src_mnt, src_root_child)) {
+		    src_mnt = src_mnt ? next_mnt(src_mnt, src_root_child) : NULL) {
 			if (!(flag & CL_COPY_UNBINDABLE) &&
 			    IS_MNT_UNBINDABLE(src_mnt)) {
 				if (src_mnt->mnt.mnt_flags & MNT_LOCKED) {
 					/* Both unbindable and locked. */
-					dst_mnt = ERR_PTR(-EPERM);
+					__unsafe { dst_mnt = ERR_PTR(-EPERM); }
 					goto out;
 				} else {
 					src_mnt = skip_mnt_tree(src_mnt);
@@ -2254,7 +2517,7 @@ struct mount *copy_tree(struct mount *src_root, struct dentry *dentry,
 			    is_mnt_ns_file(src_mnt->mnt.mnt_root)) {
 				if (src_mnt->mnt.mnt_flags & MNT_LOCKED) {
 					/* Both a mount namespace file and locked. */
-					dst_mnt = ERR_PTR(-EPERM);
+					__unsafe { dst_mnt = ERR_PTR(-EPERM); }
 					goto out;
 				}
 				src_mnt = skip_mnt_tree(src_mnt);
@@ -2295,6 +2558,91 @@ out:
 	return dst_mnt;
 }
 
+#ifdef __SAFE_C__
+static inline bool extend_array(struct path *__bidi_indexable *res,
+				struct path *__bidi_indexable __safec_nullable *to_free,
+				unsigned n, unsigned *count, unsigned new_count)
+{
+	struct path *__bidi_indexable __safec_nullable p;
+
+	if (likely(n < *count))
+		return true;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(struct path *,
+						  kmalloc_objs(struct path, new_count),
+						  new_count * sizeof(struct path));
+		if (p && *count)
+			memcpy(p, *res, *count * sizeof(struct path));
+	}
+	*count = new_count;
+	if (*to_free)
+		kfree(*to_free);
+	*to_free = p;
+	if (!p)
+		return false;
+	*res = p;
+	return true;
+}
+
+const struct path *collect_paths(const struct path *path,
+			      struct path *prealloc, unsigned count)
+{
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
+	struct mount *root;
+	struct mount *child;
+	struct path *__bidi_indexable res;
+	struct path *__bidi_indexable __safec_nullable to_free = NULL;
+	unsigned n = 0;
+
+	if (!path_mnt || !path_dentry)
+		__unsafe { return ERR_PTR(-EINVAL); }
+
+	root = real_mount(path_mnt);
+
+	__unsafe {
+		res = __unsafe_forge_bidi_indexable(struct path *, prealloc,
+						    count * sizeof(struct path));
+	}
+
+	guard(namespace_shared)();
+
+	if (!check_mnt(root))
+		__unsafe { return ERR_PTR(-EINVAL); }
+	if (!extend_array(&res, &to_free, 0, &count, 32))
+		__unsafe { return ERR_PTR(-ENOMEM); }
+	res[n++] = *path;
+	list_for_each_entry(child, &root->mnt_mounts, mnt_child) {
+		if (!is_subdir(child->mnt_mountpoint, path_dentry))
+			continue;
+		for (struct mount *__safec_nullable m = child; m; m = next_mnt(m, child)) {
+			if (!extend_array(&res, &to_free, n, &count, 2 * count))
+				__unsafe { return ERR_PTR(-ENOMEM); }
+			res[n].mnt = &m->mnt;
+			res[n].dentry = m->mnt.mnt_root;
+			n++;
+		}
+	}
+	if (!extend_array(&res, &to_free, n, &count, count + 1))
+		__unsafe { return ERR_PTR(-ENOMEM); }
+	memset(res + n, 0, (count - n) * sizeof(struct path));
+	for (struct path *__bidi_indexable p = res; p->mnt; p++)
+		path_get(p);
+	return res;
+}
+
+void drop_collected_paths(const struct path *paths, const struct path *prealloc)
+{
+	__unsafe {
+		const struct path *__unsafe_indexable p;
+
+		for (p = paths; p->mnt; p++)
+			path_put(__unsafe_forge_single(const struct path *, p));
+	}
+	if (paths != prealloc)
+		kfree(paths);
+}
+#else
 static inline bool extend_array(struct path **res, struct path **to_free,
 				unsigned n, unsigned *count, unsigned new_count)
 {
@@ -2314,10 +2662,17 @@ static inline bool extend_array(struct path **res, struct path **to_free,
 const struct path *collect_paths(const struct path *path,
 			      struct path *prealloc, unsigned count)
 {
-	struct mount *root = real_mount(path->mnt);
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
+	struct mount *root;
 	struct mount *child;
 	struct path *res = prealloc, *to_free = NULL;
 	unsigned n = 0;
+
+	if (!path_mnt || !path_dentry)
+		return ERR_PTR(-EINVAL);
+
+	root = real_mount(path_mnt);
 
 	guard(namespace_shared)();
 
@@ -2327,7 +2682,7 @@ const struct path *collect_paths(const struct path *path,
 		return ERR_PTR(-ENOMEM);
 	res[n++] = *path;
 	list_for_each_entry(child, &root->mnt_mounts, mnt_child) {
-		if (!is_subdir(child->mnt_mountpoint, path->dentry))
+		if (!is_subdir(child->mnt_mountpoint, path_dentry))
 			continue;
 		for (struct mount *m = child; m; m = next_mnt(m, child)) {
 			if (!extend_array(&res, &to_free, n, &count, 2 * count))
@@ -2352,6 +2707,7 @@ void drop_collected_paths(const struct path *paths, const struct path *prealloc)
 	if (paths != prealloc)
 		kfree(paths);
 }
+#endif
 
 static struct mnt_namespace *alloc_mnt_ns(struct user_namespace *, bool);
 
@@ -2425,7 +2781,7 @@ static bool __has_children(struct mount *mnt, struct dentry *dentry)
  */
 static bool check_for_nsfs_mounts(struct mount *subtree)
 {
-	for (struct mount *p = subtree; p; p = next_mnt(p, subtree))
+	for (struct mount *__safec_nullable p = subtree; p; p = next_mnt(p, subtree))
 		if (mnt_ns_loop(p->mnt.mnt_root))
 			return false;
 	return true;
@@ -2445,13 +2801,22 @@ static bool check_for_nsfs_mounts(struct mount *subtree)
  */
 struct vfsmount *clone_private_mount(const struct path *path)
 {
-	struct mount *old_mnt = real_mount(path->mnt);
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
+	struct mount *old_mnt;
 	struct mount *new_mnt;
+
+	if (!path_mnt || !path_dentry) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
+
+	old_mnt = real_mount(path_mnt);
 
 	guard(namespace_shared)();
 
-	if (IS_MNT_UNBINDABLE(old_mnt))
-		return ERR_PTR(-EINVAL);
+	if (IS_MNT_UNBINDABLE(old_mnt)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	/*
 	 * Make sure the source mount is acceptable.
@@ -2461,32 +2826,47 @@ struct vfsmount *clone_private_mount(const struct path *path)
 	 * loops get created.
 	 */
 	if (!check_mnt(old_mnt)) {
-		if (!anon_ns_root(old_mnt))
-			return ERR_PTR(-EINVAL);
+		if (!anon_ns_root(old_mnt)) {
+			__unsafe { return ERR_PTR(-EINVAL); }
+		}
 
-		if (!check_for_nsfs_mounts(old_mnt))
-			return ERR_PTR(-EINVAL);
+		if (!check_for_nsfs_mounts(old_mnt)) {
+			__unsafe { return ERR_PTR(-EINVAL); }
+		}
 	}
 
-	if (!ns_capable(old_mnt->mnt_ns->user_ns, CAP_SYS_ADMIN))
+#ifdef __SAFE_C__
+	{
+		struct mnt_namespace *__safec_nullable old_ns = old_mnt->mnt_ns;
+
+		if (!old_ns || !ns_capable(old_ns->user_ns, CAP_SYS_ADMIN)) {
+			__unsafe { return ERR_PTR(-EPERM); }
+		}
+	}
+#else
+	if (!ns_capable(old_mnt->mnt_ns->user_ns, CAP_SYS_ADMIN)) {
 		return ERR_PTR(-EPERM);
+	}
+#endif
 
-	if (has_locked_children(old_mnt, path->dentry))
-		return ERR_PTR(-EINVAL);
+	if (has_locked_children(old_mnt, path_dentry)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
-	new_mnt = clone_mnt(old_mnt, path->dentry, CL_PRIVATE);
-	if (IS_ERR(new_mnt))
-		return ERR_PTR(-EINVAL);
+	new_mnt = clone_mnt(old_mnt, path_dentry, CL_PRIVATE);
+	if (IS_ERR(new_mnt)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	/* Longterm mount to be removed by kern_unmount*() */
-	new_mnt->mnt_ns = MNT_NS_INTERNAL;
+	__unsafe { new_mnt->mnt_ns = MNT_NS_INTERNAL; }
 	return &new_mnt->mnt;
 }
 EXPORT_SYMBOL_GPL(clone_private_mount);
 
 static void lock_mnt_tree(struct mount *mnt)
 {
-	struct mount *p;
+	struct mount *__safec_nullable p;
 
 	for (p = mnt; p; p = next_mnt(p, mnt)) {
 		int flags = p->mnt.mnt_flags;
@@ -2511,11 +2891,11 @@ static void lock_mnt_tree(struct mount *mnt)
 	}
 }
 
-static void cleanup_group_ids(struct mount *mnt, struct mount *end)
+static void cleanup_group_ids(struct mount *mnt, struct mount *__safec_nullable end)
 {
-	struct mount *p;
+	struct mount *__safec_nullable p;
 
-	for (p = mnt; p != end; p = next_mnt(p, mnt)) {
+	for (p = mnt; p && p != end; p = next_mnt(p, mnt)) {
 		if (p->mnt_group_id && !IS_MNT_SHARED(p))
 			mnt_release_group_id(p);
 	}
@@ -2523,7 +2903,7 @@ static void cleanup_group_ids(struct mount *mnt, struct mount *end)
 
 static int invent_group_ids(struct mount *mnt, bool recurse)
 {
-	struct mount *p;
+	struct mount *__safec_nullable p;
 
 	for (p = mnt; p; p = recurse ? next_mnt(p, mnt) : NULL) {
 		if (!p->mnt_group_id) {
@@ -2542,7 +2922,7 @@ int count_mounts(struct mnt_namespace *ns, struct mount *mnt)
 {
 	unsigned int max = READ_ONCE(sysctl_mount_max);
 	unsigned int mounts = 0;
-	struct mount *p;
+	struct mount *__safec_nullable p;
 
 	if (ns->nr_mounts >= max)
 		return -ENOSPC;
@@ -2637,15 +3017,29 @@ static int attach_recursive_mnt(struct mount *source_mnt,
 	struct mount *dest_mnt = dest->parent;
 	struct mountpoint *dest_mp = dest->mp;
 	HLIST_HEAD(tree_list);
+#ifdef __SAFE_C__
+	struct mnt_namespace *__safec_nullable ns = dest_mnt->mnt_ns;
+	struct user_namespace *user_ns;
+#else
 	struct mnt_namespace *ns = dest_mnt->mnt_ns;
 	struct user_namespace *user_ns = ns->user_ns;
+#endif
 	struct pinned_mountpoint root = {};
 	struct mountpoint *shorter = NULL;
-	struct mount *child, *p;
+	struct mount *child;
+	struct mount *__safec_nullable p;
 	struct mount *top;
 	struct hlist_node *n;
 	int err = 0;
 	bool moving = mnt_has_parent(source_mnt);
+
+#ifdef __SAFE_C__
+	if (!ns) {
+		WARN_ON_ONCE(1);
+		return -EINVAL;
+	}
+	user_ns = ns->user_ns;
+#endif
 
 	/*
 	 * A caller in an unprivileged mount namespaces may trigger an
@@ -2667,11 +3061,15 @@ static int attach_recursive_mnt(struct mount *source_mnt,
 	 * Preallocate a mountpoint in case the new mounts need to be
 	 * mounted beneath mounts on the same mountpoint.
 	 */
-	for (top = source_mnt; ; top = top->overmount) {
+	for (top = source_mnt; ; ) {
+		struct mount *__safec_nullable over;
+
 		if (!shorter && is_mnt_ns_file(top->mnt.mnt_root))
 			shorter = top->mnt_mp;
-		if (likely(!top->overmount))
+		over = top->overmount;
+		if (likely(!over))
 			break;
+		top = over;
 	}
 	err = get_mountpoint(top->mnt.mnt_root, &root);
 	if (err)
@@ -2706,12 +3104,23 @@ static int attach_recursive_mnt(struct mount *source_mnt,
 		 * automatically */
 		list_del_init(&source_mnt->mnt_expire);
 	} else {
+#ifdef __SAFE_C__
+		struct mnt_namespace *__safec_nullable src_ns = source_mnt->mnt_ns;
+
+		if (src_ns) {
+			/* move from anon - the caller will destroy */
+			emptied_ns = src_ns;
+			for (p = source_mnt; p; p = next_mnt(p, source_mnt))
+				move_from_ns(p);
+		}
+#else
 		if (source_mnt->mnt_ns) {
 			/* move from anon - the caller will destroy */
 			emptied_ns = source_mnt->mnt_ns;
 			for (p = source_mnt; p; p = next_mnt(p, source_mnt))
 				move_from_ns(p);
 		}
+#endif
 	}
 
 	mnt_set_mountpoint(dest_mnt, dest_mp, source_mnt);
@@ -2728,8 +3137,17 @@ static int attach_recursive_mnt(struct mount *source_mnt,
 		struct mount *q;
 		hlist_del_init(&child->mnt_hash);
 		/* Notice when we are propagating across user namespaces */
+#ifdef __SAFE_C__
+		{
+			struct mnt_namespace *__safec_nullable pns = child->mnt_parent->mnt_ns;
+
+			if (pns && pns->user_ns != user_ns)
+				lock_mnt_tree(child);
+		}
+#else
 		if (child->mnt_parent->mnt_ns->user_ns != user_ns)
 			lock_mnt_tree(child);
+#endif
 		q = __lookup_mnt(&child->mnt_parent->mnt,
 				 child->mnt_mountpoint);
 		commit_tree(child);
@@ -2764,8 +3182,17 @@ static int attach_recursive_mnt(struct mount *source_mnt,
 
  out_cleanup_ids:
 	while (!hlist_empty(&tree_list)) {
+#ifdef __SAFE_C__
+		struct mnt_namespace *__safec_nullable pns;
+#endif
 		child = hlist_entry(tree_list.first, struct mount, mnt_hash);
+#ifdef __SAFE_C__
+		pns = child->mnt_parent->mnt_ns;
+		if (pns)
+			pns->pending_mounts = 0;
+#else
 		child->mnt_parent->mnt_ns->pending_mounts = 0;
+#endif
 		umount_tree(child, UMOUNT_SYNC);
 	}
 	unlock_mount_hash();
@@ -2780,25 +3207,26 @@ static int attach_recursive_mnt(struct mount *source_mnt,
 	return err;
 }
 
-static inline struct mount *where_to_mount(const struct path *path,
+static inline struct mount *where_to_mount(struct vfsmount *mnt,
+					   struct dentry *path_dentry,
 					   struct dentry **dentry,
 					   bool beneath)
 {
 	struct mount *m;
 
 	if (unlikely(beneath)) {
-		m = topmost_overmount(real_mount(path->mnt));
+		m = topmost_overmount(real_mount(mnt));
 		*dentry = m->mnt_mountpoint;
 		return m->mnt_parent;
 	}
-	m = __lookup_mnt(path->mnt, path->dentry);
+	m = __lookup_mnt(mnt, path_dentry);
 	if (unlikely(m)) {
 		m = topmost_overmount(m);
 		*dentry = m->mnt.mnt_root;
 		return m;
 	}
-	*dentry = path->dentry;
-	return real_mount(path->mnt);
+	*dentry = path_dentry;
+	return real_mount(mnt);
 }
 
 /**
@@ -2836,50 +3264,58 @@ static void do_lock_mount(const struct path *path,
 			  struct pinned_mountpoint *res,
 			  bool beneath)
 {
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
 	int err;
 
-	if (unlikely(beneath) && !path_mounted(path)) {
-		res->parent = ERR_PTR(-EINVAL);
+	if (!path_mnt || !path_dentry ||
+	    (unlikely(beneath) && !path_mounted(path))) {
+		__unsafe { res->parent = ERR_PTR(-EINVAL); }
 		return;
 	}
 
 	do {
+#ifdef __SAFE_C__
+		struct dentry *__single dentry;
+		struct dentry *__single d;
+#else
 		struct dentry *dentry, *d;
+#endif
 		struct mount *m, *n;
 
 		scoped_guard(mount_locked_reader) {
-			m = where_to_mount(path, &dentry, beneath);
+			m = where_to_mount(path_mnt, path_dentry, &dentry, beneath);
 			/* sticky, so it takes no locks to refuse it */
 			if (unlikely(cant_mount(dentry))) {
-				res->parent = ERR_PTR(-ENOENT);
+				__unsafe { res->parent = ERR_PTR(-ENOENT); }
 				return;
 			}
-			if (&m->mnt != path->mnt) {
+			if (&m->mnt != path_mnt) {
 				mntget(&m->mnt);
 				dget(dentry);
 			}
 		}
 
-		inode_lock(dentry->d_inode);
+		inode_lock(d_inode(dentry));
 		namespace_lock();
 
 		// check if the chain of mounts (if any) has changed.
 		scoped_guard(mount_locked_reader)
-			n = where_to_mount(path, &d, beneath);
+			n = where_to_mount(path_mnt, path_dentry, &d, beneath);
 
 		if (unlikely(n != m || dentry != d))
 			err = -EAGAIN;		// something moved, retry
-		else if (unlikely(cant_mount(dentry) || !is_mounted(path->mnt)))
+		else if (unlikely(cant_mount(dentry) || !is_mounted(path_mnt)))
 			err = -ENOENT;		// not to be mounted on
-		else if (beneath && &m->mnt == path->mnt && !m->overmount)
+		else if (beneath && &m->mnt == path_mnt && !m->overmount)
 			err = -EINVAL;
 		else
 			err = get_mountpoint(dentry, res);
 
 		if (unlikely(err)) {
-			res->parent = ERR_PTR(err);
+			__unsafe { res->parent = ERR_PTR(err); }
 			namespace_unlock();
-			inode_unlock(dentry->d_inode);
+			inode_unlock(d_inode(dentry));
 		} else {
 			res->parent = m;
 		}
@@ -2891,7 +3327,7 @@ static void do_lock_mount(const struct path *path,
 		 * is mounted and thus all mounts reachable from it are pinned
 		 * and stable, along with their mountpoints and roots.
 		 */
-		if (&m->mnt != path->mnt) {
+		if (&m->mnt != path_mnt) {
 			dput(dentry);
 			mntput(&m->mnt);
 		}
@@ -2900,7 +3336,7 @@ static void do_lock_mount(const struct path *path,
 
 static void __unlock_mount(struct pinned_mountpoint *m)
 {
-	inode_unlock(m->mp->m_dentry->d_inode);
+	inode_unlock(d_inode(m->mp->m_dentry));
 	read_seqlock_excl(&mount_lock);
 	unpin_mountpoint(m);
 	read_sequnlock_excl(&mount_lock);
@@ -2942,11 +3378,19 @@ static int graft_tree(struct mount *mnt, const struct pinned_mountpoint *mp)
 
 static int may_change_propagation(const struct mount *m)
 {
+#ifdef __SAFE_C__
+	struct mnt_namespace *__safec_nullable ns = m->mnt_ns;
+
+	// it must be mounted in some namespace
+	if (!ns || IS_ERR(ns))         // is_mounted()
+		return -EINVAL;
+#else
         struct mnt_namespace *ns = m->mnt_ns;
 
 	 // it must be mounted in some namespace
 	 if (IS_ERR_OR_NULL(ns))         // is_mounted()
 		 return -EINVAL;
+#endif
 	 // and the caller must be admin in userns of that namespace
 	 if (!ns_capable(ns->user_ns, CAP_SYS_ADMIN))
 		 return -EPERM;
@@ -2975,14 +3419,17 @@ static int flags_to_propagation_type(int ms_flags)
  */
 static int do_change_type(const struct path *path, int ms_flags)
 {
-	struct mount *m;
-	struct mount *mnt = real_mount(path->mnt);
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct mount *__safec_nullable m;
+	struct mount *mnt;
 	int recurse = ms_flags & MS_REC;
 	int type;
 	int err;
 
-	if (!path_mounted(path))
+	if (!path_mnt || !path_mounted(path))
 		return -EINVAL;
+
+	mnt = real_mount(path_mnt);
 
 	type = flags_to_propagation_type(ms_flags);
 	if (!type)
@@ -3054,20 +3501,26 @@ static int do_change_type(const struct path *path, int ms_flags)
  */
 static inline bool may_copy_tree(const struct path *path)
 {
-	struct mount *mnt = real_mount(path->mnt);
-	const struct dentry_operations *d_op;
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
+	struct mount *mnt;
+	const struct dentry_operations *__safec_nullable d_op;
 
+	if (!path_mnt || !path_dentry)
+		return false;
+
+	mnt = real_mount(path_mnt);
 	if (check_mnt(mnt))
 		return true;
 
-	d_op = path->dentry->d_op;
+	d_op = path_dentry->d_op;
 	if (d_op == &ns_dentry_operations)
 		return true;
 
 	if (d_op == &pidfs_dentry_operations)
 		return true;
 
-	if (!is_mounted(path->mnt))
+	if (!is_mounted(path_mnt))
 		return false;
 
 	return check_anonymous_mnt(mnt);
@@ -3076,28 +3529,41 @@ static inline bool may_copy_tree(const struct path *path)
 static struct mount *__do_loopback(const struct path *old_path,
 				   bool recurse, unsigned int copy_flags)
 {
-	struct mount *old = real_mount(old_path->mnt);
+	struct vfsmount *__safec_nullable old_mnt = old_path->mnt;
+	struct dentry *__safec_nullable old_dentry = old_path->dentry;
+	struct mount *old;
 
-	if (IS_MNT_UNBINDABLE(old))
-		return ERR_PTR(-EINVAL);
+	if (!old_mnt || !old_dentry) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
-	if (!may_copy_tree(old_path))
-		return ERR_PTR(-EINVAL);
+	old = real_mount(old_mnt);
+
+	if (IS_MNT_UNBINDABLE(old)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
+
+	if (!may_copy_tree(old_path)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	/* a pseudo dentry is freed without an RCU delay, no walk may find it */
-	if (old_path->dentry->d_flags & DCACHE_NORCU)
-		return ERR_PTR(-EINVAL);
+	if (old_dentry->d_flags & DCACHE_NORCU) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
-	if (recurse && !old->mnt_ns)
-		return ERR_PTR(-EINVAL);
+	if (recurse && !old->mnt_ns) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
-	if (!recurse && has_locked_children(old, old_path->dentry))
-		return ERR_PTR(-EINVAL);
+	if (!recurse && has_locked_children(old, old_dentry)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	if (recurse)
-		return copy_tree(old, old_path->dentry, copy_flags);
+		return copy_tree(old, old_dentry, copy_flags);
 
-	return clone_mnt(old, old_path->dentry, copy_flags);
+	return clone_mnt(old, old_dentry, copy_flags);
 }
 
 /*
@@ -3107,6 +3573,7 @@ static int do_loopback(const struct path *path, const char *old_name,
 		       int recurse)
 {
 	struct path old_path __free(path_put) = {};
+	struct dentry *__safec_nullable old_dentry;
 	struct mount *mnt = NULL;
 	int err;
 
@@ -3116,7 +3583,8 @@ static int do_loopback(const struct path *path, const char *old_name,
 	if (err)
 		return err;
 
-	if (mnt_ns_loop(old_path.dentry))
+	old_dentry = old_path.dentry;
+	if (!old_dentry || mnt_ns_loop(old_dentry))
 		return -EINVAL;
 
 	LOCK_MOUNT(mp, path);
@@ -3145,9 +3613,21 @@ static int do_loopback(const struct path *path, const char *old_name,
 
 static struct mnt_namespace *get_detached_copy(const struct path *path, unsigned int flags)
 {
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
+#ifdef __SAFE_C__
+	struct mnt_namespace *ns, *mnt_ns = current->nsproxy->mnt_ns;
+	struct mnt_namespace *__safec_nullable src_mnt_ns;
+#else
 	struct mnt_namespace *ns, *mnt_ns = current->nsproxy->mnt_ns, *src_mnt_ns;
+#endif
 	struct user_namespace *user_ns = mnt_ns->user_ns;
-	struct mount *mnt, *p;
+	struct mount *mnt;
+	struct mount *__safec_nullable p;
+
+	if (!path_mnt || !path_dentry) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	ns = alloc_mnt_ns(user_ns, true);
 	if (IS_ERR(ns))
@@ -3160,19 +3640,28 @@ static struct mnt_namespace *get_detached_copy(const struct path *path, unsigned
 	 * This needs to hold namespace_sem to ensure that the mount
 	 * doesn't get attached.
 	 */
-	if (is_mounted(path->mnt)) {
-		src_mnt_ns = real_mount(path->mnt)->mnt_ns;
+	if (is_mounted(path_mnt)) {
+		src_mnt_ns = real_mount(path_mnt)->mnt_ns;
+#ifdef __SAFE_C__
+		if (src_mnt_ns && !IS_ERR(src_mnt_ns)) {
+			if (is_anon_ns(src_mnt_ns))
+				ns->seq_origin = src_mnt_ns->seq_origin;
+			else
+				ns->seq_origin = src_mnt_ns->ns.ns_id;
+		}
+#else
 		if (is_anon_ns(src_mnt_ns))
 			ns->seq_origin = src_mnt_ns->seq_origin;
 		else
 			ns->seq_origin = src_mnt_ns->ns.ns_id;
+#endif
 	}
 
 	mnt = __do_loopback(path, (flags & AT_RECURSIVE),
 			    (flags & OPEN_TREE_DROP_MNTNS_MOUNTS) ? 0 : CL_COPY_MNT_NS_FILE);
 	if (IS_ERR(mnt)) {
 		emptied_ns = ns;
-		return ERR_CAST(mnt);
+		__unsafe { return ERR_CAST(mnt); }
 	}
 
 	for (p = mnt; p; p = next_mnt(p, mnt)) {
@@ -3188,8 +3677,9 @@ static struct file *open_detached_copy(struct path *path, unsigned int flags)
 	struct mnt_namespace *ns = get_detached_copy(path, flags);
 	struct file *file;
 
-	if (IS_ERR(ns))
-		return ERR_CAST(ns);
+	if (IS_ERR(ns)) {
+		__unsafe { return ERR_CAST(ns); }
+	}
 
 	mntput(path->mnt);
 	path->mnt = mntget(&ns->root->mnt);
@@ -3209,18 +3699,25 @@ enum mount_copy_flags_t {
 static struct mnt_namespace *create_new_namespace(struct path *path,
 						  enum mount_copy_flags_t flags)
 {
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
 	struct mnt_namespace *ns = current->nsproxy->mnt_ns;
 	struct user_namespace *user_ns = current_user_ns();
-	struct mnt_namespace *new_ns;
+	struct mnt_namespace *__single new_ns;
 	struct mount *new_ns_root, *old_ns_root;
 	struct path to_path;
-	struct mount *mnt;
+	struct mount *__single mnt;
 	unsigned int copy_flags = 0;
 	bool locked = false, recurse = flags & MOUNT_COPY_RECURSIVE;
 	bool foreign = user_ns != ns->user_ns;
 
-	if (unlikely(!d_can_lookup(path->dentry)))
-		return ERR_PTR(-ENOTDIR);
+	if (!path_mnt || !path_dentry) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
+
+	if (unlikely(!d_can_lookup(path_dentry))) {
+		__unsafe { return ERR_PTR(-ENOTDIR); }
+	}
 
 	/*
 	 * Without privileges over the mount namespace the copy is made from
@@ -3231,8 +3728,9 @@ static struct mnt_namespace *create_new_namespace(struct path *path,
 		copy_flags |= CL_SLAVE | CL_COPY_UNBINDABLE;
 
 	new_ns = alloc_mnt_ns(user_ns, false);
-	if (IS_ERR(new_ns))
-		return ERR_CAST(new_ns);
+	if (IS_ERR(new_ns)) {
+		__unsafe { return ERR_CAST(new_ns); }
+	}
 
 	old_ns_root = ns->root;
 	to_path.mnt = &old_ns_root->mnt;
@@ -3243,7 +3741,7 @@ static struct mnt_namespace *create_new_namespace(struct path *path,
 	LOCK_MOUNT_EXACT_COPY(mp, &to_path, copy_flags);
 	if (IS_ERR(mp.parent)) {
 		free_mnt_ns(new_ns);
-		return ERR_CAST(mp.parent);
+		__unsafe { return ERR_CAST(mp.parent); }
 	}
 	new_ns_root = mp.parent;
 
@@ -3252,11 +3750,15 @@ static struct mnt_namespace *create_new_namespace(struct path *path,
 	 * in the stack, lock the new mount tree as well so it can't be
 	 * exposed.
 	 */
-	mnt = old_ns_root;
-	while (mnt->overmount) {
-		mnt = mnt->overmount;
-		if (mnt->mnt.mnt_flags & MNT_LOCKED)
-			locked = true;
+	{
+		struct mount *__safec_nullable over;
+
+		mnt = old_ns_root;
+		while ((over = mnt->overmount)) {
+			mnt = over;
+			if (mnt->mnt.mnt_flags & MNT_LOCKED)
+				locked = true;
+		}
 	}
 
 	/*
@@ -3266,17 +3768,17 @@ static struct mnt_namespace *create_new_namespace(struct path *path,
 	 * over the mount namespace can't leave out any child though.
 	 */
 	if (flags & MOUNT_COPY_NEW)
-		mnt = clone_mnt(real_mount(path->mnt), path->dentry, copy_flags);
+		mnt = clone_mnt(real_mount(path_mnt), path_dentry, copy_flags);
 	else if (foreign && !recurse &&
-		 __has_children(real_mount(path->mnt), path->dentry))
-		mnt = ERR_PTR(-EINVAL);
-	else
+		 __has_children(real_mount(path_mnt), path_dentry)) {
+		__unsafe { mnt = ERR_PTR(-EINVAL); }
+	} else
 		mnt = __do_loopback(path, recurse, copy_flags);
 	scoped_guard(mount_writer) {
 		if (IS_ERR(mnt)) {
 			emptied_ns = new_ns;
 			umount_tree(new_ns_root, 0);
-			return ERR_CAST(mnt);
+			__unsafe { return ERR_CAST(mnt); }
 		}
 
 		if (locked)
@@ -3290,8 +3792,8 @@ static struct mnt_namespace *create_new_namespace(struct path *path,
 			lock_mnt_tree(new_ns_root);
 	}
 
-	for (mnt = new_ns_root; mnt; mnt = next_mnt(mnt, new_ns_root)) {
-		mnt_add_to_ns(new_ns, mnt);
+	for (struct mount *__safec_nullable m = new_ns_root; m; m = next_mnt(m, new_ns_root)) {
+		mnt_add_to_ns(new_ns, m);
 		new_ns->nr_mounts++;
 	}
 
@@ -3306,8 +3808,9 @@ static struct file *open_new_namespace(struct path *path,
 	struct mnt_namespace *new_ns;
 
 	new_ns = create_new_namespace(path, flags);
-	if (IS_ERR(new_ns))
-		return ERR_CAST(new_ns);
+	if (IS_ERR(new_ns)) {
+		__unsafe { return ERR_CAST(new_ns); }
+	}
 	return open_namespace_file(to_ns_common(new_ns));
 }
 
@@ -3322,8 +3825,9 @@ static struct file *vfs_open_tree(int dfd, const char __user *filename, unsigned
 	if (flags & ~(AT_EMPTY_PATH | AT_NO_AUTOMOUNT | AT_RECURSIVE |
 		      AT_SYMLINK_NOFOLLOW | OPEN_TREE_CLONE |
 		      OPEN_TREE_CLOEXEC | OPEN_TREE_NAMESPACE |
-		      OPEN_TREE_DROP_MNTNS_MOUNTS))
-		return ERR_PTR(-EINVAL);
+		      OPEN_TREE_DROP_MNTNS_MOUNTS)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	/*
 	 * Only meaningful when a tree is copied recursively: a non-recursive
@@ -3332,15 +3836,18 @@ static struct file *vfs_open_tree(int dfd, const char __user *filename, unsigned
 	 */
 	if ((flags & OPEN_TREE_DROP_MNTNS_MOUNTS) &&
 	    (!(flags & AT_RECURSIVE) ||
-	     !(flags & (OPEN_TREE_CLONE | OPEN_TREE_NAMESPACE))))
-		return ERR_PTR(-EINVAL);
+	     !(flags & (OPEN_TREE_CLONE | OPEN_TREE_NAMESPACE)))) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	if ((flags & (AT_RECURSIVE | OPEN_TREE_CLONE | OPEN_TREE_NAMESPACE)) ==
-	    AT_RECURSIVE)
-		return ERR_PTR(-EINVAL);
+	    AT_RECURSIVE) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
-	if (hweight32(flags & (OPEN_TREE_CLONE | OPEN_TREE_NAMESPACE)) > 1)
-		return ERR_PTR(-EINVAL);
+	if (hweight32(flags & (OPEN_TREE_CLONE | OPEN_TREE_NAMESPACE)) > 1) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	if (flags & AT_NO_AUTOMOUNT)
 		lookup_flags &= ~LOOKUP_AUTOMOUNT;
@@ -3353,16 +3860,19 @@ static struct file *vfs_open_tree(int dfd, const char __user *filename, unsigned
 	 * The new mount namespace will be owned by it.
 	 */
 	if ((flags & OPEN_TREE_NAMESPACE) &&
-	    !ns_capable(current_user_ns(), CAP_SYS_ADMIN))
-		return ERR_PTR(-EPERM);
+	    !ns_capable(current_user_ns(), CAP_SYS_ADMIN)) {
+		__unsafe { return ERR_PTR(-EPERM); }
+	}
 
-	if ((flags & OPEN_TREE_CLONE) && !may_mount())
-		return ERR_PTR(-EPERM);
+	if ((flags & OPEN_TREE_CLONE) && !may_mount()) {
+		__unsafe { return ERR_PTR(-EPERM); }
+	}
 
 	CLASS(filename_uflags, name)(filename, flags);
 	ret = filename_lookup(dfd, name, lookup_flags, &path, NULL);
-	if (unlikely(ret))
-		return ERR_PTR(ret);
+	if (unlikely(ret)) {
+		__unsafe { return ERR_PTR(ret); }
+	}
 
 	if (flags & OPEN_TREE_NAMESPACE)
 		return open_new_namespace(&path, (flags & AT_RECURSIVE) ? MOUNT_COPY_RECURSIVE : 0);
@@ -3440,6 +3950,25 @@ static void mnt_warn_timestamp_expiry(const struct path *mountpoint,
 	if (!__mnt_is_readonly(mnt) &&
 	   (!(sb->s_iflags & SB_I_TS_EXPIRY_WARNED)) &&
 	   (ktime_get_real_seconds() + TIME_UPTIME_SEC_MAX > sb->s_time_max)) {
+#ifdef __SAFE_C__
+		char *__single buf;
+		const char *__null_terminated mntpath = "(unknown)";
+		const char *__null_terminated action = "mounted";
+
+		buf = __getname();
+		if (buf) {
+			char *__single raw_path = d_path(mountpoint, buf, PATH_MAX);
+
+			if (!IS_ERR(raw_path))
+				__unsafe { mntpath = __unsafe_forge_null_terminated(const char *, raw_path); }
+		}
+		if (is_mounted(mnt))
+			action = "remounted";
+
+		pr_warn("%s filesystem being %s at %s supports timestamps until %ptTd (0x%llx)\n",
+			sb->s_type->name, action, mntpath, &sb->s_time_max,
+			(unsigned long long)sb->s_time_max);
+#else
 		char *buf, *mntpath;
 
 		buf = __getname();
@@ -3455,6 +3984,7 @@ static void mnt_warn_timestamp_expiry(const struct path *mountpoint,
 			is_mounted(mnt) ? "remounted" : "mounted",
 			mntpath, &sb->s_time_max,
 			(unsigned long long)sb->s_time_max);
+#endif
 
 		sb->s_iflags |= SB_I_TS_EXPIRY_WARNED;
 		__putname(buf);
@@ -3468,9 +3998,16 @@ static void mnt_warn_timestamp_expiry(const struct path *mountpoint,
  */
 static int do_reconfigure_mnt(const struct path *path, unsigned int mnt_flags)
 {
-	struct super_block *sb = path->mnt->mnt_sb;
-	struct mount *mnt = real_mount(path->mnt);
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct super_block *sb;
+	struct mount *mnt;
 	int ret;
+
+	if (!path_mnt)
+		return -EINVAL;
+
+	sb = path_mnt->mnt_sb;
+	mnt = real_mount(path_mnt);
 
 	if (!check_mnt(mnt))
 		return -EINVAL;
@@ -3504,12 +4041,20 @@ static int do_reconfigure_mnt(const struct path *path, unsigned int mnt_flags)
  * on it - tough luck.
  */
 static int do_remount(const struct path *path, int sb_flags,
-		      int mnt_flags, void *data)
+		      int mnt_flags, void *__safec_nullable data)
 {
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
 	int err;
-	struct super_block *sb = path->mnt->mnt_sb;
-	struct mount *mnt = real_mount(path->mnt);
+	struct super_block *sb;
+	struct mount *mnt;
 	struct fs_context *fc;
+
+	if (!path_mnt || !path_dentry)
+		return -EINVAL;
+
+	sb = path_mnt->mnt_sb;
+	mnt = real_mount(path_mnt);
 
 	if (!check_mnt(mnt))
 		return -EINVAL;
@@ -3520,7 +4065,7 @@ static int do_remount(const struct path *path, int sb_flags,
 	if (!can_change_locked_flags(mnt, mnt_flags))
 		return -EPERM;
 
-	fc = fs_context_for_reconfigure(path->dentry, sb_flags, MS_RMT_MASK);
+	fc = fs_context_for_reconfigure(path_dentry, sb_flags, MS_RMT_MASK);
 	if (IS_ERR(fc))
 		return PTR_ERR(fc);
 
@@ -3530,7 +4075,7 @@ static int do_remount(const struct path *path, int sb_flags,
 	 */
 	fc->oldapi = true;
 
-	err = parse_monolithic_mount_data(fc, data);
+	__unsafe { err = parse_monolithic_mount_data(fc, data); }
 	if (!err) {
 		down_write(&sb->s_umount);
 		err = -EPERM;
@@ -3553,7 +4098,7 @@ static int do_remount(const struct path *path, int sb_flags,
 
 static inline int tree_contains_unbindable(struct mount *mnt)
 {
-	struct mount *p;
+	struct mount *__safec_nullable p;
 	for (p = mnt; p; p = next_mnt(p, mnt)) {
 		if (IS_MNT_UNBINDABLE(p))
 			return 1;
@@ -3563,9 +4108,17 @@ static inline int tree_contains_unbindable(struct mount *mnt)
 
 static int do_set_group(const struct path *from_path, const struct path *to_path)
 {
-	struct mount *from = real_mount(from_path->mnt);
-	struct mount *to = real_mount(to_path->mnt);
+	struct vfsmount *__safec_nullable from_mnt = from_path->mnt;
+	struct vfsmount *__safec_nullable to_mnt = to_path->mnt;
+	struct mount *from;
+	struct mount *to;
 	int err;
+
+	if (!from_mnt || !to_mnt)
+		return -EINVAL;
+
+	from = real_mount(from_mnt);
+	to = real_mount(to_mnt);
 
 	guard(namespace_excl)();
 
@@ -3633,15 +4186,21 @@ static int do_set_group(const struct path *from_path, const struct path *to_path
  */
 static inline bool path_overmounted(const struct path *path)
 {
-	unsigned seq = read_seqbegin(&mount_lock);
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct dentry *__safec_nullable path_dentry = path->dentry;
+	unsigned seq;
 	bool no_child;
 
+	if (!path_mnt || !path_dentry)
+		return false;
+
+	seq = read_seqbegin(&mount_lock);
 	rcu_read_lock();
-	no_child = !__lookup_mnt(path->mnt, path->dentry);
+	no_child = !__lookup_mnt(path_mnt, path_dentry);
 	rcu_read_unlock();
 	if (need_seqretry(&mount_lock, seq)) {
 		read_seqlock_excl(&mount_lock);
-		no_child = !__lookup_mnt(path->mnt, path->dentry);
+		no_child = !__lookup_mnt(path_mnt, path_dentry);
 		read_sequnlock_excl(&mount_lock);
 	}
 	return unlikely(!no_child);
@@ -3778,14 +4337,23 @@ static int do_move_mount(const struct path *old_path,
 			 const struct path *new_path,
 			 enum mnt_tree_flags_t flags)
 {
-	struct mount *old = real_mount(old_path->mnt);
+	struct vfsmount *__safec_nullable old_mnt = old_path->mnt;
+	struct dentry *__safec_nullable old_dentry = old_path->dentry;
+	struct vfsmount *__safec_nullable new_mnt = new_path->mnt;
+	struct dentry *__safec_nullable new_dentry = new_path->dentry;
+	struct mount *old;
 	int err;
 	bool beneath = flags & MNT_TREE_BENEATH;
+
+	if (!old_mnt || !old_dentry || !new_mnt || !new_dentry)
+		return -EINVAL;
+
+	old = real_mount(old_mnt);
 
 	if (!path_mounted(old_path))
 		return -EINVAL;
 
-	if (d_is_dir(new_path->dentry) != d_is_dir(old_path->dentry))
+	if (d_is_dir(new_dentry) != d_is_dir(old_dentry))
 		return -EINVAL;
 
 	LOCK_MOUNT_MAYBE_BENEATH(mp, new_path, beneath);
@@ -3825,10 +4393,15 @@ static int do_move_mount(const struct path *old_path,
 	}
 
 	if (beneath) {
-		struct mount *over = real_mount(new_path->mnt);
+		struct mount *over = real_mount(new_mnt);
 
-		if (mp.parent != over->mnt_parent)
-			over = mp.parent->overmount;
+		if (mp.parent != over->mnt_parent) {
+			struct mount *__safec_nullable mounted = mp.parent->overmount;
+
+			if (!mounted)
+				return -EINVAL;
+			over = mounted;
+		}
 		err = can_move_mount_beneath(old, over, &mp);
 		if (err)
 			return err;
@@ -3906,6 +4479,7 @@ static bool mount_too_revealing(const struct super_block *sb, int *new_mnt_flags
 static int do_new_mount_fc(struct fs_context *fc, const struct path *mountpoint,
 			   unsigned int mnt_flags)
 {
+	struct dentry *__safec_nullable root;
 	struct super_block *sb;
 	struct vfsmount *mnt __free(mntput) = fc_mount(fc);
 	int error;
@@ -3913,7 +4487,10 @@ static int do_new_mount_fc(struct fs_context *fc, const struct path *mountpoint,
 	if (IS_ERR(mnt))
 		return PTR_ERR(mnt);
 
-	sb = fc->root->d_sb;
+	root = fc->root;
+	if (!root)
+		return -EINVAL;
+	sb = root->d_sb;
 	error = security_sb_kern_mount(sb);
 	if (unlikely(error))
 		return error;
@@ -3938,11 +4515,11 @@ static int do_new_mount_fc(struct fs_context *fc, const struct path *mountpoint,
  */
 static int do_new_mount(const struct path *path, const char *fstype,
 			int sb_flags, int mnt_flags,
-			const char *name, void *data)
+			const char *name, void *__safec_nullable data)
 {
 	struct file_system_type *type;
 	struct fs_context *fc;
-	const char *subtype = NULL;
+	const char *__null_terminated __safec_nullable subtype = NULL;
 	int err = 0;
 
 	if (!fstype)
@@ -3955,6 +4532,10 @@ static int do_new_mount(const struct path *path, const char *fstype,
 	if (type->fs_flags & FS_HAS_SUBTYPE) {
 		subtype = strchr(fstype, '.');
 		if (subtype) {
+			if (!*subtype) {
+				put_filesystem(type);
+				return -EINVAL;
+			}
 			subtype++;
 			if (!*subtype) {
 				put_filesystem(type);
@@ -3978,8 +4559,9 @@ static int do_new_mount(const struct path *path, const char *fstype,
 		err = vfs_parse_fs_string(fc, "subtype", subtype);
 	if (!err && name)
 		err = vfs_parse_fs_string(fc, "source", name);
-	if (!err)
-		err = parse_monolithic_mount_data(fc, data);
+	if (!err) {
+		__unsafe { err = parse_monolithic_mount_data(fc, data); }
+	}
 	if (!err && !mount_capable(fc))
 		err = -EPERM;
 	if (!err)
@@ -3993,13 +4575,19 @@ static void lock_mount_exact(const struct path *path,
 			     struct pinned_mountpoint *mp, bool copy_mount,
 			     unsigned int copy_flags)
 {
-	struct dentry *dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct dentry *__safec_nullable dentry = path->dentry;
 	int err;
+
+	if (!mnt || !dentry) {
+		__unsafe { mp->parent = ERR_PTR(-EINVAL); }
+		return;
+	}
 
 	/* Assert that inode_lock() locked the correct inode. */
 	VFS_WARN_ON_ONCE(copy_mount && !path_mounted(path));
 
-	inode_lock(dentry->d_inode);
+	inode_lock(d_inode(dentry));
 	namespace_lock();
 	if (unlikely(cant_mount(dentry)))
 		err = -ENOENT;
@@ -4009,15 +4597,15 @@ static void lock_mount_exact(const struct path *path,
 		err = get_mountpoint(dentry, mp);
 	if (unlikely(err)) {
 		namespace_unlock();
-		inode_unlock(dentry->d_inode);
-		mp->parent = ERR_PTR(err);
+		inode_unlock(d_inode(dentry));
+		__unsafe { mp->parent = ERR_PTR(err); }
 		return;
 	}
 
 	if (copy_mount)
-		mp->parent = clone_mnt(real_mount(path->mnt), dentry, copy_flags);
+		mp->parent = clone_mnt(real_mount(mnt), dentry, copy_flags);
 	else
-		mp->parent = real_mount(path->mnt);
+		mp->parent = real_mount(mnt);
 	if (unlikely(IS_ERR(mp->parent)))
 		__unlock_mount(mp);
 }
@@ -4025,6 +4613,7 @@ static void lock_mount_exact(const struct path *path,
 int finish_automount(struct vfsmount *__m, const struct path *path)
 {
 	struct vfsmount *m __free(mntput) = __m;
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
 	struct mount *mnt;
 	int err;
 
@@ -4032,6 +4621,8 @@ int finish_automount(struct vfsmount *__m, const struct path *path)
 		return 0;
 	if (IS_ERR(m))
 		return PTR_ERR(m);
+	if (!path_mnt)
+		return -EINVAL;
 
 	mnt = real_mount(m);
 
@@ -4044,10 +4635,15 @@ int finish_automount(struct vfsmount *__m, const struct path *path)
 	 * got", not "try to mount it on top".
 	 */
 	LOCK_MOUNT_EXACT(mp, path);
+#ifdef __SAFE_C__
+	if (IS_ERR(mp.parent) && PTR_ERR(mp.parent) == -EBUSY)
+		return 0;
+#else
 	if (mp.parent == ERR_PTR(-EBUSY))
 		return 0;
+#endif
 
-	err = do_add_mount(mnt, &mp, path->mnt->mnt_flags | MNT_SHRINKABLE);
+	err = do_add_mount(mnt, &mp, path_mnt->mnt_flags | MNT_SHRINKABLE);
 	if (likely(!err))
 		retain_and_null_ptr(m);
 	return err;
@@ -4204,10 +4800,13 @@ static void shrink_submounts(struct mount *mnt)
 	}
 }
 
-static void *copy_mount_options(const void __user * data)
+static void *__safec_nullable copy_mount_options(const void __user *__safec_nullable data)
 {
 	char *copy;
 	unsigned left, offset;
+#ifdef __SAFE_C__
+	const char __user *__bidi_indexable udata;
+#endif
 
 	if (!data)
 		return NULL;
@@ -4222,11 +4821,22 @@ static void *copy_mount_options(const void __user * data)
 	 * Not all architectures have an exact copy_from_user(). Resort to
 	 * byte at a time.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		udata = __unsafe_forge_bidi_indexable(const char __user *,
+						      data, PAGE_SIZE);
+	}
+#endif
 	offset = PAGE_SIZE - left;
 	while (left) {
 		char c;
+#ifdef __SAFE_C__
+		if (get_user(c, udata + offset))
+			break;
+#else
 		if (get_user(c, (const char __user *)data + offset))
 			break;
+#endif
 		copy[offset] = c;
 		left--;
 		offset++;
@@ -4240,9 +4850,18 @@ static void *copy_mount_options(const void __user * data)
 	return copy;
 }
 
-static char *copy_mount_string(const void __user *data)
+static char *__safec_nullable copy_mount_string(const void __user *__safec_nullable data)
 {
-	return data ? strndup_user(data, PATH_MAX) : NULL;
+	if (!data)
+		return NULL;
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(char *,
+			strndup_user((const char __user *)data, PATH_MAX));
+	}
+#else
+	return strndup_user(data, PATH_MAX);
+#endif
 }
 
 /*
@@ -4260,7 +4879,8 @@ static char *copy_mount_string(const void __user *data)
  * and must be discarded.
  */
 int path_mount(const char *dev_name, const struct path *path,
-		const char *type_page, unsigned long flags, void *data_page)
+		const char *type_page, unsigned long flags,
+		void *__safec_nullable data_page)
 {
 	unsigned int mnt_flags = 0, sb_flags;
 	int ret;
@@ -4270,13 +4890,25 @@ int path_mount(const char *dev_name, const struct path *path,
 		flags &= ~MS_MGC_MSK;
 
 	/* Basic sanity checks */
-	if (data_page)
+	if (data_page) {
+#ifdef __SAFE_C__
+		__unsafe {
+			char *__bidi_indexable p =
+				__unsafe_forge_bidi_indexable(char *, data_page, PAGE_SIZE);
+
+			p[PAGE_SIZE - 1] = 0;
+		}
+#else
 		((char *)data_page)[PAGE_SIZE - 1] = 0;
+#endif
+	}
 
 	if (flags & MS_NOUSER)
 		return -EINVAL;
 
-	ret = security_sb_mount(dev_name, path, type_page, flags, data_page);
+	__unsafe {
+		ret = security_sb_mount(dev_name, path, type_page, flags, data_page);
+	}
 	if (ret)
 		return ret;
 	if (!may_mount())
@@ -4310,8 +4942,12 @@ int path_mount(const char *dev_name, const struct path *path,
 	if ((flags & MS_REMOUNT) &&
 	    ((flags & (MS_NOATIME | MS_NODIRATIME | MS_RELATIME |
 		       MS_STRICTATIME)) == 0)) {
+		struct vfsmount *__safec_nullable mnt = path->mnt;
+
+		if (!mnt)
+			return -EINVAL;
 		mnt_flags &= ~MNT_ATIME_MASK;
-		mnt_flags |= path->mnt->mnt_flags & MNT_ATIME_MASK;
+		mnt_flags |= mnt->mnt_flags & MNT_ATIME_MASK;
 	}
 
 	sb_flags = flags & (SB_RDONLY |
@@ -4376,13 +5012,14 @@ static struct mnt_namespace *alloc_mnt_ns(struct user_namespace *user_ns, bool a
 	int ret;
 
 	ucounts = inc_mnt_namespaces(user_ns);
-	if (!ucounts)
-		return ERR_PTR(-ENOSPC);
+	if (!ucounts) {
+		__unsafe { return ERR_PTR(-ENOSPC); }
+	}
 
 	new_ns = kzalloc_obj(struct mnt_namespace, GFP_KERNEL_ACCOUNT);
 	if (!new_ns) {
 		dec_mnt_namespaces(ucounts);
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 
 	if (anon)
@@ -4392,7 +5029,7 @@ static struct mnt_namespace *alloc_mnt_ns(struct user_namespace *user_ns, bool a
 	if (ret) {
 		kfree(new_ns);
 		dec_mnt_namespaces(ucounts);
-		return ERR_PTR(ret);
+		__unsafe { return ERR_PTR(ret); }
 	}
 	new_ns->is_anon = anon;
 	refcount_set(&new_ns->passive, 1);
@@ -4407,10 +5044,10 @@ __latent_entropy
 struct mnt_namespace *copy_mnt_ns(u64 flags, struct mnt_namespace *ns,
 		struct user_namespace *user_ns, struct fs_struct *new_fs)
 {
-	struct mnt_namespace *new_ns;
+	struct mnt_namespace *__single new_ns;
 	struct path old_root __free(path_put) = {};
 	struct path old_pwd __free(path_put) = {};
-	struct mount *p, *q;
+	struct mount *__safec_nullable p, *__safec_nullable q;
 	struct mount *old;
 	struct mount *new;
 	int copy_flags;
@@ -4441,7 +5078,7 @@ struct mnt_namespace *copy_mnt_ns(u64 flags, struct mnt_namespace *ns,
 		new = copy_tree(old, old->mnt.mnt_root, copy_flags);
 	if (IS_ERR(new)) {
 		emptied_ns = new_ns;
-		return ERR_CAST(new);
+		__unsafe { return ERR_CAST(new); }
 	}
 	if (user_ns != ns->user_ns) {
 		guard(mount_writer)();
@@ -4475,7 +5112,7 @@ struct mnt_namespace *copy_mnt_ns(u64 flags, struct mnt_namespace *ns,
 		 */
 		p = old;
 		q = new;
-		while (p) {
+		while (p && q) {
 			mnt_add_to_ns(new_ns, q);
 			new_ns->nr_mounts++;
 			if (new_fs) {
@@ -4493,7 +5130,7 @@ struct mnt_namespace *copy_mnt_ns(u64 flags, struct mnt_namespace *ns,
 			if (!q)
 				break;
 			// an mntns binding we'd skipped?
-			while (p->mnt.mnt_root != q->mnt.mnt_root)
+			while (p && p->mnt.mnt_root != q->mnt.mnt_root)
 				p = next_mnt(skip_mnt_tree(p), old);
 		}
 	}
@@ -4506,13 +5143,15 @@ struct dentry *mount_subtree(struct vfsmount *m, const char *name)
 	struct mount *mnt = real_mount(m);
 	struct mnt_namespace *ns;
 	struct super_block *s;
+	struct vfsmount *__safec_nullable path_mnt;
+	struct dentry *__safec_nullable path_dentry;
 	struct path path;
 	int err;
 
 	ns = alloc_mnt_ns(&init_user_ns, true);
 	if (IS_ERR(ns)) {
 		mntput(m);
-		return ERR_CAST(ns);
+		__unsafe { return ERR_CAST(ns); }
 	}
 	ns->root = mnt;
 	ns->nr_mounts++;
@@ -4523,17 +5162,25 @@ struct dentry *mount_subtree(struct vfsmount *m, const char *name)
 
 	put_mnt_ns(ns);
 
-	if (err)
-		return ERR_PTR(err);
+	if (err) {
+		__unsafe { return ERR_PTR(err); }
+	}
+
+	path_mnt = path.mnt;
+	path_dentry = path.dentry;
+	if (!path_mnt || !path_dentry) {
+		path_put(&path);
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	/* trade a vfsmount reference for active sb one */
-	s = path.mnt->mnt_sb;
+	s = path_mnt->mnt_sb;
 	atomic_inc(&s->s_active);
-	mntput(path.mnt);
+	mntput(path_mnt);
 	/* lock the sucker */
 	down_write(&s->s_umount);
 	/* ... and return the root of (sub)tree on it */
-	return path.dentry;
+	return path_dentry;
 }
 EXPORT_SYMBOL(mount_subtree);
 
@@ -4541,9 +5188,9 @@ SYSCALL_DEFINE5(mount, char __user *, dev_name, char __user *, dir_name,
 		char __user *, type, unsigned long, flags, void __user *, data)
 {
 	int ret;
-	char *kernel_type;
-	char *kernel_dev;
-	void *options;
+	char *__safec_nullable kernel_type;
+	char *__safec_nullable kernel_dev;
+	void *__single __safec_nullable options;
 
 	kernel_type = copy_mount_string(type);
 	ret = PTR_ERR(kernel_type);
@@ -4560,6 +5207,22 @@ SYSCALL_DEFINE5(mount, char __user *, dev_name, char __user *, dir_name,
 	if (IS_ERR(options))
 		goto out_data;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		ret = do_mount(__unsafe_forge_null_terminated(const char *, kernel_dev),
+			       __unsafe_forge_null_terminated(const char __user *, dir_name),
+			       __unsafe_forge_null_terminated(const char *, kernel_type),
+			       flags, options);
+	}
+	if (options)
+		kfree(options);
+out_data:
+	if (kernel_dev)
+		kfree(kernel_dev);
+out_dev:
+	if (kernel_type)
+		kfree(kernel_type);
+#else
 	ret = do_mount(kernel_dev, dir_name, kernel_type, flags, options);
 
 	kfree(options);
@@ -4567,6 +5230,7 @@ out_data:
 	kfree(kernel_dev);
 out_dev:
 	kfree(kernel_type);
+#endif
 out_type:
 	return ret;
 }
@@ -4610,7 +5274,7 @@ SYSCALL_DEFINE3(fsmount, int, fs_fd, unsigned int, flags,
 {
 	struct path new_path __free(path_put) = {};
 	struct mnt_namespace *ns;
-	struct fs_context *fc;
+	struct fs_context *__single fc;
 	struct vfsmount *new_mnt;
 	struct mount *mnt;
 	unsigned int mnt_flags = 0;
@@ -4651,41 +5315,45 @@ SYSCALL_DEFINE3(fsmount, int, fs_fd, unsigned int, flags,
 	if (fd_file(f)->f_op != &fscontext_fops)
 		return -EINVAL;
 
-	fc = fd_file(f)->private_data;
+	__unsafe { fc = fd_file(f)->private_data; }
 
 	ACQUIRE(mutex_intr, uapi_mutex)(&fc->uapi_mutex);
 	ret = ACQUIRE_ERR(mutex_intr, &uapi_mutex);
 	if (ret)
 		return ret;
 
-	/* There must be a valid superblock or we can't mount it */
-	ret = -EINVAL;
-	if (!fc->root)
-		return ret;
+	{
+		struct dentry *__safec_nullable root = fc->root;
 
-	ret = -EPERM;
-	if (mount_too_revealing(fc->root->d_sb, &mnt_flags)) {
-		errorfcp(fc, "VFS", "Mount too revealing");
-		return ret;
+		/* There must be a valid superblock or we can't mount it */
+		ret = -EINVAL;
+		if (!root)
+			return ret;
+
+		ret = -EPERM;
+		if (mount_too_revealing(root->d_sb, &mnt_flags)) {
+			errorfcp(fc, "VFS", "Mount too revealing");
+			return ret;
+		}
+
+		ret = -EBUSY;
+		if (fc->phase != FS_CONTEXT_AWAITING_MOUNT)
+			return ret;
+
+		if (fc->sb_flags & SB_MANDLOCK)
+			warn_mandlock();
+
+		new_mnt = vfs_create_mount(fc);
+		if (IS_ERR(new_mnt))
+			return PTR_ERR(new_mnt);
+		if (new_mnt->mnt_sb->s_flags & SB_NOUSER) {
+			mntput(new_mnt);
+			return -EINVAL;
+		}
+		new_mnt->mnt_flags = mnt_flags;
+
+		new_path.dentry = dget(root);
 	}
-
-	ret = -EBUSY;
-	if (fc->phase != FS_CONTEXT_AWAITING_MOUNT)
-		return ret;
-
-	if (fc->sb_flags & SB_MANDLOCK)
-		warn_mandlock();
-
-	new_mnt = vfs_create_mount(fc);
-	if (IS_ERR(new_mnt))
-		return PTR_ERR(new_mnt);
-	if (new_mnt->mnt_sb->s_flags & SB_NOUSER) {
-		mntput(new_mnt);
-		return -EINVAL;
-	}
-	new_mnt->mnt_flags = mnt_flags;
-
-	new_path.dentry = dget(fc->root);
 	new_path.mnt = new_mnt;
 
 	/* We've done the mount bit - now move the file context into more or
@@ -4702,11 +5370,11 @@ SYSCALL_DEFINE3(fsmount, int, fs_fd, unsigned int, flags,
 	ns = alloc_mnt_ns(current->nsproxy->mnt_ns->user_ns, true);
 	if (IS_ERR(ns))
 		return PTR_ERR(ns);
-	mnt = real_mount(new_path.mnt);
+	mnt = real_mount(new_mnt);
 	ns->root = mnt;
 	ns->nr_mounts = 1;
 	mnt_add_to_ns(ns, mnt);
-	mntget(new_path.mnt);
+	mntget(new_mnt);
 
 	FD_PREPARE(fdf, (flags & FSMOUNT_CLOEXEC) ? O_CLOEXEC : 0,
 		   dentry_open(&new_path, O_PATH, fc->cred));
@@ -4827,23 +5495,35 @@ SYSCALL_DEFINE5(move_mount,
 bool is_path_reachable(struct mount *mnt, struct dentry *dentry,
 			 const struct path *root)
 {
+	struct dentry *__safec_nullable root_dentry = root->dentry;
+
+	if (!root_dentry)
+		return false;
 	while (&mnt->mnt != root->mnt && mnt_has_parent(mnt)) {
 		dentry = mnt->mnt_mountpoint;
 		mnt = mnt->mnt_parent;
 	}
-	return &mnt->mnt == root->mnt && is_subdir(dentry, root->dentry);
+	return &mnt->mnt == root->mnt && is_subdir(dentry, root_dentry);
 }
 
 bool path_is_under(const struct path *path1, const struct path *path2)
 {
+	struct vfsmount *__safec_nullable mnt = path1->mnt;
+	struct dentry *__safec_nullable dentry = path1->dentry;
+
+	if (!mnt || !dentry)
+		return false;
 	guard(mount_locked_reader)();
-	return is_path_reachable(real_mount(path1->mnt), path1->dentry, path2);
+	return is_path_reachable(real_mount(mnt), dentry, path2);
 }
 EXPORT_SYMBOL(path_is_under);
 
 int path_pivot_root(struct path *new, struct path *old)
 {
 	struct path root __free(path_put) = {};
+	struct vfsmount *__safec_nullable new_vfsmnt;
+	struct dentry *__safec_nullable new_dentry;
+	struct vfsmount *__safec_nullable root_vfsmnt;
 	struct mount *new_mnt, *root_mnt, *old_mnt, *root_parent, *ex_parent;
 	int error;
 
@@ -4861,8 +5541,14 @@ int path_pivot_root(struct path *new, struct path *old)
 	if (IS_ERR(old_mnt))
 		return PTR_ERR(old_mnt);
 
-	new_mnt = real_mount(new->mnt);
-	root_mnt = real_mount(root.mnt);
+	new_vfsmnt = new->mnt;
+	new_dentry = new->dentry;
+	root_vfsmnt = root.mnt;
+	if (!new_vfsmnt || !new_dentry || !root_vfsmnt)
+		return -EINVAL;
+
+	new_mnt = real_mount(new_vfsmnt);
+	root_mnt = real_mount(root_vfsmnt);
 	/* only a mounted mount has a parent that namespace_sem pins */
 	if (!check_mnt(root_mnt) || !check_mnt(new_mnt))
 		return -EINVAL;
@@ -4874,7 +5560,7 @@ int path_pivot_root(struct path *new, struct path *old)
 		return -EINVAL;
 	if (new_mnt->mnt.mnt_flags & MNT_LOCKED)
 		return -EINVAL;
-	if (d_unlinked(new->dentry))
+	if (d_unlinked(new_dentry))
 		return -ENOENT;
 	if (new_mnt == root_mnt || old_mnt == root_mnt)
 		return -EBUSY; /* loop, on the same file system  */
@@ -4890,7 +5576,7 @@ int path_pivot_root(struct path *new, struct path *old)
 	if (!is_path_reachable(old_mnt, old_mp.mp->m_dentry, new))
 		return -EINVAL;
 	/* make certain new is below the root */
-	if (!is_path_reachable(new_mnt, new->dentry, &root))
+	if (!is_path_reachable(new_mnt, new_dentry, &root))
 		return -EINVAL;
 	lock_mount_hash();
 	umount_mnt(new_mnt);
@@ -5005,8 +5691,17 @@ static int can_idmap_mount(const struct mount_kattr *kattr, struct mount *mnt)
 		return -EPERM;
 
 	/* Mount has already been visible in the filesystem hierarchy. */
+#ifdef __SAFE_C__
+	{
+		struct mnt_namespace *__safec_nullable ns = mnt->mnt_ns;
+
+		if (!ns || !is_anon_ns(ns))
+			return -EINVAL;
+	}
+#else
 	if (!is_anon_ns(mnt->mnt_ns))
 		return -EINVAL;
+#endif
 
 	return 0;
 }
@@ -5030,8 +5725,8 @@ static inline bool mnt_allow_writers(const struct mount_kattr *kattr,
 
 static int mount_setattr_prepare(struct mount_kattr *kattr, struct mount *mnt)
 {
-	struct mount *m;
-	int err;
+	struct mount *__safec_nullable m;
+	int err = 0;
 
 	for (m = mnt; m; m = next_mnt(m, mnt)) {
 		if (!can_change_locked_flags(m, recalc_flags(kattr, m))) {
@@ -5057,7 +5752,7 @@ static int mount_setattr_prepare(struct mount_kattr *kattr, struct mount *mnt)
 
 	if (err) {
 		/* undo all mnt_hold_writers() we'd done */
-		for (struct mount *p = mnt; p != m; p = next_mnt(p, mnt))
+		for (struct mount *__safec_nullable p = mnt; p && p != m; p = next_mnt(p, mnt))
 			mnt_unhold_writers(p);
 	}
 	return err;
@@ -5066,20 +5761,21 @@ static int mount_setattr_prepare(struct mount_kattr *kattr, struct mount *mnt)
 static void do_idmap_mount(const struct mount_kattr *kattr, struct mount *mnt)
 {
 	const struct mnt_idmap *old_idmap;
+	const struct mnt_idmap *__safec_nullable idmap = kattr->mnt_idmap;
 
-	if (!kattr->mnt_idmap)
+	if (!idmap)
 		return;
 
 	old_idmap = mnt_idmap(&mnt->mnt);
 
 	/* Pairs with smp_load_acquire() in mnt_idmap(). */
-	smp_store_release(&mnt->mnt.mnt_idmap, mnt_idmap_get(kattr->mnt_idmap));
+	smp_store_release(&mnt->mnt.mnt_idmap, mnt_idmap_get(idmap));
 	mnt_idmap_put(old_idmap);
 }
 
 static void mount_setattr_commit(struct mount_kattr *kattr, struct mount *mnt)
 {
-	struct mount *m;
+	struct mount *__safec_nullable m;
 
 	for (m = mnt; m; m = next_mnt(m, mnt)) {
 		unsigned int flags;
@@ -5101,19 +5797,25 @@ static void mount_setattr_commit(struct mount_kattr *kattr, struct mount *mnt)
 
 static int do_mount_setattr(const struct path *path, struct mount_kattr *kattr)
 {
-	struct mount *mnt = real_mount(path->mnt);
+	struct vfsmount *__safec_nullable path_mnt = path->mnt;
+	struct mount *mnt;
 	int err = 0;
 
-	if (!path_mounted(path))
+	if (!path_mnt || !path_mounted(path))
 		return -EINVAL;
+
+	mnt = real_mount(path_mnt);
 
 	if (kattr->mnt_userns) {
 		const struct mnt_idmap *mnt_idmap;
+		struct user_namespace *mnt_userns = kattr->mnt_userns;
 
-		mnt_idmap = alloc_mnt_idmap(kattr->mnt_userns);
-		if (IS_ERR(mnt_idmap))
-			return PTR_ERR(mnt_idmap);
-		kattr->mnt_idmap = mnt_idmap;
+		if (mnt_userns) {
+			mnt_idmap = alloc_mnt_idmap(mnt_userns);
+			if (IS_ERR(mnt_idmap))
+				return PTR_ERR(mnt_idmap);
+			kattr->mnt_idmap = mnt_idmap;
+		}
 	}
 
 	if (kattr->propagation) {
@@ -5201,7 +5903,7 @@ static int build_mount_idmapped(const struct mount_attr *attr, size_t usize,
 	if (!proc_ns_file(fd_file(f)))
 		return -EINVAL;
 
-	ns = get_proc_ns(file_inode(fd_file(f)));
+	__unsafe { ns = get_proc_ns(file_inode(fd_file(f))); }
 	if (ns->ns_type != CLONE_NEWUSER)
 		return -EINVAL;
 
@@ -5280,13 +5982,16 @@ static int build_mount_kattr(const struct mount_attr *attr, size_t usize,
 
 static void finish_mount_kattr(struct mount_kattr *kattr)
 {
-	if (kattr->mnt_userns) {
-		put_user_ns(kattr->mnt_userns);
+	struct user_namespace *__safec_nullable mnt_userns = kattr->mnt_userns;
+	const struct mnt_idmap *__safec_nullable mnt_idmap = kattr->mnt_idmap;
+
+	if (mnt_userns) {
+		put_user_ns(mnt_userns);
 		kattr->mnt_userns = NULL;
 	}
 
-	if (kattr->mnt_idmap)
-		mnt_idmap_put(kattr->mnt_idmap);
+	if (mnt_idmap)
+		mnt_idmap_put(mnt_idmap);
 }
 
 static int wants_mount_setattr(struct mount_attr __user *uattr, size_t usize,
@@ -5405,9 +6110,9 @@ int show_path(struct seq_file *m, struct dentry *root)
 	return 0;
 }
 
-static struct vfsmount *lookup_mnt_in_ns(u64 id, struct mnt_namespace *ns)
+static struct vfsmount *__safec_nullable lookup_mnt_in_ns(u64 id, struct mnt_namespace *ns)
 {
-	struct mount *mnt = mnt_find_id_at(ns, id);
+	struct mount *__safec_nullable mnt = mnt_find_id_at(ns, id);
 
 	if (!mnt || mnt->mnt_id_unique != id)
 		return NULL;
@@ -5526,10 +6231,22 @@ static void statmount_propagate_from(struct kstatmount *s)
 		s->sm.propagate_from = get_dominating_id(m, &current->fs->root);
 }
 
+#ifdef __SAFE_C__
+static inline char *__bidi_indexable seq_buf_indexable(struct seq_file *seq)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(char *, seq->buf, seq->size);
+	}
+}
+#endif
+
 static int statmount_mnt_root(struct kstatmount *s, struct seq_file *seq)
 {
 	int ret;
 	size_t start = seq->count;
+#ifdef __SAFE_C__
+	char *__bidi_indexable buf;
+#endif
 
 	ret = show_path(seq, s->mnt->mnt_root);
 	if (ret)
@@ -5542,9 +6259,16 @@ static int statmount_mnt_root(struct kstatmount *s, struct seq_file *seq)
          * Unescape the result. It would be better if supplied string was not
          * escaped in the first place, but that's a pretty invasive change.
          */
+#ifdef __SAFE_C__
+	buf = seq_buf_indexable(seq);
+	buf[seq->count] = '\0';
+	seq->count = start;
+	seq_commit(seq, string_unescape_inplace(buf + start, UNESCAPE_OCTAL));
+#else
 	seq->buf[seq->count] = '\0';
 	seq->count = start;
 	seq_commit(seq, string_unescape_inplace(seq->buf + start, UNESCAPE_OCTAL));
+#endif
 	return 0;
 }
 
@@ -5591,9 +6315,19 @@ static int statmount_sb_source(struct kstatmount *s, struct seq_file *seq)
 			return -EAGAIN;
 
 		/* Unescape the result */
+#ifdef __SAFE_C__
+		{
+			char *__bidi_indexable buf = seq_buf_indexable(seq);
+
+			buf[seq->count] = '\0';
+			seq->count = start;
+			seq_commit(seq, string_unescape_inplace(buf + start, UNESCAPE_OCTAL));
+		}
+#else
 		seq->buf[seq->count] = '\0';
 		seq->count = start;
 		seq_commit(seq, string_unescape_inplace(seq->buf + start, UNESCAPE_OCTAL));
+#endif
 	} else {
 		seq_puts(seq, r->mnt_devname);
 	}
@@ -5630,8 +6364,16 @@ static int statmount_mnt_opts(struct kstatmount *s, struct seq_file *seq)
 		return 0;
 
 	/* skip leading comma */
+#ifdef __SAFE_C__
+	{
+		char *__bidi_indexable buf = seq_buf_indexable(seq);
+
+		memmove(buf + start, buf + start + 1, seq->count - start - 1);
+	}
+#else
 	memmove(seq->buf + start, seq->buf + start + 1,
 		seq->count - start - 1);
+#endif
 	seq->count--;
 
 	return 0;
@@ -5639,14 +6381,25 @@ static int statmount_mnt_opts(struct kstatmount *s, struct seq_file *seq)
 
 static inline int statmount_opt_process(struct seq_file *seq, size_t start)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable buf, *__bidi_indexable buf_end;
+	char *__bidi_indexable opt_end, *__bidi_indexable src, *__bidi_indexable dst;
+#else
 	char *buf_end, *opt_end, *src, *dst;
+#endif
 	int count = 0;
 
 	if (unlikely(seq_has_overflowed(seq)))
 		return -EAGAIN;
 
+#ifdef __SAFE_C__
+	buf = seq_buf_indexable(seq);
+	buf_end = buf + seq->count;
+	dst = buf + start;
+#else
 	buf_end = seq->buf + seq->count;
 	dst = seq->buf + start;
+#endif
 	src = dst + 1;	/* skip initial comma */
 
 	if (src >= buf_end) {
@@ -5656,13 +6409,22 @@ static inline int statmount_opt_process(struct seq_file *seq, size_t start)
 
 	*buf_end = '\0';
 	for (; src < buf_end; src = opt_end + 1) {
+#ifdef __SAFE_C__
+		for (opt_end = src; opt_end < buf_end && *opt_end && *opt_end != ','; opt_end++)
+			;
+#else
 		opt_end = strchrnul(src, ',');
+#endif
 		*opt_end = '\0';
 		dst += string_unescape(src, dst, 0, UNESCAPE_OCTAL) + 1;
 		if (WARN_ON_ONCE(++count == INT_MAX))
 			return -EOVERFLOW;
 	}
+#ifdef __SAFE_C__
+	seq->count = dst - 1 - buf;
+#else
 	seq->count = dst - 1 - seq->buf;
+#endif
 	return count;
 }
 
@@ -5825,7 +6587,11 @@ static int statmount_string(struct kstatmount *s, u64 flag)
 	if (ret)
 		return ret;
 
+#ifdef __SAFE_C__
+	seq_buf_indexable(seq)[seq->count++] = '\0';
+#else
 	seq->buf[seq->count++] = '\0';
+#endif
 	sm->mask |= flag;
 	*offp = start;
 	return 0;
@@ -5835,7 +6601,18 @@ static int copy_statmount_to_user(struct kstatmount *s)
 {
 	struct statmount *sm = &s->sm;
 	struct seq_file *seq = &s->seq;
+#ifdef __SAFE_C__
+	char __user *__single str;
+
+	__unsafe {
+		char __user *__unsafe_indexable p =
+			(char __user *__unsafe_indexable)s->buf;
+
+		str = __unsafe_forge_single(char __user *, p + sizeof(*sm));
+	}
+#else
 	char __user *str = ((char __user *)s->buf) + sizeof(*sm);
+#endif
 	size_t copysize = min_t(size_t, s->bufsize, sizeof(*sm));
 
 	if (seq->count && copy_to_user(str, seq->buf, seq->count))
@@ -5849,9 +6626,9 @@ static int copy_statmount_to_user(struct kstatmount *s)
 	return 0;
 }
 
-static struct mount *listmnt_next(struct mount *curr, bool reverse)
+static struct mount *__safec_nullable listmnt_next(struct mount *curr, bool reverse)
 {
-	struct rb_node *node;
+	struct rb_node *__safec_nullable node;
 
 	if (reverse)
 		node = rb_prev(&curr->mnt_node);
@@ -5863,7 +6640,8 @@ static struct mount *listmnt_next(struct mount *curr, bool reverse)
 
 static int grab_requested_root(struct mnt_namespace *ns, struct path *root)
 {
-	struct mount *first, *child;
+	struct mount *first;
+	struct mount *__safec_nullable child;
 
 	rwsem_assert_held(&namespace_sem);
 
@@ -5890,7 +6668,7 @@ static int grab_requested_root(struct mnt_namespace *ns, struct path *root)
 		return -ENOENT;
 
 	root->mnt = mntget(&child->mnt);
-	root->dentry = dget(root->mnt->mnt_root);
+	root->dentry = dget(child->mnt.mnt_root);
 	return 0;
 }
 
@@ -5913,15 +6691,20 @@ static int grab_requested_root(struct mnt_namespace *ns, struct path *root)
 
 /* locks: namespace_shared */
 static int do_statmount(struct kstatmount *s, u64 mnt_id, u64 mnt_ns_id,
-                        struct file *mnt_file, struct mnt_namespace *ns)
+                        struct file *__safec_nullable mnt_file,
+                        struct mnt_namespace *__safec_nullable ns)
 {
 	int err;
 
 	if (mnt_file) {
+		struct vfsmount *__safec_nullable mnt = mnt_file->f_path.mnt;
+
 		WARN_ON_ONCE(ns != NULL);
 
-		s->mnt = mnt_file->f_path.mnt;
-		ns = real_mount(s->mnt)->mnt_ns;
+		if (!mnt)
+			return -EINVAL;
+		s->mnt = mnt;
+		ns = real_mount(mnt)->mnt_ns;
 		if (IS_ERR(ns))
 			return PTR_ERR(ns);
 		if (!ns)
@@ -5932,13 +6715,18 @@ static int do_statmount(struct kstatmount *s, u64 mnt_id, u64 mnt_ns_id,
 			 */
 			s->mask &= ~(STATMOUNT_MNT_POINT | STATMOUNT_MNT_NS_ID);
 	} else {
+		struct vfsmount *__safec_nullable mnt;
+
+		if (!ns)
+			return -EINVAL;
 		/* Has the namespace already been emptied? */
 		if (mnt_ns_id && mnt_ns_empty(ns))
 			return -ENOENT;
 
-		s->mnt = lookup_mnt_in_ns(mnt_id, ns);
-		if (!s->mnt)
+		mnt = lookup_mnt_in_ns(mnt_id, ns);
+		if (!mnt)
 			return -ENOENT;
+		s->mnt = mnt;
 	}
 
 	if (ns) {
@@ -6018,7 +6806,7 @@ static int do_statmount(struct kstatmount *s, u64 mnt_id, u64 mnt_ns_id,
 	if (!err && s->mask & STATMOUNT_MNT_GIDMAP)
 		err = statmount_string(s, STATMOUNT_MNT_GIDMAP);
 
-	if (!err && s->mask & STATMOUNT_MNT_NS_ID)
+	if (!err && (s->mask & STATMOUNT_MNT_NS_ID) && ns)
 		statmount_mnt_ns_id(s, ns);
 
 	if (!err && s->mask & STATMOUNT_SUPPORTED_MASK) {
@@ -6037,10 +6825,13 @@ static int do_statmount(struct kstatmount *s, u64 mnt_id, u64 mnt_ns_id,
 
 static inline bool retry_statmount(const long ret, size_t *seq_size)
 {
+	size_t new_size;
+
 	if (likely(ret != -EAGAIN))
 		return false;
-	if (unlikely(check_mul_overflow(*seq_size, 2, seq_size)))
+	if (unlikely(check_mul_overflow(*seq_size, 2, &new_size)))
 		return false;
+	*seq_size = new_size;
 	if (unlikely(*seq_size > MAX_RW_COUNT))
 		return false;
 	return true;
@@ -6122,22 +6913,27 @@ static struct mnt_namespace *grab_requested_mnt_ns(const struct mnt_id_req *kreq
 	struct mnt_namespace *mnt_ns;
 
 	if (kreq->mnt_ns_id) {
-		mnt_ns = lookup_mnt_ns(kreq->mnt_ns_id);
-		if (!mnt_ns)
-			return ERR_PTR(-ENOENT);
+		struct mnt_namespace *__safec_nullable found = lookup_mnt_ns(kreq->mnt_ns_id);
+		if (!found) {
+			__unsafe { return ERR_PTR(-ENOENT); }
+		}
+		mnt_ns = found;
 	} else if (kreq->mnt_ns_fd) {
 		struct ns_common *ns;
 
 		CLASS(fd, f)(kreq->mnt_ns_fd);
-		if (fd_empty(f))
-			return ERR_PTR(-EBADF);
+		if (fd_empty(f)) {
+			__unsafe { return ERR_PTR(-EBADF); }
+		}
 
-		if (!proc_ns_file(fd_file(f)))
-			return ERR_PTR(-EINVAL);
+		if (!proc_ns_file(fd_file(f))) {
+			__unsafe { return ERR_PTR(-EINVAL); }
+		}
 
-		ns = get_proc_ns(file_inode(fd_file(f)));
-		if (ns->ns_type != CLONE_NEWNS)
-			return ERR_PTR(-EINVAL);
+		__unsafe { ns = get_proc_ns(file_inode(fd_file(f))); }
+		if (ns->ns_type != CLONE_NEWNS) {
+			__unsafe { return ERR_PTR(-EINVAL); }
+		}
 
 		mnt_ns = to_mnt_ns(ns);
 		refcount_inc(&mnt_ns->passive);
@@ -6153,9 +6949,9 @@ SYSCALL_DEFINE4(statmount, const struct mnt_id_req __user *, req,
 		struct statmount __user *, buf, size_t, bufsize,
 		unsigned int, flags)
 {
-	struct mnt_namespace *ns __free(mnt_ns_release) = NULL;
-	struct kstatmount *ks __free(kfree) = NULL;
-	struct file *mnt_file __free(fput) = NULL;
+	struct mnt_namespace *__safec_nullable ns __free(mnt_ns_release) = NULL;
+	struct kstatmount *__safec_nullable ks __free(kfree) = NULL;
+	struct file *__safec_nullable mnt_file __free(fput) = NULL;
 	struct mnt_id_req kreq;
 	/* We currently support retrieval of 3 strings. */
 	size_t seq_size = 3 * PATH_MAX;
@@ -6178,7 +6974,7 @@ SYSCALL_DEFINE4(statmount, const struct mnt_id_req __user *, req,
 		if (IS_ERR(ns))
 			return PTR_ERR(ns);
 
-		if (kreq.mnt_ns_id && (ns != current->nsproxy->mnt_ns) &&
+		if (kreq.mnt_ns_id && ns && (ns != current->nsproxy->mnt_ns) &&
 		    !ns_capable_noaudit(ns->user_ns, CAP_SYS_ADMIN))
 			return -EPERM;
 	}
@@ -6207,25 +7003,43 @@ retry:
 struct klistmount {
 	u64 last_mnt_id;
 	u64 mnt_parent_id;
-	u64 *kmnt_ids;
+	u64 *__safec_nullable kmnt_ids;
 	u32 nr_mnt_ids;
-	struct mnt_namespace *ns;
+	struct mnt_namespace *__safec_nullable ns;
 	struct path root;
 };
 
 /* locks: namespace_shared */
 static ssize_t do_listmount(struct klistmount *kls, bool reverse)
 {
-	struct mnt_namespace *ns = kls->ns;
+	struct mnt_namespace *__safec_nullable kls_ns = kls->ns;
+	struct mnt_namespace *ns;
 	u64 mnt_parent_id = kls->mnt_parent_id;
 	u64 last_mnt_id = kls->last_mnt_id;
+#ifdef __SAFE_C__
+	u64 *__bidi_indexable mnt_ids;
+#else
 	u64 *mnt_ids = kls->kmnt_ids;
+#endif
 	size_t nr_mnt_ids = kls->nr_mnt_ids;
 	struct path orig;
-	struct mount *r, *first;
+	struct vfsmount *__safec_nullable orig_mnt;
+	struct dentry *__safec_nullable orig_dentry;
+	struct mount *__safec_nullable r, *__safec_nullable first;
 	ssize_t ret;
 
 	rwsem_assert_held(&namespace_sem);
+
+	if (!kls_ns)
+		return -ENOENT;
+	ns = kls_ns;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		mnt_ids = __unsafe_forge_bidi_indexable(u64 *, kls->kmnt_ids,
+							nr_mnt_ids * sizeof(*mnt_ids));
+	}
+#endif
 
 	ret = grab_requested_root(ns, &kls->root);
 	if (ret)
@@ -6234,21 +7048,27 @@ static ssize_t do_listmount(struct klistmount *kls, bool reverse)
 	if (mnt_parent_id == LSMT_ROOT) {
 		orig = kls->root;
 	} else {
-		orig.mnt = lookup_mnt_in_ns(mnt_parent_id, ns);
-		if (!orig.mnt)
+		struct vfsmount *__safec_nullable mnt = lookup_mnt_in_ns(mnt_parent_id, ns);
+		if (!mnt)
 			return -ENOENT;
-		orig.dentry = orig.mnt->mnt_root;
+		orig.mnt = mnt;
+		orig.dentry = mnt->mnt_root;
 	}
+
+	orig_mnt = orig.mnt;
+	orig_dentry = orig.dentry;
+	if (!orig_mnt || !orig_dentry)
+		return -ENOENT;
 
 	/*
 	 * Don't trigger audit denials. We just want to determine what
 	 * mounts to show users.
 	 */
-	if (!is_path_reachable(real_mount(orig.mnt), orig.dentry, &kls->root) &&
+	if (!is_path_reachable(real_mount(orig_mnt), orig_dentry, &kls->root) &&
 	    !ns_capable_noaudit(ns->user_ns, CAP_SYS_ADMIN))
 		return -EPERM;
 
-	ret = security_sb_statfs(orig.dentry);
+	ret = security_sb_statfs(orig_dentry);
 	if (ret)
 		return ret;
 
@@ -6282,7 +7102,8 @@ static ssize_t do_listmount(struct klistmount *kls, bool reverse)
 static void __free_klistmount_free(const struct klistmount *kls)
 {
 	path_put(&kls->root);
-	kvfree(kls->kmnt_ids);
+	if (kls->kmnt_ids)
+		kvfree(kls->kmnt_ids);
 	mnt_ns_release(kls->ns);
 }
 
@@ -6343,9 +7164,12 @@ SYSCALL_DEFINE4(listmount, const struct mnt_id_req __user *, req,
 	if (ret)
 		return ret;
 
-	if (kreq.mnt_ns_id && (kls.ns != current->nsproxy->mnt_ns) &&
-	    !ns_capable_noaudit(kls.ns->user_ns, CAP_SYS_ADMIN))
-		return -ENOENT;
+	if (kreq.mnt_ns_id && kls.ns && (kls.ns != current->nsproxy->mnt_ns)) {
+		struct mnt_namespace *ns = kls.ns;
+
+		if (ns && !ns_capable_noaudit(ns->user_ns, CAP_SYS_ADMIN))
+			return -ENOENT;
+	}
 
 	/*
 	 * We only need to guard against mount topology changes as
@@ -6356,7 +7180,8 @@ SYSCALL_DEFINE4(listmount, const struct mnt_id_req __user *, req,
 	if (ret <= 0)
 		return ret;
 
-	if (copy_to_user(mnt_ids, kls.kmnt_ids, ret * sizeof(*mnt_ids)))
+	if (!kls.kmnt_ids ||
+	    copy_to_user(mnt_ids, kls.kmnt_ids, ret * sizeof(*mnt_ids)))
 		return -EFAULT;
 
 	return ret;
@@ -6389,15 +7214,22 @@ static struct vfsmount *__init knullfs_file_mount(void)
 {
 	struct dentry *file;
 	struct mount *mnt;
+	struct vfsmount *__safec_nullable knull = knullfs;
 
-	file = nullfs_new_file(knullfs->mnt_sb);
-	if (IS_ERR(file))
-		return ERR_CAST(file);
-	mnt = clone_mnt(real_mount(knullfs), file, CL_PRIVATE);
+	if (!knull) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
+
+	file = nullfs_new_file(knull->mnt_sb);
+	if (IS_ERR(file)) {
+		__unsafe { return ERR_CAST(file); }
+	}
+	mnt = clone_mnt(real_mount(knull), file, CL_PRIVATE);
 	dput(file);
-	if (IS_ERR(mnt))
-		return ERR_CAST(mnt);
-	mnt->mnt_ns = MNT_NS_INTERNAL;
+	if (IS_ERR(mnt)) {
+		__unsafe { return ERR_CAST(mnt); }
+	}
+	__unsafe { mnt->mnt_ns = MNT_NS_INTERNAL; }
 	mnt->mnt.mnt_flags |= MNT_INTERNAL;
 	mnt->mnt.mnt_flags &= ~MNT_READONLY;
 	dont_mount(mnt->mnt.mnt_root);
@@ -6406,7 +7238,7 @@ static struct vfsmount *__init knullfs_file_mount(void)
 
 static void __init init_mount_tree(void)
 {
-	struct vfsmount *mnt, *nullfs_mnt;
+	struct vfsmount *mnt, *nullfs_mnt, *knull;
 	struct mount *mnt_root;
 	struct path root;
 
@@ -6424,11 +7256,16 @@ static void __init init_mount_tree(void)
 	 * A lookup at the cover an unmounted mount left behind finds (3)
 	 * or (4), see __lookup_mnt().
 	 */
-	nullfs_mnt = vfs_kern_mount(&nullfs_fs_type, 0, "nullfs", NULL);
+	__unsafe {
+		nullfs_mnt = vfs_kern_mount(&nullfs_fs_type, 0, "nullfs", NULL);
+	}
 	if (IS_ERR(nullfs_mnt))
 		panic("VFS: Failed to create nullfs");
 
-	mnt = vfs_kern_mount(&rootfs_fs_type, 0, "rootfs", initramfs_options);
+	__unsafe {
+		mnt = vfs_kern_mount(&rootfs_fs_type, 0, "rootfs",
+				     initramfs_options);
+	}
 	if (IS_ERR(mnt))
 		panic("Can't create rootfs");
 
@@ -6449,36 +7286,65 @@ static void __init init_mount_tree(void)
 	 * namespace in existence and the initial mount namespace is
 	 * completely empty until we add the mounts we just created.
 	 */
-	for (struct mount *p = mnt_root; p; p = next_mnt(p, mnt_root)) {
+	for (struct mount *__safec_nullable p = mnt_root; p; p = next_mnt(p, mnt_root)) {
 		mnt_add_to_ns(&init_mnt_ns, p);
 		init_mnt_ns.nr_mounts++;
 	}
 
-	knullfs = kern_mount(&nullfs_fs_type);
-	if (IS_ERR(knullfs))
+	knull = kern_mount(&nullfs_fs_type);
+	if (IS_ERR(knull))
 		panic("VFS: Failed to create private nullfs instance");
 	/* nothing is ever mounted on the root of a kernel thread */
-	dont_mount(knullfs->mnt_root);
+	dont_mount(knull->mnt_root);
 	/* and nothing is ever written through it */
-	knullfs->mnt_flags |= MNT_READONLY;
+	knull->mnt_flags |= MNT_READONLY;
+	knullfs = knull;
 	knullfs_file = knullfs_file_mount();
 	if (IS_ERR(knullfs_file))
 		panic("VFS: Failed to create the nullfs file stand-in");
-	root.mnt	= knullfs;
-	root.dentry	= knullfs->mnt_root;
+	root.mnt	= knull;
+	root.dentry	= knull->mnt_root;
 
 	init_task.nsproxy->mnt_ns = &init_mnt_ns;
 	get_mnt_ns(&init_mnt_ns);
 	set_fs_pwd(current->fs, &root);
 	set_fs_root(current->fs, &root);
 
+#ifdef __SAFE_C__
+	{
+		struct mnt_namespace *__single ns = &init_mnt_ns;
+
+		ns_tree_add(ns);
+	}
+#else
 	ns_tree_add(&init_mnt_ns);
+#endif
 }
 
 void __init mnt_init(void)
 {
 	int err;
 
+#ifdef __SAFE_C__
+	INIT_DELAYED_WORK(&delayed_mntput_work, delayed_mntput);
+	__unsafe {
+		mnt_cache = kmem_cache_create("mnt_cache", sizeof(struct mount),
+				0, SLAB_HWCACHE_ALIGN|SLAB_PANIC|SLAB_ACCOUNT, NULL);
+
+		mount_hashtable = __unsafe_forge_single(struct hlist_head *,
+			alloc_large_system_hash("Mount-cache",
+						sizeof(struct hlist_head),
+						mhash_entries, 19,
+						HASH_ZERO,
+						&m_hash_shift, &m_hash_mask, 0, 0));
+		mountpoint_hashtable = __unsafe_forge_single(struct hlist_head *,
+			alloc_large_system_hash("Mountpoint-cache",
+						sizeof(struct hlist_head),
+						mphash_entries, 19,
+						HASH_ZERO,
+						&mp_hash_shift, &mp_hash_mask, 0, 0));
+	}
+#else
 	mnt_cache = kmem_cache_create("mnt_cache", sizeof(struct mount),
 			0, SLAB_HWCACHE_ALIGN|SLAB_PANIC|SLAB_ACCOUNT, NULL);
 
@@ -6492,6 +7358,7 @@ void __init mnt_init(void)
 				mphash_entries, 19,
 				HASH_ZERO,
 				&mp_hash_shift, &mp_hash_mask, 0, 0);
+#endif
 
 	kernfs_init();
 
@@ -6499,7 +7366,7 @@ void __init mnt_init(void)
 	if (err)
 		printk(KERN_WARNING "%s: sysfs_init error: %d\n",
 			__func__, err);
-	fs_kobj = kobject_create_and_add("fs", NULL);
+	__unsafe { fs_kobj = kobject_create_and_add("fs", NULL); }
 	if (!fs_kobj)
 		printk(KERN_WARNING "%s: kobj create error\n", __func__);
 	shmem_init();
@@ -6521,13 +7388,15 @@ void put_mnt_ns(struct mnt_namespace *ns)
 struct vfsmount *kern_mount(struct file_system_type *type)
 {
 	struct vfsmount *mnt;
-	mnt = vfs_kern_mount(type, SB_KERNMOUNT, type->name, NULL);
+	__unsafe {
+		mnt = vfs_kern_mount(type, SB_KERNMOUNT, type->name, NULL);
+	}
 	if (!IS_ERR(mnt)) {
 		/*
 		 * it is a longterm mount, don't release mnt until
 		 * we unmount before file sys is unregistered
 		*/
-		real_mount(mnt)->mnt_ns = MNT_NS_INTERNAL;
+		__unsafe { real_mount(mnt)->mnt_ns = MNT_NS_INTERNAL; }
 	}
 	return mnt;
 }
@@ -6544,15 +7413,23 @@ void kern_unmount(struct vfsmount *mnt)
 }
 EXPORT_SYMBOL(kern_unmount);
 
+#ifdef __SAFE_C__
+void kern_unmount_array(struct vfsmount *_Unchecked *__counted_by_or_null(num) __safec_nullable mnt, unsigned int num)
+#else
 void kern_unmount_array(struct vfsmount *mnt[], unsigned int num)
+#endif
 {
 	unsigned int i;
 
-	for (i = 0; i < num; i++)
-		mnt_make_shortterm(mnt[i]);
+	if (mnt) {
+		for (i = 0; i < num; i++)
+			mnt_make_shortterm(mnt[i]);
+	}
 	synchronize_rcu_expedited();
-	for (i = 0; i < num; i++)
-		mntput(mnt[i]);
+	if (mnt) {
+		for (i = 0; i < num; i++)
+			mntput(mnt[i]);
+	}
 }
 EXPORT_SYMBOL(kern_unmount_array);
 
@@ -6627,7 +7504,7 @@ static bool mnt_already_visible(struct mnt_namespace *ns,
 		 * empty directories.
 		 */
 		list_for_each_entry(child, &mnt->mnt_mounts, mnt_child) {
-			struct inode *inode = child->mnt_mountpoint->d_inode;
+			struct inode *inode = d_inode(child->mnt_mountpoint);
 			/* Only worry about locked mounts */
 			if (!(child->mnt.mnt_flags & MNT_LOCKED))
 				continue;
@@ -6689,7 +7566,7 @@ bool mnt_may_suid(struct vfsmount *mnt)
 
 static struct ns_common *mntns_get(struct task_struct *task)
 {
-	struct ns_common *ns = NULL;
+	struct ns_common *__safec_nullable ns = NULL;
 	struct nsproxy *nsproxy;
 
 	task_lock(task);
@@ -6700,6 +7577,10 @@ static struct ns_common *mntns_get(struct task_struct *task)
 	}
 	task_unlock(task);
 
+#ifdef __SAFE_C__
+	if (!ns)
+		__unsafe { return 0; }
+#endif
 	return ns;
 }
 
@@ -6766,6 +7647,12 @@ const struct proc_ns_operations mntns_operations = {
 };
 
 #ifdef CONFIG_SYSCTL
+#ifdef __SAFE_C__
+static int ns_sysctl_one = 1;
+#define NS_SYSCTL_ONE	(&ns_sysctl_one)
+#else
+#define NS_SYSCTL_ONE	SYSCTL_ONE
+#endif
 static const struct ctl_table fs_namespace_sysctls[] = {
 	{
 		.procname	= "mount-max",
@@ -6773,7 +7660,7 @@ static const struct ctl_table fs_namespace_sysctls[] = {
 		.maxlen		= sizeof(unsigned int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax,
-		.extra1		= SYSCTL_ONE,
+		.extra1		= NS_SYSCTL_ONE,
 	},
 };
 

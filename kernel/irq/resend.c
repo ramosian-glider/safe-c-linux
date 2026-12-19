@@ -104,8 +104,10 @@ static int irq_sw_resend(struct irq_desc *desc)
 
 static int try_retrigger(struct irq_desc *desc)
 {
-	if (desc->irq_data.chip->irq_retrigger)
-		return desc->irq_data.chip->irq_retrigger(&desc->irq_data);
+	struct irq_chip *__safec_nullable chip = desc->irq_data.chip;
+
+	if (chip && chip->irq_retrigger)
+		return chip->irq_retrigger(&desc->irq_data);
 
 #ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
 	return irq_chip_retrigger_hierarchy(&desc->irq_data);

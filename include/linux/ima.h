@@ -74,9 +74,9 @@ int ima_validate_range(phys_addr_t phys, size_t size);
 #endif
 
 #ifdef CONFIG_IMA_SECURE_AND_OR_TRUSTED_BOOT
-extern const char * const *arch_get_ima_policy(void);
+extern const char * const *__safec_nullable arch_get_ima_policy(void);
 #else
-static inline const char * const *arch_get_ima_policy(void)
+static inline const char * const *__safec_nullable arch_get_ima_policy(void)
 {
 	return NULL;
 }

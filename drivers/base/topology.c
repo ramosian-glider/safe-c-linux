@@ -187,15 +187,19 @@ static const struct attribute_group topology_attr_group = {
 /* Add/Remove cpu_topology interface for CPU device */
 static int topology_add_dev(unsigned int cpu)
 {
-	struct device *dev = get_cpu_device(cpu);
+	struct device *__safec_nullable dev = get_cpu_device(cpu);
 
+	if (!dev)
+		return -ENODEV;
 	return sysfs_create_group(&dev->kobj, &topology_attr_group);
 }
 
 static int topology_remove_dev(unsigned int cpu)
 {
-	struct device *dev = get_cpu_device(cpu);
+	struct device *__safec_nullable dev = get_cpu_device(cpu);
 
+	if (!dev)
+		return 0;
 	sysfs_remove_group(&dev->kobj, &topology_attr_group);
 	return 0;
 }

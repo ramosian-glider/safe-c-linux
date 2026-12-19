@@ -47,7 +47,7 @@ struct ww_class {
 
 context_lock_struct(ww_mutex) {
 	struct WW_MUTEX_BASE base;
-	struct ww_acquire_ctx *ctx;
+	struct ww_acquire_ctx *__safec_nullable ctx;
 #ifdef DEBUG_WW_MUTEXES
 	struct ww_class *ww_class;
 #endif
@@ -249,7 +249,7 @@ static inline void ww_acquire_fini(struct ww_acquire_ctx *ctx)
  *
  * A mutex acquired with this function must be released with ww_mutex_unlock.
  */
-extern int /* __must_check */ ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
+extern int /* __must_check */ ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(0, lock) __must_hold(ctx);
 
 /**
@@ -283,7 +283,7 @@ extern int /* __must_check */ ww_mutex_lock(struct ww_mutex *lock, struct ww_acq
  * A mutex acquired with this function must be released with ww_mutex_unlock.
  */
 extern int __must_check ww_mutex_lock_interruptible(struct ww_mutex *lock,
-						    struct ww_acquire_ctx *ctx)
+						    struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(0, lock) __must_hold(ctx);
 
 /**
@@ -360,7 +360,7 @@ ww_mutex_lock_slow_interruptible(struct ww_mutex *lock,
 extern void ww_mutex_unlock(struct ww_mutex *lock) __releases(lock);
 
 extern int __must_check ww_mutex_trylock(struct ww_mutex *lock,
-					 struct ww_acquire_ctx *ctx)
+					 struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(true, lock) __must_hold(ctx);
 
 /***

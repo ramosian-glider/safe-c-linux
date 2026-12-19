@@ -17,16 +17,48 @@ struct ucounts init_ucounts = {
 
 #define UCOUNTS_HASHTABLE_BITS 10
 #define UCOUNTS_HASHTABLE_ENTRIES (1 << UCOUNTS_HASHTABLE_BITS)
+#ifdef __SAFE_C__
+static struct hlist_nulls_head ucounts_hashtable[UCOUNTS_HASHTABLE_ENTRIES];
+static int ucounts_hashtable_inited;
+#else
 static struct hlist_nulls_head ucounts_hashtable[UCOUNTS_HASHTABLE_ENTRIES] = {
 	[0 ... UCOUNTS_HASHTABLE_ENTRIES - 1] = HLIST_NULLS_HEAD_INIT(0)
 };
+#endif
 static DEFINE_SPINLOCK(ucounts_lock);
+
+#ifdef __SAFE_C__
+static noinline void ucounts_hashtable_init_slow(void)
+{
+	unsigned long flags;
+	int n;
+
+	spin_lock_irqsave(&ucounts_lock, flags);
+	if (!ucounts_hashtable_inited) {
+		for (n = 0; n < UCOUNTS_HASHTABLE_ENTRIES; n++)
+			INIT_HLIST_NULLS_HEAD(&ucounts_hashtable[n], 0);
+		smp_store_release(&ucounts_hashtable_inited, 1);
+	}
+	spin_unlock_irqrestore(&ucounts_lock, flags);
+}
+
+static inline void ensure_ucounts_hashtable_init(void)
+{
+	if (unlikely(!smp_load_acquire(&ucounts_hashtable_inited)))
+		ucounts_hashtable_init_slow();
+}
+#else
+static inline void ensure_ucounts_hashtable_init(void) { }
+#endif
 
 #define ucounts_hashfn(ns, uid)						\
 	hash_long((unsigned long)__kuid_val(uid) + (unsigned long)(ns), \
 		  UCOUNTS_HASHTABLE_BITS)
-#define ucounts_hashentry(ns, uid)	\
-	(ucounts_hashtable + ucounts_hashfn(ns, uid))
+#define ucounts_hashentry(ns, uid)					\
+	({								\
+		ensure_ucounts_hashtable_init();			\
+		(ucounts_hashtable + ucounts_hashfn(ns, uid));		\
+	})
 
 #ifdef CONFIG_SYSCTL
 static struct ctl_table_set *
@@ -133,8 +165,9 @@ void retire_userns_sysctls(struct user_namespace *ns)
 #endif
 }
 
-static struct ucounts *find_ucounts(struct user_namespace *ns, kuid_t uid,
-				    struct hlist_nulls_head *hashent)
+static struct ucounts *__safec_nullable
+find_ucounts(struct user_namespace *ns, kuid_t uid,
+	     struct hlist_nulls_head *hashent)
 {
 	struct ucounts *ucounts;
 	struct hlist_nulls_node *pos;
@@ -199,7 +232,9 @@ void put_ucounts(struct ucounts *ucounts)
 		spin_unlock_irqrestore(&ucounts_lock, flags);
 
 		put_user_ns(ucounts->ns);
-		kfree_rcu(ucounts, rcu);
+		__unsafe {
+			kfree_rcu(ucounts, rcu);
+		}
 	}
 }
 
@@ -218,7 +253,9 @@ static inline bool atomic_long_inc_below(atomic_long_t *v, long u)
 struct ucounts *inc_ucount(struct user_namespace *ns, kuid_t uid,
 			   enum ucount_type type)
 {
-	struct ucounts *ucounts, *iter, *bad;
+	struct ucounts *__safec_nullable ucounts;
+	struct ucounts *__safec_nullable iter;
+	struct ucounts *__safec_nullable bad;
 	struct user_namespace *tns;
 	ucounts = alloc_ucounts(ns, uid);
 	for (iter = ucounts; iter; iter = tns->ucounts) {
@@ -228,20 +265,29 @@ struct ucounts *inc_ucount(struct user_namespace *ns, kuid_t uid,
 		if (!atomic_long_inc_below(&iter->ucount[type], max))
 			goto fail;
 	}
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct ucounts *, (unsigned long)ucounts);
+	}
+#else
 	return ucounts;
+#endif
 fail:
 	bad = iter;
-	for (iter = ucounts; iter != bad; iter = iter->ns->ucounts)
+	for (iter = ucounts; iter && iter != bad; iter = iter->ns->ucounts)
 		atomic_long_dec(&iter->ucount[type]);
 
-	put_ucounts(ucounts);
-	return NULL;
+	if (ucounts)
+		put_ucounts(ucounts);
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL_FOR_MODULES(inc_ucount, "binfmt_misc");
 
 void dec_ucount(struct ucounts *ucounts, enum ucount_type type)
 {
-	struct ucounts *iter;
+	struct ucounts *__safec_nullable iter;
 	for (iter = ucounts; iter; iter = iter->ns->ucounts) {
 		long dec = atomic_long_dec_if_positive(&iter->ucount[type]);
 		WARN_ON_ONCE(dec < 0);
@@ -269,7 +315,7 @@ long inc_rlimit_ucounts(struct ucounts *ucounts, enum rlimit_type type, long v)
 
 bool dec_rlimit_ucounts(struct ucounts *ucounts, enum rlimit_type type, long v)
 {
-	struct ucounts *iter;
+	struct ucounts *__safec_nullable iter;
 	long new = -1; /* Silence compiler warning */
 	for (iter = ucounts; iter; iter = iter->ns->ucounts) {
 		long dec = atomic_long_sub_return(v, &iter->rlimit[type]);
@@ -281,10 +327,12 @@ bool dec_rlimit_ucounts(struct ucounts *ucounts, enum rlimit_type type, long v)
 }
 
 static void do_dec_rlimit_put_ucounts(struct ucounts *ucounts,
-				struct ucounts *last, enum rlimit_type type)
+				struct ucounts *__safec_nullable last,
+				enum rlimit_type type)
 {
-	struct ucounts *iter, *next;
-	for (iter = ucounts; iter != last; iter = next) {
+	struct ucounts *__safec_nullable iter;
+	struct ucounts *__safec_nullable next;
+	for (iter = ucounts; iter && iter != last; iter = next) {
 		long dec;
 
 		/* Our count pins @iter; once it is dropped @iter may be freed. */
@@ -305,7 +353,7 @@ long inc_rlimit_get_ucounts(struct ucounts *ucounts, enum rlimit_type type,
 			    bool override_rlimit)
 {
 	/* Caller must hold a reference to ucounts */
-	struct ucounts *iter;
+	struct ucounts *__safec_nullable iter;
 	long max = LONG_MAX;
 	long dec, ret = 0;
 
@@ -339,7 +387,7 @@ dec_unwind:
 
 bool is_rlimit_overlimit(struct ucounts *ucounts, enum rlimit_type type, unsigned long rlimit)
 {
-	struct ucounts *iter;
+	struct ucounts *__safec_nullable iter;
 	long max = rlimit;
 	if (rlimit > LONG_MAX)
 		max = LONG_MAX;
@@ -355,15 +403,16 @@ bool is_rlimit_overlimit(struct ucounts *ucounts, enum rlimit_type type, unsigne
 static __init int user_namespace_sysctl_init(void)
 {
 #ifdef CONFIG_SYSCTL
-	static struct ctl_table_header *user_header;
-	static struct ctl_table empty[1];
+	__unsafe static struct ctl_table_header *__safec_nullable user_header;
+	__unsafe static struct ctl_table empty[1];
 	/*
 	 * It is necessary to register the user directory in the
 	 * default set so that registrations in the child sets work
 	 * properly.
 	 */
 	user_header = register_sysctl_sz("user", empty, 0);
-	kmemleak_ignore(user_header);
+	if (user_header)
+		kmemleak_ignore(user_header);
 	BUG_ON(!user_header);
 	BUG_ON(!setup_userns_sysctls(&init_user_ns));
 #endif

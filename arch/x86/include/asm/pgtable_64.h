@@ -22,7 +22,11 @@ extern pud_t level3_kernel_pgt[512];
 extern pmd_t level2_kernel_pgt[512];
 extern pmd_t level2_fixmap_pgt[512];
 extern pte_t level1_fixmap_pgt[512 * FIXMAP_PMD_NUM];
+#ifdef __SAFE_C__
+extern pgd_t init_top_pgt[PTRS_PER_PGD];
+#else
 extern pgd_t init_top_pgt[];
+#endif
 
 #define swapper_pg_dir init_top_pgt
 
@@ -45,7 +49,7 @@ static inline void native_set_pte(pte_t *ptep, pte_t pte)
 	WRITE_ONCE(*ptep, pte);
 }
 
-static inline void native_pte_clear(struct mm_struct *mm, unsigned long addr,
+static inline void native_pte_clear(struct mm_struct *__safec_nullable mm, unsigned long addr,
 				    pte_t *ptep)
 {
 	native_set_pte(ptep, native_make_pte(0));

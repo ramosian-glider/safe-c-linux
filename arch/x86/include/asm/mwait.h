@@ -31,12 +31,12 @@ static __always_inline void __monitor(const void *eax, u32 ecx, u32 edx)
 	 * Use the instruction mnemonic with implicit operands, as the LLVM
 	 * assembler fails to assemble the mnemonic with explicit operands:
 	 */
-	asm volatile("monitor" :: "a" (eax), "c" (ecx), "d" (edx));
+	__unsafe { asm volatile("monitor" :: "a" (eax), "c" (ecx), "d" (edx)); }
 }
 
 static __always_inline void __monitorx(const void *eax, u32 ecx, u32 edx)
 {
-	asm volatile("monitorx" :: "a" (eax), "c" (ecx), "d"(edx));
+	__unsafe { asm volatile("monitorx" :: "a" (eax), "c" (ecx), "d"(edx)); }
 }
 
 static __always_inline void __mwait(u32 eax, u32 ecx)
@@ -45,7 +45,7 @@ static __always_inline void __mwait(u32 eax, u32 ecx)
 	 * Use the instruction mnemonic with implicit operands, as the LLVM
 	 * assembler fails to assemble the mnemonic with explicit operands:
 	 */
-	asm volatile("mwait" :: "a" (eax), "c" (ecx));
+	__unsafe { asm volatile("mwait" :: "a" (eax), "c" (ecx)); }
 }
 
 /*
@@ -78,7 +78,7 @@ static __always_inline void __mwaitx(u32 eax, u32 ebx, u32 ecx)
 {
 	/* No need for TSA buffer clearing on AMD */
 
-	asm volatile("mwaitx" :: "a" (eax), "b" (ebx), "c" (ecx));
+	__unsafe { asm volatile("mwaitx" :: "a" (eax), "b" (ebx), "c" (ecx)); }
 }
 
 /*
@@ -93,7 +93,7 @@ static __always_inline void __mwaitx(u32 eax, u32 ebx, u32 ecx)
 static __always_inline void __sti_mwait(u32 eax, u32 ecx)
 {
 
-	asm volatile("sti; mwait" :: "a" (eax), "c" (ecx));
+	__unsafe { asm volatile("sti; mwait" :: "a" (eax), "c" (ecx)); }
 }
 
 /*
@@ -116,7 +116,14 @@ static __always_inline void mwait_idle_with_hints(u32 eax, u32 ecx)
 	if (static_cpu_has_bug(X86_BUG_MONITOR) || !current_set_polling_and_test()) {
 		const void *addr = &current_thread_info()->flags;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR,
+					  [addr] "a" ((const void *__unsafe_indexable)addr));
+		}
+#else
 		alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR, [addr] "a" (addr));
+#endif
 		__monitor(addr, 0, 0);
 
 		if (need_resched())
@@ -143,8 +150,10 @@ out:
 static inline void __tpause(u32 ecx, u32 edx, u32 eax)
 {
 	/* "tpause %ecx" */
-	asm volatile(".byte 0x66, 0x0f, 0xae, 0xf1"
-		     :: "c" (ecx), "d" (edx), "a" (eax));
+	__unsafe {
+		asm volatile(".byte 0x66, 0x0f, 0xae, 0xf1"
+			     :: "c" (ecx), "d" (edx), "a" (eax));
+	}
 }
 
 #endif /* _ASM_X86_MWAIT_H */

@@ -18,22 +18,52 @@ enum devm_ioremap_type {
 
 void devm_ioremap_release(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	void __iomem *__single *__single p;
+
+	__unsafe {
+		p = __unsafe_forge_single(void __iomem *__single *, res);
+	}
+	iounmap(*p);
+#else
 	iounmap(*(void __iomem **)res);
+#endif
 }
 
 static int devm_ioremap_match(struct device *dev, void *res, void *match_data)
 {
+#ifdef __SAFE_C__
+	void *__single *__single p;
+
+	__unsafe {
+		p = __unsafe_forge_single(void *__single *, res);
+	}
+	return *p == match_data;
+#else
 	return *(void **)res == match_data;
+#endif
 }
 
-static void __iomem *__devm_ioremap(struct device *dev, resource_size_t offset,
-				    resource_size_t size,
-				    enum devm_ioremap_type type)
+static void __iomem *__safec_nullable __devm_ioremap(struct device *dev,
+						    resource_size_t offset,
+						    resource_size_t size,
+						    enum devm_ioremap_type type)
 {
+#ifdef __SAFE_C__
+	void __iomem *__single *__single ptr;
+	void __iomem *__single __safec_nullable addr = NULL;
+
+	__unsafe {
+		ptr = __unsafe_forge_single(void __iomem *__single *,
+			devres_alloc_node(devm_ioremap_release, sizeof(*ptr),
+					  GFP_KERNEL, dev_to_node(dev)));
+	}
+#else
 	void __iomem **ptr, *addr = NULL;
 
 	ptr = devres_alloc_node(devm_ioremap_release, sizeof(*ptr), GFP_KERNEL,
 				dev_to_node(dev));
+#endif
 	if (!ptr)
 		return NULL;
 
@@ -54,9 +84,18 @@ static void __iomem *__devm_ioremap(struct device *dev, resource_size_t offset,
 
 	if (addr) {
 		*ptr = addr;
+#ifdef __SAFE_C__
+		__unsafe { devres_add(dev, (void *)ptr); }
+#else
 		devres_add(dev, ptr);
-	} else
+#endif
+	} else {
+#ifdef __SAFE_C__
+		__unsafe { devres_free((void *)ptr); }
+#else
 		devres_free(ptr);
+#endif
+	}
 
 	return addr;
 }
@@ -125,8 +164,8 @@ __devm_ioremap_resource(struct device *dev, const struct resource *res,
 			enum devm_ioremap_type type)
 {
 	resource_size_t size;
-	void __iomem *dest_ptr;
-	char *pretty_name;
+	void __iomem *__single dest_ptr;
+	char *__null_terminated __safec_nullable pretty_name;
 	int ret;
 
 	BUG_ON(!dev);
@@ -141,11 +180,15 @@ __devm_ioremap_resource(struct device *dev, const struct resource *res,
 
 	size = resource_size(res);
 
-	if (res->name)
-		pretty_name = devm_kasprintf(dev, GFP_KERNEL, "%s %s",
-					     dev_name(dev), res->name);
-	else
-		pretty_name = devm_kstrdup(dev, dev_name(dev), GFP_KERNEL);
+	__unsafe {
+		if (res->name)
+			pretty_name = __unsafe_forge_null_terminated(char *,
+				devm_kasprintf(dev, GFP_KERNEL, "%s %s",
+					       dev_name(dev), res->name));
+		else
+			pretty_name = __unsafe_forge_null_terminated(char *,
+				devm_kstrdup(dev, dev_name(dev), GFP_KERNEL));
+	}
 	if (!pretty_name) {
 		ret = dev_err_probe(dev, -ENOMEM, "can't generate pretty name for resource %pR\n", res);
 		return IOMEM_ERR_PTR(ret);
@@ -257,13 +300,31 @@ EXPORT_SYMBOL(devm_of_iomap);
  */
 static void devm_ioport_map_release(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	void __iomem *__single *__single p;
+
+	__unsafe {
+		p = __unsafe_forge_single(void __iomem *__single *, res);
+	}
+	ioport_unmap(*p);
+#else
 	ioport_unmap(*(void __iomem **)res);
+#endif
 }
 
 static int devm_ioport_map_match(struct device *dev, void *res,
 				 void *match_data)
 {
+#ifdef __SAFE_C__
+	void *__single *__single p;
+
+	__unsafe {
+		p = __unsafe_forge_single(void *__single *, res);
+	}
+	return *p == match_data;
+#else
 	return *(void **)res == match_data;
+#endif
 }
 
 /**
@@ -280,19 +341,39 @@ static int devm_ioport_map_match(struct device *dev, void *res,
 void __iomem *devm_ioport_map(struct device *dev, unsigned long port,
 			       unsigned int nr)
 {
+#ifdef __SAFE_C__
+	void __iomem *__single *__single ptr;
+	void __iomem *__single addr;
+
+	__unsafe {
+		ptr = __unsafe_forge_single(void __iomem *__single *,
+			devres_alloc_node(devm_ioport_map_release, sizeof(*ptr),
+					  GFP_KERNEL, dev_to_node(dev)));
+	}
+#else
 	void __iomem **ptr, *addr;
 
 	ptr = devres_alloc_node(devm_ioport_map_release, sizeof(*ptr), GFP_KERNEL,
 				dev_to_node(dev));
+#endif
 	if (!ptr)
 		return NULL;
 
 	addr = ioport_map(port, nr);
 	if (addr) {
 		*ptr = addr;
+#ifdef __SAFE_C__
+		__unsafe { devres_add(dev, (void *)ptr); }
+#else
 		devres_add(dev, ptr);
-	} else
+#endif
+	} else {
+#ifdef __SAFE_C__
+		__unsafe { devres_free((void *)ptr); }
+#else
 		devres_free(ptr);
+#endif
+	}
 
 	return addr;
 }
@@ -316,7 +397,16 @@ EXPORT_SYMBOL(devm_ioport_unmap);
 
 static void devm_arch_phys_ac_add_release(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	const int *__single p;
+
+	__unsafe {
+		p = __unsafe_forge_single(const int *, res);
+	}
+	arch_phys_wc_del(*p);
+#else
 	arch_phys_wc_del(*((int *)res));
+#endif
 }
 
 /**
@@ -330,11 +420,23 @@ static void devm_arch_phys_ac_add_release(struct device *dev, void *res)
  */
 int devm_arch_phys_wc_add(struct device *dev, unsigned long base, unsigned long size)
 {
+#ifdef __SAFE_C__
+	int *__single mtrr;
+
+	__unsafe {
+		mtrr = __unsafe_forge_single(int *,
+			devres_alloc_node(devm_arch_phys_ac_add_release,
+					  sizeof(*mtrr), GFP_KERNEL,
+					  dev_to_node(dev)));
+	}
+#else
 	int *mtrr;
-	int ret;
 
 	mtrr = devres_alloc_node(devm_arch_phys_ac_add_release, sizeof(*mtrr), GFP_KERNEL,
 				 dev_to_node(dev));
+#endif
+	int ret;
+
 	if (!mtrr)
 		return -ENOMEM;
 
@@ -358,7 +460,16 @@ struct arch_io_reserve_memtype_wc_devres {
 
 static void devm_arch_io_free_memtype_wc_release(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	const struct arch_io_reserve_memtype_wc_devres *__single this;
+
+	__unsafe {
+		this = __unsafe_forge_single(const struct arch_io_reserve_memtype_wc_devres *,
+					     res);
+	}
+#else
 	const struct arch_io_reserve_memtype_wc_devres *this = res;
+#endif
 
 	arch_io_free_memtype_wc(this->start, this->size);
 }
@@ -376,24 +487,36 @@ static void devm_arch_io_free_memtype_wc_release(struct device *dev, void *res)
 int devm_arch_io_reserve_memtype_wc(struct device *dev, resource_size_t start,
 				    resource_size_t size)
 {
+#ifdef __SAFE_C__
+	struct arch_io_reserve_memtype_wc_devres *__single dr;
+
+	__unsafe {
+		dr = __unsafe_forge_single(struct arch_io_reserve_memtype_wc_devres *,
+			devres_alloc_node(devm_arch_io_free_memtype_wc_release,
+					  sizeof(*dr), GFP_KERNEL,
+					  dev_to_node(dev)));
+	}
+#else
 	struct arch_io_reserve_memtype_wc_devres *dr;
-	int ret;
 
 	dr = devres_alloc_node(devm_arch_io_free_memtype_wc_release, sizeof(*dr), GFP_KERNEL,
 			       dev_to_node(dev));
+#endif
 	if (!dr)
 		return -ENOMEM;
 
-	ret = arch_io_reserve_memtype_wc(start, size);
-	if (ret < 0) {
-		devres_free(dr);
+	{
+		int ret = arch_io_reserve_memtype_wc(start, size);
+		if (ret < 0) {
+			devres_free(dr);
+			return ret;
+		}
+
+		dr->start = start;
+		dr->size = size;
+		devres_add(dev, dr);
+
 		return ret;
 	}
-
-	dr->start = start;
-	dr->size = size;
-	devres_add(dev, dr);
-
-	return ret;
 }
 EXPORT_SYMBOL(devm_arch_io_reserve_memtype_wc);

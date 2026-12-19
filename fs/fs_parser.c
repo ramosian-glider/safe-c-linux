@@ -23,6 +23,27 @@ static const struct constant_table bool_names[] = {
 	{ },
 };
 
+#ifdef __SAFE_C__
+static const struct constant_table *__safec_nullable
+__lookup_constant(const struct constant_table *__safec_nullable tbl, const char *name)
+{
+	if (!tbl)
+		return NULL;
+	__unsafe {
+		const struct constant_table *__unsafe_indexable t;
+
+		for (t = tbl; ; t++) {
+			const char *__safec_nullable tname = t->name;
+
+			if (!tname)
+				break;
+			if (strcmp(name, tname) == 0)
+				return __unsafe_forge_single(const struct constant_table *, t);
+		}
+	}
+	return NULL;
+}
+#else
 static const struct constant_table *
 __lookup_constant(const struct constant_table *tbl, const char *name)
 {
@@ -31,6 +52,7 @@ __lookup_constant(const struct constant_table *tbl, const char *name)
 			return tbl;
 	return NULL;
 }
+#endif
 
 /**
  * lookup_constant - Look up a constant by name in an ordered table
@@ -40,7 +62,7 @@ __lookup_constant(const struct constant_table *tbl, const char *name)
  */
 int lookup_constant(const struct constant_table *tbl, const char *name, int not_found)
 {
-	const struct constant_table *p = __lookup_constant(tbl, name);
+	const struct constant_table *__safec_nullable p = __lookup_constant(tbl, name);
 
 	return p ? p->value : not_found;
 }
@@ -49,6 +71,70 @@ EXPORT_SYMBOL(lookup_constant);
 static inline bool is_flag(const struct fs_parameter_spec *p)
 {
 	return p->type == NULL;
+}
+
+#ifdef __SAFE_C__
+__unsafe static inline const char *__null_terminated
+fs_param_string(const struct fs_parameter *param)
+{
+	return __unsafe_forge_null_terminated(const char *, param->string);
+}
+
+static const struct fs_parameter_spec *__safec_nullable fs_lookup_key(
+	const struct fs_parameter_spec *desc,
+	struct fs_parameter *param, bool *negated)
+{
+	const struct fs_parameter_spec *__safec_nullable other = NULL;
+	const struct fs_parameter_spec *__unsafe_indexable p;
+	const char *__safec_nullable name = param->key;
+	bool want_flag = param->type == fs_value_is_flag;
+
+	*negated = false;
+	if (!name)
+		return NULL;
+	__unsafe {
+		for (p = desc; ; p++) {
+			const struct fs_parameter_spec *sp =
+				__unsafe_forge_single(const struct fs_parameter_spec *, p);
+			const char *__safec_nullable sname = sp->name;
+
+			if (!sname)
+				break;
+			if (strcmp(sname, name) != 0)
+				continue;
+			if (likely(is_flag(sp) == want_flag))
+				return sp;
+			other = sp;
+		}
+	}
+	if (want_flag) {
+		const char *n = name;
+
+		if (*n == 'n' && *(++n) == 'o' && *(++n)) {
+			__unsafe {
+				for (p = desc; ; p++) {
+					const struct fs_parameter_spec *sp =
+						__unsafe_forge_single(const struct fs_parameter_spec *, p);
+					const char *__safec_nullable sname = sp->name;
+
+					if (!sname)
+						break;
+					if (strcmp(sname, n) != 0)
+						continue;
+					if (!(sp->flags & fs_param_neg_with_no))
+						continue;
+					*negated = true;
+					return sp;
+				}
+			}
+		}
+	}
+	return other;
+}
+#else
+static inline const char *fs_param_string(const struct fs_parameter *param)
+{
+	return param->string;
 }
 
 static const struct fs_parameter_spec *fs_lookup_key(
@@ -81,6 +167,7 @@ static const struct fs_parameter_spec *fs_lookup_key(
 	}
 	return other;
 }
+#endif
 
 /*
  * __fs_parse - Parse a filesystem configuration parameter
@@ -105,7 +192,7 @@ int __fs_parse(struct p_log *log,
 	     struct fs_parameter *param,
 	     struct fs_parse_result *result)
 {
-	const struct fs_parameter_spec *p;
+	const struct fs_parameter_spec *__safec_nullable p;
 
 	result->uint_64 = 0;
 
@@ -119,6 +206,22 @@ int __fs_parse(struct p_log *log,
 	/* Try to turn the type we were given into the type desired by the
 	 * parameter and give an error if we can't.
 	 */
+#ifdef __SAFE_C__
+	{
+		fs_param_type *__safec_nullable type = p->type;
+
+		if (!type) {
+			if (param->type != fs_value_is_flag)
+				return inval_plog(log, "Unexpected value for '%s'",
+					      param->key);
+			__unsafe { result->boolean = !result->negated; }
+		} else {
+			int ret = type(log, p, param, result);
+			if (ret)
+				return ret;
+		}
+	}
+#else
 	if (is_flag(p)) {
 		if (param->type != fs_value_is_flag)
 			return inval_plog(log, "Unexpected value for '%s'",
@@ -129,6 +232,7 @@ int __fs_parse(struct p_log *log,
 		if (ret)
 			return ret;
 	}
+#endif
 	return p->opt;
 }
 EXPORT_SYMBOL(__fs_parse);
@@ -153,14 +257,14 @@ int fs_lookup_param(struct fs_context *fc,
 
 	switch (param->type) {
 	case fs_value_is_string:
-		f = getname_kernel(param->string);
+		f = getname_kernel(fs_param_string(param));
 		if (IS_ERR(f))
 			return PTR_ERR(f);
 		param->dirfd = AT_FDCWD;
 		put_f = true;
 		break;
 	case fs_value_is_filename:
-		f = param->name;
+		__unsafe { f = __unsafe_forge_single(struct filename *, param->name); }
 		put_f = false;
 		break;
 	default:
@@ -173,14 +277,28 @@ int fs_lookup_param(struct fs_context *fc,
 		goto out;
 	}
 
-	if (want_bdev &&
-	    !S_ISBLK(d_backing_inode(_path->dentry)->i_mode)) {
-		path_put(_path);
-		_path->dentry = NULL;
-		_path->mnt = NULL;
-		errorf(fc, "%s: Non-blockdev passed as '%s'",
-		       param->key, f->name);
-		ret = -ENOTBLK;
+	if (want_bdev) {
+		struct dentry *__safec_nullable dentry = _path->dentry;
+
+		if (!dentry || !S_ISBLK(d_backing_inode(dentry)->i_mode)) {
+			path_put(_path);
+#ifdef __SAFE_C__
+			__unsafe {
+				_path->dentry = 0;
+				_path->mnt = 0;
+			}
+#else
+			_path->dentry = NULL;
+			_path->mnt = NULL;
+#endif
+			if (!dentry) {
+				ret = -EINVAL;
+			} else {
+				errorf(fc, "%s: Non-blockdev passed as '%s'",
+				       param->key, f->name);
+				ret = -ENOTBLK;
+			}
+		}
 	}
 
 out:
@@ -201,12 +319,15 @@ int fs_param_is_bool(struct p_log *log, const struct fs_parameter_spec *p,
 	int b;
 	if (param->type != fs_value_is_string)
 		return fs_param_bad_value(log, param);
-	if (!*param->string && (p->flags & fs_param_can_be_empty))
-		return 0;
-	b = lookup_constant(bool_names, param->string, -1);
+	{
+		const char *str = fs_param_string(param);
+		if (!*str && (p->flags & fs_param_can_be_empty))
+			return 0;
+		b = lookup_constant(bool_names, str, -1);
+	}
 	if (b == -1)
 		return fs_param_bad_value(log, param);
-	result->boolean = b;
+	__unsafe { result->boolean = b; }
 	return 0;
 }
 EXPORT_SYMBOL(fs_param_is_bool);
@@ -217,10 +338,13 @@ int fs_param_is_u32(struct p_log *log, const struct fs_parameter_spec *p,
 	int base = (unsigned long)p->data;
 	if (param->type != fs_value_is_string)
 		return fs_param_bad_value(log, param);
-	if (!*param->string && (p->flags & fs_param_can_be_empty))
-		return 0;
-	if (kstrtouint(param->string, base, &result->uint_32) < 0)
-		return fs_param_bad_value(log, param);
+	{
+		const char *str = fs_param_string(param);
+		if (!*str && (p->flags & fs_param_can_be_empty))
+			return 0;
+		if (kstrtouint(str, base, &result->uint_32) < 0)
+			return fs_param_bad_value(log, param);
+	}
 	return 0;
 }
 EXPORT_SYMBOL(fs_param_is_u32);
@@ -230,10 +354,13 @@ int fs_param_is_s32(struct p_log *log, const struct fs_parameter_spec *p,
 {
 	if (param->type != fs_value_is_string)
 		return fs_param_bad_value(log, param);
-	if (!*param->string && (p->flags & fs_param_can_be_empty))
-		return 0;
-	if (kstrtoint(param->string, 0, &result->int_32) < 0)
-		return fs_param_bad_value(log, param);
+	{
+		const char *str = fs_param_string(param);
+		if (!*str && (p->flags & fs_param_can_be_empty))
+			return 0;
+		if (kstrtoint(str, 0, &result->int_32) < 0)
+			return fs_param_bad_value(log, param);
+	}
 	return 0;
 }
 EXPORT_SYMBOL(fs_param_is_s32);
@@ -243,10 +370,13 @@ int fs_param_is_u64(struct p_log *log, const struct fs_parameter_spec *p,
 {
 	if (param->type != fs_value_is_string)
 		return fs_param_bad_value(log, param);
-	if (!*param->string && (p->flags & fs_param_can_be_empty))
-		return 0;
-	if (kstrtoull(param->string, 0, &result->uint_64) < 0)
-		return fs_param_bad_value(log, param);
+	{
+		const char *str = fs_param_string(param);
+		if (!*str && (p->flags & fs_param_can_be_empty))
+			return 0;
+		if (kstrtoull(str, 0, &result->uint_64) < 0)
+			return fs_param_bad_value(log, param);
+	}
 	return 0;
 }
 EXPORT_SYMBOL(fs_param_is_u64);
@@ -254,12 +384,24 @@ EXPORT_SYMBOL(fs_param_is_u64);
 int fs_param_is_enum(struct p_log *log, const struct fs_parameter_spec *p,
 		     struct fs_parameter *param, struct fs_parse_result *result)
 {
-	const struct constant_table *c;
+	const struct constant_table *__safec_nullable c;
 	if (param->type != fs_value_is_string)
 		return fs_param_bad_value(log, param);
-	if (!*param->string && (p->flags & fs_param_can_be_empty))
-		return 0;
-	c = __lookup_constant(p->data, param->string);
+	{
+		const char *str = fs_param_string(param);
+		if (!*str && (p->flags & fs_param_can_be_empty))
+			return 0;
+#ifdef __SAFE_C__
+		__unsafe {
+			const struct constant_table *__safec_nullable tbl = p->data ?
+				__unsafe_forge_single(const struct constant_table *, p->data) :
+				NULL;
+			c = __lookup_constant(tbl, str);
+		}
+#else
+		c = __lookup_constant(p->data, str);
+#endif
+	}
 	if (!c)
 		return fs_param_bad_value(log, param);
 	result->uint_32 = c->value;
@@ -271,7 +413,7 @@ int fs_param_is_string(struct p_log *log, const struct fs_parameter_spec *p,
 		       struct fs_parameter *param, struct fs_parse_result *result)
 {
 	if (param->type != fs_value_is_string ||
-	    (!*param->string && !(p->flags & fs_param_can_be_empty)))
+	    (!*fs_param_string(param) && !(p->flags & fs_param_can_be_empty)))
 		return fs_param_bad_value(log, param);
 	return 0;
 }
@@ -281,13 +423,16 @@ int fs_param_is_fd(struct p_log *log, const struct fs_parameter_spec *p,
 		  struct fs_parameter *param, struct fs_parse_result *result)
 {
 	switch (param->type) {
-	case fs_value_is_string:
-		if ((!*param->string && !(p->flags & fs_param_can_be_empty)) ||
-		    kstrtouint(param->string, 0, &result->uint_32) < 0)
+	case fs_value_is_string: {
+		const char *str = fs_param_string(param);
+
+		if ((!*str && !(p->flags & fs_param_can_be_empty)) ||
+		    kstrtouint(str, 0, &result->uint_32) < 0)
 			break;
 		if (result->uint_32 <= INT_MAX)
 			return 0;
 		break;
+	}
 	case fs_value_is_file:
 		result->uint_32 = param->dirfd;
 		if (result->uint_32 <= INT_MAX)
@@ -330,7 +475,7 @@ int fs_param_is_uid(struct p_log *log, const struct fs_parameter_spec *p,
 
 	uid = make_kuid(current_user_ns(), result->uint_32);
 	if (!uid_valid(uid))
-		return inval_plog(log, "Invalid uid '%s'", param->string);
+		return inval_plog(log, "Invalid uid '%s'", fs_param_string(param));
 
 	result->uid = uid;
 	return 0;
@@ -347,7 +492,7 @@ int fs_param_is_gid(struct p_log *log, const struct fs_parameter_spec *p,
 
 	gid = make_kgid(current_user_ns(), result->uint_32);
 	if (!gid_valid(gid))
-		return inval_plog(log, "Invalid gid '%s'", param->string);
+		return inval_plog(log, "Invalid gid '%s'", fs_param_string(param));
 
 	result->gid = gid;
 	return 0;

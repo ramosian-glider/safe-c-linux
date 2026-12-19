@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM tlb
 
 #if !defined(_TRACE_TLB_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_TLB_H
 #define _TRACE_TLB_H
+#endif
 
 #include <linux/mm_types.h>
 #include <linux/tracepoint.h>

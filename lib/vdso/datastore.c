@@ -8,6 +8,40 @@
 #include <linux/vdso_datastore.h>
 #include <vdso/datapage.h>
 
+#ifdef __SAFE_C__
+#ifdef CONFIG_GENERIC_GETTIMEOFDAY
+static struct vdso_time_data vdso_init_time_data __aligned(PAGE_SIZE) __initdata;
+struct vdso_time_data *vdso_k_time_data __ro_after_init = &vdso_init_time_data;
+
+static_assert(sizeof(struct vdso_time_data) <= PAGE_SIZE);
+#endif /* CONFIG_GENERIC_GETTIMEOFDAY */
+
+#ifdef CONFIG_VDSO_GETRANDOM
+static struct vdso_rng_data vdso_init_rng_data __aligned(PAGE_SIZE) __initdata;
+struct vdso_rng_data *vdso_k_rng_data __ro_after_init = &vdso_init_rng_data;
+
+static_assert(sizeof(struct vdso_rng_data) <= PAGE_SIZE);
+#endif /* CONFIG_VDSO_GETRANDOM */
+
+#ifdef CONFIG_ARCH_HAS_VDSO_ARCH_DATA
+static struct vdso_arch_data vdso_init_arch_data __aligned(PAGE_SIZE) __initdata;
+struct vdso_arch_data *vdso_k_arch_data __ro_after_init = &vdso_init_arch_data;
+#endif /* CONFIG_ARCH_HAS_VDSO_ARCH_DATA */
+
+static struct page *__safec_nullable vdso_data_pages __ro_after_init;
+
+static inline struct page *vdso_page_at(unsigned long pgoff)
+{
+	struct page *__bidi_indexable pages;
+
+	__unsafe {
+		pages = __unsafe_forge_bidi_indexable(struct page *,
+			vdso_data_pages,
+			VDSO_NR_PAGES * sizeof(struct page));
+	}
+	return &pages[pgoff];
+}
+#else
 static u8 vdso_initdata[VDSO_NR_PAGES * PAGE_SIZE] __aligned(PAGE_SIZE) __initdata = {};
 
 #ifdef CONFIG_GENERIC_GETTIMEOFDAY
@@ -30,6 +64,7 @@ struct vdso_arch_data *vdso_k_arch_data __ro_after_init =
 #endif /* CONFIG_ARCH_HAS_VDSO_ARCH_DATA */
 
 static struct page *vdso_data_pages __ro_after_init;
+#endif
 
 void __init vdso_setup_data_pages(void)
 {
@@ -50,6 +85,60 @@ void __init vdso_setup_data_pages(void)
 	/* The pages are mapped one-by-one into userspace and each one needs to be refcounted. */
 	split_page(vdso_data_pages, order);
 
+#ifdef __SAFE_C__
+	{
+		void *__bidi_indexable dst;
+
+		__unsafe {
+			dst = __unsafe_forge_bidi_indexable(void *,
+				page_address(vdso_data_pages),
+				VDSO_NR_PAGES * PAGE_SIZE);
+		}
+		memset(dst, 0, VDSO_NR_PAGES * PAGE_SIZE);
+	}
+
+#ifdef CONFIG_GENERIC_GETTIMEOFDAY
+	if (IS_ENABLED(CONFIG_GENERIC_GETTIMEOFDAY)) {
+		struct page *p = vdso_page_at(VDSO_TIME_PAGE_OFFSET);
+		struct vdso_time_data *__single kdata;
+
+		__unsafe {
+			kdata = __unsafe_forge_single(struct vdso_time_data *,
+						      page_address(p));
+		}
+		*kdata = vdso_init_time_data;
+		vdso_k_time_data = kdata;
+	}
+#endif
+
+#ifdef CONFIG_VDSO_GETRANDOM
+	if (IS_ENABLED(CONFIG_VDSO_GETRANDOM)) {
+		struct page *p = vdso_page_at(VDSO_RNG_PAGE_OFFSET);
+		struct vdso_rng_data *__single kdata;
+
+		__unsafe {
+			kdata = __unsafe_forge_single(struct vdso_rng_data *,
+						      page_address(p));
+		}
+		*kdata = vdso_init_rng_data;
+		vdso_k_rng_data = kdata;
+	}
+#endif
+
+#ifdef CONFIG_ARCH_HAS_VDSO_ARCH_DATA
+	if (IS_ENABLED(CONFIG_ARCH_HAS_VDSO_ARCH_DATA)) {
+		struct page *p = vdso_page_at(VDSO_ARCH_PAGES_START);
+		struct vdso_arch_data *__single kdata;
+
+		__unsafe {
+			kdata = __unsafe_forge_single(struct vdso_arch_data *,
+						      page_address(p));
+		}
+		*kdata = vdso_init_arch_data;
+		vdso_k_arch_data = kdata;
+	}
+#endif
+#else
 	/* Move the data already written by other subsystems to the new pages */
 	memcpy(page_address(vdso_data_pages), vdso_initdata, VDSO_NR_PAGES * PAGE_SIZE);
 
@@ -61,6 +150,7 @@ void __init vdso_setup_data_pages(void)
 
 	if (IS_ENABLED(CONFIG_ARCH_HAS_VDSO_ARCH_DATA))
 		vdso_k_arch_data = page_address(vdso_data_pages + VDSO_ARCH_PAGES_START);
+#endif
 }
 
 static vm_fault_t vvar_fault(const struct vm_special_mapping *sm,
@@ -71,7 +161,13 @@ static vm_fault_t vvar_fault(const struct vm_special_mapping *sm,
 	if (unlikely(vmf->flags & FAULT_FLAG_REMOTE))
 		return VM_FAULT_SIGBUS;
 
+#ifdef __SAFE_C__
+	if (vmf->pgoff >= VDSO_NR_PAGES)
+		return VM_FAULT_SIGBUS;
+	page = vdso_page_at(vmf->pgoff);
+#else
 	page = vdso_data_pages + vmf->pgoff;
+#endif
 	timens_page = find_timens_vvar_page(vma);
 
 	switch (vmf->pgoff) {
@@ -101,7 +197,11 @@ static vm_fault_t vvar_fault(const struct vm_special_mapping *sm,
 		 */
 		if (!IS_ENABLED(CONFIG_TIME_NS) || !timens_page)
 			break;
+#ifdef __SAFE_C__
+		page = vdso_page_at(VDSO_TIME_PAGE_OFFSET);
+#else
 		page = vdso_data_pages + VDSO_TIME_PAGE_OFFSET;
+#endif
 		break;
 	case VDSO_RNG_PAGE_OFFSET:
 	case VDSO_ARCH_PAGES_START ... VDSO_ARCH_PAGES_END:

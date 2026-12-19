@@ -136,7 +136,10 @@ void __f_setown(struct file *filp, struct pid *pid, enum pid_type type,
 	write_lock_irq(&f_owner->lock);
 	if (force || !f_owner->pid) {
 		put_pid(f_owner->pid);
-		f_owner->pid = get_pid(pid);
+		__unsafe {
+			f_owner->pid = __unsafe_forge_single(struct pid *,
+							     get_pid(pid));
+		}
 		f_owner->pid_type = type;
 
 		if (pid) {
@@ -215,7 +218,15 @@ pid_t f_getown(struct file *filp)
 
 static int f_setown_ex(struct file *filp, unsigned long arg)
 {
+#ifdef __SAFE_C__
+	struct f_owner_ex __user *__single owner_p;
+
+	__unsafe {
+		owner_p = __unsafe_forge_single(struct f_owner_ex __user *, arg);
+	}
+#else
 	struct f_owner_ex __user *owner_p = (void __user *)arg;
+#endif
 	struct f_owner_ex owner;
 	struct pid *pid;
 	int type;
@@ -259,7 +270,15 @@ static int f_setown_ex(struct file *filp, unsigned long arg)
 
 static int f_getown_ex(struct file *filp, unsigned long arg)
 {
+#ifdef __SAFE_C__
+	struct f_owner_ex __user *__single owner_p;
+
+	__unsafe {
+		owner_p = __unsafe_forge_single(struct f_owner_ex __user *, arg);
+	}
+#else
 	struct f_owner_ex __user *owner_p = (void __user *)arg;
+#endif
 	struct f_owner_ex owner = {};
 	int ret = 0;
 	struct fown_struct *f_owner;
@@ -309,7 +328,16 @@ static int f_getowner_uids(struct file *filp, unsigned long arg)
 {
 	struct user_namespace *user_ns = current_user_ns();
 	struct fown_struct *f_owner;
+#ifdef __SAFE_C__
+	uid_t __user *__bidi_indexable dst;
+
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(uid_t __user *, arg,
+						    2 * sizeof(uid_t));
+	}
+#else
 	uid_t __user *dst = (void __user *)arg;
+#endif
 	uid_t src[2] = {0, 0};
 	int err;
 
@@ -358,7 +386,13 @@ static bool rw_hint_valid(u64 hint)
 static long fcntl_get_rw_hint(struct file *file, unsigned long arg)
 {
 	struct inode *inode = file_inode(file);
+#ifdef __SAFE_C__
+	u64 __user *__single argp;
+
+	__unsafe { argp = __unsafe_forge_single(u64 __user *, arg); }
+#else
 	u64 __user *argp = (u64 __user *)arg;
+#endif
 	u64 hint = READ_ONCE(inode->i_write_hint);
 
 	if (copy_to_user(argp, &hint, sizeof(*argp)))
@@ -369,7 +403,13 @@ static long fcntl_get_rw_hint(struct file *file, unsigned long arg)
 static long fcntl_set_rw_hint(struct file *file, unsigned long arg)
 {
 	struct inode *inode = file_inode(file);
+#ifdef __SAFE_C__
+	u64 __user *__single argp;
+
+	__unsafe { argp = __unsafe_forge_single(u64 __user *, arg); }
+#else
 	u64 __user *argp = (u64 __user *)arg;
+#endif
 	u64 hint;
 
 	/* nothing is ever written to it */
@@ -447,7 +487,13 @@ static int f_owner_sig(struct file *filp, int signum, bool setsig)
 static long do_fcntl(int fd, unsigned int cmd, unsigned long arg,
 		struct file *filp)
 {
+#ifdef __SAFE_C__
+	void __user *__single argp;
+
+	__unsafe { argp = __unsafe_forge_single(void __user *, arg); }
+#else
 	void __user *argp = (void __user *)arg;
+#endif
 	struct delegation deleg;
 	int argi = (int)arg;
 	struct flock flock;
@@ -907,7 +953,12 @@ static void send_sigio_to_task(struct task_struct *p,
 		}
 			fallthrough;	/* fall back on the old plain SIGIO signal */
 		case 0:
-			do_send_sig_info(SIGIO, SEND_SIG_PRIV, p, type);
+			__unsafe {
+				do_send_sig_info(SIGIO,
+					__unsafe_forge_single(struct kernel_siginfo *,
+							      SEND_SIG_PRIV),
+					p, type);
+			}
 	}
 }
 
@@ -945,8 +996,14 @@ void send_sigio(struct fown_struct *fown, int fd, int band)
 static void send_sigurg_to_task(struct task_struct *p,
 				struct fown_struct *fown, enum pid_type type)
 {
-	if (sigio_perm(p, fown, SIGURG))
-		do_send_sig_info(SIGURG, SEND_SIG_PRIV, p, type);
+	if (sigio_perm(p, fown, SIGURG)) {
+		__unsafe {
+			do_send_sig_info(SIGURG,
+				__unsafe_forge_single(struct kernel_siginfo *,
+						      SEND_SIG_PRIV),
+				p, type);
+		}
+	}
 }
 
 int send_sigurg(struct file *file)
@@ -990,7 +1047,7 @@ int send_sigurg(struct file *file)
 }
 
 static DEFINE_SPINLOCK(fasync_lock);
-static struct kmem_cache *fasync_cache __ro_after_init;
+static struct kmem_cache *__safec_nullable fasync_cache __ro_after_init;
 
 /*
  * Remove a fasync entry. If successfully removed, return
@@ -1013,11 +1070,15 @@ int fasync_remove_entry(struct file *filp, struct fasync_struct **fapp)
 			continue;
 
 		write_lock_irq(&fa->fa_lock);
+#ifdef __SAFE_C__
+		__unsafe { fa->fa_file = 0; }
+#else
 		fa->fa_file = NULL;
+#endif
 		write_unlock_irq(&fa->fa_lock);
 
 		*fp = fa->fa_next;
-		kfree_rcu(fa, fa_rcu);
+		__unsafe { kfree_rcu(fa, fa_rcu); }
 		filp->f_flags &= ~FASYNC;
 		result = 1;
 		break;
@@ -1029,7 +1090,15 @@ int fasync_remove_entry(struct file *filp, struct fasync_struct **fapp)
 
 struct fasync_struct *fasync_alloc(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (!fasync_cache)
+			return 0;
+		return kmem_cache_alloc(fasync_cache, GFP_KERNEL);
+	}
+#else
 	return kmem_cache_alloc(fasync_cache, GFP_KERNEL);
+#endif
 }
 
 /*
@@ -1039,7 +1108,14 @@ struct fasync_struct *fasync_alloc(void)
  */
 void fasync_free(struct fasync_struct *new)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (fasync_cache)
+			kmem_cache_free(fasync_cache, new);
+	}
+#else
 	kmem_cache_free(fasync_cache, new);
+#endif
 }
 
 /*
@@ -1177,9 +1253,17 @@ static int __init fcntl_init(void)
 			(VALID_OPEN_FLAGS & ~(O_NONBLOCK | O_NDELAY)) |
 			__FMODE_EXEC | __O_REGULAR));
 
+#ifdef __SAFE_C__
+	__unsafe {
+		fasync_cache = kmem_cache_create("fasync_cache",
+						 sizeof(struct fasync_struct), 0,
+						 SLAB_PANIC | SLAB_ACCOUNT, 0);
+	}
+#else
 	fasync_cache = kmem_cache_create("fasync_cache",
 					 sizeof(struct fasync_struct), 0,
 					 SLAB_PANIC | SLAB_ACCOUNT, NULL);
+#endif
 	return 0;
 }
 

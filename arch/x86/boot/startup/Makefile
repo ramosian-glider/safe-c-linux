@@ -8,6 +8,9 @@ KBUILD_CFLAGS		+= -D__DISABLE_EXPORTS -mcmodel=small -fPIC \
 			   -fno-stack-protector -D__NO_FORTIFY \
 			   -fno-jump-tables \
 			   -include $(srctree)/include/linux/hidden.h
+ifneq ($(filter -fsafe-c,$(KCFLAGS) $(KBUILD_CFLAGS)),)
+KBUILD_CFLAGS		+= -mllvm -safec-panic-messages=false
+endif
 
 # disable ftrace hooks and LTO
 KBUILD_CFLAGS	:= $(subst $(CC_FLAGS_FTRACE),,$(KBUILD_CFLAGS))

@@ -6,7 +6,7 @@
 
 struct perf_regs {
 	__u64		abi;
-	struct pt_regs	*regs;
+	struct pt_regs	*__safec_nullable regs;
 };
 
 u64 perf_reg_value(struct pt_regs *regs, int idx);

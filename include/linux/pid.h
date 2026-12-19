@@ -66,7 +66,7 @@ struct pid {
 		u64 ino;
 		struct rhash_head pidfs_hash;
 		struct dentry *stashed;
-		struct pidfs_attr *attr;
+		struct pidfs_attr *__safec_nullable attr;
 	};
 	/* lists of tasks that use this pid */
 	struct hlist_head tasks[PIDTYPE_MAX];
@@ -74,7 +74,7 @@ struct pid {
 	/* wait queue for pidfd notifications */
 	wait_queue_head_t wait_pidfd;
 	struct rcu_head rcu;
-	struct upid numbers[];
+	struct upid numbers[] __safec_counted_by(level + 1);
 };
 
 extern struct pid init_struct_pid;
@@ -87,20 +87,63 @@ struct task_struct *pidfd_get_task(int pidfd, unsigned int *flags);
 int pidfd_prepare(struct pid *pid, unsigned int flags, struct file **ret_file);
 void do_notify_pidfd(struct task_struct *task);
 
-static inline struct pid *get_pid(struct pid *pid)
+static inline struct pid *__safec_nullable get_pid(struct pid *__safec_nullable pid)
 {
 	if (pid)
 		refcount_inc(&pid->count);
 	return pid;
 }
 
-extern void put_pid(struct pid *pid);
+extern void put_pid(struct pid *__safec_nullable pid);
 
 /*
  * Helpers for arrays of struct pid indexed by pid type declared with
  * DECLARE_PIDS(). The array covers PIDTYPE_PID up to the pid type it
  * was declared with and the helpers take that bound from the array.
  */
+#ifdef __SAFE_C__
+static inline void __get_pids(safec_pid_ptr_t *__counted_by(last + 1) dst,
+			      const safec_pid_ptr_t *__counted_by(last + 1) src,
+			      enum pid_type last)
+{
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
+		__unsafe { dst[type] = get_pid(src[type]); }
+	}
+}
+
+static inline void __put_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
+			      enum pid_type last)
+{
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
+		__unsafe {
+			put_pid(pids[type]);
+			pids[type] = NULL;
+		}
+	}
+}
+
+static inline void __swap_pids(safec_pid_ptr_t *__counted_by(last + 1) a,
+			       safec_pid_ptr_t *__counted_by(last + 1) b,
+			       enum pid_type last)
+{
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
+		__unsafe { swap(a[type], b[type]); }
+	}
+}
+
+static inline bool __pids_equal(const safec_pid_ptr_t *__counted_by(last + 1) a,
+				const safec_pid_ptr_t *__counted_by(last + 1) b,
+				enum pid_type last)
+{
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
+		bool eq;
+		__unsafe { eq = (a[type] == b[type]); }
+		if (!eq)
+			return false;
+	}
+	return true;
+}
+#else
 static inline void __get_pids(struct pid **dst, struct pid *const *src,
 			      enum pid_type last)
 {
@@ -131,6 +174,7 @@ static inline bool __pids_equal(struct pid *const *a, struct pid *const *b,
 			return false;
 	return true;
 }
+#endif
 
 /* The last pid type an array declared with DECLARE_PIDS() covers. */
 #define pids_last(pids)							\
@@ -140,19 +184,55 @@ static inline bool __pids_equal(struct pid *const *a, struct pid *const *b,
 #define __pids_last2(a, b)						\
 	(pids_last(a) + BUILD_BUG_ON_ZERO(ARRAY_SIZE(a) != ARRAY_SIZE(b)))
 
+#ifdef __SAFE_C__
+#define get_pids(dst, src) do {						\
+	enum pid_type __last = __pids_last2(dst, src);			\
+	__unsafe {							\
+		__get_pids(__unsafe_forge_bidi_indexable(safec_pid_ptr_t *, (dst), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+			   __unsafe_forge_bidi_indexable(const safec_pid_ptr_t *, (src), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+			   __last);					\
+	}								\
+} while (0)
+#define put_pids(pids) do {						\
+	enum pid_type __last = pids_last(pids);				\
+	__unsafe {							\
+		__put_pids(__unsafe_forge_bidi_indexable(safec_pid_ptr_t *, (pids), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+			   __last);					\
+	}								\
+} while (0)
+#define swap_pids(a, b) do {						\
+	enum pid_type __last = __pids_last2(a, b);			\
+	__unsafe {							\
+		__swap_pids(__unsafe_forge_bidi_indexable(safec_pid_ptr_t *, (a), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+			    __unsafe_forge_bidi_indexable(safec_pid_ptr_t *, (b), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+			    __last);					\
+	}								\
+} while (0)
+#define pids_equal(a, b) ({						\
+	enum pid_type __last = __pids_last2(a, b);			\
+	bool __eq;							\
+	__unsafe {							\
+		__eq = __pids_equal(__unsafe_forge_bidi_indexable(const safec_pid_ptr_t *, (a), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+				    __unsafe_forge_bidi_indexable(const safec_pid_ptr_t *, (b), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+				    __last);				\
+	}								\
+	__eq;								\
+})
+#else
 #define get_pids(dst, src)	__get_pids(dst, src, __pids_last2(dst, src))
 #define put_pids(pids)		__put_pids(pids, pids_last(pids))
 #define swap_pids(a, b)		__swap_pids(a, b, __pids_last2(a, b))
 #define pids_equal(a, b)	__pids_equal(a, b, __pids_last2(a, b))
+#endif
 
-extern struct task_struct *pid_task(struct pid *pid, enum pid_type);
+extern struct task_struct *__safec_nullable pid_task(struct pid *__safec_nullable pid, enum pid_type);
 static inline bool pid_has_task(struct pid *pid, enum pid_type type)
 {
 	return !hlist_empty(&pid->tasks[type]);
 }
-extern struct task_struct *get_pid_task(struct pid *pid, enum pid_type);
+extern struct task_struct *get_pid_task(struct pid *__safec_nullable pid, enum pid_type);
 
-extern struct pid *get_task_pid(struct task_struct *task, enum pid_type type);
+extern struct pid *__safec_nullable get_task_pid(struct task_struct *task, enum pid_type type);
 
 /*
  * these helpers must be called with the tasklist_lock write-held.
@@ -174,16 +254,17 @@ extern void transfer_pid(struct task_struct *old, struct task_struct *new,
  *
  * see also find_task_by_vpid() set in include/linux/sched.h
  */
-extern struct pid *find_pid_ns(int nr, struct pid_namespace *ns);
-extern struct pid *find_vpid(int nr);
+extern struct pid *__safec_nullable find_pid_ns(int nr, struct pid_namespace *ns);
+extern struct pid *__safec_nullable find_vpid(int nr);
 
 /*
  * Lookup a PID in the hash table, and return with it's count elevated.
  */
-extern struct pid *find_get_pid(int nr);
-extern struct pid *find_ge_pid(int nr, struct pid_namespace *);
+extern struct pid *__safec_nullable find_get_pid(int nr);
+extern struct pid *__safec_nullable find_ge_pid(int nr, struct pid_namespace *);
 
-extern struct pid *alloc_pid(struct pid_namespace *ns, pid_t *set_tid,
+extern struct pid *alloc_pid(struct pid_namespace *ns,
+			     pid_t *__safec_counted_by_or_null(set_tid_size) __safec_nullable set_tid,
 			     size_t set_tid_size);
 extern void free_pid(struct pid *pid);
 void free_pids(struct pid **pids);
@@ -199,6 +280,21 @@ extern void disable_pid_allocation(struct pid_namespace *ns);
  * 	is expected to be non-NULL. If @pid is NULL, caller should handle
  * 	the resulting NULL pid-ns.
  */
+#ifdef __SAFE_C__
+static inline struct pid_namespace *__safec_nullable ns_of_pid(struct pid *__safec_nullable pid)
+{
+	struct pid_namespace *__safec_nullable ns = NULL;
+	if (pid) {
+		const struct upid *__nums;
+		__unsafe {
+			__nums = __unsafe_forge_bidi_indexable(const struct upid *,
+				pid->numbers, (pid->level + 1) * sizeof(struct upid));
+		}
+		ns = __nums[pid->level].ns;
+	}
+	return ns;
+}
+#else
 static inline struct pid_namespace *ns_of_pid(struct pid *pid)
 {
 	struct pid_namespace *ns = NULL;
@@ -206,6 +302,7 @@ static inline struct pid_namespace *ns_of_pid(struct pid *pid)
 		ns = pid->numbers[pid->level].ns;
 	return ns;
 }
+#endif
 
 /*
  * is_child_reaper returns true if the pid is the init process
@@ -215,7 +312,16 @@ static inline struct pid_namespace *ns_of_pid(struct pid *pid)
  */
 static inline bool is_child_reaper(struct pid *pid)
 {
+#ifdef __SAFE_C__
+	const struct upid *__nums;
+	__unsafe {
+		__nums = __unsafe_forge_bidi_indexable(const struct upid *,
+			pid->numbers, (pid->level + 1) * sizeof(struct upid));
+	}
+	return __nums[pid->level].nr == 1;
+#else
 	return pid->numbers[pid->level].nr == 1;
+#endif
 }
 
 /*
@@ -229,6 +335,21 @@ static inline bool is_child_reaper(struct pid *pid)
  * see also task_xid_nr() etc in include/linux/sched.h
  */
 
+#ifdef __SAFE_C__
+static inline pid_t pid_nr(struct pid *__safec_nullable pid)
+{
+	pid_t nr = 0;
+	if (pid) {
+		const struct upid *__nums;
+		__unsafe {
+			__nums = __unsafe_forge_bidi_indexable(const struct upid *,
+				pid->numbers, (pid->level + 1) * sizeof(struct upid));
+		}
+		nr = __nums[0].nr;
+	}
+	return nr;
+}
+#else
 static inline pid_t pid_nr(struct pid *pid)
 {
 	pid_t nr = 0;
@@ -236,6 +357,7 @@ static inline pid_t pid_nr(struct pid *pid)
 		nr = pid->numbers[0].nr;
 	return nr;
 }
+#endif
 
 pid_t pid_nr_ns(struct pid *pid, struct pid_namespace *ns);
 pid_t pid_vnr(struct pid *pid);
@@ -291,14 +413,14 @@ static inline struct pid *task_pid(struct task_struct *task)
  *
  * see also pid_nr() etc in include/linux/pid.h
  */
-pid_t __task_pid_nr_ns(struct task_struct *task, enum pid_type type, struct pid_namespace *ns);
+pid_t __task_pid_nr_ns(struct task_struct *task, enum pid_type type, struct pid_namespace *__safec_nullable ns);
 
 static inline pid_t task_pid_nr(struct task_struct *tsk)
 {
 	return tsk->pid;
 }
 
-static inline pid_t task_pid_nr_ns(struct task_struct *tsk, struct pid_namespace *ns)
+static inline pid_t task_pid_nr_ns(struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
 	return __task_pid_nr_ns(tsk, PIDTYPE_PID, ns);
 }
@@ -329,7 +451,7 @@ static inline int pid_alive(const struct task_struct *p)
 	return READ_ONCE(p->thread_pid) != NULL;
 }
 
-static inline pid_t task_pgrp_nr_ns(struct task_struct *tsk, struct pid_namespace *ns)
+static inline pid_t task_pgrp_nr_ns(struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
 	return __task_pid_nr_ns(tsk, PIDTYPE_PGID, ns);
 }
@@ -340,7 +462,7 @@ static inline pid_t task_pgrp_vnr(struct task_struct *tsk)
 }
 
 
-static inline pid_t task_session_nr_ns(struct task_struct *tsk, struct pid_namespace *ns)
+static inline pid_t task_session_nr_ns(struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
 	return __task_pid_nr_ns(tsk, PIDTYPE_SID, ns);
 }
@@ -350,7 +472,7 @@ static inline pid_t task_session_vnr(struct task_struct *tsk)
 	return __task_pid_nr_ns(tsk, PIDTYPE_SID, NULL);
 }
 
-static inline pid_t task_tgid_nr_ns(struct task_struct *tsk, struct pid_namespace *ns)
+static inline pid_t task_tgid_nr_ns(struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
 	return __task_pid_nr_ns(tsk, PIDTYPE_TGID, ns);
 }
@@ -360,7 +482,7 @@ static inline pid_t task_tgid_vnr(struct task_struct *tsk)
 	return __task_pid_nr_ns(tsk, PIDTYPE_TGID, NULL);
 }
 
-static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, struct pid_namespace *ns)
+static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
 	pid_t pid = 0;
 

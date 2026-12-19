@@ -85,11 +85,15 @@ EXPORT_SYMBOL(vfs_get_fsid);
 
 int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = path->mnt;
 	int error;
 
-	error = statfs_by_dentry(path->dentry, buf);
+	if (!dentry || !mnt)
+		return -EINVAL;
+	error = statfs_by_dentry(dentry, buf);
 	if (!error)
-		buf->f_flags = calculate_f_flags(path->mnt);
+		buf->f_flags = calculate_f_flags(mnt);
 	return error;
 }
 EXPORT_SYMBOL(vfs_statfs);
@@ -235,11 +239,17 @@ SYSCALL_DEFINE3(fstatfs64, unsigned int, fd, size_t, sz, struct statfs64 __user 
 static int vfs_ustat(dev_t dev, struct kstatfs *sbuf)
 {
 	struct super_block *s = user_get_super(dev, false);
+	struct dentry *__safec_nullable root;
 	int err;
 	if (!s)
 		return -EINVAL;
 
-	err = statfs_by_dentry(s->s_root, sbuf);
+	root = s->s_root;
+	if (!root) {
+		drop_super(s);
+		return -EINVAL;
+	}
+	err = statfs_by_dentry(root, sbuf);
 	drop_super(s);
 	return err;
 }

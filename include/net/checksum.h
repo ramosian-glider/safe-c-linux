@@ -16,6 +16,7 @@
 #define _CHECKSUM_H
 
 #include <linux/errno.h>
+#include <linux/bitops.h>
 #include <asm/types.h>
 #include <asm/byteorder.h>
 #include <asm/checksum.h>
@@ -165,7 +166,13 @@ void inet_proto_csum_replace2(__sum16 *sum, struct sk_buff *skb,
 static __always_inline __wsum remcsum_adjust(void *ptr, __wsum csum,
 					     int start, int offset)
 {
+#ifdef __SAFE_C__
+	__sum16 *psum;
+
+	__unsafe { psum = __unsafe_forge_single(__sum16 *, (unsigned long)ptr + offset); }
+#else
 	__sum16 *psum = (__sum16 *)(ptr + offset);
+#endif
 	__wsum delta;
 
 	/* Subtract out checksum up to start */

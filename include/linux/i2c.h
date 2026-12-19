@@ -103,11 +103,21 @@ static inline int i2c_master_recv_dmasafe(const struct i2c_client *client,
  *
  * Returns negative errno, or else the number of bytes written.
  */
+#ifdef __SAFE_C__
+static inline int i2c_master_send(const struct i2c_client *client,
+				  const char *__single buf, int count)
+{
+	__unsafe {
+		return i2c_transfer_buffer_flags(client, (char *)buf, count, 0);
+	}
+};
+#else
 static inline int i2c_master_send(const struct i2c_client *client,
 				  const char *buf, int count)
 {
 	return i2c_transfer_buffer_flags(client, (char *)buf, count, 0);
 };
+#endif
 
 /**
  * i2c_master_send_dmasafe - issue a single I2C message in master transmit mode
@@ -118,12 +128,23 @@ static inline int i2c_master_send(const struct i2c_client *client,
  *
  * Returns negative errno, or else the number of bytes written.
  */
+#ifdef __SAFE_C__
+static inline int i2c_master_send_dmasafe(const struct i2c_client *client,
+					  const char *__single buf, int count)
+{
+	__unsafe {
+		return i2c_transfer_buffer_flags(client, (char *)buf, count,
+						 I2C_M_DMA_SAFE);
+	}
+};
+#else
 static inline int i2c_master_send_dmasafe(const struct i2c_client *client,
 					  const char *buf, int count)
 {
 	return i2c_transfer_buffer_flags(client, (char *)buf, count,
 					 I2C_M_DMA_SAFE);
 };
+#endif
 
 /* Transfer num messages.
  */
@@ -501,9 +522,9 @@ i2c_new_ancillary_device(struct i2c_client *client,
 
 void i2c_unregister_device(struct i2c_client *client);
 
-struct i2c_client *i2c_verify_client(struct device *dev);
+struct i2c_client *__safec_nullable i2c_verify_client(struct device *dev);
 #else
-static inline struct i2c_client *i2c_verify_client(struct device *dev)
+static inline struct i2c_client *__safec_nullable i2c_verify_client(struct device *dev)
 {
 	return NULL;
 }
@@ -796,7 +817,7 @@ static inline void i2c_set_adapdata(struct i2c_adapter *adap, void *data)
 	dev_set_drvdata(&adap->dev, data);
 }
 
-static inline struct i2c_adapter *
+static inline struct i2c_adapter *__safec_nullable
 i2c_parent_is_i2c_adapter(const struct i2c_adapter *adapter)
 {
 #if IS_ENABLED(CONFIG_I2C_MUX)
@@ -1021,29 +1042,29 @@ int i2c_handle_smbus_host_notify(struct i2c_adapter *adap, unsigned short addr);
 	builtin_driver(__i2c_driver, i2c_add_driver)
 
 /* must call put_device() when done with returned i2c_client device */
-struct i2c_client *i2c_find_device_by_fwnode(struct fwnode_handle *fwnode);
+struct i2c_client *__safec_nullable i2c_find_device_by_fwnode(struct fwnode_handle *fwnode);
 
 /* must call put_device() when done with returned i2c_adapter device */
-struct i2c_adapter *i2c_find_adapter_by_fwnode(struct fwnode_handle *fwnode);
+struct i2c_adapter *__safec_nullable i2c_find_adapter_by_fwnode(struct fwnode_handle *fwnode);
 
 /* must call i2c_put_adapter() when done with returned i2c_adapter device */
-struct i2c_adapter *i2c_get_adapter_by_fwnode(struct fwnode_handle *fwnode);
+struct i2c_adapter *__safec_nullable i2c_get_adapter_by_fwnode(struct fwnode_handle *fwnode);
 
 #else /* I2C */
 
-static inline struct i2c_client *
+static inline struct i2c_client *__safec_nullable
 i2c_find_device_by_fwnode(struct fwnode_handle *fwnode)
 {
 	return NULL;
 }
 
-static inline struct i2c_adapter *
+static inline struct i2c_adapter *__safec_nullable
 i2c_find_adapter_by_fwnode(struct fwnode_handle *fwnode)
 {
 	return NULL;
 }
 
-static inline struct i2c_adapter *
+static inline struct i2c_adapter *__safec_nullable
 i2c_get_adapter_by_fwnode(struct fwnode_handle *fwnode)
 {
 	return NULL;
@@ -1053,19 +1074,19 @@ i2c_get_adapter_by_fwnode(struct fwnode_handle *fwnode)
 
 #if IS_ENABLED(CONFIG_OF)
 /* must call put_device() when done with returned i2c_client device */
-static inline struct i2c_client *of_find_i2c_device_by_node(struct device_node *node)
+static inline struct i2c_client *__safec_nullable of_find_i2c_device_by_node(struct device_node *node)
 {
 	return i2c_find_device_by_fwnode(of_fwnode_handle(node));
 }
 
 /* must call put_device() when done with returned i2c_adapter device */
-static inline struct i2c_adapter *of_find_i2c_adapter_by_node(struct device_node *node)
+static inline struct i2c_adapter *__safec_nullable of_find_i2c_adapter_by_node(struct device_node *node)
 {
 	return i2c_find_adapter_by_fwnode(of_fwnode_handle(node));
 }
 
 /* must call i2c_put_adapter() when done with returned i2c_adapter device */
-static inline struct i2c_adapter *of_get_i2c_adapter_by_node(struct device_node *node)
+static inline struct i2c_adapter *__safec_nullable of_get_i2c_adapter_by_node(struct device_node *node)
 {
 	return i2c_get_adapter_by_fwnode(of_fwnode_handle(node));
 }
@@ -1075,17 +1096,17 @@ int of_i2c_get_board_info(struct device *dev, struct device_node *node,
 
 #else
 
-static inline struct i2c_client *of_find_i2c_device_by_node(struct device_node *node)
+static inline struct i2c_client *__safec_nullable of_find_i2c_device_by_node(struct device_node *node)
 {
 	return NULL;
 }
 
-static inline struct i2c_adapter *of_find_i2c_adapter_by_node(struct device_node *node)
+static inline struct i2c_adapter *__safec_nullable of_find_i2c_adapter_by_node(struct device_node *node)
 {
 	return NULL;
 }
 
-static inline struct i2c_adapter *of_get_i2c_adapter_by_node(struct device_node *node)
+static inline struct i2c_adapter *__safec_nullable of_get_i2c_adapter_by_node(struct device_node *node)
 {
 	return NULL;
 }
@@ -1110,7 +1131,7 @@ u32 i2c_acpi_find_bus_speed(struct device *dev);
 struct i2c_client *i2c_acpi_new_device_by_fwnode(struct fwnode_handle *fwnode,
 						 int index,
 						 struct i2c_board_info *info);
-struct i2c_adapter *i2c_acpi_find_adapter_by_handle(acpi_handle handle);
+struct i2c_adapter *__safec_nullable i2c_acpi_find_adapter_by_handle(acpi_handle handle);
 bool i2c_acpi_waive_d0_probe(struct device *dev);
 #else
 static inline bool i2c_acpi_get_i2c_resource(struct acpi_resource *ares,
@@ -1130,9 +1151,11 @@ static inline struct i2c_client *i2c_acpi_new_device_by_fwnode(
 					struct fwnode_handle *fwnode, int index,
 					struct i2c_board_info *info)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return ERR_PTR(-ENODEV);
+	}
 }
-static inline struct i2c_adapter *i2c_acpi_find_adapter_by_handle(acpi_handle handle)
+static inline struct i2c_adapter *__safec_nullable i2c_acpi_find_adapter_by_handle(acpi_handle handle)
 {
 	return NULL;
 }

@@ -33,29 +33,38 @@
  * This always matches against the boot cpu, assuming models and features are
  * consistent over all CPUs.
  */
-const struct x86_cpu_id *x86_match_cpu(const struct x86_cpu_id *match)
+const struct x86_cpu_id *__safec_nullable x86_match_cpu(const struct x86_cpu_id *match)
 {
 	const struct x86_cpu_id *m;
 	struct cpuinfo_x86 *c = &boot_cpu_data;
 
-	for (m = match; m->flags & X86_CPU_ID_FLAG_ENTRY_VALID; m++) {
+	for (m = match; m->flags & X86_CPU_ID_FLAG_ENTRY_VALID;) {
 		if (m->vendor != X86_VENDOR_ANY && c->x86_vendor != m->vendor)
-			continue;
+			goto next;
 		if (m->family != X86_FAMILY_ANY && c->x86 != m->family)
-			continue;
+			goto next;
 		if (m->model != X86_MODEL_ANY && c->x86_model != m->model)
-			continue;
+			goto next;
 		if (m->steppings != X86_STEPPING_ANY &&
 		    !(BIT(c->x86_stepping) & m->steppings))
-			continue;
+			goto next;
 		if (m->platform_mask != X86_PLATFORM_ANY &&
 		    !(BIT(c->intel_platform_id) & m->platform_mask))
-			continue;
+			goto next;
 		if (m->feature != X86_FEATURE_ANY && !cpu_has(c, m->feature))
-			continue;
+			goto next;
 		if (m->type != X86_CPU_TYPE_ANY && c->topo.cpu_type != m->type)
-			continue;
+			goto next;
 		return m;
+next:
+#ifdef __SAFE_C__
+		__unsafe {
+			m = __unsafe_forge_single(const struct x86_cpu_id *,
+				(unsigned long)m + sizeof(*m));
+		}
+#else
+		m++;
+#endif
 	}
 	return NULL;
 }

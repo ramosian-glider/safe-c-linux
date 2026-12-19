@@ -81,7 +81,7 @@ static inline bool node_is_toptier(int node)
 /*
  * CONFIG_NUMA implementation returns non NULL error.
  */
-static inline struct memory_dev_type *alloc_memory_type(int adistance)
+static inline struct memory_dev_type *__safec_nullable alloc_memory_type(int adistance)
 {
 	return NULL;
 }
@@ -142,7 +142,7 @@ static inline int mt_perf_to_adistance(struct access_coordinate *perf, int *adis
 	return -EIO;
 }
 
-static inline struct memory_dev_type *mt_find_alloc_memory_type(int adist,
+static inline struct memory_dev_type *__safec_nullable mt_find_alloc_memory_type(int adist,
 								struct list_head *memory_types)
 {
 	return NULL;

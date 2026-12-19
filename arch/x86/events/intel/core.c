@@ -2802,8 +2802,10 @@ static void __intel_pmu_enable_all(int added, bool pmi)
 		struct perf_event *event =
 			cpuc->events[INTEL_PMC_IDX_FIXED_BTS];
 
-		if (WARN_ON_ONCE(!event))
+		if (!event) {
+			WARN_ON_ONCE(1);
 			return;
+		}
 
 		intel_pmu_enable_bts(event->hw.config);
 	}
@@ -2824,7 +2826,17 @@ __intel_pmu_snapshot_branch_stack(struct perf_branch_entry *entries,
 	intel_pmu_lbr_read();
 	cnt = min_t(unsigned int, cnt, x86_pmu.lbr_nr);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t bytes = sizeof(struct perf_branch_entry) * cnt;
+
+		memcpy(__unsafe_forge_bidi_indexable(struct perf_branch_entry *,
+						     entries, bytes),
+		       cpuc->lbr_entries, bytes);
+	}
+#else
 	memcpy(entries, cpuc->lbr_entries, sizeof(struct perf_branch_entry) * cnt);
+#endif
 	intel_pmu_enable_all(0);
 	local_irq_restore(flags);
 	return cnt;
@@ -3042,10 +3054,11 @@ static inline void __intel_pmu_update_event_ext(int idx, u64 ext)
 
 	if (idx < INTEL_PMC_IDX_FIXED) {
 		msr = MSR_IA32_PMC_V6_GP0_CFG_C +
-		      x86_pmu.addr_offset(idx, false);
+		      (x86_pmu.addr_offset ? x86_pmu.addr_offset(idx, false) : idx);
 	} else {
 		msr = MSR_IA32_PMC_V6_FX0_CFG_C +
-		      x86_pmu.addr_offset(idx - INTEL_PMC_IDX_FIXED, false);
+		      (x86_pmu.addr_offset ? x86_pmu.addr_offset(idx - INTEL_PMC_IDX_FIXED, false) :
+		       (idx - INTEL_PMC_IDX_FIXED));
 	}
 
 	cpuc->cfg_c_val[idx] = ext;
@@ -3252,6 +3265,8 @@ static void update_saved_topdown_regs(struct perf_event *event, u64 slots,
 		if (!is_topdown_idx(idx))
 			continue;
 		other = cpuc->events[idx];
+		if (!other)
+			continue;
 		other->hw.saved_slots = slots;
 		other->hw.saved_metric = metrics;
 	}
@@ -3264,7 +3279,8 @@ static void update_saved_topdown_regs(struct perf_event *event, u64 slots,
  * modify by a NMI. PMU has to be disabled before calling this function.
  */
 
-static u64 intel_update_topdown_event(struct perf_event *event, int metric_end, u64 *val)
+static u64 intel_update_topdown_event(struct perf_event *__safec_nullable event, int metric_end,
+				      u64 *__safec_counted_by_or_null(2) __safec_nullable val)
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
 	struct perf_event *other;
@@ -3295,6 +3311,8 @@ static u64 intel_update_topdown_event(struct perf_event *event, int metric_end, 
 		if (!is_topdown_idx(idx))
 			continue;
 		other = cpuc->events[idx];
+		if (!other)
+			continue;
 		__icl_update_topdown_event(other, slots, metrics,
 					   event ? event->hw.saved_slots : 0,
 					   event ? event->hw.saved_metric : 0);
@@ -3332,7 +3350,8 @@ static u64 intel_update_topdown_event(struct perf_event *event, int metric_end, 
 	return slots;
 }
 
-static u64 icl_update_topdown_event(struct perf_event *event, u64 *val)
+static u64 icl_update_topdown_event(struct perf_event *__safec_nullable event,
+				    u64 *__safec_counted_by_or_null(2) __safec_nullable val)
 {
 	return intel_update_topdown_event(event, INTEL_PMC_IDX_METRIC_BASE +
 						 x86_pmu.num_topdown_events - 1,
@@ -3434,11 +3453,13 @@ static void intel_pmu_config_acr(int idx, u64 mask, u32 reload)
 	if (idx < INTEL_PMC_IDX_FIXED) {
 		msr_b = MSR_IA32_PMC_V6_GP0_CFG_B;
 		msr_c = MSR_IA32_PMC_V6_GP0_CFG_C;
-		msr_offset = x86_pmu.addr_offset(idx, false);
+		msr_offset = x86_pmu.addr_offset ? x86_pmu.addr_offset(idx, false) : idx;
 	} else {
 		msr_b = MSR_IA32_PMC_V6_FX0_CFG_B;
 		msr_c = MSR_IA32_PMC_V6_FX0_CFG_C;
-		msr_offset = x86_pmu.addr_offset(idx - INTEL_PMC_IDX_FIXED, false);
+		msr_offset = x86_pmu.addr_offset ?
+			x86_pmu.addr_offset(idx - INTEL_PMC_IDX_FIXED, false) :
+			(idx - INTEL_PMC_IDX_FIXED);
 	}
 
 	if (cpuc->acr_cfg_b[idx] != mask) {
@@ -3801,7 +3822,7 @@ static int x86_pmu_handle_guest_pebs(struct pt_regs *regs,
 
 	for_each_set_bit(bit, (unsigned long *)&guest_pebs_idxs, X86_PMC_IDX_MAX) {
 		event = cpuc->events[bit];
-		if (!event->attr.precise_ip)
+		if (!event || !event->attr.precise_ip)
 			continue;
 
 		perf_sample_data_init(data, 0, event->hw.last_period);
@@ -3884,9 +3905,13 @@ static int handle_pmi_common(struct pt_regs *regs, u64 status)
 		 * counter 3 and perf metrics counts if they are in counter group,
 		 * unnecessary to update again.
 		 */
-		if (cpuc->events[INTEL_PMC_IDX_FIXED_SLOTS] &&
-		    is_pebs_counter_event_group(cpuc->events[INTEL_PMC_IDX_FIXED_SLOTS]))
-			status &= ~GLOBAL_STATUS_PERF_METRICS_OVF_BIT;
+		{
+			struct perf_event *slots_event =
+				cpuc->events[INTEL_PMC_IDX_FIXED_SLOTS];
+
+			if (slots_event && is_pebs_counter_event_group(slots_event))
+				status &= ~GLOBAL_STATUS_PERF_METRICS_OVF_BIT;
+		}
 	}
 
 	/*
@@ -3899,9 +3924,13 @@ static int handle_pmi_common(struct pt_regs *regs, u64 status)
 		if (!handled)
 			handled++;
 
-		if (cpuc->events[INTEL_PMC_IDX_FIXED_SLOTS] &&
-		    is_pebs_counter_event_group(cpuc->events[INTEL_PMC_IDX_FIXED_SLOTS]))
-			status &= ~GLOBAL_STATUS_PERF_METRICS_OVF_BIT;
+		{
+			struct perf_event *slots_event =
+				cpuc->events[INTEL_PMC_IDX_FIXED_SLOTS];
+
+			if (slots_event && is_pebs_counter_event_group(slots_event))
+				status &= ~GLOBAL_STATUS_PERF_METRICS_OVF_BIT;
+		}
 	}
 
 	/*
@@ -4025,12 +4054,16 @@ again:
 	intel_pmu_lbr_read();
 	intel_pmu_ack_status(status);
 	if (++loops > 100) {
+#ifdef __SAFE_C__
+		static _Atomic int warned;
+#else
 		static bool warned;
+#endif
 
 		if (!warned) {
 			WARN(1, "perfevents: irq loop stuck!\n");
 			perf_event_print_debug();
-			warned = true;
+			warned = 1;
 		}
 		intel_pmu_reset();
 		goto done;
@@ -4064,7 +4097,7 @@ done:
 	return handled;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 intel_bts_constraints(struct perf_event *event)
 {
 	if (unlikely(intel_pmu_has_bts(event)))
@@ -4076,7 +4109,7 @@ intel_bts_constraints(struct perf_event *event)
 /*
  * Note: matches a fake event, like Fixed2.
  */
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 intel_vlbr_constraints(struct perf_event *event)
 {
 	struct event_constraint *c = &vlbr_constraint;
@@ -4094,6 +4127,9 @@ static int intel_alt_er(struct cpu_hw_events *cpuc,
 {
 	struct extra_reg *extra_regs = hybrid(cpuc->pmu, extra_regs);
 	int alt_idx = idx;
+
+	if (!extra_regs)
+		return idx;
 
 	switch (idx) {
 	case EXTRA_REG_RSP_0 ... EXTRA_REG_RSP_1:
@@ -4130,6 +4166,9 @@ static void intel_fixup_er(struct perf_event *event, int idx)
 	struct extra_reg *extra_regs = hybrid(event->pmu, extra_regs);
 	int er_idx;
 
+	if (!extra_regs)
+		return;
+
 	event->hw.extra_reg.idx = idx;
 	switch (idx) {
 	case EXTRA_REG_RSP_0 ... EXTRA_REG_RSP_1:
@@ -4158,15 +4197,19 @@ static void intel_fixup_er(struct perf_event *event, int idx)
  * per-cpu: to be shared between the various events on a single PMU
  * per-core: per-cpu + shared by HT threads
  */
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 __intel_shared_reg_get_constraints(struct cpu_hw_events *cpuc,
 				   struct perf_event *event,
 				   struct hw_perf_event_extra *reg)
 {
 	struct event_constraint *c = &emptyconstraint;
+	struct intel_shared_regs *shared_regs = cpuc->shared_regs;
 	struct er_account *era;
 	unsigned long flags;
 	int idx = reg->idx;
+
+	if (!shared_regs)
+		return c;
 
 	/*
 	 * reg->alloc can be set due to existing state, so for fake cpuc we
@@ -4177,7 +4220,7 @@ __intel_shared_reg_get_constraints(struct cpu_hw_events *cpuc,
 		return NULL; /* call x86_get_event_constraint() */
 
 again:
-	era = &cpuc->shared_regs->regs[idx];
+	era = &shared_regs->regs[idx];
 	/*
 	 * we use spin_lock_irqsave() to avoid lockdep issues when
 	 * passing a fake cpuc
@@ -4237,6 +4280,7 @@ static void
 __intel_shared_reg_put_constraints(struct cpu_hw_events *cpuc,
 				   struct hw_perf_event_extra *reg)
 {
+	struct intel_shared_regs *shared_regs = cpuc->shared_regs;
 	struct er_account *era;
 
 	/*
@@ -4247,10 +4291,10 @@ __intel_shared_reg_put_constraints(struct cpu_hw_events *cpuc,
 	 * (reg->alloc) and we don't care about leaving inconsistent cpuc state
 	 * either since it'll be thrown out.
 	 */
-	if (!reg->alloc || cpuc->is_fake)
+	if (!reg->alloc || cpuc->is_fake || !shared_regs)
 		return;
 
-	era = &cpuc->shared_regs->regs[reg->idx];
+	era = &shared_regs->regs[reg->idx];
 
 	/* one fewer user */
 	atomic_dec(&era->ref);
@@ -4259,7 +4303,7 @@ __intel_shared_reg_put_constraints(struct cpu_hw_events *cpuc,
 	reg->alloc = 0;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 intel_shared_regs_constraints(struct cpu_hw_events *cpuc,
 			      struct perf_event *event)
 {
@@ -4343,8 +4387,10 @@ intel_start_scheduling(struct cpu_hw_events *cpuc)
 	/*
 	 * no exclusion needed
 	 */
-	if (WARN_ON_ONCE(!excl_cntrs))
+	if (!excl_cntrs) {
+		WARN_ON_ONCE(1);
 		return;
+	}
 
 	xl = &excl_cntrs->states[tid];
 
@@ -4367,8 +4413,10 @@ static void intel_commit_scheduling(struct cpu_hw_events *cpuc, int idx, int cnt
 	if (cpuc->is_fake || !is_ht_workaround_enabled())
 		return;
 
-	if (WARN_ON_ONCE(!excl_cntrs))
+	if (!excl_cntrs || !c) {
+		WARN_ON_ONCE(!excl_cntrs);
 		return;
+	}
 
 	if (!(c->flags & PERF_X86_EVENT_DYNAMIC))
 		return;
@@ -4398,8 +4446,10 @@ intel_stop_scheduling(struct cpu_hw_events *cpuc)
 	/*
 	 * no exclusion needed
 	 */
-	if (WARN_ON_ONCE(!excl_cntrs))
+	if (!excl_cntrs) {
+		WARN_ON_ONCE(1);
 		return;
+	}
 
 	xl = &excl_cntrs->states[tid];
 
@@ -4413,7 +4463,10 @@ intel_stop_scheduling(struct cpu_hw_events *cpuc)
 static struct event_constraint *
 dyn_constraint(struct cpu_hw_events *cpuc, struct event_constraint *c, int idx)
 {
-	WARN_ON_ONCE(!cpuc->constraint_list);
+	if (!cpuc->constraint_list || idx < 0 || idx >= X86_PMC_IDX_MAX) {
+		WARN_ON_ONCE(1);
+		return c;
+	}
 
 	if (!(c->flags & PERF_X86_EVENT_DYNAMIC)) {
 		struct event_constraint *cx;
@@ -4421,7 +4474,17 @@ dyn_constraint(struct cpu_hw_events *cpuc, struct event_constraint *c, int idx)
 		/*
 		 * grab pre-allocated constraint entry
 		 */
+#ifdef __SAFE_C__
+		__unsafe {
+			struct event_constraint *list =
+				__unsafe_forge_bidi_indexable(struct event_constraint *,
+							      cpuc->constraint_list,
+							      X86_PMC_IDX_MAX * sizeof(*cx));
+			cx = &list[idx];
+		}
+#else
 		cx = &cpuc->constraint_list[idx];
+#endif
 
 		/*
 		 * initialize dynamic constraint
@@ -4458,8 +4521,10 @@ intel_get_excl_constraints(struct cpu_hw_events *cpuc, struct perf_event *event,
 	/*
 	 * no exclusion needed
 	 */
-	if (WARN_ON_ONCE(!excl_cntrs))
+	if (!excl_cntrs) {
+		WARN_ON_ONCE(1);
 		return c;
+	}
 
 	/*
 	 * because we modify the constraint, we need
@@ -4586,8 +4651,10 @@ static void intel_put_excl_constraints(struct cpu_hw_events *cpuc,
 	if (cpuc->is_fake)
 		return;
 
-	if (WARN_ON_ONCE(!excl_cntrs))
+	if (!excl_cntrs) {
+		WARN_ON_ONCE(1);
 		return;
+	}
 
 	if (hwc->flags & PERF_X86_EVENT_EXCL_ACCT) {
 		hwc->flags &= ~PERF_X86_EVENT_EXCL_ACCT;
@@ -5300,7 +5367,7 @@ static int intel_pmu_hw_config(struct perf_event *event)
 				if (is_mem_loads_aux_event(sibling))
 					break;
 			}
-			if (list_entry_is_head(sibling, &leader->sibling_list, sibling_list))
+			if (!sibling || list_entry_is_head(sibling, &leader->sibling_list, sibling_list))
 				return -ENODATA;
 		}
 	}
@@ -5447,12 +5514,16 @@ static struct perf_guest_switch_msr *core_guest_get_msrs(int *nr,
 	int idx;
 
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct perf_event *event = cpuc->events[idx];
+		struct perf_event *event;
 
 		arr[idx].msr = x86_pmu_config_addr(idx);
 		arr[idx].host = arr[idx].guest = 0;
 
 		if (!test_bit(idx, cpuc->active_mask))
+			continue;
+
+		event = cpuc->events[idx];
+		if (!event)
 			continue;
 
 		arr[idx].host = arr[idx].guest =
@@ -5480,13 +5551,15 @@ static void core_pmu_enable_all(int added)
 	int idx;
 
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct hw_perf_event *hwc = &cpuc->events[idx]->hw;
+		struct perf_event *event;
 
-		if (!test_bit(idx, cpuc->active_mask) ||
-				cpuc->events[idx]->attr.exclude_host)
+		if (!test_bit(idx, cpuc->active_mask))
+			continue;
+		event = cpuc->events[idx];
+		if (!event || event->attr.exclude_host)
 			continue;
 
-		__x86_pmu_enable_event(hwc, ARCH_PERFMON_EVENTSEL_ENABLE);
+		__x86_pmu_enable_event(&event->hw, ARCH_PERFMON_EVENTSEL_ENABLE);
 	}
 }
 
@@ -5870,7 +5943,15 @@ static ssize_t umask2_show(struct device *dev,
 			   struct device_attribute *attr,
 			   char *page)
 {
+#ifdef __SAFE_C__
+	struct pmu *pmu;
+	u64 mask;
+
+	__unsafe { pmu = __unsafe_forge_single(struct pmu *, dev_get_drvdata(dev)); }
+	mask = hybrid(pmu, config_mask) & ARCH_PERFMON_EVENTSEL_UMASK2;
+#else
 	u64 mask = hybrid(dev_get_drvdata(dev), config_mask) & ARCH_PERFMON_EVENTSEL_UMASK2;
+#endif
 
 	if (mask == ARCH_PERFMON_EVENTSEL_UMASK2)
 		return sprintf(page, "config:8-15,40-47\n");
@@ -5906,6 +5987,23 @@ evtsel_ext_is_visible(struct kobject *kobj, struct attribute *attr, int i)
 	if (i == 0)
 		return attr->mode;
 
+#ifdef __SAFE_C__
+	{
+		struct pmu *pmu;
+
+		__unsafe { pmu = __unsafe_forge_single(struct pmu *, dev_get_drvdata(dev)); }
+		mask = hybrid(pmu, config_mask);
+		if (i == 1)
+			return (mask & ARCH_PERFMON_EVENTSEL_EQ) ? attr->mode : 0;
+
+		/* PERF_CAPABILITIES.RDPMC_METRICS_CLEAR */
+		if (i == 2) {
+			union perf_capabilities intel_cap = hybrid(pmu, intel_cap);
+
+			return intel_cap.rdpmc_metrics_clear ? attr->mode : 0;
+		}
+	}
+#else
 	mask = hybrid(dev_get_drvdata(dev), config_mask);
 	if (i == 1)
 		return (mask & ARCH_PERFMON_EVENTSEL_EQ) ? attr->mode : 0;
@@ -5916,6 +6014,7 @@ evtsel_ext_is_visible(struct kobject *kobj, struct attribute *attr, int i)
 
 		return intel_cap.rdpmc_metrics_clear ? attr->mode : 0;
 	}
+#endif
 
 	return 0;
 }
@@ -6004,7 +6103,11 @@ err_constraint_list:
 
 err_shared_regs:
 	kfree(cpuc->shared_regs);
+#ifdef __SAFE_C__
+	__unsafe { cpuc->shared_regs = 0; }
+#else
 	cpuc->shared_regs = NULL;
+#endif
 
 err:
 	return -ENOMEM;
@@ -6030,7 +6133,9 @@ static int intel_pmu_cpu_prepare(int cpu)
 
 static void flip_smm_bit(void *data)
 {
-	unsigned long set = *(unsigned long *)data;
+	unsigned long set;
+
+	__unsafe { set = *(unsigned long *)data; }
 
 	if (set > 0) {
 		msr_set_bit(MSR_IA32_DEBUGCTLMSR,
@@ -6113,7 +6218,7 @@ static void __intel_pmu_check_dyn_constr(struct event_constraint *constr,
 		if (new_weight <= 1)
 			continue;
 
-		for_each_event_constraint(c2, c1 + 1) {
+		for_each_event_constraint(c2, __safec_ec_next(c1)) {
 			bool check_fail = false;
 
 			check_mask = c2->idxmsk64 & mask;
@@ -6233,7 +6338,7 @@ static void intel_pmu_check_event_constraints_all(struct pmu *pmu)
 		intel_pmu_check_dyn_constr(pmu, pebs_constraints, cntr_mask);
 }
 
-static void intel_pmu_check_extra_regs(struct extra_reg *extra_regs);
+static void intel_pmu_check_extra_regs(struct extra_reg *__safec_nullable extra_regs);
 
 static inline bool intel_pmu_broken_perf_cap(void)
 {
@@ -6412,7 +6517,7 @@ static void intel_pmu_check_hybrid_pmus(struct x86_hybrid_pmu *pmu)
 	intel_pmu_check_extra_regs(pmu->extra_regs);
 }
 
-static struct x86_hybrid_pmu *find_hybrid_pmu_for_cpu(void)
+static struct x86_hybrid_pmu *__safec_nullable find_hybrid_pmu_for_cpu(void)
 {
 	struct cpuinfo_x86 *c = &cpu_data(smp_processor_id());
 	enum intel_cpu_type cpu_type = c->topo.intel_type;
@@ -6430,6 +6535,9 @@ static struct x86_hybrid_pmu *find_hybrid_pmu_for_cpu(void)
 		else
 			return NULL;
 	}
+
+	if (!x86_pmu.hybrid_pmu)
+		return NULL;
 
 	/*
 	 * This essentially just maps between the 'hybrid_cpu_type'
@@ -6463,8 +6571,13 @@ static bool init_hybrid_pmu(int cpu)
 	struct cpu_hw_events *cpuc = &per_cpu(cpu_hw_events, cpu);
 	struct x86_hybrid_pmu *pmu = find_hybrid_pmu_for_cpu();
 
-	if (WARN_ON_ONCE(!pmu || (pmu->pmu.type == -1))) {
+	if (!pmu || (pmu->pmu.type == -1)) {
+		WARN_ON_ONCE(1);
+#ifdef __SAFE_C__
+		__unsafe { cpuc->pmu = 0; }
+#else
 		cpuc->pmu = NULL;
+#endif
 		return false;
 	}
 
@@ -6476,7 +6589,11 @@ static bool init_hybrid_pmu(int cpu)
 	intel_pmu_check_hybrid_pmus(pmu);
 
 	if (!check_hw_exists(pmu->cntr_mask, pmu->fixed_cntr_mask)) {
+#ifdef __SAFE_C__
+		__unsafe { cpuc->pmu = 0; }
+#else
 		cpuc->pmu = NULL;
+#endif
 		return false;
 	}
 
@@ -6571,15 +6688,17 @@ static void intel_pmu_cpu_starting(int cpu)
 			sibling = &per_cpu(cpu_hw_events, i);
 			c = sibling->excl_cntrs;
 			if (c && c->core_id == core_id) {
-				cpuc->kfree_on_online[1] = cpuc->excl_cntrs;
+				__unsafe { cpuc->kfree_on_online[1] = cpuc->excl_cntrs; }
 				cpuc->excl_cntrs = c;
 				if (!sibling->excl_thread_id)
 					cpuc->excl_thread_id = 1;
 				break;
 			}
 		}
-		cpuc->excl_cntrs->core_id = core_id;
-		cpuc->excl_cntrs->refcnt++;
+		if (cpuc->excl_cntrs) {
+			cpuc->excl_cntrs->core_id = core_id;
+			cpuc->excl_cntrs->refcnt++;
+		}
 	}
 }
 
@@ -6612,7 +6731,11 @@ void intel_cpuc_finish(struct cpu_hw_events *cpuc)
 	if (pc) {
 		if (pc->core_id == -1 || --pc->refcnt == 0)
 			kfree(pc);
+#ifdef __SAFE_C__
+		__unsafe { cpuc->shared_regs = 0; }
+#else
 		cpuc->shared_regs = NULL;
+#endif
 	}
 
 	free_excl_cntrs(cpuc);
@@ -7003,7 +7126,7 @@ static __init void intel_sandybridge_quirk(void)
 	cpus_read_unlock();
 }
 
-static const struct { int id; char *name; } intel_arch_events_map[] __initconst = {
+static const struct { int id; const char *name; } intel_arch_events_map[] __initconst = {
 	{ PERF_COUNT_HW_CPU_CYCLES, "cpu cycles" },
 	{ PERF_COUNT_HW_INSTRUCTIONS, "instructions" },
 	{ PERF_COUNT_HW_BUS_CYCLES, "bus cycles" },
@@ -7398,7 +7521,14 @@ acr_is_visible(struct kobject *kobj, struct attribute *attr, int i)
 {
 	struct device *dev = kobj_to_dev(kobj);
 
+#ifdef __SAFE_C__
+	struct pmu *pmu;
+
+	__unsafe { pmu = __unsafe_forge_single(struct pmu *, dev_get_drvdata(dev)); }
+	return intel_pmu_has_acr(pmu) ? attr->mode : 0;
+#else
 	return intel_pmu_has_acr(dev_get_drvdata(dev)) ? attr->mode : 0;
+#endif
 }
 
 static struct attribute_group group_events_td  = {
@@ -7772,7 +7902,7 @@ static const struct attribute_group *hybrid_attr_update[] = {
 	NULL,
 };
 
-static struct attribute *empty_attrs;
+static struct attribute *__safec_nullable empty_attrs;
 
 static void intel_pmu_check_event_constraints(struct event_constraint *event_constraints,
 					      u64 cntr_mask,
@@ -7820,7 +7950,7 @@ static void intel_pmu_check_event_constraints(struct event_constraint *event_con
 	}
 }
 
-static void intel_pmu_check_extra_regs(struct extra_reg *extra_regs)
+static void intel_pmu_check_extra_regs(struct extra_reg *__safec_nullable extra_regs)
 {
 	struct extra_reg *er;
 
@@ -7832,12 +7962,22 @@ static void intel_pmu_check_extra_regs(struct extra_reg *extra_regs)
 	if (!extra_regs)
 		return;
 
+#ifdef __SAFE_C__
+	for (er = extra_regs; er->msr;) {
+		er->extra_msr_access = check_msr(er->msr, 0x11UL);
+		/* Disable LBR select mapping */
+		if ((er->idx == EXTRA_REG_LBR) && !er->extra_msr_access)
+			x86_pmu.lbr_sel_map = NULL;
+		__unsafe { er = __unsafe_forge_single(struct extra_reg *, (struct extra_reg *__unsafe_indexable)er + 1); }
+	}
+#else
 	for (er = extra_regs; er->msr; er++) {
 		er->extra_msr_access = check_msr(er->msr, 0x11UL);
 		/* Disable LBR select mapping */
 		if ((er->idx == EXTRA_REG_LBR) && !er->extra_msr_access)
 			x86_pmu.lbr_sel_map = NULL;
 	}
+#endif
 }
 
 static inline int intel_pmu_v6_addr_offset(int index, bool eventsel)
@@ -7845,7 +7985,7 @@ static inline int intel_pmu_v6_addr_offset(int index, bool eventsel)
 	return MSR_IA32_PMC_V6_STEP * index;
 }
 
-static const struct { enum hybrid_pmu_type id; char *name; } intel_hybrid_pmu_type_map[] __initconst = {
+static const struct { enum hybrid_pmu_type id; const char *name; } intel_hybrid_pmu_type_map[] __initconst = {
 	{ hybrid_small,	"cpu_atom" },
 	{ hybrid_big,	"cpu_core" },
 	{ hybrid_tiny,	"cpu_lowpower" },
@@ -7855,15 +7995,16 @@ static __always_inline int intel_pmu_init_hybrid(enum hybrid_pmu_type pmus)
 {
 	unsigned long pmus_mask = pmus;
 	struct x86_hybrid_pmu *pmu;
+	int num = hweight_long(pmus_mask);
+	struct x86_hybrid_pmu *__safec_nullable hpmu;
 	int idx = 0, bit;
 
-	x86_pmu.num_hybrid_pmus = hweight_long(pmus_mask);
-	x86_pmu.hybrid_pmu = kzalloc_objs(struct x86_hybrid_pmu,
-					  x86_pmu.num_hybrid_pmus);
-	if (!x86_pmu.hybrid_pmu) {
-		x86_pmu.num_hybrid_pmus = 0;
+	hpmu = kzalloc_objs(struct x86_hybrid_pmu, num);
+	if (!hpmu)
 		return -ENOMEM;
-	}
+
+	x86_pmu.num_hybrid_pmus = num;
+	x86_pmu.hybrid_pmu = hpmu;
 
 	static_branch_enable(&perf_is_hybrid);
 	x86_pmu.filter = intel_pmu_filter;
@@ -8053,7 +8194,7 @@ __init int intel_pmu_init(void)
 	union cpuid10_ebx ebx;
 	int version, i, ret;
 	bool pmem = false;
-	char *name;
+	const char *__null_terminated name;
 
 	/* Architectural Perfmon was introduced starting with Core "Yonah" */
 	if (!cpu_has(&boot_cpu_data, X86_FEATURE_ARCH_PERFMON)) {
@@ -8722,8 +8863,8 @@ __init int intel_pmu_init(void)
 		 * Initialize the common PerfMon capabilities here.
 		 */
 		ret = intel_pmu_init_hybrid(hybrid_big_small);
-		if (ret)
-			return ret;
+		if (ret || !x86_pmu.hybrid_pmu)
+			return ret ? : -ENOMEM;
 
 		x86_pmu.pebs_latency_data = grt_latency_data;
 		x86_pmu.get_event_constraints = adl_get_event_constraints;
@@ -8782,8 +8923,8 @@ __init int intel_pmu_init(void)
 	case INTEL_METEORLAKE_L:
 	case INTEL_ARROWLAKE_U:
 		ret = intel_pmu_init_hybrid(hybrid_big_small);
-		if (ret)
-			return ret;
+		if (ret || !x86_pmu.hybrid_pmu)
+			return ret ? : -ENOMEM;
 
 		x86_pmu.pebs_latency_data = cmt_latency_data;
 		x86_pmu.get_event_constraints = mtl_get_event_constraints;
@@ -8815,8 +8956,8 @@ __init int intel_pmu_init(void)
 		name = "pantherlake_hybrid";
 
 		ret = intel_pmu_init_hybrid(hybrid_big_small);
-		if (ret)
-			return ret;
+		if (ret || !x86_pmu.hybrid_pmu)
+			return ret ? : -ENOMEM;
 
 		/* Initialize big core specific PerfMon capabilities.*/
 		pmu = &x86_pmu.hybrid_pmu[X86_HYBRID_PMU_CORE_IDX];
@@ -8832,8 +8973,8 @@ __init int intel_pmu_init(void)
 		name = "arrowlake_hybrid";
 
 		ret = intel_pmu_init_hybrid(hybrid_big_small);
-		if (ret)
-			return ret;
+		if (ret || !x86_pmu.hybrid_pmu)
+			return ret ? : -ENOMEM;
 
 		/* Initialize big core specific PerfMon capabilities.*/
 		pmu = &x86_pmu.hybrid_pmu[X86_HYBRID_PMU_CORE_IDX];
@@ -8851,8 +8992,8 @@ __init int intel_pmu_init(void)
 		name = "lunarlake_hybrid";
 
 		ret = intel_pmu_init_hybrid(hybrid_big_small);
-		if (ret)
-			return ret;
+		if (ret || !x86_pmu.hybrid_pmu)
+			return ret ? : -ENOMEM;
 
 		/* Initialize big core specific PerfMon capabilities.*/
 		pmu = &x86_pmu.hybrid_pmu[X86_HYBRID_PMU_CORE_IDX];
@@ -8878,8 +9019,8 @@ __init int intel_pmu_init(void)
 
 	case INTEL_ARROWLAKE_H:
 		ret = intel_pmu_init_hybrid(hybrid_big_small_tiny);
-		if (ret)
-			return ret;
+		if (ret || !x86_pmu.hybrid_pmu)
+			return ret ? : -ENOMEM;
 
 		x86_pmu.pebs_latency_data = arl_h_latency_data;
 		x86_pmu.get_event_constraints = arl_h_get_event_constraints;
@@ -8915,8 +9056,8 @@ __init int intel_pmu_init(void)
 		pr_cont("Novalake Hybrid events, ");
 		name = "novalake_hybrid";
 		ret = intel_pmu_init_hybrid(hybrid_big_small);
-		if (ret)
-			return ret;
+		if (ret || !x86_pmu.hybrid_pmu)
+			return ret ? : -ENOMEM;
 
 		x86_pmu.pebs_latency_data = nvl_latency_data;
 		x86_pmu.get_event_constraints = mtl_get_event_constraints;
@@ -8974,21 +9115,23 @@ __init int intel_pmu_init(void)
 
 	snprintf(pmu_name_str, sizeof(pmu_name_str), "%s", name);
 
-	if (!is_hybrid()) {
-		group_events_td.attrs  = td_attr;
-		group_events_mem.attrs = mem_attr;
-		group_events_tsx.attrs = tsx_attr;
-		group_format_extra.attrs = extra_attr;
-		group_format_extra_skl.attrs = extra_skl_attr;
+	__unsafe {
+		if (!is_hybrid()) {
+			group_events_td.attrs  = td_attr;
+			group_events_mem.attrs = mem_attr;
+			group_events_tsx.attrs = tsx_attr;
+			group_format_extra.attrs = extra_attr;
+			group_format_extra_skl.attrs = extra_skl_attr;
 
-		x86_pmu.attr_update = attr_update;
-	} else {
-		hybrid_group_events_td.attrs  = td_attr;
-		hybrid_group_events_mem.attrs = mem_attr;
-		hybrid_group_events_tsx.attrs = tsx_attr;
-		hybrid_group_format_extra.attrs = extra_attr;
+			x86_pmu.attr_update = attr_update;
+		} else {
+			hybrid_group_events_td.attrs  = td_attr;
+			hybrid_group_events_mem.attrs = mem_attr;
+			hybrid_group_events_tsx.attrs = tsx_attr;
+			hybrid_group_format_extra.attrs = extra_attr;
 
-		x86_pmu.attr_update = hybrid_attr_update;
+			x86_pmu.attr_update = hybrid_attr_update;
+		}
 	}
 
 	/*

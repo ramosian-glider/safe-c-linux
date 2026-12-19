@@ -52,10 +52,23 @@ static inline __kernel_fsid_t u64_to_fsid(u64 v)
 }
 
 /* Fold 16 bytes uuid to 64 bit fsid */
-static inline __kernel_fsid_t uuid_to_fsid(__u8 *uuid)
+static inline __kernel_fsid_t uuid_to_fsid(__u8 *__safec_counted_by(16) uuid)
 {
+#ifdef __SAFE_C__
+	u64 lo = (u64)uuid[0] | ((u64)uuid[1] << 8) |
+		 ((u64)uuid[2] << 16) | ((u64)uuid[3] << 24) |
+		 ((u64)uuid[4] << 32) | ((u64)uuid[5] << 40) |
+		 ((u64)uuid[6] << 48) | ((u64)uuid[7] << 56);
+	u64 hi = (u64)uuid[8] | ((u64)uuid[9] << 8) |
+		 ((u64)uuid[10] << 16) | ((u64)uuid[11] << 24) |
+		 ((u64)uuid[12] << 32) | ((u64)uuid[13] << 40) |
+		 ((u64)uuid[14] << 48) | ((u64)uuid[15] << 56);
+
+	return u64_to_fsid(lo ^ hi);
+#else
 	return u64_to_fsid(le64_to_cpup((void *)uuid) ^
 		le64_to_cpup((void *)(uuid + sizeof(u64))));
+#endif
 }
 
 #endif

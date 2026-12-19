@@ -18,6 +18,13 @@
 
 #include <linux/unaligned.h>
 
+#ifdef __SAFE_C__
+#define _unlz4_error(fn, msg) \
+	do { __unsafe { (fn)(__unsafe_forge_single(char *, msg)); } } while (0)
+#else
+#define _unlz4_error(fn, msg) (fn)(msg)
+#endif
+
 /*
  * Note: Uncompressed chunk size is used in the compressor side
  * (userspace side for compression).
@@ -50,28 +57,28 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 	if (output) {
 		outp = output;
 	} else if (!flush) {
-		error("NULL output pointer and no flush function provided");
+		_unlz4_error(error, "NULL output pointer and no flush function provided");
 		goto exit_0;
 	} else {
 		outp = large_malloc(uncomp_chunksize);
 		if (!outp) {
-			error("Could not allocate output buffer");
+			_unlz4_error(error, "Could not allocate output buffer");
 			goto exit_0;
 		}
 	}
 
 	if (input && fill) {
-		error("Both input pointer and fill function provided,");
+		_unlz4_error(error, "Both input pointer and fill function provided,");
 		goto exit_1;
 	} else if (input) {
 		inp = input;
 	} else if (!fill) {
-		error("NULL input pointer and missing fill function");
+		_unlz4_error(error, "NULL input pointer and missing fill function");
 		goto exit_1;
 	} else {
 		inp = large_malloc(LZ4_compressBound(uncomp_chunksize));
 		if (!inp) {
-			error("Could not allocate input buffer");
+			_unlz4_error(error, "Could not allocate input buffer");
 			goto exit_1;
 		}
 	}
@@ -83,7 +90,7 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 	if (fill) {
 		size = fill(inp, 4);
 		if (size < 4) {
-			error("data corrupted");
+			_unlz4_error(error, "data corrupted");
 			goto exit_2;
 		}
 	}
@@ -95,7 +102,7 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 			size -= 4;
 		}
 	} else {
-		error("invalid header");
+		_unlz4_error(error, "invalid header");
 		goto exit_2;
 	}
 
@@ -109,7 +116,7 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 			if (size == 0)
 				break;
 			if (size < 4) {
-				error("data corrupted");
+				_unlz4_error(error, "data corrupted");
 				goto exit_2;
 			}
 		} else if (size < 4) {
@@ -140,17 +147,17 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 			inp += 4;
 			size -= 4;
 			if (chunksize > size) {
-				error("data corrupted");
+				_unlz4_error(error, "data corrupted");
 				goto exit_2;
 			}
 		} else {
 			if (chunksize > LZ4_compressBound(uncomp_chunksize)) {
-				error("chunk length is longer than allocated");
+				_unlz4_error(error, "chunk length is longer than allocated");
 				goto exit_2;
 			}
 			size = fill(inp, chunksize);
 			if (size < chunksize) {
-				error("data corrupted");
+				_unlz4_error(error, "data corrupted");
 				goto exit_2;
 			}
 		}
@@ -161,16 +168,26 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 		} else
 			dest_len = out_len;
 
-		ret = LZ4_decompress_fast(inp, outp, dest_len);
+		__unsafe {
+			ret = LZ4_decompress_fast(
+				__unsafe_forge_null_terminated(const char *, inp),
+				__unsafe_forge_single(char *, outp),
+				dest_len);
+		}
 		chunksize = ret;
 #else
 		dest_len = uncomp_chunksize;
 
-		ret = LZ4_decompress_safe(inp, outp, chunksize, dest_len);
+		__unsafe {
+			ret = LZ4_decompress_safe(
+				__unsafe_forge_null_terminated(const char *, inp),
+				__unsafe_forge_single(char *, outp),
+				chunksize, dest_len);
+		}
 		dest_len = ret;
 #endif
 		if (ret < 0) {
-			error("Decoding failed");
+			_unlz4_error(error, "Decoding failed");
 			goto exit_2;
 		}
 
@@ -188,7 +205,7 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 			if (size == 0)
 				break;
 			else if (size < 0) {
-				error("data corrupted");
+				_unlz4_error(error, "data corrupted");
 				goto exit_2;
 			}
 			inp += chunksize;

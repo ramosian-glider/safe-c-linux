@@ -111,7 +111,16 @@ static inline bool __srcu_ptr_to_ctr(struct srcu_struct *ssp, struct srcu_ctr __
 
 static inline struct srcu_ctr __percpu *__srcu_ctr_to_ptr(struct srcu_struct *ssp, int idx)
 {
+#ifdef __SAFE_C__
+	struct srcu_ctr __percpu *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct srcu_ctr __percpu *, (intptr_t)idx);
+	}
+	return __ret;
+#else
 	return (struct srcu_ctr __percpu *)(intptr_t)idx;
+#endif
 }
 
 static inline struct srcu_ctr __percpu *__srcu_read_lock_fast(struct srcu_struct *ssp)
@@ -156,12 +165,28 @@ static inline void srcu_torture_stats_print(struct srcu_struct *ssp,
 	int idx;
 
 	idx = ((data_race(READ_ONCE(ssp->srcu_idx)) + 1) & 0x2) >> 1;
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__null_terminated __tt =
+			__unsafe_forge_null_terminated(const char *, tt);
+		const char *__null_terminated __tf =
+			__unsafe_forge_null_terminated(const char *, tf);
+
+		pr_alert("%s%s Tiny SRCU per-CPU(idx=%d): (%hd,%hd) gp: %lu->%lu\n",
+			 __tt, __tf, idx,
+			 data_race(READ_ONCE(ssp->srcu_lock_nesting[!idx])),
+			 data_race(READ_ONCE(ssp->srcu_lock_nesting[idx])),
+			 data_race(READ_ONCE(ssp->srcu_idx)),
+			 data_race(READ_ONCE(ssp->srcu_idx_max)));
+	}
+#else
 	pr_alert("%s%s Tiny SRCU per-CPU(idx=%d): (%hd,%hd) gp: %lu->%lu\n",
 		 tt, tf, idx,
 		 data_race(READ_ONCE(ssp->srcu_lock_nesting[!idx])),
 		 data_race(READ_ONCE(ssp->srcu_lock_nesting[idx])),
 		 data_race(READ_ONCE(ssp->srcu_idx)),
 		 data_race(READ_ONCE(ssp->srcu_idx_max)));
+#endif
 }
 
 /**

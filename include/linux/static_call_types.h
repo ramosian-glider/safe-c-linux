@@ -61,7 +61,7 @@ struct static_call_site {
 })
 
 struct static_call_key {
-	void *func;
+	void *_Unchecked __safec_nullable func;
 	union {
 		/* bit 0: 0 = mods, 1 = sites */
 		unsigned long type;
@@ -76,7 +76,7 @@ struct static_call_key {
 #define __static_call(name)	__raw_static_call(name)
 
 struct static_call_key {
-	void *func;
+	void *_Unchecked __safec_nullable func;
 };
 
 #endif /* CONFIG_HAVE_STATIC_CALL_INLINE */
@@ -94,7 +94,7 @@ struct static_call_key {
 #else
 
 struct static_call_key {
-	void *func;
+	void *_Unchecked __safec_nullable func;
 };
 
 #define static_call(name)						\

@@ -26,8 +26,13 @@
  */
 DEFINE_MUTEX(text_mutex);
 
+#ifdef __SAFE_C__
+__unsafe extern struct exception_table_entry __start___ex_table[1];
+__unsafe extern struct exception_table_entry __stop___ex_table[1];
+#else
 extern struct exception_table_entry __start___ex_table[];
 extern struct exception_table_entry __stop___ex_table[];
+#endif
 
 /* Cleared by build time tools if the table is already sorted. */
 u32 __initdata __visible main_extable_sort_needed = 1;
@@ -38,7 +43,9 @@ void __init sort_main_extable(void)
 	if (main_extable_sort_needed &&
 	    &__stop___ex_table > &__start___ex_table) {
 		pr_notice("Sorting __ex_table...\n");
-		sort_extable(__start___ex_table, __stop___ex_table);
+		__unsafe {
+			sort_extable(__start___ex_table, __stop___ex_table);
+		}
 	}
 }
 
@@ -46,8 +53,10 @@ void __init sort_main_extable(void)
 const
 struct exception_table_entry *search_kernel_exception_table(unsigned long addr)
 {
-	return search_extable(__start___ex_table,
-			      __stop___ex_table - __start___ex_table, addr);
+	__unsafe {
+		return search_extable(__start___ex_table,
+				      __stop___ex_table - __start___ex_table, addr);
+	}
 }
 
 /* Given an address, look for it in the exception tables. */

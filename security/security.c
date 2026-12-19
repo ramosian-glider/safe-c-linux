@@ -728,7 +728,8 @@ int security_syslog(int type)
  *
  * Return: Returns 0 if permission is granted.
  */
-int security_settime64(const struct timespec64 *ts, const struct timezone *tz)
+int security_settime64(const struct timespec64 *ts,
+		       const struct timezone *__safec_nullable tz)
 {
 	return call_int_hook(settime, ts, tz);
 }
@@ -746,7 +747,7 @@ int security_settime64(const struct timespec64 *ts, const struct timezone *tz)
  * Return: Returns 0 if permission is granted by the LSM infrastructure to the
  *         caller.
  */
-int security_vm_enough_memory_mm(struct mm_struct *mm, long pages)
+int security_vm_enough_memory_mm(struct mm_struct *__safec_nullable mm, long pages)
 {
 	struct lsm_static_call *scall;
 	int cap_sys_admin = 1;
@@ -980,7 +981,7 @@ void security_sb_free(struct super_block *sb)
  *
  * Free memory associated with @mnt_ops.
  */
-void security_free_mnt_opts(void **mnt_opts)
+void security_free_mnt_opts(void *__safec_nullable *mnt_opts)
 {
 	if (!*mnt_opts)
 		return;
@@ -998,7 +999,7 @@ EXPORT_SYMBOL(security_free_mnt_opts);
  *
  * Return: Returns 0 on success, negative values on failure.
  */
-int security_sb_eat_lsm_opts(char *options, void **mnt_opts)
+int security_sb_eat_lsm_opts(char *options, void *__safec_nullable *mnt_opts)
 {
 	return call_int_hook(sb_eat_lsm_opts, options, mnt_opts);
 }
@@ -1015,7 +1016,7 @@ EXPORT_SYMBOL(security_sb_eat_lsm_opts);
  * Return: Returns 0 if options are compatible.
  */
 int security_sb_mnt_opts_compat(struct super_block *sb,
-				void *mnt_opts)
+				void *__safec_nullable mnt_opts)
 {
 	return call_int_hook(sb_mnt_opts_compat, sb, mnt_opts);
 }
@@ -1032,7 +1033,7 @@ EXPORT_SYMBOL(security_sb_mnt_opts_compat);
  * Return: Returns 0 if permission is granted.
  */
 int security_sb_remount(struct super_block *sb,
-			void *mnt_opts)
+			void *__safec_nullable mnt_opts)
 {
 	return call_int_hook(sb_remount, sb, mnt_opts);
 }
@@ -1143,9 +1144,9 @@ int security_sb_pivotroot(const struct path *old_path,
  * Return: Returns 0 on success, error on failure.
  */
 int security_sb_set_mnt_opts(struct super_block *sb,
-			     void *mnt_opts,
+			     void *__safec_nullable mnt_opts,
 			     unsigned long kern_flags,
-			     unsigned long *set_kern_flags)
+			     unsigned long *__safec_nullable set_kern_flags)
 {
 	struct lsm_static_call *scall;
 	int rc = mnt_opts ? -EOPNOTSUPP : LSM_RET_DEFAULT(sb_set_mnt_opts);
@@ -3316,8 +3317,9 @@ int security_task_movememory(struct task_struct *p)
  *
  * Return: Returns 0 if permission is granted.
  */
-int security_task_kill(struct task_struct *p, struct kernel_siginfo *info,
-		       int sig, const struct cred *cred)
+int security_task_kill(struct task_struct *p,
+		       struct kernel_siginfo *__safec_nullable info,
+		       int sig, const struct cred *__safec_nullable cred)
 {
 	return call_int_hook(task_kill, p, info, sig, cred);
 }

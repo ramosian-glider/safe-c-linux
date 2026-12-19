@@ -47,8 +47,10 @@
 
 static struct klist *knode_klist(struct klist_node *knode)
 {
-	return (struct klist *)
-		((unsigned long)knode->n_klist & KNODE_KLIST_MASK);
+	__unsafe {
+		return __unsafe_forge_single(struct klist *,
+			(unsigned long)knode->n_klist & KNODE_KLIST_MASK);
+	}
 }
 
 static bool knode_dead(struct klist_node *knode)
@@ -56,9 +58,18 @@ static bool knode_dead(struct klist_node *knode)
 	return (unsigned long)knode->n_klist & KNODE_DEAD;
 }
 
+#ifdef __SAFE_C__
+static void knode_set_klist(struct klist_node *knode,
+			    struct klist *__safec_nullable klist)
+{
+	__unsafe {
+		knode->n_klist = klist ? __unsafe_forge_single(void *, klist) : NULL;
+	}
+#else
 static void knode_set_klist(struct klist_node *knode, struct klist *klist)
 {
 	knode->n_klist = klist;
+#endif
 	/* no knode deserves to start its life dead */
 	WARN_ON(knode_dead(knode));
 }
@@ -67,7 +78,14 @@ static void knode_kill(struct klist_node *knode)
 {
 	/* and no knode should die twice ever either, see we're very humane */
 	WARN_ON(knode_dead(knode));
+#ifdef __SAFE_C__
+	__unsafe {
+		knode->n_klist = __unsafe_forge_single(void *,
+			(unsigned long)knode->n_klist | KNODE_DEAD);
+	}
+#else
 	*(unsigned long *)&knode->n_klist |= KNODE_DEAD;
+#endif
 }
 
 /**
@@ -82,8 +100,9 @@ static void knode_kill(struct klist_node *knode)
  * functions that take and release references on the embedding
  * objects.
  */
-void klist_init(struct klist *k, void (*get)(struct klist_node *),
-		void (*put)(struct klist_node *))
+void klist_init(struct klist *k,
+		void (*__safec_nullable get)(struct klist_node *),
+		void (*__safec_nullable put)(struct klist_node *))
 {
 	INIT_LIST_HEAD(&k->k_list);
 	spin_lock_init(&k->k_lock);
@@ -108,11 +127,20 @@ static void add_tail(struct klist *k, struct klist_node *n)
 
 static void klist_node_init(struct klist *k, struct klist_node *n)
 {
+#ifdef __SAFE_C__
+	void (*__safec_nullable get)(struct klist_node *) = k->get;
+#endif
+
 	INIT_LIST_HEAD(&n->n_node);
 	kref_init(&n->n_ref);
 	knode_set_klist(n, k);
+#ifdef __SAFE_C__
+	if (get)
+		get(n);
+#else
 	if (k->get)
 		k->get(n);
+#endif
 }
 
 /**
@@ -216,7 +244,7 @@ static int klist_dec_and_del(struct klist_node *n)
 static void klist_put(struct klist_node *n, bool kill)
 {
 	struct klist *k = knode_klist(n);
-	void (*put)(struct klist_node *) = k->put;
+	void (*__safec_nullable put)(struct klist_node *) = k->put;
 
 	spin_lock(&k->k_lock);
 	if (kill)
@@ -286,7 +314,7 @@ EXPORT_SYMBOL_GPL(klist_node_attached);
  * instead of with the list head.
  */
 void klist_iter_init_node(struct klist *k, struct klist_iter *i,
-			  struct klist_node *n)
+			  struct klist_node *__safec_nullable n)
 {
 	i->i_klist = k;
 	i->i_cur = NULL;
@@ -318,10 +346,19 @@ EXPORT_SYMBOL_GPL(klist_iter_init);
  */
 void klist_iter_exit(struct klist_iter *i)
 {
+#ifdef __SAFE_C__
+	struct klist_node *__safec_nullable cur = i->i_cur;
+
+	if (cur) {
+		klist_put(cur, false);
+		i->i_cur = NULL;
+	}
+#else
 	if (i->i_cur) {
 		klist_put(i->i_cur, false);
 		i->i_cur = NULL;
 	}
+#endif
 }
 EXPORT_SYMBOL_GPL(klist_iter_exit);
 
@@ -338,10 +375,10 @@ static struct klist_node *to_klist_node(struct list_head *n)
  * node, if there was one. Grab the prev node, increment its reference
  * count, drop the lock, and return that prev node.
  */
-struct klist_node *klist_prev(struct klist_iter *i)
+struct klist_node *__safec_nullable klist_prev(struct klist_iter *i)
 {
-	void (*put)(struct klist_node *) = i->i_klist->put;
-	struct klist_node *last = i->i_cur;
+	void (*__safec_nullable put)(struct klist_node *) = i->i_klist->put;
+	struct klist_node *__safec_nullable last = i->i_cur;
 	struct klist_node *prev;
 	unsigned long flags;
 
@@ -380,10 +417,10 @@ EXPORT_SYMBOL_GPL(klist_prev);
  * node, if there was one. Grab the next node, increment its reference
  * count, drop the lock, and return that next node.
  */
-struct klist_node *klist_next(struct klist_iter *i)
+struct klist_node *__safec_nullable klist_next(struct klist_iter *i)
 {
-	void (*put)(struct klist_node *) = i->i_klist->put;
-	struct klist_node *last = i->i_cur;
+	void (*__safec_nullable put)(struct klist_node *) = i->i_klist->put;
+	struct klist_node *__safec_nullable last = i->i_cur;
 	struct klist_node *next;
 	unsigned long flags;
 

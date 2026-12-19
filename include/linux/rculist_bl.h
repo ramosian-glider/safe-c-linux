@@ -8,6 +8,36 @@
 #include <linux/list_bl.h>
 #include <linux/rcupdate.h>
 
+#ifdef __SAFE_C__
+#define hlist_bl_first_rcu(head)	((head)->first)
+#define hlist_bl_next_rcu(node)		((node)->next)
+
+static inline void hlist_bl_set_first_rcu(struct hlist_bl_head *h,
+					struct hlist_bl_node *__safec_nullable n)
+{
+	__unsafe {
+		LIST_BL_BUG_ON((unsigned long)n & LIST_BL_LOCKMASK);
+		LIST_BL_BUG_ON(((unsigned long)h->first & LIST_BL_LOCKMASK) !=
+								LIST_BL_LOCKMASK);
+		rcu_assign_pointer(hlist_bl_first_rcu(h),
+			__unsafe_forge_single(struct hlist_bl_node *,
+				(unsigned long)n | LIST_BL_LOCKMASK));
+	}
+}
+
+#define hlist_bl_first_rcu_dereference(head)				\
+({									\
+	struct hlist_bl_head *__head = (head);				\
+	struct hlist_bl_node *__safec_nullable __ret;				\
+	__unsafe {							\
+		__ret = __unsafe_forge_single(struct hlist_bl_node *,	\
+			(unsigned long)rcu_dereference_check(hlist_bl_first_rcu(__head), \
+						      hlist_bl_is_locked(__head)) & \
+						      ~LIST_BL_LOCKMASK); \
+	}								\
+	__ret;								\
+})
+#else
 /* return the first ptr or next element in an RCU protected list */
 #define hlist_bl_first_rcu(head)	\
 	(*((struct hlist_bl_node __rcu **)(&(head)->first)))
@@ -33,6 +63,7 @@ static inline void hlist_bl_set_first_rcu(struct hlist_bl_head *h,
 					      hlist_bl_is_locked(__head)) & \
 					      ~LIST_BL_LOCKMASK);	\
 })
+#endif
 
 /**
  * hlist_bl_del_rcu - deletes entry from hash list without re-initialization
@@ -56,7 +87,9 @@ static inline void hlist_bl_set_first_rcu(struct hlist_bl_head *h,
 static inline void hlist_bl_del_rcu(struct hlist_bl_node *n)
 {
 	__hlist_bl_del(n);
-	n->pprev = LIST_POISON2;
+	__unsafe {
+		n->pprev = __unsafe_forge_single(void *, LIST_POISON2);
+	}
 }
 
 /**
@@ -81,18 +114,18 @@ static inline void hlist_bl_del_rcu(struct hlist_bl_node *n)
 static inline void hlist_bl_add_head_rcu(struct hlist_bl_node *n,
 					struct hlist_bl_head *h)
 {
-	struct hlist_bl_node *first;
+	__unsafe {
+		struct hlist_bl_node *__safec_nullable first;
 
-	/* don't need hlist_bl_first_rcu* because we're under lock */
-	first = hlist_bl_first(h);
+		first = hlist_bl_first(h);
 
-	n->next = first;
-	if (first)
-		first->pprev = &n->next;
-	n->pprev = &h->first;
+		n->next = first;
+		if (first)
+			first->pprev = &n->next;
+		n->pprev = &h->first;
 
-	/* need _rcu because we can have concurrent lock free readers */
-	hlist_bl_set_first_rcu(h, n);
+		hlist_bl_set_first_rcu(h, n);
+	}
 }
 /**
  * hlist_bl_for_each_entry_rcu - iterate over rcu list of given type

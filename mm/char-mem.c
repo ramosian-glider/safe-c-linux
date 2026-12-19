@@ -86,7 +86,7 @@ static ssize_t read_mem(struct file *file, char __user *buf,
 {
 	phys_addr_t p = *ppos;
 	ssize_t read, sz;
-	void *ptr;
+	void *__single __safec_nullable ptr;
 	char *bounce;
 	int err;
 
@@ -151,7 +151,14 @@ static ssize_t read_mem(struct file *file, char __user *buf,
 		if (remaining)
 			goto failed;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			buf = __unsafe_forge_single(char __user *,
+						    (unsigned long)buf + sz);
+		}
+#else
 		buf += sz;
+#endif
 		p += sz;
 		count -= sz;
 		read += sz;
@@ -174,7 +181,7 @@ static ssize_t write_mem(struct file *file, const char __user *buf,
 	phys_addr_t p = *ppos;
 	ssize_t written, sz;
 	unsigned long copied;
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	if (p != *ppos)
 		return -EFBIG;
@@ -219,7 +226,15 @@ static ssize_t write_mem(struct file *file, const char __user *buf,
 				return -EFAULT;
 			}
 
+#ifdef __SAFE_C__
+			__unsafe {
+				copied = copy_from_user(ptr,
+							(const void __user *)buf,
+							sz);
+			}
+#else
 			copied = copy_from_user(ptr, buf, sz);
+#endif
 			unxlate_dev_mem_ptr(p, ptr);
 			if (copied) {
 				written += sz - copied;
@@ -229,7 +244,14 @@ static ssize_t write_mem(struct file *file, const char __user *buf,
 			}
 		}
 
+#ifdef __SAFE_C__
+		__unsafe {
+			buf = __unsafe_forge_null_terminated(const char __user *,
+							     (unsigned long)buf + sz);
+		}
+#else
 		buf += sz;
+#endif
 		p += sz;
 		count -= sz;
 		written += sz;
@@ -241,11 +263,17 @@ static ssize_t write_mem(struct file *file, const char __user *buf,
 	return written;
 }
 
-int __weak phys_mem_access_prot_allowed(struct file *file,
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
+int
+#ifndef __SAFE_C__
+__weak
+#endif
+phys_mem_access_prot_allowed(struct file *file,
 	unsigned long pfn, unsigned long size, pgprot_t *vma_prot)
 {
 	return 1;
 }
+#endif
 
 #ifndef __HAVE_PHYS_MEM_ACCESS_PROT
 
@@ -482,7 +510,19 @@ static ssize_t read_zero(struct file *file, char __user *buf,
 		size_t chunk = min_t(size_t, count, PAGE_SIZE);
 		size_t left;
 
+#ifdef __SAFE_C__
+		{
+			char __user *__single dst;
+
+			__unsafe {
+				dst = __unsafe_forge_single(char __user *,
+							    (unsigned long)buf + cleared);
+			}
+			left = clear_user(dst, chunk);
+		}
+#else
 		left = clear_user(buf + cleared, chunk);
+#endif
 		if (unlikely(left)) {
 			cleared += (chunk - left);
 			if (!cleared)
@@ -532,7 +572,9 @@ static unsigned long get_unmapped_area_zero(struct file *file,
 		 * get_unmapped_area(), so as not to confuse shmem with our
 		 * handle on "/dev/zero".
 		 */
-		return shmem_get_unmapped_area(NULL, addr, len, pgoff, flags);
+		__unsafe {
+			return shmem_get_unmapped_area(NULL, addr, len, pgoff, flags);
+		}
 	}
 
 	/*
@@ -684,8 +726,8 @@ static const struct file_operations full_fops = {
 };
 
 static const struct memdev {
-	const char *name;
-	const struct file_operations *fops;
+	const char *__safec_nullable name;
+	const struct file_operations *__safec_nullable fops;
 	fmode_t fmode;
 	umode_t mode;
 } devlist[] = {
@@ -720,20 +762,24 @@ static int memory_open(struct inode *inode, struct file *filp)
 {
 	int minor;
 	const struct memdev *dev;
+	const struct file_operations *__safec_nullable fops;
+	int (*__safec_nullable open_fn)(struct inode *, struct file *);
 
 	minor = iminor(inode);
 	if (minor >= ARRAY_SIZE(devlist))
 		return -ENXIO;
 
 	dev = &devlist[minor];
-	if (!dev->fops)
+	fops = dev->fops;
+	if (!fops)
 		return -ENXIO;
 
-	filp->f_op = dev->fops;
+	filp->f_op = fops;
 	filp->f_mode |= dev->fmode;
 
-	if (dev->fops->open)
-		return dev->fops->open(inode, filp);
+	open_fn = fops->open;
+	if (open_fn)
+		return open_fn(inode, filp);
 
 	return 0;
 }
@@ -743,7 +789,7 @@ static const struct file_operations memory_fops = {
 	.llseek = noop_llseek,
 };
 
-static char *mem_devnode(const struct device *dev, umode_t *mode)
+static char *__safec_nullable mem_devnode(const struct device *dev, umode_t *mode)
 {
 	if (mode && devlist[MINOR(dev->devt)].mode)
 		*mode = devlist[MINOR(dev->devt)].mode;
@@ -768,7 +814,9 @@ static int __init chr_dev_init(void)
 		return retval;
 
 	for (minor = 1; minor < ARRAY_SIZE(devlist); minor++) {
-		if (!devlist[minor].name)
+		const char *__safec_nullable name = devlist[minor].name;
+
+		if (!name)
 			continue;
 
 		/*
@@ -777,8 +825,10 @@ static int __init chr_dev_init(void)
 		if ((minor == DEVPORT_MINOR) && !arch_has_dev_port())
 			continue;
 
-		device_create(&mem_class, NULL, MKDEV(MEM_MAJOR, minor),
-			      NULL, devlist[minor].name);
+		__unsafe {
+			device_create(&mem_class, NULL, MKDEV(MEM_MAJOR, minor),
+				      NULL, "%s", name);
+		}
 	}
 
 	return tty_init();

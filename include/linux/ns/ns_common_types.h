@@ -113,7 +113,7 @@ struct ns_common {
 		refcount_t __ns_ref; /* do not use directly */
 	} ____cacheline_aligned_in_smp;
 	u32 ns_type;
-	struct dentry *stashed;
+	struct dentry *__safec_nullable stashed;
 	const struct proc_ns_operations *ops;
 	unsigned int inum;
 #ifdef CONFIG_SECURITY
@@ -123,8 +123,14 @@ struct ns_common {
 	struct rcu_head ns_rcu;
 };
 
+#ifdef __SAFE_C__
+#define __safec_ns_generic_expr(__ns) ((typeof(*(__ns)) *__single)0)
+#else
+#define __safec_ns_generic_expr(__ns) (__ns)
+#endif
+
 #define to_ns_common(__ns)                                    \
-	_Generic((__ns),                                      \
+	_Generic(__safec_ns_generic_expr(__ns),               \
 		struct cgroup_namespace *:       &(__ns)->ns, \
 		const struct cgroup_namespace *: &(__ns)->ns, \
 		struct ipc_namespace *:          &(__ns)->ns, \
@@ -143,7 +149,7 @@ struct ns_common {
 		const struct uts_namespace *:    &(__ns)->ns)
 
 #define ns_init_inum(__ns)                                     \
-	_Generic((__ns),                                       \
+	_Generic(__safec_ns_generic_expr(__ns),                \
 		struct cgroup_namespace *: CGROUP_NS_INIT_INO, \
 		struct ipc_namespace *:    IPC_NS_INIT_INO,    \
 		struct mnt_namespace *:    MNT_NS_INIT_INO,    \
@@ -154,7 +160,7 @@ struct ns_common {
 		struct uts_namespace *:    UTS_NS_INIT_INO)
 
 #define ns_init_ns(__ns)                                    \
-	_Generic((__ns),                                    \
+	_Generic(__safec_ns_generic_expr(__ns),             \
 		struct cgroup_namespace *: &init_cgroup_ns, \
 		struct ipc_namespace *:    &init_ipc_ns,    \
 		struct mnt_namespace *:    &init_mnt_ns,     \
@@ -165,7 +171,7 @@ struct ns_common {
 		struct uts_namespace *:    &init_uts_ns)
 
 #define ns_init_id(__ns)						\
-	_Generic((__ns),						\
+	_Generic(__safec_ns_generic_expr(__ns),				\
 		struct cgroup_namespace *:	CGROUP_NS_INIT_ID,	\
 		struct ipc_namespace *:		IPC_NS_INIT_ID,		\
 		struct mnt_namespace *:		MNT_NS_INIT_ID,		\
@@ -176,7 +182,7 @@ struct ns_common {
 		struct uts_namespace *:		UTS_NS_INIT_ID)
 
 #define to_ns_operations(__ns)                                                                         \
-	_Generic((__ns),                                                                               \
+	_Generic(__safec_ns_generic_expr(__ns),                                                        \
 		struct cgroup_namespace *: (IS_ENABLED(CONFIG_CGROUPS) ? &cgroupns_operations : NULL), \
 		struct ipc_namespace *:    (IS_ENABLED(CONFIG_IPC_NS)  ? &ipcns_operations    : NULL), \
 		struct mnt_namespace *:    &mntns_operations,                                          \
@@ -218,6 +224,6 @@ struct ns_common {
  */
 #define _NS_TYPE_ASSOC(struct_name, flag) , struct struct_name *: (flag)
 
-#define ns_common_type(__ns) _Generic((__ns)FOR_EACH_NS_TYPE(_NS_TYPE_ASSOC))
+#define ns_common_type(__ns) _Generic(__safec_ns_generic_expr(__ns) FOR_EACH_NS_TYPE(_NS_TYPE_ASSOC))
 
 #endif /* _LINUX_NS_COMMON_TYPES_H */

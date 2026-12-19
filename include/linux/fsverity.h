@@ -173,7 +173,7 @@ struct fsverity_info *__fsverity_get_info(const struct inode *inode);
  * knowin that a fsverity_info exist for @inode, including on file systems that
  * do not support fsverity.
  */
-static inline struct fsverity_info *fsverity_get_info(const struct inode *inode)
+static inline struct fsverity_info *__safec_nullable fsverity_get_info(const struct inode *inode)
 {
 	if (!fsverity_active(inode))
 		return NULL;
@@ -217,7 +217,7 @@ static inline bool fsverity_active(const struct inode *inode)
 	return false;
 }
 
-static inline struct fsverity_info *fsverity_get_info(const struct inode *inode)
+static inline struct fsverity_info *__safec_nullable fsverity_get_info(const struct inode *inode)
 {
 	return NULL;
 }

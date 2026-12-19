@@ -96,18 +96,53 @@ struct uio_meta {
 
 static inline const struct iovec *iter_iov(const struct iov_iter *iter)
 {
+#ifdef __SAFE_C__
+	const struct iovec *__ret;
+	__unsafe {
+		if (iter->iter_type == ITER_UBUF)
+			__ret = (const struct iovec *)&iter->__ubuf_iovec;
+		else
+			__ret = iter->__iov;
+	}
+	return __ret;
+#else
 	if (iter->iter_type == ITER_UBUF)
 		return (const struct iovec *) &iter->__ubuf_iovec;
 	return iter->__iov;
+#endif
 }
 
+#ifdef __SAFE_C__
+static inline void __user *iter_iov_addr(const struct iov_iter *iter)
+{
+	void __user *__single __ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(void __user *,
+			(unsigned long)iter_iov(iter)->iov_base + iter->iov_offset);
+	}
+	return __ret;
+}
+#else
 #define iter_iov_addr(iter)	(iter_iov(iter)->iov_base + (iter)->iov_offset)
+#endif
 
 static inline size_t iter_iov_len(const struct iov_iter *i)
 {
+#ifdef __SAFE_C__
+	size_t __ret;
+	__unsafe {
+		if (i->iter_type == ITER_UBUF)
+			__ret = i->count;
+		else
+			__ret = iter_iov(i)->iov_len - i->iov_offset;
+	}
+	return __ret;
+#else
 	if (i->iter_type == ITER_UBUF)
 		return i->count;
 	return iter_iov(i)->iov_len - i->iov_offset;
+#endif
 }
 
 static inline enum iter_type iov_iter_type(const struct iov_iter *i)
@@ -119,8 +154,10 @@ static inline void iov_iter_save_state(struct iov_iter *iter,
 				       struct iov_iter_state *state)
 {
 	state->iov_offset = iter->iov_offset;
-	state->count = iter->count;
-	state->nr_segs = iter->nr_segs;
+	__unsafe {
+		state->count = iter->count;
+		state->nr_segs = iter->nr_segs;
+	}
 }
 
 static inline bool iter_is_ubuf(const struct iov_iter *i)
@@ -180,7 +217,8 @@ static inline bool user_backed_iter(const struct iov_iter *i)
  * segment lengths have been validated.  Because the individual lengths can
  * overflow a size_t when added together.
  */
-static inline size_t iov_length(const struct iovec *iov, unsigned long nr_segs)
+static inline size_t iov_length(const struct iovec *__safec_counted_by(nr_segs) iov,
+				unsigned long nr_segs)
 {
 	unsigned long seg;
 	size_t ret = 0;
@@ -209,13 +247,27 @@ size_t _copy_from_iter_nocache(void *addr, size_t bytes, struct iov_iter *i);
 static inline size_t copy_folio_to_iter(struct folio *folio, size_t offset,
 		size_t bytes, struct iov_iter *i)
 {
+#ifdef __SAFE_C__
+	struct page *page;
+
+	__unsafe { page = &folio->page; }
+	return copy_page_to_iter(page, offset, bytes, i);
+#else
 	return copy_page_to_iter(&folio->page, offset, bytes, i);
+#endif
 }
 
 static inline size_t copy_folio_from_iter(struct folio *folio, size_t offset,
 					  size_t bytes, struct iov_iter *i)
 {
+#ifdef __SAFE_C__
+	struct page *page;
+
+	__unsafe { page = &folio->page; }
+	return copy_page_from_iter(page, offset, bytes, i);
+#else
 	return copy_page_from_iter(&folio->page, offset, bytes, i);
+#endif
 }
 
 size_t copy_page_to_iter_nofault(struct page *page, unsigned offset,
@@ -318,11 +370,17 @@ ssize_t iov_iter_get_pages_alloc2(struct iov_iter *i, struct page ***pages,
 int iov_iter_npages(const struct iov_iter *i, int maxpages);
 void iov_iter_restore(struct iov_iter *i, struct iov_iter_state *state);
 
-const void *dup_iter(struct iov_iter *new, struct iov_iter *old, gfp_t flags);
+const void *__safec_nullable dup_iter(struct iov_iter *new, struct iov_iter *old, gfp_t flags);
 
 static inline size_t iov_iter_count(const struct iov_iter *i)
 {
+#ifdef __SAFE_C__
+	size_t __ret;
+	__unsafe { __ret = i->count; }
+	return __ret;
+#else
 	return i->count;
+#endif
 }
 
 /*
@@ -339,8 +397,10 @@ static inline void iov_iter_truncate(struct iov_iter *i, u64 count)
 	 * conversion in assignement is by definition greater than all
 	 * values of size_t, including old i->count.
 	 */
-	if (i->count > count)
-		i->count = count;
+	__unsafe {
+		if (i->count > count)
+			i->count = count;
+	}
 }
 
 /*
@@ -349,7 +409,7 @@ static inline void iov_iter_truncate(struct iov_iter *i, u64 count)
  */
 static inline void iov_iter_reexpand(struct iov_iter *i, size_t count)
 {
-	i->count = count;
+	__unsafe { i->count = count; }
 }
 
 static inline int

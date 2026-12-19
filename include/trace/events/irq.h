@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM irq
 
 #if !defined(_TRACE_IRQ_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_IRQ_H
 #define _TRACE_IRQ_H
+#endif
 
 #include <linux/tracepoint.h>
 

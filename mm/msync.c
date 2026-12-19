@@ -33,7 +33,7 @@
 SYSCALL_DEFINE3(msync, unsigned long, start, size_t, len, int, flags)
 {
 	unsigned long end;
-	struct mm_struct *mm = current->mm;
+	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma;
 	int unmapped_error = 0;
 	int error = -EINVAL;

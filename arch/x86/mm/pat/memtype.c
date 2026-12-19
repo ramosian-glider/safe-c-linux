@@ -181,10 +181,10 @@ static inline void set_page_memtype(struct page *pg,
 #define CM(c) (_PAGE_CACHE_MODE_ ## c)
 
 static enum page_cache_mode __init pat_get_cache_mode(unsigned int pat_val,
-						      char *msg)
+						      char *__safec_sized_by(4) msg)
 {
 	enum page_cache_mode cache;
-	char *cache_mode;
+	const char *cache_mode;
 
 	switch (pat_val) {
 	case X86_MEMTYPE_UC:       cache = CM(UC);       cache_mode = "UC  "; break;
@@ -385,10 +385,15 @@ struct pagerange_state {
 	int			not_ram;
 };
 
+__unsafe static inline struct pagerange_state *pagerange_state_from_arg(void *arg)
+{
+	return arg;
+}
+
 static int
 pagerange_is_ram_callback(unsigned long initial_pfn, unsigned long total_nr_pages, void *arg)
 {
-	struct pagerange_state *state = arg;
+	struct pagerange_state *state = pagerange_state_from_arg(arg);
 
 	state->not_ram	|= initial_pfn > state->cur_pfn;
 	state->ram	|= total_nr_pages > 0;
@@ -435,7 +440,7 @@ static int pat_pagerange_is_ram(resource_size_t start, resource_size_t end)
  */
 static int reserve_ram_pages_type(u64 start, u64 end,
 				  enum page_cache_mode req_type,
-				  enum page_cache_mode *new_type)
+				  enum page_cache_mode *__safec_nullable new_type)
 {
 	struct page *page;
 	u64 pfn;
@@ -519,7 +524,7 @@ static u64 sanitize_phys(u64 address)
  * it will return a negative return value.
  */
 int memtype_reserve(u64 start, u64 end, enum page_cache_mode req_type,
-		    enum page_cache_mode *new_type)
+		    enum page_cache_mode *__safec_nullable new_type)
 {
 	struct memtype *entry_new;
 	enum page_cache_mode actual_type;
@@ -630,8 +635,12 @@ int memtype_free(u64 start, u64 end)
 	spin_unlock(&memtype_lock);
 
 	if (IS_ERR(entry_old)) {
+		char comm[TASK_COMM_LEN];
+
+		memcpy(comm, current->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
 		pr_info("x86/PAT: %s:%d freeing invalid memtype [mem %#010Lx-%#010Lx]\n",
-			current->comm, current->pid, start, end - 1);
+			comm, current->pid, start, end - 1);
 		return -EINVAL;
 	}
 
@@ -808,7 +817,7 @@ int memtype_kernel_map_sync(u64 base, unsigned long size,
 {
 	unsigned long id_sz;
 
-	if (base > __pa(high_memory-1))
+	if (base > __pa((unsigned long)high_memory - 1))
 		return 0;
 
 	/*
@@ -818,12 +827,16 @@ int memtype_kernel_map_sync(u64 base, unsigned long size,
 	if (!page_is_ram(base >> PAGE_SHIFT))
 		return 0;
 
-	id_sz = (__pa(high_memory-1) <= base + size) ?
+	id_sz = (__pa((unsigned long)high_memory - 1) <= base + size) ?
 				__pa(high_memory) - base : size;
 
 	if (ioremap_change_attr((unsigned long)__va(base), id_sz, pcm) < 0) {
+		char comm[TASK_COMM_LEN];
+
+		memcpy(comm, current->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
 		pr_info("x86/PAT: %s:%d ioremap_change_attr failed %s for [mem %#010Lx-%#010Lx]\n",
-			current->comm, current->pid,
+			comm, current->pid,
 			cattr_name(pcm),
 			base, (unsigned long long)(base + size-1));
 		return -EINVAL;
@@ -856,8 +869,12 @@ static int reserve_pfn_range(u64 paddr, unsigned long size, pgprot_t *vma_prot)
 
 		pcm = lookup_memtype(paddr);
 		if (want_pcm != pcm) {
+			char comm[TASK_COMM_LEN];
+
+			memcpy(comm, current->comm, sizeof(comm));
+			comm[sizeof(comm) - 1] = '\0';
 			pr_warn("x86/PAT: %s:%d map pfn RAM range req %s for [mem %#010Lx-%#010Lx], got %s\n",
-				current->comm, current->pid,
+				comm, current->pid,
 				cattr_name(want_pcm),
 				(unsigned long long)paddr,
 				(unsigned long long)(paddr + size - 1),
@@ -873,9 +890,13 @@ static int reserve_pfn_range(u64 paddr, unsigned long size, pgprot_t *vma_prot)
 
 	if (pcm != want_pcm) {
 		if (!is_new_memtype_allowed(paddr, size, want_pcm, pcm)) {
+			char comm[TASK_COMM_LEN];
+
 			memtype_free(paddr, paddr + size);
+			memcpy(comm, current->comm, sizeof(comm));
+			comm[sizeof(comm) - 1] = '\0';
 			pr_err("x86/PAT: %s:%d map pfn expected mapping type %s for [mem %#010Lx-%#010Lx], got %s\n",
-			       current->comm, current->pid,
+			       comm, current->pid,
 			       cattr_name(want_pcm),
 			       (unsigned long long)paddr,
 			       (unsigned long long)(paddr + size - 1),

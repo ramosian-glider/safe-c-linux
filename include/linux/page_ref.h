@@ -104,7 +104,13 @@ static inline int page_ref_count(const struct page *page)
  */
 static inline int folio_ref_count(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = page_ref_count(&folio->page); }
+	return __ret;
+#else
 	return page_ref_count(&folio->page);
+#endif
 }
 
 static inline int page_count(const struct page *page)
@@ -121,7 +127,7 @@ static inline void set_page_count(struct page *page, int v)
 
 static inline void folio_set_count(struct folio *folio, int v)
 {
-	set_page_count(&folio->page, v);
+	__unsafe { set_page_count(&folio->page, v); }
 }
 
 /*
@@ -142,7 +148,7 @@ static inline void page_ref_add(struct page *page, int nr)
 
 static inline void folio_ref_add(struct folio *folio, int nr)
 {
-	page_ref_add(&folio->page, nr);
+	__unsafe { page_ref_add(&folio->page, nr); }
 }
 
 static inline void page_ref_sub(struct page *page, int nr)
@@ -154,16 +160,27 @@ static inline void page_ref_sub(struct page *page, int nr)
 
 static inline void folio_ref_sub(struct folio *folio, int nr)
 {
-	page_ref_sub(&folio->page, nr);
+	__unsafe { page_ref_sub(&folio->page, nr); }
 }
 
 static inline int folio_ref_sub_return(struct folio *folio, int nr)
 {
+#ifdef __SAFE_C__
+	int ret;
+	__unsafe {
+		ret = atomic_sub_return(nr, &folio->_refcount);
+
+		if (page_ref_tracepoint_active(page_ref_mod_and_return))
+			__page_ref_mod_and_return(&folio->page, -nr, ret);
+	}
+	return ret;
+#else
 	int ret = atomic_sub_return(nr, &folio->_refcount);
 
 	if (page_ref_tracepoint_active(page_ref_mod_and_return))
 		__page_ref_mod_and_return(&folio->page, -nr, ret);
 	return ret;
+#endif
 }
 
 static inline void page_ref_inc(struct page *page)
@@ -175,7 +192,7 @@ static inline void page_ref_inc(struct page *page)
 
 static inline void folio_ref_inc(struct folio *folio)
 {
-	page_ref_inc(&folio->page);
+	__unsafe { page_ref_inc(&folio->page); }
 }
 
 static inline void page_ref_dec(struct page *page)
@@ -187,7 +204,7 @@ static inline void page_ref_dec(struct page *page)
 
 static inline void folio_ref_dec(struct folio *folio)
 {
-	page_ref_dec(&folio->page);
+	__unsafe { page_ref_dec(&folio->page); }
 }
 
 static inline int page_ref_sub_and_test(struct page *page, int nr)
@@ -201,7 +218,13 @@ static inline int page_ref_sub_and_test(struct page *page, int nr)
 
 static inline int folio_ref_sub_and_test(struct folio *folio, int nr)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = page_ref_sub_and_test(&folio->page, nr); }
+	return __ret;
+#else
 	return page_ref_sub_and_test(&folio->page, nr);
+#endif
 }
 
 static inline int page_ref_inc_return(struct page *page)
@@ -215,7 +238,13 @@ static inline int page_ref_inc_return(struct page *page)
 
 static inline int folio_ref_inc_return(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = page_ref_inc_return(&folio->page); }
+	return __ret;
+#else
 	return page_ref_inc_return(&folio->page);
+#endif
 }
 
 static inline int page_ref_dec_and_test(struct page *page)
@@ -229,7 +258,13 @@ static inline int page_ref_dec_and_test(struct page *page)
 
 static inline int folio_ref_dec_and_test(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = page_ref_dec_and_test(&folio->page); }
+	return __ret;
+#else
 	return page_ref_dec_and_test(&folio->page);
+#endif
 }
 
 static inline int page_ref_dec_return(struct page *page)
@@ -243,7 +278,13 @@ static inline int page_ref_dec_return(struct page *page)
 
 static inline int folio_ref_dec_return(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = page_ref_dec_return(&folio->page); }
+	return __ret;
+#else
 	return page_ref_dec_return(&folio->page);
+#endif
 }
 
 static inline bool page_ref_add_unless_zero(struct page *page, int nr)
@@ -257,7 +298,13 @@ static inline bool page_ref_add_unless_zero(struct page *page, int nr)
 
 static inline bool folio_ref_add_unless_zero(struct folio *folio, int nr)
 {
+#ifdef __SAFE_C__
+	bool __ret;
+	__unsafe { __ret = page_ref_add_unless_zero(&folio->page, nr); }
+	return __ret;
+#else
 	return page_ref_add_unless_zero(&folio->page, nr);
+#endif
 }
 
 /**
@@ -292,7 +339,13 @@ static inline int page_ref_freeze(struct page *page, int count)
 
 static inline int folio_ref_freeze(struct folio *folio, int count)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = page_ref_freeze(&folio->page, count); }
+	return __ret;
+#else
 	return page_ref_freeze(&folio->page, count);
+#endif
 }
 
 static inline void page_ref_unfreeze(struct page *page, int count)
@@ -307,6 +360,6 @@ static inline void page_ref_unfreeze(struct page *page, int count)
 
 static inline void folio_ref_unfreeze(struct folio *folio, int count)
 {
-	page_ref_unfreeze(&folio->page, count);
+	__unsafe { page_ref_unfreeze(&folio->page, count); }
 }
 #endif

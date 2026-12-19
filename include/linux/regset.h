@@ -18,9 +18,20 @@ struct task_struct;
 struct user_regset;
 
 struct membuf {
-	void *p;
+	void *__safec_sized_by(left) p;
 	size_t left;
 };
+
+#ifdef __SAFE_C__
+static inline void *__sized_by(left - n)
+__safec_membuf_advance(void *__sized_by(left) p, size_t left, size_t n)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *,
+			(u8 *__unsafe_indexable)p + n, left - n);
+	}
+}
+#endif
 
 static inline int membuf_zero(struct membuf *s, size_t size)
 {
@@ -28,20 +39,30 @@ static inline int membuf_zero(struct membuf *s, size_t size)
 		if (size > s->left)
 			size = s->left;
 		memset(s->p, 0, size);
+#ifdef __SAFE_C__
+		_Set(s->p, s->left, __safec_membuf_advance(s->p, s->left, size),
+		     s->left - size);
+#else
 		s->p += size;
 		s->left -= size;
+#endif
 	}
 	return s->left;
 }
 
-static inline int membuf_write(struct membuf *s, const void *v, size_t size)
+static inline int membuf_write(struct membuf *s, const void *__safec_sized_by(size) v, size_t size)
 {
 	if (s->left) {
-		if (size > s->left)
-			size = s->left;
-		memcpy(s->p, v, size);
-		s->p += size;
-		s->left -= size;
+		size_t chunk = size > s->left ? s->left : size;
+
+		memcpy(s->p, v, chunk);
+#ifdef __SAFE_C__
+		_Set(s->p, s->left, __safec_membuf_advance(s->p, s->left, chunk),
+		     s->left - chunk);
+#else
+		s->p += chunk;
+		s->left -= chunk;
+#endif
 	}
 	return s->left;
 }
@@ -52,13 +73,37 @@ static inline struct membuf membuf_at(const struct membuf *s, size_t offs)
 
 	if (offs > n.left)
 		offs = n.left;
+#ifdef __SAFE_C__
+	_Set(n.p, n.left, __safec_membuf_advance(n.p, n.left, offs),
+	     n.left - offs);
+#else
 	n.p += offs;
 	n.left -= offs;
+#endif
 
 	return n;
 }
 
 /* current s->p must be aligned for v; v must be a scalar */
+#ifdef __SAFE_C__
+#define membuf_store(s, v)				\
+({							\
+	struct membuf *__s = (s);			\
+	if (__s->left) {				\
+		typeof(v) __v = (v);			\
+		size_t __size = sizeof(__v);		\
+		if (unlikely(__size > __s->left)) {	\
+			__size = __s->left;		\
+			memcpy(__s->p, &__v, __size);	\
+		} else {				\
+			__unsafe { *(typeof(__v + 0) *)__s->p = __v; } \
+		}					\
+		_Set(__s->p, __s->left,			\
+		     __safec_membuf_advance(__s->p, __s->left, __size), \
+		     __s->left - __size);		\
+	}						\
+	__s->left;})
+#else
 #define membuf_store(s, v)				\
 ({							\
 	struct membuf *__s = (s);			\
@@ -75,6 +120,7 @@ static inline struct membuf membuf_at(const struct membuf *s, size_t offs)
 		__s->left -= __size;			\
 	}						\
 	__s->left;})
+#endif
 
 /**
  * user_regset_active_fn - type of @active function in &struct user_regset
@@ -117,7 +163,8 @@ typedef int user_regset_get2_fn(struct task_struct *target,
 typedef int user_regset_set_fn(struct task_struct *target,
 			       const struct user_regset *regset,
 			       unsigned int pos, unsigned int count,
-			       const void *kbuf, const void __user *ubuf);
+			       const void *__safec_nullable kbuf,
+			       const void __user *__safec_nullable ubuf);
 
 /**
  * user_regset_writeback_fn - type of @writeback function in &struct user_regset
@@ -239,7 +286,7 @@ struct user_regset {
  */
 struct user_regset_view {
 	const char *name;
-	const struct user_regset *regsets;
+	const struct user_regset *__safec_counted_by(n) regsets;
 	unsigned int n;
 	u32 e_flags;
 	u16 e_machine;
@@ -260,6 +307,74 @@ struct user_regset_view {
  */
 const struct user_regset_view *task_user_regset_view(struct task_struct *tsk);
 
+#ifdef __SAFE_C__
+static inline int user_regset_copyin(unsigned int *pos, unsigned int *count,
+				     const void *__safec_nullable *_Noescape kbuf,
+				     const void __user *__safec_nullable *_Noescape ubuf,
+				     void *data,
+				     const int start_pos, const int end_pos)
+{
+	if (*count == 0)
+		return 0;
+	BUG_ON(*pos < start_pos);
+	if (end_pos < 0 || *pos < end_pos) {
+		unsigned int copy = (end_pos < 0 ? *count
+				     : min(*count, end_pos - *pos));
+		__unsafe {
+			u8 *__unsafe_indexable d = (u8 *__unsafe_indexable)data + (*pos - start_pos);
+
+			if (*kbuf) {
+				const u8 *__unsafe_indexable kb = *kbuf;
+
+				memcpy(__unsafe_forge_bidi_indexable(u8 *, d, copy),
+				       __unsafe_forge_bidi_indexable(const u8 *, kb, copy),
+				       copy);
+				*kbuf = __unsafe_forge_single(const void *, kb + copy);
+			} else {
+				const u8 __user *__unsafe_indexable ub = *ubuf;
+
+				if (__copy_from_user(__unsafe_forge_single(void *, d),
+						     __unsafe_forge_single(const void __user *, ub),
+						     copy))
+					return -EFAULT;
+				*ubuf = __unsafe_forge_single(const void __user *, ub + copy);
+			}
+		}
+		*pos += copy;
+		*count -= copy;
+	}
+	return 0;
+}
+
+static inline void user_regset_copyin_ignore(unsigned int *pos,
+					     unsigned int *count,
+					     const void *__safec_nullable *_Noescape kbuf,
+					     const void __user *__safec_nullable *_Noescape ubuf,
+					     const int start_pos,
+					     const int end_pos)
+{
+	if (*count == 0)
+		return;
+	BUG_ON(*pos < start_pos);
+	if (end_pos < 0 || *pos < end_pos) {
+		unsigned int copy = (end_pos < 0 ? *count
+				     : min(*count, end_pos - *pos));
+		__unsafe {
+			if (*kbuf) {
+				const u8 *__unsafe_indexable kb = *kbuf;
+
+				*kbuf = __unsafe_forge_single(const void *, kb + copy);
+			} else {
+				const u8 __user *__unsafe_indexable ub = *ubuf;
+
+				*ubuf = __unsafe_forge_single(const void __user *, ub + copy);
+			}
+		}
+		*pos += copy;
+		*count -= copy;
+	}
+}
+#else
 static inline int user_regset_copyin(unsigned int *pos, unsigned int *count,
 				     const void **kbuf,
 				     const void __user **ubuf, void *data,
@@ -306,6 +421,7 @@ static inline void user_regset_copyin_ignore(unsigned int *pos,
 		*count -= copy;
 	}
 }
+#endif
 
 extern int regset_get(struct task_struct *target,
 		      const struct user_regset *regset,

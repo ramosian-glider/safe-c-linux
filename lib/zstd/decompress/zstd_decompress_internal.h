@@ -103,7 +103,7 @@ typedef enum {
 
 /* Hashset for storing references to multiple ZSTD_DDict within ZSTD_DCtx */
 typedef struct {
-    const ZSTD_DDict** ddictPtrTable;
+    const ZSTD_DDict* __safec_nullable *__safec_nullable ddictPtrTable;
     size_t ddictPtrTableSize;
     size_t ddictPtrCount;
 } ZSTD_DDictHashSet;
@@ -126,6 +126,81 @@ typedef enum {
 
 struct ZSTD_DCtx_s
 {
+#ifdef __SAFE_C__
+    const ZSTD_seqSymbol* __safec_nullable LLTptr;
+    const ZSTD_seqSymbol* __safec_nullable MLTptr;
+    const ZSTD_seqSymbol* __safec_nullable OFTptr;
+    const HUF_DTable* __safec_nullable HUFptr;
+    ZSTD_entropyDTables_t entropy;
+    U32 workspace[HUF_DECOMPRESS_WORKSPACE_SIZE_U32];   /* space needed when building huffman tables */
+    const void* __safec_nullable previousDstEnd;   /* detect continuity */
+    const void* __safec_nullable prefixStart;      /* start of current segment */
+    const void* __safec_nullable virtualStart;     /* virtual start of previous segment if it was just before current one */
+    const void* __safec_nullable dictEnd;          /* end of previous segment */
+    size_t expected;
+    ZSTD_FrameHeader fParams;
+    U64 processedCSize;
+    U64 decodedSize;
+    blockType_e bType;            /* used in ZSTD_decompressContinue(), store blockType between block header decoding and block decompression stages */
+    ZSTD_dStage stage;
+    U32 litEntropy;
+    U32 fseEntropy;
+    struct xxh64_state xxhState;
+    size_t headerSize;
+    ZSTD_format_e format;
+    ZSTD_forceIgnoreChecksum_e forceIgnoreChecksum;   /* User specified: if == 1, will ignore checksums in compressed frame. Default == 0 */
+    U32 validateChecksum;         /* if == 1, will validate checksum. Is == 1 if (fParams.checksumFlag == 1) and (forceIgnoreChecksum == 0). */
+    const BYTE* __safec_nullable litPtr;
+    ZSTD_customMem customMem;
+    size_t litSize;
+    size_t rleSize;
+    size_t staticSize;
+    int isFrameDecompression;
+#if DYNAMIC_BMI2
+    int bmi2;                     /* == 1 if the CPU supports BMI2 and 0 otherwise. CPU support is determined dynamically once per context lifetime. */
+#endif
+
+    /* dictionary */
+    ZSTD_DDict* __safec_nullable ddictLocal;
+    const ZSTD_DDict* __safec_nullable ddict;     /* set by ZSTD_initDStream_usingDDict(), or ZSTD_DCtx_refDDict() */
+    U32 dictID;
+    int ddictIsCold;             /* if == 1 : dictionary is "new" for working context, and presumed "cold" (not in cpu cache) */
+    ZSTD_dictUses_e dictUses;
+    ZSTD_DDictHashSet* __safec_nullable ddictSet;                    /* Hash set for multiple ddicts */
+    ZSTD_refMultipleDDicts_e refMultipleDDicts;     /* User specified: if == 1, will allow references to multiple DDicts. Default == 0 (disabled) */
+    int disableHufAsm;
+    int maxBlockSizeParam;
+
+    /* streaming */
+    ZSTD_dStreamStage streamStage;
+    char* __safec_nullable inBuff;
+    size_t inBuffSize;
+    size_t inPos;
+    size_t maxWindowSize;
+    char* __safec_nullable outBuff;
+    size_t outBuffSize;
+    size_t outStart;
+    size_t outEnd;
+    size_t lhSize;
+    U32 hostageByte;
+    int noForwardProgress;
+    ZSTD_bufferMode_e outBufferMode;
+    ZSTD_outBuffer expectedOutBuffer;
+
+    /* workspace */
+    BYTE* __safec_nullable litBuffer;
+    const BYTE* __safec_nullable litBufferEnd;
+    ZSTD_litLocation_e litBufferLocation;
+    BYTE litExtraBuffer[ZSTD_LITBUFFEREXTRASIZE + WILDCOPY_OVERLENGTH]; /* literal buffer can be split between storage within dst and within this scratch buffer */
+    BYTE headerBuffer[ZSTD_FRAMEHEADERSIZE_MAX];
+
+    size_t oversizedDuration;
+
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+    void const* __safec_nullable dictContentBeginForFuzzing;
+    void const* __safec_nullable dictContentEndForFuzzing;
+#endif
+#else
     const ZSTD_seqSymbol* LLTptr;
     const ZSTD_seqSymbol* MLTptr;
     const ZSTD_seqSymbol* OFTptr;
@@ -199,6 +274,7 @@ struct ZSTD_DCtx_s
     void const* dictContentBeginForFuzzing;
     void const* dictContentEndForFuzzing;
 #endif
+#endif
 
     /* Tracing */
 };  /* typedef'd to ZSTD_DCtx within "zstd.h" */
@@ -229,5 +305,37 @@ size_t ZSTD_loadDEntropy(ZSTD_entropyDTables_t* entropy,
  *  This function cannot fail. */
 void ZSTD_checkContinuity(ZSTD_DCtx* dctx, const void* dst, size_t dstSize);
 
+#ifdef __SAFE_C__
+MEM_STATIC const void* ZSTD_ptrAdd_c(const void* p, size_t n)
+{
+    __unsafe { return __unsafe_forge_single(const void*, (const BYTE* __unsafe_indexable)p + n); }
+}
+MEM_STATIC void* ZSTD_ptrAdd(void* p, size_t n)
+{
+    __unsafe { return __unsafe_forge_single(void*, (BYTE* __unsafe_indexable)p + n); }
+}
+MEM_STATIC BYTE ZSTD_readByteAt(const void* p, size_t idx)
+{
+    __unsafe { return ((const BYTE* __unsafe_indexable)p)[idx]; }
+}
+MEM_STATIC size_t ZSTD_ptrDiff(const void* end, const void* start)
+{
+    __unsafe { return (size_t)((const BYTE* __unsafe_indexable)end - (const BYTE* __unsafe_indexable)start); }
+}
+MEM_STATIC char* ZSTD_charPtrAdd(void* p, size_t n)
+{
+    __unsafe { return __unsafe_forge_single(char*, (char* __unsafe_indexable)p + n); }
+}
+#define ZSTD_cvoid(p) __unsafe_forge_single(const void*, (p))
+#define ZSTD_mvoid(p) __unsafe_forge_single(void*, (p))
+#else
+#define ZSTD_ptrAdd_c(p, n) ((const void*)((const BYTE*)(p) + (n)))
+#define ZSTD_ptrAdd(p, n) ((void*)((BYTE*)(p) + (n)))
+#define ZSTD_readByteAt(p, idx) (((const BYTE*)(p))[(idx)])
+#define ZSTD_ptrDiff(end, start) ((size_t)((const BYTE*)(end) - (const BYTE*)(start)))
+#define ZSTD_charPtrAdd(p, n) ((char*)(p) + (n))
+#define ZSTD_cvoid(p) (p)
+#define ZSTD_mvoid(p) (p)
+#endif
 
 #endif /* ZSTD_DECOMPRESS_INTERNAL_H */

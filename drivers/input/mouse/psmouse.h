@@ -82,8 +82,8 @@ struct psmouse_protocol {
 	bool smbus_companion; /* "Protocol" is a stub, device is on SMBus */
 	const char *name;
 	const char *alias;
-	int (*detect)(struct psmouse *, bool);
-	int (*init)(struct psmouse *);
+	int (*__safec_nullable detect)(struct psmouse *, bool);
+	int (*__safec_nullable init)(struct psmouse *);
 };
 
 struct psmouse {
@@ -91,8 +91,8 @@ struct psmouse {
 	struct input_dev *dev;
 	struct ps2dev ps2dev;
 	struct work_struct resync_work;
-	const char *vendor;
-	const char *name;
+	const char *__safec_nullable vendor;
+	const char *__safec_nullable name;
 	const struct psmouse_protocol *protocol;
 	unsigned char packet[8];
 	unsigned char badbyte;
@@ -120,14 +120,14 @@ struct psmouse {
 	void (*set_resolution)(struct psmouse *psmouse, unsigned int resolution);
 	void (*set_scale)(struct psmouse *psmouse, enum psmouse_scale scale);
 
-	int (*reconnect)(struct psmouse *psmouse);
-	int (*fast_reconnect)(struct psmouse *psmouse);
-	void (*disconnect)(struct psmouse *psmouse);
-	void (*cleanup)(struct psmouse *psmouse);
+	int (*__safec_nullable reconnect)(struct psmouse *psmouse);
+	int (*__safec_nullable fast_reconnect)(struct psmouse *psmouse);
+	void (*__safec_nullable disconnect)(struct psmouse *psmouse);
+	void (*__safec_nullable cleanup)(struct psmouse *psmouse);
 	int (*poll)(struct psmouse *psmouse);
 
-	void (*pt_activate)(struct psmouse *psmouse);
-	void (*pt_deactivate)(struct psmouse *psmouse);
+	void (*__safec_nullable pt_activate)(struct psmouse *psmouse);
+	void (*__safec_nullable pt_deactivate)(struct psmouse *psmouse);
 };
 
 struct psmouse *psmouse_from_serio(struct serio *serio);
@@ -138,7 +138,7 @@ void psmouse_set_resolution(struct psmouse *psmouse, unsigned int resolution);
 psmouse_ret_t psmouse_process_byte(struct psmouse *psmouse);
 int psmouse_activate(struct psmouse *psmouse);
 int psmouse_deactivate(struct psmouse *psmouse);
-bool psmouse_matches_pnp_id(struct psmouse *psmouse, const char * const ids[]);
+bool psmouse_matches_pnp_id(struct psmouse *psmouse, const char * const *ids);
 
 void psmouse_report_standard_buttons(struct input_dev *, u8 buttons);
 void psmouse_report_standard_motion(struct input_dev *, u8 *packet);

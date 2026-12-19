@@ -38,7 +38,7 @@
 #define BLOCKER_TYPE_MASK		0x03UL
 
 #ifdef CONFIG_DETECT_HUNG_TASK_BLOCKER
-static inline void hung_task_set_blocker(void *lock, unsigned long type)
+static inline void hung_task_set_blocker(const void *lock, unsigned long type)
 {
 	unsigned long lock_ptr = (unsigned long)lock;
 
@@ -75,14 +75,17 @@ static inline unsigned long hung_task_get_blocker_type(unsigned long blocker)
 	return blocker & BLOCKER_TYPE_MASK;
 }
 
-static inline void *hung_task_blocker_to_lock(unsigned long blocker)
+static inline void *__safec_nullable hung_task_blocker_to_lock(unsigned long blocker)
 {
 	WARN_ON_ONCE(!blocker);
 
-	return (void *)(blocker & ~BLOCKER_TYPE_MASK);
+	__unsafe {
+		return __unsafe_forge_single(void *__safec_nullable,
+					     blocker & ~BLOCKER_TYPE_MASK);
+	}
 }
 #else
-static inline void hung_task_set_blocker(void *lock, unsigned long type)
+static inline void hung_task_set_blocker(const void *lock, unsigned long type)
 {
 }
 static inline void hung_task_clear_blocker(void)
@@ -92,7 +95,7 @@ static inline unsigned long hung_task_get_blocker_type(unsigned long blocker)
 {
 	return 0UL;
 }
-static inline void *hung_task_blocker_to_lock(unsigned long blocker)
+static inline void *__safec_nullable hung_task_blocker_to_lock(unsigned long blocker)
 {
 	return NULL;
 }

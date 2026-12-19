@@ -90,7 +90,7 @@ enum ibs_states {
 };
 
 struct cpu_perf_ibs {
-	struct perf_event	*event;
+	struct perf_event	*__safec_nullable event;
 	unsigned long		state[BITS_TO_LONGS(IBS_MAX_STATES)];
 };
 
@@ -109,7 +109,7 @@ struct perf_ibs {
 	int				offset_max;
 	unsigned int			fetch_count_reset_broken : 1;
 	unsigned int			fetch_ignore_if_zero_rip : 1;
-	struct cpu_perf_ibs __percpu	*pcpu;
+	struct cpu_perf_ibs __percpu	*__safec_nullable pcpu;
 
 	u64				(*get_count)(u64 config);
 };
@@ -197,7 +197,7 @@ perf_event_try_update(struct perf_event *event, u64 new_raw_count, int width)
 static struct perf_ibs perf_ibs_fetch;
 static struct perf_ibs perf_ibs_op;
 
-static struct perf_ibs *get_ibs_pmu(int type)
+static struct perf_ibs *__safec_nullable get_ibs_pmu(int type)
 {
 	if (perf_ibs_fetch.pmu.type == type)
 		return &perf_ibs_fetch;
@@ -473,14 +473,14 @@ static int perf_ibs_set_period(struct perf_ibs *perf_ibs,
 
 static u64 get_ibs_fetch_count(u64 config)
 {
-	union ibs_fetch_ctl fetch_ctl = (union ibs_fetch_ctl)config;
+	union ibs_fetch_ctl fetch_ctl = { .val = config };
 
 	return fetch_ctl.fetch_cnt << 4;
 }
 
 static u64 get_ibs_op_count(u64 config)
 {
-	union ibs_op_ctl op_ctl = (union ibs_op_ctl)config;
+	union ibs_op_ctl op_ctl = { .val = config };
 	u64 count = 0;
 
 	/*
@@ -1230,6 +1230,7 @@ check_mab:
 static bool perf_ibs_cache_hit_st_valid(void)
 {
 	/* 0: Uninitialized, 1: Valid, -1: Invalid */
+	__unsafe
 	static int cache_hit_st_valid;
 
 	if (unlikely(!cache_hit_st_valid)) {
@@ -1530,8 +1531,10 @@ fail:
 		}
 	}
 
-	if (WARN_ON_ONCE(!event))
+	if (!event) {
+		WARN_ON_ONCE(1);
 		goto fail;
+	}
 
 	hwc = &event->hw;
 	msr = hwc->config_base;
@@ -1758,7 +1761,7 @@ perf_ibs_nmi_handler(unsigned int cmd, struct pt_regs *regs)
 }
 NOKPROBE_SYMBOL(perf_ibs_nmi_handler);
 
-static __init int perf_ibs_pmu_init(struct perf_ibs *perf_ibs, char *name)
+static __init int perf_ibs_pmu_init(struct perf_ibs *perf_ibs, const char *name)
 {
 	struct cpu_perf_ibs __percpu *pcpu;
 	int ret;
@@ -1772,7 +1775,7 @@ static __init int perf_ibs_pmu_init(struct perf_ibs *perf_ibs, char *name)
 	ret = perf_pmu_register(&perf_ibs->pmu, name, -1);
 	if (ret) {
 		perf_ibs->pcpu = NULL;
-		free_percpu(pcpu);
+		__unsafe { free_percpu(pcpu); }
 	}
 
 	return ret;
@@ -1847,11 +1850,11 @@ static __init int perf_event_ibs_init(void)
 
 err_nmi:
 	perf_pmu_unregister(&perf_ibs_op.pmu);
-	free_percpu(perf_ibs_op.pcpu);
+	__unsafe { free_percpu(perf_ibs_op.pcpu); }
 	perf_ibs_op.pcpu = NULL;
 err_op:
 	perf_pmu_unregister(&perf_ibs_fetch.pmu);
-	free_percpu(perf_ibs_fetch.pcpu);
+	__unsafe { free_percpu(perf_ibs_fetch.pcpu); }
 	perf_ibs_fetch.pcpu = NULL;
 
 	return ret;
@@ -2088,13 +2091,13 @@ static int x86_pmu_amd_ibs_starting_cpu(unsigned int cpu)
 
 #ifdef CONFIG_PM
 
-static int perf_ibs_suspend(void *data)
+static int perf_ibs_suspend(void *__safec_nullable data)
 {
 	clear_APIC_ibs();
 	return 0;
 }
 
-static void perf_ibs_resume(void *data)
+static void perf_ibs_resume(void *__safec_nullable data)
 {
 	ibs_eilvt_setup();
 	x86_pmu_amd_ibs_starting_cpu(smp_processor_id());

@@ -23,7 +23,7 @@ static inline struct backing_dev_info *bdi_get(struct backing_dev_info *bdi)
 	return bdi;
 }
 
-struct backing_dev_info *bdi_get_by_id(u64 id);
+struct backing_dev_info *__safec_nullable bdi_get_by_id(u64 id);
 void bdi_put(struct backing_dev_info *bdi);
 
 __printf(2, 3)
@@ -34,7 +34,7 @@ int bdi_register_va(struct backing_dev_info *bdi, const char *fmt,
 void bdi_set_owner(struct backing_dev_info *bdi, struct device *owner);
 void bdi_unregister(struct backing_dev_info *bdi);
 
-struct backing_dev_info *bdi_alloc(int node_id);
+struct backing_dev_info *__safec_nullable bdi_alloc(int node_id);
 
 void wb_start_background_writeback(struct bdi_writeback *wb);
 void wb_workfn(struct work_struct *work);
@@ -44,7 +44,7 @@ void wb_wait_for_completion(struct wb_completion *done);
 extern spinlock_t bdi_lock;
 extern struct list_head bdi_list;
 
-extern struct workqueue_struct *bdi_wq;
+extern struct workqueue_struct *__safec_nullable bdi_wq;
 
 static inline bool wb_has_dirty_io(struct bdi_writeback *wb)
 {

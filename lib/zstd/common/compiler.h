@@ -88,7 +88,11 @@
 
 
 /* target attribute */
+#ifdef __SAFE_C__
+#define TARGET_ATTRIBUTE(target)
+#else
 #define TARGET_ATTRIBUTE(target) __attribute__((__target__(target)))
+#endif
 
 /* Target attribute for BMI2 dynamic dispatch.
  * Enable lzcnt, bmi, and bmi2.
@@ -210,7 +214,7 @@ MEM_STATIC int ZSTD_isPower2(size_t u) {
  * We add this attribute to functions that rely on pointer overflow.
  */
 #ifndef ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
-#  if __has_attribute(no_sanitize)
+#  if __has_attribute(no_sanitize) && !defined(__SAFE_C__)
 #    if !defined(__clang__) && defined(__GNUC__) && __GNUC__ < 8
        /* gcc < 8 only has signed-integer-overlow which triggers on pointer overflow */
 #      define ZSTD_ALLOW_POINTER_OVERFLOW_ATTR __attribute__((no_sanitize("signed-integer-overflow")))
@@ -245,7 +249,14 @@ MEM_STATIC
 ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
 unsigned char const* ZSTD_wrappedPtrAdd(unsigned char const* ptr, ptrdiff_t add)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+        return __unsafe_forge_single(unsigned char const*,
+                                     (unsigned long)ptr + add);
+    }
+#else
     return ptr + add;
+#endif
 }
 
 /*
@@ -258,7 +269,14 @@ MEM_STATIC
 ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
 unsigned char const* ZSTD_wrappedPtrSub(unsigned char const* ptr, ptrdiff_t sub)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+        return __unsafe_forge_single(unsigned char const*,
+                                     (unsigned long)ptr - sub);
+    }
+#else
     return ptr - sub;
+#endif
 }
 
 /*
@@ -270,7 +288,17 @@ unsigned char const* ZSTD_wrappedPtrSub(unsigned char const* ptr, ptrdiff_t sub)
 MEM_STATIC
 unsigned char* ZSTD_maybeNullPtrAdd(unsigned char* ptr, ptrdiff_t add)
 {
+#ifdef __SAFE_C__
+    if (add > 0) {
+        __unsafe {
+            return __unsafe_forge_single(unsigned char*,
+                                         (unsigned long)ptr + add);
+        }
+    }
+    return ptr;
+#else
     return add > 0 ? ptr + add : ptr;
+#endif
 }
 
 /* Issue #3240 reports an ASAN failure on an llvm-mingw build. Out of an

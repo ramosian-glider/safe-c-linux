@@ -44,6 +44,21 @@ struct device platform_bus = {
 };
 EXPORT_SYMBOL_GPL(platform_bus);
 
+#ifdef __SAFE_C__
+static inline struct resource *__bidi_indexable __safec_nullable
+pdev_resources(const struct platform_device *pdev)
+{
+	if (!pdev->resource)
+		return 0;
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct resource *,
+						     pdev->resource,
+						     (size_t)pdev->num_resources *
+						     sizeof(struct resource));
+	}
+}
+#endif
+
 /**
  * platform_get_resource - get a resource for a device
  * @dev: platform device
@@ -55,6 +70,19 @@ EXPORT_SYMBOL_GPL(platform_bus);
 struct resource *platform_get_resource(struct platform_device *dev,
 				       unsigned int type, unsigned int num)
 {
+#ifdef __SAFE_C__
+	struct resource *__bidi_indexable __safec_nullable res = pdev_resources(dev);
+	u32 i;
+
+	if (!res)
+		return NULL;
+	for (i = 0; i < dev->num_resources; i++) {
+		struct resource *r = &res[i];
+
+		if (type == resource_type(r) && num-- == 0)
+			return r;
+	}
+#else
 	u32 i;
 
 	for (i = 0; i < dev->num_resources; i++) {
@@ -63,6 +91,7 @@ struct resource *platform_get_resource(struct platform_device *dev,
 		if (type == resource_type(r) && num-- == 0)
 			return r;
 	}
+#endif
 	return NULL;
 }
 EXPORT_SYMBOL_GPL(platform_get_resource);
@@ -70,6 +99,19 @@ EXPORT_SYMBOL_GPL(platform_get_resource);
 struct resource *platform_get_mem_or_io(struct platform_device *dev,
 					unsigned int num)
 {
+#ifdef __SAFE_C__
+	struct resource *__bidi_indexable __safec_nullable res = pdev_resources(dev);
+	u32 i;
+
+	if (!res)
+		return NULL;
+	for (i = 0; i < dev->num_resources; i++) {
+		struct resource *r = &res[i];
+
+		if ((resource_type(r) & (IORESOURCE_MEM | IORESOURCE_IO)) && num-- == 0)
+			return r;
+	}
+#else
 	u32 i;
 
 	for (i = 0; i < dev->num_resources; i++) {
@@ -78,6 +120,7 @@ struct resource *platform_get_mem_or_io(struct platform_device *dev,
 		if ((resource_type(r) & (IORESOURCE_MEM | IORESOURCE_IO)) && num-- == 0)
 			return r;
 	}
+#endif
 	return NULL;
 }
 EXPORT_SYMBOL_GPL(platform_get_mem_or_io);
@@ -102,9 +145,12 @@ devm_platform_get_and_ioremap_resource(struct platform_device *pdev,
 	struct resource *r;
 
 	r = platform_get_resource(pdev, IORESOURCE_MEM, index);
-	if (res)
-		*res = r;
-	return devm_ioremap_resource(&pdev->dev, r);
+	__unsafe {
+		if (res)
+			*res = __unsafe_forge_single(struct resource *, r);
+		return devm_ioremap_resource(&pdev->dev,
+					     __unsafe_forge_single(struct resource *, r));
+	}
 }
 EXPORT_SYMBOL_GPL(devm_platform_get_and_ioremap_resource);
 
@@ -145,7 +191,10 @@ devm_platform_ioremap_resource_byname(struct platform_device *pdev,
 	struct resource *res;
 
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
-	return devm_ioremap_resource(&pdev->dev, res);
+	__unsafe {
+		return devm_ioremap_resource(&pdev->dev,
+					     __unsafe_forge_single(struct resource *, res));
+	}
 }
 EXPORT_SYMBOL_GPL(devm_platform_ioremap_resource_byname);
 #endif /* CONFIG_HAS_IOMEM */
@@ -155,12 +204,19 @@ static const struct cpumask *get_irq_affinity(struct platform_device *dev,
 {
 	const struct cpumask *mask = NULL;
 #ifndef CONFIG_SPARC
-	struct fwnode_handle *fwnode = dev_fwnode(&dev->dev);
+	struct fwnode_handle *fwnode = __dev_fwnode(&dev->dev);
 
-	if (is_of_node(fwnode))
-		mask = of_irq_get_affinity(to_of_node(fwnode), num);
-	else if (is_acpi_device_node(fwnode))
-		mask = acpi_irq_get_affinity(ACPI_HANDLE_FWNODE(fwnode), num);
+	if (is_of_node(fwnode)) {
+		struct device_node *__safec_nullable np = to_of_node(fwnode);
+
+		if (np)
+			mask = of_irq_get_affinity(np, num);
+	} else if (is_acpi_device_node(fwnode)) {
+		acpi_handle __safec_nullable handle = ACPI_HANDLE_FWNODE(fwnode);
+
+		if (handle)
+			mask = acpi_irq_get_affinity(handle, num);
+	}
 #endif
 
 	return mask ?: cpu_possible_mask;
@@ -190,21 +246,29 @@ int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
 	ret = dev->archdata.irqs[num];
 	goto out;
 #else
-	struct fwnode_handle *fwnode = dev_fwnode(&dev->dev);
+	struct fwnode_handle *fwnode = __dev_fwnode(&dev->dev);
 	struct resource *r;
 
 	if (is_of_node(fwnode)) {
-		ret = of_irq_get(to_of_node(fwnode), num);
-		if (ret > 0 || ret == -EPROBE_DEFER)
-			goto out;
+		struct device_node *__safec_nullable np = to_of_node(fwnode);
+
+		if (np) {
+			ret = of_irq_get(np, num);
+			if (ret > 0 || ret == -EPROBE_DEFER)
+				goto out;
+		}
 	}
 
 	r = platform_get_resource(dev, IORESOURCE_IRQ, num);
 	if (is_acpi_device_node(fwnode)) {
 		if (r && r->flags & IORESOURCE_DISABLED) {
-			ret = acpi_irq_get(ACPI_HANDLE_FWNODE(fwnode), num, r);
-			if (ret)
-				goto out;
+			acpi_handle __safec_nullable handle = ACPI_HANDLE_FWNODE(fwnode);
+
+			if (handle) {
+				ret = acpi_irq_get(handle, num, r);
+				if (ret)
+					goto out;
+			}
 		}
 	}
 
@@ -236,10 +300,14 @@ int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
 	 * allows a common code path across either kind of resource.
 	 */
 	if (num == 0 && is_acpi_device_node(fwnode)) {
-		ret = acpi_dev_gpio_irq_get(to_acpi_device_node(fwnode), num);
-		/* Our callers expect -ENXIO for missing IRQs. */
-		if (ret >= 0 || ret == -EPROBE_DEFER)
-			goto out;
+		struct acpi_device *__safec_nullable adev = to_acpi_device_node(fwnode);
+
+		if (adev) {
+			ret = acpi_dev_gpio_irq_get(adev, num);
+			/* Our callers expect -ENXIO for missing IRQs. */
+			if (ret >= 0 || ret == -EPROBE_DEFER)
+				goto out;
+		}
 	}
 
 #endif
@@ -348,7 +416,15 @@ static void platform_disable_acpi_irq(struct platform_device *pdev, int index)
 static void devm_platform_get_irqs_affinity_release(struct device *dev,
 						    void *res)
 {
+#ifdef __SAFE_C__
+	struct irq_affinity_devres *__single ptr;
+
+	__unsafe {
+		ptr = res;
+	}
+#else
 	struct irq_affinity_devres *ptr = res;
+#endif
 	int i;
 
 	for (i = 0; i < ptr->count; i++) {
@@ -379,8 +455,15 @@ int devm_platform_get_irqs_affinity(struct platform_device *dev,
 				    unsigned int maxvec,
 				    int **irqs)
 {
+#ifdef __SAFE_C__
+	struct irq_affinity_devres *__single ptr;
+	void *__single __safec_nullable raw;
+	struct irq_affinity_desc *__bidi_indexable desc;
+	struct irq_affinity_desc *__single __safec_nullable desc_raw;
+#else
 	struct irq_affinity_devres *ptr;
 	struct irq_affinity_desc *desc;
+#endif
 	size_t size;
 	int i, ret, nvec;
 
@@ -405,12 +488,25 @@ int devm_platform_get_irqs_affinity(struct platform_device *dev,
 		nvec = maxvec;
 
 	size = sizeof(*ptr) + sizeof(unsigned int) * nvec;
+#ifdef __SAFE_C__
+	raw = devres_alloc(devm_platform_get_irqs_affinity_release, size,
+			   GFP_KERNEL);
+	if (!raw)
+		return -ENOMEM;
+
+	__unsafe {
+		ptr = __unsafe_forge_bidi_indexable(struct irq_affinity_devres *,
+						    raw, size);
+		ptr->count = nvec;
+	}
+#else
 	ptr = devres_alloc(devm_platform_get_irqs_affinity_release, size,
 			   GFP_KERNEL);
 	if (!ptr)
 		return -ENOMEM;
 
 	ptr->count = nvec;
+#endif
 
 	for (i = 0; i < nvec; i++) {
 		int irq = platform_get_irq(dev, i);
@@ -421,11 +517,24 @@ int devm_platform_get_irqs_affinity(struct platform_device *dev,
 		ptr->irq[i] = irq;
 	}
 
+#ifdef __SAFE_C__
+	desc_raw = irq_create_affinity_masks(nvec, affd);
+	if (!desc_raw) {
+		ret = -ENOMEM;
+		goto err_free_devres;
+	}
+	__unsafe {
+		desc = __unsafe_forge_bidi_indexable(struct irq_affinity_desc *,
+						     desc_raw,
+						     (size_t)nvec * sizeof(*desc));
+	}
+#else
 	desc = irq_create_affinity_masks(nvec, affd);
 	if (!desc) {
 		ret = -ENOMEM;
 		goto err_free_devres;
 	}
+#endif
 
 	for (i = 0; i < nvec; i++) {
 		ret = irq_update_affinity_desc(ptr->irq[i], &desc[i]);
@@ -436,18 +545,30 @@ int devm_platform_get_irqs_affinity(struct platform_device *dev,
 		}
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		devres_add(&dev->dev, ptr);
+	}
+	kfree(desc_raw);
+#else
 	devres_add(&dev->dev, ptr);
-
 	kfree(desc);
+#endif
 
 	*irqs = ptr->irq;
 
 	return nvec;
 
 err_free_desc:
+#ifdef __SAFE_C__
+	kfree(desc_raw);
+#else
 	kfree(desc);
+#endif
 err_free_devres:
-	devres_free(ptr);
+	__unsafe {
+		devres_free(ptr);
+	}
 	return ret;
 }
 EXPORT_SYMBOL_GPL(devm_platform_get_irqs_affinity);
@@ -462,6 +583,23 @@ struct resource *platform_get_resource_byname(struct platform_device *dev,
 					      unsigned int type,
 					      const char *name)
 {
+#ifdef __SAFE_C__
+	struct resource *__bidi_indexable __safec_nullable res = pdev_resources(dev);
+	u32 i;
+
+	if (!res)
+		return NULL;
+	for (i = 0; i < dev->num_resources; i++) {
+		struct resource *r = &res[i];
+		const char *__safec_nullable rname = r->name;
+
+		if (unlikely(!rname))
+			continue;
+
+		if (type == resource_type(r) && !strcmp(rname, name))
+			return r;
+	}
+#else
 	u32 i;
 
 	for (i = 0; i < dev->num_resources; i++) {
@@ -473,6 +611,7 @@ struct resource *platform_get_resource_byname(struct platform_device *dev,
 		if (type == resource_type(r) && !strcmp(r->name, name))
 			return r;
 	}
+#endif
 	return NULL;
 }
 EXPORT_SYMBOL_GPL(platform_get_resource_byname);
@@ -483,7 +622,7 @@ static int __platform_get_irq_byname(struct platform_device *dev,
 	struct resource *r;
 	int ret;
 
-	ret = fwnode_irq_get_byname(dev_fwnode(&dev->dev), name);
+	ret = fwnode_irq_get_byname(__dev_fwnode(&dev->dev), name);
 	if (ret > 0 || ret == -EPROBE_DEFER)
 		return ret;
 
@@ -545,7 +684,28 @@ EXPORT_SYMBOL_GPL(platform_get_irq_byname_optional);
 int platform_add_devices(struct platform_device **devs, int num)
 {
 	int i, ret = 0;
+#ifdef __SAFE_C__
+	if (num <= 0)
+		return 0;
 
+	{
+		struct platform_device *__single *__bidi_indexable devs_arr;
+
+		__unsafe {
+			devs_arr = __unsafe_forge_bidi_indexable(
+				struct platform_device *__single *,
+				devs, (size_t)num * sizeof(*devs));
+		}
+		for (i = 0; i < num; i++) {
+			ret = platform_device_register(devs_arr[i]);
+			if (ret) {
+				while (--i >= 0)
+					platform_device_unregister(devs_arr[i]);
+				break;
+			}
+		}
+	}
+#else
 	for (i = 0; i < num; i++) {
 		ret = platform_device_register(devs[i]);
 		if (ret) {
@@ -554,6 +714,7 @@ int platform_add_devices(struct platform_device **devs, int num)
 			break;
 		}
 	}
+#endif
 
 	return ret;
 }
@@ -587,9 +748,9 @@ static void setup_pdev_dma_masks(struct platform_device *pdev)
  * Free all memory associated with a platform device.  This function must
  * _only_ be externally called in error cases.  All other usage is a bug.
  */
-void platform_device_put(struct platform_device *pdev)
+void platform_device_put(struct platform_device *__safec_nullable pdev)
 {
-	if (!IS_ERR_OR_NULL(pdev))
+	if (pdev && !IS_ERR(pdev))
 		put_device(&pdev->dev);
 }
 EXPORT_SYMBOL_GPL(platform_device_put);
@@ -604,7 +765,7 @@ static void platform_device_release(struct device *dev)
 	 * If the primary firmware node is a software node, its reference count
 	 * was already decreased by the call to device_remove_software_node().
 	 */
-	if (!is_software_node(dev_fwnode(dev)))
+	if (!is_software_node(dev_fwnode(dev)) && pa->pdev.dev.fwnode)
 		fwnode_handle_put(pa->pdev.dev.fwnode);
 	kfree(pa->pdev.dev.platform_data);
 	kfree(pa->pdev.mfd_cell);
@@ -630,13 +791,28 @@ static void platform_device_release(struct device *dev)
 struct platform_device *platform_device_alloc(const char *name, int id)
 {
 	struct platform_object *pa;
+#ifdef __SAFE_C__
+	size_t len = strlen(name) + 1;
 
+	__unsafe {
+		char *__bidi_indexable pname;
+
+		pa = kzalloc(sizeof(*pa) + len, GFP_KERNEL);
+		if (!pa)
+			return __unsafe_forge_single(struct platform_device *, 0);
+
+		pname = __unsafe_forge_bidi_indexable(char *, pa->name, len);
+		strscpy(pname, name, len);
+		pa->pdev.name = __unsafe_forge_null_terminated(const char *, pa->name);
+	}
+#else
 	pa = kzalloc(sizeof(*pa) + strlen(name) + 1, GFP_KERNEL);
 	if (!pa)
 		return NULL;
 
 	strcpy(pa->name, name);
 	pa->pdev.name = pa->name;
+#endif
 	pa->pdev.id = id;
 	device_initialize(&pa->pdev.dev);
 	pa->pdev.dev.release = platform_device_release;
@@ -659,7 +835,7 @@ EXPORT_SYMBOL_GPL(platform_device_alloc);
 int platform_device_add_resources(struct platform_device *pdev,
 				  const struct resource *res, unsigned int num)
 {
-	struct resource *r = NULL;
+	struct resource *__safec_nullable r = NULL;
 
 	if (res) {
 		r = kmemdup_array(res, num, sizeof(*r), GFP_KERNEL);
@@ -668,7 +844,9 @@ int platform_device_add_resources(struct platform_device *pdev,
 	}
 
 	kfree(pdev->resource);
-	pdev->resource = r;
+	__unsafe {
+		pdev->resource = __unsafe_forge_single(struct resource *, r);
+	}
 	pdev->num_resources = num;
 	return 0;
 }
@@ -687,7 +865,7 @@ EXPORT_SYMBOL_GPL(platform_device_add_resources);
 int platform_device_add_data(struct platform_device *pdev, const void *data,
 			     size_t size)
 {
-	void *d = NULL;
+	void *__safec_nullable d = NULL;
 
 	if (data) {
 		d = kmemdup(data, size, GFP_KERNEL);
@@ -696,7 +874,9 @@ int platform_device_add_data(struct platform_device *pdev, const void *data,
 	}
 
 	kfree(pdev->dev.platform_data);
-	pdev->dev.platform_data = d;
+	__unsafe {
+		pdev->dev.platform_data = __unsafe_forge_single(void *, d);
+	}
 	return 0;
 }
 EXPORT_SYMBOL_GPL(platform_device_add_data);
@@ -715,7 +895,9 @@ EXPORT_SYMBOL_GPL(platform_device_add_data);
 void platform_device_set_of_node(struct platform_device *pdev,
 				 struct device_node *np)
 {
-	platform_device_set_fwnode(pdev, of_fwnode_handle(np));
+	__unsafe {
+		platform_device_set_fwnode(pdev, of_fwnode_handle(np));
+	}
 }
 EXPORT_SYMBOL_GPL(platform_device_set_of_node);
 
@@ -739,8 +921,9 @@ void platform_device_set_fwnode(struct platform_device *pdev,
 	 * symmetric software_node_notify_remove(). There are no users for this
 	 * right now in the tree so just disallow it.
 	 */
-	WARN_ON(is_software_node(dev_fwnode(&pdev->dev)));
-	fwnode_handle_put(pdev->dev.fwnode);
+	WARN_ON(is_software_node(__dev_fwnode(&pdev->dev)));
+	if (pdev->dev.fwnode)
+		fwnode_handle_put(pdev->dev.fwnode);
 	device_set_node(&pdev->dev, fwnode_handle_get(fwnode));
 }
 EXPORT_SYMBOL_GPL(platform_device_set_fwnode);
@@ -759,9 +942,12 @@ void platform_device_set_of_node_from_dev(struct platform_device *pdev,
 					  const struct device *dev2)
 {
 	/* See platform_device_set_fwnode(). */
-	WARN_ON(is_software_node(dev_fwnode(&pdev->dev)));
+	WARN_ON(is_software_node(__dev_fwnode(&pdev->dev)));
 	device_set_of_node_from_dev(&pdev->dev, dev2);
-	pdev->dev.fwnode = of_fwnode_handle(pdev->dev.of_node);
+	__unsafe {
+		pdev->dev.fwnode = __unsafe_forge_single(struct fwnode_handle *,
+							 of_fwnode_handle(pdev->dev.of_node));
+	}
 }
 EXPORT_SYMBOL_GPL(platform_device_set_of_node_from_dev);
 
@@ -805,6 +991,62 @@ int platform_device_add(struct platform_device *pdev)
 		break;
 	}
 
+#ifdef __SAFE_C__
+	{
+		struct resource *__bidi_indexable __safec_nullable res = pdev_resources(pdev);
+
+		i = 0;
+		if (res) {
+			for (i = 0; i < pdev->num_resources; i++) {
+				struct resource *p, *r = &res[i];
+
+				if (r->name == NULL)
+					r->name = dev_name(dev);
+
+				p = r->parent;
+				if (!p) {
+					if (resource_type(r) == IORESOURCE_MEM)
+						p = &iomem_resource;
+					else if (resource_type(r) == IORESOURCE_IO)
+						p = &ioport_resource;
+				}
+
+				if (p) {
+					ret = insert_resource(p, r);
+					if (ret) {
+						dev_err(dev, "failed to claim resource %d: %pR\n", i, r);
+						goto failed;
+					}
+				}
+			}
+		}
+
+		pr_debug("Registering platform device '%s'. Parent at %s\n", dev_name(dev),
+			 dev_name(dev->parent));
+
+		ret = device_add(dev);
+		if (ret)
+			goto failed;
+
+		return 0;
+
+	 failed:
+		if (pdev->id_auto) {
+			ida_free(&platform_devid_ida, pdev->id);
+			pdev->id = PLATFORM_DEVID_AUTO;
+		}
+
+		if (res) {
+			while (i--) {
+				struct resource *r = &res[i];
+				if (r->parent)
+					release_resource(r);
+			}
+		}
+
+		return ret;
+	}
+#else
 	for (i = 0; i < pdev->num_resources; i++) {
 		struct resource *p, *r = &pdev->resource[i];
 
@@ -850,6 +1092,7 @@ int platform_device_add(struct platform_device *pdev)
 	}
 
 	return ret;
+#endif
 }
 EXPORT_SYMBOL_GPL(platform_device_add);
 
@@ -873,11 +1116,26 @@ void platform_device_del(struct platform_device *pdev)
 			pdev->id = PLATFORM_DEVID_AUTO;
 		}
 
+#ifdef __SAFE_C__
+		{
+			struct resource *__bidi_indexable __safec_nullable res =
+				pdev_resources(pdev);
+
+			if (res) {
+				for (i = 0; i < pdev->num_resources; i++) {
+					struct resource *r = &res[i];
+					if (r->parent)
+						release_resource(r);
+				}
+			}
+		}
+#else
 		for (i = 0; i < pdev->num_resources; i++) {
 			struct resource *r = &pdev->resource[i];
 			if (r->parent)
 				release_resource(r);
 		}
+#endif
 	}
 }
 EXPORT_SYMBOL_GPL(platform_device_del);
@@ -930,6 +1188,27 @@ struct platform_device *platform_device_register_full(const struct platform_devi
 	 * Only one software node per device is allowed. Make sure we don't
 	 * accept or create two.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		if ((pdevinfo->swnode && pdevinfo->properties) ||
+		    (pdevinfo->swnode && is_software_node(pdevinfo->fwnode)) ||
+		    (pdevinfo->properties && is_software_node(pdevinfo->fwnode)))
+			return __unsafe_forge_single(struct platform_device *,
+						     ERR_PTR(-EINVAL));
+	}
+
+	pdev = platform_device_alloc(pdevinfo->name, pdevinfo->id);
+	if (!pdev)
+		__unsafe {
+			return __unsafe_forge_single(struct platform_device *,
+						     ERR_PTR(-ENOMEM));
+		}
+
+	__unsafe {
+		pdev->dev.parent = pdevinfo->parent;
+		device_set_node(&pdev->dev, fwnode_handle_get(pdevinfo->fwnode));
+	}
+#else
 	if ((pdevinfo->swnode && pdevinfo->properties) ||
 	    (pdevinfo->swnode && is_software_node(pdevinfo->fwnode)) ||
 	    (pdevinfo->properties && is_software_node(pdevinfo->fwnode)))
@@ -941,6 +1220,7 @@ struct platform_device *platform_device_register_full(const struct platform_devi
 
 	pdev->dev.parent = pdevinfo->parent;
 	device_set_node(&pdev->dev, fwnode_handle_get(pdevinfo->fwnode));
+#endif
 	dev_assign_of_node_reused(&pdev->dev, pdevinfo->of_node_reused);
 
 	if (pdevinfo->dma_mask) {
@@ -962,8 +1242,10 @@ struct platform_device *platform_device_register_full(const struct platform_devi
 		if (ret)
 			goto err;
 	} else if (pdevinfo->properties) {
-		ret = device_create_managed_software_node(&pdev->dev,
-							  pdevinfo->properties, NULL);
+		__unsafe {
+			ret = device_create_managed_software_node(&pdev->dev,
+								  pdevinfo->properties, NULL);
+		}
 		if (ret)
 			goto err;
 	}
@@ -973,7 +1255,10 @@ struct platform_device *platform_device_register_full(const struct platform_devi
 err:
 		ACPI_COMPANION_SET(&pdev->dev, NULL);
 		platform_device_put(pdev);
-		return ERR_PTR(ret);
+		__unsafe {
+			return __unsafe_forge_single(struct platform_device *,
+						     ERR_PTR(ret));
+		}
 	}
 
 	return pdev;
@@ -1014,9 +1299,15 @@ static int platform_probe_fail(struct platform_device *pdev)
 
 static int is_bound_to_driver(struct device *dev, void *driver)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return dev->driver == driver;
+	}
+#else
 	if (dev->driver == driver)
 		return 1;
 	return 0;
+#endif
 }
 
 /**
@@ -1081,10 +1372,25 @@ int __init_or_module __platform_driver_probe(struct platform_driver *drv,
 	/* Walk all platform devices and see if any actually bound to this driver.
 	 * If not, return an error as the device should have done so by now.
 	 */
+#ifdef __SAFE_C__
+	{
+		int found;
+
+		__unsafe {
+			found = bus_for_each_dev(&platform_bus_type, NULL,
+						 &drv->driver, is_bound_to_driver);
+		}
+		if (!found) {
+			retval = -ENODEV;
+			platform_driver_unregister(drv);
+		}
+	}
+#else
 	if (!bus_for_each_dev(&platform_bus_type, NULL, &drv->driver, is_bound_to_driver)) {
 		retval = -ENODEV;
 		platform_driver_unregister(drv);
 	}
+#endif
 
 	return retval;
 }
@@ -1144,7 +1450,10 @@ err_pdev_del:
 err_pdev_put:
 	platform_device_put(pdev);
 err_out:
-	return ERR_PTR(error);
+	__unsafe {
+		return __unsafe_forge_single(struct platform_device *,
+					     ERR_PTR(error));
+	}
 }
 EXPORT_SYMBOL_GPL(__platform_create_bundle);
 
@@ -1167,7 +1476,36 @@ int __platform_register_drivers(struct platform_driver * const *drivers,
 {
 	unsigned int i;
 	int err;
+#ifdef __SAFE_C__
+	struct platform_driver *__single const *__bidi_indexable drvs;
 
+	if (!count)
+		return 0;
+
+	__unsafe {
+		drvs = __unsafe_forge_bidi_indexable(
+			struct platform_driver *__single const *,
+			drivers, (size_t)count * sizeof(*drivers));
+	}
+	for (i = 0; i < count; i++) {
+		pr_debug("registering platform driver %ps\n", drvs[i]);
+
+		err = __platform_driver_register(drvs[i], owner, mod_name);
+		if (err < 0) {
+			pr_err("failed to register platform driver %ps: %d\n",
+			       drvs[i], err);
+			goto error;
+		}
+	}
+
+	return 0;
+
+error:
+	while (i--) {
+		pr_debug("unregistering platform driver %ps\n", drvs[i]);
+		platform_driver_unregister(drvs[i]);
+	}
+#else
 	for (i = 0; i < count; i++) {
 		pr_debug("registering platform driver %ps\n", drivers[i]);
 
@@ -1186,6 +1524,7 @@ error:
 		pr_debug("unregistering platform driver %ps\n", drivers[i]);
 		platform_driver_unregister(drivers[i]);
 	}
+#endif
 
 	return err;
 }
@@ -1203,16 +1542,45 @@ EXPORT_SYMBOL_GPL(__platform_register_drivers);
 void platform_unregister_drivers(struct platform_driver * const *drivers,
 				 unsigned int count)
 {
+#ifdef __SAFE_C__
+	struct platform_driver *__single const *__bidi_indexable drvs;
+
+	if (!count)
+		return;
+
+	__unsafe {
+		drvs = __unsafe_forge_bidi_indexable(
+			struct platform_driver *__single const *,
+			drivers, (size_t)count * sizeof(*drivers));
+	}
+	while (count--) {
+		pr_debug("unregistering platform driver %ps\n", drvs[count]);
+		platform_driver_unregister(drvs[count]);
+	}
+#else
 	while (count--) {
 		pr_debug("unregistering platform driver %ps\n", drivers[count]);
 		platform_driver_unregister(drivers[count]);
 	}
+#endif
 }
 EXPORT_SYMBOL_GPL(platform_unregister_drivers);
 
-static const struct platform_device_id *
+static const struct platform_device_id *__safec_nullable
 platform_match_id(const struct platform_device_id *id, struct platform_device *pdev)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		while (id->name[0]) {
+			if (strcmp(pdev->name, id->name) == 0) {
+				pdev->id_entry = id;
+				return id;
+			}
+			id = __unsafe_forge_single(const struct platform_device_id *,
+						   (unsigned long)id + sizeof(*id));
+		}
+	}
+#else
 	while (id->name[0]) {
 		if (strcmp(pdev->name, id->name) == 0) {
 			pdev->id_entry = id;
@@ -1220,6 +1588,7 @@ platform_match_id(const struct platform_device_id *id, struct platform_device *p
 		}
 		id++;
 	}
+#endif
 	return NULL;
 }
 
@@ -1495,9 +1864,11 @@ static int platform_probe(struct device *_dev)
 	if (unlikely(drv->probe == platform_probe_fail))
 		return -ENXIO;
 
-	ret = of_clk_set_defaults(_dev->of_node, false);
-	if (ret < 0)
-		return ret;
+	if (_dev->of_node) {
+		ret = of_clk_set_defaults(_dev->of_node, false);
+		if (ret < 0)
+			return ret;
+	}
 
 	ret = dev_pm_domain_attach(_dev, PD_FLAG_ATTACH_POWER_ON |
 					 PD_FLAG_DETACH_POWER_OFF);
@@ -1545,11 +1916,13 @@ static int platform_dma_configure(struct device *dev)
 	enum dev_dma_attr attr;
 	int ret = 0;
 
-	if (is_of_node(fwnode)) {
-		ret = of_dma_configure(dev, to_of_node(fwnode), true);
-	} else if (is_acpi_device_node(fwnode)) {
-		attr = acpi_get_dma_attr(to_acpi_device_node(fwnode));
-		ret = acpi_dma_configure(dev, attr);
+	__unsafe {
+		if (is_of_node(fwnode)) {
+			ret = of_dma_configure(dev, to_of_node(fwnode), true);
+		} else if (is_acpi_device_node(fwnode)) {
+			attr = acpi_get_dma_attr(to_acpi_device_node(fwnode));
+			ret = acpi_dma_configure(dev, attr);
+		}
 	}
 	/* @dev->driver may not be valid when we're called from the IOMMU layer */
 	if (ret || !drv || to_platform_driver(drv)->driver_managed_dma)
@@ -1592,7 +1965,9 @@ EXPORT_SYMBOL_GPL(platform_bus_type);
 
 static inline int __platform_match(struct device *dev, const void *drv)
 {
-	return platform_match(dev, (struct device_driver *)drv);
+	__unsafe {
+		return platform_match(dev, (struct device_driver *)drv);
+	}
 }
 
 /**
@@ -1609,7 +1984,11 @@ struct device *platform_find_device_by_driver(struct device *start,
 }
 EXPORT_SYMBOL_GPL(platform_find_device_by_driver);
 
+#if defined(__SAFE_C__) && !defined(CONFIG_SUPERH)
+void __init early_platform_cleanup(void) { }
+#else
 void __weak __init early_platform_cleanup(void) { }
+#endif
 
 int __init platform_bus_init(void)
 {

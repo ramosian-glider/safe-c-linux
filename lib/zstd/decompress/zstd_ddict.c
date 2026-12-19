@@ -32,8 +32,8 @@
 *  Types
 *********************************************************/
 struct ZSTD_DDict_s {
-    void* dictBuffer;
-    const void* dictContent;
+    void* __safec_nullable dictBuffer;
+    const void* __safec_nullable dictContent;
     size_t dictSize;
     ZSTD_entropyDTables_t entropy;
     U32 dictID;
@@ -41,7 +41,7 @@ struct ZSTD_DDict_s {
     ZSTD_customMem cMem;
 };  /* typedef'd to ZSTD_DDict within "zstd.h" */
 
-const void* ZSTD_DDict_dictContent(const ZSTD_DDict* ddict)
+const void* __safec_nullable ZSTD_DDict_dictContent(const ZSTD_DDict* ddict)
 {
     assert(ddict != NULL);
     return ddict->dictContent;
@@ -61,7 +61,14 @@ void ZSTD_copyDDictParameters(ZSTD_DCtx* dctx, const ZSTD_DDict* ddict)
     dctx->dictID = ddict->dictID;
     dctx->prefixStart = ddict->dictContent;
     dctx->virtualStart = ddict->dictContent;
+#ifdef __SAFE_C__
+    __unsafe {
+        dctx->dictEnd = __unsafe_forge_single(const void*,
+            (unsigned long)ddict->dictContent + ddict->dictSize);
+    }
+#else
     dctx->dictEnd = (const BYTE*)ddict->dictContent + ddict->dictSize;
+#endif
     dctx->previousDstEnd = dctx->dictEnd;
 #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
     dctx->dictContentBeginForFuzzing = dctx->prefixStart;
@@ -97,6 +104,8 @@ ZSTD_loadEntropy_intoDDict(ZSTD_DDict* ddict,
             return ERROR(dictionary_corrupted);   /* only accept specified dictionaries */
         return 0;   /* pure content mode */
     }
+    if (!ddict->dictContent)
+        return ERROR(dictionary_corrupted);
     {   U32 const magic = MEM_readLE32(ddict->dictContent);
         if (magic != ZSTD_MAGIC_DICTIONARY) {
             if (dictContentType == ZSTD_dct_fullDict)
@@ -104,7 +113,10 @@ ZSTD_loadEntropy_intoDDict(ZSTD_DDict* ddict,
             return 0;   /* pure content mode */
         }
     }
-    ddict->dictID = MEM_readLE32((const char*)ddict->dictContent + ZSTD_FRAMEIDSIZE);
+    __unsafe {
+        ddict->dictID = MEM_readLE32(__unsafe_forge_single(const void*,
+            (const char* __unsafe_indexable)ddict->dictContent + ZSTD_FRAMEIDSIZE));
+    }
 
     /* load entropy tables */
     RETURN_ERROR_IF(ZSTD_isError(ZSTD_loadDEntropy(
@@ -116,7 +128,7 @@ ZSTD_loadEntropy_intoDDict(ZSTD_DDict* ddict,
 
 
 static size_t ZSTD_initDDict_internal(ZSTD_DDict* ddict,
-                                      const void* dict, size_t dictSize,
+                                      const void* __safec_nullable dict, size_t dictSize,
                                       ZSTD_dictLoadMethod_e dictLoadMethod,
                                       ZSTD_dictContentType_e dictContentType)
 {
@@ -125,11 +137,23 @@ static size_t ZSTD_initDDict_internal(ZSTD_DDict* ddict,
         ddict->dictContent = dict;
         if (!dict) dictSize = 0;
     } else {
+#ifdef __SAFE_C__
+        void* __single __safec_nullable const internalBuffer = ZSTD_customMalloc(dictSize, ddict->cMem);
+        ddict->dictBuffer = internalBuffer;
+        ddict->dictContent = internalBuffer;
+        if (!internalBuffer) return ERROR(memory_allocation);
+        __unsafe {
+            ZSTD_memcpy(__unsafe_forge_bidi_indexable(void*, internalBuffer, dictSize),
+                        __unsafe_forge_bidi_indexable(const void*, dict, dictSize),
+                        dictSize);
+        }
+#else
         void* const internalBuffer = ZSTD_customMalloc(dictSize, ddict->cMem);
         ddict->dictBuffer = internalBuffer;
         ddict->dictContent = internalBuffer;
         if (!internalBuffer) return ERROR(memory_allocation);
         ZSTD_memcpy(internalBuffer, dict, dictSize);
+#endif
     }
     ddict->dictSize = dictSize;
     ddict->entropy.hufTable[0] = (HUF_DTable)((ZSTD_HUFFDTABLE_CAPACITY_LOG)*0x1000001);  /* cover both little and big endian */
@@ -145,6 +169,28 @@ ZSTD_DDict* ZSTD_createDDict_advanced(const void* dict, size_t dictSize,
                                       ZSTD_dictContentType_e dictContentType,
                                       ZSTD_customMem customMem)
 {
+#ifdef __SAFE_C__
+    if ((!customMem.customAlloc) ^ (!customMem.customFree))
+        __unsafe { return __unsafe_forge_single(ZSTD_DDict*, 0); }
+
+    {   ZSTD_DDict* __safec_nullable ddict;
+        __unsafe {
+            ddict = __unsafe_forge_single(ZSTD_DDict*,
+                ZSTD_customMalloc(sizeof(ZSTD_DDict), customMem));
+        }
+        if (ddict == NULL)
+            __unsafe { return __unsafe_forge_single(ZSTD_DDict*, 0); }
+        ddict->cMem = customMem;
+        {   size_t const initResult = ZSTD_initDDict_internal(ddict,
+                                            dict, dictSize,
+                                            dictLoadMethod, dictContentType);
+            if (ZSTD_isError(initResult)) {
+                ZSTD_freeDDict(ddict);
+                __unsafe { return __unsafe_forge_single(ZSTD_DDict*, 0); }
+        }   }
+        return ddict;
+    }
+#else
     if ((!customMem.customAlloc) ^ (!customMem.customFree)) return NULL;
 
     {   ZSTD_DDict* const ddict = (ZSTD_DDict*) ZSTD_customMalloc(sizeof(ZSTD_DDict), customMem);
@@ -159,6 +205,7 @@ ZSTD_DDict* ZSTD_createDDict_advanced(const void* dict, size_t dictSize,
         }   }
         return ddict;
     }
+#endif
 }
 
 /*! ZSTD_createDDict() :
@@ -190,6 +237,30 @@ const ZSTD_DDict* ZSTD_initStaticDDict(
 {
     size_t const neededSpace = sizeof(ZSTD_DDict)
                              + (dictLoadMethod == ZSTD_dlm_byRef ? 0 : dictSize);
+#ifdef __SAFE_C__
+    ZSTD_DDict* ddict;
+    assert(sBuffer != NULL);
+    assert(dict != NULL);
+    if ((size_t)sBuffer & 7)
+        __unsafe { return __unsafe_forge_single(const ZSTD_DDict*, 0); }
+    if (sBufferSize < neededSpace)
+        __unsafe { return __unsafe_forge_single(const ZSTD_DDict*, 0); }
+    __unsafe {
+        ZSTD_DDict* __unsafe_indexable const ddictU = (ZSTD_DDict* __unsafe_indexable)sBuffer;
+        ddict = __unsafe_forge_single(ZSTD_DDict*, ddictU);
+        if (dictLoadMethod == ZSTD_dlm_byCopy) {
+            ZSTD_memcpy(__unsafe_forge_bidi_indexable(void*, ddictU + 1, dictSize),
+                        __unsafe_forge_bidi_indexable(const void*, dict, dictSize),
+                        dictSize);
+            dict = __unsafe_forge_single(const void*, ddictU + 1);
+        }
+    }
+    if (ZSTD_isError( ZSTD_initDDict_internal(ddict,
+                                              dict, dictSize,
+                                              ZSTD_dlm_byRef, dictContentType) ))
+        __unsafe { return __unsafe_forge_single(const ZSTD_DDict*, 0); }
+    return ddict;
+#else
     ZSTD_DDict* const ddict = (ZSTD_DDict*)sBuffer;
     assert(sBuffer != NULL);
     assert(dict != NULL);
@@ -204,6 +275,7 @@ const ZSTD_DDict* ZSTD_initStaticDDict(
                                               ZSTD_dlm_byRef, dictContentType) ))
         return NULL;
     return ddict;
+#endif
 }
 
 
@@ -212,7 +284,7 @@ size_t ZSTD_freeDDict(ZSTD_DDict* ddict)
     if (ddict==NULL) return 0;   /* support free on NULL */
     {   ZSTD_customMem const cMem = ddict->cMem;
         ZSTD_customFree(ddict->dictBuffer, cMem);
-        ZSTD_customFree(ddict, cMem);
+        __unsafe { ZSTD_customFree(__unsafe_forge_single(void*, ddict), cMem); }
         return 0;
     }
 }

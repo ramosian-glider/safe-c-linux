@@ -11,15 +11,15 @@
 #include <linux/list.h>
 
 struct syscore_ops {
-	int (*suspend)(void *data);
-	void (*resume)(void *data);
-	void (*shutdown)(void *data);
+	int (*__safec_nullable suspend)(void *__safec_nullable data);
+	void (*__safec_nullable resume)(void *__safec_nullable data);
+	void (*__safec_nullable shutdown)(void *__safec_nullable data);
 };
 
 struct syscore {
 	struct list_head node;
 	const struct syscore_ops *ops;
-	void *data;
+	void *__safec_nullable data;
 };
 
 extern void register_syscore(struct syscore *syscore);

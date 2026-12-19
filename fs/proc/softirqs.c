@@ -30,7 +30,9 @@ static int __init proc_softirqs_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = proc_create_single("softirqs", 0, NULL, show_softirqs);
+	__unsafe {
+		pde = proc_create_single("softirqs", 0, NULL, show_softirqs);
+	}
 	pde_make_permanent(pde);
 	return 0;
 }

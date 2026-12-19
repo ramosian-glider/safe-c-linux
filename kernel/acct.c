@@ -434,7 +434,7 @@ static void fill_ac(struct bsd_acct_struct *acct)
 	acct_t *ac = &acct->ac;
 	u64 elapsed, run_time;
 	time64_t btime;
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 
 	lockdep_assert_held(&acct->lock);
 
@@ -596,8 +596,10 @@ void acct_collect(long exitcode, int group_dead)
 
 static void slow_acct_process(struct pid_namespace *ns)
 {
-	for ( ; ns; ns = ns->parent) {
-		struct bsd_acct_struct *acct = acct_get(ns);
+	struct pid_namespace *__safec_nullable p;
+
+	for (p = ns; p; p = p->parent) {
+		struct bsd_acct_struct *acct = acct_get(p);
 		if (acct) {
 			do_acct_process(acct);
 			mutex_unlock(&acct->lock);
@@ -611,7 +613,7 @@ static void slow_acct_process(struct pid_namespace *ns)
  */
 void acct_process(void)
 {
-	struct pid_namespace *ns;
+	struct pid_namespace *__safec_nullable ns;
 
 	/*
 	 * This loop is safe lockless, since current is still

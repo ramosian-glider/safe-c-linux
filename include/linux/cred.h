@@ -28,7 +28,7 @@ extern struct task_struct init_task;
 struct group_info {
 	refcount_t	usage;
 	int		ngroups;
-	kgid_t		gid[];
+	kgid_t		gid[] __safec_counted_by(ngroups);
 } __randomize_layout;
 
 /**
@@ -154,12 +154,12 @@ extern void __put_cred(struct cred *);
 extern void exit_creds(struct task_struct *);
 extern int copy_creds(struct task_struct *, u64);
 extern const struct cred *get_task_cred(struct task_struct *);
-extern struct cred *cred_alloc_blank(void);
-extern struct cred *prepare_creds(void);
+extern struct cred *__safec_nullable cred_alloc_blank(void);
+extern struct cred *__safec_nullable prepare_creds(void);
 extern struct cred *prepare_exec_creds(void);
 extern int commit_creds(struct cred *);
 extern void abort_creds(struct cred *);
-extern struct cred *prepare_kernel_cred(struct task_struct *);
+extern struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *);
 static inline const struct cred *kernel_cred(void)
 {
 	/* shut up sparse */
@@ -220,9 +220,20 @@ DEFINE_CLASS(override_creds,
  *
  * Returns: @cred when the references are acquired, NULL otherwise.
  */
+#ifdef __SAFE_C__
+__unsafe static inline struct cred *__safec_cred_unconst(const struct cred *cred)
+{
+	return (struct cred *)cred;
+}
+#endif
+
 static inline const struct cred *get_cred_many(const struct cred *cred, int nr)
 {
+#ifdef __SAFE_C__
+	struct cred *nonconst_cred = __safec_cred_unconst(cred);
+#else
 	struct cred *nonconst_cred = (struct cred *) cred;
+#endif
 	if (!cred)
 		return cred;
 	nonconst_cred->non_rcu = 0;
@@ -244,6 +255,19 @@ static inline const struct cred *get_cred(const struct cred *cred)
 	return get_cred_many(cred, 1);
 }
 
+#ifdef __SAFE_C__
+static inline const struct cred *__safec_nullable get_cred_rcu(const struct cred *__safec_nullable cred)
+{
+	struct cred *nonconst_cred;
+	if (!cred)
+		return NULL;
+	nonconst_cred = __safec_cred_unconst(cred);
+	if (!atomic_long_inc_not_zero(&nonconst_cred->usage))
+		return NULL;
+	nonconst_cred->non_rcu = 0;
+	return cred;
+}
+#else
 static inline const struct cred *get_cred_rcu(const struct cred *cred)
 {
 	struct cred *nonconst_cred = (struct cred *) cred;
@@ -254,6 +278,7 @@ static inline const struct cred *get_cred_rcu(const struct cred *cred)
 	nonconst_cred->non_rcu = 0;
 	return cred;
 }
+#endif
 
 /**
  * put_cred_many - Release a reference to a set of credentials
@@ -267,6 +292,29 @@ static inline const struct cred *get_cred_rcu(const struct cred *cred)
  * on task_struct are attached by const pointers to prevent accidental
  * alteration of otherwise immutable credential sets.
  */
+#ifdef __SAFE_C__
+static inline void put_cred_many(const struct cred *__safec_nullable _cred, int nr)
+{
+	if (_cred) {
+		struct cred *cred = __safec_cred_unconst(_cred);
+
+		if (atomic_long_sub_and_test(nr, &cred->usage))
+			__put_cred(cred);
+	}
+}
+
+/*
+ * put_cred - Release a reference to a set of credentials
+ * @cred: The credentials to release
+ *
+ * Release a reference to a set of credentials, deleting them when the last ref
+ * is released.  If %NULL is passed, nothing is done.
+ */
+static inline void put_cred(const struct cred *__safec_nullable cred)
+{
+	put_cred_many(cred, 1);
+}
+#else
 static inline void put_cred_many(const struct cred *_cred, int nr)
 {
 	struct cred *cred = (struct cred *) _cred;
@@ -288,6 +336,7 @@ static inline void put_cred(const struct cred *cred)
 {
 	put_cred_many(cred, 1);
 }
+#endif
 
 DEFINE_CLASS(prepare_creds,
 	      struct cred *,

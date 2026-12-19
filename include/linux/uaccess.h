@@ -179,7 +179,7 @@ _inline_copy_from_user(void *to, const void __user *from, unsigned long n)
 		 * lead to nasty side effects *after* the copy is
 		 * finished:
 		 */
-		barrier_nospec();
+		__unsafe { barrier_nospec(); }
 	}
 	instrument_copy_from_user_before(to, from, n);
 	res = raw_copy_from_user(to, from, n);
@@ -187,7 +187,15 @@ _inline_copy_from_user(void *to, const void __user *from, unsigned long n)
 	if (likely(!res))
 		return 0;
 fail:
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__bidi_indexable __to =
+			__unsafe_forge_bidi_indexable(void *, to, n);
+		memset(__to + (n - res), 0, res);
+	}
+#else
 	memset(to + (n - res), 0, res);
+#endif
 	return res;
 }
 
@@ -402,9 +410,26 @@ copy_struct_from_user(void *dst, size_t ksize, const void __user *src,
 
 	/* Deal with trailing bytes. */
 	if (usize < ksize) {
+#ifdef __SAFE_C__
+		__unsafe {
+			void *__bidi_indexable __dst =
+				__unsafe_forge_bidi_indexable(void *, dst, ksize);
+			memset(__dst + size, 0, rest);
+		}
+#else
 		memset(dst + size, 0, rest);
+#endif
 	} else if (usize > ksize) {
+#ifdef __SAFE_C__
+		int ret;
+		__unsafe {
+			const void __user *__bidi_indexable __src =
+				__unsafe_forge_bidi_indexable(const void __user *, src, usize);
+			ret = check_zeroed_user(__src + size, rest);
+		}
+#else
 		int ret = check_zeroed_user(src + size, rest);
+#endif
 		if (ret <= 0)
 			return ret ?: -E2BIG;
 	}
@@ -488,7 +513,7 @@ copy_struct_from_user(void *dst, size_t ksize, const void __user *src,
  */
 static __always_inline __must_check int
 copy_struct_to_user(void __user *dst, size_t usize, const void *src,
-		    size_t ksize, bool *ignored_trailing)
+		    size_t ksize, bool *__safec_nullable ignored_trailing)
 {
 	size_t size = min(ksize, usize);
 	size_t rest = max(ksize, usize) - size;
@@ -498,6 +523,31 @@ copy_struct_to_user(void __user *dst, size_t usize, const void *src,
 		return -E2BIG;
 
 	/* Deal with trailing bytes. */
+#ifdef __SAFE_C__
+	if (usize > ksize) {
+		int ret;
+		__unsafe {
+			void __user *__bidi_indexable __dst =
+				__unsafe_forge_bidi_indexable(void __user *, dst, usize);
+			ret = clear_user(__dst + size, rest);
+		}
+		if (ret)
+			return -EFAULT;
+	}
+	if (ignored_trailing) {
+		if (usize < ksize) {
+			bool has_nonzero;
+			__unsafe {
+				const void *__bidi_indexable __src =
+					__unsafe_forge_bidi_indexable(const void *, src, ksize);
+				has_nonzero = memchr_inv(__src + size, 0, rest) != NULL;
+			}
+			*ignored_trailing = has_nonzero;
+		} else {
+			*ignored_trailing = false;
+		}
+	}
+#else
 	if (usize > ksize) {
 		if (clear_user(dst + size, rest))
 			return -EFAULT;
@@ -505,6 +555,7 @@ copy_struct_to_user(void __user *dst, size_t usize, const void *src,
 	if (ignored_trailing)
 		*ignored_trailing = usize < ksize &&
 			memchr_inv(src + size, 0, rest) != NULL;
+#endif
 	/* Copy the interoperable parts of the struct. */
 	if (copy_to_user(dst, src, size))
 		return -EFAULT;
@@ -514,12 +565,28 @@ copy_struct_to_user(void __user *dst, size_t usize, const void *src,
 static __always_inline void
 __copy_struct_generic_bounce_buffer(void *dst, size_t dstsize,
 				    const void *src, size_t srcsize,
-				    bool *ignored_trailing)
+				    bool *__safec_nullable ignored_trailing)
 {
 	size_t size = min(dstsize, srcsize);
 	size_t rest = max(dstsize, srcsize) - size;
 
 	/* Deal with trailing bytes. */
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__bidi_indexable __dst =
+			__unsafe_forge_bidi_indexable(void *, dst, dstsize);
+		const void *__bidi_indexable __src =
+			__unsafe_forge_bidi_indexable(const void *, src, srcsize);
+
+		if (dstsize > srcsize)
+			memset(__dst + size, 0, rest);
+		if (ignored_trailing)
+			*ignored_trailing = dstsize < srcsize &&
+				memchr_inv(__src + size, 0, rest) != NULL;
+		/* Copy the interoperable parts of the struct. */
+		memcpy(__dst, __src, size);
+	}
+#else
 	if (dstsize > srcsize)
 		memset(dst + size, 0, rest);
 	if (ignored_trailing)
@@ -527,6 +594,7 @@ __copy_struct_generic_bounce_buffer(void *dst, size_t dstsize,
 			memchr_inv(src + size, 0, rest) != NULL;
 	/* Copy the interoperable parts of the struct. */
 	memcpy(dst, src, size);
+#endif
 }
 
 /*
@@ -562,7 +630,7 @@ static __always_inline __must_check int
 copy_struct_to_bounce_buffer(void *dst, size_t dstsize,
 			     const void *src,
 			     size_t srcsize,
-			     bool *ignored_trailing)
+			     bool *__safec_nullable ignored_trailing)
 {
 	/* Double check if srcsize is larger than a known object size. */
 	if (WARN_ON_ONCE(srcsize > __builtin_object_size(src, 1)))

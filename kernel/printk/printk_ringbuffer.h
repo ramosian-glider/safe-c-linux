@@ -47,8 +47,8 @@ struct printk_info {
  * the char array pointed to by @text_buf will be filled with text data.
  */
 struct printk_record {
-	struct printk_info	*info;
-	char			*text_buf;
+	struct printk_info	*__safec_nullable info;
+	char			*__safec_nullable __safec_counted_by_or_null(text_buf_size) text_buf;
 	unsigned int		text_buf_size;
 };
 
@@ -320,8 +320,7 @@ static inline void prb_rec_init_wr(struct printk_record *r,
 				   unsigned int text_buf_size)
 {
 	r->info = NULL;
-	r->text_buf = NULL;
-	r->text_buf_size = text_buf_size;
+	__safec_set(r->text_buf, r->text_buf_size, NULL, text_buf_size);
 }
 
 bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
@@ -352,12 +351,12 @@ unsigned int prb_record_text_space(struct prb_reserved_entry *e);
  * non-NULL or non-zero will be read.
  */
 static inline void prb_rec_init_rd(struct printk_record *r,
-				   struct printk_info *info,
-				   char *text_buf, unsigned int text_buf_size)
+				   struct printk_info *__safec_nullable info,
+				   char *__safec_nullable __safec_counted_by_or_null(text_buf_size) text_buf,
+				   unsigned int text_buf_size)
 {
 	r->info = info;
-	r->text_buf = text_buf;
-	r->text_buf_size = text_buf_size;
+	__safec_set(r->text_buf, r->text_buf_size, text_buf, text_buf_size);
 }
 
 /**
@@ -374,8 +373,13 @@ static inline void prb_rec_init_rd(struct printk_record *r,
  *
  * Context: Any context.
  */
+#ifdef __SAFE_C__
+#define prb_for_each_record(from, rb, s, r) \
+for ((s) = from; prb_read_valid(rb, s, r) && (r)->info; (s) = ((r)->info ? (r)->info->seq + 1 : (s) + 1))
+#else
 #define prb_for_each_record(from, rb, s, r) \
 for ((s) = from; prb_read_valid(rb, s, r); (s) = (r)->info->seq + 1)
+#endif
 
 /**
  * prb_for_each_info() - Iterate over the meta data of a ringbuffer.
@@ -396,9 +400,10 @@ for ((s) = from; prb_read_valid(rb, s, r); (s) = (r)->info->seq + 1)
 for ((s) = from; prb_read_valid_info(rb, s, i, lc); (s) = (i)->seq + 1)
 
 bool prb_read_valid(struct printk_ringbuffer *rb, u64 seq,
-		    struct printk_record *r);
+		    struct printk_record *__safec_nullable r);
 bool prb_read_valid_info(struct printk_ringbuffer *rb, u64 seq,
-			 struct printk_info *info, unsigned int *line_count);
+			 struct printk_info *__safec_nullable info,
+			 unsigned int *__safec_nullable line_count);
 
 u64 prb_first_seq(struct printk_ringbuffer *rb);
 u64 prb_first_valid_seq(struct printk_ringbuffer *rb);

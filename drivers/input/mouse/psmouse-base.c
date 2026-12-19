@@ -77,21 +77,48 @@ static unsigned int psmouse_resync_time;
 module_param_named(resync_time, psmouse_resync_time, uint, 0644);
 MODULE_PARM_DESC(resync_time, "How long can mouse stay idle before forcing resync (in seconds, 0 = never).");
 
+#define PSMOUSE_DEFINE_UINT_SHOW(_name, _field)				\
+static ssize_t psmouse_show_##_name(struct psmouse *psmouse,		\
+				    void *data, char *buf)		\
+{									\
+	return sprintf(buf, "%u\n", psmouse->_field);			\
+}
+
+#define PSMOUSE_DEFINE_UINT_SET(_name, _field)				\
+static ssize_t psmouse_set_##_name(struct psmouse *psmouse,		\
+				   void *data, const char *buf,		\
+				   size_t count)			\
+{									\
+	unsigned int value;						\
+	int err = kstrtouint(buf, 10, &value);				\
+	if (err)							\
+		return err;						\
+	psmouse->_field = value;					\
+	return count;							\
+}
+
+PSMOUSE_DEFINE_UINT_SHOW(rate_val, rate);
+PSMOUSE_DEFINE_UINT_SHOW(resolution_val, resolution);
+PSMOUSE_DEFINE_UINT_SHOW(resetafter, resetafter);
+PSMOUSE_DEFINE_UINT_SET(resetafter, resetafter);
+PSMOUSE_DEFINE_UINT_SHOW(resync_time, resync_time);
+PSMOUSE_DEFINE_UINT_SET(resync_time, resync_time);
+
 PSMOUSE_DEFINE_ATTR(protocol, S_IWUSR | S_IRUGO,
 			NULL,
 			psmouse_attr_show_protocol, psmouse_attr_set_protocol);
 PSMOUSE_DEFINE_ATTR(rate, S_IWUSR | S_IRUGO,
-			(void *) offsetof(struct psmouse, rate),
-			psmouse_show_int_attr, psmouse_attr_set_rate);
+			NULL,
+			psmouse_show_rate_val, psmouse_attr_set_rate);
 PSMOUSE_DEFINE_ATTR(resolution, S_IWUSR | S_IRUGO,
-			(void *) offsetof(struct psmouse, resolution),
-			psmouse_show_int_attr, psmouse_attr_set_resolution);
+			NULL,
+			psmouse_show_resolution_val, psmouse_attr_set_resolution);
 PSMOUSE_DEFINE_ATTR(resetafter, S_IWUSR | S_IRUGO,
-			(void *) offsetof(struct psmouse, resetafter),
-			psmouse_show_int_attr, psmouse_set_int_attr);
+			NULL,
+			psmouse_show_resetafter, psmouse_set_resetafter);
 PSMOUSE_DEFINE_ATTR(resync_time, S_IWUSR | S_IRUGO,
-			(void *) offsetof(struct psmouse, resync_time),
-			psmouse_show_int_attr, psmouse_set_int_attr);
+			NULL,
+			psmouse_show_resync_time, psmouse_set_resync_time);
 
 static struct attribute *psmouse_dev_attrs[] = {
 	&psmouse_attr_protocol.dattr.attr,
@@ -102,7 +129,10 @@ static struct attribute *psmouse_dev_attrs[] = {
 	NULL
 };
 
-ATTRIBUTE_GROUPS(psmouse_dev);
+static const struct attribute_group psmouse_dev_group = {
+	.attrs = psmouse_dev_attrs,
+};
+__ATTRIBUTE_GROUPS(psmouse_dev);
 
 /*
  * psmouse_mutex protects all operations changing state of mouse
@@ -115,7 +145,13 @@ static DEFINE_MUTEX(psmouse_mutex);
 
 struct psmouse *psmouse_from_serio(struct serio *serio)
 {
+#ifdef __SAFE_C__
+	struct ps2dev *__single ps2dev;
+
+	__unsafe { ps2dev = serio_get_drvdata(serio); }
+#else
 	struct ps2dev *ps2dev = serio_get_drvdata(serio);
+#endif
 
 	return container_of(ps2dev, struct psmouse, ps2dev);
 }
@@ -130,9 +166,16 @@ void psmouse_report_standard_buttons(struct input_dev *dev, u8 buttons)
 void psmouse_report_standard_motion(struct input_dev *dev, u8 *packet)
 {
 	int x, y;
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable pkt;
 
-	x = packet[1] ? packet[1] - ((packet[0] << 4) & 0x100) : 0;
-	y = packet[2] ? packet[2] - ((packet[0] << 3) & 0x100) : 0;
+	__unsafe { pkt = __unsafe_forge_bidi_indexable(u8 *, packet, 3); }
+#else
+	u8 *pkt = packet;
+#endif
+
+	x = pkt[1] ? pkt[1] - ((pkt[0] << 4) & 0x100) : 0;
+	y = pkt[2] ? pkt[2] - ((pkt[0] << 3) & 0x100) : 0;
 
 	input_report_rel(dev, REL_X, x);
 	input_report_rel(dev, REL_Y, -y);
@@ -279,10 +322,20 @@ static int psmouse_handle_byte(struct psmouse *psmouse)
 	switch (rc) {
 	case PSMOUSE_BAD_DATA:
 		if (psmouse->state == PSMOUSE_ACTIVATED) {
+#ifdef __SAFE_C__
+			__unsafe {
+				psmouse_warn(psmouse,
+					     "%s at %s lost sync at byte %d\n",
+					     psmouse->name,
+					     __unsafe_null_terminated_from_indexable(psmouse->phys),
+					     psmouse->pktcnt);
+			}
+#else
 			psmouse_warn(psmouse,
 				     "%s at %s lost sync at byte %d\n",
 				     psmouse->name, psmouse->phys,
 				     psmouse->pktcnt);
+#endif
 			if (++psmouse->out_of_sync_cnt == psmouse->resetafter) {
 				__psmouse_set_state(psmouse, PSMOUSE_IGNORE);
 				psmouse_notice(psmouse,
@@ -298,9 +351,18 @@ static int psmouse_handle_byte(struct psmouse *psmouse)
 		psmouse->pktcnt = 0;
 		if (psmouse->out_of_sync_cnt) {
 			psmouse->out_of_sync_cnt = 0;
+#ifdef __SAFE_C__
+			__unsafe {
+				psmouse_notice(psmouse,
+					       "%s at %s - driver resynced.\n",
+					       psmouse->name,
+					       __unsafe_null_terminated_from_indexable(psmouse->phys));
+			}
+#else
 			psmouse_notice(psmouse,
 					"%s at %s - driver resynced.\n",
 					psmouse->name, psmouse->phys);
+#endif
 		}
 		break;
 
@@ -347,11 +409,23 @@ static enum ps2_disposition psmouse_pre_receive_byte(struct ps2dev *ps2dev,
 		     ((flags & SERIO_PARITY) &&
 		      !psmouse->protocol->ignore_parity))) {
 
-		if (psmouse->state == PSMOUSE_ACTIVATED)
+		if (psmouse->state == PSMOUSE_ACTIVATED) {
+#ifdef __SAFE_C__
+			const char *__null_terminated t_str =
+				flags & SERIO_TIMEOUT ? " timeout" : "";
+			const char *__null_terminated p_str =
+				flags & SERIO_PARITY ? " bad parity" : "";
+
+			psmouse_warn(psmouse,
+				     "bad data from KBC -%s%s\n",
+				     t_str, p_str);
+#else
 			psmouse_warn(psmouse,
 				     "bad data from KBC -%s%s\n",
 				     flags & SERIO_TIMEOUT ? " timeout" : "",
 				     flags & SERIO_PARITY ? " bad parity" : "");
+#endif
+		}
 		return PS2_ERROR;
 	}
 
@@ -374,8 +448,17 @@ static void psmouse_receive_byte(struct ps2dev *ps2dev, u8 data)
 
 	if (psmouse->state == PSMOUSE_ACTIVATED &&
 	    psmouse->pktcnt && time_after(jiffies, psmouse->last + HZ/2)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			psmouse_info(psmouse, "%s at %s lost synchronization, throwing %d bytes away.\n",
+				     psmouse->name,
+				     __unsafe_null_terminated_from_indexable(psmouse->phys),
+				     psmouse->pktcnt);
+		}
+#else
 		psmouse_info(psmouse, "%s at %s lost synchronization, throwing %d bytes away.\n",
 			     psmouse->name, psmouse->phys, psmouse->pktcnt);
+#endif
 		psmouse->badbyte = psmouse->packet[0];
 		__psmouse_set_state(psmouse, PSMOUSE_RESYNCING);
 		schedule_work(&psmouse->resync_work);
@@ -477,9 +560,11 @@ static void psmouse_set_rate(struct psmouse *psmouse, unsigned int rate)
  */
 static void psmouse_set_scale(struct psmouse *psmouse, enum psmouse_scale scale)
 {
-	ps2_command(&psmouse->ps2dev, NULL,
-		    scale == PSMOUSE_SCALE21 ? PSMOUSE_CMD_SETSCALE21 :
-					       PSMOUSE_CMD_SETSCALE11);
+	__unsafe {
+		ps2_command(&psmouse->ps2dev, NULL,
+			    scale == PSMOUSE_SCALE21 ? PSMOUSE_CMD_SETSCALE21 :
+						       PSMOUSE_CMD_SETSCALE11);
+	}
 }
 
 /*
@@ -491,7 +576,32 @@ static int psmouse_poll(struct psmouse *psmouse)
 			   PSMOUSE_CMD_POLL | (psmouse->pktsize << 8));
 }
 
-static bool psmouse_check_pnp_id(const char *p, const char * const ids[])
+#ifdef __SAFE_C__
+static bool psmouse_check_pnp_id(const char *__null_terminated p,
+				 const char * const *ids)
+{
+	const char *__bidi_indexable p_idx = __unsafe_null_terminated_to_indexable(p);
+	size_t len;
+
+	for (size_t i = 0; ; i++) {
+		const char *__null_terminated id;
+
+		__unsafe {
+			unsigned long addr = (unsigned long)ids + i * sizeof(*ids);
+			id = *__unsafe_forge_single(const char * const *, addr);
+		}
+		if (!id)
+			break;
+		len = strlen(id);
+		if (!strncasecmp(p, id, len) &&
+		    (p_idx[len] == ' ' || p_idx[len] == '\0'))
+			return true;
+	}
+
+	return false;
+}
+#else
+static bool psmouse_check_pnp_id(const char *p, const char * const *ids)
 {
 	const char * const *id;
 	size_t len;
@@ -504,13 +614,45 @@ static bool psmouse_check_pnp_id(const char *p, const char * const ids[])
 
 	return false;
 }
+#endif
 
 /*
  * psmouse_matches_pnp_id - check if psmouse matches one of the passed in ids.
  */
-bool psmouse_matches_pnp_id(struct psmouse *psmouse, const char * const ids[])
+bool psmouse_matches_pnp_id(struct psmouse *psmouse, const char * const *ids)
 {
 	struct serio *serio = psmouse->ps2dev.serio;
+#ifdef __SAFE_C__
+	const char *__null_terminated p;
+	const char *__null_terminated __safec_nullable cur;
+
+	__unsafe {
+		p = __unsafe_null_terminated_from_indexable(serio->firmware_id);
+	}
+	if (!strstarts(p, "PNP: "))
+		return false;
+
+	for (int k = 0; k < 5 && *p; k++)
+		p++;
+	cur = p;
+	while (cur && *cur) {
+		const char *__null_terminated sp;
+
+		__unsafe {
+			sp = __unsafe_forge_null_terminated(const char *,
+							    skip_spaces(cur));
+		}
+		if (!*sp)
+			break;
+
+		if (psmouse_check_pnp_id(sp, ids))
+			return true;
+
+		cur = strchr(sp, ' ');
+		if (!cur)
+			break;
+	}
+#else
 	const char *p = serio->firmware_id;
 
 	if (!strstarts(p, "PNP: "))
@@ -529,6 +671,7 @@ bool psmouse_matches_pnp_id(struct psmouse *psmouse, const char * const ids[])
 		if (!p)
 			break;
 	}
+#endif
 
 	return false;
 }
@@ -543,9 +686,11 @@ static int genius_detect(struct psmouse *psmouse, bool set_properties)
 
 	param[0] = 3;
 	ps2_command(ps2dev, param, PSMOUSE_CMD_SETRES);
-	ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
-	ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
-	ps2_command(ps2dev,  NULL, PSMOUSE_CMD_SETSCALE11);
+	__unsafe {
+		ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
+		ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
+		ps2_command(ps2dev, NULL, PSMOUSE_CMD_SETSCALE11);
+	}
 	ps2_command(ps2dev, param, PSMOUSE_CMD_GETINFO);
 
 	if (param[0] != 0x00 || param[1] != 0x33 || param[2] != 0x55)
@@ -903,7 +1048,8 @@ static const struct psmouse_protocol psmouse_protocols[] = {
 	},
 };
 
-static const struct psmouse_protocol *__psmouse_protocol_by_type(enum psmouse_type type)
+static const struct psmouse_protocol *__safec_nullable
+__psmouse_protocol_by_type(enum psmouse_type type)
 {
 	int i;
 
@@ -926,7 +1072,8 @@ static const struct psmouse_protocol *psmouse_protocol_by_type(enum psmouse_type
 	return &psmouse_protocols[0];
 }
 
-static const struct psmouse_protocol *psmouse_protocol_by_name(const char *name, size_t len)
+static const struct psmouse_protocol *__safec_nullable
+psmouse_protocol_by_name(const char *name, size_t len)
 {
 	const struct psmouse_protocol *p;
 	int i;
@@ -972,12 +1119,14 @@ static void psmouse_apply_defaults(struct psmouse *psmouse)
 	psmouse->poll = psmouse_poll;
 	psmouse->protocol_handler = psmouse_process_byte;
 	psmouse->pktsize = 3;
-	psmouse->reconnect = NULL;
-	psmouse->fast_reconnect = NULL;
-	psmouse->disconnect = NULL;
-	psmouse->cleanup = NULL;
-	psmouse->pt_activate = NULL;
-	psmouse->pt_deactivate = NULL;
+	__unsafe {
+		psmouse->reconnect = NULL;
+		psmouse->fast_reconnect = NULL;
+		psmouse->disconnect = NULL;
+		psmouse->cleanup = NULL;
+		psmouse->pt_activate = NULL;
+		psmouse->pt_deactivate = NULL;
+	}
 }
 
 static bool psmouse_do_detect(int (*detect)(struct psmouse *, bool),
@@ -1006,7 +1155,8 @@ static bool psmouse_try_protocol(struct psmouse *psmouse,
 	if (!proto)
 		return false;
 
-	if (!psmouse_do_detect(proto->detect, psmouse, proto->try_passthru,
+	if (!proto->detect ||
+	    !psmouse_do_detect(proto->detect, psmouse, proto->try_passthru,
 			       set_properties))
 		return false;
 
@@ -1136,7 +1286,9 @@ static int psmouse_extensions(struct psmouse *psmouse,
 
 	/* Try ALPS TouchPad */
 	if (max_proto > PSMOUSE_IMEX) {
-		ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_RESET_DIS);
+		__unsafe {
+			ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_RESET_DIS);
+		}
 		if (psmouse_try_protocol(psmouse, PSMOUSE_ALPS,
 					 &max_proto, set_properties, true))
 			return PSMOUSE_ALPS;
@@ -1187,7 +1339,7 @@ static int psmouse_extensions(struct psmouse *psmouse,
 	 * protocol probes. Note that we follow up with full reset because
 	 * some mice put themselves to sleep when they see PSMOUSE_RESET_DIS.
 	 */
-	ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_RESET_DIS);
+	__unsafe { ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_RESET_DIS); }
 	psmouse_reset(psmouse);
 
 	if (max_proto >= PSMOUSE_IMEX &&
@@ -1250,10 +1402,21 @@ static int psmouse_probe(struct psmouse *psmouse)
 	 * Then we reset and disable the mouse so that it doesn't generate
 	 * events.
 	 */
+#ifdef __SAFE_C__
+	__unsafe { error = ps2_command(ps2dev, NULL, PSMOUSE_CMD_RESET_DIS); }
+	if (error) {
+		__unsafe {
+			psmouse_warn(psmouse, "Failed to reset mouse on %s: %d\n",
+				     __unsafe_null_terminated_from_indexable(ps2dev->serio->phys),
+				     error);
+		}
+	}
+#else
 	error = ps2_command(ps2dev, NULL, PSMOUSE_CMD_RESET_DIS);
 	if (error)
 		psmouse_warn(psmouse, "Failed to reset mouse on %s: %d\n",
 			     ps2dev->serio->phys, error);
+#endif
 
 	return 0;
 }
@@ -1278,11 +1441,26 @@ static void psmouse_initialize(struct psmouse *psmouse)
  */
 int psmouse_activate(struct psmouse *psmouse)
 {
+#ifdef __SAFE_C__
+	int error;
+
+	__unsafe {
+		error = ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+	}
+	if (error) {
+		__unsafe {
+			psmouse_warn(psmouse, "Failed to enable mouse on %s\n",
+				     __unsafe_null_terminated_from_indexable(psmouse->ps2dev.serio->phys));
+		}
+		return -1;
+	}
+#else
 	if (ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_ENABLE)) {
 		psmouse_warn(psmouse, "Failed to enable mouse on %s\n",
 			     psmouse->ps2dev.serio->phys);
 		return -1;
 	}
+#endif
 
 	psmouse_set_state(psmouse, PSMOUSE_ACTIVATED);
 	return 0;
@@ -1296,12 +1474,26 @@ int psmouse_deactivate(struct psmouse *psmouse)
 {
 	int error;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		error = ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_DISABLE);
+	}
+	if (error) {
+		__unsafe {
+			psmouse_warn(psmouse, "Failed to deactivate mouse on %s: %d\n",
+				     __unsafe_null_terminated_from_indexable(psmouse->ps2dev.serio->phys),
+				     error);
+		}
+		return error;
+	}
+#else
 	error = ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_DISABLE);
 	if (error) {
 		psmouse_warn(psmouse, "Failed to deactivate mouse on %s: %d\n",
 			     psmouse->ps2dev.serio->phys, error);
 		return error;
 	}
+#endif
 
 	psmouse_set_state(psmouse, PSMOUSE_CMD_MODE);
 	return 0;
@@ -1377,16 +1569,35 @@ static void psmouse_resync(struct work_struct *work)
 	 * out with disabled mouse.
 	 */
 	for (i = 0; i < 5; i++) {
+#ifdef __SAFE_C__
+		int cmd_err;
+
+		__unsafe {
+			cmd_err = ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+		}
+		if (!cmd_err) {
+			enabled = true;
+			break;
+		}
+#else
 		if (!ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_ENABLE)) {
 			enabled = true;
 			break;
 		}
+#endif
 		msleep(200);
 	}
 
 	if (!enabled) {
+#ifdef __SAFE_C__
+		__unsafe {
+			psmouse_warn(psmouse, "failed to re-enable mouse on %s\n",
+				     __unsafe_null_terminated_from_indexable(psmouse->ps2dev.serio->phys));
+		}
+#else
 		psmouse_warn(psmouse, "failed to re-enable mouse on %s\n",
 			     psmouse->ps2dev.serio->phys);
+#endif
 		failed = true;
 	}
 
@@ -1422,9 +1633,23 @@ static void psmouse_cleanup(struct serio *serio)
 	/*
 	 * Disable stream mode so cleanup routine can proceed undisturbed.
 	 */
+#ifdef __SAFE_C__
+	{
+		int err;
+
+		__unsafe { err = ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_DISABLE); }
+		if (err) {
+			__unsafe {
+				psmouse_warn(psmouse, "Failed to disable mouse on %s\n",
+					     __unsafe_null_terminated_from_indexable(psmouse->ps2dev.serio->phys));
+			}
+		}
+	}
+#else
 	if (ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_DISABLE))
 		psmouse_warn(psmouse, "Failed to disable mouse on %s\n",
 			     psmouse->ps2dev.serio->phys);
+#endif
 
 	if (psmouse->cleanup)
 		psmouse->cleanup(psmouse);
@@ -1432,13 +1657,10 @@ static void psmouse_cleanup(struct serio *serio)
 	/*
 	 * Reset the mouse to defaults (bare PS/2 protocol).
 	 */
-	ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_RESET_DIS);
-
-	/*
-	 * Some boxes, such as HP nx7400, get terribly confused if mouse
-	 * is not fully enabled before suspending/shutting down.
-	 */
-	ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+	__unsafe {
+		ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_RESET_DIS);
+		ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_ENABLE);
+	}
 
 	if (parent) {
 		if (parent->pt_deactivate)
@@ -1467,8 +1689,14 @@ static void psmouse_disconnect(struct serio *serio)
 		psmouse_deactivate(parent);
 	}
 
+#ifdef __SAFE_C__
+	serio_pause_rx(serio);
+	__unsafe { psmouse->protocol_handler = NULL; }
+	serio_continue_rx(serio);
+#else
 	scoped_guard(serio_pause_rx, serio)
 		psmouse->protocol_handler = NULL;
+#endif
 
 	if (psmouse->disconnect)
 		psmouse->disconnect(psmouse);
@@ -1479,7 +1707,7 @@ static void psmouse_disconnect(struct serio *serio)
 	psmouse_set_state(psmouse, PSMOUSE_IGNORE);
 
 	serio_close(serio);
-	serio_set_drvdata(serio, NULL);
+	__unsafe { serio_set_drvdata(serio, NULL); }
 
 	if (psmouse->dev)
 		input_unregister_device(psmouse->dev);
@@ -1536,8 +1764,15 @@ static int psmouse_switch_protocol(struct psmouse *psmouse,
 	snprintf(psmouse->devname, sizeof(psmouse->devname), "%s %s %s",
 		 selected_proto->name, psmouse->vendor, psmouse->name);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		input_dev->name = __unsafe_null_terminated_from_indexable(psmouse->devname);
+		input_dev->phys = __unsafe_null_terminated_from_indexable(psmouse->phys);
+	}
+#else
 	input_dev->name = psmouse->devname;
 	input_dev->phys = psmouse->phys;
+#endif
 	input_dev->id.bustype = BUS_I8042;
 	input_dev->id.vendor = 0x0002;
 	input_dev->id.product = psmouse->protocol->type;
@@ -1576,7 +1811,14 @@ static int psmouse_connect(struct serio *serio, struct serio_driver *drv)
 		 psmouse_pre_receive_byte, psmouse_receive_byte);
 	INIT_WORK(&psmouse->resync_work, psmouse_resync);
 	psmouse->dev = input_dev;
+#ifdef __SAFE_C__
+	__unsafe {
+		scnprintf(psmouse->phys, sizeof(psmouse->phys), "%s/input0",
+			  __unsafe_null_terminated_from_indexable(serio->phys));
+	}
+#else
 	scnprintf(psmouse->phys, sizeof(psmouse->phys), "%s/input0", serio->phys);
+#endif
 
 	psmouse_set_state(psmouse, PSMOUSE_INITIALIZING);
 
@@ -1639,7 +1881,7 @@ static int psmouse_connect(struct serio *serio, struct serio_driver *drv)
  err_close_serio:
 	serio_close(serio);
  err_clear_drvdata:
-	serio_set_drvdata(serio, NULL);
+	__unsafe { serio_set_drvdata(serio, NULL); }
  err_free:
 	input_free_device(input_dev);
 	kfree(psmouse);
@@ -1746,7 +1988,9 @@ static struct serio_device_id psmouse_serio_ids[] = {
 	{ 0 }
 };
 
+#ifndef __SAFE_C__
 MODULE_DEVICE_TABLE(serio, psmouse_serio_ids);
+#endif
 
 static struct serio_driver psmouse_drv = {
 	.driver		= {
@@ -1828,28 +2072,6 @@ ssize_t psmouse_attr_set_helper(struct device *dev, struct device_attribute *dev
 	return retval;
 }
 
-static ssize_t psmouse_show_int_attr(struct psmouse *psmouse, void *offset, char *buf)
-{
-	unsigned int *field = (unsigned int *)((char *)psmouse + (size_t)offset);
-
-	return sprintf(buf, "%u\n", *field);
-}
-
-static ssize_t psmouse_set_int_attr(struct psmouse *psmouse, void *offset, const char *buf, size_t count)
-{
-	unsigned int *field = (unsigned int *)((char *)psmouse + (size_t)offset);
-	unsigned int value;
-	int err;
-
-	err = kstrtouint(buf, 10, &value);
-	if (err)
-		return err;
-
-	*field = value;
-
-	return count;
-}
-
 static ssize_t psmouse_attr_show_protocol(struct psmouse *psmouse, void *data, char *buf)
 {
 	return sprintf(buf, "%s\n", psmouse->protocol->name);
@@ -1926,7 +2148,7 @@ static ssize_t psmouse_attr_set_protocol(struct psmouse *psmouse, void *data, co
 
 	if (psmouse->protocol->smbus_companion) {
 		input_free_device(psmouse->dev);
-		psmouse->dev = NULL;
+		__unsafe { psmouse->dev = NULL; }
 	} else {
 		error = input_register_device(psmouse->dev);
 		if (error) {
@@ -1984,6 +2206,9 @@ static ssize_t psmouse_attr_set_resolution(struct psmouse *psmouse, void *data, 
 static int psmouse_set_maxproto(const char *val, const struct kernel_param *kp)
 {
 	const struct psmouse_protocol *proto;
+#ifdef __SAFE_C__
+	unsigned int *__single arg;
+#endif
 
 	if (!val)
 		return -EINVAL;
@@ -1993,14 +2218,31 @@ static int psmouse_set_maxproto(const char *val, const struct kernel_param *kp)
 	if (!proto || !proto->maxproto)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__unsafe { arg = kp->arg; }
+	if (!arg)
+		return -EINVAL;
+	*arg = proto->type;
+#else
 	*((unsigned int *)kp->arg) = proto->type;
+#endif
 
 	return 0;
 }
 
 static int psmouse_get_maxproto(char *buffer, const struct kernel_param *kp)
 {
+#ifdef __SAFE_C__
+	unsigned int *__single arg;
+	int type;
+
+	__unsafe { arg = kp->arg; }
+	if (!arg)
+		return -EINVAL;
+	type = *arg;
+#else
 	int type = *((unsigned int *)kp->arg);
+#endif
 
 	return sprintf(buffer, "%s\n", psmouse_protocol_by_type(type)->name);
 }
@@ -2016,7 +2258,7 @@ static int __init psmouse_init(void)
 	if (err)
 		return err;
 
-	err = serio_register_driver(&psmouse_drv);
+	__unsafe { err = serio_register_driver(&psmouse_drv); }
 	if (err)
 		goto err_smbus_exit;
 

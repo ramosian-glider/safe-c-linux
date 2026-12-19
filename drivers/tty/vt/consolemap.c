@@ -214,23 +214,66 @@ static enum translation_map inv_translate[MAX_NR_CONSOLES];
  * @inverse_trans_unicode: best-effort inverse mapping to unicode
  */
 struct uni_pagedict {
-	u16		**uni_pgdir[UNI_DIRS];
+	u16 *__safec_nullable *__safec_nullable uni_pgdir[UNI_DIRS];
 	unsigned long	refcount;
 	unsigned long	sum;
-	unsigned char	*inverse_translations[LAST_MAP + 1];
-	u16		*inverse_trans_unicode;
+	unsigned char	*__safec_nullable inverse_translations[LAST_MAP + 1];
+	u16		*__safec_nullable inverse_trans_unicode;
 };
 
+#ifdef __SAFE_C__
+static struct uni_pagedict *__safec_nullable dflt;
+
+static inline u16 *__safec_nullable *__bidi_indexable
+uni_dir_rows(u16 *__safec_nullable *__single dir)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u16 *__safec_nullable *, dir,
+						     (size_t)UNI_DIR_ROWS *
+						     sizeof(*dir));
+	}
+}
+
+static inline u16 *__bidi_indexable uni_row_glyphs(u16 *__single row)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u16 *, row,
+						     (size_t)UNI_ROW_GLYPHS *
+						     sizeof(*row));
+	}
+}
+#else
 static struct uni_pagedict *dflt;
+#define uni_dir_rows(dir)	(dir)
+#define uni_row_glyphs(row)	(row)
+#endif
 
 static void set_inverse_transl(struct vc_data *conp, struct uni_pagedict *dict,
 	       enum translation_map m)
 {
 	unsigned short *t = translations[m];
+#ifdef __SAFE_C__
+	unsigned char *__safec_nullable raw_inv;
+	unsigned char *__bidi_indexable inv;
+#else
 	unsigned char *inv;
+#endif
 
 	if (!dict)
 		return;
+#ifdef __SAFE_C__
+	raw_inv = dict->inverse_translations[m];
+	if (!raw_inv) {
+		raw_inv = dict->inverse_translations[m] = kmalloc(MAX_GLYPH,
+				GFP_KERNEL);
+		if (!raw_inv)
+			return;
+	}
+	__unsafe {
+		inv = __unsafe_forge_bidi_indexable(unsigned char *, raw_inv,
+						     MAX_GLYPH);
+	}
+#else
 	inv = dict->inverse_translations[m];
 
 	if (!inv) {
@@ -239,6 +282,7 @@ static void set_inverse_transl(struct vc_data *conp, struct uni_pagedict *dict,
 		if (!inv)
 			return;
 	}
+#endif
 	memset(inv, 0, MAX_GLYPH);
 
 	for (unsigned int ch = 0; ch < ARRAY_SIZE(translations[m]); ch++) {
@@ -253,11 +297,30 @@ static void set_inverse_transl(struct vc_data *conp, struct uni_pagedict *dict,
 static void set_inverse_trans_unicode(struct uni_pagedict *dict)
 {
 	unsigned int d, r, g;
+#ifdef __SAFE_C__
+	u16 *__safec_nullable raw_inv;
+	u16 *__bidi_indexable inv;
+#else
 	u16 *inv;
+#endif
 
 	if (!dict)
 		return;
 
+#ifdef __SAFE_C__
+	raw_inv = dict->inverse_trans_unicode;
+	if (!raw_inv) {
+		raw_inv = dict->inverse_trans_unicode = kmalloc_objs(*raw_inv,
+								     MAX_GLYPH);
+		if (!raw_inv)
+			return;
+	}
+	__unsafe {
+		inv = __unsafe_forge_bidi_indexable(u16 *, raw_inv,
+						     (size_t)MAX_GLYPH *
+						     sizeof(*inv));
+	}
+#else
 	inv = dict->inverse_trans_unicode;
 	if (!inv) {
 		inv = dict->inverse_trans_unicode = kmalloc_objs(*inv,
@@ -265,16 +328,21 @@ static void set_inverse_trans_unicode(struct uni_pagedict *dict)
 		if (!inv)
 			return;
 	}
+#endif
 	memset(inv, 0, MAX_GLYPH * sizeof(*inv));
 
 	for (d = 0; d < UNI_DIRS; d++) {
-		u16 **dir = dict->uni_pgdir[d];
-		if (!dir)
+		u16 *__safec_nullable *__safec_nullable dir_p = dict->uni_pgdir[d];
+		u16 *__safec_nullable *__bidi_indexable dir;
+		if (!dir_p)
 			continue;
+		dir = uni_dir_rows(dir_p);
 		for (r = 0; r < UNI_DIR_ROWS; r++) {
-			u16 *row = dir[r];
-			if (!row)
+			u16 *__safec_nullable row_p = dir[r];
+			u16 *__bidi_indexable row;
+			if (!row_p)
 				continue;
+			row = uni_row_glyphs(row_p);
 			for (g = 0; g < UNI_ROW_GLYPHS; g++) {
 				u16 glyph = row[g];
 				if (glyph < MAX_GLYPH && inv[glyph] < 32)
@@ -305,7 +373,7 @@ u16 inverse_translate(const struct vc_data *conp, u16 glyph, bool use_unicode)
 	if (glyph >= MAX_GLYPH)
 		return 0;
 
-	p = *conp->uni_pagedict_loc;
+	p = vc_uni_pagedict(conp);
 	if (!p)
 		return glyph;
 
@@ -313,14 +381,35 @@ u16 inverse_translate(const struct vc_data *conp, u16 glyph, bool use_unicode)
 		if (!p->inverse_trans_unicode)
 			return glyph;
 
+#ifdef __SAFE_C__
+		u16 *__bidi_indexable inv;
+
+		__unsafe {
+			inv = __unsafe_forge_bidi_indexable(u16 *,
+					p->inverse_trans_unicode,
+					(size_t)MAX_GLYPH * sizeof(*inv));
+		}
+		return inv[glyph];
+#else
 		return p->inverse_trans_unicode[glyph];
+#endif
 	}
 
 	m = inv_translate[conp->vc_num];
 	if (!p->inverse_translations[m])
 		return glyph;
 
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable inv;
+
+	__unsafe {
+		inv = __unsafe_forge_bidi_indexable(unsigned char *,
+				p->inverse_translations[m], MAX_GLYPH);
+	}
+	return inv[glyph];
+#else
 	return p->inverse_translations[m][glyph];
+#endif
 }
 EXPORT_SYMBOL_GPL(inverse_translate);
 
@@ -330,11 +419,13 @@ static void update_user_maps(void)
 	struct uni_pagedict *p, *q = NULL;
 
 	for (i = 0; i < MAX_NR_CONSOLES; i++) {
-		if (!vc_cons_allocated(i))
+		struct vc_data *__safec_nullable vc = vc_cons[i].d;
+
+		if (!vc)
 			continue;
-		p = *vc_cons[i].d->uni_pagedict_loc;
+		p = vc_uni_pagedict(vc);
 		if (p && p != q) {
-			set_inverse_transl(vc_cons[i].d, p, USER_MAP);
+			set_inverse_transl(vc, p, USER_MAP);
 			set_inverse_trans_unicode(p);
 			q = p;
 		}
@@ -354,9 +445,19 @@ int con_set_trans_old(unsigned char __user * arg)
 	unsigned short inbuf[E_TABSZ];
 	unsigned int i;
 	unsigned char ch;
+#ifdef __SAFE_C__
+	unsigned char __user *__bidi_indexable uarg;
+
+	__unsafe {
+		uarg = __unsafe_forge_bidi_indexable(unsigned char __user *, arg,
+						     ARRAY_SIZE(inbuf));
+	}
+#else
+	unsigned char __user *uarg = arg;
+#endif
 
 	for (i = 0; i < ARRAY_SIZE(inbuf); i++) {
-		if (get_user(ch, &arg[i]))
+		if (get_user(ch, &uarg[i]))
 			return -EFAULT;
 		inbuf[i] = UNI_DIRECT_BASE | ch;
 	}
@@ -374,11 +475,16 @@ int con_get_trans_old(unsigned char __user * arg)
 	unsigned short *p = translations[USER_MAP];
 	unsigned char outbuf[E_TABSZ];
 
-	scoped_guard(console_lock)
+	scoped_guard(console_lock) {
+		struct vc_data *__safec_nullable vc = vc_cons[fg_console].d;
+
+		if (!vc)
+			return -ENXIO;
 		for (i = 0; i < ARRAY_SIZE(outbuf); i++) {
-			ch = conv_uni_to_pc(vc_cons[fg_console].d, p[i]);
+			ch = conv_uni_to_pc(vc, p[i]);
 			outbuf[i] = (ch & ~0xff) ? 0 : ch;
 		}
+	}
 
 	return copy_to_user(arg, outbuf, sizeof(outbuf)) ? -EFAULT : 0;
 }
@@ -417,8 +523,13 @@ int con_get_trans_new(ushort __user * arg)
  * this 3-level paged table scheme to be comparable to a hash table.
  */
 
+#ifdef __SAFE_C__
+extern u8 dfont_unicount[256];	/* Defined in console_defmap.c */
+extern u16 dfont_unitable[1];
+#else
 extern u8 dfont_unicount[];	/* Defined in console_defmap.c */
 extern u16 dfont_unitable[];
+#endif
 
 static void con_release_unimap(struct uni_pagedict *dict)
 {
@@ -428,11 +539,16 @@ static void con_release_unimap(struct uni_pagedict *dict)
 		dflt = NULL;
 
 	for (d = 0; d < UNI_DIRS; d++) {
-		u16 **dir = dict->uni_pgdir[d];
-		if (dir != NULL) {
+		u16 *__safec_nullable *__safec_nullable dir_p = dict->uni_pgdir[d];
+		if (dir_p != NULL) {
+#ifdef __SAFE_C__
+			u16 *__safec_nullable *__bidi_indexable dir = uni_dir_rows(dir_p);
+#else
+			u16 **dir = dir_p;
+#endif
 			for (r = 0; r < UNI_DIR_ROWS; r++)
 				kfree(dir[r]);
-			kfree(dir);
+			kfree(dir_p);
 		}
 		dict->uni_pgdir[d] = NULL;
 	}
@@ -451,10 +567,10 @@ void con_free_unimap(struct vc_data *vc)
 {
 	struct uni_pagedict *p;
 
-	p = *vc->uni_pagedict_loc;
+	p = vc_uni_pagedict(vc);
 	if (!p)
 		return;
-	*vc->uni_pagedict_loc = NULL;
+	vc_set_uni_pagedict(vc, NULL);
 	if (--p->refcount)
 		return;
 	con_release_unimap(p);
@@ -467,25 +583,33 @@ static int con_unify_unimap(struct vc_data *conp, struct uni_pagedict *dict1)
 	unsigned int cons, d, r;
 
 	for (cons = 0; cons < MAX_NR_CONSOLES; cons++) {
-		if (!vc_cons_allocated(cons))
+		struct vc_data *__safec_nullable vc = vc_cons[cons].d;
+
+		if (!vc)
 			continue;
-		dict2 = *vc_cons[cons].d->uni_pagedict_loc;
+		dict2 = vc_uni_pagedict(vc);
 		if (!dict2 || dict2 == dict1 || dict2->sum != dict1->sum)
 			continue;
 		for (d = 0; d < UNI_DIRS; d++) {
-			u16 **dir1 = dict1->uni_pgdir[d];
-			u16 **dir2 = dict2->uni_pgdir[d];
-			if (!dir1 && !dir2)
+			u16 *__safec_nullable *__safec_nullable dir1_p = dict1->uni_pgdir[d];
+			u16 *__safec_nullable *__safec_nullable dir2_p = dict2->uni_pgdir[d];
+			u16 *__safec_nullable *__bidi_indexable dir1;
+			u16 *__safec_nullable *__bidi_indexable dir2;
+			if (!dir1_p && !dir2_p)
 				continue;
-			if (!dir1 || !dir2)
+			if (!dir1_p || !dir2_p)
 				break;
+			dir1 = uni_dir_rows(dir1_p);
+			dir2 = uni_dir_rows(dir2_p);
 			for (r = 0; r < UNI_DIR_ROWS; r++) {
-				if (!dir1[r] && !dir2[r])
+				u16 *__safec_nullable r1 = dir1[r];
+				u16 *__safec_nullable r2 = dir2[r];
+				if (!r1 && !r2)
 					continue;
-				if (!dir1[r] || !dir2[r])
+				if (!r1 || !r2)
 					break;
-				if (memcmp(dir1[r], dir2[r], UNI_ROW_GLYPHS *
-							sizeof(*dir1[r])))
+				if (memcmp(uni_row_glyphs(r1), uni_row_glyphs(r2),
+					   UNI_ROW_GLYPHS * sizeof(*r1)))
 					break;
 			}
 			if (r < UNI_DIR_ROWS)
@@ -493,7 +617,7 @@ static int con_unify_unimap(struct vc_data *conp, struct uni_pagedict *dict1)
 		}
 		if (d == UNI_DIRS) {
 			dict2->refcount++;
-			*conp->uni_pagedict_loc = dict2;
+			vc_set_uni_pagedict(conp, dict2);
 			con_release_unimap(dict1);
 			kfree(dict1);
 			return 1;
@@ -505,25 +629,36 @@ static int con_unify_unimap(struct vc_data *conp, struct uni_pagedict *dict1)
 static int
 con_insert_unipair(struct uni_pagedict *p, u_short unicode, u_short fontpos)
 {
-	u16 **dir, *row;
+#ifdef __SAFE_C__
+	u16 *__safec_nullable *__safec_nullable dir_p;
+	u16 *__safec_nullable *__bidi_indexable dir;
+	u16 *__safec_nullable row_p;
+	u16 *__bidi_indexable row;
+#else
+	u16 **dir_p, **dir, *row_p, *row;
+#endif
 	unsigned int n;
 
 	n = UNI_DIR(unicode);
-	dir = p->uni_pgdir[n];
-	if (!dir) {
-		dir = p->uni_pgdir[n] = kzalloc_objs(*dir, UNI_DIR_ROWS);
-		if (!dir)
+	dir_p = p->uni_pgdir[n];
+	if (!dir_p) {
+		dir_p = p->uni_pgdir[n] = kzalloc_objs(*dir_p, UNI_DIR_ROWS);
+		if (!dir_p)
 			return -ENOMEM;
 	}
+	dir = uni_dir_rows(dir_p);
 
 	n = UNI_ROW(unicode);
-	row = dir[n];
-	if (!row) {
-		row = dir[n] = kmalloc_objs(*row, UNI_ROW_GLYPHS);
-		if (!row)
+	row_p = dir[n];
+	if (!row_p) {
+		row_p = dir[n] = kmalloc_objs(*row_p, UNI_ROW_GLYPHS);
+		if (!row_p)
 			return -ENOMEM;
+		row = uni_row_glyphs(row_p);
 		/* No glyphs for the characters (yet) */
 		memset(row, 0xff, UNI_ROW_GLYPHS * sizeof(*row));
+	} else {
+		row = uni_row_glyphs(row_p);
 	}
 
 	row[UNI_GLYPH(unicode)] = fontpos;
@@ -535,14 +670,18 @@ con_insert_unipair(struct uni_pagedict *p, u_short unicode, u_short fontpos)
 
 static int con_allocate_new(struct vc_data *vc)
 {
-	struct uni_pagedict *new, *old = *vc->uni_pagedict_loc;
+	struct uni_pagedict *new, *old;
 
+	if (!vc->uni_pagedict_loc)
+		return -EINVAL;
+
+	old = vc_uni_pagedict(vc);
 	new = kzalloc_obj(*new);
 	if (!new)
 		return -ENOMEM;
 
 	new->refcount = 1;
-	*vc->uni_pagedict_loc = new;
+	vc_set_uni_pagedict(vc, new);
 
 	if (old)
 		old->refcount--;
@@ -553,7 +692,7 @@ static int con_allocate_new(struct vc_data *vc)
 /* Caller must hold the lock */
 static int con_do_clear_unimap(struct vc_data *vc)
 {
-	struct uni_pagedict *old = *vc->uni_pagedict_loc;
+	struct uni_pagedict *old = vc_uni_pagedict(vc);
 
 	if (!old || old->refcount > 1)
 		return con_allocate_new(vc);
@@ -579,10 +718,14 @@ static struct uni_pagedict *con_unshare_unimap(struct vc_data *vc,
 	u16 uni = 0;
 
 	ret = con_allocate_new(vc);
-	if (ret)
-		return ERR_PTR(ret);
+	if (ret) {
+		__unsafe { return ERR_PTR(ret); }
+	}
 
-	new = *vc->uni_pagedict_loc;
+	new = vc_uni_pagedict(vc);
+	if (!new) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	/*
 	 * uni_pgdir is a 32*32*64 table with rows allocated when its first
@@ -590,20 +733,24 @@ static struct uni_pagedict *con_unshare_unimap(struct vc_data *vc,
 	 * empty rows. We are copying entries from "old" to "new".
 	 */
 	for (d = 0; d < UNI_DIRS; d++) {
-		u16 **dir = old->uni_pgdir[d];
-		if (!dir) {
+		u16 *__safec_nullable *__safec_nullable dir_p = old->uni_pgdir[d];
+		u16 *__safec_nullable *__bidi_indexable dir;
+		if (!dir_p) {
 			/* Account for empty table */
 			uni += UNI_DIR_ROWS * UNI_ROW_GLYPHS;
 			continue;
 		}
+		dir = uni_dir_rows(dir_p);
 
 		for (r = 0; r < UNI_DIR_ROWS; r++) {
-			u16 *row = dir[r];
-			if (!row) {
+			u16 *__safec_nullable row_p = dir[r];
+			u16 *__bidi_indexable row;
+			if (!row_p) {
 				/* Account for row of 64 empty entries */
 				uni += UNI_ROW_GLYPHS;
 				continue;
 			}
+			row = uni_row_glyphs(row_p);
 
 			for (g = 0; g < UNI_ROW_GLYPHS; g++, uni++) {
 				if (row[g] == 0xffff)
@@ -615,10 +762,10 @@ static struct uni_pagedict *con_unshare_unimap(struct vc_data *vc,
 				ret = con_insert_unipair(new, uni, row[g]);
 				if (ret) {
 					old->refcount++;
-					*vc->uni_pagedict_loc = old;
+					vc_set_uni_pagedict(vc, old);
 					con_release_unimap(new);
 					kfree(new);
-					return ERR_PTR(ret);
+					__unsafe { return ERR_PTR(ret); }
 				}
 			}
 		}
@@ -630,20 +777,32 @@ static struct uni_pagedict *con_unshare_unimap(struct vc_data *vc,
 int con_set_unimap(struct vc_data *vc, ushort ct, struct unipair __user *list)
 {
 	struct uni_pagedict *dict;
-	struct unipair *plist;
+	struct unipair *__bidi_indexable unilist;
+	struct unipair *__bidi_indexable plist;
 	int err = 0;
 
 	if (!ct)
 		return 0;
 
-	struct unipair *unilist __free(kvfree) = vmemdup_array_user(list, ct, sizeof(*unilist));
-	if (IS_ERR(unilist))
-		return PTR_ERR(unilist);
+#ifdef __SAFE_C__
+	void *__single mem __free(kvfree) = vmemdup_array_user(list, ct, sizeof(*unilist));
+	if (IS_ERR(mem))
+		return PTR_ERR(mem);
+	__unsafe {
+		unilist = __unsafe_forge_bidi_indexable(struct unipair *, mem,
+							(size_t)ct * sizeof(*unilist));
+	}
+#else
+	void *mem __free(kvfree) = vmemdup_array_user(list, ct, sizeof(*unilist));
+	if (IS_ERR(mem))
+		return PTR_ERR(mem);
+	unilist = mem;
+#endif
 
 	guard(console_lock)();
 
 	/* Save original vc_unipagdir_loc in case we allocate a new one */
-	dict = *vc->uni_pagedict_loc;
+	dict = vc_uni_pagedict(vc);
 	if (!dict)
 		return -EINVAL;
 
@@ -693,15 +852,20 @@ int con_set_default_unimap(struct vc_data *vc)
 	struct uni_pagedict *dict;
 	unsigned int fontpos, count;
 	int err = 0, err1;
+#ifdef __SAFE_C__
+	u16 *__bidi_indexable dfont;
+	size_t dfont_cnt = 0;
+#else
 	u16 *dfont;
+#endif
 
 	if (dflt) {
-		dict = *vc->uni_pagedict_loc;
+		dict = vc_uni_pagedict(vc);
 		if (dict == dflt)
 			return 0;
 
 		dflt->refcount++;
-		*vc->uni_pagedict_loc = dflt;
+		vc_set_uni_pagedict(vc, dflt);
 		if (dict && !--dict->refcount) {
 			con_release_unimap(dict);
 			kfree(dict);
@@ -715,8 +879,19 @@ int con_set_default_unimap(struct vc_data *vc)
 	if (err)
 		return err;
 
-	dict = *vc->uni_pagedict_loc;
+	dict = vc_uni_pagedict(vc);
+	if (!dict)
+		return -EINVAL;
+#ifdef __SAFE_C__
+	for (fontpos = 0; fontpos < 256U; fontpos++)
+		dfont_cnt += dfont_unicount[fontpos];
+	__unsafe {
+		dfont = __unsafe_forge_bidi_indexable(u16 *, dfont_unitable,
+						      dfont_cnt * sizeof(*dfont));
+	}
+#else
 	dfont = dfont_unitable;
+#endif
 
 	for (fontpos = 0; fontpos < 256U; fontpos++)
 		for (count = dfont_unicount[fontpos]; count; count--) {
@@ -726,7 +901,7 @@ int con_set_default_unimap(struct vc_data *vc)
 		}
 
 	if (con_unify_unimap(vc, dict)) {
-		dflt = *vc->uni_pagedict_loc;
+		dflt = vc_uni_pagedict(vc);
 		return err;
 	}
 
@@ -747,16 +922,15 @@ EXPORT_SYMBOL(con_set_default_unimap);
  */
 int con_copy_unimap(struct vc_data *dst_vc, struct vc_data *src_vc)
 {
-	struct uni_pagedict *src;
+	struct uni_pagedict *src = vc_uni_pagedict(src_vc);
 
-	if (!*src_vc->uni_pagedict_loc)
+	if (!src)
 		return -EINVAL;
-	if (*dst_vc->uni_pagedict_loc == *src_vc->uni_pagedict_loc)
+	if (vc_uni_pagedict(dst_vc) == src)
 		return 0;
 	con_free_unimap(dst_vc);
-	src = *src_vc->uni_pagedict_loc;
 	src->refcount++;
-	*dst_vc->uni_pagedict_loc = src;
+	vc_set_uni_pagedict(dst_vc, src);
 	return 0;
 }
 EXPORT_SYMBOL(con_copy_unimap);
@@ -780,19 +954,23 @@ int con_get_unimap(struct vc_data *vc, ushort ct, ushort __user *uct,
 
 	scoped_guard(console_lock) {
 		ect = 0;
-		dict = *vc->uni_pagedict_loc;
+		dict = vc_uni_pagedict(vc);
 		if (!dict)
 			break;
 
 		for (d = 0; d < UNI_DIRS; d++) {
-			u16 **dir = dict->uni_pgdir[d];
-			if (!dir)
+			u16 *__safec_nullable *__safec_nullable dir_p = dict->uni_pgdir[d];
+			u16 *__safec_nullable *__bidi_indexable dir;
+			if (!dir_p)
 				continue;
+			dir = uni_dir_rows(dir_p);
 
 			for (r = 0; r < UNI_DIR_ROWS; r++) {
-				u16 *row = dir[r];
-				if (!row)
+				u16 *__safec_nullable row_p = dir[r];
+				u16 *__bidi_indexable row;
+				if (!row_p)
 					continue;
+				row = uni_row_glyphs(row_p);
 
 				for (g = 0; g < UNI_ROW_GLYPHS; g++, row++) {
 					if (*row >= MAX_GLYPH)
@@ -847,7 +1025,15 @@ int conv_uni_to_8bit(u32 uni)
 int conv_uni_to_pc(struct vc_data *conp, long ucs)
 {
 	struct uni_pagedict *dict;
-	u16 **dir, *row, glyph;
+#ifdef __SAFE_C__
+	u16 *__safec_nullable *__safec_nullable dir_p;
+	u16 *__safec_nullable *__bidi_indexable dir;
+	u16 *__safec_nullable row_p;
+	u16 *__bidi_indexable row;
+#else
+	u16 **dir_p, **dir, *row_p, *row;
+#endif
+	u16 glyph;
 
 	/* Only 16-bit codes supported at this time */
 	if (ucs > 0xffff)
@@ -862,17 +1048,19 @@ int conv_uni_to_pc(struct vc_data *conp, long ucs)
 	else if ((ucs & ~UNI_DIRECT_MASK) == UNI_DIRECT_BASE)
 		return ucs & UNI_DIRECT_MASK;
 
-	dict = *conp->uni_pagedict_loc;
+	dict = vc_uni_pagedict(conp);
 	if (!dict)
 		return -3;
 
-	dir = dict->uni_pgdir[UNI_DIR(ucs)];
-	if (!dir)
+	dir_p = dict->uni_pgdir[UNI_DIR(ucs)];
+	if (!dir_p)
 		return -4;
+	dir = uni_dir_rows(dir_p);
 
-	row = dir[UNI_ROW(ucs)];
-	if (!row)
+	row_p = dir[UNI_ROW(ucs)];
+	if (!row_p)
 		return -4;
+	row = uni_row_glyphs(row_p);
 
 	glyph = row[UNI_GLYPH(ucs)];
 	if (glyph >= MAX_GLYPH)
@@ -891,8 +1079,11 @@ console_map_init(void)
 {
 	int i;
 
-	for (i = 0; i < MAX_NR_CONSOLES; i++)
-		if (vc_cons_allocated(i) && !*vc_cons[i].d->uni_pagedict_loc)
-			con_set_default_unimap(vc_cons[i].d);
+	for (i = 0; i < MAX_NR_CONSOLES; i++) {
+		struct vc_data *__safec_nullable vc = vc_cons[i].d;
+
+		if (vc && !vc_uni_pagedict(vc))
+			con_set_default_unimap(vc);
+	}
 }
 

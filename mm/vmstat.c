@@ -691,7 +691,7 @@ EXPORT_SYMBOL(dec_node_page_state);
 void mod_zone_page_state(struct zone *zone, enum zone_stat_item item,
 			 long delta)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	local_irq_save(flags);
 	__mod_zone_page_state(zone, item, delta);
@@ -701,7 +701,7 @@ EXPORT_SYMBOL(mod_zone_page_state);
 
 void inc_zone_page_state(struct page *page, enum zone_stat_item item)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 	struct zone *zone;
 
 	zone = page_zone(page);
@@ -713,7 +713,7 @@ EXPORT_SYMBOL(inc_zone_page_state);
 
 void dec_zone_page_state(struct page *page, enum zone_stat_item item)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	local_irq_save(flags);
 	__dec_zone_page_state(page, item);
@@ -724,7 +724,7 @@ EXPORT_SYMBOL(dec_zone_page_state);
 void mod_node_page_state(struct pglist_data *pgdat, enum node_stat_item item,
 					long delta)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	local_irq_save(flags);
 	__mod_node_page_state(pgdat, item, delta);
@@ -734,7 +734,7 @@ EXPORT_SYMBOL(mod_node_page_state);
 
 void inc_node_page_state(struct page *page, enum node_stat_item item)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 	struct pglist_data *pgdat;
 
 	pgdat = page_pgdat(page);
@@ -746,7 +746,7 @@ EXPORT_SYMBOL(inc_node_page_state);
 
 void dec_node_page_state(struct page *page, enum node_stat_item item)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	local_irq_save(flags);
 	__dec_node_page_state(page, item);
@@ -1514,6 +1514,25 @@ const char * const vmstat_text[] = {
 
 #if (defined(CONFIG_DEBUG_FS) && defined(CONFIG_COMPACTION)) || \
      defined(CONFIG_PROC_FS)
+#ifdef __SAFE_C__
+static void *__vmstat_pgdat_to_void(pg_data_t *__single __safec_nullable pgdat)
+{
+	__unsafe { return __unsafe_forge_single(void *, pgdat); }
+}
+
+static pg_data_t *__single __vmstat_void_to_pgdat(void *__single arg)
+{
+	__unsafe { return __unsafe_forge_single(pg_data_t *, arg); }
+}
+
+static inline const char *__null_terminated __vmstat_overflow_prefix(bool overflow)
+{
+	if (overflow)
+		return ">";
+	return "";
+}
+#endif
+
 static void *frag_start(struct seq_file *m, loff_t *pos)
 {
 	pg_data_t *pgdat;
@@ -1524,15 +1543,26 @@ static void *frag_start(struct seq_file *m, loff_t *pos)
 	     pgdat = next_online_pgdat(pgdat))
 		--node;
 
+#ifdef __SAFE_C__
+	return __vmstat_pgdat_to_void(pgdat);
+#else
 	return pgdat;
+#endif
 }
 
 static void *frag_next(struct seq_file *m, void *arg, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	pg_data_t *pgdat = __vmstat_void_to_pgdat(arg);
+
+	(*pos)++;
+	return __vmstat_pgdat_to_void(next_online_pgdat(pgdat));
+#else
 	pg_data_t *pgdat = (pg_data_t *)arg;
 
 	(*pos)++;
 	return next_online_pgdat(pgdat);
+#endif
 }
 
 static void frag_stop(struct seq_file *m, void *arg)
@@ -1549,7 +1579,7 @@ static void walk_zones_in_node(struct seq_file *m, pg_data_t *pgdat,
 {
 	struct zone *zone;
 	struct zone *node_zones = pgdat->node_zones;
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	for (zone = node_zones; zone - node_zones < MAX_NR_ZONES; ++zone) {
 		if (assert_populated && !populated_zone(zone))
@@ -1585,7 +1615,11 @@ static void frag_show_print(struct seq_file *m, pg_data_t *pgdat,
  */
 static int frag_show(struct seq_file *m, void *arg)
 {
+#ifdef __SAFE_C__
+	pg_data_t *pgdat = __vmstat_void_to_pgdat(arg);
+#else
 	pg_data_t *pgdat = (pg_data_t *)arg;
+#endif
 	walk_zones_in_node(m, pgdat, true, true, frag_show_print);
 	return 0;
 }
@@ -1623,7 +1657,11 @@ static void pagetypeinfo_showfree_print(struct seq_file *m,
 					break;
 				}
 			}
+#ifdef __SAFE_C__
+			seq_printf(m, "%s%6lu ", __vmstat_overflow_prefix(overflow), freecount);
+#else
 			seq_printf(m, "%s%6lu ", overflow ? ">" : "", freecount);
+#endif
 			spin_unlock_irq(&zone->lock);
 			cond_resched();
 			spin_lock_irq(&zone->lock);
@@ -1633,10 +1671,9 @@ static void pagetypeinfo_showfree_print(struct seq_file *m,
 }
 
 /* Print out the free pages at each order for each migratetype */
-static void pagetypeinfo_showfree(struct seq_file *m, void *arg)
+static void pagetypeinfo_showfree(struct seq_file *m, pg_data_t *pgdat)
 {
 	int order;
-	pg_data_t *pgdat = (pg_data_t *)arg;
 
 	/* Print header */
 	seq_printf(m, "%-43s ", "Free pages count per migrate type at order");
@@ -1680,10 +1717,9 @@ static void pagetypeinfo_showblockcount_print(struct seq_file *m,
 }
 
 /* Print out the number of pageblocks for each migratetype */
-static void pagetypeinfo_showblockcount(struct seq_file *m, void *arg)
+static void pagetypeinfo_showblockcount(struct seq_file *m, pg_data_t *pgdat)
 {
 	int mtype;
-	pg_data_t *pgdat = (pg_data_t *)arg;
 
 	seq_printf(m, "\n%-23s", "Number of blocks type ");
 	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++)
@@ -1725,7 +1761,11 @@ static void pagetypeinfo_showmixedcount(struct seq_file *m, pg_data_t *pgdat)
  */
 static int pagetypeinfo_show(struct seq_file *m, void *arg)
 {
+#ifdef __SAFE_C__
+	pg_data_t *pgdat = __vmstat_void_to_pgdat(arg);
+#else
 	pg_data_t *pgdat = (pg_data_t *)arg;
+#endif
 
 	/* check memoryless node */
 	if (!node_state(pgdat->node_id, N_MEMORY))
@@ -1881,7 +1921,11 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
  */
 static int zoneinfo_show(struct seq_file *m, void *arg)
 {
+#ifdef __SAFE_C__
+	pg_data_t *pgdat = __vmstat_void_to_pgdat(arg);
+#else
 	pg_data_t *pgdat = (pg_data_t *)arg;
+#endif
 	walk_zones_in_node(m, pgdat, false, false, zoneinfo_show_print);
 	return 0;
 }
@@ -1901,13 +1945,30 @@ static const struct seq_operations zoneinfo_op = {
 			 (IS_ENABLED(CONFIG_VM_EVENT_COUNTERS) ? \
 			  NR_VM_EVENT_ITEMS : 0))
 
+#ifdef __SAFE_C__
+static unsigned long *__single __vmstat_priv_at(struct seq_file *m, loff_t pos)
+{
+	__unsafe {
+		unsigned long *__bidi_indexable base = __unsafe_forge_bidi_indexable(
+			unsigned long *, m->private, NR_VMSTAT_ITEMS * sizeof(unsigned long));
+
+		return &base[pos];
+	}
+}
+#endif
+
 static void *vmstat_start(struct seq_file *m, loff_t *pos)
 {
 	unsigned long *v;
 	int i;
 
-	if (*pos >= NR_VMSTAT_ITEMS)
+	if (*pos >= NR_VMSTAT_ITEMS) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(void *, 0); }
+#else
 		return NULL;
+#endif
+	}
 
 	BUILD_BUG_ON(ARRAY_SIZE(vmstat_text) != NR_VMSTAT_ITEMS);
 	fold_vm_numa_events();
@@ -1943,21 +2004,45 @@ static void *vmstat_start(struct seq_file *m, loff_t *pos)
 	v[PGPGIN] /= 2;		/* sectors -> kbytes */
 	v[PGPGOUT] /= 2;
 #endif
+#ifdef __SAFE_C__
+	return __vmstat_priv_at(m, *pos);
+#else
 	return (unsigned long *)m->private + *pos;
+#endif
 }
 
 static void *vmstat_next(struct seq_file *m, void *arg, loff_t *pos)
 {
 	(*pos)++;
-	if (*pos >= NR_VMSTAT_ITEMS)
+	if (*pos >= NR_VMSTAT_ITEMS) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(void *, 0); }
+#else
 		return NULL;
+#endif
+	}
+#ifdef __SAFE_C__
+	return __vmstat_priv_at(m, *pos);
+#else
 	return (unsigned long *)m->private + *pos;
+#endif
 }
 
 static int vmstat_show(struct seq_file *m, void *arg)
 {
+#ifdef __SAFE_C__
+	unsigned long *__single l;
+	unsigned long off;
+
+	__unsafe {
+		l = __unsafe_forge_single(unsigned long *, arg);
+		off = l - __unsafe_forge_bidi_indexable(unsigned long *, m->private,
+					NR_VMSTAT_ITEMS * sizeof(unsigned long));
+	}
+#else
 	unsigned long *l = arg;
 	unsigned long off = l - (unsigned long *)m->private;
+#endif
 
 	seq_puts(m, vmstat_text[off]);
 	seq_put_decimal_ull(m, " ", *l);
@@ -1976,7 +2061,11 @@ static int vmstat_show(struct seq_file *m, void *arg)
 static void vmstat_stop(struct seq_file *m, void *arg)
 {
 	kfree(m->private);
+#ifdef __SAFE_C__
+	__unsafe { m->private = 0; }
+#else
 	m->private = NULL;
+#endif
 }
 
 static const struct seq_operations vmstat_op = {
@@ -2286,7 +2375,7 @@ static const struct ctl_table vmstat_table[] = {
 };
 #endif
 
-struct workqueue_struct *mm_percpu_wq;
+struct workqueue_struct *__safec_nullable mm_percpu_wq;
 
 void __init init_mm_internals(void)
 {
@@ -2314,10 +2403,19 @@ void __init init_mm_internals(void)
 	start_shepherd_timer();
 #endif
 #ifdef CONFIG_PROC_FS
+#ifdef __SAFE_C__
+	__unsafe {
+		proc_create_seq("buddyinfo", 0444, 0, &fragmentation_op);
+		proc_create_seq("pagetypeinfo", 0400, 0, &pagetypeinfo_op);
+		proc_create_seq("vmstat", 0444, 0, &vmstat_op);
+		proc_create_seq("zoneinfo", 0444, 0, &zoneinfo_op);
+	}
+#else
 	proc_create_seq("buddyinfo", 0444, NULL, &fragmentation_op);
 	proc_create_seq("pagetypeinfo", 0400, NULL, &pagetypeinfo_op);
 	proc_create_seq("vmstat", 0444, NULL, &vmstat_op);
 	proc_create_seq("zoneinfo", 0444, NULL, &zoneinfo_op);
+#endif
 	register_sysctl_init("vm", vmstat_table);
 #endif
 }

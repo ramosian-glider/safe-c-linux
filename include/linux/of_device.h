@@ -9,7 +9,7 @@ struct of_device_id;
 struct kobj_uevent_env;
 
 #ifdef CONFIG_OF
-extern const struct of_device_id *of_match_device(
+extern const struct of_device_id *__safec_nullable of_match_device(
 	const struct of_device_id *matches, const struct device *dev);
 
 /**
@@ -30,7 +30,7 @@ extern int of_device_uevent_modalias(const struct device *dev, struct kobj_ueven
 
 int of_dma_configure_id(struct device *dev,
 		     struct device_node *np,
-		     bool force_dma, const u32 *id);
+		     bool force_dma, const u32 *__safec_nullable id);
 static inline int of_dma_configure(struct device *dev,
 				   struct device_node *np,
 				   bool force_dma)
@@ -63,7 +63,7 @@ static inline int of_device_uevent_modalias(const struct device *dev,
 	return -ENODEV;
 }
 
-static inline const struct of_device_id *of_match_device(
+static inline const struct of_device_id *__safec_nullable of_match_device(
 		const struct of_device_id *matches, const struct device *dev)
 {
 	return NULL;
@@ -72,7 +72,7 @@ static inline const struct of_device_id *of_match_device(
 static inline int of_dma_configure_id(struct device *dev,
 				      struct device_node *np,
 				      bool force_dma,
-				      const u32 *id)
+				      const u32 *__safec_nullable id)
 {
 	return 0;
 }

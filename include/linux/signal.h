@@ -28,9 +28,19 @@ static inline void clear_siginfo(kernel_siginfo_t *info)
 static inline void copy_siginfo_to_external(siginfo_t *to,
 					    const kernel_siginfo_t *from)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *dst = __unsafe_forge_bidi_indexable(char *, to, sizeof(*to));
+
+		memcpy(dst, from, sizeof(*from));
+		memset(dst + sizeof(struct kernel_siginfo), 0,
+		       SI_EXPANSION_SIZE);
+	}
+#else
 	memcpy(to, from, sizeof(*from));
 	memset(((char *)to) + sizeof(struct kernel_siginfo), 0,
 		SI_EXPANSION_SIZE);
+#endif
 }
 
 int copy_siginfo_to_user(siginfo_t __user *to, const kernel_siginfo_t *from);
@@ -279,11 +289,11 @@ struct pt_regs;
 enum pid_type;
 
 extern int next_signal(struct sigpending *pending, sigset_t *mask);
-extern int do_send_sig_info(int sig, struct kernel_siginfo *info,
+extern int do_send_sig_info(int sig, struct kernel_siginfo *__safec_nullable info,
 				struct task_struct *p, enum pid_type type);
-extern int group_send_sig_info(int sig, struct kernel_siginfo *info,
+extern int group_send_sig_info(int sig, struct kernel_siginfo *__safec_nullable info,
 			       struct task_struct *p, enum pid_type type);
-extern int send_signal_locked(int sig, struct kernel_siginfo *info,
+extern int send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable info,
 			      struct task_struct *p, enum pid_type type);
 extern int sigprocmask(int, sigset_t *, sigset_t *);
 extern void set_current_blocked(sigset_t *);
@@ -293,11 +303,12 @@ extern int show_unhandled_signals;
 extern bool get_signal(struct ksignal *ksig);
 extern void signal_setup_done(int failed, struct ksignal *ksig, int stepping);
 extern void exit_signals(struct task_struct *tsk);
-extern void kernel_sigaction(int, __sighandler_t);
+extern void kernel_sigaction(int, __sighandler_t __safec_nullable);
 
 #define SIG_KTHREAD ((__force __sighandler_t)2)
 #define SIG_KTHREAD_KERNEL ((__force __sighandler_t)3)
 
+__unsafe
 static inline void allow_signal(int sig)
 {
 	/*
@@ -305,9 +316,10 @@ static inline void allow_signal(int sig)
 	 * know it'll be handled, so that they don't get converted to
 	 * SIGKILL or just silently dropped.
 	 */
-	kernel_sigaction(sig, SIG_KTHREAD);
+	kernel_sigaction(sig, __unsafe_forge_single(__sighandler_t, SIG_KTHREAD));
 }
 
+__unsafe
 static inline void allow_kernel_signal(int sig)
 {
 	/*
@@ -315,15 +327,16 @@ static inline void allow_kernel_signal(int sig)
 	 * know signals sent by the kernel will be handled, so that they
 	 * don't get silently dropped.
 	 */
-	kernel_sigaction(sig, SIG_KTHREAD_KERNEL);
+	kernel_sigaction(sig, __unsafe_forge_single(__sighandler_t, SIG_KTHREAD_KERNEL));
 }
 
+__unsafe
 static inline void disallow_signal(int sig)
 {
-	kernel_sigaction(sig, SIG_IGN);
+	kernel_sigaction(sig, __unsafe_forge_single(__sighandler_t, SIG_IGN));
 }
 
-extern struct kmem_cache *sighand_cachep;
+extern struct kmem_cache *__safec_nullable sighand_cachep;
 
 extern bool unhandled_signal(struct task_struct *tsk, int sig);
 
@@ -457,6 +470,19 @@ void signals_init(void);
 int restore_altstack(const stack_t __user *);
 int __save_altstack(stack_t __user *, unsigned long);
 
+#ifdef __SAFE_C__
+#define unsafe_save_altstack(uss, sp, label) do { \
+	stack_t __user *__uss = uss; \
+	struct task_struct *t = current; \
+	void __user *__single __sp; \
+	__unsafe { \
+		__sp = __unsafe_forge_single(void __user *, t->sas_ss_sp); \
+	} \
+	unsafe_put_user(__sp, &__uss->ss_sp, label); \
+	unsafe_put_user(t->sas_ss_flags, &__uss->ss_flags, label); \
+	unsafe_put_user(t->sas_ss_size, &__uss->ss_size, label); \
+} while (0);
+#else
 #define unsafe_save_altstack(uss, sp, label) do { \
 	stack_t __user *__uss = uss; \
 	struct task_struct *t = current; \
@@ -464,6 +490,7 @@ int __save_altstack(stack_t __user *, unsigned long);
 	unsafe_put_user(t->sas_ss_flags, &__uss->ss_flags, label); \
 	unsafe_put_user(t->sas_ss_size, &__uss->ss_size, label); \
 } while (0);
+#endif
 
 #ifdef CONFIG_DYNAMIC_SIGFRAME
 bool sigaltstack_size_valid(size_t ss_size);

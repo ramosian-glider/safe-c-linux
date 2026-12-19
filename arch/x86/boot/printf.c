@@ -38,7 +38,7 @@ __res = ((unsigned long) n) % (unsigned) base; \
 n = ((unsigned long) n) / (unsigned) base; \
 __res; })
 
-static char *number(char *str, long num, int base, int size, int precision,
+static char *__bidi_indexable number(char *__bidi_indexable str, long num, int base, int size, int precision,
 		    int type)
 {
 	/* we are called with base 8, 10 or 16, only, thus don't need "G..."  */
@@ -54,7 +54,7 @@ static char *number(char *str, long num, int base, int size, int precision,
 	if (type & LEFT)
 		type &= ~ZEROPAD;
 	if (base < 2 || base > 16)
-		return NULL;
+		return str;
 	c = (type & ZEROPAD) ? '0' : ' ';
 	sign = 0;
 	if (type & SIGN) {
@@ -110,13 +110,14 @@ static char *number(char *str, long num, int base, int size, int precision,
 	return str;
 }
 
-int vsprintf(char *buf, const char *fmt, va_list args)
+__unsafe
+int vsprintf(char *__bidi_indexable buf, const char *fmt, va_list args)
 {
 	int len;
 	unsigned long num;
 	int i, base;
-	char *str;
-	const char *s;
+	char *__bidi_indexable str;
+	const char *__bidi_indexable s;
 
 	int flags;		/* flags to number() */
 
@@ -203,8 +204,17 @@ int vsprintf(char *buf, const char *fmt, va_list args)
 			continue;
 
 		case 's':
+#ifdef __SAFE_C__
+		{
+			const char *__null_terminated __p = __unsafe_forge_null_terminated(
+				const char *, va_arg(args, char *));
+			len = strnlen(__p, precision);
+			s = __unsafe_forge_bidi_indexable(const char *, __p, len);
+		}
+#else
 			s = va_arg(args, char *);
 			len = strnlen(s, precision);
+#endif
 
 			if (!(flags & LEFT))
 				while (len < field_width--)
@@ -227,10 +237,12 @@ int vsprintf(char *buf, const char *fmt, va_list args)
 
 		case 'n':
 			if (qualifier == 'l') {
-				long *ip = va_arg(args, long *);
+				long *__single ip = __unsafe_forge_single(long *,
+						va_arg(args, long *));
 				*ip = (str - buf);
 			} else {
-				int *ip = va_arg(args, int *);
+				int *__single ip = __unsafe_forge_single(int *,
+						va_arg(args, int *));
 				*ip = (str - buf);
 			}
 			continue;
@@ -264,7 +276,7 @@ int vsprintf(char *buf, const char *fmt, va_list args)
 			if (*fmt)
 				*str++ = *fmt;
 			else
-				--fmt;
+				break;
 			continue;
 		}
 		if (qualifier == 'l')
@@ -283,7 +295,8 @@ int vsprintf(char *buf, const char *fmt, va_list args)
 	return str - buf;
 }
 
-int sprintf(char *buf, const char *fmt, ...)
+__unsafe
+int sprintf(char *__bidi_indexable buf, const char *fmt, ...)
 {
 	va_list args;
 	int i;

@@ -11,15 +11,27 @@
 
 struct console;
 
+__unsafe
 extern const char linux_banner[];
 extern const char linux_proc_banner[];
 
+__unsafe
 extern int oops_in_progress;	/* If set, an oops, panic(), BUG() or die() is in progress */
 
 #define PRINTK_MAX_SINGLE_HEADER_LEN 2
 
 static inline int printk_get_level(const char *buffer)
 {
+#ifdef __SAFE_C__
+	if (*buffer == KERN_SOH_ASCII) {
+		buffer++;
+		switch (*buffer) {
+		case '0' ... '7':
+		case 'c':	/* KERN_CONT */
+			return *buffer;
+		}
+	}
+#else
 	if (buffer[0] == KERN_SOH_ASCII && buffer[1]) {
 		switch (buffer[1]) {
 		case '0' ... '7':
@@ -27,13 +39,21 @@ static inline int printk_get_level(const char *buffer)
 			return buffer[1];
 		}
 	}
+#endif
 	return 0;
 }
 
 static inline const char *printk_skip_level(const char *buffer)
 {
-	if (printk_get_level(buffer))
+	if (printk_get_level(buffer)) {
+#ifdef __SAFE_C__
+		buffer++;
+		buffer++;
+		return buffer;
+#else
 		return buffer + 2;
+#endif
+	}
 
 	return buffer;
 }
@@ -66,7 +86,12 @@ int match_devname_and_update_preferred_console(const char *match,
 					       const char *name,
 					       const short idx);
 
-extern int console_printk[];
+
+#ifdef __SAFE_C__
+__unsafe extern int console_printk[4];
+#else
+__unsafe extern int console_printk[];
+#endif
 
 #define console_loglevel (console_printk[0])
 #define default_message_loglevel (console_printk[1])
@@ -77,13 +102,13 @@ extern void console_verbose(void);
 
 /* strlen("ratelimit") + 1 */
 #define DEVKMSG_STR_MAX_SIZE 10
-extern char devkmsg_log_str[DEVKMSG_STR_MAX_SIZE];
+__unsafe extern char devkmsg_log_str[DEVKMSG_STR_MAX_SIZE];
 
-extern int suppress_printk;
+__unsafe extern int suppress_printk;
 
 struct va_format {
-	const char *fmt;
-	va_list *va;
+	const char *_Unchecked fmt;
+	va_list *_Unchecked va;
 };
 
 /*
@@ -148,7 +173,7 @@ struct dev_printk_info;
 #ifdef CONFIG_PRINTK
 asmlinkage __printf(4, 0)
 int vprintk_emit(int facility, int level,
-		 const struct dev_printk_info *dev_info,
+		 const struct dev_printk_info *__safec_nullable dev_info,
 		 const char *fmt, va_list args);
 
 asmlinkage __printf(1, 0)
@@ -188,8 +213,8 @@ extern int __printk_ratelimit(const char *func);
 extern bool printk_timed_ratelimit(unsigned long *caller_jiffies,
 				   unsigned int interval_msec);
 
-extern int printk_delay_msec;
-extern int dmesg_restrict;
+__unsafe extern int printk_delay_msec;
+__unsafe extern int dmesg_restrict;
 
 extern void wake_up_klogd(void);
 
@@ -382,6 +407,7 @@ extern void __printk_cpu_sync_put(void);
 		local_irq_restore(flags);	\
 	} while (0)
 
+__unsafe
 extern int kptr_restrict;
 
 /**
@@ -697,7 +723,7 @@ struct pi_entry {
 #ifdef CONFIG_PRINTK
 #define printk_ratelimited(fmt, ...)					\
 ({									\
-	static DEFINE_RATELIMIT_STATE(_rs,				\
+	__unsafe static DEFINE_RATELIMIT_STATE(_rs,	\
 				      DEFAULT_RATELIMIT_INTERVAL,	\
 				      DEFAULT_RATELIMIT_BURST);		\
 									\

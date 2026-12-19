@@ -47,7 +47,7 @@ static DEFINE_PER_CPU(unsigned long, cpu_debugreg[HBP_NUM]);
  * Stores the breakpoints currently in use on each breakpoint address
  * register for each cpus
  */
-static DEFINE_PER_CPU(struct perf_event *, bp_per_reg[HBP_NUM]);
+static DEFINE_PER_CPU(struct perf_event *__safec_nullable, bp_per_reg[HBP_NUM]);
 
 
 static inline unsigned long
@@ -103,7 +103,7 @@ int arch_install_hw_breakpoint(struct perf_event *bp)
 	lockdep_assert_irqs_disabled();
 
 	for (i = 0; i < HBP_NUM; i++) {
-		struct perf_event **slot = this_cpu_ptr(&bp_per_reg[i]);
+		struct perf_event *__safec_nullable *slot = this_cpu_ptr(&bp_per_reg[i]);
 
 		if (!*slot) {
 			*slot = bp;
@@ -151,7 +151,7 @@ void arch_uninstall_hw_breakpoint(struct perf_event *bp)
 	lockdep_assert_irqs_disabled();
 
 	for (i = 0; i < HBP_NUM; i++) {
-		struct perf_event **slot = this_cpu_ptr(&bp_per_reg[i]);
+		struct perf_event *__safec_nullable *slot = this_cpu_ptr(&bp_per_reg[i]);
 
 		if (*slot == bp) {
 			*slot = NULL;
@@ -517,7 +517,9 @@ static int hw_breakpoint_handler(struct die_args *args)
 	bool bpx;
 
 	/* The DR6 value is pointed by args->err */
-	dr6_p = (unsigned long *)ERR_PTR(args->err);
+	__unsafe {
+		dr6_p = __unsafe_forge_single(unsigned long *, ERR_PTR(args->err));
+	}
 	dr6 = *dr6_p;
 
 	/* Do an early return if no trap bits are set in DR6 */
@@ -533,7 +535,9 @@ static int hw_breakpoint_handler(struct die_args *args)
 		if (!bp)
 			continue;
 
-		bpx = bp->hw.info.type == X86_BREAKPOINT_EXECUTE;
+		__unsafe {
+			bpx = bp->hw.info.type == X86_BREAKPOINT_EXECUTE;
+		}
 
 		/*
 		 * TF and data breakpoints are traps and can be merged, however
@@ -584,7 +588,9 @@ int hw_breakpoint_exceptions_notify(
 	if (val != DIE_DEBUG)
 		return NOTIFY_DONE;
 
-	return hw_breakpoint_handler(data);
+	__unsafe {
+		return hw_breakpoint_handler(__unsafe_forge_single(struct die_args *, data));
+	}
 }
 
 void hw_breakpoint_pmu_read(struct perf_event *bp)

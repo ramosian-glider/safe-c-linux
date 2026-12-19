@@ -14,6 +14,7 @@
 #include <linux/log2.h>
 #include <linux/spinlock_types.h>
 
+__unsafe
 int main(void)
 {
 	/* The enum constants to put into include/generated/bounds.h */

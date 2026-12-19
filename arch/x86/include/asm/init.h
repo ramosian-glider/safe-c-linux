@@ -3,9 +3,9 @@
 #define _ASM_X86_INIT_H
 
 struct x86_mapping_info {
-	void *(*alloc_pgt_page)(void *); /* allocate buf for page table */
-	void (*free_pgt_page)(void *, void *); /* free buf for page table */
-	void *context;			 /* context for alloc_pgt_page */
+	void *__safec_nullable (*__safec_nullable alloc_pgt_page)(void *_Unchecked __safec_nullable); /* allocate buf for page table */
+	void (*__safec_nullable free_pgt_page)(void *_Unchecked, void *_Unchecked __safec_nullable); /* free buf for page table */
+	void *_Unchecked __safec_nullable context; /* context for alloc_pgt_page */
 	unsigned long page_flag;	 /* page flag for PMD or PUD entry */
 	unsigned long offset;		 /* ident mapping offset */
 	bool direct_gbpages;		 /* PUD level 1GB page support */

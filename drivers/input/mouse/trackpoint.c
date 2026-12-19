@@ -104,25 +104,33 @@ struct trackpoint_attr_data {
 	u8 power_on_default;
 };
 
-static ssize_t trackpoint_show_int_attr(struct psmouse *psmouse,
-					void *data, char *buf)
+#ifdef __SAFE_C__
+static inline struct trackpoint_data *__single
+trackpoint_priv(struct psmouse *psmouse)
 {
-	struct trackpoint_data *tp = psmouse->private;
-	struct trackpoint_attr_data *attr = data;
-	u8 value = *(u8 *)((void *)tp + attr->field_offset);
+	__unsafe { return psmouse->private; }
+}
+#else
+static inline struct trackpoint_data *trackpoint_priv(struct psmouse *psmouse)
+{
+	return psmouse->private;
+}
+#endif
 
+static ssize_t trackpoint_show_u8_attr(struct psmouse *psmouse,
+				       const struct trackpoint_attr_data *attr,
+				       u8 value, char *buf)
+{
 	if (attr->inverted)
 		value = !value;
 
 	return sprintf(buf, "%u\n", value);
 }
 
-static ssize_t trackpoint_set_int_attr(struct psmouse *psmouse, void *data,
-					const char *buf, size_t count)
+static ssize_t trackpoint_set_u8_attr(struct psmouse *psmouse,
+				      const struct trackpoint_attr_data *attr,
+				      u8 *field, const char *buf, size_t count)
 {
-	struct trackpoint_data *tp = psmouse->private;
-	struct trackpoint_attr_data *attr = data;
-	u8 *field = (void *)tp + attr->field_offset;
 	u8 value;
 	int err;
 
@@ -142,16 +150,31 @@ static ssize_t trackpoint_set_int_attr(struct psmouse *psmouse, void *data,
 		.command = _command,						\
 		.power_on_default = _default,					\
 	};									\
-	PSMOUSE_DEFINE_ATTR(_name, S_IWUSR | S_IRUGO,				\
-			    &trackpoint_attr_##_name,				\
-			    trackpoint_show_int_attr, trackpoint_set_int_attr)
+	static ssize_t trackpoint_show_##_name(struct psmouse *psmouse,		\
+					       void *data, char *buf)		\
+	{									\
+		struct trackpoint_data *tp = trackpoint_priv(psmouse);		\
+		return trackpoint_show_u8_attr(psmouse,				\
+					       &trackpoint_attr_##_name,	\
+					       tp->_name, buf);			\
+	}									\
+	static ssize_t trackpoint_set_##_name(struct psmouse *psmouse,		\
+					      void *data, const char *buf,	\
+					      size_t count)			\
+	{									\
+		struct trackpoint_data *tp = trackpoint_priv(psmouse);		\
+		return trackpoint_set_u8_attr(psmouse,				\
+					      &trackpoint_attr_##_name,		\
+					      &tp->_name, buf, count);		\
+	}									\
+	PSMOUSE_DEFINE_ATTR(_name, S_IWUSR | S_IRUGO, NULL,			\
+			    trackpoint_show_##_name, trackpoint_set_##_name)
 
-static ssize_t trackpoint_set_bit_attr(struct psmouse *psmouse, void *data,
-					const char *buf, size_t count)
+static ssize_t trackpoint_set_bool_attr(struct psmouse *psmouse,
+					const struct trackpoint_attr_data *attr,
+					bool *field, const char *buf,
+					size_t count)
 {
-	struct trackpoint_data *tp = psmouse->private;
-	struct trackpoint_attr_data *attr = data;
-	bool *field = (void *)tp + attr->field_offset;
 	bool value;
 	int err;
 
@@ -181,9 +204,25 @@ static struct trackpoint_attr_data trackpoint_attr_##_name = {		\
 	.inverted		= _inv,					\
 	.power_on_default	= _default,				\
 	};								\
-PSMOUSE_DEFINE_ATTR(_name, S_IWUSR | S_IRUGO,				\
-		    &trackpoint_attr_##_name,				\
-		    trackpoint_show_int_attr, trackpoint_set_bit_attr)
+static ssize_t trackpoint_show_##_name(struct psmouse *psmouse,		\
+				       void *data, char *buf)		\
+{									\
+	struct trackpoint_data *tp = trackpoint_priv(psmouse);		\
+	return trackpoint_show_u8_attr(psmouse,				\
+				       &trackpoint_attr_##_name,	\
+				       tp->_name, buf);			\
+}									\
+static ssize_t trackpoint_set_##_name(struct psmouse *psmouse,		\
+				      void *data, const char *buf,	\
+				      size_t count)			\
+{									\
+	struct trackpoint_data *tp = trackpoint_priv(psmouse);		\
+	return trackpoint_set_bool_attr(psmouse,			\
+					&trackpoint_attr_##_name,	\
+					&tp->_name, buf, count);	\
+}									\
+PSMOUSE_DEFINE_ATTR(_name, S_IWUSR | S_IRUGO, NULL,			\
+		    trackpoint_show_##_name, trackpoint_set_##_name)
 
 TRACKPOINT_INT_ATTR(sensitivity, TP_SENS, TP_DEF_SENS);
 TRACKPOINT_INT_ATTR(speed, TP_SPEED, TP_DEF_SPEED);
@@ -207,7 +246,7 @@ TRACKPOINT_BIT_ATTR(ext_dev, TP_TOGGLE_EXT_DEV, TP_MASK_EXT_DEV, true,
 static bool trackpoint_is_attr_available(struct psmouse *psmouse,
 					 struct attribute *attr)
 {
-	struct trackpoint_data *tp = psmouse->private;
+	struct trackpoint_data *tp = trackpoint_priv(psmouse);
 
 	return tp->variant_id == TP_VARIANT_IBM ||
 		attr == &psmouse_attr_sensitivity.dattr.attr ||
@@ -306,7 +345,7 @@ static int trackpoint_start_protocol(struct psmouse *psmouse,
  */
 static int trackpoint_sync(struct psmouse *psmouse, bool in_power_on_state)
 {
-	struct trackpoint_data *tp = psmouse->private;
+	struct trackpoint_data *tp = trackpoint_priv(psmouse);
 
 	if (!in_power_on_state && tp->variant_id == TP_VARIANT_IBM) {
 		/*
@@ -374,12 +413,12 @@ static void trackpoint_disconnect(struct psmouse *psmouse)
 			    &trackpoint_attr_group);
 
 	kfree(psmouse->private);
-	psmouse->private = NULL;
+	__unsafe { psmouse->private = NULL; }
 }
 
 static int trackpoint_reconnect(struct psmouse *psmouse)
 {
-	struct trackpoint_data *tp = psmouse->private;
+	struct trackpoint_data *tp = trackpoint_priv(psmouse);
 	int error;
 	bool was_reset;
 
@@ -428,10 +467,19 @@ static bool trackpoint_is_dt_capable(const char *pnp_id)
 		return false;
 
 	/* Check deny-list */
+#ifdef __SAFE_C__
+	for (int k = 0; k < 5 && *pnp_id; k++)
+		pnp_id++;
+	for (i = 0; i < ARRAY_SIZE(dt_incompatible_devices); i++) {
+		if (!strncmp(pnp_id, dt_incompatible_devices[i], 7))
+			return false;
+	}
+#else
 	for (i = 0; i < ARRAY_SIZE(dt_incompatible_devices); i++) {
 		if (!strncmp(pnp_id + 5, dt_incompatible_devices[i], 7))
 			return false;
 	}
+#endif
 	return true;
 }
 
@@ -459,7 +507,7 @@ int trackpoint_detect(struct psmouse *psmouse, bool set_properties)
 	tp->variant_id = variant_id;
 	tp->firmware_id = firmware_id;
 
-	psmouse->private = tp;
+	__unsafe { psmouse->private = tp; }
 
 	psmouse->vendor = trackpoint_variants[variant_id];
 	psmouse->name = "TrackPoint";
@@ -503,7 +551,7 @@ int trackpoint_detect(struct psmouse *psmouse, bool set_properties)
 			    "failed to create sysfs attributes, error: %d\n",
 			    error);
 		kfree(psmouse->private);
-		psmouse->private = NULL;
+		__unsafe { psmouse->private = NULL; }
 		return -1;
 	}
 
@@ -512,11 +560,30 @@ int trackpoint_detect(struct psmouse *psmouse, bool set_properties)
 		     psmouse->vendor, firmware_id,
 		     (button_info & 0xf0) >> 4, button_info & 0x0f);
 
+#ifdef __SAFE_C__
+	{
+		bool dt_cap;
+
+		__unsafe {
+			dt_cap = trackpoint_is_dt_capable(
+				__unsafe_null_terminated_from_indexable(ps2dev->serio->firmware_id));
+		}
+		if (dt_cap) {
+			error = trackpoint_write(ps2dev, TP_DOUBLETAP,
+						 TP_DOUBLETAP_ENABLE);
+			if (error)
+				psmouse_warn(psmouse,
+					     "Failed to enable doubletap: %d\n",
+					     error);
+		}
+	}
+#else
 	if (trackpoint_is_dt_capable(ps2dev->serio->firmware_id)) {
 		error = trackpoint_write(ps2dev, TP_DOUBLETAP, TP_DOUBLETAP_ENABLE);
 		if (error)
 			psmouse_warn(psmouse, "Failed to enable doubletap: %d\n", error);
 	}
+#endif
 
 	return 0;
 }

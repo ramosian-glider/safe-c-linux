@@ -29,8 +29,13 @@ struct uid_gid_map { /* 64 bytes -- 1 cache line */
 			u32 nr_extents;
 		};
 		struct {
+#ifdef __SAFE_C__
+			struct uid_gid_extent *forward;
+			struct uid_gid_extent *reverse;
+#else
 			struct uid_gid_extent *forward __counted_by_ptr(nr_extents);
 			struct uid_gid_extent *reverse __counted_by_ptr(nr_extents);
+#endif
 		};
 	};
 };
@@ -110,7 +115,7 @@ struct user_namespace {
 	struct ctl_table_set	set;
 	struct ctl_table_header *sysctls;
 #endif
-	struct ucounts		*ucounts;
+	struct ucounts		*__safec_nullable ucounts;
 	long ucount_max[UCOUNT_COUNTS];
 	long rlimit_max[UCOUNT_RLIMIT_COUNTS];
 
@@ -136,10 +141,10 @@ bool setup_userns_sysctls(struct user_namespace *ns);
 void retire_userns_sysctls(struct user_namespace *ns);
 struct ucounts *inc_ucount(struct user_namespace *ns, kuid_t uid, enum ucount_type type);
 void dec_ucount(struct ucounts *ucounts, enum ucount_type type);
-struct ucounts *alloc_ucounts(struct user_namespace *ns, kuid_t uid);
+struct ucounts *__safec_nullable alloc_ucounts(struct user_namespace *ns, kuid_t uid);
 void put_ucounts(struct ucounts *ucounts);
 
-static inline struct ucounts * __must_check get_ucounts(struct ucounts *ucounts)
+static inline struct ucounts *__safec_nullable __must_check get_ucounts(struct ucounts *ucounts)
 {
 	if (rcuref_get(&ucounts->count))
 		return ucounts;
@@ -184,7 +189,7 @@ static inline struct user_namespace *get_user_ns(struct user_namespace *ns)
 }
 
 extern int create_user_ns(struct cred *new);
-extern int unshare_userns(unsigned long unshare_flags, struct cred **new_cred);
+extern int unshare_userns(unsigned long unshare_flags, struct cred *__safec_nullable *new_cred);
 extern void __put_user_ns(struct user_namespace *ns);
 
 static inline void put_user_ns(struct user_namespace *ns)
@@ -227,7 +232,7 @@ static inline int create_user_ns(struct cred *new)
 }
 
 static inline int unshare_userns(unsigned long unshare_flags,
-				 struct cred **new_cred)
+				 struct cred *__safec_nullable *new_cred)
 {
 	if (unshare_flags & CLONE_NEWUSER)
 		return -EINVAL;
@@ -254,10 +259,17 @@ static inline bool current_in_userns(const struct user_namespace *target_ns)
 	return true;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline struct ns_common *ns_get_owner(struct ns_common *ns)
+{
+	return (struct ns_common *)ERR_PTR(-EPERM);
+}
+#else
 static inline struct ns_common *ns_get_owner(struct ns_common *ns)
 {
 	return ERR_PTR(-EPERM);
 }
+#endif
 #endif
 
 #endif /* _LINUX_USER_H */

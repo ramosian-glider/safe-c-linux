@@ -299,9 +299,22 @@ static inline struct fib_table *fib_get_table(struct net *net, u32 id)
 	struct hlist_node *tb_hlist;
 	struct hlist_head *ptr;
 
+#ifdef __SAFE_C__
+	struct hlist_head *__bidi_indexable hash;
+
+	__unsafe {
+		hash = __unsafe_forge_bidi_indexable(
+			struct hlist_head *, net->ipv4.fib_table_hash,
+			FIB_TABLE_HASHSZ * sizeof(struct hlist_head));
+	}
+	ptr = id == RT_TABLE_LOCAL ?
+		&hash[TABLE_LOCAL_INDEX] :
+		&hash[TABLE_MAIN_INDEX];
+#else
 	ptr = id == RT_TABLE_LOCAL ?
 		&net->ipv4.fib_table_hash[TABLE_LOCAL_INDEX] :
 		&net->ipv4.fib_table_hash[TABLE_MAIN_INDEX];
+#endif
 
 	/* Only fib4_rules_init() adds fib_table. */
 	tb_hlist = rcu_dereference_protected(hlist_first_rcu(ptr), true);

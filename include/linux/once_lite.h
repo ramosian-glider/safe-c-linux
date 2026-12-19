@@ -10,6 +10,19 @@
 #define DO_ONCE_LITE(func, ...)						\
 	DO_ONCE_LITE_IF(true, func, ##__VA_ARGS__)
 
+#ifdef __SAFE_C__
+#define __ONCE_LITE()							\
+	({								\
+		static _Atomic int __section(".data..once") __already_done; \
+		bool __ret_once = false;				\
+									\
+		if (unlikely(!__already_done)) {			\
+			__already_done = 1;				\
+			__ret_once = true;				\
+		}							\
+		unlikely(__ret_once);					\
+	})
+#else
 #define __ONCE_LITE()							\
 	({								\
 		static bool __section(".data..once") __already_done;	\
@@ -21,6 +34,7 @@
 		}							\
 		unlikely(__ret_once);					\
 	})
+#endif
 
 #define __ONCE_LITE_IF(condition)					\
 	(unlikely(condition) && __ONCE_LITE())

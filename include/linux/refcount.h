@@ -108,6 +108,7 @@
 #include <linux/refcount_types.h>
 #include <linux/spinlock_types.h>
 
+
 struct mutex;
 
 #define REFCOUNT_INIT(n)	{ .refs = ATOMIC_INIT(n), }
@@ -171,7 +172,7 @@ static inline unsigned int refcount_read(const refcount_t *r)
 }
 
 static inline __must_check
-bool __refcount_add_not_zero(int i, refcount_t *r, int *oldp)
+bool __refcount_add_not_zero(int i, refcount_t *r, int *__safec_nullable oldp)
 {
 	int old = refcount_read(r);
 
@@ -213,7 +214,8 @@ static inline __must_check bool refcount_add_not_zero(int i, refcount_t *r)
 }
 
 static inline __must_check
-bool __refcount_add_not_zero_limited_acquire(int i, refcount_t *r, int *oldp,
+bool __refcount_add_not_zero_limited_acquire(int i, refcount_t *r,
+					     int *__safec_nullable oldp,
 					     int limit)
 {
 	int old = refcount_read(r);
@@ -239,13 +241,15 @@ bool __refcount_add_not_zero_limited_acquire(int i, refcount_t *r, int *oldp,
 }
 
 static inline __must_check bool
-__refcount_inc_not_zero_limited_acquire(refcount_t *r, int *oldp, int limit)
+__refcount_inc_not_zero_limited_acquire(refcount_t *r,
+					int *__safec_nullable oldp, int limit)
 {
 	return __refcount_add_not_zero_limited_acquire(1, r, oldp, limit);
 }
 
 static inline __must_check
-bool __refcount_add_not_zero_acquire(int i, refcount_t *r, int *oldp)
+bool __refcount_add_not_zero_acquire(int i, refcount_t *r,
+				     int *__safec_nullable oldp)
 {
 	return __refcount_add_not_zero_limited_acquire(i, r, oldp, INT_MAX);
 }
@@ -278,7 +282,7 @@ static inline __must_check bool refcount_add_not_zero_acquire(int i, refcount_t 
 }
 
 static inline
-void __refcount_add(int i, refcount_t *r, int *oldp)
+void __refcount_add(int i, refcount_t *r, int *__safec_nullable oldp)
 {
 	int old = atomic_fetch_add_relaxed(i, &r->refs);
 
@@ -312,7 +316,8 @@ static inline void refcount_add(int i, refcount_t *r)
 	__refcount_add(i, r, NULL);
 }
 
-static inline __must_check bool __refcount_inc_not_zero(refcount_t *r, int *oldp)
+static inline __must_check bool
+__refcount_inc_not_zero(refcount_t *r, int *__safec_nullable oldp)
 {
 	return __refcount_add_not_zero(1, r, oldp);
 }
@@ -335,7 +340,8 @@ static inline __must_check bool refcount_inc_not_zero(refcount_t *r)
 	return __refcount_inc_not_zero(r, NULL);
 }
 
-static inline __must_check bool __refcount_inc_not_zero_acquire(refcount_t *r, int *oldp)
+static inline __must_check bool
+__refcount_inc_not_zero_acquire(refcount_t *r, int *__safec_nullable oldp)
 {
 	return __refcount_add_not_zero_acquire(1, r, oldp);
 }
@@ -361,7 +367,7 @@ static inline __must_check bool refcount_inc_not_zero_acquire(refcount_t *r)
 	return __refcount_inc_not_zero_acquire(r, NULL);
 }
 
-static inline void __refcount_inc(refcount_t *r, int *oldp)
+static inline void __refcount_inc(refcount_t *r, int *__safec_nullable oldp)
 {
 	__refcount_add(1, r, oldp);
 }
@@ -384,7 +390,7 @@ static inline void refcount_inc(refcount_t *r)
 }
 
 static inline __must_check
-bool __refcount_sub_and_test(int i, refcount_t *r, int *oldp)
+bool __refcount_sub_and_test(int i, refcount_t *r, int *__safec_nullable oldp)
 {
 	int old = atomic_fetch_sub_release(i, &r->refs);
 
@@ -427,7 +433,8 @@ static inline __must_check bool refcount_sub_and_test(int i, refcount_t *r)
 	return __refcount_sub_and_test(i, r, NULL);
 }
 
-static inline __must_check bool __refcount_dec_and_test(refcount_t *r, int *oldp)
+static inline __must_check bool
+__refcount_dec_and_test(refcount_t *r, int *__safec_nullable oldp)
 {
 	return __refcount_sub_and_test(1, r, oldp);
 }
@@ -450,7 +457,7 @@ static inline __must_check bool refcount_dec_and_test(refcount_t *r)
 	return __refcount_dec_and_test(r, NULL);
 }
 
-static inline void __refcount_dec(refcount_t *r, int *oldp)
+static inline void __refcount_dec(refcount_t *r, int *__safec_nullable oldp)
 {
 	int old = atomic_fetch_sub_release(1, &r->refs);
 
@@ -483,4 +490,5 @@ extern __must_check bool refcount_dec_and_lock(refcount_t *r, spinlock_t *lock) 
 extern __must_check bool refcount_dec_and_lock_irqsave(refcount_t *r,
 						       spinlock_t *lock,
 						       unsigned long *flags) __cond_acquires(true, lock);
+
 #endif /* _LINUX_REFCOUNT_H */

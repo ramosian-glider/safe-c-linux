@@ -69,7 +69,7 @@ static inline void reset_phys_cpu_present_map(u32 apicid)
 	set_bit(apicid, phys_cpu_present_map);
 }
 
-static inline void copy_phys_cpu_present_map(unsigned long *dst)
+static inline void copy_phys_cpu_present_map(unsigned long *__safec_counted_by(BITS_TO_LONGS(MAX_LOCAL_APIC)) dst)
 {
 	bitmap_copy(dst, phys_cpu_present_map, MAX_LOCAL_APIC);
 }

@@ -873,7 +873,9 @@ static int __init alarmtimer_init(void)
 	if (error)
 		return error;
 
-	error = platform_driver_register(&alarmtimer_driver);
+	__unsafe {
+		error = platform_driver_register(&alarmtimer_driver);
+	}
 	if (error)
 		goto out_if;
 

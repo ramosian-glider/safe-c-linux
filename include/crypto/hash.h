@@ -198,10 +198,24 @@ struct shash_desc {
 #define MAX_SYNC_HASH_REQSIZE	(sizeof(struct ahash_request) + \
 				 HASH_MAX_DESCSIZE)
 
+#ifdef __SAFE_C__
+#define SHASH_DESC_ON_STACK(shash, ctx)					     \
+	char __##shash##_desc[sizeof(struct shash_desc) + HASH_MAX_DESCSIZE] \
+		__aligned(__alignof__(struct shash_desc));		     \
+	struct shash_desc *shash = ({					     \
+		struct shash_desc *__d;					     \
+		__unsafe {						     \
+			__d = __unsafe_forge_single(struct shash_desc *,     \
+						    (void *)__##shash##_desc); \
+		}							     \
+		__d;							     \
+	})
+#else
 #define SHASH_DESC_ON_STACK(shash, ctx)					     \
 	char __##shash##_desc[sizeof(struct shash_desc) + HASH_MAX_DESCSIZE] \
 		__aligned(__alignof__(struct shash_desc));		     \
 	struct shash_desc *shash = (struct shash_desc *)__##shash##_desc
+#endif
 
 #define HASH_REQUEST_ON_STACK(name, _tfm) \
 	char __##name##_req[sizeof(struct ahash_request) + \
@@ -331,7 +345,7 @@ static inline struct crypto_tfm *crypto_ahash_tfm(struct crypto_ahash *tfm)
  */
 static inline void crypto_free_ahash(struct crypto_ahash *tfm)
 {
-	crypto_destroy_tfm(tfm, crypto_ahash_tfm(tfm));
+	__unsafe { crypto_destroy_tfm(tfm, crypto_ahash_tfm(tfm)); }
 }
 
 /**
@@ -456,7 +470,16 @@ static inline unsigned int crypto_ahash_reqsize(struct crypto_ahash *tfm)
 
 static inline void *ahash_request_ctx(struct ahash_request *req)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(
+			void *,
+			(unsigned long)req +
+			offsetof(struct ahash_request, __ctx));
+	}
+#else
 	return req->__ctx;
+#endif
 }
 
 /**
@@ -609,10 +632,10 @@ static inline void ahash_request_set_tfm(struct ahash_request *req,
  *
  * Return: allocated request handle in case of success, or NULL if out of memory
  */
-static inline struct ahash_request *ahash_request_alloc_noprof(
+static inline struct ahash_request *__safec_nullable ahash_request_alloc_noprof(
 	struct crypto_ahash *tfm, gfp_t gfp)
 {
-	struct ahash_request *req;
+	struct ahash_request *__safec_nullable req;
 
 	req = kmalloc_noprof(sizeof(struct ahash_request) +
 			     crypto_ahash_reqsize(tfm), gfp);
@@ -632,8 +655,10 @@ void ahash_request_free(struct ahash_request *req);
 
 static inline void ahash_request_zero(struct ahash_request *req)
 {
-	memzero_explicit(req, sizeof(*req) +
-			      crypto_ahash_reqsize(crypto_ahash_reqtfm(req)));
+	__unsafe {
+		memzero_explicit(req, sizeof(*req) +
+				 crypto_ahash_reqsize(crypto_ahash_reqtfm(req)));
+	}
 }
 
 static inline struct ahash_request *ahash_request_cast(
@@ -694,7 +719,7 @@ static inline void ahash_request_set_crypt(struct ahash_request *req,
 					   struct scatterlist *src, u8 *result,
 					   unsigned int nbytes)
 {
-	req->src = src;
+	__unsafe { req->src = src; }
 	req->nbytes = nbytes;
 	req->result = result;
 	req->base.flags &= ~CRYPTO_AHASH_REQ_VIRT;
@@ -717,7 +742,7 @@ static inline void ahash_request_set_virt(struct ahash_request *req,
 					  const u8 *src, u8 *result,
 					  unsigned int nbytes)
 {
-	req->svirt = src;
+	__unsafe { req->svirt = src; }
 	req->nbytes = nbytes;
 	req->result = result;
 	req->base.flags |= CRYPTO_AHASH_REQ_VIRT;
@@ -768,7 +793,7 @@ static inline struct crypto_tfm *crypto_shash_tfm(struct crypto_shash *tfm)
  */
 static inline void crypto_free_shash(struct crypto_shash *tfm)
 {
-	crypto_destroy_tfm(tfm, crypto_shash_tfm(tfm));
+	__unsafe { crypto_destroy_tfm(tfm, crypto_shash_tfm(tfm)); }
 }
 
 static inline const char *crypto_shash_alg_name(struct crypto_shash *tfm)
@@ -797,7 +822,7 @@ static inline unsigned int crypto_shash_blocksize(struct crypto_shash *tfm)
 
 static inline struct shash_alg *__crypto_shash_alg(struct crypto_alg *alg)
 {
-	return container_of(alg, struct shash_alg, base);
+	__unsafe { return container_of(alg, struct shash_alg, base); }
 }
 
 static inline struct shash_alg *crypto_shash_alg(struct crypto_shash *tfm)
@@ -816,12 +841,12 @@ static inline struct shash_alg *crypto_shash_alg(struct crypto_shash *tfm)
  */
 static inline unsigned int crypto_shash_digestsize(struct crypto_shash *tfm)
 {
-	return crypto_shash_alg(tfm)->digestsize;
+	__unsafe { return crypto_shash_alg(tfm)->digestsize; }
 }
 
 static inline unsigned int crypto_shash_statesize(struct crypto_shash *tfm)
 {
-	return crypto_shash_alg(tfm)->statesize;
+	__unsafe { return crypto_shash_alg(tfm)->statesize; }
 }
 
 static inline u32 crypto_shash_get_flags(struct crypto_shash *tfm)
@@ -861,7 +886,16 @@ static inline unsigned int crypto_shash_descsize(struct crypto_shash *tfm)
 
 static inline void *shash_desc_ctx(struct shash_desc *desc)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(
+			void *,
+			(unsigned long)desc +
+			offsetof(struct shash_desc, __ctx));
+	}
+#else
 	return desc->__ctx;
+#endif
 }
 
 /**
@@ -977,8 +1011,8 @@ int crypto_shash_init(struct shash_desc *desc);
  * Return: 0 if the message digest creation was successful; < 0 if an error
  *	   occurred
  */
-int crypto_shash_finup(struct shash_desc *desc, const u8 *data,
-		       unsigned int len, u8 *out);
+int crypto_shash_finup(struct shash_desc *desc, const u8 *__safec_nullable data,
+		       unsigned int len, u8 *__safec_nullable out);
 
 /**
  * crypto_shash_update() - add data to message digest for processing
@@ -1019,8 +1053,10 @@ static inline int crypto_shash_final(struct shash_desc *desc, u8 *out)
 
 static inline void shash_desc_zero(struct shash_desc *desc)
 {
-	memzero_explicit(desc,
-			 sizeof(*desc) + crypto_shash_descsize(desc->tfm));
+	__unsafe {
+		memzero_explicit(desc,
+				 sizeof(*desc) + crypto_shash_descsize(desc->tfm));
+	}
 }
 
 static inline bool ahash_is_async(struct crypto_ahash *tfm)
@@ -1031,7 +1067,13 @@ static inline bool ahash_is_async(struct crypto_ahash *tfm)
 static inline struct ahash_request *ahash_request_on_stack_init(
 	char *buf, struct crypto_ahash *tfm)
 {
+#ifdef __SAFE_C__
+	struct ahash_request *req;
+
+	__unsafe { req = __unsafe_forge_single(struct ahash_request *, (void *)buf); }
+#else
 	struct ahash_request *req = (void *)buf;
+#endif
 
 	crypto_stack_request_init(&req->base, crypto_ahash_tfm(tfm));
 	return req;

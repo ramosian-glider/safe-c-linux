@@ -21,6 +21,7 @@
 #include <linux/hid-debug.h>
 
 #include "hid-ids.h"
+#include "hid-safec.h"
 
 #define unk	KEY_UNKNOWN
 
@@ -128,10 +129,10 @@ static bool match_index(struct hid_usage *usage,
 typedef bool (*hid_usage_cmp_t)(struct hid_usage *usage,
 				unsigned int cur_idx, unsigned int val);
 
-static struct hid_usage *hidinput_find_key(struct hid_device *hid,
+static struct hid_usage *__safec_nullable hidinput_find_key(struct hid_device *hid,
 					   hid_usage_cmp_t match,
 					   unsigned int value,
-					   unsigned int *usage_idx)
+					   unsigned int *__safec_nullable usage_idx)
 {
 	unsigned int i, j, k, cur_idx = 0;
 	struct hid_report *report;
@@ -141,7 +142,7 @@ static struct hid_usage *hidinput_find_key(struct hid_device *hid,
 		list_for_each_entry(report, &hid->report_enum[k].report_list, list) {
 			for (i = 0; i < report->maxfield; i++) {
 				for (j = 0; j < report->field[i]->maxusage; j++) {
-					usage = report->field[i]->usage + j;
+					usage = hid_field_usages(report->field[i]) + j;
 					if (usage->type == EV_KEY || usage->type == 0) {
 						if (match(usage, cur_idx, value)) {
 							if (usage_idx)
@@ -157,11 +158,11 @@ static struct hid_usage *hidinput_find_key(struct hid_device *hid,
 	return NULL;
 }
 
-static struct hid_usage *hidinput_locate_usage(struct hid_device *hid,
+static struct hid_usage *__safec_nullable hidinput_locate_usage(struct hid_device *hid,
 					const struct input_keymap_entry *ke,
-					unsigned int *index)
+					unsigned int *__safec_nullable index)
 {
-	struct hid_usage *usage;
+	struct hid_usage *__safec_nullable usage;
 	unsigned int scancode;
 
 	if (ke->flags & INPUT_KEYMAP_BY_INDEX)
@@ -177,7 +178,13 @@ static struct hid_usage *hidinput_locate_usage(struct hid_device *hid,
 static int hidinput_getkeycode(struct input_dev *dev,
 			       struct input_keymap_entry *ke)
 {
+#ifdef __SAFE_C__
+	struct hid_device *__single hid;
+
+	__unsafe { hid = input_get_drvdata(dev); }
+#else
 	struct hid_device *hid = input_get_drvdata(dev);
+#endif
 	struct hid_usage *usage;
 	unsigned int scancode, index;
 
@@ -199,7 +206,13 @@ static int hidinput_setkeycode(struct input_dev *dev,
 			       const struct input_keymap_entry *ke,
 			       unsigned int *old_keycode)
 {
+#ifdef __SAFE_C__
+	struct hid_device *__single hid;
+
+	__unsafe { hid = input_get_drvdata(dev); }
+#else
 	struct hid_device *hid = input_get_drvdata(dev);
+#endif
 	struct hid_usage *usage;
 
 	usage = hidinput_locate_usage(hid, ke, NULL);
@@ -715,7 +728,7 @@ static bool hidinput_field_in_collection(struct hid_device *device, struct hid_f
 {
 	struct hid_collection *collection;
 
-	collection = &device->collection[field->usage->collection_index];
+	collection = &hid_collections(device)[field->usage->collection_index];
 
 	return collection->type == type && collection->usage == usage;
 }
@@ -724,11 +737,23 @@ static void hidinput_configure_usage(struct hid_input *hidinput, struct hid_fiel
 				     struct hid_usage *usage, unsigned int usage_index)
 {
 	struct input_dev *input = hidinput->input;
+#ifdef __SAFE_C__
+	struct hid_device *__single device;
+
+	__unsafe { device = input_get_drvdata(input); }
+#else
 	struct hid_device *device = input_get_drvdata(input);
+#endif
 	const struct usage_priority *usage_priority = NULL;
 	int max = 0, code;
 	unsigned int i = 0;
+#ifdef __SAFE_C__
+	unsigned long *__single bit = NULL;
+	__s32 *__bidi_indexable priorities = hid_field_priorities(field);
+#else
 	unsigned long *bit = NULL;
+	__s32 *priorities = field->usages_priorities;
+#endif
 
 	field->hidinput = hidinput;
 
@@ -751,7 +776,7 @@ static void hidinput_configure_usage(struct hid_input *hidinput, struct hid_fiel
 		if (usage->hid == hidinput_usages_priorities[i].usage) {
 			usage_priority = &hidinput_usages_priorities[i];
 
-			field->usages_priorities[usage_index] =
+			priorities[usage_index] =
 				(ARRAY_SIZE(hidinput_usages_priorities) - i) << 8;
 			break;
 		}
@@ -762,15 +787,24 @@ static void hidinput_configure_usage(struct hid_input *hidinput, struct hid_fiel
 	 * in the priority.
 	 */
 	if (usage_priority && usage_priority->global)
-		field->usages_priorities[usage_index] |=
+		priorities[usage_index] |=
 			usage_priority->slot_overwrite;
 	else
-		field->usages_priorities[usage_index] |=
+		priorities[usage_index] |=
 			(0xff - field->slot_idx) << 16;
 
-	if (device->driver->input_mapping) {
+	if (device->driver && device->driver->input_mapping) {
+#ifdef __SAFE_C__
+		int ret;
+		__unsafe {
+			ret = device->driver->input_mapping(device, hidinput,
+							    field, usage, &bit,
+							    &max);
+		}
+#else
 		int ret = device->driver->input_mapping(device, hidinput, field,
 				usage, &bit, &max);
+#endif
 		if (ret > 0)
 			goto mapped;
 		if (ret < 0)
@@ -1426,7 +1460,7 @@ mapped:
 	if (!bit)
 		return;
 
-	if (device->driver->input_mapped &&
+	if (device->driver && device->driver->input_mapped &&
 	    device->driver->input_mapped(device, hidinput, field, usage,
 					 &bit, &max) < 0) {
 		/*
@@ -1778,7 +1812,7 @@ void hidinput_hid_event(struct hid_device *hid, struct hid_field *field, struct 
 	                      HID_MAIN_ITEM_BUFFERED_BYTE)) &&
 			      (field->flags & HID_MAIN_ITEM_VARIABLE) &&
 	    usage->usage_index < field->maxusage &&
-	    value == field->value[usage->usage_index])
+	    value == hid_field_values(field)[usage->usage_index])
 		return;
 
 	/* report the usage code as scancode if the key status has changed */
@@ -1816,9 +1850,11 @@ static int hidinput_find_field(struct hid_device *hid, unsigned int type,
 	list_for_each_entry(report, &hid->report_enum[HID_OUTPUT_REPORT].report_list, list) {
 		for (i = 0; i < report->maxfield; i++) {
 			*field = report->field[i];
-			for (j = 0; j < (*field)->maxusage; j++)
-				if ((*field)->usage[j].type == type && (*field)->usage[j].code == code)
+			for (j = 0; j < (*field)->maxusage; j++) {
+				struct hid_usage *u = &hid_field_usages(*field)[j];
+				if (u->type == type && u->code == code)
 					return j;
+			}
 		}
 	}
 	return -1;
@@ -1836,11 +1872,11 @@ struct hid_field *hidinput_get_led_field(struct hid_device *hid)
 		for (i = 0; i < report->maxfield; i++) {
 			field = report->field[i];
 			for (j = 0; j < field->maxusage; j++)
-				if (field->usage[j].type == EV_LED)
+				if (hid_field_usages(field)[j].type == EV_LED)
 					return field;
 		}
 	}
-	return NULL;
+	__unsafe { return NULL; }
 }
 EXPORT_SYMBOL_GPL(hidinput_get_led_field);
 
@@ -1857,8 +1893,8 @@ unsigned int hidinput_count_leds(struct hid_device *hid)
 		for (i = 0; i < report->maxfield; i++) {
 			field = report->field[i];
 			for (j = 0; j < field->maxusage; j++)
-				if (field->usage[j].type == EV_LED &&
-				    field->value[j])
+				if (hid_field_usages(field)[j].type == EV_LED &&
+				    hid_field_values(field)[j])
 					count += 1;
 		}
 	}
@@ -1915,8 +1951,15 @@ static void hidinput_led_worker(struct work_struct *work)
 static int hidinput_input_event(struct input_dev *dev, unsigned int type,
 				unsigned int code, int value)
 {
+#ifdef __SAFE_C__
+	struct hid_device *__single hid;
+	struct hid_field *__single field;
+
+	__unsafe { hid = input_get_drvdata(dev); }
+#else
 	struct hid_device *hid = input_get_drvdata(dev);
 	struct hid_field *field;
+#endif
 	int offset;
 
 	if (type == EV_FF)
@@ -1938,14 +1981,26 @@ static int hidinput_input_event(struct input_dev *dev, unsigned int type,
 
 static int hidinput_open(struct input_dev *dev)
 {
+#ifdef __SAFE_C__
+	struct hid_device *__single hid;
+
+	__unsafe { hid = input_get_drvdata(dev); }
+#else
 	struct hid_device *hid = input_get_drvdata(dev);
+#endif
 
 	return hid_hw_open(hid);
 }
 
 static void hidinput_close(struct input_dev *dev)
 {
+#ifdef __SAFE_C__
+	struct hid_device *__single hid;
+
+	__unsafe { hid = input_get_drvdata(dev); }
+#else
 	struct hid_device *hid = input_get_drvdata(dev);
+#endif
 
 	hid_hw_close(hid);
 }
@@ -1974,7 +2029,7 @@ static bool __hidinput_change_resolution_multipliers(struct hid_device *hid,
 			continue;
 
 		for (j = 0; j < report->field[i]->maxusage; j++) {
-			usage = &report->field[i]->usage[j];
+			usage = &hid_field_usages(report->field[i])[j];
 
 			if (usage->hid != HID_GD_RESOLUTION_MULTIPLIER)
 				continue;
@@ -1998,7 +2053,7 @@ static bool __hidinput_change_resolution_multipliers(struct hid_device *hid,
 				get_report_completed = true;
 			}
 
-			report->field[i]->value[j] = value;
+			hid_field_values(report->field[i])[j] = value;
 			update_needed = true;
 		}
 	}
@@ -2047,25 +2102,25 @@ static void report_features(struct hid_device *hid)
 				continue;
 
 			for (j = 0; j < rep->field[i]->maxusage; j++) {
-				usage = &rep->field[i]->usage[j];
+				usage = &hid_field_usages(rep->field[i])[j];
 
 				/* Verify if Battery Strength feature is available */
 				if (usage->hid == HID_DC_BATTERYSTRENGTH)
 					hidinput_setup_battery(hid, HID_FEATURE_REPORT,
 							       rep->field[i], false);
 
-				if (drv->feature_mapping)
+				if (drv && drv->feature_mapping)
 					drv->feature_mapping(hid, rep->field[i], usage);
 			}
 		}
 }
 
-static struct hid_input *hidinput_allocate(struct hid_device *hid,
+static struct hid_input *__safec_nullable hidinput_allocate(struct hid_device *hid,
 					   unsigned int application)
 {
 	struct hid_input *hidinput = kzalloc_obj(*hidinput);
 	struct input_dev *input_dev = input_allocate_device();
-	const char *suffix = NULL;
+	const char *__null_terminated __safec_nullable suffix = NULL;
 	size_t suffix_len, name_len;
 
 	if (!hidinput || !input_dev)
@@ -2124,23 +2179,37 @@ static struct hid_input *hidinput_allocate(struct hid_device *hid,
 		suffix_len = strlen(suffix);
 		if ((name_len < suffix_len) ||
 		    strcmp(hid->name + name_len - suffix_len, suffix)) {
-			hidinput->name = kasprintf(GFP_KERNEL, "%s %s",
-						   hid->name, suffix);
+			__unsafe {
+				hidinput->name = kasprintf(GFP_KERNEL, "%s %s",
+							   hid->name, suffix);
+			}
 			if (!hidinput->name)
 				goto fail;
 		}
 	}
 
-	input_set_drvdata(input_dev, hid);
+	__unsafe {
+		input_set_drvdata(input_dev, hid);
+	}
 	input_dev->event = hidinput_input_event;
 	input_dev->open = hidinput_open;
 	input_dev->close = hidinput_close;
 	input_dev->setkeycode = hidinput_setkeycode;
 	input_dev->getkeycode = hidinput_getkeycode;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		input_dev->name = hidinput->name ?
+			hidinput->name :
+			__unsafe_null_terminated_from_indexable(hid->name);
+		input_dev->phys = hid->phys;
+		input_dev->uniq = hid->uniq;
+	}
+#else
 	input_dev->name = hidinput->name ? hidinput->name : hid->name;
 	input_dev->phys = hid->phys;
 	input_dev->uniq = hid->uniq;
+#endif
 	input_dev->id.bustype = hid->bus;
 	input_dev->id.vendor  = hid->vendor;
 	input_dev->id.product = hid->product;
@@ -2205,7 +2274,12 @@ static void hidinput_cleanup_hidinput(struct hid_device *hid,
 
 	list_del(&hidinput->list);
 	input_free_device(hidinput->input);
+#ifdef __SAFE_C__
+	if (hidinput->name)
+		kfree(__null_terminated_to_indexable(hidinput->name));
+#else
 	kfree(hidinput->name);
+#endif
 
 	for (k = HID_INPUT_REPORT; k <= HID_OUTPUT_REPORT; k++) {
 		if (k == HID_OUTPUT_REPORT &&
@@ -2217,14 +2291,14 @@ static void hidinput_cleanup_hidinput(struct hid_device *hid,
 
 			for (i = 0; i < report->maxfield; i++)
 				if (report->field[i]->hidinput == hidinput)
-					report->field[i]->hidinput = NULL;
+					__unsafe { report->field[i]->hidinput = NULL; }
 		}
 	}
 
 	kfree(hidinput);
 }
 
-static struct hid_input *hidinput_match(struct hid_report *report)
+static struct hid_input *__safec_nullable hidinput_match(struct hid_report *report)
 {
 	struct hid_device *hid = report->device;
 	struct hid_input *hidinput;
@@ -2238,7 +2312,7 @@ static struct hid_input *hidinput_match(struct hid_report *report)
 	return NULL;
 }
 
-static struct hid_input *hidinput_match_application(struct hid_report *report)
+static struct hid_input *__safec_nullable hidinput_match_application(struct hid_report *report)
 {
 	struct hid_device *hid = report->device;
 	struct hid_input *hidinput;
@@ -2301,7 +2375,7 @@ static inline void hidinput_configure_usages(struct hid_input *hidinput,
 
 		/* check if the current field has Contact ID */
 		for (j = 0; j < field->maxusage; j++) {
-			if (field->usage[j].hid == HID_DG_CONTACTID) {
+			if (hid_field_usages(field)[j].hid == HID_DG_CONTACTID) {
 				slot_collection_index = field->usage->collection_index;
 				slot_idx++;
 
@@ -2319,7 +2393,7 @@ static inline void hidinput_configure_usages(struct hid_input *hidinput,
 	for (i = 0; i < report->maxfield; i++)
 		for (j = 0; j < report->field[i]->maxusage; j++)
 			hidinput_configure_usage(hidinput, report->field[i],
-						 report->field[i]->usage + j,
+						 hid_field_usages(report->field[i]) + j,
 						 j);
 }
 
@@ -2345,7 +2419,7 @@ int hidinput_connect(struct hid_device *hid, unsigned int connect_mask)
 {
 	struct hid_driver *drv = hid->driver;
 	struct hid_report *report;
-	struct hid_input *next, *hidinput = NULL;
+	struct hid_input *hi, *next, *__safec_nullable hidinput = NULL;
 	unsigned int application;
 	int i, k;
 
@@ -2355,8 +2429,10 @@ int hidinput_connect(struct hid_device *hid, unsigned int connect_mask)
 	hid->status &= ~HID_STAT_DUP_DETECTED;
 
 	if (!(connect_mask & HID_CONNECT_HIDINPUT_FORCE)) {
+		struct hid_collection *cols = hid_collections(hid);
+
 		for (i = 0; i < hid->maxcollection; i++) {
-			struct hid_collection *col = &hid->collection[i];
+			struct hid_collection *col = &cols[i];
 			if (col->type == HID_COLLECTION_APPLICATION ||
 					col->type == HID_COLLECTION_PHYSICAL)
 				if (IS_INPUT_APPLICATION(col->usage))
@@ -2409,25 +2485,25 @@ int hidinput_connect(struct hid_device *hid, unsigned int connect_mask)
 
 	hidinput_change_resolution_multipliers(hid);
 
-	list_for_each_entry_safe(hidinput, next, &hid->inputs, list) {
-		if (drv->input_configured &&
-		    drv->input_configured(hid, hidinput))
+	list_for_each_entry_safe(hi, next, &hid->inputs, list) {
+		if (drv && drv->input_configured &&
+		    drv->input_configured(hid, hi))
 			goto out_unwind;
 
-		if (!hidinput_has_been_populated(hidinput)) {
+		if (!hidinput_has_been_populated(hi)) {
 			/* no need to register an input device not populated */
-			hidinput_cleanup_hidinput(hid, hidinput);
+			hidinput_cleanup_hidinput(hid, hi);
 			continue;
 		}
 
-		if (list_is_first(&hidinput->list, &hid->inputs) &&
+		if (list_is_first(&hi->list, &hid->inputs) &&
 		    (connect_mask & HID_CONNECT_FF) && hid->ff_init &&
 		    !hid_has_ff_input(hid))
 			hid->ff_init(hid);
 
-		if (input_register_device(hidinput->input))
+		if (input_register_device(hi->input))
 			goto out_unwind;
-		hidinput->registered = true;
+		hi->registered = true;
 	}
 
 	if (list_empty(&hid->inputs)) {
@@ -2459,7 +2535,12 @@ void hidinput_disconnect(struct hid_device *hid)
 			input_unregister_device(hidinput->input);
 		else
 			input_free_device(hidinput->input);
+#ifdef __SAFE_C__
+		if (hidinput->name)
+			kfree(__null_terminated_to_indexable(hidinput->name));
+#else
 		kfree(hidinput->name);
+#endif
 		kfree(hidinput);
 	}
 

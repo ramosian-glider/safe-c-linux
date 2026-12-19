@@ -446,11 +446,11 @@ static inline int kprobe_fault_handler(struct pt_regs *regs, int trapnr)
 {
 	return 0;
 }
-static inline struct kprobe *get_kprobe(void *addr)
+static inline struct kprobe *__safec_nullable get_kprobe(void *addr)
 {
 	return NULL;
 }
-static inline struct kprobe *kprobe_running(void)
+static inline struct kprobe *__safec_nullable kprobe_running(void)
 {
 	return NULL;
 }

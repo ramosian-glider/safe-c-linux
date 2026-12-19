@@ -14,6 +14,17 @@
 #include <linux/rbtree.h>
 #include <linux/export.h>
 
+static inline struct timerqueue_node *timerqueue_null_node(void)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct timerqueue_node *, 0);
+	}
+#else
+	return NULL;
+#endif
+}
+
 #define __node_2_tq(_n) \
 	rb_entry((_n), struct timerqueue_node, node)
 
@@ -75,10 +86,10 @@ struct timerqueue_node *timerqueue_iterate_next(struct timerqueue_node *node)
 	struct rb_node *next;
 
 	if (!node)
-		return NULL;
+		return timerqueue_null_node();
 	next = rb_next(&node->node);
 	if (!next)
-		return NULL;
+		return timerqueue_null_node();
 	return container_of(next, struct timerqueue_node, node);
 }
 EXPORT_SYMBOL_GPL(timerqueue_iterate_next);

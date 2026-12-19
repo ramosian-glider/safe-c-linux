@@ -106,7 +106,11 @@ do {									\
 
 #else
 
+#ifdef __SAFE_C__
+#define _BUG_FLAGS(cond_str, ins, flags, extra)  do { __unsafe { asm volatile(ins); } } while (0)
+#else
 #define _BUG_FLAGS(cond_str, ins, flags, extra)  asm volatile(ins)
+#endif
 
 #endif /* CONFIG_GENERIC_BUG */
 

@@ -13,7 +13,7 @@ EXPORT_SYMBOL(physical_mask);
 SYM_PIC_ALIAS(physical_mask);
 #endif
 
-pgtable_t pte_alloc_one(struct mm_struct *mm)
+pgtable_t __safec_nullable pte_alloc_one(struct mm_struct *mm)
 {
 	return __pte_alloc_one(mm, GFP_PGTABLE_USER);
 }
@@ -59,33 +59,46 @@ static inline void pgd_list_add(pgd_t *pgd)
 {
 	struct ptdesc *ptdesc = virt_to_ptdesc(pgd);
 
-	list_add(&ptdesc->pt_list, &pgd_list);
+	__unsafe { list_add(&ptdesc->pt_list, &pgd_list); }
 }
 
 static inline void pgd_list_del(pgd_t *pgd)
 {
 	struct ptdesc *ptdesc = virt_to_ptdesc(pgd);
 
-	list_del(&ptdesc->pt_list);
+	__unsafe { list_del(&ptdesc->pt_list); }
 }
 
 static void pgd_set_mm(pgd_t *pgd, struct mm_struct *mm)
 {
-	virt_to_ptdesc(pgd)->pt_mm = mm;
+	__unsafe { virt_to_ptdesc(pgd)->pt_mm = mm; }
 }
 
 struct mm_struct *pgd_page_get_mm(struct ptdesc *pt)
 {
-	return pt->pt_mm;
+	__unsafe { return pt->pt_mm; }
 }
 
 static void pgd_ctor(struct mm_struct *mm, pgd_t *pgd)
 {
 	/* PAE preallocates all its PMDs.  No cloning needed. */
-	if (!IS_ENABLED(CONFIG_X86_PAE))
+	if (!IS_ENABLED(CONFIG_X86_PAE)) {
+#ifdef __SAFE_C__
+		pgd_t *__bidi_indexable p;
+
+		__unsafe {
+			p = __unsafe_forge_bidi_indexable(pgd_t *, pgd,
+							  PTRS_PER_PGD * sizeof(pgd_t));
+		}
+		clone_pgd_range(p + KERNEL_PGD_BOUNDARY,
+				swapper_pg_dir + KERNEL_PGD_BOUNDARY,
+				KERNEL_PGD_PTRS);
+#else
 		clone_pgd_range(pgd + KERNEL_PGD_BOUNDARY,
 				swapper_pg_dir + KERNEL_PGD_BOUNDARY,
 				KERNEL_PGD_PTRS);
+#endif
+	}
 
 	/* List used to sync kernel mapping updates */
 	pgd_set_mm(pgd, mm);
@@ -147,22 +160,34 @@ void pud_populate(struct mm_struct *mm, pud_t *pudp, pmd_t *pmd)
 #define MAX_PREALLOCATED_USER_PMDS 0
 #endif	/* CONFIG_X86_PAE */
 
-static void free_pmds(struct mm_struct *mm, pmd_t *pmds[], int count)
+static void free_pmds(struct mm_struct *mm,
+		      pmd_t *__safec_nullable *__safec_counted_by(count) pmds,
+		      int count)
 {
 	int i;
 	struct ptdesc *ptdesc;
 
-	for (i = 0; i < count; i++)
-		if (pmds[i]) {
-			ptdesc = virt_to_ptdesc(pmds[i]);
+	for (i = 0; i < count; i++) {
+		pmd_t *__safec_nullable pmd = pmds[i];
+
+		if (pmd) {
+			ptdesc = virt_to_ptdesc(pmd);
 
 			pagetable_dtor(ptdesc);
 			pagetable_free(ptdesc);
 			mm_dec_nr_pmds(mm);
 		}
+	}
 }
 
-static int preallocate_pmds(struct mm_struct *mm, pmd_t *pmds[], int count)
+__unsafe static inline pmd_t *ptdesc_pmd(struct ptdesc *ptdesc)
+{
+	return ptdesc_address(ptdesc);
+}
+
+static int preallocate_pmds(struct mm_struct *mm,
+			    pmd_t *__safec_nullable *__safec_counted_by(count) pmds,
+			    int count)
 {
 	int i;
 	bool failed = false;
@@ -173,7 +198,7 @@ static int preallocate_pmds(struct mm_struct *mm, pmd_t *pmds[], int count)
 	gfp &= ~__GFP_HIGHMEM;
 
 	for (i = 0; i < count; i++) {
-		pmd_t *pmd = NULL;
+		pmd_t *__single __safec_nullable pmd = NULL;
 		struct ptdesc *ptdesc = pagetable_alloc(gfp, 0);
 
 		if (!ptdesc)
@@ -185,7 +210,7 @@ static int preallocate_pmds(struct mm_struct *mm, pmd_t *pmds[], int count)
 		}
 		if (ptdesc) {
 			mm_inc_nr_pmds(mm);
-			pmd = ptdesc_address(ptdesc);
+			pmd = ptdesc_pmd(ptdesc);
 		}
 
 		pmds[i] = pmd;
@@ -210,7 +235,13 @@ static void mop_up_one_pmd(struct mm_struct *mm, pgd_t *pgdp)
 	pgd_t pgd = *pgdp;
 
 	if (pgd_val(pgd) != 0) {
+#ifdef __SAFE_C__
+		pmd_t *__single pmd;
+
+		__unsafe { pmd = __unsafe_forge_single(pmd_t *, pgd_page_vaddr(pgd)); }
+#else
 		pmd_t *pmd = (pmd_t *)pgd_page_vaddr(pgd);
+#endif
 
 		pgd_clear(pgdp);
 
@@ -223,9 +254,19 @@ static void mop_up_one_pmd(struct mm_struct *mm, pgd_t *pgdp)
 static void pgd_mop_up_pmds(struct mm_struct *mm, pgd_t *pgdp)
 {
 	int i;
+#ifdef __SAFE_C__
+	pgd_t *__bidi_indexable kpgdp;
 
+	__unsafe {
+		kpgdp = __unsafe_forge_bidi_indexable(pgd_t *, pgdp,
+						      PTRS_PER_PGD * sizeof(pgd_t));
+	}
+	for (i = 0; i < PREALLOCATED_PMDS; i++)
+		mop_up_one_pmd(mm, &kpgdp[i]);
+#else
 	for (i = 0; i < PREALLOCATED_PMDS; i++)
 		mop_up_one_pmd(mm, &pgdp[i]);
+#endif
 
 #ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION
 
@@ -239,7 +280,8 @@ static void pgd_mop_up_pmds(struct mm_struct *mm, pgd_t *pgdp)
 #endif
 }
 
-static void pgd_prepopulate_pmd(struct mm_struct *mm, pgd_t *pgd, pmd_t *pmds[])
+static void pgd_prepopulate_pmd(struct mm_struct *mm, pgd_t *pgd,
+				pmd_t *__safec_nullable *__safec_counted_by(PREALLOCATED_PMDS) pmds)
 {
 	p4d_t *p4d;
 	pud_t *pud;
@@ -249,11 +291,31 @@ static void pgd_prepopulate_pmd(struct mm_struct *mm, pgd_t *pgd, pmd_t *pmds[])
 	pud = pud_offset(p4d, 0);
 
 	for (i = 0; i < PREALLOCATED_PMDS; i++, pud++) {
-		pmd_t *pmd = pmds[i];
+		pmd_t *__safec_nullable pmd = pmds[i];
 
-		if (i >= KERNEL_PGD_BOUNDARY)
+		if (!pmd) {
+			WARN_ON_ONCE(1);
+			continue;
+		}
+
+		if (i >= KERNEL_PGD_BOUNDARY) {
+#ifdef __SAFE_C__
+			pmd_t *__bidi_indexable dst;
+			pmd_t *__bidi_indexable src;
+
+			__unsafe {
+				dst = __unsafe_forge_bidi_indexable(pmd_t *, pmd,
+								    sizeof(pmd_t) * PTRS_PER_PMD);
+				src = __unsafe_forge_bidi_indexable(pmd_t *,
+								    pgd_page_vaddr(swapper_pg_dir[i]),
+								    sizeof(pmd_t) * PTRS_PER_PMD);
+			}
+			memcpy(dst, src, sizeof(pmd_t) * PTRS_PER_PMD);
+#else
 			memcpy(pmd, (pmd_t *)pgd_page_vaddr(swapper_pg_dir[i]),
 			       sizeof(pmd_t) * PTRS_PER_PMD);
+#endif
+		}
 
 		pud_populate(mm, pud, pmd);
 	}
@@ -287,12 +349,13 @@ static void pgd_prepopulate_user_pmd(struct mm_struct *mm,
 }
 #else
 static void pgd_prepopulate_user_pmd(struct mm_struct *mm,
-				     pgd_t *k_pgd, pmd_t *pmds[])
+				     pgd_t *k_pgd,
+				     pmd_t *__safec_nullable *__safec_counted_by(PREALLOCATED_USER_PMDS) pmds)
 {
 }
 #endif
 
-static inline pgd_t *_pgd_alloc(struct mm_struct *mm)
+static inline pgd_t *__safec_nullable _pgd_alloc(struct mm_struct *mm)
 {
 	/*
 	 * PTI and Xen need a whole page for the PAE PGD
@@ -308,11 +371,11 @@ static inline void _pgd_free(struct mm_struct *mm, pgd_t *pgd)
 	__pgd_free(mm, pgd);
 }
 
-pgd_t *pgd_alloc(struct mm_struct *mm)
+pgd_t *__safec_nullable pgd_alloc(struct mm_struct *mm)
 {
 	pgd_t *pgd;
-	pmd_t *u_pmds[MAX_PREALLOCATED_USER_PMDS];
-	pmd_t *pmds[PREALLOCATED_PMDS];
+	pmd_t *__safec_nullable u_pmds[MAX_PREALLOCATED_USER_PMDS];
+	pmd_t *__safec_nullable pmds[PREALLOCATED_PMDS];
 
 	pgd = _pgd_alloc(mm);
 

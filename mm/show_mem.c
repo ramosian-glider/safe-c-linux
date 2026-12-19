@@ -118,7 +118,7 @@ void si_meminfo_node(struct sysinfo *val, int nid)
  * SHOW_MEM_FILTER_NODES was passed to show_free_areas().
  */
 static bool show_mem_node_skip(unsigned int flags, int nid,
-			       const nodemask_t *nodemask)
+			       const nodemask_t *__safec_nullable nodemask)
 {
 	if (!(flags & SHOW_MEM_FILTER_NODES))
 		return false;
@@ -179,7 +179,8 @@ static bool node_has_managed_zones(pg_data_t *pgdat, int max_zone_idx)
  * SHOW_MEM_FILTER_NODES: suppress nodes that are not allowed by current's
  *   cpuset.
  */
-static void show_free_areas(unsigned int filter, const nodemask_t *nodemask,
+static void show_free_areas(unsigned int filter,
+			    const nodemask_t *__safec_nullable nodemask,
 			    int max_zone_idx)
 {
 	unsigned long free_pcp = 0;
@@ -290,6 +291,7 @@ static void show_free_areas(unsigned int filter, const nodemask_t *nodemask,
 	}
 
 	for_each_populated_zone(zone) {
+		struct per_cpu_pages __percpu *__safec_nullable pcp = zone->per_cpu_pageset;
 		int i;
 
 		if (zone_idx(zone) > max_zone_idx)
@@ -350,7 +352,7 @@ static void show_free_areas(unsigned int filter, const nodemask_t *nodemask,
 			K(zone_page_state(zone, NR_MLOCK)),
 			0UL,
 			K(free_pcp),
-			K((unsigned long)this_cpu_read(zone->per_cpu_pageset->count)),
+			pcp ? K((unsigned long)this_cpu_read(pcp->count)) : 0UL,
 			K(zone_page_state(zone, NR_FREE_CMA_PAGES)));
 		printk("lowmem_reserve[]:");
 		for (i = 0; i < MAX_NR_ZONES; i++)

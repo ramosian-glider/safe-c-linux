@@ -38,7 +38,7 @@
 /*
  * Power off function, if any
  */
-void (*pm_power_off)(void);
+void (*__safec_nullable pm_power_off)(void);
 EXPORT_SYMBOL(pm_power_off);
 
 /*
@@ -125,9 +125,22 @@ void __noreturn machine_real_restart(unsigned int type)
 		     "rm" (real_mode_header->machine_real_restart_asm),
 		     "a" (type));
 #else
+#ifdef __SAFE_C__
+	{
+		struct real_mode_header *__safec_nullable rmh = real_mode_header;
+
+		if (rmh)
+			__unsafe {
+				asm volatile("ljmpl *%0" : :
+					     "m" (rmh->machine_real_restart_asm),
+					     "D" (type));
+			}
+	}
+#else
 	asm volatile("ljmpl *%0" : :
 		     "m" (real_mode_header->machine_real_restart_asm),
 		     "D" (type));
+#endif
 #endif
 	unreachable();
 }
@@ -554,9 +567,15 @@ static void emergency_reboot_disable_virtualization(void)
 static void emergency_reboot_disable_virtualization(void) { }
 #endif /* CONFIG_KVM_X86 */
 
+#if defined(__SAFE_C__) && !defined(CONFIG_X86_REBOOTFIXUPS)
+void mach_reboot_fixups(void)
+{
+}
+#else
 void __attribute__((weak)) mach_reboot_fixups(void)
 {
 }
+#endif
 
 /*
  * To the best of our knowledge Windows compatible x86 hardware expects
@@ -591,7 +610,9 @@ static void native_machine_emergency_restart(void)
 
 	/* Tell the BIOS if we want cold or warm reboot */
 	mode = reboot_mode == REBOOT_WARM ? 0x1234 : 0;
-	*((unsigned short *)__va(0x472)) = mode;
+	__unsafe {
+		*__unsafe_forge_single(unsigned short *, __va(0x472)) = mode;
+	}
 
 	/*
 	 * If an EFI capsule has been registered with the firmware then
@@ -658,7 +679,7 @@ static void native_machine_emergency_restart(void)
 
 		case BOOT_TRIPLE:
 			idt_invalidate();
-			__asm__ __volatile__("int3");
+			__unsafe { __asm__ __volatile__("int3"); }
 
 			/* We're probably dead after this, but... */
 			reboot_type = BOOT_KBD;

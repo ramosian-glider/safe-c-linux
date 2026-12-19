@@ -400,45 +400,45 @@ static inline bool is_sync_kiocb(struct kiocb *kiocb)
 }
 
 struct address_space_operations {
-	int (*read_folio)(struct file *, struct folio *);
+	int (*__safec_nullable read_folio)(struct file *, struct folio *);
 
 	/* Write back some dirty pages from this mapping. */
-	int (*writepages)(struct address_space *, struct writeback_control *);
+	int (*__safec_nullable writepages)(struct address_space *, struct writeback_control *);
 
 	/* Mark a folio dirty.  Return true if this dirtied it */
-	bool (*dirty_folio)(struct address_space *, struct folio *);
+	bool (*__safec_nullable dirty_folio)(struct address_space *, struct folio *);
 
-	void (*readahead)(struct readahead_control *);
+	void (*__safec_nullable readahead)(struct readahead_control *);
 
-	int (*write_begin)(const struct kiocb *, struct address_space *mapping,
+	int (*__safec_nullable write_begin)(const struct kiocb *, struct address_space *mapping,
 				loff_t pos, unsigned len,
 				struct folio **foliop, void **fsdata);
-	int (*write_end)(const struct kiocb *, struct address_space *mapping,
+	int (*__safec_nullable write_end)(const struct kiocb *, struct address_space *mapping,
 				loff_t pos, unsigned len, unsigned copied,
 				struct folio *folio, void *fsdata);
 
 	/* Unfortunately this kludge is needed for FIBMAP. Don't use it */
-	sector_t (*bmap)(struct address_space *, sector_t);
-	void (*invalidate_folio) (struct folio *, size_t offset, size_t len);
-	bool (*release_folio)(struct folio *, gfp_t);
-	void (*free_folio)(struct folio *folio);
-	ssize_t (*direct_IO)(struct kiocb *, struct iov_iter *iter);
+	sector_t (*__safec_nullable bmap)(struct address_space *, sector_t);
+	void (*__safec_nullable invalidate_folio) (struct folio *, size_t offset, size_t len);
+	bool (*__safec_nullable release_folio)(struct folio *, gfp_t);
+	void (*__safec_nullable free_folio)(struct folio *folio);
+	ssize_t (*__safec_nullable direct_IO)(struct kiocb *, struct iov_iter *iter);
 	/*
 	 * migrate the contents of a folio to the specified target. If
 	 * migrate_mode is MIGRATE_ASYNC, it must not block.
 	 */
-	int (*migrate_folio)(struct address_space *, struct folio *dst,
+	int (*__safec_nullable migrate_folio)(struct address_space *, struct folio *dst,
 			struct folio *src, enum migrate_mode);
-	int (*launder_folio)(struct folio *);
-	bool (*is_partially_uptodate) (struct folio *, size_t from,
+	int (*__safec_nullable launder_folio)(struct folio *);
+	bool (*__safec_nullable is_partially_uptodate) (struct folio *, size_t from,
 			size_t count);
-	void (*is_dirty_writeback) (struct folio *, bool *dirty, bool *wb);
-	int (*error_remove_folio)(struct address_space *, struct folio *);
+	void (*__safec_nullable is_dirty_writeback) (struct folio *, bool *dirty, bool *wb);
+	int (*__safec_nullable error_remove_folio)(struct address_space *, struct folio *);
 
 	/* swapfile support */
-	int (*swap_activate)(struct swap_info_struct *sis, struct file *file,
+	int (*__safec_nullable swap_activate)(struct swap_info_struct *sis, struct file *file,
 				sector_t *span);
-	void (*swap_deactivate)(struct file *file);
+	void (*__safec_nullable swap_deactivate)(struct file *file);
 };
 
 extern const struct address_space_operations empty_aops;
@@ -610,7 +610,13 @@ struct posix_acl;
 static inline struct posix_acl *
 uncached_acl_sentinel(struct task_struct *task)
 {
+#ifdef __SAFE_C__
+	struct posix_acl *__ret;
+	__unsafe { __ret = __unsafe_forge_single(struct posix_acl *, (unsigned long)task + 1); }
+	return __ret;
+#else
 	return (void *)task + 1;
+#endif
 }
 
 static inline bool
@@ -857,9 +863,9 @@ struct inode {
 		int			i_linklen;
 	};
 	union {
-		struct pipe_inode_info	*i_pipe;
-		struct cdev		*i_cdev;
-		char			*i_link;
+		struct pipe_inode_info	*__safec_nullable i_pipe;
+		struct cdev		*__safec_nullable i_cdev;
+		char			*__safec_nullable i_link;
 		unsigned		i_dir_seq;
 	};
 
@@ -949,9 +955,19 @@ static inline void inode_state_replace(struct inode *inode,
 
 static inline void inode_set_cached_link(struct inode *inode, char *link, int linklen)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__l = __unsafe_null_terminated_from_indexable(
+			__unsafe_forge_bidi_indexable(const char *, link, linklen + 1));
+		VFS_WARN_ON_INODE(strlen(__l) != linklen, inode);
+		VFS_WARN_ON_INODE(inode->i_opflags & IOP_CACHED_LINK, inode);
+		inode->i_link = link;
+	}
+#else
 	VFS_WARN_ON_INODE(strlen(link) != linklen, inode);
 	VFS_WARN_ON_INODE(inode->i_opflags & IOP_CACHED_LINK, inode);
 	inode->i_link = link;
+#endif
 	inode->i_linklen = linklen;
 	inode->i_opflags |= IOP_CACHED_LINK;
 }
@@ -1267,10 +1283,15 @@ struct file {
 	const struct cred		*f_cred;
 	struct fown_struct		*f_owner;
 	/* --- cacheline 1 boundary (64 bytes) --- */
+#ifdef __SAFE_C__
+	struct path			f_path;
+#define __f_path			f_path
+#else
 	union {
 		const struct path	f_path;
 		struct path		__f_path;
 	};
+#endif
 	union {
 		/* regular files (with FMODE_ATOMIC_POS) and directories */
 		struct mutex		f_pos_lock;
@@ -1361,8 +1382,10 @@ static inline struct inode *file_inode(const struct file *f)
  */
 static inline struct dentry *file_dentry(const struct file *file)
 {
-	struct dentry *dentry = file->f_path.dentry;
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
 
+	if (!dentry)
+		BUG();
 	WARN_ON_ONCE(d_inode(dentry) != file_inode(file));
 	return dentry;
 }
@@ -1769,7 +1792,7 @@ int vfs_create(const struct mnt_idmap *, struct dentry *, umode_t,
 struct dentry *vfs_mkdir(const struct mnt_idmap *, struct inode *,
 			 struct dentry *, umode_t, struct delegated_inode *);
 int vfs_mknod(const struct mnt_idmap *, struct inode *, struct dentry *,
-	      umode_t, dev_t, struct delegated_inode *);
+	      umode_t, dev_t, struct delegated_inode *__safec_nullable);
 int vfs_symlink(const struct mnt_idmap *, struct inode *,
 		struct dentry *, const char *, struct delegated_inode *);
 int vfs_link(struct dentry *, const struct mnt_idmap *, struct inode *,
@@ -1834,7 +1857,7 @@ extern long compat_ptr_ioctl(struct file *file, unsigned int cmd,
  * VFS file helper functions.
  */
 void inode_init_owner(const struct mnt_idmap *idmap, struct inode *inode,
-		      const struct inode *dir, umode_t mode);
+		      const struct inode *__safec_nullable dir, umode_t mode);
 extern bool may_open_dev(const struct path *path);
 umode_t mode_strip_sgid(const struct mnt_idmap *idmap,
 			const struct inode *dir, umode_t mode);
@@ -1921,50 +1944,50 @@ struct dma_buf_io_ctx;
 struct offset_ctx;
 
 struct file_operations {
-	struct module *owner;
+	struct module *__safec_nullable owner;
 	fop_flags_t fop_flags;
-	loff_t (*llseek) (struct file *, loff_t, int);
-	ssize_t (*read) (struct file *, char __user *, size_t, loff_t *);
-	ssize_t (*write) (struct file *, const char __user *, size_t, loff_t *);
-	ssize_t (*read_iter) (struct kiocb *, struct iov_iter *);
-	ssize_t (*write_iter) (struct kiocb *, struct iov_iter *);
-	int (*iopoll)(struct kiocb *kiocb, struct io_comp_batch *,
+	loff_t (*__safec_nullable llseek) (struct file *, loff_t, int);
+	ssize_t (*__safec_nullable read) (struct file *, char __user *, size_t, loff_t *);
+	ssize_t (*__safec_nullable write) (struct file *, const char __user *, size_t, loff_t *);
+	ssize_t (*__safec_nullable read_iter) (struct kiocb *, struct iov_iter *);
+	ssize_t (*__safec_nullable write_iter) (struct kiocb *, struct iov_iter *);
+	int (*__safec_nullable iopoll)(struct kiocb *kiocb, struct io_comp_batch *,
 			unsigned int flags);
-	int (*iterate_shared) (struct file *, struct dir_context *);
-	__poll_t (*poll) (struct file *, struct poll_table_struct *);
-	long (*unlocked_ioctl) (struct file *, unsigned int, unsigned long);
-	long (*compat_ioctl) (struct file *, unsigned int, unsigned long);
-	int (*mmap) (struct file *, struct vm_area_struct *);
-	int (*open) (struct inode *, struct file *);
-	int (*flush) (struct file *, fl_owner_t id);
-	int (*release) (struct inode *, struct file *);
-	int (*fsync) (struct file *, loff_t, loff_t, int datasync);
-	int (*fasync) (int, struct file *, int);
-	int (*lock) (struct file *, int, struct file_lock *);
-	unsigned long (*get_unmapped_area)(struct file *, unsigned long, unsigned long, unsigned long, unsigned long);
-	int (*check_flags)(int);
-	int (*flock) (struct file *, int, struct file_lock *);
-	ssize_t (*splice_write)(struct pipe_inode_info *, struct file *, loff_t *, size_t, unsigned int);
-	ssize_t (*splice_read)(struct file *, loff_t *, struct pipe_inode_info *, size_t, unsigned int);
-	void (*splice_eof)(struct file *file);
-	int (*setlease)(struct file *, int, struct file_lease **, void **);
-	long (*fallocate)(struct file *file, int mode, loff_t offset,
+	int (*__safec_nullable iterate_shared) (struct file *, struct dir_context *);
+	__poll_t (*__safec_nullable poll) (struct file *, struct poll_table_struct *);
+	long (*__safec_nullable unlocked_ioctl) (struct file *, unsigned int, unsigned long);
+	long (*__safec_nullable compat_ioctl) (struct file *, unsigned int, unsigned long);
+	int (*__safec_nullable mmap) (struct file *, struct vm_area_struct *);
+	int (*__safec_nullable open) (struct inode *, struct file *);
+	int (*__safec_nullable flush) (struct file *, fl_owner_t id);
+	int (*__safec_nullable release) (struct inode *, struct file *);
+	int (*__safec_nullable fsync) (struct file *, loff_t, loff_t, int datasync);
+	int (*__safec_nullable fasync) (int, struct file *, int);
+	int (*__safec_nullable lock) (struct file *, int, struct file_lock *);
+	unsigned long (*__safec_nullable get_unmapped_area)(struct file *, unsigned long, unsigned long, unsigned long, unsigned long);
+	int (*__safec_nullable check_flags)(int);
+	int (*__safec_nullable flock) (struct file *, int, struct file_lock *);
+	ssize_t (*__safec_nullable splice_write)(struct pipe_inode_info *, struct file *, loff_t *, size_t, unsigned int);
+	ssize_t (*__safec_nullable splice_read)(struct file *, loff_t *, struct pipe_inode_info *, size_t, unsigned int);
+	void (*__safec_nullable splice_eof)(struct file *file);
+	int (*__safec_nullable setlease)(struct file *, int, struct file_lease **, void **);
+	long (*__safec_nullable fallocate)(struct file *file, int mode, loff_t offset,
 			  loff_t len);
-	void (*show_fdinfo)(struct seq_file *m, struct file *f);
+	void (*__safec_nullable show_fdinfo)(struct seq_file *m, struct file *f);
 #ifndef CONFIG_MMU
-	unsigned (*mmap_capabilities)(struct file *);
+	unsigned (*__safec_nullable mmap_capabilities)(struct file *);
 #endif
-	ssize_t (*copy_file_range)(struct file *, loff_t, struct file *,
+	ssize_t (*__safec_nullable copy_file_range)(struct file *, loff_t, struct file *,
 			loff_t, size_t, unsigned int);
-	loff_t (*remap_file_range)(struct file *file_in, loff_t pos_in,
+	loff_t (*__safec_nullable remap_file_range)(struct file *file_in, loff_t pos_in,
 				   struct file *file_out, loff_t pos_out,
 				   loff_t len, unsigned int remap_flags);
-	int (*fadvise)(struct file *, loff_t, loff_t, int);
-	int (*uring_cmd)(struct io_uring_cmd *ioucmd, unsigned int issue_flags);
-	int (*uring_cmd_iopoll)(struct io_uring_cmd *, struct io_comp_batch *,
+	int (*__safec_nullable fadvise)(struct file *, loff_t, loff_t, int);
+	int (*__safec_nullable uring_cmd)(struct io_uring_cmd *ioucmd, unsigned int issue_flags);
+	int (*__safec_nullable uring_cmd_iopoll)(struct io_uring_cmd *, struct io_comp_batch *,
 				unsigned int poll_flags);
-	int (*mmap_prepare)(struct vm_area_desc *);
-	int (*init_dma_buf_io_ctx)(struct file *, struct dma_buf_io_ctx *);
+	int (*__safec_nullable mmap_prepare)(struct vm_area_desc *);
+	int (*__safec_nullable init_dma_buf_io_ctx)(struct file *, struct dma_buf_io_ctx *);
 } __randomize_layout;
 
 /* Supports async buffered reads */
@@ -1999,48 +2022,48 @@ enum fs_update_time {
 };
 
 struct inode_operations {
-	struct dentry * (*lookup) (struct inode *,struct dentry *, unsigned int);
-	const char * (*get_link) (struct dentry *, struct inode *, struct delayed_call *);
-	int (*permission) (const struct mnt_idmap *, struct inode *, int);
-	struct posix_acl * (*get_inode_acl)(struct inode *, int, bool);
+	struct dentry * (*__safec_nullable lookup) (struct inode *,struct dentry *, unsigned int);
+	const char * (*__safec_nullable get_link) (struct dentry *, struct inode *, struct delayed_call *);
+	int (*__safec_nullable permission) (const struct mnt_idmap *, struct inode *, int);
+	struct posix_acl * (*__safec_nullable get_inode_acl)(struct inode *, int, bool);
 
-	int (*readlink) (struct dentry *, char __user *,int);
+	int (*__safec_nullable readlink) (struct dentry *, char __user *,int);
 
-	int (*create) (const struct mnt_idmap *, struct inode *,struct dentry *,
+	int (*__safec_nullable create) (const struct mnt_idmap *, struct inode *,struct dentry *,
 		       umode_t);
-	int (*link) (struct dentry *,struct inode *,struct dentry *);
-	int (*unlink) (struct inode *,struct dentry *);
-	int (*symlink) (const struct mnt_idmap *, struct inode *,struct dentry *,
+	int (*__safec_nullable link) (struct dentry *,struct inode *,struct dentry *);
+	int (*__safec_nullable unlink) (struct inode *,struct dentry *);
+	int (*__safec_nullable symlink) (const struct mnt_idmap *, struct inode *,struct dentry *,
 			const char *);
-	struct dentry *(*mkdir) (const struct mnt_idmap *, struct inode *,
+	struct dentry *(*__safec_nullable mkdir) (const struct mnt_idmap *, struct inode *,
 				 struct dentry *, umode_t);
-	int (*rmdir) (struct inode *,struct dentry *);
-	int (*mknod) (const struct mnt_idmap *, struct inode *,struct dentry *,
+	int (*__safec_nullable rmdir) (struct inode *,struct dentry *);
+	int (*__safec_nullable mknod) (const struct mnt_idmap *, struct inode *,struct dentry *,
 		      umode_t,dev_t);
-	int (*rename) (const struct mnt_idmap *, struct inode *, struct dentry *,
+	int (*__safec_nullable rename) (const struct mnt_idmap *, struct inode *, struct dentry *,
 			struct inode *, struct dentry *, unsigned int);
-	int (*setattr) (const struct mnt_idmap *, struct dentry *, struct iattr *);
-	int (*getattr) (const struct mnt_idmap *, const struct path *,
+	int (*__safec_nullable setattr) (const struct mnt_idmap *, struct dentry *, struct iattr *);
+	int (*__safec_nullable getattr) (const struct mnt_idmap *, const struct path *,
 			struct kstat *, u32, unsigned int);
-	ssize_t (*listxattr) (struct dentry *, char *, size_t);
-	int (*fiemap)(struct inode *, struct fiemap_extent_info *, u64 start,
+	ssize_t (*__safec_nullable listxattr) (struct dentry *, char *, size_t);
+	int (*__safec_nullable fiemap)(struct inode *, struct fiemap_extent_info *, u64 start,
 		      u64 len);
-	int (*update_time)(struct inode *inode, enum fs_update_time type,
+	int (*__safec_nullable update_time)(struct inode *inode, enum fs_update_time type,
 			   unsigned int flags);
-	void (*sync_lazytime)(struct inode *inode);
-	int (*atomic_open)(struct inode *, struct dentry *,
+	void (*__safec_nullable sync_lazytime)(struct inode *inode);
+	int (*__safec_nullable atomic_open)(struct inode *, struct dentry *,
 			   struct file *, unsigned open_flag,
 			   umode_t create_mode);
-	int (*tmpfile) (const struct mnt_idmap *, struct inode *,
+	int (*__safec_nullable tmpfile) (const struct mnt_idmap *, struct inode *,
 			struct file *, umode_t);
-	struct posix_acl *(*get_acl)(const struct mnt_idmap *, struct dentry *,
+	struct posix_acl *(*__safec_nullable get_acl)(const struct mnt_idmap *, struct dentry *,
 				     int);
-	int (*set_acl)(const struct mnt_idmap *, struct dentry *,
+	int (*__safec_nullable set_acl)(const struct mnt_idmap *, struct dentry *,
 		       struct posix_acl *, int);
-	int (*fileattr_set)(const struct mnt_idmap *idmap,
+	int (*__safec_nullable fileattr_set)(const struct mnt_idmap *idmap,
 			    struct dentry *dentry, struct file_kattr *fa);
-	int (*fileattr_get)(struct dentry *dentry, struct file_kattr *fa);
-	struct offset_ctx *(*get_offset_ctx)(struct inode *inode);
+	int (*__safec_nullable fileattr_get)(struct dentry *dentry, struct file_kattr *fa);
+	struct offset_ctx *(*__safec_nullable get_offset_ctx)(struct inode *inode);
 } ____cacheline_aligned;
 
 /* Did the driver provide valid mmap hook configuration? */
@@ -2067,13 +2090,16 @@ static inline int vfs_mmap(struct file *file, struct vm_area_struct *vma)
 {
 	if (file->f_op->mmap_prepare)
 		return compat_vma_mmap(file, vma);
-
-	return file->f_op->mmap(file, vma);
+	if (file->f_op->mmap)
+		return file->f_op->mmap(file, vma);
+	return -ENODEV;
 }
 
 static inline int vfs_mmap_prepare(struct file *file, struct vm_area_desc *desc)
 {
-	return file->f_op->mmap_prepare(desc);
+	if (file->f_op->mmap_prepare)
+		return file->f_op->mmap_prepare(desc);
+	return -ENODEV;
 }
 
 extern ssize_t vfs_read(struct file *, char __user *, size_t, loff_t *);
@@ -2308,9 +2334,9 @@ struct file_system_type {
 #define FS_DISALLOW_NOTIFY	2048	/* No fsnotify marks on its objects */
 #define FS_RENAME_DOES_D_MOVE	32768	/* FS will handle d_move() during rename() internally. */
 	int (*init_fs_context)(struct fs_context *);
-	const struct fs_parameter_spec *parameters;
+	const struct fs_parameter_spec *__safec_nullable parameters;
 	void (*kill_sb) (struct super_block *);
-	struct module *owner;
+	struct module *__safec_nullable owner;
 	struct hlist_node list;
 	struct hlist_head fs_supers;
 
@@ -2389,6 +2415,16 @@ extern __printf(2, 3)
 int super_setup_bdi_name(struct super_block *sb, char *fmt, ...);
 extern int super_setup_bdi(struct super_block *sb);
 
+#ifdef __SAFE_C__
+static inline void super_set_uuid(struct super_block *sb, const u8 *__counted_by(len) uuid, unsigned len)
+{
+	unsigned copy_len = len > sizeof(sb->s_uuid) ? sizeof(sb->s_uuid) : len;
+
+	WARN_ON(len > sizeof(sb->s_uuid));
+	sb->s_uuid_len = copy_len;
+	memcpy(&sb->s_uuid, uuid, copy_len);
+}
+#else
 static inline void super_set_uuid(struct super_block *sb, const u8 *uuid, unsigned len)
 {
 	if (WARN_ON(len > sizeof(sb->s_uuid)))
@@ -2396,6 +2432,7 @@ static inline void super_set_uuid(struct super_block *sb, const u8 *uuid, unsign
 	sb->s_uuid_len = len;
 	memcpy(&sb->s_uuid, uuid, len);
 }
+#endif
 
 /* set sb sysfs name based on sb->s_bdev */
 static inline void super_set_sysfs_name_bdev(struct super_block *sb)
@@ -2413,7 +2450,14 @@ static inline void super_set_sysfs_name_uuid(struct super_block *sb)
 /* set sb sysfs name based on sb->s_id */
 static inline void super_set_sysfs_name_id(struct super_block *sb)
 {
+#ifdef __SAFE_C__
+	char id[sizeof(sb->s_id)];
+	memcpy(id, sb->s_id, sizeof(id));
+	id[sizeof(id) - 1] = '\0';
+	__unsafe { strscpy(sb->s_sysfs_name, id, sizeof(sb->s_sysfs_name)); }
+#else
 	strscpy(sb->s_sysfs_name, sb->s_id, sizeof(sb->s_sysfs_name));
+#endif
 }
 
 /* try to use something standard before you use this */
@@ -2473,7 +2517,11 @@ static_assert(sizeof(struct filename) % 64 == 0);
 
 static inline const struct mnt_idmap *file_mnt_idmap(const struct file *file)
 {
-	return mnt_idmap(file->f_path.mnt);
+	struct vfsmount *__safec_nullable mnt = file->f_path.mnt;
+
+	if (!mnt)
+		return &nop_mnt_idmap;
+	return mnt_idmap(mnt);
 }
 
 static inline bool file_owner_or_capable(const struct file *file)
@@ -2520,10 +2568,10 @@ struct file *dentry_create(struct path *path, int flags, umode_t mode,
 const struct path *backing_file_user_path(const struct file *f);
 
 #ifdef CONFIG_SECURITY
-void *backing_file_security(const struct file *f);
+void *__safec_nullable backing_file_security(const struct file *f);
 void backing_file_set_security(struct file *f, void *security);
 #else
-static inline void *backing_file_security(const struct file *f)
+static inline void *__safec_nullable backing_file_security(const struct file *f)
 {
 	return NULL;
 }
@@ -2551,8 +2599,12 @@ static inline const struct path *file_user_path(const struct file *f)
 /* Get the inode whose inode number to display in /proc/<pid>/maps */
 static inline const struct inode *file_user_inode(const struct file *f)
 {
-	if (unlikely(f->f_mode & FMODE_BACKING))
-		return d_inode(backing_file_user_path(f)->dentry);
+	if (unlikely(f->f_mode & FMODE_BACKING)) {
+		struct dentry *__safec_nullable dentry = backing_file_user_path(f)->dentry;
+
+		if (dentry)
+			return d_inode(dentry);
+	}
 	return file_inode(f);
 }
 
@@ -2570,7 +2622,7 @@ static inline struct filename *getname(const char __user *name)
 }
 extern struct filename *getname_kernel(const char *);
 extern struct filename *__getname_maybe_null(const char __user *);
-static inline struct filename *getname_maybe_null(const char __user *name, int flags)
+static inline struct filename *__safec_nullable getname_maybe_null(const char __user *name, int flags)
 {
 	if (!(flags & AT_EMPTY_PATH))
 		return getname(name);
@@ -2597,20 +2649,31 @@ DEFINE_CLASS(filename, struct filename *, putname(_T), getname(p), const char __
 EXTEND_CLASS(filename, _kernel, getname_kernel(p), const char *p)
 EXTEND_CLASS(filename, _flags, getname_flags(p, f), const char __user *p, unsigned int f)
 EXTEND_CLASS(filename, _uflags, getname_uflags(p, f), const char __user *p, unsigned int f)
+#ifdef __SAFE_C__
+DEFINE_CLASS(filename_maybe_null, struct filename *__safec_nullable,
+	     if (_T) putname(_T), getname_maybe_null(p, f),
+	     const char __user *p, unsigned int f)
+#else
 EXTEND_CLASS(filename, _maybe_null, getname_maybe_null(p, f), const char __user *p, unsigned int f)
+#endif
 EXTEND_CLASS(filename, _complete_delayed, complete_getname(p), struct delayed_filename *p)
 
 extern int finish_open(struct file *file, struct dentry *dentry,
-			int (*open)(struct inode *, struct file *));
+			int (*__safec_nullable open)(struct inode *, struct file *));
 extern int finish_no_open(struct file *file, struct dentry *dentry);
 
 /* Helper for the simple case when original dentry is used */
 static inline int finish_open_simple(struct file *file, int error)
 {
+	struct dentry *__safec_nullable dentry;
+
 	if (error)
 		return error;
 
-	return finish_open(file, file->f_path.dentry, NULL);
+	dentry = file->f_path.dentry;
+	if (!dentry)
+		return -EINVAL;
+	return finish_open(file, dentry, NULL);
 }
 
 /* fs/dcache.c */
@@ -2730,8 +2793,13 @@ static inline int file_permission(struct file *file, int mask)
 }
 static inline int path_permission(const struct path *path, int mask)
 {
-	return inode_permission(mnt_idmap(path->mnt),
-				d_inode(path->dentry), mask);
+	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct dentry *__safec_nullable dentry = path->dentry;
+
+	if (!mnt || !dentry)
+		return -ENOENT;
+	return inode_permission(mnt_idmap(mnt),
+				d_inode(dentry), mask);
 }
 int __check_sticky(const struct mnt_idmap *idmap, struct inode *dir,
 		   struct inode *inode);
@@ -2927,12 +2995,12 @@ u64 vfsmount_to_propagation_flags(struct vfsmount *mnt);
 
 extern char *file_path(struct file *, char *, int);
 
-static inline bool name_is_dot(const char *name, size_t len)
+static inline bool name_is_dot(const char *__safec_counted_by(len) name, size_t len)
 {
 	return unlikely(len == 1 && name[0] == '.');
 }
 
-static inline bool name_is_dotdot(const char *name, size_t len)
+static inline bool name_is_dotdot(const char *__safec_counted_by(len) name, size_t len)
 {
 	return unlikely(len == 2 && name[0] == '.' && name[1] == '.');
 }
@@ -2942,7 +3010,7 @@ static inline bool name_is_dotdot(const char *name, size_t len)
  * @name: file name to check
  * @len: length of file name, in bytes
  */
-static inline bool name_is_dot_dotdot(const char *name, size_t len)
+static inline bool name_is_dot_dotdot(const char *__safec_counted_by(len) name, size_t len)
 {
 	return len && unlikely(name[0] == '.') &&
 		(len == 1 || (len == 2 && name[1] == '.'));
@@ -2958,10 +3026,20 @@ static inline bool name_contains_dotdot(const char *name)
 	size_t name_len;
 
 	name_len = strlen(name);
+#ifdef __SAFE_C__
+	{
+		const char *__idx = __unsafe_null_terminated_to_indexable(name);
+		return strcmp(name, "..") == 0 ||
+		       strncmp(name, "../", 3) == 0 ||
+		       strstr(name, "/../") != NULL ||
+		       (name_len >= 3 && memcmp(__idx + name_len - 3, "/..", 4) == 0);
+	}
+#else
 	return strcmp(name, "..") == 0 ||
 	       strncmp(name, "../", 3) == 0 ||
 	       strstr(name, "/../") != NULL ||
 	       (name_len >= 3 && strcmp(name + name_len - 3, "/..") == 0);
+#endif
 }
 
 #include <linux/err.h>
@@ -3607,7 +3685,9 @@ static inline void inode_has_no_xattr(struct inode *inode)
 
 static inline bool is_root_inode(struct inode *inode)
 {
-	return inode == inode->i_sb->s_root->d_inode;
+	struct dentry *__safec_nullable s_root = inode->i_sb->s_root;
+
+	return s_root && inode == s_root->d_inode;
 }
 
 static inline bool dir_emit(struct dir_context *ctx,
@@ -3620,13 +3700,21 @@ static inline bool dir_emit(struct dir_context *ctx,
 }
 static inline bool dir_emit_dot(struct file *file, struct dir_context *ctx)
 {
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+
+	if (!dentry)
+		return false;
 	return ctx->actor(ctx, ".", 1, ctx->pos,
-			  file->f_path.dentry->d_inode->i_ino, DT_DIR);
+			  d_inode(dentry)->i_ino, DT_DIR);
 }
 static inline bool dir_emit_dotdot(struct file *file, struct dir_context *ctx)
 {
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+
+	if (!dentry)
+		return false;
 	return ctx->actor(ctx, "..", 2, ctx->pos,
-			  d_parent_ino(file->f_path.dentry), DT_DIR);
+			  d_parent_ino(dentry), DT_DIR);
 }
 static inline bool dir_emit_dots(struct file *file, struct dir_context *ctx)
 {

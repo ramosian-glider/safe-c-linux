@@ -163,6 +163,28 @@ int addrconf_prefix_rcv_add_addr(struct net *net, struct net_device *dev,
 				 u32 addr_flags, bool sllao, bool tokenized,
 				 __u32 valid_lft, u32 prefered_lft);
 
+#ifdef __SAFE_C__
+static inline void addrconf_addr_eui48_base(u8 *eui, const char *__single const addr)
+{
+	u8 *__bidi_indexable p;
+	const char *__bidi_indexable a;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(u8 *, eui, 8);
+		a = __unsafe_forge_bidi_indexable(const char *, addr, 6);
+	}
+	memcpy(p, a, 3);
+	p[3] = 0xFF;
+	p[4] = 0xFE;
+	memcpy(p + 5, a + 3, 3);
+}
+
+static inline void addrconf_addr_eui48(u8 *eui, const char *__single const addr)
+{
+	addrconf_addr_eui48_base(eui, addr);
+	eui[0] ^= 2;
+}
+#else
 static inline void addrconf_addr_eui48_base(u8 *eui, const char *const addr)
 {
 	memcpy(eui, addr, 3);
@@ -176,9 +198,14 @@ static inline void addrconf_addr_eui48(u8 *eui, const char *const addr)
 	addrconf_addr_eui48_base(eui, addr);
 	eui[0] ^= 2;
 }
+#endif
 
 static inline int addrconf_ifid_eui48(u8 *eui, struct net_device *dev)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable p;
+#endif
+
 	if (dev->addr_len != ETH_ALEN)
 		return -1;
 
@@ -196,6 +223,17 @@ static inline int addrconf_ifid_eui48(u8 *eui, struct net_device *dev)
 	 * scope according to RFC2373.
 	 */
 
+#ifdef __SAFE_C__
+	__unsafe { p = __unsafe_forge_bidi_indexable(u8 *, eui, 8); }
+	addrconf_addr_eui48_base(p, dev->dev_addr);
+
+	if (dev->dev_id) {
+		p[3] = (dev->dev_id >> 8) & 0xFF;
+		p[4] = dev->dev_id & 0xFF;
+	} else {
+		p[0] ^= 2;
+	}
+#else
 	addrconf_addr_eui48_base(eui, dev->dev_addr);
 
 	if (dev->dev_id) {
@@ -204,6 +242,7 @@ static inline int addrconf_ifid_eui48(u8 *eui, struct net_device *dev)
 	} else {
 		eui[0] ^= 2;
 	}
+#endif
 
 	return 0;
 }
@@ -290,7 +329,14 @@ static inline bool ipv6_is_mld(struct sk_buff *skb, int nexthdr, int offset)
 	    !pskb_network_may_pull(skb, offset + sizeof(struct icmp6hdr)))
 		return false;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		hdr = __unsafe_forge_single(struct icmp6hdr *,
+					    (unsigned long)skb_network_header(skb) + offset);
+	}
+#else
 	hdr = (struct icmp6hdr *)(skb_network_header(skb) + offset);
+#endif
 
 	switch (hdr->icmp6_type) {
 	case ICMPV6_MGM_QUERY:
@@ -346,17 +392,17 @@ void inet6_netconf_notify_devconf(struct net *net, int event, int type,
  * Caller must hold rcu_read_lock or RTNL, because this function
  * does not take a reference on the inet6_dev.
  */
-static inline struct inet6_dev *__in6_dev_get(const struct net_device *dev)
+static inline struct inet6_dev *__safec_nullable __in6_dev_get(const struct net_device *dev)
 {
 	return rcu_dereference_rtnl(dev->ip6_ptr);
 }
 
-static inline struct inet6_dev *in6_dev_rcu(const struct net_device *dev)
+static inline struct inet6_dev *__safec_nullable in6_dev_rcu(const struct net_device *dev)
 {
 	return rcu_dereference(dev->ip6_ptr);
 }
 
-static inline struct inet6_dev *__in6_dev_get_rtnl_net(const struct net_device *dev)
+static inline struct inet6_dev *__safec_nullable __in6_dev_get_rtnl_net(const struct net_device *dev)
 {
 	return rtnl_net_dereference(dev_net(dev), dev->ip6_ptr);
 }
@@ -369,8 +415,8 @@ static inline struct inet6_dev *__in6_dev_get_rtnl_net(const struct net_device *
  * Caller must hold rcu_read_lock or RTNL, because this function
  * does not take a reference on the inet6_dev.
  */
-static inline struct inet6_dev *__in6_dev_stats_get(const struct net_device *dev,
-						    const struct sk_buff *skb)
+static inline struct inet6_dev *__safec_nullable __in6_dev_stats_get(const struct net_device *dev,
+								     const struct sk_buff *skb)
 {
 	if (netif_is_l3_master(dev)) {
 		dev = dev_get_by_index_rcu(dev_net(dev), inet6_iif(skb));
@@ -386,7 +432,7 @@ static inline struct inet6_dev *__in6_dev_stats_get(const struct net_device *dev
  *
  * This is a safer version of __in6_dev_get
  */
-static inline struct inet6_dev *__in6_dev_get_safely(const struct net_device *dev)
+static inline struct inet6_dev *__safec_nullable __in6_dev_get_safely(const struct net_device *__safec_nullable dev)
 {
 	if (likely(dev))
 		return rcu_dereference_rtnl(dev->ip6_ptr);
@@ -402,9 +448,9 @@ static inline struct inet6_dev *__in6_dev_get_safely(const struct net_device *de
  * on the inet6_dev. Callers must use in6_dev_put() later to
  * release this reference.
  */
-static inline struct inet6_dev *in6_dev_get(const struct net_device *dev)
+static inline struct inet6_dev *__safec_nullable in6_dev_get(const struct net_device *dev)
 {
-	struct inet6_dev *idev;
+	struct inet6_dev *__safec_nullable idev;
 
 	rcu_read_lock();
 	idev = rcu_dereference(dev->ip6_ptr);
@@ -414,9 +460,9 @@ static inline struct inet6_dev *in6_dev_get(const struct net_device *dev)
 	return idev;
 }
 
-static inline struct neigh_parms *__in6_dev_nd_parms_get_rcu(const struct net_device *dev)
+static inline struct neigh_parms *__safec_nullable __in6_dev_nd_parms_get_rcu(const struct net_device *dev)
 {
-	struct inet6_dev *idev = __in6_dev_get(dev);
+	struct inet6_dev *__safec_nullable idev = __in6_dev_get(dev);
 
 	return idev ? idev->nd_parms : NULL;
 }
@@ -429,9 +475,9 @@ static inline void in6_dev_put(struct inet6_dev *idev)
 		in6_dev_finish_destroy(idev);
 }
 
-static inline void in6_dev_put_clear(struct inet6_dev **pidev)
+static inline void in6_dev_put_clear(struct inet6_dev *__safec_nullable *pidev)
 {
-	struct inet6_dev *idev = *pidev;
+	struct inet6_dev *__safec_nullable idev = *pidev;
 
 	if (idev) {
 		in6_dev_put(idev);
@@ -504,7 +550,13 @@ static inline void addrconf_addr_solict_mult(const struct in6_addr *addr,
 static inline bool ipv6_addr_is_ll_all_nodes(const struct in6_addr *addr)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	__be64 p[2];
+
+	memcpy(p, addr, sizeof(p));
+#else
 	__be64 *p = (__force __be64 *)addr;
+#endif
 	return ((p[0] ^ cpu_to_be64(0xff02000000000000UL)) | (p[1] ^ cpu_to_be64(1))) == 0UL;
 #else
 	return ((addr->s6_addr32[0] ^ htonl(0xff020000)) |
@@ -516,7 +568,13 @@ static inline bool ipv6_addr_is_ll_all_nodes(const struct in6_addr *addr)
 static inline bool ipv6_addr_is_ll_all_routers(const struct in6_addr *addr)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	__be64 p[2];
+
+	memcpy(p, addr, sizeof(p));
+#else
 	__be64 *p = (__force __be64 *)addr;
+#endif
 	return ((p[0] ^ cpu_to_be64(0xff02000000000000UL)) | (p[1] ^ cpu_to_be64(2))) == 0UL;
 #else
 	return ((addr->s6_addr32[0] ^ htonl(0xff020000)) |
@@ -533,7 +591,13 @@ static inline bool ipv6_addr_is_isatap(const struct in6_addr *addr)
 static inline bool ipv6_addr_is_solict_mult(const struct in6_addr *addr)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	__be64 p[2];
+
+	memcpy(p, addr, sizeof(p));
+#else
 	__be64 *p = (__force __be64 *)addr;
+#endif
 	return ((p[0] ^ cpu_to_be64(0xff02000000000000UL)) |
 		((p[1] ^ cpu_to_be64(0x00000001ff000000UL)) &
 		 cpu_to_be64(0xffffffffff000000UL))) == 0UL;
@@ -548,7 +612,13 @@ static inline bool ipv6_addr_is_solict_mult(const struct in6_addr *addr)
 static inline bool ipv6_addr_is_all_snoopers(const struct in6_addr *addr)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	__be64 p[2];
+
+	memcpy(p, addr, sizeof(p));
+#else
 	__be64 *p = (__force __be64 *)addr;
+#endif
 
 	return ((p[0] ^ cpu_to_be64(0xff02000000000000UL)) |
 		(p[1] ^ cpu_to_be64(0x6a))) == 0UL;

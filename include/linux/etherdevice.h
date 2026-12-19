@@ -117,6 +117,26 @@ static const u8 eth_ipv6_mcast_addr_base[ETH_ALEN] __aligned(2) =
  */
 static inline bool is_link_local_ether_addr(const u8 *addr)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
+	static const __be16 m = cpu_to_be16(0xfff0);
+	__be16 a2, b2;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, addr, ETH_ALEN); }
+	a2 = __get_unaligned_t(__be16, p + 4);
+	b2 = __get_unaligned_t(__be16, eth_reserved_addr_base + 4);
+#if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
+	return ((__get_unaligned_t(u32, p) ^
+		 __get_unaligned_t(u32, eth_reserved_addr_base)) |
+		(__force int)((a2 ^ b2) & m)) == 0;
+#else
+	return ((__get_unaligned_t(__be16, p) ^
+		 __get_unaligned_t(__be16, eth_reserved_addr_base)) |
+		(__get_unaligned_t(__be16, p + 2) ^
+		 __get_unaligned_t(__be16, eth_reserved_addr_base + 2)) |
+		((a2 ^ b2) & m)) == 0;
+#endif
+#else
 	__be16 *a = (__be16 *)addr;
 	static const __be16 *b = (const __be16 *)eth_reserved_addr_base;
 	static const __be16 m = cpu_to_be16(0xfff0);
@@ -126,6 +146,7 @@ static inline bool is_link_local_ether_addr(const u8 *addr)
 		(__force int)((a[2] ^ b[2]) & m)) == 0;
 #else
 	return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | ((a[2] ^ b[2]) & m)) == 0;
+#endif
 #endif
 }
 
@@ -139,12 +160,25 @@ static inline bool is_link_local_ether_addr(const u8 *addr)
  */
 static inline bool is_zero_ether_addr(const u8 *addr)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, addr, ETH_ALEN); }
+#if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
+	return (__get_unaligned_t(u32, p) | __get_unaligned_t(u16, p + 4)) == 0;
+#else
+	return (__get_unaligned_t(u16, p + 0) |
+		__get_unaligned_t(u16, p + 2) |
+		__get_unaligned_t(u16, p + 4)) == 0;
+#endif
+#else
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
 	return ((*(const u32 *)addr) | (*(const u16 *)(addr + 4))) == 0;
 #else
 	return (*(const u16 *)(addr + 0) |
 		*(const u16 *)(addr + 2) |
 		*(const u16 *)(addr + 4)) == 0;
+#endif
 #endif
 }
 
@@ -158,9 +192,17 @@ static inline bool is_zero_ether_addr(const u8 *addr)
 static inline bool is_multicast_ether_addr(const u8 *addr)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
+#ifdef __SAFE_C__
+	u32 a = __get_unaligned_t(u32, addr);
+#else
 	u32 a = *(const u32 *)addr;
+#endif
+#else
+#ifdef __SAFE_C__
+	u16 a = __get_unaligned_t(u16, addr);
 #else
 	u16 a = *(const u16 *)addr;
+#endif
 #endif
 #ifdef __BIG_ENDIAN
 	return 0x01 & (a >> ((sizeof(a) * 8) - 8));
@@ -173,9 +215,17 @@ static inline bool is_multicast_ether_addr_64bits(const u8 *addr)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
 #ifdef __BIG_ENDIAN
+#ifdef __SAFE_C__
+	return 0x01 & (__get_unaligned_t(u64, addr) >> 56);
+#else
 	return 0x01 & ((*(const u64 *)addr) >> 56);
+#endif
+#else
+#ifdef __SAFE_C__
+	return 0x01 & __get_unaligned_t(u64, addr);
 #else
 	return 0x01 & (*(const u64 *)addr);
+#endif
 #endif
 #else
 	return is_multicast_ether_addr(addr);
@@ -203,9 +253,18 @@ static inline bool is_local_ether_addr(const u8 *addr)
  */
 static inline bool is_broadcast_ether_addr(const u8 *addr)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, addr, ETH_ALEN); }
+	return (__get_unaligned_t(u16, p + 0) &
+		__get_unaligned_t(u16, p + 2) &
+		__get_unaligned_t(u16, p + 4)) == 0xffff;
+#else
 	return (*(const u16 *)(addr + 0) &
 		*(const u16 *)(addr + 2) &
 		*(const u16 *)(addr + 4)) == 0xffff;
+#endif
 }
 
 /**
@@ -277,7 +336,14 @@ static inline void eth_random_addr(u8 *addr)
  */
 static inline void eth_broadcast_addr(u8 *addr)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(u8 *, addr, ETH_ALEN); }
+	memset(p, 0xff, ETH_ALEN);
+#else
 	memset(addr, 0xff, ETH_ALEN);
+#endif
 }
 
 /**
@@ -288,7 +354,14 @@ static inline void eth_broadcast_addr(u8 *addr)
  */
 static inline void eth_zero_addr(u8 *addr)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(u8 *, addr, ETH_ALEN); }
+	memset(p, 0x00, ETH_ALEN);
+#else
 	memset(addr, 0x00, ETH_ALEN);
+#endif
 }
 
 /**
@@ -329,6 +402,23 @@ static inline u32 eth_hw_addr_crc(struct netdev_hw_addr *ha)
  */
 static inline void ether_addr_copy(u8 *dst, const u8 *src)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable d;
+	const u8 *__bidi_indexable s;
+
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(u8 *, dst, ETH_ALEN);
+		s = __unsafe_forge_bidi_indexable(const u8 *, src, ETH_ALEN);
+	}
+#if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
+	__put_unaligned_t(u32, __get_unaligned_t(u32, s), d);
+	__put_unaligned_t(u16, __get_unaligned_t(u16, s + 4), d + 4);
+#else
+	__put_unaligned_t(u16, __get_unaligned_t(u16, s + 0), d + 0);
+	__put_unaligned_t(u16, __get_unaligned_t(u16, s + 2), d + 2);
+	__put_unaligned_t(u16, __get_unaligned_t(u16, s + 4), d + 4);
+#endif
+#else
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
 	*(u32 *)dst = *(const u32 *)src;
 	*(u16 *)(dst + 4) = *(const u16 *)(src + 4);
@@ -339,6 +429,7 @@ static inline void ether_addr_copy(u8 *dst, const u8 *src)
 	a[0] = b[0];
 	a[1] = b[1];
 	a[2] = b[2];
+#endif
 #endif
 }
 
@@ -380,6 +471,25 @@ static inline void eth_hw_addr_inherit(struct net_device *dst,
  */
 static inline bool ether_addr_equal(const u8 *addr1, const u8 *addr2)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p1;
+	const u8 *__bidi_indexable p2;
+
+	__unsafe {
+		p1 = __unsafe_forge_bidi_indexable(const u8 *, addr1, ETH_ALEN);
+		p2 = __unsafe_forge_bidi_indexable(const u8 *, addr2, ETH_ALEN);
+	}
+#if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
+	u32 fold = (__get_unaligned_t(u32, p1) ^ __get_unaligned_t(u32, p2)) |
+		   (__get_unaligned_t(u16, p1 + 4) ^ __get_unaligned_t(u16, p2 + 4));
+
+	return fold == 0;
+#else
+	return ((__get_unaligned_t(u16, p1 + 0) ^ __get_unaligned_t(u16, p2 + 0)) |
+		(__get_unaligned_t(u16, p1 + 2) ^ __get_unaligned_t(u16, p2 + 2)) |
+		(__get_unaligned_t(u16, p1 + 4) ^ __get_unaligned_t(u16, p2 + 4))) == 0;
+#endif
+#else
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
 	u32 fold = ((*(const u32 *)addr1) ^ (*(const u32 *)addr2)) |
 		   ((*(const u16 *)(addr1 + 4)) ^ (*(const u16 *)(addr2 + 4)));
@@ -390,6 +500,7 @@ static inline bool ether_addr_equal(const u8 *addr1, const u8 *addr2)
 	const u16 *b = (const u16 *)addr2;
 
 	return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2])) == 0;
+#endif
 #endif
 }
 
@@ -410,7 +521,11 @@ static inline bool ether_addr_equal(const u8 *addr1, const u8 *addr2)
 static inline bool ether_addr_equal_64bits(const u8 *addr1, const u8 *addr2)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	u64 fold = __get_unaligned_t(u64, addr1) ^ __get_unaligned_t(u64, addr2);
+#else
 	u64 fold = (*(const u64 *)addr1) ^ (*(const u64 *)addr2);
+#endif
 
 #ifdef __BIG_ENDIAN
 	return (fold >> 16) == 0;
@@ -454,11 +569,26 @@ static inline bool ether_addr_equal_masked(const u8 *addr1, const u8 *addr2,
 					   const u8 *mask)
 {
 	int i;
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p1;
+	const u8 *__bidi_indexable p2;
+	const u8 *__bidi_indexable pm;
 
+	__unsafe {
+		p1 = __unsafe_forge_bidi_indexable(const u8 *, addr1, ETH_ALEN);
+		p2 = __unsafe_forge_bidi_indexable(const u8 *, addr2, ETH_ALEN);
+		pm = __unsafe_forge_bidi_indexable(const u8 *, mask, ETH_ALEN);
+	}
+	for (i = 0; i < ETH_ALEN; i++) {
+		if ((p1[i] ^ p2[i]) & pm[i])
+			return false;
+	}
+#else
 	for (i = 0; i < ETH_ALEN; i++) {
 		if ((addr1[i] ^ addr2[i]) & mask[i])
 			return false;
 	}
+#endif
 
 	return true;
 }
@@ -493,9 +623,16 @@ static inline u64 ether_addr_to_u64(const u8 *addr)
 {
 	u64 u = 0;
 	int i;
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
 
+	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, addr, ETH_ALEN); }
+	for (i = 0; i < ETH_ALEN; i++)
+		u = u << 8 | p[i];
+#else
 	for (i = 0; i < ETH_ALEN; i++)
 		u = u << 8 | addr[i];
+#endif
 
 	return u;
 }
@@ -508,11 +645,20 @@ static inline u64 ether_addr_to_u64(const u8 *addr)
 static inline void u64_to_ether_addr(u64 u, u8 *addr)
 {
 	int i;
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable p;
 
+	__unsafe { p = __unsafe_forge_bidi_indexable(u8 *, addr, ETH_ALEN); }
+	for (i = ETH_ALEN - 1; i >= 0; i--) {
+		p[i] = u & 0xff;
+		u = u >> 8;
+	}
+#else
 	for (i = ETH_ALEN - 1; i >= 0; i--) {
 		addr[i] = u & 0xff;
 		u = u >> 8;
 	}
+#endif
 }
 
 /**
@@ -596,6 +742,29 @@ static inline bool is_etherdev_addr(const struct net_device *dev,
 
 static inline unsigned long compare_ether_header(const void *a, const void *b)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable pa;
+	const u8 *__bidi_indexable pb;
+
+	__unsafe {
+		pa = __unsafe_forge_bidi_indexable(const u8 *, a, 14);
+		pb = __unsafe_forge_bidi_indexable(const u8 *, b, 14);
+	}
+#if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+	unsigned long fold;
+
+	fold = __get_unaligned_t(unsigned long, pa) ^
+	       __get_unaligned_t(unsigned long, pb);
+	fold |= __get_unaligned_t(unsigned long, pa + 6) ^
+		__get_unaligned_t(unsigned long, pb + 6);
+	return fold;
+#else
+	return (__get_unaligned_t(u16, pa) ^ __get_unaligned_t(u16, pb)) |
+	       (__get_unaligned_t(u32, pa + 2) ^ __get_unaligned_t(u32, pb + 2)) |
+	       (__get_unaligned_t(u32, pa + 6) ^ __get_unaligned_t(u32, pb + 6)) |
+	       (__get_unaligned_t(u32, pa + 10) ^ __get_unaligned_t(u32, pb + 10));
+#endif
+#else
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
 	unsigned long fold;
 
@@ -616,6 +785,7 @@ static inline unsigned long compare_ether_header(const void *a, const void *b)
 
 	return (*(u16 *)a ^ *(u16 *)b) | (a32[0] ^ b32[0]) |
 	       (a32[1] ^ b32[1]) | (a32[2] ^ b32[2]);
+#endif
 #endif
 }
 
@@ -667,7 +837,13 @@ static inline void eth_skb_pkt_type(struct sk_buff *skb,
 
 static inline struct ethhdr *eth_skb_pull_mac(struct sk_buff *skb)
 {
+#ifdef __SAFE_C__
+	struct ethhdr *eth;
+
+	__unsafe { eth = __unsafe_forge_single(struct ethhdr *, skb->data); }
+#else
 	struct ethhdr *eth = (struct ethhdr *)skb->data;
+#endif
 
 	skb_pull_inline(skb, ETH_HLEN);
 	return eth;

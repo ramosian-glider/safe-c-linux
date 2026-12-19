@@ -38,14 +38,16 @@ static void drop_pagecache_sb(struct super_block *sb, void *unused)
 		spin_unlock(&sb->s_inode_list_lock);
 
 		invalidate_mapping_pages(inode->i_mapping, 0, -1);
-		iput(toput_inode);
+		if (toput_inode)
+			iput(toput_inode);
 		toput_inode = inode;
 
 		cond_resched();
 		spin_lock(&sb->s_inode_list_lock);
 	}
 	spin_unlock(&sb->s_inode_list_lock);
-	iput(toput_inode);
+	if (toput_inode)
+		iput(toput_inode);
 }
 
 static int drop_caches_sysctl_handler(const struct ctl_table *table, int write,
@@ -57,11 +59,19 @@ static int drop_caches_sysctl_handler(const struct ctl_table *table, int write,
 	if (ret)
 		return ret;
 	if (write) {
+#ifdef __SAFE_C__
+		static _Atomic int stfu;
+#else
 		static int stfu;
+#endif
 
 		if (sysctl_drop_caches & 1) {
 			lru_add_drain_all();
+#ifdef __SAFE_C__
+			__unsafe { iterate_supers(drop_pagecache_sb, 0); }
+#else
 			iterate_supers(drop_pagecache_sb, NULL);
+#endif
 			count_vm_event(DROP_PAGECACHE);
 		}
 		if (sysctl_drop_caches & 2) {
@@ -69,14 +79,27 @@ static int drop_caches_sysctl_handler(const struct ctl_table *table, int write,
 			count_vm_event(DROP_SLAB);
 		}
 		if (!stfu) {
-			pr_info("%s (%d): drop_caches: %d\n",
-				current->comm, task_pid_nr(current),
-				sysctl_drop_caches);
+			__unsafe {
+				pr_info("%s (%d): drop_caches: %d\n",
+					__unsafe_forge_null_terminated(const char *, current->comm),
+					task_pid_nr(current),
+					sysctl_drop_caches);
+			}
 		}
 		stfu |= sysctl_drop_caches & 4;
 	}
 	return 0;
 }
+
+#ifdef __SAFE_C__
+static int drop_caches_sysctl_one = 1;
+static int drop_caches_sysctl_four = 4;
+#define DC_SYSCTL_ONE	(&drop_caches_sysctl_one)
+#define DC_SYSCTL_FOUR	(&drop_caches_sysctl_four)
+#else
+#define DC_SYSCTL_ONE	SYSCTL_ONE
+#define DC_SYSCTL_FOUR	SYSCTL_FOUR
+#endif
 
 static const struct ctl_table drop_caches_table[] = {
 	{
@@ -85,8 +108,8 @@ static const struct ctl_table drop_caches_table[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0200,
 		.proc_handler	= drop_caches_sysctl_handler,
-		.extra1		= SYSCTL_ONE,
-		.extra2		= SYSCTL_FOUR,
+		.extra1		= DC_SYSCTL_ONE,
+		.extra2		= DC_SYSCTL_FOUR,
 	},
 };
 

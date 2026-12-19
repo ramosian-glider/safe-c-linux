@@ -139,7 +139,7 @@ struct logic_pio_hwaddr *find_io_range_by_fwnode(const struct fwnode_handle *fwn
 }
 
 /* Return a registered range given an input PIO token */
-static struct logic_pio_hwaddr *find_io_range(unsigned long pio)
+static struct logic_pio_hwaddr *__safec_nullable find_io_range(unsigned long pio)
 {
 	struct logic_pio_hwaddr *range, *found_range = NULL;
 

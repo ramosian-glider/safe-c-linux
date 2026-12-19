@@ -28,12 +28,14 @@
 static void force_valid_ss(struct pt_regs *regs)
 {
 	u32 ar;
-	asm volatile ("lar %[old_ss], %[ar]\n\t"
-		      "jz 1f\n\t"		/* If invalid: */
-		      "xorl %[ar], %[ar]\n\t"	/* set ar = 0 */
-		      "1:"
-		      : [ar] "=r" (ar)
-		      : [old_ss] "rm" ((u16)regs->ss));
+	__unsafe {
+		asm volatile ("lar %[old_ss], %[ar]\n\t"
+			      "jz 1f\n\t"		/* If invalid: */
+			      "xorl %[ar], %[ar]\n\t"	/* set ar = 0 */
+			      "1:"
+			      : [ar] "=r" (ar)
+			      : [old_ss] "rm" ((u16)regs->ss));
+	}
 
 	/*
 	 * For a valid 64-bit user context, we need DPL 3, type
@@ -92,12 +94,23 @@ static bool restore_sigcontext(struct pt_regs *regs,
 	if (unlikely(!(uc_flags & UC_STRICT_RESTORE_SS) && user_64bit_mode(regs)))
 		force_valid_ss(regs);
 
+#ifdef __SAFE_C__
+	void __user *__single __safec_nullable fpstate;
+
+	__unsafe {
+		fpstate = __unsafe_forge_single(void __user *__safec_nullable,
+						sc.fpstate);
+	}
+	return fpu__restore_sig(fpstate, 0);
+#else
 	return fpu__restore_sig((void __user *)sc.fpstate, 0);
+#endif
 }
 
 static __always_inline int
-__unsafe_setup_sigcontext(struct sigcontext __user *sc, void __user *fpstate,
-		     struct pt_regs *regs, unsigned long mask)
+__unsafe_setup_sigcontext(struct sigcontext __user *sc,
+			  void __user *__safec_nullable fpstate,
+			  struct pt_regs *regs, unsigned long mask)
 {
 	unsafe_put_user(regs->di, &sc->di, Efault);
 	unsafe_put_user(regs->si, &sc->si, Efault);
@@ -161,18 +174,33 @@ static unsigned long frame_uc_flags(struct pt_regs *regs)
 	return flags;
 }
 
+#ifdef __SAFE_C__
+static inline struct rt_sigframe __user *__single
+sigframe_from_void(void __user *__single p)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct rt_sigframe __user *, p);
+	}
+}
+#else
+static inline struct rt_sigframe __user *sigframe_from_void(void __user *p)
+{
+	return p;
+}
+#endif
+
 int x64_setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs)
 {
 	sigset_t *set = sigmask_to_save();
-	struct rt_sigframe __user *frame;
-	void __user *fp = NULL;
+	struct rt_sigframe __user *__single frame;
+	void __user *__single __safec_nullable fp = NULL;
 	unsigned long uc_flags;
 
 	/* x86-64 should always use SA_RESTORER. */
 	if (!(ksig->ka.sa.sa_flags & SA_RESTORER))
 		return -EFAULT;
 
-	frame = get_sigframe(ksig, regs, sizeof(struct rt_sigframe), &fp);
+	frame = sigframe_from_void(get_sigframe(ksig, regs, sizeof(struct rt_sigframe), &fp));
 	uc_flags = frame_uc_flags(regs);
 
 	if (!user_access_begin(frame, sizeof(*frame)))
@@ -246,13 +274,16 @@ Efault:
 SYSCALL_DEFINE0(rt_sigreturn)
 {
 	struct pt_regs *regs = current_pt_regs();
-	struct rt_sigframe __user *frame;
+	struct rt_sigframe __user *__single frame;
 	sigset_t set;
-	unsigned long uc_flags;
+	unsigned long uc_flags = 0;
 
 	prevent_single_step_upon_eretu(regs);
 
-	frame = (struct rt_sigframe __user *)(regs->sp - sizeof(long));
+	__unsafe {
+		frame = __unsafe_forge_single(struct rt_sigframe __user *,
+					      regs->sp - sizeof(long));
+	}
 	scoped_user_read_access(frame, badframe) {
 		unsafe_get_user(*(__u64 *)&set, (__u64 __user *)&frame->uc.uc_sigmask, badframe);
 		unsafe_get_user(uc_flags, &frame->uc.uc_flags, badframe);
@@ -456,6 +487,11 @@ static_assert(offsetof(siginfo_t, si_code)  == 8);
 #define CHECK_SI_SIZE(name, size)					\
 	static_assert(sizeof_field(siginfo_t, _sifields.name) == size)
 
+#ifdef __SAFE_C__
+static void __maybe_unused __check_siginfo_abi(void)
+{
+	__unsafe {
+#endif
 CHECK_SI_OFFSET(_kill);
 CHECK_SI_SIZE  (_kill, 2*sizeof(int));
 static_assert(offsetof(siginfo_t, si_pid) == 0x10);
@@ -518,5 +554,9 @@ CHECK_SI_SIZE  (_sigsys, 4*sizeof(int));
 static_assert(offsetof(siginfo_t, si_call_addr) == 0x10);
 static_assert(offsetof(siginfo_t, si_syscall)   == 0x18);
 static_assert(offsetof(siginfo_t, si_arch)      == 0x1C);
+#ifdef __SAFE_C__
+	}
+}
+#endif
 
 /* any new si_fields should be added here */

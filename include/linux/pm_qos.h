@@ -62,7 +62,7 @@ struct pm_qos_constraints {
 
 struct pm_qos_request {
 	struct plist_node node;
-	struct pm_qos_constraints *qos;
+	struct pm_qos_constraints *__safec_nullable qos;
 };
 
 struct pm_qos_flags_request {
@@ -94,7 +94,7 @@ struct freq_constraints {
 struct freq_qos_request {
 	enum freq_qos_req_type type;
 	struct plist_node pnode;
-	struct freq_constraints *qos;
+	struct freq_constraints *__safec_nullable qos;
 };
 
 

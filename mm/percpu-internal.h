@@ -54,7 +54,7 @@ struct pcpu_chunk {
 	struct list_head	list;		/* linked to pcpu_slot lists */
 	int			free_bytes;	/* free bytes in the chunk */
 	struct pcpu_block_md	chunk_md;
-	unsigned long		*bound_map;	/* boundary map */
+	unsigned long		*__safec_counted_by(nr_bound_map_longs) bound_map;
 
 	/*
 	 * base_addr is the base address of this chunk.
@@ -64,7 +64,7 @@ struct pcpu_chunk {
 	 */
 	void			*base_addr ____cacheline_aligned_in_smp;
 
-	unsigned long		*alloc_map;	/* allocation map */
+	unsigned long		*__safec_counted_by(nr_alloc_map_longs) alloc_map;
 	struct pcpu_block_md	*md_blocks;	/* metadata blocks */
 
 	void			*data;		/* chunk data */
@@ -84,7 +84,14 @@ struct pcpu_chunk {
 	struct pcpuobj_ext	*obj_exts;	/* vector of object cgroups */
 #endif
 
+#ifdef __SAFE_C__
+	int			nr_alloc_map_longs;
+	int			nr_bound_map_longs;
+	int			nr_populated_longs;
+	unsigned long		*__safec_counted_by(nr_populated_longs) populated;
+#else
 	unsigned long		populated[];	/* populated bitmap */
+#endif
 };
 
 static inline bool need_pcpuobj_ext(void)
@@ -98,14 +105,14 @@ static inline bool need_pcpuobj_ext(void)
 
 extern spinlock_t pcpu_lock;
 
-extern struct list_head *pcpu_chunk_lists;
+extern struct list_head *__bidi_indexable __safec_nullable pcpu_chunk_lists;
 extern int pcpu_nr_slots;
 extern int pcpu_sidelined_slot;
 extern int pcpu_to_depopulate_slot;
 extern int pcpu_nr_empty_pop_pages;
 
-extern struct pcpu_chunk *pcpu_first_chunk;
-extern struct pcpu_chunk *pcpu_reserved_chunk;
+extern struct pcpu_chunk *__safec_nullable pcpu_first_chunk;
+extern struct pcpu_chunk *__safec_nullable pcpu_reserved_chunk;
 
 /**
  * pcpu_chunk_nr_blocks - converts nr_pages to # of md_blocks

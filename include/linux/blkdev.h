@@ -789,11 +789,13 @@ static inline unsigned int blk_queue_depth(struct request_queue *q)
 #define for_each_bio(_bio)		\
 	for (; _bio; _bio = _bio->bi_next)
 
-int __must_check add_disk_fwnode(struct device *parent, struct gendisk *disk,
-				 const struct attribute_group **groups,
-				 struct fwnode_handle *fwnode);
-int __must_check device_add_disk(struct device *parent, struct gendisk *disk,
-				 const struct attribute_group **groups);
+int __must_check add_disk_fwnode(struct device *__safec_nullable parent,
+				 struct gendisk *disk,
+				 const struct attribute_group **__safec_nullable groups,
+				 struct fwnode_handle *__safec_nullable fwnode);
+int __must_check device_add_disk(struct device *__safec_nullable parent,
+				 struct gendisk *disk,
+				 const struct attribute_group **__safec_nullable groups);
 static inline int __must_check add_disk(struct gendisk *disk)
 {
 	return device_add_disk(NULL, disk, NULL);
@@ -978,7 +980,7 @@ static inline unsigned int bdev_nr_zones(struct block_device *bdev)
 int bdev_disk_changed(struct gendisk *disk, bool invalidate);
 
 void put_disk(struct gendisk *disk);
-struct gendisk *__blk_alloc_disk(struct queue_limits *lim, int node,
+struct gendisk *__blk_alloc_disk(struct queue_limits *__safec_nullable lim, int node,
 		struct lock_class_key *lkclass);
 
 /**
@@ -1001,7 +1003,7 @@ struct gendisk *__blk_alloc_disk(struct queue_limits *lim, int node,
 })
 
 int __register_blkdev(unsigned int major, const char *name,
-		void (*probe)(dev_t devt));
+		void (*__safec_nullable probe)(dev_t devt));
 #define register_blkdev(major, name) \
 	__register_blkdev(major, name, NULL)
 void unregister_blkdev(unsigned int major, const char *name);
@@ -1695,12 +1697,14 @@ struct blk_holder_ops {
 	(BLK_OPEN_READ | BLK_OPEN_RESTRICT_WRITES | \
 	 (((flags) & SB_RDONLY) ? 0 : BLK_OPEN_WRITE))
 
-struct file *bdev_file_open_by_dev(dev_t dev, blk_mode_t mode, void *holder,
-		const struct blk_holder_ops *hops);
+struct file *bdev_file_open_by_dev(dev_t dev, blk_mode_t mode,
+		void *__safec_nullable holder,
+		const struct blk_holder_ops *__safec_nullable hops);
 struct file *bdev_file_open_by_path(const char *path, blk_mode_t mode,
-		void *holder, const struct blk_holder_ops *hops);
+		void *__safec_nullable holder,
+		const struct blk_holder_ops *__safec_nullable hops);
 int bd_prepare_to_claim(struct block_device *bdev, void *holder,
-		const struct blk_holder_ops *hops);
+		const struct blk_holder_ops *__safec_nullable hops);
 void bd_abort_claiming(struct block_device *bdev, void *holder);
 
 struct block_device *I_BDEV(struct inode *inode);

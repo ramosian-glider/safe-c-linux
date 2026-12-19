@@ -196,7 +196,8 @@ void intel_pmu_lbr_reset(void)
 	if (!x86_pmu.lbr_nr)
 		return;
 
-	x86_pmu.lbr_reset();
+	if (x86_pmu.lbr_reset)
+		x86_pmu.lbr_reset();
 
 	cpuc->last_task_ctx = NULL;
 	cpuc->last_log_id = 0;
@@ -362,7 +363,13 @@ rdlbr_all(struct lbr_entry *lbr, unsigned int idx, bool need_info)
 void intel_pmu_lbr_restore(void *ctx)
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+#ifdef __SAFE_C__
+	struct x86_perf_task_context *__single task_ctx;
+
+	__unsafe { task_ctx = ctx; }
+#else
 	struct x86_perf_task_context *task_ctx = ctx;
+#endif
 	bool need_info = x86_pmu.lbr_has_info;
 	u64 tos = task_ctx->tos;
 	unsigned lbr_idx, mask;
@@ -390,9 +397,22 @@ void intel_pmu_lbr_restore(void *ctx)
 
 static void intel_pmu_arch_lbr_restore(void *ctx)
 {
+#ifdef __SAFE_C__
+	struct x86_perf_task_context_arch_lbr *__single task_ctx;
+	struct lbr_entry *entries;
+	int i;
+
+	__unsafe {
+		task_ctx = ctx;
+		entries = __unsafe_forge_bidi_indexable(struct lbr_entry *,
+			task_ctx->entries,
+			sizeof(struct lbr_entry) * x86_pmu.lbr_nr);
+	}
+#else
 	struct x86_perf_task_context_arch_lbr *task_ctx = ctx;
 	struct lbr_entry *entries = task_ctx->entries;
 	int i;
+#endif
 
 	/* Fast reset the LBRs before restore if the call stack is not full. */
 	if (!entries[x86_pmu.lbr_nr - 1].from)
@@ -411,7 +431,13 @@ static void intel_pmu_arch_lbr_restore(void *ctx)
  */
 static void intel_pmu_arch_lbr_xrstors(void *ctx)
 {
+#ifdef __SAFE_C__
+	struct x86_perf_task_context_arch_lbr_xsave *__single task_ctx;
+
+	__unsafe { task_ctx = ctx; }
+#else
 	struct x86_perf_task_context_arch_lbr_xsave *task_ctx = ctx;
+#endif
 
 	xrstors(&task_ctx->xsave, XFEATURE_MASK_LBR);
 }
@@ -421,7 +447,16 @@ static __always_inline bool lbr_is_reset_in_cstate(void *ctx)
 	if (cpu_feature_enabled(X86_FEATURE_ARCH_LBR))
 		return x86_pmu.lbr_deep_c_reset && !rdlbr_from(0, NULL);
 
+#ifdef __SAFE_C__
+	{
+		struct x86_perf_task_context *__single task_ctx;
+
+		__unsafe { task_ctx = ctx; }
+		return !rdlbr_from(task_ctx->tos, NULL);
+	}
+#else
 	return !rdlbr_from(((struct x86_perf_task_context *)ctx)->tos, NULL);
+#endif
 }
 
 static inline bool has_lbr_callstack_users(void *ctx)
@@ -452,7 +487,8 @@ static void __intel_pmu_lbr_restore(void *ctx)
 		return;
 	}
 
-	x86_pmu.lbr_restore(ctx);
+	if (x86_pmu.lbr_restore)
+		x86_pmu.lbr_restore(ctx);
 
 	task_context_opt(ctx)->lbr_stack_state = LBR_NONE;
 }
@@ -460,7 +496,13 @@ static void __intel_pmu_lbr_restore(void *ctx)
 void intel_pmu_lbr_save(void *ctx)
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+#ifdef __SAFE_C__
+	struct x86_perf_task_context *__single task_ctx;
+
+	__unsafe { task_ctx = ctx; }
+#else
 	struct x86_perf_task_context *task_ctx = ctx;
+#endif
 	bool need_info = x86_pmu.lbr_has_info;
 	unsigned lbr_idx, mask;
 	u64 tos;
@@ -482,9 +524,22 @@ void intel_pmu_lbr_save(void *ctx)
 
 static void intel_pmu_arch_lbr_save(void *ctx)
 {
+#ifdef __SAFE_C__
+	struct x86_perf_task_context_arch_lbr *__single task_ctx;
+	struct lbr_entry *entries;
+	int i;
+
+	__unsafe {
+		task_ctx = ctx;
+		entries = __unsafe_forge_bidi_indexable(struct lbr_entry *,
+			task_ctx->entries,
+			sizeof(struct lbr_entry) * x86_pmu.lbr_nr);
+	}
+#else
 	struct x86_perf_task_context_arch_lbr *task_ctx = ctx;
 	struct lbr_entry *entries = task_ctx->entries;
 	int i;
+#endif
 
 	for (i = 0; i < x86_pmu.lbr_nr; i++) {
 		if (!rdlbr_all(&entries[i], i, true))
@@ -502,7 +557,13 @@ static void intel_pmu_arch_lbr_save(void *ctx)
  */
 static void intel_pmu_arch_lbr_xsaves(void *ctx)
 {
+#ifdef __SAFE_C__
+	struct x86_perf_task_context_arch_lbr_xsave *__single task_ctx;
+
+	__unsafe { task_ctx = ctx; }
+#else
 	struct x86_perf_task_context_arch_lbr_xsave *task_ctx = ctx;
+#endif
 
 	xsaves(&task_ctx->xsave, XFEATURE_MASK_LBR);
 }
@@ -516,7 +577,8 @@ static void __intel_pmu_lbr_save(void *ctx)
 		return;
 	}
 
-	x86_pmu.lbr_save(ctx);
+	if (x86_pmu.lbr_save)
+		x86_pmu.lbr_save(ctx);
 
 	task_context_opt(ctx)->lbr_stack_state = LBR_VALID;
 
@@ -529,7 +591,7 @@ void intel_pmu_lbr_sched_task(struct perf_event_pmu_context *pmu_ctx,
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
 	struct perf_ctx_data *ctx_data;
-	void *task_ctx;
+	void *__single __safec_nullable task_ctx;
 
 	if (!cpuc->lbr_users)
 		return;
@@ -901,7 +963,8 @@ static __always_inline u16 get_lbr_cycles(u64 info)
 static_assert((64 - PERF_BRANCH_ENTRY_INFO_BITS_MAX) > LBR_INFO_BR_CNTR_NUM * LBR_INFO_BR_CNTR_BITS);
 
 static void intel_pmu_store_lbr(struct cpu_hw_events *cpuc,
-				struct lbr_entry *entries)
+				struct lbr_entry *__safec_counted_by_or_null(nr) __safec_nullable entries,
+				unsigned int nr)
 {
 	struct perf_branch_entry *e;
 	struct lbr_entry *lbr;
@@ -909,7 +972,7 @@ static void intel_pmu_store_lbr(struct cpu_hw_events *cpuc,
 	bool mispred;
 	int i;
 
-	for (i = 0; i < x86_pmu.lbr_nr; i++) {
+	for (i = 0; i < nr; i++) {
 		lbr = entries ? &entries[i] : NULL;
 		e = &cpuc->lbr_entries[i];
 
@@ -999,20 +1062,39 @@ void intel_pmu_lbr_save_brstack(struct perf_sample_data *data,
 
 static void intel_pmu_arch_lbr_read(struct cpu_hw_events *cpuc)
 {
-	intel_pmu_store_lbr(cpuc, NULL);
+	intel_pmu_store_lbr(cpuc, NULL, x86_pmu.lbr_nr);
 }
 
 static void intel_pmu_arch_lbr_read_xsave(struct cpu_hw_events *cpuc)
 {
-	struct x86_perf_task_context_arch_lbr_xsave *xsave = cpuc->lbr_xsave;
+#ifdef __SAFE_C__
+	struct x86_perf_task_context_arch_lbr_xsave *__single __safec_nullable xsave;
+	struct lbr_entry *entries;
 
+	__unsafe { xsave = cpuc->lbr_xsave; }
 	if (!xsave) {
-		intel_pmu_store_lbr(cpuc, NULL);
+		intel_pmu_store_lbr(cpuc, NULL, x86_pmu.lbr_nr);
 		return;
 	}
 	xsaves(&xsave->xsave, XFEATURE_MASK_LBR);
 
-	intel_pmu_store_lbr(cpuc, xsave->lbr.entries);
+	__unsafe {
+		entries = __unsafe_forge_bidi_indexable(struct lbr_entry *,
+			xsave->lbr.entries,
+			sizeof(struct lbr_entry) * x86_pmu.lbr_nr);
+	}
+	intel_pmu_store_lbr(cpuc, entries, x86_pmu.lbr_nr);
+#else
+	struct x86_perf_task_context_arch_lbr_xsave *xsave = cpuc->lbr_xsave;
+
+	if (!xsave) {
+		intel_pmu_store_lbr(cpuc, NULL, x86_pmu.lbr_nr);
+		return;
+	}
+	xsaves(&xsave->xsave, XFEATURE_MASK_LBR);
+
+	intel_pmu_store_lbr(cpuc, xsave->lbr.entries, x86_pmu.lbr_nr);
+#endif
 }
 
 void intel_pmu_lbr_read(void)
@@ -1029,7 +1111,8 @@ void intel_pmu_lbr_read(void)
 	    cpuc->lbr_users == cpuc->lbr_pebs_users)
 		return;
 
-	x86_pmu.lbr_read(cpuc);
+	if (x86_pmu.lbr_read)
+		x86_pmu.lbr_read(cpuc);
 
 	intel_pmu_lbr_filter(cpuc);
 }
@@ -1110,15 +1193,23 @@ static int intel_pmu_setup_sw_lbr_filter(struct perf_event *event)
 static int intel_pmu_setup_hw_lbr_filter(struct perf_event *event)
 {
 	struct hw_perf_event_extra *reg;
+	const int *__bidi_indexable map;
 	u64 br_type = event->attr.branch_sample_type;
 	u64 mask = 0, v;
 	int i;
+
+	if (!x86_pmu.lbr_sel_map)
+		return -EOPNOTSUPP;
+	__unsafe {
+		map = __unsafe_forge_bidi_indexable(const int *, x86_pmu.lbr_sel_map,
+			sizeof(int) * PERF_SAMPLE_BRANCH_MAX_SHIFT);
+	}
 
 	for (i = 0; i < PERF_SAMPLE_BRANCH_MAX_SHIFT; i++) {
 		if (!(br_type & (1ULL << i)))
 			continue;
 
-		v = x86_pmu.lbr_sel_map[i];
+		v = map[i];
 		if (v == LBR_NOT_SUPP)
 			return -EOPNOTSUPP;
 
@@ -1296,7 +1387,17 @@ void intel_pmu_store_pebs_lbrs(struct lbr_entry *lbr)
 	else
 		cpuc->lbr_stack.hw_idx = intel_pmu_lbr_tos();
 
-	intel_pmu_store_lbr(cpuc, lbr);
+#ifdef __SAFE_C__
+	struct lbr_entry *__safec_nullable entries;
+
+	__unsafe {
+		entries = lbr ? __unsafe_forge_bidi_indexable(struct lbr_entry *, lbr,
+					sizeof(struct lbr_entry) * x86_pmu.lbr_nr) : NULL;
+	}
+	intel_pmu_store_lbr(cpuc, entries, x86_pmu.lbr_nr);
+#else
+	intel_pmu_store_lbr(cpuc, lbr, x86_pmu.lbr_nr);
+#endif
 	intel_pmu_lbr_filter(cpuc);
 }
 

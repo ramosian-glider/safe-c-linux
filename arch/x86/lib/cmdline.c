@@ -29,12 +29,16 @@ static inline int myisspace(u8 c)
  * then a cmdline which contains "cart" will not match.
  */
 static int
-__cmdline_find_option_bool(const char *cmdline, int max_cmdline_size,
-			   const char *option)
+__cmdline_find_option_bool(const char *__safec_nullable __safec_counted_by(max_cmdline_size) cmdline,
+			   int max_cmdline_size, const char *option)
 {
 	char c;
 	int pos = 0, wstart = 0;
+#ifdef __SAFE_C__
+	const char *__null_terminated opptr = "";
+#else
 	const char *opptr = NULL;
+#endif
 	enum {
 		st_wordstart = 0,	/* Start of word/after whitespace */
 		st_wordcmp,	/* Comparing this word */
@@ -49,8 +53,7 @@ __cmdline_find_option_bool(const char *cmdline, int max_cmdline_size,
 	 * a non-NULL-terminated 'cmdline'
 	 */
 	while (pos < max_cmdline_size) {
-		c = *(char *)cmdline++;
-		pos++;
+		c = cmdline[pos++];
 
 		switch (state) {
 		case st_wordstart:
@@ -122,13 +125,18 @@ __cmdline_find_option_bool(const char *cmdline, int max_cmdline_size,
  * truncated to fit in the buffer), or -1 on not found.
  */
 static int
-__cmdline_find_option(const char *cmdline, int max_cmdline_size,
-		      const char *option, char *buffer, int bufsize)
+__cmdline_find_option(const char *__safec_nullable __safec_counted_by(max_cmdline_size) cmdline,
+		      int max_cmdline_size, const char *option,
+		      char *__safec_counted_by(bufsize) buffer, int bufsize)
 {
 	char c;
 	int pos = 0, len = -1;
+#ifdef __SAFE_C__
+	const char *__null_terminated opptr = "";
+#else
 	const char *opptr = NULL;
-	char *bufptr = buffer;
+#endif
+	int out_idx = 0;
 	enum {
 		st_wordstart = 0,	/* Start of word/after whitespace */
 		st_wordcmp,	/* Comparing this word */
@@ -143,8 +151,8 @@ __cmdline_find_option(const char *cmdline, int max_cmdline_size,
 	 * This 'pos' check ensures we do not overrun
 	 * a non-NULL-terminated 'cmdline'
 	 */
-	while (pos++ < max_cmdline_size) {
-		c = *(char *)cmdline++;
+	while (pos < max_cmdline_size) {
+		c = cmdline[pos++];
 		if (!c)
 			break;
 
@@ -165,14 +173,15 @@ __cmdline_find_option(const char *cmdline, int max_cmdline_size,
 				 * copy the argument.
 				 */
 				len = 0;
-				bufptr = buffer;
+				out_idx = 0;
 				state = st_bufcpy;
 				break;
-			} else if (c == *opptr++) {
+			} else if (*opptr && c == *opptr) {
 				/*
 				 * We are currently matching, so continue
 				 * to the next character on the cmdline.
 				 */
+				opptr++;
 				break;
 			}
 			state = st_wordskip;
@@ -193,19 +202,20 @@ __cmdline_find_option(const char *cmdline, int max_cmdline_size,
 				 * NULL terminator.
 				 */
 				if (++len < bufsize)
-					*bufptr++ = c;
+					buffer[out_idx++] = c;
 			}
 			break;
 		}
 	}
 
-	if (bufsize)
-		*bufptr = '\0';
+	if (bufsize > 0)
+		buffer[out_idx] = '\0';
 
 	return len;
 }
 
-int cmdline_find_option_bool(const char *cmdline, const char *option)
+int cmdline_find_option_bool(const char *__safec_counted_by_or_null(COMMAND_LINE_SIZE) cmdline,
+			     const char *option)
 {
 	int ret;
 
@@ -219,8 +229,9 @@ int cmdline_find_option_bool(const char *cmdline, const char *option)
 	return ret;
 }
 
-int cmdline_find_option(const char *cmdline, const char *option, char *buffer,
-			int bufsize)
+int cmdline_find_option(const char *__safec_counted_by_or_null(COMMAND_LINE_SIZE) cmdline,
+			const char *option,
+			char *__safec_counted_by(bufsize) buffer, int bufsize)
 {
 	int ret;
 

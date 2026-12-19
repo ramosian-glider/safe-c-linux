@@ -18,7 +18,7 @@
 /*
  * The /proc/tty directory inodes...
  */
-static struct proc_dir_entry *proc_tty_driver;
+static struct proc_dir_entry *__safec_nullable proc_tty_driver;
 
 /*
  * This is the handler for /proc/tty/drivers
@@ -104,12 +104,12 @@ static int show_tty_driver(struct seq_file *m, void *v)
 static void *t_start(struct seq_file *m, loff_t *pos)
 {
 	mutex_lock(&tty_mutex);
-	return seq_list_start(&tty_drivers, *pos);
+	__unsafe { return seq_list_start(&tty_drivers, *pos); }
 }
 
 static void *t_next(struct seq_file *m, void *v, loff_t *pos)
 {
-	return seq_list_next(v, &tty_drivers, pos);
+	__unsafe { return seq_list_next(v, &tty_drivers, pos); }
 }
 
 static void t_stop(struct seq_file *m, void *v)
@@ -136,8 +136,11 @@ void proc_tty_register_driver(struct tty_driver *driver)
 	    !driver->ops->proc_show)
 		return;
 
-	ent = proc_create_single_data(driver->driver_name, 0, proc_tty_driver,
-			       driver->ops->proc_show, driver);
+	__unsafe {
+		ent = proc_create_single_data(driver->driver_name, 0,
+					      proc_tty_driver,
+					      driver->ops->proc_show, driver);
+	}
 	driver->proc_entry = ent;
 }
 
@@ -151,10 +154,18 @@ void proc_tty_unregister_driver(struct tty_driver *driver)
 	ent = driver->proc_entry;
 	if (!ent)
 		return;
-		
+
+#ifdef __SAFE_C__
+	__unsafe {
+		remove_proc_entry(__unsafe_forge_null_terminated(const char *, ent->name),
+				  proc_tty_driver);
+		driver->proc_entry = 0;
+	}
+#else
 	remove_proc_entry(ent->name, proc_tty_driver);
 	
 	driver->proc_entry = NULL;
+#endif
 }
 
 /*
@@ -162,6 +173,16 @@ void proc_tty_unregister_driver(struct tty_driver *driver)
  */
 void __init proc_tty_init(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (!proc_mkdir("tty", 0))
+			return;
+		proc_mkdir("tty/ldisc", 0);	/* Preserved: it's userspace visible */
+		proc_tty_driver = proc_mkdir_mode("tty/driver", S_IRUSR|S_IXUSR, 0);
+		proc_create_seq("tty/ldiscs", 0, 0, &tty_ldiscs_seq_ops);
+		proc_create_seq("tty/drivers", 0, 0, &tty_drivers_op);
+	}
+#else
 	if (!proc_mkdir("tty", NULL))
 		return;
 	proc_mkdir("tty/ldisc", NULL);	/* Preserved: it's userspace visible */
@@ -174,4 +195,5 @@ void __init proc_tty_init(void)
 	proc_tty_driver = proc_mkdir_mode("tty/driver", S_IRUSR|S_IXUSR, NULL);
 	proc_create_seq("tty/ldiscs", 0, NULL, &tty_ldiscs_seq_ops);
 	proc_create_seq("tty/drivers", 0, NULL, &tty_drivers_op);
+#endif
 }

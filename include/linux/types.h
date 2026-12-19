@@ -204,15 +204,20 @@ typedef struct {
 #define RCUREF_INIT(i)	{ .refcnt = ATOMIC_INIT(i - 1) }
 
 struct list_head {
-	struct list_head *next, *prev;
+	struct list_head *_Unchecked next, *_Unchecked prev;
 };
 
 struct hlist_head {
-	struct hlist_node *first;
+	struct hlist_node *_Unchecked __safec_nullable first;
 };
 
 struct hlist_node {
+#ifdef __SAFE_C__
+	struct hlist_node *_Unchecked __safec_nullable next;
+	void *_Unchecked __safec_nullable pprev;
+#else
 	struct hlist_node *next, **pprev;
+#endif
 };
 
 struct ustat {
@@ -252,7 +257,7 @@ struct kcov_common_handle_id {
  *    false-positive PageTail().
  */
 struct callback_head {
-	struct callback_head *next;
+	struct callback_head *_Unchecked __safec_nullable next;
 	void (*func)(struct callback_head *head);
 } __attribute__((aligned(sizeof(void *))));
 #define rcu_head callback_head
@@ -285,7 +290,7 @@ typedef int (*cmp_func_t)(const void *a, const void *b);
  * know that the condition has succeeded and are awoken.
  */
 struct rcuwait {
-	struct task_struct __rcu *task;
+	struct task_struct __rcu *_Unchecked __safec_nullable task;
 };
 
 #endif /*  __ASSEMBLY__ */

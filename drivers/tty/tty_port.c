@@ -63,8 +63,17 @@ static void tty_port_default_lookahead_buf(struct tty_port *port, const u8 *p,
 
 static void tty_port_default_wakeup(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable tty = tty_port_tty_get(port);
+
+	if (tty) {
+		tty_wakeup(tty);
+		tty_kref_put(tty);
+	}
+#else
 	scoped_guard(tty_port_tty, port)
 		tty_wakeup(scoped_tty());
+#endif
 }
 
 const struct tty_port_client_operations tty_port_default_client_ops = {
@@ -89,8 +98,10 @@ void tty_port_init(struct tty_port *port)
 	tty_buffer_init(port);
 	init_waitqueue_head(&port->open_wait);
 	init_waitqueue_head(&port->delta_msr_wait);
-	mutex_init(&port->mutex);
-	mutex_init(&port->buf_mutex);
+	__unsafe {
+		mutex_init(&port->mutex);
+		mutex_init(&port->buf_mutex);
+	}
 	spin_lock_init(&port->lock);
 	port->close_delay = (50 * HZ) / 100;
 	port->closing_wait = (3000 * HZ) / 100;
@@ -110,7 +121,8 @@ EXPORT_SYMBOL(tty_port_init);
  *
  * Note that tty_port API will NOT destroy the workqueue.
  */
-void tty_port_link_wq(struct tty_port *port, struct workqueue_struct *flip_wq)
+void tty_port_link_wq(struct tty_port *port,
+		      struct workqueue_struct *__safec_nullable flip_wq)
 {
 	port->buf.flip_wq = flip_wq;
 }
@@ -132,7 +144,20 @@ void tty_port_link_device(struct tty_port *port,
 {
 	if (WARN_ON(index >= driver->num))
 		return;
+#ifdef __SAFE_C__
+	{
+		struct tty_port **__bidi_indexable ports;
+
+		__unsafe {
+			ports = __unsafe_forge_bidi_indexable(struct tty_port **,
+							      driver->ports,
+							      driver->num * sizeof(*driver->ports));
+		}
+		ports[index] = port;
+	}
+#else
 	driver->ports[index] = port;
+#endif
 }
 EXPORT_SYMBOL_GPL(tty_port_link_device);
 
@@ -151,7 +176,7 @@ struct device *tty_port_register_device(struct tty_port *port,
 		struct tty_driver *driver, unsigned index,
 		struct device *device)
 {
-	return tty_port_register_device_attr(port, driver, index, device, NULL, NULL);
+	__unsafe { return tty_port_register_device_attr(port, driver, index, device, NULL, NULL); }
 }
 EXPORT_SYMBOL_GPL(tty_port_register_device);
 
@@ -260,7 +285,7 @@ void tty_port_free_xmit_buf(struct tty_port *port)
 {
 	guard(mutex)(&port->buf_mutex);
 	kfree(port->xmit_buf);
-	port->xmit_buf = NULL;
+	__unsafe { port->xmit_buf = NULL; }
 	INIT_KFIFO(port->xmit_fifo);
 }
 EXPORT_SYMBOL(tty_port_free_xmit_buf);
@@ -317,10 +342,10 @@ EXPORT_SYMBOL(tty_port_put);
  * Return a refcount protected tty instance or %NULL if the port is not
  * associated with a tty (eg due to close or hangup).
  */
-struct tty_struct *tty_port_tty_get(struct tty_port *port)
+struct tty_struct *__safec_nullable tty_port_tty_get(struct tty_port *port)
 {
 	guard(spinlock_irqsave)(&port->lock);
-	return tty_kref_get(port->tty);
+	return tty_kref_get_nullable(port->tty);
 }
 EXPORT_SYMBOL(tty_port_tty_get);
 
@@ -332,11 +357,12 @@ EXPORT_SYMBOL(tty_port_tty_get);
  * Associate the port and tty pair. Manages any internal refcounts. Pass %NULL
  * to deassociate a port.
  */
-void tty_port_tty_set(struct tty_port *port, struct tty_struct *tty)
+void tty_port_tty_set(struct tty_port *port,
+		      struct tty_struct *__safec_nullable tty)
 {
 	guard(spinlock_irqsave)(&port->lock);
 	tty_kref_put(port->tty);
-	port->tty = tty_kref_get(tty);
+	port->tty = tty_kref_get_nullable(tty);
 }
 EXPORT_SYMBOL(tty_port_tty_set);
 
@@ -358,7 +384,7 @@ static void tty_port_shutdown_locked(struct tty_port *port, struct tty_struct *t
 	if (tty && C_HUPCL(tty))
 		tty_port_lower_dtr_rts(port);
 
-	if (port->ops->shutdown)
+	if (port->ops && port->ops->shutdown)
 		port->ops->shutdown(port);
 }
 
@@ -390,7 +416,7 @@ static void tty_port_shutdown(struct tty_port *port, struct tty_struct *tty)
  */
 void tty_port_hangup(struct tty_port *port)
 {
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 
 	scoped_guard(mutex, &port->mutex) {
 		scoped_guard(spinlock_irqsave, &port->lock) {
@@ -417,12 +443,22 @@ EXPORT_SYMBOL(tty_port_hangup);
  */
 void tty_port_tty_hangup(struct tty_port *port, bool check_clocal)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable tty = tty_port_tty_get(port);
+
+	if (tty) {
+		if (!check_clocal || !C_CLOCAL(tty))
+			tty_hangup(tty);
+		tty_kref_put(tty);
+	}
+#else
 	scoped_guard(tty_port_tty, port) {
 		struct tty_struct *tty = scoped_tty();
 
 		if (!check_clocal || !C_CLOCAL(tty))
 			tty_hangup(tty);
 	}
+#endif
 }
 EXPORT_SYMBOL_GPL(tty_port_tty_hangup);
 
@@ -432,7 +468,7 @@ EXPORT_SYMBOL_GPL(tty_port_tty_hangup);
  */
 void tty_port_tty_vhangup(struct tty_port *port)
 {
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 
 	mutex_lock(&port->mutex);
 	tty = tty_port_tty_get(port);
@@ -465,7 +501,7 @@ EXPORT_SYMBOL_GPL(tty_port_tty_wakeup);
  */
 bool tty_port_carrier_raised(struct tty_port *port)
 {
-	if (port->ops->carrier_raised == NULL)
+	if (!port->ops || port->ops->carrier_raised == NULL)
 		return true;
 	return port->ops->carrier_raised(port);
 }
@@ -481,7 +517,7 @@ EXPORT_SYMBOL(tty_port_carrier_raised);
  */
 void tty_port_raise_dtr_rts(struct tty_port *port)
 {
-	if (port->ops->dtr_rts)
+	if (port->ops && port->ops->dtr_rts)
 		port->ops->dtr_rts(port, true);
 }
 EXPORT_SYMBOL(tty_port_raise_dtr_rts);
@@ -496,7 +532,7 @@ EXPORT_SYMBOL(tty_port_raise_dtr_rts);
  */
 void tty_port_lower_dtr_rts(struct tty_port *port)
 {
-	if (port->ops->dtr_rts)
+	if (port->ops && port->ops->dtr_rts)
 		port->ops->dtr_rts(port, false);
 }
 EXPORT_SYMBOL(tty_port_lower_dtr_rts);
@@ -530,7 +566,13 @@ int tty_port_block_til_ready(struct tty_port *port,
 				struct tty_struct *tty, struct file *filp)
 {
 	int do_clocal = 0, retval;
+#ifdef __SAFE_C__
+	struct wait_queue_entry wait;
+
+	__unsafe { init_wait(&wait); }
+#else
 	DEFINE_WAIT(wait);
+#endif
 
 	/* if non-blocking mode is set we can pass directly to open unless
 	 * the port has just hung up or is in another error state.
@@ -794,7 +836,7 @@ int tty_port_open(struct tty_port *port, struct tty_struct *tty,
 		if (tty_port_initialized(port))
 			break;
 		clear_bit(TTY_IO_ERROR, &tty->flags);
-		if (port->ops->activate) {
+		if (port->ops && port->ops->activate) {
 			int retval = port->ops->activate(port, tty);
 			if (retval) {
 				set_bit(TTY_IO_ERROR, &tty->flags);

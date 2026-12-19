@@ -31,6 +31,31 @@
 
 #include "crc32table.h"
 
+#ifdef __SAFE_C__
+static inline u32 __maybe_unused
+crc32_le_base(u32 crc, const u8 *__counted_by(len) p, size_t len)
+{
+	for (size_t i = 0; i < len; i++)
+		crc = (crc >> 8) ^ crc32table_le[(crc & 255) ^ p[i]];
+	return crc;
+}
+
+static inline u32 __maybe_unused
+crc32_be_base(u32 crc, const u8 *__counted_by(len) p, size_t len)
+{
+	for (size_t i = 0; i < len; i++)
+		crc = (crc << 8) ^ crc32table_be[(crc >> 24) ^ p[i]];
+	return crc;
+}
+
+static inline u32 __maybe_unused
+crc32c_base(u32 crc, const u8 *__counted_by(len) p, size_t len)
+{
+	for (size_t i = 0; i < len; i++)
+		crc = (crc >> 8) ^ crc32ctable_le[(crc & 255) ^ p[i]];
+	return crc;
+}
+#else
 static inline u32 __maybe_unused
 crc32_le_base(u32 crc, const u8 *p, size_t len)
 {
@@ -54,6 +79,7 @@ crc32c_base(u32 crc, const u8 *p, size_t len)
 		crc = (crc >> 8) ^ crc32ctable_le[(crc & 255) ^ *p++];
 	return crc;
 }
+#endif
 
 #ifdef CONFIG_CRC32_ARCH
 #include "crc32.h" /* $(SRCARCH)/crc32.h */
@@ -71,19 +97,46 @@ EXPORT_SYMBOL(crc32_optimizations);
 
 u32 crc32_le(u32 crc, const void *p, size_t len)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(const u8 *, p, len);
+	}
+	return crc32_le_arch(crc, buf, len);
+#else
 	return crc32_le_arch(crc, p, len);
+#endif
 }
 EXPORT_SYMBOL(crc32_le);
 
 u32 crc32_be(u32 crc, const void *p, size_t len)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(const u8 *, p, len);
+	}
+	return crc32_be_arch(crc, buf, len);
+#else
 	return crc32_be_arch(crc, p, len);
+#endif
 }
 EXPORT_SYMBOL(crc32_be);
 
 u32 crc32c(u32 crc, const void *p, size_t len)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable buf;
+
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(const u8 *, p, len);
+	}
+	return crc32c_arch(crc, buf, len);
+#else
 	return crc32c_arch(crc, p, len);
+#endif
 }
 EXPORT_SYMBOL(crc32c);
 

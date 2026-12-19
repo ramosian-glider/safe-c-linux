@@ -5,7 +5,7 @@
 #ifdef CONFIG_A11Y_BRAILLE_CONSOLE
 
 static inline void
-braille_set_options(struct console_cmdline *c, char *brl_options)
+braille_set_options(struct console_cmdline *c, char *__safec_nullable brl_options)
 {
 	c->brl_options = brl_options;
 }
@@ -18,7 +18,7 @@ braille_set_options(struct console_cmdline *c, char *brl_options)
  * Sets brl_options to the parsed braille options.
  */
 int
-_braille_console_setup(char **str, char **brl_options);
+_braille_console_setup(char **str, char *__safec_nullable *brl_options);
 
 int
 _braille_register_console(struct console *console, struct console_cmdline *c);
@@ -29,12 +29,12 @@ _braille_unregister_console(struct console *console);
 #else
 
 static inline void
-braille_set_options(struct console_cmdline *c, char *brl_options)
+braille_set_options(struct console_cmdline *c, char *__safec_nullable brl_options)
 {
 }
 
 static inline int
-_braille_console_setup(char **str, char **brl_options)
+_braille_console_setup(char **str, char *__safec_nullable *brl_options)
 {
 	return 0;
 }

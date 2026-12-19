@@ -57,7 +57,7 @@ static inline unsigned long hw_breakpoint_len(struct perf_event *bp)
 extern struct perf_event *
 register_user_hw_breakpoint(struct perf_event_attr *attr,
 			    perf_overflow_handler_t triggered,
-			    void *context,
+			    void *__safec_nullable context,
 			    struct task_struct *tsk);
 
 /* FIXME: only change from the attr, and don't unregister */
@@ -82,7 +82,7 @@ register_wide_hw_breakpoint(struct perf_event_attr *attr,
 			    void *context);
 
 extern int register_perf_hw_breakpoint(struct perf_event *bp);
-extern void unregister_hw_breakpoint(struct perf_event *bp);
+extern void unregister_hw_breakpoint(struct perf_event *__safec_nullable bp);
 extern void unregister_wide_hw_breakpoint(struct perf_event * __percpu *cpu_events);
 extern bool hw_breakpoint_is_used(void);
 
@@ -95,7 +95,7 @@ extern void flush_ptrace_hw_breakpoint(struct task_struct *tsk);
 
 static inline struct arch_hw_breakpoint *counter_arch_bp(struct perf_event *bp)
 {
-	return &bp->hw.info;
+	__unsafe { return &bp->hw.info; }
 }
 
 #else /* !CONFIG_HAVE_HW_BREAKPOINT */
@@ -105,7 +105,7 @@ static inline int __init init_hw_breakpoint(void) { return 0; }
 static inline struct perf_event *
 register_user_hw_breakpoint(struct perf_event_attr *attr,
 			    perf_overflow_handler_t triggered,
-			    void *context,
+			    void *__safec_nullable context,
 			    struct task_struct *tsk)	{ return NULL; }
 static inline int
 modify_user_hw_breakpoint(struct perf_event *bp,
@@ -125,7 +125,7 @@ register_wide_hw_breakpoint(struct perf_event_attr *attr,
 			    void *context)		{ return NULL; }
 static inline int
 register_perf_hw_breakpoint(struct perf_event *bp)	{ return -ENOSYS; }
-static inline void unregister_hw_breakpoint(struct perf_event *bp)	{ }
+static inline void unregister_hw_breakpoint(struct perf_event *__safec_nullable bp)	{ }
 static inline void
 unregister_wide_hw_breakpoint(struct perf_event * __percpu *cpu_events)	{ }
 static inline bool hw_breakpoint_is_used(void)		{ return false; }

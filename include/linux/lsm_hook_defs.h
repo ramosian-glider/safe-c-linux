@@ -47,8 +47,8 @@ LSM_HOOK(int, 0, quotactl, int cmds, int type, int id, const struct super_block 
 LSM_HOOK(int, 0, quota_on, struct dentry *dentry)
 LSM_HOOK(int, 0, syslog, int type)
 LSM_HOOK(int, 0, settime, const struct timespec64 *ts,
-	 const struct timezone *tz)
-LSM_HOOK(int, 0, vm_enough_memory, struct mm_struct *mm, long pages)
+	 const struct timezone *__safec_nullable tz)
+LSM_HOOK(int, 0, vm_enough_memory, struct mm_struct *__safec_nullable mm, long pages)
 LSM_HOOK(int, 0, bprm_creds_for_exec, struct linux_binprm *bprm)
 LSM_HOOK(int, 0, bprm_creds_from_file, struct linux_binprm *bprm, const struct file *file)
 LSM_HOOK(int, 0, bprm_check_security, struct linux_binprm *bprm)
@@ -259,8 +259,9 @@ LSM_HOOK(int, 0, task_setrlimit, struct task_struct *p, unsigned int resource,
 LSM_HOOK(int, 0, task_setscheduler, struct task_struct *p)
 LSM_HOOK(int, 0, task_getscheduler, struct task_struct *p)
 LSM_HOOK(int, 0, task_movememory, struct task_struct *p)
-LSM_HOOK(int, 0, task_kill, struct task_struct *p, struct kernel_siginfo *info,
-	 int sig, const struct cred *cred)
+LSM_HOOK(int, 0, task_kill, struct task_struct *p,
+	 struct kernel_siginfo *__safec_nullable info,
+	 int sig, const struct cred *__safec_nullable cred)
 LSM_HOOK(int, -ENOSYS, task_prctl, int option, unsigned long arg2,
 	 unsigned long arg3, unsigned long arg4, unsigned long arg5)
 LSM_HOOK(void, LSM_RET_VOID, task_to_inode, struct task_struct *p,

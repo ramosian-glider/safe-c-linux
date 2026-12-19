@@ -136,7 +136,7 @@ static inline void serdev_device_set_client_ops(struct serdev_device *serdev,
 }
 
 static inline
-void *serdev_controller_get_drvdata(const struct serdev_controller *ctrl)
+void *__safec_nullable serdev_controller_get_drvdata(const struct serdev_controller *__safec_nullable ctrl)
 {
 	return ctrl ? dev_get_drvdata(&ctrl->dev) : NULL;
 }
@@ -313,7 +313,9 @@ static inline struct device *serdev_tty_port_register(struct tty_port *port,
 					   struct device *parent,
 					   struct tty_driver *drv, int idx)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return __unsafe_forge_single(struct device *, ERR_PTR(-ENODEV));
+	}
 }
 static inline int serdev_tty_port_unregister(struct tty_port *port)
 {
@@ -336,9 +338,9 @@ static inline bool serdev_acpi_get_uart_resource(struct acpi_resource *ares,
 #endif /* CONFIG_ACPI */
 
 #ifdef CONFIG_OF
-struct serdev_controller *of_find_serdev_controller_by_node(struct device_node *node);
+struct serdev_controller *__safec_nullable of_find_serdev_controller_by_node(struct device_node *node);
 #else
-static inline struct serdev_controller *of_find_serdev_controller_by_node(struct device_node *node)
+static inline struct serdev_controller *__safec_nullable of_find_serdev_controller_by_node(struct device_node *node)
 {
 	return NULL;
 }

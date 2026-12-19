@@ -32,6 +32,9 @@ MEM_STATIC ZSTD_cpuid_t ZSTD_cpuid(void) {
     U32 f1d = 0;
     U32 f7b = 0;
     U32 f7c = 0;
+#ifdef __SAFE_C__
+    __unsafe {
+#endif
 #if defined(__i386__) && defined(__PIC__) && !defined(__clang__) && defined(__GNUC__)
     /* The following block like the normal cpuid branch below, but gcc
      * reserves ebx for use of its pic register so we must specially
@@ -77,6 +80,9 @@ MEM_STATIC ZSTD_cpuid_t ZSTD_cpuid(void) {
               : "=a"(f7a), "=b"(f7b), "=c"(f7c)
               : "a"(7), "c"(0)
               : "edx");
+    }
+#endif
+#ifdef __SAFE_C__
     }
 #endif
     {

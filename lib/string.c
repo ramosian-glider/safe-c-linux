@@ -47,10 +47,12 @@ int strncasecmp(const char *s1, const char *s2, size_t len)
 		return 0;
 
 	do {
-		c1 = *s1++;
-		c2 = *s2++;
+		c1 = *s1;
+		c2 = *s2;
 		if (!c1 || !c2)
 			break;
+		s1++;
+		s2++;
 		if (c1 == c2)
 			continue;
 		c1 = tolower(c1);
@@ -68,10 +70,17 @@ int strcasecmp(const char *s1, const char *s2)
 {
 	int c1, c2;
 
-	do {
-		c1 = tolower(*s1++);
-		c2 = tolower(*s2++);
-	} while (c1 == c2 && c1 != 0);
+	while (1) {
+		unsigned char u1 = *s1;
+		unsigned char u2 = *s2;
+
+		c1 = tolower(u1);
+		c2 = tolower(u2);
+		if (!u1 || !u2 || c1 != c2)
+			break;
+		s1++;
+		s2++;
+	}
 	return c1 - c2;
 }
 EXPORT_SYMBOL(strcasecmp);
@@ -80,11 +89,28 @@ EXPORT_SYMBOL(strcasecmp);
 #ifndef __HAVE_ARCH_STRCPY
 char *strcpy(char *dest, const char *src)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__unsafe_indexable d = (char *__unsafe_indexable)dest;
+
+		while (1) {
+			char c = *src;
+
+			*d = c;
+			if (!c)
+				break;
+			d++;
+			src++;
+		}
+		return dest;
+	}
+#else
 	char *tmp = dest;
 
 	while ((*dest++ = *src++) != '\0')
 		/* nothing */;
 	return tmp;
+#endif
 }
 EXPORT_SYMBOL(strcpy);
 #endif
@@ -100,9 +126,23 @@ ssize_t sized_strscpy(char *dest, const char *src, size_t count)
 	const struct word_at_a_time constants = WORD_AT_A_TIME_CONSTANTS;
 	size_t max = count;
 	long res = 0;
+#ifdef __SAFE_C__
+	char *__bidi_indexable d;
+	const char *__unsafe_indexable s;
+#else
+	char *d = dest;
+	const char *s = src;
+#endif
 
 	if (count == 0 || WARN_ON_ONCE(count > INT_MAX))
 		return -E2BIG;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(char *, dest, count);
+		s = (const char *__unsafe_indexable)src;
+	}
+#endif
 
 #ifndef CONFIG_DCACHE_WORD_ACCESS
 #ifdef CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS
@@ -131,24 +171,42 @@ ssize_t sized_strscpy(char *dest, const char *src, size_t count)
 	while (max >= sizeof(unsigned long)) {
 		unsigned long c, data;
 
+#ifdef __SAFE_C__
+		__unsafe {
 #ifdef CONFIG_DCACHE_WORD_ACCESS
-		c = load_unaligned_zeropad(src+res);
+			c = load_unaligned_zeropad(
+				__unsafe_forge_single(const void *, s + res));
 #else
-		c = read_word_at_a_time(src+res);
+			c = read_word_at_a_time(
+				__unsafe_forge_single(const void *, s + res));
+#endif
+		}
+#else
+#ifdef CONFIG_DCACHE_WORD_ACCESS
+		c = load_unaligned_zeropad(s + res);
+#else
+		c = read_word_at_a_time(s + res);
+#endif
 #endif
 		if (has_zero(c, &data, &constants)) {
 			data = prep_zero_mask(c, data, &constants);
 			data = create_zero_mask(data);
-			*(unsigned long *)(dest+res) = c & zero_bytemask(data);
+			__unsafe {
+				*(unsigned long *)(d + res) = c & zero_bytemask(data);
+			}
 			return res + find_zero(data);
 		}
 		count -= sizeof(unsigned long);
 		if (unlikely(!count)) {
 			c &= ALLBUTLAST_BYTE_MASK;
-			*(unsigned long *)(dest+res) = c;
+			__unsafe {
+				*(unsigned long *)(d + res) = c;
+			}
 			return -E2BIG;
 		}
-		*(unsigned long *)(dest+res) = c;
+		__unsafe {
+			*(unsigned long *)(d + res) = c;
+		}
 		res += sizeof(unsigned long);
 		max -= sizeof(unsigned long);
 	}
@@ -156,8 +214,10 @@ ssize_t sized_strscpy(char *dest, const char *src, size_t count)
 	while (count > 1) {
 		char c;
 
-		c = src[res];
-		dest[res] = c;
+		__unsafe {
+			c = s[res];
+		}
+		d[res] = c;
 		if (!c)
 			return res;
 		res++;
@@ -165,10 +225,12 @@ ssize_t sized_strscpy(char *dest, const char *src, size_t count)
 	}
 
 	/* Force NUL-termination. */
-	dest[res] = '\0';
+	d[res] = '\0';
 
 	/* Return E2BIG if the source didn't stop */
-	return src[res] ? -E2BIG : res;
+	__unsafe {
+		return s[res] ? -E2BIG : res;
+	}
 }
 EXPORT_SYMBOL(sized_strscpy);
 
@@ -187,6 +249,26 @@ EXPORT_SYMBOL(sized_strscpy);
  * not recommended for usage. Instead, its definition is provided in case
  * the compiler lowers other libcalls to stpcpy.
  */
+#ifdef __SAFE_C__
+char *stpcpy(char *dest, const char *src);
+char *stpcpy(char *dest, const char *src)
+{
+	__unsafe {
+		char *__unsafe_indexable d = (char *__unsafe_indexable)dest;
+
+		while (1) {
+			char c = *src;
+
+			*d = c;
+			if (!c)
+				break;
+			d++;
+			src++;
+		}
+		return __unsafe_forge_single(char *, d);
+	}
+}
+#else
 char *stpcpy(char *__restrict__ dest, const char *__restrict__ src);
 char *stpcpy(char *__restrict__ dest, const char *__restrict__ src)
 {
@@ -194,11 +276,30 @@ char *stpcpy(char *__restrict__ dest, const char *__restrict__ src)
 		/* nothing */;
 	return --dest;
 }
+#endif
 EXPORT_SYMBOL(stpcpy);
 
 #ifndef __HAVE_ARCH_STRCAT
 char *strcat(char *dest, const char *src)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__unsafe_indexable d = (char *__unsafe_indexable)dest;
+
+		while (*d)
+			d++;
+		while (1) {
+			char c = *src;
+
+			*d = c;
+			if (!c)
+				break;
+			d++;
+			src++;
+		}
+		return dest;
+	}
+#else
 	char *tmp = dest;
 
 	while (*dest)
@@ -206,6 +307,7 @@ char *strcat(char *dest, const char *src)
 	while ((*dest++ = *src++) != '\0')
 		;
 	return tmp;
+#endif
 }
 EXPORT_SYMBOL(strcat);
 #endif
@@ -213,6 +315,30 @@ EXPORT_SYMBOL(strcat);
 #ifndef __HAVE_ARCH_STRNCAT
 char *strncat(char *dest, const char *src, size_t count)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__unsafe_indexable d = (char *__unsafe_indexable)dest;
+
+		if (count) {
+			while (*d)
+				d++;
+			while (1) {
+				char c = *src;
+
+				*d = c;
+				if (!c)
+					break;
+				d++;
+				if (--count == 0) {
+					*d = '\0';
+					break;
+				}
+				src++;
+			}
+		}
+		return dest;
+	}
+#else
 	char *tmp = dest;
 
 	if (count) {
@@ -226,6 +352,7 @@ char *strncat(char *dest, const char *src, size_t count)
 		}
 	}
 	return tmp;
+#endif
 }
 EXPORT_SYMBOL(strncat);
 #endif
@@ -233,6 +360,36 @@ EXPORT_SYMBOL(strncat);
 #ifndef __HAVE_ARCH_STRLCAT
 size_t strlcat(char *dest, const char *src, size_t count)
 {
+#ifdef __SAFE_C__
+	size_t dsize;
+	size_t len = strlen(src);
+	size_t res;
+	char *__bidi_indexable d;
+
+	__unsafe {
+		dsize = strlen(__unsafe_forge_null_terminated(const char *, dest));
+	}
+	res = dsize + len;
+
+	/* This would be a bug */
+	BUG_ON(dsize >= count);
+
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(char *, dest, count);
+	}
+	d += dsize;
+	count -= dsize;
+	if (len >= count)
+		len = count - 1;
+	__unsafe {
+		__builtin_memcpy(d,
+				 __unsafe_forge_bidi_indexable(const char *,
+							       src, len),
+				 len);
+	}
+	d[len] = 0;
+	return res;
+#else
 	size_t dsize = strlen(dest);
 	size_t len = strlen(src);
 	size_t res = dsize + len;
@@ -247,6 +404,7 @@ size_t strlcat(char *dest, const char *src, size_t count)
 	__builtin_memcpy(dest, src, len);
 	dest[len] = 0;
 	return res;
+#endif
 }
 EXPORT_SYMBOL(strlcat);
 #endif
@@ -262,12 +420,14 @@ int strcmp(const char *cs, const char *ct)
 	unsigned char c1, c2;
 
 	while (1) {
-		c1 = *cs++;
-		c2 = *ct++;
+		c1 = *cs;
+		c2 = *ct;
 		if (c1 != c2)
 			return c1 < c2 ? -1 : 1;
 		if (!c1)
 			break;
+		cs++;
+		ct++;
 	}
 	return 0;
 }
@@ -286,12 +446,14 @@ int strncmp(const char *cs, const char *ct, size_t count)
 	unsigned char c1, c2;
 
 	while (count) {
-		c1 = *cs++;
-		c2 = *ct++;
+		c1 = *cs;
+		c2 = *ct;
 		if (c1 != c2)
 			return c1 < c2 ? -1 : 1;
 		if (!c1)
 			break;
+		cs++;
+		ct++;
 		count--;
 	}
 	return 0;
@@ -308,6 +470,21 @@ EXPORT_SYMBOL(strncmp);
  * Note that the %NUL-terminator is considered part of the string, and can
  * be searched for.
  */
+#ifdef __SAFE_C__
+char *__null_terminated strchr(const char *s, int c)
+{
+	for (; *s != (char)c; ++s)
+		if (*s == '\0') {
+			__unsafe {
+				return __unsafe_forge_null_terminated(char *,
+								      NULL);
+			}
+		}
+	__unsafe {
+		return __unsafe_forge_null_terminated(char *, s);
+	}
+}
+#else
 char *strchr(const char *s, int c)
 {
 	for (; *s != (char)c; ++s)
@@ -315,6 +492,7 @@ char *strchr(const char *s, int c)
 			return NULL;
 	return (char *)s;
 }
+#endif
 EXPORT_SYMBOL(strchr);
 #endif
 
@@ -331,7 +509,9 @@ char *strchrnul(const char *s, int c)
 {
 	while (*s && *s != (char)c)
 		s++;
-	return (char *)s;
+	__unsafe {
+		return __unsafe_forge_single(char *, s);
+	}
 }
 EXPORT_SYMBOL(strchrnul);
 #endif
@@ -350,7 +530,9 @@ char *strnchrnul(const char *s, size_t count, int c)
 {
 	while (count-- && *s && *s != (char)c)
 		s++;
-	return (char *)s;
+	__unsafe {
+		return __unsafe_forge_single(char *, s);
+	}
 }
 
 #ifndef __HAVE_ARCH_STRRCHR
@@ -359,6 +541,25 @@ char *strnchrnul(const char *s, size_t count, int c)
  * @s: The string to be searched
  * @c: The character to search for
  */
+#ifdef __SAFE_C__
+char *__null_terminated strrchr(const char *s, int c)
+{
+	const char *__null_terminated __safec_nullable last = NULL;
+
+	while (1) {
+		char ch = *s;
+
+		if (ch == (char)c)
+			last = s;
+		if (!ch)
+			break;
+		s++;
+	}
+	__unsafe {
+		return __unsafe_forge_null_terminated(char *, last);
+	}
+}
+#else
 char *strrchr(const char *s, int c)
 {
 	const char *last = NULL;
@@ -368,6 +569,7 @@ char *strrchr(const char *s, int c)
 	} while (*s++);
 	return (char *)last;
 }
+#endif
 EXPORT_SYMBOL(strrchr);
 #endif
 
@@ -384,12 +586,20 @@ EXPORT_SYMBOL(strrchr);
 char *strnchr(const char *s, size_t count, int c)
 {
 	while (count--) {
-		if (*s == (char)c)
-			return (char *)s;
-		if (*s++ == '\0')
+		char ch = *s;
+
+		if (ch == (char)c) {
+			__unsafe {
+				return __unsafe_forge_single(char *, s);
+			}
+		}
+		if (ch == '\0')
 			break;
+		s++;
 	}
-	return NULL;
+	__unsafe {
+		return __unsafe_forge_single(char *, NULL);
+	}
 }
 EXPORT_SYMBOL(strnchr);
 #endif
@@ -397,11 +607,19 @@ EXPORT_SYMBOL(strnchr);
 #ifndef __HAVE_ARCH_STRLEN
 size_t strlen(const char *s)
 {
+#ifdef __SAFE_C__
+	size_t len = 0;
+
+	for (; *s != '\0'; ++s)
+		len++;
+	return len;
+#else
 	const char *sc;
 
 	for (sc = s; *sc != '\0'; ++sc)
 		/* nothing */;
 	return sc - s;
+#endif
 }
 EXPORT_SYMBOL(strlen);
 #endif
@@ -409,11 +627,19 @@ EXPORT_SYMBOL(strlen);
 #ifndef __HAVE_ARCH_STRNLEN
 size_t strnlen(const char *s, size_t count)
 {
+#ifdef __SAFE_C__
+	size_t len = 0;
+
+	for (; count-- && *s != '\0'; ++s)
+		len++;
+	return len;
+#else
 	const char *sc;
 
 	for (sc = s; count-- && *sc != '\0'; ++sc)
 		/* nothing */;
 	return sc - s;
+#endif
 }
 EXPORT_SYMBOL(strnlen);
 #endif
@@ -426,6 +652,15 @@ EXPORT_SYMBOL(strnlen);
  */
 size_t strspn(const char *s, const char *accept)
 {
+#ifdef __SAFE_C__
+	size_t len = 0;
+
+	for (; *s != '\0'; ++s, len++) {
+		if (!strchr(accept, *s))
+			break;
+	}
+	return len;
+#else
 	const char *p;
 
 	for (p = s; *p != '\0'; ++p) {
@@ -433,6 +668,7 @@ size_t strspn(const char *s, const char *accept)
 			break;
 	}
 	return p - s;
+#endif
 }
 EXPORT_SYMBOL(strspn);
 #endif
@@ -445,6 +681,15 @@ EXPORT_SYMBOL(strspn);
  */
 size_t strcspn(const char *s, const char *reject)
 {
+#ifdef __SAFE_C__
+	size_t len = 0;
+
+	for (; *s != '\0'; ++s, len++) {
+		if (strchr(reject, *s))
+			break;
+	}
+	return len;
+#else
 	const char *p;
 
 	for (p = s; *p != '\0'; ++p) {
@@ -452,6 +697,7 @@ size_t strcspn(const char *s, const char *reject)
 			break;
 	}
 	return p - s;
+#endif
 }
 EXPORT_SYMBOL(strcspn);
 #endif
@@ -464,6 +710,18 @@ EXPORT_SYMBOL(strcspn);
  */
 char *strpbrk(const char *cs, const char *ct)
 {
+#ifdef __SAFE_C__
+	for (; *cs != '\0'; ++cs) {
+		if (strchr(ct, *cs)) {
+			__unsafe {
+				return __unsafe_forge_single(char *, cs);
+			}
+		}
+	}
+	__unsafe {
+		return __unsafe_forge_single(char *, NULL);
+	}
+#else
 	const char *sc;
 
 	for (sc = cs; *sc != '\0'; ++sc) {
@@ -471,6 +729,7 @@ char *strpbrk(const char *cs, const char *ct)
 			return (char *)sc;
 	}
 	return NULL;
+#endif
 }
 EXPORT_SYMBOL(strpbrk);
 #endif
@@ -489,6 +748,25 @@ EXPORT_SYMBOL(strpbrk);
  */
 char *strsep(char **s, const char *ct)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__single __safec_nullable sbegin = *s;
+		char *__single __safec_nullable end;
+
+		if (sbegin == NULL)
+			return __unsafe_forge_single(char *, NULL);
+
+		end = strpbrk(__unsafe_forge_null_terminated(const char *, sbegin),
+			      ct);
+		if (end) {
+			*end = '\0';
+			end = __unsafe_forge_single(
+				char *, (char *__unsafe_indexable)end + 1);
+		}
+		*s = __unsafe_forge_single(char *, end);
+		return sbegin;
+	}
+#else
 	char *sbegin = *s;
 	char *end;
 
@@ -500,6 +778,7 @@ char *strsep(char **s, const char *ct)
 		*end++ = '\0';
 	*s = end;
 	return sbegin;
+#endif
 }
 EXPORT_SYMBOL(strsep);
 #endif
@@ -654,6 +933,42 @@ EXPORT_SYMBOL(memmove);
 #undef memcmp
 __visible int memcmp(const void *cs, const void *ct, size_t count)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		const unsigned char *__bidi_indexable su1 =
+			__unsafe_forge_bidi_indexable(const unsigned char *,
+						      cs, count);
+		const unsigned char *__bidi_indexable su2 =
+			__unsafe_forge_bidi_indexable(const unsigned char *,
+						      ct, count);
+		size_t rem = count;
+		int res = 0;
+
+#ifdef CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS
+		if (rem >= sizeof(unsigned long)) {
+			const unsigned long *__unsafe_indexable u1 =
+				(const unsigned long *__unsafe_indexable)su1;
+			const unsigned long *__unsafe_indexable u2 =
+				(const unsigned long *__unsafe_indexable)su2;
+			do {
+				if (get_unaligned(u1) != get_unaligned(u2))
+					break;
+				u1++;
+				u2++;
+				rem -= sizeof(unsigned long);
+			} while (rem >= sizeof(unsigned long));
+			su1 = __unsafe_forge_bidi_indexable(
+				const unsigned char *, u1, rem);
+			su2 = __unsafe_forge_bidi_indexable(
+				const unsigned char *, u2, rem);
+		}
+#endif
+		for (; 0 < rem; ++su1, ++su2, rem--)
+			if ((res = *su1 - *su2) != 0)
+				break;
+		return res;
+	}
+#else
 	const unsigned char *su1, *su2;
 	int res = 0;
 
@@ -676,6 +991,7 @@ __visible int memcmp(const void *cs, const void *ct, size_t count)
 		if ((res = *su1 - *su2) != 0)
 			break;
 	return res;
+#endif
 }
 EXPORT_SYMBOL(memcmp);
 #endif
@@ -694,7 +1010,11 @@ EXPORT_SYMBOL(memcmp);
  */
 int bcmp(const void *a, const void *b, size_t len)
 {
-	return memcmp(a, b, len);
+	__unsafe {
+		return memcmp(__unsafe_forge_bidi_indexable(const char *, a, len),
+			      __unsafe_forge_bidi_indexable(const char *, b, len),
+			      len);
+	}
 }
 EXPORT_SYMBOL(bcmp);
 #endif
@@ -711,6 +1031,25 @@ EXPORT_SYMBOL(bcmp);
  */
 void *memscan(void *addr, int c, size_t size)
 {
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable p;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(unsigned char *, addr, size);
+	}
+	while (size) {
+		if (*p == (unsigned char)c) {
+			__unsafe {
+				return __unsafe_forge_single(void *, p);
+			}
+		}
+		p++;
+		size--;
+	}
+	__unsafe {
+		return __unsafe_forge_single(void *, p);
+	}
+#else
 	unsigned char *p = addr;
 
 	while (size) {
@@ -720,6 +1059,7 @@ void *memscan(void *addr, int c, size_t size)
 		size--;
 	}
   	return (void *)p;
+#endif
 }
 EXPORT_SYMBOL(memscan);
 #endif
@@ -730,6 +1070,43 @@ EXPORT_SYMBOL(memscan);
  * @s1: The string to be searched
  * @s2: The string to search for
  */
+#ifdef __SAFE_C__
+char *__null_terminated strstr(const char *s1, const char *s2)
+{
+	size_t l1, l2;
+
+	l2 = strlen(s2);
+	if (!l2) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(char *, s1);
+		}
+	}
+	l1 = strlen(s1);
+	while (l1 >= l2) {
+		int eq;
+
+		l1--;
+		__unsafe {
+			eq = !memcmp(__unsafe_forge_bidi_indexable(const char *,
+								   s1, l2),
+				     __unsafe_forge_bidi_indexable(const char *,
+								   s2, l2),
+				     l2);
+		}
+		if (eq) {
+			__unsafe {
+				return __unsafe_forge_null_terminated(char *, s1);
+			}
+		}
+		if (l1 < l2 || !*s1)
+			break;
+		s1++;
+	}
+	__unsafe {
+		return __unsafe_forge_null_terminated(char *, NULL);
+	}
+}
+#else
 char *strstr(const char *s1, const char *s2)
 {
 	size_t l1, l2;
@@ -746,6 +1123,7 @@ char *strstr(const char *s1, const char *s2)
 	}
 	return NULL;
 }
+#endif
 EXPORT_SYMBOL(strstr);
 #endif
 
@@ -758,18 +1136,38 @@ EXPORT_SYMBOL(strstr);
  */
 char *strnstr(const char *s1, const char *s2, size_t len)
 {
-	size_t l2;
+	size_t l1, l2;
 
 	l2 = strlen(s2);
-	if (!l2)
-		return (char *)s1;
-	while (len >= l2) {
-		len--;
-		if (!memcmp(s1, s2, l2))
-			return (char *)s1;
+	if (!l2) {
+		__unsafe {
+			return __unsafe_forge_single(char *, s1);
+		}
+	}
+	l1 = strnlen(s1, len);
+	while (l1 >= l2) {
+		int eq;
+
+		l1--;
+		__unsafe {
+			eq = !memcmp(__unsafe_forge_bidi_indexable(const char *,
+								   s1, l2),
+				     __unsafe_forge_bidi_indexable(const char *,
+								   s2, l2),
+				     l2);
+		}
+		if (eq) {
+			__unsafe {
+				return __unsafe_forge_single(char *, s1);
+			}
+		}
+		if (l1 < l2 || !*s1)
+			break;
 		s1++;
 	}
-	return NULL;
+	__unsafe {
+		return __unsafe_forge_single(char *, NULL);
+	}
 }
 EXPORT_SYMBOL(strnstr);
 #endif
@@ -786,6 +1184,24 @@ EXPORT_SYMBOL(strnstr);
  */
 void *memchr(const void *s, int c, size_t n)
 {
+#ifdef __SAFE_C__
+	const unsigned char *__bidi_indexable p;
+	size_t rem = n;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(const unsigned char *, s, rem);
+	}
+	while (rem-- != 0) {
+		if ((unsigned char)c == *p++) {
+			__unsafe {
+				return __unsafe_forge_single(void *, p - 1);
+			}
+		}
+	}
+	__unsafe {
+		return __unsafe_forge_single(void *, NULL);
+	}
+#else
 	const unsigned char *p = s;
 	while (n-- != 0) {
         	if ((unsigned char)c == *p++) {
@@ -793,10 +1209,27 @@ void *memchr(const void *s, int c, size_t n)
 		}
 	}
 	return NULL;
+#endif
 }
 EXPORT_SYMBOL(memchr);
 #endif
 
+#ifdef __SAFE_C__
+static void *__safec_nullable check_bytes8(const u8 *__bidi_indexable start,
+					   u8 value, unsigned int bytes)
+{
+	while (bytes) {
+		if (*start != value) {
+			__unsafe {
+				return __unsafe_forge_single(void *, start);
+			}
+		}
+		start++;
+		bytes--;
+	}
+	return NULL;
+}
+#else
 static void *check_bytes8(const u8 *start, u8 value, unsigned int bytes)
 {
 	while (bytes) {
@@ -807,6 +1240,7 @@ static void *check_bytes8(const u8 *start, u8 value, unsigned int bytes)
 	}
 	return NULL;
 }
+#endif
 
 /**
  * memchr_inv - Find an unmatching character in an area of memory.
@@ -823,9 +1257,22 @@ void *memchr_inv(const void *start, int c, size_t bytes)
 	u64 value64;
 	size_t words;
 	unsigned int prefix;
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable s;
 
-	if (bytes <= 16)
-		return check_bytes8(start, value, bytes);
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(const u8 *, start, bytes);
+	}
+#else
+	const u8 *s = start;
+#endif
+
+	if (bytes <= 16) {
+		__unsafe {
+			return __unsafe_forge_single(
+				void *, check_bytes8(s, value, bytes));
+		}
+	}
 
 	value64 = value;
 #if defined(CONFIG_ARCH_HAS_FAST_MULTIPLIER) && BITS_PER_LONG == 64
@@ -841,25 +1288,41 @@ void *memchr_inv(const void *start, int c, size_t bytes)
 
 	prefix = (unsigned long)start % 8;
 	if (prefix) {
+#ifdef __SAFE_C__
+		void *__single __safec_nullable r;
+#else
 		u8 *r;
+#endif
 
 		prefix = 8 - prefix;
-		r = check_bytes8(start, value, prefix);
+		r = check_bytes8(s, value, prefix);
 		if (r)
 			return r;
-		start += prefix;
+		s += prefix;
 		bytes -= prefix;
 	}
 
 	words = bytes / 8;
 
 	while (words) {
-		if (*(u64 *)start != value64)
-			return check_bytes8(start, value, 8);
-		start += 8;
+		u64 w;
+
+		__unsafe {
+			w = *(const u64 *)s;
+		}
+		if (w != value64) {
+			__unsafe {
+				return __unsafe_forge_single(
+					void *, check_bytes8(s, value, 8));
+			}
+		}
+		s += 8;
 		words--;
 	}
 
-	return check_bytes8(start, value, bytes % 8);
+	__unsafe {
+		return __unsafe_forge_single(
+			void *, check_bytes8(s, value, bytes % 8));
+	}
 }
 EXPORT_SYMBOL(memchr_inv);

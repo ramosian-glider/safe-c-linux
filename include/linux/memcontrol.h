@@ -540,7 +540,7 @@ static inline bool PageMemcgKmem(const struct page *page)
 	return folio_memcg_kmem(page_folio(page));
 }
 
-static inline bool mem_cgroup_is_root(const struct mem_cgroup *memcg)
+static inline bool mem_cgroup_is_root(const struct mem_cgroup *__safec_nullable memcg)
 {
 	return (memcg == root_mem_cgroup);
 }
@@ -658,7 +658,7 @@ static inline bool mem_cgroup_below_min(const struct mem_cgroup *target,
 		page_counter_read(&memcg->memory);
 }
 
-int __mem_cgroup_charge(struct folio *folio, struct mm_struct *mm, gfp_t gfp);
+int __mem_cgroup_charge(struct folio *folio, struct mm_struct *__safec_nullable mm, gfp_t gfp);
 
 /**
  * mem_cgroup_charge - Charge a newly allocated folio to a cgroup.
@@ -674,7 +674,7 @@ int __mem_cgroup_charge(struct folio *folio, struct mm_struct *mm, gfp_t gfp);
  *
  * Return: 0 on success. Otherwise, an error code is returned.
  */
-static inline int mem_cgroup_charge(struct folio *folio, struct mm_struct *mm,
+static inline int mem_cgroup_charge(struct folio *folio, struct mm_struct *__safec_nullable mm,
 				    gfp_t gfp)
 {
 	if (mem_cgroup_disabled())
@@ -834,10 +834,12 @@ static inline void mem_cgroup_put(struct mem_cgroup *memcg)
 #define mem_cgroup_from_counter(counter, member)	\
 	container_of(counter, struct mem_cgroup, member)
 
-struct mem_cgroup *mem_cgroup_iter(struct mem_cgroup *,
-				   struct mem_cgroup *,
-				   struct mem_cgroup_reclaim_cookie *);
-void mem_cgroup_iter_break(struct mem_cgroup *, struct mem_cgroup *);
+struct mem_cgroup *__safec_nullable
+mem_cgroup_iter(struct mem_cgroup *__safec_nullable,
+		struct mem_cgroup *__safec_nullable,
+		struct mem_cgroup_reclaim_cookie *__safec_nullable);
+void mem_cgroup_iter_break(struct mem_cgroup *__safec_nullable,
+			   struct mem_cgroup *__safec_nullable);
 void mem_cgroup_scan_tasks(struct mem_cgroup *memcg,
 			   int (*)(struct task_struct *, void *), void *arg);
 
@@ -850,7 +852,7 @@ static inline unsigned short mem_cgroup_private_id(const struct mem_cgroup *memc
 }
 struct mem_cgroup *mem_cgroup_from_private_id(unsigned short id);
 
-static inline u64 mem_cgroup_id(const struct mem_cgroup *memcg)
+static inline u64 mem_cgroup_id(const struct mem_cgroup *__safec_nullable memcg)
 {
 	return memcg ? cgroup_id(memcg->css.cgroup) : 0;
 }
@@ -992,8 +994,8 @@ void mem_cgroup_flush_stats_ratelimited(struct mem_cgroup *memcg);
 
 void mod_lruvec_kmem_state(void *p, enum node_stat_item idx, int val);
 
-void count_memcg_events(struct mem_cgroup *memcg, enum vm_event_item idx,
-			unsigned long count);
+void count_memcg_events(struct mem_cgroup *__safec_nullable memcg,
+			enum vm_event_item idx, unsigned long count);
 
 static inline void count_memcg_folio_events(const struct folio *folio,
 		enum vm_event_item idx, unsigned long nr)
@@ -1030,10 +1032,10 @@ static inline void count_memcg_event_mm(struct mm_struct *mm,
 	count_memcg_events_mm(mm, idx, 1);
 }
 
-void __memcg_memory_event(struct mem_cgroup *memcg,
+void __memcg_memory_event(struct mem_cgroup *__safec_nullable memcg,
 			  enum memcg_memory_event event, bool allow_spinning);
 
-static inline void memcg_memory_event(struct mem_cgroup *memcg,
+static inline void memcg_memory_event(struct mem_cgroup *__safec_nullable memcg,
 				      enum memcg_memory_event event)
 {
 	__memcg_memory_event(memcg, event, true);
@@ -1080,7 +1082,7 @@ void mem_cgroup_flush_workqueue(void);
 extern int mem_cgroup_init(void);
 #else /* CONFIG_MEMCG */
 
-static inline struct mem_cgroup *obj_cgroup_memcg(const struct obj_cgroup *objcg)
+static inline struct mem_cgroup *__safec_nullable obj_cgroup_memcg(const struct obj_cgroup *objcg)
 {
 	return NULL;
 }
@@ -1089,7 +1091,7 @@ static inline struct mem_cgroup *obj_cgroup_memcg(const struct obj_cgroup *objcg
 
 #define root_mem_cgroup		(NULL)
 
-static inline struct mem_cgroup *folio_memcg(const struct folio *folio)
+static inline struct mem_cgroup *__safec_nullable folio_memcg(const struct folio *folio)
 {
 	return NULL;
 }
@@ -1099,17 +1101,17 @@ static inline bool folio_memcg_charged(const struct folio *folio)
 	return false;
 }
 
-static inline struct mem_cgroup *folio_memcg_check(const struct folio *folio)
+static inline struct mem_cgroup *__safec_nullable folio_memcg_check(const struct folio *folio)
 {
 	return NULL;
 }
 
-static inline struct mem_cgroup *page_memcg_check(const struct page *page)
+static inline struct mem_cgroup *__safec_nullable page_memcg_check(const struct page *page)
 {
 	return NULL;
 }
 
-static inline struct mem_cgroup *get_mem_cgroup_from_objcg(const struct obj_cgroup *objcg)
+static inline struct mem_cgroup *__safec_nullable get_mem_cgroup_from_objcg(const struct obj_cgroup *objcg)
 {
 	return NULL;
 }
@@ -1124,7 +1126,7 @@ static inline bool PageMemcgKmem(const struct page *page)
 	return false;
 }
 
-static inline bool mem_cgroup_is_root(const struct mem_cgroup *memcg)
+static inline bool mem_cgroup_is_root(const struct mem_cgroup *__safec_nullable memcg)
 {
 	return true;
 }
@@ -1144,7 +1146,7 @@ static inline bool mem_cgroup_disabled(void)
 	return true;
 }
 
-static inline void memcg_memory_event(struct mem_cgroup *memcg,
+static inline void memcg_memory_event(struct mem_cgroup *__safec_nullable memcg,
 				      enum memcg_memory_event event)
 {
 }
@@ -1154,8 +1156,8 @@ static inline void memcg_memory_event_mm(struct mm_struct *mm,
 {
 }
 
-static inline void mem_cgroup_protection(const struct mem_cgroup *root,
-					 const struct mem_cgroup *memcg,
+static inline void mem_cgroup_protection(const struct mem_cgroup *__safec_nullable root,
+					 const struct mem_cgroup *__safec_nullable memcg,
 					 unsigned long *min,
 					 unsigned long *low,
 					 unsigned long *usage)
@@ -1163,30 +1165,30 @@ static inline void mem_cgroup_protection(const struct mem_cgroup *root,
 	*min = *low = *usage = 0;
 }
 
-static inline void mem_cgroup_calculate_protection(struct mem_cgroup *root,
-						   struct mem_cgroup *memcg)
+static inline void mem_cgroup_calculate_protection(struct mem_cgroup *__safec_nullable root,
+						   struct mem_cgroup *__safec_nullable memcg)
 {
 }
 
-static inline bool mem_cgroup_unprotected(const struct mem_cgroup *target,
-					  const struct mem_cgroup *memcg)
+static inline bool mem_cgroup_unprotected(const struct mem_cgroup *__safec_nullable target,
+					  const struct mem_cgroup *__safec_nullable memcg)
 {
 	return true;
 }
-static inline bool mem_cgroup_below_low(const struct mem_cgroup *target,
-					const struct mem_cgroup *memcg)
+static inline bool mem_cgroup_below_low(const struct mem_cgroup *__safec_nullable target,
+					const struct mem_cgroup *__safec_nullable memcg)
 {
 	return false;
 }
 
-static inline bool mem_cgroup_below_min(const struct mem_cgroup *target,
-					const struct mem_cgroup *memcg)
+static inline bool mem_cgroup_below_min(const struct mem_cgroup *__safec_nullable target,
+					const struct mem_cgroup *__safec_nullable memcg)
 {
 	return false;
 }
 
 static inline int mem_cgroup_charge(struct folio *folio,
-		struct mm_struct *mm, gfp_t gfp)
+		struct mm_struct *__safec_nullable mm, gfp_t gfp)
 {
 	return 0;
 }
@@ -1220,7 +1222,7 @@ static inline void mem_cgroup_migrate(struct folio *old, struct folio *new)
 {
 }
 
-static inline struct lruvec *mem_cgroup_lruvec(const struct mem_cgroup *memcg,
+static inline struct lruvec *mem_cgroup_lruvec(const struct mem_cgroup *__safec_nullable memcg,
 					       struct pglist_data *pgdat)
 {
 	return &pgdat->__lruvec;
@@ -1232,7 +1234,7 @@ static inline struct lruvec *folio_lruvec(const struct folio *folio)
 	return &pgdat->__lruvec;
 }
 
-static inline struct mem_cgroup *parent_mem_cgroup(const struct mem_cgroup *memcg)
+static inline struct mem_cgroup *__safec_nullable parent_mem_cgroup(const struct mem_cgroup *memcg)
 {
 	return NULL;
 }
@@ -1243,23 +1245,23 @@ static inline bool mm_match_cgroup(struct mm_struct *mm,
 	return true;
 }
 
-static inline struct mem_cgroup *get_mem_cgroup_from_mm(struct mm_struct *mm)
+static inline struct mem_cgroup *__safec_nullable get_mem_cgroup_from_mm(struct mm_struct *mm)
 {
 	return NULL;
 }
 
-static inline struct mem_cgroup *get_mem_cgroup_from_current(void)
+static inline struct mem_cgroup *__safec_nullable get_mem_cgroup_from_current(void)
 {
 	return NULL;
 }
 
-static inline struct mem_cgroup *get_mem_cgroup_from_folio(const struct folio *folio)
+static inline struct mem_cgroup *__safec_nullable get_mem_cgroup_from_folio(const struct folio *folio)
 {
 	return NULL;
 }
 
 static inline
-struct mem_cgroup *mem_cgroup_from_css(struct cgroup_subsys_state *css)
+struct mem_cgroup *__safec_nullable mem_cgroup_from_css(struct cgroup_subsys_state *css)
 {
 	return NULL;
 }
@@ -1314,16 +1316,16 @@ static inline struct lruvec *folio_lruvec_lock_irqsave(const struct folio *folio
 	return &pgdat->__lruvec;
 }
 
-static inline struct mem_cgroup *
-mem_cgroup_iter(struct mem_cgroup *root,
-		struct mem_cgroup *prev,
-		struct mem_cgroup_reclaim_cookie *reclaim)
+static inline struct mem_cgroup *__safec_nullable
+mem_cgroup_iter(struct mem_cgroup *__safec_nullable root,
+		struct mem_cgroup *__safec_nullable prev,
+		struct mem_cgroup_reclaim_cookie *__safec_nullable reclaim)
 {
 	return NULL;
 }
 
-static inline void mem_cgroup_iter_break(struct mem_cgroup *root,
-					 struct mem_cgroup *prev)
+static inline void mem_cgroup_iter_break(struct mem_cgroup *__safec_nullable root,
+					 struct mem_cgroup *__safec_nullable prev)
 {
 }
 
@@ -1337,34 +1339,34 @@ static inline unsigned short mem_cgroup_private_id(const struct mem_cgroup *memc
 	return 0;
 }
 
-static inline struct mem_cgroup *mem_cgroup_from_private_id(unsigned short id)
+static inline struct mem_cgroup *__safec_nullable mem_cgroup_from_private_id(unsigned short id)
 {
 	WARN_ON_ONCE(id);
 	/* XXX: This should always return root_mem_cgroup */
 	return NULL;
 }
 
-static inline u64 mem_cgroup_id(const struct mem_cgroup *memcg)
+static inline u64 mem_cgroup_id(const struct mem_cgroup *__safec_nullable memcg)
 {
 	return 0;
 }
 
-static inline struct mem_cgroup *mem_cgroup_get_from_id(u64 id)
+static inline struct mem_cgroup *__safec_nullable mem_cgroup_get_from_id(u64 id)
 {
 	return NULL;
 }
 
-static inline struct mem_cgroup *mem_cgroup_from_seq(struct seq_file *m)
+static inline struct mem_cgroup *__safec_nullable mem_cgroup_from_seq(struct seq_file *m)
 {
 	return NULL;
 }
 
-static inline struct mem_cgroup *lruvec_memcg(const struct lruvec *lruvec)
+static inline struct mem_cgroup *__safec_nullable lruvec_memcg(const struct lruvec *lruvec)
 {
 	return NULL;
 }
 
-static inline bool mem_cgroup_online(struct mem_cgroup *memcg)
+static inline bool mem_cgroup_online(struct mem_cgroup *__safec_nullable memcg)
 {
 	return true;
 }
@@ -1396,7 +1398,7 @@ static inline void mem_cgroup_handle_over_high(gfp_t gfp_mask)
 {
 }
 
-static inline struct mem_cgroup *mem_cgroup_get_oom_group(
+static inline struct mem_cgroup *__safec_nullable mem_cgroup_get_oom_group(
 	struct task_struct *victim, struct mem_cgroup *oom_domain)
 {
 	return NULL;
@@ -1476,7 +1478,7 @@ static inline void mod_lruvec_kmem_state(void *p, enum node_stat_item idx,
 	mod_node_page_state(page_pgdat(page), idx, val);
 }
 
-static inline void count_memcg_events(struct mem_cgroup *memcg,
+static inline void count_memcg_events(struct mem_cgroup *__safec_nullable memcg,
 					enum vm_event_item idx,
 					unsigned long count)
 {
@@ -1516,7 +1518,7 @@ static inline void mem_cgroup_flush_workqueue(void) { }
 static inline int mem_cgroup_init(void) { return 0; }
 #endif /* CONFIG_MEMCG */
 
-static inline struct lruvec *parent_lruvec(const struct lruvec *lruvec)
+static inline struct lruvec *__safec_nullable parent_lruvec(const struct lruvec *lruvec)
 {
 	struct mem_cgroup *memcg;
 
@@ -1646,7 +1648,7 @@ void mem_cgroup_flush_foreign(struct bdi_writeback *wb);
 
 #else	/* CONFIG_CGROUP_WRITEBACK */
 
-static inline struct wb_domain *mem_cgroup_wb_domain(struct bdi_writeback *wb)
+static inline struct wb_domain *__safec_nullable mem_cgroup_wb_domain(struct bdi_writeback *wb)
 {
 	return NULL;
 }
@@ -1847,9 +1849,9 @@ static inline void count_objcg_events(struct obj_cgroup *objcg,
 	rcu_read_unlock();
 }
 
-void mem_cgroup_node_filter_allowed(struct mem_cgroup *memcg, nodemask_t *mask);
+void mem_cgroup_node_filter_allowed(struct mem_cgroup *__safec_nullable memcg, nodemask_t *mask);
 
-void mem_cgroup_show_protected_memory(struct mem_cgroup *memcg);
+void mem_cgroup_show_protected_memory(struct mem_cgroup *__safec_nullable memcg);
 
 static inline bool memcg_is_dying(struct mem_cgroup *memcg)
 {
@@ -1882,7 +1884,7 @@ static inline void __memcg_kmem_uncharge_page(struct page *page, int order)
 {
 }
 
-static inline struct obj_cgroup *get_obj_cgroup_from_folio(const struct folio *folio)
+static inline struct obj_cgroup *__safec_nullable get_obj_cgroup_from_folio(const struct folio *folio)
 {
 	return NULL;
 }
@@ -1902,7 +1904,7 @@ static inline int memcg_kmem_id(const struct mem_cgroup *memcg)
 	return -1;
 }
 
-static inline struct mem_cgroup *mem_cgroup_from_virt(void *p)
+static inline struct mem_cgroup *__safec_nullable mem_cgroup_from_virt(void *p)
 {
 	return NULL;
 }
@@ -1918,12 +1920,12 @@ static inline ino_t page_cgroup_ino(const struct page *page)
 	return 0;
 }
 
-static inline void mem_cgroup_node_filter_allowed(struct mem_cgroup *memcg,
+static inline void mem_cgroup_node_filter_allowed(struct mem_cgroup *__safec_nullable memcg,
 						  nodemask_t *mask)
 {
 }
 
-static inline void mem_cgroup_show_protected_memory(struct mem_cgroup *memcg)
+static inline void mem_cgroup_show_protected_memory(struct mem_cgroup *__safec_nullable memcg)
 {
 }
 

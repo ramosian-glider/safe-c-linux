@@ -1473,7 +1473,7 @@ struct clk_hw *__clk_get_hw(struct clk *clk);
 #else
 static inline struct clk_hw *__clk_get_hw(struct clk *clk)
 {
-	return (struct clk_hw *)clk;
+	__unsafe { return (struct clk_hw *)clk; }
 }
 #endif
 
@@ -1753,22 +1753,22 @@ static inline void of_clk_del_provider(struct device_node *np) {}
 static inline struct clk *of_clk_src_simple_get(
 	struct of_phandle_args *clkspec, void *data)
 {
-	return ERR_PTR(-ENOENT);
+	__unsafe { return ERR_PTR(-ENOENT); }
 }
 static inline struct clk_hw *
 of_clk_hw_simple_get(struct of_phandle_args *clkspec, void *data)
 {
-	return ERR_PTR(-ENOENT);
+	__unsafe { return ERR_PTR(-ENOENT); }
 }
 static inline struct clk *of_clk_src_onecell_get(
 	struct of_phandle_args *clkspec, void *data)
 {
-	return ERR_PTR(-ENOENT);
+	__unsafe { return ERR_PTR(-ENOENT); }
 }
 static inline struct clk_hw *
 of_clk_hw_onecell_get(struct of_phandle_args *clkspec, void *data)
 {
-	return ERR_PTR(-ENOENT);
+	__unsafe { return ERR_PTR(-ENOENT); }
 }
 static inline int of_clk_parent_fill(struct device_node *np,
 				     const char **parents, unsigned int size)

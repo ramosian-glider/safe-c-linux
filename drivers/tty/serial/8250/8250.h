@@ -60,7 +60,7 @@ struct old_serial_port {
 	unsigned int irq;
 	upf_t        flags;
 	unsigned char io_type;
-	unsigned char __iomem *iomem_base;
+	unsigned char __iomem *__safec_nullable iomem_base;
 	unsigned short iomem_reg_shift;
 };
 
@@ -120,13 +120,13 @@ void serial8250_register_ports(struct uart_driver *drv, struct device *dev);
 
 /* Legacy ISA bus related APIs */
 typedef void (*serial8250_isa_config_fn)(int, struct uart_port *, u32 *);
-extern serial8250_isa_config_fn serial8250_isa_config;
+extern void (*__safec_nullable serial8250_isa_config)(int, struct uart_port *, u32 *);
 
 void serial8250_isa_init_ports(void);
 
-extern struct platform_device *serial8250_isa_devs;
+extern struct platform_device *__safec_nullable serial8250_isa_devs;
 
-extern const struct uart_ops *univ8250_port_base_ops;
+extern const struct uart_ops *__safec_nullable univ8250_port_base_ops;
 extern struct uart_ops univ8250_port_ops;
 
 static inline int serial_in(struct uart_8250_port *up, int offset)
@@ -227,7 +227,7 @@ static inline bool serial8250_clear_THRI(struct uart_8250_port *up)
 	return true;
 }
 
-struct uart_8250_port *serial8250_setup_port(int index);
+struct uart_8250_port *__safec_nullable serial8250_setup_port(int index);
 struct uart_8250_port *serial8250_get_port(int line);
 
 int serial8250_em485_config(struct uart_port *port, struct ktermios *termios,

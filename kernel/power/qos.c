@@ -562,7 +562,9 @@ void freq_constraints_init(struct freq_constraints *qos)
 	c->no_constraint_value = FREQ_QOS_MIN_DEFAULT_VALUE;
 	c->type = PM_QOS_MAX;
 	c->notifiers = &qos->min_freq_notifiers;
-	BLOCKING_INIT_NOTIFIER_HEAD(c->notifiers);
+	__unsafe {
+		BLOCKING_INIT_NOTIFIER_HEAD(c->notifiers);
+	}
 
 	c = &qos->max_freq;
 	plist_head_init(&c->list);
@@ -571,7 +573,9 @@ void freq_constraints_init(struct freq_constraints *qos)
 	c->no_constraint_value = FREQ_QOS_MAX_DEFAULT_VALUE;
 	c->type = PM_QOS_MIN;
 	c->notifiers = &qos->max_freq_notifiers;
-	BLOCKING_INIT_NOTIFIER_HEAD(c->notifiers);
+	__unsafe {
+		BLOCKING_INIT_NOTIFIER_HEAD(c->notifiers);
+	}
 }
 
 /**
@@ -615,6 +619,9 @@ int freq_qos_apply(struct freq_qos_request *req,
 			  enum pm_qos_req_action action, s32 value)
 {
 	int ret;
+
+	if (!req->qos)
+		return -EINVAL;
 
 	switch(req->type) {
 	case FREQ_QOS_MIN:

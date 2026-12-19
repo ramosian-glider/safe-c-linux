@@ -151,7 +151,7 @@ static inline bool pgmap_has_memory_failure(struct dev_pagemap *pgmap)
 	return pgmap->ops && pgmap->ops->memory_failure;
 }
 
-static inline struct vmem_altmap *pgmap_altmap(struct dev_pagemap *pgmap)
+static inline struct vmem_altmap *__safec_nullable pgmap_altmap(struct dev_pagemap *pgmap)
 {
 	if (pgmap->flags & PGMAP_ALTMAP_VALID)
 		return &pgmap->altmap;
@@ -165,9 +165,16 @@ static inline unsigned long pgmap_vmemmap_nr(struct dev_pagemap *pgmap)
 
 static inline bool folio_is_device_private(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	bool __ret = false;
+	if (IS_ENABLED(CONFIG_DEVICE_PRIVATE) && folio_is_zone_device(folio))
+		__unsafe { __ret = folio->pgmap->type == MEMORY_DEVICE_PRIVATE; }
+	return __ret;
+#else
 	return IS_ENABLED(CONFIG_DEVICE_PRIVATE) &&
 		folio_is_zone_device(folio) &&
 		folio->pgmap->type == MEMORY_DEVICE_PRIVATE;
+#endif
 }
 
 static inline bool is_device_private_page(const struct page *page)
@@ -178,21 +185,34 @@ static inline bool is_device_private_page(const struct page *page)
 
 static inline bool folio_is_pci_p2pdma(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	bool __ret = false;
+	if (IS_ENABLED(CONFIG_PCI_P2PDMA) && folio_is_zone_device(folio))
+		__unsafe { __ret = folio->pgmap->type == MEMORY_DEVICE_PCI_P2PDMA; }
+	return __ret;
+#else
 	return IS_ENABLED(CONFIG_PCI_P2PDMA) &&
 		folio_is_zone_device(folio) &&
 		folio->pgmap->type == MEMORY_DEVICE_PCI_P2PDMA;
+#endif
 }
 
 static inline void *folio_zone_device_data(const struct folio *folio)
 {
 	VM_WARN_ON_FOLIO(!folio_is_device_private(folio), folio);
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = folio->page.zone_device_data; }
+	return __ret;
+#else
 	return folio->page.zone_device_data;
+#endif
 }
 
 static inline void folio_set_zone_device_data(struct folio *folio, void *data)
 {
 	VM_WARN_ON_FOLIO(!folio_is_device_private(folio), folio);
-	folio->page.zone_device_data = data;
+	__unsafe { folio->page.zone_device_data = data; }
 }
 
 static inline bool is_pci_p2pdma_page(const struct page *page)
@@ -203,8 +223,15 @@ static inline bool is_pci_p2pdma_page(const struct page *page)
 
 static inline bool folio_is_device_coherent(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	bool __ret = false;
+	if (folio_is_zone_device(folio))
+		__unsafe { __ret = folio->pgmap->type == MEMORY_DEVICE_COHERENT; }
+	return __ret;
+#else
 	return folio_is_zone_device(folio) &&
 		folio->pgmap->type == MEMORY_DEVICE_COHERENT;
+#endif
 }
 
 static inline bool is_device_coherent_page(const struct page *page)
@@ -214,8 +241,15 @@ static inline bool is_device_coherent_page(const struct page *page)
 
 static inline bool folio_is_fsdax(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	bool __ret = false;
+	if (folio_is_zone_device(folio))
+		__unsafe { __ret = folio->pgmap->type == MEMORY_DEVICE_FS_DAX; }
+	return __ret;
+#else
 	return folio_is_zone_device(folio) &&
 		folio->pgmap->type == MEMORY_DEVICE_FS_DAX;
+#endif
 }
 
 static inline bool is_fsdax_page(const struct page *page)
@@ -279,7 +313,7 @@ static inline void devm_memunmap_pages(struct device *dev,
 {
 }
 
-static inline struct dev_pagemap *get_dev_pagemap(unsigned long pfn)
+static inline struct dev_pagemap *__safec_nullable get_dev_pagemap(unsigned long pfn)
 {
 	return NULL;
 }

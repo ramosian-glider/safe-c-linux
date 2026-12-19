@@ -111,6 +111,13 @@ struct bunzip_data {
 };
 
 
+static void INIT _bunzip_error(void (*error)(char *x), const char *msg)
+{
+	__unsafe {
+		error(__unsafe_forge_single(char *, msg));
+	}
+}
+
 /* Return the next nnn bits of input.  All reads from the compressed input
    are done through this function.  All reads are big endian */
 static unsigned int INIT get_bits(struct bunzip_data *bd, char bits_wanted)
@@ -141,7 +148,14 @@ static unsigned int INIT get_bits(struct bunzip_data *bd, char bits_wanted)
 			bd->inbufBitCount = 0;
 		}
 		/* Grab next 8 bits of input from buffer. */
+#ifdef __SAFE_C__
+		__unsafe {
+			unsigned char *__unsafe_indexable inbuf = bd->inbuf;
+			bd->inbufBits = (bd->inbufBits << 8) | inbuf[bd->inbufPos++];
+		}
+#else
 		bd->inbufBits = (bd->inbufBits << 8)|bd->inbuf[bd->inbufPos++];
+#endif
 		bd->inbufBitCount += 8;
 	}
 	/* Calculate result */
@@ -155,14 +169,32 @@ static unsigned int INIT get_bits(struct bunzip_data *bd, char bits_wanted)
 
 static int INIT get_next_block(struct bunzip_data *bd)
 {
+#ifdef __SAFE_C__
+	struct group_data *__unsafe_indexable hufGroup;
+	int *__unsafe_indexable base;
+	int *__unsafe_indexable limit;
+	unsigned int *__unsafe_indexable dbuf;
+	unsigned char *__unsafe_indexable inbuf;
+#else
 	struct group_data *hufGroup = NULL;
 	int *base = NULL;
 	int *limit = NULL;
+	unsigned int *dbuf;
+#endif
 	int dbufCount, nextSym, dbufSize, groupCount, selector,
 		i, j, k, t, runPos, symCount, symTotal, nSelectors, *byteCount;
 	unsigned char uc, *symToByte, *mtfSymbol, *selectors;
-	unsigned int *dbuf, origPtr;
+	unsigned int origPtr;
 
+#ifdef __SAFE_C__
+	__unsafe {
+	hufGroup = bd->groups;
+	base = hufGroup->base;
+	limit = hufGroup->limit;
+	inbuf = bd->inbuf;
+#else
+	{
+#endif
 	dbuf = bd->dbuf;
 	dbufSize = bd->dbufSize;
 	selectors = bd->selectors;
@@ -384,7 +416,11 @@ static int INIT get_next_block(struct bunzip_data *bd)
 				goto got_huff_bits;
 			}
 			bd->inbufBits =
+#ifdef __SAFE_C__
+				(bd->inbufBits << 8)|inbuf[bd->inbufPos++];
+#else
 				(bd->inbufBits << 8)|bd->inbuf[bd->inbufPos++];
+#endif
 			bd->inbufBitCount += 8;
 		}
 		bd->inbufBitCount -= hufGroup->maxLen;
@@ -516,6 +552,7 @@ got_huff_bits:
 	bd->writeCount = dbufCount;
 
 	return RETVAL_OK;
+	}
 }
 
 /* Undo burrows-wheeler transform on intermediate buffer to produce output.
@@ -527,7 +564,12 @@ got_huff_bits:
 
 static int INIT read_bunzip(struct bunzip_data *bd, char *outbuf, int len)
 {
+#ifdef __SAFE_C__
+	const unsigned int *__unsafe_indexable dbuf;
+	char *__unsafe_indexable outp;
+#else
 	const unsigned int *dbuf;
+#endif
 	int pos, xcurrent, previous, gotcount;
 
 	/* If last read was short due to end of file, return last block now */
@@ -535,6 +577,12 @@ static int INIT read_bunzip(struct bunzip_data *bd, char *outbuf, int len)
 		return bd->writeCount;
 
 	gotcount = 0;
+#ifdef __SAFE_C__
+	__unsafe {
+	outp = outbuf;
+#else
+	{
+#endif
 	dbuf = bd->dbuf;
 	pos = bd->writePos;
 	xcurrent = bd->writeCurrent;
@@ -557,7 +605,11 @@ static int INIT read_bunzip(struct bunzip_data *bd, char *outbuf, int len)
 				return len;
 			}
 			/* Write next byte into output buffer, updating CRC */
+#ifdef __SAFE_C__
+			outp[gotcount++] = xcurrent;
+#else
 			outbuf[gotcount++] = xcurrent;
+#endif
 			bd->writeCRC = (((bd->writeCRC) << 8)
 				^bd->crc32Table[((bd->writeCRC) >> 24)
 				^xcurrent]);
@@ -621,6 +673,7 @@ decode_next_byte:
 	pos = bd->writePos;
 	xcurrent = bd->writeCurrent;
 	goto decode_next_byte;
+	}
 }
 
 static long INIT nofill(void *buf, unsigned long len)
@@ -649,7 +702,9 @@ static int INIT start_bunzip(struct bunzip_data **bdp, void *inbuf, long len,
 		return RETVAL_OUT_OF_MEMORY;
 	memset(bd, 0, sizeof(struct bunzip_data));
 	/* Setup input buffer */
-	bd->inbuf = inbuf;
+	__unsafe {
+		bd->inbuf = __unsafe_forge_single(unsigned char *, inbuf);
+	}
 	bd->inbufCount = len;
 	if (fill != NULL)
 		bd->fill = fill;
@@ -673,9 +728,20 @@ static int INIT start_bunzip(struct bunzip_data **bdp, void *inbuf, long len,
 	   uncompressed data.  Allocate intermediate buffer for block. */
 	bd->dbufSize = 100000*(i-BZh0);
 
+#ifdef __SAFE_C__
+	{
+		unsigned int *__safec_nullable dbuf;
+
+		dbuf = large_malloc(bd->dbufSize * sizeof(int));
+		if (!dbuf)
+			return RETVAL_OUT_OF_MEMORY;
+		bd->dbuf = dbuf;
+	}
+#else
 	bd->dbuf = large_malloc(bd->dbufSize * sizeof(int));
 	if (!bd->dbuf)
 		return RETVAL_OUT_OF_MEMORY;
+#endif
 	return RETVAL_OK;
 }
 
@@ -688,7 +754,7 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 			long *pos,
 			void(*error)(char *x))
 {
-	struct bunzip_data *bd;
+	struct bunzip_data *__single bd;
 	int i = -1;
 	unsigned char *inbuf;
 
@@ -696,7 +762,7 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 		outbuf = malloc(BZIP2_IOBUF_SIZE);
 
 	if (!outbuf) {
-		error("Could not allocate output buffer");
+		_bunzip_error(error, "Could not allocate output buffer");
 		return RETVAL_OUT_OF_MEMORY;
 	}
 	if (buf)
@@ -704,7 +770,7 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 	else
 		inbuf = malloc(BZIP2_IOBUF_SIZE);
 	if (!inbuf) {
-		error("Could not allocate input buffer");
+		_bunzip_error(error, "Could not allocate input buffer");
 		i = RETVAL_OUT_OF_MEMORY;
 		goto exit_0;
 	}
@@ -715,7 +781,14 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 			if (i <= 0)
 				break;
 			if (!flush)
+#ifdef __SAFE_C__
+				__unsafe {
+					outbuf = __unsafe_forge_single(unsigned char *,
+						((unsigned char *__unsafe_indexable)outbuf) + i);
+				}
+#else
 				outbuf += i;
+#endif
 			else
 				if (i != flush(outbuf, i)) {
 					i = RETVAL_UNEXPECTED_OUTPUT_EOF;
@@ -726,11 +799,11 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 	/* Check CRC and release memory */
 	if (i == RETVAL_LAST_BLOCK) {
 		if (bd->headerCRC != bd->totalCRC)
-			error("Data integrity error when decompressing.");
+			_bunzip_error(error, "Data integrity error when decompressing.");
 		else
 			i = RETVAL_OK;
 	} else if (i == RETVAL_UNEXPECTED_OUTPUT_EOF) {
-		error("Compressed file ends unexpectedly");
+		_bunzip_error(error, "Compressed file ends unexpectedly");
 	}
 	if (!bd)
 		goto exit_1;

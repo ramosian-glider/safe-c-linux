@@ -13,7 +13,7 @@ struct cpu_signature {
 
 struct ucode_cpu_info {
 	struct cpu_signature	cpu_sig;
-	void			*mc;
+	void			*__safec_nullable mc;
 };
 
 #ifdef CONFIG_MICROCODE

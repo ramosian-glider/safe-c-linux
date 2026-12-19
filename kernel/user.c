@@ -90,7 +90,25 @@ EXPORT_SYMBOL_GPL(init_user_ns);
 #define __uidhashfn(uid)	(((uid >> UIDHASH_BITS) + uid) & UIDHASH_MASK)
 #define uidhashentry(uid)	(uidhash_table + __uidhashfn((__kuid_val(uid))))
 
+#ifdef __SAFE_C__
+static struct kmem_cache *__safec_nullable uid_cachep;
+
+__unsafe static __always_inline void __safec_kmem_cache_free_uid(
+	struct kmem_cache *s, struct user_struct *p)
+{
+	kmem_cache_free(s, p);
+}
+
+__unsafe static __always_inline struct user_struct *__safec_nullable
+__safec_kmem_cache_zalloc_uid(struct kmem_cache *s, gfp_t flags)
+{
+	return kmem_cache_zalloc(s, flags);
+}
+#else
 static struct kmem_cache *uid_cachep;
+#define __safec_kmem_cache_free_uid(s, p) kmem_cache_free(s, p)
+#define __safec_kmem_cache_zalloc_uid(s, flags) kmem_cache_zalloc(s, flags)
+#endif
 static struct hlist_head uidhash_table[UIDHASH_SZ];
 
 /*
@@ -124,7 +142,7 @@ static void uid_hash_remove(struct user_struct *up)
 	hlist_del_init(&up->uidhash_node);
 }
 
-static struct user_struct *uid_hash_find(kuid_t uid, struct hlist_head *hashent)
+static struct user_struct *__safec_nullable uid_hash_find(kuid_t uid, struct hlist_head *hashent)
 {
 	struct user_struct *user;
 
@@ -164,7 +182,8 @@ static void free_user(struct user_struct *up, unsigned long flags)
 	uid_hash_remove(up);
 	spin_unlock_irqrestore(&uidhash_lock, flags);
 	user_epoll_free(up);
-	kmem_cache_free(uid_cachep, up);
+	if (likely(uid_cachep))
+		__safec_kmem_cache_free_uid(uid_cachep, up);
 }
 
 /*
@@ -175,7 +194,7 @@ static void free_user(struct user_struct *up, unsigned long flags)
  */
 struct user_struct *find_user(kuid_t uid)
 {
-	struct user_struct *ret;
+	struct user_struct *__safec_nullable ret;
 	unsigned long flags;
 
 	spin_lock_irqsave(&uidhash_lock, flags);
@@ -199,21 +218,28 @@ EXPORT_SYMBOL_GPL(free_uid);
 struct user_struct *alloc_uid(kuid_t uid)
 {
 	struct hlist_head *hashent = uidhashentry(uid);
+#ifdef __SAFE_C__
+	struct user_struct *__safec_nullable up;
+	struct user_struct *__safec_nullable __single new;
+#else
 	struct user_struct *up, *new;
+#endif
 
 	spin_lock_irq(&uidhash_lock);
 	up = uid_hash_find(uid, hashent);
 	spin_unlock_irq(&uidhash_lock);
 
 	if (!up) {
-		new = kmem_cache_zalloc(uid_cachep, GFP_KERNEL);
+		if (unlikely(!uid_cachep))
+			return NULL;
+		new = __safec_kmem_cache_zalloc_uid(uid_cachep, GFP_KERNEL);
 		if (!new)
 			return NULL;
 
 		new->uid = uid;
 		refcount_set(&new->__count, 1);
 		if (user_epoll_alloc(new)) {
-			kmem_cache_free(uid_cachep, new);
+			__safec_kmem_cache_free_uid(uid_cachep, new);
 			return NULL;
 		}
 		ratelimit_state_init(&new->ratelimit, HZ, 100);
@@ -227,7 +253,7 @@ struct user_struct *alloc_uid(kuid_t uid)
 		up = uid_hash_find(uid, hashent);
 		if (up) {
 			user_epoll_free(new);
-			kmem_cache_free(uid_cachep, new);
+			__safec_kmem_cache_free_uid(uid_cachep, new);
 		} else {
 			uid_hash_insert(new, hashent);
 			up = new;

@@ -24,12 +24,16 @@ struct page **dma_common_find_pages(void *cpu_addr)
 void *dma_common_pages_remap(struct page **pages, size_t size,
 			 pgprot_t prot, const void *caller)
 {
-	void *vaddr;
+	void *__single vaddr;
 
 	vaddr = vmap(pages, PAGE_ALIGN(size) >> PAGE_SHIFT,
 		     VM_DMA_COHERENT, prot);
-	if (vaddr)
-		find_vm_area(vaddr)->pages = pages;
+	if (vaddr) {
+		struct vm_struct *area = find_vm_area(vaddr);
+
+		if (area)
+			area->pages = pages;
+	}
 	return vaddr;
 }
 
@@ -42,14 +46,26 @@ void *dma_common_contiguous_remap(struct page *page, size_t size,
 {
 	int count = PAGE_ALIGN(size) >> PAGE_SHIFT;
 	struct page **pages;
+#ifdef __SAFE_C__
+	struct page *__bidi_indexable p;
+	void *__single vaddr;
+#else
+	struct page *p = page;
 	void *vaddr;
+#endif
 	int i;
 
 	pages = kvmalloc_objs(struct page *, count);
 	if (!pages)
 		return NULL;
+#ifdef __SAFE_C__
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(struct page *, page,
+						  (size_t)count * sizeof(*page));
+	}
+#endif
 	for (i = 0; i < count; i++)
-		pages[i] = page++;
+		pages[i] = &p[i];
 	vaddr = vmap(pages, count, VM_DMA_COHERENT, prot);
 	kvfree(pages);
 

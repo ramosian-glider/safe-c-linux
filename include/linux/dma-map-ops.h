@@ -67,12 +67,7 @@ struct dma_map_ops {
 #ifdef CONFIG_ARCH_HAS_DMA_OPS
 #include <asm/dma-mapping.h>
 
-static inline const struct dma_map_ops *get_dma_ops(struct device *dev)
-{
-	if (dev->dma_ops)
-		return dev->dma_ops;
-	return get_arch_dma_ops();
-}
+static inline const struct dma_map_ops *__safec_nullable get_dma_ops(struct device *dev)
 
 static inline void set_dma_ops(struct device *dev,
 			       const struct dma_map_ops *dma_ops)
@@ -80,7 +75,7 @@ static inline void set_dma_ops(struct device *dev,
 	dev->dma_ops = dma_ops;
 }
 #else /* CONFIG_ARCH_HAS_DMA_OPS */
-static inline const struct dma_map_ops *get_dma_ops(struct device *dev)
+static inline const struct dma_map_ops *__safec_nullable get_dma_ops(struct device *dev)
 {
 	return NULL;
 }
@@ -91,27 +86,27 @@ static inline void set_dma_ops(struct device *dev,
 #endif /* CONFIG_ARCH_HAS_DMA_OPS */
 
 #ifdef CONFIG_DMA_CMA
-struct cma *dev_get_cma_area(struct device *dev);
-struct cma *dma_contiguous_get_area_by_idx(unsigned int idx);
+struct cma *__safec_nullable dev_get_cma_area(struct device *__safec_nullable dev);
+struct cma *__safec_nullable dma_contiguous_get_area_by_idx(unsigned int idx);
 
 void dma_contiguous_reserve(phys_addr_t addr_limit);
 int __init dma_contiguous_reserve_area(phys_addr_t size, phys_addr_t base,
 		phys_addr_t limit, struct cma **res_cma, bool fixed);
 
-struct page *dma_alloc_from_contiguous(struct device *dev, size_t count,
+struct page *__safec_nullable dma_alloc_from_contiguous(struct device *dev, size_t count,
 				       unsigned int order, bool no_warn);
 bool dma_release_from_contiguous(struct device *dev, struct page *pages,
 				 int count);
-struct page *dma_alloc_contiguous(struct device *dev, size_t size, gfp_t gfp);
+struct page *__safec_nullable dma_alloc_contiguous(struct device *dev, size_t size, gfp_t gfp);
 void dma_free_contiguous(struct device *dev, struct page *page, size_t size);
 
 void dma_contiguous_early_fixup(phys_addr_t base, unsigned long size);
 #else /* CONFIG_DMA_CMA */
-static inline struct cma *dev_get_cma_area(struct device *dev)
+static inline struct cma *__safec_nullable dev_get_cma_area(struct device *__safec_nullable dev)
 {
 	return NULL;
 }
-static inline struct cma *dma_contiguous_get_area_by_idx(unsigned int idx)
+static inline struct cma *__safec_nullable dma_contiguous_get_area_by_idx(unsigned int idx)
 {
 	return NULL;
 }
@@ -124,7 +119,7 @@ static inline int dma_contiguous_reserve_area(phys_addr_t size,
 {
 	return -ENOSYS;
 }
-static inline struct page *dma_alloc_from_contiguous(struct device *dev,
+static inline struct page *__safec_nullable dma_alloc_from_contiguous(struct device *dev,
 		size_t count, unsigned int order, bool no_warn)
 {
 	return NULL;
@@ -135,7 +130,7 @@ static inline bool dma_release_from_contiguous(struct device *dev,
 	return false;
 }
 /* Use fallback alloc() and free() when CONFIG_DMA_CMA=n */
-static inline struct page *dma_alloc_contiguous(struct device *dev, size_t size,
+static inline struct page *__safec_nullable dma_alloc_contiguous(struct device *dev, size_t size,
 		gfp_t gfp)
 {
 	return NULL;
@@ -177,7 +172,7 @@ int dma_mmap_from_global_coherent(struct vm_area_struct *vma, void *cpu_addr,
 		size_t size, int *ret);
 int dma_init_global_coherent(phys_addr_t phys_addr, size_t size);
 #else
-static inline void *dma_alloc_from_global_coherent(struct device *dev,
+static inline void *__safec_nullable dma_alloc_from_global_coherent(struct device *dev,
 		ssize_t size, dma_addr_t *dma_handle)
 {
 	return NULL;
@@ -204,14 +199,14 @@ struct page *dma_common_alloc_pages(struct device *dev, size_t size,
 void dma_common_free_pages(struct device *dev, size_t size, struct page *vaddr,
 		dma_addr_t dma_handle, enum dma_data_direction dir);
 
-struct page **dma_common_find_pages(void *cpu_addr);
-void *dma_common_contiguous_remap(struct page *page, size_t size, pgprot_t prot,
+struct page **__safec_nullable dma_common_find_pages(void *cpu_addr);
+void *__safec_nullable dma_common_contiguous_remap(struct page *page, size_t size, pgprot_t prot,
 		const void *caller);
-void *dma_common_pages_remap(struct page **pages, size_t size, pgprot_t prot,
+void *__safec_nullable dma_common_pages_remap(struct page **pages, size_t size, pgprot_t prot,
 		const void *caller);
 void dma_common_free_remap(void *cpu_addr, size_t size);
 
-struct page *dma_alloc_from_pool(struct device *dev, size_t size,
+struct page *__safec_nullable dma_alloc_from_pool(struct device *dev, size_t size,
 		void **cpu_addr, gfp_t flags, unsigned long attrs,
 		bool (*phys_addr_ok)(struct device *, phys_addr_t, size_t));
 bool dma_free_from_pool(struct device *dev, void *start, size_t size);

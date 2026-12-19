@@ -182,7 +182,7 @@ extern u64 cpuidle_poll_time(struct cpuidle_driver *drv,
 			     struct cpuidle_device *dev);
 
 extern int cpuidle_register_driver(struct cpuidle_driver *drv);
-extern struct cpuidle_driver *cpuidle_get_driver(void);
+extern struct cpuidle_driver *__safec_nullable cpuidle_get_driver(void);
 extern void cpuidle_driver_state_disabled(struct cpuidle_driver *drv, int idx,
 					bool disable);
 extern void cpuidle_unregister_driver(struct cpuidle_driver *drv);
@@ -200,8 +200,8 @@ extern int cpuidle_enable_device(struct cpuidle_device *dev);
 extern void cpuidle_disable_device(struct cpuidle_device *dev);
 extern int cpuidle_play_dead(void);
 
-extern struct cpuidle_driver *cpuidle_get_cpu_driver(struct cpuidle_device *dev);
-static inline struct cpuidle_device *cpuidle_get_device(void)
+extern struct cpuidle_driver *__safec_nullable cpuidle_get_cpu_driver(struct cpuidle_device *dev);
+static inline struct cpuidle_device *__safec_nullable cpuidle_get_device(void)
 {return __this_cpu_read(cpuidle_devices); }
 #else
 static inline void disable_cpuidle(void) { }
@@ -220,7 +220,7 @@ static inline u64 cpuidle_poll_time(struct cpuidle_driver *drv,
 {return 0; }
 static inline int cpuidle_register_driver(struct cpuidle_driver *drv)
 {return -ENODEV; }
-static inline struct cpuidle_driver *cpuidle_get_driver(void) {return NULL; }
+static inline struct cpuidle_driver *__safec_nullable cpuidle_get_driver(void) {return NULL; }
 static inline void cpuidle_driver_state_disabled(struct cpuidle_driver *drv,
 					       int idx, bool disable) { }
 static inline void cpuidle_unregister_driver(struct cpuidle_driver *drv) { }
@@ -240,9 +240,9 @@ static inline int cpuidle_enable_device(struct cpuidle_device *dev)
 {return -ENODEV; }
 static inline void cpuidle_disable_device(struct cpuidle_device *dev) { }
 static inline int cpuidle_play_dead(void) {return -ENODEV; }
-static inline struct cpuidle_driver *cpuidle_get_cpu_driver(
+static inline struct cpuidle_driver *__safec_nullable cpuidle_get_cpu_driver(
 	struct cpuidle_device *dev) {return NULL; }
-static inline struct cpuidle_device *cpuidle_get_device(void) {return NULL; }
+static inline struct cpuidle_device *__safec_nullable cpuidle_get_device(void) {return NULL; }
 #endif
 
 #ifdef CONFIG_CPU_IDLE

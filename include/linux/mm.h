@@ -63,7 +63,7 @@ static inline void totalram_pages_add(long count)
 	atomic_long_add(count, &_totalram_pages);
 }
 
-extern void * high_memory;
+extern void *__safec_nullable high_memory;
 
 /*
  * Convert between pages and MB
@@ -143,6 +143,42 @@ extern int mmap_rnd_compat_bits __read_mostly;
 #define	mm_zero_struct_page(pp) __mm_zero_struct_page(pp)
 static inline void __mm_zero_struct_page(struct page *page)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned long *__bidi_indexable _pp = __unsafe_forge_bidi_indexable(
+			unsigned long *, page, sizeof(struct page));
+
+		BUILD_BUG_ON(sizeof(struct page) & 7);
+		BUILD_BUG_ON(sizeof(struct page) < 56);
+		BUILD_BUG_ON(sizeof(struct page) > 96);
+
+		switch (sizeof(struct page)) {
+		case 96:
+			_pp[11] = 0;
+			fallthrough;
+		case 88:
+			_pp[10] = 0;
+			fallthrough;
+		case 80:
+			_pp[9] = 0;
+			fallthrough;
+		case 72:
+			_pp[8] = 0;
+			fallthrough;
+		case 64:
+			_pp[7] = 0;
+			fallthrough;
+		case 56:
+			_pp[6] = 0;
+			_pp[5] = 0;
+			_pp[4] = 0;
+			_pp[3] = 0;
+			_pp[2] = 0;
+			_pp[1] = 0;
+			_pp[0] = 0;
+		}
+	}
+#else
 	unsigned long *_pp = (void *)page;
 
 	 /* Check that struct page is either 56, 64, 72, 80, 88 or 96 bytes */
@@ -175,6 +211,7 @@ static inline void __mm_zero_struct_page(struct page *page)
 		_pp[1] = 0;
 		_pp[0] = 0;
 	}
+#endif
 }
 #else
 #define mm_zero_struct_page(pp)  ((void)memset((pp), 0, sizeof(struct page)))
@@ -232,12 +269,24 @@ static inline bool page_range_contiguous(const struct page *page,
 static inline unsigned long folio_page_idx(const struct folio *folio,
 		const struct page *page)
 {
+#ifdef __SAFE_C__
+	unsigned long __ret;
+	__unsafe { __ret = page - &folio->page; }
+	return __ret;
+#else
 	return page - &folio->page;
+#endif
 }
 
 static inline struct folio *lru_to_folio(struct list_head *head)
 {
+#ifdef __SAFE_C__
+	struct folio *__ret;
+	__unsafe { __ret = list_entry((head)->prev, struct folio, lru); }
+	return __ret;
+#else
 	return list_entry((head)->prev, struct folio, lru);
+#endif
 }
 
 void setup_initial_init_mm(void *start_code, void *end_code,
@@ -740,9 +789,9 @@ struct vm_fault {
 	};
 	enum fault_flag flags;		/* FAULT_FLAG_xxx flags
 					 * XXX: should really be 'const' */
-	pmd_t *pmd;			/* Pointer to pmd entry matching
+	pmd_t *__safec_nullable pmd;			/* Pointer to pmd entry matching
 					 * the 'address' */
-	pud_t *pud;			/* Pointer to pud entry matching
+	pud_t *__safec_nullable pud;			/* Pointer to pud entry matching
 					 * the 'address'
 					 */
 	union {
@@ -753,13 +802,13 @@ struct vm_fault {
 	};
 
 	struct page *cow_page;		/* Page handler may use for COW fault */
-	struct page *page;		/* ->fault handlers should return a
+	struct page *__safec_nullable page;		/* ->fault handlers should return a
 					 * page here, unless VM_FAULT_NOPAGE
 					 * is set (which is also implied by
 					 * VM_FAULT_ERROR).
 					 */
 	/* These three entries are valid only while holding ptl lock */
-	pte_t *pte;			/* Pointer to pte entry matching
+	pte_t *__safec_nullable pte;			/* Pointer to pte entry matching
 					 * the 'address'. NULL if the page
 					 * table hasn't been allocated.
 					 */
@@ -767,7 +816,7 @@ struct vm_fault {
 					 * Protects pte page table if 'pte'
 					 * is not NULL, otherwise pmd.
 					 */
-	pgtable_t prealloc_pte;		/* Pre-allocated pte page table.
+	pgtable_t __safec_nullable prealloc_pte;	/* Pre-allocated pte page table.
 					 * vm_ops->map_pages() sets up a page
 					 * table from atomic context.
 					 * do_fault_around() pre-allocates
@@ -789,12 +838,12 @@ struct vm_operations_struct {
 	 * upon first mapping a VMA.
 	 * Context: User context.  May sleep.  Caller holds mmap_lock.
 	 */
-	void (*open)(struct vm_area_struct *vma);
+	void (*__safec_nullable open)(struct vm_area_struct *vma);
 	/**
 	 * @close: Called when the VMA is being removed from the MM.
 	 * Context: User context.  May sleep.  Caller holds mmap_lock.
 	 */
-	void (*close)(struct vm_area_struct *vma);
+	void (*__safec_nullable close)(struct vm_area_struct *vma);
 	/**
 	 * @mapped: Called when the VMA is first mapped in the MM. Not called if
 	 * the new VMA is merged with an adjacent VMA.
@@ -810,42 +859,42 @@ struct vm_operations_struct {
 	 *
 	 * Context: User context.  May sleep.  Caller holds mmap_lock.
 	 */
-	int (*mapped)(unsigned long start, unsigned long end, pgoff_t pgoff,
-		      const struct file *file, void **vm_private_data);
+	int (*__safec_nullable mapped)(unsigned long start, unsigned long end, pgoff_t pgoff,
+		      const struct file *file, void *__safec_nullable *vm_private_data);
 	/* Called any time before splitting to check if it's allowed */
-	int (*may_split)(struct vm_area_struct *vma, unsigned long addr);
-	int (*mremap)(struct vm_area_struct *vma);
+	int (*__safec_nullable may_split)(struct vm_area_struct *vma, unsigned long addr);
+	int (*__safec_nullable mremap)(struct vm_area_struct *vma);
 	/*
 	 * Called by mprotect() to make driver-specific permission
 	 * checks before mprotect() is finalised.   The VMA must not
 	 * be modified.  Returns 0 if mprotect() can proceed.
 	 */
-	int (*mprotect)(struct vm_area_struct *vma, unsigned long start,
+	int (*__safec_nullable mprotect)(struct vm_area_struct *vma, unsigned long start,
 			unsigned long end, unsigned long newflags);
-	vm_fault_t (*fault)(struct vm_fault *vmf);
-	vm_fault_t (*huge_fault)(struct vm_fault *vmf, unsigned int order);
-	vm_fault_t (*map_pages)(struct vm_fault *vmf,
+	vm_fault_t (*__safec_nullable fault)(struct vm_fault *vmf);
+	vm_fault_t (*__safec_nullable huge_fault)(struct vm_fault *vmf, unsigned int order);
+	vm_fault_t (*__safec_nullable map_pages)(struct vm_fault *vmf,
 			pgoff_t start_pgoff, pgoff_t end_pgoff);
-	unsigned long (*pagesize)(struct vm_area_struct *vma);
+	unsigned long (*__safec_nullable pagesize)(struct vm_area_struct *vma);
 
 	/* notification that a previously read-only page is about to become
 	 * writable, if an error is returned it will cause a SIGBUS */
-	vm_fault_t (*page_mkwrite)(struct vm_fault *vmf);
+	vm_fault_t (*__safec_nullable page_mkwrite)(struct vm_fault *vmf);
 
 	/* same as page_mkwrite when using VM_PFNMAP|VM_MIXEDMAP */
-	vm_fault_t (*pfn_mkwrite)(struct vm_fault *vmf);
+	vm_fault_t (*__safec_nullable pfn_mkwrite)(struct vm_fault *vmf);
 
 	/* called by access_process_vm when get_user_pages() fails, typically
 	 * for use by special VMAs. See also generic_access_phys() for a generic
 	 * implementation useful for any iomem mapping.
 	 */
-	int (*access)(struct vm_area_struct *vma, unsigned long addr,
+	int (*__safec_nullable access)(struct vm_area_struct *vma, unsigned long addr,
 		      void *buf, int len, int write);
 
 	/* Called by the /proc/PID/maps code to ask the vma whether it
 	 * has a special name.  Returning non-NULL will also cause this
 	 * vma to be dumped unconditionally. */
-	const char *(*name)(struct vm_area_struct *vma);
+	const char *(*__safec_nullable name)(struct vm_area_struct *vma);
 
 #ifdef CONFIG_NUMA
 	/*
@@ -855,7 +904,7 @@ struct vm_operations_struct {
 	 * install a MPOL_DEFAULT policy, nor the task or system default
 	 * mempolicy.
 	 */
-	int (*set_policy)(struct vm_area_struct *vma, struct mempolicy *new);
+	int (*__safec_nullable set_policy)(struct vm_area_struct *vma, struct mempolicy *new);
 
 	/*
 	 * get_policy() op must add reference [mpol_get()] to any policy at
@@ -867,7 +916,7 @@ struct vm_operations_struct {
 	 * must return NULL--i.e., do not "fallback" to task or system default
 	 * policy.
 	 */
-	struct mempolicy *(*get_policy)(struct vm_area_struct *vma,
+	struct mempolicy *(*__safec_nullable get_policy)(struct vm_area_struct *vma,
 					unsigned long addr, pgoff_t *ilx);
 #endif
 #ifdef CONFIG_FIND_NORMAL_PAGE
@@ -882,7 +931,7 @@ struct vm_operations_struct {
 	 * marked special) that would not make pte_pfn() identify the originally
 	 * inserted page.
 	 */
-	struct page *(*find_normal_page)(struct vm_area_struct *vma,
+	struct page *(*__safec_nullable find_normal_page)(struct vm_area_struct *vma,
 					 unsigned long addr);
 #endif /* CONFIG_FIND_NORMAL_PAGE */
 #ifdef CONFIG_USERFAULTFD
@@ -1033,7 +1082,7 @@ static __always_inline void vma_flags_set_flag(vma_flags_t *flags,
 }
 
 static __always_inline vma_flags_t __mk_vma_flags(vma_flags_t flags,
-		size_t count, const vma_flag_t *bits)
+		size_t count, const vma_flag_t *__safec_counted_by(count) bits)
 {
 	int i;
 
@@ -1187,7 +1236,7 @@ static __always_inline void vma_flags_set_mask(vma_flags_t *flags,
 	vma_flags_set_mask(flags, mk_vma_flags(__VA_ARGS__))
 
 static __always_inline vma_flags_t __mk_vma_flags_from_masks(size_t count,
-		const vma_flags_t *masks)
+		const vma_flags_t *__safec_counted_by(count) masks)
 {
 	vma_flags_t flags = EMPTY_VMA_FLAGS;
 	size_t i;
@@ -1798,19 +1847,60 @@ static inline bool vma_can_merge(const struct vm_area_struct *vma)
  */
 static inline unsigned long vma_kernel_pagesize(struct vm_area_struct *vma)
 {
+#ifdef __SAFE_C__
+	const struct vm_operations_struct *__safec_nullable vm_ops = vma->vm_ops;
+
+	if (!vm_ops)
+		return PAGE_SIZE;
+	if (unlikely(vm_ops->pagesize))
+		return vm_ops->pagesize(vma);
+#else
 	if (unlikely(vma->vm_ops && vma->vm_ops->pagesize))
 		return vma->vm_ops->pagesize(vma);
+#endif
 	return PAGE_SIZE;
 }
 
 unsigned long vma_mmu_pagesize(struct vm_area_struct *vma);
 
 static inline
+#ifdef __SAFE_C__
+struct vm_area_struct *__safec_nullable vma_find(struct vma_iterator *vmi, unsigned long max)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+	__unsafe { __ret = (struct vm_area_struct *)mas_find(&vmi->mas, max - 1); }
+	return __ret;
+}
+#else
 struct vm_area_struct *vma_find(struct vma_iterator *vmi, unsigned long max)
 {
 	return mas_find(&vmi->mas, max - 1);
 }
+#endif
 
+#ifdef __SAFE_C__
+static inline struct vm_area_struct *__safec_nullable vma_next(struct vma_iterator *vmi)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+	__unsafe { __ret = (struct vm_area_struct *)mas_find(&vmi->mas, ULONG_MAX); }
+	return __ret;
+}
+
+static inline
+struct vm_area_struct *__safec_nullable vma_iter_next_range(struct vma_iterator *vmi)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+	__unsafe { __ret = (struct vm_area_struct *)mas_next_range(&vmi->mas, ULONG_MAX); }
+	return __ret;
+}
+
+static inline struct vm_area_struct *__safec_nullable vma_prev(struct vma_iterator *vmi)
+{
+	struct vm_area_struct *__safec_nullable __ret;
+	__unsafe { __ret = (struct vm_area_struct *)mas_prev(&vmi->mas, 0); }
+	return __ret;
+}
+#else
 static inline struct vm_area_struct *vma_next(struct vma_iterator *vmi)
 {
 	/*
@@ -1831,6 +1921,7 @@ static inline struct vm_area_struct *vma_prev(struct vma_iterator *vmi)
 {
 	return mas_prev(&vmi->mas, 0);
 }
+#endif
 
 static inline int vma_iter_clear_gfp(struct vma_iterator *vmi,
 			unsigned long start, unsigned long end, gfp_t gfp)
@@ -1854,7 +1945,7 @@ static inline int vma_iter_bulk_store(struct vma_iterator *vmi,
 {
 	vmi->mas.index = vma->vm_start;
 	vmi->mas.last = vma->vm_end - 1;
-	mas_store(&vmi->mas, vma);
+	__unsafe { mas_store(&vmi->mas, vma); }
 	if (unlikely(mas_is_err(&vmi->mas)))
 		return -ENOMEM;
 
@@ -1903,13 +1994,25 @@ extern void prep_compound_page(struct page *page, unsigned int order);
 
 static inline unsigned int folio_large_order(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	unsigned int __ret;
+	__unsafe { __ret = folio->_flags_1 & 0xff; }
+	return __ret;
+#else
 	return folio->_flags_1 & 0xff;
+#endif
 }
 
 #ifdef NR_PAGES_IN_LARGE_FOLIO
 static inline unsigned long folio_large_nr_pages(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	unsigned long __ret;
+	__unsafe { __ret = folio->_nr_pages; }
+	return __ret;
+#else
 	return folio->_nr_pages;
+#endif
 }
 #else
 static inline unsigned long folio_large_nr_pages(const struct folio *folio)
@@ -1927,11 +2030,22 @@ static inline unsigned long folio_large_nr_pages(const struct folio *folio)
  */
 static inline unsigned int compound_order(const struct page *page)
 {
+#ifdef __SAFE_C__
+	const struct folio *folio;
+	unsigned int __ret = 0;
+	__unsafe {
+		folio = (const struct folio *)page;
+		if (test_bit(PG_head, &folio->flags.f))
+			__ret = folio_large_order(folio);
+	}
+	return __ret;
+#else
 	const struct folio *folio = (struct folio *)page;
 
 	if (!test_bit(PG_head, &folio->flags.f))
 		return 0;
 	return folio_large_order(folio);
+#endif
 }
 
 /**
@@ -1993,7 +2107,13 @@ static inline int put_page_testzero(struct page *page)
 
 static inline int folio_put_testzero(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = put_page_testzero(&folio->page); }
+	return __ret;
+#else
 	return put_page_testzero(&folio->page);
+#endif
 }
 
 /*
@@ -2007,12 +2127,23 @@ static inline bool get_page_unless_zero(struct page *page)
 	return page_ref_add_unless_zero(page, 1);
 }
 
+#ifdef __SAFE_C__
+static inline struct folio *__safec_nullable folio_get_nontail_page(struct page *page)
+{
+	struct folio *__ret;
+	if (unlikely(!get_page_unless_zero(page)))
+		return NULL;
+	__unsafe { __ret = (struct folio *)page; }
+	return __ret;
+}
+#else
 static inline struct folio *folio_get_nontail_page(struct page *page)
 {
 	if (unlikely(!get_page_unless_zero(page)))
 		return NULL;
 	return (struct folio *)page;
 }
+#endif
 
 extern int page_is_ram(unsigned long pfn);
 
@@ -2026,7 +2157,7 @@ int region_intersects(resource_size_t offset, size_t size, unsigned long flags,
 		      unsigned long desc);
 
 /* Support for virtually mapped pages */
-struct page *vmalloc_to_page(const void *addr);
+struct page *__safec_nullable vmalloc_to_page(const void *addr);
 unsigned long vmalloc_to_pfn(const void *addr);
 
 /*
@@ -2093,7 +2224,7 @@ static inline int folio_mapcount(const struct folio *folio)
 	int mapcount;
 
 	if (likely(!folio_test_large(folio))) {
-		mapcount = atomic_read(&folio->_mapcount) + 1;
+		__unsafe { mapcount = atomic_read(&folio->_mapcount) + 1; }
 		if (page_mapcount_is_type(mapcount))
 			mapcount = 0;
 		return mapcount;
@@ -2390,19 +2521,34 @@ static inline void folio_put_refs(struct folio *folio, int refs)
 		__folio_put(folio);
 }
 
-void folios_put_refs(struct folio_batch *folios, unsigned int *refs);
+#ifdef __SAFE_C__
+typedef union {
+	struct page **pages;
+	struct folio **folios;
+	struct encoded_page **encoded_pages;
+} release_pages_arg;
 
-/*
- * union release_pages_arg - an array of pages or folios
- *
- * release_pages() releases a simple array of multiple pages, and
- * accepts various different forms of said page array: either
- * a regular old boring array of pages, an array of folios, or
- * an array of encoded page pointers.
- *
- * The transparent union syntax for this kind of "any of these
- * argument types" is all kinds of ugly, so look away.
- */
+void release_pages(release_pages_arg, int nr);
+#define release_pages(arg, nr)						\
+	__builtin_choose_expr(						\
+		__builtin_types_compatible_p(typeof(arg), release_pages_arg), \
+		(release_pages)(__builtin_choose_expr(			\
+			__builtin_types_compatible_p(typeof(arg), release_pages_arg), \
+			(arg), (release_pages_arg){ 0 }), (nr)),	\
+		({							\
+			auto __rp_in = (arg);				\
+			release_pages_arg __rp_u;			\
+			__unsafe {					\
+				__rp_u.encoded_pages =			\
+					(struct encoded_page **)	\
+					__builtin_unsafe_forge_single(	\
+						(const void *)__rp_in); \
+			}						\
+			(release_pages)(__rp_u, (nr));			\
+		}))
+
+void folios_put_refs(struct folio_batch *folios, unsigned int *__safec_nullable refs);
+#else
 typedef union {
 	struct page **pages;
 	struct folio **folios;
@@ -2410,6 +2556,9 @@ typedef union {
 } release_pages_arg __attribute__ ((__transparent_union__));
 
 void release_pages(release_pages_arg, int nr);
+
+void folios_put_refs(struct folio_batch *folios, unsigned int *refs);
+#endif
 
 /**
  * folios_put - Decrement the reference count on an array of folios.
@@ -2614,7 +2763,13 @@ static inline int page_to_nid(const struct page *page)
 
 static inline int folio_nid(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = memdesc_nid(&folio->flags); }
+	return __ret;
+#else
 	return memdesc_nid(&folio->flags);
+#endif
 }
 
 #ifdef CONFIG_NUMA_BALANCING
@@ -2888,7 +3043,13 @@ static inline unsigned long memdesc_section(const memdesc_flags_t *mdf)
  */
 static inline unsigned long folio_pfn(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	unsigned long __ret;
+	__unsafe { __ret = page_to_pfn(&folio->page); }
+	return __ret;
+#else
 	return page_to_pfn(&folio->page);
+#endif
 }
 
 static inline struct folio *pfn_folio(unsigned long pfn)
@@ -3033,7 +3194,13 @@ static inline bool is_zero_page(const struct page *page)
  */
 static inline bool is_zero_folio(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	bool __ret;
+	__unsafe { __ret = is_zero_page(&folio->page); }
+	return __ret;
+#else
 	return is_zero_page(&folio->page);
+#endif
 }
 
 /* MIGRATE_CMA and ZONE_MOVABLE do not allow pin folios */
@@ -3112,11 +3279,22 @@ static inline unsigned long folio_nr_pages(const struct folio *folio)
  */
 static inline unsigned long compound_nr(const struct page *page)
 {
+#ifdef __SAFE_C__
+	const struct folio *folio;
+	unsigned long __ret = 1;
+	__unsafe {
+		folio = (const struct folio *)page;
+		if (test_bit(PG_head, &folio->flags.f))
+			__ret = folio_large_nr_pages(folio);
+	}
+	return __ret;
+#else
 	const struct folio *folio = (struct folio *)page;
 
 	if (!test_bit(PG_head, &folio->flags.f))
 		return 1;
 	return folio_large_nr_pages(folio);
+#endif
 }
 
 /**
@@ -3135,7 +3313,13 @@ static inline unsigned long compound_nr(const struct page *page)
  */
 static inline struct folio *folio_next(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	struct folio *__ret;
+	__unsafe { __ret = (struct folio *)folio_page(folio, folio_nr_pages(folio)); }
+	return __ret;
+#else
 	return (struct folio *)folio_page(folio, folio_nr_pages(folio));
+#endif
 }
 
 /**
@@ -3270,8 +3454,15 @@ static inline int folio_expected_ref_count(const struct folio *folio)
 	const int order = folio_order(folio);
 	int ref_count = 0;
 
+#ifdef __SAFE_C__
+	bool __bad_type;
+	__unsafe { __bad_type = page_has_type(&folio->page); }
+	if (WARN_ON_ONCE(__bad_type && !folio_test_hugetlb(folio)))
+		return 0;
+#else
 	if (WARN_ON_ONCE(page_has_type(&folio->page) && !folio_test_hugetlb(folio)))
 		return 0;
+#endif
 
 	/* One reference per page from the swapcache. */
 	ref_count += folio_test_swapcache(folio) << order;
@@ -3281,7 +3472,13 @@ static inline int folio_expected_ref_count(const struct folio *folio)
 		 * One reference per page from the pagecache.
 		 * Use data_race() since folio might not be locked.
 		 */
+#ifdef __SAFE_C__
+		bool __has_mapping;
+		__unsafe { __has_mapping = !!data_race(folio->mapping); }
+		ref_count += __has_mapping << order;
+#else
 		ref_count += !!data_race(folio->mapping) << order;
+#endif
 		/*
 		 * One reference from filesystem private data.
 		 */
@@ -3339,7 +3536,13 @@ static __always_inline void *lowmem_page_address(const struct page *page)
 
 static inline void *folio_address(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = page_address(&folio->page); }
+	return __ret;
+#else
 	return page_address(&folio->page);
+#endif
 }
 
 /*
@@ -3354,7 +3557,14 @@ static inline bool page_is_pfmemalloc(const struct page *page)
 	 * pfmemalloc reserves.  Callers may simply overwrite it if
 	 * they do not need to preserve that information.
 	 */
+#ifdef __SAFE_C__
+	uintptr_t __val;
+
+	__unsafe { __val = *(const uintptr_t *)&page->lru; }
+	return __val & BIT(1);
+#else
 	return (uintptr_t)page->lru.next & BIT(1);
+#endif
 }
 
 /*
@@ -3369,7 +3579,14 @@ static inline bool folio_is_pfmemalloc(const struct folio *folio)
 	 * pfmemalloc reserves.  Callers may simply overwrite it if
 	 * they do not need to preserve that information.
 	 */
+#ifdef __SAFE_C__
+	uintptr_t __val;
+
+	__unsafe { __val = *(const uintptr_t *)&folio->lru; }
+	return __val & BIT(1);
+#else
 	return (uintptr_t)folio->lru.next & BIT(1);
+#endif
 }
 
 /*
@@ -3378,12 +3595,20 @@ static inline bool folio_is_pfmemalloc(const struct folio *folio)
  */
 static inline void set_page_pfmemalloc(struct page *page)
 {
+#ifdef __SAFE_C__
+	__unsafe { *(uintptr_t *)&page->lru = BIT(1); }
+#else
 	page->lru.next = (void *)BIT(1);
+#endif
 }
 
 static inline void clear_page_pfmemalloc(struct page *page)
 {
+#ifdef __SAFE_C__
+	__unsafe { *(uintptr_t *)&page->lru = 0; }
+#else
 	page->lru.next = NULL;
+#endif
 }
 
 /*
@@ -3423,9 +3648,9 @@ static inline bool can_do_mlock(void) { return false; }
 extern int user_shm_lock(size_t, struct ucounts *);
 extern void user_shm_unlock(size_t, struct ucounts *);
 
-struct folio *vm_normal_folio(struct vm_area_struct *vma, unsigned long addr,
+struct folio *__safec_nullable vm_normal_folio(struct vm_area_struct *vma, unsigned long addr,
 			     pte_t pte);
-struct page *vm_normal_page(struct vm_area_struct *vma, unsigned long addr,
+struct page *__safec_nullable vm_normal_page(struct vm_area_struct *vma, unsigned long addr,
 			     pte_t pte);
 struct folio *vm_normal_folio_pmd(struct vm_area_struct *vma,
 				  unsigned long addr, pmd_t pmd);
@@ -3468,8 +3693,8 @@ struct follow_pfnmap_args {
 	 *
 	 * The caller shouldn't touch any of these.
 	 */
-	spinlock_t *lock;
-	pte_t *ptep;
+	spinlock_t *__safec_nullable lock;
+	pte_t *__safec_nullable ptep;
 	/**
 	 * Outputs:
 	 *
@@ -3501,7 +3726,7 @@ struct vm_area_struct *lock_mm_and_find_vma(struct mm_struct *mm,
 #ifdef CONFIG_MMU
 extern vm_fault_t handle_mm_fault(struct vm_area_struct *vma,
 				  unsigned long address, unsigned int flags,
-				  struct pt_regs *regs);
+				  struct pt_regs *__safec_nullable regs);
 extern int fixup_user_fault(struct mm_struct *mm,
 			    unsigned long address, unsigned int fault_flags,
 			    bool *unlocked);
@@ -3512,7 +3737,7 @@ void unmap_mapping_range(struct address_space *mapping,
 #else
 static inline vm_fault_t handle_mm_fault(struct vm_area_struct *vma,
 					 unsigned long address, unsigned int flags,
-					 struct pt_regs *regs)
+					 struct pt_regs *__safec_nullable regs)
 {
 	/* should never happen if there's no MMU */
 	BUG();
@@ -3537,8 +3762,8 @@ static inline void unmap_shared_mapping_range(struct address_space *mapping,
 	unmap_mapping_range(mapping, holebegin, holelen, 0);
 }
 
-static inline struct vm_area_struct *vma_lookup(struct mm_struct *mm,
-						unsigned long addr);
+static inline struct vm_area_struct *__safec_nullable vma_lookup(struct mm_struct *mm,
+							    unsigned long addr);
 
 extern int access_process_vm(struct task_struct *tsk, unsigned long addr,
 		void *buf, int len, unsigned int gup_flags);
@@ -3553,7 +3778,7 @@ int copy_remote_vm_str(struct task_struct *tsk, unsigned long addr,
 long get_user_pages_remote(struct mm_struct *mm,
 			   unsigned long start, unsigned long nr_pages,
 			   unsigned int gup_flags, struct page **pages,
-			   int *locked);
+			   int *__safec_nullable locked);
 long pin_user_pages_remote(struct mm_struct *mm,
 			   unsigned long start, unsigned long nr_pages,
 			   unsigned int gup_flags, struct page **pages,
@@ -3567,22 +3792,49 @@ static inline struct page *get_user_page_vma_remote(struct mm_struct *mm,
 						    int gup_flags,
 						    struct vm_area_struct **vmap)
 {
-	struct page *page;
+	struct page *__single page;
 	struct vm_area_struct *vma;
 	int got;
 
-	if (WARN_ON_ONCE(unlikely(gup_flags & FOLL_NOWAIT)))
+	if (WARN_ON_ONCE(unlikely(gup_flags & FOLL_NOWAIT))) {
+#ifdef __SAFE_C__
+		struct page *__ret;
+		__unsafe { __ret = (struct page *)ERR_PTR(-EINVAL); }
+		return __ret;
+#else
 		return ERR_PTR(-EINVAL);
+#endif
+	}
 
 	got = get_user_pages_remote(mm, addr, 1, gup_flags, &page, NULL);
 
-	if (got < 0)
+	if (got < 0) {
+#ifdef __SAFE_C__
+		struct page *__ret;
+		__unsafe { __ret = (struct page *)ERR_PTR(got); }
+		return __ret;
+#else
 		return ERR_PTR(got);
+#endif
+	}
 
 	vma = vma_lookup(mm, addr);
+#ifdef __SAFE_C__
+	if (unlikely(!vma)) {
+		WARN_ON_ONCE(1);
+#else
 	if (WARN_ON_ONCE(!vma)) {
+#endif
 		put_page(page);
+#ifdef __SAFE_C__
+		{
+			struct page *__ret;
+			__unsafe { __ret = (struct page *)ERR_PTR(-EINVAL); }
+			return __ret;
+		}
+#else
 		return ERR_PTR(-EINVAL);
+#endif
 	}
 
 	*vmap = vma;
@@ -3806,7 +4058,7 @@ static inline pud_t pud_mkspecial(pud_t pud)
 }
 #endif	/* CONFIG_ARCH_SUPPORTS_PUD_PFNMAP */
 
-extern pte_t *get_locked_pte(struct mm_struct *mm, unsigned long addr,
+extern pte_t *__safec_nullable get_locked_pte(struct mm_struct *mm, unsigned long addr,
 			     spinlock_t **ptl);
 
 #ifdef __PAGETABLE_P4D_FOLDED
@@ -3911,21 +4163,21 @@ int __pte_alloc_kernel(pmd_t *pmd);
 
 #if defined(CONFIG_MMU)
 
-static inline p4d_t *p4d_alloc(struct mm_struct *mm, pgd_t *pgd,
+static inline p4d_t *__safec_nullable p4d_alloc(struct mm_struct *mm, pgd_t *pgd,
 		unsigned long address)
 {
 	return (unlikely(pgd_none(*pgd)) && __p4d_alloc(mm, pgd, address)) ?
 		NULL : p4d_offset(pgd, address);
 }
 
-static inline pud_t *pud_alloc(struct mm_struct *mm, p4d_t *p4d,
+static inline pud_t *__safec_nullable pud_alloc(struct mm_struct *mm, p4d_t *p4d,
 		unsigned long address)
 {
 	return (unlikely(p4d_none(*p4d)) && __pud_alloc(mm, p4d, address)) ?
 		NULL : pud_offset(p4d, address);
 }
 
-static inline pmd_t *pmd_alloc(struct mm_struct *mm, pud_t *pud, unsigned long address)
+static inline pmd_t *__safec_nullable pmd_alloc(struct mm_struct *mm, pud_t *pud, unsigned long address)
 {
 	return (unlikely(pud_none(*pud)) && __pmd_alloc(mm, pud, address))?
 		NULL: pmd_offset(pud, address);
@@ -4159,9 +4411,9 @@ static inline bool pagetable_pte_ctor(struct mm_struct *mm,
 	return true;
 }
 
-pte_t *__pte_offset_map(pmd_t *pmd, unsigned long addr, pmd_t *pmdvalp);
+pte_t *__safec_nullable __pte_offset_map(pmd_t *pmd, unsigned long addr, pmd_t *__safec_nullable pmdvalp);
 
-static inline pte_t *pte_offset_map(pmd_t *pmd, unsigned long addr)
+static inline pte_t *__safec_nullable pte_offset_map(pmd_t *pmd, unsigned long addr)
 {
 	return __pte_offset_map(pmd, addr, NULL);
 }
@@ -4352,7 +4604,7 @@ static inline unsigned long get_num_physpages(void)
  *	memblock_add_node(base, size, nid, MEMBLOCK_NONE)
  * free_area_init(max_zone_pfns);
  */
-void arch_zone_limits_init(unsigned long *max_zone_pfn);
+void arch_zone_limits_init(unsigned long *__safec_counted_by(MAX_NR_ZONES) max_zone_pfn);
 unsigned long node_map_pfn_alignment(void);
 extern unsigned long absent_pages_in_range(unsigned long start_pfn,
 						unsigned long end_pfn);
@@ -4372,7 +4624,7 @@ extern int __meminit early_pfn_to_nid(unsigned long pfn);
 extern void mem_init(void);
 extern void __init mmap_init(void);
 
-extern void __show_mem(unsigned int flags, const nodemask_t *nodemask, int max_zone_idx);
+extern void __show_mem(unsigned int flags, const nodemask_t *__safec_nullable nodemask, int max_zone_idx);
 static inline void show_mem(void)
 {
 	__show_mem(0, NULL, MAX_NR_ZONES - 1);
@@ -4382,7 +4634,7 @@ extern void si_meminfo(struct sysinfo * val);
 extern void si_meminfo_node(struct sysinfo *val, int nid);
 
 extern __printf(3, 4)
-void warn_alloc(gfp_t gfp_mask, const nodemask_t *nodemask, const char *fmt, ...);
+void warn_alloc(gfp_t gfp_mask, const nodemask_t *__safec_nullable nodemask, const char *fmt, ...);
 
 extern void setup_per_cpu_pageset(void);
 
@@ -4438,7 +4690,7 @@ void anon_rmap_tree_verify(struct anon_vma_chain *avc);
 	     avc; avc = anon_rmap_tree_iter_next(avc, pgoff_start, pgoff_last))
 
 /* mmap.c */
-extern int __vm_enough_memory(const struct mm_struct *mm, long pages, int cap_sys_admin);
+extern int __vm_enough_memory(const struct mm_struct *__safec_nullable mm, long pages, int cap_sys_admin);
 extern void exit_mmap(struct mm_struct *);
 bool mmap_read_lock_maybe_expand(struct mm_struct *mm, struct vm_area_struct *vma,
 				 unsigned long addr, bool write);
@@ -4462,8 +4714,8 @@ extern void mm_drop_all_locks(struct mm_struct *mm);
 
 extern int set_mm_exe_file(struct mm_struct *mm, struct file *new_exe_file);
 extern int replace_mm_exe_file(struct mm_struct *mm, struct file *new_exe_file);
-extern struct file *get_mm_exe_file(struct mm_struct *mm);
-extern struct file *get_task_exe_file(struct task_struct *task);
+extern struct file *__safec_nullable get_mm_exe_file(struct mm_struct *mm);
+extern struct file *__safec_nullable get_task_exe_file(struct task_struct *task);
 
 extern void vm_stat_account(struct mm_struct *, vm_flags_t, long npages);
 
@@ -4478,13 +4730,13 @@ unsigned long randomize_stack_top(unsigned long stack_top);
 unsigned long randomize_page(unsigned long start, unsigned long range);
 
 unsigned long
-__get_unmapped_area(struct file *file, unsigned long addr, unsigned long len,
-		    unsigned long pgoff, unsigned long flags,
-		    vma_flags_t vma_flags);
+__get_unmapped_area(struct file *__safec_nullable file, unsigned long addr,
+		    unsigned long len, unsigned long pgoff,
+		    unsigned long flags, vma_flags_t vma_flags);
 
 static inline unsigned long
-get_unmapped_area(struct file *file, unsigned long addr, unsigned long len,
-		  unsigned long pgoff, unsigned long flags)
+get_unmapped_area(struct file *__safec_nullable file, unsigned long addr,
+		  unsigned long len, unsigned long pgoff, unsigned long flags)
 {
 	return __get_unmapped_area(file, addr, len, pgoff, flags,
 				   EMPTY_VMA_FLAGS);
@@ -4493,13 +4745,13 @@ get_unmapped_area(struct file *file, unsigned long addr, unsigned long len,
 unsigned long do_mmap(struct file *file, unsigned long addr,
 	unsigned long len, unsigned long prot, unsigned long flags,
 	vma_flags_t vma_flags, unsigned long pgoff, unsigned long *populate,
-	struct list_head *uf);
+	struct list_head *__safec_nullable uf);
 extern int do_vmi_munmap(struct vma_iterator *vmi, struct mm_struct *mm,
 			 unsigned long start, size_t len, struct list_head *uf,
 			 bool unlock);
 int do_vmi_align_munmap(struct vma_iterator *vmi, struct vm_area_struct *vma,
 		    struct mm_struct *mm, unsigned long start,
-		    unsigned long end, struct list_head *uf, bool unlock);
+		    unsigned long end, struct list_head *__safec_nullable uf, bool unlock);
 extern int do_munmap(struct mm_struct *, unsigned long, size_t,
 		     struct list_head *uf);
 extern int do_madvise(struct mm_struct *mm, unsigned long start, size_t len_in, int behavior);
@@ -4553,12 +4805,13 @@ extern vm_fault_t filemap_page_mkwrite(struct vm_fault *vmf);
 extern unsigned long stack_guard_gap;
 /* Generic expand stack which grows the stack according to GROWS{UP,DOWN} */
 int expand_stack_locked(struct vm_area_struct *vma, unsigned long address);
-struct vm_area_struct *expand_stack(struct mm_struct * mm, unsigned long addr);
+struct vm_area_struct *__safec_nullable expand_stack(struct mm_struct *mm, unsigned long addr);
 
 /* Look up the first VMA which satisfies  addr < vm_end,  NULL if none. */
 extern struct vm_area_struct * find_vma(struct mm_struct * mm, unsigned long addr);
-extern struct vm_area_struct * find_vma_prev(struct mm_struct * mm, unsigned long addr,
-					     struct vm_area_struct **pprev);
+extern struct vm_area_struct *__safec_nullable
+find_vma_prev(struct mm_struct *mm, unsigned long addr,
+	      struct vm_area_struct *__safec_nullable *pprev);
 
 /*
  * Look up the first VMA which intersects the interval [start_addr, end_addr)
@@ -4574,11 +4827,25 @@ struct vm_area_struct *find_vma_intersection(struct mm_struct *mm,
  *
  * Return: The vm_area_struct at the given address, %NULL otherwise.
  */
+#ifdef __SAFE_C__
+static inline
+struct vm_area_struct *__safec_nullable vma_lookup(struct mm_struct *mm, unsigned long addr)
+{
+	void *__single __safec_nullable __vma = mtree_load(&mm->mm_mt, addr);
+
+	if (!__vma)
+		return NULL;
+	__unsafe {
+		return __unsafe_forge_single(struct vm_area_struct *, __vma);
+	}
+}
+#else
 static inline
 struct vm_area_struct *vma_lookup(struct mm_struct *mm, unsigned long addr)
 {
 	return mtree_load(&mm->mm_mt, addr);
 }
+#endif
 
 static inline unsigned long stack_guard_start_gap(const struct vm_area_struct *vma)
 {
@@ -4852,10 +5119,12 @@ static inline void mmap_action_map_kernel_pages(struct vm_area_desc *desc,
 	struct mmap_action *action = &desc->action;
 
 	action->type = MMAP_KERNEL_PAGES;
-	action->map_kernel.start = start;
-	action->map_kernel.pages = pages;
-	action->map_kernel.nr_pages = nr_pages;
-	action->map_kernel.pgoff = desc->pgoff;
+	__unsafe {
+		action->map_kernel.start = start;
+		action->map_kernel.pages = pages;
+		action->map_kernel.nr_pages = nr_pages;
+		action->map_kernel.pgoff = desc->pgoff;
+	}
 }
 
 /**
@@ -4882,8 +5151,10 @@ void mmap_action_map_discontig_kernel_pages(struct vm_area_desc *desc,
 	struct mmap_action *action = &desc->action;
 
 	action->type = MMAP_DISCONTIG_KERNEL_PAGES;
-	action->map_kernel_discontig.init_private = init_private;
-	action->map_kernel_discontig.ops = ops;
+	__unsafe {
+		action->map_kernel_discontig.init_private = init_private;
+		action->map_kernel_discontig.ops = ops;
+	}
 }
 
 int mmap_action_prepare(struct vm_area_desc *desc);
@@ -4900,7 +5171,7 @@ static inline void
 discontig_kernel_map_page(struct discontig_kernel_page_state *state,
 		struct page *page)
 {
-	struct folio *folio = page_folio(page);
+	struct folio *__single folio = page_folio(page);
 	unsigned long nr_pages = 1;
 
 	if (folio_test_large(folio)) {
@@ -4909,7 +5180,7 @@ discontig_kernel_map_page(struct discontig_kernel_page_state *state,
 	}
 
 	state->action = DISCONTIG_KERNEL_PAGE_MAP_CONTIG_PAGES;
-	state->__page = page;
+	__unsafe { state->__page = page; }
 	state->__nr_pages = min(nr_pages, state->nr_pages_remain);
 }
 
@@ -4918,12 +5189,12 @@ discontig_kernel_map_pages(struct discontig_kernel_page_state *state,
 		struct page **page_arr, unsigned long nr_pages)
 {
 	state->action = DISCONTIG_KERNEL_PAGE_MAP_PAGES;
-	state->__page_arr = page_arr;
+	__unsafe { state->__page_arr = page_arr; }
 	state->__nr_pages = min(nr_pages, state->nr_pages_remain);
 }
 
 /* Look up the first VMA which exactly match the interval vm_start ... vm_end */
-static inline struct vm_area_struct *find_exact_vma(struct mm_struct *mm,
+static inline struct vm_area_struct *__safec_nullable find_exact_vma(struct mm_struct *mm,
 				unsigned long vm_start, unsigned long vm_end)
 {
 	struct vm_area_struct *vma = vma_lookup(mm, vm_start);
@@ -5031,7 +5302,7 @@ unsigned long change_prot_numa(struct vm_area_struct *vma,
 			unsigned long start, unsigned long end);
 #endif
 
-struct vm_area_struct *find_extend_vma_locked(struct mm_struct *,
+struct vm_area_struct *__safec_nullable find_extend_vma_locked(struct mm_struct *,
 		unsigned long addr);
 int remap_pfn_range(struct vm_area_struct *vma, unsigned long addr,
 		    unsigned long pfn, unsigned long size, pgprot_t pgprot);
@@ -5370,11 +5641,11 @@ static inline void clear_pages(void *addr, unsigned int npages)
 #endif
 
 #ifdef __HAVE_ARCH_GATE_AREA
-extern struct vm_area_struct *get_gate_vma(struct mm_struct *mm);
+extern struct vm_area_struct *__safec_nullable get_gate_vma(struct mm_struct *mm);
 extern int in_gate_area_no_mm(unsigned long addr);
 extern int in_gate_area(struct mm_struct *mm, unsigned long addr);
 #else
-static inline struct vm_area_struct *get_gate_vma(struct mm_struct *mm)
+static inline struct vm_area_struct *__safec_nullable get_gate_vma(struct mm_struct *mm)
 {
 	return NULL;
 }
@@ -5395,33 +5666,41 @@ void drop_slab(void);
 extern int randomize_va_space;
 #endif
 
-const char * arch_vma_name(struct vm_area_struct *vma);
+const char *__safec_nullable arch_vma_name(struct vm_area_struct *vma);
 #ifdef CONFIG_MMU
+#ifdef __SAFE_C__
+void print_vma_addr(const char *prefix, unsigned long rip);
+#else
 void print_vma_addr(char *prefix, unsigned long rip);
+#endif
+#else
+#ifdef __SAFE_C__
+static inline void print_vma_addr(const char *prefix, unsigned long rip)
 #else
 static inline void print_vma_addr(char *prefix, unsigned long rip)
+#endif
 {
 }
 #endif
 
-struct page * __populate_section_memmap(unsigned long pfn,
+struct page *__safec_nullable __populate_section_memmap(unsigned long pfn,
 		unsigned long nr_pages, int nid, struct vmem_altmap *altmap,
 		struct dev_pagemap *pgmap);
-void *vmemmap_alloc_block(unsigned long size, int node);
+void *__safec_nullable vmemmap_alloc_block(unsigned long size, int node);
 struct vmem_altmap;
-void *vmemmap_alloc_block_buf(unsigned long size, int node,
-			      struct vmem_altmap *altmap);
+void *__safec_nullable vmemmap_alloc_block_buf(unsigned long size, int node,
+				      struct vmem_altmap *__safec_nullable altmap);
 void vmemmap_verify(pte_t *, int, unsigned long, unsigned long);
 void vmemmap_set_pmd(pmd_t *pmd, void *p, int node,
 		     unsigned long addr, unsigned long next);
 int vmemmap_check_pmd(pmd_t *pmd, int node,
 		      unsigned long addr, unsigned long next);
 int vmemmap_populate_basepages(unsigned long start, unsigned long end,
-			       int node, struct vmem_altmap *altmap);
+			       int node, struct vmem_altmap *__safec_nullable altmap);
 int vmemmap_populate_hugepages(unsigned long start, unsigned long end,
-			       int node, struct vmem_altmap *altmap);
+			       int node, struct vmem_altmap *__safec_nullable altmap);
 int vmemmap_populate(unsigned long start, unsigned long end, int node,
-		struct vmem_altmap *altmap);
+		struct vmem_altmap *__safec_nullable altmap);
 void vmemmap_wrprotect_hvo(unsigned long start, unsigned long end, int node,
 			  unsigned long headsize);
 void vmemmap_populate_print_last(void);

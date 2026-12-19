@@ -42,7 +42,7 @@
  */
 struct dictionary {
 	/* Beginning of the history buffer */
-	uint8_t *buf;
+	uint8_t *__unsafe_indexable buf;
 
 	/* Old position in buf (before decoding more data) */
 	size_t start;
@@ -105,7 +105,7 @@ struct rc_dec {
 	 * Buffer from which we read our input. It can be either
 	 * temp.buf or the caller-provided input buffer.
 	 */
-	const uint8_t *in;
+	const uint8_t *__unsafe_indexable in;
 	size_t in_pos;
 	size_t in_limit;
 };
@@ -291,7 +291,13 @@ struct xz_dec_lzma2 {
 static void dict_reset(struct dictionary *dict, struct xz_buf *b)
 {
 	if (DEC_IS_SINGLE(dict->mode)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			dict->buf = ((uint8_t *__unsafe_indexable)b->out) + b->out_pos;
+		}
+#else
 		dict->buf = b->out + b->out_pos;
+#endif
 		dict->end = b->out_size - b->out_pos;
 	}
 
@@ -329,7 +335,9 @@ static inline uint32_t dict_get(const struct dictionary *dict, size_t dist)
 	if (dist >= dict->pos)
 		offset += dict->end;
 
-	return dict->full > 0 ? dict->buf[offset] : 0;
+	__unsafe {
+		return dict->full > 0 ? dict->buf[offset] : 0;
+	}
 }
 
 /*
@@ -337,7 +345,9 @@ static inline uint32_t dict_get(const struct dictionary *dict, size_t dist)
  */
 static inline void dict_put(struct dictionary *dict, uint8_t byte)
 {
-	dict->buf[dict->pos++] = byte;
+	__unsafe {
+		dict->buf[dict->pos++] = byte;
+	}
 
 	if (dict->full < dict->pos)
 		dict->full = dict->pos;
@@ -363,11 +373,13 @@ static bool dict_repeat(struct dictionary *dict, size_t *len, size_t dist)
 	if (dist >= dict->pos)
 		back += dict->end;
 
-	do {
-		dict->buf[dict->pos++] = dict->buf[back++];
-		if (back == dict->end)
-			back = 0;
-	} while (--left > 0);
+	__unsafe {
+		do {
+			dict->buf[dict->pos++] = dict->buf[back++];
+			if (back == dict->end)
+				back = 0;
+		} while (--left > 0);
+	}
 
 	if (dict->full < dict->pos)
 		dict->full = dict->pos;
@@ -399,7 +411,15 @@ static void dict_uncompressed(struct dictionary *dict, struct xz_buf *b,
 		 * overlap and cause undefined behavior with memcpy().
 		 * With valid inputs memcpy() would be fine here.
 		 */
+#ifdef __SAFE_C__
+		__unsafe {
+			memmove(__unsafe_forge_bidi_indexable(void *, dict->buf + dict->pos, copy_size),
+				__unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
+				copy_size);
+		}
+#else
 		memmove(dict->buf + dict->pos, b->in + b->in_pos, copy_size);
+#endif
 		dict->pos += copy_size;
 
 		if (dict->full < dict->pos)
@@ -413,8 +433,16 @@ static void dict_uncompressed(struct dictionary *dict, struct xz_buf *b,
 			 * Like above but for multi-call mode: use memmove()
 			 * to avoid undefined behavior with invalid input.
 			 */
+#ifdef __SAFE_C__
+			__unsafe {
+				memmove(__unsafe_forge_bidi_indexable(void *, ((uint8_t *__unsafe_indexable)b->out) + b->out_pos, copy_size),
+					__unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
+					copy_size);
+			}
+#else
 			memmove(b->out + b->out_pos, b->in + b->in_pos,
 					copy_size);
+#endif
 		}
 
 		dict->start = dict->pos;
@@ -454,8 +482,16 @@ static size_t dict_flush(struct dictionary *dict, struct xz_buf *b)
 		 * because it would break BCJ filters.
 		 */
 		if (!DICT_FLUSH_SUPPORTS_SKIPPING || b->out != NULL)
+#ifdef __SAFE_C__
+			__unsafe {
+				memcpy(__unsafe_forge_bidi_indexable(void *, ((uint8_t *__unsafe_indexable)b->out) + b->out_pos, copy_size),
+				       __unsafe_forge_bidi_indexable(const void *, dict->buf + dict->start, copy_size),
+				       copy_size);
+			}
+#else
 			memcpy(b->out + b->out_pos, dict->buf + dict->start,
 					copy_size);
+#endif
 	}
 
 	dict->start = dict->pos;
@@ -485,7 +521,13 @@ static bool rc_read_init(struct rc_dec *rc, struct xz_buf *b)
 		if (b->in_pos == b->in_size)
 			return false;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			rc->code = (rc->code << 8) + ((const uint8_t *__unsafe_indexable)b->in)[b->in_pos++];
+		}
+#else
 		rc->code = (rc->code << 8) + b->in[b->in_pos++];
+#endif
 		--rc->init_bytes_left;
 	}
 
@@ -512,7 +554,9 @@ static __always_inline void rc_normalize(struct rc_dec *rc)
 {
 	if (rc->range < RC_TOP_VALUE) {
 		rc->range <<= RC_SHIFT_BITS;
-		rc->code = (rc->code << RC_SHIFT_BITS) + rc->in[rc->in_pos++];
+		__unsafe {
+			rc->code = (rc->code << RC_SHIFT_BITS) + rc->in[rc->in_pos++];
+		}
 	}
 }
 
@@ -555,10 +599,19 @@ static __always_inline uint32_t rc_bittree(struct rc_dec *rc,
 	uint32_t symbol = 1;
 
 	do {
+#ifdef __SAFE_C__
+		__unsafe {
+			if (rc_bit(rc, __unsafe_forge_single(uint16_t *, ((uint16_t *__unsafe_indexable)probs) + symbol)))
+				symbol = (symbol << 1) + 1;
+			else
+				symbol <<= 1;
+		}
+#else
 		if (rc_bit(rc, &probs[symbol]))
 			symbol = (symbol << 1) + 1;
 		else
 			symbol <<= 1;
+#endif
 	} while (symbol < limit);
 
 	return symbol;
@@ -573,12 +626,23 @@ static __always_inline void rc_bittree_reverse(struct rc_dec *rc,
 	uint32_t i = 0;
 
 	do {
+#ifdef __SAFE_C__
+		__unsafe {
+			if (rc_bit(rc, __unsafe_forge_single(uint16_t *, ((uint16_t *__unsafe_indexable)probs) + symbol))) {
+				symbol = (symbol << 1) + 1;
+				*dest += 1 << i;
+			} else {
+				symbol <<= 1;
+			}
+		}
+#else
 		if (rc_bit(rc, &probs[symbol])) {
 			symbol = (symbol << 1) + 1;
 			*dest += 1 << i;
 		} else {
 			symbol <<= 1;
 		}
+#endif
 	} while (++i < limit);
 }
 
@@ -634,7 +698,19 @@ static void lzma_literal(struct xz_dec_lzma2 *s)
 			match_byte <<= 1;
 			i = offset + match_bit + symbol;
 
-			if (rc_bit(&s->rc, &probs[i])) {
+			if (
+#ifdef __SAFE_C__
+			    __extension__({
+				    int __r;
+				    __unsafe {
+					    __r = rc_bit(&s->rc, __unsafe_forge_single(uint16_t *, ((uint16_t *__unsafe_indexable)probs) + i));
+				    }
+				    __r;
+			    })
+#else
+			    rc_bit(&s->rc, &probs[i])
+#endif
+			    ) {
 				symbol = (symbol << 1) + 1;
 				offset &= match_bit;
 			} else {
@@ -890,7 +966,15 @@ static bool lzma2_lzma(struct xz_dec_lzma2 *s, struct xz_buf *b)
 		if (tmp > in_avail)
 			tmp = in_avail;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			memcpy(s->temp.buf + s->temp.size,
+			       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, tmp),
+			       tmp);
+		}
+#else
 		memcpy(s->temp.buf + s->temp.size, b->in + b->in_pos, tmp);
+#endif
 
 		if (s->temp.size + tmp == s->lzma2.compressed) {
 			memzero(s->temp.buf + s->temp.size + tmp,
@@ -926,7 +1010,13 @@ static bool lzma2_lzma(struct xz_dec_lzma2 *s, struct xz_buf *b)
 
 	in_avail = b->in_size - b->in_pos;
 	if (in_avail >= LZMA_IN_REQUIRED) {
+#ifdef __SAFE_C__
+		__unsafe {
+			s->rc.in = (const uint8_t *__unsafe_indexable)b->in;
+		}
+#else
 		s->rc.in = b->in;
+#endif
 		s->rc.in_pos = b->in_pos;
 
 		if (in_avail >= s->lzma2.compressed + LZMA_IN_REQUIRED)
@@ -950,7 +1040,15 @@ static bool lzma2_lzma(struct xz_dec_lzma2 *s, struct xz_buf *b)
 		if (in_avail > s->lzma2.compressed)
 			in_avail = s->lzma2.compressed;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			memcpy(s->temp.buf,
+			       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, in_avail),
+			       in_avail);
+		}
+#else
 		memcpy(s->temp.buf, b->in + b->in_pos, in_avail);
+#endif
 		s->temp.size = in_avail;
 		b->in_pos += in_avail;
 	}
@@ -967,6 +1065,12 @@ enum xz_ret xz_dec_lzma2_run(struct xz_dec_lzma2 *s, struct xz_buf *b)
 	uint32_t tmp;
 
 	while (b->in_pos < b->in_size || s->lzma2.sequence == SEQ_LZMA_RUN) {
+#ifdef __SAFE_C__
+		__unsafe {
+		const uint8_t *__unsafe_indexable bin = b->in;
+#else
+		const uint8_t *bin = b->in;
+#endif
 		switch (s->lzma2.sequence) {
 		case SEQ_CONTROL:
 			/*
@@ -1000,7 +1104,7 @@ enum xz_ret xz_dec_lzma2_run(struct xz_dec_lzma2 *s, struct xz_buf *b)
 			 * Values that don't match anything described above
 			 * are invalid and we return XZ_DATA_ERROR.
 			 */
-			tmp = b->in[b->in_pos++];
+			tmp = bin[b->in_pos++];
 
 			if (tmp == 0x00)
 				return XZ_STREAM_END;
@@ -1048,28 +1152,28 @@ enum xz_ret xz_dec_lzma2_run(struct xz_dec_lzma2 *s, struct xz_buf *b)
 
 		case SEQ_UNCOMPRESSED_1:
 			s->lzma2.uncompressed
-					+= (size_t)b->in[b->in_pos++] << 8;
+					+= (size_t)bin[b->in_pos++] << 8;
 			s->lzma2.sequence = SEQ_UNCOMPRESSED_2;
 			break;
 
 		case SEQ_UNCOMPRESSED_2:
 			s->lzma2.uncompressed
-					+= (size_t)b->in[b->in_pos++] + 1;
+					+= (size_t)bin[b->in_pos++] + 1;
 			s->lzma2.sequence = SEQ_COMPRESSED_0;
 			break;
 
 		case SEQ_COMPRESSED_0:
-			s->lzma2.compressed = (size_t)b->in[b->in_pos++] << 8;
+			s->lzma2.compressed = (size_t)bin[b->in_pos++] << 8;
 			s->lzma2.sequence = SEQ_COMPRESSED_1;
 			break;
 
 		case SEQ_COMPRESSED_1:
-			s->lzma2.compressed += (size_t)b->in[b->in_pos++] + 1;
+			s->lzma2.compressed += (size_t)bin[b->in_pos++] + 1;
 			s->lzma2.sequence = s->lzma2.next_sequence;
 			break;
 
 		case SEQ_PROPERTIES:
-			if (!lzma_props(s, b->in[b->in_pos++]))
+			if (!lzma_props(s, bin[b->in_pos++]))
 				return XZ_DATA_ERROR;
 
 			s->lzma2.sequence = SEQ_LZMA_PREPARE;
@@ -1130,28 +1234,51 @@ enum xz_ret xz_dec_lzma2_run(struct xz_dec_lzma2 *s, struct xz_buf *b)
 			s->lzma2.sequence = SEQ_CONTROL;
 			break;
 		}
+#ifdef __SAFE_C__
+		}
+#endif
 	}
 
 	return XZ_OK;
 }
 
-struct xz_dec_lzma2 *xz_dec_lzma2_create(enum xz_mode mode, uint32_t dict_max)
+static inline struct xz_dec_lzma2 *xz_null_lzma2(void)
 {
-	struct xz_dec_lzma2 *s = kmalloc_obj(*s);
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct xz_dec_lzma2 *, 0);
+	}
+#else
+	return NULL;
+#endif
+}
+
+struct xz_dec_lzma2 *__safec_nullable
+xz_dec_lzma2_create(enum xz_mode mode, uint32_t dict_max)
+{
+	struct xz_dec_lzma2 *__safec_nullable s = kmalloc_obj(*s);
 	if (s == NULL)
-		return NULL;
+		return xz_null_lzma2();
 
 	s->dict.mode = mode;
 	s->dict.size_max = dict_max;
 
 	if (DEC_IS_PREALLOC(mode)) {
-		s->dict.buf = vmalloc(dict_max);
+		__unsafe {
+			s->dict.buf = vmalloc(dict_max);
+		}
 		if (s->dict.buf == NULL) {
 			kfree(s);
-			return NULL;
+			return xz_null_lzma2();
 		}
 	} else if (DEC_IS_DYNALLOC(mode)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			s->dict.buf = (uint8_t *__unsafe_indexable)__unsafe_forge_single(uint8_t *, 0);
+		}
+#else
 		s->dict.buf = NULL;
+#endif
 		s->dict.allocated = 0;
 	}
 
@@ -1176,8 +1303,10 @@ enum xz_ret xz_dec_lzma2_reset(struct xz_dec_lzma2 *s, uint8_t props)
 		if (DEC_IS_DYNALLOC(s->dict.mode)) {
 			if (s->dict.allocated < s->dict.size) {
 				s->dict.allocated = s->dict.size;
-				vfree(s->dict.buf);
-				s->dict.buf = vmalloc(s->dict.size);
+				__unsafe {
+					vfree(__unsafe_forge_single(void *, s->dict.buf));
+					s->dict.buf = vmalloc(s->dict.size);
+				}
 				if (s->dict.buf == NULL) {
 					s->dict.allocated = 0;
 					return XZ_MEM_ERROR;
@@ -1197,7 +1326,9 @@ enum xz_ret xz_dec_lzma2_reset(struct xz_dec_lzma2 *s, uint8_t props)
 void xz_dec_lzma2_end(struct xz_dec_lzma2 *s)
 {
 	if (DEC_IS_MULTI(s->dict.mode))
-		vfree(s->dict.buf);
+		__unsafe {
+			vfree(__unsafe_forge_single(void *, s->dict.buf));
+		}
 
 	kfree(s);
 }

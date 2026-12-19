@@ -20,8 +20,18 @@
 
 static inline int system_keyring_id_check(u64 id)
 {
+#ifdef __SAFE_C__
+	bool too_big;
+
+	__unsafe {
+		too_big = id > (unsigned long)VERIFY_USE_PLATFORM_KEYRING;
+	}
+	if (too_big)
+		return -EINVAL;
+#else
 	if (id > (unsigned long)VERIFY_USE_PLATFORM_KEYRING)
 		return -EINVAL;
+#endif
 
 	return 0;
 }

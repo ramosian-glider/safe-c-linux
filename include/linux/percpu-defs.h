@@ -44,9 +44,15 @@
  * linkage errors occur due the compiler generating the wrong code to access
  * that section.
  */
+#ifdef __SAFE_C__
+#define __PCPU_ATTRS(sec)						\
+	__percpu __section(PER_CPU_BASE_SECTION sec)			\
+	PER_CPU_ATTRIBUTES
+#else
 #define __PCPU_ATTRS(sec)						\
 	__percpu __attribute__((section(PER_CPU_BASE_SECTION sec)))	\
 	PER_CPU_ATTRIBUTES
+#endif
 
 #define __PCPU_DUMMY_ATTRS						\
 	__section(".discard") __attribute__((unused))
@@ -91,11 +97,21 @@
 /*
  * Normal declaration and definition macros.
  */
+#ifdef __SAFE_C__
+#define DECLARE_PER_CPU_SECTION(type, name, sec)			\
+	extern __PCPU_ATTRS(sec) __typeof__(type)			\
+		__attribute__((suppress("safe-c"))) name
+
+#define DEFINE_PER_CPU_SECTION(type, name, sec)				\
+	__PCPU_ATTRS(sec) __typeof__(type)				\
+		__attribute__((suppress("safe-c"))) name
+#else
 #define DECLARE_PER_CPU_SECTION(type, name, sec)			\
 	extern __PCPU_ATTRS(sec) __typeof__(type) name
 
 #define DEFINE_PER_CPU_SECTION(type, name, sec)				\
 	__PCPU_ATTRS(sec) __typeof__(type) name
+#endif
 #endif
 
 /*
@@ -211,6 +227,19 @@
  * + 0 is required in order to convert the pointer type from a
  * potential array type to a pointer to a single item of the array.
  */
+#ifdef __SAFE_C__
+#define __verify_pcpu_ptr(ptr) do { } while (0)
+
+#define PERCPU_PTR(__p) ({						\
+	TYPEOF_UNQUAL(*(__p)) *__single __safec_pcpu;			\
+	__unsafe {							\
+		__safec_pcpu = __unsafe_forge_single(			\
+			TYPEOF_UNQUAL(*(__p)) *,			\
+			(__force unsigned long)(__p));			\
+	}								\
+	__safec_pcpu;							\
+})
+#else
 #define __verify_pcpu_ptr(ptr)						\
 do {									\
 	const void __percpu *__vpp_verify = (typeof((ptr) + 0))NULL;	\
@@ -219,6 +248,7 @@ do {									\
 
 #define PERCPU_PTR(__p)							\
 	(TYPEOF_UNQUAL(*(__p)) __force __kernel *)((__force unsigned long)(__p))
+#endif
 
 #ifdef CONFIG_SMP
 
@@ -312,10 +342,36 @@ extern void __this_cpu_preempt_check(const char *op);
 static __always_inline void __this_cpu_preempt_check(const char *op) { }
 #endif
 
+#ifdef __SAFE_C__
+#define __safec_verify_pcpu_var(var) do { } while (0)
+#define __safec_pcpu_ret(variable, val)					\
+	__builtin_choose_expr(						\
+		__builtin_classify_type(variable) == 5,			\
+		({							\
+			typeof(*__builtin_choose_expr(			\
+				__builtin_classify_type(variable) == 5,	\
+				(variable), (const int *)0)) *__single __safec_p; \
+			__unsafe {					\
+				__safec_p = __unsafe_forge_single(	\
+					typeof(*__builtin_choose_expr(	\
+						__builtin_classify_type(variable) == 5, \
+						(variable), (const int *)0)) *, \
+					__builtin_choose_expr(		\
+						__builtin_classify_type(variable) == 5, \
+						(val), (void *)0));	\
+			}						\
+			__safec_p;					\
+		}),							\
+		(val))
+#else
+#define __safec_verify_pcpu_var(var) __verify_pcpu_ptr(&(var))
+#define __safec_pcpu_ret(variable, val) (val)
+#endif
+
 #define __pcpu_size_call_return(stem, variable)				\
 ({									\
 	TYPEOF_UNQUAL(variable) pscr_ret__;				\
-	__verify_pcpu_ptr(&(variable));					\
+	__safec_verify_pcpu_var(variable);				\
 	switch(sizeof(variable)) {					\
 	case 1: pscr_ret__ = stem##1(variable); break;			\
 	case 2: pscr_ret__ = stem##2(variable); break;			\
@@ -324,13 +380,13 @@ static __always_inline void __this_cpu_preempt_check(const char *op) { }
 	default:							\
 		__bad_size_call_parameter(); break;			\
 	}								\
-	pscr_ret__;							\
+	__safec_pcpu_ret(variable, pscr_ret__);				\
 })
 
 #define __pcpu_size_call_return2(stem, variable, ...)			\
 ({									\
 	TYPEOF_UNQUAL(variable) pscr2_ret__;				\
-	__verify_pcpu_ptr(&(variable));					\
+	__safec_verify_pcpu_var(variable);				\
 	switch(sizeof(variable)) {					\
 	case 1: pscr2_ret__ = stem##1(variable, __VA_ARGS__); break;	\
 	case 2: pscr2_ret__ = stem##2(variable, __VA_ARGS__); break;	\
@@ -339,13 +395,13 @@ static __always_inline void __this_cpu_preempt_check(const char *op) { }
 	default:							\
 		__bad_size_call_parameter(); break;			\
 	}								\
-	pscr2_ret__;							\
+	__safec_pcpu_ret(variable, pscr2_ret__);			\
 })
 
 #define __pcpu_size_call_return2bool(stem, variable, ...)		\
 ({									\
 	bool pscr2_ret__;						\
-	__verify_pcpu_ptr(&(variable));					\
+	__safec_verify_pcpu_var(variable);				\
 	switch(sizeof(variable)) {					\
 	case 1: pscr2_ret__ = stem##1(variable, __VA_ARGS__); break;	\
 	case 2: pscr2_ret__ = stem##2(variable, __VA_ARGS__); break;	\
@@ -359,7 +415,7 @@ static __always_inline void __this_cpu_preempt_check(const char *op) { }
 
 #define __pcpu_size_call(stem, variable, ...)				\
 do {									\
-	__verify_pcpu_ptr(&(variable));					\
+	__safec_verify_pcpu_var(variable);				\
 	switch(sizeof(variable)) {					\
 		case 1: stem##1(variable, __VA_ARGS__);break;		\
 		case 2: stem##2(variable, __VA_ARGS__);break;		\

@@ -208,26 +208,28 @@ struct cpufreq_freqs {
 #define CPUFREQ_SHARED_TYPE_ALL	 (2) /* All dependent CPUs should set freq */
 #define CPUFREQ_SHARED_TYPE_ANY	 (3) /* Freq can be set from any dependent CPU*/
 
+
 #ifdef CONFIG_CPU_FREQ
-struct cpufreq_policy *cpufreq_cpu_get_raw(unsigned int cpu);
-struct cpufreq_policy *cpufreq_cpu_policy(unsigned int cpu);
-struct cpufreq_policy *cpufreq_cpu_get(unsigned int cpu);
+struct cpufreq_policy *__safec_nullable cpufreq_cpu_get_raw(unsigned int cpu);
+struct cpufreq_policy *__safec_nullable cpufreq_cpu_policy(unsigned int cpu);
+struct cpufreq_policy *__safec_nullable cpufreq_cpu_get(unsigned int cpu);
 void cpufreq_cpu_put(struct cpufreq_policy *policy);
 #else
-static inline struct cpufreq_policy *cpufreq_cpu_get_raw(unsigned int cpu)
+static inline struct cpufreq_policy *__safec_nullable cpufreq_cpu_get_raw(unsigned int cpu)
 {
 	return NULL;
 }
-static inline struct cpufreq_policy *cpufreq_cpu_policy(unsigned int cpu)
+static inline struct cpufreq_policy *__safec_nullable cpufreq_cpu_policy(unsigned int cpu)
 {
 	return NULL;
 }
-static inline struct cpufreq_policy *cpufreq_cpu_get(unsigned int cpu)
+static inline struct cpufreq_policy *__safec_nullable cpufreq_cpu_get(unsigned int cpu)
 {
 	return NULL;
 }
 static inline void cpufreq_cpu_put(struct cpufreq_policy *policy) { }
 #endif
+
 
 /* Scope based cleanup macro for cpufreq_policy kobject reference counting */
 DEFINE_FREE(put_cpufreq_policy, struct cpufreq_policy *, if (_T) cpufreq_cpu_put(_T))
@@ -1255,7 +1257,9 @@ bool cpufreq_ready_for_eas(const struct cpumask *cpu_mask);
 
 static inline void cpufreq_register_em_with_opp(struct cpufreq_policy *policy)
 {
-	dev_pm_opp_of_register_em(get_cpu_device(policy->cpu),
-				  policy->related_cpus);
+	struct device *cpu_dev = get_cpu_device(policy->cpu);
+
+	if (cpu_dev)
+		dev_pm_opp_of_register_em(cpu_dev, policy->related_cpus);
 }
 #endif /* _LINUX_CPUFREQ_H */

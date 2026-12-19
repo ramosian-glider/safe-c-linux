@@ -22,7 +22,7 @@ struct lwq_node {
 
 struct lwq {
 	spinlock_t		lock;
-	struct llist_node	*ready;		/* entries to be dequeued */
+	struct llist_node	*__safec_nullable ready;		/* entries to be dequeued */
 	struct llist_head	new;		/* entries being enqueued */
 };
 
@@ -51,7 +51,7 @@ static inline bool lwq_empty(struct lwq *q)
 	return smp_load_acquire(&q->ready) == NULL && llist_empty(&q->new);
 }
 
-struct llist_node *__lwq_dequeue(struct lwq *q);
+struct llist_node *__safec_nullable __lwq_dequeue(struct lwq *q);
 /**
  * lwq_dequeue - dequeue first (oldest) entry from lwq
  * @q:		the queue to dequeue from
@@ -63,10 +63,10 @@ struct llist_node *__lwq_dequeue(struct lwq *q);
  * process contet.
  */
 #define lwq_dequeue(q, type, member)					\
-	({ struct llist_node *_n = __lwq_dequeue(q);			\
+	({ struct llist_node *__safec_nullable _n = __lwq_dequeue(q);	\
 	  _n ? container_of(_n, type, member.node) : NULL; })
 
-struct llist_node *lwq_dequeue_all(struct lwq *q);
+struct llist_node *__safec_nullable lwq_dequeue_all(struct lwq *q);
 
 /**
  * lwq_for_each_safe - iterate over detached queue allowing deletion

@@ -17,7 +17,7 @@ enum cp_error_code {
 	CP_ENCL	     = 1 << 15,
 };
 
-static const char cp_err[][10] = {
+static const char *const cp_err[] = {
 	[0] = "unknown",
 	[1] = "near ret",
 	[2] = "far/iret",
@@ -37,9 +37,15 @@ static const char *cp_err_string(unsigned long error_code)
 
 static void do_unexpected_cp(struct pt_regs *regs, unsigned long error_code)
 {
+	const char *mode;
+
+	if (user_mode(regs))
+		mode = "user mode";
+	else
+		mode = "kernel mode";
+
 	WARN_ONCE(1, "Unexpected %s #CP, error_code: %s\n",
-		  user_mode(regs) ? "user mode" : "kernel mode",
-		  cp_err_string(error_code));
+		  mode, cp_err_string(error_code));
 }
 
 static DEFINE_RATELIMIT_STATE(cpf_rate, DEFAULT_RATELIMIT_INTERVAL,
@@ -67,16 +73,21 @@ static void do_user_cp_fault(struct pt_regs *regs, unsigned long error_code)
 	/* Ratelimit to prevent log spamming. */
 	if (show_unhandled_signals && unhandled_signal(tsk, SIGSEGV) &&
 	    __ratelimit(&cpf_rate)) {
-		pr_emerg("%s[%d] control protection ip:%lx sp:%lx ssp:%lx error:%lx(%s)%s",
-			 tsk->comm, task_pid_nr(tsk),
-			 regs->ip, regs->sp, ssp, error_code,
-			 cp_err_string(error_code),
-			 error_code & CP_ENCL ? " in enclave" : "");
+		__unsafe {
+			pr_emerg("%s[%d] control protection ip:%lx sp:%lx ssp:%lx error:%lx(%s)%s",
+				 tsk->comm, task_pid_nr(tsk),
+				 regs->ip, regs->sp, ssp, error_code,
+				 cp_err_string(error_code),
+				 error_code & CP_ENCL ? " in enclave" : "");
+		}
 		print_vma_addr(KERN_CONT " in ", regs->ip);
 		pr_cont("\n");
 	}
 
-	force_sig_fault(SIGSEGV, SEGV_CPERR, (void __user *)0);
+	__unsafe {
+		force_sig_fault(SIGSEGV, SEGV_CPERR,
+				__unsafe_forge_single(void __user *, 0));
+	}
 	cond_local_irq_disable(regs);
 }
 
@@ -126,7 +137,10 @@ static void do_kernel_cp_fault(struct pt_regs *regs, unsigned long error_code)
 	pr_err("Missing ENDBR: %pS\n", (void *)instruction_pointer(regs));
 	if (!ibt_fatal) {
 		printk(KERN_DEFAULT CUT_HERE);
-		__warn(__FILE__, __LINE__, (void *)regs->ip, TAINT_WARN, regs, NULL);
+		__unsafe {
+			__warn(__FILE__, __LINE__, __unsafe_forge_single(void *, regs->ip),
+			       TAINT_WARN, regs, NULL);
+		}
 		ibt_clear_fred_wfe(regs);
 		return;
 	}
@@ -135,10 +149,19 @@ static void do_kernel_cp_fault(struct pt_regs *regs, unsigned long error_code)
 
 static int __init ibt_setup(char *str)
 {
-	if (!strcmp(str, "off"))
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+#else
+	const char *s = str;
+#endif
+	if (!strcmp(s, "off"))
 		setup_clear_cpu_cap(X86_FEATURE_IBT);
 
-	if (!strcmp(str, "warn"))
+	if (!strcmp(s, "warn"))
 		ibt_fatal = false;
 
 	return 1;

@@ -28,7 +28,7 @@ enum fserror_type {
 struct fserror_event {
 	struct work_struct work;
 	struct super_block *sb;
-	struct inode *inode;
+	struct inode *__safec_nullable inode;
 	loff_t pos;
 	u64 len;
 	enum fserror_type type;
@@ -37,7 +37,7 @@ struct fserror_event {
 	int error;
 };
 
-void fserror_report(struct super_block *sb, struct inode *inode,
+void fserror_report(struct super_block *sb, struct inode *__safec_nullable inode,
 		    enum fserror_type type, loff_t pos, u64 len, int error,
 		    gfp_t gfp);
 

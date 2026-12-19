@@ -29,7 +29,8 @@ static void afs_vm_open(struct vm_area_struct *area);
 static void afs_vm_close(struct vm_area_struct *area);
 static vm_fault_t afs_vm_map_pages(struct vm_fault *vmf, pgoff_t start_pgoff, pgoff_t end_pgoff);
 static int afs_mapped(unsigned long start, unsigned long end, pgoff_t pgoff,
-		      const struct file *file, void **vm_private_data);
+		      const struct file *file,
+		      void *__safec_nullable *vm_private_data);
 
 const struct file_operations afs_file_operations = {
 	.open		= afs_open,
@@ -520,7 +521,8 @@ static int afs_file_mmap_prepare(struct vm_area_desc *desc)
 }
 
 static int afs_mapped(unsigned long start, unsigned long end, pgoff_t pgoff,
-		      const struct file *file, void **vm_private_data)
+		      const struct file *file,
+		      void *__safec_nullable *vm_private_data)
 {
 	struct afs_vnode *vnode = AFS_FS_I(file_inode(file));
 

@@ -152,8 +152,8 @@ struct irq_common_data {
 #ifdef CONFIG_NUMA
 	unsigned int		node;
 #endif
-	void			*handler_data;
-	struct msi_desc		*msi_desc;
+	void			*__safec_nullable handler_data;
+	struct msi_desc		*__safec_nullable msi_desc;
 #ifdef CONFIG_SMP
 	cpumask_var_t		affinity;
 #endif
@@ -184,12 +184,12 @@ struct irq_data {
 	unsigned int		irq;
 	irq_hw_number_t		hwirq;
 	struct irq_common_data	*common;
-	struct irq_chip		*chip;
-	struct irq_domain	*domain;
+	struct irq_chip		*__safec_nullable chip;
+	struct irq_domain	*__safec_nullable domain;
 #ifdef	CONFIG_IRQ_DOMAIN_HIERARCHY
-	struct irq_data		*parent_data;
+	struct irq_data		*__safec_nullable parent_data;
 #endif
-	void			*chip_data;
+	void			*__safec_nullable chip_data;
 };
 
 /*
@@ -497,56 +497,56 @@ static inline irq_hw_number_t irqd_to_hwirq(struct irq_data *d)
  * @flags:		chip specific flags
  */
 struct irq_chip {
-	const char	*name;
-	unsigned int	(*irq_startup)(struct irq_data *data);
-	void		(*irq_shutdown)(struct irq_data *data);
-	void		(*irq_enable)(struct irq_data *data);
-	void		(*irq_disable)(struct irq_data *data);
+	const char	*__safec_nullable name;
+	unsigned int	(*__safec_nullable irq_startup)(struct irq_data *data);
+	void		(*__safec_nullable irq_shutdown)(struct irq_data *data);
+	void		(*__safec_nullable irq_enable)(struct irq_data *data);
+	void		(*__safec_nullable irq_disable)(struct irq_data *data);
 
-	void		(*irq_ack)(struct irq_data *data);
-	void		(*irq_mask)(struct irq_data *data);
-	void		(*irq_mask_ack)(struct irq_data *data);
-	void		(*irq_unmask)(struct irq_data *data);
-	void		(*irq_eoi)(struct irq_data *data);
+	void		(*__safec_nullable irq_ack)(struct irq_data *data);
+	void		(*__safec_nullable irq_mask)(struct irq_data *data);
+	void		(*__safec_nullable irq_mask_ack)(struct irq_data *data);
+	void		(*__safec_nullable irq_unmask)(struct irq_data *data);
+	void		(*__safec_nullable irq_eoi)(struct irq_data *data);
 
-	int		(*irq_set_affinity)(struct irq_data *data, const struct cpumask *dest, bool force);
-	void		(*irq_pre_redirect)(struct irq_data *data);
-	int		(*irq_retrigger)(struct irq_data *data);
-	int		(*irq_set_type)(struct irq_data *data, unsigned int flow_type);
-	int		(*irq_set_wake)(struct irq_data *data, unsigned int on);
+	int		(*__safec_nullable irq_set_affinity)(struct irq_data *data, const struct cpumask *dest, bool force);
+	void		(*__safec_nullable irq_pre_redirect)(struct irq_data *data);
+	int		(*__safec_nullable irq_retrigger)(struct irq_data *data);
+	int		(*__safec_nullable irq_set_type)(struct irq_data *data, unsigned int flow_type);
+	int		(*__safec_nullable irq_set_wake)(struct irq_data *data, unsigned int on);
 
-	void		(*irq_bus_lock)(struct irq_data *data);
-	void		(*irq_bus_sync_unlock)(struct irq_data *data);
+	void		(*__safec_nullable irq_bus_lock)(struct irq_data *data);
+	void		(*__safec_nullable irq_bus_sync_unlock)(struct irq_data *data);
 
 #ifdef CONFIG_DEPRECATED_IRQ_CPU_ONOFFLINE
-	void		(*irq_cpu_online)(struct irq_data *data);
-	void		(*irq_cpu_offline)(struct irq_data *data);
+	void		(*__safec_nullable irq_cpu_online)(struct irq_data *data);
+	void		(*__safec_nullable irq_cpu_offline)(struct irq_data *data);
 #endif
-	void		(*irq_suspend)(struct irq_data *data);
-	void		(*irq_resume)(struct irq_data *data);
-	void		(*irq_pm_shutdown)(struct irq_data *data);
+	void		(*__safec_nullable irq_suspend)(struct irq_data *data);
+	void		(*__safec_nullable irq_resume)(struct irq_data *data);
+	void		(*__safec_nullable irq_pm_shutdown)(struct irq_data *data);
 
-	void		(*irq_calc_mask)(struct irq_data *data);
+	void		(*__safec_nullable irq_calc_mask)(struct irq_data *data);
 
-	void		(*irq_print_chip)(struct irq_data *data, struct seq_file *p);
-	int		(*irq_request_resources)(struct irq_data *data);
-	void		(*irq_release_resources)(struct irq_data *data);
+	void		(*__safec_nullable irq_print_chip)(struct irq_data *data, struct seq_file *p);
+	int		(*__safec_nullable irq_request_resources)(struct irq_data *data);
+	void		(*__safec_nullable irq_release_resources)(struct irq_data *data);
 
-	void		(*irq_compose_msi_msg)(struct irq_data *data, struct msi_msg *msg);
-	void		(*irq_write_msi_msg)(struct irq_data *data, struct msi_msg *msg);
+	void		(*__safec_nullable irq_compose_msi_msg)(struct irq_data *data, struct msi_msg *msg);
+	void		(*__safec_nullable irq_write_msi_msg)(struct irq_data *data, struct msi_msg *msg);
 
-	int		(*irq_get_irqchip_state)(struct irq_data *data, enum irqchip_irq_state which, bool *state);
-	int		(*irq_set_irqchip_state)(struct irq_data *data, enum irqchip_irq_state which, bool state);
+	int		(*__safec_nullable irq_get_irqchip_state)(struct irq_data *data, enum irqchip_irq_state which, bool *state);
+	int		(*__safec_nullable irq_set_irqchip_state)(struct irq_data *data, enum irqchip_irq_state which, bool state);
 
-	int		(*irq_set_vcpu_affinity)(struct irq_data *data, void *vcpu_info);
+	int		(*__safec_nullable irq_set_vcpu_affinity)(struct irq_data *data, void *vcpu_info);
 
-	void		(*ipi_send_single)(struct irq_data *data, unsigned int cpu);
-	void		(*ipi_send_mask)(struct irq_data *data, const struct cpumask *dest);
+	void		(*__safec_nullable ipi_send_single)(struct irq_data *data, unsigned int cpu);
+	void		(*__safec_nullable ipi_send_mask)(struct irq_data *data, const struct cpumask *dest);
 
-	int		(*irq_nmi_setup)(struct irq_data *data);
-	void		(*irq_nmi_teardown)(struct irq_data *data);
+	int		(*__safec_nullable irq_nmi_setup)(struct irq_data *data);
+	void		(*__safec_nullable irq_nmi_teardown)(struct irq_data *data);
 
-	void		(*irq_force_complete_move)(struct irq_data *data);
+	void		(*__safec_nullable irq_force_complete_move)(struct irq_data *data);
 
 	unsigned long	flags;
 };
@@ -719,12 +719,12 @@ extern struct irq_chip no_irq_chip;
 extern struct irq_chip dummy_irq_chip;
 
 extern void
-irq_set_chip_and_handler_name(unsigned int irq, const struct irq_chip *chip,
-			      irq_flow_handler_t handle, const char *name);
+irq_set_chip_and_handler_name(unsigned int irq, const struct irq_chip *__safec_nullable chip,
+			      irq_flow_handler_t __safec_nullable handle, const char *__safec_nullable name);
 
 static inline void irq_set_chip_and_handler(unsigned int irq,
-					    const struct irq_chip *chip,
-					    irq_flow_handler_t handle)
+					    const struct irq_chip *__safec_nullable chip,
+					    irq_flow_handler_t __safec_nullable handle)
 {
 	irq_set_chip_and_handler_name(irq, chip, handle, NULL);
 }
@@ -732,11 +732,11 @@ static inline void irq_set_chip_and_handler(unsigned int irq,
 extern int irq_set_percpu_devid(unsigned int irq);
 
 extern void
-__irq_set_handler(unsigned int irq, irq_flow_handler_t handle, int is_chained,
-		  const char *name);
+__irq_set_handler(unsigned int irq, irq_flow_handler_t __safec_nullable handle, int is_chained,
+		  const char *__safec_nullable name);
 
 static inline void
-irq_set_handler(unsigned int irq, irq_flow_handler_t handle)
+irq_set_handler(unsigned int irq, irq_flow_handler_t __safec_nullable handle)
 {
 	__irq_set_handler(irq, handle, 0, NULL);
 }
@@ -747,7 +747,7 @@ irq_set_handler(unsigned int irq, irq_flow_handler_t handle)
  *  IRQ_NOREQUEST, IRQ_NOPROBE, and IRQ_NOTHREAD)
  */
 static inline void
-irq_set_chained_handler(unsigned int irq, irq_flow_handler_t handle)
+irq_set_chained_handler(unsigned int irq, irq_flow_handler_t __safec_nullable handle)
 {
 	__irq_set_handler(irq, handle, 1, NULL);
 }
@@ -810,61 +810,77 @@ static inline void irq_set_percpu_devid_flags(unsigned int irq)
 
 /* Set/get chip/data for an IRQ: */
 extern int irq_set_chip(unsigned int irq, const struct irq_chip *chip);
-extern int irq_set_handler_data(unsigned int irq, void *data);
+extern int irq_set_handler_data(unsigned int irq, void *__safec_nullable data);
 extern int irq_set_chip_data(unsigned int irq, void *data);
 extern int irq_set_irq_type(unsigned int irq, unsigned int type);
 extern int irq_set_msi_desc(unsigned int irq, struct msi_desc *entry);
 extern int irq_set_msi_desc_off(unsigned int irq_base, unsigned int irq_offset,
 				struct msi_desc *entry);
-extern struct irq_data *irq_get_irq_data(unsigned int irq);
+extern struct irq_data *__safec_nullable irq_get_irq_data(unsigned int irq);
 
-static inline struct irq_chip *irq_get_chip(unsigned int irq)
+static inline struct irq_chip *__safec_nullable irq_get_chip(unsigned int irq)
 {
-	struct irq_data *d = irq_get_irq_data(irq);
+	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? d->chip : NULL;
 }
 
 static inline struct irq_chip *irq_data_get_irq_chip(struct irq_data *d)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct irq_chip *, (unsigned long)d->chip); }
+#else
 	return d->chip;
+#endif
 }
 
-static inline void *irq_get_chip_data(unsigned int irq)
+static inline void *__safec_nullable irq_get_chip_data(unsigned int irq)
 {
-	struct irq_data *d = irq_get_irq_data(irq);
+	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? d->chip_data : NULL;
 }
 
 static inline void *irq_data_get_irq_chip_data(struct irq_data *d)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)d->chip_data); }
+#else
 	return d->chip_data;
+#endif
 }
 
-static inline void *irq_get_handler_data(unsigned int irq)
+static inline void *__safec_nullable irq_get_handler_data(unsigned int irq)
 {
-	struct irq_data *d = irq_get_irq_data(irq);
+	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? d->common->handler_data : NULL;
 }
 
 static inline void *irq_data_get_irq_handler_data(struct irq_data *d)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)d->common->handler_data); }
+#else
 	return d->common->handler_data;
+#endif
 }
 
-static inline struct msi_desc *irq_get_msi_desc(unsigned int irq)
+static inline struct msi_desc *__safec_nullable irq_get_msi_desc(unsigned int irq)
 {
-	struct irq_data *d = irq_get_irq_data(irq);
+	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? d->common->msi_desc : NULL;
 }
 
 static inline struct msi_desc *irq_data_get_msi_desc(struct irq_data *d)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(struct msi_desc *, (unsigned long)d->common->msi_desc); }
+#else
 	return d->common->msi_desc;
+#endif
 }
 
 static inline u32 irq_get_trigger_type(unsigned int irq)
 {
-	struct irq_data *d = irq_get_irq_data(irq);
+	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? irqd_get_trigger_type(d) : 0;
 }
 
@@ -900,9 +916,9 @@ static inline void irq_data_update_affinity(struct irq_data *d,
 #endif
 }
 
-static inline const struct cpumask *irq_get_affinity_mask(int irq)
+static inline const struct cpumask *__safec_nullable irq_get_affinity_mask(int irq)
 {
-	struct irq_data *d = irq_get_irq_data(irq);
+	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 
 	return d ? irq_data_get_affinity_mask(d) : NULL;
 }
@@ -931,9 +947,9 @@ const struct cpumask *irq_data_get_effective_affinity_mask(struct irq_data *d)
 #endif
 
 static inline
-const struct cpumask *irq_get_effective_affinity_mask(unsigned int irq)
+const struct cpumask *__safec_nullable irq_get_effective_affinity_mask(unsigned int irq)
 {
-	struct irq_data *d = irq_get_irq_data(irq);
+	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 
 	return d ? irq_data_get_effective_affinity_mask(d) : NULL;
 }
@@ -941,12 +957,12 @@ const struct cpumask *irq_get_effective_affinity_mask(unsigned int irq)
 unsigned int arch_dynirq_lower_bound(unsigned int from);
 
 int __irq_alloc_descs(int irq, unsigned int from, unsigned int cnt, int node,
-		      struct module *owner,
-		      const struct irq_affinity_desc *affinity);
+		      struct module *__safec_nullable owner,
+		      const struct irq_affinity_desc *__safec_nullable affinity);
 
 int __devm_irq_alloc_descs(struct device *dev, int irq, unsigned int from,
-			   unsigned int cnt, int node, struct module *owner,
-			   const struct irq_affinity_desc *affinity);
+			   unsigned int cnt, int node, struct module *__safec_nullable owner,
+			   const struct irq_affinity_desc *__safec_nullable affinity);
 
 /* use macros to avoid needing export.h for THIS_MODULE */
 #define irq_alloc_descs(irq, from, cnt, node)	\
@@ -1059,20 +1075,20 @@ struct irq_chip_type {
 struct irq_chip_generic {
 	raw_spinlock_t		lock;
 	void __iomem		*reg_base;
-	u32			(*reg_readl)(void __iomem *addr);
-	void			(*reg_writel)(u32 val, void __iomem *addr);
-	void			(*suspend)(struct irq_chip_generic *gc);
-	void			(*resume)(struct irq_chip_generic *gc);
+	u32			(*__safec_nullable reg_readl)(void __iomem *addr);
+	void			(*__safec_nullable reg_writel)(u32 val, void __iomem *addr);
+	void			(*__safec_nullable suspend)(struct irq_chip_generic *gc);
+	void			(*__safec_nullable resume)(struct irq_chip_generic *gc);
 	unsigned int		irq_base;
 	unsigned int		irq_cnt;
 	u32			mask_cache;
 	u32			wake_enabled;
 	u32			wake_active;
 	unsigned int		num_ct;
-	void			*private;
+	void			*__safec_nullable private;
 	unsigned long		installed;
 	unsigned long		unused;
-	struct irq_domain	*domain;
+	struct irq_domain	*__safec_nullable domain;
 	struct list_head	list;
 	struct irq_chip_type	chip_types[];
 };
@@ -1111,7 +1127,7 @@ struct irq_domain_chip_generic {
 	unsigned int		irq_flags_to_clear;
 	unsigned int		irq_flags_to_set;
 	enum irq_gc_flags	gc_flags;
-	void			(*exit)(struct irq_chip_generic *gc);
+	void			(*__safec_nullable exit)(struct irq_chip_generic *gc);
 	struct irq_chip_generic	*gc[];
 };
 
@@ -1138,8 +1154,8 @@ struct irq_domain_chip_generic_info {
 	unsigned int		irq_flags_to_clear;
 	unsigned int		irq_flags_to_set;
 	enum irq_gc_flags	gc_flags;
-	int			(*init)(struct irq_chip_generic *gc);
-	void			(*exit)(struct irq_chip_generic *gc);
+	int			(*__safec_nullable init)(struct irq_chip_generic *gc);
+	void			(*__safec_nullable exit)(struct irq_chip_generic *gc);
 };
 
 /* Generic chip callback functions */
@@ -1226,6 +1242,41 @@ static inline struct irq_chip_type *irq_data_get_chip_type(struct irq_data *d)
 
 #define IRQ_MSK(n) (u32)((n) < 32 ? ((1 << (n)) - 1) : UINT_MAX)
 
+#ifdef __SAFE_C__
+static inline void __iomem *__irq_gc_reg_addr(struct irq_chip_generic *gc,
+					      int reg_offset)
+{
+	void __iomem *__single __ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(void __iomem *,
+			(unsigned long)gc->reg_base + reg_offset);
+	}
+	return __ret;
+}
+
+static inline void irq_reg_writel(struct irq_chip_generic *gc,
+				  u32 val, int reg_offset)
+{
+	void __iomem *__single addr = __irq_gc_reg_addr(gc, reg_offset);
+
+	if (gc->reg_writel)
+		gc->reg_writel(val, addr);
+	else
+		writel(val, addr);
+}
+
+static inline u32 irq_reg_readl(struct irq_chip_generic *gc,
+				int reg_offset)
+{
+	void __iomem *__single addr = __irq_gc_reg_addr(gc, reg_offset);
+
+	if (gc->reg_readl)
+		return gc->reg_readl(addr);
+	else
+		return readl(addr);
+}
+#else
 static inline void irq_reg_writel(struct irq_chip_generic *gc,
 				  u32 val, int reg_offset)
 {
@@ -1243,11 +1294,12 @@ static inline u32 irq_reg_readl(struct irq_chip_generic *gc,
 	else
 		return readl(gc->reg_base + reg_offset);
 }
+#endif
 
 struct irq_matrix;
-struct irq_matrix *irq_alloc_matrix(unsigned int matrix_bits,
-				    unsigned int alloc_start,
-				    unsigned int alloc_end);
+struct irq_matrix *__safec_nullable irq_alloc_matrix(unsigned int matrix_bits,
+							      unsigned int alloc_start,
+							      unsigned int alloc_end);
 void irq_matrix_online(struct irq_matrix *m);
 void irq_matrix_offline(struct irq_matrix *m);
 void irq_matrix_assign_system(struct irq_matrix *m, unsigned int bit, bool replace);

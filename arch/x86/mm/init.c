@@ -132,7 +132,10 @@ __ref void *alloc_low_pages(unsigned int num)
 		unsigned int order;
 
 		order = get_order((unsigned long)num << PAGE_SHIFT);
-		return (void *)__get_free_pages(GFP_ATOMIC | __GFP_ZERO, order);
+		__unsafe {
+			return __unsafe_forge_single(void *,
+					__get_free_pages(GFP_ATOMIC | __GFP_ZERO, order));
+		}
 	}
 
 	if ((pgt_buf_end + num) > pgt_buf_top || !can_use_brk_pgt) {
@@ -156,12 +159,8 @@ __ref void *alloc_low_pages(unsigned int num)
 		pgt_buf_end += num;
 	}
 
-	for (i = 0; i < num; i++) {
-		void *adr;
-
-		adr = __va((pfn + i) << PAGE_SHIFT);
-		clear_page(adr);
-	}
+	for (i = 0; i < num; i++)
+		clear_page(__va((pfn + i) << PAGE_SHIFT));
 
 	return __va(pfn << PAGE_SHIFT);
 }
@@ -323,7 +322,8 @@ static void setup_pcid(void)
 #define NR_RANGE_MR 5
 #endif
 
-static int __meminit save_mr(struct map_range *mr, int nr_range,
+static int __meminit save_mr(struct map_range *__safec_counted_by(NR_RANGE_MR) mr,
+			     int nr_range,
 			     unsigned long start_pfn, unsigned long end_pfn,
 			     unsigned long page_size_mask)
 {
@@ -343,7 +343,7 @@ static int __meminit save_mr(struct map_range *mr, int nr_range,
  * adjust the page_size_mask for small range to go with
  *	big page size instead small one if nearby are ram too.
  */
-static void __ref adjust_range_page_size_mask(struct map_range *mr,
+static void __ref adjust_range_page_size_mask(struct map_range *__safec_counted_by(nr_range) mr,
 							 int nr_range)
 {
 	int i;
@@ -398,7 +398,8 @@ static const char *page_size_string(struct map_range *mr)
 	return str_4k;
 }
 
-static int __meminit split_mem_range(struct map_range *mr, int nr_range,
+static int __meminit split_mem_range(struct map_range *__safec_counted_by(NR_RANGE_MR) mr,
+				     int nr_range,
 				     unsigned long start,
 				     unsigned long end)
 {
@@ -818,16 +819,19 @@ void __init init_mem_mapping(void)
  */
 void __init poking_init(void)
 {
-	spinlock_t *ptl;
+	spinlock_t *__single ptl;
+	struct mm_struct *__safec_nullable mm;
 	pte_t *ptep;
 
-	text_poke_mm = mm_alloc();
-	BUG_ON(!text_poke_mm);
+	mm = mm_alloc();
+	if (!mm)
+		BUG();
+	text_poke_mm = mm;
 
 	/* Xen PV guests need the PGD to be pinned. */
-	paravirt_enter_mmap(text_poke_mm);
+	paravirt_enter_mmap(mm);
 
-	set_notrack_mm(text_poke_mm);
+	set_notrack_mm(mm);
 
 	/*
 	 * Randomize the poking address, but make sure that the following page
@@ -847,7 +851,7 @@ void __init poking_init(void)
 	 * needed for poking now. Later, poking may be performed in an atomic
 	 * section, which might cause allocation to fail.
 	 */
-	ptep = get_locked_pte(text_poke_mm, text_poke_mm_addr, &ptl);
+	ptep = get_locked_pte(mm, text_poke_mm_addr, &ptl);
 	BUG_ON(!ptep);
 	pte_unmap_unlock(ptep, ptl);
 }
@@ -922,7 +926,14 @@ void free_init_pages(const char *what, unsigned long begin, unsigned long end)
 		 * Inform kmemleak about the hole in the memory since the
 		 * corresponding pages will be unmapped.
 		 */
+#ifdef __SAFE_C__
+		__unsafe {
+			kmemleak_free_part(__unsafe_forge_single(const void *, begin),
+					   end - begin);
+		}
+#else
 		kmemleak_free_part((void *)begin, end - begin);
+#endif
 		set_memory_np(begin, (end - begin) >> PAGE_SHIFT);
 	} else {
 		/*
@@ -933,8 +944,11 @@ void free_init_pages(const char *what, unsigned long begin, unsigned long end)
 		set_memory_nx(begin, (end - begin) >> PAGE_SHIFT);
 		set_memory_rw(begin, (end - begin) >> PAGE_SHIFT);
 
-		free_reserved_area((void *)begin, (void *)end,
-				   POISON_FREE_INITMEM, what);
+		__unsafe {
+			free_reserved_area(__unsafe_forge_single(void *, begin),
+					   __unsafe_forge_single(void *, end),
+					   POISON_FREE_INITMEM, what);
+		}
 	}
 }
 
@@ -996,7 +1010,7 @@ void __init free_initrd_mem(unsigned long start, unsigned long end)
 }
 #endif
 
-void __init arch_zone_limits_init(unsigned long *max_zone_pfns)
+void __init arch_zone_limits_init(unsigned long *__safec_counted_by(MAX_NR_ZONES) max_zone_pfns)
 {
 #ifdef CONFIG_ZONE_DMA
 	max_zone_pfns[ZONE_DMA]		= min(MAX_DMA_PFN, max_low_pfn);

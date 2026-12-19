@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM kmem
 
 #if !defined(_TRACE_KMEM_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_KMEM_H
 #define _TRACE_KMEM_H
+#endif
 
 #include <linux/types.h>
 #include <linux/tracepoint.h>
@@ -12,7 +14,7 @@
 TRACE_EVENT(kmem_cache_alloc,
 
 	TP_PROTO(unsigned long call_site,
-		 const void *ptr,
+		 const void *__safec_nullable ptr,
 		 struct kmem_cache *s,
 		 gfp_t gfp_flags,
 		 int node),
@@ -57,7 +59,7 @@ TRACE_EVENT(kmem_cache_alloc,
 TRACE_EVENT(kmalloc,
 
 	TP_PROTO(unsigned long call_site,
-		 const void *ptr,
+		 const void *__safec_nullable ptr,
 		 size_t bytes_req,
 		 size_t bytes_alloc,
 		 gfp_t gfp_flags,
@@ -96,7 +98,7 @@ TRACE_EVENT(kmalloc,
 
 TRACE_EVENT(kfree,
 
-	TP_PROTO(unsigned long call_site, const void *ptr),
+	TP_PROTO(unsigned long call_site, const void *__safec_nullable ptr),
 
 	TP_ARGS(call_site, ptr),
 
@@ -179,7 +181,7 @@ TRACE_EVENT(mm_page_free_batched,
 
 TRACE_EVENT(mm_page_alloc,
 
-	TP_PROTO(struct page *page, unsigned int order,
+	TP_PROTO(struct page *__safec_nullable page, unsigned int order,
 			gfp_t gfp_flags, int migratetype),
 
 	TP_ARGS(page, order, gfp_flags, migratetype),

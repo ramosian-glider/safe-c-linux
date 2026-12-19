@@ -79,9 +79,18 @@
 
 extern bool static_key_initialized;
 
+#ifdef __SAFE_C__
+#define STATIC_KEY_CHECK_USE(key) ({						\
+	const char *__null_terminated __safec_fn = __func__;			\
+	WARN(!static_key_initialized,						\
+	     "%s(): static key '%pS' used before call to jump_label_init()",	\
+	     __safec_fn, (key));						\
+})
+#else
 #define STATIC_KEY_CHECK_USE(key) WARN(!static_key_initialized,		      \
 				    "%s(): static key '%pS' used before call to jump_label_init()", \
 				    __func__, (key))
+#endif
 
 struct static_key {
 	atomic_t enabled;

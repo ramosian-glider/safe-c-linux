@@ -13,7 +13,7 @@
 struct amba_id {
 	unsigned int		id;
 	unsigned int		mask;
-	void			*data;
+	void *_Static __safec_nullable	data;
 };
 
 #endif /* ifndef LINUX_DEVICE_ID_AMBA_H */

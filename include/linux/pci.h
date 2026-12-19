@@ -94,7 +94,8 @@ struct pci_slot {
 	struct kobject		kobj;
 };
 
-static inline const char *pci_slot_name(const struct pci_slot *slot)
+static inline const char *__safec_null_terminated __safec_nullable
+pci_slot_name(const struct pci_slot *slot)
 {
 	return kobject_name(&slot->kobj);
 }
@@ -193,7 +194,11 @@ typedef int __bitwise pci_power_t;
 #define PCI_POWER_ERROR	((pci_power_t __force) -1)
 
 /* Remember to update this when the list above changes! */
+#ifdef __SAFE_C__
+extern const char *pci_power_names[7];
+#else
 extern const char *pci_power_names[];
+#endif
 
 static inline const char *pci_power_name(pci_power_t state)
 {
@@ -689,7 +694,15 @@ struct pci_host_bridge {
 
 static inline void *pci_host_bridge_priv(struct pci_host_bridge *bridge)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void *,
+					     (unsigned long)bridge +
+					     offsetof(struct pci_host_bridge, private));
+	}
+#else
 	return (void *)bridge->private;
+#endif
 }
 
 static inline struct pci_host_bridge *pci_host_bridge_from_priv(void *priv)
@@ -829,7 +842,7 @@ static inline bool pcie_is_cxl(struct pci_dev *pci_dev)
 	list_for_each_entry(dev, &bus->devices, bus_list)	\
 		if (!pci_is_bridge(dev)) {} else
 
-static inline struct pci_dev *pci_upstream_bridge(struct pci_dev *dev)
+static inline struct pci_dev *__safec_nullable pci_upstream_bridge(struct pci_dev *dev)
 {
 	dev = pci_physfn(dev);
 	if (pci_is_root_bus(dev->bus))
@@ -1311,18 +1324,18 @@ u16 pci_find_dvsec_capability(struct pci_dev *dev, u16 vendor, u16 dvsec);
 
 u64 pci_get_dsn(struct pci_dev *dev);
 
-struct pci_dev *pci_get_device(unsigned int vendor, unsigned int device,
-			       struct pci_dev *from);
-struct pci_dev *pci_get_device_reverse(unsigned int vendor, unsigned int device,
-				       struct pci_dev *from);
-struct pci_dev *pci_get_subsys(unsigned int vendor, unsigned int device,
+struct pci_dev *__safec_nullable pci_get_device(unsigned int vendor, unsigned int device,
+			       struct pci_dev *__safec_nullable from);
+struct pci_dev *__safec_nullable pci_get_device_reverse(unsigned int vendor, unsigned int device,
+				       struct pci_dev *__safec_nullable from);
+struct pci_dev *__safec_nullable pci_get_subsys(unsigned int vendor, unsigned int device,
 			       unsigned int ss_vendor, unsigned int ss_device,
-			       struct pci_dev *from);
-struct pci_dev *pci_get_slot(struct pci_bus *bus, unsigned int devfn);
-struct pci_dev *pci_get_domain_bus_and_slot(int domain, unsigned int bus,
+			       struct pci_dev *__safec_nullable from);
+struct pci_dev *__safec_nullable pci_get_slot(struct pci_bus *bus, unsigned int devfn);
+struct pci_dev *__safec_nullable pci_get_domain_bus_and_slot(int domain, unsigned int bus,
 					    unsigned int devfn);
-struct pci_dev *pci_get_class(unsigned int class, struct pci_dev *from);
-struct pci_dev *pci_get_base_class(unsigned int class, struct pci_dev *from);
+struct pci_dev *__safec_nullable pci_get_class(unsigned int class, struct pci_dev *__safec_nullable from);
+struct pci_dev *__safec_nullable pci_get_base_class(unsigned int class, struct pci_dev *__safec_nullable from);
 
 int pci_dev_present(const struct pci_device_id *ids);
 
@@ -2157,28 +2170,28 @@ _PCI_NOP_ALL(write,)
 
 static inline void pci_probe_flush_workqueue(void) { }
 
-static inline struct pci_dev *pci_get_device(unsigned int vendor,
+static inline struct pci_dev *__safec_nullable pci_get_device(unsigned int vendor,
 					     unsigned int device,
-					     struct pci_dev *from)
+					     struct pci_dev *__safec_nullable from)
 { return NULL; }
 
-static inline struct pci_dev *pci_get_device_reverse(unsigned int vendor,
+static inline struct pci_dev *__safec_nullable pci_get_device_reverse(unsigned int vendor,
 						     unsigned int device,
-						     struct pci_dev *from)
+						     struct pci_dev *__safec_nullable from)
 { return NULL; }
 
-static inline struct pci_dev *pci_get_subsys(unsigned int vendor,
+static inline struct pci_dev *__safec_nullable pci_get_subsys(unsigned int vendor,
 					     unsigned int device,
 					     unsigned int ss_vendor,
 					     unsigned int ss_device,
 					     struct pci_dev *from)
 { return NULL; }
 
-static inline struct pci_dev *pci_get_class(unsigned int class,
+static inline struct pci_dev *__safec_nullable pci_get_class(unsigned int class,
 					    struct pci_dev *from)
 { return NULL; }
 
-static inline struct pci_dev *pci_get_base_class(unsigned int class,
+static inline struct pci_dev *__safec_nullable pci_get_base_class(unsigned int class,
 						 struct pci_dev *from)
 { return NULL; }
 
@@ -2227,7 +2240,7 @@ static inline int pci_enable_wake(struct pci_dev *dev, pci_power_t state,
 				  int enable)
 { return 0; }
 
-static inline struct resource *pci_find_resource(struct pci_dev *dev,
+static inline struct resource *__safec_nullable pci_find_resource(struct pci_dev *dev,
 						 struct resource *res)
 { return NULL; }
 static inline int pci_request_regions(struct pci_dev *dev, const char *res_name)
@@ -2240,17 +2253,17 @@ static inline int pci_register_io_range(const struct fwnode_handle *fwnode,
 
 static inline unsigned long pci_address_to_pio(phys_addr_t addr) { return -1; }
 
-static inline struct pci_bus *pci_find_next_bus(const struct pci_bus *from)
+static inline struct pci_bus *__safec_nullable pci_find_next_bus(const struct pci_bus *from)
 { return NULL; }
-static inline struct pci_dev *pci_get_slot(struct pci_bus *bus,
+static inline struct pci_dev *__safec_nullable pci_get_slot(struct pci_bus *bus,
 						unsigned int devfn)
 { return NULL; }
-static inline struct pci_dev *pci_get_domain_bus_and_slot(int domain,
+static inline struct pci_dev *__safec_nullable pci_get_domain_bus_and_slot(int domain,
 					unsigned int bus, unsigned int devfn)
 { return NULL; }
 
 static inline int pci_domain_nr(struct pci_bus *bus) { return 0; }
-static inline struct pci_dev *pci_dev_get(struct pci_dev *dev) { return NULL; }
+static inline struct pci_dev *__safec_nullable pci_dev_get(struct pci_dev *dev) { return NULL; }
 
 #define dev_is_pci(d) (false)
 #define dev_is_pf(d) (false)
@@ -2264,7 +2277,7 @@ static inline int pci_irqd_intx_xlate(struct irq_domain *d,
 				      unsigned int *out_type)
 { return -EINVAL; }
 
-static inline const struct pci_device_id *pci_match_id(const struct pci_device_id *ids,
+static inline const struct pci_device_id *__safec_nullable pci_match_id(const struct pci_device_id *ids,
 							 struct pci_dev *dev)
 { return NULL; }
 static inline bool pci_ats_disabled(void) { return true; }
@@ -2733,7 +2746,7 @@ static inline int pci_pcie_type(const struct pci_dev *dev)
  * Traverse up the parent chain and return the PCIe Root Port PCI Device
  * for a given PCI/PCIe Device.
  */
-static inline struct pci_dev *pcie_find_root_port(struct pci_dev *dev)
+static inline struct pci_dev *__safec_nullable pcie_find_root_port(struct pci_dev *dev)
 {
 	while (dev) {
 		if (pci_is_pcie(dev) &&
@@ -2831,18 +2844,18 @@ bool pci_host_of_has_msi_map(struct device *dev);
 struct device_node *pcibios_get_phb_of_node(struct pci_bus *bus);
 
 #else	/* CONFIG_OF */
-static inline struct irq_domain *
+static inline struct irq_domain *__safec_nullable
 pci_host_bridge_of_msi_domain(struct pci_bus *bus) { return NULL; }
 static inline bool pci_host_of_has_msi_map(struct device *dev) { return false; }
 #endif  /* CONFIG_OF */
 
-static inline struct device_node *
+static inline struct device_node *__safec_nullable
 pci_device_to_OF_node(const struct pci_dev *pdev)
 {
 	return pdev ? pdev->dev.of_node : NULL;
 }
 
-static inline struct device_node *pci_bus_to_OF_node(struct pci_bus *bus)
+static inline struct device_node *__safec_nullable pci_bus_to_OF_node(struct pci_bus *bus)
 {
 	return bus ? bus->dev.of_node : NULL;
 }
@@ -2854,7 +2867,7 @@ void
 pci_msi_register_fwnode_provider(struct fwnode_handle *(*fn)(struct device *));
 bool pci_pr3_present(struct pci_dev *pdev);
 #else
-static inline struct irq_domain *
+static inline struct irq_domain *__safec_nullable
 pci_host_bridge_acpi_msi_domain(struct pci_bus *bus) { return NULL; }
 static inline bool pci_pr3_present(struct pci_dev *pdev) { return false; }
 #endif

@@ -7,6 +7,16 @@
 #include <linux/init.h>
 #include <linux/sysctl.h>
 
+#ifdef __SAFE_C__
+static int fs_sysctl_zero = 0;
+static int fs_sysctl_maxolduid = 65535;
+#define FS_SYSCTL_ZERO		(&fs_sysctl_zero)
+#define FS_SYSCTL_MAXOLDUID	(&fs_sysctl_maxolduid)
+#else
+#define FS_SYSCTL_ZERO		SYSCTL_ZERO
+#define FS_SYSCTL_MAXOLDUID	SYSCTL_MAXOLDUID
+#endif
+
 static const struct ctl_table fs_shared_sysctls[] = {
 	{
 		.procname	= "overflowuid",
@@ -14,8 +24,8 @@ static const struct ctl_table fs_shared_sysctls[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= SYSCTL_MAXOLDUID,
+		.extra1		= FS_SYSCTL_ZERO,
+		.extra2		= FS_SYSCTL_MAXOLDUID,
 	},
 	{
 		.procname	= "overflowgid",
@@ -23,8 +33,8 @@ static const struct ctl_table fs_shared_sysctls[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= SYSCTL_MAXOLDUID,
+		.extra1		= FS_SYSCTL_ZERO,
+		.extra2		= FS_SYSCTL_MAXOLDUID,
 	},
 };
 

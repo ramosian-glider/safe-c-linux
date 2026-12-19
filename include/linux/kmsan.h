@@ -66,7 +66,7 @@ bool __init __must_check kmsan_memblock_free_pages(struct page *page,
  * KMSAN marks 1<<@order pages starting at @page as uninitialized, unless
  * @flags contain __GFP_ZERO.
  */
-void kmsan_alloc_page(struct page *page, unsigned int order, gfp_t flags);
+void kmsan_alloc_page(struct page *__safec_nullable page, unsigned int order, gfp_t flags);
 
 /**
  * kmsan_free_page() - Notify KMSAN about a free_pages() call.
@@ -86,7 +86,7 @@ void kmsan_free_page(struct page *page, unsigned int order);
  * for @dst. If @dst has no associated metadata pages, nothing happens.
  * If @src has no associated metadata pages, @dst metadata pages are unpoisoned.
  */
-void kmsan_copy_page_meta(struct page *dst, struct page *src);
+void kmsan_copy_page_meta(struct page *dst, struct page *__safec_nullable src);
 
 /**
  * kmsan_slab_alloc() - Notify KMSAN about a slab allocation.
@@ -316,7 +316,7 @@ static inline void kmsan_task_exit(struct task_struct *task)
 {
 }
 
-static inline void kmsan_alloc_page(struct page *page, unsigned int order,
+static inline void kmsan_alloc_page(struct page *__safec_nullable page, unsigned int order,
 				    gfp_t flags)
 {
 }
@@ -325,7 +325,8 @@ static inline void kmsan_free_page(struct page *page, unsigned int order)
 {
 }
 
-static inline void kmsan_copy_page_meta(struct page *dst, struct page *src)
+static inline void kmsan_copy_page_meta(struct page *dst,
+					struct page *__safec_nullable src)
 {
 }
 
@@ -399,7 +400,7 @@ static inline void kmsan_disable_current(void)
 {
 }
 
-static inline void *memset_no_sanitize_memory(void *s, int c, size_t n)
+static inline void *memset_no_sanitize_memory(void *__safec_sized_by(n) s, int c, size_t n)
 {
 	return memset(s, c, n);
 }

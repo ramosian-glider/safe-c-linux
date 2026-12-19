@@ -22,10 +22,10 @@
 struct resource {
 	resource_size_t start;
 	resource_size_t end;
-	const char *name;
+	const char *__safec_nullable name;
 	unsigned long flags;
 	unsigned long desc;
-	struct resource *parent, *sibling, *child;
+	struct resource *__safec_nullable parent, *__safec_nullable sibling, *__safec_nullable child;
 };
 
 /*
@@ -233,7 +233,7 @@ typedef resource_size_t (*resource_alignf)(void *data,
 struct resource_constraint {
 	resource_size_t min, max, align;
 	resource_alignf alignf;
-	void *alignf_data;
+	void *__safec_nullable alignf_data;
 };
 
 /* PC/ISA/whatever - the normal PC address spaces: IO and memory */
@@ -241,14 +241,14 @@ extern struct resource ioport_resource;
 extern struct resource iomem_resource;
 extern struct resource soft_reserve_resource;
 
-extern struct resource *request_resource_conflict(struct resource *root, struct resource *new);
+extern struct resource *__safec_nullable request_resource_conflict(struct resource *root, struct resource *new);
 extern int request_resource(struct resource *root, struct resource *new);
 extern int release_resource(struct resource *new);
 void release_child_resources(struct resource *new);
 extern void reserve_region_with_split(struct resource *root,
 			     resource_size_t start, resource_size_t end,
 			     const char *name);
-extern struct resource *insert_resource_conflict(struct resource *parent, struct resource *new);
+extern struct resource *__safec_nullable insert_resource_conflict(struct resource *parent, struct resource *new);
 extern int insert_resource(struct resource *parent, struct resource *new);
 extern void insert_resource_expand_to_fit(struct resource *root, struct resource *new);
 extern int remove_resource(struct resource *old);
@@ -257,8 +257,8 @@ extern int allocate_resource(struct resource *root, struct resource *new,
 			     resource_size_t size, resource_size_t min,
 			     resource_size_t max, resource_size_t align,
 			     resource_alignf alignf,
-			     void *alignf_data);
-struct resource *lookup_resource(struct resource *root, resource_size_t start);
+			     void *__safec_nullable alignf_data);
+struct resource *__safec_nullable lookup_resource(struct resource *root, resource_size_t start);
 int adjust_resource(struct resource *res, resource_size_t start,
 		    resource_size_t size);
 resource_size_t resource_alignment(const struct resource *res);
@@ -379,7 +379,7 @@ int find_resource_space(struct resource *root, struct resource *new,
 	__request_region(&iomem_resource, (start), (n), (name), IORESOURCE_EXCLUSIVE)
 #define rename_region(region, newname) do { (region)->name = (newname); } while (0)
 
-extern struct resource * __request_region(struct resource *,
+extern struct resource *__safec_nullable __request_region(struct resource *,
 					resource_size_t start,
 					resource_size_t n,
 					const char *name, int flags);
@@ -409,7 +409,7 @@ extern void devm_release_resource(struct device *dev, struct resource *new);
 #define devm_request_mem_region(dev,start,n,name) \
 	__devm_request_region(dev, &iomem_resource, (start), (n), (name))
 
-extern struct resource * __devm_request_region(struct device *dev,
+extern struct resource *__safec_nullable __devm_request_region(struct device *dev,
 				struct resource *parent, resource_size_t start,
 				resource_size_t n, const char *name);
 
@@ -427,20 +427,20 @@ extern bool resource_is_exclusive(struct resource *resource, u64 addr,
 
 extern int
 walk_system_ram_range(unsigned long start_pfn, unsigned long nr_pages,
-		void *arg, int (*func)(unsigned long, unsigned long, void *));
+		void *__safec_nullable arg, int (*func)(unsigned long, unsigned long, void *));
 extern int
-walk_mem_res(u64 start, u64 end, void *arg,
+walk_mem_res(u64 start, u64 end, void *__safec_nullable arg,
 	     int (*func)(struct resource *, void *));
 extern int
-walk_system_ram_res(u64 start, u64 end, void *arg,
+walk_system_ram_res(u64 start, u64 end, void *__safec_nullable arg,
 		    int (*func)(struct resource *, void *));
 extern int
-walk_system_ram_res_rev(u64 start, u64 end, void *arg,
+walk_system_ram_res_rev(u64 start, u64 end, void *__safec_nullable arg,
 			int (*func)(struct resource *, void *));
 extern int
 walk_iomem_res_desc(unsigned long desc, unsigned long flags, u64 start, u64 end,
-		    void *arg, int (*func)(struct resource *, void *));
-extern int walk_soft_reserve_res(u64 start, u64 end, void *arg,
+		    void *__safec_nullable arg, int (*func)(struct resource *, void *));
+extern int walk_soft_reserve_res(u64 start, u64 end, void *__safec_nullable arg,
 				 int (*func)(struct resource *, void *));
 extern int
 region_intersects_soft_reserve(resource_size_t start, size_t size);

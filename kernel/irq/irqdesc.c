@@ -91,7 +91,8 @@ static void irq_redirect_work(struct irq_work *work)
 	handle_irq_desc(container_of(work, struct irq_desc, redirect.work));
 }
 
-static void desc_smp_init(struct irq_desc *desc, int node, const struct cpumask *affinity)
+static void desc_smp_init(struct irq_desc *desc, int node,
+			  const struct cpumask *__safec_nullable affinity)
 {
 	if (!affinity)
 		affinity = irq_default_affinity;
@@ -121,12 +122,14 @@ static void free_masks(struct irq_desc *desc)
 static inline int
 alloc_masks(struct irq_desc *desc, int node) { return 0; }
 static inline void
-desc_smp_init(struct irq_desc *desc, int node, const struct cpumask *affinity) { }
+desc_smp_init(struct irq_desc *desc, int node,
+	      const struct cpumask *__safec_nullable affinity) { }
 static inline void free_masks(struct irq_desc *desc) { }
 #endif
 
 static void desc_set_defaults(unsigned int irq, struct irq_desc *desc, int node,
-			      const struct cpumask *affinity, struct module *owner)
+			      const struct cpumask *__safec_nullable affinity,
+			      struct module *__safec_nullable owner)
 {
 	desc->irq_common_data.handler_data = NULL;
 	desc->irq_common_data.msi_desc = NULL;
@@ -189,18 +192,22 @@ static int irq_find_free_area(unsigned int from, unsigned int cnt)
 	return mas.index;
 }
 
-struct irq_desc *irq_find_desc_at_or_after(unsigned int offset)
+struct irq_desc *__safec_nullable irq_find_desc_at_or_after(unsigned int offset)
 {
 	unsigned long index = offset;
 
 	lockdep_assert_in_rcu_read_lock();
-	return mt_find(&sparse_irqs, &index, total_nr_irqs);
+	__unsafe {
+		return __unsafe_forge_single(struct irq_desc *__safec_nullable,
+					     mt_find(&sparse_irqs, &index, total_nr_irqs));
+	}
 }
 
-static void irq_insert_desc(unsigned int irq, struct irq_desc *desc)
+static void irq_insert_desc(unsigned int irq,
+			    struct irq_desc *__safec_nullable desc)
 {
 	MA_STATE(mas, &sparse_irqs, irq, irq);
-	WARN_ON(mas_store_gfp(&mas, desc, GFP_KERNEL) != 0);
+	__unsafe { WARN_ON(mas_store_gfp(&mas, desc, GFP_KERNEL) != 0); }
 }
 
 static void delete_irq_desc(unsigned int irq)
@@ -215,8 +222,8 @@ static const struct kobj_type irq_kobj_type;
 
 static int init_desc(struct irq_desc *desc, int irq, int node,
 		     unsigned int flags,
-		     const struct cpumask *affinity,
-		     struct module *owner)
+		     const struct cpumask *__safec_nullable affinity,
+		     struct module *__safec_nullable owner)
 {
 	desc->kstat_irqs = alloc_percpu(struct irqstat);
 	if (!desc->kstat_irqs)
@@ -229,7 +236,9 @@ static int init_desc(struct irq_desc *desc, int irq, int node,
 
 	raw_spin_lock_init(&desc->lock);
 	lockdep_set_class(&desc->lock, &irq_desc_lock_class);
-	mutex_init(&desc->request_mutex);
+	__unsafe {
+		mutex_init(&desc->request_mutex);
+	}
 	init_waitqueue_head(&desc->wait_for_threads);
 	desc_set_defaults(irq, desc, node, affinity, owner);
 	irqd_set(&desc->irq_data, flags);
@@ -247,7 +256,7 @@ static int init_desc(struct irq_desc *desc, int irq, int node,
 static void irq_kobj_release(struct kobject *kobj);
 
 #ifdef CONFIG_SYSFS
-static struct kobject *irq_kobj_base;
+static struct kobject *__safec_nullable irq_kobj_base;
 
 #define IRQ_ATTR_RO(_name) \
 static struct kobj_attribute _name##_attr = __ATTR_RO(_name)
@@ -256,7 +265,7 @@ static ssize_t per_cpu_count_show(struct kobject *kobj, struct kobj_attribute *a
 {
 	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
 	ssize_t ret = 0;
-	char *p = "";
+	const char *__null_terminated p = "";
 	int cpu;
 
 	for_each_possible_cpu(cpu) {
@@ -298,7 +307,9 @@ static ssize_t type_show(struct kobject *kobj, struct kobj_attribute *attr, char
 	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
 
 	guard(raw_spinlock_irq)(&desc->lock);
-	return sysfs_emit(buf, "%s\n", irqd_is_level_type(&desc->irq_data) ? "level" : "edge");
+	if (irqd_is_level_type(&desc->irq_data))
+		return sysfs_emit(buf, "level\n");
+	return sysfs_emit(buf, "edge\n");
 
 }
 IRQ_ATTR_RO(type);
@@ -328,7 +339,7 @@ static ssize_t actions_show(struct kobject *kobj, struct kobj_attribute *attr, c
 	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
 	struct irqaction *action;
 	ssize_t ret = 0;
-	char *p = "";
+	const char *__null_terminated p = "";
 
 	scoped_guard(raw_spinlock_irq, &desc->lock) {
 		for_each_action_of_desc(desc, action) {
@@ -353,7 +364,14 @@ static struct attribute *irq_attrs[] = {
 	&actions_attr.attr,
 	NULL
 };
+#ifdef __SAFE_C__
+static const struct attribute_group irq_group = {
+	.attrs = irq_attrs,
+};
+__ATTRIBUTE_GROUPS(irq);
+#else
 ATTRIBUTE_GROUPS(irq);
+#endif
 
 static const struct kobj_type irq_kobj_type = {
 	.release	= irq_kobj_release,
@@ -419,7 +437,10 @@ static void irq_sysfs_del(struct irq_desc *desc) {}
 
 struct irq_desc *irq_to_desc(unsigned int irq)
 {
-	return mtree_load(&sparse_irqs, irq);
+	__unsafe {
+		return __unsafe_forge_single(struct irq_desc *__safec_nullable,
+					     mtree_load(&sparse_irqs, irq));
+	}
 }
 #ifdef CONFIG_KVM_BOOK3S_64_HV_MODULE
 EXPORT_SYMBOL_GPL(irq_to_desc);
@@ -435,9 +456,10 @@ void irq_unlock_sparse(void)
 	mutex_unlock(&sparse_irq_lock);
 }
 
-static struct irq_desc *alloc_desc(int irq, int node, unsigned int flags,
-				   const struct cpumask *affinity,
-				   struct module *owner)
+static struct irq_desc *__safec_nullable
+alloc_desc(int irq, int node, unsigned int flags,
+	   const struct cpumask *__safec_nullable affinity,
+	   struct module *__safec_nullable owner)
 {
 	struct irq_desc *desc;
 	int ret;
@@ -504,8 +526,8 @@ static void free_desc(unsigned int irq)
 }
 
 static int alloc_descs(unsigned int start, unsigned int cnt, int node,
-		       const struct irq_affinity_desc *affinity,
-		       struct module *owner)
+		       const struct irq_affinity_desc *__safec_counted_by_or_null(cnt) __safec_nullable affinity,
+		       struct module *__safec_nullable owner)
 {
 	struct irq_desc *desc;
 	int i;
@@ -519,18 +541,17 @@ static int alloc_descs(unsigned int start, unsigned int cnt, int node,
 	}
 
 	for (i = 0; i < cnt; i++) {
-		const struct cpumask *mask = NULL;
+		const struct cpumask *__safec_nullable mask = NULL;
 		unsigned int flags = 0;
 
 		if (affinity) {
-			if (affinity->is_managed) {
+			if (affinity[i].is_managed) {
 				flags = IRQD_AFFINITY_MANAGED |
 					IRQD_MANAGED_SHUTDOWN;
 			}
 			flags |= IRQD_AFFINITY_SET;
-			mask = &affinity->mask;
+			mask = &affinity[i].mask;
 			node = cpu_to_node(cpumask_first(mask));
-			affinity++;
 		}
 
 		desc = alloc_desc(start + i, node, flags, mask, owner);
@@ -579,7 +600,7 @@ int __init early_irq_init(void)
 		total_nr_irqs = initcnt;
 
 	for (i = 0; i < initcnt; i++) {
-		desc = alloc_desc(i, node, 0, NULL, NULL);
+		desc = alloc_desc(i, node, 0, NULL, 0);
 		irq_insert_desc(i, desc);
 	}
 	irq_proc_calc_prec();
@@ -927,7 +948,23 @@ int __ref __irq_alloc_descs(int irq, unsigned int from, unsigned int cnt, int no
 		if (!irq_expand_nr_irqs(start + cnt))
 			return -ENOMEM;
 	}
+#ifdef __SAFE_C__
+	{
+		const struct irq_affinity_desc *__bidi_indexable __safec_nullable aff = NULL;
+
+		if (affinity) {
+			__unsafe {
+				aff = __unsafe_forge_bidi_indexable(
+					const struct irq_affinity_desc *,
+					affinity,
+					(size_t)cnt * sizeof(*affinity));
+			}
+		}
+		return alloc_descs(start, cnt, node, aff, owner);
+	}
+#else
 	return alloc_descs(start, cnt, node, affinity, owner);
+#endif
 }
 EXPORT_SYMBOL_GPL(__irq_alloc_descs);
 
@@ -946,8 +983,9 @@ unsigned int irq_get_next_irq(unsigned int offset)
 	return desc ? irq_desc_get_irq(desc) : total_nr_irqs;
 }
 
-struct irq_desc *__irq_get_desc_lock(unsigned int irq, unsigned long *flags, bool bus,
-				     unsigned int check)
+struct irq_desc *__safec_nullable
+__irq_get_desc_lock(unsigned int irq, unsigned long *flags, bool bus,
+		    unsigned int check)
 {
 	struct irq_desc *desc;
 
@@ -1025,8 +1063,10 @@ static unsigned int kstat_irqs_desc(struct irq_desc *desc, const struct cpumask 
 	    !irq_is_nmi(desc))
 		return data_race(desc->tot_count);
 
-	for_each_cpu(cpu, cpumask)
-		sum += data_race(per_cpu(desc->kstat_irqs->cnt, cpu));
+	if (desc->kstat_irqs) {
+		for_each_cpu(cpu, cpumask)
+			sum += data_race(per_cpu(desc->kstat_irqs->cnt, cpu));
+	}
 	return sum;
 }
 

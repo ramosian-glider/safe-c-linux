@@ -809,10 +809,24 @@ static int __init rdrand_cmdline(char *str)
 	if (!str)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, str);
+		}
+		if (!strcmp(s, "force"))
+			rdrand_force = true;
+		else
+			return -EINVAL;
+	}
+#else
 	if (!strcmp(str, "force"))
 		rdrand_force = true;
 	else
 		return -EINVAL;
+#endif
 
 	return 0;
 }
@@ -1363,7 +1377,7 @@ static const char * const s5_reset_reason_txt[] = {
 
 static __init int print_s5_reset_status_mmio(void)
 {
-	void __iomem *addr;
+	void __iomem *__single __safec_nullable addr;
 	u32 value;
 	int i;
 
@@ -1410,6 +1424,45 @@ late_initcall(print_s5_reset_status_mmio);
 
 static void __init dmi_scan_additional(const struct dmi_header *d, void *p)
 {
+#ifdef __SAFE_C__
+	if (!IS_ENABLED(CONFIG_DMI))
+		return;
+
+	__unsafe {
+		const struct dmi_a_info *__single info =
+			__unsafe_forge_single(const struct dmi_a_info *, d);
+		const u8 *__bidi_indexable bytes;
+		const u8 *__bidi_indexable next;
+		const u8 *__bidi_indexable end;
+
+		if (info->header.type != DMI_ENTRY_ADDITIONAL ||
+		    info->header.length < DMI_A_INFO_MIN_SIZE ||
+		    info->count < 1)
+			return;
+
+		bytes = __unsafe_forge_bidi_indexable(const u8 *, d, info->header.length);
+		next = bytes + sizeof(*info);
+		end  = bytes + info->header.length;
+
+		do {
+			const struct dmi_a_info_entry *__single entry =
+				__unsafe_forge_single(const struct dmi_a_info_entry *, next);
+			const char *__null_terminated string_ptr;
+
+			if (!entry->length)
+				return;
+
+			string_ptr = dmi_string_nosave(&info->header, entry->str_num);
+
+			if (!strncmp(string_ptr, "AGESA", 5)) {
+				pr_info("AGESA: %s\n", string_ptr);
+				break;
+			}
+
+			next += entry->length;
+		} while (end - next >= DMI_A_INFO_ENT_MIN_SIZE);
+	}
+#else
 	struct dmi_a_info *info = (struct dmi_a_info *)d;
 	void *next, *end;
 
@@ -1447,6 +1500,7 @@ static void __init dmi_scan_additional(const struct dmi_header *d, void *p)
 
 		next += entry->length;
 	} while (end - next >= DMI_A_INFO_ENT_MIN_SIZE);
+#endif
 }
 
 static __init int print_dmi_agesa(void)

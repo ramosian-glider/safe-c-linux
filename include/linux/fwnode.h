@@ -51,11 +51,11 @@ struct device;
 #define FWNODE_FLAG_VISITED			5
 
 struct fwnode_handle {
-	struct fwnode_handle *secondary;
-	const struct fwnode_operations *ops;
+	struct fwnode_handle *__safec_nullable secondary;
+	const struct fwnode_operations *__safec_nullable ops;
 
 	/* The below is used solely by device links, don't use otherwise */
-	struct device *dev;
+	struct device *__safec_nullable dev;
 	struct list_head suppliers;
 	struct list_head consumers;
 	unsigned long flags;
@@ -142,51 +142,51 @@ struct fwnode_reference_args {
  *		zero on success, a negative error code otherwise.
  */
 struct fwnode_operations {
-	struct fwnode_handle *(*get)(struct fwnode_handle *fwnode);
-	void (*put)(struct fwnode_handle *fwnode);
-	bool (*device_is_available)(const struct fwnode_handle *fwnode);
-	const void *(*device_get_match_data)(const struct fwnode_handle *fwnode,
+	struct fwnode_handle *(*__safec_nullable get)(struct fwnode_handle *fwnode);
+	void (*__safec_nullable put)(struct fwnode_handle *fwnode);
+	bool (*__safec_nullable device_is_available)(const struct fwnode_handle *fwnode);
+	const void *(*__safec_nullable device_get_match_data)(const struct fwnode_handle *fwnode,
 					     const struct device *dev);
-	bool (*device_dma_supported)(const struct fwnode_handle *fwnode);
+	bool (*__safec_nullable device_dma_supported)(const struct fwnode_handle *fwnode);
 	enum dev_dma_attr
-	(*device_get_dma_attr)(const struct fwnode_handle *fwnode);
-	bool (*property_present)(const struct fwnode_handle *fwnode,
+	(*__safec_nullable device_get_dma_attr)(const struct fwnode_handle *fwnode);
+	bool (*__safec_nullable property_present)(const struct fwnode_handle *fwnode,
 				 const char *propname);
-	bool (*property_read_bool)(const struct fwnode_handle *fwnode,
+	bool (*__safec_nullable property_read_bool)(const struct fwnode_handle *fwnode,
 				   const char *propname);
-	int (*property_read_int_array)(const struct fwnode_handle *fwnode,
+	int (*__safec_nullable property_read_int_array)(const struct fwnode_handle *fwnode,
 				       const char *propname,
 				       unsigned int elem_size, void *val,
 				       size_t nval);
 	int
-	(*property_read_string_array)(const struct fwnode_handle *fwnode_handle,
+	(*__safec_nullable property_read_string_array)(const struct fwnode_handle *fwnode_handle,
 				      const char *propname, const char **val,
 				      size_t nval);
-	const char *(*get_name)(const struct fwnode_handle *fwnode);
-	const char *(*get_name_prefix)(const struct fwnode_handle *fwnode);
-	struct fwnode_handle *(*get_parent)(const struct fwnode_handle *fwnode);
+	const char *(*__safec_nullable get_name)(const struct fwnode_handle *fwnode);
+	const char *(*__safec_nullable get_name_prefix)(const struct fwnode_handle *fwnode);
+	struct fwnode_handle *(*__safec_nullable get_parent)(const struct fwnode_handle *fwnode);
 	struct fwnode_handle *
-	(*get_next_child_node)(const struct fwnode_handle *fwnode,
+	(*__safec_nullable get_next_child_node)(const struct fwnode_handle *fwnode,
 			       struct fwnode_handle *child);
 	struct fwnode_handle *
-	(*get_named_child_node)(const struct fwnode_handle *fwnode,
+	(*__safec_nullable get_named_child_node)(const struct fwnode_handle *fwnode,
 				const char *name);
-	int (*get_reference_args)(const struct fwnode_handle *fwnode,
+	int (*__safec_nullable get_reference_args)(const struct fwnode_handle *fwnode,
 				  const char *prop, const char *nargs_prop,
 				  unsigned int nargs, unsigned int index,
 				  struct fwnode_reference_args *args);
 	struct fwnode_handle *
-	(*graph_get_next_endpoint)(const struct fwnode_handle *fwnode,
+	(*__safec_nullable graph_get_next_endpoint)(const struct fwnode_handle *fwnode,
 				   struct fwnode_handle *prev);
 	struct fwnode_handle *
-	(*graph_get_remote_endpoint)(const struct fwnode_handle *fwnode);
+	(*__safec_nullable graph_get_remote_endpoint)(const struct fwnode_handle *fwnode);
 	struct fwnode_handle *
-	(*graph_get_port_parent)(struct fwnode_handle *fwnode);
-	int (*graph_parse_endpoint)(const struct fwnode_handle *fwnode,
+	(*__safec_nullable graph_get_port_parent)(struct fwnode_handle *fwnode);
+	int (*__safec_nullable graph_parse_endpoint)(const struct fwnode_handle *fwnode,
 				    struct fwnode_endpoint *endpoint);
-	void __iomem *(*iomap)(struct fwnode_handle *fwnode, int index);
-	int (*irq_get)(const struct fwnode_handle *fwnode, unsigned int index);
-	int (*add_links)(struct fwnode_handle *fwnode);
+	void __iomem *(*__safec_nullable iomap)(struct fwnode_handle *fwnode, int index);
+	int (*__safec_nullable irq_get)(const struct fwnode_handle *fwnode, unsigned int index);
+	int (*__safec_nullable add_links)(struct fwnode_handle *fwnode);
 };
 
 #define fwnode_has_op(fwnode, op)					\
@@ -210,7 +210,7 @@ struct fwnode_operations {
 	} while (false)
 
 static inline void fwnode_init(struct fwnode_handle *fwnode,
-			       const struct fwnode_operations *ops)
+			       const struct fwnode_operations *__safec_nullable ops)
 {
 	fwnode->secondary = NULL;
 	fwnode->ops = ops;

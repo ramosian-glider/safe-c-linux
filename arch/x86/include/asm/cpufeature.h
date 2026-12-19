@@ -48,8 +48,13 @@ extern const char * const x86_power_flags[32];
 extern const char * const x86_bug_flags[NBUGINTS*32];
 #define x86_bug_flag(flag) x86_bug_flags[flag]
 
+#ifdef __SAFE_C__
+#define test_cpu_cap(c, bit)						\
+	(!!(((c)->x86_capability[(bit) >> 5]) & (1U << ((bit) & 31))))
+#else
 #define test_cpu_cap(c, bit)						\
 	 arch_test_bit(bit, (unsigned long *)((c)->x86_capability))
+#endif
 
 #define cpu_has(c, bit)							\
 	(__builtin_constant_p(bit) && REQUIRED_MASK_BIT_SET(bit) ? 1 :	\
@@ -73,12 +78,37 @@ extern const char * const x86_bug_flags[NBUGINTS*32];
 
 #define boot_cpu_has(bit)	cpu_has(&boot_cpu_data, bit)
 
+#ifdef __SAFE_C__
+#define set_cpu_cap(c, bit) do {					\
+	__unsafe {							\
+		set_bit(bit, __unsafe_forge_bidi_indexable(		\
+			volatile unsigned long *,			\
+			(unsigned long)((c)->x86_capability),		\
+			sizeof((c)->x86_capability)));			\
+	}								\
+} while (0)
+#else
 #define set_cpu_cap(c, bit)	set_bit(bit, (unsigned long *)((c)->x86_capability))
+#endif
 
 extern void setup_clear_cpu_cap(unsigned int bit);
 extern void clear_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit);
 void check_cpufeature_deps(struct cpuinfo_x86 *c);
 
+#ifdef __SAFE_C__
+#define setup_force_cpu_cap(bit) do {					\
+	if (!boot_cpu_has(bit))						\
+		WARN_ON(alternatives_patched);				\
+									\
+	set_cpu_cap(&boot_cpu_data, bit);				\
+	__unsafe {							\
+		set_bit(bit, __unsafe_forge_bidi_indexable(		\
+			volatile unsigned long *,			\
+			(unsigned long)cpu_caps_set,			\
+			sizeof(cpu_caps_set)));				\
+	}								\
+} while (0)
+#else
 #define setup_force_cpu_cap(bit) do {			\
 							\
 	if (!boot_cpu_has(bit))				\
@@ -87,6 +117,7 @@ void check_cpufeature_deps(struct cpuinfo_x86 *c);
 	set_cpu_cap(&boot_cpu_data, bit);		\
 	set_bit(bit, (unsigned long *)cpu_caps_set);	\
 } while (0)
+#endif
 
 #define setup_force_cpu_bug(bit) setup_force_cpu_cap(bit)
 
@@ -98,6 +129,22 @@ void check_cpufeature_deps(struct cpuinfo_x86 *c);
  */
 static __always_inline bool __static_cpu_has(u16 bit)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		asm goto(ALTERNATIVE_TERNARY("jmp 6f", %c[feature], "", "jmp %l[t_no]")
+			".pushsection .altinstr_aux,\"ax\"\n"
+			"6:\n"
+			ANNOTATE_DATA_SPECIAL "\n"
+			" testb %[bitnum], %a[cap_byte]\n"
+			" jnz %l[t_yes]\n"
+			" jmp %l[t_no]\n"
+			".popsection\n"
+			 : : [feature]  "i" (bit),
+			     [bitnum]   "i" (1 << (bit & 7)),
+			     [cap_byte] "i" ((const char *__unsafe_indexable)boot_cpu_data.x86_capability + (bit >> 3))
+			 : : t_yes, t_no);
+	}
+#else
 	asm goto(ALTERNATIVE_TERNARY("jmp 6f", %c[feature], "", "jmp %l[t_no]")
 		".pushsection .altinstr_aux,\"ax\"\n"
 		"6:\n"
@@ -110,6 +157,7 @@ static __always_inline bool __static_cpu_has(u16 bit)
 		     [bitnum]   "i" (1 << (bit & 7)),
 		     [cap_byte] "i" (&((const char *)boot_cpu_data.x86_capability)[bit >> 3])
 		 : : t_yes, t_no);
+#endif
 t_yes:
 	return true;
 t_no:

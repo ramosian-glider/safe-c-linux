@@ -12,7 +12,7 @@ bool is_current_namespace(struct ns_common *ns);
 int __ns_common_init(struct ns_common *ns, u32 ns_type, const struct proc_ns_operations *ops,
 		     int inum, u64 ns_id);
 void __ns_common_free(struct ns_common *ns);
-struct ns_common *__must_check ns_owner(struct ns_common *ns);
+struct ns_common *__safec_nullable __must_check ns_owner(struct ns_common *ns);
 
 static __always_inline bool is_ns_init_inum(const struct ns_common *ns)
 {
@@ -135,7 +135,7 @@ void __ns_ref_active_put(struct ns_common *ns);
 #define ns_ref_active_put(__ns) \
 	do { if (__ns) __ns_ref_active_put(to_ns_common(__ns)); } while (0)
 
-static __always_inline struct ns_common *__must_check ns_get_unless_inactive(struct ns_common *ns)
+static __always_inline struct ns_common *__safec_nullable __must_check ns_get_unless_inactive(struct ns_common *ns)
 {
 	if (!__ns_ref_active_read(ns)) {
 		VFS_WARN_ON_ONCE(is_ns_init_id(ns));

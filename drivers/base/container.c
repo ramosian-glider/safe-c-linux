@@ -35,7 +35,9 @@ void __init container_dev_init(void)
 {
 	int ret;
 
-	ret = subsys_system_register(&container_subsys, NULL);
+	__unsafe {
+		ret = subsys_system_register(&container_subsys, NULL);
+	}
 	if (ret)
 		pr_err("%s() failed: %d\n", __func__, ret);
 }

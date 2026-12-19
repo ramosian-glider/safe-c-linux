@@ -75,7 +75,7 @@ struct irq_alloc_info {
 	u32			flags;
 	u32			devid;
 	irq_hw_number_t		hwirq;
-	const struct cpumask	*mask;
+	const struct cpumask	*__safec_nullable mask;
 	struct msi_desc		*desc;
 	void			*data;
 
@@ -90,7 +90,7 @@ struct irq_cfg {
 	unsigned int		vector;
 };
 
-extern struct irq_cfg *irq_cfg(unsigned int irq);
+extern struct irq_cfg *__safec_nullable irq_cfg(unsigned int irq);
 extern struct irq_cfg *irqd_cfg(struct irq_data *irq_data);
 #ifdef CONFIG_SMP
 extern void vector_schedule_cleanup(struct irq_cfg *);
@@ -123,7 +123,7 @@ extern char spurious_entries_start[];
 #define VECTOR_SHUTDOWN		((void *)-1L)
 #define VECTOR_RETRIGGERED	((void *)-2L)
 
-typedef struct irq_desc* vector_irq_t[NR_VECTORS];
+typedef struct irq_desc *__safec_nullable vector_irq_t[NR_VECTORS];
 DECLARE_PER_CPU(vector_irq_t, vector_irq);
 
 #endif /* !__ASSEMBLER__ */

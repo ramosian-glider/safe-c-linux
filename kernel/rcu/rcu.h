@@ -269,8 +269,9 @@ static inline void debug_rcu_head_unqueue(struct rcu_head *head)
 
 static inline void debug_rcu_head_callback(struct rcu_head *rhp)
 {
-	if (unlikely(!rhp->func))
-		kmem_dump_obj(rhp);
+	if (unlikely(!rhp->func)) {
+		__unsafe { kmem_dump_obj(rhp); }
+	}
 }
 
 static inline bool rcu_barrier_cb_is_done(struct rcu_head *rhp)

@@ -19,9 +19,23 @@
 #ifndef __iowrite32_copy
 void __iowrite32_copy(void __iomem *to, const void *from, size_t count)
 {
+#ifdef __SAFE_C__
+	u32 __iomem *__bidi_indexable dst;
+	const u32 *__bidi_indexable src;
+	const u32 *__bidi_indexable end;
+
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(u32 __iomem *, to,
+						    count * sizeof(*dst));
+		src = __unsafe_forge_bidi_indexable(const u32 *, from,
+						    count * sizeof(*src));
+	}
+	end = src + count;
+#else
 	u32 __iomem *dst = to;
 	const u32 *src = from;
 	const u32 *end = src + count;
+#endif
 
 	while (src < end)
 		__raw_writel(*src++, dst++);
@@ -41,9 +55,23 @@ EXPORT_SYMBOL_GPL(__iowrite32_copy);
  */
 void __ioread32_copy(void *to, const void __iomem *from, size_t count)
 {
+#ifdef __SAFE_C__
+	u32 *__bidi_indexable dst;
+	const u32 __iomem *__bidi_indexable src;
+	const u32 __iomem *__bidi_indexable end;
+
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(u32 *, to,
+						    count * sizeof(*dst));
+		src = __unsafe_forge_bidi_indexable(const u32 __iomem *, from,
+						    count * sizeof(*src));
+	}
+	end = src + count;
+#else
 	u32 *dst = to;
 	const u32 __iomem *src = from;
 	const u32 __iomem *end = src + count;
+#endif
 
 	while (src < end)
 		*dst++ = __raw_readl(src++);
@@ -64,9 +92,23 @@ EXPORT_SYMBOL_GPL(__ioread32_copy);
 void __iowrite64_copy(void __iomem *to, const void *from, size_t count)
 {
 #ifdef CONFIG_64BIT
+#ifdef __SAFE_C__
+	u64 __iomem *__bidi_indexable dst;
+	const u64 *__bidi_indexable src;
+	const u64 *__bidi_indexable end;
+
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(u64 __iomem *, to,
+						    count * sizeof(*dst));
+		src = __unsafe_forge_bidi_indexable(const u64 *, from,
+						    count * sizeof(*src));
+	}
+	end = src + count;
+#else
 	u64 __iomem *dst = to;
 	const u64 *src = from;
 	const u64 *end = src + count;
+#endif
 
 	while (src < end)
 		__raw_writeq(*src++, dst++);

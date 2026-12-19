@@ -6,8 +6,8 @@
 #include <linux/pgtable.h>
 
 #if defined(CONFIG_MMU)
-static inline p4d_t *p4d_alloc_track(struct mm_struct *mm, pgd_t *pgd,
-				     unsigned long address,
+static inline p4d_t *__safec_nullable p4d_alloc_track(struct mm_struct *mm,
+				     pgd_t *pgd, unsigned long address,
 				     pgtbl_mod_mask *mod_mask)
 {
 	if (unlikely(pgd_none(*pgd))) {
@@ -19,8 +19,8 @@ static inline p4d_t *p4d_alloc_track(struct mm_struct *mm, pgd_t *pgd,
 	return p4d_offset(pgd, address);
 }
 
-static inline pud_t *pud_alloc_track(struct mm_struct *mm, p4d_t *p4d,
-				     unsigned long address,
+static inline pud_t *__safec_nullable pud_alloc_track(struct mm_struct *mm,
+				     p4d_t *p4d, unsigned long address,
 				     pgtbl_mod_mask *mod_mask)
 {
 	if (unlikely(p4d_none(*p4d))) {
@@ -32,8 +32,8 @@ static inline pud_t *pud_alloc_track(struct mm_struct *mm, p4d_t *p4d,
 	return pud_offset(p4d, address);
 }
 
-static inline pmd_t *pmd_alloc_track(struct mm_struct *mm, pud_t *pud,
-				     unsigned long address,
+static inline pmd_t *__safec_nullable pmd_alloc_track(struct mm_struct *mm,
+				     pud_t *pud, unsigned long address,
 				     pgtbl_mod_mask *mod_mask)
 {
 	if (unlikely(pud_none(*pud))) {

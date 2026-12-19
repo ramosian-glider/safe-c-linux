@@ -841,9 +841,9 @@ struct power_supply_battery_info {
 #if IS_ENABLED(CONFIG_POWER_SUPPLY)
 extern int power_supply_reg_notifier(struct notifier_block *nb);
 extern void power_supply_unreg_notifier(struct notifier_block *nb);
-extern struct power_supply *power_supply_get_by_name(const char *name);
+extern struct power_supply *__safec_nullable power_supply_get_by_name(const char *name);
 extern int __must_check power_supply_get_system_batteries(struct device *dev,
-							  struct power_supply ***psys);
+							  struct power_supply **__safec_nullable *psys);
 extern void power_supply_put_system_batteries(struct power_supply **psys, int count);
 extern void power_supply_put(struct power_supply *psy);
 #else
@@ -851,10 +851,10 @@ static inline int power_supply_reg_notifier(struct notifier_block *nb)
 { return -EOPNOTSUPP; }
 static inline void power_supply_unreg_notifier(struct notifier_block *nb) {}
 static inline void power_supply_put(struct power_supply *psy) {}
-static inline struct power_supply *power_supply_get_by_name(const char *name)
+static inline struct power_supply *__safec_nullable power_supply_get_by_name(const char *name)
 { return NULL; }
 static inline int __must_check power_supply_get_system_batteries(struct device *dev,
-								 struct power_supply ***psys)
+								 struct power_supply **__safec_nullable *psys)
 {
 	if (psys)
 		*psys = NULL;

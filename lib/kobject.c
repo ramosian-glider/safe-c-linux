@@ -27,14 +27,17 @@
  * and thus @kobj should have a namespace tag associated with it.  Returns
  * %NULL otherwise.
  */
-const struct ns_common *kobject_namespace(const struct kobject *kobj)
+const struct ns_common *__safec_nullable kobject_namespace(const struct kobject *kobj)
 {
-	const struct kobj_ns_type_operations *ns_ops = kobj_ns_ops(kobj);
+	const struct kobj_ns_type_operations *__safec_nullable ns_ops = kobj_ns_ops(kobj);
+	const struct kobj_type *__safec_nullable ktype = get_ktype(kobj);
 
 	if (!ns_ops || ns_ops->type == KOBJ_NS_TYPE_NONE)
 		return NULL;
+	if (!ktype || !ktype->namespace)
+		return NULL;
 
-	return kobj->ktype->namespace(kobj);
+	return ktype->namespace(kobj);
 }
 
 /**
@@ -49,11 +52,13 @@ const struct ns_common *kobject_namespace(const struct kobject *kobj)
  */
 void kobject_get_ownership(const struct kobject *kobj, kuid_t *uid, kgid_t *gid)
 {
+	const struct kobj_type *__safec_nullable ktype = get_ktype(kobj);
+
 	*uid = GLOBAL_ROOT_UID;
 	*gid = GLOBAL_ROOT_GID;
 
-	if (kobj->ktype->get_ownership)
-		kobj->ktype->get_ownership(kobj, uid, gid);
+	if (ktype && ktype->get_ownership)
+		ktype->get_ownership(kobj, uid, gid);
 }
 
 static bool kobj_ns_type_is_valid(enum kobj_ns_type type)
@@ -66,8 +71,9 @@ static bool kobj_ns_type_is_valid(enum kobj_ns_type type)
 
 static int create_dir(struct kobject *kobj)
 {
-	const struct kobj_type *ktype = get_ktype(kobj);
-	const struct kobj_ns_type_operations *ops;
+	const struct kobj_type *__safec_nullable ktype = get_ktype(kobj);
+	const struct kobj_ns_type_operations *__safec_nullable ops;
+	struct kernfs_node *__safec_nullable sd;
 	int error;
 
 	error = sysfs_create_dir_ns(kobj, kobject_namespace(kobj));
@@ -86,7 +92,9 @@ static int create_dir(struct kobject *kobj)
 	 * @kobj->sd may be deleted by an ancestor going away.  Hold an
 	 * extra reference so that it stays until @kobj is gone.
 	 */
-	sysfs_get(kobj->sd);
+	sd = kobj->sd;
+	if (sd)
+		sysfs_get(sd);
 
 	/*
 	 * If @kobj has ns_ops, its children need to be filtered based on
@@ -97,7 +105,8 @@ static int create_dir(struct kobject *kobj)
 		BUG_ON(!kobj_ns_type_is_valid(ops->type));
 		BUG_ON(!kobj_ns_type_registered(ops->type));
 
-		sysfs_enable_ns(kobj->sd);
+		if (sd)
+			sysfs_enable_ns(sd);
 	}
 
 	return 0;
@@ -106,38 +115,57 @@ static int create_dir(struct kobject *kobj)
 static int get_kobj_path_length(const struct kobject *kobj)
 {
 	int length = 1;
-	const struct kobject *parent = kobj;
+	const struct kobject *__safec_nullable parent;
 
 	/* walk up the ancestors until we hit the one pointing to the
 	 * root.
 	 * Add 1 to strlen for leading '/' of each level.
 	 */
-	do {
-		if (kobject_name(parent) == NULL)
+	for (parent = kobj; parent; parent = parent->parent) {
+		const char *__safec_null_terminated __safec_nullable name = parent->name;
+
+		if (!name)
 			return 0;
-		length += strlen(kobject_name(parent)) + 1;
-		parent = parent->parent;
-	} while (parent);
+		length += strlen(name) + 1;
+	}
 	return length;
 }
 
-static int fill_kobj_path(const struct kobject *kobj, char *path, int length)
+static int fill_kobj_path(const struct kobject *kobj,
+			  char *__safec_counted_by(length) path, int length)
 {
-	const struct kobject *parent;
+	const struct kobject *__safec_nullable parent;
+	char *__bidi_indexable p = path;
+	int pos = length;
 
-	--length;
+	--pos;
 	for (parent = kobj; parent; parent = parent->parent) {
-		int cur = strlen(kobject_name(parent));
-		/* back up enough to print this name with '/' */
-		length -= cur;
-		if (length <= 0)
+		const char *__safec_null_terminated __safec_nullable name = parent->name;
+		int cur;
+
+		if (!name)
 			return -EINVAL;
-		memcpy(path + length, kobject_name(parent), cur);
-		*(path + --length) = '/';
+		cur = strlen(name);
+		/* back up enough to print this name with '/' */
+		pos -= cur;
+		if (pos <= 0)
+			return -EINVAL;
+		memcpy(p + pos, __null_terminated_to_indexable(name), cur);
+		*(p + --pos) = '/';
 	}
 
-	pr_debug("'%s' (%p): %s: path = '%s'\n", kobject_name(kobj),
-		 kobj, __func__, path);
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated dbg_path;
+
+		__unsafe { dbg_path = __unsafe_forge_null_terminated(const char *, p); }
+		pr_debug("'%s' (%p): %s: path = '%s'\n", kobject_name(kobj) ? : "<NULL>",
+			 kobj, __func__, dbg_path);
+	}
+#else
+	pr_debug("'%s' (%p): %s: path = '%s'\n", kobject_name(kobj) ? : "<NULL>",
+		 kobj, __func__, p);
+#endif
 
 	return 0;
 }
@@ -166,32 +194,38 @@ retry:
 		goto retry;
 	}
 
-	return path;
+	__unsafe {
+		return __unsafe_forge_single(char *, path);
+	}
 }
 EXPORT_SYMBOL_GPL(kobject_get_path);
 
 /* add the kobject to its kset's list */
 static void kobj_kset_join(struct kobject *kobj)
 {
-	if (!kobj->kset)
+	struct kset *__safec_nullable kset = kobj->kset;
+
+	if (!kset)
 		return;
 
-	kset_get(kobj->kset);
-	spin_lock(&kobj->kset->list_lock);
-	list_add_tail(&kobj->entry, &kobj->kset->list);
-	spin_unlock(&kobj->kset->list_lock);
+	kset_get(kset);
+	spin_lock(&kset->list_lock);
+	list_add_tail(&kobj->entry, &kset->list);
+	spin_unlock(&kset->list_lock);
 }
 
 /* remove the kobject from its kset's list */
 static void kobj_kset_leave(struct kobject *kobj)
 {
-	if (!kobj->kset)
+	struct kset *__safec_nullable kset = kobj->kset;
+
+	if (!kset)
 		return;
 
-	spin_lock(&kobj->kset->list_lock);
+	spin_lock(&kset->list_lock);
 	list_del_init(&kobj->entry);
-	spin_unlock(&kobj->kset->list_lock);
-	kset_put(kobj->kset);
+	spin_unlock(&kset->list_lock);
+	kset_put(kset);
 }
 
 static void kobject_init_internal(struct kobject *kobj)
@@ -210,12 +244,15 @@ static void kobject_init_internal(struct kobject *kobj)
 static int kobject_add_internal(struct kobject *kobj)
 {
 	int error = 0;
-	struct kobject *parent;
+	struct kobject *__safec_nullable parent;
+	struct kset *__safec_nullable kset;
+	const char *__safec_null_terminated __safec_nullable name;
 
 	if (!kobj)
 		return -ENOENT;
 
-	if (!kobj->name || !kobj->name[0]) {
+	name = kobj->name;
+	if (!name || !name[0]) {
 		WARN(1,
 		     "kobject: (%p): attempted to be registered with empty name!\n",
 		     kobj);
@@ -225,17 +262,18 @@ static int kobject_add_internal(struct kobject *kobj)
 	parent = kobject_get(kobj->parent);
 
 	/* join kset if set, use it as parent if we do not already have one */
-	if (kobj->kset) {
+	kset = kobj->kset;
+	if (kset) {
 		if (!parent)
-			parent = kobject_get(&kobj->kset->kobj);
+			parent = kobject_get(&kset->kobj);
 		kobj_kset_join(kobj);
 		kobj->parent = parent;
 	}
 
 	pr_debug("'%s' (%p): %s: parent: '%s', set: '%s'\n",
-		 kobject_name(kobj), kobj, __func__,
-		 parent ? kobject_name(parent) : "<NULL>",
-		 kobj->kset ? kobject_name(&kobj->kset->kobj) : "<NULL>");
+		 name, kobj, __func__,
+		 parent ? (kobject_name(parent) ? : "<NULL>") : "<NULL>",
+		 kset ? (kobject_name(&kset->kobj) ? : "<NULL>") : "<NULL>");
 
 	error = create_dir(kobj);
 	if (error) {
@@ -246,11 +284,11 @@ static int kobject_add_internal(struct kobject *kobj)
 		/* be noisy on error issues */
 		if (error == -EEXIST)
 			pr_err("%s failed for %s with -EEXIST, don't try to register things with the same name in the same directory.\n",
-			       __func__, kobject_name(kobj));
+			       __func__, name);
 		else
 			pr_err("%s failed for %s (error: %d parent: %s)\n",
-			       __func__, kobject_name(kobj), error,
-			       parent ? kobject_name(parent) : "'none'");
+			       __func__, name, error,
+			       parent ? (kobject_name(parent) ? : "'none'") : "'none'");
 	} else
 		kobj->state_in_sysfs = 1;
 
@@ -263,13 +301,16 @@ static int kobject_add_internal(struct kobject *kobj)
  * @fmt: format string used to build the name
  * @vargs: vargs to format the string.
  */
-int kobject_set_name_vargs(struct kobject *kobj, const char *fmt,
-				  va_list vargs)
+int kobject_set_name_vargs(struct kobject *kobj,
+			   const char *__safec_nullable fmt, va_list vargs)
 {
-	const char *s;
+	const char *__null_terminated s;
+	const char *__safec_null_terminated __safec_nullable old_name = kobj->name;
 
-	if (kobj->name && !fmt)
+	if (old_name && !fmt)
 		return 0;
+	if (!fmt)
+		return -EINVAL;
 
 	s = kvasprintf_const(GFP_KERNEL, fmt, vargs);
 	if (!s)
@@ -285,12 +326,30 @@ int kobject_set_name_vargs(struct kobject *kobj, const char *fmt,
 		char *t;
 
 		t = kstrdup(s, GFP_KERNEL);
+#ifdef __SAFE_C__
+		kfree_const(__null_terminated_to_indexable(s));
+		if (!t)
+			return -ENOMEM;
+		{
+			char *res = strreplace(t, '/', '!');
+
+			__unsafe {
+				s = __unsafe_forge_null_terminated(const char *, res);
+			}
+		}
+#else
 		kfree_const(s);
 		if (!t)
 			return -ENOMEM;
 		s = strreplace(t, '/', '!');
+#endif
 	}
-	kfree_const(kobj->name);
+#ifdef __SAFE_C__
+	if (old_name)
+		kfree_const(__unsafe_null_terminated_to_indexable(old_name));
+#else
+	kfree_const(old_name);
+#endif
 	kobj->name = s;
 
 	return 0;
@@ -332,7 +391,7 @@ EXPORT_SYMBOL(kobject_set_name);
  */
 void kobject_init(struct kobject *kobj, const struct kobj_type *ktype)
 {
-	char *err_str;
+	const char *err_str;
 
 	if (!kobj) {
 		err_str = "invalid kobject pointer!";
@@ -360,8 +419,9 @@ error:
 EXPORT_SYMBOL(kobject_init);
 
 static __printf(3, 0) int kobject_add_varg(struct kobject *kobj,
-					   struct kobject *parent,
-					   const char *fmt, va_list vargs)
+					   struct kobject *__safec_nullable parent,
+					   const char *__safec_nullable fmt,
+					   va_list vargs)
 {
 	int retval;
 
@@ -372,6 +432,20 @@ static __printf(3, 0) int kobject_add_varg(struct kobject *kobj,
 	}
 	kobj->parent = parent;
 	return kobject_add_internal(kobj);
+}
+
+static __printf(3, 4) int __kobject_add_fmt(struct kobject *kobj,
+					    struct kobject *__safec_nullable parent,
+					    const char *__safec_nullable fmt, ...)
+{
+	va_list args;
+	int retval;
+
+	va_start(args, fmt);
+	retval = kobject_add_varg(kobj, parent, fmt, args);
+	va_end(args);
+
+	return retval;
 }
 
 /**
@@ -407,8 +481,8 @@ static __printf(3, 0) int kobject_add_varg(struct kobject *kobj,
  *         when the use of the object is finished in order to properly free
  *         everything.
  */
-int kobject_add(struct kobject *kobj, struct kobject *parent,
-		const char *fmt, ...)
+int kobject_add(struct kobject *kobj, struct kobject *__safec_nullable parent,
+		const char *__safec_nullable fmt, ...)
 {
 	va_list args;
 	int retval;
@@ -418,7 +492,7 @@ int kobject_add(struct kobject *kobj, struct kobject *parent,
 
 	if (!kobj->state_initialized) {
 		pr_err("kobject '%s' (%p): tried to add an uninitialized object, something is seriously wrong.\n",
-		       kobject_name(kobj), kobj);
+		       kobject_name(kobj) ? : "<NULL>", kobj);
 		dump_stack_lvl(KERN_ERR);
 		return -EINVAL;
 	}
@@ -446,7 +520,8 @@ EXPORT_SYMBOL(kobject_add);
  * lifetime rules are the same here.
  */
 int kobject_init_and_add(struct kobject *kobj, const struct kobj_type *ktype,
-			 struct kobject *parent, const char *fmt, ...)
+			 struct kobject *__safec_nullable parent,
+			 const char *__safec_nullable fmt, ...)
 {
 	va_list args;
 	int retval;
@@ -475,9 +550,18 @@ int kobject_rename(struct kobject *kobj, const char *new_name)
 {
 	int error = 0;
 	const char *devpath = NULL;
+#ifdef __SAFE_C__
+	const char *__safec_nullable __null_terminated dup_name = NULL;
+	const char *__null_terminated name;
+	char *__safec_nullable devpath_string = NULL;
+	char *__safec_nullable envp[2];
+	const char *__null_terminated devpath_nt;
+	size_t devpath_len;
+#else
 	const char *dup_name = NULL, *name;
 	char *devpath_string = NULL;
 	char *envp[2];
+#endif
 
 	kobj = kobject_get(kobj);
 	if (!kobj)
@@ -492,20 +576,35 @@ int kobject_rename(struct kobject *kobj, const char *new_name)
 		error = -ENOMEM;
 		goto out;
 	}
+#ifdef __SAFE_C__
+	__unsafe { devpath_nt = __unsafe_forge_null_terminated(const char *, devpath); }
+	devpath_len = strlen(devpath_nt);
+	devpath_string = kmalloc(devpath_len + 15, GFP_KERNEL);
+	if (!devpath_string) {
+		error = -ENOMEM;
+		goto out;
+	}
+	memcpy(devpath_string, "DEVPATH_OLD=", 12);
+	memcpy(devpath_string + 12, __null_terminated_to_indexable(devpath_nt),
+	       devpath_len);
+	devpath_string[12 + devpath_len] = '\0';
+#else
 	devpath_string = kmalloc(strlen(devpath) + 15, GFP_KERNEL);
 	if (!devpath_string) {
 		error = -ENOMEM;
 		goto out;
 	}
 	sprintf(devpath_string, "DEVPATH_OLD=%s", devpath);
+#endif
 	envp[0] = devpath_string;
 	envp[1] = NULL;
 
-	name = dup_name = kstrdup_const(new_name, GFP_KERNEL);
+	name = kstrdup_const(new_name, GFP_KERNEL);
 	if (!name) {
 		error = -ENOMEM;
 		goto out;
 	}
+	dup_name = name;
 
 	error = sysfs_rename_dir_ns(kobj, new_name, kobject_namespace(kobj));
 	if (error)
@@ -518,10 +617,22 @@ int kobject_rename(struct kobject *kobj, const char *new_name)
 	/* This function is mostly/only used for network interface.
 	 * Some hotplug package track interfaces by their name and
 	 * therefore want to know when the name is changed by the user. */
+#ifdef __SAFE_C__
+	__unsafe {
+		kobject_uevent_env(kobj, KOBJ_MOVE,
+				   (char *_Unchecked __safec_nullable *_Unchecked __safec_nullable)envp);
+	}
+#else
 	kobject_uevent_env(kobj, KOBJ_MOVE, envp);
+#endif
 
 out:
+#ifdef __SAFE_C__
+	if (dup_name)
+		kfree_const(__unsafe_null_terminated_to_indexable(dup_name));
+#else
 	kfree_const(dup_name);
+#endif
 	kfree(devpath_string);
 	kfree(devpath);
 	kobject_put(kobj);
@@ -535,21 +646,30 @@ EXPORT_SYMBOL_GPL(kobject_rename);
  * @kobj: object in question.
  * @new_parent: object's new parent (can be NULL)
  */
-int kobject_move(struct kobject *kobj, struct kobject *new_parent)
+int kobject_move(struct kobject *kobj, struct kobject *__safec_nullable new_parent)
 {
 	int error;
-	struct kobject *old_parent;
+	struct kobject *__safec_nullable old_parent;
 	const char *devpath = NULL;
+#ifdef __SAFE_C__
+	char *__safec_nullable devpath_string = NULL;
+	char *__safec_nullable envp[2];
+	const char *__null_terminated devpath_nt;
+	size_t devpath_len;
+#else
 	char *devpath_string = NULL;
 	char *envp[2];
+#endif
 
 	kobj = kobject_get(kobj);
 	if (!kobj)
 		return -EINVAL;
 	new_parent = kobject_get(new_parent);
 	if (!new_parent) {
-		if (kobj->kset)
-			new_parent = kobject_get(&kobj->kset->kobj);
+		struct kset *__safec_nullable kset = kobj->kset;
+
+		if (kset)
+			new_parent = kobject_get(&kset->kobj);
 	}
 
 	/* old object path */
@@ -558,12 +678,26 @@ int kobject_move(struct kobject *kobj, struct kobject *new_parent)
 		error = -ENOMEM;
 		goto out;
 	}
+#ifdef __SAFE_C__
+	__unsafe { devpath_nt = __unsafe_forge_null_terminated(const char *, devpath); }
+	devpath_len = strlen(devpath_nt);
+	devpath_string = kmalloc(devpath_len + 15, GFP_KERNEL);
+	if (!devpath_string) {
+		error = -ENOMEM;
+		goto out;
+	}
+	memcpy(devpath_string, "DEVPATH_OLD=", 12);
+	memcpy(devpath_string + 12, __null_terminated_to_indexable(devpath_nt),
+	       devpath_len);
+	devpath_string[12 + devpath_len] = '\0';
+#else
 	devpath_string = kmalloc(strlen(devpath) + 15, GFP_KERNEL);
 	if (!devpath_string) {
 		error = -ENOMEM;
 		goto out;
 	}
 	sprintf(devpath_string, "DEVPATH_OLD=%s", devpath);
+#endif
 	envp[0] = devpath_string;
 	envp[1] = NULL;
 	error = sysfs_move_dir_ns(kobj, new_parent, kobject_namespace(kobj));
@@ -573,7 +707,14 @@ int kobject_move(struct kobject *kobj, struct kobject *new_parent)
 	kobj->parent = new_parent;
 	new_parent = NULL;
 	kobject_put(old_parent);
+#ifdef __SAFE_C__
+	__unsafe {
+		kobject_uevent_env(kobj, KOBJ_MOVE,
+				   (char *_Unchecked __safec_nullable *_Unchecked __safec_nullable)envp);
+	}
+#else
 	kobject_uevent_env(kobj, KOBJ_MOVE, envp);
+#endif
 out:
 	kobject_put(new_parent);
 	kobject_put(kobj);
@@ -585,8 +726,8 @@ EXPORT_SYMBOL_GPL(kobject_move);
 
 static void __kobject_del(struct kobject *kobj)
 {
-	struct kernfs_node *sd;
-	const struct kobj_type *ktype;
+	struct kernfs_node *__safec_nullable sd;
+	const struct kobj_type *__safec_nullable ktype;
 
 	sd = kobj->sd;
 	ktype = get_ktype(kobj);
@@ -597,7 +738,7 @@ static void __kobject_del(struct kobject *kobj)
 	/* send "remove" if the caller did not do it but sent "add" */
 	if (kobj->state_add_uevent_sent && !kobj->state_remove_uevent_sent) {
 		pr_debug("'%s' (%p): auto cleanup 'remove' event\n",
-			 kobject_name(kobj), kobj);
+			 kobject_name(kobj) ? : "<NULL>", kobj);
 		kobject_uevent(kobj, KOBJ_REMOVE);
 	}
 
@@ -616,9 +757,9 @@ static void __kobject_del(struct kobject *kobj)
  * This is the function that should be called to delete an object
  * successfully added via kobject_add().
  */
-void kobject_del(struct kobject *kobj)
+void kobject_del(struct kobject *__safec_nullable kobj)
 {
-	struct kobject *parent;
+	struct kobject *__safec_nullable parent;
 
 	if (!kobj)
 		return;
@@ -633,20 +774,20 @@ EXPORT_SYMBOL(kobject_del);
  * kobject_get() - Increment refcount for object.
  * @kobj: object.
  */
-struct kobject *kobject_get(struct kobject *kobj)
+struct kobject *__safec_nullable kobject_get(struct kobject *__safec_nullable kobj)
 {
 	if (kobj) {
 		if (!kobj->state_initialized)
 			WARN(1, KERN_WARNING
 				"kobject: '%s' (%p): is not initialized, yet kobject_get() is being called.\n",
-			     kobject_name(kobj), kobj);
+			     kobject_name(kobj) ? : "<NULL>", kobj);
 		kref_get(&kobj->kref);
 	}
 	return kobj;
 }
 EXPORT_SYMBOL(kobject_get);
 
-struct kobject * __must_check kobject_get_unless_zero(struct kobject *kobj)
+struct kobject *__safec_nullable __must_check kobject_get_unless_zero(struct kobject *__safec_nullable kobj)
 {
 	if (!kobj)
 		return NULL;
@@ -662,21 +803,21 @@ EXPORT_SYMBOL(kobject_get_unless_zero);
  */
 static void kobject_cleanup(struct kobject *kobj)
 {
-	struct kobject *parent = kobj->parent;
-	const struct kobj_type *t = get_ktype(kobj);
-	const char *name = kobj->name;
+	struct kobject *__safec_nullable parent = kobj->parent;
+	const struct kobj_type *__safec_nullable t = get_ktype(kobj);
+	const char *__safec_null_terminated __safec_nullable name = kobj->name;
 
 	pr_debug("'%s' (%p): %s, parent %p\n",
-		 kobject_name(kobj), kobj, __func__, kobj->parent);
+		 name ? : "<NULL>", kobj, __func__, parent);
 
 	if (t && !t->release)
 		pr_debug("'%s' (%p): does not have a release() function, it is broken and must be fixed. See Documentation/core-api/kobject.rst.\n",
-			 kobject_name(kobj), kobj);
+			 name ? : "<NULL>", kobj);
 
 	/* remove from sysfs if the caller did not do it */
 	if (kobj->state_in_sysfs) {
 		pr_debug("'%s' (%p): auto cleanup kobject_del\n",
-			 kobject_name(kobj), kobj);
+			 name ? : "<NULL>", kobj);
 		__kobject_del(kobj);
 	} else {
 		/* avoid dropping the parent reference unnecessarily */
@@ -685,14 +826,18 @@ static void kobject_cleanup(struct kobject *kobj)
 
 	if (t && t->release) {
 		pr_debug("'%s' (%p): calling ktype release\n",
-			 kobject_name(kobj), kobj);
+			 name ? : "<NULL>", kobj);
 		t->release(kobj);
 	}
 
 	/* free name if we allocated it */
 	if (name) {
 		pr_debug("'%s': free name\n", name);
+#ifdef __SAFE_C__
+		kfree_const(__unsafe_null_terminated_to_indexable(name));
+#else
 		kfree_const(name);
+#endif
 	}
 
 	kobject_put(parent);
@@ -727,13 +872,13 @@ static void kobject_release(struct kref *kref)
  *
  * Decrement the refcount, and if 0, call kobject_cleanup().
  */
-void kobject_put(struct kobject *kobj)
+void kobject_put(struct kobject *__safec_nullable kobj)
 {
 	if (kobj) {
 		if (!kobj->state_initialized)
 			WARN(1, KERN_WARNING
 				"kobject: '%s' (%p): is not initialized, yet kobject_put() is being called.\n",
-			     kobject_name(kobj), kobj);
+			     kobject_name(kobj) ? : "<NULL>", kobj);
 		kref_put(&kobj->kref, kobject_release);
 	}
 }
@@ -761,7 +906,7 @@ static const struct kobj_type dynamic_kobj_ktype = {
  * call to kobject_put() and not kfree(), as kobject_init() has
  * already been called on this structure.
  */
-static struct kobject *kobject_create(void)
+static struct kobject *__safec_nullable kobject_create(void)
 {
 	struct kobject *kobj;
 
@@ -786,7 +931,8 @@ static struct kobject *kobject_create(void)
  *
  * If the kobject was not able to be created, NULL will be returned.
  */
-struct kobject *kobject_create_and_add(const char *name, struct kobject *parent)
+struct kobject *__safec_nullable kobject_create_and_add(const char *name,
+						      struct kobject *__safec_nullable parent)
 {
 	struct kobject *kobj;
 	int retval;
@@ -795,7 +941,7 @@ struct kobject *kobject_create_and_add(const char *name, struct kobject *parent)
 	if (!kobj)
 		return NULL;
 
-	retval = kobject_add(kobj, parent, "%s", name);
+	retval = __kobject_add_fmt(kobj, parent, "%s", name);
 	if (retval) {
 		pr_warn("%s: kobject_add error: %d\n", __func__, retval);
 		kobject_put(kobj);
@@ -873,7 +1019,14 @@ int kset_register(struct kset *k)
 	kset_init(k);
 	err = kobject_add_internal(&k->kobj);
 	if (err) {
+#ifdef __SAFE_C__
+		const char *__safec_null_terminated __safec_nullable old_name = k->kobj.name;
+
+		if (old_name)
+			kfree_const(__unsafe_null_terminated_to_indexable(old_name));
+#else
 		kfree_const(k->kobj.name);
+#endif
 		/* Set it to NULL to avoid accessing bad pointer in callers. */
 		k->kobj.name = NULL;
 		return err;
@@ -905,15 +1058,17 @@ EXPORT_SYMBOL(kset_unregister);
  * looking for a matching kobject. If matching object is found
  * take a reference and return the object.
  */
-struct kobject *kset_find_obj(struct kset *kset, const char *name)
+struct kobject *__safec_nullable kset_find_obj(struct kset *kset, const char *name)
 {
 	struct kobject *k;
-	struct kobject *ret = NULL;
+	struct kobject *__safec_nullable ret = NULL;
 
 	spin_lock(&kset->list_lock);
 
 	list_for_each_entry(k, &kset->list, entry) {
-		if (kobject_name(k) && !strcmp(kobject_name(k), name)) {
+		const char *__safec_null_terminated __safec_nullable kname = kobject_name(k);
+
+		if (kname && !strcmp(kname, name)) {
 			ret = kobject_get_unless_zero(k);
 			break;
 		}
@@ -928,14 +1083,16 @@ static void kset_release(struct kobject *kobj)
 {
 	struct kset *kset = container_of(kobj, struct kset, kobj);
 	pr_debug("'%s' (%p): %s\n",
-		 kobject_name(kobj), kobj, __func__);
+		 kobject_name(kobj) ? : "<NULL>", kobj, __func__);
 	kfree(kset);
 }
 
 static void kset_get_ownership(const struct kobject *kobj, kuid_t *uid, kgid_t *gid)
 {
-	if (kobj->parent)
-		kobject_get_ownership(kobj->parent, uid, gid);
+	struct kobject *__safec_nullable parent = kobj->parent;
+
+	if (parent)
+		kobject_get_ownership(parent, uid, gid);
 }
 
 static const struct kobj_type kset_ktype = {
@@ -959,9 +1116,9 @@ static const struct kobj_type kset_ktype = {
  *
  * If the kset was not able to be created, NULL will be returned.
  */
-static struct kset *kset_create(const char *name,
-				const struct kset_uevent_ops *uevent_ops,
-				struct kobject *parent_kobj)
+static struct kset *__safec_nullable kset_create(const char *name,
+						 const struct kset_uevent_ops *__safec_nullable uevent_ops,
+						 struct kobject *__safec_nullable parent_kobj)
 {
 	struct kset *kset;
 	int retval;
@@ -1002,9 +1159,9 @@ static struct kset *kset_create(const char *name,
  *
  * If the kset was not able to be created, NULL will be returned.
  */
-struct kset *kset_create_and_add(const char *name,
-				 const struct kset_uevent_ops *uevent_ops,
-				 struct kobject *parent_kobj)
+struct kset *__safec_nullable kset_create_and_add(const char *name,
+						 const struct kset_uevent_ops *__safec_nullable uevent_ops,
+						 struct kobject *__safec_nullable parent_kobj)
 {
 	struct kset *kset;
 	int error;
@@ -1023,7 +1180,7 @@ EXPORT_SYMBOL_GPL(kset_create_and_add);
 
 
 static DEFINE_SPINLOCK(kobj_ns_type_lock);
-static const struct kobj_ns_type_operations *kobj_ns_ops_tbl[KOBJ_NS_TYPES];
+static const struct kobj_ns_type_operations *__safec_nullable kobj_ns_ops_tbl[KOBJ_NS_TYPES];
 
 int kobj_ns_type_register(const struct kobj_ns_type_operations *ops)
 {
@@ -1060,17 +1217,21 @@ int kobj_ns_type_registered(enum kobj_ns_type type)
 	return registered;
 }
 
-const struct kobj_ns_type_operations *kobj_child_ns_ops(const struct kobject *parent)
+const struct kobj_ns_type_operations *__safec_nullable kobj_child_ns_ops(const struct kobject *__safec_nullable parent)
 {
-	const struct kobj_ns_type_operations *ops = NULL;
+	const struct kobj_ns_type_operations *__safec_nullable ops = NULL;
 
-	if (parent && parent->ktype && parent->ktype->child_ns_type)
-		ops = parent->ktype->child_ns_type(parent);
+	if (parent) {
+		const struct kobj_type *__safec_nullable ktype = parent->ktype;
+
+		if (ktype && ktype->child_ns_type)
+			ops = ktype->child_ns_type(parent);
+	}
 
 	return ops;
 }
 
-const struct kobj_ns_type_operations *kobj_ns_ops(const struct kobject *kobj)
+const struct kobj_ns_type_operations *__safec_nullable kobj_ns_ops(const struct kobject *kobj)
 {
 	return kobj_child_ns_ops(kobj->parent);
 }
@@ -1080,20 +1241,28 @@ bool kobj_ns_current_may_mount(enum kobj_ns_type type)
 	bool may_mount = true;
 
 	spin_lock(&kobj_ns_type_lock);
-	if (kobj_ns_type_is_valid(type) && kobj_ns_ops_tbl[type])
-		may_mount = kobj_ns_ops_tbl[type]->current_may_mount();
+	if (kobj_ns_type_is_valid(type)) {
+		const struct kobj_ns_type_operations *__safec_nullable ops = kobj_ns_ops_tbl[type];
+
+		if (ops)
+			may_mount = ops->current_may_mount();
+	}
 	spin_unlock(&kobj_ns_type_lock);
 
 	return may_mount;
 }
 
-struct ns_common *kobj_ns_grab_current(enum kobj_ns_type type)
+struct ns_common *__safec_nullable kobj_ns_grab_current(enum kobj_ns_type type)
 {
-	struct ns_common *ns = NULL;
+	struct ns_common *__safec_nullable ns = NULL;
 
 	spin_lock(&kobj_ns_type_lock);
-	if (kobj_ns_type_is_valid(type) && kobj_ns_ops_tbl[type])
-		ns = kobj_ns_ops_tbl[type]->grab_current_ns();
+	if (kobj_ns_type_is_valid(type)) {
+		const struct kobj_ns_type_operations *__safec_nullable ops = kobj_ns_ops_tbl[type];
+
+		if (ops)
+			ns = ops->grab_current_ns();
+	}
 	spin_unlock(&kobj_ns_type_lock);
 
 	return ns;
@@ -1103,9 +1272,12 @@ EXPORT_SYMBOL_GPL(kobj_ns_grab_current);
 void kobj_ns_drop(enum kobj_ns_type type, struct ns_common *ns)
 {
 	spin_lock(&kobj_ns_type_lock);
-	if (kobj_ns_type_is_valid(type) &&
-	    kobj_ns_ops_tbl[type] && kobj_ns_ops_tbl[type]->drop_ns)
-		kobj_ns_ops_tbl[type]->drop_ns(ns);
+	if (kobj_ns_type_is_valid(type)) {
+		const struct kobj_ns_type_operations *__safec_nullable ops = kobj_ns_ops_tbl[type];
+
+		if (ops && ops->drop_ns)
+			ops->drop_ns(ns);
+	}
 	spin_unlock(&kobj_ns_type_lock);
 }
 EXPORT_SYMBOL_GPL(kobj_ns_drop);

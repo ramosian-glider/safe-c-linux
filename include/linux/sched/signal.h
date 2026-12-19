@@ -75,14 +75,14 @@ struct multiprocess_signals {
 };
 
 struct core_thread {
-	struct task_struct *task;
-	struct core_thread *next;
+	struct task_struct *__safec_nullable task;
+	struct core_thread *__safec_nullable next;
 };
 
 struct core_state {
 	/* Threads the dumper still waits for. */
 	atomic_t threads_remaining;
-	struct core_thread *tasks;
+	struct core_thread *__safec_nullable tasks;
 };
 
 /*
@@ -114,13 +114,13 @@ struct signal_struct {
 	int			group_exit_code;
 	/* notify group_exec_task when notify_count is less or equal to 0 */
 	int			notify_count;
-	struct task_struct	*group_exec_task;
+	struct task_struct	*__safec_nullable group_exec_task;
 
 	/* thread group stop support, overloads group_exit_code too */
 	int			group_stop_count;
 	unsigned int		flags; /* see SIGNAL_* flags below */
 
-	struct core_state *core_state; /* coredumping support */
+	struct core_state *__safec_nullable core_state; /* coredumping support */
 
 	/*
 	 * PR_SET_CHILD_SUBREAPER marks a process, like a service
@@ -176,7 +176,7 @@ struct signal_struct {
 	/* boolean value for session group leader */
 	int leader;
 
-	struct tty_struct *tty; /* NULL if no tty */
+	struct tty_struct *__safec_nullable tty; /* NULL if no tty */
 
 #ifdef CONFIG_SCHED_AUTOGROUP
 	struct autogroup *autogroup;
@@ -240,7 +240,7 @@ struct signal_struct {
 	short oom_score_adj;		/* OOM kill score adjustment */
 	short oom_score_adj_min;	/* OOM kill score adjustment min value.
 					 * Only settable by CAP_SYS_RESOURCE. */
-	struct mm_struct *oom_mm;	/* recorded mm when the thread group got
+	struct mm_struct *__safec_nullable oom_mm;	/* recorded mm when the thread group got
 					 * killed by the oom killer */
 
 	struct mutex cred_guard_mutex;	/* guard against foreign influences on
@@ -312,9 +312,9 @@ static inline void kernel_signal_stop(void)
 	schedule();
 }
 
-int force_sig_fault_to_task(int sig, int code, void __user *addr,
+int force_sig_fault_to_task(int sig, int code, void __user *__safec_nullable addr,
 			    struct task_struct *t);
-int force_sig_fault(int sig, int code, void __user *addr);
+int force_sig_fault(int sig, int code, void __user *__safec_nullable addr);
 int send_sig_fault(int sig, int code, void __user *addr, struct task_struct *t);
 
 int force_sig_mceerr(int code, void __user *, short);
@@ -330,11 +330,11 @@ int send_sig_fault_trapno(int sig, int code, void __user *addr, int trapno,
 			struct task_struct *t);
 int force_sig_seccomp(int syscall, int reason, bool force_coredump);
 
-extern int send_sig_info(int, struct kernel_siginfo *, struct task_struct *);
+extern int send_sig_info(int, struct kernel_siginfo *__safec_nullable, struct task_struct *);
 extern void force_sigsegv(int sig);
 extern int force_sig_info(struct kernel_siginfo *);
-extern int __kill_pgrp_info(int sig, struct kernel_siginfo *info, struct pid *pgrp);
-extern int kill_pid_info(int sig, struct kernel_siginfo *info, struct pid *pid);
+extern int __kill_pgrp_info(int sig, struct kernel_siginfo *__safec_nullable info, struct pid *pgrp);
+extern int kill_pid_info(int sig, struct kernel_siginfo *__safec_nullable info, struct pid *pid);
 extern int kill_pid_usb_asyncio(int sig, int errno, sigval_t addr, struct pid *,
 				const struct cred *);
 extern int kill_pgrp(struct pid *pid, int sig, int priv);
@@ -686,6 +686,64 @@ extern bool current_is_single_threaded(void);
 typedef int (*proc_visitor)(struct task_struct *p, void *data);
 void walk_process_tree(struct task_struct *top, proc_visitor, void *);
 
+#ifdef __SAFE_C__
+static inline
+struct pid *__safec_nullable task_pid_type(struct task_struct *task, enum pid_type type)
+{
+	struct pid *__safec_nullable pid;
+	if (type == PIDTYPE_PID)
+		pid = task_pid(task);
+	else
+		pid = task->signal->pids[type];
+	return pid;
+}
+
+static inline void __task_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
+			       enum pid_type last, struct task_struct *task)
+{
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
+		__unsafe { pids[type] = task_pid_type(task, type); }
+	}
+}
+
+static inline void __get_task_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
+				   enum pid_type last, struct task_struct *task)
+{
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
+		__unsafe { pids[type] = get_pid(task_pid_type(task, type)); }
+	}
+}
+
+#define task_pids(pids, task) do {					\
+	enum pid_type __last = pids_last(pids);				\
+	__unsafe {							\
+		__task_pids(__unsafe_forge_bidi_indexable(safec_pid_ptr_t *, (pids), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+			    __last, (task));				\
+	}								\
+} while (0)
+#define get_task_pids(pids, task) do {					\
+	enum pid_type __last = pids_last(pids);				\
+	__unsafe {							\
+		__get_task_pids(__unsafe_forge_bidi_indexable(safec_pid_ptr_t *, (pids), (size_t)(__last + 1) * sizeof(safec_pid_ptr_t)), \
+				__last, (task));			\
+	}								\
+} while (0)
+
+static inline struct pid *__safec_nullable task_tgid(struct task_struct *task)
+{
+	return task->signal->pids[PIDTYPE_TGID];
+}
+
+static inline struct pid *__safec_nullable task_pgrp(struct task_struct *task)
+{
+	return task->signal->pids[PIDTYPE_PGID];
+}
+
+static inline struct pid *__safec_nullable task_session(struct task_struct *task)
+{
+	return task->signal->pids[PIDTYPE_SID];
+}
+#else
 static inline
 struct pid *task_pid_type(struct task_struct *task, enum pid_type type)
 {
@@ -734,6 +792,7 @@ static inline struct pid *task_session(struct task_struct *task)
 {
 	return task->signal->pids[PIDTYPE_SID];
 }
+#endif
 
 static inline int get_nr_threads(struct task_struct *task)
 {

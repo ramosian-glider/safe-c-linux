@@ -45,7 +45,7 @@ void blk_start_plug_nr_ios(struct blk_plug *, unsigned short);
 void blk_finish_plug(struct blk_plug *);
 
 void __blk_flush_plug(struct blk_plug *plug, bool from_schedule);
-static inline void blk_flush_plug(struct blk_plug *plug, bool async)
+static inline void blk_flush_plug(struct blk_plug *__safec_nullable plug, bool async)
 {
 	if (plug)
 		__blk_flush_plug(plug, async);
@@ -54,7 +54,8 @@ static inline void blk_flush_plug(struct blk_plug *plug, bool async)
 static __always_inline void blk_plug_invalidate_ts(void)
 {
 	if (unlikely(current->flags & PF_BLOCK_TS)) {
-		current->plug->cur_ktime = 0;
+		if (current->plug)
+			current->plug->cur_ktime = 0;
 		current->flags &= ~PF_BLOCK_TS;
 	}
 }
@@ -84,7 +85,7 @@ static inline void blk_finish_plug(struct blk_plug *plug)
 {
 }
 
-static inline void blk_flush_plug(struct blk_plug *plug, bool async)
+static inline void blk_flush_plug(struct blk_plug *__safec_nullable plug, bool async)
 {
 }
 

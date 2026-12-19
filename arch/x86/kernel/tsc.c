@@ -70,7 +70,16 @@ static DEFINE_PER_CPU_ALIGNED(struct cyc2ns, cyc2ns);
 
 static int __init tsc_early_khz_setup(char *buf)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, buf);
+	}
+	return kstrtouint(s, 0, &tsc_early_khz);
+#else
 	return kstrtouint(buf, 0, &tsc_early_khz);
+#endif
 }
 early_param("tsc_early_khz", tsc_early_khz_setup);
 
@@ -284,7 +293,14 @@ void paravirt_set_sched_clock(u64 (*func)(void))
 	static_call_update(pv_sched_clock, func);
 }
 #else
+#ifdef __SAFE_C__
+noinstr u64 sched_clock_noinstr(void)
+{
+	return native_sched_clock();
+}
+#else
 u64 sched_clock_noinstr(void) __attribute__((alias("native_sched_clock")));
+#endif
 
 bool using_native_sched_clock(void) { return true; }
 void paravirt_set_sched_clock(u64 (*func)(void)) { }
@@ -304,7 +320,7 @@ int check_tsc_unstable(void)
 }
 EXPORT_SYMBOL_GPL(check_tsc_unstable);
 
-int __init notsc_setup(char *str)
+int __init notsc_setup(char *__safec_nullable str)
 {
 	mark_tsc_unstable("boot parameter notsc");
 	return 1;
@@ -322,17 +338,26 @@ static int tsc_watchdog;
 
 static int __init tsc_setup(char *str)
 {
-	if (!strcmp(str, "reliable"))
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+#else
+	const char *s = str;
+#endif
+	if (!strcmp(s, "reliable"))
 		tsc_clocksource_reliable = 1;
-	if (!strncmp(str, "noirqtime", 9))
+	if (!strncmp(s, "noirqtime", 9))
 		no_sched_irq_time = 1;
-	if (!strcmp(str, "unstable"))
+	if (!strcmp(s, "unstable"))
 		mark_tsc_unstable("boot parameter");
-	if (!strcmp(str, "nowatchdog"))
+	if (!strcmp(s, "nowatchdog"))
 		tsc_watchdog = TSC_WATCHDOG_OFF;
-	if (!strcmp(str, "recalibrate"))
+	if (!strcmp(s, "recalibrate"))
 		tsc_force_recalibrate = 1;
-	if (!strcmp(str, "watchdog"))
+	if (!strcmp(s, "watchdog"))
 		tsc_watchdog = TSC_WATCHDOG_ON;
 	return 1;
 }
@@ -746,7 +771,7 @@ static unsigned long cpu_khz_from_cpuid(void)
  */
 static unsigned long pit_hpet_ptimer_calibrate_cpu(void)
 {
-	u64 tsc1, tsc2, delta, ref1, ref2;
+	u64 tsc1, tsc2, delta, ref1 = 0, ref2 = 0;
 	unsigned long tsc_pit_min = ULONG_MAX, tsc_ref_min = ULONG_MAX;
 	unsigned long flags, latch, ms;
 	int hpet = is_hpet_enabled(), i, loopmin;
@@ -826,8 +851,10 @@ static unsigned long pit_hpet_ptimer_calibrate_cpu(void)
 		 * use the reference value, as it is more precise.
 		 */
 		if (delta >= 90 && delta <= 110) {
+			const char *ref_name = hpet ? "HPET" : "PMTIMER";
+
 			pr_info("PIT calibration matches %s. %d loops\n",
-				hpet ? "HPET" : "PMTIMER", i + 1);
+				ref_name, i + 1);
 			return tsc_ref_min;
 		}
 
@@ -864,8 +891,11 @@ static unsigned long pit_hpet_ptimer_calibrate_cpu(void)
 		}
 
 		/* Use the alternative source */
-		pr_info("using %s reference calibration\n",
-			hpet ? "HPET" : "PMTIMER");
+		{
+			const char *ref_name = hpet ? "HPET" : "PMTIMER";
+
+			pr_info("using %s reference calibration\n", ref_name);
+		}
 
 		return tsc_ref_min;
 	}
@@ -887,8 +917,12 @@ static unsigned long pit_hpet_ptimer_calibrate_cpu(void)
 	 * the PIT value as we know that there are PMTIMERs around
 	 * running at double speed. At least we let the user know:
 	 */
-	pr_warn("PIT calibration deviates from %s: %lu %lu\n",
-		hpet ? "HPET" : "PMTIMER", tsc_pit_min, tsc_ref_min);
+	{
+		const char *ref_name = hpet ? "HPET" : "PMTIMER";
+
+		pr_warn("PIT calibration deviates from %s: %lu %lu\n",
+			ref_name, tsc_pit_min, tsc_ref_min);
+	}
 	pr_info("Using PIT calibration value\n");
 	return tsc_pit_min;
 }
@@ -1191,7 +1225,11 @@ static struct clocksource clocksource_tsc = {
 	.list			= LIST_HEAD_INIT(clocksource_tsc.list),
 };
 
+#ifdef __SAFE_C__
+void mark_tsc_unstable(const char *reason)
+#else
 void mark_tsc_unstable(char *reason)
+#endif
 {
 	if (tsc_unstable)
 		return;
@@ -1297,8 +1335,8 @@ static DECLARE_DELAYED_WORK(tsc_irqwork, tsc_refine_calibration_work);
  */
 static void tsc_refine_calibration_work(struct work_struct *work)
 {
-	static u64 tsc_start = ULLONG_MAX, ref_start;
-	static int hpet;
+	__unsafe static u64 tsc_start = ULLONG_MAX, ref_start;
+	__unsafe static int hpet;
 	u64 tsc_stop, ref_stop, delta;
 	unsigned long freq;
 	int cpu;
@@ -1352,10 +1390,14 @@ restart:
 				(unsigned long)tsc_khz % 1000);
 		}
 
-		pr_info("TSC freq recalibrated by [%s]:\t %lu.%03lu MHz\n",
-			hpet ? "HPET" : "PM_TIMER",
-			(unsigned long)freq / 1000,
-			(unsigned long)freq % 1000);
+		{
+			const char *ref_name = hpet ? "HPET" : "PM_TIMER";
+
+			pr_info("TSC freq recalibrated by [%s]:\t %lu.%03lu MHz\n",
+				ref_name,
+				(unsigned long)freq / 1000,
+				(unsigned long)freq % 1000);
+		}
 
 		return;
 	}

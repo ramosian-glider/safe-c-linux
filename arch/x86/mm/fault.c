@@ -123,8 +123,8 @@ static bool is_amd_k8_pre_npt(void)
 static int
 is_prefetch(struct pt_regs *regs, unsigned long error_code, unsigned long addr)
 {
-	unsigned char *max_instr;
-	unsigned char *instr;
+	unsigned char *__safec_bidi_indexable max_instr;
+	unsigned char *__safec_bidi_indexable instr;
 	int prefetch = 0;
 
 	/* Erratum #91 affects AMD K8, pre-NPT CPUs */
@@ -138,7 +138,14 @@ is_prefetch(struct pt_regs *regs, unsigned long error_code, unsigned long addr)
 	if (error_code & X86_PF_INSTR)
 		return 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		instr = __unsafe_forge_bidi_indexable(unsigned char *,
+				convert_ip_to_linear(current, regs), 16);
+	}
+#else
 	instr = (void *)convert_ip_to_linear(current, regs);
+#endif
 	max_instr = instr + 15;
 
 	/*
@@ -338,8 +345,11 @@ out:
 #else /* CONFIG_X86_64: */
 
 #ifdef CONFIG_CPU_SUP_AMD
+#ifdef __SAFE_C__
+static const char *const __null_terminated errata93_warning =
+#else
 static const char errata93_warning[] =
-KERN_ERR 
+#endif
 "******* Your BIOS seems to not contain a fix for K8 errata #93\n"
 "******* Working around it, but it may cause SEGVs or burn power.\n"
 "******* Please consider a BIOS update.\n"
@@ -350,12 +360,22 @@ static int bad_address(void *p)
 {
 	unsigned long dummy;
 
-	return get_kernel_nofault(dummy, (unsigned long *)p);
+	__unsafe {
+		return get_kernel_nofault(dummy, (unsigned long *)p);
+	}
 }
 
 static void dump_pagetable(unsigned long address)
 {
+#ifdef __SAFE_C__
+	pgd_t *__safec_bidi_indexable base;
+	__unsafe {
+		base = __unsafe_forge_bidi_indexable(pgd_t *,
+				__va(read_cr3_pa()), PTRS_PER_PGD * sizeof(pgd_t));
+	}
+#else
 	pgd_t *base = __va(read_cr3_pa());
+#endif
 	pgd_t *pgd = base + pgd_index(address);
 	p4d_t *p4d;
 	pud_t *pud;
@@ -439,9 +459,20 @@ static int is_errata93(struct pt_regs *regs, unsigned long address)
 		return 0;
 
 	address |= 0xffffffffUL << 32;
+#ifdef __SAFE_C__
+	unsigned long stext_addr, etext_addr;
+
+	__unsafe {
+		stext_addr = (u64)_stext;
+		etext_addr = (u64)_etext;
+	}
+	if ((address >= stext_addr && address <= etext_addr) ||
+	    (address >= MODULES_VADDR && address <= MODULES_END)) {
+#else
 	if ((address >= (u64)_stext && address <= (u64)_etext) ||
 	    (address >= MODULES_VADDR && address <= MODULES_END)) {
-		printk_once(errata93_warning);
+#endif
+		printk_once(KERN_ERR "%s", errata93_warning);
 		regs->ip = address;
 		return 1;
 	}
@@ -496,8 +527,19 @@ static void show_ldttss(const struct desc_ptr *gdt, const char *name, u16 index)
 		return;
 	}
 
+#ifdef __SAFE_C__
+	long copy_err;
+
+	__unsafe {
+		copy_err = copy_from_kernel_nofault(&desc,
+				__unsafe_forge_single(const void *, gdt->address + offset),
+				sizeof(struct ldttss_desc));
+	}
+	if (copy_err) {
+#else
 	if (copy_from_kernel_nofault(&desc, (void *)(gdt->address + offset),
 			      sizeof(struct ldttss_desc))) {
+#endif
 		pr_alert("%s: 0x%hx -- GDT entry is not readable\n",
 			 name, index);
 		return;
@@ -520,10 +562,13 @@ show_fault_oops(struct pt_regs *regs, unsigned long error_code, unsigned long ad
 	if (error_code & X86_PF_INSTR) {
 		unsigned int level;
 		bool nx, rw;
-		pgd_t *pgd;
+		pgd_t *__safec_bidi_indexable pgd;
 		pte_t *pte;
 
-		pgd = __va(read_cr3_pa());
+		__unsafe {
+			pgd = __unsafe_forge_bidi_indexable(pgd_t *,
+					__va(read_cr3_pa()), PTRS_PER_PGD * sizeof(pgd_t));
+		}
 		pgd += pgd_index(address);
 
 		pte = lookup_address_in_pgd_attr(pgd, address, &level, &nx, &rw);
@@ -545,18 +590,20 @@ show_fault_oops(struct pt_regs *regs, unsigned long error_code, unsigned long ad
 		pr_alert("BUG: unable to handle page fault for address: %px\n",
 			(void *)address);
 
-	pr_alert("#PF: %s %s in %s mode\n",
-		 (error_code & X86_PF_USER)  ? "user" : "supervisor",
-		 (error_code & X86_PF_INSTR) ? "instruction fetch" :
-		 (error_code & X86_PF_WRITE) ? "write access" :
-					       "read access",
-			     user_mode(regs) ? "user" : "kernel");
-	pr_alert("#PF: error_code(0x%04lx) - %s\n", error_code,
-		 !(error_code & X86_PF_PROT) ? "not-present page" :
-		 (error_code & X86_PF_RSVD)  ? "reserved bit violation" :
-		 (error_code & X86_PF_PK)    ? "protection keys violation" :
-		 (error_code & X86_PF_RMP)   ? "RMP violation" :
-					       "permissions violation");
+	{
+		const char *__null_terminated pf_user = (error_code & X86_PF_USER)  ? "user" : "supervisor";
+		const char *__null_terminated pf_acc  = (error_code & X86_PF_INSTR) ? "instruction fetch" :
+							(error_code & X86_PF_WRITE) ? "write access" :
+										      "read access";
+		const char *__null_terminated pf_mode = user_mode(regs) ? "user" : "kernel";
+		const char *__null_terminated pf_err  = !(error_code & X86_PF_PROT) ? "not-present page" :
+							(error_code & X86_PF_RSVD)  ? "reserved bit violation" :
+							(error_code & X86_PF_PK)    ? "protection keys violation" :
+							(error_code & X86_PF_RMP)   ? "RMP violation" :
+										      "permissions violation";
+		pr_alert("#PF: %s %s in %s mode\n", pf_user, pf_acc, pf_mode);
+		pr_alert("#PF: error_code(0x%04lx) - %s\n", error_code, pf_err);
+	}
 
 	if (!(error_code & X86_PF_USER) && user_mode(regs)) {
 		struct desc_ptr idt, gdt;
@@ -605,8 +652,14 @@ pgtable_bad(struct pt_regs *regs, unsigned long error_code,
 	tsk = current;
 	sig = SIGKILL;
 
-	printk(KERN_ALERT "%s: Corrupted page table at address %lx\n",
-	       tsk->comm, address);
+	{
+		char comm[TASK_COMM_LEN];
+
+		memcpy(comm, tsk->comm, sizeof(comm));
+		comm[sizeof(comm) - 1] = '\0';
+		printk(KERN_ALERT "%s: Corrupted page table at address %lx\n",
+		       comm, address);
+	}
 	dump_pagetable(address);
 
 	if (__die("Bad pagetable", regs, error_code))
@@ -665,24 +718,46 @@ page_fault_oops(struct pt_regs *regs, unsigned long error_code,
 	 * stack in the direct map, but that's not an overflow -- check
 	 * that we're in vmalloc space to avoid this.
 	 */
-	if (is_vmalloc_addr((void *)address) &&
-	    get_stack_guard_info((void *)address, &info)) {
-		/*
-		 * We're likely to be running with very little stack space
-		 * left.  It's plausible that we'd hit this condition but
-		 * double-fault even before we get this far, in which case
-		 * we're fine: the double-fault handler will deal with it.
-		 *
-		 * We don't want to make it all the way into the oops code
-		 * and then double-fault, though, because we're likely to
-		 * break the console driver and lose most of the stack dump.
-		 */
-		call_on_stack(__this_cpu_ist_top_va(DF) - sizeof(void*),
-			      handle_stack_overflow,
-			      ASM_CALL_ARG3,
-			      , [arg1] "r" (regs), [arg2] "r" (address), [arg3] "r" (&info));
+	{
+		bool stack_guard = false;
 
-		BUG();
+#ifdef __SAFE_C__
+		__unsafe {
+			if (is_vmalloc_addr(__unsafe_forge_single(const void *, address)) &&
+			    get_stack_guard_info(__unsafe_forge_single(unsigned long *, address), &info))
+				stack_guard = true;
+		}
+#else
+		stack_guard = is_vmalloc_addr((void *)address) &&
+			      get_stack_guard_info((void *)address, &info);
+#endif
+		if (stack_guard) {
+			/*
+			 * We're likely to be running with very little stack space
+			 * left.  It's plausible that we'd hit this condition but
+			 * double-fault even before we get this far, in which case
+			 * we're fine: the double-fault handler will deal with it.
+			 *
+			 * We don't want to make it all the way into the oops code
+			 * and then double-fault, though, because we're likely to
+			 * break the console driver and lose most of the stack dump.
+			 */
+#ifdef __SAFE_C__
+			unsigned long info_addr = (unsigned long)&info;
+
+			call_on_stack(__this_cpu_ist_top_va(DF) - sizeof(void*),
+				      handle_stack_overflow,
+				      ASM_CALL_ARG3,
+				      , [arg1] "r" (regs), [arg2] "r" (address), [arg3] "r" (info_addr));
+#else
+			call_on_stack(__this_cpu_ist_top_va(DF) - sizeof(void*),
+				      handle_stack_overflow,
+				      ASM_CALL_ARG3,
+				      , [arg1] "r" (regs), [arg2] "r" (address), [arg3] "r" (&info));
+#endif
+
+			BUG();
+		}
 	}
 #endif
 
@@ -753,9 +828,11 @@ static inline void
 show_signal_msg(struct pt_regs *regs, unsigned long error_code,
 		unsigned long address, struct task_struct *tsk)
 {
-	const char *loglvl = task_pid_nr(tsk) > 1 ? KERN_INFO : KERN_EMERG;
+	const char *__null_terminated loglvl = task_pid_nr(tsk) > 1 ? KERN_INFO : KERN_EMERG;
+	char comm[TASK_COMM_LEN];
 	/* This is a racy snapshot, but it's better than nothing. */
 	int cpu = raw_smp_processor_id();
+	int pid;
 
 	if (!unhandled_signal(tsk, SIGSEGV))
 		return;
@@ -763,8 +840,11 @@ show_signal_msg(struct pt_regs *regs, unsigned long error_code,
 	if (!printk_ratelimit())
 		return;
 
+	memcpy(comm, tsk->comm, sizeof(comm));
+	comm[sizeof(comm) - 1] = '\0';
+	pid = task_pid_nr(tsk);
 	printk("%s%s[%d]: segfault at %lx ip %px sp %px error %lx",
-		loglvl, tsk->comm, task_pid_nr(tsk), address,
+		loglvl, comm, pid, address,
 		(void *)regs->ip, (void *)regs->sp, error_code);
 
 	print_vma_addr(KERN_CONT " in ", regs->ip);
@@ -780,6 +860,13 @@ show_signal_msg(struct pt_regs *regs, unsigned long error_code,
 	printk(KERN_CONT "\n");
 
 	show_opcodes(regs, loglvl);
+}
+
+static inline void __user *fault_user_addr(unsigned long address)
+{
+	__unsafe {
+		return __unsafe_forge_single(void __user *, address);
+	}
 }
 
 static void
@@ -827,9 +914,9 @@ __bad_area_nosemaphore(struct pt_regs *regs, unsigned long error_code,
 	set_signal_archinfo(address, error_code);
 
 	if (si_code == SEGV_PKUERR)
-		force_sig_pkuerr((void __user *)address, pkey);
+		force_sig_pkuerr(fault_user_addr(address), pkey);
 	else
-		force_sig_fault(SIGSEGV, si_code, (void __user *)address);
+		force_sig_fault(SIGSEGV, si_code, fault_user_addr(address));
 }
 
 static noinline void
@@ -841,7 +928,7 @@ bad_area_nosemaphore(struct pt_regs *regs, unsigned long error_code,
 
 static void
 __bad_area(struct pt_regs *regs, unsigned long error_code,
-	   unsigned long address, struct mm_struct *mm,
+	   unsigned long address, struct mm_struct *__safec_nullable mm,
 	   struct vm_area_struct *vma, u32 pkey, int si_code)
 {
 	/*
@@ -875,7 +962,7 @@ static inline bool bad_area_access_from_pkeys(unsigned long error_code,
 
 static noinline void
 bad_area_access_error(struct pt_regs *regs, unsigned long error_code,
-		      unsigned long address, struct mm_struct *mm,
+		      unsigned long address, struct mm_struct *__safec_nullable mm,
 		      struct vm_area_struct *vma)
 {
 	/*
@@ -950,7 +1037,7 @@ do_sigbus(struct pt_regs *regs, unsigned long error_code, unsigned long address,
 		return;
 	}
 #endif
-	force_sig_fault(SIGBUS, BUS_ADRERR, (void __user *)address);
+	force_sig_fault(SIGBUS, BUS_ADRERR, fault_user_addr(address));
 }
 
 static int spurious_kernel_fault_check(unsigned long error_code, pte_t *pte)
@@ -988,7 +1075,7 @@ static int spurious_kernel_fault_check(unsigned long error_code, pte_t *pte)
 static noinline int
 spurious_kernel_fault(unsigned long error_code, unsigned long address)
 {
-	pgd_t *pgd;
+	pgd_t *__safec_bidi_indexable pgd;
 	p4d_t *p4d;
 	pud_t *pud;
 	pmd_t *pmd;
@@ -1008,7 +1095,15 @@ spurious_kernel_fault(unsigned long error_code, unsigned long address)
 	    error_code != (X86_PF_INSTR | X86_PF_PROT))
 		return 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		pgd = __unsafe_forge_bidi_indexable(pgd_t *,
+				init_mm.pgd, PTRS_PER_PGD * sizeof(pgd_t));
+	}
+	pgd += pgd_index(address);
+#else
 	pgd = init_mm.pgd + pgd_index(address);
+#endif
 	if (!pgd_present(*pgd))
 		return 0;
 
@@ -1219,12 +1314,13 @@ void do_user_addr_fault(struct pt_regs *regs,
 {
 	struct vm_area_struct *vma;
 	struct task_struct *tsk;
+	struct mm_struct *tsk_mm;
 	struct mm_struct *mm;
 	vm_fault_t fault;
 	unsigned int flags = FAULT_FLAG_DEFAULT;
 
 	tsk = current;
-	mm = tsk->mm;
+	tsk_mm = tsk->mm;
 
 	if (unlikely((error_code & (X86_PF_USER | X86_PF_INSTR)) == X86_PF_INSTR)) {
 		/*
@@ -1274,10 +1370,11 @@ void do_user_addr_fault(struct pt_regs *regs,
 	 * If we're in an interrupt, have no user context or are running
 	 * in a region with pagefaults disabled then we must not take the fault
 	 */
-	if (unlikely(faulthandler_disabled() || !mm)) {
+	if (unlikely(faulthandler_disabled() || !tsk_mm)) {
 		bad_area_nosemaphore(regs, error_code, address);
 		return;
 	}
+	mm = __safec_require_mm(tsk_mm);
 
 	/* Legacy check - remove this after verifying that it doesn't trigger */
 	if (WARN_ON_ONCE(!(regs->flags & X86_EFLAGS_IF))) {

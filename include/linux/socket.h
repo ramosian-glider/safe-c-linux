@@ -165,6 +165,25 @@ struct cmsghdr {
  *	ancillary object DATA.				--ANK (980731)
  */
 
+#ifdef __SAFE_C__
+__unsafe static inline struct cmsghdr *__safec_nullable __cmsg_nxthdr(void *__ctl, __kernel_size_t __size,
+							      struct cmsghdr *__cmsg)
+{
+	struct cmsghdr *__ptr;
+
+	__ptr = __unsafe_forge_single(struct cmsghdr *,
+		(unsigned long)__cmsg + CMSG_ALIGN(__cmsg->cmsg_len));
+	if ((unsigned long)((char *)(__ptr + 1) - (char *)__ctl) > __size)
+		return (struct cmsghdr *__safec_nullable)0;
+
+	return __ptr;
+}
+
+static inline struct cmsghdr *__safec_nullable cmsg_nxthdr(struct msghdr *__msg, struct cmsghdr *__cmsg)
+{
+	return __cmsg_nxthdr(__msg->msg_control, __msg->msg_controllen, __cmsg);
+}
+#else
 static inline struct cmsghdr * __cmsg_nxthdr(void *__ctl, __kernel_size_t __size,
 					       struct cmsghdr *__cmsg)
 {
@@ -181,6 +200,7 @@ static inline struct cmsghdr * cmsg_nxthdr (struct msghdr *__msg, struct cmsghdr
 {
 	return __cmsg_nxthdr(__msg->msg_control, __msg->msg_controllen, __cmsg);
 }
+#endif
 
 static inline size_t msg_data_left(const struct msghdr *msg)
 {

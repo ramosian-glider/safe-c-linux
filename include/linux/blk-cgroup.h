@@ -60,7 +60,7 @@ struct cgroup_subsys_state *bio_blkcg_css(struct bio *bio);
 
 static inline void blkcg_maybe_throttle_current(void) { }
 static inline bool blk_cgroup_congested(void) { return false; }
-static inline struct cgroup_subsys_state *bio_blkcg_css(struct bio *bio)
+static inline struct cgroup_subsys_state *__safec_nullable bio_blkcg_css(struct bio *bio)
 {
 	return NULL;
 }

@@ -50,11 +50,16 @@ struct file_systems_string {
 	struct rcu_head rcu;
 	unsigned long gen;
 	size_t len;
+#ifdef __SAFE_C__
+	size_t alloc_len;
+	char string[] __safec_counted_by(alloc_len);
+#else
 	char string[];
+#endif
 };
 
 static unsigned long file_systems_gen;
-static struct file_systems_string __read_mostly __rcu *file_systems_string;
+static struct file_systems_string __read_mostly __rcu *__safec_nullable file_systems_string;
 
 static void invalidate_filesystems_string(void);
 #else
@@ -73,13 +78,17 @@ void put_filesystem(struct file_system_type *fs)
 	module_put(fs->owner);
 }
 
-static struct file_system_type *find_filesystem(const char *name, unsigned len)
+static struct file_system_type *__safec_nullable find_filesystem(const char *name, unsigned len)
 {
 	struct file_system_type *fs;
 
 	hlist_for_each_entry_rcu(fs, &file_systems, list,
 				 lockdep_is_held(&file_systems_lock))
+#ifdef __SAFE_C__
+		if (strlen(fs->name) == len && strncmp(fs->name, name, len) == 0)
+#else
 		if (strncmp(fs->name, name, len) == 0 && !fs->name[len])
+#endif
 			return fs;
 	return NULL;
 }
@@ -98,8 +107,10 @@ static struct file_system_type *find_filesystem(const char *name, unsigned len)
  */
 int register_filesystem(struct file_system_type *fs)
 {
-	if (fs->parameters &&
-	    !fs_validate_description(fs->name, fs->parameters))
+	const struct fs_parameter_spec *__safec_nullable params = fs->parameters;
+
+	if (params &&
+	    !fs_validate_description(fs->name, params))
 		return -EINVAL;
 
 	BUG_ON(strchr(fs->name, '.'));
@@ -222,6 +233,11 @@ int __init list_bdev_fs_names(char *buf, size_t size)
 	struct file_system_type *p;
 	size_t len;
 	int count = 0;
+#ifdef __SAFE_C__
+	char *__bidi_indexable dst;
+
+	__unsafe { dst = __unsafe_forge_bidi_indexable(char *, buf, size); }
+#endif
 
 	guard(rcu)();
 	hlist_for_each_entry_rcu(p, &file_systems, list) {
@@ -232,8 +248,13 @@ int __init list_bdev_fs_names(char *buf, size_t size)
 			pr_warn("%s: truncating file system list\n", __func__);
 			break;
 		}
+#ifdef __SAFE_C__
+		memcpy(dst, __unsafe_null_terminated_to_indexable(p->name), len);
+		dst += len;
+#else
 		memcpy(buf, p->name, len);
 		buf += len;
+#endif
 		size -= len;
 		count++;
 	}
@@ -243,20 +264,36 @@ int __init list_bdev_fs_names(char *buf, size_t size)
 #ifdef CONFIG_PROC_FS
 static void invalidate_filesystems_string(void)
 {
-	struct file_systems_string *old;
+	struct file_systems_string *__single __safec_nullable old;
 
 	lockdep_assert_held_write(&file_systems_lock);
 	file_systems_gen++;
+#ifdef __SAFE_C__
+	__unsafe {
+		old = __unsafe_forge_single(struct file_systems_string *,
+			rcu_replace_pointer(file_systems_string,
+					    (struct file_systems_string *__single __safec_nullable)NULL,
+					    lockdep_is_held(&file_systems_lock)));
+	}
+	if (old)
+		__unsafe { kfree_rcu(old, rcu); }
+#else
 	old = rcu_replace_pointer(file_systems_string, NULL,
 			   lockdep_is_held(&file_systems_lock));
 	if (old)
 		kfree_rcu(old, rcu);
+#endif
 }
 
 static __cold noinline int regen_filesystems_string(void)
 {
 	struct file_system_type *p;
+#ifdef __SAFE_C__
+	struct file_systems_string *__safec_nullable old;
+	struct file_systems_string *__safec_nullable new;
+#else
 	struct file_systems_string *old, *new;
+#endif
 	size_t newlen, usedlen;
 	unsigned long gen;
 
@@ -280,6 +317,9 @@ retry:
 
 	new->gen = gen;
 	new->len = newlen;
+#ifdef __SAFE_C__
+	new->alloc_len = newlen + 1;
+#endif
 	new->string[newlen] = '\0';
 
 	spin_lock(&file_systems_lock);
@@ -312,12 +352,30 @@ retry:
 	 */
 	usedlen = 0;
 	hlist_for_each_entry_rcu(p, &file_systems, list) {
+#ifdef __SAFE_C__
+		const char *__null_terminated tag =
+			(p->fs_flags & FS_REQUIRES_DEV) ? "" : "nodev";
+		usedlen += sprintf(&new->string[usedlen], "%s\t%s\n",
+				   tag, p->name);
+#else
 		usedlen += sprintf(&new->string[usedlen], "%s\t%s\n",
 				   (p->fs_flags & FS_REQUIRES_DEV) ? "" : "nodev",
 				   p->name);
+#endif
 	}
 
+#ifdef __SAFE_C__
+	{
+		bool mismatch;
+
+		__unsafe {
+			mismatch = new->len != strlen(
+				__unsafe_null_terminated_from_indexable(new->string));
+		}
+		if (WARN_ON_ONCE(mismatch)) {
+#else
 	if (WARN_ON_ONCE(new->len != strlen(new->string))) {
+#endif
 		/*
 		 * Should never happen of course, keep this in case someone changes string
 		 * generation above and messes it up.
@@ -326,11 +384,15 @@ retry:
 		kfree(new);
 		return -EINVAL;
 	}
+#ifdef __SAFE_C__
+	}
+#endif
 
 	rcu_assign_pointer(file_systems_string, new);
 	spin_unlock(&file_systems_lock);
-	if (old)
-		kfree_rcu(old, rcu);
+	if (old) {
+		__unsafe { kfree_rcu(old, rcu); }
+	}
 	return 0;
 }
 
@@ -340,16 +402,22 @@ static __cold noinline int filesystems_proc_show_fallback(struct seq_file *m, vo
 
 	guard(rcu)();
 	hlist_for_each_entry_rcu(p, &file_systems, list) {
+#ifdef __SAFE_C__
+		const char *__null_terminated tag =
+			(p->fs_flags & FS_REQUIRES_DEV) ? "" : "nodev";
+		seq_printf(m, "%s\t%s\n", tag, p->name);
+#else
 		seq_printf(m, "%s\t%s\n",
 			   (p->fs_flags & FS_REQUIRES_DEV) ? "" : "nodev",
 			   p->name);
+#endif
 	}
 	return 0;
 }
 
 static int filesystems_proc_show(struct seq_file *m, void *v)
 {
-	struct file_systems_string *fss;
+	struct file_systems_string *__safec_nullable fss;
 
 	for (;;) {
 		scoped_guard(rcu) {
@@ -370,7 +438,10 @@ static int __init proc_filesystems_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = proc_create_single("filesystems", 0, NULL, filesystems_proc_show);
+	__unsafe {
+		pde = proc_create_single("filesystems", 0, NULL,
+					 filesystems_proc_show);
+	}
 	if (!pde)
 		return -ENOMEM;
 	proc_make_permanent(pde);
@@ -379,9 +450,9 @@ static int __init proc_filesystems_init(void)
 module_init(proc_filesystems_init);
 #endif
 
-static struct file_system_type *__get_fs_type(const char *name, int len)
+static struct file_system_type *__safec_nullable __get_fs_type(const char *name, int len)
 {
-	struct file_system_type *fs;
+	struct file_system_type *__safec_nullable fs;
 
 	guard(rcu)();
 	fs = find_filesystem(name, len);
@@ -392,8 +463,8 @@ static struct file_system_type *__get_fs_type(const char *name, int len)
 
 struct file_system_type *get_fs_type(const char *name)
 {
-	struct file_system_type *fs;
-	const char *dot = strchr(name, '.');
+	struct file_system_type *__safec_nullable fs;
+	const char *__safec_nullable dot = strchr(name, '.');
 	int len = dot ? dot - name : strlen(name);
 
 	fs = __get_fs_type(name, len);
@@ -408,6 +479,6 @@ struct file_system_type *get_fs_type(const char *name)
 		put_filesystem(fs);
 		fs = NULL;
 	}
-	return fs;
+	__unsafe { return __unsafe_forge_single(struct file_system_type *, fs); }
 }
 EXPORT_SYMBOL(get_fs_type);

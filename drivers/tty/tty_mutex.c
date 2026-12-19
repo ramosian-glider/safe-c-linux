@@ -37,13 +37,13 @@ void tty_unlock(struct tty_struct *tty)
 }
 EXPORT_SYMBOL(tty_unlock);
 
-void tty_lock_slave(struct tty_struct *tty)
+void tty_lock_slave(struct tty_struct *__safec_nullable tty)
 {
 	if (tty && tty != tty->link)
 		tty_lock(tty);
 }
 
-void tty_unlock_slave(struct tty_struct *tty)
+void tty_unlock_slave(struct tty_struct *__safec_nullable tty)
 {
 	if (tty && tty != tty->link)
 		tty_unlock(tty);

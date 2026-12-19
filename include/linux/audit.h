@@ -229,7 +229,7 @@ static inline __printf(4, 5)
 void audit_log(struct audit_context *ctx, gfp_t gfp_mask, int type,
 	       const char *fmt, ...)
 { }
-static inline struct audit_buffer *audit_log_start(struct audit_context *ctx,
+static inline struct audit_buffer *__safec_nullable audit_log_start(struct audit_context *ctx,
 						   gfp_t gfp_mask, int type)
 {
 	return NULL;
@@ -338,12 +338,12 @@ extern void audit_seccomp_actions_logged(const char *names,
 					 const char *old_names, int res);
 extern void __audit_ptrace(struct task_struct *t);
 
-static inline void audit_set_context(struct task_struct *task, struct audit_context *ctx)
+static inline void audit_set_context(struct task_struct *task, struct audit_context *__safec_nullable ctx)
 {
 	task->audit_context = ctx;
 }
 
-static inline struct audit_context *audit_context(void)
+static inline struct audit_context *__safec_nullable audit_context(void)
 {
 	return current->audit_context;
 }
@@ -628,9 +628,9 @@ static inline bool audit_dummy_context(void)
 {
 	return true;
 }
-static inline void audit_set_context(struct task_struct *task, struct audit_context *ctx)
+static inline void audit_set_context(struct task_struct *task, struct audit_context *__safec_nullable ctx)
 { }
-static inline struct audit_context *audit_context(void)
+static inline struct audit_context *__safec_nullable audit_context(void)
 {
 	return NULL;
 }

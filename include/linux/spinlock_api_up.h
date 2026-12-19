@@ -83,6 +83,16 @@
 #define _raw_read_lock_irqsave(lock, flags)	__LOCK_IRQSAVE(lock, flags, shared)
 #define _raw_write_lock_irqsave(lock, flags)	__LOCK_IRQSAVE(lock, flags)
 
+#ifdef __SAFE_C__
+#define _raw_spin_trylock(lock)			({ __LOCK(lock); 1; })
+#define _raw_spin_trylock_bh(lock)		({ __LOCK_BH(lock); 1; })
+#define _raw_spin_trylock_irq(lock)		({ __LOCK_IRQ(lock); 1; })
+#define _raw_spin_trylock_irq_disable(lock)	({ __LOCK_IRQ_DISABLE(lock); 1; })
+#define _raw_spin_trylock_irqsave(lock, flags)	({ __LOCK_IRQSAVE(lock, *(flags)); 1; })
+#define _raw_read_trylock(lock)			({ __LOCK(lock, shared); 1; })
+#define _raw_write_trylock(lock)		({ __LOCK(lock); 1; })
+#define _raw_write_trylock_irqsave(lock, flags)	({ __LOCK_IRQSAVE(lock, *(flags)); 1; })
+#else
 static __always_inline int _raw_spin_trylock(raw_spinlock_t *lock)
 	__cond_acquires(true, lock)
 {
@@ -138,6 +148,7 @@ static __always_inline int _raw_write_trylock_irqsave(rwlock_t *lock, unsigned l
 	__LOCK_IRQSAVE(lock, *(flags));
 	return 1;
 }
+#endif
 
 #define _raw_spin_unlock(lock)			__UNLOCK(lock)
 #define _raw_read_unlock(lock)			__UNLOCK(lock, shared)

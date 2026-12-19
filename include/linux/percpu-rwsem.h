@@ -12,7 +12,7 @@
 
 struct percpu_rw_semaphore {
 	struct rcu_sync		rss;
-	unsigned int __percpu	*read_count;
+	unsigned int __percpu	*__safec_nullable read_count;
 	struct rcuwait		writer;
 	wait_queue_head_t	waiters;
 	atomic_t		block;
@@ -61,9 +61,11 @@ static inline void percpu_down_read_internal(struct percpu_rw_semaphore *sem,
 	 * and that once the synchronize_rcu() is done, the writer will see
 	 * anything we did within this RCU-sched read-size critical section.
 	 */
-	if (likely(rcu_sync_is_idle(&sem->rss)))
-		this_cpu_inc(*sem->read_count);
-	else
+	if (likely(rcu_sync_is_idle(&sem->rss))) {
+		unsigned int __percpu *__safec_nullable rc = sem->read_count;
+		if (likely(rc))
+			this_cpu_inc(*rc);
+	} else
 		__percpu_down_read(sem, false, freezable); /* Unconditional memory barrier */
 	/*
 	 * The preempt_enable() prevents the compiler from
@@ -91,9 +93,11 @@ static inline bool percpu_down_read_trylock(struct percpu_rw_semaphore *sem)
 	/*
 	 * Same as in percpu_down_read().
 	 */
-	if (likely(rcu_sync_is_idle(&sem->rss)))
-		this_cpu_inc(*sem->read_count);
-	else
+	if (likely(rcu_sync_is_idle(&sem->rss))) {
+		unsigned int __percpu *__safec_nullable rc = sem->read_count;
+		if (likely(rc))
+			this_cpu_inc(*rc);
+	} else
 		ret = __percpu_down_read(sem, true, false); /* Unconditional memory barrier */
 	preempt_enable();
 	/*
@@ -118,7 +122,9 @@ static inline void percpu_up_read(struct percpu_rw_semaphore *sem)
 	 * Same as in percpu_down_read().
 	 */
 	if (likely(rcu_sync_is_idle(&sem->rss))) {
-		this_cpu_dec(*sem->read_count);
+		unsigned int __percpu *__safec_nullable rc = sem->read_count;
+		if (likely(rc))
+			this_cpu_dec(*rc);
 	} else {
 		__percpu_up_read(sem);
 	}

@@ -27,7 +27,7 @@ static char trampoline_save[TRAMPOLINE_32BIT_SIZE];
  * Avoid putting the pointer into .bss as it will be cleared between
  * configure_5level_paging() and extract_kernel().
  */
-unsigned long *trampoline_32bit __section(".data");
+unsigned long *__bidi_indexable __safec_nullable trampoline_32bit __section(".data");
 
 int cmdline_find_option_bool(const char *option);
 
@@ -35,8 +35,14 @@ static unsigned long find_trampoline_placement(void)
 {
 	unsigned long bios_start = 0, ebda_start = 0;
 	struct boot_e820_entry *entry;
+	struct boot_params *bp = boot_params_ptr;
 	char *signature;
 	int i;
+
+#ifdef __SAFE_C__
+	if (!bp)
+		return 0;
+#endif
 
 	/*
 	 * Find a suitable spot for the trampoline.
@@ -49,11 +55,13 @@ static unsigned long find_trampoline_placement(void)
 	 *
 	 * Only look for values in the legacy ROM for non-EFI system.
 	 */
-	signature = (char *)&boot_params_ptr->efi_info.efi_loader_signature;
+	signature = (char *)&bp->efi_info.efi_loader_signature;
 	if (strncmp(signature, EFI32_LOADER_SIGNATURE, 4) &&
 	    strncmp(signature, EFI64_LOADER_SIGNATURE, 4)) {
-		ebda_start = *(unsigned short *)0x40e << 4;
-		bios_start = *(unsigned short *)0x413 << 10;
+		__unsafe {
+			ebda_start = *__unsafe_forge_single(unsigned short *, 0x40e) << 4;
+			bios_start = *__unsafe_forge_single(unsigned short *, 0x413) << 10;
+		}
 	}
 
 	if (bios_start < BIOS_START_MIN || bios_start > BIOS_START_MAX)
@@ -65,10 +73,10 @@ static unsigned long find_trampoline_placement(void)
 	bios_start = round_down(bios_start, PAGE_SIZE);
 
 	/* Find the first usable memory region under bios_start. */
-	for (i = boot_params_ptr->e820_entries - 1; i >= 0; i--) {
+	for (i = bp->e820_entries - 1; i >= 0; i--) {
 		unsigned long new = bios_start;
 
-		entry = &boot_params_ptr->e820_table[i];
+		entry = &bp->e820_table[i];
 
 		/* Skip all entries above bios_start. */
 		if (bios_start <= entry->addr)
@@ -136,7 +144,12 @@ asmlinkage void configure_5level_paging(struct boot_params *bp, void *pgtable)
 	if (l5_required == !!(native_read_cr4() & X86_CR4_LA57))
 		return;
 
-	trampoline_32bit = (unsigned long *)find_trampoline_placement();
+	__unsafe {
+		trampoline_32bit = __unsafe_forge_bidi_indexable(unsigned long *,
+			find_trampoline_placement(), TRAMPOLINE_32BIT_SIZE);
+	}
+	if (!trampoline_32bit)
+		return;
 
 	/* Preserve trampoline memory */
 	memcpy(trampoline_save, trampoline_32bit, TRAMPOLINE_32BIT_SIZE);
@@ -145,9 +158,13 @@ asmlinkage void configure_5level_paging(struct boot_params *bp, void *pgtable)
 	memset(trampoline_32bit, 0, TRAMPOLINE_32BIT_SIZE);
 
 	/* Copy trampoline code in place */
-	toggle_la57 = memcpy(trampoline_32bit +
-			TRAMPOLINE_32BIT_CODE_OFFSET / sizeof(unsigned long),
-			&trampoline_32bit_src, TRAMPOLINE_32BIT_CODE_SIZE);
+	__unsafe {
+		toggle_la57 = memcpy(trampoline_32bit +
+				TRAMPOLINE_32BIT_CODE_OFFSET / sizeof(unsigned long),
+				__unsafe_forge_bidi_indexable(const void *, &trampoline_32bit_src,
+							      TRAMPOLINE_32BIT_CODE_SIZE),
+				TRAMPOLINE_32BIT_CODE_SIZE);
+	}
 
 	/*
 	 * Avoid the need for a stack in the 32-bit trampoline code, by using
@@ -155,8 +172,16 @@ asmlinkage void configure_5level_paging(struct boot_params *bp, void *pgtable)
 	 * immediate absolute address, which needs to be adjusted based on the
 	 * placement of the trampoline.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		*__unsafe_forge_single(u32 *,
+			(unsigned long)toggle_la57 + trampoline_ljmp_imm_offset) +=
+							(unsigned long)toggle_la57;
+	}
+#else
 	*(u32 *)((u8 *)toggle_la57 + trampoline_ljmp_imm_offset) +=
 						(unsigned long)toggle_la57;
+#endif
 
 	/*
 	 * The code below prepares page table in trampoline memory.
@@ -172,8 +197,8 @@ asmlinkage void configure_5level_paging(struct boot_params *bp, void *pgtable)
 		 */
 		*trampoline_32bit = native_read_cr3_pa() | _PAGE_TABLE_NOENC;
 	} else {
-		u64 *new_cr3;
-		pgd_t *pgdp;
+		u64 *__bidi_indexable new_cr3;
+		pgd_t *__single pgdp;
 
 		/*
 		 * For 5- to 4-level paging transition, copy page table pointed
@@ -183,8 +208,11 @@ asmlinkage void configure_5level_paging(struct boot_params *bp, void *pgtable)
 		 * We cannot just point to the page table from trampoline as it
 		 * may be above 4G.
 		 */
-		pgdp = (pgd_t *)native_read_cr3_pa();
-		new_cr3 = (u64 *)(native_pgd_val(pgdp[0]) & PTE_PFN_MASK);
+		__unsafe {
+			pgdp = __unsafe_forge_single(pgd_t *, native_read_cr3_pa());
+			new_cr3 = __unsafe_forge_bidi_indexable(u64 *,
+				native_pgd_val(pgdp[0]) & PTE_PFN_MASK, PAGE_SIZE);
+		}
 		memcpy(trampoline_32bit, new_cr3, PAGE_SIZE);
 	}
 
@@ -193,7 +221,10 @@ asmlinkage void configure_5level_paging(struct boot_params *bp, void *pgtable)
 	/*
 	 * Move the top level page table out of trampoline memory.
 	 */
-	memcpy(pgtable, trampoline_32bit, PAGE_SIZE);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, pgtable, PAGE_SIZE),
+		       trampoline_32bit, PAGE_SIZE);
+	}
 	native_write_cr3((unsigned long)pgtable);
 
 	/* Restore trampoline memory */

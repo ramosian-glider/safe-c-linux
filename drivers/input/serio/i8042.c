@@ -59,9 +59,17 @@ enum i8042_controller_reset_mode {
 static enum i8042_controller_reset_mode i8042_reset = I8042_RESET_DEFAULT;
 static int i8042_set_reset(const char *val, const struct kernel_param *kp)
 {
-	enum i8042_controller_reset_mode *arg = kp->arg;
+	enum i8042_controller_reset_mode *__single arg;
 	int error;
 	bool reset;
+
+#ifdef __SAFE_C__
+	__unsafe { arg = kp->arg; }
+	if (!arg)
+		return -EINVAL;
+#else
+	arg = kp->arg;
+#endif
 
 	if (val) {
 		error = kstrtobool(val, &reset);
@@ -135,7 +143,7 @@ static bool i8042_present;
 static bool i8042_bypass_aux_irq_test;
 static char i8042_kbd_firmware_id[128];
 static char i8042_aux_firmware_id[128];
-static struct fwnode_handle *i8042_kbd_fwnode;
+static struct fwnode_handle *__safec_nullable i8042_kbd_fwnode;
 
 #include "i8042.h"
 
@@ -156,7 +164,7 @@ static DEFINE_SPINLOCK(i8042_lock);
 static DEFINE_MUTEX(i8042_mutex);
 
 struct i8042_port {
-	struct serio *serio;
+	struct serio *__safec_nullable serio;
 	int irq;
 	bool exists;
 	bool driver_bound;
@@ -176,12 +184,12 @@ static bool i8042_mux_present;
 static bool i8042_kbd_irq_registered;
 static bool i8042_aux_irq_registered;
 static unsigned char i8042_suppress_kbd_ack;
-static struct platform_device *i8042_platform_device;
+static struct platform_device *__safec_nullable i8042_platform_device;
 static struct notifier_block i8042_kbd_bind_notifier_block;
 
 static bool i8042_handle_data(int irq);
-static i8042_filter_t i8042_platform_filter;
-static void *i8042_platform_filter_context;
+static __safec_nullable i8042_filter_t i8042_platform_filter;
+static void *__safec_nullable i8042_platform_filter_context;
 
 void i8042_lock_chip(void)
 {
@@ -267,8 +275,17 @@ static int i8042_flush(void)
 
 		udelay(50);
 		data = i8042_read_data();
+#ifdef __SAFE_C__
+		{
+			const char *__null_terminated dir =
+				str & I8042_STR_AUXDATA ? "aux" : "kbd";
+
+			dbg("%02x <- i8042 (flush, %s)\n", data, dir);
+		}
+#else
 		dbg("%02x <- i8042 (flush, %s)\n",
 		    data, str & I8042_STR_AUXDATA ? "aux" : "kbd");
+#endif
 	}
 
 	return 0;
@@ -282,9 +299,24 @@ static int i8042_flush(void)
  * encoded in bits 8-11 of the command number.
  */
 
-static int __i8042_command(unsigned char *param, int command)
+static int __i8042_command(unsigned char *__safec_nullable param, int command)
 {
 	int i, error;
+	unsigned int send = (command >> 12) & 0xf;
+	unsigned int receive = (command >> 8) & 0xf;
+	unsigned int max_len = max(send, receive);
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable __safec_nullable p_arr = NULL;
+
+	if (param && max_len) {
+		__unsafe {
+			p_arr = __unsafe_forge_bidi_indexable(unsigned char *,
+								param, max_len);
+		}
+	}
+#else
+	unsigned char *p_arr = param;
+#endif
 
 	if (i8042_noloop && command == I8042_CMD_AUX_LOOP)
 		return -1;
@@ -296,17 +328,19 @@ static int __i8042_command(unsigned char *param, int command)
 	dbg("%02x -> i8042 (command)\n", command & 0xff);
 	i8042_write_command(command & 0xff);
 
-	for (i = 0; i < ((command >> 12) & 0xf); i++) {
+	for (i = 0; i < send; i++) {
 		error = i8042_wait_write();
 		if (error) {
 			dbg("     -- i8042 (wait write timeout)\n");
 			return error;
 		}
-		dbg("%02x -> i8042 (parameter)\n", param[i]);
-		i8042_write_data(param[i]);
+		if (!p_arr)
+			return -EINVAL;
+		dbg("%02x -> i8042 (parameter)\n", p_arr[i]);
+		i8042_write_data(p_arr[i]);
 	}
 
-	for (i = 0; i < ((command >> 8) & 0xf); i++) {
+	for (i = 0; i < receive; i++) {
 		error = i8042_wait_read();
 		if (error) {
 			dbg("     -- i8042 (wait read timeout)\n");
@@ -319,8 +353,10 @@ static int __i8042_command(unsigned char *param, int command)
 			return -1;
 		}
 
-		param[i] = i8042_read_data();
-		dbg("%02x <- i8042 (return)\n", param[i]);
+		if (!p_arr)
+			return -EINVAL;
+		p_arr[i] = i8042_read_data();
+		dbg("%02x <- i8042 (return)\n", p_arr[i]);
 	}
 
 	return 0;
@@ -341,7 +377,7 @@ EXPORT_SYMBOL(i8042_command);
  * i8042_kbd_write() sends a byte out through the keyboard interface.
  */
 
-static int i8042_kbd_write(struct serio *port, unsigned char c)
+static int i8042_kbd_write(struct serio *__safec_nullable port, unsigned char c)
 {
 	int error;
 
@@ -363,7 +399,13 @@ static int i8042_kbd_write(struct serio *port, unsigned char c)
 
 static int i8042_aux_write(struct serio *serio, unsigned char c)
 {
+#ifdef __SAFE_C__
+	struct i8042_port *__single port;
+
+	__unsafe { port = serio->port_data; }
+#else
 	struct i8042_port *port = serio->port_data;
+#endif
 
 	return i8042_command(&c, port->mux == -1 ?
 					I8042_CMD_AUX_SEND :
@@ -417,7 +459,13 @@ static void i8042_port_close(struct serio *serio)
  */
 static int i8042_start(struct serio *serio)
 {
+#ifdef __SAFE_C__
+	struct i8042_port *__single port;
+
+	__unsafe { port = serio->port_data; }
+#else
 	struct i8042_port *port = serio->port_data;
+#endif
 
 	device_set_wakeup_capable(&serio->dev, true);
 
@@ -446,7 +494,13 @@ static int i8042_start(struct serio *serio)
  */
 static void i8042_stop(struct serio *serio)
 {
+#ifdef __SAFE_C__
+	struct i8042_port *__single port;
+
+	__unsafe { port = serio->port_data; }
+#else
 	struct i8042_port *port = serio->port_data;
+#endif
 
 	scoped_guard(spinlock_irq, &i8042_lock) {
 		port->exists = false;
@@ -470,7 +524,7 @@ static void i8042_stop(struct serio *serio)
  * off and i8042_lock held.
  */
 static bool i8042_filter(unsigned char data, unsigned char str,
-			 struct serio *serio)
+			 struct serio *__safec_nullable serio)
 {
 	if (unlikely(i8042_suppress_kbd_ack)) {
 		if ((~str & I8042_STR_AUXDATA) &&
@@ -484,10 +538,25 @@ static bool i8042_filter(unsigned char data, unsigned char str,
 	if (!i8042_platform_filter)
 		return false;
 
+#ifdef __SAFE_C__
+	{
+		bool res;
+
+		__unsafe {
+			res = i8042_platform_filter(data, str, serio,
+						    i8042_platform_filter_context);
+		}
+		if (res) {
+			dbg("Filtered out by platform filter\n");
+			return true;
+		}
+	}
+#else
 	if (i8042_platform_filter(data, str, serio, i8042_platform_filter_context)) {
 		dbg("Filtered out by platform filter\n");
 		return true;
 	}
+#endif
 
 	return false;
 }
@@ -510,6 +579,54 @@ static bool i8042_filter(unsigned char data, unsigned char str,
  */
 static int i8042_handle_mux(u8 str, u8 *data, unsigned int *dfl)
 {
+#ifdef __SAFE_C__
+	unsigned int mux_port = (str >> 6) & 3;
+	bool expired;
+
+	*dfl = 0;
+
+	if (str & I8042_STR_MUXERR) {
+		dbg("MUX error, status is %02x, data is %02x\n",
+		    str, *data);
+
+		switch (*data) {
+		default:
+			__unsafe {
+				static unsigned long last_transmit;
+				static unsigned long last_port;
+
+				expired = !time_before(jiffies, last_transmit + HZ/10);
+				if (!expired)
+					mux_port = last_port;
+				last_port = mux_port;
+				last_transmit = jiffies;
+			}
+			if (!expired)
+				return I8042_MUX_PORT_NO + mux_port;
+			fallthrough;	/* report timeout */
+		case 0xfc:
+		case 0xfd:
+		case 0xfe:
+			*dfl = SERIO_TIMEOUT;
+			*data = 0xfe;
+			break;
+		case 0xff:
+			*dfl = SERIO_PARITY;
+			*data = 0xfe;
+			break;
+		}
+	}
+
+	__unsafe {
+		static unsigned long last_transmit;
+		static unsigned long last_port;
+
+		last_port = mux_port;
+		last_transmit = jiffies;
+	}
+
+	return I8042_MUX_PORT_NO + mux_port;
+#else
 	static unsigned long last_transmit;
 	static unsigned long last_port;
 	unsigned int mux_port;
@@ -545,6 +662,7 @@ static int i8042_handle_mux(u8 str, u8 *data, unsigned int *dfl)
 	last_transmit = jiffies;
 
 	return I8042_MUX_PORT_NO + mux_port;
+#endif
 }
 
 /*
@@ -557,7 +675,7 @@ static int i8042_handle_mux(u8 str, u8 *data, unsigned int *dfl)
 static bool i8042_handle_data(int irq)
 {
 	struct i8042_port *port;
-	struct serio *serio;
+	struct serio *__safec_nullable serio;
 	unsigned char str, data;
 	unsigned int dfl;
 	unsigned int port_no;
@@ -585,17 +703,38 @@ static bool i8042_handle_data(int irq)
 		port = &i8042_ports[port_no];
 		serio = port->exists ? port->serio : NULL;
 
+#ifdef __SAFE_C__
+		{
+			const char *__null_terminated p_str =
+				dfl & SERIO_PARITY ? ", bad parity" : "";
+			const char *__null_terminated t_str =
+				dfl & SERIO_TIMEOUT ? ", timeout" : "";
+
+			filter_dbg(port->driver_bound,
+				   data, "<- i8042 (interrupt, %d, %d%s%s)\n",
+				   port_no, irq, p_str, t_str);
+		}
+#else
 		filter_dbg(port->driver_bound,
 			   data, "<- i8042 (interrupt, %d, %d%s%s)\n",
 			   port_no, irq,
 			   dfl & SERIO_PARITY ? ", bad parity" : "",
 			   dfl & SERIO_TIMEOUT ? ", timeout" : "");
+#endif
 
 		filtered = i8042_filter(data, str, serio);
 	}
 
+#ifdef __SAFE_C__
+	if (serio && !filtered) {
+		struct serio *s = serio;
+
+		serio_interrupt(s, data, dfl);
+	}
+#else
 	if (likely(serio && !filtered))
 		serio_interrupt(serio, data, dfl);
+#endif
 
 	return true;
 }
@@ -759,8 +898,17 @@ static irqreturn_t i8042_aux_test_irq(int irq, void *dev_id)
 		return IRQ_NONE;
 
 	data = i8042_read_data();
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated dir =
+			str & I8042_STR_AUXDATA ? "aux" : "kbd";
+
+		dbg("%02x <- i8042 (aux_test_irq, %s)\n", data, dir);
+	}
+#else
 	dbg("%02x <- i8042 (aux_test_irq, %s)\n",
 	    data, str & I8042_STR_AUXDATA ? "aux" : "kbd");
+#endif
 
 	if (i8042_irq_being_tested && data == 0xa5 && (str & I8042_STR_AUXDATA))
 		complete(&i8042_aux_irq_delivered);
@@ -880,9 +1028,23 @@ static int i8042_check_aux(void)
 		goto out;
 	}
 
+#ifdef __SAFE_C__
+	{
+		int err;
+
+		__unsafe {
+			err = request_irq(I8042_AUX_IRQ, i8042_aux_test_irq,
+					  IRQF_SHARED, "i8042",
+					  i8042_platform_device);
+		}
+		if (err)
+			goto out;
+	}
+#else
 	if (request_irq(I8042_AUX_IRQ, i8042_aux_test_irq, IRQF_SHARED,
 			"i8042", i8042_platform_device))
 		goto out;
+#endif
 
 	irq_registered = true;
 
@@ -922,8 +1084,9 @@ static int i8042_check_aux(void)
 	if (i8042_command(&i8042_ctr, I8042_CMD_CTL_WCTR))
 		retval = -1;
 
-	if (irq_registered)
-		free_irq(I8042_AUX_IRQ, i8042_platform_device);
+	if (irq_registered) {
+		__unsafe { free_irq(I8042_AUX_IRQ, i8042_platform_device); }
+	}
 
 	return retval;
 }
@@ -1323,24 +1486,39 @@ static int i8042_create_kbd_port(void)
 {
 	struct serio *serio;
 	struct i8042_port *port = &i8042_ports[I8042_KBD_PORT_NO];
+	struct platform_device *__safec_nullable pdev = i8042_platform_device;
+
+	if (!pdev)
+		return -ENODEV;
 
 	serio = kzalloc_obj(*serio);
 	if (!serio)
 		return -ENOMEM;
 
 	serio->id.type		= i8042_direct ? SERIO_8042 : SERIO_8042_XL;
-	serio->write		= i8042_dumbkbd ? NULL : i8042_kbd_write;
+	__unsafe { serio->write = i8042_dumbkbd ? NULL : i8042_kbd_write; }
 	serio->start		= i8042_start;
 	serio->stop		= i8042_stop;
 	serio->close		= i8042_port_close;
 	serio->ps2_cmd_mutex	= &i8042_mutex;
-	serio->port_data	= port;
-	serio->dev.parent	= &i8042_platform_device->dev;
+	__unsafe { serio->port_data = port; }
+	serio->dev.parent	= &pdev->dev;
+#ifdef __SAFE_C__
+	__unsafe {
+		strscpy(serio->name, "i8042 KBD port", sizeof(serio->name));
+		strscpy(serio->phys, I8042_KBD_PHYS_DESC, sizeof(serio->phys));
+		strscpy(serio->firmware_id,
+			__unsafe_null_terminated_from_indexable(i8042_kbd_firmware_id),
+			sizeof(serio->firmware_id));
+		set_primary_fwnode(&serio->dev, i8042_kbd_fwnode);
+	}
+#else
 	strscpy(serio->name, "i8042 KBD port", sizeof(serio->name));
 	strscpy(serio->phys, I8042_KBD_PHYS_DESC, sizeof(serio->phys));
 	strscpy(serio->firmware_id, i8042_kbd_firmware_id,
 		sizeof(serio->firmware_id));
 	set_primary_fwnode(&serio->dev, i8042_kbd_fwnode);
+#endif
 
 	port->serio = serio;
 	port->irq = I8042_KBD_IRQ;
@@ -1353,6 +1531,10 @@ static int i8042_create_aux_port(int idx)
 	struct serio *serio;
 	int port_no = idx < 0 ? I8042_AUX_PORT_NO : I8042_MUX_PORT_NO + idx;
 	struct i8042_port *port = &i8042_ports[port_no];
+	struct platform_device *__safec_nullable pdev = i8042_platform_device;
+
+	if (!pdev)
+		return -ENODEV;
 
 	serio = kzalloc_obj(*serio);
 	if (!serio)
@@ -1363,19 +1545,39 @@ static int i8042_create_aux_port(int idx)
 	serio->start		= i8042_start;
 	serio->stop		= i8042_stop;
 	serio->ps2_cmd_mutex	= &i8042_mutex;
-	serio->port_data	= port;
-	serio->dev.parent	= &i8042_platform_device->dev;
+	__unsafe { serio->port_data = port; }
+	serio->dev.parent	= &pdev->dev;
 	if (idx < 0) {
+#ifdef __SAFE_C__
+		__unsafe {
+			strscpy(serio->name, "i8042 AUX port",
+				sizeof(serio->name));
+			strscpy(serio->phys, I8042_AUX_PHYS_DESC,
+				sizeof(serio->phys));
+			strscpy(serio->firmware_id,
+				__unsafe_null_terminated_from_indexable(i8042_aux_firmware_id),
+				sizeof(serio->firmware_id));
+		}
+#else
 		strscpy(serio->name, "i8042 AUX port", sizeof(serio->name));
 		strscpy(serio->phys, I8042_AUX_PHYS_DESC, sizeof(serio->phys));
 		strscpy(serio->firmware_id, i8042_aux_firmware_id,
 			sizeof(serio->firmware_id));
+#endif
 		serio->close = i8042_port_close;
 	} else {
 		snprintf(serio->name, sizeof(serio->name), "i8042 AUX%d port", idx);
 		snprintf(serio->phys, sizeof(serio->phys), I8042_MUX_PHYS_DESC, idx + 1);
+#ifdef __SAFE_C__
+		__unsafe {
+			strscpy(serio->firmware_id,
+				__unsafe_null_terminated_from_indexable(i8042_aux_firmware_id),
+				sizeof(serio->firmware_id));
+		}
+#else
 		strscpy(serio->firmware_id, i8042_aux_firmware_id,
 			sizeof(serio->firmware_id));
+#endif
 	}
 
 	port->serio = serio;
@@ -1387,7 +1589,10 @@ static int i8042_create_aux_port(int idx)
 
 static void i8042_free_kbd_port(void)
 {
-	kfree(i8042_ports[I8042_KBD_PORT_NO].serio);
+	struct serio *__safec_nullable serio = i8042_ports[I8042_KBD_PORT_NO].serio;
+
+	if (serio)
+		kfree(serio);
 	i8042_ports[I8042_KBD_PORT_NO].serio = NULL;
 }
 
@@ -1396,7 +1601,10 @@ static void i8042_free_aux_ports(void)
 	int i;
 
 	for (i = I8042_AUX_PORT_NO; i < I8042_NUM_PORTS; i++) {
-		kfree(i8042_ports[i].serio);
+		struct serio *__safec_nullable serio = i8042_ports[i].serio;
+
+		if (serio)
+			kfree(serio);
 		i8042_ports[i].serio = NULL;
 	}
 }
@@ -1411,12 +1619,23 @@ static void i8042_register_ports(void)
 		if (!serio)
 			continue;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			printk(KERN_INFO "serio: %s at %#lx,%#lx irq %d\n",
+			       __unsafe_null_terminated_from_indexable(serio->name),
+			       (unsigned long) I8042_DATA_REG,
+			       (unsigned long) I8042_COMMAND_REG,
+			       i8042_ports[i].irq);
+			serio_register_port(serio);
+		}
+#else
 		printk(KERN_INFO "serio: %s at %#lx,%#lx irq %d\n",
 			serio->name,
 			(unsigned long) I8042_DATA_REG,
 			(unsigned long) I8042_COMMAND_REG,
 			i8042_ports[i].irq);
 		serio_register_port(serio);
+#endif
 	}
 }
 
@@ -1425,8 +1644,10 @@ static void i8042_unregister_ports(void)
 	int i;
 
 	for (i = 0; i < I8042_NUM_PORTS; i++) {
-		if (i8042_ports[i].serio) {
-			serio_unregister_port(i8042_ports[i].serio);
+		struct serio *serio = i8042_ports[i].serio;
+
+		if (serio) {
+			serio_unregister_port(serio);
 			i8042_ports[i].serio = NULL;
 		}
 	}
@@ -1434,10 +1655,12 @@ static void i8042_unregister_ports(void)
 
 static void i8042_free_irqs(void)
 {
-	if (i8042_aux_irq_registered)
-		free_irq(I8042_AUX_IRQ, i8042_platform_device);
-	if (i8042_kbd_irq_registered)
-		free_irq(I8042_KBD_IRQ, i8042_platform_device);
+	__unsafe {
+		if (i8042_aux_irq_registered)
+			free_irq(I8042_AUX_IRQ, i8042_platform_device);
+		if (i8042_kbd_irq_registered)
+			free_irq(I8042_KBD_IRQ, i8042_platform_device);
+	}
 
 	i8042_aux_irq_registered = i8042_kbd_irq_registered = false;
 }
@@ -1465,8 +1688,10 @@ static int i8042_setup_aux(void)
 		aux_enable = i8042_enable_mux_ports;
 	}
 
-	error = request_irq(I8042_AUX_IRQ, i8042_interrupt, IRQF_SHARED,
-			    "i8042", i8042_platform_device);
+	__unsafe {
+		error = request_irq(I8042_AUX_IRQ, i8042_interrupt, IRQF_SHARED,
+				    "i8042", i8042_platform_device);
+	}
 	if (error)
 		goto err_free_ports;
 
@@ -1478,7 +1703,7 @@ static int i8042_setup_aux(void)
 	return 0;
 
  err_free_irq:
-	free_irq(I8042_AUX_IRQ, i8042_platform_device);
+	__unsafe { free_irq(I8042_AUX_IRQ, i8042_platform_device); }
  err_free_ports:
 	i8042_free_aux_ports();
 	return error;
@@ -1492,8 +1717,10 @@ static int i8042_setup_kbd(void)
 	if (error)
 		return error;
 
-	error = request_irq(I8042_KBD_IRQ, i8042_interrupt, IRQF_SHARED,
-			    "i8042", i8042_platform_device);
+	__unsafe {
+		error = request_irq(I8042_KBD_IRQ, i8042_interrupt, IRQF_SHARED,
+				    "i8042", i8042_platform_device);
+	}
 	if (error)
 		goto err_free_port;
 
@@ -1505,7 +1732,7 @@ static int i8042_setup_kbd(void)
 	return 0;
 
  err_free_irq:
-	free_irq(I8042_KBD_IRQ, i8042_platform_device);
+	__unsafe { free_irq(I8042_KBD_IRQ, i8042_platform_device); }
  err_free_port:
 	i8042_free_kbd_port();
 	return error;
@@ -1514,9 +1741,21 @@ static int i8042_setup_kbd(void)
 static int i8042_kbd_bind_notifier(struct notifier_block *nb,
 				   unsigned long action, void *data)
 {
+#ifdef __SAFE_C__
+	struct device *__single dev;
+	struct serio *serio;
+	struct i8042_port *__single port;
+
+	__unsafe {
+		dev = data;
+		serio = to_serio_port(dev);
+		port = serio->port_data;
+	}
+#else
 	struct device *dev = data;
 	struct serio *serio = to_serio_port(dev);
 	struct i8042_port *port = serio->port_data;
+#endif
 
 	if (serio != i8042_ports[I8042_KBD_PORT_NO].serio)
 		return 0;
@@ -1619,6 +1858,33 @@ static int __init i8042_init(void)
 	/* Set this before creating the dev to allow i8042_command to work right away */
 	i8042_present = true;
 
+#ifdef __SAFE_C__
+	struct platform_device *pdev;
+
+	__unsafe { err = platform_driver_register(&i8042_driver); }
+	if (err)
+		goto err_platform_exit;
+
+	pdev = platform_device_alloc("i8042", -1);
+	if (!pdev) {
+		err = -ENOMEM;
+		goto err_unregister_driver;
+	}
+	i8042_platform_device = pdev;
+
+	err = platform_device_add(pdev);
+	if (err)
+		goto err_free_device;
+
+	bus_register_notifier(&serio_bus, &i8042_kbd_bind_notifier_block);
+	panic_blink = i8042_panic_blink;
+
+	return 0;
+
+err_free_device:
+	platform_device_put(pdev);
+	i8042_platform_device = NULL;
+#else
 	err = platform_driver_register(&i8042_driver);
 	if (err)
 		goto err_platform_exit;
@@ -1640,6 +1906,7 @@ static int __init i8042_init(void)
 
 err_free_device:
 	platform_device_put(i8042_platform_device);
+#endif
 err_unregister_driver:
 	platform_driver_unregister(&i8042_driver);
  err_platform_exit:
@@ -1652,7 +1919,8 @@ static void __exit i8042_exit(void)
 	if (!i8042_present)
 		return;
 
-	platform_device_unregister(i8042_platform_device);
+	if (i8042_platform_device)
+		platform_device_unregister(i8042_platform_device);
 	platform_driver_unregister(&i8042_driver);
 	i8042_platform_exit();
 

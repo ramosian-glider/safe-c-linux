@@ -38,7 +38,8 @@ static inline void blake2s_increment_counter(struct blake2s_ctx *ctx, u32 inc)
 
 static void __maybe_unused
 blake2s_compress_generic(struct blake2s_ctx *ctx,
-			 const u8 *data, size_t nblocks, u32 inc)
+			 const u8 *__safec_counted_by(nblocks * BLAKE2S_BLOCK_SIZE) data,
+			 size_t nblocks, u32 inc)
 {
 	u32 m[16];
 	u32 v[16];
@@ -47,9 +48,15 @@ blake2s_compress_generic(struct blake2s_ctx *ctx,
 	WARN_ON(IS_ENABLED(DEBUG) &&
 		(nblocks > 1 && inc != BLAKE2S_BLOCK_SIZE));
 
+#ifdef __SAFE_C__
+	for (size_t blk = 0; blk < nblocks; blk++) {
+		blake2s_increment_counter(ctx, inc);
+		memcpy(m, data + blk * BLAKE2S_BLOCK_SIZE, BLAKE2S_BLOCK_SIZE);
+#else
 	while (nblocks > 0) {
 		blake2s_increment_counter(ctx, inc);
 		memcpy(m, data, BLAKE2S_BLOCK_SIZE);
+#endif
 		le32_to_cpu_array(m, ARRAY_SIZE(m));
 		memcpy(v, ctx->h, 32);
 		v[ 8] = BLAKE2S_IV0;
@@ -76,7 +83,9 @@ blake2s_compress_generic(struct blake2s_ctx *ctx,
 		 * Unroll the rounds loop to enable constant-folding of the
 		 * blake2s_sigma values.
 		 */
+#ifndef __SAFE_C__
 		unrolled_full
+#endif
 		for (int r = 0; r < 10; r++) {
 			G(r, 0, v[0], v[4], v[8], v[12]);
 			G(r, 1, v[1], v[5], v[9], v[13]);
@@ -92,8 +101,10 @@ blake2s_compress_generic(struct blake2s_ctx *ctx,
 		for (i = 0; i < 8; ++i)
 			ctx->h[i] ^= v[i] ^ v[i + 8];
 
+#ifndef __SAFE_C__
 		data += BLAKE2S_BLOCK_SIZE;
 		--nblocks;
+#endif
 	}
 }
 
@@ -111,7 +122,31 @@ static inline void blake2s_set_lastblock(struct blake2s_ctx *ctx)
 void blake2s_update(struct blake2s_ctx *ctx, const u8 *in, size_t inlen)
 {
 	const size_t fill = BLAKE2S_BLOCK_SIZE - ctx->buflen;
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
 
+	if (unlikely(!inlen))
+		return;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(const u8 *, in, inlen);
+	}
+	if (inlen > fill) {
+		memcpy(ctx->buf + ctx->buflen, p, fill);
+		blake2s_compress(ctx, ctx->buf, 1, BLAKE2S_BLOCK_SIZE);
+		ctx->buflen = 0;
+		p += fill;
+		inlen -= fill;
+	}
+	if (inlen > BLAKE2S_BLOCK_SIZE) {
+		const size_t nblocks = DIV_ROUND_UP(inlen, BLAKE2S_BLOCK_SIZE);
+
+		blake2s_compress(ctx, p, nblocks - 1, BLAKE2S_BLOCK_SIZE);
+		p += BLAKE2S_BLOCK_SIZE * (nblocks - 1);
+		inlen -= BLAKE2S_BLOCK_SIZE * (nblocks - 1);
+	}
+	memcpy(ctx->buf + ctx->buflen, p, inlen);
+	ctx->buflen += inlen;
+#else
 	if (unlikely(!inlen))
 		return;
 	if (inlen > fill) {
@@ -130,6 +165,7 @@ void blake2s_update(struct blake2s_ctx *ctx, const u8 *in, size_t inlen)
 	}
 	memcpy(ctx->buf + ctx->buflen, in, inlen);
 	ctx->buflen += inlen;
+#endif
 }
 EXPORT_SYMBOL(blake2s_update);
 
@@ -141,7 +177,19 @@ void blake2s_final(struct blake2s_ctx *ctx, u8 *out)
 	       BLAKE2S_BLOCK_SIZE - ctx->buflen); /* Padding */
 	blake2s_compress(ctx, ctx->buf, 1, ctx->buflen);
 	cpu_to_le32_array(ctx->h, ARRAY_SIZE(ctx->h));
+#ifdef __SAFE_C__
+	{
+		u8 *__bidi_indexable dst;
+
+		__unsafe {
+			dst = __unsafe_forge_bidi_indexable(u8 *, out,
+							    ctx->outlen);
+		}
+		memcpy(dst, ctx->h, ctx->outlen);
+	}
+#else
 	memcpy(out, ctx->h, ctx->outlen);
+#endif
 	blake2s_zeroize_ctx(ctx);
 }
 EXPORT_SYMBOL(blake2s_final);

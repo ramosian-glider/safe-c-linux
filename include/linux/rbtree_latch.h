@@ -102,11 +102,11 @@ __lt_erase(struct latch_tree_node *ltn, struct latch_tree_root *ltr, int idx)
 	rb_erase(&ltn->node[idx], &ltr->tree[idx]);
 }
 
-static __always_inline struct latch_tree_node *
+static __always_inline struct latch_tree_node *__safec_nullable
 __lt_find(void *key, struct latch_tree_root *ltr, int idx,
 	  int (*comp)(void *key, struct latch_tree_node *node))
 {
-	struct rb_node *node = rcu_dereference_raw(ltr->tree[idx].rb_node);
+	struct rb_node *__safec_nullable node = rcu_dereference_raw(ltr->tree[idx].rb_node);
 	struct latch_tree_node *ltn;
 	int c;
 
@@ -198,11 +198,11 @@ latch_tree_erase(struct latch_tree_node *node,
  *
  * Returns: a pointer to the node matching @key or NULL.
  */
-static __always_inline struct latch_tree_node *
+static __always_inline struct latch_tree_node *__safec_nullable
 latch_tree_find(void *key, struct latch_tree_root *root,
 		const struct latch_tree_ops *ops)
 {
-	struct latch_tree_node *node;
+	struct latch_tree_node *__safec_nullable node;
 	unsigned int seq;
 
 	do {

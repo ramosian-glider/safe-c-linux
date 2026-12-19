@@ -81,7 +81,17 @@ static inline unsigned int __sg_flags(struct scatterlist *sg)
 
 static inline struct scatterlist *sg_chain_ptr(struct scatterlist *sg)
 {
+#ifdef __SAFE_C__
+	struct scatterlist *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct scatterlist *,
+					      sg->page_link & ~SG_PAGE_LINK_MASK);
+	}
+	return __ret;
+#else
 	return (struct scatterlist *)(sg->page_link & ~SG_PAGE_LINK_MASK);
+#endif
 }
 
 static inline bool sg_is_chain(struct scatterlist *sg)
@@ -104,6 +114,22 @@ static inline bool sg_is_last(struct scatterlist *sg)
  *   scatterlist array.
  *
  **/
+#ifdef __SAFE_C__
+static inline struct scatterlist *__safec_nullable sg_next(struct scatterlist *sg)
+{
+	if (sg_is_last(sg))
+		return NULL;
+
+	__unsafe {
+		sg = __unsafe_forge_single(struct scatterlist *,
+					     (unsigned long)sg + sizeof(*sg));
+	}
+	if (unlikely(sg_is_chain(sg)))
+		sg = sg_chain_ptr(sg);
+
+	return sg;
+}
+#else
 static inline struct scatterlist *sg_next(struct scatterlist *sg)
 {
 	if (sg_is_last(sg))
@@ -115,6 +141,7 @@ static inline struct scatterlist *sg_next(struct scatterlist *sg)
 
 	return sg;
 }
+#endif
 
 /**
  * sg_assign_page - Assign a given page to an SG entry
@@ -183,7 +210,7 @@ static inline void sg_set_folio(struct scatterlist *sg, struct folio *folio,
 {
 	WARN_ON_ONCE(len > UINT_MAX);
 	WARN_ON_ONCE(offset > UINT_MAX);
-	sg_assign_page(sg, &folio->page);
+	sg_assign_page(sg, folio_page(folio, 0));
 	sg->offset = offset;
 	sg->length = len;
 }
@@ -193,7 +220,19 @@ static inline struct page *sg_page(struct scatterlist *sg)
 #ifdef CONFIG_DEBUG_SG
 	BUG_ON(sg_is_chain(sg));
 #endif
+#ifdef __SAFE_C__
+	{
+		struct page *__ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(struct page *,
+				(sg)->page_link & ~SG_PAGE_LINK_MASK);
+		}
+		return __ret;
+	}
+#else
 	return (struct page *)((sg)->page_link & ~SG_PAGE_LINK_MASK);
+#endif
 }
 
 /**
@@ -261,7 +300,17 @@ static inline void __sg_chain(struct scatterlist *chain_sg,
 static inline void sg_chain(struct scatterlist *prv, unsigned int prv_nents,
 			    struct scatterlist *sgl)
 {
+#ifdef __SAFE_C__
+	struct scatterlist *__last;
+
+	__unsafe {
+		__last = __unsafe_forge_single(struct scatterlist *,
+			(unsigned long)prv + (unsigned long)(prv_nents - 1) * sizeof(*prv));
+	}
+	__sg_chain(__last, sgl);
+#else
 	__sg_chain(&prv[prv_nents - 1], sgl);
+#endif
 }
 
 /**
@@ -424,7 +473,17 @@ static inline dma_addr_t sg_phys(struct scatterlist *sg)
  **/
 static inline void *sg_virt(struct scatterlist *sg)
 {
+#ifdef __SAFE_C__
+	void *__single __ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(void *,
+			(unsigned long)page_address(sg_page(sg)) + sg->offset);
+	}
+	return __ret;
+#else
 	return page_address(sg_page(sg)) + sg->offset;
+#endif
 }
 
 /**
@@ -436,7 +495,17 @@ static inline void *sg_virt(struct scatterlist *sg)
 static inline void sg_init_marker(struct scatterlist *sgl,
 				  unsigned int nents)
 {
+#ifdef __SAFE_C__
+	struct scatterlist *__last;
+
+	__unsafe {
+		__last = __unsafe_forge_single(struct scatterlist *,
+			(unsigned long)sgl + (unsigned long)(nents - 1) * sizeof(*sgl));
+	}
+	sg_mark_end(__last);
+#else
 	sg_mark_end(&sgl[nents - 1]);
+#endif
 }
 
 int sg_nents(struct scatterlist *sg);
@@ -572,7 +641,7 @@ int sg_alloc_table_chained(struct sg_table *table, int nents,
  * (sg_last(sg) == true) was reached.
  */
 struct sg_page_iter {
-	struct scatterlist	*sg;		/* sg holding the page */
+	struct scatterlist	*__safec_nullable sg;		/* sg holding the page */
 	unsigned int		sg_pgoffset;	/* page offset within the sg */
 
 	/* these are internal states, keep away */
@@ -603,7 +672,18 @@ void __sg_page_iter_start(struct sg_page_iter *piter,
  */
 static inline struct page *sg_page_iter_page(struct sg_page_iter *piter)
 {
+#ifdef __SAFE_C__
+	struct page *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct page *,
+			(unsigned long)sg_page(piter->sg) +
+			(unsigned long)piter->sg_pgoffset * sizeof(struct page));
+	}
+	return __ret;
+#else
 	return sg_page(piter->sg) + piter->sg_pgoffset;
+#endif
 }
 
 /**
@@ -614,8 +694,19 @@ static inline struct page *sg_page_iter_page(struct sg_page_iter *piter)
 static inline dma_addr_t
 sg_page_iter_dma_address(struct sg_dma_page_iter *dma_iter)
 {
+#ifdef __SAFE_C__
+	struct scatterlist *sg;
+
+	__unsafe {
+		sg = __unsafe_forge_single(struct scatterlist *,
+					   dma_iter->base.sg);
+	}
+	return sg_dma_address(sg) +
+	       (dma_iter->base.sg_pgoffset << PAGE_SHIFT);
+#else
 	return sg_dma_address(dma_iter->base.sg) +
 	       (dma_iter->base.sg_pgoffset << PAGE_SHIFT);
+#endif
 }
 
 /**

@@ -44,15 +44,28 @@ static bool memfd_folio_has_extra_refs(struct folio *folio)
 
 static void memfd_tag_pins(struct xa_state *xas)
 {
+#ifdef __SAFE_C__
+	void *__single entry;
+#else
 	struct folio *folio;
+#endif
 	int latency = 0;
 
 	lru_add_drain();
 
 	xas_lock_irq(xas);
+#ifdef __SAFE_C__
+	xas_for_each(xas, entry, ULONG_MAX) {
+		struct folio *__single folio;
+
+		__unsafe { folio = __unsafe_forge_single(struct folio *, entry); }
+		if (!xa_is_value(folio) && memfd_folio_has_extra_refs(folio))
+			xas_set_mark(xas, MEMFD_TAG_PINNED);
+#else
 	xas_for_each(xas, folio, ULONG_MAX) {
 		if (!xa_is_value(folio) && memfd_folio_has_extra_refs(folio))
 			xas_set_mark(xas, MEMFD_TAG_PINNED);
+#endif
 
 		if (++latency < XA_CHECK_SCHED)
 			continue;
@@ -163,8 +176,18 @@ out_unlock:
  */
 static int memfd_wait_for_pins(struct address_space *mapping)
 {
+#ifdef __SAFE_C__
+	struct xa_state xas = {
+		.xa = &mapping->i_pages,
+		.xa_index = 0,
+	};
+	void *__single entry;
+
+	__unsafe { xas.xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART); }
+#else
 	XA_STATE(xas, &mapping->i_pages, 0);
 	struct folio *folio;
+#endif
 	int error, scan;
 
 	memfd_tag_pins(&xas);
@@ -183,8 +206,16 @@ static int memfd_wait_for_pins(struct address_space *mapping)
 
 		xas_set(&xas, 0);
 		xas_lock_irq(&xas);
+#ifdef __SAFE_C__
+		xas_for_each_marked(&xas, entry, ULONG_MAX, MEMFD_TAG_PINNED) {
+			bool clear = true;
+			struct folio *__single folio;
+
+			__unsafe { folio = __unsafe_forge_single(struct folio *, entry); }
+#else
 		xas_for_each_marked(&xas, folio, ULONG_MAX, MEMFD_TAG_PINNED) {
 			bool clear = true;
+#endif
 
 			if (!xa_is_value(folio) &&
 			    memfd_folio_has_extra_refs(folio)) {
@@ -216,7 +247,7 @@ static int memfd_wait_for_pins(struct address_space *mapping)
 	return error;
 }
 
-static unsigned int *memfd_file_seals_ptr(struct file *file)
+static unsigned int *__safec_nullable memfd_file_seals_ptr(struct file *file)
 {
 	if (shmem_file(file))
 		return &SHMEM_I(file_inode(file))->seals;
@@ -364,9 +395,11 @@ static int check_sysctl_memfd_noexec(unsigned int *flags)
 	}
 
 	if (!(*flags & MFD_NOEXEC_SEAL) && sysctl >= MEMFD_NOEXEC_SCOPE_NOEXEC_ENFORCED) {
-		pr_err_ratelimited(
-			"%s[%d]: memfd_create() requires MFD_NOEXEC_SEAL with vm.memfd_noexec=%d\n",
-			current->comm, task_pid_nr(current), sysctl);
+		__unsafe {
+			pr_err_ratelimited(
+				"%s[%d]: memfd_create() requires MFD_NOEXEC_SEAL with vm.memfd_noexec=%d\n",
+				current->comm, task_pid_nr(current), sysctl);
+		}
 		return -EACCES;
 	}
 #endif
@@ -436,12 +469,13 @@ static int sanitize_flags(unsigned int *flags_ptr)
 static char *alloc_name(const char __user *uname)
 {
 	int error;
-	char *name;
+	char *__bidi_indexable name;
 	long len;
 
 	name = kmalloc(NAME_MAX + 1, GFP_KERNEL);
-	if (!name)
-		return ERR_PTR(-ENOMEM);
+	if (!name) {
+		__unsafe { return __unsafe_forge_single(char *, ERR_PTR(-ENOMEM)); }
+	}
 
 	memcpy(name, MFD_NAME_PREFIX, MFD_NAME_PREFIX_LEN);
 	/* returned length does not include terminating zero */
@@ -454,17 +488,17 @@ static char *alloc_name(const char __user *uname)
 		goto err_name;
 	}
 
-	return name;
+	__unsafe { return __unsafe_forge_single(char *, name); }
 
 err_name:
 	kfree(name);
-	return ERR_PTR(error);
+	__unsafe { return __unsafe_forge_single(char *, ERR_PTR(error)); }
 }
 
 struct file *memfd_alloc_file(const char *name, unsigned int flags)
 {
 	unsigned int *file_seals;
-	struct file *file;
+	struct file *__single file;
 	struct inode *inode;
 	int err = 0;
 
@@ -480,11 +514,18 @@ struct file *memfd_alloc_file(const char *name, unsigned int flags)
 		return file;
 
 	inode = file_inode(file);
+#ifdef __SAFE_C__
+	__unsafe {
+		err = security_inode_init_security_anon(inode,
+				&QSTR(MEMFD_ANON_NAME), 0);
+	}
+#else
 	err = security_inode_init_security_anon(inode,
 			&QSTR(MEMFD_ANON_NAME), NULL);
+#endif
 	if (err) {
 		fput(file);
-		file = ERR_PTR(err);
+		__unsafe { file = __unsafe_forge_single(struct file *, ERR_PTR(err)); }
 		return file;
 	}
 
@@ -510,11 +551,23 @@ struct file *memfd_alloc_file(const char *name, unsigned int flags)
 	return file;
 }
 
+#ifdef __SAFE_C__
+SYSCALL_DEFINE2(memfd_create,
+		unsigned long, uname_addr,
+		unsigned int, flags)
+#else
 SYSCALL_DEFINE2(memfd_create,
 		const char __user *, uname,
 		unsigned int, flags)
+#endif
 {
+#ifdef __SAFE_C__
+	char *__single name __free(kfree) = 0;
+	const char __user *__null_terminated uname;
+	const char *__null_terminated nt_name;
+#else
 	char *name __free(kfree) = NULL;
+#endif
 	unsigned int fd_flags;
 	int error;
 
@@ -522,10 +575,21 @@ SYSCALL_DEFINE2(memfd_create,
 	if (error < 0)
 		return error;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		uname = __unsafe_forge_null_terminated(const char __user *,
+						       (const void __user *)uname_addr);
+	}
+#endif
 	name = alloc_name(uname);
 	if (IS_ERR(name))
 		return PTR_ERR(name);
 
 	fd_flags = (flags & MFD_CLOEXEC) ? O_CLOEXEC : 0;
+#ifdef __SAFE_C__
+	__unsafe { nt_name = __unsafe_forge_null_terminated(const char *, name); }
+	return FD_ADD(fd_flags, memfd_alloc_file(nt_name, flags));
+#else
 	return FD_ADD(fd_flags, memfd_alloc_file(name, flags));
+#endif
 }

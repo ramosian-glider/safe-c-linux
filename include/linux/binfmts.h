@@ -15,10 +15,10 @@ struct coredump_params;
 /* Interpreter selection staged by a bpf binfmt_misc handler. */
 struct binfmt_misc_bpf {
 	/* interpreters the matched entry bound, selectable by name */
-	const struct list_head *bpf_interps;
-	const char *bpf_interp;		/* interpreter selected by a bpf handler */
-	struct file *bpf_interp_file;	/* the bound interpreter it selected */
-	const char *bpf_interp_arg;	/* interpreter argument from a bpf handler */
+	const struct list_head *__safec_nullable bpf_interps;
+	const char *__safec_nullable bpf_interp;	/* interpreter selected by a bpf handler */
+	struct file *__safec_nullable bpf_interp_file;	/* the bound interpreter it selected */
+	const char *__safec_nullable bpf_interp_arg;	/* interpreter argument from a bpf handler */
 	u64 bpf_flags;			/* enum bpf_binprm_flags from a bpf handler */
 };
 
@@ -34,10 +34,10 @@ struct linux_binprm {
 # define MAX_ARG_PAGES	32
 	struct page *page[MAX_ARG_PAGES];
 #endif
-	struct mm_struct *mm;
-	struct mm_struct *old_mm;	/* replaced address space, freed by setup_new_exec() */
+	struct mm_struct *__safec_nullable mm;
+	struct mm_struct *__safec_nullable old_mm;	/* replaced address space, freed by setup_new_exec() */
 	/* user_ns published to task->exec_state at execve, narrowed by would_dump(). */
-	struct user_namespace *user_ns;
+	struct user_namespace *__safec_nullable user_ns;
 	unsigned long p; /* current top of mem */
 	unsigned int
 		/* Should an execfd be passed to userspace? */
@@ -63,19 +63,19 @@ struct linux_binprm {
 		 * caller's environment.
 		 */
 		is_check:1;
-	struct file *executable; /* Executable to pass to the interpreter */
-	struct file *interpreter;
-	struct file *loader;
+	struct file *__safec_nullable executable; /* Executable to pass to the interpreter */
+	struct file *__safec_nullable interpreter;
+	struct file *__safec_nullable loader;
 	struct file *file;
-	struct cred *cred;	/* new credentials */
+	struct cred *__safec_nullable cred;	/* new credentials */
 	int unsafe;		/* how unsafe this exec is (mask of LSM_UNSAFE_*) */
 	unsigned int per_clear;	/* bits to clear in current->personality */
 	int argc, envc;
 	const char *filename;	/* Name of binary as seen by procps */
-	const char *interp;	/* Name of the binary really executed. Most
+	const char *__safec_nullable interp;	/* Name of the binary really executed. Most
 				   of the time same as filename, but could be
 				   different for binfmt_{misc,script} */
-	const char *fdpath;	/* generated filename for execveat */
+	const char *__safec_nullable fdpath;	/* generated filename for execveat */
 	struct binfmt_misc_bpf;	/* bpf handler interpreter selection */
 	unsigned interp_flags;
 	int execfd;		/* File descriptor of the executable */
@@ -125,11 +125,11 @@ static inline unsigned long bprm_at_flags(const struct linux_binprm *bprm)
  */
 struct linux_binfmt {
 	struct list_head lh;
-	struct module *module;
+	struct module *__safec_nullable module;
 	int (*load_binary)(struct linux_binprm *);
 #ifdef CONFIG_COREDUMP
 	/* Returns true if the whole coredump was written. */
-	bool (*core_dump)(struct coredump_params *cprm);
+	bool (*__safec_nullable core_dump)(struct coredump_params *cprm);
 	unsigned long min_coredump;	/* minimal dump size */
 #endif
 } __randomize_layout;
@@ -181,10 +181,11 @@ extern int transfer_args_to_stack(struct linux_binprm *bprm,
 				  unsigned long *sp_location);
 extern int bprm_change_interp(const char *interp, struct linux_binprm *bprm);
 int copy_string_kernel(const char *arg, struct linux_binprm *bprm);
-extern void set_binfmt(struct linux_binfmt *new);
+extern void set_binfmt(struct linux_binfmt *__safec_nullable new);
 extern ssize_t read_code(struct file *, unsigned long, loff_t, size_t);
 
 int kernel_execve(const char *filename,
-		  const char *const *argv, const char *const *envp);
+		  const char *__safec_nullable const *__indexable __safec_nullable argv,
+		  const char *__safec_nullable const *__indexable __safec_nullable envp);
 
 #endif /* _LINUX_BINFMTS_H */

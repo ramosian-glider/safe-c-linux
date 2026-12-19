@@ -334,17 +334,27 @@ static inline int ndisc_redirect_opt_addr_space(struct net_device *dev,
 }
 #endif
 
-static inline u8 *__ndisc_opt_addr_data(struct nd_opt_hdr *p,
+static inline u8 *__safec_nullable __ndisc_opt_addr_data(struct nd_opt_hdr *p,
 					unsigned char addr_len, int prepad)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		int lladdrlen = p->nd_opt_len << 3;
+		if (lladdrlen != __ndisc_opt_addr_space(addr_len, prepad))
+			return NULL;
+		return __unsafe_forge_single(u8 *__safec_nullable,
+					     (unsigned long)p + sizeof(*p) + prepad);
+	}
+#else
 	u8 *lladdr = (u8 *)(p + 1);
 	int lladdrlen = p->nd_opt_len << 3;
 	if (lladdrlen != __ndisc_opt_addr_space(addr_len, prepad))
 		return NULL;
 	return lladdr + prepad;
+#endif
 }
 
-static inline u8 *ndisc_opt_addr_data(struct nd_opt_hdr *p,
+static inline u8 *__safec_nullable ndisc_opt_addr_data(struct nd_opt_hdr *p,
 				      struct net_device *dev)
 {
 	return __ndisc_opt_addr_data(p, dev->addr_len,
@@ -353,22 +363,38 @@ static inline u8 *ndisc_opt_addr_data(struct nd_opt_hdr *p,
 
 static inline u32 ndisc_hashfn(const void *pkey, const struct net_device *dev, __u32 *hash_rnd)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		const u32 *__bidi_indexable p32 =
+			__unsafe_forge_bidi_indexable(const u32 *, pkey,
+						      4 * sizeof(u32));
+		const __u32 *__bidi_indexable rnd =
+			__unsafe_forge_bidi_indexable(const __u32 *, hash_rnd,
+						      4 * sizeof(__u32));
+
+		return (((p32[0] ^ hash32_ptr(dev)) * rnd[0]) +
+			(p32[1] * rnd[1]) +
+			(p32[2] * rnd[2]) +
+			(p32[3] * rnd[3]));
+	}
+#else
 	const u32 *p32 = pkey;
 
 	return (((p32[0] ^ hash32_ptr(dev)) * hash_rnd[0]) +
 		(p32[1] * hash_rnd[1]) +
 		(p32[2] * hash_rnd[2]) +
 		(p32[3] * hash_rnd[3]));
+#endif
 }
 
-static inline struct neighbour *__ipv6_neigh_lookup_noref(struct net_device *dev, const void *pkey)
+static inline struct neighbour *__safec_nullable __ipv6_neigh_lookup_noref(struct net_device *dev, const void *pkey)
 {
 	struct neigh_table *tbl = nd_table(dev_net(dev));
 
 	return ___neigh_lookup_noref(tbl, neigh_key_eq128, ndisc_hashfn, pkey, dev);
 }
 
-static inline struct neighbour *__ipv6_neigh_lookup(struct net_device *dev, const void *pkey)
+static inline struct neighbour *__safec_nullable __ipv6_neigh_lookup(struct net_device *dev, const void *pkey)
 {
 	struct neighbour *n;
 
@@ -416,7 +442,7 @@ static inline void __ipv6_confirm_neigh(struct net_device *dev,
 	rcu_read_unlock();
 }
 
-static inline struct neighbour *ip_neigh_gw6(struct net_device *dev,
+static inline struct neighbour *__safec_nullable ip_neigh_gw6(struct net_device *dev,
 					     const void *addr)
 {
 #if IS_ENABLED(CONFIG_IPV6)
@@ -428,7 +454,10 @@ static inline struct neighbour *ip_neigh_gw6(struct net_device *dev,
 
 	return neigh;
 #else
-	return ERR_PTR(-EAFNOSUPPORT);
+	__unsafe {
+		return __unsafe_forge_single(struct neighbour *__safec_nullable,
+					     ERR_PTR(-EAFNOSUPPORT));
+	}
 #endif
 }
 

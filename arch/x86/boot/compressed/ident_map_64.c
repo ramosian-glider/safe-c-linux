@@ -21,8 +21,10 @@
 #include <asm/trapnr.h>
 #include <asm/init.h>
 /* Use the static base for this part of the boot process */
+#ifndef __SAFE_C__
 #undef __PAGE_OFFSET
 #define __PAGE_OFFSET __PAGE_OFFSET_BASE
+#endif
 #include "../../mm/ident_map.c"
 
 #define _SETUP
@@ -36,7 +38,7 @@ pteval_t __default_kernel_pte_mask __read_mostly = ~0;
 
 /* Used to track our page table allocation area. */
 struct alloc_pgt_data {
-	unsigned char *pgt_buf;
+	unsigned char *__safec_counted_by(pgt_buf_size) __safec_nullable pgt_buf;
 	unsigned long pgt_buf_size;
 	unsigned long pgt_buf_offset;
 };
@@ -46,11 +48,22 @@ struct alloc_pgt_data {
  * above. Besides the local callers, this is used as the allocation
  * callback in mapping_info below.
  */
-static void *alloc_pgt_page(void *context)
+static void *__safec_nullable alloc_pgt_page(void *_Unchecked __safec_nullable context)
 {
+#ifdef __SAFE_C__
+	struct alloc_pgt_data *pages;
+	unsigned char *__single entry;
+
+	__unsafe { pages = (struct alloc_pgt_data *)context; }
+#else
 	struct alloc_pgt_data *pages = (struct alloc_pgt_data *)context;
 	unsigned char *entry;
+#endif
 
+#ifdef __SAFE_C__
+	if (!pages)
+		return NULL;
+#endif
 	/* Validate there is space available for a new page. */
 	if (pages->pgt_buf_offset >= pages->pgt_buf_size) {
 		debug_putstr("out of pgt_buf in " __FILE__ "!?\n");
@@ -67,7 +80,16 @@ static void *alloc_pgt_page(void *context)
 		debug_putaddr(pages->pgt_buf_size);
 	}
 
+#ifdef __SAFE_C__
+	if (!pages->pgt_buf)
+		return NULL;
+	__unsafe {
+		entry = __unsafe_forge_single(unsigned char *,
+			(unsigned long)pages->pgt_buf + pages->pgt_buf_offset);
+	}
+#else
 	entry = pages->pgt_buf + pages->pgt_buf_offset;
+#endif
 	pages->pgt_buf_offset += PAGE_SIZE;
 
 	return entry;
@@ -101,23 +123,26 @@ void kernel_add_identity_map(unsigned long start, unsigned long end)
 		return;
 
 	/* Build the mapping. */
-	ret = kernel_ident_mapping_init(&mapping_info, (pgd_t *)top_level_pgt, start, end);
+	__unsafe {
+		ret = kernel_ident_mapping_init(&mapping_info,
+			__unsafe_forge_single(pgd_t *, top_level_pgt), start, end);
+	}
 	if (ret)
 		error("Error: kernel_ident_mapping_init() failed\n");
 }
 
 /* Locates and clears a region for a new top level page table. */
-void initialize_identity_maps(void *rmode)
+void initialize_identity_maps(void *_Unchecked rmode)
 {
 	unsigned long cmdline;
-	struct setup_data *sd;
+	struct setup_data *__safec_nullable sd;
 
 	/* Exclude the encryption mask from __PHYSICAL_MASK */
 	physical_mask &= ~sme_me_mask;
 
 	/* Init mapping_info with run-time function/buffer pointers. */
 	mapping_info.alloc_pgt_page = alloc_pgt_page;
-	mapping_info.context = &pgt_data;
+	__unsafe { mapping_info.context = &pgt_data; }
 	mapping_info.page_flag = __PAGE_KERNEL_LARGE_EXEC | sme_me_mask;
 	mapping_info.kernpg_flag = _KERNPG_TABLE;
 
@@ -140,6 +165,25 @@ void initialize_identity_maps(void *rmode)
 	 * cases. On 4-level paging it's equal to 'top_level_pgt'.
 	 */
 	top_level_pgt = read_cr3_pa();
+#ifdef __SAFE_C__
+	__unsafe {
+		if ((unsigned long)p4d_offset(__unsafe_forge_single(pgd_t *, top_level_pgt), 0) ==
+		    (unsigned long)_pgtable) {
+			pgt_data.pgt_buf = __unsafe_forge_bidi_indexable(unsigned char *,
+				(unsigned long)_pgtable + BOOT_INIT_PGT_SIZE,
+				BOOT_PGT_SIZE - BOOT_INIT_PGT_SIZE);
+			pgt_data.pgt_buf_size = BOOT_PGT_SIZE - BOOT_INIT_PGT_SIZE;
+		} else {
+			pgt_data.pgt_buf = __unsafe_forge_bidi_indexable(unsigned char *,
+				(unsigned long)_pgtable, BOOT_PGT_SIZE);
+			pgt_data.pgt_buf_size = BOOT_PGT_SIZE;
+		}
+		memset(pgt_data.pgt_buf, 0, pgt_data.pgt_buf_size);
+		if ((unsigned long)p4d_offset(__unsafe_forge_single(pgd_t *, top_level_pgt), 0) !=
+		    (unsigned long)_pgtable)
+			top_level_pgt = (unsigned long)alloc_pgt_page(&pgt_data);
+	}
+#else
 	if (p4d_offset((pgd_t *)top_level_pgt, 0) == (p4d_t *)_pgtable) {
 		pgt_data.pgt_buf = _pgtable + BOOT_INIT_PGT_SIZE;
 		pgt_data.pgt_buf_size = BOOT_PGT_SIZE - BOOT_INIT_PGT_SIZE;
@@ -150,6 +194,7 @@ void initialize_identity_maps(void *rmode)
 		memset(pgt_data.pgt_buf, 0, pgt_data.pgt_buf_size);
 		top_level_pgt = (unsigned long)alloc_pgt_page(&pgt_data);
 	}
+#endif
 
 	/*
 	 * New page-table is set up - map the kernel image, boot_params and the
@@ -159,9 +204,9 @@ void initialize_identity_maps(void *rmode)
 	 * or does not touch all the pages covering them.
 	 */
 	kernel_add_identity_map((unsigned long)_head, (unsigned long)_end);
-	boot_params_ptr = rmode;
+	__unsafe { boot_params_ptr = __unsafe_forge_single(struct boot_params *, rmode); }
 	kernel_add_identity_map((unsigned long)boot_params_ptr,
-				(unsigned long)(boot_params_ptr + 1));
+				(unsigned long)boot_params_ptr + sizeof(*boot_params_ptr));
 	cmdline = get_cmd_line_ptr();
 	kernel_add_identity_map(cmdline, cmdline + COMMAND_LINE_SIZE);
 
@@ -169,12 +214,12 @@ void initialize_identity_maps(void *rmode)
 	 * Also map the setup_data entries passed via boot_params in case they
 	 * need to be accessed by uncompressed kernel via the identity mapping.
 	 */
-	sd = (struct setup_data *)boot_params_ptr->hdr.setup_data;
+	__unsafe { sd = __unsafe_forge_single(struct setup_data *, boot_params_ptr->hdr.setup_data); }
 	while (sd) {
 		unsigned long sd_addr = (unsigned long)sd;
 
 		kernel_add_identity_map(sd_addr, sd_addr + sizeof(*sd) + sd->len);
-		sd = (struct setup_data *)sd->next;
+		__unsafe { sd = __unsafe_forge_single(struct setup_data *, sd->next); }
 	}
 
 	sev_prep_identity_maps(top_level_pgt);
@@ -189,16 +234,18 @@ void initialize_identity_maps(void *rmode)
 	snp_check_features();
 }
 
-static pte_t *split_large_pmd(struct x86_mapping_info *info,
+static pte_t *__safec_nullable split_large_pmd(struct x86_mapping_info *info,
 			      pmd_t *pmdp, unsigned long __address)
 {
 	unsigned long page_flags;
 	unsigned long address;
-	pte_t *pte;
+	pte_t *__bidi_indexable pte;
 	pmd_t pmd;
 	int i;
 
-	pte = (pte_t *)info->alloc_pgt_page(info->context);
+	if (!info->alloc_pgt_page)
+		return NULL;
+	__unsafe { pte = __unsafe_forge_bidi_indexable(pte_t *, info->alloc_pgt_page(info->context), PAGE_SIZE); }
 	if (!pte)
 		return NULL;
 
@@ -232,21 +279,18 @@ static pte_t *split_large_pmd(struct x86_mapping_info *info,
 static void clflush_page(unsigned long address)
 {
 	unsigned int flush_size;
-	char *cl, *start, *end;
+	char *__bidi_indexable cl, *start, *end;
 
 	/*
 	 * Hardcode cl-size to 64 - CPUID can't be used here because that might
 	 * cause another #VC exception and the GHCB is not ready to use yet.
 	 */
 	flush_size = 64;
-	start      = (char *)(address & PAGE_MASK);
-	end        = start + PAGE_SIZE;
-
-	/*
-	 * First make sure there are no pending writes on the cache-lines to
-	 * flush.
-	 */
-	asm volatile("mfence" : : : "memory");
+	__unsafe {
+		start = __unsafe_forge_bidi_indexable(char *, address & PAGE_MASK, PAGE_SIZE);
+		end = start + PAGE_SIZE;
+		asm volatile("mfence" : : : "memory");
+	}
 
 	for (cl = start; cl != end; cl += flush_size)
 		clflush(cl);
@@ -256,11 +300,11 @@ static int set_clr_page_flags(struct x86_mapping_info *info,
 			      unsigned long address,
 			      pteval_t set, pteval_t clr)
 {
-	pgd_t *pgdp = (pgd_t *)top_level_pgt;
+	pgd_t *pgdp;
 	p4d_t *p4dp;
 	pud_t *pudp;
 	pmd_t *pmdp;
-	pte_t *ptep, pte;
+	pte_t *__safec_nullable ptep, pte;
 
 	/*
 	 * First make sure there is a PMD mapping for 'address'.
@@ -272,9 +316,12 @@ static int set_clr_page_flags(struct x86_mapping_info *info,
 	 * any PTE-level mappings that might already exist. Use assembly here
 	 * so the access won't be optimized away.
 	 */
-	asm volatile("mov %[address], %%r9"
-		     :: [address] "g" (*(unsigned long *)address)
-		     : "r9", "memory");
+	__unsafe {
+		pgdp = __unsafe_forge_single(pgd_t *, top_level_pgt);
+		asm volatile("mov %[address], %%r9"
+			     :: [address] "g" (*__unsafe_forge_single(unsigned long *, address))
+			     : "r9", "memory");
+	}
 
 	/*
 	 * The page is mapped at least with PMD size - so skip checks and walk

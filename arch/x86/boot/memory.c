@@ -20,6 +20,7 @@ static void detect_memory_e820(void)
 	int count = 0;
 	struct biosregs ireg, oreg;
 	struct boot_e820_entry *desc = boot_params.e820_table;
+	__unsafe
 	static struct boot_e820_entry buf; /* static so it is zeroed */
 
 	initregs(&ireg);

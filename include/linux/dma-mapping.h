@@ -186,11 +186,11 @@ dma_addr_t dma_map_resource(struct device *dev, phys_addr_t phys_addr,
 		size_t size, enum dma_data_direction dir, unsigned long attrs);
 void dma_unmap_resource(struct device *dev, dma_addr_t addr, size_t size,
 		enum dma_data_direction dir, unsigned long attrs);
-void *dma_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
+void *__safec_nullable dma_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
 		gfp_t flag, unsigned long attrs);
 void dma_free_attrs(struct device *dev, size_t size, void *cpu_addr,
 		dma_addr_t dma_handle, unsigned long attrs);
-void *dmam_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
+void *__safec_nullable dmam_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
 		gfp_t gfp, unsigned long attrs);
 void dmam_free_coherent(struct device *dev, size_t size, void *vaddr,
 		dma_addr_t dma_handle);
@@ -209,11 +209,11 @@ bool dma_addressing_limited(struct device *dev);
 size_t dma_max_mapping_size(struct device *dev);
 size_t dma_max_opt_mapping_size(struct device *dev);
 unsigned long dma_get_merge_boundary(struct device *dev);
-struct sg_table *dma_alloc_noncontiguous(struct device *dev, size_t size,
+struct sg_table *__safec_nullable dma_alloc_noncontiguous(struct device *dev, size_t size,
 		enum dma_data_direction dir, gfp_t gfp, unsigned long attrs);
 void dma_free_noncontiguous(struct device *dev, size_t size,
 		struct sg_table *sgt, enum dma_data_direction dir);
-void *dma_vmap_noncontiguous(struct device *dev, size_t size,
+void *__safec_nullable dma_vmap_noncontiguous(struct device *dev, size_t size,
 		struct sg_table *sgt);
 void dma_vunmap_noncontiguous(struct device *dev, void *vaddr);
 int dma_mmap_noncontiguous(struct device *dev, struct vm_area_struct *vma,
@@ -268,7 +268,7 @@ static inline int dma_mapping_error(struct device *dev, dma_addr_t dma_addr)
 {
 	return -ENOMEM;
 }
-static inline void *dma_alloc_attrs(struct device *dev, size_t size,
+static inline void *__safec_nullable dma_alloc_attrs(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, gfp_t flag, unsigned long attrs)
 {
 	return NULL;
@@ -277,7 +277,7 @@ static inline void dma_free_attrs(struct device *dev, size_t size,
 		void *cpu_addr, dma_addr_t dma_handle, unsigned long attrs)
 {
 }
-static inline void *dmam_alloc_attrs(struct device *dev, size_t size,
+static inline void *__safec_nullable dmam_alloc_attrs(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, gfp_t gfp, unsigned long attrs)
 {
 	return NULL;
@@ -334,7 +334,7 @@ static inline unsigned long dma_get_merge_boundary(struct device *dev)
 {
 	return 0;
 }
-static inline struct sg_table *dma_alloc_noncontiguous(struct device *dev,
+static inline struct sg_table *__safec_nullable dma_alloc_noncontiguous(struct device *dev,
 		size_t size, enum dma_data_direction dir, gfp_t gfp,
 		unsigned long attrs)
 {
@@ -344,7 +344,7 @@ static inline void dma_free_noncontiguous(struct device *dev, size_t size,
 		struct sg_table *sgt, enum dma_data_direction dir)
 {
 }
-static inline void *dma_vmap_noncontiguous(struct device *dev, size_t size,
+static inline void *__safec_nullable dma_vmap_noncontiguous(struct device *dev, size_t size,
 		struct sg_table *sgt)
 {
 	return NULL;
@@ -504,14 +504,14 @@ static inline bool dma_need_unmap(struct device *dev)
 }
 #endif /* !CONFIG_HAS_DMA || !CONFIG_DMA_NEED_SYNC */
 
-struct page *dma_alloc_pages(struct device *dev, size_t size,
+struct page *__safec_nullable dma_alloc_pages(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, enum dma_data_direction dir, gfp_t gfp);
 void dma_free_pages(struct device *dev, size_t size, struct page *page,
 		dma_addr_t dma_handle, enum dma_data_direction dir);
 int dma_mmap_pages(struct device *dev, struct vm_area_struct *vma,
 		size_t size, struct page *page);
 
-static inline void *dma_alloc_noncoherent(struct device *dev, size_t size,
+static inline void *__safec_nullable dma_alloc_noncoherent(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, enum dma_data_direction dir, gfp_t gfp)
 {
 	struct page *page = dma_alloc_pages(dev, size, dma_handle, dir, gfp);
@@ -619,7 +619,7 @@ static inline void dma_sync_sgtable_for_device(struct device *dev,
 
 bool dma_coherent_ok(struct device *dev, phys_addr_t phys, size_t size);
 
-static inline void *dma_alloc_coherent(struct device *dev, size_t size,
+static inline void *__safec_nullable dma_alloc_coherent(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, gfp_t gfp)
 {
 	return dma_alloc_attrs(dev, size, dma_handle, gfp,
@@ -635,8 +635,10 @@ static inline void dma_free_coherent(struct device *dev, size_t size,
 
 static inline u64 dma_get_mask(struct device *dev)
 {
-	if (dev->dma_mask && *dev->dma_mask)
-		return *dev->dma_mask;
+	const u64 *__safec_nullable mask = dev->dma_mask;
+
+	if (mask && *mask)
+		return *mask;
 	return DMA_BIT_MASK(32);
 }
 
@@ -666,22 +668,30 @@ static inline int dma_coerce_mask_and_coherent(struct device *dev, u64 mask)
 
 static inline unsigned int dma_get_max_seg_size(struct device *dev)
 {
-	if (dev->dma_parms && dev->dma_parms->max_segment_size)
-		return dev->dma_parms->max_segment_size;
+	struct device_dma_parameters *__safec_nullable dma_parms = dev->dma_parms;
+
+	if (dma_parms && dma_parms->max_segment_size)
+		return dma_parms->max_segment_size;
 	return SZ_64K;
 }
 
 static inline void dma_set_max_seg_size(struct device *dev, unsigned int size)
 {
-	if (WARN_ON_ONCE(!dev->dma_parms))
+	struct device_dma_parameters *__safec_nullable dma_parms = dev->dma_parms;
+
+	if (!dma_parms) {
+		WARN_ON_ONCE(1);
 		return;
-	dev->dma_parms->max_segment_size = size;
+	}
+	dma_parms->max_segment_size = size;
 }
 
 static inline unsigned long dma_get_seg_boundary(struct device *dev)
 {
-	if (dev->dma_parms && dev->dma_parms->segment_boundary_mask)
-		return dev->dma_parms->segment_boundary_mask;
+	struct device_dma_parameters *__safec_nullable dma_parms = dev->dma_parms;
+
+	if (dma_parms && dma_parms->segment_boundary_mask)
+		return dma_parms->segment_boundary_mask;
 	return ULONG_MAX;
 }
 
@@ -706,24 +716,34 @@ static inline unsigned long dma_get_seg_boundary_nr_pages(struct device *dev,
 
 static inline void dma_set_seg_boundary(struct device *dev, unsigned long mask)
 {
-	if (WARN_ON_ONCE(!dev->dma_parms))
+	struct device_dma_parameters *__safec_nullable dma_parms = dev->dma_parms;
+
+	if (!dma_parms) {
+		WARN_ON_ONCE(1);
 		return;
-	dev->dma_parms->segment_boundary_mask = mask;
+	}
+	dma_parms->segment_boundary_mask = mask;
 }
 
 static inline unsigned int dma_get_min_align_mask(struct device *dev)
 {
-	if (dev->dma_parms)
-		return dev->dma_parms->min_align_mask;
+	struct device_dma_parameters *__safec_nullable dma_parms = dev->dma_parms;
+
+	if (dma_parms)
+		return dma_parms->min_align_mask;
 	return 0;
 }
 
 static inline void dma_set_min_align_mask(struct device *dev,
 		unsigned int min_align_mask)
 {
-	if (WARN_ON_ONCE(!dev->dma_parms))
+	struct device_dma_parameters *__safec_nullable dma_parms = dev->dma_parms;
+
+	if (!dma_parms) {
+		WARN_ON_ONCE(1);
 		return;
-	dev->dma_parms->min_align_mask = min_align_mask;
+	}
+	dma_parms->min_align_mask = min_align_mask;
 }
 
 #ifndef dma_get_cache_alignment
@@ -748,14 +768,14 @@ static inline int dma_get_cache_alignment(void)
 #define __dma_from_device_group_end(GROUP)			\
 	__cacheline_group_end(GROUP) ____dma_from_device_aligned
 
-static inline void *dmam_alloc_coherent(struct device *dev, size_t size,
+static inline void *__safec_nullable dmam_alloc_coherent(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, gfp_t gfp)
 {
 	return dmam_alloc_attrs(dev, size, dma_handle, gfp,
 			(gfp & __GFP_NOWARN) ? DMA_ATTR_NO_WARN : 0);
 }
 
-static inline void *dma_alloc_wc(struct device *dev, size_t size,
+static inline void *__safec_nullable dma_alloc_wc(struct device *dev, size_t size,
 				 dma_addr_t *dma_addr, gfp_t gfp)
 {
 	unsigned long attrs = DMA_ATTR_WRITE_COMBINE;

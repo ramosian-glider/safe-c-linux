@@ -186,7 +186,7 @@ extern const void __stop_notes;
 
 static __ro_after_init BIN_ATTR_SIMPLE_RO(notes);
 
-struct kobject *kernel_kobj;
+struct kobject *__safec_nullable kernel_kobj;
 EXPORT_SYMBOL_GPL(kernel_kobj);
 
 static struct attribute * kernel_attrs[] = {
@@ -228,7 +228,9 @@ void __init ksysfs_init(void)
 		goto kset_exit;
 
 	if (notes_size > 0) {
-		bin_attr_notes.private = (void *)&__start_notes;
+		__unsafe {
+			bin_attr_notes.private = (void *)&__start_notes;
+		}
 		bin_attr_notes.size = notes_size;
 		error = sysfs_create_bin_file(kernel_kobj, &bin_attr_notes);
 		if (error)

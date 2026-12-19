@@ -116,6 +116,102 @@ static void free_fdtable_rcu(struct rcu_head *rcu)
 #define BITBIT_SIZE(nr)	(BITBIT_NR(nr) * sizeof(long))
 
 #define fdt_words(fdt) ((fdt)->max_fds / BITS_PER_LONG) // words in ->open_fds
+
+#ifdef __SAFE_C__
+static inline struct file __rcu **__bidi_indexable
+fdt_fd_arr(const struct fdtable *fdt)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct file __rcu **,
+			fdt->fd, (size_t)fdt->max_fds * sizeof(struct file *));
+	}
+}
+
+static inline unsigned long *__bidi_indexable
+fdt_open_fds_arr(const struct fdtable *fdt)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(unsigned long *,
+			fdt->open_fds, (size_t)fdt_words(fdt) * sizeof(unsigned long));
+	}
+}
+
+static inline unsigned long *__bidi_indexable
+fdt_cloexec_arr(const struct fdtable *fdt)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(unsigned long *,
+			fdt->close_on_exec, (size_t)fdt_words(fdt) * sizeof(unsigned long));
+	}
+}
+
+static inline unsigned long *__bidi_indexable
+fdt_full_bits_arr(const struct fdtable *fdt)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(unsigned long *,
+			fdt->full_fds_bits, BITBIT_SIZE(fdt->max_fds));
+	}
+}
+
+__unsafe static inline fl_owner_t files_owner(struct files_struct *files)
+{
+	return files;
+}
+
+static inline struct files_struct *__single __safec_nullable
+__files_cache_alloc(void)
+{
+	struct kmem_cache *__safec_nullable cache = files_cachep;
+	void *__single __safec_nullable p;
+
+	if (!cache)
+		return 0;
+	p = kmem_cache_alloc(cache, GFP_KERNEL);
+
+	__unsafe {
+		return __unsafe_forge_single(struct files_struct *__single __safec_nullable, p);
+	}
+}
+
+static inline void __files_cache_free(struct files_struct *files)
+{
+	__unsafe { kmem_cache_free(files_cachep, files); }
+}
+#else
+static inline struct file __rcu **fdt_fd_arr(const struct fdtable *fdt)
+{
+	return fdt->fd;
+}
+
+static inline unsigned long *fdt_open_fds_arr(const struct fdtable *fdt)
+{
+	return fdt->open_fds;
+}
+
+static inline unsigned long *fdt_cloexec_arr(const struct fdtable *fdt)
+{
+	return fdt->close_on_exec;
+}
+
+static inline unsigned long *fdt_full_bits_arr(const struct fdtable *fdt)
+{
+	return fdt->full_fds_bits;
+}
+
+#define files_owner(files) (files)
+
+static inline struct files_struct *__files_cache_alloc(void)
+{
+	return kmem_cache_alloc(files_cachep, GFP_KERNEL);
+}
+
+static inline void __files_cache_free(struct files_struct *files)
+{
+	kmem_cache_free(files_cachep, files);
+}
+#endif
+
 /*
  * Copy 'count' fd bits from the old table to the new table and clear the extra
  * space if any.  This does not copy the file pointers.  Called with the files
@@ -126,11 +222,11 @@ static inline void copy_fd_bitmaps(struct fdtable *nfdt, struct fdtable *ofdt,
 {
 	unsigned int nwords = fdt_words(nfdt);
 
-	bitmap_copy_and_extend(nfdt->open_fds, ofdt->open_fds,
+	bitmap_copy_and_extend(fdt_open_fds_arr(nfdt), fdt_open_fds_arr(ofdt),
 			copy_words * BITS_PER_LONG, nwords * BITS_PER_LONG);
-	bitmap_copy_and_extend(nfdt->close_on_exec, ofdt->close_on_exec,
+	bitmap_copy_and_extend(fdt_cloexec_arr(nfdt), fdt_cloexec_arr(ofdt),
 			copy_words * BITS_PER_LONG, nwords * BITS_PER_LONG);
-	bitmap_copy_and_extend(nfdt->full_fds_bits, ofdt->full_fds_bits,
+	bitmap_copy_and_extend(fdt_full_bits_arr(nfdt), fdt_full_bits_arr(ofdt),
 			copy_words, nwords);
 }
 
@@ -140,6 +236,16 @@ static inline void copy_fd_bitmaps(struct fdtable *nfdt, struct fdtable *ofdt,
  */
 static void copy_fdtable(struct fdtable *nfdt, struct fdtable *ofdt)
 {
+#ifdef __SAFE_C__
+	struct file __rcu **__bidi_indexable nfds = fdt_fd_arr(nfdt);
+	struct file __rcu **__bidi_indexable ofds = fdt_fd_arr(ofdt);
+
+	BUG_ON(nfdt->max_fds < ofdt->max_fds);
+
+	memcpy(nfds, ofds, (size_t)ofdt->max_fds * sizeof(struct file *));
+	memset(nfds + ofdt->max_fds, 0,
+	       (size_t)(nfdt->max_fds - ofdt->max_fds) * sizeof(struct file *));
+#else
 	size_t cpy, set;
 
 	BUG_ON(nfdt->max_fds < ofdt->max_fds);
@@ -148,6 +254,7 @@ static void copy_fdtable(struct fdtable *nfdt, struct fdtable *ofdt)
 	set = (nfdt->max_fds - ofdt->max_fds) * sizeof(struct file *);
 	memcpy(nfdt->fd, ofdt->fd, cpy);
 	memset((char *)nfdt->fd + cpy, 0, set);
+#endif
 
 	copy_fd_bitmaps(nfdt, ofdt, fdt_words(ofdt));
 }
@@ -163,7 +270,12 @@ static struct fdtable *alloc_fdtable(unsigned int slots_wanted)
 {
 	struct fdtable *fdt;
 	unsigned int nr;
+#ifdef __SAFE_C__
+	struct file __rcu **__bidi_indexable fds;
+#else
+	struct file __rcu **fds;
 	void *data;
+#endif
 
 	/*
 	 * Figure out how many fds we actually want to support in this fdtable.
@@ -193,8 +305,12 @@ static struct fdtable *alloc_fdtable(unsigned int slots_wanted)
 	 */
 	if (unlikely(nr > sysctl_nr_open)) {
 		nr = round_down(sysctl_nr_open, BITS_PER_LONG);
-		if (nr < slots_wanted)
-			return ERR_PTR(-EMFILE);
+		if (nr < slots_wanted) {
+			__unsafe {
+				return __unsafe_forge_single(struct fdtable *,
+							     ERR_PTR(-EMFILE));
+			}
+		}
 	}
 
 	/*
@@ -209,18 +325,57 @@ static struct fdtable *alloc_fdtable(unsigned int slots_wanted)
 	 * close to that value will require allocating a file descriptor table
 	 * that exceeds 8GB in size.
 	 */
-	if (unlikely(nr > INT_MAX / sizeof(struct file *)))
-		return ERR_PTR(-EMFILE);
+	if (unlikely(nr > INT_MAX / sizeof(struct file *))) {
+		__unsafe {
+			return __unsafe_forge_single(struct fdtable *,
+						     ERR_PTR(-EMFILE));
+		}
+	}
 
 	fdt = kmalloc_obj(struct fdtable, GFP_KERNEL_ACCOUNT);
 	if (!fdt)
 		goto out;
-	fdt->max_fds = nr;
-	data = kvmalloc_objs(struct file *, nr, GFP_KERNEL_ACCOUNT);
-	if (!data)
-		goto out_fdt;
-	fdt->fd = data;
+#ifdef __SAFE_C__
+	{
+		size_t fds_sz = size_mul(sizeof(struct file __rcu *), nr);
+		void *__safec_nullable raw_fds = kvmalloc(fds_sz, GFP_KERNEL_ACCOUNT);
 
+		if (!raw_fds)
+			goto out_fdt;
+		__unsafe {
+			fds = __unsafe_forge_bidi_indexable(
+				struct file __rcu **, raw_fds, fds_sz);
+		}
+	}
+#else
+	fds = kvmalloc_objs(struct file __rcu *, nr, GFP_KERNEL_ACCOUNT);
+	if (!fds)
+		goto out_fdt;
+#endif
+	__safec_set(fdt->fd, fdt->max_fds, fds, nr);
+
+#ifdef __SAFE_C__
+	{
+		size_t bmap_sz = max_t(size_t,
+				       2 * nr / BITS_PER_BYTE + BITBIT_SIZE(nr),
+				       L1_CACHE_BYTES);
+		void *__safec_nullable bmap = kvmalloc(bmap_sz, GFP_KERNEL_ACCOUNT);
+
+		if (!bmap)
+			goto out_arr;
+		__unsafe {
+			unsigned long *__bidi_indexable p =
+				__unsafe_forge_bidi_indexable(unsigned long *,
+							      bmap, bmap_sz);
+
+			fdt->open_fds = p;
+			p += nr / BITS_PER_LONG;
+			fdt->close_on_exec = p;
+			p += nr / BITS_PER_LONG;
+			fdt->full_fds_bits = p;
+		}
+	}
+#else
 	data = kvmalloc(max_t(size_t,
 				 2 * nr / BITS_PER_BYTE + BITBIT_SIZE(nr), L1_CACHE_BYTES),
 				 GFP_KERNEL_ACCOUNT);
@@ -231,6 +386,7 @@ static struct fdtable *alloc_fdtable(unsigned int slots_wanted)
 	fdt->close_on_exec = data;
 	data += nr / BITS_PER_BYTE;
 	fdt->full_fds_bits = data;
+#endif
 
 	return fdt;
 
@@ -239,7 +395,10 @@ out_arr:
 out_fdt:
 	kfree(fdt);
 out:
-	return ERR_PTR(-ENOMEM);
+	__unsafe {
+		return __unsafe_forge_single(struct fdtable *,
+					     ERR_PTR(-ENOMEM));
+	}
 }
 
 /*
@@ -322,34 +481,40 @@ repeat:
 static inline void __set_close_on_exec(unsigned int fd, struct fdtable *fdt,
 				       bool set)
 {
+	unsigned long *__bidi_indexable cloexec = fdt_cloexec_arr(fdt);
+
 	if (set) {
-		__set_bit(fd, fdt->close_on_exec);
+		__set_bit(fd, cloexec);
 	} else {
-		if (test_bit(fd, fdt->close_on_exec))
-			__clear_bit(fd, fdt->close_on_exec);
+		if (test_bit(fd, cloexec))
+			__clear_bit(fd, cloexec);
 	}
 }
 
 static inline void __set_open_fd(unsigned int fd, struct fdtable *fdt, bool set)
 {
-	__set_bit(fd, fdt->open_fds);
+	unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
+
+	__set_bit(fd, open_fds);
 	__set_close_on_exec(fd, fdt, set);
 	fd /= BITS_PER_LONG;
-	if (!~fdt->open_fds[fd])
-		__set_bit(fd, fdt->full_fds_bits);
+	if (!~open_fds[fd])
+		__set_bit(fd, fdt_full_bits_arr(fdt));
 }
 
 static inline void __clear_open_fd(unsigned int fd, struct fdtable *fdt)
 {
-	__clear_bit(fd, fdt->open_fds);
+	unsigned long *__bidi_indexable full_bits = fdt_full_bits_arr(fdt);
+
+	__clear_bit(fd, fdt_open_fds_arr(fdt));
 	fd /= BITS_PER_LONG;
-	if (test_bit(fd, fdt->full_fds_bits))
-		__clear_bit(fd, fdt->full_fds_bits);
+	if (test_bit(fd, full_bits))
+		__clear_bit(fd, full_bits);
 }
 
 static inline bool fd_is_open(unsigned int fd, const struct fdtable *fdt)
 {
-	return test_bit(fd, fdt->open_fds);
+	return test_bit(fd, fdt_open_fds_arr(fdt));
 }
 
 /* Bits of [range->from, range->to] that fall into word @i of a bitmap. */
@@ -376,7 +541,7 @@ static unsigned long dup_fd_dropped_word(struct fdtable *fdt, unsigned int i,
 	if (range->flags & FD_RANGE_EXCEPT)
 		dropped = ~dropped;
 	if (range->flags & FD_RANGE_CLOEXEC_ONLY)
-		dropped &= fdt->close_on_exec[i];
+		dropped &= fdt_cloexec_arr(fdt)[i];
 	return dropped;
 }
 
@@ -391,7 +556,8 @@ static unsigned long dup_fd_dropped_word(struct fdtable *fdt, unsigned int i,
  */
 static unsigned int sane_fdtable_size(struct fdtable *fdt, struct fd_range *range)
 {
-	unsigned int last = find_last_bit(fdt->open_fds, fdt->max_fds);
+	unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
+	unsigned int last = find_last_bit(open_fds, fdt->max_fds);
 	unsigned int i;
 
 	if (last == fdt->max_fds)
@@ -405,7 +571,7 @@ static unsigned int sane_fdtable_size(struct fdtable *fdt, struct fd_range *rang
 		while (i--) {
 			unsigned long dropped = dup_fd_dropped_word(fdt, i, range);
 
-			if (fdt->open_fds[i] & ~dropped)
+			if (open_fds[i] & ~dropped)
 				return (i + 1) * BITS_PER_LONG;
 		}
 		return NR_OPEN_DEFAULT;
@@ -414,7 +580,7 @@ static unsigned int sane_fdtable_size(struct fdtable *fdt, struct fd_range *rang
 	if (range->flags & FD_RANGE_EXCEPT) {
 		/* Only the range is carried over. */
 		if (last > range->to) {
-			last = find_last_bit(fdt->open_fds, range->to + 1);
+			last = find_last_bit(open_fds, range->to + 1);
 			if (last > range->to)
 				return NR_OPEN_DEFAULT;
 		}
@@ -422,7 +588,7 @@ static unsigned int sane_fdtable_size(struct fdtable *fdt, struct fd_range *rang
 			return NR_OPEN_DEFAULT;
 	} else if (last >= range->from && last <= range->to) {
 		/* The last open descriptor goes, the kept ones sit below the range. */
-		last = find_last_bit(fdt->open_fds, range->from);
+		last = find_last_bit(open_fds, range->from);
 		if (last == range->from)
 			return NR_OPEN_DEFAULT;
 	}
@@ -436,15 +602,25 @@ static unsigned int sane_fdtable_size(struct fdtable *fdt, struct fd_range *rang
  */
 struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 {
+#ifdef __SAFE_C__
+	struct files_struct *__single __safec_nullable newf;
+	struct file __rcu **__bidi_indexable old_fds;
+	struct file __rcu **__bidi_indexable new_fds;
+#else
 	struct files_struct *newf;
 	struct file **old_fds, **new_fds;
+#endif
 	unsigned int open_files, fd;
 	unsigned long dropped = 0;
 	struct fdtable *old_fdt, *new_fdt;
 
-	newf = kmem_cache_alloc(files_cachep, GFP_KERNEL);
-	if (!newf)
-		return ERR_PTR(-ENOMEM);
+	newf = __files_cache_alloc();
+	if (!newf) {
+		__unsafe {
+			return __unsafe_forge_single(struct files_struct *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
 
 	atomic_set(&newf->count, 1);
 
@@ -453,11 +629,11 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 	init_waitqueue_head(&newf->resize_wait);
 	newf->next_fd = 0;
 	new_fdt = &newf->fdtab;
-	new_fdt->max_fds = NR_OPEN_DEFAULT;
 	new_fdt->close_on_exec = newf->close_on_exec_init;
 	new_fdt->open_fds = newf->open_fds_init;
 	new_fdt->full_fds_bits = newf->full_fds_bits_init;
-	new_fdt->fd = &newf->fd_array[0];
+	__safec_set(new_fdt->fd, new_fdt->max_fds,
+		    newf->fd_array, NR_OPEN_DEFAULT);
 
 	spin_lock(&oldf->file_lock);
 	old_fdt = files_fdtable(oldf);
@@ -474,8 +650,11 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 
 		new_fdt = alloc_fdtable(open_files);
 		if (IS_ERR(new_fdt)) {
-			kmem_cache_free(files_cachep, newf);
-			return ERR_CAST(new_fdt);
+			__files_cache_free(newf);
+			__unsafe {
+				return __unsafe_forge_single(struct files_struct *,
+							     ERR_CAST(new_fdt));
+			}
 		}
 
 		/*
@@ -490,8 +669,8 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 
 	copy_fd_bitmaps(new_fdt, old_fdt, open_files / BITS_PER_LONG);
 
-	old_fds = old_fdt->fd;
-	new_fds = new_fdt->fd;
+	old_fds = fdt_fd_arr(old_fdt);
+	new_fds = fdt_fd_arr(new_fdt);
 
 	/*
 	 * We may be racing against fd allocation from other threads using this
@@ -524,7 +703,8 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 	spin_unlock(&oldf->file_lock);
 
 	/* clear the remainder */
-	memset(new_fds, 0, (new_fdt->max_fds - open_files) * sizeof(struct file *));
+	if (new_fdt->max_fds > open_files)
+		memset(new_fds, 0, (new_fdt->max_fds - open_files) * sizeof(struct file *));
 
 	rcu_assign_pointer(newf->fdt, new_fdt);
 
@@ -557,19 +737,21 @@ static struct fdtable *close_files(struct files_struct *files)
 	 * files structure.
 	 */
 	struct fdtable *fdt = rcu_dereference_raw(files->fdt);
+	unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
+	struct file __rcu **__bidi_indexable fds = fdt_fd_arr(fdt);
 	unsigned int j = fdt->max_fds / BITS_PER_LONG;
 
 	/* Highest fd first, the order the deferred puts ran in. */
 	while (j--) {
-		unsigned long set = fdt->open_fds[j];
+		unsigned long set = open_fds[j];
 
 		while (set) {
 			unsigned int bit = __fls(set);
-			struct file *file = fdt->fd[j * BITS_PER_LONG + bit];
+			struct file *file = fds[j * BITS_PER_LONG + bit];
 
 			set ^= 1UL << bit;
 			if (file) {
-				filp_close_sync(file, files);
+				filp_close_sync(file, files_owner(files));
 				cond_resched();
 			}
 		}
@@ -586,7 +768,7 @@ void put_files_struct(struct files_struct *files)
 		/* free the arrays if they are not embedded */
 		if (fdt != &files->fdtab)
 			__free_fdtable(fdt);
-		kmem_cache_free(files_cachep, files);
+		__files_cache_free(files);
 	}
 }
 
@@ -600,8 +782,16 @@ void switch_files_struct(struct task_struct *tsk, struct files_struct *files)
 
 void exit_files(struct task_struct *tsk)
 {
-	if (tsk->files)
+	if (tsk->files) {
+#ifdef __SAFE_C__
+		__unsafe {
+			switch_files_struct(tsk,
+				__unsafe_forge_single(struct files_struct *, 0));
+		}
+#else
 		switch_files_struct(tsk, NULL);
+#endif
+	}
 }
 
 struct files_struct init_files = {
@@ -609,7 +799,7 @@ struct files_struct init_files = {
 	.fdt		= &init_files.fdtab,
 	.fdtab		= {
 		.max_fds	= NR_OPEN_DEFAULT,
-		.fd		= &init_files.fd_array[0],
+		.fd		= init_files.fd_array,
 		.close_on_exec	= init_files.close_on_exec_init,
 		.open_fds	= init_files.open_fds_init,
 		.full_fds_bits	= init_files.full_fds_bits_init,
@@ -623,21 +813,22 @@ static unsigned int find_next_fd(struct fdtable *fdt, unsigned int start)
 	unsigned int maxfd = fdt->max_fds; /* always multiple of BITS_PER_LONG */
 	unsigned int max_fds_words = maxfd / BITS_PER_LONG;
 	unsigned int fds_word_idx = start / BITS_PER_LONG;
+	unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
 	unsigned int bit;
 
 	/*
 	 * Try to avoid looking at the second level bitmap
 	 */
-	bit = find_next_zero_bit(&fdt->open_fds[fds_word_idx], BITS_PER_LONG,
+	bit = find_next_zero_bit(&open_fds[fds_word_idx], BITS_PER_LONG,
 				 start & (BITS_PER_LONG - 1));
 	if (bit < BITS_PER_LONG)
 		return bit + (fds_word_idx * BITS_PER_LONG);
 
 	bit = BITS_PER_LONG *
-		find_next_zero_bit(fdt->full_fds_bits, max_fds_words, fds_word_idx + 1);
+		find_next_zero_bit(fdt_full_bits_arr(fdt), max_fds_words, fds_word_idx + 1);
 	if (bit >= maxfd)
 		return maxfd;
-	return find_next_zero_bit(fdt->open_fds, maxfd, bit);
+	return find_next_zero_bit(open_fds, maxfd, bit);
 }
 
 /*
@@ -681,7 +872,7 @@ repeat:
 
 	__set_open_fd(fd, fdt, flags & O_CLOEXEC);
 	error = fd;
-	VFS_BUG_ON(rcu_access_pointer(fdt->fd[fd]) != NULL);
+	VFS_BUG_ON(rcu_access_pointer(fdt_fd_arr(fdt)[fd]) != NULL);
 
 out:
 	spin_unlock(&files->file_lock);
@@ -737,11 +928,13 @@ static void noinline fd_install_slowpath(unsigned int fd, struct file *file)
 {
 	struct files_struct *files = current->files;
 	struct fdtable *fdt;
+	struct file __rcu **__bidi_indexable fds;
 
 	spin_lock(&files->file_lock);
 	fdt = files_fdtable(files);
-	VFS_BUG_ON(rcu_access_pointer(fdt->fd[fd]) != NULL);
-	rcu_assign_pointer(fdt->fd[fd], file);
+	fds = fdt_fd_arr(fdt);
+	VFS_BUG_ON(rcu_access_pointer(fds[fd]) != NULL);
+	rcu_assign_pointer(fds[fd], file);
 	spin_unlock(&files->file_lock);
 }
 
@@ -757,6 +950,7 @@ void fd_install(unsigned int fd, struct file *file)
 {
 	struct files_struct *files = current->files;
 	struct fdtable *fdt;
+	struct file __rcu **__bidi_indexable fds;
 
 	if (WARN_ON_ONCE(unlikely(file->f_mode & FMODE_BACKING)))
 		return;
@@ -770,8 +964,9 @@ void fd_install(unsigned int fd, struct file *file)
 	/* coupled with smp_wmb() in expand_fdtable() */
 	smp_rmb();
 	fdt = rcu_dereference_sched(files->fdt);
-	VFS_BUG_ON(rcu_access_pointer(fdt->fd[fd]) != NULL);
-	rcu_assign_pointer(fdt->fd[fd], file);
+	fds = fdt_fd_arr(fdt);
+	VFS_BUG_ON(rcu_access_pointer(fds[fd]) != NULL);
+	rcu_assign_pointer(fds[fd], file);
 	rcu_read_unlock_sched();
 }
 
@@ -791,17 +986,24 @@ EXPORT_SYMBOL(fd_install);
 struct file *file_close_fd_locked(struct files_struct *files, unsigned fd)
 {
 	struct fdtable *fdt = files_fdtable(files);
+	struct file __rcu **__bidi_indexable fds;
 	struct file *file;
 
 	lockdep_assert_held(&files->file_lock);
 
-	if (fd >= fdt->max_fds)
+	if (fd >= fdt->max_fds) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 
-	fd = array_index_nospec(fd, fdt->max_fds);
-	file = rcu_dereference_raw(fdt->fd[fd]);
+	__unsafe { fd = array_index_nospec(fd, fdt->max_fds); }
+	fds = fdt_fd_arr(fdt);
+	file = rcu_dereference_raw(fds[fd]);
 	if (file) {
-		rcu_assign_pointer(fdt->fd[fd], NULL);
+		rcu_assign_pointer(fds[fd], NULL);
 		__put_unused_fd(files, fd);
 	}
 	return file;
@@ -815,7 +1017,7 @@ int close_fd(unsigned fd)
 	if (!file)
 		return -EBADF;
 
-	return filp_close(file, current->files);
+	return filp_close(file, files_owner(current->files));
 }
 EXPORT_SYMBOL(close_fd);
 
@@ -836,22 +1038,24 @@ static inline void __range_cloexec(struct files_struct *cur_fds,
 				   struct fd_range *range)
 {
 	struct fdtable *fdt;
+	unsigned long *__bidi_indexable cloexec;
 	unsigned int last;
 
 	spin_lock(&cur_fds->file_lock);
 	fdt = files_fdtable(cur_fds);
+	cloexec = fdt_cloexec_arr(fdt);
 	/* make sure we're using the correct maximum value */
 	last = last_fd(fdt);
 	if (!(range->flags & FD_RANGE_EXCEPT)) {
 		if (range->from <= last)
-			bitmap_set(fdt->close_on_exec, range->from,
+			bitmap_set(cloexec, range->from,
 				   min(range->to, last) - range->from + 1);
 	} else {
 		if (range->from > 0)
-			bitmap_set(fdt->close_on_exec, 0,
+			bitmap_set(cloexec, 0,
 				   min(range->from - 1, last) + 1);
 		if (range->to < last)
-			bitmap_set(fdt->close_on_exec, range->to + 1,
+			bitmap_set(cloexec, range->to + 1,
 				   last - range->to);
 	}
 	spin_unlock(&cur_fds->file_lock);
@@ -861,16 +1065,17 @@ static inline void __range_cloexec(struct files_struct *cur_fds,
 static inline unsigned int last_fd_to_close(struct fdtable *fdt, unsigned int n,
 					    struct fd_range *range)
 {
+	unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
 	unsigned int i, lo = 0;
 
 	if (!(range->flags & FD_RANGE_EXCEPT))
 		lo = range->from / BITS_PER_LONG;
 	for (i = n ? (n - 1) / BITS_PER_LONG + 1 : 0; i-- > lo; ) {
-		unsigned long set = fdt->open_fds[i];
+		unsigned long set = open_fds[i];
 
 		if (!set) {
 			/* Skip the empty stretch at find_last_bit() speed. */
-			unsigned int last = find_last_bit(fdt->open_fds, i * BITS_PER_LONG);
+			unsigned int last = find_last_bit(open_fds, i * BITS_PER_LONG);
 
 			if (last >= i * BITS_PER_LONG)
 				break;
@@ -916,7 +1121,7 @@ static inline void __range_close(struct files_struct *files,
 		file = file_close_fd_locked(files, fd);
 		if (file) {
 			spin_unlock(&files->file_lock);
-			filp_close_sync(file, files);
+			filp_close_sync(file, files_owner(files));
 			cond_resched();
 			spin_lock(&files->file_lock);
 			fdt = files_fdtable(files);
@@ -1045,25 +1250,29 @@ void close_cloexec_files(struct files_struct *files)
 	/* Highest fd first, see close_files(). */
 	for (i = fdt->max_fds / BITS_PER_LONG; i--; ) {
 		unsigned long set;
+		unsigned long *__bidi_indexable cloexec;
+		struct file __rcu **__bidi_indexable fds;
 
 		fdt = files_fdtable(files);
-		set = fdt->close_on_exec[i];
+		cloexec = fdt_cloexec_arr(fdt);
+		fds = fdt_fd_arr(fdt);
+		set = cloexec[i];
 		if (!set)
 			continue;
-		fdt->close_on_exec[i] = 0;
+		cloexec[i] = 0;
 		while (set) {
 			unsigned int bit = __fls(set);
 			unsigned fd = i * BITS_PER_LONG + bit;
 			struct file *file;
 
 			set ^= 1UL << bit;
-			file = fdt->fd[fd];
+			file = fds[fd];
 			if (!file)
 				continue;
-			rcu_assign_pointer(fdt->fd[fd], NULL);
+			rcu_assign_pointer(fds[fd], NULL);
 			__put_unused_fd(files, fd);
 			spin_unlock(&files->file_lock);
-			filp_close_sync(file, files);
+			filp_close_sync(file, files_owner(files));
 			cond_resched();
 			spin_lock(&files->file_lock);
 		}
@@ -1072,18 +1281,22 @@ void close_cloexec_files(struct files_struct *files)
 	spin_unlock(&files->file_lock);
 }
 
-static struct file *__get_file_rcu(struct file __rcu **f)
+static struct file *__safec_nullable __get_file_rcu(struct file __rcu **f)
 {
 	struct file __rcu *file;
 	struct file __rcu *file_reloaded;
-	struct file __rcu *file_reloaded_cmp;
+	struct file __rcu *__single file_reloaded_cmp;
 
 	file = rcu_dereference_raw(*f);
 	if (!file)
 		return NULL;
 
-	if (unlikely(!file_ref_get(&file->f_ref)))
-		return ERR_PTR(-EAGAIN);
+	if (unlikely(!file_ref_get(&file->f_ref))) {
+		__unsafe {
+			return __unsafe_forge_single(struct file *__safec_nullable,
+						     ERR_PTR(-EAGAIN));
+		}
+	}
 
 	file_reloaded = rcu_dereference_raw(*f);
 
@@ -1093,7 +1306,7 @@ static struct file *__get_file_rcu(struct file __rcu **f)
 	 * between reuse/allocation and the pointer check below.
 	 */
 	file_reloaded_cmp = file_reloaded;
-	OPTIMIZER_HIDE_VAR(file_reloaded_cmp);
+	__unsafe { OPTIMIZER_HIDE_VAR(file_reloaded_cmp); }
 
 	/*
 	 * file_ref_get() above provided a full memory barrier when we
@@ -1111,7 +1324,10 @@ static struct file *__get_file_rcu(struct file __rcu **f)
 		return file_reloaded;
 
 	fput(file);
-	return ERR_PTR(-EAGAIN);
+	__unsafe {
+		return __unsafe_forge_single(struct file *__safec_nullable,
+					     ERR_PTR(-EAGAIN));
+	}
 }
 
 /**
@@ -1129,11 +1345,12 @@ static struct file *__get_file_rcu(struct file __rcu **f)
 struct file *get_file_rcu(struct file __rcu **f)
 {
 	for (;;) {
-		struct file __rcu *file;
+		struct file __rcu *__safec_nullable file;
 
 		file = __get_file_rcu(f);
-		if (!IS_ERR(file))
-			return file;
+		if (!IS_ERR(file)) {
+			__unsafe { return __unsafe_forge_single(struct file *, file); }
+		}
 	}
 }
 EXPORT_SYMBOL_GPL(get_file_rcu);
@@ -1152,39 +1369,46 @@ EXPORT_SYMBOL_GPL(get_file_rcu);
  */
 struct file *get_file_active(struct file **f)
 {
-	struct file __rcu *file;
+	struct file __rcu *__safec_nullable file;
 
 	rcu_read_lock();
 	file = __get_file_rcu(f);
 	rcu_read_unlock();
 	if (IS_ERR(file))
 		file = NULL;
-	return file;
+	__unsafe { return __unsafe_forge_single(struct file *, file); }
 }
 EXPORT_SYMBOL_GPL(get_file_active);
 
-static inline struct file *__fget_files_rcu(struct files_struct *files,
+static inline struct file *__safec_nullable __fget_files_rcu(struct files_struct *files,
        unsigned int fd, fmode_t mask)
 {
 	for (;;) {
-		struct file *file;
+		struct file *__safec_nullable file;
 		struct fdtable *fdt = rcu_dereference_raw(files->fdt);
-		struct file __rcu **fdentry;
+		struct file __rcu **__bidi_indexable fdentry;
 		unsigned long nospec_mask;
 
 		/* Mask is a 0 for invalid fd's, ~0 for valid ones */
-		nospec_mask = array_index_mask_nospec(fd, fdt->max_fds);
+		__unsafe { nospec_mask = array_index_mask_nospec(fd, fdt->max_fds); }
 
 		/*
 		 * fdentry points to the 'fd' offset, or fdt->fd[0].
 		 * Loading from fdt->fd[0] is always safe, because the
 		 * array always exists.
 		 */
-		fdentry = fdt->fd + (fd & nospec_mask);
+		fdentry = fdt_fd_arr(fdt) + (fd & nospec_mask);
 
 		/* Do the load, then mask any invalid result */
 		file = rcu_dereference_raw(*fdentry);
+#ifdef __SAFE_C__
+		__unsafe {
+			file = __unsafe_forge_single(struct file *__safec_nullable,
+						     nospec_mask & (unsigned long)file);
+		}
+#else
 		file = (void *)(nospec_mask & (unsigned long)file);
+#endif
 		if (unlikely(!file))
 			return NULL;
 
@@ -1239,10 +1463,10 @@ static inline struct file *__fget_files_rcu(struct files_struct *files,
 	}
 }
 
-static struct file *__fget_files(struct files_struct *files, unsigned int fd,
+static struct file *__safec_nullable __fget_files(struct files_struct *files, unsigned int fd,
 				 fmode_t mask)
 {
-	struct file *file;
+	struct file *__safec_nullable file;
 
 	rcu_read_lock();
 	file = __fget_files_rcu(files, fd, mask);
@@ -1251,40 +1475,52 @@ static struct file *__fget_files(struct files_struct *files, unsigned int fd,
 	return file;
 }
 
-static inline struct file *__fget(unsigned int fd, fmode_t mask)
+static inline struct file *__safec_nullable __fget(unsigned int fd, fmode_t mask)
 {
 	return __fget_files(current->files, fd, mask);
 }
 
 struct file *fget(unsigned int fd)
 {
+#ifdef __SAFE_C__
+	struct file *__safec_nullable file = __fget(fd, FMODE_PATH);
+
+	__unsafe { return __unsafe_forge_single(struct file *, file); }
+#else
 	return __fget(fd, FMODE_PATH);
+#endif
 }
 EXPORT_SYMBOL(fget);
 
 struct file *fget_raw(unsigned int fd)
 {
+#ifdef __SAFE_C__
+	struct file *__safec_nullable file = __fget(fd, 0);
+
+	__unsafe { return __unsafe_forge_single(struct file *, file); }
+#else
 	return __fget(fd, 0);
+#endif
 }
 EXPORT_SYMBOL(fget_raw);
 
 struct file *fget_task(struct task_struct *task, unsigned int fd)
 {
-	struct file *file = NULL;
+	struct file *__safec_nullable file = NULL;
 
 	task_lock(task);
 	if (task->files)
 		file = __fget_files(task->files, fd, 0);
 	task_unlock(task);
 
-	return file;
+	__unsafe { return __unsafe_forge_single(struct file *, file); }
 }
 
 struct file *fget_task_next(struct task_struct *task, unsigned int *ret_fd)
 {
 	struct files_struct *files;
 	unsigned int fd = *ret_fd;
-	struct file *file = NULL;
+	struct file *__safec_nullable file = NULL;
 
 	task_lock(task);
 	files = task->files;
@@ -1299,7 +1535,7 @@ struct file *fget_task_next(struct task_struct *task, unsigned int *ret_fd)
 	}
 	task_unlock(task);
 	*ret_fd = fd;
-	return file;
+	__unsafe { return __unsafe_forge_single(struct file *, file); }
 }
 EXPORT_SYMBOL(fget_task_next);
 
@@ -1329,7 +1565,7 @@ EXPORT_SYMBOL(fget_task_next);
 static inline struct fd __fget_light(unsigned int fd, fmode_t mask)
 {
 	struct files_struct *files = current->files;
-	struct file *file;
+	struct file *__safec_nullable file;
 
 	/*
 	 * If another thread is concurrently calling close_fd() followed
@@ -1410,14 +1646,14 @@ struct fd fdget_pos(unsigned int fd)
 
 	if (likely(file) && file_needs_f_pos_lock(file)) {
 		f.word |= FDPUT_POS_UNLOCK;
-		mutex_lock(&file->f_pos_lock);
+		__unsafe { mutex_lock(&file->f_pos_lock); }
 	}
 	return f;
 }
 
 void __f_unlock_pos(struct file *f)
 {
-	mutex_unlock(&f->f_pos_lock);
+	__unsafe { mutex_unlock(&f->f_pos_lock); }
 }
 
 /*
@@ -1449,6 +1685,7 @@ __releases(&files->file_lock)
 {
 	struct file *tofree;
 	struct fdtable *fdt;
+	struct file __rcu **__bidi_indexable fds;
 
 	/*
 	 * dup2() is expected to close the file installed in the target fd slot
@@ -1477,17 +1714,18 @@ __releases(&files->file_lock)
 	 * POSIX is silent on the issue, we return -EBUSY.
 	 */
 	fdt = files_fdtable(files);
-	fd = array_index_nospec(fd, fdt->max_fds);
-	tofree = rcu_dereference_raw(fdt->fd[fd]);
+	__unsafe { fd = array_index_nospec(fd, fdt->max_fds); }
+	fds = fdt_fd_arr(fdt);
+	tofree = rcu_dereference_raw(fds[fd]);
 	if (!tofree && fd_is_open(fd, fdt))
 		goto Ebusy;
 	get_file(file);
-	rcu_assign_pointer(fdt->fd[fd], file);
+	rcu_assign_pointer(fds[fd], file);
 	__set_open_fd(fd, fdt, flags & O_CLOEXEC);
 	spin_unlock(&files->file_lock);
 
 	if (tofree)
-		filp_close(tofree, files);
+		filp_close(tofree, files_owner(files));
 
 	return fd;
 
@@ -1666,13 +1904,16 @@ int iterate_fd(struct files_struct *files, unsigned n,
 		const void *p)
 {
 	struct fdtable *fdt;
+	struct file __rcu **__bidi_indexable fds;
 	int res = 0;
 	if (!files)
 		return 0;
 	spin_lock(&files->file_lock);
-	for (fdt = files_fdtable(files); n < fdt->max_fds; n++) {
+	fdt = files_fdtable(files);
+	fds = fdt_fd_arr(fdt);
+	for (; n < fdt->max_fds; n++) {
 		struct file *file;
-		file = rcu_dereference_check_fdtable(files, fdt->fd[n]);
+		file = rcu_dereference_check_fdtable(files, fds[n]);
 		if (!file)
 			continue;
 		res = f(p, file, n);

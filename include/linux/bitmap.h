@@ -14,6 +14,8 @@
 #include <linux/types.h>
 #include <linux/bitmap-str.h>
 
+#define __safec_bm_cb(nbits) __safec_counted_by(BITS_TO_LONGS(nbits))
+
 struct device;
 
 /*
@@ -242,7 +244,8 @@ void bitmap_fold(unsigned long *dst, const unsigned long *orig,
 
 #define bitmap_size(nbits)	(ALIGN(nbits, BITS_PER_LONG) / BITS_PER_BYTE)
 
-static __always_inline void bitmap_zero(unsigned long *dst, unsigned int nbits)
+static __always_inline void bitmap_zero(unsigned long *__safec_bm_cb(nbits) dst,
+					unsigned int nbits)
 {
 	unsigned int len = bitmap_size(nbits);
 
@@ -252,7 +255,8 @@ static __always_inline void bitmap_zero(unsigned long *dst, unsigned int nbits)
 		memset(dst, 0, len);
 }
 
-static __always_inline void bitmap_fill(unsigned long *dst, unsigned int nbits)
+static __always_inline void bitmap_fill(unsigned long *__safec_bm_cb(nbits) dst,
+					unsigned int nbits)
 {
 	unsigned int len = bitmap_size(nbits);
 
@@ -263,7 +267,9 @@ static __always_inline void bitmap_fill(unsigned long *dst, unsigned int nbits)
 }
 
 static __always_inline
-void bitmap_copy(unsigned long *dst, const unsigned long *src, unsigned int nbits)
+void bitmap_copy(unsigned long *__safec_bm_cb(nbits) dst,
+		 const unsigned long *__safec_bm_cb(nbits) src,
+		 unsigned int nbits)
 {
 	unsigned int len = bitmap_size(nbits);
 
@@ -277,15 +283,17 @@ void bitmap_copy(unsigned long *dst, const unsigned long *src, unsigned int nbit
  * Copy bitmap and clear tail bits in last word.
  */
 static __always_inline
-void bitmap_copy_clear_tail(unsigned long *dst, const unsigned long *src, unsigned int nbits)
+void bitmap_copy_clear_tail(unsigned long *__safec_bm_cb(nbits) dst,
+			    const unsigned long *__safec_bm_cb(nbits) src,
+			    unsigned int nbits)
 {
 	bitmap_copy(dst, src, nbits);
 	if (nbits % BITS_PER_LONG)
 		dst[nbits / BITS_PER_LONG] &= BITMAP_LAST_WORD_MASK(nbits);
 }
 
-static inline void bitmap_copy_and_extend(unsigned long *to,
-					  const unsigned long *from,
+static inline void bitmap_copy_and_extend(unsigned long *__safec_bm_cb(size) to,
+					  const unsigned long *__safec_bm_cb(count) from,
 					  unsigned int count, unsigned int size)
 {
 	unsigned int copy = BITS_TO_LONGS(count);
@@ -333,18 +341,24 @@ void bitmap_to_arr64(u64 *buf, const unsigned long *bitmap, unsigned int nbits);
 #endif
 
 static __always_inline
-bool bitmap_and(unsigned long *dst, const unsigned long *src1,
-		const unsigned long *src2, unsigned int nbits)
+bool bitmap_and(unsigned long *__safec_bm_cb(nbits) dst,
+		const unsigned long *__safec_bm_cb(nbits) src1,
+		const unsigned long *__safec_bm_cb(nbits) src2, unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return false;
 	if (small_const_nbits(nbits))
 		return (*dst = *src1 & *src2 & BITMAP_LAST_WORD_MASK(nbits)) != 0;
 	return __bitmap_and(dst, src1, src2, nbits);
 }
 
 static __always_inline
-void bitmap_or(unsigned long *dst, const unsigned long *src1,
-	       const unsigned long *src2, unsigned int nbits)
+void bitmap_or(unsigned long *__safec_bm_cb(nbits) dst,
+	       const unsigned long *__safec_bm_cb(nbits) src1,
+	       const unsigned long *__safec_bm_cb(nbits) src2, unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return;
 	if (small_const_nbits(nbits))
 		*dst = *src1 | *src2;
 	else
@@ -352,9 +366,13 @@ void bitmap_or(unsigned long *dst, const unsigned long *src1,
 }
 
 static __always_inline
-unsigned int bitmap_weighted_or(unsigned long *dst, const unsigned long *src1,
-				const unsigned long *src2, unsigned int nbits)
+unsigned int bitmap_weighted_or(unsigned long *__safec_bm_cb(nbits) dst,
+				const unsigned long *__safec_bm_cb(nbits) src1,
+				const unsigned long *__safec_bm_cb(nbits) src2,
+				unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return 0;
 	if (small_const_nbits(nbits)) {
 		*dst = *src1 | *src2;
 		return hweight_long(*dst & BITMAP_LAST_WORD_MASK(nbits));
@@ -364,9 +382,13 @@ unsigned int bitmap_weighted_or(unsigned long *dst, const unsigned long *src1,
 }
 
 static __always_inline
-unsigned int bitmap_weighted_xor(unsigned long *dst, const unsigned long *src1,
-				const unsigned long *src2, unsigned int nbits)
+unsigned int bitmap_weighted_xor(unsigned long *__safec_bm_cb(nbits) dst,
+				 const unsigned long *__safec_bm_cb(nbits) src1,
+				 const unsigned long *__safec_bm_cb(nbits) src2,
+				 unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return 0;
 	if (small_const_nbits(nbits)) {
 		*dst = *src1 ^ *src2;
 		return hweight_long(*dst & BITMAP_LAST_WORD_MASK(nbits));
@@ -376,9 +398,12 @@ unsigned int bitmap_weighted_xor(unsigned long *dst, const unsigned long *src1,
 }
 
 static __always_inline
-void bitmap_xor(unsigned long *dst, const unsigned long *src1,
-		const unsigned long *src2, unsigned int nbits)
+void bitmap_xor(unsigned long *__safec_bm_cb(nbits) dst,
+		const unsigned long *__safec_bm_cb(nbits) src1,
+		const unsigned long *__safec_bm_cb(nbits) src2, unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return;
 	if (small_const_nbits(nbits))
 		*dst = *src1 ^ *src2;
 	else
@@ -386,17 +411,25 @@ void bitmap_xor(unsigned long *dst, const unsigned long *src1,
 }
 
 static __always_inline
-bool bitmap_andnot(unsigned long *dst, const unsigned long *src1,
-		   const unsigned long *src2, unsigned int nbits)
+bool bitmap_andnot(unsigned long *__safec_bm_cb(nbits) dst,
+		   const unsigned long *__safec_bm_cb(nbits) src1,
+		   const unsigned long *__safec_bm_cb(nbits) src2,
+		   unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return false;
 	if (small_const_nbits(nbits))
 		return (*dst = *src1 & ~(*src2) & BITMAP_LAST_WORD_MASK(nbits)) != 0;
 	return __bitmap_andnot(dst, src1, src2, nbits);
 }
 
 static __always_inline
-void bitmap_complement(unsigned long *dst, const unsigned long *src, unsigned int nbits)
+void bitmap_complement(unsigned long *__safec_bm_cb(nbits) dst,
+		       const unsigned long *__safec_bm_cb(nbits) src,
+		       unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return;
 	if (small_const_nbits(nbits))
 		*dst = ~(*src);
 	else
@@ -411,8 +444,12 @@ void bitmap_complement(unsigned long *dst, const unsigned long *src, unsigned in
 #define BITMAP_MEM_MASK (BITMAP_MEM_ALIGNMENT - 1)
 
 static __always_inline
-bool bitmap_equal(const unsigned long *src1, const unsigned long *src2, unsigned int nbits)
+bool bitmap_equal(const unsigned long *__safec_bm_cb(nbits) src1,
+		  const unsigned long *__safec_bm_cb(nbits) src2,
+		  unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return true;
 	if (small_const_nbits(nbits))
 		return !((*src1 ^ *src2) & BITMAP_LAST_WORD_MASK(nbits));
 	if (__builtin_constant_p(nbits & BITMAP_MEM_MASK) &&
@@ -431,9 +468,13 @@ bool bitmap_equal(const unsigned long *src1, const unsigned long *src2, unsigned
  * Returns: True if (*@src1 | *@src2) == *@src3, false otherwise
  */
 static __always_inline
-bool bitmap_or_equal(const unsigned long *src1, const unsigned long *src2,
-		     const unsigned long *src3, unsigned int nbits)
+bool bitmap_or_equal(const unsigned long *__safec_bm_cb(nbits) src1,
+		     const unsigned long *__safec_bm_cb(nbits) src2,
+		     const unsigned long *__safec_bm_cb(nbits) src3,
+		     unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return true;
 	if (!small_const_nbits(nbits))
 		return __bitmap_or_equal(src1, src2, src3, nbits);
 
@@ -441,8 +482,12 @@ bool bitmap_or_equal(const unsigned long *src1, const unsigned long *src2,
 }
 
 static __always_inline
-bool bitmap_intersects(const unsigned long *src1, const unsigned long *src2, unsigned int nbits)
+bool bitmap_intersects(const unsigned long *__safec_bm_cb(nbits) src1,
+		       const unsigned long *__safec_bm_cb(nbits) src2,
+		       unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return false;
 	if (small_const_nbits(nbits))
 		return ((*src1 & *src2) & BITMAP_LAST_WORD_MASK(nbits)) != 0;
 	else
@@ -450,9 +495,13 @@ bool bitmap_intersects(const unsigned long *src1, const unsigned long *src2, uns
 }
 
 static __always_inline
-bool bitmap_intersects_and(const unsigned long *src1, const unsigned long *src2,
-			   const unsigned long *src3, unsigned int nbits)
+bool bitmap_intersects_and(const unsigned long *__safec_bm_cb(nbits) src1,
+			   const unsigned long *__safec_bm_cb(nbits) src2,
+			   const unsigned long *__safec_bm_cb(nbits) src3,
+			   unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return false;
 	if (small_const_nbits(nbits))
 		return ((*src1 & *src2 & *src3) & BITMAP_LAST_WORD_MASK(nbits)) != 0;
 	else
@@ -460,8 +509,12 @@ bool bitmap_intersects_and(const unsigned long *src1, const unsigned long *src2,
 }
 
 static __always_inline
-bool bitmap_subset(const unsigned long *src1, const unsigned long *src2, unsigned int nbits)
+bool bitmap_subset(const unsigned long *__safec_bm_cb(nbits) src1,
+		   const unsigned long *__safec_bm_cb(nbits) src2,
+		   unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return true;
 	if (small_const_nbits(nbits))
 		return ! ((*src1 & ~(*src2)) & BITMAP_LAST_WORD_MASK(nbits));
 	else
@@ -469,8 +522,10 @@ bool bitmap_subset(const unsigned long *src1, const unsigned long *src2, unsigne
 }
 
 static __always_inline
-bool bitmap_empty(const unsigned long *src, unsigned nbits)
+bool bitmap_empty(const unsigned long *__safec_bm_cb(nbits) src, unsigned nbits)
 {
+	if (unlikely(!nbits))
+		return true;
 	if (small_const_nbits(nbits))
 		return ! (*src & BITMAP_LAST_WORD_MASK(nbits));
 
@@ -478,8 +533,11 @@ bool bitmap_empty(const unsigned long *src, unsigned nbits)
 }
 
 static __always_inline
-bool bitmap_full(const unsigned long *src, unsigned int nbits)
+bool bitmap_full(const unsigned long *__safec_bm_cb(nbits) src,
+		 unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return true;
 	if (small_const_nbits(nbits))
 		return ! (~(*src) & BITMAP_LAST_WORD_MASK(nbits));
 
@@ -487,26 +545,35 @@ bool bitmap_full(const unsigned long *src, unsigned int nbits)
 }
 
 static __always_inline
-unsigned int bitmap_weight(const unsigned long *src, unsigned int nbits)
+unsigned int bitmap_weight(const unsigned long *__safec_bm_cb(nbits) src,
+			   unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return 0;
 	if (small_const_nbits(nbits))
 		return hweight_long(*src & BITMAP_LAST_WORD_MASK(nbits));
 	return __bitmap_weight(src, nbits);
 }
 
 static __always_inline
-unsigned long bitmap_weight_and(const unsigned long *src1,
-				const unsigned long *src2, unsigned int nbits)
+unsigned long bitmap_weight_and(const unsigned long *__safec_bm_cb(nbits) src1,
+				const unsigned long *__safec_bm_cb(nbits) src2,
+				unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return 0;
 	if (small_const_nbits(nbits))
 		return hweight_long(*src1 & *src2 & BITMAP_LAST_WORD_MASK(nbits));
 	return __bitmap_weight_and(src1, src2, nbits);
 }
 
 static __always_inline
-unsigned long bitmap_weight_andnot(const unsigned long *src1,
-				   const unsigned long *src2, unsigned int nbits)
+unsigned long bitmap_weight_andnot(const unsigned long *__safec_bm_cb(nbits) src1,
+				   const unsigned long *__safec_bm_cb(nbits) src2,
+				   unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return 0;
 	if (small_const_nbits(nbits))
 		return hweight_long(*src1 & ~(*src2) & BITMAP_LAST_WORD_MASK(nbits));
 	return __bitmap_weight_andnot(src1, src2, nbits);
@@ -522,9 +589,11 @@ unsigned long bitmap_weight_andnot(const unsigned long *src1,
  * return >= end.
  */
 static __always_inline
-unsigned long bitmap_weight_from(const unsigned long *bitmap,
+unsigned long bitmap_weight_from(const unsigned long *__safec_bm_cb(end) bitmap,
 				   unsigned int start, unsigned int end)
 {
+	const unsigned long *p;
+	unsigned int rem;
 	unsigned long w;
 
 	if (unlikely(start >= end))
@@ -533,20 +602,23 @@ unsigned long bitmap_weight_from(const unsigned long *bitmap,
 	if (small_const_nbits(end))
 		return hweight_long(*bitmap & GENMASK(end - 1, start));
 
-	bitmap += start / BITS_PER_LONG;
+	p = bitmap + start / BITS_PER_LONG;
 	/* Opencode round_down() to not include math.h */
-	end -= start & ~(BITS_PER_LONG - 1);
+	rem = end - (start & ~(BITS_PER_LONG - 1));
 	start %= BITS_PER_LONG;
-	w = bitmap_weight(bitmap, end);
+	w = bitmap_weight(p, rem);
 	if (start)
-		w -= hweight_long(*bitmap & BITMAP_LAST_WORD_MASK(start));
+		w -= hweight_long(*p & BITMAP_LAST_WORD_MASK(start));
 
 	return w;
 }
 
 static __always_inline
-void bitmap_set(unsigned long *map, unsigned int start, unsigned int nbits)
+void bitmap_set(unsigned long *__safec_bm_cb((start) + (nbits)) map,
+		unsigned int start, unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return;
 	if (__builtin_constant_p(nbits) && nbits == 1)
 		__set_bit(start, map);
 	else if (small_const_nbits(start + nbits))
@@ -561,8 +633,11 @@ void bitmap_set(unsigned long *map, unsigned int start, unsigned int nbits)
 }
 
 static __always_inline
-void bitmap_clear(unsigned long *map, unsigned int start, unsigned int nbits)
+void bitmap_clear(unsigned long *__safec_bm_cb((start) + (nbits)) map,
+		  unsigned int start, unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return;
 	if (__builtin_constant_p(nbits) && nbits == 1)
 		__clear_bit(start, map);
 	else if (small_const_nbits(start + nbits))
@@ -577,9 +652,12 @@ void bitmap_clear(unsigned long *map, unsigned int start, unsigned int nbits)
 }
 
 static __always_inline
-void bitmap_shift_right(unsigned long *dst, const unsigned long *src,
+void bitmap_shift_right(unsigned long *__safec_bm_cb(nbits) dst,
+			const unsigned long *__safec_bm_cb(nbits) src,
 			unsigned int shift, unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return;
 	if (small_const_nbits(nbits))
 		*dst = (*src & BITMAP_LAST_WORD_MASK(nbits)) >> shift;
 	else
@@ -587,9 +665,12 @@ void bitmap_shift_right(unsigned long *dst, const unsigned long *src,
 }
 
 static __always_inline
-void bitmap_shift_left(unsigned long *dst, const unsigned long *src,
+void bitmap_shift_left(unsigned long *__safec_bm_cb(nbits) dst,
+		       const unsigned long *__safec_bm_cb(nbits) src,
 		       unsigned int shift, unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return;
 	if (small_const_nbits(nbits))
 		*dst = (*src << shift) & BITMAP_LAST_WORD_MASK(nbits);
 	else
@@ -597,12 +678,14 @@ void bitmap_shift_left(unsigned long *dst, const unsigned long *src,
 }
 
 static __always_inline
-void bitmap_replace(unsigned long *dst,
-		    const unsigned long *old,
-		    const unsigned long *new,
-		    const unsigned long *mask,
+void bitmap_replace(unsigned long *__safec_bm_cb(nbits) dst,
+		    const unsigned long *__safec_bm_cb(nbits) old,
+		    const unsigned long *__safec_bm_cb(nbits) new,
+		    const unsigned long *__safec_bm_cb(nbits) mask,
 		    unsigned int nbits)
 {
+	if (unlikely(!nbits))
+		return;
 	if (small_const_nbits(nbits))
 		*dst = (*old & ~(*mask)) | (*new & *mask);
 	else
@@ -645,8 +728,10 @@ void bitmap_replace(unsigned long *dst,
  * bitmap_gather() can be seen as the 'reverse' bitmap_scatter() operation.
  */
 static __always_inline
-void bitmap_scatter(unsigned long *dst, const unsigned long *src,
-		    const unsigned long *mask, unsigned int nbits)
+void bitmap_scatter(unsigned long *__safec_bm_cb(nbits) dst,
+		    const unsigned long *__safec_bm_cb(nbits) src,
+		    const unsigned long *__safec_bm_cb(nbits) mask,
+		    unsigned int nbits)
 {
 	unsigned int n = 0;
 	unsigned int bit;
@@ -702,8 +787,10 @@ void bitmap_scatter(unsigned long *dst, const unsigned long *src,
  * bitmap_scatter(res, result, mask, n) will lead to the same res value.
  */
 static __always_inline
-void bitmap_gather(unsigned long *dst, const unsigned long *src,
-		   const unsigned long *mask, unsigned int nbits)
+void bitmap_gather(unsigned long *__safec_bm_cb(nbits) dst,
+		   const unsigned long *__safec_bm_cb(nbits) src,
+		   const unsigned long *__safec_bm_cb(nbits) mask,
+		   unsigned int nbits)
 {
 	unsigned int n = 0;
 	unsigned int bit;
@@ -724,7 +811,8 @@ void bitmap_gather(unsigned long *dst, const unsigned long *src,
  * the found region (by clearing it in the bitmap).
  */
 static __always_inline
-void bitmap_release_region(unsigned long *bitmap, unsigned int pos, int order)
+void bitmap_release_region(unsigned long *__safec_bm_cb((pos) + BIT(order)) bitmap,
+			   unsigned int pos, int order)
 {
 	bitmap_clear(bitmap, pos, BIT(order));
 }
@@ -741,7 +829,8 @@ void bitmap_release_region(unsigned long *bitmap, unsigned int pos, int order)
  * free (not all bits were zero).
  */
 static __always_inline
-int bitmap_allocate_region(unsigned long *bitmap, unsigned int pos, int order)
+int bitmap_allocate_region(unsigned long *__safec_bm_cb((pos) + BIT(order)) bitmap,
+			   unsigned int pos, int order)
 {
 	unsigned int len = BIT(order);
 
@@ -766,7 +855,8 @@ int bitmap_allocate_region(unsigned long *bitmap, unsigned int pos, int order)
  * or -errno on failure.
  */
 static __always_inline
-int bitmap_find_free_region(unsigned long *bitmap, unsigned int bits, int order)
+int bitmap_find_free_region(unsigned long *__safec_bm_cb(bits) bitmap,
+			    unsigned int bits, int order)
 {
 	unsigned int pos, end;		/* scans bitmap by regions of size order */
 
@@ -820,7 +910,7 @@ int bitmap_find_free_region(unsigned long *bitmap, unsigned int bits, int order)
  * That is ``(u32 *)(&val)[0]`` gets the upper 32 bits,
  * but we expect the lower 32-bits of u64.
  */
-static __always_inline void bitmap_from_u64(unsigned long *dst, u64 mask)
+static __always_inline void bitmap_from_u64(unsigned long *__safec_bm_cb(64) dst, u64 mask)
 {
 	bitmap_from_arr64(dst, &mask, 64);
 }
@@ -836,7 +926,8 @@ static __always_inline void bitmap_from_u64(unsigned long *dst, u64 mask)
  * value is undefined.
  */
 static __always_inline
-unsigned long bitmap_read(const unsigned long *map, unsigned long start, unsigned long nbits)
+unsigned long bitmap_read(const unsigned long *__safec_bm_cb((start) + (nbits)) map,
+			  unsigned long start, unsigned long nbits)
 {
 	size_t index = BIT_WORD(start);
 	unsigned long offset = start % BITS_PER_LONG;
@@ -870,7 +961,8 @@ unsigned long bitmap_read(const unsigned long *map, unsigned long start, unsigne
  * For @nbits == 0 and @nbits > BITS_PER_LONG no writes are performed.
  */
 static __always_inline
-void bitmap_write(unsigned long *map, unsigned long value,
+void bitmap_write(unsigned long *__safec_bm_cb((start) + (nbits)) map,
+		  unsigned long value,
 		  unsigned long start, unsigned long nbits)
 {
 	size_t index;
@@ -902,6 +994,8 @@ void bitmap_write(unsigned long *map, unsigned long value,
 	bitmap_read(map, start, BITS_PER_BYTE)
 #define bitmap_set_value8(map, value, start)		\
 	bitmap_write(map, value, start, BITS_PER_BYTE)
+
+#undef __safec_bm_cb
 
 #endif /* __ASSEMBLER__ */
 

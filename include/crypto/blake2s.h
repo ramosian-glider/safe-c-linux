@@ -62,7 +62,8 @@ enum blake2s_iv {
 };
 
 static inline void __blake2s_init(struct blake2s_ctx *ctx, size_t outlen,
-				  const void *key, size_t keylen)
+				  const void *__safec_nullable __safec_sized_by_or_null(keylen) key,
+				  size_t keylen)
 {
 	ctx->h[0] = BLAKE2S_IV0 ^ (0x01010000 | keylen << 8 | outlen);
 	ctx->h[1] = BLAKE2S_IV1;
@@ -78,7 +79,7 @@ static inline void __blake2s_init(struct blake2s_ctx *ctx, size_t outlen,
 	ctx->f[1] = 0;
 	ctx->buflen = 0;
 	ctx->outlen = outlen;
-	if (keylen) {
+	if (key && keylen) {
 		memcpy(ctx->buf, key, keylen);
 		memset(&ctx->buf[keylen], 0, BLAKE2S_BLOCK_SIZE - keylen);
 		ctx->buflen = BLAKE2S_BLOCK_SIZE;
@@ -94,7 +95,9 @@ static inline void __blake2s_init(struct blake2s_ctx *ctx, size_t outlen,
  */
 static inline void blake2s_init(struct blake2s_ctx *ctx, size_t outlen)
 {
-	__blake2s_init(ctx, outlen, NULL, 0);
+	const void *__safec_nullable key = NULL;
+
+	__blake2s_init(ctx, outlen, key, 0);
 }
 
 /**
@@ -107,7 +110,8 @@ static inline void blake2s_init(struct blake2s_ctx *ctx, size_t outlen)
  * Context: Any context.
  */
 static inline void blake2s_init_key(struct blake2s_ctx *ctx, size_t outlen,
-				    const void *key, size_t keylen)
+				    const void *__safec_sized_by(keylen) key,
+				    size_t keylen)
 {
 	WARN_ON(IS_ENABLED(DEBUG) && (!outlen || outlen > BLAKE2S_HASH_SIZE ||
 		!key || !keylen || keylen > BLAKE2S_KEY_SIZE));
@@ -151,8 +155,8 @@ void blake2s_final(struct blake2s_ctx *ctx, u8 *out);
  *
  * Context: Any context.
  */
-static inline void blake2s(const u8 *key, size_t keylen,
-			   const u8 *in, size_t inlen,
+static inline void blake2s(const u8 *__safec_nullable __safec_counted_by_or_null(keylen) key,
+			   size_t keylen, const u8 *in, size_t inlen,
 			   u8 *out, size_t outlen)
 {
 	struct blake2s_ctx ctx;

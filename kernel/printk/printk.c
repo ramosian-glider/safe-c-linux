@@ -141,7 +141,7 @@ enum devkmsg_log_masks {
 
 static unsigned int __read_mostly devkmsg_log = DEVKMSG_LOG_MASK_DEFAULT;
 
-static int __control_devkmsg(char *str)
+static int __control_devkmsg(const char *__safec_nullable str)
 {
 	size_t len;
 
@@ -171,8 +171,17 @@ static int __control_devkmsg(char *str)
 
 static int __init control_devkmsg(char *str)
 {
-	if (__control_devkmsg(str) < 0) {
-		pr_warn("printk.devkmsg: bad option string '%s'\n", str);
+#ifdef __SAFE_C__
+	const char *__safec_nullable __null_terminated s;
+
+	__unsafe {
+		s = str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
+	}
+#else
+	const char *s = str;
+#endif
+	if (__control_devkmsg(s) < 0) {
+		pr_warn("printk.devkmsg: bad option string '%s'\n", s ?: "");
 		return 1;
 	}
 
@@ -203,7 +212,7 @@ int devkmsg_sysctl_set_loglvl(const struct ctl_table *table, int write,
 			      void *buffer, size_t *lenp, loff_t *ppos)
 {
 	char old_str[DEVKMSG_STR_MAX_SIZE];
-	unsigned int old;
+	unsigned int old = 0;
 	int err;
 
 	if (write) {
@@ -211,7 +220,7 @@ int devkmsg_sysctl_set_loglvl(const struct ctl_table *table, int write,
 			return -EINVAL;
 
 		old = devkmsg_log;
-		strscpy(old_str, devkmsg_log_str);
+		memcpy(old_str, devkmsg_log_str, sizeof(old_str));
 	}
 
 	err = proc_dostring(table, write, buffer, lenp, ppos);
@@ -219,7 +228,18 @@ int devkmsg_sysctl_set_loglvl(const struct ctl_table *table, int write,
 		return err;
 
 	if (write) {
+#ifdef __SAFE_C__
+		const char *__null_terminated s;
+
+		devkmsg_log_str[sizeof(devkmsg_log_str) - 1] = '\0';
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *,
+							   devkmsg_log_str);
+		}
+		err = __control_devkmsg(s);
+#else
 		err = __control_devkmsg(devkmsg_log_str);
+#endif
 
 		/*
 		 * Do not accept an unknown string OR a known string with
@@ -229,7 +249,7 @@ int devkmsg_sysctl_set_loglvl(const struct ctl_table *table, int write,
 
 			/* ... and restore old setting. */
 			devkmsg_log = old;
-			strscpy(devkmsg_log_str, old_str);
+			memcpy(devkmsg_log_str, old_str, sizeof(old_str));
 
 			return -EINVAL;
 		}
@@ -632,12 +652,6 @@ ok:
 	return security_syslog(type);
 }
 
-static void append_char(char **pp, char *e, char c)
-{
-	if (*pp < e)
-		*(*pp)++ = c;
-}
-
 static ssize_t info_print_ext_header(char *buf, size_t size,
 				     struct printk_info *info)
 {
@@ -659,11 +673,11 @@ static ssize_t info_print_ext_header(char *buf, size_t size,
 			 ts_usec, info->flags & LOG_CONT ? 'c' : '-', caller);
 }
 
-static ssize_t msg_add_ext_text(char *buf, size_t size,
-				const char *text, size_t text_len,
-				unsigned char endc)
+static ssize_t msg_add_ext_text(char *__safec_counted_by(size) buf, size_t size,
+				const char *__safec_counted_by(text_len) text,
+				size_t text_len, unsigned char endc)
 {
-	char *p = buf, *e = buf + size;
+	size_t len = 0;
 	size_t i;
 
 	/* escape non-printable characters */
@@ -671,46 +685,71 @@ static ssize_t msg_add_ext_text(char *buf, size_t size,
 		unsigned char c = text[i];
 
 		if (c < ' ' || c >= 127 || c == '\\')
-			p += scnprintf(p, e - p, "\\x%02x", c);
-		else
-			append_char(&p, e, c);
+			len += scnprintf(buf + len, size - len, "\\x%02x", c);
+		else if (len < size)
+			buf[len++] = c;
 	}
-	append_char(&p, e, endc);
+	if (len < size)
+		buf[len++] = endc;
 
-	return p - buf;
+	return len;
 }
 
-static ssize_t msg_add_dict_text(char *buf, size_t size,
+static ssize_t msg_add_dict_text(char *__safec_counted_by(size) buf, size_t size,
 				 const char *key, const char *val)
 {
 	size_t val_len = strlen(val);
-	ssize_t len;
+	size_t len;
 
 	if (!val_len)
 		return 0;
 
 	len = msg_add_ext_text(buf, size, "", 0, ' ');	/* dict prefix */
-	len += msg_add_ext_text(buf + len, size - len, key, strlen(key), '=');
-	len += msg_add_ext_text(buf + len, size - len, val, val_len, '\n');
+	len += msg_add_ext_text(buf + len, size - len,
+				__null_terminated_to_indexable(key),
+				strlen(key), '=');
+	len += msg_add_ext_text(buf + len, size - len,
+				__null_terminated_to_indexable(val),
+				val_len, '\n');
 
 	return len;
 }
 
-static ssize_t msg_print_ext_body(char *buf, size_t size,
-				  char *text, size_t text_len,
-				  struct dev_printk_info *dev_info)
+static ssize_t msg_print_ext_body(char *__safec_counted_by(size) buf, size_t size,
+				  char *__safec_counted_by(text_len) text, size_t text_len,
+				  struct dev_printk_info *__safec_nullable dev_info)
 {
-	ssize_t len;
+	size_t len;
 
 	len = msg_add_ext_text(buf, size, text, text_len, '\n');
 
 	if (!dev_info)
 		goto out;
 
+#ifdef __SAFE_C__
+	{
+		char subsys_buf[sizeof(dev_info->subsystem)];
+		char dev_buf[sizeof(dev_info->device)];
+		const char *__null_terminated subsys;
+		const char *__null_terminated dev;
+
+		__unsafe {
+			memcpy(subsys_buf, dev_info->subsystem, sizeof(subsys_buf));
+			subsys_buf[sizeof(subsys_buf) - 1] = '\0';
+			memcpy(dev_buf, dev_info->device, sizeof(dev_buf));
+			dev_buf[sizeof(dev_buf) - 1] = '\0';
+			subsys = __unsafe_forge_null_terminated(const char *, subsys_buf);
+			dev = __unsafe_forge_null_terminated(const char *, dev_buf);
+		}
+		len += msg_add_dict_text(buf + len, size - len, "SUBSYSTEM", subsys);
+		len += msg_add_dict_text(buf + len, size - len, "DEVICE", dev);
+	}
+#else
 	len += msg_add_dict_text(buf + len, size - len, "SUBSYSTEM",
 				 dev_info->subsystem);
 	len += msg_add_dict_text(buf + len, size - len, "DEVICE",
 				 dev_info->device);
+#endif
 out:
 	return len;
 }
@@ -722,6 +761,28 @@ struct devkmsg_user {
 	struct mutex lock;
 	struct printk_buffers pbufs;
 };
+
+#ifdef __SAFE_C__
+__unsafe static inline struct devkmsg_user *__safec_file_devkmsg(struct file *file)
+{
+	return (struct devkmsg_user *)file->private_data;
+}
+
+__unsafe static inline void *__safec_devkmsg_to_void(struct devkmsg_user *user)
+{
+	return (void *)user;
+}
+#else
+static inline struct devkmsg_user *__safec_file_devkmsg(struct file *file)
+{
+	return file->private_data;
+}
+
+static inline void *__safec_devkmsg_to_void(struct devkmsg_user *user)
+{
+	return user;
+}
+#endif
 
 static __printf(3, 4) __cold
 int devkmsg_emit(int facility, int level, const char *fmt, ...)
@@ -742,7 +803,7 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 	int level = default_message_loglevel;
 	int facility = 1;	/* LOG_USER */
 	struct file *file = iocb->ki_filp;
-	struct devkmsg_user *user = file->private_data;
+	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
 	size_t len = iov_iter_count(from);
 	ssize_t ret = len;
 
@@ -755,8 +816,18 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 
 	/* Ratelimit when not explicitly enabled. */
 	if (!(devkmsg_log & DEVKMSG_LOG_MASK_ON)) {
+#ifdef __SAFE_C__
+		bool ok;
+
+		__unsafe {
+			ok = ___ratelimit(&user->rs, current->comm);
+		}
+		if (!ok)
+			return ret;
+#else
 		if (!___ratelimit(&user->rs, current->comm))
 			return ret;
+#endif
 	}
 
 	buf = kmalloc(len+1, GFP_KERNEL);
@@ -780,8 +851,29 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 	 */
 	line = buf;
 	if (line[0] == '<') {
-		char *endp = NULL;
 		unsigned int u;
+#ifdef __SAFE_C__
+		char *__single endp = 0;
+		bool matched = false;
+		size_t skip = 0;
+
+		__unsafe {
+			const char *cp = __unsafe_forge_null_terminated(const char *,
+									line + 1);
+			u = simple_strtoul(cp, &endp, 10);
+			if (endp && endp[0] == '>') {
+				matched = true;
+				skip = (size_t)(endp - buf) + 1;
+			}
+		}
+		if (matched) {
+			level = LOG_LEVEL(u);
+			if (LOG_FACILITY(u) != 0)
+				facility = LOG_FACILITY(u);
+			line = buf + skip;
+		}
+#else
+		char *endp = NULL;
 
 		u = simple_strtoul(line + 1, &endp, 10);
 		if (endp && endp[0] == '>') {
@@ -791,9 +883,21 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 			endp++;
 			line = endp;
 		}
+#endif
 	}
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, line);
+		}
+		devkmsg_emit(facility, level, "%s", s);
+	}
+#else
 	devkmsg_emit(facility, level, "%s", line);
+#endif
 	kfree(buf);
 	return ret;
 }
@@ -801,7 +905,7 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 static ssize_t devkmsg_read(struct file *file, char __user *buf,
 			    size_t count, loff_t *ppos)
 {
-	struct devkmsg_user *user = file->private_data;
+	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
 	char *outbuf = &user->pbufs.outbuf[0];
 	struct printk_message pmsg = {
 		.pbufs = &user->pbufs,
@@ -869,7 +973,7 @@ out:
  */
 static loff_t devkmsg_llseek(struct file *file, loff_t offset, int whence)
 {
-	struct devkmsg_user *user = file->private_data;
+	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
 	loff_t ret = 0;
 
 	if (offset)
@@ -900,7 +1004,7 @@ static loff_t devkmsg_llseek(struct file *file, loff_t offset, int whence)
 
 static __poll_t devkmsg_poll(struct file *file, poll_table *wait)
 {
-	struct devkmsg_user *user = file->private_data;
+	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
 	struct printk_info info;
 	__poll_t ret = 0;
 
@@ -940,17 +1044,19 @@ static int devkmsg_open(struct inode *inode, struct file *file)
 	ratelimit_default_init(&user->rs);
 	ratelimit_set_flags(&user->rs, RATELIMIT_MSG_ON_RELEASE);
 
-	mutex_init(&user->lock);
+	__unsafe {
+		mutex_init(&user->lock);
+	}
 
 	atomic64_set(&user->seq, prb_first_valid_seq(prb));
 
-	file->private_data = user;
+	file->private_data = __safec_devkmsg_to_void(user);
 	return 0;
 }
 
 static int devkmsg_release(struct inode *inode, struct file *file)
 {
-	struct devkmsg_user *user = file->private_data;
+	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
 
 	ratelimit_state_exit(&user->rs);
 
@@ -1062,7 +1168,17 @@ static int __init log_buf_len_setup(char *str)
 	if (!str)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		char *_Unchecked __single endp = 0;
+		const char *__null_terminated s =
+			__unsafe_forge_null_terminated(const char *, str);
+
+		size = memparse(s, &endp);
+	}
+#else
 	size = memparse(str, &str);
+#endif
 
 	log_buf_len_update(size);
 
@@ -1114,10 +1230,17 @@ static unsigned int __init add_to_rb(struct printk_ringbuffer *rb,
 	struct prb_reserved_entry e;
 	struct printk_record dest_r;
 
+	if (!r->info || !r->text_buf)
+		return 0;
+
 	prb_rec_init_wr(&dest_r, r->info->text_len);
 
 	if (!prb_reserve(&e, rb, &dest_r))
 		return 0;
+	if (!dest_r.info || !dest_r.text_buf) {
+		prb_final_commit(&e);
+		return 0;
+	}
 
 	memcpy(&dest_r.text_buf[0], &r->text_buf[0], r->info->text_len);
 	dest_r.info->text_len = r->info->text_len;
@@ -1148,16 +1271,16 @@ static void print_log_buf_usage_stats(void)
 
 void __init setup_log_buf(int early)
 {
-	struct printk_info *new_infos;
+	struct printk_info *__single new_infos;
 	unsigned int new_descs_count;
-	struct prb_desc *new_descs;
+	struct prb_desc *__single new_descs;
 	struct printk_info info;
 	struct printk_record r;
 	unsigned int text_size;
 	size_t new_descs_size;
 	size_t new_infos_size;
 	unsigned long flags;
-	char *new_log_buf;
+	char *__single new_log_buf;
 	unsigned int free;
 	u64 seq;
 
@@ -1189,7 +1312,13 @@ void __init setup_log_buf(int early)
 		goto out;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		new_log_buf = (char *__single)memblock_alloc(new_log_buf_len, LOG_ALIGN);
+	}
+#else
 	new_log_buf = memblock_alloc(new_log_buf_len, LOG_ALIGN);
+#endif
 	if (unlikely(!new_log_buf)) {
 		pr_err("log_buf_len: %lu text bytes not available\n",
 		       new_log_buf_len);
@@ -1197,7 +1326,13 @@ void __init setup_log_buf(int early)
 	}
 
 	new_descs_size = new_descs_count * sizeof(struct prb_desc);
+#ifdef __SAFE_C__
+	__unsafe {
+		new_descs = (struct prb_desc *__single)memblock_alloc(new_descs_size, LOG_ALIGN);
+	}
+#else
 	new_descs = memblock_alloc(new_descs_size, LOG_ALIGN);
+#endif
 	if (unlikely(!new_descs)) {
 		pr_err("log_buf_len: %zu desc bytes not available\n",
 		       new_descs_size);
@@ -1205,7 +1340,13 @@ void __init setup_log_buf(int early)
 	}
 
 	new_infos_size = new_descs_count * sizeof(struct printk_info);
+#ifdef __SAFE_C__
+	__unsafe {
+		new_infos = (struct printk_info *__single)memblock_alloc(new_infos_size, LOG_ALIGN);
+	}
+#else
 	new_infos = memblock_alloc(new_infos_size, LOG_ALIGN);
+#endif
 	if (unlikely(!new_infos)) {
 		pr_err("log_buf_len: %zu info bytes not available\n",
 		       new_infos_size);
@@ -1373,8 +1514,9 @@ static size_t print_caller(u32 id, char *buf)
 #define print_caller(id, buf) 0
 #endif
 
-static size_t info_print_prefix(const struct printk_info  *info, bool syslog,
-				bool time, char *buf)
+static size_t info_print_prefix(const struct printk_info *info, bool syslog,
+				bool time,
+				char *__safec_counted_by(PRINTK_PREFIX_MAX) buf)
 {
 	size_t len = 0;
 
@@ -1414,15 +1556,21 @@ static size_t info_print_prefix(const struct printk_info  *info, bool syslog,
 static size_t record_print_text(struct printk_record *r, bool syslog,
 				bool time)
 {
-	size_t text_len = r->info->text_len;
+	size_t text_len;
 	size_t buf_size = r->text_buf_size;
-	char *text = r->text_buf;
+	char *text;
 	char prefix[PRINTK_PREFIX_MAX];
 	bool truncated = false;
 	size_t prefix_len;
 	size_t line_len;
 	size_t len = 0;
 	char *next;
+
+	if (!r->info || !r->text_buf)
+		return 0;
+
+	text_len = r->info->text_len;
+	text = r->text_buf;
 
 	/*
 	 * If the message was truncated because the buffer was not large
@@ -1440,7 +1588,15 @@ static size_t record_print_text(struct printk_record *r, bool syslog,
 	 * @len:      number of bytes prepared in r->text_buf
 	 */
 	for (;;) {
+#ifdef __SAFE_C__
+		__unsafe {
+			void *__single m = memchr(text, '\n', text_len);
+			next = m ? __unsafe_forge_bidi_indexable(char *, m,
+					text_len - ((char *)m - text)) : NULL;
+		}
+#else
 		next = memchr(text, '\n', text_len);
+#endif
 		if (next) {
 			line_len = next - text;
 		} else {
@@ -1506,7 +1662,7 @@ static size_t record_print_text(struct printk_record *r, bool syslog,
 	 * string terminator is guaranteed to be available. The terminator is
 	 * not counted in the return value.
 	 */
-	if (buf_size > 0)
+	if (buf_size > 0 && r->text_buf)
 		r->text_buf[len] = 0;
 
 	return len;
@@ -1574,11 +1730,12 @@ static u64 find_first_fitting_seq(u64 start_seq, u64 max_seq, size_t size,
 }
 
 /* The caller is responsible for making sure @size is greater than 0. */
-static int syslog_print(char __user *buf, int size)
+static int syslog_print(char __user *__safec_counted_by(size) buf, int size)
 {
 	struct printk_info info;
 	struct printk_record r;
 	char *text;
+	int rem = size;
 	int len = 0;
 	u64 seq;
 
@@ -1625,7 +1782,7 @@ static int syslog_print(char __user *buf, int size)
 		size_t skip;
 		int err;
 
-		if (!prb_read_valid(prb, syslog_seq, &r))
+		if (!prb_read_valid(prb, syslog_seq, &r) || !r.info)
 			break;
 
 		if (r.info->seq != syslog_seq) {
@@ -1643,14 +1800,14 @@ static int syslog_print(char __user *buf, int size)
 
 		skip = syslog_partial;
 		n = record_print_text(&r, true, syslog_time);
-		if (n - syslog_partial <= size) {
+		if (n - syslog_partial <= rem) {
 			/* message fits into buffer, move forward */
 			syslog_seq = r.info->seq + 1;
 			n -= syslog_partial;
 			syslog_partial = 0;
 		} else if (!len){
 			/* partial read(), remember position */
-			n = size;
+			n = rem;
 			syslog_partial += n;
 		} else
 			n = 0;
@@ -1659,7 +1816,7 @@ static int syslog_print(char __user *buf, int size)
 			break;
 
 		mutex_unlock(&syslog_lock);
-		err = copy_to_user(buf, text + skip, n);
+		err = copy_to_user(buf + len, text + skip, n);
 		mutex_lock(&syslog_lock);
 
 		if (err) {
@@ -1669,16 +1826,15 @@ static int syslog_print(char __user *buf, int size)
 		}
 
 		len += n;
-		size -= n;
-		buf += n;
-	} while (size);
+		rem -= n;
+	} while (rem);
 out:
 	mutex_unlock(&syslog_lock);
 	kfree(text);
 	return len;
 }
 
-static int syslog_print_all(char __user *buf, int size, bool clear)
+static int syslog_print_all(char __user *__safec_counted_by(size) buf, int size, bool clear)
 {
 	struct printk_info info;
 	struct printk_record r;
@@ -1741,6 +1897,7 @@ int do_syslog(int type, char __user *buf, int len, int source)
 {
 	struct printk_info info;
 	bool clear = false;
+	__unsafe
 	static int saved_console_loglevel = LOGLEVEL_DEFAULT;
 	int error;
 
@@ -1760,7 +1917,19 @@ int do_syslog(int type, char __user *buf, int len, int source)
 			return 0;
 		if (!access_ok(buf, len))
 			return -EFAULT;
+#ifdef __SAFE_C__
+		{
+			char __user *__bidi_indexable ubuf;
+
+			__unsafe {
+				ubuf = __unsafe_forge_bidi_indexable(char __user *,
+								     buf, len);
+			}
+			error = syslog_print(ubuf, len);
+		}
+#else
 		error = syslog_print(buf, len);
+#endif
 		break;
 	/* Read/clear last kernel messages */
 	case SYSLOG_ACTION_READ_CLEAR:
@@ -1774,7 +1943,19 @@ int do_syslog(int type, char __user *buf, int len, int source)
 			return 0;
 		if (!access_ok(buf, len))
 			return -EFAULT;
+#ifdef __SAFE_C__
+		{
+			char __user *__bidi_indexable ubuf;
+
+			__unsafe {
+				ubuf = __unsafe_forge_bidi_indexable(char __user *,
+								     buf, len);
+			}
+			error = syslog_print_all(ubuf, len, clear);
+		}
+#else
 		error = syslog_print_all(buf, len, clear);
+#endif
 		break;
 	/* Clear ring buffer */
 	case SYSLOG_ACTION_CLEAR:
@@ -1867,7 +2048,7 @@ static struct lockdep_map console_owner_dep_map = {
 #endif
 
 static DEFINE_RAW_SPINLOCK(console_owner_lock);
-static struct task_struct *console_owner;
+static struct task_struct *__safec_nullable console_owner;
 static bool console_waiter;
 
 /**
@@ -1940,7 +2121,7 @@ int console_lock_spinning_disable_and_check(int cookie)
 
 	raw_spin_lock(&console_owner_lock);
 	waiter = READ_ONCE(console_waiter);
-	console_owner = NULL;
+	console_owner = 0;
 	raw_spin_unlock(&console_owner_lock);
 
 	if (!waiter) {
@@ -1979,7 +2160,11 @@ int console_lock_spinning_disable_and_check(int cookie)
  */
 static int console_trylock_spinning(void)
 {
+#ifdef __SAFE_C__
+	struct task_struct *__safec_nullable __single owner = 0;
+#else
 	struct task_struct *owner = NULL;
+#endif
 	bool waiter;
 	bool spin = false;
 	unsigned long flags;
@@ -2071,18 +2256,40 @@ static u8 printk_count_nmi_early;
  * Return a pointer to the dedicated counter for the CPU+context of the
  * caller.
  */
-static u8 *__printk_recursion_counter(void)
+static u8 *__safec_counted_by(1) __printk_recursion_counter(void)
 {
 #ifdef CONFIG_HAVE_NMI
 	if (in_nmi()) {
 		if (printk_percpu_data_ready())
+#ifdef __SAFE_C__
+			__unsafe {
+				return __unsafe_forge_bidi_indexable(u8 *,
+					this_cpu_ptr(&printk_count_nmi), 1);
+			}
+		__unsafe {
+			return __unsafe_forge_bidi_indexable(u8 *,
+				&printk_count_nmi_early, 1);
+		}
+#else
 			return this_cpu_ptr(&printk_count_nmi);
 		return &printk_count_nmi_early;
+#endif
 	}
 #endif
 	if (printk_percpu_data_ready())
+#ifdef __SAFE_C__
+		__unsafe {
+			return __unsafe_forge_bidi_indexable(u8 *,
+				this_cpu_ptr(&printk_count), 1);
+		}
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u8 *,
+			&printk_count_early, 1);
+	}
+#else
 		return this_cpu_ptr(&printk_count);
 	return &printk_count_early;
+#endif
 }
 
 /*
@@ -2184,8 +2391,8 @@ static int printk_info_get_cpu(const struct printk_info *info)
  *
  * Return: The length of the parsed level and control flags.
  */
-u16 printk_parse_prefix(const char *text, int *level,
-			enum printk_info_flags *flags)
+u16 printk_parse_prefix(const char *_Noescape text, int *__safec_nullable level,
+			enum printk_info_flags *__safec_nullable flags)
 {
 	u16 prefix_len = 0;
 	int kern_level;
@@ -2206,14 +2413,19 @@ u16 printk_parse_prefix(const char *text, int *level,
 		}
 
 		prefix_len += 2;
+#ifdef __SAFE_C__
+		text++;
+		text++;
+#else
 		text += 2;
+#endif
 	}
 
 	return prefix_len;
 }
 
 __printf(5, 0)
-static u16 printk_sprint(char *text, u16 size, int facility,
+static u16 printk_sprint(char *__safec_counted_by(size) text, u16 size, int facility,
 			 enum printk_info_flags *flags, const char *fmt,
 			 va_list args)
 {
@@ -2230,15 +2442,30 @@ static u16 printk_sprint(char *text, u16 size, int facility,
 	/* Strip log level and control flags. */
 	if (facility == 0) {
 		u16 prefix_len;
+#ifdef __SAFE_C__
+		const char *__null_terminated s;
 
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, text);
+		}
+		prefix_len = printk_parse_prefix(s, NULL, NULL);
+#else
 		prefix_len = printk_parse_prefix(text, NULL, NULL);
+#endif
 		if (prefix_len) {
 			text_len -= prefix_len;
 			memmove(text, text + prefix_len, text_len);
 		}
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *s = __unsafe_forge_null_terminated(const char *, text);
+		trace_console(s, text_len);
+	}
+#else
 	trace_console(text, text_len);
+#endif
 
 	return text_len;
 }
@@ -2325,7 +2552,8 @@ int vprintk_store(int facility, int level,
 
 	if (flags & LOG_CONT) {
 		prb_rec_init_wr(&r, reserve_size);
-		if (prb_reserve_in_last(&e, prb, &r, caller_id, PRINTKRB_RECORD_MAX)) {
+		if (prb_reserve_in_last(&e, prb, &r, caller_id, PRINTKRB_RECORD_MAX) &&
+		    r.info && r.text_buf) {
 			text_len = printk_sprint(&r.text_buf[r.info->text_len], reserve_size,
 						 facility, &flags, fmt, args);
 			r.info->text_len += text_len;
@@ -2358,6 +2586,10 @@ int vprintk_store(int facility, int level,
 		prb_rec_init_wr(&r, reserve_size + trunc_msg_len);
 		if (!prb_reserve(&e, prb, &r))
 			goto out;
+	}
+	if (!r.info || !r.text_buf) {
+		prb_final_commit(&e);
+		goto out;
 	}
 
 	/* fill message */
@@ -2525,7 +2757,7 @@ static bool __pr_flush(struct console *con, int timeout_ms, bool reset_on_progre
 #endif /* CONFIG_PRINTK */
 
 #ifdef CONFIG_EARLY_PRINTK
-struct console *early_console;
+struct console *__safec_nullable early_console;
 
 asmlinkage __visible void early_printk(const char *fmt, ...)
 {
@@ -2540,7 +2772,8 @@ asmlinkage __visible void early_printk(const char *fmt, ...)
 	n = vscnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
 
-	early_console->write(early_console, buf, n);
+	if (early_console->write)
+		early_console->write(early_console, buf, n);
 }
 #endif
 
@@ -2558,9 +2791,12 @@ static void set_user_specified(struct console_cmdline *c, bool user_specified)
 	console_set_on_cmdline = 1;
 }
 
-static int __add_preferred_console(const char *name, const short idx,
-				   const char *devname, char *options,
-				   char *brl_options, bool user_specified)
+static int __add_preferred_console(const char *__safec_nullable name,
+				   const short idx,
+				   const char *__safec_nullable devname,
+				   char *__safec_nullable options,
+				   char *__safec_nullable brl_options,
+				   bool user_specified)
 {
 	struct console_cmdline *c;
 	int i;
@@ -2610,9 +2846,18 @@ static int __add_preferred_console(const char *name, const short idx,
 
 static int __init console_msg_format_setup(char *str)
 {
-	if (!strcmp(str, "syslog"))
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+#else
+	const char *s = str;
+#endif
+	if (!strcmp(s, "syslog"))
 		console_msg_format = MSG_FORMAT_SYSLOG;
-	if (!strcmp(str, "default"))
+	if (!strcmp(s, "default"))
 		console_msg_format = MSG_FORMAT_DEFAULT;
 	return 1;
 }
@@ -2626,13 +2871,88 @@ static int __init console_setup(char *str)
 {
 	static_assert(sizeof(console_cmdline[0].devname) >= sizeof(console_cmdline[0].name) + 4);
 	char buf[sizeof(console_cmdline[0].devname)];
+#ifdef __SAFE_C__
+	char *__safec_nullable __single brl_options = 0;
+#else
 	char *brl_options = NULL;
-	char *ttyname = NULL;
-	char *devname = NULL;
-	char *options;
+#endif
+	char *__safec_nullable ttyname = NULL;
+	char *__safec_nullable devname = NULL;
+	char *__safec_nullable options;
 	char *s;
 	int idx;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		const char *__null_terminated str_s =
+			__unsafe_forge_null_terminated(const char *, str);
+		const char *__null_terminated s_nt;
+
+		if (str[0] == 0 || strcmp(str_s, "null") == 0) {
+			__add_preferred_console("ttynull", 0, NULL, NULL, NULL, true);
+			return 1;
+		}
+
+		if (_braille_console_setup(&str, &brl_options))
+			return 1;
+
+		str_s = __unsafe_forge_null_terminated(const char *, str);
+		{
+			const char *__null_terminated __safec_nullable opt =
+				strchr(str_s, ',');
+
+			if (opt) {
+				char *__bidi_indexable str_idx =
+					__unsafe_forge_bidi_indexable(char *, str,
+								      strlen(str_s) + 1);
+				char *__bidi_indexable opt_idx =
+					str_idx + ((unsigned long)opt - (unsigned long)str_s);
+
+				*(opt_idx++) = 0;
+				options = __unsafe_forge_single(char *, opt_idx);
+			} else {
+				options = NULL;
+			}
+		}
+
+		str_s = __unsafe_forge_null_terminated(const char *, str);
+		if (strchr(str_s, ':'))
+			devname = buf;
+		else
+			ttyname = buf;
+
+		if (ttyname && isdigit(str[0]))
+			scnprintf(buf, sizeof(buf), "ttyS%s", str_s);
+		else
+			strscpy(buf, str_s);
+
+#ifdef __sparc__
+		if (!strcmp(str_s, "ttya"))
+			strscpy(buf, "ttyS0");
+		if (!strcmp(str_s, "ttyb"))
+			strscpy(buf, "ttyS1");
+#endif
+
+		if (ttyname) {
+			for (s = ttyname; *s; s++) {
+				if (isdigit(*s))
+					break;
+			}
+			s_nt = __unsafe_forge_null_terminated(const char *, s);
+			idx = simple_strtoul(s_nt, NULL, 10);
+			*s = 0;
+		} else {
+			idx = -1;
+		}
+
+		__add_preferred_console(
+			ttyname ? __unsafe_forge_null_terminated(const char *, ttyname) : NULL,
+			idx,
+			devname ? __unsafe_forge_null_terminated(const char *, devname) : NULL,
+			options,
+			brl_options, true);
+	}
+#else
 	/*
 	 * console="" or console=null have been suggested as a way to
 	 * disable console output. Use ttynull that has been created
@@ -2686,6 +3006,7 @@ static int __init console_setup(char *str)
 	}
 
 	__add_preferred_console(ttyname, idx, devname, options, brl_options, true);
+#endif
 	return 1;
 }
 __setup("console=", console_setup);
@@ -3051,7 +3372,7 @@ bool printk_get_next_message(struct printk_message *pmsg, u64 seq,
 	else
 		prb_rec_init_rd(&r, &info, outbuf, outbuf_sz);
 
-	if (!prb_read_valid(prb, seq, &r))
+	if (!prb_read_valid(prb, seq, &r) || !r.info || !r.text_buf)
 		return false;
 
 	pmsg->seq = r.info->seq;
@@ -3162,7 +3483,15 @@ static bool console_emit_next_record(struct console *con, bool *handover, int co
 		 * or lockdep complaints.
 		 */
 
+#ifdef __SAFE_C__
+		__unsafe {
+			const char *s = __unsafe_forge_null_terminated(const char *,
+									outbuf);
+			con->write(con, s, pmsg.outbuf_len);
+		}
+#else
 		con->write(con, outbuf, pmsg.outbuf_len);
+#endif
 		con->seq = pmsg.seq + 1;
 	} else {
 		/*
@@ -3182,7 +3511,15 @@ static bool console_emit_next_record(struct console *con, bool *handover, int co
 		stop_critical_timings();
 
 		printk_legacy_allow_spinlock_enter();
+#ifdef __SAFE_C__
+		__unsafe {
+			const char *s = __unsafe_forge_null_terminated(const char *,
+									outbuf);
+			con->write(con, s, pmsg.outbuf_len);
+		}
+#else
 		con->write(con, outbuf, pmsg.outbuf_len);
+#endif
 		printk_legacy_allow_spinlock_exit();
 
 		start_critical_timings();
@@ -3653,7 +3990,7 @@ static int unregister_console_locked(struct console *console);
 /* True when system boot is far enough to create printer threads. */
 bool printk_kthreads_ready __ro_after_init;
 
-static struct task_struct *printk_legacy_kthread;
+static struct task_struct *__safec_nullable printk_legacy_kthread;
 
 static bool legacy_kthread_should_wakeup(void)
 {
@@ -3745,7 +4082,7 @@ static bool legacy_kthread_create(void)
 	 * It is important that console printing threads are scheduled
 	 * shortly after a printk call and with generous runtime budgets.
 	 */
-	sched_set_normal(printk_legacy_kthread, -20);
+	sched_set_normal(kt, -20);
 
 	return true;
 }
@@ -3758,7 +4095,7 @@ static bool legacy_kthread_create(void)
  * to transition back to atomic printing, thus providing a robust mechanism
  * for the final shutdown/reboot messages to be output.
  */
-static void printk_kthreads_shutdown(void *data)
+static void printk_kthreads_shutdown(void *__safec_nullable data)
 {
 	struct console *con;
 
@@ -3830,7 +4167,7 @@ static void printk_kthreads_check_locked(void)
 		}
 	} else if (printk_legacy_kthread) {
 		kthread_stop(printk_legacy_kthread);
-		printk_legacy_kthread = NULL;
+		printk_legacy_kthread = 0;
 	}
 
 	/*
@@ -3886,7 +4223,7 @@ static int __init keep_bootcon_setup(char *str)
 
 early_param("keep_bootcon", keep_bootcon_setup);
 
-static int console_call_setup(struct console *newcon, char *options)
+static int console_call_setup(struct console *newcon, char *__safec_nullable options)
 {
 	int err;
 
@@ -4068,15 +4405,19 @@ void register_console(struct console *newcon)
 	bool bootcon_registered = false;
 	bool realcon_registered = false;
 	struct console *con;
-	unsigned long flags;
+	unsigned long flags = 0;
 	u64 init_seq;
 	int err;
 
 	console_list_lock();
 
 	for_each_console(con) {
-		if (WARN(con == newcon, "console '%s%d' already registered\n",
-					 con->name, con->index)) {
+		bool dup;
+		__unsafe {
+			dup = WARN(con == newcon, "console '%s%d' already registered\n",
+				   con->name, con->index);
+		}
+		if (dup) {
 			goto unlock;
 		}
 
@@ -4088,8 +4429,10 @@ void register_console(struct console *newcon)
 
 	/* Do not register boot consoles when there already is a real one. */
 	if ((newcon->flags & CON_BOOT) && realcon_registered) {
-		pr_info("Too late to register bootconsole %s%d\n",
-			newcon->name, newcon->index);
+		__unsafe {
+			pr_info("Too late to register bootconsole %s%d\n",
+				newcon->name, newcon->index);
+		}
 		goto unlock;
 	}
 
@@ -4178,7 +4521,7 @@ void register_console(struct console *newcon)
 	 * Use the driver synchronization to ensure that the hardware is not
 	 * in use while this new console transitions to being registered.
 	 */
-	if (use_device_lock)
+	if (use_device_lock && newcon->device_lock)
 		newcon->device_lock(newcon, &flags);
 
 	/*
@@ -4196,7 +4539,10 @@ void register_console(struct console *newcon)
 		hlist_add_head_rcu(&newcon->node, &console_list);
 
 	} else {
-		hlist_add_behind_rcu(&newcon->node, console_list.first);
+		struct hlist_node *first = console_list.first;
+
+		if (first)
+			hlist_add_behind_rcu(&newcon->node, first);
 	}
 
 	/*
@@ -4206,7 +4552,7 @@ void register_console(struct console *newcon)
 	 */
 
 	/* This new console is now registered. */
-	if (use_device_lock)
+	if (use_device_lock && newcon->device_unlock)
 		newcon->device_unlock(newcon, flags);
 
 	console_sysfs_notify();
@@ -4257,7 +4603,7 @@ static int unregister_console_locked(struct console *console)
 	bool found_legacy_con = false;
 	bool found_nbcon_con = false;
 	bool found_boot_con = false;
-	unsigned long flags;
+	unsigned long flags = 0;
 	struct console *c;
 	int res;
 
@@ -4286,12 +4632,12 @@ static int unregister_console_locked(struct console *console)
 	 * Use the driver synchronization to ensure that the hardware is not
 	 * in use while this console transitions to being unregistered.
 	 */
-	if (use_device_lock)
+	if (use_device_lock && console->device_lock)
 		console->device_lock(console, &flags);
 
 	hlist_del_init_rcu(&console->node);
 
-	if (use_device_lock)
+	if (use_device_lock && console->device_unlock)
 		console->device_unlock(console, flags);
 
 	/*
@@ -4427,6 +4773,25 @@ void __init console_init(void)
 	 * set up the console device so that later boot sequences can
 	 * inform about problems etc..
 	 */
+#ifdef __SAFE_C__
+	{
+		size_t i, count = 0;
+
+		__unsafe {
+			count = __con_initcall_end - __con_initcall_start;
+			ce = __unsafe_forge_bidi_indexable(initcall_entry_t *,
+							   __con_initcall_start,
+							   count * sizeof(*ce));
+		}
+		trace_initcall_level("console");
+		for (i = 0; i < count; i++) {
+			call = initcall_from_entry(&ce[i]);
+			trace_initcall_start(call);
+			ret = call();
+			trace_initcall_finish(call, ret);
+		}
+	}
+#else
 	ce = __con_initcall_start;
 	trace_initcall_level("console");
 	while (ce < __con_initcall_end) {
@@ -4436,6 +4801,7 @@ void __init console_init(void)
 		trace_initcall_finish(call, ret);
 		ce++;
 	}
+#endif
 }
 
 /*
@@ -4488,8 +4854,10 @@ static int __init printk_late_init(void)
 			 * Please, consider moving the reported consoles out
 			 * of the init section.
 			 */
-			pr_warn("bootconsole [%s%d] uses init memory and must be disabled even before the real one is ready\n",
-				con->name, con->index);
+			__unsafe {
+				pr_warn("bootconsole [%s%d] uses init memory and must be disabled even before the real one is ready\n",
+					con->name, con->index);
+			}
 		}
 
 		unregister_console_locked(con);
@@ -4654,8 +5022,16 @@ static void pending_output_fn(struct irq_work *irq_work)
 	}
 }
 
-static struct irq_work pending_wakeup_work = IRQ_WORK_INIT_LAZY(pending_wake_fn);
-static struct irq_work pending_output_work = IRQ_WORK_INIT_LAZY(pending_output_fn);
+static struct irq_work pending_wakeup_work = {
+	.node = { .u_flags = IRQ_WORK_LAZY },
+	.func = pending_wake_fn,
+	.irqwait = __RCUWAIT_INITIALIZER(pending_wakeup_work.irqwait),
+};
+static struct irq_work pending_output_work = {
+	.node = { .u_flags = IRQ_WORK_LAZY },
+	.func = pending_output_fn,
+	.irqwait = __RCUWAIT_INITIALIZER(pending_output_work.irqwait),
+};
 
 static void __wake_up_klogd(int val)
 {
@@ -4948,11 +5324,21 @@ bool kmsg_dump_get_line(struct kmsg_dump_iter *iter, bool syslog,
 	if (iter->cur_seq < min_seq)
 		iter->cur_seq = min_seq;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		prb_rec_init_rd(&r, &info,
+				line ? __unsafe_forge_bidi_indexable(char *,
+								     line, size)
+				     : NULL,
+				size);
+	}
+#else
 	prb_rec_init_rd(&r, &info, line, size);
+#endif
 
 	/* Read text or count text lines? */
 	if (line) {
-		if (!prb_read_valid(prb, iter->cur_seq, &r))
+		if (!prb_read_valid(prb, iter->cur_seq, &r) || !r.info)
 			goto out;
 		l = record_print_text(&r, syslog, printk_time);
 	} else {
@@ -4965,6 +5351,8 @@ bool kmsg_dump_get_line(struct kmsg_dump_iter *iter, bool syslog,
 
 	}
 
+	if (!r.info)
+		goto out;
 	iter->cur_seq = r.info->seq + 1;
 	ret = true;
 out:
@@ -5004,9 +5392,14 @@ bool kmsg_dump_get_buffer(struct kmsg_dump_iter *iter, bool syslog,
 	size_t len = 0;
 	bool ret = false;
 	bool time = printk_time;
+	char *b;
 
 	if (!buf || !size)
 		goto out;
+
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(char *, buf, size);
+	}
 
 	if (iter->cur_seq < min_seq)
 		iter->cur_seq = min_seq;
@@ -5037,16 +5430,16 @@ bool kmsg_dump_get_buffer(struct kmsg_dump_iter *iter, bool syslog,
 	 */
 	next_seq = seq;
 
-	prb_rec_init_rd(&r, &info, buf, size);
+	prb_rec_init_rd(&r, &info, b, size);
 
 	prb_for_each_record(seq, prb, seq, &r) {
-		if (r.info->seq >= iter->next_seq)
+		if (!r.info || r.info->seq >= iter->next_seq)
 			break;
 
 		len += record_print_text(&r, syslog, time);
 
 		/* Adjust record to store to remaining buffer space. */
-		prb_rec_init_rd(&r, &info, buf + len, size - len);
+		prb_rec_init_rd(&r, &info, b + len, size - len);
 	}
 
 	iter->next_seq = next_seq;

@@ -32,7 +32,11 @@ static inline void fill_clock_configuration(struct vdso_clock *vc, const struct 
 {
 	vc->cycle_last	= base->cycle_last;
 #ifdef CONFIG_GENERIC_VDSO_OVERFLOW_PROTECT
-	vc->max_cycles	= base->clock->max_cycles;
+	{
+		const struct clocksource *cs = base->clock;
+
+		vc->max_cycles	= cs ? cs->max_cycles : 0;
+	}
 #endif
 	vc->mask	= base->mask;
 	vc->mult	= base->mult;
@@ -92,7 +96,11 @@ void update_vsyscall(struct timekeeper *tk)
 	/* copy vsyscall data */
 	vdso_write_begin(vdata);
 
-	clock_mode = tk->tkr_mono.clock->vdso_clock_mode;
+	{
+		const struct clocksource *cs = tk->tkr_mono.clock;
+
+		clock_mode = cs ? cs->vdso_clock_mode : VDSO_CLOCKMODE_NONE;
+	}
 	vc[CS_HRES_COARSE].clock_mode	= clock_mode;
 	vc[CS_RAW].clock_mode		= clock_mode;
 
@@ -154,7 +162,11 @@ void vdso_time_update_aux(struct timekeeper *tk)
 
 	vc = &vdata->aux_clock_data[tk->id - TIMEKEEPER_AUX_FIRST];
 	vdso_ts = &vc->basetime[VDSO_BASE_AUX];
-	clock_mode = tk->tkr_mono.clock->vdso_clock_mode;
+	{
+		const struct clocksource *cs = tk->tkr_mono.clock;
+
+		clock_mode = cs ? cs->vdso_clock_mode : VDSO_CLOCKMODE_NONE;
+	}
 	if (!tk->clock_valid)
 		clock_mode = VDSO_CLOCKMODE_NONE;
 

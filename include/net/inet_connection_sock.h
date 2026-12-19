@@ -153,7 +153,11 @@ struct inet_connection_sock {
 
 static inline void *inet_csk_ca(const struct sock *sk)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(void *, (unsigned long)inet_csk(sk)->icsk_ca_priv); }
+#else
 	return (void *)inet_csk(sk)->icsk_ca_priv;
+#endif
 }
 
 struct sock *inet_csk_clone_lock(const struct sock *sk,

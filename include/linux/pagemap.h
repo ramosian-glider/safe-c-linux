@@ -122,7 +122,11 @@ static inline errseq_t filemap_sample_wb_err(struct address_space *mapping)
  */
 static inline errseq_t file_sample_sb_err(struct file *file)
 {
-	return errseq_sample(&file->f_path.dentry->d_sb->s_wb_err);
+	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+
+	if (!dentry)
+		return 0;
+	return errseq_sample(&dentry->d_sb->s_wb_err);
 }
 
 /*
@@ -164,7 +168,7 @@ static inline bool mapping_empty(const struct address_space *mapping)
  */
 static inline bool mapping_shrinkable(const struct address_space *mapping)
 {
-	void *head;
+	void *__single __safec_nullable head;
 
 	/*
 	 * On highmem systems, there could be lowmem pressure from the
@@ -545,7 +549,7 @@ static inline size_t mapping_max_folio_size(const struct address_space *mapping)
 	return PAGE_SIZE << mapping_max_folio_order(mapping);
 }
 
-struct address_space *folio_mapping(const struct folio *folio);
+struct address_space *__safec_nullable folio_mapping(const struct folio *folio);
 
 /**
  * folio_flush_mapping - Find the file mapping this folio belongs to.
@@ -559,7 +563,7 @@ struct address_space *folio_mapping(const struct folio *folio);
  * writing cache flushing code, you want either folio_mapping() or
  * folio_file_mapping().
  */
-static inline struct address_space *folio_flush_mapping(struct folio *folio)
+static inline struct address_space *__safec_nullable folio_flush_mapping(struct folio *folio)
 {
 	if (unlikely(folio_test_swapcache(folio)))
 		return NULL;
@@ -578,7 +582,20 @@ static inline struct address_space *folio_flush_mapping(struct folio *folio)
  */
 static inline struct inode *folio_inode(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	struct address_space *__safec_nullable mapping;
+	struct inode *__ret;
+
+	__unsafe {
+		mapping = folio->mapping;
+		if (unlikely(!mapping))
+			__builtin_trap();
+		__ret = mapping->host;
+	}
+	return __ret;
+#else
 	return folio->mapping->host;
+#endif
 }
 
 /**
@@ -592,7 +609,7 @@ static inline struct inode *folio_inode(struct folio *folio)
 static inline void folio_attach_private(struct folio *folio, void *data)
 {
 	folio_get(folio);
-	folio->private = data;
+	__unsafe { folio->private = data; }
 }
 
 /**
@@ -606,12 +623,19 @@ static inline void folio_attach_private(struct folio *folio, void *data)
  *
  * Return: Data that was previously attached to the folio.
  */
-static inline void *folio_change_private(struct folio *folio, void *data)
+static inline void *__safec_nullable folio_change_private(struct folio *folio, void *__safec_nullable data)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable old = folio_get_private(folio);
+
+	__unsafe { folio->private = data; }
+	return old;
+#else
 	void *old = folio_get_private(folio);
 
 	folio->private = data;
 	return old;
+#endif
 }
 
 /**
@@ -623,8 +647,18 @@ static inline void *folio_change_private(struct folio *folio, void *data)
  *
  * Return: Data that was attached to the folio.
  */
-static inline void *folio_detach_private(struct folio *folio)
+static inline void *__safec_nullable folio_detach_private(struct folio *folio)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable data = folio_get_private(folio);
+
+	if (!data)
+		return NULL;
+	__unsafe { folio->private = NULL; }
+	folio_put(folio);
+
+	return data;
+#else
 	void *data = folio_get_private(folio);
 
 	if (!data)
@@ -633,6 +667,7 @@ static inline void *folio_detach_private(struct folio *folio)
 	folio_put(folio);
 
 	return data;
+#endif
 }
 
 static inline void attach_page_private(struct page *page, void *data)
@@ -640,17 +675,17 @@ static inline void attach_page_private(struct page *page, void *data)
 	folio_attach_private(page_folio(page), data);
 }
 
-static inline void *detach_page_private(struct page *page)
+static inline void *__safec_nullable detach_page_private(struct page *page)
 {
 	return folio_detach_private(page_folio(page));
 }
 
 #ifdef CONFIG_NUMA
-struct folio *filemap_alloc_folio_noprof(gfp_t gfp, unsigned int order,
-		struct mempolicy *policy);
+struct folio *__safec_nullable filemap_alloc_folio_noprof(gfp_t gfp, unsigned int order,
+		struct mempolicy *__safec_nullable policy);
 #else
-static inline struct folio *filemap_alloc_folio_noprof(gfp_t gfp, unsigned int order,
-		struct mempolicy *policy)
+static inline struct folio *__safec_nullable filemap_alloc_folio_noprof(gfp_t gfp, unsigned int order,
+		struct mempolicy *__safec_nullable policy)
 {
 	return folio_alloc_noprof(gfp, order);
 }
@@ -659,9 +694,19 @@ static inline struct folio *filemap_alloc_folio_noprof(gfp_t gfp, unsigned int o
 #define filemap_alloc_folio(...)				\
 	alloc_hooks(filemap_alloc_folio_noprof(__VA_ARGS__))
 
-static inline struct page *__page_cache_alloc(gfp_t gfp)
+static inline struct page *__safec_nullable __page_cache_alloc(gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	struct page *__safec_nullable __ret;
+	struct folio *__safec_nullable __folio = filemap_alloc_folio(gfp, 0, NULL);
+
+	if (!__folio)
+		return NULL;
+	__unsafe { __ret = &__folio->page; }
+	return __ret;
+#else
 	return &filemap_alloc_folio(gfp, 0, NULL)->page;
+#endif
 }
 
 static inline gfp_t readahead_gfp_mask(struct address_space *x)
@@ -748,7 +793,7 @@ static inline fgf_t fgf_set_order(size_t size)
 
 void *filemap_get_entry(struct address_space *mapping, pgoff_t index);
 struct folio *__filemap_get_folio_mpol(struct address_space *mapping,
-		pgoff_t index, fgf_t fgf_flags, gfp_t gfp, struct mempolicy *policy);
+		pgoff_t index, fgf_t fgf_flags, gfp_t gfp, struct mempolicy *__safec_nullable policy);
 struct page *pagecache_get_page(struct address_space *mapping, pgoff_t index,
 		fgf_t fgp_flags, gfp_t gfp);
 
@@ -938,7 +983,13 @@ static inline struct page *grab_cache_page_nowait(struct address_space *mapping,
  */
 static inline pgoff_t folio_next_index(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	pgoff_t __ret;
+	__unsafe { __ret = folio->index + folio_nr_pages(folio); }
+	return __ret;
+#else
 	return folio->index + folio_nr_pages(folio);
+#endif
 }
 
 /**
@@ -979,7 +1030,15 @@ static inline struct page *folio_file_page(struct folio *folio, pgoff_t index)
 static inline bool folio_contains(const struct folio *folio, pgoff_t index)
 {
 	VM_WARN_ON_ONCE_FOLIO(folio_test_swapcache(folio), folio);
+#ifdef __SAFE_C__
+	{
+		bool __ret;
+		__unsafe { __ret = index - folio->index < folio_nr_pages(folio); }
+		return __ret;
+	}
+#else
 	return index - folio->index < folio_nr_pages(folio);
+#endif
 }
 
 unsigned filemap_get_folios(struct address_space *mapping, pgoff_t *start,
@@ -992,22 +1051,22 @@ unsigned filemap_get_folios_dirty(struct address_space *mapping,
 		pgoff_t *start, pgoff_t end, struct folio_batch *fbatch);
 
 struct folio *read_cache_folio(struct address_space *, pgoff_t index,
-		filler_t *filler, struct file *file);
+		filler_t *__safec_nullable filler, struct file *__safec_nullable file);
 struct folio *mapping_read_folio_gfp(struct address_space *, pgoff_t index,
 		gfp_t flags);
 struct page *read_cache_page(struct address_space *, pgoff_t index,
-		filler_t *filler, struct file *file);
+		filler_t *__safec_nullable filler, struct file *__safec_nullable file);
 extern struct page * read_cache_page_gfp(struct address_space *mapping,
 				pgoff_t index, gfp_t gfp_mask);
 
 static inline struct page *read_mapping_page(struct address_space *mapping,
-				pgoff_t index, struct file *file)
+				pgoff_t index, struct file *__safec_nullable file)
 {
 	return read_cache_page(mapping, index, NULL, file);
 }
 
 static inline struct folio *read_mapping_folio(struct address_space *mapping,
-				pgoff_t index, struct file *file)
+				pgoff_t index, struct file *__safec_nullable file)
 {
 	return read_cache_folio(mapping, index, NULL, file);
 }
@@ -1030,7 +1089,13 @@ static inline struct folio *read_mapping_folio(struct address_space *mapping,
 static inline pgoff_t page_pgoff(const struct folio *folio,
 		const struct page *page)
 {
+#ifdef __SAFE_C__
+	pgoff_t __ret;
+	__unsafe { __ret = folio->index + folio_page_idx(folio, page); }
+	return __ret;
+#else
 	return folio->index + folio_page_idx(folio, page);
+#endif
 }
 
 /**
@@ -1039,7 +1104,13 @@ static inline pgoff_t page_pgoff(const struct folio *folio,
  */
 static inline loff_t folio_pos(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	loff_t __ret;
+	__unsafe { __ret = ((loff_t)folio->index) * PAGE_SIZE; }
+	return __ret;
+#else
 	return ((loff_t)folio->index) * PAGE_SIZE;
+#endif
 }
 
 /*
@@ -1057,7 +1128,13 @@ static inline loff_t page_offset(struct page *page)
  */
 static inline pgoff_t folio_pgoff(const struct folio *folio)
 {
+#ifdef __SAFE_C__
+	pgoff_t __ret;
+	__unsafe { __ret = folio->index; }
+	return __ret;
+#else
 	return folio->index;
+#endif
 }
 
 /**
@@ -1319,7 +1396,7 @@ static inline void folio_cancel_dirty(struct folio *folio)
 bool folio_clear_dirty_for_io(struct folio *folio);
 bool clear_page_dirty_for_io(struct page *page);
 void folio_invalidate(struct folio *folio, size_t offset, size_t length);
-bool noop_dirty_folio(struct address_space *mapping, struct folio *folio);
+bool noop_dirty_folio(struct address_space *__safec_nullable mapping, struct folio *folio);
 
 #ifdef CONFIG_MIGRATION
 int filemap_migrate_folio(struct address_space *mapping, struct folio *dst,
@@ -1344,7 +1421,7 @@ int add_to_page_cache_lru(struct page *page, struct address_space *mapping,
 int filemap_add_folio(struct address_space *mapping, struct folio *folio,
 		pgoff_t index, gfp_t gfp);
 void filemap_remove_folio(struct folio *folio);
-void __filemap_remove_folio(struct folio *folio, void *shadow);
+void __filemap_remove_folio(struct folio *folio, void *__safec_nullable shadow);
 void replace_page_cache_folio(struct folio *old, struct folio *new);
 void delete_from_page_cache_batch(struct address_space *mapping,
 				  struct folio_batch *fbatch);
@@ -1354,7 +1431,7 @@ loff_t mapping_seek_hole_data(struct address_space *, loff_t start, loff_t end,
 
 /* Must be non-static for BPF error injection */
 int __filemap_add_folio(struct address_space *mapping, struct folio *folio,
-		pgoff_t index, gfp_t gfp, void **shadowp);
+		pgoff_t index, gfp_t gfp, void *__safec_nullable *__safec_nullable shadowp);
 
 bool filemap_range_has_writeback(struct address_space *mapping,
 				 loff_t start_byte, loff_t end_byte);
@@ -1473,7 +1550,13 @@ void page_cache_async_readahead(struct address_space *mapping,
 		struct file_ra_state *ra, struct file *file,
 		struct folio *folio, unsigned long req_count)
 {
+#ifdef __SAFE_C__
+	pgoff_t __idx;
+	__unsafe { __idx = folio->index; }
+	DEFINE_READAHEAD(ractl, file, ra, mapping, __idx);
+#else
 	DEFINE_READAHEAD(ractl, file, ra, mapping, folio->index);
+#endif
 	page_cache_async_ra(&ractl, folio, req_count);
 }
 
@@ -1490,6 +1573,25 @@ static inline void __readahead_advance(struct readahead_control *rac)
 	rac->_batch_count = 0;
 }
 
+#ifdef __SAFE_C__
+static inline struct folio *__safec_nullable __readahead_folio(struct readahead_control *ractl)
+{
+	struct folio *__single folio;
+
+	BUG_ON(ractl->_batch_count > ractl->_nr_pages);
+	__readahead_advance(ractl);
+	ractl->_forward = true;
+
+	if (!ractl->_nr_pages)
+		return NULL;
+
+	__unsafe { folio = (struct folio *)xa_load(&ractl->mapping->i_pages, ractl->_index); }
+	VM_BUG_ON_FOLIO(!folio_test_locked(folio), folio);
+	ractl->_batch_count = folio_nr_pages(folio);
+
+	return folio;
+}
+#else
 static inline struct folio *__readahead_folio(struct readahead_control *ractl)
 {
 	struct folio *folio;
@@ -1507,6 +1609,7 @@ static inline struct folio *__readahead_folio(struct readahead_control *ractl)
 
 	return folio;
 }
+#endif
 
 /**
  * readahead_folio - Get the next folio to read.
@@ -1516,9 +1619,9 @@ static inline struct folio *__readahead_folio(struct readahead_control *ractl)
  * all I/O to that folio has completed.
  * Return: A pointer to the next folio, or %NULL if we are done.
  */
-static inline struct folio *readahead_folio(struct readahead_control *ractl)
+static inline struct folio *__safec_nullable readahead_folio(struct readahead_control *ractl)
 {
-	struct folio *folio = __readahead_folio(ractl);
+	struct folio *__single __safec_nullable folio = __readahead_folio(ractl);
 
 	if (folio)
 		folio_put(folio);
@@ -1536,6 +1639,31 @@ static inline struct folio *readahead_folio(struct readahead_control *ractl)
  * Context: The folio is locked.
  * Return: A pointer to the next folio, or %NULL when done.
  */
+#ifdef __SAFE_C__
+static inline struct folio *__safec_nullable readahead_folio_last(struct readahead_control *ractl)
+{
+	struct folio *__single folio;
+
+	/* Drop the previously returned batch from the remaining range. */
+	__readahead_advance(ractl);
+	ractl->_forward = false;
+
+	if (!ractl->_nr_pages)
+		return NULL;
+
+	/* xa_load() follows sibling entries, so a tail index returns the head */
+	__unsafe {
+		folio = (struct folio *)xa_load(&ractl->mapping->i_pages,
+				ractl->_index + ractl->_nr_pages - 1);
+	}
+	VM_WARN_ON_ONCE_FOLIO(!folio_test_locked(folio), folio);
+
+	ractl->_batch_count = folio_nr_pages(folio);
+
+	folio_put(folio);
+	return folio;
+}
+#else
 static inline struct folio *readahead_folio_last(struct readahead_control *ractl)
 {
 	struct folio *folio;
@@ -1557,13 +1685,26 @@ static inline struct folio *readahead_folio_last(struct readahead_control *ractl
 	folio_put(folio);
 	return folio;
 }
+#endif
 
 static inline unsigned int __readahead_batch(struct readahead_control *rac,
 		struct page **array, unsigned int array_sz)
 {
 	unsigned int i = 0;
+#ifdef __SAFE_C__
+	struct xa_state xas = { .xa = &rac->mapping->i_pages };
+	struct folio *__single folio;
+	struct page **__bidi_indexable __array;
+
+	xas_reset(&xas);
+	__unsafe {
+		__array = __unsafe_forge_bidi_indexable(struct page **, array,
+			(unsigned long)array_sz * sizeof(struct page *));
+	}
+#else
 	XA_STATE(xas, &rac->mapping->i_pages, 0);
 	struct folio *folio;
+#endif
 
 	BUG_ON(rac->_batch_count > rac->_nr_pages);
 	__readahead_advance(rac);
@@ -1571,6 +1712,19 @@ static inline unsigned int __readahead_batch(struct readahead_control *rac,
 
 	xas_set(&xas, rac->_index);
 	rcu_read_lock();
+#ifdef __SAFE_C__
+	__unsafe {
+		xas_for_each(&xas, folio, rac->_index + rac->_nr_pages - 1) {
+			if (xas_retry(&xas, folio))
+				continue;
+			VM_BUG_ON_FOLIO(!folio_test_locked(folio), folio);
+			__array[i++] = folio_page(folio, 0);
+			rac->_batch_count += folio_nr_pages(folio);
+			if (i == array_sz)
+				break;
+		}
+	}
+#else
 	xas_for_each(&xas, folio, rac->_index + rac->_nr_pages - 1) {
 		if (xas_retry(&xas, folio))
 			continue;
@@ -1580,6 +1734,7 @@ static inline unsigned int __readahead_batch(struct readahead_control *rac,
 		if (i == array_sz)
 			break;
 	}
+#endif
 	rcu_read_unlock();
 
 	return i;
@@ -1651,6 +1806,23 @@ static inline ssize_t folio_mkwrite_check_truncate(const struct folio *folio,
 	pgoff_t index = size >> PAGE_SHIFT;
 	size_t offset = offset_in_folio(folio, size);
 
+#ifdef __SAFE_C__
+	bool __has_mapping;
+	pgoff_t __f_idx;
+	__unsafe {
+		__has_mapping = !!folio->mapping;
+		__f_idx = folio->index;
+	}
+	if (!__has_mapping)
+		return -EFAULT;
+
+	/* folio is wholly inside EOF */
+	if (folio_next_index(folio) - 1 < index)
+		return folio_size(folio);
+	/* folio is wholly past EOF */
+	if (__f_idx > index || !offset)
+		return -EFAULT;
+#else
 	if (!folio->mapping)
 		return -EFAULT;
 
@@ -1660,6 +1832,7 @@ static inline ssize_t folio_mkwrite_check_truncate(const struct folio *folio,
 	/* folio is wholly past EOF */
 	if (folio->index > index || !offset)
 		return -EFAULT;
+#endif
 	/* folio is partially inside EOF */
 	return offset;
 }

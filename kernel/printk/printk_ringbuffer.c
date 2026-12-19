@@ -359,7 +359,18 @@ struct prb_data_block {
  */
 static struct prb_desc *to_desc(struct prb_desc_ring *desc_ring, u64 n)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct prb_desc *__bidi_indexable descs =
+			__unsafe_forge_bidi_indexable(struct prb_desc *,
+				desc_ring->descs,
+				DESCS_COUNT(desc_ring) * sizeof(*descs));
+		return __unsafe_forge_single(struct prb_desc *,
+					     &descs[DESC_INDEX(desc_ring, n)]);
+	}
+#else
 	return &desc_ring->descs[DESC_INDEX(desc_ring, n)];
+#endif
 }
 
 /*
@@ -368,13 +379,34 @@ static struct prb_desc *to_desc(struct prb_desc_ring *desc_ring, u64 n)
  */
 static struct printk_info *to_info(struct prb_desc_ring *desc_ring, u64 n)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct printk_info *__bidi_indexable infos =
+			__unsafe_forge_bidi_indexable(struct printk_info *,
+				desc_ring->infos,
+				DESCS_COUNT(desc_ring) * sizeof(*infos));
+		return __unsafe_forge_single(struct printk_info *,
+					     &infos[DESC_INDEX(desc_ring, n)]);
+	}
+#else
 	return &desc_ring->infos[DESC_INDEX(desc_ring, n)];
+#endif
 }
 
 static struct prb_data_block *to_block(struct prb_data_ring *data_ring,
 				       unsigned long begin_lpos)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__bidi_indexable data =
+			__unsafe_forge_bidi_indexable(char *, data_ring->data,
+						      DATA_SIZE(data_ring));
+		return __unsafe_forge_single(struct prb_data_block *,
+			&data[DATA_INDEX(data_ring, begin_lpos)]);
+	}
+#else
 	return (void *)&data_ring->data[DATA_INDEX(data_ring, begin_lpos)];
+#endif
 }
 
 /*
@@ -1049,13 +1081,15 @@ static unsigned long get_next_lpos(struct prb_data_ring *data_ring,
  * if necessary. This function also associates the data block with
  * a specified descriptor.
  */
-static char *data_alloc(struct printk_ringbuffer *rb, unsigned int size,
-			struct prb_data_blk_lpos *blk_lpos, unsigned long id)
+static char *__safec_nullable __safec_counted_by_or_null(size)
+data_alloc(struct printk_ringbuffer *rb, unsigned int size,
+	   struct prb_data_blk_lpos *blk_lpos, unsigned long id)
 {
 	struct prb_data_ring *data_ring = &rb->text_data_ring;
 	struct prb_data_block *blk;
 	unsigned long begin_lpos;
 	unsigned long next_lpos;
+	unsigned int blk_size;
 
 	if (size == 0) {
 		/*
@@ -1068,12 +1102,12 @@ static char *data_alloc(struct printk_ringbuffer *rb, unsigned int size,
 		return NULL;
 	}
 
-	size = to_blk_size(size);
+	blk_size = to_blk_size(size);
 
 	begin_lpos = atomic_long_read(&data_ring->head_lpos);
 
 	do {
-		next_lpos = get_next_lpos(data_ring, begin_lpos, size);
+		next_lpos = get_next_lpos(data_ring, begin_lpos, blk_size);
 
 		/*
 		 * data_check_size() prevents data block allocation that could
@@ -1128,7 +1162,15 @@ static char *data_alloc(struct printk_ringbuffer *rb, unsigned int size,
 	blk_lpos->begin = begin_lpos;
 	blk_lpos->next = next_lpos;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(char *,
+			(unsigned long)blk + offsetof(struct prb_data_block, data),
+			size);
+	}
+#else
 	return &blk->data[0];
+#endif
 }
 
 /*
@@ -1143,13 +1185,15 @@ static char *data_alloc(struct printk_ringbuffer *rb, unsigned int size,
  * Return a pointer to the beginning of the entire data buffer or NULL on
  * failure.
  */
-static char *data_realloc(struct printk_ringbuffer *rb, unsigned int size,
-			  struct prb_data_blk_lpos *blk_lpos, unsigned long id)
+static char *__safec_nullable __safec_counted_by_or_null(size)
+data_realloc(struct printk_ringbuffer *rb, unsigned int size,
+	     struct prb_data_blk_lpos *blk_lpos, unsigned long id)
 {
 	struct prb_data_ring *data_ring = &rb->text_data_ring;
 	struct prb_data_block *blk;
 	unsigned long head_lpos;
 	unsigned long next_lpos;
+	unsigned int blk_size;
 	bool wrapped;
 
 	/* Reallocation only works if @blk_lpos is the newest data block. */
@@ -1160,9 +1204,9 @@ static char *data_realloc(struct printk_ringbuffer *rb, unsigned int size,
 	/* Keep track if @blk_lpos was a wrapping data block. */
 	wrapped = is_blk_wrapped(data_ring, blk_lpos->begin, blk_lpos->next);
 
-	size = to_blk_size(size);
+	blk_size = to_blk_size(size);
 
-	next_lpos = get_next_lpos(data_ring, blk_lpos->begin, size);
+	next_lpos = get_next_lpos(data_ring, blk_lpos->begin, blk_size);
 
 	/*
 	 * Use the current data block when the size does not increase, i.e.
@@ -1177,7 +1221,15 @@ static char *data_realloc(struct printk_ringbuffer *rb, unsigned int size,
 			blk = to_block(data_ring, 0);
 		else
 			blk = to_block(data_ring, blk_lpos->begin);
+#ifdef __SAFE_C__
+		__unsafe {
+			return __unsafe_forge_bidi_indexable(char *,
+				(unsigned long)blk + offsetof(struct prb_data_block, data),
+				size);
+		}
+#else
 		return &blk->data[0];
+#endif
 	}
 
 	/*
@@ -1219,14 +1271,35 @@ static char *data_realloc(struct printk_ringbuffer *rb, unsigned int size,
 			 * created wrapping data block, copy the content
 			 * from the old data block.
 			 */
+#ifdef __SAFE_C__
+			__unsafe {
+				size_t copy_len = (blk_lpos->next - blk_lpos->begin) - sizeof(blk->id);
+				char *__bidi_indexable dst = __unsafe_forge_bidi_indexable(char *,
+					(unsigned long)blk + offsetof(struct prb_data_block, data),
+					copy_len);
+				const char *__bidi_indexable src = __unsafe_forge_bidi_indexable(const char *,
+					(unsigned long)old_blk + offsetof(struct prb_data_block, data),
+					copy_len);
+				memcpy(dst, src, copy_len);
+			}
+#else
 			memcpy(&blk->data[0], &old_blk->data[0],
 			       (blk_lpos->next - blk_lpos->begin) - sizeof(blk->id));
+#endif
 		}
 	}
 
 	blk_lpos->next = next_lpos;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(char *,
+			(unsigned long)blk + offsetof(struct prb_data_block, data),
+			size);
+	}
+#else
 	return &blk->data[0];
+#endif
 }
 
 /* Return the number of bytes used by a data block. */
@@ -1258,9 +1331,9 @@ static unsigned int space_used(struct prb_data_ring *data_ring,
  * values to possibly detect bugs in the writer code. A WARN_ON_ONCE() is
  * triggered if an internal error is detected.
  */
-static const char *get_data(struct prb_data_ring *data_ring,
-			    struct prb_data_blk_lpos *blk_lpos,
-			    unsigned int *data_size)
+static const u8 *__safec_nullable get_data_ptr(struct prb_data_ring *data_ring,
+					       struct prb_data_blk_lpos *blk_lpos,
+					       unsigned int *data_size)
 {
 	struct prb_data_block *db;
 
@@ -1274,7 +1347,9 @@ static const char *get_data(struct prb_data_ring *data_ring,
 		if (blk_lpos->begin == EMPTY_LINE_LPOS &&
 		    blk_lpos->next == EMPTY_LINE_LPOS) {
 			*data_size = 0;
-			return "";
+			__unsafe {
+				return __unsafe_forge_single(const u8 *, "");
+			}
 		}
 
 		/* Data lost, invalid, or otherwise unavailable. */
@@ -1319,7 +1394,14 @@ static const char *get_data(struct prb_data_ring *data_ring,
 	if (WARN_ON_ONCE(!data_check_size(data_ring, *data_size)))
 		return NULL;
 
-	return &db->data[0];
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(const u8 *,
+			(unsigned long)db + offsetof(struct prb_data_block, data));
+	}
+#else
+	return (const u8 *)&db->data[0];
+#endif
 }
 
 /*
@@ -1327,7 +1409,7 @@ static const char *get_data(struct prb_data_ring *data_ring,
  * so that the record can be modified by a writer again. This is only possible
  * if the descriptor is not yet finalized and the provided @caller_id matches.
  */
-static struct prb_desc *desc_reopen_last(struct prb_desc_ring *desc_ring,
+static struct prb_desc *__safec_nullable desc_reopen_last(struct prb_desc_ring *desc_ring,
 					 u32 caller_id, unsigned long *id_out)
 {
 	unsigned long prev_state_val;
@@ -1423,6 +1505,8 @@ bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer 
 	struct prb_desc_ring *desc_ring = &rb->desc_ring;
 	struct printk_info *info;
 	unsigned int data_size;
+	unsigned int buf_size;
+	char *__safec_nullable text_buf = NULL;
 	struct prb_desc *d;
 	unsigned long id;
 
@@ -1454,23 +1538,25 @@ bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer 
 	if (caller_id != info->caller_id)
 		goto fail;
 
+	buf_size = r->text_buf_size;
 	if (BLK_DATALESS(&d->text_blk_lpos)) {
 		if (WARN_ON_ONCE(info->text_len != 0)) {
-			pr_warn_once("wrong text_len value (%hu, expecting 0)\n",
-				     info->text_len);
+			__unsafe {
+				pr_warn_once("wrong text_len value (%hu, expecting 0)\n",
+					     info->text_len);
+			}
 			info->text_len = 0;
 		}
 
-		if (!data_check_size(&rb->text_data_ring, r->text_buf_size))
+		if (!data_check_size(&rb->text_data_ring, buf_size))
 			goto fail;
 
-		if (r->text_buf_size > max_size)
+		if (buf_size > max_size)
 			goto fail;
 
-		r->text_buf = data_alloc(rb, r->text_buf_size,
-					 &d->text_blk_lpos, id);
+		text_buf = data_alloc(rb, buf_size, &d->text_blk_lpos, id);
 	} else {
-		if (!get_data(&rb->text_data_ring, &d->text_blk_lpos, &data_size))
+		if (!get_data_ptr(&rb->text_data_ring, &d->text_blk_lpos, &data_size))
 			goto fail;
 
 		/*
@@ -1479,24 +1565,26 @@ bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer 
 		 * block size.
 		 */
 		if (WARN_ON_ONCE(info->text_len > data_size)) {
-			pr_warn_once("wrong text_len value (%hu, expecting <=%u)\n",
-				     info->text_len, data_size);
+			__unsafe {
+				pr_warn_once("wrong text_len value (%hu, expecting <=%u)\n",
+					     info->text_len, data_size);
+			}
 			info->text_len = data_size;
 		}
-		r->text_buf_size += info->text_len;
+		buf_size += info->text_len;
 
-		if (!data_check_size(&rb->text_data_ring, r->text_buf_size))
+		if (!data_check_size(&rb->text_data_ring, buf_size))
 			goto fail;
 
-		if (r->text_buf_size > max_size)
+		if (buf_size > max_size)
 			goto fail;
 
-		r->text_buf = data_realloc(rb, r->text_buf_size,
-					   &d->text_blk_lpos, id);
+		text_buf = data_realloc(rb, buf_size, &d->text_blk_lpos, id);
 	}
-	if (r->text_buf_size && !r->text_buf)
+	if (buf_size && !text_buf)
 		goto fail;
 
+	__safec_set(r->text_buf, r->text_buf_size, text_buf, buf_size);
 	r->info = info;
 
 	e->text_space = space_used(&rb->text_data_ring, &d->text_blk_lpos);
@@ -1507,7 +1595,8 @@ fail:
 	/* prb_commit() re-enabled interrupts. */
 fail_reopen:
 	/* Make it clear to the caller that the re-reserve failed. */
-	memset(r, 0, sizeof(*r));
+	r->info = NULL;
+	__safec_set(r->text_buf, r->text_buf_size, NULL, 0);
 	return false;
 }
 
@@ -1545,7 +1634,8 @@ static u64 desc_last_finalized_seq(struct printk_ringbuffer *rb)
 }
 
 static bool _prb_read_valid(struct printk_ringbuffer *rb, u64 *seq,
-			    struct printk_record *r, unsigned int *line_count);
+			    struct printk_record *__safec_nullable r,
+			    unsigned int *__safec_nullable line_count);
 
 /*
  * Check if there are records directly following @last_finalized_seq that are
@@ -1655,11 +1745,13 @@ bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 {
 	struct prb_desc_ring *desc_ring = &rb->desc_ring;
 	struct printk_info *info;
+	unsigned int buf_size = r->text_buf_size;
+	char *__safec_nullable text_buf = NULL;
 	struct prb_desc *d;
 	unsigned long id;
 	u64 seq;
 
-	if (!data_check_size(&rb->text_data_ring, r->text_buf_size))
+	if (!data_check_size(&rb->text_data_ring, buf_size))
 		goto fail;
 
 	/*
@@ -1720,14 +1812,15 @@ bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 	if (info->seq > 0)
 		desc_make_final(rb, DESC_ID(id - 1));
 
-	r->text_buf = data_alloc(rb, r->text_buf_size, &d->text_blk_lpos, id);
+	text_buf = data_alloc(rb, buf_size, &d->text_blk_lpos, id);
 	/* If text data allocation fails, a data-less record is committed. */
-	if (r->text_buf_size && !r->text_buf) {
+	if (buf_size && !text_buf) {
 		prb_commit(e);
 		/* prb_commit() re-enabled interrupts. */
 		goto fail;
 	}
 
+	__safec_set(r->text_buf, r->text_buf_size, text_buf, buf_size);
 	r->info = info;
 
 	/* Record full text space used by record. */
@@ -1736,7 +1829,8 @@ bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 	return true;
 fail:
 	/* Make it clear to the caller that the reserve failed. */
-	memset(r, 0, sizeof(*r));
+	r->info = NULL;
+	__safec_set(r->text_buf, r->text_buf_size, NULL, 0);
 	return false;
 }
 EXPORT_SYMBOL_IF_KUNIT(prb_reserve);
@@ -1843,18 +1937,23 @@ void prb_final_commit(struct prb_reserved_entry *e)
  * (even if @text_size is 0). Each '\n' processed is counted as an additional
  * line.
  */
-static unsigned int count_lines(const char *text, unsigned int text_size)
+static unsigned int count_lines(const u8 *__safec_counted_by(text_size) text,
+				unsigned int text_size)
 {
 	unsigned int next_size = text_size;
 	unsigned int line_count = 1;
-	const char *next = text;
+	const u8 *next = text;
 
 	while (next_size) {
-		next = memchr(next, '\n', next_size);
-		if (!next)
+		const u8 *__safec_nullable
+			__single
+			found;
+
+		__unsafe { found = memchr(next, '\n', next_size); }
+		if (!found)
 			break;
 		line_count++;
-		next++;
+		next += (found - next) + 1;
 		next_size = text_size - (next - text);
 	}
 
@@ -1870,18 +1969,20 @@ static unsigned int count_lines(const char *text, unsigned int text_size)
  * triggered if an internal error is detected.
  */
 static bool copy_data(struct prb_data_ring *data_ring,
-		      struct prb_data_blk_lpos *blk_lpos, u16 len, char *buf,
-		      unsigned int buf_size, unsigned int *line_count)
+		      struct prb_data_blk_lpos *blk_lpos, u16 len,
+		      char *__safec_nullable __safec_counted_by_or_null(buf_size) buf,
+		      unsigned int buf_size,
+		      unsigned int *__safec_nullable line_count)
 {
 	unsigned int data_size;
-	const char *data;
+	const u8 *__safec_nullable data_ptr;
 
 	/* Caller might not want any data. */
 	if ((!buf || !buf_size) && !line_count)
 		return true;
 
-	data = get_data(data_ring, blk_lpos, &data_size);
-	if (!data)
+	data_ptr = get_data_ptr(data_ring, blk_lpos, &data_size);
+	if (!data_ptr)
 		return false;
 
 	/*
@@ -1894,17 +1995,28 @@ static bool copy_data(struct prb_data_ring *data_ring,
 	if (data_size < (unsigned int)len)
 		return false;
 
-	/* Caller interested in the line count? */
-	if (line_count)
-		*line_count = count_lines(data, len);
+	{
+#ifdef __SAFE_C__
+		const u8 *__bidi_indexable data;
+		__unsafe {
+			data = __unsafe_forge_bidi_indexable(const u8 *,
+							     data_ptr, data_size);
+		}
+#else
+		const u8 *data = data_ptr;
+#endif
+		/* Caller interested in the line count? */
+		if (line_count)
+			*line_count = count_lines(data, len);
 
-	/* Caller interested in the data content? */
-	if (!buf || !buf_size)
-		return true;
+		/* Caller interested in the data content? */
+		if (!buf || !buf_size)
+			return true;
 
-	data_size = min_t(unsigned int, buf_size, len);
+		data_size = min_t(unsigned int, buf_size, len);
 
-	memcpy(&buf[0], data, data_size); /* LMM(copy_data:A) */
+		memcpy(buf, data, data_size); /* LMM(copy_data:A) */
+	}
 	return true;
 }
 
@@ -1961,7 +2073,8 @@ static int desc_read_finalized_seq(struct prb_desc_ring *desc_ring,
  * See desc_read_finalized_seq() for error return values.
  */
 static int prb_read(struct printk_ringbuffer *rb, u64 seq,
-		    struct printk_record *r, unsigned int *line_count)
+		    struct printk_record *__safec_nullable r,
+		    unsigned int *__safec_nullable line_count)
 {
 	struct prb_desc_ring *desc_ring = &rb->desc_ring;
 	struct printk_info *info = to_info(desc_ring, seq);
@@ -2160,7 +2273,8 @@ try_again:
  *       to print any and all records that have been finalized.
  */
 static bool _prb_read_valid(struct printk_ringbuffer *rb, u64 *seq,
-			    struct printk_record *r, unsigned int *line_count)
+			    struct printk_record *__safec_nullable r,
+			    unsigned int *__safec_nullable line_count)
 {
 	u64 tail_seq;
 	int err;
@@ -2235,7 +2349,7 @@ static bool _prb_read_valid(struct printk_ringbuffer *rb, u64 *seq,
  * Failure means @seq refers to a record not yet available to the reader.
  */
 bool prb_read_valid(struct printk_ringbuffer *rb, u64 seq,
-		    struct printk_record *r)
+		    struct printk_record *__safec_nullable r)
 {
 	return _prb_read_valid(rb, &seq, r, NULL);
 }
@@ -2266,7 +2380,8 @@ EXPORT_SYMBOL_IF_KUNIT(prb_read_valid);
  * Failure means @seq refers to a record not yet available to the reader.
  */
 bool prb_read_valid_info(struct printk_ringbuffer *rb, u64 seq,
-			 struct printk_info *info, unsigned int *line_count)
+			 struct printk_info *__safec_nullable info,
+			 unsigned int *__safec_nullable line_count)
 {
 	struct printk_record r;
 
@@ -2365,6 +2480,40 @@ void prb_init(struct printk_ringbuffer *rb,
 	      struct prb_desc *descs, unsigned int descbits,
 	      struct printk_info *infos)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct prb_desc *__bidi_indexable d =
+			__unsafe_forge_bidi_indexable(struct prb_desc *, descs,
+				_DESCS_COUNT(descbits) * sizeof(*d));
+		struct printk_info *__bidi_indexable i =
+			__unsafe_forge_bidi_indexable(struct printk_info *, infos,
+				_DESCS_COUNT(descbits) * sizeof(*i));
+
+		memset(d, 0, _DESCS_COUNT(descbits) * sizeof(d[0]));
+		memset(i, 0, _DESCS_COUNT(descbits) * sizeof(i[0]));
+
+		rb->desc_ring.count_bits = descbits;
+		rb->desc_ring.descs = descs;
+		rb->desc_ring.infos = infos;
+		atomic_long_set(&rb->desc_ring.head_id, DESC0_ID(descbits));
+		atomic_long_set(&rb->desc_ring.tail_id, DESC0_ID(descbits));
+		atomic_long_set(&rb->desc_ring.last_finalized_seq, 0);
+
+		rb->text_data_ring.size_bits = textbits;
+		rb->text_data_ring.data = text_buf;
+		atomic_long_set(&rb->text_data_ring.head_lpos, BLK0_LPOS(textbits));
+		atomic_long_set(&rb->text_data_ring.tail_lpos, BLK0_LPOS(textbits));
+
+		atomic_long_set(&rb->fail, 0);
+
+		atomic_long_set(&(d[_DESCS_COUNT(descbits) - 1].state_var), DESC0_SV(descbits));
+		d[_DESCS_COUNT(descbits) - 1].text_blk_lpos.begin = FAILED_LPOS;
+		d[_DESCS_COUNT(descbits) - 1].text_blk_lpos.next = FAILED_LPOS;
+
+		i[0].seq = -(u64)_DESCS_COUNT(descbits);
+		i[_DESCS_COUNT(descbits) - 1].seq = 0;
+	}
+#else
 	memset(descs, 0, _DESCS_COUNT(descbits) * sizeof(descs[0]));
 	memset(infos, 0, _DESCS_COUNT(descbits) * sizeof(infos[0]));
 
@@ -2388,6 +2537,7 @@ void prb_init(struct printk_ringbuffer *rb,
 
 	infos[0].seq = -(u64)_DESCS_COUNT(descbits);
 	infos[_DESCS_COUNT(descbits) - 1].seq = 0;
+#endif
 }
 EXPORT_SYMBOL_IF_KUNIT(prb_init);
 

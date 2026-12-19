@@ -593,21 +593,30 @@ enum ssb_mitigation {
 static __always_inline
 void alternative_msr_write(unsigned int msr, u64 val, unsigned int feature)
 {
-	asm volatile(ALTERNATIVE("", "wrmsr", %c[feature])
-		: : "c" (msr),
-		    "a" ((u32)val),
-		    "d" ((u32)(val >> 32)),
-		    [feature] "i" (feature)
-		: "memory");
+	__unsafe {
+		asm volatile(ALTERNATIVE("", "wrmsr", %c[feature])
+			: : "c" (msr),
+			    "a" ((u32)val),
+			    "d" ((u32)(val >> 32)),
+			    [feature] "i" (feature)
+			: "memory");
+	}
 }
 
 DECLARE_PER_CPU(bool, x86_ibpb_exit_to_user);
 
 static inline void indirect_branch_prediction_barrier(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		asm_inline volatile(ALTERNATIVE("", "call write_ibpb", X86_FEATURE_IBPB)
+				    : : : "rax", "rcx", "rdx", "memory");
+	}
+#else
 	asm_inline volatile(ALTERNATIVE("", "call write_ibpb", X86_FEATURE_IBPB)
 			    : ASM_CALL_CONSTRAINT
 			    :: "rax", "rcx", "rdx", "memory");
+#endif
 }
 
 /* The Intel SPEC CTRL MSR base value cache */
@@ -674,7 +683,7 @@ static __always_inline void x86_clear_cpu_buffers(void)
 	 *
 	 * "cc" clobber is required because VERW modifies ZF.
 	 */
-	asm volatile("verw %[ds]" : : [ds] "m" (ds) : "cc");
+	__unsafe { asm volatile("verw %[ds]" : : [ds] "m" (ds) : "cc"); }
 }
 
 /**

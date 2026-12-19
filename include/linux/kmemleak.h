@@ -21,9 +21,9 @@ extern void kmemleak_alloc_percpu(const void __percpu *ptr, size_t size,
 				  gfp_t gfp) __ref;
 extern void kmemleak_vmalloc(const struct vm_struct *area, size_t size,
 			     gfp_t gfp) __ref;
-extern void kmemleak_free(const void *ptr) __ref;
+extern void kmemleak_free(const void *__safec_nullable ptr) __ref;
 extern void kmemleak_free_part(const void *ptr, size_t size) __ref;
-extern void kmemleak_free_percpu(const void __percpu *ptr) __ref;
+extern void kmemleak_free_percpu(const void __percpu *__safec_nullable ptr) __ref;
 extern void kmemleak_update_trace(const void *ptr) __ref;
 extern void kmemleak_not_leak(const void *ptr) __ref;
 extern void kmemleak_transient_leak(const void *ptr) __ref;
@@ -77,7 +77,7 @@ static inline void kmemleak_vmalloc(const struct vm_struct *area, size_t size,
 				    gfp_t gfp)
 {
 }
-static inline void kmemleak_free(const void *ptr)
+static inline void kmemleak_free(const void *__safec_nullable ptr)
 {
 }
 static inline void kmemleak_free_part(const void *ptr, size_t size)
@@ -86,7 +86,7 @@ static inline void kmemleak_free_part(const void *ptr, size_t size)
 static inline void kmemleak_free_recursive(const void *ptr, slab_flags_t flags)
 {
 }
-static inline void kmemleak_free_percpu(const void __percpu *ptr)
+static inline void kmemleak_free_percpu(const void __percpu *__safec_nullable ptr)
 {
 }
 static inline void kmemleak_update_trace(const void *ptr)

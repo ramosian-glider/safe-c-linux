@@ -22,6 +22,7 @@
 #include <linux/device-id/acpi.h>
 #include <linux/device-id/of.h>
 
+
 /**
  * enum probe_type - device driver probe type to try
  *	Device drivers may opt in for special handling of their
@@ -101,26 +102,26 @@ struct device_driver {
 	const char		*name;
 	const struct bus_type	*bus;
 
-	struct module		*owner;
-	const char		*mod_name;	/* used for built-in modules */
+	struct module		*__safec_nullable owner;
+	const char		*__safec_nullable mod_name;	/* used for built-in modules */
 
 	bool suppress_bind_attrs;	/* disables bind/unbind via sysfs */
 	enum probe_type probe_type;
 
-	const struct of_device_id	*of_match_table;
-	const struct acpi_device_id	*acpi_match_table;
+	const struct of_device_id	*__safec_nullable of_match_table;
+	const struct acpi_device_id	*__safec_nullable acpi_match_table;
 
-	int (*probe) (struct device *dev);
-	void (*sync_state)(struct device *dev);
-	int (*remove) (struct device *dev);
-	void (*shutdown) (struct device *dev);
-	int (*suspend) (struct device *dev, pm_message_t state);
-	int (*resume) (struct device *dev);
-	const struct attribute_group *const *groups;
-	const struct attribute_group *const *dev_groups;
+	int (*__safec_nullable probe) (struct device *dev);
+	void (*__safec_nullable sync_state)(struct device *dev);
+	int (*__safec_nullable remove) (struct device *dev);
+	void (*__safec_nullable shutdown) (struct device *dev);
+	int (*__safec_nullable suspend) (struct device *dev, pm_message_t state);
+	int (*__safec_nullable resume) (struct device *dev);
+	const struct attribute_group *const *__safec_nullable groups;
+	const struct attribute_group *const *__safec_nullable dev_groups;
 
-	const struct dev_pm_ops *pm;
-	void (*coredump) (struct device *dev);
+	const struct dev_pm_ops *__safec_nullable pm;
+	void (*__safec_nullable coredump) (struct device *dev);
 
 	struct driver_private *p;
 	struct {
@@ -128,7 +129,7 @@ struct device_driver {
 		 * Called after remove() but before devres entries are released.
 		 * This is a Rust only callback.
 		 */
-		void (*post_unbind_rust)(struct device *dev);
+		void (*__safec_nullable post_unbind_rust)(struct device *dev);
 	} p_cb;
 };
 
@@ -145,8 +146,8 @@ void __init wait_for_init_devices_probe(void);
 
 struct driver_attribute {
 	struct attribute attr;
-	ssize_t (*show)(struct device_driver *driver, char *buf);
-	ssize_t (*store)(struct device_driver *driver, const char *buf,
+	ssize_t (*__safec_nullable show)(struct device_driver *driver, char *buf);
+	ssize_t (*__safec_nullable store)(struct device_driver *driver, const char *buf,
 			 size_t count);
 };
 
@@ -162,11 +163,15 @@ int __must_check driver_create_file(const struct device_driver *driver,
 void driver_remove_file(const struct device_driver *driver,
 			const struct driver_attribute *attr);
 
-int __must_check driver_for_each_device(struct device_driver *drv, struct device *start,
-					void *data, device_iter_t fn);
-struct device *driver_find_device(const struct device_driver *drv,
-				  struct device *start, const void *data,
-				  device_match_t match);
+int __must_check driver_for_each_device(struct device_driver *drv,
+					struct device *__safec_nullable start,
+					void *__safec_nullable data,
+					device_iter_t fn);
+struct device *__safec_nullable
+driver_find_device(const struct device_driver *drv,
+		   struct device *__safec_nullable start,
+		   const void *__safec_nullable data,
+		   device_match_t match);
 
 /**
  * driver_find_device_by_name - device iterator for locating a particular device
@@ -174,10 +179,16 @@ struct device *driver_find_device(const struct device_driver *drv,
  * @drv: the driver we're iterating
  * @name: name of the device to match
  */
-static inline struct device *driver_find_device_by_name(const struct device_driver *drv,
-							const char *name)
+static inline struct device *__safec_nullable
+driver_find_device_by_name(const struct device_driver *drv, const char *name)
 {
+#ifdef __SAFE_C__
+	return driver_find_device(drv, NULL,
+				  __unsafe_null_terminated_to_indexable(name),
+				  device_match_name);
+#else
 	return driver_find_device(drv, NULL, name, device_match_name);
+#endif
 }
 
 /**
@@ -186,9 +197,9 @@ static inline struct device *driver_find_device_by_name(const struct device_driv
  * @drv: the driver we're iterating
  * @np: of_node pointer to match.
  */
-static inline struct device *
+static inline struct device *__safec_nullable
 driver_find_device_by_of_node(const struct device_driver *drv,
-			      const struct device_node *np)
+			      const struct device_node *__safec_nullable np)
 {
 	return driver_find_device(drv, NULL, np, device_match_of_node);
 }
@@ -199,9 +210,9 @@ driver_find_device_by_of_node(const struct device_driver *drv,
  * @drv: the driver we're iterating
  * @fwnode: fwnode pointer to match.
  */
-static inline struct device *
+static inline struct device *__safec_nullable
 driver_find_device_by_fwnode(struct device_driver *drv,
-			     const struct fwnode_handle *fwnode)
+			     const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return driver_find_device(drv, NULL, fwnode, device_match_fwnode);
 }
@@ -212,14 +223,15 @@ driver_find_device_by_fwnode(struct device_driver *drv,
  * @drv: the driver we're iterating
  * @devt: devt pointer to match.
  */
-static inline struct device *driver_find_device_by_devt(const struct device_driver *drv,
-							dev_t devt)
+static inline struct device *__safec_nullable
+driver_find_device_by_devt(const struct device_driver *drv, dev_t devt)
 {
 	return driver_find_device(drv, NULL, &devt, device_match_devt);
 }
 
-static inline struct device *driver_find_next_device(const struct device_driver *drv,
-						     struct device *start)
+static inline struct device *__safec_nullable
+driver_find_next_device(const struct device_driver *drv,
+			struct device *__safec_nullable start)
 {
 	return driver_find_device(drv, start, NULL, device_match_any);
 }
@@ -231,15 +243,16 @@ static inline struct device *driver_find_next_device(const struct device_driver 
  * @drv: the driver we're iterating
  * @adev: ACPI_COMPANION device to match.
  */
-static inline struct device *
+static inline struct device *__safec_nullable
 driver_find_device_by_acpi_dev(const struct device_driver *drv,
-			       const struct acpi_device *adev)
+			       const struct acpi_device *__safec_nullable adev)
 {
 	return driver_find_device(drv, NULL, adev, device_match_acpi_dev);
 }
 #else
-static inline struct device *
-driver_find_device_by_acpi_dev(const struct device_driver *drv, const void *adev)
+static inline struct device *__safec_nullable
+driver_find_device_by_acpi_dev(const struct device_driver *drv,
+			       const void *__safec_nullable adev)
 {
 	return NULL;
 }
@@ -327,5 +340,6 @@ static void __exit __driver##_exit(void) \
 	__unregister(&(__driver), ##__VA_ARGS__); \
 } \
 module_exit(__driver##_exit)
+
 
 #endif	/* _DEVICE_DRIVER_H_ */

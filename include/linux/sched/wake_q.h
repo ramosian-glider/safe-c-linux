@@ -40,7 +40,15 @@ struct wake_q_head {
 	struct wake_q_node **lastp;
 };
 
+#ifdef __SAFE_C__
+__unsafe static inline struct wake_q_node *__safec_wake_q_tail(void)
+{
+	return __unsafe_forge_single(struct wake_q_node *, 0x01);
+}
+#define WAKE_Q_TAIL __safec_wake_q_tail()
+#else
 #define WAKE_Q_TAIL ((struct wake_q_node *) 0x01)
+#endif
 
 #define WAKE_Q_HEAD_INITIALIZER(name)				\
 	{ WAKE_Q_TAIL, &name.first }
@@ -65,7 +73,8 @@ extern void wake_up_q(struct wake_q_head *head);
 
 /* Spin unlock helpers to unlock and call wake_up_q with preempt disabled */
 static inline
-void raw_spin_unlock_wake(raw_spinlock_t *lock, struct wake_q_head *wake_q)
+void raw_spin_unlock_wake(raw_spinlock_t *lock,
+			  struct wake_q_head *__safec_nullable wake_q)
 	__releases(lock)
 {
 	guard(preempt)();
@@ -77,7 +86,8 @@ void raw_spin_unlock_wake(raw_spinlock_t *lock, struct wake_q_head *wake_q)
 }
 
 static inline
-void raw_spin_unlock_irq_wake(raw_spinlock_t *lock, struct wake_q_head *wake_q)
+void raw_spin_unlock_irq_wake(raw_spinlock_t *lock,
+			      struct wake_q_head *__safec_nullable wake_q)
 	__releases(lock)
 {
 	guard(preempt)();
@@ -90,7 +100,7 @@ void raw_spin_unlock_irq_wake(raw_spinlock_t *lock, struct wake_q_head *wake_q)
 
 static inline
 void raw_spin_unlock_irqrestore_wake(raw_spinlock_t *lock, unsigned long flags,
-				     struct wake_q_head *wake_q)
+				     struct wake_q_head *__safec_nullable wake_q)
 	__releases(lock)
 {
 	guard(preempt)();

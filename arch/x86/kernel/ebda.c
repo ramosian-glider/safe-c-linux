@@ -71,7 +71,11 @@ void __init reserve_bios_regions(void)
 	 * to bytes to get a first guess at where the BIOS
 	 * firmware area starts:
 	 */
+#ifdef __SAFE_C__
+	__unsafe { bios_start = *(const unsigned short *)__va(BIOS_RAM_SIZE_KB_PTR); }
+#else
 	bios_start = *(unsigned short *)__va(BIOS_RAM_SIZE_KB_PTR);
+#endif
 	bios_start <<= 10;
 
 	/*

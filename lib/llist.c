@@ -30,7 +30,12 @@
  */
 struct llist_node *llist_del_first(struct llist_head *head)
 {
+#ifdef __SAFE_C__
+	struct llist_node *__single __safec_nullable entry;
+	struct llist_node *__safec_nullable next;
+#else
 	struct llist_node *entry, *next;
+#endif
 
 	entry = smp_load_acquire(&head->first);
 	do {
@@ -57,12 +62,17 @@ EXPORT_SYMBOL_GPL(llist_del_first);
 bool llist_del_first_this(struct llist_head *head,
 			  struct llist_node *this)
 {
+#ifdef __SAFE_C__
+	struct llist_node *__single __safec_nullable entry;
+	struct llist_node *__safec_nullable next;
+#else
 	struct llist_node *entry, *next;
+#endif
 
 	/* acquire ensures orderig wrt try_cmpxchg() is llist_del_first() */
 	entry = smp_load_acquire(&head->first);
 	do {
-		if (entry != this)
+		if (!entry || entry != this)
 			return false;
 		next = READ_ONCE(entry->next);
 	} while (!try_cmpxchg(&head->first, &entry, next));
@@ -89,6 +99,15 @@ struct llist_node *llist_reverse_order(struct llist_node *head)
 		new_head = tmp;
 	}
 
+	if (!new_head) {
+#ifdef __SAFE_C__
+		__unsafe {
+			return __unsafe_forge_single(struct llist_node *, 0);
+		}
+#else
+		return NULL;
+#endif
+	}
 	return new_head;
 }
 EXPORT_SYMBOL_GPL(llist_reverse_order);

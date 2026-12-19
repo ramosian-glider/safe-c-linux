@@ -14,11 +14,31 @@ int devkmsg_sysctl_set_loglvl(const struct ctl_table *table, int write,
 #define printk_sysctl_init() do { } while (0)
 #endif
 
+#ifdef __SAFE_C__
+#define con_printk(lvl, con, fmt, ...)					\
+do {									\
+	char __con_name[sizeof((con)->name)];				\
+	const char *__con_nbcon;					\
+	const char *__con_boot;						\
+	const char *__null_terminated __con_name_s;			\
+	__unsafe {							\
+		memcpy(__con_name, (con)->name, sizeof(__con_name));	\
+		__con_name[sizeof(__con_name) - 1] = '\0';		\
+		__con_nbcon = ((con)->flags & CON_NBCON) ? "" : "legacy "; \
+		__con_boot = ((con)->flags & CON_BOOT) ? "boot" : "";	\
+		__con_name_s = __unsafe_forge_null_terminated(const char *, __con_name); \
+	}								\
+	printk(lvl pr_fmt("%s%sconsole [%s%d] " fmt),			\
+		__con_nbcon, __con_boot,				\
+		__con_name_s, (con)->index, ##__VA_ARGS__);		\
+} while (0)
+#else
 #define con_printk(lvl, con, fmt, ...)				\
 	printk(lvl pr_fmt("%s%sconsole [%s%d] " fmt),		\
 		(con->flags & CON_NBCON) ? "" : "legacy ",	\
 		(con->flags & CON_BOOT) ? "boot" : "",		\
 		con->name, con->index, ##__VA_ARGS__)
+#endif
 
 /*
  * Identify if legacy printing is forced in a dedicated kthread. If
@@ -94,8 +114,8 @@ void defer_console_output(void);
 bool is_printk_legacy_deferred(void);
 bool is_printk_force_console(void);
 
-u16 printk_parse_prefix(const char *text, int *level,
-			enum printk_info_flags *flags);
+u16 printk_parse_prefix(const char *_Noescape text, int *__safec_nullable level,
+			enum printk_info_flags *__safec_nullable flags);
 void console_lock_spinning_enable(void);
 int console_lock_spinning_disable_and_check(int cookie);
 

@@ -13,7 +13,9 @@
 #endif
 
 #if !defined(_TRACE_MODULE_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_MODULE_H
 #define _TRACE_MODULE_H
+#endif
 
 #include <linux/tracepoint.h>
 

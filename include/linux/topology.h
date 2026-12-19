@@ -290,7 +290,16 @@ static __always_inline int sched_numa_find_nth_cpu(const struct cpumask *cpus, i
 static inline const struct cpumask *
 sched_numa_hop_mask(unsigned int node, unsigned int hops)
 {
+#ifdef __SAFE_C__
+	const struct cpumask *__ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(const struct cpumask *,
+					      (unsigned long)ERR_PTR(-EOPNOTSUPP));
+	}
+	return __ret;
+#else
 	return ERR_PTR(-EOPNOTSUPP);
+#endif
 }
 #endif	/* CONFIG_NUMA */
 

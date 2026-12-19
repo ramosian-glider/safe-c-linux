@@ -177,20 +177,183 @@ int nr_processes(void)
 	return total;
 }
 
+static struct kmem_cache *__safec_nullable task_struct_cachep;
+
+#ifdef __SAFE_C__
+__unsafe static inline const char *__null_terminated
+fork_task_comm(const struct task_struct *t)
+{
+	return __unsafe_forge_null_terminated(const char *, t->comm);
+}
+
+__unsafe static inline struct task_struct *fork_err_task(long error)
+{
+	return __unsafe_forge_single(struct task_struct *, error);
+}
+
+__unsafe static inline struct mm_struct *fork_err_mm(long error)
+{
+	return __unsafe_forge_single(struct mm_struct *, error);
+}
+
+__unsafe static inline struct task_struct *__safec_nullable
+fork_alloc_task(struct kmem_cache *c, gfp_t gfp, int node)
+{
+	return kmem_cache_alloc_node(c, gfp, node);
+}
+
+__unsafe static inline void
+fork_free_task(struct kmem_cache *c, struct task_struct *t)
+{
+	kmem_cache_free(c, t);
+}
+
+__unsafe static inline struct mm_struct *__safec_nullable
+fork_alloc_mm(struct kmem_cache *c)
+{
+	return kmem_cache_alloc(c, GFP_KERNEL);
+}
+
+__unsafe static inline void
+fork_free_mm(struct kmem_cache *c, struct mm_struct *mm)
+{
+	kmem_cache_free(c, mm);
+}
+
+__unsafe static inline struct signal_struct *__safec_nullable
+fork_alloc_signal(struct kmem_cache *c)
+{
+	return kmem_cache_zalloc(c, GFP_KERNEL);
+}
+
+__unsafe static inline void
+fork_free_signal(struct kmem_cache *c, struct signal_struct *sig)
+{
+	kmem_cache_free(c, sig);
+}
+
+__unsafe static inline struct sighand_struct *__safec_nullable
+fork_alloc_sighand(struct kmem_cache *c)
+{
+	return kmem_cache_alloc(c, GFP_KERNEL);
+}
+
+__unsafe static inline void
+fork_free_sighand(struct kmem_cache *c, struct sighand_struct *sig)
+{
+	kmem_cache_free(c, sig);
+}
+
+__unsafe static inline struct page *__single fork_vm_page(const struct vm_struct *vm,
+						  unsigned long i)
+{
+	return __unsafe_forge_single(struct page *,
+				     __unsafe_forge_bidi_indexable(struct page **, vm->pages,
+								   vm->nr_pages * sizeof(struct page *))[i]);
+}
+
+__unsafe static inline struct vm_stack *__single fork_tsk_vm_stack(struct task_struct *t)
+{
+	return t->stack;
+}
+
+static inline void *__single fork_kasan_reset_tag(void *__single p)
+{
+	return kasan_reset_tag(p);
+}
+
+__unsafe static inline struct mm_struct *fork_arg_to_mm(void *arg)
+{
+	return arg;
+}
+
+__unsafe static inline void
+fork_shoot_lazy_tlbs(const struct cpumask *mask, smp_call_func_t func, struct mm_struct *mm)
+{
+	on_each_cpu_mask(mask, func, (void *)mm, 1);
+}
+
+__unsafe static inline void
+fork_check_lazy_tlbs(smp_call_func_t func, struct mm_struct *mm)
+{
+	on_each_cpu(func, (void *)mm, 1);
+}
+
+static inline void fork_set_vfork_done(struct task_struct *p,
+					struct completion *vfork)
+{
+	p->vfork_done = vfork;
+}
+
+__unsafe static inline int __user *__safec_nullable fork_u64_to_int_uptr(u64 p)
+{
+	return __unsafe_forge_single(int __user *, (uintptr_t)p);
+}
+
+__unsafe static inline long
+fork_copy_set_tid_from_user(pid_t *dst, u64 uaddr, unsigned long bytes)
+{
+	return copy_from_user(dst, __unsafe_forge_single(const void __user *, (uintptr_t)uaddr), bytes);
+}
+
+__unsafe static inline bool
+fork_stack_access_ok(unsigned long addr, unsigned long size)
+{
+	return access_ok(__unsafe_forge_single(const void __user *, addr), size);
+}
+
+static inline int
+fork_put_user_int(int val, int __user *__safec_nullable uptr)
+{
+	return put_user(val, uptr);
+}
+
+static inline void fork_zero_clone_args(struct kernel_clone_args *kargs)
+{
+	memset(kargs, 0, sizeof(*kargs));
+}
+#else
+#define fork_task_comm(t) ((t)->comm)
+#define fork_err_task(err) ERR_PTR(err)
+#define fork_err_mm(err) ERR_PTR(err)
+#define fork_alloc_task(c, gfp, node) kmem_cache_alloc_node((c), (gfp), (node))
+#define fork_free_task(c, t) kmem_cache_free((c), (t))
+#define fork_alloc_mm(c) kmem_cache_alloc((c), GFP_KERNEL)
+#define fork_free_mm(c, mm) kmem_cache_free((c), (mm))
+#define fork_alloc_signal(c) kmem_cache_zalloc((c), GFP_KERNEL)
+#define fork_free_signal(c, sig) kmem_cache_free((c), (sig))
+#define fork_alloc_sighand(c) kmem_cache_alloc((c), GFP_KERNEL)
+#define fork_free_sighand(c, sig) kmem_cache_free((c), (sig))
+#define fork_vm_page(vm, i) ((vm)->pages[i])
+#define fork_tsk_vm_stack(t) ((t)->stack)
+#define fork_kasan_reset_tag(p) kasan_reset_tag(p)
+#define fork_arg_to_mm(arg) ((struct mm_struct *)(arg))
+#define fork_shoot_lazy_tlbs(mask, func, mm) on_each_cpu_mask((mask), (func), (void *)(mm), 1)
+#define fork_check_lazy_tlbs(func, mm) on_each_cpu((func), (void *)(mm), 1)
+#define fork_set_vfork_done(p, vfork) ((p)->vfork_done = (vfork))
+#define fork_u64_to_int_uptr(p) u64_to_user_ptr(p)
+#define fork_copy_set_tid_from_user(dst, uaddr, bytes) \
+	copy_from_user((dst), u64_to_user_ptr(uaddr), (bytes))
+#define fork_stack_access_ok(addr, size) access_ok((void __user *)(addr), (size))
+#define fork_put_user_int(val, uptr) put_user((val), (uptr))
+#define fork_zero_clone_args(kargs) (*(kargs) = (struct kernel_clone_args){})
+#endif
+
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
 void __weak arch_release_task_struct(struct task_struct *tsk)
 {
 }
+#endif
 
-static struct kmem_cache *task_struct_cachep;
-
-static inline struct task_struct *alloc_task_struct_node(int node)
+static inline struct task_struct *__safec_nullable alloc_task_struct_node(int node)
 {
-	return kmem_cache_alloc_node(task_struct_cachep, GFP_KERNEL, node);
+	return task_struct_cachep ? fork_alloc_task(task_struct_cachep, GFP_KERNEL, node) : 0;
 }
 
 static inline void free_task_struct(struct task_struct *tsk)
 {
-	kmem_cache_free(task_struct_cachep, tsk);
+	if (task_struct_cachep)
+		fork_free_task(task_struct_cachep, tsk);
 }
 
 #ifdef CONFIG_VMAP_STACK
@@ -199,7 +362,7 @@ static inline void free_task_struct(struct task_struct *tsk)
  * flush.  Try to minimize the number of calls by caching stacks.
  */
 #define NR_CACHED_STACKS 2
-static DEFINE_PER_CPU(struct vm_struct *, cached_stacks[NR_CACHED_STACKS]);
+static DEFINE_PER_CPU(struct vm_struct *__safec_nullable, cached_stacks[NR_CACHED_STACKS]);
 /*
  * Allocated stacks are cached and later reused by new threads, so memcg
  * accounting is performed by the code assigning/releasing stacks to tasks.
@@ -212,7 +375,7 @@ struct vm_stack {
 	struct vm_struct *stack_vm_area;
 };
 
-static struct vm_struct *alloc_thread_stack_node_from_cache(struct task_struct *tsk, int node)
+static struct vm_struct *__safec_nullable alloc_thread_stack_node_from_cache(struct task_struct *tsk, int node)
 {
 	struct vm_struct *vm_area;
 	unsigned int i;
@@ -256,7 +419,7 @@ static bool try_release_thread_stack_to_cache(struct vm_struct *vm_area)
 		nid = numa_node_id();
 		if (node_state(nid, N_MEMORY)) {
 			for (i = 0; i < vm_area->nr_pages; i++) {
-				struct page *page = vm_area->pages[i];
+				struct page *page = fork_vm_page(vm_area, i);
 				if (page_to_nid(page) != nid)
 					return false;
 			}
@@ -285,15 +448,21 @@ static void thread_stack_free_rcu(struct rcu_head *rh)
 
 static void thread_stack_delayed_free(struct task_struct *tsk)
 {
+#ifdef __SAFE_C__
+	struct vm_stack *__single vm_stack = fork_tsk_vm_stack(tsk);
+#else
 	struct vm_stack *vm_stack = tsk->stack;
+#endif
 
+	if (!tsk->stack_vm_area)
+		return;
 	vm_stack->stack_vm_area = tsk->stack_vm_area;
 	call_rcu(&vm_stack->rcu, thread_stack_free_rcu);
 }
 
 static int free_vm_stack_cache(unsigned int cpu)
 {
-	struct vm_struct **cached_vm_stack_areas = per_cpu_ptr(cached_stacks, cpu);
+	struct vm_struct *__safec_nullable *cached_vm_stack_areas = per_cpu_ptr(cached_stacks, cpu);
 	int i;
 
 	for (i = 0; i < NR_CACHED_STACKS; i++) {
@@ -318,7 +487,7 @@ static int memcg_charge_kernel_stack(struct vm_struct *vm_area)
 	BUG_ON(vm_area->nr_pages != THREAD_SIZE / PAGE_SIZE);
 
 	for (i = 0; i < THREAD_SIZE / PAGE_SIZE; i++) {
-		ret = memcg_kmem_charge_page(vm_area->pages[i], GFP_KERNEL, 0);
+		ret = memcg_kmem_charge_page(fork_vm_page(vm_area, i), GFP_KERNEL, 0);
 		if (ret)
 			goto err;
 		nr_charged++;
@@ -326,14 +495,14 @@ static int memcg_charge_kernel_stack(struct vm_struct *vm_area)
 	return 0;
 err:
 	for (i = 0; i < nr_charged; i++)
-		memcg_kmem_uncharge_page(vm_area->pages[i], 0);
+		memcg_kmem_uncharge_page(fork_vm_page(vm_area, i), 0);
 	return ret;
 }
 
 static int alloc_thread_stack_node(struct task_struct *tsk, int node)
 {
 	struct vm_struct *vm_area;
-	void *stack;
+	void *__single stack;
 
 	vm_area = alloc_thread_stack_node_from_cache(tsk, node);
 	if (vm_area) {
@@ -346,7 +515,7 @@ static int alloc_thread_stack_node(struct task_struct *tsk, int node)
 		if (!kasan_hw_tags_enabled())
 			kasan_unpoison_range(vm_area->addr, THREAD_SIZE);
 
-		stack = kasan_reset_tag(vm_area->addr);
+		stack = fork_kasan_reset_tag(vm_area->addr);
 
 		/* Clear stale pointers from reused stack. */
 		clear_pages(vm_area->addr, vm_area->nr_pages);
@@ -356,14 +525,17 @@ static int alloc_thread_stack_node(struct task_struct *tsk, int node)
 		return 0;
 	}
 
-	stack = __vmalloc_node(THREAD_SIZE, THREAD_ALIGN,
-				     GFP_VMAP_STACK,
-				     node, __builtin_return_address(0));
+	__unsafe {
+		stack = __vmalloc_node(THREAD_SIZE, THREAD_ALIGN, GFP_VMAP_STACK,
+				       node,
+				       __unsafe_forge_single(const void *,
+							     __builtin_return_address(0)));
+	}
 	if (!stack)
 		return -ENOMEM;
 
 	vm_area = find_vm_area(stack);
-	if (memcg_charge_kernel_stack(vm_area)) {
+	if (!vm_area || memcg_charge_kernel_stack(vm_area)) {
 		vfree(stack);
 		return -ENOMEM;
 	}
@@ -373,17 +545,19 @@ static int alloc_thread_stack_node(struct task_struct *tsk, int node)
 	 * so cache the vm_struct.
 	 */
 	tsk->stack_vm_area = vm_area;
-	stack = kasan_reset_tag(stack);
+	stack = fork_kasan_reset_tag(stack);
 	tsk->stack = stack;
 	return 0;
 }
 
 static void free_thread_stack(struct task_struct *tsk)
 {
-	if (!try_release_thread_stack_to_cache(tsk->stack_vm_area))
+	if (!tsk->stack_vm_area || !try_release_thread_stack_to_cache(tsk->stack_vm_area))
 		thread_stack_delayed_free(tsk);
 
-	tsk->stack = NULL;
+	__unsafe {
+		tsk->stack = NULL;
+	}
 	tsk->stack_vm_area = NULL;
 }
 
@@ -468,19 +642,19 @@ void thread_stack_cache_init(void)
 #endif /* CONFIG_VMAP_STACK */
 
 /* SLAB cache for signal_struct structures (tsk->signal) */
-static struct kmem_cache *signal_cachep;
+static struct kmem_cache *__safec_nullable signal_cachep;
 
 /* SLAB cache for sighand_struct structures (tsk->sighand) */
-struct kmem_cache *sighand_cachep;
+struct kmem_cache *__safec_nullable sighand_cachep;
 
 /* SLAB cache for files_struct structures (tsk->files) */
-struct kmem_cache *files_cachep;
+struct kmem_cache *__safec_nullable files_cachep;
 
 /* SLAB cache for fs_struct structures (tsk->fs) */
-struct kmem_cache *fs_cachep;
+struct kmem_cache *__safec_nullable fs_cachep;
 
 /* SLAB cache for mm_struct structures (tsk->mm) */
-static struct kmem_cache *mm_cachep;
+static struct kmem_cache *__safec_nullable mm_cachep;
 
 static void account_kernel_stack(struct task_struct *tsk, int account)
 {
@@ -488,9 +662,12 @@ static void account_kernel_stack(struct task_struct *tsk, int account)
 		struct vm_struct *vm_area = task_stack_vm_area(tsk);
 		int i;
 
-		for (i = 0; i < THREAD_SIZE / PAGE_SIZE; i++)
-			mod_lruvec_page_state(vm_area->pages[i], NR_KERNEL_STACK_KB,
-					      account * (PAGE_SIZE / 1024));
+		if (vm_area) {
+			for (i = 0; i < THREAD_SIZE / PAGE_SIZE; i++)
+				mod_lruvec_page_state(fork_vm_page(vm_area, i),
+						      NR_KERNEL_STACK_KB,
+						      account * (PAGE_SIZE / 1024));
+		}
 	} else {
 		void *stack = task_stack_page(tsk);
 
@@ -509,8 +686,10 @@ void exit_task_stack_account(struct task_struct *tsk)
 		int i;
 
 		vm_area = task_stack_vm_area(tsk);
-		for (i = 0; i < THREAD_SIZE / PAGE_SIZE; i++)
-			memcg_kmem_uncharge_page(vm_area->pages[i], 0);
+		if (vm_area) {
+			for (i = 0; i < THREAD_SIZE / PAGE_SIZE; i++)
+				memcg_kmem_uncharge_page(fork_vm_page(vm_area, i), 0);
+		}
 	}
 }
 
@@ -580,10 +759,19 @@ void dup_mm_exe_file(struct mm_struct *mm, struct mm_struct *oldmm)
 #ifdef CONFIG_MMU
 static inline int mm_alloc_pgd(struct mm_struct *mm)
 {
+#ifdef __SAFE_C__
+	pgd_t *__safec_nullable pgd = pgd_alloc(mm);
+
+	if (unlikely(!pgd))
+		return -ENOMEM;
+	mm->pgd = pgd;
+	return 0;
+#else
 	mm->pgd = pgd_alloc(mm);
 	if (unlikely(!mm->pgd))
 		return -ENOMEM;
 	return 0;
+#endif
 }
 
 static inline void mm_free_pgd(struct mm_struct *mm)
@@ -638,7 +826,7 @@ static void check_mm(struct mm_struct *mm)
 		if (unlikely(x)) {
 			pr_alert("BUG: Bad rss-counter state mm:%p type:%s val:%ld Comm:%s Pid:%d\n",
 				 mm, resident_page_types[i], x,
-				 current->comm,
+				 fork_task_comm(current),
 				 task_pid_nr(current));
 		}
 	}
@@ -652,19 +840,19 @@ static void check_mm(struct mm_struct *mm)
 #endif
 }
 
-#define allocate_mm()	(kmem_cache_alloc(mm_cachep, GFP_KERNEL))
-#define free_mm(mm)	(kmem_cache_free(mm_cachep, (mm)))
+#define allocate_mm()	(mm_cachep ? fork_alloc_mm(mm_cachep) : NULL)
+#define free_mm(mm)	do { if (mm_cachep) fork_free_mm(mm_cachep, (mm)); } while (0)
 
 static void do_check_lazy_tlb(void *arg)
 {
-	struct mm_struct *mm = arg;
+	struct mm_struct *mm = fork_arg_to_mm(arg);
 
 	WARN_ON_ONCE(current->active_mm == mm);
 }
 
 static void do_shoot_lazy_tlb(void *arg)
 {
-	struct mm_struct *mm = arg;
+	struct mm_struct *mm = fork_arg_to_mm(arg);
 
 	if (current->active_mm == mm) {
 		WARN_ON_ONCE(current->mm);
@@ -711,9 +899,9 @@ static void cleanup_lazy_tlbs(struct mm_struct *mm)
 	 * - A delayed freeing and RCU-like quiescing sequence based on mm
 	 *   switching to avoid IPIs completely.
 	 */
-	on_each_cpu_mask(mm_cpumask(mm), do_shoot_lazy_tlb, (void *)mm, 1);
+	fork_shoot_lazy_tlbs(mm_cpumask(mm), do_shoot_lazy_tlb, mm);
 	if (IS_ENABLED(CONFIG_DEBUG_VM_SHOOT_LAZIES))
-		on_each_cpu(do_check_lazy_tlb, (void *)mm, 1);
+		fork_check_lazy_tlbs(do_check_lazy_tlb, mm);
 }
 
 /*
@@ -768,9 +956,14 @@ static inline void free_signal_struct(struct signal_struct *sig)
 	 * __mmdrop is not safe to call from softirq context on x86 due to
 	 * pgd_dtor so postpone it to the async context
 	 */
-	if (sig->oom_mm)
-		mmdrop_async(sig->oom_mm);
-	kmem_cache_free(signal_cachep, sig);
+	{
+		struct mm_struct *__safec_nullable oom_mm = sig->oom_mm;
+
+		if (oom_mm)
+			mmdrop_async(oom_mm);
+	}
+	if (signal_cachep)
+		fork_free_signal(signal_cachep, sig);
 }
 
 static inline void put_signal_struct(struct signal_struct *sig)
@@ -806,7 +999,11 @@ void __put_task_struct_rcu_cb(struct rcu_head *rhp)
 }
 EXPORT_SYMBOL_GPL(__put_task_struct_rcu_cb);
 
-void __init __weak arch_task_cache_init(void) { }
+void __init
+#ifndef __SAFE_C__
+__weak
+#endif
+arch_task_cache_init(void) { }
 
 /*
  * set_max_threads
@@ -898,12 +1095,16 @@ void __init fork_init(void)
 	uprobes_init();
 }
 
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
 int __weak arch_dup_task_struct(struct task_struct *dst,
 					       struct task_struct *src)
 {
-	*dst = *src;
+	__unsafe {
+		*dst = *src;
+	}
 	return 0;
 }
+#endif
 
 void set_task_stack_end_magic(struct task_struct *tsk)
 {
@@ -913,7 +1114,7 @@ void set_task_stack_end_magic(struct task_struct *tsk)
 	*stackend = STACK_END_MAGIC;	/* for overflow detection */
 }
 
-static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
+static struct task_struct *__safec_nullable dup_task_struct(struct task_struct *orig, int node)
 {
 	struct task_struct *tsk;
 	int err;
@@ -922,7 +1123,7 @@ static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
 		node = tsk_fork_get_node(orig);
 	tsk = alloc_task_struct_node(node);
 	if (!tsk)
-		return NULL;
+		return 0;
 
 	err = arch_dup_task_struct(tsk, orig);
 	if (err)
@@ -980,7 +1181,9 @@ static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
 #ifdef CONFIG_BLK_DEV_IO_TRACE
 	tsk->btrace_seq = 0;
 #endif
-	tsk->splice_pipe = NULL;
+	__unsafe {
+		tsk->splice_pipe = NULL;
+	}
 	tsk->task_frag.page = NULL;
 	tsk->wake_q.next = NULL;
 	tsk->worker_private = NULL;
@@ -1029,7 +1232,7 @@ free_stack:
 	free_thread_stack(tsk);
 free_tsk:
 	free_task_struct(tsk);
-	return NULL;
+	return 0;
 }
 
 __cacheline_aligned_in_smp DEFINE_SPINLOCK(mmlist_lock);
@@ -1038,8 +1241,18 @@ static unsigned long coredump_filter = MMF_DUMP_FILTER_DEFAULT;
 
 static int __init coredump_filter_setup(char *s)
 {
+#ifdef __SAFE_C__
+	int ret;
+
+	__unsafe {
+		ret = kstrtoul(s, 0, &coredump_filter);
+	}
+	if (ret)
+		return 0;
+#else
 	if (kstrtoul(s, 0, &coredump_filter))
 		return 0;
+#endif
 	coredump_filter <<= MMF_DUMP_FILTER_SHIFT;
 	coredump_filter &= MMF_DUMP_FILTER_MASK;
 	return 1;
@@ -1066,7 +1279,7 @@ static __always_inline void mm_clear_owner(struct mm_struct *mm,
 #endif
 }
 
-static void mm_init_owner(struct mm_struct *mm, struct task_struct *p)
+static void mm_init_owner(struct mm_struct *mm, struct task_struct *__safec_nullable p)
 {
 #ifdef CONFIG_MEMCG
 	mm->owner = p;
@@ -1082,12 +1295,14 @@ static void mm_init_uprobes_state(struct mm_struct *mm)
 
 static void mmap_init_lock(struct mm_struct *mm)
 {
-	init_rwsem(&mm->mmap_lock);
+	__unsafe {
+		init_rwsem(&mm->mmap_lock);
+	}
 	mm_lock_seqcount_init(mm);
 	rcuwait_init(&mm->vma_writer_wait);
 }
 
-static struct mm_struct *mm_init(struct mm_struct *mm, struct task_struct *p)
+static struct mm_struct *__safec_nullable mm_init(struct mm_struct *mm, struct task_struct *p)
 {
 	mt_init_flags(&mm->mm_mt, MM_MT_FLAGS);
 	mt_set_external_lock(&mm->mm_mt, &mm->mmap_lock);
@@ -1118,14 +1333,18 @@ static struct mm_struct *mm_init(struct mm_struct *mm, struct task_struct *p)
 	futex_mm_init(mm);
 
 	mm_flags_clear_all(mm);
-	if (current->mm) {
-		unsigned long flags = __mm_flags_get_word(current->mm);
+	{
+		struct mm_struct *cur_mm = current->mm;
 
-		__mm_flags_overwrite_word(mm, mmf_init_legacy_flags(flags));
-		mm->def_flags = current->mm->def_flags & VM_INIT_DEF_MASK;
-	} else {
-		__mm_flags_overwrite_word(mm, coredump_filter);
-		mm->def_flags = 0;
+		if (cur_mm) {
+			unsigned long flags = __mm_flags_get_word(cur_mm);
+
+			__mm_flags_overwrite_word(mm, mmf_init_legacy_flags(flags));
+			mm->def_flags = cur_mm->def_flags & VM_INIT_DEF_MASK;
+		} else {
+			__mm_flags_overwrite_word(mm, coredump_filter);
+			mm->def_flags = 0;
+		}
 	}
 
 	if (mm_alloc_pgd(mm))
@@ -1170,7 +1389,7 @@ fail_mm_init:
  */
 struct mm_struct *mm_alloc(void)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__single __safec_nullable mm;
 
 	mm = allocate_mm();
 	if (!mm)
@@ -1336,9 +1555,9 @@ int replace_mm_exe_file(struct mm_struct *mm, struct file *new_exe_file)
  * Returns %NULL if mm has no associated executable file.
  * User must release file via fput().
  */
-struct file *get_mm_exe_file(struct mm_struct *mm)
+struct file *__safec_nullable get_mm_exe_file(struct mm_struct *mm)
 {
-	struct file *exe_file;
+	struct file *__safec_nullable exe_file;
 
 	rcu_read_lock();
 	exe_file = get_file_rcu(&mm->exe_file);
@@ -1354,9 +1573,9 @@ struct file *get_mm_exe_file(struct mm_struct *mm)
  * this is a kernel thread with borrowed mm (see the comment above get_task_mm).
  * User must release file via fput().
  */
-struct file *get_task_exe_file(struct task_struct *task)
+struct file *__safec_nullable get_task_exe_file(struct task_struct *task)
 {
-	struct file *exe_file = NULL;
+	struct file *__safec_nullable exe_file = NULL;
 	struct mm_struct *mm;
 
 	if (task->flags & PF_KTHREAD)
@@ -1380,9 +1599,9 @@ struct file *get_task_exe_file(struct task_struct *task)
  * bumping up the use count.  User must release the mm via mmput()
  * after use.  Typically used by /proc and ptrace.
  */
-struct mm_struct *get_task_mm(struct task_struct *task)
+struct mm_struct *__safec_nullable get_task_mm(struct task_struct *task)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__safec_nullable mm;
 
 	if (task->flags & PF_KTHREAD)
 		return NULL;
@@ -1409,19 +1628,22 @@ static bool may_access_mm(struct mm_struct *mm, struct task_struct *task, unsign
 
 struct mm_struct *mm_access(struct task_struct *task, unsigned int mode)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__single __safec_nullable mm;
 	int err;
 
 	err =  down_read_killable(&task->signal->exec_update_lock);
 	if (err)
-		return ERR_PTR(err);
+		return fork_err_mm(err);
 
 	mm = get_task_mm(task);
 	if (!mm) {
-		mm = ERR_PTR(-ESRCH);
-	} else if (!may_access_mm(mm, task, mode)) {
+		up_read(&task->signal->exec_update_lock);
+		return fork_err_mm(-ESRCH);
+	}
+	if (!may_access_mm(mm, task, mode)) {
 		mmput(mm);
-		mm = ERR_PTR(-EACCES);
+		up_read(&task->signal->exec_update_lock);
+		return fork_err_mm(-EACCES);
 	}
 	up_read(&task->signal->exec_update_lock);
 
@@ -1474,7 +1696,7 @@ static int wait_for_vfork_done(struct task_struct *child,
  * restoring the old one. . .
  * Eric Biederman 10 January 1998
  */
-static void mm_release(struct task_struct *tsk, struct mm_struct *mm)
+static void mm_release(struct task_struct *tsk, struct mm_struct *__safec_nullable mm)
 {
 	uprobe_free_utask(tsk);
 
@@ -1487,12 +1709,12 @@ static void mm_release(struct task_struct *tsk, struct mm_struct *mm)
 	 * purposes.
 	 */
 	if (tsk->clear_child_tid) {
-		if (atomic_read(&mm->mm_users) > 1) {
+		if (mm && atomic_read(&mm->mm_users) > 1) {
 			/*
 			 * We don't check the error code - if userspace has
 			 * not set up a proper pointer then tough luck.
 			 */
-			put_user(0, tsk->clear_child_tid);
+			fork_put_user_int(0, tsk->clear_child_tid);
 			do_futex(tsk->clear_child_tid, FUTEX_WAKE,
 					1, NULL, NULL, 0, 0);
 		}
@@ -1507,7 +1729,7 @@ static void mm_release(struct task_struct *tsk, struct mm_struct *mm)
 		complete_vfork_done(tsk);
 }
 
-void mm_exit_exec_release(struct task_struct *tsk, struct mm_struct *mm)
+void mm_exit_exec_release(struct task_struct *tsk, struct mm_struct *__safec_nullable mm)
 {
 	futex_exit_exec_release(tsk);
 	mm_release(tsk, mm);
@@ -1523,10 +1745,10 @@ void mm_exit_exec_release(struct task_struct *tsk, struct mm_struct *mm)
  *
  * Return: the duplicated mm or NULL on failure.
  */
-static struct mm_struct *dup_mm(struct task_struct *tsk,
+static struct mm_struct *__safec_nullable dup_mm(struct task_struct *tsk,
 				struct mm_struct *oldmm)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__single __safec_nullable mm;
 	int err;
 
 	mm = allocate_mm();
@@ -1562,7 +1784,7 @@ static struct mm_struct *dup_mm(struct task_struct *tsk,
 free_pt:
 	/* don't put binfmt in mmput, we haven't got module yet */
 	mm->binfmt = NULL;
-	mm_init_owner(mm, NULL);
+	mm_init_owner(mm, 0);
 	mmput(mm);
 	if (!err)
 		return NULL;
@@ -1599,7 +1821,7 @@ static int copy_mm(u64 clone_flags, struct task_struct *tsk)
 		mmget(oldmm);
 		mm = oldmm;
 	} else {
-		mm = dup_mm(tsk, current->mm);
+		mm = dup_mm(tsk, oldmm);
 		if (!mm)
 			return -ENOMEM;
 	}
@@ -1617,6 +1839,8 @@ static int copy_exec_state(u64 clone_flags, struct task_struct *tsk)
 	/* CLONE_VM siblings refcount-share the parent's exec_state. */
 	if (clone_flags & CLONE_VM) {
 		exec_state = rcu_dereference_protected(current->exec_state, true);
+		if (!exec_state)
+			return -ENOMEM;
 		refcount_inc(&exec_state->count);
 		rcu_assign_pointer(tsk->exec_state, exec_state);
 		return 0;
@@ -1655,6 +1879,9 @@ static int copy_fs(u64 clone_flags, struct task_struct *tsk,
 		VFS_WARN_ON_ONCE(current->fs != current->real_fs);
 	}
 
+	if (unlikely(!fs))
+		return -EINVAL;
+
 	if (clone_flags & CLONE_FS) {
 		read_seqlock_excl(&fs->seq);
 		/* "users" and "in_exec" locked for check_unsafe_exec() */
@@ -1686,7 +1913,7 @@ static int copy_files(u64 clone_flags, struct task_struct *tsk,
 		return 0;
 
 	if (no_files) {
-		tsk->files = NULL;
+		__unsafe { tsk->files = NULL; }
 		return 0;
 	}
 
@@ -1706,14 +1933,21 @@ static int copy_files(u64 clone_flags, struct task_struct *tsk,
 
 static int copy_sighand(u64 clone_flags, struct task_struct *tsk)
 {
-	struct sighand_struct *sig;
+	struct sighand_struct *__single __safec_nullable sig;
 
 	if (clone_flags & CLONE_SIGHAND) {
 		refcount_inc(&current->sighand->count);
 		return 0;
 	}
-	sig = kmem_cache_alloc(sighand_cachep, GFP_KERNEL);
+	sig = sighand_cachep ? fork_alloc_sighand(sighand_cachep) : NULL;
+#ifdef __SAFE_C__
+	__unsafe {
+		RCU_INIT_POINTER(tsk->sighand,
+			__unsafe_forge_single(struct sighand_struct *, (unsigned long)sig));
+	}
+#else
 	RCU_INIT_POINTER(tsk->sighand, sig);
+#endif
 	if (!sig)
 		return -ENOMEM;
 
@@ -1737,7 +1971,8 @@ void __cleanup_sighand(struct sighand_struct *sighand)
 		 * sighand_cachep is SLAB_TYPESAFE_BY_RCU so we can free it
 		 * without an RCU grace period, see __lock_task_sighand().
 		 */
-		kmem_cache_free(sighand_cachep, sighand);
+		if (sighand_cachep)
+			fork_free_sighand(sighand_cachep, sighand);
 	}
 }
 
@@ -1746,22 +1981,30 @@ void __cleanup_sighand(struct sighand_struct *sighand)
  */
 static void posix_cpu_timers_init_group(struct signal_struct *sig)
 {
+#if !defined(__SAFE_C__) || defined(CONFIG_POSIX_TIMERS)
 	struct posix_cputimers *pct = &sig->posix_cputimers;
 	unsigned long cpu_limit;
 
 	cpu_limit = READ_ONCE(sig->rlim[RLIMIT_CPU].rlim_cur);
 	posix_cputimers_group_init(pct, cpu_limit);
+#endif
 }
 
 static int copy_signal(u64 clone_flags, struct task_struct *tsk)
 {
-	struct signal_struct *sig;
+	struct signal_struct *__single __safec_nullable sig;
 
 	if (clone_flags & CLONE_THREAD)
 		return 0;
 
-	sig = kmem_cache_zalloc(signal_cachep, GFP_KERNEL);
+	sig = signal_cachep ? fork_alloc_signal(signal_cachep) : NULL;
+#ifdef __SAFE_C__
+	__unsafe {
+		tsk->signal = __unsafe_forge_single(struct signal_struct *, (unsigned long)sig);
+	}
+#else
 	tsk->signal = sig;
+#endif
 	if (!sig)
 		return -ENOMEM;
 
@@ -1771,8 +2014,10 @@ static int copy_signal(u64 clone_flags, struct task_struct *tsk)
 	refcount_set(&sig->sigcnt, 1);
 
 	/* list_add(thread_node, thread_head) without INIT_LIST_HEAD() */
-	sig->thread_head = (struct list_head)LIST_HEAD_INIT(tsk->thread_node);
-	tsk->thread_node = (struct list_head)LIST_HEAD_INIT(sig->thread_head);
+	sig->thread_head.next = &tsk->thread_node;
+	sig->thread_head.prev = &tsk->thread_node;
+	tsk->thread_node.next = &sig->thread_head;
+	tsk->thread_node.prev = &sig->thread_head;
 
 	init_waitqueue_head(&sig->wait_chldexit);
 	sig->curr_target = tsk;
@@ -1803,8 +2048,10 @@ static int copy_signal(u64 clone_flags, struct task_struct *tsk)
 	sig->oom_score_adj = current->signal->oom_score_adj;
 	sig->oom_score_adj_min = current->signal->oom_score_adj_min;
 
-	mutex_init(&sig->cred_guard_mutex);
-	init_rwsem(&sig->exec_update_lock);
+	__unsafe {
+		mutex_init(&sig->cred_guard_mutex);
+		init_rwsem(&sig->exec_update_lock);
+	}
 
 	return 0;
 }
@@ -2027,7 +2274,7 @@ static bool need_futex_hash_allocate_default(u64 clone_flags)
  * flags). The actual kick-off is left to the caller.
  */
 __latent_entropy struct task_struct *copy_process(
-					struct pid *pid,
+					struct pid *__safec_nullable pid,
 					int trace,
 					int node,
 					struct kernel_clone_args *args)
@@ -2035,7 +2282,7 @@ __latent_entropy struct task_struct *copy_process(
 	int pidfd = -1, retval;
 	struct task_struct *p;
 	struct multiprocess_signals delayed;
-	struct file *pidfile = NULL;
+	struct file *__single __safec_nullable pidfile = NULL;
 	const u64 clone_flags = args->flags;
 	struct nsproxy *nsp = current->nsproxy;
 
@@ -2044,17 +2291,17 @@ __latent_entropy struct task_struct *copy_process(
 	 * namespace
 	 */
 	if ((clone_flags & (CLONE_NEWNS|CLONE_FS)) == (CLONE_NEWNS|CLONE_FS))
-		return ERR_PTR(-EINVAL);
+		return fork_err_task(-EINVAL);
 
 	if ((clone_flags & (CLONE_NEWUSER|CLONE_FS)) == (CLONE_NEWUSER|CLONE_FS))
-		return ERR_PTR(-EINVAL);
+		return fork_err_task(-EINVAL);
 
 	/*
 	 * Thread groups must share signals as well, and detached threads
 	 * can only be started up within the thread group.
 	 */
 	if ((clone_flags & CLONE_THREAD) && !(clone_flags & CLONE_SIGHAND))
-		return ERR_PTR(-EINVAL);
+		return fork_err_task(-EINVAL);
 
 	/*
 	 * Shared signal handlers imply shared VM. By way of the above,
@@ -2062,7 +2309,7 @@ __latent_entropy struct task_struct *copy_process(
 	 * for various simplifications in other code.
 	 */
 	if ((clone_flags & CLONE_SIGHAND) && !(clone_flags & CLONE_VM))
-		return ERR_PTR(-EINVAL);
+		return fork_err_task(-EINVAL);
 
 	/*
 	 * Siblings of global init remain as zombies on exit since they are
@@ -2072,7 +2319,7 @@ __latent_entropy struct task_struct *copy_process(
 	 */
 	if ((clone_flags & CLONE_PARENT) &&
 				current->signal->flags & SIGNAL_UNKILLABLE)
-		return ERR_PTR(-EINVAL);
+		return fork_err_task(-EINVAL);
 
 	/*
 	 * If the new process will be in a different pid or user namespace
@@ -2081,7 +2328,7 @@ __latent_entropy struct task_struct *copy_process(
 	if (clone_flags & CLONE_THREAD) {
 		if ((clone_flags & (CLONE_NEWUSER | CLONE_NEWPID)) ||
 		    (task_active_pid_ns(current) != nsp->pid_ns_for_children))
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 	}
 
 	if (clone_flags & CLONE_PIDFD) {
@@ -2090,33 +2337,33 @@ __latent_entropy struct task_struct *copy_process(
 		 *   reuse it later for CLONE_PIDFD.
 		 */
 		if (clone_flags & CLONE_DETACHED)
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 	}
 
 	if (clone_flags & CLONE_AUTOREAP) {
 		if (clone_flags & CLONE_THREAD)
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 		if (clone_flags & CLONE_PARENT)
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 		if (args->exit_signal)
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 	}
 
 	if ((clone_flags & CLONE_PARENT) && current->signal->autoreap)
-		return ERR_PTR(-EINVAL);
+		return fork_err_task(-EINVAL);
 
 	if (clone_flags & CLONE_NNP) {
 		if (clone_flags & CLONE_THREAD)
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 	}
 
 	if (clone_flags & CLONE_PIDFD_AUTOKILL) {
 		if (!(clone_flags & CLONE_PIDFD))
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 		if (!(clone_flags & CLONE_AUTOREAP))
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 		if (clone_flags & CLONE_THREAD)
-			return ERR_PTR(-EINVAL);
+			return fork_err_task(-EINVAL);
 		/*
 		 * Without CLONE_NNP the child could escalate privileges
 		 * after being spawned, so require CAP_SYS_ADMIN.
@@ -2125,7 +2372,7 @@ __latent_entropy struct task_struct *copy_process(
 		 */
 		if (!(clone_flags & CLONE_NNP) &&
 		    !ns_capable(current_user_ns(), CAP_SYS_ADMIN))
-			return ERR_PTR(-EPERM);
+			return fork_err_task(-EPERM);
 	}
 
 	/*
@@ -2214,7 +2461,7 @@ __latent_entropy struct task_struct *copy_process(
 	rcu_copy_process(p);
 	p->vfork_done = NULL;
 	/* Set by copy_files(), exit_files() on the error path skips NULL. */
-	p->files = NULL;
+	__unsafe { p->files = NULL; }
 	spin_lock_init(&p->alloc_lock);
 
 	init_sigpending(&p->pending);
@@ -2245,10 +2492,14 @@ __latent_entropy struct task_struct *copy_process(
 	p->psi_flags = 0;
 #endif
 
+#if !defined(__SAFE_C__) || defined(CONFIG_TASK_XACCT) || defined(CONFIG_TASK_IO_ACCOUNTING)
 	task_io_accounting_init(&p->ioac);
+#endif
 	acct_clear_integrals(p);
 
+#if !defined(__SAFE_C__) || defined(CONFIG_POSIX_TIMERS)
 	posix_cputimers_init(&p->posix_cputimers);
+#endif
 	tick_dep_init_task(p);
 
 	p->io_context = NULL;
@@ -2283,7 +2534,7 @@ __latent_entropy struct task_struct *copy_process(
 	lockdep_init_task(p);
 
 	p->blocked_on = NULL; /* not blocked yet */
-	p->blocked_donor = NULL; /* nobody is boosting p yet */
+	p->blocked_donor = 0; /* nobody is boosting p yet */
 
 #ifdef CONFIG_BCACHE
 	p->sequential_io	= 0;
@@ -2351,6 +2602,12 @@ __latent_entropy struct task_struct *copy_process(
 			goto bad_fork_cleanup_thread;
 		}
 	}
+#ifdef __SAFE_C__
+	if (!pid) {
+		retval = -ENOMEM;
+		goto bad_fork_cleanup_thread;
+	}
+#endif
 
 	/*
 	 * This has to happen after we've potentially unshared the file
@@ -2374,7 +2631,7 @@ __latent_entropy struct task_struct *copy_process(
 			goto bad_fork_free_pid;
 		pidfd = retval;
 
-		retval = put_user(pidfd, args->pidfd);
+		retval = fork_put_user_int(pidfd, args->pidfd);
 		if (retval)
 			goto bad_fork_put_pidfd;
 	}
@@ -2507,9 +2764,13 @@ __latent_entropy struct task_struct *copy_process(
 	 * child missed SIGKILL.  If current is not in the same namespace,
 	 * we can't rely on fatal_signal_pending() below.
 	 */
-	if (unlikely(!(ns_of_pid(pid)->pid_allocated & PIDNS_ADDING))) {
-		retval = -ENOMEM;
-		goto bad_fork_core_free;
+	{
+		struct pid_namespace *ns = ns_of_pid(pid);
+
+		if (unlikely(!ns || !(ns->pid_allocated & PIDNS_ADDING))) {
+			retval = -ENOMEM;
+			goto bad_fork_core_free;
+		}
 	}
 
 	/* Let kill terminate clone/fork in the middle */
@@ -2548,12 +2809,14 @@ __latent_entropy struct task_struct *copy_process(
 			if (is_child_reaper(pid)) {
 				struct pid_namespace *ns = ns_of_pid(pid);
 
-				ASSERT_EXCLUSIVE_WRITER(ns->child_reaper);
-				WRITE_ONCE(ns->child_reaper, p);
+				if (ns) {
+					ASSERT_EXCLUSIVE_WRITER(ns->child_reaper);
+					WRITE_ONCE(ns->child_reaper, p);
+				}
 				p->signal->flags |= SIGNAL_UNKILLABLE;
 			}
 			p->signal->shared_pending.signal = delayed.signal;
-			p->signal->tty = tty_kref_get(current->signal->tty);
+			p->signal->tty = tty_kref_get_nullable(current->signal->tty);
 			/*
 			 * Inherit has_child_subreaper flag under the same
 			 * tasklist_lock with adding child to the process tree
@@ -2614,7 +2877,8 @@ bad_fork_cancel_cgroup:
 	cgroup_cancel_fork(p, args);
 bad_fork_put_pidfd:
 	if (clone_flags & CLONE_PIDFD) {
-		fput(pidfile);
+		if (pidfile)
+			fput(pidfile);
 		put_unused_fd(pidfd);
 	}
 bad_fork_free_pid:
@@ -2686,7 +2950,7 @@ fork_out:
 	spin_lock_irq(&current->sighand->siglock);
 	hlist_del_init(&delayed.node);
 	spin_unlock_irq(&current->sighand->siglock);
-	return ERR_PTR(retval);
+	return fork_err_task(retval);
 }
 
 static inline void init_idle_pids(struct task_struct *idle)
@@ -2745,7 +3009,7 @@ struct task_struct *create_io_thread(int (*fn)(void *), void *arg, int node)
 
 	/* A creator past its fatal signal or its coredump point gets no thread. */
 	if (current->flags & (PF_SIGNALED | PF_POSTCOREDUMP))
-		return ERR_PTR(-EINTR);
+		return fork_err_task(-EINTR);
 
 	return copy_process(NULL, 0, node, &args);
 }
@@ -2823,32 +3087,36 @@ pid_t kernel_clone(struct kernel_clone_args *args)
 	trace_sched_process_fork(current, p);
 
 	pid = get_task_pid(p, PIDTYPE_PID);
-	nr = pid_vnr(pid);
+	nr = pid ? pid_vnr(pid) : 0;
 
 	if (clone_flags & CLONE_PARENT_SETTID)
-		put_user(nr, args->parent_tid);
+		fork_put_user_int(nr, args->parent_tid);
 
 	if (clone_flags & CLONE_VFORK) {
-		p->vfork_done = &vfork;
+		fork_set_vfork_done(p, &vfork);
 		init_completion(&vfork);
 		get_task_struct(p);
 	}
 
 	if (IS_ENABLED(CONFIG_LRU_GEN_WALKS_MMU) && !(clone_flags & CLONE_VM)) {
+		struct mm_struct *mm;
+
 		/* lock the task to synchronize with memcg migration */
 		task_lock(p);
-		lru_gen_add_mm(p->mm);
+		mm = p->mm;
+		if (mm)
+			lru_gen_add_mm(mm);
 		task_unlock(p);
 	}
 
 	wake_up_new_task(p);
 
 	/* forking complete and child started to run, tell ptracer */
-	if (unlikely(trace))
+	if (unlikely(trace) && pid)
 		ptrace_event_pid(trace, pid);
 
 	if (clone_flags & CLONE_VFORK) {
-		if (!wait_for_vfork_done(p, &vfork))
+		if (!wait_for_vfork_done(p, &vfork) && pid)
 			ptrace_event_pid(PTRACE_EVENT_VFORK_DONE, pid);
 	}
 
@@ -2859,8 +3127,8 @@ pid_t kernel_clone(struct kernel_clone_args *args)
 /*
  * Create a kernel thread.
  */
-pid_t kernel_thread(int (*fn)(void *), void *arg, const char *name,
-		    unsigned long flags)
+pid_t kernel_thread(int (*fn)(void *), void *_Unchecked __safec_nullable arg,
+		    const char *__safec_nullable name, unsigned long flags)
 {
 	struct kernel_clone_args args = {
 		.flags		= ((flags | CLONE_VM | CLONE_UNTRACED) & ~CSIGNAL),
@@ -2877,7 +3145,8 @@ pid_t kernel_thread(int (*fn)(void *), void *arg, const char *name,
 /*
  * Create a user mode thread.
  */
-pid_t user_mode_thread(int (*fn)(void *), void *arg, unsigned long flags)
+pid_t user_mode_thread(int (*fn)(void *), void *_Unchecked __safec_nullable arg,
+		       unsigned long flags)
 {
 	struct kernel_clone_args args = {
 		.flags		= ((flags | CLONE_VM | CLONE_UNTRACED) & ~CSIGNAL),
@@ -3000,25 +3269,25 @@ static noinline int copy_clone_args_from_user(struct kernel_clone_args *kargs,
 	    (args.cgroup > INT_MAX || usize < CLONE_ARGS_SIZE_VER2))
 		return -EINVAL;
 
-	*kargs = (struct kernel_clone_args){
-		.flags		= args.flags,
-		.pidfd		= u64_to_user_ptr(args.pidfd),
-		.child_tid	= u64_to_user_ptr(args.child_tid),
-		.parent_tid	= u64_to_user_ptr(args.parent_tid),
-		.exit_signal	= args.exit_signal,
-		.stack		= args.stack,
-		.stack_size	= args.stack_size,
-		.tls		= args.tls,
-		.set_tid_size	= args.set_tid_size,
-		.cgroup		= args.cgroup,
-	};
+	fork_zero_clone_args(kargs);
+	kargs->flags = args.flags;
+	kargs->pidfd = fork_u64_to_int_uptr(args.pidfd);
+	kargs->child_tid = fork_u64_to_int_uptr(args.child_tid);
+	kargs->parent_tid = fork_u64_to_int_uptr(args.parent_tid);
+	kargs->exit_signal = args.exit_signal;
+	kargs->stack = args.stack;
+	kargs->stack_size = args.stack_size;
+	kargs->tls = args.tls;
+	kargs->cgroup = args.cgroup;
 
 	if (args.set_tid &&
-		copy_from_user(kset_tid, u64_to_user_ptr(args.set_tid),
-			(kargs->set_tid_size * sizeof(pid_t))))
+	    (!kset_tid ||
+	     fork_copy_set_tid_from_user(kset_tid, args.set_tid,
+					 (args.set_tid_size * sizeof(pid_t)))))
 		return -EFAULT;
 
 	kargs->set_tid = kset_tid;
+	kargs->set_tid_size = args.set_tid_size;
 
 	return 0;
 }
@@ -3040,7 +3309,7 @@ static inline bool clone3_stack_valid(struct kernel_clone_args *kargs)
 		if (kargs->stack_size == 0)
 			return false;
 
-		if (!access_ok((void __user *)kargs->stack, kargs->stack_size))
+		if (!fork_stack_access_ok(kargs->stack, kargs->stack_size))
 			return false;
 
 #if !defined(CONFIG_STACK_GROWSUP)
@@ -3105,6 +3374,7 @@ SYSCALL_DEFINE2(clone3, struct clone_args __user *, uargs, size_t, size)
 #endif
 
 	kargs.set_tid = set_tid;
+	kargs.set_tid_size = MAX_PID_NS_LEVEL;
 
 	err = copy_clone_args_from_user(&kargs, uargs, size);
 	if (err)
@@ -3154,7 +3424,15 @@ out:
 
 static void sighand_ctor(void *data)
 {
+#ifdef __SAFE_C__
+	struct sighand_struct *__single sighand;
+
+	__unsafe {
+		sighand = data;
+	}
+#else
 	struct sighand_struct *sighand = data;
+#endif
 
 	spin_lock_init(&sighand->siglock);
 	init_waitqueue_head(&sighand->signalfd_wqh);
@@ -3236,7 +3514,7 @@ static int check_unshare_flags(unsigned long unshare_flags)
 /*
  * Unshare the filesystem structure if it is being shared
  */
-static int unshare_fs(unsigned long unshare_flags, struct fs_struct **new_fsp)
+static int unshare_fs(unsigned long unshare_flags, struct fs_struct *__single __safec_nullable *new_fsp)
 {
 	struct fs_struct *fs = current->fs;
 
@@ -3264,10 +3542,10 @@ static int unshare_fs(unsigned long unshare_flags, struct fs_struct **new_fsp)
  */
 int ksys_unshare(unsigned long unshare_flags)
 {
-	struct fs_struct *new_fs = NULL;
-	struct files_struct *new_fd = NULL;
-	struct cred *new_cred = NULL;
-	struct nsproxy *new_nsproxy = NULL;
+	struct fs_struct *__single __safec_nullable new_fs = NULL;
+	struct files_struct *__single __safec_nullable new_fd = NULL;
+	struct cred *__single __safec_nullable new_cred = NULL;
+	struct nsproxy *__single __safec_nullable new_nsproxy = NULL;
 	int do_sysvsem = 0;
 	int err;
 

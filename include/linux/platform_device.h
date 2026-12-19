@@ -30,12 +30,12 @@ struct platform_device {
 	u64		platform_dma_mask;
 	struct device_dma_parameters dma_parms;
 	u32		num_resources;
-	struct resource	*resource;
+	struct resource	*__safec_nullable resource;
 
-	const struct platform_device_id	*id_entry;
+	const struct platform_device_id	*__safec_nullable id_entry;
 
 	/* MFD cell pointer */
-	struct mfd_cell *mfd_cell;
+	struct mfd_cell *__safec_nullable mfd_cell;
 
 	/* arch specific additions */
 	struct pdev_archdata	archdata;
@@ -52,19 +52,20 @@ extern void platform_device_unregister(struct platform_device *);
 extern const struct bus_type platform_bus_type;
 extern struct device platform_bus;
 
-extern struct resource *platform_get_resource(struct platform_device *,
+extern struct resource *__safec_nullable platform_get_resource(struct platform_device *,
 					      unsigned int, unsigned int);
-extern struct resource *platform_get_mem_or_io(struct platform_device *,
+extern struct resource *__safec_nullable platform_get_mem_or_io(struct platform_device *,
 					       unsigned int);
 
-extern struct device *
-platform_find_device_by_driver(struct device *start,
+extern struct device *__safec_nullable
+platform_find_device_by_driver(struct device *__safec_nullable start,
 			       const struct device_driver *drv);
 
 #ifdef CONFIG_HAS_IOMEM
 extern void __iomem *
 devm_platform_get_and_ioremap_resource(struct platform_device *pdev,
-				unsigned int index, struct resource **res);
+				unsigned int index,
+				struct resource *__safec_nullable *__safec_nullable res);
 extern void __iomem *
 devm_platform_ioremap_resource(struct platform_device *pdev,
 			       unsigned int index);
@@ -75,7 +76,8 @@ devm_platform_ioremap_resource_byname(struct platform_device *pdev,
 
 static inline void __iomem *
 devm_platform_get_and_ioremap_resource(struct platform_device *pdev,
-				unsigned int index, struct resource **res)
+				unsigned int index,
+				struct resource *__safec_nullable *__safec_nullable res)
 {
 	return IOMEM_ERR_PTR(-EINVAL);
 }
@@ -100,14 +102,14 @@ devm_platform_ioremap_resource_byname(struct platform_device *pdev,
 extern int platform_get_irq(struct platform_device *, unsigned int);
 extern int platform_get_irq_optional(struct platform_device *, unsigned int);
 extern int platform_get_irq_affinity(struct platform_device *, unsigned int,
-				     const struct cpumask **);
+				     const struct cpumask *__safec_nullable *__safec_nullable);
 extern int platform_irq_count(struct platform_device *);
 extern int devm_platform_get_irqs_affinity(struct platform_device *dev,
 					   struct irq_affinity *affd,
 					   unsigned int minvec,
 					   unsigned int maxvec,
 					   int **irqs);
-extern struct resource *platform_get_resource_byname(struct platform_device *,
+extern struct resource *__safec_nullable platform_get_resource_byname(struct platform_device *,
 						     unsigned int,
 						     const char *);
 extern int platform_get_irq_byname(struct platform_device *, const char *);
@@ -151,22 +153,22 @@ extern int platform_add_devices(struct platform_device **, int);
  * as __initconst.
  */
 struct platform_device_info {
-	struct device *parent;
-	struct fwnode_handle *fwnode;
+	struct device *__safec_nullable parent;
+	struct fwnode_handle *__safec_nullable fwnode;
 	bool of_node_reused;
 
 	const char *name;
 	int id;
 
-	const struct resource *res;
+	const struct resource *__safec_nullable res;
 	unsigned int num_res;
 
-	const void *data;
+	const void *__safec_nullable data;
 	size_t size_data;
 	u64 dma_mask;
 
-	const struct software_node *swnode;
-	const struct property_entry *properties;
+	const struct software_node *__safec_nullable swnode;
+	const struct property_entry *__safec_nullable properties;
 };
 extern struct platform_device *platform_device_register_full(
 		const struct platform_device_info *pdevinfo);
@@ -186,9 +188,9 @@ extern struct platform_device *platform_device_register_full(
  * Returns &struct platform_device pointer on success, or ERR_PTR() on error.
  */
 static inline struct platform_device *platform_device_register_resndata(
-		struct device *parent, const char *name, int id,
-		const struct resource *res, unsigned int num,
-		const void *data, size_t size) {
+		struct device *__safec_nullable parent, const char *name, int id,
+		const struct resource *__safec_nullable res, unsigned int num,
+		const void *__safec_nullable data, size_t size) {
 
 	struct platform_device_info pdevinfo = {
 		.parent = parent,
@@ -228,7 +230,7 @@ static inline struct platform_device *platform_device_register_resndata(
  */
 static inline struct platform_device *platform_device_register_simple(
 		const char *name, int id,
-		const struct resource *res, unsigned int num)
+		const struct resource *__safec_nullable res, unsigned int num)
 {
 	return platform_device_register_resndata(NULL, name, id,
 			res, num, NULL, 0);
@@ -251,8 +253,8 @@ static inline struct platform_device *platform_device_register_simple(
  * Returns &struct platform_device pointer on success, or ERR_PTR() on error.
  */
 static inline struct platform_device *platform_device_register_data(
-		struct device *parent, const char *name, int id,
-		const void *data, size_t size)
+		struct device *__safec_nullable parent, const char *name, int id,
+		const void *__safec_nullable data, size_t size)
 {
 	return platform_device_register_resndata(parent, name, id,
 			NULL, 0, data, size);
@@ -272,17 +274,17 @@ void platform_device_set_of_node_from_dev(struct platform_device *pdev,
 					  const struct device *dev2);
 extern int platform_device_add(struct platform_device *pdev);
 extern void platform_device_del(struct platform_device *pdev);
-extern void platform_device_put(struct platform_device *pdev);
+extern void platform_device_put(struct platform_device *__safec_nullable pdev);
 DEFINE_FREE(platform_device_put, struct platform_device *, if (_T) platform_device_put(_T))
 
 struct platform_driver {
-	int (*probe)(struct platform_device *);
-	void (*remove)(struct platform_device *);
-	void (*shutdown)(struct platform_device *);
-	int (*suspend)(struct platform_device *, pm_message_t state);
-	int (*resume)(struct platform_device *);
+	int (*__safec_nullable probe)(struct platform_device *);
+	void (*__safec_nullable remove)(struct platform_device *);
+	void (*__safec_nullable shutdown)(struct platform_device *);
+	int (*__safec_nullable suspend)(struct platform_device *, pm_message_t state);
+	int (*__safec_nullable resume)(struct platform_device *);
 	struct device_driver driver;
-	const struct platform_device_id *id_table;
+	const struct platform_device_id *__safec_nullable id_table;
 	bool prevent_deferred_probe;
 	/*
 	 * For most device drivers, no need to care about this flag as long as

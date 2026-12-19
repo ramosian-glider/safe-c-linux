@@ -20,7 +20,9 @@ struct ieee1394_device_id {
 	__u32 version;
 	union {
 		kernel_ulong_t driver_data;
+#ifndef __SAFE_C__
 		const void *driver_data_ptr;
+#endif
 	};
 };
 

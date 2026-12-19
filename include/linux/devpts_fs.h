@@ -26,7 +26,7 @@ void devpts_kill_index(struct pts_fs_info *, int);
 /* mknod in devpts */
 struct dentry *devpts_pty_new(struct pts_fs_info *, int, void *);
 /* get private structure */
-void *devpts_get_priv(struct dentry *);
+void *__safec_nullable devpts_get_priv(struct dentry *);
 /* unlink */
 void devpts_pty_kill(struct dentry *);
 

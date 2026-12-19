@@ -40,8 +40,8 @@
  * The current flushing context - we pass it instead of 5 arguments:
  */
 struct cpa_data {
-	unsigned long	*vaddr;
-	pgd_t		*pgd;
+	unsigned long	*__safec_nullable vaddr;
+	pgd_t		*__safec_nullable pgd;
 	pgprot_t	mask_set;
 	pgprot_t	mask_clr;
 	unsigned long	numpages;
@@ -52,8 +52,88 @@ struct cpa_data {
 			force_static_prot	: 1,
 			force_flush_all		: 1,
 			init_mm_read_locked	: 1;
-	struct page	**pages;
+	struct page	**__safec_nullable pages;
 };
+
+static inline struct page **__safec_counted_by(n)
+cpa_pages_array(struct page **__safec_nullable pages, unsigned long n)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct page **, pages,
+						     n * sizeof(*pages));
+	}
+}
+
+static inline unsigned long *__safec_counted_by(n)
+cpa_vaddr_array(unsigned long *__safec_nullable vaddr, unsigned long n)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(unsigned long *, vaddr,
+						     n * sizeof(*vaddr));
+	}
+}
+
+static inline pgd_t *__safec_bidi_indexable
+cpa_pgd_array(pgd_t *__safec_nullable pgd)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(pgd_t *, pgd,
+						     PTRS_PER_PGD * sizeof(pgd_t));
+	}
+}
+
+static inline pgd_t *__safec_bidi_indexable
+cpa_pgd_from_ptdesc(struct ptdesc *ptdesc)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(pgd_t *, ptdesc_address(ptdesc),
+						     PTRS_PER_PGD * sizeof(pgd_t));
+	}
+}
+
+static inline struct ptdesc *cpa_ptdesc_from_list(struct list_head *node)
+{
+	__unsafe { return container_of(node, struct ptdesc, pt_list); }
+}
+
+static inline struct list_head *cpa_ptdesc_pt_list(struct ptdesc *ptdesc)
+{
+	__unsafe { return &ptdesc->pt_list; }
+}
+
+static inline struct cpa_data *cpa_from_arg(void *__safec_nullable data)
+{
+#ifdef __SAFE_C__
+	__unsafe { return (struct cpa_data *__single)data; }
+#else
+	return data;
+#endif
+}
+
+static inline void *cpa_to_arg(struct cpa_data *cpa)
+{
+#ifdef __SAFE_C__
+	__unsafe { return (void *)cpa; }
+#else
+	return cpa;
+#endif
+}
+
+static inline pte_t *__safec_bidi_indexable cpa_pte_page(void *p)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(pte_t *, p,
+						     PTRS_PER_PTE * sizeof(pte_t));
+	}
+}
+
+static inline pmd_t *__safec_bidi_indexable cpa_pmd_page(void *p)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(pmd_t *, p,
+						     PTRS_PER_PMD * sizeof(pmd_t));
+	}
+}
 
 enum cpa_warn {
 	CPA_CONFLICT,
@@ -307,7 +387,13 @@ static inline unsigned long fix_addr(unsigned long addr)
 static unsigned long __cpa_addr(struct cpa_data *cpa, unsigned long idx)
 {
 	if (cpa->flags & CPA_PAGES_ARRAY) {
-		struct page *page = cpa->pages[idx];
+		struct page *__single *__bidi_indexable pages;
+		struct page *page;
+
+		if (!cpa->pages)
+			return 0;
+		pages = cpa_pages_array(cpa->pages, idx + 1);
+		page = pages[idx];
 
 		if (unlikely(PageHighMem(page)))
 			return 0;
@@ -315,8 +401,14 @@ static unsigned long __cpa_addr(struct cpa_data *cpa, unsigned long idx)
 		return (unsigned long)page_address(page);
 	}
 
-	if (cpa->flags & CPA_ARRAY)
-		return cpa->vaddr[idx];
+	if (!cpa->vaddr)
+		return 0;
+
+	if (cpa->flags & CPA_ARRAY) {
+		unsigned long *__safec_bidi_indexable vaddr = cpa_vaddr_array(cpa->vaddr, idx + 1);
+
+		return vaddr[idx];
+	}
 
 	return *cpa->vaddr + idx * PAGE_SIZE;
 }
@@ -328,14 +420,22 @@ static unsigned long __cpa_addr(struct cpa_data *cpa, unsigned long idx)
 static void clflush_cache_range_opt(void *vaddr, unsigned int size)
 {
 	const unsigned long clflush_size = boot_cpu_data.x86_clflush_size;
-	void *p = (void *)((unsigned long)vaddr & ~(clflush_size - 1));
-	void *vend = vaddr + size;
+	unsigned long p = (unsigned long)vaddr & ~(clflush_size - 1);
+	unsigned long vend = (unsigned long)vaddr + size;
 
 	if (p >= vend)
 		return;
 
-	for (; p < vend; p += clflush_size)
-		clflushopt(p);
+	for (; p < vend; p += clflush_size) {
+#ifdef __SAFE_C__
+		void *__single ptr;
+
+		__unsafe { ptr = __unsafe_forge_single(void *, (void *)p); }
+		clflushopt(ptr);
+#else
+		clflushopt((void *)p);
+#endif
+	}
 }
 
 /**
@@ -397,12 +497,19 @@ static void cpa_flush_all(unsigned long cache)
 {
 	BUG_ON(irqs_disabled() && !early_boot_irqs_disabled);
 
-	on_each_cpu(__cpa_flush_all, (void *) cache, 1);
+	__unsafe {
+		on_each_cpu(__cpa_flush_all,
+			    __unsafe_forge_single(void *, (void *)cache), 1);
+	}
 }
 
 static void __cpa_flush_tlb(void *data)
 {
+#ifdef __SAFE_C__
+	struct cpa_data *__single cpa = cpa_from_arg(data);
+#else
 	struct cpa_data *cpa = data;
+#endif
 	unsigned int i;
 
 	for (i = 0; i < cpa->numpages; i++)
@@ -414,7 +521,7 @@ static int collapse_large_pages(unsigned long addr, struct list_head *pgtables);
 static void __cpa_collapse_large_pages(struct cpa_data *cpa)
 {
 	unsigned long start, addr, end;
-	struct ptdesc *ptdesc, *tmp;
+	struct list_head *pos, *n;
 	LIST_HEAD(pgtables);
 	int collapsed = 0;
 	int i;
@@ -439,8 +546,10 @@ static void __cpa_collapse_large_pages(struct cpa_data *cpa)
 
 	flush_tlb_all();
 
-	list_for_each_entry_safe(ptdesc, tmp, &pgtables, pt_list) {
-		list_del(&ptdesc->pt_list);
+	list_for_each_safe(pos, n, &pgtables) {
+		struct ptdesc *ptdesc = cpa_ptdesc_from_list(pos);
+
+		list_del(pos);
 		/*
 		 * Only early alloc'd direct map should not be flagged PG_table
 		 * here and those shouldn't be collapsed. However be abundantly
@@ -479,7 +588,7 @@ static void cpa_flush(struct cpa_data *cpa, int cache)
 	if (cpa->force_flush_all || cpa->numpages > tlb_single_page_flush_ceiling)
 		flush_tlb_all();
 	else
-		on_each_cpu(__cpa_flush_tlb, cpa, 1);
+		on_each_cpu(__cpa_flush_tlb, cpa_to_arg(cpa), 1);
 
 	if (!cache)
 		goto collapse_large_pages;
@@ -489,13 +598,23 @@ static void cpa_flush(struct cpa_data *cpa, int cache)
 		unsigned long addr = __cpa_addr(cpa, i);
 		unsigned int level;
 
-		pte_t *pte = lookup_address(addr, &level);
+		pte_t *__safec_nullable pte = lookup_address(addr, &level);
 
 		/*
 		 * Only flush present addresses:
 		 */
-		if (pte && (pte_val(*pte) & _PAGE_PRESENT))
+		if (pte && (pte_val(*pte) & _PAGE_PRESENT)) {
+#ifdef __SAFE_C__
+			void *__single flush_addr;
+
+			__unsafe {
+				flush_addr = __unsafe_forge_single(void *, (void *)fix_addr(addr));
+			}
+			clflush_cache_range_opt(flush_addr, PAGE_SIZE);
+#else
 			clflush_cache_range_opt((void *)fix_addr(addr), PAGE_SIZE);
+#endif
+		}
 	}
 	mb();
 
@@ -562,8 +681,13 @@ static pgprotval_t protect_rodata(unsigned long spfn, unsigned long epfn)
  */
 static pgprotval_t protect_kernel_text(unsigned long start, unsigned long end)
 {
-	unsigned long t_end = (unsigned long)_etext - 1;
-	unsigned long t_start = (unsigned long)_text;
+	unsigned long t_end;
+	unsigned long t_start;
+
+	__unsafe {
+		t_end = (unsigned long)_etext - 1;
+		t_start = (unsigned long)_text;
+	}
 
 	if (overlaps(start, end, t_start, t_end))
 		return _PAGE_NX;
@@ -583,9 +707,14 @@ static pgprotval_t protect_kernel_text(unsigned long start, unsigned long end)
 static pgprotval_t protect_kernel_text_ro(unsigned long start,
 					  unsigned long end)
 {
-	unsigned long t_end = (unsigned long)__end_rodata_hpage_align - 1;
-	unsigned long t_start = (unsigned long)_text;
+	unsigned long t_end;
+	unsigned long t_start;
 	unsigned int level;
+
+	__unsafe {
+		t_end = (unsigned long)__end_rodata_hpage_align - 1;
+		t_start = (unsigned long)_text;
+	}
 
 	if (!kernel_set_to_readonly || !overlaps(start, end, t_start, t_end))
 		return 0;
@@ -622,7 +751,7 @@ static inline void check_conflict(int warnlvl, pgprot_t prot, pgprotval_t val,
 				  unsigned long start, unsigned long end,
 				  unsigned long pfn, const char *txt)
 {
-	static const char *lvltxt[] = {
+	static const char *const lvltxt[] = {
 		[CPA_CONFLICT]	= "conflict",
 		[CPA_PROTECT]	= "protect",
 		[CPA_DETECT]	= "detect",
@@ -753,7 +882,7 @@ static inline pgprot_t verify_rwx(pgprot_t old, pgprot_t new, unsigned long star
  * the level of the entry, and the effective NX and RW bits of all
  * page table levels.
  */
-pte_t *lookup_address_in_pgd_attr(pgd_t *pgd, unsigned long address,
+pte_t *__safec_nullable lookup_address_in_pgd_attr(pgd_t *pgd, unsigned long address,
 				  unsigned int *level, bool *nx, bool *rw)
 {
 	p4d_t *p4d;
@@ -811,7 +940,7 @@ pte_t *lookup_address_in_pgd_attr(pgd_t *pgd, unsigned long address,
  * Lookup the page table entry for a virtual address in a specific pgd.
  * Return a pointer to the entry and the level of the mapping.
  */
-pte_t *lookup_address_in_pgd(pgd_t *pgd, unsigned long address,
+pte_t *__safec_nullable lookup_address_in_pgd(pgd_t *pgd, unsigned long address,
 			     unsigned int *level)
 {
 	bool nx, rw;
@@ -826,13 +955,13 @@ pte_t *lookup_address_in_pgd(pgd_t *pgd, unsigned long address,
  * Note: the function returns p4d, pud or pmd either when the entry is marked
  * large or when the present bit is not set. Otherwise it returns NULL.
  */
-pte_t *lookup_address(unsigned long address, unsigned int *level)
+pte_t *__safec_nullable lookup_address(unsigned long address, unsigned int *level)
 {
 	return lookup_address_in_pgd(pgd_offset_k(address), address, level);
 }
 EXPORT_SYMBOL_GPL(lookup_address);
 
-static pte_t *_lookup_address_cpa(struct cpa_data *cpa, unsigned long address,
+static pte_t *__safec_nullable _lookup_address_cpa(struct cpa_data *cpa, unsigned long address,
 				  unsigned int *level, bool *nx, bool *rw)
 {
 	pgd_t *pgd;
@@ -840,7 +969,7 @@ static pte_t *_lookup_address_cpa(struct cpa_data *cpa, unsigned long address,
 	if (!cpa->pgd)
 		pgd = pgd_offset_k(address);
 	else
-		pgd = cpa->pgd + pgd_index(address);
+		pgd = cpa_pgd_array(cpa->pgd) + pgd_index(address);
 
 	return lookup_address_in_pgd_attr(pgd, address, level, nx, rw);
 }
@@ -849,7 +978,7 @@ static pte_t *_lookup_address_cpa(struct cpa_data *cpa, unsigned long address,
  * Lookup the PMD entry for a virtual address. Return a pointer to the entry
  * or NULL if not present.
  */
-pmd_t *lookup_pmd_address(unsigned long address)
+pmd_t *__safec_nullable lookup_pmd_address(unsigned long address)
 {
 	pgd_t *pgd;
 	p4d_t *p4d;
@@ -891,10 +1020,13 @@ phys_addr_t slow_virt_to_phys(void *__virt_addr)
 	phys_addr_t phys_addr;
 	unsigned long offset;
 	enum pg_level level;
-	pte_t *pte;
+	pte_t *__safec_nullable pte;
 
 	pte = lookup_address(virt_addr, &level);
-	BUG_ON(!pte);
+	if (!pte) {
+		BUG();
+		return 0;
+	}
 
 	/*
 	 * pXX_pfn() returns unsigned long, which must be cast to phys_addr_t
@@ -928,15 +1060,16 @@ static void __set_pmd_pte(pte_t *kpte, unsigned long address, pte_t pte)
 	set_pte_atomic(kpte, pte);
 
 	if (IS_ENABLED(CONFIG_X86_32)) {
-		struct ptdesc *ptdesc;
+		struct list_head *pos;
 
-		list_for_each_entry(ptdesc, &pgd_list, pt_list) {
+		list_for_each(pos, &pgd_list) {
+			struct ptdesc *ptdesc = cpa_ptdesc_from_list(pos);
 			pgd_t *pgd;
 			p4d_t *p4d;
 			pud_t *pud;
 			pmd_t *pmd;
 
-			pgd = (pgd_t *)ptdesc_address(ptdesc) + pgd_index(address);
+			pgd = cpa_pgd_from_ptdesc(ptdesc) + pgd_index(address);
 			p4d = p4d_offset(pgd, address);
 			pud = pud_offset(p4d, address);
 			pmd = pmd_offset(pud, address);
@@ -1164,6 +1297,7 @@ __split_large_page(struct cpa_data *cpa, pte_t *kpte, unsigned long address,
 	unsigned int i, level;
 	pgprot_t ref_prot;
 	bool nx, rw;
+	pte_t *__safec_bidi_indexable ptes;
 	pte_t *tmp;
 
 	guard(spinlock)(&pgd_lock);
@@ -1215,8 +1349,9 @@ __split_large_page(struct cpa_data *cpa, pte_t *kpte, unsigned long address,
 	 * Get the target pfn from the original entry:
 	 */
 	pfn = ref_pfn;
+	ptes = cpa_pte_page(pbase);
 	for (i = 0; i < PTRS_PER_PTE; i++, pfn += pfninc, lpaddr += lpinc)
-		split_set_pte(cpa, pbase + i, pfn, ref_prot, lpaddr, lpinc);
+		split_set_pte(cpa, ptes + i, pfn, ref_prot, lpaddr, lpinc);
 
 	if (virt_addr_valid(address)) {
 		unsigned long pfn = PFN_DOWN(__pa(address));
@@ -1324,14 +1459,15 @@ static int collapse_pmd_page(pmd_t *pmd, unsigned long addr,
 	set_pmd(pmd, _pmd);
 
 	/* Queue the page table to be freed after TLB flush */
-	list_add(&page_ptdesc(pmd_page(old_pmd))->pt_list, pgtables);
+	list_add(cpa_ptdesc_pt_list(page_ptdesc(pmd_page(old_pmd))), pgtables);
 
 	if (IS_ENABLED(CONFIG_X86_32)) {
-		struct ptdesc *ptdesc;
+		struct list_head *pos;
 
 		/* Update all PGD tables to use the same large page */
-		list_for_each_entry(ptdesc, &pgd_list, pt_list) {
-			pgd_t *pgd = (pgd_t *)ptdesc_address(ptdesc) + pgd_index(addr);
+		list_for_each(pos, &pgd_list) {
+			struct ptdesc *ptdesc = cpa_ptdesc_from_list(pos);
+			pgd_t *pgd = cpa_pgd_from_ptdesc(ptdesc) + pgd_index(addr);
 			p4d_t *p4d = p4d_offset(pgd, addr);
 			pud_t *pud = pud_offset(p4d, addr);
 			pmd_t *pmd = pmd_offset(pud, addr);
@@ -1386,7 +1522,7 @@ static int collapse_pud_page(pud_t *pud, unsigned long addr,
 	}
 
 	/* Restore PUD page and queue page table to be freed after TLB flush */
-	list_add(&page_ptdesc(pud_page(*pud))->pt_list, pgtables);
+	list_add(cpa_ptdesc_pt_list(page_ptdesc(pud_page(*pud))), pgtables);
 	set_pud(pud, pfn_pud(pfn, pmd_pgprot(first)));
 
 	if (virt_addr_valid(addr) && pfn_range_is_mapped(pfn, pfn + 1))
@@ -1436,10 +1572,11 @@ static int collapse_large_pages(unsigned long addr, struct list_head *pgtables)
 
 static bool try_to_free_pte_page(pte_t *pte)
 {
+	pte_t *__safec_bidi_indexable p = cpa_pte_page(pte);
 	int i;
 
 	for (i = 0; i < PTRS_PER_PTE; i++)
-		if (!pte_none(pte[i]))
+		if (!pte_none(p[i]))
 			return false;
 
 	pte_free_kernel(&init_mm, pte);
@@ -1448,10 +1585,11 @@ static bool try_to_free_pte_page(pte_t *pte)
 
 static bool try_to_free_pmd_page(pmd_t *pmd)
 {
+	pmd_t *__safec_bidi_indexable p = cpa_pmd_page(pmd);
 	int i;
 
 	for (i = 0; i < PTRS_PER_PMD; i++)
-		if (!pmd_none(pmd[i]))
+		if (!pmd_none(p[i]))
 			return false;
 
 	pmd_free(&init_mm, pmd);
@@ -1461,6 +1599,7 @@ static bool try_to_free_pmd_page(pmd_t *pmd)
 static bool unmap_pte_range(pmd_t *pmd, unsigned long start, unsigned long end)
 {
 	pte_t *pte = pte_offset_kernel(pmd, start);
+	pte_t *kpte;
 
 	while (start < end) {
 		set_pte(pte, __pte(0));
@@ -1469,7 +1608,12 @@ static bool unmap_pte_range(pmd_t *pmd, unsigned long start, unsigned long end)
 		pte++;
 	}
 
-	if (try_to_free_pte_page((pte_t *)pmd_page_vaddr(*pmd))) {
+#ifdef __SAFE_C__
+	__unsafe { kpte = __unsafe_forge_single(pte_t *, (void *)pmd_page_vaddr(*pmd)); }
+#else
+	kpte = (pte_t *)pmd_page_vaddr(*pmd);
+#endif
+	if (try_to_free_pte_page(kpte)) {
 		pmd_clear(pmd);
 		return true;
 	}
@@ -1778,7 +1922,7 @@ static int populate_pgd(struct cpa_data *cpa, unsigned long addr)
 	pgd_t *pgd_entry;
 	long ret;
 
-	pgd_entry = cpa->pgd + pgd_index(addr);
+	pgd_entry = cpa_pgd_array(cpa->pgd) + pgd_index(addr);
 
 	if (pgd_none(*pgd_entry)) {
 		/*
@@ -1997,7 +2141,11 @@ static int cpa_process_alias(struct cpa_data *cpa)
 	 * and the physical address is inside the kernel map, we need
 	 * to touch the high mapped kernel as well:
 	 */
-	if (!within(vaddr, (unsigned long)_text, _brk_end) &&
+	if (!within(vaddr, ({
+			unsigned long t_start;
+			__unsafe { t_start = (unsigned long)_text; }
+			t_start;
+		    }), _brk_end) &&
 	    __cpa_pfn_in_highmap(cpa->pfn)) {
 		unsigned long temp_cpa_vaddr = (cpa->pfn << PAGE_SHIFT) +
 					       __START_KERNEL_map - phys_base;
@@ -2105,10 +2253,10 @@ out:
 	return ret;
 }
 
-static int change_page_attr_set_clr(unsigned long *addr, int numpages,
+static int change_page_attr_set_clr(unsigned long *__safec_nullable addr, int numpages,
 				    pgprot_t mask_set, pgprot_t mask_clr,
 				    int force_split, int in_flag,
-				    struct page **pages)
+				    struct page **__safec_nullable pages)
 {
 	struct cpa_data cpa;
 	int ret, cache;
@@ -2126,14 +2274,21 @@ static int change_page_attr_set_clr(unsigned long *addr, int numpages,
 
 	/* Ensure we are PAGE_SIZE aligned */
 	if (in_flag & CPA_ARRAY) {
+		unsigned long *__safec_bidi_indexable addrs;
 		int i;
+
+		if (!addr)
+			return -EINVAL;
+		addrs = cpa_vaddr_array(addr, numpages);
 		for (i = 0; i < numpages; i++) {
-			if (addr[i] & ~PAGE_MASK) {
-				addr[i] &= PAGE_MASK;
+			if (addrs[i] & ~PAGE_MASK) {
+				addrs[i] &= PAGE_MASK;
 				WARN_ON_ONCE(1);
 			}
 		}
 	} else if (!(in_flag & CPA_PAGES_ARRAY)) {
+		if (!addr)
+			return -EINVAL;
 		/*
 		 * in_flag of CPA_PAGES_ARRAY implies it is aligned.
 		 * No need to check in that case
@@ -2487,8 +2642,11 @@ static int __set_memory_enc_pgtable(unsigned long addr, int numpages, bool enc)
 	return 0;
 
 vmm_fail:
-	WARN_ONCE(1, "CPA VMM failure to convert memory (addr=%p, numpages=%d) to %s: %d\n",
-		  (void *)addr, numpages, enc ? "private" : "shared", ret);
+	{
+		const char *__null_terminated state_str = enc ? "private" : "shared";
+		WARN_ONCE(1, "CPA VMM failure to convert memory (addr=%p, numpages=%d) to %s: %d\n",
+			  (void *)addr, numpages, state_str, ret);
+	}
 
 	return ret;
 }
@@ -2560,6 +2718,7 @@ EXPORT_SYMBOL(set_pages_uc);
 static int _set_pages_array(struct page **pages, int numpages,
 		enum page_cache_mode new_type)
 {
+	struct page *__single *__bidi_indexable page_arr = cpa_pages_array(pages, numpages);
 	unsigned long start;
 	unsigned long end;
 	enum page_cache_mode set_type;
@@ -2568,9 +2727,9 @@ static int _set_pages_array(struct page **pages, int numpages,
 	int ret;
 
 	for (i = 0; i < numpages; i++) {
-		if (PageHighMem(pages[i]))
+		if (PageHighMem(page_arr[i]))
 			continue;
-		start = page_to_pfn(pages[i]) << PAGE_SHIFT;
+		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
 		end = start + PAGE_SIZE;
 		if (memtype_reserve(start, end, new_type, NULL))
 			goto err_out;
@@ -2594,9 +2753,9 @@ static int _set_pages_array(struct page **pages, int numpages,
 err_out:
 	free_idx = i;
 	for (i = 0; i < free_idx; i++) {
-		if (PageHighMem(pages[i]))
+		if (PageHighMem(page_arr[i]))
 			continue;
-		start = page_to_pfn(pages[i]) << PAGE_SHIFT;
+		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
 		end = start + PAGE_SIZE;
 		memtype_free(start, end);
 	}
@@ -2625,6 +2784,7 @@ EXPORT_SYMBOL(set_pages_wb);
 
 int set_pages_array_wb(struct page **pages, int numpages)
 {
+	struct page *__single *__bidi_indexable page_arr = cpa_pages_array(pages, numpages);
 	int retval;
 	unsigned long start;
 	unsigned long end;
@@ -2637,9 +2797,9 @@ int set_pages_array_wb(struct page **pages, int numpages)
 		return retval;
 
 	for (i = 0; i < numpages; i++) {
-		if (PageHighMem(pages[i]))
+		if (PageHighMem(page_arr[i]))
 			continue;
-		start = page_to_pfn(pages[i]) << PAGE_SHIFT;
+		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
 		end = start + PAGE_SIZE;
 		memtype_free(start, end);
 	}
@@ -2755,13 +2915,13 @@ void __kernel_map_pages(struct page *page, int numpages, int enable)
 bool kernel_page_present(struct page *page)
 {
 	unsigned int level;
-	pte_t *pte;
+	pte_t *__safec_nullable pte;
 
 	if (PageHighMem(page))
 		return false;
 
 	pte = lookup_address((unsigned long)page_address(page), &level);
-	return (pte_val(*pte) & _PAGE_PRESENT);
+	return pte && (pte_val(*pte) & _PAGE_PRESENT);
 }
 
 int __init kernel_map_pages_in_pgd(pgd_t *pgd, u64 pfn, unsigned long address,

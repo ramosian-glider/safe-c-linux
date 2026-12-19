@@ -26,6 +26,20 @@ struct posix_acl_entry {
 	};
 };
 
+#ifdef __SAFE_C__
+struct posix_acl_hdr {
+	refcount_t		a_refcount;
+	unsigned int		a_count;
+	struct rcu_head		a_rcu;
+};
+
+struct posix_acl {
+	refcount_t		a_refcount;
+	unsigned int		a_count;
+	struct rcu_head		a_rcu;
+	struct posix_acl_entry	a_entries[] __counted_by(a_count);
+};
+#else
 struct posix_acl {
 	/* New members MUST be added within the struct_group() macro below. */
 	struct_group_tagged(posix_acl_hdr, hdr,
@@ -35,6 +49,7 @@ struct posix_acl {
 	);
 	struct posix_acl_entry	a_entries[] __counted_by(a_count);
 };
+#endif
 static_assert(offsetof(struct posix_acl, a_entries) == sizeof(struct posix_acl_hdr),
 	      "struct member likely outside of struct_group_tagged()");
 
@@ -45,8 +60,8 @@ static_assert(offsetof(struct posix_acl, a_entries) == sizeof(struct posix_acl_h
 /*
  * Duplicate an ACL handle.
  */
-static inline struct posix_acl *
-posix_acl_dup(struct posix_acl *acl)
+static inline struct posix_acl *__safec_nullable
+posix_acl_dup(struct posix_acl *__safec_nullable acl)
 {
 	if (acl)
 		refcount_inc(&acl->a_refcount);
@@ -57,10 +72,11 @@ posix_acl_dup(struct posix_acl *acl)
  * Free an ACL handle.
  */
 static inline void
-posix_acl_release(struct posix_acl *acl)
+posix_acl_release(struct posix_acl *__safec_nullable acl)
 {
-	if (acl && refcount_dec_and_test(&acl->a_refcount))
-		kfree_rcu(acl, a_rcu);
+	if (acl && refcount_dec_and_test(&acl->a_refcount)) {
+		__unsafe { kfree_rcu(acl, a_rcu); }
+	}
 }
 
 
@@ -82,10 +98,11 @@ struct posix_acl *posix_acl_clone(const struct posix_acl *acl, gfp_t flags);
 
 #ifdef CONFIG_FS_POSIX_ACL
 int posix_acl_chmod(const struct mnt_idmap *, struct dentry *, umode_t);
-extern int posix_acl_create(struct inode *, umode_t *, struct posix_acl **,
-		struct posix_acl **);
+extern int posix_acl_create(struct inode *, umode_t *,
+		struct posix_acl *__safec_nullable *,
+		struct posix_acl *__safec_nullable *);
 int posix_acl_update_mode(const struct mnt_idmap *, struct inode *, umode_t *,
-			  struct posix_acl **);
+			  struct posix_acl *__safec_nullable *);
 
 int simple_set_acl(const struct mnt_idmap *, struct dentry *,
 		   struct posix_acl *, int);
@@ -101,12 +118,14 @@ int posix_acl_permission(const struct mnt_idmap *, struct inode *,
 
 static inline void cache_no_acl(struct inode *inode)
 {
-	inode->i_acl = NULL;
-	inode->i_default_acl = NULL;
+	__unsafe {
+		inode->i_acl = NULL;
+		inode->i_default_acl = NULL;
+	}
 }
 
 int vfs_set_acl(const struct mnt_idmap *idmap, struct dentry *dentry,
-		const char *acl_name, struct posix_acl *kacl);
+		const char *acl_name, struct posix_acl *__safec_nullable kacl);
 struct posix_acl *vfs_get_acl(const struct mnt_idmap *idmap,
 			      struct dentry *dentry, const char *acl_name);
 int vfs_remove_acl(const struct mnt_idmap *idmap, struct dentry *dentry,
@@ -131,7 +150,8 @@ static inline void cache_no_acl(struct inode *inode)
 }
 
 static inline int posix_acl_create(struct inode *inode, umode_t *mode,
-		struct posix_acl **default_acl, struct posix_acl **acl)
+		struct posix_acl *__safec_nullable *default_acl,
+		struct posix_acl *__safec_nullable *acl)
 {
 	*default_acl = *acl = NULL;
 	return 0;
@@ -143,7 +163,7 @@ static inline void forget_all_cached_acls(struct inode *inode)
 
 static inline int vfs_set_acl(const struct mnt_idmap *idmap,
 			      struct dentry *dentry, const char *name,
-			      struct posix_acl *acl)
+			      struct posix_acl *__safec_nullable acl)
 {
 	return -EOPNOTSUPP;
 }
@@ -152,7 +172,10 @@ static inline struct posix_acl *vfs_get_acl(const struct mnt_idmap *idmap,
 					    struct dentry *dentry,
 					    const char *acl_name)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct posix_acl *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 
 static inline int vfs_remove_acl(const struct mnt_idmap *idmap,

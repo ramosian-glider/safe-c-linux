@@ -108,11 +108,33 @@ static void input_stop_autorepeat(struct input_dev *dev)
  *
  * This function is called with dev->event_lock held and interrupts disabled.
  */
+#ifdef __SAFE_C__
+static inline struct input_value *__bidi_indexable
+input_dev_vals(struct input_dev *dev)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct input_value *,
+			dev->vals, (size_t)dev->max_vals * sizeof(*dev->vals));
+	}
+}
+#else
+static inline struct input_value *input_dev_vals(struct input_dev *dev)
+{
+	return dev->vals;
+}
+#endif
+
 static void input_pass_values(struct input_dev *dev,
 			      struct input_value *vals, unsigned int count)
 {
 	struct input_handle *handle;
+#ifdef __SAFE_C__
+	struct input_value *__bidi_indexable vals_arr;
+	struct input_value *__bidi_indexable v;
+#else
+	struct input_value *vals_arr = vals;
 	struct input_value *v;
+#endif
 
 	lockdep_assert_held(&dev->event_lock);
 
@@ -135,7 +157,14 @@ static void input_pass_values(struct input_dev *dev,
 
 	/* trigger auto repeat for key events */
 	if (test_bit(EV_REP, dev->evbit) && test_bit(EV_KEY, dev->evbit)) {
-		for (v = vals; v != vals + count; v++) {
+#ifdef __SAFE_C__
+		__unsafe {
+			vals_arr = __unsafe_forge_bidi_indexable(
+				struct input_value *, vals,
+				(size_t)count * sizeof(*vals));
+		}
+#endif
+		for (v = vals_arr; v != vals_arr + count; v++) {
 			if (v->type == EV_KEY && v->value != 2) {
 				if (v->value)
 					input_start_autorepeat(dev, v->code);
@@ -157,6 +186,7 @@ static int input_handle_abs_event(struct input_dev *dev,
 				  unsigned int code, int *pval)
 {
 	struct input_mt *mt = dev->mt;
+	struct input_absinfo *__safec_counted_by_or_null(ABS_CNT) __safec_nullable absinfo = dev->absinfo;
 	bool is_new_slot = false;
 	bool is_mt_event;
 	int *pold;
@@ -172,13 +202,16 @@ static int input_handle_abs_event(struct input_dev *dev,
 		return INPUT_IGNORE_EVENT;
 	}
 
+	if (!absinfo)
+		return INPUT_IGNORE_EVENT;
+
 	is_mt_event = input_is_mt_value(code);
 
 	if (!is_mt_event) {
-		pold = &dev->absinfo[code].value;
+		pold = &absinfo[code].value;
 	} else if (mt) {
 		pold = &mt->slots[mt->slot].abs[code - ABS_MT_FIRST];
-		is_new_slot = mt->slot != dev->absinfo[ABS_MT_SLOT].value;
+		is_new_slot = mt->slot != absinfo[ABS_MT_SLOT].value;
 	} else {
 		/*
 		 * Bypass filtering for multi-touch events when
@@ -189,7 +222,7 @@ static int input_handle_abs_event(struct input_dev *dev,
 
 	if (pold) {
 		*pval = input_defuzz_abs_event(*pval, *pold,
-						dev->absinfo[code].fuzz);
+						absinfo[code].fuzz);
 		if (*pold == *pval)
 			return INPUT_IGNORE_EVENT;
 
@@ -197,8 +230,8 @@ static int input_handle_abs_event(struct input_dev *dev,
 	}
 
 	/* Flush pending "slot" event */
-	if (is_new_slot) {
-		dev->absinfo[ABS_MT_SLOT].value = mt->slot;
+	if (is_new_slot && mt) {
+		absinfo[ABS_MT_SLOT].value = mt->slot;
 		return INPUT_PASS_TO_HANDLERS | INPUT_SLOT;
 	}
 
@@ -322,24 +355,27 @@ static void input_event_dispose(struct input_dev *dev, int disposition,
 		dev->event(dev, type, code, value);
 
 	if (disposition & INPUT_PASS_TO_HANDLERS) {
+		struct input_value *__bidi_indexable vals = input_dev_vals(dev);
 		struct input_value *v;
 
-		if (disposition & INPUT_SLOT) {
-			v = &dev->vals[dev->num_vals++];
+		if ((disposition & INPUT_SLOT) && dev->mt) {
+			v = &vals[dev->num_vals++];
 			v->type = EV_ABS;
 			v->code = ABS_MT_SLOT;
 			v->value = dev->mt->slot;
 		}
 
-		v = &dev->vals[dev->num_vals++];
+		v = &vals[dev->num_vals++];
 		v->type = type;
 		v->code = code;
 		v->value = value;
 	}
 
 	if (disposition & INPUT_FLUSH) {
-		if (dev->num_vals >= 2)
-			input_pass_values(dev, dev->vals, dev->num_vals);
+		struct input_value *__safec_nullable dev_vals = dev->vals;
+
+		if (dev->num_vals >= 2 && dev_vals)
+			input_pass_values(dev, dev_vals, dev->num_vals);
 		dev->num_vals = 0;
 		/*
 		 * Reset the timestamp on flush so we won't end up
@@ -349,8 +385,12 @@ static void input_event_dispose(struct input_dev *dev, int disposition,
 		 */
 		dev->timestamp[INPUT_CLK_MONO] = ktime_set(0, 0);
 	} else if (dev->num_vals >= dev->max_vals - 2) {
-		dev->vals[dev->num_vals++] = input_value_sync;
-		input_pass_values(dev, dev->vals, dev->num_vals);
+		struct input_value *__safec_nullable dev_vals = dev->vals;
+
+		if (dev_vals) {
+			input_dev_vals(dev)[dev->num_vals++] = input_value_sync;
+			input_pass_values(dev, dev_vals, dev->num_vals);
+		}
 		dev->num_vals = 0;
 	}
 }
@@ -796,16 +836,24 @@ int input_scancode_to_scalar(const struct input_keymap_entry *ke,
 {
 	switch (ke->len) {
 	case 1:
-		*scancode = *((u8 *)ke->scancode);
+		*scancode = ke->scancode[0];
 		break;
 
-	case 2:
-		*scancode = *((u16 *)ke->scancode);
-		break;
+	case 2: {
+		u16 val;
 
-	case 4:
-		*scancode = *((u32 *)ke->scancode);
+		memcpy(&val, ke->scancode, sizeof(val));
+		*scancode = val;
 		break;
+	}
+
+	case 4: {
+		u32 val;
+
+		memcpy(&val, ke->scancode, sizeof(val));
+		*scancode = val;
+		break;
+	}
 
 	default:
 		return -EINVAL;
@@ -819,10 +867,31 @@ EXPORT_SYMBOL(input_scancode_to_scalar);
  * Those routines handle the default case where no [gs]etkeycode() is
  * defined. In this case, an array indexed by the scancode is used.
  */
+#ifdef __SAFE_C__
+#define input_keycode_ptr(type, dev) \
+	__unsafe_forge_bidi_indexable(type *, (dev)->keycode, \
+		(size_t)(dev)->keycodemax * sizeof(type))
+#else
+#define input_keycode_ptr(type, dev) ((type *)(dev)->keycode)
+#endif
 
 static unsigned int input_fetch_keycode(struct input_dev *dev,
 					unsigned int index)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		switch (dev->keycodesize) {
+		case 1:
+			return input_keycode_ptr(u8, dev)[index];
+
+		case 2:
+			return input_keycode_ptr(u16, dev)[index];
+
+		default:
+			return input_keycode_ptr(u32, dev)[index];
+		}
+	}
+#else
 	switch (dev->keycodesize) {
 	case 1:
 		return ((u8 *)dev->keycode)[index];
@@ -833,6 +902,7 @@ static unsigned int input_fetch_keycode(struct input_dev *dev,
 	default:
 		return ((u32 *)dev->keycode)[index];
 	}
+#endif
 }
 
 static int input_default_getkeycode(struct input_dev *dev,
@@ -905,6 +975,30 @@ int input_default_setkeycode(struct input_dev *dev,
 			(ke->keycode >> (dev->keycodesize * 8)))
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		switch (dev->keycodesize) {
+		case 1: {
+			u8 *__bidi_indexable k = input_keycode_ptr(u8, dev);
+			*old_keycode = k[index];
+			k[index] = ke->keycode;
+			break;
+		}
+		case 2: {
+			u16 *__bidi_indexable k = input_keycode_ptr(u16, dev);
+			*old_keycode = k[index];
+			k[index] = ke->keycode;
+			break;
+		}
+		default: {
+			u32 *__bidi_indexable k = input_keycode_ptr(u32, dev);
+			*old_keycode = k[index];
+			k[index] = ke->keycode;
+			break;
+		}
+		}
+	}
+#else
 	switch (dev->keycodesize) {
 		case 1: {
 			u8 *k = (u8 *)dev->keycode;
@@ -925,6 +1019,7 @@ int input_default_setkeycode(struct input_dev *dev,
 			break;
 		}
 	}
+#endif
 
 	if (*old_keycode <= KEY_MAX) {
 		__clear_bit(*old_keycode, dev->keybit);
@@ -952,6 +1047,9 @@ EXPORT_SYMBOL(input_default_setkeycode);
  */
 int input_get_keycode(struct input_dev *dev, struct input_keymap_entry *ke)
 {
+	if (!dev->getkeycode)
+		return -EINVAL;
+
 	guard(spinlock_irqsave)(&dev->event_lock);
 
 	return dev->getkeycode(dev, ke);
@@ -973,6 +1071,9 @@ int input_set_keycode(struct input_dev *dev,
 	int error;
 
 	if (ke->keycode > KEY_MAX)
+		return -EINVAL;
+
+	if (!dev->setkeycode)
 		return -EINVAL;
 
 	guard(spinlock_irqsave)(&dev->event_lock);
@@ -1047,17 +1148,33 @@ bool input_match_device_id(const struct input_dev *dev,
 }
 EXPORT_SYMBOL(input_match_device_id);
 
-static const struct input_device_id *input_match_device(struct input_handler *handler,
-							struct input_dev *dev)
+static const struct input_device_id *__safec_nullable
+input_match_device(struct input_handler *handler, struct input_dev *dev)
 {
 	const struct input_device_id *id;
 
+#ifdef __SAFE_C__
+	for (size_t i = 0; ; i++) {
+		unsigned long addr;
+
+		__unsafe {
+			addr = (unsigned long)handler->id_table + i * sizeof(*id);
+			id = __unsafe_forge_single(const struct input_device_id *, addr);
+		}
+		if (!id->flags)
+			break;
+		if (input_match_device_id(dev, id) &&
+		    (!handler->match || handler->match(handler, dev)))
+			return id;
+	}
+#else
 	for (id = handler->id_table; id->flags; id++) {
 		if (input_match_device_id(dev, id) &&
 		    (!handler->match || handler->match(handler, dev))) {
 			return id;
 		}
 	}
+#endif
 
 	return NULL;
 }
@@ -1081,7 +1198,7 @@ static int input_attach_handler(struct input_dev *dev, struct input_handler *han
 
 #ifdef CONFIG_PROC_FS
 
-static struct proc_dir_entry *proc_bus_input_dir;
+static struct proc_dir_entry *__safec_nullable proc_bus_input_dir;
 static DECLARE_WAIT_QUEUE_HEAD(input_devices_poll_wait);
 static int input_devices_state;
 
@@ -1099,8 +1216,18 @@ struct input_seq_state {
 
 static __poll_t input_proc_devices_poll(struct file *file, poll_table *wait)
 {
+#ifdef __SAFE_C__
+	struct seq_file *__single seq;
+	struct input_seq_state *__single state;
+
+	__unsafe {
+		seq = file->private_data;
+		state = seq->private;
+	}
+#else
 	struct seq_file *seq = file->private_data;
 	struct input_seq_state *state = seq->private;
+#endif
 
 	poll_wait(file, &input_devices_poll_wait, wait);
 	if (state->input_devices_state != input_devices_state) {
@@ -1113,7 +1240,13 @@ static __poll_t input_proc_devices_poll(struct file *file, poll_table *wait)
 
 static void *input_devices_seq_start(struct seq_file *seq, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	struct input_seq_state *__single state;
+
+	__unsafe { state = seq->private; }
+#else
 	struct input_seq_state *state = seq->private;
+#endif
 	int error;
 
 	error = mutex_lock_interruptible(&input_mutex);
@@ -1124,17 +1257,23 @@ static void *input_devices_seq_start(struct seq_file *seq, loff_t *pos)
 
 	state->mutex_acquired = true;
 
-	return seq_list_start(&input_dev_list, *pos);
+	__unsafe { return seq_list_start(&input_dev_list, *pos); }
 }
 
 static void *input_devices_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	return seq_list_next(v, &input_dev_list, pos);
+	__unsafe { return seq_list_next(v, &input_dev_list, pos); }
 }
 
 static void input_seq_stop(struct seq_file *seq, void *v)
 {
+#ifdef __SAFE_C__
+	struct input_seq_state *__single state;
+
+	__unsafe { state = seq->private; }
+#else
 	struct input_seq_state *state = seq->private;
+#endif
 
 	if (state->mutex_acquired)
 		mutex_unlock(&input_mutex);
@@ -1146,14 +1285,30 @@ static void input_seq_print_bitmap(struct seq_file *seq, const char *name,
 	int i;
 	bool skip_empty = true;
 	char buf[18];
+#ifdef __SAFE_C__
+	unsigned long *__bidi_indexable bm;
+
+	__unsafe {
+		bm = __unsafe_forge_bidi_indexable(unsigned long *, bitmap,
+			max > 0 ? BITS_TO_LONGS(max) * sizeof(unsigned long) : 0);
+	}
+#else
+	unsigned long *bm = bitmap;
+#endif
 
 	seq_printf(seq, "B: %s=", name);
 
 	for (i = BITS_TO_LONGS(max) - 1; i >= 0; i--) {
 		if (input_bits_to_string(buf, sizeof(buf),
-					 bitmap[i], skip_empty)) {
+					 bm[i], skip_empty)) {
+#ifdef __SAFE_C__
+			const char *__null_terminated sep = i > 0 ? " " : "";
+			skip_empty = false;
+			seq_printf(seq, "%s%s", buf, sep);
+#else
 			skip_empty = false;
 			seq_printf(seq, "%s%s", buf, i > 0 ? " " : "");
+#endif
 		}
 	}
 
@@ -1169,7 +1324,7 @@ static void input_seq_print_bitmap(struct seq_file *seq, const char *name,
 static int input_devices_seq_show(struct seq_file *seq, void *v)
 {
 	struct input_dev *dev = container_of(v, struct input_dev, node);
-	const char *path = kobject_get_path(&dev->dev.kobj, GFP_KERNEL);
+	const char *__safec_nullable path = kobject_get_path(&dev->dev.kobj, GFP_KERNEL);
 	struct input_handle *handle;
 
 	seq_printf(seq, "I: Bus=%04x Vendor=%04x Product=%04x Version=%04x\n",
@@ -1177,7 +1332,19 @@ static int input_devices_seq_show(struct seq_file *seq, void *v)
 
 	seq_printf(seq, "N: Name=\"%s\"\n", dev->name ? dev->name : "");
 	seq_printf(seq, "P: Phys=%s\n", dev->phys ? dev->phys : "");
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated sysfs_path;
+
+		__unsafe {
+			sysfs_path = path ?
+				__unsafe_forge_null_terminated(const char *, path) : "";
+		}
+		seq_printf(seq, "S: Sysfs=%s\n", sysfs_path);
+	}
+#else
 	seq_printf(seq, "S: Sysfs=%s\n", path ? path : "");
+#endif
 	seq_printf(seq, "U: Uniq=%s\n", dev->uniq ? dev->uniq : "");
 	seq_puts(seq, "H: Handlers=");
 
@@ -1207,7 +1374,8 @@ static int input_devices_seq_show(struct seq_file *seq, void *v)
 
 	seq_putc(seq, '\n');
 
-	kfree(path);
+	if (path)
+		kfree(path);
 	return 0;
 }
 
@@ -1234,7 +1402,13 @@ static const struct proc_ops input_devices_proc_ops = {
 
 static void *input_handlers_seq_start(struct seq_file *seq, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	struct input_seq_state *__single state;
+
+	__unsafe { state = seq->private; }
+#else
 	struct input_seq_state *state = seq->private;
+#endif
 	int error;
 
 	error = mutex_lock_interruptible(&input_mutex);
@@ -1246,21 +1420,35 @@ static void *input_handlers_seq_start(struct seq_file *seq, loff_t *pos)
 	state->mutex_acquired = true;
 	state->pos = *pos;
 
-	return seq_list_start(&input_handler_list, *pos);
+	__unsafe { return seq_list_start(&input_handler_list, *pos); }
 }
 
 static void *input_handlers_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	struct input_seq_state *__single state;
+
+	__unsafe { state = seq->private; }
+	state->pos = *pos + 1;
+	__unsafe { return seq_list_next(v, &input_handler_list, pos); }
+#else
 	struct input_seq_state *state = seq->private;
 
 	state->pos = *pos + 1;
 	return seq_list_next(v, &input_handler_list, pos);
+#endif
 }
 
 static int input_handlers_seq_show(struct seq_file *seq, void *v)
 {
 	struct input_handler *handler = container_of(v, struct input_handler, node);
+#ifdef __SAFE_C__
+	struct input_seq_state *__single state;
+
+	__unsafe { state = seq->private; }
+#else
 	struct input_seq_state *state = seq->private;
+#endif
 
 	seq_printf(seq, "N: Number=%u Name=%s", state->pos, handler->name);
 	if (handler->filter)
@@ -1296,7 +1484,7 @@ static int __init input_proc_init(void)
 {
 	struct proc_dir_entry *entry;
 
-	proc_bus_input_dir = proc_mkdir("bus/input", NULL);
+	__unsafe { proc_bus_input_dir = proc_mkdir("bus/input", NULL); }
 	if (!proc_bus_input_dir)
 		return -ENOMEM;
 
@@ -1313,15 +1501,18 @@ static int __init input_proc_init(void)
 	return 0;
 
  fail2:	remove_proc_entry("devices", proc_bus_input_dir);
- fail1: remove_proc_entry("bus/input", NULL);
+ fail1:
+	__unsafe { remove_proc_entry("bus/input", NULL); }
 	return -ENOMEM;
 }
 
 static void input_proc_exit(void)
 {
-	remove_proc_entry("devices", proc_bus_input_dir);
-	remove_proc_entry("handlers", proc_bus_input_dir);
-	remove_proc_entry("bus/input", NULL);
+	__unsafe {
+		remove_proc_entry("devices", proc_bus_input_dir);
+		remove_proc_entry("handlers", proc_bus_input_dir);
+		remove_proc_entry("bus/input", NULL);
+	}
 }
 
 #else /* !CONFIG_PROC_FS */
@@ -1346,6 +1537,92 @@ INPUT_DEV_STRING_ATTR_SHOW(name);
 INPUT_DEV_STRING_ATTR_SHOW(phys);
 INPUT_DEV_STRING_ATTR_SHOW(uniq);
 
+#ifdef __SAFE_C__
+static int input_print_modalias_bits(char *__bidi_indexable buf,
+				     int size, char name,
+				     const unsigned long *bm,
+				     unsigned int min_bit, unsigned int max_bit)
+{
+	int bit = min_bit;
+	int len = 0;
+	char dummy[1];
+
+	len += snprintf(size > 0 ? buf : dummy, max(size, 0), "%c", name);
+	for_each_set_bit_from(bit, bm, max_bit) {
+		char *__bidi_indexable p =
+			len < size ? buf + len : dummy;
+		int rem = len < size ? size - len : 0;
+
+		len += snprintf(p, rem, "%X,", bit);
+	}
+	return len;
+}
+
+static int input_print_modalias_parts(char *__bidi_indexable buf,
+				      int size, int full_len,
+				      const struct input_dev *id)
+{
+	int len, klen, remainder, space;
+	char dummy[1];
+
+	len = snprintf(size > 0 ? buf : dummy, max(size, 0),
+		       "input:b%04Xv%04Xp%04Xe%04X-",
+		       id->id.bustype, id->id.vendor,
+		       id->id.product, id->id.version);
+
+	len += input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				'e', id->evbit, 0, EV_MAX);
+
+	/*
+	 * Calculate the remaining space in the buffer making sure we
+	 * have place for the terminating 0.
+	 */
+	space = max(size - (len + 1), 0);
+
+	klen = input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				'k', id->keybit, KEY_MIN_INTERESTING, KEY_MAX);
+	len += klen;
+
+	if (size > 0 && full_len && size < full_len + 1 && klen > 3) {
+		remainder = full_len - len;
+		if (remainder <= space - 3) {
+			for (int i = size - 1 - remainder - 3; i >= 0; i--) {
+				if (buf[i] == 'k' || buf[i] == ',') {
+					memcpy(buf + i + 1, "+,", 3);
+					len = i + 3; /* Not counting '\0' */
+					break;
+				}
+			}
+		}
+	}
+
+	len += input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				'r', id->relbit, 0, REL_MAX);
+	len += input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				'a', id->absbit, 0, ABS_MAX);
+	len += input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				'm', id->mscbit, 0, MSC_MAX);
+	len += input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				'l', id->ledbit, 0, LED_MAX);
+	len += input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				's', id->sndbit, 0, SND_MAX);
+	len += input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				'f', id->ffbit, 0, FF_MAX);
+	len += input_print_modalias_bits(len < size ? buf + len : dummy,
+				len < size ? size - len : 0,
+				'w', id->swbit, 0, SW_MAX);
+
+	return len;
+}
+#else
 static int input_print_modalias_bits(char *buf, int size,
 				     char name, const unsigned long *bm,
 				     unsigned int min_bit, unsigned int max_bit)
@@ -1430,11 +1707,22 @@ static int input_print_modalias_parts(char *buf, int size, int full_len,
 
 	return len;
 }
+#endif
 
 static int input_print_modalias(char *buf, int size, const struct input_dev *id)
 {
 	int full_len;
+#ifdef __SAFE_C__
+	char *__bidi_indexable b;
+	char dummy[1];
 
+	__unsafe {
+		b = size > 0 ?
+			__unsafe_forge_bidi_indexable(char *, buf, size) : dummy;
+	}
+	full_len = input_print_modalias_parts(dummy, 0, 0, id);
+	return input_print_modalias_parts(b, max(size, 0), full_len, id);
+#else
 	/*
 	 * Printing is done in 2 passes: first one figures out total length
 	 * needed for the modalias string, second one will try to trim key
@@ -1445,6 +1733,7 @@ static int input_print_modalias(char *buf, int size, const struct input_dev *id)
 	 */
 	full_len = input_print_modalias_parts(NULL, 0, 0, id);
 	return input_print_modalias_parts(buf, size, full_len, id);
+#endif
 }
 
 static ssize_t input_dev_show_modalias(struct device *dev,
@@ -1455,8 +1744,18 @@ static ssize_t input_dev_show_modalias(struct device *dev,
 	ssize_t len;
 
 	len = input_print_modalias(buf, PAGE_SIZE, id);
-	if (len < PAGE_SIZE - 2)
+	if (len < PAGE_SIZE - 2) {
+#ifdef __SAFE_C__
+		char *__bidi_indexable b;
+
+		__unsafe {
+			b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE);
+		}
+		len += snprintf(b + len, PAGE_SIZE - len, "\n");
+#else
 		len += snprintf(buf + len, PAGE_SIZE - len, "\n");
+#endif
+	}
 
 	return min_t(int, len, PAGE_SIZE);
 }
@@ -1560,7 +1859,43 @@ static int input_print_bitmap(char *buf, int buf_size, const unsigned long *bitm
 	int i;
 	int len = 0;
 	bool skip_empty = true;
+#ifdef __SAFE_C__
+	char *__bidi_indexable b;
+	const unsigned long *__bidi_indexable bm;
+	char dummy[1];
+	int cap = buf_size > 0 ? buf_size : 0;
 
+	__unsafe {
+		b = cap > 0 ?
+			__unsafe_forge_bidi_indexable(char *, buf, cap) : dummy;
+		bm = __unsafe_forge_bidi_indexable(const unsigned long *,
+			bitmap,
+			max > 0 ? BITS_TO_LONGS(max) * sizeof(unsigned long) : 0);
+	}
+
+	for (i = BITS_TO_LONGS(max) - 1; i >= 0; i--) {
+		len += input_bits_to_string(
+			len < cap ? b + len : dummy,
+			len < cap ? cap - len : 0,
+			bm[i], skip_empty);
+		if (len) {
+			skip_empty = false;
+			if (i > 0)
+				len += snprintf(
+					len < cap ? b + len : dummy,
+					len < cap ? cap - len : 0,
+					" ");
+		}
+	}
+
+	if (len == 0)
+		len = snprintf(b, cap, "%d", 0);
+
+	if (add_cr)
+		len += snprintf(len < cap ? b + len : dummy,
+				len < cap ? cap - len : 0,
+				"\n");
+#else
 	for (i = BITS_TO_LONGS(max) - 1; i >= 0; i--) {
 		len += input_bits_to_string(buf + len, max(buf_size - len, 0),
 					    bitmap[i], skip_empty);
@@ -1579,6 +1914,7 @@ static int input_print_bitmap(char *buf, int buf_size, const unsigned long *bitm
 
 	if (add_cr)
 		len += snprintf(buf + len, max(buf_size - len, 0), "\n");
+#endif
 
 	return len;
 }
@@ -1643,7 +1979,7 @@ static void input_dev_release(struct device *device)
 	kfree(dev->vals);
 	kfree(dev);
 
-	module_put(THIS_MODULE);
+	__unsafe { module_put(THIS_MODULE); }
 }
 
 /*
@@ -1954,7 +2290,9 @@ EXPORT_SYMBOL_GPL(input_class);
  */
 struct input_dev *input_allocate_device(void)
 {
+#ifndef __SAFE_C__
 	static atomic_t input_no = ATOMIC_INIT(-1);
+#endif
 	struct input_dev *dev;
 
 	dev = kzalloc_obj(*dev);
@@ -1973,9 +2311,11 @@ struct input_dev *input_allocate_device(void)
 		return NULL;
 	}
 
-	mutex_init(&dev->mutex);
-	spin_lock_init(&dev->event_lock);
-	timer_setup(&dev->timer, NULL, 0);
+	__unsafe {
+		mutex_init(&dev->mutex);
+		spin_lock_init(&dev->event_lock);
+		timer_setup(&dev->timer, NULL, 0);
+	}
 	INIT_LIST_HEAD(&dev->h_list);
 	INIT_LIST_HEAD(&dev->node);
 
@@ -1988,10 +2328,24 @@ struct input_dev *input_allocate_device(void)
 	 * resources associated with the input device.
 	 */
 
+#ifdef __SAFE_C__
+	{
+		unsigned long no;
+
+		__unsafe {
+			static atomic_t input_no = ATOMIC_INIT(-1);
+			no = (unsigned long)atomic_inc_return(&input_no);
+		}
+		dev_set_name(&dev->dev, "input%lu", no);
+	}
+
+	__unsafe { __module_get(THIS_MODULE); }
+#else
 	dev_set_name(&dev->dev, "input%lu",
 		     (unsigned long)atomic_inc_return(&input_no));
 
 	__module_get(THIS_MODULE);
+#endif
 
 	return dev;
 }
@@ -2003,14 +2357,29 @@ struct input_devres {
 
 static int devm_input_device_match(struct device *dev, void *res, void *data)
 {
+#ifdef __SAFE_C__
+	struct input_devres *__single devres;
+
+	__unsafe {
+		devres = res;
+		return devres->input == data;
+	}
+#else
 	struct input_devres *devres = res;
 
 	return devres->input == data;
+#endif
 }
 
 static void devm_input_device_release(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	struct input_devres *__single devres;
+
+	__unsafe { devres = res; }
+#else
 	struct input_devres *devres = res;
+#endif
 	struct input_dev *input = devres->input;
 
 	dev_dbg(dev, "%s: dropping reference to %s\n",
@@ -2039,16 +2408,18 @@ static void devm_input_device_release(struct device *dev, void *res)
 struct input_dev *devm_input_allocate_device(struct device *dev)
 {
 	struct input_dev *input;
-	struct input_devres *devres;
+	struct input_devres *__single __safec_nullable devres;
 
-	devres = devres_alloc(devm_input_device_release,
-			      sizeof(*devres), GFP_KERNEL);
+	__unsafe {
+		devres = devres_alloc(devm_input_device_release,
+				      sizeof(*devres), GFP_KERNEL);
+	}
 	if (!devres)
 		return NULL;
 
 	input = input_allocate_device();
 	if (!input) {
-		devres_free(devres);
+		__unsafe { devres_free(devres); }
 		return NULL;
 	}
 
@@ -2056,7 +2427,7 @@ struct input_dev *devm_input_allocate_device(struct device *dev)
 	input->devres_managed = true;
 
 	devres->input = input;
-	devres_add(dev, devres);
+	__unsafe { devres_add(dev, devres); }
 
 	return input;
 }
@@ -2079,11 +2450,14 @@ EXPORT_SYMBOL(devm_input_allocate_device);
 void input_free_device(struct input_dev *dev)
 {
 	if (dev) {
-		if (dev->devres_managed)
-			WARN_ON(devres_destroy(dev->dev.parent,
-						devm_input_device_release,
-						devm_input_device_match,
-						dev));
+		if (dev->devres_managed) {
+			__unsafe {
+				WARN_ON(devres_destroy(dev->dev.parent,
+						       devm_input_device_release,
+						       devm_input_device_match,
+						       dev));
+			}
+		}
 		input_put_device(dev);
 	}
 }
@@ -2205,9 +2579,15 @@ static unsigned int input_estimate_events_per_packet(struct input_dev *dev)
 	if (dev->mt) {
 		mt_slots = dev->mt->num_slots;
 	} else if (test_bit(ABS_MT_TRACKING_ID, dev->absbit)) {
-		mt_slots = dev->absinfo[ABS_MT_TRACKING_ID].maximum -
-			   dev->absinfo[ABS_MT_TRACKING_ID].minimum + 1;
-		mt_slots = clamp(mt_slots, 2, 32);
+		struct input_absinfo *__safec_counted_by_or_null(ABS_CNT) __safec_nullable absinfo = dev->absinfo;
+
+		if (absinfo) {
+			mt_slots = absinfo[ABS_MT_TRACKING_ID].maximum -
+				   absinfo[ABS_MT_TRACKING_ID].minimum + 1;
+			mt_slots = clamp(mt_slots, 2, 32);
+		} else {
+			mt_slots = 0;
+		}
 	} else if (test_bit(ABS_MT_POSITION_X, dev->absbit)) {
 		mt_slots = 2;
 	} else {
@@ -2272,7 +2652,13 @@ static void __input_unregister_device(struct input_dev *dev)
 
 static void devm_input_device_unregister(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	struct input_devres *__single devres;
+
+	__unsafe { devres = res; }
+#else
 	struct input_devres *devres = res;
+#endif
 	struct input_dev *input = devres->input;
 
 	dev_dbg(dev, "%s: unregistering device %s\n",
@@ -2383,9 +2769,9 @@ static int input_device_tune_vals(struct input_dev *dev)
  */
 int input_register_device(struct input_dev *dev)
 {
-	struct input_devres *devres = NULL;
+	struct input_devres *__single __safec_nullable devres = NULL;
+	const char *__safec_nullable path;
 	struct input_handler *handler;
-	const char *path;
 	int error;
 
 	if (test_bit(EV_ABS, dev->evbit) && !dev->absinfo) {
@@ -2395,16 +2781,28 @@ int input_register_device(struct input_dev *dev)
 	}
 
 	if (dev->devres_managed) {
-		if (!dev->dev.parent ||
-		    !devres_find(dev->dev.parent, devm_input_device_release,
-				 devm_input_device_match, dev)) {
+		bool found;
+
+		if (!dev->dev.parent) {
+			dev_err(&dev->dev,
+				"Parent of managed input device was overridden, refusing to register\n");
+			return -EINVAL;
+		}
+		__unsafe {
+			found = devres_find(dev->dev.parent,
+					    devm_input_device_release,
+					    devm_input_device_match, dev);
+		}
+		if (!found) {
 			dev_err(&dev->dev,
 				"Parent of managed input device was overridden, refusing to register\n");
 			return -EINVAL;
 		}
 
-		devres = devres_alloc(devm_input_device_unregister,
-				      sizeof(*devres), GFP_KERNEL);
+		__unsafe {
+			devres = devres_alloc(devm_input_device_unregister,
+					      sizeof(*devres), GFP_KERNEL);
+		}
 		if (!devres)
 			return -ENOMEM;
 
@@ -2445,10 +2843,25 @@ int input_register_device(struct input_dev *dev)
 		goto err_devres_free;
 
 	path = kobject_get_path(&dev->dev.kobj, GFP_KERNEL);
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated path_str;
+
+		__unsafe {
+			path_str = path ?
+				__unsafe_forge_null_terminated(const char *, path) : "N/A";
+		}
+		pr_info("%s as %s\n",
+			dev->name ? dev->name : "Unspecified device", path_str);
+	}
+	if (path)
+		kfree(path);
+#else
 	pr_info("%s as %s\n",
 		dev->name ? dev->name : "Unspecified device",
 		path ? path : "N/A");
 	kfree(path);
+#endif
 
 	error = -EINTR;
 	scoped_cond_guard(mutex_intr, goto err_device_del, &input_mutex) {
@@ -2463,14 +2876,14 @@ int input_register_device(struct input_dev *dev)
 	if (dev->devres_managed) {
 		dev_dbg(dev->dev.parent, "%s: registering %s with devres.\n",
 			__func__, dev_name(&dev->dev));
-		devres_add(dev->dev.parent, devres);
+		__unsafe { devres_add(dev->dev.parent, devres); }
 	}
 	return 0;
 
 err_device_del:
 	device_del(&dev->dev);
 err_devres_free:
-	devres_free(devres);
+	__unsafe { devres_free(devres); }
 	return error;
 }
 EXPORT_SYMBOL(input_register_device);
@@ -2485,10 +2898,12 @@ EXPORT_SYMBOL(input_register_device);
 void input_unregister_device(struct input_dev *dev)
 {
 	if (dev->devres_managed) {
-		WARN_ON(devres_destroy(dev->dev.parent,
-					devm_input_device_unregister,
-					devm_input_device_match,
-					dev));
+		__unsafe {
+			WARN_ON(devres_destroy(dev->dev.parent,
+					       devm_input_device_unregister,
+					       devm_input_device_match,
+					       dev));
+		}
 		__input_unregister_device(dev);
 		/*
 		 * We do not do input_put_device() here because it will be done
@@ -2615,9 +3030,23 @@ static unsigned int input_handle_events_default(struct input_handle *handle,
 						unsigned int count)
 {
 	struct input_handler *handler = handle->handler;
-	struct input_value *v;
+#ifdef __SAFE_C__
+	struct input_value *__bidi_indexable vals_arr;
+	struct input_value *__bidi_indexable v;
 
-	for (v = vals; v != vals + count; v++)
+	__unsafe {
+		vals_arr = __unsafe_forge_bidi_indexable(struct input_value *,
+			vals, (size_t)count * sizeof(*vals));
+	}
+#else
+	struct input_value *vals_arr = vals;
+	struct input_value *v;
+#endif
+
+	if (!handler->event)
+		return 0;
+
+	for (v = vals_arr; v != vals_arr + count; v++)
 		handler->event(handle, v->type, v->code, v->value);
 
 	return count;
@@ -2633,10 +3062,28 @@ static unsigned int input_handle_events_filter(struct input_handle *handle,
 					       unsigned int count)
 {
 	struct input_handler *handler = handle->handler;
+#ifdef __SAFE_C__
+	struct input_value *__bidi_indexable vals_arr;
+	struct input_value *__bidi_indexable end;
+	struct input_value *__bidi_indexable v;
+
+	__unsafe {
+		vals_arr = __unsafe_forge_bidi_indexable(struct input_value *,
+			vals, (size_t)count * sizeof(*vals));
+	}
+#else
+	struct input_value *vals_arr = vals;
 	struct input_value *end = vals;
 	struct input_value *v;
+#endif
 
-	for (v = vals; v != vals + count; v++) {
+	if (!handler->filter)
+		return count;
+
+#ifdef __SAFE_C__
+	end = vals_arr;
+#endif
+	for (v = vals_arr; v != vals_arr + count; v++) {
 		if (handler->filter(handle, v->type, v->code, v->value))
 			continue;
 		if (end != v)
@@ -2644,7 +3091,7 @@ static unsigned int input_handle_events_filter(struct input_handle *handle,
 		end++;
 	}
 
-	return end - vals;
+	return end - vals_arr;
 }
 
 /*

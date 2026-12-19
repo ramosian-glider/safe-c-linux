@@ -168,12 +168,27 @@ static __always_inline void
 xdp_prepare_buff(struct xdp_buff *xdp, unsigned char *hard_start,
 		 int headroom, int data_len, const bool meta_valid)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned char *__single data =
+			__unsafe_forge_single(unsigned char *,
+					      (unsigned long)hard_start + headroom);
+
+		xdp->data_hard_start = hard_start;
+		xdp->data = data;
+		xdp->data_end = __unsafe_forge_single(void *,
+						      (unsigned long)data + data_len);
+		xdp->data_meta = meta_valid ? data :
+			__unsafe_forge_single(void *, (unsigned long)data + 1);
+	}
+#else
 	unsigned char *data = hard_start + headroom;
 
 	xdp->data_hard_start = hard_start;
 	xdp->data = data;
 	xdp->data_end = data + data_len;
 	xdp->data_meta = meta_valid ? data : data + 1;
+#endif
 }
 
 /* Reserve memory area at end-of data area.
@@ -182,14 +197,28 @@ xdp_prepare_buff(struct xdp_buff *xdp, unsigned char *hard_start,
  * XDP/BPF data access to data_hard_end.  Notice same area (and size)
  * is used for XDP_PASS, when constructing the SKB via build_skb().
  */
+#ifdef __SAFE_C__
+static __always_inline void *xdp_data_hard_end(const struct xdp_buff *xdp)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *,
+			(unsigned long)xdp->data_hard_start + xdp->frame_sz -
+			SKB_DATA_ALIGN(sizeof(struct skb_shared_info)));
+	}
+}
+#else
 #define xdp_data_hard_end(xdp)				\
 	((xdp)->data_hard_start + (xdp)->frame_sz -	\
 	 SKB_DATA_ALIGN(sizeof(struct skb_shared_info)))
+#endif
 
 static inline struct skb_shared_info *
 xdp_get_shared_info_from_buff(const struct xdp_buff *xdp)
 {
-	return (struct skb_shared_info *)xdp_data_hard_end(xdp);
+	__unsafe {
+		return __unsafe_forge_single(struct skb_shared_info *,
+					     xdp_data_hard_end(xdp));
+	}
 }
 
 static __always_inline unsigned int
@@ -297,7 +326,7 @@ static inline bool xdp_buff_add_frag(struct xdp_buff *xdp, netmem_ref netmem,
 }
 
 struct xdp_frame {
-	void *data;
+	void *__safec_nullable data;
 	u32 len;
 	u32 headroom;
 	u32 metasize; /* uses lower 8-bits */
@@ -305,7 +334,7 @@ struct xdp_frame {
 	 * while mem_type is valid on remote CPU.
 	 */
 	enum xdp_mem_type mem_type:32;
-	struct net_device *dev_rx; /* used by cpumap */
+	struct net_device *__safec_nullable dev_rx; /* used by cpumap */
 	u32 frame_sz;
 	u32 flags; /* supported values defined in xdp_buff_flags */
 };
@@ -335,10 +364,21 @@ static __always_inline void xdp_frame_bulk_init(struct xdp_frame_bulk *bq)
 static inline struct skb_shared_info *
 xdp_get_shared_info_from_frame(const struct xdp_frame *frame)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned long data_hard_start =
+			(unsigned long)frame->data - frame->headroom - sizeof(*frame);
+
+		return __unsafe_forge_single(struct skb_shared_info *,
+			data_hard_start + frame->frame_sz -
+			SKB_DATA_ALIGN(sizeof(struct skb_shared_info)));
+	}
+#else
 	void *data_hard_start = frame->data - frame->headroom - sizeof(*frame);
 
 	return (struct skb_shared_info *)(data_hard_start + frame->frame_sz -
 				SKB_DATA_ALIGN(sizeof(struct skb_shared_info)));
+#endif
 }
 
 struct xdp_cpumap_stats {
@@ -351,7 +391,7 @@ struct xdp_cpumap_stats {
 static inline void xdp_scrub_frame(struct xdp_frame *frame)
 {
 	frame->data = NULL;
-	frame->dev_rx = NULL;
+	frame->dev_rx = 0;
 }
 
 static inline void
@@ -366,7 +406,13 @@ xdp_update_skb_frags_info(struct sk_buff *skb, u8 nr_frags,
 	 * ``destructor_arg`` is unionized with ``xdp_frags_{,true}size``,
 	 * reset it after that these fields aren't used anymore.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		sinfo->destructor_arg = 0;
+	}
+#else
 	sinfo->destructor_arg = NULL;
+#endif
 
 	skb->len += size;
 	skb->data_len += size;
@@ -393,10 +439,22 @@ static inline
 void xdp_convert_frame_to_buff(const struct xdp_frame *frame,
 			       struct xdp_buff *xdp)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned long d = (unsigned long)frame->data;
+
+		xdp->data_hard_start = __unsafe_forge_single(void *,
+			d - frame->headroom - sizeof(*frame));
+		xdp->data = frame->data;
+		xdp->data_end = __unsafe_forge_single(void *, d + frame->len);
+		xdp->data_meta = __unsafe_forge_single(void *, d - frame->metasize);
+	}
+#else
 	xdp->data_hard_start = frame->data - frame->headroom - sizeof(*frame);
 	xdp->data = frame->data;
 	xdp->data_end = frame->data + frame->len;
 	xdp->data_meta = frame->data - frame->metasize;
+#endif
 	xdp->frame_sz = frame->frame_sz;
 	xdp->flags = frame->flags;
 }
@@ -432,15 +490,18 @@ int xdp_update_frame_from_buff(const struct xdp_buff *xdp,
 
 /* Convert xdp_buff to xdp_frame */
 static inline
-struct xdp_frame *xdp_convert_buff_to_frame(struct xdp_buff *xdp)
+struct xdp_frame *__safec_nullable xdp_convert_buff_to_frame(struct xdp_buff *xdp)
 {
-	struct xdp_frame *xdp_frame;
+	struct xdp_frame *__single xdp_frame;
 
 	if (xdp->rxq->mem.type == MEM_TYPE_XSK_BUFF_POOL)
 		return xdp_convert_zc_to_xdp_frame(xdp);
 
 	/* Store info in top of packet */
-	xdp_frame = xdp->data_hard_start;
+	__unsafe {
+		xdp_frame = __unsafe_forge_single(struct xdp_frame *,
+						  xdp->data_hard_start);
+	}
 	if (unlikely(xdp_update_frame_from_buff(xdp, xdp_frame) < 0))
 		return NULL;
 
@@ -541,7 +602,14 @@ static inline void xdp_rxq_info_detach_mem_model(struct xdp_rxq_info *xdp_rxq)
 static __always_inline void
 xdp_set_data_meta_invalid(struct xdp_buff *xdp)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		xdp->data_meta = __unsafe_forge_single(void *,
+					(unsigned long)xdp->data + 1);
+	}
+#else
 	xdp->data_meta = xdp->data + 1;
+#endif
 }
 
 static __always_inline bool

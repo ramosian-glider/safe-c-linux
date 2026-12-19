@@ -14,7 +14,7 @@
 #include <linux/device.h>
 
 typedef u64 async_cookie_t;
-typedef void (*async_func_t) (void *data, async_cookie_t cookie);
+typedef void (*async_func_t) (void *__safec_nullable data, async_cookie_t cookie);
 struct async_domain {
 	struct list_head pending;
 	unsigned registered:1;
@@ -35,9 +35,19 @@ struct async_domain {
 	struct async_domain _name = { .pending = LIST_HEAD_INIT(_name.pending), \
 				      .registered = 0 }
 
-async_cookie_t async_schedule_node(async_func_t func, void *data,
+#ifdef __SAFE_C__
+__unsafe static inline void *__safec_async_dev_to_data(struct device *dev)
+{
+	return dev;
+}
+#else
+#define __safec_async_dev_to_data(dev) (dev)
+#endif
+
+async_cookie_t async_schedule_node(async_func_t func, void *__safec_nullable data,
 				   int node);
-async_cookie_t async_schedule_node_domain(async_func_t func, void *data,
+async_cookie_t async_schedule_node_domain(async_func_t func,
+					  void *__safec_nullable data,
 					  int node,
 					  struct async_domain *domain);
 
@@ -49,7 +59,8 @@ async_cookie_t async_schedule_node_domain(async_func_t func, void *data,
  * Returns an async_cookie_t that may be used for checkpointing later.
  * Note: This function may be called from atomic or non-atomic contexts.
  */
-static inline async_cookie_t async_schedule(async_func_t func, void *data)
+static inline async_cookie_t async_schedule(async_func_t func,
+					    void *__safec_nullable data)
 {
 	return async_schedule_node(func, data, NUMA_NO_NODE);
 }
@@ -66,7 +77,7 @@ static inline async_cookie_t async_schedule(async_func_t func, void *data)
  * Note: This function may be called from atomic or non-atomic contexts.
  */
 static inline async_cookie_t
-async_schedule_domain(async_func_t func, void *data,
+async_schedule_domain(async_func_t func, void *__safec_nullable data,
 		      struct async_domain *domain)
 {
 	return async_schedule_node_domain(func, data, NUMA_NO_NODE, domain);
@@ -87,7 +98,8 @@ async_schedule_domain(async_func_t func, void *data,
 static inline async_cookie_t
 async_schedule_dev(async_func_t func, struct device *dev)
 {
-	return async_schedule_node(func, dev, dev_to_node(dev));
+	return async_schedule_node(func, __safec_async_dev_to_data(dev),
+				   dev_to_node(dev));
 }
 
 bool async_schedule_dev_nocall(async_func_t func, struct device *dev);
@@ -111,14 +123,15 @@ static inline async_cookie_t
 async_schedule_dev_domain(async_func_t func, struct device *dev,
 			  struct async_domain *domain)
 {
-	return async_schedule_node_domain(func, dev, dev_to_node(dev), domain);
+	return async_schedule_node_domain(func, __safec_async_dev_to_data(dev),
+					  dev_to_node(dev), domain);
 }
 
 extern void async_synchronize_full(void);
-extern void async_synchronize_full_domain(struct async_domain *domain);
+extern void async_synchronize_full_domain(struct async_domain *__safec_nullable domain);
 extern void async_synchronize_cookie(async_cookie_t cookie);
 extern void async_synchronize_cookie_domain(async_cookie_t cookie,
-					    struct async_domain *domain);
+					    struct async_domain *__safec_nullable domain);
 extern bool current_is_async(void);
 extern void async_init(void);
 #endif

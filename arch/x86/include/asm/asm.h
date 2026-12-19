@@ -116,6 +116,7 @@
 #endif
 
 #ifndef __ASSEMBLER__
+__unsafe
 static __always_inline __pure void *rip_rel_ptr(void *p)
 {
 	asm("leaq %c1(%%rip), %0" : "=r"(p) : "i"(p));
@@ -221,8 +222,24 @@ static __always_inline __pure void *rip_rel_ptr(void *p)
  * gets set up by the containing function.  If you forget to do this, objtool
  * may print a "call without frame pointer save/setup" warning.
  */
+#ifdef __SAFE_C__
+/*
+ * ClangIR (used by -fsafe-c ownership analysis) does not yet support global
+ * named register variables and aborts on decl-ref lvalues to them.
+ */
+__unsafe static __always_inline unsigned long __safec_current_stack_pointer(void)
+{
+	unsigned long sp;
+
+	asm("mov %%" _ASM_SP ", %0" : "=r" (sp));
+	return sp;
+}
+#define current_stack_pointer __safec_current_stack_pointer()
+#define ASM_CALL_CONSTRAINT
+#else
 register unsigned long current_stack_pointer asm(_ASM_SP);
 #define ASM_CALL_CONSTRAINT "+r" (current_stack_pointer)
+#endif
 #endif /* __ASSEMBLER__ */
 
 #define _ASM_EXTABLE(from, to)					\

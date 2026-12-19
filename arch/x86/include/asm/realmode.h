@@ -56,8 +56,9 @@ struct trampoline_header {
 #endif
 };
 
-extern struct real_mode_header *real_mode_header;
-extern unsigned char real_mode_blob_end[];
+
+extern struct real_mode_header *__safec_nullable real_mode_header;
+__unsafe extern unsigned char real_mode_blob_end[];
 
 extern unsigned long initial_code;
 extern unsigned long initial_stack;
@@ -67,15 +68,15 @@ extern unsigned long initial_vc_handler;
 
 extern u32 *trampoline_lock;
 
-extern unsigned char real_mode_blob[];
-extern unsigned char real_mode_relocs[];
+__unsafe extern unsigned char real_mode_blob[];
+__unsafe extern unsigned char real_mode_relocs[];
 
 #ifdef CONFIG_X86_32
-extern unsigned char startup_32_smp[];
-extern unsigned char boot_gdt[];
+__unsafe extern unsigned char startup_32_smp[];
+__unsafe extern unsigned char boot_gdt[];
 #else
-extern unsigned char secondary_startup_64[];
-extern unsigned char secondary_startup_64_no_verify[];
+__unsafe extern unsigned char secondary_startup_64[];
+__unsafe extern unsigned char secondary_startup_64_no_verify[];
 #endif
 
 static __always_inline size_t real_mode_size_needed(void)
@@ -83,12 +84,19 @@ static __always_inline size_t real_mode_size_needed(void)
 	if (real_mode_header)
 		return 0;	/* already allocated. */
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return ALIGN((unsigned long)real_mode_blob_end -
+			     (unsigned long)real_mode_blob, PAGE_SIZE);
+	}
+#else
 	return ALIGN(real_mode_blob_end - real_mode_blob, PAGE_SIZE);
+#endif
 }
 
 static inline void set_real_mode_mem(phys_addr_t mem)
 {
-	real_mode_header = (struct real_mode_header *) __va(mem);
+	__unsafe { real_mode_header = (struct real_mode_header *) __va(mem); }
 }
 
 void reserve_real_mode(void);

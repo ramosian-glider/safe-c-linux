@@ -127,7 +127,7 @@ static inline unsigned int next_xfeature_order(unsigned int i, u64 mask)
  *
  * Also return the name of the (most advanced) feature that the caller requested:
  */
-int cpu_has_xfeatures(u64 xfeatures_needed, const char **feature_name)
+int cpu_has_xfeatures(u64 xfeatures_needed, const char **__safec_nullable feature_name)
 {
 	u64 xfeatures_missing = xfeatures_needed & ~fpu_kernel_cfg.max_features;
 
@@ -242,8 +242,13 @@ static bool xfeature_enabled(enum xfeature xfeature)
 
 static int compare_xstate_offsets(const void *xfeature1, const void *xfeature2)
 {
-	return  xstate_offsets[*(unsigned int *)xfeature1] -
-		xstate_offsets[*(unsigned int *)xfeature2];
+	unsigned int idx1, idx2;
+
+	__unsafe {
+		idx1 = *(const unsigned int *)xfeature1;
+		idx2 = *(const unsigned int *)xfeature2;
+	}
+	return xstate_offsets[idx1] - xstate_offsets[idx2];
 }
 
 /*
@@ -302,7 +307,7 @@ static void __init print_xstate_features(void)
 
 	for (i = 0; i < XFEATURE_MAX; i++) {
 		u64 mask = BIT_ULL(i);
-		const char *name;
+		const char *__single __null_terminated name;
 
 		if (cpu_has_xfeatures(mask, &name))
 			pr_info("x86/fpu: Supporting XSAVE feature 0x%03Lx: '%s'\n", mask, name);
@@ -446,8 +451,10 @@ static int validate_user_xstate_header(const struct xstate_header *hdr,
 	BUILD_BUG_ON(sizeof(hdr->reserved) != 48);
 
 	/* No reserved bits may be set */
-	if (memchr_inv(hdr->reserved, 0, sizeof(hdr->reserved)))
-		return -EINVAL;
+	__unsafe {
+		if (memchr_inv(hdr->reserved, 0, sizeof(hdr->reserved)))
+			return -EINVAL;
+	}
 
 	return 0;
 }
@@ -456,7 +463,7 @@ static void __init __xstate_dump_leaves(void)
 {
 	int i;
 	u32 eax, ebx, ecx, edx;
-	static int should_dump = 1;
+	__unsafe static int should_dump = 1;
 
 	if (!should_dump)
 		return;
@@ -812,8 +819,15 @@ void __init fpu__init_system_xstate(unsigned int legacy_size)
 	int i;
 
 	if (!boot_cpu_has(X86_FEATURE_XSAVE)) {
+#ifdef __SAFE_C__
+		const char *__null_terminated fpu_mode =
+			boot_cpu_has(X86_FEATURE_FXSR) ? "FXSAVE" : "FSAVE";
+
+		pr_info("x86/fpu: x87 FPU will use %s\n", fpu_mode);
+#else
 		pr_info("x86/fpu: x87 FPU will use %s\n",
 			boot_cpu_has(X86_FEATURE_FXSR) ? "FXSAVE" : "FSAVE");
+#endif
 		/* Disable all dependent flags too */
 		setup_clear_cpu_cap(X86_FEATURE_XSAVE);
 		return;
@@ -972,10 +986,14 @@ void __init fpu__init_system_xstate(unsigned int legacy_size)
 	setup_force_cpu_cap(X86_FEATURE_OSXSAVE);
 
 	print_xstate_offset_size();
-	pr_info("x86/fpu: Enabled xstate features 0x%llx, context size is %d bytes, using '%s' format.\n",
-		fpu_kernel_cfg.max_features,
-		fpu_kernel_cfg.max_size,
-		boot_cpu_has(X86_FEATURE_XCOMPACTED) ? "compacted" : "standard");
+	{
+		const char *__null_terminated fmt =
+			boot_cpu_has(X86_FEATURE_XCOMPACTED) ? "compacted" : "standard";
+		pr_info("x86/fpu: Enabled xstate features 0x%llx, context size is %d bytes, using '%s' format.\n",
+			fpu_kernel_cfg.max_features,
+			fpu_kernel_cfg.max_size,
+			fmt);
+	}
 	return;
 
 out_disable:
@@ -1012,7 +1030,67 @@ void fpu__resume_cpu(void)
  * buffer the state is.  Callers should ensure that the buffer
  * is valid.
  */
-static void *__raw_xsave_addr(struct xregs_state *xsave, int xfeature_nr)
+#ifdef __SAFE_C__
+static inline void *__safec_nullable xsave_byte_offset(struct xregs_state *xsave,
+						       unsigned int offset)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *__safec_nullable,
+					     (unsigned long)xsave + offset);
+	}
+}
+
+static inline void __user *__safec_nullable
+xsave_user_byte_offset(struct xregs_state __user *xsave, unsigned int offset)
+{
+	__unsafe {
+		return __unsafe_forge_single(
+			void __user *__safec_nullable,
+			(unsigned long __force)xsave + offset);
+	}
+}
+
+static inline struct pkru_state *__safec_nullable
+pkru_state_from_void(void *__safec_nullable p)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct pkru_state *__safec_nullable, p);
+	}
+}
+
+static inline struct fpstate *__safec_nullable
+vzalloc_fpstate(unsigned long size)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct fpstate *__safec_nullable,
+					     vzalloc(size));
+	}
+}
+#else
+static inline void *xsave_byte_offset(struct xregs_state *xsave,
+				      unsigned int offset)
+{
+	return (void *)xsave + offset;
+}
+
+static inline void __user *xsave_user_byte_offset(struct xregs_state __user *xsave,
+						  unsigned int offset)
+{
+	return (void __user *)xsave + offset;
+}
+
+static inline struct pkru_state *pkru_state_from_void(void *p)
+{
+	return p;
+}
+
+static inline struct fpstate *vzalloc_fpstate(unsigned long size)
+{
+	return vzalloc(size);
+}
+#endif
+
+static void *__safec_nullable __raw_xsave_addr(struct xregs_state *xsave, int xfeature_nr)
 {
 	u64 xcomp_bv = xsave->header.xcomp_bv;
 
@@ -1024,7 +1102,7 @@ static void *__raw_xsave_addr(struct xregs_state *xsave, int xfeature_nr)
 			return NULL;
 	}
 
-	return (void *)xsave + xfeature_get_offset(xcomp_bv, xfeature_nr);
+	return xsave_byte_offset(xsave, xfeature_get_offset(xcomp_bv, xfeature_nr));
 }
 
 /*
@@ -1045,7 +1123,7 @@ static void *__raw_xsave_addr(struct xregs_state *xsave, int xfeature_nr)
  *	address of the state in the xsave area, or NULL if the
  *	field is not present in the xsave buffer.
  */
-void *get_xsave_addr(struct xregs_state *xsave, int xfeature_nr)
+void *__safec_nullable get_xsave_addr(struct xregs_state *xsave, int xfeature_nr)
 {
 	/*
 	 * Do we even *have* xsave state?
@@ -1083,12 +1161,12 @@ EXPORT_SYMBOL_FOR_KVM(get_xsave_addr);
  * The xsave buffer should be in standard format, not compacted (e.g. user mode
  * signal frames).
  */
-void __user *get_xsave_addr_user(struct xregs_state __user *xsave, int xfeature_nr)
+void __user *__safec_nullable get_xsave_addr_user(struct xregs_state __user *xsave, int xfeature_nr)
 {
 	if (WARN_ON_ONCE(!xfeature_enabled(xfeature_nr)))
 		return NULL;
 
-	return (void __user *)xsave + xstate_offsets[xfeature_nr];
+	return xsave_user_byte_offset(xsave, xstate_offsets[xfeature_nr]);
 }
 
 #ifdef CONFIG_ARCH_HAS_PKEYS
@@ -1141,7 +1219,18 @@ int arch_set_user_pkey_access(int pkey, unsigned long init_val)
 static void copy_feature(bool from_xstate, struct membuf *to, void *xstate,
 			 void *init_xstate, unsigned int size)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__single src = from_xstate ? xstate : init_xstate;
+
+		membuf_write(to,
+			     __unsafe_forge_bidi_indexable(const void *, src,
+							   size),
+			     size);
+	}
+#else
 	membuf_write(to, from_xstate ? xstate : init_xstate, size);
+#endif
 }
 
 /**
@@ -1254,9 +1343,26 @@ void __copy_xstate_to_uabi_buf(struct membuf to, struct fpstate *fpstate,
 			pkru.pkru = pkru_val;
 			membuf_write(&to, &pkru, sizeof(pkru));
 		} else {
+#ifdef __SAFE_C__
+			void *__single __safec_nullable addr =
+				__raw_xsave_addr(xsave, xfeature);
+
+			if (addr) {
+				__unsafe {
+					unsigned int xsize = xstate_sizes[xfeature];
+
+					membuf_write(&to,
+						     __unsafe_forge_bidi_indexable(
+							     const void *, addr,
+							     xsize),
+						     xsize);
+				}
+			}
+#else
 			membuf_write(&to,
 				     __raw_xsave_addr(xsave, xfeature),
 				     xstate_sizes[xfeature]);
+#endif
 		}
 		/*
 		 * Keep track of the last copied state in the non-compacted
@@ -1291,13 +1397,40 @@ void copy_xstate_to_uabi_buf(struct membuf to, struct task_struct *tsk,
 }
 
 static int copy_from_buffer(void *dst, unsigned int offset, unsigned int size,
-			    const void *kbuf, const void __user *ubuf)
+			    const void *__safec_nullable kbuf,
+			    const void __user *__safec_nullable ubuf)
 {
 	if (kbuf) {
+#ifdef __SAFE_C__
+		const void *__bidi_indexable src;
+		void *__bidi_indexable d;
+
+		__unsafe {
+			src = __unsafe_forge_bidi_indexable(
+				const void *, (unsigned long)kbuf + offset, size);
+			d = __unsafe_forge_bidi_indexable(void *, dst, size);
+		}
+		memcpy(d, src, size);
+#else
 		memcpy(dst, kbuf + offset, size);
+#endif
 	} else {
+#ifdef __SAFE_C__
+		const void __user *__single src;
+		void *__bidi_indexable d;
+
+		__unsafe {
+			src = __unsafe_forge_single(
+				const void __user *,
+				(unsigned long __force)ubuf + offset);
+			d = __unsafe_forge_bidi_indexable(void *, dst, size);
+		}
+		if (copy_from_user(d, src, size))
+			return -EFAULT;
+#else
 		if (copy_from_user(dst, ubuf + offset, size))
 			return -EFAULT;
+#endif
 	}
 	return 0;
 }
@@ -1331,8 +1464,10 @@ static int copy_from_buffer(void *dst, unsigned int offset, unsigned int size,
  *	preserve that KVM behavior, it passes NULL for @pkru if the xfeatures
  *	bit is not set.
  */
-static int copy_uabi_to_xstate(struct fpstate *fpstate, const void *kbuf,
-			       const void __user *ubuf, u32 *pkru)
+static int copy_uabi_to_xstate(struct fpstate *fpstate,
+			       const void *__safec_nullable kbuf,
+			       const void __user *__safec_nullable ubuf,
+			       u32 *__safec_nullable pkru)
 {
 	struct xregs_state *xsave = &fpstate->regs.xsave;
 	unsigned int offset, size;
@@ -1371,21 +1506,57 @@ static int copy_uabi_to_xstate(struct fpstate *fpstate, const void *kbuf,
 		mask = BIT_ULL(i);
 
 		if (hdr.xfeatures & mask) {
+#ifdef __SAFE_C__
+			void *__single __safec_nullable dst = __raw_xsave_addr(xsave, i);
+			void *__single d;
+
+			if (!dst) {
+				WARN_ON_ONCE(1);
+				return -EFAULT;
+			}
+			d = dst;
+#else
 			void *dst = __raw_xsave_addr(xsave, i);
+
+			if (WARN_ON_ONCE(!dst))
+				return -EFAULT;
+#endif
 
 			offset = xstate_offsets[i];
 			size = xstate_sizes[i];
 
+#ifdef __SAFE_C__
+			if (copy_from_buffer(d, offset, size, kbuf, ubuf))
+				return -EFAULT;
+#else
 			if (copy_from_buffer(dst, offset, size, kbuf, ubuf))
 				return -EFAULT;
+#endif
 		}
 	}
 
 	if (hdr.xfeatures & XFEATURE_MASK_PKRU) {
+#ifdef __SAFE_C__
+		struct pkru_state *__single __safec_nullable xpkru;
+		struct pkru_state *__single pk;
+
+		xpkru = pkru_state_from_void(__raw_xsave_addr(xsave, XFEATURE_PKRU));
+		if (!xpkru) {
+			WARN_ON_ONCE(1);
+			return -EFAULT;
+		}
+		pk = xpkru;
+		if (pkru)
+			*pkru = pk->pkru;
+#else
 		struct pkru_state *xpkru;
 
-		xpkru = __raw_xsave_addr(xsave, XFEATURE_PKRU);
-		*pkru = xpkru->pkru;
+		xpkru = pkru_state_from_void(__raw_xsave_addr(xsave, XFEATURE_PKRU));
+		if (WARN_ON_ONCE(!xpkru))
+			return -EFAULT;
+		if (pkru)
+			*pkru = xpkru->pkru;
+#endif
 	} else {
 		/*
 		 * KVM may pass NULL here to indicate that it does not need
@@ -1621,13 +1792,17 @@ static int fpstate_realloc(u64 xfeatures, unsigned int ksize,
 			   unsigned int usize, struct fpu_guest *guest_fpu)
 {
 	struct fpu *fpu = x86_task_fpu(current);
+#ifdef __SAFE_C__
+	struct fpstate *curfps, *__single __safec_nullable newfps = 0;
+#else
 	struct fpstate *curfps, *newfps = NULL;
+#endif
 	unsigned int fpsize;
 	bool in_use;
 
 	fpsize = ksize + ALIGN(offsetof(struct fpstate, regs), 64);
 
-	newfps = vzalloc(fpsize);
+	newfps = vzalloc_fpstate(fpsize);
 	if (!newfps)
 		return -ENOMEM;
 	newfps->size = ksize;
@@ -1879,7 +2054,15 @@ EXPORT_SYMBOL_FOR_KVM(xstate_get_guest_group_perm);
  */
 long fpu_xstate_prctl(int option, unsigned long arg2)
 {
+#ifdef __SAFE_C__
+	u64 __user *__single uptr;
+
+	__unsafe {
+		uptr = __unsafe_forge_single(u64 __user *, arg2);
+	}
+#else
 	u64 __user *uptr = (u64 __user *)arg2;
+#endif
 	u64 permitted, supported;
 	unsigned long idx = arg2;
 	bool guest = false;

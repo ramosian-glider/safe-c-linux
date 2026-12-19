@@ -80,9 +80,9 @@ bool __init __early_make_pgtable(unsigned long address, pmdval_t pmd)
 {
 	unsigned long physaddr = address - __PAGE_OFFSET;
 	pgdval_t pgd, *pgd_p;
-	p4dval_t p4d, *p4d_p;
-	pudval_t pud, *pud_p;
-	pmdval_t *pmd_p;
+	p4dval_t p4d, *__bidi_indexable p4d_p;
+	pudval_t pud, *__bidi_indexable pud_p;
+	pmdval_t *__bidi_indexable pmd_p;
 
 	/* Invalid address or early pgt is done ?  */
 	if (physaddr >= MAXMEM || read_cr3_pa() != __pa_nodebug(early_top_pgt))
@@ -100,7 +100,12 @@ again:
 	if (!pgtable_l5_enabled())
 		p4d_p = pgd_p;
 	else if (pgd)
-		p4d_p = (p4dval_t *)((pgd & PTE_PFN_MASK) + __START_KERNEL_map - phys_base);
+		__unsafe {
+			p4d_p = __unsafe_forge_bidi_indexable(
+				p4dval_t *,
+				(pgd & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
+				PTRS_PER_P4D * sizeof(*p4d_p));
+		}
 	else {
 		if (next_early_pgt >= EARLY_DYNAMIC_PAGE_TABLES) {
 			reset_early_page_tables();
@@ -115,7 +120,12 @@ again:
 	p4d = *p4d_p;
 
 	if (p4d)
-		pud_p = (pudval_t *)((p4d & PTE_PFN_MASK) + __START_KERNEL_map - phys_base);
+		__unsafe {
+			pud_p = __unsafe_forge_bidi_indexable(
+				pudval_t *,
+				(p4d & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
+				PTRS_PER_PUD * sizeof(*pud_p));
+		}
 	else {
 		if (next_early_pgt >= EARLY_DYNAMIC_PAGE_TABLES) {
 			reset_early_page_tables();
@@ -130,7 +140,12 @@ again:
 	pud = *pud_p;
 
 	if (pud)
-		pmd_p = (pmdval_t *)((pud & PTE_PFN_MASK) + __START_KERNEL_map - phys_base);
+		__unsafe {
+			pmd_p = __unsafe_forge_bidi_indexable(
+				pmdval_t *,
+				(pud & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
+				PTRS_PER_PMD * sizeof(*pmd_p));
+		}
 	else {
 		if (next_early_pgt >= EARLY_DYNAMIC_PAGE_TABLES) {
 			reset_early_page_tables();
@@ -176,10 +191,30 @@ void __init do_early_exception(struct pt_regs *regs, int trapnr)
    yet. */
 void __init clear_bss(void)
 {
+#ifdef __SAFE_C__
+	unsigned long bss_size;
+	unsigned long brk_size;
+	void *__bidi_indexable bss;
+	void *__bidi_indexable brk;
+
+	/*
+	 * Linker section symbols have zero/dummy C array bounds; compute the
+	 * true section spans and forge bounded pointers before memset().
+	 */
+	__unsafe {
+		bss_size = (unsigned long)__bss_stop - (unsigned long)__bss_start;
+		brk_size = (unsigned long)__brk_limit - (unsigned long)__brk_base;
+		bss = __unsafe_forge_bidi_indexable(void *, __bss_start, bss_size);
+		brk = __unsafe_forge_bidi_indexable(void *, __brk_base, brk_size);
+	}
+	memset(bss, 0, bss_size);
+	memset(brk, 0, brk_size);
+#else
 	memset(__bss_start, 0,
 	       (unsigned long) __bss_stop - (unsigned long) __bss_start);
 	memset(__brk_base, 0,
 	       (unsigned long) __brk_limit - (unsigned long) __brk_base);
+#endif
 }
 
 static unsigned long get_cmd_line_ptr(void)
@@ -193,7 +228,12 @@ static unsigned long get_cmd_line_ptr(void)
 
 static void __init copy_bootdata(char *real_mode_data)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable rm_data;
+	char *__bidi_indexable command_line;
+#else
 	char * command_line;
+#endif
 	unsigned long cmd_line_ptr;
 
 	/*
@@ -202,11 +242,22 @@ static void __init copy_bootdata(char *real_mode_data)
 	 */
 	sme_map_bootdata(real_mode_data);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		rm_data = __unsafe_forge_bidi_indexable(
+			char *, real_mode_data, sizeof(boot_params));
+	}
+	memcpy(&boot_params, rm_data, sizeof(boot_params));
+#else
 	memcpy(&boot_params, real_mode_data, sizeof(boot_params));
+#endif
 	sanitize_boot_params(&boot_params);
 	cmd_line_ptr = get_cmd_line_ptr();
 	if (cmd_line_ptr) {
-		command_line = __va(cmd_line_ptr);
+		__unsafe {
+			command_line = __unsafe_forge_bidi_indexable(
+				char *, __va(cmd_line_ptr), COMMAND_LINE_SIZE);
+		}
 		memcpy(boot_command_line, command_line, COMMAND_LINE_SIZE);
 	}
 
@@ -312,11 +363,14 @@ void __init __noreturn x86_64_start_reservations(char *real_mode_data)
 
 void early_setup_idt(void)
 {
-	void *handler = NULL;
+	void *__single __safec_nullable handler = NULL;
 
 	if (IS_ENABLED(CONFIG_AMD_MEM_ENCRYPT)) {
 		setup_ghcb();
-		handler = vc_boot_ghcb;
+		__unsafe {
+			handler = __unsafe_forge_single(
+				void *__safec_nullable, vc_boot_ghcb);
+		}
 	}
 
 	__pi_startup_64_load_idt(handler);

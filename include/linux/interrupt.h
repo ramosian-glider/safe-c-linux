@@ -124,20 +124,20 @@ typedef irqreturn_t (*irq_handler_t)(int, void *);
 struct irqaction {
 	irq_handler_t		handler;
 	union {
-		void		*dev_id;
-		void __percpu	*percpu_dev_id;
+		void		*__safec_nullable dev_id;
+		void __percpu	*__safec_nullable percpu_dev_id;
 	};
-	const struct cpumask	*affinity;
-	struct irqaction	*next;
-	irq_handler_t		thread_fn;
-	struct task_struct	*thread;
-	struct irqaction	*secondary;
+	const struct cpumask	*__safec_nullable affinity;
+	struct irqaction	*__safec_nullable next;
+	irq_handler_t		__safec_nullable thread_fn;
+	struct task_struct	*__safec_nullable thread;
+	struct irqaction	*__safec_nullable secondary;
 	unsigned int		irq;
 	unsigned int		flags;
 	unsigned long		thread_flags;
 	unsigned long		thread_mask;
-	const char		*name;
-	struct proc_dir_entry	*dir;
+	const char		*__safec_nullable name;
+	struct proc_dir_entry	*__safec_nullable dir;
 	struct callback_head	thread_dtor;
 } ____cacheline_internodealigned_in_smp;
 
@@ -155,8 +155,9 @@ extern irqreturn_t no_action(int cpl, void *dev_id);
 
 extern int __must_check
 request_threaded_irq(unsigned int irq, irq_handler_t handler,
-		     irq_handler_t thread_fn,
-		     unsigned long flags, const char *name, void *dev);
+		     irq_handler_t __safec_nullable thread_fn,
+		     unsigned long flags, const char *name,
+		     void *__safec_nullable dev);
 
 /**
  * request_irq - Add a handler for an interrupt line
@@ -173,7 +174,7 @@ request_threaded_irq(unsigned int irq, irq_handler_t handler,
  */
 static inline int __must_check
 request_irq(unsigned int irq, irq_handler_t handler, unsigned long flags,
-	    const char *name, void *dev)
+	    const char *name, void *__safec_nullable dev)
 {
 	return request_threaded_irq(irq, handler, NULL, flags | IRQF_COND_ONESHOT, name, dev);
 }
@@ -184,7 +185,7 @@ request_any_context_irq(unsigned int irq, irq_handler_t handler,
 
 extern int __must_check
 request_percpu_irq_affinity(unsigned int irq, irq_handler_t handler, const char *devname,
-			    const cpumask_t *affinity, void __percpu *percpu_dev_id);
+			    const cpumask_t *__safec_nullable affinity, void __percpu *percpu_dev_id);
 
 extern int __must_check
 request_nmi(unsigned int irq, irq_handler_t handler, unsigned long flags,
@@ -200,19 +201,19 @@ request_percpu_irq(unsigned int irq, irq_handler_t handler,
 
 extern int __must_check
 request_percpu_nmi(unsigned int irq, irq_handler_t handler, const char *name,
-		   const struct cpumask *affinity, void __percpu *dev_id);
+		   const struct cpumask *__safec_nullable affinity, void __percpu *dev_id);
 
-extern const void *free_irq(unsigned int, void *);
+extern const void *__safec_nullable free_irq(unsigned int, void *);
 extern void free_percpu_irq(unsigned int, void __percpu *);
 
-extern const void *free_nmi(unsigned int irq, void *dev_id);
+extern const void *__safec_nullable free_nmi(unsigned int irq, void *dev_id);
 extern void free_percpu_nmi(unsigned int irq, void __percpu *percpu_dev_id);
 
 struct device;
 
 extern int __must_check
 devm_request_threaded_irq(struct device *dev, unsigned int irq,
-			  irq_handler_t handler, irq_handler_t thread_fn,
+			  irq_handler_t handler, irq_handler_t __safec_nullable thread_fn,
 			  unsigned long irqflags, const char *devname,
 			  void *dev_id);
 
@@ -369,7 +370,7 @@ extern int irq_update_affinity_desc(unsigned int irq,
 extern int
 irq_set_affinity_notifier(unsigned int irq, struct irq_affinity_notify *notify);
 
-struct irq_affinity_desc *
+struct irq_affinity_desc *__safec_nullable
 irq_create_affinity_masks(unsigned int nvec, struct irq_affinity *affd);
 
 unsigned int irq_calc_affinity_vectors(unsigned int minvec, unsigned int maxvec,
@@ -424,7 +425,7 @@ irq_set_affinity_notifier(unsigned int irq, struct irq_affinity_notify *notify)
 	return 0;
 }
 
-static inline struct irq_affinity_desc *
+static inline struct irq_affinity_desc *__safec_nullable
 irq_create_affinity_masks(unsigned int nvec, struct irq_affinity *affd)
 {
 	return NULL;
@@ -636,7 +637,7 @@ extern void raise_softirq(unsigned int nr);
  * Moving timers softirqs to a low priority SCHED_FIFO thread instead ensures
  * that timer are performed before scheduling any SCHED_OTHER thread.
  */
-DECLARE_PER_CPU(struct task_struct *, ktimerd);
+DECLARE_PER_CPU(struct task_struct *__safec_nullable, ktimerd);
 DECLARE_PER_CPU(unsigned long, pending_timer_softirq);
 void raise_ktimers_thread(unsigned int nr);
 
@@ -662,9 +663,9 @@ static inline unsigned int local_timers_pending(void)
 		return local_softirq_pending();
 }
 
-DECLARE_PER_CPU(struct task_struct *, ksoftirqd);
+DECLARE_PER_CPU(struct task_struct *__safec_nullable, ksoftirqd);
 
-static inline struct task_struct *this_cpu_ksoftirqd(void)
+static inline struct task_struct *__safec_nullable this_cpu_ksoftirqd(void)
 {
 	return this_cpu_read(ksoftirqd);
 }
@@ -694,7 +695,7 @@ static inline struct task_struct *this_cpu_ksoftirqd(void)
 
 struct tasklet_struct
 {
-	struct tasklet_struct *next;
+	struct tasklet_struct *__safec_nullable next;
 	unsigned long state;
 	atomic_t count;
 	bool use_callback;

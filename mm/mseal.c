@@ -18,7 +18,7 @@
 
 static bool range_contains_unmapped(unsigned long start, unsigned long end)
 {
-	VMA_ITERATOR(vmi, current->mm, start);
+	VMA_ITERATOR(vmi, __safec_current_mm(), start);
 	unsigned long prev_end = start;
 	struct vm_area_struct *vma;
 
@@ -34,11 +34,13 @@ static bool range_contains_unmapped(unsigned long start, unsigned long end)
 
 static int __mseal_range(unsigned long start, unsigned long end)
 {
-	VMA_ITERATOR(vmi, current->mm, start);
+	VMA_ITERATOR(vmi, __safec_current_mm(), start);
 	struct vm_area_struct *vma, *prev;
 
 	/* We know there are no gaps so this will be non-NULL. */
 	vma = vma_iter_load(&vmi);
+	if (unlikely(!vma))
+		return -ENOMEM;
 	prev = vma_prev(&vmi);
 	if (start > vma->vm_start)
 		prev = vma;
@@ -68,16 +70,17 @@ static int __mseal_range(unsigned long start, unsigned long end)
 
 static int mseal_range(unsigned long start, unsigned long end)
 {
+	struct mm_struct *mm = __safec_current_mm();
 	int err;
 
-	err = mmap_write_lock_killable(current->mm);
+	err = mmap_write_lock_killable(mm);
 	if (err)
 		return err;
 	if (range_contains_unmapped(start, end))
 		err = -ENOMEM;
 	else
 		err = __mseal_range(start, end);
-	mmap_write_unlock(current->mm);
+	mmap_write_unlock(mm);
 	return err;
 }
 
@@ -93,9 +96,12 @@ void mseal_mmap_page_zero(void)
 		return;
 
 	err = mseal_range(0, PAGE_SIZE);
-	if (err)
-		pr_warn_ratelimited("pid=%d, couldn't seal address 0, ret=%d.\n",
-				    task_pid_nr(current), err);
+	if (err) {
+		__unsafe {
+			pr_warn_ratelimited("pid=%d, couldn't seal address 0, ret=%d.\n",
+					    task_pid_nr(current), err);
+		}
+	}
 }
 
 /*

@@ -20,9 +20,136 @@
 #include <linux/lockdep.h>
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe static inline const struct ctl_table *
+header_table_entry(const struct ctl_table_header *header, size_t idx)
+{
+	const struct ctl_table *__unsafe_indexable tbl = header->ctl_table;
+
+	return __unsafe_forge_single(const struct ctl_table *, &tbl[idx]);
+}
+
+__unsafe static inline const struct ctl_table *
+ctl_node_to_entry(const struct ctl_table_header *head,
+		  const struct ctl_node *ctl_node)
+{
+	const struct ctl_table *__unsafe_indexable tbl = head->ctl_table;
+	const struct ctl_node *__unsafe_indexable nodes = head->node;
+	const struct ctl_node *__unsafe_indexable cn = ctl_node;
+
+	return __unsafe_forge_single(const struct ctl_table *, &tbl[cn - nodes]);
+}
+
+__unsafe static inline struct ctl_node *
+entry_to_ctl_node(const struct ctl_table_header *head,
+		  const struct ctl_table *entry)
+{
+	struct ctl_node *__unsafe_indexable nodes = head->node;
+	const struct ctl_table *__unsafe_indexable tbl = head->ctl_table;
+	const struct ctl_table *__unsafe_indexable e = entry;
+
+	return __unsafe_forge_single(struct ctl_node *, &nodes[e - tbl]);
+}
+
+#define list_for_each_table_entry(entry, header)			\
+	for (size_t i = 0;						\
+	     i < (header)->ctl_table_size &&				\
+	     ((entry) = header_table_entry((header), i), 1);		\
+	     ++i)
+
+/*
+ * Safe-C emits nonnull traps when directly loading unannotated struct pointer
+ * fields from include/linux/sysctl.h and treats null checks on them as dead.
+ * Read raw pointer words and explicitly restore nullable Safe-C pointer types.
+ */
+static inline uintptr_t sysctl_read_ptr_word(const void *__single ptr_field)
+{
+	uintptr_t val;
+
+	__unsafe {
+		const void *__unsafe_indexable addr = ptr_field;
+
+		val = *(const uintptr_t *__unsafe_indexable)addr;
+	}
+	return val;
+}
+
+#define SYSCTL_READ_PTR_HELPER(name, stype, field, rtype)		\
+static inline rtype __safec_nullable					\
+name(const stype *s)							\
+{									\
+	uintptr_t val = sysctl_read_ptr_word(&s->field);		\
+									\
+	if (!val)							\
+		return 0;						\
+	__unsafe {							\
+		return __unsafe_forge_single(rtype, val);		\
+	}								\
+}
+
+static inline const char *__safec_nullable __null_terminated
+ctl_table_procname(const struct ctl_table *t)
+{
+	uintptr_t val = sysctl_read_ptr_word(&t->procname);
+
+	if (!val)
+		return 0;
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, val);
+	}
+}
+
+typedef proc_handler *ctl_proc_handler_t;
+typedef int (*ctl_set_is_seen_t)(struct ctl_table_set *);
+typedef struct ctl_table_set *(*ctl_root_lookup_t)(struct ctl_table_root *);
+typedef void (*ctl_root_set_ownership_t)(struct ctl_table_header *,
+					 kuid_t *, kgid_t *);
+typedef int (*ctl_root_permissions_t)(struct ctl_table_header *,
+					  const struct ctl_table *);
+
+SYSCTL_READ_PTR_HELPER(ctl_header_unregistering, struct ctl_table_header,
+		       unregistering, struct completion *)
+SYSCTL_READ_PTR_HELPER(ctl_header_parent, struct ctl_table_header,
+		       parent, struct ctl_dir *)
+SYSCTL_READ_PTR_HELPER(ctl_table_data, struct ctl_table,
+		       data, void *)
+SYSCTL_READ_PTR_HELPER(ctl_table_handler, struct ctl_table,
+		       proc_handler, ctl_proc_handler_t)
+SYSCTL_READ_PTR_HELPER(ctl_table_poll, struct ctl_table,
+		       poll, struct ctl_table_poll *)
+SYSCTL_READ_PTR_HELPER(ctl_table_extra1, struct ctl_table,
+		       extra1, void *)
+SYSCTL_READ_PTR_HELPER(ctl_table_extra2, struct ctl_table,
+		       extra2, void *)
+SYSCTL_READ_PTR_HELPER(ctl_set_is_seen, struct ctl_table_set,
+		       is_seen, ctl_set_is_seen_t)
+SYSCTL_READ_PTR_HELPER(ctl_root_lookup, struct ctl_table_root,
+		       lookup, ctl_root_lookup_t)
+SYSCTL_READ_PTR_HELPER(ctl_root_set_ownership, struct ctl_table_root,
+		       set_ownership, ctl_root_set_ownership_t)
+SYSCTL_READ_PTR_HELPER(ctl_root_permissions, struct ctl_table_root,
+		       permissions, ctl_root_permissions_t)
+#else
+#define ctl_node_to_entry(head, ctl_node) \
+	(&(head)->ctl_table[(ctl_node) - (head)->node])
+#define entry_to_ctl_node(head, entry) \
+	(&(head)->node[(entry) - (head)->ctl_table])
 #define list_for_each_table_entry(entry, header)	\
 	entry = header->ctl_table;			\
 	for (size_t i = 0 ; i < header->ctl_table_size; ++i, entry++)
+#define ctl_header_unregistering(h) ((h)->unregistering)
+#define ctl_header_parent(h) ((h)->parent)
+#define ctl_table_procname(t) ((t)->procname)
+#define ctl_table_data(t) ((t)->data)
+#define ctl_table_handler(t) ((t)->proc_handler)
+#define ctl_table_poll(t) ((t)->poll)
+#define ctl_table_extra1(t) ((t)->extra1)
+#define ctl_table_extra2(t) ((t)->extra2)
+#define ctl_set_is_seen(s) ((s)->is_seen)
+#define ctl_root_lookup(r) ((r)->lookup)
+#define ctl_root_set_ownership(r) ((r)->set_ownership)
+#define ctl_root_permissions(r) ((r)->permissions)
+#endif
 
 static const struct dentry_operations proc_sys_dentry_operations;
 static const struct file_operations proc_sys_file_operations;
@@ -76,9 +203,15 @@ static const struct ctl_table root_table[] = {
 };
 static struct ctl_table_root sysctl_table_root = {
 	.default_set.dir.header = {
+#ifdef __SAFE_C__
+		.count = 1,
+		.nreg = 1,
+		.ctl_table = root_table,
+#else
 		{{.count = 1,
 		  .nreg = 1,
 		  .ctl_table = root_table }},
+#endif
 		.ctl_table_arg = root_table,
 		.root = &sysctl_table_root,
 		.set = &sysctl_table_root.default_set,
@@ -95,12 +228,16 @@ static void put_links(struct ctl_table_header *header);
 
 static void sysctl_print_dir(struct ctl_dir *dir)
 {
-	if (dir->header.parent)
-		sysctl_print_dir(dir->header.parent);
-	pr_cont("%s/", dir->header.ctl_table[0].procname);
+	__auto_type parent = ctl_header_parent(&dir->header);
+	__auto_type procname = ctl_table_procname(&dir->header.ctl_table[0]);
+
+	if (parent)
+		sysctl_print_dir(parent);
+	pr_cont("%s/", procname ? procname : "(null)");
 }
 
-static int namecmp(const char *name1, int len1, const char *name2, int len2)
+static int namecmp(const char *__safec_counted_by(len1) name1, int len1,
+		   const char *__safec_counted_by(len2) name2, int len2)
 {
 	int cmp;
 
@@ -110,8 +247,9 @@ static int namecmp(const char *name1, int len1, const char *name2, int len2)
 	return cmp;
 }
 
-static const struct ctl_table *find_entry(struct ctl_table_header **phead,
-	struct ctl_dir *dir, const char *name, int namelen)
+static const struct ctl_table *__safec_nullable
+find_entry(struct ctl_table_header *__safec_nullable __single *phead,
+	   struct ctl_dir *dir, const char *__safec_counted_by(namelen) name, int namelen)
 {
 	struct ctl_table_header *head;
 	const struct ctl_table *entry;
@@ -122,15 +260,17 @@ static const struct ctl_table *find_entry(struct ctl_table_header **phead,
 	while (node)
 	{
 		struct ctl_node *ctl_node;
-		const char *procname;
+		const char *__null_terminated procname;
 		int cmp;
 
 		ctl_node = rb_entry(node, struct ctl_node, node);
 		head = ctl_node->header;
-		entry = &head->ctl_table[ctl_node - head->node];
+		entry = ctl_node_to_entry(head, ctl_node);
 		procname = entry->procname;
 
-		cmp = namecmp(name, namelen, procname, strlen(procname));
+		cmp = namecmp(name, namelen,
+			      __null_terminated_to_indexable(procname),
+			      strlen(procname));
 		if (cmp < 0)
 			node = node->rb_left;
 		else if (cmp > 0)
@@ -140,31 +280,37 @@ static const struct ctl_table *find_entry(struct ctl_table_header **phead,
 			return entry;
 		}
 	}
+#ifdef __SAFE_C__
+	return 0;
+#else
 	return NULL;
+#endif
 }
 
 static int insert_entry(struct ctl_table_header *head, const struct ctl_table *entry)
 {
-	struct rb_node *node = &head->node[entry - head->ctl_table].node;
+	struct rb_node *node = &entry_to_ctl_node(head, entry)->node;
 	struct rb_node **p = &head->parent->root.rb_node;
 	struct rb_node *parent = NULL;
-	const char *name = entry->procname;
+	const char *__null_terminated name = entry->procname;
 	int namelen = strlen(name);
 
 	while (*p) {
 		struct ctl_table_header *parent_head;
 		const struct ctl_table *parent_entry;
 		struct ctl_node *parent_node;
-		const char *parent_name;
+		const char *__null_terminated parent_name;
 		int cmp;
 
 		parent = *p;
 		parent_node = rb_entry(parent, struct ctl_node, node);
 		parent_head = parent_node->header;
-		parent_entry = &parent_head->ctl_table[parent_node - parent_head->node];
+		parent_entry = ctl_node_to_entry(parent_head, parent_node);
 		parent_name = parent_entry->procname;
 
-		cmp = namecmp(name, namelen, parent_name, strlen(parent_name));
+		cmp = namecmp(__null_terminated_to_indexable(name), namelen,
+			      __null_terminated_to_indexable(parent_name),
+			      strlen(parent_name));
 		if (cmp < 0)
 			p = &(*p)->rb_left;
 		else if (cmp > 0)
@@ -184,36 +330,72 @@ static int insert_entry(struct ctl_table_header *head, const struct ctl_table *e
 
 static void erase_entry(struct ctl_table_header *head, const struct ctl_table *entry)
 {
-	struct rb_node *node = &head->node[entry - head->ctl_table].node;
+	struct rb_node *node = &entry_to_ctl_node(head, entry)->node;
 
 	rb_erase(node, &head->parent->root);
 }
 
 static void init_header(struct ctl_table_header *head,
 	struct ctl_table_root *root, struct ctl_table_set *set,
-	struct ctl_node *node, const struct ctl_table *table, size_t table_size)
+	struct ctl_node *__safec_nullable node,
+	const struct ctl_table *__safec_counted_by(table_size) table,
+	size_t table_size)
 {
+#ifdef __SAFE_C__
+	bool is_mount_point;
+
+	head->ctl_table_size = table_size;
+	__unsafe {
+		const struct ctl_table *__unsafe_indexable tbl_u = table;
+
+		head->ctl_table = __unsafe_forge_single(const struct ctl_table *, tbl_u);
+		head->ctl_table_arg = __unsafe_forge_single(const struct ctl_table *, tbl_u);
+		is_mount_point = (tbl_u == sysctl_mount_point);
+	}
+#else
 	head->ctl_table = table;
 	head->ctl_table_size = table_size;
 	head->ctl_table_arg = table;
+#endif
 	head->used = 0;
 	head->count = 1;
 	head->nreg = 1;
-	head->unregistering = NULL;
 	head->root = root;
 	head->set = set;
+#ifdef __SAFE_C__
+	__unsafe {
+		head->unregistering = 0;
+		head->parent = 0;
+		head->node = node;
+	}
+#else
+	head->unregistering = NULL;
 	head->parent = NULL;
 	head->node = node;
+#endif
 	INIT_HLIST_HEAD(&head->inodes);
 	if (node) {
+#ifdef __SAFE_C__
+		__unsafe {
+			struct ctl_node *__unsafe_indexable n = node;
+
+			for (size_t i = 0; i < head->ctl_table_size; ++i)
+				n[i].header = head;
+		}
+#else
 		const struct ctl_table *entry __maybe_unused;
 
 		list_for_each_table_entry(entry, head) {
 			node->header = head;
 			node++;
 		}
+#endif
 	}
+#ifdef __SAFE_C__
+	if (is_mount_point)
+#else
 	if (table == sysctl_mount_point)
+#endif
 		sysctl_set_perm_empty_ctl_header(head);
 }
 
@@ -260,7 +442,11 @@ fail:
 fail_links:
 	if (header->ctl_table == sysctl_mount_point)
 		sysctl_clear_perm_empty_ctl_header(dir_h);
+#ifdef __SAFE_C__
+	__unsafe { header->parent = 0; }
+#else
 	header->parent = NULL;
+#endif
 	drop_sysctl_table(dir_h);
 	return err;
 }
@@ -269,7 +455,7 @@ static int use_table(struct ctl_table_header *p)
 {
 	lockdep_assert_held(&sysctl_lock);
 
-	if (unlikely(p->unregistering))
+	if (unlikely(ctl_header_unregistering(p)))
 		return 0;
 	p->used++;
 	return 1;
@@ -279,9 +465,12 @@ static void unuse_table(struct ctl_table_header *p)
 {
 	lockdep_assert_held(&sysctl_lock);
 
-	if (!--p->used)
-		if (unlikely(p->unregistering))
-			complete(p->unregistering);
+	if (!--p->used) {
+		__auto_type unregistering = ctl_header_unregistering(p);
+
+		if (unlikely(unregistering))
+			complete(unregistering);
+	}
 }
 
 static void proc_sys_invalidate_dcache(struct ctl_table_header *head)
@@ -301,12 +490,15 @@ static void start_unregistering(struct ctl_table_header *p)
 	if (unlikely(p->used)) {
 		struct completion wait;
 		init_completion(&wait);
-		p->unregistering = &wait;
+		__unsafe { p->unregistering = &wait; }
 		spin_unlock(&sysctl_lock);
 		wait_for_completion(&wait);
 	} else {
 		/* anything non-NULL; we'll never dereference it */
-		p->unregistering = ERR_PTR(-EINVAL);
+		__unsafe {
+			p->unregistering = __unsafe_forge_single(struct completion *,
+								 ERR_PTR(-EINVAL));
+		}
 		spin_unlock(&sysctl_lock);
 	}
 	/*
@@ -326,8 +518,12 @@ static struct ctl_table_header *sysctl_head_grab(struct ctl_table_header *head)
 {
 	BUG_ON(!head);
 	spin_lock(&sysctl_lock);
-	if (!use_table(head))
-		head = ERR_PTR(-ENOENT);
+	if (!use_table(head)) {
+		__unsafe {
+			head = __unsafe_forge_single(struct ctl_table_header *,
+						     ERR_PTR(-ENOENT));
+		}
+	}
 	spin_unlock(&sysctl_lock);
 	return head;
 }
@@ -345,29 +541,45 @@ static struct ctl_table_set *
 lookup_header_set(struct ctl_table_root *root)
 {
 	struct ctl_table_set *set = &root->default_set;
-	if (root->lookup)
-		set = root->lookup(root);
+	__auto_type lookup = ctl_root_lookup(root);
+
+	if (lookup)
+		set = lookup(root);
 	return set;
 }
 
-static const struct ctl_table *lookup_entry(struct ctl_table_header **phead,
-					    struct ctl_dir *dir,
-					    const char *name, int namelen)
+static const struct ctl_table *__safec_nullable
+lookup_entry(struct ctl_table_header *__safec_nullable __single *phead,
+	     struct ctl_dir *dir,
+	     const char *__safec_counted_by(namelen) name, int namelen)
 {
+#ifdef __SAFE_C__
+	struct ctl_table_header *__safec_nullable __single head = 0;
+	const struct ctl_table *__safec_nullable entry;
+#else
 	struct ctl_table_header *head;
 	const struct ctl_table *entry;
+#endif
 
 	spin_lock(&sysctl_lock);
 	entry = find_entry(&head, dir, name, namelen);
+#ifdef __SAFE_C__
+	if (entry && head && use_table(head))
+		*phead = head;
+	else
+		entry = 0;
+#else
 	if (entry && use_table(head))
 		*phead = head;
 	else
 		entry = NULL;
+#endif
 	spin_unlock(&sysctl_lock);
 	return entry;
 }
 
-static struct ctl_node *first_usable_entry(struct rb_node *node)
+static struct ctl_node *__safec_nullable
+first_usable_entry(struct rb_node *__safec_nullable node)
 {
 	struct ctl_node *ctl_node;
 
@@ -376,32 +588,77 @@ static struct ctl_node *first_usable_entry(struct rb_node *node)
 		if (use_table(ctl_node->header))
 			return ctl_node;
 	}
+#ifdef __SAFE_C__
+	return 0;
+#else
 	return NULL;
+#endif
 }
 
 static void first_entry(struct ctl_dir *dir,
-	struct ctl_table_header **phead, const struct ctl_table **pentry)
+	struct ctl_table_header *__safec_nullable __single *phead,
+	const struct ctl_table *__safec_nullable __single *pentry)
 {
+#ifdef __SAFE_C__
+	struct ctl_table_header *__safec_nullable head = 0;
+	const struct ctl_table *__safec_nullable entry = 0;
+	struct ctl_node *__safec_nullable ctl_node;
+#else
 	struct ctl_table_header *head = NULL;
 	const struct ctl_table *entry = NULL;
 	struct ctl_node *ctl_node;
+#endif
 
 	spin_lock(&sysctl_lock);
 	ctl_node = first_usable_entry(rb_first(&dir->root));
 	spin_unlock(&sysctl_lock);
 	if (ctl_node) {
-		head = ctl_node->header;
-		entry = &head->ctl_table[ctl_node - head->node];
+		struct ctl_table_header *h_found = ctl_node->header;
+
+		head = h_found;
+		entry = ctl_node_to_entry(h_found, ctl_node);
 	}
 	*phead = head;
 	*pentry = entry;
 }
 
+#ifdef __SAFE_C__
+static void next_entry(struct ctl_table_header *__safec_nullable __single *phead,
+		       const struct ctl_table *__safec_nullable __single *pentry)
+{
+	struct ctl_table_header *__safec_nullable head = *phead;
+	const struct ctl_table *__safec_nullable entry = *pentry;
+	struct ctl_node *cur_node;
+	struct ctl_node *__safec_nullable next_node;
+
+	if (!head || !entry) {
+		*phead = 0;
+		*pentry = 0;
+		return;
+	}
+	cur_node = entry_to_ctl_node(head, entry);
+	spin_lock(&sysctl_lock);
+	unuse_table(head);
+
+	next_node = first_usable_entry(rb_next(&cur_node->node));
+	spin_unlock(&sysctl_lock);
+	head = 0;
+	entry = 0;
+	if (next_node) {
+		struct ctl_table_header *h_found = next_node->header;
+
+		head = h_found;
+		entry = ctl_node_to_entry(h_found, next_node);
+	}
+	*phead = head;
+	*pentry = entry;
+}
+#else
 static void next_entry(struct ctl_table_header **phead, const struct ctl_table **pentry)
 {
 	struct ctl_table_header *head = *phead;
 	const struct ctl_table *entry = *pentry;
-	struct ctl_node *ctl_node = &head->node[entry - head->ctl_table];
+	struct ctl_node *ctl_node = entry_to_ctl_node(head, entry);
 
 	spin_lock(&sysctl_lock);
 	unuse_table(head);
@@ -411,11 +668,12 @@ static void next_entry(struct ctl_table_header **phead, const struct ctl_table *
 	head = NULL;
 	if (ctl_node) {
 		head = ctl_node->header;
-		entry = &head->ctl_table[ctl_node - head->node];
+		entry = ctl_node_to_entry(head, ctl_node);
 	}
 	*phead = head;
 	*pentry = entry;
 }
+#endif
 
 /*
  * sysctl_perm does NOT grant the superuser all rights automatically, because
@@ -436,10 +694,11 @@ static int test_perm(int mode, int op)
 static int sysctl_perm(struct ctl_table_header *head, const struct ctl_table *table, int op)
 {
 	struct ctl_table_root *root = head->root;
+	__auto_type permissions = ctl_root_permissions(root);
 	int mode;
 
-	if (root->permissions)
-		mode = root->permissions(head, table);
+	if (permissions)
+		mode = permissions(head, table);
 	else
 		mode = table->mode;
 
@@ -450,22 +709,30 @@ static struct inode *proc_sys_make_inode(struct super_block *sb,
 		struct ctl_table_header *head, const struct ctl_table *table)
 {
 	struct ctl_table_root *root = head->root;
+	__auto_type set_ownership = ctl_root_set_ownership(root);
 	struct inode *inode;
 	struct proc_inode *ei;
 
 	inode = new_inode(sb);
-	if (!inode)
-		return ERR_PTR(-ENOMEM);
+	if (!inode) {
+		__unsafe {
+			return __unsafe_forge_single(struct inode *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
 
 	inode->i_ino = get_next_ino();
 
 	ei = PROC_I(inode);
 
 	spin_lock(&sysctl_lock);
-	if (unlikely(head->unregistering)) {
+	if (unlikely(ctl_header_unregistering(head))) {
 		spin_unlock(&sysctl_lock);
 		iput(inode);
-		return ERR_PTR(-ENOENT);
+		__unsafe {
+			return __unsafe_forge_single(struct inode *,
+						     ERR_PTR(-ENOENT));
+		}
 	}
 	ei->sysctl = head;
 	ei->sysctl_entry = table;
@@ -478,19 +745,19 @@ static struct inode *proc_sys_make_inode(struct super_block *sb,
 	if (!S_ISDIR(table->mode)) {
 		inode->i_mode |= S_IFREG;
 		inode->i_op = &proc_sys_inode_operations;
-		inode->i_fop = &proc_sys_file_operations;
+		__unsafe { inode->i_fop = &proc_sys_file_operations; }
 	} else {
 		inode->i_mode |= S_IFDIR;
 		inode->i_op = &proc_sys_dir_operations;
-		inode->i_fop = &proc_sys_dir_file_operations;
+		__unsafe { inode->i_fop = &proc_sys_dir_file_operations; }
 		if (sysctl_is_perm_empty_ctl_header(head))
 			make_empty_dir_inode(inode);
 	}
 
 	inode->i_uid = GLOBAL_ROOT_UID;
 	inode->i_gid = GLOBAL_ROOT_GID;
-	if (root->set_ownership)
-		root->set_ownership(head, &inode->i_uid, &inode->i_gid);
+	if (set_ownership)
+		set_ownership(head, &inode->i_uid, &inode->i_gid);
 
 	return inode;
 }
@@ -499,16 +766,18 @@ void proc_sys_evict_inode(struct inode *inode, struct ctl_table_header *head)
 {
 	spin_lock(&sysctl_lock);
 	hlist_del_init_rcu(&PROC_I(inode)->sibling_inodes);
-	if (!--head->count)
-		kfree_rcu(head, rcu);
+	if (!--head->count) {
+		__unsafe { kfree_rcu(head, rcu); }
+	}
 	spin_unlock(&sysctl_lock);
 }
 
 static struct ctl_table_header *grab_header(struct inode *inode)
 {
-	struct ctl_table_header *head = PROC_I(inode)->sysctl;
-	if (!head)
-		head = &sysctl_table_root.default_set.dir.header;
+	__auto_type raw_head = PROC_I(inode)->sysctl;
+	struct ctl_table_header *head = raw_head ?
+		raw_head : &sysctl_table_root.default_set.dir.header;
+
 	return sysctl_head_grab(head);
 }
 
@@ -516,6 +785,54 @@ static struct dentry *proc_sys_lookup(struct inode *dir, struct dentry *dentry,
 					unsigned int flags)
 {
 	struct ctl_table_header *head = grab_header(dir);
+#ifdef __SAFE_C__
+	struct ctl_table_header *__safec_nullable __single h = 0;
+	const struct ctl_table *__safec_nullable __single p;
+	struct inode *inode;
+	struct dentry *__single err;
+	struct ctl_dir *ctl_dir;
+	int ret;
+
+	__unsafe {
+		err = __unsafe_forge_single(struct dentry *, ERR_PTR(-ENOENT));
+	}
+	if (IS_ERR(head)) {
+		__unsafe {
+			return __unsafe_forge_single(struct dentry *, ERR_CAST(head));
+		}
+	}
+
+	ctl_dir = container_of(head, struct ctl_dir, header);
+
+	__unsafe {
+		const struct qstr *name = &dentry->d_name;
+
+		p = lookup_entry(&h, ctl_dir,
+				 __unsafe_forge_bidi_indexable(const char *,
+							       name->name,
+							       name->len),
+				 name->len);
+	}
+	if (!p)
+		goto out;
+
+	if (S_ISLNK(p->mode)) {
+		struct ctl_table_header *__single h_link;
+		const struct ctl_table *__single p_link = p;
+
+		if (!h)
+			goto out;
+		h_link = h;
+		ret = sysctl_follow_link(&h_link, &p_link);
+		h = h_link;
+		p = p_link;
+		__unsafe {
+			err = __unsafe_forge_single(struct dentry *, ERR_PTR(ret));
+		}
+		if (ret)
+			goto out;
+	}
+#else
 	struct ctl_table_header *h = NULL;
 	const struct qstr *name = &dentry->d_name;
 	const struct ctl_table *p;
@@ -539,6 +856,7 @@ static struct dentry *proc_sys_lookup(struct inode *dir, struct dentry *dentry,
 		if (ret)
 			goto out;
 	}
+#endif
 
 	inode = proc_sys_make_inode(dir->i_sb, h ? h : head, p);
 	err = d_splice_alias_ops(inode, dentry, &proc_sys_dentry_operations);
@@ -555,7 +873,7 @@ static ssize_t proc_sys_call_handler(struct kiocb *iocb, struct iov_iter *iter,
 {
 	struct inode *inode = file_inode(iocb->ki_filp);
 	struct ctl_table_header *head = grab_header(inode);
-	const struct ctl_table *table = PROC_I(inode)->sysctl_entry;
+	__auto_type table = PROC_I(inode)->sysctl_entry;
 	size_t count = iov_iter_count(iter);
 	/* ->write_iter() must never report more than the iterator held */
 	size_t orig_count = count;
@@ -565,6 +883,11 @@ static ssize_t proc_sys_call_handler(struct kiocb *iocb, struct iov_iter *iter,
 	if (IS_ERR(head))
 		return PTR_ERR(head);
 
+	if (!table) {
+		error = -EINVAL;
+		goto out;
+	}
+
 	/*
 	 * At this point we know that the sysctl was not unregistered
 	 * and won't be until we finish.
@@ -573,35 +896,39 @@ static ssize_t proc_sys_call_handler(struct kiocb *iocb, struct iov_iter *iter,
 	if (sysctl_perm(head, table, write ? MAY_WRITE : MAY_READ))
 		goto out;
 
-	/* if that can happen at all, it should be -EINVAL, not -EISDIR */
-	error = -EINVAL;
-	if (!table->proc_handler)
-		goto out;
+	{
+		__auto_type handler = ctl_table_handler(table);
 
-	/* don't even try if the size is too large */
-	error = -ENOMEM;
-	if (count >= KMALLOC_MAX_SIZE)
-		goto out;
-	kbuf = kvzalloc(count + 1, GFP_KERNEL);
-	if (!kbuf)
-		goto out;
+		/* if that can happen at all, it should be -EINVAL, not -EISDIR */
+		error = -EINVAL;
+		if (!handler)
+			goto out;
 
-	if (write) {
-		error = -EFAULT;
-		if (!copy_from_iter_full(kbuf, count, iter))
+		/* don't even try if the size is too large */
+		error = -ENOMEM;
+		if (count >= KMALLOC_MAX_SIZE)
+			goto out;
+		kbuf = kvzalloc(count + 1, GFP_KERNEL);
+		if (!kbuf)
+			goto out;
+
+		if (write) {
+			error = -EFAULT;
+			if (!copy_from_iter_full(kbuf, count, iter))
+				goto out_free_buf;
+			kbuf[count] = '\0';
+		}
+
+		error = BPF_CGROUP_RUN_PROG_SYSCTL(head, table, write, &kbuf, &count,
+						   &iocb->ki_pos);
+		if (error)
 			goto out_free_buf;
-		kbuf[count] = '\0';
+
+		/* careful: calling conventions are nasty here */
+		error = handler(table, write, kbuf, &count, &iocb->ki_pos);
+		if (error)
+			goto out_free_buf;
 	}
-
-	error = BPF_CGROUP_RUN_PROG_SYSCTL(head, table, write, &kbuf, &count,
-					   &iocb->ki_pos);
-	if (error)
-		goto out_free_buf;
-
-	/* careful: calling conventions are nasty here */
-	error = table->proc_handler(table, write, kbuf, &count, &iocb->ki_pos);
-	if (error)
-		goto out_free_buf;
 
 	if (!write) {
 		error = -EFAULT;
@@ -632,14 +959,18 @@ static ssize_t proc_sys_write(struct kiocb *iocb, struct iov_iter *iter)
 static int proc_sys_open(struct inode *inode, struct file *filp)
 {
 	struct ctl_table_header *head = grab_header(inode);
-	const struct ctl_table *table = PROC_I(inode)->sysctl_entry;
+	__auto_type table = PROC_I(inode)->sysctl_entry;
 
 	/* sysctl was unregistered */
 	if (IS_ERR(head))
 		return PTR_ERR(head);
 
-	if (table->poll)
-		filp->private_data = proc_sys_poll_event(table->poll);
+	if (table) {
+		__auto_type poll = ctl_table_poll(table);
+
+		if (poll)
+			filp->private_data = proc_sys_poll_event(poll);
+	}
 
 	sysctl_head_finish(head);
 
@@ -650,7 +981,7 @@ static __poll_t proc_sys_poll(struct file *filp, poll_table *wait)
 {
 	struct inode *inode = file_inode(filp);
 	struct ctl_table_header *head = grab_header(inode);
-	const struct ctl_table *table = PROC_I(inode)->sysctl_entry;
+	__auto_type table = PROC_I(inode)->sysctl_entry;
 	__poll_t ret = DEFAULT_POLLMASK;
 	unsigned long event;
 
@@ -658,18 +989,22 @@ static __poll_t proc_sys_poll(struct file *filp, poll_table *wait)
 	if (IS_ERR(head))
 		return EPOLLERR | EPOLLHUP;
 
-	if (!table->proc_handler)
+	if (!table || !ctl_table_handler(table))
 		goto out;
 
-	if (!table->poll)
-		goto out;
+	{
+		__auto_type poll = ctl_table_poll(table);
 
-	event = (unsigned long)filp->private_data;
-	poll_wait(filp, &table->poll->wait, wait);
+		if (!poll)
+			goto out;
 
-	if (event != atomic_read(&table->poll->event)) {
-		filp->private_data = proc_sys_poll_event(table->poll);
-		ret = EPOLLIN | EPOLLRDNORM | EPOLLERR | EPOLLPRI;
+		event = (unsigned long)filp->private_data;
+		poll_wait(filp, &poll->wait, wait);
+
+		if (event != atomic_read(&poll->event)) {
+			filp->private_data = proc_sys_poll_event(poll);
+			ret = EPOLLIN | EPOLLRDNORM | EPOLLERR | EPOLLPRI;
+		}
 	}
 
 out:
@@ -683,15 +1018,29 @@ static bool proc_sys_fill_cache(struct file *file,
 				struct ctl_table_header *head,
 				const struct ctl_table *table)
 {
-	struct dentry *child, *dir = file->f_path.dentry;
+	struct dentry *child;
+	struct dentry *__safec_nullable dir = file->f_path.dentry;
 	struct inode *inode;
 	struct qstr qname;
 	ino_t ino = 0;
 	unsigned type = DT_UNKNOWN;
 
+	if (!dir)
+		return false;
+
+#ifdef __SAFE_C__
+	const char *__null_terminated procname = table->procname;
+
+	__unsafe {
+		qname.name = __unsafe_forge_single(const unsigned char *, procname);
+	}
+	qname.len  = strlen(procname);
+	qname.hash = full_name_hash(dir, procname, qname.len);
+#else
 	qname.name = table->procname;
 	qname.len  = strlen(table->procname);
 	qname.hash = full_name_hash(dir, qname.name, qname.len);
+#endif
 
 	child = d_lookup(dir, &qname);
 	if (!child) {
@@ -718,7 +1067,11 @@ static bool proc_sys_fill_cache(struct file *file,
 	ino  = inode->i_ino;
 	type = inode->i_mode >> 12;
 	dput(child);
+#ifdef __SAFE_C__
+	return dir_emit(ctx, procname, qname.len, ino, type);
+#else
 	return dir_emit(ctx, qname.name, qname.len, ino, type);
+#endif
 }
 
 static bool proc_sys_link_fill_cache(struct file *file,
@@ -765,8 +1118,13 @@ static int scan(struct ctl_table_header *head, const struct ctl_table *table,
 static int proc_sys_readdir(struct file *file, struct dir_context *ctx)
 {
 	struct ctl_table_header *head = grab_header(file_inode(file));
+#ifdef __SAFE_C__
+	struct ctl_table_header *__safec_nullable __single h = 0;
+	const struct ctl_table *__safec_nullable __single entry = 0;
+#else
 	struct ctl_table_header *h = NULL;
 	const struct ctl_table *entry;
+#endif
 	struct ctl_dir *ctl_dir;
 	unsigned long pos;
 
@@ -780,7 +1138,11 @@ static int proc_sys_readdir(struct file *file, struct dir_context *ctx)
 
 	pos = 2;
 
+#ifdef __SAFE_C__
+	for (first_entry(ctl_dir, &h, &entry); h && entry; next_entry(&h, &entry)) {
+#else
 	for (first_entry(ctl_dir, &h, &entry); h; next_entry(&h, &entry)) {
+#endif
 		if (!scan(h, entry, &pos, file, ctx)) {
 			sysctl_head_finish(h);
 			break;
@@ -799,7 +1161,6 @@ static int proc_sys_permission(const struct mnt_idmap *idmap,
 	 * are _NOT_ writeable, capabilities or not.
 	 */
 	struct ctl_table_header *head;
-	const struct ctl_table *table;
 	int error;
 
 	/* Executable files are not allowed under /proc/sys/ */
@@ -810,11 +1171,14 @@ static int proc_sys_permission(const struct mnt_idmap *idmap,
 	if (IS_ERR(head))
 		return PTR_ERR(head);
 
-	table = PROC_I(inode)->sysctl_entry;
-	if (!table) /* global root - r-xr-xr-x */
-		error = mask & MAY_WRITE ? -EACCES : 0;
-	else /* Use the permissions on the sysctl table entry */
-		error = sysctl_perm(head, table, mask & ~MAY_NOT_BLOCK);
+	{
+		__auto_type table = PROC_I(inode)->sysctl_entry;
+
+		if (!table) /* global root - r-xr-xr-x */
+			error = mask & MAY_WRITE ? -EACCES : 0;
+		else /* Use the permissions on the sysctl table entry */
+			error = sysctl_perm(head, table, mask & ~MAY_NOT_BLOCK);
+	}
 
 	sysctl_head_finish(head);
 	return error;
@@ -841,9 +1205,15 @@ static int proc_sys_getattr(const struct mnt_idmap *idmap,
 			    const struct path *path, struct kstat *stat,
 			    u32 request_mask, unsigned int query_flags)
 {
-	struct inode *inode = d_inode(path->dentry);
-	struct ctl_table_header *head = grab_header(inode);
-	const struct ctl_table *table = PROC_I(inode)->sysctl_entry;
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+	struct ctl_table_header *head;
+
+	if (!dentry)
+		return -ENOENT;
+	inode = d_inode(dentry);
+	head = grab_header(inode);
+	__auto_type table = PROC_I(inode)->sysctl_entry;
 
 	if (IS_ERR(head))
 		return PTR_ERR(head);
@@ -888,14 +1258,18 @@ static const struct inode_operations proc_sys_dir_operations = {
 static int proc_sys_revalidate(struct inode *dir, const struct qstr *name,
 			       struct dentry *dentry, unsigned int flags)
 {
+	__auto_type head = PROC_I(d_inode(dentry))->sysctl;
+
 	if (flags & LOOKUP_RCU)
 		return -ECHILD;
-	return !PROC_I(d_inode(dentry))->sysctl->unregistering;
+	return !head || !ctl_header_unregistering(head);
 }
 
 static int proc_sys_delete(const struct dentry *dentry)
 {
-	return !!PROC_I(d_inode(dentry))->sysctl->unregistering;
+	__auto_type head = PROC_I(d_inode(dentry))->sysctl;
+
+	return head && ctl_header_unregistering(head);
 }
 
 static int sysctl_is_seen(struct ctl_table_header *p)
@@ -903,12 +1277,16 @@ static int sysctl_is_seen(struct ctl_table_header *p)
 	struct ctl_table_set *set = p->set;
 	int res;
 	spin_lock(&sysctl_lock);
-	if (p->unregistering)
+	if (ctl_header_unregistering(p)) {
 		res = 0;
-	else if (!set->is_seen)
-		res = 1;
-	else
-		res = set->is_seen(set);
+	} else {
+		__auto_type is_seen = ctl_set_is_seen(set);
+
+		if (!is_seen)
+			res = 1;
+		else
+			res = is_seen(set);
+	}
 	spin_unlock(&sysctl_lock);
 	return res;
 }
@@ -916,13 +1294,27 @@ static int sysctl_is_seen(struct ctl_table_header *p)
 static int proc_sys_compare(const struct dentry *dentry,
 		unsigned int len, const char *str, const struct qstr *name)
 {
-	struct ctl_table_header *head;
+	struct ctl_table_header *__safec_nullable head;
 	struct inode *inode;
 
 	if (name->len != len)
 		return 1;
+#ifdef __SAFE_C__
+	{
+		int cmp;
+
+		__unsafe {
+			cmp = memcmp(__unsafe_forge_bidi_indexable(const void *, name->name, len),
+				     __unsafe_forge_bidi_indexable(const void *, str, len),
+				     len);
+		}
+		if (cmp)
+			return 1;
+	}
+#else
 	if (memcmp(name->name, str, len))
 		return 1;
+#endif
 
 	// false positive is fine here - we'll recheck anyway
 	if (d_in_lookup(dentry))
@@ -943,6 +1335,63 @@ static const struct dentry_operations proc_sys_dentry_operations = {
 	.d_compare	= proc_sys_compare,
 };
 
+#ifdef __SAFE_C__
+static struct ctl_dir *find_subdir(struct ctl_dir *dir,
+				   const char *__counted_by(namelen) name, int namelen)
+{
+	struct ctl_table_header *__safec_nullable __single head = 0;
+	const struct ctl_table *__safec_nullable entry;
+
+	entry = find_entry(&head, dir, name, namelen);
+	if (!entry || !head) {
+		__unsafe {
+			return __unsafe_forge_single(struct ctl_dir *,
+						     ERR_PTR(-ENOENT));
+		}
+	}
+	if (!S_ISDIR(entry->mode)) {
+		__unsafe {
+			return __unsafe_forge_single(struct ctl_dir *,
+						     ERR_PTR(-ENOTDIR));
+		}
+	}
+	return container_of(head, struct ctl_dir, header);
+}
+
+static struct ctl_dir *__safec_nullable new_dir(struct ctl_table_set *set,
+			       const char *__counted_by(namelen) name, int namelen)
+{
+	struct ctl_table *table;
+	struct ctl_dir *new;
+	struct ctl_node *node;
+	char *new_name;
+
+	new = kzalloc(sizeof(*new) + sizeof(struct ctl_node) +
+		      sizeof(struct ctl_table) +  namelen + 1,
+		      GFP_KERNEL);
+	if (!new)
+		return 0;
+
+	__unsafe {
+		struct ctl_dir *__unsafe_indexable new_u = new;
+
+		node = __unsafe_forge_single(struct ctl_node *, new_u + 1);
+		table = __unsafe_forge_single(struct ctl_table *,
+			(struct ctl_node *__unsafe_indexable)node + 1);
+		new_name = __unsafe_forge_bidi_indexable(char *,
+			(struct ctl_table *__unsafe_indexable)table + 1,
+			namelen + 1);
+	}
+	memcpy(new_name, name, namelen);
+	__unsafe {
+		table[0].procname = __unsafe_forge_null_terminated(const char *, new_name);
+	}
+	table[0].mode = S_IFDIR|S_IRUGO|S_IXUGO;
+	init_header(&new->header, set->dir.header.root, set, node, table, 1);
+
+	return new;
+}
+#else
 static struct ctl_dir *find_subdir(struct ctl_dir *dir,
 				   const char *name, int namelen)
 {
@@ -981,6 +1430,7 @@ static struct ctl_dir *new_dir(struct ctl_table_set *set,
 
 	return new;
 }
+#endif
 
 /**
  * get_subdir - find or create a subdir with the specified name.
@@ -994,6 +1444,65 @@ static struct ctl_dir *new_dir(struct ctl_table_set *set,
  * Upon error an error code is returned and the reference on @dir is
  * simply dropped.
  */
+#ifdef __SAFE_C__
+static struct ctl_dir *get_subdir(struct ctl_dir *dir,
+				  const char *__counted_by(namelen) name, int namelen)
+{
+	struct ctl_table_set *set = dir->header.set;
+	struct ctl_dir *__single subdir;
+	struct ctl_dir *__safec_nullable new = 0;
+	int err;
+
+	spin_lock(&sysctl_lock);
+	subdir = find_subdir(dir, name, namelen);
+	if (!IS_ERR(subdir))
+		goto found;
+	if (PTR_ERR(subdir) != -ENOENT)
+		goto failed;
+
+	spin_unlock(&sysctl_lock);
+	new = new_dir(set, name, namelen);
+	spin_lock(&sysctl_lock);
+	__unsafe {
+		subdir = __unsafe_forge_single(struct ctl_dir *, ERR_PTR(-ENOMEM));
+	}
+	if (!new)
+		goto failed;
+
+	/* Was the subdir added while we dropped the lock? */
+	subdir = find_subdir(dir, name, namelen);
+	if (!IS_ERR(subdir))
+		goto found;
+	if (PTR_ERR(subdir) != -ENOENT)
+		goto failed;
+
+	/* Nope.  Use the our freshly made directory entry. */
+	err = insert_header(dir, &new->header);
+	__unsafe {
+		subdir = __unsafe_forge_single(struct ctl_dir *, ERR_PTR(err));
+	}
+	if (err)
+		goto failed;
+	subdir = new;
+found:
+	subdir->header.nreg++;
+failed:
+	if (IS_ERR(subdir)) {
+		pr_err("sysctl could not get directory: ");
+		sysctl_print_dir(dir);
+		__unsafe {
+			pr_cont("%*.*s %ld\n", namelen, namelen,
+				__unsafe_forge_null_terminated(const char *, name),
+				PTR_ERR(subdir));
+		}
+	}
+	drop_sysctl_table(&dir->header);
+	if (new)
+		drop_sysctl_table(&new->header);
+	spin_unlock(&sysctl_lock);
+	return subdir;
+}
+#else
 static struct ctl_dir *get_subdir(struct ctl_dir *dir,
 				  const char *name, int namelen)
 {
@@ -1043,46 +1552,83 @@ failed:
 	spin_unlock(&sysctl_lock);
 	return subdir;
 }
+#endif
 
 static struct ctl_dir *xlate_dir(struct ctl_table_set *set, struct ctl_dir *dir)
 {
 	struct ctl_dir *parent;
-	const char *procname;
-	if (!dir->header.parent)
+	__auto_type dir_parent = ctl_header_parent(&dir->header);
+	__auto_type procname = ctl_table_procname(&dir->header.ctl_table[0]);
+
+	if (!dir_parent)
 		return &set->dir;
-	parent = xlate_dir(set, dir->header.parent);
+	parent = xlate_dir(set, dir_parent);
 	if (IS_ERR(parent))
 		return parent;
-	procname = dir->header.ctl_table[0].procname;
-	return find_subdir(parent, procname, strlen(procname));
+	if (!procname) {
+		__unsafe {
+			return __unsafe_forge_single(struct ctl_dir *,
+						     ERR_PTR(-ENOENT));
+		}
+	}
+	return find_subdir(parent, __null_terminated_to_indexable(procname),
+			   strlen(procname));
 }
 
 static int sysctl_follow_link(struct ctl_table_header **phead,
 	const struct ctl_table **pentry)
 {
-	struct ctl_table_header *head;
-	const struct ctl_table *entry;
-	struct ctl_table_root *root;
+	struct ctl_table_header *__safec_nullable __single head;
+	const struct ctl_table *__safec_nullable entry;
+	struct ctl_table_root *__single root;
 	struct ctl_table_set *set;
 	struct ctl_dir *dir;
 	int ret;
 
 	spin_lock(&sysctl_lock);
-	root = (*pentry)->data;
-	set = lookup_header_set(root);
-	dir = xlate_dir(set, (*phead)->parent);
+	{
+		__auto_type data = ctl_table_data(*pentry);
+		__auto_type parent = ctl_header_parent(*phead);
+
+		if (!data || !parent) {
+			spin_unlock(&sysctl_lock);
+			return -ENOENT;
+		}
+		__unsafe {
+			root = __unsafe_forge_single(struct ctl_table_root *,
+						     data);
+		}
+		set = lookup_header_set(root);
+		dir = xlate_dir(set, parent);
+	}
 	if (IS_ERR(dir))
 		ret = PTR_ERR(dir);
 	else {
-		const char *procname = (*pentry)->procname;
-		head = NULL;
-		entry = find_entry(&head, dir, procname, strlen(procname));
+		__auto_type procname = ctl_table_procname(*pentry);
+
 		ret = -ENOENT;
-		if (entry && use_table(head)) {
-			unuse_table(*phead);
-			*phead = head;
-			*pentry = entry;
-			ret = 0;
+		if (procname) {
+#ifdef __SAFE_C__
+			head = 0;
+			entry = find_entry(&head, dir,
+					   __null_terminated_to_indexable(procname),
+					   strlen(procname));
+			if (entry && head && use_table(head)) {
+				unuse_table(*phead);
+				*phead = head;
+				*pentry = entry;
+				ret = 0;
+			}
+#else
+			head = NULL;
+			entry = find_entry(&head, dir, procname, strlen(procname));
+			if (entry && use_table(head)) {
+				unuse_table(*phead);
+				*phead = head;
+				*pentry = entry;
+				ret = 0;
+			}
+#endif
 		}
 	}
 
@@ -1090,8 +1636,9 @@ static int sysctl_follow_link(struct ctl_table_header **phead,
 	return ret;
 }
 
-static int sysctl_err(const char *path, const struct ctl_table *table, char *fmt, ...)
+static int sysctl_err(const char *path, const struct ctl_table *table, const char *fmt, ...)
 {
+	__auto_type procname = ctl_table_procname(table);
 	struct va_format vaf;
 	va_list args;
 
@@ -1100,7 +1647,7 @@ static int sysctl_err(const char *path, const struct ctl_table *table, char *fmt
 	vaf.va = &args;
 
 	pr_err("sysctl table check failed: %s/%s %pV\n",
-	       path, table->procname, &vaf);
+	       path, procname ? procname : "(null)", &vaf);
 
 	va_end(args);
 	return -EINVAL;
@@ -1108,34 +1655,38 @@ static int sysctl_err(const char *path, const struct ctl_table *table, char *fmt
 
 static int sysctl_check_table_array(const char *path, const struct ctl_table *table)
 {
+	__auto_type handler = ctl_table_handler(table);
 	unsigned int extra;
 	int err = 0;
 
-	if ((table->proc_handler == proc_douintvec) ||
-	    (table->proc_handler == proc_douintvec_minmax)) {
+	if ((handler == proc_douintvec) ||
+	    (handler == proc_douintvec_minmax)) {
 		if (table->maxlen != sizeof(unsigned int))
 			err |= sysctl_err(path, table, "array not allowed");
 	}
 
-	if (table->proc_handler == proc_dou8vec_minmax) {
+	if (handler == proc_dou8vec_minmax) {
+		__auto_type extra1 = ctl_table_extra1(table);
+		__auto_type extra2 = ctl_table_extra2(table);
+
 		if (table->maxlen != sizeof(u8))
 			err |= sysctl_err(path, table, "array not allowed");
 
-		if (table->extra1) {
-			extra = *(unsigned int *) table->extra1;
+		if (extra1) {
+			__unsafe { extra = *(unsigned int *)extra1; }
 			if (extra > 255U)
 				err |= sysctl_err(path, table,
 						"range value too large for proc_dou8vec_minmax");
 		}
-		if (table->extra2) {
-			extra = *(unsigned int *) table->extra2;
+		if (extra2) {
+			__unsafe { extra = *(unsigned int *)extra2; }
 			if (extra > 255U)
 				err |= sysctl_err(path, table,
 						"range value too large for proc_dou8vec_minmax");
 		}
 	}
 
-	if (table->proc_handler == proc_dobool) {
+	if (handler == proc_dobool) {
 		if (table->maxlen != sizeof(bool))
 			err |= sysctl_err(path, table, "array not allowed");
 	}
@@ -1148,28 +1699,30 @@ static int sysctl_check_table(const char *path, struct ctl_table_header *header)
 	const struct ctl_table *entry;
 	int err = 0;
 	list_for_each_table_entry(entry, header) {
-		if (!entry->procname)
+		__auto_type handler = ctl_table_handler(entry);
+
+		if (!ctl_table_procname(entry))
 			err |= sysctl_err(path, entry, "procname is null");
-		if ((entry->proc_handler == proc_dostring) ||
-		    (entry->proc_handler == proc_dobool) ||
-		    (entry->proc_handler == proc_dointvec) ||
-		    (entry->proc_handler == proc_douintvec) ||
-		    (entry->proc_handler == proc_douintvec_minmax) ||
-		    (entry->proc_handler == proc_dointvec_minmax) ||
-		    (entry->proc_handler == proc_dou8vec_minmax) ||
-		    (entry->proc_handler == proc_dointvec_jiffies) ||
-		    (entry->proc_handler == proc_dointvec_userhz_jiffies) ||
-		    (entry->proc_handler == proc_dointvec_ms_jiffies) ||
-		    (entry->proc_handler == proc_doulongvec_minmax) ||
-		    (entry->proc_handler == proc_doulongvec_ms_jiffies_minmax)) {
-			if (!entry->data)
+		if ((handler == proc_dostring) ||
+		    (handler == proc_dobool) ||
+		    (handler == proc_dointvec) ||
+		    (handler == proc_douintvec) ||
+		    (handler == proc_douintvec_minmax) ||
+		    (handler == proc_dointvec_minmax) ||
+		    (handler == proc_dou8vec_minmax) ||
+		    (handler == proc_dointvec_jiffies) ||
+		    (handler == proc_dointvec_userhz_jiffies) ||
+		    (handler == proc_dointvec_ms_jiffies) ||
+		    (handler == proc_doulongvec_minmax) ||
+		    (handler == proc_doulongvec_ms_jiffies_minmax)) {
+			if (!ctl_table_data(entry))
 				err |= sysctl_err(path, entry, "No data");
 			if (!entry->maxlen)
 				err |= sysctl_err(path, entry, "No maxlen");
 			else
 				err |= sysctl_check_table_array(path, entry);
 		}
-		if (!entry->proc_handler)
+		if (!handler)
 			err |= sysctl_err(path, entry, "No proc_handler");
 
 		if ((entry->mode & (S_IRUGO|S_IWUGO)) != entry->mode)
@@ -1179,7 +1732,8 @@ static int sysctl_check_table(const char *path, struct ctl_table_header *header)
 	return err;
 }
 
-static struct ctl_table_header *new_links(struct ctl_dir *dir, struct ctl_table_header *head)
+static struct ctl_table_header *__safec_nullable
+new_links(struct ctl_dir *dir, struct ctl_table_header *head)
 {
 	struct ctl_table *link_table, *link;
 	struct ctl_table_header *links;
@@ -1199,20 +1753,54 @@ static struct ctl_table_header *new_links(struct ctl_dir *dir, struct ctl_table_
 			name_bytes,
 			GFP_KERNEL);
 
-	if (!links)
+	if (!links) {
+#ifdef __SAFE_C__
+		return 0;
+#else
 		return NULL;
+#endif
+	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		struct ctl_table_header *__unsafe_indexable l_u = links;
+		struct ctl_node *__unsafe_indexable n_u;
+		struct ctl_table *__unsafe_indexable t_u;
+
+		n_u = (struct ctl_node *__unsafe_indexable)(l_u + 1);
+		t_u = (struct ctl_table *__unsafe_indexable)(n_u + head->ctl_table_size);
+		node = __unsafe_forge_single(struct ctl_node *, n_u);
+		link_table = __unsafe_forge_bidi_indexable(struct ctl_table *, t_u,
+				(size_t)head->ctl_table_size * sizeof(struct ctl_table));
+		link_name = __unsafe_forge_bidi_indexable(char *,
+				(void *)(t_u + head->ctl_table_size),
+				name_bytes);
+	}
+#else
 	node = (struct ctl_node *)(links + 1);
 	link_table = (struct ctl_table *)(node + head->ctl_table_size);
 	link_name = (char *)(link_table + head->ctl_table_size);
+#endif
 	link = link_table;
 
 	list_for_each_table_entry(entry, head) {
 		int len = strlen(entry->procname) + 1;
+#ifdef __SAFE_C__
+		memcpy(link_name, __null_terminated_to_indexable(entry->procname),
+		       len - 1);
+		link_name[len - 1] = '\0';
+		__unsafe {
+			link->procname = __unsafe_forge_null_terminated(const char *,
+									link_name);
+			link->data = head->root;
+		}
+		link->mode = S_IFLNK|S_IRWXUGO;
+#else
 		memcpy(link_name, entry->procname, len);
 		link->procname = link_name;
 		link->mode = S_IFLNK|S_IRWXUGO;
 		link->data = head->root;
+#endif
 		link_name += len;
 		link++;
 	}
@@ -1227,8 +1815,14 @@ static bool get_links(struct ctl_dir *dir,
 		      struct ctl_table_header *header,
 		      struct ctl_table_root *link_root)
 {
+#ifdef __SAFE_C__
+	struct ctl_table_header *__safec_nullable __single tmp_head = 0;
+	const struct ctl_table *__safec_nullable link;
+	const struct ctl_table *entry;
+#else
 	struct ctl_table_header *tmp_head;
 	const struct ctl_table *entry, *link;
+#endif
 
 	if (header->ctl_table_size == 0 ||
 	    sysctl_is_perm_empty_ctl_header(header))
@@ -1236,22 +1830,33 @@ static bool get_links(struct ctl_dir *dir,
 
 	/* Are there links available for every entry in table? */
 	list_for_each_table_entry(entry, header) {
-		const char *procname = entry->procname;
-		link = find_entry(&tmp_head, dir, procname, strlen(procname));
+		const char *__null_terminated procname = entry->procname;
+		link = find_entry(&tmp_head, dir,
+				  __null_terminated_to_indexable(procname),
+				  strlen(procname));
 		if (!link)
 			return false;
 		if (S_ISDIR(link->mode) && S_ISDIR(entry->mode))
 			continue;
-		if (S_ISLNK(link->mode) && (link->data == link_root))
+		if (S_ISLNK(link->mode) && (ctl_table_data(link) == link_root))
 			continue;
 		return false;
 	}
 
 	/* The checks passed.  Increase the registration count on the links */
 	list_for_each_table_entry(entry, header) {
+#ifdef __SAFE_C__
+		const char *__null_terminated procname = entry->procname;
+		link = find_entry(&tmp_head, dir,
+				  __null_terminated_to_indexable(procname),
+				  strlen(procname));
+		if (link && tmp_head)
+			tmp_head->nreg++;
+#else
 		const char *procname = entry->procname;
 		link = find_entry(&tmp_head, dir, procname, strlen(procname));
 		tmp_head->nreg++;
+#endif
 	}
 	return true;
 }
@@ -1266,7 +1871,13 @@ static int insert_links(struct ctl_table_header *head)
 	if (head->set == root_set)
 		return 0;
 
-	core_parent = xlate_dir(root_set, head->parent);
+	{
+		__auto_type parent = ctl_header_parent(head);
+
+		if (!parent)
+			return 0;
+		core_parent = xlate_dir(root_set, parent);
+	}
 	if (IS_ERR(core_parent))
 		return 0;
 
@@ -1300,6 +1911,39 @@ out:
 /* Find the directory for the ctl_table. If one is not found create it. */
 static struct ctl_dir *sysctl_mkdir_p(struct ctl_dir *dir, const char *path)
 {
+#ifdef __SAFE_C__
+	const char *__safec_nullable __null_terminated name;
+	const char *__safec_nullable __null_terminated nextname;
+
+	for (name = path; name; name = nextname) {
+		int namelen;
+
+		nextname = strchr(name, '/');
+		if (nextname) {
+			__unsafe {
+				namelen = nextname - name;
+				nextname = __unsafe_forge_null_terminated(const char *,
+									  nextname + 1);
+			}
+		} else {
+			namelen = strlen(name);
+		}
+		if (namelen == 0)
+			continue;
+
+		{
+			const char *__bidi_indexable subname;
+
+			__unsafe {
+				subname = __unsafe_forge_bidi_indexable(const char *,
+									 name, namelen);
+			}
+			dir = get_subdir(dir, subname, namelen);
+		}
+		if (IS_ERR(dir))
+			break;
+	}
+#else
 	const char *name, *nextname;
 
 	for (name = path; name; name = nextname) {
@@ -1323,6 +1967,7 @@ static struct ctl_dir *sysctl_mkdir_p(struct ctl_dir *dir, const char *path)
 		if (IS_ERR(dir))
 			break;
 	}
+#endif
 	return dir;
 }
 
@@ -1371,7 +2016,9 @@ static struct ctl_dir *sysctl_mkdir_p(struct ctl_dir *dir, const char *path)
  */
 struct ctl_table_header *__register_sysctl_table(
 	struct ctl_table_set *set,
-	const char *path, const struct ctl_table *table, size_t table_size)
+	const char *path,
+	const struct ctl_table *__safec_counted_by(table_size) table,
+	size_t table_size)
 {
 	struct ctl_table_root *root = set->dir.header.root;
 	struct ctl_table_header *header;
@@ -1380,10 +2027,23 @@ struct ctl_table_header *__register_sysctl_table(
 
 	header = kzalloc(sizeof(struct ctl_table_header) +
 			 sizeof(struct ctl_node)*table_size, GFP_KERNEL_ACCOUNT);
-	if (!header)
+	if (!header) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		struct ctl_table_header *__unsafe_indexable h_u = header;
+
+		node = __unsafe_forge_single(struct ctl_node *, h_u + 1);
+	}
+#else
 	node = (struct ctl_node *)(header + 1);
+#endif
 	init_header(header, root, set, node, table, table_size);
 	if (sysctl_check_table(path, header))
 		goto fail;
@@ -1411,7 +2071,11 @@ fail_put_dir_locked:
 	spin_unlock(&sysctl_lock);
 fail:
 	kfree(header);
+#ifdef __SAFE_C__
+	__unsafe { return 0; }
+#else
 	return NULL;
+#endif
 }
 
 /**
@@ -1432,8 +2096,9 @@ fail:
  *
  * See __register_sysctl_table for more details.
  */
-struct ctl_table_header *register_sysctl_sz(const char *path, const struct ctl_table *table,
-					    size_t table_size)
+struct ctl_table_header *register_sysctl_sz(const char *path,
+	const struct ctl_table *__safec_counted_by(table_size) table,
+	size_t table_size)
 {
 	return __register_sysctl_table(&sysctl_table_root.default_set,
 					path, table, table_size);
@@ -1461,8 +2126,9 @@ EXPORT_SYMBOL(register_sysctl_sz);
  *
  * Context: if your base directory does not exist it will be created for you.
  */
-void __init __register_sysctl_init(const char *path, const struct ctl_table *table,
-				 const char *table_name, size_t table_size)
+void __init __register_sysctl_init(const char *path,
+	const struct ctl_table *__safec_counted_by(table_size) table,
+	const char *table_name, size_t table_size)
 {
 	struct ctl_table_header *hdr = register_sysctl_sz(path, table, table_size);
 
@@ -1477,11 +2143,11 @@ static void put_links(struct ctl_table_header *header)
 {
 	struct ctl_table_set *root_set = &sysctl_table_root.default_set;
 	struct ctl_table_root *root = header->root;
-	struct ctl_dir *parent = header->parent;
+	__auto_type parent = ctl_header_parent(header);
 	struct ctl_dir *core_parent;
 	const struct ctl_table *entry;
 
-	if (header->set == root_set)
+	if (header->set == root_set || !parent)
 		return;
 
 	core_parent = xlate_dir(root_set, parent);
@@ -1489,6 +2155,20 @@ static void put_links(struct ctl_table_header *header)
 		return;
 
 	list_for_each_table_entry(entry, header) {
+#ifdef __SAFE_C__
+		struct ctl_table_header *__safec_nullable __single link_head = 0;
+		const struct ctl_table *__safec_nullable link;
+		const char *__null_terminated name = entry->procname;
+
+		link = find_entry(&link_head, core_parent,
+				  __null_terminated_to_indexable(name),
+				  strlen(name));
+		if (link && link_head &&
+		    ((S_ISDIR(link->mode) && S_ISDIR(entry->mode)) ||
+		     (S_ISLNK(link->mode) && (ctl_table_data(link) == root)))) {
+			drop_sysctl_table(link_head);
+		}
+#else
 		struct ctl_table_header *link_head;
 		const struct ctl_table *link;
 		const char *name = entry->procname;
@@ -1496,9 +2176,10 @@ static void put_links(struct ctl_table_header *header)
 		link = find_entry(&link_head, core_parent, name, strlen(name));
 		if (link &&
 		    ((S_ISDIR(link->mode) && S_ISDIR(entry->mode)) ||
-		     (S_ISLNK(link->mode) && (link->data == root)))) {
+		     (S_ISLNK(link->mode) && (ctl_table_data(link) == root)))) {
 			drop_sysctl_table(link_head);
 		}
+#endif
 		else {
 			pr_err("sysctl link missing during unregister: ");
 			sysctl_print_dir(parent);
@@ -1509,7 +2190,7 @@ static void put_links(struct ctl_table_header *header)
 
 static void drop_sysctl_table(struct ctl_table_header *header)
 {
-	struct ctl_dir *parent = header->parent;
+	__auto_type parent = ctl_header_parent(header);
 
 	if (--header->nreg)
 		return;
@@ -1519,8 +2200,9 @@ static void drop_sysctl_table(struct ctl_table_header *header)
 		start_unregistering(header);
 	}
 
-	if (!--header->count)
-		kfree_rcu(header, rcu);
+	if (!--header->count) {
+		__unsafe { kfree_rcu(header, rcu); }
+	}
 
 	if (parent)
 		drop_sysctl_table(&parent->header);
@@ -1537,7 +2219,7 @@ void unregister_sysctl_table(struct ctl_table_header * header)
 {
 	might_sleep();
 
-	if (header == NULL)
+	if (!header)
 		return;
 
 	spin_lock(&sysctl_lock);
@@ -1552,7 +2234,11 @@ void setup_sysctl_set(struct ctl_table_set *set,
 {
 	memset(set, 0, sizeof(*set));
 	set->is_seen = is_seen;
+#ifdef __SAFE_C__
+	init_header(&set->dir.header, root, set, 0, root_table, 1);
+#else
 	init_header(&set->dir.header, root, set, NULL, root_table, 1);
+#endif
 }
 
 void retire_sysctl_set(struct ctl_table_set *set)
@@ -1564,17 +2250,25 @@ int __init proc_sys_init(void)
 {
 	struct proc_dir_entry *proc_sys_root;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		proc_sys_root = proc_mkdir("sys", 0);
+		proc_sys_root->proc_iops = &proc_sys_dir_operations;
+		proc_sys_root->proc_dir_ops = &proc_sys_dir_file_operations;
+	}
+#else
 	proc_sys_root = proc_mkdir("sys", NULL);
 	proc_sys_root->proc_iops = &proc_sys_dir_operations;
 	proc_sys_root->proc_dir_ops = &proc_sys_dir_file_operations;
+#endif
 	proc_sys_root->nlink = 0;
 
 	return sysctl_init_bases();
 }
 
 struct sysctl_alias {
-	const char *kernel_param;
-	const char *sysctl_param;
+	const char *__safec_nullable kernel_param;
+	const char *__safec_nullable sysctl_param;
 };
 
 /*
@@ -1594,6 +2288,21 @@ static const struct sysctl_alias sysctl_aliases[] = {
 	{ }
 };
 
+#ifdef __SAFE_C__
+static const char *__safec_nullable __null_terminated sysctl_find_alias(char *param)
+{
+	const struct sysctl_alias *alias;
+	const char *__null_terminated p;
+
+	__unsafe { p = __unsafe_forge_null_terminated(const char *, param); }
+	for (alias = &sysctl_aliases[0]; alias->kernel_param != NULL; alias++) {
+		if (strcmp(alias->kernel_param, p) == 0)
+			return alias->sysctl_param;
+	}
+
+	return 0;
+}
+#else
 static const char *sysctl_find_alias(char *param)
 {
 	const struct sysctl_alias *alias;
@@ -1605,15 +2314,132 @@ static const char *sysctl_find_alias(char *param)
 
 	return NULL;
 }
+#endif
 
 bool sysctl_is_alias(char *param)
 {
-	const char *alias = sysctl_find_alias(param);
+	const char *__safec_nullable __null_terminated alias = sysctl_find_alias(param);
 
 	return alias != NULL;
 }
 
 /* Set sysctl value passed on kernel command line. */
+#ifdef __SAFE_C__
+static int process_sysctl_arg(char *param,
+			      char *_Unchecked __safec_nullable val,
+			      const char *unused,
+			      void *_Unchecked __safec_nullable arg)
+{
+	char *__safec_nullable __null_terminated path;
+	struct vfsmount *__safec_nullable __single *proc_mnt;
+	struct file_system_type *proc_fs_type;
+	struct file *file;
+	const char *__safec_nullable __null_terminated p;
+	const char *__null_terminated v;
+	int len;
+	int err;
+	loff_t pos = 0;
+	ssize_t wret;
+
+	__unsafe {
+		const char *__unsafe_indexable p_raw = param;
+		const char *__null_terminated p_nt =
+			__unsafe_forge_null_terminated(const char *, p_raw);
+
+		proc_mnt = (struct vfsmount *__safec_nullable __single *)arg;
+		if (strncmp(p_nt, "sysctl", sizeof("sysctl") - 1) == 0) {
+			p_raw += sizeof("sysctl") - 1;
+			if (*p_raw != '/' && *p_raw != '.')
+				return 0;
+			p_raw++;
+			p = __unsafe_forge_null_terminated(const char *, p_raw);
+		} else {
+			p = sysctl_find_alias(param);
+		}
+	}
+	if (!p || !proc_mnt)
+		return 0;
+
+	if (!val)
+		return -EINVAL;
+	__unsafe {
+		v = __unsafe_forge_null_terminated(const char *, val);
+	}
+	len = strlen(v);
+	if (len == 0)
+		return -EINVAL;
+
+	/*
+	 * To set sysctl options, we use a temporary mount of proc, look up the
+	 * respective sys/ file and write to it. To avoid mounting it when no
+	 * options were given, we mount it only when the first sysctl option is
+	 * found. Why not a persistent mount? There are problems with a
+	 * persistent mount of proc in that it forces userspace not to use any
+	 * proc mount options.
+	 */
+	if (!*proc_mnt) {
+		proc_fs_type = get_fs_type("proc");
+		if (!proc_fs_type) {
+			pr_err("Failed to find procfs to set sysctl from command line\n");
+			return 0;
+		}
+		*proc_mnt = kern_mount(proc_fs_type);
+		put_filesystem(proc_fs_type);
+		if (IS_ERR(*proc_mnt)) {
+			pr_err("Failed to mount procfs to set sysctl from command line\n");
+			return 0;
+		}
+	}
+	if (!*proc_mnt)
+		return 0;
+
+	__unsafe {
+		path = __unsafe_forge_null_terminated(char *,
+				kasprintf(GFP_KERNEL, "sys/%s", p));
+	}
+	if (!path)
+		panic("%s: Failed to allocate path for %s\n", __func__, p);
+	__unsafe {
+		strreplace(__unsafe_forge_single(char *, path), '.', '/');
+	}
+
+	file = file_open_root_mnt(*proc_mnt, path, O_WRONLY, 0);
+	if (IS_ERR(file)) {
+		err = PTR_ERR(file);
+		if (err == -ENOENT)
+			pr_err("Failed to set sysctl parameter '%s=%s': parameter not found\n",
+				p, v);
+		else if (err == -EACCES)
+			pr_err("Failed to set sysctl parameter '%s=%s': permission denied (read-only?)\n",
+				p, v);
+		else
+			pr_err("Error %pe opening proc file to set sysctl parameter '%s=%s'\n",
+				file, p, v);
+		goto out;
+	}
+	wret = kernel_write(file, __null_terminated_to_indexable(v), len, &pos);
+	if (wret < 0) {
+		err = wret;
+		if (err == -EINVAL)
+			pr_err("Failed to set sysctl parameter '%s=%s': invalid value\n",
+				p, v);
+		else
+			pr_err("Error %pe writing to proc file to set sysctl parameter '%s=%s'\n",
+				ERR_PTR(err), p, v);
+	} else if (wret != len) {
+		pr_err("Wrote only %zd bytes of %d writing to proc file %s to set sysctl parameter '%s=%s\n",
+			wret, len, path, p, v);
+	}
+
+	__unsafe { err = filp_close(file, 0); }
+	if (err)
+		pr_err("Error %pe closing proc file to set sysctl parameter '%s=%s\n",
+			ERR_PTR(err), p, v);
+out:
+	kfree(__null_terminated_to_indexable(path));
+	return 0;
+}
+#else
 static int process_sysctl_arg(char *param, char *val,
 			       const char *unused, void *arg)
 {
@@ -1708,9 +2534,24 @@ out:
 	kfree(path);
 	return 0;
 }
+#endif
 
 void do_sysctl_args(void)
 {
+#ifdef __SAFE_C__
+	char *__safec_nullable command_line;
+	struct vfsmount *__safec_nullable __single proc_mnt = 0;
+	void *_Unchecked proc_mnt_arg;
+
+	command_line = saved_command_line ?
+		kstrdup(saved_command_line, GFP_KERNEL) : 0;
+	if (!command_line)
+		panic("%s: Failed to allocate copy of command line\n", __func__);
+
+	__unsafe { proc_mnt_arg = (void *)&proc_mnt; }
+	parse_args("Setting sysctl args", command_line,
+		   0, 0, -1, -1, proc_mnt_arg, process_sysctl_arg);
+#else
 	char *command_line;
 	struct vfsmount *proc_mnt = NULL;
 
@@ -1720,6 +2561,7 @@ void do_sysctl_args(void)
 
 	parse_args("Setting sysctl args", command_line,
 		   NULL, 0, -1, -1, &proc_mnt, process_sysctl_arg);
+#endif
 
 	if (proc_mnt)
 		kern_unmount(proc_mnt);

@@ -23,20 +23,42 @@
 
 #include "kstrtox.h"
 
-noinline
-const char *_parse_integer_fixup_radix(const char *s, unsigned int *base)
+static unsigned int _kstrtox_radix_offset(const char *__safec_noescape s,
+					  unsigned int *base)
 {
 	if (*base == 0) {
 		if (s[0] == '0') {
-			if (_tolower(s[1]) == 'x' && isxdigit(s[2]))
-				*base = 16;
-			else
+			const char *next = s + 1;
+
+			if (_tolower(*next) == 'x') {
+				next++;
+				if (isxdigit(*next))
+					*base = 16;
+				else
+					*base = 8;
+			} else {
 				*base = 8;
+			}
 		} else
 			*base = 10;
 	}
-	if (*base == 16 && s[0] == '0' && _tolower(s[1]) == 'x')
-		s += 2;
+	if (*base == 16 && s[0] == '0') {
+		const char *next = s + 1;
+
+		if (_tolower(*next) == 'x')
+			return 2;
+	}
+	return 0;
+}
+
+noinline
+const char *_parse_integer_fixup_radix(const char *s, unsigned int *base)
+{
+	if (_kstrtox_radix_offset(s, base) && *s) {
+		s++;
+		if (*s)
+			s++;
+	}
 	return s;
 }
 
@@ -57,18 +79,21 @@ const char *_parse_integer_fixup_radix(const char *s, unsigned int *base)
  * Return: Number of characters consumed, maybe ORed with overflow bit
  */
 noinline
-unsigned int _parse_integer_limit(const char *s, unsigned int base, unsigned long long *p,
-				  size_t max_chars, unsigned long long init)
+unsigned int _parse_integer_limit(const char *__safec_noescape s, unsigned int base,
+				  unsigned long long *p, size_t max_chars,
+				  unsigned long long init)
 {
 	unsigned int rv, overflow = 0;
 	unsigned long long res;
 
 	res = init;
-	for (rv = 0; rv < max_chars; rv++, s++) {
+	for (rv = 0; rv < max_chars; rv++) {
 		unsigned int c = *s;
 		unsigned int lc = _tolower(c);
 		unsigned int val;
 
+		if (!c)
+			break;
 		if (isdigit(c))
 			val = c - '0';
 		else if ('a' <= lc && lc <= 'f')
@@ -78,6 +103,7 @@ unsigned int _parse_integer_limit(const char *s, unsigned int base, unsigned lon
 
 		if (val >= base)
 			break;
+		s++;
 		/*
 		 * Check for overflow only if we are within range of
 		 * it in the max base we support (16)
@@ -96,18 +122,24 @@ unsigned int _parse_integer_limit(const char *s, unsigned int base, unsigned lon
 	return rv | overflow;
 }
 
-static int _kstrtoull(const char *s, unsigned int base, unsigned long long *res)
+static int _kstrtoull(const char *__safec_noescape s, unsigned int base,
+		      unsigned long long *res)
 {
 	unsigned long long _res;
 	unsigned int rv;
 
-	s = _parse_integer_fixup_radix(s, &base);
+	if (_kstrtox_radix_offset(s, &base) && *s) {
+		s++;
+		if (*s)
+			s++;
+	}
 	rv = _parse_integer(s, base, &_res);
 	if (rv & KSTRTOX_OVERFLOW)
 		return -ERANGE;
 	if (rv == 0)
 		return -EINVAL;
-	s += rv;
+	while (rv-- && *s)
+		s++;
 	if (*s == '\n')
 		s++;
 	if (*s)
@@ -132,7 +164,7 @@ static int _kstrtoull(const char *s, unsigned int base, unsigned long long *res)
  * Preferred over simple_strtoull(). Return code must be checked.
  */
 noinline
-int kstrtoull(const char *s, unsigned int base, unsigned long long *res)
+int kstrtoull(const char *__safec_noescape s, unsigned int base, unsigned long long *res)
 {
 	if (s[0] == '+')
 		s++;
@@ -156,7 +188,7 @@ EXPORT_SYMBOL(kstrtoull);
  * Preferred over simple_strtoll(). Return code must be checked.
  */
 noinline
-int kstrtoll(const char *s, unsigned int base, long long *res)
+int kstrtoll(const char *__safec_noescape s, unsigned int base, long long *res)
 {
 	unsigned long long tmp;
 	int rv;
@@ -181,7 +213,7 @@ int kstrtoll(const char *s, unsigned int base, long long *res)
 EXPORT_SYMBOL(kstrtoll);
 
 /* Internal, do not use. */
-int _kstrtoul(const char *s, unsigned int base, unsigned long *res)
+int _kstrtoul(const char *__safec_noescape s, unsigned int base, unsigned long *res)
 {
 	unsigned long long tmp;
 	int rv;
@@ -197,7 +229,7 @@ int _kstrtoul(const char *s, unsigned int base, unsigned long *res)
 EXPORT_SYMBOL(_kstrtoul);
 
 /* Internal, do not use. */
-int _kstrtol(const char *s, unsigned int base, long *res)
+int _kstrtol(const char *__safec_noescape s, unsigned int base, long *res)
 {
 	long long tmp;
 	int rv;
@@ -228,7 +260,7 @@ EXPORT_SYMBOL(_kstrtol);
  * Preferred over simple_strtoul(). Return code must be checked.
  */
 noinline
-int kstrtouint(const char *s, unsigned int base, unsigned int *res)
+int kstrtouint(const char *__safec_noescape s, unsigned int base, unsigned int *res)
 {
 	unsigned long long tmp;
 	int rv;
@@ -259,7 +291,7 @@ EXPORT_SYMBOL(kstrtouint);
  * Preferred over simple_strtol(). Return code must be checked.
  */
 noinline
-int kstrtoint(const char *s, unsigned int base, int *res)
+int kstrtoint(const char *__safec_noescape s, unsigned int base, int *res)
 {
 	long long tmp;
 	int rv;
@@ -275,7 +307,7 @@ int kstrtoint(const char *s, unsigned int base, int *res)
 EXPORT_SYMBOL(kstrtoint);
 
 noinline
-int kstrtou16(const char *s, unsigned int base, u16 *res)
+int kstrtou16(const char *__safec_noescape s, unsigned int base, u16 *res)
 {
 	unsigned long long tmp;
 	int rv;
@@ -291,7 +323,7 @@ int kstrtou16(const char *s, unsigned int base, u16 *res)
 EXPORT_SYMBOL(kstrtou16);
 
 noinline
-int kstrtos16(const char *s, unsigned int base, s16 *res)
+int kstrtos16(const char *__safec_noescape s, unsigned int base, s16 *res)
 {
 	long long tmp;
 	int rv;
@@ -307,7 +339,7 @@ int kstrtos16(const char *s, unsigned int base, s16 *res)
 EXPORT_SYMBOL(kstrtos16);
 
 noinline
-int kstrtou8(const char *s, unsigned int base, u8 *res)
+int kstrtou8(const char *__safec_noescape s, unsigned int base, u8 *res)
 {
 	unsigned long long tmp;
 	int rv;
@@ -323,7 +355,7 @@ int kstrtou8(const char *s, unsigned int base, u8 *res)
 EXPORT_SYMBOL(kstrtou8);
 
 noinline
-int kstrtos8(const char *s, unsigned int base, s8 *res)
+int kstrtos8(const char *__safec_noescape s, unsigned int base, s8 *res)
 {
 	long long tmp;
 	int rv;
@@ -348,7 +380,7 @@ EXPORT_SYMBOL(kstrtos8);
  * pointed to by res is updated upon finding a match.
  */
 noinline
-int kstrtobool(const char *s, bool *res)
+int kstrtobool(const char *__safec_noescape s, bool *res)
 {
 	if (!s)
 		return -EINVAL;
@@ -374,7 +406,8 @@ int kstrtobool(const char *s, bool *res)
 		return 0;
 	case 'o':
 	case 'O':
-		switch (s[1]) {
+		s++;
+		switch (*s) {
 		case 'n':
 		case 'N':
 			*res = true;
@@ -395,7 +428,7 @@ int kstrtobool(const char *s, bool *res)
 }
 EXPORT_SYMBOL(kstrtobool);
 
-static int _kstrtoudec64(const char *s, unsigned int scale, u64 *res)
+static int _kstrtoudec64(const char *__safec_noescape s, unsigned int scale, u64 *res)
 {
 	unsigned int rv_int, rv_frac;
 	u64 _res = 0;
@@ -403,7 +436,8 @@ static int _kstrtoudec64(const char *s, unsigned int scale, u64 *res)
 	rv_int = _parse_integer(s, 10, &_res);
 	if (rv_int & KSTRTOX_OVERFLOW)
 		return -ERANGE;
-	s += rv_int;
+	while (rv_int-- && *s)
+		s++;
 
 	if (*s == '.')
 		s++; /* skip decimal point */
@@ -411,7 +445,12 @@ static int _kstrtoudec64(const char *s, unsigned int scale, u64 *res)
 	rv_frac = _parse_integer(s, 10, &_res, scale, _res);
 	if (rv_frac & KSTRTOX_OVERFLOW)
 		return -ERANGE;
-	s += rv_frac;
+	{
+		unsigned int n = rv_frac;
+
+		while (n-- && *s)
+			s++;
+	}
 
 	/*
 	 * Check input beyond rv_int and rv_frac to cover cases like ".5" with
@@ -451,7 +490,7 @@ static int _kstrtoudec64(const char *s, unsigned int scale, u64 *res)
  * Return: 0 on success, -ERANGE on overflow and -EINVAL on parsing error.
  */
 noinline
-int kstrtoudec64(const char *s, unsigned int scale, u64 *res)
+int kstrtoudec64(const char *__safec_noescape s, unsigned int scale, u64 *res)
 {
 	if (s[0] == '+')
 		s++;
@@ -474,7 +513,7 @@ EXPORT_SYMBOL(kstrtoudec64);
  * Return: 0 on success, -ERANGE on overflow and -EINVAL on parsing error.
  */
 noinline
-int kstrtodec64(const char *s, unsigned int scale, s64 *res)
+int kstrtodec64(const char *__safec_noescape s, unsigned int scale, s64 *res)
 {
 	u64 tmp;
 	int rv;
@@ -508,12 +547,33 @@ int kstrtobool_from_user(const char __user *s, size_t count, bool *res)
 	char buf[4];
 
 	count = min(count, sizeof(buf) - 1);
-	if (copy_from_user(buf, s, count))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(buf,
+				   __unsafe_forge_single(const void __user *, s),
+				   count))
+			return -EFAULT;
+	}
 	buf[count] = '\0';
-	return kstrtobool(buf, res);
+	__unsafe {
+		return kstrtobool(
+			__unsafe_forge_null_terminated(const char *, buf), res);
+	}
 }
 EXPORT_SYMBOL(kstrtobool_from_user);
+
+#ifdef __SAFE_C__
+#define __kstrto_copy_user(buf, s, count) ({				\
+	bool __err;							\
+	__unsafe {							\
+		__err = copy_from_user((buf),				\
+			__unsafe_forge_single(const void __user *, (s)),\
+			(count));					\
+	}								\
+	__err;								\
+})
+#else
+#define __kstrto_copy_user(buf, s, count) copy_from_user((buf), (s), (count))
+#endif
 
 #define kstrto_from_user(f, g, type)					\
 int f(const char __user *s, size_t count, unsigned int base, type *res)	\
@@ -522,7 +582,7 @@ int f(const char __user *s, size_t count, unsigned int base, type *res)	\
 	char buf[1 + sizeof(type) * 8 + 1 + 1];				\
 									\
 	count = min(count, sizeof(buf) - 1);				\
-	if (copy_from_user(buf, s, count))				\
+	if (__kstrto_copy_user(buf, s, count))				\
 		return -EFAULT;						\
 	buf[count] = '\0';						\
 	return g(buf, base, res);					\

@@ -42,7 +42,21 @@ struct fd {
 #define FDPUT_FPUT       1
 #define FDPUT_POS_UNLOCK 2
 
+#ifdef __SAFE_C__
+static __always_inline struct file *__safec_fd_file(struct fd f)
+{
+	struct file *__f;
+
+	__unsafe {
+		__f = __unsafe_forge_single(struct file *,
+					    f.word & ~(FDPUT_FPUT | FDPUT_POS_UNLOCK));
+	}
+	return __f;
+}
+#define fd_file(f) __safec_fd_file(f)
+#else
 #define fd_file(f) ((struct file *)((f).word & ~(FDPUT_FPUT|FDPUT_POS_UNLOCK)))
+#endif
 static inline bool fd_empty(struct fd f)
 {
 	return unlikely(!f.word);
@@ -119,7 +133,7 @@ DEFINE_FREE(fput, struct file *, if (!IS_ERR_OR_NULL(_T)) fput(_T))
 
 extern void fd_install(unsigned int fd, struct file *file);
 
-int receive_fd(struct file *file, int __user *ufd, unsigned int o_flags);
+int receive_fd(struct file *file, int __user *__safec_nullable ufd, unsigned int o_flags);
 
 int receive_fd_replace(int new_fd, struct file *file, unsigned int o_flags);
 
@@ -196,7 +210,15 @@ static __always_inline struct fd_prepare __fd_prepare(int fd, struct file *file)
 static __always_inline int fd_publish(const struct fd_prepare *fdf)
 {
 	/* Callers only get a const view, the guard itself is writable. */
+#ifdef __SAFE_C__
+	struct fd_prepare *guard;
+
+	__unsafe {
+		guard = __unsafe_forge_single(struct fd_prepare *, fdf);
+	}
+#else
 	struct fd_prepare *guard = (struct fd_prepare *)fdf;
+#endif
 
 	VFS_WARN_ON_ONCE(guard->fd < 0);
 	fd_install(guard->fd, guard->file);

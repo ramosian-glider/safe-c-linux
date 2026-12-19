@@ -55,14 +55,17 @@ static void __mutex_init_generic(struct mutex *lock)
 	debug_mutex_init(lock);
 }
 
-static inline struct task_struct *__owner_task(unsigned long owner)
+static inline struct task_struct *__safec_nullable __owner_task(unsigned long owner)
 {
-	return (struct task_struct *)(owner & ~MUTEX_FLAGS);
+	__unsafe {
+		return __unsafe_forge_single(struct task_struct *__safec_nullable,
+					     owner & ~MUTEX_FLAGS);
+	}
 }
 
 bool mutex_is_locked(struct mutex *lock)
 {
-	return __mutex_owner(lock) != NULL;
+	return !!__mutex_owner(lock);
 }
 EXPORT_SYMBOL(mutex_is_locked);
 
@@ -82,7 +85,7 @@ unsigned long mutex_get_owner(struct mutex *lock)
 /*
  * Returns: __mutex_owner(lock) on failure or NULL on success.
  */
-static inline struct task_struct *__mutex_trylock_common(struct mutex *lock, bool handoff)
+static inline struct task_struct *__safec_nullable __mutex_trylock_common(struct mutex *lock, bool handoff)
 {
 	unsigned long owner, curr = (unsigned long)current;
 
@@ -110,7 +113,7 @@ static inline struct task_struct *__mutex_trylock_common(struct mutex *lock, boo
 
 		if (atomic_long_try_cmpxchg_acquire(&lock->owner, &owner, task | flags)) {
 			if (task == curr)
-				return NULL;
+				return 0;
 			break;
 		}
 	}
@@ -206,7 +209,7 @@ static inline void __mutex_clear_flag(struct mutex *lock, unsigned long flag)
  */
 static void
 __mutex_add_waiter(struct mutex *lock, struct mutex_waiter *waiter,
-		   struct mutex_waiter *pos)
+		   struct mutex_waiter *__safec_nullable pos)
 	__must_hold(&lock->wait_lock)
 {
 	struct mutex_waiter *first = lock->first_waiter;
@@ -383,7 +386,8 @@ bool ww_mutex_spin_on_owner(struct mutex *lock, struct ww_acquire_ctx *ww_ctx,
  */
 static noinline
 bool mutex_spin_on_owner(struct mutex *lock, struct task_struct *owner,
-			 struct ww_acquire_ctx *ww_ctx, struct mutex_waiter *waiter)
+			 struct ww_acquire_ctx *__safec_nullable ww_ctx,
+			 struct mutex_waiter *__safec_nullable waiter)
 {
 	bool ret = true;
 
@@ -471,8 +475,8 @@ static inline int mutex_can_spin_on_owner(struct mutex *lock)
  * changed to itself.
  */
 static __always_inline bool
-mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *ww_ctx,
-		      struct mutex_waiter *waiter)
+mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *__safec_nullable ww_ctx,
+		      struct mutex_waiter *__safec_nullable waiter)
 {
 	if (!waiter) {
 		/*
@@ -547,8 +551,8 @@ fail:
 }
 #else
 static __always_inline bool
-mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *ww_ctx,
-		      struct mutex_waiter *waiter)
+mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *__safec_nullable ww_ctx,
+		      struct mutex_waiter *__safec_nullable waiter)
 {
 	return false;
 }
@@ -607,8 +611,8 @@ EXPORT_SYMBOL(ww_mutex_unlock);
  */
 static __always_inline int __sched
 __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclass,
-		    struct lockdep_map *nest_lock, unsigned long ip,
-		    struct ww_acquire_ctx *ww_ctx, const bool use_ww_ctx)
+		    struct lockdep_map *__safec_nullable nest_lock, unsigned long ip,
+		    struct ww_acquire_ctx *__safec_nullable ww_ctx, const bool use_ww_ctx)
 	__cond_acquires(0, lock)
 {
 	DEFINE_WAKE_Q(wake_q);
@@ -815,7 +819,7 @@ err_early_kill:
 
 static int __sched
 __mutex_lock(struct mutex *lock, unsigned int state, unsigned int subclass,
-	     struct lockdep_map *nest_lock, unsigned long ip)
+	     struct lockdep_map *__safec_nullable nest_lock, unsigned long ip)
 	__cond_acquires(0, lock)
 {
 	return __mutex_lock_common(lock, state, subclass, nest_lock, ip, NULL, false);
@@ -823,7 +827,7 @@ __mutex_lock(struct mutex *lock, unsigned int state, unsigned int subclass,
 
 static int __sched
 __ww_mutex_lock(struct mutex *lock, unsigned int state, unsigned int subclass,
-		unsigned long ip, struct ww_acquire_ctx *ww_ctx)
+		unsigned long ip, struct ww_acquire_ctx *__safec_nullable ww_ctx)
 	__cond_acquires(0, lock)
 {
 	return __mutex_lock_common(lock, state, subclass, NULL, ip, ww_ctx, true);
@@ -842,7 +846,7 @@ __ww_mutex_lock(struct mutex *lock, unsigned int state, unsigned int subclass,
  *
  * A mutex acquired with this function must be released with ww_mutex_unlock.
  */
-int ww_mutex_trylock(struct ww_mutex *ww, struct ww_acquire_ctx *ww_ctx)
+int ww_mutex_trylock(struct ww_mutex *ww, struct ww_acquire_ctx *__safec_nullable ww_ctx)
 {
 	if (!ww_ctx)
 		return mutex_trylock(&ww->base);
@@ -943,7 +947,7 @@ ww_mutex_deadlock_injection(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
 }
 
 int __sched
-ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
+ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *__safec_nullable ctx)
 {
 	int ret;
 
@@ -958,7 +962,7 @@ ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
 EXPORT_SYMBOL_GPL(ww_mutex_lock);
 
 int __sched
-ww_mutex_lock_interruptible(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
+ww_mutex_lock_interruptible(struct ww_mutex *lock, struct ww_acquire_ctx *__safec_nullable ctx)
 {
 	int ret;
 
@@ -981,7 +985,7 @@ EXPORT_SYMBOL_GPL(ww_mutex_lock_interruptible);
 static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigned long ip)
 	__releases(lock)
 {
-	struct task_struct *donor, *next = NULL;
+	struct task_struct *donor, *__safec_nullable next = 0;
 	struct mutex_waiter *waiter;
 	unsigned long owner;
 	unsigned long flags;
@@ -1043,9 +1047,11 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
 			raw_spin_lock_nested(&donor->blocked_lock, SINGLE_DEPTH_NESTING);
 			next_lock = __get_task_blocked_on(donor);
 			if (next_lock == lock) {
-				next = get_task_struct(donor);
-				__clear_task_blocked_on(next, lock);
-				current->blocked_donor = NULL;
+				struct task_struct *t = get_task_struct(donor);
+
+				next = t;
+				__clear_task_blocked_on(t, lock);
+				current->blocked_donor = 0;
 			}
 			raw_spin_unlock(&donor->blocked_lock);
 		}
@@ -1056,12 +1062,13 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
 	 */
 	waiter = lock->first_waiter;
 	if (!next && waiter) {
-		next = get_task_struct(waiter->task);
+		struct task_struct *t = get_task_struct(waiter->task);
 
-		raw_spin_lock_nested(&next->blocked_lock, SINGLE_DEPTH_NESTING);
+		next = t;
+		raw_spin_lock_nested(&t->blocked_lock, SINGLE_DEPTH_NESTING);
 		debug_mutex_wake_waiter(lock, waiter);
-		__clear_task_blocked_on(next, lock);
-		raw_spin_unlock(&next->blocked_lock);
+		__clear_task_blocked_on(t, lock);
+		raw_spin_unlock(&t->blocked_lock);
 
 	}
 
@@ -1180,7 +1187,7 @@ __mutex_lock_interruptible_slowpath(struct mutex *lock)
 }
 
 static noinline int __sched
-__ww_mutex_lock_slowpath(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
+__ww_mutex_lock_slowpath(struct ww_mutex *lock, struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(0, lock)
 {
 	return __ww_mutex_lock(&lock->base, TASK_UNINTERRUPTIBLE, 0,
@@ -1189,7 +1196,7 @@ __ww_mutex_lock_slowpath(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
 
 static noinline int __sched
 __ww_mutex_lock_interruptible_slowpath(struct ww_mutex *lock,
-					    struct ww_acquire_ctx *ctx)
+					    struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(0, lock)
 {
 	return __ww_mutex_lock(&lock->base, TASK_INTERRUPTIBLE, 0,
@@ -1236,7 +1243,7 @@ EXPORT_SYMBOL(_mutex_trylock_nest_lock);
 
 #ifndef CONFIG_DEBUG_LOCK_ALLOC
 int __sched
-ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
+ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *__safec_nullable ctx)
 {
 	might_sleep();
 
@@ -1251,7 +1258,7 @@ ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
 EXPORT_SYMBOL(ww_mutex_lock);
 
 int __sched
-ww_mutex_lock_interruptible(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
+ww_mutex_lock_interruptible(struct ww_mutex *lock, struct ww_acquire_ctx *__safec_nullable ctx)
 {
 	might_sleep();
 
@@ -1272,9 +1279,17 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(contention_begin);
 EXPORT_TRACEPOINT_SYMBOL_GPL(contention_end);
 EXPORT_TRACEPOINT_SYMBOL_GPL(contended_release);
 
-__weak int arch_contended_release_trace_reg(void) { return 0; }
+#if !defined(__SAFE_C__) || !defined(CONFIG_PARAVIRT_SPINLOCKS)
+#ifndef __SAFE_C__
+__weak
+#endif
+int arch_contended_release_trace_reg(void) { return 0; }
 
-__weak void arch_contended_release_trace_unreg(void) { }
+#ifndef __SAFE_C__
+__weak
+#endif
+void arch_contended_release_trace_unreg(void) { }
+#endif
 
 /**
  * atomic_dec_and_mutex_lock - return holding mutex if we dec to 0

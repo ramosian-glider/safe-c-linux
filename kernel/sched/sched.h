@@ -125,7 +125,19 @@ struct asym_cap_data {
 
 extern struct list_head asym_cap_list;
 
+#ifdef __SAFE_C__
+static inline struct cpumask *cpu_capacity_span(struct asym_cap_data *asym_data)
+{
+	struct cpumask *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct cpumask *, asym_data->cpus);
+	}
+	return __ret;
+}
+#else
 #define cpu_capacity_span(asym_data) to_cpumask((asym_data)->cpus)
+#endif
 
 /*
  * Helpers for converting nanosecond timing to jiffy resolution
@@ -680,7 +692,7 @@ do {									\
 # define u64_u32_store(var, val)	u64_u32_store_copy(var, var##_copy, val)
 
 struct balance_callback {
-	struct balance_callback *next;
+	struct balance_callback *__safec_nullable next;
 	void (*func)(struct rq *rq);
 };
 
@@ -708,13 +720,13 @@ struct cfs_rq {
 	 * 'curr' points to the currently running entity on this cfs_rq.
 	 * It is set to NULL otherwise (i.e when none are currently running).
 	 */
-	struct sched_entity	*curr;
-	struct sched_entity	*next;
+	struct sched_entity	*__safec_nullable curr;
+	struct sched_entity	*__safec_nullable next;
 
 	/*
 	 * CFS load tracking
 	 */
-	struct sched_entity	*h_curr;
+	struct sched_entity	*__safec_nullable h_curr;
 	struct sched_avg	avg;
 #ifndef CONFIG_64BIT
 	u64			last_update_time_copy;
@@ -942,7 +954,7 @@ struct dl_rq {
 
 	bool			overloaded;
 
-	struct sched_dl_entity	*curr;
+	struct sched_dl_entity	*__safec_nullable curr;
 	/*
 	 * Tasks on this rq that can be pushed away. They are kept in
 	 * an rb-tree, ordered by tasks' deadlines, with caching
@@ -1117,13 +1129,17 @@ extern void rq_attach_root(struct rq *rq, struct root_domain *rd);
 extern void sched_get_rd(struct root_domain *rd);
 extern void sched_put_rd(struct root_domain *rd);
 
-static inline int get_rd_overloaded(struct root_domain *rd)
+static inline int get_rd_overloaded(struct root_domain *__safec_nullable rd)
 {
+	if (!rd)
+		return 0;
 	return READ_ONCE(rd->overloaded);
 }
 
-static inline void set_rd_overloaded(struct root_domain *rd, int status)
+static inline void set_rd_overloaded(struct root_domain *__safec_nullable rd, int status)
 {
+	if (!rd)
+		return;
 	if (get_rd_overloaded(rd) != status)
 		WRITE_ONCE(rd->overloaded, status);
 }
@@ -1274,11 +1290,11 @@ struct rq {
 	 */
 	unsigned long		nr_uninterruptible;
 
-	struct sched_dl_entity	*dl_server;
-	struct task_struct	*stop;
+	struct sched_dl_entity	*__safec_nullable dl_server;
+	struct task_struct	*__safec_nullable stop;
 	const struct sched_class *next_class;
 	unsigned long		next_balance;
-	struct mm_struct	*prev_mm;
+	struct mm_struct	*__safec_nullable prev_mm;
 
 	/*
 	 * The following fields of clock data are frequently referenced
@@ -1304,10 +1320,10 @@ struct rq {
 	int membarrier_state;
 #endif
 
-	struct root_domain		*rd;
-	struct sched_domain __rcu	*sd;
+	struct root_domain		*__safec_nullable rd;
+	struct sched_domain __rcu	*__safec_nullable sd;
 
-	struct balance_callback *balance_callback;
+	struct balance_callback *__safec_nullable balance_callback;
 
 	unsigned char		nohz_idle_balance;
 	unsigned char		idle_balance;
@@ -1388,7 +1404,7 @@ struct rq {
 
 #ifdef CONFIG_CPU_IDLE
 	/* Must be inspected within a RCU lock section */
-	struct cpuidle_state	*idle_state;
+	struct cpuidle_state	*__safec_nullable idle_state;
 #endif
 
 	unsigned int		nr_pinned;
@@ -1811,7 +1827,7 @@ static inline struct cfs_rq *cfs_rq_of(const struct sched_entity *se)
 }
 
 /* runqueue "owned" by this group */
-static inline struct cfs_rq *group_cfs_rq(struct sched_entity *grp)
+static inline struct cfs_rq *__safec_nullable group_cfs_rq(struct sched_entity *grp)
 {
 	return grp->my_q;
 }
@@ -1834,10 +1850,17 @@ static inline struct cfs_rq *cfs_rq_of(const struct sched_entity *se)
 }
 
 /* runqueue "owned" by this group */
+#ifdef __SAFE_C__
+static inline struct cfs_rq *__safec_nullable group_cfs_rq(struct sched_entity *grp)
+{
+	return (struct cfs_rq *__safec_nullable)0;
+}
+#else
 static inline struct cfs_rq *group_cfs_rq(struct sched_entity *grp)
 {
 	return NULL;
 }
+#endif
 
 #endif /* !CONFIG_FAIR_GROUP_SCHED */
 
@@ -2260,9 +2283,9 @@ static const unsigned int SD_SHARED_CHILD_MASK =
  * Returns the highest sched_domain of a CPU which contains @flag. If @flag has
  * the SDF_SHARED_CHILD metaflag, all the children domains also have @flag.
  */
-static inline struct sched_domain *highest_flag_domain(int cpu, int flag)
+static inline struct sched_domain *__safec_nullable highest_flag_domain(int cpu, int flag)
 {
-	struct sched_domain *sd, *hsd = NULL;
+	struct sched_domain *__safec_nullable sd, *__safec_nullable hsd = NULL;
 
 	for_each_domain(cpu, sd) {
 		if (sd->flags & flag) {
@@ -2281,9 +2304,9 @@ static inline struct sched_domain *highest_flag_domain(int cpu, int flag)
 	return hsd;
 }
 
-static inline struct sched_domain *lowest_flag_domain(int cpu, int flag)
+static inline struct sched_domain *__safec_nullable lowest_flag_domain(int cpu, int flag)
 {
-	struct sched_domain *sd;
+	struct sched_domain *__safec_nullable sd;
 
 	for_each_domain(cpu, sd) {
 		if (sd->flags & flag)
@@ -2293,6 +2316,17 @@ static inline struct sched_domain *lowest_flag_domain(int cpu, int flag)
 	return sd;
 }
 
+#ifdef __SAFE_C__
+DECLARE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_llc);
+DECLARE_PER_CPU(int, sd_llc_size);
+DECLARE_PER_CPU(int, sd_llc_id);
+DECLARE_PER_CPU(int, sd_share_id);
+DECLARE_PER_CPU(struct sched_domain_shared *__safec_nullable __rcu, sd_llc_shared);
+DECLARE_PER_CPU(struct sched_domain_shared *__safec_nullable __rcu, sd_balance_shared);
+DECLARE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_numa);
+DECLARE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_asym_packing);
+DECLARE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_asym_cpucapacity);
+#else
 DECLARE_PER_CPU(struct sched_domain __rcu *, sd_llc);
 DECLARE_PER_CPU(int, sd_llc_size);
 DECLARE_PER_CPU(int, sd_llc_id);
@@ -2302,6 +2336,7 @@ DECLARE_PER_CPU(struct sched_domain_shared __rcu *, sd_balance_shared);
 DECLARE_PER_CPU(struct sched_domain __rcu *, sd_numa);
 DECLARE_PER_CPU(struct sched_domain __rcu *, sd_asym_packing);
 DECLARE_PER_CPU(struct sched_domain __rcu *, sd_asym_cpucapacity);
+#endif
 
 extern struct static_key_false sched_asym_cpucapacity;
 extern struct static_key_false sched_cluster_active;
@@ -2350,7 +2385,16 @@ struct sched_group {
 
 static inline struct cpumask *sched_group_span(struct sched_group *sg)
 {
+#ifdef __SAFE_C__
+	struct cpumask *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct cpumask *, sg->cpumask);
+	}
+	return __ret;
+#else
 	return to_cpumask(sg->cpumask);
+#endif
 }
 
 /*
@@ -2358,7 +2402,16 @@ static inline struct cpumask *sched_group_span(struct sched_group *sg)
  */
 static inline struct cpumask *group_balance_mask(struct sched_group *sg)
 {
+#ifdef __SAFE_C__
+	struct cpumask *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct cpumask *, sg->sgc->cpumask);
+	}
+	return __ret;
+#else
 	return to_cpumask(sg->sgc->cpumask);
+#endif
 }
 
 extern int group_balance_cpu(struct sched_group *sg);
@@ -2390,7 +2443,7 @@ static inline const struct cpumask *task_user_cpus(struct task_struct *p)
  * Instead we use a 'copy' which is updated from sched_move_task() while
  * holding both task_struct::pi_lock and rq::lock.
  */
-static inline struct task_group *task_group(struct task_struct *p)
+static inline struct task_group *__safec_nullable task_group(struct task_struct *p)
 {
 	return p->sched_task_group;
 }
@@ -2466,10 +2519,17 @@ static inline void set_task_rq(struct task_struct *p, unsigned int cpu)
 
 static inline void set_task_rq(struct task_struct *p, unsigned int cpu) { }
 
+#ifdef __SAFE_C__
+static inline struct task_group *__safec_nullable task_group(struct task_struct *p)
+{
+	return (struct task_group *__safec_nullable)0;
+}
+#else
 static inline struct task_group *task_group(struct task_struct *p)
 {
 	return NULL;
 }
+#endif
 
 #endif /* !CONFIG_CGROUP_SCHED */
 
@@ -2696,11 +2756,21 @@ extern const u32		sched_prio_to_wmult[40];
 #define ENQUEUE_RQ_SELECTED	0x00100000
 #define ENQUEUE_QUEUED		0x00200000
 
+#ifdef __SAFE_C__
+static inline struct task_struct *sched_retry_task(void)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct task_struct *, (void *)-1UL);
+	}
+}
+#define RETRY_TASK		sched_retry_task()
+#else
 #define RETRY_TASK		((void *)-1UL)
+#endif
 
 struct affinity_context {
 	const struct cpumask	*new_mask;
-	struct cpumask		*user_mask;
+	struct cpumask		*__safec_nullable user_mask;
 	unsigned int		flags;
 };
 
@@ -2743,7 +2813,7 @@ struct sched_class {
 	/*
 	 * yield_to: rq->lock (double)
 	 */
-	bool (*yield_to_task)(struct rq *rq, struct task_struct *p);
+	bool (*__safec_nullable yield_to_task)(struct rq *rq, struct task_struct *p);
 
 	/*
 	 * move_queued_task: rq->lock
@@ -2757,18 +2827,18 @@ struct sched_class {
 	/*
 	 * schedule/pick_next_task/prev_balance: rq->lock
 	 */
-	int (*balance)(struct rq *rq, struct rq_flags *rf);
+	int (*__safec_nullable balance)(struct rq *rq, struct rq_flags *rf);
 
 	/*
 	 * schedule/pick_next_task: rq->lock
 	 */
-	struct task_struct *(*pick_task)(struct rq *rq, struct rq_flags *rf);
+	struct task_struct *__safec_nullable (*pick_task)(struct rq *rq, struct rq_flags *rf);
 
 	/*
 	 * sched_change:
 	 * __schedule: rq->lock
 	 */
-	void (*put_prev_task)(struct rq *rq, struct task_struct *p, struct task_struct *next);
+	void (*put_prev_task)(struct rq *rq, struct task_struct *p, struct task_struct *__safec_nullable next);
 	void (*set_next_task)(struct rq *rq, struct task_struct *p, enum snt_e type);
 
 	/*
@@ -2780,13 +2850,13 @@ struct sched_class {
 	/*
 	 * set_task_cpu: p->pi_lock || rq->lock (ttwu like)
 	 */
-	void (*migrate_task_rq)(struct task_struct *p, int new_cpu);
+	void (*__safec_nullable migrate_task_rq)(struct task_struct *p, int new_cpu);
 
 	/*
 	 * ttwu_do_activate: rq->lock
 	 * wake_up_new_task: task_rq_lock
 	 */
-	void (*task_woken)(struct rq *this_rq, struct task_struct *task);
+	void (*__safec_nullable task_woken)(struct rq *this_rq, struct task_struct *task);
 
 	/*
 	 * do_set_cpus_allowed: task_rq_lock + sched_change
@@ -2796,13 +2866,13 @@ struct sched_class {
 	/*
 	 * sched_set_rq_{on,off}line: rq->lock
 	 */
-	void (*rq_online)(struct rq *rq);
-	void (*rq_offline)(struct rq *rq);
+	void (*__safec_nullable rq_online)(struct rq *rq);
+	void (*__safec_nullable rq_offline)(struct rq *rq);
 
 	/*
 	 * push_cpu_stop: p->pi_lock && rq->lock
 	 */
-	struct rq *(*find_lock_rq)(struct task_struct *p, struct rq *rq);
+	struct rq *__safec_nullable (*__safec_nullable find_lock_rq)(struct task_struct *p, struct rq *rq);
 
 	/*
 	 * hrtick: rq->lock
@@ -2813,20 +2883,20 @@ struct sched_class {
 	/*
 	 * sched_cgroup_fork: p->pi_lock
 	 */
-	void (*task_fork)(struct task_struct *p);
+	void (*__safec_nullable task_fork)(struct task_struct *p);
 	/*
 	 * finish_task_switch: no locks
 	 */
-	void (*task_dead)(struct task_struct *p);
+	void (*__safec_nullable task_dead)(struct task_struct *p);
 
 	/*
 	 * sched_change
 	 */
-	void (*switching_from)(struct rq *this_rq, struct task_struct *task);
-	void (*switched_from) (struct rq *this_rq, struct task_struct *task);
-	void (*switching_to)  (struct rq *this_rq, struct task_struct *task);
-	void (*switched_to)   (struct rq *this_rq, struct task_struct *task);
-	u64  (*get_prio)     (struct rq *this_rq, struct task_struct *task);
+	void (*__safec_nullable switching_from)(struct rq *this_rq, struct task_struct *task);
+	void (*__safec_nullable switched_from) (struct rq *this_rq, struct task_struct *task);
+	void (*__safec_nullable switching_to)  (struct rq *this_rq, struct task_struct *task);
+	void (*__safec_nullable switched_to)   (struct rq *this_rq, struct task_struct *task);
+	u64  (*__safec_nullable get_prio)     (struct rq *this_rq, struct task_struct *task);
 	void (*prio_changed) (struct rq *this_rq, struct task_struct *task,
 			      u64 oldprio);
 
@@ -2834,13 +2904,13 @@ struct sched_class {
 	 * set_load_weight: task_rq_lock + sched_change
 	 * __setscheduler_parms: task_rq_lock + sched_change
 	 */
-	void (*reweight_task)(struct rq *this_rq, struct task_struct *task,
+	void (*__safec_nullable reweight_task)(struct rq *this_rq, struct task_struct *task,
 			      const struct load_weight *lw);
 
 	/*
 	 * sched_rr_get_interval: task_rq_lock
 	 */
-	unsigned int (*get_rr_interval)(struct rq *rq,
+	unsigned int (*__safec_nullable get_rr_interval)(struct rq *rq,
 					struct task_struct *task);
 
 	/*
@@ -2852,7 +2922,7 @@ struct sched_class {
 	/*
 	 * sched_change_group: task_rq_lock + sched_change
 	 */
-	void (*task_change_group)(struct task_struct *p);
+	void (*__safec_nullable task_change_group)(struct task_struct *p);
 #endif
 
 #ifdef CONFIG_SCHED_CORE
@@ -2860,14 +2930,18 @@ struct sched_class {
 	 * pick_next_task: rq->lock
 	 * try_steal_cookie: rq->lock (double)
 	 */
-	int (*task_is_throttled)(struct task_struct *p, int cpu);
+	int (*__safec_nullable task_is_throttled)(struct task_struct *p, int cpu);
 #endif
 };
 
 static inline void put_prev_task(struct rq *rq, struct task_struct *prev)
 {
 	WARN_ON_ONCE(rq->donor != prev);
+#ifdef __SAFE_C__
+	prev->sched_class->put_prev_task(rq, prev, (struct task_struct *__safec_nullable)0);
+#else
 	prev->sched_class->put_prev_task(rq, prev, NULL);
+#endif
 }
 
 static inline void set_next_task(struct rq *rq, struct task_struct *next)
@@ -2880,8 +2954,10 @@ __put_prev_set_next_dl_server(struct rq *rq,
 			      struct task_struct *prev,
 			      struct task_struct *next)
 {
-	prev->dl_server = NULL;
-	next->dl_server = rq->dl_server;
+	__unsafe {
+		prev->dl_server = NULL;
+		next->dl_server = rq->dl_server;
+	}
 	rq->dl_server = NULL;
 }
 
@@ -2918,8 +2994,13 @@ const struct sched_class name##_sched_class \
 	__section("__" #name "_sched_class")
 
 /* Defined in include/asm-generic/vmlinux.lds.h */
+#ifdef __SAFE_C__
+__unsafe extern struct sched_class __sched_class_highest[1];
+__unsafe extern struct sched_class __sched_class_lowest[1];
+#else
 extern struct sched_class __sched_class_highest[];
 extern struct sched_class __sched_class_lowest[];
+#endif
 
 extern const struct sched_class stop_sched_class;
 extern const struct sched_class dl_sched_class;
@@ -2933,6 +3014,22 @@ extern const struct sched_class idle_sched_class;
  */
 static inline const struct sched_class *next_active_class(const struct sched_class *class)
 {
+#ifdef __SAFE_C__
+	const struct sched_class *__c;
+
+	__unsafe {
+		__c = __unsafe_forge_bidi_indexable(const struct sched_class *,
+						    class, sizeof(*class) * 4);
+		__c++;
+#ifdef CONFIG_SCHED_CLASS_EXT
+		if (scx_switched_all() && __c == &fair_sched_class)
+			__c++;
+		if (!scx_enabled() && __c == &ext_sched_class)
+			__c++;
+#endif
+		return __unsafe_forge_single(const struct sched_class *, __c);
+	}
+#else
 	class++;
 #ifdef CONFIG_SCHED_CLASS_EXT
 	if (scx_switched_all() && class == &fair_sched_class)
@@ -2941,10 +3038,27 @@ static inline const struct sched_class *next_active_class(const struct sched_cla
 		class++;
 #endif
 	return class;
+#endif
+}
+
+static inline const struct sched_class *sched_class_next(const struct sched_class *class)
+{
+#ifdef __SAFE_C__
+	const struct sched_class *__c;
+
+	__unsafe {
+		__c = __unsafe_forge_bidi_indexable(const struct sched_class *,
+						    class, sizeof(*class) * 2);
+		__c++;
+		return __unsafe_forge_single(const struct sched_class *, __c);
+	}
+#else
+	return class + 1;
+#endif
 }
 
 #define for_class_range(class, _from, _to) \
-	for (class = (_from); class < (_to); class++)
+	for (class = (_from); class < (_to); class = sched_class_next(class))
 
 #define for_each_class(class) \
 	for_class_range(class, __sched_class_highest, __sched_class_lowest)
@@ -2970,7 +3084,9 @@ static inline bool rq_modified_above(struct rq *rq, const struct sched_class *cl
 
 static inline bool sched_stop_runnable(struct rq *rq)
 {
-	return rq->stop && task_on_rq_queued(rq->stop);
+	struct task_struct *__safec_nullable stop = rq->stop;
+
+	return stop && task_on_rq_queued(stop);
 }
 
 static inline bool sched_dl_runnable(struct rq *rq)
@@ -2988,8 +3104,8 @@ static inline bool sched_fair_runnable(struct rq *rq)
 	return rq->cfs.nr_queued > 0;
 }
 
-extern struct task_struct *pick_task_fair(struct rq *rq, struct rq_flags *rf);
-extern struct task_struct *pick_task_idle(struct rq *rq, struct rq_flags *rf);
+extern struct task_struct *__safec_nullable pick_task_fair(struct rq *rq, struct rq_flags *rf);
+extern struct task_struct *__safec_nullable pick_task_idle(struct rq *rq, struct rq_flags *rf);
 
 #define SCA_CHECK		0x01
 #define SCA_MIGRATE_DISABLE	0x02
@@ -3016,6 +3132,41 @@ static inline bool task_allowed_on_cpu(struct task_struct *p, int cpu)
 	return true;
 }
 
+#ifdef __SAFE_C__
+static inline cpumask_t *__safec_nullable alloc_user_cpus_ptr(int node)
+{
+	/*
+	 * See set_cpus_allowed_force() above for the rcu_head usage.
+	 */
+	int size = max_t(int, cpumask_size(), sizeof(struct rcu_head));
+	void *__safec_nullable __bidi_indexable p = kmalloc_node(size, GFP_KERNEL, node);
+
+	if (!p)
+		return (cpumask_t *__safec_nullable)0;
+	__unsafe {
+		return __unsafe_forge_single(cpumask_t *, p);
+	}
+}
+
+static inline struct task_struct *__safec_nullable get_push_task(struct rq *rq)
+{
+	struct task_struct *p = rq->donor;
+
+	lockdep_assert_rq_held(rq);
+
+	if (rq->push_busy)
+		return (struct task_struct *__safec_nullable)0;
+
+	if (p->nr_cpus_allowed == 1)
+		return (struct task_struct *__safec_nullable)0;
+
+	if (p->migration_disabled)
+		return (struct task_struct *__safec_nullable)0;
+
+	rq->push_busy = true;
+	return get_task_struct(p);
+}
+#else
 static inline cpumask_t *alloc_user_cpus_ptr(int node)
 {
 	/*
@@ -3044,18 +3195,28 @@ static inline struct task_struct *get_push_task(struct rq *rq)
 	rq->push_busy = true;
 	return get_task_struct(p);
 }
+#endif
 
 extern int push_cpu_stop(void *arg);
+
+static inline void sched_push_cpu_stop_nowait(unsigned int cpu,
+					      struct task_struct *p,
+					      struct cpu_stop_work *work_buf)
+{
+	__unsafe {
+		stop_one_cpu_nowait(cpu, push_cpu_stop, p, work_buf);
+	}
+}
 
 #ifdef CONFIG_CPU_IDLE
 
 static inline void idle_set_state(struct rq *rq,
-				  struct cpuidle_state *idle_state)
+				  struct cpuidle_state *__safec_nullable idle_state)
 {
 	rq->idle_state = idle_state;
 }
 
-static inline struct cpuidle_state *idle_get_state(struct rq *rq)
+static inline struct cpuidle_state *__safec_nullable idle_get_state(struct rq *rq)
 {
 	lockdep_assert(rcu_read_lock_any_held());
 
@@ -3065,11 +3226,11 @@ static inline struct cpuidle_state *idle_get_state(struct rq *rq)
 #else /* !CONFIG_CPU_IDLE: */
 
 static inline void idle_set_state(struct rq *rq,
-				  struct cpuidle_state *idle_state)
+				  struct cpuidle_state *__safec_nullable idle_state)
 {
 }
 
-static inline struct cpuidle_state *idle_get_state(struct rq *rq)
+static inline struct cpuidle_state *__safec_nullable idle_get_state(struct rq *rq)
 {
 	return NULL;
 }
@@ -3535,9 +3696,9 @@ DEFINE_LOCK_GUARD_2(double_rq_lock, struct rq,
 		    double_rq_lock(_T->lock, _T->lock2),
 		    double_rq_unlock(_T->lock, _T->lock2))
 
-extern struct sched_entity *__pick_root_entity(struct cfs_rq *cfs_rq);
-extern struct sched_entity *__pick_first_entity(struct cfs_rq *cfs_rq);
-extern struct sched_entity *__pick_last_entity(struct cfs_rq *cfs_rq);
+extern struct sched_entity *__safec_nullable __pick_root_entity(struct cfs_rq *cfs_rq);
+extern struct sched_entity *__safec_nullable __pick_first_entity(struct cfs_rq *cfs_rq);
+extern struct sched_entity *__safec_nullable __pick_last_entity(struct cfs_rq *cfs_rq);
 
 extern bool sched_debug_verbose;
 
@@ -4317,10 +4478,10 @@ extern void set_load_weight(struct task_struct *p, bool update_load);
 extern void enqueue_task(struct rq *rq, struct task_struct *p, int flags);
 extern bool dequeue_task(struct rq *rq, struct task_struct *p, int flags);
 
-extern struct balance_callback *splice_balance_callbacks(struct rq *rq);
+extern struct balance_callback *__safec_nullable splice_balance_callbacks(struct rq *rq);
 
 extern void __balance_callbacks(struct rq *rq, struct rq_flags *rf);
-extern void balance_callbacks(struct rq *rq, struct balance_callback *head);
+extern void balance_callbacks(struct rq *rq, struct balance_callback *__safec_nullable head);
 
 /*
  * The 'sched_change' pattern is the safe, easy and slow way of changing a
@@ -4351,7 +4512,9 @@ struct sched_change_ctx {
 struct sched_change_ctx *sched_change_begin(struct task_struct *p, unsigned int flags);
 void sched_change_end(struct sched_change_ctx *ctx);
 
-DEFINE_CLASS(sched_change, struct sched_change_ctx *,
+typedef struct sched_change_ctx *__single sched_change_ctx_t;
+
+DEFINE_CLASS(sched_change, sched_change_ctx_t,
 	     sched_change_end(_T),
 	     sched_change_begin(p, flags),
 	     struct task_struct *p, unsigned int flags)

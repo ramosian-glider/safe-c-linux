@@ -59,6 +59,35 @@
 
 #include "kstrtox.h"
 
+#ifdef __SAFE_C__
+typedef char *__bidi_indexable vs_buf_t;
+typedef const void *__single __safec_nullable vs_cptr_t;
+typedef void *__single __safec_nullable vs_ptr_t;
+typedef const char *__null_terminated __safec_nullable vs_cstr_t;
+typedef const u8 *__bidi_indexable vs_cbytes_t;
+typedef const struct trace_print_flags *__unsafe_indexable vs_tpf_t;
+
+static inline const char *__null_terminated
+vs_skip_spaces(const char *__null_terminated s)
+{
+	while (*s && isspace(*s))
+		++s;
+	return s;
+}
+#else
+typedef char *vs_buf_t;
+typedef const void *vs_cptr_t;
+typedef void *vs_ptr_t;
+typedef const char *vs_cstr_t;
+typedef const u8 *vs_cbytes_t;
+typedef const struct trace_print_flags *vs_tpf_t;
+
+static inline const char *vs_skip_spaces(const char *s)
+{
+	return skip_spaces(s);
+}
+#endif
+
 /* Disable pointer hashing if requested */
 bool no_hash_pointers __ro_after_init;
 EXPORT_SYMBOL_IF_KUNIT(no_hash_pointers);
@@ -78,9 +107,10 @@ enum hash_pointers_policy {
 static enum hash_pointers_policy hash_pointers_mode __initdata;
 
 noinline
-static unsigned long long simple_strntoull(const char *startp, char **endp, unsigned int base, size_t max_chars)
+static unsigned long long simple_strntoull(const char *startp, char **__safec_nullable endp,
+					   unsigned int base, size_t max_chars)
 {
-	const char *cp;
+	const char *__null_terminated cp;
 	unsigned long long result = 0ULL;
 	size_t prefix_chars;
 	unsigned int rv;
@@ -90,14 +120,35 @@ static unsigned long long simple_strntoull(const char *startp, char **endp, unsi
 	if (prefix_chars < max_chars) {
 		rv = _parse_integer(cp, base, &result, max_chars - prefix_chars);
 		/* FIXME */
+#ifdef __SAFE_C__
+		__unsafe {
+			cp = __unsafe_forge_null_terminated(const char *,
+				(const void *)((uintptr_t)cp + (rv & ~KSTRTOX_OVERFLOW)));
+		}
+#else
 		cp += (rv & ~KSTRTOX_OVERFLOW);
+#endif
 	} else {
 		/* Field too short for prefix + digit, skip over without converting */
+#ifdef __SAFE_C__
+		__unsafe {
+			cp = __unsafe_forge_null_terminated(const char *,
+				(const void *)((uintptr_t)startp + max_chars));
+		}
+#else
 		cp = startp + max_chars;
+#endif
 	}
 
-	if (endp)
+	if (endp) {
+#ifdef __SAFE_C__
+		__unsafe {
+			*endp = __unsafe_forge_single(char *, (void *)(uintptr_t)cp);
+		}
+#else
 		*endp = (char *)cp;
+#endif
+	}
 
 	return result;
 }
@@ -111,7 +162,7 @@ static unsigned long long simple_strntoull(const char *startp, char **endp, unsi
  * This function has caveats. Please use kstrtoull instead.
  */
 noinline
-unsigned long long simple_strtoull(const char *cp, char **endp, unsigned int base)
+unsigned long long simple_strtoull(const char *cp, char **__safec_nullable endp, unsigned int base)
 {
 	return simple_strntoull(cp, endp, base, INT_MAX);
 }
@@ -125,7 +176,7 @@ EXPORT_SYMBOL(simple_strtoull);
  *
  * This function has caveats. Please use kstrtoul instead.
  */
-unsigned long simple_strtoul(const char *cp, char **endp, unsigned int base)
+unsigned long simple_strtoul(const char *cp, char **__safec_nullable endp, unsigned int base)
 {
 	return simple_strtoull(cp, endp, base);
 }
@@ -139,7 +190,7 @@ EXPORT_SYMBOL(simple_strtoul);
  *
  * This function has caveats. Please use kstrtol instead.
  */
-long simple_strtol(const char *cp, char **endp, unsigned int base)
+long simple_strtol(const char *cp, char **__safec_nullable endp, unsigned int base)
 {
 	if (*cp == '-')
 		return -simple_strtoul(cp + 1, endp, base);
@@ -149,7 +200,8 @@ long simple_strtol(const char *cp, char **endp, unsigned int base)
 EXPORT_SYMBOL(simple_strtol);
 
 noinline
-static long long simple_strntoll(const char *cp, char **endp, unsigned int base, size_t max_chars)
+static long long simple_strntoll(const char *cp, char **__safec_nullable endp,
+				   unsigned int base, size_t max_chars)
 {
 	/*
 	 * simple_strntoull() safely handles receiving max_chars==0 in the
@@ -171,7 +223,7 @@ static long long simple_strntoll(const char *cp, char **endp, unsigned int base,
  *
  * This function has caveats. Please use kstrtoll instead.
  */
-long long simple_strtoll(const char *cp, char **endp, unsigned int base)
+long long simple_strtoll(const char *cp, char **__safec_nullable endp, unsigned int base)
 {
 	return simple_strntoll(cp, endp, base, INT_MAX);
 }
@@ -179,11 +231,14 @@ EXPORT_SYMBOL(simple_strtoll);
 
 static inline int skip_atoi(const char **s)
 {
+	const char *p = *s;
 	int i = 0;
 
-	do {
-		i = i*10 + *((*s)++) - '0';
-	} while (isdigit(**s));
+	while (*p && isdigit(*p)) {
+		i = i * 10 + (*p - '0');
+		p++;
+	}
+	*s = p;
 
 	return i;
 }
@@ -235,9 +290,10 @@ static const u16 decpair[100] = {
  * below. All other callers pass a non-zero value of r.
 */
 static noinline_for_stack
-char *put_dec_trunc8(char *buf, unsigned r)
+vs_buf_t put_dec_trunc8(vs_buf_t buf, unsigned r)
 {
 	unsigned q;
+	u16 pair;
 
 	/* 1 <= r < 10^8 */
 	if (r < 100)
@@ -245,7 +301,8 @@ char *put_dec_trunc8(char *buf, unsigned r)
 
 	/* 100 <= r < 10^8 */
 	q = (r * (u64)0x28f5c29) >> 32;
-	*((u16 *)buf) = decpair[r - 100*q];
+	pair = decpair[r - 100*q];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += 2;
 
 	/* 1 <= q < 10^6 */
@@ -254,7 +311,8 @@ char *put_dec_trunc8(char *buf, unsigned r)
 
 	/*  100 <= q < 10^6 */
 	r = (q * (u64)0x28f5c29) >> 32;
-	*((u16 *)buf) = decpair[q - 100*r];
+	pair = decpair[q - 100*r];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += 2;
 
 	/* 1 <= r < 10^4 */
@@ -263,47 +321,54 @@ char *put_dec_trunc8(char *buf, unsigned r)
 
 	/* 100 <= r < 10^4 */
 	q = (r * 0x147b) >> 19;
-	*((u16 *)buf) = decpair[r - 100*q];
+	pair = decpair[r - 100*q];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += 2;
 out_q:
 	/* 1 <= q < 100 */
 	r = q;
 out_r:
 	/* 1 <= r < 100 */
-	*((u16 *)buf) = decpair[r];
+	pair = decpair[r];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += r < 10 ? 1 : 2;
 	return buf;
 }
 
 #if BITS_PER_LONG == 64 && BITS_PER_LONG_LONG == 64
 static noinline_for_stack
-char *put_dec_full8(char *buf, unsigned r)
+vs_buf_t put_dec_full8(vs_buf_t buf, unsigned r)
 {
 	unsigned q;
+	u16 pair;
 
 	/* 0 <= r < 10^8 */
 	q = (r * (u64)0x28f5c29) >> 32;
-	*((u16 *)buf) = decpair[r - 100*q];
+	pair = decpair[r - 100*q];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += 2;
 
 	/* 0 <= q < 10^6 */
 	r = (q * (u64)0x28f5c29) >> 32;
-	*((u16 *)buf) = decpair[q - 100*r];
+	pair = decpair[q - 100*r];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += 2;
 
 	/* 0 <= r < 10^4 */
 	q = (r * 0x147b) >> 19;
-	*((u16 *)buf) = decpair[r - 100*q];
+	pair = decpair[r - 100*q];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += 2;
 
 	/* 0 <= q < 100 */
-	*((u16 *)buf) = decpair[q];
+	pair = decpair[q];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += 2;
 	return buf;
 }
 
 static noinline_for_stack
-char *put_dec(char *buf, unsigned long long n)
+vs_buf_t put_dec(vs_buf_t buf, unsigned long long n)
 {
 	if (n >= 100*1000*1000)
 		buf = put_dec_full8(buf, do_div(n, 100*1000*1000));
@@ -317,16 +382,19 @@ char *put_dec(char *buf, unsigned long long n)
 #elif BITS_PER_LONG == 32 && BITS_PER_LONG_LONG == 64
 
 static void
-put_dec_full4(char *buf, unsigned r)
+put_dec_full4(vs_buf_t buf, unsigned r)
 {
 	unsigned q;
+	u16 pair;
 
 	/* 0 <= r < 10^4 */
 	q = (r * 0x147b) >> 19;
-	*((u16 *)buf) = decpair[r - 100*q];
+	pair = decpair[r - 100*q];
+	memcpy(buf, &pair, sizeof(pair));
 	buf += 2;
 	/* 0 <= q < 100 */
-	*((u16 *)buf) = decpair[q];
+	pair = decpair[q];
+	memcpy(buf, &pair, sizeof(pair));
 }
 
 /*
@@ -337,7 +405,7 @@ put_dec_full4(char *buf, unsigned r)
  * (second call in the put_dec code, assuming n is all-ones).
  */
 static noinline_for_stack
-unsigned put_dec_helper4(char *buf, unsigned x)
+unsigned put_dec_helper4(vs_buf_t buf, unsigned x)
 {
         uint32_t q = (x * (uint64_t)0x346DC5D7) >> 43;
 
@@ -351,7 +419,7 @@ unsigned put_dec_helper4(char *buf, unsigned x)
  * Performs no 64-bit division and hence should be fast on 32-bit machines.
  */
 static
-char *put_dec(char *buf, unsigned long long n)
+vs_buf_t put_dec(vs_buf_t buf, unsigned long long n)
 {
 	uint32_t d3, d2, d1, q, h;
 
@@ -409,16 +477,27 @@ int num_to_str(char *buf, int size, unsigned long long num, unsigned int width)
 	if (len > size || width > size)
 		return 0;
 
-	if (width > len) {
-		width = width - len;
-		for (idx = 0; idx < width; idx++)
-			buf[idx] = ' ';
-	} else {
-		width = 0;
-	}
+	{
+#ifdef __SAFE_C__
+		char *__bidi_indexable dst;
 
-	for (idx = 0; idx < len; ++idx)
-		buf[idx + width] = tmp[len - idx - 1];
+		__unsafe {
+			dst = __unsafe_forge_bidi_indexable(char *, buf, size);
+		}
+#else
+		char *dst = buf;
+#endif
+		if (width > len) {
+			width = width - len;
+			for (idx = 0; idx < width; idx++)
+				dst[idx] = ' ';
+		} else {
+			width = 0;
+		}
+
+		for (idx = 0; idx < len; ++idx)
+			dst[idx + width] = tmp[len - idx - 1];
+	}
 
 	return len + width;
 }
@@ -458,8 +537,8 @@ static_assert(sizeof(struct printf_spec) == 8);
 #define PRECISION_MAX ((1 << 15) - 1)
 
 static noinline_for_stack
-char *number(char *buf, char *end, unsigned long long num,
-	     struct printf_spec spec)
+vs_buf_t number(vs_buf_t buf, vs_buf_t end, unsigned long long num,
+		struct printf_spec spec)
 {
 	/* put_dec requires 2-byte alignment of the buffer. */
 	char tmp[3 * sizeof(num)] __aligned(2);
@@ -587,12 +666,12 @@ char *number(char *buf, char *end, unsigned long long num,
 }
 
 static noinline_for_stack
-char *special_hex_number(char *buf, char *end, unsigned long long num, int size)
+vs_buf_t special_hex_number(vs_buf_t buf, vs_buf_t end, unsigned long long num, int size)
 {
 	return number(buf, end, num, special_hex_spec(size));
 }
 
-static void move_right(char *buf, char *end, unsigned len, unsigned spaces)
+static void move_right(vs_buf_t buf, vs_buf_t end, unsigned len, unsigned spaces)
 {
 	size_t size;
 	if (buf >= end)	/* nowhere to put anything */
@@ -619,7 +698,7 @@ static void move_right(char *buf, char *end, unsigned len, unsigned spaces)
  * Returns: new buffer position after padding.
  */
 static noinline_for_stack
-char *widen_string(char *buf, int n, char *end, struct printf_spec spec)
+vs_buf_t widen_string(vs_buf_t buf, int n, vs_buf_t end, struct printf_spec spec)
 {
 	unsigned spaces;
 
@@ -640,16 +719,19 @@ char *widen_string(char *buf, int n, char *end, struct printf_spec spec)
 }
 
 /* Handle string from a well known address. */
-static char *string_nocheck(char *buf, char *end, const char *s,
-			    struct printf_spec spec)
+static vs_buf_t string_nocheck(vs_buf_t buf, vs_buf_t end,
+			       const char *__null_terminated _Noescape s,
+			       struct printf_spec spec)
 {
 	int len = 0;
 	int lim = spec.precision;
 
 	while (lim--) {
-		char c = *s++;
+		char c = *s;
+
 		if (!c)
 			break;
+		s++;
 		if (buf < end)
 			*buf = c;
 		++buf;
@@ -658,12 +740,14 @@ static char *string_nocheck(char *buf, char *end, const char *s,
 	return widen_string(buf, len, end, spec);
 }
 
-static char *err_ptr(char *buf, char *end, void *ptr,
-		     struct printf_spec spec)
+static vs_buf_t err_ptr(vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
+			struct printf_spec spec)
 {
-	int err = PTR_ERR(ptr);
-	const char *sym = errname(err);
+	int err;
+	vs_cstr_t sym;
 
+	err = PTR_ERR(ptr);
+	sym = errname(err);
 	if (sym)
 		return string_nocheck(buf, end, sym, spec);
 
@@ -678,8 +762,9 @@ static char *err_ptr(char *buf, char *end, void *ptr,
 }
 
 /* Be careful: error messages must fit into the given buffer. */
-static char *error_string(char *buf, char *end, const char *s,
-			  struct printf_spec spec)
+static vs_buf_t error_string(vs_buf_t buf, vs_buf_t end,
+			     const char *__null_terminated _Noescape s,
+			     struct printf_spec spec)
 {
 	/*
 	 * Hard limit to avoid a completely insane messages. It actually
@@ -697,21 +782,23 @@ static char *error_string(char *buf, char *end, const char *s,
  * might cause infinite loops. Failures might break printk() and would
  * be hard to debug.
  */
-static const char *check_pointer_msg(const void *ptr)
+static vs_cstr_t check_pointer_msg(vs_cptr_t ptr)
 {
 	if (!ptr)
 		return "(null)";
 
-	if ((unsigned long)ptr < PAGE_SIZE || IS_ERR_VALUE(ptr))
-		return "(efault)";
+	__unsafe {
+		if ((unsigned long)ptr < PAGE_SIZE || IS_ERR_VALUE(ptr))
+			return "(efault)";
+	}
 
 	return NULL;
 }
 
-static int check_pointer(char **buf, char *end, const void *ptr,
+static int check_pointer(vs_buf_t *__single buf, vs_buf_t end, vs_cptr_t ptr,
 			 struct printf_spec spec)
 {
-	const char *err_msg;
+	vs_cstr_t err_msg;
 
 	err_msg = check_pointer_msg(ptr);
 	if (err_msg) {
@@ -723,18 +810,28 @@ static int check_pointer(char **buf, char *end, const void *ptr,
 }
 
 static noinline_for_stack
-char *string(char *buf, char *end, const char *s,
-	     struct printf_spec spec)
+vs_buf_t string(vs_buf_t buf, vs_buf_t end,
+		const char *__null_terminated __safec_nullable _Noescape s,
+		struct printf_spec spec)
 {
-	if (check_pointer(&buf, end, s, spec))
+	vs_cptr_t ptr;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		ptr = (const void *)s;
+	}
+#else
+	ptr = s;
+#endif
+	if (check_pointer(&buf, end, ptr, spec) || !s)
 		return buf;
 
 	return string_nocheck(buf, end, s, spec);
 }
 
-static char *pointer_string(char *buf, char *end,
-			    const void *ptr,
-			    struct printf_spec spec)
+static vs_buf_t pointer_string(vs_buf_t buf, vs_buf_t end,
+				 vs_cptr_t ptr,
+				 struct printf_spec spec)
 {
 	spec.base = 16;
 	spec.flags |= SMALL;
@@ -771,14 +868,14 @@ static int fill_ptr_key(struct notifier_block *nb, unsigned long action, void *d
 
 static int __init vsprintf_init_hashval(void)
 {
-	static struct notifier_block fill_ptr_key_nb = { .notifier_call = fill_ptr_key };
+	__unsafe static struct notifier_block fill_ptr_key_nb = { .notifier_call = fill_ptr_key };
 	execute_with_initialized_rng(&fill_ptr_key_nb);
 	return 0;
 }
 subsys_initcall(vsprintf_init_hashval)
 
 /* Maps a pointer to a 32 bit unique identifier. */
-static inline int __ptr_to_hashval(const void *ptr, unsigned long *hashval_out)
+static inline int __ptr_to_hashval(vs_cptr_t ptr, unsigned long *hashval_out)
 {
 	unsigned long hashval;
 
@@ -805,10 +902,10 @@ int ptr_to_hashval(const void *ptr, unsigned long *hashval_out)
 	return __ptr_to_hashval(ptr, hashval_out);
 }
 
-static char *ptr_to_id(char *buf, char *end, const void *ptr,
-		       struct printf_spec spec)
+static vs_buf_t ptr_to_id(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
+			  struct printf_spec spec)
 {
-	const char *str = sizeof(ptr) == 8 ? "(____ptrval____)" : "(ptrval)";
+	const char *__null_terminated str = sizeof(ptr) == 8 ? "(____ptrval____)" : "(ptrval)";
 	unsigned long hashval;
 	int ret;
 
@@ -822,7 +919,11 @@ static char *ptr_to_id(char *buf, char *end, const void *ptr,
 	/* When debugging early boot use non-cryptographically secure hash. */
 	if (unlikely(debug_boot_weak_hash)) {
 		hashval = hash_long((unsigned long)ptr, 32);
-		return pointer_string(buf, end, (const void *)hashval, spec);
+		__unsafe {
+			return pointer_string(buf, end,
+					      __unsafe_forge_single(const void *, (const void *)hashval),
+					      spec);
+		}
 	}
 
 	ret = __ptr_to_hashval(ptr, &hashval);
@@ -832,11 +933,15 @@ static char *ptr_to_id(char *buf, char *end, const void *ptr,
 		return error_string(buf, end, str, spec);
 	}
 
-	return pointer_string(buf, end, (const void *)hashval, spec);
+	__unsafe {
+		return pointer_string(buf, end,
+				      __unsafe_forge_single(const void *, (const void *)hashval),
+				      spec);
+	}
 }
 
-static char *default_pointer(char *buf, char *end, const void *ptr,
-			     struct printf_spec spec)
+static vs_buf_t default_pointer(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
+				struct printf_spec spec)
 {
 	/*
 	 * default is to _not_ leak addresses, so hash before printing,
@@ -852,8 +957,8 @@ int kptr_restrict __read_mostly;
 EXPORT_SYMBOL_IF_KUNIT(kptr_restrict);
 
 static noinline_for_stack
-char *restricted_pointer(char *buf, char *end, const void *ptr,
-			 struct printf_spec spec)
+vs_buf_t restricted_pointer(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
+			    struct printf_spec spec)
 {
 	switch (kptr_restrict) {
 	case 0:
@@ -899,17 +1004,28 @@ char *restricted_pointer(char *buf, char *end, const void *ptr,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t dentry_name(vs_buf_t buf, vs_buf_t end, const struct dentry *__single __safec_nullable d,
+		     struct printf_spec spec, const char *fmt)
+#else
 char *dentry_name(char *buf, char *end, const struct dentry *d, struct printf_spec spec,
 		  const char *fmt)
+#endif
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated array[4] = { "", "", "", "" };
+	const char *__null_terminated s;
+#else
 	const char *array[4], *s;
+#endif
 	const struct dentry *p;
 	int depth;
 	int i, n;
+	const char *f1 = *fmt ? fmt + 1 : fmt;
 
-	switch (fmt[1]) {
+	switch (*f1) {
 		case '2': case '3': case '4':
-			depth = fmt[1] - '0';
+			depth = *f1 - '0';
 			break;
 		default:
 			depth = 1;
@@ -917,13 +1033,16 @@ char *dentry_name(char *buf, char *end, const struct dentry *d, struct printf_sp
 
 	rcu_read_lock();
 	for (i = 0; i < depth; i++, d = p) {
-		if (check_pointer(&buf, end, d, spec)) {
+		if (check_pointer(&buf, end, d, spec) || !d) {
 			rcu_read_unlock();
 			return buf;
 		}
 
 		p = READ_ONCE(d->d_parent);
-		array[i] = READ_ONCE(d->d_name.name);
+		__unsafe {
+			array[i] = __unsafe_forge_null_terminated(const char *,
+								  READ_ONCE(d->d_name.name));
+		}
 		if (p == d) {
 			if (i)
 				array[i] = "";
@@ -933,12 +1052,14 @@ char *dentry_name(char *buf, char *end, const struct dentry *d, struct printf_sp
 	}
 	s = array[--i];
 	for (n = 0; n != spec.precision; n++, buf++) {
-		char c = *s++;
+		char c = *s;
 		if (!c) {
 			if (!i)
 				break;
 			c = '/';
 			s = array[--i];
+		} else {
+			s++;
 		}
 		if (buf < end)
 			*buf = c;
@@ -948,22 +1069,32 @@ char *dentry_name(char *buf, char *end, const struct dentry *d, struct printf_sp
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t file_dentry_name(vs_buf_t buf, vs_buf_t end, const struct file *__single __safec_nullable f,
+			  struct printf_spec spec, const char *fmt)
+#else
 char *file_dentry_name(char *buf, char *end, const struct file *f,
 			struct printf_spec spec, const char *fmt)
+#endif
 {
-	if (check_pointer(&buf, end, f, spec))
+	if (check_pointer(&buf, end, f, spec) || !f)
 		return buf;
 
 	return dentry_name(buf, end, f->f_path.dentry, spec, fmt);
 }
 #ifdef CONFIG_BLOCK
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t bdev_name(vs_buf_t buf, vs_buf_t end, struct block_device *__single __safec_nullable bdev,
+		   struct printf_spec spec, const char *fmt)
+#else
 char *bdev_name(char *buf, char *end, struct block_device *bdev,
 		struct printf_spec spec, const char *fmt)
+#endif
 {
 	struct gendisk *hd;
 
-	if (check_pointer(&buf, end, bdev, spec))
+	if (check_pointer(&buf, end, bdev, spec) || !bdev)
 		return buf;
 
 	hd = bdev->bd_disk;
@@ -981,24 +1112,29 @@ char *bdev_name(char *buf, char *end, struct block_device *bdev,
 #endif
 
 static noinline_for_stack
-char *symbol_string(char *buf, char *end, void *ptr,
-		    struct printf_spec spec, const char *fmt)
+vs_buf_t symbol_string(vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
+		       struct printf_spec spec, const char *fmt)
 {
 	unsigned long value;
+	const char *f1 = *fmt ? fmt + 1 : fmt;
 #ifdef CONFIG_KALLSYMS
 	char sym[KSYM_SYMBOL_LEN];
 #endif
 
-	if (fmt[1] == 'R')
-		ptr = __builtin_extract_return_addr(ptr);
+	if (*f1 == 'R') {
+		__unsafe {
+			ptr = __unsafe_forge_single(void *,
+						    __builtin_extract_return_addr(ptr));
+		}
+	}
 	value = (unsigned long)ptr;
 
 #ifdef CONFIG_KALLSYMS
-	if (*fmt == 'B' && fmt[1] == 'b')
+	if (*fmt == 'B' && *f1 == 'b')
 		sprint_backtrace_build_id(sym, value);
 	else if (*fmt == 'B')
 		sprint_backtrace(sym, value);
-	else if (*fmt == 'S' && (fmt[1] == 'b' || (fmt[1] == 'R' && fmt[2] == 'b')))
+	else if (*fmt == 'S' && (*f1 == 'b' || (*f1 == 'R' && *(f1 + 1) == 'b')))
 		sprint_symbol_build_id(sym, value);
 	else if (*fmt != 's')
 		sprint_symbol(sym, value);
@@ -1042,8 +1178,8 @@ static const struct printf_spec default_dec04_spec = {
 };
 
 static noinline_for_stack
-char *hex_range(char *buf, char *end, u64 start_val, u64 end_val,
-		struct printf_spec spec)
+vs_buf_t hex_range(vs_buf_t buf, vs_buf_t end, u64 start_val, u64 end_val,
+		   struct printf_spec spec)
 {
 	buf = number(buf, end, start_val, spec);
 	if (start_val == end_val)
@@ -1056,8 +1192,13 @@ char *hex_range(char *buf, char *end, u64 start_val, u64 end_val,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t resource_string(vs_buf_t buf, vs_buf_t end, struct resource *__single __safec_nullable res,
+			 struct printf_spec spec, const char *fmt)
+#else
 char *resource_string(char *buf, char *end, struct resource *res,
 		      struct printf_spec spec, const char *fmt)
+#endif
 {
 #ifndef IO_RSRC_PRINTK_SIZE
 #define IO_RSRC_PRINTK_SIZE	6
@@ -1103,7 +1244,7 @@ char *resource_string(char *buf, char *end, struct resource *res,
 	bool decode = fmt[0] == 'R';
 	const struct printf_spec *specp;
 
-	if (check_pointer(&buf, end, res, spec))
+	if (check_pointer(&buf, end, res, spec) || !res)
 		return buf;
 
 	*p++ = '[';
@@ -1153,13 +1294,18 @@ char *resource_string(char *buf, char *end, struct resource *res,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t range_string(vs_buf_t buf, vs_buf_t end, const struct range *__single __safec_nullable range,
+		      struct printf_spec spec, const char *fmt)
+#else
 char *range_string(char *buf, char *end, const struct range *range,
 		   struct printf_spec spec, const char *fmt)
+#endif
 {
 	char sym[sizeof("[range 0x0123456789abcdef-0x0123456789abcdef]")];
 	char *p = sym, *pend = sym + sizeof(sym);
 
-	if (check_pointer(&buf, end, range, spec))
+	if (check_pointer(&buf, end, range, spec) || !range)
 		return buf;
 
 	p = string_nocheck(p, pend, "[range ", default_str_spec);
@@ -1171,21 +1317,27 @@ char *range_string(char *buf, char *end, const struct range *range,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t hex_string(vs_buf_t buf, vs_buf_t end, u8 *__single __safec_nullable addr,
+		    struct printf_spec spec, const char *fmt)
+#else
 char *hex_string(char *buf, char *end, u8 *addr, struct printf_spec spec,
 		 const char *fmt)
+#endif
 {
 	int i, len = 1;		/* if we pass '%ph[CDN]', field width remains
 				   negative value, fallback to the default */
 	char separator;
+	vs_cbytes_t p_addr;
 
 	if (spec.field_width == 0)
 		/* nothing to print */
 		return buf;
 
-	if (check_pointer(&buf, end, addr, spec))
+	if (check_pointer(&buf, end, addr, spec) || !addr)
 		return buf;
 
-	switch (fmt[1]) {
+	switch (*fmt ? *(fmt + 1) : '\0') {
 	case 'C':
 		separator = ':';
 		break;
@@ -1203,12 +1355,16 @@ char *hex_string(char *buf, char *end, u8 *addr, struct printf_spec spec,
 	if (spec.field_width > 0)
 		len = min(spec.field_width, 64);
 
+	__unsafe {
+		p_addr = __unsafe_forge_bidi_indexable(const u8 *, addr, len);
+	}
+
 	for (i = 0; i < len; ++i) {
 		if (buf < end)
-			*buf = hex_asc_hi(addr[i]);
+			*buf = hex_asc_hi(p_addr[i]);
 		++buf;
 		if (buf < end)
-			*buf = hex_asc_lo(addr[i]);
+			*buf = hex_asc_lo(p_addr[i]);
 		++buf;
 
 		if (separator && i != len - 1) {
@@ -1222,16 +1378,27 @@ char *hex_string(char *buf, char *end, u8 *addr, struct printf_spec spec,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t bitmap_string(vs_buf_t buf, vs_buf_t end, const unsigned long *__single __safec_nullable bitmap,
+		       struct printf_spec spec, const char *fmt)
+#else
 char *bitmap_string(char *buf, char *end, const unsigned long *bitmap,
 		    struct printf_spec spec, const char *fmt)
+#endif
 {
 	const int CHUNKSZ = 32;
 	int nr_bits = max(spec.field_width, 0);
 	int i, chunksz;
 	bool first = true;
+	const unsigned long *__bidi_indexable bm;
 
-	if (check_pointer(&buf, end, bitmap, spec))
+	if (check_pointer(&buf, end, bitmap, spec) || !bitmap)
 		return buf;
+
+	__unsafe {
+		bm = __unsafe_forge_bidi_indexable(const unsigned long *, bitmap,
+						   BITS_TO_LONGS(nr_bits) * sizeof(unsigned long));
+	}
 
 	/* reused to print numbers */
 	spec = (struct printf_spec){ .flags = SMALL | ZEROPAD, .base = 16 };
@@ -1248,7 +1415,7 @@ char *bitmap_string(char *buf, char *end, const unsigned long *bitmap,
 		chunkmask = ((1ULL << chunksz) - 1);
 		word = i / BITS_PER_LONG;
 		bit = i % BITS_PER_LONG;
-		val = (bitmap[word] >> bit) & chunkmask;
+		val = (bm[word] >> bit) & chunkmask;
 
 		if (!first) {
 			if (buf < end)
@@ -1266,14 +1433,19 @@ char *bitmap_string(char *buf, char *end, const unsigned long *bitmap,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t bitmap_list_string(vs_buf_t buf, vs_buf_t end, const unsigned long *__single __safec_nullable bitmap,
+			    struct printf_spec spec, const char *fmt)
+#else
 char *bitmap_list_string(char *buf, char *end, const unsigned long *bitmap,
 			 struct printf_spec spec, const char *fmt)
+#endif
 {
 	int nr_bits = max(spec.field_width, 0);
 	bool first = true;
 	int rbot, rtop;
 
-	if (check_pointer(&buf, end, bitmap, spec))
+	if (check_pointer(&buf, end, bitmap, spec) || !bitmap)
 		return buf;
 
 	for_each_set_bitrange(rbot, rtop, bitmap, nr_bits) {
@@ -1290,14 +1462,20 @@ char *bitmap_list_string(char *buf, char *end, const unsigned long *bitmap,
 
 		if (buf < end)
 			*buf = '-';
-		buf = number(++buf, end, rtop - 1, default_dec_spec);
+		++buf;
+		buf = number(buf, end, rtop - 1, default_dec_spec);
 	}
 	return buf;
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t mac_address_string(vs_buf_t buf, vs_buf_t end, u8 *__single __safec_nullable addr,
+			    struct printf_spec spec, const char *fmt)
+#else
 char *mac_address_string(char *buf, char *end, u8 *addr,
 			 struct printf_spec spec, const char *fmt)
+#endif
 {
 	char mac_addr[sizeof("xx:xx:xx:xx:xx:xx")];
 	char *p = mac_addr;
@@ -1305,18 +1483,24 @@ char *mac_address_string(char *buf, char *end, u8 *addr,
 	char separator = ':';
 	bool reversed = false;
 	bool uc = false;
+	vs_cbytes_t mac;
+	const char *f1 = *fmt ? fmt + 1 : fmt;
 
-	if (check_pointer(&buf, end, addr, spec))
+	if (check_pointer(&buf, end, addr, spec) || !addr)
 		return buf;
 
-	switch (fmt[1]) {
+	__unsafe {
+		mac = __unsafe_forge_bidi_indexable(const u8 *, addr, 6);
+	}
+
+	switch (*f1) {
 	case 'F':
-		uc = fmt[2] == 'U';
+		uc = *(f1 + 1) == 'U';
 		separator = '-';
 		break;
 
 	case 'R':
-		uc = fmt[2] == 'U';
+		uc = *(f1 + 1) == 'U';
 		reversed = true;
 		break;
 
@@ -1329,7 +1513,7 @@ char *mac_address_string(char *buf, char *end, u8 *addr,
 	}
 
 	for (i = 0; i < 6; i++) {
-		u8 byte = reversed ? addr[5 - i] : addr[i];
+		u8 byte = reversed ? mac[5 - i] : mac[i];
 
 		if (uc)
 			p = hex_byte_pack_upper(p, byte);
@@ -1345,14 +1529,16 @@ char *mac_address_string(char *buf, char *end, u8 *addr,
 }
 
 static noinline_for_stack
-char *ip4_string(char *p, const u8 *addr, const char *fmt)
+vs_buf_t ip4_string(vs_buf_t p, vs_cbytes_t addr, const char *_Noescape fmt)
 {
 	int i;
 	bool leading_zeros = (fmt[0] == 'i');
 	int index;
 	int step;
+	const char *f1 = *fmt ? fmt + 1 : fmt;
+	char f2 = *f1 ? *(f1 + 1) : '\0';
 
-	switch (fmt[2]) {
+	switch (f2) {
 	case 'h':
 #ifdef __BIG_ENDIAN
 		index = 0;
@@ -1395,7 +1581,7 @@ char *ip4_string(char *p, const u8 *addr, const char *fmt)
 }
 
 static noinline_for_stack
-char *ip6_compressed_string(char *p, const char *addr)
+vs_buf_t ip6_compressed_string(vs_buf_t p, vs_cbytes_t addr)
 {
 	int i, j, range;
 	unsigned char zerolength[8];
@@ -1478,13 +1664,13 @@ char *ip6_compressed_string(char *p, const char *addr)
 }
 
 static noinline_for_stack
-char *ip6_string(char *p, const char *addr, const char *fmt)
+vs_buf_t ip6_string(vs_buf_t p, vs_cbytes_t addr, const char *_Noescape fmt)
 {
 	int i;
 
 	for (i = 0; i < 8; i++) {
-		p = hex_byte_pack(p, *addr++);
-		p = hex_byte_pack(p, *addr++);
+		p = hex_byte_pack(p, addr[2 * i]);
+		p = hex_byte_pack(p, addr[2 * i + 1]);
 		if (fmt[0] == 'I' && i != 7)
 			*p++ = ':';
 	}
@@ -1494,12 +1680,13 @@ char *ip6_string(char *p, const char *addr, const char *fmt)
 }
 
 static noinline_for_stack
-char *ip6_addr_string(char *buf, char *end, const u8 *addr,
-		      struct printf_spec spec, const char *fmt)
+vs_buf_t ip6_addr_string(vs_buf_t buf, vs_buf_t end, vs_cbytes_t addr,
+			 struct printf_spec spec, const char *fmt)
 {
 	char ip6_addr[sizeof("xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:255.255.255.255")];
+	const char *f1 = *fmt ? fmt + 1 : fmt;
 
-	if (fmt[0] == 'I' && fmt[2] == 'c')
+	if (fmt[0] == 'I' && *f1 && *(f1 + 1) == 'c')
 		ip6_compressed_string(ip6_addr, addr);
 	else
 		ip6_string(ip6_addr, addr, fmt);
@@ -1508,8 +1695,8 @@ char *ip6_addr_string(char *buf, char *end, const u8 *addr,
 }
 
 static noinline_for_stack
-char *ip4_addr_string(char *buf, char *end, const u8 *addr,
-		      struct printf_spec spec, const char *fmt)
+vs_buf_t ip4_addr_string(vs_buf_t buf, vs_buf_t end, vs_cbytes_t addr,
+			 struct printf_spec spec, const char *fmt)
 {
 	char ip4_addr[sizeof("255.255.255.255")];
 
@@ -1519,33 +1706,36 @@ char *ip4_addr_string(char *buf, char *end, const u8 *addr,
 }
 
 static noinline_for_stack
-char *ip6_addr_string_sa(char *buf, char *end, const struct sockaddr_in6 *sa,
-			 struct printf_spec spec, const char *fmt)
+vs_buf_t ip6_addr_string_sa(vs_buf_t buf, vs_buf_t end, const struct sockaddr_in6 *sa,
+			    struct printf_spec spec, const char *fmt)
 {
 	bool have_p = false, have_s = false, have_f = false, have_c = false;
 	char ip6_addr[sizeof("[xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:255.255.255.255]") +
 		      sizeof(":12345") + sizeof("/123456789") +
 		      sizeof("%1234567890")];
 	char *p = ip6_addr, *pend = ip6_addr + sizeof(ip6_addr);
-	const u8 *addr = (const u8 *) &sa->sin6_addr;
-	char fmt6[2] = { fmt[0], '6' };
+	vs_cbytes_t addr = sa->sin6_addr.s6_addr;
+	const char *__null_terminated fmt6 = fmt[0] == 'I' ? "I6" : "i6";
 	u8 off = 0;
 
-	fmt++;
-	while (isalpha(*++fmt)) {
-		switch (*fmt) {
-		case 'p':
-			have_p = true;
-			break;
-		case 'f':
-			have_f = true;
-			break;
-		case 's':
-			have_s = true;
-			break;
-		case 'c':
-			have_c = true;
-			break;
+	if (*fmt) {
+		fmt++;
+		while (*fmt && isalpha(*(fmt + 1))) {
+			fmt++;
+			switch (*fmt) {
+			case 'p':
+				have_p = true;
+				break;
+			case 'f':
+				have_f = true;
+				break;
+			case 's':
+				have_s = true;
+				break;
+			case 'c':
+				have_c = true;
+				break;
+			}
 		}
 	}
 
@@ -1581,27 +1771,40 @@ char *ip6_addr_string_sa(char *buf, char *end, const struct sockaddr_in6 *sa,
 }
 
 static noinline_for_stack
-char *ip4_addr_string_sa(char *buf, char *end, const struct sockaddr_in *sa,
-			 struct printf_spec spec, const char *fmt)
+vs_buf_t ip4_addr_string_sa(vs_buf_t buf, vs_buf_t end, const struct sockaddr_in *sa,
+			    struct printf_spec spec, const char *fmt)
 {
 	bool have_p = false;
 	char *p, ip4_addr[sizeof("255.255.255.255") + sizeof(":12345")];
 	char *pend = ip4_addr + sizeof(ip4_addr);
+#ifdef __SAFE_C__
+	vs_cbytes_t addr;
+#else
 	const u8 *addr = (const u8 *) &sa->sin_addr.s_addr;
+#endif
 	char fmt4[3] = { fmt[0], '4', 0 };
 
-	fmt++;
-	while (isalpha(*++fmt)) {
-		switch (*fmt) {
-		case 'p':
-			have_p = true;
-			break;
-		case 'h':
-		case 'l':
-		case 'n':
-		case 'b':
-			fmt4[2] = *fmt;
-			break;
+#ifdef __SAFE_C__
+	__unsafe {
+		addr = __unsafe_forge_bidi_indexable(const u8 *, &sa->sin_addr.s_addr, 4);
+	}
+#endif
+
+	if (*fmt) {
+		fmt++;
+		while (*fmt && isalpha(*(fmt + 1))) {
+			fmt++;
+			switch (*fmt) {
+			case 'p':
+				have_p = true;
+				break;
+			case 'h':
+			case 'l':
+			case 'n':
+			case 'b':
+				fmt4[2] = *fmt;
+				break;
+			}
 		}
 	}
 
@@ -1616,25 +1819,50 @@ char *ip4_addr_string_sa(char *buf, char *end, const struct sockaddr_in *sa,
 }
 
 static noinline_for_stack
-char *ip_addr_string(char *buf, char *end, const void *ptr,
-		     struct printf_spec spec, const char *fmt)
+vs_buf_t ip_addr_string(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
+			struct printf_spec spec, const char *fmt)
 {
-	char *err_fmt_msg;
+	const char *__null_terminated err_fmt_msg;
+	const char *f1 = *fmt ? fmt + 1 : fmt;
 
-	if (check_pointer(&buf, end, ptr, spec))
+	if (check_pointer(&buf, end, ptr, spec) || !ptr)
 		return buf;
 
-	switch (fmt[1]) {
-	case '6':
-		return ip6_addr_string(buf, end, ptr, spec, fmt);
-	case '4':
-		return ip4_addr_string(buf, end, ptr, spec, fmt);
+	switch (*f1) {
+	case '6': {
+		vs_cbytes_t addr;
+
+		__unsafe {
+			addr = __unsafe_forge_bidi_indexable(const u8 *, ptr, 16);
+		}
+		return ip6_addr_string(buf, end, addr, spec, fmt);
+	}
+	case '4': {
+		vs_cbytes_t addr;
+
+		__unsafe {
+			addr = __unsafe_forge_bidi_indexable(const u8 *, ptr, 4);
+		}
+		return ip4_addr_string(buf, end, addr, spec, fmt);
+	}
 	case 'S': {
+#ifdef __SAFE_C__
+		const union {
+			struct sockaddr		raw;
+			struct sockaddr_in	v4;
+			struct sockaddr_in6	v6;
+		} *__single sa;
+
+		__unsafe {
+			sa = (const void *)ptr;
+		}
+#else
 		const union {
 			struct sockaddr		raw;
 			struct sockaddr_in	v4;
 			struct sockaddr_in6	v6;
 		} *sa = ptr;
+#endif
 
 		switch (sa->raw.sa_family) {
 		case AF_INET:
@@ -1651,22 +1879,27 @@ char *ip_addr_string(char *buf, char *end, const void *ptr,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t escaped_string(vs_buf_t buf, vs_buf_t end, u8 *__single __safec_nullable addr,
+			struct printf_spec spec, const char *fmt)
+#else
 char *escaped_string(char *buf, char *end, u8 *addr, struct printf_spec spec,
 		     const char *fmt)
+#endif
 {
 	bool found = true;
-	int count = 1;
 	unsigned int flags = 0;
 	int len;
 
 	if (spec.field_width == 0)
 		return buf;				/* nothing to print */
 
-	if (check_pointer(&buf, end, addr, spec))
+	if (check_pointer(&buf, end, addr, spec) || !addr)
 		return buf;
 
-	do {
-		switch (fmt[count++]) {
+	while (found && *fmt) {
+		fmt++;
+		switch (*fmt) {
 		case 'a':
 			flags |= ESCAPE_ANY;
 			break;
@@ -1692,7 +1925,7 @@ char *escaped_string(char *buf, char *end, u8 *addr, struct printf_spec spec,
 			found = false;
 			break;
 		}
-	} while (found);
+	}
 
 	if (!flags)
 		flags = ESCAPE_ANY_NP;
@@ -1704,44 +1937,92 @@ char *escaped_string(char *buf, char *end, u8 *addr, struct printf_spec spec,
 	 * the given buffer, and returns the total size of the output
 	 * had the buffer been big enough.
 	 */
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated esrc;
+		char dummy;
+		size_t osz = buf < end ? end - buf : 0;
+		char *__single edst = osz ? buf : &dummy;
+
+		__unsafe {
+			esrc = __unsafe_forge_null_terminated(const char *, addr);
+		}
+		buf += string_escape_mem(esrc, len, edst, osz, flags, "");
+	}
+#else
 	buf += string_escape_mem(addr, len, buf, buf < end ? end - buf : 0, flags, NULL);
+#endif
 
 	return buf;
 }
 
+#ifndef __SAFE_C__
 __diag_push();
 __diag_ignore(GCC, all, "-Wsuggest-attribute=format",
 	      "Not a valid __printf() conversion candidate.");
+#endif
+#ifdef __SAFE_C__
+static vs_buf_t va_format(vs_buf_t buf, vs_buf_t end, struct va_format *__single __safec_nullable va_fmt,
+			  struct printf_spec spec)
+#else
 static char *va_format(char *buf, char *end, struct va_format *va_fmt,
 		       struct printf_spec spec)
+#endif
 {
 	va_list va;
 
-	if (check_pointer(&buf, end, va_fmt, spec))
+	if (check_pointer(&buf, end, va_fmt, spec) || !va_fmt)
 		return buf;
 
 	va_copy(va, *va_fmt->va);
+#ifdef __SAFE_C__
+	if (end > buf) {
+		__unsafe {
+			buf += vsnprintf(buf, end - buf, va_fmt->fmt, va);
+		}
+	} else {
+		char *__single null_buf;
+
+		__unsafe {
+			null_buf = __unsafe_forge_single(char *, NULL);
+			buf += vsnprintf(null_buf, 0, va_fmt->fmt, va);
+		}
+	}
+#else
 	buf += vsnprintf(buf, end > buf ? end - buf : 0, va_fmt->fmt, va);
+#endif
 	va_end(va);
 
 	return buf;
 }
+#ifndef __SAFE_C__
 __diag_pop();
+#endif
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t uuid_string(vs_buf_t buf, vs_buf_t end, const u8 *__single __safec_nullable addr,
+		     struct printf_spec spec, const char *fmt)
+#else
 char *uuid_string(char *buf, char *end, const u8 *addr,
 		  struct printf_spec spec, const char *fmt)
+#endif
 {
 	char uuid[UUID_STRING_LEN + 1];
 	char *p = uuid;
 	int i;
 	const u8 *index = uuid_index;
 	bool uc = false;
+	vs_cbytes_t u;
 
-	if (check_pointer(&buf, end, addr, spec))
+	if (check_pointer(&buf, end, addr, spec) || !addr)
 		return buf;
 
-	switch (*(++fmt)) {
+	__unsafe {
+		u = __unsafe_forge_bidi_indexable(const u8 *, addr, 16);
+	}
+
+	switch (*fmt ? *(fmt + 1) : '\0') {
 	case 'L':
 		uc = true;
 		fallthrough;
@@ -1755,9 +2036,9 @@ char *uuid_string(char *buf, char *end, const u8 *addr,
 
 	for (i = 0; i < 16; i++) {
 		if (uc)
-			p = hex_byte_pack_upper(p, addr[index[i]]);
+			p = hex_byte_pack_upper(p, u[index[i]]);
 		else
-			p = hex_byte_pack(p, addr[index[i]]);
+			p = hex_byte_pack(p, u[index[i]]);
 		switch (i) {
 		case 3:
 		case 5:
@@ -1774,18 +2055,20 @@ char *uuid_string(char *buf, char *end, const u8 *addr,
 }
 
 static noinline_for_stack
-char *netdev_bits(char *buf, char *end, const void *addr,
-		  struct printf_spec spec,  const char *fmt)
+vs_buf_t netdev_bits(vs_buf_t buf, vs_buf_t end, vs_cptr_t addr,
+		     struct printf_spec spec,  const char *fmt)
 {
 	unsigned long long num;
 	int size;
 
-	if (check_pointer(&buf, end, addr, spec))
+	if (check_pointer(&buf, end, addr, spec) || !addr)
 		return buf;
 
-	switch (fmt[1]) {
+	switch (*fmt ? *(fmt + 1) : '\0') {
 	case 'F':
-		num = *(const netdev_features_t *)addr;
+		__unsafe {
+			num = *(const netdev_features_t *)addr;
+		}
 		size = sizeof(netdev_features_t);
 		break;
 	default:
@@ -1796,25 +2079,33 @@ char *netdev_bits(char *buf, char *end, const void *addr,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t fourcc_string(vs_buf_t buf, vs_buf_t end, const u32 *__single __safec_nullable fourcc,
+		       struct printf_spec spec, const char *fmt)
+#else
 char *fourcc_string(char *buf, char *end, const u32 *fourcc,
 		    struct printf_spec spec, const char *fmt)
+#endif
 {
 	char output[sizeof("0123 little-endian (0x01234567)")];
 	char *p = output;
 	unsigned int i;
 	bool pixel_fmt = false;
 	u32 orig, val;
+	const char *f1 = *fmt ? fmt + 1 : fmt;
+	const char *__null_terminated f2;
 
-	if (fmt[1] != 'c')
+	if (*f1 != 'c')
 		return error_string(buf, end, "(%p4?)", spec);
 
-	if (check_pointer(&buf, end, fourcc, spec))
+	if (check_pointer(&buf, end, fourcc, spec) || !fourcc)
 		return buf;
 
 	orig = get_unaligned(fourcc);
-	switch (fmt[2]) {
+	f2 = *f1 ? f1 + 1 : f1;
+	switch (*f2) {
 	case 'h':
-		if (fmt[3] == 'R')
+		if (*(f2 + 1) == 'R')
 			orig = swab32(orig);
 		break;
 	case 'l':
@@ -1841,9 +2132,11 @@ char *fourcc_string(char *buf, char *end, const u32 *fourcc,
 	}
 
 	if (pixel_fmt) {
+		const char *es = orig & BIT(31) ? "big-endian" : "little-endian";
+
 		*p++ = ' ';
-		strcpy(p, orig & BIT(31) ? "big-endian" : "little-endian");
-		p += strlen(p);
+		while (*es)
+			*p++ = *es++;
 	}
 
 	*p++ = ' ';
@@ -1856,23 +2149,27 @@ char *fourcc_string(char *buf, char *end, const u32 *fourcc,
 }
 
 static noinline_for_stack
-char *address_val(char *buf, char *end, const void *addr,
-		  struct printf_spec spec, const char *fmt)
+vs_buf_t address_val(vs_buf_t buf, vs_buf_t end, vs_cptr_t addr,
+		     struct printf_spec spec, const char *fmt)
 {
 	unsigned long long num;
 	int size;
 
-	if (check_pointer(&buf, end, addr, spec))
+	if (check_pointer(&buf, end, addr, spec) || !addr)
 		return buf;
 
-	switch (fmt[1]) {
+	switch (*fmt ? *(fmt + 1) : '\0') {
 	case 'd':
-		num = *(const dma_addr_t *)addr;
+		__unsafe {
+			num = *(const dma_addr_t *)addr;
+		}
 		size = sizeof(dma_addr_t);
 		break;
 	case 'p':
 	default:
-		num = *(const phys_addr_t *)addr;
+		__unsafe {
+			num = *(const phys_addr_t *)addr;
+		}
 		size = sizeof(phys_addr_t);
 		break;
 	}
@@ -1881,7 +2178,7 @@ char *address_val(char *buf, char *end, const void *addr,
 }
 
 static noinline_for_stack
-char *date_str(char *buf, char *end, const struct rtc_time *tm, bool r)
+vs_buf_t date_str(vs_buf_t buf, vs_buf_t end, const struct rtc_time *tm, bool r)
 {
 	int year = tm->tm_year + (r ? 0 : 1900);
 	int mon = tm->tm_mon + (r ? 0 : 1);
@@ -1900,7 +2197,7 @@ char *date_str(char *buf, char *end, const struct rtc_time *tm, bool r)
 }
 
 static noinline_for_stack
-char *time_str(char *buf, char *end, const struct rtc_time *tm, bool r)
+vs_buf_t time_str(vs_buf_t buf, vs_buf_t end, const struct rtc_time *tm, bool r)
 {
 	buf = number(buf, end, tm->tm_hour, default_dec02_spec);
 	if (buf < end)
@@ -1916,27 +2213,30 @@ char *time_str(char *buf, char *end, const struct rtc_time *tm, bool r)
 }
 
 static noinline_for_stack
-char *rtc_str(char *buf, char *end, const struct rtc_time *tm,
-	      struct printf_spec spec, const char *fmt)
+vs_buf_t rtc_str(vs_buf_t buf, vs_buf_t end, const struct rtc_time *tm,
+		 struct printf_spec spec, const char *fmt)
 {
 	bool have_t = true, have_d = true;
 	bool raw = false, iso8601_separator = true;
 	bool found = true;
-	int count = 2;
+	const char *f = *fmt ? fmt + 1 : fmt;
 
-	switch (fmt[count]) {
+	if (*f)
+		f++;
+
+	switch (*f) {
 	case 'd':
 		have_t = false;
-		count++;
+		f++;
 		break;
 	case 't':
 		have_d = false;
-		count++;
+		f++;
 		break;
 	}
 
-	do {
-		switch (fmt[count++]) {
+	while (found && *f) {
+		switch (*f++) {
 		case 'r':
 			raw = true;
 			break;
@@ -1947,7 +2247,7 @@ char *rtc_str(char *buf, char *end, const struct rtc_time *tm,
 			found = false;
 			break;
 		}
-	} while (found);
+	}
 
 	if (have_d)
 		buf = date_str(buf, end, tm, raw);
@@ -1963,8 +2263,8 @@ char *rtc_str(char *buf, char *end, const struct rtc_time *tm,
 }
 
 static noinline_for_stack
-char *time64_str(char *buf, char *end, const time64_t time,
-		 struct printf_spec spec, const char *fmt)
+vs_buf_t time64_str(vs_buf_t buf, vs_buf_t end, const time64_t time,
+		    struct printf_spec spec, const char *fmt)
 {
 	struct rtc_time rtc_time;
 	struct tm tm;
@@ -1986,8 +2286,8 @@ char *time64_str(char *buf, char *end, const time64_t time,
 }
 
 static noinline_for_stack
-char *timespec64_str(char *buf, char *end, const struct timespec64 *ts,
-		     struct printf_spec spec, const char *fmt)
+vs_buf_t timespec64_str(vs_buf_t buf, vs_buf_t end, const struct timespec64 *ts,
+			struct printf_spec spec, const char *fmt)
 {
 	static const struct printf_spec default_dec09_spec = {
 		.base = 10,
@@ -1995,8 +2295,9 @@ char *timespec64_str(char *buf, char *end, const struct timespec64 *ts,
 		.precision = -1,
 		.flags = ZEROPAD,
 	};
+	const char *f1 = *fmt ? fmt + 1 : fmt;
 
-	if (fmt[2] == 'p')
+	if (*f1 && *(f1 + 1) == 'p')
 		buf = number(buf, end, ts->tv_sec, default_dec_spec);
 	else
 		buf = time64_str(buf, end, ts->tv_sec, spec, fmt);
@@ -2008,32 +2309,43 @@ char *timespec64_str(char *buf, char *end, const struct timespec64 *ts,
 }
 
 static noinline_for_stack
-char *time_and_date(char *buf, char *end, void *ptr, struct printf_spec spec,
-		    const char *fmt)
+vs_buf_t time_and_date(vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr, struct printf_spec spec,
+		       const char *fmt)
 {
-	if (check_pointer(&buf, end, ptr, spec))
+	if (check_pointer(&buf, end, ptr, spec) || !ptr)
 		return buf;
 
-	switch (fmt[1]) {
+	switch (*fmt ? *(fmt + 1) : '\0') {
 	case 'R':
-		return rtc_str(buf, end, (const struct rtc_time *)ptr, spec, fmt);
+		__unsafe {
+			return rtc_str(buf, end, (const struct rtc_time *)ptr, spec, fmt);
+		}
 	case 'S':
-		return timespec64_str(buf, end, (const struct timespec64 *)ptr, spec, fmt);
+		__unsafe {
+			return timespec64_str(buf, end, (const struct timespec64 *)ptr, spec, fmt);
+		}
 	case 'T':
-		return time64_str(buf, end, *(const time64_t *)ptr, spec, fmt);
+		__unsafe {
+			return time64_str(buf, end, *(const time64_t *)ptr, spec, fmt);
+		}
 	default:
 		return error_string(buf, end, "(%pt?)", spec);
 	}
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t clock(vs_buf_t buf, vs_buf_t end, struct clk *__single __safec_nullable clk,
+	       struct printf_spec spec, const char *fmt)
+#else
 char *clock(char *buf, char *end, struct clk *clk, struct printf_spec spec,
 	    const char *fmt)
+#endif
 {
 	if (!IS_ENABLED(CONFIG_HAVE_CLK))
 		return error_string(buf, end, "(%pC?)", spec);
 
-	if (check_pointer(&buf, end, clk, spec))
+	if (check_pointer(&buf, end, clk, spec) || !clk)
 		return buf;
 
 #ifdef CONFIG_COMMON_CLK
@@ -2044,17 +2356,25 @@ char *clock(char *buf, char *end, struct clk *clk, struct printf_spec spec,
 }
 
 static
-char *format_flags(char *buf, char *end, unsigned long flags,
-					const struct trace_print_flags *names)
+vs_buf_t format_flags(vs_buf_t buf, vs_buf_t end, unsigned long flags,
+		      vs_tpf_t names)
 {
 	unsigned long mask;
+	vs_cstr_t name;
 
-	for ( ; flags && names->name; names++) {
-		mask = names->mask;
-		if ((flags & mask) != mask)
+	for (;;) {
+		__unsafe {
+			name = names->name;
+			mask = names->mask;
+		}
+		if (!flags || !name)
+			break;
+		if ((flags & mask) != mask) {
+			__unsafe { names++; }
 			continue;
+		}
 
-		buf = string(buf, end, names->name, default_str_spec);
+		buf = string(buf, end, name, default_str_spec);
 
 		flags &= ~mask;
 		if (flags) {
@@ -2062,6 +2382,7 @@ char *format_flags(char *buf, char *end, unsigned long flags,
 				*buf = '|';
 			buf++;
 		}
+		__unsafe { names++; }
 	}
 
 	if (flags)
@@ -2092,7 +2413,7 @@ static const struct page_flags_fields pff[] = {
 };
 
 static
-char *format_page_flags(char *buf, char *end, unsigned long flags)
+vs_buf_t format_page_flags(vs_buf_t buf, vs_buf_t end, unsigned long flags)
 {
 	unsigned long main_flags = flags & PAGEFLAGS_MASK;
 	bool append = false;
@@ -2105,7 +2426,10 @@ char *format_page_flags(char *buf, char *end, unsigned long flags)
 
 	/* Page flags from the main area. */
 	if (main_flags) {
-		buf = format_flags(buf, end, main_flags, pageflag_names);
+		vs_tpf_t pnames;
+
+		__unsafe { pnames = pageflag_names; }
+		buf = format_flags(buf, end, main_flags, pnames);
 		append = true;
 	}
 
@@ -2139,25 +2463,33 @@ char *format_page_flags(char *buf, char *end, unsigned long flags)
 }
 
 static noinline_for_stack
-char *flags_string(char *buf, char *end, void *flags_ptr,
-		   struct printf_spec spec, const char *fmt)
+vs_buf_t flags_string(vs_buf_t buf, vs_buf_t end, vs_ptr_t flags_ptr,
+		      struct printf_spec spec, const char *fmt)
 {
 	unsigned long flags;
-	const struct trace_print_flags *names;
+	vs_tpf_t names;
 
-	if (check_pointer(&buf, end, flags_ptr, spec))
+	if (check_pointer(&buf, end, flags_ptr, spec) || !flags_ptr)
 		return buf;
 
-	switch (fmt[1]) {
-	case 'p':
-		return format_page_flags(buf, end, *(unsigned long *)flags_ptr);
+	switch (*fmt ? *(fmt + 1) : '\0') {
+	case 'p': {
+		unsigned long pflags;
+
+		__unsafe { pflags = *(unsigned long *)flags_ptr; }
+		return format_page_flags(buf, end, pflags);
+	}
 	case 'v':
-		flags = *(unsigned long *)flags_ptr;
-		names = vmaflag_names;
+		__unsafe {
+			flags = *(unsigned long *)flags_ptr;
+			names = vmaflag_names;
+		}
 		break;
 	case 'g':
-		flags = (__force unsigned long)(*(gfp_t *)flags_ptr);
-		names = gfpflag_names;
+		__unsafe {
+			flags = (__force unsigned long)(*(gfp_t *)flags_ptr);
+			names = gfpflag_names;
+		}
 		break;
 	default:
 		return error_string(buf, end, "(%pG?)", spec);
@@ -2167,8 +2499,8 @@ char *flags_string(char *buf, char *end, void *flags_ptr,
 }
 
 static noinline_for_stack
-char *fwnode_full_name_string(struct fwnode_handle *fwnode, char *buf,
-			      char *end)
+vs_buf_t fwnode_full_name_string(struct fwnode_handle *fwnode, vs_buf_t buf,
+				 vs_buf_t end)
 {
 	int depth;
 
@@ -2194,13 +2526,18 @@ char *fwnode_full_name_string(struct fwnode_handle *fwnode, char *buf,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t device_node_string(vs_buf_t buf, vs_buf_t end, struct device_node *__single __safec_nullable dn,
+			    struct printf_spec spec, const char *fmt)
+#else
 char *device_node_string(char *buf, char *end, struct device_node *dn,
 			 struct printf_spec spec, const char *fmt)
+#endif
 {
 	char tbuf[sizeof("xxxx") + 1];
-	const char *p;
+	vs_cstr_t p;
 	int ret;
-	char *buf_start = buf;
+	vs_buf_t buf_start = buf;
 	struct property *prop;
 	bool has_mult, pass;
 
@@ -2213,7 +2550,7 @@ char *device_node_string(char *buf, char *end, struct device_node *dn,
 	if (!IS_ENABLED(CONFIG_OF))
 		return error_string(buf, end, "(%pOF?)", spec);
 
-	if (check_pointer(&buf, end, dn, spec))
+	if (check_pointer(&buf, end, dn, spec) || !dn)
 		return buf;
 
 	/* simple case without anything any more format specifiers */
@@ -2221,7 +2558,7 @@ char *device_node_string(char *buf, char *end, struct device_node *dn,
 	if (fmt[0] == '\0' || strcspn(fmt,"fnpPFcC") > 0)
 		fmt = "f";
 
-	for (pass = false; strspn(fmt,"fnpPFcC"); fmt++, pass = true) {
+	for (pass = false; *fmt && strspn(fmt,"fnpPFcC"); fmt++, pass = true) {
 		int precision;
 		if (pass) {
 			if (buf < end)
@@ -2234,22 +2571,24 @@ char *device_node_string(char *buf, char *end, struct device_node *dn,
 			buf = fwnode_full_name_string(of_fwnode_handle(dn), buf,
 						      end);
 			break;
-		case 'n':	/* name */
-			p = fwnode_get_name(of_fwnode_handle(dn));
+		case 'n': {	/* name */
+			const char *name = fwnode_get_name(of_fwnode_handle(dn));
 			precision = str_spec.precision;
-			str_spec.precision = strchrnul(p, '@') - p;
-			buf = string(buf, end, p, str_spec);
+			str_spec.precision = strchrnul(name, '@') - name;
+			buf = string(buf, end, name, str_spec);
 			str_spec.precision = precision;
 			break;
+		}
 		case 'p':	/* phandle */
 			buf = number(buf, end, (unsigned int)dn->phandle, default_dec_spec);
 			break;
-		case 'P':	/* path-spec */
-			p = fwnode_get_name(of_fwnode_handle(dn));
-			if (!p[1])
-				p = "/";
-			buf = string(buf, end, p, str_spec);
+		case 'P': {	/* path-spec */
+			const char *name = fwnode_get_name(of_fwnode_handle(dn));
+			if (!*name || !*(name + 1))
+				name = "/";
+			buf = string(buf, end, name, str_spec);
 			break;
+		}
 		case 'F':	/* flags */
 			tbuf[0] = of_node_check_flag(dn, OF_DYNAMIC) ? 'D' : '-';
 			tbuf[1] = of_node_check_flag(dn, OF_DETACHED) ? 'd' : '-';
@@ -2258,11 +2597,13 @@ char *device_node_string(char *buf, char *end, struct device_node *dn,
 			tbuf[4] = 0;
 			buf = string_nocheck(buf, end, tbuf, str_spec);
 			break;
-		case 'c':	/* major compatible string */
-			ret = of_property_read_string(dn, "compatible", &p);
+		case 'c': {	/* major compatible string */
+			const char *__null_terminated cstr;
+			ret = of_property_read_string(dn, "compatible", &cstr);
 			if (!ret)
-				buf = string(buf, end, p, str_spec);
+				buf = string(buf, end, cstr, str_spec);
 			break;
+		}
 		case 'C':	/* full compatible string */
 			has_mult = false;
 			of_property_for_each_string(dn, "compatible", prop, p) {
@@ -2284,21 +2625,26 @@ char *device_node_string(char *buf, char *end, struct device_node *dn,
 }
 
 static noinline_for_stack
+#ifdef __SAFE_C__
+vs_buf_t fwnode_string(vs_buf_t buf, vs_buf_t end, struct fwnode_handle *__single __safec_nullable fwnode,
+		       struct printf_spec spec, const char *fmt)
+#else
 char *fwnode_string(char *buf, char *end, struct fwnode_handle *fwnode,
 		    struct printf_spec spec, const char *fmt)
+#endif
 {
 	struct printf_spec str_spec = spec;
-	char *buf_start = buf;
+	vs_buf_t buf_start = buf;
 
 	str_spec.field_width = -1;
 
 	if (*fmt != 'w')
 		return error_string(buf, end, "(%pf?)", spec);
 
-	if (check_pointer(&buf, end, fwnode, spec))
-		return buf;
-
 	fmt++;
+
+	if (check_pointer(&buf, end, fwnode, spec) || !fwnode)
+		return buf;
 
 	switch (*fmt) {
 	case 'P':	/* name */
@@ -2314,12 +2660,25 @@ char *fwnode_string(char *buf, char *end, struct fwnode_handle *fwnode,
 }
 
 static noinline_for_stack
-char *resource_or_range(const char *fmt, char *buf, char *end, void *ptr,
-			struct printf_spec spec)
+vs_buf_t resource_or_range(const char *fmt, vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
+			   struct printf_spec spec)
 {
-	if (*fmt == 'r' && fmt[1] == 'a')
+	if (*fmt == 'r' && *(fmt + 1) == 'a') {
+#ifdef __SAFE_C__
+		__unsafe {
+			return range_string(buf, end, (const struct range *)ptr, spec, fmt);
+		}
+#else
 		return range_string(buf, end, ptr, spec, fmt);
+#endif
+	}
+#ifdef __SAFE_C__
+	__unsafe {
+		return resource_string(buf, end, (struct resource *)ptr, spec, fmt);
+	}
+#else
 	return resource_string(buf, end, ptr, spec, fmt);
+#endif
 }
 
 void __init hash_pointers_finalize(bool slub_debug)
@@ -2357,36 +2716,50 @@ void __init hash_pointers_finalize(bool slub_debug)
 	pr_warn("**********************************************************\n");
 }
 
-static int __init hash_pointers_mode_parse(char *str)
+static int __init __hash_pointers_mode_parse(vs_cstr_t s)
 {
 	/* Avoid stale no_hash_pointers state when hash_pointers overrides it */
 	no_hash_pointers = false;
 
-	if (!str) {
+	if (!s) {
 		pr_warn("Hash pointers mode empty; falling back to auto.\n");
 		hash_pointers_mode = HASH_PTR_AUTO;
-	} else if (strcmp(str, "auto") == 0) {
+	} else if (strcmp(s, "auto") == 0) {
 		pr_info("Hash pointers mode set to auto.\n");
 		hash_pointers_mode = HASH_PTR_AUTO;
-	} else if (strcmp(str, "never") == 0) {
+	} else if (strcmp(s, "never") == 0) {
 		pr_info("Hash pointers mode set to never.\n");
 		hash_pointers_mode = HASH_PTR_NEVER;
 		no_hash_pointers = true;
-	} else if (strcmp(str, "always") == 0) {
+	} else if (strcmp(s, "always") == 0) {
 		pr_info("Hash pointers mode set to always.\n");
 		hash_pointers_mode = HASH_PTR_ALWAYS;
 	} else {
-		pr_warn("Unknown hash_pointers mode '%s' specified; assuming auto.\n", str);
+		pr_warn("Unknown hash_pointers mode '%s' specified; assuming auto.\n", s);
 		hash_pointers_mode = HASH_PTR_AUTO;
 	}
 
 	return 0;
 }
+
+static int __init hash_pointers_mode_parse(char *str)
+{
+#ifdef __SAFE_C__
+	vs_cstr_t s;
+
+	__unsafe {
+		s = str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
+	}
+	return __hash_pointers_mode_parse(s);
+#else
+	return __hash_pointers_mode_parse(str);
+#endif
+}
 early_param("hash_pointers", hash_pointers_mode_parse);
 
 static int __init no_hash_pointers_enable(char *str)
 {
-	return hash_pointers_mode_parse("never");
+	return __hash_pointers_mode_parse("never");
 }
 early_param("no_hash_pointers", no_hash_pointers_enable);
 
@@ -2530,13 +2903,14 @@ early_param("no_hash_pointers", no_hash_pointers_enable);
  * See rust/kernel/print.rs for details.
  */
 static noinline_for_stack
-char *pointer(const char *fmt, char *buf, char *end, void *ptr,
-	      struct printf_spec spec)
+vs_buf_t pointer(const char *fmt, vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
+		 struct printf_spec spec)
 {
 	switch (*fmt) {
 	case 'S':
 	case 's':
-		ptr = dereference_symbol_descriptor(ptr);
+		if (ptr)
+			ptr = dereference_symbol_descriptor(ptr);
 		fallthrough;
 	case 'B':
 		return symbol_string(buf, end, ptr, spec, fmt);
@@ -2544,20 +2918,44 @@ char *pointer(const char *fmt, char *buf, char *end, void *ptr,
 	case 'r':
 		return resource_or_range(fmt, buf, end, ptr, spec);
 	case 'h':
+#ifdef __SAFE_C__
+		__unsafe {
+			return hex_string(buf, end, (u8 *)ptr, spec, fmt);
+		}
+#else
 		return hex_string(buf, end, ptr, spec, fmt);
+#endif
 	case 'b':
-		switch (fmt[1]) {
+		switch (*(fmt + 1)) {
 		case 'l':
+#ifdef __SAFE_C__
+			__unsafe {
+				return bitmap_list_string(buf, end, (const unsigned long *)ptr, spec, fmt);
+			}
+#else
 			return bitmap_list_string(buf, end, ptr, spec, fmt);
+#endif
 		default:
+#ifdef __SAFE_C__
+			__unsafe {
+				return bitmap_string(buf, end, (const unsigned long *)ptr, spec, fmt);
+			}
+#else
 			return bitmap_string(buf, end, ptr, spec, fmt);
+#endif
 		}
 	case 'M':			/* Colon separated: 00:01:02:03:04:05 */
 	case 'm':			/* Contiguous: 000102030405 */
 					/* [mM]F (FDDI) */
 					/* [mM]R (Reverse order; Bluetooth) */
 					/* [mM][FR][U] (One of the above in the upper case) */
+#ifdef __SAFE_C__
+		__unsafe {
+			return mac_address_string(buf, end, (u8 *)ptr, spec, fmt);
+		}
+#else
 		return mac_address_string(buf, end, ptr, spec, fmt);
+#endif
 	case 'I':			/* Formatted IP supported
 					 * 4:	1.2.3.4
 					 * 6:	0001:0203:...:0708
@@ -2567,40 +2965,118 @@ char *pointer(const char *fmt, char *buf, char *end, void *ptr,
 					 * 4:	001.002.003.004
 					 * 6:   000102...0f
 					 */
+#ifdef __SAFE_C__
+		__unsafe {
+			return ip_addr_string(buf, end, (const void *)ptr, spec, fmt);
+		}
+#else
 		return ip_addr_string(buf, end, ptr, spec, fmt);
+#endif
 	case 'E':
+#ifdef __SAFE_C__
+		__unsafe {
+			return escaped_string(buf, end, (u8 *)ptr, spec, fmt);
+		}
+#else
 		return escaped_string(buf, end, ptr, spec, fmt);
+#endif
 	case 'U':
+#ifdef __SAFE_C__
+		__unsafe {
+			return uuid_string(buf, end, (const u8 *)ptr, spec, fmt);
+		}
+#else
 		return uuid_string(buf, end, ptr, spec, fmt);
+#endif
 	case 'V':
+#ifdef __SAFE_C__
+		__unsafe {
+			return va_format(buf, end, (struct va_format *)ptr, spec);
+		}
+#else
 		return va_format(buf, end, ptr, spec);
+#endif
 	case 'K':
 		return restricted_pointer(buf, end, ptr, spec);
 	case 'N':
 		return netdev_bits(buf, end, ptr, spec, fmt);
 	case '4':
+#ifdef __SAFE_C__
+		__unsafe {
+			return fourcc_string(buf, end, (const u32 *)ptr, spec, fmt);
+		}
+#else
 		return fourcc_string(buf, end, ptr, spec, fmt);
+#endif
 	case 'a':
 		return address_val(buf, end, ptr, spec, fmt);
 	case 'd':
+#ifdef __SAFE_C__
+		__unsafe {
+			return dentry_name(buf, end, (const struct dentry *)ptr, spec, fmt);
+		}
+#else
 		return dentry_name(buf, end, ptr, spec, fmt);
+#endif
 	case 't':
+#ifdef __SAFE_C__
+		__unsafe {
+			return time_and_date(buf, end, (void *)ptr, spec, fmt);
+		}
+#else
 		return time_and_date(buf, end, ptr, spec, fmt);
+#endif
 	case 'C':
+#ifdef __SAFE_C__
+		__unsafe {
+			return clock(buf, end, (struct clk *)ptr, spec, fmt);
+		}
+#else
 		return clock(buf, end, ptr, spec, fmt);
+#endif
 	case 'D':
+#ifdef __SAFE_C__
+		__unsafe {
+			return file_dentry_name(buf, end, (const struct file *)ptr, spec, fmt);
+		}
+#else
 		return file_dentry_name(buf, end, ptr, spec, fmt);
+#endif
 #ifdef CONFIG_BLOCK
 	case 'g':
+#ifdef __SAFE_C__
+		__unsafe {
+			return bdev_name(buf, end, (struct block_device *)ptr, spec, fmt);
+		}
+#else
 		return bdev_name(buf, end, ptr, spec, fmt);
+#endif
 #endif
 
 	case 'G':
+#ifdef __SAFE_C__
+		__unsafe {
+			return flags_string(buf, end, (void *)ptr, spec, fmt);
+		}
+#else
 		return flags_string(buf, end, ptr, spec, fmt);
+#endif
 	case 'O':
+#ifdef __SAFE_C__
+		__unsafe {
+			return device_node_string(buf, end, (struct device_node *)ptr, spec, fmt + 1);
+		}
+#else
 		return device_node_string(buf, end, ptr, spec, fmt + 1);
+#endif
 	case 'f':
+#ifdef __SAFE_C__
+		__unsafe {
+			return fwnode_string(buf, end, (struct fwnode_handle *)ptr, spec, fmt + 1);
+		}
+#else
 		return fwnode_string(buf, end, ptr, spec, fmt + 1);
+#endif
 	case 'A':
 		if (!IS_ENABLED(CONFIG_RUST)) {
 			WARN_ONCE(1, "Please remove %%pA from non-Rust code\n");
@@ -2616,9 +3092,19 @@ char *pointer(const char *fmt, char *buf, char *end, void *ptr,
 		return err_ptr(buf, end, ptr, spec);
 	case 'u':
 	case 'k':
-		switch (fmt[1]) {
-		case 's':
+		switch (*(fmt + 1)) {
+		case 's': {
+#ifdef __SAFE_C__
+			vs_cstr_t s;
+
+			__unsafe {
+				s = ptr ? __unsafe_forge_null_terminated(const char *, ptr) : NULL;
+			}
+			return string(buf, end, s, spec);
+#else
 			return string(buf, end, ptr, spec);
+#endif
+		}
 		default:
 			return error_string(buf, end, "(einval)", spec);
 		}
@@ -2719,11 +3205,13 @@ struct fmt format_decode(struct fmt fmt, struct printf_spec *spec)
 
 	/* Process flags. This also skips the first '%' */
 	spec->flags = 0;
-	do {
-		/* this also skips first '%' */
-		flag = spec_flag(*++fmt.str);
-		spec->flags |= flag;
-	} while (flag);
+	if (*fmt.str) {
+		fmt.str++;
+		while (*fmt.str && (flag = spec_flag(*fmt.str)) != 0) {
+			fmt.str++;
+			spec->flags |= flag;
+		}
+	}
 
 	/* get field width */
 	spec->field_width = -1;
@@ -2793,21 +3281,22 @@ qualifier:
 	};
 
 	const struct format_state *p = lookup_state + (u8)*fmt.str;
-	if (p->size) {
+	if (*fmt.str && p->size) {
 		fmt.size = p->size;
-		if (p->flags_or_double_size && fmt.str[0] == fmt.str[1]) {
+		if (p->flags_or_double_size && *fmt.str == *(fmt.str + 1)) {
 			fmt.size = p->flags_or_double_size;
 			fmt.str++;
 		}
-		fmt.str++;
-		p = lookup_state + *fmt.str;
+		if (*fmt.str)
+			fmt.str++;
+		p = lookup_state + (u8)*fmt.str;
 	}
-	if (p->state) {
+	if (*fmt.str && p->state) {
+		fmt.str++;
 		if (p->base)
 			spec->base = p->base;
 		spec->flags |= p->flags_or_double_size;
 		fmt.state = p->state;
-		fmt.str++;
 		return fmt;
 	}
 
@@ -2862,7 +3351,7 @@ static unsigned long long convert_num_spec(unsigned int val, int size, struct pr
  */
 int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
 {
-	char *str, *end;
+	vs_buf_t str, end;
 	size_t ret_size;
 	struct printf_spec spec = {0};
 	struct fmt fmt = {
@@ -2875,6 +3364,22 @@ int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
 	if (WARN_ON_ONCE(size > INT_MAX))
 		return 0;
 
+#ifdef __SAFE_C__
+	{
+		uintptr_t raw_buf = (uintptr_t)buf;
+		uintptr_t raw_end = raw_buf + size;
+
+		/* Make sure end is always >= buf */
+		if (raw_end < raw_buf) {
+			raw_end = (uintptr_t)-1;
+			size = raw_end - raw_buf;
+		}
+		__unsafe {
+			str = __unsafe_forge_bidi_indexable(char *, buf, size);
+		}
+		end = str + size;
+	}
+#else
 	str = buf;
 	end = buf + size;
 
@@ -2883,6 +3388,7 @@ int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
 		end = ((void *)-1);
 		size = end - buf;
 	}
+#endif
 
 	while (*fmt.str) {
 		const char *old_fmt = fmt.str;
@@ -2896,7 +3402,9 @@ int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
 				int copy = read;
 				if (copy > end - str)
 					copy = end - str;
-				memcpy(str, old_fmt, copy);
+				__unsafe {
+					memcpy(str, __unsafe_forge_bidi_indexable(const void *, old_fmt, copy), copy);
+				}
 			}
 			str += read;
 			continue;
@@ -2905,21 +3413,31 @@ int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
 		case FORMAT_STATE_NUM: {
 			unsigned long long num;
 
-			if (fmt.size > sizeof(int))
-				num = va_arg(args, long long);
-			else
-				num = convert_num_spec(va_arg(args, int), fmt.size, spec);
+			__unsafe {
+				if (fmt.size > sizeof(int))
+					num = va_arg(args, long long);
+				else
+					num = convert_num_spec(va_arg(args, int), fmt.size, spec);
+			}
 			str = number(str, end, num, spec);
 			continue;
 		}
 
-		case FORMAT_STATE_WIDTH:
-			set_field_width(&spec, va_arg(args, int));
-			continue;
+		case FORMAT_STATE_WIDTH: {
+			int w;
 
-		case FORMAT_STATE_PRECISION:
-			set_precision(&spec, va_arg(args, int));
+			__unsafe { w = va_arg(args, int); }
+			set_field_width(&spec, w);
 			continue;
+		}
+
+		case FORMAT_STATE_PRECISION: {
+			int p;
+
+			__unsafe { p = va_arg(args, int); }
+			set_precision(&spec, p);
+			continue;
+		}
 
 		case FORMAT_STATE_CHAR: {
 			char c;
@@ -2932,7 +3450,7 @@ int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
 
 				}
 			}
-			c = (unsigned char) va_arg(args, int);
+			__unsafe { c = (unsigned char)va_arg(args, int); }
 			if (str < end)
 				*str = c;
 			++str;
@@ -2944,16 +3462,31 @@ int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
 			continue;
 		}
 
-		case FORMAT_STATE_STR:
-			str = string(str, end, va_arg(args, char *), spec);
-			continue;
+		case FORMAT_STATE_STR: {
+#ifdef __SAFE_C__
+			vs_cstr_t s;
 
-		case FORMAT_STATE_PTR:
-			str = pointer(fmt.str, str, end, va_arg(args, void *),
-				      spec);
-			while (isalnum(*fmt.str))
+			__unsafe {
+				char *__single __safec_nullable raw_s =
+					__unsafe_forge_single(char *, va_arg(args, char *));
+				s = raw_s ? __unsafe_forge_null_terminated(const char *, raw_s) : NULL;
+			}
+			str = string(str, end, s, spec);
+#else
+			str = string(str, end, va_arg(args, char *), spec);
+#endif
+			continue;
+		}
+
+		case FORMAT_STATE_PTR: {
+			vs_ptr_t raw_ptr;
+
+			__unsafe { raw_ptr = __unsafe_forge_single(void *, va_arg(args, void *)); }
+			str = pointer(fmt.str, str, end, raw_ptr, spec);
+			while (*fmt.str && isalnum(*fmt.str))
 				fmt.str++;
 			continue;
+		}
 
 		case FORMAT_STATE_PERCENT_CHAR:
 			if (str < end)
@@ -3242,7 +3775,7 @@ int vbin_printf(u32 *bin_buf, size_t size, const char *fmt_str, va_list args)
 					end[-1] = '\0'; /* Must be nul terminated */
 			}
 			/* skip all alphanumeric pointer suffixes */
-			while (isalnum(*fmt.str))
+			while (*fmt.str && isalnum(*fmt.str))
 				fmt.str++;
 			break;
 
@@ -3406,7 +3939,7 @@ int bstr_printf(char *buf, size_t size, const char *fmt_str, const u32 *bin_buf)
 			if (process)
 				str = pointer(fmt.str, str, end, get_arg(void *), spec);
 
-			while (isalnum(*fmt.str))
+			while (*fmt.str && isalnum(*fmt.str))
 				fmt.str++;
 			continue;
 		}
@@ -3460,8 +3993,8 @@ EXPORT_SYMBOL_GPL(bstr_printf);
  */
 int vsscanf(const char *buf, const char *fmt, va_list args)
 {
-	const char *str = buf;
-	char *next;
+	const char *__null_terminated str = buf;
+	char *__single next;
 	char digit;
 	int num = 0;
 	u8 qualifier;
@@ -3478,15 +4011,18 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 		/* white space in format matches any amount of
 		 * white space, including none, in the input.
 		 */
-		if (isspace(*fmt)) {
-			fmt = skip_spaces(++fmt);
-			str = skip_spaces(str);
+		if (*fmt && isspace(*fmt)) {
+			fmt++;
+			fmt = vs_skip_spaces(fmt);
+			str = vs_skip_spaces(str);
 		}
 
 		/* anything that is not a conversion must match exactly */
 		if (*fmt != '%' && *fmt) {
-			if (*fmt++ != *str++)
+			if (!*str || *fmt != *str)
 				break;
+			fmt++;
+			str++;
 			continue;
 		}
 
@@ -3500,20 +4036,20 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 		if (*fmt == '*') {
 			if (!*str)
 				break;
-			while (!isspace(*fmt) && *fmt != '%' && *fmt) {
+			while (*fmt && !isspace(*fmt) && *fmt != '%') {
 				/* '%*[' not yet supported, invalid format */
 				if (*fmt == '[')
 					return num;
 				fmt++;
 			}
-			while (!isspace(*str) && *str)
+			while (*str && !isspace(*str))
 				str++;
 			continue;
 		}
 
 		/* get field width */
 		field_width = -1;
-		if (isdigit(*fmt)) {
+		if (*fmt && isdigit(*fmt)) {
 			field_width = skip_atoi(&fmt);
 			if (field_width <= 0)
 				break;
@@ -3540,8 +4076,10 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 
 		if (*fmt == 'n') {
 			/* return number of characters read so far */
-			*va_arg(args, int *) = str - buf;
 			++fmt;
+			__unsafe {
+				*va_arg(args, int *) = str - buf;
+			}
 			continue;
 		}
 
@@ -3554,27 +4092,47 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 		switch (*fmt++) {
 		case 'c':
 		{
+#ifdef __SAFE_C__
+			char *__unsafe_indexable s;
+
+			__unsafe { s = (char *)va_arg(args, char *); }
+#else
 			char *s = (char *)va_arg(args, char*);
+#endif
 			if (field_width == -1)
 				field_width = 1;
-			do {
-				*s++ = *str++;
-			} while (--field_width > 0 && *str);
+			while (field_width > 0 && *str) {
+				char ch = *str;
+
+				str++;
+				__unsafe { *s++ = ch; }
+				field_width--;
+			}
 			num++;
 		}
 		continue;
 		case 's':
 		{
+#ifdef __SAFE_C__
+			char *__unsafe_indexable s;
+
+			__unsafe { s = (char *)va_arg(args, char *); }
+#else
 			char *s = (char *)va_arg(args, char *);
+#endif
 			if (field_width == -1)
 				field_width = SHRT_MAX;
 			/* first, skip leading white space in buffer */
-			str = skip_spaces(str);
+			str = vs_skip_spaces(str);
 
 			/* now copy until next white space */
-			while (*str && !isspace(*str) && field_width--)
-				*s++ = *str++;
-			*s = '\0';
+			while (*str && !isspace(*str) && field_width--) {
+				char ch = *str;
+
+				str++;
+				__unsafe { *s++ = ch; }
+			}
+			__unsafe { *s = '\0'; }
 			num++;
 		}
 		continue;
@@ -3595,7 +4153,13 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 		 */
 		case '[':
 		{
+#ifdef __SAFE_C__
+			char *__unsafe_indexable s;
+
+			__unsafe { s = (char *)va_arg(args, char *); }
+#else
 			char *s = (char *)va_arg(args, char *);
+#endif
 			DECLARE_BITMAP(set, 256) = {0};
 			unsigned int len = 0;
 			bool negate = (*fmt == '^');
@@ -3607,8 +4171,13 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 			if (negate)
 				++fmt;
 
-			for ( ; *fmt && *fmt != ']'; ++fmt, ++len)
-				__set_bit((u8)*fmt, set);
+			while (*fmt && *fmt != ']') {
+				u8 c = (u8)*fmt;
+
+				++fmt;
+				__set_bit(c, set);
+				++len;
+			}
 
 			/* no ']' or no character set found */
 			if (!*fmt || !len)
@@ -3625,9 +4194,16 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 			if (!test_bit((u8)*str, set))
 				return num;
 
-			while (test_bit((u8)*str, set) && field_width--)
-				*s++ = *str++;
-			*s = '\0';
+			while (field_width > 0) {
+				char ch = *str;
+
+				if (!test_bit((u8)ch, set) || !*str)
+					break;
+				str++;
+				__unsafe { *s++ = ch; }
+				field_width--;
+			}
+			__unsafe { *s = '\0'; }
 			++num;
 		}
 		continue;
@@ -3648,8 +4224,9 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 			break;
 		case '%':
 			/* looking for '%' in str */
-			if (*str++ != '%')
+			if (*str != '%')
 				return num;
+			str++;
 			continue;
 		default:
 			/* invalid format; stop here */
@@ -3659,7 +4236,7 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 		/* have some sort of integer conversion.
 		 * first, skip white space in buffer.
 		 */
-		str = skip_spaces(str);
+		str = vs_skip_spaces(str);
 
 		digit = *str;
 		if (is_sign && digit == '-') {
@@ -3683,6 +4260,7 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 			val.u = simple_strntoull(str, &next, base,
 						 field_width >= 0 ? field_width : INT_MAX);
 
+		__unsafe {
 		switch (qualifier) {
 		case 'H':	/* that's 'hh' in format */
 			if (is_sign)
@@ -3718,11 +4296,14 @@ int vsscanf(const char *buf, const char *fmt, va_list args)
 				*va_arg(args, unsigned int *) = val.u;
 			break;
 		}
+		}
 		num++;
 
 		if (!next)
 			break;
-		str = next;
+		__unsafe {
+			str = __unsafe_forge_null_terminated(const char *, next);
+		}
 	}
 
 	return num;

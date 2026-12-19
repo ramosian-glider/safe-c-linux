@@ -51,7 +51,7 @@ struct __kfifo {
 	unsigned int	out;
 	unsigned int	mask;
 	unsigned int	esize;
-	void		*data;
+	void		*__safec_nullable data;
 };
 
 #define __STRUCT_KFIFO_COMMON(datatype, recsize, ptrtype) \
@@ -104,8 +104,13 @@ struct kfifo_rec_ptr_2 __STRUCT_KFIFO_PTR(unsigned char, 2, void);
  * array is a part of the structure and the fifo type where the array is
  * outside of the fifo structure.
  */
+#ifdef __SAFE_C__
+#define __is_kfifo_ptr(fifo) \
+	(sizeof((fifo)->buf) == 0)
+#else
 #define	__is_kfifo_ptr(fifo) \
 	(sizeof(*fifo) == sizeof(STRUCT_KFIFO_PTR(typeof(*(fifo)->type))))
+#endif
 
 /**
  * DECLARE_KFIFO_PTR - macro to declare a fifo pointer object
@@ -126,6 +131,20 @@ struct kfifo_rec_ptr_2 __STRUCT_KFIFO_PTR(unsigned char, 2, void);
  * INIT_KFIFO - Initialize a fifo declared by DECLARE_KFIFO
  * @fifo: name of the declared fifo datatype
  */
+#ifdef __SAFE_C__
+#define INIT_KFIFO(fifo) \
+(void)({ \
+	typeof(&(fifo)) __tmp = &(fifo); \
+	__unsafe { \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__kfifo->in = 0; \
+		__kfifo->out = 0; \
+		__kfifo->mask = __is_kfifo_ptr(__tmp) ? 0 : ARRAY_SIZE(__tmp->buf) - 1; \
+		__kfifo->esize = sizeof(*__tmp->buf); \
+		__kfifo->data = __is_kfifo_ptr(__tmp) ? NULL : __tmp->buf; \
+	} \
+})
+#else
 #define INIT_KFIFO(fifo) \
 (void)({ \
 	typeof(&(fifo)) __tmp = &(fifo); \
@@ -136,6 +155,7 @@ struct kfifo_rec_ptr_2 __STRUCT_KFIFO_PTR(unsigned char, 2, void);
 	__kfifo->esize = sizeof(*__tmp->buf); \
 	__kfifo->data = __is_kfifo_ptr(__tmp) ?  NULL : __tmp->buf; \
 })
+#endif
 
 /**
  * DEFINE_KFIFO - macro to define and initialize a fifo
@@ -183,6 +203,60 @@ __kfifo_int_must_check_helper(int val)
  * Return %true if fifo is initialized, otherwise %false.
  * Assumes the fifo was 0 before.
  */
+#ifdef __SAFE_C__
+#define kfifo_initialized(fifo) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __m; \
+	__unsafe { __m = __tmp->kfifo.mask; } \
+	__m; \
+})
+#define kfifo_esize(fifo) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __e; \
+	__unsafe { __e = __tmp->kfifo.esize; } \
+	__e; \
+})
+#define kfifo_recsize(fifo) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	size_t __r; \
+	__unsafe { __r = sizeof(*__tmp->rectype); } \
+	__r; \
+})
+#define kfifo_size(fifo) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __s; \
+	__unsafe { __s = __tmp->kfifo.mask + 1; } \
+	__s; \
+})
+#define kfifo_reset(fifo) \
+(void)({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	__unsafe { __tmp->kfifo.in = __tmp->kfifo.out = 0; } \
+})
+#define kfifo_reset_out(fifo) \
+(void)({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	__unsafe { __tmp->kfifo.out = __tmp->kfifo.in; } \
+})
+#define kfifo_len(fifo) \
+({ \
+	typeof(&*(fifo)) __tmpl = (fifo); \
+	unsigned int __l; \
+	__unsafe { __l = __tmpl->kfifo.in - __tmpl->kfifo.out; } \
+	__l; \
+})
+#define kfifo_is_empty(fifo) \
+({ \
+	typeof(&*(fifo)) __tmpq = (fifo); \
+	bool __e; \
+	__unsafe { __e = __tmpq->kfifo.in == __tmpq->kfifo.out; } \
+	__e; \
+})
+#else
 #define kfifo_initialized(fifo) ((fifo)->kfifo.mask)
 
 /**
@@ -250,6 +324,7 @@ __kfifo_int_must_check_helper(int val)
 	typeof((fifo) + 1) __tmpq = (fifo); \
 	__tmpq->kfifo.in == __tmpq->kfifo.out; \
 })
+#endif
 
 /**
  * kfifo_is_empty_spinlocked - returns true if the fifo is empty using
@@ -286,6 +361,201 @@ __kfifo_int_must_check_helper(int val)
  * kfifo_is_full - returns true if the fifo is full
  * @fifo: address of the fifo to be used
  */
+#ifdef __SAFE_C__
+#define	kfifo_is_full(fifo) \
+({ \
+	typeof(&*(fifo)) __tmpq = (fifo); \
+	bool __full; \
+	__unsafe { __full = kfifo_len(__tmpq) > __tmpq->kfifo.mask; } \
+	__full; \
+})
+#define	kfifo_avail(fifo) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmpq = (fifo); \
+	unsigned int __av; \
+	__unsafe { \
+		const size_t __recsize = sizeof(*__tmpq->rectype); \
+		unsigned int __avail = kfifo_size(__tmpq) - kfifo_len(__tmpq); \
+		__av = (__recsize) ? ((__avail <= __recsize) ? 0 : \
+		__kfifo_max_r(__avail - __recsize, __recsize)) : \
+		__avail; \
+	} \
+	__av; \
+}) \
+)
+#define	kfifo_skip_count(fifo, count) do { \
+	__unsafe { \
+		typeof(&*(fifo)) __tmp = (fifo); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		if (__recsize) \
+			__kfifo_skip_r(__kfifo, __recsize); \
+		else \
+			__kfifo->out += (count); \
+	} \
+} while (0)
+#define	kfifo_skip(fifo)	kfifo_skip_count(fifo, 1)
+#define kfifo_peek_len(fifo) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __plen; \
+	__unsafe { \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__plen = (!__recsize) ? kfifo_len(__tmp) * sizeof(*__tmp->type) : \
+		__kfifo_len_r(__kfifo, __recsize); \
+	} \
+	__plen; \
+}) \
+)
+#define kfifo_alloc(fifo, size, gfp_mask) \
+__kfifo_int_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	int __aret; \
+	__unsafe { \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__aret = __is_kfifo_ptr(__tmp) ? \
+		__kfifo_alloc(__kfifo, size, sizeof(*__tmp->type), gfp_mask) : \
+		-EINVAL; \
+	} \
+	__aret; \
+}) \
+)
+#define kfifo_alloc_node(fifo, size, gfp_mask, node) \
+__kfifo_int_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	int __aret; \
+	__unsafe { \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__aret = __is_kfifo_ptr(__tmp) ? \
+		__kfifo_alloc_node(__kfifo, size, sizeof(*__tmp->type), gfp_mask, node) : \
+		-EINVAL; \
+	} \
+	__aret; \
+}) \
+)
+#define kfifo_free(fifo) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	__unsafe { \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		if (__is_kfifo_ptr(__tmp)) \
+			__kfifo_free(__kfifo); \
+	} \
+})
+#define kfifo_init(fifo, buffer, size) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	int __iret; \
+	__unsafe { \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__iret = __is_kfifo_ptr(__tmp) ? \
+		__kfifo_init(__kfifo, buffer, size, sizeof(*__tmp->type)) : \
+		-EINVAL; \
+	} \
+	__iret; \
+})
+#define	kfifo_put(fifo, val) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __ret; \
+	__unsafe { \
+		typeof(*__tmp->const_type) __val = (val); \
+		size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		if (__recsize) \
+			__ret = __kfifo_in_r(__kfifo, &__val, sizeof(__val), \
+				__recsize); \
+		else { \
+			__ret = !kfifo_is_full(__tmp); \
+			if (__ret) { \
+				(__is_kfifo_ptr(__tmp) ? \
+				((typeof(*__tmp->type) *__unsafe_indexable)__kfifo->data) : \
+				((typeof(*__tmp->type) *__unsafe_indexable)__tmp->buf) \
+				)[__kfifo->in & __tmp->kfifo.mask] = \
+					*(typeof(__tmp->type))&__val; \
+				smp_wmb(); \
+				__kfifo->in++; \
+			} \
+		} \
+	} \
+	__ret; \
+})
+#define	kfifo_get(fifo, val) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __ret; \
+	__unsafe { \
+		typeof(__tmp->ptr) __val = (val); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		if (__recsize) \
+			__ret = __kfifo_out_r(__kfifo, __val, sizeof(*__val), \
+				__recsize); \
+		else { \
+			__ret = !kfifo_is_empty(__tmp); \
+			if (__ret) { \
+				*(typeof(__tmp->type))__val = \
+					(__is_kfifo_ptr(__tmp) ? \
+					((typeof(*__tmp->type) *__unsafe_indexable)__kfifo->data) : \
+					((typeof(*__tmp->type) *__unsafe_indexable)__tmp->buf) \
+					)[__kfifo->out & __tmp->kfifo.mask]; \
+				smp_wmb(); \
+				__kfifo->out++; \
+			} \
+		} \
+	} \
+	__ret; \
+}) \
+)
+#define	kfifo_peek(fifo, val) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __ret; \
+	__unsafe { \
+		typeof(__tmp->ptr) __val = (val); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		if (__recsize) \
+			__ret = __kfifo_out_peek_r(__kfifo, __val, sizeof(*__val), \
+				__recsize); \
+		else { \
+			__ret = !kfifo_is_empty(__tmp); \
+			if (__ret) { \
+				*(typeof(__tmp->type))__val = \
+					(__is_kfifo_ptr(__tmp) ? \
+					((typeof(*__tmp->type) *__unsafe_indexable)__kfifo->data) : \
+					((typeof(*__tmp->type) *__unsafe_indexable)__tmp->buf) \
+					)[__kfifo->out & __tmp->kfifo.mask]; \
+				smp_wmb(); \
+			} \
+		} \
+	} \
+	__ret; \
+}) \
+)
+#define	kfifo_in(fifo, buf, n) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __iret; \
+	__unsafe { \
+		typeof(__tmp->ptr_const) __buf = (buf); \
+		unsigned long __n = (n); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__iret = (__recsize) ? \
+		__kfifo_in_r(__kfifo, __buf, __n, __recsize) : \
+		__kfifo_in(__kfifo, __buf, __n); \
+	} \
+	__iret; \
+})
+#else
 #define	kfifo_is_full(fifo) \
 ({ \
 	typeof((fifo) + 1) __tmpq = (fifo); \
@@ -562,6 +832,7 @@ __kfifo_uint_must_check_helper( \
 	__kfifo_in_r(__kfifo, __buf, __n, __recsize) : \
 	__kfifo_in(__kfifo, __buf, __n); \
 })
+#endif
 
 /**
  * kfifo_in_spinlocked - put data into the fifo using a spinlock for locking
@@ -619,6 +890,25 @@ __kfifo_uint_must_check_helper( \
  * Note that with only one concurrent reader and one concurrent
  * writer, you don't need extra locking to use these macro.
  */
+#ifdef __SAFE_C__
+#define	kfifo_out(fifo, buf, n) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __oret; \
+	__unsafe { \
+		typeof(__tmp->ptr) __buf = (buf); \
+		unsigned long __n = (n); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__oret = (__recsize) ? \
+		__kfifo_out_r(__kfifo, __buf, __n, __recsize) : \
+		__kfifo_out(__kfifo, __buf, __n); \
+	} \
+	__oret; \
+}) \
+)
+#else
 #define	kfifo_out(fifo, buf, n) \
 __kfifo_uint_must_check_helper( \
 ({ \
@@ -632,6 +922,7 @@ __kfifo_uint_must_check_helper( \
 	__kfifo_out(__kfifo, __buf, __n); \
 }) \
 )
+#endif
 
 /**
  * kfifo_out_spinlocked - get data from the fifo using a spinlock for locking
@@ -694,6 +985,61 @@ __kfifo_uint_must_check_helper( \
  * Note that with only one concurrent reader and one concurrent
  * writer, you don't need extra locking to use these macro.
  */
+#ifdef __SAFE_C__
+#define	kfifo_from_user(fifo, from, len, copied) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __uret; \
+	__unsafe { \
+		const void __user *__from = (from); \
+		unsigned int __len = (len); \
+		unsigned int *__copied = (copied); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__uret = (__recsize) ? \
+		__kfifo_from_user_r(__kfifo, __from, __len,  __copied, __recsize) : \
+		__kfifo_from_user(__kfifo, __from, __len, __copied); \
+	} \
+	__uret; \
+}) \
+)
+#define	kfifo_to_user(fifo, to, len, copied) \
+__kfifo_int_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	int __uret; \
+	__unsafe { \
+		void __user *__to = (to); \
+		unsigned int __len = (len); \
+		unsigned int *__copied = (copied); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__uret = (__recsize) ? \
+		__kfifo_to_user_r(__kfifo, __to, __len, __copied, __recsize) : \
+		__kfifo_to_user(__kfifo, __to, __len, __copied); \
+	} \
+	__uret; \
+}) \
+)
+#define	kfifo_dma_in_prepare_mapped(fifo, sgl, nents, len, dma) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __dret; \
+	__unsafe { \
+		struct scatterlist *__sgl = (sgl); \
+		int __nents = (nents); \
+		unsigned int __len = (len); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__dret = (__recsize) ? \
+		__kfifo_dma_in_prepare_r(__kfifo, __sgl, __nents, __len, __recsize, \
+					 dma) : \
+		__kfifo_dma_in_prepare(__kfifo, __sgl, __nents, __len, dma); \
+	} \
+	__dret; \
+})
+#else
 #define	kfifo_from_user(fifo, from, len, copied) \
 __kfifo_uint_must_check_helper( \
 ({ \
@@ -764,6 +1110,7 @@ __kfifo_int_must_check_helper( \
 				 dma) : \
 	__kfifo_dma_in_prepare(__kfifo, __sgl, __nents, __len, dma); \
 })
+#endif
 
 #define kfifo_dma_in_prepare(fifo, sgl, nents, len) \
 	kfifo_dma_in_prepare_mapped(fifo, sgl, nents, len, DMA_MAPPING_ERROR)
@@ -779,6 +1126,92 @@ __kfifo_int_must_check_helper( \
  * Note that with only one concurrent reader and one concurrent
  * writer, you don't need extra locking to use these macros.
  */
+#ifdef __SAFE_C__
+#define kfifo_dma_in_finish(fifo, len) \
+(void)({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	__unsafe { \
+		unsigned int __len = (len); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		if (__recsize) \
+			__kfifo_dma_in_finish_r(__kfifo, __len, __recsize); \
+		else \
+			__kfifo->in += __len / sizeof(*__tmp->type); \
+	} \
+})
+#define	kfifo_dma_out_prepare_mapped(fifo, sgl, nents, len, dma) \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __dret; \
+	__unsafe { \
+		struct scatterlist *__sgl = (sgl); \
+		int __nents = (nents); \
+		unsigned int __len = (len); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__dret = (__recsize) ? \
+		__kfifo_dma_out_prepare_r(__kfifo, __sgl, __nents, __len, __recsize, \
+					  dma) : \
+		__kfifo_dma_out_prepare(__kfifo, __sgl, __nents, __len, dma); \
+	} \
+	__dret; \
+})
+#define	kfifo_dma_out_prepare(fifo, sgl, nents, len) \
+	kfifo_dma_out_prepare_mapped(fifo, sgl, nents, len, DMA_MAPPING_ERROR)
+#define kfifo_dma_out_finish(fifo, len) do { \
+	__unsafe { \
+		typeof(&*(fifo)) ___tmp = (fifo); \
+		kfifo_skip_count(___tmp, (len) / sizeof(*___tmp->type)); \
+	} \
+} while (0)
+#define	kfifo_out_peek(fifo, buf, n) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __oret; \
+	__unsafe { \
+		typeof(__tmp->ptr) __buf = (buf); \
+		unsigned long __n = (n); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__oret = (__recsize) ? \
+		__kfifo_out_peek_r(__kfifo, __buf, __n, __recsize) : \
+		__kfifo_out_peek(__kfifo, __buf, __n); \
+	} \
+	__oret; \
+}) \
+)
+#define kfifo_out_linear(fifo, tail, n) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) __tmp = (fifo); \
+	unsigned int __oret; \
+	__unsafe { \
+		unsigned int *__tail = (tail); \
+		unsigned long __n = (n); \
+		const size_t __recsize = sizeof(*__tmp->rectype); \
+		struct __kfifo *__kfifo = &__tmp->kfifo; \
+		__oret = (__recsize) ? \
+		__kfifo_out_linear_r(__kfifo, __tail, __n, __recsize) : \
+		__kfifo_out_linear(__kfifo, __tail, __n); \
+	} \
+	__oret; \
+}) \
+)
+#define kfifo_out_linear_ptr(fifo, ptr, n) \
+__kfifo_uint_must_check_helper( \
+({ \
+	typeof(&*(fifo)) ___tmp = (fifo); \
+	unsigned int ___tail; \
+	unsigned int ___n = kfifo_out_linear(___tmp, &___tail, (n)); \
+	__unsafe { \
+		*(ptr) = (u8 *__unsafe_indexable)___tmp->kfifo.data + ___tail * kfifo_esize(___tmp); \
+	} \
+	___n; \
+}) \
+)
+#else
 #define kfifo_dma_in_finish(fifo, len) \
 (void)({ \
 	typeof((fifo) + 1) __tmp = (fifo); \
@@ -921,6 +1354,7 @@ __kfifo_uint_must_check_helper( \
 	___n; \
 }) \
 )
+#endif
 
 
 extern int __kfifo_alloc_node(struct __kfifo *fifo, unsigned int size,

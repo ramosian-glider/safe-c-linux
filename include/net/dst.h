@@ -108,8 +108,20 @@ u32 *dst_cow_metrics_generic(struct dst_entry *dst, unsigned long old);
 #define DST_METRICS_READ_ONLY		0x1UL
 #define DST_METRICS_REFCOUNTED		0x2UL
 #define DST_METRICS_FLAGS		0x3UL
+#ifdef __SAFE_C__
+static inline u32 *__counted_by(RTAX_MAX) __dst_metrics_ptr(unsigned long metrics)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u32 *,
+						     (void *)(metrics & ~DST_METRICS_FLAGS),
+						     RTAX_MAX * sizeof(u32));
+	}
+}
+#define __DST_METRICS_PTR(Y)	__dst_metrics_ptr((Y))
+#else
 #define __DST_METRICS_PTR(Y)	\
 	((u32 *)((Y) & ~DST_METRICS_FLAGS))
+#endif
 #define DST_METRICS_PTR(X)	__DST_METRICS_PTR((X)->_metrics)
 
 static inline bool dst_metrics_read_only(const struct dst_entry *dst)
@@ -126,6 +138,26 @@ static inline void dst_destroy_metrics_generic(struct dst_entry *dst)
 		__dst_destroy_metrics_generic(dst, val);
 }
 
+#ifdef __SAFE_C__
+static inline u32 *__safec_nullable __counted_by_or_null(RTAX_MAX) dst_metrics_write_ptr(struct dst_entry *dst)
+{
+	unsigned long p = dst->_metrics;
+
+	BUG_ON(!p);
+
+	if (p & DST_METRICS_READ_ONLY) {
+		u32 *__safec_nullable metrics = dst->ops->cow_metrics(dst, p);
+
+		if (!metrics)
+			return NULL;
+		__unsafe {
+			return __unsafe_forge_bidi_indexable(u32 *, metrics,
+							     RTAX_MAX * sizeof(u32));
+		}
+	}
+	return __DST_METRICS_PTR(p);
+}
+#else
 static inline u32 *dst_metrics_write_ptr(struct dst_entry *dst)
 {
 	unsigned long p = dst->_metrics;
@@ -136,6 +168,7 @@ static inline u32 *dst_metrics_write_ptr(struct dst_entry *dst)
 		return dst->ops->cow_metrics(dst, p);
 	return __DST_METRICS_PTR(p);
 }
+#endif
 
 /* This may only be invoked before the entry has reached global
  * visibility.
@@ -159,7 +192,9 @@ static inline void dst_copy_metrics(struct dst_entry *dest, const struct dst_ent
 	}
 }
 
-static inline u32 *dst_metrics_ptr(struct dst_entry *dst)
+static inline u32 *
+__safec_counted_by(RTAX_MAX)
+dst_metrics_ptr(struct dst_entry *dst)
 {
 	return DST_METRICS_PTR(dst);
 }
@@ -262,14 +297,22 @@ static inline struct dst_entry *dst_clone(struct dst_entry *dst)
 	return dst;
 }
 
-void dst_release(struct dst_entry *dst);
+void dst_release(struct dst_entry *__safec_nullable dst);
 
 void dst_release_immediate(struct dst_entry *dst);
 
 static inline void refdst_drop(unsigned long refdst)
 {
-	if (!(refdst & SKB_DST_NOREF))
+	if (!(refdst & SKB_DST_NOREF)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			dst_release(__unsafe_forge_single(struct dst_entry *,
+							  (void *)(refdst & SKB_DST_PTRMASK)));
+		}
+#else
 		dst_release((struct dst_entry *)(refdst & SKB_DST_PTRMASK));
+#endif
+	}
 }
 
 /**
@@ -280,23 +323,29 @@ static inline void refdst_drop(unsigned long refdst)
  */
 static inline void skb_dst_drop(struct sk_buff *skb)
 {
-	if (skb->_skb_refdst) {
-		refdst_drop(skb->_skb_refdst);
-		skb->_skb_refdst = 0UL;
+	unsigned long refdst;
+
+	__unsafe { refdst = skb->_skb_refdst; }
+	if (refdst) {
+		refdst_drop(refdst);
+		__unsafe { skb->_skb_refdst = 0UL; }
 	}
 }
 
 static inline void __skb_dst_copy(struct sk_buff *nskb, unsigned long refdst)
 {
 	nskb->slow_gro |= !!refdst;
-	nskb->_skb_refdst = refdst;
-	if (!(nskb->_skb_refdst & SKB_DST_NOREF))
+	__unsafe { nskb->_skb_refdst = refdst; }
+	if (!(refdst & SKB_DST_NOREF))
 		dst_clone(skb_dst(nskb));
 }
 
 static inline void skb_dst_copy(struct sk_buff *nskb, const struct sk_buff *oskb)
 {
-	__skb_dst_copy(nskb, oskb->_skb_refdst);
+	unsigned long refdst;
+
+	__unsafe { refdst = oskb->_skb_refdst; }
+	__skb_dst_copy(nskb, refdst);
 }
 
 /**
@@ -320,6 +369,8 @@ static inline bool dst_hold_safe(struct dst_entry *dst)
  */
 static inline bool skb_dst_force(struct sk_buff *skb)
 {
+	unsigned long refdst;
+
 	if (skb_dst_is_noref(skb)) {
 		struct dst_entry *dst = skb_dst(skb);
 
@@ -327,11 +378,12 @@ static inline bool skb_dst_force(struct sk_buff *skb)
 		if (!dst_hold_safe(dst))
 			dst = NULL;
 
-		skb->_skb_refdst = (unsigned long)dst;
+		__unsafe { skb->_skb_refdst = (unsigned long)dst; }
 		skb->slow_gro |= !!dst;
 	}
 
-	return skb->_skb_refdst != 0UL;
+	__unsafe { refdst = skb->_skb_refdst; }
+	return refdst != 0UL;
 }
 
 
@@ -347,7 +399,7 @@ static inline bool skb_dst_force(struct sk_buff *skb)
 static inline void __skb_tunnel_rx(struct sk_buff *skb, struct net_device *dev,
 				   struct net *net)
 {
-	skb->dev = dev;
+	__unsafe { skb->dev = dev; }
 
 	/*
 	 * Clear hash so that we can recalculate the hash for the
@@ -405,21 +457,26 @@ static inline void dst_confirm(struct dst_entry *dst)
 {
 }
 
-static inline struct neighbour *dst_neigh_lookup(const struct dst_entry *dst, const void *daddr)
+static inline struct neighbour *
+__safec_nullable
+dst_neigh_lookup(const struct dst_entry *dst, const void *daddr)
 {
-	struct neighbour *n = dst->ops->neigh_lookup(dst, NULL, daddr);
+	struct neighbour *n;
+
+	__unsafe { n = dst->ops->neigh_lookup(dst, NULL, daddr); }
 	return IS_ERR(n) ? NULL : n;
 }
 
-static inline struct neighbour *dst_neigh_lookup_skb(const struct dst_entry *dst,
-						     struct sk_buff *skb)
+static inline struct neighbour *
+__safec_nullable
+dst_neigh_lookup_skb(const struct dst_entry *dst, struct sk_buff *skb)
 {
 	struct neighbour *n;
 
 	if (WARN_ON_ONCE(!dst->ops->neigh_lookup))
 		return NULL;
 
-	n = dst->ops->neigh_lookup(dst, skb, NULL);
+	__unsafe { n = dst->ops->neigh_lookup(dst, skb, NULL); }
 
 	return IS_ERR(n) ? NULL : n;
 }
@@ -529,7 +586,9 @@ static inline struct dst_entry *xfrm_lookup_route(struct net *net,
 	return dst_orig;
 }
 
-static inline struct xfrm_state *dst_xfrm(const struct dst_entry *dst)
+static inline struct xfrm_state *
+__safec_nullable
+dst_xfrm(const struct dst_entry *dst)
 {
 	return NULL;
 }
@@ -550,7 +609,9 @@ struct dst_entry *xfrm_lookup_route(struct net *net, struct dst_entry *dst_orig,
 				    int flags);
 
 /* skb attached with this dst needs transformation if dst->xfrm is valid */
-static inline struct xfrm_state *dst_xfrm(const struct dst_entry *dst)
+static inline struct xfrm_state *
+__safec_nullable
+dst_xfrm(const struct dst_entry *dst)
 {
 	return dst->xfrm;
 }
@@ -560,8 +621,9 @@ static inline void skb_dst_update_pmtu(struct sk_buff *skb, u32 mtu)
 {
 	struct dst_entry *dst = skb_dst(skb);
 
-	if (dst && dst->ops->update_pmtu)
-		dst->ops->update_pmtu(dst, NULL, skb, mtu, true);
+	if (dst && dst->ops->update_pmtu) {
+		__unsafe { dst->ops->update_pmtu(dst, NULL, skb, mtu, true); }
+	}
 }
 
 /* update dst pmtu but not do neighbor confirm */
@@ -569,8 +631,9 @@ static inline void skb_dst_update_pmtu_no_confirm(struct sk_buff *skb, u32 mtu)
 {
 	struct dst_entry *dst = skb_dst(skb);
 
-	if (dst && dst->ops->update_pmtu)
-		dst->ops->update_pmtu(dst, NULL, skb, mtu, false);
+	if (dst && dst->ops->update_pmtu) {
+		__unsafe { dst->ops->update_pmtu(dst, NULL, skb, mtu, false); }
+	}
 }
 
 static inline struct net_device *dst_dev(const struct dst_entry *dst)

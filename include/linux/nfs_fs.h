@@ -87,10 +87,17 @@ struct nfs_file_localio {
 static inline void nfs_localio_file_init(struct nfs_file_localio *nfl)
 {
 #if IS_ENABLED(CONFIG_NFS_LOCALIO)
+#ifdef __SAFE_C__
+	__unsafe { nfl->ro_file = NULL; }
+	__unsafe { nfl->rw_file = NULL; }
+	INIT_LIST_HEAD(&nfl->list);
+	__unsafe { nfl->nfs_uuid = NULL; }
+#else
 	nfl->ro_file = NULL;
 	nfl->rw_file = NULL;
 	INIT_LIST_HEAD(&nfl->list);
 	nfl->nfs_uuid = NULL;
+#endif
 #endif
 }
 
@@ -249,7 +256,7 @@ struct nfs_inode {
 		struct {
 			u64 start, end;
 		} gap[16];
-	} *ooo;
+	} *__safec_nullable ooo;
 
 #if IS_ENABLED(CONFIG_NFS_V4)
 	struct nfs4_cached_acl	*nfs4_acl;
@@ -348,12 +355,18 @@ struct nfs4_copy_state {
 
 static inline struct nfs_inode *NFS_I(const struct inode *inode)
 {
-	return container_of(inode, struct nfs_inode, vfs_inode);
+	__unsafe { return container_of(inode, struct nfs_inode, vfs_inode); }
 }
 
 static inline struct nfs_server *NFS_SB(const struct super_block *s)
 {
+#ifdef __SAFE_C__
+	struct nfs_server *__ret;
+	__unsafe { __ret = __unsafe_forge_single(struct nfs_server *, s->s_fs_info); }
+	return __ret;
+#else
 	return (struct nfs_server *)(s->s_fs_info);
+#endif
 }
 
 static inline struct nfs_fh *NFS_FH(const struct inode *inode)
@@ -419,7 +432,13 @@ static inline int nfs_server_capable(const struct inode *inode, int cap)
  */
 static inline unsigned long nfs_save_change_attribute(struct inode *dir)
 {
+#ifdef __SAFE_C__
+	unsigned long __ret;
+	__unsafe { __ret = NFS_I(dir)->cache_change_attribute; }
+	return __ret;
+#else
 	return NFS_I(dir)->cache_change_attribute;
+#endif
 }
 
 /*
@@ -535,10 +554,19 @@ extern const struct address_space_operations nfs_dir_aops;
 
 static inline struct nfs_open_context *nfs_file_open_context(struct file *filp)
 {
+#ifdef __SAFE_C__
+	struct nfs_open_context *__ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(struct nfs_open_context *,
+					      filp->private_data);
+	}
+	return __ret;
+#else
 	return filp->private_data;
+#endif
 }
 
-static inline const struct cred *nfs_file_cred(struct file *file)
+static inline const struct cred *__safec_nullable nfs_file_cred(struct file *__safec_nullable file)
 {
 	if (file != NULL) {
 		struct nfs_open_context *ctx =
@@ -635,8 +663,15 @@ bool nfs_commit_end(struct nfs_mds_commit_info *cinfo);
 
 static inline bool nfs_have_writebacks(const struct inode *inode)
 {
-	if (S_ISREG(inode->i_mode))
+	if (S_ISREG(inode->i_mode)) {
+#ifdef __SAFE_C__
+		bool __ret;
+		__unsafe { __ret = atomic_long_read(&NFS_I(inode)->nrequests) != 0; }
+		return __ret;
+#else
 		return atomic_long_read(&NFS_I(inode)->nrequests) != 0;
+#endif
+	}
 	return false;
 }
 
@@ -658,7 +693,8 @@ static inline loff_t nfs_size_to_loff_t(__u64 size)
 static inline void nfs_ooo_clear(struct nfs_inode *nfsi)
 {
 	nfsi->cache_validity &= ~NFS_INO_DATA_INVAL_DEFER;
-	kfree(nfsi->ooo);
+	if (nfsi->ooo)
+		kfree(nfsi->ooo);
 	nfsi->ooo = NULL;
 }
 

@@ -45,8 +45,8 @@ typedef DEFINE_MIN_HEAP(char, min_heap_char) min_heap_char;
  * @swp: Swap elements function.
  */
 struct min_heap_callbacks {
-	bool (*less)(const void *lhs, const void *rhs, void *args);
-	void (*swp)(void *lhs, void *rhs, void *args);
+	bool (*less)(const void *lhs, const void *rhs, void *__safec_nullable args);
+	void (*__safec_nullable swp)(void *lhs, void *rhs, void *__safec_nullable args);
 };
 
 /**
@@ -91,11 +91,23 @@ static bool is_aligned(const void *base, size_t size, unsigned char align)
 static __always_inline
 void swap_words_32(void *a, void *b, size_t n)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		u8 *__unsafe_indexable pa = __unsafe_forge_single(u8 *, a);
+		u8 *__unsafe_indexable pb = __unsafe_forge_single(u8 *, b);
+		do {
+			u32 t = *(u32 *)(pa + (n -= 4));
+			*(u32 *)(pa + n) = *(u32 *)(pb + n);
+			*(u32 *)(pb + n) = t;
+		} while (n);
+	}
+#else
 	do {
 		u32 t = *(u32 *)(a + (n -= 4));
 		*(u32 *)(a + n) = *(u32 *)(b + n);
 		*(u32 *)(b + n) = t;
 	} while (n);
+#endif
 }
 
 /**
@@ -117,6 +129,28 @@ void swap_words_32(void *a, void *b, size_t n)
 static __always_inline
 void swap_words_64(void *a, void *b, size_t n)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		u8 *__unsafe_indexable pa = __unsafe_forge_single(u8 *, a);
+		u8 *__unsafe_indexable pb = __unsafe_forge_single(u8 *, b);
+		do {
+#ifdef CONFIG_64BIT
+			u64 t = *(u64 *)(pa + (n -= 8));
+			*(u64 *)(pa + n) = *(u64 *)(pb + n);
+			*(u64 *)(pb + n) = t;
+#else
+			/* Use two 32-bit transfers to avoid base+index+4 addressing */
+			u32 t = *(u32 *)(pa + (n -= 4));
+			*(u32 *)(pa + n) = *(u32 *)(pb + n);
+			*(u32 *)(pb + n) = t;
+
+			t = *(u32 *)(pa + (n -= 4));
+			*(u32 *)(pa + n) = *(u32 *)(pb + n);
+			*(u32 *)(pb + n) = t;
+#endif
+		} while (n);
+	}
+#else
 	do {
 #ifdef CONFIG_64BIT
 		u64 t = *(u64 *)(a + (n -= 8));
@@ -133,6 +167,7 @@ void swap_words_64(void *a, void *b, size_t n)
 		*(u32 *)(b + n) = t;
 #endif
 	} while (n);
+#endif
 }
 
 /**
@@ -146,11 +181,23 @@ void swap_words_64(void *a, void *b, size_t n)
 static __always_inline
 void swap_bytes(void *a, void *b, size_t n)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__unsafe_indexable pa = __unsafe_forge_single(char *, a);
+		char *__unsafe_indexable pb = __unsafe_forge_single(char *, b);
+		do {
+			char t = pa[--n];
+			pa[n] = pb[n];
+			pb[n] = t;
+		} while (n);
+	}
+#else
 	do {
 		char t = ((char *)a)[--n];
 		((char *)a)[n] = ((char *)b)[n];
 		((char *)b)[n] = t;
 	} while (n);
+#endif
 }
 
 /*
@@ -158,27 +205,54 @@ void swap_bytes(void *a, void *b, size_t n)
  * a pointer, but small integers make for the smallest compare
  * instructions.
  */
+#ifdef __SAFE_C__
+typedef void (*__safec_min_heap_swp_t)(void *lhs, void *rhs, void *__safec_nullable args);
+
+__unsafe static inline __safec_min_heap_swp_t __safec_nullable
+__safec_swap_sentinel(uintptr_t v)
+{
+	return __unsafe_forge_single(__safec_min_heap_swp_t __safec_nullable, v);
+}
+#define SWAP_WORDS_64 ((__safec_min_heap_swp_t __safec_nullable)NULL)
+#define SWAP_WORDS_32 __safec_swap_sentinel(1)
+#define SWAP_BYTES    __safec_swap_sentinel(2)
+#else
 #define SWAP_WORDS_64 ((void (*)(void *, void *, void *))0)
 #define SWAP_WORDS_32 ((void (*)(void *, void *, void *))1)
 #define SWAP_BYTES    ((void (*)(void *, void *, void *))2)
+#endif
 
 /*
  * Selects the appropriate swap function based on the element size.
  */
 static __always_inline
-void *select_swap_func(const void *base, size_t size)
+void *__safec_nullable select_swap_func(const void *base, size_t size)
 {
-	if (is_aligned(base, size, 8))
-		return SWAP_WORDS_64;
-	else if (is_aligned(base, size, 4))
-		return SWAP_WORDS_32;
-	else
-		return SWAP_BYTES;
+	__unsafe {
+		if (is_aligned(base, size, 8))
+			return __unsafe_forge_single(void *__safec_nullable, SWAP_WORDS_64);
+		else if (is_aligned(base, size, 4))
+			return __unsafe_forge_single(void *__safec_nullable, SWAP_WORDS_32);
+		else
+			return __unsafe_forge_single(void *__safec_nullable, SWAP_BYTES);
+	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline __safec_min_heap_swp_t __safec_nullable
+__safec_select_swap_fn(const void *base, size_t size)
+{
+	return __unsafe_forge_single(__safec_min_heap_swp_t __safec_nullable,
+				     select_swap_func(base, size));
+}
+#else
+#define __safec_select_swap_fn(base, size) select_swap_func(base, size)
+#endif
+
 static __always_inline
-void do_swap(void *a, void *b, size_t size, void (*swap_func)(void *lhs, void *rhs, void *args),
-	     void *priv)
+void do_swap(void *a, void *b, size_t size,
+	     void (*__safec_nullable swap_func)(void *lhs, void *rhs, void *__safec_nullable args),
+	     void *__safec_nullable priv)
 {
 	if (swap_func == SWAP_WORDS_64)
 		swap_words_64(a, b, size);
@@ -218,13 +292,13 @@ static size_t parent(size_t i, unsigned int lsbit, size_t size)
 
 /* Initialize a min-heap. */
 static __always_inline
-void __min_heap_init_inline(min_heap_char *heap, void *data, size_t size)
+void __min_heap_init_inline(min_heap_char *heap, void *__safec_nullable data, size_t size)
 {
 	heap->nr = 0;
 	heap->size = size;
-	if (data)
-		heap->data = data;
-	else
+	if (data) {
+		__unsafe { heap->data = __unsafe_forge_single(char *, data); }
+	} else
 		heap->data = heap->preallocated;
 }
 
@@ -233,14 +307,27 @@ void __min_heap_init_inline(min_heap_char *heap, void *data, size_t size)
 
 /* Get the minimum element from the heap. */
 static __always_inline
-void *__min_heap_peek_inline(struct min_heap_char *heap)
+void *__safec_nullable __min_heap_peek_inline(struct min_heap_char *heap)
 {
 	return heap->nr ? heap->data : NULL;
 }
 
+#ifdef __SAFE_C__
+#define min_heap_peek_inline(_heap) ({					\
+	typeof(_heap) __mh = (_heap);					\
+	void *__single __safec_nullable __p =				\
+		__min_heap_peek_inline(container_of(&__mh->nr, min_heap_char, nr)); \
+	typeof((__mh)->data[0]) *__single __safec_nullable __res = NULL; \
+	__unsafe {							\
+		__res = __unsafe_forge_single(typeof((__mh)->data[0]) *__safec_nullable, __p); \
+	}								\
+	__res;								\
+})
+#else
 #define min_heap_peek_inline(_heap)	\
 	(__minheap_cast(_heap)	\
 	 __min_heap_peek_inline(container_of(&(_heap)->nr, min_heap_char, nr)))
+#endif
 
 /* Check if the heap is full. */
 static __always_inline
@@ -255,18 +342,28 @@ bool __min_heap_full_inline(min_heap_char *heap)
 /* Sift the element at pos down the heap. */
 static __always_inline
 void __min_heap_sift_down_inline(min_heap_char *heap, size_t pos, size_t elem_size,
-				 const struct min_heap_callbacks *func, void *args)
+				 const struct min_heap_callbacks *func,
+				 void *__safec_nullable args)
 {
 	const unsigned long lsbit = elem_size & -elem_size;
+#ifdef __SAFE_C__
+	char *data;
+#else
 	void *data = heap->data;
-	void (*swp)(void *lhs, void *rhs, void *args) = func->swp;
+#endif
+	void (*__safec_nullable swp)(void *lhs, void *rhs, void *__safec_nullable args) = func->swp;
 	/* pre-scale counters for performance */
 	size_t a = pos * elem_size;
 	size_t b, c, d;
 	size_t n = heap->nr * elem_size;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(char *, heap->data, heap->size * elem_size);
+	}
+#endif
 	if (!swp)
-		swp = select_swap_func(data, elem_size);
+		swp = __safec_select_swap_fn(data, elem_size);
 
 	/* Find the sift-down path all the way to the leaves. */
 	for (b = a; c = 2 * b + elem_size, (d = c + elem_size) < n;)
@@ -295,16 +392,26 @@ void __min_heap_sift_down_inline(min_heap_char *heap, size_t pos, size_t elem_si
 /* Sift up ith element from the heap, O(log2(nr)). */
 static __always_inline
 void __min_heap_sift_up_inline(min_heap_char *heap, size_t elem_size, size_t idx,
-			       const struct min_heap_callbacks *func, void *args)
+			       const struct min_heap_callbacks *func,
+			       void *__safec_nullable args)
 {
 	const unsigned long lsbit = elem_size & -elem_size;
+#ifdef __SAFE_C__
+	char *data;
+#else
 	void *data = heap->data;
-	void (*swp)(void *lhs, void *rhs, void *args) = func->swp;
+#endif
+	void (*__safec_nullable swp)(void *lhs, void *rhs, void *__safec_nullable args) = func->swp;
 	/* pre-scale counters for performance */
 	size_t a = idx * elem_size, b;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(char *, heap->data, heap->size * elem_size);
+	}
+#endif
 	if (!swp)
-		swp = select_swap_func(data, elem_size);
+		swp = __safec_select_swap_fn(data, elem_size);
 
 	while (a) {
 		b = parent(a, lsbit, elem_size);
@@ -322,7 +429,8 @@ void __min_heap_sift_up_inline(min_heap_char *heap, size_t elem_size, size_t idx
 /* Floyd's approach to heapification that is O(nr). */
 static __always_inline
 void __min_heapify_all_inline(min_heap_char *heap, size_t elem_size,
-			      const struct min_heap_callbacks *func, void *args)
+			      const struct min_heap_callbacks *func,
+			      void *__safec_nullable args)
 {
 	ssize_t i;
 
@@ -337,13 +445,23 @@ void __min_heapify_all_inline(min_heap_char *heap, size_t elem_size,
 /* Remove minimum element from the heap, O(log2(nr)). */
 static __always_inline
 bool __min_heap_pop_inline(min_heap_char *heap, size_t elem_size,
-			   const struct min_heap_callbacks *func, void *args)
+			   const struct min_heap_callbacks *func,
+			   void *__safec_nullable args)
 {
+#ifdef __SAFE_C__
+	char *data;
+#else
 	void *data = heap->data;
+#endif
 
 	if (WARN_ONCE(heap->nr <= 0, "Popping an empty heap"))
 		return false;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(char *, heap->data, heap->size * elem_size);
+	}
+#endif
 	/* Place last element at the root (position 0) and then sift down. */
 	heap->nr--;
 	memcpy(data, data + (heap->nr * elem_size), elem_size);
@@ -363,9 +481,20 @@ bool __min_heap_pop_inline(min_heap_char *heap, size_t elem_size,
  */
 static __always_inline
 void __min_heap_pop_push_inline(min_heap_char *heap, const void *element, size_t elem_size,
-				const struct min_heap_callbacks *func, void *args)
+				const struct min_heap_callbacks *func,
+				void *__safec_nullable args)
 {
+#ifdef __SAFE_C__
+	char *data;
+	const char *elem_buf;
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(char *, heap->data, heap->size * elem_size);
+		elem_buf = __unsafe_forge_bidi_indexable(const char *, element, elem_size);
+	}
+	memcpy(data, elem_buf, elem_size);
+#else
 	memcpy(heap->data, element, elem_size);
+#endif
 	__min_heap_sift_down_inline(heap, 0, elem_size, func, args);
 }
 
@@ -376,9 +505,15 @@ void __min_heap_pop_push_inline(min_heap_char *heap, const void *element, size_t
 /* Push an element on to the heap, O(log2(nr)). */
 static __always_inline
 bool __min_heap_push_inline(min_heap_char *heap, const void *element, size_t elem_size,
-			    const struct min_heap_callbacks *func, void *args)
+			    const struct min_heap_callbacks *func,
+			    void *__safec_nullable args)
 {
+#ifdef __SAFE_C__
+	char *data;
+	const char *elem_buf;
+#else
 	void *data = heap->data;
+#endif
 	size_t pos;
 
 	if (WARN_ONCE(heap->nr >= heap->size, "Pushing on a full heap"))
@@ -386,7 +521,15 @@ bool __min_heap_push_inline(min_heap_char *heap, const void *element, size_t ele
 
 	/* Place at the end of data. */
 	pos = heap->nr;
+#ifdef __SAFE_C__
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(char *, heap->data, heap->size * elem_size);
+		elem_buf = __unsafe_forge_bidi_indexable(const char *, element, elem_size);
+	}
+	memcpy(data + (pos * elem_size), elem_buf, elem_size);
+#else
 	memcpy(data + (pos * elem_size), element, elem_size);
+#endif
 	heap->nr++;
 
 	/* Sift child at pos up. */
@@ -402,16 +545,26 @@ bool __min_heap_push_inline(min_heap_char *heap, const void *element, size_t ele
 /* Remove ith element from the heap, O(log2(nr)). */
 static __always_inline
 bool __min_heap_del_inline(min_heap_char *heap, size_t elem_size, size_t idx,
-			   const struct min_heap_callbacks *func, void *args)
+			   const struct min_heap_callbacks *func,
+			   void *__safec_nullable args)
 {
+#ifdef __SAFE_C__
+	char *data;
+#else
 	void *data = heap->data;
-	void (*swp)(void *lhs, void *rhs, void *args) = func->swp;
+#endif
+	void (*__safec_nullable swp)(void *lhs, void *rhs, void *__safec_nullable args) = func->swp;
 
 	if (WARN_ONCE(heap->nr <= 0, "Popping an empty heap"))
 		return false;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(char *, heap->data, heap->size * elem_size);
+	}
+#endif
 	if (!swp)
-		swp = select_swap_func(data, elem_size);
+		swp = __safec_select_swap_fn(data, elem_size);
 
 	/* Place last element at the root (position 0) and then sift down. */
 	heap->nr--;
@@ -428,28 +581,48 @@ bool __min_heap_del_inline(min_heap_char *heap, size_t elem_size, size_t idx,
 	__min_heap_del_inline(container_of(&(_heap)->nr, min_heap_char, nr),	\
 			      __minheap_obj_size(_heap), _idx, _func, _args)
 
-void __min_heap_init(min_heap_char *heap, void *data, size_t size);
-void *__min_heap_peek(struct min_heap_char *heap);
+void __min_heap_init(min_heap_char *heap, void *__safec_nullable data, size_t size);
+void *__safec_nullable __min_heap_peek(struct min_heap_char *heap);
 bool __min_heap_full(min_heap_char *heap);
 void __min_heap_sift_down(min_heap_char *heap, size_t pos, size_t elem_size,
-			  const struct min_heap_callbacks *func, void *args);
+			  const struct min_heap_callbacks *func,
+			  void *__safec_nullable args);
 void __min_heap_sift_up(min_heap_char *heap, size_t elem_size, size_t idx,
-			const struct min_heap_callbacks *func, void *args);
+			const struct min_heap_callbacks *func,
+			void *__safec_nullable args);
 void __min_heapify_all(min_heap_char *heap, size_t elem_size,
-		       const struct min_heap_callbacks *func, void *args);
+		       const struct min_heap_callbacks *func,
+		       void *__safec_nullable args);
 bool __min_heap_pop(min_heap_char *heap, size_t elem_size,
-		    const struct min_heap_callbacks *func, void *args);
+		    const struct min_heap_callbacks *func,
+		    void *__safec_nullable args);
 void __min_heap_pop_push(min_heap_char *heap, const void *element, size_t elem_size,
-			 const struct min_heap_callbacks *func, void *args);
+			 const struct min_heap_callbacks *func,
+			 void *__safec_nullable args);
 bool __min_heap_push(min_heap_char *heap, const void *element, size_t elem_size,
-		     const struct min_heap_callbacks *func, void *args);
+		     const struct min_heap_callbacks *func,
+		     void *__safec_nullable args);
 bool __min_heap_del(min_heap_char *heap, size_t elem_size, size_t idx,
-		    const struct min_heap_callbacks *func, void *args);
+		    const struct min_heap_callbacks *func,
+		    void *__safec_nullable args);
 
 #define min_heap_init(_heap, _data, _size)	\
 	__min_heap_init(container_of(&(_heap)->nr, min_heap_char, nr), _data, _size)
+#ifdef __SAFE_C__
+#define min_heap_peek(_heap) ({						\
+	typeof(_heap) __mh = (_heap);					\
+	void *__single __safec_nullable __p =				\
+		__min_heap_peek(container_of(&__mh->nr, min_heap_char, nr)); \
+	typeof((__mh)->data[0]) *__single __safec_nullable __res = NULL; \
+	__unsafe {							\
+		__res = __unsafe_forge_single(typeof((__mh)->data[0]) *__safec_nullable, __p); \
+	}								\
+	__res;								\
+})
+#else
 #define min_heap_peek(_heap)	\
 	(__minheap_cast(_heap) __min_heap_peek(container_of(&(_heap)->nr, min_heap_char, nr)))
+#endif
 #define min_heap_full(_heap)	\
 	__min_heap_full(container_of(&(_heap)->nr, min_heap_char, nr))
 #define min_heap_sift_down(_heap, _pos, _func, _args)	\

@@ -132,7 +132,7 @@ void unmap_hugepage_range(struct vm_area_struct *,
 void __unmap_hugepage_range(struct mmu_gather *tlb,
 			  struct vm_area_struct *vma,
 			  unsigned long start, unsigned long end,
-			  struct folio *, zap_flags_t zap_flags);
+			  struct folio *__safec_nullable, zap_flags_t zap_flags);
 void hugetlb_report_meminfo(struct seq_file *);
 int hugetlb_report_node_meminfo(char *buf, int len, int nid);
 void hugetlb_show_meminfo_node(int nid);
@@ -246,7 +246,7 @@ void adjust_range_if_pmd_sharing_possible(struct vm_area_struct *vma,
 extern void __hugetlb_zap_begin(struct vm_area_struct *vma,
 				unsigned long *begin, unsigned long *end);
 extern void __hugetlb_zap_end(struct vm_area_struct *vma,
-			      struct zap_details *details);
+			      struct zap_details *__safec_nullable details);
 
 static inline void hugetlb_zap_begin(struct vm_area_struct *vma,
 				     unsigned long *start, unsigned long *end)
@@ -256,7 +256,7 @@ static inline void hugetlb_zap_begin(struct vm_area_struct *vma,
 }
 
 static inline void hugetlb_zap_end(struct vm_area_struct *vma,
-				   struct zap_details *details)
+				   struct zap_details *__safec_nullable details)
 {
 	if (vma_is_hugetlb(vma))
 		__hugetlb_zap_end(vma, details);
@@ -293,7 +293,7 @@ static inline unsigned long hugetlb_total_pages(void)
 	return 0;
 }
 
-static inline struct address_space *hugetlb_folio_mapping_lock_write(
+static inline struct address_space *__safec_nullable hugetlb_folio_mapping_lock_write(
 							struct folio *folio)
 {
 	return NULL;
@@ -402,8 +402,8 @@ static inline int hugetlb_mfill_atomic_pte(pte_t *dst_pte,
 }
 #endif /* CONFIG_USERFAULTFD */
 
-static inline pte_t *huge_pte_offset(struct mm_struct *mm, unsigned long addr,
-					unsigned long sz)
+static inline pte_t *__safec_nullable huge_pte_offset(struct mm_struct *mm,
+					unsigned long addr, unsigned long sz)
 {
 	return NULL;
 }
@@ -437,7 +437,7 @@ static inline long hugetlb_change_protection(
 
 static inline void __unmap_hugepage_range(struct mmu_gather *tlb,
 			struct vm_area_struct *vma, unsigned long start,
-			unsigned long end, struct folio *folio,
+			unsigned long end, struct folio *__safec_nullable folio,
 			zap_flags_t zap_flags)
 {
 	BUG();
@@ -568,10 +568,10 @@ static inline struct file *
 hugetlb_file_setup(const char *name, size_t size, vma_flags_t acctflag,
 		int creat_flags, int page_size_log)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 
-static inline struct hstate *hstate_inode(struct inode *i)
+static inline struct hstate *__safec_nullable hstate_inode(struct inode *i)
 {
 	return NULL;
 }
@@ -1125,12 +1125,12 @@ static inline unsigned long huge_page_mask_align(struct file *file)
 	return 0;
 }
 
-static inline struct hugepage_subpool *hugetlb_folio_subpool(struct folio *folio)
+static inline struct hugepage_subpool *__safec_nullable hugetlb_folio_subpool(struct folio *folio)
 {
 	return NULL;
 }
 
-static inline struct folio *filemap_lock_hugetlb_folio(struct hstate *h,
+static inline struct folio *__safec_nullable filemap_lock_hugetlb_folio(struct hstate *__safec_nullable h,
 				struct address_space *mapping, pgoff_t idx)
 {
 	return NULL;
@@ -1152,84 +1152,84 @@ static inline void wait_for_freed_hugetlb_folios(void)
 {
 }
 
-static inline struct folio *alloc_hugetlb_folio(struct vm_area_struct *vma,
+static inline struct folio *__safec_nullable alloc_hugetlb_folio(struct vm_area_struct *vma,
 					   unsigned long addr,
 					   bool cow_from_owner)
 {
 	return NULL;
 }
 
-static inline struct folio *
-alloc_hugetlb_folio_reserve(struct hstate *h, int preferred_nid,
-			    nodemask_t *nmask, gfp_t gfp_mask)
+static inline struct folio *__safec_nullable
+alloc_hugetlb_folio_reserve(struct hstate *__safec_nullable h, int preferred_nid,
+			    nodemask_t *__safec_nullable nmask, gfp_t gfp_mask)
 {
 	return NULL;
 }
 
-static inline struct folio *
-alloc_hugetlb_folio_nodemask(struct hstate *h, int preferred_nid,
-			nodemask_t *nmask, gfp_t gfp_mask,
+static inline struct folio *__safec_nullable
+alloc_hugetlb_folio_nodemask(struct hstate *__safec_nullable h, int preferred_nid,
+			nodemask_t *__safec_nullable nmask, gfp_t gfp_mask,
 			bool allow_alloc_fallback)
 {
 	return NULL;
 }
 
-static inline void *__alloc_bootmem_huge_page(struct hstate *h, int nid)
+static inline void *__safec_nullable __alloc_bootmem_huge_page(struct hstate *__safec_nullable h, int nid)
 {
 	return NULL;
 }
 
-static inline struct hstate *hstate_file(struct file *f)
+static inline struct hstate *__safec_nullable hstate_file(struct file *f)
 {
 	return NULL;
 }
 
-static inline struct hstate *hstate_sizelog(int page_size_log)
+static inline struct hstate *__safec_nullable hstate_sizelog(int page_size_log)
 {
 	return NULL;
 }
 
-static inline struct hstate *hstate_vma(struct vm_area_struct *vma)
+static inline struct hstate *__safec_nullable hstate_vma(struct vm_area_struct *vma)
 {
 	return NULL;
 }
 
-static inline struct hstate *folio_hstate(struct folio *folio)
+static inline struct hstate *__safec_nullable folio_hstate(struct folio *folio)
 {
 	return NULL;
 }
 
-static inline struct hstate *size_to_hstate(unsigned long size)
+static inline struct hstate *__safec_nullable size_to_hstate(unsigned long size)
 {
 	return NULL;
 }
 
-static inline unsigned long huge_page_size(struct hstate *h)
+static inline unsigned long huge_page_size(struct hstate *__safec_nullable h)
 {
 	return PAGE_SIZE;
 }
 
-static inline unsigned long huge_page_mask(struct hstate *h)
+static inline unsigned long huge_page_mask(struct hstate *__safec_nullable h)
 {
 	return PAGE_MASK;
 }
 
-static inline unsigned int huge_page_order(struct hstate *h)
+static inline unsigned int huge_page_order(struct hstate *__safec_nullable h)
 {
 	return 0;
 }
 
-static inline unsigned int huge_page_shift(struct hstate *h)
+static inline unsigned int huge_page_shift(struct hstate *__safec_nullable h)
 {
 	return PAGE_SHIFT;
 }
 
-static inline bool hstate_is_gigantic(struct hstate *h)
+static inline bool hstate_is_gigantic(struct hstate *__safec_nullable h)
 {
 	return false;
 }
 
-static inline unsigned int pages_per_huge_page(struct hstate *h)
+static inline unsigned int pages_per_huge_page(struct hstate *__safec_nullable h)
 {
 	return 1;
 }
@@ -1239,7 +1239,7 @@ static inline unsigned hstate_index_to_shift(unsigned index)
 	return 0;
 }
 
-static inline int hstate_index(struct hstate *h)
+static inline int hstate_index(struct hstate *__safec_nullable h)
 {
 	return 0;
 }
@@ -1255,22 +1255,22 @@ static inline int dissolve_free_hugetlb_folios(unsigned long start_pfn,
 	return 0;
 }
 
-static inline bool hugepage_migration_supported(struct hstate *h)
+static inline bool hugepage_migration_supported(struct hstate *__safec_nullable h)
 {
 	return false;
 }
 
-static inline bool hugepage_movable_supported(struct hstate *h)
+static inline bool hugepage_movable_supported(struct hstate *__safec_nullable h)
 {
 	return false;
 }
 
-static inline gfp_t htlb_alloc_mask(struct hstate *h)
+static inline gfp_t htlb_alloc_mask(struct hstate *__safec_nullable h)
 {
 	return 0;
 }
 
-static inline gfp_t htlb_modify_alloc_mask(struct hstate *h, gfp_t gfp_mask)
+static inline gfp_t htlb_modify_alloc_mask(struct hstate *__safec_nullable h, gfp_t gfp_mask)
 {
 	return 0;
 }
@@ -1280,8 +1280,8 @@ static inline bool htlb_allow_alloc_fallback(enum migrate_reason reason)
 	return false;
 }
 
-static inline spinlock_t *huge_pte_lockptr(struct hstate *h,
-					   struct mm_struct *mm, pte_t *pte)
+static inline spinlock_t *huge_pte_lockptr(struct hstate *__safec_nullable h,
+					   struct mm_struct *mm, pte_t *__safec_nullable pte)
 {
 	return &mm->page_table_lock;
 }
@@ -1325,7 +1325,7 @@ static inline void hugetlb_unregister_node(struct node *node)
 }
 
 static inline bool hugetlbfs_pagecache_present(
-    struct hstate *h, struct vm_area_struct *vma, unsigned long address)
+    struct hstate *__safec_nullable h, struct vm_area_struct *vma, unsigned long address)
 {
 	return false;
 }
@@ -1339,8 +1339,13 @@ static inline void hugetlb_bootmem_struct_page_init(void)
 }
 #endif	/* CONFIG_HUGETLB_PAGE */
 
+#if defined(__SAFE_C__) && !defined(CONFIG_HUGETLB_PAGE)
+static inline spinlock_t *huge_pte_lock(struct hstate *__safec_nullable h,
+					struct mm_struct *mm, pte_t *__safec_nullable pte)
+#else
 static inline spinlock_t *huge_pte_lock(struct hstate *h,
 					struct mm_struct *mm, pte_t *pte)
+#endif
 {
 	spinlock_t *ptl;
 
@@ -1390,7 +1395,11 @@ bool __vma_private_lock(struct vm_area_struct *vma);
  * Safe version of huge_pte_offset() to check the locks.  See comments
  * above huge_pte_offset().
  */
+#if defined(__SAFE_C__) && !defined(CONFIG_HUGETLB_PAGE)
+static inline pte_t *__safec_nullable
+#else
 static inline pte_t *
+#endif
 hugetlb_walk(struct vm_area_struct *vma, unsigned long addr, unsigned long sz)
 {
 #if defined(CONFIG_HUGETLB_PMD_PAGE_TABLE_SHARING) && defined(CONFIG_LOCKDEP)

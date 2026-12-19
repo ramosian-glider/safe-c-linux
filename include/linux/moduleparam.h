@@ -30,6 +30,12 @@
 #endif
 
 /* Generic info of form tag = "info" */
+#ifdef __SAFE_C__
+#define MODULE_INFO(tag, info)					  \
+	static const char __UNIQUE_ID(modinfo)[]			  \
+		__used __section(".modinfo") __aligned(1)		  \
+		= __MODULE_INFO_PREFIX __stringify(tag) "=" info
+#else
 #define MODULE_INFO(tag, info)					  \
 	static_assert(						  \
 		sizeof(info) - 1 == __builtin_strlen(info),	  \
@@ -37,6 +43,7 @@
 	static const char __UNIQUE_ID(modinfo)[]			  \
 		__used __section(".modinfo") __aligned(1)		  \
 		= __MODULE_INFO_PREFIX __stringify(tag) "=" info
+#endif
 
 #define __MODULE_PARM_TYPE(name, _type)					  \
 	MODULE_INFO(parmtype, #name ":" _type)
@@ -81,19 +88,29 @@ enum {
 
 struct kernel_param {
 	const char *name;
-	struct module *mod;
+	struct module *__safec_nullable mod;
 	const struct kernel_param_ops *ops;
 	const u16 perm;
 	s8 level;
 	u8 flags;
 	union {
+#ifdef __SAFE_C__
+		const void *_Unchecked __safec_nullable carg;
+		void *_Unchecked __safec_nullable arg;
+#else
 		void *arg;
+#endif
 		const struct kparam_string *str;
 		const struct kparam_array *arr;
 	};
 };
 
+#ifdef __SAFE_C__
+__unsafe
+extern const struct kernel_param __start___param[1], __stop___param[1];
+#else
 extern const struct kernel_param __start___param[], __stop___param[];
+#endif
 
 /* Special one for strings we want to copy into */
 struct kparam_string {
@@ -296,6 +313,16 @@ struct kparam_array
 #endif
 
 /* This is the fundamental function for registering boot/module parameters. */
+#ifdef __SAFE_C__
+#define __module_param_call(prefix, name, ops, arg, perm, level, flags)	\
+	static_assert(sizeof(""prefix) - 1 <= __MODULE_NAME_LEN);	\
+	static const char __param_str_##name[] = prefix #name;		\
+	__unsafe static struct kernel_param __moduleparam_const __param_##name	\
+	__used __section("__param")					\
+	__aligned(__alignof__(struct kernel_param))			\
+	= { __param_str_##name, THIS_MODULE, ops,			\
+	    VERIFY_OCTAL_PERMISSIONS(perm), level, flags, { arg } }
+#else
 #define __module_param_call(prefix, name, ops, arg, perm, level, flags)	\
 	static_assert(sizeof(""prefix) - 1 <= __MODULE_NAME_LEN);	\
 	static const char __param_str_##name[] = prefix #name;		\
@@ -304,6 +331,7 @@ struct kparam_array
 	__aligned(__alignof__(struct kernel_param))			\
 	= { __param_str_##name, THIS_MODULE, ops,			\
 	    VERIFY_OCTAL_PERMISSIONS(perm), level, flags, { arg } }
+#endif
 
 /*
  * Useful for describing a set/get pair used only once (i.e. for this
@@ -317,13 +345,13 @@ struct kparam_array
 			    name, &__param_ops_##name, arg, perm, -1, 0)
 
 #ifdef CONFIG_SYSFS
-void kernel_param_lock(struct module *mod);
-void kernel_param_unlock(struct module *mod);
+void kernel_param_lock(struct module *__safec_nullable mod);
+void kernel_param_unlock(struct module *__safec_nullable mod);
 #else
-static inline void kernel_param_lock(struct module *mod)
+static inline void kernel_param_lock(struct module *__safec_nullable mod)
 {
 }
-static inline void kernel_param_unlock(struct module *mod)
+static inline void kernel_param_unlock(struct module *__safec_nullable mod)
 {
 }
 #endif
@@ -414,16 +442,19 @@ bool parameq(const char *name1, const char *name2);
  */
 bool parameqn(const char *name1, const char *name2, size_t n);
 
-typedef int (*parse_unknown_fn)(char *param, char *val, const char *doing, void *arg);
+typedef int (*parse_unknown_fn)(char *param,
+				char *_Unchecked __safec_nullable val,
+				const char *doing,
+				void *_Unchecked __safec_nullable arg);
 
 /* Called on module insert or kernel boot */
-char *parse_args(const char *doing,
-		 char *args,
-		 const struct kernel_param *params,
+char *__safec_nullable parse_args(const char *doing,
+		 char *__safec_nullable args,
+		 const struct kernel_param *__safec_counted_by_or_null(num) __safec_nullable params,
 		 unsigned int num,
 		 s16 min_level,
 		 s16 max_level,
-		 void *arg, parse_unknown_fn unknown);
+		 void *_Unchecked __safec_nullable arg, parse_unknown_fn unknown);
 
 /* Called by module remove. */
 #ifdef CONFIG_MODULES

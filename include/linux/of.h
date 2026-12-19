@@ -22,6 +22,13 @@
 
 #include <asm/byteorder.h>
 
+#ifdef __SAFE_C__
+__unsafe static inline const char *__safec_nullable __safec_of_cstr(const void *__safec_nullable p)
+{
+	return p ? __unsafe_forge_null_terminated(const char *, p) : NULL;
+}
+#endif
+
 typedef u32 phandle;
 typedef u32 ihandle;
 
@@ -69,7 +76,7 @@ struct device_node {
 
 #define MAX_PHANDLE_ARGS NR_FWNODE_REFERENCE_ARGS
 struct of_phandle_args {
-	struct device_node *np;
+	struct device_node *__safec_nullable np;
 	int args_count;
 	uint32_t args[MAX_PHANDLE_ARGS];
 };
@@ -125,15 +132,15 @@ static inline void of_node_init(struct device_node *node)
 #endif
 
 #ifdef CONFIG_OF_DYNAMIC
-extern struct device_node *of_node_get(struct device_node *node);
-extern void of_node_put(struct device_node *node);
+extern struct device_node *__safec_nullable of_node_get(struct device_node *__safec_nullable node);
+extern void of_node_put(struct device_node *__safec_nullable node);
 #else /* CONFIG_OF_DYNAMIC */
 /* Dummy ref counting routines - to be implemented later */
-static inline struct device_node *of_node_get(struct device_node *node)
+static inline struct device_node *__safec_nullable of_node_get(struct device_node *__safec_nullable node)
 {
 	return node;
 }
-static inline void of_node_put(struct device_node *node) { }
+static inline void of_node_put(struct device_node *__safec_nullable node) { }
 #endif /* !CONFIG_OF_DYNAMIC */
 DEFINE_FREE(device_node, struct device_node *, if (_T) of_node_put(_T))
 
@@ -159,9 +166,9 @@ extern struct device_node *of_stdout;
 #ifdef CONFIG_OF
 void of_core_init(void);
 
-static inline bool is_of_node(const struct fwnode_handle *fwnode)
+static inline bool is_of_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
-	return !IS_ERR_OR_NULL(fwnode) && fwnode->ops == &of_fwnode_ops;
+	return fwnode && !IS_ERR(fwnode) && fwnode->ops == &of_fwnode_ops;
 }
 
 #define to_of_node(__fwnode)						\
@@ -182,7 +189,7 @@ static inline bool is_of_node(const struct fwnode_handle *fwnode)
 			&__of_fwnode_handle_node->fwnode : NULL;	\
 	})
 
-static inline bool of_node_is_root(const struct device_node *node)
+static inline bool of_node_is_root(const struct device_node *__safec_nullable node)
 {
 	return node && (node->parent == NULL);
 }
@@ -225,8 +232,8 @@ static inline void of_property_clear_flag(struct property *p, unsigned long flag
 }
 #endif
 
-extern struct device_node *__of_find_all_nodes(struct device_node *prev);
-extern struct device_node *of_find_all_nodes(struct device_node *prev);
+extern struct device_node *__safec_nullable __of_find_all_nodes(struct device_node *__safec_nullable prev);
+extern struct device_node *__safec_nullable of_find_all_nodes(struct device_node *__safec_nullable prev);
 
 /*
  * OF address retrieval & translation
@@ -236,8 +243,21 @@ extern struct device_node *of_find_all_nodes(struct device_node *prev);
 static inline u64 of_read_number(const __be32 *cell, int size)
 {
 	u64 r = 0;
+#ifdef __SAFE_C__
+	const __be32 *p;
+
+	if (size <= 0)
+		return 0;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(const __be32 *, cell,
+						  (size_t)size * sizeof(*cell));
+	}
+	for (; size--; p++)
+		r = (r << 32) | be32_to_cpu(*p);
+#else
 	for (; size--; cell++)
 		r = (r << 32) | be32_to_cpu(*cell);
+#endif
 	return r;
 }
 
@@ -258,7 +278,7 @@ static inline unsigned long of_read_ulong(const __be32 *cell, int size)
 extern bool of_node_name_eq(const struct device_node *np, const char *name);
 extern bool of_node_name_prefix(const struct device_node *np, const char *prefix);
 
-static inline const char *of_node_full_name(const struct device_node *np)
+static inline const char *of_node_full_name(const struct device_node *__safec_nullable np)
 {
 	return np ? np->full_name : "<no-node>";
 }
@@ -266,53 +286,53 @@ static inline const char *of_node_full_name(const struct device_node *np)
 #define for_each_of_allnodes_from(from, dn) \
 	for (dn = __of_find_all_nodes(from); dn; dn = __of_find_all_nodes(dn))
 #define for_each_of_allnodes(dn) for_each_of_allnodes_from(NULL, dn)
-extern struct device_node *of_find_node_by_name(struct device_node *from,
+extern struct device_node *__safec_nullable of_find_node_by_name(struct device_node *__safec_nullable from,
 	const char *name);
-extern struct device_node *of_find_node_by_type(struct device_node *from,
+extern struct device_node *__safec_nullable of_find_node_by_type(struct device_node *__safec_nullable from,
 	const char *type);
-extern struct device_node *of_find_compatible_node(struct device_node *from,
-	const char *type, const char *compat);
-extern struct device_node *of_find_matching_node_and_match(
-	struct device_node *from,
+extern struct device_node *__safec_nullable of_find_compatible_node(struct device_node *__safec_nullable from,
+	const char *__safec_nullable type, const char *compat);
+extern struct device_node *__safec_nullable of_find_matching_node_and_match(
+	struct device_node *__safec_nullable from,
 	const struct of_device_id *matches,
-	const struct of_device_id **match);
+	const struct of_device_id **__safec_nullable match);
 
-extern struct device_node *of_find_node_opts_by_path(const char *path,
-	const char **opts);
-static inline struct device_node *of_find_node_by_path(const char *path)
+extern struct device_node *__safec_nullable of_find_node_opts_by_path(const char *path,
+	const char **__safec_nullable opts);
+static inline struct device_node *__safec_nullable of_find_node_by_path(const char *path)
 {
 	return of_find_node_opts_by_path(path, NULL);
 }
 
-extern struct device_node *of_find_node_by_phandle(phandle handle);
-extern struct device_node *of_get_parent(const struct device_node *node);
-extern struct device_node *of_get_next_parent(struct device_node *node);
-extern struct device_node *of_get_next_child(const struct device_node *node,
-					     struct device_node *prev);
-extern struct device_node *of_get_next_child_with_prefix(const struct device_node *node,
-							 struct device_node *prev,
+extern struct device_node *__safec_nullable of_find_node_by_phandle(phandle handle);
+extern struct device_node *__safec_nullable of_get_parent(const struct device_node *__safec_nullable node);
+extern struct device_node *__safec_nullable of_get_next_parent(struct device_node *__safec_nullable node);
+extern struct device_node *__safec_nullable of_get_next_child(const struct device_node *__safec_nullable node,
+					     struct device_node *__safec_nullable prev);
+extern struct device_node *__safec_nullable of_get_next_child_with_prefix(const struct device_node *__safec_nullable node,
+							 struct device_node *__safec_nullable prev,
 							 const char *prefix);
-extern struct device_node *of_get_next_available_child(
-	const struct device_node *node, struct device_node *prev);
-extern struct device_node *of_get_next_reserved_child(
-	const struct device_node *node, struct device_node *prev);
+extern struct device_node *__safec_nullable of_get_next_available_child(
+	const struct device_node *__safec_nullable node, struct device_node *__safec_nullable prev);
+extern struct device_node *__safec_nullable of_get_next_reserved_child(
+	const struct device_node *__safec_nullable node, struct device_node *__safec_nullable prev);
 
-extern struct device_node *of_get_compatible_child(const struct device_node *parent,
+extern struct device_node *__safec_nullable of_get_compatible_child(const struct device_node *__safec_nullable parent,
 					const char *compatible);
-extern struct device_node *of_get_child_by_name(const struct device_node *node,
+extern struct device_node *__safec_nullable of_get_child_by_name(const struct device_node *__safec_nullable node,
 					const char *name);
-extern struct device_node *of_get_available_child_by_name(const struct device_node *node,
+extern struct device_node *__safec_nullable of_get_available_child_by_name(const struct device_node *__safec_nullable node,
 							  const char *name);
 
 /* cache lookup */
-extern struct device_node *of_find_next_cache_node(const struct device_node *);
+extern struct device_node *__safec_nullable of_find_next_cache_node(const struct device_node *);
 extern int of_find_last_cache_level(unsigned int cpu);
-extern struct device_node *of_find_node_with_property(
-	struct device_node *from, const char *prop_name);
+extern struct device_node *__safec_nullable of_find_node_with_property(
+	struct device_node *__safec_nullable from, const char *prop_name);
 
-extern struct property *of_find_property(const struct device_node *np,
+extern struct property *__safec_nullable of_find_property(const struct device_node *__safec_nullable np,
 					 const char *name,
-					 int *lenp);
+					 int *__safec_nullable lenp);
 extern bool of_property_read_bool(const struct device_node *np, const char *propname);
 extern int of_property_count_elems_of_size(const struct device_node *np,
 				const char *propname, int elem_size);
@@ -355,34 +375,34 @@ extern int of_property_match_string(const struct device_node *np,
 				    const char *string);
 extern int of_property_read_string_helper(const struct device_node *np,
 					      const char *propname,
-					      const char **out_strs, size_t sz, int index);
+					      const char **__safec_nullable __safec_counted_by_or_null(sz) out_strs, size_t sz, int index);
 extern int of_device_is_compatible(const struct device_node *device,
 				   const char *);
 extern int of_device_compatible_match(const struct device_node *device,
 				      const char *const *compat);
 extern bool of_device_is_available(const struct device_node *device);
 extern bool of_device_is_big_endian(const struct device_node *device);
-extern const void *of_get_property(const struct device_node *node,
+extern const void *__safec_nullable of_get_property(const struct device_node *__safec_nullable node,
 				const char *name,
-				int *lenp);
-extern struct device_node *of_get_cpu_node(int cpu, unsigned int *thread);
-extern struct device_node *of_cpu_device_node_get(int cpu);
+				int *__safec_nullable lenp);
+extern struct device_node *__safec_nullable of_get_cpu_node(int cpu, unsigned int *__safec_nullable thread);
+extern struct device_node *__safec_nullable of_cpu_device_node_get(int cpu);
 extern int of_cpu_node_to_id(struct device_node *np);
-extern struct device_node *of_get_next_cpu_node(struct device_node *prev);
-extern struct device_node *of_get_cpu_state_node(const struct device_node *cpu_node,
+extern struct device_node *__safec_nullable of_get_next_cpu_node(struct device_node *__safec_nullable prev);
+extern struct device_node *__safec_nullable of_get_cpu_state_node(const struct device_node *cpu_node,
 						 int index);
 extern u64 of_get_cpu_hwid(struct device_node *cpun, unsigned int thread);
 
 extern int of_n_addr_cells(struct device_node *np);
 extern int of_n_size_cells(struct device_node *np);
-extern const struct of_device_id *of_match_node(
-	const struct of_device_id *matches, const struct device_node *node);
-extern const void *of_device_get_match_data(const struct device *dev);
+extern const struct of_device_id *__safec_nullable of_match_node(
+	const struct of_device_id *matches, const struct device_node *__safec_nullable node);
+extern const void *__safec_nullable of_device_get_match_data(const struct device *dev);
 extern int of_alias_from_compatible(const struct device_node *node, char *alias,
 				    int len);
 extern void of_print_phandle_args(const char *msg, const struct of_phandle_args *args);
 extern int __of_parse_phandle_with_args(const struct device_node *np,
-	const char *list_name, const char *cells_name, int cell_count,
+	const char *list_name, const char *__safec_nullable cells_name, int cell_count,
 	int index, struct of_phandle_args *out_args);
 extern int of_parse_phandle_with_args_map(const struct device_node *np,
 	const char *list_name, const char *stem_name, int index,
@@ -398,7 +418,7 @@ extern int of_request_module(const struct device_node *np);
 extern int of_phandle_iterator_init(struct of_phandle_iterator *it,
 				    const struct device_node *np,
 				    const char *list_name,
-				    const char *cells_name,
+				    const char *__safec_nullable cells_name,
 				    int cell_count);
 
 extern int of_phandle_iterator_next(struct of_phandle_iterator *it);
@@ -410,8 +430,8 @@ extern int of_alias_get_id(const struct device_node *np, const char *stem);
 extern int of_alias_get_highest_id(const char *stem);
 
 bool of_machine_compatible_match(const char *const *compats);
-const struct of_device_id *of_machine_get_match(const struct of_device_id *matches);
-const void *of_machine_get_match_data(const struct of_device_id *matches);
+const struct of_device_id *__safec_nullable of_machine_get_match(const struct of_device_id *matches);
+const void *__safec_nullable of_machine_get_match_data(const struct of_device_id *matches);
 
 /**
  * of_machine_is_compatible - Test root of device tree for a given compatible value
@@ -451,7 +471,7 @@ extern int of_detach_node(struct device_node *);
  * of_property_for_each_u32(np, "propname", u)
  *         printk("U32 value: %x\n", u);
  */
-const __be32 *of_prop_next_u32(const struct property *prop, const __be32 *cur,
+const __be32 *__safec_nullable of_prop_next_u32(const struct property *__safec_nullable prop, const __be32 *__safec_nullable cur,
 			       u32 *pu);
 /*
  * struct property *prop;
@@ -460,7 +480,7 @@ const __be32 *of_prop_next_u32(const struct property *prop, const __be32 *cur,
  * of_property_for_each_string(np, "propname", prop, s)
  *         printk("String value: %s\n", s);
  */
-const char *of_prop_next_string(const struct property *prop, const char *cur);
+const char *__safec_nullable of_prop_next_string(const struct property *__safec_nullable prop, const char *__safec_nullable cur);
 
 bool of_console_check(const struct device_node *dn, char *name, int index);
 
@@ -490,12 +510,12 @@ static inline void of_core_init(void)
 {
 }
 
-static inline bool is_of_node(const struct fwnode_handle *fwnode)
+static inline bool is_of_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return false;
 }
 
-static inline struct device_node *to_of_node(const struct fwnode_handle *fwnode)
+static inline struct device_node *__safec_nullable to_of_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return NULL;
 }
@@ -510,105 +530,105 @@ static inline bool of_node_name_prefix(const struct device_node *np, const char 
 	return false;
 }
 
-static inline const char* of_node_full_name(const struct device_node *np)
+static inline const char *of_node_full_name(const struct device_node *__safec_nullable np)
 {
 	return "<no-node>";
 }
 
-static inline struct device_node *of_find_node_by_name(struct device_node *from,
+static inline struct device_node *__safec_nullable of_find_node_by_name(struct device_node *__safec_nullable from,
 	const char *name)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_find_node_by_type(struct device_node *from,
+static inline struct device_node *__safec_nullable of_find_node_by_type(struct device_node *__safec_nullable from,
 	const char *type)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_find_matching_node_and_match(
-	struct device_node *from,
+static inline struct device_node *__safec_nullable of_find_matching_node_and_match(
+	struct device_node *__safec_nullable from,
 	const struct of_device_id *matches,
-	const struct of_device_id **match)
+	const struct of_device_id **__safec_nullable match)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_find_node_by_path(const char *path)
+static inline struct device_node *__safec_nullable of_find_node_by_path(const char *path)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_find_node_opts_by_path(const char *path,
-	const char **opts)
+static inline struct device_node *__safec_nullable of_find_node_opts_by_path(const char *path,
+	const char **__safec_nullable opts)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_find_node_by_phandle(phandle handle)
+static inline struct device_node *__safec_nullable of_find_node_by_phandle(phandle handle)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_parent(const struct device_node *node)
+static inline struct device_node *__safec_nullable of_get_parent(const struct device_node *__safec_nullable node)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_next_parent(struct device_node *node)
+static inline struct device_node *__safec_nullable of_get_next_parent(struct device_node *__safec_nullable node)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_next_child(
-	const struct device_node *node, struct device_node *prev)
+static inline struct device_node *__safec_nullable of_get_next_child(
+	const struct device_node *__safec_nullable node, struct device_node *__safec_nullable prev)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_next_child_with_prefix(
-	const struct device_node *node, struct device_node *prev,
+static inline struct device_node *__safec_nullable of_get_next_child_with_prefix(
+	const struct device_node *__safec_nullable node, struct device_node *__safec_nullable prev,
 	const char *prefix)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_next_available_child(
-	const struct device_node *node, struct device_node *prev)
+static inline struct device_node *__safec_nullable of_get_next_available_child(
+	const struct device_node *__safec_nullable node, struct device_node *__safec_nullable prev)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_next_reserved_child(
-	const struct device_node *node, struct device_node *prev)
+static inline struct device_node *__safec_nullable of_get_next_reserved_child(
+	const struct device_node *__safec_nullable node, struct device_node *__safec_nullable prev)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_find_node_with_property(
-	struct device_node *from, const char *prop_name)
+static inline struct device_node *__safec_nullable of_find_node_with_property(
+	struct device_node *__safec_nullable from, const char *prop_name)
 {
 	return NULL;
 }
 
 #define of_fwnode_handle(node) NULL
 
-static inline struct device_node *of_get_compatible_child(const struct device_node *parent,
+static inline struct device_node *__safec_nullable of_get_compatible_child(const struct device_node *__safec_nullable parent,
 					const char *compatible)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_child_by_name(
-					const struct device_node *node,
+static inline struct device_node *__safec_nullable of_get_child_by_name(
+					const struct device_node *__safec_nullable node,
 					const char *name)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_available_child_by_name(
-					const struct device_node *node,
+static inline struct device_node *__safec_nullable of_get_available_child_by_name(
+					const struct device_node *__safec_nullable node,
 					const char *name)
 {
 	return NULL;
@@ -636,16 +656,16 @@ static inline bool of_device_is_big_endian(const struct device_node *device)
 	return false;
 }
 
-static inline struct property *of_find_property(const struct device_node *np,
+static inline struct property *__safec_nullable of_find_property(const struct device_node *__safec_nullable np,
 						const char *name,
-						int *lenp)
+						int *__safec_nullable lenp)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_find_compatible_node(
-						struct device_node *from,
-						const char *type,
+static inline struct device_node *__safec_nullable of_find_compatible_node(
+						struct device_node *__safec_nullable from,
+						const char *__safec_nullable type,
 						const char *compat)
 {
 	return NULL;
@@ -687,20 +707,20 @@ static inline int of_property_read_u64_index(const struct device_node *np,
 	return -ENOSYS;
 }
 
-static inline const void *of_get_property(const struct device_node *node,
+static inline const void *__safec_nullable of_get_property(const struct device_node *__safec_nullable node,
 				const char *name,
-				int *lenp)
+				int *__safec_nullable lenp)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_cpu_node(int cpu,
-					unsigned int *thread)
+static inline struct device_node *__safec_nullable of_get_cpu_node(int cpu,
+					unsigned int *__safec_nullable thread)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_cpu_device_node_get(int cpu)
+static inline struct device_node *__safec_nullable of_cpu_device_node_get(int cpu)
 {
 	return NULL;
 }
@@ -710,12 +730,12 @@ static inline int of_cpu_node_to_id(struct device_node *np)
 	return -ENODEV;
 }
 
-static inline struct device_node *of_get_next_cpu_node(struct device_node *prev)
+static inline struct device_node *__safec_nullable of_get_next_cpu_node(struct device_node *__safec_nullable prev)
 {
 	return NULL;
 }
 
-static inline struct device_node *of_get_cpu_state_node(struct device_node *cpu_node,
+static inline struct device_node *__safec_nullable of_get_cpu_state_node(struct device_node *cpu_node,
 					int index)
 {
 	return NULL;
@@ -785,14 +805,14 @@ static inline int of_property_match_string(const struct device_node *np,
 
 static inline int of_property_read_string_helper(const struct device_node *np,
 						 const char *propname,
-						 const char **out_strs, size_t sz, int index)
+						 const char **__safec_nullable __safec_counted_by_or_null(sz) out_strs, size_t sz, int index)
 {
 	return -ENOSYS;
 }
 
 static inline int __of_parse_phandle_with_args(const struct device_node *np,
 					       const char *list_name,
-					       const char *cells_name,
+					       const char *__safec_nullable cells_name,
 					       int cell_count,
 					       int index,
 					       struct of_phandle_args *out_args)
@@ -830,7 +850,7 @@ static inline int of_request_module(const struct device_node *np)
 static inline int of_phandle_iterator_init(struct of_phandle_iterator *it,
 					   const struct device_node *np,
 					   const char *list_name,
-					   const char *cells_name,
+					   const char *__safec_nullable cells_name,
 					   int cell_count)
 {
 	return -ENOSYS;
@@ -889,12 +909,12 @@ static inline bool of_machine_compatible_match(const char *const *compats)
 	return false;
 }
 
-static inline const struct of_device_id *of_machine_get_match(const struct of_device_id *matches)
+static inline const struct of_device_id *__safec_nullable of_machine_get_match(const struct of_device_id *matches)
 {
 	return NULL;
 }
 
-static inline const void *
+static inline const void *__safec_nullable
 of_machine_get_match_data(const struct of_device_id *matches)
 {
 	return NULL;
@@ -905,14 +925,14 @@ static inline bool of_console_check(const struct device_node *dn, const char *na
 	return false;
 }
 
-static inline const __be32 *of_prop_next_u32(const struct property *prop,
-		const __be32 *cur, u32 *pu)
+static inline const __be32 *__safec_nullable of_prop_next_u32(const struct property *__safec_nullable prop,
+		const __be32 *__safec_nullable cur, u32 *pu)
 {
 	return NULL;
 }
 
-static inline const char *of_prop_next_string(const struct property *prop,
-		const char *cur)
+static inline const char *__safec_nullable of_prop_next_string(const struct property *__safec_nullable prop,
+		const char *__safec_nullable cur)
 {
 	return NULL;
 }
@@ -977,7 +997,7 @@ static inline phys_addr_t of_dma_get_max_cpu_address(struct device_node *np)
 	return PHYS_ADDR_MAX;
 }
 
-static inline const void *of_device_get_match_data(const struct device *dev)
+static inline const void *__safec_nullable of_device_get_match_data(const struct device *dev)
 {
 	return NULL;
 }
@@ -997,9 +1017,9 @@ static inline const void *of_device_get_match_data(const struct device *dev)
 	for (pp = dn->properties; pp != NULL; pp = pp->next)
 
 #if defined(CONFIG_OF) && defined(CONFIG_NUMA)
-extern int of_node_to_nid(struct device_node *np);
+extern int of_node_to_nid(struct device_node *__safec_nullable np);
 #else
-static inline int of_node_to_nid(struct device_node *device)
+static inline int of_node_to_nid(struct device_node *__safec_nullable device)
 {
 	return NUMA_NO_NODE;
 }
@@ -1019,19 +1039,23 @@ static inline bool of_machine_device_match(const struct of_device_id *matches)
 	return of_machine_get_match(matches) != NULL;
 }
 
-static inline struct device_node *of_find_matching_node(
-	struct device_node *from,
+static inline struct device_node *__safec_nullable of_find_matching_node(
+	struct device_node *__safec_nullable from,
 	const struct of_device_id *matches)
 {
 	return of_find_matching_node_and_match(from, matches, NULL);
 }
 
-static inline const char *of_node_get_device_type(const struct device_node *np)
+static inline const char *__safec_nullable of_node_get_device_type(const struct device_node *__safec_nullable np)
 {
+#ifdef __SAFE_C__
+	return __safec_of_cstr(of_get_property(np, "device_type", NULL));
+#else
 	return of_get_property(np, "device_type", NULL);
+#endif
 }
 
-static inline bool of_node_is_type(const struct device_node *np, const char *type)
+static inline bool of_node_is_type(const struct device_node *__safec_nullable np, const char *__safec_nullable type)
 {
 	const char *match = of_node_get_device_type(np);
 
@@ -1048,7 +1072,7 @@ static inline bool of_node_is_type(const struct device_node *np, const char *typ
  * Return: The device_node pointer with refcount incremented.  Use
  * of_node_put() on it when done.
  */
-static inline struct device_node *of_parse_phandle(const struct device_node *np,
+static inline struct device_node *__safec_nullable of_parse_phandle(const struct device_node *np,
 						   const char *phandle_name,
 						   int index)
 {
@@ -1095,7 +1119,7 @@ static inline struct device_node *of_parse_phandle(const struct device_node *np,
  */
 static inline int of_parse_phandle_with_args(const struct device_node *np,
 					     const char *list_name,
-					     const char *cells_name,
+					     const char *__safec_nullable cells_name,
 					     int index,
 					     struct of_phandle_args *out_args)
 {
@@ -1166,7 +1190,7 @@ static inline int of_parse_phandle_with_fixed_args(const struct device_node *np,
  */
 static inline int of_parse_phandle_with_optional_args(const struct device_node *np,
 						      const char *list_name,
-						      const char *cells_name,
+						      const char *__safec_nullable cells_name,
 						      int index,
 						      struct of_phandle_args *out_args)
 {
@@ -1280,7 +1304,8 @@ static inline int of_property_count_u64_elems(const struct device_node *np,
  * Return: If @out_strs is NULL, the number of strings in the property is returned.
  */
 static inline int of_property_read_string_array(const struct device_node *np,
-						const char *propname, const char **out_strs,
+						const char *propname,
+						const char **__safec_nullable __safec_counted_by_or_null(sz) out_strs,
 						size_t sz)
 {
 	return of_property_read_string_helper(np, propname, out_strs, sz, 0);
@@ -1302,7 +1327,13 @@ static inline int of_property_read_string_array(const struct device_node *np,
 static inline int of_property_count_strings(const struct device_node *np,
 					    const char *propname)
 {
+#ifdef __SAFE_C__
+	return of_property_read_string_helper(np, propname,
+						(const char *__null_terminated *__safec_nullable)0,
+						0, 0);
+#else
 	return of_property_read_string_helper(np, propname, NULL, 0, 0);
+#endif
 }
 
 /**
@@ -1586,7 +1617,7 @@ static inline int of_property_read_s32_index(const struct device_node *np,
 	for (dn = of_find_node_with_property(NULL, prop_name); dn; \
 	     dn = of_find_node_with_property(dn, prop_name))
 
-static inline int of_get_child_count(const struct device_node *np)
+static inline int of_get_child_count(const struct device_node *__safec_nullable np)
 {
 	struct device_node *child;
 	int num = 0;
@@ -1597,7 +1628,7 @@ static inline int of_get_child_count(const struct device_node *np)
 	return num;
 }
 
-static inline int of_get_available_child_count(const struct device_node *np)
+static inline int of_get_available_child_count(const struct device_node *__safec_nullable np)
 {
 	struct device_node *child;
 	int num = 0;
@@ -1694,7 +1725,7 @@ extern int of_changeset_apply(struct of_changeset *ocs);
 extern int of_changeset_revert(struct of_changeset *ocs);
 extern int of_changeset_action(struct of_changeset *ocs,
 		unsigned long action, struct device_node *np,
-		struct property *prop);
+		struct property *__safec_nullable prop);
 
 static inline int of_changeset_attach_node(struct of_changeset *ocs,
 		struct device_node *np)
@@ -1865,5 +1896,6 @@ static inline int of_overlay_notifier_unregister(struct notifier_block *nb)
 }
 
 #endif
+
 
 #endif /* _LINUX_OF_H */

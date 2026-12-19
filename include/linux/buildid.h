@@ -43,7 +43,7 @@ struct freader {
 void freader_init_from_file(struct freader *r, void *buf, u32 buf_sz,
 			    struct file *file, bool may_fault);
 void freader_init_from_mem(struct freader *r, const char *data, u64 data_sz);
-const void *freader_fetch(struct freader *r, loff_t file_off, size_t sz);
+const void *__safec_nullable freader_fetch(struct freader *r, loff_t file_off, size_t sz);
 void freader_cleanup(struct freader *r);
 
 #endif

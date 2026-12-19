@@ -76,8 +76,8 @@
 			     __attribute__((aligned(sizeof(Elf##size##_Word)))); \
 	} __UNIQUE_ID(note)						\
 		__used							\
-		__attribute__((section(".note." name),			\
-			       aligned(sizeof(Elf##size##_Word)),	\
+		__section(".note." name)				\
+		__attribute__((aligned(sizeof(Elf##size##_Word)),	\
 			       unused)) = {				\
 		{							\
 			sizeof(name),					\

@@ -42,12 +42,14 @@ static struct signal_struct init_signals = {
 	},
 #endif
 	INIT_CPU_TIMERS(init_signals)
+#ifndef __SAFE_C__
 	.pids = {
 		[PIDTYPE_PID]	= &init_struct_pid,
 		[PIDTYPE_TGID]	= &init_struct_pid,
 		[PIDTYPE_PGID]	= &init_struct_pid,
 		[PIDTYPE_SID]	= &init_struct_pid,
 	},
+#endif
 	INIT_PREV_CPUTIME(init_signals)
 };
 
@@ -94,9 +96,21 @@ static struct cred init_cred = {
 	.cap_bset		= CAP_FULL_SET,
 	.user			= INIT_USER,
 	.user_ns		= &init_user_ns,
+#ifndef __SAFE_C__
 	.group_info		= &init_groups,
+#endif
 	.ucounts		= &init_ucounts,
 };
+
+#ifdef __SAFE_C__
+void __init safec_init_cred_groups(void)
+{
+	init_cred.group_info = &init_groups;
+	for (int i = 0; i < PIDTYPE_MAX; i++)
+		init_signals.pids[i] = &init_struct_pid;
+	init_task.thread_pid = &init_struct_pid;
+}
+#endif
 
 /*
  * Set up the first task table, touch at your own risk!. Base=0,
@@ -183,7 +197,9 @@ struct task_struct init_task __aligned(L1_CACHE_BYTES) = {
 	.pi_lock	= __RAW_SPIN_LOCK_UNLOCKED(init_task.pi_lock),
 	.blocked_lock	= __RAW_SPIN_LOCK_UNLOCKED(init_task.blocked_lock),
 	.timer_slack_ns = 50000, /* 50 usec default slack */
+#ifndef __SAFE_C__
 	.thread_pid	= &init_struct_pid,
+#endif
 	.thread_node	= LIST_HEAD_INIT(init_signals.thread_head),
 #ifdef CONFIG_AUDIT
 	.loginuid	= INVALID_UID,
@@ -212,7 +228,7 @@ struct task_struct init_task __aligned(L1_CACHE_BYTES) = {
 	.mems_allowed_seq = SEQCNT_SPINLOCK_ZERO(init_task.mems_allowed_seq,
 						 &init_task.alloc_lock),
 #endif
-	.blocked_donor = NULL,
+	.blocked_donor = 0,
 #ifdef CONFIG_RT_MUTEXES
 	.pi_waiters	= RB_ROOT_CACHED,
 	.pi_top_task	= NULL,

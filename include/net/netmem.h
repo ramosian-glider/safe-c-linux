@@ -165,10 +165,20 @@ static inline bool netmem_is_net_iov(const netmem_ref netmem)
  */
 static inline struct page *__netmem_to_page(netmem_ref netmem)
 {
+#ifdef __SAFE_C__
+	struct page *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct page *,
+					      (__force unsigned long)netmem);
+	}
+	return __ret;
+#else
 	return (__force struct page *)netmem;
+#endif
 }
 
-static inline struct page *netmem_to_page(netmem_ref netmem)
+static inline struct page *__safec_nullable netmem_to_page(netmem_ref netmem)
 {
 	if (WARN_ON_ONCE(netmem_is_net_iov(netmem)))
 		return NULL;
@@ -176,11 +186,22 @@ static inline struct page *netmem_to_page(netmem_ref netmem)
 	return __netmem_to_page(netmem);
 }
 
-static inline struct net_iov *netmem_to_net_iov(netmem_ref netmem)
+static inline struct net_iov *__safec_nullable netmem_to_net_iov(netmem_ref netmem)
 {
-	if (netmem_is_net_iov(netmem))
+	if (netmem_is_net_iov(netmem)) {
+#ifdef __SAFE_C__
+		struct net_iov *__ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(struct net_iov *,
+				(__force unsigned long)netmem & ~NET_IOV);
+		}
+		return __ret;
+#else
 		return (struct net_iov *)((__force unsigned long)netmem &
 					  ~NET_IOV);
+#endif
+	}
 
 	DEBUG_NET_WARN_ON_ONCE(true);
 	return NULL;
@@ -191,9 +212,18 @@ static inline netmem_ref net_iov_to_netmem(struct net_iov *niov)
 	return (__force netmem_ref)((unsigned long)niov | NET_IOV);
 }
 
+#ifdef __SAFE_C__
+#define page_to_netmem(p) ({						\
+	const typeof(p) __safec_p = (p);				\
+	_Generic((typeof(*(__safec_p)) *)0,				\
+		const struct page * : (__force const netmem_ref)__safec_p, \
+		struct page * :	      (__force netmem_ref)__safec_p);	\
+})
+#else
 #define page_to_netmem(p)	(_Generic((p),			\
 	const struct page * :	(__force const netmem_ref)(p),	\
 	struct page * :		(__force netmem_ref)(p)))
+#endif
 
 /**
  * virt_to_netmem - convert virtual memory pointer to a netmem reference
@@ -214,7 +244,7 @@ static inline int netmem_ref_count(netmem_ref netmem)
 	if (netmem_is_net_iov(netmem))
 		return 1;
 
-	return page_ref_count(netmem_to_page(netmem));
+	return page_ref_count(__netmem_to_page(netmem));
 }
 
 static inline unsigned long netmem_pfn_trace(netmem_ref netmem)
@@ -222,16 +252,41 @@ static inline unsigned long netmem_pfn_trace(netmem_ref netmem)
 	if (netmem_is_net_iov(netmem))
 		return 0;
 
-	return page_to_pfn(netmem_to_page(netmem));
+	return page_to_pfn(__netmem_to_page(netmem));
 }
 
 /* XXX: How to extract netmem_desc from page must be changed, once
  * netmem_desc no longer overlays on page and will be allocated through
  * slab.
  */
+#ifdef __SAFE_C__
+#define __pp_page_to_nmdesc(p) ({					\
+	const typeof(p) __safec_p = (p);				\
+	_Generic((typeof(*(__safec_p)) *)0,				\
+		const struct page * : ({				\
+			const struct netmem_desc *__safec_d;		\
+			__unsafe {					\
+				__safec_d = __unsafe_forge_single(	\
+					const struct netmem_desc *,	\
+					(unsigned long)__safec_p);	\
+			}						\
+			__safec_d;					\
+		}),							\
+		struct page * : ({					\
+			struct netmem_desc *__safec_d;			\
+			__unsafe {					\
+				__safec_d = __unsafe_forge_single(	\
+					struct netmem_desc *,		\
+					(unsigned long)__safec_p);	\
+			}						\
+			__safec_d;					\
+		}));							\
+})
+#else
 #define __pp_page_to_nmdesc(p)	(_Generic((p),				\
 	const struct page * :	(const struct netmem_desc *)(p),	\
 	struct page * :		(struct netmem_desc *)(p)))
+#endif
 
 /* CAUTION: Check if the page is a pp page before calling this helper or
  * know it's a pp page.
@@ -257,7 +312,17 @@ static inline unsigned long netmem_pfn_trace(netmem_ref netmem)
  */
 static inline struct netmem_desc *__netmem_to_nmdesc(netmem_ref netmem)
 {
+#ifdef __SAFE_C__
+	struct netmem_desc *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct netmem_desc *,
+					      (__force unsigned long)netmem);
+	}
+	return __ret;
+#else
 	return (__force struct netmem_desc *)netmem;
+#endif
 }
 
 /* netmem_to_nmdesc - convert netmem_ref to struct netmem_desc * for
@@ -272,12 +337,34 @@ static inline struct netmem_desc *__netmem_to_nmdesc(netmem_ref netmem)
  */
 static inline struct netmem_desc *netmem_to_nmdesc(netmem_ref netmem)
 {
+#ifdef __SAFE_C__
+	unsigned long __p = (__force unsigned long)netmem & ~NET_IOV;
+
+	if (netmem_is_net_iov(netmem)) {
+		struct net_iov *__niov;
+
+		__unsafe {
+			__niov = __unsafe_forge_single(struct net_iov *, __p);
+		}
+		return &__niov->desc;
+	}
+
+	{
+		struct page *__page;
+
+		__unsafe {
+			__page = __unsafe_forge_single(struct page *, __p);
+		}
+		return __pp_page_to_nmdesc(__page);
+	}
+#else
 	void *p = (void *)((__force unsigned long)netmem & ~NET_IOV);
 
 	if (netmem_is_net_iov(netmem))
 		return &((struct net_iov *)p)->desc;
 
 	return __pp_page_to_nmdesc((struct page *)p);
+#endif
 }
 
 /**
@@ -314,7 +401,7 @@ static inline bool netmem_is_pref_nid(netmem_ref netmem, int pref_nid)
 	if (netmem_is_net_iov(netmem))
 		return true;
 
-	return page_to_nid(netmem_to_page(netmem)) == pref_nid;
+	return page_to_nid(__netmem_to_page(netmem)) == pref_nid;
 }
 
 static inline netmem_ref netmem_compound_head(netmem_ref netmem)
@@ -323,7 +410,7 @@ static inline netmem_ref netmem_compound_head(netmem_ref netmem)
 	if (netmem_is_net_iov(netmem))
 		return netmem;
 
-	return page_to_netmem(compound_head(netmem_to_page(netmem)));
+	return page_to_netmem(compound_head(__netmem_to_page(netmem)));
 }
 
 /**
@@ -342,7 +429,7 @@ static inline void *__netmem_address(netmem_ref netmem)
 	return page_address(__netmem_to_page(netmem));
 }
 
-static inline void *netmem_address(netmem_ref netmem)
+static inline void *__safec_nullable netmem_address(netmem_ref netmem)
 {
 	if (netmem_is_net_iov(netmem))
 		return NULL;
@@ -362,7 +449,7 @@ static inline bool netmem_is_pfmemalloc(netmem_ref netmem)
 	if (netmem_is_net_iov(netmem))
 		return false;
 
-	return page_is_pfmemalloc(netmem_to_page(netmem));
+	return page_is_pfmemalloc(__netmem_to_page(netmem));
 }
 
 #define NETMEM_32BIT_ARCH_WITH_64BIT_DMA	\
@@ -422,10 +509,14 @@ void net_iov_dec_ref(struct net_iov *niov);
  */
 static __always_inline void netmem_inc_ref(netmem_ref netmem)
 {
-	if (netmem_is_net_iov(netmem))
-		net_iov_inc_ref(netmem_to_net_iov(netmem));
-	else
-		get_page(netmem_to_page(netmem));
+	if (netmem_is_net_iov(netmem)) {
+		struct net_iov *niov = netmem_to_net_iov(netmem);
+
+		if (niov)
+			net_iov_inc_ref(niov);
+	} else {
+		get_page(__netmem_to_page(netmem));
+	}
 }
 
 /**
@@ -438,10 +529,14 @@ static __always_inline void netmem_inc_ref(netmem_ref netmem)
  */
 static __always_inline void netmem_dec_ref(netmem_ref netmem)
 {
-	if (netmem_is_net_iov(netmem))
-		net_iov_dec_ref(netmem_to_net_iov(netmem));
-	else
-		put_page(netmem_to_page(netmem));
+	if (netmem_is_net_iov(netmem)) {
+		struct net_iov *niov = netmem_to_net_iov(netmem);
+
+		if (niov)
+			net_iov_dec_ref(niov);
+	} else {
+		put_page(__netmem_to_page(netmem));
+	}
 }
 
 #define netmem_dma_unmap_addr_set(NETMEM, PTR, ADDR_NAME, VAL)   \

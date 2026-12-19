@@ -491,7 +491,16 @@ static inline void node_stat_sub_folio(struct folio *folio,
 	mod_node_page_state(folio_pgdat(folio), item, -folio_nr_pages(folio));
 }
 
+#ifdef __SAFE_C__
+extern const char * const vmstat_text[NR_VM_ZONE_STAT_ITEMS +
+				      NR_VM_NUMA_EVENT_ITEMS +
+				      NR_VM_NODE_STAT_ITEMS +
+				      NR_VM_STAT_ITEMS +
+				      (IS_ENABLED(CONFIG_VM_EVENT_COUNTERS) ?
+				       NR_VM_EVENT_ITEMS : 0)];
+#else
 extern const char * const vmstat_text[];
+#endif
 
 static inline const char *zone_stat_name(enum zone_stat_item item)
 {
@@ -515,7 +524,16 @@ static inline const char *node_stat_name(enum node_stat_item item)
 
 static inline const char *lru_list_name(enum lru_list lru)
 {
+#ifdef __SAFE_C__
+	const char *s = node_stat_name(NR_LRU_BASE + lru);
+	int i;
+
+	for (i = 0; i < 3 && *s; i++)
+		s++;
+	return s;
+#else
 	return node_stat_name(NR_LRU_BASE + lru) + 3; // skip "nr_"
+#endif
 }
 
 #if defined(CONFIG_VM_EVENT_COUNTERS)

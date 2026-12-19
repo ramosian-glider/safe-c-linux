@@ -115,12 +115,21 @@ int generic_ptrace_pokedata(struct task_struct *tsk, unsigned long addr,
  * live only by RCU.  During exec, this may be called with task_lock() held
  * on @task, still held from when check_unsafe_exec() was called.
  */
+#ifdef __SAFE_C__
+static inline struct task_struct *__safec_nullable ptrace_parent(struct task_struct *task)
+{
+	if (unlikely(task->ptrace))
+		return rcu_dereference(task->parent);
+	return (struct task_struct *__safec_nullable)0;
+}
+#else
 static inline struct task_struct *ptrace_parent(struct task_struct *task)
 {
 	if (unlikely(task->ptrace))
 		return rcu_dereference(task->parent);
 	return NULL;
 }
+#endif
 
 /**
  * ptrace_event_enabled - test whether a ptrace event is enabled
@@ -208,15 +217,20 @@ static inline void ptrace_init_task(struct task_struct *child, bool ptrace)
 
 	if (unlikely(ptrace) && current->ptrace) {
 		child->ptrace = current->ptrace;
-		__ptrace_link(child, current->parent, current->ptracer_cred);
+		__unsafe { __ptrace_link(child, current->parent, current->ptracer_cred); }
 
 		if (child->ptrace & PT_SEIZED)
 			task_set_jobctl_pending(child, JOBCTL_TRAP_STOP);
 		else
 			sigaddset(&child->pending.signal, SIGSTOP);
 	}
+#ifdef __SAFE_C__
+	else
+		__unsafe { child->ptracer_cred = NULL; }
+#else
 	else
 		child->ptracer_cred = NULL;
+#endif
 }
 
 /**

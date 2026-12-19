@@ -141,7 +141,7 @@
 /*
  * Either @site or @tramp can be NULL.
  */
-extern void arch_static_call_transform(void *site, void *tramp, void *func, bool tail);
+extern void arch_static_call_transform(void *__safec_nullable site, void *__safec_nullable tramp, void *__safec_nullable func, bool tail);
 
 #define STATIC_CALL_TRAMP_ADDR(name) &STATIC_CALL_TRAMP(name)
 
@@ -149,12 +149,23 @@ extern void arch_static_call_transform(void *site, void *tramp, void *func, bool
 #define STATIC_CALL_TRAMP_ADDR(name) NULL
 #endif
 
+#ifdef __SAFE_C__
+#define static_call_update(name, func)					\
+({									\
+	__unsafe {							\
+		typeof(&STATIC_CALL_TRAMP(name)) __safec_nullable __F = (func); \
+		__static_call_update(&STATIC_CALL_KEY(name),		\
+				     STATIC_CALL_TRAMP_ADDR(name), __F);\
+	}								\
+})
+#else
 #define static_call_update(name, func)					\
 ({									\
 	typeof(&STATIC_CALL_TRAMP(name)) __F = (func);			\
 	__static_call_update(&STATIC_CALL_KEY(name),			\
 			     STATIC_CALL_TRAMP_ADDR(name), __F);	\
 })
+#endif
 
 #define static_call_query(name) (READ_ONCE(STATIC_CALL_KEY(name).func))
 
@@ -167,9 +178,9 @@ extern int __init static_call_init(void);
 extern void static_call_force_reinit(void);
 
 struct static_call_mod {
-	struct static_call_mod *next;
-	struct module *mod; /* for vmlinux, mod == NULL */
-	struct static_call_site *sites;
+	struct static_call_mod *__safec_nullable next;
+	struct module *__safec_nullable mod; /* for vmlinux, mod == NULL */
+	struct static_call_site *__safec_nullable sites;
 };
 
 /* For finding the key associated with a trampoline */

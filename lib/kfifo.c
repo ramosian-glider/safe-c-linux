@@ -55,7 +55,8 @@ EXPORT_SYMBOL(__kfifo_alloc_node);
 
 void __kfifo_free(struct __kfifo *fifo)
 {
-	kfree(fifo->data);
+	if (fifo->data)
+		kfree(fifo->data);
 	fifo->in = 0;
 	fifo->out = 0;
 	fifo->esize = 0;
@@ -101,9 +102,25 @@ static void kfifo_copy_in(struct __kfifo *fifo, const void *src,
 		len *= esize;
 	}
 	l = min(len, size - off);
+	if (!len || !fifo->data)
+		return;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned char *__unsafe_indexable d = fifo->data;
+		const unsigned char *__unsafe_indexable s = src;
+
+		memcpy(__unsafe_forge_bidi_indexable(void *, d + off, l),
+		       __unsafe_forge_bidi_indexable(const void *, s, l), l);
+		if (len > l)
+			memcpy(__unsafe_forge_bidi_indexable(void *, d, len - l),
+			       __unsafe_forge_bidi_indexable(const void *, s + l, len - l),
+			       len - l);
+	}
+#else
 	memcpy(fifo->data + off, src, l);
 	memcpy(fifo->data, src + l, len - l);
+#endif
 	/*
 	 * make sure that the data in the fifo is up to date before
 	 * incrementing the fifo->in index counter
@@ -140,9 +157,25 @@ static void kfifo_copy_out(struct __kfifo *fifo, void *dst,
 		len *= esize;
 	}
 	l = min(len, size - off);
+	if (!len || !fifo->data)
+		return;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned char *__unsafe_indexable d = dst;
+		const unsigned char *__unsafe_indexable s = fifo->data;
+
+		memcpy(__unsafe_forge_bidi_indexable(void *, d, l),
+		       __unsafe_forge_bidi_indexable(const void *, s + off, l), l);
+		if (len > l)
+			memcpy(__unsafe_forge_bidi_indexable(void *, d + l, len - l),
+			       __unsafe_forge_bidi_indexable(const void *, s, len - l),
+			       len - l);
+	}
+#else
 	memcpy(dst, fifo->data + off, l);
 	memcpy(dst + l, fifo->data, len - l);
+#endif
 	/*
 	 * make sure that the data is copied before
 	 * incrementing the fifo->out index counter
@@ -202,7 +235,32 @@ static unsigned long kfifo_copy_from_user(struct __kfifo *fifo,
 		len *= esize;
 	}
 	l = min(len, size - off);
+	if (!len || !fifo->data) {
+		*copied = 0;
+		return 0;
+	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned char *__unsafe_indexable d = fifo->data;
+		const char __user *__unsafe_indexable s = from;
+
+		ret = copy_from_user(
+			__unsafe_forge_bidi_indexable(void *, d + off, l),
+			__unsafe_forge_bidi_indexable(const void __user *, s, l),
+			l);
+		if (unlikely(ret))
+			ret = DIV_ROUND_UP(ret + len - l, esize);
+		else if (len > l) {
+			ret = copy_from_user(
+				__unsafe_forge_bidi_indexable(void *, d, len - l),
+				__unsafe_forge_bidi_indexable(const void __user *, s + l, len - l),
+				len - l);
+			if (unlikely(ret))
+				ret = DIV_ROUND_UP(ret, esize);
+		}
+	}
+#else
 	ret = copy_from_user(fifo->data + off, from, l);
 	if (unlikely(ret))
 		ret = DIV_ROUND_UP(ret + len - l, esize);
@@ -211,6 +269,7 @@ static unsigned long kfifo_copy_from_user(struct __kfifo *fifo,
 		if (unlikely(ret))
 			ret = DIV_ROUND_UP(ret, esize);
 	}
+#endif
 	/*
 	 * make sure that the data in the fifo is up to date before
 	 * incrementing the fifo->in index counter
@@ -262,7 +321,32 @@ static unsigned long kfifo_copy_to_user(struct __kfifo *fifo, void __user *to,
 		len *= esize;
 	}
 	l = min(len, size - off);
+	if (!len || !fifo->data) {
+		*copied = 0;
+		return 0;
+	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		char __user *__unsafe_indexable d = to;
+		const unsigned char *__unsafe_indexable s = fifo->data;
+
+		ret = copy_to_user(
+			__unsafe_forge_bidi_indexable(void __user *, d, l),
+			__unsafe_forge_bidi_indexable(const void *, s + off, l),
+			l);
+		if (unlikely(ret))
+			ret = DIV_ROUND_UP(ret + len - l, esize);
+		else if (len > l) {
+			ret = copy_to_user(
+				__unsafe_forge_bidi_indexable(void __user *, d + l, len - l),
+				__unsafe_forge_bidi_indexable(const void *, s, len - l),
+				len - l);
+			if (unlikely(ret))
+				ret = DIV_ROUND_UP(ret, esize);
+		}
+	}
+#else
 	ret = copy_to_user(to, fifo->data + off, l);
 	if (unlikely(ret))
 		ret = DIV_ROUND_UP(ret + len - l, esize);
@@ -271,6 +355,7 @@ static unsigned long kfifo_copy_to_user(struct __kfifo *fifo, void __user *to,
 		if (unlikely(ret))
 			ret = DIV_ROUND_UP(ret, esize);
 	}
+#endif
 	/*
 	 * make sure that the data is copied before
 	 * incrementing the fifo->out index counter
@@ -310,12 +395,21 @@ static unsigned int setup_sgl_buf(struct __kfifo *fifo, struct scatterlist *sgl,
 				  unsigned int data_offset, int nents,
 				  unsigned int len, dma_addr_t dma)
 {
-	const void *buf = fifo->data + data_offset;
-
-	if (!nents || !len)
+	if (!nents || !len || !fifo->data)
 		return 0;
 
-	sg_set_buf(sgl, buf, len);
+#ifdef __SAFE_C__
+	__unsafe {
+		const void *__single buf = __unsafe_forge_single(const void *,
+			((const unsigned char *__unsafe_indexable)fifo->data) + data_offset);
+		sg_set_buf(sgl, buf, len);
+	}
+#else
+	{
+		const void *buf = fifo->data + data_offset;
+		sg_set_buf(sgl, buf, len);
+	}
+#endif
 
 	if (dma != DMA_MAPPING_ERROR) {
 		sg_dma_address(sgl) = dma + data_offset;
@@ -342,7 +436,16 @@ static unsigned int setup_sgl(struct __kfifo *fifo, struct scatterlist *sgl,
 	len_to_end = min(len, size - off);
 
 	n = setup_sgl_buf(fifo, sgl, off, nents, len_to_end, dma);
+#ifdef __SAFE_C__
+	__unsafe {
+		n += setup_sgl_buf(fifo,
+			__unsafe_forge_single(struct scatterlist *,
+				((struct scatterlist *__unsafe_indexable)sgl) + n),
+			0, nents - n, len - len_to_end, dma);
+	}
+#else
 	n += setup_sgl_buf(fifo, sgl + n, 0, nents - n, len - len_to_end, dma);
+#endif
 
 	return n;
 }
@@ -395,12 +498,26 @@ static unsigned int __kfifo_peek_n(struct __kfifo *fifo, size_t recsize)
 {
 	unsigned int l;
 	unsigned int mask = fifo->mask;
+#ifdef __SAFE_C__
+	unsigned char *__unsafe_indexable data;
+
+	if (!fifo->data)
+		return 0;
+	__unsafe {
+		data = fifo->data;
+		l = __KFIFO_PEEK(data, fifo->out, mask);
+
+		if (--recsize)
+			l |= __KFIFO_PEEK(data, fifo->out + 1, mask) << 8;
+	}
+#else
 	unsigned char *data = fifo->data;
 
 	l = __KFIFO_PEEK(data, fifo->out, mask);
 
 	if (--recsize)
 		l |= __KFIFO_PEEK(data, fifo->out + 1, mask) << 8;
+#endif
 
 	return l;
 }
@@ -417,12 +534,26 @@ static unsigned int __kfifo_peek_n(struct __kfifo *fifo, size_t recsize)
 static void __kfifo_poke_n(struct __kfifo *fifo, unsigned int n, size_t recsize)
 {
 	unsigned int mask = fifo->mask;
+#ifdef __SAFE_C__
+	unsigned char *__unsafe_indexable data;
+
+	if (!fifo->data)
+		return;
+	__unsafe {
+		data = fifo->data;
+		__KFIFO_POKE(data, fifo->in, mask, n);
+
+		if (recsize > 1)
+			__KFIFO_POKE(data, fifo->in + 1, mask, n >> 8);
+	}
+#else
 	unsigned char *data = fifo->data;
 
 	__KFIFO_POKE(data, fifo->in, mask, n);
 
 	if (recsize > 1)
 		__KFIFO_POKE(data, fifo->in + 1, mask, n >> 8);
+#endif
 }
 
 unsigned int __kfifo_len_r(struct __kfifo *fifo, size_t recsize)

@@ -348,7 +348,19 @@ static __always_inline void __folio_rmap_sanity_checks(const struct folio *folio
 
 	VM_WARN_ON_ONCE(nr_pages <= 0);
 	VM_WARN_ON_FOLIO(page_folio(page) != folio, folio);
+#ifdef __SAFE_C__
+	{
+		const struct page *__end_page;
+
+		__unsafe {
+			__end_page = __unsafe_forge_single(const struct page *,
+				(unsigned long)page + (long)(nr_pages - 1) * (long)sizeof(*page));
+		}
+		VM_WARN_ON_FOLIO(page_folio(__end_page) != folio, folio);
+	}
+#else
 	VM_WARN_ON_FOLIO(page_folio(page + nr_pages - 1) != folio, folio);
+#endif
 
 	switch (level) {
 	case PGTABLE_LEVEL_PTE:
@@ -389,10 +401,19 @@ static __always_inline void __folio_rmap_sanity_checks(const struct folio *folio
 	 *    middle of an RCU delay for getting freed).
 	 */
 	if (folio_test_anon(folio) && !folio_test_ksm(folio)) {
-		unsigned long mapping = (unsigned long)folio->mapping;
 		struct anon_vma *anon_vma;
+#ifdef __SAFE_C__
+		__unsafe {
+			unsigned long mapping = (unsigned long)folio->mapping;
+
+			anon_vma = __unsafe_forge_single(struct anon_vma *,
+				mapping - FOLIO_MAPPING_ANON);
+		}
+#else
+		unsigned long mapping = (unsigned long)folio->mapping;
 
 		anon_vma = (void *)(mapping - FOLIO_MAPPING_ANON);
+#endif
 		VM_WARN_ON_FOLIO(atomic_read(&anon_vma->refcount) == 0, folio);
 	}
 }
@@ -438,10 +459,10 @@ static inline int hugetlb_try_dup_anon_rmap(struct folio *folio,
 	VM_WARN_ON_FOLIO(!folio_test_hugetlb(folio), folio);
 	VM_WARN_ON_FOLIO(!folio_test_anon(folio), folio);
 
-	if (PageAnonExclusive(&folio->page)) {
+	if (PageAnonExclusive(folio_page(folio, 0))) {
 		if (unlikely(folio_needs_cow_for_dma(vma, folio)))
 			return -EBUSY;
-		ClearPageAnonExclusive(&folio->page);
+		ClearPageAnonExclusive(folio_page(folio, 0));
 	}
 	atomic_inc(&folio->_entire_mapcount);
 	atomic_inc(&folio->_large_mapcount);
@@ -453,7 +474,7 @@ static inline int hugetlb_try_share_anon_rmap(struct folio *folio)
 {
 	VM_WARN_ON_FOLIO(!folio_test_hugetlb(folio), folio);
 	VM_WARN_ON_FOLIO(!folio_test_anon(folio), folio);
-	VM_WARN_ON_FOLIO(!PageAnonExclusive(&folio->page), folio);
+	VM_WARN_ON_FOLIO(!PageAnonExclusive(folio_page(folio, 0)), folio);
 
 	/* Paired with the memory barrier in try_grab_folio(). */
 	if (IS_ENABLED(CONFIG_HAVE_GUP_FAST))
@@ -461,7 +482,7 @@ static inline int hugetlb_try_share_anon_rmap(struct folio *folio)
 
 	if (unlikely(folio_maybe_dma_pinned(folio)))
 		return -EBUSY;
-	ClearPageAnonExclusive(&folio->page);
+	ClearPageAnonExclusive(folio_page(folio, 0));
 
 	/*
 	 * This is conceptually a smp_wmb() paired with the smp_rmb() in
@@ -500,14 +521,26 @@ static __always_inline void __folio_dup_file_rmap(struct folio *folio,
 	switch (level) {
 	case PGTABLE_LEVEL_PTE:
 		if (!folio_test_large(folio)) {
-			atomic_inc(&folio->_mapcount);
+			__unsafe { atomic_inc(&folio->_mapcount); }
 			break;
 		}
 
 		if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT)) {
+#ifdef __SAFE_C__
+			struct page *__bidi_indexable __p;
+
+			__unsafe {
+				__p = __unsafe_forge_bidi_indexable(struct page *, page,
+					(nr_pages > 0 ? (size_t)nr_pages : 1) * sizeof(*page));
+			}
+			do {
+				atomic_inc(&__p->_mapcount);
+			} while (__p++, --nr_pages > 0);
+#else
 			do {
 				atomic_inc(&page->_mapcount);
 			} while (page++, --nr_pages > 0);
+#endif
 		}
 		folio_add_large_mapcount(folio, orig_nr_pages, dst_vma);
 		break;
@@ -592,6 +625,37 @@ static __always_inline int __folio_try_dup_anon_rmap(struct folio *folio,
 	 */
 	switch (level) {
 	case PGTABLE_LEVEL_PTE:
+#ifdef __SAFE_C__
+	{
+		struct page *__bidi_indexable __pages;
+
+		__unsafe {
+			__pages = __unsafe_forge_bidi_indexable(struct page *, page,
+				(nr_pages > 0 ? (size_t)nr_pages : 1) * sizeof(*page));
+		}
+		if (unlikely(maybe_pinned)) {
+			for (i = 0; i < nr_pages; i++)
+				if (PageAnonExclusive(&__pages[i]))
+					return -EBUSY;
+		}
+
+		if (!folio_test_large(folio)) {
+			if (PageAnonExclusive(page))
+				ClearPageAnonExclusive(page);
+			__unsafe { atomic_inc(&folio->_mapcount); }
+			break;
+		}
+
+		do {
+			if (PageAnonExclusive(__pages))
+				ClearPageAnonExclusive(__pages);
+			if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT))
+				atomic_inc(&__pages->_mapcount);
+		} while (__pages++, --nr_pages > 0);
+		folio_add_large_mapcount(folio, orig_nr_pages, dst_vma);
+		break;
+	}
+#else
 		if (unlikely(maybe_pinned)) {
 			for (i = 0; i < nr_pages; i++)
 				if (PageAnonExclusive(page + i))
@@ -613,6 +677,7 @@ static __always_inline int __folio_try_dup_anon_rmap(struct folio *folio,
 		} while (page++, --nr_pages > 0);
 		folio_add_large_mapcount(folio, orig_nr_pages, dst_vma);
 		break;
+#endif
 	case PGTABLE_LEVEL_PMD:
 	case PGTABLE_LEVEL_PUD:
 		if (PageAnonExclusive(page)) {
@@ -867,9 +932,9 @@ struct page_vma_mapped_walk {
 	pgoff_t pgoff;	/* Only meaningful if nr_pages > 1 and not a KSM walk */
 	struct vm_area_struct *vma;
 	unsigned long address;
-	pmd_t *pmd;
-	pte_t *pte;
-	spinlock_t *ptl;
+	pmd_t *__safec_nullable pmd;
+	pte_t *__safec_nullable pte;
+	spinlock_t *__safec_nullable ptl;
 	unsigned int flags;
 	bool pgoff_is_anon : 1;
 };
@@ -968,8 +1033,8 @@ struct rmap_walk_control {
 
 void rmap_walk(struct folio *folio, struct rmap_walk_control *rwc);
 void rmap_walk_locked(struct folio *folio, struct rmap_walk_control *rwc);
-struct anon_vma *folio_lock_anon_vma_read(const struct folio *folio,
-					  struct rmap_walk_control *rwc);
+struct anon_vma *__safec_nullable folio_lock_anon_vma_read(const struct folio *folio,
+					  struct rmap_walk_control *__safec_nullable rwc);
 
 #else	/* !CONFIG_MMU */
 

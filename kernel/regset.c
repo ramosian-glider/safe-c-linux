@@ -8,8 +8,13 @@ static int __regset_get(struct task_struct *target,
 			unsigned int size,
 			void **data)
 {
-	void *p = *data, *to_free = NULL;
 	int res;
+#ifdef __SAFE_C__
+	void *__safec_nullable __single p = *data;
+	void *__safec_nullable __single to_free = 0;
+#else
+	void *p = *data, *to_free = NULL;
+#endif
 
 	if (!regset->regset_get)
 		return -EOPNOTSUPP;
@@ -20,10 +25,21 @@ static int __regset_get(struct task_struct *target,
 		if (!p)
 			return -ENOMEM;
 	}
+#ifdef __SAFE_C__
+	{
+		void *__bidi_indexable mp;
+
+		__unsafe { mp = __unsafe_forge_bidi_indexable(void *, p, size); }
+		res = regset->regset_get(target, regset,
+					 (struct membuf){.p = mp, .left = size});
+	}
+#else
 	res = regset->regset_get(target, regset,
 			   (struct membuf){.p = p, .left = size});
+#endif
 	if (res < 0) {
-		kvfree(to_free);
+		if (to_free)
+			kvfree(to_free);
 		return res;
 	}
 	*data = p;
@@ -44,7 +60,9 @@ int regset_get_alloc(struct task_struct *target,
 		     unsigned int size,
 		     void **data)
 {
-	*data = NULL;
+	__unsafe {
+		*data = NULL;
+	}
 	return __regset_get(target, regset, size, data);
 }
 EXPORT_SYMBOL(regset_get_alloc);
@@ -65,7 +83,7 @@ int copy_regset_to_user(struct task_struct *target,
 			void __user *data)
 {
 	const struct user_regset *regset = &view->regsets[setno];
-	void *buf;
+	void *__single buf;
 	int ret;
 
 	ret = regset_get_alloc(target, regset, size, &buf);

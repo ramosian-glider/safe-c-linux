@@ -33,7 +33,7 @@ static struct rb_root bdi_tree = RB_ROOT;
 LIST_HEAD(bdi_list);
 
 /* bdi_wq serves all asynchronous writeback tasks */
-struct workqueue_struct *bdi_wq;
+struct workqueue_struct *__safec_nullable bdi_wq;
 
 #ifdef CONFIG_DEBUG_FS
 #include <linux/debugfs.h>
@@ -257,11 +257,23 @@ static inline void bdi_debug_unregister(struct backing_dev_info *bdi)
 }
 #endif /* CONFIG_DEBUG_FS */
 
+#ifdef __SAFE_C__
+static inline struct backing_dev_info *__single __dev_to_bdi(struct device *dev)
+{
+	__unsafe { return __unsafe_forge_single(struct backing_dev_info *, dev_get_drvdata(dev)); }
+}
+#else
+static inline struct backing_dev_info *__dev_to_bdi(struct device *dev)
+{
+	return dev_get_drvdata(dev);
+}
+#endif
+
 static ssize_t read_ahead_kb_store(struct device *dev,
 				  struct device_attribute *attr,
 				  const char *buf, size_t count)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 	unsigned long read_ahead_kb;
 	ssize_t ret;
 
@@ -278,7 +290,7 @@ static ssize_t read_ahead_kb_store(struct device *dev,
 static ssize_t name##_show(struct device *dev,				\
 			   struct device_attribute *attr, char *buf)	\
 {									\
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);		\
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);		\
 									\
 	return sysfs_emit(buf, "%lld\n", (long long)expr);		\
 }									\
@@ -289,7 +301,7 @@ BDI_SHOW(read_ahead_kb, K(bdi->ra_pages))
 static ssize_t min_ratio_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 	unsigned int ratio;
 	ssize_t ret;
 
@@ -308,7 +320,7 @@ BDI_SHOW(min_ratio, bdi->min_ratio / BDI_RATIO_SCALE)
 static ssize_t min_ratio_fine_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 	unsigned int ratio;
 	ssize_t ret;
 
@@ -327,7 +339,7 @@ BDI_SHOW(min_ratio_fine, bdi->min_ratio)
 static ssize_t max_ratio_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 	unsigned int ratio;
 	ssize_t ret;
 
@@ -346,7 +358,7 @@ BDI_SHOW(max_ratio, bdi->max_ratio / BDI_RATIO_SCALE)
 static ssize_t max_ratio_fine_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 	unsigned int ratio;
 	ssize_t ret;
 
@@ -366,7 +378,7 @@ static ssize_t min_bytes_show(struct device *dev,
 			      struct device_attribute *attr,
 			      char *buf)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 
 	return sysfs_emit(buf, "%llu\n", bdi_get_min_bytes(bdi));
 }
@@ -374,7 +386,7 @@ static ssize_t min_bytes_show(struct device *dev,
 static ssize_t min_bytes_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 	u64 bytes;
 	ssize_t ret;
 
@@ -394,7 +406,7 @@ static ssize_t max_bytes_show(struct device *dev,
 			      struct device_attribute *attr,
 			      char *buf)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 
 	return sysfs_emit(buf, "%llu\n", bdi_get_max_bytes(bdi));
 }
@@ -402,7 +414,7 @@ static ssize_t max_bytes_show(struct device *dev,
 static ssize_t max_bytes_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 	u64 bytes;
 	ssize_t ret;
 
@@ -431,7 +443,7 @@ static DEVICE_ATTR_RO(stable_pages_required);
 static ssize_t strict_limit_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 	unsigned int strict_limit;
 	ssize_t ret;
 
@@ -449,7 +461,7 @@ static ssize_t strict_limit_store(struct device *dev,
 static ssize_t strict_limit_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
-	struct backing_dev_info *bdi = dev_get_drvdata(dev);
+	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 
 	return sysfs_emit(buf, "%d\n",
 			!!(bdi->capabilities & BDI_CAP_STRICTLIMIT));
@@ -468,7 +480,14 @@ static struct attribute *bdi_dev_attrs[] = {
 	&dev_attr_strict_limit.attr,
 	NULL,
 };
+#ifdef __SAFE_C__
+static const struct attribute_group bdi_dev_group = {
+	.attrs = bdi_dev_attrs,
+};
+__ATTRIBUTE_GROUPS(bdi_dev);
+#else
 ATTRIBUTE_GROUPS(bdi_dev);
+#endif
 
 static const struct class bdi_class = {
 	.name		= "bdi",
@@ -571,7 +590,8 @@ static void wb_shutdown(struct bdi_writeback *wb)
 	 * tells wb_workfn() that @wb is dying and its work_list needs to
 	 * be drained no matter what.
 	 */
-	mod_delayed_work(bdi_wq, &wb->dwork, 0);
+	if (bdi_wq)
+		mod_delayed_work(bdi_wq, &wb->dwork, 0);
 	flush_delayed_work(&wb->dwork);
 	WARN_ON(!list_empty(&wb->work_list));
 	flush_delayed_work(&wb->bw_dwork);
@@ -941,7 +961,7 @@ void wb_memcg_offline(struct mem_cgroup *memcg)
 	memcg_cgwb_list->next = NULL;	/* prevent new wb's */
 	spin_unlock_irq(&cgwb_lock);
 
-	queue_work(system_dfl_wq, &cleanup_offline_cgwbs_work);
+	queue_work(__safec_wq_nonnull(system_dfl_wq), &cleanup_offline_cgwbs_work);
 }
 
 /**
@@ -1040,11 +1060,20 @@ struct backing_dev_info *bdi_alloc(int node_id)
 }
 EXPORT_SYMBOL(bdi_alloc);
 
+#ifdef __SAFE_C__
+static struct rb_node **bdi_lookup_rb_node(u64 id,
+		struct rb_node *__safec_nullable *__safec_nullable parentp)
+{
+	struct rb_node **p = &bdi_tree.rb_node;
+	struct rb_node *__single __safec_nullable parent = 0;
+	struct backing_dev_info *bdi;
+#else
 static struct rb_node **bdi_lookup_rb_node(u64 id, struct rb_node **parentp)
 {
 	struct rb_node **p = &bdi_tree.rb_node;
 	struct rb_node *parent = NULL;
 	struct backing_dev_info *bdi;
+#endif
 
 	lockdep_assert_held(&bdi_lock);
 
@@ -1091,13 +1120,26 @@ struct backing_dev_info *bdi_get_by_id(u64 id)
 int bdi_register_va(struct backing_dev_info *bdi, const char *fmt, va_list args)
 {
 	struct device *dev;
+#ifdef __SAFE_C__
+	struct rb_node *__single __safec_nullable parent;
+	struct rb_node **p;
+	const char *__null_terminated bdi_name;
+#else
 	struct rb_node *parent, **p;
+#endif
 
 	if (bdi->dev)	/* The driver needs to use separate queues per device */
 		return 0;
 
 	vsnprintf(bdi->dev_name, sizeof(bdi->dev_name), fmt, args);
+#ifdef __SAFE_C__
+	__unsafe {
+		bdi_name = __unsafe_forge_null_terminated(const char *, bdi->dev_name);
+		dev = device_create(&bdi_class, 0, MKDEV(0, 0), bdi, "%s", bdi_name);
+	}
+#else
 	dev = device_create(&bdi_class, NULL, MKDEV(0, 0), bdi, bdi->dev_name);
+#endif
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
 
@@ -1220,6 +1262,6 @@ const char *bdi_dev_name(struct backing_dev_info *bdi)
 {
 	if (!bdi || !bdi->dev)
 		return bdi_unknown_name;
-	return bdi->dev_name;
+	__unsafe { return __unsafe_forge_null_terminated(const char *, bdi->dev_name); }
 }
 EXPORT_SYMBOL_GPL(bdi_dev_name);

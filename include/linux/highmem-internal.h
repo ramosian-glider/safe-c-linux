@@ -167,11 +167,21 @@ static inline struct page *kmap_to_page(void *addr)
 	return virt_to_page(addr);
 }
 
+#ifdef __SAFE_C__
+static inline void *__sized_by(PAGE_SIZE) kmap(struct page *page)
+{
+	void *__ret;
+	might_sleep();
+	__unsafe { __ret = __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE); }
+	return __ret;
+}
+#else
 static inline void *kmap(struct page *page)
 {
 	might_sleep();
 	return page_address(page);
 }
+#endif
 
 static inline void kunmap_high(const struct page *page) { }
 static inline void kmap_flush_unused(void) { }
@@ -183,6 +193,60 @@ static inline void kunmap(const struct page *page)
 #endif
 }
 
+#ifdef __SAFE_C__
+static inline void *__sized_by(PAGE_SIZE) kmap_local_page(const struct page *page)
+{
+	void *__ret;
+	__unsafe { __ret = __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE); }
+	return __ret;
+}
+
+static inline void *__sized_by(PAGE_SIZE) kmap_local_page_try_from_panic(const struct page *page)
+{
+	void *__ret;
+	__unsafe { __ret = __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE); }
+	return __ret;
+}
+
+static inline void *kmap_local_folio(const struct folio *folio, size_t offset)
+{
+	void *__single __ret;
+	__unsafe {
+		__ret = __unsafe_forge_single(void *,
+			(unsigned long)folio_address(folio) + offset);
+	}
+	return __ret;
+}
+
+static inline void *__sized_by(PAGE_SIZE) kmap_local_page_prot(const struct page *page, pgprot_t prot)
+{
+	return kmap_local_page(page);
+}
+
+static inline void *__sized_by(PAGE_SIZE) kmap_local_pfn(unsigned long pfn)
+{
+	return kmap_local_page(pfn_to_page(pfn));
+}
+
+static inline void __kunmap_local(const void *addr)
+{
+#ifdef ARCH_HAS_FLUSH_ON_KUNMAP
+	kunmap_flush_on_unmap(PTR_ALIGN_DOWN(addr, PAGE_SIZE));
+#endif
+}
+
+static inline void *__sized_by(PAGE_SIZE) kmap_atomic(const struct page *page)
+{
+	void *__ret;
+	if (IS_ENABLED(CONFIG_PREEMPT_RT))
+		migrate_disable();
+	else
+		preempt_disable();
+	pagefault_disable();
+	__unsafe { __ret = __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE); }
+	return __ret;
+}
+#else
 static inline void *kmap_local_page(const struct page *page)
 {
 	return page_address(page);
@@ -224,6 +288,7 @@ static inline void *kmap_atomic(const struct page *page)
 	pagefault_disable();
 	return page_address(page);
 }
+#endif
 
 static inline void *kmap_atomic_prot(const struct page *page, pgprot_t prot)
 {

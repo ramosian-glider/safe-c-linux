@@ -740,7 +740,7 @@ static struct hrtimer sync_hrtimer;
 
 static enum hrtimer_restart sync_timer_callback(struct hrtimer *timer)
 {
-	queue_work(system_freezable_power_efficient_wq, &sync_work);
+	queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work);
 
 	return HRTIMER_NORESTART;
 }
@@ -803,10 +803,12 @@ static inline bool rtc_tv_nsec_ok(unsigned long set_offset_nsec,
 }
 
 #ifdef CONFIG_GENERIC_CMOS_UPDATE
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
 int __weak update_persistent_clock64(struct timespec64 now64)
 {
 	return -ENODEV;
 }
+#endif
 #else
 static inline int update_persistent_clock64(struct timespec64 now64)
 {
@@ -873,6 +875,7 @@ static void sync_hw_clock(struct work_struct *work)
 	 * update_persistent_clock64() under the assumption that it uses
 	 * the infamous CMOS clock (MC146818).
 	 */
+	__unsafe
 	static unsigned long offset_nsec = NSEC_PER_SEC / 2;
 	struct timespec64 now, to_set;
 	int res = -EAGAIN;
@@ -923,7 +926,7 @@ void ntp_notify_cmos_timer(bool offset_set)
 	 * just a pointless work scheduled.
 	 */
 	if (ntp_synced() && !hrtimer_is_queued(&sync_hrtimer))
-		queue_work(system_freezable_power_efficient_wq, &sync_work);
+		queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work);
 }
 
 static void __init ntp_init_cmos_sync(void)
@@ -1335,7 +1338,17 @@ void __hardpps(const struct timespec64 *phase_ts, const struct timespec64 *raw_t
 
 static int __init ntp_tick_adj_setup(char *str)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+	int rc;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+	rc = kstrtos64(s, 0, &tk_ntp_data[TIMEKEEPER_CORE].ntp_tick_adj);
+#else
 	int rc = kstrtos64(str, 0, &tk_ntp_data[TIMEKEEPER_CORE].ntp_tick_adj);
+#endif
 	if (rc)
 		return rc;
 

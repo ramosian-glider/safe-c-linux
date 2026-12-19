@@ -210,7 +210,7 @@ firmware_upload_register(struct module *module, struct device *parent,
 			 const char *name, const struct fw_upload_ops *ops,
 			 void *dd_handle)
 {
-		return ERR_PTR(-EINVAL);
+	__unsafe { return ERR_PTR(-EINVAL); }
 }
 
 static inline void firmware_upload_unregister(struct fw_upload *fw_upload)

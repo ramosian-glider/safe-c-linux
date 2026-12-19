@@ -43,7 +43,7 @@ bool vt_dont_switch;
 
 static inline bool vt_in_use(unsigned int i)
 {
-	const struct vc_data *vc = vc_cons[i].d;
+	const struct vc_data *__safec_nullable vc = vc_cons[i].d;
 
 	/*
 	 * console_lock must be held to prevent the vc from being deallocated
@@ -280,11 +280,22 @@ static int vt_kdsetmode(struct vc_data *vc, unsigned long mode)
 	return 0;
 }
 
+static inline struct vc_data *vt_tty_vc(struct tty_struct *tty)
+{
+	__unsafe { return __unsafe_forge_single(struct vc_data *, tty->driver_data); }
+}
+
 static int vt_k_ioctl(struct tty_struct *tty, unsigned int cmd,
 		unsigned long arg, bool perm)
 {
-	struct vc_data *vc = tty->driver_data;
+	struct vc_data *vc = vt_tty_vc(tty);
+#ifdef __SAFE_C__
+	void __user *__single up;
+
+	__unsafe { up = __unsafe_forge_single(void __user *, arg); }
+#else
 	void __user *up = (void __user *)arg;
+#endif
 	unsigned int console = vc->vc_num;
 	int ret;
 
@@ -321,11 +332,19 @@ static int vt_k_ioctl(struct tty_struct *tty, unsigned int cmd,
 		break;
 	}
 
-	case KDGKBTYPE:
+	case KDGKBTYPE: {
 		/*
 		 * this is naïve.
 		 */
+#ifdef __SAFE_C__
+		char __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(char __user *, arg); }
+		return put_user(KB_101, uarg);
+#else
 		return put_user(KB_101, (char __user *)arg);
+#endif
+	}
 
 		/*
 		 * These cannot be implemented on any machine that implements
@@ -380,8 +399,16 @@ static int vt_k_ioctl(struct tty_struct *tty, unsigned int cmd,
 		guard(console_lock)();
 		return vt_kdsetmode(vc, arg);
 	}
-	case KDGETMODE:
+	case KDGETMODE: {
+#ifdef __SAFE_C__
+		int __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
+		return put_user(vc->vc_mode, uarg);
+#else
 		return put_user(vc->vc_mode, (int __user *)arg);
+#endif
+	}
 
 	case KDMAPDISP:
 	case KDUNMAPDISP:
@@ -400,8 +427,16 @@ static int vt_k_ioctl(struct tty_struct *tty, unsigned int cmd,
 		tty_ldisc_flush(tty);
 		break;
 
-	case KDGKBMODE:
+	case KDGKBMODE: {
+#ifdef __SAFE_C__
+		int __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
+		return put_user(vt_do_kdgkbmode(console), uarg);
+#else
 		return put_user(vt_do_kdgkbmode(console), (int __user *)arg);
+#endif
+	}
 
 	/* this could be folded into KDSKBMODE, but for compatibility
 	   reasons it is not so easy to fold KDGKBMETA into KDGKBMODE */
@@ -410,23 +445,40 @@ static int vt_k_ioctl(struct tty_struct *tty, unsigned int cmd,
 			return -EPERM;
 		return vt_do_kdskbmeta(console, arg);
 
-	case KDGKBMETA:
+	case KDGKBMETA: {
 		/* FIXME: should review whether this is worth locking */
+#ifdef __SAFE_C__
+		int __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
+		return put_user(vt_do_kdgkbmeta(console), uarg);
+#else
 		return put_user(vt_do_kdgkbmeta(console), (int __user *)arg);
+#endif
+	}
 
 	case KDGETKEYCODE:
 	case KDSETKEYCODE:
 		if(!capable(CAP_SYS_TTY_CONFIG))
 			perm = 0;
-		return vt_do_kbkeycode_ioctl(cmd, up, perm);
+		__unsafe {
+			return vt_do_kbkeycode_ioctl(cmd,
+				__unsafe_forge_single(struct kbkeycode __user *, up), perm);
+		}
 
 	case KDGKBENT:
 	case KDSKBENT:
-		return vt_do_kdsk_ioctl(cmd, up, perm, console);
+		__unsafe {
+			return vt_do_kdsk_ioctl(cmd,
+				__unsafe_forge_single(struct kbentry __user *, up), perm, console);
+		}
 
 	case KDGKBSENT:
 	case KDSKBSENT:
-		return vt_do_kdgkb_ioctl(cmd, up, perm);
+		__unsafe {
+			return vt_do_kdgkb_ioctl(cmd,
+				__unsafe_forge_single(struct kbsentry __user *, up), perm);
+		}
 
 	/* Diacritical processing. Handled in keyboard.c as it has
 	   to operate on the keyboard locks and structures */
@@ -459,15 +511,17 @@ static int vt_k_ioctl(struct tty_struct *tty, unsigned int cmd,
 
 		spin_lock_irq(&vt_spawn_con.lock);
 		put_pid(vt_spawn_con.pid);
-		vt_spawn_con.pid = get_pid(task_pid(current));
+		__unsafe { vt_spawn_con.pid = get_pid(task_pid(current)); }
 		vt_spawn_con.sig = arg;
 		spin_unlock_irq(&vt_spawn_con.lock);
 		break;
 
 	case KDFONTOP: {
 		struct console_font_op op;
+		unsigned long cp_ret;
 
-		if (copy_from_user(&op, up, sizeof(op)))
+		__unsafe { cp_ret = copy_from_user(&op, up, sizeof(op)); }
+		if (cp_ret)
 			return -EFAULT;
 		if (!perm && op.op != KD_FONT_OP_GET)
 			return -EPERM;
@@ -490,8 +544,10 @@ static inline int do_unimap_ioctl(int cmd, struct unimapdesc __user *user_ud,
 		bool perm, struct vc_data *vc)
 {
 	struct unimapdesc tmp;
+	unsigned long cp_ret;
 
-	if (copy_from_user(&tmp, user_ud, sizeof tmp))
+	__unsafe { cp_ret = copy_from_user(&tmp, user_ud, sizeof tmp); }
+	if (cp_ret)
 		return -EFAULT;
 	switch (cmd) {
 	case PIO_UNIMAP:
@@ -514,26 +570,26 @@ static int vt_io_ioctl(struct vc_data *vc, unsigned int cmd, void __user *up,
 	case PIO_CMAP:
 		if (!perm)
 			return -EPERM;
-		return con_set_cmap(up);
+		__unsafe { return con_set_cmap(__unsafe_forge_single(unsigned char __user *, up)); }
 
 	case GIO_CMAP:
-		return con_get_cmap(up);
+		__unsafe { return con_get_cmap(__unsafe_forge_single(unsigned char __user *, up)); }
 
 	case PIO_SCRNMAP:
 		if (!perm)
 			return -EPERM;
-		return con_set_trans_old(up);
+		__unsafe { return con_set_trans_old(__unsafe_forge_single(unsigned char __user *, up)); }
 
 	case GIO_SCRNMAP:
-		return con_get_trans_old(up);
+		__unsafe { return con_get_trans_old(__unsafe_forge_single(unsigned char __user *, up)); }
 
 	case PIO_UNISCRNMAP:
 		if (!perm)
 			return -EPERM;
-		return con_set_trans_new(up);
+		__unsafe { return con_set_trans_new(__unsafe_forge_single(unsigned short __user *, up)); }
 
 	case GIO_UNISCRNMAP:
-		return con_get_trans_new(up);
+		__unsafe { return con_get_trans_new(__unsafe_forge_single(unsigned short __user *, up)); }
 
 	case PIO_UNIMAPCLR:
 		if (!perm)
@@ -543,7 +599,10 @@ static int vt_io_ioctl(struct vc_data *vc, unsigned int cmd, void __user *up,
 
 	case PIO_UNIMAP:
 	case GIO_UNIMAP:
-		return do_unimap_ioctl(cmd, up, perm, vc);
+		__unsafe {
+			return do_unimap_ioctl(cmd,
+				__unsafe_forge_single(struct unimapdesc __user *, up), perm, vc);
+		}
 
 	default:
 		return -ENOIOCTLCMD;
@@ -583,7 +642,13 @@ static int vt_reldisp(struct vc_data *vc, unsigned int swtch)
 	 * When we actually do the console switch, make sure we are atomic with
 	 * respect to other console switches..
 	 */
-	complete_change_console(vc_cons[newvt].d);
+	{
+		struct vc_data *__safec_nullable vc = vc_cons[newvt].d;
+
+		if (!vc)
+			return -ENXIO;
+		complete_change_console(vc);
+	}
 
 	return 0;
 }
@@ -591,7 +656,7 @@ static int vt_reldisp(struct vc_data *vc, unsigned int swtch)
 static int vt_setactivate(struct vt_setactivate __user *sa)
 {
 	struct vt_setactivate vsa;
-	struct vc_data *nvc;
+	struct vc_data *__safec_nullable nvc;
 	int ret;
 
 	if (copy_from_user(&vsa, sa, sizeof(vsa)))
@@ -613,6 +678,8 @@ static int vt_setactivate(struct vt_setactivate __user *sa)
 		 * vc_allocate and finishing referencing nvc.
 		 */
 		nvc = vc_cons[vsa.console].d;
+		if (!nvc)
+			return -ENXIO;
 		nvc->vt_mode = vsa.mode;
 		nvc->vt_mode.frsig = 0;
 		put_pid(nvc->vt_pid);
@@ -647,7 +714,7 @@ static int vt_disallocate(unsigned int vc_num)
 /* deallocate all unused consoles, but leave 0 */
 static void vt_disallocate_all(void)
 {
-	struct vc_data *vc[MAX_NR_CONSOLES];
+	struct vc_data *__safec_nullable vc[MAX_NR_CONSOLES];
 	int i;
 
 	scoped_guard(console_lock)
@@ -658,8 +725,10 @@ static void vt_disallocate_all(void)
 				vc[i] = NULL;
 
 	for (i = 1; i < MAX_NR_CONSOLES; i++) {
-		if (vc[i] && i >= MIN_NR_CONSOLES)
-			tty_port_put(&vc[i]->port);
+		struct vc_data *__single __safec_nullable p = vc[i];
+
+		if (p && i >= MIN_NR_CONSOLES)
+			tty_port_put(&p->port);
 	}
 }
 
@@ -697,7 +766,7 @@ static int vt_resizex(struct vc_data *vc, struct vt_consize __user *cs)
 		return -EINVAL;
 
 	for (i = 0; i < MAX_NR_CONSOLES; i++) {
-		struct vc_data *vcp;
+		struct vc_data *__safec_nullable vcp;
 
 		if (!vc_cons[i].d)
 			continue;
@@ -731,8 +800,14 @@ static int vt_resizex(struct vc_data *vc, struct vt_consize __user *cs)
 int vt_ioctl(struct tty_struct *tty,
 	     unsigned int cmd, unsigned long arg)
 {
-	struct vc_data *vc = tty->driver_data;
+	struct vc_data *vc = vt_tty_vc(tty);
+#ifdef __SAFE_C__
+	void __user *__single up;
+
+	__unsafe { up = __unsafe_forge_single(void __user *, arg); }
+#else
 	void __user *up = (void __user *)arg;
+#endif
 	int i, perm;
 	int ret;
 
@@ -798,7 +873,13 @@ int vt_ioctl(struct tty_struct *tty,
 	 */
 	case VT_GETSTATE:
 	{
+#ifdef __SAFE_C__
+		struct vt_stat __user *__single vtstat;
+
+		__unsafe { vtstat = __unsafe_forge_single(struct vt_stat __user *, up); }
+#else
 		struct vt_stat __user *vtstat = up;
+#endif
 		unsigned short state, mask;
 
 		if (put_user(fg_console + 1, &vtstat->v_active))
@@ -821,7 +902,14 @@ int vt_ioctl(struct tty_struct *tty,
 				if (!vt_in_use(i))
 					break;
 		i = i < MAX_NR_CONSOLES ? (i+1) : -1;
+#ifdef __SAFE_C__
+		int __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
+		return put_user(i, uarg);
+#else
 		return put_user(i, (int __user *)arg);
+#endif
 
 	/*
 	 * ioctl(fd, VT_ACTIVATE, num) will cause us to switch to vt # num,
@@ -848,7 +936,7 @@ int vt_ioctl(struct tty_struct *tty,
 		if (!perm)
 			return -EPERM;
 
-		return vt_setactivate(up);
+		__unsafe { return vt_setactivate(__unsafe_forge_single(struct vt_setactivate __user *, up)); }
 
 	/*
 	 * wait until the specified VT has been activated
@@ -896,8 +984,14 @@ int vt_ioctl(struct tty_struct *tty,
 
 	case VT_RESIZE:
 	{
+#ifdef __SAFE_C__
+		struct vt_sizes __user *__single vtsizes;
+
+		__unsafe { vtsizes = __unsafe_forge_single(struct vt_sizes __user *, up); }
+#else
 		struct vt_sizes __user *vtsizes = up;
-		struct vc_data *vc;
+#endif
+		struct vc_data *__safec_nullable vc;
 		ushort ll,cc;
 
 		if (!perm)
@@ -912,7 +1006,7 @@ int vt_ioctl(struct tty_struct *tty,
 
 			if (vc) {
 				/* FIXME: review v tty lock */
-				ret = __vc_resize(vc_cons[i].d, cc, ll, true);
+				ret = __vc_resize(vc, cc, ll, true);
 				if (ret)
 					return ret;
 			}
@@ -924,7 +1018,7 @@ int vt_ioctl(struct tty_struct *tty,
 		if (!perm)
 			return -EPERM;
 
-		return vt_resizex(vc, up);
+		__unsafe { return vt_resizex(vc, __unsafe_forge_single(struct vt_consize __user *, up)); }
 
 	case VT_LOCKSWITCH:
 		if (!capable(CAP_SYS_TTY_CONFIG))
@@ -936,11 +1030,27 @@ int vt_ioctl(struct tty_struct *tty,
 			return -EPERM;
 		vt_dont_switch = false;
 		break;
-	case VT_GETHIFONTMASK:
+	case VT_GETHIFONTMASK: {
+#ifdef __SAFE_C__
+		unsigned short __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(unsigned short __user *, arg); }
+		return put_user(vc->vc_hi_font_mask, uarg);
+#else
 		return put_user(vc->vc_hi_font_mask,
 					(unsigned short __user *)arg);
-	case VT_WAITEVENT:
+#endif
+	}
+	case VT_WAITEVENT: {
+#ifdef __SAFE_C__
+		struct vt_event __user *__single uarg;
+
+		__unsafe { uarg = __unsafe_forge_single(struct vt_event __user *, arg); }
+		return vt_event_wait_ioctl(uarg);
+#else
 		return vt_event_wait_ioctl((struct vt_event __user *)arg);
+#endif
+	}
 
 	case VT_GETCONSIZECSRPOS:
 	{
@@ -1137,7 +1247,11 @@ static void complete_change_console(struct vc_data *vc)
 	 * KD_TEXT mode or vice versa, which means we need to blank or
 	 * unblank the screen later.
 	 */
-	old_vc_mode = vc_cons[fg_console].d->vc_mode;
+	{
+		struct vc_data *__safec_nullable fg_vc = vc_cons[fg_console].d;
+
+		old_vc_mode = fg_vc ? fg_vc->vc_mode : KD_TEXT;
+	}
 	switch_screen(vc);
 
 	/*
@@ -1168,7 +1282,7 @@ static void complete_change_console(struct vc_data *vc)
 		 * tell us if the process has gone or something else
 		 * is awry
 		 */
-		if (kill_pid(vc->vt_pid, vc->vt_mode.acqsig, 1) != 0) {
+		if (!vc->vt_pid || kill_pid(vc->vt_pid, vc->vt_mode.acqsig, 1) != 0) {
 		/*
 		 * The controlling process has died, so we revert back to
 		 * normal operation. In this case, we'll also change back
@@ -1201,7 +1315,7 @@ static void complete_change_console(struct vc_data *vc)
  */
 void change_console(struct vc_data *new_vc)
 {
-	struct vc_data *vc;
+	struct vc_data *__safec_nullable vc;
 
 	if (!new_vc || new_vc->vc_num == fg_console || vt_dont_switch)
 		return;
@@ -1222,6 +1336,10 @@ void change_console(struct vc_data *new_vc)
 	 * vt to auto control.
 	 */
 	vc = vc_cons[fg_console].d;
+	if (!vc) {
+		complete_change_console(new_vc);
+		return;
+	}
 	if (vc->vt_mode.mode == VT_PROCESS) {
 		/*
 		 * Send the signal as privileged - kill_pid() will
@@ -1232,7 +1350,18 @@ void change_console(struct vc_data *new_vc)
 		 * have a race.
 		 */
 		vc->vt_newvt = new_vc->vc_num;
-		if (kill_pid(vc->vt_pid, vc->vt_mode.relsig, 1) == 0) {
+		if (!vc->vt_pid || kill_pid(vc->vt_pid, vc->vt_mode.relsig, 1) != 0) {
+			/*
+			 * The controlling process has died, so we revert back to
+			 * normal operation. In this case, we'll also change back
+			 * to KD_TEXT mode. I'm not sure if this is strictly correct
+			 * but it saves the agony when the X server dies and the screen
+			 * remains blanked due to KD_GRAPHICS! It would be nice to do
+			 * this outside of VT_PROCESS but there is no single process
+			 * to account for and tracking tty count may be undesirable.
+			 */
+			reset_vc(vc);
+		} else {
 			/*
 			 * It worked. Mark the vt to switch to and
 			 * return. The process needs to send us a
@@ -1240,17 +1369,6 @@ void change_console(struct vc_data *new_vc)
 			 */
 			return;
 		}
-
-		/*
-		 * The controlling process has died, so we revert back to
-		 * normal operation. In this case, we'll also change back
-		 * to KD_TEXT mode. I'm not sure if this is strictly correct
-		 * but it saves the agony when the X server dies and the screen
-		 * remains blanked due to KD_GRAPHICS! It would be nice to do
-		 * this outside of VT_PROCESS but there is no single process
-		 * to account for and tracking tty count may be undesirable.
-		 */
-		reset_vc(vc);
 
 		/*
 		 * Fall through to normal (VT_AUTO) handling of the switch...

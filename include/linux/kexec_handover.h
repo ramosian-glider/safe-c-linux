@@ -26,9 +26,9 @@ void kho_unpreserve_vmalloc(struct kho_vmalloc *preservation);
 void *kho_alloc_preserve(size_t size);
 void kho_unpreserve_free(void *mem);
 void kho_restore_free(void *mem);
-struct folio *kho_restore_folio(phys_addr_t phys);
-struct page *kho_restore_pages(phys_addr_t phys, unsigned long nr_pages);
-void *kho_restore_vmalloc(const struct kho_vmalloc *preservation);
+struct folio *__safec_nullable kho_restore_folio(phys_addr_t phys);
+struct page *__safec_nullable kho_restore_pages(phys_addr_t phys, unsigned long nr_pages);
+void *__safec_nullable kho_restore_vmalloc(const struct kho_vmalloc *preservation);
 int kho_add_subtree(const char *name, void *blob, size_t size);
 void kho_remove_subtree(void *blob);
 int kho_retrieve_subtree(const char *name, phys_addr_t *phys, size_t *size);
@@ -89,18 +89,18 @@ static inline void *kho_alloc_preserve(size_t size)
 static inline void kho_unpreserve_free(void *mem) { }
 static inline void kho_restore_free(void *mem) { }
 
-static inline struct folio *kho_restore_folio(phys_addr_t phys)
+static inline struct folio *__safec_nullable kho_restore_folio(phys_addr_t phys)
 {
 	return NULL;
 }
 
-static inline struct page *kho_restore_pages(phys_addr_t phys,
+static inline struct page *__safec_nullable kho_restore_pages(phys_addr_t phys,
 					     unsigned int nr_pages)
 {
 	return NULL;
 }
 
-static inline void *kho_restore_vmalloc(const struct kho_vmalloc *preservation)
+static inline void *__safec_nullable kho_restore_vmalloc(const struct kho_vmalloc *preservation)
 {
 	return NULL;
 }

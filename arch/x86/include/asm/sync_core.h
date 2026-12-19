@@ -10,6 +10,17 @@
 #ifdef CONFIG_X86_32
 static __always_inline void iret_to_self(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		asm volatile (
+			"pushfl\n\t"
+			"pushl %%cs\n\t"
+			"pushl $1f\n\t"
+			"iret\n\t"
+			"1:"
+			: : : "memory");
+	}
+#else
 	asm volatile (
 		"pushfl\n\t"
 		"pushl %%cs\n\t"
@@ -17,12 +28,29 @@ static __always_inline void iret_to_self(void)
 		"iret\n\t"
 		"1:"
 		: ASM_CALL_CONSTRAINT : : "memory");
+#endif
 }
 #else
 static __always_inline void iret_to_self(void)
 {
 	unsigned int tmp;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		asm volatile (
+			"mov %%ss, %0\n\t"
+			"pushq %q0\n\t"
+			"pushq %%rsp\n\t"
+			"addq $8, (%%rsp)\n\t"
+			"pushfq\n\t"
+			"mov %%cs, %0\n\t"
+			"pushq %q0\n\t"
+			"pushq $1f\n\t"
+			"iretq\n\t"
+			"1:"
+			: "=&r" (tmp) : : "cc", "memory");
+	}
+#else
 	asm volatile (
 		"mov %%ss, %0\n\t"
 		"pushq %q0\n\t"
@@ -35,6 +63,7 @@ static __always_inline void iret_to_self(void)
 		"iretq\n\t"
 		"1:"
 		: "=&r" (tmp), ASM_CALL_CONSTRAINT : : "cc", "memory");
+#endif
 }
 #endif /* CONFIG_X86_32 */
 

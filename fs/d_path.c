@@ -9,6 +9,43 @@
 #include "mount.h"
 #include "internal.h"
 
+#ifdef __SAFE_C__
+struct prepend_buffer {
+	char *__safec_counted_by(cap) base;
+	int cap;
+	int len;
+};
+
+static inline struct prepend_buffer __safec_init_prepend_buffer(char *buf, int len)
+{
+	int cap = len > 0 ? len : 0;
+	char *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(char *, buf, cap); }
+	return (struct prepend_buffer){ .base = p, .cap = cap, .len = len };
+}
+#define DECLARE_BUFFER(__name, __buf, __len) \
+	struct prepend_buffer __name = __safec_init_prepend_buffer(__buf, __len)
+
+static char *extract_string(struct prepend_buffer *p)
+{
+	if (likely(p->len >= 0)) {
+		__unsafe { return __unsafe_forge_single(char *, p->base + p->len); }
+	}
+	__unsafe { return ERR_PTR(-ENAMETOOLONG); }
+}
+
+static bool prepend_char(struct prepend_buffer *p, unsigned char c)
+{
+	if (likely(p->len > 0)) {
+		p->len--;
+		p->base[p->len] = c;
+		return true;
+	}
+	p->len = -1;
+	return false;
+}
+#else
 struct prepend_buffer {
 	char *buf;
 	int len;
@@ -33,6 +70,7 @@ static bool prepend_char(struct prepend_buffer *p, unsigned char c)
 	p->len = -1;
 	return false;
 }
+#endif
 
 /*
  * The source of the prepend data can be an optimistic load
@@ -45,6 +83,46 @@ static bool prepend_char(struct prepend_buffer *p, unsigned char c)
  * rename sequence count, but we need to be able to handle
  * the fault gracefully.
  */
+#ifdef __SAFE_C__
+static bool prepend_copy(void *__safec_sized_by(len) dst,
+			 const void *__safec_sized_by(len) src, int len)
+{
+	long err;
+
+	__unsafe {
+		err = copy_from_kernel_nofault(__unsafe_forge_single(void *, dst),
+					       __unsafe_forge_single(const void *, src),
+					       len);
+	}
+	if (unlikely(err)) {
+		memset(dst, 'x', len);
+		return false;
+	}
+	return true;
+}
+
+static bool prepend(struct prepend_buffer *p,
+		    const char *__safec_counted_by(namelen) str, int namelen)
+{
+	// Already overflowed?
+	if (p->len < 0 || namelen < 0)
+		return false;
+
+	// Will overflow?
+	if (p->len < namelen) {
+		int skip = namelen - p->len;
+
+		// Fill as much as possible from the end of the name
+		prepend_copy(p->base, str + skip, p->len);
+		p->len = -1;
+		return false;
+	}
+
+	// Fits fully
+	p->len -= namelen;
+	return prepend_copy(p->base + p->len, str, namelen);
+}
+#else
 static bool prepend_copy(void *dst, const void *src, int len)
 {
 	if (unlikely(copy_from_kernel_nofault(dst, src, len))) {
@@ -75,6 +153,7 @@ static bool prepend(struct prepend_buffer *p, const char *str, int namelen)
 	p->buf -= namelen;
 	return prepend_copy(p->buf, str, namelen);
 }
+#endif
 
 /**
  * prepend_name - prepend a pathname in front of current buffer pointer
@@ -95,10 +174,24 @@ static bool prepend(struct prepend_buffer *p, const char *str, int namelen)
  */
 static bool prepend_name(struct prepend_buffer *p, const struct qstr *name)
 {
+#ifdef __SAFE_C__
+	const char *__bidi_indexable dname;
+	u32 dlen = READ_ONCE(name->len);
+	bool ok;
+
+	__unsafe {
+		const unsigned char *__unsafe_indexable raw =
+			smp_load_acquire(&name->name);
+		dname = __unsafe_forge_bidi_indexable(const char *, raw, dlen);
+	}
+	ok = prepend(p, dname, dlen);
+	return ok && prepend_char(p, '/');
+#else
 	const char *dname = smp_load_acquire(&name->name); /* ^^^ */
 	u32 dlen = READ_ONCE(name->len);
 
 	return prepend(p, dname, dlen) && prepend_char(p, '/');
+#endif
 }
 
 static int __prepend_path(const struct dentry *dentry, const struct mount *mnt,
@@ -109,7 +202,9 @@ static int __prepend_path(const struct dentry *dentry, const struct mount *mnt,
 
 		if (dentry == mnt->mnt.mnt_root) {
 			struct mount *m = READ_ONCE(mnt->mnt_parent);
+#ifndef __SAFE_C__
 			struct mnt_namespace *mnt_ns;
+#endif
 
 			if (likely(mnt != m)) {
 				dentry = READ_ONCE(mnt->mnt_mountpoint);
@@ -117,12 +212,24 @@ static int __prepend_path(const struct dentry *dentry, const struct mount *mnt,
 				continue;
 			}
 			/* Global root */
+#ifdef __SAFE_C__
+			{
+				struct mnt_namespace *__safec_nullable nsp = READ_ONCE(mnt->mnt_ns);
+
+				/* open-coded is_mounted() to use local mnt_ns */
+				if (nsp && !IS_ERR(nsp) && !is_anon_ns(nsp))
+					return 1;	// absolute root
+				else
+					return 2;	// detached or not attached yet
+			}
+#else
 			mnt_ns = READ_ONCE(mnt->mnt_ns);
 			/* open-coded is_mounted() to use local mnt_ns */
 			if (!IS_ERR_OR_NULL(mnt_ns) && !is_anon_ns(mnt_ns))
 				return 1;	// absolute root
 			else
 				return 2;	// detached or not attached yet
+#endif
 		}
 
 		if (unlikely(dentry == parent))
@@ -130,8 +237,18 @@ static int __prepend_path(const struct dentry *dentry, const struct mount *mnt,
 			return 3;
 
 		prefetch(parent);
+#ifdef __SAFE_C__
+		{
+			bool ok;
+
+			__unsafe { ok = prepend_name(p, &dentry->d_name); }
+			if (!ok)
+				break;
+		}
+#else
 		if (!prepend_name(p, &dentry->d_name))
 			break;
+#endif
 		dentry = parent;
 	}
 	return 0;
@@ -157,9 +274,14 @@ static int prepend_path(const struct path *path,
 			const struct path *root,
 			struct prepend_buffer *p)
 {
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = path->mnt;
 	unsigned seq, m_seq = 0;
 	struct prepend_buffer b;
 	int error;
+
+	if (!dentry || !mnt)
+		return 2;
 
 	rcu_read_lock();
 restart_mnt:
@@ -169,7 +291,7 @@ restart_mnt:
 restart:
 	b = *p;
 	read_seqbegin_or_lock(&rename_lock, &seq);
-	error = __prepend_path(path->dentry, real_mount(path->mnt), root, &b);
+	error = __prepend_path(dentry, real_mount(mnt), root, &b);
 	if (!(seq & 1))
 		rcu_read_unlock();
 	if (need_seqretry(&rename_lock, seq)) {
@@ -219,8 +341,9 @@ char *__d_path(const struct path *path,
 	DECLARE_BUFFER(b, buf, buflen);
 
 	prepend_char(&b, 0);
-	if (unlikely(prepend_path(path, root, &b) > 0))
-		return NULL;
+	if (unlikely(prepend_path(path, root, &b) > 0)) {
+		__unsafe { return NULL; }
+	}
 	return extract_string(&b);
 }
 
@@ -231,8 +354,9 @@ char *d_absolute_path(const struct path *path,
 	DECLARE_BUFFER(b, buf, buflen);
 
 	prepend_char(&b, 0);
-	if (unlikely(prepend_path(path, &root, &b) > 1))
-		return ERR_PTR(-EINVAL);
+	if (unlikely(prepend_path(path, &root, &b) > 1)) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 	return extract_string(&b);
 }
 
@@ -265,7 +389,13 @@ static void get_fs_root_rcu(struct fs_struct *fs, struct path *root)
 char *d_path(const struct path *path, char *buf, int buflen)
 {
 	DECLARE_BUFFER(b, buf, buflen);
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = path->mnt;
 	struct path root;
+
+	if (!dentry || !mnt) {
+		__unsafe { return ERR_PTR(-EINVAL); }
+	}
 
 	/*
 	 * We have various synthetic filesystems that never get mounted.  On
@@ -278,14 +408,14 @@ char *d_path(const struct path *path, char *buf, int buflen)
 	 * path->dentry == path->mnt->mnt_root.  In that case don't call d_dname
 	 * and instead have d_path return the mounted path.
 	 */
-	if (path->dentry->d_op && path->dentry->d_op->d_dname &&
-	    (!IS_ROOT(path->dentry) || path->dentry != path->mnt->mnt_root ||
-	     failfs_mnt(path->mnt)))
-		return path->dentry->d_op->d_dname(path->dentry, buf, buflen);
+	if (dentry->d_op && dentry->d_op->d_dname &&
+	    (!IS_ROOT(dentry) || dentry != mnt->mnt_root ||
+	     failfs_mnt(mnt)))
+		return dentry->d_op->d_dname(dentry, buf, buflen);
 
 	rcu_read_lock();
 	get_fs_root_rcu(current->fs, &root);
-	if (unlikely(d_unlinked(path->dentry)))
+	if (unlikely(d_unlinked(dentry)))
 		prepend(&b, " (deleted)", 11);
 	else
 		prepend_char(&b, 0);
@@ -309,12 +439,23 @@ char *dynamic_dname(char *buffer, int buflen, const char *fmt, ...)
 	sz = vsnprintf(buffer, buflen, fmt, args) + 1;
 	va_end(args);
 
-	if (sz > NAME_MAX || sz > buflen)
-		return ERR_PTR(-ENAMETOOLONG);
+	if (sz > NAME_MAX || sz > buflen) {
+		__unsafe { return ERR_PTR(-ENAMETOOLONG); }
+	}
 
 	/* Move the formatted d_name to the end of the buffer. */
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__unsafe_indexable p = buffer;
+
+		start = __unsafe_forge_bidi_indexable(char *, p + (buflen - sz), sz);
+		return memmove(start,
+			       __unsafe_forge_bidi_indexable(char *, p, sz), sz);
+	}
+#else
 	start = buffer + (buflen - sz);
 	return memmove(start, buffer, sz);
+#endif
 }
 
 char *simple_dname(struct dentry *dentry, char *buffer, int buflen)
@@ -322,7 +463,22 @@ char *simple_dname(struct dentry *dentry, char *buffer, int buflen)
 	DECLARE_BUFFER(b, buffer, buflen);
 	/* these dentries are never renamed, so d_lock is not needed */
 	prepend(&b, " (deleted)", 11);
+#ifdef __SAFE_C__
+	{
+		const char *__bidi_indexable dname;
+		u32 dlen;
+
+		__unsafe {
+			dlen = dentry->d_name.len;
+			dname = __unsafe_forge_bidi_indexable(const char *,
+							      dentry->d_name.name,
+							      dlen);
+		}
+		prepend(&b, dname, dlen);
+	}
+#else
 	prepend(&b, dentry->d_name.name, dentry->d_name.len);
+#endif
 	prepend_char(&b, '/');
 	return extract_string(&b);
 }
@@ -345,8 +501,18 @@ restart:
 		const struct dentry *parent = dentry->d_parent;
 
 		prefetch(parent);
+#ifdef __SAFE_C__
+		{
+			bool ok;
+
+			__unsafe { ok = prepend_name(&b, &dentry->d_name); }
+			if (!ok)
+				break;
+		}
+#else
 		if (!prepend_name(&b, &dentry->d_name))
 			break;
+#endif
 		dentry = parent;
 	}
 	if (!(seq & 1))
@@ -415,6 +581,7 @@ SYSCALL_DEFINE2(getcwd, char __user *, buf, unsigned long, size)
 {
 	int error;
 	struct path pwd, root;
+	struct dentry *__safec_nullable dentry;
 	char *page = __getname();
 
 	if (!page)
@@ -422,8 +589,9 @@ SYSCALL_DEFINE2(getcwd, char __user *, buf, unsigned long, size)
 
 	rcu_read_lock();
 	get_fs_root_and_pwd_rcu(current->fs, &root, &pwd);
+	dentry = pwd.dentry;
 
-	if (unlikely(d_unlinked(pwd.dentry))) {
+	if (unlikely(!dentry || d_unlinked(dentry))) {
 		rcu_read_unlock();
 		error = -ENOENT;
 	} else {
@@ -440,7 +608,11 @@ SYSCALL_DEFINE2(getcwd, char __user *, buf, unsigned long, size)
 			error = -ENAMETOOLONG;
 		else if (unlikely(len > size))
 			error = -ERANGE;
+#ifdef __SAFE_C__
+		else if (copy_to_user(buf, b.base + b.len, len))
+#else
 		else if (copy_to_user(buf, b.buf, len))
+#endif
 			error = -EFAULT;
 		else
 			error = len;

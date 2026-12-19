@@ -64,7 +64,7 @@ static async_cookie_t next_cookie = 1;
 static LIST_HEAD(async_global_pending);	/* pending from all registered doms */
 static ASYNC_DOMAIN(async_dfl_domain);
 static DEFINE_SPINLOCK(async_lock);
-static struct workqueue_struct *async_wq;
+static struct workqueue_struct *__safec_nullable async_wq;
 
 struct async_entry {
 	struct list_head	domain_list;
@@ -72,7 +72,7 @@ struct async_entry {
 	struct work_struct	work;
 	async_cookie_t		cookie;
 	async_func_t		func;
-	void			*data;
+	void			*__safec_nullable data;
 	struct async_domain	*domain;
 };
 
@@ -148,7 +148,8 @@ static void async_run_entry_fn(struct work_struct *work)
 }
 
 static async_cookie_t __async_schedule_node_domain(async_func_t func,
-						   void *data, int node,
+						   void *__safec_nullable data,
+						   int node,
 						   struct async_domain *domain,
 						   struct async_entry *entry)
 {
@@ -175,7 +176,8 @@ static async_cookie_t __async_schedule_node_domain(async_func_t func,
 	spin_unlock_irqrestore(&async_lock, flags);
 
 	/* schedule for execution */
-	queue_work_node(node, async_wq, &entry->work);
+	if (likely(async_wq))
+		queue_work_node(node, async_wq, &entry->work);
 
 	return newcookie;
 }
@@ -197,7 +199,8 @@ static async_cookie_t __async_schedule_node_domain(async_func_t func,
  * has no CPUs associated with it then the work is distributed among all
  * available CPUs.
  */
-async_cookie_t async_schedule_node_domain(async_func_t func, void *data,
+async_cookie_t async_schedule_node_domain(async_func_t func,
+					  void *__safec_nullable data,
 					  int node, struct async_domain *domain)
 {
 	struct async_entry *entry;
@@ -239,7 +242,7 @@ EXPORT_SYMBOL_GPL(async_schedule_node_domain);
  * has no CPUs associated with it then the work is distributed among all
  * available CPUs.
  */
-async_cookie_t async_schedule_node(async_func_t func, void *data, int node)
+async_cookie_t async_schedule_node(async_func_t func, void *__safec_nullable data, int node)
 {
 	return async_schedule_node_domain(func, data, node, &async_dfl_domain);
 }
@@ -269,8 +272,8 @@ bool async_schedule_dev_nocall(async_func_t func, struct device *dev)
 		return false;
 	}
 
-	__async_schedule_node_domain(func, dev, dev_to_node(dev),
-				     &async_dfl_domain, entry);
+	__async_schedule_node_domain(func, __safec_async_dev_to_data(dev),
+				     dev_to_node(dev), &async_dfl_domain, entry);
 	return true;
 }
 
@@ -358,5 +361,6 @@ void __init async_init(void)
 	 */
 	async_wq = alloc_workqueue("async", WQ_UNBOUND, 0);
 	BUG_ON(!async_wq);
-	workqueue_set_min_active(async_wq, WQ_DFL_ACTIVE);
+	if (async_wq)
+		workqueue_set_min_active(async_wq, WQ_DFL_ACTIVE);
 }

@@ -2483,7 +2483,7 @@ static inline void flush_unauthorized_files(const struct cred *cred,
 					    struct files_struct *files)
 {
 	struct file *file, *devnull = NULL;
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 	int drop_tty = 0;
 	unsigned n;
 

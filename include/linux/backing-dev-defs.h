@@ -202,9 +202,9 @@ struct backing_dev_info {
 #endif
 	wait_queue_head_t wb_waitq;
 
-	struct device *dev;
+	struct device *__safec_nullable dev;
 	char dev_name[64];
-	struct device *owner;
+	struct device *__safec_nullable owner;
 
 #ifdef CONFIG_DEBUG_FS
 	struct dentry *debug_dir;

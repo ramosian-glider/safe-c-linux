@@ -107,17 +107,17 @@ extern struct ipv6_params ipv6_defaults;
 
 static inline struct ipv6hdr *ipv6_hdr(const struct sk_buff *skb)
 {
-	return (struct ipv6hdr *)skb_network_header(skb);
+	__unsafe { return __unsafe_forge_single(struct ipv6hdr *, skb_network_header(skb)); }
 }
 
 static inline struct ipv6hdr *inner_ipv6_hdr(const struct sk_buff *skb)
 {
-	return (struct ipv6hdr *)skb_inner_network_header(skb);
+	__unsafe { return __unsafe_forge_single(struct ipv6hdr *, skb_inner_network_header(skb)); }
 }
 
 static inline struct ipv6hdr *ipipv6_hdr(const struct sk_buff *skb)
 {
-	return (struct ipv6hdr *)skb_transport_header(skb);
+	__unsafe { return __unsafe_forge_single(struct ipv6hdr *, skb_transport_header(skb)); }
 }
 
 static inline unsigned int ipv6_transport_len(const struct sk_buff *skb)
@@ -193,8 +193,21 @@ static inline bool ipv6_l3mdev_skb(__u16 flags)
 }
 #endif
 
+#ifdef __SAFE_C__
+static inline struct inet6_skb_parm *__safec_ip6cb(const struct sk_buff *skb)
+{
+	__unsafe { return __unsafe_forge_single(struct inet6_skb_parm *, (void *)skb->cb); }
+}
+static inline struct ip6_mtuinfo *__safec_ip6cbmtu(const struct sk_buff *skb)
+{
+	__unsafe { return __unsafe_forge_single(struct ip6_mtuinfo *, (void *)skb->cb); }
+}
+#define IP6CB(skb)	__safec_ip6cb((skb))
+#define IP6CBMTU(skb)	__safec_ip6cbmtu((skb))
+#else
 #define IP6CB(skb)	((struct inet6_skb_parm*)((skb)->cb))
 #define IP6CBMTU(skb)	((struct ip6_mtuinfo *)((skb)->cb))
+#endif
 
 static inline int inet6_iif(const struct sk_buff *skb)
 {
@@ -209,7 +222,7 @@ static inline bool inet6_is_jumbogram(const struct sk_buff *skb)
 }
 
 /* can not be used in TCP layer after tcp_v6_fill_cb */
-static inline int inet6_sdif(const struct sk_buff *skb)
+static inline int inet6_sdif(const struct sk_buff *__safec_nullable skb)
 {
 #if IS_ENABLED(CONFIG_NET_L3_MASTER_DEV)
 	if (skb && ipv6_l3mdev_skb(IP6CB(skb)->flags))
@@ -340,7 +353,7 @@ static inline bool ipv6_mod_enabled(void)
 	return disable_ipv6_mod == 0;
 }
 
-static inline struct ipv6_pinfo *inet6_sk(const struct sock *__sk)
+static inline struct ipv6_pinfo *__safec_nullable inet6_sk(const struct sock *__sk)
 {
 	return sk_fullsock(__sk) ? inet_sk(__sk)->pinet6 : NULL;
 }
@@ -348,10 +361,12 @@ static inline struct ipv6_pinfo *inet6_sk(const struct sock *__sk)
 #define raw6_sk(ptr) container_of_const(ptr, struct raw6_sock, inet.sk)
 
 #define ipv6_only_sock(sk)	(sk->sk_ipv6only)
-#define ipv6_sk_rxinfo(sk)	((sk)->sk_family == PF_INET6 && \
-				 inet6_sk(sk)->rxopt.bits.rxinfo)
+#define ipv6_sk_rxinfo(sk) ({						\
+	const struct ipv6_pinfo *__safec_nullable __np = inet6_sk(sk);	\
+	(sk)->sk_family == PF_INET6 && __np && __np->rxopt.bits.rxinfo;	\
+})
 
-static inline const struct in6_addr *inet6_rcv_saddr(const struct sock *sk)
+static inline const struct in6_addr *__safec_nullable inet6_rcv_saddr(const struct sock *sk)
 {
 	if (sk->sk_family == AF_INET6)
 		return &sk->sk_v6_rcv_saddr;
@@ -372,12 +387,12 @@ static inline bool ipv6_mod_enabled(void)
 	return false;
 }
 
-static inline struct ipv6_pinfo * inet6_sk(const struct sock *__sk)
+static inline struct ipv6_pinfo *__safec_nullable inet6_sk(const struct sock *__sk)
 {
 	return NULL;
 }
 
-static inline struct raw6_sock *raw6_sk(const struct sock *sk)
+static inline struct raw6_sock *__safec_nullable raw6_sk(const struct sock *sk)
 {
 	return NULL;
 }

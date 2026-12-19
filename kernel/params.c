@@ -27,12 +27,12 @@ static DEFINE_MUTEX(param_lock);
 #define KPARAM_MUTEX(mod)	(&param_lock)
 #endif
 
-static inline void check_kparam_locked(struct module *mod)
+static inline void check_kparam_locked(struct module *__safec_nullable mod)
 {
 	BUG_ON(!mutex_is_locked(KPARAM_MUTEX(mod)));
 }
 #else
-static inline void check_kparam_locked(struct module *mod)
+static inline void check_kparam_locked(struct module *__safec_nullable mod)
 {
 }
 #endif /* !CONFIG_SYSFS */
@@ -45,7 +45,7 @@ struct kmalloced_param {
 static LIST_HEAD(kmalloced_params);
 static DEFINE_SPINLOCK(kmalloced_params_lock);
 
-static void *kmalloc_parameter(unsigned int size)
+static char *__safec_nullable kmalloc_parameter(unsigned int size)
 {
 	struct kmalloced_param *p;
 
@@ -57,7 +57,14 @@ static void *kmalloc_parameter(unsigned int size)
 	list_add(&p->list, &kmalloced_params);
 	spin_unlock(&kmalloced_params_lock);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(char *,
+					     (unsigned long)p + offsetof(struct kmalloced_param, val));
+	}
+#else
 	return p->val;
+#endif
 }
 
 /* Does nothing if parameter wasn't kmalloced above. */
@@ -67,7 +74,17 @@ static void maybe_kfree_parameter(void *param)
 
 	spin_lock(&kmalloced_params_lock);
 	list_for_each_entry(p, &kmalloced_params, list) {
+#ifdef __SAFE_C__
+		bool match;
+
+		__unsafe {
+			match = ((unsigned long)p + offsetof(struct kmalloced_param, val) ==
+				 (unsigned long)param);
+		}
+		if (match) {
+#else
 		if (p->val == param) {
+#endif
 			list_del(&p->list);
 			kfree(p);
 			break;
@@ -85,6 +102,20 @@ static char dash2underscore(char c)
 
 bool parameqn(const char *a, const char *b, size_t n)
 {
+#ifdef __SAFE_C__
+	while (n--) {
+		char ca = *a;
+		char cb = *b;
+
+		if (dash2underscore(ca) != dash2underscore(cb))
+			return false;
+		if (!ca)
+			break;
+		a++;
+		b++;
+	}
+	return true;
+#else
 	size_t i;
 
 	for (i = 0; i < n; i++) {
@@ -92,6 +123,7 @@ bool parameqn(const char *a, const char *b, size_t n)
 			return false;
 	}
 	return true;
+#endif
 }
 
 bool parameq(const char *a, const char *b)
@@ -114,43 +146,67 @@ static bool param_check_unsafe(const struct kernel_param *kp)
 	return true;
 }
 
-static int parse_one(char *param,
-		     char *val,
+static int parse_one(char *__null_terminated param,
+		     char *__safec_nullable __null_terminated val,
 		     const char *doing,
-		     const struct kernel_param *params,
+		     const struct kernel_param *__safec_counted_by_or_null(num_params) __safec_nullable params,
 		     unsigned num_params,
 		     s16 min_level,
 		     s16 max_level,
-		     void *arg, parse_unknown_fn handle_unknown)
+		     void *_Unchecked __safec_nullable arg, parse_unknown_fn handle_unknown)
 {
 	unsigned int i;
 	int err;
 
 	/* Find parameter */
-	for (i = 0; i < num_params; i++) {
-		if (parameq(param, params[i].name)) {
-			if (params[i].level < min_level
-			    || params[i].level > max_level)
-				return 0;
-			/* No one handled NULL, so do it here. */
-			if (!val &&
-			    !(params[i].ops->flags & KERNEL_PARAM_OPS_FL_NOARG))
-				return -EINVAL;
-			pr_debug("handling %s with value '%s'\n", param,
-				val ? val : "no-arg");
-			kernel_param_lock(params[i].mod);
-			if (param_check_unsafe(&params[i]))
-				err = params[i].ops->set(val, &params[i]);
-			else
-				err = -EPERM;
-			kernel_param_unlock(params[i].mod);
-			return err;
+	if (params) {
+		for (i = 0; i < num_params; i++) {
+			if (parameq(param, params[i].name)) {
+				if (params[i].level < min_level
+				    || params[i].level > max_level)
+					return 0;
+				/* No one handled NULL, so do it here. */
+				if (!val &&
+				    !(params[i].ops->flags & KERNEL_PARAM_OPS_FL_NOARG))
+					return -EINVAL;
+#ifdef __SAFE_C__
+				{
+					const char *__null_terminated vstr = val ? val : "no-arg";
+
+					pr_debug("handling %s with value '%s'\n", param, vstr);
+				}
+#else
+				pr_debug("handling %s with value '%s'\n", param,
+					val ? val : "no-arg");
+#endif
+				kernel_param_lock(params[i].mod);
+				if (param_check_unsafe(&params[i])) {
+					__unsafe {
+						err = params[i].ops->set(val, &params[i]);
+					}
+				} else {
+					err = -EPERM;
+				}
+				kernel_param_unlock(params[i].mod);
+				return err;
+			}
 		}
 	}
 
 	if (handle_unknown) {
+#ifdef __SAFE_C__
+		const char *__null_terminated vstr = val ? val : "";
+
+		pr_debug("doing %s: %s='%s'\n", doing, param, vstr);
+		__unsafe {
+			return handle_unknown(__unsafe_forge_single(char *, (unsigned long)param),
+					      __unsafe_forge_single(char *, (unsigned long)val),
+					      doing, arg);
+		}
+#else
 		pr_debug("doing %s: %s='%s'\n", doing, param, val);
 		return handle_unknown(param, val, doing, arg);
+#endif
 	}
 
 	pr_debug("Unknown argument '%s'\n", param);
@@ -158,6 +214,96 @@ static int parse_one(char *param,
 }
 
 /* Args looks like "foo=bar,bar2 baz=fuz wiz". */
+#ifdef __SAFE_C__
+__unsafe static inline char *__null_terminated params_cstr_mut(char *p)
+{
+	return __unsafe_forge_null_terminated(char *, p);
+}
+
+__unsafe static inline char *__safec_nullable __null_terminated params_cstr_opt(char *_Unchecked __safec_nullable p)
+{
+	if (!p)
+		return 0;
+	return __unsafe_forge_null_terminated(char *, (unsigned long)p);
+}
+
+char *__safec_nullable parse_args(const char *doing,
+				  char *__safec_nullable args,
+				  const struct kernel_param *__counted_by_or_null(num) __safec_nullable params,
+				  unsigned int num,
+				  s16 min_level,
+				  s16 max_level,
+				  void *_Unchecked __safec_nullable arg, parse_unknown_fn unknown)
+{
+	char *__null_terminated cur;
+	char *__single __safec_nullable err = NULL;
+
+	if (!args)
+		return NULL;
+
+	/* Chew leading spaces */
+	__unsafe {
+		cur = params_cstr_mut(skip_spaces(params_cstr_mut(args)));
+	}
+
+	if (*cur)
+		pr_debug("doing %s, parsing ARGS: '%s'\n", doing, cur);
+
+	while (*cur) {
+		char *__single _Unchecked raw_param = NULL;
+		char *__single _Unchecked raw_val = NULL;
+		char *__null_terminated param;
+		char *__safec_nullable __null_terminated val;
+		const char *__null_terminated vstr;
+		int ret;
+		int irq_was_disabled;
+
+		__unsafe {
+			cur = params_cstr_mut(next_arg(__unsafe_forge_single(char *, (unsigned long)cur),
+						       &raw_param, &raw_val));
+			param = params_cstr_mut(raw_param);
+			val = params_cstr_opt(raw_val);
+		}
+		/* Stop at -- */
+		if (!val && strcmp(param, "--") == 0) {
+			if (err)
+				return err;
+			__unsafe {
+				return __unsafe_forge_single(char *, (unsigned long)cur);
+			}
+		}
+		irq_was_disabled = irqs_disabled();
+		ret = parse_one(param, val, doing, params, num,
+				min_level, max_level, arg, unknown);
+		if (irq_was_disabled && !irqs_disabled())
+			pr_warn("%s: option '%s' enabled irq's!\n",
+				doing, param);
+
+		vstr = val ? val : "";
+		switch (ret) {
+		case 0:
+			continue;
+		case -ENOENT:
+			pr_err("%s: Unknown parameter `%s'\n", doing, param);
+			break;
+		case -ENOSPC:
+			pr_err("%s: `%s' too large for parameter `%s'\n",
+			       doing, vstr, param);
+			break;
+		default:
+			pr_err("%s: `%s' invalid for parameter `%s'\n",
+			       doing, vstr, param);
+			break;
+		}
+
+		__unsafe {
+			err = __unsafe_forge_single(char *, ERR_PTR(ret));
+		}
+	}
+
+	return err;
+}
+#else
 char *parse_args(const char *doing,
 		 char *args,
 		 const struct kernel_param *params,
@@ -210,8 +356,51 @@ char *parse_args(const char *doing,
 
 	return err;
 }
+#endif
 
 /* Lazy bastard, eh? */
+#ifdef __SAFE_C__
+__unsafe static inline void init_kernel_param_with_arg(struct kernel_param *dst,
+						       const struct kernel_param *src,
+						       void *_Unchecked arg)
+{
+	memset(dst, 0, sizeof(*dst));
+	dst->name = src->name;
+	dst->mod = src->mod;
+	dst->ops = src->ops;
+	*((u16 *)&dst->perm) = src->perm;
+	dst->level = src->level;
+	dst->flags = src->flags;
+	dst->arg = arg;
+}
+
+#define STANDARD_PARAM_DEF(name, type, format, strtolfn)			\
+	int param_set_##name(const char *val, const struct kernel_param *kp)	\
+	{									\
+		__unsafe {							\
+			type *__single p = (type *__single)kp->arg;		\
+			if (!p)							\
+				return -EINVAL;					\
+			return strtolfn(val, 0, p);				\
+		}								\
+	}									\
+	int param_get_##name(char *buffer, const struct kernel_param *kp)	\
+	{									\
+		__unsafe {							\
+			type *__single p = (type *__single)kp->arg;		\
+			if (!p)							\
+				return -EINVAL;					\
+			return scnprintf(buffer, PAGE_SIZE, format "\n", *p);	\
+		}								\
+	}									\
+	const struct kernel_param_ops param_ops_##name = {			\
+		.set = param_set_##name,					\
+		.get = param_get_##name,					\
+	};									\
+	EXPORT_SYMBOL(param_set_##name);					\
+	EXPORT_SYMBOL(param_get_##name);					\
+	EXPORT_SYMBOL(param_ops_##name)
+#else
 #define STANDARD_PARAM_DEF(name, type, format, strtolfn)      		\
 	int param_set_##name(const char *val, const struct kernel_param *kp) \
 	{								\
@@ -229,6 +418,7 @@ char *parse_args(const char *doing,
 	EXPORT_SYMBOL(param_set_##name);				\
 	EXPORT_SYMBOL(param_get_##name);				\
 	EXPORT_SYMBOL(param_ops_##name)
+#endif
 
 
 STANDARD_PARAM_DEF(byte,	unsigned char,		"%hhu",		kstrtou8);
@@ -254,13 +444,63 @@ int param_set_uint_minmax(const char *val, const struct kernel_param *kp,
 		return ret;
 	if (num < min || num > max)
 		return -EINVAL;
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned int *__single p = (unsigned int *__single)kp->arg;
+
+		if (!p)
+			return -EINVAL;
+		*p = num;
+	}
+#else
 	*((unsigned int *)kp->arg) = num;
+#endif
 	return 0;
 }
 EXPORT_SYMBOL_GPL(param_set_uint_minmax);
 
 int param_set_charp(const char *val, const struct kernel_param *kp)
 {
+#ifdef __SAFE_C__
+	char *__single tmp;
+	const char *__bidi_indexable v_idx = __null_terminated_to_indexable(val);
+	size_t len, maxlen = 1024;
+
+	len = strnlen(v_idx, maxlen + 1);
+	if (len == maxlen + 1) {
+		pr_err("%s: string parameter too long\n", kp->name);
+		return -ENOSPC;
+	}
+
+	/*
+	 * This is a hack. We can't kmalloc() in early boot, and we
+	 * don't need to; this mangled commandline is preserved.
+	 */
+	if (slab_is_available()) {
+		tmp = kmalloc_parameter(len + 1);
+		if (!tmp)
+			return -ENOMEM;
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(void *, tmp, len + 1),
+			       __unsafe_forge_bidi_indexable(const void *, val,
+							     len + 1),
+			       len + 1);
+		}
+	} else {
+		__unsafe {
+			tmp = __unsafe_forge_single(char *, val);
+		}
+	}
+
+	__unsafe {
+		char *__single *__single slot = (char *__single *__single)kp->arg;
+
+		if (!slot)
+			return -EINVAL;
+		maybe_kfree_parameter(*slot);
+		*slot = tmp;
+	}
+#else
 	char *tmp;
 	size_t len, maxlen = 1024;
 
@@ -284,6 +524,7 @@ int param_set_charp(const char *val, const struct kernel_param *kp)
 
 	maybe_kfree_parameter(*(char **)kp->arg);
 	*(char **)kp->arg = tmp;
+#endif
 
 	return 0;
 }
@@ -291,13 +532,26 @@ EXPORT_SYMBOL(param_set_charp);
 
 int param_get_charp(char *buffer, const struct kernel_param *kp)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__single *__single slot = (char *__single *__single)kp->arg;
+
+		if (!slot)
+			return -EINVAL;
+		return scnprintf(buffer, PAGE_SIZE, "%s\n",
+				 __unsafe_forge_null_terminated(const char *, *slot));
+	}
+#else
 	return scnprintf(buffer, PAGE_SIZE, "%s\n", *((char **)kp->arg));
+#endif
 }
 EXPORT_SYMBOL(param_get_charp);
 
 void param_free_charp(void *arg)
 {
-	maybe_kfree_parameter(*((char **)arg));
+	__unsafe {
+		maybe_kfree_parameter(*((char **)arg));
+	}
 }
 EXPORT_SYMBOL(param_free_charp);
 
@@ -315,14 +569,34 @@ int param_set_bool(const char *val, const struct kernel_param *kp)
 	if (!val) val = "1";
 
 	/* One of =[yYnN01] */
+#ifdef __SAFE_C__
+	__unsafe {
+		bool *__single p = (bool *__single)kp->arg;
+
+		if (!p)
+			return -EINVAL;
+		return kstrtobool(val, p);
+	}
+#else
 	return kstrtobool(val, kp->arg);
+#endif
 }
 EXPORT_SYMBOL(param_set_bool);
 
 int param_get_bool(char *buffer, const struct kernel_param *kp)
 {
 	/* Y and N chosen as being relatively non-coder friendly */
+#ifdef __SAFE_C__
+	__unsafe {
+		bool *__single p = (bool *__single)kp->arg;
+
+		if (!p)
+			return -EINVAL;
+		return sprintf(buffer, "%c\n", *p ? 'Y' : 'N');
+	}
+#else
 	return sprintf(buffer, "%c\n", *(bool *)kp->arg ? 'Y' : 'N');
+#endif
 }
 EXPORT_SYMBOL(param_get_bool);
 
@@ -337,10 +611,24 @@ int param_set_bool_enable_only(const char *val, const struct kernel_param *kp)
 {
 	int err;
 	bool new_value;
+#ifdef __SAFE_C__
+	bool orig_value;
+	struct kernel_param dummy_kp;
+
+	__unsafe {
+		bool *__single p = (bool *__single)kp->arg;
+
+		if (!p)
+			return -EINVAL;
+		orig_value = *p;
+		init_kernel_param_with_arg(&dummy_kp, kp, &new_value);
+	}
+#else
 	bool orig_value = *(bool *)kp->arg;
 	struct kernel_param dummy_kp = *kp;
 
 	dummy_kp.arg = &new_value;
+#endif
 
 	err = param_set_bool(val, &dummy_kp);
 	if (err)
@@ -371,17 +659,45 @@ int param_set_invbool(const char *val, const struct kernel_param *kp)
 	bool boolval;
 	struct kernel_param dummy;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		memset(&dummy, 0, sizeof(dummy));
+		dummy.arg = &boolval;
+	}
+#else
 	dummy.arg = &boolval;
+#endif
 	ret = param_set_bool(val, &dummy);
-	if (ret == 0)
+	if (ret == 0) {
+#ifdef __SAFE_C__
+		__unsafe {
+			bool *__single p = (bool *__single)kp->arg;
+
+			if (!p)
+				return -EINVAL;
+			*p = !boolval;
+		}
+#else
 		*(bool *)kp->arg = !boolval;
+#endif
+	}
 	return ret;
 }
 EXPORT_SYMBOL(param_set_invbool);
 
 int param_get_invbool(char *buffer, const struct kernel_param *kp)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		bool *__single p = (bool *__single)kp->arg;
+
+		if (!p)
+			return -EINVAL;
+		return sprintf(buffer, "%c\n", (*p) ? 'N' : 'Y');
+	}
+#else
 	return sprintf(buffer, "%c\n", (*(bool *)kp->arg) ? 'N' : 'Y');
+#endif
 }
 EXPORT_SYMBOL(param_get_invbool);
 
@@ -394,15 +710,36 @@ EXPORT_SYMBOL(param_ops_invbool);
 int param_set_bint(const char *val, const struct kernel_param *kp)
 {
 	/* Match bool exactly, by re-using it. */
+#ifdef __SAFE_C__
+	struct kernel_param boolkp;
+	bool v;
+	int ret;
+
+	__unsafe {
+		init_kernel_param_with_arg(&boolkp, kp, &v);
+	}
+#else
 	struct kernel_param boolkp = *kp;
 	bool v;
 	int ret;
 
 	boolkp.arg = &v;
+#endif
 
 	ret = param_set_bool(val, &boolkp);
-	if (ret == 0)
+	if (ret == 0) {
+#ifdef __SAFE_C__
+		__unsafe {
+			int *__single p = (int *__single)kp->arg;
+
+			if (!p)
+				return -EINVAL;
+			*p = v;
+		}
+#else
 		*(int *)kp->arg = v;
+#endif
+	}
 	return ret;
 }
 EXPORT_SYMBOL(param_set_bint);
@@ -415,7 +752,7 @@ const struct kernel_param_ops param_ops_bint = {
 EXPORT_SYMBOL(param_ops_bint);
 
 /* We break the rule and mangle the string. */
-static int param_array(struct module *mod,
+static int param_array(struct module *__safec_nullable mod,
 		       const char *name,
 		       const char *val,
 		       unsigned int min, unsigned int max,
@@ -429,9 +766,18 @@ static int param_array(struct module *mod,
 	char save;
 
 	/* Get the name right for errors. */
+#ifdef __SAFE_C__
+	__unsafe {
+		memset(&kp, 0, sizeof(kp));
+		kp.name = name;
+		kp.arg = elem;
+		kp.level = level;
+	}
+#else
 	kp.name = name;
 	kp.arg = elem;
 	kp.level = level;
+#endif
 
 	*num = 0;
 	/* We expect a comma-separated list of values. */
@@ -444,6 +790,21 @@ static int param_array(struct module *mod,
 		}
 		len = strcspn(val, ",");
 
+#ifdef __SAFE_C__
+		__unsafe {
+			char *__bidi_indexable mut_val =
+				__unsafe_forge_bidi_indexable(char *, val,
+							      len + 1);
+			save = mut_val[len];
+			mut_val[len] = '\0';
+			check_kparam_locked(mod);
+			ret = set(val, &kp);
+			if (ret != 0)
+				return ret;
+			kp.arg = __unsafe_forge_single(void *, (unsigned long)kp.arg + elemsize);
+			val = __unsafe_forge_null_terminated(const char *, (unsigned long)val + len + 1);
+		}
+#else
 		/* nul-terminate and parse */
 		save = val[len];
 		((char *)val)[len] = '\0';
@@ -454,6 +815,7 @@ static int param_array(struct module *mod,
 			return ret;
 		kp.arg += elemsize;
 		val += len+1;
+#endif
 		(*num)++;
 	} while (save == ',');
 
@@ -466,16 +828,41 @@ static int param_array(struct module *mod,
 
 static int param_array_set(const char *val, const struct kernel_param *kp)
 {
-	const struct kparam_array *arr = kp->arr;
-	unsigned int temp_num;
+	__unsafe {
+		const struct kparam_array *arr = kp->arr;
+		unsigned int temp_num;
 
-	return param_array(kp->mod, kp->name, val, 1, arr->max, arr->elem,
-			   arr->elemsize, arr->ops->set, kp->level,
-			   arr->num ?: &temp_num);
+		return param_array(kp->mod, kp->name, val, 1, arr->max, arr->elem,
+				   arr->elemsize, arr->ops->set, kp->level,
+				   arr->num ?: &temp_num);
+	}
 }
 
 static int param_array_get(char *buffer, const struct kernel_param *kp)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		int i, off, ret;
+		const struct kparam_array *arr = kp->arr;
+		struct kernel_param p;
+		char *__bidi_indexable buf = __unsafe_forge_bidi_indexable(char *, buffer, PAGE_SIZE);
+
+		init_kernel_param_with_arg(&p, kp, arr->elem);
+		for (i = off = 0; i < (arr->num ? *arr->num : arr->max); i++) {
+			/* Replace \n with comma */
+			if (i)
+				buf[off - 1] = ',';
+			p.arg = __unsafe_forge_single(void *, (unsigned long)arr->elem + arr->elemsize * i);
+			check_kparam_locked(p.mod);
+			ret = arr->ops->get(__unsafe_forge_single(char *, buf + off), &p);
+			if (ret < 0)
+				return ret;
+			off += ret;
+		}
+		buf[off] = '\0';
+		return off;
+	}
+#else
 	int i, off, ret;
 	const struct kparam_array *arr = kp->arr;
 	struct kernel_param p = *kp;
@@ -493,16 +880,28 @@ static int param_array_get(char *buffer, const struct kernel_param *kp)
 	}
 	buffer[off] = '\0';
 	return off;
+#endif
 }
 
 static void param_array_free(void *arg)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		unsigned int i;
+		const struct kparam_array *__single arr = (const struct kparam_array *__single)arg;
+
+		if (arr->ops->free)
+			for (i = 0; i < (arr->num ? *arr->num : arr->max); i++)
+				arr->ops->free(__unsafe_forge_single(void *, (unsigned long)arr->elem + arr->elemsize * i));
+	}
+#else
 	unsigned int i;
 	const struct kparam_array *arr = arg;
 
 	if (arr->ops->free)
 		for (i = 0; i < (arr->num ? *arr->num : arr->max); i++)
 			arr->ops->free(arr->elem + arr->elemsize * i);
+#endif
 }
 
 const struct kernel_param_ops param_array_ops = {
@@ -514,6 +913,24 @@ EXPORT_SYMBOL(param_array_ops);
 
 int param_set_copystring(const char *val, const struct kernel_param *kp)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		const struct kparam_string *kps = kp->str;
+		const char *__bidi_indexable v_idx = __null_terminated_to_indexable(val);
+		const size_t len = strnlen(v_idx, kps->maxlen);
+
+		if (len == kps->maxlen) {
+			pr_err("%s: string doesn't fit in %u chars.\n",
+			       kp->name, kps->maxlen - 1);
+			return -ENOSPC;
+		}
+		memcpy(__unsafe_forge_bidi_indexable(void *, kps->string, kps->maxlen),
+		       __unsafe_forge_bidi_indexable(const void *, val,
+						     len + 1),
+		       len + 1);
+		return 0;
+	}
+#else
 	const struct kparam_string *kps = kp->str;
 	const size_t len = strnlen(val, kps->maxlen);
 
@@ -524,13 +941,17 @@ int param_set_copystring(const char *val, const struct kernel_param *kp)
 	}
 	memcpy(kps->string, val, len + 1);
 	return 0;
+#endif
 }
 EXPORT_SYMBOL(param_set_copystring);
 
 int param_get_string(char *buffer, const struct kernel_param *kp)
 {
-	const struct kparam_string *kps = kp->str;
-	return scnprintf(buffer, PAGE_SIZE, "%s\n", kps->string);
+	__unsafe {
+		const struct kparam_string *kps = kp->str;
+		return scnprintf(buffer, PAGE_SIZE, "%s\n",
+				 __unsafe_forge_null_terminated(const char *, kps->string));
+	}
 }
 EXPORT_SYMBOL(param_get_string);
 
@@ -626,6 +1047,72 @@ static __init_or_module int add_sysfs_param(struct module_kobject *mk,
 					    const struct kernel_param *kp,
 					    const char *name)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__single raw_mp;
+		struct module_param_attrs *__bidi_indexable wide_mp;
+		struct attribute *__safec_nullable *__single new_attrs;
+		struct attribute *__safec_nullable *__bidi_indexable attrs_b;
+		unsigned int new_num;
+		size_t mp_sz;
+		unsigned int i;
+
+		/* We don't bother calling this with invisible parameters. */
+		BUG_ON(!kp->perm);
+
+		if (!mk->mp) {
+			/* First allocation. */
+			mk->mp = kzalloc_obj(*mk->mp);
+			if (!mk->mp)
+				return -ENOMEM;
+			mk->mp->grp.name = "parameters";
+			/* NULL-terminated attribute array. */
+			mk->mp->grp.attrs = kzalloc_obj(mk->mp->grp.attrs[0]);
+			/* Caller will cleanup via free_module_param_attrs */
+			if (!mk->mp->grp.attrs)
+				return -ENOMEM;
+		}
+
+		/* Enlarge allocations. */
+		new_num = mk->mp->num + 1;
+		mp_sz = struct_size(mk->mp, attrs, new_num);
+		raw_mp = krealloc(mk->mp, mp_sz, GFP_KERNEL);
+		if (!raw_mp)
+			return -ENOMEM;
+		wide_mp = __unsafe_forge_bidi_indexable(struct module_param_attrs *, raw_mp, mp_sz);
+		wide_mp->num = new_num;
+		mk->mp = __unsafe_forge_single(struct module_param_attrs *, wide_mp);
+
+		/* Extra pointer for NULL terminator */
+		new_attrs = krealloc_array(mk->mp->grp.attrs, new_num + 1,
+					   sizeof(mk->mp->grp.attrs[0]), GFP_KERNEL);
+		if (!new_attrs)
+			return -ENOMEM;
+		mk->mp->grp.attrs = new_attrs;
+		attrs_b = __unsafe_forge_bidi_indexable(struct attribute *__safec_nullable *,
+							new_attrs,
+							(new_num + 1) * sizeof(new_attrs[0]));
+
+		/* Tack new one on the end. */
+		memset(&wide_mp->attrs[new_num - 1], 0, sizeof(wide_mp->attrs[0]));
+		sysfs_attr_init(&wide_mp->attrs[new_num - 1].mattr.attr);
+		wide_mp->attrs[new_num - 1].param = kp;
+		wide_mp->attrs[new_num - 1].mattr.show = param_attr_show;
+		/* Do not allow runtime DAC changes to make param writable. */
+		if ((kp->perm & (S_IWUSR | S_IWGRP | S_IWOTH)) != 0)
+			wide_mp->attrs[new_num - 1].mattr.store = param_attr_store;
+		else
+			wide_mp->attrs[new_num - 1].mattr.store = NULL;
+		wide_mp->attrs[new_num - 1].mattr.attr.name = name;
+		wide_mp->attrs[new_num - 1].mattr.attr.mode = kp->perm;
+
+		/* Fix up all the pointers, since krealloc can move us */
+		for (i = 0; i < new_num; i++)
+			attrs_b[i] = &wide_mp->attrs[i].mattr.attr;
+		attrs_b[new_num] = NULL;
+		return 0;
+	}
+#else
 	struct module_param_attrs *new_mp;
 	struct attribute **new_attrs;
 	unsigned int i;
@@ -679,6 +1166,7 @@ static __init_or_module int add_sysfs_param(struct module_kobject *mk,
 		mk->mp->grp.attrs[i] = &mk->mp->attrs[i].mattr.attr;
 	mk->mp->grp.attrs[mk->mp->num] = NULL;
 	return 0;
+#endif
 }
 
 #ifdef CONFIG_MODULES
@@ -754,6 +1242,8 @@ lookup_or_create_module_kobject(const char *name)
 	struct kobject *kobj;
 	int err;
 
+	if (!module_kset)
+		return NULL;
 	kobj = kset_find_obj(module_kset, name);
 	if (kobj)
 		return to_module_kobject(kobj);
@@ -785,6 +1275,7 @@ static void __init kernel_add_sysfs_param(const char *name,
 					  unsigned int name_skip)
 {
 	struct module_kobject *mk;
+	struct module_param_attrs *__safec_nullable mp;
 	int err;
 
 	mk = lookup_or_create_module_kobject(name);
@@ -792,13 +1283,24 @@ static void __init kernel_add_sysfs_param(const char *name,
 		return;
 
 	/* We need to remove old parameters before adding more. */
-	if (mk->mp)
-		sysfs_remove_group(&mk->kobj, &mk->mp->grp);
+	mp = mk->mp;
+	if (mp)
+		sysfs_remove_group(&mk->kobj, &mp->grp);
 
 	/* These should not fail at boot. */
+#ifdef __SAFE_C__
+	__unsafe {
+		err = add_sysfs_param(mk, kparam,
+				      __unsafe_forge_null_terminated(const char *,
+								     (unsigned long)kparam->name + name_skip));
+	}
+#else
 	err = add_sysfs_param(mk, kparam, kparam->name + name_skip);
+#endif
 	BUG_ON(err);
-	err = sysfs_create_group(&mk->kobj, &mk->mp->grp);
+	mp = mk->mp;
+	BUG_ON(!mp);
+	err = sysfs_create_group(&mk->kobj, &mp->grp);
 	BUG_ON(err);
 	kobject_uevent(&mk->kobj, KOBJ_ADD);
 	kobject_put(&mk->kobj);
@@ -820,6 +1322,31 @@ static void __init param_sysfs_builtin(void)
 	unsigned int name_len;
 	char modname[MODULE_NAME_LEN];
 
+#ifdef __SAFE_C__
+	__unsafe {
+		for (kp = __unsafe_forge_single(const struct kernel_param *, __start___param);
+		     (unsigned long)kp < (unsigned long)__stop___param;
+		     kp = __unsafe_forge_single(const struct kernel_param *,
+						(unsigned long)kp + sizeof(*kp))) {
+			const char *__null_terminated dot;
+
+			if (kp->perm == 0)
+				continue;
+
+			dot = strchr(kp->name, '.');
+			if (!dot) {
+				/* This happens for core_param() */
+				strscpy(modname, "kernel");
+				name_len = 0;
+			} else {
+				name_len = (unsigned long)dot - (unsigned long)kp->name + 1;
+				strscpy(modname, kp->name, name_len);
+			}
+			kernel_add_sysfs_param(__unsafe_forge_null_terminated(const char *, modname),
+					       kp, name_len);
+		}
+	}
+#else
 	for (kp = __start___param; kp < __stop___param; kp++) {
 		char *dot;
 
@@ -837,6 +1364,7 @@ static void __init param_sysfs_builtin(void)
 		}
 		kernel_add_sysfs_param(modname, kp, name_len);
 	}
+#endif
 }
 
 ssize_t __modver_version_show(const struct module_attribute *mattr,
@@ -848,8 +1376,13 @@ ssize_t __modver_version_show(const struct module_attribute *mattr,
 	return scnprintf(buf, PAGE_SIZE, "%s\n", vattr->version);
 }
 
+#ifdef __SAFE_C__
+__unsafe extern const struct module_version_attribute __start___modver[1];
+__unsafe extern const struct module_version_attribute __stop___modver[1];
+#else
 extern const struct module_version_attribute __start___modver[];
 extern const struct module_version_attribute __stop___modver[];
+#endif
 
 static void __init version_sysfs_builtin(void)
 {
@@ -857,6 +1390,22 @@ static void __init version_sysfs_builtin(void)
 	struct module_kobject *mk;
 	int err;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		for (vattr = __unsafe_forge_single(const struct module_version_attribute *, __start___modver);
+		     (unsigned long)vattr < (unsigned long)__stop___modver;
+		     vattr = __unsafe_forge_single(const struct module_version_attribute *,
+						   (unsigned long)vattr + sizeof(*vattr))) {
+			mk = lookup_or_create_module_kobject(vattr->module_name);
+			if (mk) {
+				err = sysfs_create_file(&mk->kobj, &vattr->mattr.attr);
+				WARN_ON_ONCE(err);
+				kobject_uevent(&mk->kobj, KOBJ_ADD);
+				kobject_put(&mk->kobj);
+			}
+		}
+	}
+#else
 	for (vattr = __start___modver; vattr < __stop___modver; vattr++) {
 		mk = lookup_or_create_module_kobject(vattr->module_name);
 		if (mk) {
@@ -866,6 +1415,7 @@ static void __init version_sysfs_builtin(void)
 			kobject_put(&mk->kobj);
 		}
 	}
+#endif
 }
 
 /* module-related sysfs stuff */
@@ -926,14 +1476,15 @@ static const struct kset_uevent_ops module_uevent_ops = {
 	.filter = uevent_filter,
 };
 
-struct kset *module_kset;
+struct kset *__safec_nullable module_kset;
 
 static void module_kobj_release(struct kobject *kobj)
 {
 	struct module_kobject *mk = to_module_kobject(kobj);
+	struct completion *__safec_nullable comp = mk->kobj_completion;
 
-	if (mk->kobj_completion)
-		complete(mk->kobj_completion);
+	if (comp)
+		complete(comp);
 }
 
 const struct kobj_type module_ktype = {

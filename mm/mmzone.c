@@ -19,8 +19,13 @@ struct pglist_data *next_online_pgdat(struct pglist_data *pgdat)
 {
 	int nid = next_online_node(pgdat->node_id);
 
-	if (nid == MAX_NUMNODES)
+	if (nid == MAX_NUMNODES) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(struct pglist_data *, 0); }
+#else
 		return NULL;
+#endif
+	}
 	return NODE_DATA(nid);
 }
 
@@ -31,6 +36,21 @@ struct zone *next_zone(struct zone *zone)
 {
 	pg_data_t *pgdat = zone->zone_pgdat;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		if (zone < pgdat->node_zones + MAX_NR_ZONES - 1)
+			zone = __unsafe_forge_single(struct zone *,
+						     (unsigned long)zone + sizeof(*zone));
+		else {
+			pgdat = next_online_pgdat(pgdat);
+			if (pgdat)
+				zone = pgdat->node_zones;
+			else
+				zone = __unsafe_forge_single(struct zone *, 0);
+		}
+		return zone;
+	}
+#else
 	if (zone < pgdat->node_zones + MAX_NR_ZONES - 1)
 		zone++;
 	else {
@@ -41,6 +61,7 @@ struct zone *next_zone(struct zone *zone)
 			zone = NULL;
 	}
 	return zone;
+#endif
 }
 
 /* A NULL zone terminates the zonelist, so it ends the search. */
@@ -55,14 +76,28 @@ static inline bool zone_in_nodemask(const struct zone *zone,
 }
 
 /* Returns the next zone at or below highest_zoneidx in a zonelist */
-struct zoneref *__next_zones_zonelist(struct zoneref *z,
-					enum zone_type highest_zoneidx,
-					const nodemask_t *nodes)
+struct zoneref *__safec_bidi_indexable
+__next_zones_zonelist(struct zoneref *__safec_bidi_indexable z,
+		      enum zone_type highest_zoneidx,
+		      const nodemask_t *__safec_nullable nodes)
 {
 	/*
 	 * Find the next suitable zone to use for the allocation.
 	 * Only filter based on nodemask if it's set
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		if (unlikely(nodes == NULL))
+			while (zonelist_zone_idx(z) > highest_zoneidx)
+				z = __unsafe_forge_single(struct zoneref *,
+							  (unsigned long)z + sizeof(*z));
+		else
+			while (zonelist_zone_idx(z) > highest_zoneidx ||
+			       !zone_in_nodemask(zonelist_zone(z), nodes))
+				z = __unsafe_forge_single(struct zoneref *,
+							  (unsigned long)z + sizeof(*z));
+	}
+#else
 	if (unlikely(nodes == NULL))
 		while (zonelist_zone_idx(z) > highest_zoneidx)
 			z++;
@@ -70,6 +105,7 @@ struct zoneref *__next_zones_zonelist(struct zoneref *z,
 		while (zonelist_zone_idx(z) > highest_zoneidx ||
 		       !zone_in_nodemask(zonelist_zone(z), nodes))
 			z++;
+#endif
 
 	return z;
 }

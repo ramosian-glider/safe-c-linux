@@ -18,6 +18,7 @@
 #include <linux/klist.h>
 #include <linux/pm.h>
 
+
 struct device_driver;
 struct fwnode_handle;
 
@@ -80,32 +81,32 @@ struct fwnode_handle;
  */
 struct bus_type {
 	const char		*name;
-	const char		*dev_name;
-	const struct attribute_group *const *bus_groups;
-	const struct attribute_group *const *dev_groups;
-	const struct attribute_group *const *drv_groups;
+	const char		*__safec_nullable dev_name;
+	const struct attribute_group *const *__safec_nullable bus_groups;
+	const struct attribute_group *const *__safec_nullable dev_groups;
+	const struct attribute_group *const *__safec_nullable drv_groups;
 
-	int (*match)(struct device *dev, const struct device_driver *drv);
-	int (*uevent)(const struct device *dev, struct kobj_uevent_env *env);
-	int (*probe)(struct device *dev);
-	void (*sync_state)(struct device *dev);
-	void (*remove)(struct device *dev);
-	void (*shutdown)(struct device *dev);
-	const struct cpumask *(*irq_get_affinity)(struct device *dev,
+	int (*__safec_nullable match)(struct device *dev, const struct device_driver *drv);
+	int (*__safec_nullable uevent)(const struct device *dev, struct kobj_uevent_env *env);
+	int (*__safec_nullable probe)(struct device *dev);
+	void (*__safec_nullable sync_state)(struct device *dev);
+	void (*__safec_nullable remove)(struct device *dev);
+	void (*__safec_nullable shutdown)(struct device *dev);
+	const struct cpumask *__safec_nullable (*__safec_nullable irq_get_affinity)(struct device *dev,
 			unsigned int irq_vec);
 
-	int (*online)(struct device *dev);
-	int (*offline)(struct device *dev);
+	int (*__safec_nullable online)(struct device *dev);
+	int (*__safec_nullable offline)(struct device *dev);
 
-	int (*suspend)(struct device *dev, pm_message_t state);
-	int (*resume)(struct device *dev);
+	int (*__safec_nullable suspend)(struct device *dev, pm_message_t state);
+	int (*__safec_nullable resume)(struct device *dev);
 
-	int (*num_vf)(struct device *dev);
+	int (*__safec_nullable num_vf)(struct device *dev);
 
-	int (*dma_configure)(struct device *dev);
-	void (*dma_cleanup)(struct device *dev);
+	int (*__safec_nullable dma_configure)(struct device *dev);
+	void (*__safec_nullable dma_cleanup)(struct device *dev);
 
-	const struct dev_pm_ops *pm;
+	const struct dev_pm_ops *__safec_nullable pm;
 
 	bool driver_override;
 };
@@ -119,8 +120,8 @@ int __must_check bus_rescan_devices(const struct bus_type *bus);
 
 struct bus_attribute {
 	struct attribute	attr;
-	ssize_t (*show)(const struct bus_type *bus, char *buf);
-	ssize_t (*store)(const struct bus_type *bus, const char *buf, size_t count);
+	ssize_t (*__safec_nullable show)(const struct bus_type *bus, char *buf);
+	ssize_t (*__safec_nullable store)(const struct bus_type *bus, const char *buf, size_t count);
 };
 
 #define BUS_ATTR_RW(_name) \
@@ -150,13 +151,18 @@ int device_match_any(struct device *dev, const void *unused);
 typedef int (*device_iter_t)(struct device *dev, void *data);
 
 /* iterator helpers for buses */
-int bus_for_each_dev(const struct bus_type *bus, struct device *start,
-		     void *data, device_iter_t fn);
-struct device *bus_find_device(const struct bus_type *bus, struct device *start,
-			       const void *data, device_match_t match);
-struct device *bus_find_device_reverse(const struct bus_type *bus,
-				       struct device *start, const void *data,
-				       device_match_t match);
+int bus_for_each_dev(const struct bus_type *bus,
+		     struct device *__safec_nullable start,
+		     void *__safec_nullable data, device_iter_t fn);
+struct device *__safec_nullable
+bus_find_device(const struct bus_type *bus,
+		struct device *__safec_nullable start,
+		const void *__safec_nullable data, device_match_t match);
+struct device *__safec_nullable
+bus_find_device_reverse(const struct bus_type *bus,
+			struct device *__safec_nullable start,
+			const void *__safec_nullable data,
+			device_match_t match);
 /**
  * bus_find_device_by_name - device iterator for locating a particular device
  * of a specific name.
@@ -164,11 +170,17 @@ struct device *bus_find_device_reverse(const struct bus_type *bus,
  * @start: Device to begin with
  * @name: name of the device to match
  */
-static inline struct device *bus_find_device_by_name(const struct bus_type *bus,
-						     struct device *start,
-						     const char *name)
+static inline struct device *__safec_nullable
+bus_find_device_by_name(const struct bus_type *bus,
+			struct device *__safec_nullable start,
+			const char *name)
 {
+#ifdef __SAFE_C__
+	return bus_find_device(bus, start, __unsafe_null_terminated_to_indexable(name),
+			       device_match_name);
+#else
 	return bus_find_device(bus, start, name, device_match_name);
+#endif
 }
 
 /**
@@ -177,8 +189,9 @@ static inline struct device *bus_find_device_by_name(const struct bus_type *bus,
  * @bus: bus type
  * @np: of_node of the device to match.
  */
-static inline struct device *
-bus_find_device_by_of_node(const struct bus_type *bus, const struct device_node *np)
+static inline struct device *__safec_nullable
+bus_find_device_by_of_node(const struct bus_type *bus,
+			   const struct device_node *__safec_nullable np)
 {
 	return bus_find_device(bus, NULL, np, device_match_of_node);
 }
@@ -189,8 +202,9 @@ bus_find_device_by_of_node(const struct bus_type *bus, const struct device_node 
  * @bus: bus type
  * @fwnode: fwnode of the device to match.
  */
-static inline struct device *
-bus_find_device_by_fwnode(const struct bus_type *bus, const struct fwnode_handle *fwnode)
+static inline struct device *__safec_nullable
+bus_find_device_by_fwnode(const struct bus_type *bus,
+			   const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return bus_find_device(bus, NULL, fwnode, device_match_fwnode);
 }
@@ -201,8 +215,8 @@ bus_find_device_by_fwnode(const struct bus_type *bus, const struct fwnode_handle
  * @bus: bus type
  * @devt: device type of the device to match.
  */
-static inline struct device *bus_find_device_by_devt(const struct bus_type *bus,
-						     dev_t devt)
+static inline struct device *__safec_nullable
+bus_find_device_by_devt(const struct bus_type *bus, dev_t devt)
 {
 	return bus_find_device(bus, NULL, &devt, device_match_devt);
 }
@@ -213,8 +227,9 @@ static inline struct device *bus_find_device_by_devt(const struct bus_type *bus,
  * @bus: bus type
  * @cur: device to begin the search with.
  */
-static inline struct device *
-bus_find_next_device(const struct bus_type *bus,struct device *cur)
+static inline struct device *__safec_nullable
+bus_find_next_device(const struct bus_type *bus,
+		     struct device *__safec_nullable cur)
 {
 	return bus_find_device(bus, cur, NULL, device_match_any);
 }
@@ -228,14 +243,16 @@ struct acpi_device;
  * @bus: bus type
  * @adev: ACPI COMPANION device to match.
  */
-static inline struct device *
-bus_find_device_by_acpi_dev(const struct bus_type *bus, const struct acpi_device *adev)
+static inline struct device *__safec_nullable
+bus_find_device_by_acpi_dev(const struct bus_type *bus,
+			     const struct acpi_device *__safec_nullable adev)
 {
 	return bus_find_device(bus, NULL, adev, device_match_acpi_dev);
 }
 #else
-static inline struct device *
-bus_find_device_by_acpi_dev(const struct bus_type *bus, const struct acpi_device *adev)
+static inline struct device *__safec_nullable
+bus_find_device_by_acpi_dev(const struct bus_type *bus,
+			     const struct acpi_device *__safec_nullable adev)
 {
 	return NULL;
 }
@@ -288,6 +305,7 @@ enum bus_notifier_event {
 };
 
 struct kset *bus_get_kset(const struct bus_type *bus);
-struct device *bus_get_dev_root(const struct bus_type *bus);
+struct device *__safec_nullable bus_get_dev_root(const struct bus_type *bus);
+
 
 #endif

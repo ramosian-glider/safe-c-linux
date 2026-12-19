@@ -33,6 +33,46 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct pipe_inode_info *__single
+__safec_file_pipe(const struct file *file)
+{
+	return file->private_data;
+}
+
+__unsafe static __always_inline struct pipe_inode_info *__safec_nullable __single
+__safec_file_pipe_nullable(const struct file *file)
+{
+	return file->private_data;
+}
+
+__unsafe static __always_inline void
+__safec_set_file_pipe(struct file *file, struct pipe_inode_info *pipe)
+{
+	file->private_data = pipe;
+}
+
+__unsafe static __always_inline void
+__safec_wake_up_sync_poll(struct wait_queue_head *wq, __poll_t m)
+{
+	__wake_up_sync_key(wq, TASK_INTERRUPTIBLE,
+			   __unsafe_forge_single(void *, (__force uintptr_t)m));
+}
+
+__unsafe static __always_inline void
+__safec_wake_up_poll(struct wait_queue_head *wq, __poll_t m)
+{
+	__wake_up(wq, TASK_INTERRUPTIBLE, 1,
+		  __unsafe_forge_single(void *, (__force uintptr_t)m));
+}
+#else
+#define __safec_file_pipe(file)			((file)->private_data)
+#define __safec_file_pipe_nullable(file)	((file)->private_data)
+#define __safec_set_file_pipe(file, pipe)	((file)->private_data = (pipe))
+#define __safec_wake_up_sync_poll(wq, m)	wake_up_interruptible_sync_poll(wq, m)
+#define __safec_wake_up_poll(wq, m)		wake_up_interruptible_poll(wq, m)
+#endif
+
 /*
  * New pipe buffers will be restricted to this size while the user is exceeding
  * their pipe buffer quota. The general pipe use case needs at least two
@@ -111,7 +151,8 @@ void pipe_double_lock(struct pipe_inode_info *pipe1,
 	pipe_lock(pipe2);
 }
 
-static struct page *anon_pipe_prealloc_pop(struct anon_pipe_prealloc *prealloc)
+static struct page *__safec_nullable
+anon_pipe_prealloc_pop(struct anon_pipe_prealloc *prealloc)
 {
 	if (!prealloc->count)
 		return NULL;
@@ -183,17 +224,26 @@ static void anon_pipe_trim_and_unlock(struct pipe_inode_info *pipe)
 	struct page *excess[PIPE_PREALLOC_MAX];
 	unsigned int nexcess = 0;
 
-	while (pipe->prealloc.count > PIPE_PREALLOC_KEEP)
+	while (pipe->prealloc.count > PIPE_PREALLOC_KEEP) {
+#ifdef __SAFE_C__
+		struct page *__safec_nullable p = anon_pipe_prealloc_pop(&pipe->prealloc);
+
+		if (unlikely(!p))
+			break;
+		excess[nexcess++] = p;
+#else
 		excess[nexcess++] = anon_pipe_prealloc_pop(&pipe->prealloc);
+#endif
+	}
 	mutex_unlock(&pipe->mutex);
 
 	while (nexcess)
 		put_page(excess[--nexcess]);
 }
 
-static struct page *anon_pipe_get_page(struct pipe_inode_info *pipe)
+static struct page *__safec_nullable anon_pipe_get_page(struct pipe_inode_info *pipe)
 {
-	struct page *page;
+	struct page *__safec_nullable page;
 
 	/* Drain the prealloc pool before allocating. Called with mutex held. */
 	page = anon_pipe_prealloc_pop(&pipe->prealloc);
@@ -302,7 +352,11 @@ anon_pipe_read(struct kiocb *iocb, struct iov_iter *to)
 {
 	size_t total_len = iov_iter_count(to);
 	struct file *filp = iocb->ki_filp;
+#ifdef __SAFE_C__
+	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+#else
 	struct pipe_inode_info *pipe = filp->private_data;
+#endif
 	bool wake_writer = false, wake_next_reader = false;
 	ssize_t ret;
 
@@ -429,9 +483,9 @@ anon_pipe_read(struct kiocb *iocb, struct iov_iter *to)
 	anon_pipe_trim_and_unlock(pipe);
 
 	if (wake_writer)
-		wake_up_interruptible_sync_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
+		__safec_wake_up_sync_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
 	if (wake_next_reader)
-		wake_up_interruptible_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
+		__safec_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
 	kill_fasync(&pipe->fasync_writers, SIGIO, POLL_OUT);
 	return ret;
 }
@@ -464,7 +518,11 @@ static ssize_t
 anon_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 {
 	struct file *filp = iocb->ki_filp;
+#ifdef __SAFE_C__
+	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+#else
 	struct pipe_inode_info *pipe = filp->private_data;
+#endif
 	unsigned int head;
 	ssize_t ret = 0;
 	size_t total_len = iov_iter_count(from);
@@ -542,7 +600,7 @@ anon_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 		head = pipe->head;
 		if (!pipe_full(head, pipe->tail, pipe->max_usage)) {
 			struct pipe_buffer *buf;
-			struct page *page;
+			struct page *__safec_nullable page;
 			int copied;
 
 			page = anon_pipe_get_page(pipe);
@@ -601,7 +659,7 @@ anon_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 		 */
 		mutex_unlock(&pipe->mutex);
 		if (was_empty)
-			wake_up_interruptible_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
+			__safec_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
 		kill_fasync(&pipe->fasync_readers, SIGIO, POLL_IN);
 		wait_event_interruptible_exclusive(pipe->wr_wait, pipe_writable(pipe));
 		mutex_lock(&pipe->mutex);
@@ -625,10 +683,10 @@ out:
 	 * ->pseudo_edgetrigger enables per-write wakeups, see pipe_poll()
 	 */
 	if (was_empty || READ_ONCE(pipe->pseudo_edgetrigger))
-		wake_up_interruptible_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
+		__safec_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
 	kill_fasync(&pipe->fasync_readers, SIGIO, POLL_IN);
 	if (wake_next_writer)
-		wake_up_interruptible_sync_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
+		__safec_wake_up_sync_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
 	return ret;
 }
 
@@ -650,7 +708,11 @@ fifo_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 
 static long pipe_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
+#ifdef __SAFE_C__
+	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+#else
 	struct pipe_inode_info *pipe = filp->private_data;
+#endif
 	unsigned int count, head, tail;
 
 	switch (cmd) {
@@ -666,7 +728,7 @@ static long pipe_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		}
 		mutex_unlock(&pipe->mutex);
 
-		return put_user(count, (int __user *)arg);
+		__unsafe { return put_user(count, __unsafe_forge_single(int __user *, arg)); }
 
 #ifdef CONFIG_WATCH_QUEUE
 	case IOC_WATCH_QUEUE_SET_SIZE: {
@@ -691,7 +753,11 @@ static __poll_t
 pipe_poll(struct file *filp, poll_table *wait)
 {
 	__poll_t mask;
+#ifdef __SAFE_C__
+	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+#else
 	struct pipe_inode_info *pipe = filp->private_data;
+#endif
 	union pipe_index idx;
 
 	/*
@@ -752,7 +818,11 @@ static void put_pipe_info(struct inode *inode, struct pipe_inode_info *pipe)
 
 	spin_lock(&inode->i_lock);
 	if (!--pipe->files) {
+#ifdef __SAFE_C__
+		__unsafe { inode->i_pipe = 0; }
+#else
 		inode->i_pipe = NULL;
+#endif
 		kill = 1;
 	}
 	spin_unlock(&inode->i_lock);
@@ -764,7 +834,11 @@ static void put_pipe_info(struct inode *inode, struct pipe_inode_info *pipe)
 static int
 pipe_release(struct inode *inode, struct file *file)
 {
+#ifdef __SAFE_C__
+	struct pipe_inode_info *__single pipe = __safec_file_pipe(file);
+#else
 	struct pipe_inode_info *pipe = file->private_data;
+#endif
 
 	mutex_lock(&pipe->mutex);
 	if (file->f_mode & FMODE_READ)
@@ -788,7 +862,11 @@ pipe_release(struct inode *inode, struct file *file)
 static int
 pipe_fasync(int fd, struct file *filp, int on)
 {
+#ifdef __SAFE_C__
+	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+#else
 	struct pipe_inode_info *pipe = filp->private_data;
+#endif
 	int retval = 0;
 
 	mutex_lock(&pipe->mutex);
@@ -831,7 +909,7 @@ bool pipe_is_unprivileged_user(void)
 	return !capable(CAP_SYS_RESOURCE) && !capable(CAP_SYS_ADMIN);
 }
 
-struct pipe_inode_info *alloc_pipe_info(void)
+struct pipe_inode_info *__safec_nullable alloc_pipe_info(void)
 {
 	struct pipe_inode_info *pipe;
 	unsigned long pipe_bufs = PIPE_DEF_BUFFERS;
@@ -867,7 +945,7 @@ struct pipe_inode_info *alloc_pipe_info(void)
 		pipe->ring_size = pipe_bufs;
 		pipe->nr_accounted = pipe_bufs;
 		pipe->user = user;
-		mutex_init(&pipe->mutex);
+		__unsafe { mutex_init(&pipe->mutex); }
 		lock_set_cmp_fn(&pipe->mutex, pipe_lock_cmp_fn, NULL);
 		return pipe;
 	}
@@ -891,11 +969,28 @@ void free_pipe_info(struct pipe_inode_info *pipe)
 
 	(void) account_pipe_buffers(pipe->user, pipe->nr_accounted, 0);
 	free_uid(pipe->user);
+#ifdef __SAFE_C__
+	{
+		struct pipe_buffer *__bidi_indexable bufs;
+
+		__unsafe {
+			bufs = __unsafe_forge_bidi_indexable(
+				struct pipe_buffer *, pipe->bufs,
+				(size_t)pipe->ring_size * sizeof(struct pipe_buffer));
+		}
+		for (i = 0; i < pipe->ring_size; i++) {
+			struct pipe_buffer *buf = &bufs[i];
+			if (buf->ops)
+				pipe_buf_release(pipe, buf);
+		}
+	}
+#else
 	for (i = 0; i < pipe->ring_size; i++) {
 		struct pipe_buffer *buf = pipe->bufs + i;
 		if (buf->ops)
 			pipe_buf_release(pipe, buf);
 	}
+#endif
 #ifdef CONFIG_WATCH_QUEUE
 	if (pipe->watch_queue)
 		put_watch_queue(pipe->watch_queue);
@@ -906,7 +1001,7 @@ void free_pipe_info(struct pipe_inode_info *pipe)
 	kfree(pipe);
 }
 
-static struct vfsmount *pipe_mnt __ro_after_init;
+static struct vfsmount *__safec_nullable pipe_mnt __ro_after_init;
 
 /*
  * pipefs_dname() is called from d_path().
@@ -923,11 +1018,15 @@ static const struct dentry_operations pipefs_dentry_operations = {
 
 static const struct file_operations pipeanon_fops;
 
-static struct inode * get_pipe_inode(void)
+static struct inode *__safec_nullable get_pipe_inode(void)
 {
-	struct inode *inode = new_inode_pseudo(pipe_mnt->mnt_sb);
+	struct inode *inode;
 	struct pipe_inode_info *pipe;
 
+	if (unlikely(!pipe_mnt))
+		goto fail_inode;
+
+	inode = new_inode_pseudo(pipe_mnt->mnt_sb);
 	if (!inode)
 		goto fail_inode;
 
@@ -937,10 +1036,12 @@ static struct inode * get_pipe_inode(void)
 	if (!pipe)
 		goto fail_iput;
 
-	inode->i_pipe = pipe;
+	__unsafe {
+		inode->i_pipe = pipe;
+		inode->i_fop = &pipeanon_fops;
+	}
 	pipe->files = 2;
 	pipe->readers = pipe->writers = 1;
-	inode->i_fop = &pipeanon_fops;
 
 	/*
 	 * Mark the inode dirty from the very beginning,
@@ -966,16 +1067,39 @@ fail_inode:
 int create_pipe_files(struct file **res, int flags)
 {
 	struct inode *inode = get_pipe_inode();
+	struct pipe_inode_info *__safec_nullable pipe;
 	struct file *f;
+#ifdef __SAFE_C__
+	struct file *__single *__bidi_indexable r;
+#else
+	struct file **r = res;
+#endif
 	int error;
 
-	if (!inode)
+	if (!inode || !pipe_mnt) {
+		if (inode)
+			iput(inode);
 		return -ENFILE;
+	}
+
+#ifdef __SAFE_C__
+	__unsafe {
+		pipe = inode->i_pipe;
+		r = __unsafe_forge_bidi_indexable(struct file *__single *, res,
+						  2 * sizeof(*res));
+	}
+#else
+	pipe = inode->i_pipe;
+#endif
+	if (!pipe) {
+		iput(inode);
+		return -ENFILE;
+	}
 
 	if (flags & O_NOTIFICATION_PIPE) {
-		error = watch_queue_init(inode->i_pipe);
+		error = watch_queue_init(pipe);
 		if (error) {
-			free_pipe_info(inode->i_pipe);
+			free_pipe_info(pipe);
 			iput(inode);
 			return error;
 		}
@@ -985,41 +1109,43 @@ int create_pipe_files(struct file **res, int flags)
 				O_WRONLY | (flags & (O_NONBLOCK | O_DIRECT)),
 				&pipeanon_fops);
 	if (IS_ERR(f)) {
-		free_pipe_info(inode->i_pipe);
+		free_pipe_info(pipe);
 		iput(inode);
 		return PTR_ERR(f);
 	}
 
-	f->private_data = inode->i_pipe;
+	__safec_set_file_pipe(f, pipe);
 	f->f_pipe = 0;
 
-	res[0] = alloc_file_clone(f, O_RDONLY | (flags & O_NONBLOCK),
-				  &pipeanon_fops);
-	if (IS_ERR(res[0])) {
-		put_pipe_info(inode, inode->i_pipe);
+	r[0] = alloc_file_clone(f, O_RDONLY | (flags & O_NONBLOCK),
+				&pipeanon_fops);
+	if (IS_ERR(r[0])) {
+		put_pipe_info(inode, pipe);
 		fput(f);
-		return PTR_ERR(res[0]);
+		return PTR_ERR(r[0]);
 	}
-	res[0]->private_data = inode->i_pipe;
-	res[0]->f_pipe = 0;
-	res[1] = f;
-	stream_open(inode, res[0]);
-	stream_open(inode, res[1]);
+	__safec_set_file_pipe(r[0], pipe);
+	r[0]->f_pipe = 0;
+	r[1] = f;
+	stream_open(inode, r[0]);
+	stream_open(inode, r[1]);
 
 	/* pipe groks IOCB_NOWAIT */
-	res[0]->f_mode |= FMODE_NOWAIT;
-	res[1]->f_mode |= FMODE_NOWAIT;
+	r[0]->f_mode |= FMODE_NOWAIT;
+	r[1]->f_mode |= FMODE_NOWAIT;
 
 	/*
 	 * Disable permission and pre-content events, but enable legacy
 	 * inotify events for legacy users.
 	 */
-	file_set_fsnotify_mode(res[0], FMODE_NONOTIFY_PERM);
-	file_set_fsnotify_mode(res[1], FMODE_NONOTIFY_PERM);
+	file_set_fsnotify_mode(r[0], FMODE_NONOTIFY_PERM);
+	file_set_fsnotify_mode(r[1], FMODE_NONOTIFY_PERM);
 	return 0;
 }
 
-static int __do_pipe_flags(int *fd, struct file **files, int flags)
+static int __do_pipe_flags(int *__safec_counted_by(2) fd,
+			   struct file *__single *__safec_counted_by(2) files,
+			   int flags)
 {
 	int error;
 	int fdw, fdr;
@@ -1057,12 +1183,25 @@ static int __do_pipe_flags(int *fd, struct file **files, int flags)
 int do_pipe_flags(int *fd, int flags)
 {
 	struct file *files[2];
+#ifdef __SAFE_C__
+	int *__bidi_indexable fds;
+	int error;
+
+	__unsafe { fds = __unsafe_forge_bidi_indexable(int *, fd, 2 * sizeof(*fd)); }
+	error = __do_pipe_flags(fds, files, flags);
+	if (!error) {
+		fd_install(fds[0], files[0]);
+		fd_install(fds[1], files[1]);
+	}
+	return error;
+#else
 	int error = __do_pipe_flags(fd, files, flags);
 	if (!error) {
 		fd_install(fd[0], files[0]);
 		fd_install(fd[1], files[1]);
 	}
 	return error;
+#endif
 }
 
 /*
@@ -1138,8 +1277,19 @@ void pipe_wait_writable(struct pipe_inode_info *pipe)
  */
 static int wait_for_partner(struct pipe_inode_info *pipe, unsigned int *cnt)
 {
+#ifdef __SAFE_C__
+	struct wait_queue_entry rdwait = {
+		.func	= autoremove_wake_function,
+		.entry	= LIST_HEAD_INIT(rdwait.entry),
+	};
+#else
 	DEFINE_WAIT(rdwait);
+#endif
 	int cur = *cnt;
+
+#ifdef __SAFE_C__
+	__unsafe { rdwait.private = current; }
+#endif
 
 	while (cur == *cnt) {
 		prepare_to_wait(&pipe->rd_wait, &rdwait, TASK_INTERRUPTIBLE);
@@ -1160,13 +1310,45 @@ static void wake_up_partner(struct pipe_inode_info *pipe)
 
 static int fifo_open(struct inode *inode, struct file *filp)
 {
+#ifdef __SAFE_C__
+	bool is_pipe;
+#else
 	bool is_pipe = inode->i_fop == &pipeanon_fops;
+#endif
 	struct pipe_inode_info *pipe;
 	int ret;
 
+#ifdef __SAFE_C__
+	__unsafe { is_pipe = inode->i_fop == &pipeanon_fops; }
+#endif
 	filp->f_pipe = 0;
 
 	spin_lock(&inode->i_lock);
+#ifdef __SAFE_C__
+	__unsafe { pipe = inode->i_pipe; }
+	if (pipe) {
+		pipe->files++;
+		spin_unlock(&inode->i_lock);
+	} else {
+		spin_unlock(&inode->i_lock);
+		pipe = alloc_pipe_info();
+		if (!pipe)
+			return -ENOMEM;
+		pipe->files = 1;
+		spin_lock(&inode->i_lock);
+		__unsafe {
+			if (unlikely(inode->i_pipe)) {
+				inode->i_pipe->files++;
+				spin_unlock(&inode->i_lock);
+				free_pipe_info(pipe);
+				pipe = inode->i_pipe;
+			} else {
+				inode->i_pipe = pipe;
+				spin_unlock(&inode->i_lock);
+			}
+		}
+	}
+#else
 	if (inode->i_pipe) {
 		pipe = inode->i_pipe;
 		pipe->files++;
@@ -1188,7 +1370,8 @@ static int fifo_open(struct inode *inode, struct file *filp)
 			spin_unlock(&inode->i_lock);
 		}
 	}
-	filp->private_data = pipe;
+#endif
+	__safec_set_file_pipe(filp, pipe);
 	/* OK, we have a pipe and it's pinned down */
 
 	mutex_lock(&pipe->mutex);
@@ -1360,6 +1543,26 @@ int pipe_resize_ring(struct pipe_inode_info *pipe, unsigned int nr_slots)
 	if (n > 0) {
 		unsigned int h = head & mask;
 		unsigned int t = tail & mask;
+#ifdef __SAFE_C__
+		struct pipe_buffer *__bidi_indexable old_bufs;
+
+		__unsafe {
+			old_bufs = __unsafe_forge_bidi_indexable(
+				struct pipe_buffer *, pipe->bufs,
+				(size_t)pipe->ring_size * sizeof(struct pipe_buffer));
+		}
+		if (h > t) {
+			memcpy(bufs, old_bufs + t,
+			       n * sizeof(struct pipe_buffer));
+		} else {
+			unsigned int tsize = pipe->ring_size - t;
+			if (h > 0)
+				memcpy(bufs + tsize, old_bufs,
+				       h * sizeof(struct pipe_buffer));
+			memcpy(bufs, old_bufs + t,
+			       tsize * sizeof(struct pipe_buffer));
+		}
+#else
 		if (h > t) {
 			memcpy(bufs, pipe->bufs + t,
 			       n * sizeof(struct pipe_buffer));
@@ -1371,6 +1574,7 @@ int pipe_resize_ring(struct pipe_inode_info *pipe, unsigned int nr_slots)
 			memcpy(bufs, pipe->bufs + t,
 			       tsize * sizeof(struct pipe_buffer));
 		}
+#endif
 	}
 
 	head = n;
@@ -1392,7 +1596,7 @@ int pipe_resize_ring(struct pipe_inode_info *pipe, unsigned int nr_slots)
 	spin_unlock_irq(&pipe->rd_wait.lock);
 
 	/* This might have made more room for writers */
-	wake_up_interruptible_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
+	__safec_wake_up_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
 	return 0;
 }
 
@@ -1451,9 +1655,15 @@ out_revert_acct:
  * Note that i_pipe and i_cdev share the same location, so checking ->i_pipe is
  * not enough to verify that this is a pipe.
  */
+#ifdef __SAFE_C__
+struct pipe_inode_info *__safec_nullable get_pipe_info(struct file *file, bool for_splice)
+{
+	struct pipe_inode_info *__safec_nullable __single pipe = __safec_file_pipe_nullable(file);
+#else
 struct pipe_inode_info *get_pipe_info(struct file *file, bool for_splice)
 {
 	struct pipe_inode_info *pipe = file->private_data;
+#endif
 
 	if (!pipe)
 		return NULL;
@@ -1546,6 +1756,13 @@ static int proc_dopipe_max_size(const struct ctl_table *table, int write,
 				   do_proc_uint_conv_pipe_maxsz);
 }
 
+#ifdef __SAFE_C__
+static int pipe_sysctl_one = 1;
+#define PIPE_SYSCTL_ONE	(&pipe_sysctl_one)
+#else
+#define PIPE_SYSCTL_ONE	SYSCTL_ONE
+#endif
+
 static const struct ctl_table fs_pipe_sysctls[] = {
 	{
 		.procname	= "pipe-max-size",
@@ -1553,7 +1770,7 @@ static const struct ctl_table fs_pipe_sysctls[] = {
 		.maxlen		= sizeof(pipe_max_size),
 		.mode		= 0644,
 		.proc_handler	= proc_dopipe_max_size,
-		.extra1		= SYSCTL_ONE,
+		.extra1		= PIPE_SYSCTL_ONE,
 	},
 	{
 		.procname	= "pipe-user-pages-hard",
@@ -1577,10 +1794,12 @@ static int __init init_pipe_fs(void)
 	int err = register_filesystem(&pipe_fs_type);
 
 	if (!err) {
-		pipe_mnt = kern_mount(&pipe_fs_type);
-		if (IS_ERR(pipe_mnt)) {
-			err = PTR_ERR(pipe_mnt);
+		struct vfsmount *mnt = kern_mount(&pipe_fs_type);
+		if (IS_ERR(mnt)) {
+			err = PTR_ERR(mnt);
 			unregister_filesystem(&pipe_fs_type);
+		} else {
+			pipe_mnt = mnt;
 		}
 	}
 #ifdef CONFIG_SYSCTL

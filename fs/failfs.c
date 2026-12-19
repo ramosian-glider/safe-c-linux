@@ -19,7 +19,9 @@ void failfs_get_root(struct path *path)
 
 bool failfs_mnt(const struct vfsmount *mnt)
 {
-	return mnt->mnt_sb == failfs_root_path.mnt->mnt_sb;
+	struct vfsmount *__safec_nullable root_mnt = failfs_root_path.mnt;
+
+	return root_mnt && mnt->mnt_sb == root_mnt->mnt_sb;
 }
 
 static int failfs_permission(const struct mnt_idmap *idmap, struct inode *inode,
@@ -32,7 +34,7 @@ static struct dentry *failfs_lookup(struct inode *dir, struct dentry *dentry,
 				    unsigned int flags)
 {
 	/* Unreachable: ->permission() already failed the walk. */
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe { return ERR_PTR(-EOPNOTSUPP); }
 }
 
 static int failfs_getattr(const struct mnt_idmap *idmap, const struct path *path,
@@ -91,8 +93,15 @@ static int failfs_fill_super(struct super_block *s, struct fs_context *fc)
 	s->s_blocksize_bits	= PAGE_SHIFT;
 	s->s_magic		= FAIL_FS_MAGIC;
 	s->s_op			= &failfs_super_operations;
+#ifdef __SAFE_C__
+	__unsafe {
+		s->s_export_op	= 0;
+		s->s_xattr	= 0;
+	}
+#else
 	s->s_export_op		= NULL;
 	s->s_xattr		= NULL;
+#endif
 	s->s_time_gran		= 1;
 	s->s_d_flags		= 0;
 
@@ -104,7 +113,7 @@ static int failfs_fill_super(struct super_block *s, struct fs_context *fc)
 	inode->i_mode	= S_IFDIR;
 	set_nlink(inode, 2);
 	inode->i_op	= &failfs_dir_inode_operations;
-	inode->i_fop	= &failfs_dir_operations;
+	__unsafe { inode->i_fop = &failfs_dir_operations; }
 	simple_inode_init_ts(inode);
 	inode->i_ino	= 1;
 	/* ... and is immutable. */

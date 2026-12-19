@@ -10,10 +10,17 @@
 #include <linux/processor.h>
 #include <asm/sections.h>
 
+#ifdef __SAFE_C__
+__unsafe extern struct static_call_site __start_static_call_sites[1],
+					__stop_static_call_sites[1];
+__unsafe extern struct static_call_tramp_key __start_static_call_tramp_key[1],
+					     __stop_static_call_tramp_key[1];
+#else
 extern struct static_call_site __start_static_call_sites[],
 			       __stop_static_call_sites[];
 extern struct static_call_tramp_key __start_static_call_tramp_key[],
 				    __stop_static_call_tramp_key[];
+#endif
 
 int static_call_initialized;
 
@@ -43,7 +50,14 @@ static void static_call_unlock(void)
 
 static inline void *static_call_addr(struct static_call_site *site)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void *,
+			(unsigned long)((long)site->addr + (long)&site->addr));
+	}
+#else
 	return (void *)((long)site->addr + (long)&site->addr);
+#endif
 }
 
 static inline unsigned long __static_call_key(const struct static_call_site *site)
@@ -53,7 +67,10 @@ static inline unsigned long __static_call_key(const struct static_call_site *sit
 
 static inline struct static_call_key *static_call_key(const struct static_call_site *site)
 {
-	return (void *)(__static_call_key(site) & ~STATIC_CALL_SITE_FLAGS);
+	__unsafe {
+		return __unsafe_forge_single(struct static_call_key *,
+			(void *)(__static_call_key(site) & ~STATIC_CALL_SITE_FLAGS));
+	}
 }
 
 /* These assume the key is word-aligned. */
@@ -75,8 +92,18 @@ static inline void static_call_set_init(struct static_call_site *site)
 
 static int static_call_site_cmp(const void *_a, const void *_b)
 {
+#ifdef __SAFE_C__
+	const struct static_call_site *__single a;
+	const struct static_call_site *__single b;
+
+	__unsafe {
+		a = _a;
+		b = _b;
+	}
+#else
 	const struct static_call_site *a = _a;
 	const struct static_call_site *b = _b;
+#endif
 	const struct static_call_key *key_a = static_call_key(a);
 	const struct static_call_key *key_b = static_call_key(b);
 
@@ -92,8 +119,18 @@ static int static_call_site_cmp(const void *_a, const void *_b)
 static void static_call_site_swap(void *_a, void *_b, int size)
 {
 	long delta = (unsigned long)_a - (unsigned long)_b;
+#ifdef __SAFE_C__
+	struct static_call_site *__single a;
+	struct static_call_site *__single b;
+
+	__unsafe {
+		a = _a;
+		b = _b;
+	}
+#else
 	struct static_call_site *a = _a;
 	struct static_call_site *b = _b;
+#endif
 	struct static_call_site tmp = *a;
 
 	a->addr = b->addr  - delta;
@@ -115,25 +152,54 @@ static inline bool static_call_key_has_mods(struct static_call_key *key)
 	return !(key->type & 1);
 }
 
-static inline struct static_call_mod *static_call_key_next(struct static_call_key *key)
+static inline struct static_call_mod *__safec_nullable
+static_call_key_next(struct static_call_key *key)
 {
 	if (!static_call_key_has_mods(key))
 		return NULL;
 
-	return key->mods;
+	__unsafe {
+		return key->mods;
+	}
 }
 
-static inline struct static_call_site *static_call_key_sites(struct static_call_key *key)
+static inline struct static_call_site *__safec_nullable
+static_call_key_sites(struct static_call_key *key)
 {
 	if (static_call_key_has_mods(key))
 		return NULL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct static_call_site *,
+					     (void *)(key->type & ~1));
+	}
+#else
 	return (struct static_call_site *)(key->type & ~1);
+#endif
+}
+
+static inline struct static_call_site *
+static_call_site_next(struct static_call_site *site)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct static_call_site *,
+					     (unsigned long)site + sizeof(*site));
+	}
+#else
+	return site + 1;
+#endif
 }
 
 void __static_call_update(struct static_call_key *key, void *tramp, void *func)
 {
+#ifdef __SAFE_C__
+	struct static_call_site *__single site;
+	struct static_call_site *__single stop;
+#else
 	struct static_call_site *site, *stop;
+#endif
 	struct static_call_mod *site_mod, first;
 
 	cpus_read_lock();
@@ -155,7 +221,7 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
 
 	first = (struct static_call_mod){
 		.next = static_call_key_next(key),
-		.mod = NULL,
+		.mod = 0,
 		.sites = static_call_key_sites(key),
 	};
 
@@ -185,8 +251,9 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
 		}
 
 		for (site = site_mod->sites;
-		     site < stop && static_call_key(site) == key; site++) {
-			void *site_addr = static_call_addr(site);
+		     site < stop && static_call_key(site) == key;
+		     site = static_call_site_next(site)) {
+			void *__single site_addr = static_call_addr(site);
 
 			if (!init && static_call_is_init(site))
 				continue;
@@ -217,12 +284,13 @@ done:
 }
 EXPORT_SYMBOL_GPL(__static_call_update);
 
-static int __static_call_init(struct module *mod,
+static int __static_call_init(struct module *__safec_nullable mod,
 			      struct static_call_site *start,
 			      struct static_call_site *stop)
 {
-	struct static_call_site *site;
-	struct static_call_key *key, *prev_key = NULL;
+	struct static_call_site *__single site;
+	struct static_call_key *key;
+	struct static_call_key *__safec_nullable prev_key = NULL;
 	struct static_call_mod *site_mod;
 
 	if (start == stop)
@@ -230,8 +298,8 @@ static int __static_call_init(struct module *mod,
 
 	static_call_sort_entries(start, stop);
 
-	for (site = start; site < stop; site++) {
-		void *site_addr = static_call_addr(site);
+	for (site = start; site < stop; site = static_call_site_next(site)) {
+		void *__single site_addr = static_call_addr(site);
 
 		if ((mod && within_module_init((unsigned long)site_addr, mod)) ||
 		    (!mod && init_section_contains(site_addr, 1)))
@@ -250,7 +318,9 @@ static int __static_call_init(struct module *mod,
 			 * static_call_init() before memory allocation works.
 			 */
 			if (!mod) {
-				key->sites = site;
+				__unsafe {
+					key->sites = site;
+				}
 				key->type |= 1;
 				goto do_transform;
 			}
@@ -265,11 +335,13 @@ static int __static_call_init(struct module *mod,
 			 * can have a list of modules.
 			 */
 			if (static_call_key_sites(key)) {
-				site_mod->mod = NULL;
+				site_mod->mod = 0;
 				site_mod->next = NULL;
 				site_mod->sites = static_call_key_sites(key);
 
-				key->mods = site_mod;
+				__unsafe {
+					key->mods = site_mod;
+				}
 
 				site_mod = kzalloc_obj(*site_mod);
 				if (!site_mod)
@@ -279,7 +351,9 @@ static int __static_call_init(struct module *mod,
 			site_mod->mod = mod;
 			site_mod->sites = site;
 			site_mod->next = static_call_key_next(key);
-			key->mods = site_mod;
+			__unsafe {
+				key->mods = site_mod;
+			}
 		}
 
 do_transform:
@@ -305,14 +379,14 @@ static int __static_call_text_reserved(struct static_call_site *iter_start,
 				       struct static_call_site *iter_stop,
 				       void *start, void *end, bool init)
 {
-	struct static_call_site *iter = iter_start;
+	struct static_call_site *__single iter = iter_start;
 
 	while (iter < iter_stop) {
 		if (init || !static_call_is_init(iter)) {
 			if (addr_conflict(iter, start, end))
 				return 1;
 		}
-		iter++;
+		iter = static_call_site_next(iter);
 	}
 
 	return 0;
@@ -502,7 +576,7 @@ int __init static_call_init(void)
 
 	cpus_read_lock();
 	static_call_lock();
-	ret = __static_call_init(NULL, __start_static_call_sites,
+	ret = __static_call_init(0, __start_static_call_sites,
 				 __stop_static_call_sites);
 	static_call_unlock();
 	cpus_read_unlock();

@@ -48,12 +48,27 @@ static const char *proc_ns_get_link(struct dentry *dentry,
 	struct path ns_path;
 	int error;
 
-	if (!dentry)
-		return ERR_PTR(-ECHILD);
+	if (!dentry) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-ECHILD));
+		}
+	}
+
+	if (!ns_ops) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-EINVAL));
+		}
+	}
 
 	task = get_proc_task(inode);
-	if (!task)
-		return ERR_PTR(-EACCES);
+	if (!task) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-EACCES));
+		}
+	}
 
 	error = down_read_killable(&task->signal->exec_update_lock);
 	if (error)
@@ -72,7 +87,10 @@ out:
 	up_read(&task->signal->exec_update_lock);
 out_put_task:
 	put_task_struct(task);
-	return ERR_PTR(error);
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *,
+						      ERR_PTR(error));
+	}
 }
 
 static int proc_ns_readlink(struct dentry *dentry, char __user *buffer, int buflen)
@@ -82,6 +100,9 @@ static int proc_ns_readlink(struct dentry *dentry, char __user *buffer, int bufl
 	struct task_struct *task;
 	char name[50];
 	int res = -EACCES;
+
+	if (!ns_ops)
+		return -EINVAL;
 
 	task = get_proc_task(inode);
 	if (!task)
@@ -94,8 +115,13 @@ static int proc_ns_readlink(struct dentry *dentry, char __user *buffer, int bufl
 	res = -EACCES;
 	if (ptrace_may_access(task, PTRACE_MODE_READ_FSCREDS)) {
 		res = ns_get_name(name, sizeof(name), task, ns_ops);
-		if (res >= 0)
-			res = readlink_copy(buffer, buflen, name, strlen(name));
+		if (res >= 0) {
+			__unsafe {
+				res = readlink_copy(buffer, buflen,
+						    __unsafe_forge_null_terminated(const char *, name),
+						    strlen(name));
+			}
+		}
 	}
 	up_read(&task->signal->exec_update_lock);
 out_put_task:
@@ -112,13 +138,22 @@ static const struct inode_operations proc_ns_link_inode_operations = {
 static struct dentry *proc_ns_instantiate(struct dentry *dentry,
 	struct task_struct *task, const void *ptr)
 {
+#ifdef __SAFE_C__
+	const struct proc_ns_operations *__single ns_ops;
+	__unsafe { ns_ops = ptr; }
+#else
 	const struct proc_ns_operations *ns_ops = ptr;
+#endif
 	struct inode *inode;
 	struct proc_inode *ei;
 
 	inode = proc_pid_make_inode(dentry->d_sb, task, S_IFLNK | S_IRWXUGO);
-	if (!inode)
-		return ERR_PTR(-ENOENT);
+	if (!inode) {
+		__unsafe {
+			return __unsafe_forge_single(struct dentry *,
+						     ERR_PTR(-ENOENT));
+		}
+	}
 
 	ei = PROC_I(inode);
 	inode->i_op = &proc_ns_link_inode_operations;
@@ -166,8 +201,19 @@ static struct dentry *proc_ns_dir_lookup(struct inode *dir,
 {
 	struct task_struct *task = get_proc_task(dir);
 	const struct proc_ns_operations *const *entry, *const *last;
-	unsigned int len = dentry->d_name.len;
+	unsigned int len;
+#ifdef __SAFE_C__
+	struct dentry *__single res;
+
+	__unsafe {
+		len = dentry->d_name.len;
+		res = __unsafe_forge_single(struct dentry *, ERR_PTR(-ENOENT));
+	}
+#else
 	struct dentry *res = ERR_PTR(-ENOENT);
+
+	len = dentry->d_name.len;
+#endif
 
 	if (!task)
 		goto out_no_task;
@@ -176,8 +222,24 @@ static struct dentry *proc_ns_dir_lookup(struct inode *dir,
 	for (entry = ns_entries; entry < last; entry++) {
 		if (strlen((*entry)->name) != len)
 			continue;
+#ifdef __SAFE_C__
+		{
+			bool match;
+
+			__unsafe {
+				match = !memcmp(__unsafe_forge_bidi_indexable(const void *,
+									      dentry->d_name.name,
+									      len),
+						__null_terminated_to_indexable((*entry)->name),
+						len);
+			}
+			if (match)
+				break;
+		}
+#else
 		if (!memcmp(dentry->d_name.name, (*entry)->name, len))
 			break;
+#endif
 	}
 	if (entry == last)
 		goto out;

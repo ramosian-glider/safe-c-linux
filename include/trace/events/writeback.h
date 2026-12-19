@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM writeback
 
 #if !defined(_TRACE_WRITEBACK_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_WRITEBACK_H
 #define _TRACE_WRITEBACK_H
+#endif
 
 #include <linux/tracepoint.h>
 #include <linux/backing-dev.h>
@@ -62,7 +64,7 @@ struct wb_writeback_work;
 
 DECLARE_EVENT_CLASS(writeback_folio_template,
 
-	TP_PROTO(struct folio *folio, struct address_space *mapping),
+	TP_PROTO(struct folio *folio, struct address_space *__safec_nullable mapping),
 
 	TP_ARGS(folio, mapping),
 
@@ -89,14 +91,14 @@ DECLARE_EVENT_CLASS(writeback_folio_template,
 
 DEFINE_EVENT(writeback_folio_template, writeback_dirty_folio,
 
-	TP_PROTO(struct folio *folio, struct address_space *mapping),
+	TP_PROTO(struct folio *folio, struct address_space *__safec_nullable mapping),
 
 	TP_ARGS(folio, mapping)
 );
 
 DEFINE_EVENT(writeback_folio_template, folio_wait_writeback,
 
-	TP_PROTO(struct folio *folio, struct address_space *mapping),
+	TP_PROTO(struct folio *folio, struct address_space *__safec_nullable mapping),
 
 	TP_ARGS(folio, mapping)
 );

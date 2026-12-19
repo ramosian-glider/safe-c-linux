@@ -25,9 +25,20 @@ struct llist_node *__lwq_dequeue(struct lwq *q)
 	spin_lock(&q->lock);
 	this = q->ready;
 	if (!this && !llist_empty(&q->new)) {
+#ifdef __SAFE_C__
+		struct llist_node *__safec_nullable del;
+		__unsafe {
+			/* ensure queue doesn't appear transiently lwq_empty */
+			smp_store_release(&q->ready,
+				__unsafe_forge_single(struct llist_node *, 1));
+		}
+		del = llist_del_all(&q->new);
+		this = del ? llist_reverse_order(del) : NULL;
+#else
 		/* ensure queue doesn't appear transiently lwq_empty */
 		smp_store_release(&q->ready, (void *)1);
 		this = llist_reverse_order(llist_del_all(&q->new));
+#endif
 		if (!this)
 			q->ready = NULL;
 	}
@@ -48,7 +59,13 @@ EXPORT_SYMBOL_GPL(__lwq_dequeue);
  */
 struct llist_node *lwq_dequeue_all(struct lwq *q)
 {
+#ifdef __SAFE_C__
+	struct llist_node *__single __safec_nullable r;
+	struct llist_node *__safec_nullable t;
+	struct llist_node *__single __safec_nullable *ep;
+#else
 	struct llist_node *r, *t, **ep;
+#endif
 
 	if (lwq_empty(q))
 		return NULL;
@@ -61,7 +78,7 @@ struct llist_node *lwq_dequeue_all(struct lwq *q)
 	ep = &r;
 	while (*ep)
 		ep = &(*ep)->next;
-	*ep = llist_reverse_order(t);
+	*ep = t ? llist_reverse_order(t) : NULL;
 	return r;
 }
 EXPORT_SYMBOL_GPL(lwq_dequeue_all);

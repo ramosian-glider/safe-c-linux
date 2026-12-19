@@ -56,6 +56,7 @@ static __always_inline u64 pvclock_scale_delta(u64 delta, u32 mul_frac, int shif
 		delta <<= shift;
 
 #ifdef __i386__
+	__unsafe {
 	__asm__ (
 		"mul  %5       ; "
 		"mov  %4,%%eax ; "
@@ -66,13 +67,16 @@ static __always_inline u64 pvclock_scale_delta(u64 delta, u32 mul_frac, int shif
 		"adc  %5,%%edx ; "
 		: "=A" (product), "=r" (tmp1), "=r" (tmp2)
 		: "a" ((u32)delta), "1" ((u32)(delta >> 32)), "2" (mul_frac) );
+	}
 #elif defined(__x86_64__)
+	__unsafe {
 	__asm__ (
 		"mulq %[mul_frac] ; shrd $32, %[hi], %[lo]"
 		: [lo]"=a"(product),
 		  [hi]"=d"(tmp)
 		: "0"(delta),
 		  [mul_frac]"rm"((u64)mul_frac));
+	}
 #else
 #error implement me!
 #endif
@@ -97,12 +101,19 @@ struct pvclock_vsyscall_time_info {
 
 #ifdef CONFIG_PARAVIRT_CLOCK
 void pvclock_set_pvti_cpu0_va(struct pvclock_vsyscall_time_info *pvti);
-struct pvclock_vsyscall_time_info *pvclock_get_pvti_cpu0_va(void);
+struct pvclock_vsyscall_time_info *__safec_nullable pvclock_get_pvti_cpu0_va(void);
+#else
+#ifdef __SAFE_C__
+static inline struct pvclock_vsyscall_time_info *__safec_nullable pvclock_get_pvti_cpu0_va(void)
+{
+	return 0;
+}
 #else
 static inline struct pvclock_vsyscall_time_info *pvclock_get_pvti_cpu0_va(void)
 {
 	return NULL;
 }
+#endif
 #endif
 
 #endif /* _ASM_X86_PVCLOCK_H */

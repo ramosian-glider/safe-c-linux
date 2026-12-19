@@ -61,13 +61,24 @@ struct cpio_data find_cpio_data(const char *path, void *data,
 {
 	const size_t cpio_header_len = 8*C_NFIELDS - 2;
 	struct cpio_data cd = { NULL, 0, "" };
+#ifdef __SAFE_C__
+	const char *__unsafe_indexable p;
+	const char *__unsafe_indexable dptr;
+	const char *__unsafe_indexable nptr;
+#else
 	const char *p, *dptr, *nptr;
+#endif
 	unsigned int ch[C_NFIELDS], *chp, v;
 	unsigned char c, x;
 	size_t mypathsize = strlen(path);
 	int i, j;
 
+#ifdef __SAFE_C__
+	__unsafe {
+	p = (const char *__unsafe_indexable)data;
+#else
 	p = data;
+#endif
 
 	while (len > cpio_header_len) {
 		if (!*p) {
@@ -108,15 +119,22 @@ struct cpio_data find_cpio_data(const char *path, void *data,
 
 		len -= cpio_header_len;
 
+#ifdef __SAFE_C__
+		dptr = (const char *__unsafe_indexable)ALIGN((unsigned long)(p + ch[C_NAMESIZE]), 4);
+		nptr = (const char *__unsafe_indexable)ALIGN((unsigned long)(dptr + ch[C_FILESIZE]), 4);
+#else
 		dptr = PTR_ALIGN(p + ch[C_NAMESIZE], 4);
 		nptr = PTR_ALIGN(dptr + ch[C_FILESIZE], 4);
+#endif
 
 		if (nptr > p + len || dptr < p || nptr < dptr)
 			goto quit; /* Buffer overrun */
 
 		if ((ch[C_MODE] & 0170000) == 0100000 &&
 		    ch[C_NAMESIZE] >= mypathsize &&
-		    !memcmp(p, path, mypathsize)) {
+		    !memcmp(__unsafe_forge_bidi_indexable(const void *, p, mypathsize),
+			    __null_terminated_to_indexable(path), mypathsize)) {
+			size_t k, avail, maxc;
 
 			if (nextoff)
 				*nextoff = (long)nptr - (long)data;
@@ -124,11 +142,16 @@ struct cpio_data find_cpio_data(const char *path, void *data,
 			if (ch[C_NAMESIZE] - mypathsize >= MAX_CPIO_FILE_NAME) {
 				pr_warn(
 				"File %s exceeding MAX_CPIO_FILE_NAME [%d]\n",
-				p, MAX_CPIO_FILE_NAME);
+				__unsafe_forge_null_terminated(const char *, p),
+				MAX_CPIO_FILE_NAME);
 			}
-			strscpy(cd.name, p + mypathsize, MAX_CPIO_FILE_NAME);
+			avail = ch[C_NAMESIZE] - mypathsize;
+			maxc = avail < MAX_CPIO_FILE_NAME - 1 ? avail : MAX_CPIO_FILE_NAME - 1;
+			for (k = 0; k < maxc && p[mypathsize + k]; k++)
+				cd.name[k] = p[mypathsize + k];
+			cd.name[k] = '\0';
 
-			cd.data = (void *)dptr;
+			cd.data = __unsafe_forge_bidi_indexable(void *, dptr, ch[C_FILESIZE]);
 			cd.size = ch[C_FILESIZE];
 			return cd; /* Found it! */
 		}
@@ -138,4 +161,7 @@ struct cpio_data find_cpio_data(const char *path, void *data,
 
 quit:
 	return cd;
+#ifdef __SAFE_C__
+	}
+#endif
 }

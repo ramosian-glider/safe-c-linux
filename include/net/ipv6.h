@@ -157,7 +157,7 @@ struct frag_hdr {
 
 struct ip6_fraglist_iter {
 	struct ipv6hdr	*tmp_hdr;
-	struct sk_buff	*frag;
+	struct sk_buff	*__safec_nullable frag;
 	int		offset;
 	unsigned int	hlen;
 	__be32		frag_id;
@@ -171,12 +171,24 @@ void ip6_fraglist_prepare(struct sk_buff *skb, struct ip6_fraglist_iter *iter);
 
 static inline struct sk_buff *ip6_fraglist_next(struct ip6_fraglist_iter *iter)
 {
+#ifdef __SAFE_C__
+	struct sk_buff *skb;
+
+	__unsafe {
+		skb = __unsafe_forge_single(struct sk_buff *, iter->frag);
+		iter->frag = skb->next;
+	}
+	skb_mark_not_on_list(skb);
+
+	return skb;
+#else
 	struct sk_buff *skb = iter->frag;
 
 	iter->frag = skb->next;
 	skb_mark_not_on_list(skb);
 
 	return skb;
+#endif
 }
 
 struct ip6_frag_state {
@@ -359,18 +371,20 @@ struct ipcm6_cookie {
 static inline void ipcm6_init_sk(struct ipcm6_cookie *ipc6,
 				 const struct sock *sk)
 {
+	const struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
+
 	*ipc6 = (struct ipcm6_cookie) {
 		.hlimit = -1,
-		.tclass = inet6_sk(sk)->tclass,
+		.tclass = np ? np->tclass : 0,
 		.dontfrag = inet6_test_bit(DONTFRAG, sk),
 	};
 
 	sockcm_init(&ipc6->sockc, sk);
 }
 
-static inline struct ipv6_txoptions *txopt_get(const struct ipv6_pinfo *np)
+static inline struct ipv6_txoptions *__safec_nullable txopt_get(const struct ipv6_pinfo *np)
 {
-	struct ipv6_txoptions *opt;
+	struct ipv6_txoptions *__safec_nullable opt;
 
 	rcu_read_lock();
 	opt = rcu_dereference(np->opt);
@@ -384,22 +398,32 @@ static inline struct ipv6_txoptions *txopt_get(const struct ipv6_pinfo *np)
 	return opt;
 }
 
-static inline void txopt_put(struct ipv6_txoptions *opt)
+static inline void txopt_put(struct ipv6_txoptions *__safec_nullable opt)
 {
-	if (opt && refcount_dec_and_test(&opt->refcnt))
-		kfree_rcu(opt, rcu);
+	if (opt && refcount_dec_and_test(&opt->refcnt)) {
+		__unsafe { kfree_rcu(opt, rcu); }
+	}
 }
 
 #if IS_ENABLED(CONFIG_IPV6)
-struct ip6_flowlabel *__fl6_sock_lookup(struct sock *sk, __be32 label);
+struct ip6_flowlabel *__safec_nullable __fl6_sock_lookup(struct sock *sk, __be32 label);
 
 extern struct static_key_false_deferred ipv6_flowlabel_exclusive;
-static inline struct ip6_flowlabel *fl6_sock_lookup(struct sock *sk,
-						    __be32 label)
+static inline struct ip6_flowlabel *__safec_nullable fl6_sock_lookup(struct sock *sk,
+								      __be32 label)
 {
 	if (static_branch_unlikely(&ipv6_flowlabel_exclusive.key) &&
-	    READ_ONCE(sock_net(sk)->ipv6.flowlabel_has_excl))
+	    READ_ONCE(sock_net(sk)->ipv6.flowlabel_has_excl)) {
+#ifdef __SAFE_C__
+		struct ip6_flowlabel *__safec_nullable fl = __fl6_sock_lookup(sk, label);
+
+		if (fl)
+			return fl;
+		__unsafe { return __unsafe_forge_single(struct ip6_flowlabel *, ERR_PTR(-ENOENT)); }
+#else
 		return __fl6_sock_lookup(sk, label) ? : ERR_PTR(-ENOENT);
+#endif
+	}
 
 	return NULL;
 }
@@ -416,7 +440,7 @@ int ip6_flowlabel_init(void);
 void ip6_flowlabel_cleanup(void);
 bool ip6_autoflowlabel(struct net *net, const struct sock *sk);
 
-static inline void fl6_sock_release(struct ip6_flowlabel *fl)
+static inline void fl6_sock_release(struct ip6_flowlabel *__safec_nullable fl)
 {
 	if (fl)
 		atomic_dec(&fl->users);
@@ -441,8 +465,8 @@ struct ipv6_txoptions *ipv6_renew_options(struct sock *sk,
 struct ipv6_txoptions *__ipv6_fixup_options(struct ipv6_txoptions *opt_space,
 					    struct ipv6_txoptions *opt);
 
-static inline struct ipv6_txoptions *
-ipv6_fixup_options(struct ipv6_txoptions *opt_space, struct ipv6_txoptions *opt)
+static inline struct ipv6_txoptions *__safec_nullable
+ipv6_fixup_options(struct ipv6_txoptions *opt_space, struct ipv6_txoptions *__safec_nullable opt)
 {
 	if (!opt)
 		return NULL;
@@ -512,9 +536,17 @@ ipv6_masked_addr_cmp(const struct in6_addr *a1, const struct in6_addr *m,
 		     const struct in6_addr *a2)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	unsigned long ul1[2], ulm[2], ul2[2];
+
+	memcpy(ul1, a1, sizeof(ul1));
+	memcpy(ulm, m, sizeof(ulm));
+	memcpy(ul2, a2, sizeof(ul2));
+#else
 	const unsigned long *ul1 = (const unsigned long *)a1;
 	const unsigned long *ulm = (const unsigned long *)m;
 	const unsigned long *ul2 = (const unsigned long *)a2;
+#endif
 
 	return !!(((ul1[0] ^ ul2[0]) & ulm[0]) |
 		  ((ul1[1] ^ ul2[1]) & ulm[1]));
@@ -535,7 +567,7 @@ static inline void ipv6_addr_prefix(struct in6_addr *pfx,
 	    b = plen & 0x7;
 
 	memset(pfx->s6_addr, 0, sizeof(pfx->s6_addr));
-	memcpy(pfx->s6_addr, addr, o);
+	memcpy(pfx->s6_addr, addr->s6_addr, o);
 	if (b != 0)
 		pfx->s6_addr[o] = addr->s6_addr[o] & (0xff00 >> b);
 }
@@ -548,25 +580,37 @@ static inline void ipv6_addr_prefix_copy(struct in6_addr *addr,
 	int o = plen >> 3,
 	    b = plen & 0x7;
 
-	memcpy(addr->s6_addr, pfx, o);
+	memcpy(addr->s6_addr, pfx->s6_addr, o);
 	if (b != 0) {
 		addr->s6_addr[o] &= ~(0xff00 >> b);
 		addr->s6_addr[o] |= (pfx->s6_addr[o] & (0xff00 >> b));
 	}
 }
 
-static inline void __ipv6_addr_set_half(__be32 *addr,
+static inline void __ipv6_addr_set_half(__be32 *__safec_counted_by(2) addr,
 					__be32 wh, __be32 wl)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
 #if defined(__BIG_ENDIAN)
 	if (__builtin_constant_p(wh) && __builtin_constant_p(wl)) {
+#ifdef __SAFE_C__
+		u64 val = ((__force u64)(wh) << 32 | (__force u64)(wl));
+
+		memcpy(addr, &val, sizeof(val));
+#else
 		*(__force u64 *)addr = ((__force u64)(wh) << 32 | (__force u64)(wl));
+#endif
 		return;
 	}
 #elif defined(__LITTLE_ENDIAN)
 	if (__builtin_constant_p(wl) && __builtin_constant_p(wh)) {
+#ifdef __SAFE_C__
+		u64 val = ((__force u64)(wl) << 32 | (__force u64)(wh));
+
+		memcpy(addr, &val, sizeof(val));
+#else
 		*(__force u64 *)addr = ((__force u64)(wl) << 32 | (__force u64)(wh));
+#endif
 		return;
 	}
 #endif
@@ -587,8 +631,15 @@ static inline bool ipv6_addr_equal(const struct in6_addr *a1,
 				   const struct in6_addr *a2)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	unsigned long ul1[2], ul2[2];
+
+	memcpy(ul1, a1, sizeof(ul1));
+	memcpy(ul2, a2, sizeof(ul2));
+#else
 	const unsigned long *ul1 = (const unsigned long *)a1;
 	const unsigned long *ul2 = (const unsigned long *)a2;
+#endif
 
 	return ((ul1[0] ^ ul2[0]) | (ul1[1] ^ ul2[1])) == 0UL;
 #else
@@ -613,8 +664,15 @@ static inline bool ipv6_prefix_equal(const struct in6_addr *addr1,
 				     const struct in6_addr *addr2,
 				     unsigned int prefixlen)
 {
+#ifdef __SAFE_C__
+	__be64 a1[2], a2[2];
+
+	memcpy(a1, addr1, sizeof(a1));
+	memcpy(a2, addr2, sizeof(a2));
+#else
 	const __be64 *a1 = (const __be64 *)addr1;
 	const __be64 *a2 = (const __be64 *)addr2;
+#endif
 
 	if (prefixlen >= 64) {
 		if (a1[0] ^ a2[0])
@@ -649,7 +707,13 @@ static inline bool ipv6_prefix_equal(const struct in6_addr *addr1,
 static inline bool ipv6_addr_any(const struct in6_addr *a)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	unsigned long ul[2];
+
+	memcpy(ul, a, sizeof(ul));
+#else
 	const unsigned long *ul = (const unsigned long *)a;
+#endif
 
 	return (ul[0] | ul[1]) == 0UL;
 #else
@@ -661,7 +725,13 @@ static inline bool ipv6_addr_any(const struct in6_addr *a)
 static inline u32 ipv6_addr_hash(const struct in6_addr *a)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	unsigned long ul[2];
+
+	memcpy(ul, a, sizeof(ul));
+#else
 	const unsigned long *ul = (const unsigned long *)a;
+#endif
 	unsigned long x = ul[0] ^ ul[1];
 
 	return (u32)(x ^ (x >> 32));
@@ -681,7 +751,13 @@ static inline u32 __ipv6_addr_jhash(const struct in6_addr *a, const u32 initval)
 static inline bool ipv6_addr_loopback(const struct in6_addr *a)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+#ifdef __SAFE_C__
+	__be64 be[2];
+
+	memcpy(be, a, sizeof(be));
+#else
 	const __be64 *be = (const __be64 *)a;
+#endif
 
 	return (be[0] | (be[1] ^ cpu_to_be64(1))) == 0UL;
 #else
@@ -696,6 +772,18 @@ static inline bool ipv6_addr_loopback(const struct in6_addr *a)
  */
 static inline bool ipv6_addr_v4mapped(const struct in6_addr *a)
 {
+#ifdef __SAFE_C__
+	unsigned long ul0;
+
+#if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
+	memcpy(&ul0, a, sizeof(ul0));
+#else
+	ul0 = (__force unsigned long)(a->s6_addr32[0] | a->s6_addr32[1]);
+#endif
+	return (ul0 |
+		(__force unsigned long)(a->s6_addr32[2] ^
+					cpu_to_be32(0x0000ffff))) == 0UL;
+#else
 	return (
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
 		*(unsigned long *)a |
@@ -704,6 +792,7 @@ static inline bool ipv6_addr_v4mapped(const struct in6_addr *a)
 #endif
 		(__force unsigned long)(a->s6_addr32[2] ^
 					cpu_to_be32(0x0000ffff))) == 0UL;
+#endif
 }
 
 static inline bool ipv6_addr_v4mapped_loopback(const struct in6_addr *a)
@@ -722,7 +811,7 @@ static inline u32 ipv6_portaddr_hash(const struct net *net,
 	else if (ipv6_addr_v4mapped(addr6))
 		hash = jhash_1word((__force u32)addr6->s6_addr32[3], mix);
 	else
-		hash = jhash2((__force u32 *)addr6->s6_addr32, 4, mix);
+		hash = jhash2((__force const u32 *)addr6->s6_addr32, 4, mix);
 
 	return hash ^ port;
 }
@@ -756,8 +845,18 @@ static inline void ipv6_addr_set_v4mapped(const __be32 addr,
  */
 static inline int __ipv6_addr_diff32(const void *token1, const void *token2, int addrlen)
 {
+#ifdef __SAFE_C__
+	const __be32 *__bidi_indexable a1, *__bidi_indexable a2;
+	int i;
+
+	__unsafe {
+		a1 = __unsafe_forge_bidi_indexable(const __be32 *, token1, addrlen);
+		a2 = __unsafe_forge_bidi_indexable(const __be32 *, token2, addrlen);
+	}
+#else
 	const __be32 *a1 = token1, *a2 = token2;
 	int i;
+#endif
 
 	addrlen >>= 2;
 
@@ -789,6 +888,26 @@ static inline int __ipv6_addr_diff32(const void *token1, const void *token2, int
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
 static inline int __ipv6_addr_diff64(const void *token1, const void *token2, int addrlen)
 {
+#ifdef __SAFE_C__
+	const __u8 *__bidi_indexable a1, *__bidi_indexable a2;
+	int i;
+
+	__unsafe {
+		a1 = __unsafe_forge_bidi_indexable(const __u8 *, token1, addrlen);
+		a2 = __unsafe_forge_bidi_indexable(const __u8 *, token2, addrlen);
+	}
+	addrlen >>= 3;
+
+	for (i = 0; i < addrlen; i++) {
+		__be64 v1, v2, xb;
+
+		memcpy(&v1, a1 + (size_t)i * 8, sizeof(v1));
+		memcpy(&v2, a2 + (size_t)i * 8, sizeof(v2));
+		xb = v1 ^ v2;
+		if (xb)
+			return i * 64 + 63 - __fls(be64_to_cpu(xb));
+	}
+#else
 	const __be64 *a1 = token1, *a2 = token2;
 	int i;
 
@@ -799,6 +918,7 @@ static inline int __ipv6_addr_diff64(const void *token1, const void *token2, int
 		if (xb)
 			return i * 64 + 63 - __fls(be64_to_cpu(xb));
 	}
+#endif
 
 	return addrlen << 6;
 }
@@ -978,12 +1098,12 @@ static inline void ip6_flow_hdr(struct ipv6hdr *hdr, unsigned int tclass,
 
 static inline __be32 ip6_flowinfo(const struct ipv6hdr *hdr)
 {
-	return *(__be32 *)hdr & IPV6_FLOWINFO_MASK;
+	return *(const __be32 *)hdr & IPV6_FLOWINFO_MASK;
 }
 
 static inline __be32 ip6_flowlabel(const struct ipv6hdr *hdr)
 {
-	return *(__be32 *)hdr & IPV6_FLOWLABEL_MASK;
+	return *(const __be32 *)hdr & IPV6_FLOWLABEL_MASK;
 }
 
 static inline u8 ip6_tclass(__be32 flowinfo)
@@ -1067,7 +1187,7 @@ static inline struct dst_entry *ip6_dst_lookup_flow(struct net *net, const struc
 						    struct flowi6 *fl6,
 						    const struct in6_addr *final_dst)
 {
-	return ERR_PTR(-EAFNOSUPPORT);
+	__unsafe { return __unsafe_forge_single(struct dst_entry *, ERR_PTR(-EAFNOSUPPORT)); }
 }
 #endif
 
@@ -1122,8 +1242,8 @@ struct in6_addr *__fl6_update_dst(struct flowi6 *fl6,
 				  const struct ipv6_txoptions *opt,
 				  struct in6_addr *orig);
 
-static inline struct in6_addr *
-fl6_update_dst(struct flowi6 *fl6, const struct ipv6_txoptions *opt,
+static inline struct in6_addr *__safec_nullable
+fl6_update_dst(struct flowi6 *fl6, const struct ipv6_txoptions *__safec_nullable opt,
 	       struct in6_addr *orig)
 {
 	if (likely(!opt))
@@ -1308,26 +1428,37 @@ static inline int ip6_sock_set_addr_preferences(struct sock *sk, int val)
 		return -EINVAL;
 	}
 
-	WRITE_ONCE(inet6_sk(sk)->srcprefs,
-		   (READ_ONCE(inet6_sk(sk)->srcprefs) & prefmask) | pref);
+	{
+		struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
+
+		if (np)
+			WRITE_ONCE(np->srcprefs,
+				   (READ_ONCE(np->srcprefs) & prefmask) | pref);
+	}
 	return 0;
 }
 
 static inline void ip6_sock_set_recvpktinfo(struct sock *sk)
 {
+	struct ipv6_pinfo *__safec_nullable np;
+
 	lock_sock(sk);
-	inet6_sk(sk)->rxopt.bits.rxinfo = true;
+	np = inet6_sk(sk);
+	if (np)
+		np->rxopt.bits.rxinfo = true;
 	release_sock(sk);
 }
 
 #define IPV6_ADDR_WORDS 4
 
-static inline void ipv6_addr_cpu_to_be32(__be32 *dst, const u32 *src)
+static inline void ipv6_addr_cpu_to_be32(__be32 *__safec_counted_by(IPV6_ADDR_WORDS) dst,
+					 const u32 *__safec_counted_by(IPV6_ADDR_WORDS) src)
 {
 	cpu_to_be32_array(dst, src, IPV6_ADDR_WORDS);
 }
 
-static inline void ipv6_addr_be32_to_cpu(u32 *dst, const __be32 *src)
+static inline void ipv6_addr_be32_to_cpu(u32 *__safec_counted_by(IPV6_ADDR_WORDS) dst,
+					 const __be32 *__safec_counted_by(IPV6_ADDR_WORDS) src)
 {
 	be32_to_cpu_array(dst, src, IPV6_ADDR_WORDS);
 }

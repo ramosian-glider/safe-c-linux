@@ -37,7 +37,7 @@ struct ptr_ring {
 	/* Read-only by both the producer and the consumer */
 	int size ____cacheline_aligned_in_smp; /* max entries in queue */
 	int batch; /* number of entries to consume in a batch */
-	void **queue;
+	void *__safec_nullable *__safec_nullable queue;
 };
 
 /* Note: callers invoking this in a loop must use a compiler barrier,
@@ -48,7 +48,17 @@ struct ptr_ring {
  */
 static inline bool __ptr_ring_full(struct ptr_ring *r)
 {
+#ifdef __SAFE_C__
+	void *__safec_nullable *__bidi_indexable q;
+
+	__unsafe {
+		q = __unsafe_forge_bidi_indexable(void *__safec_nullable *, r->queue,
+						  (size_t)r->size * sizeof(void *));
+	}
+	return data_race(q[r->producer]);
+#else
 	return data_race(r->queue[r->producer]);
+#endif
 }
 
 static inline bool ptr_ring_full(struct ptr_ring *r)
@@ -110,8 +120,21 @@ static inline int __ptr_ring_check_produce(struct ptr_ring *r)
 	if (unlikely(!r->size))
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	{
+		void *__safec_nullable *__bidi_indexable q;
+
+		__unsafe {
+			q = __unsafe_forge_bidi_indexable(void *__safec_nullable *, r->queue,
+							  (size_t)r->size * sizeof(void *));
+		}
+		if (data_race(q[r->producer]))
+			return -ENOSPC;
+	}
+#else
 	if (data_race(r->queue[r->producer]))
 		return -ENOSPC;
+#endif
 
 	return 0;
 }
@@ -132,7 +155,20 @@ static inline int __ptr_ring_produce(struct ptr_ring *r, void *ptr)
 	/* Pairs with the dependency ordering in __ptr_ring_consume. */
 	smp_wmb();
 
+#ifdef __SAFE_C__
+	{
+		void *__safec_nullable *__bidi_indexable q;
+		int producer = r->producer++;
+
+		__unsafe {
+			q = __unsafe_forge_bidi_indexable(void *__safec_nullable *, r->queue,
+							  (size_t)r->size * sizeof(void *));
+		}
+		WRITE_ONCE(q[producer], ptr);
+	}
+#else
 	WRITE_ONCE(r->queue[r->producer++], ptr);
+#endif
 	if (unlikely(r->producer >= r->size))
 		r->producer = 0;
 	return 0;
@@ -188,10 +224,21 @@ static inline int ptr_ring_produce_bh(struct ptr_ring *r, void *ptr)
 	return ret;
 }
 
-static inline void *__ptr_ring_peek(struct ptr_ring *r)
+static inline void *__safec_nullable __ptr_ring_peek(struct ptr_ring *r)
 {
-	if (likely(r->size))
+	if (likely(r->size)) {
+#ifdef __SAFE_C__
+		void *__safec_nullable *__bidi_indexable q;
+
+		__unsafe {
+			q = __unsafe_forge_bidi_indexable(void *__safec_nullable *, r->queue,
+							  (size_t)r->size * sizeof(void *));
+		}
+		return READ_ONCE(q[r->consumer_head]);
+#else
 		return READ_ONCE(r->queue[r->consumer_head]);
+#endif
+	}
 	return NULL;
 }
 
@@ -215,8 +262,19 @@ static inline void *__ptr_ring_peek(struct ptr_ring *r)
  */
 static inline bool __ptr_ring_empty(struct ptr_ring *r)
 {
-	if (likely(r->size))
+	if (likely(r->size)) {
+#ifdef __SAFE_C__
+		void *__safec_nullable *__bidi_indexable q;
+
+		__unsafe {
+			q = __unsafe_forge_bidi_indexable(void *__safec_nullable *, r->queue,
+							  (size_t)r->size * sizeof(void *));
+		}
+		return !data_race(q[READ_ONCE(r->consumer_head)]);
+#else
 		return !data_race(r->queue[READ_ONCE(r->consumer_head)]);
+#endif
+	}
 	return true;
 }
 
@@ -271,6 +329,16 @@ static inline bool ptr_ring_empty_bh(struct ptr_ring *r)
 static inline void __ptr_ring_zero_tail(struct ptr_ring *r, int consumer_head)
 {
 	int head = consumer_head;
+#ifdef __SAFE_C__
+	void *__safec_nullable *__bidi_indexable q;
+
+	__unsafe {
+		q = __unsafe_forge_bidi_indexable(void *__safec_nullable *, r->queue,
+						  (size_t)r->size * sizeof(void *));
+	}
+	while (likely(head > r->consumer_tail))
+		data_race(q[--head] = NULL);
+#else
 
 	/* Zero out entries in the reverse order: this way we touch the
 	 * cache line that producer might currently be reading the last;
@@ -279,6 +347,7 @@ static inline void __ptr_ring_zero_tail(struct ptr_ring *r, int consumer_head)
 	 */
 	while (likely(head > r->consumer_tail))
 		data_race(r->queue[--head] = NULL);
+#endif
 
 	r->consumer_tail = consumer_head;
 }
@@ -320,9 +389,9 @@ static inline void __ptr_ring_discard_one(struct ptr_ring *r)
 	WRITE_ONCE(r->consumer_head, consumer_head);
 }
 
-static inline void *__ptr_ring_consume(struct ptr_ring *r)
+static inline void *__safec_nullable __ptr_ring_consume(struct ptr_ring *r)
 {
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	/* The READ_ONCE in __ptr_ring_peek guarantees that anyone
 	 * accessing data through the pointer is up to date. Pairs
@@ -338,6 +407,22 @@ static inline void *__ptr_ring_consume(struct ptr_ring *r)
 static inline int __ptr_ring_consume_batched(struct ptr_ring *r,
 					     void **array, int n)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable ptr;
+	void **__bidi_indexable arr;
+	int i;
+
+	__unsafe {
+		arr = __unsafe_forge_bidi_indexable(void **, array,
+						    n > 0 ? (size_t)n * sizeof(void *) : 0);
+	}
+	for (i = 0; i < n; i++) {
+		ptr = __ptr_ring_consume(r);
+		if (!ptr)
+			break;
+		arr[i] = ptr;
+	}
+#else
 	void *ptr;
 	int i;
 
@@ -347,6 +432,7 @@ static inline int __ptr_ring_consume_batched(struct ptr_ring *r,
 			break;
 		array[i] = ptr;
 	}
+#endif
 
 	return i;
 }
@@ -356,9 +442,9 @@ static inline int __ptr_ring_consume_batched(struct ptr_ring *r,
  * call this in interrupt or BH context, you must disable interrupts/BH when
  * producing.
  */
-static inline void *ptr_ring_consume(struct ptr_ring *r)
+static inline void *__safec_nullable ptr_ring_consume(struct ptr_ring *r)
 {
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	spin_lock(&r->consumer_lock);
 	ptr = __ptr_ring_consume(r);
@@ -367,9 +453,9 @@ static inline void *ptr_ring_consume(struct ptr_ring *r)
 	return ptr;
 }
 
-static inline void *ptr_ring_consume_irq(struct ptr_ring *r)
+static inline void *__safec_nullable ptr_ring_consume_irq(struct ptr_ring *r)
 {
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	spin_lock_irq(&r->consumer_lock);
 	ptr = __ptr_ring_consume(r);
@@ -378,10 +464,10 @@ static inline void *ptr_ring_consume_irq(struct ptr_ring *r)
 	return ptr;
 }
 
-static inline void *ptr_ring_consume_any(struct ptr_ring *r)
+static inline void *__safec_nullable ptr_ring_consume_any(struct ptr_ring *r)
 {
 	unsigned long flags;
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	spin_lock_irqsave(&r->consumer_lock, flags);
 	ptr = __ptr_ring_consume(r);
@@ -390,9 +476,9 @@ static inline void *ptr_ring_consume_any(struct ptr_ring *r)
 	return ptr;
 }
 
-static inline void *ptr_ring_consume_bh(struct ptr_ring *r)
+static inline void *__safec_nullable ptr_ring_consume_bh(struct ptr_ring *r)
 {
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	spin_lock_bh(&r->consumer_lock);
 	ptr = __ptr_ring_consume(r);
@@ -496,11 +582,16 @@ static inline int ptr_ring_consume_batched_bh(struct ptr_ring *r,
 /* Not all gfp_t flags (besides GFP_KERNEL) are allowed. See
  * documentation for vmalloc for which of them are legal.
  */
-static inline void **__ptr_ring_init_queue_alloc_noprof(unsigned int size, gfp_t gfp)
+static inline void *__safec_nullable *__safec_nullable
+__ptr_ring_init_queue_alloc_noprof(unsigned int size, gfp_t gfp)
 {
 	if (size > KMALLOC_MAX_SIZE / sizeof(void *))
 		return NULL;
-	return kvmalloc_array_noprof(size, sizeof(void *), gfp | __GFP_ZERO);
+	__unsafe {
+		return __unsafe_forge_single(void *__safec_nullable *,
+					     kvmalloc_array_noprof(size, sizeof(void *),
+								   gfp | __GFP_ZERO));
+	}
 }
 
 static inline void __ptr_ring_set_size(struct ptr_ring *r, int size)
@@ -545,6 +636,15 @@ static inline void ptr_ring_unconsume(struct ptr_ring *r, void **batch, int n,
 				      void (*destroy)(void *))
 {
 	unsigned long flags;
+#ifdef __SAFE_C__
+	void *__safec_nullable *__bidi_indexable q;
+	void **__bidi_indexable b;
+
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(void **, batch,
+						  n > 0 ? (size_t)n * sizeof(void *) : 0);
+	}
+#endif
 
 	spin_lock_irqsave(&r->consumer_lock, flags);
 	spin_lock(&r->producer_lock);
@@ -558,6 +658,12 @@ static inline void ptr_ring_unconsume(struct ptr_ring *r, void **batch, int n,
 	 */
 	__ptr_ring_zero_tail(r, r->consumer_head);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		q = __unsafe_forge_bidi_indexable(void *__safec_nullable *, r->queue,
+						  (size_t)r->size * sizeof(void *));
+	}
+#endif
 	/*
 	 * Go over entries in batch, start moving head back and copy entries.
 	 * Stop when we run into previously unconsumed entries.
@@ -566,11 +672,19 @@ static inline void ptr_ring_unconsume(struct ptr_ring *r, void **batch, int n,
 		int head = r->consumer_head - 1;
 		if (head < 0)
 			head = r->size - 1;
+#ifdef __SAFE_C__
+		if (q[head]) {
+			/* This batch entry will have to be destroyed. */
+			goto done;
+		}
+		q[head] = b[--n];
+#else
 		if (r->queue[head]) {
 			/* This batch entry will have to be destroyed. */
 			goto done;
 		}
 		r->queue[head] = batch[--n];
+#endif
 		r->consumer_tail = head;
 		/* matching READ_ONCE in __ptr_ring_empty for lockless tests */
 		WRITE_ONCE(r->consumer_head, head);
@@ -578,18 +692,38 @@ static inline void ptr_ring_unconsume(struct ptr_ring *r, void **batch, int n,
 
 done:
 	/* Destroy all entries left in the batch. */
+#ifdef __SAFE_C__
+	while (n)
+		destroy(b[--n]);
+#else
 	while (n)
 		destroy(batch[--n]);
+#endif
 	spin_unlock(&r->producer_lock);
 	spin_unlock_irqrestore(&r->consumer_lock, flags);
 }
 
-static inline void **__ptr_ring_swap_queue(struct ptr_ring *r, void **queue,
-					   int size, gfp_t gfp,
-					   void (*destroy)(void *))
+static inline void *__safec_nullable *__safec_nullable
+__ptr_ring_swap_queue(struct ptr_ring *r, void *__safec_nullable *queue,
+		      int size, gfp_t gfp,
+		      void (*__safec_nullable destroy)(void *))
 {
 	int producer = 0;
-	void **old;
+	void *__safec_nullable *__safec_nullable old;
+#ifdef __SAFE_C__
+	void *__single __safec_nullable ptr;
+	void *__safec_nullable *__bidi_indexable q;
+
+	__unsafe {
+		q = __unsafe_forge_bidi_indexable(void *__safec_nullable *, queue,
+						  size > 0 ? (size_t)size * sizeof(void *) : 0);
+	}
+	while ((ptr = __ptr_ring_consume(r)))
+		if (producer < size)
+			q[producer++] = ptr;
+		else if (destroy)
+			destroy(ptr);
+#else
 	void *ptr;
 
 	while ((ptr = __ptr_ring_consume(r)))
@@ -597,6 +731,7 @@ static inline void **__ptr_ring_swap_queue(struct ptr_ring *r, void **queue,
 			queue[producer++] = ptr;
 		else if (destroy)
 			destroy(ptr);
+#endif
 
 	if (producer >= size)
 		producer = 0;
@@ -617,11 +752,11 @@ static inline void **__ptr_ring_swap_queue(struct ptr_ring *r, void **queue,
  * disable interrupts/BH when doing so.
  */
 static inline int ptr_ring_resize_noprof(struct ptr_ring *r, int size, gfp_t gfp,
-				  void (*destroy)(void *))
+				  void (*__safec_nullable destroy)(void *))
 {
 	unsigned long flags;
-	void **queue = __ptr_ring_init_queue_alloc_noprof(size, gfp);
-	void **old;
+	void *__safec_nullable *__safec_nullable queue = __ptr_ring_init_queue_alloc_noprof(size, gfp);
+	void *__safec_nullable *__safec_nullable old;
 
 	if (!queue)
 		return -ENOMEM;
@@ -634,7 +769,7 @@ static inline int ptr_ring_resize_noprof(struct ptr_ring *r, int size, gfp_t gfp
 	spin_unlock(&(r)->producer_lock);
 	spin_unlock_irqrestore(&(r)->consumer_lock, flags);
 
-	kvfree(old);
+	__unsafe { kvfree(old); }
 
 	return 0;
 }
@@ -649,8 +784,58 @@ static inline int ptr_ring_resize_noprof(struct ptr_ring *r, int size, gfp_t gfp
 static inline int ptr_ring_resize_multiple_bh_noprof(struct ptr_ring **rings,
 						     unsigned int nrings,
 						     int size, gfp_t gfp,
-						     void (*destroy)(void *))
+						     void (*__safec_nullable destroy)(void *))
 {
+#ifdef __SAFE_C__
+	void *__safec_nullable *__safec_nullable *__bidi_indexable queues;
+	struct ptr_ring **__bidi_indexable r;
+	int i;
+
+	__unsafe {
+		queues = __unsafe_forge_bidi_indexable(
+			void *__safec_nullable *__safec_nullable *,
+			kmalloc_array_noprof(nrings, sizeof(*queues), gfp),
+			(size_t)nrings * sizeof(*queues));
+		r = __unsafe_forge_bidi_indexable(struct ptr_ring **, rings,
+						  (size_t)nrings * sizeof(*rings));
+	}
+	if (!queues)
+		goto noqueues;
+
+	for (i = 0; i < nrings; ++i) {
+		queues[i] = __ptr_ring_init_queue_alloc_noprof(size, gfp);
+		if (!queues[i])
+			goto nomem;
+	}
+
+	for (i = 0; i < nrings; ++i) {
+		void *__safec_nullable *q = queues[i];
+
+		if (!q)
+			continue;
+		spin_lock_bh(&(r[i])->consumer_lock);
+		spin_lock(&(r[i])->producer_lock);
+		queues[i] = __ptr_ring_swap_queue(r[i], q, size, gfp, destroy);
+		spin_unlock(&(r[i])->producer_lock);
+		spin_unlock_bh(&(r[i])->consumer_lock);
+	}
+
+	for (i = 0; i < nrings; ++i)
+		__unsafe { kvfree(queues[i]); }
+
+	kfree(queues);
+
+	return 0;
+
+nomem:
+	while (--i >= 0)
+		__unsafe { kvfree(queues[i]); }
+
+	kfree(queues);
+
+noqueues:
+	return -ENOMEM;
+#else
 	void ***queues;
 	int i;
 
@@ -688,18 +873,19 @@ nomem:
 
 noqueues:
 	return -ENOMEM;
+#endif
 }
 #define ptr_ring_resize_multiple_bh(...) \
 		alloc_hooks(ptr_ring_resize_multiple_bh_noprof(__VA_ARGS__))
 
-static inline void ptr_ring_cleanup(struct ptr_ring *r, void (*destroy)(void *))
+static inline void ptr_ring_cleanup(struct ptr_ring *r, void (*__safec_nullable destroy)(void *))
 {
-	void *ptr;
+	void *__single __safec_nullable ptr;
 
 	if (destroy)
 		while ((ptr = ptr_ring_consume(r)))
 			destroy(ptr);
-	kvfree(r->queue);
+	__unsafe { kvfree(r->queue); }
 }
 
 #endif /* _LINUX_PTR_RING_H  */

@@ -9,7 +9,7 @@
 #include "console_cmdline.h"
 #include "braille.h"
 
-int _braille_console_setup(char **str, char **brl_options)
+int _braille_console_setup(char **str, char *__safec_nullable *brl_options)
 {
 	size_t len;
 

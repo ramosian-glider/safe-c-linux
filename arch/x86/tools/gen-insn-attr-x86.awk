@@ -409,11 +409,15 @@ END {
 	if (awkchecked != "")
 		exit 1
 
+	print "#ifndef __safec_nullable"
+	print "#define __safec_nullable"
+	print "#endif\n"
+
 	print "#ifndef __BOOT_COMPRESSED\n"
 
 	# print escape opcode map's array
 	print "/* Escape opcode map array */"
-	print "const insn_attr_t * const inat_escape_tables[INAT_ESC_MAX + 1]" \
+	print "const insn_attr_t *__safec_nullable const inat_escape_tables[INAT_ESC_MAX + 1]" \
 	      "[INAT_LSTPFX_MAX + 1] = {"
 	for (i = 0; i < geid; i++)
 		for (j = 0; j < max_lprefix; j++)
@@ -422,7 +426,7 @@ END {
 	print "};\n"
 	# print group opcode map's array
 	print "/* Group opcode map array */"
-	print "const insn_attr_t * const inat_group_tables[INAT_GRP_MAX + 1]"\
+	print "const insn_attr_t *__safec_nullable const inat_group_tables[INAT_GRP_MAX + 1]"\
 	      "[INAT_LSTPFX_MAX + 1] = {"
 	for (i = 0; i < ggid; i++)
 		for (j = 0; j < max_lprefix; j++)
@@ -431,7 +435,7 @@ END {
 	print "};\n"
 	# print AVX opcode map's array
 	print "/* AVX opcode map array */"
-	print "const insn_attr_t * const inat_avx_tables[X86_VEX_M_MAX + 1]"\
+	print "const insn_attr_t *__safec_nullable const inat_avx_tables[X86_VEX_M_MAX + 1]"\
 	      "[INAT_LSTPFX_MAX + 1] = {"
 	for (i = 0; i < gaid; i++)
 		for (j = 0; j < max_lprefix; j++)
@@ -440,7 +444,7 @@ END {
 	print "};\n"
 
 	print "/* XOP opcode map array */"
-	print "const insn_attr_t * const inat_xop_tables[X86_XOP_M_MAX - X86_XOP_M_MIN + 1]" \
+	print "const insn_attr_t *__safec_nullable const inat_xop_tables[X86_XOP_M_MAX - X86_XOP_M_MIN + 1]" \
 	      " = {"
 	for (i = 0; i < gxopid; i++)
 		if (xoptable[i])
@@ -450,22 +454,22 @@ END {
 	print "#else /* !__BOOT_COMPRESSED */\n"
 
 	print "/* Escape opcode map array */"
-	print "static const insn_attr_t *inat_escape_tables[INAT_ESC_MAX + 1]" \
+	print "static const insn_attr_t *__safec_nullable inat_escape_tables[INAT_ESC_MAX + 1]" \
 	      "[INAT_LSTPFX_MAX + 1];"
 	print ""
 
 	print "/* Group opcode map array */"
-	print "static const insn_attr_t *inat_group_tables[INAT_GRP_MAX + 1]"\
+	print "static const insn_attr_t *__safec_nullable inat_group_tables[INAT_GRP_MAX + 1]"\
 	      "[INAT_LSTPFX_MAX + 1];"
 	print ""
 
 	print "/* AVX opcode map array */"
-	print "static const insn_attr_t *inat_avx_tables[X86_VEX_M_MAX + 1]"\
+	print "static const insn_attr_t *__safec_nullable inat_avx_tables[X86_VEX_M_MAX + 1]"\
 	      "[INAT_LSTPFX_MAX + 1];"
 	print ""
 
 	print "/* XOP opcode map array */"
-	print "static const insn_attr_t *inat_xop_tables[X86_XOP_M_MAX - X86_XOP_M_MIN + 1];"
+	print "static const insn_attr_t *__safec_nullable inat_xop_tables[X86_XOP_M_MAX - X86_XOP_M_MIN + 1];"
 	print ""
 
 	print "static void inat_init_tables(void)"

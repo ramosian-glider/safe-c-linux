@@ -33,7 +33,14 @@ static inline void sparse_init_one_section(struct mem_section *ms,
 	 * page_to_pfn() on !CONFIG_SPARSEMEM_VMEMMAP can simply subtract it
 	 * from the page pointer to obtain the PFN.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		coded_mem_map = (unsigned long)mem_map -
+				section_nr_to_pfn(section_nr) * sizeof(*mem_map);
+	}
+#else
 	coded_mem_map = (unsigned long)(mem_map - section_nr_to_pfn(section_nr));
+#endif
 	VM_WARN_ON_ONCE(coded_mem_map & ~SECTION_MAP_MASK);
 
 	ms->section_mem_map &= ~SECTION_MAP_MASK;

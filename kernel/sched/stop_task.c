@@ -35,10 +35,10 @@ static void set_next_task_stop(struct rq *rq, struct task_struct *stop, enum snt
 	stop->se.exec_start = rq_clock_task(rq);
 }
 
-static struct task_struct *pick_task_stop(struct rq *rq, struct rq_flags *rf)
+static struct task_struct *__safec_nullable pick_task_stop(struct rq *rq, struct rq_flags *rf)
 {
 	if (!sched_stop_runnable(rq))
-		return NULL;
+		return 0;
 
 	return rq->stop;
 }

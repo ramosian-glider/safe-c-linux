@@ -145,8 +145,11 @@ static int __init early_proc_mem_force_override(char *buf)
 	 * lookup_constant() defaults to proc_mem_force_override to preseve
 	 * the initial Kconfig choice in case an invalid param gets passed.
 	 */
-	proc_mem_force_override = lookup_constant(proc_mem_force_table,
-						  buf, proc_mem_force_override);
+	__unsafe {
+		proc_mem_force_override = lookup_constant(proc_mem_force_table,
+				__unsafe_forge_null_terminated(const char *, buf),
+				proc_mem_force_override);
+	}
 
 	return 0;
 }
@@ -172,6 +175,22 @@ struct pid_entry {
 
 #define DIR(NAME, MODE, iops, fops)	\
 	NOD(NAME, (S_IFDIR|(MODE)), &iops, &fops, {} )
+#ifdef __SAFE_C__
+#define LNK(NAME, get_link)					\
+	NOD(NAME, (S_IFLNK|S_IRWXUGO),				\
+		&proc_pid_link_inode_operations, 0,		\
+		{ .proc_get_link = get_link } )
+#define REG(NAME, MODE, fops)				\
+	NOD(NAME, (S_IFREG|(MODE)), 0, &fops, {})
+#define ONE(NAME, MODE, show)				\
+	NOD(NAME, (S_IFREG|(MODE)),			\
+		0, &proc_single_file_operations,	\
+		{ .proc_show = show } )
+#define ATTR(LSMID, NAME, MODE)				\
+	NOD(NAME, (S_IFREG|(MODE)),			\
+		0, &proc_pid_attr_operations,	\
+		{ .lsmid = LSMID })
+#else
 #define LNK(NAME, get_link)					\
 	NOD(NAME, (S_IFLNK|S_IRWXUGO),				\
 		&proc_pid_link_inode_operations, NULL,		\
@@ -186,12 +205,13 @@ struct pid_entry {
 	NOD(NAME, (S_IFREG|(MODE)),			\
 		NULL, &proc_pid_attr_operations,	\
 		{ .lsmid = LSMID })
+#endif
 
 /*
  * Count the number of hardlinks for the pid_entry table, excluding the .
  * and .. links.
  */
-static unsigned int __init pid_entry_nlink(const struct pid_entry *entries,
+static unsigned int __init pid_entry_nlink(const struct pid_entry *__safec_counted_by(n) entries,
 	unsigned int n)
 {
 	unsigned int i;
@@ -344,6 +364,31 @@ static ssize_t get_mm_cmdline(struct mm_struct *mm, char __user *buf,
 		return -ENOMEM;
 
 	len = 0;
+#ifdef __SAFE_C__
+	{
+		char __user *cur_buf;
+
+		__unsafe { cur_buf = __unsafe_forge_bidi_indexable(char __user *, buf, count); }
+		while (count) {
+			int got;
+			size_t size = min_t(size_t, PAGE_SIZE, count);
+
+			got = access_remote_vm(mm, pos, page, size, FOLL_ANON);
+			if (got <= 0)
+				break;
+			got -= copy_to_user(cur_buf, page, got);
+			if (unlikely(!got)) {
+				if (!len)
+					len = -EFAULT;
+				break;
+			}
+			pos += got;
+			cur_buf += got;
+			len += got;
+			count -= got;
+		}
+	}
+#else
 	while (count) {
 		int got;
 		size_t size = min_t(size_t, PAGE_SIZE, count);
@@ -362,6 +407,7 @@ static ssize_t get_mm_cmdline(struct mm_struct *mm, char __user *buf,
 		len += got;
 		count -= got;
 	}
+#endif
 
 	kfree(page);
 	return len;
@@ -780,7 +826,13 @@ static const struct inode_operations proc_def_inode_operations = {
 
 static int proc_single_show(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	struct inode *__single inode;
+
+	__unsafe { inode = m->private; }
+#else
 	struct inode *inode = m->private;
+#endif
 	struct pid_namespace *ns = proc_pid_ns(inode->i_sb);
 	struct pid *pid = proc_pid(inode);
 	struct task_struct *task;
@@ -790,7 +842,7 @@ static int proc_single_show(struct seq_file *m, void *v)
 	if (!task)
 		return -ESRCH;
 
-	ret = PROC_I(inode)->op.proc_show(m, ns, pid, task);
+	__unsafe { ret = PROC_I(inode)->op.proc_show(m, ns, pid, task); }
 
 	put_task_struct(task);
 	return ret;
@@ -798,7 +850,7 @@ static int proc_single_show(struct seq_file *m, void *v)
 
 static int proc_single_open(struct inode *inode, struct file *filp)
 {
-	return single_open(filp, proc_single_show, inode);
+	__unsafe { return single_open(filp, proc_single_show, inode); }
 }
 
 static const struct file_operations proc_single_file_operations = {
@@ -818,16 +870,22 @@ static const struct file_operations proc_single_file_operations = {
 struct mm_struct *proc_mem_open(struct inode *inode, unsigned int mode)
 {
 	struct task_struct *task = get_proc_task(inode);
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 
-	if (!task)
-		return ERR_PTR(-ESRCH);
+	if (!task) {
+		__unsafe { return ERR_PTR(-ESRCH); }
+	}
 
 	mm = mm_access(task, mode | PTRACE_MODE_FSCREDS);
 	put_task_struct(task);
 
-	if (IS_ERR(mm))
+	if (IS_ERR(mm)) {
+#ifdef __SAFE_C__
+		__unsafe { return mm == ERR_PTR(-ESRCH) ? 0 : mm; }
+#else
 		return mm == ERR_PTR(-ESRCH) ? NULL : mm;
+#endif
+	}
 
 	/* ensure this mm_struct can't be freed */
 	mmgrab(mm);
@@ -844,7 +902,7 @@ static int __mem_open(struct inode *inode, struct file *file, unsigned int mode)
 	if (IS_ERR_OR_NULL(mm))
 		return mm ? PTR_ERR(mm) : -ESRCH;
 
-	file->private_data = mm;
+	__unsafe { file->private_data = mm; }
 	return 0;
 }
 
@@ -880,7 +938,14 @@ static bool proc_mem_foll_force(struct file *file, struct mm_struct *mm)
 static ssize_t mem_rw(struct file *file, char __user *buf,
 			size_t count, loff_t *ppos, int write)
 {
+#ifdef __SAFE_C__
+	struct mm_struct *__single mm;
+	char __user *cur_buf;
+
+	__unsafe { mm = file->private_data; }
+#else
 	struct mm_struct *mm = file->private_data;
+#endif
 	unsigned long addr = *ppos;
 	ssize_t copied;
 	char *page;
@@ -901,6 +966,34 @@ static ssize_t mem_rw(struct file *file, char __user *buf,
 	if (proc_mem_foll_force(file, mm))
 		flags |= FOLL_FORCE;
 
+#ifdef __SAFE_C__
+	__unsafe { cur_buf = __unsafe_forge_bidi_indexable(char __user *, buf, count); }
+	while (count > 0) {
+		size_t this_len = min_t(size_t, count, PAGE_SIZE);
+
+		if (write && copy_from_user(page, cur_buf, this_len)) {
+			copied = -EFAULT;
+			break;
+		}
+
+		this_len = access_remote_vm(mm, addr, page, this_len, flags);
+		if (!this_len) {
+			if (!copied)
+				copied = -EIO;
+			break;
+		}
+
+		if (!write && copy_to_user(cur_buf, page, this_len)) {
+			copied = -EFAULT;
+			break;
+		}
+
+		cur_buf += this_len;
+		addr += this_len;
+		copied += this_len;
+		count -= this_len;
+	}
+#else
 	while (count > 0) {
 		size_t this_len = min_t(size_t, count, PAGE_SIZE);
 
@@ -926,6 +1019,7 @@ static ssize_t mem_rw(struct file *file, char __user *buf,
 		copied += this_len;
 		count -= this_len;
 	}
+#endif
 	*ppos = addr;
 
 	mmput(mm);
@@ -943,7 +1037,10 @@ static ssize_t mem_read(struct file *file, char __user *buf,
 static ssize_t mem_write(struct file *file, const char __user *buf,
 			 size_t count, loff_t *ppos)
 {
-	return mem_rw(file, (char __user*)buf, count, ppos, 1);
+	__unsafe {
+		return mem_rw(file, __unsafe_forge_single(char __user *, buf),
+			      count, ppos, 1);
+	}
 }
 
 loff_t mem_lseek(struct file *file, loff_t offset, int orig)
@@ -964,7 +1061,13 @@ loff_t mem_lseek(struct file *file, loff_t offset, int orig)
 
 static int mem_release(struct inode *inode, struct file *file)
 {
+#ifdef __SAFE_C__
+	struct mm_struct *__single mm;
+
+	__unsafe { mm = file->private_data; }
+#else
 	struct mm_struct *mm = file->private_data;
+#endif
 	if (mm)
 		mmdrop(mm);
 	return 0;
@@ -990,7 +1093,14 @@ static ssize_t environ_read(struct file *file, char __user *buf,
 	char *page;
 	unsigned long src = *ppos;
 	int ret = 0;
+#ifdef __SAFE_C__
+	struct mm_struct *__single mm;
+	char __user *cur_buf;
+
+	__unsafe { mm = file->private_data; }
+#else
 	struct mm_struct *mm = file->private_data;
+#endif
 	unsigned long env_start, env_end;
 
 	/* Ensure the process spawned far enough to have an environment. */
@@ -1010,6 +1120,38 @@ static ssize_t environ_read(struct file *file, char __user *buf,
 	env_end = mm->env_end;
 	spin_unlock(&mm->arg_lock);
 
+#ifdef __SAFE_C__
+	__unsafe { cur_buf = __unsafe_forge_bidi_indexable(char __user *, buf, count); }
+	while (count > 0) {
+		size_t this_len, max_len;
+		int retval;
+
+		if (src >= (env_end - env_start))
+			break;
+
+		this_len = env_end - (env_start + src);
+
+		max_len = min_t(size_t, PAGE_SIZE, count);
+		this_len = min(max_len, this_len);
+
+		retval = access_remote_vm(mm, (env_start + src), page, this_len, FOLL_ANON);
+
+		if (retval <= 0) {
+			ret = retval;
+			break;
+		}
+
+		if (copy_to_user(cur_buf, page, retval)) {
+			ret = -EFAULT;
+			break;
+		}
+
+		ret += retval;
+		src += retval;
+		cur_buf += retval;
+		count -= retval;
+	}
+#else
 	while (count > 0) {
 		size_t this_len, max_len;
 		int retval;
@@ -1039,6 +1181,7 @@ static ssize_t environ_read(struct file *file, char __user *buf,
 		buf += retval;
 		count -= retval;
 	}
+#endif
 	*ppos = src;
 	mmput(mm);
 
@@ -1062,7 +1205,13 @@ static int auxv_open(struct inode *inode, struct file *file)
 static ssize_t auxv_read(struct file *file, char __user *buf,
 			size_t count, loff_t *ppos)
 {
+#ifdef __SAFE_C__
+	struct mm_struct *__single mm;
+
+	__unsafe { mm = file->private_data; }
+#else
 	struct mm_struct *mm = file->private_data;
+#endif
 	unsigned int nwords = 0;
 
 	if (!mm)
@@ -1124,9 +1273,12 @@ static int __set_oom_adj(struct file *file, int oom_adj, bool legacy)
 		 * /proc/pid/oom_adj is provided for legacy purposes, ask users to use
 		 * /proc/pid/oom_score_adj instead.
 		 */
-		pr_warn_once("%s (%d): /proc/%d/oom_adj is deprecated, please use /proc/%d/oom_score_adj instead.\n",
-			  current->comm, task_pid_nr(current), task_pid_nr(task),
-			  task_pid_nr(task));
+		__unsafe {
+			pr_warn_once("%s (%d): /proc/%d/oom_adj is deprecated, please use /proc/%d/oom_score_adj instead.\n",
+				     __unsafe_forge_null_terminated(const char *, current->comm),
+				     task_pid_nr(current), task_pid_nr(task),
+				     task_pid_nr(task));
+		}
 	} else {
 		if ((short)oom_adj < task->signal->oom_score_adj_min &&
 				!capable(CAP_SYS_RESOURCE)) {
@@ -1144,9 +1296,13 @@ static int __set_oom_adj(struct file *file, int oom_adj, bool legacy)
 		struct task_struct *p = find_lock_task_mm(task);
 
 		if (p) {
-			if (mm_flags_test(MMF_MULTIPROCESS, p->mm)) {
-				mm = p->mm;
-				mmgrab(mm);
+			struct mm_struct *task_mm = p->mm;
+
+			if (task_mm) {
+				if (mm_flags_test(MMF_MULTIPROCESS, task_mm)) {
+					mm = task_mm;
+					mmgrab(task_mm);
+				}
 			}
 			task_unlock(p);
 		}
@@ -1205,12 +1361,17 @@ static ssize_t oom_adj_write(struct file *file, const char __user *buf,
 
 	if (count > sizeof(buffer) - 1)
 		count = sizeof(buffer) - 1;
-	if (copy_from_user(buffer, buf, count)) {
-		err = -EFAULT;
-		goto out;
+	__unsafe {
+		if (copy_from_user(buffer,
+				   __unsafe_forge_single(const void __user *, buf),
+				   count)) {
+			err = -EFAULT;
+			goto out;
+		}
+		err = kstrtoint(__unsafe_forge_null_terminated(const char *,
+							       strstrip(buffer)),
+				0, &oom_adj);
 	}
-
-	err = kstrtoint(strstrip(buffer), 0, &oom_adj);
 	if (err)
 		goto out;
 	if ((oom_adj < OOM_ADJUST_MIN || oom_adj > OOM_ADJUST_MAX) &&
@@ -1264,12 +1425,17 @@ static ssize_t oom_score_adj_write(struct file *file, const char __user *buf,
 
 	if (count > sizeof(buffer) - 1)
 		count = sizeof(buffer) - 1;
-	if (copy_from_user(buffer, buf, count)) {
-		err = -EFAULT;
-		goto out;
+	__unsafe {
+		if (copy_from_user(buffer,
+				   __unsafe_forge_single(const void __user *, buf),
+				   count)) {
+			err = -EFAULT;
+			goto out;
+		}
+		err = kstrtoint(__unsafe_forge_null_terminated(const char *,
+							       strstrip(buffer)),
+				0, &oom_score_adj);
 	}
-
-	err = kstrtoint(strstrip(buffer), 0, &oom_score_adj);
 	if (err)
 		goto out;
 	if (oom_score_adj < OOM_SCORE_ADJ_MIN ||
@@ -1481,7 +1647,13 @@ static const struct file_operations proc_fail_nth_operations = {
  */
 static int sched_show(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	struct inode *__single inode;
+
+	__unsafe { inode = m->private; }
+#else
 	struct inode *inode = m->private;
+#endif
 	struct pid_namespace *ns = proc_pid_ns(inode->i_sb);
 	struct task_struct *p;
 
@@ -1514,7 +1686,7 @@ sched_write(struct file *file, const char __user *buf,
 
 static int sched_open(struct inode *inode, struct file *filp)
 {
-	return single_open(filp, sched_show, inode);
+	__unsafe { return single_open(filp, sched_show, inode); }
 }
 
 static const struct file_operations proc_pid_sched_operations = {
@@ -1709,15 +1881,28 @@ static ssize_t comm_write(struct file *file, const char __user *buf,
 	char buffer[TASK_COMM_LEN] = {};
 	const size_t maxlen = sizeof(buffer) - 1;
 
-	if (copy_from_user(buffer, buf, count > maxlen ? maxlen : count))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(buffer,
+				   __unsafe_forge_single(const void __user *, buf),
+				   count > maxlen ? maxlen : count))
+			return -EFAULT;
+	}
 
 	p = get_proc_task(inode);
 	if (!p)
 		return -ESRCH;
 
 	if (same_thread_group(current, p)) {
+#ifdef __SAFE_C__
+		BUILD_BUG_ON(sizeof(buffer) != TASK_COMM_LEN);
+		__unsafe {
+			__set_task_comm(p,
+				__unsafe_forge_null_terminated(const char *, buffer),
+				false);
+		}
+#else
 		set_task_comm(p, buffer);
+#endif
 		proc_comm_connector(p);
 	}
 	else
@@ -1730,7 +1915,13 @@ static ssize_t comm_write(struct file *file, const char __user *buf,
 
 static int comm_show(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	struct inode *__single inode;
+
+	__unsafe { inode = m->private; }
+#else
 	struct inode *inode = m->private;
+#endif
 	struct task_struct *p;
 
 	p = get_proc_task(inode);
@@ -1747,7 +1938,7 @@ static int comm_show(struct seq_file *m, void *v)
 
 static int comm_open(struct inode *inode, struct file *filp)
 {
-	return single_open(filp, comm_show, inode);
+	__unsafe { return single_open(filp, comm_show, inode); }
 }
 
 static const struct file_operations proc_pid_set_comm_operations = {
@@ -1788,7 +1979,7 @@ static int call_proc_get_link(struct dentry *dentry, struct inode *inode, struct
 		ret = -EACCES;
 		goto out;
 	}
-	ret = PROC_I(inode)->op.proc_get_link(dentry, path_out, task);
+	__unsafe { ret = PROC_I(inode)->op.proc_get_link(dentry, path_out, task); }
 
 out:
 	up_read(&task->signal->exec_update_lock);
@@ -1804,12 +1995,19 @@ static const char *proc_pid_get_link(struct dentry *dentry,
 	struct path path;
 	int error;
 
-	if (!dentry)
-		return ERR_PTR(-ECHILD);
+	if (!dentry) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-ECHILD));
+		}
+	}
 	error = call_proc_get_link(dentry, inode, &path);
 	if (!error)
 		error = nd_jump_link(&path);
-	return ERR_PTR(error);
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *,
+						      ERR_PTR(error));
+	}
 }
 
 static int do_proc_readlink(const struct path *path, char __user *buffer, int buflen)
@@ -1913,7 +2111,7 @@ void proc_pid_evict_inode(struct proc_inode *ei)
 {
 	struct pid *pid = ei->pid;
 
-	if (S_ISDIR(ei->vfs_inode.i_mode)) {
+	if (S_ISDIR(ei->vfs_inode.i_mode) && pid) {
 		spin_lock(&pid->lock);
 		hlist_del_init_rcu(&ei->sibling_inodes);
 		spin_unlock(&pid->lock);
@@ -1958,7 +2156,11 @@ out:
 
 out_unlock:
 	iput(inode);
+#ifdef __SAFE_C__
+	__unsafe { return 0; }
+#else
 	return NULL;
+#endif
 }
 
 /*
@@ -1981,12 +2183,25 @@ static struct inode *proc_pid_make_base_inode(struct super_block *sb,
 	struct pid *pid;
 
 	inode = proc_pid_make_inode(sb, task, mode);
-	if (!inode)
+	if (!inode) {
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
 		return NULL;
+#endif
+	}
 
 	/* Let proc_flush_pid find this directory inode */
 	ei = PROC_I(inode);
 	pid = ei->pid;
+	if (!pid) {
+		iput(inode);
+#ifdef __SAFE_C__
+		__unsafe { return 0; }
+#else
+		return NULL;
+#endif
+	}
 	spin_lock(&pid->lock);
 	hlist_add_head_rcu(&ei->sibling_inodes, &pid->inodes);
 	spin_unlock(&pid->lock);
@@ -1997,9 +2212,15 @@ static struct inode *proc_pid_make_base_inode(struct super_block *sb,
 int pid_getattr(const struct mnt_idmap *idmap, const struct path *path,
 		struct kstat *stat, u32 request_mask, unsigned int query_flags)
 {
-	struct inode *inode = d_inode(path->dentry);
-	struct proc_fs_info *fs_info = proc_sb_info(inode->i_sb);
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+	struct proc_fs_info *fs_info;
 	struct task_struct *task;
+
+	if (!dentry)
+		return -ENOENT;
+	inode = d_inode(dentry);
+	fs_info = proc_sb_info(inode->i_sb);
 
 	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
 
@@ -2100,11 +2321,23 @@ bool proc_fill_cache(struct file *file, struct dir_context *ctx,
 	const char *name, unsigned int len,
 	instantiate_t instantiate, struct task_struct *task, const void *ptr)
 {
-	struct dentry *child, *dir = file->f_path.dentry;
+	struct dentry *child;
+	struct dentry *__safec_nullable dir = file->f_path.dentry;
+#ifdef __SAFE_C__
+	struct qstr qname = { .len = len };
+#else
 	struct qstr qname = QSTR_INIT(name, len);
+#endif
 	struct inode *inode;
 	unsigned type = DT_UNKNOWN;
 	ino_t ino = 1;
+
+	if (!dir)
+		return false;
+
+#ifdef __SAFE_C__
+	__unsafe { qname.name = __unsafe_forge_single(const unsigned char *, name); }
+#endif
 
 	child = try_lookup_noperm(&qname, dir);
 	if (IS_ERR(child))
@@ -2141,6 +2374,43 @@ end_instantiate:
 static int dname_to_vma_addr(struct dentry *dentry,
 			     unsigned long *start, unsigned long *end)
 {
+#ifdef __SAFE_C__
+	unsigned long long sval, eval;
+	unsigned int len;
+
+	__unsafe {
+		const char *str = __unsafe_forge_bidi_indexable(const char *,
+								dentry->d_name.name,
+								dentry->d_name.len + 1);
+
+		if (str[0] == '0' && str[1] != '-')
+			return -EINVAL;
+		len = _parse_integer(__unsafe_forge_null_terminated(const char *, str),
+				     16, &sval);
+		if (len & KSTRTOX_OVERFLOW)
+			return -EINVAL;
+		if (sval != (unsigned long)sval)
+			return -EINVAL;
+		str += len;
+
+		if (*str != '-')
+			return -EINVAL;
+		str++;
+
+		if (str[0] == '0' && str[1])
+			return -EINVAL;
+		len = _parse_integer(__unsafe_forge_null_terminated(const char *, str),
+				     16, &eval);
+		if (len & KSTRTOX_OVERFLOW)
+			return -EINVAL;
+		if (eval != (unsigned long)eval)
+			return -EINVAL;
+		str += len;
+
+		if (*str != '\0')
+			return -EINVAL;
+	}
+#else
 	const char *str = dentry->d_name.name;
 	unsigned long long sval, eval;
 	unsigned int len;
@@ -2169,6 +2439,7 @@ static int dname_to_vma_addr(struct dentry *dentry,
 
 	if (*str != '\0')
 		return -EINVAL;
+#endif
 
 	*start = sval;
 	*end = eval;
@@ -2280,8 +2551,12 @@ proc_map_files_get_link(struct dentry *dentry,
 			struct inode *inode,
 		        struct delayed_call *done)
 {
-	if (!checkpoint_restore_ns_capable(&init_user_ns))
-		return ERR_PTR(-EPERM);
+	if (!checkpoint_restore_ns_capable(&init_user_ns)) {
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *,
+							      ERR_PTR(-EPERM));
+		}
+	}
 
 	return proc_pid_get_link(dentry, inode, done);
 }
@@ -2306,11 +2581,12 @@ proc_map_files_instantiate(struct dentry *dentry,
 	inode = proc_pid_make_inode(dentry->d_sb, task, S_IFLNK |
 				    ((mode & FMODE_READ ) ? S_IRUSR : 0) |
 				    ((mode & FMODE_WRITE) ? S_IWUSR : 0));
-	if (!inode)
-		return ERR_PTR(-ENOENT);
+	if (!inode) {
+		__unsafe { return ERR_PTR(-ENOENT); }
+	}
 
 	ei = PROC_I(inode);
-	ei->op.proc_get_link = map_files_get_link;
+	__unsafe { ei->op.proc_get_link = map_files_get_link; }
 
 	inode->i_op = &proc_map_files_link_inode_operations;
 	inode->i_size = 64;
@@ -2325,36 +2601,40 @@ static struct dentry *proc_map_files_lookup(struct inode *dir,
 	unsigned long vm_start, vm_end;
 	struct vm_area_struct *vma;
 	struct task_struct *task;
-	struct dentry *result;
+	struct dentry *__single result;
 	struct mm_struct *mm;
 
-	result = ERR_PTR(-ENOENT);
+	__unsafe { result = ERR_PTR(-ENOENT); }
 	task = get_proc_task(dir);
 	if (!task)
 		goto out;
 
-	result = ERR_PTR(-ENOENT);
+	__unsafe { result = ERR_PTR(-ENOENT); }
 	if (dname_to_vma_addr(dentry, &vm_start, &vm_end))
 		goto out_put_task;
 
 	mm = mm_access(task, PTRACE_MODE_READ_FSCREDS);
 	if (IS_ERR(mm)) {
-		result = ERR_CAST(mm);
+		__unsafe { result = ERR_CAST(mm); }
 		goto out_put_task;
 	}
 
-	result = ERR_PTR(-EINTR);
+	__unsafe { result = ERR_PTR(-EINTR); }
 	if (mmap_read_lock_killable(mm))
 		goto out_put_mm;
 
-	result = ERR_PTR(-ENOENT);
+	__unsafe { result = ERR_PTR(-ENOENT); }
 	vma = find_exact_vma(mm, vm_start, vm_end);
 	if (!vma)
 		goto out_no_vma;
 
-	if (vma->vm_file)
-		result = proc_map_files_instantiate(dentry, task,
-				(void *)(unsigned long)vma->vm_file->f_mode);
+	if (vma->vm_file) {
+		__unsafe {
+			result = proc_map_files_instantiate(dentry, task,
+					__unsafe_forge_single(void *,
+						(unsigned long)vma->vm_file->f_mode));
+		}
+	}
 
 out_no_vma:
 	mmap_read_unlock(mm);
@@ -2428,7 +2708,7 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 		if (++pos <= ctx->pos)
 			continue;
 
-		p = genradix_ptr_alloc(&fa, nr_files++, GFP_KERNEL);
+		__unsafe { p = genradix_ptr_alloc(&fa, nr_files++, GFP_KERNEL); }
 		if (!p) {
 			ret = -ENOMEM;
 			mmap_read_unlock(mm);
@@ -2445,6 +2725,23 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 		char buf[4 * sizeof(long) + 2];	/* max: %lx-%lx\0 */
 		unsigned int len;
 
+#ifdef __SAFE_C__
+		__unsafe { p = genradix_ptr(&fa, i); }
+		if (!p)
+			break;
+		len = snprintf(buf, sizeof(buf), "%lx-%lx", p->start, p->end);
+		{
+			bool ok;
+			__unsafe {
+				ok = proc_fill_cache(file, ctx,
+					__unsafe_forge_null_terminated(const char *, buf),
+					len, proc_map_files_instantiate, task,
+					__unsafe_forge_single(void *, (unsigned long)p->mode));
+			}
+			if (!ok)
+				break;
+		}
+#else
 		p = genradix_ptr(&fa, i);
 		len = snprintf(buf, sizeof(buf), "%lx-%lx", p->start, p->end);
 		if (!proc_fill_cache(file, ctx,
@@ -2453,6 +2750,7 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 				      task,
 				      (void *)(unsigned long)p->mode))
 			break;
+#endif
 		ctx->pos++;
 	}
 
@@ -2618,7 +2916,13 @@ out:
 
 static int timerslack_ns_show(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	struct inode *__single inode;
+
+	__unsafe { inode = m->private; }
+#else
 	struct inode *inode = m->private;
+#endif
 	struct task_struct *p;
 	int err = 0;
 
@@ -2652,7 +2956,7 @@ out:
 
 static int timerslack_ns_open(struct inode *inode, struct file *filp)
 {
-	return single_open(filp, timerslack_ns_show, inode);
+	__unsafe { return single_open(filp, timerslack_ns_show, inode); }
 }
 
 static const struct file_operations proc_pid_set_timerslack_ns_operations = {
@@ -2666,21 +2970,29 @@ static const struct file_operations proc_pid_set_timerslack_ns_operations = {
 static struct dentry *proc_pident_instantiate(struct dentry *dentry,
 	struct task_struct *task, const void *ptr)
 {
+#ifdef __SAFE_C__
+	const struct pid_entry *__single p;
+
+	__unsafe { p = ptr; }
+#else
 	const struct pid_entry *p = ptr;
+#endif
 	struct inode *inode;
 	struct proc_inode *ei;
 
 	inode = proc_pid_make_inode(dentry->d_sb, task, p->mode);
-	if (!inode)
-		return ERR_PTR(-ENOENT);
+	if (!inode) {
+		__unsafe { return ERR_PTR(-ENOENT); }
+	}
 
 	ei = PROC_I(inode);
 	if (S_ISDIR(inode->i_mode))
 		set_nlink(inode, 2);	/* Use getattr to fix if necessary */
 	if (p->iop)
 		inode->i_op = p->iop;
-	if (p->fop)
-		inode->i_fop = p->fop;
+	if (p->fop) {
+		__unsafe { inode->i_fop = p->fop; }
+	}
 	ei->op = p->op;
 	pid_update_inode(task, inode);
 	return d_splice_alias_ops(inode, dentry, &pid_dentry_operations);
@@ -2692,7 +3004,13 @@ static struct dentry *proc_pident_lookup(struct inode *dir,
 					 const struct pid_entry *end)
 {
 	struct task_struct *task = get_proc_task(dir);
+#ifdef __SAFE_C__
+	struct dentry *__single res;
+
+	__unsafe { res = ERR_PTR(-ENOENT); }
+#else
 	struct dentry *res = ERR_PTR(-ENOENT);
+#endif
 
 	if (!task)
 		goto out_no_task;
@@ -2701,6 +3019,28 @@ static struct dentry *proc_pident_lookup(struct inode *dir,
 	 * Yes, it does not scale. And it should not. Don't add
 	 * new entries into /proc/<tgid>/ without very good reasons.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		const struct pid_entry *__bidi_indexable cur =
+			__unsafe_forge_bidi_indexable(const struct pid_entry *, p,
+						      (size_t)(end - p) * sizeof(struct pid_entry));
+		const struct pid_entry *__bidi_indexable cur_end =
+			__unsafe_forge_bidi_indexable(const struct pid_entry *, end, 0);
+
+		while (cur < cur_end) {
+			if (cur->len == dentry->d_name.len &&
+			    !memcmp(__unsafe_forge_bidi_indexable(const void *,
+								  dentry->d_name.name,
+								  cur->len),
+				    __unsafe_forge_bidi_indexable(const void *, cur->name, cur->len),
+				    cur->len)) {
+				res = proc_pident_instantiate(dentry, task, cur);
+				break;
+			}
+			cur++;
+		}
+	}
+#else
 	for (; p < end; p++) {
 		if (p->len != dentry->d_name.len)
 			continue;
@@ -2709,6 +3049,7 @@ static struct dentry *proc_pident_lookup(struct inode *dir,
 			break;
 		}
 	}
+#endif
 	put_task_struct(task);
 out_no_task:
 	return res;
@@ -2729,12 +3070,28 @@ static int proc_pident_readdir(struct file *file, struct dir_context *ctx,
 	if (ctx->pos >= nents + 2)
 		goto out;
 
+#ifdef __SAFE_C__
+	{
+		const struct pid_entry *__bidi_indexable base;
+		const struct pid_entry *__bidi_indexable end;
+
+		__unsafe { base = __unsafe_forge_bidi_indexable(const struct pid_entry *, ents, (size_t)nents * sizeof(struct pid_entry)); }
+		end = base + nents;
+		for (p = base + (ctx->pos - 2); p < end; p++) {
+			if (!proc_fill_cache(file, ctx, p->name, p->len,
+					proc_pident_instantiate, task, p))
+				break;
+			ctx->pos++;
+		}
+	}
+#else
 	for (p = ents + (ctx->pos - 2); p < ents + nents; p++) {
 		if (!proc_fill_cache(file, ctx, p->name, p->len,
 				proc_pident_instantiate, task, p))
 			break;
 		ctx->pos++;
 	}
+#endif
 out:
 	put_task_struct(task);
 	return 0;
@@ -3024,12 +3381,34 @@ static int do_io_accounting(struct task_struct *task, struct seq_file *m, int wh
 		struct task_struct *t;
 
 		guard(rcu)();
+#ifdef __SAFE_C__
+		{
+			unsigned int __seq = read_seqbegin(&sig->stats_lock);
+			bool __locked = false;
+			unsigned long __sflags = 0;
+
+			for (;;) {
+				acct = sig->ioac;
+				__for_each_thread(sig, t)
+					task_io_accounting_add(&acct, &t->ioac);
+				if (__locked) {
+					spin_unlock_irqrestore(&sig->stats_lock.lock, __sflags);
+					break;
+				}
+				if (!read_seqretry(&sig->stats_lock, __seq))
+					break;
+				spin_lock_irqsave(&sig->stats_lock.lock, __sflags);
+				__locked = true;
+			}
+		}
+#else
 		scoped_seqlock_read (&sig->stats_lock, ss_lock_irqsave) {
 			acct = sig->ioac;
 			__for_each_thread(sig, t)
 				task_io_accounting_add(&acct, &t->ioac);
 
 		}
+#endif
 	} else {
 		acct = task->ioac;
 	}
@@ -3413,8 +3792,9 @@ static const struct file_operations proc_tgid_base_operations = {
 
 struct pid *tgid_pidfd_to_pid(const struct file *file)
 {
-	if (file->f_op != &proc_tgid_base_operations)
-		return ERR_PTR(-EBADF);
+	if (file->f_op != &proc_tgid_base_operations) {
+		__unsafe { return ERR_PTR(-EBADF); }
+	}
 
 	return proc_pid(file_inode(file));
 }
@@ -3464,11 +3844,12 @@ static struct dentry *proc_pid_instantiate(struct dentry * dentry,
 
 	inode = proc_pid_make_base_inode(dentry->d_sb, task,
 					 S_IFDIR | S_IRUGO | S_IXUGO);
-	if (!inode)
-		return ERR_PTR(-ENOENT);
+	if (!inode) {
+		__unsafe { return ERR_PTR(-ENOENT); }
+	}
 
 	inode->i_op = &proc_tgid_base_inode_operations;
-	inode->i_fop = &proc_tgid_base_operations;
+	__unsafe { inode->i_fop = &proc_tgid_base_operations; }
 	inode->i_flags|=S_IMMUTABLE;
 
 	set_nlink(inode, nlink_tgid);
@@ -3483,9 +3864,18 @@ struct dentry *proc_pid_lookup(struct dentry *dentry, unsigned int flags)
 	unsigned tgid;
 	struct proc_fs_info *fs_info;
 	struct pid_namespace *ns;
+#ifdef __SAFE_C__
+	struct dentry *__single result;
+
+	__unsafe {
+		result = ERR_PTR(-ENOENT);
+		tgid = name_to_int(&dentry->d_name);
+	}
+#else
 	struct dentry *result = ERR_PTR(-ENOENT);
 
 	tgid = name_to_int(&dentry->d_name);
+#endif
 	if (tgid == ~0U)
 		goto out;
 
@@ -3505,7 +3895,11 @@ struct dentry *proc_pid_lookup(struct dentry *dentry, unsigned int flags)
 			goto out_put_task;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe { result = proc_pid_instantiate(dentry, task, 0); }
+#else
 	result = proc_pid_instantiate(dentry, task, NULL);
+#endif
 out_put_task:
 	put_task_struct(task);
 out:
@@ -3535,7 +3929,11 @@ static bool next_tgid(struct tgid_iter *it)
 {
 	if (it->task) {
 		put_task_struct(it->task);
+#ifdef __SAFE_C__
+		__unsafe { it->task = 0; }
+#else
 		it->task = NULL;
+#endif
 	}
 
 	rcu_read_lock();
@@ -3543,6 +3941,18 @@ static bool next_tgid(struct tgid_iter *it)
 		it->tgid += 1;
 		const auto pid = find_ge_pid(it->tgid, it->pid_ns);
 		if (pid) {
+#ifdef __SAFE_C__
+			struct task_struct *__safec_nullable task;
+
+			it->tgid = pid_nr_ns(pid, it->pid_ns);
+			task = pid_task(pid, PIDTYPE_TGID);
+			if (task) {
+				it->task = task;
+				get_task_struct(it->task);
+				rcu_read_unlock();
+				return true;
+			}
+#else
 			it->tgid = pid_nr_ns(pid, it->pid_ns);
 			it->task = pid_task(pid, PIDTYPE_TGID);
 			if (it->task) {
@@ -3550,6 +3960,7 @@ static bool next_tgid(struct tgid_iter *it)
 				rcu_read_unlock();
 				return true;
 			}
+#endif
 		} else {
 			rcu_read_unlock();
 			return false;
@@ -3591,11 +4002,26 @@ int proc_pid_readdir(struct file *file, struct dir_context *ctx)
 
 		len = snprintf(name, sizeof(name), "%u", iter.tgid);
 		ctx->pos = iter.tgid + TGID_OFFSET;
+#ifdef __SAFE_C__
+		{
+			bool ok;
+			__unsafe {
+				ok = proc_fill_cache(file, ctx,
+					__unsafe_forge_null_terminated(const char *, name),
+					len, proc_pid_instantiate, iter.task, 0);
+			}
+			if (!ok) {
+				put_task_struct(iter.task);
+				return 0;
+			}
+		}
+#else
 		if (!proc_fill_cache(file, ctx, name, len,
 				     proc_pid_instantiate, iter.task, NULL)) {
 			put_task_struct(iter.task);
 			return 0;
 		}
+#endif
 	}
 	ctx->pos = PID_MAX_LIMIT + TGID_OFFSET;
 	return 0;
@@ -3775,11 +4201,12 @@ static struct dentry *proc_task_instantiate(struct dentry *dentry,
 	struct inode *inode;
 	inode = proc_pid_make_base_inode(dentry->d_sb, task,
 					 S_IFDIR | S_IRUGO | S_IXUGO);
-	if (!inode)
-		return ERR_PTR(-ENOENT);
+	if (!inode) {
+		__unsafe { return ERR_PTR(-ENOENT); }
+	}
 
 	inode->i_op = &proc_tid_base_inode_operations;
-	inode->i_fop = &proc_tid_base_operations;
+	__unsafe { inode->i_fop = &proc_tid_base_operations; }
 	inode->i_flags |= S_IMMUTABLE;
 
 	set_nlink(inode, nlink_tid);
@@ -3795,12 +4222,18 @@ static struct dentry *proc_task_lookup(struct inode *dir, struct dentry * dentry
 	unsigned tid;
 	struct proc_fs_info *fs_info;
 	struct pid_namespace *ns;
+#ifdef __SAFE_C__
+	struct dentry *__single result;
+
+	__unsafe { result = ERR_PTR(-ENOENT); }
+#else
 	struct dentry *result = ERR_PTR(-ENOENT);
+#endif
 
 	if (!leader)
 		goto out_no_task;
 
-	tid = name_to_int(&dentry->d_name);
+	__unsafe { tid = name_to_int(&dentry->d_name); }
 	if (tid == ~0U)
 		goto out;
 
@@ -3816,7 +4249,11 @@ static struct dentry *proc_task_lookup(struct inode *dir, struct dentry * dentry
 	if (!same_thread_group(leader, task))
 		goto out_drop_task;
 
+#ifdef __SAFE_C__
+	__unsafe { result = proc_task_instantiate(dentry, task, 0); }
+#else
 	result = proc_task_instantiate(dentry, task, NULL);
+#endif
 out_drop_task:
 	put_task_struct(task);
 out:
@@ -3837,6 +4274,71 @@ out_no_task:
  * In the case of a seek we start with the leader and walk nr
  * threads past it.
  */
+#ifdef __SAFE_C__
+static struct task_struct *__safec_nullable first_tid(struct pid *pid, int tid, loff_t f_pos,
+					struct pid_namespace *ns)
+{
+	struct task_struct *__safec_nullable pos;
+	struct task_struct *task;
+	unsigned long nr = f_pos;
+
+	if (nr != f_pos)	/* 32bit overflow? */
+		return 0;
+
+	rcu_read_lock();
+	task = pid_task(pid, PIDTYPE_PID);
+	if (!task)
+		goto fail;
+
+	/* Attempt to start with the tid of a thread */
+	if (tid && nr) {
+		pos = find_task_by_pid_ns(tid, ns);
+		if (pos && same_thread_group(pos, task))
+			goto found;
+	}
+
+	/* If nr exceeds the number of threads there is nothing todo */
+	if (nr >= get_nr_threads(task))
+		goto fail;
+
+	/* If we haven't found our starting place yet start
+	 * with the leader and walk nr threads forward.
+	 */
+	for_each_thread(task, pos) {
+		if (!nr--)
+			goto found;
+	}
+fail:
+	pos = 0;
+	goto out;
+found:
+	if (pos)
+		get_task_struct(pos);
+out:
+	rcu_read_unlock();
+	return pos;
+}
+
+/*
+ * Find the next thread in the thread list.
+ * Return NULL if there is an error or no next thread.
+ *
+ * The reference to the input task_struct is released.
+ */
+static struct task_struct *__safec_nullable next_tid(struct task_struct *start)
+{
+	struct task_struct *__safec_nullable pos = 0;
+	rcu_read_lock();
+	if (pid_alive(start)) {
+		pos = __next_thread(start);
+		if (pos)
+			get_task_struct(pos);
+	}
+	rcu_read_unlock();
+	put_task_struct(start);
+	return pos;
+}
+#else
 static struct task_struct *first_tid(struct pid *pid, int tid, loff_t f_pos,
 					struct pid_namespace *ns)
 {
@@ -3873,7 +4375,8 @@ fail:
 	pos = NULL;
 	goto out;
 found:
-	get_task_struct(pos);
+	if (pos)
+		get_task_struct(pos);
 out:
 	rcu_read_unlock();
 	return pos;
@@ -3898,12 +4401,13 @@ static struct task_struct *next_tid(struct task_struct *start)
 	put_task_struct(start);
 	return pos;
 }
+#endif
 
 /* for the /proc/TGID/task/ directories */
 static int proc_task_readdir(struct file *file, struct dir_context *ctx)
 {
 	struct inode *inode = file_inode(file);
-	struct task_struct *task;
+	struct task_struct *__safec_nullable task;
 	struct pid_namespace *ns;
 	int tid;
 
@@ -3918,7 +4422,11 @@ static int proc_task_readdir(struct file *file, struct dir_context *ctx)
 	 */
 	ns = proc_pid_ns(inode->i_sb);
 	tid = (int)(intptr_t)file->private_data;
+#ifdef __SAFE_C__
+	__unsafe { file->private_data = 0; }
+#else
 	file->private_data = NULL;
+#endif
 	for (task = first_tid(proc_pid(inode), tid, ctx->pos - 2, ns);
 	     task;
 	     task = next_tid(task), ctx->pos++) {
@@ -3929,6 +4437,25 @@ static int proc_task_readdir(struct file *file, struct dir_context *ctx)
 		if (!tid)
 			continue;	/* The task has just exited. */
 		len = snprintf(name, sizeof(name), "%d", tid);
+#ifdef __SAFE_C__
+		{
+			bool ok;
+			__unsafe {
+				ok = proc_fill_cache(file, ctx,
+					__unsafe_forge_null_terminated(const char *, name),
+					len, proc_task_instantiate, task, 0);
+			}
+			if (!ok) {
+				/* returning this tgid failed, save it as the first
+				 * pid for the next readir call */
+				__unsafe {
+					file->private_data = __unsafe_forge_single(void *, (intptr_t)tid);
+				}
+				put_task_struct(task);
+				break;
+			}
+		}
+#else
 		if (!proc_fill_cache(file, ctx, name, len,
 				proc_task_instantiate, task, NULL)) {
 			/* returning this tgid failed, save it as the first
@@ -3937,6 +4464,7 @@ static int proc_task_readdir(struct file *file, struct dir_context *ctx)
 			put_task_struct(task);
 			break;
 		}
+#endif
 	}
 
 	return 0;
@@ -3946,8 +4474,14 @@ static int proc_task_getattr(const struct mnt_idmap *idmap,
 			     const struct path *path, struct kstat *stat,
 			     u32 request_mask, unsigned int query_flags)
 {
-	struct inode *inode = d_inode(path->dentry);
-	struct task_struct *p = get_proc_task(inode);
+	struct dentry *__safec_nullable dentry = path->dentry;
+	struct inode *inode;
+	struct task_struct *p;
+
+	if (!dentry)
+		return -ENOENT;
+	inode = d_inode(dentry);
+	p = get_proc_task(inode);
 	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
 
 	if (p) {
@@ -3972,7 +4506,7 @@ static loff_t proc_dir_llseek(struct file *file, loff_t offset, int whence)
 
 	off = generic_llseek_cookie(file, offset, whence, &cookie);
 	WARN_ON_ONCE(cookie > INT_MAX);
-	file->private_data = (void *)(intptr_t)cookie; /* serialized by f_pos_lock */
+	__unsafe { file->private_data = __unsafe_forge_single(void *, (intptr_t)cookie); } /* serialized by f_pos_lock */
 	return off;
 }
 

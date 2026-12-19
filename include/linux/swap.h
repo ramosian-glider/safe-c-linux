@@ -156,8 +156,15 @@ struct reclaim_state {
  */
 static inline void mm_account_reclaimed_pages(unsigned long pages)
 {
+#ifdef __SAFE_C__
+	struct reclaim_state *__safec_nullable rs = current->reclaim_state;
+
+	if (rs)
+		rs->reclaimed += pages;
+#else
 	if (current->reclaim_state)
 		current->reclaim_state->reclaimed += pages;
+#endif
 }
 
 #ifdef __KERNEL__
@@ -284,7 +291,12 @@ struct swap_info_struct {
 static inline
 swp_entry_t folio_swap_entry(const struct folio *folio, unsigned long idx)
 {
+#ifdef __SAFE_C__
+	swp_entry_t entry;
+	__unsafe { entry = folio->swap; }
+#else
 	swp_entry_t entry = folio->swap;
+#endif
 
 	VM_WARN_ON_ONCE_FOLIO(idx >= folio_nr_pages(folio), folio);
 	entry.val += idx;
@@ -439,7 +451,7 @@ static inline void put_swap_device(struct swap_info_struct *si)
 
 #else /* CONFIG_SWAP */
 static inline void swap_writeback_dropbehind_folio(struct folio *folio) {}
-static inline struct swap_info_struct *get_swap_device(swp_entry_t entry)
+static inline struct swap_info_struct *__safec_nullable get_swap_device(swp_entry_t entry)
 {
 	return NULL;
 }

@@ -175,7 +175,8 @@ extern const char *const lockdown_reasons[LOCKDOWN_CONFIDENTIALITY_MAX+1];
 /* These functions are in security/commoncap.c */
 extern int cap_capable(const struct cred *cred, struct user_namespace *ns,
 		       int cap, unsigned int opts);
-extern int cap_settime(const struct timespec64 *ts, const struct timezone *tz);
+extern int cap_settime(const struct timespec64 *ts,
+		       const struct timezone *__safec_nullable tz);
 extern int cap_ptrace_access_check(struct task_struct *child, unsigned int mode);
 extern int cap_ptrace_traceme(struct task_struct *parent);
 extern int cap_capget(const struct task_struct *target, kernel_cap_t *effective,
@@ -201,7 +202,7 @@ extern int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 extern int cap_task_setscheduler(struct task_struct *p);
 extern int cap_task_setioprio(struct task_struct *p, int ioprio);
 extern int cap_task_setnice(struct task_struct *p, int nice);
-extern int cap_vm_enough_memory(struct mm_struct *mm, long pages);
+extern int cap_vm_enough_memory(struct mm_struct *__safec_nullable mm, long pages);
 
 struct msghdr;
 struct sk_buff;
@@ -355,8 +356,9 @@ int security_capable(const struct cred *cred,
 int security_quotactl(int cmds, int type, int id, const struct super_block *sb);
 int security_quota_on(struct dentry *dentry);
 int security_syslog(int type);
-int security_settime64(const struct timespec64 *ts, const struct timezone *tz);
-int security_vm_enough_memory_mm(struct mm_struct *mm, long pages);
+int security_settime64(const struct timespec64 *ts,
+		       const struct timezone *__safec_nullable tz);
+int security_vm_enough_memory_mm(struct mm_struct *__safec_nullable mm, long pages);
 int security_bprm_creds_for_exec(struct linux_binprm *bprm);
 int security_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file);
 int security_bprm_check(struct linux_binprm *bprm);
@@ -368,10 +370,11 @@ int security_fs_context_parse_param(struct fs_context *fc, struct fs_parameter *
 int security_sb_alloc(struct super_block *sb);
 void security_sb_delete(struct super_block *sb);
 void security_sb_free(struct super_block *sb);
-void security_free_mnt_opts(void **mnt_opts);
-int security_sb_eat_lsm_opts(char *options, void **mnt_opts);
-int security_sb_mnt_opts_compat(struct super_block *sb, void *mnt_opts);
-int security_sb_remount(struct super_block *sb, void *mnt_opts);
+void security_free_mnt_opts(void *__safec_nullable *mnt_opts);
+int security_sb_eat_lsm_opts(char *options, void *__safec_nullable *mnt_opts);
+int security_sb_mnt_opts_compat(struct super_block *sb,
+				void *__safec_nullable mnt_opts);
+int security_sb_remount(struct super_block *sb, void *__safec_nullable mnt_opts);
 int security_sb_kern_mount(const struct super_block *sb);
 int security_sb_show_options(struct seq_file *m, struct super_block *sb);
 int security_sb_statfs(struct dentry *dentry);
@@ -380,9 +383,9 @@ int security_sb_mount(const char *dev_name, const struct path *path,
 int security_sb_umount(struct vfsmount *mnt, int flags);
 int security_sb_pivotroot(const struct path *old_path, const struct path *new_path);
 int security_sb_set_mnt_opts(struct super_block *sb,
-				void *mnt_opts,
+				void *__safec_nullable mnt_opts,
 				unsigned long kern_flags,
-				unsigned long *set_kern_flags);
+				unsigned long *__safec_nullable set_kern_flags);
 int security_sb_clone_mnt_opts(const struct super_block *oldsb,
 				struct super_block *newsb,
 				unsigned long kern_flags,
@@ -401,8 +404,9 @@ int security_path_notify(const struct path *path, u64 mask,
 int security_inode_alloc(struct inode *inode, gfp_t gfp);
 void security_inode_free(struct inode *inode);
 int security_inode_init_security(struct inode *inode, struct inode *dir,
-				 const struct qstr *qstr,
-				 initxattrs initxattrs, void *fs_data);
+				 const struct qstr *__safec_nullable qstr,
+				 initxattrs __safec_nullable initxattrs,
+				 void *__safec_nullable fs_data);
 int security_inode_init_security_anon(struct inode *inode,
 				      const struct qstr *name,
 				      const struct inode *context_inode);
@@ -540,8 +544,9 @@ int security_task_setrlimit(struct task_struct *p, unsigned int resource,
 int security_task_setscheduler(struct task_struct *p);
 int security_task_getscheduler(struct task_struct *p);
 int security_task_movememory(struct task_struct *p);
-int security_task_kill(struct task_struct *p, struct kernel_siginfo *info,
-			int sig, const struct cred *cred);
+int security_task_kill(struct task_struct *p,
+		       struct kernel_siginfo *__safec_nullable info,
+		       int sig, const struct cred *__safec_nullable cred);
 int security_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 			unsigned long arg4, unsigned long arg5);
 void security_task_to_inode(struct task_struct *p, struct inode *inode);
@@ -631,7 +636,7 @@ static inline u64 lsm_name_to_attr(const char *name)
 	return LSM_ATTR_UNDEF;
 }
 
-static inline void security_free_mnt_opts(void **mnt_opts)
+static inline void security_free_mnt_opts(void *__safec_nullable *mnt_opts)
 {
 }
 
@@ -727,12 +732,12 @@ static inline int security_syslog(int type)
 }
 
 static inline int security_settime64(const struct timespec64 *ts,
-				     const struct timezone *tz)
+				     const struct timezone *__safec_nullable tz)
 {
 	return cap_settime(ts, tz);
 }
 
-static inline int security_vm_enough_memory_mm(struct mm_struct *mm, long pages)
+static inline int security_vm_enough_memory_mm(struct mm_struct *__safec_nullable mm, long pages)
 {
 	return __vm_enough_memory(mm, pages, !cap_vm_enough_memory(mm, pages));
 }
@@ -789,19 +794,19 @@ static inline void security_sb_free(struct super_block *sb)
 { }
 
 static inline int security_sb_eat_lsm_opts(char *options,
-					   void **mnt_opts)
+					   void *__safec_nullable *mnt_opts)
 {
 	return 0;
 }
 
 static inline int security_sb_remount(struct super_block *sb,
-				      void *mnt_opts)
+				      void *__safec_nullable mnt_opts)
 {
 	return 0;
 }
 
 static inline int security_sb_mnt_opts_compat(struct super_block *sb,
-					      void *mnt_opts)
+					      void *__safec_nullable mnt_opts)
 {
 	return 0;
 }
@@ -842,9 +847,9 @@ static inline int security_sb_pivotroot(const struct path *old_path,
 }
 
 static inline int security_sb_set_mnt_opts(struct super_block *sb,
-					   void *mnt_opts,
+					   void *__safec_nullable mnt_opts,
 					   unsigned long kern_flags,
-					   unsigned long *set_kern_flags)
+					   unsigned long *__safec_nullable set_kern_flags)
 {
 	return 0;
 }
@@ -897,9 +902,9 @@ static inline int security_dentry_create_files_as(struct dentry *dentry,
 
 static inline int security_inode_init_security(struct inode *inode,
 						struct inode *dir,
-						const struct qstr *qstr,
-						const initxattrs xattrs,
-						void *fs_data)
+						const struct qstr *__safec_nullable qstr,
+						const initxattrs __safec_nullable xattrs,
+						void *__safec_nullable fs_data)
 {
 	return 0;
 }
@@ -1424,8 +1429,9 @@ static inline int security_task_movememory(struct task_struct *p)
 }
 
 static inline int security_task_kill(struct task_struct *p,
-				     struct kernel_siginfo *info, int sig,
-				     const struct cred *cred)
+				     struct kernel_siginfo *__safec_nullable info,
+				     int sig,
+				     const struct cred *__safec_nullable cred)
 {
 	return 0;
 }
@@ -2280,47 +2286,69 @@ static inline void security_audit_rule_free(void *lsmrule)
 #endif /* CONFIG_SECURITY */
 #endif /* CONFIG_AUDIT */
 
+#ifdef __SAFE_C__
+__unsafe static inline struct dentry *__safec_dentry_err_ptr(long err)
+{
+	return (struct dentry *)ERR_PTR(err);
+}
+#endif
+
 #ifdef CONFIG_SECURITYFS
 
 extern struct dentry *securityfs_create_file(const char *name, umode_t mode,
-					     struct dentry *parent, void *data,
-					     const struct file_operations *fops);
-extern struct dentry *securityfs_create_dir(const char *name, struct dentry *parent);
+					     struct dentry *__safec_nullable parent,
+					     void *__safec_nullable data,
+					     const struct file_operations *__safec_nullable fops);
+extern struct dentry *securityfs_create_dir(const char *name,
+					    struct dentry *__safec_nullable parent);
 struct dentry *securityfs_create_symlink(const char *name,
-					 struct dentry *parent,
-					 const char *target,
-					 const struct inode_operations *iops);
-extern void securityfs_remove(struct dentry *dentry);
+					 struct dentry *__safec_nullable parent,
+					 const char *__safec_nullable target,
+					 const struct inode_operations *__safec_nullable iops);
+extern void securityfs_remove(struct dentry *__safec_nullable dentry);
 
 #else /* CONFIG_SECURITYFS */
 
 static inline struct dentry *securityfs_create_dir(const char *name,
-						   struct dentry *parent)
+						   struct dentry *__safec_nullable parent)
 {
+#ifdef __SAFE_C__
+	return __safec_dentry_err_ptr(-ENODEV);
+#else
 	return ERR_PTR(-ENODEV);
+#endif
 }
 
 static inline struct dentry *securityfs_create_file(const char *name,
 						    umode_t mode,
-						    struct dentry *parent,
-						    void *data,
-						    const struct file_operations *fops)
+						    struct dentry *__safec_nullable parent,
+						    void *__safec_nullable data,
+						    const struct file_operations *__safec_nullable fops)
 {
+#ifdef __SAFE_C__
+	return __safec_dentry_err_ptr(-ENODEV);
+#else
 	return ERR_PTR(-ENODEV);
+#endif
 }
 
 static inline struct dentry *securityfs_create_symlink(const char *name,
-					struct dentry *parent,
-					const char *target,
-					const struct inode_operations *iops)
+					struct dentry *__safec_nullable parent,
+					const char *__safec_nullable target,
+					const struct inode_operations *__safec_nullable iops)
 {
+#ifdef __SAFE_C__
+	return __safec_dentry_err_ptr(-ENODEV);
+#else
 	return ERR_PTR(-ENODEV);
+#endif
 }
 
-static inline void securityfs_remove(struct dentry *dentry)
+static inline void securityfs_remove(struct dentry *__safec_nullable dentry)
 {}
 
 #endif
+
 
 #ifdef CONFIG_BPF_SYSCALL
 union bpf_attr;

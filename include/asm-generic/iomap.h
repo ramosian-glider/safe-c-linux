@@ -69,7 +69,7 @@ extern void iowrite32_rep(void __iomem *port, const void *buf, unsigned long cou
 
 #ifdef CONFIG_HAS_IOPORT_MAP
 /* Create a virtual mapping cookie for an IO port range */
-extern void __iomem *ioport_map(unsigned long port, unsigned int nr);
+extern void __iomem *__safec_nullable ioport_map(unsigned long port, unsigned int nr);
 extern void ioport_unmap(void __iomem *);
 #endif
 
@@ -84,7 +84,7 @@ extern void ioport_unmap(void __iomem *);
 #ifndef ioremap_np
 /* See the comment in asm-generic/io.h about ioremap_np(). */
 #define ioremap_np ioremap_np
-static inline void __iomem *ioremap_np(phys_addr_t offset, size_t size)
+static inline void __iomem *__safec_nullable ioremap_np(phys_addr_t offset, size_t size)
 {
 	return NULL;
 }

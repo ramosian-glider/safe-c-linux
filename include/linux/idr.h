@@ -113,10 +113,10 @@ static inline void idr_set_cursor(struct idr *idr, unsigned int val)
 
 void idr_preload(gfp_t gfp_mask);
 
-int idr_alloc(struct idr *, void *ptr, int start, int end, gfp_t);
-int __must_check idr_alloc_u32(struct idr *, void *ptr, u32 *id,
+int idr_alloc(struct idr *, void *__safec_nullable ptr, int start, int end, gfp_t);
+int __must_check idr_alloc_u32(struct idr *, void *__safec_nullable ptr, u32 *id,
 				unsigned long max, gfp_t);
-int idr_alloc_cyclic(struct idr *, void *ptr, int start, int end, gfp_t);
+int idr_alloc_cyclic(struct idr *, void *__safec_nullable ptr, int start, int end, gfp_t);
 void *idr_remove(struct idr *, unsigned long id);
 void *idr_find(const struct idr *, unsigned long id);
 int idr_for_each(const struct idr *,
@@ -140,7 +140,7 @@ DEFINE_CLASS(idr_alloc, struct __class_idr,
 	     	.idr = idr,
 		.id = idr_alloc(idr, ptr, start, end, gfp),
 	     }),
-	     struct idr *idr, void *ptr, int start, int end, gfp_t gfp);
+	     struct idr *idr, void *__safec_nullable ptr, int start, int end, gfp_t gfp);
 
 /**
  * idr_init_base() - Initialise an IDR.

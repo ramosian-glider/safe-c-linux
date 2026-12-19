@@ -89,6 +89,10 @@
 # define __my_cpu_type(var)	typeof(var)
 # define __my_cpu_ptr(ptr)	(ptr)
 # define __my_cpu_var(var)	(var)
+#elif defined(__SAFE_C__) && !defined(CONFIG_SMP)
+# define __my_cpu_type(var)	typeof(var) __percpu_seg_override
+# define __my_cpu_ptr(ptr)	(ptr)
+# define __my_cpu_var(var)	(var)
 #else
 # define __my_cpu_type(var)	typeof(var) __percpu_seg_override
 # define __my_cpu_ptr(ptr)	(__my_cpu_type(*(ptr))*)(__force uintptr_t)(ptr)
@@ -144,6 +148,40 @@ do {										\
 
 #else /* !CONFIG_USE_X86_SEG_SUPPORT: */
 
+#ifdef __SAFE_C__
+#define __raw_cpu_read(size, qual, _var)				\
+({									\
+	__pcpu_type_##size pfo_val__;					\
+	TYPEOF_UNQUAL(_var) __safec_ret__;				\
+									\
+	__unsafe {							\
+		asm qual (__pcpu_op_##size("mov")			\
+			  __percpu_arg([var]) ", %[val]"		\
+		    : [val] __pcpu_reg_##size("=", pfo_val__)		\
+		    : [var] "m" (__my_cpu_var(_var)));			\
+		__builtin_memcpy(&__safec_ret__, &pfo_val__,		\
+				 sizeof(__safec_ret__));		\
+	}								\
+	__safec_ret__;							\
+})
+
+#define __raw_cpu_write(size, qual, _var, _val)				\
+do {									\
+	__unsafe {							\
+		__pcpu_type_##size pto_val__ = __pcpu_cast_##size(_val); \
+									\
+		if (0) {						\
+			TYPEOF_UNQUAL(_var) pto_tmp__;			\
+			pto_tmp__ = (_val);				\
+			(void)pto_tmp__;				\
+		}							\
+		asm qual (__pcpu_op_##size("mov") "%[val], "		\
+			  __percpu_arg([var])				\
+		    : [var] "=m" (__my_cpu_var(_var))			\
+		    : [val] __pcpu_reg_imm_##size(pto_val__));		\
+	}								\
+} while (0)
+#else /* !__SAFE_C__ */
 #define __raw_cpu_read(size, qual, _var)				\
 ({									\
 	__pcpu_type_##size pfo_val__;					\
@@ -170,15 +208,61 @@ do {									\
 	    : [var] "=m" (__my_cpu_var(_var))				\
 	    : [val] __pcpu_reg_imm_##size(pto_val__));			\
 } while (0)
+#endif /* __SAFE_C__ */
 
 /*
  * The generic per-CPU infrastrucutre is not suitable for
  * reading const-qualified variables.
  */
+#ifdef __SAFE_C__
+#define __raw_cpu_read_const(pcp)	({ BUILD_BUG(); __safec_pcpu_ret(pcp, (TYPEOF_UNQUAL(pcp))0); })
+#else
 #define __raw_cpu_read_const(pcp)	({ BUILD_BUG(); (typeof(pcp))0; })
+#endif
 
 #endif /* CONFIG_USE_X86_SEG_SUPPORT */
 
+#ifdef __SAFE_C__
+#define __raw_cpu_read_stable(size, _var)				\
+({									\
+	__pcpu_type_##size pfo_val__;					\
+	TYPEOF_UNQUAL(_var) __safec_ret__;				\
+									\
+	__unsafe {							\
+		asm(__pcpu_op_##size("mov")				\
+		    __force_percpu_arg(a[var]) ", %[val]"		\
+		    : [val] __pcpu_reg_##size("=", pfo_val__)		\
+		    : [var] "i" ((void *__unsafe_indexable)&(_var)));	\
+		__builtin_memcpy(&__safec_ret__, &pfo_val__,		\
+				 sizeof(__safec_ret__));		\
+	}								\
+	__safec_ret__;							\
+})
+
+#define percpu_unary_op(size, qual, op, _var)				\
+do {									\
+	__unsafe {							\
+		asm qual (__pcpu_op_##size(op) __percpu_arg([var])	\
+		    : [var] "+m" (__my_cpu_var(_var)));			\
+	}								\
+} while (0)
+
+#define percpu_binary_op(size, qual, op, _var, _val)			\
+do {									\
+	__unsafe {							\
+		__pcpu_type_##size pto_val__ = __pcpu_cast_##size(_val); \
+									\
+		if (0) {						\
+			TYPEOF_UNQUAL(_var) pto_tmp__;			\
+			pto_tmp__ = (_val);				\
+			(void)pto_tmp__;				\
+		}							\
+		asm qual (__pcpu_op_##size(op) "%[val], " __percpu_arg([var]) \
+		    : [var] "+m" (__my_cpu_var(_var))			\
+		    : [val] __pcpu_reg_imm_##size(pto_val__));		\
+	}								\
+} while (0)
+#else /* !__SAFE_C__ */
 #define __raw_cpu_read_stable(size, _var)				\
 ({									\
 	__pcpu_type_##size pfo_val__;					\
@@ -210,6 +294,7 @@ do {									\
 	    : [var] "+m" (__my_cpu_var(_var))				\
 	    : [val] __pcpu_reg_imm_##size(pto_val__));			\
 } while (0)
+#endif /* __SAFE_C__ */
 
 /*
  * Generate a per-CPU add to memory instruction and optimize code
@@ -238,6 +323,25 @@ do {									\
 /*
  * Add return operation
  */
+#ifdef __SAFE_C__
+#define percpu_add_return_op(size, qual, _var, _val)			\
+({									\
+	__pcpu_type_##size paro_tmp__ = __pcpu_cast_##size(_val);	\
+	TYPEOF_UNQUAL(_var) __safec_ret__;				\
+									\
+	__unsafe {							\
+		asm qual (__pcpu_op_##size("xadd") "%[tmp], "		\
+			  __percpu_arg([var])				\
+			  : [tmp] __pcpu_reg_##size("+", paro_tmp__),	\
+			    [var] "+m" (__my_cpu_var(_var))		\
+			  : : "memory");				\
+		paro_tmp__ += _val;					\
+		__builtin_memcpy(&__safec_ret__, &paro_tmp__,		\
+				 sizeof(__safec_ret__));		\
+	}								\
+	__safec_ret__;							\
+})
+#else
 #define percpu_add_return_op(size, qual, _var, _val)			\
 ({									\
 	__pcpu_type_##size paro_tmp__ = __pcpu_cast_##size(_val);	\
@@ -249,6 +353,7 @@ do {									\
 		  : : "memory");					\
 	(typeof(_var))(unsigned long) (paro_tmp__ + _val);		\
 })
+#endif
 
 /*
  * raw_cpu_xchg() can use a load-store since
@@ -281,6 +386,47 @@ do {									\
  * CMPXCHG has no such implied lock semantics as a result it is much
  * more efficient for CPU-local operations.
  */
+#ifdef __SAFE_C__
+#define percpu_cmpxchg_op(size, qual, _var, _oval, _nval)		\
+({									\
+	TYPEOF_UNQUAL(_var) __safec_ret__;				\
+	__unsafe {							\
+		__pcpu_type_##size pco_old__ = __pcpu_cast_##size(_oval); \
+		__pcpu_type_##size pco_new__ = __pcpu_cast_##size(_nval); \
+									\
+		asm qual (__pcpu_op_##size("cmpxchg") "%[nval], "	\
+			  __percpu_arg([var])				\
+			  : [oval] "+a" (pco_old__),			\
+			    [var] "+m" (__my_cpu_var(_var))		\
+			  : [nval] __pcpu_reg_##size(, pco_new__)	\
+			  : "memory");					\
+		__builtin_memcpy(&__safec_ret__, &pco_old__,		\
+				 sizeof(__safec_ret__));		\
+	}								\
+	__safec_ret__;							\
+})
+
+#define percpu_try_cmpxchg_op(size, qual, _var, _ovalp, _nval)		\
+({									\
+	bool success;							\
+	__unsafe {							\
+		__pcpu_type_##size *pco_oval__ = (__pcpu_type_##size *)(_ovalp); \
+		__pcpu_type_##size pco_old__ = *pco_oval__;		\
+		__pcpu_type_##size pco_new__ = __pcpu_cast_##size(_nval); \
+									\
+		asm qual (__pcpu_op_##size("cmpxchg") "%[nval], "	\
+			  __percpu_arg([var])				\
+			  : "=@ccz" (success),				\
+			    [oval] "+a" (pco_old__),			\
+			    [var] "+m" (__my_cpu_var(_var))		\
+			  : [nval] __pcpu_reg_##size(, pco_new__)	\
+			  : "memory");					\
+		if (unlikely(!success))					\
+			*pco_oval__ = pco_old__;			\
+	}								\
+	likely(success);						\
+})
+#else /* !__SAFE_C__ */
 #define percpu_cmpxchg_op(size, qual, _var, _oval, _nval)		\
 ({									\
 	__pcpu_type_##size pco_old__ = __pcpu_cast_##size(_oval);	\
@@ -315,6 +461,7 @@ do {									\
 									\
 	likely(success);						\
 })
+#endif /* __SAFE_C__ */
 
 #if defined(CONFIG_X86_32) && !defined(CONFIG_UML)
 

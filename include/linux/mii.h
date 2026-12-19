@@ -50,7 +50,10 @@ extern int generic_mii_ioctl(struct mii_if_info *mii_if,
 
 static inline struct mii_ioctl_data *if_mii(struct ifreq *rq)
 {
-	return (struct mii_ioctl_data *) &rq->ifr_ifru;
+	__unsafe {
+		return __unsafe_forge_single(struct mii_ioctl_data *,
+					     &rq->ifr_ifru);
+	}
 }
 
 /**

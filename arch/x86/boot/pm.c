@@ -18,6 +18,7 @@
  * Invoke the realmode switch hook if present; otherwise
  * disable all interrupts.
  */
+__unsafe
 static void realmode_switch_hook(void)
 {
 	if (boot_params.hdr.realmode_swtch) {
@@ -62,6 +63,7 @@ struct gdt_ptr {
 	u32 ptr;
 } __attribute__((packed));
 
+__unsafe
 static void setup_gdt(void)
 {
 	/* There are machines which are known to not boot with the GDT
@@ -91,6 +93,7 @@ static void setup_gdt(void)
 /*
  * Set up the IDT
  */
+__unsafe
 static void setup_idt(void)
 {
 	static const struct gdt_ptr null_idt = {0, 0};

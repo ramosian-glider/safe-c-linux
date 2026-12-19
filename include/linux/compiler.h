@@ -81,8 +81,16 @@ void ftrace_likely_update(struct ftrace_likely_data *f, int val,
 
 /* Optimization barrier */
 #ifndef barrier
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_barrier(void)
+{
+	__asm__ __volatile__("": : :"memory");
+}
+# define barrier() __safec_barrier()
+#else
 /* The "volatile" is due to gcc bugs */
 # define barrier() __asm__ __volatile__("": : :"memory")
+#endif
 #endif
 
 #ifndef barrier_data
@@ -99,7 +107,15 @@ void ftrace_likely_update(struct ftrace_likely_data *f, int val,
  * the compiler that the inline asm absolutely may see the contents
  * of @ptr. See also: https://llvm.org/bugs/show_bug.cgi?id=15495
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_barrier_data(const volatile void *ptr)
+{
+	__asm__ __volatile__("": :"r"(ptr) :"memory");
+}
+# define barrier_data(ptr) __safec_barrier_data(ptr)
+#else
 # define barrier_data(ptr) __asm__ __volatile__("": :"r"(ptr) :"memory")
+#endif
 #endif
 
 /* workaround for GCC PR82365 if needed */
@@ -275,9 +291,9 @@ void ftrace_likely_update(struct ftrace_likely_data *f, int val,
  * offset_to_ptr - convert a relative memory offset to an absolute pointer
  * @off:	the address of the 32-bit offset value
  */
-static inline void *offset_to_ptr(const int *off)
+__unsafe static inline void *offset_to_ptr(const int *off)
 {
-	return (void *)((unsigned long)off + *off);
+	return __unsafe_forge_single(void *, (unsigned long)off + *off);
 }
 
 #endif /* __ASSEMBLY__ */
@@ -288,9 +304,15 @@ static inline void *offset_to_ptr(const int *off)
  * otherwise, or eliminated entirely due to lack of references that are
  * visible to the compiler.
  */
+#ifdef __SAFE_C__
+#define ___ADDRESSABLE(sym, __attrs)						\
+	static void *__unsafe_indexable const __used __attrs			\
+	__UNIQUE_ID(__PASTE(addressable_, sym)) = (void *)(uintptr_t)&sym;
+#else
 #define ___ADDRESSABLE(sym, __attrs)						\
 	static void * __used __attrs						\
 	__UNIQUE_ID(__PASTE(addressable_, sym)) = (void *)(uintptr_t)&sym;
+#endif
 
 #define __ADDRESSABLE(sym) \
 	___ADDRESSABLE(sym, __section(".discard.addressable"))
@@ -344,8 +366,12 @@ static inline void *offset_to_ptr(const int *off)
  *     sizeof(int) == sizeof(int)     (x) was a constant expression
  *     sizeof(int) != sizeof(void)    (x) was not a constant expression
  */
+#ifdef __SAFE_C__
+#define __is_constexpr(x) __builtin_constant_p((long)(x) * 0l)
+#else
 #define __is_constexpr(x) \
 	(sizeof(int) == sizeof(*(8 ? ((void *)((long)(x) * 0l)) : (int *)8)))
+#endif
 
 /*
  * Whether 'type' is a signed type or an unsigned type. Supports scalar types,

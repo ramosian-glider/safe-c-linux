@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM signal
 
 #if !defined(_TRACE_SIGNAL_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_SIGNAL_H
 #define _TRACE_SIGNAL_H
+#endif
 
 #include <linux/signal.h>
 #include <linux/sched.h>
@@ -49,8 +51,8 @@ enum {
  */
 TRACE_EVENT(signal_generate,
 
-	TP_PROTO(int sig, struct kernel_siginfo *info, struct task_struct *task,
-			int group, int result),
+	TP_PROTO(int sig, struct kernel_siginfo *__safec_nullable info,
+			struct task_struct *task, int group, int result),
 
 	TP_ARGS(sig, info, task, group, result),
 
@@ -95,7 +97,8 @@ TRACE_EVENT(signal_generate,
  */
 TRACE_EVENT(signal_deliver,
 
-	TP_PROTO(int sig, struct kernel_siginfo *info, struct k_sigaction *ka),
+	TP_PROTO(int sig, struct kernel_siginfo *__safec_nullable info,
+			struct k_sigaction *ka),
 
 	TP_ARGS(sig, info, ka),
 

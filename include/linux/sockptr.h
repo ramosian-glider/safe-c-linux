@@ -13,8 +13,8 @@
 
 typedef struct {
 	union {
-		void		*kernel;
-		void __user	*user;
+		void		*__safec_nullable kernel;
+		void __user	*__safec_nullable user;
 	};
 	bool		is_kernel : 1;
 } sockptr_t;
@@ -24,12 +24,12 @@ static inline bool sockptr_is_kernel(sockptr_t sockptr)
 	return sockptr.is_kernel;
 }
 
-static inline sockptr_t KERNEL_SOCKPTR(void *p)
+static inline sockptr_t KERNEL_SOCKPTR(void *__safec_nullable p)
 {
 	return (sockptr_t) { .kernel = p, .is_kernel = true };
 }
 
-static inline sockptr_t USER_SOCKPTR(void __user *p)
+static inline sockptr_t USER_SOCKPTR(void __user *__safec_nullable p)
 {
 	return (sockptr_t) { .user = p };
 }
@@ -44,10 +44,31 @@ static inline bool sockptr_is_null(sockptr_t sockptr)
 static inline int copy_from_sockptr_offset(void *dst, sockptr_t src,
 		size_t offset, size_t size)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (!sockptr_is_kernel(src))
+			return copy_from_user(dst,
+					      __unsafe_forge_single(const void __user *,
+								    (unsigned long)src.user + offset),
+					      size);
+		if (size) {
+			void *__bidi_indexable __dst =
+				__unsafe_forge_bidi_indexable(void *, dst, size);
+			const void *__bidi_indexable __src =
+				__unsafe_forge_bidi_indexable(const void *,
+							      (unsigned long)src.kernel + offset,
+							      size);
+
+			memcpy(__dst, __src, size);
+		}
+		return 0;
+	}
+#else
 	if (!sockptr_is_kernel(src))
 		return copy_from_user(dst, src.user + offset, size);
 	memcpy(dst, src.kernel + offset, size);
 	return 0;
+#endif
 }
 
 /* Deprecated.
@@ -87,19 +108,47 @@ static inline int copy_safe_from_sockptr(void *dst, size_t ksize,
 static inline int copy_struct_from_sockptr(void *dst, size_t ksize,
 		sockptr_t src, size_t usize)
 {
-	if (!sockptr_is_kernel(src))
-		return copy_struct_from_user(dst, ksize, src.user, usize);
+	__unsafe {
+		if (!sockptr_is_kernel(src))
+			return copy_struct_from_user(dst, ksize,
+						     __unsafe_forge_single(const void __user *,
+									   src.user),
+						     usize);
 
-	return copy_struct_from_bounce_buffer(dst, ksize, src.kernel, usize);
+		return copy_struct_from_bounce_buffer(dst, ksize,
+						      __unsafe_forge_single(const void *,
+									    src.kernel),
+						      usize);
+	}
 }
 
 static inline int copy_to_sockptr_offset(sockptr_t dst, size_t offset,
 		const void *src, size_t size)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (!sockptr_is_kernel(dst))
+			return copy_to_user(__unsafe_forge_single(void __user *,
+								  (unsigned long)dst.user + offset),
+					    src, size);
+		if (size) {
+			void *__bidi_indexable __dst =
+				__unsafe_forge_bidi_indexable(void *,
+							      (unsigned long)dst.kernel + offset,
+							      size);
+			const void *__bidi_indexable __src =
+				__unsafe_forge_bidi_indexable(const void *, src, size);
+
+			memcpy(__dst, __src, size);
+		}
+		return 0;
+	}
+#else
 	if (!sockptr_is_kernel(dst))
 		return copy_to_user(dst.user + offset, src, size);
 	memcpy(dst.kernel + offset, src, size);
 	return 0;
+#endif
 }
 
 static inline int copy_to_sockptr(sockptr_t dst, const void *src, size_t size)
@@ -109,6 +158,23 @@ static inline int copy_to_sockptr(sockptr_t dst, const void *src, size_t size)
 
 static inline int
 copy_struct_to_sockptr(sockptr_t dst, size_t usize, const void *src,
+#ifdef __SAFE_C__
+		       size_t ksize, bool *__safec_nullable ignored_trailing)
+{
+	__unsafe {
+		if (!sockptr_is_kernel(dst))
+			return copy_struct_to_user(__unsafe_forge_single(void __user *,
+									 dst.user),
+						   usize, src, ksize,
+						   ignored_trailing);
+
+		return copy_struct_to_bounce_buffer(__unsafe_forge_single(void *,
+									    dst.kernel),
+						    usize, src, ksize,
+						    ignored_trailing);
+	}
+}
+#else
 		       size_t ksize, bool *ignored_trailing)
 {
 	if (!sockptr_is_kernel(dst))
@@ -116,6 +182,7 @@ copy_struct_to_sockptr(sockptr_t dst, size_t usize, const void *src,
 
 	return copy_struct_to_bounce_buffer(dst.kernel, usize, src, ksize, ignored_trailing);
 }
+#endif
 
 static inline void *memdup_sockptr_noprof(sockptr_t src, size_t len)
 {
@@ -148,6 +215,31 @@ static inline void *memdup_sockptr_nul_noprof(sockptr_t src, size_t len)
 
 static inline long strncpy_from_sockptr(char *dst, sockptr_t src, size_t count)
 {
+#ifdef __SAFE_C__
+	if (!count)
+		return 0;
+	__unsafe {
+		if (sockptr_is_kernel(src)) {
+			size_t len = count > 1 ?
+				min(strnlen(__unsafe_forge_bidi_indexable(const char *,
+									  src.kernel,
+									  count - 1),
+					    count - 1) + 1, count) : 1;
+			void *__bidi_indexable __dst =
+				__unsafe_forge_bidi_indexable(void *, dst, len);
+			const void *__bidi_indexable __src =
+				__unsafe_forge_bidi_indexable(const void *, src.kernel,
+							      len);
+
+			memcpy(__dst, __src, len);
+			return len;
+		}
+		return strncpy_from_user(dst,
+					 __unsafe_forge_null_terminated(const char __user *,
+									src.user),
+					 count);
+	}
+#else
 	if (sockptr_is_kernel(src)) {
 		size_t len = min(strnlen(src.kernel, count - 1) + 1, count);
 
@@ -155,14 +247,30 @@ static inline long strncpy_from_sockptr(char *dst, sockptr_t src, size_t count)
 		return len;
 	}
 	return strncpy_from_user(dst, src.user, count);
+#endif
 }
 
 static inline int check_zeroed_sockptr(sockptr_t src, size_t offset,
 				       size_t size)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (!sockptr_is_kernel(src))
+			return check_zeroed_user(__unsafe_forge_single(const void __user *,
+								       (unsigned long)src.user + offset),
+						 size);
+		if (!size)
+			return 1;
+		return memchr_inv(__unsafe_forge_bidi_indexable(const void *,
+								(unsigned long)src.kernel + offset,
+								size),
+				  0, size) == NULL;
+	}
+#else
 	if (!sockptr_is_kernel(src))
 		return check_zeroed_user(src.user + offset, size);
 	return memchr_inv(src.kernel + offset, 0, size) == NULL;
+#endif
 }
 
 #endif /* _LINUX_SOCKPTR_H */

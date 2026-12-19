@@ -28,21 +28,33 @@
 #ifndef VT_BUF_HAVE_MEMSETW
 static inline void scr_memsetw(u16 *s, u16 c, unsigned int count)
 {
-	memset16(s, c, count / 2);
+	__unsafe {
+		memset16(__unsafe_forge_bidi_indexable(uint16_t *, s,
+						       (count / 2) * sizeof(u16)),
+			 c, count / 2);
+	}
 }
 #endif
 
 #ifndef VT_BUF_HAVE_MEMCPYW
 static inline void scr_memcpyw(u16 *d, const u16 *s, unsigned int count)
 {
-	memcpy(d, s, count);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, d, count),
+		       __unsafe_forge_bidi_indexable(const void *, s, count),
+		       count);
+	}
 }
 #endif
 
 #ifndef VT_BUF_HAVE_MEMMOVEW
 static inline void scr_memmovew(u16 *d, const u16 *s, unsigned int count)
 {
-	memmove(d, s, count);
+	__unsafe {
+		memmove(__unsafe_forge_bidi_indexable(void *, d, count),
+			__unsafe_forge_bidi_indexable(const void *, s, count),
+			count);
+	}
 }
 #endif
 

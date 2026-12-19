@@ -106,8 +106,29 @@ static inline int l3mdev_master_ifindex_by_index(struct net *net, int ifindex)
 }
 
 static inline
-struct net_device *l3mdev_master_dev_rcu(const struct net_device *_dev)
+struct net_device *__safec_nullable l3mdev_master_dev_rcu(const struct net_device *__safec_nullable _dev)
 {
+	if (!_dev)
+		return 0;
+#ifdef __SAFE_C__
+	{
+		struct net_device *dev;
+		struct net_device *__safec_nullable master;
+
+		__unsafe {
+			dev = __unsafe_forge_single(struct net_device *,
+						    (unsigned long)_dev);
+		}
+		if (netif_is_l3_master(dev))
+			master = dev;
+		else if (netif_is_l3_slave(dev))
+			master = netdev_master_upper_dev_get_rcu(dev);
+		else
+			master = 0;
+
+		return master;
+	}
+#else
 	/* netdev_master_upper_dev_get_rcu calls
 	 * list_first_or_null_rcu to walk the upper dev list.
 	 * list_first_or_null_rcu does not handle a const arg. We aren't
@@ -117,9 +138,6 @@ struct net_device *l3mdev_master_dev_rcu(const struct net_device *_dev)
 	struct net_device *dev = (struct net_device *)_dev;
 	struct net_device *master;
 
-	if (!dev)
-		return NULL;
-
 	if (netif_is_l3_master(dev))
 		master = dev;
 	else if (netif_is_l3_slave(dev))
@@ -128,6 +146,7 @@ struct net_device *l3mdev_master_dev_rcu(const struct net_device *_dev)
 		master = NULL;
 
 	return master;
+#endif
 }
 
 int l3mdev_master_upper_ifindex_by_index_rcu(struct net *net, int ifindex);
@@ -173,11 +192,22 @@ static inline bool netif_index_is_l3_master(struct net *net, int ifindex)
 	return rc;
 }
 
-struct dst_entry *l3mdev_link_scope_lookup(struct net *net, struct flowi6 *fl6);
+struct dst_entry *__safec_nullable l3mdev_link_scope_lookup(struct net *net, struct flowi6 *fl6);
 
 static inline
 struct sk_buff *l3mdev_l3_rcv(struct sk_buff *skb, u16 proto)
 {
+#ifdef __SAFE_C__
+	struct net_device *__safec_nullable master = 0;
+	struct net_device *dev;
+
+	__unsafe { dev = skb->dev; }
+	if (netif_is_l3_slave(dev))
+		master = netdev_master_upper_dev_get_rcu(dev);
+	else if (netif_is_l3_master(dev) ||
+		 netif_has_l3_rx_handler(dev))
+		master = dev;
+#else
 	struct net_device *master = NULL;
 
 	if (netif_is_l3_slave(skb->dev))
@@ -185,9 +215,14 @@ struct sk_buff *l3mdev_l3_rcv(struct sk_buff *skb, u16 proto)
 	else if (netif_is_l3_master(skb->dev) ||
 		 netif_has_l3_rx_handler(skb->dev))
 		master = skb->dev;
+#endif
 
-	if (master && master->l3mdev_ops->l3mdev_l3_rcv)
-		skb = master->l3mdev_ops->l3mdev_l3_rcv(master, skb, proto);
+	if (master) {
+		struct net_device *m = master;
+
+		if (m->l3mdev_ops->l3mdev_l3_rcv)
+			skb = m->l3mdev_ops->l3mdev_l3_rcv(m, skb, proto);
+	}
 
 	return skb;
 }
@@ -263,9 +298,9 @@ int l3mdev_master_upper_ifindex_by_index(struct net *net, int ifindex)
 }
 
 static inline
-struct net_device *l3mdev_master_dev_rcu(const struct net_device *dev)
+struct net_device *__safec_nullable l3mdev_master_dev_rcu(const struct net_device *__safec_nullable dev)
 {
-	return NULL;
+	return 0;
 }
 
 static inline u32 l3mdev_fib_table_rcu(const struct net_device *dev)
@@ -287,7 +322,7 @@ static inline bool netif_index_is_l3_master(struct net *net, int ifindex)
 }
 
 static inline
-struct dst_entry *l3mdev_link_scope_lookup(struct net *net, struct flowi6 *fl6)
+struct dst_entry *__safec_nullable l3mdev_link_scope_lookup(struct net *net, struct flowi6 *fl6)
 {
 	return NULL;
 }

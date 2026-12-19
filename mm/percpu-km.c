@@ -50,13 +50,26 @@ static void pcpu_depopulate_chunk(struct pcpu_chunk *chunk,
 	/* nada */
 }
 
-static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
+static struct pcpu_chunk *__safec_nullable pcpu_create_chunk(gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	const size_t *__bidi_indexable __safec_nullable group_sizes = pcpu_group_sizes;
+	struct page *__single __safec_nullable pages;
+	struct page *__bidi_indexable pvec;
+	int nr_pages;
+#else
 	const int nr_pages = pcpu_group_sizes[0] >> PAGE_SHIFT;
-	struct pcpu_chunk *chunk;
 	struct page *pages;
+#endif
+	struct pcpu_chunk *chunk;
 	unsigned long flags;
 	int i;
+
+#ifdef __SAFE_C__
+	if (!group_sizes)
+		return NULL;
+	nr_pages = group_sizes[0] >> PAGE_SHIFT;
+#endif
 
 	chunk = pcpu_alloc_chunk(gfp);
 	if (!chunk)
@@ -68,10 +81,20 @@ static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
 		return NULL;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		pvec = __unsafe_forge_bidi_indexable(struct page *, pages,
+						     (size_t)nr_pages * sizeof(struct page));
+		chunk->data = (void *)pages;
+	}
+	for (i = 0; i < nr_pages; i++)
+		pcpu_set_page_chunk(pvec + i, chunk);
+#else
 	for (i = 0; i < nr_pages; i++)
 		pcpu_set_page_chunk(pages + i, chunk);
 
 	chunk->data = pages;
+#endif
 	chunk->base_addr = page_address(pages);
 
 	spin_lock_irqsave(&pcpu_lock, flags);
@@ -86,15 +109,42 @@ static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
 
 static void pcpu_destroy_chunk(struct pcpu_chunk *chunk)
 {
+#ifdef __SAFE_C__
+	const size_t *__bidi_indexable __safec_nullable group_sizes = pcpu_group_sizes;
+	int nr_pages;
+#else
 	const int nr_pages = pcpu_group_sizes[0] >> PAGE_SHIFT;
+#endif
 
 	if (!chunk)
 		return;
+
+#ifdef __SAFE_C__
+	BUG_ON(!group_sizes);
+	nr_pages = group_sizes[0] >> PAGE_SHIFT;
+#endif
 
 	pcpu_stats_chunk_dealloc();
 	trace_percpu_destroy_chunk(chunk->base_addr);
 
 	if (chunk->data) {
+#ifdef __SAFE_C__
+		struct page *__bidi_indexable pages;
+		struct page *__single head;
+		int i;
+
+		__unsafe {
+			head = __unsafe_forge_single(struct page *, chunk->data);
+			pages = __unsafe_forge_bidi_indexable(struct page *,
+							      head,
+							      (size_t)nr_pages * sizeof(struct page));
+		}
+
+		/* clear chunk info from each page before free them */
+		for (i = 0; i < nr_pages; i++)
+			pcpu_set_page_chunk(pages + i, NULL);
+		__free_pages(head, order_base_2(nr_pages));
+#else
 		struct page *pages = (struct page *)chunk->data;
 		int i;
 
@@ -102,6 +152,7 @@ static void pcpu_destroy_chunk(struct pcpu_chunk *chunk)
 		for (i = 0; i < nr_pages; i++)
 			pcpu_set_page_chunk(pages + i, NULL);
 		__free_pages(chunk->data, order_base_2(nr_pages));
+#endif
 	}
 	pcpu_free_chunk(chunk);
 }

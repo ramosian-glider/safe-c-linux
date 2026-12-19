@@ -47,10 +47,6 @@ int string_get_size(u64 size, u64 blk_size, const enum string_size_units units,
 	static const char *const units_2[] = {
 		"", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei", "Zi", "Yi",
 	};
-	static const char *const *const units_str[] = {
-		[STRING_UNITS_10] = units_10,
-		[STRING_UNITS_2] = units_2,
-	};
 	static const unsigned int divisor[] = {
 		[STRING_UNITS_10] = 1000,
 		[STRING_UNITS_2] = 1024,
@@ -59,7 +55,7 @@ int string_get_size(u64 size, u64 blk_size, const enum string_size_units units,
 	int i = 0, j;
 	u32 remainder = 0, sf_cap;
 	char tmp[12];
-	const char *unit;
+	const char *__null_terminated unit;
 
 	tmp[0] = '\0';
 
@@ -130,12 +126,27 @@ int string_get_size(u64 size, u64 blk_size, const enum string_size_units units,
 	if (i >= ARRAY_SIZE(units_2))
 		unit = "UNK";
 	else
-		unit = units_str[units_base][i];
+		unit = (units_base == STRING_UNITS_10) ? units_10[i] : units_2[i];
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated sep =
+			(units & STRING_UNITS_NO_SPACE) ? "" : " ";
+		const char *__null_terminated suffix =
+			(units & STRING_UNITS_NO_BYTES) ? "" : "B";
+
+		__unsafe {
+			return snprintf(buf, len, "%u%s%s%s%s", (u32)size,
+					__unsafe_forge_null_terminated(const char *, tmp),
+					sep, unit, suffix);
+		}
+	}
+#else
 	return snprintf(buf, len, "%u%s%s%s%s", (u32)size, tmp,
 			(units & STRING_UNITS_NO_SPACE) ? "" : " ",
 			unit,
 			(units & STRING_UNITS_NO_BYTES) ? "" : "B");
+#endif
 }
 EXPORT_SYMBOL(string_get_size);
 
@@ -173,22 +184,45 @@ EXPORT_SYMBOL(parse_int_array);
  */
 int parse_int_array_user(const char __user *from, size_t count, int **array)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable buf;
+	const char *__null_terminated s;
+#else
 	char *buf;
+#endif
 	int ret;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		buf = memdup_user_nul(
+			__unsafe_forge_single(const void __user *, from), count);
+	}
+	if (IS_ERR(buf))
+		return PTR_ERR(buf);
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, buf);
+	}
+	ret = parse_int_array(s, count, array);
+#else
 	buf = memdup_user_nul(from, count);
 	if (IS_ERR(buf))
 		return PTR_ERR(buf);
 
 	ret = parse_int_array(buf, count, array);
+#endif
 	kfree(buf);
 	return ret;
 }
 EXPORT_SYMBOL(parse_int_array_user);
 
-static bool unescape_space(char **src, char **dst)
+typedef char *__bidi_indexable sh_str_t;
+typedef const char *__bidi_indexable sh_cstr_t;
+typedef char *__unsafe_indexable sh_uchk_t;
+
+static bool unescape_space(sh_str_t *src, sh_str_t *dst)
 {
-	char *p = *dst, *q = *src;
+	sh_str_t p = *dst, q = *src;
 
 	switch (*q) {
 	case 'n':
@@ -214,9 +248,9 @@ static bool unescape_space(char **src, char **dst)
 	return true;
 }
 
-static bool unescape_octal(char **src, char **dst)
+static bool unescape_octal(sh_str_t *src, sh_str_t *dst)
 {
-	char *p = *dst, *q = *src;
+	sh_str_t p = *dst, q = *src;
 	u8 num;
 
 	if (isodigit(*q) == 0)
@@ -233,9 +267,9 @@ static bool unescape_octal(char **src, char **dst)
 	return true;
 }
 
-static bool unescape_hex(char **src, char **dst)
+static bool unescape_hex(sh_str_t *src, sh_str_t *dst)
 {
-	char *p = *dst, *q = *src;
+	sh_str_t p = *dst, q = *src;
 	int digit;
 	u8 num;
 
@@ -257,9 +291,9 @@ static bool unescape_hex(char **src, char **dst)
 	return true;
 }
 
-static bool unescape_special(char **src, char **dst)
+static bool unescape_special(sh_str_t *src, sh_str_t *dst)
 {
-	char *p = *dst, *q = *src;
+	sh_str_t p = *dst, q = *src;
 
 	switch (*q) {
 	case '\"':
@@ -323,54 +357,116 @@ static bool unescape_special(char **src, char **dst)
  */
 int string_unescape(char *src, char *dst, size_t size, unsigned int flags)
 {
-	char *out = dst;
+	sh_str_t s, out, dst_start;
 
 	if (!size)
 		size = SIZE_MAX;
 
-	while (*src && --size) {
-		if (src[0] == '\\' && src[1] != '\0' && size > 1) {
-			src++;
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t slen = strlen(__unsafe_forge_null_terminated(const char *, src)) + 1;
+		size_t dlen = min(size, slen);
+
+		s = __unsafe_forge_bidi_indexable(char *, src, slen);
+		dst_start = __unsafe_forge_bidi_indexable(char *, dst, dlen);
+	}
+	out = dst_start;
+#else
+	s = src;
+	dst_start = dst;
+	out = dst;
+#endif
+
+	while (*s && --size) {
+		if (s[0] == '\\' && s[1] != '\0' && size > 1) {
+			s++;
 			size--;
 
 			if (flags & UNESCAPE_SPACE &&
-					unescape_space(&src, &out))
+					unescape_space(&s, &out))
 				continue;
 
 			if (flags & UNESCAPE_OCTAL &&
-					unescape_octal(&src, &out))
+					unescape_octal(&s, &out))
 				continue;
 
 			if (flags & UNESCAPE_HEX &&
-					unescape_hex(&src, &out))
+					unescape_hex(&s, &out))
 				continue;
 
 			if (flags & UNESCAPE_SPECIAL &&
-					unescape_special(&src, &out))
+					unescape_special(&s, &out))
 				continue;
 
 			*out++ = '\\';
 		}
-		*out++ = *src++;
+		*out++ = *s++;
 	}
 	*out = '\0';
 
-	return out - dst;
+	return out - dst_start;
 }
 EXPORT_SYMBOL(string_unescape);
 
-static bool escape_passthrough(unsigned char c, char **dst, char *end)
+static bool escape_passthrough(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		sh_uchk_t out = *dst;
+
+		if (out < end)
+			*out = c;
+		*dst = out + 1;
+		return true;
+	}
+#else
 	char *out = *dst;
 
 	if (out < end)
 		*out = c;
 	*dst = out + 1;
 	return true;
+#endif
 }
 
-static bool escape_space(unsigned char c, char **dst, char *end)
+static bool escape_space(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		sh_uchk_t out = *dst;
+		unsigned char to;
+
+		switch (c) {
+		case '\n':
+			to = 'n';
+			break;
+		case '\r':
+			to = 'r';
+			break;
+		case '\t':
+			to = 't';
+			break;
+		case '\v':
+			to = 'v';
+			break;
+		case '\f':
+			to = 'f';
+			break;
+		default:
+			return false;
+		}
+
+		if (out < end)
+			*out = '\\';
+		++out;
+		if (out < end)
+			*out = to;
+		++out;
+
+		*dst = out;
+		return true;
+	}
+#else
 	char *out = *dst;
 	unsigned char to;
 
@@ -403,10 +499,44 @@ static bool escape_space(unsigned char c, char **dst, char *end)
 
 	*dst = out;
 	return true;
+#endif
 }
 
-static bool escape_special(unsigned char c, char **dst, char *end)
+static bool escape_special(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		sh_uchk_t out = *dst;
+		unsigned char to;
+
+		switch (c) {
+		case '\\':
+			to = '\\';
+			break;
+		case '\a':
+			to = 'a';
+			break;
+		case '\e':
+			to = 'e';
+			break;
+		case '"':
+			to = '"';
+			break;
+		default:
+			return false;
+		}
+
+		if (out < end)
+			*out = '\\';
+		++out;
+		if (out < end)
+			*out = to;
+		++out;
+
+		*dst = out;
+		return true;
+	}
+#else
 	char *out = *dst;
 	unsigned char to;
 
@@ -436,10 +566,29 @@ static bool escape_special(unsigned char c, char **dst, char *end)
 
 	*dst = out;
 	return true;
+#endif
 }
 
-static bool escape_null(unsigned char c, char **dst, char *end)
+static bool escape_null(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		sh_uchk_t out = *dst;
+
+		if (c)
+			return false;
+
+		if (out < end)
+			*out = '\\';
+		++out;
+		if (out < end)
+			*out = '0';
+		++out;
+
+		*dst = out;
+		return true;
+	}
+#else
 	char *out = *dst;
 
 	if (c)
@@ -454,10 +603,32 @@ static bool escape_null(unsigned char c, char **dst, char *end)
 
 	*dst = out;
 	return true;
+#endif
 }
 
-static bool escape_octal(unsigned char c, char **dst, char *end)
+static bool escape_octal(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		sh_uchk_t out = *dst;
+
+		if (out < end)
+			*out = '\\';
+		++out;
+		if (out < end)
+			*out = ((c >> 6) & 0x07) + '0';
+		++out;
+		if (out < end)
+			*out = ((c >> 3) & 0x07) + '0';
+		++out;
+		if (out < end)
+			*out = ((c >> 0) & 0x07) + '0';
+		++out;
+
+		*dst = out;
+		return true;
+	}
+#else
 	char *out = *dst;
 
 	if (out < end)
@@ -475,10 +646,32 @@ static bool escape_octal(unsigned char c, char **dst, char *end)
 
 	*dst = out;
 	return true;
+#endif
 }
 
-static bool escape_hex(unsigned char c, char **dst, char *end)
+static bool escape_hex(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		sh_uchk_t out = *dst;
+
+		if (out < end)
+			*out = '\\';
+		++out;
+		if (out < end)
+			*out = 'x';
+		++out;
+		if (out < end)
+			*out = hex_asc_hi(c);
+		++out;
+		if (out < end)
+			*out = hex_asc_lo(c);
+		++out;
+
+		*dst = out;
+		return true;
+	}
+#else
 	char *out = *dst;
 
 	if (out < end)
@@ -496,6 +689,7 @@ static bool escape_hex(unsigned char c, char **dst, char *end)
 
 	*dst = out;
 	return true;
+#endif
 }
 
 /**
@@ -578,13 +772,29 @@ static bool escape_hex(unsigned char c, char **dst, char *end)
 int string_escape_mem(const char *src, size_t isz, char *dst, size_t osz,
 		      unsigned int flags, const char *only)
 {
+#ifdef __SAFE_C__
+	sh_cstr_t s;
+	sh_uchk_t p_start, p, end;
+#else
+	const char *s = src;
+	char *p_start = dst;
 	char *p = dst;
 	char *end = p + osz;
+#endif
 	bool is_dict = only && *only;
 	bool is_append = flags & ESCAPE_APPEND;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(const char *, src, isz);
+		p_start = (sh_uchk_t)dst;
+		p = p_start;
+		end = p + osz;
+	}
+#endif
+
 	while (isz--) {
-		unsigned char c = *src++;
+		unsigned char c = *s++;
 		bool in_dict = is_dict && strchr(only, c);
 
 		/*
@@ -641,7 +851,13 @@ int string_escape_mem(const char *src, size_t isz, char *dst, size_t osz,
 		escape_passthrough(c, &p, end);
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return p - p_start;
+	}
+#else
 	return p - dst;
+#endif
 }
 EXPORT_SYMBOL(string_escape_mem);
 
@@ -652,6 +868,43 @@ EXPORT_SYMBOL(string_escape_mem);
 char *kstrdup_quotable(const char *src, gfp_t gfp)
 {
 	size_t slen, dlen;
+#ifdef __SAFE_C__
+	char *__bidi_indexable __safec_nullable dst;
+	const char *__null_terminated const esc = "\f\n\r\t\v\a\e\\\"";
+
+	if (!src) {
+		__unsafe {
+			return __unsafe_forge_single(char *, NULL);
+		}
+	}
+	slen = strlen(src);
+
+	__unsafe {
+		dlen = string_escape_mem(__unsafe_forge_single(const char *, src),
+					 slen,
+					 __unsafe_forge_single(char *, NULL),
+					 0, ESCAPE_HEX, esc);
+		dst = __unsafe_forge_bidi_indexable(char *, kmalloc(dlen + 1, gfp),
+						    dlen + 1);
+	}
+	if (!dst) {
+		__unsafe {
+			return __unsafe_forge_single(char *, NULL);
+		}
+	}
+
+	__unsafe {
+		WARN_ON(string_escape_mem(__unsafe_forge_single(const char *, src),
+					  slen,
+					  __unsafe_forge_single(char *, dst),
+					  dlen, ESCAPE_HEX, esc) != dlen);
+	}
+	dst[dlen] = '\0';
+
+	__unsafe {
+		return __unsafe_forge_single(char *, dst);
+	}
+#else
 	char *dst;
 	const int flags = ESCAPE_HEX;
 	const char esc[] = "\f\n\r\t\v\a\e\\\"";
@@ -669,6 +922,7 @@ char *kstrdup_quotable(const char *src, gfp_t gfp)
 	dst[dlen] = '\0';
 
 	return dst;
+#endif
 }
 EXPORT_SYMBOL_GPL(kstrdup_quotable);
 
@@ -679,6 +933,42 @@ EXPORT_SYMBOL_GPL(kstrdup_quotable);
  */
 char *kstrdup_quotable_cmdline(struct task_struct *task, gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable __safec_nullable buffer;
+	char *__single quoted;
+	int i, res;
+
+	__unsafe {
+		buffer = __unsafe_forge_bidi_indexable(
+			char *, kmalloc(PAGE_SIZE, GFP_KERNEL), PAGE_SIZE);
+	}
+	if (!buffer) {
+		__unsafe {
+			return __unsafe_forge_single(char *, NULL);
+		}
+	}
+
+	res = get_cmdline(task, buffer, PAGE_SIZE - 1);
+	buffer[res] = '\0';
+
+	/* Collapse trailing NULLs, leave res pointing to last non-NULL. */
+	while (--res >= 0 && buffer[res] == '\0')
+		;
+
+	/* Replace inter-argument NULLs. */
+	for (i = 0; i <= res; i++)
+		if (buffer[i] == '\0')
+			buffer[i] = ' ';
+
+	/* Make sure result is printable. */
+	__unsafe {
+		quoted = kstrdup_quotable(
+			__unsafe_forge_null_terminated(const char *, buffer),
+			gfp);
+	}
+	kfree(buffer);
+	return quoted;
+#else
 	char *buffer, *quoted;
 	int i, res;
 
@@ -702,6 +992,7 @@ char *kstrdup_quotable_cmdline(struct task_struct *task, gfp_t gfp)
 	quoted = kstrdup_quotable(buffer, gfp);
 	kfree(buffer);
 	return quoted;
+#endif
 }
 EXPORT_SYMBOL_GPL(kstrdup_quotable_cmdline);
 
@@ -712,6 +1003,35 @@ EXPORT_SYMBOL_GPL(kstrdup_quotable_cmdline);
  */
 char *kstrdup_quotable_file(struct file *file, gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	char *__single __safec_nullable temp;
+	char *__single __safec_nullable pathname;
+
+	if (!file)
+		return kstrdup("<unknown>", gfp);
+
+	/* We add 11 spaces for ' (deleted)' to be appended */
+	temp = kmalloc(PATH_MAX + 11, GFP_KERNEL);
+	if (!temp)
+		return kstrdup("<no_memory>", gfp);
+
+	pathname = file_path(file, temp, PATH_MAX + 11);
+	if (IS_ERR(pathname))
+		pathname = kstrdup("<too_long>", gfp);
+	else {
+		__unsafe {
+			pathname = kstrdup_quotable(
+				__unsafe_forge_null_terminated(const char *,
+							       pathname),
+				gfp);
+		}
+	}
+
+	kfree(temp);
+	__unsafe {
+		return __unsafe_forge_single(char *, pathname);
+	}
+#else
 	char *temp, *pathname;
 
 	if (!file)
@@ -730,6 +1050,7 @@ char *kstrdup_quotable_file(struct file *file, gfp_t gfp)
 
 	kfree(temp);
 	return pathname;
+#endif
 }
 EXPORT_SYMBOL_GPL(kstrdup_quotable_file);
 
@@ -738,6 +1059,18 @@ EXPORT_SYMBOL_GPL(kstrdup_quotable_file);
  */
 char *kstrdup_and_replace(const char *src, char old, char new, gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	char *__single __safec_nullable dst;
+
+	dst = kstrdup(src, gfp);
+	if (!dst) {
+		__unsafe {
+			return __unsafe_forge_single(char *, NULL);
+		}
+	}
+
+	return strreplace(dst, old, new);
+#else
 	char *dst;
 
 	dst = kstrdup(src, gfp);
@@ -745,6 +1078,7 @@ char *kstrdup_and_replace(const char *src, char old, char new, gfp_t gfp)
 		return NULL;
 
 	return strreplace(dst, old, new);
+#endif
 }
 EXPORT_SYMBOL_GPL(kstrdup_and_replace);
 
@@ -762,6 +1096,37 @@ EXPORT_SYMBOL_GPL(kstrdup_and_replace);
  */
 char **kasprintf_strarray(gfp_t gfp, const char *prefix, size_t n)
 {
+#ifdef __SAFE_C__
+	char *__single __safec_nullable *__bidi_indexable names;
+	size_t i;
+
+	__unsafe {
+		names = __unsafe_forge_bidi_indexable(
+			char *__safec_nullable *,
+			kcalloc(n, sizeof(char *), gfp),
+			n * sizeof(char *));
+	}
+	if (!names) {
+		__unsafe {
+			return __unsafe_forge_single(char **, NULL);
+		}
+	}
+
+	for (i = 0; i < n; i++) {
+		names[i] = kasprintf(gfp, "%s-%zu", prefix, i);
+		if (!names[i]) {
+			__unsafe {
+				kfree_strarray(__unsafe_forge_single(char **, names),
+					       i);
+				return __unsafe_forge_single(char **, NULL);
+			}
+		}
+	}
+
+	__unsafe {
+		return __unsafe_forge_single(char **, names);
+	}
+#else
 	char **names;
 	size_t i;
 
@@ -778,6 +1143,7 @@ char **kasprintf_strarray(gfp_t gfp, const char *prefix, size_t n)
 	}
 
 	return names;
+#endif
 }
 EXPORT_SYMBOL_GPL(kasprintf_strarray);
 
@@ -798,9 +1164,22 @@ void kfree_strarray(char **array, size_t n)
 	if (!array)
 		return;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__single __safec_nullable *__bidi_indexable a =
+			__unsafe_forge_bidi_indexable(
+				char *__safec_nullable *, array,
+				n * sizeof(char *));
+
+		for (i = 0; i < n; i++)
+			kfree(a[i]);
+	}
+	kfree(array);
+#else
 	for (i = 0; i < n; i++)
 		kfree(array[i]);
 	kfree(array);
+#endif
 }
 EXPORT_SYMBOL_GPL(kfree_strarray);
 
@@ -811,13 +1190,44 @@ struct strarray {
 
 static void devm_kfree_strarray(struct device *dev, void *res)
 {
-	struct strarray *array = res;
+	__unsafe {
+		struct strarray *__single array =
+			__unsafe_forge_single(struct strarray *, res);
 
-	kfree_strarray(array->array, array->n);
+		kfree_strarray(__unsafe_forge_single(char **, array->array),
+			       array->n);
+	}
 }
 
 char **devm_kasprintf_strarray(struct device *dev, const char *prefix, size_t n)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct strarray *__single __safec_nullable ptr;
+		char *__single __safec_nullable *__bidi_indexable arr;
+
+		ptr = __unsafe_forge_single(
+			struct strarray *,
+			devres_alloc(devm_kfree_strarray, sizeof(*ptr), GFP_KERNEL));
+		if (!ptr)
+			return __unsafe_forge_single(char **, ERR_PTR(-ENOMEM));
+
+		arr = __unsafe_forge_bidi_indexable(
+			char *__safec_nullable *,
+			kasprintf_strarray(GFP_KERNEL, prefix, n),
+			n * sizeof(char *));
+		if (!arr) {
+			devres_free(ptr);
+			return __unsafe_forge_single(char **, ERR_PTR(-ENOMEM));
+		}
+		ptr->n = n;
+		ptr->array = arr;
+
+		devres_add(dev, ptr);
+
+		return __unsafe_forge_single(char **, arr);
+	}
+#else
 	struct strarray *ptr;
 
 	ptr = devres_alloc(devm_kfree_strarray, sizeof(*ptr), GFP_KERNEL);
@@ -834,6 +1244,7 @@ char **devm_kasprintf_strarray(struct device *dev, const char *prefix, size_t n)
 	devres_add(dev, ptr);
 
 	return ptr->array;
+#endif
 }
 EXPORT_SYMBOL_GPL(devm_kasprintf_strarray);
 
@@ -845,9 +1256,11 @@ EXPORT_SYMBOL_GPL(devm_kasprintf_strarray);
  */
 char *skip_spaces(const char *str)
 {
-	while (isspace(*str))
+	while (*str && isspace(*str))
 		++str;
-	return (char *)str;
+	__unsafe {
+		return __unsafe_forge_single(char *, str);
+	}
 }
 EXPORT_SYMBOL(skip_spaces);
 
@@ -862,6 +1275,27 @@ EXPORT_SYMBOL(skip_spaces);
 char *strim(char *s)
 {
 	size_t size;
+#ifdef __SAFE_C__
+	char *__bidi_indexable buf;
+	char *__bidi_indexable end;
+
+	__unsafe {
+		size = strlen(__unsafe_forge_null_terminated(const char *, s));
+		if (!size)
+			return s;
+		buf = __unsafe_forge_bidi_indexable(char *, s, size + 1);
+	}
+
+	end = buf + size - 1;
+	while (end >= buf && isspace(*end))
+		end--;
+	*(end + 1) = '\0';
+
+	__unsafe {
+		return skip_spaces(
+			__unsafe_forge_null_terminated(const char *, buf));
+	}
+#else
 	char *end;
 
 	size = strlen(s);
@@ -874,6 +1308,7 @@ char *strim(char *s)
 	*(end + 1) = '\0';
 
 	return skip_spaces(s);
+#endif
 }
 EXPORT_SYMBOL(strim);
 
@@ -896,10 +1331,18 @@ bool sysfs_streq(const char *s1, const char *s2)
 
 	if (*s1 == *s2)
 		return true;
-	if (!*s1 && *s2 == '\n' && !s2[1])
-		return true;
-	if (*s1 == '\n' && !s1[1] && !*s2)
-		return true;
+	if (!*s1 && *s2 == '\n') {
+		const char *n2 = s2 + 1;
+
+		if (!*n2)
+			return true;
+	}
+	if (*s1 == '\n' && !*s2) {
+		const char *n1 = s1 + 1;
+
+		if (!*n1)
+			return true;
+	}
 	return false;
 }
 EXPORT_SYMBOL(sysfs_streq);
@@ -921,9 +1364,24 @@ EXPORT_SYMBOL(sysfs_streq);
  * Return:
  * index of a @string in the @array if matches, or %-EINVAL otherwise.
  */
-int match_string(const char * const *array, size_t n, const char *string)
+int match_string(const char *_Unchecked const *__safec_counted_by(n) array,
+		 size_t n, const char *string)
 {
 	int index;
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable item;
+
+	for (index = 0; index < n; index++) {
+		__unsafe {
+			item = __unsafe_forge_null_terminated(const char *,
+							      array[index]);
+		}
+		if (!item)
+			break;
+		if (!strcmp(item, string))
+			return index;
+	}
+#else
 	const char *item;
 
 	for (index = 0; index < n; index++) {
@@ -933,6 +1391,7 @@ int match_string(const char * const *array, size_t n, const char *string)
 		if (!strcmp(item, string))
 			return index;
 	}
+#endif
 
 	return -EINVAL;
 }
@@ -955,10 +1414,25 @@ EXPORT_SYMBOL(match_string);
  * when finishing the search: either @n elements have been compared OR
  * the first NULL element was found.
  */
-int __sysfs_match_string(const char * const *array, size_t n, const char *str)
+int __sysfs_match_string(const char *_Unchecked const *__safec_counted_by(n) array,
+			 size_t n, const char *str)
 {
-	const char *item;
 	int index;
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable item;
+
+	for (index = 0; index < n; index++) {
+		__unsafe {
+			item = __unsafe_forge_null_terminated(const char *,
+							      array[index]);
+		}
+		if (!item)
+			break;
+		if (sysfs_streq(item, str))
+			return index;
+	}
+#else
+	const char *item;
 
 	for (index = 0; index < n; index++) {
 		item = array[index];
@@ -967,6 +1441,7 @@ int __sysfs_match_string(const char * const *array, size_t n, const char *str)
 		if (sysfs_streq(item, str))
 			return index;
 	}
+#endif
 
 	return -EINVAL;
 }
@@ -984,11 +1459,21 @@ EXPORT_SYMBOL(__sysfs_match_string);
  */
 char *strreplace(char *str, char old, char new)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *__unsafe_indexable s = (char *__unsafe_indexable)str;
+
+		for (; *s; ++s)
+			if (*s == old)
+				*s = new;
+	}
+#else
 	char *s = str;
 
 	for (; *s; ++s)
 		if (*s == old)
 			*s = new;
+#endif
 	return str;
 }
 EXPORT_SYMBOL(strreplace);
@@ -1004,12 +1489,36 @@ EXPORT_SYMBOL(strreplace);
 void memcpy_and_pad(void *dest, size_t dest_len, const void *src, size_t count,
 		    int pad)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable d;
+
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(u8 *, dest, dest_len);
+	}
+	if (dest_len > count) {
+		__unsafe {
+			const u8 *__bidi_indexable s =
+				__unsafe_forge_bidi_indexable(const u8 *, src,
+							      count);
+			memcpy(d, s, count);
+		}
+		memset(d + count, pad, dest_len - count);
+	} else {
+		__unsafe {
+			const u8 *__bidi_indexable s =
+				__unsafe_forge_bidi_indexable(const u8 *, src,
+							      dest_len);
+			memcpy(d, s, dest_len);
+		}
+	}
+#else
 	if (dest_len > count) {
 		memcpy(dest, src, count);
 		memset(dest + count, pad,  dest_len - count);
 	} else {
 		memcpy(dest, src, dest_len);
 	}
+#endif
 }
 EXPORT_SYMBOL(memcpy_and_pad);
 

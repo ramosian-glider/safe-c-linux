@@ -64,6 +64,24 @@ static void serio_disconnect_driver(struct serio *serio)
 
 static int serio_match_port(const struct serio_device_id *ids, struct serio *serio)
 {
+#ifdef __SAFE_C__
+	for (size_t i = 0; ; i++) {
+		const struct serio_device_id *id;
+		unsigned long addr;
+
+		__unsafe {
+			addr = (unsigned long)ids + i * sizeof(*id);
+			id = __unsafe_forge_single(const struct serio_device_id *, addr);
+		}
+		if (!id->type && !id->proto)
+			break;
+		if ((id->type == SERIO_ANY || id->type == serio->id.type) &&
+		    (id->proto == SERIO_ANY || id->proto == serio->id.proto) &&
+		    (id->extra == SERIO_ANY || id->extra == serio->id.extra) &&
+		    (id->id == SERIO_ANY || id->id == serio->id.id))
+			return 1;
+	}
+#else
 	while (ids->type || ids->proto) {
 		if ((ids->type == SERIO_ANY || ids->type == serio->id.type) &&
 		    (ids->proto == SERIO_ANY || ids->proto == serio->id.proto) &&
@@ -72,6 +90,7 @@ static int serio_match_port(const struct serio_device_id *ids, struct serio *ser
 			return 1;
 		ids++;
 	}
+#endif
 	return 0;
 }
 
@@ -83,22 +102,32 @@ static int serio_bind_driver(struct serio *serio, struct serio_driver *drv)
 {
 	int error;
 
-	if (serio_match_port(drv->id_table, serio)) {
+	if (drv->id_table && serio_match_port(drv->id_table, serio)) {
 
 		serio->dev.driver = &drv->driver;
 		if (serio_connect_driver(serio, drv)) {
-			serio->dev.driver = NULL;
+			__unsafe { serio->dev.driver = NULL; }
 			return -ENODEV;
 		}
 
 		error = device_bind_driver(&serio->dev);
 		if (error) {
+#ifdef __SAFE_C__
+			__unsafe {
+				dev_warn(&serio->dev,
+					 "device_bind_driver() failed for %s (%s) and %s, error: %d\n",
+					 __unsafe_null_terminated_from_indexable(serio->phys),
+					 __unsafe_null_terminated_from_indexable(serio->name),
+					 drv->description, error);
+			}
+#else
 			dev_warn(&serio->dev,
 				 "device_bind_driver() failed for %s (%s) and %s, error: %d\n",
 				 serio->phys, serio->name,
 				 drv->description, error);
+#endif
 			serio_disconnect_driver(serio);
-			serio->dev.driver = NULL;
+			__unsafe { serio->dev.driver = NULL; }
 			return error;
 		}
 	}
@@ -110,10 +139,21 @@ static void serio_find_driver(struct serio *serio)
 	int error;
 
 	error = device_attach(&serio->dev);
-	if (error < 0 && error != -EPROBE_DEFER)
+	if (error < 0 && error != -EPROBE_DEFER) {
+#ifdef __SAFE_C__
+		__unsafe {
+			dev_warn(&serio->dev,
+				 "device_attach() failed for %s (%s), error: %d\n",
+				 __unsafe_null_terminated_from_indexable(serio->phys),
+				 __unsafe_null_terminated_from_indexable(serio->name),
+				 error);
+		}
+#else
 		dev_warn(&serio->dev,
 			 "device_attach() failed for %s (%s), error: %d\n",
 			 serio->phys, serio->name, error);
+#endif
+	}
 }
 
 
@@ -132,31 +172,34 @@ enum serio_event_type {
 struct serio_event {
 	enum serio_event_type type;
 	void *object;
-	struct module *owner;
+	struct module *__safec_nullable owner;
 	struct list_head node;
 };
 
 static DEFINE_SPINLOCK(serio_event_lock);	/* protects serio_event_list */
 static LIST_HEAD(serio_event_list);
 
-static struct serio_event *serio_get_event(void)
+static struct serio_event *__safec_nullable serio_get_event(void)
 {
-	struct serio_event *event = NULL;
+	struct serio_event *__single e;
 
 	guard(spinlock_irqsave)(&serio_event_lock);
 
 	if (!list_empty(&serio_event_list)) {
-		event = list_first_entry(&serio_event_list,
-					 struct serio_event, node);
-		list_del_init(&event->node);
+		__unsafe {
+			e = list_first_entry(&serio_event_list,
+					     struct serio_event, node);
+		}
+		list_del_init(&e->node);
+		return e;
 	}
 
-	return event;
+	return NULL;
 }
 
 static void serio_free_event(struct serio_event *event)
 {
-	module_put(event->owner);
+	__unsafe { module_put(event->owner); }
 	kfree(event);
 }
 
@@ -185,33 +228,41 @@ static void serio_remove_duplicate_events(void *object,
 
 static void serio_handle_event(struct work_struct *work)
 {
-	struct serio_event *event;
+	struct serio_event *__safec_nullable maybe_event;
 
 	guard(mutex)(&serio_mutex);
 
-	while ((event = serio_get_event())) {
+	while (1) {
+		struct serio_event *event;
+
+		maybe_event = serio_get_event();
+		if (!maybe_event)
+			break;
+		event = maybe_event;
 
 		switch (event->type) {
 
 		case SERIO_REGISTER_PORT:
-			serio_add_port(event->object);
+			__unsafe { serio_add_port(event->object); }
 			break;
 
 		case SERIO_RECONNECT_PORT:
-			serio_reconnect_port(event->object);
+			__unsafe { serio_reconnect_port(event->object); }
 			break;
 
 		case SERIO_RESCAN_PORT:
-			serio_disconnect_port(event->object);
-			serio_find_driver(event->object);
+			__unsafe {
+				serio_disconnect_port(event->object);
+				serio_find_driver(event->object);
+			}
 			break;
 
 		case SERIO_RECONNECT_SUBTREE:
-			serio_reconnect_subtree(event->object);
+			__unsafe { serio_reconnect_subtree(event->object); }
 			break;
 
 		case SERIO_ATTACH_DRIVER:
-			serio_attach_driver(event->object);
+			__unsafe { serio_attach_driver(event->object); }
 			break;
 		}
 
@@ -222,7 +273,7 @@ static void serio_handle_event(struct work_struct *work)
 
 static DECLARE_WORK(serio_event_work, serio_handle_event);
 
-static int serio_queue_event(void *object, struct module *owner,
+static int serio_queue_event(void *object, struct module *__safec_nullable owner,
 			     enum serio_event_type event_type)
 {
 	struct serio_event *event;
@@ -250,19 +301,33 @@ static int serio_queue_event(void *object, struct module *owner,
 		return -ENOMEM;
 	}
 
+#ifdef __SAFE_C__
+	{
+		bool ok;
+
+		__unsafe { ok = try_module_get(owner); }
+		if (!ok) {
+			pr_warn("Can't get module reference, dropping event %d\n",
+				event_type);
+			kfree(event);
+			return -EINVAL;
+		}
+	}
+#else
 	if (!try_module_get(owner)) {
 		pr_warn("Can't get module reference, dropping event %d\n",
 			event_type);
 		kfree(event);
 		return -EINVAL;
 	}
+#endif
 
 	event->type = event_type;
 	event->object = object;
 	event->owner = owner;
 
 	list_add_tail(&event->node, &serio_event_list);
-	queue_work(system_long_wq, &serio_event_work);
+	queue_work(__safec_wq_nonnull(system_long_wq), &serio_event_work);
 
 	return 0;
 }
@@ -291,16 +356,17 @@ static void serio_remove_pending_events(void *object)
  * Children are registered by driver's connect() handler so there can't be a
  * grandchild pending registration together with a child.
  */
-static struct serio *serio_get_pending_child(struct serio *parent)
+static struct serio *__safec_nullable
+serio_get_pending_child(struct serio *parent)
 {
 	struct serio_event *event;
-	struct serio *serio;
+	struct serio *__single serio;
 
 	guard(spinlock_irqsave)(&serio_event_lock);
 
 	list_for_each_entry(event, &serio_event_list, node) {
 		if (event->type == SERIO_REGISTER_PORT) {
-			serio = event->object;
+			__unsafe { serio = event->object; }
 			if (serio->parent == parent)
 				return serio;
 		}
@@ -316,7 +382,14 @@ static struct serio *serio_get_pending_child(struct serio *parent)
 static ssize_t serio_show_description(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct serio *serio = to_serio_port(dev);
+#ifdef __SAFE_C__
+	__unsafe {
+		return sprintf(buf, "%s\n",
+			       __unsafe_null_terminated_from_indexable(serio->name));
+	}
+#else
 	return sprintf(buf, "%s\n", serio->name);
+#endif
 }
 
 static ssize_t modalias_show(struct device *dev, struct device_attribute *attr, char *buf)
@@ -365,11 +438,15 @@ static ssize_t drvctl_store(struct device *dev, struct device_attribute *attr, c
 		} else if (!strncmp(buf, "rescan", count)) {
 			serio_disconnect_port(serio);
 			serio_find_driver(serio);
-			serio_remove_duplicate_events(serio, SERIO_RESCAN_PORT);
+			__unsafe {
+				serio_remove_duplicate_events(serio, SERIO_RESCAN_PORT);
+			}
 		} else if ((drv = driver_find(buf, &serio_bus)) != NULL) {
 			serio_disconnect_port(serio);
 			error = serio_bind_driver(serio, to_serio_driver(drv));
-			serio_remove_duplicate_events(serio, SERIO_RESCAN_PORT);
+			__unsafe {
+				serio_remove_duplicate_events(serio, SERIO_RESCAN_PORT);
+			}
 			if (error)
 				return error;
 		} else {
@@ -383,7 +460,13 @@ static ssize_t drvctl_store(struct device *dev, struct device_attribute *attr, c
 static ssize_t serio_show_bind_mode(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct serio *serio = to_serio_port(dev);
+#ifdef __SAFE_C__
+	const char *__null_terminated mode = serio->manual_bind ? "manual" : "auto";
+
+	return sprintf(buf, "%s\n", mode);
+#else
 	return sprintf(buf, "%s\n", serio->manual_bind ? "manual" : "auto");
+#endif
 }
 
 static ssize_t serio_set_bind_mode(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
@@ -407,7 +490,14 @@ static ssize_t firmware_id_show(struct device *dev, struct device_attribute *att
 {
 	struct serio *serio = to_serio_port(dev);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return sprintf(buf, "%s\n",
+			       __unsafe_null_terminated_from_indexable(serio->firmware_id));
+	}
+#else
 	return sprintf(buf, "%s\n", serio->firmware_id);
+#endif
 }
 
 static DEVICE_ATTR_RO(type);
@@ -458,7 +548,7 @@ static void serio_release_port(struct device *dev)
 	struct serio *serio = to_serio_port(dev);
 
 	kfree(serio);
-	module_put(THIS_MODULE);
+	__unsafe { module_put(THIS_MODULE); }
 }
 
 /*
@@ -466,18 +556,36 @@ static void serio_release_port(struct device *dev)
  */
 static void serio_init_port(struct serio *serio)
 {
+#ifndef __SAFE_C__
 	static atomic_t serio_no = ATOMIC_INIT(-1);
 
 	__module_get(THIS_MODULE);
+#else
+	__unsafe { __module_get(THIS_MODULE); }
+#endif
 
 	INIT_LIST_HEAD(&serio->node);
 	INIT_LIST_HEAD(&serio->child_node);
 	INIT_LIST_HEAD(&serio->children);
-	spin_lock_init(&serio->lock);
-	mutex_init(&serio->drv_mutex);
+	__unsafe {
+		spin_lock_init(&serio->lock);
+		mutex_init(&serio->drv_mutex);
+	}
 	device_initialize(&serio->dev);
+#ifdef __SAFE_C__
+	{
+		unsigned long no;
+
+		__unsafe {
+			static atomic_t serio_no = ATOMIC_INIT(-1);
+			no = (unsigned long)atomic_inc_return(&serio_no);
+		}
+		dev_set_name(&serio->dev, "serio%lu", no);
+	}
+#else
 	dev_set_name(&serio->dev, "serio%lu",
 		     (unsigned long)atomic_inc_return(&serio_no));
+#endif
 	serio->dev.bus = &serio_bus;
 	serio->dev.release = serio_release_port;
 	serio->dev.groups = serio_device_attr_groups;
@@ -510,10 +618,21 @@ static void serio_add_port(struct serio *serio)
 		serio->start(serio);
 
 	error = device_add(&serio->dev);
-	if (error)
+	if (error) {
+#ifdef __SAFE_C__
+		__unsafe {
+			dev_err(&serio->dev,
+				"device_add() failed for %s (%s), error: %d\n",
+				__unsafe_null_terminated_from_indexable(serio->phys),
+				__unsafe_null_terminated_from_indexable(serio->name),
+				error);
+		}
+#else
 		dev_err(&serio->dev,
 			"device_add() failed for %s (%s), error: %d\n",
 			serio->phys, serio->name, error);
+#endif
+	}
 }
 
 /*
@@ -525,7 +644,7 @@ static void serio_destroy_port(struct serio *serio)
 	struct serio *child;
 
 	while ((child = serio_get_pending_child(serio)) != NULL) {
-		serio_remove_pending_events(child);
+		__unsafe { serio_remove_pending_events(child); }
 		put_device(&child->dev);
 	}
 
@@ -536,14 +655,14 @@ static void serio_destroy_port(struct serio *serio)
 		guard(serio_pause_rx)(serio->parent);
 
 		list_del_init(&serio->child_node);
-		serio->parent = NULL;
+		__unsafe { serio->parent = NULL; }
 	}
 
 	if (device_is_registered(&serio->dev))
 		device_del(&serio->dev);
 
 	list_del_init(&serio->node);
-	serio_remove_pending_events(serio);
+	__unsafe { serio_remove_pending_events(serio); }
 	put_device(&serio->dev);
 }
 
@@ -596,6 +715,12 @@ static void serio_reconnect_subtree(struct serio *root)
 		while (s != root) {
 			struct serio *parent = s->parent;
 
+			if (!parent) {
+				WARN_ON(1);
+				s = root;
+				break;
+			}
+
 			if (!list_is_last(&s->child_node, &parent->children)) {
 				s = list_entry(s->child_node.next,
 					       struct serio, child_node);
@@ -636,6 +761,10 @@ static void serio_disconnect_port(struct serio *serio)
 			device_release_driver(&s->dev);
 			serio_destroy_port(s);
 
+			if (!parent) {
+				WARN_ON(1);
+				break;
+			}
 			s = parent;
 		}
 	}
@@ -648,13 +777,21 @@ static void serio_disconnect_port(struct serio *serio)
 
 void serio_rescan(struct serio *serio)
 {
+#ifdef __SAFE_C__
+	__unsafe { serio_queue_event(serio, 0, SERIO_RESCAN_PORT); }
+#else
 	serio_queue_event(serio, NULL, SERIO_RESCAN_PORT);
+#endif
 }
 EXPORT_SYMBOL(serio_rescan);
 
 void serio_reconnect(struct serio *serio)
 {
+#ifdef __SAFE_C__
+	__unsafe { serio_queue_event(serio, 0, SERIO_RECONNECT_SUBTREE); }
+#else
 	serio_queue_event(serio, NULL, SERIO_RECONNECT_SUBTREE);
+#endif
 }
 EXPORT_SYMBOL(serio_reconnect);
 
@@ -665,7 +802,7 @@ EXPORT_SYMBOL(serio_reconnect);
 void __serio_register_port(struct serio *serio, struct module *owner)
 {
 	serio_init_port(serio);
-	serio_queue_event(serio, owner, SERIO_REGISTER_PORT);
+	__unsafe { serio_queue_event(serio, owner, SERIO_REGISTER_PORT); }
 }
 EXPORT_SYMBOL(__serio_register_port);
 
@@ -712,7 +849,13 @@ static DRIVER_ATTR_RO(description);
 static ssize_t bind_mode_show(struct device_driver *drv, char *buf)
 {
 	struct serio_driver *serio_drv = to_serio_driver(drv);
+#ifdef __SAFE_C__
+	const char *__null_terminated mode = serio_drv->manual_bind ? "manual" : "auto";
+
+	return sprintf(buf, "%s\n", mode);
+#else
 	return sprintf(buf, "%s\n", serio_drv->manual_bind ? "manual" : "auto");
+#endif
 }
 
 static ssize_t bind_mode_store(struct device_driver *drv, const char *buf, size_t count)
@@ -738,7 +881,10 @@ static struct attribute *serio_driver_attrs[] = {
 	&driver_attr_bind_mode.attr,
 	NULL,
 };
-ATTRIBUTE_GROUPS(serio_driver);
+static const struct attribute_group serio_driver_group = {
+	.attrs = serio_driver_attrs,
+};
+__ATTRIBUTE_GROUPS(serio_driver);
 
 static int serio_driver_probe(struct device *dev)
 {
@@ -808,7 +954,13 @@ int __serio_register_driver(struct serio_driver *drv, struct module *owner, cons
 	 */
 	if (!manual_bind) {
 		drv->manual_bind = false;
+#ifdef __SAFE_C__
+		__unsafe {
+			error = serio_queue_event(drv, 0, SERIO_ATTACH_DRIVER);
+		}
+#else
 		error = serio_queue_event(drv, NULL, SERIO_ATTACH_DRIVER);
+#endif
 		if (error) {
 			driver_unregister(&drv->driver);
 			return error;
@@ -826,7 +978,7 @@ void serio_unregister_driver(struct serio_driver *drv)
 	guard(mutex)(&serio_mutex);
 
 	drv->manual_bind = true;	/* so serio_find_driver ignores it */
-	serio_remove_pending_events(drv);
+	__unsafe { serio_remove_pending_events(drv); }
 
 start_over:
 	list_for_each_entry(serio, &serio_list, node) {
@@ -842,11 +994,11 @@ start_over:
 }
 EXPORT_SYMBOL(serio_unregister_driver);
 
-static void serio_set_drv(struct serio *serio, struct serio_driver *drv)
+static void serio_set_drv(struct serio *serio, struct serio_driver *__safec_nullable drv)
 {
 	guard(serio_pause_rx)(serio);
 
-	serio->drv = drv;
+	__unsafe { serio->drv = drv; }
 }
 
 static int serio_bus_match(struct device *dev, const struct device_driver *drv)
@@ -857,7 +1009,8 @@ static int serio_bus_match(struct device *dev, const struct device_driver *drv)
 	if (serio->manual_bind || serio_drv->manual_bind)
 		return 0;
 
-	return serio_match_port(serio_drv->id_table, serio);
+	return serio_drv->id_table ?
+		serio_match_port(serio_drv->id_table, serio) : 0;
 }
 
 #define SERIO_ADD_UEVENT_VAR(fmt, val...)				\
@@ -884,9 +1037,17 @@ static int serio_uevent(const struct device *dev, struct kobj_uevent_env *env)
 	SERIO_ADD_UEVENT_VAR("MODALIAS=serio:ty%02Xpr%02Xid%02Xex%02X",
 				serio->id.type, serio->id.proto, serio->id.id, serio->id.extra);
 
-	if (serio->firmware_id[0])
+	if (serio->firmware_id[0]) {
+#ifdef __SAFE_C__
+		__unsafe {
+			SERIO_ADD_UEVENT_VAR("SERIO_FIRMWARE_ID=%s",
+				__unsafe_null_terminated_from_indexable(serio->firmware_id));
+		}
+#else
 		SERIO_ADD_UEVENT_VAR("SERIO_FIRMWARE_ID=%s",
 				     serio->firmware_id);
+#endif
+	}
 
 	return 0;
 }

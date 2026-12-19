@@ -101,10 +101,10 @@ enum clock_event_state {
  * @owner:		module reference
  */
 struct clock_event_device {
-	void			(*event_handler)(struct clock_event_device *);
+	void			(*__safec_nullable event_handler)(struct clock_event_device *);
 	int			(*set_next_event)(unsigned long evt, struct clock_event_device *);
-	int			(*set_next_ktime)(ktime_t expires, struct clock_event_device *);
-	void			(*set_next_coupled)(u64 cycles, struct clock_event_device *);
+	int			(*__safec_nullable set_next_ktime)(ktime_t expires, struct clock_event_device *);
+	void			(*__safec_nullable set_next_coupled)(u64 cycles, struct clock_event_device *);
 	ktime_t			next_event;
 	u64			max_delta_ns;
 	u64			min_delta_ns;
@@ -116,15 +116,15 @@ struct clock_event_device {
 	unsigned int		next_event_forced;
 	unsigned long		retries;
 
-	int			(*set_state_periodic)(struct clock_event_device *);
-	int			(*set_state_oneshot)(struct clock_event_device *);
-	int			(*set_state_oneshot_stopped)(struct clock_event_device *);
-	int			(*set_state_shutdown)(struct clock_event_device *);
-	int			(*tick_resume)(struct clock_event_device *);
+	int			(*__safec_nullable set_state_periodic)(struct clock_event_device *);
+	int			(*__safec_nullable set_state_oneshot)(struct clock_event_device *);
+	int			(*__safec_nullable set_state_oneshot_stopped)(struct clock_event_device *);
+	int			(*__safec_nullable set_state_shutdown)(struct clock_event_device *);
+	int			(*__safec_nullable tick_resume)(struct clock_event_device *);
 
-	void			(*broadcast)(const struct cpumask *mask);
-	void			(*suspend)(struct clock_event_device *);
-	void			(*resume)(struct clock_event_device *);
+	void			(*__safec_nullable broadcast)(const struct cpumask *mask);
+	void			(*__safec_nullable suspend)(struct clock_event_device *);
+	void			(*__safec_nullable resume)(struct clock_event_device *);
 	unsigned long		min_delta_ticks;
 	unsigned long		max_delta_ticks;
 
@@ -132,9 +132,9 @@ struct clock_event_device {
 	int			rating;
 	int			irq;
 	int			bound_on;
-	const struct cpumask	*cpumask;
+	const struct cpumask	*__safec_nullable cpumask;
 	struct list_head	list;
-	struct module		*owner;
+	struct module		*__safec_nullable owner;
 } ____cacheline_aligned;
 
 /* Helpers to verify state of a clockevent device */

@@ -477,20 +477,77 @@ static inline u32 btf_field_type_align(enum btf_field_type type)
 	}
 }
 
+#ifdef __SAFE_C__
+static inline const struct btf_field *__bidi_indexable
+__btf_record_fields(const struct btf_record *rec)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(const struct btf_field *,
+						     (unsigned long)rec +
+						     offsetof(struct btf_record, fields),
+						     (size_t)rec->cnt *
+						     sizeof(struct btf_field));
+	}
+}
+
+static inline void __bpf_unsafe_memcpy(void *dst, unsigned long dst_off,
+				       const void *src, unsigned long src_off,
+				       size_t sz)
+{
+	if (!sz)
+		return;
+	__unsafe {
+		void *__bidi_indexable __dst =
+			__unsafe_forge_bidi_indexable(void *,
+						      (unsigned long)dst + dst_off,
+						      sz);
+		const void *__bidi_indexable __src =
+			__unsafe_forge_bidi_indexable(const void *,
+						      (unsigned long)src + src_off,
+						      sz);
+		data_race(memcpy(__dst, __src, sz));
+	}
+}
+
+static inline void __bpf_unsafe_memset(void *dst, unsigned long dst_off,
+				       int val, size_t sz)
+{
+	if (!sz)
+		return;
+	__unsafe {
+		void *__bidi_indexable __dst =
+			__unsafe_forge_bidi_indexable(void *,
+						      (unsigned long)dst + dst_off,
+						      sz);
+		memset(__dst, val, sz);
+	}
+}
+#endif
+
 static inline void bpf_obj_init_field(const struct btf_field *field, void *addr)
 {
+#ifdef __SAFE_C__
+	__bpf_unsafe_memset(addr, 0, 0, field->size);
+#else
 	memset(addr, 0, field->size);
+#endif
 
 	switch (field->type) {
 	case BPF_REFCOUNT:
-		refcount_set((refcount_t *)addr, 1);
+		__unsafe {
+			refcount_set(__unsafe_forge_single(refcount_t *, addr), 1);
+		}
 		break;
 	case BPF_RB_NODE:
-		RB_CLEAR_NODE((struct rb_node *)addr);
+		__unsafe {
+			RB_CLEAR_NODE(__unsafe_forge_single(struct rb_node *, addr));
+		}
 		break;
 	case BPF_LIST_HEAD:
 	case BPF_LIST_NODE:
-		INIT_LIST_HEAD((struct list_head *)addr);
+		__unsafe {
+			INIT_LIST_HEAD(__unsafe_forge_single(struct list_head *, addr));
+		}
 		break;
 	case BPF_RB_ROOT:
 		/* RB_ROOT_CACHED 0-inits, no need to do anything after memset */
@@ -536,25 +593,53 @@ static inline bool btf_field_is_nmi_safe(enum btf_field_type type)
 
 static inline bool btf_record_has_nmi_unsafe_fields(const struct btf_record *rec)
 {
+#ifdef __SAFE_C__
+	const struct btf_field *fields;
+#endif
 	int i;
 
 	if (IS_ERR_OR_NULL(rec))
 		return false;
+#ifdef __SAFE_C__
+	fields = __btf_record_fields(rec);
+	for (i = 0; i < rec->cnt; i++) {
+		if (!btf_field_is_nmi_safe(fields[i].type))
+			return true;
+	}
+#else
 	for (i = 0; i < rec->cnt; i++) {
 		if (!btf_field_is_nmi_safe(rec->fields[i].type))
 			return true;
 	}
+#endif
 	return false;
 }
 
 static inline void bpf_obj_init(const struct btf_record *rec, void *obj)
 {
+#ifdef __SAFE_C__
+	const struct btf_field *fields;
+#endif
 	int i;
 
 	if (IS_ERR_OR_NULL(rec))
 		return;
+#ifdef __SAFE_C__
+	fields = __btf_record_fields(rec);
+	for (i = 0; i < rec->cnt; i++) {
+		void *__single __addr;
+
+		__unsafe {
+			__addr = __unsafe_forge_single(void *,
+						       (unsigned long)obj +
+						       fields[i].offset);
+		}
+		bpf_obj_init_field(&fields[i], __addr);
+	}
+#else
 	for (i = 0; i < rec->cnt; i++)
 		bpf_obj_init_field(&rec->fields[i], obj + rec->fields[i].offset);
+#endif
 }
 
 /* 'dst' must be a temporary buffer and should not point to memory that is being
@@ -567,13 +652,22 @@ static inline void bpf_obj_init(const struct btf_record *rec, void *obj)
 static inline void check_and_init_map_value(struct bpf_map *map, void *dst)
 {
 	const struct btf_record *rec = map->record;
+#ifdef __SAFE_C__
+	const struct btf_field *fields;
+#endif
 	int i;
 
 	if (IS_ERR_OR_NULL(rec))
 		return;
 	/* Not bpf_obj_init(): an empty list_head has the address of 'dst' */
+#ifdef __SAFE_C__
+	fields = __btf_record_fields(rec);
+	for (i = 0; i < rec->cnt; i++)
+		__bpf_unsafe_memset(dst, fields[i].offset, 0, fields[i].size);
+#else
 	for (i = 0; i < rec->cnt; i++)
 		memset(dst + rec->fields[i].offset, 0, rec->fields[i].size);
+#endif
 }
 
 /* memcpy that is used with 8-byte aligned pointers, power-of-8 size and
@@ -584,10 +678,25 @@ static inline void check_and_init_map_value(struct bpf_map *map, void *dst)
  */
 static inline void bpf_long_memcpy(void *dst, const void *src, u32 size)
 {
+#ifdef __SAFE_C__
+	const long *lsrc;
+	long *ldst;
+
+	size /= sizeof(long);
+	if (!size)
+		return;
+	__unsafe {
+		lsrc = __unsafe_forge_bidi_indexable(const long *, src,
+						     size * sizeof(long));
+		ldst = __unsafe_forge_bidi_indexable(long *, dst,
+						     size * sizeof(long));
+	}
+#else
 	const long *lsrc = src;
 	long *ldst = dst;
 
 	size /= sizeof(long);
+#endif
 	while (size--)
 		data_race(*ldst++ = *lsrc++);
 }
@@ -597,6 +706,9 @@ static inline void bpf_obj_memcpy(struct btf_record *rec,
 				  void *dst, void *src, u32 size,
 				  bool long_memcpy)
 {
+#ifdef __SAFE_C__
+	const struct btf_field *fields;
+#endif
 	u32 curr_off = 0;
 	int i;
 
@@ -604,10 +716,25 @@ static inline void bpf_obj_memcpy(struct btf_record *rec,
 		if (long_memcpy)
 			bpf_long_memcpy(dst, src, size);
 		else
+#ifdef __SAFE_C__
+			__bpf_unsafe_memcpy(dst, 0, src, 0, size);
+#else
 			data_race(memcpy(dst, src, size));
+#endif
 		return;
 	}
 
+#ifdef __SAFE_C__
+	fields = __btf_record_fields(rec);
+	for (i = 0; i < rec->cnt; i++) {
+		u32 next_off = fields[i].offset;
+		u32 sz = next_off - curr_off;
+
+		__bpf_unsafe_memcpy(dst, curr_off, src, curr_off, sz);
+		curr_off += fields[i].size + sz;
+	}
+	__bpf_unsafe_memcpy(dst, curr_off, src, curr_off, size - curr_off);
+#else
 	for (i = 0; i < rec->cnt; i++) {
 		u32 next_off = rec->fields[i].offset;
 		u32 sz = next_off - curr_off;
@@ -616,6 +743,7 @@ static inline void bpf_obj_memcpy(struct btf_record *rec,
 		curr_off += rec->fields[i].size + sz;
 	}
 	data_race(memcpy(dst + curr_off, src + curr_off, size - curr_off));
+#endif
 }
 
 static inline void copy_map_value(struct bpf_map *map, void *dst, void *src)
@@ -637,26 +765,60 @@ static inline void bpf_obj_swap_uptrs(const struct btf_record *rec, void *dst, v
 	if (!btf_record_has_field(rec, BPF_UPTR))
 		return;
 
-	for (i = 0, field = rec->fields; i < rec->cnt; i++, field++) {
+#ifdef __SAFE_C__
+	field = __btf_record_fields(rec);
+#else
+	field = rec->fields;
+#endif
+	for (i = 0; i < rec->cnt; i++, field++) {
 		if (field->type != BPF_UPTR)
 			continue;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			src_uptr = __unsafe_forge_single(unsigned long *,
+							 (unsigned long)src +
+							 field->offset);
+			dst_uptr = __unsafe_forge_single(unsigned long *,
+							 (unsigned long)dst +
+							 field->offset);
+		}
+#else
 		src_uptr = src + field->offset;
 		dst_uptr = dst + field->offset;
+#endif
 		swap(*src_uptr, *dst_uptr);
 	}
 }
 
 static inline void bpf_obj_memzero(struct btf_record *rec, void *dst, u32 size)
 {
+#ifdef __SAFE_C__
+	const struct btf_field *fields;
+#endif
 	u32 curr_off = 0;
 	int i;
 
 	if (IS_ERR_OR_NULL(rec)) {
+#ifdef __SAFE_C__
+		__bpf_unsafe_memset(dst, 0, 0, size);
+#else
 		memset(dst, 0, size);
+#endif
 		return;
 	}
 
+#ifdef __SAFE_C__
+	fields = __btf_record_fields(rec);
+	for (i = 0; i < rec->cnt; i++) {
+		u32 next_off = fields[i].offset;
+		u32 sz = next_off - curr_off;
+
+		__bpf_unsafe_memset(dst, curr_off, 0, sz);
+		curr_off += fields[i].size + sz;
+	}
+	__bpf_unsafe_memset(dst, curr_off, 0, size - curr_off);
+#else
 	for (i = 0; i < rec->cnt; i++) {
 		u32 next_off = rec->fields[i].offset;
 		u32 sz = next_off - curr_off;
@@ -665,6 +827,7 @@ static inline void bpf_obj_memzero(struct btf_record *rec, void *dst, u32 size)
 		curr_off += rec->fields[i].size + sz;
 	}
 	memset(dst + curr_off, 0, size - curr_off);
+#endif
 }
 
 static inline void zero_map_value(struct bpf_map *map, void *dst)
@@ -1474,7 +1637,18 @@ static inline void bpf_tramp_image_add_skip(struct bpf_tramp_image *im, struct b
 	/* struct_ops trampolines and arch_bpf_trampoline_size() have none */
 	if (!im || !im->skips)
 		return;
+#ifdef __SAFE_C__
+	__unsafe {
+		struct bpf_tramp_skip *__bidi_indexable __skips =
+			__unsafe_forge_bidi_indexable(struct bpf_tramp_skip *,
+						      im->skips,
+						      (size_t)(im->nr_skips + 1) *
+						      sizeof(*im->skips));
+		skip = &__skips[im->nr_skips++];
+	}
+#else
 	skip = &im->skips[im->nr_skips++];
+#endif
 	skip->prog = prog;
 	skip->nop = nop;
 	skip->target = target;
@@ -1619,8 +1793,8 @@ int bpf_trampoline_link_prog(struct bpf_tramp_node *node,
 int bpf_trampoline_unlink_prog(struct bpf_tramp_node *node,
 			       struct bpf_trampoline *tr,
 			       struct bpf_prog *tgt_prog);
-struct bpf_trampoline *bpf_trampoline_get(u64 key,
-					  struct bpf_attach_target_info *tgt_info);
+struct bpf_trampoline *__safec_nullable bpf_trampoline_get(u64 key,
+						    struct bpf_attach_target_info *tgt_info);
 void bpf_trampoline_put(struct bpf_trampoline *tr);
 int arch_prepare_bpf_dispatcher(void *image, void *buf, s64 *funcs, int num_funcs);
 
@@ -1721,8 +1895,8 @@ static inline int bpf_trampoline_unlink_prog(struct bpf_tramp_node *node,
 {
 	return -ENOTSUPP;
 }
-static inline struct bpf_trampoline *bpf_trampoline_get(u64 key,
-							struct bpf_attach_target_info *tgt_info)
+static inline struct bpf_trampoline *__safec_nullable bpf_trampoline_get(u64 key,
+								  struct bpf_attach_target_info *tgt_info)
 {
 	return NULL;
 }
@@ -2346,7 +2520,15 @@ static inline bool bpf_prog_get_recursion_context(struct bpf_prog *prog)
 
 	return true;
 #else
+#ifdef __SAFE_C__
+	__unsafe {
+		int __percpu *__active =
+			__unsafe_forge_single(int __percpu *, prog->active);
+		return this_cpu_inc_return(*__active) == 1;
+	}
+#else
 	return this_cpu_inc_return(*(int __percpu *)(prog->active)) == 1;
+#endif
 #endif
 }
 
@@ -2360,7 +2542,15 @@ static inline void bpf_prog_put_recursion_context(struct bpf_prog *prog)
 	active[rctx]--;
 	preempt_enable();
 #else
+#ifdef __SAFE_C__
+	__unsafe {
+		int __percpu *__active =
+			__unsafe_forge_single(int __percpu *, prog->active);
+		this_cpu_dec(*__active);
+	}
+#else
 	this_cpu_dec(*(int __percpu *)(prog->active));
+#endif
 #endif
 }
 
@@ -2420,14 +2610,14 @@ static inline void bpf_module_put(const void *data, struct module *owner)
 int bpf_struct_ops_link_create(union bpf_attr *attr);
 int bpf_prog_assoc_struct_ops(struct bpf_prog *prog, struct bpf_map *map);
 void bpf_prog_disassoc_struct_ops(struct bpf_prog *prog);
-void *bpf_prog_get_assoc_struct_ops(const struct bpf_prog_aux *aux,
-				    const struct bpf_struct_ops *st_ops);
+void *__safec_nullable bpf_prog_get_assoc_struct_ops(const struct bpf_prog_aux *aux,
+					      const struct bpf_struct_ops *st_ops);
 u32 bpf_struct_ops_id(const void *kdata);
 int bpf_struct_ops_for_each_prog(const void *kdata,
 				 int (*cb)(struct bpf_prog *prog, void *data),
 				 void *data);
-void *bpf_struct_ops_map_kdata(struct bpf_map *map);
-void *bpf_struct_ops_map_cfi_stubs(struct bpf_map *map);
+void *__safec_nullable bpf_struct_ops_map_kdata(struct bpf_map *map);
+void *__safec_nullable bpf_struct_ops_map_cfi_stubs(struct bpf_map *map);
 bool bpf_struct_ops_valid_to_reg(struct bpf_map *map);
 int bpf_struct_ops_link_update_check(struct bpf_map *new_map, struct bpf_map *old_map,
 				     struct bpf_map *expected_old_map);
@@ -2485,8 +2675,8 @@ static inline int bpf_prog_assoc_struct_ops(struct bpf_prog *prog, struct bpf_ma
 static inline void bpf_prog_disassoc_struct_ops(struct bpf_prog *prog)
 {
 }
-static inline void *bpf_prog_get_assoc_struct_ops(const struct bpf_prog_aux *aux,
-						  const struct bpf_struct_ops *st_ops)
+static inline void *__safec_nullable bpf_prog_get_assoc_struct_ops(const struct bpf_prog_aux *aux,
+							    const struct bpf_struct_ops *st_ops)
 {
 	return NULL;
 }
@@ -2501,7 +2691,7 @@ static inline u32 bpf_struct_ops_id(void *kdata)
 {
 	return 0;
 }
-static inline void *bpf_struct_ops_map_kdata(struct bpf_map *map)
+static inline void *__safec_nullable bpf_struct_ops_map_kdata(struct bpf_map *map)
 {
 	return NULL;
 }
@@ -2509,7 +2699,7 @@ static inline int bpf_struct_ops_map_cgroup_atype(struct bpf_map *map)
 {
 	return 0;
 }
-static inline void *bpf_struct_ops_map_cfi_stubs(struct bpf_map *map)
+static inline void *__safec_nullable bpf_struct_ops_map_cfi_stubs(struct bpf_map *map)
 {
 	return NULL;
 }
@@ -2647,7 +2837,9 @@ static inline bool bpf_map_flags_access_ok(u32 access_flags)
 
 static inline struct bpf_map_owner *bpf_map_owner_alloc(struct bpf_map *map)
 {
-	return kzalloc_obj(*map->owner, GFP_ATOMIC);
+	__unsafe {
+		return kzalloc_obj(*map->owner, GFP_ATOMIC);
+	}
 }
 
 static inline void bpf_map_owner_free(struct bpf_map *map)
@@ -2766,9 +2958,35 @@ struct bpf_tramp_run_ctx {
 	struct bpf_run_ctx run_ctx;
 	u64 bpf_cookie;
 	int retval;
-	struct bpf_run_ctx *saved_run_ctx;
+	struct bpf_run_ctx *__safec_nullable saved_run_ctx;
 };
 
+#ifdef __SAFE_C__
+static inline struct bpf_run_ctx *__safec_nullable
+bpf_set_run_ctx(struct bpf_run_ctx *__safec_nullable new_ctx)
+{
+	struct bpf_run_ctx *__safec_nullable old_ctx = NULL;
+
+#ifdef CONFIG_BPF_SYSCALL
+	__unsafe {
+		old_ctx = current->bpf_ctx;
+		current->bpf_ctx = __unsafe_forge_single(struct bpf_run_ctx *,
+							 new_ctx);
+	}
+#endif
+	return old_ctx;
+}
+
+static inline void bpf_reset_run_ctx(struct bpf_run_ctx *__safec_nullable old_ctx)
+{
+#ifdef CONFIG_BPF_SYSCALL
+	__unsafe {
+		current->bpf_ctx = __unsafe_forge_single(struct bpf_run_ctx *,
+							 old_ctx);
+	}
+#endif
+}
+#else
 static inline struct bpf_run_ctx *bpf_set_run_ctx(struct bpf_run_ctx *new_ctx)
 {
 	struct bpf_run_ctx *old_ctx = NULL;
@@ -2786,6 +3004,7 @@ static inline void bpf_reset_run_ctx(struct bpf_run_ctx *old_ctx)
 	current->bpf_ctx = old_ctx;
 #endif
 }
+#endif
 
 /* BPF program asks to bypass CAP_NET_BIND_SERVICE in bind. */
 #define BPF_RET_BIND_NO_CAP_NET_BIND_SERVICE			(1 << 0)
@@ -2794,13 +3013,52 @@ static inline void bpf_reset_run_ctx(struct bpf_run_ctx *old_ctx)
 
 typedef u32 (*bpf_prog_run_fn)(const struct bpf_prog *prog, const void *ctx);
 
+#ifdef __SAFE_C__
+static __always_inline const struct bpf_prog_array_item *
+__bpf_prog_array_items(const struct bpf_prog_array *array)
+{
+	__unsafe {
+		return __unsafe_forge_single(const struct bpf_prog_array_item *,
+					     (unsigned long)array +
+					     offsetof(struct bpf_prog_array, items));
+	}
+}
+
+static __always_inline const struct bpf_prog_array_item *
+__bpf_prog_array_next(const struct bpf_prog_array_item *item)
+{
+	__unsafe {
+		return __unsafe_forge_single(const struct bpf_prog_array_item *,
+					     (unsigned long)item + sizeof(*item));
+	}
+}
+
+static __always_inline struct bpf_prog *__safec_nullable
+__bpf_prog_array_item_prog(const struct bpf_prog_array_item *item)
+{
+	__unsafe {
+		return READ_ONCE(item->prog);
+	}
+}
+
+static __always_inline struct bpf_run_ctx *
+__bpf_trace_run_ctx(struct bpf_trace_run_ctx *ctx)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct bpf_run_ctx *,
+					     (unsigned long)ctx +
+					     offsetof(struct bpf_trace_run_ctx, run_ctx));
+	}
+}
+#endif
+
 static __always_inline u32
 bpf_prog_run_array(const struct bpf_prog_array *array,
 		   const void *ctx, bpf_prog_run_fn run_prog)
 {
 	const struct bpf_prog_array_item *item;
-	const struct bpf_prog *prog;
-	struct bpf_run_ctx *old_run_ctx;
+	const struct bpf_prog *__safec_nullable prog;
+	struct bpf_run_ctx *__safec_nullable old_run_ctx;
 	struct bpf_trace_run_ctx run_ctx;
 	u32 ret = 1;
 
@@ -2812,6 +3070,15 @@ bpf_prog_run_array(const struct bpf_prog_array *array,
 	run_ctx.is_uprobe = false;
 
 	migrate_disable();
+#ifdef __SAFE_C__
+	old_run_ctx = bpf_set_run_ctx(__bpf_trace_run_ctx(&run_ctx));
+	item = __bpf_prog_array_items(array);
+	while ((prog = __bpf_prog_array_item_prog(item))) {
+		run_ctx.bpf_cookie = item->bpf_cookie;
+		ret &= run_prog(prog, ctx);
+		item = __bpf_prog_array_next(item);
+	}
+#else
 	old_run_ctx = bpf_set_run_ctx(&run_ctx.run_ctx);
 	item = &array->items[0];
 	while ((prog = READ_ONCE(item->prog))) {
@@ -2819,6 +3086,7 @@ bpf_prog_run_array(const struct bpf_prog_array *array,
 		ret &= run_prog(prog, ctx);
 		item++;
 	}
+#endif
 	bpf_reset_run_ctx(old_run_ctx);
 	migrate_enable();
 	return ret;
@@ -2839,8 +3107,8 @@ bpf_prog_run_array_uprobe(const struct bpf_prog_array *array,
 			  const void *ctx, bpf_prog_run_fn run_prog)
 {
 	const struct bpf_prog_array_item *item;
-	const struct bpf_prog *prog;
-	struct bpf_run_ctx *old_run_ctx;
+	const struct bpf_prog *__safec_nullable prog;
+	struct bpf_run_ctx *__safec_nullable old_run_ctx;
 	struct bpf_trace_run_ctx run_ctx;
 	u32 ret = 1;
 
@@ -2854,6 +3122,21 @@ bpf_prog_run_array_uprobe(const struct bpf_prog_array *array,
 
 	run_ctx.is_uprobe = true;
 
+#ifdef __SAFE_C__
+	old_run_ctx = bpf_set_run_ctx(__bpf_trace_run_ctx(&run_ctx));
+	item = __bpf_prog_array_items(array);
+	while ((prog = __bpf_prog_array_item_prog(item))) {
+		if (!prog->sleepable)
+			rcu_read_lock();
+
+		run_ctx.bpf_cookie = item->bpf_cookie;
+		ret &= run_prog(prog, ctx);
+		item = __bpf_prog_array_next(item);
+
+		if (!prog->sleepable)
+			rcu_read_unlock();
+	}
+#else
 	old_run_ctx = bpf_set_run_ctx(&run_ctx.run_ctx);
 	item = &array->items[0];
 	while ((prog = READ_ONCE(item->prog))) {
@@ -2867,6 +3150,7 @@ bpf_prog_run_array_uprobe(const struct bpf_prog_array *array,
 		if (!prog->sleepable)
 			rcu_read_unlock();
 	}
+#endif
 	bpf_reset_run_ctx(old_run_ctx);
 	migrate_enable();
 	return ret;
@@ -3120,7 +3404,7 @@ int bpf_link_prime(struct bpf_link *link, struct bpf_link_primer *primer);
 int bpf_link_settle(struct bpf_link_primer *primer);
 void bpf_link_cleanup(struct bpf_link_primer *primer);
 void bpf_link_inc(struct bpf_link *link);
-struct bpf_link *bpf_link_inc_not_zero(struct bpf_link *link);
+struct bpf_link *__safec_nullable bpf_link_inc_not_zero(struct bpf_link *link);
 void bpf_link_put(struct bpf_link *link);
 int bpf_link_new_fd(struct bpf_link *link);
 struct bpf_link *bpf_link_get_from_fd(u32 ufd);
@@ -3399,11 +3683,11 @@ int btf_find_next_decl_tag(const struct btf *btf, const struct btf_type *pt,
 struct bpf_prog *bpf_prog_by_id(u32 id);
 struct bpf_link *bpf_link_by_id(u32 id);
 
-const struct bpf_func_proto *bpf_base_func_proto(enum bpf_func_id func_id,
-						 const struct bpf_prog *prog);
+const struct bpf_func_proto *__safec_nullable bpf_base_func_proto(enum bpf_func_id func_id,
+							     const struct bpf_prog *prog);
 void bpf_task_storage_free(struct task_struct *task);
 void bpf_cgrp_storage_free(struct cgroup *cgroup);
-const struct btf_func_model *
+const struct btf_func_model *__safec_nullable
 bpf_jit_find_kfunc_model(const struct bpf_prog *prog,
 			 const struct bpf_insn *insn);
 int bpf_get_kfunc_addr(const struct bpf_prog *prog, u32 func_id,
@@ -3509,14 +3793,20 @@ bpf_prog_run_array_sleepable(const struct bpf_prog_array *array,
 #else /* !CONFIG_BPF_SYSCALL */
 static inline struct bpf_prog *bpf_prog_get(u32 ufd)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct bpf_prog *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 
 static inline struct bpf_prog *bpf_prog_get_type_dev(u32 ufd,
 						     enum bpf_prog_type type,
 						     bool attach_drv)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct bpf_prog *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 
 static inline void bpf_prog_add(struct bpf_prog *prog, int i)
@@ -3538,7 +3828,10 @@ static inline void bpf_prog_inc(struct bpf_prog *prog)
 static inline struct bpf_prog *__must_check
 bpf_prog_inc_not_zero(struct bpf_prog *prog)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct bpf_prog *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 
 static inline void bpf_link_init(struct bpf_link *link, enum bpf_link_type type,
@@ -3578,7 +3871,7 @@ static inline void bpf_link_inc(struct bpf_link *link)
 {
 }
 
-static inline struct bpf_link *bpf_link_inc_not_zero(struct bpf_link *link)
+static inline struct bpf_link *__safec_nullable bpf_link_inc_not_zero(struct bpf_link *link)
 {
 	return NULL;
 }
@@ -3607,7 +3900,10 @@ static inline void bpf_token_put(struct bpf_token *token)
 
 static inline struct bpf_token *bpf_token_get_from_fd(u32 ufd)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct bpf_token *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 
 static inline int bpf_token_get_info_by_fd(struct bpf_token *token,
@@ -3683,7 +3979,10 @@ static inline int cpu_map_generic_redirect(struct bpf_cpu_map_entry *rcpu,
 static inline struct bpf_prog *bpf_prog_get_type_path(const char *name,
 				enum bpf_prog_type type)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct bpf_prog *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 
 static inline int bpf_prog_test_run_xdp(struct bpf_prog *prog,
@@ -3727,7 +4026,10 @@ static inline void bpf_map_put(struct bpf_map *map)
 
 static inline struct bpf_prog *bpf_prog_by_id(u32 id)
 {
-	return ERR_PTR(-ENOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct bpf_prog *,
+					     ERR_PTR(-ENOTSUPP));
+	}
 }
 
 static inline int btf_struct_access(struct bpf_verifier_log *log,
@@ -3739,7 +4041,7 @@ static inline int btf_struct_access(struct bpf_verifier_log *log,
 	return -EACCES;
 }
 
-static inline const struct bpf_func_proto *
+static inline const struct bpf_func_proto *__safec_nullable
 bpf_base_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 {
 	return NULL;
@@ -3749,7 +4051,7 @@ static inline void bpf_task_storage_free(struct task_struct *task)
 {
 }
 
-static inline const struct btf_func_model *
+static inline const struct btf_func_model *__safec_nullable
 bpf_jit_find_kfunc_model(const struct bpf_prog *prog,
 			 const struct bpf_insn *insn)
 {
@@ -3818,7 +4120,11 @@ bpf_probe_read_kernel_common(void *dst, u32 size, const void *unsafe_ptr)
 	if (IS_ENABLED(CONFIG_BPF_EVENTS))
 		ret = copy_from_kernel_nofault(dst, unsafe_ptr, size);
 	if (unlikely(ret < 0))
+#ifdef __SAFE_C__
+		__bpf_unsafe_memset(dst, 0, 0, size);
+#else
 		memset(dst, 0, size);
+#endif
 	return ret;
 }
 
@@ -3866,7 +4172,7 @@ void unpriv_ebpf_notify(int new_state);
 #if defined(CONFIG_NET) && defined(CONFIG_BPF_SYSCALL)
 int bpf_dev_bound_kfunc_check(struct bpf_verifier_log *log,
 			      struct bpf_prog_aux *prog_aux);
-void *bpf_dev_bound_resolve_kfunc(struct bpf_prog *prog, u32 func_id);
+void *__safec_nullable bpf_dev_bound_resolve_kfunc(struct bpf_prog *prog, u32 func_id);
 int bpf_prog_dev_bound_init(struct bpf_prog *prog, union bpf_attr *attr);
 int bpf_prog_dev_bound_inherit(struct bpf_prog *new_prog, struct bpf_prog *old_prog);
 void bpf_prog_dev_bound_moved(struct bpf_prog *prog);
@@ -3913,8 +4219,8 @@ static inline int bpf_dev_bound_kfunc_check(struct bpf_verifier_log *log,
 	return -EOPNOTSUPP;
 }
 
-static inline void *bpf_dev_bound_resolve_kfunc(struct bpf_prog *prog,
-						u32 func_id)
+static inline void *__safec_nullable bpf_dev_bound_resolve_kfunc(struct bpf_prog *prog,
+							  u32 func_id)
 {
 	return NULL;
 }
@@ -3961,7 +4267,10 @@ static inline bool bpf_map_is_offloaded(struct bpf_map *map)
 
 static inline struct bpf_map *bpf_map_offload_map_alloc(union bpf_attr *attr)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return __unsafe_forge_single(struct bpf_map *,
+					     ERR_PTR(-EOPNOTSUPP));
+	}
 }
 
 static inline void bpf_map_offload_map_free(struct bpf_map *map)
@@ -4016,16 +4325,24 @@ static __always_inline void
 bpf_prog_inc_misses_counters(const struct bpf_prog_array *array)
 {
 	const struct bpf_prog_array_item *item;
-	struct bpf_prog *prog;
+	struct bpf_prog *__safec_nullable prog;
 
 	if (unlikely(!array))
 		return;
 
+#ifdef __SAFE_C__
+	item = __bpf_prog_array_items(array);
+	while ((prog = __bpf_prog_array_item_prog(item))) {
+		bpf_prog_inc_misses_counter(prog);
+		item = __bpf_prog_array_next(item);
+	}
+#else
 	item = &array->items[0];
 	while ((prog = READ_ONCE(item->prog))) {
 		bpf_prog_inc_misses_counter(prog);
 		item++;
 	}
+#endif
 }
 
 #if defined(CONFIG_INET) && defined(CONFIG_BPF_SYSCALL)
@@ -4063,9 +4380,9 @@ struct bpf_key {
 #endif /* CONFIG_KEYS */
 
 #if defined(CONFIG_KEYS) && defined(CONFIG_BPF_SYSCALL)
-struct bpf_key *bpf_lookup_user_key(s32 serial, u64 flags);
-struct bpf_key *bpf_lookup_system_key(u64 id);
-struct bpf_key *bpf_lookup_keyring(void);
+struct bpf_key *__safec_nullable bpf_lookup_user_key(s32 serial, u64 flags);
+struct bpf_key *__safec_nullable bpf_lookup_system_key(u64 id);
+struct bpf_key *__safec_nullable bpf_lookup_keyring(void);
 bool bpf_keyring_enforced(void);
 void bpf_key_put(struct bpf_key *bkey);
 int bpf_verify_pkcs7_signature(const struct bpf_dynptr *data_p,
@@ -4077,17 +4394,17 @@ static inline s32 bpf_key_serial(const struct bpf_key *key)
 	return key->has_ref ? key->key->serial : 0;
 }
 #else
-static inline struct bpf_key *bpf_lookup_user_key(u32 serial, u64 flags)
+static inline struct bpf_key *__safec_nullable bpf_lookup_user_key(u32 serial, u64 flags)
 {
 	return NULL;
 }
 
-static inline struct bpf_key *bpf_lookup_system_key(u64 id)
+static inline struct bpf_key *__safec_nullable bpf_lookup_system_key(u64 id)
 {
 	return NULL;
 }
 
-static inline struct bpf_key *bpf_lookup_keyring(void)
+static inline struct bpf_key *__safec_nullable bpf_lookup_keyring(void)
 {
 	return NULL;
 }

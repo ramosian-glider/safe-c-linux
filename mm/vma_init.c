@@ -13,7 +13,25 @@
 #include "vma.h"
 
 /* SLAB cache for vm_area_struct structures */
-static struct kmem_cache *vm_area_cachep;
+static struct kmem_cache *__safec_nullable vm_area_cachep;
+
+#ifdef __SAFE_C__
+static inline struct vm_area_struct *__single __safec_nullable
+__vma_cache_alloc(struct kmem_cache *s)
+{
+	void *__single p = kmem_cache_alloc(s, GFP_KERNEL);
+
+	__unsafe {
+		return __unsafe_forge_single(struct vm_area_struct *__safec_nullable, p);
+	}
+}
+#endif
+
+static inline void __vma_cache_free(struct kmem_cache *s,
+				    struct vm_area_struct *vma)
+{
+	__unsafe { kmem_cache_free(s, vma); }
+}
 
 void __init vma_state_init(void)
 {
@@ -23,19 +41,39 @@ void __init vma_state_init(void)
 		.sheaf_capacity = 32,
 	};
 
+#ifdef __SAFE_C__
+	vm_area_cachep = __kmem_cache_create_args("vm_area_struct",
+			sizeof(struct vm_area_struct), &args,
+			SLAB_HWCACHE_ALIGN|SLAB_PANIC|SLAB_TYPESAFE_BY_RCU|
+			SLAB_ACCOUNT);
+#else
 	vm_area_cachep = kmem_cache_create("vm_area_struct",
 			sizeof(struct vm_area_struct), &args,
 			SLAB_HWCACHE_ALIGN|SLAB_PANIC|SLAB_TYPESAFE_BY_RCU|
 			SLAB_ACCOUNT);
+#endif
 }
 
 struct vm_area_struct *vm_area_alloc(struct mm_struct *mm)
 {
+	struct kmem_cache *__safec_nullable cachep = vm_area_cachep;
+#ifdef __SAFE_C__
+	struct vm_area_struct *__single __safec_nullable vma;
+
+	if (!cachep) {
+		__unsafe { return __unsafe_forge_single(struct vm_area_struct *, 0); }
+	}
+	vma = __vma_cache_alloc(cachep);
+	if (!vma) {
+		__unsafe { return __unsafe_forge_single(struct vm_area_struct *, 0); }
+	}
+#else
 	struct vm_area_struct *vma;
 
-	vma = kmem_cache_alloc(vm_area_cachep, GFP_KERNEL);
+	vma = kmem_cache_alloc(cachep, GFP_KERNEL);
 	if (!vma)
 		return NULL;
+#endif
 
 	vma_init(vma, mm);
 
@@ -62,8 +100,7 @@ static void vm_area_init_from(const struct vm_area_struct *src,
 	 * dup_mmap(), but the clone will reinitialize it.
 	 */
 	data_race(memcpy(&dest->shared, &src->shared, sizeof(dest->shared)));
-	memcpy(&dest->vm_userfaultfd_ctx, &src->vm_userfaultfd_ctx,
-	       sizeof(dest->vm_userfaultfd_ctx));
+	dest->vm_userfaultfd_ctx = src->vm_userfaultfd_ctx;
 #ifdef CONFIG_ANON_VMA_NAME
 	dest->anon_name = src->anon_name;
 #endif
@@ -86,7 +123,7 @@ static void vm_area_init_from(const struct vm_area_struct *src,
 static inline int vma_pfnmap_track_ctx_dup(struct vm_area_struct *orig,
 		struct vm_area_struct *new)
 {
-	struct pfnmap_track_ctx *ctx = orig->pfnmap_track_ctx;
+	struct pfnmap_track_ctx *__safec_nullable ctx = orig->pfnmap_track_ctx;
 
 	if (likely(!ctx))
 		return 0;
@@ -104,7 +141,7 @@ static inline int vma_pfnmap_track_ctx_dup(struct vm_area_struct *orig,
 
 static inline void vma_pfnmap_track_ctx_release(struct vm_area_struct *vma)
 {
-	struct pfnmap_track_ctx *ctx = vma->pfnmap_track_ctx;
+	struct pfnmap_track_ctx *__safec_nullable ctx = vma->pfnmap_track_ctx;
 
 	if (likely(!ctx))
 		return;
@@ -125,21 +162,41 @@ static inline void vma_pfnmap_track_ctx_release(struct vm_area_struct *vma)
 
 struct vm_area_struct *vm_area_dup(struct vm_area_struct *orig)
 {
-	struct vm_area_struct *new = kmem_cache_alloc(vm_area_cachep, GFP_KERNEL);
+	struct kmem_cache *__safec_nullable cachep = vm_area_cachep;
+#ifdef __SAFE_C__
+	struct vm_area_struct *__single __safec_nullable new;
+
+	/* Must hold a write lock to stabilise atomic VMA flags. */
+	vma_assert_write_locked(orig);
+
+	if (!cachep) {
+		__unsafe { return __unsafe_forge_single(struct vm_area_struct *, 0); }
+	}
+	new = __vma_cache_alloc(cachep);
+	if (!new) {
+		__unsafe { return __unsafe_forge_single(struct vm_area_struct *, 0); }
+	}
+#else
+	struct vm_area_struct *new = kmem_cache_alloc(cachep, GFP_KERNEL);
 
 	/* Must hold a write lock to stabilise atomic VMA flags. */
 	vma_assert_write_locked(orig);
 
 	if (!new)
 		return NULL;
+#endif
 
 	ASSERT_EXCLUSIVE_WRITER(orig->vm_flags);
 	ASSERT_EXCLUSIVE_WRITER(orig->vm_file);
 	vm_area_init_from(orig, new);
 
 	if (vma_pfnmap_track_ctx_dup(orig, new)) {
-		kmem_cache_free(vm_area_cachep, new);
+		__vma_cache_free(cachep, new);
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(struct vm_area_struct *, 0); }
+#else
 		return NULL;
+#endif
 	}
 	vma_lock_init(new, true);
 	INIT_LIST_HEAD(&new->anon_vma_chain);
@@ -151,10 +208,13 @@ struct vm_area_struct *vm_area_dup(struct vm_area_struct *orig)
 
 void vm_area_free(struct vm_area_struct *vma)
 {
+	struct kmem_cache *__safec_nullable cachep = vm_area_cachep;
+
 	/* The vma should be detached while being destroyed. */
 	vma_assert_detached(vma);
 	vma_numab_state_free(vma);
 	free_anon_vma_name(vma);
 	vma_pfnmap_track_ctx_release(vma);
-	kmem_cache_free(vm_area_cachep, vma);
+	if (cachep)
+		__vma_cache_free(cachep, vma);
 }

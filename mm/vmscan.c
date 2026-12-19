@@ -63,6 +63,91 @@
 #include <asm/tlbflush.h>
 #include <asm/div64.h>
 
+#ifdef __SAFE_C__
+static inline struct list_head *__vmscan_folio_lru(struct folio *folio)
+{
+	__unsafe {
+		return &folio->lru;
+	}
+}
+
+static inline struct folio *__vmscan_list_folio(struct list_head *lh)
+{
+	__unsafe {
+		return list_entry(lh, struct folio, lru);
+	}
+}
+
+static inline swp_entry_t __vmscan_folio_swap(struct folio *folio)
+{
+	__unsafe {
+		return folio->swap;
+	}
+}
+
+static inline void __vmscan_prefetchw_flags(struct folio *folio)
+{
+	__unsafe {
+		prefetchw(&folio->flags);
+	}
+}
+
+static inline struct list_head *__vmscan_folio_deferred_list(struct folio *folio)
+{
+	__unsafe {
+		return &folio->_deferred_list;
+	}
+}
+
+static inline struct migration_target_control *
+__vmscan_mtc_from_ulong(unsigned long private)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct migration_target_control *,
+					     (void *)private);
+	}
+}
+
+static inline pg_data_t *__vmscan_pgdat_from_void(void *p)
+{
+	__unsafe {
+		return __unsafe_forge_single(pg_data_t *, p);
+	}
+}
+
+static inline struct task_struct *
+__vmscan_kthread_create(int (*threadfn)(void *data), pg_data_t *pgdat, int nid)
+{
+	__unsafe {
+		return kthread_create_on_node(threadfn, pgdat, nid, "kswapd%d", nid);
+	}
+}
+
+static inline unsigned long long __vmscan_memparse(char *s, char *__single *endp)
+{
+	__unsafe {
+		const char *__null_terminated nt =
+			__unsafe_forge_null_terminated(const char *, s);
+		char *_Unchecked __single end = 0;
+		unsigned long long val = memparse(nt, &end);
+
+		*endp = __unsafe_forge_single(char *, end);
+		return val;
+	}
+}
+#else
+#define __vmscan_folio_lru(folio) (&(folio)->lru)
+#define __vmscan_list_folio(lh) list_entry((lh), struct folio, lru)
+#define __vmscan_folio_swap(folio) ((folio)->swap)
+#define __vmscan_prefetchw_flags(folio) prefetchw(&(folio)->flags)
+#define __vmscan_folio_deferred_list(folio) (&(folio)->_deferred_list)
+#define __vmscan_mtc_from_ulong(priv) ((struct migration_target_control *)(priv))
+#define __vmscan_pgdat_from_void(p) ((pg_data_t *)(p))
+#define __vmscan_kthread_create(fn, pgdat, nid) \
+	kthread_create_on_node((fn), (pgdat), (nid), "kswapd%d", (nid))
+#define __vmscan_memparse(s, endp) memparse((s), (endp))
+#endif
+
 #include <linux/swapops.h>
 #include <linux/sched/sysctl.h>
 
@@ -96,7 +181,7 @@ struct scan_control {
 	unsigned long	file_cost;
 
 	/* Swappiness value for proactive reclaim. Always use sc_swappiness()! */
-	int *proactive_swappiness;
+	int *__safec_nullable proactive_swappiness;
 
 	/* Can active folios be deactivated as part of reclaim? */
 #define DEACTIVATE_ANON 1
@@ -185,22 +270,26 @@ struct scan_control {
 static inline void prefetchw_prev_lru_folio(struct folio *folio,
 		struct list_head *base)
 {
-	if (folio->lru.prev != base) {
+	struct list_head *lru = __vmscan_folio_lru(folio);
+
+	if (lru->prev != base) {
 		struct folio *prev;
 
-		prev = lru_to_folio(&folio->lru);
-		prefetchw(&prev->flags);
+		prev = lru_to_folio(lru);
+		__vmscan_prefetchw_flags(prev);
 	}
 }
 
 static inline void prefetchw_next_lru_folio(struct folio *folio,
 		struct list_head *base)
 {
-	if (folio->lru.next != base) {
+	struct list_head *lru = __vmscan_folio_lru(folio);
+
+	if (lru->next != base) {
 		struct folio *next;
 
-		next = list_entry(folio->lru.next, struct folio, lru);
-		prefetchw(&next->flags);
+		next = __vmscan_list_folio(lru->next);
+		__vmscan_prefetchw_flags(next);
 	}
 }
 #else
@@ -220,7 +309,8 @@ static inline void prefetchw_next_lru_folio(struct folio *folio,
  */
 int vm_swappiness = 60;
 
-static int sc_swappiness(struct scan_control *sc, struct mem_cgroup *memcg)
+static int sc_swappiness(struct scan_control *sc,
+			 struct mem_cgroup *__safec_nullable memcg)
 {
 	if (sc->proactive && sc->proactive_swappiness)
 		return *sc->proactive_swappiness;
@@ -290,6 +380,21 @@ static inline bool is_exec_file_folio(const struct folio *folio,
 	return vma_flags_test(vma_flags, VMA_EXEC_BIT) && folio_is_file_lru(folio);
 }
 
+#ifdef __SAFE_C__
+static void set_task_reclaim_state(struct task_struct *task,
+				   struct reclaim_state *__safec_nullable rs)
+{
+	struct reclaim_state *__safec_nullable cur = task->reclaim_state;
+
+	/* Check for an overwrite */
+	WARN_ON_ONCE(rs && cur);
+
+	/* Check for the nulling of an already-nulled member */
+	WARN_ON_ONCE(!rs && !cur);
+
+	task->reclaim_state = rs;
+}
+#else
 static void set_task_reclaim_state(struct task_struct *task,
 				   struct reclaim_state *rs)
 {
@@ -301,6 +406,7 @@ static void set_task_reclaim_state(struct task_struct *task,
 
 	task->reclaim_state = rs;
 }
+#endif
 
 /*
  * flush_reclaim_state(): add pages reclaimed outside of LRU-based reclaim to
@@ -336,14 +442,25 @@ static void flush_reclaim_state(struct scan_control *sc)
 	 * memcg reclaim, to make reporting more accurate and reduce
 	 * underestimation, but it's probably not worth the complexity for now.
 	 */
+#ifdef __SAFE_C__
+	{
+		struct reclaim_state *__safec_nullable rs = current->reclaim_state;
+
+		if (rs && root_reclaim(sc)) {
+			sc->nr_reclaimed += rs->reclaimed;
+			rs->reclaimed = 0;
+		}
+	}
+#else
 	if (current->reclaim_state && root_reclaim(sc)) {
 		sc->nr_reclaimed += current->reclaim_state->reclaimed;
 		current->reclaim_state->reclaimed = 0;
 	}
+#endif
 }
 
-static bool can_demote(int nid, struct scan_control *sc,
-		       struct mem_cgroup *memcg)
+static bool can_demote(int nid, struct scan_control *__safec_nullable sc,
+		       struct mem_cgroup *__safec_nullable memcg)
 {
 	struct pglist_data *pgdat = NODE_DATA(nid);
 	nodemask_t allowed_mask;
@@ -364,7 +481,7 @@ static bool can_demote(int nid, struct scan_control *sc,
 
 #ifdef CONFIG_SWAP
 static inline bool reclaimable_anon_is_low(struct mem_cgroup *memcg,
-		int nid, struct scan_control *sc)
+		int nid, struct scan_control *__safec_nullable sc)
 {
 	pg_data_t *pgdat = NODE_DATA(nid);
 	unsigned long anon_pages, swapcache;
@@ -402,7 +519,7 @@ static inline bool reclaimable_anon_is_low(struct mem_cgroup *memcg,
 }
 #else
 static inline bool reclaimable_anon_is_low(struct mem_cgroup *memcg,
-		int nid, struct scan_control *sc)
+		int nid, struct scan_control *__safec_nullable sc)
 {
 	return true;
 }
@@ -410,7 +527,7 @@ static inline bool reclaimable_anon_is_low(struct mem_cgroup *memcg,
 
 static inline bool can_reclaim_anon_pages(struct mem_cgroup *memcg,
 					  int nid,
-					  struct scan_control *sc)
+					  struct scan_control *__safec_nullable sc)
 {
 	if (memcg == NULL) {
 		/*
@@ -753,11 +870,12 @@ static pageout_t pageout(struct swap_io_ctx *ctx, struct address_space *mapping,
  * gets returned with a refcount of 0.
  */
 static int __remove_mapping(struct address_space *mapping, struct folio *folio,
-			    bool reclaimed, struct mem_cgroup *target_memcg)
+			    bool reclaimed,
+			    struct mem_cgroup *__safec_nullable target_memcg)
 {
 	int refcount;
-	void *shadow = NULL;
-	struct swap_cluster_info *ci;
+	void *__single __safec_nullable shadow = NULL;
+	struct swap_cluster_info *ci = NULL;
 
 	BUG_ON(!folio_test_locked(folio));
 	BUG_ON(mapping != folio_mapping(folio));
@@ -804,12 +922,14 @@ static int __remove_mapping(struct address_space *mapping, struct folio *folio,
 	}
 
 	if (folio_test_swapcache(folio)) {
-		swp_entry_t swap = folio->swap;
+		swp_entry_t swap = __vmscan_folio_swap(folio);
 
 		if (reclaimed && !mapping_exiting(mapping))
 			shadow = workingset_eviction(folio, target_memcg);
-		__swap_cache_del_folio(ci, folio, swap, shadow, true);
-		swap_cluster_unlock_irq(ci);
+		if (ci) {
+			__swap_cache_del_folio(ci, folio, swap, shadow, true);
+			swap_cluster_unlock_irq(ci);
+		}
 	} else {
 		void (*free_folio)(struct folio *);
 
@@ -847,7 +967,8 @@ static int __remove_mapping(struct address_space *mapping, struct folio *folio,
 
 cannot_free:
 	if (folio_test_swapcache(folio)) {
-		swap_cluster_unlock_irq(ci);
+		if (ci)
+			swap_cluster_unlock_irq(ci);
 	} else {
 		xa_unlock_irq(&mapping->i_pages);
 		spin_unlock(&mapping->host->i_lock);
@@ -857,7 +978,7 @@ cannot_free:
 
 static long __remove_mapping_unfreeze(struct address_space *mapping,
 				      struct folio *folio, bool reclaimed,
-				      struct mem_cgroup *target_memcg)
+				      struct mem_cgroup *__safec_nullable target_memcg)
 {
 	if (__remove_mapping(mapping, folio, reclaimed, target_memcg)) {
 		/*
@@ -1067,13 +1188,14 @@ static void folio_check_dirty_writeback(struct folio *folio,
 		mapping->a_ops->is_dirty_writeback(folio, dirty, writeback);
 }
 
-static struct folio *alloc_demote_folio(struct folio *src,
+static struct folio *__safec_nullable alloc_demote_folio(struct folio *src,
 		unsigned long private)
 {
-	struct migration_target_control *mtc, target_nid_mtc;
+	struct migration_target_control *__single mtc;
+	struct migration_target_control target_nid_mtc;
 	struct folio *dst;
 
-	mtc = (struct migration_target_control *)private;
+	mtc = __vmscan_mtc_from_ulong(private);
 
 	/*
 	 * make sure we allocate from the target node first also trying to
@@ -1100,7 +1222,7 @@ static struct folio *alloc_demote_folio(struct folio *src,
  */
 static unsigned int demote_folio_list(struct list_head *demote_folios,
 				      struct pglist_data *pgdat,
-				      struct mem_cgroup *memcg)
+				      struct mem_cgroup *__safec_nullable memcg)
 {
 	int target_nid;
 	unsigned int nr_succeeded;
@@ -1149,10 +1271,13 @@ static bool may_enter_fs(struct folio *folio, gfp_t gfp_mask)
 	 * We can "enter_fs" for swap-cache with only __GFP_IO unless backed by
 	 * a swapfile that requires GFP_NOFS I/O.
 	 */
-	if (folio_test_swapcache(folio) && (gfp_mask & __GFP_IO) &&
-	    !(__swap_entry_to_info(folio->swap)->ops->flags &
-			SWAP_OPS_F_REQUIRE_NOFS))
-		return true;
+	if (folio_test_swapcache(folio) && (gfp_mask & __GFP_IO)) {
+		struct swap_info_struct *si =
+			__swap_entry_to_info(__vmscan_folio_swap(folio));
+
+		if (si && !(si->ops->flags & SWAP_OPS_F_REQUIRE_NOFS))
+			return true;
+	}
 	return false;
 }
 
@@ -1162,7 +1287,7 @@ static bool may_enter_fs(struct folio *folio, gfp_t gfp_mask)
 static unsigned int shrink_folio_list(struct list_head *folio_list,
 		struct pglist_data *pgdat, struct scan_control *sc,
 		struct reclaim_stat *stat, bool ignore_references,
-		struct mem_cgroup *memcg)
+		struct mem_cgroup *__safec_nullable memcg)
 {
 	struct folio_batch free_folios;
 	LIST_HEAD(ret_folios);
@@ -1188,7 +1313,7 @@ retry:
 		cond_resched();
 
 		folio = lru_to_folio(folio_list);
-		list_del(&folio->lru);
+		list_del(__vmscan_folio_lru(folio));
 
 		if (!folio_trylock(folio))
 			goto keep;
@@ -1327,7 +1452,7 @@ retry:
 				folio_unlock(folio);
 				folio_wait_writeback(folio);
 				/* then go back and try same folio again */
-				list_add_tail(&folio->lru, folio_list);
+				list_add_tail(__vmscan_folio_lru(folio), folio_list);
 				continue;
 			}
 		}
@@ -1351,7 +1476,7 @@ retry:
 		 */
 		if (do_demote_pass &&
 		    (thp_migration_supported() || !folio_test_large(folio))) {
-			list_add(&folio->lru, &demote_folios);
+			list_add(__vmscan_folio_lru(folio), &demote_folios);
 			folio_unlock(folio);
 			continue;
 		}
@@ -1378,7 +1503,7 @@ retry:
 				 * Split partially mapped folios right away.
 				 * We can free the unmapped pages without IO.
 				 */
-				if (data_race(!list_empty(&folio->_deferred_list) &&
+				if (data_race(!list_empty(__vmscan_folio_deferred_list(folio)) &&
 				    folio_test_partially_mapped(folio)) &&
 				    split_folio_to_list(folio, folio_list))
 					goto activate_locked;
@@ -1645,7 +1770,7 @@ activate_locked:
 keep_locked:
 		folio_unlock(folio);
 keep:
-		list_add(&folio->lru, &ret_folios);
+		list_add(__vmscan_folio_lru(folio), &ret_folios);
 		VM_BUG_ON_FOLIO(folio_test_lru(folio) ||
 				folio_test_unevictable(folio), folio);
 	}
@@ -1704,18 +1829,20 @@ unsigned int reclaim_clean_pages_from_list(struct zone *zone,
 	};
 	struct reclaim_stat stat;
 	unsigned int nr_reclaimed;
-	struct folio *folio, *next;
+	struct folio *folio;
+	struct list_head *pos, *n;
 	LIST_HEAD(clean_folios);
 	unsigned int noreclaim_flag;
 
-	list_for_each_entry_safe(folio, next, folio_list, lru) {
+	list_for_each_safe(pos, n, folio_list) {
+		folio = __vmscan_list_folio(pos);
 		/* TODO: these pages should not even appear in this list. */
-		if (page_has_movable_ops(&folio->page))
+		if (page_has_movable_ops(folio_page(folio, 0)))
 			continue;
 		if (!folio_test_hugetlb(folio) && folio_is_file_lru(folio) &&
 		    !folio_test_dirty(folio) && !folio_test_unevictable(folio)) {
 			folio_clear_active(folio);
-			list_move(&folio->lru, &clean_folios);
+			list_move(__vmscan_folio_lru(folio), &clean_folios);
 		}
 	}
 
@@ -1751,7 +1878,8 @@ unsigned int reclaim_clean_pages_from_list(struct zone *zone,
  * be complete before mem_cgroup_update_lru_size due to a sanity check.
  */
 static __always_inline void update_lru_sizes(struct lruvec *lruvec,
-			enum lru_list lru, unsigned long *nr_zone_taken)
+			enum lru_list lru,
+			unsigned long *__safec_counted_by(MAX_NR_ZONES) nr_zone_taken)
 {
 	int zid;
 
@@ -1850,7 +1978,7 @@ static unsigned long isolate_lru_folios(unsigned long nr_to_scan,
 		nr_zone_taken[folio_zonenum(folio)] += nr_pages;
 		move_to = dst;
 move:
-		list_move(&folio->lru, move_to);
+		list_move(__vmscan_folio_lru(folio), move_to);
 	}
 
 	/*
@@ -1984,7 +2112,7 @@ static unsigned int move_folios_to_lru(struct list_head *list, bool do_rotate)
 
 		lruvec = folio_lruvec_relock_irq(folio, lruvec);
 		VM_BUG_ON_FOLIO(folio_test_lru(folio), folio);
-		list_del(&folio->lru);
+		list_del(__vmscan_folio_lru(folio));
 		if (unlikely(!folio_evictable(folio))) {
 			lruvec_unlock_irq(lruvec);
 			folio_putback_lru(folio);
@@ -2217,7 +2345,7 @@ static void shrink_active_list(unsigned long nr_to_scan,
 
 		cond_resched();
 		folio = lru_to_folio(&l_hold);
-		list_del(&folio->lru);
+		list_del(__vmscan_folio_lru(folio));
 
 		if (unlikely(!folio_evictable(folio))) {
 			folio_putback_lru(folio);
@@ -2246,14 +2374,14 @@ static void shrink_active_list(unsigned long nr_to_scan,
 			 */
 			if (is_exec_file_folio(folio, &vma_flags)) {
 				nr_rotated += folio_nr_pages(folio);
-				list_add(&folio->lru, &l_active);
+				list_add(__vmscan_folio_lru(folio), &l_active);
 				continue;
 			}
 		}
 
 		folio_clear_active(folio);	/* we are de-activating */
 		folio_set_workingset(folio);
-		list_add(&folio->lru, &l_inactive);
+		list_add(__vmscan_folio_lru(folio), &l_inactive);
 	}
 
 	/*
@@ -2289,7 +2417,7 @@ static unsigned int reclaim_folio_list(struct list_head *folio_list,
 	nr_reclaimed = shrink_folio_list(folio_list, pgdat, &sc, &stat, true, NULL);
 	while (!list_empty(folio_list)) {
 		folio = lru_to_folio(folio_list);
-		list_del(&folio->lru);
+		list_del(__vmscan_folio_lru(folio));
 		folio_putback_lru(folio);
 	}
 	trace_mm_vmscan_reclaim_pages(pgdat->node_id, sc.nr_scanned, nr_reclaimed, &stat);
@@ -2315,7 +2443,7 @@ unsigned long reclaim_pages(struct list_head *folio_list)
 
 		if (nid == folio_nid(folio)) {
 			folio_clear_active(folio);
-			list_move(&folio->lru, &node_folio_list);
+			list_move(__vmscan_folio_lru(folio), &node_folio_list);
 			continue;
 		}
 
@@ -2563,7 +2691,9 @@ static void prepare_scan_control(pg_data_t *pgdat, struct scan_control *sc)
 }
 
 static inline void calculate_pressure_balance(struct scan_control *sc,
-			int swappiness, u64 *fraction, u64 *denominator)
+			int swappiness,
+			u64 *__safec_counted_by(ANON_AND_FILE) fraction,
+			u64 *denominator)
 {
 	unsigned long anon_cost, file_cost, total_cost;
 	unsigned long ap, fp;
@@ -2599,7 +2729,8 @@ static inline void calculate_pressure_balance(struct scan_control *sc,
 	*denominator = ap + fp;
 }
 
-static unsigned long apply_proportional_protection(struct mem_cgroup *memcg,
+static unsigned long apply_proportional_protection(
+		struct mem_cgroup *__safec_nullable memcg,
 		struct scan_control *sc, unsigned long scan)
 {
 	unsigned long min, low, usage;
@@ -2669,7 +2800,7 @@ static unsigned long apply_proportional_protection(struct mem_cgroup *memcg,
  * nr[2] = file inactive folios to scan; nr[3] = file active folios to scan
  */
 static void get_scan_count(struct lruvec *lruvec, struct scan_control *sc,
-			   unsigned long *nr)
+			   unsigned long *__safec_counted_by(NR_LRU_LISTS) nr)
 {
 	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
@@ -4006,7 +4137,16 @@ static void walk_mm(struct mm_struct *mm, struct lru_gen_mm_walk *walk)
 
 static struct lru_gen_mm_walk *set_mm_walk(struct pglist_data *pgdat, bool force_alloc)
 {
+#ifdef __SAFE_C__
+	struct reclaim_state *__safec_nullable rs = current->reclaim_state;
+	struct lru_gen_mm_walk *walk;
+
+	if (unlikely(!rs))
+		return NULL;
+	walk = rs->mm_walk;
+#else
 	struct lru_gen_mm_walk *walk = current->reclaim_state->mm_walk;
+#endif
 
 	if (pgdat && current_is_kswapd()) {
 		VM_WARN_ON_ONCE(walk);
@@ -4019,19 +4159,36 @@ static struct lru_gen_mm_walk *set_mm_walk(struct pglist_data *pgdat, bool force
 				   __GFP_HIGH | __GFP_NOMEMALLOC | __GFP_NOWARN);
 	}
 
+#ifdef __SAFE_C__
+	rs->mm_walk = walk;
+#else
 	current->reclaim_state->mm_walk = walk;
+#endif
 
 	return walk;
 }
 
 static void clear_mm_walk(void)
 {
+#ifdef __SAFE_C__
+	struct reclaim_state *__safec_nullable rs = current->reclaim_state;
+	struct lru_gen_mm_walk *walk;
+
+	if (unlikely(!rs))
+		return;
+	walk = rs->mm_walk;
+#else
 	struct lru_gen_mm_walk *walk = current->reclaim_state->mm_walk;
+#endif
 
 	VM_WARN_ON_ONCE(walk && memchr_inv(walk->nr_pages, 0, sizeof(walk->nr_pages)));
 	VM_WARN_ON_ONCE(walk && memchr_inv(walk->mm_stats, 0, sizeof(walk->mm_stats)));
 
+#ifdef __SAFE_C__
+	rs->mm_walk = NULL;
+#else
 	current->reclaim_state->mm_walk = NULL;
+#endif
 
 	if (!current_is_kswapd())
 		kfree(walk);
@@ -4467,7 +4624,15 @@ bool lru_gen_look_around(struct page_vma_mapped_walk *pvmw, unsigned int nr)
 		return true;
 
 	/* avoid taking the LRU lock under the PTL when possible */
+#ifdef __SAFE_C__
+	{
+		struct reclaim_state *__safec_nullable rs = current->reclaim_state;
+
+		walk = rs ? rs->mm_walk : NULL;
+	}
+#else
 	walk = current->reclaim_state ? current->reclaim_state->mm_walk : NULL;
+#endif
 
 	start = max(addr & PMD_MASK, vma->vm_start);
 	end = min(addr | ~PMD_MASK, vma->vm_end - 1) + 1;
@@ -5138,7 +5303,15 @@ retry:
 
 	move_folios_to_lru(&list, false);
 
+#ifdef __SAFE_C__
+	{
+		struct reclaim_state *__safec_nullable rs = current->reclaim_state;
+
+		walk = rs ? rs->mm_walk : NULL;
+	}
+#else
 	walk = current->reclaim_state->mm_walk;
+#endif
 	if (walk && walk->batched) {
 		walk->lruvec = lruvec;
 		reset_batch_size(walk);
@@ -6718,7 +6891,8 @@ static void shrink_zones(struct zonelist *zonelist, struct scan_control *sc)
 	sc->gfp_mask = orig_mask;
 }
 
-static void snapshot_refaults(struct mem_cgroup *target_memcg, pg_data_t *pgdat)
+static void snapshot_refaults(struct mem_cgroup *__safec_nullable target_memcg,
+			      pg_data_t *pgdat)
 {
 	struct lruvec *target_lruvec;
 	unsigned long refaults;
@@ -6892,7 +7066,7 @@ static bool allow_direct_reclaim(pg_data_t *pgdat)
  * happens, the page allocator should not consider triggering the OOM killer.
  */
 static bool throttle_direct_reclaim(gfp_t gfp_mask, struct zonelist *zonelist,
-				    const nodemask_t *nodemask)
+				    const nodemask_t *__safec_nullable nodemask)
 {
 	struct zoneref *z;
 	struct zone *zone;
@@ -6961,7 +7135,7 @@ static bool throttle_direct_reclaim(gfp_t gfp_mask, struct zonelist *zonelist,
 			allow_direct_reclaim(pgdat), HZ);
 	else
 		/* Throttle until kswapd wakes the process */
-		wait_event_killable(zone->zone_pgdat->pfmemalloc_wait,
+		wait_event_killable(pgdat->pfmemalloc_wait,
 			allow_direct_reclaim(pgdat));
 
 	if (fatal_signal_pending(current))
@@ -6972,7 +7146,8 @@ out:
 }
 
 unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
-				gfp_t gfp_mask, const nodemask_t *nodemask)
+				gfp_t gfp_mask,
+				const nodemask_t *__safec_nullable nodemask)
 {
 	unsigned long nr_reclaimed;
 	struct scan_control sc = {
@@ -7020,7 +7195,7 @@ unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
 					   unsigned long nr_pages,
 					   gfp_t gfp_mask,
 					   unsigned int reclaim_options,
-					   int *swappiness)
+					   int *__safec_nullable swappiness)
 {
 	unsigned long nr_reclaimed;
 	unsigned int noreclaim_flag;
@@ -7061,7 +7236,7 @@ unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
 					   unsigned long nr_pages,
 					   gfp_t gfp_mask,
 					   unsigned int reclaim_options,
-					   int *swappiness)
+					   int *__safec_nullable swappiness)
 {
 	return 0;
 }
@@ -7650,7 +7825,7 @@ static int kswapd(void *p)
 {
 	unsigned int alloc_order, reclaim_order;
 	unsigned int highest_zoneidx = MAX_NR_ZONES - 1;
-	pg_data_t *pgdat = (pg_data_t *)p;
+	pg_data_t *__single pgdat = __vmscan_pgdat_from_void(p);
 	struct task_struct *tsk = current;
 
 	/*
@@ -7852,15 +8027,19 @@ void __meminit kswapd_run(int nid)
 
 	pgdat_kswapd_lock(pgdat);
 	if (!pgdat->kswapd) {
-		pgdat->kswapd = kthread_create_on_node(kswapd, pgdat, nid, "kswapd%d", nid);
+		pgdat->kswapd = __vmscan_kthread_create(kswapd, pgdat, nid);
 		if (IS_ERR(pgdat->kswapd)) {
 			/* failure at boot is fatal */
 			pr_err("Failed to start kswapd on node %d, ret=%pe\n",
 				   nid, pgdat->kswapd);
 			BUG_ON(system_state < SYSTEM_RUNNING);
-			pgdat->kswapd = NULL;
+			pgdat->kswapd = 0;
 		} else {
-			wake_up_process(pgdat->kswapd);
+			struct task_struct *__safec_nullable tsk =
+				READ_ONCE(pgdat->kswapd);
+
+			if (tsk)
+				wake_up_process(tsk);
 		}
 	}
 	pgdat_kswapd_unlock(pgdat);
@@ -7879,7 +8058,7 @@ void __meminit kswapd_stop(int nid)
 	kswapd = pgdat->kswapd;
 	if (kswapd) {
 		kthread_stop(kswapd);
-		pgdat->kswapd = NULL;
+		pgdat->kswapd = 0;
 	}
 	pgdat_kswapd_unlock(pgdat);
 }
@@ -8119,7 +8298,12 @@ int user_proactive_reclaim(char *buf,
 	unsigned int nr_retries = MAX_RECLAIM_RETRIES;
 	unsigned long nr_to_reclaim, nr_reclaimed = 0;
 	int swappiness = -1;
-	char *old_buf, *start;
+	char *old_buf;
+#ifdef __SAFE_C__
+	char *__single endp;
+#else
+	char *endp, *start;
+#endif
 	substring_t args[MAX_OPT_ARGS];
 	gfp_t gfp_mask = GFP_KERNEL;
 
@@ -8129,12 +8313,61 @@ int user_proactive_reclaim(char *buf,
 	buf = strstrip(buf);
 
 	old_buf = buf;
-	nr_to_reclaim = memparse(buf, &buf) / PAGE_SIZE;
+	nr_to_reclaim = __vmscan_memparse(buf, &endp) / PAGE_SIZE;
+	buf = endp;
 	if (buf == old_buf)
 		return -EINVAL;
 
 	buf = strstrip(buf);
 
+#ifdef __SAFE_C__
+	{
+		size_t rem;
+		const char *__bidi_indexable cur;
+
+		__unsafe {
+			rem = strlen(__unsafe_forge_null_terminated(const char *, buf));
+			cur = __unsafe_forge_bidi_indexable(const char *, buf, rem + 1);
+		}
+		while (*cur) {
+			char tok[64];
+			size_t len = 0;
+			int tok_id;
+
+			while (cur[len] && cur[len] != ' ') {
+				if (len >= sizeof(tok) - 1)
+					return -EINVAL;
+				tok[len] = cur[len];
+				len++;
+			}
+			if (cur[len] == ' ')
+				cur += len + 1;
+			else
+				cur += len;
+			if (!len)
+				continue;
+			tok[len] = '\0';
+			__unsafe {
+				tok_id = match_token(__unsafe_forge_null_terminated(char *, tok),
+						     tokens, args);
+			}
+			switch (tok_id) {
+			case MEMORY_RECLAIM_SWAPPINESS:
+				if (match_int(&args[0], &swappiness))
+					return -EINVAL;
+				if (swappiness < MIN_SWAPPINESS ||
+				    swappiness > MAX_SWAPPINESS)
+					return -EINVAL;
+				break;
+			case MEMORY_RECLAIM_SWAPPINESS_MAX:
+				swappiness = SWAPPINESS_ANON_ONLY;
+				break;
+			default:
+				return -EINVAL;
+			}
+		}
+	}
+#else
 	while ((start = strsep(&buf, " ")) != NULL) {
 		if (!strlen(start))
 			continue;
@@ -8153,6 +8386,7 @@ int user_proactive_reclaim(char *buf,
 			return -EINVAL;
 		}
 	}
+#endif
 
 	while (nr_reclaimed < nr_to_reclaim) {
 		/* Will converge on zero, but reclaim enforces a minimum */

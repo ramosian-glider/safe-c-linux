@@ -18,18 +18,36 @@ struct kthread;
  *
  * Return NULL for any task that is not a kthread.
  */
+#ifdef __SAFE_C__
+__unsafe static inline struct kthread *__safec_void_to_kthread(void *__safec_nullable p)
+{
+	return (struct kthread *)p;
+}
+
+static inline struct kthread *__safec_nullable tsk_is_kthread(struct task_struct *p)
+{
+	if (p->flags & PF_KTHREAD)
+		return __safec_void_to_kthread(p->worker_private);
+	return NULL;
+}
+#else
 static inline struct kthread *tsk_is_kthread(struct task_struct *p)
 {
 	if (p->flags & PF_KTHREAD)
 		return p->worker_private;
 	return NULL;
 }
+#endif
 
 __printf(4, 5)
 struct task_struct *kthread_create_on_node(int (*threadfn)(void *data),
-					   void *data,
+					   void *_Unchecked __safec_nullable data,
 					   int node,
+#ifdef __SAFE_C__
+					   const char *namefmt, ...);
+#else
 					   const char namefmt[], ...);
+#endif
 
 /**
  * kthread_create - create a kthread on the current node
@@ -47,7 +65,7 @@ struct task_struct *kthread_create_on_node(int (*threadfn)(void *data),
 
 
 struct task_struct *kthread_create_on_cpu(int (*threadfn)(void *data),
-					  void *data,
+					  void *_Unchecked __safec_nullable data,
 					  unsigned int cpu,
 					  const char *namefmt);
 
@@ -88,7 +106,7 @@ bool kthread_is_per_cpu(struct task_struct *k);
  * ERR_PTR(-ENOMEM).
  */
 static inline struct task_struct *
-kthread_run_on_cpu(int (*threadfn)(void *data), void *data,
+kthread_run_on_cpu(int (*threadfn)(void *data), void *_Unchecked __safec_nullable data,
 			unsigned int cpu, const char *namefmt)
 {
 	struct task_struct *p;
@@ -110,9 +128,9 @@ bool kthread_should_stop(void);
 bool kthread_should_park(void);
 bool kthread_should_stop_or_park(void);
 bool kthread_freezable_should_stop(bool *was_frozen);
-void *kthread_func(struct task_struct *k);
-void *kthread_data(struct task_struct *k);
-void *kthread_probe_data(struct task_struct *k);
+void *__safec_nullable kthread_func(struct task_struct *k);
+void *__safec_nullable kthread_data(struct task_struct *k);
+void *__safec_nullable kthread_probe_data(struct task_struct *k);
 int kthread_park(struct task_struct *k);
 void kthread_unpark(struct task_struct *k);
 void kthread_parkme(void);
@@ -122,7 +140,7 @@ int kthreads_update_housekeeping(void);
 void kthread_do_exit(struct kthread *, long);
 
 int kthreadd(void *unused);
-extern struct task_struct *kthreadd_task;
+extern struct task_struct *__safec_nullable kthreadd_task;
 extern int tsk_fork_get_node(struct task_struct *tsk);
 
 /*
@@ -146,8 +164,8 @@ struct kthread_worker {
 	raw_spinlock_t		lock;
 	struct list_head	work_list;
 	struct list_head	delayed_work_list;
-	struct task_struct	*task;
-	struct kthread_work	*current_work;
+	struct task_struct	*__safec_nullable task;
+	struct kthread_work	*__safec_nullable current_work;
 };
 
 struct kthread_work {
@@ -210,7 +228,11 @@ int kthread_worker_fn(void *worker_ptr);
 __printf(3, 4)
 struct kthread_worker *kthread_create_worker_on_node(unsigned int flags,
 						     int node,
+#ifdef __SAFE_C__
+						     const char *namefmt, ...);
+#else
 						     const char namefmt[], ...);
+#endif
 
 #define kthread_create_worker(flags, namefmt, ...) \
 	kthread_create_worker_on_node(flags, NUMA_NO_NODE, namefmt, ## __VA_ARGS__);
@@ -227,14 +249,18 @@ struct kthread_worker *kthread_create_worker_on_node(unsigned int flags,
 ({										\
 	struct kthread_worker *__kw						\
 		= kthread_create_worker(flags, namefmt, ## __VA_ARGS__);	\
-	if (!IS_ERR(__kw))							\
+	if (!IS_ERR(__kw) && __kw->task)					\
 		wake_up_process(__kw->task);					\
 	__kw;									\
 })
 
 struct kthread_worker *
 kthread_create_worker_on_cpu(int cpu, unsigned int flags,
+#ifdef __SAFE_C__
+			     const char *namefmt);
+#else
 			     const char namefmt[]);
+#endif
 
 /**
  * kthread_run_worker_on_cpu - create and wake a cpu bound kthread worker.
@@ -249,12 +275,16 @@ kthread_create_worker_on_cpu(int cpu, unsigned int flags,
  */
 static inline struct kthread_worker *
 kthread_run_worker_on_cpu(int cpu, unsigned int flags,
+#ifdef __SAFE_C__
+			  const char *namefmt)
+#else
 			  const char namefmt[])
+#endif
 {
 	struct kthread_worker *kw;
 
 	kw = kthread_create_worker_on_cpu(cpu, flags, namefmt);
-	if (!IS_ERR(kw))
+	if (!IS_ERR(kw) && kw->task)
 		wake_up_process(kw->task);
 
 	return kw;

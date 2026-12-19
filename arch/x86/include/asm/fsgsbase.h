@@ -25,7 +25,7 @@ static __always_inline unsigned long rdfsbase(void)
 {
 	unsigned long fsbase;
 
-	asm volatile("rdfsbase %0" : "=r" (fsbase));
+	__unsafe { asm volatile("rdfsbase %0" : "=r" (fsbase)); }
 
 	return fsbase;
 }
@@ -34,19 +34,19 @@ static __always_inline unsigned long rdgsbase(void)
 {
 	unsigned long gsbase;
 
-	asm volatile("rdgsbase %0" : "=r" (gsbase));
+	__unsafe { asm volatile("rdgsbase %0" : "=r" (gsbase)); }
 
 	return gsbase;
 }
 
 static __always_inline void wrfsbase(unsigned long fsbase)
 {
-	asm volatile("wrfsbase %0" :: "r" (fsbase) : "memory");
+	__unsafe { asm volatile("wrfsbase %0" :: "r" (fsbase) : "memory"); }
 }
 
 static __always_inline void wrgsbase(unsigned long gsbase)
 {
-	asm volatile("wrgsbase %0" :: "r" (gsbase) : "memory");
+	__unsafe { asm volatile("wrgsbase %0" :: "r" (gsbase) : "memory"); }
 }
 
 #include <asm/cpufeature.h>

@@ -112,9 +112,22 @@ struct focaltech_data {
 	struct focaltech_hw_state state;
 };
 
+#ifdef __SAFE_C__
+static inline struct focaltech_data *__single
+focaltech_priv(struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->private; }
+}
+#else
+static inline struct focaltech_data *focaltech_priv(struct psmouse *psmouse)
+{
+	return psmouse->private;
+}
+#endif
+
 static void focaltech_report_state(struct psmouse *psmouse)
 {
-	struct focaltech_data *priv = psmouse->private;
+	struct focaltech_data *priv = focaltech_priv(psmouse);
 	struct focaltech_hw_state *state = &priv->state;
 	struct input_dev *dev = psmouse->dev;
 	int i;
@@ -131,8 +144,8 @@ static void focaltech_report_state(struct psmouse *psmouse)
 			 * the resulting values so that we do not confuse
 			 * userspace or accumulate coordinate wind-up.
 			 */
-			finger->x = clamp(finger->x, 0, priv->x_max);
-			finger->y = clamp(finger->y, 0, priv->y_max);
+			finger->x = clamp_t(int, finger->x, 0, priv->x_max);
+			finger->y = clamp_t(int, finger->y, 0, priv->y_max);
 			input_report_abs(dev, ABS_MT_POSITION_X, finger->x);
 			input_report_abs(dev, ABS_MT_POSITION_Y,
 					 priv->y_max - finger->y);
@@ -146,9 +159,9 @@ static void focaltech_report_state(struct psmouse *psmouse)
 }
 
 static void focaltech_process_touch_packet(struct psmouse *psmouse,
-					   unsigned char *packet)
+					   unsigned char *__bidi_indexable packet)
 {
-	struct focaltech_data *priv = psmouse->private;
+	struct focaltech_data *priv = focaltech_priv(psmouse);
 	struct focaltech_hw_state *state = &priv->state;
 	unsigned char fingers = packet[1];
 	int i;
@@ -170,9 +183,9 @@ static void focaltech_process_touch_packet(struct psmouse *psmouse,
 }
 
 static void focaltech_process_abs_packet(struct psmouse *psmouse,
-					 unsigned char *packet)
+					 unsigned char *__bidi_indexable packet)
 {
-	struct focaltech_data *priv = psmouse->private;
+	struct focaltech_data *priv = focaltech_priv(psmouse);
 	struct focaltech_hw_state *state = &priv->state;
 	unsigned int finger;
 
@@ -192,9 +205,9 @@ static void focaltech_process_abs_packet(struct psmouse *psmouse,
 }
 
 static void focaltech_process_rel_packet(struct psmouse *psmouse,
-					 unsigned char *packet)
+					 unsigned char *__bidi_indexable packet)
 {
-	struct focaltech_data *priv = psmouse->private;
+	struct focaltech_data *priv = focaltech_priv(psmouse);
 	struct focaltech_hw_state *state = &priv->state;
 	unsigned int finger1, finger2;
 
@@ -291,7 +304,7 @@ static int focaltech_switch_protocol(struct psmouse *psmouse)
 
 static void focaltech_reset(struct psmouse *psmouse)
 {
-	ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_RESET_DIS);
+	__unsafe { ps2_command(&psmouse->ps2dev, NULL, PSMOUSE_CMD_RESET_DIS); }
 	psmouse_reset(psmouse);
 }
 
@@ -299,7 +312,7 @@ static void focaltech_disconnect(struct psmouse *psmouse)
 {
 	focaltech_reset(psmouse);
 	kfree(psmouse->private);
-	psmouse->private = NULL;
+	__unsafe { psmouse->private = NULL; }
 }
 
 static int focaltech_reconnect(struct psmouse *psmouse)
@@ -320,7 +333,7 @@ static int focaltech_reconnect(struct psmouse *psmouse)
 static void focaltech_set_input_params(struct psmouse *psmouse)
 {
 	struct input_dev *dev = psmouse->dev;
-	struct focaltech_data *priv = psmouse->private;
+	struct focaltech_data *priv = focaltech_priv(psmouse);
 
 	/*
 	 * Undo part of setup done for us by psmouse core since touchpad
@@ -372,7 +385,7 @@ static int focaltech_read_register(struct ps2dev *ps2dev, int reg,
 static int focaltech_read_size(struct psmouse *psmouse)
 {
 	struct ps2dev *ps2dev = &psmouse->ps2dev;
-	struct focaltech_data *priv = psmouse->private;
+	struct focaltech_data *priv = focaltech_priv(psmouse);
 	char param[3];
 
 	if (focaltech_read_register(ps2dev, 2, param))
@@ -407,9 +420,10 @@ int focaltech_init(struct psmouse *psmouse)
 	struct focaltech_data *priv;
 	int error;
 
-	psmouse->private = priv = kzalloc_obj(*priv);
+	priv = kzalloc_obj(*priv);
 	if (!priv)
 		return -ENOMEM;
+	__unsafe { psmouse->private = priv; }
 
 	focaltech_reset(psmouse);
 

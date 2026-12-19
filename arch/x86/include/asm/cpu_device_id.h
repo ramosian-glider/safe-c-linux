@@ -198,7 +198,7 @@
 	X86_MATCH_CPU(VFM_VENDOR(vfm), VFM_FAMILY(vfm), VFM_MODEL(vfm),	\
 		      X86_STEPPING_ANY, X86_FEATURE_ANY, type, data)
 
-extern const struct x86_cpu_id *x86_match_cpu(const struct x86_cpu_id *match);
+extern const struct x86_cpu_id *__safec_nullable x86_match_cpu(const struct x86_cpu_id *match);
 extern bool x86_match_min_microcode_rev(const struct x86_cpu_id *table);
 
 #endif /* _ASM_X86_CPU_DEVICE_ID */

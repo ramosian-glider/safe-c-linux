@@ -40,10 +40,11 @@ struct unwind_state {
 };
 
 void __unwind_start(struct unwind_state *state, struct task_struct *task,
-		    struct pt_regs *regs, unsigned long *first_frame);
+		    struct pt_regs *__safec_nullable regs,
+		    unsigned long *first_frame);
 bool unwind_next_frame(struct unwind_state *state);
 unsigned long unwind_get_return_address(struct unwind_state *state);
-unsigned long *unwind_get_return_address_ptr(struct unwind_state *state);
+unsigned long *__safec_nullable unwind_get_return_address_ptr(struct unwind_state *state);
 
 static inline bool unwind_done(struct unwind_state *state)
 {
@@ -57,19 +58,19 @@ static inline bool unwind_error(struct unwind_state *state)
 
 static inline
 void unwind_start(struct unwind_state *state, struct task_struct *task,
-		  struct pt_regs *regs, unsigned long *first_frame)
+		  struct pt_regs *__safec_nullable regs,
+		  unsigned long *__safec_nullable first_frame)
 {
-	first_frame = first_frame ? : get_stack_pointer(task, regs);
-
-	__unwind_start(state, task, regs, first_frame);
+	__unwind_start(state, task, regs,
+		       first_frame ? first_frame : get_stack_pointer(task, regs));
 }
 
 #if defined(CONFIG_UNWINDER_ORC) || defined(CONFIG_UNWINDER_FRAME_POINTER)
 /*
  * If 'partial' returns true, only the iret frame registers are valid.
  */
-static inline struct pt_regs *unwind_get_entry_regs(struct unwind_state *state,
-						    bool *partial)
+static inline struct pt_regs *__safec_nullable unwind_get_entry_regs(struct unwind_state *state,
+						    bool *__safec_nullable partial)
 {
 	if (unwind_done(state))
 		return NULL;
@@ -85,8 +86,8 @@ static inline struct pt_regs *unwind_get_entry_regs(struct unwind_state *state,
 	return state->regs;
 }
 #else
-static inline struct pt_regs *unwind_get_entry_regs(struct unwind_state *state,
-						    bool *partial)
+static inline struct pt_regs *__safec_nullable unwind_get_entry_regs(struct unwind_state *state,
+						    bool *__safec_nullable partial)
 {
 	return NULL;
 }

@@ -20,8 +20,18 @@
 
 static __poll_t mounts_poll(struct file *file, poll_table *wait)
 {
+#ifdef __SAFE_C__
+	struct seq_file *__single m;
+	struct proc_mounts *__single p;
+
+	__unsafe {
+		m = file->private_data;
+		p = m->private;
+	}
+#else
 	struct seq_file *m = file->private_data;
 	struct proc_mounts *p = m->private;
+#endif
 	struct mnt_namespace *ns = p->ns;
 	__poll_t res = EPOLLIN | EPOLLRDNORM;
 	int event;
@@ -100,14 +110,21 @@ static void show_type(struct seq_file *m, struct super_block *sb)
 
 static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 {
+#ifdef __SAFE_C__
+	struct proc_mounts *__single p;
+
+	__unsafe { p = m->private; }
+#else
 	struct proc_mounts *p = m->private;
+#endif
 	struct mount *r = real_mount(mnt);
-	struct path mnt_path = { .dentry = mnt->mnt_root, .mnt = mnt };
-	struct super_block *sb = mnt_path.dentry->d_sb;
+	struct dentry *dentry = mnt->mnt_root;
+	struct path mnt_path = { .dentry = dentry, .mnt = mnt };
+	struct super_block *sb = dentry->d_sb;
 	int err;
 
 	if (sb->s_op->show_devname) {
-		err = sb->s_op->show_devname(m, mnt_path.dentry);
+		err = sb->s_op->show_devname(m, dentry);
 		if (err)
 			goto out;
 	} else {
@@ -126,7 +143,7 @@ static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 		goto out;
 	show_vfsmnt_opts(m, mnt);
 	if (sb->s_op->show_options)
-		err = sb->s_op->show_options(m, mnt_path.dentry);
+		err = sb->s_op->show_options(m, dentry);
 	seq_puts(m, " 0 0\n");
 out:
 	return err;
@@ -134,7 +151,13 @@ out:
 
 static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 {
+#ifdef __SAFE_C__
+	struct proc_mounts *__single p;
+
+	__unsafe { p = m->private; }
+#else
 	struct proc_mounts *p = m->private;
+#endif
 	struct mount *r = real_mount(mnt);
 	struct super_block *sb = mnt->mnt_sb;
 	struct path mnt_path = { .dentry = mnt->mnt_root, .mnt = mnt };
@@ -158,12 +181,16 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 	/* Tagged fields ("foo:X" or "bar") */
 	if (IS_MNT_SHARED(r))
 		seq_printf(m, " shared:%i", r->mnt_group_id);
-	if (IS_MNT_SLAVE(r)) {
-		int master = r->mnt_master->mnt_group_id;
-		int dom = get_dominating_id(r, &p->root);
-		seq_printf(m, " master:%i", master);
-		if (dom && dom != master)
-			seq_printf(m, " propagate_from:%i", dom);
+	{
+		struct mount *__safec_nullable mnt_master = r->mnt_master;
+
+		if (mnt_master) {
+			int master = mnt_master->mnt_group_id;
+			int dom = get_dominating_id(r, &p->root);
+			seq_printf(m, " master:%i", master);
+			if (dom && dom != master)
+				seq_printf(m, " propagate_from:%i", dom);
+		}
 	}
 	if (IS_MNT_UNBINDABLE(r))
 		seq_puts(m, " unbindable");
@@ -192,16 +219,23 @@ out:
 
 static int show_vfsstat(struct seq_file *m, struct vfsmount *mnt)
 {
+#ifdef __SAFE_C__
+	struct proc_mounts *__single p;
+
+	__unsafe { p = m->private; }
+#else
 	struct proc_mounts *p = m->private;
+#endif
 	struct mount *r = real_mount(mnt);
-	struct path mnt_path = { .dentry = mnt->mnt_root, .mnt = mnt };
-	struct super_block *sb = mnt_path.dentry->d_sb;
+	struct dentry *dentry = mnt->mnt_root;
+	struct path mnt_path = { .dentry = dentry, .mnt = mnt };
+	struct super_block *sb = dentry->d_sb;
 	int err;
 
 	/* device */
 	seq_puts(m, "device ");
 	if (sb->s_op->show_devname) {
-		err = sb->s_op->show_devname(m, mnt_path.dentry);
+		err = sb->s_op->show_devname(m, dentry);
 		if (err)
 			goto out;
 	} else {
@@ -223,7 +257,7 @@ static int show_vfsstat(struct seq_file *m, struct vfsmount *mnt)
 	/* optional statistics */
 	if (sb->s_op->show_stats) {
 		seq_putc(m, ' ');
-		err = sb->s_op->show_stats(m, mnt_path.dentry);
+		err = sb->s_op->show_stats(m, dentry);
 	}
 
 	seq_putc(m, '\n');
@@ -238,8 +272,8 @@ static int mounts_open_common(struct inode *inode, struct file *file,
 	struct nsproxy *nsp;
 	struct mnt_namespace *ns = NULL;
 	struct path root;
-	struct proc_mounts *p;
-	struct seq_file *m;
+	struct proc_mounts *__single p;
+	struct seq_file *__single m;
 	int ret = -EINVAL;
 
 	if (!task)
@@ -268,10 +302,12 @@ static int mounts_open_common(struct inode *inode, struct file *file,
 	if (ret)
 		goto err_put_path;
 
-	m = file->private_data;
-	m->poll_event = ns->event;
+	__unsafe {
+		m = file->private_data;
+		m->poll_event = ns->event;
 
-	p = m->private;
+		p = m->private;
+	}
 	p->ns = ns;
 	p->root = root;
 	p->show = show;
@@ -288,8 +324,18 @@ static int mounts_open_common(struct inode *inode, struct file *file,
 
 static int mounts_release(struct inode *inode, struct file *file)
 {
+#ifdef __SAFE_C__
+	struct seq_file *__single m;
+	struct proc_mounts *__single p;
+
+	__unsafe {
+		m = file->private_data;
+		p = m->private;
+	}
+#else
 	struct seq_file *m = file->private_data;
 	struct proc_mounts *p = m->private;
+#endif
 	path_put(&p->root);
 	put_mnt_ns(p->ns);
 	return seq_release_private(inode, file);

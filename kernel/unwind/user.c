@@ -14,7 +14,16 @@
 static inline int
 get_user_word(unsigned long *word, unsigned long base, int off, unsigned int ws)
 {
+#ifdef __SAFE_C__
+	unsigned long __user *addr;
+
+	__unsafe {
+		addr = __unsafe_forge_single(unsigned long __user *,
+					     (void __user *)base + off);
+	}
+#else
 	unsigned long __user *addr = (void __user *)base + off;
+#endif
 #ifdef CONFIG_COMPAT
 	if (ws == sizeof(int)) {
 		unsigned int data;
@@ -29,7 +38,7 @@ get_user_word(unsigned long *word, unsigned long base, int off, unsigned int ws)
 static int unwind_user_next_common(struct unwind_user_state *state,
 				   const struct unwind_user_frame *frame)
 {
-	unsigned long cfa, fp, ra;
+	unsigned long cfa, fp = 0, ra;
 
 	/* Get the Canonical Frame Address (CFA) */
 	if (frame->use_fp) {
@@ -143,7 +152,12 @@ int unwind_user(struct unwind_stacktrace *trace, unsigned int max_entries)
 {
 	struct unwind_user_state state;
 
+#ifdef __SAFE_C__
 	trace->nr = 0;
+	trace->entries = trace->entries;
+#else
+	trace->nr = 0;
+#endif
 
 	if (!max_entries)
 		return -EINVAL;
@@ -151,11 +165,33 @@ int unwind_user(struct unwind_stacktrace *trace, unsigned int max_entries)
 	if (current->flags & PF_KTHREAD)
 		return 0;
 
+#ifdef __SAFE_C__
+	{
+		unsigned long *__bidi_indexable entries;
+		unsigned int nr = 0;
+
+		if (!trace->entries)
+			return -EINVAL;
+		__unsafe {
+			entries = __unsafe_forge_bidi_indexable(unsigned long *,
+								trace->entries,
+								max_entries * sizeof(*entries));
+		}
+		for_each_user_frame(&state) {
+			entries[nr++] = state.ip;
+			if (nr >= max_entries)
+				break;
+		}
+		trace->entries = entries;
+		trace->nr = nr;
+	}
+#else
 	for_each_user_frame(&state) {
 		trace->entries[trace->nr++] = state.ip;
 		if (trace->nr >= max_entries)
 			break;
 	}
+#endif
 
 	return 0;
 }

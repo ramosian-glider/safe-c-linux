@@ -43,7 +43,7 @@ static inline enum rtnl_kinds rtnl_msgtype_kind(int msgtype)
  *	@flags: rtnl_link_flags to modify behaviour of doit/dumpit functions
  */
 struct rtnl_msg_handler {
-	struct module *owner;
+	struct module *__safec_nullable owner;
 	int protocol;
 	int msgtype;
 	rtnl_doit_func doit;
@@ -63,10 +63,15 @@ void __rtnl_unregister_many(const struct rtnl_msg_handler *handlers, int n);
 
 static inline int rtnl_msg_family(const struct nlmsghdr *nlh)
 {
-	if (nlmsg_len(nlh) >= sizeof(struct rtgenmsg))
+	if (nlmsg_len(nlh) >= sizeof(struct rtgenmsg)) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(const struct rtgenmsg *, nlmsg_data(nlh))->rtgen_family; }
+#else
 		return ((struct rtgenmsg *) nlmsg_data(nlh))->rtgen_family;
-	else
+#endif
+	} else {
 		return AF_UNSPEC;
+	}
 }
 
 /**
@@ -243,15 +248,16 @@ struct rtnl_af_ops {
 int rtnl_af_register(struct rtnl_af_ops *ops);
 void rtnl_af_unregister(struct rtnl_af_ops *ops);
 
-struct net *rtnl_link_get_net(struct net *src_net, struct nlattr *tb[]);
+struct net *rtnl_link_get_net(struct net *src_net, struct nlattr **tb);
 struct net_device *rtnl_create_link(struct net *net, const char *ifname,
 				    unsigned char name_assign_type,
 				    const struct rtnl_link_ops *ops,
-				    struct nlattr *tb[],
-				    struct netlink_ext_ack *extack);
+				    struct nlattr **tb,
+				    struct netlink_ext_ack *__safec_nullable extack);
 int rtnl_delete_link(struct net_device *dev, u32 portid, const struct nlmsghdr *nlh);
-int rtnl_configure_link(struct net_device *dev, const struct ifinfomsg *ifm,
-			u32 portid, const struct nlmsghdr *nlh);
+int rtnl_configure_link(struct net_device *dev,
+			const struct ifinfomsg *__safec_nullable ifm,
+			u32 portid, const struct nlmsghdr *__safec_nullable nlh);
 
 int rtnl_nla_parse_ifinfomsg(struct nlattr **tb, const struct nlattr *nla_peer,
 			     struct netlink_ext_ack *exterr);

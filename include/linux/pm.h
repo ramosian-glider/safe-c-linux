@@ -21,7 +21,7 @@
 /*
  * Callbacks for platform drivers to implement.
  */
-extern void (*pm_power_off)(void);
+extern void (*__safec_nullable pm_power_off)(void);
 
 struct device; /* we have a circular dep with device.h */
 #ifdef CONFIG_VT_CONSOLE_SLEEP
@@ -819,7 +819,7 @@ struct dev_pm_info {
 #endif
 	struct pm_subsys_data	*subsys_data;  /* Owned by the subsystem. */
 	void (*set_latency_tolerance)(struct device *, s32);
-	struct dev_pm_qos	*qos;
+	struct dev_pm_qos	*__safec_nullable qos;
 	bool			detach_power_off:1;	/* Owned by the driver core */
 };
 

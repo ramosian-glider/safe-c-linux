@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM filemap
 
 #if !defined(_TRACE_FILEMAP_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_FILEMAP_H
 #define _TRACE_FILEMAP_H
+#endif
 
 #include <linux/types.h>
 #include <linux/tracepoint.h>

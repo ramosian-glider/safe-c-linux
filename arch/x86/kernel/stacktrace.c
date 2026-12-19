@@ -80,7 +80,7 @@ int arch_stack_walk_reliable(stack_trace_consume_fn consume_entry,
 /* Userspace stacktrace - based on kernel/trace/trace_sysprof.c */
 
 struct stack_frame_user {
-	const void __user	*next_fp;
+	const void __user	*__safec_nullable next_fp;
 	unsigned long		ret_addr;
 };
 
@@ -105,17 +105,37 @@ out:
 void arch_stack_walk_user(stack_trace_consume_fn consume_entry, void *cookie,
 			  const struct pt_regs *regs)
 {
+#ifdef __SAFE_C__
+	const void __user *__single __safec_nullable fp;
+
+	__unsafe {
+		fp = __unsafe_forge_single(const void __user *, regs->bp);
+	}
+#else
 	const void __user *fp = (const void __user *)regs->bp;
+#endif
 
 	if (!consume_entry(cookie, regs->ip))
 		return;
 
 	while (1) {
 		struct stack_frame_user frame;
+		int ok;
 
 		frame.next_fp = NULL;
 		frame.ret_addr = 0;
-		if (!copy_stack_frame(fp, &frame))
+#ifdef __SAFE_C__
+		if (!fp)
+			break;
+		__unsafe {
+			ok = copy_stack_frame(
+				__unsafe_forge_single(const struct stack_frame_user __user *, fp),
+				&frame);
+		}
+#else
+		ok = copy_stack_frame(fp, &frame);
+#endif
+		if (!ok)
 			break;
 		if ((unsigned long)fp < regs->sp)
 			break;

@@ -191,7 +191,7 @@ struct tty_struct {
 	int index;
 	struct device *dev;
 	struct tty_driver *driver;
-	struct tty_port *port;
+	struct tty_port *__safec_nullable port;
 	const struct tty_operations *ops;
 
 	struct tty_ldisc *ldisc;
@@ -216,8 +216,8 @@ struct tty_struct {
 	} flow;
 
 	struct {
-		struct pid *pgrp;
-		struct pid *session;
+		struct pid *__safec_nullable pgrp;
+		struct pid *__safec_nullable session;
 		spinlock_t lock;
 		unsigned char pktstatus;
 		bool packet;
@@ -227,8 +227,8 @@ struct tty_struct {
 	bool closing;
 	int flow_change;
 
-	struct tty_struct *link;
-	struct fasync_struct *fasync;
+	struct tty_struct *__safec_nullable link;
+	struct fasync_struct *__safec_nullable fasync;
 	wait_queue_head_t write_wait;
 	wait_queue_head_t read_wait;
 	wait_queue_head_t break_wait;
@@ -237,7 +237,7 @@ struct tty_struct {
 	void *driver_data;
 	spinlock_t files_lock;
 	int write_cnt;
-	u8 *write_buf;
+	u8 *__safec_nullable write_buf;
 
 	struct list_head tty_files;
 
@@ -337,22 +337,22 @@ static inline bool tty_throttled(struct tty_struct *tty)
 }
 
 #ifdef CONFIG_TTY
-void tty_kref_put(struct tty_struct *tty);
+void tty_kref_put(struct tty_struct *__safec_nullable tty);
 struct pid *tty_get_pgrp(struct tty_struct *tty);
 void tty_vhangup_self(void);
 void disassociate_ctty(int priv);
 dev_t tty_devnum(struct tty_struct *tty);
 void proc_clear_tty(struct task_struct *p);
-struct tty_struct *get_current_tty(void);
+struct tty_struct *__safec_nullable get_current_tty(void);
 /* tty_io.c */
 int __init tty_init(void);
-const char *tty_name(const struct tty_struct *tty);
+const char *tty_name(const struct tty_struct *__safec_nullable tty);
 struct tty_struct *tty_kopen_exclusive(dev_t device);
 struct tty_struct *tty_kopen_shared(dev_t device);
 void tty_kclose(struct tty_struct *tty);
 int tty_dev_name_to_number(const char *name, dev_t *number);
 #else
-static inline void tty_kref_put(struct tty_struct *tty)
+static inline void tty_kref_put(struct tty_struct *__safec_nullable tty)
 { }
 static inline struct pid *tty_get_pgrp(struct tty_struct *tty)
 { return NULL; }
@@ -364,12 +364,12 @@ static inline dev_t tty_devnum(struct tty_struct *tty)
 { return 0; }
 static inline void proc_clear_tty(struct task_struct *p)
 { }
-static inline struct tty_struct *get_current_tty(void)
+static inline struct tty_struct *__safec_nullable get_current_tty(void)
 { return NULL; }
 /* tty_io.c */
 static inline int __init tty_init(void)
 { return 0; }
-static inline const char *tty_name(const struct tty_struct *tty)
+static inline const char *tty_name(const struct tty_struct *__safec_nullable tty)
 { return "(none)"; }
 static inline struct tty_struct *tty_kopen_exclusive(dev_t device)
 { return ERR_PTR(-ENODEV); }
@@ -399,6 +399,12 @@ static inline struct tty_struct *tty_kref_get(struct tty_struct *tty)
 	if (tty)
 		kref_get(&tty->kref);
 	return tty;
+}
+
+static inline struct tty_struct *__safec_nullable tty_kref_get_nullable(
+	struct tty_struct *__safec_nullable tty)
+{
+	return tty ? tty_kref_get(tty) : NULL;
 }
 
 const char *tty_driver_name(const struct tty_struct *tty);
@@ -506,8 +512,8 @@ long vt_compat_ioctl(struct tty_struct *tty, unsigned int cmd,
 void tty_lock(struct tty_struct *tty);
 int  tty_lock_interruptible(struct tty_struct *tty);
 void tty_unlock(struct tty_struct *tty);
-void tty_lock_slave(struct tty_struct *tty);
-void tty_unlock_slave(struct tty_struct *tty);
+void tty_lock_slave(struct tty_struct *__safec_nullable tty);
+void tty_unlock_slave(struct tty_struct *__safec_nullable tty);
 void tty_set_lock_subclass(struct tty_struct *tty);
 
 #endif

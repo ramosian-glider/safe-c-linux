@@ -462,7 +462,15 @@ static inline void *skb_flow_dissector_target(struct flow_dissector *flow_dissec
 					      enum flow_dissector_key_id key_id,
 					      void *target_container)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void *,
+					     (unsigned long)target_container +
+					     flow_dissector->offset[key_id]);
+	}
+#else
 	return ((char *)target_container) + flow_dissector->offset[key_id];
+#endif
 }
 
 struct bpf_flow_dissector {

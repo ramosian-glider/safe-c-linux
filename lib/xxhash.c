@@ -86,8 +86,16 @@ static uint32_t xxh32_round(uint32_t seed, const uint32_t input)
 
 uint32_t xxh32(const void *input, const size_t len, const uint32_t seed)
 {
+#ifdef __SAFE_C__
+	const uint8_t *__bidi_indexable p;
+	const uint8_t *b_end;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(const uint8_t *, input, len); }
+	b_end = p + len;
+#else
 	const uint8_t *p = (const uint8_t *)input;
 	const uint8_t *b_end = p + len;
+#endif
 	uint32_t h32;
 
 	if (len >= 16) {
@@ -156,9 +164,20 @@ static uint64_t xxh64_merge_round(uint64_t acc, uint64_t val)
 
 uint64_t xxh64(const void *input, const size_t len, const uint64_t seed)
 {
+#ifdef __SAFE_C__
+	const uint8_t *__bidi_indexable p;
+	const uint8_t *const b_end;
+#else
 	const uint8_t *p = (const uint8_t *)input;
 	const uint8_t *const b_end = p + len;
+#endif
 	uint64_t h64;
+
+#ifdef __SAFE_C__
+	__unsafe { p = __unsafe_forge_bidi_indexable(const uint8_t *, input, len); }
+	const uint8_t *const b_end_init = p + len;
+	#define b_end b_end_init
+#endif
 
 	if (len >= 32) {
 		const uint8_t *const limit = b_end - 32;
@@ -217,6 +236,9 @@ uint64_t xxh64(const void *input, const size_t len, const uint64_t seed)
 	h64 *= PRIME64_3;
 	h64 ^= h64 >> 32;
 
+#ifdef __SAFE_C__
+	#undef b_end
+#endif
 	return h64;
 }
 EXPORT_SYMBOL(xxh64);
@@ -240,16 +262,31 @@ EXPORT_SYMBOL(xxh64_reset);
 
 int xxh64_update(struct xxh64_state *state, const void *input, const size_t len)
 {
+#ifdef __SAFE_C__
+	const uint8_t *__bidi_indexable p;
+	const uint8_t *b_end;
+
+	if (input == NULL)
+		return -EINVAL;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(const uint8_t *, input, len); }
+	b_end = p + len;
+#else
 	const uint8_t *p = (const uint8_t *)input;
 	const uint8_t *const b_end = p + len;
 
 	if (input == NULL)
 		return -EINVAL;
+#endif
 
 	state->total_len += len;
 
 	if (state->memsize + len < 32) { /* fill in tmp buffer */
+#ifdef __SAFE_C__
+		memcpy(((uint8_t *)state->mem64) + state->memsize, p, len);
+#else
 		memcpy(((uint8_t *)state->mem64) + state->memsize, input, len);
+#endif
 		state->memsize += (uint32_t)len;
 		return 0;
 	}
@@ -257,8 +294,13 @@ int xxh64_update(struct xxh64_state *state, const void *input, const size_t len)
 	if (state->memsize) { /* tmp buffer is full */
 		uint64_t *p64 = state->mem64;
 
+#ifdef __SAFE_C__
+		memcpy(((uint8_t *)p64) + state->memsize, p,
+			32 - state->memsize);
+#else
 		memcpy(((uint8_t *)p64) + state->memsize, input,
 			32 - state->memsize);
+#endif
 
 		state->v1 = xxh64_round(state->v1, get_unaligned_le64(p64));
 		p64++;

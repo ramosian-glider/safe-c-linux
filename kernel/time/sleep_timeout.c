@@ -186,7 +186,7 @@ EXPORT_SYMBOL(schedule_timeout_idle);
  * Details are explained in schedule_hrtimeout_range() function description as
  * this function is commonly used.
  */
-int __sched schedule_hrtimeout_range_clock(ktime_t *expires, u64 delta,
+int __sched schedule_hrtimeout_range_clock(ktime_t *__safec_nullable expires, u64 delta,
 					   const enum hrtimer_mode mode, clockid_t clock_id)
 {
 	struct hrtimer_sleeper t;
@@ -257,7 +257,7 @@ EXPORT_SYMBOL_GPL(schedule_hrtimeout_range_clock);
  * timer expired by a signal (only possible in state TASK_INTERRUPTIBLE) or
  * by an explicit wakeup, it returns -EINTR.
  */
-int __sched schedule_hrtimeout_range(ktime_t *expires, u64 delta,
+int __sched schedule_hrtimeout_range(ktime_t *__safec_nullable expires, u64 delta,
 				     const enum hrtimer_mode mode)
 {
 	return schedule_hrtimeout_range_clock(expires, delta, mode,
@@ -273,7 +273,7 @@ EXPORT_SYMBOL_GPL(schedule_hrtimeout_range);
  * See schedule_hrtimeout_range() for details. @delta argument of
  * schedule_hrtimeout_range() is set to 0 and has therefore no impact.
  */
-int __sched schedule_hrtimeout(ktime_t *expires, const enum hrtimer_mode mode)
+int __sched schedule_hrtimeout(ktime_t *__safec_nullable expires, const enum hrtimer_mode mode)
 {
 	return schedule_hrtimeout_range(expires, 0, mode);
 }

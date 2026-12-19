@@ -51,31 +51,38 @@ struct alt_instr {
 	u8  replacementlen;	/* length of new instruction */
 } __packed;
 
-extern struct alt_instr __alt_instructions[], __alt_instructions_end[];
 
-extern s32 __retpoline_sites[], __retpoline_sites_end[];
-extern s32 __return_sites[],	__return_sites_end[];
-extern s32 __cfi_sites[],	__cfi_sites_end[];
-extern s32 __ibt_endbr_seal[],	__ibt_endbr_seal_end[];
+__unsafe extern struct alt_instr __alt_instructions[], __alt_instructions_end[];
+
+__unsafe extern s32 __retpoline_sites[], __retpoline_sites_end[];
+__unsafe extern s32 __return_sites[],	__return_sites_end[];
+__unsafe extern s32 __cfi_sites[],	__cfi_sites_end[];
+__unsafe extern s32 __ibt_endbr_seal[],	__ibt_endbr_seal_end[];
 
 /*
  * Debug flag that can be tested to see whether alternative
  * instructions were patched in already:
  */
-extern int alternatives_patched;
+__unsafe extern int alternatives_patched;
 
 extern void alternative_instructions(void);
-extern void apply_alternatives(struct alt_instr *start, struct alt_instr *end);
-extern void apply_retpolines(s32 *start, s32 *end);
-extern void apply_returns(s32 *start, s32 *end);
-extern void apply_seal_endbr(s32 *start, s32 *end);
-extern void apply_fineibt(s32 *start_retpoline, s32 *end_retpoine,
-			  s32 *start_cfi, s32 *end_cfi);
+extern void apply_alternatives(struct alt_instr *__safec_nullable __safec_bidi_indexable start,
+			       struct alt_instr *__safec_nullable __safec_bidi_indexable end);
+extern void apply_retpolines(s32 *__safec_nullable __safec_bidi_indexable start,
+			     s32 *__safec_nullable __safec_bidi_indexable end);
+extern void apply_returns(s32 *__safec_nullable __safec_bidi_indexable start,
+			  s32 *__safec_nullable __safec_bidi_indexable end);
+extern void apply_seal_endbr(s32 *__safec_nullable __safec_bidi_indexable start,
+			     s32 *__safec_nullable __safec_bidi_indexable end);
+extern void apply_fineibt(s32 *__safec_nullable __safec_bidi_indexable start_retpoline,
+			  s32 *__safec_nullable __safec_bidi_indexable end_retpoine,
+			  s32 *__safec_nullable __safec_bidi_indexable start_cfi,
+			  s32 *__safec_nullable __safec_bidi_indexable end_cfi);
 
 struct module;
 
 struct callthunk_sites {
-	s32				*call_start, *call_end;
+	s32				*_Unchecked call_start, *_Unchecked call_end;
 };
 
 #ifdef CONFIG_CALL_THUNKS
@@ -83,7 +90,7 @@ extern void callthunks_patch_builtin_calls(void);
 extern void callthunks_patch_module_calls(struct callthunk_sites *sites,
 					  struct module *mod);
 extern void *callthunks_translate_call_dest(void *dest);
-extern int x86_call_depth_emit_accounting(u8 **pprog, void *func, void *ip);
+extern int x86_call_depth_emit_accounting(u8 *_Unchecked *pprog, void *func, void *ip);
 #else
 static __always_inline void callthunks_patch_builtin_calls(void) {}
 static __always_inline void
@@ -93,7 +100,7 @@ static __always_inline void *callthunks_translate_call_dest(void *dest)
 {
 	return dest;
 }
-static __always_inline int x86_call_depth_emit_accounting(u8 **pprog,
+static __always_inline int x86_call_depth_emit_accounting(u8 *_Unchecked *pprog,
 							  void *func, void *ip)
 {
 	return 0;
@@ -109,7 +116,7 @@ extern u8 *its_static_thunk(int reg);
 static inline void its_init_mod(struct module *mod) { }
 static inline void its_fini_mod(struct module *mod) { }
 static inline void its_free_mod(struct module *mod) { }
-static inline u8 *its_static_thunk(int reg)
+static inline u8 *__safec_nullable its_static_thunk(int reg)
 {
 	WARN_ONCE(1, "ITS not compiled in");
 
@@ -248,7 +255,11 @@ static __always_inline bool cpu_wants_rethunk_at(void *addr)
 		  COMMA(input)								\
 		: clobbers)
 
+#ifdef __SAFE_C__
+#define ALT_OUTPUT_SP(...) __VA_ARGS__
+#else
 #define ALT_OUTPUT_SP(...) ASM_CALL_CONSTRAINT, ## __VA_ARGS__
+#endif
 
 /* Macro for creating assembler functions avoiding any C magic. */
 #define DEFINE_ASM_FUNC(func, instr, sec)		\

@@ -29,6 +29,10 @@ static inline void INIT_LIST_HEAD_RCU(struct list_head *list)
  * return the ->next pointer of a list_head in an rcu safe
  * way, we must not access it directly
  */
+#ifdef __SAFE_C__
+#define list_next_rcu(list)	((list)->next)
+#define list_bidir_prev_rcu(list) ((list)->prev)
+#else
 #define list_next_rcu(list)	(*((struct list_head __rcu **)(&(list)->next)))
 /*
  * Return the ->prev pointer of a list_head in an rcu safe way. Don't
@@ -41,6 +45,7 @@ static inline void INIT_LIST_HEAD_RCU(struct list_head *list)
  * of list_del_rcu().
  */
 #define list_bidir_prev_rcu(list) (*((struct list_head __rcu **)(&(list)->prev)))
+#endif
 
 /**
  * list_for_each_rcu - Iterate over a list in an RCU-safe fashion
@@ -49,7 +54,7 @@ static inline void INIT_LIST_HEAD_RCU(struct list_head *list)
  */
 #define list_for_each_rcu(pos, head)		  \
 	for (pos = rcu_dereference((head)->next); \
-	     !list_is_head(pos, (head)); \
+	     pos && !list_is_head(pos, (head)); \
 	     pos = rcu_dereference(pos->next))
 
 /**
@@ -60,7 +65,11 @@ static inline void INIT_LIST_HEAD_RCU(struct list_head *list)
  * only if list_del() and similar primitives are not also used on the
  * list header.
  */
+#ifdef __SAFE_C__
+#define list_tail_rcu(head)	((head)->prev)
+#else
 #define list_tail_rcu(head)	(*((struct list_head __rcu **)(&(head)->prev)))
+#endif
 
 /*
  * Check during list traversal that we are within an RCU reader
@@ -100,10 +109,12 @@ static inline void __list_add_rcu(struct list_head *new,
 	if (!__list_add_valid(new, prev, next))
 		return;
 
-	new->next = next;
-	new->prev = prev;
-	rcu_assign_pointer(list_next_rcu(prev), new);
-	next->prev = new;
+	__unsafe {
+		new->next = next;
+		new->prev = prev;
+		rcu_assign_pointer(list_next_rcu(prev), new);
+		next->prev = new;
+	}
 }
 
 /**
@@ -176,7 +187,9 @@ static inline void list_add_tail_rcu(struct list_head *new,
 static inline void list_del_rcu(struct list_head *entry)
 {
 	__list_del_entry(entry);
-	entry->prev = LIST_POISON2;
+	__unsafe {
+		entry->prev = __unsafe_forge_single(struct list_head *, LIST_POISON2);
+	}
 }
 
 /**
@@ -254,24 +267,28 @@ static inline void hlist_del_init_rcu(struct hlist_node *n)
 static inline void list_replace_rcu(struct list_head *old,
 				struct list_head *new)
 {
-	new->next = old->next;
-	new->prev = old->prev;
-	rcu_assign_pointer(list_next_rcu(new->prev), new);
-	new->next->prev = new;
-	old->prev = LIST_POISON2;
+	__unsafe {
+		new->next = old->next;
+		new->prev = old->prev;
+		rcu_assign_pointer(list_next_rcu(new->prev), new);
+		new->next->prev = new;
+		old->prev = __unsafe_forge_single(struct list_head *, LIST_POISON2);
+	}
 }
 
 static inline void __list_splice_rcu(struct list_head *list,
 				     struct list_head *prev,
 				     struct list_head *next)
 {
-	struct list_head *first = list->next;
-	struct list_head *last = list->prev;
+	__unsafe {
+		struct list_head *first = list->next;
+		struct list_head *last = list->prev;
 
-	last->next = next;
-	first->prev = prev;
-	next->prev = last;
-	rcu_assign_pointer(list_next_rcu(prev), first);
+		last->next = next;
+		first->prev = prev;
+		next->prev = last;
+		rcu_assign_pointer(list_next_rcu(prev), first);
+	}
 }
 
 /**
@@ -314,40 +331,21 @@ static inline void __list_splice_init_rcu(struct list_head *list,
 					  struct list_head *next,
 					  void (*sync)(void))
 {
-	struct list_head *first = list->next;
-	struct list_head *last = list->prev;
+	__unsafe {
+		struct list_head *first = list->next;
+		struct list_head *last = list->prev;
 
-	/*
-	 * "first" and "last" tracking list, so initialize it.  RCU readers
-	 * have access to this list, so we must use INIT_LIST_HEAD_RCU()
-	 * instead of INIT_LIST_HEAD().
-	 */
+		INIT_LIST_HEAD_RCU(list);
 
-	INIT_LIST_HEAD_RCU(list);
+		sync();
+		ASSERT_EXCLUSIVE_ACCESS(*first);
+		ASSERT_EXCLUSIVE_ACCESS(*last);
 
-	/*
-	 * At this point, the list body still points to the source list.
-	 * Wait for any readers to finish using the list before splicing
-	 * the list body into the new list.  Any new readers will see
-	 * an empty list.
-	 */
-
-	sync();
-	ASSERT_EXCLUSIVE_ACCESS(*first);
-	ASSERT_EXCLUSIVE_ACCESS(*last);
-
-	/*
-	 * Readers are finished with the source list, so perform splice.
-	 * The order is important if the new list is global and accessible
-	 * to concurrent RCU readers.  Note that RCU readers are not
-	 * permitted to traverse the prev pointers without excluding
-	 * this function.
-	 */
-
-	last->next = next;
-	rcu_assign_pointer(list_next_rcu(prev), first);
-	first->prev = prev;
-	next->prev = last;
+		last->next = next;
+		rcu_assign_pointer(list_next_rcu(prev), first);
+		first->prev = prev;
+		next->prev = last;
+	}
 }
 
 /**
@@ -362,7 +360,7 @@ static inline void list_splice_init_rcu(struct list_head *list,
 					void (*sync)(void))
 {
 	if (!list_empty(list))
-		__list_splice_init_rcu(list, head, head->next, sync);
+		__unsafe { __list_splice_init_rcu(list, head, head->next, sync); }
 }
 
 /**
@@ -377,7 +375,7 @@ static inline void list_splice_tail_init_rcu(struct list_head *list,
 					     void (*sync)(void))
 {
 	if (!list_empty(list))
-		__list_splice_init_rcu(list, head->prev, head, sync);
+		__unsafe { __list_splice_init_rcu(list, head->prev, head, sync); }
 }
 
 /**
@@ -433,12 +431,21 @@ static inline void list_splice_tail_init_rcu(struct list_head *list,
  * This primitive may safely run concurrently with the _rcu list-mutation
  * primitives such as list_add_rcu() as long as it's guarded by rcu_read_lock().
  */
+#ifdef __SAFE_C__
+#define list_first_or_null_rcu(ptr, type, member) \
+({ \
+	struct list_head *__ptr = (ptr); \
+	struct list_head *__single __next = READ_ONCE(__ptr->next); \
+	likely(__ptr != __next) ? list_entry_rcu(__next, type, member) : NULL; \
+})
+#else
 #define list_first_or_null_rcu(ptr, type, member) \
 ({ \
 	struct list_head *__ptr = (ptr); \
 	struct list_head *__next = READ_ONCE(__ptr->next); \
 	likely(__ptr != __next) ? list_entry_rcu(__next, type, member) : NULL; \
 })
+#endif
 
 /**
  * list_next_or_null_rcu - get the next element from a list
@@ -452,6 +459,16 @@ static inline void list_splice_tail_init_rcu(struct list_head *list,
  * This primitive may safely run concurrently with the _rcu list-mutation
  * primitives such as list_add_rcu() as long as it's guarded by rcu_read_lock().
  */
+#ifdef __SAFE_C__
+#define list_next_or_null_rcu(head, ptr, type, member) \
+({ \
+	struct list_head *__head = (head); \
+	struct list_head *__ptr = (ptr); \
+	struct list_head *__single __next = READ_ONCE(__ptr->next); \
+	likely(__next != __head) ? list_entry_rcu(__next, type, \
+						  member) : NULL; \
+})
+#else
 #define list_next_or_null_rcu(head, ptr, type, member) \
 ({ \
 	struct list_head *__head = (head); \
@@ -460,6 +477,7 @@ static inline void list_splice_tail_init_rcu(struct list_head *list,
 	likely(__next != __head) ? list_entry_rcu(__next, type, \
 						  member) : NULL; \
 })
+#endif
 
 /**
  * list_for_each_entry_rcu	-	iterate over rcu list of given type
@@ -597,7 +615,9 @@ static inline void list_splice_tail_init_rcu(struct list_head *list,
 static inline void hlist_del_rcu(struct hlist_node *n)
 {
 	__hlist_del(n);
-	WRITE_ONCE(n->pprev, LIST_POISON2);
+	__unsafe {
+		WRITE_ONCE(n->pprev, __unsafe_forge_single(void *, LIST_POISON2));
+	}
 }
 
 /**
@@ -612,6 +632,18 @@ static inline void hlist_del_rcu(struct hlist_node *n)
 static inline void hlist_replace_rcu(struct hlist_node *old,
 					struct hlist_node *new)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct hlist_node *__safec_nullable next = old->next;
+
+		new->next = next;
+		WRITE_ONCE(new->pprev, old->pprev);
+		rcu_assign_pointer(*(struct hlist_node *_Unchecked __safec_nullable *)(new->pprev), new);
+		if (next)
+			WRITE_ONCE(next->pprev, &new->next);
+		WRITE_ONCE(old->pprev, __unsafe_forge_single(void *, LIST_POISON2));
+	}
+#else
 	struct hlist_node *next = old->next;
 
 	new->next = next;
@@ -620,6 +652,7 @@ static inline void hlist_replace_rcu(struct hlist_node *old,
 	if (next)
 		WRITE_ONCE(new->next->pprev, &new->next);
 	WRITE_ONCE(old->pprev, LIST_POISON2);
+#endif
 }
 
 /**
@@ -634,6 +667,19 @@ static inline void hlist_replace_rcu(struct hlist_node *old,
  */
 static inline void hlists_swap_heads_rcu(struct hlist_head *left, struct hlist_head *right)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct hlist_node *__safec_nullable node1 = left->first;
+		struct hlist_node *__safec_nullable node2 = right->first;
+
+		rcu_assign_pointer(left->first, node2);
+		rcu_assign_pointer(right->first, node1);
+		if (node2)
+			WRITE_ONCE(node2->pprev, &left->first);
+		if (node1)
+			WRITE_ONCE(node1->pprev, &right->first);
+	}
+#else
 	struct hlist_node *node1 = left->first;
 	struct hlist_node *node2 = right->first;
 
@@ -641,14 +687,21 @@ static inline void hlists_swap_heads_rcu(struct hlist_head *left, struct hlist_h
 	rcu_assign_pointer(right->first, node1);
 	WRITE_ONCE(node2->pprev, &left->first);
 	WRITE_ONCE(node1->pprev, &right->first);
+#endif
 }
 
 /*
  * return the first or the next element in an RCU protected hlist
  */
+#ifdef __SAFE_C__
+#define hlist_first_rcu(head)	((head)->first)
+#define hlist_next_rcu(node)	((node)->next)
+#define hlist_pprev_rcu(node)	(*((struct hlist_node *_Unchecked __safec_nullable *)((node)->pprev)))
+#else
 #define hlist_first_rcu(head)	(*((struct hlist_node __rcu **)(&(head)->first)))
 #define hlist_next_rcu(node)	(*((struct hlist_node __rcu **)(&(node)->next)))
 #define hlist_pprev_rcu(node)	(*((struct hlist_node __rcu **)((node)->pprev)))
+#endif
 
 /**
  * hlist_add_head_rcu
@@ -672,13 +725,15 @@ static inline void hlists_swap_heads_rcu(struct hlist_head *left, struct hlist_h
 static inline void hlist_add_head_rcu(struct hlist_node *n,
 					struct hlist_head *h)
 {
-	struct hlist_node *first = h->first;
+	__unsafe {
+		struct hlist_node *__safec_nullable first = h->first;
 
-	n->next = first;
-	WRITE_ONCE(n->pprev, &h->first);
-	rcu_assign_pointer(hlist_first_rcu(h), n);
-	if (first)
-		WRITE_ONCE(first->pprev, &n->next);
+		n->next = first;
+		WRITE_ONCE(n->pprev, &h->first);
+		rcu_assign_pointer(hlist_first_rcu(h), n);
+		if (first)
+			WRITE_ONCE(first->pprev, &n->next);
+	}
 }
 
 /**
@@ -703,18 +758,19 @@ static inline void hlist_add_head_rcu(struct hlist_node *n,
 static inline void hlist_add_tail_rcu(struct hlist_node *n,
 				      struct hlist_head *h)
 {
-	struct hlist_node *i, *last = NULL;
+	__unsafe {
+		struct hlist_node *__safec_nullable i, *__safec_nullable last = NULL;
 
-	/* Note: write side code, so rcu accessors are not needed. */
-	for (i = h->first; i; i = i->next)
-		last = i;
+		for (i = h->first; i; i = i->next)
+			last = i;
 
-	if (last) {
-		n->next = last->next;
-		WRITE_ONCE(n->pprev, &last->next);
-		rcu_assign_pointer(hlist_next_rcu(last), n);
-	} else {
-		hlist_add_head_rcu(n, h);
+		if (last) {
+			n->next = last->next;
+			WRITE_ONCE(n->pprev, &last->next);
+			rcu_assign_pointer(hlist_next_rcu(last), n);
+		} else {
+			hlist_add_head_rcu(n, h);
+		}
 	}
 }
 
@@ -739,10 +795,12 @@ static inline void hlist_add_tail_rcu(struct hlist_node *n,
 static inline void hlist_add_before_rcu(struct hlist_node *n,
 					struct hlist_node *next)
 {
-	WRITE_ONCE(n->pprev, next->pprev);
-	n->next = next;
-	rcu_assign_pointer(hlist_pprev_rcu(n), n);
-	WRITE_ONCE(next->pprev, &n->next);
+	__unsafe {
+		WRITE_ONCE(n->pprev, next->pprev);
+		n->next = next;
+		rcu_assign_pointer(hlist_pprev_rcu(n), n);
+		WRITE_ONCE(next->pprev, &n->next);
+	}
 }
 
 /**
@@ -766,11 +824,23 @@ static inline void hlist_add_before_rcu(struct hlist_node *n,
 static inline void hlist_add_behind_rcu(struct hlist_node *n,
 					struct hlist_node *prev)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct hlist_node *__safec_nullable next = prev->next;
+
+		n->next = next;
+		WRITE_ONCE(n->pprev, &prev->next);
+		rcu_assign_pointer(hlist_next_rcu(prev), n);
+		if (next)
+			WRITE_ONCE(next->pprev, &n->next);
+	}
+#else
 	n->next = prev->next;
 	WRITE_ONCE(n->pprev, &prev->next);
 	rcu_assign_pointer(hlist_next_rcu(prev), n);
 	if (n->next)
 		WRITE_ONCE(n->next->pprev, &n->next);
+#endif
 }
 
 #define __hlist_for_each_rcu(pos, head)				\

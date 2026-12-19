@@ -7,9 +7,9 @@
 #define CREATE_TRACE_POINTS
 #include <asm/msr-trace.h>
 
-struct msr __percpu *msrs_alloc(void)
+struct msr __percpu *__safec_nullable msrs_alloc(void)
 {
-	struct msr __percpu *msrs = NULL;
+	struct msr __percpu *__safec_nullable msrs = NULL;
 
 	msrs = alloc_percpu(struct msr);
 	if (!msrs) {
@@ -21,7 +21,7 @@ struct msr __percpu *msrs_alloc(void)
 }
 EXPORT_SYMBOL(msrs_alloc);
 
-void msrs_free(struct msr __percpu *msrs)
+void msrs_free(struct msr __percpu *__safec_nullable msrs)
 {
 	free_percpu(msrs);
 }

@@ -43,12 +43,12 @@
 #include "internal.h"
 
 static int thaw_super_locked(struct super_block *sb, enum freeze_holder who,
-			     const void *freeze_owner);
+			     const void *__safec_nullable freeze_owner);
 
 static LIST_HEAD(super_blocks);
 static DEFINE_SPINLOCK(sb_lock);
 
-static char *sb_writers_name[SB_FREEZE_LEVELS] = {
+static const char *const sb_writers_name[SB_FREEZE_LEVELS] = {
 	"sb_writers",
 	"sb_pagefaults",
 	"sb_internal",
@@ -181,14 +181,14 @@ static void super_wake(struct super_block *sb, unsigned int flag)
 static unsigned long super_cache_scan(struct shrinker *shrink,
 				      struct shrink_control *sc)
 {
-	struct super_block *sb;
+	struct super_block *__single sb;
 	long	fs_objects = 0;
 	long	total_objects;
 	long	freed = 0;
 	long	dentries;
 	long	inodes;
 
-	sb = shrink->private_data;
+	__unsafe { sb = shrink->private_data; }
 
 	/*
 	 * Deadlock avoidance.  We may hold various FS locks, and we don't want
@@ -226,7 +226,7 @@ static unsigned long super_cache_scan(struct shrinker *shrink,
 	sc->nr_to_scan = inodes + 1;
 	freed += prune_icache_sb(sb, sc);
 
-	if (fs_objects) {
+	if (fs_objects && sb->s_op->free_cached_objects) {
 		sc->nr_to_scan = fs_objects + 1;
 		freed += sb->s_op->free_cached_objects(sb, sc);
 	}
@@ -238,10 +238,10 @@ static unsigned long super_cache_scan(struct shrinker *shrink,
 static unsigned long super_cache_count(struct shrinker *shrink,
 				       struct shrink_control *sc)
 {
-	struct super_block *sb;
+	struct super_block *__single sb;
 	long	total_objects = 0;
 
-	sb = shrink->private_data;
+	__unsafe { sb = shrink->private_data; }
 
 	/*
 	 * We don't call super_trylock_shared() here as it is a scalability
@@ -281,7 +281,14 @@ static void destroy_super_work(struct work_struct *work)
 	fsnotify_sb_free(s);
 	security_sb_free(s);
 	put_user_ns(s->s_user_ns);
+#ifdef __SAFE_C__
+	__unsafe {
+		if (s->s_subtype)
+			kfree(__unsafe_forge_single(const void *, s->s_subtype));
+	}
+#else
 	kfree(s->s_subtype);
+#endif
 	for (int i = 0; i < SB_FREEZE_LEVELS; i++)
 		percpu_free_rwsem(&s->s_writers.rw_sem[i]);
 	kfree(s);
@@ -295,7 +302,7 @@ static void destroy_super_rcu(struct rcu_head *head)
 }
 
 /* Free a superblock that has never been seen by anyone */
-static void destroy_unused_super(struct super_block *s)
+static void destroy_unused_super(struct super_block *__safec_nullable s)
 {
 	if (!s)
 		return;
@@ -316,8 +323,8 @@ static void destroy_unused_super(struct super_block *s)
  *	Allocates and initializes a new &struct super_block.  alloc_super()
  *	returns a pointer new superblock or %NULL if allocation had failed.
  */
-static struct super_block *alloc_super(struct file_system_type *type, int flags,
-				       struct user_namespace *user_ns)
+static struct super_block *__safec_nullable alloc_super(struct file_system_type *type, int flags,
+							 struct user_namespace *user_ns)
 {
 	struct super_block *s = kzalloc_obj(struct super_block);
 	static const struct super_operations default_op;
@@ -327,8 +334,10 @@ static struct super_block *alloc_super(struct file_system_type *type, int flags,
 		return NULL;
 
 	s->s_user_ns = get_user_ns(user_ns);
-	init_rwsem(&s->s_umount);
+	__unsafe { init_rwsem(&s->s_umount); }
+#if !defined(__SAFE_C__) || defined(CONFIG_LOCKDEP)
 	lockdep_set_class(&s->s_umount, &type->s_umount_key);
+#endif
 	/*
 	 * sget_fc() can have s_umount recursion.
 	 *
@@ -362,7 +371,7 @@ static struct super_block *alloc_super(struct file_system_type *type, int flags,
 	INIT_HLIST_NODE(&s->s_instances);
 	INIT_HLIST_BL_HEAD(&s->s_roots);
 	spin_lock_init(&s->s_roots_lock);
-	mutex_init(&s->s_sync_lock);
+	__unsafe { mutex_init(&s->s_sync_lock); }
 	INIT_LIST_HEAD(&s->s_inodes);
 	spin_lock_init(&s->s_inode_list_lock);
 	INIT_LIST_HEAD(&s->s_inodes_wb);
@@ -371,9 +380,11 @@ static struct super_block *alloc_super(struct file_system_type *type, int flags,
 
 	refcount_set(&s->s_passive, 1);
 	atomic_set(&s->s_active, 1);
-	mutex_init(&s->s_vfs_rename_mutex);
+	__unsafe { mutex_init(&s->s_vfs_rename_mutex); }
+#if !defined(__SAFE_C__) || defined(CONFIG_LOCKDEP)
 	lockdep_set_class(&s->s_vfs_rename_mutex, &type->s_vfs_rename_key);
-	init_rwsem(&s->s_dquot.dqio_sem);
+#endif
+	__unsafe { init_rwsem(&s->s_dquot.dqio_sem); }
 	s->s_maxbytes = MAX_NON_LFS;
 	s->s_op = &default_op;
 	s->s_time_gran = 1000000000;
@@ -388,7 +399,7 @@ static struct super_block *alloc_super(struct file_system_type *type, int flags,
 	s->s_shrink->scan_objects = super_cache_scan;
 	s->s_shrink->count_objects = super_cache_count;
 	s->s_shrink->batch = 1024;
-	s->s_shrink->private_data = s;
+	__unsafe { s->s_shrink->private_data = s; }
 
 	if (list_lru_init_memcg(&s->s_dentry_lru, s->s_shrink))
 		goto fail;
@@ -435,7 +446,11 @@ void put_super(struct super_block *s)
  * entry without a superblock.
  */
 #define SUPER_DEV_HASH_BITS 8
+#ifdef __SAFE_C__
+static DECLARE_HASHTABLE(super_dev_hash, SUPER_DEV_HASH_BITS);
+#else
 static DEFINE_HASHTABLE(super_dev_hash, SUPER_DEV_HASH_BITS);
+#endif
 static DEFINE_SPINLOCK(super_dev_lock);
 
 static void super_dev_add(struct super_dev *sd, struct super_block *sb, dev_t dev)
@@ -469,8 +484,9 @@ static void super_dev_put(struct super_dev *sd)
  * reference and put @prev. The mount of a superblock that isn't born yet may
  * still drop its claim, so wait for it to be born or to die and look again.
  */
-static struct super_block *super_dev_next(struct super_dev *cursor,
-					  struct super_block *prev)
+static struct super_block *__safec_nullable
+super_dev_next(struct super_dev *cursor,
+	       struct super_block *__safec_nullable prev)
 {
 	struct super_block *sb;
 	struct super_dev *sd;
@@ -716,7 +732,7 @@ void generic_shutdown_super(struct super_block *sb)
 
 		if (sb->s_dio_done_wq) {
 			destroy_workqueue(sb->s_dio_done_wq);
-			sb->s_dio_done_wq = NULL;
+			__unsafe { sb->s_dio_done_wq = NULL; }
 		}
 
 		if (sop->put_super)
@@ -728,6 +744,29 @@ void generic_shutdown_super(struct super_block *sb)
 		 */
 		fscrypt_destroy_keyring(sb);
 
+#ifdef __SAFE_C__
+		{
+			char id[sizeof(sb->s_id)];
+
+			memcpy(id, sb->s_id, sizeof(id));
+			id[sizeof(id) - 1] = '\0';
+			if (CHECK_DATA_CORRUPTION(!list_empty(&sb->s_inodes), NULL,
+					"VFS: Busy inodes after unmount of %s (%s)",
+					id, sb->s_type->name)) {
+				struct inode *inode;
+
+				spin_lock(&sb->s_inode_list_lock);
+				list_for_each_entry(inode, &sb->s_inodes, i_sb_list) {
+					__unsafe {
+						inode->i_op = __unsafe_forge_single(const struct inode_operations *, VFS_PTR_POISON);
+						inode->i_sb = __unsafe_forge_single(struct super_block *, VFS_PTR_POISON);
+						inode->i_mapping = __unsafe_forge_single(struct address_space *, VFS_PTR_POISON);
+					}
+				}
+				spin_unlock(&sb->s_inode_list_lock);
+			}
+		}
+#else
 		if (CHECK_DATA_CORRUPTION(!list_empty(&sb->s_inodes), NULL,
 				"VFS: Busy inodes after unmount of %s (%s)",
 				sb->s_id, sb->s_type->name)) {
@@ -746,6 +785,7 @@ void generic_shutdown_super(struct super_block *sb)
 			}
 			spin_unlock(&sb->s_inode_list_lock);
 		}
+#endif
 	}
 	/*
 	 * Broadcast to everyone that grabbed a temporary reference to this
@@ -808,6 +848,15 @@ bool mount_capable(struct fs_context *fc)
  * Return: On success, an extant or newly created superblock is
  *         returned. On failure an error pointer is returned.
  */
+#ifdef __SAFE_C__
+__unsafe static inline struct super_block *sb_err_ptr(long err)
+{
+	return __unsafe_forge_single(struct super_block *, ERR_PTR(err));
+}
+#else
+#define sb_err_ptr(err) ERR_PTR(err)
+#endif
+
 struct super_block *sget_fc(struct fs_context *fc,
 			    int (*test)(struct super_block *, struct fs_context *),
 			    int (*set)(struct super_block *, struct fs_context *))
@@ -826,7 +875,7 @@ struct super_block *sget_fc(struct fs_context *fc,
 	if (user_ns != &init_user_ns &&
 	    !(fc->fs_type->fs_flags & (FS_USERNS_MOUNT | FS_USERNS_DELEGATABLE))) {
 		errorfc(fc, "VFS: Mounting from non-initial user namespace is not allowed");
-		return ERR_PTR(-EPERM);
+		return sb_err_ptr(-EPERM);
 	}
 
 retry:
@@ -845,20 +894,29 @@ retry:
 
 		s = alloc_super(fc->fs_type, fc->sb_flags, user_ns);
 		if (!s)
-			return ERR_PTR(-ENOMEM);
+			return sb_err_ptr(-ENOMEM);
 		goto retry;
 	}
 
+#ifdef __SAFE_C__
+	{
+		void *__single __safec_nullable fs_info = fc->s_fs_info;
+
+		if (fs_info)
+			s->s_fs_info = fs_info;
+	}
+#else
 	s->s_fs_info = fc->s_fs_info;
+#endif
 	err = set(s, fc);
 	if (err) {
-		s->s_fs_info = NULL;
+		__unsafe { s->s_fs_info = NULL; }
 		spin_unlock(&sb_lock);
 		destroy_unused_super(s);
-		return ERR_PTR(err);
+		return sb_err_ptr(err);
 	}
 	VFS_WARN_ON_ONCE(!s->s_dev);
-	fc->s_fs_info = NULL;
+	__unsafe { fc->s_fs_info = NULL; }
 	s->s_type = fc->fs_type;
 	s->s_iflags |= fc->s_iflags;
 	strscpy(s->s_id, s->s_type->name, sizeof(s->s_id));
@@ -884,7 +942,7 @@ share_extant_sb:
 			warnfc(fc, "reusing existing filesystem not allowed");
 		else
 			warnfc(fc, "reusing existing filesystem in another namespace not allowed");
-		return ERR_PTR(-EBUSY);
+		return sb_err_ptr(-EBUSY);
 	}
 	if (!grab_super(old))
 		goto retry;
@@ -928,7 +986,8 @@ static inline struct super_block *next_super(struct super_block *sb,
 	return list_next_entry(sb, s_list);
 }
 
-static void __iterate_supers(void (*f)(struct super_block *, void *), void *arg,
+static void __iterate_supers(void (*f)(struct super_block *, void *),
+			     void *__safec_nullable arg,
 			     enum super_iter_flags_t flags)
 {
 	struct super_block *sb, *p = NULL;
@@ -948,9 +1007,9 @@ static void __iterate_supers(void (*f)(struct super_block *, void *), void *arg,
 		spin_unlock(&sb_lock);
 
 		if (flags & SUPER_ITER_UNLOCKED) {
-			f(sb, arg);
+			__unsafe { f(sb, arg); }
 		} else if (super_lock(sb, excl)) {
-			f(sb, arg);
+			__unsafe { f(sb, arg); }
 			super_unlock(sb, excl);
 		}
 
@@ -1024,7 +1083,11 @@ struct super_block *user_get_super(dev_t dev, bool excl)
 			return sb;
 		}
 	}
+#ifdef __SAFE_C__
+	__unsafe { return 0; }
+#else
 	return NULL;
+#endif
 }
 
 /**
@@ -1035,11 +1098,16 @@ struct super_block *user_get_super(dev_t dev, bool excl)
  */
 int reconfigure_super(struct fs_context *fc)
 {
-	struct super_block *sb = fc->root->d_sb;
+	struct dentry *__safec_nullable root = fc->root;
+	struct super_block *sb;
 	int retval;
 	bool remount_ro = false;
 	bool remount_rw = false;
 	bool force = fc->sb_flags & SB_FORCE;
+
+	if (!root)
+		return -EINVAL;
+	sb = root->d_sb;
 
 	if (fc->sb_flags_mask & ~MS_RMT_MASK)
 		return -EINVAL;
@@ -1128,12 +1196,17 @@ cancel_readonly:
 static void do_emergency_remount_callback(struct super_block *sb, void *unused)
 {
 	if (sb->s_bdev && !sb_rdonly(sb)) {
+		struct dentry *__safec_nullable root = sb->s_root;
 		struct fs_context *fc;
 
-		fc = fs_context_for_reconfigure(sb->s_root,
+		if (!root)
+			return;
+		fc = fs_context_for_reconfigure(root,
 					SB_RDONLY | SB_FORCE, SB_RDONLY);
 		if (!IS_ERR(fc)) {
-			if (parse_monolithic_mount_data(fc, NULL) == 0)
+			int ret;
+			__unsafe { ret = parse_monolithic_mount_data(fc, NULL); }
+			if (ret == 0)
 				(void)reconfigure_super(fc);
 			put_fs_context(fc);
 		}
@@ -1208,7 +1281,7 @@ void emergency_thaw_all(void)
 	}
 }
 
-static const char *filesystems_freeze_ptr = "filesystems_freeze";
+static const char filesystems_freeze_ptr[] = "filesystems_freeze";
 
 static void filesystems_freeze_callback(struct super_block *sb, void *freeze_all_ptr)
 {
@@ -1233,10 +1306,17 @@ static void filesystems_freeze_callback(struct super_block *sb, void *freeze_all
 
 void filesystems_freeze(bool freeze_all)
 {
+#ifdef __SAFE_C__
+	void *__safec_nullable freeze_all_ptr = NULL;
+
+	if (freeze_all)
+		__unsafe { freeze_all_ptr = &freeze_all; }
+#else
 	void *freeze_all_ptr = NULL;
 
 	if (freeze_all)
 		freeze_all_ptr = &freeze_all;
+#endif
 	__iterate_supers(filesystems_freeze_callback, freeze_all_ptr,
 			 SUPER_ITER_UNLOCKED | SUPER_ITER_REVERSE);
 }
@@ -1320,7 +1400,7 @@ EXPORT_SYMBOL(kill_anon_super);
 
 int set_anon_super_fc(struct super_block *sb, struct fs_context *fc)
 {
-	return set_anon_super(sb, NULL);
+	__unsafe { return set_anon_super(sb, NULL); }
 }
 EXPORT_SYMBOL(set_anon_super_fc);
 
@@ -1350,6 +1430,7 @@ int get_tree_super(struct fs_context *fc,
 				  struct fs_context *fc))
 {
 	struct super_block *sb;
+	struct dentry *__safec_nullable root;
 	int err;
 
 	sb = sget_fc(fc, test, set_anon_super_fc);
@@ -1364,7 +1445,12 @@ int get_tree_super(struct fs_context *fc,
 		sb->s_flags |= SB_ACTIVE;
 	}
 
-	fc->root = dget(sb->s_root);
+	root = sb->s_root;
+	if (!root) {
+		err = -EINVAL;
+		goto error;
+	}
+	fc->root = dget(root);
 	return 0;
 
 error:
@@ -1377,7 +1463,7 @@ int get_tree_nodev(struct fs_context *fc,
 		  int (*fill_super)(struct super_block *sb,
 				    struct fs_context *fc))
 {
-	return get_tree_super(fc, NULL, fill_super);
+	__unsafe { return get_tree_super(fc, NULL, fill_super); }
 }
 EXPORT_SYMBOL(get_tree_nodev);
 
@@ -1399,9 +1485,11 @@ int get_tree_keyed(struct fs_context *fc,
 }
 EXPORT_SYMBOL(get_tree_keyed);
 
-static int set_bdev_super(struct super_block *s, void *data)
+static int set_bdev_super(struct super_block *s, void *__safec_nullable data)
 {
-	s->s_dev = *(dev_t *)data;
+	if (!data)
+		return -EINVAL;
+	__unsafe { s->s_dev = *__unsafe_forge_single(dev_t *, data); }
 	return 0;
 }
 
@@ -1412,8 +1500,19 @@ static int super_s_dev_set(struct super_block *s, struct fs_context *fc)
 
 static int super_s_dev_test(struct super_block *s, struct fs_context *fc)
 {
+	if (!fc->sget_key)
+		return 0;
+#ifdef __SAFE_C__
+	{
+		dev_t key_dev;
+
+		__unsafe { key_dev = *__unsafe_forge_single(dev_t *, fc->sget_key); }
+		return !(s->s_iflags & SB_I_RETIRED) && s->s_dev == key_dev;
+	}
+#else
 	return !(s->s_iflags & SB_I_RETIRED) &&
 		s->s_dev == *(dev_t *)fc->sget_key;
+#endif
 }
 
 /**
@@ -1438,7 +1537,7 @@ static int super_s_dev_test(struct super_block *s, struct fs_context *fc)
  */
 struct super_block *sget_dev(struct fs_context *fc, dev_t dev)
 {
-	fc->sget_key = &dev;
+	__unsafe { fc->sget_key = &dev; }
 	return sget_fc(fc, super_s_dev_test, super_s_dev_set);
 }
 EXPORT_SYMBOL(sget_dev);
@@ -1869,6 +1968,7 @@ EXPORT_SYMBOL(kill_block_super);
  */
 int vfs_get_tree(struct fs_context *fc)
 {
+	struct dentry *__safec_nullable root;
 	struct super_block *sb;
 	int error;
 
@@ -1882,16 +1982,18 @@ int vfs_get_tree(struct fs_context *fc)
 	if (error < 0)
 		return error;
 
-	if (!fc->root) {
+	root = fc->root;
+	if (!root) {
 		pr_err("Filesystem %s get_tree() didn't set fc->root, returned %i\n",
 		       fc->fs_type->name, error);
 		/* We don't know what the locking state of the superblock is -
 		 * if there is a superblock.
 		 */
 		BUG();
+		return -EINVAL;
 	}
 
-	sb = fc->root->d_sb;
+	sb = root->d_sb;
 	WARN_ON(!sb->s_bdi);
 
 	/*
@@ -1937,7 +2039,11 @@ int super_setup_bdi_name(struct super_block *sb, char *fmt, ...)
 		return -ENOMEM;
 
 	va_start(args, fmt);
-	err = bdi_register_va(bdi, fmt, args);
+	__unsafe {
+		err = bdi_register_va(bdi,
+				      __unsafe_forge_null_terminated(const char *, fmt),
+				      args);
+	}
 	va_end(args);
 	if (err) {
 		bdi_put(bdi);
@@ -1957,10 +2063,19 @@ EXPORT_SYMBOL(super_setup_bdi_name);
  */
 int super_setup_bdi(struct super_block *sb)
 {
+#ifdef __SAFE_C__
+	__unsafe static atomic_long_t bdi_seq = ATOMIC_LONG_INIT(0);
+
+	__unsafe {
+		return super_setup_bdi_name(sb, "%.28s-%ld", sb->s_type->name,
+					    atomic_long_inc_return(&bdi_seq));
+	}
+#else
 	static atomic_long_t bdi_seq = ATOMIC_LONG_INIT(0);
 
 	return super_setup_bdi_name(sb, "%.28s-%ld", sb->s_type->name,
 				    atomic_long_inc_return(&bdi_seq));
+#endif
 }
 EXPORT_SYMBOL(super_setup_bdi);
 
@@ -2089,7 +2204,7 @@ static inline bool may_freeze(struct super_block *sb, enum freeze_holder who,
 }
 
 static inline bool may_unfreeze(struct super_block *sb, enum freeze_holder who,
-				const void *freeze_owner)
+				const void *__safec_nullable freeze_owner)
 {
 	lockdep_assert_held(&sb->s_umount);
 
@@ -2117,7 +2232,7 @@ static inline bool may_unfreeze(struct super_block *sb, enum freeze_holder who,
 		 * exclusive freeze.
 		 */
 		if ((sb->s_writers.freeze_kcount + sb->s_writers.freeze_ucount) > 1)
-			sb->s_writers.freeze_owner = NULL;
+			__unsafe { sb->s_writers.freeze_owner = NULL; }
 		return true;
 	}
 
@@ -2292,7 +2407,7 @@ EXPORT_SYMBOL(freeze_super);
  * filesystem.
  */
 static int thaw_super_locked(struct super_block *sb, enum freeze_holder who,
-			     const void *freeze_owner)
+			     const void *__safec_nullable freeze_owner)
 {
 	int error = -EINVAL;
 
@@ -2314,7 +2429,7 @@ static int thaw_super_locked(struct super_block *sb, enum freeze_holder who,
 
 	if (sb_rdonly(sb)) {
 		sb->s_writers.frozen = SB_UNFROZEN;
-		sb->s_writers.freeze_owner = NULL;
+		__unsafe { sb->s_writers.freeze_owner = NULL; }
 		wake_up_var(&sb->s_writers.frozen);
 		goto out_deactivate;
 	}
@@ -2332,7 +2447,7 @@ static int thaw_super_locked(struct super_block *sb, enum freeze_holder who,
 	}
 
 	sb->s_writers.frozen = SB_UNFROZEN;
-	sb->s_writers.freeze_owner = NULL;
+	__unsafe { sb->s_writers.freeze_owner = NULL; }
 	wake_up_var(&sb->s_writers.frozen);
 	sb_freeze_unlock(sb, SB_FREEZE_FS);
 out_deactivate:
@@ -2382,10 +2497,19 @@ EXPORT_SYMBOL(thaw_super);
 int sb_init_dio_done_wq(struct super_block *sb)
 {
 	struct workqueue_struct *old;
+#ifdef __SAFE_C__
+	char id[sizeof(sb->s_id)];
+	struct workqueue_struct *wq;
+
+	memcpy(id, sb->s_id, sizeof(id));
+	id[sizeof(id) - 1] = '\0';
+	wq = alloc_workqueue("dio/%s", WQ_MEM_RECLAIM | WQ_PERCPU, 0, id);
+#else
 	struct workqueue_struct *wq = alloc_workqueue("dio/%s",
 						      WQ_MEM_RECLAIM | WQ_PERCPU,
 						      0,
 						      sb->s_id);
+#endif
 	if (!wq)
 		return -ENOMEM;
 

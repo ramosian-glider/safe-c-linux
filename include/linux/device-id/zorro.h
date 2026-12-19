@@ -16,7 +16,9 @@ struct zorro_device_id {
 	union {
 		/* Data private to the driver */
 		kernel_ulong_t driver_data;
+#ifndef __SAFE_C__
 		const void *driver_data_ptr;
+#endif
 	};
 };
 

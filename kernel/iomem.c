@@ -25,8 +25,8 @@ static bool arch_memremap_can_ram_remap(resource_size_t offset, size_t size,
 }
 #endif
 
-static void *try_ram_remap(resource_size_t offset, size_t size,
-			   unsigned long flags)
+static void *__safec_nullable try_ram_remap(resource_size_t offset,
+					    size_t size, unsigned long flags)
 {
 	unsigned long pfn = PHYS_PFN(offset);
 
@@ -70,7 +70,11 @@ void *memremap(resource_size_t offset, size_t size, unsigned long flags)
 {
 	int is_ram = region_intersects(offset, size,
 				       IORESOURCE_SYSTEM_RAM, IORES_DESC_NONE);
+#ifdef __SAFE_C__
+	void *__safec_nullable __single addr = 0;
+#else
 	void *addr = NULL;
+#endif
 
 	if (!flags)
 		return NULL;
@@ -124,32 +128,68 @@ void memunmap(void *addr)
 }
 EXPORT_SYMBOL(memunmap);
 
-static void devm_memremap_release(struct device *dev, void *res)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_memunmap_res(void *res)
 {
 	memunmap(*(void **)res);
+}
+__unsafe static __always_inline int __safec_memremap_match(void *res, void *match_data)
+{
+	return *(void **)res == match_data;
+}
+__unsafe static __always_inline void __safec_devres_add_ptr(struct device *dev, void **ptr)
+{
+	devres_add(dev, ptr);
+}
+__unsafe static __always_inline void __safec_devres_free_ptr(void **ptr)
+{
+	devres_free(ptr);
+}
+__unsafe static __always_inline void *__single *__safec_nullable
+__safec_alloc_memremap_ptr(void (*release)(struct device *, void *),
+			   size_t size, gfp_t gfp, int nid)
+{
+	return devres_alloc_node(release, size, gfp, nid);
+}
+#else
+#define __safec_memunmap_res(res) memunmap(*(void **)(res))
+#define __safec_memremap_match(res, match_data) (*(void **)(res) == (match_data))
+#define __safec_devres_add_ptr(dev, ptr) devres_add(dev, ptr)
+#define __safec_devres_free_ptr(ptr) devres_free(ptr)
+#define __safec_alloc_memremap_ptr(rel, sz, gfp, nid) devres_alloc_node(rel, sz, gfp, nid)
+#endif
+
+static void devm_memremap_release(struct device *dev, void *res)
+{
+	__safec_memunmap_res(res);
 }
 
 static int devm_memremap_match(struct device *dev, void *res, void *match_data)
 {
-	return *(void **)res == match_data;
+	return __safec_memremap_match(res, match_data);
 }
 
 void *devm_memremap(struct device *dev, resource_size_t offset,
 		size_t size, unsigned long flags)
 {
+#ifdef __SAFE_C__
+	void *__single *__single ptr;
+	void *__safec_nullable __single addr;
+#else
 	void **ptr, *addr;
+#endif
 
-	ptr = devres_alloc_node(devm_memremap_release, sizeof(*ptr), GFP_KERNEL,
-			dev_to_node(dev));
+	ptr = __safec_alloc_memremap_ptr(devm_memremap_release, sizeof(*ptr),
+					 GFP_KERNEL, dev_to_node(dev));
 	if (!ptr)
 		return ERR_PTR(-ENOMEM);
 
 	addr = memremap(offset, size, flags);
 	if (addr) {
 		*ptr = addr;
-		devres_add(dev, ptr);
+		__safec_devres_add_ptr(dev, ptr);
 	} else {
-		devres_free(ptr);
+		__safec_devres_free_ptr(ptr);
 		return ERR_PTR(-ENXIO);
 	}
 

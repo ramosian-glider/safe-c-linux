@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM maple_tree
 
 #if !defined(_TRACE_MM_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_MM_H
 #define _TRACE_MM_H
+#endif
 
 
 #include <linux/tracepoint.h>
@@ -22,7 +24,7 @@ TRACE_EVENT(ma_op,
 			__field(unsigned long, max)
 			__field(unsigned long, index)
 			__field(unsigned long, last)
-			__field(void *, node)
+			__field(void *__safec_nullable, node)
 	),
 
 	TP_fast_assign(
@@ -55,7 +57,7 @@ TRACE_EVENT(ma_read,
 			__field(unsigned long, max)
 			__field(unsigned long, index)
 			__field(unsigned long, last)
-			__field(void *, node)
+			__field(void *__safec_nullable, node)
 	),
 
 	TP_fast_assign(
@@ -80,7 +82,7 @@ TRACE_EVENT(ma_read,
 TRACE_EVENT(ma_write,
 
 	TP_PROTO(const char *fn, struct ma_state *mas, unsigned long piv,
-		 void *val),
+		 void *__safec_nullable val),
 
 	TP_ARGS(fn, mas, piv, val),
 
@@ -91,8 +93,8 @@ TRACE_EVENT(ma_write,
 			__field(unsigned long, index)
 			__field(unsigned long, last)
 			__field(unsigned long, piv)
-			__field(void *, val)
-			__field(void *, node)
+			__field(void *__safec_nullable, val)
+			__field(void *__safec_nullable, node)
 	),
 
 	TP_fast_assign(

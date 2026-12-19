@@ -91,12 +91,17 @@ bool uuid_is_valid(const char *uuid)
 	unsigned int i;
 
 	for (i = 0; i < UUID_STRING_LEN; i++) {
+		unsigned char c = *uuid;
+
+		if (!c)
+			return false;
 		if (i == 8 || i == 13 || i == 18 || i == 23) {
-			if (uuid[i] != '-')
+			if (c != '-')
 				return false;
-		} else if (!isxdigit(uuid[i])) {
+		} else if (!isxdigit(c)) {
 			return false;
 		}
+		uuid++;
 	}
 
 	return true;
@@ -106,14 +111,22 @@ EXPORT_SYMBOL(uuid_is_valid);
 static int __uuid_parse(const char *uuid, __u8 b[16], const u8 ei[16])
 {
 	static const u8 si[16] = {0,2,4,6,9,11,14,16,19,21,24,26,28,30,32,34};
+#ifdef __SAFE_C__
+	const char *__bidi_indexable s;
+#else
+	const char *s = uuid;
+#endif
 	unsigned int i;
 
 	if (!uuid_is_valid(uuid))
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	s = __null_terminated_to_indexable(uuid);
+#endif
 	for (i = 0; i < 16; i++) {
-		int hi = hex_to_bin(uuid[si[i] + 0]);
-		int lo = hex_to_bin(uuid[si[i] + 1]);
+		int hi = hex_to_bin(s[si[i] + 0]);
+		int lo = hex_to_bin(s[si[i] + 1]);
 
 		b[ei[i]] = (hi << 4) | lo;
 	}

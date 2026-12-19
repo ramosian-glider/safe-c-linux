@@ -27,7 +27,7 @@
 struct pipe_buffer {
 	struct page *page;
 	unsigned int offset, len;
-	const struct pipe_buf_operations *ops;
+	const struct pipe_buf_operations *__safec_nullable ops;
 	unsigned int flags;
 	unsigned long private;
 };
@@ -121,7 +121,7 @@ struct pipe_inode_info {
 	struct pipe_buffer *bufs;
 	struct user_struct *user;
 #ifdef CONFIG_WATCH_QUEUE
-	struct watch_queue *watch_queue;
+	struct watch_queue *__safec_nullable watch_queue;
 #endif
 };
 
@@ -133,7 +133,7 @@ struct pipe_buf_operations {
 	 * hook. Returns 0 for good, or a negative error value in case of
 	 * error.  If not present all pages are considered good.
 	 */
-	int (*confirm)(struct pipe_inode_info *, struct pipe_buffer *);
+	int (*__safec_nullable confirm)(struct pipe_inode_info *, struct pipe_buffer *);
 
 	/*
 	 * When the contents of this pipe buffer has been completely
@@ -230,7 +230,18 @@ static inline unsigned int pipe_buf_usage(const struct pipe_inode_info *pipe)
 static inline struct pipe_buffer *pipe_buf(const struct pipe_inode_info *pipe,
 					   unsigned int slot)
 {
+#ifdef __SAFE_C__
+	struct pipe_buffer *__ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(struct pipe_buffer *,
+			(unsigned long)pipe->bufs +
+			(unsigned long)(slot & (pipe->ring_size - 1)) * sizeof(struct pipe_buffer));
+	}
+	return __ret;
+#else
 	return &pipe->bufs[slot & (pipe->ring_size - 1)];
+#endif
 }
 
 /**
@@ -252,7 +263,11 @@ static inline struct pipe_buffer *pipe_head_buf(const struct pipe_inode_info *pi
 static inline __must_check bool pipe_buf_get(struct pipe_inode_info *pipe,
 				struct pipe_buffer *buf)
 {
-	return buf->ops->get(pipe, buf);
+	const struct pipe_buf_operations *__safec_nullable ops = buf->ops;
+
+	if (unlikely(!ops))
+		return false;
+	return ops->get(pipe, buf);
 }
 
 /**
@@ -263,10 +278,11 @@ static inline __must_check bool pipe_buf_get(struct pipe_inode_info *pipe,
 static inline void pipe_buf_release(struct pipe_inode_info *pipe,
 				    struct pipe_buffer *buf)
 {
-	const struct pipe_buf_operations *ops = buf->ops;
+	const struct pipe_buf_operations *__safec_nullable ops = buf->ops;
 
 	buf->ops = NULL;
-	ops->release(pipe, buf);
+	if (likely(ops))
+		ops->release(pipe, buf);
 }
 
 /**
@@ -277,9 +293,11 @@ static inline void pipe_buf_release(struct pipe_inode_info *pipe,
 static inline int pipe_buf_confirm(struct pipe_inode_info *pipe,
 				   struct pipe_buffer *buf)
 {
-	if (!buf->ops->confirm)
+	const struct pipe_buf_operations *__safec_nullable ops = buf->ops;
+
+	if (unlikely(!ops) || !ops->confirm)
 		return 0;
-	return buf->ops->confirm(pipe, buf);
+	return ops->confirm(pipe, buf);
 }
 
 /* Differs from PIPE_BUF in that PIPE_SIZE is the length of the actual
@@ -295,7 +313,7 @@ void pipe_double_lock(struct pipe_inode_info *, struct pipe_inode_info *);
 void pipe_wait_readable(struct pipe_inode_info *);
 void pipe_wait_writable(struct pipe_inode_info *);
 
-struct pipe_inode_info *alloc_pipe_info(void);
+struct pipe_inode_info *__safec_nullable alloc_pipe_info(void);
 void free_pipe_info(struct pipe_inode_info *);
 
 /* Generic pipe buffer ops functions */
@@ -311,7 +329,7 @@ bool pipe_is_unprivileged_user(void);
 /* for F_SETPIPE_SZ and F_GETPIPE_SZ */
 int pipe_resize_ring(struct pipe_inode_info *pipe, unsigned int nr_slots);
 long pipe_fcntl(struct file *, unsigned int, unsigned int arg);
-struct pipe_inode_info *get_pipe_info(struct file *file, bool for_splice);
+struct pipe_inode_info *__safec_nullable get_pipe_info(struct file *file, bool for_splice);
 
 int create_pipe_files(struct file **, int);
 unsigned int round_pipe_size(unsigned int size);

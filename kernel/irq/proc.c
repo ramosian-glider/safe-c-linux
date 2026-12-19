@@ -34,7 +34,7 @@
  * is no protection. So the lookup and the access to irqdesc
  * information must be protected by sparse_irq_lock.
  */
-static struct proc_dir_entry *root_irq_dir;
+static struct proc_dir_entry *__safec_nullable root_irq_dir;
 
 #ifdef CONFIG_SMP
 
@@ -304,7 +304,7 @@ static bool name_unique(unsigned int irq, struct irqaction *new_action)
 
 	guard(raw_spinlock_irq)(&desc->lock);
 	for_each_action_of_desc(desc, action) {
-		if ((action != new_action) && action->name &&
+		if ((action != new_action) && action->name && new_action->name &&
 		    !strcmp(new_action->name, action->name))
 			return false;
 	}
@@ -322,17 +322,32 @@ void register_handler_proc(unsigned int irq, struct irqaction *action)
 	strscpy(name, action->name);
 
 	/* create /proc/irq/1234/handler/ */
-	action->dir = proc_mkdir(name, desc->dir);
+	__unsafe {
+		action->dir = proc_mkdir(__unsafe_forge_null_terminated(const char *, name),
+					 desc->dir);
+	}
 }
 
 #undef MAX_NAMELEN
 
 #define MAX_NAMELEN 11
 
+static __always_inline void *irq_to_proc_data(unsigned int irq)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, (unsigned long)irq);
+	}
+}
+
+static DEFINE_MUTEX(register_lock);
+
 void register_irq_proc(unsigned int irq, struct irq_desc *desc)
 {
-	static DEFINE_MUTEX(register_lock);
-	void __maybe_unused *irqp = (void *)(unsigned long) irq;
+#ifdef __SAFE_C__
+	void *__single __maybe_unused irqp = irq_to_proc_data(irq);
+#else
+	void __maybe_unused *irqp = irq_to_proc_data(irq);
+#endif
 	char name [MAX_NAMELEN];
 
 	if (!root_irq_dir || (desc->irq_data.chip == &no_irq_chip))
@@ -350,7 +365,10 @@ void register_irq_proc(unsigned int irq, struct irq_desc *desc)
 
 	/* create /proc/irq/1234 */
 	snprintf(name, MAX_NAMELEN, "%u", irq);
-	desc->dir = proc_mkdir(name, root_irq_dir);
+	__unsafe {
+		desc->dir = proc_mkdir(__unsafe_forge_null_terminated(const char *, name),
+				       root_irq_dir);
+	}
 	if (!desc->dir)
 		return;
 
@@ -380,7 +398,7 @@ void register_irq_proc(unsigned int irq, struct irq_desc *desc)
 # endif
 #endif
 	proc_create_single_data("spurious", 0444, desc->dir,
-				irq_spurious_proc_show, (void *)(long)irq);
+				irq_spurious_proc_show, irq_to_proc_data(irq));
 
 }
 
@@ -403,14 +421,18 @@ void unregister_irq_proc(unsigned int irq, struct irq_desc *desc)
 	remove_proc_entry("spurious", desc->dir);
 
 	snprintf(name, MAX_NAMELEN, "%u", irq);
-	remove_proc_entry(name, root_irq_dir);
+	__unsafe {
+		remove_proc_entry(__unsafe_forge_null_terminated(const char *, name),
+				  root_irq_dir);
+	}
 }
 
 #undef MAX_NAMELEN
 
 void unregister_handler_proc(unsigned int irq, struct irqaction *action)
 {
-	proc_remove(action->dir);
+	if (action->dir)
+		proc_remove(action->dir);
 }
 
 static void register_default_affinity_proc(void)
@@ -452,12 +474,42 @@ void irq_proc_update_valid(struct irq_desc *desc)
 
 #ifdef CONFIG_GENERIC_IRQ_SHOW
 
-#define ARCH_PROC_IRQDESC ((void *)0x00001111)
+#ifdef __SAFE_C__
+static __always_inline void *irq_proc_arch_irqdesc(void)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, 0x00001111);
+	}
+}
 
+static __always_inline void *irq_desc_to_proc_v(struct irq_desc *desc)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, desc);
+	}
+}
+
+static __always_inline struct irq_desc *irq_desc_from_proc_v(void *v)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct irq_desc *, v);
+	}
+}
+#define ARCH_PROC_IRQDESC irq_proc_arch_irqdesc()
+#else
+#define ARCH_PROC_IRQDESC ((void *)0x00001111)
+#define irq_desc_to_proc_v(desc) (desc)
+#define irq_desc_from_proc_v(v) ((struct irq_desc *)(v))
+#endif
+
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86)
 int __weak arch_show_interrupts(struct seq_file *p, int prec)
 {
 	return 0;
 }
+#else
+int arch_show_interrupts(struct seq_file *p, int prec);
+#endif
 
 static DEFINE_RAW_SPINLOCK(irq_proc_constraints_lock);
 
@@ -536,10 +588,19 @@ void irq_proc_emit_counts(struct seq_file *p, unsigned int __percpu *cnts)
 	irq_proc_emit_zero_counts(p, zeros);
 }
 
+static __always_inline struct irq_proc_constraints *
+irq_proc_constraints_from_seq(const struct seq_file *m)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct irq_proc_constraints *,
+					     m->private);
+	}
+}
+
 static int irq_seq_show(struct seq_file *p, void *v)
 {
-	struct irq_proc_constraints *constr = p->private;
-	struct irq_desc *desc = v;
+	struct irq_proc_constraints *constr = irq_proc_constraints_from_seq(p);
+	struct irq_desc *desc;
 	struct irqaction *action;
 
 	/* Print header for the first interrupt? */
@@ -552,8 +613,10 @@ static int irq_seq_show(struct seq_file *p, void *v)
 		seq_putc(p, '\n');
 	}
 
-	if (desc == ARCH_PROC_IRQDESC)
+	if (v == ARCH_PROC_IRQDESC)
 		return arch_show_interrupts(p, constr->num_prec);
+
+	desc = irq_desc_from_proc_v(v);
 
 	seq_put_decimal_ull_width(p, "", irq_desc_get_irq(desc), constr->num_prec);
 	seq_putc(p, ':');
@@ -562,8 +625,9 @@ static int irq_seq_show(struct seq_file *p, void *v)
 	 * Always output per CPU interrupts. Output device interrupts only when
 	 * desc::tot_count is not zero.
 	 */
-	if (irq_settings_is_per_cpu(desc) || irq_settings_is_per_cpu_devid(desc) ||
-	    data_race(desc->tot_count))
+	if (desc->kstat_irqs &&
+	    (irq_settings_is_per_cpu(desc) || irq_settings_is_per_cpu_devid(desc) ||
+	     data_race(desc->tot_count)))
 		irq_proc_emit_counts(p, &desc->kstat_irqs->cnt);
 	else
 		irq_proc_emit_zero_counts(p, num_online_cpus());
@@ -589,8 +653,12 @@ static int irq_seq_show(struct seq_file *p, void *v)
 	else
 		seq_printf(p, " %*s", constr->num_prec, "");
 
-	if (IS_ENABLED(CONFIG_GENERIC_IRQ_SHOW_LEVEL))
-		seq_printf(p, " %-8s", irqd_is_level_type(&desc->irq_data) ? "Level" : "Edge");
+	if (IS_ENABLED(CONFIG_GENERIC_IRQ_SHOW_LEVEL)) {
+		if (irqd_is_level_type(&desc->irq_data))
+			seq_printf(p, " %-8s", "Level");
+		else
+			seq_printf(p, " %-8s", "Edge");
+	}
 
 	if (desc->name)
 		seq_printf(p, "-%-8s", desc->name);
@@ -608,8 +676,15 @@ static int irq_seq_show(struct seq_file *p, void *v)
 
 static void *irq_seq_next_desc(loff_t *pos)
 {
-	if (*pos > total_nr_irqs)
+	if (*pos > total_nr_irqs) {
+#ifdef __SAFE_C__
+		__unsafe {
+			return __unsafe_forge_single(void *, 0);
+		}
+#else
 		return NULL;
+#endif
+	}
 
 	guard(rcu)();
 	for (;;) {
@@ -623,7 +698,7 @@ static void *irq_seq_next_desc(loff_t *pos)
 			 * after dropping RCU read lock on return.
 			 */
 			if (irq_settings_proc_valid(desc) && irq_desc_get_ref(desc))
-				return desc;
+				return irq_desc_to_proc_v(desc);
 			(*pos)++;
 		} else {
 			*pos = total_nr_irqs;
@@ -634,9 +709,9 @@ static void *irq_seq_next_desc(loff_t *pos)
 
 static void *irq_seq_start(struct seq_file *f, loff_t *pos)
 {
-	struct irq_proc_constraints *constr = f->private;
+	struct irq_proc_constraints *constr = irq_proc_constraints_from_seq(f);
+	void *__single ret;
 	bool first = !*pos;
-	void *ret;
 
 	if (first) {
 		constr->num_prec = READ_ONCE(irq_proc_constraints.num_prec);
@@ -658,7 +733,7 @@ static void *irq_seq_start(struct seq_file *f, loff_t *pos)
 static void *irq_seq_next(struct seq_file *f, void *v, loff_t *pos)
 {
 	if (v && v != ARCH_PROC_IRQDESC)
-		irq_desc_put_ref(v);
+		irq_desc_put_ref(irq_desc_from_proc_v(v));
 
 	(*pos)++;
 	return irq_seq_next_desc(pos);
@@ -667,7 +742,7 @@ static void *irq_seq_next(struct seq_file *f, void *v, loff_t *pos)
 static void irq_seq_stop(struct seq_file *f, void *v)
 {
 	if (v && v != ARCH_PROC_IRQDESC)
-		irq_desc_put_ref(v);
+		irq_desc_put_ref(irq_desc_from_proc_v(v));
 }
 
 static const struct seq_operations irq_seq_ops = {

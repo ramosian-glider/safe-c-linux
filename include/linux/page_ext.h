@@ -91,10 +91,10 @@ static inline bool page_ext_iter_next_fast_possible(unsigned long next_pfn)
 }
 #endif
 
-extern struct page_ext *page_ext_get(const struct page *page);
-extern struct page_ext *page_ext_from_phys(phys_addr_t phys);
+extern struct page_ext *__safec_nullable page_ext_get(const struct page *page);
+extern struct page_ext *__safec_nullable page_ext_from_phys(phys_addr_t phys);
 extern void page_ext_put(struct page_ext *page_ext);
-extern struct page_ext *page_ext_lookup(unsigned long pfn);
+extern struct page_ext *__safec_nullable page_ext_lookup(unsigned long pfn);
 
 static inline void *page_ext_data(struct page_ext *page_ext,
 				  struct page_ext_operations *ops)
@@ -112,7 +112,7 @@ static inline struct page_ext *page_ext_next(struct page_ext *curr)
 struct page_ext_iter {
 	unsigned long index;
 	unsigned long start_pfn;
-	struct page_ext *page_ext;
+	struct page_ext *__safec_nullable page_ext;
 };
 
 /**
@@ -125,7 +125,7 @@ struct page_ext_iter {
  *
  * Return: NULL if no page_ext exists for this page.
  */
-static inline struct page_ext *page_ext_iter_begin(struct page_ext_iter *iter,
+static inline struct page_ext *__safec_nullable page_ext_iter_begin(struct page_ext_iter *iter,
 		unsigned long pfn, unsigned long count)
 {
 	if (!count)
@@ -147,7 +147,7 @@ static inline struct page_ext *page_ext_iter_begin(struct page_ext_iter *iter,
  *
  * Return: NULL if no next page_ext exists.
  */
-static inline struct page_ext *page_ext_iter_next(struct page_ext_iter *iter,
+static inline struct page_ext *__safec_nullable page_ext_iter_next(struct page_ext_iter *iter,
 		unsigned long count)
 {
 	unsigned long pfn;
@@ -173,7 +173,7 @@ static inline struct page_ext *page_ext_iter_next(struct page_ext_iter *iter,
  *
  * Return: NULL if no page_ext exists for this iterator.
  */
-static inline struct page_ext *page_ext_iter_get(const struct page_ext_iter *iter)
+static inline struct page_ext *__safec_nullable page_ext_iter_get(const struct page_ext_iter *iter)
 {
 	return iter->page_ext;
 }
@@ -213,12 +213,12 @@ static inline void page_ext_init_flatmem(void)
 {
 }
 
-static inline struct page_ext *page_ext_get(const struct page *page)
+static inline struct page_ext *__safec_nullable page_ext_get(const struct page *page)
 {
 	return NULL;
 }
 
-static inline struct page_ext *page_ext_from_phys(phys_addr_t phys)
+static inline struct page_ext *__safec_nullable page_ext_from_phys(phys_addr_t phys)
 {
 	return NULL;
 }

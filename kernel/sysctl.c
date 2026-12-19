@@ -23,17 +23,76 @@
 #include <asm/processor.h>
 
 /* shared constants to be used in various sysctls */
-const int sysctl_vals[] = { 0, 1, 2, 3, 4, 100, 200, 1000, 3000, INT_MAX, 65535, -1 };
+#ifndef __SAFE_C__
+const
+#endif
+int sysctl_vals[] = { 0, 1, 2, 3, 4, 100, 200, 1000, 3000, INT_MAX, 65535, -1 };
 EXPORT_SYMBOL(sysctl_vals);
 
-const unsigned long sysctl_long_vals[] = { 0, 1, LONG_MAX };
+#ifndef __SAFE_C__
+const
+#endif
+unsigned long sysctl_long_vals[] = { 0, 1, LONG_MAX };
 EXPORT_SYMBOL_GPL(sysctl_long_vals);
+
+#ifdef __SAFE_C__
+__unsafe static inline char *__bidi_indexable
+sysctl_bidi_ptr(void *p, size_t n)
+{
+	return __unsafe_forge_bidi_indexable(char *, p, n);
+}
+
+__unsafe static inline int sysctl_read_int(const void *p)
+{
+	return *(const int *)__unsafe_forge_single(const int *, p);
+}
+
+__unsafe static inline uint sysctl_read_uint(const void *p)
+{
+	return *(const uint *)__unsafe_forge_single(const uint *, p);
+}
+
+__unsafe static inline ulong sysctl_read_ulong(const void *p)
+{
+	return *(const ulong *)__unsafe_forge_single(const ulong *, p);
+}
+
+__unsafe static inline unsigned long *__single
+sysctl_deref_ulong_ptr(void *p)
+{
+	return *(unsigned long *__single *)__unsafe_forge_single(unsigned long **, p);
+}
+
+__unsafe static inline struct static_key *__single
+sysctl_to_static_key(void *p)
+{
+	return (struct static_key *__single)__unsafe_forge_single(struct static_key *, p);
+}
+
+__unsafe static inline bool *__single sysctl_to_bool(void *p)
+{
+	return (bool *__single)__unsafe_forge_single(bool *, p);
+}
+
+__unsafe static inline u8 *__single sysctl_to_u8(void *p)
+{
+	return (u8 *__single)__unsafe_forge_single(u8 *, p);
+}
+#endif
 
 #ifdef CONFIG_SYSCTL
 
 /* Constants used for minimum and maximum */
-static const int ngroups_max = NGROUPS_MAX;
-static const int cap_last_cap = CAP_LAST_CAP;
+static
+#ifndef __SAFE_C__
+const
+#endif
+int ngroups_max = NGROUPS_MAX;
+static
+#ifndef __SAFE_C__
+const
+#endif
+int cap_last_cap = CAP_LAST_CAP;
 
 /**
  * enum sysctl_writes_mode - supported sysctl write modes
@@ -63,13 +122,15 @@ enum sysctl_writes_mode {
 
 static enum sysctl_writes_mode sysctl_writes_strict = SYSCTL_WRITES_STRICT;
 
-static int _proc_do_string(char *data, int maxlen, int dir,
-		char *buffer, size_t *lenp, loff_t *ppos)
+static int _proc_do_string(
+		char *__bidi_indexable data, int maxlen, int dir,
+		char *__bidi_indexable buffer, size_t *lenp, loff_t *ppos)
 {
-	size_t len;
-	char c, *p;
+	size_t len, buf_len = *lenp;
+	char c;
+	char *__bidi_indexable p;
 
-	if (!data || !maxlen || !*lenp) {
+	if (!data || maxlen <= 0 || !buf_len) {
 		*lenp = 0;
 		return 0;
 	}
@@ -77,8 +138,9 @@ static int _proc_do_string(char *data, int maxlen, int dir,
 	if (SYSCTL_USER_TO_KERN(dir)) {
 		if (sysctl_writes_strict == SYSCTL_WRITES_STRICT) {
 			/* Only continue writes not past the end of buffer. */
-			len = strlen(data);
-			if (len > maxlen - 1)
+			for (len = 0; len < (size_t)maxlen && data[len]; len++)
+				;
+			if (len > (size_t)maxlen - 1)
 				len = maxlen - 1;
 
 			if (*ppos > len)
@@ -89,9 +151,9 @@ static int _proc_do_string(char *data, int maxlen, int dir,
 			len = 0;
 		}
 
-		*ppos += *lenp;
+		*ppos += buf_len;
 		p = buffer;
-		while ((p - buffer) < *lenp && len < maxlen - 1) {
+		while ((size_t)(p - buffer) < buf_len && len < (size_t)maxlen - 1) {
 			c = *(p++);
 			if (c == 0 || c == '\n')
 				break;
@@ -99,23 +161,23 @@ static int _proc_do_string(char *data, int maxlen, int dir,
 		}
 		data[len] = 0;
 	} else {
-		len = strlen(data);
-		if (len > maxlen)
-			len = maxlen;
+		size_t off = *ppos;
 
-		if (*ppos > len) {
+		for (len = 0; len < (size_t)maxlen && data[len]; len++)
+			;
+
+		if (off > len) {
 			*lenp = 0;
 			return 0;
 		}
 
-		data += *ppos;
-		len  -= *ppos;
+		len -= off;
 
-		if (len > *lenp)
-			len = *lenp;
+		if (len > buf_len)
+			len = buf_len;
 		if (len)
-			memcpy(buffer, data, len);
-		if (len < *lenp) {
+			memcpy(buffer, data + off, len);
+		if (len < buf_len) {
 			buffer[len] = '\n';
 			len++;
 		}
@@ -125,6 +187,7 @@ static int _proc_do_string(char *data, int maxlen, int dir,
 	return 0;
 }
 
+__unsafe
 static void warn_sysctl_write(const struct ctl_table *table)
 {
 	pr_warn_once("%s wrote to %s when file position was not 0!\n"
@@ -182,10 +245,50 @@ int proc_dostring(const struct ctl_table *table, int dir,
 	if (SYSCTL_USER_TO_KERN(dir))
 		proc_first_pos_non_zero_ignore(ppos, table);
 
+#ifdef __SAFE_C__
+	{
+		size_t buf_sz = *lenp;
+		char *__bidi_indexable data_buf;
+		char *__bidi_indexable user_buf;
+
+		if (!table->data || table->maxlen <= 0 || !buf_sz) {
+			*lenp = 0;
+			return 0;
+		}
+		data_buf = sysctl_bidi_ptr(table->data, table->maxlen);
+		user_buf = sysctl_bidi_ptr(buffer, buf_sz);
+		return _proc_do_string(data_buf, table->maxlen, dir,
+				       user_buf, lenp, ppos);
+	}
+#else
 	return _proc_do_string(table->data, table->maxlen, dir, buffer, lenp,
 			ppos);
+#endif
 }
 
+#ifdef __SAFE_C__
+static char *__bidi_indexable proc_skip_spaces(char *__bidi_indexable buf, size_t *size)
+{
+	while (*size) {
+		if (!isspace(*buf))
+			break;
+		(*size)--;
+		buf++;
+	}
+	return buf;
+}
+
+static char *__bidi_indexable proc_skip_char(char *__bidi_indexable buf, size_t *size, const char v)
+{
+	while (*size) {
+		if (*buf != v)
+			break;
+		(*size)--;
+		buf++;
+	}
+	return buf;
+}
+#else
 static void proc_skip_spaces(char **buf, size_t *size)
 {
 	while (*size) {
@@ -205,6 +308,7 @@ static void proc_skip_char(char **buf, size_t *size, const char v)
 		(*buf)++;
 	}
 }
+#endif
 
 /**
  * strtoul_lenient - parse an ASCII formatted integer from a buffer and only
@@ -224,6 +328,30 @@ static void proc_skip_char(char **buf, size_t *size, const char v)
  *   @endp will hold any trailing characters.
  * * %-ERANGE on overflow.
  */
+#ifdef __SAFE_C__
+static int strtoul_lenient(const char *cp, size_t *end_off, unsigned int base,
+			   unsigned long *res)
+{
+	unsigned long long result;
+	const char *__null_terminated fixed;
+	unsigned int rv;
+	size_t prefix_off;
+
+	fixed = _parse_integer_fixup_radix(cp, &base);
+	__unsafe {
+		prefix_off = (unsigned long)fixed - (unsigned long)cp;
+	}
+	rv = _parse_integer(fixed, base, &result);
+	if ((rv & KSTRTOX_OVERFLOW) || (result != (unsigned long)result))
+		return -ERANGE;
+
+	if (end_off)
+		*end_off = prefix_off + rv;
+
+	*res = (unsigned long)result;
+	return 0;
+}
+#else
 static int strtoul_lenient(const char *cp, char **endp, unsigned int base,
 			   unsigned long *res)
 {
@@ -243,6 +371,7 @@ static int strtoul_lenient(const char *cp, char **endp, unsigned int base,
 	*res = (unsigned long)result;
 	return 0;
 }
+#endif
 
 #define TMPBUFLEN 22
 /**
@@ -263,6 +392,63 @@ static int strtoul_lenient(const char *cp, char **endp, unsigned int base,
  *   function), @tr is updated with the trailing character.
  * * %-EINVAL on failure.
  */
+#ifdef __SAFE_C__
+static int proc_get_long(const char *__bidi_indexable buf, size_t *size,
+			  unsigned long *val, bool *neg,
+			  const char *__safec_sized_by(perm_tr_len) perm_tr,
+			  unsigned perm_tr_len, char *__safec_nullable tr)
+{
+	char tmp[TMPBUFLEN];
+	ssize_t len = *size;
+	size_t off = 0, parsed_off = 0;
+
+	if (len <= 0)
+		return -EINVAL;
+
+	if (len > TMPBUFLEN - 1)
+		len = TMPBUFLEN - 1;
+
+	memcpy(tmp, buf, len);
+
+	tmp[len] = 0;
+	if (tmp[0] == '-' && *size > 1) {
+		*neg = true;
+		off = 1;
+	} else {
+		*neg = false;
+	}
+	if (!isdigit(tmp[off]))
+		return -EINVAL;
+
+	{
+		const char *__null_terminated p_str;
+
+		__unsafe {
+			p_str = __unsafe_forge_null_terminated(const char *, &tmp[off]);
+		}
+		if (strtoul_lenient(p_str, &parsed_off, 0, val))
+			return -EINVAL;
+	}
+
+	len = off + parsed_off;
+
+	/* We don't know if the next char is whitespace thus we may accept
+	 * invalid integers (e.g. 1234...a) or two integers instead of one
+	 * (e.g. 123...1). So lets not allow such large numbers. */
+	if (len == TMPBUFLEN - 1)
+		return -EINVAL;
+
+	if (len < *size && perm_tr_len && !memchr(perm_tr, tmp[len], perm_tr_len))
+		return -EINVAL;
+
+	if (tr && (len < *size))
+		*tr = tmp[len];
+
+	*size -= len;
+
+	return 0;
+}
+#else
 static int proc_get_long(char **buf, size_t *size,
 			  unsigned long *val, bool *neg,
 			  const char *perm_tr, unsigned perm_tr_len, char *tr)
@@ -310,6 +496,7 @@ static int proc_get_long(char **buf, size_t *size,
 
 	return 0;
 }
+#endif
 
 /**
  * proc_put_long - converts an integer to a decimal ASCII formatted string
@@ -322,6 +509,27 @@ static int proc_get_long(char **buf, size_t *size,
  * In case of success @buf and @size are updated with the amount of bytes
  * written.
  */
+#ifdef __SAFE_C__
+static char *__bidi_indexable proc_put_long(char *__bidi_indexable buf,
+					    size_t *size, unsigned long val,
+					    bool neg)
+{
+	int len;
+	char tmp[TMPBUFLEN];
+
+	if (neg)
+		len = scnprintf(tmp, sizeof(tmp), "-%lu", val);
+	else
+		len = scnprintf(tmp, sizeof(tmp), "%lu", val);
+	if (len > *size)
+		len = *size;
+	if (len)
+		memcpy(buf, tmp, len);
+	*size -= len;
+	buf += len;
+	return buf;
+}
+#else
 static void proc_put_long(void **buf, size_t *size, unsigned long val, bool neg)
 {
 	int len;
@@ -335,8 +543,20 @@ static void proc_put_long(void **buf, size_t *size, unsigned long val, bool neg)
 	*size -= len;
 	*buf += len;
 }
+#endif
 #undef TMPBUFLEN
 
+#ifdef __SAFE_C__
+static char *__bidi_indexable proc_put_char(char *__bidi_indexable buf,
+					    size_t *size, char c)
+{
+	if (*size) {
+		*buf++ = c;
+		(*size)--;
+	}
+	return buf;
+}
+#else
 static void proc_put_char(void **buf, size_t *size, char c)
 {
 	if (*size) {
@@ -348,6 +568,7 @@ static void proc_put_char(void **buf, size_t *size, char c)
 		*buf = *buffer;
 	}
 }
+#endif
 
 /**
  * proc_uint_u2k_conv_uop - Assign user value to a kernel pointer
@@ -423,10 +644,17 @@ int proc_uint_conv(ulong *u_ptr, uint *k_ptr, int dir,
 		ret = user_to_kern(u_ptr, &tmp_k);
 		if (ret)
 			return ret;
+#ifdef __SAFE_C__
+		if ((tbl->extra1 &&
+		     sysctl_read_uint(tbl->extra1) > tmp_k) ||
+		    (tbl->extra2 &&
+		     sysctl_read_uint(tbl->extra2) < tmp_k))
+#else
 		if ((tbl->extra1 &&
 		     *(uint *)tbl->extra1 > tmp_k) ||
 		    (tbl->extra2 &&
 		     *(uint *)tbl->extra2 < tmp_k))
+#endif
 			return -ERANGE;
 		WRITE_ONCE(*k_ptr, tmp_k);
 	} else
@@ -543,8 +771,13 @@ int proc_int_conv(bool *negp, ulong *u_ptr, int *k_ptr, int dir,
 		ret = user_to_kern(negp, u_ptr, &tmp_k);
 		if (ret)
 			return ret;
+#ifdef __SAFE_C__
+		if ((tbl->extra1 && sysctl_read_int(tbl->extra1) > tmp_k) ||
+		    (tbl->extra2 && sysctl_read_int(tbl->extra2) < tmp_k))
+#else
 		if ((tbl->extra1 && *(int *)tbl->extra1 > tmp_k) ||
 		    (tbl->extra2 && *(int *)tbl->extra2 < tmp_k))
+#endif
 			return -EINVAL;
 		WRITE_ONCE(*k_ptr, tmp_k);
 	} else
@@ -599,7 +832,11 @@ enum proc_vec_type {
  * enum proc_vec_type tag is ever read, so every dispatch stays fully typed and
  * no void * converter pointer is needed.
  */
+#ifdef __SAFE_C__
+struct proc_vec_conv {
+#else
 union proc_vec_conv {
+#endif
 	int (*int_conv)(bool *negp, ulong *u_ptr, int *k_ptr,
 			int dir, const struct ctl_table *table);
 	int (*uint_conv)(bool *negp, ulong *u_ptr, uint *k_ptr,
@@ -608,6 +845,58 @@ union proc_vec_conv {
 			  int dir, const struct ctl_table *table);
 };
 
+#ifdef __SAFE_C__
+__unsafe static int proc_vec_conv_idx(enum proc_vec_type type,
+				      struct proc_vec_conv conv,
+				      bool *negp, ulong *u_ptr, void *base,
+				      size_t idx, int dir,
+				      const struct ctl_table *table)
+{
+	switch (type) {
+	case PROC_VEC_INT:
+		return conv.int_conv(negp, u_ptr,
+				     __unsafe_forge_single(int *,
+							   (unsigned long)base + idx * sizeof(int)),
+				     dir, table);
+	case PROC_VEC_UINT:
+		return conv.uint_conv(negp, u_ptr,
+				      __unsafe_forge_single(uint *,
+							    (unsigned long)base + idx * sizeof(uint)),
+				      dir, table);
+	case PROC_VEC_ULONG:
+		return conv.ulong_conv(negp, u_ptr,
+				       __unsafe_forge_single(ulong *,
+							     (unsigned long)base + idx * sizeof(ulong)),
+				       dir, table);
+	}
+	return -EINVAL;
+}
+
+__unsafe static int commit_conv_vec(const enum proc_vec_type data_type, void *dst,
+				    const void *src, size_t nr)
+{
+	size_t i;
+
+	switch (data_type) {
+	case PROC_VEC_INT: {
+		int *__bidi_indexable d = __unsafe_forge_bidi_indexable(int *, dst, nr * sizeof(int));
+		const int *__bidi_indexable s = __unsafe_forge_bidi_indexable(const int *, src, nr * sizeof(int));
+		for (i = 0; i < nr; i++)
+			WRITE_ONCE(d[i], s[i]);
+		return 0;
+	}
+	case PROC_VEC_ULONG: {
+		ulong *__bidi_indexable d = __unsafe_forge_bidi_indexable(ulong *, dst, nr * sizeof(ulong));
+		const ulong *__bidi_indexable s = __unsafe_forge_bidi_indexable(const ulong *, src, nr * sizeof(ulong));
+		for (i = 0; i < nr; i++)
+			WRITE_ONCE(d[i], s[i]);
+		return 0;
+	}
+	default:
+		return -EINVAL;
+	}
+}
+#else
 /*
  * Dispatch to the converter member selected by @type. @k_ptr walks
  * table->data as raw bytes and is cast back to the element type here.
@@ -646,6 +935,7 @@ static int commit_conv_vec(const enum proc_vec_type data_type, void *dst,
 		return -EINVAL;
 	}
 }
+#endif
 
 /**
  * apply_conv_on_vec - Apply converter function on data vector
@@ -666,6 +956,107 @@ static int commit_conv_vec(const enum proc_vec_type data_type, void *dst,
  *
  * Returns: %0 on success. Non-zero on error.
  */
+#ifdef __SAFE_C__
+static int apply_conv_on_vec(const struct proc_vec_conv conv,
+			     const struct ctl_table *table,
+			     const enum proc_vec_type data_type,
+			     const size_t data_size, const int conv_dir,
+			     const size_t buf_nbyte, void *buf,
+			     size_t *buf_left_final)
+{
+	int vec_left, err = 0;
+	size_t buf_left, nr_conv = 0;
+	void *__single __safec_nullable data_base;
+	void *__single __safec_nullable data_stage = NULL;
+	char *__bidi_indexable p;
+	char *__bidi_indexable out;
+	bool is_unsigned = data_type == PROC_VEC_UINT || data_type == PROC_VEC_ULONG;
+
+	buf_left = buf_nbyte;
+
+	data_base = table->data;
+	if (!data_base)
+		return -EINVAL;
+
+	if (SYSCTL_USER_TO_KERN(conv_dir)) {
+		if (buf_left > PAGE_SIZE - 1)
+			buf_left = PAGE_SIZE - 1;
+		p = sysctl_bidi_ptr(buf, buf_left);
+		out = p;
+
+		if (table->maxlen > data_size) {
+			data_stage = kmemdup(data_base, table->maxlen, GFP_KERNEL);
+			if (!data_stage) {
+				err = -ENOMEM;
+				goto out_free;
+			}
+			data_base = data_stage;
+		}
+	} else {
+		out = sysctl_bidi_ptr(buf, buf_left);
+		p = out;
+	}
+
+	vec_left = table->maxlen / data_size;
+	for (; buf_left && vec_left--; nr_conv++) {
+		unsigned long lval;
+		bool neg = false;
+
+		if (SYSCTL_USER_TO_KERN(conv_dir)) {
+			size_t prev_left;
+
+			p = proc_skip_spaces(p, &buf_left);
+
+			if (!buf_left)
+				break;
+			prev_left = buf_left;
+			err = proc_get_long(p, &buf_left, &lval, &neg,
+					    proc_wspace_sep,
+					    sizeof(proc_wspace_sep), NULL);
+			if (!err)
+				p += prev_left - buf_left;
+			if (!err && neg && is_unsigned)
+				err = -EINVAL;
+			if (err)
+				break;
+			if (proc_vec_conv_idx(data_type, conv, &neg, &lval,
+					      data_base, nr_conv, conv_dir, table)) {
+				err = -EINVAL;
+				break;
+			}
+		} else {
+			if (proc_vec_conv_idx(data_type, conv, &neg, &lval,
+					      data_base, nr_conv, conv_dir, table)) {
+				err = -EINVAL;
+				break;
+			}
+			if (nr_conv)
+				out = proc_put_char(out, &buf_left, '\t');
+			out = proc_put_long(out, &buf_left, lval, neg);
+		}
+	}
+
+	if (SYSCTL_USER_TO_KERN(conv_dir)) {
+		if (!err && buf_left)
+			p = proc_skip_spaces(p, &buf_left);
+		if (!nr_conv) {
+			err = err ? : -EINVAL;
+			goto out_free;
+		}
+		if (!err && data_stage)
+			err = commit_conv_vec(data_type, data_base == data_stage ? table->data : data_base, data_stage, nr_conv);
+	} else {
+		if (nr_conv && buf_left && !err)
+			out = proc_put_char(out, &buf_left, '\n');
+	}
+
+	*buf_left_final = buf_left;
+
+out_free:
+	kfree(data_stage);
+	return err;
+}
+#else
 static int apply_conv_on_vec(const union proc_vec_conv conv,
 			     const struct ctl_table *table,
 			     const enum proc_vec_type data_type,
@@ -748,11 +1139,16 @@ out:
 	kfree(data_stage);
 	return err;
 }
+#endif
 
 /* Read/write a vector of @type elements. */
 static int proc_vec(const struct ctl_table *table, int dir, void *buffer,
 		    size_t *lenp, loff_t *ppos, enum proc_vec_type type,
+#ifdef __SAFE_C__
+		    struct proc_vec_conv conv)
+#else
 		    union proc_vec_conv conv)
+#endif
 {
 	int err = 0;
 	size_t data_size, left_nbyte = SIZE_MAX;
@@ -830,7 +1226,11 @@ int proc_douintvec_conv(const struct ctl_table *table, int dir, void *buffer,
 		conv = do_proc_uint_conv;
 
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_UINT,
+#ifdef __SAFE_C__
+			(struct proc_vec_conv){ .uint_conv = conv });
+#else
 			(union proc_vec_conv){ .uint_conv = conv });
+#endif
 }
 
 /**
@@ -853,12 +1253,22 @@ int proc_dobool(const struct ctl_table *table, int dir, void *buffer,
 		size_t *lenp, loff_t *ppos)
 {
 	struct ctl_table tmp;
+#ifdef __SAFE_C__
+	bool *__single data;
+#else
 	bool *data = table->data;
+#endif
 	int res, val;
 
 	/* Do not support arrays yet. */
 	if (table->maxlen != sizeof(bool))
 		return -EINVAL;
+
+#ifdef __SAFE_C__
+	if (!table->data)
+		return -EINVAL;
+	data = sysctl_to_bool(table->data);
+#endif
 
 	tmp = *table;
 	tmp.maxlen = sizeof(val);
@@ -890,7 +1300,11 @@ int proc_dointvec(const struct ctl_table *table, int dir, void *buffer,
 		  size_t *lenp, loff_t *ppos)
 {
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_INT,
+#ifdef __SAFE_C__
+			(struct proc_vec_conv){ .int_conv = do_proc_int_conv });
+#else
 			(union proc_vec_conv){ .int_conv = do_proc_int_conv });
+#endif
 }
 
 /**
@@ -933,7 +1347,11 @@ int proc_dointvec_minmax(const struct ctl_table *table, int dir,
 		  void *buffer, size_t *lenp, loff_t *ppos)
 {
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_INT,
+#ifdef __SAFE_C__
+			(struct proc_vec_conv){ .int_conv = do_proc_int_conv_minmax });
+#else
 			(union proc_vec_conv){ .int_conv = do_proc_int_conv_minmax });
+#endif
 }
 
 /**
@@ -986,12 +1404,22 @@ int proc_dou8vec_minmax(const struct ctl_table *table, int dir,
 {
 	struct ctl_table tmp;
 	unsigned int min = 0, max = 255U, val;
+#ifdef __SAFE_C__
+	u8 *__single data;
+#else
 	u8 *data = table->data;
+#endif
 	int res;
 
 	/* Do not support arrays yet. */
 	if (table->maxlen != sizeof(u8))
 		return -EINVAL;
+
+#ifdef __SAFE_C__
+	if (!table->data)
+		return -EINVAL;
+	data = sysctl_to_u8(table->data);
+#endif
 
 	tmp = *table;
 
@@ -1045,8 +1473,13 @@ int proc_ulong_conv(ulong *u_ptr, ulong *k_ptr, int dir,
 		ret = user_to_kern(u_ptr, &tmp_k);
 		if (ret)
 			return ret;
+#ifdef __SAFE_C__
+		if ((tbl->extra1 && sysctl_read_ulong(tbl->extra1) > tmp_k) ||
+		    (tbl->extra2 && sysctl_read_ulong(tbl->extra2) < tmp_k))
+#else
 		if ((tbl->extra1 && *(ulong *)tbl->extra1 > tmp_k) ||
 		    (tbl->extra2 && *(ulong *)tbl->extra2 < tmp_k))
+#endif
 			return -ERANGE;
 		WRITE_ONCE(*k_ptr, tmp_k);
 	} else
@@ -1134,7 +1567,11 @@ int proc_doulongvec_conv(const struct ctl_table *table, int dir,
 					    int dir, const struct ctl_table *table))
 {
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_ULONG,
+#ifdef __SAFE_C__
+			(struct proc_vec_conv){ .ulong_conv = conv });
+#else
 			(union proc_vec_conv){ .ulong_conv = conv });
+#endif
 }
 
 /**
@@ -1157,7 +1594,11 @@ int proc_doulongvec_minmax(const struct ctl_table *table, int dir,
 		void *buffer, size_t *lenp, loff_t *ppos)
 {
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_ULONG,
+#ifdef __SAFE_C__
+			(struct proc_vec_conv){ .ulong_conv = do_proc_ulong_conv });
+#else
 			(union proc_vec_conv){ .ulong_conv = do_proc_ulong_conv });
+#endif
 }
 
 /**
@@ -1182,7 +1623,11 @@ int proc_dointvec_conv(const struct ctl_table *table, int dir, void *buffer,
 	if (!conv)
 		conv = do_proc_int_conv;
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_INT,
+#ifdef __SAFE_C__
+			(struct proc_vec_conv){ .int_conv = conv });
+#else
 			(union proc_vec_conv){ .int_conv = conv });
+#endif
 }
 
 /**
@@ -1208,17 +1653,40 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 	int err = 0;
 	size_t left = *lenp;
 	unsigned long bitmap_len = table->maxlen;
+#ifdef __SAFE_C__
+	unsigned long *__bidi_indexable bitmap = 0;
+	unsigned long *__single __safec_nullable bitmap_raw =
+		table->data ? sysctl_deref_ulong_ptr(table->data) : 0;
+	unsigned long *__bidi_indexable tmp_bitmap = 0;
+#else
 	unsigned long *bitmap = *(unsigned long **) table->data;
 	unsigned long *tmp_bitmap = NULL;
+#endif
 	char tr_a[] = { '-', ',', '\n' }, tr_b[] = { ',', '\n', 0 }, c = 0;
 
+#ifdef __SAFE_C__
+	if (!bitmap_raw || !bitmap_len || !left || (*ppos && SYSCTL_KERN_TO_USER(dir))) {
+		*lenp = 0;
+		return 0;
+	}
+	__unsafe {
+		bitmap = __unsafe_forge_bidi_indexable(unsigned long *,
+			bitmap_raw,
+			BITS_TO_LONGS(bitmap_len) * sizeof(unsigned long));
+	}
+#else
 	if (!bitmap || !bitmap_len || !left || (*ppos && SYSCTL_KERN_TO_USER(dir))) {
 		*lenp = 0;
 		return 0;
 	}
+#endif
 
 	if (SYSCTL_USER_TO_KERN(dir)) {
+#ifdef __SAFE_C__
+		char *__bidi_indexable p;
+#else
 		char *p = buffer;
+#endif
 		size_t skipped = 0;
 
 		if (left > PAGE_SIZE - 1) {
@@ -1226,11 +1694,30 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 			/* How much of the buffer we'll skip this pass */
 			skipped = *lenp - left;
 		}
+#ifdef __SAFE_C__
+		p = sysctl_bidi_ptr(buffer, left);
+#endif
 
+#ifdef __SAFE_C__
+		__unsafe {
+			unsigned long *__single __safec_nullable raw_tmp =
+				bitmap_zalloc(bitmap_len, GFP_KERNEL);
+			if (!raw_tmp)
+				return -ENOMEM;
+			tmp_bitmap = __unsafe_forge_bidi_indexable(
+				unsigned long *, raw_tmp,
+				BITS_TO_LONGS(bitmap_len) * sizeof(unsigned long));
+		}
+#else
 		tmp_bitmap = bitmap_zalloc(bitmap_len, GFP_KERNEL);
 		if (!tmp_bitmap)
 			return -ENOMEM;
+#endif
+#ifdef __SAFE_C__
+		p = proc_skip_char(p, &left, '\n');
+#else
 		proc_skip_char(&p, &left, '\n');
+#endif
 		while (!err && left) {
 			unsigned long val_a, val_b;
 			bool neg;
@@ -1238,8 +1725,15 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 
 			/* In case we stop parsing mid-number, we can reset */
 			saved_left = left;
+#ifdef __SAFE_C__
+			err = proc_get_long(p, &left, &val_a, &neg, tr_a,
+					    sizeof(tr_a), &c);
+			if (!err)
+				p += saved_left - left;
+#else
 			err = proc_get_long(&p, &left, &val_a, &neg, tr_a,
 					     sizeof(tr_a), &c);
+#endif
 			/*
 			 * If we consumed the entirety of a truncated buffer or
 			 * only one char is left (may be a "-"), then stop here,
@@ -1264,9 +1758,19 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 			}
 
 			if (c == '-') {
+#ifdef __SAFE_C__
+				size_t prev_left = left;
+
+				err = proc_get_long(p, &left, &val_b,
+						    &neg, tr_b, sizeof(tr_b),
+						    &c);
+				if (!err)
+					p += prev_left - left;
+#else
 				err = proc_get_long(&p, &left, &val_b,
 						     &neg, tr_b, sizeof(tr_b),
 						     &c);
+#endif
 				/*
 				 * If we consumed all of a truncated buffer or
 				 * then stop here, reset, & come back for more.
@@ -1290,12 +1794,19 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 			}
 
 			bitmap_set(tmp_bitmap, val_a, val_b - val_a + 1);
+#ifdef __SAFE_C__
+			p = proc_skip_char(p, &left, '\n');
+#else
 			proc_skip_char(&p, &left, '\n');
+#endif
 		}
 		left += skipped;
 	} else {
 		unsigned long bit_a, bit_b = 0;
 		bool first = 1;
+#ifdef __SAFE_C__
+		char *__bidi_indexable out = sysctl_bidi_ptr(buffer, left);
+#endif
 
 		while (left) {
 			bit_a = find_next_bit(bitmap, bitmap_len, bit_b);
@@ -1304,6 +1815,15 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 			bit_b = find_next_zero_bit(bitmap, bitmap_len,
 						   bit_a + 1) - 1;
 
+#ifdef __SAFE_C__
+			if (!first)
+				out = proc_put_char(out, &left, ',');
+			out = proc_put_long(out, &left, bit_a, false);
+			if (bit_a != bit_b) {
+				out = proc_put_char(out, &left, '-');
+				out = proc_put_long(out, &left, bit_b, false);
+			}
+#else
 			if (!first)
 				proc_put_char(&buffer, &left, ',');
 			proc_put_long(&buffer, &left, bit_a, false);
@@ -1311,14 +1831,19 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 				proc_put_char(&buffer, &left, '-');
 				proc_put_long(&buffer, &left, bit_b, false);
 			}
+#endif
 
 			first = 0; bit_b++;
 		}
+#ifdef __SAFE_C__
+		out = proc_put_char(out, &left, '\n');
+#else
 		proc_put_char(&buffer, &left, '\n');
+#endif
 	}
 
 	if (!err) {
-		if (SYSCTL_USER_TO_KERN(dir)) {
+		if (SYSCTL_USER_TO_KERN(dir) && tmp_bitmap) {
 			if (*ppos)
 				bitmap_or(bitmap, bitmap, tmp_bitmap, bitmap_len);
 			else
@@ -1328,15 +1853,21 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 		*ppos += *lenp;
 	}
 
-	bitmap_free(tmp_bitmap);
+	if (tmp_bitmap)
+		bitmap_free(tmp_bitmap);
 	return err;
 }
 
 int proc_do_static_key(const struct ctl_table *table, int dir,
 		       void *buffer, size_t *lenp, loff_t *ppos)
 {
+#ifdef __SAFE_C__
+	struct static_key *__single key = table->data ? sysctl_to_static_key(table->data) : 0;
+	__unsafe static DEFINE_MUTEX(static_key_mutex);
+#else
 	struct static_key *key = (struct static_key *)table->data;
 	static DEFINE_MUTEX(static_key_mutex);
+#endif
 	int val, ret;
 	struct ctl_table tmp = {
 		.data   = &val,
@@ -1345,6 +1876,9 @@ int proc_do_static_key(const struct ctl_table *table, int dir,
 		.extra1 = SYSCTL_ZERO,
 		.extra2 = SYSCTL_ONE,
 	};
+
+	if (!key)
+		return -EINVAL;
 
 	if (SYSCTL_USER_TO_KERN(dir) && !capable(CAP_SYS_ADMIN))
 		return -EPERM;

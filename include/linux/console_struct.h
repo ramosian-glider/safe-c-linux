@@ -132,7 +132,7 @@ struct vc_data {
 	unsigned long	vc_scr_end;		/* [!] End of real screen */
 	unsigned long	vc_visible_origin;	/* [!] Top of visible window */
 	unsigned int	vc_top, vc_bottom;	/* Scrolling region */
-	const struct consw *vc_sw;
+	const struct consw *__safec_nullable vc_sw;
 	unsigned short	*vc_screenbuf;		/* In-memory character/attribute buffer */
 	unsigned int	vc_screenbuf_size;
 	unsigned char	vc_mode;		/* KD_TEXT, ... */
@@ -156,7 +156,7 @@ struct vc_data {
 	unsigned int	vc_npar,vc_par[NPAR];	/* Parameters of current escape sequence */
 	/* data for manual vt switching */
 	struct vt_mode	vt_mode;
-	struct pid 	*vt_pid;
+	struct pid 	*__safec_nullable vt_pid;
 	int		vt_newvt;
 	wait_queue_head_t paste_wait;
 	/* mode flags */
@@ -182,19 +182,19 @@ struct vc_data {
 	unsigned int	vc_bell_pitch;		/* Console bell pitch */
 	unsigned int	vc_bell_duration;	/* Console bell duration */
 	unsigned short	vc_cur_blink_ms;	/* Cursor blink duration */
-	struct vc_data **vc_display_fg;		/* [!] Ptr to var holding fg console for this display */
-	struct uni_pagedict *uni_pagedict;
-	struct uni_pagedict **uni_pagedict_loc; /* [!] Location of uni_pagedict variable for this console */
-	u32 **vc_uni_lines;			/* unicode screen content */
-	u16		*vc_saved_screen;
-	u32		**vc_saved_uni_lines;
+	struct vc_data *__safec_nullable *__safec_nullable vc_display_fg;		/* [!] Ptr to var holding fg console for this display */
+	struct uni_pagedict *__safec_nullable uni_pagedict;
+	struct uni_pagedict *__safec_nullable *__safec_nullable uni_pagedict_loc; /* [!] Location of uni_pagedict variable for this console */
+	u32		**__safec_nullable vc_uni_lines;	/* unicode screen content */
+	u16		*__safec_nullable vc_saved_screen;
+	u32		**__safec_nullable vc_saved_uni_lines;
 	unsigned int	vc_saved_cols;
 	unsigned int	vc_saved_rows;
 	/* additional information is in vt_kern.h */
 };
 
 struct vc {
-	struct vc_data *d;
+	struct vc_data *__safec_nullable d;
 	struct work_struct SAK_work;
 
 	/* might add  scrmem, kbd  at some time,
@@ -231,5 +231,22 @@ unsigned int vc_cursor_start(unsigned int cell_height, unsigned int cursor_size)
 unsigned int vc_cursor_end(unsigned int cell_height, unsigned int cursor_size);
 
 bool con_is_visible(const struct vc_data *vc);
+
+static inline struct uni_pagedict *__safec_nullable
+vc_uni_pagedict(const struct vc_data *vc)
+{
+	struct uni_pagedict *__safec_nullable *__safec_nullable loc = vc->uni_pagedict_loc;
+
+	return loc ? *loc : NULL;
+}
+
+static inline void
+vc_set_uni_pagedict(struct vc_data *vc, struct uni_pagedict *__safec_nullable dict)
+{
+	struct uni_pagedict *__safec_nullable *__safec_nullable loc = vc->uni_pagedict_loc;
+
+	if (loc)
+		*loc = dict;
+}
 
 #endif /* _LINUX_CONSOLE_STRUCT_H */

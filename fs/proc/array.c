@@ -105,17 +105,19 @@ void proc_task_name(struct seq_file *m, struct task_struct *p, bool escape)
 	 * Test before PF_KTHREAD because all workqueue worker threads are
 	 * kernel threads.
 	 */
-	if (p->flags & PF_WQ_WORKER)
-		wq_worker_comm(tcomm, sizeof(tcomm), p);
-	else if (p->flags & PF_KTHREAD)
-		get_kthread_comm(tcomm, sizeof(tcomm), p);
-	else
-		get_task_comm(tcomm, p);
+	__unsafe {
+		if (p->flags & PF_WQ_WORKER)
+			wq_worker_comm(tcomm, sizeof(tcomm), p);
+		else if (p->flags & PF_KTHREAD)
+			get_kthread_comm(tcomm, sizeof(tcomm), p);
+		else
+			get_task_comm(tcomm, p);
 
-	if (escape)
-		seq_escape_str(m, tcomm, ESCAPE_SPACE | ESCAPE_SPECIAL, "\n\\");
-	else
-		seq_printf(m, "%.64s", tcomm);
+		if (escape)
+			seq_escape_str(m, tcomm, ESCAPE_SPACE | ESCAPE_SPECIAL, "\n\\");
+		else
+			seq_printf(m, "%.64s", tcomm);
+	}
 }
 
 /*
@@ -197,9 +199,11 @@ static inline void task_state(struct seq_file *m, struct pid_namespace *ns,
 
 	seq_puts(m, "\nGroups:\t");
 	group_info = cred->group_info;
-	for (g = 0; g < group_info->ngroups; g++)
-		seq_put_decimal_ull(m, g ? " " : "",
-				from_kgid_munged(user_ns, group_info->gid[g]));
+	__unsafe {
+		for (g = 0; g < group_info->ngroups; g++)
+			seq_put_decimal_ull(m, g ? " " : "",
+					from_kgid_munged(user_ns, group_info->gid[g]));
+	}
 	put_cred(cred);
 	/* Trailing space shouldn't have been added in the first place. */
 	seq_putc(m, ' ');
@@ -253,10 +257,12 @@ static void collect_sigign_sigcatch(struct task_struct *p, sigset_t *sigign,
 
 	k = p->sighand->action;
 	for (i = 1; i <= _NSIG; ++i, ++k) {
-		if (k->sa.sa_handler == SIG_IGN)
-			sigaddset(sigign, i);
-		else if (k->sa.sa_handler != SIG_DFL)
-			sigaddset(sigcatch, i);
+		__unsafe {
+			if (k->sa.sa_handler == SIG_IGN)
+				sigaddset(sigign, i);
+			else if (k->sa.sa_handler != SIG_DFL)
+				sigaddset(sigcatch, i);
+		}
 	}
 }
 
@@ -303,7 +309,9 @@ static void render_cap_t(struct seq_file *m, const char *header,
 			kernel_cap_t *a)
 {
 	seq_puts(m, header);
-	seq_put_hex_ll(m, NULL, a->val, 16);
+	__unsafe {
+		seq_put_hex_ll(m, NULL, a->val, 16);
+	}
 	seq_putc(m, '\n');
 }
 
@@ -430,10 +438,15 @@ static inline void task_untag_mask(struct seq_file *m, struct mm_struct *mm)
 	seq_printf(m, "untag_mask:\t%#lx\n", mm_untag_mask(mm));
 }
 
-__weak void arch_proc_pid_thread_features(struct seq_file *m,
+#if !defined(__SAFE_C__) || !defined(CONFIG_X86_USER_SHADOW_STACK)
+#ifndef __SAFE_C__
+__weak
+#endif
+void arch_proc_pid_thread_features(struct seq_file *m,
 					  struct task_struct *task)
 {
 }
+#endif
 
 int proc_pid_status(struct seq_file *m, struct pid_namespace *ns,
 			struct pid *pid, struct task_struct *task)
@@ -476,8 +489,8 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	int permitted;
 	struct mm_struct *mm;
 	unsigned long long start_time;
-	unsigned long cmin_flt, cmaj_flt, min_flt, maj_flt;
-	u64 cutime, cstime, cgtime, utime, stime, gtime;
+	unsigned long cmin_flt, cmaj_flt, min_flt = 0, maj_flt = 0;
+	u64 cutime, cstime, cgtime, utime, stime, gtime = 0;
 	unsigned long rsslim = 0;
 	unsigned long flags;
 	int exit_code = task->exit_code;
@@ -516,11 +529,13 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	sigemptyset(&sigcatch);
 
 	if (lock_task_sighand(task, &flags)) {
-		if (sig->tty) {
-			struct pid *pgrp = tty_get_pgrp(sig->tty);
+		struct tty_struct *__safec_nullable tty = sig->tty;
+
+		if (tty) {
+			struct pid *pgrp = tty_get_pgrp(tty);
 			tty_pgrp = pid_nr_ns(pgrp, ns);
 			put_pid(pgrp);
-			tty_nr = new_encode_dev(tty_devnum(sig->tty));
+			tty_nr = new_encode_dev(tty_devnum(tty));
 		}
 
 		num_threads = get_nr_threads(task);
@@ -544,6 +559,41 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 		wchan = !task_is_running(task);
 
 	scoped_guard(rcu) {
+#ifdef __SAFE_C__
+		unsigned int __seq = read_seqbegin(&sig->stats_lock);
+		bool __locked = false;
+		unsigned long __sflags = 0;
+
+		for (;;) {
+			cmin_flt = sig->cmin_flt;
+			cmaj_flt = sig->cmaj_flt;
+			cutime = sig->cutime;
+			cstime = sig->cstime;
+			cgtime = sig->cgtime;
+
+			if (whole) {
+				struct task_struct *t;
+
+				min_flt = sig->min_flt;
+				maj_flt = sig->maj_flt;
+				gtime = sig->gtime;
+
+				__for_each_thread(sig, t) {
+					min_flt += t->min_flt;
+					maj_flt += t->maj_flt;
+					gtime += task_gtime(t);
+				}
+			}
+			if (__locked) {
+				spin_unlock_irqrestore(&sig->stats_lock.lock, __sflags);
+				break;
+			}
+			if (!read_seqretry(&sig->stats_lock, __seq))
+				break;
+			spin_lock_irqsave(&sig->stats_lock.lock, __sflags);
+			__locked = true;
+		}
+#else
 		scoped_seqlock_read (&sig->stats_lock, ss_lock_irqsave) {
 			cmin_flt = sig->cmin_flt;
 			cmaj_flt = sig->cmaj_flt;
@@ -565,6 +615,7 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 				}
 			}
 		}
+#endif
 	}
 
 	if (whole) {

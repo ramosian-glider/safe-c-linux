@@ -77,6 +77,13 @@
 #include <linux/kernel.h>
 #include <linux/zstd.h>
 
+#ifdef __SAFE_C__
+#define _unzstd_error(fn, msg) \
+	do { __unsafe { (fn)(__unsafe_forge_single(char *, msg)); } } while (0)
+#else
+#define _unzstd_error(fn, msg) (fn)(msg)
+#endif
+
 /* 128MB is the maximum window size supported by zstd. */
 #define ZSTD_WINDOWSIZE_MAX	(1 << ZSTD_WINDOWLOG_MAX)
 /*
@@ -100,18 +107,18 @@ static int INIT handle_zstd_error(size_t ret, void (*error)(char *x))
 	 */
 	switch (err) {
 	case ZSTD_error_memory_allocation:
-		error("ZSTD decompressor ran out of memory");
+		_unzstd_error(error, "ZSTD decompressor ran out of memory");
 		break;
 	case ZSTD_error_prefix_unknown:
-		error("Input is not in the ZSTD format (wrong magic bytes)");
+		_unzstd_error(error, "Input is not in the ZSTD format (wrong magic bytes)");
 		break;
 	case ZSTD_error_dstSize_tooSmall:
 	case ZSTD_error_corruption_detected:
 	case ZSTD_error_checksum_wrong:
-		error("ZSTD-compressed data is corrupt");
+		_unzstd_error(error, "ZSTD-compressed data is corrupt");
 		break;
 	default:
-		error("ZSTD-compressed data is probably corrupt");
+		_unzstd_error(error, "ZSTD-compressed data is probably corrupt");
 		break;
 	}
 	return -1;
@@ -123,17 +130,22 @@ static int INIT handle_zstd_error(size_t ret, void (*error)(char *x))
  * and avoid some memcpy() calls.
  */
 static int INIT decompress_single(const u8 *in_buf, long in_len, u8 *out_buf,
-				  long out_len, long *in_pos,
+				  long out_len, long *__safec_nullable in_pos,
 				  void (*error)(char *x))
 {
 	const size_t wksp_size = zstd_dctx_workspace_bound();
-	void *wksp = large_malloc(wksp_size);
+	void *__safec_nullable wksp = large_malloc(wksp_size);
+#ifdef __SAFE_C__
+	zstd_dctx *__safec_nullable dctx;
+	__unsafe { dctx = zstd_init_dctx(wksp, wksp_size); }
+#else
 	zstd_dctx *dctx = zstd_init_dctx(wksp, wksp_size);
+#endif
 	int err;
 	size_t ret;
 
 	if (dctx == NULL) {
-		error("Out of memory while allocating zstd_dctx");
+		_unzstd_error(error, "Out of memory while allocating zstd_dctx");
 		err = -1;
 		goto out;
 	}
@@ -162,21 +174,21 @@ out:
 	return err;
 }
 
-static int INIT __unzstd(unsigned char *in_buf, long in_len,
-			 long (*fill)(void*, unsigned long),
-			 long (*flush)(void*, unsigned long),
+static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
+			 long (*__safec_nullable fill)(void*, unsigned long),
+			 long (*__safec_nullable flush)(void*, unsigned long),
 			 unsigned char *out_buf, long out_len,
-			 long *in_pos,
+			 long *__safec_nullable in_pos,
 			 void (*error)(char *x))
 {
 	zstd_in_buffer in;
 	zstd_out_buffer out;
 	zstd_frame_header header;
-	void *in_allocated = NULL;
-	void *out_allocated = NULL;
-	void *wksp = NULL;
+	void *__safec_nullable in_allocated = NULL;
+	void *__safec_nullable out_allocated = NULL;
+	void *__safec_nullable wksp = NULL;
 	size_t wksp_size;
-	zstd_dstream *dstream;
+	zstd_dstream *__safec_nullable dstream;
 	int err;
 	size_t ret;
 
@@ -188,13 +200,18 @@ static int INIT __unzstd(unsigned char *in_buf, long in_len,
 	if (out_len == 0)
 		out_len = UINTPTR_MAX - (uintptr_t)out_buf;
 
-	if (fill == NULL && flush == NULL)
+	if (fill == NULL && flush == NULL) {
+		if (in_buf == NULL) {
+			_unzstd_error(error, "NULL input pointer and missing fill function");
+			return -1;
+		}
 		/*
 		 * We can decompress faster and with less memory when we have a
 		 * single chunk.
 		 */
 		return decompress_single(in_buf, in_len, out_buf, out_len,
 					 in_pos, error);
+	}
 
 	/*
 	 * If in_buf is not provided, we must be using fill(), so allocate
@@ -204,18 +221,22 @@ static int INIT __unzstd(unsigned char *in_buf, long in_len,
 	if (in_buf == NULL) {
 		in_allocated = large_malloc(ZSTD_IOBUF_SIZE);
 		if (in_allocated == NULL) {
-			error("Out of memory while allocating input buffer");
+			_unzstd_error(error, "Out of memory while allocating input buffer");
 			err = -1;
 			goto out;
 		}
-		in_buf = in_allocated;
+		__unsafe { in_buf = __unsafe_forge_single(unsigned char *, in_allocated); }
 		in_len = 0;
+	}
+	if (!in_buf) {
+		err = -1;
+		goto out;
 	}
 	/* Read the first chunk, since we need to decode the frame header. */
 	if (fill != NULL)
 		in_len = fill(in_buf, ZSTD_IOBUF_SIZE);
 	if (in_len < 0) {
-		error("ZSTD-compressed data is truncated");
+		_unzstd_error(error, "ZSTD-compressed data is truncated");
 		err = -1;
 		goto out;
 	}
@@ -227,11 +248,11 @@ static int INIT __unzstd(unsigned char *in_buf, long in_len,
 	if (flush != NULL) {
 		out_allocated = large_malloc(ZSTD_IOBUF_SIZE);
 		if (out_allocated == NULL) {
-			error("Out of memory while allocating output buffer");
+			_unzstd_error(error, "Out of memory while allocating output buffer");
 			err = -1;
 			goto out;
 		}
-		out_buf = out_allocated;
+		__unsafe { out_buf = __unsafe_forge_single(unsigned char *, out_allocated); }
 		out_len = ZSTD_IOBUF_SIZE;
 	}
 	/* Set the output buffer. */
@@ -251,12 +272,12 @@ static int INIT __unzstd(unsigned char *in_buf, long in_len,
 	if (err)
 		goto out;
 	if (ret != 0) {
-		error("ZSTD-compressed data has an incomplete frame header");
+		_unzstd_error(error, "ZSTD-compressed data has an incomplete frame header");
 		err = -1;
 		goto out;
 	}
 	if (header.windowSize > ZSTD_WINDOWSIZE_MAX) {
-		error("ZSTD-compressed data has too large a window size");
+		_unzstd_error(error, "ZSTD-compressed data has too large a window size");
 		err = -1;
 		goto out;
 	}
@@ -267,9 +288,9 @@ static int INIT __unzstd(unsigned char *in_buf, long in_len,
 	 */
 	wksp_size = zstd_dstream_workspace_bound(header.windowSize);
 	wksp = large_malloc(wksp_size);
-	dstream = zstd_init_dstream(header.windowSize, wksp, wksp_size);
+	__unsafe { dstream = zstd_init_dstream(header.windowSize, wksp, wksp_size); }
 	if (dstream == NULL) {
-		error("Out of memory while allocating ZSTD_DStream");
+		_unzstd_error(error, "Out of memory while allocating ZSTD_DStream");
 		err = -1;
 		goto out;
 	}
@@ -292,7 +313,7 @@ static int INIT __unzstd(unsigned char *in_buf, long in_len,
 				*in_pos += in.pos;
 			in_len = fill ? fill(in_buf, ZSTD_IOBUF_SIZE) : -1;
 			if (in_len < 0) {
-				error("ZSTD-compressed data is truncated");
+				_unzstd_error(error, "ZSTD-compressed data is truncated");
 				err = -1;
 				goto out;
 			}
@@ -307,7 +328,7 @@ static int INIT __unzstd(unsigned char *in_buf, long in_len,
 		/* Flush all of the data produced if using flush(). */
 		if (flush != NULL && out.pos > 0) {
 			if (out.pos != flush(out.dst, out.pos)) {
-				error("Failed to flush()");
+				_unzstd_error(error, "Failed to flush()");
 				err = -1;
 				goto out;
 			}

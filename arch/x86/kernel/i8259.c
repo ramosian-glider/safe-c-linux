@@ -204,7 +204,7 @@ spurious_8259A_irq:
 		goto handle_real_irq;
 
 	{
-		static int spurious_irq_mask;
+		__unsafe static int spurious_irq_mask;
 		/*
 		 * At this point we can be sure the IRQ is spurious,
 		 * lets ACK and report it. [once per IRQ]
@@ -234,32 +234,32 @@ struct irq_chip i8259A_chip = {
 
 static char irq_trigger[2];
 /* ELCR registers (0x4d0, 0x4d1) control edge/level of IRQ */
-static void restore_ELCR(char *trigger)
+static void restore_ELCR(char *__safec_counted_by(2) trigger)
 {
 	outb(trigger[0], PIC_ELCR1);
 	outb(trigger[1], PIC_ELCR2);
 }
 
-static void save_ELCR(char *trigger)
+static void save_ELCR(char *__safec_counted_by(2) trigger)
 {
 	/* IRQ 0,1,2,8,13 are marked as reserved */
 	trigger[0] = inb(PIC_ELCR1) & 0xF8;
 	trigger[1] = inb(PIC_ELCR2) & 0xDE;
 }
 
-static void i8259A_resume(void *data)
+static void i8259A_resume(void *__safec_nullable data)
 {
 	init_8259A(i8259A_auto_eoi);
 	restore_ELCR(irq_trigger);
 }
 
-static int i8259A_suspend(void *data)
+static int i8259A_suspend(void *__safec_nullable data)
 {
 	save_ELCR(irq_trigger);
 	return 0;
 }
 
-static void i8259A_shutdown(void *data)
+static void i8259A_shutdown(void *__safec_nullable data)
 {
 	/* Put the i8259A into a quiescent state that
 	 * the kernel initialization code can get it

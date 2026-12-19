@@ -14,6 +14,216 @@
 
 #include "radix-tree.h"
 
+#ifdef __SAFE_C__
+typedef void *__single xa_ptr_t;
+typedef void *__single __safec_nullable xa_null_ptr_t;
+typedef struct xa_node *__single xa_node_ptr_t;
+typedef struct xa_node *__single __safec_nullable xa_node_null_t;
+
+static __always_inline struct xa_node *xa_forge_node(unsigned long v)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct xa_node *, v);
+	}
+}
+
+static __always_inline struct xa_node *xa_error_node(long err)
+{
+	return xa_forge_node(((unsigned long)err << 2) | 2UL);
+}
+
+static __always_inline struct xa_node *xa_null_node(void)
+{
+	return xa_forge_node(0UL);
+}
+
+#define XA_LOCAL_ERROR(errno)	xa_error_node(errno)
+#define XA_LOCAL_BOUNDS		xa_forge_node(1UL)
+#define XA_LOCAL_RESTART	xa_forge_node(3UL)
+#define XA_LOCAL_STATE(name, array, index)		\
+	struct xa_state name = {			\
+		.xa = (array),				\
+		.xa_index = (index),			\
+		.xa_shift = 0,				\
+		.xa_sibs = 0,				\
+		.xa_offset = 0,				\
+		.xa_pad = 0,				\
+		.xa_node = xa_forge_node(3UL),		\
+		.xa_alloc = NULL,			\
+		.xa_update = NULL,			\
+		.xa_lru = NULL,				\
+	}
+
+static __always_inline void *xa_ret_void(xa_null_ptr_t p)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, p);
+	}
+}
+
+static __always_inline void *xa_error_void(long err)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *,
+					     ((unsigned long)err << 2) | 2UL);
+	}
+}
+
+static __always_inline void *xa_node_to_void(xa_node_null_t n)
+{
+	__unsafe {
+		return __unsafe_forge_single(void *, n);
+	}
+}
+
+#define xa_null_void() xa_ret_void(NULL)
+
+static __always_inline void xas_clear_node(struct xa_state *xas)
+{
+	xas->xa_node = NULL;
+}
+
+static __always_inline void xas_clear_alloc(struct xa_state *xas)
+{
+	xas->xa_alloc = NULL;
+}
+
+static __always_inline struct xa_node *__safec_nullable
+xa_alloc_node_lru(struct list_lru *__safec_nullable lru, gfp_t gfp)
+{
+	if (unlikely(!radix_tree_node_cachep))
+		return NULL;
+	__unsafe {
+		return __unsafe_forge_single(
+			struct xa_node *,
+			kmem_cache_alloc_lru(radix_tree_node_cachep, lru, gfp));
+	}
+}
+
+static __always_inline struct rcu_head *xa_node_rcu_head(struct xa_node *node)
+{
+	__unsafe {
+		return &node->rcu_head;
+	}
+}
+
+static __always_inline struct list_head *
+xa_node_private_list(struct xa_node *node)
+{
+	__unsafe {
+		return &node->private_list;
+	}
+}
+
+static __always_inline void xa_node_set_rcu_free(struct xa_node *node)
+{
+	__unsafe {
+		node->array = __unsafe_forge_single(struct xarray *, 1UL);
+	}
+}
+
+static __always_inline void xa_node_init_parent(struct xa_node *node,
+						xa_node_null_t p)
+{
+	__unsafe {
+		RCU_INIT_POINTER(node->parent,
+				 __unsafe_forge_single(struct xa_node *, p));
+	}
+}
+
+static __always_inline void xa_node_clear_parent(struct xa_node *node)
+{
+	RCU_INIT_POINTER(node->parent, NULL);
+}
+
+static __always_inline void xa_clear_slot(struct xa_node *node,
+					  unsigned int off)
+{
+	__unsafe {
+		node->slots[off] = NULL;
+	}
+}
+
+static __always_inline bool xa_null_is_node(xa_null_ptr_t entry)
+{
+	return entry && xa_is_node(entry);
+}
+
+static __always_inline bool xa_null_is_zero(xa_null_ptr_t entry)
+{
+	return entry && xa_is_zero(entry);
+}
+
+static __always_inline bool xa_null_is_value(xa_null_ptr_t entry)
+{
+	return entry && xa_is_value(entry);
+}
+
+static __always_inline bool xa_null_is_sibling(xa_null_ptr_t entry)
+{
+	return entry && xa_is_sibling(entry);
+}
+
+static __always_inline bool xa_null_is_advanced(xa_null_ptr_t entry)
+{
+	return entry && xa_is_advanced(entry);
+}
+
+static __always_inline struct xa_node *xa_null_to_node(xa_null_ptr_t entry)
+{
+	return xa_to_node(xa_ret_void(entry));
+}
+
+static __always_inline unsigned int xa_null_to_sibling(xa_null_ptr_t entry)
+{
+	return xa_to_sibling(xa_ret_void(entry));
+}
+
+static __always_inline bool xa_null_node_is_top(xa_node_null_t node)
+{
+	return !node || xas_top(node);
+}
+
+static __always_inline bool xa_null_retry(struct xa_state *xas,
+					  xa_null_ptr_t entry)
+{
+	return entry && xas_retry(xas, entry);
+}
+#else
+typedef void *xa_ptr_t;
+typedef void *xa_null_ptr_t;
+typedef struct xa_node *xa_node_ptr_t;
+typedef struct xa_node *xa_node_null_t;
+#define XA_LOCAL_ERROR(errno)	XA_ERROR(errno)
+#define XA_LOCAL_BOUNDS		XAS_BOUNDS
+#define XA_LOCAL_RESTART	XAS_RESTART
+#define XA_LOCAL_STATE(name, array, index) XA_STATE(name, array, index)
+#define xa_ret_void(p)	(p)
+#define xa_error_void(e) XA_ERROR(e)
+#define xa_node_to_void(n) ((void *)(n))
+#define xa_null_void()	NULL
+#define xa_null_node()	NULL
+#define xas_clear_node(xas) ((xas)->xa_node = NULL)
+#define xas_clear_alloc(xas) ((xas)->xa_alloc = NULL)
+#define xa_alloc_node_lru(lru, gfp) \
+	kmem_cache_alloc_lru(radix_tree_node_cachep, (lru), (gfp))
+#define xa_node_rcu_head(node) (&(node)->rcu_head)
+#define xa_node_private_list(node) (&(node)->private_list)
+#define xa_node_set_rcu_free(node) ((node)->array = XA_RCU_FREE)
+#define xa_node_clear_parent(node) ((node)->parent = NULL)
+#define xa_node_init_parent(node, p) RCU_INIT_POINTER((node)->parent, (p))
+#define xa_clear_slot(node, off) ((node)->slots[off] = NULL)
+#define xa_null_is_node(e) xa_is_node(e)
+#define xa_null_is_zero(e) xa_is_zero(e)
+#define xa_null_is_value(e) xa_is_value(e)
+#define xa_null_is_sibling(e) xa_is_sibling(e)
+#define xa_null_is_advanced(e) xa_is_advanced(e)
+#define xa_null_to_node(e) xa_to_node(e)
+#define xa_null_to_sibling(e) xa_to_sibling(e)
+#define xa_null_node_is_top(n) xas_top(n)
+#define xa_null_retry(xas, e) xas_retry((xas), (e))
+#endif
+
 /*
  * Coding conventions in this file:
  *
@@ -77,9 +287,16 @@ static inline void xa_mark_clear(struct xarray *xa, xa_mark_t mark)
 		xa->xa_flags &= ~(XA_FLAGS_MARK(mark));
 }
 
-static inline unsigned long *node_marks(struct xa_node *node, xa_mark_t mark)
+static inline
+unsigned long *__bidi_indexable
+node_marks(struct xa_node *node, xa_mark_t mark)
 {
-	return node->marks[(__force unsigned)mark];
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			unsigned long *,
+			node->marks[(__force unsigned)mark],
+			sizeof(node->marks[0]));
+	}
 }
 
 static inline bool node_get_mark(struct xa_node *node,
@@ -125,11 +342,15 @@ static inline void node_mark_all(struct xa_node *node, xa_mark_t mark)
  */
 static void xas_squash_marks(const struct xa_state *xas)
 {
+	xa_node_null_t node = xas->xa_node;
 	xa_mark_t mark = 0;
 	unsigned int limit = xas->xa_offset + xas->xa_sibs + 1;
 
+	if (!node)
+		return;
+
 	for (;;) {
-		unsigned long *marks = node_marks(xas->xa_node, mark);
+		unsigned long *__bidi_indexable marks = node_marks(node, mark);
 
 		if (find_next_bit(marks, limit, xas->xa_offset + 1) != limit) {
 			__set_bit(xas->xa_offset, marks);
@@ -149,13 +370,21 @@ static unsigned int get_offset(unsigned long index, struct xa_node *node)
 
 static void xas_set_offset(struct xa_state *xas)
 {
-	xas->xa_offset = get_offset(xas->xa_index, xas->xa_node);
+	xa_node_null_t node = xas->xa_node;
+
+	if (node)
+		xas->xa_offset = get_offset(xas->xa_index, node);
 }
 
 /* move the index either forwards (find) or backwards (sibling slot) */
 static void xas_move_index(struct xa_state *xas, unsigned long offset)
 {
-	unsigned int shift = xas->xa_node->shift;
+	xa_node_null_t node = xas->xa_node;
+	unsigned int shift;
+
+	if (!node)
+		return;
+	shift = node->shift;
 	xas->xa_index &= ~XA_CHUNK_MASK << shift;
 	xas->xa_index += offset << shift;
 }
@@ -168,8 +397,8 @@ static void xas_next_offset(struct xa_state *xas)
 
 static void *set_bounds(struct xa_state *xas)
 {
-	xas->xa_node = XAS_BOUNDS;
-	return NULL;
+	xas->xa_node = XA_LOCAL_BOUNDS;
+	return xa_null_void();
 }
 
 /*
@@ -179,9 +408,9 @@ static void *set_bounds(struct xa_state *xas)
  * of the xarray, return NULL without changing @xas->xa_node.  Otherwise
  * set @xas->xa_node to NULL and return the current head of the array.
  */
-static void *xas_start(struct xa_state *xas)
+static xa_null_ptr_t xas_start(struct xa_state *xas)
 {
-	void *entry;
+	xa_null_ptr_t entry;
 
 	if (xas_valid(xas))
 		return xas_reload(xas);
@@ -189,29 +418,29 @@ static void *xas_start(struct xa_state *xas)
 		return NULL;
 
 	entry = xa_head(xas->xa);
-	if (!xa_is_node(entry)) {
+	if (!xa_null_is_node(entry)) {
 		if (xas->xa_index)
 			return set_bounds(xas);
 	} else {
-		if ((xas->xa_index >> xa_to_node(entry)->shift) > XA_CHUNK_MASK)
+		if ((xas->xa_index >> xa_null_to_node(entry)->shift) > XA_CHUNK_MASK)
 			return set_bounds(xas);
 	}
 
-	xas->xa_node = NULL;
+	xas_clear_node(xas);
 	return entry;
 }
 
-static __always_inline void *xas_descend(struct xa_state *xas,
+static __always_inline xa_null_ptr_t xas_descend(struct xa_state *xas,
 					struct xa_node *node)
 {
 	unsigned int offset = get_offset(xas->xa_index, node);
-	void *entry = xa_entry(xas->xa, node, offset);
+	xa_null_ptr_t entry = xa_entry(xas->xa, node, offset);
 
 	xas->xa_node = node;
-	while (xa_is_sibling(entry)) {
-		offset = xa_to_sibling(entry);
+	while (xa_null_is_sibling(entry)) {
+		offset = xa_null_to_sibling(entry);
 		entry = xa_entry(xas->xa, node, offset);
-		if (node->shift && xa_is_node(entry))
+		if (node->shift && xa_null_is_node(entry))
 			entry = XA_RETRY_ENTRY;
 	}
 
@@ -236,10 +465,10 @@ static __always_inline void *xas_descend(struct xa_state *xas,
  */
 void *xas_load(struct xa_state *xas)
 {
-	void *entry = xas_start(xas);
+	xa_null_ptr_t entry = xas_start(xas);
 
-	while (xa_is_node(entry)) {
-		struct xa_node *node = xa_to_node(entry);
+	while (xa_null_is_node(entry)) {
+		struct xa_node *node = xa_null_to_node(entry);
 
 		if (xas->xa_shift > node->shift)
 			break;
@@ -247,7 +476,7 @@ void *xas_load(struct xa_state *xas)
 		if (node->shift == 0)
 			break;
 	}
-	return entry;
+	return xa_ret_void(entry);
 }
 EXPORT_SYMBOL_GPL(xas_load);
 
@@ -255,9 +484,9 @@ EXPORT_SYMBOL_GPL(xas_load);
 
 static void xa_node_free(struct xa_node *node)
 {
-	XA_NODE_BUG_ON(node, !list_empty(&node->private_list));
-	node->array = XA_RCU_FREE;
-	call_rcu(&node->rcu_head, radix_tree_node_rcu_free);
+	XA_NODE_BUG_ON(node, !list_empty(xa_node_private_list(node)));
+	xa_node_set_rcu_free(node);
+	call_rcu(xa_node_rcu_head(node), radix_tree_node_rcu_free);
 }
 
 /*
@@ -269,12 +498,12 @@ static void xa_node_free(struct xa_node *node)
  */
 void xas_destroy(struct xa_state *xas)
 {
-	struct xa_node *next, *node = xas->xa_alloc;
+	xa_node_null_t next, node = xas->xa_alloc;
 
 	while (node) {
-		XA_NODE_BUG_ON(node, !list_empty(&node->private_list));
+		XA_NODE_BUG_ON(node, !list_empty(xa_node_private_list(node)));
 		next = rcu_dereference_raw(node->parent);
-		radix_tree_node_rcu_free(&node->rcu_head);
+		radix_tree_node_rcu_free(xa_node_rcu_head(node));
 		xas->xa_alloc = node = next;
 	}
 }
@@ -300,18 +529,21 @@ EXPORT_SYMBOL_GPL(xas_destroy);
  */
 bool xas_nomem(struct xa_state *xas, gfp_t gfp)
 {
-	if (xas->xa_node != XA_ERROR(-ENOMEM)) {
+	xa_node_null_t alloc;
+
+	if (xas->xa_node != XA_LOCAL_ERROR(-ENOMEM)) {
 		xas_destroy(xas);
 		return false;
 	}
 	if (xas->xa->xa_flags & XA_FLAGS_ACCOUNT)
 		gfp |= __GFP_ACCOUNT;
-	xas->xa_alloc = kmem_cache_alloc_lru(radix_tree_node_cachep, xas->xa_lru, gfp);
-	if (!xas->xa_alloc)
+	alloc = xa_alloc_node_lru(xas->xa_lru, gfp);
+	if (!alloc)
 		return false;
-	xas->xa_alloc->parent = NULL;
-	XA_NODE_BUG_ON(xas->xa_alloc, !list_empty(&xas->xa_alloc->private_list));
-	xas->xa_node = XAS_RESTART;
+	xas->xa_alloc = alloc;
+	xa_node_clear_parent(alloc);
+	XA_NODE_BUG_ON(alloc, !list_empty(xa_node_private_list(alloc)));
+	xas->xa_node = XA_LOCAL_RESTART;
 	return true;
 }
 EXPORT_SYMBOL_GPL(xas_nomem);
@@ -329,8 +561,9 @@ static bool __xas_nomem(struct xa_state *xas, gfp_t gfp)
 	__must_hold(xas->xa->xa_lock)
 {
 	unsigned int lock_type = xa_lock_type(xas->xa);
+	xa_node_null_t alloc;
 
-	if (xas->xa_node != XA_ERROR(-ENOMEM)) {
+	if (xas->xa_node != XA_LOCAL_ERROR(-ENOMEM)) {
 		xas_destroy(xas);
 		return false;
 	}
@@ -338,16 +571,17 @@ static bool __xas_nomem(struct xa_state *xas, gfp_t gfp)
 		gfp |= __GFP_ACCOUNT;
 	if (gfpflags_allow_blocking(gfp)) {
 		xas_unlock_type(xas, lock_type);
-		xas->xa_alloc = kmem_cache_alloc_lru(radix_tree_node_cachep, xas->xa_lru, gfp);
+		alloc = xa_alloc_node_lru(xas->xa_lru, gfp);
 		xas_lock_type(xas, lock_type);
 	} else {
-		xas->xa_alloc = kmem_cache_alloc_lru(radix_tree_node_cachep, xas->xa_lru, gfp);
+		alloc = xa_alloc_node_lru(xas->xa_lru, gfp);
 	}
-	if (!xas->xa_alloc)
+	if (!alloc)
 		return false;
-	xas->xa_alloc->parent = NULL;
-	XA_NODE_BUG_ON(xas->xa_alloc, !list_empty(&xas->xa_alloc->private_list));
-	xas->xa_node = XAS_RESTART;
+	xas->xa_alloc = alloc;
+	xa_node_clear_parent(alloc);
+	XA_NODE_BUG_ON(alloc, !list_empty(xa_node_private_list(alloc)));
+	xas->xa_node = XA_LOCAL_RESTART;
 	return true;
 }
 
@@ -356,26 +590,26 @@ static void xas_update(struct xa_state *xas, struct xa_node *node)
 	if (xas->xa_update)
 		xas->xa_update(node);
 	else
-		XA_NODE_BUG_ON(node, !list_empty(&node->private_list));
+		XA_NODE_BUG_ON(node, !list_empty(xa_node_private_list(node)));
 }
 
-static void *xas_alloc(struct xa_state *xas, unsigned int shift)
+static xa_node_null_t xas_alloc(struct xa_state *xas, unsigned int shift)
 {
-	struct xa_node *parent = xas->xa_node;
-	struct xa_node *node = xas->xa_alloc;
+	xa_node_null_t parent = xas->xa_node;
+	xa_node_null_t node = xas->xa_alloc;
 
 	if (xas_invalid(xas))
 		return NULL;
 
 	if (node) {
-		xas->xa_alloc = NULL;
+		xas_clear_alloc(xas);
 	} else {
 		gfp_t gfp = GFP_NOWAIT;
 
 		if (xas->xa->xa_flags & XA_FLAGS_ACCOUNT)
 			gfp |= __GFP_ACCOUNT;
 
-		node = kmem_cache_alloc_lru(radix_tree_node_cachep, xas->xa_lru, gfp);
+		node = xa_alloc_node_lru(xas->xa_lru, gfp);
 		if (!node) {
 			xas_set_err(xas, -ENOMEM);
 			return NULL;
@@ -389,11 +623,11 @@ static void *xas_alloc(struct xa_state *xas, unsigned int shift)
 		xas_update(xas, parent);
 	}
 	XA_NODE_BUG_ON(node, shift > BITS_PER_LONG);
-	XA_NODE_BUG_ON(node, !list_empty(&node->private_list));
+	XA_NODE_BUG_ON(node, !list_empty(xa_node_private_list(node)));
 	node->shift = shift;
 	node->count = 0;
 	node->nr_values = 0;
-	RCU_INIT_POINTER(node->parent, xas->xa_node);
+	xa_node_init_parent(node, xas->xa_node);
 	node->array = xas->xa;
 
 	return node;
@@ -430,25 +664,26 @@ static unsigned long xas_max(struct xa_state *xas)
 }
 
 /* The maximum index that can be contained in the array without expanding it */
-static unsigned long max_index(void *entry)
+static unsigned long max_index(xa_null_ptr_t entry)
 {
-	if (!xa_is_node(entry))
+	if (!xa_null_is_node(entry))
 		return 0;
-	return (XA_CHUNK_SIZE << xa_to_node(entry)->shift) - 1;
+	return (XA_CHUNK_SIZE << xa_null_to_node(entry)->shift) - 1;
 }
 
-static inline void *xa_zero_to_null(void *entry)
+static inline xa_null_ptr_t xa_zero_to_null(xa_null_ptr_t entry)
 {
-	return xa_is_zero(entry) ? NULL : entry;
+	return xa_null_is_zero(entry) ? NULL : entry;
 }
 
 static void xas_shrink(struct xa_state *xas)
 {
 	struct xarray *xa = xas->xa;
-	struct xa_node *node = xas->xa_node;
+	xa_node_null_t next_node = xas->xa_node;
 
-	for (;;) {
-		void *entry;
+	while (next_node) {
+		struct xa_node *node = next_node;
+		xa_null_ptr_t entry;
 
 		XA_NODE_BUG_ON(node, node->count > XA_CHUNK_SIZE);
 		if (node->count != 1)
@@ -456,11 +691,11 @@ static void xas_shrink(struct xa_state *xas)
 		entry = xa_entry_locked(xa, node, 0);
 		if (!entry)
 			break;
-		if (!xa_is_node(entry) && node->shift)
+		if (!xa_null_is_node(entry) && node->shift)
 			break;
 		if (xa_zero_busy(xa))
 			entry = xa_zero_to_null(entry);
-		xas->xa_node = XAS_BOUNDS;
+		xas->xa_node = XA_LOCAL_BOUNDS;
 
 		RCU_INIT_POINTER(xa->xa_head, entry);
 		if (xa_track_free(xa) && !node_get_mark(node, 0, XA_FREE_MARK))
@@ -468,15 +703,15 @@ static void xas_shrink(struct xa_state *xas)
 
 		node->count = 0;
 		node->nr_values = 0;
-		if (!xa_is_node(entry))
+		if (!xa_null_is_node(entry))
 			RCU_INIT_POINTER(node->slots[0], XA_RETRY_ENTRY);
 		xas_update(xas, node);
-		if (xa_is_node(entry))
-			xa_to_node(entry)->parent = NULL;
+		if (xa_null_is_node(entry))
+			xa_node_clear_parent(xa_null_to_node(entry));
 		xa_node_free(node);
-		if (!xa_is_node(entry))
+		if (!xa_null_is_node(entry))
 			break;
-		node = xa_to_node(entry);
+		next_node = xa_null_to_node(entry);
 	}
 }
 
@@ -489,10 +724,13 @@ static void xas_shrink(struct xa_state *xas)
  */
 static void xas_delete_node(struct xa_state *xas)
 {
-	struct xa_node *node = xas->xa_node;
+	xa_node_null_t node = xas->xa_node;
+
+	if (!node)
+		return;
 
 	for (;;) {
-		struct xa_node *parent;
+		xa_node_null_t parent;
 
 		XA_NODE_BUG_ON(node, node->count > XA_CHUNK_SIZE);
 		if (node->count)
@@ -505,11 +743,11 @@ static void xas_delete_node(struct xa_state *xas)
 
 		if (!parent) {
 			xas->xa->xa_head = NULL;
-			xas->xa_node = XAS_BOUNDS;
+			xas->xa_node = XA_LOCAL_BOUNDS;
 			return;
 		}
 
-		parent->slots[xas->xa_offset] = NULL;
+		xa_clear_slot(parent, xas->xa_offset);
 		parent->count--;
 		XA_NODE_BUG_ON(parent, parent->count > XA_CHUNK_SIZE);
 		node = parent;
@@ -532,13 +770,13 @@ static void xas_delete_node(struct xa_state *xas)
 static void xas_free_nodes(struct xa_state *xas, struct xa_node *top)
 {
 	unsigned int offset = 0;
-	struct xa_node *node = top;
+	xa_node_ptr_t node = top;
 
 	for (;;) {
-		void *entry = xa_entry_locked(xas->xa, node, offset);
+		xa_null_ptr_t entry = xa_entry_locked(xas->xa, node, offset);
 
-		if (node->shift && xa_is_node(entry)) {
-			node = xa_to_node(entry);
+		if (node->shift && xa_null_is_node(entry)) {
+			node = xa_null_to_node(entry);
 			offset = 0;
 			continue;
 		}
@@ -546,7 +784,7 @@ static void xas_free_nodes(struct xa_state *xas, struct xa_node *top)
 			RCU_INIT_POINTER(node->slots[offset], XA_RETRY_ENTRY);
 		offset++;
 		while (offset == XA_CHUNK_SIZE) {
-			struct xa_node *parent;
+			xa_node_null_t parent;
 
 			parent = xa_parent_locked(xas->xa, node);
 			offset = node->offset + 1;
@@ -554,7 +792,7 @@ static void xas_free_nodes(struct xa_state *xas, struct xa_node *top)
 			node->nr_values = 0;
 			xas_update(xas, node);
 			xa_node_free(node);
-			if (node == top)
+			if (node == top || !parent)
 				return;
 			node = parent;
 		}
@@ -565,10 +803,10 @@ static void xas_free_nodes(struct xa_state *xas, struct xa_node *top)
  * xas_expand adds nodes to the head of the tree until it has reached
  * sufficient height to be able to contain @xas->xa_index
  */
-static int xas_expand(struct xa_state *xas, void *head)
+static int xas_expand(struct xa_state *xas, xa_null_ptr_t head)
 {
 	struct xarray *xa = xas->xa;
-	struct xa_node *node = NULL;
+	xa_node_null_t node = NULL;
 	unsigned int shift = 0;
 	unsigned long max = xas_max(xas);
 
@@ -578,57 +816,68 @@ static int xas_expand(struct xa_state *xas, void *head)
 		while ((max >> shift) >= XA_CHUNK_SIZE)
 			shift += XA_CHUNK_SHIFT;
 		return shift + XA_CHUNK_SHIFT;
-	} else if (xa_is_node(head)) {
-		node = xa_to_node(head);
-		shift = node->shift + XA_CHUNK_SHIFT;
+	} else if (xa_null_is_node(head)) {
+		xa_node_ptr_t cur = xa_null_to_node(head);
+
+		node = cur;
+		shift = cur->shift + XA_CHUNK_SHIFT;
 	}
-	xas->xa_node = NULL;
+	xas_clear_node(xas);
 
-	while (max > max_index(head)) {
-		xa_mark_t mark = 0;
+	if (head) {
+		xa_ptr_t cur_head = head;
 
-		XA_NODE_BUG_ON(node, shift > BITS_PER_LONG);
-		node = xas_alloc(xas, shift);
-		if (!node)
-			return -ENOMEM;
+		while (max > max_index(cur_head)) {
+			xa_mark_t mark = 0;
+			xa_node_null_t alloc_node;
 
-		node->count = 1;
-		if (xa_is_value(head))
-			node->nr_values = 1;
-		RCU_INIT_POINTER(node->slots[0], head);
+			XA_NODE_BUG_ON(node, shift > BITS_PER_LONG);
+			alloc_node = xas_alloc(xas, shift);
+			if (!alloc_node)
+				return -ENOMEM;
+			node = alloc_node;
 
-		/* Propagate the aggregated mark info to the new child */
-		for (;;) {
-			if (xa_track_free(xa) && mark == XA_FREE_MARK) {
-				node_mark_all(node, XA_FREE_MARK);
-				if (!xa_marked(xa, XA_FREE_MARK)) {
-					node_clear_mark(node, 0, XA_FREE_MARK);
-					xa_mark_set(xa, XA_FREE_MARK);
+			alloc_node->count = 1;
+			if (xa_is_value(cur_head))
+				alloc_node->nr_values = 1;
+			RCU_INIT_POINTER(alloc_node->slots[0], cur_head);
+
+			/* Propagate the aggregated mark info to the new child */
+			for (;;) {
+				if (xa_track_free(xa) && mark == XA_FREE_MARK) {
+					node_mark_all(alloc_node, XA_FREE_MARK);
+					if (!xa_marked(xa, XA_FREE_MARK)) {
+						node_clear_mark(alloc_node, 0, XA_FREE_MARK);
+						xa_mark_set(xa, XA_FREE_MARK);
+					}
+				} else if (xa_marked(xa, mark)) {
+					node_set_mark(alloc_node, 0, mark);
 				}
-			} else if (xa_marked(xa, mark)) {
-				node_set_mark(node, 0, mark);
+				if (mark == XA_MARK_MAX)
+					break;
+				mark_inc(mark);
 			}
-			if (mark == XA_MARK_MAX)
-				break;
-			mark_inc(mark);
-		}
 
-		/*
-		 * Now that the new node is fully initialised, we can add
-		 * it to the tree
-		 */
-		if (xa_is_node(head)) {
-			xa_to_node(head)->offset = 0;
-			rcu_assign_pointer(xa_to_node(head)->parent, node);
-		}
-		head = xa_mk_node(node);
-		rcu_assign_pointer(xa->xa_head, head);
-		xas_update(xas, node);
+			/*
+			 * Now that the new node is fully initialised, we can add
+			 * it to the tree
+			 */
+			if (xa_is_node(cur_head)) {
+				xa_to_node(cur_head)->offset = 0;
+				rcu_assign_pointer(xa_to_node(cur_head)->parent, alloc_node);
+			}
+			cur_head = xa_mk_node(alloc_node);
+			rcu_assign_pointer(xa->xa_head, cur_head);
+			xas_update(xas, alloc_node);
 
-		shift += XA_CHUNK_SHIFT;
+			shift += XA_CHUNK_SHIFT;
+		}
 	}
 
-	xas->xa_node = node;
+	if (node)
+		xas->xa_node = node;
+	else
+		xas_clear_node(xas);
 	return shift;
 }
 
@@ -645,18 +894,18 @@ static int xas_expand(struct xa_state *xas, void *head)
  * If the slot was newly created, returns %NULL.  If it failed to create the
  * slot, returns %NULL and indicates the error in @xas.
  */
-static void *xas_create(struct xa_state *xas, bool allow_root)
+static xa_null_ptr_t xas_create(struct xa_state *xas, bool allow_root)
 {
 	struct xarray *xa = xas->xa;
-	void *entry;
-	void __rcu **slot;
-	struct xa_node *node = xas->xa_node;
+	xa_null_ptr_t entry;
+	void __rcu *_Unchecked __safec_nullable *slot;
+	xa_node_null_t node = xas->xa_node;
 	int shift;
 	unsigned int order = xas->xa_shift;
 
-	if (xas_top(node)) {
+	if (xa_null_node_is_top(node)) {
 		entry = xa_head_locked(xa);
-		xas->xa_node = NULL;
+		xas_clear_node(xas);
 		if (!entry && xa_zero_busy(xa))
 			entry = XA_ZERO_ENTRY;
 		shift = xas_expand(xas, entry);
@@ -681,21 +930,24 @@ static void *xas_create(struct xa_state *xas, bool allow_root)
 	}
 
 	while (shift > order) {
+		xa_node_ptr_t child;
+
 		shift -= XA_CHUNK_SHIFT;
 		if (!entry) {
-			node = xas_alloc(xas, shift);
-			if (!node)
+			xa_node_null_t alloc_node = xas_alloc(xas, shift);
+			if (!alloc_node)
 				break;
+			child = alloc_node;
 			if (xa_track_free(xa))
-				node_mark_all(node, XA_FREE_MARK);
-			rcu_assign_pointer(*slot, xa_mk_node(node));
-		} else if (xa_is_node(entry)) {
-			node = xa_to_node(entry);
+				node_mark_all(child, XA_FREE_MARK);
+			rcu_assign_pointer(*slot, xa_mk_node(child));
+		} else if (xa_null_is_node(entry)) {
+			child = xa_null_to_node(entry);
 		} else {
 			break;
 		}
-		entry = xas_descend(xas, node);
-		slot = &node->slots[xas->xa_offset];
+		entry = xas_descend(xas, child);
+		slot = &child->slots[xas->xa_offset];
 	}
 
 	return entry;
@@ -717,7 +969,8 @@ void xas_create_range(struct xa_state *xas)
 	unsigned char sibs = xas->xa_sibs;
 
 	xas->xa_index |= ((sibs + 1UL) << shift) - 1;
-	if (xas_is_node(xas) && xas->xa_node->shift == xas->xa_shift)
+	if (xas_is_node(xas) && xas->xa_node &&
+	    xas->xa_node->shift == xas->xa_shift)
 		xas->xa_offset |= sibs;
 	xas->xa_shift = 0;
 	xas->xa_sibs = 0;
@@ -731,8 +984,8 @@ void xas_create_range(struct xa_state *xas)
 		xas->xa_index -= XA_CHUNK_SIZE;
 
 		for (;;) {
-			struct xa_node *node = xas->xa_node;
-			if (node->shift >= shift)
+			xa_node_null_t node = xas->xa_node;
+			if (!node || node->shift >= shift)
 				break;
 			xas->xa_node = xa_parent_locked(xas->xa, node);
 			xas->xa_offset = node->offset - 1;
@@ -753,7 +1006,7 @@ success:
 }
 EXPORT_SYMBOL_GPL(xas_create_range);
 
-static void update_node(struct xa_state *xas, struct xa_node *node,
+static void update_node(struct xa_state *xas, struct xa_node *__safec_nullable node,
 		int count, int values)
 {
 	if (!node || (!count && !values))
@@ -781,14 +1034,14 @@ static void update_node(struct xa_state *xas, struct xa_node *node,
  *
  * Return: The old entry at this index.
  */
-void *xas_store(struct xa_state *xas, void *entry)
+void *xas_store(struct xa_state *xas, void *__safec_nullable entry)
 {
-	struct xa_node *node;
-	void __rcu **slot = &xas->xa->xa_head;
+	xa_node_null_t node;
+	void __rcu *_Unchecked __safec_nullable *slot = &xas->xa->xa_head;
 	unsigned int offset, max;
 	int count = 0;
 	int values = 0;
-	void *first, *next;
+	xa_null_ptr_t first, next;
 	bool value = xa_is_value(entry);
 
 	if (entry) {
@@ -799,12 +1052,12 @@ void *xas_store(struct xa_state *xas, void *entry)
 	}
 
 	if (xas_invalid(xas))
-		return first;
+		return xa_ret_void(first);
 	node = xas->xa_node;
 	if (node && (xas->xa_shift < node->shift))
 		xas->xa_sibs = 0;
 	if ((first == entry) && !xas->xa_sibs)
-		return first;
+		return xa_ret_void(first);
 
 	next = first;
 	offset = xas->xa_offset;
@@ -826,12 +1079,12 @@ void *xas_store(struct xa_state *xas, void *entry)
 		 * entry is set to NULL.
 		 */
 		rcu_assign_pointer(*slot, entry);
-		if (xa_is_node(next) && (!node || node->shift))
-			xas_free_nodes(xas, xa_to_node(next));
+		if (xa_null_is_node(next) && (!node || node->shift))
+			xas_free_nodes(xas, xa_null_to_node(next));
 		if (!node)
 			break;
 		count += !next - !entry;
-		values += !xa_is_value(first) - !value;
+		values += !xa_null_is_value(first) - !value;
 		if (entry) {
 			if (offset == max)
 				break;
@@ -842,7 +1095,7 @@ void *xas_store(struct xa_state *xas, void *entry)
 				break;
 		}
 		next = xa_entry_locked(xas->xa, node, ++offset);
-		if (!xa_is_sibling(next)) {
+		if (!xa_null_is_sibling(next)) {
 			if (!entry && (offset > max))
 				break;
 			first = next;
@@ -851,7 +1104,7 @@ void *xas_store(struct xa_state *xas, void *entry)
 	}
 
 	update_node(xas, node, count, values);
-	return first;
+	return xa_ret_void(first);
 }
 EXPORT_SYMBOL_GPL(xas_store);
 
@@ -884,7 +1137,7 @@ EXPORT_SYMBOL_GPL(xas_get_mark);
  */
 void xas_set_mark(const struct xa_state *xas, xa_mark_t mark)
 {
-	struct xa_node *node = xas->xa_node;
+	xa_node_null_t node = xas->xa_node;
 	unsigned int offset = xas->xa_offset;
 
 	if (xas_invalid(xas))
@@ -913,7 +1166,7 @@ EXPORT_SYMBOL_GPL(xas_set_mark);
  */
 void xas_clear_mark(const struct xa_state *xas, xa_mark_t mark)
 {
-	struct xa_node *node = xas->xa_node;
+	xa_node_null_t node = xas->xa_node;
 	unsigned int offset = xas->xa_offset;
 
 	if (xas_invalid(xas))
@@ -1278,12 +1531,12 @@ EXPORT_SYMBOL_GPL(xas_try_split);
  */
 void xas_pause(struct xa_state *xas)
 {
-	struct xa_node *node = xas->xa_node;
+	xa_node_null_t node = xas->xa_node;
 
 	if (xas_invalid(xas))
 		return;
 
-	xas->xa_node = XAS_RESTART;
+	xas->xa_node = XA_LOCAL_RESTART;
 	if (node) {
 		unsigned long offset = xas->xa_offset;
 		while (++offset < XA_CHUNK_SIZE) {
@@ -1293,7 +1546,7 @@ void xas_pause(struct xa_state *xas)
 		xas->xa_index &= ~0UL << node->shift;
 		xas->xa_index += (offset - xas->xa_offset) << node->shift;
 		if (xas->xa_index == 0)
-			xas->xa_node = XAS_BOUNDS;
+			xas->xa_node = XA_LOCAL_BOUNDS;
 	} else {
 		xas->xa_index++;
 	}
@@ -1309,7 +1562,8 @@ EXPORT_SYMBOL_GPL(xas_pause);
  */
 void *__xas_prev(struct xa_state *xas)
 {
-	void *entry;
+	xa_null_ptr_t entry;
+	xa_node_null_t node;
 
 	if (!xas_frozen(xas->xa_node))
 		xas->xa_index--;
@@ -1318,22 +1572,33 @@ void *__xas_prev(struct xa_state *xas)
 	if (xas_not_node(xas->xa_node))
 		return xas_load(xas);
 
-	if (xas->xa_offset != get_offset(xas->xa_index, xas->xa_node))
+	node = xas->xa_node;
+	if (!node)
+		return set_bounds(xas);
+
+	if (xas->xa_offset != get_offset(xas->xa_index, node))
 		xas->xa_offset--;
 
 	while (xas->xa_offset == 255) {
-		xas->xa_offset = xas->xa_node->offset - 1;
-		xas->xa_node = xa_parent(xas->xa, xas->xa_node);
-		if (!xas->xa_node)
+		xas->xa_offset = node->offset - 1;
+		node = xa_parent(xas->xa, node);
+		xas->xa_node = node;
+		if (!node)
 			return set_bounds(xas);
 	}
 
 	for (;;) {
-		entry = xa_entry(xas->xa, xas->xa_node, xas->xa_offset);
-		if (!xa_is_node(entry))
-			return entry;
+		struct xa_node *cur;
 
-		xas->xa_node = xa_to_node(entry);
+		if (!node)
+			return set_bounds(xas);
+		cur = node;
+		entry = xa_entry(xas->xa, cur, xas->xa_offset);
+		if (!xa_null_is_node(entry))
+			return xa_ret_void(entry);
+
+		node = xa_null_to_node(entry);
+		xas->xa_node = node;
 		xas_set_offset(xas);
 	}
 }
@@ -1348,7 +1613,8 @@ EXPORT_SYMBOL_GPL(__xas_prev);
  */
 void *__xas_next(struct xa_state *xas)
 {
-	void *entry;
+	xa_null_ptr_t entry;
+	xa_node_null_t node;
 
 	if (!xas_frozen(xas->xa_node))
 		xas->xa_index++;
@@ -1357,22 +1623,33 @@ void *__xas_next(struct xa_state *xas)
 	if (xas_not_node(xas->xa_node))
 		return xas_load(xas);
 
-	if (xas->xa_offset != get_offset(xas->xa_index, xas->xa_node))
+	node = xas->xa_node;
+	if (!node)
+		return set_bounds(xas);
+
+	if (xas->xa_offset != get_offset(xas->xa_index, node))
 		xas->xa_offset++;
 
 	while (xas->xa_offset == XA_CHUNK_SIZE) {
-		xas->xa_offset = xas->xa_node->offset + 1;
-		xas->xa_node = xa_parent(xas->xa, xas->xa_node);
-		if (!xas->xa_node)
+		xas->xa_offset = node->offset + 1;
+		node = xa_parent(xas->xa, node);
+		xas->xa_node = node;
+		if (!node)
 			return set_bounds(xas);
 	}
 
 	for (;;) {
-		entry = xa_entry(xas->xa, xas->xa_node, xas->xa_offset);
-		if (!xa_is_node(entry))
-			return entry;
+		struct xa_node *cur;
 
-		xas->xa_node = xa_to_node(entry);
+		if (!node)
+			return set_bounds(xas);
+		cur = node;
+		entry = xa_entry(xas->xa, cur, xas->xa_offset);
+		if (!xa_null_is_node(entry))
+			return xa_ret_void(entry);
+
+		node = xa_null_to_node(entry);
+		xas->xa_node = node;
 		xas_set_offset(xas);
 	}
 }
@@ -1396,20 +1673,20 @@ EXPORT_SYMBOL_GPL(__xas_next);
  */
 void *xas_find(struct xa_state *xas, unsigned long max)
 {
-	void *entry;
+	xa_null_ptr_t entry;
 
-	if (xas_error(xas) || xas->xa_node == XAS_BOUNDS)
-		return NULL;
+	if (xas_error(xas) || xas->xa_node == XA_LOCAL_BOUNDS)
+		return xa_null_void();
 	if (xas->xa_index > max)
 		return set_bounds(xas);
 
 	if (!xas->xa_node) {
 		xas->xa_index = 1;
 		return set_bounds(xas);
-	} else if (xas->xa_node == XAS_RESTART) {
+	} else if (xas->xa_node == XA_LOCAL_RESTART) {
 		entry = xas_load(xas);
-		if (entry || xas_not_node(xas->xa_node))
-			return entry;
+		if (entry || !xas->xa_node || xas_not_node(xas->xa_node))
+			return xa_ret_void(entry);
 	} else if (xas->xa_offset != get_offset(xas->xa_index, xas->xa_node)) {
 		if (!xas->xa_node->shift)
 			xas->xa_offset = ((xas->xa_index - 1) & XA_CHUNK_MASK) + 1;
@@ -1427,20 +1704,20 @@ void *xas_find(struct xa_state *xas, unsigned long max)
 		}
 
 		entry = xa_entry(xas->xa, xas->xa_node, xas->xa_offset);
-		if (xa_is_node(entry)) {
-			xas->xa_node = xa_to_node(entry);
+		if (xa_null_is_node(entry)) {
+			xas->xa_node = xa_null_to_node(entry);
 			xas->xa_offset = 0;
 			continue;
 		}
-		if (entry && !xa_is_sibling(entry))
-			return entry;
+		if (entry && !xa_null_is_sibling(entry))
+			return xa_ret_void(entry);
 
 		xas_next_offset(xas);
 	}
 
 	if (!xas->xa_node)
-		xas->xa_node = XAS_BOUNDS;
-	return NULL;
+		xas->xa_node = XA_LOCAL_BOUNDS;
+	return xa_null_void();
 }
 EXPORT_SYMBOL_GPL(xas_find);
 
@@ -1469,10 +1746,11 @@ void *xas_find_marked(struct xa_state *xas, unsigned long max, xa_mark_t mark)
 {
 	bool advance = true;
 	unsigned int offset;
-	void *entry;
+	xa_null_ptr_t entry;
+	xa_node_null_t node;
 
 	if (xas_error(xas))
-		return NULL;
+		return xa_null_void();
 	if (xas->xa_index > max)
 		goto max;
 
@@ -1482,33 +1760,41 @@ void *xas_find_marked(struct xa_state *xas, unsigned long max, xa_mark_t mark)
 	} else if (xas_top(xas->xa_node)) {
 		advance = false;
 		entry = xa_head(xas->xa);
-		xas->xa_node = NULL;
+		xas_clear_node(xas);
 		if (xas->xa_index > max_index(entry))
 			goto out;
-		if (!xa_is_node(entry)) {
+		if (!xa_null_is_node(entry)) {
 			if (xa_marked(xas->xa, mark))
-				return entry;
+				return xa_ret_void(entry);
 			xas->xa_index = 1;
 			goto out;
 		}
-		xas->xa_node = xa_to_node(entry);
-		xas->xa_offset = xas->xa_index >> xas->xa_node->shift;
+		{
+			struct xa_node *top_node = xa_null_to_node(entry);
+
+			xas->xa_node = top_node;
+			xas->xa_offset = xas->xa_index >> top_node->shift;
+		}
 	}
 
 	while (xas->xa_index <= max) {
+		node = xas->xa_node;
+		if (!node)
+			break;
 		if (unlikely(xas->xa_offset == XA_CHUNK_SIZE)) {
-			xas->xa_offset = xas->xa_node->offset + 1;
-			xas->xa_node = xa_parent(xas->xa, xas->xa_node);
-			if (!xas->xa_node)
+			xas->xa_offset = node->offset + 1;
+			node = xa_parent(xas->xa, node);
+			xas->xa_node = node;
+			if (!node)
 				break;
 			advance = false;
 			continue;
 		}
 
 		if (!advance) {
-			entry = xa_entry(xas->xa, xas->xa_node, xas->xa_offset);
-			if (xa_is_sibling(entry)) {
-				xas->xa_offset = xa_to_sibling(entry);
+			entry = xa_entry(xas->xa, node, xas->xa_offset);
+			if (xa_null_is_sibling(entry)) {
+				xas->xa_offset = xa_null_to_sibling(entry);
 				xas_move_index(xas, xas->xa_offset);
 			}
 		}
@@ -1525,14 +1811,15 @@ void *xas_find_marked(struct xa_state *xas, unsigned long max, xa_mark_t mark)
 				continue;
 		}
 
-		entry = xa_entry(xas->xa, xas->xa_node, xas->xa_offset);
+		entry = xa_entry(xas->xa, node, xas->xa_offset);
 		if (!entry && !(xa_track_free(xas->xa) && mark == XA_FREE_MARK))
 			continue;
-		if (xa_is_sibling(entry))
+		if (xa_null_is_sibling(entry))
 			continue;
-		if (!xa_is_node(entry))
-			return entry;
-		xas->xa_node = xa_to_node(entry);
+		if (!xa_null_is_node(entry))
+			return xa_ret_void(entry);
+		node = xa_null_to_node(entry);
+		xas->xa_node = node;
 		xas_set_offset(xas);
 	}
 
@@ -1541,8 +1828,8 @@ out:
 		goto max;
 	return set_bounds(xas);
 max:
-	xas->xa_node = XAS_RESTART;
-	return NULL;
+	xas->xa_node = XA_LOCAL_RESTART;
+	return xa_null_void();
 }
 EXPORT_SYMBOL_GPL(xas_find_marked);
 
@@ -1557,53 +1844,61 @@ EXPORT_SYMBOL_GPL(xas_find_marked);
  */
 void *xas_find_conflict(struct xa_state *xas)
 {
-	void *curr;
+	xa_null_ptr_t curr;
+	xa_node_null_t node;
 
 	if (xas_error(xas))
-		return NULL;
+		return xa_null_void();
 
 	if (!xas->xa_node)
-		return NULL;
+		return xa_null_void();
 
 	if (xas_top(xas->xa_node)) {
 		curr = xas_start(xas);
 		if (!curr)
-			return NULL;
-		while (xa_is_node(curr)) {
-			struct xa_node *node = xa_to_node(curr);
-			curr = xas_descend(xas, node);
+			return xa_null_void();
+		while (xa_null_is_node(curr)) {
+			struct xa_node *cnode = xa_null_to_node(curr);
+			curr = xas_descend(xas, cnode);
 		}
 		if (curr)
-			return curr;
+			return xa_ret_void(curr);
 	}
 
-	if (xas->xa_node->shift > xas->xa_shift)
-		return NULL;
+	node = xas->xa_node;
+	if (!node || node->shift > xas->xa_shift)
+		return xa_null_void();
 
 	for (;;) {
-		if (xas->xa_node->shift == xas->xa_shift) {
+		struct xa_node *cur;
+
+		if (!node)
+			break;
+		cur = node;
+		if (cur->shift == xas->xa_shift) {
 			if ((xas->xa_offset & xas->xa_sibs) == xas->xa_sibs)
 				break;
 		} else if (xas->xa_offset == XA_CHUNK_MASK) {
-			xas->xa_offset = xas->xa_node->offset;
-			xas->xa_node = xa_parent_locked(xas->xa, xas->xa_node);
-			if (!xas->xa_node)
-				break;
+			xas->xa_offset = cur->offset;
+			node = xa_parent_locked(xas->xa, cur);
+			xas->xa_node = node;
 			continue;
 		}
-		curr = xa_entry_locked(xas->xa, xas->xa_node, ++xas->xa_offset);
-		if (xa_is_sibling(curr))
+		curr = xa_entry_locked(xas->xa, cur, ++xas->xa_offset);
+		if (xa_null_is_sibling(curr))
 			continue;
-		while (xa_is_node(curr)) {
-			xas->xa_node = xa_to_node(curr);
+		while (xa_null_is_node(curr)) {
+			cur = xa_null_to_node(curr);
+			xas->xa_node = cur;
 			xas->xa_offset = 0;
-			curr = xa_entry_locked(xas->xa, xas->xa_node, 0);
+			curr = xa_entry_locked(xas->xa, cur, 0);
 		}
+		node = cur;
 		if (curr)
-			return curr;
+			return xa_ret_void(curr);
 	}
 	xas->xa_offset -= xas->xa_sibs;
-	return NULL;
+	return xa_null_void();
 }
 EXPORT_SYMBOL_GPL(xas_find_conflict);
 
@@ -1617,23 +1912,23 @@ EXPORT_SYMBOL_GPL(xas_find_conflict);
  */
 void *xa_load(struct xarray *xa, unsigned long index)
 {
-	XA_STATE(xas, xa, index);
-	void *entry;
+	XA_LOCAL_STATE(xas, xa, index);
+	xa_null_ptr_t entry;
 
 	rcu_read_lock();
 	do {
 		entry = xa_zero_to_null(xas_load(&xas));
-	} while (xas_retry(&xas, entry));
+	} while (xa_null_retry(&xas, entry));
 	rcu_read_unlock();
 
-	return entry;
+	return xa_ret_void(entry);
 }
 EXPORT_SYMBOL(xa_load);
 
-static void *xas_result(struct xa_state *xas, void *curr)
+static xa_null_ptr_t xas_result(struct xa_state *xas, xa_null_ptr_t curr)
 {
 	if (xas_error(xas))
-		curr = xas->xa_node;
+		curr = xa_node_to_void(xas->xa_node);
 	return curr;
 }
 
@@ -1651,8 +1946,9 @@ static void *xas_result(struct xa_state *xas, void *curr)
  */
 void *__xa_erase(struct xarray *xa, unsigned long index)
 {
-	XA_STATE(xas, xa, index);
-	return xas_result(&xas, xa_zero_to_null(xas_store(&xas, NULL)));
+	XA_LOCAL_STATE(xas, xa, index);
+	return xa_ret_void(xas_result(&xas,
+			xa_zero_to_null(xas_store(&xas, xa_null_void()))));
 }
 EXPORT_SYMBOL(__xa_erase);
 
@@ -1670,13 +1966,13 @@ EXPORT_SYMBOL(__xa_erase);
  */
 void *xa_erase(struct xarray *xa, unsigned long index)
 {
-	void *entry;
+	xa_null_ptr_t entry;
 
 	xa_lock(xa);
 	entry = __xa_erase(xa, index);
 	xa_unlock(xa);
 
-	return entry;
+	return xa_ret_void(entry);
 }
 EXPORT_SYMBOL(xa_erase);
 
@@ -1695,13 +1991,13 @@ EXPORT_SYMBOL(xa_erase);
  * release and reacquire xa_lock if @gfp flags permit.
  * Return: The old entry at this index or xa_err() if an error happened.
  */
-void *__xa_store(struct xarray *xa, unsigned long index, void *entry, gfp_t gfp)
+void *__xa_store(struct xarray *xa, unsigned long index, void *__safec_nullable entry, gfp_t gfp)
 {
-	XA_STATE(xas, xa, index);
-	void *curr;
+	XA_LOCAL_STATE(xas, xa, index);
+	xa_null_ptr_t curr;
 
-	if (WARN_ON_ONCE(xa_is_advanced(entry)))
-		return XA_ERROR(-EINVAL);
+	if (WARN_ON_ONCE(xa_null_is_advanced(entry)))
+		return xa_error_void(-EINVAL);
 	if (xa_track_free(xa) && !entry)
 		entry = XA_ZERO_ENTRY;
 
@@ -1711,7 +2007,7 @@ void *__xa_store(struct xarray *xa, unsigned long index, void *entry, gfp_t gfp)
 			xas_clear_mark(&xas, XA_FREE_MARK);
 	} while (__xas_nomem(&xas, gfp));
 
-	return xas_result(&xas, xa_zero_to_null(curr));
+	return xa_ret_void(xas_result(&xas, xa_zero_to_null(curr)));
 }
 EXPORT_SYMBOL(__xa_store);
 
@@ -1732,20 +2028,21 @@ EXPORT_SYMBOL(__xa_store);
  * cannot be stored in an XArray, or xa_err(-ENOMEM) if memory allocation
  * failed.
  */
-void *xa_store(struct xarray *xa, unsigned long index, void *entry, gfp_t gfp)
+void *xa_store(struct xarray *xa, unsigned long index, void *__safec_nullable entry, gfp_t gfp)
 {
-	void *curr;
+	xa_null_ptr_t curr;
 
 	xa_lock(xa);
 	curr = __xa_store(xa, index, entry, gfp);
 	xa_unlock(xa);
 
-	return curr;
+	return xa_ret_void(curr);
 }
 EXPORT_SYMBOL(xa_store);
 
-static inline void *__xa_cmpxchg_raw(struct xarray *xa, unsigned long index,
-			void *old, void *entry, gfp_t gfp);
+static inline xa_null_ptr_t __xa_cmpxchg_raw(struct xarray *xa,
+			unsigned long index, xa_null_ptr_t old,
+			xa_null_ptr_t entry, gfp_t gfp);
 
 /**
  * __xa_cmpxchg() - Conditionally replace an entry in the XArray.
@@ -1766,26 +2063,28 @@ static inline void *__xa_cmpxchg_raw(struct xarray *xa, unsigned long index,
  * release and reacquire xa_lock if @gfp flags permit.
  * Return: The old value at this index or xa_err() if an error happened.
  */
-void *__xa_cmpxchg(struct xarray *xa, unsigned long index,
-			void *old, void *entry, gfp_t gfp)
+void *__safec_nullable __xa_cmpxchg(struct xarray *xa, unsigned long index,
+			void *__safec_nullable old,
+			void *__safec_nullable entry, gfp_t gfp)
 {
 	return xa_zero_to_null(__xa_cmpxchg_raw(xa, index, old, entry, gfp));
 }
 EXPORT_SYMBOL(__xa_cmpxchg);
 
-static inline void *__xa_cmpxchg_raw(struct xarray *xa, unsigned long index,
-			void *old, void *entry, gfp_t gfp)
+static inline xa_null_ptr_t __xa_cmpxchg_raw(struct xarray *xa,
+			unsigned long index, xa_null_ptr_t old,
+			xa_null_ptr_t entry, gfp_t gfp)
 {
-	XA_STATE(xas, xa, index);
-	void *curr;
+	XA_LOCAL_STATE(xas, xa, index);
+	xa_null_ptr_t curr;
 
-	if (WARN_ON_ONCE(xa_is_advanced(entry)))
-		return XA_ERROR(-EINVAL);
+	if (WARN_ON_ONCE(xa_null_is_advanced(entry)))
+		return xa_error_void(-EINVAL);
 
 	do {
 		curr = xas_load(&xas);
 		if (curr == old) {
-			xas_store(&xas, entry);
+			xas_store(&xas, xa_ret_void(entry));
 			if (xa_track_free(xa) && entry && !curr)
 				xas_clear_mark(&xas, XA_FREE_MARK);
 		}
@@ -1812,7 +2111,7 @@ static inline void *__xa_cmpxchg_raw(struct xarray *xa, unsigned long index,
  */
 int __xa_insert(struct xarray *xa, unsigned long index, void *entry, gfp_t gfp)
 {
-	void *curr;
+	xa_null_ptr_t curr;
 	int errno;
 
 	if (!entry)
@@ -1876,14 +2175,14 @@ static void xas_set_range(struct xa_state *xas, unsigned long first,
  * an XArray, or xa_err(-ENOMEM) if memory allocation failed.
  */
 void *xa_store_range(struct xarray *xa, unsigned long first,
-		unsigned long last, void *entry, gfp_t gfp)
+		unsigned long last, void *__safec_nullable entry, gfp_t gfp)
 {
-	XA_STATE(xas, xa, 0);
+	XA_LOCAL_STATE(xas, xa, 0);
 
 	if (WARN_ON_ONCE(xa_is_internal(entry)))
-		return XA_ERROR(-EINVAL);
+		return xa_error_void(-EINVAL);
 	if (last < first)
-		return XA_ERROR(-EINVAL);
+		return xa_error_void(-EINVAL);
 
 	do {
 		xas_lock(&xas);
@@ -1907,7 +2206,7 @@ unlock:
 		xas_unlock(&xas);
 	} while (xas_nomem(&xas, gfp));
 
-	return xas_result(&xas, NULL);
+	return xa_ret_void(xas_result(&xas, NULL));
 }
 EXPORT_SYMBOL(xa_store_range);
 
@@ -1953,9 +2252,9 @@ EXPORT_SYMBOL_GPL(xas_get_order);
  */
 int xa_get_order(struct xarray *xa, unsigned long index)
 {
-	XA_STATE(xas, xa, index);
+	XA_LOCAL_STATE(xas, xa, index);
 	int order = 0;
-	void *entry;
+	xa_null_ptr_t entry;
 
 	rcu_read_lock();
 	entry = xas_load(&xas);
@@ -1991,7 +2290,7 @@ EXPORT_SYMBOL(xa_get_order);
 int __xa_alloc(struct xarray *xa, u32 *id, void *entry,
 		struct xa_limit limit, gfp_t gfp)
 {
-	XA_STATE(xas, xa, 0);
+	XA_LOCAL_STATE(xas, xa, 0);
 
 	if (WARN_ON_ONCE(xa_is_advanced(entry)))
 		return -EINVAL;
@@ -2004,7 +2303,7 @@ int __xa_alloc(struct xarray *xa, u32 *id, void *entry,
 	do {
 		xas.xa_index = limit.min;
 		xas_find_marked(&xas, limit.max, XA_FREE_MARK);
-		if (xas.xa_node == XAS_RESTART)
+		if (xas.xa_node == XA_LOCAL_RESTART)
 			xas_set_err(&xas, -EBUSY);
 		else
 			*id = xas.xa_index;
@@ -2081,8 +2380,8 @@ EXPORT_SYMBOL(__xa_alloc_cyclic);
  */
 void __xa_set_mark(struct xarray *xa, unsigned long index, xa_mark_t mark)
 {
-	XA_STATE(xas, xa, index);
-	void *entry = xas_load(&xas);
+	XA_LOCAL_STATE(xas, xa, index);
+	xa_null_ptr_t entry = xas_load(&xas);
 
 	if (entry)
 		xas_set_mark(&xas, mark);
@@ -2099,8 +2398,8 @@ EXPORT_SYMBOL(__xa_set_mark);
  */
 void __xa_clear_mark(struct xarray *xa, unsigned long index, xa_mark_t mark)
 {
-	XA_STATE(xas, xa, index);
-	void *entry = xas_load(&xas);
+	XA_LOCAL_STATE(xas, xa, index);
+	xa_null_ptr_t entry = xas_load(&xas);
 
 	if (entry)
 		xas_clear_mark(&xas, mark);
@@ -2121,15 +2420,15 @@ EXPORT_SYMBOL(__xa_clear_mark);
  */
 bool xa_get_mark(struct xarray *xa, unsigned long index, xa_mark_t mark)
 {
-	XA_STATE(xas, xa, index);
-	void *entry;
+	XA_LOCAL_STATE(xas, xa, index);
+	xa_null_ptr_t entry;
 
 	rcu_read_lock();
 	entry = xas_start(&xas);
 	while (xas_get_mark(&xas, mark)) {
-		if (!xa_is_node(entry))
+		if (!xa_null_is_node(entry))
 			goto found;
-		entry = xas_descend(&xas, xa_to_node(entry));
+		entry = xas_descend(&xas, xa_null_to_node(entry));
 	}
 	rcu_read_unlock();
 	return false;
@@ -2195,8 +2494,8 @@ EXPORT_SYMBOL(xa_clear_mark);
 void *xa_find(struct xarray *xa, unsigned long *indexp,
 			unsigned long max, xa_mark_t filter)
 {
-	XA_STATE(xas, xa, *indexp);
-	void *entry;
+	XA_LOCAL_STATE(xas, xa, *indexp);
+	xa_null_ptr_t entry;
 
 	rcu_read_lock();
 	do {
@@ -2209,13 +2508,13 @@ void *xa_find(struct xarray *xa, unsigned long *indexp,
 
 	if (entry)
 		*indexp = xas.xa_index;
-	return entry;
+	return xa_ret_void(entry);
 }
 EXPORT_SYMBOL(xa_find);
 
 static bool xas_sibling(struct xa_state *xas)
 {
-	struct xa_node *node = xas->xa_node;
+	xa_node_null_t node = xas->xa_node;
 	unsigned long mask;
 
 	if (!IS_ENABLED(CONFIG_XARRAY_MULTI) || !node)
@@ -2245,11 +2544,11 @@ static bool xas_sibling(struct xa_state *xas)
 void *xa_find_after(struct xarray *xa, unsigned long *indexp,
 			unsigned long max, xa_mark_t filter)
 {
-	XA_STATE(xas, xa, *indexp + 1);
-	void *entry;
+	XA_LOCAL_STATE(xas, xa, *indexp + 1);
+	xa_null_ptr_t entry;
 
 	if (xas.xa_index == 0)
-		return NULL;
+		return xa_null_void();
 
 	rcu_read_lock();
 	for (;;) {
@@ -2269,21 +2568,22 @@ void *xa_find_after(struct xarray *xa, unsigned long *indexp,
 
 	if (entry)
 		*indexp = xas.xa_index;
-	return entry;
+	return xa_ret_void(entry);
 }
 EXPORT_SYMBOL(xa_find_after);
 
-static unsigned int xas_extract_present(struct xa_state *xas, void **dst,
+static unsigned int xas_extract_present(struct xa_state *xas,
+			void *__single *__bidi_indexable dst,
 			unsigned long max, unsigned int n)
 {
-	void *entry;
+	xa_null_ptr_t entry;
 	unsigned int i = 0;
 
 	rcu_read_lock();
 	xas_for_each(xas, entry, max) {
 		if (xas_retry(xas, entry))
 			continue;
-		dst[i++] = entry;
+		dst[i++] = xa_ret_void(entry);
 		if (i == n)
 			break;
 	}
@@ -2292,17 +2592,18 @@ static unsigned int xas_extract_present(struct xa_state *xas, void **dst,
 	return i;
 }
 
-static unsigned int xas_extract_marked(struct xa_state *xas, void **dst,
+static unsigned int xas_extract_marked(struct xa_state *xas,
+			void *__single *__bidi_indexable dst,
 			unsigned long max, unsigned int n, xa_mark_t mark)
 {
-	void *entry;
+	xa_null_ptr_t entry;
 	unsigned int i = 0;
 
 	rcu_read_lock();
 	xas_for_each_marked(xas, entry, max, mark) {
 		if (xas_retry(xas, entry))
 			continue;
-		dst[i++] = entry;
+		dst[i++] = xa_ret_void(entry);
 		if (i == n)
 			break;
 	}
@@ -2342,14 +2643,25 @@ static unsigned int xas_extract_marked(struct xa_state *xas, void **dst,
 unsigned int xa_extract(struct xarray *xa, void **dst, unsigned long start,
 			unsigned long max, unsigned int n, xa_mark_t filter)
 {
-	XA_STATE(xas, xa, start);
+	XA_LOCAL_STATE(xas, xa, start);
+#ifdef __SAFE_C__
+	void *__single *__bidi_indexable safe_dst;
+#else
+	void **safe_dst = dst;
+#endif
 
 	if (!n)
 		return 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		safe_dst = __unsafe_forge_bidi_indexable(
+			void *__single *, dst, (size_t)n * sizeof(void *));
+	}
+#endif
 	if ((__force unsigned int)filter < XA_MAX_MARKS)
-		return xas_extract_marked(&xas, dst, max, n, filter);
-	return xas_extract_present(&xas, dst, max, n);
+		return xas_extract_marked(&xas, safe_dst, max, n, filter);
+	return xas_extract_present(&xas, safe_dst, max, n);
 }
 EXPORT_SYMBOL(xa_extract);
 
@@ -2369,10 +2681,11 @@ void xa_delete_node(struct xa_node *node, xa_update_node_t update)
 		.xa_shift = node->shift + XA_CHUNK_SHIFT,
 		.xa_offset = node->offset,
 		.xa_node = xa_parent_locked(node->array, node),
+		.xa_alloc = NULL,
 		.xa_update = update,
 	};
 
-	xas_store(&xas, NULL);
+	xas_store(&xas, xa_null_void());
 }
 EXPORT_SYMBOL_GPL(xa_delete_node);	/* For the benefit of the test suite */
 
@@ -2388,11 +2701,11 @@ EXPORT_SYMBOL_GPL(xa_delete_node);	/* For the benefit of the test suite */
  */
 void xa_destroy(struct xarray *xa)
 {
-	XA_STATE(xas, xa, 0);
+	XA_LOCAL_STATE(xas, xa, 0);
 	unsigned long flags;
-	void *entry;
+	xa_null_ptr_t entry;
 
-	xas.xa_node = NULL;
+	xas_clear_node(&xas);
 	xas_lock_irqsave(&xas, flags);
 	entry = xa_head_locked(xa);
 	RCU_INIT_POINTER(xa->xa_head, NULL);
@@ -2400,8 +2713,8 @@ void xa_destroy(struct xarray *xa)
 	if (xa_zero_busy(xa))
 		xa_mark_clear(xa, XA_FREE_MARK);
 	/* lockdep checks we're still holding the lock in xas_free_nodes() */
-	if (xa_is_node(entry))
-		xas_free_nodes(&xas, xa_to_node(entry));
+	if (xa_null_is_node(entry))
+		xas_free_nodes(&xas, xa_null_to_node(entry));
 	xas_unlock_irqrestore(&xas, flags);
 }
 EXPORT_SYMBOL(xa_destroy);

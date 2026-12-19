@@ -19,7 +19,16 @@ unsigned long preset_lpj;
 
 static int __init lpj_setup(char *str)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+	return kstrtoul(s, 0, &preset_lpj) == 0;
+#else
 	return kstrtoul(str, 0, &preset_lpj) == 0;
+#endif
 }
 
 __setup("lpj=", lpj_setup);
@@ -260,7 +269,11 @@ static DEFINE_PER_CPU(unsigned long, cpu_loops_per_jiffy) = { 0 };
  * Architectures should override this function if a faster calibration
  * method is available.
  */
+#if defined(__SAFE_C__) && defined(CONFIG_X86) && !defined(CONFIG_SMP)
+unsigned long calibrate_delay_is_known(void)
+#else
 unsigned long __attribute__((weak)) calibrate_delay_is_known(void)
+#endif
 {
 	return 0;
 }
@@ -270,14 +283,22 @@ unsigned long __attribute__((weak)) calibrate_delay_is_known(void)
  * architectures to stop accepting delay timer registrations after this point.
  */
 
+#if defined(__SAFE_C__) && defined(CONFIG_X86)
+void calibration_delay_done(void)
+#else
 void __attribute__((weak)) calibration_delay_done(void)
+#endif
 {
 }
 
 void calibrate_delay(void)
 {
 	unsigned long lpj;
+#ifdef __SAFE_C__
+	static _Atomic int printed;
+#else
 	static bool printed;
+#endif
 	int this_cpu = smp_processor_id();
 
 	if (per_cpu(cpu_loops_per_jiffy, this_cpu)) {

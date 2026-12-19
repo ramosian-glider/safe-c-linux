@@ -26,6 +26,10 @@
 
 #include "mm_internal.h"
 
+#ifdef __SAFE_C__
+struct mm_struct __safec_loaded_mm_switching;
+#endif
+
 #ifdef CONFIG_PARAVIRT
 # define STATIC_NOPV
 #else
@@ -469,11 +473,12 @@ static void consider_global_asid(struct mm_struct *mm)
 static void finish_asid_transition(struct flush_tlb_info *info)
 {
 	struct mm_struct *mm = info->mm;
-	int bc_asid = mm_global_asid(mm);
+	int bc_asid;
 	int cpu;
 
-	if (!mm_in_asid_transition(mm))
+	if (!mm || !mm_in_asid_transition(mm))
 		return;
+	bc_asid = mm_global_asid(mm);
 
 	for_each_cpu(cpu, mm_cpumask(mm)) {
 		/*
@@ -508,8 +513,13 @@ static void finish_asid_transition(struct flush_tlb_info *info)
 static void broadcast_tlb_flush(struct flush_tlb_info *info)
 {
 	bool pmd = info->stride_shift == PMD_SHIFT;
-	unsigned long asid = mm_global_asid(info->mm);
+	struct mm_struct *mm = info->mm;
+	unsigned long asid;
 	unsigned long addr = info->start;
+
+	if (!mm)
+		return;
+	asid = mm_global_asid(mm);
 
 	/*
 	 * TLB flushes with INVLPGB are kicked off asynchronously.
@@ -548,6 +558,24 @@ static void broadcast_tlb_flush(struct flush_tlb_info *info)
  *
  * See SWITCH_TO_USER_CR3.
  */
+static inline void tlb_mark_user_pcid_flush(u16 asid)
+{
+	__unsafe {
+		__set_bit(kern_pcid(asid),
+			  (unsigned long *)this_cpu_ptr(&cpu_tlbstate.user_pcid_flush_mask));
+	}
+}
+
+static __always_inline struct flush_tlb_info *tlb_info_from_arg(void *data)
+{
+	__unsafe { return data; }
+}
+
+static __always_inline void *tlb_info_to_arg(const struct flush_tlb_info *info)
+{
+	__unsafe { return (void *)info; }
+}
+
 static inline void invalidate_user_asid(u16 asid)
 {
 	/* There is no user ASID if address space separation is off */
@@ -564,8 +592,7 @@ static inline void invalidate_user_asid(u16 asid)
 	if (!cpu_feature_enabled(X86_FEATURE_PTI))
 		return;
 
-	__set_bit(kern_pcid(asid),
-		  (unsigned long *)this_cpu_ptr(&cpu_tlbstate.user_pcid_flush_mask));
+	tlb_mark_user_pcid_flush(asid);
 }
 
 static void load_new_mm_cr3(pgd_t *pgdir, u16 new_asid, unsigned long lam,
@@ -606,12 +633,13 @@ void leave_mm(void)
 	/* Warn if we're not lazy. */
 	WARN_ON(!this_cpu_read(cpu_tlbstate_shared.is_lazy));
 
-	switch_mm(NULL, &init_mm, NULL);
+	switch_mm(NULL, &init_mm, (struct task_struct *__safec_nullable)0);
 }
 EXPORT_SYMBOL_GPL(leave_mm);
 
-void switch_mm(struct mm_struct *prev, struct mm_struct *next,
-	       struct task_struct *tsk)
+void switch_mm(struct mm_struct *__safec_nullable prev,
+	       struct mm_struct *next,
+	       struct task_struct *__safec_nullable tsk)
 {
 	unsigned long flags;
 
@@ -786,8 +814,9 @@ static inline void cr4_update_pce_mm(struct mm_struct *mm) { }
  * 'cpu_tlbstate.loaded_mm' instead because it does not always keep
  * 'current->active_mm' up to date.
  */
-void switch_mm_irqs_off(struct mm_struct *unused, struct mm_struct *next,
-			struct task_struct *tsk)
+void switch_mm_irqs_off(struct mm_struct *__safec_nullable unused,
+			struct mm_struct *next,
+			struct task_struct *__safec_nullable tsk)
 {
 	struct mm_struct *prev = this_cpu_read(cpu_tlbstate.loaded_mm);
 	u16 prev_asid = this_cpu_read(cpu_tlbstate.loaded_mm_asid);
@@ -1117,7 +1146,7 @@ static void flush_tlb_func(void *info)
 	 * - f->new_tlb_gen: the generation that the requester of the flush
 	 *                   wants us to catch up to.
 	 */
-	const struct flush_tlb_info *f = info;
+	const struct flush_tlb_info *f = tlb_info_from_arg(info);
 	struct mm_struct *loaded_mm = this_cpu_read(cpu_tlbstate.loaded_mm);
 	u32 loaded_mm_asid = this_cpu_read(cpu_tlbstate.loaded_mm_asid);
 	u64 local_tlb_gen;
@@ -1145,7 +1174,7 @@ static void flush_tlb_func(void *info)
 
 	/* Reload the ASID if transitioning into or out of a global ASID */
 	if (mm_needs_global_asid(loaded_mm, loaded_mm_asid)) {
-		switch_mm_irqs_off(NULL, loaded_mm, NULL);
+		switch_mm_irqs_off(NULL, loaded_mm, (struct task_struct *__safec_nullable)0);
 		loaded_mm_asid = this_cpu_read(cpu_tlbstate.loaded_mm_asid);
 	}
 
@@ -1166,7 +1195,7 @@ static void flush_tlb_func(void *info)
 		 * This should be rare, with native_flush_tlb_multi() skipping
 		 * IPIs to lazy TLB mode CPUs.
 		 */
-		switch_mm_irqs_off(NULL, &init_mm, NULL);
+		switch_mm_irqs_off(NULL, &init_mm, (struct task_struct *__safec_nullable)0);
 		return;
 	}
 
@@ -1282,7 +1311,7 @@ done:
 static bool should_flush_tlb(int cpu, void *data)
 {
 	struct mm_struct *loaded_mm = per_cpu(cpu_tlbstate.loaded_mm, cpu);
-	struct flush_tlb_info *info = data;
+	struct flush_tlb_info *info = tlb_info_from_arg(data);
 
 	/*
 	 * Order the 'loaded_mm' and 'is_lazy' against their
@@ -1355,10 +1384,10 @@ STATIC_NOPV void native_flush_tlb_multi(const struct cpumask *cpumask,
 	 * doing a speculative memory access.
 	 */
 	if (info->freed_tables || mm_in_asid_transition(info->mm))
-		on_each_cpu_mask(cpumask, flush_tlb_func, (void *)info, true);
+		on_each_cpu_mask(cpumask, flush_tlb_func, tlb_info_to_arg(info), true);
 	else
 		on_each_cpu_cond_mask(should_flush_tlb, flush_tlb_func,
-				(void *)info, 1, cpumask);
+				tlb_info_to_arg(info), 1, cpumask);
 }
 
 void flush_tlb_multi(const struct cpumask *cpumask,
@@ -1380,7 +1409,7 @@ void flush_tlb_multi(const struct cpumask *cpumask,
 unsigned long tlb_single_page_flush_ceiling __read_mostly = 33;
 
 static void init_flush_tlb_info(struct flush_tlb_info *info,
-				struct mm_struct *mm,
+				struct mm_struct *__safec_nullable mm,
 				unsigned long start, unsigned long end,
 				unsigned int stride_shift, bool freed_tables,
 				u64 new_tlb_gen)
@@ -1430,7 +1459,7 @@ void flush_tlb_mm_range(struct mm_struct *mm, unsigned long start,
 	} else if (mm == this_cpu_read(cpu_tlbstate.loaded_mm)) {
 		lockdep_assert_irqs_enabled();
 		local_irq_disable();
-		flush_tlb_func(&info);
+		flush_tlb_func(tlb_info_to_arg(&info));
 		local_irq_enable();
 	}
 
@@ -1484,7 +1513,7 @@ static void invlpgb_kernel_range_flush(struct flush_tlb_info *info)
 
 static void do_kernel_range_flush(void *info)
 {
-	struct flush_tlb_info *f = info;
+	struct flush_tlb_info *f = tlb_info_from_arg(info);
 	unsigned long addr;
 
 	/* flush range by one by one 'invlpg' */
@@ -1505,7 +1534,7 @@ static void kernel_tlb_flush_range(struct flush_tlb_info *info)
 	if (cpu_feature_enabled(X86_FEATURE_INVLPGB))
 		invlpgb_kernel_range_flush(info);
 	else
-		on_each_cpu(do_kernel_range_flush, info, 1);
+		on_each_cpu(do_kernel_range_flush, tlb_info_to_arg(info), 1);
 }
 
 void flush_tlb_kernel_range(unsigned long start, unsigned long end)
@@ -1706,7 +1735,7 @@ void arch_tlbbatch_flush(struct arch_tlbflush_unmap_batch *batch)
 	} else if (cpumask_test_cpu(cpu, &batch->cpumask)) {
 		lockdep_assert_irqs_enabled();
 		local_irq_disable();
-		flush_tlb_func(&info);
+		flush_tlb_func(tlb_info_to_arg(&info));
 		local_irq_enable();
 	}
 

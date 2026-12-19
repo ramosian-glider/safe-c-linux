@@ -13,8 +13,10 @@ static inline void __invpcid(unsigned long pcid, unsigned long addr,
 	 * mappings, we don't want the compiler to reorder any subsequent
 	 * memory accesses before the TLB flush.
 	 */
-	asm volatile("invpcid %[desc], %[type]"
-		     :: [desc] "m" (desc), [type] "r" (type) : "memory");
+	__unsafe {
+		asm volatile("invpcid %[desc], %[type]"
+			     :: [desc] "m" (desc), [type] "r" (type) : "memory");
+	}
 }
 
 #define INVPCID_TYPE_INDIV_ADDR		0

@@ -100,12 +100,24 @@ static inline void clear_pages(void *addr, unsigned int npages)
 	 * __clear_pages_unrolled() are part of the inline asm register
 	 * specification.
 	 */
+#ifdef __SAFE_C__
+	void *__unsafe_indexable __addr = addr;
+	__unsafe {
+		asm volatile(ALTERNATIVE_2("call __clear_pages_unrolled",
+					   "shrq $3, %%rcx; rep stosq", X86_FEATURE_REP_GOOD,
+					   "rep stosb", X86_FEATURE_ERMS)
+				: "+c" (len), "+D" (__addr)
+				: "a" (0)
+				: "cc", "memory");
+	}
+#else
 	asm volatile(ALTERNATIVE_2("call __clear_pages_unrolled",
 				   "shrq $3, %%rcx; rep stosq", X86_FEATURE_REP_GOOD,
 				   "rep stosb", X86_FEATURE_ERMS)
 			: "+c" (len), "+D" (addr), ASM_CALL_CONSTRAINT
 			: "a" (0)
 			: "cc", "memory");
+#endif
 }
 #define clear_pages clear_pages
 
@@ -137,13 +149,15 @@ KCFI_REFERENCE(copy_page);
  */
 static __always_inline unsigned long task_size_max(void)
 {
-	unsigned long ret;
+	unsigned long ret = 0;
 
-	alternative_io("movq %[small],%0","movq %[large],%0",
-			X86_FEATURE_LA57,
-			"=r" (ret),
-			[small] "i" ((1ul << 47)-PAGE_SIZE),
-			[large] "i" ((1ul << 56)-PAGE_SIZE));
+	__unsafe {
+		alternative_io("movq %[small],%0","movq %[large],%0",
+				X86_FEATURE_LA57,
+				"=r" (ret),
+				[small] "i" ((1ul << 47)-PAGE_SIZE),
+				[large] "i" ((1ul << 56)-PAGE_SIZE));
+	}
 
 	return ret;
 }

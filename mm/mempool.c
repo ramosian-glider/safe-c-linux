@@ -54,27 +54,61 @@ static int __init mempool_faul_inject_init(void)
 }
 late_initcall(mempool_faul_inject_init);
 
+#ifdef __SAFE_C__
+static inline const char *__null_terminated __mempool_prefix(int start)
+{
+	if (start > 0)
+		return "... ";
+	return "";
+}
+
+static inline const char *__null_terminated __mempool_suffix(int end, size_t size)
+{
+	if (end < size)
+		return "...";
+	return "";
+}
+#endif
+
 static void poison_error(struct mempool *pool, void *element, size_t size,
 			 size_t byte)
 {
 	const int nr = pool->curr_nr;
 	const int start = max_t(int, byte - (BITS_PER_LONG / 8), 0);
 	const int end = min_t(int, byte + (BITS_PER_LONG / 8), size);
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable base;
+#endif
 	int i;
 
 	pr_err("BUG: mempool element poison mismatch\n");
 	pr_err("Mempool %p size %zu\n", pool, size);
+#ifdef __SAFE_C__
+	__unsafe { base = __unsafe_forge_bidi_indexable(const u8 *, element, size); }
+	pr_err(" nr=%d @ %p: %s0x", nr, element, __mempool_prefix(start));
+	for (i = start; i < end; i++)
+		pr_cont("%x ", base[i]);
+	pr_cont("%s\n", __mempool_suffix(end, size));
+#else
 	pr_err(" nr=%d @ %p: %s0x", nr, element, start > 0 ? "... " : "");
 	for (i = start; i < end; i++)
 		pr_cont("%x ", *(u8 *)(element + i));
 	pr_cont("%s\n", end < size ? "..." : "");
+#endif
 	dump_stack();
 }
 
 static void __check_element(struct mempool *pool, void *element, size_t size)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable obj;
+	size_t i;
+
+	__unsafe { obj = __unsafe_forge_bidi_indexable(u8 *, element, size); }
+#else
 	u8 *obj = element;
 	size_t i;
+#endif
 
 	for (i = 0; i < size; i++) {
 		u8 exp = (i < size - 1) ? POISON_FREE : POISON_END;
@@ -97,21 +131,44 @@ static void check_element(struct mempool *pool, void *element)
 	if (pool->free == mempool_kfree) {
 		__check_element(pool, element, (size_t)pool->pool_data);
 	} else if (pool->free == mempool_free_slab) {
+#ifdef __SAFE_C__
+		struct kmem_cache *__single kc;
+
+		__unsafe { kc = __unsafe_forge_single(struct kmem_cache *, pool->pool_data); }
+		__check_element(pool, element, kmem_cache_size(kc));
+#else
 		__check_element(pool, element, kmem_cache_size(pool->pool_data));
+#endif
 	} else if (pool->free == mempool_free_pages) {
 		/* Mempools backed by page allocator */
 		int order = (int)(long)pool->pool_data;
 
 #ifdef CONFIG_HIGHMEM
 		for (int i = 0; i < (1 << order); i++) {
+#ifdef __SAFE_C__
+			struct page *__single page;
+			void *__single addr;
+
+			__unsafe { page = __unsafe_forge_single(struct page *, element); }
+			addr = kmap_local_page(page + i);
+#else
 			struct page *page = (struct page *)element;
 			void *addr = kmap_local_page(page + i);
+#endif
 
 			__check_element(pool, addr, PAGE_SIZE);
 			kunmap_local(addr);
 		}
 #else
+#ifdef __SAFE_C__
+		struct page *__single page;
+		void *__single addr;
+
+		__unsafe { page = __unsafe_forge_single(struct page *, element); }
+		addr = page_address(page);
+#else
 		void *addr = page_address((struct page *)element);
+#endif
 
 		__check_element(pool, addr, PAGE_SIZE << order);
 #endif
@@ -120,7 +177,13 @@ static void check_element(struct mempool *pool, void *element)
 
 static void __poison_element(void *element, size_t size)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable obj;
+
+	__unsafe { obj = __unsafe_forge_bidi_indexable(u8 *, element, size); }
+#else
 	u8 *obj = element;
+#endif
 
 	memset(obj, POISON_FREE, size - 1);
 	obj[size - 1] = POISON_END;
@@ -136,21 +199,44 @@ static void poison_element(struct mempool *pool, void *element)
 	if (pool->alloc == mempool_kmalloc) {
 		__poison_element(element, (size_t)pool->pool_data);
 	} else if (pool->alloc == mempool_alloc_slab) {
+#ifdef __SAFE_C__
+		struct kmem_cache *__single kc;
+
+		__unsafe { kc = __unsafe_forge_single(struct kmem_cache *, pool->pool_data); }
+		__poison_element(element, kmem_cache_size(kc));
+#else
 		__poison_element(element, kmem_cache_size(pool->pool_data));
+#endif
 	} else if (pool->alloc == mempool_alloc_pages) {
 		/* Mempools backed by page allocator */
 		int order = (int)(long)pool->pool_data;
 
 #ifdef CONFIG_HIGHMEM
 		for (int i = 0; i < (1 << order); i++) {
+#ifdef __SAFE_C__
+			struct page *__single page;
+			void *__single addr;
+
+			__unsafe { page = __unsafe_forge_single(struct page *, element); }
+			addr = kmap_local_page(page + i);
+#else
 			struct page *page = (struct page *)element;
 			void *addr = kmap_local_page(page + i);
+#endif
 
 			__poison_element(addr, PAGE_SIZE);
 			kunmap_local(addr);
 		}
 #else
+#ifdef __SAFE_C__
+		struct page *__single page;
+		void *__single addr;
+
+		__unsafe { page = __unsafe_forge_single(struct page *, element); }
+		addr = page_address(page);
+#else
 		void *addr = page_address((struct page *)element);
+#endif
 
 		__poison_element(addr, PAGE_SIZE << order);
 #endif
@@ -162,9 +248,13 @@ static __always_inline bool kasan_poison_element(struct mempool *pool,
 {
 	if (pool->alloc == mempool_alloc_slab || pool->alloc == mempool_kmalloc)
 		return kasan_mempool_poison_object(element);
-	else if (pool->alloc == mempool_alloc_pages)
-		return kasan_mempool_poison_pages(element,
-						(unsigned long)pool->pool_data);
+	else if (pool->alloc == mempool_alloc_pages) {
+		__unsafe {
+			return kasan_mempool_poison_pages(
+				__unsafe_forge_single(struct page *, element),
+				(unsigned long)pool->pool_data);
+		}
+	}
 	return true;
 }
 
@@ -172,13 +262,34 @@ static void kasan_unpoison_element(struct mempool *pool, void *element)
 {
 	if (pool->alloc == mempool_kmalloc)
 		kasan_mempool_unpoison_object(element, (size_t)pool->pool_data);
-	else if (pool->alloc == mempool_alloc_slab)
+	else if (pool->alloc == mempool_alloc_slab) {
+#ifdef __SAFE_C__
+		struct kmem_cache *__single kc;
+
+		__unsafe { kc = __unsafe_forge_single(struct kmem_cache *, pool->pool_data); }
+		kasan_mempool_unpoison_object(element, kmem_cache_size(kc));
+#else
 		kasan_mempool_unpoison_object(element,
 					      kmem_cache_size(pool->pool_data));
-	else if (pool->alloc == mempool_alloc_pages)
-		kasan_mempool_unpoison_pages(element,
-					     (unsigned long)pool->pool_data);
+#endif
+	} else if (pool->alloc == mempool_alloc_pages) {
+		__unsafe {
+			kasan_mempool_unpoison_pages(
+				__unsafe_forge_single(struct page *, element),
+				(unsigned long)pool->pool_data);
+		}
+	}
 }
+
+#ifdef __SAFE_C__
+static inline void *__single *__bidi_indexable __mempool_elems(struct mempool *pool)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *__single *,
+			pool->elements, max(1, pool->min_nr) * sizeof(void *));
+	}
+}
+#endif
 
 static __always_inline void add_element(struct mempool *pool, void *element)
 {
@@ -187,13 +298,25 @@ static __always_inline void add_element(struct mempool *pool, void *element)
 	if (static_branch_unlikely(&mempool_debug_enabled))
 		poison_element(pool, element);
 
-	if (kasan_poison_element(pool, element))
+	if (kasan_poison_element(pool, element)) {
+#ifdef __SAFE_C__
+		void *__single *__bidi_indexable arr = __mempool_elems(pool);
+
+		arr[pool->curr_nr++] = element;
+#else
 		pool->elements[pool->curr_nr++] = element;
+#endif
+	}
 }
 
 static void *remove_element(struct mempool *pool)
 {
+#ifdef __SAFE_C__
+	void *__single *__bidi_indexable arr = __mempool_elems(pool);
+	void *__single element = arr[--pool->curr_nr];
+#else
 	void *element = pool->elements[--pool->curr_nr];
+#endif
 
 	BUG_ON(pool->curr_nr < 0);
 	kasan_unpoison_element(pool, element);
@@ -217,7 +340,7 @@ static void *remove_element(struct mempool *pool)
 void mempool_exit(struct mempool *pool)
 {
 	while (pool->curr_nr) {
-		void *element = remove_element(pool);
+		void *__single element = remove_element(pool);
 		pool->free(element, pool->pool_data);
 	}
 	kfree(pool->elements);
@@ -257,8 +380,11 @@ int mempool_init_node(struct mempool *pool, int min_nr,
 	 * max() used here to ensure storage for at least 1 element to support
 	 * zero minimum pool
 	 */
-	pool->elements = kmalloc_array_node(max(1, min_nr), sizeof(void *),
-					    gfp_mask, node_id);
+	__unsafe {
+		pool->elements = kmalloc_array_node(max(1, min_nr),
+						    sizeof(void *),
+						    gfp_mask, node_id);
+	}
 	if (!pool->elements)
 		return -ENOMEM;
 
@@ -267,7 +393,7 @@ int mempool_init_node(struct mempool *pool, int min_nr,
 	 * also pre-allocate 1 element for zero minimum pool.
 	 */
 	while (pool->curr_nr < max(1, pool->min_nr)) {
-		void *element;
+		void *__single element;
 
 		element = pool->alloc(gfp_mask, pool->pool_data);
 		if (unlikely(!element)) {
@@ -331,12 +457,12 @@ struct mempool *mempool_create_node_noprof(int min_nr,
 
 	pool = kmalloc_node_noprof(sizeof(*pool), gfp_mask | __GFP_ZERO, node_id);
 	if (!pool)
-		return NULL;
+		__unsafe { return NULL; }
 
 	if (mempool_init_node(pool, min_nr, alloc_fn, free_fn, pool_data,
 			      gfp_mask, node_id)) {
 		kfree(pool);
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 	return pool;
@@ -363,8 +489,8 @@ EXPORT_SYMBOL(mempool_create_node_noprof);
  */
 int mempool_resize(struct mempool *pool, int new_min_nr)
 {
-	void *element;
-	void **new_elements;
+	void *__single element;
+	void *__single *__bidi_indexable new_elements;
 	unsigned long flags;
 
 	BUG_ON(new_min_nr <= 0);
@@ -395,9 +521,29 @@ int mempool_resize(struct mempool *pool, int new_min_nr)
 		kfree(new_elements);
 		goto out;
 	}
-	memcpy(new_elements, pool->elements,
-			pool->curr_nr * sizeof(*new_elements));
-	kfree(pool->elements);
+	{
+		void *__safec_nullable *__safec_nullable old_elements =
+			pool->elements;
+
+		if (old_elements) {
+#ifdef __SAFE_C__
+			size_t copy_bytes =
+				(size_t)pool->curr_nr * sizeof(*new_elements);
+
+			__unsafe {
+				memcpy(new_elements,
+				       __unsafe_forge_bidi_indexable(
+					       const void *, old_elements,
+					       copy_bytes),
+				       copy_bytes);
+			}
+#else
+			memcpy(new_elements, old_elements,
+			       pool->curr_nr * sizeof(*new_elements));
+#endif
+		}
+		kfree(old_elements);
+	}
 	pool->elements = new_elements;
 	pool->min_nr = new_min_nr;
 
@@ -422,16 +568,45 @@ out:
 }
 EXPORT_SYMBOL(mempool_resize);
 
-static unsigned int mempool_alloc_from_pool(struct mempool *pool, void **elems,
+static unsigned int mempool_alloc_from_pool(struct mempool *pool,
+		void *__safec_nullable *elems,
 		unsigned int count, unsigned int allocated,
 		gfp_t gfp_mask)
 {
 	unsigned long flags;
 	unsigned int i;
+#ifdef __SAFE_C__
+	void *__single __safec_nullable *__bidi_indexable arr;
+
+	__unsafe {
+		arr = __unsafe_forge_bidi_indexable(void *__single __safec_nullable *,
+						    elems,
+						    (size_t)count * sizeof(void *));
+	}
+#endif
 
 	spin_lock_irqsave(&pool->lock, flags);
 	if (unlikely(pool->curr_nr < count - allocated))
 		goto fail;
+#ifdef __SAFE_C__
+	while (allocated < count)
+		arr[allocated++] = remove_element(pool);
+	spin_unlock_irqrestore(&pool->lock, flags);
+
+	/* Paired with rmb in mempool_free(), read comment there. */
+	smp_wmb();
+
+	/*
+	 * Update the allocation stack trace as this is more useful for
+	 * debugging.
+	 */
+	for (i = 0; i < count; i++) {
+		void *__single __safec_nullable el = arr[i];
+
+		if (el)
+			kmemleak_update_trace(el);
+	}
+#else
 	while (allocated < count)
 		elems[allocated++] = remove_element(pool);
 	spin_unlock_irqrestore(&pool->lock, flags);
@@ -445,6 +620,7 @@ static unsigned int mempool_alloc_from_pool(struct mempool *pool, void **elems,
 	 */
 	for (i = 0; i < count; i++)
 		kmemleak_update_trace(elems[i]);
+#endif
 	return allocated;
 
 fail:
@@ -522,12 +698,29 @@ repeat_alloc:
 	 * Try to allocate the elements using the allocation callback first as
 	 * that might succeed even when the caller's bulk allocation did not.
 	 */
+#ifdef __SAFE_C__
+	{
+		void *__single *__bidi_indexable arr;
+
+		__unsafe {
+			arr = __unsafe_forge_bidi_indexable(void *__single *, elems,
+							    (size_t)count * sizeof(void *));
+		}
+		while (allocated < count) {
+			arr[allocated] = pool->alloc(gfp_temp, pool->pool_data);
+			if (unlikely(!arr[allocated]))
+				goto use_pool;
+			allocated++;
+		}
+	}
+#else
 	while (allocated < count) {
 		elems[allocated] = pool->alloc(gfp_temp, pool->pool_data);
 		if (unlikely(!elems[allocated]))
 			goto use_pool;
 		allocated++;
 	}
+#endif
 
 	return 0;
 
@@ -558,7 +751,11 @@ EXPORT_SYMBOL_GPL(mempool_alloc_bulk_noprof);
 void *mempool_alloc_noprof(struct mempool *pool, gfp_t gfp_mask)
 {
 	gfp_t gfp_temp = mempool_adjust_gfp(&gfp_mask);
+#ifdef __SAFE_C__
+	void *__single __safec_nullable element = 0;
+#else
 	void *element;
+#endif
 
 	VM_WARN_ON_ONCE(gfp_mask & __GFP_ZERO);
 	might_alloc(gfp_mask);
@@ -591,7 +788,7 @@ repeat_alloc:
 		}
 	}
 
-	return element;
+	__unsafe { return element; }
 }
 EXPORT_SYMBOL(mempool_alloc_noprof);
 
@@ -609,10 +806,14 @@ EXPORT_SYMBOL(mempool_alloc_noprof);
  */
 void *mempool_alloc_preallocated(struct mempool *pool)
 {
+#ifdef __SAFE_C__
+	void *__single __safec_nullable element = 0;
+#else
 	void *element = NULL;
+#endif
 
 	mempool_alloc_from_pool(pool, &element, 1, 0, GFP_NOWAIT);
-	return element;
+	__unsafe { return element; }
 }
 EXPORT_SYMBOL(mempool_alloc_preallocated);
 
@@ -676,6 +877,33 @@ unsigned int mempool_free_bulk(struct mempool *pool, void **elems,
 	 * allocation of element when both min_nr and curr_nr are 0, and
 	 * any active waiters are properly awakened.
 	 */
+#ifdef __SAFE_C__
+	{
+		void *__single *__bidi_indexable arr;
+
+		__unsafe {
+			arr = __unsafe_forge_bidi_indexable(void *__single *, elems,
+							    (size_t)count * sizeof(void *));
+		}
+		if (unlikely(READ_ONCE(pool->curr_nr) < pool->min_nr)) {
+			spin_lock_irqsave(&pool->lock, flags);
+			while (pool->curr_nr < pool->min_nr && freed < count) {
+				add_element(pool, arr[freed++]);
+				added = true;
+			}
+			spin_unlock_irqrestore(&pool->lock, flags);
+		} else if (unlikely(pool->min_nr == 0 &&
+			     READ_ONCE(pool->curr_nr) == 0)) {
+			/* Handle the min_nr = 0 edge case: */
+			spin_lock_irqsave(&pool->lock, flags);
+			if (likely(pool->curr_nr == 0)) {
+				add_element(pool, arr[freed++]);
+				added = true;
+			}
+			spin_unlock_irqrestore(&pool->lock, flags);
+		}
+	}
+#else
 	if (unlikely(READ_ONCE(pool->curr_nr) < pool->min_nr)) {
 		spin_lock_irqsave(&pool->lock, flags);
 		while (pool->curr_nr < pool->min_nr && freed < count) {
@@ -693,6 +921,7 @@ unsigned int mempool_free_bulk(struct mempool *pool, void **elems,
 		}
 		spin_unlock_irqrestore(&pool->lock, flags);
 	}
+#endif
 
 	if (unlikely(added) && wq_has_sleeper(&pool->wait))
 		wake_up(&pool->wait);
@@ -723,7 +952,13 @@ EXPORT_SYMBOL(mempool_free);
  */
 void *mempool_alloc_slab(gfp_t gfp_mask, void *pool_data)
 {
+#ifdef __SAFE_C__
+	struct kmem_cache *__single mem;
+
+	__unsafe { mem = __unsafe_forge_single(struct kmem_cache *, pool_data); }
+#else
 	struct kmem_cache *mem = pool_data;
+#endif
 	VM_BUG_ON(mem->ctor);
 	return kmem_cache_alloc_noprof(mem, gfp_mask);
 }
@@ -731,7 +966,13 @@ EXPORT_SYMBOL(mempool_alloc_slab);
 
 void mempool_free_slab(void *element, void *pool_data)
 {
+#ifdef __SAFE_C__
+	struct kmem_cache *__single mem;
+
+	__unsafe { mem = __unsafe_forge_single(struct kmem_cache *, pool_data); }
+#else
 	struct kmem_cache *mem = pool_data;
+#endif
 	kmem_cache_free(mem, element);
 }
 EXPORT_SYMBOL(mempool_free_slab);
@@ -760,13 +1001,13 @@ EXPORT_SYMBOL(mempool_kfree);
 void *mempool_alloc_pages(gfp_t gfp_mask, void *pool_data)
 {
 	int order = (int)(long)pool_data;
-	return alloc_pages_noprof(gfp_mask, order);
+	__unsafe { return alloc_pages_noprof(gfp_mask, order); }
 }
 EXPORT_SYMBOL(mempool_alloc_pages);
 
 void mempool_free_pages(void *element, void *pool_data)
 {
 	int order = (int)(long)pool_data;
-	__free_pages(element, order);
+	__unsafe { __free_pages(__unsafe_forge_single(struct page *, element), order); }
 }
 EXPORT_SYMBOL(mempool_free_pages);

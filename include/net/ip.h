@@ -111,11 +111,24 @@ static inline void ipcm_init_sk(struct ipcm_cookie *ipcm,
 	ipcm->protocol = READ_ONCE(inet->inet_num);
 }
 
+#ifdef __SAFE_C__
+static inline struct inet_skb_parm *__safec_ipcb(const struct sk_buff *skb)
+{
+	__unsafe { return __unsafe_forge_single(struct inet_skb_parm *, (void *)skb->cb); }
+}
+static inline struct in_pktinfo *__safec_pktinfo_skb_cb(const struct sk_buff *skb)
+{
+	__unsafe { return __unsafe_forge_single(struct in_pktinfo *, (void *)skb->cb); }
+}
+#define IPCB(skb) __safec_ipcb((skb))
+#define PKTINFO_SKB_CB(skb) __safec_pktinfo_skb_cb((skb))
+#else
 #define IPCB(skb) ((struct inet_skb_parm*)((skb)->cb))
 #define PKTINFO_SKB_CB(skb) ((struct in_pktinfo *)((skb)->cb))
+#endif
 
 /* return enslaved device index if relevant */
-static inline int inet_sdif(const struct sk_buff *skb)
+static inline int inet_sdif(const struct sk_buff *__safec_nullable skb)
 {
 #if IS_ENABLED(CONFIG_NET_L3_MASTER_DEV)
 	if (skb && ipv4_l3mdev_skb(IPCB(skb)->flags))
@@ -182,7 +195,7 @@ int ip_do_fragment(struct net *net, struct sock *sk, struct sk_buff *skb,
 		   int (*output)(struct net *, struct sock *, struct sk_buff *));
 
 struct ip_fraglist_iter {
-	struct sk_buff	*frag;
+	struct sk_buff	*__safec_nullable frag;
 	struct iphdr	*iph;
 	int		offset;
 	unsigned int	hlen;
@@ -194,12 +207,24 @@ void ip_fraglist_prepare(struct sk_buff *skb, struct ip_fraglist_iter *iter);
 
 static inline struct sk_buff *ip_fraglist_next(struct ip_fraglist_iter *iter)
 {
+#ifdef __SAFE_C__
+	struct sk_buff *skb;
+
+	__unsafe {
+		skb = __unsafe_forge_single(struct sk_buff *, iter->frag);
+		iter->frag = skb->next;
+	}
+	skb_mark_not_on_list(skb);
+
+	return skb;
+#else
 	struct sk_buff *skb = iter->frag;
 
 	iter->frag = skb->next;
 	skb_mark_not_on_list(skb);
 
 	return skb;
+#endif
 }
 
 struct ip_frag_state {
@@ -311,7 +336,15 @@ void ip_send_unicast_reply(struct sock *sk, const struct sock *orig_sk,
 
 static inline u64 snmp_get_cpu_field(void __percpu *mib, int cpu, int offt)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return *__unsafe_forge_single(unsigned long *,
+					      (unsigned long)per_cpu_ptr(mib, cpu) +
+					      (unsigned long)offt * sizeof(unsigned long));
+	}
+#else
 	return  *(((unsigned long *)per_cpu_ptr(mib, cpu)) + offt);
+#endif
 }
 
 unsigned long snmp_fold_field(void __percpu *mib, int offt);
@@ -371,7 +404,21 @@ static inline bool inet_is_local_reserved_port(const struct net *net, unsigned s
 {
 	if (!net->ipv4.sysctl_local_reserved_ports)
 		return false;
+#ifdef __SAFE_C__
+	{
+		const unsigned long *__bidi_indexable p;
+
+		__unsafe {
+			p = __unsafe_forge_bidi_indexable(
+				const unsigned long *,
+				net->ipv4.sysctl_local_reserved_ports,
+				BITS_TO_LONGS(65536) * sizeof(unsigned long));
+		}
+		return test_bit(port, p);
+	}
+#else
 	return test_bit(port, net->ipv4.sysctl_local_reserved_ports);
+#endif
 }
 
 static inline bool sysctl_dev_name_is_allowed(const char *name)
@@ -629,6 +676,19 @@ static inline void iph_to_flow_copy_v4addrs(struct flow_keys *flow,
 static inline void ip_eth_mc_map(__be32 naddr, char *buf)
 {
 	__u32 addr=ntohl(naddr);
+#ifdef __SAFE_C__
+	char *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(char *, buf, 6); }
+	p[0]=0x01;
+	p[1]=0x00;
+	p[2]=0x5e;
+	p[5]=addr&0xFF;
+	addr>>=8;
+	p[4]=addr&0xFF;
+	addr>>=8;
+	p[3]=addr&0x7F;
+#else
 	buf[0]=0x01;
 	buf[1]=0x00;
 	buf[2]=0x5e;
@@ -637,6 +697,7 @@ static inline void ip_eth_mc_map(__be32 naddr, char *buf)
 	buf[4]=addr&0xFF;
 	addr>>=8;
 	buf[3]=addr&0x7F;
+#endif
 }
 
 /*
@@ -647,6 +708,42 @@ static inline void ip_eth_mc_map(__be32 naddr, char *buf)
 static inline void ip_ib_mc_map(__be32 naddr, const unsigned char *broadcast, char *buf)
 {
 	__u32 addr;
+#ifdef __SAFE_C__
+	const unsigned char *__bidi_indexable b;
+	char *__bidi_indexable p;
+	unsigned char scope;
+
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(const unsigned char *, broadcast, 20);
+		p = __unsafe_forge_bidi_indexable(char *, buf, 20);
+	}
+	scope = b[5] & 0xF;
+
+	p[0]  = 0;		/* Reserved */
+	p[1]  = 0xff;		/* Multicast QPN */
+	p[2]  = 0xff;
+	p[3]  = 0xff;
+	addr    = ntohl(naddr);
+	p[4]  = 0xff;
+	p[5]  = 0x10 | scope;	/* scope from broadcast address */
+	p[6]  = 0x40;		/* IPv4 signature */
+	p[7]  = 0x1b;
+	p[8]  = b[8];		/* P_Key */
+	p[9]  = b[9];
+	p[10] = 0;
+	p[11] = 0;
+	p[12] = 0;
+	p[13] = 0;
+	p[14] = 0;
+	p[15] = 0;
+	p[19] = addr & 0xff;
+	addr  >>= 8;
+	p[18] = addr & 0xff;
+	addr  >>= 8;
+	p[17] = addr & 0xff;
+	addr  >>= 8;
+	p[16] = addr & 0x0f;
+#else
 	unsigned char scope = broadcast[5] & 0xF;
 
 	buf[0]  = 0;		/* Reserved */
@@ -673,14 +770,29 @@ static inline void ip_ib_mc_map(__be32 naddr, const unsigned char *broadcast, ch
 	buf[17] = addr & 0xff;
 	addr  >>= 8;
 	buf[16] = addr & 0x0f;
+#endif
 }
 
 static inline void ip_ipgre_mc_map(__be32 naddr, const unsigned char *broadcast, char *buf)
 {
+#ifdef __SAFE_C__
+	const unsigned char *__bidi_indexable b;
+	char *__bidi_indexable p;
+
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(const unsigned char *, broadcast, 4);
+		p = __unsafe_forge_bidi_indexable(char *, buf, 4);
+	}
+	if ((b[0] | b[1] | b[2] | b[3]) != 0)
+		memcpy(p, b, 4);
+	else
+		memcpy(p, &naddr, sizeof(naddr));
+#else
 	if ((broadcast[0] | broadcast[1] | broadcast[2] | broadcast[3]) != 0)
 		memcpy(buf, broadcast, 4);
 	else
 		memcpy(buf, &naddr, sizeof(naddr));
+#endif
 }
 
 #if IS_ENABLED(CONFIG_IPV6)
@@ -693,9 +805,10 @@ static __inline__ void inet_reset_saddr(struct sock *sk)
 	WRITE_ONCE(inet_sk(sk)->inet_rcv_saddr, 0);
 #if IS_ENABLED(CONFIG_IPV6)
 	if (sk->sk_family == PF_INET6) {
-		struct ipv6_pinfo *np = inet6_sk(sk);
+		struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
 
-		memset(&np->saddr, 0, sizeof(np->saddr));
+		if (np)
+			memset(&np->saddr, 0, sizeof(np->saddr));
 		memset(&sk->sk_v6_rcv_saddr, 0, sizeof(sk->sk_v6_rcv_saddr));
 	}
 #endif

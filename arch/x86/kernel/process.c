@@ -105,7 +105,9 @@ DEFINE_PER_CPU(bool, cache_state_incoherent);
 int arch_dup_task_struct(struct task_struct *dst, struct task_struct *src)
 {
 	/* fpu_clone() will initialize the "dst_fpu" memory */
-	memcpy_and_pad(dst, arch_task_struct_size, src, sizeof(*dst), 0);
+	__unsafe {
+		memcpy_and_pad(dst, arch_task_struct_size, src, sizeof(*dst), 0);
+	}
 
 #ifdef CONFIG_VM86
 	dst->thread.vm86 = NULL;
@@ -140,7 +142,15 @@ void exit_thread(struct task_struct *tsk)
 
 static int set_new_tls(struct task_struct *p, unsigned long tls)
 {
+#ifdef __SAFE_C__
+	struct user_desc __user *__single utls;
+
+	__unsafe {
+		utls = __unsafe_forge_single(struct user_desc __user *, tls);
+	}
+#else
 	struct user_desc __user *utls = (struct user_desc __user *)tls;
+#endif
 
 	if (in_ia32_syscall())
 		return do_set_thread_area(p, -1, utls, 0);
@@ -220,8 +230,15 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 	 * update it.
 	 */
 	new_ssp = shstk_alloc_thread_stack(p, clone_flags, args->stack_size);
-	if (IS_ERR_VALUE(new_ssp))
+	if (IS_ERR_VALUE(new_ssp)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			return PTR_ERR(__unsafe_forge_single(const void *, new_ssp));
+		}
+#else
 		return PTR_ERR((void *)new_ssp);
+#endif
+	}
 
 	fpu_clone(p, clone_flags, args->fn, new_ssp);
 
@@ -426,7 +443,7 @@ void arch_setup_new_exec(void)
 		speculation_ctrl_update(read_thread_flags());
 	}
 
-	mm_reset_untag_mask(current->mm);
+	mm_reset_untag_mask(__safec_current_mm());
 }
 
 #ifdef CONFIG_X86_IOPL_IOPERM
@@ -920,10 +937,19 @@ static __cpuidle void mwait_idle(void)
 	x86_idle_clear_cpu_buffers();
 
 	if (!current_set_polling_and_test()) {
+#ifdef __SAFE_C__
+		unsigned long addr = (unsigned long)&current_thread_info()->flags;
+
+		__unsafe {
+			alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR, [addr] "a" (addr));
+			__monitor(__unsafe_forge_single(const void *, addr), 0, 0);
+		}
+#else
 		const void *addr = &current_thread_info()->flags;
 
 		alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR, [addr] "a" (addr));
 		__monitor(addr, 0, 0);
+#endif
 		if (need_resched())
 			goto out;
 
@@ -996,17 +1022,27 @@ void __init arch_post_acpi_subsys_init(void)
 
 static int __init idle_setup(char *str)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
+#endif
 	if (!str)
 		return -EINVAL;
 
-	if (!strcmp(str, "poll")) {
+#ifdef __SAFE_C__
+	__unsafe {
+		s = __unsafe_forge_null_terminated(const char *, str);
+	}
+#else
+	const char *s = str;
+#endif
+	if (!strcmp(s, "poll")) {
 		pr_info("using polling idle threads\n");
 		boot_option_idle_override = IDLE_POLL;
 		cpu_idle_poll_ctrl(true);
-	} else if (!strcmp(str, "halt")) {
+	} else if (!strcmp(s, "halt")) {
 		/* 'idle=halt' HALT for idle. C-states are disabled. */
 		boot_option_idle_override = IDLE_HALT;
-	} else if (!strcmp(str, "nomwait")) {
+	} else if (!strcmp(s, "nomwait")) {
 		/* 'idle=nomwait' disables MWAIT for idle */
 		boot_option_idle_override = IDLE_NOMWAIT;
 	} else {

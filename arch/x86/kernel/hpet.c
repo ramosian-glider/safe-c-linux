@@ -39,7 +39,7 @@ struct hpet_base {
 	unsigned int			nr_channels;
 	unsigned int			nr_clockevents;
 	unsigned int			boot_cfg;
-	struct hpet_channel		*channels;
+	struct hpet_channel		*__safec_counted_by_or_null(nr_channels) channels;
 };
 
 #define HPET_MASK			CLOCKSOURCE_MASK(32)
@@ -59,7 +59,7 @@ static DEFINE_PER_CPU(struct hpet_channel *, cpu_hpet_channel);
 static struct irq_domain		*hpet_domain;
 #endif
 
-static void __iomem			*hpet_virt_address;
+static void __iomem		*__safec_nullable hpet_virt_address;
 
 static struct hpet_base			hpet_base;
 
@@ -78,12 +78,20 @@ struct hpet_channel *clockevent_to_channel(struct clock_event_device *evt)
 
 inline unsigned int hpet_readl(unsigned int a)
 {
-	return readl(hpet_virt_address + a);
+	__unsafe {
+		return readl(__unsafe_forge_bidi_indexable(void __iomem *,
+							   hpet_virt_address,
+							   HPET_MMAP_SIZE) + a);
+	}
 }
 
 static inline void hpet_writel(unsigned int d, unsigned int a)
 {
-	writel(d, hpet_virt_address + a);
+	__unsafe {
+		writel(d, __unsafe_forge_bidi_indexable(void __iomem *,
+							hpet_virt_address,
+							HPET_MMAP_SIZE) + a);
+	}
 }
 
 static inline void hpet_set_mapping(void)
@@ -93,7 +101,8 @@ static inline void hpet_set_mapping(void)
 
 static inline void hpet_clear_mapping(void)
 {
-	iounmap(hpet_virt_address);
+	if (hpet_virt_address)
+		iounmap(hpet_virt_address);
 	hpet_virt_address = NULL;
 }
 
@@ -102,6 +111,24 @@ static inline void hpet_clear_mapping(void)
  */
 static int __init hpet_setup(char *str)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable s;
+
+	__unsafe {
+		s = str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
+	}
+	while (s) {
+		const char *__null_terminated __safec_nullable next = strchr(s, ',');
+
+		if (!strncmp("disable", s, 7))
+			boot_hpet_disable = true;
+		if (!strncmp("force", s, 5))
+			hpet_force_user = true;
+		if (!strncmp("verbose", s, 7))
+			hpet_verbose = true;
+		s = (next && *next) ? next + 1 : NULL;
+	}
+#else
 	while (str) {
 		char *next = strchr(str, ',');
 
@@ -115,6 +142,7 @@ static int __init hpet_setup(char *str)
 			hpet_verbose = true;
 		str = next;
 	}
+#endif
 	return 1;
 }
 __setup("hpet=", hpet_setup);
@@ -403,7 +431,13 @@ static void hpet_init_clockevent(struct hpet_channel *hc, unsigned int rating)
 
 	evt->rating		= rating;
 	evt->irq		= hc->irq;
+#ifdef __SAFE_C__
+	__unsafe {
+		evt->name = __unsafe_null_terminated_from_indexable(hc->name);
+	}
+#else
 	evt->name		= hc->name;
+#endif
 	evt->cpumask		= cpumask_of(hc->cpu);
 	evt->set_state_oneshot	= hpet_clkevt_set_state_oneshot;
 	evt->set_next_event	= hpet_clkevt_set_next_event;
@@ -603,8 +637,11 @@ static int hpet_assign_irq(struct irq_domain *domain, struct hpet_channel *hc,
 static int hpet_clkevt_msi_resume(struct clock_event_device *evt)
 {
 	struct hpet_channel *hc = clockevent_to_channel(evt);
-	struct irq_data *data = irq_get_irq_data(hc->irq);
+	struct irq_data *__safec_nullable data = irq_get_irq_data(hc->irq);
 	struct msi_msg msg;
+
+	if (!data)
+		return -ENODEV;
 
 	/* Restore the MSI msg and unmask the interrupt */
 	irq_chip_compose_msi_msg(data, &msg);
@@ -992,7 +1029,7 @@ int __init hpet_enable(void)
 {
 	u32 hpet_period, cfg, id, irq;
 	unsigned int i, channels;
-	struct hpet_channel *hc;
+	struct hpet_channel *__safec_nullable hc;
 	u64 freq;
 
 	if (!is_hpet_capable())
@@ -1038,13 +1075,14 @@ int __init hpet_enable(void)
 	if (IS_ENABLED(CONFIG_HPET_EMULATE_RTC) && channels < 2)
 		goto out_nohpet;
 
-	hc = kzalloc_objs(*hc, channels);
+	__unsafe {
+		hc = kzalloc_objs(*hc, channels);
+	}
 	if (!hc) {
 		pr_warn("Disabling HPET.\n");
 		goto out_nohpet;
 	}
-	hpet_base.channels = hc;
-	hpet_base.nr_channels = channels;
+	__safec_set(hpet_base.channels, hpet_base.nr_channels, hc, channels);
 
 	/* Read, store and sanitize the global configuration */
 	cfg = hpet_readl(HPET_CFG);
@@ -1094,9 +1132,10 @@ int __init hpet_enable(void)
 	return 0;
 
 out_nohpet:
-	kfree(hpet_base.channels);
-	hpet_base.channels = NULL;
-	hpet_base.nr_channels = 0;
+	__unsafe {
+		kfree(hpet_base.channels);
+		__safec_set(hpet_base.channels, hpet_base.nr_channels, NULL, 0);
+	}
 	hpet_clear_mapping();
 	hpet_address = 0;
 	return 0;

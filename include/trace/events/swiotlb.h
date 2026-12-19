@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM swiotlb
 
 #if !defined(_TRACE_SWIOTLB_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_SWIOTLB_H
 #define _TRACE_SWIOTLB_H
+#endif
 
 #include <linux/tracepoint.h>
 

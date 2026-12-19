@@ -10,7 +10,8 @@ extern void pat_bp_init(void);
 extern void pat_cpu_init(void);
 
 extern int memtype_reserve(u64 start, u64 end,
-		enum page_cache_mode req_pcm, enum page_cache_mode *ret_pcm);
+		enum page_cache_mode req_pcm,
+		enum page_cache_mode *__safec_nullable ret_pcm);
 extern int memtype_free(u64 start, u64 end);
 
 extern int memtype_kernel_map_sync(u64 base, unsigned long size,

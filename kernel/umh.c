@@ -57,12 +57,84 @@ static void umh_complete(struct subprocess_info *sub_info)
 		call_usermodehelper_freeinfo(sub_info);
 }
 
+static inline struct subprocess_info *umh_to_sub_info(void *data)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct subprocess_info *, data);
+	}
+}
+
+#ifdef __SAFE_C__
+struct umh_strvec {
+	size_t n;
+	const char *__safec_nullable entries[] __safec_counted_by(n);
+};
+
+static struct umh_strvec *__safec_nullable umh_make_strvec(char **vec)
+{
+	size_t n = 0, i;
+	struct umh_strvec *__safec_nullable sv;
+
+	if (!vec)
+		return 0;
+
+	__unsafe {
+		unsigned long base = (unsigned long)vec;
+
+		while (*__unsafe_forge_single(const unsigned long *,
+					      base + n * sizeof(char *)))
+			n++;
+	}
+
+	sv = kzalloc_flex(*sv, entries, n + 1);
+	if (!sv)
+		return 0;
+
+	__unsafe {
+		unsigned long base = (unsigned long)vec;
+
+		for (i = 0; i <= n; i++) {
+			unsigned long raw = *__unsafe_forge_single(
+				const unsigned long *, base + i * sizeof(char *));
+
+			sv->entries[i] = raw ? __unsafe_forge_single(
+				const char *, raw) : 0;
+		}
+	}
+	return sv;
+}
+#endif
+
+static int umh_kernel_execve(const char *path, char **argv, char **envp)
+{
+#ifdef __SAFE_C__
+	struct umh_strvec *__safec_nullable __single kargv = umh_make_strvec(argv);
+	struct umh_strvec *__safec_nullable __single kenvp = umh_make_strvec(envp);
+	int ret;
+
+	if ((argv && !kargv) || (envp && !kenvp)) {
+		kfree(kargv);
+		kfree(kenvp);
+		return -ENOMEM;
+	}
+	ret = kernel_execve(path,
+			    kargv ? kargv->entries : 0,
+			    kenvp ? kenvp->entries : 0);
+	kfree(kargv);
+	kfree(kenvp);
+	return ret;
+#else
+	return kernel_execve(path, (const char *const *)argv,
+			     (const char *const *)envp);
+#endif
+}
+
 /*
  * This is the task which runs the usermode application
  */
 static int call_usermodehelper_exec_async(void *data)
 {
-	struct subprocess_info *sub_info = data;
+	struct subprocess_info *sub_info = umh_to_sub_info(data);
 	struct cred *new;
 	int retval;
 
@@ -104,9 +176,8 @@ static int call_usermodehelper_exec_async(void *data)
 	commit_creds(new);
 
 	wait_for_initramfs();
-	retval = kernel_execve(sub_info->path,
-			       (const char *const *)sub_info->argv,
-			       (const char *const *)sub_info->envp);
+	retval = umh_kernel_execve(sub_info->path, sub_info->argv,
+				   sub_info->envp);
 out:
 	sub_info->retval = retval;
 	/*
@@ -120,6 +191,16 @@ out:
 	do_exit(0);
 }
 
+static pid_t umh_start_async_thread(struct subprocess_info *sub_info,
+				    unsigned long flags)
+{
+	__unsafe {
+		return user_mode_thread(call_usermodehelper_exec_async,
+					__unsafe_forge_single(void *, sub_info),
+					flags);
+	}
+}
+
 /* Handles UMH_WAIT_PROC.  */
 static void call_usermodehelper_exec_sync(struct subprocess_info *sub_info)
 {
@@ -127,14 +208,22 @@ static void call_usermodehelper_exec_sync(struct subprocess_info *sub_info)
 
 	/* If SIGCLD is ignored do_wait won't populate the status. */
 	kernel_sigaction(SIGCHLD, SIG_DFL);
-	pid = user_mode_thread(call_usermodehelper_exec_async, sub_info, SIGCHLD);
+	pid = umh_start_async_thread(sub_info, SIGCHLD);
 	if (pid < 0)
 		sub_info->retval = pid;
 	else
 		kernel_wait(pid, &sub_info->retval);
 
 	/* Restore default kernel sig handler */
+#ifdef __SAFE_C__
+	__unsafe {
+		kernel_sigaction(SIGCHLD,
+				 __unsafe_forge_single(__sighandler_t,
+						       (void *)1UL));
+	}
+#else
 	kernel_sigaction(SIGCHLD, SIG_IGN);
+#endif
 	umh_complete(sub_info);
 }
 
@@ -166,8 +255,8 @@ static void call_usermodehelper_exec_work(struct work_struct *work)
 		 * want to pollute current->children, and we need a parent
 		 * that always ignores SIGCHLD to ensure auto-reaping.
 		 */
-		pid = user_mode_thread(call_usermodehelper_exec_async, sub_info,
-				       CLONE_PARENT | SIGCHLD);
+		pid = umh_start_async_thread(sub_info,
+					     CLONE_PARENT | SIGCHLD);
 		if (pid < 0) {
 			sub_info->retval = pid;
 			umh_complete(sub_info);
@@ -428,7 +517,7 @@ int call_usermodehelper_exec(struct subprocess_info *sub_info, int wait)
 	sub_info->complete = (wait == UMH_NO_WAIT) ? NULL : &done;
 	sub_info->wait = wait;
 
-	queue_work(system_dfl_wq, &sub_info->work);
+	queue_work(__safec_wq_nonnull(system_dfl_wq), &sub_info->work);
 	if (wait == UMH_NO_WAIT)	/* task has freed sub_info */
 		goto unlock;
 
@@ -492,12 +581,19 @@ int call_usermodehelper(const char *path, char **argv, char **envp, int wait)
 EXPORT_SYMBOL(call_usermodehelper);
 
 #if defined(CONFIG_SYSCTL)
+static inline kernel_cap_t *__safec_nullable umh_table_cap(const struct ctl_table *table)
+{
+	__unsafe {
+		return __unsafe_forge_single(kernel_cap_t *, table->data);
+	}
+}
+
 static int proc_cap_handler(const struct ctl_table *table, int write,
 			 void *buffer, size_t *lenp, loff_t *ppos)
 {
 	struct ctl_table t;
 	unsigned long cap_array[2];
-	kernel_cap_t new_cap, *cap;
+	kernel_cap_t new_cap, *__single __safec_nullable cap;
 	int err;
 
 	if (write && (!capable(CAP_SETPCAP) ||
@@ -510,7 +606,9 @@ static int proc_cap_handler(const struct ctl_table *table, int write,
 	 *
 	 * Legacy format: capabilities are exposed as two 32-bit values
 	 */
-	cap = table->data;
+	cap = umh_table_cap(table);
+	if (!cap)
+		return -EINVAL;
 	spin_lock(&umh_sysctl_lock);
 	cap_array[0] = (u32) cap->val;
 	cap_array[1] = cap->val >> 32;

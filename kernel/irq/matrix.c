@@ -15,8 +15,14 @@ struct cpumap {
 	unsigned int		managed_allocated;
 	bool			initialized;
 	bool			online;
-	unsigned long		*managed_map;
-	unsigned long		alloc_map[];
+	unsigned int		map_longs;
+	unsigned int		alloc_longs;
+	unsigned long		*__safec_counted_by(map_longs) managed_map;
+#ifdef __SAFE_C__
+	unsigned long		*__safec_counted_by(alloc_longs) alloc_map;
+#else
+	unsigned long		alloc_map[] __counted_by(alloc_longs);
+#endif
 };
 
 struct irq_matrix {
@@ -30,8 +36,10 @@ struct irq_matrix {
 	unsigned int		total_allocated;
 	unsigned int		online_maps;
 	struct cpumap __percpu	*maps;
-	unsigned long		*system_map;
-	unsigned long		scratch_map[];
+	unsigned int		map_longs;
+	unsigned int		scratch_longs;
+	unsigned long		*__safec_counted_by(map_longs) system_map;
+	unsigned long		scratch_map[] __counted_by(scratch_longs);
 };
 
 #define CREATE_TRACE_POINTS
@@ -55,23 +63,60 @@ __init struct irq_matrix *irq_alloc_matrix(unsigned int matrix_bits,
 	if (!m)
 		return NULL;
 
+#ifdef __SAFE_C__
+	m->scratch_longs = matrix_size * 2;
+#endif
+	m->map_longs = matrix_size;
 	m->system_map = &m->scratch_map[matrix_size];
 
 	m->matrix_bits = matrix_bits;
 	m->alloc_start = alloc_start;
 	m->alloc_end = alloc_end;
 	m->alloc_size = alloc_end - alloc_start;
+#ifdef __SAFE_C__
+	{
+		struct cpumap __percpu *__safec_nullable maps =
+			__alloc_percpu(ALIGN(sizeof(*m->maps), sizeof(unsigned long)) +
+				       (size_t)(matrix_size * 2) * sizeof(unsigned long),
+				       __alignof__(*m->maps));
+
+		if (!maps) {
+			kfree(m);
+			return NULL;
+		}
+		m->maps = maps;
+	}
+#else
 	m->maps = __alloc_percpu(struct_size(m->maps, alloc_map, matrix_size * 2),
 				 __alignof__(*m->maps));
 	if (!m->maps) {
 		kfree(m);
 		return NULL;
 	}
+#endif
 
 	for_each_possible_cpu(cpu) {
 		struct cpumap *cm = per_cpu_ptr(m->maps, cpu);
 
+#ifdef __SAFE_C__
+		__unsafe {
+			unsigned long *__bidi_indexable base =
+				__unsafe_forge_bidi_indexable(
+					unsigned long *,
+					(unsigned long)cm +
+					ALIGN(sizeof(*cm), sizeof(unsigned long)),
+					(size_t)(matrix_size * 2) * sizeof(unsigned long));
+
+			__safec_set(cm->alloc_map, cm->alloc_longs,
+				    base, matrix_size);
+			__safec_set(cm->managed_map, cm->map_longs,
+				    base + matrix_size, matrix_size);
+		}
+#else
+		cm->alloc_longs = matrix_size * 2;
+		cm->map_longs = matrix_size;
 		cm->managed_map = &cm->alloc_map[matrix_size];
+#endif
 	}
 
 	return m;

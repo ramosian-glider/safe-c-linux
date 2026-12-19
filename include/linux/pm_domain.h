@@ -350,7 +350,16 @@ extern struct dev_power_governor pm_domain_cpu_gov;
 
 static inline struct generic_pm_domain_data *dev_gpd_data(struct device *dev)
 {
+#ifdef __SAFE_C__
+	struct generic_pm_domain_data *ret;
+
+	__unsafe {
+		ret = __unsafe_forge_single(struct generic_pm_domain_data *, ERR_PTR(-ENOSYS));
+	}
+	return ret;
+#else
 	return ERR_PTR(-ENOSYS);
+#endif
 }
 static inline int pm_genpd_add_device(struct generic_pm_domain *genpd,
 				      struct device *dev)
@@ -387,7 +396,16 @@ static inline void pm_genpd_inc_rejected(struct generic_pm_domain *genpd,
 
 static inline struct device *dev_to_genpd_dev(struct device *dev)
 {
+#ifdef __SAFE_C__
+	struct device *ret;
+
+	__unsafe {
+		ret = __unsafe_forge_single(struct device *, ERR_PTR(-EOPNOTSUPP));
+	}
+	return ret;
+#else
 	return ERR_PTR(-EOPNOTSUPP);
+#endif
 }
 
 static inline int dev_pm_genpd_set_performance_state(struct device *dev,
@@ -482,9 +500,9 @@ int of_genpd_remove_child_ids(struct device_node *np,
 			      struct genpd_onecell_data *data);
 
 int genpd_dev_pm_attach(struct device *dev);
-struct device *genpd_dev_pm_attach_by_id(struct device *dev,
+struct device *__safec_nullable genpd_dev_pm_attach_by_id(struct device *dev,
 					 unsigned int index);
-struct device *genpd_dev_pm_attach_by_name(struct device *dev,
+struct device *__safec_nullable genpd_dev_pm_attach_by_name(struct device *dev,
 					   const char *name);
 #else /* !CONFIG_PM_GENERIC_DOMAINS_OF */
 static inline int of_genpd_add_provider_simple(struct device_node *np,
@@ -532,13 +550,13 @@ static inline int genpd_dev_pm_attach(struct device *dev)
 	return 0;
 }
 
-static inline struct device *genpd_dev_pm_attach_by_id(struct device *dev,
+static inline struct device *__safec_nullable genpd_dev_pm_attach_by_id(struct device *dev,
 						       unsigned int index)
 {
 	return NULL;
 }
 
-static inline struct device *genpd_dev_pm_attach_by_name(struct device *dev,
+static inline struct device *__safec_nullable genpd_dev_pm_attach_by_name(struct device *dev,
 							 const char *name)
 {
 	return NULL;
@@ -547,7 +565,16 @@ static inline struct device *genpd_dev_pm_attach_by_name(struct device *dev,
 static inline
 struct generic_pm_domain *of_genpd_remove_last(struct device_node *np)
 {
+#ifdef __SAFE_C__
+	struct generic_pm_domain *ret;
+
+	__unsafe {
+		ret = __unsafe_forge_single(struct generic_pm_domain *, ERR_PTR(-EOPNOTSUPP));
+	}
+	return ret;
+#else
 	return ERR_PTR(-EOPNOTSUPP);
+#endif
 }
 
 static inline int of_genpd_add_child_ids(struct device_node *np,
@@ -565,9 +592,9 @@ static inline int of_genpd_remove_child_ids(struct device_node *np,
 
 #ifdef CONFIG_PM
 int dev_pm_domain_attach(struct device *dev, u32 flags);
-struct device *dev_pm_domain_attach_by_id(struct device *dev,
+struct device *__safec_nullable dev_pm_domain_attach_by_id(struct device *dev,
 					  unsigned int index);
-struct device *dev_pm_domain_attach_by_name(struct device *dev,
+struct device *__safec_nullable dev_pm_domain_attach_by_name(struct device *dev,
 					    const char *name);
 int dev_pm_domain_attach_list(struct device *dev,
 			      const struct dev_pm_domain_attach_data *data,
@@ -585,12 +612,12 @@ static inline int dev_pm_domain_attach(struct device *dev, u32 flags)
 {
 	return 0;
 }
-static inline struct device *dev_pm_domain_attach_by_id(struct device *dev,
+static inline struct device *__safec_nullable dev_pm_domain_attach_by_id(struct device *dev,
 							unsigned int index)
 {
 	return NULL;
 }
-static inline struct device *dev_pm_domain_attach_by_name(struct device *dev,
+static inline struct device *__safec_nullable dev_pm_domain_attach_by_name(struct device *dev,
 							  const char *name)
 {
 	return NULL;

@@ -177,7 +177,11 @@ unsigned long cpu_khz_from_msr(void)
 	if (!id)
 		return 0;
 
+#ifdef __SAFE_C__
+	__unsafe { freq_desc = __unsafe_forge_single(const struct freq_desc *, id->driver_data); }
+#else
 	freq_desc = (struct freq_desc *)id->driver_data;
+#endif
 	if (freq_desc->use_msr_plat) {
 		rdmsrq(MSR_PLATFORM_INFO, val.q);
 		ratio = (val.l >> 8) & 0xff;

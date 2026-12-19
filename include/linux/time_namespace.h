@@ -42,7 +42,7 @@ static inline struct time_namespace *to_time_ns(struct ns_common *ns)
 }
 void __init time_ns_init(void);
 
-static inline struct time_namespace *get_time_ns(struct time_namespace *ns)
+static inline struct time_namespace *__safec_nullable get_time_ns(struct time_namespace *ns)
 {
 	ns_ref_inc(ns);
 	return ns;
@@ -116,22 +116,27 @@ static inline void __init time_ns_init(void)
 {
 }
 
-static inline struct time_namespace *get_time_ns(struct time_namespace *ns)
+static inline struct time_namespace *__safec_nullable
+get_time_ns(struct time_namespace *__safec_nullable ns)
 {
 	return NULL;
 }
 
-static inline void put_time_ns(struct time_namespace *ns)
+static inline void put_time_ns(struct time_namespace *__safec_nullable ns)
 {
 }
 
 static inline
-struct time_namespace *copy_time_ns(u64 flags,
-				    struct user_namespace *user_ns,
-				    struct time_namespace *old_ns)
+struct time_namespace *__safec_nullable
+copy_time_ns(u64 flags, struct user_namespace *user_ns,
+	     struct time_namespace *__safec_nullable old_ns)
 {
-	if (flags & CLONE_NEWTIME)
-		return ERR_PTR(-EINVAL);
+	if (flags & CLONE_NEWTIME) {
+		__unsafe {
+			return __unsafe_forge_single(struct time_namespace *__safec_nullable,
+						     ERR_PTR(-EINVAL));
+		}
+	}
 
 	return old_ns;
 }
@@ -160,13 +165,13 @@ static inline ktime_t timens_ktime_to_host(clockid_t clockid, ktime_t tim)
 
 #ifdef CONFIG_TIME_NS_VDSO
 extern void timens_commit(struct task_struct *tsk, struct time_namespace *ns);
-struct page *find_timens_vvar_page(struct vm_area_struct *vma);
+struct page *__safec_nullable find_timens_vvar_page(struct vm_area_struct *vma);
 #else /* !CONFIG_TIME_NS_VDSO */
 static inline void timens_commit(struct task_struct *tsk, struct time_namespace *ns)
 {
 }
 
-static inline struct page *find_timens_vvar_page(struct vm_area_struct *vma)
+static inline struct page *__safec_nullable find_timens_vvar_page(struct vm_area_struct *vma)
 {
 	return NULL;
 }

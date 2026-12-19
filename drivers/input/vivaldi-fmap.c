@@ -26,9 +26,17 @@ ssize_t vivaldi_function_row_physmap_show(const struct vivaldi_data *data,
 	if (!data->num_function_row_keys)
 		return 0;
 
-	for (i = 0; i < data->num_function_row_keys; i++)
+	for (i = 0; i < data->num_function_row_keys; i++) {
+#ifdef __SAFE_C__
+		const char *__null_terminated sep = size ? " " : "";
+
+		size += sysfs_emit_at(buf, size,
+				      "%s%02X", sep, physmap[i]);
+#else
 		size += sysfs_emit_at(buf, size,
 				      "%s%02X", size ? " " : "", physmap[i]);
+#endif
+	}
 	if (size)
 		size += sysfs_emit_at(buf, size, "\n");
 

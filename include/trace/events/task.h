@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM task
 
 #if !defined(_TRACE_TASK_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_TASK_H
 #define _TRACE_TASK_H
+#endif
 #include <linux/tracepoint.h>
 
 TRACE_EVENT(task_newtask,

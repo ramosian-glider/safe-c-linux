@@ -55,7 +55,7 @@ extern int copy_sigframe_from_user_to_xstate(struct task_struct *tsk, const void
 extern void fpu__init_cpu_xstate(void);
 extern void fpu__init_system_xstate(unsigned int legacy_size);
 
-extern void __user *get_xsave_addr_user(struct xregs_state __user *xsave, int xfeature_nr);
+extern void __user *__safec_nullable get_xsave_addr_user(struct xregs_state __user *xsave, int xfeature_nr);
 
 static inline u64 xfeatures_mask_supervisor(void)
 {
@@ -99,7 +99,9 @@ static inline int update_pkru_in_sigframe(struct xregs_state __user *buf, u32 pk
 		return err;
 
 	/* Update PKRU value in the userspace xsave buffer. */
-	return put_user(pkru, (unsigned int __user *)get_xsave_addr_user(buf, XFEATURE_PKRU));
+	__unsafe {
+		return put_user(pkru, (unsigned int __user *)get_xsave_addr_user(buf, XFEATURE_PKRU));
+	}
 }
 
 /* XSAVE/XRSTOR wrapper functions */
@@ -125,14 +127,17 @@ static inline int update_pkru_in_sigframe(struct xregs_state __user *buf, u32 pk
  * and the asm symbolic name for the argument used in the XSAVE/XRSTOR insns
  * above.
  */
+#define __safec_xstate_unsafe(stmt) do { __unsafe { stmt; } } while (0)
+
 #define XSTATE_OP(op, st, lmask, hmask, err)				\
+	__safec_xstate_unsafe(						\
 	asm volatile("1:" op "\n\t"					\
 		     "xor %[err], %[err]\n"				\
 		     "2:\n"						\
 		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_FAULT_MCE_SAFE)	\
 		     : [err] "=a" (err)					\
 		     : [xa] "m" (*(st)), "a" (lmask), "d" (hmask)	\
-		     : "memory")
+		     : "memory"))
 
 /*
  * If XSAVES is enabled, it replaces XSAVEC because it supports supervisor
@@ -147,6 +152,7 @@ static inline int update_pkru_in_sigframe(struct xregs_state __user *buf, u32 pk
  * Use XSAVE as a fallback.
  */
 #define XSTATE_XSAVE(st, lmask, hmask, err)				\
+	__safec_xstate_unsafe(						\
 	asm volatile("1: " ALTERNATIVE_3(XSAVE,				\
 				   XSAVEOPT, X86_FEATURE_XSAVEOPT,	\
 				   XSAVEC,   X86_FEATURE_XSAVEC,	\
@@ -157,13 +163,14 @@ static inline int update_pkru_in_sigframe(struct xregs_state __user *buf, u32 pk
 		     _ASM_EXTABLE_TYPE_REG(1b, 3b, EX_TYPE_EFAULT_REG, %[err]) \
 		     : [err] "=r" (err)					\
 		     : [xa] "m" (*(st)), "a" (lmask), "d" (hmask)	\
-		     : "memory")
+		     : "memory"))
 
 /*
  * Use XRSTORS to restore context if it is enabled. XRSTORS supports compact
  * XSAVE area format.
  */
 #define XSTATE_XRESTORE(st, lmask, hmask)				\
+	__safec_xstate_unsafe(						\
 	asm volatile("1: " ALTERNATIVE(XRSTOR,				\
 				 XRSTORS, X86_FEATURE_XSAVES)		\
 		     "\n"						\
@@ -171,7 +178,7 @@ static inline int update_pkru_in_sigframe(struct xregs_state __user *buf, u32 pk
 		     _ASM_EXTABLE_TYPE(1b, 3b, EX_TYPE_FPU_RESTORE)	\
 		     :							\
 		     : [xa] "m" (*(st)), "a" (lmask), "d" (hmask)	\
-		     : "memory")
+		     : "memory"))
 
 #if defined(CONFIG_X86_64) && defined(CONFIG_X86_DEBUG_FPU)
 extern void xfd_validate_state(struct fpstate *fpstate, u64 mask, bool rstor);

@@ -175,9 +175,10 @@ SYSCALL_DEFINE2(gettimeofday, struct __kernel_old_timeval __user *, tv,
  * various programs will get confused when the clock gets warped.
  */
 
+static atomic_t settimeofday_firsttime = ATOMIC_INIT(1);
+
 int do_sys_settimeofday64(const struct timespec64 *tv, const struct timezone *tz)
 {
-	static int firsttime = 1;
 	int error = 0;
 
 	if (tv && !timespec64_valid_settod(tv))
@@ -194,8 +195,8 @@ int do_sys_settimeofday64(const struct timespec64 *tv, const struct timezone *tz
 
 		sys_tz = *tz;
 		update_vsyscall_tz();
-		if (firsttime) {
-			firsttime = 0;
+		if (atomic_read(&settimeofday_firsttime) &&
+		    atomic_xchg(&settimeofday_firsttime, 0)) {
 			if (!tv)
 				timekeeping_warp_clock();
 		}
@@ -512,12 +513,12 @@ void set_normalized_timespec64(struct timespec64 *ts, time64_t sec, s64 nsec)
 		 * optimising this loop into a modulo operation. See
 		 * also __iter_div_u64_rem() in include/linux/time.h
 		 */
-		asm("" : "+rm"(nsec));
+		__unsafe { asm("" : "+rm"(nsec)); }
 		nsec -= NSEC_PER_SEC;
 		++sec;
 	}
 	while (nsec < 0) {
-		asm("" : "+rm"(nsec));
+		__unsafe { asm("" : "+rm"(nsec)); }
 		nsec += NSEC_PER_SEC;
 		--sec;
 	}
@@ -964,7 +965,9 @@ int get_old_timespec32(struct timespec64 *ts, const void __user *uts)
 	if (COMPAT_USE_64BIT_TIME)
 		return copy_from_user(ts, uts, sizeof(*ts)) ? -EFAULT : 0;
 	else
-		return __get_old_timespec32(ts, uts);
+		__unsafe {
+			return __get_old_timespec32(ts, uts);
+		}
 }
 EXPORT_SYMBOL_GPL(get_old_timespec32);
 
@@ -983,7 +986,9 @@ int put_old_timespec32(const struct timespec64 *ts, void __user *uts)
 	if (COMPAT_USE_64BIT_TIME)
 		return copy_to_user(uts, ts, sizeof(*ts)) ? -EFAULT : 0;
 	else
-		return __put_old_timespec32(ts, uts);
+		__unsafe {
+			return __put_old_timespec32(ts, uts);
+		}
 }
 EXPORT_SYMBOL_GPL(put_old_timespec32);
 

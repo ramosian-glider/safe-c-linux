@@ -262,7 +262,7 @@ struct led_classdev {
  */
 int led_classdev_register_ext(struct device *parent,
 				     struct led_classdev *led_cdev,
-				     struct led_init_data *init_data);
+				     struct led_init_data *__safec_nullable init_data);
 
 /**
  * led_classdev_register - register a new object of LED class
@@ -282,7 +282,7 @@ static inline int led_classdev_register(struct device *parent,
 
 int devm_led_classdev_register_ext(struct device *parent,
 					  struct led_classdev *led_cdev,
-					  struct led_init_data *init_data);
+					  struct led_init_data *__safec_nullable init_data);
 static inline int devm_led_classdev_register(struct device *parent,
 					     struct led_classdev *led_cdev)
 {
@@ -550,7 +550,7 @@ static inline void led_set_trigger_data(struct led_classdev *led_cdev,
 	led_cdev->trigger_data = trigger_data;
 }
 
-static inline void *led_get_trigger_data(struct led_classdev *led_cdev)
+static inline void *__safec_nullable led_get_trigger_data(struct led_classdev *led_cdev)
 {
 	return led_cdev->trigger_data;
 }
@@ -568,7 +568,11 @@ led_trigger_get_brightness(const struct led_trigger *trigger)
 #else
 
 /* Trigger has no members */
-struct led_trigger {};
+struct led_trigger {
+#ifdef __SAFE_C__
+	u8 __safec_dummy;
+#endif
+};
 
 /* Trigger inline empty functions */
 static inline void led_trigger_register_simple(const char *name,
@@ -602,7 +606,7 @@ static inline bool led_trigger_is_hw_controlled(struct led_classdev *led_cdev)
 }
 
 static inline void led_set_trigger_data(struct led_classdev *led_cdev) {}
-static inline void *led_get_trigger_data(struct led_classdev *led_cdev)
+static inline void *__safec_nullable led_get_trigger_data(struct led_classdev *led_cdev)
 {
 	return NULL;
 }
@@ -730,10 +734,10 @@ struct gpio_led_platform_data {
 };
 
 #ifdef CONFIG_LEDS_GPIO_REGISTER
-struct platform_device *gpio_led_register_device(
+struct platform_device *__safec_nullable gpio_led_register_device(
 		int id, const struct gpio_led_platform_data *pdata);
 #else
-static inline struct platform_device *gpio_led_register_device(
+static inline struct platform_device *__safec_nullable gpio_led_register_device(
 		int id, const struct gpio_led_platform_data *pdata)
 {
 	return 0;

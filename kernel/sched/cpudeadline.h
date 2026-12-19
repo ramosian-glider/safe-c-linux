@@ -14,7 +14,12 @@ struct cpudl {
 	raw_spinlock_t		lock;
 	int			size;
 	cpumask_var_t		free_cpus;
+#ifdef __SAFE_C__
+	int			nr_cpus;
+	struct cpudl_item	*__counted_by_or_null(nr_cpus) __safec_nullable elements;
+#else
 	struct cpudl_item	*elements;
+#endif
 };
 
 int  cpudl_find(struct cpudl *cp, struct task_struct *p, struct cpumask *later_mask);

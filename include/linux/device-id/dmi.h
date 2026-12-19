@@ -41,10 +41,10 @@ struct dmi_strmatch {
 };
 
 struct dmi_system_id {
-	int (*callback)(const struct dmi_system_id *);
-	const char *ident;
+	int (*__safec_nullable callback)(const struct dmi_system_id *);
+	const char *_Static __safec_nullable ident;
 	struct dmi_strmatch matches[4];
-	void *driver_data;
+	void *_Static __safec_nullable driver_data;
 };
 
 /*

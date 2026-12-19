@@ -38,25 +38,25 @@ struct proc_dir_entry {
 	struct list_head pde_openers;	/* who did ->open, but not ->release */
 	/* protects ->pde_openers and all struct pde_opener instances */
 	spinlock_t pde_unload_lock;
-	struct completion *pde_unload_completion;
-	const struct inode_operations *proc_iops;
+	struct completion *__safec_nullable pde_unload_completion;
+	const struct inode_operations *__safec_nullable proc_iops;
 	union {
-		const struct proc_ops *proc_ops;
-		const struct file_operations *proc_dir_ops;
+		const struct proc_ops *__safec_nullable proc_ops;
+		const struct file_operations *__safec_nullable proc_dir_ops;
 	};
 	union {
-		const struct seq_operations *seq_ops;
-		int (*single_show)(struct seq_file *, void *);
+		const struct seq_operations *__safec_nullable seq_ops;
+		int (*__safec_nullable single_show)(struct seq_file *, void *);
 	};
-	proc_write_t write;
-	void *data;
+	proc_write_t __safec_nullable write;
+	void *__safec_nullable data;
 	unsigned int state_size;
 	unsigned int low_ino;
 	nlink_t nlink;
 	kuid_t uid;
 	kgid_t gid;
 	loff_t size;
-	struct proc_dir_entry *parent;
+	struct proc_dir_entry *__safec_nullable parent;
 	struct rb_root subdir;
 	struct rb_node subdir_node;
 	char *name;
@@ -73,6 +73,19 @@ struct proc_dir_entry {
 	sizeof(struct proc_dir_entry) < 512 ? 512 :	\
 	0)
 #define SIZEOF_PDE_INLINE_NAME (SIZEOF_PDE - sizeof(struct proc_dir_entry))
+
+static inline char *__safec_bidi_indexable pde_inline_name_buf(struct proc_dir_entry *pde)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(char *,
+			(unsigned long)pde + offsetof(struct proc_dir_entry, inline_name),
+			SIZEOF_PDE_INLINE_NAME);
+	}
+#else
+	return pde->inline_name;
+#endif
+}
 
 static inline bool pde_is_permanent(const struct proc_dir_entry *pde)
 {
@@ -106,7 +119,7 @@ static inline bool pde_has_proc_lseek(const struct proc_dir_entry *pde)
 	return pde->flags & PROC_ENTRY_proc_lseek;
 }
 
-extern struct kmem_cache *proc_dir_entry_cache;
+extern struct kmem_cache *__safec_nullable proc_dir_entry_cache;
 void pde_free(struct proc_dir_entry *pde);
 
 union proc_op {
@@ -118,14 +131,14 @@ union proc_op {
 };
 
 struct proc_inode {
-	struct pid *pid;
+	struct pid *__safec_nullable pid;
 	unsigned int fd;
 	union proc_op op;
-	struct proc_dir_entry *pde;
-	struct ctl_table_header *sysctl;
-	const struct ctl_table *sysctl_entry;
+	struct proc_dir_entry *__safec_nullable pde;
+	struct ctl_table_header *__safec_nullable sysctl;
+	const struct ctl_table *__safec_nullable sysctl_entry;
 	struct hlist_node sibling_inodes;
-	const struct proc_ns_operations *ns_ops;
+	const struct proc_ns_operations *__safec_nullable ns_ops;
 	struct inode vfs_inode;
 } __randomize_layout;
 
@@ -139,12 +152,12 @@ static inline struct proc_inode *PROC_I(const struct inode *inode)
 
 static inline struct proc_dir_entry *PDE(const struct inode *inode)
 {
-	return PROC_I(inode)->pde;
+	__unsafe { return PROC_I(inode)->pde; }
 }
 
 static inline struct pid *proc_pid(const struct inode *inode)
 {
-	return PROC_I(inode)->pid;
+	__unsafe { return PROC_I(inode)->pid; }
 }
 
 static inline struct task_struct *get_proc_task(const struct inode *inode)
@@ -222,8 +235,11 @@ static inline int folio_average_page_mapcount(struct folio *folio)
 {
 	int mapcount, entire_mapcount, avg;
 
-	if (!folio_test_large(folio))
-		return atomic_read(&folio->_mapcount) + 1;
+	if (!folio_test_large(folio)) {
+		__unsafe {
+			return atomic_read(&folio->_mapcount) + 1;
+		}
+	}
 
 	mapcount = folio_large_mapcount(folio);
 	if (unlikely(mapcount <= 0))
@@ -279,8 +295,8 @@ bool proc_fill_cache(struct file *, struct dir_context *, const char *, unsigned
 /*
  * generic.c
  */
-struct proc_dir_entry *proc_create_reg(const char *name, umode_t mode,
-		struct proc_dir_entry **parent, void *data);
+struct proc_dir_entry *__safec_nullable proc_create_reg(const char *name, umode_t mode,
+		struct proc_dir_entry *__safec_nullable *parent, void *__safec_nullable data);
 struct proc_dir_entry *proc_register(struct proc_dir_entry *dir,
 		struct proc_dir_entry *dp);
 extern struct dentry *proc_lookup(struct inode *, struct dentry *, unsigned int);
@@ -307,7 +323,7 @@ struct pde_opener {
 	struct list_head lh;
 	struct file *file;
 	bool closing;
-	struct completion *c;
+	struct completion *__safec_nullable c;
 } __randomize_layout;
 extern const struct inode_operations proc_link_inode_operations;
 extern const struct inode_operations proc_pid_link_inode_operations;

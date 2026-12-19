@@ -11,18 +11,26 @@ static inline void set_fs(unsigned long seg)
 typedef unsigned long addr_t;
 static inline char rdfs8(addr_t addr)
 {
-	return *((char *)(fs + addr));
+	__unsafe { return *__unsafe_forge_single(char *, fs + addr); }
 }
 #include "../cmdline.c"
 unsigned long get_cmd_line_ptr(void)
 {
-	unsigned long cmd_line_ptr = boot_params_ptr->hdr.cmd_line_ptr;
+#ifdef __SAFE_C__
+	struct boot_params *bp = boot_params_ptr;
 
-	cmd_line_ptr |= (u64)boot_params_ptr->ext_cmd_line_ptr << 32;
+	if (!bp)
+		return 0;
+#else
+	struct boot_params *bp = boot_params_ptr;
+#endif
+	unsigned long cmd_line_ptr = bp->hdr.cmd_line_ptr;
+
+	cmd_line_ptr |= (u64)bp->ext_cmd_line_ptr << 32;
 
 	return cmd_line_ptr;
 }
-int cmdline_find_option(const char *option, char *buffer, int bufsize)
+int cmdline_find_option(const char *option, char *__safec_counted_by(bufsize) buffer, int bufsize)
 {
 	return __cmdline_find_option(get_cmd_line_ptr(), option, buffer, bufsize);
 }

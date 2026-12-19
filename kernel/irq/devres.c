@@ -16,22 +16,64 @@ struct irq_devres {
 	void *dev_id;
 };
 
+static __always_inline struct irq_devres *
+devm_irq_devres_from_void(void *res)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct irq_devres *, res);
+	}
+}
+
 static void devm_irq_release(struct device *dev, void *res)
 {
-	struct irq_devres *this = res;
+	struct irq_devres *this = devm_irq_devres_from_void(res);
 
 	free_irq(this->irq, this->dev_id);
 }
 
 static int devm_irq_match(struct device *dev, void *res, void *data)
 {
-	struct irq_devres *this = res, *match = data;
+	struct irq_devres *this = devm_irq_devres_from_void(res);
+	struct irq_devres *match = devm_irq_devres_from_void(data);
 
 	return this->irq == match->irq && this->dev_id == match->dev_id;
 }
 
+static __always_inline
+struct irq_devres *__single __safec_nullable
+devm_irq_devres_alloc(void)
+{
+	__unsafe {
+		return __unsafe_forge_single(
+			struct irq_devres *__safec_nullable,
+			devres_alloc(devm_irq_release, sizeof(struct irq_devres),
+				     GFP_KERNEL));
+	}
+}
+
+static __always_inline void devm_irq_devres_free(struct irq_devres *dr)
+{
+	__unsafe { devres_free(dr); }
+}
+
+static __always_inline void devm_irq_devres_add(struct device *dev,
+						struct irq_devres *dr)
+{
+	__unsafe { devres_add(dev, dr); }
+}
+
+static __always_inline int devm_irq_devres_release(struct device *dev,
+						   struct irq_devres *match)
+{
+	__unsafe {
+		return devres_release(dev, devm_irq_release, devm_irq_match,
+				      match);
+	}
+}
+
 static int devm_request_result(struct device *dev, int rc, unsigned int irq,
-			       irq_handler_t handler, irq_handler_t thread_fn,
+			       irq_handler_t handler,
+			       irq_handler_t __safec_nullable thread_fn,
 			       const char *devname)
 {
 	if (rc >= 0)
@@ -43,15 +85,14 @@ static int devm_request_result(struct device *dev, int rc, unsigned int irq,
 
 static int __devm_request_threaded_irq(struct device *dev, unsigned int irq,
 				       irq_handler_t handler,
-				       irq_handler_t thread_fn,
+				       irq_handler_t __safec_nullable thread_fn,
 				       unsigned long irqflags,
 				       const char *devname, void *dev_id)
 {
-	struct irq_devres *dr;
+	struct irq_devres *__single __safec_nullable dr;
 	int rc;
 
-	dr = devres_alloc(devm_irq_release, sizeof(struct irq_devres),
-			  GFP_KERNEL);
+	dr = devm_irq_devres_alloc();
 	if (!dr)
 		return -ENOMEM;
 
@@ -61,13 +102,13 @@ static int __devm_request_threaded_irq(struct device *dev, unsigned int irq,
 	rc = request_threaded_irq(irq, handler, thread_fn, irqflags, devname,
 				  dev_id);
 	if (rc) {
-		devres_free(dr);
+		devm_irq_devres_free(dr);
 		return rc;
 	}
 
 	dr->irq = irq;
 	dr->dev_id = dev_id;
-	devres_add(dev, dr);
+	devm_irq_devres_add(dev, dr);
 
 	return 0;
 }
@@ -98,7 +139,8 @@ static int __devm_request_threaded_irq(struct device *dev, unsigned int irq,
  * Return: 0 on success or a negative error number.
  */
 int devm_request_threaded_irq(struct device *dev, unsigned int irq,
-			      irq_handler_t handler, irq_handler_t thread_fn,
+			      irq_handler_t handler,
+			      irq_handler_t __safec_nullable thread_fn,
 			      unsigned long irqflags, const char *devname,
 			      void *dev_id)
 {
@@ -114,11 +156,10 @@ static int __devm_request_any_context_irq(struct device *dev, unsigned int irq,
 					  unsigned long irqflags,
 					  const char *devname, void *dev_id)
 {
-	struct irq_devres *dr;
+	struct irq_devres *__single __safec_nullable dr;
 	int rc;
 
-	dr = devres_alloc(devm_irq_release, sizeof(struct irq_devres),
-			  GFP_KERNEL);
+	dr = devm_irq_devres_alloc();
 	if (!dr)
 		return -ENOMEM;
 
@@ -127,13 +168,13 @@ static int __devm_request_any_context_irq(struct device *dev, unsigned int irq,
 
 	rc = request_any_context_irq(irq, handler, irqflags, devname, dev_id);
 	if (rc < 0) {
-		devres_free(dr);
+		devm_irq_devres_free(dr);
 		return rc;
 	}
 
 	dr->irq = irq;
 	dr->dev_id = dev_id;
-	devres_add(dev, dr);
+	devm_irq_devres_add(dev, dr);
 
 	return rc;
 }
@@ -188,8 +229,7 @@ void devm_free_irq(struct device *dev, unsigned int irq, void *dev_id)
 {
 	struct irq_devres match_data = { irq, dev_id };
 
-	WARN_ON(devres_release(dev, devm_irq_release, devm_irq_match,
-			       &match_data));
+	WARN_ON(devm_irq_devres_release(dev, &match_data));
 }
 EXPORT_SYMBOL(devm_free_irq);
 
@@ -200,9 +240,30 @@ struct irq_desc_devres {
 
 static void devm_irq_desc_release(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	struct irq_desc_devres *__single this;
+
+	__unsafe {
+		this = __unsafe_forge_single(struct irq_desc_devres *, res);
+	}
+#else
 	struct irq_desc_devres *this = res;
+#endif
 
 	irq_free_descs(this->from, this->cnt);
+}
+
+static __always_inline
+struct irq_desc_devres *__single __safec_nullable
+devm_irq_desc_devres_alloc(void)
+{
+	__unsafe {
+		return __unsafe_forge_single(
+			struct irq_desc_devres *__safec_nullable,
+			devres_alloc(devm_irq_desc_release,
+				     sizeof(struct irq_desc_devres),
+				     GFP_KERNEL));
+	}
 }
 
 /**
@@ -226,10 +287,10 @@ int __devm_irq_alloc_descs(struct device *dev, int irq, unsigned int from,
 			   unsigned int cnt, int node, struct module *owner,
 			   const struct irq_affinity_desc *affinity)
 {
-	struct irq_desc_devres *dr;
+	struct irq_desc_devres *__single __safec_nullable dr;
 	int base;
 
-	dr = devres_alloc(devm_irq_desc_release, sizeof(*dr), GFP_KERNEL);
+	dr = devm_irq_desc_devres_alloc();
 	if (!dr)
 		return -ENOMEM;
 
@@ -333,7 +394,16 @@ EXPORT_SYMBOL_GPL(devm_irq_setup_generic_chip);
 #ifdef CONFIG_IRQ_DOMAIN
 static void devm_irq_domain_remove(struct device *dev, void *res)
 {
+#ifdef __SAFE_C__
+	struct irq_domain *__single *__single domain;
+
+	__unsafe {
+		domain = __unsafe_forge_single(
+			struct irq_domain *__single *__single, res);
+	}
+#else
 	struct irq_domain **domain = res;
+#endif
 
 	irq_domain_remove(*domain);
 }
@@ -351,6 +421,30 @@ struct irq_domain *devm_irq_domain_instantiate(struct device *dev,
 					       const struct irq_domain_info *info)
 {
 	struct irq_domain *domain;
+#ifdef __SAFE_C__
+	struct irq_domain *__single *__single __safec_nullable dr;
+
+	__unsafe {
+		dr = __unsafe_forge_single(
+			struct irq_domain *__single *__single __safec_nullable,
+			devres_alloc(devm_irq_domain_remove, sizeof(*dr),
+				     GFP_KERNEL));
+	}
+	if (!dr) {
+		__unsafe {
+			return __unsafe_forge_single(struct irq_domain *,
+						     ERR_PTR(-ENOMEM));
+		}
+	}
+
+	domain = irq_domain_instantiate(info);
+	if (!IS_ERR(domain)) {
+		*dr = domain;
+		__unsafe { devres_add(dev, dr); }
+	} else {
+		__unsafe { devres_free(dr); }
+	}
+#else
 	struct irq_domain **dr;
 
 	dr = devres_alloc(devm_irq_domain_remove, sizeof(*dr), GFP_KERNEL);
@@ -364,6 +458,7 @@ struct irq_domain *devm_irq_domain_instantiate(struct device *dev,
 	} else {
 		devres_free(dr);
 	}
+#endif
 
 	return domain;
 }

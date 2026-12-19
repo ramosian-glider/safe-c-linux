@@ -61,11 +61,20 @@ do {									\
 	__WRITE_ONCE(x, val);						\
 } while (0)
 
+#ifdef __SAFE_C__
+__unsafe static __no_sanitize_or_inline
+unsigned long __read_once_word_nocheck(const void *addr)
+{
+	return *(const volatile unsigned long *)__unsafe_forge_single(
+		const volatile unsigned long *, addr);
+}
+#else
 static __no_sanitize_or_inline
 unsigned long __read_once_word_nocheck(const void *addr)
 {
 	return __READ_ONCE(*(unsigned long *)addr);
 }
+#endif
 
 /*
  * Use READ_ONCE_NOCHECK() instead of READ_ONCE() if you need to load a
@@ -79,6 +88,15 @@ unsigned long __read_once_word_nocheck(const void *addr)
 	(typeof(x))__read_once_word_nocheck(&(x));			\
 })
 
+#ifdef __SAFE_C__
+__unsafe static __no_sanitize_or_inline
+unsigned long read_word_at_a_time(const void *addr)
+{
+	kasan_check_read(addr, 1);
+	kcsan_check_read(addr, 1);
+	return *(const unsigned long *)__unsafe_forge_single(const unsigned long *, addr);
+}
+#else
 static __no_sanitize_or_inline
 unsigned long read_word_at_a_time(const void *addr)
 {
@@ -93,6 +111,7 @@ unsigned long read_word_at_a_time(const void *addr)
 	 */
 	return *(unsigned long *)addr;
 }
+#endif
 
 #endif /* __ASSEMBLY__ */
 #endif	/* __ASM_GENERIC_RWONCE_H */

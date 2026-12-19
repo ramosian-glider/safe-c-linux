@@ -20,9 +20,11 @@ extern asmlinkage void asm_load_gs_index(u16 selector);
 static inline void native_lkgs(unsigned int selector)
 {
 	u16 sel = selector;
-	asm_inline volatile("1: " LKGS_DI
-			    _ASM_EXTABLE_TYPE_REG(1b, 1b, EX_TYPE_ZERO_REG, %k[sel])
-			    : [sel] "+D" (sel));
+	__unsafe {
+		asm_inline volatile("1: " LKGS_DI
+				    _ASM_EXTABLE_TYPE_REG(1b, 1b, EX_TYPE_ZERO_REG, %k[sel])
+				    : [sel] "+D" (sel));
+	}
 }
 
 static inline void native_load_gs_index(unsigned int selector)

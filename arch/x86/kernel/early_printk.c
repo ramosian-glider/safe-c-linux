@@ -28,22 +28,64 @@
 static int max_ypos = 25, max_xpos = 80;
 static int current_ypos = 25, current_xpos;
 
+static inline u16 early_vga_readw(unsigned int off)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return readw(__unsafe_forge_single(const volatile void __iomem *,
+						   (void *)(VGABASE + off)));
+	}
+#else
+	return readw(VGABASE + off);
+#endif
+}
+
+static inline void early_vga_writew(u16 val, unsigned int off)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		writew(val, __unsafe_forge_single(volatile void __iomem *,
+						  (void *)(VGABASE + off)));
+	}
+#else
+	writew(val, VGABASE + off);
+#endif
+}
+
+static inline const char *early_as_cstr(const void *s)
+{
+	__unsafe { return __unsafe_forge_null_terminated(const char *, s); }
+}
+
+static inline const char *early_str_adv(const char *s, size_t n)
+{
+	while (n-- && *s)
+		s++;
+	return s;
+}
+
 static void early_vga_write(struct console *con, const char *str, unsigned n)
 {
 	char c;
 	int  i, k, j;
 
-	while ((c = *str++) != '\0' && n-- > 0) {
+	while (n > 0) {
+		c = *str;
+		if (c == '\0')
+			break;
+		n--;
+		if (n > 0)
+			str++;
 		if (current_ypos >= max_ypos) {
 			/* scroll 1 line up */
 			for (k = 1, j = 0; k < max_ypos; k++, j++) {
 				for (i = 0; i < max_xpos; i++) {
-					writew(readw(VGABASE+2*(max_xpos*k+i)),
-					       VGABASE + 2*(max_xpos*j + i));
+					early_vga_writew(early_vga_readw(2 * (max_xpos * k + i)),
+							 2 * (max_xpos * j + i));
 				}
 			}
 			for (i = 0; i < max_xpos; i++)
-				writew(0x720, VGABASE + 2*(max_xpos*j + i));
+				early_vga_writew(0x720, 2 * (max_xpos * j + i));
 			current_ypos = max_ypos-1;
 		}
 #ifdef CONFIG_KGDB_KDB
@@ -58,9 +100,8 @@ static void early_vga_write(struct console *con, const char *str, unsigned n)
 			current_xpos = 0;
 			current_ypos++;
 		} else if (c != '\r')  {
-			writew(((0x7 << 8) | (unsigned short) c),
-			       VGABASE + 2*(max_xpos*current_ypos +
-						current_xpos++));
+			early_vga_writew(((0x7 << 8) | (unsigned short)c),
+					 2 * (max_xpos * current_ypos + current_xpos++));
 			if (current_xpos >= max_xpos) {
 				current_xpos = 0;
 				current_ypos++;
@@ -123,11 +164,17 @@ static int early_serial_putc(unsigned char ch)
 
 static void early_serial_write(struct console *con, const char *s, unsigned n)
 {
-	while (*s && n-- > 0) {
-		if (*s == '\n')
+	while (n > 0) {
+		char c = *s;
+
+		if (!c)
+			break;
+		n--;
+		if (n > 0)
+			s++;
+		if (c == '\n')
 			early_serial_putc('\r');
-		early_serial_putc(*s);
-		s++;
+		early_serial_putc(c);
 	}
 }
 
@@ -154,11 +201,12 @@ static __init void early_serial_hw_init(unsigned divisor)
 
 #define DEFAULT_BAUD 9600
 
-static __init void early_serial_init(char *s)
+static __init void early_serial_init(const char *s)
 {
 	unsigned divisor;
 	unsigned long baud = DEFAULT_BAUD;
-	char *e;
+	char *__single e;
+	const char *__null_terminated __safec_nullable comma;
 
 	if (*s == ',')
 		++s;
@@ -171,15 +219,20 @@ static __init void early_serial_init(char *s)
 			static const int __initconst bases[] = { 0x3f8, 0x2f8 };
 
 			if (!strncmp(s, "ttyS", 4))
-				s += 4;
+				s = early_str_adv(s, 4);
 			port = simple_strtoul(s, &e, 10);
 			if (port > 1 || s == e)
 				port = 0;
 			early_serial_base = bases[port];
 		}
-		s += strcspn(s, ",");
-		if (*s == ',')
-			s++;
+		comma = strchr(s, ',');
+		if (comma && *comma) {
+			const char *next = comma;
+
+			s = next + 1;
+		} else {
+			s = "";
+		}
 	}
 
 	if (*s) {
@@ -198,17 +251,37 @@ static __init void early_serial_init(char *s)
 
 static __noendbr void mem32_serial_out(unsigned long addr, int offset, int value)
 {
+#ifdef __SAFE_C__
+	u32 __iomem *vaddr;
+
+	__unsafe {
+		vaddr = __unsafe_forge_single(u32 __iomem *,
+					      (void *)(addr + (long)offset * (long)sizeof(u32)));
+	}
+	writel(value, vaddr);
+#else
 	u32 __iomem *vaddr = (u32 __iomem *)addr;
 	/* shift implied by pointer type */
 	writel(value, vaddr + offset);
+#endif
 }
 ANNOTATE_NOENDBR_SYM(mem32_serial_out);
 
 static __noendbr unsigned int mem32_serial_in(unsigned long addr, int offset)
 {
+#ifdef __SAFE_C__
+	u32 __iomem *vaddr;
+
+	__unsafe {
+		vaddr = __unsafe_forge_single(u32 __iomem *,
+					      (void *)(addr + (long)offset * (long)sizeof(u32)));
+	}
+	return readl(vaddr);
+#else
 	u32 __iomem *vaddr = (u32 __iomem *)addr;
 	/* shift implied by pointer type */
 	return readl(vaddr + offset);
+#endif
 }
 ANNOTATE_NOENDBR_SYM(mem32_serial_in);
 
@@ -216,11 +289,12 @@ ANNOTATE_NOENDBR_SYM(mem32_serial_in);
  * early_mmio_serial_init() - Initialize MMIO-based early serial console.
  * @s: MMIO-based serial specification.
  */
-static __init void early_mmio_serial_init(char *s)
+static __init void early_mmio_serial_init(const char *s)
 {
 	unsigned long baudrate;
 	unsigned long membase;
-	char *e;
+	char *__single e;
+	const char *__null_terminated __safec_nullable comma;
 
 	if (*s == ',')
 		s++;
@@ -233,9 +307,14 @@ static __init void early_mmio_serial_init(char *s)
 		static_call_update(serial_in, mem32_serial_in);
 		static_call_update(serial_out, mem32_serial_out);
 
-		s += strcspn(s, ",");
-		if (*s == ',')
-			s++;
+		comma = strchr(s, ',');
+		if (comma && *comma) {
+			const char *next = comma;
+
+			s = next + 1;
+		} else {
+			s = "";
+		}
 	}
 
 	if (!strncmp(s, "nocfg", 5)) {
@@ -259,14 +338,14 @@ static __init void early_mmio_serial_init(char *s)
  * the location of a PCI device that must be a UART device. "force" is optional
  * and overrides the use of an UART device with a wrong PCI class code.
  */
-static __init void early_pci_serial_init(char *s)
+static __init void early_pci_serial_init(const char *s)
 {
 	unsigned divisor;
 	unsigned long baud = DEFAULT_BAUD;
 	u8 bus, slot, func;
 	u32 classcode, bar0;
 	u16 cmdreg;
-	char *e;
+	char *__single e;
 	int force = 0;
 
 	if (*s == ',')
@@ -278,24 +357,24 @@ static __init void early_pci_serial_init(char *s)
 	/* Force the use of an UART device with wrong class code */
 	if (!strncmp(s, "force,", 6)) {
 		force = 1;
-		s += 6;
+		s = early_str_adv(s, 6);
 	}
 
 	/*
 	 * Part the param to get the BDF values
 	 */
 	bus = (u8)simple_strtoul(s, &e, 16);
-	s = e;
+	s = early_as_cstr(e);
 	if (*s != ':')
 		return;
 	++s;
 	slot = (u8)simple_strtoul(s, &e, 16);
-	s = e;
+	s = early_as_cstr(e);
 	if (*s != '.')
 		return;
 	++s;
 	func = (u8)simple_strtoul(s, &e, 16);
-	s = e;
+	s = early_as_cstr(e);
 
 	/* A baud might be following */
 	if (*s == ',')
@@ -373,50 +452,56 @@ static struct console early_serial_console = {
 static void early_console_register(struct console *con, int keep_early)
 {
 	if (con->index != -1) {
+		char name[sizeof(con->name)];
+
+		memcpy(name, con->name, sizeof(name));
+		name[sizeof(name) - 1] = '\0';
 		printk(KERN_CRIT "ERROR: earlyprintk= %s already used\n",
-		       con->name);
+		       name);
 		return;
 	}
-	early_console = con;
 	if (keep_early)
-		early_console->flags &= ~CON_BOOT;
+		con->flags &= ~CON_BOOT;
 	else
-		early_console->flags |= CON_BOOT;
-	register_console(early_console);
+		con->flags |= CON_BOOT;
+	early_console = con;
+	register_console(con);
 }
 
-static int __init setup_early_printk(char *buf)
+static int __init setup_early_printk(char *raw_buf)
 {
+	const char *__null_terminated buf;
 	int keep;
 
-	if (!buf)
+	if (!raw_buf)
 		return 0;
 
 	if (early_console)
 		return 0;
 
+	buf = early_as_cstr(raw_buf);
 	keep = (strstr(buf, "keep") != NULL);
 
 	while (*buf != '\0') {
 		if (!strncmp(buf, "mmio32", 6)) {
-			buf += 6;
+			buf = early_str_adv(buf, 6);
 			early_mmio_serial_init(buf);
 			early_console_register(&early_serial_console, keep);
 		}
 		if (!strncmp(buf, "serial", 6)) {
-			buf += 6;
+			buf = early_str_adv(buf, 6);
 			early_serial_init(buf);
 			early_console_register(&early_serial_console, keep);
 			if (!strncmp(buf, ",ttyS", 5))
-				buf += 5;
+				buf = early_str_adv(buf, 5);
 		}
 		if (!strncmp(buf, "ttyS", 4)) {
-			early_serial_init(buf + 4);
+			early_serial_init(early_str_adv(buf, 4));
 			early_console_register(&early_serial_console, keep);
 		}
 #ifdef CONFIG_PCI
 		if (!strncmp(buf, "pciserial", 9)) {
-			buf += 9; /* Keep from match the above "pciserial" */
+			buf = early_str_adv(buf, 9); /* Keep from match the above "pciserial" */
 			early_pci_serial_init(buf);
 			early_console_register(&early_serial_console, keep);
 		}
@@ -429,7 +514,7 @@ static int __init setup_early_printk(char *buf)
 			early_console_register(&early_vga_console, keep);
 		}
 #ifdef CONFIG_EARLY_PRINTK_DBGP
-		if (!strncmp(buf, "dbgp", 4) && !early_dbgp_init(buf + 4))
+		if (!strncmp(buf, "dbgp", 4) && !early_dbgp_init(early_str_adv(buf, 4)))
 			early_console_register(&early_dbgp_console, keep);
 #endif
 #ifdef CONFIG_HVC_XEN
@@ -438,9 +523,11 @@ static int __init setup_early_printk(char *buf)
 #endif
 #ifdef CONFIG_EARLY_PRINTK_USB_XDBC
 		if (!strncmp(buf, "xdbc", 4))
-			early_xdbc_parse_parameter(buf + 4, keep);
+			early_xdbc_parse_parameter(early_str_adv(buf, 4), keep);
 #endif
 
+		if (*buf == '\0')
+			break;
 		buf++;
 	}
 	return 0;

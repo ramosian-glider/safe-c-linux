@@ -21,6 +21,14 @@
 
 struct device;
 
+#ifdef __SAFE_C__
+#define __safec_prop_null(T) ((T *__safec_nullable)0)
+#define __safec_prop_null_cstr ((const char *__null_terminated *__safec_nullable)0)
+#else
+#define __safec_prop_null(T) NULL
+#define __safec_prop_null_cstr NULL
+#endif
+
 enum dev_prop_type {
 	DEV_PROP_U8,
 	DEV_PROP_U16,
@@ -40,15 +48,20 @@ struct fwnode_handle *__dev_fwnode(struct device *dev);
 bool device_property_present(const struct device *dev, const char *propname);
 bool device_property_read_bool(const struct device *dev, const char *propname);
 int device_property_read_u8_array(const struct device *dev, const char *propname,
-				  u8 *val, size_t nval);
+				  u8 *__safec_nullable __safec_counted_by_or_null(nval) val,
+				  size_t nval);
 int device_property_read_u16_array(const struct device *dev, const char *propname,
-				   u16 *val, size_t nval);
+				   u16 *__safec_nullable __safec_counted_by_or_null(nval) val,
+				   size_t nval);
 int device_property_read_u32_array(const struct device *dev, const char *propname,
-				   u32 *val, size_t nval);
+				   u32 *__safec_nullable __safec_counted_by_or_null(nval) val,
+				   size_t nval);
 int device_property_read_u64_array(const struct device *dev, const char *propname,
-				   u64 *val, size_t nval);
+				   u64 *__safec_nullable __safec_counted_by_or_null(nval) val,
+				   size_t nval);
 int device_property_read_string_array(const struct device *dev, const char *propname,
-				      const char **val, size_t nval);
+				      const char **__safec_nullable __safec_counted_by_or_null(nval) val,
+				      size_t nval);
 int device_property_read_string(const struct device *dev, const char *propname,
 				const char **val);
 int device_property_match_string(const struct device *dev,
@@ -59,19 +72,24 @@ bool fwnode_property_present(const struct fwnode_handle *fwnode,
 bool fwnode_property_read_bool(const struct fwnode_handle *fwnode,
 			     const char *propname);
 int fwnode_property_read_u8_array(const struct fwnode_handle *fwnode,
-				  const char *propname, u8 *val,
+				  const char *propname,
+				  u8 *__safec_nullable __safec_counted_by_or_null(nval) val,
 				  size_t nval);
 int fwnode_property_read_u16_array(const struct fwnode_handle *fwnode,
-				   const char *propname, u16 *val,
+				   const char *propname,
+				   u16 *__safec_nullable __safec_counted_by_or_null(nval) val,
 				   size_t nval);
 int fwnode_property_read_u32_array(const struct fwnode_handle *fwnode,
-				   const char *propname, u32 *val,
+				   const char *propname,
+				   u32 *__safec_nullable __safec_counted_by_or_null(nval) val,
 				   size_t nval);
 int fwnode_property_read_u64_array(const struct fwnode_handle *fwnode,
-				   const char *propname, u64 *val,
+				   const char *propname,
+				   u64 *__safec_nullable __safec_counted_by_or_null(nval) val,
 				   size_t nval);
 int fwnode_property_read_string_array(const struct fwnode_handle *fwnode,
-				      const char *propname, const char **val,
+				      const char *propname,
+				      const char **__safec_nullable __safec_counted_by_or_null(nval) val,
 				      size_t nval);
 int fwnode_property_read_string(const struct fwnode_handle *fwnode,
 				const char *propname, const char **val);
@@ -159,10 +177,12 @@ struct fwnode_handle *fwnode_get_next_parent(struct fwnode_handle *fwnode);
 unsigned int fwnode_count_parents(const struct fwnode_handle *fwn);
 struct fwnode_handle *fwnode_get_nth_parent(struct fwnode_handle *fwn,
 					    unsigned int depth);
-struct fwnode_handle *fwnode_get_next_child_node(
-	const struct fwnode_handle *fwnode, struct fwnode_handle *child);
-struct fwnode_handle *fwnode_get_next_available_child_node(
-	const struct fwnode_handle *fwnode, struct fwnode_handle *child);
+struct fwnode_handle *__safec_nullable fwnode_get_next_child_node(
+	const struct fwnode_handle *fwnode,
+	struct fwnode_handle *__safec_nullable child);
+struct fwnode_handle *__safec_nullable fwnode_get_next_available_child_node(
+	const struct fwnode_handle *fwnode,
+	struct fwnode_handle *__safec_nullable child);
 
 #define fwnode_for_each_child_node(fwnode, child)			\
 	for (child = fwnode_get_next_child_node(fwnode, NULL); child;	\
@@ -186,8 +206,9 @@ struct fwnode_handle *fwnode_get_next_available_child_node(
 		fwnode_get_next_available_child_node(fwnode, NULL);	\
 	     child; child = fwnode_get_next_available_child_node(fwnode, child))
 
-struct fwnode_handle *device_get_next_child_node(const struct device *dev,
-						 struct fwnode_handle *child);
+struct fwnode_handle *__safec_nullable device_get_next_child_node(
+	const struct device *dev,
+	struct fwnode_handle *__safec_nullable child);
 
 #define device_for_each_child_node(dev, child)				\
 	for (child = device_get_next_child_node(dev, NULL); child;	\
@@ -272,28 +293,28 @@ static inline int device_property_read_u64(const struct device *dev,
 
 static inline int device_property_count_u8(const struct device *dev, const char *propname)
 {
-	return device_property_read_u8_array(dev, propname, NULL, 0);
+	return device_property_read_u8_array(dev, propname, __safec_prop_null(u8), 0);
 }
 
 static inline int device_property_count_u16(const struct device *dev, const char *propname)
 {
-	return device_property_read_u16_array(dev, propname, NULL, 0);
+	return device_property_read_u16_array(dev, propname, __safec_prop_null(u16), 0);
 }
 
 static inline int device_property_count_u32(const struct device *dev, const char *propname)
 {
-	return device_property_read_u32_array(dev, propname, NULL, 0);
+	return device_property_read_u32_array(dev, propname, __safec_prop_null(u32), 0);
 }
 
 static inline int device_property_count_u64(const struct device *dev, const char *propname)
 {
-	return device_property_read_u64_array(dev, propname, NULL, 0);
+	return device_property_read_u64_array(dev, propname, __safec_prop_null(u64), 0);
 }
 
 static inline int device_property_string_array_count(const struct device *dev,
 						     const char *propname)
 {
-	return device_property_read_string_array(dev, propname, NULL, 0);
+	return device_property_read_string_array(dev, propname, __safec_prop_null_cstr, 0);
 }
 
 static inline int fwnode_property_read_u8(const struct fwnode_handle *fwnode,
@@ -323,32 +344,32 @@ static inline int fwnode_property_read_u64(const struct fwnode_handle *fwnode,
 static inline int fwnode_property_count_u8(const struct fwnode_handle *fwnode,
 					   const char *propname)
 {
-	return fwnode_property_read_u8_array(fwnode, propname, NULL, 0);
+	return fwnode_property_read_u8_array(fwnode, propname, __safec_prop_null(u8), 0);
 }
 
 static inline int fwnode_property_count_u16(const struct fwnode_handle *fwnode,
 					    const char *propname)
 {
-	return fwnode_property_read_u16_array(fwnode, propname, NULL, 0);
+	return fwnode_property_read_u16_array(fwnode, propname, __safec_prop_null(u16), 0);
 }
 
 static inline int fwnode_property_count_u32(const struct fwnode_handle *fwnode,
 					    const char *propname)
 {
-	return fwnode_property_read_u32_array(fwnode, propname, NULL, 0);
+	return fwnode_property_read_u32_array(fwnode, propname, __safec_prop_null(u32), 0);
 }
 
 static inline int fwnode_property_count_u64(const struct fwnode_handle *fwnode,
 					    const char *propname)
 {
-	return fwnode_property_read_u64_array(fwnode, propname, NULL, 0);
+	return fwnode_property_read_u64_array(fwnode, propname, __safec_prop_null(u64), 0);
 }
 
 static inline int
 fwnode_property_string_array_count(const struct fwnode_handle *fwnode,
 				   const char *propname)
 {
-	return fwnode_property_read_string_array(fwnode, propname, NULL, 0);
+	return fwnode_property_read_string_array(fwnode, propname, __safec_prop_null_cstr, 0);
 }
 
 struct software_node;
@@ -507,8 +528,9 @@ int fwnode_get_phy_mode(const struct fwnode_handle *fwnode);
 
 void __iomem *fwnode_iomap(struct fwnode_handle *fwnode, int index);
 
-struct fwnode_handle *fwnode_graph_get_next_endpoint(
-	const struct fwnode_handle *fwnode, struct fwnode_handle *prev);
+struct fwnode_handle *__safec_nullable fwnode_graph_get_next_endpoint(
+	const struct fwnode_handle *fwnode,
+	struct fwnode_handle *__safec_nullable prev);
 struct fwnode_handle *
 fwnode_graph_get_port_parent(const struct fwnode_handle *fwnode);
 struct fwnode_handle *fwnode_graph_get_remote_port_parent(
@@ -596,7 +618,7 @@ struct software_node {
 		.parent = _parent_,			\
 	}
 
-bool is_software_node(const struct fwnode_handle *fwnode);
+bool is_software_node(const struct fwnode_handle *__safec_nullable fwnode);
 const struct software_node *
 to_software_node(const struct fwnode_handle *fwnode);
 struct fwnode_handle *software_node_fwnode(const struct software_node *node);
@@ -622,5 +644,6 @@ void device_remove_software_node(struct device *dev);
 int device_create_managed_software_node(struct device *dev,
 					const struct property_entry *properties,
 					const struct software_node *parent);
+
 
 #endif /* _LINUX_PROPERTY_H_ */

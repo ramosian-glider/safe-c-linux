@@ -234,35 +234,35 @@ struct tty_ldisc_ops {
 	/*
 	 * The following routines are called from above.
 	 */
-	int	(*open)(struct tty_struct *tty);
-	void	(*close)(struct tty_struct *tty);
-	void	(*flush_buffer)(struct tty_struct *tty);
-	ssize_t	(*read)(struct tty_struct *tty, struct file *file, u8 *buf,
+	int	(*__safec_nullable open)(struct tty_struct *tty);
+	void	(*__safec_nullable close)(struct tty_struct *tty);
+	void	(*__safec_nullable flush_buffer)(struct tty_struct *tty);
+	ssize_t	(*__safec_nullable read)(struct tty_struct *tty, struct file *file, u8 *buf,
 			size_t nr, void **cookie, unsigned long offset);
-	ssize_t	(*write)(struct tty_struct *tty, struct file *file,
+	ssize_t	(*__safec_nullable write)(struct tty_struct *tty, struct file *file,
 			 const u8 *buf, size_t nr);
-	int	(*ioctl)(struct tty_struct *tty, unsigned int cmd,
+	int	(*__safec_nullable ioctl)(struct tty_struct *tty, unsigned int cmd,
 			unsigned long arg);
-	int	(*compat_ioctl)(struct tty_struct *tty, unsigned int cmd,
+	int	(*__safec_nullable compat_ioctl)(struct tty_struct *tty, unsigned int cmd,
 			unsigned long arg);
-	void	(*set_termios)(struct tty_struct *tty, const struct ktermios *old);
-	__poll_t (*poll)(struct tty_struct *tty, struct file *file,
+	void	(*__safec_nullable set_termios)(struct tty_struct *tty, const struct ktermios *old);
+	__poll_t (*__safec_nullable poll)(struct tty_struct *tty, struct file *file,
 			     struct poll_table_struct *wait);
-	void	(*hangup)(struct tty_struct *tty);
+	void	(*__safec_nullable hangup)(struct tty_struct *tty);
 
 	/*
 	 * The following routines are called from below.
 	 */
-	void	(*receive_buf)(struct tty_struct *tty, const u8 *cp,
+	void	(*__safec_nullable receive_buf)(struct tty_struct *tty, const u8 *cp,
 			       const u8 *fp, size_t count);
-	void	(*write_wakeup)(struct tty_struct *tty);
-	void	(*dcd_change)(struct tty_struct *tty, bool active);
-	size_t	(*receive_buf2)(struct tty_struct *tty, const u8 *cp,
+	void	(*__safec_nullable write_wakeup)(struct tty_struct *tty);
+	void	(*__safec_nullable dcd_change)(struct tty_struct *tty, bool active);
+	size_t	(*__safec_nullable receive_buf2)(struct tty_struct *tty, const u8 *cp,
 				const u8 *fp, size_t count);
-	void	(*lookahead_buf)(struct tty_struct *tty, const u8 *cp,
+	void	(*__safec_nullable lookahead_buf)(struct tty_struct *tty, const u8 *cp,
 				 const u8 *fp, size_t count);
 
-	struct  module *owner;
+	struct  module *__safec_nullable owner;
 };
 
 struct tty_ldisc {

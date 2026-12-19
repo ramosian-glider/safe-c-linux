@@ -85,12 +85,12 @@ static void misc_minor_free(int minor)
 static void *misc_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	mutex_lock(&misc_mtx);
-	return seq_list_start(&misc_list, *pos);
+	__unsafe { return seq_list_start(&misc_list, *pos); }
 }
 
 static void *misc_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	return seq_list_next(v, &misc_list, pos);
+	__unsafe { return seq_list_next(v, &misc_list, pos); }
 }
 
 static void misc_seq_stop(struct seq_file *seq, void *v)
@@ -155,7 +155,7 @@ static int misc_open(struct inode *inode, struct file *file)
 	 * private_data so it can be used by the
 	 * file operations, including f_op->open below
 	 */
-	file->private_data = c;
+	__unsafe { file->private_data = c; }
 
 	err = 0;
 	replace_fops(file, new_fops);
@@ -168,13 +168,19 @@ fail:
 
 static char *misc_devnode(const struct device *dev, umode_t *mode)
 {
+#ifdef __SAFE_C__
+	const struct miscdevice *__single c;
+
+	__unsafe { c = dev_get_drvdata(dev); }
+#else
 	const struct miscdevice *c = dev_get_drvdata(dev);
+#endif
 
 	if (mode && c->mode)
 		*mode = c->mode;
 	if (c->nodename)
 		return kstrdup(c->nodename, GFP_KERNEL);
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 static const struct class misc_class = {
@@ -250,9 +256,11 @@ int misc_register(struct miscdevice *misc)
 
 	dev = MKDEV(MISC_MAJOR, misc->minor);
 
-	misc->this_device =
-		device_create_with_groups(&misc_class, misc->parent, dev,
-					  misc, misc->groups, "%s", misc->name);
+	__unsafe {
+		misc->this_device =
+			device_create_with_groups(&misc_class, misc->parent, dev,
+						  misc, misc->groups, "%s", misc->name);
+	}
 	if (IS_ERR(misc->this_device)) {
 		misc_minor_free(misc->minor);
 		if (is_dynamic) {
@@ -298,7 +306,7 @@ static int __init misc_init(void)
 	int err;
 	struct proc_dir_entry *misc_proc_file;
 
-	misc_proc_file = proc_create_seq("misc", 0, NULL, &misc_seq_ops);
+	__unsafe { misc_proc_file = proc_create_seq("misc", 0, NULL, &misc_seq_ops); }
 	err = class_register(&misc_class);
 	if (err)
 		goto fail_remove;
@@ -313,7 +321,7 @@ fail_printk:
 	class_unregister(&misc_class);
 fail_remove:
 	if (misc_proc_file)
-		remove_proc_entry("misc", NULL);
+		__unsafe { remove_proc_entry("misc", NULL); }
 	return err;
 }
 subsys_initcall(misc_init);

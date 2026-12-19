@@ -42,16 +42,16 @@ static inline void put_cgroup_ns(struct cgroup_namespace *ns)
 
 #else /* !CONFIG_CGROUPS */
 
-static inline void free_cgroup_ns(struct cgroup_namespace *ns) { }
-static inline struct cgroup_namespace *
+static inline void free_cgroup_ns(struct cgroup_namespace *__safec_nullable ns) { }
+static inline struct cgroup_namespace *__safec_nullable
 copy_cgroup_ns(u64 flags, struct user_namespace *user_ns,
-	       struct cgroup_namespace *old_ns)
+	       struct cgroup_namespace *__safec_nullable old_ns)
 {
 	return old_ns;
 }
 
-static inline void get_cgroup_ns(struct cgroup_namespace *ns) { }
-static inline void put_cgroup_ns(struct cgroup_namespace *ns) { }
+static inline void get_cgroup_ns(struct cgroup_namespace *__safec_nullable ns) { }
+static inline void put_cgroup_ns(struct cgroup_namespace *__safec_nullable ns) { }
 
 #endif /* !CONFIG_CGROUPS */
 

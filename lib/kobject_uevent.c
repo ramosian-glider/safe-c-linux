@@ -58,15 +58,68 @@ static const char *kobject_actions[] = {
 	[KOBJ_UNBIND] =		"unbind",
 };
 
+#ifdef __SAFE_C__
+static int kobject_action_type(const char *__counted_by(count) buf, size_t count,
+			       enum kobject_action *type,
+			       size_t *args_off, bool *has_args)
+#else
 static int kobject_action_type(const char *buf, size_t count,
 			       enum kobject_action *type,
 			       const char **args)
+#endif
 {
 	enum kobject_action action;
 	size_t count_first;
+#ifdef __SAFE_C__
 	const char *args_start;
+	size_t orig_count = count;
+	size_t scan_len;
+#else
+	const char *args_start;
+#endif
 	int ret = -EINVAL;
 
+#ifdef __SAFE_C__
+	scan_len = count;
+	if (scan_len && (buf[scan_len - 1] == '\n' || buf[scan_len - 1] == '\0'))
+		scan_len--;
+
+	if (!scan_len)
+		goto out;
+
+	args_start = NULL;
+	for (size_t i = 0; i < scan_len; i++) {
+		if (buf[i] == ' ') {
+			args_start = &buf[i];
+			break;
+		}
+	}
+	if (args_start) {
+		count_first = args_start - buf;
+	} else {
+		count_first = scan_len;
+	}
+
+	for (action = 0; action < ARRAY_SIZE(kobject_actions); action++) {
+		if (strlen(kobject_actions[action]) != count_first)
+			continue;
+		if (memcmp(__null_terminated_to_indexable(kobject_actions[action]),
+			   buf, count_first) != 0)
+			continue;
+		if (args_off && has_args) {
+			if (args_start && count_first + 1 <= orig_count) {
+				*has_args = true;
+				*args_off = count_first + 1;
+			} else {
+				*has_args = false;
+				*args_off = 0;
+			}
+		}
+		*type = action;
+		ret = 0;
+		break;
+	}
+#else
 	if (count && (buf[count-1] == '\n' || buf[count-1] == '\0'))
 		count--;
 
@@ -91,10 +144,123 @@ static int kobject_action_type(const char *buf, size_t count,
 		ret = 0;
 		break;
 	}
+#endif
 out:
 	return ret;
 }
 
+#ifdef __SAFE_C__
+static ssize_t action_arg_word_end(const char *__counted_by(len) buf,
+				   size_t len, size_t off, char delim)
+{
+	size_t next = off;
+
+	while (next < len && buf[next] != delim)
+		if (!isalnum(buf[next++]))
+			return -1;
+
+	if (next == off)
+		return -1;
+
+	return next;
+}
+
+static int kobject_action_args(const char *__counted_by(count) buf, size_t count,
+			       struct kobj_uevent_env *__single *__single ret_env)
+{
+	struct kobj_uevent_env *__single env = NULL;
+	size_t next, buf_len, key_off;
+	ssize_t end_off;
+	int key_len;
+	int r = -EINVAL;
+	char uuid_buf[UUID_STRING_LEN + 1];
+	const char *__null_terminated uuid_nt;
+
+	buf_len = count;
+	if (buf_len && (buf[buf_len - 1] == '\n' || buf[buf_len - 1] == '\0'))
+		buf_len--;
+
+	if (!buf_len)
+		return -EINVAL;
+
+	env = kzalloc_obj(*env);
+	if (!env)
+		return -ENOMEM;
+
+	/* first arg is UUID */
+	if (buf_len < UUID_STRING_LEN)
+		goto out;
+	memcpy(uuid_buf, buf, UUID_STRING_LEN);
+	uuid_buf[UUID_STRING_LEN] = '\0';
+	__unsafe {
+		uuid_nt = __unsafe_null_terminated_from_indexable(uuid_buf);
+	}
+	if (!uuid_is_valid(uuid_nt) ||
+	    add_uevent_var(env, "SYNTH_UUID=%s", uuid_nt))
+		goto out;
+
+	/*
+	 * the rest are custom environment variables in KEY=VALUE
+	 * format with ' ' delimiter between each KEY=VALUE pair
+	 */
+	next = UUID_STRING_LEN;
+
+	while (next < buf_len) {
+		char key_buf[UEVENT_BUFFER_SIZE];
+		char val_buf[UEVENT_BUFFER_SIZE];
+		const char *__null_terminated key_nt;
+		const char *__null_terminated val_nt;
+		size_t val_off, val_len;
+
+		if (buf[next] != ' ')
+			goto out;
+
+		/* skip the ' ', key must follow */
+		key_off = ++next;
+		if (key_off >= buf_len)
+			goto out;
+
+		end_off = action_arg_word_end(buf, buf_len, key_off, '=');
+		if (end_off < 0 || (size_t)end_off >= buf_len ||
+		    buf[end_off] != '=')
+			goto out;
+		key_len = end_off - key_off;
+
+		/* skip the '=', value must follow */
+		next = end_off + 1;
+		if (next >= buf_len)
+			goto out;
+
+		val_off = next;
+		end_off = action_arg_word_end(buf, buf_len, val_off, ' ');
+		if (end_off < 0)
+			goto out;
+		val_len = end_off - val_off;
+		next = end_off;
+
+		if (key_len >= sizeof(key_buf) || val_len >= sizeof(val_buf))
+			goto out;
+		memcpy(key_buf, buf + key_off, key_len);
+		key_buf[key_len] = '\0';
+		memcpy(val_buf, buf + val_off, val_len);
+		val_buf[val_len] = '\0';
+		__unsafe {
+			key_nt = __unsafe_null_terminated_from_indexable(key_buf);
+			val_nt = __unsafe_null_terminated_from_indexable(val_buf);
+		}
+		if (add_uevent_var(env, "SYNTH_ARG_%s=%s", key_nt, val_nt))
+			goto out;
+	}
+
+	r = 0;
+out:
+	if (r)
+		kfree(env);
+	else
+		*ret_env = env;
+	return r;
+}
+#else
 static const char *action_arg_word_end(const char *buf, const char *buf_end,
 				       char delim)
 {
@@ -177,6 +343,7 @@ out:
 		*ret_env = env;
 	return r;
 }
+#endif
 
 /**
  * kobject_synth_uevent - send synthetic uevent with arguments
@@ -190,6 +357,66 @@ out:
  */
 int kobject_synth_uevent(struct kobject *kobj, const char *buf, size_t count)
 {
+#ifdef __SAFE_C__
+	char synth_arg[] = "SYNTH_UUID=0";
+	char *__single no_uuid_envp[] = { synth_arg, NULL };
+	enum kobject_action action;
+	const char *__bidi_indexable b;
+	size_t args_off = 0;
+	bool has_args = false;
+	struct kobj_uevent_env *__single env;
+	const char *__null_terminated __safec_nullable msg = NULL;
+	char *__safec_nullable devpath;
+	int r;
+
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(const char *, buf, count);
+	}
+	r = kobject_action_type(b, count, &action, &args_off, &has_args);
+	if (r) {
+		msg = "unknown uevent action string";
+		goto out;
+	}
+
+	if (!has_args) {
+		__unsafe {
+			r = kobject_uevent_env(kobj, action,
+					       (char *_Unchecked __safec_nullable *_Unchecked __safec_nullable)no_uuid_envp);
+		}
+		goto out;
+	}
+
+	r = kobject_action_args(b + args_off, count - args_off, &env);
+	if (r == -EINVAL) {
+		msg = "incorrect uevent action arguments";
+		goto out;
+	}
+
+	if (r)
+		goto out;
+
+	__unsafe {
+		r = kobject_uevent_env(kobj, action,
+				       (char *_Unchecked __safec_nullable *_Unchecked __safec_nullable)env->envp);
+	}
+	kfree(env);
+out:
+	if (r) {
+		const char *__null_terminated dp_nt;
+		const char *__null_terminated msg_nt;
+
+		devpath = kobject_get_path(kobj, GFP_KERNEL);
+		__unsafe {
+			dp_nt = devpath ?
+				__unsafe_forge_null_terminated(const char *, devpath) :
+				"unknown device";
+		}
+		msg_nt = msg ?: "failed to send uevent";
+		pr_warn_ratelimited("synth uevent: %s: %s\n", dp_nt, msg_nt);
+		kfree(devpath);
+	}
+	return r;
+#else
 	char *no_uuid_envp[] = { "SYNTH_UUID=0", NULL };
 	enum kobject_action action;
 	const char *action_args;
@@ -229,6 +456,7 @@ out:
 		kfree(devpath);
 	}
 	return r;
+#endif
 }
 
 #ifdef CONFIG_UEVENT_HELPER
@@ -427,6 +655,41 @@ static void zap_modalias_env(struct kobj_uevent_env *env)
 	int i, j;
 
 	for (i = 0; i < env->envp_idx;) {
+#ifdef __SAFE_C__
+		const char *__null_terminated var;
+		size_t var_len;
+
+		__unsafe {
+			var = __unsafe_forge_null_terminated(const char *,
+							     env->envp[i]);
+		}
+		var_len = strlen(var);
+		if (var_len < sizeof(modalias_prefix) - 1 ||
+		    memcmp(__null_terminated_to_indexable(var),
+			   modalias_prefix, sizeof(modalias_prefix) - 1)) {
+			i++;
+			continue;
+		}
+		len = var_len + 1;
+
+		if (i != env->envp_idx - 1) {
+			__unsafe {
+				char *__bidi_indexable dst =
+					__unsafe_forge_bidi_indexable(char *,
+						env->envp[i],
+						env->buflen - (env->envp[i] - env->envp[0]));
+				const char *__bidi_indexable src =
+					__unsafe_forge_bidi_indexable(const char *,
+						env->envp[i + 1],
+						env->buflen - (env->envp[i + 1] - env->envp[0]));
+				memmove(dst, src,
+					env->buflen - (env->envp[i + 1] - env->envp[0]));
+				for (j = i; j < env->envp_idx - 1; j++)
+					env->envp[j] = __unsafe_forge_single(char *,
+						(unsigned long)env->envp[j + 1] - len);
+			}
+		}
+#else
 		if (strncmp(env->envp[i], modalias_prefix,
 			    sizeof(modalias_prefix) - 1)) {
 			i++;
@@ -457,6 +720,7 @@ static void zap_modalias_env(struct kobj_uevent_env *env)
 			for (j = i; j < env->envp_idx - 1; j++)
 				env->envp[j] = env->envp[j + 1] - len;
 		}
+#endif
 
 		env->envp_idx--;
 		env->buflen -= len;
@@ -473,16 +737,27 @@ static void zap_modalias_env(struct kobj_uevent_env *env)
  * Returns 0 if kobject_uevent_env() is completed with success or the
  * corresponding error when it fails.
  */
+#ifdef __SAFE_C__
+int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
+		       char *_Unchecked __safec_nullable *_Unchecked __safec_nullable envp_ext)
+#else
 int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 		       char *envp_ext[])
+#endif
 {
 	struct kobj_uevent_env *env;
 	const char *action_string = kobject_actions[action];
+#ifdef __SAFE_C__
+	char *__safec_nullable devpath_raw = NULL;
+	const char *__null_terminated devpath = "";
+	const char *__null_terminated __safec_nullable subsystem;
+#else
 	const char *devpath = NULL;
 	const char *subsystem;
+#endif
 	struct kobject *top_kobj;
 	struct kset *kset;
-	const struct kset_uevent_ops *uevent_ops;
+	const struct kset_uevent_ops *__safec_nullable uevent_ops;
 	int i = 0;
 	int retval = 0;
 
@@ -519,6 +794,43 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 		return 0;
 	}
 	/* skip the event, if the filter returns zero. */
+#ifdef __SAFE_C__
+	if (uevent_ops) {
+		int (*__safec_nullable filter_fn)(const struct kobject *kobj) =
+			uevent_ops->filter;
+
+		if (filter_fn && !filter_fn(kobj)) {
+			pr_debug("kobject: '%s' (%p): %s: filter function "
+				 "caused the event to drop!\n",
+				 kobject_name(kobj), kobj, __func__);
+			return 0;
+		}
+	}
+
+	/* originating subsystem */
+	{
+		const char *__safec_nullable (*__safec_nullable name_fn)(const struct kobject *kobj) =
+			uevent_ops ? uevent_ops->name : NULL;
+
+		if (name_fn) {
+			const char *__safec_nullable sub_raw = name_fn(kobj);
+
+			__unsafe {
+				subsystem = sub_raw ?
+					__unsafe_forge_null_terminated(const char *, sub_raw) :
+					NULL;
+			}
+		} else {
+			const char *__safec_nullable sub_raw = kobject_name(&kset->kobj);
+
+			__unsafe {
+				subsystem = sub_raw ?
+					__unsafe_forge_null_terminated(const char *, sub_raw) :
+					NULL;
+			}
+		}
+	}
+#else
 	if (uevent_ops && uevent_ops->filter)
 		if (!uevent_ops->filter(kobj)) {
 			pr_debug("kobject: '%s' (%p): %s: filter function "
@@ -528,10 +840,12 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 		}
 
 	/* originating subsystem */
-	if (uevent_ops && uevent_ops->name)
+	if (uevent_ops && uevent_ops->name) {
 		subsystem = uevent_ops->name(kobj);
-	else
+	} else {
 		subsystem = kobject_name(&kset->kobj);
+	}
+#endif
 	if (!subsystem) {
 		pr_debug("kobject: '%s' (%p): %s: unset subsystem caused the "
 			 "event to drop!\n", kobject_name(kobj), kobj,
@@ -545,11 +859,22 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 		return -ENOMEM;
 
 	/* complete object path */
+#ifdef __SAFE_C__
+	devpath_raw = kobject_get_path(kobj, GFP_KERNEL);
+	if (!devpath_raw) {
+		retval = -ENOENT;
+		goto exit;
+	}
+	__unsafe {
+		devpath = __unsafe_forge_null_terminated(const char *, devpath_raw);
+	}
+#else
 	devpath = kobject_get_path(kobj, GFP_KERNEL);
 	if (!devpath) {
 		retval = -ENOENT;
 		goto exit;
 	}
+#endif
 
 	/* default keys */
 	retval = add_uevent_var(env, "ACTION=%s", action_string);
@@ -564,14 +889,47 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 
 	/* keys passed in from the caller */
 	if (envp_ext) {
+#ifdef __SAFE_C__
+		__unsafe {
+			char *_Unchecked __safec_nullable *__unsafe_indexable ep =
+				(char *_Unchecked __safec_nullable *__unsafe_indexable)envp_ext;
+
+			for (i = 0; ep[i]; i++) {
+				const char *__null_terminated entry =
+					__unsafe_forge_null_terminated(const char *,
+								       ep[i]);
+				retval = add_uevent_var(env, "%s", entry);
+				if (retval)
+					goto exit;
+			}
+		}
+#else
 		for (i = 0; envp_ext[i]; i++) {
 			retval = add_uevent_var(env, "%s", envp_ext[i]);
 			if (retval)
 				goto exit;
 		}
+#endif
 	}
 
 	/* let the kset specific function add its stuff */
+#ifdef __SAFE_C__
+	if (uevent_ops) {
+		int (*__safec_nullable uevent_fn)(const struct kobject *kobj,
+						  struct kobj_uevent_env *env) =
+			uevent_ops->uevent;
+
+		if (uevent_fn) {
+			retval = uevent_fn(kobj, env);
+			if (retval) {
+				pr_debug("kobject: '%s' (%p): %s: uevent() returned "
+					 "%d\n", kobject_name(kobj), kobj,
+					 __func__, retval);
+				goto exit;
+			}
+		}
+	}
+#else
 	if (uevent_ops && uevent_ops->uevent) {
 		retval = uevent_ops->uevent(kobj, env);
 		if (retval) {
@@ -581,6 +939,7 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 			goto exit;
 		}
 	}
+#endif
 
 	switch (action) {
 	case KOBJ_ADD:
@@ -639,7 +998,11 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 #endif
 
 exit:
+#ifdef __SAFE_C__
+	kfree(devpath_raw);
+#else
 	kfree(devpath);
+#endif
 	kfree(env);
 	return retval;
 }

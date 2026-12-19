@@ -26,8 +26,18 @@ static inline unsigned long ex_to_insn(const struct exception_table_entry *x)
 #else
 static void swap_ex(void *a, void *b, int size)
 {
+#ifdef __SAFE_C__
+	struct exception_table_entry *__single x, *__single y, tmp;
+	int delta = b - a;
+
+	__unsafe {
+		x = __unsafe_forge_single(struct exception_table_entry *, a);
+		y = __unsafe_forge_single(struct exception_table_entry *, b);
+	}
+#else
 	struct exception_table_entry *x = a, *y = b, tmp;
 	int delta = b - a;
+#endif
 
 	tmp = *x;
 	x->insn = y->insn + delta;
@@ -50,7 +60,16 @@ static void swap_ex(void *a, void *b, int size)
  */
 static int cmp_ex_sort(const void *a, const void *b)
 {
+#ifdef __SAFE_C__
+	const struct exception_table_entry *__single x, *__single y;
+
+	__unsafe {
+		x = __unsafe_forge_single(const struct exception_table_entry *, a);
+		y = __unsafe_forge_single(const struct exception_table_entry *, b);
+	}
+#else
 	const struct exception_table_entry *x = a, *y = b;
+#endif
 
 	/* avoid overflow */
 	if (ex_to_insn(x) > ex_to_insn(y))
@@ -63,8 +82,23 @@ static int cmp_ex_sort(const void *a, const void *b)
 void sort_extable(struct exception_table_entry *start,
 		  struct exception_table_entry *finish)
 {
+#ifdef __SAFE_C__
+	size_t count;
+	struct exception_table_entry *__bidi_indexable arr;
+
+	__unsafe {
+		count = ((unsigned long)finish - (unsigned long)start) /
+			sizeof(*start);
+		arr = __unsafe_forge_bidi_indexable(
+			struct exception_table_entry *, start,
+			count * sizeof(*start));
+	}
+	sort(arr, count, sizeof(struct exception_table_entry),
+	     cmp_ex_sort, swap_ex);
+#else
 	sort(start, finish - start, sizeof(struct exception_table_entry),
 	     cmp_ex_sort, swap_ex);
+#endif
 }
 
 #ifdef CONFIG_MODULES
@@ -90,8 +124,20 @@ void trim_init_extable(struct module *m)
 
 static int cmp_ex_search(const void *key, const void *elt)
 {
+#ifdef __SAFE_C__
+	const struct exception_table_entry *__single _elt;
+	const unsigned long *__single pkey;
+	unsigned long _key;
+
+	__unsafe {
+		_elt = __unsafe_forge_single(const struct exception_table_entry *, elt);
+		pkey = __unsafe_forge_single(const unsigned long *, key);
+	}
+	_key = *pkey;
+#else
 	const struct exception_table_entry *_elt = elt;
 	unsigned long _key = *(unsigned long *)key;
+#endif
 
 	/* avoid overflow */
 	if (_key > ex_to_insn(_elt))
@@ -113,6 +159,26 @@ search_extable(const struct exception_table_entry *base,
 	       const size_t num,
 	       unsigned long value)
 {
+#ifdef __SAFE_C__
+	const struct exception_table_entry *__bidi_indexable arr;
+	const void *__single __safec_nullable res;
+
+	__unsafe {
+		arr = __unsafe_forge_bidi_indexable(
+			const struct exception_table_entry *, base,
+			num * sizeof(*base));
+	}
+	res = bsearch(&value, arr, num,
+		      sizeof(struct exception_table_entry), cmp_ex_search);
+
+	if (!res)
+		return NULL;
+	__unsafe {
+		return __unsafe_forge_single(
+			const struct exception_table_entry *, res);
+	}
+#else
 	return bsearch(&value, base, num,
 		       sizeof(struct exception_table_entry), cmp_ex_search);
+#endif
 }

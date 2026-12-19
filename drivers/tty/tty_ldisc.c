@@ -44,7 +44,7 @@ enum {
 
 static DEFINE_RAW_SPINLOCK(tty_ldiscs_lock);
 /* Line disc dispatch table */
-static const struct tty_ldisc_ops *tty_ldiscs[NR_LDISCS];
+static const struct tty_ldisc_ops *__safec_nullable tty_ldiscs[NR_LDISCS];
 
 /**
  * tty_register_ldisc	-	install a line discipline
@@ -93,13 +93,18 @@ EXPORT_SYMBOL(tty_unregister_ldisc);
 static const struct tty_ldisc_ops *get_ldops(int disc)
 {
 	unsigned long flags;
+#ifdef __SAFE_C__
+	const struct tty_ldisc_ops *__single __safec_nullable ldops;
+	const struct tty_ldisc_ops *__single ret;
+#else
 	const struct tty_ldisc_ops *ldops, *ret;
+#endif
 
 	raw_spin_lock_irqsave(&tty_ldiscs_lock, flags);
-	ret = ERR_PTR(-EINVAL);
+	__unsafe { ret = ERR_PTR(-EINVAL); }
 	ldops = tty_ldiscs[disc];
 	if (ldops) {
-		ret = ERR_PTR(-EAGAIN);
+		__unsafe { ret = ERR_PTR(-EAGAIN); }
 		if (try_module_get(ldops->owner))
 			ret = ldops;
 	}
@@ -142,7 +147,7 @@ static struct tty_ldisc *tty_ldisc_get(struct tty_struct *tty, int disc)
 	const struct tty_ldisc_ops *ldops;
 
 	if (disc < N_TTY || disc >= NR_LDISCS)
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	/*
 	 * Get the ldisc ops - we may need to request them to be loaded
@@ -151,11 +156,11 @@ static struct tty_ldisc *tty_ldisc_get(struct tty_struct *tty, int disc)
 	ldops = get_ldops(disc);
 	if (IS_ERR(ldops)) {
 		if (!capable(CAP_SYS_MODULE) && !tty_ldisc_autoload)
-			return ERR_PTR(-EPERM);
+			__unsafe { return ERR_PTR(-EPERM); }
 		request_module("tty-ldisc-%d", disc);
 		ldops = get_ldops(disc);
 		if (IS_ERR(ldops))
-			return ERR_CAST(ldops);
+			__unsafe { return ERR_CAST(ldops); }
 	}
 
 	/*
@@ -186,13 +191,21 @@ static void tty_ldisc_put(struct tty_ldisc *ld)
 
 static void *tty_ldiscs_seq_start(struct seq_file *m, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	__unsafe { return (*pos < NR_LDISCS) ? pos : __unsafe_forge_single(void *, 0); }
+#else
 	return (*pos < NR_LDISCS) ? pos : NULL;
+#endif
 }
 
 static void *tty_ldiscs_seq_next(struct seq_file *m, void *v, loff_t *pos)
 {
 	(*pos)++;
+#ifdef __SAFE_C__
+	__unsafe { return (*pos < NR_LDISCS) ? pos : __unsafe_forge_single(void *, 0); }
+#else
 	return (*pos < NR_LDISCS) ? pos : NULL;
+#endif
 }
 
 static void tty_ldiscs_seq_stop(struct seq_file *m, void *v)
@@ -201,6 +214,20 @@ static void tty_ldiscs_seq_stop(struct seq_file *m, void *v)
 
 static int tty_ldiscs_seq_show(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	int i;
+	const struct tty_ldisc_ops *ldops;
+	const char *__null_terminated name;
+
+	__unsafe { i = *(loff_t *)v; }
+	ldops = get_ldops(i);
+	if (IS_ERR(ldops))
+		return 0;
+	__unsafe {
+		name = ldops->name ? __unsafe_forge_null_terminated(const char *, ldops->name) : "???";
+	}
+	seq_printf(m, "%-10s %2d\n", name, i);
+#else
 	int i = *(loff_t *)v;
 	const struct tty_ldisc_ops *ldops;
 
@@ -208,6 +235,7 @@ static int tty_ldiscs_seq_show(struct seq_file *m, void *v)
 	if (IS_ERR(ldops))
 		return 0;
 	seq_printf(m, "%-10s %2d\n", ldops->name ? ldops->name : "???", i);
+#endif
 	put_ldops(ldops);
 	return 0;
 }
@@ -258,14 +286,14 @@ EXPORT_SYMBOL_GPL(tty_ldisc_ref_wait);
  */
 struct tty_ldisc *tty_ldisc_ref(struct tty_struct *tty)
 {
-	struct tty_ldisc *ld = NULL;
+	struct tty_ldisc *__safec_nullable ld = NULL;
 
 	if (ldsem_down_read_trylock(&tty->ldisc_sem)) {
 		ld = tty->ldisc;
 		if (!ld)
 			ldsem_up_read(&tty->ldisc_sem);
 	}
-	return ld;
+	__unsafe { return __unsafe_forge_single(struct tty_ldisc *, ld); }
 }
 EXPORT_SYMBOL_GPL(tty_ldisc_ref);
 
@@ -326,12 +354,13 @@ void tty_ldisc_unlock(struct tty_struct *tty)
 }
 
 static int
-tty_ldisc_lock_pair_timeout(struct tty_struct *tty, struct tty_struct *tty2,
+tty_ldisc_lock_pair_timeout(struct tty_struct *tty,
+			    struct tty_struct *__safec_nullable tty2,
 			    unsigned long timeout)
 {
 	int ret;
 
-	if (tty < tty2) {
+	if (tty2 && tty < tty2) {
 		ret = __tty_ldisc_lock(tty, timeout);
 		if (ret) {
 			ret = __tty_ldisc_lock_nested(tty2, timeout);
@@ -361,13 +390,14 @@ tty_ldisc_lock_pair_timeout(struct tty_struct *tty, struct tty_struct *tty2,
 	return 0;
 }
 
-static void tty_ldisc_lock_pair(struct tty_struct *tty, struct tty_struct *tty2)
+static void tty_ldisc_lock_pair(struct tty_struct *tty,
+				struct tty_struct *__safec_nullable tty2)
 {
 	tty_ldisc_lock_pair_timeout(tty, tty2, MAX_SCHEDULE_TIMEOUT);
 }
 
 static void tty_ldisc_unlock_pair(struct tty_struct *tty,
-				  struct tty_struct *tty2)
+				  struct tty_struct *__safec_nullable tty2)
 {
 	__tty_ldisc_unlock(tty);
 	if (tty2)
@@ -410,7 +440,7 @@ static void tty_set_termios_ldisc(struct tty_struct *tty, int disc)
 	tty->termios.c_line = disc;
 	up_write(&tty->termios_rwsem);
 
-	tty->disc_data = NULL;
+	__unsafe { tty->disc_data = NULL; }
 	tty->receive_room = 0;
 }
 
@@ -588,7 +618,12 @@ out:
 	 * Restart the work queue in case no characters kick it off. Safe if
 	 * already running
 	 */
-	tty_buffer_restart_work(tty->port);
+	{
+		struct tty_port *__safec_nullable port = tty->port;
+
+		if (port)
+			tty_buffer_restart_work(port);
+	}
 err:
 	tty_ldisc_put(new_ldisc);	/* drop the extra reference */
 	tty_unlock(tty);
@@ -613,7 +648,7 @@ static void tty_ldisc_kill(struct tty_struct *tty)
 	tty_ldisc_close(tty, tty->ldisc);
 	tty_ldisc_put(tty->ldisc);
 	/* Force an oops if we mess this up */
-	tty->ldisc = NULL;
+	__unsafe { tty->ldisc = NULL; }
 }
 
 /**
@@ -667,7 +702,7 @@ int tty_ldisc_reinit(struct tty_struct *tty, int disc)
 	retval = tty_ldisc_open(tty, tty->ldisc);
 	if (retval) {
 		tty_ldisc_put(tty->ldisc);
-		tty->ldisc = NULL;
+		__unsafe { tty->ldisc = NULL; }
 	}
 	return retval;
 }
@@ -706,8 +741,17 @@ void tty_ldisc_hangup(struct tty_struct *tty, bool reinit)
 		tty_ldisc_deref(ld);
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		__wake_up(&tty->write_wait, TASK_INTERRUPTIBLE, 1,
+			  __unsafe_forge_single(void *, (__force unsigned long)EPOLLOUT));
+		__wake_up(&tty->read_wait, TASK_INTERRUPTIBLE, 1,
+			  __unsafe_forge_single(void *, (__force unsigned long)EPOLLIN));
+	}
+#else
 	wake_up_interruptible_poll(&tty->write_wait, EPOLLOUT);
 	wake_up_interruptible_poll(&tty->read_wait, EPOLLIN);
+#endif
 
 	/*
 	 * Shutdown the current line discipline, and reset it to
@@ -740,7 +784,8 @@ void tty_ldisc_hangup(struct tty_struct *tty, bool reinit)
  * disciplines and bind them to the @tty. This has no locking issues as the
  * device isn't yet active.
  */
-int tty_ldisc_setup(struct tty_struct *tty, struct tty_struct *o_tty)
+int tty_ldisc_setup(struct tty_struct *tty,
+		    struct tty_struct *__safec_nullable o_tty)
 {
 	int retval = tty_ldisc_open(tty, tty->ldisc);
 
@@ -770,7 +815,7 @@ int tty_ldisc_setup(struct tty_struct *tty, struct tty_struct *o_tty)
  */
 void tty_ldisc_release(struct tty_struct *tty)
 {
-	struct tty_struct *o_tty = tty->link;
+	struct tty_struct *__safec_nullable o_tty = tty->link;
 
 	/*
 	 * Shutdown this line discipline. As this is the final close,
@@ -820,5 +865,5 @@ void tty_ldisc_deinit(struct tty_struct *tty)
 	/* no ldisc_sem, tty is being destroyed */
 	if (tty->ldisc)
 		tty_ldisc_put(tty->ldisc);
-	tty->ldisc = NULL;
+	__unsafe { tty->ldisc = NULL; }
 }

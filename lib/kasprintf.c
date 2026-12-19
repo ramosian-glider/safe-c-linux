@@ -15,16 +15,21 @@
 char *kvasprintf(gfp_t gfp, const char *fmt, va_list ap)
 {
 	unsigned int first, second;
-	char *p;
+	char *__single __safec_nullable p;
 	va_list aq;
 
 	va_copy(aq, ap);
-	first = vsnprintf(NULL, 0, fmt, aq);
+	__unsafe {
+		first = vsnprintf(__unsafe_forge_single(char *, NULL), 0, fmt, aq);
+	}
 	va_end(aq);
 
 	p = kmalloc_track_caller(first+1, gfp);
-	if (!p)
-		return NULL;
+	if (!p) {
+		__unsafe {
+			return __unsafe_forge_single(char *, NULL);
+		}
+	}
 
 	second = vsnprintf(p, first+1, fmt, ap);
 	WARN(first != second, "different return values (%u and %u) from vsnprintf(\"%s\", ...)",
@@ -44,16 +49,29 @@ const char *kvasprintf_const(gfp_t gfp, const char *fmt, va_list ap)
 {
 	if (!strchr(fmt, '%'))
 		return kstrdup_const(fmt, gfp);
-	if (!strcmp(fmt, "%s"))
+	if (!strcmp(fmt, "%s")) {
+#ifdef __SAFE_C__
+		__unsafe {
+			const char *__null_terminated s =
+				__unsafe_forge_null_terminated(const char *,
+							       va_arg(ap, const char *));
+			return kstrdup_const(s, gfp);
+		}
+#else
 		return kstrdup_const(va_arg(ap, const char*), gfp);
-	return kvasprintf(gfp, fmt, ap);
+#endif
+	}
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *,
+						       kvasprintf(gfp, fmt, ap));
+	}
 }
 EXPORT_SYMBOL(kvasprintf_const);
 
 char *kasprintf(gfp_t gfp, const char *fmt, ...)
 {
 	va_list ap;
-	char *p;
+	char *__single p;
 
 	va_start(ap, fmt);
 	p = kvasprintf(gfp, fmt, ap);

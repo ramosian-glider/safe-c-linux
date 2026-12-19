@@ -31,7 +31,8 @@
 #define hash_min(val, bits)							\
 	(sizeof(val) <= 4 ? hash_32(val, bits) : hash_long(val, bits))
 
-static inline void __hash_init(struct hlist_head *ht, unsigned int sz)
+static inline void __hash_init(struct hlist_head *__safec_counted_by(sz) ht,
+			       unsigned int sz)
 {
 	unsigned int i;
 
@@ -78,7 +79,8 @@ static inline bool hash_hashed(struct hlist_node *node)
 	return !hlist_unhashed(node);
 }
 
-static inline bool __hash_empty(struct hlist_head *ht, unsigned int sz)
+static inline bool __hash_empty(struct hlist_head *__safec_counted_by(sz) ht,
+				unsigned int sz)
 {
 	unsigned int i;
 

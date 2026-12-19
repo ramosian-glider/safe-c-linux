@@ -9,7 +9,9 @@
 #define TRACE_INCLUDE_PATH asm/
 
 #if !defined(_TRACE_MSR_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_MSR_H
 #define _TRACE_MSR_H
+#endif
 
 #include <linux/tracepoint.h>
 

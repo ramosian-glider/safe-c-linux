@@ -140,11 +140,19 @@ extern asmlinkage void preempt_schedule_thunk(void);
 extern asmlinkage void preempt_schedule_notrace(void);
 extern asmlinkage void preempt_schedule_notrace_thunk(void);
 
+#ifdef __SAFE_C__
+#define __preempt_schedule() \
+	do { __unsafe { asm volatile ("call preempt_schedule_thunk" : ASM_CALL_CONSTRAINT); } } while (0)
+
+#define __preempt_schedule_notrace() \
+	do { __unsafe { asm volatile ("call preempt_schedule_notrace_thunk" : ASM_CALL_CONSTRAINT); } } while (0)
+#else
 #define __preempt_schedule() \
 	asm volatile ("call preempt_schedule_thunk" : ASM_CALL_CONSTRAINT);
 
 #define __preempt_schedule_notrace() \
 	asm volatile ("call preempt_schedule_notrace_thunk" : ASM_CALL_CONSTRAINT);
+#endif
 
 #endif /* PREEMPTION */
 

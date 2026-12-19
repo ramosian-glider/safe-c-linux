@@ -72,9 +72,19 @@ EXPORT_SYMBOL(avenrun); /* should be removed */
  */
 void get_avenrun(unsigned long *loads, unsigned long offset, int shift)
 {
-	loads[0] = (avenrun[0] + offset) << shift;
-	loads[1] = (avenrun[1] + offset) << shift;
-	loads[2] = (avenrun[2] + offset) << shift;
+#ifdef __SAFE_C__
+	unsigned long *__bidi_indexable l;
+
+	__unsafe {
+		l = __unsafe_forge_bidi_indexable(unsigned long *, loads,
+						  3 * sizeof(unsigned long));
+	}
+#else
+	unsigned long *l = loads;
+#endif
+	l[0] = (avenrun[0] + offset) << shift;
+	l[1] = (avenrun[1] + offset) << shift;
+	l[2] = (avenrun[2] + offset) << shift;
 }
 
 long calc_load_fold_active(struct rq *this_rq, long adjust)

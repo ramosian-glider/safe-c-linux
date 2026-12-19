@@ -93,7 +93,7 @@ EXPORT_SYMBOL_GPL(mc146818_avoid_UIP);
  */
 bool mc146818_does_rtc_work(void)
 {
-	return mc146818_avoid_UIP(NULL, 1000, NULL);
+	__unsafe { return mc146818_avoid_UIP(NULL, 1000, NULL); }
 }
 EXPORT_SYMBOL_GPL(mc146818_does_rtc_work);
 
@@ -110,7 +110,15 @@ struct mc146818_get_time_callback_param {
 
 static void mc146818_get_time_callback(unsigned char seconds, void *param_in)
 {
+#ifdef __SAFE_C__
+	struct mc146818_get_time_callback_param *__single p;
+
+	__unsafe {
+		p = param_in;
+	}
+#else
 	struct mc146818_get_time_callback_param *p = param_in;
+#endif
 
 	/*
 	 * Only the values that we read from the RTC are set. We leave
@@ -157,7 +165,12 @@ int mc146818_get_time(struct rtc_time *time, int timeout)
 		.time = time
 	};
 
-	if (!mc146818_avoid_UIP(mc146818_get_time_callback, timeout, &p)) {
+	bool ready;
+
+	__unsafe {
+		ready = mc146818_avoid_UIP(mc146818_get_time_callback, timeout, &p);
+	}
+	if (!ready) {
 		memset(time, 0, sizeof(*time));
 		return -ETIMEDOUT;
 	}

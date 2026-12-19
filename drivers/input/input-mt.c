@@ -114,7 +114,7 @@ void input_mt_destroy_slots(struct input_dev *dev)
 		kfree(dev->mt->red);
 		kfree(dev->mt);
 	}
-	dev->mt = NULL;
+	__unsafe { dev->mt = NULL; }
 }
 EXPORT_SYMBOL(input_mt_destroy_slots);
 
@@ -350,9 +350,10 @@ void input_mt_sync_frame(struct input_dev *dev)
 }
 EXPORT_SYMBOL(input_mt_sync_frame);
 
-static int adjust_dual(int *begin, int step, int *end, int eq, int mu)
+static int adjust_dual(int *__bidi_indexable begin, int step,
+		       int *__bidi_indexable end, int eq, int mu)
 {
-	int f, *p, s, c;
+	int f, *__bidi_indexable p, s, c;
 
 	if (begin == end)
 		return 0;
@@ -383,7 +384,7 @@ static int adjust_dual(int *begin, int step, int *end, int eq, int mu)
 	return (c < s && s <= 0) || (f >= 0 && f < c);
 }
 
-static void find_reduced_matrix(int *w, int nr, int nc, int nrc, int mu)
+static void find_reduced_matrix(int *__bidi_indexable w, int nr, int nc, int nrc, int mu)
 {
 	int i, k, sum;
 
@@ -398,13 +399,43 @@ static void find_reduced_matrix(int *w, int nr, int nc, int nrc, int mu)
 	}
 }
 
-static int input_mt_set_matrix(struct input_mt *mt,
+#ifdef __SAFE_C__
+static int input_mt_set_matrix(struct input_mt *mt, int *__bidi_indexable w,
+			       const struct input_mt_pos *pos, int num_pos,
+			       int mu)
+{
+	const struct input_mt_pos *__bidi_indexable p_arr;
+	const struct input_mt_pos *__bidi_indexable p;
+	struct input_mt_slot *s;
+	int *__bidi_indexable w_base = w;
+	int x, y;
+
+	__unsafe {
+		p_arr = __unsafe_forge_bidi_indexable(const struct input_mt_pos *,
+			pos, (size_t)num_pos * sizeof(*pos));
+	}
+
+	for (s = mt->slots; s != mt->slots + mt->num_slots; s++) {
+		if (!input_mt_is_active(s))
+			continue;
+		x = input_mt_get_value(s, ABS_MT_POSITION_X);
+		y = input_mt_get_value(s, ABS_MT_POSITION_Y);
+		for (p = p_arr; p != p_arr + num_pos; p++) {
+			int dx = x - p->x, dy = y - p->y;
+			*w++ = dx * dx + dy * dy - mu;
+		}
+	}
+
+	return w - w_base;
+}
+#else
+static int input_mt_set_matrix(struct input_mt *mt, int *w,
 			       const struct input_mt_pos *pos, int num_pos,
 			       int mu)
 {
 	const struct input_mt_pos *p;
 	struct input_mt_slot *s;
-	int *w = mt->red;
+	int *w_base = w;
 	int x, y;
 
 	for (s = mt->slots; s != mt->slots + mt->num_slots; s++) {
@@ -418,17 +449,33 @@ static int input_mt_set_matrix(struct input_mt *mt,
 		}
 	}
 
-	return w - mt->red;
+	return w - w_base;
 }
+#endif
 
-static void input_mt_set_slots(struct input_mt *mt,
+#ifdef __SAFE_C__
+static void input_mt_set_slots(struct input_mt *mt, int *__bidi_indexable w,
 			       int *slots, int num_pos)
 {
+	int *__bidi_indexable slots_arr;
 	struct input_mt_slot *s;
-	int *w = mt->red, j;
+	int j;
+
+	__unsafe {
+		slots_arr = __unsafe_forge_bidi_indexable(int *,
+			slots, (size_t)num_pos * sizeof(int));
+	}
+#else
+static void input_mt_set_slots(struct input_mt *mt, int *w,
+			       int *slots, int num_pos)
+{
+	int *slots_arr = slots;
+	struct input_mt_slot *s;
+	int j;
+#endif
 
 	for (j = 0; j != num_pos; j++)
-		slots[j] = -1;
+		slots_arr[j] = -1;
 
 	for (s = mt->slots; s != mt->slots + mt->num_slots; s++) {
 		if (!input_mt_is_active(s))
@@ -436,7 +483,7 @@ static void input_mt_set_slots(struct input_mt *mt,
 
 		for (j = 0; j != num_pos; j++) {
 			if (w[j] < 0) {
-				slots[j] = s - mt->slots;
+				slots_arr[j] = s - mt->slots;
 				break;
 			}
 		}
@@ -449,8 +496,8 @@ static void input_mt_set_slots(struct input_mt *mt,
 			continue;
 
 		for (j = 0; j != num_pos; j++) {
-			if (slots[j] < 0) {
-				slots[j] = s - mt->slots;
+			if (slots_arr[j] < 0) {
+				slots_arr[j] = s - mt->slots;
 				break;
 			}
 		}
@@ -490,9 +537,21 @@ int input_mt_assign_slots(struct input_dev *dev, int *slots,
 	if (num_pos < 1)
 		return 0;
 
-	nrc = input_mt_set_matrix(mt, pos, num_pos, mu);
-	find_reduced_matrix(mt->red, num_pos, nrc / num_pos, nrc, mu);
-	input_mt_set_slots(mt, slots, num_pos);
+	{
+#ifdef __SAFE_C__
+		int *__bidi_indexable red;
+
+		__unsafe {
+			red = __unsafe_forge_bidi_indexable(int *, mt->red,
+				(size_t)mt->num_slots * mt->num_slots * sizeof(int));
+		}
+#else
+		int *red = mt->red;
+#endif
+		nrc = input_mt_set_matrix(mt, red, pos, num_pos, mu);
+		find_reduced_matrix(red, num_pos, nrc / num_pos, nrc, mu);
+		input_mt_set_slots(mt, red, slots, num_pos);
+	}
 
 	return 0;
 }

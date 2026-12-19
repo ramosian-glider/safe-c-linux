@@ -342,7 +342,14 @@ int param_get_dyndbg_classes(char *buffer, const struct kernel_param *kp);
 static inline int ddebug_dyndbg_module_param_cb(char *param, char *val,
 						const char *modname)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated __param;
+
+	__unsafe { __param = __unsafe_forge_null_terminated(const char *, param); }
+	if (!strcmp(__param, "dyndbg")) {
+#else
 	if (!strcmp(param, "dyndbg")) {
+#endif
 		/* avoid pr_warn(), which wants pr_fmt() fully defined */
 		printk(KERN_WARNING "dyndbg param is supported only in "
 			"CONFIG_DYNAMIC_DEBUG builds\n");

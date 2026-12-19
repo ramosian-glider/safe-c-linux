@@ -67,7 +67,11 @@
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Function-Attributes.html#index-assume_005faligned-function-attribute
  * clang: https://clang.llvm.org/docs/AttributeReference.html#assume-aligned
  */
+#ifdef __SAFE_C__
+#define __assume_aligned(a, ...)
+#else
 #define __assume_aligned(a, ...)        __attribute__((__assume_aligned__(a, ## __VA_ARGS__)))
+#endif
 
 /*
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Variable-Attributes.html#index-cleanup-variable-attribute
@@ -134,7 +138,7 @@
  *
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Function-Attributes.html#index-error-function-attribute
  */
-#if __has_attribute(__error__)
+#if __has_attribute(__error__) && !defined(__SAFE_C__)
 # define __compiletime_error(msg)       __attribute__((__error__(msg)))
 #else
 # define __compiletime_error(msg)
@@ -168,7 +172,11 @@
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Function-Attributes.html#index-malloc-function-attribute
  * clang: https://clang.llvm.org/docs/AttributeReference.html#malloc
  */
+#ifdef __SAFE_C__
+#define __malloc
+#else
 #define __malloc                        __attribute__((__malloc__))
+#endif
 
 /*
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Type-Attributes.html#index-mode-type-attribute
@@ -245,7 +253,7 @@
  *
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Variable-Attributes.html#index-nonstring-variable-attribute
  */
-#if __has_attribute(__nonstring__)
+#if __has_attribute(__nonstring__) && !defined(__SAFE_C__)
 # define __nonstring                    __attribute__((__nonstring__))
 #else
 # define __nonstring
@@ -257,7 +265,7 @@
  *      gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Function-Attributes.html#index-no_005fprofile_005finstrument_005ffunction-function-attribute
  *    clang: https://clang.llvm.org/docs/AttributeReference.html#no-profile-instrument-function
  */
-#if __has_attribute(__no_profile_instrument_function__)
+#if __has_attribute(__no_profile_instrument_function__) && !defined(__SAFE_C__)
 # define __no_profile                  __attribute__((__no_profile_instrument_function__))
 #else
 # define __no_profile
@@ -276,7 +284,7 @@
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Function-Attributes.html#index-no_005fstack_005fprotector-function-attribute
  *   clang: https://clang.llvm.org/docs/AttributeReference.html#no-stack-protector-safebuffers
  */
-#if __has_attribute(__no_stack_protector__)
+#if __has_attribute(__no_stack_protector__) && !defined(__SAFE_C__)
 # define __no_stack_protector		__attribute__((__no_stack_protector__))
 #else
 # define __no_stack_protector
@@ -327,7 +335,11 @@
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Variable-Attributes.html#index-section-variable-attribute
  * clang: https://clang.llvm.org/docs/AttributeReference.html#section-declspec-allocate
  */
+#ifdef __SAFE_C__
+#include <linux/compiler_section_legacy.h>
+#else
 #define __section(section)              __attribute__((__section__(section)))
+#endif
 
 /*
  * Optional: only supported since gcc >= 12

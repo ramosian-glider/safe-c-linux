@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM mmap
 
 #if !defined(_TRACE_MMAP_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_MMAP_H
 #define _TRACE_MMAP_H
+#endif
 
 #include <linux/tracepoint.h>
 

@@ -201,6 +201,36 @@ struct ethtool_rxfh_context {
 	u8 data[] __aligned(sizeof(void *));
 };
 
+#ifdef __SAFE_C__
+static inline void *__bidi_indexable ethtool_rxfh_context_priv(struct ethtool_rxfh_context *ctx)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *,
+			(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data),
+			ctx->priv_size);
+	}
+}
+
+static inline u32 *__bidi_indexable ethtool_rxfh_context_indir(struct ethtool_rxfh_context *ctx)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u32 *,
+			(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data) +
+			ALIGN(ctx->priv_size, sizeof(u32)),
+			(size_t)ctx->indir_size * sizeof(u32));
+	}
+}
+
+static inline u8 *__bidi_indexable ethtool_rxfh_context_key(struct ethtool_rxfh_context *ctx)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u8 *,
+			(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data) +
+			ctx->key_off,
+			ctx->key_size);
+	}
+}
+#else
 static inline void *ethtool_rxfh_context_priv(struct ethtool_rxfh_context *ctx)
 {
 	return ctx->data;
@@ -215,6 +245,7 @@ static inline u8 *ethtool_rxfh_context_key(struct ethtool_rxfh_context *ctx)
 {
 	return &ctx->data[ctx->key_off];
 }
+#endif
 
 void ethtool_rxfh_context_lost(struct net_device *dev, u32 context_id);
 void ethtool_rxfh_indir_lost(struct net_device *dev);
@@ -234,7 +265,11 @@ struct link_mode_info {
 	u16	mediums;
 };
 
+#ifdef __SAFE_C__
+extern const struct link_mode_info link_mode_params[__ETHTOOL_LINK_MODE_MASK_NBITS];
+#else
 extern const struct link_mode_info link_mode_params[];
+#endif
 
 enum ethtool_link_medium {
 	ETHTOOL_LINK_MEDIUM_BASET = 0,
@@ -433,8 +468,16 @@ bool ethtool_convert_link_mode_to_legacy_u32(u32 *legacy_u32,
 
 static inline void ethtool_stats_init(u64 *stats, unsigned int n)
 {
+#ifdef __SAFE_C__
+	u64 *__bidi_indexable p;
+
+	__unsafe { p = __unsafe_forge_bidi_indexable(u64 *, stats, (size_t)n * sizeof(*stats)); }
+	while (n--)
+		p[n] = ETHTOOL_STAT_NOT_SET;
+#else
 	while (n--)
 		stats[n] = ETHTOOL_STAT_NOT_SET;
+#endif
 }
 
 /* Basic IEEE 802.3 MAC statistics (30.3.1.1.*), not otherwise exposed

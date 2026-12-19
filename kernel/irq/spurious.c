@@ -178,7 +178,7 @@ static void __report_bad_irq(struct irq_desc *desc, irqreturn_t action_ret)
 
 static void report_bad_irq(struct irq_desc *desc, irqreturn_t action_ret)
 {
-	static int count = 100;
+	__unsafe static int count = 100;
 
 	if (count > 0) {
 		count--;

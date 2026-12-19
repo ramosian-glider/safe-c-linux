@@ -672,8 +672,8 @@ struct hid_driver;
 struct hid_ll_driver;
 
 struct hid_device {
-	const __u8 *dev_rdesc;						/* device report descriptor */
-	const __u8 *bpf_rdesc;						/* bpf modified report descriptor, if any */
+	const __u8 *__safec_nullable dev_rdesc;						/* device report descriptor */
+	const __u8 *__safec_nullable bpf_rdesc;						/* bpf modified report descriptor, if any */
 	const __u8 *rdesc;						/* currently used report descriptor */
 	unsigned int dev_rsize;
 	unsigned int bpf_rsize;
@@ -694,8 +694,8 @@ struct hid_device {
 
 	struct semaphore driver_input_lock;				/* protects the current driver */
 	struct device dev;						/* device */
-	struct hid_driver *driver;
-	void *devres_group_id;						/* ID of probe devres group	*/
+	struct hid_driver *__safec_nullable driver;
+	void *__safec_nullable devres_group_id;						/* ID of probe devres group	*/
 
 	const struct hid_ll_driver *ll_driver;
 	struct mutex ll_open_lock;
@@ -717,31 +717,31 @@ struct hid_device {
 	bool io_started;						/* If IO has started */
 
 	struct list_head inputs;					/* The list of inputs */
-	void *hiddev;							/* The hiddev structure */
-	void *hidraw;
+	void *__safec_nullable hiddev;							/* The hiddev structure */
+	void *__safec_nullable hidraw;
 
 	char name[128];							/* Device name */
 	char phys[64];							/* Device physical location */
 	char uniq[64];							/* Device unique identifier (serial #) */
 	u64 firmware_version;						/* Firmware version */
 
-	void *driver_data;
+	void *__safec_nullable driver_data;
 
 	/* temporary hid_ff handling (until moved to the drivers) */
-	int (*ff_init)(struct hid_device *);
+	int (*__safec_nullable ff_init)(struct hid_device *);
 
 	/* hiddev event handler */
-	int (*hiddev_connect)(struct hid_device *, unsigned int);
-	void (*hiddev_disconnect)(struct hid_device *);
-	void (*hiddev_hid_event) (struct hid_device *, struct hid_field *field,
+	int (*__safec_nullable hiddev_connect)(struct hid_device *, unsigned int);
+	void (*__safec_nullable hiddev_disconnect)(struct hid_device *);
+	void (*__safec_nullable hiddev_hid_event) (struct hid_device *, struct hid_field *field,
 				  struct hid_usage *, __s32);
-	void (*hiddev_report_event) (struct hid_device *, struct hid_report *);
+	void (*__safec_nullable hiddev_report_event) (struct hid_device *, struct hid_report *);
 
 	/* debugging support via debugfs */
 	unsigned short debug;
-	struct dentry *debug_dir;
-	struct dentry *debug_rdesc;
-	struct dentry *debug_events;
+	struct dentry *__safec_nullable debug_dir;
+	struct dentry *__safec_nullable debug_rdesc;
+	struct dentry *__safec_nullable debug_events;
 	struct list_head debug_list;
 	spinlock_t  debug_list_lock;
 	wait_queue_head_t debug_wait;
@@ -770,7 +770,7 @@ static inline void hid_set_drvdata(struct hid_device *hdev, void *data)
 }
 
 #ifdef CONFIG_HID_BATTERY_STRENGTH
-static inline struct hid_battery *hid_get_battery(struct hid_device *hdev)
+static inline struct hid_battery *__safec_nullable hid_get_battery(struct hid_device *hdev)
 {
 	if (list_empty(&hdev->batteries))
 		return NULL;
@@ -894,38 +894,38 @@ struct hid_driver {
 	struct list_head dyn_list;
 	spinlock_t dyn_lock;
 
-	bool (*match)(struct hid_device *dev, bool ignore_special_driver);
-	int (*probe)(struct hid_device *dev, const struct hid_device_id *id);
-	void (*remove)(struct hid_device *dev);
+	bool (*__safec_nullable match)(struct hid_device *dev, bool ignore_special_driver);
+	int (*__safec_nullable probe)(struct hid_device *dev, const struct hid_device_id *id);
+	void (*__safec_nullable remove)(struct hid_device *dev);
 
-	const struct hid_report_id *report_table;
-	int (*raw_event)(struct hid_device *hdev, struct hid_report *report,
+	const struct hid_report_id *__safec_nullable report_table;
+	int (*__safec_nullable raw_event)(struct hid_device *hdev, struct hid_report *report,
 			u8 *data, int size);
-	const struct hid_usage_id *usage_table;
-	int (*event)(struct hid_device *hdev, struct hid_field *field,
+	const struct hid_usage_id *__safec_nullable usage_table;
+	int (*__safec_nullable event)(struct hid_device *hdev, struct hid_field *field,
 			struct hid_usage *usage, __s32 value);
-	void (*report)(struct hid_device *hdev, struct hid_report *report);
+	void (*__safec_nullable report)(struct hid_device *hdev, struct hid_report *report);
 
-	const __u8 *(*report_fixup)(struct hid_device *hdev, __u8 *buf,
+	const __u8 *(*__safec_nullable report_fixup)(struct hid_device *hdev, __u8 *buf,
 			unsigned int *size);
 
-	int (*input_mapping)(struct hid_device *hdev,
+	int (*__safec_nullable input_mapping)(struct hid_device *hdev,
 			struct hid_input *hidinput, struct hid_field *field,
 			struct hid_usage *usage, unsigned long **bit, int *max);
-	int (*input_mapped)(struct hid_device *hdev,
+	int (*__safec_nullable input_mapped)(struct hid_device *hdev,
 			struct hid_input *hidinput, struct hid_field *field,
 			struct hid_usage *usage, unsigned long **bit, int *max);
-	int (*input_configured)(struct hid_device *hdev,
+	int (*__safec_nullable input_configured)(struct hid_device *hdev,
 				struct hid_input *hidinput);
-	void (*feature_mapping)(struct hid_device *hdev,
+	void (*__safec_nullable feature_mapping)(struct hid_device *hdev,
 			struct hid_field *field,
 			struct hid_usage *usage);
 
-	int (*suspend)(struct hid_device *hdev, pm_message_t message);
-	int (*resume)(struct hid_device *hdev);
-	int (*reset_resume)(struct hid_device *hdev);
-	void (*on_hid_hw_open)(struct hid_device *hdev);
-	void (*on_hid_hw_close)(struct hid_device *hdev);
+	int (*__safec_nullable suspend)(struct hid_device *hdev, pm_message_t message);
+	int (*__safec_nullable resume)(struct hid_device *hdev);
+	int (*__safec_nullable reset_resume)(struct hid_device *hdev);
+	void (*__safec_nullable on_hid_hw_open)(struct hid_device *hdev);
+	void (*__safec_nullable on_hid_hw_close)(struct hid_device *hdev);
 
 /* private: */
 	struct device_driver driver;
@@ -958,23 +958,23 @@ struct hid_ll_driver {
 	int (*open)(struct hid_device *hdev);
 	void (*close)(struct hid_device *hdev);
 
-	int (*power)(struct hid_device *hdev, int level);
+	int (*__safec_nullable power)(struct hid_device *hdev, int level);
 
 	int (*parse)(struct hid_device *hdev);
 
-	void (*request)(struct hid_device *hdev,
+	void (*__safec_nullable request)(struct hid_device *hdev,
 			struct hid_report *report, int reqtype);
 
-	int (*wait)(struct hid_device *hdev);
+	int (*__safec_nullable wait)(struct hid_device *hdev);
 
 	int (*raw_request) (struct hid_device *hdev, unsigned char reportnum,
 			    __u8 *buf, size_t len, unsigned char rtype,
 			    int reqtype);
 
-	int (*output_report) (struct hid_device *hdev, __u8 *buf, size_t len);
+	int (*__safec_nullable output_report) (struct hid_device *hdev, __u8 *buf, size_t len);
 
-	int (*idle)(struct hid_device *hdev, int report, int idle, int reqtype);
-	bool (*may_wakeup)(struct hid_device *hdev);
+	int (*__safec_nullable idle)(struct hid_device *hdev, int report, int idle, int reqtype);
+	bool (*__safec_nullable may_wakeup)(struct hid_device *hdev);
 
 	unsigned int max_buffer_size;
 };
@@ -1129,11 +1129,11 @@ static inline void hid_device_io_stop(struct hid_device *hid) {
  * can be used as an error condition.
  */
 static inline void hid_map_usage(struct hid_input *hidinput,
-		struct hid_usage *usage, unsigned long **bit, int *max,
-		__u8 type, unsigned int c)
+		struct hid_usage *usage, unsigned long *__safec_nullable *bit,
+		int *max, __u8 type, unsigned int c)
 {
 	struct input_dev *input = hidinput->input;
-	unsigned long *bmap = NULL;
+	unsigned long *__safec_nullable bmap = NULL;
 	unsigned int limit = 0;
 
 	switch (type) {
@@ -1160,8 +1160,10 @@ static inline void hid_map_usage(struct hid_input *hidinput,
 	}
 
 	if (unlikely(c > limit || !bmap)) {
-		pr_warn_ratelimited("%s: Invalid code %d type %d\n",
-				    input->name, c, type);
+		__unsafe {
+			pr_warn_ratelimited("%s: Invalid code %d type %d\n",
+					    input->name, c, type);
+		}
 		*bit = NULL;
 		return;
 	}
@@ -1186,12 +1188,23 @@ static inline void hid_map_usage(struct hid_input *hidinput,
  * bits (@bit).
  */
 static inline void hid_map_usage_clear(struct hid_input *hidinput,
-		struct hid_usage *usage, unsigned long **bit, int *max,
-		__u8 type, __u16 c)
+		struct hid_usage *usage, unsigned long *__safec_nullable *bit,
+		int *max, __u8 type, __u16 c)
 {
 	hid_map_usage(hidinput, usage, bit, max, type, c);
-	if (*bit)
+	if (*bit) {
+#ifdef __SAFE_C__
+		unsigned long *__bidi_indexable bm;
+
+		__unsafe {
+			bm = __unsafe_forge_bidi_indexable(unsigned long *, *bit,
+				BITS_TO_LONGS(*max + 1) * sizeof(unsigned long));
+		}
+		clear_bit(usage->code, bm);
+#else
 		clear_bit(usage->code, *bit);
+#endif
+	}
 }
 
 /**

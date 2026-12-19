@@ -11,6 +11,25 @@
 #include "../string.c"
 
 #ifdef CONFIG_X86_32
+#ifdef __SAFE_C__
+__unsafe
+static void *__safec_sized_by(n) ____memcpy(void *__safec_sized_by(n) dest, const void *__safec_sized_by(n) src, size_t n)
+{
+	int d0, d1, d2;
+	void *__unsafe_indexable d = dest;
+	const void *__unsafe_indexable s = src;
+
+	asm volatile(
+		"rep movsl\n\t"
+		"movl %4,%%ecx\n\t"
+		"rep movsb"
+		: "=&c" (d0), "=&D" (d1), "=&S" (d2)
+		: "0" (n >> 2), "g" (n & 3), "1" (d), "2" (s)
+		: "memory");
+
+	return __unsafe_forge_bidi_indexable(void *, dest, n);
+}
+#else
 static void *____memcpy(void *dest, const void *src, size_t n)
 {
 	int d0, d1, d2;
@@ -23,6 +42,26 @@ static void *____memcpy(void *dest, const void *src, size_t n)
 		: "memory");
 
 	return dest;
+}
+#endif
+#else
+#ifdef __SAFE_C__
+__unsafe
+static void *__safec_sized_by(n) ____memcpy(void *__safec_sized_by(n) dest, const void *__safec_sized_by(n) src, size_t n)
+{
+	long d0, d1, d2;
+	void *__unsafe_indexable d = dest;
+	const void *__unsafe_indexable s = src;
+
+	asm volatile(
+		"rep movsq\n\t"
+		"movq %4,%%rcx\n\t"
+		"rep movsb"
+		: "=&c" (d0), "=&D" (d1), "=&S" (d2)
+		: "0" (n >> 3), "g" (n & 7), "1" (d), "2" (s)
+		: "memory");
+
+	return __unsafe_forge_bidi_indexable(void *, dest, n);
 }
 #else
 static void *____memcpy(void *dest, const void *src, size_t n)
@@ -39,8 +78,10 @@ static void *____memcpy(void *dest, const void *src, size_t n)
 	return dest;
 }
 #endif
+#endif
 
-void *memset(void *s, int c, size_t n)
+__unsafe
+void *__safec_sized_by(n) memset(void *__safec_sized_by(n) s, int c, size_t n)
 {
 	int i;
 	char *ss = s;
@@ -50,22 +91,25 @@ void *memset(void *s, int c, size_t n)
 	return s;
 }
 
-void *memmove(void *dest, const void *src, size_t n)
+__unsafe
+void *__safec_sized_by(n) memmove(void *__safec_sized_by(n) dest, const void *__safec_sized_by(n) src, size_t n)
 {
 	unsigned char *d = dest;
 	const unsigned char *s = src;
+	size_t rem = n;
 
 	if (d <= s || d - s >= n)
 		return ____memcpy(dest, src, n);
 
-	while (n-- > 0)
-		d[n] = s[n];
+	while (rem-- > 0)
+		d[rem] = s[rem];
 
 	return dest;
 }
 
 /* Detect and warn about potential overlaps, but handle them with memmove. */
-void *memcpy(void *dest, const void *src, size_t n)
+__unsafe
+void *__safec_sized_by(n) memcpy(void *__safec_sized_by(n) dest, const void *__safec_sized_by(n) src, size_t n)
 {
 	if (dest > src && dest - src < n) {
 		warn("Avoiding potentially unsafe overlapping memcpy()!");

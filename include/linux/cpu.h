@@ -36,7 +36,7 @@ extern void cpu_init(void);
 extern void trap_init(void);
 
 extern int register_cpu(struct cpu *cpu, int num);
-extern struct device *get_cpu_device(unsigned cpu);
+extern struct device *__safec_nullable get_cpu_device(unsigned cpu);
 extern bool cpu_is_hotpluggable(unsigned cpu);
 extern bool arch_match_cpu_phys_id(int cpu, u64 phys_id);
 extern bool arch_find_n_match_cpu_physical_id(struct device_node *cpun,
@@ -86,8 +86,9 @@ extern ssize_t cpu_show_tsa(struct device *dev, struct device_attribute *attr, c
 extern ssize_t cpu_show_vmscape(struct device *dev, struct device_attribute *attr, char *buf);
 
 extern __printf(4, 5)
-struct device *cpu_device_create(struct device *parent, void *drvdata,
-				 const struct attribute_group **groups,
+struct device *cpu_device_create(struct device *__safec_nullable parent,
+				 void *__safec_nullable drvdata,
+				 const struct attribute_group *__safec_nullable *__safec_nullable groups,
 				 const char *fmt, ...);
 extern bool arch_cpu_is_hotpluggable(int cpu);
 extern int arch_register_cpu(int cpu);

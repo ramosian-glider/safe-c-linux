@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM workqueue
 
 #if !defined(_TRACE_WORKQUEUE_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_WORKQUEUE_H
 #define _TRACE_WORKQUEUE_H
+#endif
 
 #include <linux/tracepoint.h>
 #include <linux/workqueue.h>

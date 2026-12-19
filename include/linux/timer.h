@@ -69,19 +69,21 @@
  */
 void timer_init_key(struct timer_list *timer,
 		    void (*func)(struct timer_list *), unsigned int flags,
-		    const char *name, struct lock_class_key *key);
+		    const char *__safec_nullable name,
+		    struct lock_class_key *__safec_nullable key);
 
 #ifdef CONFIG_DEBUG_OBJECTS_TIMERS
 extern void timer_init_key_on_stack(struct timer_list *timer,
 				    void (*func)(struct timer_list *),
-				    unsigned int flags, const char *name,
-				    struct lock_class_key *key);
+				    unsigned int flags,
+				    const char *__safec_nullable name,
+				    struct lock_class_key *__safec_nullable key);
 #else
 static inline void timer_init_key_on_stack(struct timer_list *timer,
 					   void (*func)(struct timer_list *),
 					   unsigned int flags,
-					   const char *name,
-					   struct lock_class_key *key)
+					   const char *__safec_nullable name,
+					   struct lock_class_key *__safec_nullable key)
 {
 	timer_init_key(timer, func, flags, name, key);
 }

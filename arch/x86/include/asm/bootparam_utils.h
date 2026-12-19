@@ -48,10 +48,14 @@ static void sanitize_boot_params(struct boot_params *boot_params)
 	 * (or any other) individual field, or you will soon have
 	 * problems again.
 	 */
-	if (boot_params->sentinel) {
+	if (boot_params->sentinel)
+	__unsafe
+	{
 		static struct boot_params scratch;
-		char *bp_base = (char *)boot_params;
-		char *save_base = (char *)&scratch;
+		char *__bidi_indexable bp_base = __unsafe_forge_bidi_indexable(
+			char *, boot_params, sizeof(*boot_params));
+		char *__bidi_indexable save_base = __unsafe_forge_bidi_indexable(
+			char *, &scratch, sizeof(scratch));
 		int i;
 
 		const struct boot_params_to_save to_save[] = {

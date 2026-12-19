@@ -10,7 +10,13 @@
 #define WAIT_TABLE_BITS 8
 #define WAIT_TABLE_SIZE (1 << WAIT_TABLE_BITS)
 
-static wait_queue_head_t bit_wait_table[WAIT_TABLE_SIZE] __cacheline_aligned;
+static wait_queue_head_t bit_wait_table[WAIT_TABLE_SIZE]
+#ifndef __SAFE_C__
+__cacheline_aligned
+#else
+____cacheline_aligned
+#endif
+;
 
 wait_queue_head_t *bit_waitqueue(unsigned long *word, int bit)
 {
@@ -23,7 +29,15 @@ EXPORT_SYMBOL(bit_waitqueue);
 
 int wake_bit_function(struct wait_queue_entry *wq_entry, unsigned mode, int sync, void *arg)
 {
+#ifdef __SAFE_C__
+	struct wait_bit_key *__single key;
+
+	__unsafe {
+		key = arg;
+	}
+#else
 	struct wait_bit_key *key = arg;
+#endif
 	struct wait_bit_queue_entry *wait_bit = container_of(wq_entry, struct wait_bit_queue_entry, wq_entry);
 
 	if (wait_bit->key.flags != key->flags ||
@@ -31,7 +45,9 @@ int wake_bit_function(struct wait_queue_entry *wq_entry, unsigned mode, int sync
 			test_bit(key->bit_nr, key->flags))
 		return 0;
 
-	return autoremove_wake_function(wq_entry, mode, sync, key);
+	__unsafe {
+		return autoremove_wake_function(wq_entry, mode, sync, key);
+	}
 }
 EXPORT_SYMBOL(wake_bit_function);
 
@@ -125,8 +141,11 @@ void __wake_up_bit(struct wait_queue_head *wq_head, unsigned long *word, int bit
 {
 	struct wait_bit_key key = __WAIT_BIT_KEY_INITIALIZER(word, bit);
 
-	if (waitqueue_active(wq_head))
-		__wake_up(wq_head, TASK_NORMAL, 1, &key);
+	if (waitqueue_active(wq_head)) {
+		__unsafe {
+			__wake_up(wq_head, TASK_NORMAL, 1, &key);
+		}
+	}
 }
 EXPORT_SYMBOL(__wake_up_bit);
 
@@ -169,7 +188,15 @@ EXPORT_SYMBOL(__var_waitqueue);
 
 struct wait_bit_key *__var_wake_key(struct wait_queue_entry *wq_entry, void *arg)
 {
+#ifdef __SAFE_C__
+	struct wait_bit_key *__single key;
+
+	__unsafe {
+		key = arg;
+	}
+#else
 	struct wait_bit_key *key = arg;
+#endif
 	struct wait_bit_queue_entry *wbq_entry =
 		container_of(wq_entry, struct wait_bit_queue_entry, wq_entry);
 
@@ -187,23 +214,22 @@ static int var_wake_function(struct wait_queue_entry *wq_entry, unsigned int mod
 	if (!key)
 		return 0;
 
-	return autoremove_wake_function(wq_entry, mode, sync, key);
+	__unsafe {
+		return autoremove_wake_function(wq_entry, mode, sync, key);
+	}
 }
 
 void init_wait_var_entry(struct wait_bit_queue_entry *wbq_entry, void *var, int flags)
 {
-	*wbq_entry = (struct wait_bit_queue_entry){
-		.key = {
-			.flags	= (var),
-			.bit_nr = -1,
-		},
-		.wq_entry = {
-			.flags	 = flags,
-			.private = current,
-			.func	 = var_wake_function,
-			.entry	 = LIST_HEAD_INIT(wbq_entry->wq_entry.entry),
-		},
-	};
+	__unsafe {
+		wbq_entry->key.flags = var;
+		wbq_entry->wq_entry.private = current;
+	}
+	wbq_entry->key.bit_nr = -1;
+	wbq_entry->key.timeout = 0;
+	wbq_entry->wq_entry.flags = flags;
+	wbq_entry->wq_entry.func = var_wake_function;
+	INIT_LIST_HEAD(&wbq_entry->wq_entry.entry);
 }
 EXPORT_SYMBOL(init_wait_var_entry);
 
@@ -239,7 +265,9 @@ EXPORT_SYMBOL(init_wait_var_entry);
  */
 void wake_up_var(void *var)
 {
-	__wake_up_bit(__var_waitqueue(var), var, -1);
+	__unsafe {
+		__wake_up_bit(__var_waitqueue(var), var, -1);
+	}
 }
 EXPORT_SYMBOL(wake_up_var);
 

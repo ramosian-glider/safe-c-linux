@@ -335,7 +335,11 @@ struct flow_action_entry {
 
 struct flow_action {
 	unsigned int			num_entries;
-	struct flow_action_entry	entries[] __counted_by(num_entries);
+	struct flow_action_entry	entries[]
+#ifndef __SAFE_C__
+		__counted_by(num_entries)
+#endif
+		;
 };
 
 static inline bool flow_action_has_entries(const struct flow_action *action)
@@ -354,23 +358,70 @@ static inline bool flow_offload_has_one_action(const struct flow_action *action)
 	return action->num_entries == 1;
 }
 
+#ifdef __SAFE_C__
+static inline struct flow_action_entry *
+__flow_action_get_mut(struct flow_action *action, unsigned int i)
+{
+	__unsafe {
+		if (i >= action->num_entries)
+			return __unsafe_forge_single(struct flow_action_entry *, 0);
+		return &__unsafe_forge_bidi_indexable(
+			struct flow_action_entry *,
+			action->entries,
+			(size_t)action->num_entries *
+			sizeof(struct flow_action_entry))[i];
+	}
+}
+
+static inline const struct flow_action_entry *
+__flow_action_get_const(const struct flow_action *action, unsigned int i)
+{
+	__unsafe {
+		if (i >= action->num_entries)
+			return __unsafe_forge_single(const struct flow_action_entry *, 0);
+		return &__unsafe_forge_bidi_indexable(
+			const struct flow_action_entry *,
+			action->entries,
+			(size_t)action->num_entries *
+			sizeof(struct flow_action_entry))[i];
+	}
+}
+#endif
+
 static inline bool flow_action_is_last_entry(const struct flow_action *action,
 					     const struct flow_action_entry *entry)
 {
+#ifdef __SAFE_C__
+	if (!action->num_entries)
+		return false;
+	return entry == __flow_action_get_const(action, action->num_entries - 1);
+#else
 	return entry == &action->entries[action->num_entries - 1];
+#endif
 }
 
+#ifdef __SAFE_C__
+#define flow_action_for_each(__i, __act, __actions)			\
+	for (__i = 0, __act = _Generic((__actions),			\
+			const struct flow_action *: __flow_action_get_const, \
+			default: __flow_action_get_mut)(__actions, 0);	\
+	     __i < (__actions)->num_entries;				\
+	     ++__i, __act = _Generic((__actions),			\
+			const struct flow_action *: __flow_action_get_const, \
+			default: __flow_action_get_mut)(__actions, __i))
+#else
 #define flow_action_for_each(__i, __act, __actions)			\
         for (__i = 0, __act = &(__actions)->entries[0];			\
 	     __i < (__actions)->num_entries;				\
 	     __act = &(__actions)->entries[++__i])
+#endif
 
 static inline bool
 flow_action_mixed_hw_stats_check(const struct flow_action *action,
-				 struct netlink_ext_ack *extack)
+				 struct netlink_ext_ack *__safec_nullable extack)
 {
 	const struct flow_action_entry *action_entry;
-	u8 last_hw_stats;
+	u8 last_hw_stats = 0;
 	int i;
 
 	if (flow_offload_has_one_action(action))
@@ -390,12 +441,16 @@ static inline const struct flow_action_entry *
 flow_action_first_entry_get(const struct flow_action *action)
 {
 	WARN_ON(!flow_action_has_entries(action));
+#ifdef __SAFE_C__
+	return __flow_action_get_const(action, 0);
+#else
 	return &action->entries[0];
+#endif
 }
 
 static inline bool
 __flow_action_hw_stats_check(const struct flow_action *action,
-			     struct netlink_ext_ack *extack,
+			     struct netlink_ext_ack *__safec_nullable extack,
 			     bool check_allow_bit,
 			     enum flow_action_hw_stats_bit allow_bit)
 {
@@ -425,7 +480,7 @@ __flow_action_hw_stats_check(const struct flow_action *action,
 
 static inline bool
 flow_action_hw_stats_check(const struct flow_action *action,
-			   struct netlink_ext_ack *extack,
+			   struct netlink_ext_ack *__safec_nullable extack,
 			   enum flow_action_hw_stats_bit allow_bit)
 {
 	return __flow_action_hw_stats_check(action, extack, true, allow_bit);
@@ -433,7 +488,7 @@ flow_action_hw_stats_check(const struct flow_action *action,
 
 static inline bool
 flow_action_basic_hw_stats_check(const struct flow_action *action,
-				 struct netlink_ext_ack *extack)
+				 struct netlink_ext_ack *__safec_nullable extack)
 {
 	return __flow_action_hw_stats_check(action, extack, false, 0);
 }
@@ -461,7 +516,7 @@ static inline bool flow_rule_match_key(const struct flow_rule *rule,
  */
 static inline bool flow_rule_is_supp_control_flags(const u32 supp_flags,
 						   const u32 ctrl_flags,
-						   struct netlink_ext_ack *extack)
+						   struct netlink_ext_ack *__safec_nullable extack)
 {
 	if (likely((ctrl_flags & ~supp_flags) == 0))
 		return true;
@@ -483,7 +538,7 @@ static inline bool flow_rule_is_supp_control_flags(const u32 supp_flags,
  */
 static inline bool flow_rule_is_supp_enc_control_flags(const u32 supp_enc_flags,
 						       const u32 enc_ctrl_flags,
-						       struct netlink_ext_ack *extack)
+						       struct netlink_ext_ack *__safec_nullable extack)
 {
 	if (likely((enc_ctrl_flags & ~supp_enc_flags) == 0))
 		return true;
@@ -503,7 +558,7 @@ static inline bool flow_rule_is_supp_enc_control_flags(const u32 supp_enc_flags,
  * Return: true if control flags are set, false otherwise.
  */
 static inline bool flow_rule_has_control_flags(const u32 ctrl_flags,
-					       struct netlink_ext_ack *extack)
+					       struct netlink_ext_ack *__safec_nullable extack)
 {
 	return !flow_rule_is_supp_control_flags(0, ctrl_flags, extack);
 }
@@ -516,7 +571,7 @@ static inline bool flow_rule_has_control_flags(const u32 ctrl_flags,
  * Return: true if control flags are set, false otherwise.
  */
 static inline bool flow_rule_has_enc_control_flags(const u32 enc_ctrl_flags,
-						   struct netlink_ext_ack *extack)
+						   struct netlink_ext_ack *__safec_nullable extack)
 {
 	return !flow_rule_is_supp_enc_control_flags(0, enc_ctrl_flags, extack);
 }
@@ -529,7 +584,7 @@ static inline bool flow_rule_has_enc_control_flags(const u32 enc_ctrl_flags,
  * Return: true if control flags are set, false otherwise.
  */
 static inline bool flow_rule_match_has_control_flags(const struct flow_rule *rule,
-						     struct netlink_ext_ack *extack)
+						     struct netlink_ext_ack *__safec_nullable extack)
 {
 	struct flow_match_control match;
 

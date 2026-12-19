@@ -20,6 +20,20 @@
 #include <linux/swab.h>
 #include <linux/random.h>
 
+#ifdef __SAFE_C__
+static __always_inline const unsigned long *__bidi_indexable
+fb_arr(const unsigned long *addr, unsigned long nbits)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			const unsigned long *, addr,
+			BITS_TO_LONGS(nbits) * sizeof(unsigned long));
+	}
+}
+#else
+#define fb_arr(addr, nbits) (addr)
+#endif
+
 /*
  * Common helper for find_bit() function family
  * @FETCH: The expression that fetches and pre-processes each word of bitmap(s)
@@ -99,7 +113,9 @@ out:										\
  */
 unsigned long _find_first_bit(const unsigned long *addr, unsigned long size)
 {
-	return FIND_FIRST_BIT(addr[idx], /* nop */, size);
+	const unsigned long *__a = fb_arr(addr, size);
+
+	return FIND_FIRST_BIT(__a[idx], /* nop */, size);
 }
 EXPORT_SYMBOL(_find_first_bit);
 #endif
@@ -112,7 +128,10 @@ unsigned long _find_first_and_bit(const unsigned long *addr1,
 				  const unsigned long *addr2,
 				  unsigned long size)
 {
-	return FIND_FIRST_BIT(addr1[idx] & addr2[idx], /* nop */, size);
+	const unsigned long *__a1 = fb_arr(addr1, size);
+	const unsigned long *__a2 = fb_arr(addr2, size);
+
+	return FIND_FIRST_BIT(__a1[idx] & __a2[idx], /* nop */, size);
 }
 EXPORT_SYMBOL(_find_first_and_bit);
 #endif
@@ -124,7 +143,10 @@ unsigned long _find_first_andnot_bit(const unsigned long *addr1,
 				  const unsigned long *addr2,
 				  unsigned long size)
 {
-	return FIND_FIRST_BIT(addr1[idx] & ~addr2[idx], /* nop */, size);
+	const unsigned long *__a1 = fb_arr(addr1, size);
+	const unsigned long *__a2 = fb_arr(addr2, size);
+
+	return FIND_FIRST_BIT(__a1[idx] & ~__a2[idx], /* nop */, size);
 }
 EXPORT_SYMBOL(_find_first_andnot_bit);
 
@@ -136,7 +158,11 @@ unsigned long _find_first_and_and_bit(const unsigned long *addr1,
 				      const unsigned long *addr3,
 				      unsigned long size)
 {
-	return FIND_FIRST_BIT(addr1[idx] & addr2[idx] & addr3[idx], /* nop */, size);
+	const unsigned long *__a1 = fb_arr(addr1, size);
+	const unsigned long *__a2 = fb_arr(addr2, size);
+	const unsigned long *__a3 = fb_arr(addr3, size);
+
+	return FIND_FIRST_BIT(__a1[idx] & __a2[idx] & __a3[idx], /* nop */, size);
 }
 EXPORT_SYMBOL(_find_first_and_and_bit);
 
@@ -146,7 +172,9 @@ EXPORT_SYMBOL(_find_first_and_and_bit);
  */
 unsigned long _find_first_zero_bit(const unsigned long *addr, unsigned long size)
 {
-	return FIND_FIRST_BIT(~addr[idx], /* nop */, size);
+	const unsigned long *__a = fb_arr(addr, size);
+
+	return FIND_FIRST_BIT(~__a[idx], /* nop */, size);
 }
 EXPORT_SYMBOL(_find_first_zero_bit);
 #endif
@@ -154,21 +182,28 @@ EXPORT_SYMBOL(_find_first_zero_bit);
 #ifndef find_next_bit
 unsigned long _find_next_bit(const unsigned long *addr, unsigned long nbits, unsigned long start)
 {
-	return FIND_NEXT_BIT(addr[idx], /* nop */, nbits, start);
+	const unsigned long *__a = fb_arr(addr, nbits);
+
+	return FIND_NEXT_BIT(__a[idx], /* nop */, nbits, start);
 }
 EXPORT_SYMBOL(_find_next_bit);
 #endif
 
 unsigned long __find_nth_bit(const unsigned long *addr, unsigned long size, unsigned long n)
 {
-	return FIND_NTH_BIT(addr[idx], size, n);
+	const unsigned long *__a = fb_arr(addr, size);
+
+	return FIND_NTH_BIT(__a[idx], size, n);
 }
 EXPORT_SYMBOL(__find_nth_bit);
 
 unsigned long __find_nth_and_bit(const unsigned long *addr1, const unsigned long *addr2,
 				 unsigned long size, unsigned long n)
 {
-	return FIND_NTH_BIT(addr1[idx] & addr2[idx], size, n);
+	const unsigned long *__a1 = fb_arr(addr1, size);
+	const unsigned long *__a2 = fb_arr(addr2, size);
+
+	return FIND_NTH_BIT(__a1[idx] & __a2[idx], size, n);
 }
 EXPORT_SYMBOL(__find_nth_and_bit);
 
@@ -177,7 +212,11 @@ unsigned long __find_nth_and_andnot_bit(const unsigned long *addr1,
 					const unsigned long *addr3,
 					unsigned long size, unsigned long n)
 {
-	return FIND_NTH_BIT(addr1[idx] & addr2[idx] & ~addr3[idx], size, n);
+	const unsigned long *__a1 = fb_arr(addr1, size);
+	const unsigned long *__a2 = fb_arr(addr2, size);
+	const unsigned long *__a3 = fb_arr(addr3, size);
+
+	return FIND_NTH_BIT(__a1[idx] & __a2[idx] & ~__a3[idx], size, n);
 }
 EXPORT_SYMBOL(__find_nth_and_andnot_bit);
 
@@ -185,7 +224,10 @@ EXPORT_SYMBOL(__find_nth_and_andnot_bit);
 unsigned long _find_next_and_bit(const unsigned long *addr1, const unsigned long *addr2,
 					unsigned long nbits, unsigned long start)
 {
-	return FIND_NEXT_BIT(addr1[idx] & addr2[idx], /* nop */, nbits, start);
+	const unsigned long *__a1 = fb_arr(addr1, nbits);
+	const unsigned long *__a2 = fb_arr(addr2, nbits);
+
+	return FIND_NEXT_BIT(__a1[idx] & __a2[idx], /* nop */, nbits, start);
 }
 EXPORT_SYMBOL(_find_next_and_bit);
 #endif
@@ -194,7 +236,10 @@ EXPORT_SYMBOL(_find_next_and_bit);
 unsigned long _find_next_andnot_bit(const unsigned long *addr1, const unsigned long *addr2,
 					unsigned long nbits, unsigned long start)
 {
-	return FIND_NEXT_BIT(addr1[idx] & ~addr2[idx], /* nop */, nbits, start);
+	const unsigned long *__a1 = fb_arr(addr1, nbits);
+	const unsigned long *__a2 = fb_arr(addr2, nbits);
+
+	return FIND_NEXT_BIT(__a1[idx] & ~__a2[idx], /* nop */, nbits, start);
 }
 EXPORT_SYMBOL(_find_next_andnot_bit);
 #endif
@@ -203,7 +248,10 @@ EXPORT_SYMBOL(_find_next_andnot_bit);
 unsigned long _find_next_or_bit(const unsigned long *addr1, const unsigned long *addr2,
 					unsigned long nbits, unsigned long start)
 {
-	return FIND_NEXT_BIT(addr1[idx] | addr2[idx], /* nop */, nbits, start);
+	const unsigned long *__a1 = fb_arr(addr1, nbits);
+	const unsigned long *__a2 = fb_arr(addr2, nbits);
+
+	return FIND_NEXT_BIT(__a1[idx] | __a2[idx], /* nop */, nbits, start);
 }
 EXPORT_SYMBOL(_find_next_or_bit);
 #endif
@@ -212,7 +260,9 @@ EXPORT_SYMBOL(_find_next_or_bit);
 unsigned long _find_next_zero_bit(const unsigned long *addr, unsigned long nbits,
 					 unsigned long start)
 {
-	return FIND_NEXT_BIT(~addr[idx], /* nop */, nbits, start);
+	const unsigned long *__a = fb_arr(addr, nbits);
+
+	return FIND_NEXT_BIT(~__a[idx], /* nop */, nbits, start);
 }
 EXPORT_SYMBOL(_find_next_zero_bit);
 #endif
@@ -221,11 +271,12 @@ EXPORT_SYMBOL(_find_next_zero_bit);
 unsigned long _find_last_bit(const unsigned long *addr, unsigned long size)
 {
 	if (size) {
+		const unsigned long *__a = fb_arr(addr, size);
 		unsigned long val = BITMAP_LAST_WORD_MASK(size);
 		unsigned long idx = (size-1) / BITS_PER_LONG;
 
 		do {
-			val &= addr[idx];
+			val &= __a[idx];
 			if (val)
 				return idx * BITS_PER_LONG + __fls(val);
 
@@ -259,7 +310,9 @@ EXPORT_SYMBOL(find_next_clump8);
  */
 unsigned long _find_first_zero_bit_le(const unsigned long *addr, unsigned long size)
 {
-	return FIND_FIRST_BIT(~addr[idx], swab, size);
+	const unsigned long *__a = fb_arr(addr, size);
+
+	return FIND_FIRST_BIT(~__a[idx], swab, size);
 }
 EXPORT_SYMBOL(_find_first_zero_bit_le);
 
@@ -269,7 +322,9 @@ EXPORT_SYMBOL(_find_first_zero_bit_le);
 unsigned long _find_next_zero_bit_le(const unsigned long *addr,
 					unsigned long size, unsigned long offset)
 {
-	return FIND_NEXT_BIT(~addr[idx], swab, size, offset);
+	const unsigned long *__a = fb_arr(addr, size);
+
+	return FIND_NEXT_BIT(~__a[idx], swab, size, offset);
 }
 EXPORT_SYMBOL(_find_next_zero_bit_le);
 #endif
@@ -278,7 +333,9 @@ EXPORT_SYMBOL(_find_next_zero_bit_le);
 unsigned long _find_next_bit_le(const unsigned long *addr,
 				unsigned long size, unsigned long offset)
 {
-	return FIND_NEXT_BIT(addr[idx], swab, size, offset);
+	const unsigned long *__a = fb_arr(addr, size);
+
+	return FIND_NEXT_BIT(__a[idx], swab, size, offset);
 }
 EXPORT_SYMBOL(_find_next_bit_le);
 

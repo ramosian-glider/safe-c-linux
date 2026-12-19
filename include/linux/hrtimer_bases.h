@@ -31,7 +31,7 @@ struct hrtimer_clock_base {
 	const clockid_t			clockid;
 	seqcount_raw_spinlock_t		seq;
 	ktime_t				expires_next;
-	struct hrtimer			*running;
+	struct hrtimer			*__safec_nullable running;
 	struct timerqueue_linked_head	active;
 	ktime_t				offset;
 } __hrtimer_clock_base_align;
@@ -102,9 +102,9 @@ struct hrtimer_cpu_base {
 	atomic_t			timer_waiters;
 #endif
 	ktime_t				expires_next;
-	struct hrtimer			*next_timer;
+	struct hrtimer			*__safec_nullable next_timer;
 	ktime_t				softirq_expires_next;
-	struct hrtimer			*softirq_next_timer;
+	struct hrtimer			*__safec_nullable softirq_next_timer;
 	ktime_t				deferred_expires_next;
 	struct hrtimer_clock_base	clock_base[HRTIMER_MAX_CLOCK_BASES];
 	call_single_data_t		csd;

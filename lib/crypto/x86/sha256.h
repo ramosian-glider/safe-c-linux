@@ -11,10 +11,14 @@ static __ro_after_init DEFINE_STATIC_KEY_FALSE(have_sha_ni);
 
 DEFINE_STATIC_CALL(sha256_blocks_x86, sha256_blocks_generic);
 
+#define __safec_sha256_data(nblocks) __safec_counted_by((nblocks) * SHA256_BLOCK_SIZE)
+
 #define DEFINE_X86_SHA256_FN(c_fn, asm_fn)                                 \
 	asmlinkage void asm_fn(struct sha256_block_state *state,           \
-			       const u8 *data, size_t nblocks);            \
-	static void c_fn(struct sha256_block_state *state, const u8 *data, \
+			       const u8 *__safec_sha256_data(nblocks) data,\
+			       size_t nblocks);                            \
+	static void c_fn(struct sha256_block_state *state,                 \
+			 const u8 *__safec_sha256_data(nblocks) data,      \
 			 size_t nblocks)                                   \
 	{                                                                  \
 		if (likely(irq_fpu_usable())) {                            \
@@ -33,7 +37,8 @@ DEFINE_X86_SHA256_FN(sha256_blocks_ni, sha256_ni_transform);
 
 #define PHE_ALIGNMENT 16
 static void sha256_blocks_phe(struct sha256_block_state *state,
-			      const u8 *data, size_t nblocks)
+			      const u8 *__safec_sha256_data(nblocks) data,
+			      size_t nblocks)
 {
 	/*
 	 * On Zhaoxin processors, XSHA256 requires the %rdi register
@@ -41,8 +46,28 @@ static void sha256_blocks_phe(struct sha256_block_state *state,
 	 * a 32-byte, 16-byte-aligned buffer.
 	 */
 	u8 buf[32 + PHE_ALIGNMENT - 1];
-	u8 *dst = PTR_ALIGN(&buf[0], PHE_ALIGNMENT);
 	size_t padding = -1;
+#ifdef __SAFE_C__
+	u8 *__single dst;
+	const u8 *__single src_p;
+	size_t cnt = nblocks;
+
+	__unsafe {
+		dst = __unsafe_forge_single(
+			u8 *, ALIGN((unsigned long)&buf[0], PHE_ALIGNMENT));
+		src_p = __unsafe_forge_single(const u8 *, data);
+		memcpy(__unsafe_forge_bidi_indexable(void *, dst, SHA256_DIGEST_SIZE),
+		       state, SHA256_DIGEST_SIZE);
+		asm volatile(".byte 0xf3,0x0f,0xa6,0xd0" /* REP XSHA256 */
+			     : "+a"(padding), "+c"(cnt), "+S"(src_p)
+			     : "D"(dst)
+			     : "memory");
+		memcpy(state,
+		       __unsafe_forge_bidi_indexable(const void *, dst, SHA256_DIGEST_SIZE),
+		       SHA256_DIGEST_SIZE);
+	}
+#else
+	u8 *dst = PTR_ALIGN(&buf[0], PHE_ALIGNMENT);
 
 	memcpy(dst, state, SHA256_DIGEST_SIZE);
 	asm volatile(".byte 0xf3,0x0f,0xa6,0xd0" /* REP XSHA256 */
@@ -50,12 +75,14 @@ static void sha256_blocks_phe(struct sha256_block_state *state,
 		     : "D"(dst)
 		     : "memory");
 	memcpy(state, dst, SHA256_DIGEST_SIZE);
+#endif
 }
 
 static void sha256_blocks(struct sha256_block_state *state,
-			  const u8 *data, size_t nblocks)
+			  const u8 *__safec_sha256_data(nblocks) data,
+			  size_t nblocks)
 {
-	static_call(sha256_blocks_x86)(state, data, nblocks);
+	__unsafe { static_call(sha256_blocks_x86)(state, data, nblocks); }
 }
 
 static_assert(offsetof(struct __sha256_ctx, state) == 0);
@@ -94,25 +121,29 @@ static bool sha256_finup_2x_is_optimized_arch(void)
 	return static_key_enabled(&have_sha_ni);
 }
 
+#define __safec_sha256_sc_update(fn) \
+	do { __unsafe { static_call_update(sha256_blocks_x86, fn); } } while (0)
+
 #define sha256_mod_init_arch sha256_mod_init_arch
 static void sha256_mod_init_arch(void)
 {
 	if (boot_cpu_has(X86_FEATURE_SHA_NI)) {
-		static_call_update(sha256_blocks_x86, sha256_blocks_ni);
+		__safec_sha256_sc_update(sha256_blocks_ni);
 		static_branch_enable(&have_sha_ni);
 	} else if (IS_ENABLED(CONFIG_CPU_SUP_ZHAOXIN) &&
 		   boot_cpu_has(X86_FEATURE_PHE_EN) &&
 		   boot_cpu_data.x86 >= 0x07) {
-		static_call_update(sha256_blocks_x86, sha256_blocks_phe);
+		__safec_sha256_sc_update(sha256_blocks_phe);
 	} else if (boot_cpu_has(X86_FEATURE_AVX)) {
 		if (boot_cpu_has(X86_FEATURE_AVX2) &&
 		    boot_cpu_has(X86_FEATURE_BMI2))
-			static_call_update(sha256_blocks_x86,
-					   sha256_blocks_avx2);
+			__safec_sha256_sc_update(sha256_blocks_avx2);
 		else
-			static_call_update(sha256_blocks_x86,
-					   sha256_blocks_avx);
+			__safec_sha256_sc_update(sha256_blocks_avx);
 	} else if (boot_cpu_has(X86_FEATURE_SSSE3)) {
-		static_call_update(sha256_blocks_x86, sha256_blocks_ssse3);
+		__safec_sha256_sc_update(sha256_blocks_ssse3);
 	}
 }
+
+#undef __safec_sha256_data
+#undef __safec_sha256_sc_update

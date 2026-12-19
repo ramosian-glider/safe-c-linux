@@ -40,10 +40,10 @@ void native_io_delay(void)
 	switch (io_delay_type) {
 	default:
 	case IO_DELAY_TYPE_0X80:
-		asm volatile ("outb %al, $0x80");
+		__unsafe { asm volatile ("outb %al, $0x80"); }
 		break;
 	case IO_DELAY_TYPE_0XED:
-		asm volatile ("outb %al, $0xed");
+		__unsafe { asm volatile ("outb %al, $0xed"); }
 		break;
 	case IO_DELAY_TYPE_UDELAY:
 		/*
@@ -127,9 +127,27 @@ void __init io_delay_init(void)
 
 static int __init io_delay_param(char *s)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated str;
+#endif
 	if (!s)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		str = __unsafe_forge_null_terminated(const char *, s);
+	}
+	if (!strcmp(str, "0x80"))
+		io_delay_type = IO_DELAY_TYPE_0X80;
+	else if (!strcmp(str, "0xed"))
+		io_delay_type = IO_DELAY_TYPE_0XED;
+	else if (!strcmp(str, "udelay"))
+		io_delay_type = IO_DELAY_TYPE_UDELAY;
+	else if (!strcmp(str, "none"))
+		io_delay_type = IO_DELAY_TYPE_NONE;
+	else
+		return -EINVAL;
+#else
 	if (!strcmp(s, "0x80"))
 		io_delay_type = IO_DELAY_TYPE_0X80;
 	else if (!strcmp(s, "0xed"))
@@ -140,6 +158,7 @@ static int __init io_delay_param(char *s)
 		io_delay_type = IO_DELAY_TYPE_NONE;
 	else
 		return -EINVAL;
+#endif
 
 	io_delay_override = 1;
 	return 0;

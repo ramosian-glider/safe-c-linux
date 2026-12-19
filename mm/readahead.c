@@ -180,8 +180,17 @@ static void read_pages(struct readahead_control *rac)
 			folio_put(folio);
 		}
 	} else {
-		while ((folio = readahead_folio(rac)) != NULL)
-			aops->read_folio(rac->file, folio);
+		int (*read_folio)(struct file *, struct folio *) = aops->read_folio;
+
+		while ((folio = readahead_folio(rac)) != NULL) {
+			if (read_folio) {
+				read_folio(rac->file, folio);
+			} else {
+				filemap_remove_folio(folio);
+				folio_unlock(folio);
+				folio_put(folio);
+			}
+		}
 	}
 
 	blk_finish_plug(&plug);
@@ -192,8 +201,9 @@ static void read_pages(struct readahead_control *rac)
 	BUG_ON(readahead_count(rac));
 }
 
-static struct folio *ractl_alloc_folio(struct readahead_control *ractl,
-				       gfp_t gfp_mask, unsigned int order)
+static struct folio *__safec_nullable
+ractl_alloc_folio(struct readahead_control *ractl,
+		  gfp_t gfp_mask, unsigned int order)
 {
 	struct folio *folio;
 
@@ -203,6 +213,20 @@ static struct folio *ractl_alloc_folio(struct readahead_control *ractl,
 
 	return folio;
 }
+
+#ifdef __SAFE_C__
+static inline struct folio *__single __safec_nullable
+__readahead_xa_entry(struct address_space *mapping, pgoff_t index)
+{
+	void *__single __safec_nullable entry = xa_load(&mapping->i_pages, index);
+
+	if (!entry)
+		return 0;
+	__unsafe {
+		return __unsafe_forge_single(struct folio *__safec_nullable, entry);
+	}
+}
+#endif
 
 /**
  * page_cache_ra_unbounded - Start unchecked readahead.
@@ -267,7 +291,11 @@ void page_cache_ra_unbounded(struct readahead_control *ractl,
 	 * Preallocate as many pages as we will need.
 	 */
 	while (i < nr_to_read) {
+#ifdef __SAFE_C__
+		struct folio *__single __safec_nullable folio = __readahead_xa_entry(mapping, index + i);
+#else
 		struct folio *folio = xa_load(&mapping->i_pages, index + i);
+#endif
 		int ret;
 
 		if (folio && !xa_is_value(folio)) {
@@ -803,7 +831,11 @@ void readahead_expand(struct readahead_control *ractl,
 	/* Expand the leading edge downwards */
 	while (ractl->_index > new_index) {
 		unsigned long index = ractl->_index - 1;
+#ifdef __SAFE_C__
+		struct folio *__single __safec_nullable folio = __readahead_xa_entry(mapping, index);
+#else
 		struct folio *folio = xa_load(&mapping->i_pages, index);
+#endif
 
 		if (folio && !xa_is_value(folio))
 			return; /* Folio apparently present */
@@ -823,7 +855,7 @@ void readahead_expand(struct readahead_control *ractl,
 			psi_memstall_enter(&ractl->_pflags);
 		}
 		ractl->_nr_pages += min_nrpages;
-		ractl->_index = folio->index;
+		__unsafe { ractl->_index = folio->index; }
 	}
 
 	new_len += new_start - readahead_pos(ractl);
@@ -832,7 +864,11 @@ void readahead_expand(struct readahead_control *ractl,
 	/* Expand the trailing edge upwards */
 	while (ractl->_nr_pages < new_nr_pages) {
 		unsigned long index = ractl->_index + ractl->_nr_pages;
+#ifdef __SAFE_C__
+		struct folio *__single __safec_nullable folio = __readahead_xa_entry(mapping, index);
+#else
 		struct folio *folio = xa_load(&mapping->i_pages, index);
+#endif
 
 		if (folio && !xa_is_value(folio))
 			return; /* Folio apparently present */

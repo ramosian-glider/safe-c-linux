@@ -413,35 +413,51 @@ void __wait_rcu_gp(bool checktiny, unsigned int state, int n, call_rcu_func_t *c
 {
 	int i;
 	int j;
+#ifdef __SAFE_C__
+	call_rcu_func_t *__bidi_indexable crcu_arr;
+	struct rcu_synchronize *__bidi_indexable rs_arr;
+
+	if (n <= 0)
+		return;
+	__unsafe {
+		crcu_arr = __unsafe_forge_bidi_indexable(call_rcu_func_t *,
+				crcu_array, (size_t)n * sizeof(*crcu_array));
+		rs_arr = __unsafe_forge_bidi_indexable(struct rcu_synchronize *,
+				rs_array, (size_t)n * sizeof(*rs_array));
+	}
+#else
+	call_rcu_func_t *crcu_arr = crcu_array;
+	struct rcu_synchronize *rs_arr = rs_array;
+#endif
 
 	/* Initialize and register callbacks for each crcu_array element. */
 	for (i = 0; i < n; i++) {
 		if (checktiny &&
-		    (crcu_array[i] == call_rcu)) {
+		    (crcu_arr[i] == call_rcu)) {
 			might_sleep();
 			continue;
 		}
 		for (j = 0; j < i; j++)
-			if (crcu_array[j] == crcu_array[i])
+			if (crcu_arr[j] == crcu_arr[i])
 				break;
 		if (j == i) {
-			init_rcu_head_on_stack(&rs_array[i].head);
-			init_completion(&rs_array[i].completion);
-			(crcu_array[i])(&rs_array[i].head, wakeme_after_rcu);
+			init_rcu_head_on_stack(&rs_arr[i].head);
+			init_completion(&rs_arr[i].completion);
+			(crcu_arr[i])(&rs_arr[i].head, wakeme_after_rcu);
 		}
 	}
 
 	/* Wait for all callbacks to be invoked. */
 	for (i = 0; i < n; i++) {
 		if (checktiny &&
-		    (crcu_array[i] == call_rcu))
+		    (crcu_arr[i] == call_rcu))
 			continue;
 		for (j = 0; j < i; j++)
-			if (crcu_array[j] == crcu_array[i])
+			if (crcu_arr[j] == crcu_arr[i])
 				break;
 		if (j == i) {
-			wait_for_completion_state(&rs_array[i].completion, state);
-			destroy_rcu_head_on_stack(&rs_array[i].head);
+			wait_for_completion_state(&rs_arr[i].completion, state);
+			destroy_rcu_head_on_stack(&rs_arr[i].head);
 		}
 	}
 }

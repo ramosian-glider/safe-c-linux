@@ -91,10 +91,16 @@ static unsigned char mincore_swap(swp_entry_t entry, bool shmem)
  * and is up to date; i.e. that no page-in operation would be required
  * at this time if an application were to map and access this page.
  */
+static inline swp_entry_t __mincore_radix_to_swp(struct folio *folio)
+{
+	__unsafe { return radix_to_swp_entry(folio); }
+}
+
 static unsigned char mincore_page(struct address_space *mapping, pgoff_t index)
 {
 	unsigned char present;
-	struct folio *folio;
+	struct folio *__single folio;
+	void *__single entry;
 
 	/*
 	 * When tmpfs swaps out a page from a file, any process mapping that
@@ -102,14 +108,15 @@ static unsigned char mincore_page(struct address_space *mapping, pgoff_t index)
 	 * any other file mapping (ie. marked !present and faulted in with
 	 * tmpfs's .fault). So swapped out tmpfs mappings are tested here.
 	 */
-	folio = filemap_get_entry(mapping, index);
-	if (!folio)
+	entry = filemap_get_entry(mapping, index);
+	if (!entry)
 		return 0;
+	__unsafe { folio = __unsafe_forge_single(struct folio *, entry); }
 
 	if (xa_is_value(folio)) {
 		if (!shmem_mapping(mapping))
 			return 0;
-		return mincore_swap(radix_to_swp_entry(folio), true);
+		return mincore_swap(__mincore_radix_to_swp(folio), true);
 	}
 	present = folio_test_uptodate(folio);
 	folio_put(folio);
@@ -121,6 +128,12 @@ static int __mincore_unmapped_range(unsigned long addr, unsigned long end,
 				struct vm_area_struct *vma, unsigned char *vec)
 {
 	unsigned long nr = (end - addr) >> PAGE_SHIFT;
+#ifdef __SAFE_C__
+	unsigned char *__bidi_indexable v;
+	__unsafe { v = __unsafe_forge_bidi_indexable(unsigned char *, vec, nr); }
+#else
+	unsigned char *v = vec;
+#endif
 	int i;
 
 	if (vma->vm_file) {
@@ -128,20 +141,38 @@ static int __mincore_unmapped_range(unsigned long addr, unsigned long end,
 
 		pgoff = linear_page_index(vma, addr);
 		for (i = 0; i < nr; i++, pgoff++)
-			vec[i] = mincore_page(vma->vm_file->f_mapping, pgoff);
+			v[i] = mincore_page(vma->vm_file->f_mapping, pgoff);
 	} else {
 		for (i = 0; i < nr; i++)
-			vec[i] = 0;
+			v[i] = 0;
 	}
 	return nr;
+}
+
+static inline void __mincore_adv_private(struct mm_walk *walk, unsigned long nr)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		walk->private = __unsafe_forge_single(void *,
+			(unsigned long)walk->private + nr);
+	}
+#else
+	walk->private += nr;
+#endif
+}
+
+static inline unsigned char *__mincore_walk_vec(struct mm_walk *walk)
+{
+	__unsafe { return __unsafe_forge_single(unsigned char *, walk->private); }
 }
 
 static int mincore_unmapped_range(unsigned long addr, unsigned long end,
 				   __always_unused int depth,
 				   struct mm_walk *walk)
 {
-	walk->private += __mincore_unmapped_range(addr, end,
-						  walk->vma, walk->private);
+	unsigned long nr = __mincore_unmapped_range(addr, end, walk->vma,
+						    __mincore_walk_vec(walk));
+	__mincore_adv_private(walk, nr);
 	return 0;
 }
 
@@ -150,9 +181,19 @@ static int mincore_pud_entry(pud_t *pudp, unsigned long addr, unsigned long end,
 {
 	if (pud_is_huge(pudp_get(pudp))) {
 		const unsigned long nr = (end - addr) >> PAGE_SHIFT;
+#ifdef __SAFE_C__
+		unsigned char *__bidi_indexable vec;
 
-		memset(walk->private, 1, nr);
-		walk->private += nr;
+		__unsafe {
+			vec = __unsafe_forge_bidi_indexable(unsigned char *,
+							    walk->private, nr);
+		}
+#else
+		unsigned char *vec = walk->private;
+#endif
+
+		memset(vec, 1, nr);
+		__mincore_adv_private(walk, nr);
 		walk->action = ACTION_CONTINUE;
 	}
 
@@ -162,12 +203,26 @@ static int mincore_pud_entry(pud_t *pudp, unsigned long addr, unsigned long end,
 static int mincore_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 			struct mm_walk *walk)
 {
+#ifdef __SAFE_C__
+	spinlock_t *__single __safec_nullable ptl = 0;
+	spinlock_t *__single pte_ptl;
+	pte_t *__bidi_indexable ptep;
+	unsigned char *__bidi_indexable vec;
+#else
 	spinlock_t *ptl;
-	struct vm_area_struct *vma = walk->vma;
 	pte_t *ptep;
 	unsigned char *vec = walk->private;
+#endif
+	struct vm_area_struct *vma = walk->vma;
 	int nr = (end - addr) >> PAGE_SHIFT;
 	int step, i;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		vec = __unsafe_forge_bidi_indexable(unsigned char *,
+						    walk->private, nr);
+	}
+#endif
 
 	ptl = pmd_trans_huge_lock(pmd, vma);
 	if (ptl) {
@@ -176,11 +231,22 @@ static int mincore_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 		goto out;
 	}
 
+#ifdef __SAFE_C__
+	ptep = pte_offset_map_lock(walk->mm, pmd, addr, &pte_ptl);
+	ptl = pte_ptl;
+#else
 	ptep = pte_offset_map_lock(walk->mm, pmd, addr, &ptl);
+#endif
 	if (!ptep) {
 		walk->action = ACTION_AGAIN;
 		return 0;
 	}
+#ifdef __SAFE_C__
+	__unsafe {
+		ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep,
+			(size_t)(nr > 0 ? nr : 1) * sizeof(pte_t));
+	}
+#endif
 	for (; addr != end; ptep += step, addr += step * PAGE_SIZE) {
 		pte_t pte = ptep_get(ptep);
 
@@ -207,9 +273,14 @@ static int mincore_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 		}
 		vec += step;
 	}
+#ifdef __SAFE_C__
+	if (ptl)
+		pte_unmap_unlock(ptep - 1, ptl);
+#else
 	pte_unmap_unlock(ptep - 1, ptl);
+#endif
 out:
-	walk->private += nr;
+	__mincore_adv_private(walk, nr);
 	cond_resched();
 	return 0;
 }
@@ -253,7 +324,10 @@ static long do_mincore(struct vm_area_struct *vma, unsigned long addr,
 
 	if (!can_do_mincore(vma)) {
 		unsigned long pages = DIV_ROUND_UP(end - addr, PAGE_SIZE);
-		memset(vec, 1, pages);
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(void *, vec, pages),
+			       1, pages);
+		}
 		return pages;
 	}
 
@@ -287,12 +361,21 @@ static long do_mincore(struct vm_area_struct *vma, unsigned long addr,
  *		mapped
  *  -EAGAIN - A kernel resource was temporarily unavailable.
  */
+#ifdef __SAFE_C__
+SYSCALL_DEFINE3(mincore, unsigned long, start, size_t, len,
+		unsigned long, vec_addr)
+#else
 SYSCALL_DEFINE3(mincore, unsigned long, start, size_t, len,
 		unsigned char __user *, vec)
+#endif
 {
 	long retval;
 	unsigned long pages;
 	unsigned char *tmp;
+#ifdef __SAFE_C__
+	unsigned char __user *__single vec;
+	void __user *__single start_ptr;
+#endif
 
 	start = untagged_addr(start);
 
@@ -301,13 +384,21 @@ SYSCALL_DEFINE3(mincore, unsigned long, start, size_t, len,
 		return -EINVAL;
 
 	/* ..and we need to be passed a valid user-space range */
+#ifdef __SAFE_C__
+	__unsafe { start_ptr = __unsafe_forge_single(void __user *, start); }
+	if (!access_ok(start_ptr, len))
+#else
 	if (!access_ok((void __user *) start, len))
+#endif
 		return -ENOMEM;
 
 	/* This also avoids any overflows on PAGE_ALIGN */
 	pages = len >> PAGE_SHIFT;
 	pages += (offset_in_page(len)) != 0;
 
+#ifdef __SAFE_C__
+	__unsafe { vec = __unsafe_forge_single(unsigned char __user *, vec_addr); }
+#endif
 	if (!access_ok(vec, pages))
 		return -EFAULT;
 
@@ -315,11 +406,13 @@ SYSCALL_DEFINE3(mincore, unsigned long, start, size_t, len,
 	if (!tmp)
 		return -EAGAIN;
 
+	struct mm_struct *mm = __safec_current_mm();
+
 	retval = 0;
 	while (pages) {
 		struct vm_area_struct *vma;
 
-		vma = vma_start_read_unlocked(current->mm, start);
+		vma = vma_start_read_unlocked(mm, start);
 		if (!vma) {
 			retval = -ENOMEM;
 			break;
@@ -339,7 +432,14 @@ SYSCALL_DEFINE3(mincore, unsigned long, start, size_t, len,
 			break;
 		}
 		pages -= retval;
+#ifdef __SAFE_C__
+		__unsafe {
+			vec = __unsafe_forge_single(unsigned char __user *,
+						    (unsigned long)vec + retval);
+		}
+#else
 		vec += retval;
+#endif
 		start += retval << PAGE_SHIFT;
 		retval = 0;
 	}

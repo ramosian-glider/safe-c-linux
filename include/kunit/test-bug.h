@@ -40,7 +40,7 @@ extern struct kunit_hooks_table {
  * is not enabled, it will compile down to nothing and will return quickly no
  * test is running.
  */
-static inline struct kunit *kunit_get_current_test(void)
+static inline struct kunit *__safec_nullable kunit_get_current_test(void)
 {
 	if (!static_branch_unlikely(&kunit_running))
 		return NULL;
@@ -87,7 +87,7 @@ static inline bool kunit_is_suppressed_warning(bool count)
 
 #else
 
-static inline struct kunit *kunit_get_current_test(void) { return NULL; }
+static inline struct kunit *__safec_nullable kunit_get_current_test(void) { return NULL; }
 static inline bool kunit_is_suppressed_warning(bool count) { return false; }
 
 #define kunit_fail_current_test(fmt, ...) do {} while (0)

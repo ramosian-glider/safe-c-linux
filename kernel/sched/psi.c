@@ -998,7 +998,8 @@ void psi_task_switch(struct task_struct *prev, struct task_struct *next,
 }
 
 #ifdef CONFIG_IRQ_TIME_ACCOUNTING
-void psi_account_irqtime(struct rq *rq, struct task_struct *curr, struct task_struct *prev)
+void psi_account_irqtime(struct rq *rq, struct task_struct *curr,
+		       struct task_struct *__safec_nullable prev)
 {
 	int cpu = task_cpu(curr);
 	struct psi_group_cpu *groupc;

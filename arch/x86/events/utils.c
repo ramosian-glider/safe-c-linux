@@ -122,8 +122,15 @@ static int get_branch_type(unsigned long from, unsigned long to, int abort,
 			return X86_BR_NONE;
 
 		/* may fail if text not present */
+#ifdef __SAFE_C__
+		__unsafe {
+			bytes_left = copy_from_user_nmi(buf, __unsafe_forge_single(const void __user *, from),
+							MAX_INSN_SIZE);
+		}
+#else
 		bytes_left = copy_from_user_nmi(buf, (void __user *)from,
 						MAX_INSN_SIZE);
+#endif
 		bytes_read = MAX_INSN_SIZE - bytes_left;
 		if (!bytes_read)
 			return X86_BR_NONE;
@@ -137,7 +144,7 @@ static int get_branch_type(unsigned long from, unsigned long to, int abort,
 		 * a known text address and not a vsyscall address.
 		 */
 		if (kernel_text_address(from) && !in_gate_area_no_mm(from)) {
-			addr = (void *)from;
+			__unsafe { addr = __unsafe_forge_bidi_indexable(void *, from, MAX_INSN_SIZE); }
 			/*
 			 * Assume we can get the maximum possible size
 			 * when grabbing kernel data.  This is not

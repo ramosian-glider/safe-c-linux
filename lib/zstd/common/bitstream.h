@@ -50,9 +50,9 @@ typedef size_t BitContainerType;
 typedef struct {
     BitContainerType bitContainer;
     unsigned bitPos;
-    char*  startPtr;
-    char*  ptr;
-    char*  endPtr;
+    char* __single startPtr;
+    char* __single ptr;
+    char* __single endPtr;
 } BIT_CStream_t;
 
 MEM_STATIC size_t BIT_initCStream(BIT_CStream_t* bitC, void* dstBuffer, size_t dstCapacity);
@@ -84,9 +84,9 @@ MEM_STATIC size_t BIT_closeCStream(BIT_CStream_t* bitC);
 typedef struct {
     BitContainerType bitContainer;
     unsigned bitsConsumed;
-    const char* ptr;
-    const char* start;
-    const char* limitPtr;
+    const char* __single ptr;
+    const char* __single start;
+    const char* __single limitPtr;
 } BIT_DStream_t;
 
 typedef enum { BIT_DStream_unfinished = 0,  /* fully refilled */
@@ -146,9 +146,18 @@ MEM_STATIC size_t BIT_initCStream(BIT_CStream_t* bitC,
 {
     bitC->bitContainer = 0;
     bitC->bitPos = 0;
+#ifdef __SAFE_C__
+    __unsafe {
+        bitC->startPtr = __unsafe_forge_single(char*, startPtr);
+        bitC->ptr = bitC->startPtr;
+        bitC->endPtr = __unsafe_forge_single(char*,
+            (unsigned long)bitC->startPtr + dstCapacity - sizeof(bitC->bitContainer));
+    }
+#else
     bitC->startPtr = (char*)startPtr;
     bitC->ptr = bitC->startPtr;
     bitC->endPtr = bitC->startPtr + dstCapacity - sizeof(bitC->bitContainer);
+#endif
     if (dstCapacity <= sizeof(bitC->bitContainer)) return ERROR(dstSize_tooSmall);
     return 0;
 }
@@ -193,7 +202,13 @@ MEM_STATIC void BIT_flushBitsFast(BIT_CStream_t* bitC)
     assert(bitC->bitPos < sizeof(bitC->bitContainer) * 8);
     assert(bitC->ptr <= bitC->endPtr);
     MEM_writeLEST(bitC->ptr, bitC->bitContainer);
+#ifdef __SAFE_C__
+    __unsafe {
+        bitC->ptr = __unsafe_forge_single(char*, (unsigned long)bitC->ptr + nbBytes);
+    }
+#else
     bitC->ptr += nbBytes;
+#endif
     bitC->bitPos &= 7;
     bitC->bitContainer >>= nbBytes*8;
 }
@@ -209,7 +224,13 @@ MEM_STATIC void BIT_flushBits(BIT_CStream_t* bitC)
     assert(bitC->bitPos < sizeof(bitC->bitContainer) * 8);
     assert(bitC->ptr <= bitC->endPtr);
     MEM_writeLEST(bitC->ptr, bitC->bitContainer);
+#ifdef __SAFE_C__
+    __unsafe {
+        bitC->ptr = __unsafe_forge_single(char*, (unsigned long)bitC->ptr + nbBytes);
+    }
+#else
     bitC->ptr += nbBytes;
+#endif
     if (bitC->ptr > bitC->endPtr) bitC->ptr = bitC->endPtr;
     bitC->bitPos &= 7;
     bitC->bitContainer >>= nbBytes*8;
@@ -240,6 +261,54 @@ MEM_STATIC size_t BIT_initDStream(BIT_DStream_t* bitD, const void* srcBuffer, si
 {
     if (srcSize < 1) { ZSTD_memset(bitD, 0, sizeof(*bitD)); return ERROR(srcSize_wrong); }
 
+#ifdef __SAFE_C__
+    __unsafe {
+        const BYTE* __src = __unsafe_forge_bidi_indexable(const BYTE*, srcBuffer, srcSize);
+
+        bitD->start = __unsafe_forge_single(const char*, srcBuffer);
+        bitD->limitPtr = __unsafe_forge_single(const char*,
+            (unsigned long)bitD->start + sizeof(bitD->bitContainer));
+
+        if (srcSize >= sizeof(bitD->bitContainer)) {  /* normal case */
+            bitD->ptr = __unsafe_forge_single(const char*,
+                (unsigned long)srcBuffer + srcSize - sizeof(bitD->bitContainer));
+            bitD->bitContainer = MEM_readLEST(bitD->ptr);
+            { BYTE const lastByte = __src[srcSize-1];
+              bitD->bitsConsumed = lastByte ? 8 - ZSTD_highbit32(lastByte) : 0;  /* ensures bitsConsumed is always set */
+              if (lastByte == 0) return ERROR(GENERIC); /* endMark not present */ }
+        } else {
+            bitD->ptr = bitD->start;
+            bitD->bitContainer = __src[0];
+            switch(srcSize)
+            {
+            case 7: bitD->bitContainer += (BitContainerType)(__src[6]) << (sizeof(bitD->bitContainer)*8 - 16);
+                    ZSTD_FALLTHROUGH;
+
+            case 6: bitD->bitContainer += (BitContainerType)(__src[5]) << (sizeof(bitD->bitContainer)*8 - 24);
+                    ZSTD_FALLTHROUGH;
+
+            case 5: bitD->bitContainer += (BitContainerType)(__src[4]) << (sizeof(bitD->bitContainer)*8 - 32);
+                    ZSTD_FALLTHROUGH;
+
+            case 4: bitD->bitContainer += (BitContainerType)(__src[3]) << 24;
+                    ZSTD_FALLTHROUGH;
+
+            case 3: bitD->bitContainer += (BitContainerType)(__src[2]) << 16;
+                    ZSTD_FALLTHROUGH;
+
+            case 2: bitD->bitContainer += (BitContainerType)(__src[1]) <<  8;
+                    ZSTD_FALLTHROUGH;
+
+            default: break;
+            }
+            {   BYTE const lastByte = __src[srcSize-1];
+                bitD->bitsConsumed = lastByte ? 8 - ZSTD_highbit32(lastByte) : 0;
+                if (lastByte == 0) return ERROR(corruption_detected);  /* endMark not present */
+            }
+            bitD->bitsConsumed += (U32)(sizeof(bitD->bitContainer) - srcSize)*8;
+        }
+    }
+#else
     bitD->start = (const char*)srcBuffer;
     bitD->limitPtr = bitD->start + sizeof(bitD->bitContainer);
 
@@ -280,6 +349,7 @@ MEM_STATIC size_t BIT_initDStream(BIT_DStream_t* bitD, const void* srcBuffer, si
         }
         bitD->bitsConsumed += (U32)(sizeof(bitD->bitContainer) - srcSize)*8;
     }
+#endif
 
     return srcSize;
 }
@@ -369,7 +439,14 @@ MEM_STATIC BitContainerType BIT_readBitsFast(BIT_DStream_t* bitD, unsigned nbBit
 MEM_STATIC BIT_DStream_status BIT_reloadDStream_internal(BIT_DStream_t* bitD)
 {
     assert(bitD->bitsConsumed <= sizeof(bitD->bitContainer)*8);
+#ifdef __SAFE_C__
+    __unsafe {
+        bitD->ptr = __unsafe_forge_single(const char*,
+            (unsigned long)bitD->ptr - (bitD->bitsConsumed >> 3));
+    }
+#else
     bitD->ptr -= bitD->bitsConsumed >> 3;
+#endif
     assert(bitD->ptr >= bitD->start);
     bitD->bitsConsumed &= 7;
     bitD->bitContainer = MEM_readLEST(bitD->ptr);
@@ -399,7 +476,9 @@ FORCE_INLINE_TEMPLATE BIT_DStream_status BIT_reloadDStream(BIT_DStream_t* bitD)
     /* note : once in overflow mode, a bitstream remains in this mode until it's reset */
     if (UNLIKELY(bitD->bitsConsumed > (sizeof(bitD->bitContainer)*8))) {
         static const BitContainerType zeroFilled = 0;
-        bitD->ptr = (const char*)&zeroFilled; /* aliasing is allowed for char */
+        __unsafe {
+            bitD->ptr = __unsafe_forge_single(const char*, &zeroFilled);
+        }
         /* overflow detected, erroneous scenario or end of stream: no update */
         return BIT_DStream_overflow;
     }
@@ -417,11 +496,22 @@ FORCE_INLINE_TEMPLATE BIT_DStream_status BIT_reloadDStream(BIT_DStream_t* bitD)
     /* start < ptr < limitPtr => cautious update */
     {   U32 nbBytes = bitD->bitsConsumed >> 3;
         BIT_DStream_status result = BIT_DStream_unfinished;
+#ifdef __SAFE_C__
+        __unsafe {
+            if ((unsigned long)bitD->ptr - (unsigned long)bitD->start < nbBytes) {
+                nbBytes = (U32)(bitD->ptr - bitD->start);  /* ptr > start */
+                result = BIT_DStream_endOfBuffer;
+            }
+            bitD->ptr = __unsafe_forge_single(const char*,
+                (unsigned long)bitD->ptr - nbBytes);
+        }
+#else
         if (bitD->ptr - nbBytes < bitD->start) {
             nbBytes = (U32)(bitD->ptr - bitD->start);  /* ptr > start */
             result = BIT_DStream_endOfBuffer;
         }
         bitD->ptr -= nbBytes;
+#endif
         bitD->bitsConsumed -= nbBytes*8;
         bitD->bitContainer = MEM_readLEST(bitD->ptr);   /* reminder : srcSize > sizeof(bitD->bitContainer), otherwise bitD->ptr == bitD->start */
         return result;

@@ -34,9 +34,19 @@ static int count_argc(const char *str)
  */
 void argv_free(char **argv)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		char *_Unchecked __safec_nullable *__unsafe_indexable p =
+			(char *_Unchecked __safec_nullable *__unsafe_indexable)argv;
+		p--;
+		kfree(p[0]);
+		kfree(__unsafe_forge_single(const void *, p));
+	}
+#else
 	argv--;
 	kfree(argv[0]);
 	kfree(argv);
+#endif
 }
 EXPORT_SYMBOL(argv_free);
 
@@ -59,6 +69,54 @@ EXPORT_SYMBOL(argv_free);
  */
 char **argv_split(gfp_t gfp, const char *str, int *argcp)
 {
+#ifdef __SAFE_C__
+	bool was_space;
+	int argc;
+
+	__unsafe {
+		char *__single __safec_nullable raw = kstrndup(
+			__unsafe_forge_single(const char *, str),
+			KMALLOC_MAX_SIZE - 1, gfp);
+		char *__bidi_indexable argv_str;
+		char *__safec_nullable *__bidi_indexable argv;
+		char *__safec_nullable *__bidi_indexable argv_ret;
+		size_t slen;
+
+		if (!raw)
+			return __unsafe_forge_single(char **, NULL);
+
+		slen = strlen(__unsafe_forge_null_terminated(const char *, raw));
+		argv_str = __unsafe_forge_bidi_indexable(char *, raw, slen + 1);
+		argc = count_argc(__unsafe_forge_null_terminated(const char *,
+								 argv_str));
+		argv = __unsafe_forge_bidi_indexable(
+			char *__safec_nullable *,
+			kmalloc_objs(char *, argc + 2, gfp),
+			(size_t)(argc + 2) * sizeof(char *));
+		if (!argv) {
+			kfree(raw);
+			return __unsafe_forge_single(char **, NULL);
+		}
+
+		*argv = argv_str;
+		argv_ret = ++argv;
+		for (was_space = true; *argv_str; argv_str++) {
+			if (isspace(*argv_str)) {
+				was_space = true;
+				*argv_str = 0;
+			} else if (was_space) {
+				was_space = false;
+				*argv++ = __unsafe_forge_single(char *,
+								argv_str);
+			}
+		}
+		*argv = NULL;
+
+		if (argcp)
+			*argcp = argc;
+		return __unsafe_forge_single(char **, argv_ret);
+	}
+#else
 	char *argv_str;
 	bool was_space;
 	char **argv, **argv_ret;
@@ -91,5 +149,6 @@ char **argv_split(gfp_t gfp, const char *str, int *argcp)
 	if (argcp)
 		*argcp = argc;
 	return argv_ret;
+#endif
 }
 EXPORT_SYMBOL(argv_split);

@@ -60,12 +60,14 @@ static void warn_no_thread(unsigned int irq, struct irqaction *action)
 
 void __irq_wake_thread(struct irq_desc *desc, struct irqaction *action)
 {
+	struct task_struct *thread = action->thread;
+
 	/*
 	 * In case the thread crashed and was killed we just pretend that
 	 * we handled the interrupt. The hardirq handler has disabled the
 	 * device interrupt, so no irq storm is lurking.
 	 */
-	if (action->thread->flags & PF_EXITING)
+	if (!thread || (thread->flags & PF_EXITING))
 		return;
 
 	/*
@@ -141,7 +143,7 @@ void __irq_wake_thread(struct irq_desc *desc, struct irqaction *action)
 	 * lost in that case because the thread is guaranteed to observe
 	 * the RUN flag before it goes to sleep in wait_for_interrupt().
 	 */
-	wake_up_state(action->thread, TASK_INTERRUPTIBLE);
+	wake_up_state(thread, TASK_INTERRUPTIBLE);
 }
 
 static DEFINE_STATIC_KEY_FALSE(irqhandler_duration_check_enabled);
@@ -152,7 +154,18 @@ static int __init irqhandler_duration_check_setup(char *arg)
 	unsigned long val;
 	int ret;
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, arg);
+		}
+		ret = kstrtoul(s, 0, &val);
+	}
+#else
 	ret = kstrtoul(arg, 0, &val);
+#endif
 	if (ret) {
 		pr_err("Unable to parse irqhandler.duration_warn_us setting: ret=%d\n", ret);
 		return 0;
@@ -176,9 +189,11 @@ static inline void irqhandler_duration_check(u64 ts_start, unsigned int irq,
 	u64 delta_ns = local_clock() - ts_start;
 
 	if (unlikely(delta_ns > irqhandler_duration_threshold_ns)) {
-		pr_warn_ratelimited("[CPU%u] long duration of IRQ[%u:%ps], took: %llu us\n",
-				    smp_processor_id(), irq, action->handler,
-				    div_u64(delta_ns, NSEC_PER_USEC));
+		__unsafe {
+			pr_warn_ratelimited("[CPU%u] long duration of IRQ[%u:%ps], took: %llu us\n",
+					    smp_processor_id(), irq, action->handler,
+					    div_u64(delta_ns, NSEC_PER_USEC));
+		}
 	}
 }
 
@@ -203,10 +218,10 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc)
 		if (static_branch_unlikely(&irqhandler_duration_check_enabled)) {
 			u64 ts_start = local_clock();
 
-			res = action->handler(irq, action->dev_id);
+			res = __safec_irq_call(action->handler, irq, action->dev_id);
 			irqhandler_duration_check(ts_start, irq, action);
 		} else {
-			res = action->handler(irq, action->dev_id);
+			res = __safec_irq_call(action->handler, irq, action->dev_id);
 		}
 
 		trace_irq_handler_exit(irq, action, res);

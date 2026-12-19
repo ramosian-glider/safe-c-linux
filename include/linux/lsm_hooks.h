@@ -211,12 +211,21 @@ extern struct lsm_static_calls_table static_calls_table __ro_after_init;
  *
  * Return: The slot to fill in @xattrs if non-NULL, NULL otherwise.
  */
-static inline struct xattr *lsm_get_xattr_slot(struct xattr *xattrs,
-					       int *xattr_count)
+static inline struct xattr *__safec_nullable lsm_get_xattr_slot(
+	struct xattr *__safec_nullable xattrs, int *xattr_count)
 {
 	if (unlikely(!xattrs))
 		return NULL;
+#ifdef __SAFE_C__
+	__unsafe {
+		struct xattr *__arr = __unsafe_forge_bidi_indexable(
+			struct xattr *, xattrs,
+			(size_t)(*xattr_count + 1) * sizeof(struct xattr));
+		return &__arr[(*xattr_count)++];
+	}
+#else
 	return &xattrs[(*xattr_count)++];
+#endif
 }
 
 #endif /* ! __LINUX_LSM_HOOKS_H */

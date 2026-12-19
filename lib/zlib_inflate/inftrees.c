@@ -37,9 +37,21 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
     unsigned low;               /* low bits for current root entry */
     unsigned mask;              /* mask for low root bits */
     code this;                  /* table entry for duplication */
+#ifdef __SAFE_C__
+    const unsigned short *__unsafe_indexable lensp;
+    unsigned short *__unsafe_indexable workp;
+    code *__unsafe_indexable tblp;
+    code *__unsafe_indexable next; /* next available space in table */
+    const unsigned short *__unsafe_indexable base;  /* base value table to use */
+    const unsigned short *__unsafe_indexable extra; /* extra bits table to use */
+#else
+    const unsigned short *lensp = lens;
+    unsigned short *workp = work;
+    code *tblp = *table;
     code *next;             /* next available space in table */
     const unsigned short *base;     /* base value table to use */
     const unsigned short *extra;    /* extra bits table to use */
+#endif
     int end;                    /* use base and extra for symbol > end */
     unsigned short count[MAXBITS+1];    /* number of codes of each length */
     unsigned short offs[MAXBITS+1];     /* offsets in table for each length */
@@ -90,10 +102,16 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
      */
 
     /* accumulate lengths for codes (assumes lens[] all in 0..MAXBITS) */
+#ifdef __SAFE_C__
+    __unsafe {
+    lensp = lens;
+    workp = work;
+    tblp = *table;
+#endif
     for (len = 0; len <= MAXBITS; len++)
         count[len] = 0;
     for (sym = 0; sym < codes; sym++)
-        count[lens[sym]]++;
+        count[lensp[sym]]++;
 
     /* bound code lengths, force root to be within code lengths */
     root = *bits;
@@ -104,8 +122,9 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
         this.op = (unsigned char)64;    /* invalid code marker */
         this.bits = (unsigned char)1;
         this.val = (unsigned short)0;
-        *(*table)++ = this;             /* make a table to force an error */
-        *(*table)++ = this;
+        *tblp++ = this;                 /* make a table to force an error */
+        *tblp++ = this;
+        *table = __unsafe_forge_single(code *, tblp);
         *bits = 1;
         return 0;     /* no symbols, but wait for decoding to report error */
     }
@@ -130,7 +149,7 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
 
     /* sort symbols by length, by symbol order within each length */
     for (sym = 0; sym < codes; sym++)
-        if (lens[sym] != 0) work[offs[lens[sym]]++] = (unsigned short)sym;
+        if (lensp[sym] != 0) workp[offs[lensp[sym]]++] = (unsigned short)sym;
 
     /*
        Create and fill in decoding tables.  In this loop, the table being
@@ -167,7 +186,7 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
     /* set up for code type */
     switch (type) {
     case CODES:
-        base = extra = work;    /* dummy value--not used */
+        base = extra = workp;    /* dummy value--not used */
         end = 19;
         break;
     case LENS:
@@ -187,7 +206,7 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
     huff = 0;                   /* starting code */
     sym = 0;                    /* starting code symbol */
     len = min;                  /* starting code length */
-    next = *table;              /* current table to fill in */
+    next = tblp;                /* current table to fill in */
     curr = root;                /* current table index bits */
     drop = 0;                   /* current bits to drop from code for index */
     low = (unsigned)(-1);       /* trigger new sub-table when len > root */
@@ -202,13 +221,13 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
     for (;;) {
         /* create table entry */
         this.bits = (unsigned char)(len - drop);
-        if ((int)(work[sym]) < end) {
+        if ((int)(workp[sym]) < end) {
             this.op = (unsigned char)0;
-            this.val = work[sym];
+            this.val = workp[sym];
         }
-        else if ((int)(work[sym]) > end) {
-            this.op = (unsigned char)(extra[work[sym]]);
-            this.val = base[work[sym]];
+        else if ((int)(workp[sym]) > end) {
+            this.op = (unsigned char)(extra[workp[sym]]);
+            this.val = base[workp[sym]];
         }
         else {
             this.op = (unsigned char)(32 + 64);         /* end of block */
@@ -239,7 +258,7 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
         sym++;
         if (--(count[len]) == 0) {
             if (len == max) break;
-            len = lens[work[sym]];
+            len = lensp[workp[sym]];
         }
 
         /* create new sub-table if needed */
@@ -268,9 +287,9 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
 
             /* point entry in root table to sub-table */
             low = huff & mask;
-            (*table)[low].op = (unsigned char)curr;
-            (*table)[low].bits = (unsigned char)root;
-            (*table)[low].val = (unsigned short)(next - *table);
+            tblp[low].op = (unsigned char)curr;
+            tblp[low].bits = (unsigned char)root;
+            tblp[low].val = (unsigned short)(next - tblp);
         }
     }
 
@@ -289,7 +308,7 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
         if (drop != 0 && (huff & mask) != low) {
             drop = 0;
             len = root;
-            next = *table;
+            next = tblp;
             this.bits = (unsigned char)len;
         }
 
@@ -309,7 +328,13 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
     }
 
     /* set return parameters */
-    *table += used;
+    tblp += used;
+#ifdef __SAFE_C__
+    *table = __unsafe_forge_single(code *, tblp);
+    }
+#else
+    *table = tblp;
+#endif
     *bits = root;
     return 0;
 }

@@ -24,24 +24,24 @@ struct pnp_dev;
  * Resource Management
  */
 #ifdef CONFIG_PNP
-struct resource *pnp_get_resource(struct pnp_dev *dev, unsigned long type,
+struct resource *__safec_nullable pnp_get_resource(struct pnp_dev *dev, unsigned long type,
 				unsigned int num);
 #else
-static inline struct resource *pnp_get_resource(struct pnp_dev *dev,
+static inline struct resource *__safec_nullable pnp_get_resource(struct pnp_dev *dev,
 			unsigned long type, unsigned int num)
 {
 	return NULL;
 }
 #endif
 
-static inline int pnp_resource_valid(struct resource *res)
+static inline int pnp_resource_valid(struct resource *__safec_nullable res)
 {
 	if (res)
 		return 1;
 	return 0;
 }
 
-static inline int pnp_resource_enabled(struct resource *res)
+static inline int pnp_resource_enabled(struct resource *__safec_nullable res)
 {
 	if (res && !(res->flags & IORESOURCE_DISABLED))
 		return 1;
@@ -61,7 +61,7 @@ static inline resource_size_t pnp_port_start(struct pnp_dev *dev,
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_IO, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->start;
 	return 0;
 }
@@ -71,7 +71,7 @@ static inline resource_size_t pnp_port_end(struct pnp_dev *dev,
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_IO, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->end;
 	return 0;
 }
@@ -81,7 +81,7 @@ static inline unsigned long pnp_port_flags(struct pnp_dev *dev,
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_IO, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->flags;
 	return IORESOURCE_IO | IORESOURCE_AUTO;
 }
@@ -96,7 +96,7 @@ static inline resource_size_t pnp_port_len(struct pnp_dev *dev,
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_IO, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return pnp_resource_len(res);
 	return 0;
 }
@@ -107,7 +107,7 @@ static inline resource_size_t pnp_mem_start(struct pnp_dev *dev,
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_MEM, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->start;
 	return 0;
 }
@@ -117,7 +117,7 @@ static inline resource_size_t pnp_mem_end(struct pnp_dev *dev,
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_MEM, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->end;
 	return 0;
 }
@@ -126,7 +126,7 @@ static inline unsigned long pnp_mem_flags(struct pnp_dev *dev, unsigned int bar)
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_MEM, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->flags;
 	return IORESOURCE_MEM | IORESOURCE_AUTO;
 }
@@ -141,7 +141,7 @@ static inline resource_size_t pnp_mem_len(struct pnp_dev *dev,
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_MEM, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return pnp_resource_len(res);
 	return 0;
 }
@@ -151,7 +151,7 @@ static inline resource_size_t pnp_irq(struct pnp_dev *dev, unsigned int bar)
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_IRQ, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->start;
 	return -1;
 }
@@ -160,7 +160,7 @@ static inline unsigned long pnp_irq_flags(struct pnp_dev *dev, unsigned int bar)
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_IRQ, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->flags;
 	return IORESOURCE_IRQ | IORESOURCE_AUTO;
 }
@@ -175,7 +175,7 @@ static inline resource_size_t pnp_dma(struct pnp_dev *dev, unsigned int bar)
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_DMA, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->start;
 	return -1;
 }
@@ -184,7 +184,7 @@ static inline unsigned long pnp_dma_flags(struct pnp_dev *dev, unsigned int bar)
 {
 	struct resource *res = pnp_get_resource(dev, IORESOURCE_DMA, bar);
 
-	if (pnp_resource_valid(res))
+	if (res)
 		return res->flags;
 	return IORESOURCE_DMA | IORESOURCE_AUTO;
 }
@@ -214,7 +214,7 @@ struct pnp_card {
 	unsigned char productver;	/* product version */
 	unsigned int serial;		/* serial number */
 	unsigned char checksum;		/* if zero - checksum passed */
-	struct proc_dir_entry *procdir;	/* directory entry in /proc/bus/isapnp */
+	struct proc_dir_entry *__safec_nullable procdir;	/* directory entry in /proc/bus/isapnp */
 };
 
 #define global_to_pnp_card(n) list_entry(n, struct pnp_card, global_list)
@@ -251,12 +251,12 @@ struct pnp_dev {
 	struct list_head card_list;	/* node in card's list of devices */
 	struct list_head rdev_list;	/* node in cards list of requested devices */
 
-	struct pnp_protocol *protocol;
-	struct pnp_card *card;	/* card the device is attached to, none if NULL */
-	struct pnp_driver *driver;
-	struct pnp_card_link *card_link;
+	struct pnp_protocol *__safec_nullable protocol;
+	struct pnp_card *__safec_nullable card;	/* card the device is attached to, none if NULL */
+	struct pnp_driver *__safec_nullable driver;
+	struct pnp_card_link *__safec_nullable card_link;
 
-	struct pnp_id *id;		/* supported EISA IDs */
+	struct pnp_id *__safec_nullable id;		/* supported EISA IDs */
 
 	int active;
 	int capabilities;
@@ -266,8 +266,8 @@ struct pnp_dev {
 
 	char name[PNP_NAME_LEN];	/* contains a human-readable name */
 	int flags;			/* used by protocols */
-	struct proc_dir_entry *procent;	/* device entry in /proc/bus/isapnp */
-	void *data;
+	struct proc_dir_entry *__safec_nullable procent;	/* device entry in /proc/bus/isapnp */
+	void *__safec_nullable data;
 };
 
 #define global_to_pnp_dev(n) list_entry(n, struct pnp_dev, global_list)
@@ -341,10 +341,15 @@ extern bool arch_pnpbios_disabled(void);
 #ifdef CONFIG_PNPACPI
 extern struct pnp_protocol pnpacpi_protocol;
 
-static inline struct acpi_device *pnp_acpi_device(struct pnp_dev *dev)
+static inline struct acpi_device *__safec_nullable pnp_acpi_device(struct pnp_dev *dev)
 {
+#ifdef __SAFE_C__
+	if (dev->protocol == &pnpacpi_protocol)
+		__unsafe { return dev->data; }
+#else
 	if (dev->protocol == &pnpacpi_protocol)
 		return dev->data;
+#endif
 	return NULL;
 }
 #else
@@ -373,13 +378,13 @@ struct pnp_id {
 
 struct pnp_driver {
 	const char *name;
-	const struct pnp_device_id *id_table;
+	const struct pnp_device_id *__safec_nullable id_table;
 	unsigned int flags;
-	int (*probe) (struct pnp_dev *dev, const struct pnp_device_id *dev_id);
-	void (*remove) (struct pnp_dev *dev);
-	void (*shutdown) (struct pnp_dev *dev);
-	int (*suspend) (struct pnp_dev *dev, pm_message_t state);
-	int (*resume) (struct pnp_dev *dev);
+	int (*__safec_nullable probe) (struct pnp_dev *dev, const struct pnp_device_id *dev_id);
+	void (*__safec_nullable remove) (struct pnp_dev *dev);
+	void (*__safec_nullable shutdown) (struct pnp_dev *dev);
+	int (*__safec_nullable suspend) (struct pnp_dev *dev, pm_message_t state);
+	int (*__safec_nullable resume) (struct pnp_dev *dev);
 	struct device_driver driver;
 };
 
@@ -388,13 +393,13 @@ struct pnp_driver {
 struct pnp_card_driver {
 	struct list_head global_list;
 	char *name;
-	const struct pnp_card_device_id *id_table;
+	const struct pnp_card_device_id *__safec_nullable id_table;
 	unsigned int flags;
-	int (*probe) (struct pnp_card_link *card,
+	int (*__safec_nullable probe) (struct pnp_card_link *card,
 		      const struct pnp_card_device_id *card_id);
-	void (*remove) (struct pnp_card_link *card);
-	int (*suspend) (struct pnp_card_link *card, pm_message_t state);
-	int (*resume) (struct pnp_card_link *card);
+	void (*__safec_nullable remove) (struct pnp_card_link *card);
+	int (*__safec_nullable suspend) (struct pnp_card_link *card, pm_message_t state);
+	int (*__safec_nullable resume) (struct pnp_card_link *card);
 	struct pnp_driver link;
 };
 
@@ -413,14 +418,14 @@ struct pnp_protocol {
 	char *name;
 
 	/* resource control functions */
-	int (*get) (struct pnp_dev *dev);
-	int (*set) (struct pnp_dev *dev);
-	int (*disable) (struct pnp_dev *dev);
+	int (*__safec_nullable get) (struct pnp_dev *dev);
+	int (*__safec_nullable set) (struct pnp_dev *dev);
+	int (*__safec_nullable disable) (struct pnp_dev *dev);
 
 	/* protocol specific suspend/resume */
-	bool (*can_wakeup) (struct pnp_dev *dev);
-	int (*suspend) (struct pnp_dev *dev, pm_message_t state);
-	int (*resume) (struct pnp_dev *dev);
+	bool (*__safec_nullable can_wakeup) (struct pnp_dev *dev);
+	int (*__safec_nullable suspend) (struct pnp_dev *dev, pm_message_t state);
+	int (*__safec_nullable resume) (struct pnp_dev *dev);
 
 	/* used by pnp layer only (look but don't touch) */
 	unsigned char number;	/* protocol number */
@@ -444,7 +449,7 @@ extern struct list_head pnp_global;
 extern int pnp_platform_devices;
 
 /* multidevice card support */
-struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink,
+struct pnp_dev *__safec_nullable pnp_request_card_device(struct pnp_card_link *clink,
 					const char *id, struct pnp_dev *from);
 void pnp_release_card_device(struct pnp_dev *dev);
 int pnp_register_card_driver(struct pnp_card_driver *drv);
@@ -478,7 +483,7 @@ static inline void pnp_device_detach(struct pnp_dev *pnp_dev) { }
 #define pnp_platform_devices 0
 
 /* multidevice card support */
-static inline struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink, const char *id, struct pnp_dev *from) { return NULL; }
+static inline struct pnp_dev *__safec_nullable pnp_request_card_device(struct pnp_card_link *clink, const char *id, struct pnp_dev *from) { return NULL; }
 static inline void pnp_release_card_device(struct pnp_dev *dev) { }
 static inline int pnp_register_card_driver(struct pnp_card_driver *drv) { return -ENODEV; }
 static inline void pnp_unregister_card_driver(struct pnp_card_driver *drv) { }

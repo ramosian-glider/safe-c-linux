@@ -158,7 +158,15 @@ static bool fill_temp(struct xz_dec *s, struct xz_buf *b)
 	size_t copy_size = min(b->in_size - b->in_pos,
 			       s->temp.size - s->temp.pos);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy(s->temp.buf + s->temp.pos,
+		       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
+		       copy_size);
+	}
+#else
 	memcpy(s->temp.buf + s->temp.pos, b->in + b->in_pos, copy_size);
+#endif
 	b->in_pos += copy_size;
 	s->temp.pos += copy_size;
 
@@ -180,7 +188,13 @@ static enum xz_ret dec_vli(struct xz_dec *s, const uint8_t *in,
 		s->vli = 0;
 
 	while (*in_pos < in_size) {
+#ifdef __SAFE_C__
+		__unsafe {
+			byte = ((const uint8_t *__unsafe_indexable)in)[*in_pos];
+		}
+#else
 		byte = in[*in_pos];
+#endif
 		++*in_pos;
 
 		s->vli |= (vli_type)(byte & 0x7F) << s->pos;
@@ -241,8 +255,18 @@ static enum xz_ret dec_block(struct xz_dec *s, struct xz_buf *b)
 		return XZ_DATA_ERROR;
 
 	if (s->check_type == XZ_CHECK_CRC32)
+#ifdef __SAFE_C__
+		__unsafe {
+			s->crc32 = xz_crc32(
+				__unsafe_forge_bidi_indexable(const uint8_t *,
+					((uint8_t *__unsafe_indexable)b->out) + s->out_start,
+					b->out_pos - s->out_start),
+				b->out_pos - s->out_start, s->crc32);
+		}
+#else
 		s->crc32 = xz_crc32(b->out + s->out_start,
 				b->out_pos - s->out_start, s->crc32);
+#endif
 
 	if (ret == XZ_STREAM_END) {
 		if (s->block_header.compressed != VLI_UNKNOWN
@@ -281,7 +305,17 @@ static void index_update(struct xz_dec *s, const struct xz_buf *b)
 {
 	size_t in_used = b->in_pos - s->in_start;
 	s->index.size += in_used;
+#ifdef __SAFE_C__
+	__unsafe {
+		s->crc32 = xz_crc32(
+			__unsafe_forge_bidi_indexable(const uint8_t *,
+				((const uint8_t *__unsafe_indexable)b->in) + s->in_start,
+				in_used),
+			in_used, s->crc32);
+	}
+#else
 	s->crc32 = xz_crc32(b->in + s->in_start, in_used, s->crc32);
+#endif
 }
 
 /*
@@ -348,8 +382,16 @@ static enum xz_ret crc32_validate(struct xz_dec *s, struct xz_buf *b)
 		if (b->in_pos == b->in_size)
 			return XZ_OK;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			if (((s->crc32 >> s->pos) & 0xFF) !=
+			    ((const uint8_t *__unsafe_indexable)b->in)[b->in_pos++])
+				return XZ_DATA_ERROR;
+		}
+#else
 		if (((s->crc32 >> s->pos) & 0xFF) != b->in[b->in_pos++])
 			return XZ_DATA_ERROR;
+#endif
 
 		s->pos += 8;
 
@@ -590,6 +632,18 @@ static enum xz_ret dec_main(struct xz_dec *s, struct xz_buf *b)
 				return XZ_OK;
 
 			/* See if this is the beginning of the Index field. */
+#ifdef __SAFE_C__
+			__unsafe {
+				const uint8_t *__unsafe_indexable bin = b->in;
+				if (bin[b->in_pos] == 0) {
+					s->in_start = b->in_pos++;
+					s->sequence = SEQ_INDEX;
+					break;
+				}
+				s->block_header.size
+					= ((uint32_t)bin[b->in_pos] + 1) * 4;
+			}
+#else
 			if (b->in[b->in_pos] == 0) {
 				s->in_start = b->in_pos++;
 				s->sequence = SEQ_INDEX;
@@ -602,6 +656,7 @@ static enum xz_ret dec_main(struct xz_dec *s, struct xz_buf *b)
 			 */
 			s->block_header.size
 				= ((uint32_t)b->in[b->in_pos] + 1) * 4;
+#endif
 
 			s->temp.size = s->block_header.size;
 			s->temp.pos = 0;
@@ -642,8 +697,15 @@ static enum xz_ret dec_main(struct xz_dec *s, struct xz_buf *b)
 				if (b->in_pos == b->in_size)
 					return XZ_OK;
 
+#ifdef __SAFE_C__
+				__unsafe {
+					if (((const uint8_t *__unsafe_indexable)b->in)[b->in_pos++] != 0)
+						return XZ_DATA_ERROR;
+				}
+#else
 				if (b->in[b->in_pos++] != 0)
 					return XZ_DATA_ERROR;
+#endif
 
 				++s->block.compressed;
 			}
@@ -684,8 +746,15 @@ static enum xz_ret dec_main(struct xz_dec *s, struct xz_buf *b)
 					return XZ_OK;
 				}
 
+#ifdef __SAFE_C__
+				__unsafe {
+					if (((const uint8_t *__unsafe_indexable)b->in)[b->in_pos++] != 0)
+						return XZ_DATA_ERROR;
+				}
+#else
 				if (b->in[b->in_pos++] != 0)
 					return XZ_DATA_ERROR;
+#endif
 			}
 
 			/* Finish the CRC32 value and Index size. */
@@ -782,23 +851,48 @@ enum xz_ret xz_dec_run(struct xz_dec *s, struct xz_buf *b)
 	return ret;
 }
 
+static inline struct xz_dec *xz_null_dec(void)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct xz_dec *, 0);
+	}
+#else
+	return NULL;
+#endif
+}
+
 struct xz_dec *xz_dec_init(enum xz_mode mode, uint32_t dict_max)
 {
+#ifdef __SAFE_C__
+	struct xz_dec_lzma2 *__safec_nullable lzma2;
+#ifdef XZ_DEC_BCJ
+	struct xz_dec_bcj *__safec_nullable bcj;
+#endif
+	struct xz_dec *__safec_nullable s = kmalloc_obj(*s);
+#else
+	struct xz_dec_lzma2 *lzma2;
+#ifdef XZ_DEC_BCJ
+	struct xz_dec_bcj *bcj;
+#endif
 	struct xz_dec *s = kmalloc_obj(*s);
+#endif
 	if (s == NULL)
-		return NULL;
+		return xz_null_dec();
 
 	s->mode = mode;
 
 #ifdef XZ_DEC_BCJ
-	s->bcj = xz_dec_bcj_create(DEC_IS_SINGLE(mode));
-	if (s->bcj == NULL)
+	bcj = xz_dec_bcj_create(DEC_IS_SINGLE(mode));
+	if (bcj == NULL)
 		goto error_bcj;
+	s->bcj = bcj;
 #endif
 
-	s->lzma2 = xz_dec_lzma2_create(mode, dict_max);
-	if (s->lzma2 == NULL)
+	lzma2 = xz_dec_lzma2_create(mode, dict_max);
+	if (lzma2 == NULL)
 		goto error_lzma2;
+	s->lzma2 = lzma2;
 
 	xz_dec_reset(s);
 	return s;
@@ -809,7 +903,7 @@ error_lzma2:
 error_bcj:
 #endif
 	kfree(s);
-	return NULL;
+	return xz_null_dec();
 }
 
 void xz_dec_reset(struct xz_dec *s)

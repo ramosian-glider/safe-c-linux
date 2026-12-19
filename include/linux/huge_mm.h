@@ -388,18 +388,19 @@ static inline bool thp_disabled_by_hw(void)
 	return transparent_hugepage_flags & (1 << TRANSPARENT_HUGEPAGE_UNSUPPORTED);
 }
 
-unsigned long thp_get_unmapped_area(struct file *filp, unsigned long addr,
-		unsigned long len, unsigned long pgoff, unsigned long flags);
-unsigned long thp_get_unmapped_area_vmaflags(struct file *filp, unsigned long addr,
-		unsigned long len, unsigned long pgoff, unsigned long flags,
-		vma_flags_t vma_flags);
+unsigned long thp_get_unmapped_area(struct file *__safec_nullable filp,
+		unsigned long addr, unsigned long len, unsigned long pgoff,
+		unsigned long flags);
+unsigned long thp_get_unmapped_area_vmaflags(struct file *__safec_nullable filp,
+		unsigned long addr, unsigned long len, unsigned long pgoff,
+		unsigned long flags, vma_flags_t vma_flags);
 
 enum split_type {
 	SPLIT_TYPE_UNIFORM,
 	SPLIT_TYPE_NON_UNIFORM,
 };
 
-int __split_huge_page_to_list_to_order(struct page *page, struct list_head *list,
+int __split_huge_page_to_list_to_order(struct page *page, struct list_head *__safec_nullable list,
 		unsigned int new_order);
 int folio_split_unmapped(struct folio *folio, unsigned int new_order);
 unsigned int min_order_for_split(struct folio *folio);
@@ -409,7 +410,7 @@ int folio_check_splittable(struct folio *folio, unsigned int new_order,
 int folio_split(struct folio *folio, unsigned int new_order, struct page *page,
 		struct list_head *list);
 
-static inline int split_huge_page_to_list_to_order(struct page *page, struct list_head *list,
+static inline int split_huge_page_to_list_to_order(struct page *page, struct list_head *__safec_nullable list,
 		unsigned int new_order)
 {
 	return __split_huge_page_to_list_to_order(page, list, new_order);
@@ -512,12 +513,13 @@ int hugepage_madvise(struct vm_area_struct *vma, vm_flags_t *vm_flags,
 int madvise_collapse(struct vm_area_struct *vma, unsigned long start,
 		     unsigned long end, bool *lock_dropped);
 void vma_adjust_trans_huge(struct vm_area_struct *vma, unsigned long start,
-			   unsigned long end, struct vm_area_struct *next);
+			   unsigned long end,
+			   struct vm_area_struct *__safec_nullable next);
 spinlock_t *__pmd_trans_huge_lock(pmd_t *pmd, struct vm_area_struct *vma);
 spinlock_t *__pud_trans_huge_lock(pud_t *pud, struct vm_area_struct *vma);
 
 /* mmap_lock must be held on entry */
-static inline spinlock_t *pmd_trans_huge_lock(pmd_t *pmd,
+static inline spinlock_t *__safec_nullable pmd_trans_huge_lock(pmd_t *pmd,
 		struct vm_area_struct *vma)
 {
 	if (pmd_is_huge(*pmd))
@@ -525,7 +527,7 @@ static inline spinlock_t *pmd_trans_huge_lock(pmd_t *pmd,
 
 	return NULL;
 }
-static inline spinlock_t *pud_trans_huge_lock(pud_t *pud,
+static inline spinlock_t *__safec_nullable pud_trans_huge_lock(pud_t *pud,
 		struct vm_area_struct *vma)
 {
 	if (pud_trans_huge(*pud))
@@ -574,7 +576,7 @@ static inline bool is_huge_zero_pmd(pmd_t pmd)
 struct folio *mm_get_huge_zero_folio(struct mm_struct *mm);
 void mm_put_huge_zero_folio(struct mm_struct *mm);
 
-static inline struct folio *get_persistent_huge_zero_folio(void)
+static inline struct folio *__safec_nullable get_persistent_huge_zero_folio(void)
 {
 	if (!IS_ENABLED(CONFIG_PERSISTENT_HUGE_ZERO_FOLIO))
 		return NULL;
@@ -634,15 +636,16 @@ static inline unsigned long thp_vma_allowable_orders(struct vm_area_struct *vma,
 #define thp_get_unmapped_area	NULL
 
 static inline unsigned long
-thp_get_unmapped_area_vmaflags(struct file *filp, unsigned long addr,
-			       unsigned long len, unsigned long pgoff,
-			       unsigned long flags, vma_flags_t vma_flags)
+thp_get_unmapped_area_vmaflags(struct file *__safec_nullable filp,
+			       unsigned long addr, unsigned long len,
+			       unsigned long pgoff, unsigned long flags,
+			       vma_flags_t vma_flags)
 {
 	return 0;
 }
 
 static inline int
-split_huge_page_to_list_to_order(struct page *page, struct list_head *list,
+split_huge_page_to_list_to_order(struct page *page, struct list_head *__safec_nullable list,
 		unsigned int new_order)
 {
 	VM_WARN_ON_ONCE_PAGE(1, page);
@@ -724,15 +727,15 @@ static inline int madvise_collapse(struct vm_area_struct *vma,
 static inline void vma_adjust_trans_huge(struct vm_area_struct *vma,
 					 unsigned long start,
 					 unsigned long end,
-					 struct vm_area_struct *next)
+					 struct vm_area_struct *__safec_nullable next)
 {
 }
-static inline spinlock_t *pmd_trans_huge_lock(pmd_t *pmd,
+static inline spinlock_t *__safec_nullable pmd_trans_huge_lock(pmd_t *pmd,
 		struct vm_area_struct *vma)
 {
 	return NULL;
 }
-static inline spinlock_t *pud_trans_huge_lock(pud_t *pud,
+static inline spinlock_t *__safec_nullable pud_trans_huge_lock(pud_t *pud,
 		struct vm_area_struct *vma)
 {
 	return NULL;
@@ -801,7 +804,7 @@ static inline int change_huge_pud(struct mmu_gather *tlb,
 	return 0;
 }
 
-static inline struct folio *get_persistent_huge_zero_folio(void)
+static inline struct folio *__safec_nullable get_persistent_huge_zero_folio(void)
 {
 	return NULL;
 }
@@ -824,7 +827,13 @@ static inline bool is_pmd_order(unsigned int order)
 
 static inline int split_folio_to_order(struct folio *folio, int new_order)
 {
+#ifdef __SAFE_C__
+	int __ret;
+	__unsafe { __ret = split_huge_page_to_list_to_order(&folio->page, NULL, new_order); }
+	return __ret;
+#else
 	return split_huge_page_to_list_to_order(&folio->page, NULL, new_order);
+#endif
 }
 
 /**

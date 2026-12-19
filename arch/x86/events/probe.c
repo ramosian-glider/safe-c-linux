@@ -18,7 +18,7 @@ not_visible(struct kobject *kobj, struct attribute *attr, int i)
  * visibility is visible when group->is_visible callback is set.
  */
 unsigned long
-perf_msr_probe(struct perf_msr *msr, int cnt, bool zero, void *data)
+perf_msr_probe(struct perf_msr *__safec_counted_by(cnt) msr, int cnt, bool zero, void *_Unchecked __safec_nullable data)
 {
 	unsigned long avail = 0;
 	unsigned int bit;

@@ -31,7 +31,7 @@ MODULE_ALIAS_LDISC(N_MOUSE);
 struct serport {
 	struct tty_struct *tty;
 	wait_queue_head_t wait;
-	struct serio *serio;
+	struct serio *__safec_nullable serio;
 	struct serio_device_id id;
 	spinlock_t lock;
 	unsigned long flags;
@@ -43,13 +43,26 @@ struct serport {
 
 static int serport_serio_write(struct serio *serio, unsigned char data)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+
+	__unsafe { serport = serio->port_data; }
+#else
 	struct serport *serport = serio->port_data;
-	return -(serport->tty->ops->write(serport->tty, &data, 1) != 1);
+#endif
+	return serport->tty->ops->write ?
+		-(serport->tty->ops->write(serport->tty, &data, 1) != 1) : -EIO;
 }
 
 static int serport_serio_open(struct serio *serio)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+
+	__unsafe { serport = serio->port_data; }
+#else
 	struct serport *serport = serio->port_data;
+#endif
 
 	guard(spinlock_irqsave)(&serport->lock);
 	set_bit(SERPORT_ACTIVE, &serport->flags);
@@ -60,7 +73,13 @@ static int serport_serio_open(struct serio *serio)
 
 static void serport_serio_close(struct serio *serio)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+
+	__unsafe { serport = serio->port_data; }
+#else
 	struct serport *serport = serio->port_data;
+#endif
 
 	guard(spinlock_irqsave)(&serport->lock);
 	clear_bit(SERPORT_ACTIVE, &serport->flags);
@@ -86,7 +105,7 @@ static int serport_ldisc_open(struct tty_struct *tty)
 	spin_lock_init(&serport->lock);
 	init_waitqueue_head(&serport->wait);
 
-	tty->disc_data = serport;
+	__unsafe { tty->disc_data = serport; }
 	tty->receive_room = 256;
 	set_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
 
@@ -99,7 +118,13 @@ static int serport_ldisc_open(struct tty_struct *tty)
 
 static void serport_ldisc_close(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+
+	__unsafe { serport = tty->disc_data; }
+#else
 	struct serport *serport = tty->disc_data;
+#endif
 
 	kfree(serport);
 }
@@ -113,18 +138,50 @@ static void serport_ldisc_close(struct tty_struct *tty)
 static void serport_ldisc_receive(struct tty_struct *tty, const u8 *cp,
 				  const u8 *fp, size_t count)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+	struct serio *__safec_nullable serio_maybe;
+	struct serio *serio;
+	const u8 *__bidi_indexable cp_arr;
+	const u8 *__bidi_indexable __safec_nullable fp_arr;
+#else
 	struct serport *serport = tty->disc_data;
+	struct serio *serio;
+	const u8 *cp_arr = cp;
+	const u8 *fp_arr = fp;
+#endif
 	unsigned int ch_flags = 0;
 	int i;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		serport = tty->disc_data;
+		cp_arr = count ? __unsafe_forge_bidi_indexable(const u8 *, cp, count) :
+				 __unsafe_forge_bidi_indexable(const u8 *, cp, 1);
+		fp_arr = (fp && count) ?
+				 __unsafe_forge_bidi_indexable(const u8 *, fp, count) :
+				 NULL;
+	}
+#endif
 
 	guard(spinlock_irqsave)(&serport->lock);
 
 	if (!test_bit(SERPORT_ACTIVE, &serport->flags))
 		return;
+#ifdef __SAFE_C__
+	serio_maybe = serport->serio;
+	if (!serio_maybe)
+		return;
+	serio = serio_maybe;
+#else
+	serio = serport->serio;
+	if (!serio)
+		return;
+#endif
 
 	for (i = 0; i < count; i++) {
-		if (fp) {
-			switch (fp[i]) {
+		if (fp_arr) {
+			switch (fp_arr[i]) {
 			case TTY_FRAME:
 				ch_flags = SERIO_FRAME;
 				break;
@@ -139,7 +196,7 @@ static void serport_ldisc_receive(struct tty_struct *tty, const u8 *cp,
 			}
 		}
 
-		serio_interrupt(serport->serio, cp[i], ch_flags);
+		serio_interrupt(serio, cp_arr[i], ch_flags);
 	}
 }
 
@@ -153,15 +210,24 @@ static ssize_t serport_ldisc_read(struct tty_struct * tty, struct file * file,
 				  u8 *kbuf, size_t nr, void **cookie,
 				  unsigned long offset)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+#else
 	struct serport *serport = tty->disc_data;
+#endif
 	struct serio *serio;
+
+#ifdef __SAFE_C__
+	__unsafe { serport = tty->disc_data; }
+#endif
 
 	if (test_and_set_bit(SERPORT_BUSY, &serport->flags))
 		return -EBUSY;
 
-	serport->serio = serio = kzalloc_obj(*serio);
+	serio = kzalloc_obj(*serio);
 	if (!serio)
 		return -ENOMEM;
+	serport->serio = serio;
 
 	strscpy(serio->name, "Serial port", sizeof(serio->name));
 	snprintf(serio->phys, sizeof(serio->phys), "%s/serio0", tty_name(tty));
@@ -170,14 +236,14 @@ static ssize_t serport_ldisc_read(struct tty_struct * tty, struct file * file,
 	serio->write = serport_serio_write;
 	serio->open = serport_serio_open;
 	serio->close = serport_serio_close;
-	serio->port_data = serport;
+	__unsafe { serio->port_data = serport; }
 	serio->dev.parent = tty->dev;
 
-	serio_register_port(serport->serio);
+	__unsafe { serio_register_port(serio); }
 	printk(KERN_INFO "serio: Serial port %s\n", tty_name(tty));
 
 	wait_event_interruptible(serport->wait, test_bit(SERPORT_DEAD, &serport->flags));
-	serio_unregister_port(serport->serio);
+	serio_unregister_port(serio);
 	serport->serio = NULL;
 
 	clear_bit(SERPORT_DEAD, &serport->flags);
@@ -188,7 +254,13 @@ static ssize_t serport_ldisc_read(struct tty_struct * tty, struct file * file,
 
 static void serport_set_type(struct tty_struct *tty, unsigned long type)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+
+	__unsafe { serport = tty->disc_data; }
+#else
 	struct serport *serport = tty->disc_data;
+#endif
 
 	serport->id.proto = type & 0x000000ff;
 	serport->id.id    = (type & 0x0000ff00) >> 8;
@@ -205,8 +277,10 @@ static int serport_ldisc_ioctl(struct tty_struct *tty, unsigned int cmd,
 	if (cmd == SPIOCSTYPE) {
 		unsigned long type;
 
-		if (get_user(type, (unsigned long __user *) arg))
-			return -EFAULT;
+		__unsafe {
+			if (get_user(type, (unsigned long __user *) arg))
+				return -EFAULT;
+		}
 
 		serport_set_type(tty, type);
 		return 0;
@@ -237,7 +311,13 @@ static int serport_ldisc_compat_ioctl(struct tty_struct *tty,
 
 static void serport_ldisc_hangup(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+
+	__unsafe { serport = tty->disc_data; }
+#else
 	struct serport *serport = tty->disc_data;
+#endif
 
 	scoped_guard(spinlock_irqsave, &serport->lock)
 		set_bit(SERPORT_DEAD, &serport->flags);
@@ -247,11 +327,17 @@ static void serport_ldisc_hangup(struct tty_struct *tty)
 
 static void serport_ldisc_write_wakeup(struct tty_struct * tty)
 {
+#ifdef __SAFE_C__
+	struct serport *__single serport;
+
+	__unsafe { serport = tty->disc_data; }
+#else
 	struct serport *serport = tty->disc_data;
+#endif
 
 	guard(spinlock_irqsave)(&serport->lock);
 
-	if (test_bit(SERPORT_ACTIVE, &serport->flags))
+	if (test_bit(SERPORT_ACTIVE, &serport->flags) && serport->serio)
 		serio_drv_write_wakeup(serport->serio);
 }
 
@@ -262,7 +348,9 @@ static void serport_ldisc_write_wakeup(struct tty_struct * tty)
 static struct tty_ldisc_ops serport_ldisc = {
 	.owner =	THIS_MODULE,
 	.num =		N_MOUSE,
+#ifndef __SAFE_C__
 	.name =		"input",
+#endif
 	.open =		serport_ldisc_open,
 	.close =	serport_ldisc_close,
 	.read =		serport_ldisc_read,
@@ -282,6 +370,11 @@ static struct tty_ldisc_ops serport_ldisc = {
 static int __init serport_init(void)
 {
 	int retval;
+#ifdef __SAFE_C__
+	__unsafe {
+		serport_ldisc.name = __unsafe_forge_single(char *, "input");
+	}
+#endif
 	retval = tty_register_ldisc(&serport_ldisc);
 	if (retval)
 		printk(KERN_ERR "serport.c: Error registering line discipline.\n");

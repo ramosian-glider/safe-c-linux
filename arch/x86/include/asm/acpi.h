@@ -183,7 +183,7 @@ void __iomem *x86_acpi_os_ioremap(acpi_physical_address phys, acpi_size size);
 #endif
 
 void acpi_setup_mp_wakeup_mailbox(u64 addr);
-struct acpi_madt_multiproc_wakeup_mailbox *acpi_get_mp_wakeup_mailbox(void);
+struct acpi_madt_multiproc_wakeup_mailbox *__safec_nullable acpi_get_mp_wakeup_mailbox(void);
 u64 acpi_get_mp_wakeup_mailbox_paddr(void);
 
 #else /* !CONFIG_ACPI */
@@ -206,7 +206,7 @@ static inline u64 x86_default_get_root_pointer(void)
 
 static inline void acpi_setup_mp_wakeup_mailbox(u64 addr) { }
 
-static inline struct acpi_madt_multiproc_wakeup_mailbox *acpi_get_mp_wakeup_mailbox(void)
+static inline struct acpi_madt_multiproc_wakeup_mailbox *__safec_nullable acpi_get_mp_wakeup_mailbox(void)
 {
 	return NULL;
 }

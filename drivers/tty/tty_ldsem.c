@@ -93,7 +93,11 @@ static void __ldsem_wake_readers(struct ld_semaphore *sem)
 
 	list_for_each_entry_safe(waiter, next, &sem->read_wait, list) {
 		tsk = waiter->task;
+#ifdef __SAFE_C__
+		__unsafe { smp_store_release(&waiter->task, (struct task_struct *)0); }
+#else
 		smp_store_release(&waiter->task, NULL);
+#endif
 		wake_up_process(tsk);
 		put_task_struct(tsk);
 	}
@@ -152,7 +156,11 @@ static void ldsem_wake(struct ld_semaphore *sem)
 /*
  * wait for the read lock to be granted
  */
+#ifdef __SAFE_C__
+static struct ld_semaphore *__safec_nullable __sched
+#else
 static struct ld_semaphore __sched *
+#endif
 down_read_failed(struct ld_semaphore *sem, long count, long timeout)
 {
 	struct ldsem_waiter waiter;
@@ -226,7 +234,11 @@ down_read_failed(struct ld_semaphore *sem, long count, long timeout)
 /*
  * wait for the write lock to be granted
  */
+#ifdef __SAFE_C__
+static struct ld_semaphore *__safec_nullable __sched
+#else
 static struct ld_semaphore __sched *
+#endif
 down_write_failed(struct ld_semaphore *sem, long count, long timeout)
 {
 	struct ldsem_waiter waiter;

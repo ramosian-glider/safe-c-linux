@@ -37,7 +37,7 @@ static DEFINE_PER_CPU_SHARED_ALIGNED(struct aperfmperf, cpu_samples) = {
 	.seq = SEQCNT_ZERO(cpu_samples.seq)
 };
 
-static void init_counter_refs(void *data)
+static void init_counter_refs(void *__safec_nullable data)
 {
 	u64 aperf, mperf;
 

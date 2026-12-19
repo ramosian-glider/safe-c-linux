@@ -33,7 +33,7 @@ struct codetag {
 } __aligned(8);
 
 union codetag_ref {
-	struct codetag *ct;
+	struct codetag *__safec_nullable ct;
 };
 
 struct codetag_type_desc {
@@ -91,9 +91,9 @@ codetag_register_type(const struct codetag_type_desc *desc);
 
 bool codetag_needs_module_section(struct module *mod, const char *name,
 				  unsigned long size);
-void *codetag_alloc_module_section(struct module *mod, const char *name,
-				   unsigned long size, unsigned int prepend,
-				   unsigned long align);
+void *__safec_nullable codetag_alloc_module_section(struct module *mod, const char *name,
+					     unsigned long size, unsigned int prepend,
+					     unsigned long align);
 void codetag_free_module_sections(struct module *mod);
 void codetag_module_replaced(struct module *mod, struct module *new_mod);
 int codetag_load_module(struct module *mod);
@@ -104,7 +104,7 @@ void codetag_unload_module(struct module *mod);
 static inline bool
 codetag_needs_module_section(struct module *mod, const char *name,
 			     unsigned long size) { return false; }
-static inline void *
+static inline void *__safec_nullable
 codetag_alloc_module_section(struct module *mod, const char *name,
 			     unsigned long size, unsigned int prepend,
 			     unsigned long align) { return NULL; }

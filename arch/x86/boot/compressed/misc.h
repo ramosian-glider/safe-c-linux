@@ -27,7 +27,15 @@
  * <asm/page.h> will not define them if they are already defined.
  */
 #define __pa(x)  ((unsigned long)(x))
+#ifdef __SAFE_C__
+static __always_inline void *__safec_compressed_va(unsigned long x)
+{
+	__unsafe { return __unsafe_forge_single(void *, x); }
+}
+#define __va(x) __safec_compressed_va((unsigned long)(x))
+#else
 #define __va(x)  ((void *)((unsigned long)(x)))
+#endif
 
 #include <linux/linkage.h>
 #include <linux/screen_info.h>
@@ -55,15 +63,27 @@
 #endif
 
 /* boot/compressed/vmlinux start and end markers */
+#ifdef __SAFE_C__
+extern char _head[1], _end[1];
+#else
 extern char _head[], _end[];
+#endif
 
 /* misc.c */
 extern memptr free_mem_ptr;
 extern memptr free_mem_end_ptr;
 extern int spurious_nmi_count;
+#ifdef __SAFE_C__
+#define malloc __boot_malloc
+#define free __boot_free
+void *__safec_sized_by_or_null(size) __safec_nullable malloc(int size);
+void free(void *_Unchecked __safec_nullable where);
+void __putstr(const char *__null_terminated _Noescape s);
+#else
 void *malloc(int size);
 void free(void *where);
 void __putstr(const char *s);
+#endif
 void __puthex(unsigned long value);
 void __putdec(unsigned long value);
 #define error_putstr(__x)  __putstr(__x)
@@ -91,7 +111,7 @@ static inline void debug_puthex(unsigned long value)
 #endif
 
 /* cmdline.c */
-int cmdline_find_option(const char *option, char *buffer, int bufsize);
+int cmdline_find_option(const char *option, char *__safec_counted_by(bufsize) buffer, int bufsize);
 int cmdline_find_option_bool(const char *option);
 
 struct mem_vector {
@@ -123,7 +143,11 @@ bool has_cpuflag(int flag);
 extern int set_page_decrypted(unsigned long address);
 extern int set_page_encrypted(unsigned long address);
 extern int set_page_non_present(unsigned long address);
+#ifdef __SAFE_C__
+extern unsigned char _pgtable[1];
+#else
 extern unsigned char _pgtable[];
+#endif
 #endif
 
 #ifdef CONFIG_EARLY_PRINTK

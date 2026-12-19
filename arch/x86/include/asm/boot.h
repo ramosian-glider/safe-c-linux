@@ -89,8 +89,8 @@ extern const unsigned long kernel_total_size;
 unsigned long decompress_kernel(unsigned char *outbuf, unsigned long virt_addr,
 				void (*error)(char *x));
 
-extern struct boot_params *boot_params_ptr;
-extern unsigned long *trampoline_32bit;
+extern struct boot_params *__safec_nullable boot_params_ptr;
+extern unsigned long *__bidi_indexable __safec_nullable trampoline_32bit;
 extern const u16 trampoline_ljmp_imm_offset;
 
 void trampoline_32bit_src(void *trampoline, bool enable_5lvl);

@@ -172,6 +172,17 @@ void _dev_info(const struct device *dev, const char *fmt, ...)
 #endif
 
 #ifdef CONFIG_PRINTK
+#ifdef __SAFE_C__
+#define dev_level_once(dev_level, dev, fmt, ...)			\
+do {									\
+	static _Atomic int __print_once __read_mostly;			\
+									\
+	if (!__print_once) {						\
+		__print_once = 1;					\
+		dev_level(dev, fmt, ##__VA_ARGS__);			\
+	}								\
+} while (0)
+#else
 #define dev_level_once(dev_level, dev, fmt, ...)			\
 do {									\
 	static bool __print_once __read_mostly;				\
@@ -181,6 +192,7 @@ do {									\
 		dev_level(dev, fmt, ##__VA_ARGS__);			\
 	}								\
 } while (0)
+#endif
 #else
 #define dev_level_once(dev_level, dev, fmt, ...)			\
 do {									\
@@ -208,7 +220,7 @@ do {									\
 
 #define dev_level_ratelimited(dev_level, dev, fmt, ...)			\
 do {									\
-	static DEFINE_RATELIMIT_STATE(_rs,				\
+	__unsafe static DEFINE_RATELIMIT_STATE(_rs,		\
 				      DEFAULT_RATELIMIT_INTERVAL,	\
 				      DEFAULT_RATELIMIT_BURST);		\
 	if (__ratelimit(&_rs))						\

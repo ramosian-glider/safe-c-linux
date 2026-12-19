@@ -30,7 +30,17 @@ bool fixup_vdso_exception(struct pt_regs *regs, int trapnr,
 
 	base =  (unsigned long)current->mm->context.vdso + image->extable_base;
 	nr_entries = image->extable_len / (sizeof(*extable));
+#ifdef __SAFE_C__
+	if (!image->extable)
+		return false;
+	__unsafe {
+		extable = __unsafe_forge_bidi_indexable(
+			const struct vdso_exception_table_entry *,
+			image->extable, image->extable_len);
+	}
+#else
 	extable = image->extable;
+#endif
 
 	for (i = 0; i < nr_entries; i++) {
 		if (regs->ip == base + extable[i].insn) {

@@ -20,7 +20,7 @@ struct i3c_device_id {
 	__u16 part_id;
 	__u16 extra_info;
 
-	const void *data;
+	const void *_Static __safec_nullable data;
 };
 
 #endif /* ifndef LINUX_DEVICE_ID_I3C_H */

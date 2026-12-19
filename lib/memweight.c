@@ -12,7 +12,16 @@ size_t memweight(const void *ptr, size_t bytes)
 {
 	size_t ret = 0;
 	size_t longs;
+#ifdef __SAFE_C__
+	const unsigned char *__bidi_indexable bitmap;
+
+	__unsafe {
+		bitmap = __unsafe_forge_bidi_indexable(const unsigned char *,
+						       ptr, bytes);
+	}
+#else
 	const unsigned char *bitmap = ptr;
+#endif
 
 	for (; bytes > 0 && ((unsigned long)bitmap) % sizeof(long);
 			bytes--, bitmap++)
@@ -21,8 +30,19 @@ size_t memweight(const void *ptr, size_t bytes)
 	longs = bytes / sizeof(long);
 	if (longs) {
 		BUG_ON(longs >= INT_MAX / BITS_PER_LONG);
+#ifdef __SAFE_C__
+		__unsafe {
+			/* Preceding loop aligned bitmap to sizeof(long). */
+			ret += bitmap_weight(
+				__unsafe_forge_bidi_indexable(const unsigned long *,
+							      bitmap,
+							      longs * sizeof(long)),
+				longs * BITS_PER_LONG);
+		}
+#else
 		ret += bitmap_weight((unsigned long *)bitmap,
 				longs * BITS_PER_LONG);
+#endif
 		bytes -= longs * sizeof(long);
 		bitmap += longs * sizeof(long);
 	}

@@ -10,7 +10,7 @@
  * way of searching a 100-bit bitmap.  It's guaranteed that at least
  * one of the 100 bits is cleared.
  */
-static inline int sched_find_first_bit(const unsigned long *b)
+static inline int sched_find_first_bit(const unsigned long *__safec_counted_by(BITS_TO_LONGS(100)) b)
 {
 #if BITS_PER_LONG == 64
 	if (b[0])

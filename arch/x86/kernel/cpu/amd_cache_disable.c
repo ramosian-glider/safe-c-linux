@@ -270,7 +270,7 @@ static void init_amd_l3_attrs(void)
 	cache_private_group.attrs = amd_l3_attrs;
 }
 
-const struct attribute_group *cache_get_priv_group(struct cacheinfo *ci)
+const struct attribute_group *__safec_nullable cache_get_priv_group(struct cacheinfo *ci)
 {
 	struct amd_northbridge *nb = ci->priv;
 
@@ -283,7 +283,7 @@ const struct attribute_group *cache_get_priv_group(struct cacheinfo *ci)
 	return &cache_private_group;
 }
 
-struct amd_northbridge *amd_init_l3_cache(int index)
+struct amd_northbridge *__safec_nullable amd_init_l3_cache(int index)
 {
 	struct amd_northbridge *nb;
 	int node;

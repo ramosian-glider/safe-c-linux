@@ -58,7 +58,7 @@ do {							\
 #define sysfs_attr_init(attr) do {} while (0)
 #endif
 
-#ifdef CONFIG_CFI
+#if defined(CONFIG_CFI) || defined(__SAFE_C__)
 #define __SYSFS_FUNCTION_ALTERNATIVE(MEMBERS...) struct { MEMBERS }
 #else
 #define __SYSFS_FUNCTION_ALTERNATIVE(MEMBERS...) union { MEMBERS }
@@ -103,23 +103,23 @@ do {							\
  *		Either attrs or bin_attrs or both must be provided.
  */
 struct attribute_group {
-	const char		*name;
+	const char		*__safec_nullable name;
 	__SYSFS_FUNCTION_ALTERNATIVE(
-		umode_t			(*is_visible)(struct kobject *,
+		umode_t			(*__safec_nullable is_visible)(struct kobject *,
 						      struct attribute *, int);
-		umode_t			(*is_visible_const)(struct kobject *,
+		umode_t			(*__safec_nullable is_visible_const)(struct kobject *,
 							    const struct attribute *, int);
 	);
-	umode_t			(*is_bin_visible)(struct kobject *,
+	umode_t			(*__safec_nullable is_bin_visible)(struct kobject *,
 						  const struct bin_attribute *, int);
-	size_t			(*bin_size)(struct kobject *,
+	size_t			(*__safec_nullable bin_size)(struct kobject *,
 					    const struct bin_attribute *,
 					    int);
 	union {
-		struct attribute	**attrs;
-		const struct attribute	*const *attrs_const;
+		struct attribute	**__safec_nullable attrs;
+		const struct attribute	*const *__safec_nullable attrs_const;
 	};
-	const struct bin_attribute	*const *bin_attrs;
+	const struct bin_attribute	*const *__safec_nullable bin_attrs;
 };
 
 #define SYSFS_PREALLOC		010000
@@ -311,15 +311,15 @@ struct address_space;
 struct bin_attribute {
 	struct attribute	attr;
 	size_t			size;
-	void			*private;
-	struct address_space *(*f_mapping)(void);
-	ssize_t (*read)(struct file *, struct kobject *, const struct bin_attribute *,
+	void			*__safec_nullable private;
+	struct address_space *__safec_nullable (*__safec_nullable f_mapping)(void);
+	ssize_t (*__safec_nullable read)(struct file *, struct kobject *, const struct bin_attribute *,
 			char *, loff_t, size_t);
-	ssize_t (*write)(struct file *, struct kobject *, const struct bin_attribute *,
+	ssize_t (*__safec_nullable write)(struct file *, struct kobject *, const struct bin_attribute *,
 			 char *, loff_t, size_t);
-	loff_t (*llseek)(struct file *, struct kobject *, const struct bin_attribute *,
+	loff_t (*__safec_nullable llseek)(struct file *, struct kobject *, const struct bin_attribute *,
 			 loff_t, int);
-	int (*mmap)(struct file *, struct kobject *, const struct bin_attribute *attr,
+	int (*__safec_nullable mmap)(struct file *, struct kobject *, const struct bin_attribute *attr,
 		    struct vm_area_struct *vma);
 };
 
@@ -390,19 +390,20 @@ struct bin_attribute bin_attr_##_name = __BIN_ATTR_SIMPLE_RO(_name, 0444)
 struct bin_attribute bin_attr_##_name = __BIN_ATTR_SIMPLE_RO(_name, 0400)
 
 struct sysfs_ops {
-	ssize_t	(*show)(struct kobject *, struct attribute *, char *);
-	ssize_t	(*store)(struct kobject *, struct attribute *, const char *, size_t);
+	ssize_t	(*__safec_nullable show)(struct kobject *, struct attribute *, char *);
+	ssize_t	(*__safec_nullable store)(struct kobject *, struct attribute *, const char *, size_t);
 };
+
 
 #ifdef CONFIG_SYSFS
 
-int __must_check sysfs_create_dir_ns(struct kobject *kobj, const struct ns_common *ns);
+int __must_check sysfs_create_dir_ns(struct kobject *kobj, const struct ns_common *__safec_nullable ns);
 void sysfs_remove_dir(struct kobject *kobj);
 int __must_check sysfs_rename_dir_ns(struct kobject *kobj, const char *new_name,
-				     const struct ns_common *new_ns);
+				     const struct ns_common *__safec_nullable new_ns);
 int __must_check sysfs_move_dir_ns(struct kobject *kobj,
-				   struct kobject *new_parent_kobj,
-				   const struct ns_common *new_ns);
+				   struct kobject *__safec_nullable new_parent_kobj,
+				   const struct ns_common *__safec_nullable new_ns);
 int __must_check sysfs_create_mount_point(struct kobject *parent_kobj,
 					  const char *name);
 void sysfs_remove_mount_point(struct kobject *parent_kobj,
@@ -410,16 +411,16 @@ void sysfs_remove_mount_point(struct kobject *parent_kobj,
 
 int __must_check sysfs_create_file_ns(struct kobject *kobj,
 				      const struct attribute *attr,
-				      const struct ns_common *ns);
+				      const struct ns_common *__safec_nullable ns);
 int __must_check sysfs_create_files(struct kobject *kobj,
 				   const struct attribute * const *attr);
 int __must_check sysfs_chmod_file(struct kobject *kobj,
 				  const struct attribute *attr, umode_t mode);
-struct kernfs_node *sysfs_break_active_protection(struct kobject *kobj,
-						  const struct attribute *attr);
-void sysfs_unbreak_active_protection(struct kernfs_node *kn);
+struct kernfs_node *__safec_nullable sysfs_break_active_protection(struct kobject *kobj,
+								   const struct attribute *attr);
+void sysfs_unbreak_active_protection(struct kernfs_node *__safec_nullable kn);
 void sysfs_remove_file_ns(struct kobject *kobj, const struct attribute *attr,
-			  const struct ns_common *ns);
+			  const struct ns_common *__safec_nullable ns);
 bool sysfs_remove_file_self(struct kobject *kobj, const struct attribute *attr);
 void sysfs_remove_files(struct kobject *kobj, const struct attribute * const *attr);
 
@@ -437,7 +438,7 @@ void sysfs_remove_link(struct kobject *kobj, const char *name);
 
 int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *target,
 			 const char *old_name, const char *new_name,
-			 const struct ns_common *new_ns);
+			 const struct ns_common *__safec_nullable new_ns);
 
 void sysfs_delete_link(struct kobject *dir, struct kobject *targ,
 			const char *name);
@@ -445,19 +446,19 @@ void sysfs_delete_link(struct kobject *dir, struct kobject *targ,
 int __must_check sysfs_create_group(struct kobject *kobj,
 				    const struct attribute_group *grp);
 int __must_check sysfs_create_groups(struct kobject *kobj,
-				     const struct attribute_group *const *groups);
+				     const struct attribute_group *const *__safec_nullable groups);
 int __must_check sysfs_update_groups(struct kobject *kobj,
-				     const struct attribute_group *const *groups);
+				     const struct attribute_group *const *__safec_nullable groups);
 int sysfs_update_group(struct kobject *kobj,
 		       const struct attribute_group *grp);
 void sysfs_remove_group(struct kobject *kobj,
 			const struct attribute_group *grp);
 void sysfs_remove_groups(struct kobject *kobj,
-			 const struct attribute_group *const *groups);
+			 const struct attribute_group *const *__safec_nullable groups);
 int sysfs_add_file_to_group(struct kobject *kobj,
-			const struct attribute *attr, const char *group);
+			const struct attribute *attr, const char *__safec_nullable group);
 void sysfs_remove_file_from_group(struct kobject *kobj,
-			const struct attribute *attr, const char *group);
+			const struct attribute *attr, const char *__safec_nullable group);
 int sysfs_merge_group(struct kobject *kobj,
 		       const struct attribute_group *grp);
 void sysfs_unmerge_group(struct kobject *kobj,
@@ -486,7 +487,7 @@ int sysfs_change_owner(struct kobject *kobj, kuid_t kuid, kgid_t kgid);
 int sysfs_link_change_owner(struct kobject *kobj, struct kobject *targ,
 			    const char *name, kuid_t kuid, kgid_t kgid);
 int sysfs_groups_change_owner(struct kobject *kobj,
-			      const struct attribute_group *const *groups,
+			      const struct attribute_group *const *__safec_nullable groups,
 			      kuid_t kuid, kgid_t kgid);
 int sysfs_group_change_owner(struct kobject *kobj,
 			     const struct attribute_group *groups, kuid_t kuid,
@@ -502,7 +503,7 @@ ssize_t sysfs_bin_attr_simple_read(struct file *file, struct kobject *kobj,
 
 #else /* CONFIG_SYSFS */
 
-static inline int sysfs_create_dir_ns(struct kobject *kobj, const struct ns_common *ns)
+static inline int sysfs_create_dir_ns(struct kobject *kobj, const struct ns_common *__safec_nullable ns)
 {
 	return 0;
 }
@@ -512,14 +513,14 @@ static inline void sysfs_remove_dir(struct kobject *kobj)
 }
 
 static inline int sysfs_rename_dir_ns(struct kobject *kobj,
-				      const char *new_name, const struct ns_common *new_ns)
+				      const char *new_name, const struct ns_common *__safec_nullable new_ns)
 {
 	return 0;
 }
 
 static inline int sysfs_move_dir_ns(struct kobject *kobj,
-				    struct kobject *new_parent_kobj,
-				    const struct ns_common *new_ns)
+				    struct kobject *__safec_nullable new_parent_kobj,
+				    const struct ns_common *__safec_nullable new_ns)
 {
 	return 0;
 }
@@ -537,7 +538,7 @@ static inline void sysfs_remove_mount_point(struct kobject *parent_kobj,
 
 static inline int sysfs_create_file_ns(struct kobject *kobj,
 				       const struct attribute *attr,
-				       const struct ns_common *ns)
+				       const struct ns_common *__safec_nullable ns)
 {
 	return 0;
 }
@@ -554,20 +555,20 @@ static inline int sysfs_chmod_file(struct kobject *kobj,
 	return 0;
 }
 
-static inline struct kernfs_node *
+static inline struct kernfs_node *__safec_nullable
 sysfs_break_active_protection(struct kobject *kobj,
 			      const struct attribute *attr)
 {
 	return NULL;
 }
 
-static inline void sysfs_unbreak_active_protection(struct kernfs_node *kn)
+static inline void sysfs_unbreak_active_protection(struct kernfs_node *__safec_nullable kn)
 {
 }
 
 static inline void sysfs_remove_file_ns(struct kobject *kobj,
 					const struct attribute *attr,
-					const struct ns_common *ns)
+					const struct ns_common *__safec_nullable ns)
 {
 }
 
@@ -612,7 +613,8 @@ static inline void sysfs_remove_link(struct kobject *kobj, const char *name)
 
 static inline int sysfs_rename_link_ns(struct kobject *k, struct kobject *t,
 				       const char *old_name,
-				       const char *new_name, const struct ns_common *ns)
+				       const char *new_name,
+				       const struct ns_common *__safec_nullable ns)
 {
 	return 0;
 }
@@ -629,13 +631,13 @@ static inline int sysfs_create_group(struct kobject *kobj,
 }
 
 static inline int sysfs_create_groups(struct kobject *kobj,
-				      const struct attribute_group *const *groups)
+				      const struct attribute_group *const *__safec_nullable groups)
 {
 	return 0;
 }
 
 static inline int sysfs_update_groups(struct kobject *kobj,
-				      const struct attribute_group *const *groups)
+				      const struct attribute_group *const *__safec_nullable groups)
 {
 	return 0;
 }
@@ -652,18 +654,18 @@ static inline void sysfs_remove_group(struct kobject *kobj,
 }
 
 static inline void sysfs_remove_groups(struct kobject *kobj,
-				       const struct attribute_group *const *groups)
+				       const struct attribute_group *const *__safec_nullable groups)
 {
 }
 
 static inline int sysfs_add_file_to_group(struct kobject *kobj,
-		const struct attribute *attr, const char *group)
+		const struct attribute *attr, const char *__safec_nullable group)
 {
 	return 0;
 }
 
 static inline void sysfs_remove_file_from_group(struct kobject *kobj,
-		const struct attribute *attr, const char *group)
+		const struct attribute *attr, const char *__safec_nullable group)
 {
 }
 
@@ -733,7 +735,7 @@ static inline int sysfs_change_owner(struct kobject *kobj, kuid_t kuid, kgid_t k
 }
 
 static inline int sysfs_groups_change_owner(struct kobject *kobj,
-			  const struct attribute_group *const *groups,
+			  const struct attribute_group *const *__safec_nullable groups,
 			  kuid_t kuid, kgid_t kgid)
 {
 	return 0;
@@ -797,15 +799,17 @@ static inline struct kernfs_node *sysfs_get_dirent(struct kernfs_node *parent,
 	return kernfs_find_and_get(parent, name);
 }
 
-static inline struct kernfs_node *sysfs_get(struct kernfs_node *kn)
+static inline struct kernfs_node *__safec_nullable sysfs_get(struct kernfs_node *__safec_nullable kn)
 {
-	kernfs_get(kn);
+	if (kn)
+		kernfs_get(kn);
 	return kn;
 }
 
-static inline void sysfs_put(struct kernfs_node *kn)
+static inline void sysfs_put(struct kernfs_node *__safec_nullable kn)
 {
-	kernfs_put(kn);
+	if (kn)
+		kernfs_put(kn);
 }
 
 /* Permissions on a sysfs file: you didn't miss the 0 prefix did you? */
@@ -820,5 +824,6 @@ static inline void sysfs_put(struct kernfs_node *kn)
 	 /* OTHER_WRITABLE?  Generally considered a bad idea. */		\
 	 BUILD_BUG_ON_ZERO((perms) & 2) +					\
 	 (perms))
+
 
 #endif /* _SYSFS_H_ */

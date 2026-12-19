@@ -13,7 +13,7 @@ struct module;
 
 struct cdev {
 	struct kobject kobj;
-	struct module *owner;
+	struct module *__safec_nullable owner;
 	const struct file_operations *ops;
 	struct list_head list;
 	dev_t dev;
@@ -22,9 +22,9 @@ struct cdev {
 
 void cdev_init(struct cdev *, const struct file_operations *);
 
-struct cdev *cdev_alloc(void);
+struct cdev *__safec_nullable cdev_alloc(void);
 
-void cdev_put(struct cdev *p);
+void cdev_put(struct cdev *__safec_nullable p);
 
 int cdev_add(struct cdev *, dev_t, unsigned);
 

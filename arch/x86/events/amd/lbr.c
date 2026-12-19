@@ -348,7 +348,7 @@ void amd_pmu_lbr_add(struct perf_event *event)
 	if (!x86_pmu.lbr_nr)
 		return;
 
-	if (has_branch_stack(event)) {
+	if (has_branch_stack(event) && cpuc->lbr_sel) {
 		cpuc->lbr_select = 1;
 		cpuc->lbr_sel->config = reg->config;
 		cpuc->br_sel = reg->reg;
@@ -398,7 +398,7 @@ void amd_pmu_lbr_enable_all(void)
 		return;
 
 	/* Set hardware branch filter */
-	if (cpuc->lbr_select) {
+	if (cpuc->lbr_select && cpuc->lbr_sel) {
 		lbr_select = cpuc->lbr_sel->config & LBR_SELECT_MASK;
 		wrmsrq(MSR_AMD64_LBR_SELECT, lbr_select);
 	}

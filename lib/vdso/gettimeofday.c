@@ -136,13 +136,27 @@ bool vdso_get_timestamp(const struct vdso_time_data *vd, const struct vdso_clock
 static __always_inline
 const struct vdso_time_data *vdso_timens_data(const struct vdso_time_data *vd)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(const struct vdso_time_data *,
+					     (unsigned long)vd + PAGE_SIZE);
+	}
+#else
 	return (void *)vd + PAGE_SIZE;
+#endif
 }
 
 static __always_inline
 const struct vdso_clock *vdso_timens_clock(const struct vdso_clock *vc)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(const struct vdso_clock *,
+					     (unsigned long)vc + PAGE_SIZE);
+	}
+#else
 	return (void *)vc + PAGE_SIZE;
+#endif
 }
 
 static __always_inline

@@ -13,10 +13,22 @@
 /* Clear a single CPUID table entry */
 static void cpuid_clear(const struct cpuid_parse_entry *e, const struct cpuid_output *out)
 {
+#ifdef __SAFE_C__
+	struct cpuid_regs *__bidi_indexable regs;
+
+	__unsafe {
+		regs = __unsafe_forge_bidi_indexable(struct cpuid_regs *,
+						     out->regs,
+						     sizeof(*regs) * e->maxcnt);
+	}
+	for (int i = 0; i < e->maxcnt; i++)
+		memset(&regs[i], 0, sizeof(regs[i]));
+#else
 	struct cpuid_regs *regs = out->regs;
 
 	for (int i = 0; i < e->maxcnt; i++, regs++)
 		memset(regs, 0, sizeof(*regs));
+#endif
 
 	memset(out->info, 0, sizeof(*out->info));
 }
@@ -31,10 +43,22 @@ static void cpuid_clear(const struct cpuid_parse_entry *e, const struct cpuid_ou
  */
 static void cpuid_read_generic(const struct cpuid_parse_entry *e, const struct cpuid_output *out)
 {
+#ifdef __SAFE_C__
+	struct cpuid_regs *__bidi_indexable regs;
+
+	__unsafe {
+		regs = __unsafe_forge_bidi_indexable(struct cpuid_regs *,
+						     out->regs,
+						     sizeof(*regs) * e->maxcnt);
+	}
+	for (int i = 0; i < e->maxcnt; i++, out->info->nr_entries++)
+		cpuid_read_subleaf(e->leaf, e->subleaf + i, &regs[i]);
+#else
 	struct cpuid_regs *regs = out->regs;
 
 	for (int i = 0; i < e->maxcnt; i++, regs++, out->info->nr_entries++)
 		cpuid_read_subleaf(e->leaf, e->subleaf + i, regs);
+#endif
 }
 
 /*
@@ -59,13 +83,14 @@ static unsigned int cpuid_range_max_leaf(const struct cpuid_table *t, unsigned i
 	}
 }
 
-static void __cpuid_reset_table(struct cpuid_table *t, const struct cpuid_parse_entry entries[],
+static void __cpuid_reset_table(struct cpuid_table *t,
+				const struct cpuid_parse_entry *__safec_counted_by(nr_entries) entries,
 				unsigned int nr_entries, unsigned int start, unsigned int end, bool fill)
 {
-	const struct cpuid_parse_entry *entry = entries;
 	unsigned int range = CPUID_RANGE(start);
 
-	for (unsigned int i = 0; i < nr_entries; i++, entry++) {
+	for (unsigned int i = 0; i < nr_entries; i++) {
+		const struct cpuid_parse_entry *entry = &entries[i];
 		struct cpuid_output out = {
 			.regs = cpuid_table_regs_p(t, entry->regs_offs),
 			.info = cpuid_table_info_p(t, entry->info_offs),
@@ -89,19 +114,22 @@ static void __cpuid_reset_table(struct cpuid_table *t, const struct cpuid_parse_
  * Zero all cached CPUID entries within [@start-@end] range.  This is needed when
  * certain operations like MSR writes induce changes to the CPU's CPUID layout.
  */
-static void __cpuid_zero_table(struct cpuid_table *t, const struct cpuid_parse_entry entries[],
+static void __cpuid_zero_table(struct cpuid_table *t,
+			       const struct cpuid_parse_entry *__safec_counted_by(nr_entries) entries,
 			       unsigned int nr_entries, unsigned int start, unsigned int end)
 {
 	__cpuid_reset_table(t, entries, nr_entries, start, end, false);
 }
 
-static void __cpuid_fill_table(struct cpuid_table *t, const struct cpuid_parse_entry entries[],
+static void __cpuid_fill_table(struct cpuid_table *t,
+			       const struct cpuid_parse_entry *__safec_counted_by(nr_entries) entries,
 			       unsigned int nr_entries, unsigned int start, unsigned int end)
 {
 	__cpuid_reset_table(t, entries, nr_entries, start, end, true);
 }
 
-static void cpuid_fill_table(struct cpuid_table *t, const struct cpuid_parse_entry entries[],
+static void cpuid_fill_table(struct cpuid_table *t,
+			     const struct cpuid_parse_entry *__safec_counted_by(nr_entries) entries,
 			     unsigned int nr_entries)
 {
 	static const struct {

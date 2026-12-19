@@ -53,8 +53,10 @@ struct folio_queue {
 static inline void folioq_init(struct folio_queue *folioq, unsigned int rreq_id)
 {
 	folio_batch_init(&folioq->vec);
-	folioq->next = NULL;
-	folioq->prev = NULL;
+	__unsafe {
+		folioq->next = NULL;
+		folioq->prev = NULL;
+	}
 	folioq->marks = 0;
 	folioq->marks2 = 0;
 	folioq->rreq_id = rreq_id;
@@ -274,7 +276,7 @@ static inline size_t folioq_folio_size(const struct folio_queue *folioq, unsigne
  */
 static inline void folioq_clear(struct folio_queue *folioq, unsigned int slot)
 {
-	folioq->vec.folios[slot] = NULL;
+	__unsafe { folioq->vec.folios[slot] = NULL; }
 	folioq_unmark(folioq, slot);
 	folioq_unmark2(folioq, slot);
 }

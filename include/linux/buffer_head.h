@@ -262,7 +262,7 @@ void write_boundary_block(struct block_device *bdev,
 			sector_t bblock, unsigned blocksize);
 int bh_uptodate_or_lock(struct buffer_head *bh);
 int __bh_read(struct buffer_head *bh, blk_opf_t op_flags, bool wait);
-void __bh_read_batch(int nr, struct buffer_head *bhs[],
+void __bh_read_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)],
 		     blk_opf_t op_flags, bool force_lock);
 
 /*
@@ -512,12 +512,12 @@ static inline int bh_read(struct buffer_head *bh, blk_opf_t op_flags)
 	return __bh_read(bh, op_flags, true);
 }
 
-static inline void bh_read_batch(int nr, struct buffer_head *bhs[])
+static inline void bh_read_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)])
 {
 	__bh_read_batch(nr, bhs, 0, true);
 }
 
-static inline void bh_readahead_batch(int nr, struct buffer_head *bhs[],
+static inline void bh_readahead_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)],
 				      blk_opf_t op_flags)
 {
 	__bh_read_batch(nr, bhs, op_flags, false);

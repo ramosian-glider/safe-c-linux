@@ -32,12 +32,28 @@ EXPORT_SYMBOL_GPL(alternatives_patched);
 
 static unsigned int debug_alternative;
 
-static int __init debug_alt(char *str)
+static int __init debug_alt(char *__safec_nullable str)
 {
-	if (str && *str == '=')
-		str++;
+#ifdef __SAFE_C__
+	const char *__null_terminated s;
 
-	if (!str || kstrtouint(str, 0, &debug_alternative))
+	if (!str) {
+		debug_alternative = DA_ALL;
+		return 1;
+	}
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+#else
+	const char *s = str;
+
+	if (!s) {
+		debug_alternative = DA_ALL;
+		return 1;
+	}
+#endif
+	if (*s == '=')
+		s++;
+
+	if (kstrtouint(s, 0, &debug_alternative))
 		debug_alternative = DA_ALL;
 
 	return 1;
@@ -50,20 +66,45 @@ do {									\
 		printk(KERN_DEBUG pr_fmt(fmt) "\n", ##args);		\
 } while (0)
 
+#ifdef __SAFE_C__
 #define DUMP_BYTES(type, buf, len, fmt, args...)			\
 do {									\
 	if (unlikely(debug_alternative & DA_##type)) {			\
-		int j;							\
+		size_t __db_len = (len);				\
+		const u8 *__bidi_indexable __db_buf;			\
+		size_t j;						\
 									\
-		if (!(len))						\
+		if (!__db_len)						\
+			break;						\
+									\
+		__unsafe {						\
+			__db_buf = __unsafe_forge_bidi_indexable(	\
+					const u8 *, (buf), __db_len);	\
+		}							\
+		printk(KERN_DEBUG pr_fmt(fmt), ##args);			\
+		for (j = 0; j < __db_len - 1; j++)			\
+			printk(KERN_CONT "%02hhx ", __db_buf[j]);	\
+		printk(KERN_CONT "%02hhx\n", __db_buf[j]);		\
+	}								\
+} while (0)
+#else
+#define DUMP_BYTES(type, buf, len, fmt, args...)			\
+do {									\
+	if (unlikely(debug_alternative & DA_##type)) {			\
+		size_t __db_len = (len);				\
+		const u8 *__db_buf = (const u8 *)(buf);			\
+		size_t j;						\
+									\
+		if (!__db_len)						\
 			break;						\
 									\
 		printk(KERN_DEBUG pr_fmt(fmt), ##args);			\
-		for (j = 0; j < (len) - 1; j++)				\
-			printk(KERN_CONT "%02hhx ", buf[j]);		\
-		printk(KERN_CONT "%02hhx\n", buf[j]);			\
+		for (j = 0; j < __db_len - 1; j++)			\
+			printk(KERN_CONT "%02hhx ", __db_buf[j]);	\
+		printk(KERN_CONT "%02hhx\n", __db_buf[j]);		\
 	}								\
 } while (0)
+#endif
 
 static const unsigned char x86nops[] =
 {
@@ -316,35 +357,65 @@ static inline void its_fini_core(void) {}
  * each single-byte NOPs). If @len to fill out is > ASM_NOP_MAX, pad with INT3 and
  * *jump* over instead of executing long and daft NOPs.
  */
-static void add_nop(u8 *buf, unsigned int len)
+static __always_inline void *alt_ulong_to_ptr(unsigned long addr)
 {
-	u8 *target = buf + len;
+	__unsafe { return __unsafe_forge_single(void *, addr); }
+}
+
+static __always_inline void *alt_ptr_add(void *p, long off)
+{
+	return alt_ulong_to_ptr((unsigned long)p + off);
+}
+
+static __always_inline const void *alt_const_ptr_add(const void *p, long off)
+{
+#ifdef __SAFE_C__
+	__unsafe { return __unsafe_forge_single(const void *, (unsigned long)p + off); }
+#else
+	return p + off;
+#endif
+}
+
+static void add_nop(u8 *__safec_counted_by(len) buf, unsigned int len)
+{
+	unsigned int i;
 
 	if (!len)
 		return;
 
 	if (len <= ASM_NOP_MAX) {
+#ifdef __SAFE_C__
+		const void *__bidi_indexable nop;
+
+		__unsafe {
+			nop = __unsafe_forge_bidi_indexable(const void *, x86_nops[len], len);
+		}
+		memcpy(buf, nop, len);
+#else
 		memcpy(buf, x86_nops[len], len);
+#endif
 		return;
 	}
 
 	if (len < 128) {
-		__text_gen_insn(buf, JMP8_INSN_OPCODE, buf, target, JMP8_INSN_SIZE);
-		buf += JMP8_INSN_SIZE;
+		__text_gen_insn(buf, JMP8_INSN_OPCODE, buf,
+				alt_ptr_add(buf, len), JMP8_INSN_SIZE);
+		i = JMP8_INSN_SIZE;
 	} else {
-		__text_gen_insn(buf, JMP32_INSN_OPCODE, buf, target, JMP32_INSN_SIZE);
-		buf += JMP32_INSN_SIZE;
+		__text_gen_insn(buf, JMP32_INSN_OPCODE, buf,
+				alt_ptr_add(buf, len), JMP32_INSN_SIZE);
+		i = JMP32_INSN_SIZE;
 	}
 
-	for (;buf < target; buf++)
-		*buf = INT3_INSN_OPCODE;
+	for (; i < len; i++)
+		buf[i] = INT3_INSN_OPCODE;
 }
 
 /*
  * Find the offset of the first non-NOP instruction starting at @offset
  * but no further than @len.
  */
-static int skip_nops(u8 *buf, int offset, int len)
+static int skip_nops(u8 *__safec_counted_by(len) buf, int offset, int len)
 {
 	struct insn insn;
 
@@ -363,7 +434,8 @@ static int skip_nops(u8 *buf, int offset, int len)
  * "noinline" to cause control flow change and thus invalidate I$ and
  * cause refetch after modification.
  */
-static void noinline optimize_nops(const u8 * const instr, u8 *buf, size_t len)
+static void noinline optimize_nops(const u8 * const instr,
+				   u8 *__safec_counted_by(len) buf, size_t len)
 {
 	for (int next, i = 0; i < len; i = next) {
 		struct insn insn;
@@ -439,27 +511,35 @@ static void noinline optimize_nops(const u8 * const instr, u8 *buf, size_t len)
 static __always_inline
 void apply_reloc(int n, void *ptr, uintptr_t diff)
 {
+	__unsafe {
 	switch (n) {
 	case 1: apply_reloc_n(8, ptr, diff); break;
 	case 2: apply_reloc_n(16, ptr, diff); break;
 	case 4: apply_reloc_n(32, ptr, diff); break;
 	default: BUG();
 	}
+	}
 }
 
 static __always_inline
 bool need_reloc(unsigned long offset, u8 *src, size_t src_len)
 {
-	u8 *target = src + offset;
+	unsigned long s = (unsigned long)src;
+	unsigned long target = s + offset;
+
 	/*
 	 * If the target is inside the patched block, it's relative to the
 	 * block itself and does not need relocation.
 	 */
-	return (target < src || target > src + src_len);
+	return (target < s || target > s + src_len);
 }
 
-static void __apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen, u8 *repl, size_t repl_len)
+static void __apply_relocation(u8 *__safec_counted_by(instrlen) buf,
+			       const u8 * const instr, size_t instrlen,
+			       u8 *repl, size_t repl_len)
 {
+	uintptr_t repl_diff = (unsigned long)repl - (unsigned long)instr;
+
 	for (int next, i = 0; i < instrlen; i = next) {
 		struct insn insn;
 
@@ -482,7 +562,7 @@ static void __apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen,
 			if (need_reloc(next + insn.immediate.value, repl, repl_len)) {
 				apply_reloc(insn.immediate.nbytes,
 					    buf + i + insn_offset_immediate(&insn),
-					    repl - instr);
+					    repl_diff);
 			}
 
 			/*
@@ -490,7 +570,7 @@ static void __apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen,
 			 */
 			if (insn.opcode.bytes[0] == JMP32_INSN_OPCODE) {
 				s32 imm = insn.immediate.value;
-				imm += repl - instr;
+				imm += repl_diff;
 				imm += JMP32_INSN_SIZE - JMP8_INSN_SIZE;
 				if ((imm >> 31) == (imm >> 7)) {
 					buf[i+0] = JMP8_INSN_OPCODE;
@@ -506,7 +586,7 @@ static void __apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen,
 			if (need_reloc(next + insn.displacement.value, repl, repl_len)) {
 				apply_reloc(insn.displacement.nbytes,
 					    buf + i + insn_offset_displacement(&insn),
-					    repl - instr);
+					    repl_diff);
 			}
 		}
 	}
@@ -514,8 +594,11 @@ static void __apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen,
 
 void text_poke_apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen, u8 *repl, size_t repl_len)
 {
-	__apply_relocation(buf, instr, instrlen, repl, repl_len);
-	optimize_nops(instr, buf, instrlen);
+	u8 *__safec_bidi_indexable b;
+
+	__unsafe { b = __unsafe_forge_bidi_indexable(u8 *, buf, instrlen); }
+	__apply_relocation(b, instr, instrlen, repl, repl_len);
+	optimize_nops(instr, b, instrlen);
 }
 
 /* Low-level backend functions usable from alternative code replacements. */
@@ -531,45 +614,75 @@ EXPORT_SYMBOL(BUG_func);
 #define CALL_RIP_REL_OPCODE	0xff
 #define CALL_RIP_REL_MODRM	0x15
 
+static inline bool alt_is_rip_rel_call(const u8 *instr, u8 instrlen)
+{
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable p;
+
+	if (instrlen != 6)
+		return false;
+	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, instr, instrlen); }
+	return p[0] == CALL_RIP_REL_OPCODE && p[1] == CALL_RIP_REL_MODRM;
+#else
+	return instrlen == 6 &&
+	       instr[0] == CALL_RIP_REL_OPCODE &&
+	       instr[1] == CALL_RIP_REL_MODRM;
+#endif
+}
+
+static inline void *__safec_nullable alt_direct_call_target(const u8 *instr, u8 instrlen)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		s32 disp = *__unsafe_forge_single(const s32 *, (unsigned long)instr + 2);
+#ifdef CONFIG_X86_64
+		return *__unsafe_forge_single(void *__single *,
+					      (unsigned long)instr + instrlen + disp);
+#else
+		return *__unsafe_forge_single(void *__single *, (unsigned long)disp);
+#endif
+	}
+#else
+	s32 disp = *(const s32 *)(instr + 2);
+#ifdef CONFIG_X86_64
+	return *(void **)(instr + instrlen + disp);
+#else
+	return *(void **)(unsigned long)disp;
+#endif
+#endif
+}
+
 /*
  * Rewrite the "call BUG_func" replacement to point to the target of the
  * indirect pv_ops call "call *disp(%ip)".
  */
-static unsigned int alt_replace_call(u8 *instr, u8 *insn_buff, struct alt_instr *a)
+static unsigned int alt_replace_call(u8 *instr,
+				     u8 *__safec_counted_by(MAX_PATCH_LEN) insn_buff,
+				     struct alt_instr *a)
 {
-	void *target, *bug = &BUG_func;
-	s32 disp;
+	void *__single __safec_nullable target;
+	unsigned long target_addr;
+	s32 imm;
 
 	if (a->replacementlen != 5 || insn_buff[0] != CALL_INSN_OPCODE) {
 		pr_err("ALT_FLAG_DIRECT_CALL set for a non-call replacement instruction\n");
 		BUG();
 	}
 
-	if (a->instrlen != 6 ||
-	    instr[0] != CALL_RIP_REL_OPCODE ||
-	    instr[1] != CALL_RIP_REL_MODRM) {
+	if (!alt_is_rip_rel_call(instr, a->instrlen)) {
 		pr_err("ALT_FLAG_DIRECT_CALL set for unrecognized indirect call\n");
 		BUG();
 	}
 
-	/* Skip CALL_RIP_REL_OPCODE and CALL_RIP_REL_MODRM */
-	disp = *(s32 *)(instr + 2);
-#ifdef CONFIG_X86_64
-	/* ff 15 00 00 00 00   call   *0x0(%rip) */
-	/* target address is stored at "next instruction + disp". */
-	target = *(void **)(instr + a->instrlen + disp);
-#else
-	/* ff 15 00 00 00 00   call   *0x0 */
-	/* target address is stored at disp. */
-	target = *(void **)disp;
-#endif
-	if (!target)
-		target = bug;
+	target = alt_direct_call_target(instr, a->instrlen);
+	target_addr = target ? (unsigned long)target : (unsigned long)&BUG_func;
 
 	/* (BUG_func - .) + (target - BUG_func) := target - . */
-	*(s32 *)(insn_buff + 1) += target - bug;
+	memcpy(&imm, &insn_buff[1], sizeof(imm));
+	imm += target_addr - (unsigned long)&BUG_func;
+	memcpy(&insn_buff[1], &imm, sizeof(imm));
 
-	if (target == &nop_func)
+	if (target_addr == (unsigned long)&nop_func)
 		return 0;
 
 	return 5;
@@ -577,23 +690,39 @@ static unsigned int alt_replace_call(u8 *instr, u8 *insn_buff, struct alt_instr 
 
 static inline u8 * instr_va(struct alt_instr *i)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(u8 *, (unsigned long)&i->instr_offset + i->instr_offset);
+	}
+#else
 	return (u8 *)&i->instr_offset + i->instr_offset;
+#endif
+}
+
+static inline u8 * repl_va(struct alt_instr *alt)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(u8 *, (unsigned long)&alt->repl_offset + alt->repl_offset);
+	}
+#else
+	return (u8 *)&alt->repl_offset + alt->repl_offset;
+#endif
 }
 
 struct patch_site {
 	u8 *instr;
-	struct alt_instr *alt;
+	struct alt_instr *__safec_nullable alt;
 	u8 buff[MAX_PATCH_LEN];
 	u8 len;
 };
 
-static struct alt_instr * __init_or_module analyze_patch_site(struct patch_site *ps,
-							     struct alt_instr *start,
-							     struct alt_instr *end)
+static size_t __init_or_module
+analyze_patch_site(struct patch_site *ps,
+		   struct alt_instr *__safec_counted_by(nr) table,
+		   size_t idx, size_t nr)
 {
-	struct alt_instr *alt = start;
-
-	ps->instr = instr_va(start);
+	ps->instr = instr_va(&table[idx]);
 
 	/*
 	 * In case of nested ALTERNATIVE()s the outer alternative might add
@@ -602,7 +731,9 @@ static struct alt_instr * __init_or_module analyze_patch_site(struct patch_site 
 	 * consecutive entries).
 	 * Find the last alt_instr eligible for patching at the site.
 	 */
-	for (; alt < end && instr_va(alt) == ps->instr; alt++) {
+	for (; idx < nr && instr_va(&table[idx]) == ps->instr; idx++) {
+		struct alt_instr *alt = &table[idx];
+
 		ps->len = max(ps->len, alt->instrlen);
 
 		BUG_ON(alt->cpuid >= (NCAPINTS + NBUGINTS) * 32);
@@ -618,28 +749,54 @@ static struct alt_instr * __init_or_module analyze_patch_site(struct patch_site 
 
 	BUG_ON(ps->len > sizeof(ps->buff));
 
-	return alt;
+	return idx;
 }
 
 static void __init_or_module prep_patch_site(struct patch_site *ps)
 {
-	struct alt_instr *alt = ps->alt;
+	struct alt_instr *__safec_nullable alt = ps->alt;
 	u8 buff_sz;
 	u8 *repl;
 
 	if (!alt) {
 		/* Nothing to patch, use original instruction. */
-		memcpy(ps->buff, ps->instr, ps->len);
+		if (ps->len) {
+#ifdef __SAFE_C__
+			const u8 *__bidi_indexable instr_bytes;
+
+			__unsafe {
+				instr_bytes = __unsafe_forge_bidi_indexable(const u8 *,
+									    ps->instr,
+									    ps->len);
+			}
+			memcpy(ps->buff, instr_bytes, ps->len);
+#else
+			memcpy(ps->buff, ps->instr, ps->len);
+#endif
+		}
 		return;
 	}
 
-	repl = (u8 *)&alt->repl_offset + alt->repl_offset;
+	repl = repl_va(alt);
 	DPRINTK(ALT, "feat: %d*32+%d, old: (%pS (%px) len: %d), repl: (%px, len: %d) flags: 0x%x",
 		alt->cpuid >> 5, alt->cpuid & 0x1f,
 		ps->instr, ps->instr, ps->len,
 		repl, alt->replacementlen, alt->flags);
 
-	memcpy(ps->buff, repl, alt->replacementlen);
+	if (alt->replacementlen) {
+#ifdef __SAFE_C__
+		const u8 *__bidi_indexable repl_bytes;
+
+		__unsafe {
+			repl_bytes = __unsafe_forge_bidi_indexable(const u8 *,
+								   repl,
+								   alt->replacementlen);
+		}
+		memcpy(ps->buff, repl_bytes, alt->replacementlen);
+#else
+		memcpy(ps->buff, repl, alt->replacementlen);
+#endif
+	}
 	buff_sz = alt->replacementlen;
 
 	if (alt->flags & ALT_FLAG_DIRECT_CALL)
@@ -671,10 +828,11 @@ static void __init_or_module patch_site(struct patch_site *ps)
  * Marked "noinline" to cause control flow change and thus insn cache
  * to refetch changed I$ lines.
  */
-void __init_or_module noinline apply_alternatives(struct alt_instr *start,
-						  struct alt_instr *end)
+void __init_or_module noinline apply_alternatives(struct alt_instr *__safec_nullable __safec_bidi_indexable start,
+						  struct alt_instr *__safec_nullable __safec_bidi_indexable end)
 {
-	struct alt_instr *a;
+	size_t i = 0, nr = 0;
+	struct alt_instr *__safec_nullable __safec_bidi_indexable table = NULL;
 
 	DPRINTK(ALT, "alt table %px, -> %px", start, end);
 
@@ -697,14 +855,24 @@ void __init_or_module noinline apply_alternatives(struct alt_instr *start,
 	 * So be careful if you want to change the scan order to any other
 	 * order.
 	 */
-	a = start;
-	while (a < end) {
+	if ((unsigned long)end > (unsigned long)start) {
+		nr = ((unsigned long)end - (unsigned long)start) / sizeof(*start);
+		if (nr) {
+			__unsafe {
+				table = __unsafe_forge_bidi_indexable(struct alt_instr *,
+								      start,
+								      nr * sizeof(*start));
+			}
+		}
+	}
+	while (table && i < nr) {
 		struct patch_site ps = {
+			.instr = instr_va(&table[i]),
 			.alt = NULL,
 			.len = 0
 		};
 
-		a = analyze_patch_site(&ps, a, end);
+		i = analyze_patch_site(&ps, table, i, nr);
 		prep_patch_site(&ps);
 		patch_site(&ps);
 	}
@@ -959,7 +1127,8 @@ static int patch_retpoline(void *addr, struct insn *insn, u8 *bytes)
 /*
  * Generated by 'objtool --retpoline'.
  */
-void __init_or_module noinline apply_retpolines(s32 *start, s32 *end)
+void __init_or_module noinline apply_retpolines(s32 *__safec_nullable __safec_bidi_indexable start,
+						s32 *__safec_nullable __safec_bidi_indexable end)
 {
 	s32 *s;
 
@@ -1063,7 +1232,8 @@ static int patch_return(void *addr, struct insn *insn, u8 *bytes)
 	return i;
 }
 
-void __init_or_module noinline apply_returns(s32 *start, s32 *end)
+void __init_or_module noinline apply_returns(s32 *__safec_nullable __safec_bidi_indexable start,
+					     s32 *__safec_nullable __safec_bidi_indexable end)
 {
 	s32 *s;
 
@@ -1097,20 +1267,23 @@ void __init_or_module noinline apply_returns(s32 *start, s32 *end)
 
 		len = patch_return(addr, &insn, bytes);
 		if (len == insn.length) {
-			DUMP_BYTES(RET, ((u8*)addr),  len, "%px: orig: ", addr);
-			DUMP_BYTES(RET, ((u8*)bytes), len, "%px: repl: ", addr);
+			DUMP_BYTES(RET, addr,  len, "%px: orig: ", addr);
+			DUMP_BYTES(RET, bytes, len, "%px: repl: ", addr);
 			text_poke_early(addr, bytes, len);
 		}
 	}
 }
 #else /* !CONFIG_MITIGATION_RETHUNK: */
-void __init_or_module noinline apply_returns(s32 *start, s32 *end) { }
+void __init_or_module noinline apply_returns(s32 *__safec_nullable __safec_bidi_indexable start,
+					     s32 *__safec_nullable __safec_bidi_indexable end) { }
 #endif /* !CONFIG_MITIGATION_RETHUNK */
 
 #else /* !CONFIG_MITIGATION_RETPOLINE || !CONFIG_OBJTOOL */
 
-void __init_or_module noinline apply_retpolines(s32 *start, s32 *end) { }
-void __init_or_module noinline apply_returns(s32 *start, s32 *end) { }
+void __init_or_module noinline apply_retpolines(s32 *__safec_nullable __safec_bidi_indexable start,
+						s32 *__safec_nullable __safec_bidi_indexable end) { }
+void __init_or_module noinline apply_returns(s32 *__safec_nullable __safec_bidi_indexable start,
+					     s32 *__safec_nullable __safec_bidi_indexable end) { }
 
 #endif /* !CONFIG_MITIGATION_RETPOLINE || !CONFIG_OBJTOOL */
 
@@ -1144,11 +1317,16 @@ Efault:
 
 static void poison_cfi(void *addr);
 
+static inline u32 *alt_as_u32(void *addr)
+{
+	__unsafe { return __unsafe_forge_single(u32 *, addr); }
+}
+
 static void __init_or_module poison_endbr(void *addr)
 {
 	u32 poison = gen_endbr_poison();
 
-	if (WARN_ON_ONCE(!is_endbr(addr)))
+	if (WARN_ON_ONCE(!is_endbr(alt_as_u32(addr))))
 		return;
 
 	DPRINTK(ENDBR, "ENDBR at: %pS (%px)", addr, addr);
@@ -1156,8 +1334,8 @@ static void __init_or_module poison_endbr(void *addr)
 	/*
 	 * When we have IBT, the lack of ENDBR will trigger #CP
 	 */
-	DUMP_BYTES(ENDBR, ((u8*)addr), 4, "%px: orig: ", addr);
-	DUMP_BYTES(ENDBR, ((u8*)&poison), 4, "%px: repl: ", addr);
+	DUMP_BYTES(ENDBR, addr, 4, "%px: orig: ", addr);
+	DUMP_BYTES(ENDBR, &poison, 4, "%px: repl: ", addr);
 	text_poke_early(addr, &poison, 4);
 }
 
@@ -1167,22 +1345,33 @@ static void __init_or_module poison_endbr(void *addr)
  * Seal the functions for indirect calls by clobbering the ENDBR instructions
  * and the kCFI hash value.
  */
-void __init_or_module noinline apply_seal_endbr(s32 *start, s32 *end)
+void __init_or_module noinline apply_seal_endbr(s32 *__safec_nullable __safec_bidi_indexable start,
+						s32 *__safec_nullable __safec_bidi_indexable end)
 {
-	s32 *s;
+	s32 *__safec_bidi_indexable s;
+	size_t i, nr;
 
-	for (s = start; s < end; s++) {
-		void *addr = (void *)s + *s;
+	if ((unsigned long)end <= (unsigned long)start)
+		return;
+
+	nr = ((unsigned long)end - (unsigned long)start) / sizeof(*s);
+	if (!nr)
+		return;
+
+	__unsafe { s = __unsafe_forge_bidi_indexable(s32 *, start, nr * sizeof(*s)); }
+	for (i = 0; i < nr; i++) {
+		void *__single addr = alt_ulong_to_ptr((unsigned long)&s[i] + s[i]);
 
 		poison_endbr(addr);
 		if (IS_ENABLED(CONFIG_FINEIBT))
-			poison_cfi(addr - CFI_OFFSET);
+			poison_cfi(alt_ptr_add(addr, -CFI_OFFSET));
 	}
 }
 
 #else /* !CONFIG_X86_KERNEL_IBT: */
 
-void __init_or_module apply_seal_endbr(s32 *start, s32 *end) { }
+void __init_or_module apply_seal_endbr(s32 *__safec_nullable __safec_bidi_indexable start,
+				       s32 *__safec_nullable __safec_bidi_indexable end) { }
 
 #endif /* !CONFIG_X86_KERNEL_IBT */
 
@@ -1793,8 +1982,11 @@ static int cfi_rewrite_callers(s32 *start, s32 *end)
 #define FINEIBT_WARN(_f, _v) \
 	WARN_ONCE((_f) != (_v), "FineIBT: " #_f " %ld != %d\n", _f, _v)
 
-static void __init_or_module __apply_fineibt(s32 *start_retpoline, s32 *end_retpoline,
-					     s32 *start_cfi, s32 *end_cfi, bool builtin)
+static void __init_or_module __apply_fineibt(s32 *__safec_nullable __safec_bidi_indexable start_retpoline,
+					     s32 *__safec_nullable __safec_bidi_indexable end_retpoline,
+					     s32 *__safec_nullable __safec_bidi_indexable start_cfi,
+					     s32 *__safec_nullable __safec_bidi_indexable end_cfi,
+					     bool builtin)
 {
 	int ret;
 
@@ -2106,8 +2298,11 @@ bool decode_fineibt_insn(struct pt_regs *regs, unsigned long *target, u32 *type)
 
 #else /* !CONFIG_FINEIBT: */
 
-static void __init_or_module __apply_fineibt(s32 *start_retpoline, s32 *end_retpoline,
-					     s32 *start_cfi, s32 *end_cfi, bool builtin)
+static void __init_or_module __apply_fineibt(s32 *__safec_nullable __safec_bidi_indexable start_retpoline,
+					     s32 *__safec_nullable __safec_bidi_indexable end_retpoline,
+					     s32 *__safec_nullable __safec_bidi_indexable start_cfi,
+					     s32 *__safec_nullable __safec_bidi_indexable end_cfi,
+					     bool builtin)
 {
 	if (IS_ENABLED(CONFIG_CFI) && builtin)
 		pr_info("CFI: Using standard kCFI\n");
@@ -2119,8 +2314,10 @@ static void poison_cfi(void *addr) { }
 
 #endif /* !CONFIG_FINEIBT */
 
-void __init_or_module apply_fineibt(s32 *start_retpoline, s32 *end_retpoline,
-				    s32 *start_cfi, s32 *end_cfi)
+void __init_or_module apply_fineibt(s32 *__safec_nullable __safec_bidi_indexable start_retpoline,
+				    s32 *__safec_nullable __safec_bidi_indexable end_retpoline,
+				    s32 *__safec_nullable __safec_bidi_indexable start_cfi,
+				    s32 *__safec_nullable __safec_bidi_indexable end_cfi)
 {
 	return __apply_fineibt(start_retpoline, end_retpoline,
 			       start_cfi, end_cfi,
@@ -2175,11 +2372,20 @@ static int __init
 int3_exception_notify(struct notifier_block *self, unsigned long val, void *data)
 {
 	unsigned long selftest = (unsigned long)&int3_selftest_asm;
-	struct die_args *args = data;
-	struct pt_regs *regs = args->regs;
+	struct die_args *__single args;
+	struct pt_regs *regs;
 	unsigned long ip;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		args = (struct die_args *__single)data;
+		OPTIMIZER_HIDE_VAR(selftest);
+	}
+#else
+	args = data;
 	OPTIMIZER_HIDE_VAR(selftest);
+#endif
+	regs = args->regs;
 
 	if (!regs || user_mode(regs))
 		return NOTIFY_DONE;
@@ -2198,6 +2404,7 @@ int3_exception_notify(struct notifier_block *self, unsigned long val, void *data
 /* Must be noinline to ensure uniqueness of int3_selftest_ip. */
 static noinline void __init int3_selftest(void)
 {
+	__unsafe
 	static __initdata struct notifier_block int3_exception_nb = {
 		.notifier_call	= int3_exception_notify,
 		.priority	= INT_MAX-1, /* last */
@@ -2238,16 +2445,43 @@ static noinline void __init alt_reloc_selftest(void)
 	 * Getting this wrong will either crash and burn or tickle the WARN
 	 * above.
 	 */
+	__unsafe {
 	asm_inline volatile (
 		ALTERNATIVE("", "lea %[mem], %%" _ASM_ARG1 "; call __alt_reloc_selftest;", X86_FEATURE_ALWAYS)
 		: ASM_CALL_CONSTRAINT
 		: [mem] "m" (__alt_reloc_selftest_addr)
 		: _ASM_ARG1
 	);
+	}
 }
+
+#ifdef __SAFE_C__
+#define __alt_forge_section(T, sym_start, sym_end, out_start, out_end)	\
+	do {								\
+		__unsafe {						\
+			size_t __bytes = (uintptr_t)(sym_end) -		\
+					 (uintptr_t)(sym_start);	\
+			(out_start) = __unsafe_forge_bidi_indexable(	\
+				T *, (sym_start), __bytes);		\
+			(out_end) = (out_start) +			\
+				    __bytes / sizeof(*(out_start));	\
+		}							\
+	} while (0)
+#else
+#define __alt_forge_section(T, sym_start, sym_end, out_start, out_end)	\
+	do {								\
+		(out_start) = (sym_start);				\
+		(out_end) = (sym_end);					\
+	} while (0)
+#endif
 
 void __init alternative_instructions(void)
 {
+	struct alt_instr *__safec_bidi_indexable alt_start, *__safec_bidi_indexable alt_end;
+	s32 *__safec_bidi_indexable retp_start, *__safec_bidi_indexable retp_end;
+	s32 *__safec_bidi_indexable ret_start, *__safec_bidi_indexable ret_end;
+	s32 *__safec_bidi_indexable cfi_start, *__safec_bidi_indexable cfi_end;
+	s32 *__safec_bidi_indexable ibt_start, *__safec_bidi_indexable ibt_end;
 	u64 ibt;
 
 	int3_selftest();
@@ -2279,16 +2513,32 @@ void __init alternative_instructions(void)
 	/* Keep CET-IBT disabled until caller/callee are patched */
 	ibt = ibt_save(/*disable*/ true);
 
-	__apply_fineibt(__retpoline_sites, __retpoline_sites_end,
-			__cfi_sites, __cfi_sites_end, true);
+	__alt_forge_section(s32, __retpoline_sites, __retpoline_sites_end,
+			    retp_start, retp_end);
+	__alt_forge_section(s32, __return_sites, __return_sites_end,
+			    ret_start, ret_end);
+	__alt_forge_section(s32, __cfi_sites, __cfi_sites_end,
+			    cfi_start, cfi_end);
+	__alt_forge_section(struct alt_instr, __alt_instructions,
+			    __alt_instructions_end, alt_start, alt_end);
+	__alt_forge_section(s32, __ibt_endbr_seal, __ibt_endbr_seal_end,
+			    ibt_start, ibt_end);
+
+	if (IS_ENABLED(CONFIG_FINEIBT))
+		__apply_fineibt(retp_start, retp_end, cfi_start, cfi_end, true);
+	else if (IS_ENABLED(CONFIG_CFI))
+		pr_info("CFI: Using standard kCFI\n");
 	cfi_debug = false;
 
 	/*
 	 * Rewrite the retpolines, must be done before alternatives since
 	 * those can rewrite the retpoline thunks.
 	 */
-	apply_retpolines(__retpoline_sites, __retpoline_sites_end);
-	apply_returns(__return_sites, __return_sites_end);
+	if (IS_ENABLED(CONFIG_MITIGATION_RETPOLINE) && IS_ENABLED(CONFIG_OBJTOOL)) {
+		apply_retpolines(retp_start, retp_end);
+		if (IS_ENABLED(CONFIG_MITIGATION_RETHUNK))
+			apply_returns(ret_start, ret_end);
+	}
 
 	its_fini_core();
 
@@ -2298,12 +2548,12 @@ void __init alternative_instructions(void)
 	 */
 	callthunks_patch_builtin_calls();
 
-	apply_alternatives(__alt_instructions, __alt_instructions_end);
+	apply_alternatives(alt_start, alt_end);
 
 	/*
 	 * Seal all functions that do not have their address taken.
 	 */
-	apply_seal_endbr(__ibt_endbr_seal, __ibt_endbr_seal_end);
+	apply_seal_endbr(ibt_start, ibt_end);
 
 	ibt_restore(ibt);
 
@@ -2337,10 +2587,16 @@ void __init_or_module text_poke_early(void *addr, const void *opcode,
 		 * code cannot be running and speculative code-fetches are
 		 * prevented. Just change the code.
 		 */
-		memcpy(addr, opcode, len);
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(void *, addr, len),
+			       __unsafe_forge_bidi_indexable(const void *, opcode, len), len);
+		}
 	} else {
 		local_irq_save(flags);
-		memcpy(addr, opcode, len);
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(void *, addr, len),
+			       __unsafe_forge_bidi_indexable(const void *, opcode, len), len);
+		}
 		sync_core();
 		local_irq_restore(flags);
 
@@ -2351,7 +2607,7 @@ void __init_or_module text_poke_early(void *addr, const void *opcode,
 	}
 }
 
-__ro_after_init struct mm_struct *text_poke_mm;
+__ro_after_init struct mm_struct *__safec_nullable text_poke_mm;
 __ro_after_init unsigned long text_poke_mm_addr;
 
 /*
@@ -2367,31 +2623,38 @@ __ro_after_init unsigned long text_poke_mm_addr;
 static void text_poke_memcpy(void *dst, const void *src, size_t len)
 {
 	lass_stac();
-	__inline_memcpy(dst, src, len);
+	__unsafe {
+		__inline_memcpy(__unsafe_forge_bidi_indexable(void *, dst, len),
+				__unsafe_forge_bidi_indexable(const void *, src, len), len);
+	}
 	lass_clac();
 }
 
 static void text_poke_memset(void *dst, const void *src, size_t len)
 {
-	int c = *(const int *)src;
+	int c;
+
+	__unsafe { c = *(const int *__single)src; }
 
 	lass_stac();
-	__inline_memset(dst, c, len);
+	__unsafe {
+		__inline_memset(__unsafe_forge_bidi_indexable(void *, dst, len), c, len);
+	}
 	lass_clac();
 }
 
 typedef void text_poke_f(void *dst, const void *src, size_t len);
 
-static void __poke_vmalloc_pages(struct page **pages, void *addr,
-				 bool cross_page_boundary)
+static void __poke_vmalloc_pages(struct page *__safec_nullable *__safec_counted_by(2) pages,
+				 void *addr, bool cross_page_boundary)
 {
 	pages[0] = vmalloc_to_page(addr);
 	if (cross_page_boundary)
-		pages[1] = vmalloc_to_page(addr + PAGE_SIZE);
+		pages[1] = vmalloc_to_page(alt_ptr_add(addr, PAGE_SIZE));
 }
 
-static void poke_vmalloc_pages(struct page **pages, void *addr,
-			       bool cross_page_boundary)
+static void poke_vmalloc_pages(struct page *__safec_nullable *__safec_counted_by(2) pages,
+			       void *addr, bool cross_page_boundary)
 {
 	if (in_dbg_master()) {
 		/*
@@ -2417,11 +2680,23 @@ static void poke_vmalloc_pages(struct page **pages, void *addr,
 static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t len)
 {
 	bool cross_page_boundary = offset_in_page(addr) + len > PAGE_SIZE;
-	struct page *pages[2] = {NULL};
+	struct page *__safec_nullable pages[2] = {NULL};
+	struct page *__safec_nullable n0;
+	struct page *__safec_nullable n1;
+	struct page *p0;
+	struct page *p1;
 	struct mm_struct *prev_mm;
+	struct mm_struct *mm;
 	unsigned long flags;
-	pte_t pte, *ptep;
+	pte_t pte;
+#ifdef __SAFE_C__
+	pte_t *__single __safec_nullable ptep_raw;
+	pte_t *__bidi_indexable ptep;
+	spinlock_t *__single ptl;
+#else
+	pte_t *ptep;
 	spinlock_t *ptl;
+#endif
 	pgprot_t pgprot;
 
 	/*
@@ -2433,16 +2708,29 @@ static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t l
 	if (!core_kernel_text((unsigned long)addr)) {
 		poke_vmalloc_pages(pages, addr, cross_page_boundary);
 	} else {
-		pages[0] = virt_to_page(addr);
-		WARN_ON(!PageReserved(pages[0]));
+		struct page *page = virt_to_page(addr);
+
+		WARN_ON(!PageReserved(page));
+		pages[0] = page;
 		if (cross_page_boundary)
-			pages[1] = virt_to_page(addr + PAGE_SIZE);
+			pages[1] = virt_to_page(alt_ptr_add(addr, PAGE_SIZE));
 	}
 	/*
 	 * If something went wrong, crash and burn since recovery paths are not
 	 * implemented.
 	 */
-	BUG_ON(!pages[0] || (cross_page_boundary && !pages[1]));
+	n0 = pages[0];
+	if (!n0)
+		BUG();
+	p0 = n0;
+	if (cross_page_boundary) {
+		n1 = pages[1];
+		if (!n1)
+			BUG();
+		p1 = n1;
+	} else {
+		p1 = p0;
+	}
 
 	/*
 	 * Map the page without the global bit, as TLB flushing is done with
@@ -2450,34 +2738,48 @@ static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t l
 	 */
 	pgprot = __pgprot(pgprot_val(PAGE_KERNEL) & ~_PAGE_GLOBAL);
 
+	mm = text_poke_mm;
+	if (unlikely(!mm))
+		BUG();
+
 	/*
 	 * The lock is not really needed, but this allows to avoid open-coding.
 	 */
-	ptep = get_locked_pte(text_poke_mm, text_poke_mm_addr, &ptl);
+#ifdef __SAFE_C__
+	ptep_raw = get_locked_pte(mm, text_poke_mm_addr, &ptl);
+	if (!ptep_raw)
+		BUG();
+	__unsafe {
+		ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep_raw,
+						     (cross_page_boundary ? 2 : 1) * sizeof(pte_t));
+	}
+#else
+	ptep = get_locked_pte(mm, text_poke_mm_addr, &ptl);
 
 	/*
 	 * This must not fail; preallocated in poking_init().
 	 */
 	VM_BUG_ON(!ptep);
+#endif
 
 	local_irq_save(flags);
 
-	pte = mk_pte(pages[0], pgprot);
-	set_pte_at(text_poke_mm, text_poke_mm_addr, ptep, pte);
+	pte = mk_pte(p0, pgprot);
+	set_pte_at(mm, text_poke_mm_addr, ptep, pte);
 
 	if (cross_page_boundary) {
-		pte = mk_pte(pages[1], pgprot);
-		set_pte_at(text_poke_mm, text_poke_mm_addr + PAGE_SIZE, ptep + 1, pte);
+		pte = mk_pte(p1, pgprot);
+		set_pte_at(mm, text_poke_mm_addr + PAGE_SIZE, ptep + 1, pte);
 	}
 
 	/*
 	 * Loading the temporary mm behaves as a compiler barrier, which
 	 * guarantees that the PTE will be set at the time memcpy() is done.
 	 */
-	prev_mm = use_temporary_mm(text_poke_mm);
+	prev_mm = use_temporary_mm(mm);
 
 	kasan_disable_current();
-	func((u8 *)text_poke_mm_addr + offset_in_page(addr), src, len);
+	func(alt_ulong_to_ptr(text_poke_mm_addr + offset_in_page(addr)), src, len);
 	kasan_enable_current();
 
 	/*
@@ -2486,9 +2788,9 @@ static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t l
 	 */
 	barrier();
 
-	pte_clear(text_poke_mm, text_poke_mm_addr, ptep);
+	pte_clear(mm, text_poke_mm_addr, ptep);
 	if (cross_page_boundary)
-		pte_clear(text_poke_mm, text_poke_mm_addr + PAGE_SIZE, ptep + 1);
+		pte_clear(mm, text_poke_mm_addr + PAGE_SIZE, ptep + 1);
 
 	/*
 	 * Loading the previous page-table hierarchy requires a serializing
@@ -2501,16 +2803,22 @@ static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t l
 	 * Flushing the TLB might involve IPIs, which would require enabled
 	 * IRQs, but not if the mm is not used, as it is in this point.
 	 */
-	flush_tlb_mm_range(text_poke_mm, text_poke_mm_addr, text_poke_mm_addr +
+	flush_tlb_mm_range(mm, text_poke_mm_addr, text_poke_mm_addr +
 			   (cross_page_boundary ? 2 : 1) * PAGE_SIZE,
 			   PAGE_SHIFT, false);
 
 	if (func == text_poke_memcpy) {
+		int cmp_ret;
+
 		/*
 		 * If the text does not match what we just wrote then something is
 		 * fundamentally screwy; there's nothing we can really do about that.
 		 */
-		BUG_ON(memcmp(addr, src, len));
+		__unsafe {
+			cmp_ret = memcmp(__unsafe_forge_bidi_indexable(const void *, addr, len),
+					 __unsafe_forge_bidi_indexable(const void *, src, len), len);
+		}
+		BUG_ON(cmp_ret);
 	}
 
 	local_irq_restore(flags);
@@ -2560,8 +2868,8 @@ void *text_poke_kgdb(void *addr, const void *opcode, size_t len)
 	return __text_poke(text_poke_memcpy, addr, opcode, len);
 }
 
-void *text_poke_copy_locked(void *addr, const void *opcode, size_t len,
-			    bool core_ok)
+void *__safec_nullable text_poke_copy_locked(void *addr, const void *opcode,
+					     size_t len, bool core_ok)
 {
 	unsigned long start = (unsigned long)addr;
 	size_t patched = 0;
@@ -2575,7 +2883,8 @@ void *text_poke_copy_locked(void *addr, const void *opcode, size_t len,
 
 		s = min_t(size_t, PAGE_SIZE * 2 - offset_in_page(ptr), len - patched);
 
-		__text_poke(text_poke_memcpy, (void *)ptr, opcode + patched, s);
+		__text_poke(text_poke_memcpy, alt_ulong_to_ptr(ptr),
+			    alt_const_ptr_add(opcode, patched), s);
 		patched += s;
 	}
 	return addr;
@@ -2593,12 +2902,14 @@ void *text_poke_copy_locked(void *addr, const void *opcode, size_t len,
  * execution to quiesce after having made sure no existing functions
  * pointers are live.
  */
-void *text_poke_copy(void *addr, const void *opcode, size_t len)
+void *__safec_nullable text_poke_copy(void *addr, const void *opcode, size_t len)
 {
+	void *__single __safec_nullable ret;
+
 	mutex_lock(&text_mutex);
-	addr = text_poke_copy_locked(addr, opcode, len, false);
+	ret = text_poke_copy_locked(addr, opcode, len, false);
 	mutex_unlock(&text_mutex);
-	return addr;
+	return ret;
 }
 
 /**
@@ -2610,7 +2921,7 @@ void *text_poke_copy(void *addr, const void *opcode, size_t len)
  * This is useful to overwrite unused regions of RX memory with illegal
  * instructions.
  */
-void *text_poke_set(void *addr, int c, size_t len)
+void *__safec_nullable text_poke_set(void *addr, int c, size_t len)
 {
 	unsigned long start = (unsigned long)addr;
 	size_t patched = 0;
@@ -2625,7 +2936,7 @@ void *text_poke_set(void *addr, int c, size_t len)
 
 		s = min_t(size_t, PAGE_SIZE * 2 - offset_in_page(ptr), len - patched);
 
-		__text_poke(text_poke_memset, (void *)ptr, (void *)&c, s);
+		__text_poke(text_poke_memset, alt_ulong_to_ptr(ptr), &c, s);
 		patched += s;
 	}
 	mutex_unlock(&text_mutex);
@@ -2692,23 +3003,38 @@ static __always_inline void put_text_poke_array(void)
 
 static __always_inline void *text_poke_addr(const struct smp_text_poke_loc *tpl)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void *, (unsigned long)_stext + tpl->rel_addr);
+	}
+#else
 	return _stext + tpl->rel_addr;
+#endif
 }
 
 static __always_inline int patch_cmp(const void *tpl_a, const void *tpl_b)
 {
-	if (tpl_a < text_poke_addr(tpl_b))
+#ifdef __SAFE_C__
+	const struct smp_text_poke_loc *__single b;
+	__unsafe { b = (const struct smp_text_poke_loc *__single)tpl_b; }
+#else
+	const struct smp_text_poke_loc *b = tpl_b;
+#endif
+	void *__single addr = text_poke_addr(b);
+
+	if ((unsigned long)tpl_a < (unsigned long)addr)
 		return -1;
-	if (tpl_a > text_poke_addr(tpl_b))
+	if ((unsigned long)tpl_a > (unsigned long)addr)
 		return 1;
 	return 0;
 }
 
 noinstr int smp_text_poke_int3_handler(struct pt_regs *regs)
 {
-	struct smp_text_poke_loc *tpl;
+	struct smp_text_poke_loc *__single __safec_nullable tpl;
+	void *__single ip;
 	int ret = 0;
-	void *ip;
+	unsigned long next_ip;
 
 	if (user_mode(regs))
 		return 0;
@@ -2729,24 +3055,31 @@ noinstr int smp_text_poke_int3_handler(struct pt_regs *regs)
 	/*
 	 * Discount the INT3. See smp_text_poke_batch_finish().
 	 */
-	ip = (void *) regs->ip - INT3_INSN_SIZE;
+	ip = alt_ulong_to_ptr(regs->ip - INT3_INSN_SIZE);
 
 	/*
 	 * Skip the binary search if there is a single member in the vector.
 	 */
 	if (unlikely(text_poke_array.nr_entries > 1)) {
-		tpl = __inline_bsearch(ip, text_poke_array.vec, text_poke_array.nr_entries,
-				      sizeof(struct smp_text_poke_loc),
-				      patch_cmp);
-		if (!tpl)
+		void *__single __safec_nullable res;
+
+		res = __inline_bsearch(ip, text_poke_array.vec, text_poke_array.nr_entries,
+				       sizeof(struct smp_text_poke_loc),
+				       patch_cmp);
+		if (!res)
 			goto out_put;
+#ifdef __SAFE_C__
+		__unsafe { tpl = (struct smp_text_poke_loc *__single)res; }
+#else
+		tpl = res;
+#endif
 	} else {
-		tpl = text_poke_array.vec;
+		tpl = &text_poke_array.vec[0];
 		if (text_poke_addr(tpl) != ip)
 			goto out_put;
 	}
 
-	ip += tpl->len;
+	next_ip = (unsigned long)ip + tpl->len;
 
 	switch (tpl->opcode) {
 	case INT3_INSN_OPCODE:
@@ -2761,16 +3094,16 @@ noinstr int smp_text_poke_int3_handler(struct pt_regs *regs)
 		break;
 
 	case CALL_INSN_OPCODE:
-		int3_emulate_call(regs, (long)ip, (long)ip + tpl->disp);
+		int3_emulate_call(regs, (long)next_ip, (long)next_ip + tpl->disp);
 		break;
 
 	case JMP32_INSN_OPCODE:
 	case JMP8_INSN_OPCODE:
-		int3_emulate_jmp(regs, (long)ip + tpl->disp);
+		int3_emulate_jmp(regs, (long)next_ip + tpl->disp);
 		break;
 
 	case 0x70 ... 0x7f: /* Jcc */
-		int3_emulate_jcc(regs, tpl->opcode & 0xf, (long)ip, tpl->disp);
+		int3_emulate_jcc(regs, tpl->opcode & 0xf, (long)next_ip, tpl->disp);
 		break;
 
 	default:
@@ -2845,8 +3178,12 @@ void smp_text_poke_batch_finish(void)
 	 * First step: add a INT3 trap to the address that will be patched.
 	 */
 	for (i = 0; i < text_poke_array.nr_entries; i++) {
-		text_poke_array.vec[i].old = *(u8 *)text_poke_addr(&text_poke_array.vec[i]);
-		text_poke(text_poke_addr(&text_poke_array.vec[i]), &int3, INT3_INSN_SIZE);
+		void *__single poke_addr = text_poke_addr(&text_poke_array.vec[i]);
+		u8 old_byte;
+
+		__unsafe { old_byte = *(u8 *__single)poke_addr; }
+		text_poke_array.vec[i].old = old_byte;
+		text_poke(poke_addr, &int3, INT3_INSN_SIZE);
 	}
 
 	smp_text_poke_sync_each_cpu();
@@ -2861,9 +3198,21 @@ void smp_text_poke_batch_finish(void)
 		int len = text_poke_array.vec[i].len;
 
 		if (len - INT3_INSN_SIZE > 0) {
-			memcpy(old + INT3_INSN_SIZE,
-			       text_poke_addr(&text_poke_array.vec[i]) + INT3_INSN_SIZE,
-			       len - INT3_INSN_SIZE);
+#ifdef __SAFE_C__
+			void *__single tail_addr = alt_ptr_add(text_poke_addr(&text_poke_array.vec[i]),
+							       INT3_INSN_SIZE);
+			__unsafe {
+				memcpy(old + INT3_INSN_SIZE,
+				       __unsafe_forge_bidi_indexable(const void *, tail_addr,
+								     len - INT3_INSN_SIZE),
+				       len - INT3_INSN_SIZE);
+			}
+#else
+			void *tail_addr = alt_ptr_add(text_poke_addr(&text_poke_array.vec[i]),
+						      INT3_INSN_SIZE);
+
+			memcpy(old + INT3_INSN_SIZE, tail_addr, len - INT3_INSN_SIZE);
+#endif
 
 			if (len == 6) {
 				_new[0] = 0x0f;
@@ -2871,9 +3220,7 @@ void smp_text_poke_batch_finish(void)
 				new = _new;
 			}
 
-			text_poke(text_poke_addr(&text_poke_array.vec[i]) + INT3_INSN_SIZE,
-				  new + INT3_INSN_SIZE,
-				  len - INT3_INSN_SIZE);
+			text_poke(tail_addr, new + INT3_INSN_SIZE, len - INT3_INSN_SIZE);
 
 			do_sync++;
 		}
@@ -2955,9 +3302,10 @@ void smp_text_poke_batch_finish(void)
 	text_poke_array.nr_entries = 0;
 }
 
-static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate)
+static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *__safec_nullable emulate)
 {
 	struct smp_text_poke_loc *tpl;
+	const void *__single emul;
 	struct insn insn;
 	int ret, i = 0;
 
@@ -2965,14 +3313,25 @@ static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len
 
 	if (len == 6)
 		i = 1;
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, (unsigned long)tpl->text, len - i),
+		       __unsafe_forge_bidi_indexable(const void *, (unsigned long)opcode + i, len - i),
+		       len - i);
+	}
+#else
 	memcpy((void *)tpl->text, opcode+i, len-i);
-	if (!emulate)
-		emulate = opcode;
+#endif
+	emul = emulate ? emulate : opcode;
 
-	ret = insn_decode_kernel(&insn, emulate);
+	ret = insn_decode_kernel(&insn, emul);
 	BUG_ON(ret < 0);
 
+#ifdef __SAFE_C__
+	__unsafe { tpl->rel_addr = (unsigned long)addr - (unsigned long)_stext; }
+#else
 	tpl->rel_addr = addr - (void *)_stext;
+#endif
 	tpl->len = len;
 	tpl->opcode = insn.opcode.bytes[0];
 
@@ -3014,16 +3373,19 @@ static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len
 	default: /* assume NOP */
 		switch (len) {
 		case 2: /* NOP2 -- emulate as JMP8+0 */
-			BUG_ON(memcmp(emulate, x86_nops[len], len));
-			tpl->opcode = JMP8_INSN_OPCODE;
-			tpl->disp = 0;
-			break;
-
 		case 5: /* NOP5 -- emulate as JMP32+0 */
-			BUG_ON(memcmp(emulate, x86_nops[len], len));
-			tpl->opcode = JMP32_INSN_OPCODE;
+		{
+			int cmp_ret;
+			__unsafe {
+				cmp_ret = memcmp(__unsafe_forge_bidi_indexable(const void *, emul, len),
+						 __unsafe_forge_bidi_indexable(const void *, x86_nops[len], len),
+						 len);
+			}
+			BUG_ON(cmp_ret);
+			tpl->opcode = (len == 2) ? JMP8_INSN_OPCODE : JMP32_INSN_OPCODE;
 			tpl->disp = 0;
 			break;
+		}
 
 		default: /* unknown instruction */
 			BUG();
@@ -3068,7 +3430,7 @@ static bool text_poke_addr_ordered(void *addr)
  * execution. All pending patching requests will be executed on the next
  * smp_text_poke_batch_finish() call.
  */
-void __ref smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate)
+void __ref smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *__safec_nullable emulate)
 {
 	if (text_poke_array.nr_entries == TEXT_POKE_ARRAY_MAX || !text_poke_addr_ordered(addr))
 		smp_text_poke_batch_finish();
@@ -3087,7 +3449,7 @@ void __ref smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, c
  * not possible to allocate memory for a vector. The single instruction
  * is patched in immediately.
  */
-void __ref smp_text_poke_single(void *addr, const void *opcode, size_t len, const void *emulate)
+void __ref smp_text_poke_single(void *addr, const void *opcode, size_t len, const void *__safec_nullable emulate)
 {
 	smp_text_poke_batch_add(addr, opcode, len, emulate);
 	smp_text_poke_batch_finish();

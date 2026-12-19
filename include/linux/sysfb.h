@@ -130,7 +130,10 @@ static inline struct platform_device *sysfb_create_simplefb(const struct screen_
 							    const struct simplefb_platform_data *mode,
 							    struct device *parent)
 {
-	return ERR_PTR(-EINVAL);
+	__unsafe {
+		return __unsafe_forge_single(struct platform_device *,
+					     ERR_PTR(-EINVAL));
+	}
 }
 
 #endif /* CONFIG_SYSFB_SIMPLEFB */

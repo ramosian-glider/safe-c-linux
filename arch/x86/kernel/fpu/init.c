@@ -34,7 +34,7 @@ static void fpu__init_cpu_generic(void)
 	write_cr0(cr0);
 
 	/* Flush out any pending x87 state: */
-	asm volatile ("fninit");
+	__unsafe { asm volatile ("fninit"); }
 }
 
 /*
@@ -60,7 +60,9 @@ static bool __init fpu__probe_without_cpuid(void)
 	cr0 &= ~(X86_CR0_TS | X86_CR0_EM);
 	write_cr0(cr0);
 
-	asm volatile("fninit ; fnstsw %0 ; fnstcw %1" : "+m" (fsw), "+m" (fcw));
+	__unsafe {
+		asm volatile("fninit ; fnstsw %0 ; fnstcw %1" : "+m" (fsw), "+m" (fcw));
+	}
 
 	pr_info("x86/fpu: Probing for FPU: FSW=0x%04hx FCW=0x%04hx\n", fsw, fcw);
 
@@ -69,10 +71,20 @@ static bool __init fpu__probe_without_cpuid(void)
 
 static void __init fpu__init_system_early_generic(void)
 {
+#ifdef __SAFE_C__
+	bool cleared_fpu;
+#endif
 	set_thread_flag(TIF_NEED_FPU_LOAD);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		cleared_fpu = test_bit(X86_FEATURE_FPU, (unsigned long *)cpu_caps_cleared);
+	}
+	if (!boot_cpu_has(X86_FEATURE_CPUID) && !cleared_fpu) {
+#else
 	if (!boot_cpu_has(X86_FEATURE_CPUID) &&
 	    !test_bit(X86_FEATURE_FPU, (unsigned long *)cpu_caps_cleared)) {
+#endif
 		if (fpu__probe_without_cpuid())
 			setup_force_cpu_cap(X86_FEATURE_FPU);
 		else
@@ -81,8 +93,9 @@ static void __init fpu__init_system_early_generic(void)
 
 	if (!test_cpu_cap(&boot_cpu_data, X86_FEATURE_FPU)) {
 		pr_emerg("x86/fpu: Giving up, no FPU found and no math emulation present\n");
-		for (;;)
-			asm volatile("hlt");
+		for (;;) {
+			__unsafe { asm volatile("hlt"); }
+		}
 	}
 }
 
@@ -97,9 +110,15 @@ static void __init fpu__init_system_mxcsr(void)
 
 	if (boot_cpu_has(X86_FEATURE_FXSR)) {
 		/* Static because GCC does not get 16-byte stack alignment right: */
+#ifdef __SAFE_C__
+		__unsafe static struct fxregs_state fxregs __initdata;
+
+		__unsafe { asm volatile("fxsave %0" : "+m" (fxregs)); }
+#else
 		static struct fxregs_state fxregs __initdata;
 
 		asm volatile("fxsave %0" : "+m" (fxregs));
+#endif
 
 		mask = fxregs.mxcsr_mask;
 

@@ -29,7 +29,7 @@ struct radix_tree_preload {
 	local_lock_t lock;
 	unsigned nr;
 	/* nodes->parent points to next preallocated node */
-	struct radix_tree_node *nodes;
+	struct radix_tree_node *__safec_nullable nodes;
 };
 DECLARE_PER_CPU(struct radix_tree_preload, radix_tree_preloads);
 
@@ -225,11 +225,12 @@ void *radix_tree_lookup(const struct radix_tree_root *, unsigned long);
 void __rcu **radix_tree_lookup_slot(const struct radix_tree_root *,
 					unsigned long index);
 void __radix_tree_replace(struct radix_tree_root *, struct radix_tree_node *,
-			  void __rcu **slot, void *entry);
+			  void __rcu **slot, void *__safec_nullable entry);
 void radix_tree_iter_replace(struct radix_tree_root *,
-		const struct radix_tree_iter *, void __rcu **slot, void *entry);
+		const struct radix_tree_iter *, void __rcu **slot,
+		void *__safec_nullable entry);
 void radix_tree_replace_slot(struct radix_tree_root *,
-			     void __rcu **slot, void *entry);
+			     void __rcu **slot, void *__safec_nullable entry);
 void radix_tree_iter_delete(struct radix_tree_root *,
 			struct radix_tree_iter *iter, void __rcu **slot);
 void *radix_tree_delete_item(struct radix_tree_root *, unsigned long, void *);
@@ -278,7 +279,7 @@ enum {
  * @start:	iteration starting index
  * Returns:	NULL
  */
-static __always_inline void __rcu **
+static __always_inline void __rcu *_Unchecked *__safec_nullable
 radix_tree_iter_init(struct radix_tree_iter *iter, unsigned long start)
 {
 	/*
@@ -307,7 +308,8 @@ radix_tree_iter_init(struct radix_tree_iter *iter, unsigned long start)
  * Also it fills @iter with data about chunk: position in the tree (index),
  * its end (next_index), and constructs a bit mask for tagged iterating (tags).
  */
-void __rcu **radix_tree_next_chunk(const struct radix_tree_root *root,
+void __rcu *_Unchecked *__safec_nullable radix_tree_next_chunk(
+			     const struct radix_tree_root *root,
 			     struct radix_tree_iter *iter, unsigned flags);
 
 /**
@@ -320,7 +322,7 @@ void __rcu **radix_tree_next_chunk(const struct radix_tree_root *root,
  * containing it and updates @iter to describe the entry.  If @index is not
  * present, it returns NULL.
  */
-static inline void __rcu **
+static inline void __rcu *_Unchecked *__safec_nullable
 radix_tree_iter_lookup(const struct radix_tree_root *root,
 			struct radix_tree_iter *iter, unsigned long index)
 {
@@ -338,7 +340,7 @@ radix_tree_iter_lookup(const struct radix_tree_root *root,
  * and continue the iteration.
  */
 static inline __must_check
-void __rcu **radix_tree_iter_retry(struct radix_tree_iter *iter)
+void __rcu *_Unchecked *__safec_nullable radix_tree_iter_retry(struct radix_tree_iter *iter)
 {
 	iter->next_index = iter->index;
 	iter->tags = 0;
@@ -361,7 +363,7 @@ __radix_tree_iter_add(struct radix_tree_iter *iter, unsigned long slots)
  * have been invalidated by an insertion or deletion.  Call this function
  * before releasing the lock to continue the iteration from the next index.
  */
-void __rcu **__must_check radix_tree_iter_resume(void __rcu **slot,
+void __rcu *_Unchecked *__safec_nullable __must_check radix_tree_iter_resume(void __rcu **slot,
 					struct radix_tree_iter *iter);
 
 /**
@@ -395,6 +397,56 @@ radix_tree_chunk_size(struct radix_tree_iter *iter)
  * b) we are doing non-tagged iteration, and iter->index and iter->next_index
  *    have been set up so that radix_tree_chunk_size() returns 1 or 0.
  */
+#ifdef __SAFE_C__
+static __always_inline void __rcu *_Unchecked *__safec_nullable radix_tree_next_slot(
+	void __rcu *_Unchecked *__safec_nullable slot, struct radix_tree_iter *iter, unsigned flags)
+{
+	void __rcu *_Unchecked *__bidi_indexable __slot = NULL;
+	if (!slot)
+		return NULL;
+	__unsafe {
+		__slot = __unsafe_forge_bidi_indexable(void __rcu *_Unchecked *,
+			slot, RADIX_TREE_MAP_SIZE * sizeof(void *));
+	}
+	if (flags & RADIX_TREE_ITER_TAGGED) {
+		iter->tags >>= 1;
+		if (unlikely(!iter->tags))
+			return NULL;
+		if (likely(iter->tags & 1ul)) {
+			iter->index = __radix_tree_iter_add(iter, 1);
+			__slot++;
+			goto found;
+		}
+		if (!(flags & RADIX_TREE_ITER_CONTIG)) {
+			unsigned offset = __ffs(iter->tags);
+
+			iter->tags >>= offset++;
+			iter->index = __radix_tree_iter_add(iter, offset);
+			__slot += offset;
+			goto found;
+		}
+	} else {
+		long count = radix_tree_chunk_size(iter);
+
+		while (--count > 0) {
+			__slot++;
+			iter->index = __radix_tree_iter_add(iter, 1);
+
+			if (likely(*__slot))
+				goto found;
+			if (flags & RADIX_TREE_ITER_CONTIG) {
+				/* forbid switching to the next chunk */
+				iter->next_index = 0;
+				break;
+			}
+		}
+	}
+	return NULL;
+
+ found:
+	return __slot;
+}
+#else
 static __always_inline void __rcu **radix_tree_next_slot(void __rcu **slot,
 				struct radix_tree_iter *iter, unsigned flags)
 {
@@ -436,6 +488,7 @@ static __always_inline void __rcu **radix_tree_next_slot(void __rcu **slot,
  found:
 	return slot;
 }
+#endif
 
 /**
  * radix_tree_for_each_slot - iterate over non-empty slots

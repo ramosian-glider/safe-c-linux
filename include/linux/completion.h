@@ -84,7 +84,7 @@ static inline void complete_release(struct completion *x) {}
 static inline void init_completion(struct completion *x)
 {
 	x->done = 0;
-	init_swait_queue_head(&x->wait);
+	__unsafe { init_swait_queue_head(&x->wait); }
 }
 
 /**

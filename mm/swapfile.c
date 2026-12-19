@@ -1902,7 +1902,7 @@ int folio_dup_swap(struct folio *folio, struct page *page)
  * still pinned by the swap cache. User may call folio_free_swap to free them.
  * Context: Caller must ensure the folio is locked and in the swap cache.
  */
-void folio_put_swap(struct folio *folio, struct page *page)
+void folio_put_swap(struct folio *folio, struct page *__safec_nullable page)
 {
 	swp_entry_t entry = folio->swap;
 	unsigned long nr_pages = folio_nr_pages(folio);

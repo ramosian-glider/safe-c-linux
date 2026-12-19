@@ -37,14 +37,14 @@
 #define DEVTMPFS_MFLAGS       (MS_SILENT)
 #endif
 
-static struct task_struct *thread;
+static struct task_struct *__safec_nullable thread;
 
 static int __initdata mount_dev = IS_ENABLED(CONFIG_DEVTMPFS_MOUNT);
 
 static DEFINE_SPINLOCK(req_lock);
 
 static struct req {
-	struct req *next;
+	struct req *__safec_nullable next;
 	struct completion done;
 	int err;
 	const char *name;
@@ -52,15 +52,18 @@ static struct req {
 	kuid_t uid;
 	kgid_t gid;
 	struct device *dev;
-} *requests;
+} *__safec_nullable requests;
 
 static int __init mount_param(char *str)
 {
-	return kstrtoint(str, 0, &mount_dev) == 0;
+	__unsafe {
+		return kstrtoint(__unsafe_forge_null_terminated(const char *, str),
+				 0, &mount_dev) == 0;
+	}
 }
 __setup("devtmpfs.mount=", mount_param);
 
-static struct vfsmount *mnt;
+static struct vfsmount *__safec_nullable mnt;
 
 static struct file_system_type internal_fs_type = {
 	.name = "devtmpfs",
@@ -78,7 +81,15 @@ struct devtmpfs_context {
 
 static void devtmpfs_free(struct fs_context *fc)
 {
+#ifdef __SAFE_C__
+	struct devtmpfs_context *__single __safec_nullable ctx;
+
+	__unsafe {
+		ctx = fc->fs_private;
+	}
+#else
 	struct devtmpfs_context *ctx = fc->fs_private;
+#endif
 
 	if (ctx) {
 		put_fs_context(ctx->fc);
@@ -88,15 +99,37 @@ static void devtmpfs_free(struct fs_context *fc)
 
 static int devtmpfs_parse_param(struct fs_context *fc, struct fs_parameter *param)
 {
-	struct devtmpfs_context *ctx = fc->fs_private;
+#ifdef __SAFE_C__
+	struct devtmpfs_context *__single __safec_nullable ctx;
 
+	__unsafe {
+		ctx = fc->fs_private;
+	}
+#else
+	struct devtmpfs_context *ctx = fc->fs_private;
+#endif
+
+	if (!ctx)
+		return -EINVAL;
+	if (!ctx->fc->ops->parse_param)
+		return -ENOPARAM;
 	return ctx->fc->ops->parse_param(ctx->fc, param);
 }
 
 static int devtmpfs_parse_monolithic(struct fs_context *fc, void *data)
 {
-	struct devtmpfs_context *ctx = fc->fs_private;
+#ifdef __SAFE_C__
+	struct devtmpfs_context *__single __safec_nullable ctx;
 
+	__unsafe {
+		ctx = fc->fs_private;
+	}
+#else
+	struct devtmpfs_context *ctx = fc->fs_private;
+#endif
+
+	if (!ctx)
+		return -EINVAL;
 	if (ctx->fc->ops->parse_monolithic)
 		return ctx->fc->ops->parse_monolithic(ctx->fc, data);
 	return generic_parse_monolithic(ctx->fc, data);
@@ -104,9 +137,24 @@ static int devtmpfs_parse_monolithic(struct fs_context *fc, void *data)
 
 static int devtmpfs_get_tree(struct fs_context *fc)
 {
+#ifdef __SAFE_C__
+	struct devtmpfs_context *__single __safec_nullable ctx;
+
+	__unsafe {
+		ctx = fc->fs_private;
+	}
+#else
 	struct devtmpfs_context *ctx = fc->fs_private;
-	struct super_block *sb = mnt->mnt_sb;
+#endif
+	struct vfsmount *__safec_nullable m = mnt;
+	struct super_block *sb;
 	int err;
+
+	if (!ctx)
+		return -EINVAL;
+	if (!m)
+		return -ENODEV;
+	sb = m->mnt_sb;
 
 	atomic_inc(&sb->s_active);
 	down_write(&sb->s_umount);
@@ -132,23 +180,29 @@ static const struct fs_context_operations devtmpfs_context_ops = {
 
 static int devtmpfs_init_fs_context(struct fs_context *fc)
 {
+	struct vfsmount *__safec_nullable m = mnt;
 	struct devtmpfs_context *ctx;
 	int err;
+
+	if (!m)
+		return -ENODEV;
 
 	ctx = kzalloc_obj(struct devtmpfs_context);
 	if (!ctx)
 		return -ENOMEM;
 
 	/* Each mount will reconfigure the shared superblock w/ new options */
-	ctx->fc = fs_context_for_reconfigure(mnt->mnt_root,
-					     mnt->mnt_sb->s_flags, MS_RMT_MASK);
+	ctx->fc = fs_context_for_reconfigure(m->mnt_root,
+					     m->mnt_sb->s_flags, MS_RMT_MASK);
 	if (IS_ERR(ctx->fc)) {
 		err = PTR_ERR(ctx->fc);
 		kfree(ctx);
 		return err;
 	}
 
-	fc->fs_private = ctx;
+	__unsafe {
+		fc->fs_private = ctx;
+	}
 	fc->ops = &devtmpfs_context_ops;
 
 	return 0;
@@ -159,8 +213,12 @@ static struct file_system_type dev_fs_type = {
 	.init_fs_context = devtmpfs_init_fs_context,
 };
 
-static int devtmpfs_submit_req(struct req *req, const char *tmp)
+static int devtmpfs_submit_req(struct req *req,
+			       const char *__null_terminated __safec_nullable tmp
+			       )
 {
+	struct task_struct *__safec_nullable t;
+
 	init_completion(&req->done);
 
 	spin_lock(&req_lock);
@@ -168,17 +226,26 @@ static int devtmpfs_submit_req(struct req *req, const char *tmp)
 	requests = req;
 	spin_unlock(&req_lock);
 
-	wake_up_process(thread);
+	t = thread;
+	if (t)
+		wake_up_process(t);
 	wait_for_completion(&req->done);
 
-	kfree(tmp);
+	if (tmp)
+		kfree(__null_terminated_to_indexable(tmp));
 
 	return req->err;
 }
 
 int devtmpfs_create_node(struct device *dev)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable tmp = 0;
+	const char *__null_terminated __safec_nullable name;
+#else
 	const char *tmp = NULL;
+	const char *name;
+#endif
 	struct req req;
 
 	if (!thread)
@@ -187,9 +254,10 @@ int devtmpfs_create_node(struct device *dev)
 	req.mode = 0;
 	req.uid = GLOBAL_ROOT_UID;
 	req.gid = GLOBAL_ROOT_GID;
-	req.name = device_get_devnode(dev, &req.mode, &req.uid, &req.gid, &tmp);
-	if (!req.name)
+	name = device_get_devnode(dev, &req.mode, &req.uid, &req.gid, &tmp);
+	if (!name)
 		return -ENOMEM;
+	req.name = name;
 
 	if (req.mode == 0)
 		req.mode = 0600;
@@ -205,15 +273,22 @@ int devtmpfs_create_node(struct device *dev)
 
 int devtmpfs_delete_node(struct device *dev)
 {
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable tmp = 0;
+	const char *__null_terminated __safec_nullable name;
+#else
 	const char *tmp = NULL;
+	const char *name;
+#endif
 	struct req req;
 
 	if (!thread)
 		return 0;
 
-	req.name = device_get_devnode(dev, NULL, NULL, NULL, &tmp);
-	if (!req.name)
+	name = device_get_devnode(dev, NULL, NULL, NULL, &tmp);
+	if (!name)
 		return -ENOMEM;
+	req.name = name;
 
 	req.mode = 0;
 	req.dev = dev;
@@ -230,19 +305,50 @@ static int dev_mkdir(const char *name, umode_t mode)
 	if (IS_ERR(dentry))
 		return PTR_ERR(dentry);
 
-	dentry = vfs_mkdir(&nop_mnt_idmap, d_inode(path.dentry), dentry, mode, NULL);
-	if (!IS_ERR(dentry))
-		/* mark as kernel-created inode */
-		d_inode(dentry)->i_private = &thread;
+	__unsafe {
+		dentry = vfs_mkdir(&nop_mnt_idmap, d_inode(path.dentry), dentry, mode, NULL);
+		if (!IS_ERR(dentry))
+			/* mark as kernel-created inode */
+			d_inode(dentry)->i_private = &thread;
+	}
 	end_creating_path(&path, dentry);
 	return PTR_ERR_OR_ZERO(dentry);
 }
 
 static int create_path(const char *nodepath)
 {
+	int err = 0;
+#ifdef __SAFE_C__
+	char *__single __safec_nullable path;
+	char *__bidi_indexable __safec_nullable s;
+
+	/* parent directories do not exist, create them */
+	path = kstrdup(nodepath, GFP_KERNEL);
+	if (!path)
+		return -ENOMEM;
+
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(char *, path, strlen(nodepath) + 1);
+		for (;;) {
+			char *__null_terminated __safec_nullable r;
+
+			r = strchr(__unsafe_forge_null_terminated(const char *, s), '/');
+			if (!r)
+				break;
+			s = __null_terminated_to_indexable(r);
+			*s = '\0';
+			err = dev_mkdir(__unsafe_forge_null_terminated(const char *, path),
+					0755);
+			if (err && err != -EEXIST)
+				break;
+			*s = '/';
+			s++;
+		}
+	}
+	kfree(path);
+#else
 	char *path;
 	char *s;
-	int err = 0;
 
 	/* parent directories do not exist, create them */
 	path = kstrdup(nodepath, GFP_KERNEL);
@@ -262,6 +368,7 @@ static int create_path(const char *nodepath)
 		s++;
 	}
 	kfree(path);
+#endif
 	return err;
 }
 
@@ -273,28 +380,30 @@ static int handle_create(const char *nodename, umode_t mode, kuid_t uid,
 	int err;
 
 	dentry = start_creating_path(AT_FDCWD, nodename, &path, 0);
-	if (dentry == ERR_PTR(-ENOENT)) {
+	if (IS_ERR(dentry) && PTR_ERR(dentry) == -ENOENT) {
 		create_path(nodename);
 		dentry = start_creating_path(AT_FDCWD, nodename, &path, 0);
 	}
 	if (IS_ERR(dentry))
 		return PTR_ERR(dentry);
 
-	err = vfs_mknod(&nop_mnt_idmap, d_inode(path.dentry), dentry, mode,
-			dev->devt, NULL);
-	if (!err) {
-		struct iattr newattrs;
+	__unsafe {
+		err = vfs_mknod(&nop_mnt_idmap, d_inode(path.dentry), dentry, mode,
+				dev->devt, NULL);
+		if (!err) {
+			struct iattr newattrs;
 
-		newattrs.ia_mode = mode;
-		newattrs.ia_uid = uid;
-		newattrs.ia_gid = gid;
-		newattrs.ia_valid = ATTR_MODE|ATTR_UID|ATTR_GID;
-		inode_lock(d_inode(dentry));
-		notify_change(&nop_mnt_idmap, dentry, &newattrs, NULL);
-		inode_unlock(d_inode(dentry));
+			newattrs.ia_mode = mode;
+			newattrs.ia_uid = uid;
+			newattrs.ia_gid = gid;
+			newattrs.ia_valid = ATTR_MODE|ATTR_UID|ATTR_GID;
+			inode_lock(d_inode(dentry));
+			notify_change(&nop_mnt_idmap, dentry, &newattrs, NULL);
+			inode_unlock(d_inode(dentry));
 
-		/* mark as kernel-created inode */
-		d_inode(dentry)->i_private = &thread;
+			/* mark as kernel-created inode */
+			d_inode(dentry)->i_private = &thread;
+		}
 	}
 	end_creating_path(&path, dentry);
 	return err;
@@ -310,8 +419,10 @@ static int dev_rmdir(const char *name)
 	if (IS_ERR(dentry))
 		return PTR_ERR(dentry);
 	if (d_inode(dentry)->i_private == &thread)
-		err = vfs_rmdir(&nop_mnt_idmap, d_inode(parent.dentry),
-				dentry, NULL);
+		__unsafe {
+			err = vfs_rmdir(&nop_mnt_idmap, d_inode(parent.dentry),
+					dentry, NULL);
+		}
 	else
 		err = -EPERM;
 
@@ -321,8 +432,33 @@ static int dev_rmdir(const char *name)
 
 static int delete_path(const char *nodepath)
 {
-	char *path;
 	int err = 0;
+#ifdef __SAFE_C__
+	char *__single __safec_nullable path;
+
+	path = kstrdup(nodepath, GFP_KERNEL);
+	if (!path)
+		return -ENOMEM;
+
+	__unsafe {
+		for (;;) {
+			char *__null_terminated __safec_nullable r;
+			char *__bidi_indexable __safec_nullable base;
+
+			r = strrchr(__unsafe_forge_null_terminated(const char *, path), '/');
+			if (!r)
+				break;
+			base = __null_terminated_to_indexable(r);
+			*base = '\0';
+			err = dev_rmdir(__unsafe_forge_null_terminated(const char *, path));
+			if (err)
+				break;
+		}
+	}
+
+	kfree(path);
+#else
+	char *path;
 
 	path = kstrdup(nodepath, GFP_KERNEL);
 	if (!path)
@@ -341,6 +477,7 @@ static int delete_path(const char *nodepath)
 	}
 
 	kfree(path);
+#endif
 	return err;
 }
 
@@ -390,10 +527,14 @@ static int handle_remove(const char *nodename, struct device *dev)
 		newattrs.ia_valid =
 			ATTR_UID|ATTR_GID|ATTR_MODE;
 		inode_lock(d_inode(dentry));
-		notify_change(&nop_mnt_idmap, dentry, &newattrs, NULL);
+		__unsafe {
+			notify_change(&nop_mnt_idmap, dentry, &newattrs, NULL);
+		}
 		inode_unlock(d_inode(dentry));
-		err = vfs_unlink(&nop_mnt_idmap, d_inode(parent.dentry),
-				 dentry, NULL);
+		__unsafe {
+			err = vfs_unlink(&nop_mnt_idmap, d_inode(parent.dentry),
+					 dentry, NULL);
+		}
 		if (!err || err == -ENOENT)
 			deleted = 1;
 	}
@@ -442,11 +583,11 @@ static void __noreturn devtmpfs_work_loop(void)
 	while (1) {
 		spin_lock(&req_lock);
 		while (requests) {
-			struct req *req = requests;
-			requests = NULL;
+			struct req *__safec_nullable req = requests;
+			requests = 0;
 			spin_unlock(&req_lock);
 			while (req) {
-				struct req *next = req->next;
+				struct req *__safec_nullable next = req->next;
 				req->err = handle(req->name, req->mode,
 						  req->uid, req->gid, req->dev);
 				complete(&req->done);
@@ -473,7 +614,9 @@ static noinline int __init devtmpfs_setup(void *p)
 	init_chdir("/.."); /* will traverse into overmounted root */
 	init_chroot(".");
 out:
-	*(int *)p = err;
+	__unsafe {
+		*(int *)p = err;
+	}
 	return err;
 }
 
@@ -500,13 +643,16 @@ static int __ref devtmpfsd(void *p)
 int __init devtmpfs_init(void)
 {
 	char opts[] = "mode=0755";
+	struct vfsmount *m;
+	struct task_struct *t;
 	int err;
 
-	mnt = vfs_kern_mount(&internal_fs_type, 0, "devtmpfs", opts);
-	if (IS_ERR(mnt)) {
-		pr_err("unable to create devtmpfs %ld\n", PTR_ERR(mnt));
-		return PTR_ERR(mnt);
+	m = vfs_kern_mount(&internal_fs_type, 0, "devtmpfs", opts);
+	if (IS_ERR(m)) {
+		pr_err("unable to create devtmpfs %ld\n", PTR_ERR(m));
+		return PTR_ERR(m);
 	}
+	mnt = m;
 
 	err = register_filesystem(&dev_fs_type);
 	if (err) {
@@ -514,18 +660,19 @@ int __init devtmpfs_init(void)
 		return err;
 	}
 
-	thread = kthread_run(devtmpfsd, &err, "kdevtmpfs");
-	if (!IS_ERR(thread)) {
+	t = kthread_run(devtmpfsd, &err, "kdevtmpfs");
+	if (!IS_ERR(t)) {
+		thread = t;
 		wait_for_completion(&setup_done);
 	} else {
-		err = PTR_ERR(thread);
-		thread = NULL;
+		err = PTR_ERR(t);
+		thread = 0;
 	}
 
 	if (err) {
 		pr_err("unable to create devtmpfs %d\n", err);
 		unregister_filesystem(&dev_fs_type);
-		thread = NULL;
+		thread = 0;
 		return err;
 	}
 

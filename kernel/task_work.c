@@ -16,8 +16,45 @@ static void task_work_set_notify_irq(struct irq_work *entry)
 	 * this interrupt does it tickle the return-to-user path.
 	 */
 }
+#ifdef __SAFE_C__
+static DEFINE_PER_CPU(struct irq_work, irq_work_NMI_resume) = {
+	.node = { .u_flags = IRQ_WORK_HARD_IRQ },
+	.func = task_work_set_notify_irq,
+	.irqwait = __RCUWAIT_INITIALIZER(irqwait),
+};
+#else
 static DEFINE_PER_CPU(struct irq_work, irq_work_NMI_resume) =
 	IRQ_WORK_INIT_HARD(task_work_set_notify_irq);
+#endif
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_kasan_record_cb(struct callback_head *w)
+{
+	kasan_record_aux_stack(w);
+}
+__unsafe static __always_inline bool __safec_cb_func_eq(struct callback_head *cb, void *data)
+{
+	return cb->func == data;
+}
+__unsafe static __always_inline void *__safec_func_to_data(task_work_func_t func)
+{
+	return func;
+}
+__unsafe static __always_inline bool __safec_cb_eq(struct callback_head *cb, void *data)
+{
+	return cb == data;
+}
+__unsafe static __always_inline void *__safec_cb_to_data(struct callback_head *cb)
+{
+	return cb;
+}
+#else
+#define __safec_kasan_record_cb(w) kasan_record_aux_stack(w)
+#define __safec_cb_func_eq(cb, data) ((cb)->func == (data))
+#define __safec_func_to_data(func) ((void *)(func))
+#define __safec_cb_eq(cb, data) ((cb) == (data))
+#define __safec_cb_to_data(cb) ((void *)(cb))
 #endif
 
 /**
@@ -56,10 +93,25 @@ static DEFINE_PER_CPU(struct irq_work, irq_work_NMI_resume) =
  * RETURNS:
  * 0 if succeeds or -ESRCH.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_try_cmpxchg_cb(struct callback_head **ptr,
+		       struct callback_head *__safec_nullable __single *oldp,
+		       struct callback_head *__safec_nullable new)
+{
+	struct callback_head *tmp = (struct callback_head *)*oldp;
+	bool ok = try_cmpxchg(ptr, &tmp, (struct callback_head *)new);
+	*oldp = tmp;
+	return ok;
+}
+#else
+#define __safec_try_cmpxchg_cb(ptr, oldp, new) try_cmpxchg(ptr, oldp, new)
+#endif
+
 int task_work_add(struct task_struct *task, struct callback_head *work,
 		  enum task_work_notify_mode notify)
 {
-	struct callback_head *head;
+	struct callback_head *__safec_nullable __single head;
 
 	if (notify == TWA_NMI_CURRENT) {
 		if (WARN_ON_ONCE(task != current))
@@ -67,7 +119,7 @@ int task_work_add(struct task_struct *task, struct callback_head *work,
 		if (!IS_ENABLED(CONFIG_IRQ_WORK))
 			return -EINVAL;
 	} else {
-		kasan_record_aux_stack(work);
+		__safec_kasan_record_cb(work);
 	}
 
 	head = READ_ONCE(task->task_works);
@@ -75,7 +127,7 @@ int task_work_add(struct task_struct *task, struct callback_head *work,
 		if (unlikely(head == &work_exited))
 			return -ESRCH;
 		work->next = head;
-	} while (!try_cmpxchg(&task->task_works, &head, work));
+	} while (!__safec_try_cmpxchg_cb(&task->task_works, &head, work));
 
 	switch (notify) {
 	case TWA_NONE:
@@ -118,7 +170,7 @@ task_work_cancel_match(struct task_struct *task,
 		       void *data)
 {
 	struct callback_head **pprev = &task->task_works;
-	struct callback_head *work;
+	struct callback_head *__safec_nullable __single work;
 	unsigned long flags;
 
 	if (likely(!task_work_pending(task)))
@@ -135,7 +187,7 @@ task_work_cancel_match(struct task_struct *task,
 		if (!match(work, data)) {
 			pprev = &work->next;
 			work = READ_ONCE(*pprev);
-		} else if (try_cmpxchg(pprev, &work, work->next))
+		} else if (__safec_try_cmpxchg_cb(pprev, &work, work->next))
 			break;
 	}
 	raw_spin_unlock_irqrestore(&task->pi_lock, flags);
@@ -145,7 +197,7 @@ task_work_cancel_match(struct task_struct *task,
 
 static bool task_work_func_match(struct callback_head *cb, void *data)
 {
-	return cb->func == data;
+	return __safec_cb_func_eq(cb, data);
 }
 
 /**
@@ -162,12 +214,22 @@ static bool task_work_func_match(struct callback_head *cb, void *data)
 struct callback_head *
 task_work_cancel_func(struct task_struct *task, task_work_func_t func)
 {
-	return task_work_cancel_match(task, task_work_func_match, func);
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct callback_head *,
+			(unsigned long)task_work_cancel_match(task,
+				task_work_func_match,
+				__safec_func_to_data(func)));
+	}
+#else
+	return task_work_cancel_match(task, task_work_func_match,
+				      __safec_func_to_data(func));
+#endif
 }
 
 static bool task_work_match(struct callback_head *cb, void *data)
 {
-	return cb == data;
+	return __safec_cb_eq(cb, data);
 }
 
 /**
@@ -184,7 +246,8 @@ bool task_work_cancel(struct task_struct *task, struct callback_head *cb)
 {
 	struct callback_head *ret;
 
-	ret = task_work_cancel_match(task, task_work_match, cb);
+	ret = task_work_cancel_match(task, task_work_match,
+				     __safec_cb_to_data(cb));
 
 	return ret == cb;
 }
@@ -200,7 +263,13 @@ bool task_work_cancel(struct task_struct *task, struct callback_head *cb)
 void task_work_run(void)
 {
 	struct task_struct *task = current;
+#ifdef __SAFE_C__
+	struct callback_head *__safec_nullable __single work;
+	struct callback_head *__safec_nullable __single head;
+	struct callback_head *__safec_nullable next;
+#else
 	struct callback_head *work, *head, *next;
+#endif
 
 	for (;;) {
 		/*
@@ -216,7 +285,7 @@ void task_work_run(void)
 				else
 					break;
 			}
-		} while (!try_cmpxchg(&task->task_works, &work, head));
+		} while (!__safec_try_cmpxchg_cb(&task->task_works, &work, head));
 
 		if (!work)
 			break;

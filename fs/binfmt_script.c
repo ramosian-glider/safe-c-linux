@@ -16,6 +16,24 @@
 #include <linux/fs.h>
 
 static inline bool spacetab(char c) { return c == ' ' || c == '\t'; }
+#ifdef __SAFE_C__
+static inline char *__bidi_indexable __safec_nullable
+next_non_spacetab(char *__bidi_indexable first, char *__bidi_indexable last)
+{
+	for (; first <= last; first++)
+		if (!spacetab(*first))
+			return first;
+	return NULL;
+}
+static inline char *__bidi_indexable __safec_nullable
+next_terminator(char *__bidi_indexable first, char *__bidi_indexable last)
+{
+	for (; first <= last; first++)
+		if (spacetab(*first) || !*first)
+			return first;
+	return NULL;
+}
+#else
 static inline const char *next_non_spacetab(const char *first, const char *last)
 {
 	for (; first <= last; first++)
@@ -30,10 +48,20 @@ static inline const char *next_terminator(const char *first, const char *last)
 			return first;
 	return NULL;
 }
+#endif
 
 static int load_script(struct linux_binprm *bprm)
 {
+#ifdef __SAFE_C__
+	char *__bidi_indexable __safec_nullable i_name;
+	char *__bidi_indexable __safec_nullable i_sep;
+	char *__bidi_indexable __safec_nullable i_arg;
+	char *__bidi_indexable __safec_nullable found_end;
+	char *__bidi_indexable i_end;
+	char *__bidi_indexable buf_end;
+#else
 	const char *i_name, *i_sep, *i_arg, *i_end, *buf_end;
+#endif
 	struct file *file;
 	int retval;
 
@@ -56,6 +84,31 @@ static int load_script(struct linux_binprm *bprm)
 	 * parse them on its own.
 	 */
 	buf_end = bprm->buf + sizeof(bprm->buf) - 1;
+#ifdef __SAFE_C__
+	found_end = NULL;
+	for (size_t i = 0; i < sizeof(bprm->buf); i++) {
+		if (bprm->buf[i] == '\n') {
+			found_end = &bprm->buf[i];
+			break;
+		}
+		if (bprm->buf[i] == '\0')
+			break;
+	}
+	if (!found_end) {
+		found_end = next_non_spacetab(bprm->buf + 2, buf_end);
+		if (!found_end)
+			return -ENOEXEC; /* Entire buf is spaces/tabs */
+		/*
+		 * If there is no later space/tab/NUL we must assume the
+		 * interpreter path is truncated.
+		 */
+		if (!next_terminator(found_end, buf_end))
+			return -ENOEXEC;
+		i_end = buf_end;
+	} else {
+		i_end = found_end;
+	}
+#else
 	i_end = strnchr(bprm->buf, sizeof(bprm->buf), '\n');
 	if (!i_end) {
 		i_end = next_non_spacetab(bprm->buf + 2, buf_end);
@@ -69,6 +122,7 @@ static int load_script(struct linux_binprm *bprm)
 			return -ENOEXEC;
 		i_end = buf_end;
 	}
+#endif
 	/* Trim any trailing spaces/tabs from i_end */
 	while (spacetab(i_end[-1]))
 		i_end--;
@@ -106,10 +160,52 @@ static int load_script(struct linux_binprm *bprm)
 	retval = remove_arg_zero(bprm);
 	if (retval)
 		return retval;
-	retval = copy_string_kernel(bprm->interp, bprm);
+	{
+		const char *__safec_nullable interp = bprm->interp;
+
+		if (unlikely(!interp))
+			return -ENOEXEC;
+		retval = copy_string_kernel(interp, bprm);
+	}
 	if (retval < 0)
 		return retval;
 	bprm->argc++;
+#ifdef __SAFE_C__
+	*i_end = '\0';
+	if (i_arg && i_sep) {
+		*i_sep = '\0';
+		__unsafe {
+			retval = copy_string_kernel(
+				__unsafe_null_terminated_from_indexable(i_arg),
+				bprm);
+		}
+		if (retval < 0)
+			return retval;
+		bprm->argc++;
+	}
+	__unsafe {
+		retval = copy_string_kernel(
+			__unsafe_null_terminated_from_indexable(i_name),
+			bprm);
+	}
+	if (retval)
+		return retval;
+	bprm->argc++;
+	__unsafe {
+		retval = bprm_change_interp(
+			__unsafe_null_terminated_from_indexable(i_name),
+			bprm);
+	}
+	if (retval < 0)
+		return retval;
+
+	/*
+	 * OK, now restart the process with the interpreter's dentry.
+	 */
+	__unsafe {
+		file = open_exec(__unsafe_null_terminated_from_indexable(i_name));
+	}
+#else
 	*((char *)i_end) = '\0';
 	if (i_arg) {
 		*((char *)i_sep) = '\0';
@@ -130,6 +226,7 @@ static int load_script(struct linux_binprm *bprm)
 	 * OK, now restart the process with the interpreter's dentry.
 	 */
 	file = open_exec(i_name);
+#endif
 	if (IS_ERR(file))
 		return PTR_ERR(file);
 

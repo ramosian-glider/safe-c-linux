@@ -35,7 +35,8 @@ static __cacheline_aligned_in_smp DEFINE_RAW_SPINLOCK(tick_broadcast_lock);
 #ifdef CONFIG_TICK_ONESHOT
 static DEFINE_PER_CPU(struct clock_event_device *, tick_oneshot_wakeup_device);
 
-static void tick_broadcast_setup_oneshot(struct clock_event_device *bc, bool from_periodic);
+static void tick_broadcast_setup_oneshot(struct clock_event_device *__safec_nullable bc,
+					 bool from_periodic);
 static void tick_broadcast_clear_oneshot(int cpu);
 static void tick_resume_broadcast_oneshot(struct clock_event_device *bc);
 # ifdef CONFIG_HOTPLUG_CPU
@@ -43,7 +44,7 @@ static void tick_broadcast_oneshot_offline(unsigned int cpu);
 # endif
 #else
 static inline void
-tick_broadcast_setup_oneshot(struct clock_event_device *bc, bool from_periodic) { BUG(); }
+tick_broadcast_setup_oneshot(struct clock_event_device *__safec_nullable bc, bool from_periodic) { BUG(); }
 static inline void tick_broadcast_clear_oneshot(int cpu) { }
 static inline void tick_resume_broadcast_oneshot(struct clock_event_device *bc) { }
 # ifdef CONFIG_HOTPLUG_CPU
@@ -64,9 +65,9 @@ struct cpumask *tick_get_broadcast_mask(void)
 	return tick_broadcast_mask;
 }
 
-static struct clock_event_device *tick_get_oneshot_wakeup_device(int cpu);
+static struct clock_event_device *__safec_nullable tick_get_oneshot_wakeup_device(int cpu);
 
-const struct clock_event_device *tick_get_wakeup_device(int cpu)
+const struct clock_event_device *__safec_nullable tick_get_wakeup_device(int cpu)
 {
 	return tick_get_oneshot_wakeup_device(cpu);
 }
@@ -74,7 +75,7 @@ const struct clock_event_device *tick_get_wakeup_device(int cpu)
 /*
  * Start the device in periodic mode
  */
-static void tick_broadcast_start_periodic(struct clock_event_device *bc)
+static void tick_broadcast_start_periodic(struct clock_event_device *__safec_nullable bc)
 {
 	if (bc) {
 		bc->next_event_forced = 0;
@@ -85,7 +86,7 @@ static void tick_broadcast_start_periodic(struct clock_event_device *bc)
 /*
  * Check, if the device can be utilized as broadcast device:
  */
-static bool tick_check_broadcast_device(struct clock_event_device *curdev,
+static bool tick_check_broadcast_device(struct clock_event_device *__safec_nullable curdev,
 					struct clock_event_device *newdev)
 {
 	if ((newdev->features & CLOCK_EVT_FEAT_DUMMY) ||
@@ -101,7 +102,7 @@ static bool tick_check_broadcast_device(struct clock_event_device *curdev,
 }
 
 #ifdef CONFIG_TICK_ONESHOT
-static struct clock_event_device *tick_get_oneshot_wakeup_device(int cpu)
+static struct clock_event_device *__safec_nullable tick_get_oneshot_wakeup_device(int cpu)
 {
 	return per_cpu(tick_oneshot_wakeup_device, cpu);
 }
@@ -116,10 +117,10 @@ static void tick_oneshot_wakeup_handler(struct clock_event_device *wd)
 	tick_receive_broadcast();
 }
 
-static bool tick_set_oneshot_wakeup_device(struct clock_event_device *newdev,
+static bool tick_set_oneshot_wakeup_device(struct clock_event_device *__safec_nullable newdev,
 					   int cpu)
 {
-	struct clock_event_device *curdev = tick_get_oneshot_wakeup_device(cpu);
+	struct clock_event_device *__safec_nullable curdev = tick_get_oneshot_wakeup_device(cpu);
 
 	if (!newdev)
 		goto set_device;
@@ -148,6 +149,15 @@ set_device:
 	return true;
 }
 #else
+#ifdef __SAFE_C__
+static struct clock_event_device *__safec_nullable tick_get_oneshot_wakeup_device(int cpu)
+{
+	return 0;
+}
+
+static bool tick_set_oneshot_wakeup_device(struct clock_event_device *__safec_nullable newdev,
+					   int cpu)
+#else
 static struct clock_event_device *tick_get_oneshot_wakeup_device(int cpu)
 {
 	return NULL;
@@ -155,6 +165,7 @@ static struct clock_event_device *tick_get_oneshot_wakeup_device(int cpu)
 
 static bool tick_set_oneshot_wakeup_device(struct clock_event_device *newdev,
 					   int cpu)
+#endif
 {
 	return false;
 }
@@ -165,7 +176,7 @@ static bool tick_set_oneshot_wakeup_device(struct clock_event_device *newdev,
  */
 void tick_install_broadcast_device(struct clock_event_device *dev, int cpu)
 {
-	struct clock_event_device *cur;
+	struct clock_event_device *__safec_nullable cur;
 
 	scoped_guard(raw_spinlock_irqsave, &tick_broadcast_lock) {
 
@@ -176,7 +187,7 @@ void tick_install_broadcast_device(struct clock_event_device *dev, int cpu)
 		if (!tick_check_broadcast_device(cur, dev))
 			return;
 
-		if (!try_module_get(dev->owner))
+		if (dev->owner && !try_module_get(dev->owner))
 			return;
 
 		__clockevents_exchange_device(cur, dev);
@@ -188,7 +199,7 @@ void tick_install_broadcast_device(struct clock_event_device *dev, int cpu)
 	}
 
 	/* Module release must be outside of the lock */
-	if (cur)
+	if (cur && cur->owner)
 		module_put(cur->owner);
 
 	if (!(dev->features & CLOCK_EVT_FEAT_ONESHOT))
@@ -242,8 +253,10 @@ static void err_broadcast(const struct cpumask *mask)
 
 static void tick_device_setup_broadcast_func(struct clock_event_device *dev)
 {
+#ifdef CONFIG_ARCH_HAS_TICK_BROADCAST
 	if (!dev->broadcast)
 		dev->broadcast = tick_broadcast;
+#endif
 	if (!dev->broadcast) {
 		pr_warn_once("%s depends on broadcast, but no broadcast function available\n",
 			     dev->name);
@@ -257,7 +270,7 @@ static void tick_device_setup_broadcast_func(struct clock_event_device *dev)
  */
 int tick_device_uses_broadcast(struct clock_event_device *dev, int cpu)
 {
-	struct clock_event_device *bc = tick_broadcast_device.evtdev;
+	struct clock_event_device *__safec_nullable bc = tick_broadcast_device.evtdev;
 	unsigned long flags;
 	int ret = 0;
 
@@ -364,7 +377,7 @@ static bool tick_do_broadcast(struct cpumask *mask)
 	 * Check, if the current cpu is in the mask
 	 */
 	if (cpumask_test_cpu(cpu, mask)) {
-		struct clock_event_device *bc = tick_broadcast_device.evtdev;
+		struct clock_event_device *__safec_nullable bc = tick_broadcast_device.evtdev;
 
 		cpumask_clear_cpu(cpu, mask);
 		/*
@@ -379,10 +392,12 @@ static bool tick_do_broadcast(struct cpumask *mask)
 		 *         local_handler()
 		 *	     expire_hrtimers()
 		 */
-		local = !(bc->features & CLOCK_EVT_FEAT_HRTIMER);
+		local = !bc || !(bc->features & CLOCK_EVT_FEAT_HRTIMER);
 	}
 
 	if (!cpumask_empty(mask)) {
+		struct clock_event_device *__safec_nullable evt;
+
 		/*
 		 * It might be necessary to actually check whether the devices
 		 * have different broadcast functions. For now, just use the
@@ -390,7 +405,9 @@ static bool tick_do_broadcast(struct cpumask *mask)
 		 * misfeature only on x86 (lapic)
 		 */
 		td = &per_cpu(tick_cpu_device, cpumask_first(mask));
-		td->evtdev->broadcast(mask);
+		evt = td->evtdev;
+		if (evt && evt->broadcast)
+			evt->broadcast(mask);
 	}
 	return local;
 }
@@ -411,13 +428,20 @@ static bool tick_do_periodic_broadcast(void)
 static void tick_handle_periodic_broadcast(struct clock_event_device *dev)
 {
 	struct tick_device *td = this_cpu_ptr(&tick_cpu_device);
+	struct clock_event_device *__safec_nullable bc;
+	struct clock_event_device *__safec_nullable evt;
 	bool bc_local;
 
 	raw_spin_lock(&tick_broadcast_lock);
-	tick_broadcast_device.evtdev->next_event_forced = 0;
+	bc = tick_broadcast_device.evtdev;
+	if (!bc) {
+		raw_spin_unlock(&tick_broadcast_lock);
+		return;
+	}
+	bc->next_event_forced = 0;
 
 	/* Handle spurious interrupts gracefully */
-	if (clockevent_state_shutdown(tick_broadcast_device.evtdev)) {
+	if (clockevent_state_shutdown(bc)) {
 		raw_spin_unlock(&tick_broadcast_lock);
 		return;
 	}
@@ -436,8 +460,9 @@ static void tick_handle_periodic_broadcast(struct clock_event_device *dev)
 	 * tick_broadcast_lock because the handler might deadlock when
 	 * trying to switch to oneshot mode.
 	 */
-	if (bc_local)
-		td->evtdev->event_handler(td->evtdev);
+	evt = td->evtdev;
+	if (bc_local && evt && evt->event_handler)
+		evt->event_handler(evt);
 }
 
 /**
@@ -449,7 +474,8 @@ static void tick_handle_periodic_broadcast(struct clock_event_device *dev)
  */
 void tick_broadcast_control(enum tick_broadcast_mode mode)
 {
-	struct clock_event_device *bc, *dev;
+	struct clock_event_device *__safec_nullable bc;
+	struct clock_event_device *__safec_nullable dev;
 	struct tick_device *td;
 	int cpu, bc_stopped;
 	unsigned long flags;
@@ -535,7 +561,7 @@ void tick_set_periodic_handler(struct clock_event_device *dev, int broadcast)
 #ifdef CONFIG_HOTPLUG_CPU
 static void tick_shutdown_broadcast(void)
 {
-	struct clock_event_device *bc = tick_broadcast_device.evtdev;
+	struct clock_event_device *__safec_nullable bc = tick_broadcast_device.evtdev;
 
 	if (tick_broadcast_device.mode == TICKDEV_MODE_PERIODIC) {
 		if (bc && cpumask_empty(tick_broadcast_mask))
@@ -560,7 +586,7 @@ void tick_broadcast_offline(unsigned int cpu)
 
 void tick_suspend_broadcast(void)
 {
-	struct clock_event_device *bc;
+	struct clock_event_device *__safec_nullable bc;
 	unsigned long flags;
 
 	raw_spin_lock_irqsave(&tick_broadcast_lock, flags);
@@ -590,7 +616,7 @@ bool tick_resume_check_broadcast(void)
 
 void tick_resume_broadcast(void)
 {
-	struct clock_event_device *bc;
+	struct clock_event_device *__safec_nullable bc;
 	unsigned long flags;
 
 	raw_spin_lock_irqsave(&tick_broadcast_lock, flags);
@@ -653,11 +679,11 @@ static void tick_broadcast_set_affinity(struct clock_event_device *bc,
 	if (!(bc->features & CLOCK_EVT_FEAT_DYNIRQ))
 		return;
 
-	if (cpumask_equal(bc->cpumask, cpumask))
+	if (bc->cpumask && cpumask_equal(bc->cpumask, cpumask))
 		return;
 
 	bc->cpumask = cpumask;
-	irq_set_affinity(bc->irq, bc->cpumask);
+	irq_set_affinity(bc->irq, cpumask);
 }
 
 static void tick_broadcast_set_event(struct clock_event_device *bc, int cpu,
@@ -776,7 +802,8 @@ static void tick_handle_oneshot_broadcast(struct clock_event_device *dev)
 
 	if (bc_local) {
 		td = this_cpu_ptr(&tick_cpu_device);
-		td->evtdev->event_handler(td->evtdev);
+		if (td->evtdev->event_handler)
+			td->evtdev->event_handler(td->evtdev);
 	}
 }
 
@@ -810,14 +837,22 @@ static int ___tick_broadcast_oneshot_control(enum tick_broadcast_state state,
 					     struct tick_device *td,
 					     int cpu)
 {
-	struct clock_event_device *bc, *dev = td->evtdev;
+	struct clock_event_device *__safec_nullable bc;
+	struct clock_event_device *__safec_nullable dev = td->evtdev;
 	int ret = 0;
 	ktime_t now;
+
+	if (!dev)
+		return -ENODEV;
 
 	raw_spin_lock(&tick_broadcast_lock);
 	bc = tick_broadcast_device.evtdev;
 
 	if (state == TICK_BROADCAST_ENTER) {
+		if (!bc) {
+			ret = -EBUSY;
+			goto out;
+		}
 		/*
 		 * If the current CPU owns the hrtimer broadcast
 		 * mechanism, it cannot go deep idle and we do not add
@@ -1036,7 +1071,7 @@ static inline ktime_t tick_get_next_period(void)
  * @bc: the broadcast device
  * @from_periodic: true if called from periodic mode
  */
-static void tick_broadcast_setup_oneshot(struct clock_event_device *bc,
+static void tick_broadcast_setup_oneshot(struct clock_event_device *__safec_nullable bc,
 					 bool from_periodic)
 {
 	int cpu = smp_processor_id();
@@ -1139,7 +1174,7 @@ static void tick_broadcast_setup_oneshot(struct clock_event_device *bc,
  */
 void tick_broadcast_switch_to_oneshot(void)
 {
-	struct clock_event_device *bc;
+	struct clock_event_device *__safec_nullable bc;
 	enum tick_device_mode oldmode;
 	unsigned long flags;
 
@@ -1157,7 +1192,7 @@ void tick_broadcast_switch_to_oneshot(void)
 #ifdef CONFIG_HOTPLUG_CPU
 void hotplug_cpu__broadcast_tick_pull(int deadcpu)
 {
-	struct clock_event_device *bc;
+	struct clock_event_device *__safec_nullable bc;
 	unsigned long flags;
 
 	raw_spin_lock_irqsave(&tick_broadcast_lock, flags);

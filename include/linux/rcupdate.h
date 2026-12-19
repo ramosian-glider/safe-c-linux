@@ -499,6 +499,46 @@ context_unsafe(								\
  */
 #define unrcu_pointer(p) __unrcu_pointer(p, __UNIQUE_ID(rcu))
 
+#ifdef __SAFE_C__
+#define __rcu_access_pointer(p, local, space) \
+({ \
+	TYPEOF_UNQUAL(p) local; \
+	__unsafe { local = READ_ONCE(p); } \
+	local; \
+})
+#define __rcu_dereference_check(p, local, c, space) \
+({ \
+	TYPEOF_UNQUAL(p) local; \
+	__unsafe { local = READ_ONCE(p); } \
+	RCU_LOCKDEP_WARN(!(c), "suspicious rcu_dereference_check() usage"); \
+	local; \
+})
+#define __rcu_dereference_protected(p, local, c, space) \
+({ \
+	RCU_LOCKDEP_WARN(!(c), "suspicious rcu_dereference_protected() usage"); \
+	(p); \
+})
+#define __rcu_dereference_raw(p, local) \
+({ \
+	TYPEOF_UNQUAL(p) local; \
+	__unsafe { local = READ_ONCE(p); } \
+	local; \
+})
+#define rcu_dereference_raw(p) __rcu_dereference_raw(p, __UNIQUE_ID(rcu))
+
+#define RCU_INITIALIZER(v) (v)
+
+#define rcu_assign_pointer(p, v)					      \
+do {									      \
+	__unsafe {							      \
+		uintptr_t _r_a_p__v = (uintptr_t)(v);			      \
+		if (__builtin_constant_p(v) && (_r_a_p__v) == (uintptr_t)NULL) \
+			WRITE_ONCE((p), (__typeof__(p))NULL);		      \
+		else							      \
+			smp_store_release(&(p), (__typeof__(p))__builtin_unsafe_forge_single((const void *)_r_a_p__v)); \
+	}								      \
+} while (0)
+#else
 #define __rcu_access_pointer(p, local, space) context_unsafe( \
 ({ \
 	typeof(*p) *local = (typeof(*p) *__force)READ_ONCE(p); \
@@ -574,6 +614,7 @@ context_unsafe(							      \
 	else								      \
 		smp_store_release(&p, RCU_INITIALIZER((typeof(p))_r_a_p__v)); \
 )
+#endif
 
 /**
  * rcu_replace_pointer() - replace an RCU pointer, returning its old value
@@ -1182,7 +1223,13 @@ do {										\
  */
 static inline void rcu_head_init(struct rcu_head *rhp)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		rhp->func = __unsafe_forge_single(rcu_callback_t, ~0UL);
+	}
+#else
 	rhp->func = (rcu_callback_t)~0L;
+#endif
 }
 
 /**
@@ -1202,10 +1249,20 @@ static inline bool
 rcu_head_after_call_rcu(struct rcu_head *rhp, rcu_callback_t f)
 {
 	rcu_callback_t func = READ_ONCE(rhp->func);
+#ifdef __SAFE_C__
+	bool __not_init;
+#endif
 
 	if (func == f)
 		return true;
+#ifdef __SAFE_C__
+	__unsafe {
+		__not_init = (func != __unsafe_forge_single(rcu_callback_t, ~0UL));
+	}
+	WARN_ON_ONCE(__not_init);
+#else
 	WARN_ON_ONCE(func != (rcu_callback_t)~0L);
+#endif
 	return false;
 }
 

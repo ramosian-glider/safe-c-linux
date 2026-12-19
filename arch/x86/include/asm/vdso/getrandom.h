@@ -20,9 +20,11 @@ static __always_inline ssize_t getrandom_syscall(void *buffer, size_t len, unsig
 {
 	long ret;
 
-	asm ("syscall" : "=a" (ret) :
-	     "0" (__NR_getrandom), "D" (buffer), "S" (len), "d" (flags) :
-	     "rcx", "r11", "memory");
+	__unsafe {
+		asm ("syscall" : "=a" (ret) :
+		     "0" (__NR_getrandom), "D" (buffer), "S" (len), "d" (flags) :
+		     "rcx", "r11", "memory");
+	}
 
 	return ret;
 }

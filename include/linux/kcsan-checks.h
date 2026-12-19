@@ -205,6 +205,7 @@ static inline void kcsan_set_access_mask(unsigned long mask) { }
 
 struct kcsan_scoped_access { };
 #define __kcsan_cleanup_scoped __maybe_unused
+__unsafe
 static inline struct kcsan_scoped_access *
 kcsan_begin_scoped_access(const volatile void *ptr, size_t size, int type,
 			  struct kcsan_scoped_access *sa) { return sa; }
@@ -307,8 +308,13 @@ static inline void __kcsan_disable_current(void) { }
  * @ptr: address of access
  * @size: size of access
  */
+#if defined(__SAFE_C__) && !defined(CONFIG_KCSAN)
+#define kcsan_check_write(ptr, size)                                           \
+	kcsan_check_access(ptr, size, KCSAN_ACCESS_WRITE)
+#else
 #define kcsan_check_write(ptr, size)                                           \
 	kcsan_check_access(absolute_pointer(ptr), size, KCSAN_ACCESS_WRITE)
+#endif
 
 /**
  * kcsan_check_read_write - check regular read-write access for races
@@ -330,8 +336,13 @@ static inline void __kcsan_disable_current(void) { }
 #else
 #define kcsan_check_atomic_read(ptr, size)                                     \
 	kcsan_check_access(ptr, size, KCSAN_ACCESS_ATOMIC)
+#if defined(__SAFE_C__) && !defined(CONFIG_KCSAN)
+#define kcsan_check_atomic_write(ptr, size)                                    \
+	kcsan_check_access(ptr, size, KCSAN_ACCESS_ATOMIC | KCSAN_ACCESS_WRITE)
+#else
 #define kcsan_check_atomic_write(ptr, size)                                    \
 	kcsan_check_access(absolute_pointer(ptr), size, KCSAN_ACCESS_ATOMIC | KCSAN_ACCESS_WRITE)
+#endif
 #define kcsan_check_atomic_read_write(ptr, size)                               \
 	kcsan_check_access(ptr, size, KCSAN_ACCESS_ATOMIC | KCSAN_ACCESS_WRITE | KCSAN_ACCESS_COMPOUND)
 #endif

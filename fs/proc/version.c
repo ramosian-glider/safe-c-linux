@@ -9,10 +9,13 @@
 
 static int version_proc_show(struct seq_file *m, void *v)
 {
-	seq_printf(m, linux_proc_banner,
-		utsname()->sysname,
-		utsname()->release,
-		utsname()->version);
+	__unsafe {
+		seq_printf(m, __unsafe_forge_null_terminated(const char *,
+							     linux_proc_banner),
+			   utsname()->sysname,
+			   utsname()->release,
+			   utsname()->version);
+	}
 	return 0;
 }
 
@@ -20,7 +23,9 @@ static int __init proc_version_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = proc_create_single("version", 0, NULL, version_proc_show);
+	__unsafe {
+		pde = proc_create_single("version", 0, NULL, version_proc_show);
+	}
 	pde_make_permanent(pde);
 	return 0;
 }

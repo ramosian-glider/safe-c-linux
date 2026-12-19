@@ -94,8 +94,8 @@ int register_mii_tstamp_controller(struct device *device,
 
 void unregister_mii_tstamp_controller(struct device *device);
 
-struct mii_timestamper *register_mii_timestamper(struct device_node *node,
-						 unsigned int port);
+struct mii_timestamper *__safec_nullable register_mii_timestamper(struct device_node *node,
+								    unsigned int port);
 
 void unregister_mii_timestamper(struct mii_timestamper *mii_ts);
 
@@ -113,8 +113,8 @@ static inline void unregister_mii_tstamp_controller(struct device *device)
 }
 
 static inline
-struct mii_timestamper *register_mii_timestamper(struct device_node *node,
-						 unsigned int port)
+struct mii_timestamper *__safec_nullable register_mii_timestamper(struct device_node *node,
+								    unsigned int port)
 {
 	return NULL;
 }

@@ -87,8 +87,8 @@ struct shmem_sb_info {
 	bool full_inums;	    /* If i_ino should be uint or ino_t */
 	bool noswap;		    /* ignores VM reclaim / swap requests */
 	ino_t next_ino;		    /* The next per-sb inode number to use */
-	ino_t __percpu *ino_batch;  /* The next per-cpu inode number to use */
-	struct mempolicy *mpol;     /* default memory policy for mappings */
+	ino_t __percpu *__safec_nullable ino_batch;  /* The next per-cpu inode number to use */
+	struct mempolicy *__safec_nullable mpol;     /* default memory policy for mappings */
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	struct list_lru shrinklist; /* List of shrinkable inodes */
 #endif
@@ -104,7 +104,15 @@ static inline struct shmem_inode_info *SHMEM_I(struct inode *inode)
 /*
  * Functions in mm/shmem.c called directly from elsewhere:
  */
+#ifdef __SAFE_C__
+#ifdef CONFIG_TMPFS_QUOTA
+extern const struct fs_parameter_spec shmem_fs_parameters[22];
+#else
+extern const struct fs_parameter_spec shmem_fs_parameters[15];
+#endif
+#else
 extern const struct fs_parameter_spec shmem_fs_parameters[];
+#endif
 extern void shmem_init(void);
 extern int shmem_init_fs_context(struct fs_context *fc);
 struct file *shmem_file_setup(const char *name, loff_t size, vma_flags_t flags);
@@ -113,8 +121,9 @@ extern struct file *shmem_file_setup_with_mnt(struct vfsmount *mnt,
 		const char *name, loff_t size, vma_flags_t flags);
 int shmem_zero_setup(struct vm_area_struct *vma);
 int shmem_zero_setup_desc(struct vm_area_desc *desc);
-extern unsigned long shmem_get_unmapped_area(struct file *, unsigned long addr,
-		unsigned long len, unsigned long pgoff, unsigned long flags);
+extern unsigned long shmem_get_unmapped_area(struct file *__safec_nullable,
+		unsigned long addr, unsigned long len, unsigned long pgoff,
+		unsigned long flags);
 extern int shmem_lock(struct file *file, int lock, struct ucounts *ucounts);
 #ifdef CONFIG_SHMEM
 bool shmem_file(struct file *file);
@@ -139,12 +148,12 @@ int shmem_unuse(unsigned int type);
 
 #if defined(CONFIG_TRANSPARENT_HUGEPAGE) && defined(CONFIG_SHMEM)
 unsigned long shmem_allowable_huge_orders(struct inode *inode,
-				struct vm_area_struct *vma, pgoff_t index,
+				struct vm_area_struct *__safec_nullable vma, pgoff_t index,
 				loff_t write_end, bool shmem_huge_force);
 bool shmem_hpage_pmd_enabled(void);
 #else
 static inline unsigned long shmem_allowable_huge_orders(struct inode *inode,
-				struct vm_area_struct *vma, pgoff_t index,
+				struct vm_area_struct *__safec_nullable vma, pgoff_t index,
 				loff_t write_end, bool shmem_huge_force)
 {
 	return 0;

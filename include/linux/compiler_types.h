@@ -17,6 +17,60 @@
 
 #ifndef __ASSEMBLY__
 
+#ifdef __SAFE_C__
+#include <safec.h>
+#define __safec_nullable _Nullable
+#define __safec_noescape _Noescape
+#define __safec_bidi_indexable __bidi_indexable
+#define __safec_counted_by(x) __counted_by(x)
+#define __safec_counted_by_or_null(x) __counted_by_or_null(x)
+#define __safec_sized_by(x) __sized_by(x)
+#define __safec_sized_by_or_null(x) __sized_by_or_null(x)
+#define __safec_null_terminated __null_terminated
+#define __safec_set(p, c, np, nc) _Set(p, c, np, nc)
+#else
+#define __safec_nullable
+#define __safec_noescape
+#define __safec_bidi_indexable
+#define __safec_counted_by(x)
+#define __safec_counted_by_or_null(x)
+#define __safec_sized_by(x)
+#define __safec_sized_by_or_null(x)
+#define __safec_null_terminated
+#define __safec_set(p, c, np, nc) ((void)((p) = (np), (c) = (nc)))
+#define __unsafe
+#define __single
+#define __indexable
+#define __bidi_indexable
+#define __unsafe_indexable
+#define __null_terminated
+#define __terminated_by(x)
+#define __counted_by_or_null(x)
+#define __sized_by(x)
+#define __sized_by_or_null(x)
+#define __ended_by(x)
+#define _Static
+#define _Unchecked
+#define _Noescape
+#define _Owned
+#define _Send
+#define _Empties
+#define _Private
+#define _View
+#define _Until_next_call
+#define __bounds_proven
+#define __bounds_unproven
+#define _No_bounds_checks
+#define _Set(ptr, count, new_ptr, new_count) \
+	((void)((ptr) = (new_ptr), (count) = (new_count)))
+#define __unsafe_forge_single(T, P)			((T)(P))
+#define __unsafe_forge_bidi_indexable(T, P, S)		((T)(P))
+#define __unsafe_forge_null_terminated(T, P)		((T)(P))
+#define __null_terminated_to_indexable(P)		(P)
+#define __unsafe_null_terminated_to_indexable(P)	(P)
+#define __unsafe_null_terminated_from_indexable(P, ...) (P)
+#endif
+
 /*
  * C23 introduces "auto" as a standard way to define type-inferred
  * variables, but "auto" has been a (useless) keyword even since K&R C,
@@ -188,8 +242,13 @@ static inline void __chk_io_ptr(const volatile void __iomem *ptr) { }
 #endif
 
 struct ftrace_branch_data {
+#ifdef __SAFE_C__
+	const char *_Static func;
+	const char *_Static file;
+#else
 	const char *func;
 	const char *file;
+#endif
 	unsigned line;
 	union {
 		struct {
@@ -209,7 +268,10 @@ struct ftrace_likely_data {
 	unsigned long			constant;
 };
 
-#if defined(CC_USING_HOTPATCH)
+#ifdef __SAFE_C__
+/* Safe C rejects __no_instrument_function__ / hotpatch / patchable_function_entry on inline functions */
+#define notrace
+#elif defined(CC_USING_HOTPATCH)
 #define notrace			__attribute__((hotpatch(0, 0)))
 #elif defined(CC_USING_PATCHABLE_FUNCTION_ENTRY)
 #define notrace			__attribute__((patchable_function_entry(0, 0)))
@@ -373,9 +435,13 @@ struct ftrace_likely_data {
  * https://github.com/llvm/llvm-project/pull/112636
  */
 #ifdef CONFIG_CC_HAS_COUNTED_BY
-# define __counted_by(member)		__attribute__((__counted_by__(member)))
+# ifndef __counted_by
+#  define __counted_by(member)		__attribute__((__counted_by__(member)))
+# endif
 #else
-# define __counted_by(member)
+# ifndef __counted_by
+#  define __counted_by(member)
+# endif
 #endif
 
 /*
@@ -400,7 +466,7 @@ struct ftrace_likely_data {
  *
  * gcc: https://gcc.gnu.org/bugzilla/show_bug.cgi?id=117178
  */
-#ifdef CONFIG_CC_HAS_MULTIDIMENSIONAL_NONSTRING
+#if defined(CONFIG_CC_HAS_MULTIDIMENSIONAL_NONSTRING) && !defined(__SAFE_C__)
 # define __nonstring_array		__attribute__((__nonstring__))
 #else
 # define __nonstring_array
@@ -434,7 +500,7 @@ struct ftrace_likely_data {
 
 /* Section for code which can't be instrumented at all */
 #define __noinstr_section(section)					\
-	noinline notrace __attribute((__section__(section)))		\
+	noinline notrace __section(section)				\
 	__no_kcsan __no_sanitize_address __no_profile __no_sanitize_coverage \
 	__no_sanitize_memory
 
@@ -546,7 +612,7 @@ struct ftrace_likely_data {
  * clang: https://clang.llvm.org/docs/LanguageExtensions.html#builtin-counted-by-ref
  */
 #if __has_builtin(__builtin_counted_by_ref) && \
-    !defined(CONFIG_CC_HAS_BROKEN_COUNTED_BY_REF)
+    !defined(CONFIG_CC_HAS_BROKEN_COUNTED_BY_REF) && !defined(__SAFE_C__)
 /**
  * __flex_counter() - Get pointer to counter member for the given
  *                    flexible array, if it was annotated with __counted_by()

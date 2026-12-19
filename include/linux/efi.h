@@ -51,7 +51,9 @@ typedef u16 efi_char16_t;		/* UNICODE character */
 typedef u64 efi_physical_addr_t;
 typedef void *efi_handle_t;
 
-#if defined(CONFIG_X86_64)
+#if defined(__SAFE_C__) && !defined(CONFIG_EFI)
+#define __efiapi
+#elif defined(CONFIG_X86_64)
 #define __efiapi __attribute__((ms_abi))
 #elif defined(CONFIG_X86_32)
 #define __efiapi __attribute__((regparm(0)))
@@ -72,7 +74,13 @@ typedef void *efi_handle_t;
  * a mistake, given that no code seems to exist that actually enforces that
  * or relies on it.
  */
+#ifdef __SAFE_C__
+typedef struct {
+	__u8 b[16];
+} __aligned(__alignof__(u32)) efi_guid_t;
+#else
 typedef guid_t efi_guid_t __aligned(__alignof__(u32));
+#endif
 
 #define EFI_GUID(a, b, c, d...) ((efi_guid_t){ {				\
 	(a) & 0xff, ((a) >> 8) & 0xff, ((a) >> 16) & 0xff, ((a) >> 24) & 0xff,	\
@@ -286,7 +294,8 @@ typedef efi_status_t efi_set_time_t (efi_time_t *tm);
 typedef efi_status_t efi_get_wakeup_time_t (efi_bool_t *enabled, efi_bool_t *pending,
 					    efi_time_t *tm);
 typedef efi_status_t efi_set_wakeup_time_t (efi_bool_t enabled, efi_time_t *tm);
-typedef efi_status_t efi_get_variable_t (efi_char16_t *name, efi_guid_t *vendor, u32 *attr,
+typedef efi_status_t efi_get_variable_t (efi_char16_t *name, efi_guid_t *vendor,
+					 u32 *__safec_nullable attr,
 					 unsigned long *data_size, void *data);
 typedef efi_status_t efi_get_next_variable_t (unsigned long *name_size, efi_char16_t *name,
 					      efi_guid_t *vendor);
@@ -863,7 +872,7 @@ static inline bool efi_enabled(int feature)
 {
 	return test_bit(feature, &efi.flags) != 0;
 }
-extern void efi_reboot(enum reboot_mode reboot_mode, const char *__unused);
+extern void efi_reboot(enum reboot_mode reboot_mode, const char *__safec_nullable __unused);
 
 bool __pure __efi_soft_reserve_enabled(void);
 
@@ -884,7 +893,7 @@ static inline bool efi_enabled(int feature)
 	return false;
 }
 static inline void
-efi_reboot(enum reboot_mode reboot_mode, const char *__unused) {}
+efi_reboot(enum reboot_mode reboot_mode, const char *__safec_nullable __unused) {}
 
 static inline bool efi_soft_reserve_enabled(void)
 {
@@ -1117,7 +1126,7 @@ efi_status_t efivar_query_variable_info(u32 attr, u64 *storage_space,
 					u64 *max_variable_size);
 
 #if IS_ENABLED(CONFIG_EFI_CAPSULE_LOADER)
-extern bool efi_capsule_pending(int *reset_type);
+extern bool efi_capsule_pending(int *__safec_nullable reset_type);
 
 extern int efi_capsule_supported(efi_guid_t guid, u32 flags,
 				 size_t size, int *reset);
@@ -1125,7 +1134,7 @@ extern int efi_capsule_supported(efi_guid_t guid, u32 flags,
 extern int efi_capsule_update(efi_capsule_header_t *capsule,
 			      phys_addr_t *pages);
 #else
-static inline bool efi_capsule_pending(int *reset_type) { return false; }
+static inline bool efi_capsule_pending(int *__safec_nullable reset_type) { return false; }
 #endif
 
 #ifdef CONFIG_EFI
@@ -1153,9 +1162,12 @@ enum efi_secureboot_mode efi_get_secureboot_mode(efi_get_variable_t *get_var)
 	u8 secboot, setupmode = 0;
 	efi_status_t status;
 	unsigned long size;
+	efi_char16_t secboot_name[] = L"SecureBoot";
+	efi_char16_t setupmode_name[] = L"SetupMode";
+	efi_guid_t global_var_guid = EFI_GLOBAL_VARIABLE_GUID;
 
 	size = sizeof(secboot);
-	status = get_var(L"SecureBoot", &EFI_GLOBAL_VARIABLE_GUID, NULL, &size,
+	status = get_var(secboot_name, &global_var_guid, NULL, &size,
 			 &secboot);
 	if (status == EFI_NOT_FOUND)
 		return efi_secureboot_mode_disabled;
@@ -1163,7 +1175,7 @@ enum efi_secureboot_mode efi_get_secureboot_mode(efi_get_variable_t *get_var)
 		return efi_secureboot_mode_unknown;
 
 	size = sizeof(setupmode);
-	get_var(L"SetupMode", &EFI_GLOBAL_VARIABLE_GUID, NULL, &size, &setupmode);
+	get_var(setupmode_name, &global_var_guid, NULL, &size, &setupmode);
 	if (secboot == 0 || setupmode == 1)
 		return efi_secureboot_mode_disabled;
 	return efi_secureboot_mode_enabled;
@@ -1322,17 +1334,17 @@ struct efi_mokvar_table_entry {
 
 #ifdef CONFIG_LOAD_UEFI_KEYS
 extern void __init efi_mokvar_table_init(void);
-extern struct efi_mokvar_table_entry *efi_mokvar_entry_next(
+extern struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_next(
 			struct efi_mokvar_table_entry **mokvar_entry);
-extern struct efi_mokvar_table_entry *efi_mokvar_entry_find(const char *name);
+extern struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_find(const char *name);
 #else
 static inline void efi_mokvar_table_init(void) { }
-static inline struct efi_mokvar_table_entry *efi_mokvar_entry_next(
+static inline struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_next(
 			struct efi_mokvar_table_entry **mokvar_entry)
 {
 	return NULL;
 }
-static inline struct efi_mokvar_table_entry *efi_mokvar_entry_find(
+static inline struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_find(
 			const char *name)
 {
 	return NULL;

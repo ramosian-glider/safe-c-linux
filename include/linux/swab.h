@@ -21,28 +21,36 @@
 # define swahw32s __swahw32s
 # define swahb32s __swahb32s
 
-static inline void swab16_array(u16 *buf, unsigned int words)
+#ifdef __SAFE_C__
+#define __safec_swab_cb(n) __counted_by(n)
+#else
+#define __safec_swab_cb(n)
+#endif
+
+static inline void swab16_array(u16 *__safec_swab_cb(words) buf, unsigned int words)
 {
-	while (words--) {
-		swab16s(buf);
-		buf++;
-	}
+	unsigned int i;
+
+	for (i = 0; i < words; i++)
+		swab16s(&buf[i]);
 }
 
-static inline void swab32_array(u32 *buf, unsigned int words)
+static inline void swab32_array(u32 *__safec_swab_cb(words) buf, unsigned int words)
 {
-	while (words--) {
-		swab32s(buf);
-		buf++;
-	}
+	unsigned int i;
+
+	for (i = 0; i < words; i++)
+		swab32s(&buf[i]);
 }
 
-static inline void swab64_array(u64 *buf, unsigned int words)
+static inline void swab64_array(u64 *__safec_swab_cb(words) buf, unsigned int words)
 {
-	while (words--) {
-		swab64s(buf);
-		buf++;
-	}
+	unsigned int i;
+
+	for (i = 0; i < words; i++)
+		swab64s(&buf[i]);
 }
+
+#undef __safec_swab_cb
 
 #endif /* _LINUX_SWAB_H */

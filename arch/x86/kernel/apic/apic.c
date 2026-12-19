@@ -135,8 +135,19 @@ static int __init parse_lapic(char *arg)
 {
 	if (IS_ENABLED(CONFIG_X86_32) && !arg)
 		force_enable_local_apic = 1;
-	else if (arg && !strncmp(arg, "notscdeadline", 13))
-		setup_clear_cpu_cap(X86_FEATURE_TSC_DEADLINE_TIMER);
+	else if (arg) {
+#ifdef __SAFE_C__
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, arg);
+		}
+#else
+		const char *s = arg;
+#endif
+		if (!strncmp(s, "notscdeadline", 13))
+			setup_clear_cpu_cap(X86_FEATURE_TSC_DEADLINE_TIMER);
+	}
 	return 0;
 }
 early_param("lapic", parse_lapic);
@@ -305,7 +316,7 @@ static void __setup_APIC_LVTT(unsigned int clocks, int oneshot, int irqen)
 		 * writing to the APIC LVTT and TSC_DEADLINE MSR isn't serialized.
 		 * According to Intel, MFENCE can do the serialization here.
 		 */
-		asm volatile("mfence" : : : "memory");
+		__unsafe { asm volatile("mfence" : : : "memory"); }
 		return;
 	}
 
@@ -657,10 +668,7 @@ static __initdata unsigned long long lapic_cal_tsc1, lapic_cal_tsc2;
 static __initdata u32 lapic_cal_pm1, lapic_cal_pm2;
 static __initdata unsigned long lapic_cal_j1, lapic_cal_j2;
 
-/*
- * Temporary interrupt handler and polled calibration function.
- */
-static void __init lapic_cal_handler(struct clock_event_device *dev)
+static void __init lapic_cal_sample(void)
 {
 	unsigned long long tsc = 0;
 	long tapic = apic_read(APIC_TMCCT);
@@ -686,6 +694,14 @@ static void __init lapic_cal_handler(struct clock_event_device *dev)
 		lapic_cal_j2 = jiffies;
 		break;
 	}
+}
+
+/*
+ * Temporary interrupt handler and polled calibration function.
+ */
+static void __init lapic_cal_handler(struct clock_event_device *dev)
+{
+	lapic_cal_sample();
 }
 
 static int __init
@@ -879,7 +895,7 @@ static int __init calibrate_APIC_clock(void)
 
 		/* Invoke the calibration routine */
 		local_irq_disable();
-		lapic_cal_handler(NULL);
+		lapic_cal_sample();
 		local_irq_enable();
 	}
 
@@ -2393,7 +2409,7 @@ static struct {
 	unsigned int apic_cmci;
 } apic_pm_state;
 
-static int lapic_suspend(void *data)
+static int lapic_suspend(void *__safec_nullable data)
 {
 	unsigned long flags;
 	int maxlvt;
@@ -2441,7 +2457,7 @@ static int lapic_suspend(void *data)
 	return 0;
 }
 
-static void lapic_resume(void *data)
+static void lapic_resume(void *__safec_nullable data)
 {
 	struct msr val;
 	unsigned long flags;
@@ -2645,6 +2661,26 @@ static int __init apic_set_verbosity(char *arg)
 		return 0;
 	}
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, arg);
+		}
+		if (strcmp("debug", s) == 0)
+			apic_verbosity = APIC_DEBUG;
+		else if (strcmp("verbose", s) == 0)
+			apic_verbosity = APIC_VERBOSE;
+#ifdef CONFIG_X86_64
+		else {
+			pr_warn("APIC Verbosity level %s not recognised"
+				" use apic=verbose or apic=debug\n", s);
+			return -EINVAL;
+		}
+#endif
+	}
+#else
 	if (strcmp("debug", arg) == 0)
 		apic_verbosity = APIC_DEBUG;
 	else if (strcmp("verbose", arg) == 0)
@@ -2655,6 +2691,7 @@ static int __init apic_set_verbosity(char *arg)
 			" use apic=verbose or apic=debug\n", arg);
 		return -EINVAL;
 	}
+#endif
 #endif
 
 	return 0;
@@ -2685,6 +2722,25 @@ static int __init apic_set_extnmi(char *arg)
 	if (!arg)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, arg);
+		}
+		if (!strncmp("all", s, 3))
+			apic_extnmi = APIC_EXTNMI_ALL;
+		else if (!strncmp("none", s, 4))
+			apic_extnmi = APIC_EXTNMI_NONE;
+		else if (!strncmp("bsp", s, 3))
+			apic_extnmi = APIC_EXTNMI_BSP;
+		else {
+			pr_warn("Unknown external NMI delivery mode `%s' ignored\n", s);
+			return -EINVAL;
+		}
+	}
+#else
 	if (!strncmp("all", arg, 3))
 		apic_extnmi = APIC_EXTNMI_ALL;
 	else if (!strncmp("none", arg, 4))
@@ -2695,6 +2751,7 @@ static int __init apic_set_extnmi(char *arg)
 		pr_warn("Unknown external NMI delivery mode `%s' ignored\n", arg);
 		return -EINVAL;
 	}
+#endif
 
 	return 0;
 }

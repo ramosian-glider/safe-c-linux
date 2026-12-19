@@ -29,7 +29,11 @@
 #define ASM_ENDBR	"endbr32\n\t"
 #endif
 
+#ifdef __SAFE_C__
+#define __noendbr
+#else
 #define __noendbr	__attribute__((nocf_check))
+#endif
 
 /*
  * Create a dummy function pointer reference to prevent objtool from marking
@@ -41,6 +45,7 @@
 	_ASM_PTR fname "\n\t"				\
 	".popsection\n\t"
 
+__unsafe
 static __always_inline __attribute_const__ u32 gen_endbr(void)
 {
 	u32 endbr;

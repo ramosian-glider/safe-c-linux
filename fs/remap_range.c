@@ -169,8 +169,10 @@ static struct folio *vfs_dedupe_get_folio(struct file *file, loff_t pos)
 static void vfs_lock_two_folios(struct folio *folio1, struct folio *folio2)
 {
 	/* Always lock in order of increasing index. */
-	if (folio1->index > folio2->index)
-		swap(folio1, folio2);
+	__unsafe {
+		if (folio1->index > folio2->index)
+			swap(folio1, folio2);
+	}
 
 	folio_lock(folio1);
 	if (folio1 != folio2)
@@ -198,7 +200,7 @@ static int vfs_dedupe_file_range_compare(struct file *src, loff_t srcoff,
 
 	while (len) {
 		struct folio *src_folio, *dst_folio;
-		void *src_addr, *dst_addr;
+		void *__single src_addr, *__single dst_addr;
 		loff_t cmp_len = min(PAGE_SIZE - offset_in_page(srcoff),
 				     PAGE_SIZE - offset_in_page(dstoff));
 
@@ -225,11 +227,13 @@ static int vfs_dedupe_file_range_compare(struct file *src, loff_t srcoff,
 		 * mapped to the file data we're interested in.  If not,
 		 * someone is invalidating pages on us and we lose.
 		 */
-		if (!folio_test_uptodate(src_folio) || !folio_test_uptodate(dst_folio) ||
-		    src_folio->mapping != src->f_mapping ||
-		    dst_folio->mapping != dest->f_mapping) {
-			same = false;
-			goto unlock;
+		__unsafe {
+			if (!folio_test_uptodate(src_folio) || !folio_test_uptodate(dst_folio) ||
+			    src_folio->mapping != src->f_mapping ||
+			    dst_folio->mapping != dest->f_mapping) {
+				same = false;
+				goto unlock;
+			}
 		}
 
 		src_addr = kmap_local_folio(src_folio,
@@ -240,8 +244,16 @@ static int vfs_dedupe_file_range_compare(struct file *src, loff_t srcoff,
 		flush_dcache_folio(src_folio);
 		flush_dcache_folio(dst_folio);
 
-		if (memcmp(src_addr, dst_addr, cmp_len))
-			same = false;
+		__unsafe {
+			if (memcmp(__unsafe_forge_bidi_indexable(const void *,
+								 src_addr,
+								 cmp_len),
+				   __unsafe_forge_bidi_indexable(const void *,
+								 dst_addr,
+								 cmp_len),
+				   cmp_len))
+				same = false;
+		}
 
 		kunmap_local(dst_addr);
 		kunmap_local(src_addr);
@@ -530,12 +542,30 @@ int vfs_dedupe_file_range(struct file *file, struct file_dedupe_range *same)
 	len = min_t(u64, len, 1 << 30);
 
 	/* pre-format output fields to sane values */
+#ifdef __SAFE_C__
+	{
+		struct file_dedupe_range_info *__bidi_indexable info_arr;
+
+		__unsafe {
+			info_arr = __unsafe_forge_bidi_indexable(struct file_dedupe_range_info *,
+								 same->info,
+								 (size_t)count * sizeof(struct file_dedupe_range_info));
+		}
+		for (i = 0; i < count; i++) {
+			info_arr[i].bytes_deduped = 0ULL;
+			info_arr[i].status = FILE_DEDUPE_RANGE_SAME;
+		}
+		info = info_arr;
+	}
+	for (i = 0; i < count; i++, info++) {
+#else
 	for (i = 0; i < count; i++) {
 		same->info[i].bytes_deduped = 0ULL;
 		same->info[i].status = FILE_DEDUPE_RANGE_SAME;
 	}
 
 	for (i = 0, info = same->info; i < count; i++, info++) {
+#endif
 		CLASS(fd, dst_fd)(info->dest_fd);
 
 		if (fd_empty(dst_fd)) {

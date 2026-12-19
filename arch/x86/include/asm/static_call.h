@@ -67,6 +67,22 @@ extern bool __static_call_fixup(void *tramp, u8 op, void *dest);
 
 extern void __static_call_update_early(void *tramp, void *func);
 
+#ifdef __SAFE_C__
+#define static_call_update_early(name, _func)				\
+({									\
+	__unsafe {							\
+		typeof(&STATIC_CALL_TRAMP(name)) __safec_nullable __F = (_func); \
+		if (static_call_initialized) {				\
+			__static_call_update(&STATIC_CALL_KEY(name),	\
+					     STATIC_CALL_TRAMP_ADDR(name), __F);\
+		} else {						\
+			WRITE_ONCE(STATIC_CALL_KEY(name).func, _func);	\
+			__static_call_update_early(STATIC_CALL_TRAMP_ADDR(name),\
+						   __F);		\
+		}							\
+	}								\
+})
+#else
 #define static_call_update_early(name, _func)				\
 ({									\
 	typeof(&STATIC_CALL_TRAMP(name)) __F = (_func);			\
@@ -79,5 +95,6 @@ extern void __static_call_update_early(void *tramp, void *func);
 					   __F);			\
 	}								\
 })
+#endif
 
 #endif /* _ASM_STATIC_CALL_H */

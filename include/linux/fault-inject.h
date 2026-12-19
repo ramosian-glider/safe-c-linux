@@ -64,6 +64,9 @@ bool should_fail(struct fault_attr *attr, ssize_t size);
 #else /* CONFIG_FAULT_INJECTION */
 
 struct fault_attr {
+#ifdef __SAFE_C__
+	char __safec_pad;
+#endif
 };
 
 #define DECLARE_FAULT_ATTR(name) struct fault_attr name = {}
@@ -86,14 +89,14 @@ static inline bool should_fail(struct fault_attr *attr, ssize_t size)
 #ifdef CONFIG_FAULT_INJECTION_DEBUG_FS
 
 struct dentry *fault_create_debugfs_attr(const char *name,
-			struct dentry *parent, struct fault_attr *attr);
+			struct dentry *__safec_nullable parent, struct fault_attr *attr);
 
 #else /* CONFIG_FAULT_INJECTION_DEBUG_FS */
 
 static inline struct dentry *fault_create_debugfs_attr(const char *name,
-			struct dentry *parent, struct fault_attr *attr)
+			struct dentry *__safec_nullable parent, struct fault_attr *attr)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 #endif /* CONFIG_FAULT_INJECTION_DEBUG_FS */
@@ -110,6 +113,9 @@ void fault_config_init(struct fault_config *config, const char *name);
 #else /* CONFIG_FAULT_INJECTION_CONFIGFS */
 
 struct fault_config {
+#ifdef __SAFE_C__
+	char __safec_pad;
+#endif
 };
 
 static inline void fault_config_init(struct fault_config *config,

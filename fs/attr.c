@@ -427,7 +427,7 @@ EXPORT_SYMBOL(may_setattr);
 int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 		  struct iattr *attr, struct delegated_inode *delegated_inode)
 {
-	struct inode *inode = dentry->d_inode;
+	struct inode *inode = d_inode(dentry);
 	umode_t mode = inode->i_mode;
 	int error;
 	struct timespec64 now;

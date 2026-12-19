@@ -858,8 +858,8 @@ unlock:
  *
  * Return: True if the mapping of the folio needs to be changed, false otherwise.
  */
-bool folio_can_map_prot_numa(struct folio *folio, struct vm_area_struct *vma,
-		bool is_private_single_threaded)
+bool folio_can_map_prot_numa(struct folio *__safec_nullable folio,
+		struct vm_area_struct *vma, bool is_private_single_threaded)
 {
 	int nid;
 

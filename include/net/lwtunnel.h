@@ -127,7 +127,7 @@ int lwtunnel_build_state(struct net *net, u16 encap_type,
 int lwtunnel_fill_encap(struct sk_buff *skb, struct lwtunnel_state *lwtstate,
 			int encap_attr, int encap_type_attr);
 int lwtunnel_get_encap_size(struct lwtunnel_state *lwtstate);
-struct lwtunnel_state *lwtunnel_state_alloc(int hdr_len);
+struct lwtunnel_state *__safec_nullable lwtunnel_state_alloc(int hdr_len);
 int lwtunnel_cmp_encap(struct lwtunnel_state *a, struct lwtunnel_state *b);
 int lwtunnel_output(struct net *net, struct sock *sk, struct sk_buff *skb);
 int lwtunnel_input(struct sk_buff *skb);
@@ -237,7 +237,7 @@ static inline int lwtunnel_get_encap_size(struct lwtunnel_state *lwtstate)
 	return 0;
 }
 
-static inline struct lwtunnel_state *lwtunnel_state_alloc(int hdr_len)
+static inline struct lwtunnel_state *__safec_nullable lwtunnel_state_alloc(int hdr_len)
 {
 	return NULL;
 }

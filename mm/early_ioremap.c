@@ -40,12 +40,18 @@ early_param("early_ioremap_debug", early_ioremap_debug_setup);
 
 static int after_paging_init __initdata;
 
-pgprot_t __init __weak early_memremap_pgprot_adjust(resource_size_t phys_addr,
+#if !defined(__SAFE_C__) || !defined(CONFIG_AMD_MEM_ENCRYPT)
+pgprot_t __init
+#ifndef __SAFE_C__
+__weak
+#endif
+early_memremap_pgprot_adjust(resource_size_t phys_addr,
 						    unsigned long size,
 						    pgprot_t prot)
 {
 	return prot;
 }
+#endif
 
 /*
  * Only architectures whose early_ioremap() must stop using __early_set_fixmap()
@@ -76,7 +82,7 @@ static inline void __init __late_clear_fixmap(enum fixed_addresses idx)
 }
 #endif
 
-static void __iomem *prev_map[FIX_BTMAPS_SLOTS] __initdata;
+static void __iomem *__safec_nullable prev_map[FIX_BTMAPS_SLOTS] __initdata;
 static unsigned long prev_size[FIX_BTMAPS_SLOTS] __initdata;
 static unsigned long slot_virt[FIX_BTMAPS_SLOTS] __initdata;
 
@@ -108,7 +114,7 @@ static int __init check_early_ioremap_leak(void)
 }
 late_initcall(check_early_ioremap_leak);
 
-static void __init __iomem *
+static void __init __iomem *__safec_nullable
 __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 {
 	unsigned long offset;
@@ -168,8 +174,17 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 		--nrpages;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		prev_map[slot] = __unsafe_forge_single(void __iomem *,
+						       offset + slot_virt[slot]);
+		return __unsafe_forge_single(void __iomem *,
+					     (unsigned long)prev_map[slot]);
+	}
+#else
 	prev_map[slot] = (void __iomem *)(offset + slot_virt[slot]);
 	return prev_map[slot];
+#endif
 }
 
 void __init early_iounmap(void __iomem *addr, unsigned long size)
@@ -222,7 +237,14 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 void __init __iomem *
 early_ioremap(resource_size_t phys_addr, unsigned long size)
 {
+#ifdef __SAFE_C__
+	void __iomem *__single __safec_nullable ret =
+		__early_ioremap(phys_addr, size, FIXMAP_PAGE_IO);
+
+	__unsafe { return __unsafe_forge_single(void __iomem *, ret); }
+#else
 	return __early_ioremap(phys_addr, size, FIXMAP_PAGE_IO);
+#endif
 }
 
 /* Remap memory */
@@ -231,8 +253,14 @@ early_memremap(resource_size_t phys_addr, unsigned long size)
 {
 	pgprot_t prot = early_memremap_pgprot_adjust(phys_addr, size,
 						     FIXMAP_PAGE_NORMAL);
+#ifdef __SAFE_C__
+	void __iomem *__single __safec_nullable ret =
+		__early_ioremap(phys_addr, size, prot);
 
+	__unsafe { return __unsafe_forge_single(void *, (__force void *)ret); }
+#else
 	return (__force void *)__early_ioremap(phys_addr, size, prot);
+#endif
 }
 #ifdef FIXMAP_PAGE_RO
 void __init *
@@ -240,8 +268,14 @@ early_memremap_ro(resource_size_t phys_addr, unsigned long size)
 {
 	pgprot_t prot = early_memremap_pgprot_adjust(phys_addr, size,
 						     FIXMAP_PAGE_RO);
+#ifdef __SAFE_C__
+	void __iomem *__single __safec_nullable ret =
+		__early_ioremap(phys_addr, size, prot);
 
+	__unsafe { return __unsafe_forge_single(void *, (__force void *)ret); }
+#else
 	return (__force void *)__early_ioremap(phys_addr, size, prot);
+#endif
 }
 #endif
 
@@ -250,8 +284,14 @@ void __init *
 early_memremap_prot(resource_size_t phys_addr, unsigned long size,
 		    unsigned long prot_val)
 {
-	return (__force void *)__early_ioremap(phys_addr, size,
-					       __pgprot(prot_val));
+#ifdef __SAFE_C__
+	void __iomem *__single __safec_nullable ret =
+		__early_ioremap(phys_addr, size, __pgprot(prot_val));
+
+	__unsafe { return __unsafe_forge_single(void *, (__force void *)ret); }
+#else
+	return (__force void *)__early_ioremap(phys_addr, size, __pgprot(prot_val));
+#endif
 }
 #endif
 
@@ -263,7 +303,12 @@ early_memremap_prot(resource_size_t phys_addr, unsigned long size,
 int __init copy_from_early_mem(void *dest, phys_addr_t src, unsigned long size)
 {
 	unsigned long slop, clen;
+#ifdef __SAFE_C__
+	void *__single __safec_nullable p;
+	unsigned long dst_off = 0;
+#else
 	char *p;
+#endif
 
 	while (size) {
 		slop = offset_in_page(src);
@@ -273,9 +318,24 @@ int __init copy_from_early_mem(void *dest, phys_addr_t src, unsigned long size)
 		p = early_memremap(src & PAGE_MASK, clen + slop);
 		if (!p)
 			return -ENOMEM;
+#ifdef __SAFE_C__
+		__unsafe {
+			const void *__bidi_indexable __src =
+				__unsafe_forge_bidi_indexable(const void *,
+					(unsigned long)p + slop, clen);
+			void *__bidi_indexable __dst =
+				__unsafe_forge_bidi_indexable(void *,
+					(unsigned long)dest + dst_off, clen);
+
+			memcpy(__dst, __src, clen);
+		}
+		early_memunmap(p, clen + slop);
+		dst_off += clen;
+#else
 		memcpy(dest, p + slop, clen);
 		early_memunmap(p, clen + slop);
 		dest += clen;
+#endif
 		src += clen;
 		size -= clen;
 	}

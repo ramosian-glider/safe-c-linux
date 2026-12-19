@@ -29,7 +29,37 @@
 #include <linux/perf_event.h>
 #include <linux/nstree.h>
 
+#ifdef __SAFE_C__
+static struct kmem_cache *__safec_nullable nsproxy_cachep;
+
+__unsafe static __always_inline struct nsproxy *__safec_nullable
+__safec_kmem_cache_alloc_nsproxy(struct kmem_cache *s, gfp_t flags)
+{
+	return kmem_cache_alloc(s, flags);
+}
+
+__unsafe static __always_inline void __safec_kmem_cache_free_nsproxy(
+	struct kmem_cache *s, struct nsproxy *p)
+{
+	kmem_cache_free(s, p);
+}
+
+__unsafe static __always_inline struct nsproxy *__safec_err_nsproxy(long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline struct ns_common *__safec_get_proc_ns(struct inode *inode)
+{
+	return get_proc_ns(inode);
+}
+#else
 static struct kmem_cache *nsproxy_cachep;
+#define __safec_kmem_cache_alloc_nsproxy(s, flags) kmem_cache_alloc(s, flags)
+#define __safec_kmem_cache_free_nsproxy(s, p) kmem_cache_free(s, p)
+#define __safec_err_nsproxy(err) ERR_PTR(err)
+#define __safec_get_proc_ns(inode) get_proc_ns(inode)
+#endif
 
 struct nsproxy init_nsproxy = {
 	.count			= REFCOUNT_INIT(1),
@@ -53,12 +83,16 @@ struct nsproxy init_nsproxy = {
 
 static inline struct nsproxy *create_nsproxy(void)
 {
-	struct nsproxy *nsproxy;
+	struct nsproxy *__safec_nullable __single nsproxy;
 
-	nsproxy = kmem_cache_alloc(nsproxy_cachep, GFP_KERNEL);
-	if (nsproxy)
+	if (unlikely(!nsproxy_cachep))
+		return __safec_err_nsproxy(-ENOMEM);
+	nsproxy = __safec_kmem_cache_alloc_nsproxy(nsproxy_cachep, GFP_KERNEL);
+	if (nsproxy) {
 		refcount_set(&nsproxy->count, 1);
-	return nsproxy;
+		return nsproxy;
+	}
+	return __safec_err_nsproxy(-ENOMEM);
 }
 
 void nsproxy_free(struct nsproxy *ns)
@@ -71,7 +105,8 @@ void nsproxy_free(struct nsproxy *ns)
 	put_time_ns(ns->time_ns_for_children);
 	put_cgroup_ns(ns->cgroup_ns);
 	put_net(ns->net_ns);
-	kmem_cache_free(nsproxy_cachep, ns);
+	if (likely(nsproxy_cachep))
+		__safec_kmem_cache_free_nsproxy(nsproxy_cachep, ns);
 }
 
 void deactivate_nsproxy(struct nsproxy *ns)
@@ -93,8 +128,8 @@ static struct nsproxy *create_new_namespaces(u64 flags,
 	int err;
 
 	new_nsp = create_nsproxy();
-	if (!new_nsp)
-		return ERR_PTR(-ENOMEM);
+	if (IS_ERR(new_nsp))
+		return new_nsp;
 
 	new_nsp->mnt_ns = copy_mnt_ns(flags, tsk->nsproxy->mnt_ns,
 				      user_ns, new_fs);
@@ -141,7 +176,14 @@ static struct nsproxy *create_new_namespaces(u64 flags,
 		err = PTR_ERR(new_nsp->time_ns_for_children);
 		goto out_time;
 	}
+#if defined(__SAFE_C__) && defined(CONFIG_TIME_NS)
+	__unsafe {
+		new_nsp->time_ns = __unsafe_forge_single(struct time_namespace *,
+			(unsigned long)get_time_ns(tsk->nsproxy->time_ns));
+	}
+#else
 	new_nsp->time_ns = get_time_ns(tsk->nsproxy->time_ns);
+#endif
 
 	return new_nsp;
 
@@ -158,8 +200,9 @@ out_ipc:
 out_uts:
 	put_mnt_ns(new_nsp->mnt_ns);
 out_ns:
-	kmem_cache_free(nsproxy_cachep, new_nsp);
-	return ERR_PTR(err);
+	if (likely(nsproxy_cachep))
+		__safec_kmem_cache_free_nsproxy(nsproxy_cachep, new_nsp);
+	return __safec_err_nsproxy(err);
 }
 
 /*
@@ -360,10 +403,19 @@ static int prepare_nsset(unsigned flags, struct nsset *nsset)
 	if (IS_ERR(nsset->nsproxy))
 		return PTR_ERR(nsset->nsproxy);
 
-	if (flags & CLONE_NEWUSER)
+	if (flags & CLONE_NEWUSER) {
+#ifdef __SAFE_C__
+		struct cred *__safec_nullable cred = prepare_creds();
+
+		if (!cred)
+			goto out;
+		nsset->cred = cred;
+#else
 		nsset->cred = prepare_creds();
-	else
+#endif
+	} else {
 		nsset->cred = current_cred();
+	}
 	if (!nsset->cred)
 		goto out;
 
@@ -405,7 +457,11 @@ static int validate_nsset(struct nsset *nsset, struct pid *pid)
 {
 	int ret = 0;
 	unsigned flags = nsset->flags;
+#ifdef __SAFE_C__
+	struct user_namespace *__safec_nullable user_ns = 0;
+#else
 	struct user_namespace *user_ns = NULL;
+#endif
 	struct pid_namespace *pid_ns = NULL;
 	struct nsproxy *nsp;
 	struct task_struct *tsk;
@@ -459,6 +515,10 @@ static int validate_nsset(struct nsset *nsset, struct pid *pid)
 	 */
 #ifdef CONFIG_USER_NS
 	if (flags & CLONE_NEWUSER) {
+		if (!user_ns) {
+			ret = -ESRCH;
+			goto out;
+		}
 		ret = validate_ns(nsset, &user_ns->ns);
 		if (ret)
 			goto out;
@@ -524,7 +584,8 @@ out:
 		put_pid_ns(pid_ns);
 	if (nsp)
 		put_nsproxy(nsp);
-	put_user_ns(user_ns);
+	if (user_ns)
+		put_user_ns(user_ns);
 
 	return ret;
 }
@@ -569,13 +630,19 @@ static void commit_nsset(struct nsset *nsset)
 
 	/* transfer ownership */
 	switch_task_namespaces(me, nsset->nsproxy);
-	nsset->nsproxy = NULL;
+	__unsafe {
+		nsset->nsproxy = NULL;
+	}
 }
 
 SYSCALL_DEFINE2(setns, int, fd, int, flags)
 {
 	CLASS(fd, f)(fd);
+#ifdef __SAFE_C__
+	struct ns_common *__safec_nullable ns = 0;
+#else
 	struct ns_common *ns = NULL;
+#endif
 	struct nsset nsset = {};
 	int err = 0;
 
@@ -583,7 +650,11 @@ SYSCALL_DEFINE2(setns, int, fd, int, flags)
 		return -EBADF;
 
 	if (proc_ns_file(fd_file(f))) {
-		ns = get_proc_ns(file_inode(fd_file(f)));
+		ns = __safec_get_proc_ns(file_inode(fd_file(f)));
+		if (!ns) {
+			err = -EINVAL;
+			goto out;
+		}
 		if (flags && (ns->ns_type != flags))
 			err = -EINVAL;
 		flags = ns->ns_type;
@@ -599,9 +670,13 @@ SYSCALL_DEFINE2(setns, int, fd, int, flags)
 	if (err)
 		goto out;
 
-	if (proc_ns_file(fd_file(f)))
+	if (proc_ns_file(fd_file(f))) {
+		if (!ns) {
+			err = -EINVAL;
+			goto out;
+		}
 		err = validate_ns(&nsset, ns);
-	else
+	} else
 		err = validate_nsset(&nsset, pidfd_pid(fd_file(f)));
 	if (!err) {
 		commit_nsset(&nsset);

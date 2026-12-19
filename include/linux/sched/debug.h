@@ -30,7 +30,7 @@ extern void show_regs(struct pt_regs *);
  * task), SP is the stack pointer of the first frame that should be shown in the back
  * trace (or NULL if the entire call-chain of the task should be shown).
  */
-extern void show_stack(struct task_struct *task, unsigned long *sp,
+extern void show_stack(struct task_struct *__safec_nullable task, unsigned long *__safec_nullable sp,
 		       const char *loglvl);
 
 extern void sched_show_task(struct task_struct *p);
@@ -44,7 +44,11 @@ extern void proc_sched_set_task(struct task_struct *p);
 #define __sched		__section(".sched.text")
 
 /* Linker adds these: start and end of __sched functions */
+#ifdef __SAFE_C__
+extern char __sched_text_start[1], __sched_text_end[1];
+#else
 extern char __sched_text_start[], __sched_text_end[];
+#endif
 
 /* Is this address in the __sched functions? */
 extern int in_sched_functions(unsigned long addr);

@@ -81,7 +81,7 @@ static void sync_fs_one_sb(struct super_block *sb, void *arg)
 {
 	if (!sb_rdonly(sb) && !(sb->s_iflags & SB_I_SKIP_SYNC) &&
 	    sb->s_op->sync_fs)
-		sb->s_op->sync_fs(sb, *(int *)arg);
+		__unsafe { sb->s_op->sync_fs(sb, *(int *)arg); }
 }
 
 /*
@@ -99,7 +99,11 @@ void ksys_sync(void)
 	int nowait = 0, wait = 1;
 
 	wakeup_flusher_threads(WB_REASON_SYNC);
+#ifdef __SAFE_C__
+	__unsafe { iterate_supers(sync_inodes_one_sb, 0); }
+#else
 	iterate_supers(sync_inodes_one_sb, NULL);
+#endif
 	iterate_supers(sync_fs_one_sb, &nowait);
 	iterate_supers(sync_fs_one_sb, &wait);
 	sync_bdevs(false);
@@ -121,10 +125,18 @@ static void do_sync_work(struct work_struct *work)
 	 * Sync twice to reduce the possibility we skipped some inodes / pages
 	 * because they were temporarily locked
 	 */
+#ifdef __SAFE_C__
+	__unsafe { iterate_supers(sync_inodes_one_sb, 0); }
+#else
 	iterate_supers(sync_inodes_one_sb, NULL);
+#endif
 	iterate_supers(sync_fs_one_sb, &nowait);
 	sync_bdevs(false);
+#ifdef __SAFE_C__
+	__unsafe { iterate_supers(sync_inodes_one_sb, 0); }
+#else
 	iterate_supers(sync_inodes_one_sb, NULL);
+#endif
 	iterate_supers(sync_fs_one_sb, &wait);
 	sync_bdevs(false);
 	printk("Emergency Sync complete\n");

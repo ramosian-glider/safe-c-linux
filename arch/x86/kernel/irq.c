@@ -37,7 +37,7 @@ EXPORT_PER_CPU_SYMBOL(irq_stat);
 DEFINE_PER_CPU_CACHE_HOT(u16, __softirq_pending);
 EXPORT_PER_CPU_SYMBOL(__softirq_pending);
 
-DEFINE_PER_CPU_CACHE_HOT(struct irq_stack *, hardirq_stack_ptr);
+DEFINE_PER_CPU_CACHE_HOT(struct irq_stack *__safec_nullable, hardirq_stack_ptr);
 
 /*
  * 'what should we do if we get a hw irq event on an illegal vector'.
@@ -211,7 +211,7 @@ static __always_inline void handle_irq(struct irq_desc *desc,
 		__handle_irq(desc, regs);
 }
 
-static struct irq_desc *reevaluate_vector(int vector)
+static struct irq_desc *__safec_nullable reevaluate_vector(int vector)
 {
 	struct irq_desc *desc = __this_cpu_read(vector_irq[vector]);
 
@@ -285,7 +285,7 @@ DEFINE_IDTENTRY_IRQ(common_interrupt)
 
 #ifdef CONFIG_X86_LOCAL_APIC
 /* Function pointer for generic interrupt vector handling */
-void (*x86_platform_ipi_callback)(void) __ro_after_init = NULL;
+void (*__safec_nullable x86_platform_ipi_callback)(void) __ro_after_init = NULL;
 /*
  * Handler for X86_PLATFORM_IPI_VECTOR.
  */

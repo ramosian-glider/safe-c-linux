@@ -539,11 +539,13 @@ int nlmsg_notify(struct sock *sk, struct sk_buff *skb, u32 portid,
 		 unsigned int group, int report, gfp_t flags);
 
 int __nla_validate(const struct nlattr *head, int len, int maxtype,
-		   const struct nla_policy *policy, unsigned int validate,
-		   struct netlink_ext_ack *extack);
+		   const struct nla_policy *__safec_nullable policy,
+		   unsigned int validate,
+		   struct netlink_ext_ack *__safec_nullable extack);
 int __nla_parse(struct nlattr **tb, int maxtype, const struct nlattr *head,
-		int len, const struct nla_policy *policy, unsigned int validate,
-		struct netlink_ext_ack *extack);
+		int len, const struct nla_policy *__safec_nullable policy,
+		unsigned int validate,
+		struct netlink_ext_ack *__safec_nullable extack);
 int nla_policy_len(const struct nla_policy *, int);
 struct nlattr *nla_find(const struct nlattr *head, int len, int attrtype);
 ssize_t nla_strscpy(char *dst, const struct nlattr *nla, size_t dstsize);
@@ -564,7 +566,8 @@ void __nla_put(struct sk_buff *skb, int attrtype, int attrlen,
 void __nla_put_64bit(struct sk_buff *skb, int attrtype, int attrlen,
 		     const void *data, int padattr);
 void __nla_put_nohdr(struct sk_buff *skb, int attrlen, const void *data);
-int nla_put(struct sk_buff *skb, int attrtype, int attrlen, const void *data);
+int nla_put(struct sk_buff *skb, int attrtype, int attrlen,
+	    const void *__safec_nullable data);
 int nla_put_64bit(struct sk_buff *skb, int attrtype, int attrlen,
 		  const void *data, int padattr);
 int nla_put_nohdr(struct sk_buff *skb, int attrlen, const void *data);
@@ -607,7 +610,14 @@ static inline int nlmsg_padlen(int payload)
  */
 static inline void *nlmsg_data(const struct nlmsghdr *nlh)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void *,
+					     (void *)((unsigned long)nlh + NLMSG_HDRLEN));
+	}
+#else
 	return (unsigned char *) nlh + NLMSG_HDRLEN;
+#endif
 }
 
 /**
@@ -627,7 +637,9 @@ static inline int nlmsg_len(const struct nlmsghdr *nlh)
  * Returns: The netlink message payload/data if the length is sufficient,
  * otherwise NULL.
  */
-static inline void *nlmsg_payload(const struct nlmsghdr *nlh, size_t len)
+static inline void *
+__safec_nullable
+nlmsg_payload(const struct nlmsghdr *nlh, size_t len)
 {
 	if (nlh->nlmsg_len < nlmsg_msg_size(len))
 		return NULL;
@@ -643,8 +655,16 @@ static inline void *nlmsg_payload(const struct nlmsghdr *nlh, size_t len)
 static inline struct nlattr *nlmsg_attrdata(const struct nlmsghdr *nlh,
 					    int hdrlen)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct nlattr *,
+					     (void *)((unsigned long)nlmsg_data(nlh) +
+						      NLMSG_ALIGN(hdrlen)));
+	}
+#else
 	unsigned char *data = nlmsg_data(nlh);
 	return (struct nlattr *) (data + NLMSG_ALIGN(hdrlen));
+#endif
 }
 
 /**
@@ -684,7 +704,14 @@ nlmsg_next(const struct nlmsghdr *nlh, int *remaining)
 
 	*remaining -= totlen;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct nlmsghdr *,
+					     (void *)((unsigned long)nlh + totlen));
+	}
+#else
 	return (struct nlmsghdr *) ((unsigned char *) nlh + totlen);
+#endif
 }
 
 /**
@@ -705,8 +732,8 @@ nlmsg_next(const struct nlmsghdr *nlh, int *remaining)
  */
 static inline int nla_parse(struct nlattr **tb, int maxtype,
 			    const struct nlattr *head, int len,
-			    const struct nla_policy *policy,
-			    struct netlink_ext_ack *extack)
+			    const struct nla_policy *__safec_nullable policy,
+			    struct netlink_ext_ack *__safec_nullable extack)
 {
 	return __nla_parse(tb, maxtype, head, len, policy,
 			   NL_VALIDATE_STRICT, extack);
@@ -730,8 +757,8 @@ static inline int nla_parse(struct nlattr **tb, int maxtype,
  */
 static inline int nla_parse_deprecated(struct nlattr **tb, int maxtype,
 				       const struct nlattr *head, int len,
-				       const struct nla_policy *policy,
-				       struct netlink_ext_ack *extack)
+				       const struct nla_policy *__safec_nullable policy,
+				       struct netlink_ext_ack *__safec_nullable extack)
 {
 	return __nla_parse(tb, maxtype, head, len, policy,
 			   NL_VALIDATE_LIBERAL, extack);
@@ -756,8 +783,8 @@ static inline int nla_parse_deprecated(struct nlattr **tb, int maxtype,
 static inline int nla_parse_deprecated_strict(struct nlattr **tb, int maxtype,
 					      const struct nlattr *head,
 					      int len,
-					      const struct nla_policy *policy,
-					      struct netlink_ext_ack *extack)
+					      const struct nla_policy *__safec_nullable policy,
+					      struct netlink_ext_ack *__safec_nullable extack)
 {
 	return __nla_parse(tb, maxtype, head, len, policy,
 			   NL_VALIDATE_DEPRECATED_STRICT, extack);
@@ -776,13 +803,20 @@ static inline int nla_parse_deprecated_strict(struct nlattr **tb, int maxtype,
  * See nla_parse()
  */
 static inline int __nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
+#ifdef __SAFE_C__
+				struct nlattr **tb, int maxtype,
+				const struct nla_policy *__safec_nullable policy,
+				unsigned int validate,
+				struct netlink_ext_ack *__safec_nullable extack)
+#else
 				struct nlattr *tb[], int maxtype,
 				const struct nla_policy *policy,
 				unsigned int validate,
 				struct netlink_ext_ack *extack)
+#endif
 {
 	if (nlh->nlmsg_len < nlmsg_msg_size(hdrlen)) {
-		NL_SET_ERR_MSG(extack, "Invalid header length");
+		__unsafe { NL_SET_ERR_MSG(extack, "Invalid header length"); }
 		return -EINVAL;
 	}
 
@@ -803,9 +837,15 @@ static inline int __nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
  * See nla_parse()
  */
 static inline int nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
+#ifdef __SAFE_C__
+			      struct nlattr **tb, int maxtype,
+			      const struct nla_policy *__safec_nullable policy,
+			      struct netlink_ext_ack *__safec_nullable extack)
+#else
 			      struct nlattr *tb[], int maxtype,
 			      const struct nla_policy *policy,
 			      struct netlink_ext_ack *extack)
+#endif
 {
 	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
 			     NL_VALIDATE_STRICT, extack);
@@ -823,9 +863,15 @@ static inline int nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
  * See nla_parse_deprecated()
  */
 static inline int nlmsg_parse_deprecated(const struct nlmsghdr *nlh, int hdrlen,
+#ifdef __SAFE_C__
+					 struct nlattr **tb, int maxtype,
+					 const struct nla_policy *__safec_nullable policy,
+					 struct netlink_ext_ack *__safec_nullable extack)
+#else
 					 struct nlattr *tb[], int maxtype,
 					 const struct nla_policy *policy,
 					 struct netlink_ext_ack *extack)
+#endif
 {
 	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
 			     NL_VALIDATE_LIBERAL, extack);
@@ -844,9 +890,15 @@ static inline int nlmsg_parse_deprecated(const struct nlmsghdr *nlh, int hdrlen,
  */
 static inline int
 nlmsg_parse_deprecated_strict(const struct nlmsghdr *nlh, int hdrlen,
+#ifdef __SAFE_C__
+			      struct nlattr **tb, int maxtype,
+			      const struct nla_policy *__safec_nullable policy,
+			      struct netlink_ext_ack *__safec_nullable extack)
+#else
 			      struct nlattr *tb[], int maxtype,
 			      const struct nla_policy *policy,
 			      struct netlink_ext_ack *extack)
+#endif
 {
 	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
 			     NL_VALIDATE_DEPRECATED_STRICT, extack);
@@ -883,8 +935,8 @@ static inline struct nlattr *nlmsg_find_attr(const struct nlmsghdr *nlh,
  */
 static inline int nla_validate_deprecated(const struct nlattr *head, int len,
 					  int maxtype,
-					  const struct nla_policy *policy,
-					  struct netlink_ext_ack *extack)
+					  const struct nla_policy *__safec_nullable policy,
+					  struct netlink_ext_ack *__safec_nullable extack)
 {
 	return __nla_validate(head, len, maxtype, policy, NL_VALIDATE_LIBERAL,
 			      extack);
@@ -905,8 +957,8 @@ static inline int nla_validate_deprecated(const struct nlattr *head, int len,
  * Returns: 0 on success or a negative error code.
  */
 static inline int nla_validate(const struct nlattr *head, int len, int maxtype,
-			       const struct nla_policy *policy,
-			       struct netlink_ext_ack *extack)
+			       const struct nla_policy *__safec_nullable policy,
+			       struct netlink_ext_ack *__safec_nullable extack)
 {
 	return __nla_validate(head, len, maxtype, policy, NL_VALIDATE_STRICT,
 			      extack);
@@ -922,8 +974,8 @@ static inline int nla_validate(const struct nlattr *head, int len, int maxtype,
  */
 static inline int nlmsg_validate_deprecated(const struct nlmsghdr *nlh,
 					    int hdrlen, int maxtype,
-					    const struct nla_policy *policy,
-					    struct netlink_ext_ack *extack)
+					    const struct nla_policy *__safec_nullable policy,
+					    struct netlink_ext_ack *__safec_nullable extack)
 {
 	if (nlh->nlmsg_len < nlmsg_msg_size(hdrlen))
 		return -EINVAL;
@@ -992,7 +1044,9 @@ static inline u32 nlmsg_seq(const struct nlmsghdr *nlh)
  * Returns: NULL if the tailroom of the skb is insufficient to store
  * the message header and payload.
  */
-static inline struct nlmsghdr *nlmsg_put(struct sk_buff *skb, u32 portid, u32 seq,
+static inline struct nlmsghdr *
+__safec_nullable
+nlmsg_put(struct sk_buff *skb, u32 portid, u32 seq,
 					 int type, int payload, int flags)
 {
 	if (unlikely(skb_tailroom(skb) < nlmsg_total_size(payload)))
@@ -1011,14 +1065,29 @@ static inline struct nlmsghdr *nlmsg_put(struct sk_buff *skb, u32 portid, u32 se
  * Returns: NULL if the tailroom of the skb is insufficient to store
  * the extra payload.
  */
-static inline void *nlmsg_append(struct sk_buff *skb, u32 size)
+static inline void *
+__safec_nullable
+nlmsg_append(struct sk_buff *skb, u32 size)
 {
 	if (unlikely(skb_tailroom(skb) < NLMSG_ALIGN(size)))
 		return NULL;
 
-	if (NLMSG_ALIGN(size) - size)
+	if (NLMSG_ALIGN(size) - size) {
+#ifdef __SAFE_C__
+		size_t pad = NLMSG_ALIGN(size) - size;
+		void *tail;
+
+		__unsafe {
+			tail = __unsafe_forge_bidi_indexable(void *,
+							     (void *)((unsigned long)skb_tail_pointer(skb) + size),
+							     pad);
+		}
+		memset(tail, 0, pad);
+#else
 		memset(skb_tail_pointer(skb) + size, 0,
 		       NLMSG_ALIGN(size) - size);
+#endif
+	}
 	return __skb_put(skb, NLMSG_ALIGN(size));
 }
 
@@ -1033,13 +1102,23 @@ static inline void *nlmsg_append(struct sk_buff *skb, u32 size)
  * Returns: NULL if the tailroom of the skb is insufficient to store
  * the message header and payload.
  */
-static inline struct nlmsghdr *nlmsg_put_answer(struct sk_buff *skb,
+static inline struct nlmsghdr *
+__safec_nullable
+nlmsg_put_answer(struct sk_buff *skb,
 						struct netlink_callback *cb,
 						int type, int payload,
 						int flags)
 {
+#ifdef __SAFE_C__
+	u32 portid;
+
+	__unsafe { portid = NETLINK_CB(cb->skb).portid; }
+	return nlmsg_put(skb, portid, cb->nlh->nlmsg_seq,
+			 type, payload, flags);
+#else
 	return nlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq,
 			 type, payload, flags);
+#endif
 }
 
 /**
@@ -1050,7 +1129,9 @@ static inline struct nlmsghdr *nlmsg_put_answer(struct sk_buff *skb,
  * Use NLMSG_DEFAULT_SIZE if the size of the payload isn't known
  * and a good default is needed.
  */
-static inline struct sk_buff *nlmsg_new(size_t payload, gfp_t flags)
+static inline struct sk_buff *
+__safec_nullable
+nlmsg_new(size_t payload, gfp_t flags)
 {
 	return alloc_skb(nlmsg_total_size(payload), flags);
 }
@@ -1104,8 +1185,13 @@ static inline void *nlmsg_get_pos(struct sk_buff *skb)
 static inline void nlmsg_trim(struct sk_buff *skb, const void *mark)
 {
 	if (mark) {
+#ifdef __SAFE_C__
+		WARN_ON((uintptr_t)mark < (uintptr_t)skb->data);
+		skb_trim(skb, (uintptr_t)mark - (uintptr_t)skb->data);
+#else
 		WARN_ON((unsigned char *) mark < skb->data);
 		skb_trim(skb, (unsigned char *) mark - skb->data);
+#endif
 	}
 }
 
@@ -1155,15 +1241,17 @@ static inline void nlmsg_consume(struct sk_buff *skb)
 static inline int nlmsg_multicast_filtered(struct sock *sk, struct sk_buff *skb,
 					   u32 portid, unsigned int group,
 					   gfp_t flags,
-					   netlink_filter_fn filter,
-					   void *filter_data)
+					   netlink_filter_fn __safec_nullable filter,
+					   void *__safec_nullable filter_data)
 {
 	int err;
 
-	NETLINK_CB(skb).dst_group = group;
+	__unsafe {
+		NETLINK_CB(skb).dst_group = group;
 
-	err = netlink_broadcast_filtered(sk, skb, portid, group, flags,
-					 filter, filter_data);
+		err = netlink_broadcast_filtered(sk, skb, portid, group, flags,
+						 filter, filter_data);
+	}
 	if (err > 0)
 		err = 0;
 
@@ -1284,7 +1372,14 @@ static inline int nla_type(const struct nlattr *nla)
  */
 static inline void *nla_data(const struct nlattr *nla)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(void *,
+					     (void *)((unsigned long)nla + NLA_HDRLEN));
+	}
+#else
 	return (char *) nla + NLA_HDRLEN;
+#endif
 }
 
 /**
@@ -1321,7 +1416,14 @@ static inline struct nlattr *nla_next(const struct nlattr *nla, int *remaining)
 	unsigned int totlen = NLA_ALIGN(nla->nla_len);
 
 	*remaining -= totlen;
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(struct nlattr *,
+					     (void *)((unsigned long)nla + totlen));
+	}
+#else
 	return (struct nlattr *) ((char *) nla + totlen);
+#endif
 }
 
 /**
@@ -1334,7 +1436,17 @@ static inline struct nlattr *nla_next(const struct nlattr *nla, int *remaining)
 static inline struct nlattr *
 nla_find_nested(const struct nlattr *nla, int attrtype)
 {
+#ifdef __SAFE_C__
+	const struct nlattr *__single attr;
+
+	__unsafe {
+		attr = __unsafe_forge_single(const struct nlattr *,
+					     nla_data(nla));
+	}
+	return nla_find(attr, nla_len(nla), attrtype);
+#else
 	return nla_find(nla_data(nla), nla_len(nla), attrtype);
+#endif
 }
 
 /**
@@ -1347,18 +1459,41 @@ nla_find_nested(const struct nlattr *nla, int attrtype)
  *
  * See nla_parse()
  */
-static inline int nla_parse_nested(struct nlattr *tb[], int maxtype,
+static inline int nla_parse_nested(
+#ifdef __SAFE_C__
+				   struct nlattr **tb, int maxtype,
+				   const struct nlattr *nla,
+				   const struct nla_policy *__safec_nullable policy,
+				   struct netlink_ext_ack *__safec_nullable extack)
+#else
+				   struct nlattr *tb[], int maxtype,
 				   const struct nlattr *nla,
 				   const struct nla_policy *policy,
 				   struct netlink_ext_ack *extack)
+#endif
 {
 	if (!(nla->nla_type & NLA_F_NESTED)) {
-		NL_SET_ERR_MSG_ATTR(extack, nla, "NLA_F_NESTED is missing");
+		__unsafe {
+			NL_SET_ERR_MSG_ATTR(extack, nla, "NLA_F_NESTED is missing");
+		}
 		return -EINVAL;
 	}
 
+#ifdef __SAFE_C__
+	{
+		const struct nlattr *__single attr;
+
+		__unsafe {
+			attr = __unsafe_forge_single(const struct nlattr *,
+						     nla_data(nla));
+		}
+		return __nla_parse(tb, maxtype, attr, nla_len(nla), policy,
+				   NL_VALIDATE_STRICT, extack);
+	}
+#else
 	return __nla_parse(tb, maxtype, nla_data(nla), nla_len(nla), policy,
 			   NL_VALIDATE_STRICT, extack);
+#endif
 }
 
 /**
@@ -1371,13 +1506,32 @@ static inline int nla_parse_nested(struct nlattr *tb[], int maxtype,
  *
  * See nla_parse_deprecated()
  */
-static inline int nla_parse_nested_deprecated(struct nlattr *tb[], int maxtype,
+static inline int nla_parse_nested_deprecated(
+#ifdef __SAFE_C__
+					      struct nlattr **tb, int maxtype,
+					      const struct nlattr *nla,
+					      const struct nla_policy *__safec_nullable policy,
+					      struct netlink_ext_ack *__safec_nullable extack)
+#else
+					      struct nlattr *tb[], int maxtype,
 					      const struct nlattr *nla,
 					      const struct nla_policy *policy,
 					      struct netlink_ext_ack *extack)
+#endif
 {
+#ifdef __SAFE_C__
+	const struct nlattr *__single attr;
+
+	__unsafe {
+		attr = __unsafe_forge_single(const struct nlattr *,
+					     nla_data(nla));
+	}
+	return __nla_parse(tb, maxtype, attr, nla_len(nla), policy,
+			   NL_VALIDATE_LIBERAL, extack);
+#else
 	return __nla_parse(tb, maxtype, nla_data(nla), nla_len(nla), policy,
 			   NL_VALIDATE_LIBERAL, extack);
+#endif
 }
 
 /**
@@ -1654,7 +1808,15 @@ static inline int nla_put_sint(struct sk_buff *skb, int attrtype, s64 value)
 static inline int nla_put_string(struct sk_buff *skb, int attrtype,
 				 const char *str)
 {
+#ifdef __SAFE_C__
+	size_t len = strlen(str) + 1;
+	const void *__single data;
+
+	__unsafe { data = __unsafe_forge_single(const void *, str); }
+	return nla_put(skb, attrtype, len, data);
+#else
 	return nla_put(skb, attrtype, strlen(str) + 1, str);
+#endif
 }
 
 /**
@@ -1731,7 +1893,7 @@ static inline int nla_put_bitfield32(struct sk_buff *skb, int attrtype,
  */
 static inline u32 nla_get_u32(const struct nlattr *nla)
 {
-	return *(u32 *) nla_data(nla);
+	__unsafe { return *(u32 *) nla_data(nla); }
 }
 
 /**
@@ -1754,7 +1916,7 @@ static inline u32 nla_get_u32_default(const struct nlattr *nla, u32 defvalue)
  */
 static inline __be32 nla_get_be32(const struct nlattr *nla)
 {
-	return *(__be32 *) nla_data(nla);
+	__unsafe { return *(__be32 *) nla_data(nla); }
 }
 
 /**
@@ -1778,7 +1940,7 @@ static inline __be32 nla_get_be32_default(const struct nlattr *nla,
  */
 static inline __le32 nla_get_le32(const struct nlattr *nla)
 {
-	return *(__le32 *) nla_data(nla);
+	__unsafe { return *(__le32 *) nla_data(nla); }
 }
 
 /**
@@ -1802,7 +1964,7 @@ static inline __le32 nla_get_le32_default(const struct nlattr *nla,
  */
 static inline u16 nla_get_u16(const struct nlattr *nla)
 {
-	return *(u16 *) nla_data(nla);
+	__unsafe { return *(u16 *) nla_data(nla); }
 }
 
 /**
@@ -1825,7 +1987,7 @@ static inline u16 nla_get_u16_default(const struct nlattr *nla, u16 defvalue)
  */
 static inline __be16 nla_get_be16(const struct nlattr *nla)
 {
-	return *(__be16 *) nla_data(nla);
+	__unsafe { return *(__be16 *) nla_data(nla); }
 }
 
 /**
@@ -1849,7 +2011,7 @@ static inline __be16 nla_get_be16_default(const struct nlattr *nla,
  */
 static inline __le16 nla_get_le16(const struct nlattr *nla)
 {
-	return *(__le16 *) nla_data(nla);
+	__unsafe { return *(__le16 *) nla_data(nla); }
 }
 
 /**
@@ -1873,7 +2035,7 @@ static inline __le16 nla_get_le16_default(const struct nlattr *nla,
  */
 static inline u8 nla_get_u8(const struct nlattr *nla)
 {
-	return *(u8 *) nla_data(nla);
+	__unsafe { return *(u8 *) nla_data(nla); }
 }
 
 /**
@@ -1976,7 +2138,7 @@ static inline __be64 nla_get_be64_default(const struct nlattr *nla,
  */
 static inline __le64 nla_get_le64(const struct nlattr *nla)
 {
-	return *(__le64 *) nla_data(nla);
+	__unsafe { return *(__le64 *) nla_data(nla); }
 }
 
 /**
@@ -2000,7 +2162,7 @@ static inline __le64 nla_get_le64_default(const struct nlattr *nla,
  */
 static inline s32 nla_get_s32(const struct nlattr *nla)
 {
-	return *(s32 *) nla_data(nla);
+	__unsafe { return *(s32 *) nla_data(nla); }
 }
 
 /**
@@ -2023,7 +2185,7 @@ static inline s32 nla_get_s32_default(const struct nlattr *nla, s32 defvalue)
  */
 static inline s16 nla_get_s16(const struct nlattr *nla)
 {
-	return *(s16 *) nla_data(nla);
+	__unsafe { return *(s16 *) nla_data(nla); }
 }
 
 /**
@@ -2046,7 +2208,7 @@ static inline s16 nla_get_s16_default(const struct nlattr *nla, s16 defvalue)
  */
 static inline s8 nla_get_s8(const struct nlattr *nla)
 {
-	return *(s8 *) nla_data(nla);
+	__unsafe { return *(s8 *) nla_data(nla); }
 }
 
 /**
@@ -2158,7 +2320,7 @@ static inline unsigned long nla_get_msecs_default(const struct nlattr *nla,
  */
 static inline __be32 nla_get_in_addr(const struct nlattr *nla)
 {
-	return *(__be32 *) nla_data(nla);
+	__unsafe { return *(__be32 *) nla_data(nla); }
 }
 
 /**
@@ -2222,10 +2384,21 @@ static inline void *nla_memdup_noprof(const struct nlattr *src, gfp_t gfp)
  *
  * Returns: the container attribute or NULL on error
  */
-static inline struct nlattr *nla_nest_start_noflag(struct sk_buff *skb,
+static inline struct nlattr *
+__safec_nullable
+nla_nest_start_noflag(struct sk_buff *skb,
 						   int attrtype)
 {
+#ifdef __SAFE_C__
+	struct nlattr *start;
+
+	__unsafe {
+		start = __unsafe_forge_single(struct nlattr *,
+					      skb_tail_pointer(skb));
+	}
+#else
 	struct nlattr *start = (struct nlattr *)skb_tail_pointer(skb);
+#endif
 
 	if (nla_put(skb, attrtype, 0, NULL) < 0)
 		return NULL;
@@ -2243,7 +2416,9 @@ static inline struct nlattr *nla_nest_start_noflag(struct sk_buff *skb,
  *
  * Returns: the container attribute or NULL on error
  */
-static inline struct nlattr *nla_nest_start(struct sk_buff *skb, int attrtype)
+static inline struct nlattr *
+__safec_nullable
+nla_nest_start(struct sk_buff *skb, int attrtype)
 {
 	return nla_nest_start_noflag(skb, attrtype | NLA_F_NESTED);
 }
@@ -2328,18 +2503,29 @@ static inline int nla_put_empty_nest(struct sk_buff *skb, int attrtype)
  * Returns: 0 on success or a negative error code.
  */
 static inline int __nla_validate_nested(const struct nlattr *start, int maxtype,
-					const struct nla_policy *policy,
+					const struct nla_policy *__safec_nullable policy,
 					unsigned int validate,
-					struct netlink_ext_ack *extack)
+					struct netlink_ext_ack *__safec_nullable extack)
 {
+#ifdef __SAFE_C__
+	const struct nlattr *__single attr;
+
+	__unsafe {
+		attr = __unsafe_forge_single(const struct nlattr *,
+					     nla_data(start));
+	}
+	return __nla_validate(attr, nla_len(start), maxtype, policy,
+			      validate, extack);
+#else
 	return __nla_validate(nla_data(start), nla_len(start), maxtype, policy,
 			      validate, extack);
+#endif
 }
 
 static inline int
 nla_validate_nested(const struct nlattr *start, int maxtype,
-		    const struct nla_policy *policy,
-		    struct netlink_ext_ack *extack)
+		    const struct nla_policy *__safec_nullable policy,
+		    struct netlink_ext_ack *__safec_nullable extack)
 {
 	return __nla_validate_nested(start, maxtype, policy,
 				     NL_VALIDATE_STRICT, extack);
@@ -2347,8 +2533,8 @@ nla_validate_nested(const struct nlattr *start, int maxtype,
 
 static inline int
 nla_validate_nested_deprecated(const struct nlattr *start, int maxtype,
-			       const struct nla_policy *policy,
-			       struct netlink_ext_ack *extack)
+			       const struct nla_policy *__safec_nullable policy,
+			       struct netlink_ext_ack *__safec_nullable extack)
 {
 	return __nla_validate_nested(start, maxtype, policy,
 				     NL_VALIDATE_LIBERAL, extack);

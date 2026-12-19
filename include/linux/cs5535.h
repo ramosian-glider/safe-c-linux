@@ -120,7 +120,11 @@ static inline int cs5535_pic_unreqz_select_high(unsigned int group,
 
 static inline int cs5535_has_vsa2(void)
 {
+#ifdef __SAFE_C__
+	static _Atomic int has_vsa2 = -1;
+#else
 	static int has_vsa2 = -1;
+#endif
 
 	if (has_vsa2 == -1) {
 		uint16_t val;

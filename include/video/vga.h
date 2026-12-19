@@ -183,7 +183,7 @@
 #define VGA_SAVE_CMAP  16 /* save/restore color map/DAC   */
 
 struct vgastate {
-	void __iomem *vgabase;	/* mmio base, if supported 		   */
+	void __iomem *__safec_nullable vgabase;	/* mmio base, if supported 		   */
 	unsigned long membase;	/* VGA window base, 0 for default - 0xA000 */
 	__u32 memsize;		/* VGA window size, 0 for default 64K	   */
 	__u32 flags;		/* what state[s] to save (see VGA_SAVE_*)  */
@@ -192,7 +192,7 @@ struct vgastate {
 	__u32 num_crtc;		/* number of crt registers, 0 for default  */
 	__u32 num_gfx;		/* number of gfx registers, 0 for default  */
 	__u32 num_seq;		/* number of seq registers, 0 for default  */
-	void *vidstate;
+	void *__safec_nullable vidstate;
 };
 
 extern int save_vga(struct vgastate *state);
@@ -200,18 +200,40 @@ extern int restore_vga(struct vgastate *state);
 
 static inline unsigned char vga_mm_r (void __iomem *regbase, unsigned short port)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return readb(__unsafe_forge_single(const volatile void __iomem *,
+						   (__force unsigned long)regbase + port));
+	}
+#else
 	return readb (regbase + port);
+#endif
 }
 
 static inline void vga_mm_w (void __iomem *regbase, unsigned short port, unsigned char val)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		writeb(val, __unsafe_forge_single(volatile void __iomem *,
+						  (__force unsigned long)regbase + port));
+	}
+#else
 	writeb (val, regbase + port);
+#endif
 }
 
 static inline void vga_mm_w_fast (void __iomem *regbase, unsigned short port,
 				  unsigned char reg, unsigned char val)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		writew(VGA_OUT16VAL(val, reg),
+		       __unsafe_forge_single(volatile void __iomem *,
+					     (__force unsigned long)regbase + port));
+	}
+#else
 	writew (VGA_OUT16VAL (val, reg), regbase + port);
+#endif
 }
 
 /*
@@ -235,7 +257,7 @@ static inline void vga_io_w_fast (unsigned short port, unsigned char reg,
 	outw(VGA_OUT16VAL (val, reg), port);
 }
 
-static inline unsigned char vga_r (void __iomem *regbase, unsigned short port)
+static inline unsigned char vga_r (void __iomem *__safec_nullable regbase, unsigned short port)
 {
 	if (regbase)
 		return vga_mm_r (regbase, port);
@@ -243,7 +265,7 @@ static inline unsigned char vga_r (void __iomem *regbase, unsigned short port)
 		return vga_io_r (port);
 }
 
-static inline void vga_w (void __iomem *regbase, unsigned short port, unsigned char val)
+static inline void vga_w (void __iomem *__safec_nullable regbase, unsigned short port, unsigned char val)
 {
 	if (regbase)
 		vga_mm_w (regbase, port, val);
@@ -252,7 +274,7 @@ static inline void vga_w (void __iomem *regbase, unsigned short port, unsigned c
 }
 
 
-static inline void vga_w_fast (void __iomem *regbase, unsigned short port,
+static inline void vga_w_fast (void __iomem *__safec_nullable regbase, unsigned short port,
 			       unsigned char reg, unsigned char val)
 {
 	if (regbase)
@@ -261,18 +283,18 @@ static inline void vga_w_fast (void __iomem *regbase, unsigned short port,
 		vga_io_w_fast (port, reg, val);
 }
 #else /* CONFIG_HAS_IOPORT */
-static inline unsigned char vga_r (void __iomem *regbase, unsigned short port)
+static inline unsigned char vga_r (void __iomem *__safec_nullable regbase, unsigned short port)
 {
 	return vga_mm_r (regbase, port);
 }
 
-static inline void vga_w (void __iomem *regbase, unsigned short port, unsigned char val)
+static inline void vga_w (void __iomem *__safec_nullable regbase, unsigned short port, unsigned char val)
 {
 	vga_mm_w (regbase, port, val);
 }
 
 
-static inline void vga_w_fast (void __iomem *regbase, unsigned short port,
+static inline void vga_w_fast (void __iomem *__safec_nullable regbase, unsigned short port,
 			       unsigned char reg, unsigned char val)
 {
 	vga_mm_w_fast (regbase, port, reg, val);
@@ -283,13 +305,13 @@ static inline void vga_w_fast (void __iomem *regbase, unsigned short port,
  * VGA CRTC register read/write
  */
 
-static inline unsigned char vga_rcrt (void __iomem *regbase, unsigned char reg)
+static inline unsigned char vga_rcrt (void __iomem *__safec_nullable regbase, unsigned char reg)
 {
         vga_w (regbase, VGA_CRT_IC, reg);
         return vga_r (regbase, VGA_CRT_DC);
 }
 
-static inline void vga_wcrt (void __iomem *regbase, unsigned char reg, unsigned char val)
+static inline void vga_wcrt (void __iomem *__safec_nullable regbase, unsigned char reg, unsigned char val)
 {
 #ifdef VGA_OUTW_WRITE
 	vga_w_fast (regbase, VGA_CRT_IC, reg, val);
@@ -338,13 +360,13 @@ static inline void vga_mm_wcrt (void __iomem *regbase, unsigned char reg, unsign
  * VGA sequencer register read/write
  */
 
-static inline unsigned char vga_rseq (void __iomem *regbase, unsigned char reg)
+static inline unsigned char vga_rseq (void __iomem *__safec_nullable regbase, unsigned char reg)
 {
         vga_w (regbase, VGA_SEQ_I, reg);
         return vga_r (regbase, VGA_SEQ_D);
 }
 
-static inline void vga_wseq (void __iomem *regbase, unsigned char reg, unsigned char val)
+static inline void vga_wseq (void __iomem *__safec_nullable regbase, unsigned char reg, unsigned char val)
 {
 #ifdef VGA_OUTW_WRITE
 	vga_w_fast (regbase, VGA_SEQ_I, reg, val);
@@ -392,13 +414,13 @@ static inline void vga_mm_wseq (void __iomem *regbase, unsigned char reg, unsign
  * VGA graphics controller register read/write
  */
 
-static inline unsigned char vga_rgfx (void __iomem *regbase, unsigned char reg)
+static inline unsigned char vga_rgfx (void __iomem *__safec_nullable regbase, unsigned char reg)
 {
         vga_w (regbase, VGA_GFX_I, reg);
         return vga_r (regbase, VGA_GFX_D);
 }
 
-static inline void vga_wgfx (void __iomem *regbase, unsigned char reg, unsigned char val)
+static inline void vga_wgfx (void __iomem *__safec_nullable regbase, unsigned char reg, unsigned char val)
 {
 #ifdef VGA_OUTW_WRITE
 	vga_w_fast (regbase, VGA_GFX_I, reg, val);
@@ -447,13 +469,13 @@ static inline void vga_mm_wgfx (void __iomem *regbase, unsigned char reg, unsign
  * VGA attribute controller register read/write
  */
 
-static inline unsigned char vga_rattr (void __iomem *regbase, unsigned char reg)
+static inline unsigned char vga_rattr (void __iomem *__safec_nullable regbase, unsigned char reg)
 {
         vga_w (regbase, VGA_ATT_IW, reg);
         return vga_r (regbase, VGA_ATT_R);
 }
 
-static inline void vga_wattr (void __iomem *regbase, unsigned char reg, unsigned char val)
+static inline void vga_wattr (void __iomem *__safec_nullable regbase, unsigned char reg, unsigned char val)
 {
         vga_w (regbase, VGA_ATT_IW, reg);
         vga_w (regbase, VGA_ATT_W, val);

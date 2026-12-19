@@ -81,8 +81,13 @@ struct page *pagecache_get_page(struct address_space *mapping, pgoff_t index,
 	struct folio *folio;
 
 	folio = __filemap_get_folio(mapping, index, fgp_flags, gfp);
-	if (IS_ERR(folio))
+	if (IS_ERR(folio)) {
+#ifdef __SAFE_C__
+		__unsafe { return __unsafe_forge_single(struct page *, 0); }
+#else
 		return NULL;
+#endif
+	}
 	return folio_file_page(folio, index);
 }
 EXPORT_SYMBOL(pagecache_get_page);

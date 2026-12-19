@@ -60,6 +60,26 @@ static inline bool seq_has_overflowed(struct seq_file *m)
  * Return the number of bytes available in the buffer, or zero if
  * there's no space.
  */
+#ifdef __SAFE_C__
+__unsafe static inline size_t __safec_seq_get_buf(struct seq_file *m,
+						  char *_Unchecked __safec_nullable *bufp)
+{
+	if (m->count < m->size)
+		*bufp = __unsafe_forge_single(char *,
+					      (unsigned long)m->buf + m->count);
+	else
+		*bufp = NULL;
+
+	return m->size - m->count;
+}
+
+static inline size_t seq_get_buf(struct seq_file *m,
+				   char *_Unchecked __safec_nullable *bufp)
+{
+	BUG_ON(m->count > m->size);
+	return __safec_seq_get_buf(m, bufp);
+}
+#else
 static inline size_t seq_get_buf(struct seq_file *m, char **bufp)
 {
 	BUG_ON(m->count > m->size);
@@ -70,6 +90,7 @@ static inline size_t seq_get_buf(struct seq_file *m, char **bufp)
 
 	return m->size - m->count;
 }
+#endif
 
 /**
  * seq_commit - commit data to the buffer
@@ -119,6 +140,27 @@ void seq_printf(struct seq_file *m, const char *fmt, ...);
 void seq_putc(struct seq_file *m, char c);
 void __seq_puts(struct seq_file *m, const char *s);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_seq_write_cstr(struct seq_file *m,
+							    const char *s)
+{
+	seq_write(m, __unsafe_forge_single(const void *, s), __builtin_strlen(s));
+}
+
+static __always_inline void seq_puts(struct seq_file *m, const char *s)
+{
+	if (!__builtin_constant_p(*s)) {
+		__seq_puts(m, s);
+	} else {
+		const char *__p = s;
+
+		if (*__p && !*++__p)
+			seq_putc(m, *s);
+		else
+			__safec_seq_write_cstr(m, s);
+	}
+}
+#else
 static __always_inline void seq_puts(struct seq_file *m, const char *s)
 {
 	if (!__builtin_constant_p(*s))
@@ -128,6 +170,7 @@ static __always_inline void seq_puts(struct seq_file *m, const char *s)
 	else
 		seq_write(m, s, __builtin_strlen(s));
 }
+#endif
 
 void seq_put_decimal_ull_width(struct seq_file *m, const char *delimiter,
 			       unsigned long long num, unsigned int width);
@@ -173,8 +216,8 @@ int seq_path_root(struct seq_file *m, const struct path *path,
 		  const struct path *root, const char *esc);
 
 void *single_start(struct seq_file *, loff_t *);
-int single_open(struct file *, int (*)(struct seq_file *, void *), void *);
-int single_open_size(struct file *, int (*)(struct seq_file *, void *), void *, size_t);
+int single_open(struct file *, int (*)(struct seq_file *, void *), void *__safec_nullable);
+int single_open_size(struct file *, int (*)(struct seq_file *, void *), void *__safec_nullable, size_t);
 int single_release(struct inode *, struct file *);
 void *__seq_open_private(struct file *, const struct seq_operations *, int);
 int seq_open_private(struct file *, const struct seq_operations *, int);

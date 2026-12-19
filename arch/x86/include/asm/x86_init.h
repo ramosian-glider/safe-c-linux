@@ -109,7 +109,7 @@ struct x86_init_iommu {
  * @fixup_irqs:			platform specific pci irq fixup
  */
 struct x86_init_pci {
-	int (*arch_init)(void);
+	int (*__safec_nullable arch_init)(void);
 	int (*init)(void);
 	void (*init_irq)(void);
 	void (*fixup_irqs)(void);
@@ -197,7 +197,7 @@ struct x86_init_ops {
 struct x86_cpuinit_ops {
 	void (*setup_percpu_clockev)(void);
 	void (*early_percpu_clock_init)(void);
-	void (*fixup_cpu_id)(struct cpuinfo_x86 *c, int node);
+	void (*__safec_nullable fixup_cpu_id)(struct cpuinfo_x86 *c, int node);
 	bool parallel_bringup;
 };
 
@@ -284,8 +284,8 @@ struct x86_legacy_features {
  */
 struct x86_hyper_runtime {
 	void (*pin_vcpu)(int cpu);
-	void (*sev_es_hcall_prepare)(struct ghcb *ghcb, struct pt_regs *regs);
-	bool (*sev_es_hcall_finish)(struct ghcb *ghcb, struct pt_regs *regs);
+	void (*__safec_nullable sev_es_hcall_prepare)(struct ghcb *ghcb, struct pt_regs *regs);
+	bool (*__safec_nullable sev_es_hcall_finish)(struct ghcb *ghcb, struct pt_regs *regs);
 	bool (*is_private_mmio)(u64 addr);
 };
 
@@ -326,9 +326,9 @@ struct x86_platform_ops {
 	unsigned char (*get_nmi_reason)(void);
 	void (*save_sched_clock_state)(void);
 	void (*restore_sched_clock_state)(void);
-	void (*apic_post_init)(void);
+	void (*__safec_nullable apic_post_init)(void);
 	struct x86_legacy_features legacy;
-	void (*set_legacy_features)(void);
+	void (*__safec_nullable set_legacy_features)(void);
 	void (*realmode_reserve)(void);
 	void (*realmode_init)(void);
 	struct x86_hyper_runtime hyper;

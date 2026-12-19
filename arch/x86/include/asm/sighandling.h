@@ -13,11 +13,15 @@
 			 X86_EFLAGS_ZF | X86_EFLAGS_AF | X86_EFLAGS_PF | \
 			 X86_EFLAGS_CF | X86_EFLAGS_RF)
 
-void signal_fault(struct pt_regs *regs, void __user *frame, char *where);
+#ifdef __SAFE_C__
+void signal_fault(struct pt_regs *regs, const void __user *frame, const char *where);
+#else
+void signal_fault(struct pt_regs *regs, const void __user *frame, char *where);
+#endif
 
 void __user *
 get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
-	     void __user **fpstate);
+	     void __user *__safec_nullable *fpstate);
 
 int ia32_setup_frame(struct ksignal *ksig, struct pt_regs *regs);
 int ia32_setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs);

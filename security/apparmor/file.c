@@ -679,7 +679,7 @@ done:
 
 static void revalidate_tty(const struct cred *subj_cred, struct aa_label *label)
 {
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 	int drop_tty = 0;
 
 	tty = get_current_tty();

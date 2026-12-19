@@ -38,7 +38,7 @@ struct pid_namespace {
 	struct kmem_cache *pid_cachep;
 	unsigned int level;
 	int pid_max;
-	struct pid_namespace *parent;
+	struct pid_namespace *__safec_nullable parent;
 #ifdef CONFIG_BSD_PROCESS_ACCT
 	struct fs_pin *bacct;
 #endif
@@ -66,7 +66,7 @@ static inline struct pid_namespace *get_pid_ns(struct pid_namespace *ns)
 }
 
 #if defined(CONFIG_SYSCTL) && defined(CONFIG_MEMFD_CREATE)
-static inline int pidns_memfd_noexec_scope(struct pid_namespace *ns)
+static inline int pidns_memfd_noexec_scope(struct pid_namespace *__safec_nullable ns)
 {
 	int scope = MEMFD_NOEXEC_SCOPE_EXEC;
 
@@ -76,7 +76,7 @@ static inline int pidns_memfd_noexec_scope(struct pid_namespace *ns)
 	return scope;
 }
 #else
-static inline int pidns_memfd_noexec_scope(struct pid_namespace *ns)
+static inline int pidns_memfd_noexec_scope(struct pid_namespace *__safec_nullable ns)
 {
 	return 0;
 }
@@ -99,7 +99,7 @@ static inline struct pid_namespace *get_pid_ns(struct pid_namespace *ns)
 	return ns;
 }
 
-static inline int pidns_memfd_noexec_scope(struct pid_namespace *ns)
+static inline int pidns_memfd_noexec_scope(struct pid_namespace *__safec_nullable ns)
 {
 	return 0;
 }
@@ -107,8 +107,13 @@ static inline int pidns_memfd_noexec_scope(struct pid_namespace *ns)
 static inline struct pid_namespace *copy_pid_ns(u64 flags,
 	struct user_namespace *user_ns, struct pid_namespace *ns)
 {
-	if (flags & CLONE_NEWPID)
+	if (flags & CLONE_NEWPID) {
+#ifdef __SAFE_C__
+		__unsafe { ns = (struct pid_namespace *)ERR_PTR(-EINVAL); }
+#else
 		ns = ERR_PTR(-EINVAL);
+#endif
+	}
 	return ns;
 }
 

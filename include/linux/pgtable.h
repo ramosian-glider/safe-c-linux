@@ -94,9 +94,18 @@ static inline void pud_init(void *addr)
 #endif
 
 #ifndef pte_offset_kernel
-static inline pte_t *pte_offset_kernel(pmd_t *pmd, unsigned long address)
+static inline pte_t *__safec_bidi_indexable pte_offset_kernel(pmd_t *pmd, unsigned long address)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ret;
+	__unsafe {
+		__ret = __unsafe_forge_bidi_indexable(pte_t *,
+			pmd_page_vaddr(*pmd), PTRS_PER_PTE * sizeof(pte_t));
+	}
+	return __ret + pte_index(address);
+#else
 	return (pte_t *)pmd_page_vaddr(*pmd) + pte_index(address);
+#endif
 }
 #define pte_offset_kernel pte_offset_kernel
 #endif
@@ -123,24 +132,51 @@ void pte_free_defer(struct mm_struct *mm, pgtable_t pgtable);
 
 /* Find an entry in the second-level page table.. */
 #ifndef pmd_offset
-static inline pmd_t *pmd_offset(pud_t *pud, unsigned long address)
+static inline pmd_t *__safec_bidi_indexable pmd_offset(pud_t *pud, unsigned long address)
 {
+#ifdef __SAFE_C__
+	pmd_t *__bidi_indexable __ret;
+	__unsafe {
+		__ret = __unsafe_forge_bidi_indexable(pmd_t *,
+			pud_pgtable(*pud), PTRS_PER_PMD * sizeof(pmd_t));
+	}
+	return __ret + pmd_index(address);
+#else
 	return pud_pgtable(*pud) + pmd_index(address);
+#endif
 }
 #define pmd_offset pmd_offset
 #endif
 
 #ifndef pud_offset
-static inline pud_t *pud_offset(p4d_t *p4d, unsigned long address)
+static inline pud_t *__safec_bidi_indexable pud_offset(p4d_t *p4d, unsigned long address)
 {
+#ifdef __SAFE_C__
+	pud_t *__bidi_indexable __ret;
+	__unsafe {
+		__ret = __unsafe_forge_bidi_indexable(pud_t *,
+			p4d_pgtable(*p4d), PTRS_PER_PUD * sizeof(pud_t));
+	}
+	return __ret + pud_index(address);
+#else
 	return p4d_pgtable(*p4d) + pud_index(address);
+#endif
 }
 #define pud_offset pud_offset
 #endif
 
-static inline pgd_t *pgd_offset_pgd(pgd_t *pgd, unsigned long address)
+static inline pgd_t *__safec_bidi_indexable pgd_offset_pgd(pgd_t *pgd, unsigned long address)
 {
+#ifdef __SAFE_C__
+	pgd_t *__bidi_indexable __ret;
+	__unsafe {
+		__ret = __unsafe_forge_bidi_indexable(pgd_t *,
+			pgd, PTRS_PER_PGD * sizeof(pgd_t));
+	}
+	return __ret + pgd_index(address);
+#else
 	return (pgd + pgd_index(address));
+#endif
 };
 
 /*
@@ -173,7 +209,7 @@ static inline pmd_t *pmd_off_k(unsigned long va)
 	return pmd_offset(pud_offset(p4d_offset(pgd_offset_k(va), va), va), va);
 }
 
-static inline pte_t *virt_to_kpte(unsigned long vaddr)
+static inline pte_t *__safec_nullable virt_to_kpte(unsigned long vaddr)
 {
 	pmd_t *pmd = pmd_off_k(vaddr);
 
@@ -445,6 +481,22 @@ static inline pte_t pte_advance_pfn(pte_t pte, unsigned long nr)
 static inline void set_ptes(struct mm_struct *mm, unsigned long addr,
 		pte_t *ptep, pte_t pte, unsigned int nr)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	page_table_check_ptes_set(mm, addr, ptep, pte, nr);
+
+	__unsafe {
+		__ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep,
+			(unsigned long)nr * sizeof(pte_t));
+	}
+	for (;;) {
+		set_pte(__ptep, pte);
+		if (--nr == 0)
+			break;
+		__ptep++;
+		pte = pte_next_pfn(pte);
+	}
+#else
 	page_table_check_ptes_set(mm, addr, ptep, pte, nr);
 
 	for (;;) {
@@ -454,6 +506,7 @@ static inline void set_ptes(struct mm_struct *mm, unsigned long addr,
 		ptep++;
 		pte = pte_next_pfn(pte);
 	}
+#endif
 }
 #endif
 #define set_pte_at(mm, addr, ptep, pte) set_ptes(mm, addr, ptep, pte, 1)
@@ -677,22 +730,28 @@ static inline void clear_young_dirty_ptes(struct vm_area_struct *vma,
 					  unsigned long addr, pte_t *ptep,
 					  unsigned int nr, cydp_t flags)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	pte_t pte;
 
 	for (;;) {
 		if (flags == CYDP_CLEAR_YOUNG)
-			ptep_test_and_clear_young(vma, addr, ptep);
+			ptep_test_and_clear_young(vma, addr, __ptep);
 		else {
-			pte = ptep_get_and_clear(vma->vm_mm, addr, ptep);
+			pte = ptep_get_and_clear(vma->vm_mm, addr, __ptep);
 			if (flags & CYDP_CLEAR_YOUNG)
 				pte = pte_mkold(pte);
 			if (flags & CYDP_CLEAR_DIRTY)
 				pte = pte_mkclean(pte);
-			set_pte_at(vma->vm_mm, addr, ptep, pte);
+			set_pte_at(vma->vm_mm, addr, __ptep, pte);
 		}
 		if (--nr == 0)
 			break;
-		ptep++;
+		__ptep++;
 		addr += PAGE_SIZE;
 	}
 }
@@ -875,13 +934,19 @@ static inline pte_t ptep_get_and_clear_full(struct mm_struct *mm,
 static inline pte_t get_and_clear_full_ptes(struct mm_struct *mm,
 		unsigned long addr, pte_t *ptep, unsigned int nr, int full)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	pte_t pte, tmp_pte;
 
-	pte = ptep_get_and_clear_full(mm, addr, ptep, full);
+	pte = ptep_get_and_clear_full(mm, addr, __ptep, full);
 	while (--nr) {
-		ptep++;
+		__ptep++;
 		addr += PAGE_SIZE;
-		tmp_pte = ptep_get_and_clear_full(mm, addr, ptep, full);
+		tmp_pte = ptep_get_and_clear_full(mm, addr, __ptep, full);
 		if (pte_dirty(tmp_pte))
 			pte = pte_mkdirty(pte);
 		if (pte_young(tmp_pte))
@@ -936,11 +1001,17 @@ static inline pte_t get_and_clear_ptes(struct mm_struct *mm, unsigned long addr,
 static inline void clear_full_ptes(struct mm_struct *mm, unsigned long addr,
 		pte_t *ptep, unsigned int nr, int full)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	for (;;) {
-		ptep_get_and_clear_full(mm, addr, ptep, full);
+		ptep_get_and_clear_full(mm, addr, __ptep, full);
 		if (--nr == 0)
 			break;
-		ptep++;
+		__ptep++;
 		addr += PAGE_SIZE;
 	}
 }
@@ -1003,13 +1074,19 @@ static inline void update_mmu_tlb(struct vm_area_struct *vma,
 static inline void clear_nonpresent_ptes(struct mm_struct *mm,
 		unsigned long addr, pte_t *ptep, unsigned int nr)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	(void)addr;
 
 	for (;;) {
-		pte_clear(mm, addr, ptep);
+		pte_clear(mm, addr, __ptep);
 		if (--nr == 0)
 			break;
-		ptep++;
+		__ptep++;
 		addr += PAGE_SIZE;
 	}
 }
@@ -1116,11 +1193,17 @@ static inline void flush_tlb_before_set(unsigned long addr)
 static inline void wrprotect_ptes(struct mm_struct *mm, unsigned long addr,
 		pte_t *ptep, unsigned int nr)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	for (;;) {
-		ptep_set_wrprotect(mm, addr, ptep);
+		ptep_set_wrprotect(mm, addr, __ptep);
 		if (--nr == 0)
 			break;
-		ptep++;
+		__ptep++;
 		addr += PAGE_SIZE;
 	}
 }
@@ -1147,13 +1230,19 @@ static inline void wrprotect_ptes(struct mm_struct *mm, unsigned long addr,
 static inline bool clear_flush_young_ptes(struct vm_area_struct *vma,
 		unsigned long addr, pte_t *ptep, unsigned int nr)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	bool young = false;
 
 	for (;;) {
-		young |= ptep_clear_flush_young(vma, addr, ptep);
+		young |= ptep_clear_flush_young(vma, addr, __ptep);
 		if (--nr == 0)
 			break;
-		ptep++;
+		__ptep++;
 		addr += PAGE_SIZE;
 	}
 
@@ -1184,13 +1273,19 @@ static inline bool clear_flush_young_ptes(struct vm_area_struct *vma,
 static inline bool test_and_clear_young_ptes(struct vm_area_struct *vma,
 		unsigned long addr, pte_t *ptep, unsigned int nr)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	bool young = false;
 
 	for (;;) {
-		young |= ptep_test_and_clear_young(vma, addr, ptep);
+		young |= ptep_test_and_clear_young(vma, addr, __ptep);
 		if (--nr == 0)
 			break;
-		ptep++;
+		__ptep++;
 		addr += PAGE_SIZE;
 	}
 
@@ -1693,13 +1788,19 @@ static inline void ptep_modify_prot_commit(struct vm_area_struct *vma,
 static inline pte_t modify_prot_start_ptes(struct vm_area_struct *vma,
 		unsigned long addr, pte_t *ptep, unsigned int nr)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	pte_t pte, tmp_pte;
 
-	pte = ptep_modify_prot_start(vma, addr, ptep);
+	pte = ptep_modify_prot_start(vma, addr, __ptep);
 	while (--nr) {
-		ptep++;
+		__ptep++;
 		addr += PAGE_SIZE;
-		tmp_pte = ptep_modify_prot_start(vma, addr, ptep);
+		tmp_pte = ptep_modify_prot_start(vma, addr, __ptep);
 		if (pte_dirty(tmp_pte))
 			pte = pte_mkdirty(pte);
 		if (pte_young(tmp_pte))
@@ -1733,10 +1834,16 @@ static inline pte_t modify_prot_start_ptes(struct vm_area_struct *vma,
 static inline void modify_prot_commit_ptes(struct vm_area_struct *vma, unsigned long addr,
 		pte_t *ptep, pte_t old_pte, pte_t pte, unsigned int nr)
 {
+#ifdef __SAFE_C__
+	pte_t *__bidi_indexable __ptep;
+	__unsafe { __ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep, (unsigned long)nr * sizeof(pte_t)); }
+#else
+	pte_t *__ptep = ptep;
+#endif
 	int i;
 
-	for (i = 0; i < nr; ++i, ++ptep, addr += PAGE_SIZE) {
-		ptep_modify_prot_commit(vma, addr, ptep, old_pte, pte);
+	for (i = 0; i < nr; ++i, ++__ptep, addr += PAGE_SIZE) {
+		ptep_modify_prot_commit(vma, addr, __ptep, old_pte, pte);
 
 		/* Advance PFN only, set same prot */
 		old_pte = pte_next_pfn(old_pte);

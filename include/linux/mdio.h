@@ -342,14 +342,34 @@ static inline void mii_t1_adv_l_mod_linkmode_t(unsigned long *advertising, u32 l
  * Advertisement [31:16] Register bits to linkmode advertisement settings.
  * Other bits in advertising aren't changed.
  */
+#ifdef __SAFE_C__
+static inline unsigned long *
+__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS))
+__safec_mdio_lm_ptr(unsigned long *p)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			unsigned long *, p,
+			BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS) *
+			sizeof(unsigned long));
+	}
+}
+#endif
+
 static inline void mii_t1_adv_m_mod_linkmode_t(unsigned long *advertising, u32 lpa)
 {
+#ifdef __SAFE_C__
+	unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) adv =
+		__safec_mdio_lm_ptr(advertising);
+#else
+	unsigned long *adv = advertising;
+#endif
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_10baseT1L_Full_BIT,
-			 advertising, lpa & MDIO_AN_T1_ADV_M_B10L);
+			 adv, lpa & MDIO_AN_T1_ADV_M_B10L);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_100baseT1_Full_BIT,
-			 advertising, lpa & MDIO_AN_T1_ADV_M_100BT1);
+			 adv, lpa & MDIO_AN_T1_ADV_M_100BT1);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_1000baseT1_Full_BIT,
-			 advertising, lpa & MDIO_AN_T1_ADV_M_1000BT1);
+			 adv, lpa & MDIO_AN_T1_ADV_M_1000BT1);
 }
 
 /**
@@ -383,12 +403,18 @@ static inline u32 linkmode_adv_to_mii_t1_adv_l_t(unsigned long *advertising)
 static inline u32 linkmode_adv_to_mii_t1_adv_m_t(unsigned long *advertising)
 {
 	u32 result = 0;
+#ifdef __SAFE_C__
+	unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) adv =
+		__safec_mdio_lm_ptr(advertising);
+#else
+	unsigned long *adv = advertising;
+#endif
 
-	if (linkmode_test_bit(ETHTOOL_LINK_MODE_10baseT1L_Full_BIT, advertising))
+	if (linkmode_test_bit(ETHTOOL_LINK_MODE_10baseT1L_Full_BIT, adv))
 		result |= MDIO_AN_T1_ADV_M_B10L;
-	if (linkmode_test_bit(ETHTOOL_LINK_MODE_100baseT1_Full_BIT, advertising))
+	if (linkmode_test_bit(ETHTOOL_LINK_MODE_100baseT1_Full_BIT, adv))
 		result |= MDIO_AN_T1_ADV_M_100BT1;
-	if (linkmode_test_bit(ETHTOOL_LINK_MODE_1000baseT1_Full_BIT, advertising))
+	if (linkmode_test_bit(ETHTOOL_LINK_MODE_1000baseT1_Full_BIT, adv))
 		result |= MDIO_AN_T1_ADV_M_1000BT1;
 
 	return result;
@@ -512,8 +538,14 @@ static inline u32 linkmode_to_mii_eee_cap2_t(unsigned long *adv)
  */
 static inline void mii_10base_t1_adv_mod_linkmode_t(unsigned long *adv, u16 val)
 {
+#ifdef __SAFE_C__
+	unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) a =
+		__safec_mdio_lm_ptr(adv);
+#else
+	unsigned long *a = adv;
+#endif
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_10baseT1L_Full_BIT,
-			 adv, val & MDIO_AN_10BT1_AN_CTRL_ADV_EEE_T1L);
+			 a, val & MDIO_AN_10BT1_AN_CTRL_ADV_EEE_T1L);
 }
 
 /**
@@ -526,8 +558,14 @@ static inline void mii_10base_t1_adv_mod_linkmode_t(unsigned long *adv, u16 val)
 static inline u32 linkmode_adv_to_mii_10base_t1_t(unsigned long *adv)
 {
 	u32 result = 0;
+#ifdef __SAFE_C__
+	unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) a =
+		__safec_mdio_lm_ptr(adv);
+#else
+	unsigned long *a = adv;
+#endif
 
-	if (linkmode_test_bit(ETHTOOL_LINK_MODE_10baseT1L_Full_BIT, adv))
+	if (linkmode_test_bit(ETHTOOL_LINK_MODE_10baseT1L_Full_BIT, a))
 		result |= MDIO_AN_10BT1_AN_CTRL_ADV_EEE_T1L;
 
 	return result;
@@ -542,33 +580,40 @@ static inline u32 linkmode_adv_to_mii_10base_t1_t(unsigned long *adv)
  */
 static inline void mii_c73_mod_linkmode(unsigned long *adv, u16 *lpa)
 {
+#ifdef __SAFE_C__
+	u16 *__bidi_indexable l;
+
+	__unsafe { l = __unsafe_forge_bidi_indexable(u16 *, lpa, 3 * sizeof(u16)); }
+#else
+	u16 *l = lpa;
+#endif
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_Pause_BIT,
-			 adv, lpa[0] & MDIO_AN_C73_0_PAUSE);
+			 adv, l[0] & MDIO_AN_C73_0_PAUSE);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_Asym_Pause_BIT,
-			 adv, lpa[0] & MDIO_AN_C73_0_ASM_DIR);
+			 adv, l[0] & MDIO_AN_C73_0_ASM_DIR);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_1000baseKX_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_1000BASE_KX);
+			 adv, l[1] & MDIO_AN_C73_1_1000BASE_KX);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_10000baseKX4_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_10GBASE_KX4);
+			 adv, l[1] & MDIO_AN_C73_1_10GBASE_KX4);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_40000baseKR4_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_40GBASE_KR4);
+			 adv, l[1] & MDIO_AN_C73_1_40GBASE_KR4);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_40000baseCR4_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_40GBASE_CR4);
+			 adv, l[1] & MDIO_AN_C73_1_40GBASE_CR4);
 	/* 100GBASE_CR10 and 100GBASE_KP4 not implemented */
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_100000baseKR4_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_100GBASE_KR4);
+			 adv, l[1] & MDIO_AN_C73_1_100GBASE_KR4);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_100000baseCR4_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_100GBASE_CR4);
+			 adv, l[1] & MDIO_AN_C73_1_100GBASE_CR4);
 	/* 25GBASE_R_S not implemented */
 	/* The 25GBASE_R bit can be used for 25Gbase KR or CR modes */
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_25000baseKR_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_25GBASE_R);
+			 adv, l[1] & MDIO_AN_C73_1_25GBASE_R);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_25000baseCR_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_25GBASE_R);
+			 adv, l[1] & MDIO_AN_C73_1_25GBASE_R);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_10000baseKR_Full_BIT,
-			 adv, lpa[1] & MDIO_AN_C73_1_10GBASE_KR);
+			 adv, l[1] & MDIO_AN_C73_1_10GBASE_KR);
 	linkmode_mod_bit(ETHTOOL_LINK_MODE_2500baseX_Full_BIT,
-			 adv, lpa[2] & MDIO_AN_C73_2_2500BASE_KX);
+			 adv, l[2] & MDIO_AN_C73_2_2500BASE_KX);
 	/* 5GBASE_KR not implemented */
 }
 

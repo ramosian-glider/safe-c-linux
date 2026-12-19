@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM migrate
 
 #if !defined(_TRACE_MIGRATE_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_MIGRATE_H
 #define _TRACE_MIGRATE_H
+#endif
 
 #include <linux/tracepoint.h>
 

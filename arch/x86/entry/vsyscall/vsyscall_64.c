@@ -53,11 +53,20 @@ static enum { EMULATE, XONLY, NONE } vsyscall_mode __ro_after_init =
 static int __init vsyscall_setup(char *str)
 {
 	if (str) {
-		if (!strcmp("emulate", str))
+#ifdef __SAFE_C__
+		const char *__null_terminated s;
+
+		__unsafe {
+			s = __unsafe_forge_null_terminated(const char *, str);
+		}
+#else
+		const char *s = str;
+#endif
+		if (!strcmp("emulate", s))
 			vsyscall_mode = EMULATE;
-		else if (!strcmp("xonly", str))
+		else if (!strcmp("xonly", s))
 			vsyscall_mode = XONLY;
-		else if (!strcmp("none", str))
+		else if (!strcmp("none", s))
 			vsyscall_mode = NONE;
 		else
 			return -EINVAL;
@@ -80,10 +89,12 @@ static void warn_bad_vsyscall(const char *level, struct pt_regs *regs,
 	if (!show_unhandled_signals)
 		return;
 
-	printk_ratelimited("%s%s[%d] %s ip:%lx cs:%x sp:%lx ax:%lx si:%lx di:%lx\n",
-			   level, current->comm, task_pid_nr(current),
-			   message, regs->ip, regs->cs,
-			   regs->sp, regs->ax, regs->si, regs->di);
+	__unsafe {
+		printk_ratelimited("%s%s[%d] %s ip:%lx cs:%x sp:%lx ax:%lx si:%lx di:%lx\n",
+				   level, current->comm, task_pid_nr(current),
+				   message, regs->ip, regs->cs,
+				   regs->sp, regs->ax, regs->si, regs->di);
+	}
 }
 
 static int addr_to_vsyscall_nr(unsigned long addr)
@@ -102,14 +113,23 @@ static int addr_to_vsyscall_nr(unsigned long addr)
 
 static bool write_ok_or_segv(unsigned long ptr, size_t size)
 {
-	if (!access_ok((void __user *)ptr, size)) {
+#ifdef __SAFE_C__
+	void __user *__single uptr;
+
+	__unsafe {
+		uptr = __unsafe_forge_single(void __user *, ptr);
+	}
+#else
+	void __user *uptr = (void __user *)ptr;
+#endif
+	if (!access_ok(uptr, size)) {
 		struct thread_struct *thread = &current->thread;
 
 		thread->error_code	= X86_PF_USER | X86_PF_WRITE;
 		thread->cr2		= ptr;
 		thread->trap_nr		= X86_TRAP_PF;
 
-		force_sig_fault(SIGSEGV, SEGV_MAPERR, (void __user *)ptr);
+		force_sig_fault(SIGSEGV, SEGV_MAPERR, uptr);
 		return false;
 	} else {
 		return true;
@@ -119,7 +139,7 @@ static bool write_ok_or_segv(unsigned long ptr, size_t size)
 static bool __emulate_vsyscall(struct pt_regs *regs, unsigned long address)
 {
 	unsigned long caller, orig_dx;
-	int vsyscall_nr, syscall_nr;
+	int vsyscall_nr, syscall_nr = 0;
 	bool skip;
 	long ret;
 
@@ -321,7 +341,7 @@ static struct vm_area_struct gate_vma __ro_after_init = {
 	.vm_ops		= &gate_vma_ops,
 };
 
-struct vm_area_struct *get_gate_vma(struct mm_struct *mm)
+struct vm_area_struct *__safec_nullable get_gate_vma(struct mm_struct *mm)
 {
 #ifdef CONFIG_COMPAT
 	if (!mm || !test_bit(MM_CONTEXT_HAS_VSYSCALL, &mm->context.flags))
@@ -334,7 +354,7 @@ struct vm_area_struct *get_gate_vma(struct mm_struct *mm)
 
 int in_gate_area(struct mm_struct *mm, unsigned long addr)
 {
-	struct vm_area_struct *vma = get_gate_vma(mm);
+	struct vm_area_struct *__safec_nullable vma = get_gate_vma(mm);
 
 	if (!vma)
 		return 0;

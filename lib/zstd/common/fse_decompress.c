@@ -58,6 +58,96 @@
 
 static size_t FSE_buildDTable_internal(FSE_DTable* dt, const short* normalizedCounter, unsigned maxSymbolValue, unsigned tableLog, void* workSpace, size_t wkspSize)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+        FSE_DTable* __unsafe_indexable const dtU = (FSE_DTable* __unsafe_indexable)dt;
+        const short* __unsafe_indexable const nc = (const short* __unsafe_indexable)normalizedCounter;
+        void* __unsafe_indexable const tdPtr = dtU + 1;
+        FSE_DECODE_TYPE* __unsafe_indexable const tableDecode = (FSE_DECODE_TYPE* __unsafe_indexable)(tdPtr);
+        U16* __unsafe_indexable symbolNext = (U16* __unsafe_indexable)workSpace;
+        BYTE* __unsafe_indexable spread = (BYTE* __unsafe_indexable)(symbolNext + maxSymbolValue + 1);
+
+        U32 const maxSV1 = maxSymbolValue + 1;
+        U32 const tableSize = 1 << tableLog;
+        U32 highThreshold = tableSize - 1;
+
+        if (FSE_BUILD_DTABLE_WKSP_SIZE(tableLog, maxSymbolValue) > wkspSize) return ERROR(maxSymbolValue_tooLarge);
+        if (maxSymbolValue > FSE_MAX_SYMBOL_VALUE) return ERROR(maxSymbolValue_tooLarge);
+        if (tableLog > FSE_MAX_TABLELOG) return ERROR(tableLog_tooLarge);
+
+        {   FSE_DTableHeader DTableH;
+            DTableH.tableLog = (U16)tableLog;
+            DTableH.fastMode = 1;
+            {   S16 const largeLimit = (S16)(1 << (tableLog - 1));
+                U32 s;
+                for (s = 0; s < maxSV1; s++) {
+                    if (nc[s] == -1) {
+                        tableDecode[highThreshold--].symbol = (FSE_FUNCTION_TYPE)s;
+                        symbolNext[s] = 1;
+                    } else {
+                        if (nc[s] >= largeLimit) DTableH.fastMode = 0;
+                        symbolNext[s] = (U16)nc[s];
+            }   }   }
+            ZSTD_memcpy(__unsafe_forge_bidi_indexable(void*, dt, sizeof(DTableH)),
+                        &DTableH, sizeof(DTableH));
+        }
+
+        if (highThreshold == tableSize - 1) {
+            size_t const tableMask = tableSize - 1;
+            size_t const step = FSE_TABLESTEP(tableSize);
+            {   U64 const add = 0x0101010101010101ull;
+                size_t pos = 0;
+                U64 sv = 0;
+                U32 s;
+                for (s = 0; s < maxSV1; ++s, sv += add) {
+                    int i;
+                    int const n = nc[s];
+                    MEM_write64(__unsafe_forge_single(void*, spread + pos), sv);
+                    for (i = 8; i < n; i += 8) {
+                        MEM_write64(__unsafe_forge_single(void*, spread + pos + i), sv);
+                    }
+                    pos += (size_t)n;
+            }   }
+            {
+                size_t position = 0;
+                size_t s;
+                size_t const unroll = 2;
+                assert(tableSize % unroll == 0);
+                for (s = 0; s < (size_t)tableSize; s += unroll) {
+                    size_t u;
+                    for (u = 0; u < unroll; ++u) {
+                        size_t const uPosition = (position + (u * step)) & tableMask;
+                        tableDecode[uPosition].symbol = spread[s + u];
+                    }
+                    position = (position + (unroll * step)) & tableMask;
+                }
+                assert(position == 0);
+            }
+        } else {
+            U32 const tableMask = tableSize - 1;
+            U32 const step = FSE_TABLESTEP(tableSize);
+            U32 s, position = 0;
+            for (s = 0; s < maxSV1; s++) {
+                int i;
+                for (i = 0; i < nc[s]; i++) {
+                    tableDecode[position].symbol = (FSE_FUNCTION_TYPE)s;
+                    position = (position + step) & tableMask;
+                    while (position > highThreshold) position = (position + step) & tableMask;
+            }   }
+            if (position != 0) return ERROR(GENERIC);
+        }
+
+        {   U32 u;
+            for (u = 0; u < tableSize; u++) {
+                FSE_FUNCTION_TYPE const symbol = (FSE_FUNCTION_TYPE)(tableDecode[u].symbol);
+                U32 const nextState = symbolNext[symbol]++;
+                tableDecode[u].nbBits = (BYTE)(tableLog - ZSTD_highbit32(nextState));
+                tableDecode[u].newState = (U16)((nextState << tableDecode[u].nbBits) - tableSize);
+        }   }
+
+        return 0;
+    }
+#else
     void* const tdPtr = dt+1;   /* because *dt is unsigned, 32-bits aligned on 32-bits */
     FSE_DECODE_TYPE* const tableDecode = (FSE_DECODE_TYPE*) (tdPtr);
     U16* symbolNext = (U16*)workSpace;
@@ -157,6 +247,7 @@ static size_t FSE_buildDTable_internal(FSE_DTable* dt, const short* normalizedCo
     }   }
 
     return 0;
+#endif
 }
 
 size_t FSE_buildDTable_wksp(FSE_DTable* dt, const short* normalizedCounter, unsigned maxSymbolValue, unsigned tableLog, void* workSpace, size_t wkspSize)
@@ -176,6 +267,64 @@ FORCE_INLINE_TEMPLATE size_t FSE_decompress_usingDTable_generic(
     const void* cSrc, size_t cSrcSize,
     const FSE_DTable* dt, const unsigned fast)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+        BYTE* __unsafe_indexable const ostart = (BYTE* __unsafe_indexable)dst;
+        BYTE* __unsafe_indexable op = ostart;
+        BYTE* __unsafe_indexable const omax = op + maxDstSize;
+        BYTE* __unsafe_indexable const olimit = omax - 3;
+
+        BIT_DStream_t bitD;
+        FSE_DState_t state1;
+        FSE_DState_t state2;
+
+        CHECK_F(BIT_initDStream(&bitD, cSrc, cSrcSize));
+
+        FSE_initDState(&state1, &bitD, dt);
+        FSE_initDState(&state2, &bitD, dt);
+
+        RETURN_ERROR_IF(BIT_reloadDStream(&bitD)==BIT_DStream_overflow, corruption_detected, "");
+
+#define FSE_GETSYMBOL(statePtr) fast ? FSE_decodeSymbolFast(statePtr, &bitD) : FSE_decodeSymbol(statePtr, &bitD)
+
+        for ( ; (BIT_reloadDStream(&bitD)==BIT_DStream_unfinished) & (op<olimit) ; op+=4) {
+            op[0] = FSE_GETSYMBOL(&state1);
+
+            if (FSE_MAX_TABLELOG*2+7 > sizeof(bitD.bitContainer)*8)
+                BIT_reloadDStream(&bitD);
+
+            op[1] = FSE_GETSYMBOL(&state2);
+
+            if (FSE_MAX_TABLELOG*4+7 > sizeof(bitD.bitContainer)*8)
+                { if (BIT_reloadDStream(&bitD) > BIT_DStream_unfinished) { op+=2; break; } }
+
+            op[2] = FSE_GETSYMBOL(&state1);
+
+            if (FSE_MAX_TABLELOG*2+7 > sizeof(bitD.bitContainer)*8)
+                BIT_reloadDStream(&bitD);
+
+            op[3] = FSE_GETSYMBOL(&state2);
+        }
+
+        while (1) {
+            if (op>(omax-2)) return ERROR(dstSize_tooSmall);
+            *op++ = FSE_GETSYMBOL(&state1);
+            if (BIT_reloadDStream(&bitD)==BIT_DStream_overflow) {
+                *op++ = FSE_GETSYMBOL(&state2);
+                break;
+            }
+
+            if (op>(omax-2)) return ERROR(dstSize_tooSmall);
+            *op++ = FSE_GETSYMBOL(&state2);
+            if (BIT_reloadDStream(&bitD)==BIT_DStream_overflow) {
+                *op++ = FSE_GETSYMBOL(&state1);
+                break;
+        }   }
+
+        assert(op >= ostart);
+        return (size_t)(op - ostart);
+    }
+#else
     BYTE* const ostart = (BYTE*) dst;
     BYTE* op = ostart;
     BYTE* const omax = op + maxDstSize;
@@ -234,6 +383,7 @@ FORCE_INLINE_TEMPLATE size_t FSE_decompress_usingDTable_generic(
 
     assert(op >= ostart);
     return (size_t)(op-ostart);
+#endif
 }
 
 typedef struct {
@@ -247,6 +397,58 @@ FORCE_INLINE_TEMPLATE size_t FSE_decompress_wksp_body(
         unsigned maxLog, void* workSpace, size_t wkspSize,
         int bmi2)
 {
+#ifdef __SAFE_C__
+    __unsafe {
+        const BYTE* __unsafe_indexable const istart = (const BYTE* __unsafe_indexable)cSrc;
+        const BYTE* __unsafe_indexable ip = istart;
+        unsigned tableLog;
+        unsigned maxSymbolValue = FSE_MAX_SYMBOL_VALUE;
+        FSE_DecompressWksp* const wksp = (FSE_DecompressWksp*)workSpace;
+        size_t const dtablePos = sizeof(FSE_DecompressWksp) / sizeof(FSE_DTable);
+        FSE_DTable* __unsafe_indexable const dtable = (FSE_DTable* __unsafe_indexable)workSpace + dtablePos;
+
+        FSE_STATIC_ASSERT((FSE_MAX_SYMBOL_VALUE + 1) % 2 == 0);
+        if (wkspSize < sizeof(*wksp)) return ERROR(GENERIC);
+
+        FSE_STATIC_ASSERT(sizeof(FSE_DecompressWksp) % sizeof(FSE_DTable) == 0);
+
+        {   size_t const NCountLength =
+                FSE_readNCount_bmi2(wksp->ncount, &maxSymbolValue, &tableLog,
+                                    __unsafe_forge_single(const void*, istart), cSrcSize, bmi2);
+            if (FSE_isError(NCountLength)) return NCountLength;
+            if (tableLog > maxLog) return ERROR(tableLog_tooLarge);
+            assert(NCountLength <= cSrcSize);
+            ip += NCountLength;
+            cSrcSize -= NCountLength;
+        }
+
+        if (FSE_DECOMPRESS_WKSP_SIZE(tableLog, maxSymbolValue) > wkspSize) return ERROR(tableLog_tooLarge);
+        assert(sizeof(*wksp) + FSE_DTABLE_SIZE(tableLog) <= wkspSize);
+        {
+            void* __single subWksp = __unsafe_forge_single(void*,
+                (BYTE* __unsafe_indexable)workSpace + sizeof(*wksp) + FSE_DTABLE_SIZE(tableLog));
+            wkspSize -= sizeof(*wksp) + FSE_DTABLE_SIZE(tableLog);
+
+            CHECK_F(FSE_buildDTable_internal(__unsafe_forge_single(FSE_DTable*, dtable),
+                                             wksp->ncount, maxSymbolValue, tableLog,
+                                             subWksp, wkspSize));
+        }
+
+        {
+            FSE_DTableHeader DTableH;
+            ZSTD_memcpy(&DTableH,
+                        __unsafe_forge_bidi_indexable(const void*, dtable, sizeof(DTableH)),
+                        sizeof(DTableH));
+            if (DTableH.fastMode)
+                return FSE_decompress_usingDTable_generic(dst, dstCapacity,
+                    __unsafe_forge_single(const void*, ip), cSrcSize,
+                    __unsafe_forge_single(const FSE_DTable*, dtable), 1);
+            return FSE_decompress_usingDTable_generic(dst, dstCapacity,
+                __unsafe_forge_single(const void*, ip), cSrcSize,
+                __unsafe_forge_single(const FSE_DTable*, dtable), 0);
+        }
+    }
+#else
     const BYTE* const istart = (const BYTE*)cSrc;
     const BYTE* ip = istart;
     unsigned tableLog;
@@ -287,6 +489,7 @@ FORCE_INLINE_TEMPLATE size_t FSE_decompress_wksp_body(
         if (fastMode) return FSE_decompress_usingDTable_generic(dst, dstCapacity, ip, cSrcSize, dtable, 1);
         return FSE_decompress_usingDTable_generic(dst, dstCapacity, ip, cSrcSize, dtable, 0);
     }
+#endif
 }
 
 /* Avoids the FORCE_INLINE of the _body() function. */

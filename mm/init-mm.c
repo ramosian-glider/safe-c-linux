@@ -13,6 +13,10 @@
 #include <linux/iommu.h>
 #include <asm/mmu.h>
 
+#if defined(__SAFE_C__) && defined(CONFIG_X86_64)
+extern pgd_t init_top_pgt[PTRS_PER_PGD];
+#endif
+
 #ifndef INIT_MM_CONTEXT
 #define INIT_MM_CONTEXT(name)
 #endif

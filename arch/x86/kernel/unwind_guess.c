@@ -19,7 +19,7 @@ unsigned long unwind_get_return_address(struct unwind_state *state)
 }
 EXPORT_SYMBOL_GPL(unwind_get_return_address);
 
-unsigned long *unwind_get_return_address_ptr(struct unwind_state *state)
+unsigned long *__safec_nullable unwind_get_return_address_ptr(struct unwind_state *state)
 {
 	return NULL;
 }
@@ -32,6 +32,25 @@ bool unwind_next_frame(struct unwind_state *state)
 		return false;
 
 	do {
+#ifdef __SAFE_C__
+		__unsafe {
+			unsigned long *__unsafe_indexable sp = state->sp;
+
+			for (sp++; sp < info->end; sp++) {
+				unsigned long addr = READ_ONCE_NOCHECK(
+					*__unsafe_forge_single(unsigned long *, sp));
+
+				if (__kernel_text_address(addr)) {
+					state->sp = __unsafe_forge_single(unsigned long *, sp);
+					return true;
+				}
+			}
+
+			state->sp = __unsafe_forge_single(unsigned long *,
+							  ALIGN((unsigned long)info->next_sp,
+								sizeof(long)));
+		}
+#else
 		for (state->sp++; state->sp < info->end; state->sp++) {
 			unsigned long addr = READ_ONCE_NOCHECK(*state->sp);
 
@@ -40,6 +59,7 @@ bool unwind_next_frame(struct unwind_state *state)
 		}
 
 		state->sp = PTR_ALIGN(info->next_sp, sizeof(long));
+#endif
 
 	} while (!get_stack_info(state->sp, state->task, info,
 				 &state->stack_mask));
@@ -54,7 +74,14 @@ void __unwind_start(struct unwind_state *state, struct task_struct *task,
 	memset(state, 0, sizeof(*state));
 
 	state->task = task;
+#ifdef __SAFE_C__
+	__unsafe {
+		state->sp = __unsafe_forge_single(unsigned long *,
+						  ALIGN((unsigned long)first_frame, sizeof(long)));
+	}
+#else
 	state->sp   = PTR_ALIGN(first_frame, sizeof(long));
+#endif
 
 	get_stack_info(first_frame, state->task, &state->stack_info,
 		       &state->stack_mask);

@@ -6,6 +6,18 @@
 
 #define __CLOBBERS_MEM(clb...)	"memory", ## clb
 
+#ifdef __SAFE_C__
+#define __GEN_RMWcc(fullop, _var, cc, clobbers, ...)			\
+({									\
+	bool c;								\
+	__unsafe {							\
+		asm_inline volatile (fullop				\
+				: [var] "+m" (_var), "=@cc" #cc (c)	\
+				: __VA_ARGS__ : clobbers);		\
+	}								\
+	c;								\
+})
+#else
 #define __GEN_RMWcc(fullop, _var, cc, clobbers, ...)			\
 ({									\
 	bool c;								\
@@ -14,6 +26,7 @@
 			: __VA_ARGS__ : clobbers);			\
 	c;								\
 })
+#endif
 
 #define GEN_UNARY_RMWcc_4(op, var, cc, arg0)				\
 	__GEN_RMWcc(op " " arg0, var, cc, __CLOBBERS_MEM())

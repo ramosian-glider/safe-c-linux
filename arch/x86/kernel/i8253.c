@@ -18,7 +18,7 @@
  * HPET replaces the PIT, when enabled. So we need to know, which of
  * the two timers is used
  */
-struct clock_event_device *global_clock_event;
+struct clock_event_device *__safec_nullable global_clock_event;
 
 /*
  * Modern chipsets can disable the PIT clock which makes it unusable. It

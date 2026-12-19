@@ -23,14 +23,14 @@ int sel_loadlut(u32 __user *lut);
 int mouse_reporting(void);
 void mouse_report(struct tty_struct *tty, int butt, int mrx, int mry);
 
-bool vc_is_sel(const struct vc_data *vc);
+bool vc_is_sel(const struct vc_data *__safec_nullable vc);
 
 extern int console_blanked;
 
-extern const unsigned char color_table[];
-extern unsigned char default_red[];
-extern unsigned char default_grn[];
-extern unsigned char default_blu[];
+extern const unsigned char color_table[16];
+extern unsigned char default_red[16];
+extern unsigned char default_grn[16];
+extern unsigned char default_blu[16];
 
 unsigned short *screen_pos(const struct vc_data *vc, int w_offset, bool viewed);
 u16 screen_glyph(const struct vc_data *vc, int offset);

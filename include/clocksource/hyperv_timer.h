@@ -92,7 +92,7 @@ static inline unsigned long hv_get_tsc_pfn(void)
 	return 0;
 }
 
-static inline struct ms_hyperv_tsc_page *hv_get_tsc_page(void)
+static inline struct ms_hyperv_tsc_page *__safec_nullable hv_get_tsc_page(void)
 {
 	return NULL;
 }

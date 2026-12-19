@@ -444,8 +444,16 @@ void lruvec_add_folio(struct lruvec *lruvec, struct folio *folio)
 
 	update_lru_size(lruvec, lru, folio_zonenum(folio),
 			folio_nr_pages(folio));
-	if (lru != LRU_UNEVICTABLE)
+	if (lru != LRU_UNEVICTABLE) {
+#ifdef __SAFE_C__
+		struct list_head *folio_lru;
+
+		__unsafe { folio_lru = &folio->lru; }
+		list_add(folio_lru, &lruvec->lists[lru]);
+#else
 		list_add(&folio->lru, &lruvec->lists[lru]);
+#endif
+	}
 }
 
 static __always_inline
@@ -461,7 +469,16 @@ void lruvec_add_folio_tail(struct lruvec *lruvec, struct folio *folio)
 	update_lru_size(lruvec, lru, folio_zonenum(folio),
 			folio_nr_pages(folio));
 	/* This is not expected to be used on LRU_UNEVICTABLE */
+#ifdef __SAFE_C__
+	{
+		struct list_head *folio_lru;
+
+		__unsafe { folio_lru = &folio->lru; }
+		list_add_tail(folio_lru, &lruvec->lists[lru]);
+	}
+#else
 	list_add_tail(&folio->lru, &lruvec->lists[lru]);
+#endif
 }
 
 static __always_inline
@@ -474,8 +491,16 @@ void lruvec_del_folio(struct lruvec *lruvec, struct folio *folio)
 	if (lru_gen_del_folio(lruvec, folio, false))
 		return;
 
-	if (lru != LRU_UNEVICTABLE)
+	if (lru != LRU_UNEVICTABLE) {
+#ifdef __SAFE_C__
+		struct list_head *folio_lru;
+
+		__unsafe { folio_lru = &folio->lru; }
+		list_del(folio_lru);
+#else
 		list_del(&folio->lru);
+#endif
+	}
 	update_lru_size(lruvec, lru, folio_zonenum(folio),
 			-folio_nr_pages(folio));
 }
@@ -524,8 +549,8 @@ static inline void free_anon_vma_name(struct vm_area_struct *vma)
 	anon_vma_name_put(vma->anon_name);
 }
 
-static inline bool anon_vma_name_eq(struct anon_vma_name *anon_name1,
-				    struct anon_vma_name *anon_name2)
+static inline bool anon_vma_name_eq(struct anon_vma_name *__safec_nullable anon_name1,
+				    struct anon_vma_name *__safec_nullable anon_name2)
 {
 	if (anon_name1 == anon_name2)
 		return true;
@@ -541,8 +566,8 @@ static inline void dup_anon_vma_name(struct vm_area_struct *orig_vma,
 				     struct vm_area_struct *new_vma) {}
 static inline void free_anon_vma_name(struct vm_area_struct *vma) {}
 
-static inline bool anon_vma_name_eq(struct anon_vma_name *anon_name1,
-				    struct anon_vma_name *anon_name2)
+static inline bool anon_vma_name_eq(struct anon_vma_name *__safec_nullable anon_name1,
+				    struct anon_vma_name *__safec_nullable anon_name2)
 {
 	return true;
 }
@@ -685,6 +710,39 @@ static inline bool vma_has_recency(const struct vm_area_struct *vma)
  */
 static inline size_t num_pages_contiguous(struct page **pages, size_t nr_pages)
 {
+#ifdef __SAFE_C__
+	struct page *__single *__bidi_indexable __pages;
+	struct page *cur_page;
+	unsigned long cur_addr;
+	unsigned long section;
+	size_t i;
+
+	if (!nr_pages)
+		return 0;
+	__unsafe {
+		__pages = __unsafe_forge_bidi_indexable(
+			struct page *__single *, pages,
+			nr_pages * sizeof(struct page *));
+	}
+	cur_page = __pages[0];
+	cur_addr = (unsigned long)cur_page;
+	section = memdesc_section(&cur_page->flags);
+
+	for (i = 1; i < nr_pages; i++) {
+		cur_addr += sizeof(struct page);
+		if (cur_addr != (unsigned long)__pages[i])
+			break;
+		cur_page = __pages[i];
+		/*
+		 * In unproblematic kernel configs, page_to_section() == 0 and
+		 * the whole check will get optimized out.
+		 */
+		if (memdesc_section(&cur_page->flags) != section)
+			break;
+	}
+
+	return i;
+#else
 	struct page *cur_page = pages[0];
 	unsigned long section = memdesc_section(&cur_page->flags);
 	size_t i;
@@ -701,6 +759,7 @@ static inline size_t num_pages_contiguous(struct page **pages, size_t nr_pages)
 	}
 
 	return i;
+#endif
 }
 
 #endif

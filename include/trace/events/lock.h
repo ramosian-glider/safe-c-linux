@@ -3,7 +3,9 @@
 #define TRACE_SYSTEM lock
 
 #if !defined(_TRACE_LOCK_H) || defined(TRACE_HEADER_MULTI_READ)
+#ifndef _TRACE_LOCK_H
 #define _TRACE_LOCK_H
+#endif
 
 #include <linux/tracepoint.h>
 
@@ -93,12 +95,12 @@ DEFINE_EVENT(lock, lock_acquired,
 
 TRACE_EVENT(contention_begin,
 
-	TP_PROTO(void *lock, unsigned int flags),
+	TP_PROTO(const void *lock, unsigned int flags),
 
 	TP_ARGS(lock, flags),
 
 	TP_STRUCT__entry(
-		__field(void *, lock_addr)
+		__field(const void *, lock_addr)
 		__field(unsigned int, flags)
 	),
 
@@ -120,12 +122,12 @@ TRACE_EVENT(contention_begin,
 
 TRACE_EVENT(contention_end,
 
-	TP_PROTO(void *lock, int ret),
+	TP_PROTO(const void *lock, int ret),
 
 	TP_ARGS(lock, ret),
 
 	TP_STRUCT__entry(
-		__field(void *, lock_addr)
+		__field(const void *, lock_addr)
 		__field(int, ret)
 	),
 
@@ -143,12 +145,12 @@ void arch_contended_release_trace_unreg(void);
 
 TRACE_EVENT_FN(contended_release,
 
-	TP_PROTO(void *lock),
+	TP_PROTO(const void *lock),
 
 	TP_ARGS(lock),
 
 	TP_STRUCT__entry(
-		__field(void *, lock_addr)
+		__field(const void *, lock_addr)
 	),
 
 	TP_fast_assign(

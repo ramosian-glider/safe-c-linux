@@ -14,17 +14,27 @@ static inline bool not_found(struct page_vma_mapped_walk *pvmw)
 }
 
 static bool map_pte(struct page_vma_mapped_walk *pvmw, pmd_t *pmdvalp,
-		    spinlock_t **ptlp)
+		    spinlock_t *__safec_nullable *ptlp)
 {
 	bool is_migration;
 	pte_t ptent;
+	pmd_t *pmd = pvmw->pmd;
+	pte_t *__single pte;
+	spinlock_t *__single ptl;
+
+	if (!pmd)
+		return false;
 
 	if (pvmw->flags & PVMW_SYNC) {
 		/* Use the stricter lookup */
-		pvmw->pte = pte_offset_map_lock(pvmw->vma->vm_mm, pvmw->pmd,
-						pvmw->address, &pvmw->ptl);
-		*ptlp = pvmw->ptl;
-		return !!pvmw->pte;
+		pte = pte_offset_map_lock(pvmw->vma->vm_mm, pmd,
+					  pvmw->address, &ptl);
+		pvmw->pte = pte;
+		pvmw->ptl = ptl;
+		if (!pte || !ptl)
+			return false;
+		*ptlp = ptl;
+		return true;
 	}
 
 	is_migration = pvmw->flags & PVMW_MIGRATION;
@@ -36,12 +46,14 @@ again:
 	 * proceeds to loop over next ptes, and finds a match later.
 	 * Though, in most cases, page lock already protects this.
 	 */
-	pvmw->pte = pte_offset_map_rw_nolock(pvmw->vma->vm_mm, pvmw->pmd,
-					     pvmw->address, pmdvalp, ptlp);
-	if (!pvmw->pte)
+	pte = pte_offset_map_rw_nolock(pvmw->vma->vm_mm, pmd,
+				       pvmw->address, pmdvalp, &ptl);
+	pvmw->pte = pte;
+	if (!pte || !ptl)
 		return false;
+	*ptlp = ptl;
 
-	ptent = ptep_get_lockless(pvmw->pte);
+	ptent = ptep_get_lockless(pte);
 
 	if (pte_none(ptent)) {
 		return false;
@@ -72,12 +84,12 @@ again:
 		    !softleaf_is_device_exclusive(entry))
 			return false;
 	}
-	spin_lock(*ptlp);
-	if (unlikely(!pmd_same(*pmdvalp, pmdp_get_lockless(pvmw->pmd)))) {
-		pte_unmap_unlock(pvmw->pte, *ptlp);
+	spin_lock(ptl);
+	if (unlikely(!pmd_same(*pmdvalp, pmdp_get_lockless(pmd)))) {
+		pte_unmap_unlock(pte, ptl);
 		goto again;
 	}
-	pvmw->ptl = *ptlp;
+	pvmw->ptl = ptl;
 
 	return true;
 }
@@ -108,12 +120,15 @@ static bool check_pte(struct page_vma_mapped_walk *pvmw, unsigned long pte_nr)
 {
 	unsigned long pfn;
 	pte_t ptent;
+	pte_t *pte = pvmw->pte;
+
+	if (!pte)
+		return false;
 
 	if (vma_is_hugetlb(pvmw->vma))
-		ptent = huge_ptep_get(pvmw->vma->vm_mm, pvmw->address,
-				      pvmw->pte);
+		ptent = huge_ptep_get(pvmw->vma->vm_mm, pvmw->address, pte);
 	else
-		ptent = ptep_get(pvmw->pte);
+		ptent = ptep_get(pte);
 
 	if (pvmw->flags & PVMW_MIGRATION) {
 		const softleaf_t entry = softleaf_from_pte(ptent);
@@ -195,12 +210,16 @@ bool page_vma_mapped_walk(struct page_vma_mapped_walk *pvmw)
 	struct vm_area_struct *vma = pvmw->vma;
 	struct mm_struct *mm = vma->vm_mm;
 	unsigned long end;
+#ifdef __SAFE_C__
+	spinlock_t *__single __safec_nullable ptl = 0;
+#else
 	spinlock_t *ptl;
+#endif
 	pte_t pteval;
 	pgd_t *pgd;
 	p4d_t *p4d;
 	pud_t *pud;
-	pmd_t pmde;
+	pmd_t pmde = {};
 
 	/* The only possible pmd mapping has been handled on last iteration */
 	if (pvmw->pmd && !pvmw->pte)
@@ -248,19 +267,21 @@ restart:
 			continue;
 		}
 
-		pvmw->pmd = pmd_offset(pud, pvmw->address);
+		pmd_t *pmd = pmd_offset(pud, pvmw->address);
+
+		pvmw->pmd = pmd;
 		/*
 		 * Make sure the pmd value isn't cached in a register by the
 		 * compiler and used as a stale value after we've observed a
 		 * subsequent update.
 		 */
-		pmde = pmdp_get_lockless(pvmw->pmd);
+		pmde = pmdp_get_lockless(pmd);
 
 		if (IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE) &&
 		    (pmd_trans_huge(pmde) || pmd_is_migration_entry(pmde) ||
 		    pmd_is_device_private_entry(pmde))) {
-			pvmw->ptl = pmd_lock(mm, pvmw->pmd);
-			pmde = *pvmw->pmd;
+			pvmw->ptl = pmd_lock(mm, pmd);
+			pmde = *pmd;
 			if (pmd_is_migration_entry(pmde)) {
 				softleaf_t entry;
 
@@ -297,7 +318,7 @@ restart:
 			    thp_vma_suitable_order(vma, pvmw->address,
 						   PMD_ORDER) &&
 			    (pvmw->nr_pages >= HPAGE_PMD_NR))
-				sync_with_folio_pmd_zap(mm, pvmw->pmd);
+				sync_with_folio_pmd_zap(mm, pmd);
 
 			goto next_pmd;
 		}
@@ -311,6 +332,8 @@ this_pte:
 			return true;
 next_pte:
 		do {
+			pte_t *pte = pvmw->pte;
+
 			pvmw->address += PAGE_SIZE;
 			if (pvmw->address >= end)
 				return not_found(pvmw);
@@ -320,22 +343,38 @@ next_pte:
 					spin_unlock(pvmw->ptl);
 					pvmw->ptl = NULL;
 				}
-				pte_unmap(pvmw->pte);
+				if (pte)
+					pte_unmap(pte);
 				pvmw->pte = NULL;
 				pvmw->flags |= PVMW_PGTABLE_CROSSED;
 				goto restart;
 			}
-			pvmw->pte++;
+			if (!pte)
+				return not_found(pvmw);
+#ifdef __SAFE_C__
+			__unsafe {
+				pte = __unsafe_forge_single(pte_t *,
+					(unsigned long)pte + sizeof(*pte));
+			}
+#else
+			pte++;
+#endif
+			pvmw->pte = pte;
 			if (!pvmw->ptl)
-				pteval = ptep_get_lockless(pvmw->pte);
+				pteval = ptep_get_lockless(pte);
 			else
-				pteval = ptep_get(pvmw->pte);
+				pteval = ptep_get(pte);
 		} while (pte_none(pteval));
 
 		if (!pvmw->ptl) {
+			pte_t *pte = pvmw->pte;
+			pmd_t *pmd = pvmw->pmd;
+
+			if (!ptl || !pte || !pmd)
+				return not_found(pvmw);
 			spin_lock(ptl);
-			if (unlikely(!pmd_same(pmde, pmdp_get_lockless(pvmw->pmd)))) {
-				pte_unmap_unlock(pvmw->pte, ptl);
+			if (unlikely(!pmd_same(pmde, pmdp_get_lockless(pmd)))) {
+				pte_unmap_unlock(pte, ptl);
 				pvmw->pte = NULL;
 				goto restart;
 			}

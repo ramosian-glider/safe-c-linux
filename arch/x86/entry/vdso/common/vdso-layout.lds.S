@@ -35,6 +35,11 @@ SECTIONS
 
 	.dynamic	: { *(.dynamic) }		:text	:dynamic
 
+	/DISCARD/ : {
+		*(.data.rel.ro)
+		*(.data.rel.ro.*)
+	}
+
 	.rodata		: {
 		*(.rodata*)
 		*(.data*)

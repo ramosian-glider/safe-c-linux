@@ -13,7 +13,7 @@
 /*
  * Routines for handling mm_structs
  */
-extern struct mm_struct *mm_alloc(void);
+extern struct mm_struct *__safec_nullable mm_alloc(void);
 
 /**
  * mmgrab() - Pin a &struct mm_struct.
@@ -148,7 +148,7 @@ void mmput_async(struct mm_struct *);
 #endif
 
 /* Grab a reference to a task's mm, if it is not already going away */
-extern struct mm_struct *get_task_mm(struct task_struct *task);
+extern struct mm_struct *__safec_nullable get_task_mm(struct task_struct *task);
 /*
  * Grab a reference to a task's mm, if it is not already going away
  * and ptrace_may_access with the mode parameter passed to it
@@ -160,7 +160,7 @@ extern struct mm_struct *mm_access(struct task_struct *task, unsigned int mode);
  * Remove the current tasks stale references to the old mm_struct on exit() and
  * exec(). Cleans up futexes as well.
  */
-extern void mm_exit_exec_release(struct task_struct *, struct mm_struct *);
+extern void mm_exit_exec_release(struct task_struct *, struct mm_struct *__safec_nullable);
 
 #ifdef CONFIG_MEMCG
 extern void mm_update_next_owner(struct mm_struct *mm);
@@ -183,30 +183,32 @@ extern void arch_pick_mmap_layout(struct mm_struct *mm,
 				  const struct rlimit *rlim_stack);
 
 unsigned long
-arch_get_unmapped_area(struct file *filp, unsigned long addr,
+arch_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
 		       unsigned long len, unsigned long pgoff,
 		       unsigned long flags, vm_flags_t vm_flags);
 unsigned long
-arch_get_unmapped_area_topdown(struct file *filp, unsigned long addr,
-			       unsigned long len, unsigned long pgoff,
-			       unsigned long flags, vm_flags_t);
+arch_get_unmapped_area_topdown(struct file *__safec_nullable filp,
+			       unsigned long addr, unsigned long len,
+			       unsigned long pgoff, unsigned long flags,
+			       vm_flags_t);
 
-unsigned long mm_get_unmapped_area(struct file *filp, unsigned long addr,
-				   unsigned long len, unsigned long pgoff,
-				   unsigned long flags);
+unsigned long mm_get_unmapped_area(struct file *__safec_nullable filp,
+				   unsigned long addr, unsigned long len,
+				   unsigned long pgoff, unsigned long flags);
 
-unsigned long mm_get_unmapped_area_vmaflags(struct file *filp,
+unsigned long mm_get_unmapped_area_vmaflags(struct file *__safec_nullable filp,
 		unsigned long addr, unsigned long len, unsigned long pgoff,
 		unsigned long flags, vma_flags_t vma_flags);
 
 unsigned long
-generic_get_unmapped_area(struct file *filp, unsigned long addr,
+generic_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
 			  unsigned long len, unsigned long pgoff,
 			  unsigned long flags, vma_flags_t vma_flags);
 unsigned long
-generic_get_unmapped_area_topdown(struct file *filp, unsigned long addr,
-				  unsigned long len, unsigned long pgoff,
-				  unsigned long flags, vma_flags_t vma_flags);
+generic_get_unmapped_area_topdown(struct file *__safec_nullable filp,
+				  unsigned long addr, unsigned long len,
+				  unsigned long pgoff, unsigned long flags,
+				  vma_flags_t vma_flags);
 #else
 static inline void arch_pick_mmap_layout(struct mm_struct *mm,
 					 const struct rlimit *rlim_stack) {}
@@ -487,10 +489,10 @@ DECLARE_PER_CPU(struct mem_cgroup *, int_active_memcg);
  * NOTE: This function can nest. Users must save the return value and
  * reset the previous value after their own charging scope is over.
  */
-static inline struct mem_cgroup *
-set_active_memcg(struct mem_cgroup *memcg)
+static inline struct mem_cgroup *__safec_nullable
+set_active_memcg(struct mem_cgroup *__safec_nullable memcg)
 {
-	struct mem_cgroup *old;
+	struct mem_cgroup *__safec_nullable old;
 
 	if (!in_task()) {
 		old = this_cpu_read(int_active_memcg);
@@ -503,11 +505,19 @@ set_active_memcg(struct mem_cgroup *memcg)
 	return old;
 }
 #else
+#ifdef __SAFE_C__
+static inline struct mem_cgroup *__safec_nullable
+set_active_memcg(struct mem_cgroup *__safec_nullable memcg)
+{
+	return (struct mem_cgroup *__safec_nullable)0;
+}
+#else
 static inline struct mem_cgroup *
 set_active_memcg(struct mem_cgroup *memcg)
 {
 	return NULL;
 }
+#endif
 #endif
 
 #ifdef CONFIG_MEMBARRIER
@@ -550,7 +560,7 @@ static inline void membarrier_mm_sync_core_before_usermode(struct mm_struct *mm)
 
 extern void membarrier_exec_mmap(struct mm_struct *mm);
 
-extern void membarrier_update_current_mm(struct mm_struct *next_mm);
+extern void membarrier_update_current_mm(struct mm_struct *__safec_nullable next_mm);
 
 #else
 #ifdef CONFIG_ARCH_HAS_MEMBARRIER_CALLBACKS
@@ -566,7 +576,7 @@ static inline void membarrier_exec_mmap(struct mm_struct *mm)
 static inline void membarrier_mm_sync_core_before_usermode(struct mm_struct *mm)
 {
 }
-static inline void membarrier_update_current_mm(struct mm_struct *next_mm)
+static inline void membarrier_update_current_mm(struct mm_struct *__safec_nullable next_mm)
 {
 }
 #endif
