@@ -100,9 +100,15 @@ struct insn {
 	unsigned char length;
 	unsigned char x86_64;
 
+#ifdef __SAFE_C__
+	const insn_byte_t *_Unchecked __safec_nullable kaddr;	/* kernel address of insn to analyze */
+	const insn_byte_t *_Unchecked __safec_nullable end_kaddr;	/* kernel address of last insn in buffer */
+	const insn_byte_t *_Unchecked __safec_nullable next_byte;
+#else
 	const insn_byte_t *kaddr;	/* kernel address of insn to analyze */
 	const insn_byte_t *end_kaddr;	/* kernel address of last insn in buffer */
 	const insn_byte_t *next_byte;
+#endif
 };
 
 #define MAX_INSN_SIZE	15

@@ -19,7 +19,7 @@
 
 #define _KERNEL_CAPABILITY_VERSION _LINUX_CAPABILITY_VERSION_3
 
-extern int file_caps_enabled;
+extern int file_caps_enabled __unsafe;
 
 typedef struct { u64 val; } kernel_cap_t;
 
@@ -218,6 +218,10 @@ static inline bool checkpoint_restore_ns_capable_noaudit(struct user_namespace *
 int get_vfs_caps_from_disk(const struct mnt_idmap *idmap,
 			   const struct dentry *dentry,
 			   struct cpu_vfs_cap_data *cpu_caps);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 int cap_convert_nscap(const struct mnt_idmap *idmap, struct dentry *dentry,
 		      const void **ivalue, size_t size);

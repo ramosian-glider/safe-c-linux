@@ -171,7 +171,11 @@ static inline __must_check bool rcuref_put(rcuref_t *ref)
 
 	preempt_disable();
 	released = __rcuref_put(ref);
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 	return released;
 }
 

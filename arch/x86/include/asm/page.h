@@ -19,8 +19,8 @@
 struct page;
 
 #include <linux/range.h>
-extern struct range pfn_mapped[];
-extern int nr_pfn_mapped;
+__unsafe extern struct range pfn_mapped[];
+__unsafe extern int nr_pfn_mapped;
 
 static inline void copy_user_page(void *to, void *from, unsigned long vaddr,
 				  struct page *topage)
@@ -76,14 +76,11 @@ static inline void copy_user_page(void *to, void *from, unsigned long vaddr,
 
 #ifndef __va
 #ifdef __SAFE_C__
-#define __va(x) ({							\
-	void *__single __safec_va;					\
-	__unsafe {							\
-		__safec_va = __unsafe_forge_single(void *,		\
-			(unsigned long)(x) + PAGE_OFFSET);		\
-	}								\
-	__safec_va;							\
-})
+__unsafe static __always_inline void *__safec_va(unsigned long x)
+{
+	return __unsafe_forge_single(void *, x + PAGE_OFFSET);
+}
+#define __va(x)			__safec_va((unsigned long)(x))
 #else
 #define __va(x)			((void *)((unsigned long)(x)+PAGE_OFFSET))
 #endif
@@ -100,7 +97,7 @@ static inline void copy_user_page(void *to, void *from, unsigned long vaddr,
 extern bool __virt_addr_valid(unsigned long kaddr);
 #define virt_addr_valid(kaddr)	__virt_addr_valid((unsigned long) (kaddr))
 
-static __always_inline void *pfn_to_kaddr(unsigned long pfn)
+__unsafe static __always_inline void *pfn_to_kaddr(unsigned long pfn)
 {
 	return __va(pfn << PAGE_SHIFT);
 }

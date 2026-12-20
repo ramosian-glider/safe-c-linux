@@ -73,13 +73,17 @@
 #define PERCPU_DYNAMIC_RESERVE		(20 << PERCPU_DYNAMIC_SIZE_SHIFT)
 #endif
 
+#ifdef __SAFE_C__
+#include <linux/percpu_legacy.h>
+#else
 extern void *__safec_nullable pcpu_base_addr;
 extern const unsigned long *__unsafe_indexable __safec_nullable pcpu_unit_offsets;
+#endif
 
 struct pcpu_group_info {
 	int			nr_units;	/* aligned # of units */
 	unsigned long		base_offset;	/* base address offset */
-	unsigned int		*__safec_counted_by(nr_units) cpu_map;	/* unit->cpu map, empty
+	unsigned int		*_Unchecked __safec_counted_by(nr_units) cpu_map;	/* unit->cpu map, empty
 						 * entries contain NR_CPUS */
 };
 
@@ -104,7 +108,7 @@ enum pcpu_fc {
 };
 extern const char * const pcpu_fc_names[PCPU_FC_NR];
 
-extern enum pcpu_fc pcpu_chosen_fc;
+extern enum pcpu_fc pcpu_chosen_fc __unsafe;
 
 typedef int (pcpu_fc_cpu_to_node_fn_t)(int cpu);
 typedef int (pcpu_fc_cpu_distance_fn_t)(unsigned int from, unsigned int to);

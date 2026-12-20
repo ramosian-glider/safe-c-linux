@@ -55,7 +55,7 @@ FSE_PUBLIC_API size_t FSE_compressBound(size_t size);       /* maximum compresse
 
 /* Error Management */
 FSE_PUBLIC_API unsigned    FSE_isError(size_t code);        /* tells if a return value is an error code */
-FSE_PUBLIC_API const char* FSE_getErrorName(size_t code);   /* provides error code string (useful for debugging) */
+FSE_PUBLIC_API const char* _Static FSE_getErrorName(size_t code);   /* provides error code string (useful for debugging) */
 
 
 /*-*****************************************
@@ -291,8 +291,8 @@ typedef enum {
 */
 typedef struct {
     ptrdiff_t   value;
-    const void* stateTable;
-    const void* symbolTT;
+    const void* _Unchecked stateTable;
+    const void* _Unchecked symbolTT;
     unsigned    stateLog;
 } FSE_CState_t;
 
@@ -351,7 +351,7 @@ If there is an error, it returns an errorCode (which can be tested using FSE_isE
 *******************************************/
 typedef struct {
     size_t      state;
-    const void* table;   /* precise table may vary, depending on U16 */
+    const void* _Unchecked table;   /* precise table may vary, depending on U16 */
 } FSE_DState_t;
 
 
@@ -427,19 +427,15 @@ typedef struct {
 } FSE_symbolCompressionTransform; /* total 8 bytes */
 
 #ifdef __SAFE_C__
-MEM_STATIC FSE_symbolCompressionTransform FSE_readSymbolTT(const void* symbolTTPtr, U32 symbol)
+__unsafe MEM_STATIC FSE_symbolCompressionTransform FSE_readSymbolTT(const void* _Unchecked symbolTTPtr, U32 symbol)
 {
-    FSE_symbolCompressionTransform tt;
-    __unsafe {
-        const FSE_symbolCompressionTransform* __unsafe_indexable p =
-            (const FSE_symbolCompressionTransform* __unsafe_indexable)symbolTTPtr;
-        tt = p[symbol];
-    }
-    return tt;
+    const FSE_symbolCompressionTransform* __unsafe_indexable p =
+        (const FSE_symbolCompressionTransform* __unsafe_indexable)symbolTTPtr;
+    return p[symbol];
 }
 #endif
 
-MEM_STATIC void FSE_initCState(FSE_CState_t* statePtr, const FSE_CTable* ct)
+__unsafe MEM_STATIC void FSE_initCState(FSE_CState_t* statePtr, const FSE_CTable* ct)
 {
 #ifdef __SAFE_C__
     const U32 tableLog = MEM_read16(ct);
@@ -466,7 +462,7 @@ MEM_STATIC void FSE_initCState(FSE_CState_t* statePtr, const FSE_CTable* ct)
 /*! FSE_initCState2() :
 *   Same as FSE_initCState(), but the first symbol to include (which will be the last to be read)
 *   uses the smallest state value possible, saving the cost of this symbol */
-MEM_STATIC void FSE_initCState2(FSE_CState_t* statePtr, const FSE_CTable* ct, U32 symbol)
+__unsafe MEM_STATIC void FSE_initCState2(FSE_CState_t* statePtr, const FSE_CTable* ct, U32 symbol)
 {
     FSE_initCState(statePtr, ct);
 #ifdef __SAFE_C__
@@ -489,7 +485,7 @@ MEM_STATIC void FSE_initCState2(FSE_CState_t* statePtr, const FSE_CTable* ct, U3
 #endif
 }
 
-MEM_STATIC void FSE_encodeSymbol(BIT_CStream_t* bitC, FSE_CState_t* statePtr, unsigned symbol)
+__unsafe MEM_STATIC void FSE_encodeSymbol(BIT_CStream_t* bitC, FSE_CState_t* statePtr, unsigned symbol)
 {
 #ifdef __SAFE_C__
     FSE_symbolCompressionTransform const symbolTT = FSE_readSymbolTT(statePtr->symbolTT, symbol);
@@ -585,19 +581,15 @@ typedef struct
 } FSE_decode_t;   /* size == U32 */
 
 #ifdef __SAFE_C__
-MEM_STATIC FSE_decode_t FSE_readDInfo(const FSE_DState_t* DStatePtr)
+__unsafe MEM_STATIC FSE_decode_t FSE_readDInfo(const FSE_DState_t* DStatePtr)
 {
-    FSE_decode_t DInfo;
-    __unsafe {
-        const FSE_decode_t* __unsafe_indexable tbl =
-            (const FSE_decode_t* __unsafe_indexable)(DStatePtr->table);
-        DInfo = tbl[DStatePtr->state];
-    }
-    return DInfo;
+    const FSE_decode_t* __unsafe_indexable tbl =
+        (const FSE_decode_t* __unsafe_indexable)(DStatePtr->table);
+    return tbl[DStatePtr->state];
 }
 #endif
 
-MEM_STATIC void FSE_initDState(FSE_DState_t* DStatePtr, BIT_DStream_t* bitD, const FSE_DTable* dt)
+__unsafe MEM_STATIC void FSE_initDState(FSE_DState_t* DStatePtr, BIT_DStream_t* bitD, const FSE_DTable* dt)
 {
 #ifdef __SAFE_C__
     FSE_DTableHeader DTableH;

@@ -24,15 +24,13 @@ int inat_get_last_prefix_id(insn_byte_t last_pfx)
 }
 
 #ifdef __SAFE_C__
-static __always_inline const insn_attr_t *__safec_bidi_indexable __safec_nullable
+__unsafe static __always_inline const insn_attr_t *__safec_bidi_indexable __safec_nullable
 inat_forge_table(const insn_attr_t *__safec_nullable raw, size_t nentries)
 {
 	if (!raw)
 		return NULL;
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(const insn_attr_t *, raw,
-						     nentries * sizeof(*raw));
-	}
+	return __unsafe_forge_bidi_indexable(const insn_attr_t *, raw,
+					     nentries * sizeof(*raw));
 }
 #else
 #define inat_forge_table(raw, nentries) (raw)

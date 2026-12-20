@@ -103,43 +103,7 @@ enum {
 
 typedef irqreturn_t (*irq_handler_t)(int, void *);
 
-/**
- * struct irqaction - per interrupt action descriptor
- * @handler:	interrupt handler function
- * @name:	name of the device
- * @dev_id:	cookie to identify the device
- * @percpu_dev_id:	cookie to identify the device
- * @affinity:	CPUs this irqaction is allowed to run on
- * @next:	pointer to the next irqaction for shared interrupts
- * @irq:	interrupt number
- * @flags:	flags (see IRQF_* above)
- * @thread_fn:	interrupt handler function for threaded interrupts
- * @thread:	thread pointer for threaded interrupts
- * @secondary:	pointer to secondary irqaction (force threading)
- * @thread_flags:	flags related to @thread
- * @thread_mask:	bitmask for keeping track of @thread activity
- * @dir:	pointer to the proc/irq/NN/name entry
- * @thread_dtor:	task_work for @thread irregular exit cleanup
- */
-struct irqaction {
-	irq_handler_t		handler;
-	union {
-		void		*__safec_nullable dev_id;
-		void __percpu	*__safec_nullable percpu_dev_id;
-	};
-	const struct cpumask	*__safec_nullable affinity;
-	struct irqaction	*__safec_nullable next;
-	irq_handler_t		__safec_nullable thread_fn;
-	struct task_struct	*__safec_nullable thread;
-	struct irqaction	*__safec_nullable secondary;
-	unsigned int		irq;
-	unsigned int		flags;
-	unsigned long		thread_flags;
-	unsigned long		thread_mask;
-	const char		*__safec_nullable name;
-	struct proc_dir_entry	*__safec_nullable dir;
-	struct callback_head	thread_dtor;
-} ____cacheline_internodealigned_in_smp;
+struct irqaction;
 
 extern irqreturn_t no_action(int cpl, void *dev_id);
 
@@ -301,7 +265,7 @@ struct irq_affinity {
 	unsigned int	nr_sets;
 	unsigned int	set_size[IRQ_AFFINITY_MAX_SETS];
 	void		(*calc_sets)(struct irq_affinity *, unsigned int nvecs);
-	void		*priv;
+	void		*_Unchecked __safec_nullable priv;
 };
 
 /**
@@ -637,11 +601,14 @@ extern void raise_softirq(unsigned int nr);
  * Moving timers softirqs to a low priority SCHED_FIFO thread instead ensures
  * that timer are performed before scheduling any SCHED_OTHER thread.
  */
-DECLARE_PER_CPU(struct task_struct *__safec_nullable, ktimerd);
 DECLARE_PER_CPU(unsigned long, pending_timer_softirq);
 void raise_ktimers_thread(unsigned int nr);
 
-static inline unsigned int local_timers_pending_force_th(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline unsigned int local_timers_pending_force_th(void)
 {
 	return __this_cpu_read(pending_timer_softirq);
 }
@@ -655,20 +622,18 @@ static inline void raise_timer_softirq(unsigned int nr)
 		__raise_softirq_irqoff(nr);
 }
 
-static inline unsigned int local_timers_pending(void)
+__unsafe static inline unsigned int local_timers_pending(void)
 {
 	if (force_irqthreads())
 		return local_timers_pending_force_th();
 	else
 		return local_softirq_pending();
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
-DECLARE_PER_CPU(struct task_struct *__safec_nullable, ksoftirqd);
-
-static inline struct task_struct *__safec_nullable this_cpu_ksoftirqd(void)
-{
-	return this_cpu_read(ksoftirqd);
-}
+static inline struct task_struct *__safec_nullable this_cpu_ksoftirqd(void);
 
 /* Tasklets --- multithreaded analogue of BHs.
 
@@ -693,18 +658,7 @@ static inline struct task_struct *__safec_nullable this_cpu_ksoftirqd(void)
      he makes it with spinlocks.
  */
 
-struct tasklet_struct
-{
-	struct tasklet_struct *__safec_nullable next;
-	unsigned long state;
-	atomic_t count;
-	bool use_callback;
-	union {
-		void (*func)(unsigned long data);
-		void (*callback)(struct tasklet_struct *t);
-	};
-	unsigned long data;
-};
+struct tasklet_struct;
 
 #define DECLARE_TASKLET(name, _callback)		\
 struct tasklet_struct name = {				\
@@ -742,67 +696,29 @@ enum
 };
 
 #if defined(CONFIG_SMP) || defined(CONFIG_PREEMPT_RT)
-static inline int tasklet_trylock(struct tasklet_struct *t)
-{
-	return !test_and_set_bit(TASKLET_STATE_RUN, &(t)->state);
-}
+static inline int tasklet_trylock(struct tasklet_struct *t);
 
 void tasklet_unlock(struct tasklet_struct *t);
 void tasklet_unlock_wait(struct tasklet_struct *t);
 void tasklet_unlock_spin_wait(struct tasklet_struct *t);
 
 #else
-static inline int tasklet_trylock(struct tasklet_struct *t) { return 1; }
+static inline int tasklet_trylock(struct tasklet_struct *t);
 static inline void tasklet_unlock(struct tasklet_struct *t) { }
 static inline void tasklet_unlock_wait(struct tasklet_struct *t) { }
 static inline void tasklet_unlock_spin_wait(struct tasklet_struct *t) { }
 #endif
 
 extern void __tasklet_schedule(struct tasklet_struct *t);
-
-static inline void tasklet_schedule(struct tasklet_struct *t)
-{
-	if (!test_and_set_bit(TASKLET_STATE_SCHED, &t->state))
-		__tasklet_schedule(t);
-}
+static inline void tasklet_schedule(struct tasklet_struct *t);
 
 extern void __tasklet_hi_schedule(struct tasklet_struct *t);
+static inline void tasklet_hi_schedule(struct tasklet_struct *t);
 
-static inline void tasklet_hi_schedule(struct tasklet_struct *t)
-{
-	if (!test_and_set_bit(TASKLET_STATE_SCHED, &t->state))
-		__tasklet_hi_schedule(t);
-}
-
-static inline void tasklet_disable_nosync(struct tasklet_struct *t)
-{
-	atomic_inc(&t->count);
-	smp_mb__after_atomic();
-}
-
-/*
- * Do not use in new code. Disabling tasklets from atomic contexts is
- * error prone and should be avoided.
- */
-static inline void tasklet_disable_in_atomic(struct tasklet_struct *t)
-{
-	tasklet_disable_nosync(t);
-	tasklet_unlock_spin_wait(t);
-	smp_mb();
-}
-
-static inline void tasklet_disable(struct tasklet_struct *t)
-{
-	tasklet_disable_nosync(t);
-	tasklet_unlock_wait(t);
-	smp_mb();
-}
-
-static inline void tasklet_enable(struct tasklet_struct *t)
-{
-	smp_mb__before_atomic();
-	atomic_dec(&t->count);
-}
+static inline void tasklet_disable_nosync(struct tasklet_struct *t);
+static inline void tasklet_disable_in_atomic(struct tasklet_struct *t);
+static inline void tasklet_disable(struct tasklet_struct *t);
+static inline void tasklet_enable(struct tasklet_struct *t);
 
 extern void tasklet_kill(struct tasklet_struct *t);
 extern void tasklet_init(struct tasklet_struct *t,
@@ -883,5 +799,118 @@ extern int arch_early_irq_init(void);
 #endif
 
 #define __softirq_entry  __section(".softirqentry.text")
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * struct irqaction - per interrupt action descriptor
+ * @handler:	interrupt handler function
+ * @name:	name of the device
+ * @dev_id:	cookie to identify the device
+ * @percpu_dev_id:	cookie to identify the device
+ * @affinity:	CPUs this irqaction is allowed to run on
+ * @next:	pointer to the next irqaction for shared interrupts
+ * @irq:	interrupt number
+ * @flags:	flags (see IRQF_* above)
+ * @thread_fn:	interrupt handler function for threaded interrupts
+ * @thread:	thread pointer for threaded interrupts
+ * @secondary:	pointer to secondary irqaction (force threading)
+ * @thread_flags:	flags related to @thread
+ * @thread_mask:	bitmask for keeping track of @thread activity
+ * @dir:	pointer to the proc/irq/NN/name entry
+ * @thread_dtor:	task_work for @thread irregular exit cleanup
+ */
+struct irqaction {
+	irq_handler_t		handler;
+	union {
+		void		*__safec_nullable dev_id;
+		void __percpu	*__safec_nullable percpu_dev_id;
+	};
+	const struct cpumask	*__safec_nullable affinity;
+	struct irqaction	*__safec_nullable next;
+	irq_handler_t		__safec_nullable thread_fn;
+	struct task_struct	*__safec_nullable thread;
+	struct irqaction	*__safec_nullable secondary;
+	unsigned int		irq;
+	unsigned int		flags;
+	unsigned long		thread_flags;
+	unsigned long		thread_mask;
+	const char		*__safec_nullable name;
+	struct proc_dir_entry	*__safec_nullable dir;
+	struct callback_head	thread_dtor;
+} ____cacheline_internodealigned_in_smp;
+
+DECLARE_PER_CPU(struct task_struct *__safec_nullable, ktimerd);
+DECLARE_PER_CPU(struct task_struct *__safec_nullable, ksoftirqd);
+
+static inline struct task_struct *__safec_nullable this_cpu_ksoftirqd(void)
+{
+	return this_cpu_read(ksoftirqd);
+}
+
+struct tasklet_struct {
+	struct tasklet_struct *__safec_nullable next;
+	unsigned long state;
+	atomic_t count;
+	bool use_callback;
+	union {
+		void (*func)(unsigned long data);
+		void (*callback)(struct tasklet_struct *t);
+	};
+	unsigned long data;
+};
+
+#if defined(CONFIG_SMP) || defined(CONFIG_PREEMPT_RT)
+static inline int tasklet_trylock(struct tasklet_struct *t)
+{
+	return !test_and_set_bit(TASKLET_STATE_RUN, &(t)->state);
+}
+#else
+static inline int tasklet_trylock(struct tasklet_struct *t) { return 1; }
+#endif
+
+static inline void tasklet_schedule(struct tasklet_struct *t)
+{
+	if (!test_and_set_bit(TASKLET_STATE_SCHED, &t->state))
+		__tasklet_schedule(t);
+}
+
+static inline void tasklet_hi_schedule(struct tasklet_struct *t)
+{
+	if (!test_and_set_bit(TASKLET_STATE_SCHED, &t->state))
+		__tasklet_hi_schedule(t);
+}
+
+static inline void tasklet_disable_nosync(struct tasklet_struct *t)
+{
+	atomic_inc(&t->count);
+	smp_mb__after_atomic();
+}
+
+/*
+ * Do not use in new code. Disabling tasklets from atomic contexts is
+ * error prone and should be avoided.
+ */
+static inline void tasklet_disable_in_atomic(struct tasklet_struct *t)
+{
+	tasklet_disable_nosync(t);
+	tasklet_unlock_spin_wait(t);
+	smp_mb();
+}
+
+static inline void tasklet_disable(struct tasklet_struct *t)
+{
+	tasklet_disable_nosync(t);
+	tasklet_unlock_wait(t);
+	smp_mb();
+}
+
+static inline void tasklet_enable(struct tasklet_struct *t)
+{
+	smp_mb__before_atomic();
+	atomic_dec(&t->count);
+}
 
 #endif

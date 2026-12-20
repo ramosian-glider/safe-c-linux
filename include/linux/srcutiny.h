@@ -15,6 +15,17 @@
 #include <linux/llist.h>
 #include <linux/swait.h>
 
+struct srcu_struct;
+
+void srcu_drive_gp(struct work_struct *wp);
+void srcu_tiny_irq_work(struct irq_work *irq_work);
+void srcu_defer_drain(struct irq_work *irq_work);
+void srcu_barrier(struct srcu_struct *ssp);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct srcu_struct {
 	short srcu_lock_nesting[2];	/* srcu_read_lock() nesting depth. */
 	u8 srcu_gp_running;		/* GP workqueue running? */
@@ -34,10 +45,6 @@ struct srcu_struct {
 	struct lockdep_map dep_map;
 #endif /* #ifdef CONFIG_DEBUG_LOCK_ALLOC */
 };
-
-void srcu_drive_gp(struct work_struct *wp);
-void srcu_tiny_irq_work(struct irq_work *irq_work);
-void srcu_defer_drain(struct irq_work *irq_work);
 
 #define __SRCU_STRUCT_INIT(name, __ignored, ___ignored, ____ignored)	\
 {									\
@@ -81,7 +88,9 @@ struct srcu_usage { };
 #define init_srcu_struct_atomic init_srcu_struct
 #endif // #ifndef CONFIG_DEBUG_LOCK_ALLOC
 
+#ifndef __SAFE_C__
 void synchronize_srcu(struct srcu_struct *ssp);
+#endif
 
 /*
  * Counts the new reader in the appropriate per-CPU element of the
@@ -104,20 +113,15 @@ static inline int __srcu_read_lock(struct srcu_struct *ssp)
 
 struct srcu_ctr;
 
-static inline bool __srcu_ptr_to_ctr(struct srcu_struct *ssp, struct srcu_ctr __percpu *scpp)
+__unsafe static inline bool __srcu_ptr_to_ctr(struct srcu_struct *ssp, struct srcu_ctr __percpu *scpp)
 {
 	return (int)(intptr_t)(struct srcu_ctr __force __kernel *)scpp;
 }
 
-static inline struct srcu_ctr __percpu *__srcu_ctr_to_ptr(struct srcu_struct *ssp, int idx)
+__unsafe static inline struct srcu_ctr __percpu *__srcu_ctr_to_ptr(struct srcu_struct *ssp, int idx)
 {
 #ifdef __SAFE_C__
-	struct srcu_ctr __percpu *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct srcu_ctr __percpu *, (intptr_t)idx);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct srcu_ctr __percpu *, (intptr_t)idx);
 #else
 	return (struct srcu_ctr __percpu *)(intptr_t)idx;
 #endif
@@ -152,8 +156,6 @@ static inline void synchronize_srcu_expedited(struct srcu_struct *ssp)
 {
 	synchronize_srcu(ssp);
 }
-
-void srcu_barrier(struct srcu_struct *ssp);
 
 static inline void srcu_expedite_current(struct srcu_struct *ssp) { }
 #define srcu_check_read_flavor(ssp, read_flavor) do { } while (0)

@@ -76,14 +76,8 @@ register_wide_hw_breakpoint_cpu(struct perf_event_attr *attr,
 				void *context,
 				int cpu);
 
-extern struct perf_event * __percpu *
-register_wide_hw_breakpoint(struct perf_event_attr *attr,
-			    perf_overflow_handler_t triggered,
-			    void *context);
-
 extern int register_perf_hw_breakpoint(struct perf_event *bp);
 extern void unregister_hw_breakpoint(struct perf_event *__safec_nullable bp);
-extern void unregister_wide_hw_breakpoint(struct perf_event * __percpu *cpu_events);
 extern bool hw_breakpoint_is_used(void);
 
 extern int dbg_reserve_bp_slot(struct perf_event *bp);
@@ -119,15 +113,9 @@ register_wide_hw_breakpoint_cpu(struct perf_event_attr *attr,
 				perf_overflow_handler_t	 triggered,
 				void *context,
 				int cpu)		{ return NULL; }
-static inline struct perf_event * __percpu *
-register_wide_hw_breakpoint(struct perf_event_attr *attr,
-			    perf_overflow_handler_t triggered,
-			    void *context)		{ return NULL; }
 static inline int
 register_perf_hw_breakpoint(struct perf_event *bp)	{ return -ENOSYS; }
 static inline void unregister_hw_breakpoint(struct perf_event *__safec_nullable bp)	{ }
-static inline void
-unregister_wide_hw_breakpoint(struct perf_event * __percpu *cpu_events)	{ }
 static inline bool hw_breakpoint_is_used(void)		{ return false; }
 
 static inline int
@@ -142,4 +130,24 @@ static inline struct arch_hw_breakpoint *counter_arch_bp(struct perf_event *bp)
 }
 
 #endif /* CONFIG_HAVE_HW_BREAKPOINT */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_HAVE_HW_BREAKPOINT
+extern struct perf_event * __percpu *
+register_wide_hw_breakpoint(struct perf_event_attr *attr,
+			    perf_overflow_handler_t triggered,
+			    void *context);
+extern void unregister_wide_hw_breakpoint(struct perf_event * __percpu *cpu_events);
+#else /* !CONFIG_HAVE_HW_BREAKPOINT */
+static inline struct perf_event * __percpu *
+register_wide_hw_breakpoint(struct perf_event_attr *attr,
+			    perf_overflow_handler_t triggered,
+			    void *context)		{ return NULL; }
+static inline void
+unregister_wide_hw_breakpoint(struct perf_event * __percpu *cpu_events)	{ }
+#endif /* CONFIG_HAVE_HW_BREAKPOINT */
+
 #endif /* _LINUX_HW_BREAKPOINT_H */

@@ -7,8 +7,67 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe LIST_HEAD(shrinker_list);
+__unsafe struct mutex shrinker_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(shrinker_mutex.wait_lock),
+};
+
+static __always_inline struct mem_cgroup *__safec_nullable
+__shrinkctl_memcg(const struct shrink_control *sc)
+{
+	struct mem_cgroup *__safec_nullable m;
+
+	__unsafe { m = sc->memcg; }
+	return m;
+}
+
+__unsafe static __always_inline long
+__shrink_xchg_nr_deferred_nid(struct shrinker *shrinker, int nid)
+{
+	atomic_long_t *nd = __unsafe_forge_single(atomic_long_t *,
+		(unsigned long)shrinker->nr_deferred + (unsigned long)nid * sizeof(*nd));
+
+	return atomic_long_xchg(nd, 0);
+}
+
+__unsafe static __always_inline long
+__shrink_add_nr_deferred_nid(long nr, int nid, struct shrinker *shrinker)
+{
+	atomic_long_t *nd = __unsafe_forge_single(atomic_long_t *,
+		(unsigned long)shrinker->nr_deferred + (unsigned long)nid * sizeof(*nd));
+
+	return atomic_long_add_return(nr, nd);
+}
+
+static __always_inline void
+__shrink_trace_slab_start(struct shrinker *shrinker,
+			  struct shrink_control *shrinkctl, long nr,
+			  long freeable, unsigned long long delta,
+			  long total_scan, int priority)
+{
+	__unsafe {
+		trace_mm_shrink_slab_start(shrinker, shrinkctl, nr,
+					   freeable, delta, total_scan, priority,
+					   shrinkctl->memcg);
+	}
+}
+
+static __always_inline void
+__shrink_trace_slab_end(struct shrinker *shrinker,
+			struct shrink_control *shrinkctl, unsigned long freed,
+			long nr, long new_nr, long total_scan)
+{
+	__unsafe {
+		trace_mm_shrink_slab_end(shrinker, shrinkctl->nid, freed, nr,
+					 new_nr, total_scan, shrinkctl->memcg);
+	}
+}
+#else
 LIST_HEAD(shrinker_list);
 DEFINE_MUTEX(shrinker_mutex);
+#endif
 
 #ifdef CONFIG_MEMCG
 static int shrinker_nr_max;
@@ -355,23 +414,20 @@ static long xchg_nr_deferred(struct shrinker *shrinker,
 	if (!(shrinker->flags & SHRINKER_NUMA_AWARE))
 		nid = 0;
 
+#ifdef __SAFE_C__
+	{
+		struct mem_cgroup *__safec_nullable memcg = __shrinkctl_memcg(sc);
+
+		if (memcg && (shrinker->flags & SHRINKER_MEMCG_AWARE))
+			return xchg_nr_deferred_memcg(nid, shrinker, memcg);
+		return __shrink_xchg_nr_deferred_nid(shrinker, nid);
+	}
+#else
 	if (sc->memcg &&
 	    (shrinker->flags & SHRINKER_MEMCG_AWARE))
 		return xchg_nr_deferred_memcg(nid, shrinker,
 					      sc->memcg);
 
-#ifdef __SAFE_C__
-	{
-		atomic_long_t *__single nd;
-
-		__unsafe {
-			nd = __unsafe_forge_single(atomic_long_t *,
-				(unsigned long)shrinker->nr_deferred +
-				(unsigned long)nid * sizeof(*nd));
-		}
-		return atomic_long_xchg(nd, 0);
-	}
-#else
 	return atomic_long_xchg(&shrinker->nr_deferred[nid], 0);
 #endif
 }
@@ -385,23 +441,20 @@ static long add_nr_deferred(long nr, struct shrinker *shrinker,
 	if (!(shrinker->flags & SHRINKER_NUMA_AWARE))
 		nid = 0;
 
+#ifdef __SAFE_C__
+	{
+		struct mem_cgroup *__safec_nullable memcg = __shrinkctl_memcg(sc);
+
+		if (memcg && (shrinker->flags & SHRINKER_MEMCG_AWARE))
+			return add_nr_deferred_memcg(nr, nid, shrinker, memcg);
+		return __shrink_add_nr_deferred_nid(nr, nid, shrinker);
+	}
+#else
 	if (sc->memcg &&
 	    (shrinker->flags & SHRINKER_MEMCG_AWARE))
 		return add_nr_deferred_memcg(nr, nid, shrinker,
 					     sc->memcg);
 
-#ifdef __SAFE_C__
-	{
-		atomic_long_t *__single nd;
-
-		__unsafe {
-			nd = __unsafe_forge_single(atomic_long_t *,
-				(unsigned long)shrinker->nr_deferred +
-				(unsigned long)nid * sizeof(*nd));
-		}
-		return atomic_long_add_return(nr, nd);
-	}
-#else
 	return atomic_long_add_return(nr, &shrinker->nr_deferred[nid]);
 #endif
 }
@@ -449,9 +502,14 @@ static unsigned long do_shrink_slab(struct shrink_control *shrinkctl,
 	total_scan += delta;
 	total_scan = min(total_scan, (2 * freeable));
 
+#ifdef __SAFE_C__
+	__shrink_trace_slab_start(shrinker, shrinkctl, nr,
+				  freeable, delta, total_scan, priority);
+#else
 	trace_mm_shrink_slab_start(shrinker, shrinkctl, nr,
 				   freeable, delta, total_scan, priority,
 				   shrinkctl->memcg);
+#endif
 
 	/*
 	 * Normally, we should not scan less than batch_size objects in one
@@ -502,8 +560,12 @@ static unsigned long do_shrink_slab(struct shrink_control *shrinkctl,
 	 */
 	new_nr = add_nr_deferred(next_deferred, shrinker, shrinkctl);
 
+#ifdef __SAFE_C__
+	__shrink_trace_slab_end(shrinker, shrinkctl, freed, nr, new_nr, total_scan);
+#else
 	trace_mm_shrink_slab_end(shrinker, shrinkctl->nid, freed, nr, new_nr, total_scan,
 				 shrinkctl->memcg);
+#endif
 	return freed;
 }
 
@@ -636,6 +698,42 @@ static unsigned long shrink_slab_memcg(gfp_t gfp_mask, int nid,
 }
 #endif /* CONFIG_MEMCG */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__shrink_slab_global(gfp_t gfp_mask, int nid, struct mem_cgroup *__safec_nullable memcg,
+		     int priority)
+{
+	unsigned long ret, freed = 0;
+	struct shrinker *shrinker;
+
+	rcu_read_lock();
+	list_for_each_entry_rcu(shrinker, &shrinker_list, list) {
+		struct shrink_control sc = {
+			.gfp_mask = gfp_mask,
+			.nid = nid,
+			.memcg = memcg,
+		};
+
+		if (!shrinker_try_get(shrinker))
+			continue;
+
+		rcu_read_unlock();
+
+		ret = do_shrink_slab(&sc, shrinker, priority);
+		if (ret == SHRINK_EMPTY)
+			ret = 0;
+		freed += ret;
+
+		rcu_read_lock();
+		shrinker_put(shrinker);
+	}
+
+	rcu_read_unlock();
+	cond_resched();
+	return freed;
+}
+#endif
+
 /**
  * shrink_slab - shrink slab caches
  * @gfp_mask: allocation context
@@ -699,6 +797,10 @@ unsigned long shrink_slab(gfp_t gfp_mask, int nid,
 	 *          if the refcount reaches 0, then wake up the waiter in
 	 *          shrinker_free() by calling complete().
 	 */
+#ifdef __SAFE_C__
+	return __shrink_slab_global(gfp_mask, nid, memcg, priority);
+}
+#else
 	rcu_read_lock();
 	list_for_each_entry_rcu(shrinker, &shrinker_list, list) {
 		struct shrink_control sc = {
@@ -725,7 +827,11 @@ unsigned long shrink_slab(gfp_t gfp_mask, int nid,
 	cond_resched();
 	return freed;
 }
+#endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct shrinker *shrinker_alloc(unsigned int flags, const char *fmt, ...)
 {
 	struct shrinker *shrinker;
@@ -819,12 +925,39 @@ void shrinker_register(struct shrinker *shrinker)
 }
 EXPORT_SYMBOL_GPL(shrinker_register);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct shrinker *
+__shrinker_from_rcu(struct rcu_head *head)
+{
+	return container_of(head, struct shrinker, rcu);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable _Static
+__shrinker_debugfs_detach(struct shrinker *shrinker, int *debugfs_id)
+{
+	return shrinker_debugfs_detach(shrinker, debugfs_id);
+}
+
+__unsafe static __always_inline void
+__shrinker_rcu_free(struct shrinker *shrinker)
+{
+	kfree(shrinker->nr_deferred);
+	kfree(shrinker);
+}
+#endif
+
 static void shrinker_free_rcu_cb(struct rcu_head *head)
 {
+#ifdef __SAFE_C__
+	struct shrinker *shrinker = __shrinker_from_rcu(head);
+
+	__shrinker_rcu_free(shrinker);
+#else
 	struct shrinker *shrinker = container_of(head, struct shrinker, rcu);
 
 	kfree(shrinker->nr_deferred);
 	kfree(shrinker);
+#endif
 }
 
 void shrinker_free(struct shrinker *shrinker)
@@ -854,7 +987,11 @@ void shrinker_free(struct shrinker *shrinker)
 		 * free it.
 		 */
 		list_del_rcu(&shrinker->list);
+#ifdef __SAFE_C__
+		debugfs_entry = __shrinker_debugfs_detach(shrinker, &debugfs_id);
+#else
 		debugfs_entry = shrinker_debugfs_detach(shrinker, &debugfs_id);
+#endif
 		shrinker->flags &= ~SHRINKER_REGISTERED;
 	}
 

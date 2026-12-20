@@ -3,6 +3,15 @@
 
 #include <linux/fs_context.h>
 
+struct pseudo_fs_context;
+
+struct pseudo_fs_context *__safec_nullable init_pseudo(struct fs_context *fc,
+						       unsigned long magic);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct pseudo_fs_context {
 	const struct super_operations *__safec_nullable ops;
 	const struct export_operations *__safec_nullable eops;
@@ -11,8 +20,5 @@ struct pseudo_fs_context {
 	unsigned long magic;
 	unsigned int s_d_flags;
 };
-
-struct pseudo_fs_context *__safec_nullable init_pseudo(struct fs_context *fc,
-						       unsigned long magic);
 
 #endif

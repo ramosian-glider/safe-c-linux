@@ -76,26 +76,7 @@ enum memory_block_state {
 	MEM_CANCEL_OFFLINE,
 };
 
-struct memory_block {
-	unsigned long start_section_nr;
-	enum memory_block_state state;	/* serialized by the dev->lock */
-	enum mmop online_type;	/* for passing data to online routine */
-	int nid;			/* NID for this memory block */
-	/*
-	 * The single zone of this memory block if all PFNs of this memory block
-	 * that are System RAM (not a memory hole, not ZONE_DEVICE ranges) are
-	 * managed by a single zone. NULL if multiple zones (including nodes)
-	 * apply.
-	 */
-	struct zone *zone;
-	struct device dev;
-	struct vmem_altmap *altmap;
-	struct memory_group *group;	/* group (if any) for this block */
-	struct list_head group_next;	/* next block inside memory group */
-#if defined(CONFIG_MEMORY_FAILURE) && defined(CONFIG_MEMORY_HOTPLUG)
-	atomic_long_t nr_hwpoison;
-#endif
-};
+struct memory_block;
 
 int arch_get_memory_phys_device(unsigned long start_pfn);
 unsigned long memory_block_size_bytes(void);
@@ -186,10 +167,7 @@ void remove_memory_block_devices(unsigned long start, unsigned long size);
 extern void memory_dev_init(void);
 extern int memory_notify(enum memory_block_state state, void *v);
 struct memory_block *memory_block_get(unsigned long block_id);
-static inline void memory_block_put(struct memory_block *mem)
-{
-	put_device(&mem->dev);
-}
+static inline void memory_block_put(struct memory_block *mem);
 typedef int (*walk_memory_blocks_func_t)(struct memory_block *, void *);
 extern int walk_memory_blocks(unsigned long start, unsigned long size,
 			      void *arg, walk_memory_blocks_func_t func);
@@ -236,6 +214,38 @@ unsigned long memory_block_advised_max_size(void);
  * Kernel text modification mutex, used for code patching. Users of this lock
  * can sleep.
  */
-extern struct mutex text_mutex;
+__unsafe extern struct mutex text_mutex;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct memory_block {
+	unsigned long start_section_nr;
+	enum memory_block_state state;	/* serialized by the dev->lock */
+	enum mmop online_type;	/* for passing data to online routine */
+	int nid;			/* NID for this memory block */
+	/*
+	 * The single zone of this memory block if all PFNs of this memory block
+	 * that are System RAM (not a memory hole, not ZONE_DEVICE ranges) are
+	 * managed by a single zone. NULL if multiple zones (including nodes)
+	 * apply.
+	 */
+	struct zone *zone;
+	struct device dev;
+	struct vmem_altmap *altmap;
+	struct memory_group *group;	/* group (if any) for this block */
+	struct list_head group_next;	/* next block inside memory group */
+#if defined(CONFIG_MEMORY_FAILURE) && defined(CONFIG_MEMORY_HOTPLUG)
+	atomic_long_t nr_hwpoison;
+#endif
+};
+
+#ifdef CONFIG_MEMORY_HOTPLUG
+static inline void memory_block_put(struct memory_block *mem)
+{
+	put_device(&mem->dev);
+}
+#endif
 
 #endif /* _LINUX_MEMORY_H_ */

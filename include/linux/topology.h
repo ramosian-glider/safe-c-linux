@@ -70,7 +70,7 @@ int arch_update_cpu_topology(void);
  * *improves* if allowed to reclaim memory and load balance tasks
  * between NUMA nodes 2-hops apart.
  */
-extern int __read_mostly node_reclaim_distance;
+extern int __read_mostly node_reclaim_distance __unsafe;
 
 #ifndef PENALTY_FOR_NODE_WITH_CPUS
 #define PENALTY_FOR_NODE_WITH_CPUS	(1)
@@ -238,13 +238,13 @@ static inline int cpu_to_mem(int cpu)
  */
 #if defined(CONFIG_SCHED_SMT)
 # if !defined(cpu_smt_mask)
-static inline const struct cpumask *cpu_smt_mask(int cpu)
+__unsafe static inline const struct cpumask *_Static cpu_smt_mask(int cpu)
 {
 	return topology_sibling_cpumask(cpu);
 }
 # endif
 #else	/* !CONFIG_SCHED_SMT */
-static inline const struct cpumask *cpu_smt_mask(int cpu)
+__unsafe static inline const struct cpumask *_Static cpu_smt_mask(int cpu)
 {
 	return cpumask_of(cpu);
 }
@@ -287,20 +287,20 @@ static __always_inline int sched_numa_find_nth_cpu(const struct cpumask *cpus, i
 	return cpumask_nth_and(cpu, cpus, cpu_online_mask);
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline const struct cpumask *_Static
+sched_numa_hop_mask(unsigned int node, unsigned int hops)
+{
+	return __unsafe_forge_single(const struct cpumask *,
+				     (unsigned long)ERR_PTR(-EOPNOTSUPP));
+}
+#else
 static inline const struct cpumask *
 sched_numa_hop_mask(unsigned int node, unsigned int hops)
 {
-#ifdef __SAFE_C__
-	const struct cpumask *__ret;
-	__unsafe {
-		__ret = __unsafe_forge_single(const struct cpumask *,
-					      (unsigned long)ERR_PTR(-EOPNOTSUPP));
-	}
-	return __ret;
-#else
 	return ERR_PTR(-EOPNOTSUPP);
-#endif
 }
+#endif
 #endif	/* CONFIG_NUMA */
 
 /**
@@ -353,7 +353,7 @@ sched_numa_hop_mask(unsigned int node, unsigned int hops)
 
 DECLARE_PER_CPU(unsigned long, cpu_scale);
 
-static inline unsigned long topology_get_cpu_scale(int cpu)
+__unsafe static inline unsigned long topology_get_cpu_scale(int cpu)
 {
 	return per_cpu(cpu_scale, cpu);
 }

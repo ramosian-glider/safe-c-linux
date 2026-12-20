@@ -34,7 +34,9 @@ typedef int (*decompress_fn) (unsigned char *inbuf, long len,
 
 
 /* Utility routine to detect the decompression method */
-decompress_fn decompress_method(const unsigned char *inbuf, long len,
-				const char **name);
+decompress_fn __safec_nullable decompress_method(
+				const unsigned char *__safec_nullable inbuf,
+				long len,
+				const char *_Unchecked __safec_nullable *__safec_nullable name);
 
 #endif

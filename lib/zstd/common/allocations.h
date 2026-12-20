@@ -23,12 +23,22 @@
 #define ZSTD_ALLOCATIONS_H
 
 /* custom memory allocation functions */
+#ifdef __SAFE_C__
+#define ZSTD_PTR_SINGLE __single
+#else
+#define ZSTD_PTR_SINGLE
+#endif
 
 MEM_STATIC void* __safec_nullable ZSTD_customMalloc(size_t size, ZSTD_customMem customMem)
 {
-    if (customMem.customAlloc)
-        return customMem.customAlloc(customMem.opaque, size);
-    return ZSTD_malloc(size);
+    if (customMem.customAlloc) {
+        void* ZSTD_PTR_SINGLE __safec_nullable p = customMem.customAlloc(customMem.opaque, size);
+        return p;
+    }
+    {
+        void* ZSTD_PTR_SINGLE __safec_nullable p = ZSTD_malloc(size);
+        return p;
+    }
 }
 
 MEM_STATIC void* __safec_nullable ZSTD_customCalloc(size_t size, ZSTD_customMem customMem)
@@ -36,21 +46,15 @@ MEM_STATIC void* __safec_nullable ZSTD_customCalloc(size_t size, ZSTD_customMem 
     if (customMem.customAlloc) {
         /* calloc implemented as malloc+memset;
          * not as efficient as calloc, but next best guess for custom malloc */
-#ifdef __SAFE_C__
-        void* __single const ptr = customMem.customAlloc(customMem.opaque, size);
-        if (ptr) {
-            __unsafe {
-                ZSTD_memset(__unsafe_forge_bidi_indexable(void*, ptr, size), 0, size);
-            }
-        }
+        void* ZSTD_PTR_SINGLE __safec_nullable const ptr = customMem.customAlloc(customMem.opaque, size);
+        if (ptr)
+            ZSTD_memset(ptr, 0, size);
         return ptr;
-#else
-        void* const ptr = customMem.customAlloc(customMem.opaque, size);
-        ZSTD_memset(ptr, 0, size);
-        return ptr;
-#endif
     }
-    return ZSTD_calloc(1, size);
+    {
+        void* ZSTD_PTR_SINGLE __safec_nullable p = ZSTD_calloc(1, size);
+        return p;
+    }
 }
 
 MEM_STATIC void ZSTD_customFree(void* __safec_nullable ptr, ZSTD_customMem customMem)
@@ -62,5 +66,7 @@ MEM_STATIC void ZSTD_customFree(void* __safec_nullable ptr, ZSTD_customMem custo
             ZSTD_free(ptr);
     }
 }
+
+#undef ZSTD_PTR_SINGLE
 
 #endif /* ZSTD_ALLOCATIONS_H */

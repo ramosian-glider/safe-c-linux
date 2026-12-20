@@ -42,7 +42,7 @@
  */
 struct dictionary {
 	/* Beginning of the history buffer */
-	uint8_t *__unsafe_indexable buf;
+	uint8_t *_Unchecked __unsafe_indexable __safec_nullable buf;
 
 	/* Old position in buf (before decoding more data) */
 	size_t start;
@@ -105,7 +105,7 @@ struct rc_dec {
 	 * Buffer from which we read our input. It can be either
 	 * temp.buf or the caller-provided input buffer.
 	 */
-	const uint8_t *__unsafe_indexable in;
+	const uint8_t *_Unchecked __unsafe_indexable __safec_nullable in;
 	size_t in_pos;
 	size_t in_limit;
 };
@@ -340,14 +340,28 @@ static inline uint32_t dict_get(const struct dictionary *dict, size_t dist)
 	}
 }
 
+__unsafe static inline void dict_write_byte(struct dictionary *dict,
+					    uint8_t byte)
+{
+	dict->buf[dict->pos++] = byte;
+}
+
+__unsafe static inline void dict_copy_loop(struct dictionary *dict,
+					   size_t back, size_t left)
+{
+	do {
+		dict->buf[dict->pos++] = dict->buf[back++];
+		if (back == dict->end)
+			back = 0;
+	} while (--left > 0);
+}
+
 /*
  * Put one byte into the dictionary. It is assumed that there is space for it.
  */
 static inline void dict_put(struct dictionary *dict, uint8_t byte)
 {
-	__unsafe {
-		dict->buf[dict->pos++] = byte;
-	}
+	dict_write_byte(dict, byte);
 
 	if (dict->full < dict->pos)
 		dict->full = dict->pos;
@@ -373,13 +387,7 @@ static bool dict_repeat(struct dictionary *dict, size_t *len, size_t dist)
 	if (dist >= dict->pos)
 		back += dict->end;
 
-	__unsafe {
-		do {
-			dict->buf[dict->pos++] = dict->buf[back++];
-			if (back == dict->end)
-				back = 0;
-		} while (--left > 0);
-	}
+	dict_copy_loop(dict, back, left);
 
 	if (dict->full < dict->pos)
 		dict->full = dict->pos;
@@ -388,8 +396,8 @@ static bool dict_repeat(struct dictionary *dict, size_t *len, size_t dist)
 }
 
 /* Copy uncompressed data as is from input to dictionary and output buffers. */
-static void dict_uncompressed(struct dictionary *dict, struct xz_buf *b,
-			      size_t *left)
+__unsafe static void dict_uncompressed(struct dictionary *dict, struct xz_buf *b,
+				       size_t *left)
 {
 	size_t copy_size;
 
@@ -412,11 +420,9 @@ static void dict_uncompressed(struct dictionary *dict, struct xz_buf *b,
 		 * With valid inputs memcpy() would be fine here.
 		 */
 #ifdef __SAFE_C__
-		__unsafe {
-			memmove(__unsafe_forge_bidi_indexable(void *, dict->buf + dict->pos, copy_size),
-				__unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
-				copy_size);
-		}
+		memmove(__unsafe_forge_bidi_indexable(void *, dict->buf + dict->pos, copy_size),
+			__unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
+			copy_size);
 #else
 		memmove(dict->buf + dict->pos, b->in + b->in_pos, copy_size);
 #endif
@@ -434,11 +440,9 @@ static void dict_uncompressed(struct dictionary *dict, struct xz_buf *b,
 			 * to avoid undefined behavior with invalid input.
 			 */
 #ifdef __SAFE_C__
-			__unsafe {
-				memmove(__unsafe_forge_bidi_indexable(void *, ((uint8_t *__unsafe_indexable)b->out) + b->out_pos, copy_size),
-					__unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
-					copy_size);
-			}
+			memmove(__unsafe_forge_bidi_indexable(void *, ((uint8_t *__unsafe_indexable)b->out) + b->out_pos, copy_size),
+				__unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
+				copy_size);
 #else
 			memmove(b->out + b->out_pos, b->in + b->in_pos,
 					copy_size);
@@ -463,7 +467,7 @@ static void dict_uncompressed(struct dictionary *dict, struct xz_buf *b,
  * enough space in b->out. This is guaranteed because caller uses dict_limit()
  * before decoding data into the dictionary.
  */
-static size_t dict_flush(struct dictionary *dict, struct xz_buf *b)
+__unsafe static size_t dict_flush(struct dictionary *dict, struct xz_buf *b)
 {
 	size_t copy_size = dict->pos - dict->start;
 
@@ -483,11 +487,9 @@ static size_t dict_flush(struct dictionary *dict, struct xz_buf *b)
 		 */
 		if (!DICT_FLUSH_SUPPORTS_SKIPPING || b->out != NULL)
 #ifdef __SAFE_C__
-			__unsafe {
-				memcpy(__unsafe_forge_bidi_indexable(void *, ((uint8_t *__unsafe_indexable)b->out) + b->out_pos, copy_size),
-				       __unsafe_forge_bidi_indexable(const void *, dict->buf + dict->start, copy_size),
-				       copy_size);
-			}
+			memcpy(__unsafe_forge_bidi_indexable(void *, ((uint8_t *__unsafe_indexable)b->out) + b->out_pos, copy_size),
+			       __unsafe_forge_bidi_indexable(const void *, dict->buf + dict->start, copy_size),
+			       copy_size);
 #else
 			memcpy(b->out + b->out_pos, dict->buf + dict->start,
 					copy_size);
@@ -592,6 +594,17 @@ static __always_inline int rc_bit(struct rc_dec *rc, uint16_t *prob)
 	return bit;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int rc_bit_at(struct rc_dec *rc, uint16_t *probs,
+					      uint32_t idx)
+{
+	return rc_bit(rc, __unsafe_forge_single(uint16_t *,
+				((uint16_t *__unsafe_indexable)probs) + idx));
+}
+#else
+#define rc_bit_at(rc, probs, idx) rc_bit(rc, &(probs)[idx])
+#endif
+
 /* Decode a bittree starting from the most significant bit. */
 static __always_inline uint32_t rc_bittree(struct rc_dec *rc,
 					   uint16_t *probs, uint32_t limit)
@@ -599,19 +612,10 @@ static __always_inline uint32_t rc_bittree(struct rc_dec *rc,
 	uint32_t symbol = 1;
 
 	do {
-#ifdef __SAFE_C__
-		__unsafe {
-			if (rc_bit(rc, __unsafe_forge_single(uint16_t *, ((uint16_t *__unsafe_indexable)probs) + symbol)))
-				symbol = (symbol << 1) + 1;
-			else
-				symbol <<= 1;
-		}
-#else
-		if (rc_bit(rc, &probs[symbol]))
+		if (rc_bit_at(rc, probs, symbol))
 			symbol = (symbol << 1) + 1;
 		else
 			symbol <<= 1;
-#endif
 	} while (symbol < limit);
 
 	return symbol;
@@ -626,23 +630,12 @@ static __always_inline void rc_bittree_reverse(struct rc_dec *rc,
 	uint32_t i = 0;
 
 	do {
-#ifdef __SAFE_C__
-		__unsafe {
-			if (rc_bit(rc, __unsafe_forge_single(uint16_t *, ((uint16_t *__unsafe_indexable)probs) + symbol))) {
-				symbol = (symbol << 1) + 1;
-				*dest += 1 << i;
-			} else {
-				symbol <<= 1;
-			}
-		}
-#else
-		if (rc_bit(rc, &probs[symbol])) {
+		if (rc_bit_at(rc, probs, symbol)) {
 			symbol = (symbol << 1) + 1;
 			*dest += 1 << i;
 		} else {
 			symbol <<= 1;
 		}
-#endif
 	} while (++i < limit);
 }
 
@@ -665,26 +658,18 @@ static inline void rc_direct(struct rc_dec *rc, uint32_t *dest, uint32_t limit)
  * LZMA *
  ********/
 
-/* Get pointer to literal coder probability array. */
-static uint16_t *lzma_literal_probs(struct xz_dec_lzma2 *s)
+/* Decode a literal (one 8-bit byte) */
+static void lzma_literal(struct xz_dec_lzma2 *s)
 {
 	uint32_t prev_byte = dict_get(&s->dict, 0);
 	uint32_t low = prev_byte >> (8 - s->lzma.lc);
 	uint32_t high = (s->dict.pos & s->lzma.literal_pos_mask) << s->lzma.lc;
-	return s->lzma.literal[low + high];
-}
-
-/* Decode a literal (one 8-bit byte) */
-static void lzma_literal(struct xz_dec_lzma2 *s)
-{
-	uint16_t *probs;
+	uint16_t *probs = s->lzma.literal[low + high];
 	uint32_t symbol;
 	uint32_t match_byte;
 	uint32_t match_bit;
 	uint32_t offset;
 	uint32_t i;
-
-	probs = lzma_literal_probs(s);
 
 	if (lzma_state_is_literal(s->lzma.state)) {
 		symbol = rc_bittree(&s->rc, probs, 0x100);
@@ -698,19 +683,7 @@ static void lzma_literal(struct xz_dec_lzma2 *s)
 			match_byte <<= 1;
 			i = offset + match_bit + symbol;
 
-			if (
-#ifdef __SAFE_C__
-			    __extension__({
-				    int __r;
-				    __unsafe {
-					    __r = rc_bit(&s->rc, __unsafe_forge_single(uint16_t *, ((uint16_t *__unsafe_indexable)probs) + i));
-				    }
-				    __r;
-			    })
-#else
-			    rc_bit(&s->rc, &probs[i])
-#endif
-			    ) {
+			if (rc_bit_at(&s->rc, probs, i)) {
 				symbol = (symbol << 1) + 1;
 				offset &= match_bit;
 			} else {
@@ -724,31 +697,31 @@ static void lzma_literal(struct xz_dec_lzma2 *s)
 	lzma_state_literal(&s->lzma.state);
 }
 
-/* Decode the length of the match into s->lzma.len. */
-static void lzma_len(struct xz_dec_lzma2 *s, struct lzma_len_dec *l,
-		     uint32_t pos_state)
+/* Decode the length of the match. */
+static uint32_t lzma_len(struct rc_dec *rc, struct lzma_len_dec *l,
+			 uint32_t pos_state)
 {
 	uint16_t *probs;
 	uint32_t limit;
+	uint32_t len;
 
-	if (!rc_bit(&s->rc, &l->choice)) {
+	if (!rc_bit(rc, &l->choice)) {
 		probs = l->low[pos_state];
 		limit = LEN_LOW_SYMBOLS;
-		s->lzma.len = MATCH_LEN_MIN;
+		len = MATCH_LEN_MIN;
 	} else {
-		if (!rc_bit(&s->rc, &l->choice2)) {
+		if (!rc_bit(rc, &l->choice2)) {
 			probs = l->mid[pos_state];
 			limit = LEN_MID_SYMBOLS;
-			s->lzma.len = MATCH_LEN_MIN + LEN_LOW_SYMBOLS;
+			len = MATCH_LEN_MIN + LEN_LOW_SYMBOLS;
 		} else {
 			probs = l->high;
 			limit = LEN_HIGH_SYMBOLS;
-			s->lzma.len = MATCH_LEN_MIN + LEN_LOW_SYMBOLS
-					+ LEN_MID_SYMBOLS;
+			len = MATCH_LEN_MIN + LEN_LOW_SYMBOLS + LEN_MID_SYMBOLS;
 		}
 	}
 
-	s->lzma.len += rc_bittree(&s->rc, probs, limit) - limit;
+	return len + rc_bittree(rc, probs, limit) - limit;
 }
 
 /* Decode a match. The distance will be stored in s->lzma.rep0. */
@@ -764,7 +737,7 @@ static void lzma_match(struct xz_dec_lzma2 *s, uint32_t pos_state)
 	s->lzma.rep2 = s->lzma.rep1;
 	s->lzma.rep1 = s->lzma.rep0;
 
-	lzma_len(s, &s->lzma.match_len_dec, pos_state);
+	s->lzma.len = lzma_len(&s->rc, &s->lzma.match_len_dec, pos_state);
 
 	probs = s->lzma.dist_slot[lzma_get_dist_state(s->lzma.len)];
 	dist_slot = rc_bittree(&s->rc, probs, DIST_SLOTS) - DIST_SLOTS;
@@ -824,7 +797,7 @@ static void lzma_rep_match(struct xz_dec_lzma2 *s, uint32_t pos_state)
 	}
 
 	lzma_state_long_rep(&s->lzma.state);
-	lzma_len(s, &s->lzma.rep_len_dec, pos_state);
+	s->lzma.len = lzma_len(&s->rc, &s->lzma.rep_len_dec, pos_state);
 }
 
 /* LZMA decoder core */
@@ -953,7 +926,7 @@ static bool lzma_props(struct xz_dec_lzma2 *s, uint8_t props)
  * function. We decode a few bytes from the temporary buffer so that we can
  * continue decoding from the caller-supplied input buffer again.
  */
-static bool lzma2_lzma(struct xz_dec_lzma2 *s, struct xz_buf *b)
+__unsafe static bool lzma2_lzma(struct xz_dec_lzma2 *s, struct xz_buf *b)
 {
 	size_t in_avail;
 	size_t tmp;
@@ -967,11 +940,9 @@ static bool lzma2_lzma(struct xz_dec_lzma2 *s, struct xz_buf *b)
 			tmp = in_avail;
 
 #ifdef __SAFE_C__
-		__unsafe {
-			memcpy(s->temp.buf + s->temp.size,
-			       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, tmp),
-			       tmp);
-		}
+		memcpy(s->temp.buf + s->temp.size,
+		       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, tmp),
+		       tmp);
 #else
 		memcpy(s->temp.buf + s->temp.size, b->in + b->in_pos, tmp);
 #endif
@@ -1011,9 +982,7 @@ static bool lzma2_lzma(struct xz_dec_lzma2 *s, struct xz_buf *b)
 	in_avail = b->in_size - b->in_pos;
 	if (in_avail >= LZMA_IN_REQUIRED) {
 #ifdef __SAFE_C__
-		__unsafe {
-			s->rc.in = (const uint8_t *__unsafe_indexable)b->in;
-		}
+		s->rc.in = (const uint8_t *__unsafe_indexable)b->in;
 #else
 		s->rc.in = b->in;
 #endif
@@ -1041,11 +1010,9 @@ static bool lzma2_lzma(struct xz_dec_lzma2 *s, struct xz_buf *b)
 			in_avail = s->lzma2.compressed;
 
 #ifdef __SAFE_C__
-		__unsafe {
-			memcpy(s->temp.buf,
-			       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, in_avail),
-			       in_avail);
-		}
+		memcpy(s->temp.buf,
+		       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, in_avail),
+		       in_avail);
 #else
 		memcpy(s->temp.buf, b->in + b->in_pos, in_avail);
 #endif
@@ -1242,50 +1209,31 @@ enum xz_ret xz_dec_lzma2_run(struct xz_dec_lzma2 *s, struct xz_buf *b)
 	return XZ_OK;
 }
 
-static inline struct xz_dec_lzma2 *xz_null_lzma2(void)
-{
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct xz_dec_lzma2 *, 0);
-	}
-#else
-	return NULL;
-#endif
-}
-
-struct xz_dec_lzma2 *__safec_nullable
+__unsafe struct xz_dec_lzma2 *__safec_nullable
 xz_dec_lzma2_create(enum xz_mode mode, uint32_t dict_max)
 {
 	struct xz_dec_lzma2 *__safec_nullable s = kmalloc_obj(*s);
 	if (s == NULL)
-		return xz_null_lzma2();
+		return NULL;
 
 	s->dict.mode = mode;
 	s->dict.size_max = dict_max;
 
 	if (DEC_IS_PREALLOC(mode)) {
-		__unsafe {
-			s->dict.buf = vmalloc(dict_max);
-		}
+		s->dict.buf = vmalloc(dict_max);
 		if (s->dict.buf == NULL) {
 			kfree(s);
-			return xz_null_lzma2();
+			return NULL;
 		}
 	} else if (DEC_IS_DYNALLOC(mode)) {
-#ifdef __SAFE_C__
-		__unsafe {
-			s->dict.buf = (uint8_t *__unsafe_indexable)__unsafe_forge_single(uint8_t *, 0);
-		}
-#else
 		s->dict.buf = NULL;
-#endif
 		s->dict.allocated = 0;
 	}
 
 	return s;
 }
 
-enum xz_ret xz_dec_lzma2_reset(struct xz_dec_lzma2 *s, uint8_t props)
+__unsafe enum xz_ret xz_dec_lzma2_reset(struct xz_dec_lzma2 *s, uint8_t props)
 {
 	/* This limits dictionary size to 3 GiB to keep parsing simpler. */
 	if (props > 39)
@@ -1303,10 +1251,8 @@ enum xz_ret xz_dec_lzma2_reset(struct xz_dec_lzma2 *s, uint8_t props)
 		if (DEC_IS_DYNALLOC(s->dict.mode)) {
 			if (s->dict.allocated < s->dict.size) {
 				s->dict.allocated = s->dict.size;
-				__unsafe {
-					vfree(__unsafe_forge_single(void *, s->dict.buf));
-					s->dict.buf = vmalloc(s->dict.size);
-				}
+				vfree(__unsafe_forge_single(void *, s->dict.buf));
+				s->dict.buf = vmalloc(s->dict.size);
 				if (s->dict.buf == NULL) {
 					s->dict.allocated = 0;
 					return XZ_MEM_ERROR;
@@ -1323,12 +1269,10 @@ enum xz_ret xz_dec_lzma2_reset(struct xz_dec_lzma2 *s, uint8_t props)
 	return XZ_OK;
 }
 
-void xz_dec_lzma2_end(struct xz_dec_lzma2 *s)
+__unsafe void xz_dec_lzma2_end(struct xz_dec_lzma2 *s)
 {
 	if (DEC_IS_MULTI(s->dict.mode))
-		__unsafe {
-			vfree(__unsafe_forge_single(void *, s->dict.buf));
-		}
+		vfree(__unsafe_forge_single(void *, s->dict.buf));
 
 	kfree(s);
 }

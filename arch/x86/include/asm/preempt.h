@@ -28,11 +28,16 @@ DECLARE_PER_CPU_CACHE_HOT(unsigned long, __preempt_count);
  */
 #define PREEMPT_ENABLED	(0 + PREEMPT_NEED_RESCHED)
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+
 /*
  * We mask the PREEMPT_NEED_RESCHED bit so as not to confuse all current users
  * that think a non-zero value indicates we cannot preempt.
  */
-static __always_inline int preempt_count(void)
+__unsafe static __always_inline int preempt_count(void)
 {
 	return __pc_op(read, __preempt_count) & ~PREEMPT_NEED_RESCHED;
 }
@@ -45,7 +50,7 @@ static __always_inline int preempt_count(void)
  * - For 64bit, the effective bits of a preempt count sit in 32bit, and we
  *   preserve the NEED_RESCHED bit from the old count.
  */
-static __always_inline void preempt_count_set(unsigned long pc)
+__unsafe static __always_inline void preempt_count_set(unsigned long pc)
 {
 	unsigned long old, new;
 
@@ -74,17 +79,17 @@ static __always_inline void preempt_count_set(unsigned long pc)
  * need to resched (the bit is cleared) and can resched (no preempt count).
  */
 
-static __always_inline void set_preempt_need_resched(void)
+__unsafe static __always_inline void set_preempt_need_resched(void)
 {
 	__pc_op(and, __preempt_count, ~PREEMPT_NEED_RESCHED);
 }
 
-static __always_inline void clear_preempt_need_resched(void)
+__unsafe static __always_inline void clear_preempt_need_resched(void)
 {
 	__pc_op(or, __preempt_count, PREEMPT_NEED_RESCHED);
 }
 
-static __always_inline bool test_preempt_need_resched(void)
+__unsafe static __always_inline bool test_preempt_need_resched(void)
 {
 	return !(__pc_op(read, __preempt_count) & PREEMPT_NEED_RESCHED);
 }
@@ -93,22 +98,22 @@ static __always_inline bool test_preempt_need_resched(void)
  * The various preempt_count add/sub methods
  */
 
-static __always_inline void __preempt_count_add(int val)
+__unsafe static __always_inline void __preempt_count_add(int val)
 {
 	__pc_op(add, __preempt_count, val);
 }
 
-static __always_inline void __preempt_count_sub(int val)
+__unsafe static __always_inline void __preempt_count_sub(int val)
 {
 	__pc_op(add, __preempt_count, -val);
 }
 
-static __always_inline int __preempt_count_add_return(int val)
+__unsafe static __always_inline int __preempt_count_add_return(int val)
 {
 	return __pc_op(add_return, __preempt_count, val);
 }
 
-static __always_inline int __preempt_count_sub_return(int val)
+__unsafe static __always_inline int __preempt_count_sub_return(int val)
 {
 	return __pc_op(add_return, __preempt_count, -val);
 }
@@ -118,7 +123,7 @@ static __always_inline int __preempt_count_sub_return(int val)
  * a decrement which hits zero means we have no preempt_count and should
  * reschedule.
  */
-static __always_inline bool __preempt_count_dec_and_test(void)
+__unsafe static __always_inline bool __preempt_count_dec_and_test(void)
 {
 	return GEN_UNARY_RMWcc(__pc_dec, __my_cpu_var(__preempt_count), e,
 			       __percpu_arg([var]));
@@ -127,10 +132,14 @@ static __always_inline bool __preempt_count_dec_and_test(void)
 /*
  * Returns true when we need to resched and can (barring IRQ state).
  */
-static __always_inline bool should_resched(int preempt_offset)
+__unsafe static __always_inline bool should_resched(int preempt_offset)
 {
 	return unlikely(__pc_op(read, __preempt_count) == preempt_offset);
 }
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 #ifdef CONFIG_PREEMPTION
 

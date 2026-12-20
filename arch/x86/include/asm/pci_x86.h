@@ -45,8 +45,8 @@ do {						\
 #define PCI_USE_E820		0x800000
 #define PCI_NO_E820		0x1000000
 
-extern unsigned int pci_probe;
-extern unsigned long pirq_table_addr;
+__unsafe extern unsigned int pci_probe;
+__unsafe extern unsigned long pirq_table_addr;
 
 enum pci_bf_sort_state {
 	pci_bf_sort_default,
@@ -62,8 +62,7 @@ void pcibios_set_cache_line_size(void);
 
 /* pci-pc.c */
 
-extern int pcibios_last_bus;
-extern struct pci_ops pci_root_ops;
+__unsafe extern int pcibios_last_bus;
 
 void pcibios_scan_specific_bus(int busn);
 
@@ -106,12 +105,9 @@ struct irt_routing_table {
 	struct irq_info slots[];
 } __attribute__((packed));
 
-extern unsigned int pcibios_irq_mask;
+__unsafe extern unsigned int pcibios_irq_mask;
 
-extern raw_spinlock_t pci_config_lock;
-
-extern int (*pcibios_enable_irq)(struct pci_dev *dev);
-extern void (*pcibios_disable_irq)(struct pci_dev *dev);
+__unsafe extern raw_spinlock_t pci_config_lock;
 
 extern bool mp_should_keep_irq(struct device *dev);
 
@@ -122,12 +118,9 @@ struct pci_raw_ops {
 						int reg, int len, u32 val);
 };
 
-extern const struct pci_raw_ops *raw_pci_ops;
-extern const struct pci_raw_ops *raw_pci_ext_ops;
-
 extern const struct pci_raw_ops pci_mmcfg;
 extern const struct pci_raw_ops pci_direct_conf1;
-extern bool port_cf9_safe;
+__unsafe extern bool port_cf9_safe;
 
 /* arch_initcall level */
 #ifdef CONFIG_PCI_DIRECT
@@ -166,16 +159,7 @@ extern void pcibios_fixup_irqs(void);
 /* "PCI MMCONFIG %04x [bus %02x-%02x]" */
 #define PCI_MMCFG_RESOURCE_NAME_LEN (22 + 4 + 2 + 2)
 
-struct pci_mmcfg_region {
-	struct list_head list;
-	struct resource res;
-	u64 address;
-	char __iomem *virt;
-	u16 segment;
-	u8 start_bus;
-	u8 end_bus;
-	char name[PCI_MMCFG_RESOURCE_NAME_LEN];
-};
+struct pci_mmcfg_region;
 
 extern int __init pci_mmcfg_arch_init(void);
 extern void __init pci_mmcfg_arch_free(void);
@@ -188,7 +172,7 @@ extern struct pci_mmcfg_region *pci_mmconfig_lookup(int segment, int bus);
 extern struct pci_mmcfg_region *__init pci_mmconfig_add(int segment, int start,
 							int end, u64 addr);
 
-extern struct list_head pci_mmcfg_list;
+__unsafe extern struct list_head pci_mmcfg_list;
 
 #define PCI_MMCFG_BUS_OFFSET(bus)      ((bus) << 20)
 
@@ -199,40 +183,40 @@ extern struct list_head pci_mmcfg_list;
  * Guide (BKDG) For AMD Family 10h Processors", rev. 3.48, sec 2.11.1,
  * "MMIO Configuration Coding Requirements".
  */
-static inline unsigned char mmio_config_readb(void __iomem *pos)
+__unsafe static inline unsigned char mmio_config_readb(void __iomem *pos)
 {
 	u8 val;
-	__unsafe { asm volatile("movb (%1),%%al" : "=a" (val) : "r" (pos)); }
+	asm volatile("movb (%1),%%al" : "=a" (val) : "r" (pos));
 	return val;
 }
 
-static inline unsigned short mmio_config_readw(void __iomem *pos)
+__unsafe static inline unsigned short mmio_config_readw(void __iomem *pos)
 {
 	u16 val;
-	__unsafe { asm volatile("movw (%1),%%ax" : "=a" (val) : "r" (pos)); }
+	asm volatile("movw (%1),%%ax" : "=a" (val) : "r" (pos));
 	return val;
 }
 
-static inline unsigned int mmio_config_readl(void __iomem *pos)
+__unsafe static inline unsigned int mmio_config_readl(void __iomem *pos)
 {
 	u32 val;
-	__unsafe { asm volatile("movl (%1),%%eax" : "=a" (val) : "r" (pos)); }
+	asm volatile("movl (%1),%%eax" : "=a" (val) : "r" (pos));
 	return val;
 }
 
-static inline void mmio_config_writeb(void __iomem *pos, u8 val)
+__unsafe static inline void mmio_config_writeb(void __iomem *pos, u8 val)
 {
-	__unsafe { asm volatile("movb %%al,(%1)" : : "a" (val), "r" (pos) : "memory"); }
+	asm volatile("movb %%al,(%1)" : : "a" (val), "r" (pos) : "memory");
 }
 
-static inline void mmio_config_writew(void __iomem *pos, u16 val)
+__unsafe static inline void mmio_config_writew(void __iomem *pos, u16 val)
 {
-	__unsafe { asm volatile("movw %%ax,(%1)" : : "a" (val), "r" (pos) : "memory"); }
+	asm volatile("movw %%ax,(%1)" : : "a" (val), "r" (pos) : "memory");
 }
 
-static inline void mmio_config_writel(void __iomem *pos, u32 val)
+__unsafe static inline void mmio_config_writel(void __iomem *pos, u32 val)
 {
-	__unsafe { asm volatile("movl %%eax,(%1)" : : "a" (val), "r" (pos) : "memory"); }
+	asm volatile("movl %%eax,(%1)" : : "a" (val), "r" (pos) : "memory");
 }
 
 #ifdef CONFIG_PCI
@@ -250,7 +234,27 @@ static inline void mmio_config_writel(void __iomem *pos, u32 val)
 #endif
 
 #if defined(CONFIG_PCI) && defined(CONFIG_ACPI)
-extern bool pci_use_e820;
+__unsafe extern bool pci_use_e820;
 #else
 #define pci_use_e820 false
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern struct pci_ops pci_root_ops;
+extern int (*pcibios_enable_irq)(struct pci_dev *dev);
+extern void (*pcibios_disable_irq)(struct pci_dev *dev);
+extern const struct pci_raw_ops *raw_pci_ops;
+extern const struct pci_raw_ops *raw_pci_ext_ops;
+
+struct pci_mmcfg_region {
+	struct list_head list;
+	struct resource res;
+	u64 address;
+	char __iomem *virt;
+	u16 segment;
+	u8 start_bus;
+	u8 end_bus;
+	char name[PCI_MMCFG_RESOURCE_NAME_LEN];
+};

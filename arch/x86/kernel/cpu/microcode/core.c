@@ -261,6 +261,7 @@ void load_ucode_ap(void)
 struct cpio_data __init find_microcode_in_initrd(const char *path)
 {
 #ifdef CONFIG_BLK_DEV_INITRD
+	struct cpio_data cd = { NULL, 0, "" };
 	unsigned long start = 0;
 	size_t size;
 
@@ -291,7 +292,8 @@ struct cpio_data __init find_microcode_in_initrd(const char *path)
 		start = initrd_start;
 
 	__unsafe {
-		return find_cpio_data(path, __unsafe_forge_single(void *, start), size, NULL);
+		find_cpio_data(path, __unsafe_forge_single(void *, start), size, NULL, &cd);
+		return cd;
 	}
 #else /* !CONFIG_BLK_DEV_INITRD */
 	return (struct cpio_data){ NULL, 0, "" };

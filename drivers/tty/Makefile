@@ -25,3 +25,15 @@ obj-$(CONFIG_GOLDFISH_TTY)	+= goldfish.o
 obj-$(CONFIG_MIPS_EJTAG_FDC_TTY) += mips_ejtag_fdc.o
 obj-$(CONFIG_VCC)		+= vcc.o
 obj-$(CONFIG_RPMSG_TTY)		+= rpmsg_tty.o
+
+SAFEC_OWNERSHIP_n_null.o := y
+SAFEC_OWNERSHIP_n_tty.o := y
+SAFEC_OWNERSHIP_pty.o := y
+SAFEC_OWNERSHIP_tty_baudrate.o := y
+SAFEC_OWNERSHIP_tty_buffer.o := y
+SAFEC_OWNERSHIP_tty_ioctl.o := y
+SAFEC_OWNERSHIP_tty_jobctrl.o := y
+SAFEC_OWNERSHIP_tty_ldisc.o := y
+SAFEC_OWNERSHIP_tty_ldsem.o := y
+SAFEC_OWNERSHIP_tty_mutex.o := y
+SAFEC_OWNERSHIP_tty_port.o := y

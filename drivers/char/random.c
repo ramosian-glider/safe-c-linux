@@ -258,8 +258,10 @@ static void __crng_reseed(void)
 	u8 key[CHACHA_KEY_SIZE];
 
 	/* Immediately schedule the next reseeding, so that it fires sooner rather than later. */
-	if (likely(system_dfl_wq))
-		queue_delayed_work(system_dfl_wq, &next_reseed, crng_reseed_interval());
+	__unsafe {
+		if (likely(system_dfl_wq))
+			queue_delayed_work(system_dfl_wq, &next_reseed, crng_reseed_interval());
+	}
 
 	extract_entropy(key, sizeof(key));
 
@@ -774,8 +776,10 @@ static void __cold _credit_init_bits(size_t bits)
 
 	if (orig < POOL_READY_BITS && new >= POOL_READY_BITS) {
 		__crng_reseed(); /* Sets crng_init to CRNG_READY under base_crng.lock. */
-		if (system_dfl_wq)
-			queue_work(system_dfl_wq, &crng_set_ready_work);
+		__unsafe {
+			if (system_dfl_wq)
+				queue_work(system_dfl_wq, &crng_set_ready_work);
+		}
 		__unsafe {
 			atomic_notifier_call_chain(&random_ready_notifier, 0, NULL);
 			kill_fasync(&fasync, SIGIO, POLL_IN);

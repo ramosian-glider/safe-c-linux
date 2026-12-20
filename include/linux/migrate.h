@@ -49,7 +49,7 @@ struct movable_operations {
 };
 
 /* Defined in mm/debug.c: */
-extern const char *migrate_reason_names[MR_TYPES];
+extern const char *__null_terminated const migrate_reason_names[MR_TYPES];
 
 #ifdef CONFIG_MIGRATION
 

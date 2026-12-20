@@ -12,31 +12,28 @@
 #define hlist_bl_first_rcu(head)	((head)->first)
 #define hlist_bl_next_rcu(node)		((node)->next)
 
-static inline void hlist_bl_set_first_rcu(struct hlist_bl_head *h,
+__unsafe static inline void hlist_bl_set_first_rcu(struct hlist_bl_head *h,
 					struct hlist_bl_node *__safec_nullable n)
 {
-	__unsafe {
-		LIST_BL_BUG_ON((unsigned long)n & LIST_BL_LOCKMASK);
-		LIST_BL_BUG_ON(((unsigned long)h->first & LIST_BL_LOCKMASK) !=
-								LIST_BL_LOCKMASK);
-		rcu_assign_pointer(hlist_bl_first_rcu(h),
-			__unsafe_forge_single(struct hlist_bl_node *,
-				(unsigned long)n | LIST_BL_LOCKMASK));
-	}
+	LIST_BL_BUG_ON((unsigned long)n & LIST_BL_LOCKMASK);
+	LIST_BL_BUG_ON(((unsigned long)h->first & LIST_BL_LOCKMASK) !=
+							LIST_BL_LOCKMASK);
+	rcu_assign_pointer(hlist_bl_first_rcu(h),
+		__unsafe_forge_single(struct hlist_bl_node *,
+			(unsigned long)n | LIST_BL_LOCKMASK));
 }
 
-#define hlist_bl_first_rcu_dereference(head)				\
-({									\
-	struct hlist_bl_head *__head = (head);				\
-	struct hlist_bl_node *__safec_nullable __ret;				\
-	__unsafe {							\
-		__ret = __unsafe_forge_single(struct hlist_bl_node *,	\
-			(unsigned long)rcu_dereference_check(hlist_bl_first_rcu(__head), \
-						      hlist_bl_is_locked(__head)) & \
-						      ~LIST_BL_LOCKMASK); \
-	}								\
-	__ret;								\
-})
+__unsafe static __always_inline struct hlist_bl_node *__safec_nullable
+__safec_hlist_bl_first_rcu_dereference(struct hlist_bl_head *__head)
+{
+	return __unsafe_forge_single(struct hlist_bl_node *,
+		(unsigned long)rcu_dereference_check(hlist_bl_first_rcu(__head),
+					      hlist_bl_is_locked(__head)) &
+					      ~LIST_BL_LOCKMASK);
+}
+
+#define hlist_bl_first_rcu_dereference(head) \
+	__safec_hlist_bl_first_rcu_dereference(head)
 #else
 /* return the first ptr or next element in an RCU protected list */
 #define hlist_bl_first_rcu(head)	\
@@ -84,13 +81,19 @@ static inline void hlist_bl_set_first_rcu(struct hlist_bl_head *h,
  * the _rcu list-traversal primitives, such as
  * hlist_bl_for_each_entry().
  */
+#ifdef __SAFE_C__
+__unsafe static inline void hlist_bl_del_rcu(struct hlist_bl_node *n)
+{
+	__hlist_bl_del(n);
+	n->pprev = __unsafe_forge_single(void *, LIST_POISON2);
+}
+#else
 static inline void hlist_bl_del_rcu(struct hlist_bl_node *n)
 {
 	__hlist_bl_del(n);
-	__unsafe {
-		n->pprev = __unsafe_forge_single(void *, LIST_POISON2);
-	}
+	n->pprev = LIST_POISON2;
 }
+#endif
 
 /**
  * hlist_bl_add_head_rcu
@@ -111,22 +114,37 @@ static inline void hlist_bl_del_rcu(struct hlist_bl_node *n)
  * problems on Alpha CPUs.  Regardless of the type of CPU, the
  * list-traversal primitive must be guarded by rcu_read_lock().
  */
+#ifdef __SAFE_C__
+__unsafe static inline void hlist_bl_add_head_rcu(struct hlist_bl_node *n,
+						  struct hlist_bl_head *h)
+{
+	struct hlist_bl_node *__safec_nullable first;
+
+	first = hlist_bl_first(h);
+
+	n->next = first;
+	if (first)
+		first->pprev = &n->next;
+	n->pprev = &h->first;
+
+	hlist_bl_set_first_rcu(h, n);
+}
+#else
 static inline void hlist_bl_add_head_rcu(struct hlist_bl_node *n,
 					struct hlist_bl_head *h)
 {
-	__unsafe {
-		struct hlist_bl_node *__safec_nullable first;
+	struct hlist_bl_node *first;
 
-		first = hlist_bl_first(h);
+	first = hlist_bl_first(h);
 
-		n->next = first;
-		if (first)
-			first->pprev = &n->next;
-		n->pprev = &h->first;
+	n->next = first;
+	if (first)
+		first->pprev = &n->next;
+	n->pprev = &h->first;
 
-		hlist_bl_set_first_rcu(h, n);
-	}
+	hlist_bl_set_first_rcu(h, n);
 }
+#endif
 /**
  * hlist_bl_for_each_entry_rcu - iterate over rcu list of given type
  * @tpos:	the type * to use as a loop cursor.

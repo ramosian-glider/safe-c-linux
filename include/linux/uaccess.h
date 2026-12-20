@@ -162,6 +162,24 @@ __copy_to_user(void __user *to, const void *from, unsigned long n)
  * through an extern _copy_to/from_user(), which expands the same code
  * here.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __safec_uaccess_barrier_nospec(void)
+{
+	barrier_nospec();
+}
+
+__unsafe static __always_inline void
+__safec_copy_from_user_fail_zero(void *to, unsigned long n, unsigned long res)
+{
+	void *__bidi_indexable __to =
+		__unsafe_forge_bidi_indexable(void *, to, n);
+	memset(__to + (n - res), 0, res);
+}
+#pragma clang diagnostic pop
+#endif
+
 static inline __must_check unsigned long
 _inline_copy_from_user(void *to, const void __user *from, unsigned long n)
 {
@@ -179,7 +197,11 @@ _inline_copy_from_user(void *to, const void __user *from, unsigned long n)
 		 * lead to nasty side effects *after* the copy is
 		 * finished:
 		 */
-		__unsafe { barrier_nospec(); }
+#ifdef __SAFE_C__
+		__safec_uaccess_barrier_nospec();
+#else
+		barrier_nospec();
+#endif
 	}
 	instrument_copy_from_user_before(to, from, n);
 	res = raw_copy_from_user(to, from, n);
@@ -188,11 +210,7 @@ _inline_copy_from_user(void *to, const void __user *from, unsigned long n)
 		return 0;
 fail:
 #ifdef __SAFE_C__
-	__unsafe {
-		void *__bidi_indexable __to =
-			__unsafe_forge_bidi_indexable(void *, to, n);
-		memset(__to + (n - res), 0, res);
-	}
+	__safec_copy_from_user_fail_zero(to, n, res);
 #else
 	memset(to + (n - res), 0, res);
 #endif
@@ -251,15 +269,22 @@ copy_mc_to_kernel(void *dst, const void *src, size_t cnt)
 }
 #endif
 
-static __always_inline void pagefault_disabled_inc(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline void pagefault_disabled_inc(void)
 {
 	current->pagefault_disabled++;
 }
 
-static __always_inline void pagefault_disabled_dec(void)
+__unsafe static __always_inline void pagefault_disabled_dec(void)
 {
 	current->pagefault_disabled--;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /*
  * These routines enable/disable the pagefault handler. If disabled, it will
@@ -291,10 +316,17 @@ static inline void pagefault_enable(void)
 /*
  * Is the pagefault handler disabled? If so, user access methods will not sleep.
  */
-static inline bool pagefault_disabled(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline bool pagefault_disabled(void)
 {
 	return current->pagefault_disabled != 0;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /*
  * The pagefault handler is in general disabled by pagefault_disable() or
@@ -397,7 +429,11 @@ extern __must_check int check_zeroed_user(const void __user *from, size_t size);
  *  * -E2BIG:  (@usize > @ksize) and there are non-zero trailing bytes in @src.
  *  * -EFAULT: access to userspace failed.
  */
-static __always_inline __must_check int
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline __must_check int
 copy_struct_from_user(void *dst, size_t ksize, const void __user *src,
 		      size_t usize)
 {
@@ -411,22 +447,17 @@ copy_struct_from_user(void *dst, size_t ksize, const void __user *src,
 	/* Deal with trailing bytes. */
 	if (usize < ksize) {
 #ifdef __SAFE_C__
-		__unsafe {
-			void *__bidi_indexable __dst =
-				__unsafe_forge_bidi_indexable(void *, dst, ksize);
-			memset(__dst + size, 0, rest);
-		}
+		void *__bidi_indexable __dst =
+			__unsafe_forge_bidi_indexable(void *, dst, ksize);
+		memset(__dst + size, 0, rest);
 #else
 		memset(dst + size, 0, rest);
 #endif
 	} else if (usize > ksize) {
 #ifdef __SAFE_C__
-		int ret;
-		__unsafe {
-			const void __user *__bidi_indexable __src =
-				__unsafe_forge_bidi_indexable(const void __user *, src, usize);
-			ret = check_zeroed_user(__src + size, rest);
-		}
+		const void __user *__bidi_indexable __src =
+			__unsafe_forge_bidi_indexable(const void __user *, src, usize);
+		int ret = check_zeroed_user(__src + size, rest);
 #else
 		int ret = check_zeroed_user(src + size, rest);
 #endif
@@ -438,6 +469,9 @@ copy_struct_from_user(void *dst, size_t ksize, const void __user *src,
 		return -EFAULT;
 	return 0;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /**
  * copy_struct_to_user: copy a struct to userspace
@@ -511,7 +545,11 @@ copy_struct_from_user(void *dst, size_t ksize, const void __user *src,
  * Returns (in all cases, some data may have been copied):
  *  * -EFAULT: access to userspace failed.
  */
-static __always_inline __must_check int
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline __must_check int
 copy_struct_to_user(void __user *dst, size_t usize, const void *src,
 		    size_t ksize, bool *__safec_nullable ignored_trailing)
 {
@@ -525,24 +563,16 @@ copy_struct_to_user(void __user *dst, size_t usize, const void *src,
 	/* Deal with trailing bytes. */
 #ifdef __SAFE_C__
 	if (usize > ksize) {
-		int ret;
-		__unsafe {
-			void __user *__bidi_indexable __dst =
-				__unsafe_forge_bidi_indexable(void __user *, dst, usize);
-			ret = clear_user(__dst + size, rest);
-		}
-		if (ret)
+		void __user *__bidi_indexable __dst =
+			__unsafe_forge_bidi_indexable(void __user *, dst, usize);
+		if (clear_user(__dst + size, rest))
 			return -EFAULT;
 	}
 	if (ignored_trailing) {
 		if (usize < ksize) {
-			bool has_nonzero;
-			__unsafe {
-				const void *__bidi_indexable __src =
-					__unsafe_forge_bidi_indexable(const void *, src, ksize);
-				has_nonzero = memchr_inv(__src + size, 0, rest) != NULL;
-			}
-			*ignored_trailing = has_nonzero;
+			const void *__bidi_indexable __src =
+				__unsafe_forge_bidi_indexable(const void *, src, ksize);
+			*ignored_trailing = memchr_inv(__src + size, 0, rest) != NULL;
 		} else {
 			*ignored_trailing = false;
 		}
@@ -562,7 +592,7 @@ copy_struct_to_user(void __user *dst, size_t usize, const void *src,
 	return 0;
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 __copy_struct_generic_bounce_buffer(void *dst, size_t dstsize,
 				    const void *src, size_t srcsize,
 				    bool *__safec_nullable ignored_trailing)
@@ -572,7 +602,7 @@ __copy_struct_generic_bounce_buffer(void *dst, size_t dstsize,
 
 	/* Deal with trailing bytes. */
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 		void *__bidi_indexable __dst =
 			__unsafe_forge_bidi_indexable(void *, dst, dstsize);
 		const void *__bidi_indexable __src =
@@ -602,7 +632,7 @@ __copy_struct_generic_bounce_buffer(void *dst, size_t dstsize,
  * src buffer was already copied into a kernel
  * bounce buffer, so it will never return -EFAULT.
  */
-static __always_inline __must_check int
+__unsafe static __always_inline __must_check int
 copy_struct_from_bounce_buffer(void *dst, size_t dstsize,
 			       const void *src, size_t srcsize)
 {
@@ -626,7 +656,7 @@ copy_struct_from_bounce_buffer(void *dst, size_t dstsize,
  * dst buffer is a kernel bounce buffer instead
  * of a direct userspace buffer, so it will never return -EFAULT.
  */
-static __always_inline __must_check int
+__unsafe static __always_inline __must_check int
 copy_struct_to_bounce_buffer(void *dst, size_t dstsize,
 			     const void *src,
 			     size_t srcsize,
@@ -641,6 +671,9 @@ copy_struct_to_bounce_buffer(void *dst, size_t dstsize,
 					    ignored_trailing);
 	return 0;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 bool copy_from_kernel_nofault_allowed(const void *unsafe_src, size_t size);
 

@@ -70,7 +70,11 @@ rb_insert_augmented_cached(struct rb_node *node,
  * The augmented data of @node must already describe @node alone; it is
  * merged into every ancestor on the way down through augment->merge().
  */
-static __always_inline struct rb_node *__safec_nullable
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline struct rb_node *__safec_nullable
 rb_add_augmented_cached(struct rb_node *node, struct rb_root_cached *tree,
 			bool (*less)(struct rb_node *, const struct rb_node *),
 			const struct rb_augment_callbacks *augment)
@@ -95,6 +99,9 @@ rb_add_augmented_cached(struct rb_node *node, struct rb_root_cached *tree,
 
 	return leftmost ? node : NULL;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 #define RB_FOR_EACH_1(what, RBNAME, RBSTRUCT, RBFIELD, x)		\
 	what(1, RBNAME, RBSTRUCT, RBFIELD, x)
@@ -280,11 +287,9 @@ RB_DECLARE_CALLBACKS(RBSTATIC, RBNAME, RBSTRUCT, RBFIELD,			\
 #define	RB_BLACK	1
 
 #ifdef __SAFE_C__
-static inline struct rb_node *__safec_nullable __rb_parent(unsigned long pc)
+__unsafe static inline struct rb_node *__safec_nullable __rb_parent(unsigned long pc)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct rb_node *__safec_nullable, pc & ~3);
-	}
+	return __unsafe_forge_single(struct rb_node *__safec_nullable, pc & ~3);
 }
 #else
 #define __rb_parent(pc)    ((struct rb_node *)(pc & ~3))
@@ -310,7 +315,12 @@ static inline void rb_set_parent_color(struct rb_node *rb,
 	rb->__rb_parent_color = (unsigned long)p + color;
 }
 
-static inline void
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+
+__unsafe static inline void
 __rb_change_child(struct rb_node *old, struct rb_node *__safec_nullable new,
 		  struct rb_node *__safec_nullable parent, struct rb_root *root)
 {
@@ -323,7 +333,7 @@ __rb_change_child(struct rb_node *old, struct rb_node *__safec_nullable new,
 		WRITE_ONCE(root->rb_node, new);
 }
 
-static inline void
+__unsafe static inline void
 __rb_change_child_rcu(struct rb_node *old, struct rb_node *__safec_nullable new,
 		      struct rb_node *__safec_nullable parent,
 		      struct rb_root *root)
@@ -340,7 +350,7 @@ __rb_change_child_rcu(struct rb_node *old, struct rb_node *__safec_nullable new,
 extern void __rb_erase_color(struct rb_node *parent, struct rb_root *root,
 	void (*augment_rotate)(struct rb_node *old, struct rb_node *new));
 
-static __always_inline struct rb_node *__safec_nullable
+__unsafe static __always_inline struct rb_node *__safec_nullable
 __rb_erase_augmented(struct rb_node *node, struct rb_root *root,
 		     const struct rb_augment_callbacks *augment)
 {
@@ -441,6 +451,10 @@ __rb_erase_augmented(struct rb_node *node, struct rb_root *root,
 	augment->propagate(tmp, NULL);
 	return rebalance;
 }
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static __always_inline void
 rb_erase_augmented(struct rb_node *node, struct rb_root *root,

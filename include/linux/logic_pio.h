@@ -17,14 +17,14 @@ enum {
 
 struct logic_pio_hwaddr {
 	struct list_head list;
-	const struct fwnode_handle *fwnode;
+	const struct fwnode_handle *_Unchecked fwnode;
 	resource_size_t hw_start;
 	resource_size_t io_start;
 	resource_size_t size; /* range size populated */
 	unsigned long flags;
 
-	void *hostdata;
-	const struct logic_pio_host_ops *ops;
+	void *_Unchecked hostdata;
+	const struct logic_pio_host_ops *_Unchecked ops;
 };
 
 struct logic_pio_host_ops {

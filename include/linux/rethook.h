@@ -27,7 +27,7 @@ typedef void (*rethook_handler_t) (struct rethook_node *, void *, unsigned long,
  * data structure when all rethook_node are freed.
  */
 struct rethook {
-	void			*data;
+	void			*_Unchecked data;
 	/*
 	 * To avoid sparse warnings, this uses a raw function pointer with
 	 * __rcu, instead of rethook_handler_t. But this must be same as
@@ -52,7 +52,7 @@ struct rethook {
 struct rethook_node {
 	struct rcu_head		rcu;
 	struct llist_node	llist;
-	struct rethook		*rethook;
+	struct rethook		*_Unchecked rethook;
 	unsigned long		ret_addr;
 	unsigned long		frame;
 };
@@ -63,8 +63,6 @@ void rethook_free(struct rethook *rh);
 struct rethook_node *rethook_try_get(struct rethook *rh);
 void rethook_recycle(struct rethook_node *node);
 void rethook_hook(struct rethook_node *node, struct pt_regs *regs, bool mcount);
-unsigned long rethook_find_ret_addr(struct task_struct *tsk, unsigned long frame,
-				    struct llist_node **cur);
 
 /* Arch dependent code must implement arch_* and trampoline code */
 void arch_rethook_prepare(struct rethook_node *node, struct pt_regs *regs, bool mcount);
@@ -94,5 +92,12 @@ void rethook_flush_task(struct task_struct *tk);
 #else
 #define rethook_flush_task(tsk)	do { } while (0)
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+unsigned long rethook_find_ret_addr(struct task_struct *tsk, unsigned long frame,
+				    struct llist_node **cur);
 
 #endif

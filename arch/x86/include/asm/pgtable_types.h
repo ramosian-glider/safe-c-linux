@@ -515,8 +515,8 @@ static inline pgprot_t pgprot_large_2_4k(pgprot_t pgprot)
 struct ptdesc;
 typedef struct page *pgtable_t;
 
-extern pteval_t __supported_pte_mask;
-extern pteval_t __default_kernel_pte_mask;
+__unsafe extern pteval_t __supported_pte_mask;
+__unsafe extern pteval_t __default_kernel_pte_mask;
 
 #define pgprot_writecombine	pgprot_writecombine
 extern pgprot_t pgprot_writecombine(pgprot_t prot);

@@ -340,11 +340,11 @@ struct x86_apic_ops {
 	void		(*restore)(void);
 };
 
-extern struct x86_init_ops x86_init;
-extern struct x86_cpuinit_ops x86_cpuinit;
-extern struct x86_platform_ops x86_platform;
-extern struct x86_msi_ops x86_msi;
-extern struct x86_apic_ops x86_apic_ops;
+__unsafe extern struct x86_init_ops x86_init;
+__unsafe extern struct x86_cpuinit_ops x86_cpuinit;
+__unsafe extern struct x86_platform_ops x86_platform;
+__unsafe extern struct x86_msi_ops x86_msi;
+__unsafe extern struct x86_apic_ops x86_apic_ops;
 
 extern void x86_early_init_platform_quirks(void);
 extern void x86_init_noop(void);

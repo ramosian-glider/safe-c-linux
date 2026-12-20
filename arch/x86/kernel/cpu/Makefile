@@ -58,6 +58,22 @@ obj-$(CONFIG_X86_SGX)			+= sgx/
 obj-$(CONFIG_X86_LOCAL_APIC)		+= perfctr-watchdog.o
 
 obj-$(CONFIG_HYPERVISOR_GUEST)		+= vmware.o hypervisor.o mshyperv.o
+
+SAFEC_OWNERSHIP_capflags.o := y
+SAFEC_OWNERSHIP_centaur.o := y
+SAFEC_OWNERSHIP_cpuid-deps.o := y
+SAFEC_OWNERSHIP_cpuid_0x2_table.o := y
+SAFEC_OWNERSHIP_cpuid_parser.o := y
+SAFEC_OWNERSHIP_feat_ctl.o := y
+SAFEC_OWNERSHIP_intel.o := y
+SAFEC_OWNERSHIP_match.o := y
+SAFEC_OWNERSHIP_powerflags.o := y
+SAFEC_OWNERSHIP_rdrand.o := y
+SAFEC_OWNERSHIP_scattered.o := y
+SAFEC_OWNERSHIP_topology_amd.o := y
+SAFEC_OWNERSHIP_topology_ext.o := y
+SAFEC_OWNERSHIP_tsx.o := y
+SAFEC_OWNERSHIP_zhaoxin.o := y
 obj-$(CONFIG_BHYVE_GUEST)		+= bhyve.o
 obj-$(CONFIG_ACRN_GUEST)		+= acrn.o
 

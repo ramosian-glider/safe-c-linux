@@ -15,112 +15,9 @@
 #include <linux/bug.h>
 #include <linux/uaccess.h>
 struct task_struct;
+struct membuf;
 struct user_regset;
-
-struct membuf {
-	void *__safec_sized_by(left) p;
-	size_t left;
-};
-
-#ifdef __SAFE_C__
-static inline void *__sized_by(left - n)
-__safec_membuf_advance(void *__sized_by(left) p, size_t left, size_t n)
-{
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *,
-			(u8 *__unsafe_indexable)p + n, left - n);
-	}
-}
-#endif
-
-static inline int membuf_zero(struct membuf *s, size_t size)
-{
-	if (s->left) {
-		if (size > s->left)
-			size = s->left;
-		memset(s->p, 0, size);
-#ifdef __SAFE_C__
-		_Set(s->p, s->left, __safec_membuf_advance(s->p, s->left, size),
-		     s->left - size);
-#else
-		s->p += size;
-		s->left -= size;
-#endif
-	}
-	return s->left;
-}
-
-static inline int membuf_write(struct membuf *s, const void *__safec_sized_by(size) v, size_t size)
-{
-	if (s->left) {
-		size_t chunk = size > s->left ? s->left : size;
-
-		memcpy(s->p, v, chunk);
-#ifdef __SAFE_C__
-		_Set(s->p, s->left, __safec_membuf_advance(s->p, s->left, chunk),
-		     s->left - chunk);
-#else
-		s->p += chunk;
-		s->left -= chunk;
-#endif
-	}
-	return s->left;
-}
-
-static inline struct membuf membuf_at(const struct membuf *s, size_t offs)
-{
-	struct membuf n = *s;
-
-	if (offs > n.left)
-		offs = n.left;
-#ifdef __SAFE_C__
-	_Set(n.p, n.left, __safec_membuf_advance(n.p, n.left, offs),
-	     n.left - offs);
-#else
-	n.p += offs;
-	n.left -= offs;
-#endif
-
-	return n;
-}
-
-/* current s->p must be aligned for v; v must be a scalar */
-#ifdef __SAFE_C__
-#define membuf_store(s, v)				\
-({							\
-	struct membuf *__s = (s);			\
-	if (__s->left) {				\
-		typeof(v) __v = (v);			\
-		size_t __size = sizeof(__v);		\
-		if (unlikely(__size > __s->left)) {	\
-			__size = __s->left;		\
-			memcpy(__s->p, &__v, __size);	\
-		} else {				\
-			__unsafe { *(typeof(__v + 0) *)__s->p = __v; } \
-		}					\
-		_Set(__s->p, __s->left,			\
-		     __safec_membuf_advance(__s->p, __s->left, __size), \
-		     __s->left - __size);		\
-	}						\
-	__s->left;})
-#else
-#define membuf_store(s, v)				\
-({							\
-	struct membuf *__s = (s);			\
-        if (__s->left) {				\
-		typeof(v) __v = (v);			\
-		size_t __size = sizeof(__v);		\
-		if (unlikely(__size > __s->left)) {	\
-			__size = __s->left;		\
-			memcpy(__s->p, &__v, __size);	\
-		} else {				\
-			*(typeof(__v + 0) *)__s->p = __v;	\
-		}					\
-		__s->p += __size;			\
-		__s->left -= __size;			\
-	}						\
-	__s->left;})
-#endif
+struct user_regset_view;
 
 /**
  * user_regset_active_fn - type of @active function in &struct user_regset
@@ -139,10 +36,6 @@ static inline struct membuf membuf_at(const struct membuf *s, size_t offs)
  */
 typedef int user_regset_active_fn(struct task_struct *target,
 				  const struct user_regset *regset);
-
-typedef int user_regset_get2_fn(struct task_struct *target,
-			       const struct user_regset *regset,
-			       struct membuf to);
 
 /**
  * user_regset_set_fn - type of @set function in &struct user_regset
@@ -249,49 +142,9 @@ typedef int user_regset_writeback_fn(struct task_struct *target,
  * (@n * @size) and nothing else.  The core file note is normally
  * omitted when there is an @active function and it returns zero.
  */
-struct user_regset {
-	user_regset_get2_fn		*regset_get;
-	user_regset_set_fn		*set;
-	user_regset_active_fn		*active;
-	user_regset_writeback_fn	*writeback;
-	unsigned int			n;
-	unsigned int 			size;
-	unsigned int 			align;
-	unsigned int 			bias;
-	unsigned int 			core_note_type;
-	const char			*core_note_name;
-};
-
 #define USER_REGSET_NOTE_TYPE(type) \
 	.core_note_type			= (NT_ ## type), \
 	.core_note_name			= (NN_ ## type)
-
-/**
- * struct user_regset_view - available regsets
- * @name:	Identifier, e.g. UTS_MACHINE string.
- * @regsets:	Array of @n regsets available in this view.
- * @n:		Number of elements in @regsets.
- * @e_machine:	ELF header @e_machine %EM_* value written in core dumps.
- * @e_flags:	ELF header @e_flags value written in core dumps.
- * @ei_osabi:	ELF header @e_ident[%EI_OSABI] value written in core dumps.
- *
- * A regset view is a collection of regsets (&struct user_regset,
- * above).  This describes all the state of a thread that can be seen
- * from a given architecture/ABI environment.  More than one view might
- * refer to the same &struct user_regset, or more than one regset
- * might refer to the same machine-specific state in the thread.  For
- * example, a 32-bit thread's state could be examined from the 32-bit
- * view or from the 64-bit view.  Either method reaches the same thread
- * register state, doing appropriate widening or truncation.
- */
-struct user_regset_view {
-	const char *name;
-	const struct user_regset *__safec_counted_by(n) regsets;
-	unsigned int n;
-	u32 e_flags;
-	u16 e_machine;
-	u8 ei_osabi;
-};
 
 /*
  * This is documented here rather than at the definition sites because its
@@ -306,6 +159,174 @@ struct user_regset_view {
  * Throughout the life of the process, this only changes at exec.
  */
 const struct user_regset_view *task_user_regset_view(struct task_struct *tsk);
+
+extern int regset_get(struct task_struct *target,
+		      const struct user_regset *regset,
+		      unsigned int size, void *data);
+
+extern int copy_regset_to_user(struct task_struct *target,
+			       const struct user_regset_view *view,
+			       unsigned int setno, unsigned int offset,
+			       unsigned int size, void __user *data);
+
+struct _View membuf {
+	void *__safec_sized_by(left) p;
+	size_t left;
+};
+
+#ifdef __SAFE_C__
+static inline void *__sized_by(left - n)
+__safec_membuf_advance(void *__sized_by(left) p, size_t left, size_t n)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *,
+			(u8 *__unsafe_indexable)p + n, left - n);
+	}
+}
+#endif
+
+static inline int membuf_zero(struct membuf *s, size_t size)
+{
+	if (s->left) {
+		if (size > s->left)
+			size = s->left;
+		memset(s->p, 0, size);
+#ifdef __SAFE_C__
+		_Set(s->p, s->left, __safec_membuf_advance(s->p, s->left, size),
+		     s->left - size);
+#else
+		s->p += size;
+		s->left -= size;
+#endif
+	}
+	return s->left;
+}
+
+static inline int membuf_write(struct membuf *s, const void *__safec_sized_by(size) v, size_t size)
+{
+	if (s->left) {
+		size_t chunk = size > s->left ? s->left : size;
+
+		memcpy(s->p, v, chunk);
+#ifdef __SAFE_C__
+		_Set(s->p, s->left, __safec_membuf_advance(s->p, s->left, chunk),
+		     s->left - chunk);
+#else
+		s->p += chunk;
+		s->left -= chunk;
+#endif
+	}
+	return s->left;
+}
+
+static inline struct membuf membuf_at(const struct membuf *s, size_t offs)
+{
+	size_t left = s->left;
+
+	if (offs > left)
+		offs = left;
+#ifdef __SAFE_C__
+	return (struct membuf) {
+		.p = __safec_membuf_advance(s->p, left, offs),
+		.left = left - offs,
+	};
+#else
+	return (struct membuf) {
+		.p = s->p + offs,
+		.left = left - offs,
+	};
+#endif
+}
+
+/* current s->p must be aligned for v; v must be a scalar */
+#ifdef __SAFE_C__
+#define membuf_store(s, v)				\
+({							\
+	struct membuf *__s = (s);			\
+	if (__s->left) {				\
+		typeof(v) __v = (v);			\
+		size_t __size = sizeof(__v);		\
+		if (unlikely(__size > __s->left)) {	\
+			__size = __s->left;		\
+			memcpy(__s->p, &__v, __size);	\
+		} else {				\
+			__unsafe { *(typeof(__v + 0) *)__s->p = __v; } \
+		}					\
+		_Set(__s->p, __s->left,			\
+		     __safec_membuf_advance(__s->p, __s->left, __size), \
+		     __s->left - __size);		\
+	}						\
+	__s->left;})
+#else
+#define membuf_store(s, v)				\
+({							\
+	struct membuf *__s = (s);			\
+        if (__s->left) {				\
+		typeof(v) __v = (v);			\
+		size_t __size = sizeof(__v);		\
+		if (unlikely(__size > __s->left)) {	\
+			__size = __s->left;		\
+			memcpy(__s->p, &__v, __size);	\
+		} else {				\
+			*(typeof(__v + 0) *)__s->p = __v;	\
+		}					\
+		__s->p += __size;			\
+		__s->left -= __size;			\
+	}						\
+	__s->left;})
+#endif
+
+typedef int user_regset_get2_fn(struct task_struct *target,
+			       const struct user_regset *regset,
+			       struct membuf to);
+
+extern int regset_get_alloc(struct task_struct *target,
+			    const struct user_regset *regset,
+			    unsigned int size,
+			    void *_Unchecked __safec_nullable *data);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct user_regset {
+	user_regset_get2_fn		*regset_get;
+	user_regset_set_fn		*set;
+	user_regset_active_fn		*active;
+	user_regset_writeback_fn	*writeback;
+	unsigned int			n;
+	unsigned int 			size;
+	unsigned int 			align;
+	unsigned int 			bias;
+	unsigned int 			core_note_type;
+	const char			*core_note_name;
+};
+
+struct user_regset_view {
+	const char *name;
+	const struct user_regset *__safec_counted_by(n) regsets;
+	unsigned int n;
+	u32 e_flags;
+	u16 e_machine;
+	u8 ei_osabi;
+};
+
+static inline int copy_regset_from_user(struct task_struct *target,
+					const struct user_regset_view *view,
+					unsigned int setno,
+					unsigned int offset, unsigned int size,
+					const void __user *data)
+{
+	const struct user_regset *regset = &view->regsets[setno];
+
+	if (!regset->set)
+		return -EOPNOTSUPP;
+
+	if (!access_ok(data, size))
+		return -EFAULT;
+
+	return regset->set(target, regset, offset, size, NULL, data);
+}
 
 #ifdef __SAFE_C__
 static inline int user_regset_copyin(unsigned int *pos, unsigned int *count,
@@ -422,45 +443,5 @@ static inline void user_regset_copyin_ignore(unsigned int *pos,
 	}
 }
 #endif
-
-extern int regset_get(struct task_struct *target,
-		      const struct user_regset *regset,
-		      unsigned int size, void *data);
-
-extern int regset_get_alloc(struct task_struct *target,
-			    const struct user_regset *regset,
-			    unsigned int size,
-			    void **data);
-
-extern int copy_regset_to_user(struct task_struct *target,
-			       const struct user_regset_view *view,
-			       unsigned int setno, unsigned int offset,
-			       unsigned int size, void __user *data);
-
-/**
- * copy_regset_from_user - store into thread's user_regset data from user memory
- * @target:	thread to be examined
- * @view:	&struct user_regset_view describing user thread machine state
- * @setno:	index in @view->regsets
- * @offset:	offset into the regset data, in bytes
- * @size:	amount of data to copy, in bytes
- * @data:	user-mode pointer to copy from
- */
-static inline int copy_regset_from_user(struct task_struct *target,
-					const struct user_regset_view *view,
-					unsigned int setno,
-					unsigned int offset, unsigned int size,
-					const void __user *data)
-{
-	const struct user_regset *regset = &view->regsets[setno];
-
-	if (!regset->set)
-		return -EOPNOTSUPP;
-
-	if (!access_ok(data, size))
-		return -EFAULT;
-
-	return regset->set(target, regset, offset, size, NULL, data);
-}
 
 #endif	/* <linux/regset.h> */

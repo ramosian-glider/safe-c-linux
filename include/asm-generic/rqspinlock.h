@@ -66,6 +66,50 @@ static __always_inline int resilient_virt_spin_lock(rqspinlock_t *lock)
  */
 #define RES_NR_HELD 31
 
+struct rqspinlock_held;
+
+#ifdef CONFIG_QUEUED_SPINLOCKS
+#define raw_res_spin_lock_init(lock) ({ *(lock) = (rqspinlock_t)__ARCH_SPIN_LOCK_UNLOCKED; })
+#else
+#define raw_res_spin_lock_init(lock) ({ *(lock) = (rqspinlock_t){0}; })
+#endif
+
+#define raw_res_spin_lock(lock)                    \
+	({                                         \
+		int __ret;                         \
+		preempt_disable();                 \
+		__ret = res_spin_lock(lock);	   \
+		if (__ret)                         \
+			preempt_enable();          \
+		__ret;                             \
+	})
+
+#define raw_res_spin_unlock(lock) ({ res_spin_unlock(lock); preempt_enable(); })
+
+#define raw_res_spin_lock_irqsave(lock, flags)    \
+	({                                        \
+		int __ret;                        \
+		local_irq_save(flags);            \
+		preempt_disable();                \
+		__ret = res_spin_lock(lock);      \
+		if (__ret) {                      \
+			local_irq_restore(flags); \
+			preempt_enable();         \
+		}                                 \
+		__ret;                            \
+	})
+
+#define raw_res_spin_unlock_irqrestore(lock, flags) \
+	({                                          \
+		res_spin_unlock(lock);              \
+		local_irq_restore(flags);           \
+		preempt_enable();                   \
+	})
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct rqspinlock_held {
 	int cnt;
 	void *__safec_nullable locks[RES_NR_HELD];
@@ -220,43 +264,5 @@ static __always_inline void res_spin_unlock(rqspinlock_t *lock)
 		WRITE_ONCE(rqh->locks[rqh->cnt - 1], NULL);
 	this_cpu_dec(rqspinlock_held_locks.cnt);
 }
-
-#ifdef CONFIG_QUEUED_SPINLOCKS
-#define raw_res_spin_lock_init(lock) ({ *(lock) = (rqspinlock_t)__ARCH_SPIN_LOCK_UNLOCKED; })
-#else
-#define raw_res_spin_lock_init(lock) ({ *(lock) = (rqspinlock_t){0}; })
-#endif
-
-#define raw_res_spin_lock(lock)                    \
-	({                                         \
-		int __ret;                         \
-		preempt_disable();                 \
-		__ret = res_spin_lock(lock);	   \
-		if (__ret)                         \
-			preempt_enable();          \
-		__ret;                             \
-	})
-
-#define raw_res_spin_unlock(lock) ({ res_spin_unlock(lock); preempt_enable(); })
-
-#define raw_res_spin_lock_irqsave(lock, flags)    \
-	({                                        \
-		int __ret;                        \
-		local_irq_save(flags);            \
-		preempt_disable();                \
-		__ret = res_spin_lock(lock);      \
-		if (__ret) {                      \
-			local_irq_restore(flags); \
-			preempt_enable();         \
-		}                                 \
-		__ret;                            \
-	})
-
-#define raw_res_spin_unlock_irqrestore(lock, flags) \
-	({                                          \
-		res_spin_unlock(lock);              \
-		local_irq_restore(flags);           \
-		preempt_enable();                   \
-	})
 
 #endif /* __ASM_GENERIC_RQSPINLOCK_H */

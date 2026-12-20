@@ -16,9 +16,6 @@ struct fs_struct {
 	struct path root, pwd;
 } __randomize_layout;
 
-extern struct kmem_cache *__safec_nullable fs_cachep;
-extern struct fs_struct *__safec_nullable userspace_init_fs;
-
 extern void exit_fs(struct task_struct *);
 extern void set_fs_root(struct fs_struct *, const struct path *);
 extern void set_fs_pwd(struct fs_struct *, const struct path *);
@@ -46,10 +43,19 @@ struct fs_struct *switch_fs_struct(struct fs_struct *new_fs);
 
 extern bool current_chrooted(void);
 
-static inline int current_umask(void)
+__unsafe static inline int current_umask(void)
 {
 	return current->fs->umask;
 }
+
+void __init init_userspace_fs(void);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct kmem_cache *__safec_nullable fs_cachep;
+extern struct fs_struct *__safec_nullable userspace_init_fs;
 
 /*
  * Temporarily use userspace_init_fs for path resolution in kthreads.
@@ -78,7 +84,5 @@ DEFINE_CLASS(__override_init_fs,
 
 #define scoped_with_init_fs() \
 	scoped_class(__override_init_fs, __UNIQUE_ID(label))
-
-void __init init_userspace_fs(void);
 
 #endif /* _LINUX_FS_STRUCT_H */

@@ -128,13 +128,13 @@ struct clock_event_device {
 	unsigned long		min_delta_ticks;
 	unsigned long		max_delta_ticks;
 
-	const char		*name;
+	const char		*_Unchecked name;
 	int			rating;
 	int			irq;
 	int			bound_on;
-	const struct cpumask	*__safec_nullable cpumask;
+	const struct cpumask	*_Unchecked __safec_nullable cpumask;
 	struct list_head	list;
-	struct module		*__safec_nullable owner;
+	struct module		*_Unchecked __safec_nullable owner;
 } ____cacheline_aligned;
 
 /* Helpers to verify state of a clockevent device */

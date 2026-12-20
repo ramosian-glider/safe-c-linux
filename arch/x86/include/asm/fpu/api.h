@@ -106,7 +106,7 @@ extern void switch_fpu_return(void);
  * the feature there as well - this can be used to print error (or success)
  * messages.
  */
-extern int cpu_has_xfeatures(u64 xfeatures_mask, const char **__safec_nullable feature_name);
+extern int cpu_has_xfeatures(u64 xfeatures_mask, const char *_Unchecked *__safec_nullable feature_name);
 
 /* Trap handling */
 extern int  fpu__exception_code(struct fpu *fpu, int trap_nr);
@@ -121,7 +121,6 @@ extern void fpu__resume_cpu(void);
 
 /* State tracking */
 DECLARE_PER_CPU(bool, kernel_fpu_allowed);
-DECLARE_PER_CPU(struct fpu *__safec_nullable, fpu_fpregs_owner_ctx);
 
 /* Process cleanup */
 #ifdef CONFIG_X86_64
@@ -158,17 +157,25 @@ extern int fpu_copy_uabi_to_guest_fpstate(struct fpu_guest *gfpu, const void *bu
 
 static inline void fpstate_set_confidential(struct fpu_guest *gfpu)
 {
-	gfpu->fpstate->is_confidential = true;
+	__unsafe { gfpu->fpstate->is_confidential = true; }
 }
 
 static inline bool fpstate_is_confidential(struct fpu_guest *gfpu)
 {
-	return gfpu->fpstate->is_confidential;
+	bool ret;
+
+	__unsafe { ret = gfpu->fpstate->is_confidential; }
+	return ret;
 }
 
 /* prctl */
 extern long fpu_xstate_prctl(int option, unsigned long arg2);
 
 extern void fpu_idle_fpregs(void);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+DECLARE_PER_CPU(struct fpu *__safec_nullable, fpu_fpregs_owner_ctx);
 
 #endif /* _ASM_X86_FPU_API_H */

@@ -7,6 +7,37 @@
 #include <linux/limits.h>
 #include <asm/page.h>
 
+struct page_counter;
+
+#if BITS_PER_LONG == 32
+#define PAGE_COUNTER_MAX LONG_MAX
+#else
+#define PAGE_COUNTER_MAX (LONG_MAX / PAGE_SIZE)
+#endif
+
+long page_counter_margin(const struct page_counter *counter);
+void page_counter_cancel(struct page_counter *counter, unsigned long nr_pages);
+void page_counter_charge(struct page_counter *counter, unsigned long nr_pages);
+void page_counter_uncharge(struct page_counter *counter, unsigned long nr_pages);
+void page_counter_set_min(struct page_counter *counter, unsigned long nr_pages);
+void page_counter_set_low(struct page_counter *counter, unsigned long nr_pages);
+int page_counter_set_max(struct page_counter *counter, unsigned long nr_pages);
+int page_counter_memparse(const char *buf, const char *max,
+			  unsigned long *nr_pages);
+
+#if IS_ENABLED(CONFIG_MEMCG) || IS_ENABLED(CONFIG_CGROUP_DMEM)
+void page_counter_calculate_protection(struct page_counter *root,
+				       struct page_counter *counter,
+				       bool recursive_protection);
+#else
+static inline void page_counter_calculate_protection(struct page_counter *root,
+						     struct page_counter *counter,
+						     bool recursive_protection) {}
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 struct page_counter {
 	/*
 	 * Make sure 'usage' does not share cacheline with any other field in
@@ -43,12 +74,6 @@ struct page_counter {
 	struct page_counter *parent;
 } ____cacheline_internodealigned_in_smp;
 
-#if BITS_PER_LONG == 32
-#define PAGE_COUNTER_MAX LONG_MAX
-#else
-#define PAGE_COUNTER_MAX (LONG_MAX / PAGE_SIZE)
-#endif
-
 /*
  * Protection is supported only for the first counter (with id 0).
  */
@@ -68,25 +93,15 @@ static inline unsigned long page_counter_read(const struct page_counter *counter
 	return atomic_long_read(&counter->usage);
 }
 
-long page_counter_margin(const struct page_counter *counter);
-void page_counter_cancel(struct page_counter *counter, unsigned long nr_pages);
-void page_counter_charge(struct page_counter *counter, unsigned long nr_pages);
 bool page_counter_try_charge(struct page_counter *counter,
 			     unsigned long nr_pages,
 			     struct page_counter **fail);
-void page_counter_uncharge(struct page_counter *counter, unsigned long nr_pages);
-void page_counter_set_min(struct page_counter *counter, unsigned long nr_pages);
-void page_counter_set_low(struct page_counter *counter, unsigned long nr_pages);
 
 static inline void page_counter_set_high(struct page_counter *counter,
 					 unsigned long nr_pages)
 {
 	WRITE_ONCE(counter->high, nr_pages);
 }
-
-int page_counter_set_max(struct page_counter *counter, unsigned long nr_pages);
-int page_counter_memparse(const char *buf, const char *max,
-			  unsigned long *nr_pages);
 
 static inline void page_counter_reset_watermark(struct page_counter *counter)
 {
@@ -99,15 +114,5 @@ static inline void page_counter_reset_watermark(struct page_counter *counter)
 	counter->local_watermark = usage;
 	counter->watermark = usage;
 }
-
-#if IS_ENABLED(CONFIG_MEMCG) || IS_ENABLED(CONFIG_CGROUP_DMEM)
-void page_counter_calculate_protection(struct page_counter *root,
-				       struct page_counter *counter,
-				       bool recursive_protection);
-#else
-static inline void page_counter_calculate_protection(struct page_counter *root,
-						     struct page_counter *counter,
-						     bool recursive_protection) {}
-#endif
 
 #endif /* _LINUX_PAGE_COUNTER_H */

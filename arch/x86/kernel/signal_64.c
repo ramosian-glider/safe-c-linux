@@ -25,17 +25,22 @@
  * alone.  Using this generally makes no sense unless
  * user_64bit_mode(regs) would return true.
  */
-static void force_valid_ss(struct pt_regs *regs)
+__unsafe static __always_inline u32 __safec_lar(u16 ss)
 {
 	u32 ar;
-	__unsafe {
-		asm volatile ("lar %[old_ss], %[ar]\n\t"
-			      "jz 1f\n\t"		/* If invalid: */
-			      "xorl %[ar], %[ar]\n\t"	/* set ar = 0 */
-			      "1:"
-			      : [ar] "=r" (ar)
-			      : [old_ss] "rm" ((u16)regs->ss));
-	}
+
+	asm volatile ("lar %[old_ss], %[ar]\n\t"
+		      "jz 1f\n\t"		/* If invalid: */
+		      "xorl %[ar], %[ar]\n\t"	/* set ar = 0 */
+		      "1:"
+		      : [ar] "=r" (ar)
+		      : [old_ss] "rm" (ss));
+	return ar;
+}
+
+static void force_valid_ss(struct pt_regs *regs)
+{
+	u32 ar = __safec_lar((u16)regs->ss);
 
 	/*
 	 * For a valid 64-bit user context, we need DPL 3, type
@@ -49,6 +54,18 @@ static void force_valid_ss(struct pt_regs *regs)
 		regs->ss = __USER_DS;
 }
 
+__unsafe static __always_inline void __safec_disable_restart(void)
+{
+	current->restart_block.fn = do_no_restart_syscall;
+}
+
+__unsafe static __always_inline void __user *__safec_nullable
+__safec_sc_fpstate(const struct sigcontext *sc)
+{
+	return __unsafe_forge_single(void __user *__safec_nullable,
+				     sc->fpstate);
+}
+
 static bool restore_sigcontext(struct pt_regs *regs,
 			       struct sigcontext __user *usc,
 			       unsigned long uc_flags)
@@ -56,7 +73,7 @@ static bool restore_sigcontext(struct pt_regs *regs,
 	struct sigcontext sc;
 
 	/* Always make any pending restarted system calls return -EINTR */
-	current->restart_block.fn = do_no_restart_syscall;
+	__safec_disable_restart();
 
 	if (copy_from_user(&sc, usc, offsetof(struct sigcontext, reserved1)))
 		return false;
@@ -95,19 +112,13 @@ static bool restore_sigcontext(struct pt_regs *regs,
 		force_valid_ss(regs);
 
 #ifdef __SAFE_C__
-	void __user *__single __safec_nullable fpstate;
-
-	__unsafe {
-		fpstate = __unsafe_forge_single(void __user *__safec_nullable,
-						sc.fpstate);
-	}
-	return fpu__restore_sig(fpstate, 0);
+	return fpu__restore_sig(__safec_sc_fpstate(&sc), 0);
 #else
 	return fpu__restore_sig((void __user *)sc.fpstate, 0);
 #endif
 }
 
-static __always_inline int
+__unsafe static __always_inline int
 __unsafe_setup_sigcontext(struct sigcontext __user *sc,
 			  void __user *__safec_nullable fpstate,
 			  struct pt_regs *regs, unsigned long mask)
@@ -175,12 +186,48 @@ static unsigned long frame_uc_flags(struct pt_regs *regs)
 }
 
 #ifdef __SAFE_C__
-static inline struct rt_sigframe __user *__single
+__unsafe static inline struct rt_sigframe __user *__single
 sigframe_from_void(void __user *__single p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct rt_sigframe __user *, p);
+	return __unsafe_forge_single(struct rt_sigframe __user *, p);
+}
+
+__unsafe static __always_inline unsigned long
+__safec_x64_setup_rt_frame_user(struct ksignal *ksig, struct pt_regs *regs,
+				unsigned long uc_flags)
+{
+	sigset_t *set = sigmask_to_save();
+	struct rt_sigframe __user *__single frame;
+	void __user *__single __safec_nullable fp = NULL;
+
+	frame = sigframe_from_void(
+		get_sigframe(ksig, regs, sizeof(struct rt_sigframe), &fp));
+
+	if (!user_access_begin(frame, sizeof(*frame)))
+		return 0;
+
+	/* Create the ucontext.  */
+	unsafe_put_user(uc_flags, &frame->uc.uc_flags, Efault);
+	unsafe_put_user(0, &frame->uc.uc_link, Efault);
+	unsafe_save_altstack(&frame->uc.uc_stack, regs->sp, Efault);
+
+	/* Set up to return from userspace.  If provided, use a stub
+	   already in userspace.  */
+	unsafe_put_user(ksig->ka.sa.sa_restorer, &frame->pretcode, Efault);
+	unsafe_put_sigcontext(&frame->uc.uc_mcontext, fp, regs, set, Efault);
+	unsafe_put_sigmask(set, frame, Efault);
+	user_access_end();
+
+	if (ksig->ka.sa.sa_flags & SA_SIGINFO) {
+		if (copy_siginfo_to_user(&frame->info, &ksig->info))
+			return 0;
 	}
+
+	return (unsigned long)frame;
+
+Efault:
+	user_access_end();
+	return 0;
 }
 #else
 static inline struct rt_sigframe __user *sigframe_from_void(void __user *p)
@@ -191,18 +238,43 @@ static inline struct rt_sigframe __user *sigframe_from_void(void __user *p)
 
 int x64_setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs)
 {
+#ifdef __SAFE_C__
+	unsigned long frame_addr;
+#else
 	sigset_t *set = sigmask_to_save();
-	struct rt_sigframe __user *__single frame;
 	void __user *__single __safec_nullable fp = NULL;
+	struct rt_sigframe __user *__single frame;
+#endif
 	unsigned long uc_flags;
 
 	/* x86-64 should always use SA_RESTORER. */
 	if (!(ksig->ka.sa.sa_flags & SA_RESTORER))
 		return -EFAULT;
 
-	frame = sigframe_from_void(get_sigframe(ksig, regs, sizeof(struct rt_sigframe), &fp));
 	uc_flags = frame_uc_flags(regs);
 
+#ifdef __SAFE_C__
+	frame_addr = __safec_x64_setup_rt_frame_user(ksig, regs, uc_flags);
+	if (!frame_addr)
+		return -EFAULT;
+
+	if (setup_signal_shadow_stack(ksig))
+		return -EFAULT;
+
+	/* Set up registers for signal handler */
+	regs->di = ksig->sig;
+	/* In case the signal handler was declared without prototypes */
+	regs->ax = 0;
+
+	/* This also works for non SA_SIGINFO handlers because they expect the
+	   next argument after the signal number on the stack. */
+	regs->si = frame_addr + offsetof(struct rt_sigframe, info);
+	regs->dx = frame_addr + offsetof(struct rt_sigframe, uc);
+	regs->ip = (unsigned long) ksig->ka.sa.sa_handler;
+
+	regs->sp = frame_addr;
+#else
+	frame = sigframe_from_void(get_sigframe(ksig, regs, sizeof(struct rt_sigframe), &fp));
 	if (!user_access_begin(frame, sizeof(*frame)))
 		return -EFAULT;
 
@@ -238,6 +310,7 @@ int x64_setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs)
 	regs->ip = (unsigned long) ksig->ka.sa.sa_handler;
 
 	regs->sp = (unsigned long)frame;
+#endif
 
 	/*
 	 * Set up the CS and SS registers to run signal handlers in
@@ -261,33 +334,68 @@ int x64_setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs)
 	if (unlikely(regs->ss != __USER_DS))
 		force_valid_ss(regs);
 
+#ifdef __SAFE_C__
+	return 0;
+#else
 	return 0;
 
 Efault:
 	user_access_end();
 	return -EFAULT;
+#endif
 }
 
-/*
- * Do a signal return; undo the signal stack.
- */
-SYSCALL_DEFINE0(rt_sigreturn)
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct rt_sigframe __user *__single
+__safec_rt_sigframe_ptr(struct pt_regs *regs)
 {
-	struct pt_regs *regs = current_pt_regs();
+	return __unsafe_forge_single(struct rt_sigframe __user *,
+				     regs->sp - sizeof(long));
+}
+
+__unsafe static __always_inline bool
+__safec_rt_sigreturn_read(struct rt_sigframe __user *__single frame,
+			  sigset_t *set, unsigned long *uc_flags)
+{
+	scoped_user_read_access(frame, badframe) {
+		unsafe_get_user(*(__u64 *)set,
+				(__u64 __user *)&frame->uc.uc_sigmask,
+				badframe);
+		unsafe_get_user(*uc_flags, &frame->uc.uc_flags, badframe);
+	}
+	return true;
+badframe:
+	return false;
+}
+#endif
+
+__unsafe static __always_inline void
+__safec_signal_fault(struct pt_regs *regs, unsigned long frame_addr,
+		     const char *where)
+{
+	signal_fault(regs, __unsafe_forge_single(void __user *, frame_addr),
+		     (char *)where);
+}
+
+static long do_rt_sigreturn(struct pt_regs *regs)
+{
 	struct rt_sigframe __user *__single frame;
 	sigset_t set;
 	unsigned long uc_flags = 0;
 
 	prevent_single_step_upon_eretu(regs);
 
-	__unsafe {
-		frame = __unsafe_forge_single(struct rt_sigframe __user *,
-					      regs->sp - sizeof(long));
-	}
+#ifdef __SAFE_C__
+	frame = __safec_rt_sigframe_ptr(regs);
+	if (!__safec_rt_sigreturn_read(frame, &set, &uc_flags))
+		goto badframe;
+#else
+	frame = (struct rt_sigframe __user *)(regs->sp - sizeof(long));
 	scoped_user_read_access(frame, badframe) {
 		unsafe_get_user(*(__u64 *)&set, (__u64 __user *)&frame->uc.uc_sigmask, badframe);
 		unsafe_get_user(uc_flags, &frame->uc.uc_flags, badframe);
 	}
+#endif
 
 	set_current_blocked(&set);
 
@@ -303,9 +411,26 @@ SYSCALL_DEFINE0(rt_sigreturn)
 	return regs->ax;
 
 badframe:
-	signal_fault(regs, frame, "rt_sigreturn");
+	__safec_signal_fault(regs, (unsigned long)frame, "rt_sigreturn");
 	return 0;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline long __safec_do_rt_sigreturn(void)
+{
+	return do_rt_sigreturn(current_pt_regs());
+}
+
+SYSCALL_DEFINE0(rt_sigreturn)
+{
+	return __safec_do_rt_sigreturn();
+}
+#else
+SYSCALL_DEFINE0(rt_sigreturn)
+{
+	return do_rt_sigreturn(current_pt_regs());
+}
+#endif
 
 #ifdef CONFIG_X86_X32_ABI
 static int x32_copy_siginfo_to_user(struct compat_siginfo __user *to,

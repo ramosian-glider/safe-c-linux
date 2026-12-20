@@ -305,28 +305,7 @@ static inline void cgroup_writeback_umount(struct super_block *sb)
  * mm/page-writeback.c
  */
 /* consolidated parameters for balance_dirty_pages() and its subroutines */
-struct dirty_throttle_control {
-#ifdef CONFIG_CGROUP_WRITEBACK
-	struct wb_domain	*dom;
-	struct dirty_throttle_control *gdtc;	/* only set in memcg dtc's */
-#endif
-	struct bdi_writeback	*wb;
-	struct fprop_local_percpu *wb_completions;
-
-	unsigned long		avail;		/* dirtyable */
-	unsigned long		dirty;		/* file_dirty + write + nfs */
-	unsigned long		thresh;		/* dirty threshold */
-	unsigned long		bg_thresh;	/* dirty background threshold */
-	unsigned long		limit;		/* hard dirty limit */
-
-	unsigned long		wb_dirty;	/* per-wb counterparts */
-	unsigned long		wb_thresh;
-	unsigned long		wb_bg_thresh;
-
-	unsigned long		pos_ratio;
-	bool			freerun;
-	bool			dirty_exceeded;
-};
+struct dirty_throttle_control;
 
 bool node_dirty_ok(struct pglist_data *pgdat);
 int wb_domain_init(struct wb_domain *dom, gfp_t gfp);
@@ -334,11 +313,11 @@ int wb_domain_init(struct wb_domain *dom, gfp_t gfp);
 void wb_domain_exit(struct wb_domain *dom);
 #endif
 
-extern struct wb_domain global_wb_domain;
+__unsafe extern struct wb_domain global_wb_domain;
 
 /* These are exported to sysctl. */
-extern unsigned int dirty_writeback_interval;
-extern unsigned int dirty_expire_interval;
+__unsafe extern unsigned int dirty_writeback_interval;
+__unsafe extern unsigned int dirty_expire_interval;
 
 void global_dirty_limits(unsigned long *pbackground, unsigned long *pdirty);
 unsigned long wb_calc_thresh(struct bdi_writeback *wb, unsigned long thresh);
@@ -375,5 +354,31 @@ void sb_clear_inode_writeback(struct inode *inode);
  * 4MB minimal write chunk size
  */
 #define MIN_WRITEBACK_PAGES	(4096UL >> (PAGE_SHIFT - 10))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct dirty_throttle_control {
+#ifdef CONFIG_CGROUP_WRITEBACK
+	struct wb_domain	*dom;
+	struct dirty_throttle_control *gdtc;	/* only set in memcg dtc's */
+#endif
+	struct bdi_writeback	*wb;
+	struct fprop_local_percpu *wb_completions;
+
+	unsigned long		avail;		/* dirtyable */
+	unsigned long		dirty;		/* file_dirty + write + nfs */
+	unsigned long		thresh;		/* dirty threshold */
+	unsigned long		bg_thresh;	/* dirty background threshold */
+	unsigned long		limit;		/* hard dirty limit */
+
+	unsigned long		wb_dirty;	/* per-wb counterparts */
+	unsigned long		wb_thresh;
+	unsigned long		wb_bg_thresh;
+
+	unsigned long		pos_ratio;
+	bool			freerun;
+	bool			dirty_exceeded;
+};
 
 #endif		/* WRITEBACK_H */

@@ -73,7 +73,7 @@ enum hrtimer_mode {
  */
 struct hrtimer_sleeper {
 	struct hrtimer timer;
-	struct task_struct *__safec_nullable __private task;
+	struct task_struct *_Unchecked __safec_nullable __private task;
 };
 
 static inline void hrtimer_set_expires(struct hrtimer *timer, ktime_t time)
@@ -124,12 +124,12 @@ static inline ktime_t hrtimer_expires_remaining(const struct hrtimer *timer)
 }
 
 #ifdef CONFIG_HIGH_RES_TIMERS
-extern unsigned int hrtimer_resolution;
+extern unsigned int hrtimer_resolution __unsafe;
 struct clock_event_device;
 
 extern void hrtimer_interrupt(struct clock_event_device *dev);
 
-extern struct static_key_false hrtimer_highres_enabled_key;
+extern struct static_key_false hrtimer_highres_enabled_key __unsafe;
 
 static inline bool hrtimer_highres_enabled(void)
 {
@@ -168,8 +168,6 @@ extern void timerfd_resume(void);
 static inline void timerfd_clock_was_set(void) { }
 static inline void timerfd_resume(void) { }
 #endif
-
-DECLARE_PER_CPU(struct tick_device, tick_cpu_device);
 
 #ifdef CONFIG_PREEMPT_RT
 void hrtimer_cancel_wait_running(const struct hrtimer *timer);
@@ -344,6 +342,20 @@ extern int schedule_hrtimeout_range_clock(ktime_t *__safec_nullable expires,
 					  const enum hrtimer_mode mode,
 					  clockid_t clock_id);
 extern int schedule_hrtimeout(ktime_t *__safec_nullable expires, const enum hrtimer_mode mode);
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline struct task_struct *__safec_nullable hrtimer_sleeper_task_get(struct hrtimer_sleeper *sl)
+{
+	return __unsafe_forge_single(struct task_struct *__safec_nullable,
+				     READ_ONCE(ACCESS_PRIVATE(sl, task)));
+}
+__unsafe static inline void hrtimer_sleeper_task_set(struct hrtimer_sleeper *sl, struct task_struct *__safec_nullable t)
+{
+	WRITE_ONCE(ACCESS_PRIVATE(sl, task), t);
+}
+#pragma clang diagnostic pop
+#else
 static inline struct task_struct *__safec_nullable hrtimer_sleeper_task_get(struct hrtimer_sleeper *sl)
 {
 	return READ_ONCE(ACCESS_PRIVATE(sl, task));
@@ -352,6 +364,7 @@ static inline void hrtimer_sleeper_task_set(struct hrtimer_sleeper *sl, struct t
 {
 	WRITE_ONCE(ACCESS_PRIVATE(sl, task), t);
 }
+#endif
 
 /* Soft interrupt function to run the hrtimer queues: */
 extern void hrtimer_run_queues(void);
@@ -369,5 +382,11 @@ int hrtimers_cpu_dying(unsigned int cpu);
 #else
 #define hrtimers_cpu_dying	NULL
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+DECLARE_PER_CPU(struct tick_device, tick_cpu_device);
 
 #endif

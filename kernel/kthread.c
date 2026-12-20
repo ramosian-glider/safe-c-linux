@@ -82,11 +82,9 @@ enum KTHREAD_BITS {
 static inline struct kthread *to_kthread(struct task_struct *k)
 {
 	WARN_ON(!(READ_ONCE(k->flags) & PF_KTHREAD));
-#ifdef __SAFE_C__
-	return __safec_void_to_kthread(k->worker_private);
-#else
-	return k->worker_private;
-#endif
+	__unsafe {
+		return __unsafe_forge_single(struct kthread *, k->worker_private);
+	}
 }
 
 static inline struct task_struct *kthread_err_task(long err)

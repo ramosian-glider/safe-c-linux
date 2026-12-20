@@ -32,7 +32,11 @@ struct serial_struct {
 	int	hub6;
 	unsigned short	closing_wait; /* time to wait before closing */
 	unsigned short	closing_wait2; /* no longer used... */
+#ifdef __SAFE_C__
+	unsigned char	*_Unchecked _Nullable iomem_base;
+#else
 	unsigned char	*iomem_base;
+#endif
 	unsigned short	iomem_reg_shift;
 	unsigned int	port_high;
 	unsigned long	iomap_base;	/* cookie passed into ioremap */

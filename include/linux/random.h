@@ -135,6 +135,10 @@ int random_prepare_cpu(unsigned int cpu);
 int random_online_cpu(unsigned int cpu);
 #endif
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 #ifndef MODULE
 extern const struct file_operations random_fops, urandom_fops;
 #endif

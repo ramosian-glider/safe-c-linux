@@ -53,3 +53,6 @@ $(obj)/%.pi.o: $(obj)/%.o FORCE
 
 targets	+= $(obj-y)
 obj-y	:= $(patsubst %.o,%.pi.o,$(obj-y))
+
+SAFEC_OWNERSHIP_gdt_idt.o := y
+SAFEC_OWNERSHIP_map_kernel.o := y

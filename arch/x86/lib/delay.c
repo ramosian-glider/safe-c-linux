@@ -31,15 +31,24 @@ static void delay_loop(u64 __loops);
  * Calibration and selection of the delay mechanism happens only once
  * during boot.
  */
+#ifdef __SAFE_C__
+struct safec_delay_state {
+	void (*delay_fn)(u64);
+	void (*__safec_nullable delay_halt_fn)(u64 start, u64 cycles);
+};
+__unsafe static struct safec_delay_state __safec_delay __ro_after_init = {
+	.delay_fn = delay_loop,
+};
+#define delay_fn (__safec_delay.delay_fn)
+#define delay_halt_fn (__safec_delay.delay_halt_fn)
+#else
 static void (*delay_fn)(u64) __ro_after_init = delay_loop;
 static void (*__safec_nullable delay_halt_fn)(u64 start, u64 cycles) __ro_after_init;
+#endif
 
 /* simple loop based delay: */
-static void delay_loop(u64 __loops)
+__unsafe static __always_inline unsigned long __delay_loop_asm(unsigned long loops)
 {
-	unsigned long loops = (unsigned long)__loops;
-
-	__unsafe {
 	asm volatile(
 		"	test %0,%0	\n"
 		"	jz 3f		\n"
@@ -56,7 +65,17 @@ static void delay_loop(u64 __loops)
 		: "+a" (loops)
 		:
 	);
-	}
+	return loops;
+}
+
+static void delay_loop(u64 __loops)
+{
+	__delay_loop_asm((unsigned long)__loops);
+}
+
+__unsafe static __always_inline void __delay_preempt_enable(void)
+{
+	preempt_enable();
 }
 
 /* TSC based delay: */
@@ -74,7 +93,7 @@ static void delay_tsc(u64 cycles)
 			break;
 
 		/* Allow RT tasks to run */
-		preempt_enable();
+		__delay_preempt_enable();
 		native_pause();
 		preempt_disable();
 
@@ -93,7 +112,7 @@ static void delay_tsc(u64 cycles)
 			bclock = rdtsc_ordered();
 		}
 	}
-	preempt_enable();
+	__delay_preempt_enable();
 }
 
 /*
@@ -117,6 +136,11 @@ static void delay_halt_tpause(u64 start, u64 cycles)
 	__tpause(TPAUSE_C02_STATE, edx, eax);
 }
 
+__unsafe static __always_inline void __delay_monitorx_tss(void)
+{
+	__monitorx(raw_cpu_ptr(&cpu_tss_rw), 0, 0);
+}
+
 /*
  * On some AMD platforms, MWAITX has a configurable 32-bit timer, that
  * counts with TSC frequency. The input value is the number of TSC cycles
@@ -131,7 +155,7 @@ static void delay_halt_mwaitx(u64 unused, u64 cycles)
 	 * Use cpu_tss_rw as a cacheline-aligned, seldom accessed per-cpu
 	 * variable as the monitor target.
 	 */
-	__monitorx(raw_cpu_ptr(&cpu_tss_rw), 0, 0);
+	__delay_monitorx_tss();
 
 	/*
 	 * AMD, like Intel, supports the EAX hint and EAX=0xf means, do not
@@ -160,9 +184,11 @@ static void delay_halt(u64 __cycles)
 	start = rdtsc_ordered();
 
 	for (;;) {
-		if (!delay_halt_fn)
+		void (*__safec_nullable fn)(u64 start, u64 cycles) = delay_halt_fn;
+
+		if (!fn)
 			break;
-		delay_halt_fn(start, cycles);
+		fn(start, cycles);
 		end = rdtsc_ordered();
 
 		if (cycles <= end - start)
@@ -206,18 +232,27 @@ void __delay(unsigned long loops)
 }
 EXPORT_SYMBOL(__delay);
 
-noinline void __const_udelay(unsigned long xloops)
+__unsafe static __always_inline unsigned long __delay_read_lpj(void)
 {
-	unsigned long lpj = this_cpu_read(cpu_info.loops_per_jiffy) ? : loops_per_jiffy;
+	return this_cpu_read(cpu_info.loops_per_jiffy) ? : loops_per_jiffy;
+}
+
+__unsafe static __always_inline unsigned long
+__delay_scale_xloops(unsigned long xloops, unsigned long lpj)
+{
 	int d0;
 
-	xloops *= 4;
-	__unsafe {
 	asm("mull %%edx"
 		:"=d" (xloops), "=&a" (d0)
 		:"1" (xloops), "0" (lpj * (HZ / 4)));
-	}
+	return xloops;
+}
 
+noinline void __const_udelay(unsigned long xloops)
+{
+	unsigned long lpj = __delay_read_lpj();
+
+	xloops = __delay_scale_xloops(xloops * 4, lpj);
 	__delay(++xloops);
 }
 EXPORT_SYMBOL(__const_udelay);

@@ -133,9 +133,9 @@ static inline void vm_events_fold_cpu(int cpu)
 /*
  * Zone and node-based page accounting with per cpu differentials.
  */
-extern atomic_long_t vm_zone_stat[NR_VM_ZONE_STAT_ITEMS];
-extern atomic_long_t vm_node_stat[NR_VM_NODE_STAT_ITEMS];
-extern atomic_long_t vm_numa_event[NR_VM_NUMA_EVENT_ITEMS];
+__unsafe extern atomic_long_t vm_zone_stat[NR_VM_ZONE_STAT_ITEMS];
+__unsafe extern atomic_long_t vm_node_stat[NR_VM_NODE_STAT_ITEMS];
+__unsafe extern atomic_long_t vm_numa_event[NR_VM_NUMA_EVENT_ITEMS];
 
 #ifdef CONFIG_NUMA
 static inline void zone_numa_event_add(long x, struct zone *zone,
@@ -492,7 +492,7 @@ static inline void node_stat_sub_folio(struct folio *folio,
 }
 
 #ifdef __SAFE_C__
-extern const char * const vmstat_text[NR_VM_ZONE_STAT_ITEMS +
+extern const char *__null_terminated const vmstat_text[NR_VM_ZONE_STAT_ITEMS +
 				      NR_VM_NUMA_EVENT_ITEMS +
 				      NR_VM_NODE_STAT_ITEMS +
 				      NR_VM_STAT_ITEMS +
@@ -502,30 +502,30 @@ extern const char * const vmstat_text[NR_VM_ZONE_STAT_ITEMS +
 extern const char * const vmstat_text[];
 #endif
 
-static inline const char *zone_stat_name(enum zone_stat_item item)
+static inline const char *__null_terminated _Static zone_stat_name(enum zone_stat_item item)
 {
 	return vmstat_text[item];
 }
 
 #ifdef CONFIG_NUMA
-static inline const char *numa_stat_name(enum numa_stat_item item)
+static inline const char *__null_terminated _Static numa_stat_name(enum numa_stat_item item)
 {
 	return vmstat_text[NR_VM_ZONE_STAT_ITEMS +
 			   item];
 }
 #endif /* CONFIG_NUMA */
 
-static inline const char *node_stat_name(enum node_stat_item item)
+static inline const char *__null_terminated _Static node_stat_name(enum node_stat_item item)
 {
 	return vmstat_text[NR_VM_ZONE_STAT_ITEMS +
 			   NR_VM_NUMA_EVENT_ITEMS +
 			   item];
 }
 
-static inline const char *lru_list_name(enum lru_list lru)
+static inline const char *__null_terminated _Static lru_list_name(enum lru_list lru)
 {
 #ifdef __SAFE_C__
-	const char *s = node_stat_name(NR_LRU_BASE + lru);
+	const char *__null_terminated _Static s = node_stat_name(NR_LRU_BASE + lru);
 	int i;
 
 	for (i = 0; i < 3 && *s; i++)
@@ -537,7 +537,7 @@ static inline const char *lru_list_name(enum lru_list lru)
 }
 
 #if defined(CONFIG_VM_EVENT_COUNTERS)
-static inline const char *vm_event_name(enum vm_event_item item)
+static inline const char *__null_terminated _Static vm_event_name(enum vm_event_item item)
 {
 	return vmstat_text[NR_VM_ZONE_STAT_ITEMS +
 			   NR_VM_NUMA_EVENT_ITEMS +

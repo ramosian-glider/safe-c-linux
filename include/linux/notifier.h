@@ -54,29 +54,29 @@ typedef	int (*notifier_fn_t)(struct notifier_block *nb,
 
 struct notifier_block {
 	notifier_fn_t notifier_call;
-	struct notifier_block __rcu *__safec_nullable next;
+	struct notifier_block __rcu *_Unchecked __safec_nullable next;
 	int priority;
 };
 
 struct atomic_notifier_head {
 	spinlock_t lock;
-	struct notifier_block __rcu *__safec_nullable head;
+	struct notifier_block __rcu *_Unchecked __safec_nullable head;
 };
 
 struct blocking_notifier_head {
 	struct rw_semaphore rwsem;
-	struct notifier_block __rcu *__safec_nullable head;
+	struct notifier_block __rcu *_Unchecked __safec_nullable head;
 };
 
 struct raw_notifier_head {
-	struct notifier_block __rcu *__safec_nullable head;
+	struct notifier_block __rcu *_Unchecked __safec_nullable head;
 };
 
 struct srcu_notifier_head {
 	struct mutex mutex;
 	struct srcu_usage srcuu;
 	struct srcu_struct srcu;
-	struct notifier_block __rcu *__safec_nullable head;
+	struct notifier_block __rcu *_Unchecked __safec_nullable head;
 };
 
 #define ATOMIC_INIT_NOTIFIER_HEAD(name) do {	\

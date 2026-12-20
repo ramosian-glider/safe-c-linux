@@ -41,7 +41,11 @@ static inline void copy_overflow(int size, unsigned long count)
 		__copy_overflow(size, count);
 }
 
-static __always_inline __must_check bool
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline __must_check bool
 check_copy_size(const void *addr, size_t bytes, bool is_source)
 {
 	int sz = __builtin_object_size(addr, 0);
@@ -59,5 +63,8 @@ check_copy_size(const void *addr, size_t bytes, bool is_source)
 	check_object_size(addr, bytes, is_source);
 	return true;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 #endif /* __LINUX_UCOPYSIZE_H__ */

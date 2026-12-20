@@ -77,150 +77,10 @@ typedef struct {
 #define _struct_page_alignment	__aligned(sizeof(unsigned long))
 #endif
 
-struct page {
-	memdesc_flags_t flags;		/* Atomic flags, some possibly
-					 * updated asynchronously */
-	/*
-	 * Five words (20/40 bytes) are available in this union.
-	 * WARNING: bit 0 of the first word is used for PageTail(). That
-	 * means the other users of this union MUST NOT use the bit to
-	 * avoid collision and false-positive PageTail().
-	 */
-	union {
-		struct {	/* Page cache and anonymous pages */
-			/**
-			 * @lru: Pageout list, eg. active_list protected by
-			 * lruvec->lru_lock.  Sometimes used as a generic list
-			 * by the page owner.
-			 */
-			union {
-				struct list_head lru;
-
-				/* Or, free page */
-				struct list_head buddy_list;
-				struct list_head pcp_list;
-				struct llist_node pcp_llist;
-			};
-			struct address_space *__safec_nullable mapping;
-			union {
-				pgoff_t __folio_index;		/* Our offset within mapping. */
-				unsigned long share;	/* share count for fsdax */
-			};
-			/**
-			 * @private: Mapping-private opaque data.
-			 * Usually used for buffer_heads.
-			 * Used for swp_entry_t if swapcache flag set.
-			 * Indicates order in the buddy system if PageBuddy
-			 * or on pcp_llist.
-			 */
-			unsigned long private;
-		};
-		struct {	/* page_pool used by netstack */
-			/**
-			 * @pp_magic: magic value to avoid recycling non
-			 * page_pool allocated pages.
-			 */
-			unsigned long pp_magic;
-			struct page_pool *pp;
-			unsigned long _pp_mapping_pad;
-			unsigned long dma_addr;
-			atomic_long_t pp_ref_count;
-		};
-		struct {	/* Tail pages of compound page */
-			unsigned long compound_info;	/* Bit zero is set */
-		};
-		struct {	/* ZONE_DEVICE pages */
-			/*
-			 * The first word is used for compound_info or folio
-			 * pgmap
-			 */
-			void *_unused_pgmap_compound_info;
-			void *zone_device_data;
-			/*
-			 * ZONE_DEVICE private pages are counted as being
-			 * mapped so the next 3 words hold the mapping, index,
-			 * and private fields from the source anonymous or
-			 * page cache page while the page is migrated to device
-			 * private memory.
-			 * ZONE_DEVICE MEMORY_DEVICE_FS_DAX pages also
-			 * use the mapping, index, and private fields when
-			 * pmem backed DAX files are mapped.
-			 */
-		};
-
-		/** @rcu_head: You can use this to free a page by RCU. */
-		struct rcu_head rcu_head;
-	};
-
-	union {		/* This union is 4 bytes in size. */
-		/*
-		 * For head pages of typed folios, the value stored here
-		 * allows for determining what this page is used for. The
-		 * tail pages of typed folios will not store a type
-		 * (page_type == _mapcount == -1).
-		 *
-		 * See page-flags.h for a list of page types which are currently
-		 * stored here.
-		 *
-		 * Owners of typed folios may reuse the lower 16 bit of the
-		 * head page page_type field after setting the page type,
-		 * but must reset these 16 bit to -1 before clearing the
-		 * page type.
-		 */
-		unsigned int page_type;
-
-		/*
-		 * For pages that are part of non-typed folios for which mappings
-		 * are tracked via the RMAP, encodes the number of times this page
-		 * is directly referenced by a page table.
-		 *
-		 * Note that the mapcount is always initialized to -1, so that
-		 * transitions both from it and to it can be tracked, using
-		 * atomic_inc_and_test() and atomic_add_negative(-1).
-		 */
-		atomic_t _mapcount;
-	};
-
-	/* Usage count. *DO NOT USE DIRECTLY*. See page_ref.h */
-	atomic_t _refcount;
-
-#ifdef CONFIG_MEMCG
-	unsigned long memcg_data;
-#elif defined(CONFIG_SLAB_OBJ_EXT)
-	unsigned long _unused_slab_obj_exts;
-#endif
-
-	/*
-	 * On machines where all RAM is mapped into kernel address space,
-	 * we can simply calculate the virtual address. On machines with
-	 * highmem some memory is mapped into kernel virtual memory
-	 * dynamically, so we need a place to store that address.
-	 * Note that this field could be 16 bits on x86 ... ;)
-	 *
-	 * Architectures with slow multiplication can define
-	 * WANT_PAGE_VIRTUAL in asm/page.h
-	 */
-#if defined(WANT_PAGE_VIRTUAL)
-	void *virtual;			/* Kernel virtual address (NULL if
-					   not kmapped, ie. highmem) */
-#endif /* WANT_PAGE_VIRTUAL */
-
-#ifdef LAST_CPUPID_NOT_IN_PAGE_FLAGS
-	int _last_cpupid;
-#endif
-
-#ifdef CONFIG_KMSAN
-	/*
-	 * KMSAN metadata for this page:
-	 *  - shadow page: every bit indicates whether the corresponding
-	 *    bit of the original page is initialized (0) or not (1);
-	 *  - origin page: every 4 bytes contain an id of the stack trace
-	 *    where the uninitialized value was created.
-	 */
-	struct page *kmsan_shadow;
-	struct page *kmsan_origin;
-#endif
-} _struct_page_alignment;
+struct page;
+struct folio;
+struct ptdesc;
+struct discontig_kernel_page_ops;
 
 /*
  * struct encoded_page - a nonexistent type marking this pointer
@@ -252,45 +112,50 @@ struct encoded_page;
  */
 #define ENCODED_PAGE_BIT_NR_PAGES_NEXT		2ul
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct encoded_page *encode_page(struct page *page, unsigned long flags)
+{
+	BUILD_BUG_ON(flags > ENCODED_PAGE_BITS);
+	return __unsafe_forge_single(struct encoded_page *, flags | (unsigned long)page);
+}
+#else
 static __always_inline struct encoded_page *encode_page(struct page *page, unsigned long flags)
 {
 	BUILD_BUG_ON(flags > ENCODED_PAGE_BITS);
-#ifdef __SAFE_C__
-	struct encoded_page *__ret;
-	__unsafe { __ret = __unsafe_forge_single(struct encoded_page *, flags | (unsigned long)page); }
-	return __ret;
-#else
 	return (struct encoded_page *)(flags | (unsigned long)page);
-#endif
 }
+#endif
 
 static inline unsigned long encoded_page_flags(struct encoded_page *page)
 {
 	return ENCODED_PAGE_BITS & (unsigned long)page;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline struct page *encoded_page_ptr(struct encoded_page *page)
+{
+	return __unsafe_forge_single(struct page *, ~ENCODED_PAGE_BITS & (unsigned long)page);
+}
+#else
 static inline struct page *encoded_page_ptr(struct encoded_page *page)
 {
-#ifdef __SAFE_C__
-	struct page *__ret;
-	__unsafe { __ret = __unsafe_forge_single(struct page *, ~ENCODED_PAGE_BITS & (unsigned long)page); }
-	return __ret;
-#else
 	return (struct page *)(~ENCODED_PAGE_BITS & (unsigned long)page);
-#endif
 }
+#endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct encoded_page *_Static encode_nr_pages(unsigned long nr)
+{
+	VM_WARN_ON_ONCE((nr << 2) >> 2 != nr);
+	return __unsafe_forge_single(struct encoded_page *, nr << 2);
+}
+#else
 static __always_inline struct encoded_page *encode_nr_pages(unsigned long nr)
 {
 	VM_WARN_ON_ONCE((nr << 2) >> 2 != nr);
-#ifdef __SAFE_C__
-	struct encoded_page *__ret;
-	__unsafe { __ret = __unsafe_forge_single(struct encoded_page *, nr << 2); }
-	return __ret;
-#else
 	return (struct encoded_page *)(nr << 2);
-#endif
 }
+#endif
 
 static __always_inline unsigned long encoded_nr_pages(struct encoded_page *page)
 {
@@ -372,277 +237,6 @@ typedef unsigned short mm_id_t;
 #define FOLIO_MM_IDS_LOCK_BIT		BIT(FOLIO_MM_IDS_LOCK_BITNUM)
 #define FOLIO_MM_IDS_SHARED_BITNUM	(2 * MM_ID_BITS + 1)
 #define FOLIO_MM_IDS_SHARED_BIT		BIT(FOLIO_MM_IDS_SHARED_BITNUM)
-
-/**
- * struct folio - Represents a contiguous set of bytes.
- * @flags: Identical to the page flags.
- * @lru: Least Recently Used list; tracks how recently this folio was used.
- * @mlock_count: Number of times this folio has been pinned by mlock().
- * @mapping: The file this page belongs to, or refers to the anon_vma for
- *    anonymous memory.
- * @index: Offset within the file, in units of pages.  For anonymous memory,
- *    this is the index from the beginning of the mmap.
- * @share: number of DAX mappings that reference this folio. See
- *    dax_associate_entry.
- * @private: Filesystem per-folio data (see folio_attach_private()).
- * @swap: Used for swp_entry_t if folio_test_swapcache().
- * @migrate_info: Stores migration state (anon_vma pointer and
- *    FOLIO_WAS_* markers).
- * @_mapcount: Do not access this member directly.  Use folio_mapcount() to
- *    find out how many times this folio is mapped by userspace.
- * @_refcount: Do not access this member directly.  Use folio_ref_count()
- *    to find how many references there are to this folio.
- * @memcg_data: Memory Control Group data.
- * @pgmap: Metadata for ZONE_DEVICE mappings
- * @virtual: Virtual address in the kernel direct map.
- * @_last_cpupid: IDs of last CPU and last process that accessed the folio.
- * @_entire_mapcount: Do not use directly, call folio_entire_mapcount().
- * @_large_mapcount: Do not use directly, call folio_mapcount().
- * @_nr_pages_mapped: Do not use outside of rmap and debug code.
- * @_pincount: Do not use directly, call folio_maybe_dma_pinned().
- * @_nr_pages: Do not use directly, call folio_nr_pages().
- * @_mm_id: Do not use outside of rmap code.
- * @_mm_ids: Do not use outside of rmap code.
- * @_mm_id_mapcount: Do not use outside of rmap code.
- * @_hugetlb_subpool: Do not use directly, use accessor in hugetlb.h.
- * @_hugetlb_cgroup: Do not use directly, use accessor in hugetlb_cgroup.h.
- * @_hugetlb_cgroup_rsvd: Do not use directly, use accessor in hugetlb_cgroup.h.
- * @_hugetlb_hwpoison: Do not use directly, call raw_hwp_list_head().
- * @_deferred_list: Folios to be split under memory pressure.
- * @_unused_slab_obj_exts: Placeholder to match obj_exts in struct slab.
- *
- * A folio is a physically, virtually and logically contiguous set
- * of bytes.  It is a power-of-two in size, and it is aligned to that
- * same power-of-two.  It is at least as large as %PAGE_SIZE.  If it is
- * in the page cache, it is at a file offset which is a multiple of that
- * power-of-two.  It may be mapped into userspace at an address which is
- * at an arbitrary page offset, but its kernel virtual address is aligned
- * to its size.
- */
-struct folio {
-	/* private: don't document the anon union */
-	union {
-		struct {
-	/* public: */
-			memdesc_flags_t flags;
-			union {
-				struct list_head lru;
-	/* private: avoid cluttering the output */
-				/* For the Unevictable "LRU list" slot */
-				struct {
-					/* Avoid compound_info */
-					void *__filler;
-	/* public: */
-					unsigned int mlock_count;
-	/* private: */
-				};
-	/* public: */
-				struct dev_pagemap *pgmap;
-			};
-			struct address_space *__safec_nullable mapping;
-			union {
-				pgoff_t index;
-				unsigned long share;
-			};
-			union {
-				void *__safec_nullable private;
-				swp_entry_t swap;
-				unsigned long migrate_info;
-			};
-			atomic_t _mapcount;
-			atomic_t _refcount;
-#ifdef CONFIG_MEMCG
-			unsigned long memcg_data;
-#elif defined(CONFIG_SLAB_OBJ_EXT)
-			unsigned long _unused_slab_obj_exts;
-#endif
-#if defined(WANT_PAGE_VIRTUAL)
-			void *virtual;
-#endif
-#ifdef LAST_CPUPID_NOT_IN_PAGE_FLAGS
-			int _last_cpupid;
-#endif
-	/* private: the union with struct page is transitional */
-		};
-		struct page page;
-	};
-	union {
-		struct {
-			unsigned long _flags_1;
-			unsigned long _head_1;
-			union {
-				struct {
-	/* public: */
-					atomic_t _large_mapcount;
-					atomic_t _nr_pages_mapped;
-#ifdef CONFIG_64BIT
-					atomic_t _entire_mapcount;
-					atomic_t _pincount;
-#endif /* CONFIG_64BIT */
-					mm_id_mapcount_t _mm_id_mapcount[2];
-					union {
-						mm_id_t _mm_id[2];
-						unsigned long _mm_ids;
-					};
-	/* private: the union with struct page is transitional */
-				};
-				unsigned long _usable_1[4];
-			};
-			atomic_t _mapcount_1;
-			atomic_t _refcount_1;
-	/* public: */
-#ifdef NR_PAGES_IN_LARGE_FOLIO
-			unsigned int _nr_pages;
-#endif /* NR_PAGES_IN_LARGE_FOLIO */
-	/* private: the union with struct page is transitional */
-		};
-		struct page __page_1;
-	};
-	union {
-		struct {
-			unsigned long _flags_2;
-			unsigned long _head_2;
-	/* public: */
-			struct list_head _deferred_list;
-#ifndef CONFIG_64BIT
-			atomic_t _entire_mapcount;
-			atomic_t _pincount;
-#endif /* !CONFIG_64BIT */
-	/* private: the union with struct page is transitional */
-		};
-		struct page __page_2;
-	};
-	union {
-		struct {
-			unsigned long _flags_3;
-			unsigned long _head_3;
-	/* public: */
-			void *_hugetlb_subpool;
-			void *_hugetlb_cgroup;
-			void *_hugetlb_cgroup_rsvd;
-			void *_hugetlb_hwpoison;
-	/* private: the union with struct page is transitional */
-		};
-		struct page __page_3;
-	};
-};
-
-#define FOLIO_MATCH(pg, fl)						\
-	static_assert(offsetof(struct page, pg) == offsetof(struct folio, fl))
-FOLIO_MATCH(flags, flags);
-FOLIO_MATCH(lru, lru);
-FOLIO_MATCH(mapping, mapping);
-FOLIO_MATCH(compound_info, lru);
-FOLIO_MATCH(__folio_index, index);
-FOLIO_MATCH(private, private);
-FOLIO_MATCH(_mapcount, _mapcount);
-FOLIO_MATCH(_refcount, _refcount);
-#ifdef CONFIG_MEMCG
-FOLIO_MATCH(memcg_data, memcg_data);
-#endif
-#if defined(WANT_PAGE_VIRTUAL)
-FOLIO_MATCH(virtual, virtual);
-#endif
-#ifdef LAST_CPUPID_NOT_IN_PAGE_FLAGS
-FOLIO_MATCH(_last_cpupid, _last_cpupid);
-#endif
-#undef FOLIO_MATCH
-#define FOLIO_MATCH(pg, fl)						\
-	static_assert(offsetof(struct folio, fl) ==			\
-			offsetof(struct page, pg) + sizeof(struct page))
-FOLIO_MATCH(flags, _flags_1);
-FOLIO_MATCH(compound_info, _head_1);
-FOLIO_MATCH(_mapcount, _mapcount_1);
-FOLIO_MATCH(_refcount, _refcount_1);
-#undef FOLIO_MATCH
-#define FOLIO_MATCH(pg, fl)						\
-	static_assert(offsetof(struct folio, fl) ==			\
-			offsetof(struct page, pg) + 2 * sizeof(struct page))
-FOLIO_MATCH(flags, _flags_2);
-FOLIO_MATCH(compound_info, _head_2);
-#undef FOLIO_MATCH
-#define FOLIO_MATCH(pg, fl)						\
-	static_assert(offsetof(struct folio, fl) ==			\
-			offsetof(struct page, pg) + 3 * sizeof(struct page))
-FOLIO_MATCH(flags, _flags_3);
-FOLIO_MATCH(compound_info, _head_3);
-#undef FOLIO_MATCH
-
-/**
- * struct ptdesc -    Memory descriptor for page tables.
- * @pt_flags: enum pt_flags plus zone/node/section.
- * @pt_rcu_head:      For freeing page table pages.
- * @pt_list:          List of used page tables. Used for s390 gmap shadow pages
- *                    (which are not linked into the user page tables) and x86
- *                    pgds.
- * @_pt_pad_1:        Padding that aliases with page's compound head.
- * @pmd_huge_pte:     Protected by ptdesc->ptl, used for THPs.
- * @__page_mapping:   Aliases with page->mapping. Unused for page tables.
- * @pt_index:         Used for s390 gmap.
- * @pt_mm:            Used for x86 pgds.
- * @pt_frag_refcount: For fragmented page table tracking. Powerpc only.
- * @pt_share_count:   Used for HugeTLB PMD page table share count.
- * @_pt_pad_2:        Padding to ensure proper alignment.
- * @ptl:              Lock for the page table.
- * @__page_type:      Same as page->page_type. Unused for page tables.
- * @__page_refcount:  Same as page refcount.
- * @pt_memcg_data:    Memcg data. Tracked for page tables here.
- *
- * This struct overlays struct page for now. Do not modify without a good
- * understanding of the issues.
- */
-struct ptdesc {
-	memdesc_flags_t pt_flags;
-
-	union {
-		struct rcu_head pt_rcu_head;
-		struct list_head pt_list;
-		struct {
-			unsigned long _pt_pad_1;
-			pgtable_t pmd_huge_pte;
-		};
-	};
-	unsigned long __page_mapping;
-
-	union {
-		pgoff_t pt_index;
-		struct mm_struct *pt_mm;
-		atomic_t pt_frag_refcount;
-#ifdef CONFIG_HUGETLB_PMD_PAGE_TABLE_SHARING
-		atomic_t pt_share_count;
-#endif
-	};
-
-	union {
-		unsigned long _pt_pad_2;
-#if ALLOC_SPLIT_PTLOCKS
-		spinlock_t *ptl;
-#else
-		spinlock_t ptl;
-#endif
-	};
-	unsigned int __page_type;
-	atomic_t __page_refcount;
-#ifdef CONFIG_MEMCG
-	unsigned long pt_memcg_data;
-#endif
-};
-
-#define TABLE_MATCH(pg, pt)						\
-	static_assert(offsetof(struct page, pg) == offsetof(struct ptdesc, pt))
-TABLE_MATCH(flags, pt_flags);
-TABLE_MATCH(compound_info, pt_list);
-TABLE_MATCH(compound_info, _pt_pad_1);
-TABLE_MATCH(mapping, __page_mapping);
-TABLE_MATCH(__folio_index, pt_index);
-TABLE_MATCH(rcu_head, pt_rcu_head);
-TABLE_MATCH(page_type, __page_type);
-TABLE_MATCH(_refcount, __page_refcount);
-#ifdef CONFIG_MEMCG
-TABLE_MATCH(memcg_data, pt_memcg_data);
-#endif
-#undef TABLE_MATCH
-static_assert(sizeof(struct ptdesc) <= sizeof(struct page));
 
 #ifdef __SAFE_C__
 #define ptdesc_page(pt) ({						\
@@ -765,21 +359,9 @@ static inline void ptdesc_pmd_pts_init(struct ptdesc *ptdesc)
  */
 #define page_private(page)		((page)->private)
 
-static inline void set_page_private(struct page *page, unsigned long private)
-{
-	__unsafe { page->private = private; }
-}
+static inline void set_page_private(struct page *page, unsigned long private);
 
-static inline void *__safec_nullable folio_get_private(const struct folio *folio)
-{
-#ifdef __SAFE_C__
-	void *__single __safec_nullable __ret;
-	__unsafe { __ret = folio->private; }
-	return __ret;
-#else
-	return folio->private;
-#endif
-}
+static inline void *__safec_nullable folio_get_private(const struct folio *folio);
 
 typedef unsigned long vm_flags_t;
 
@@ -801,7 +383,7 @@ struct vm_region {
 	unsigned long	vm_end;		/* region initialised to here */
 	unsigned long	vm_top;		/* region allocated to here */
 	unsigned long	vm_pgoff;	/* the offset in vm_file corresponding to vm_start */
-	struct file	*__safec_nullable vm_file;	/* the backing file or NULL */
+	struct file	*_Unchecked __safec_nullable vm_file;	/* the backing file or NULL */
 
 	int		vm_usage;	/* region usage count (access under nommu_region_sem) */
 	bool		vm_icache_flushed : 1; /* true if the icache has been flushed for
@@ -811,7 +393,7 @@ struct vm_region {
 #ifdef CONFIG_USERFAULTFD
 #define NULL_VM_UFFD_CTX ((struct vm_userfaultfd_ctx) { NULL, })
 struct vm_userfaultfd_ctx {
-	struct userfaultfd_ctx *ctx;
+	struct userfaultfd_ctx *_Unchecked ctx;
 };
 #else /* CONFIG_USERFAULTFD */
 #define NULL_VM_UFFD_CTX ((struct vm_userfaultfd_ctx) {})
@@ -918,75 +500,8 @@ enum discontig_kernel_page_action {
 	DISCONTIG_KERNEL_PAGE_MAP_CONTIG_PAGES,	/* 1..N contiguous pages. */
 };
 
-struct discontig_kernel_page_state {
-	/* Map state. */
-	const unsigned long start;	/* Start address of VMA. */
-	const unsigned long end;	/* End address of VMA. */
-	unsigned long addr;		/* The current address to be mapped. */
-	pgoff_t pgoff;			/* The current pgoff to be mapped. */
-	unsigned long nr_pages_mapped;	/* The number of pages mapped. */
-	unsigned long nr_pages_remain;	/* The number of pages remaining. */
-
-	/* User-defined state. */
-	void *__safec_nullable vm_private_data;		/* VMA private data. */
-	void *private;			/* Mapping private data. */
-
-	/* Users should not touch these, use discontig_kernel_map_*() helpers. */
-	enum discontig_kernel_page_action action;
-	union {
-		struct page *__page;
-		struct page **__page_arr;
-	};
-	unsigned long __nr_pages;
-};
-
-struct discontig_kernel_page_ops {
-	int (*__safec_nullable init)(void *__safec_nullable vm_private_data, void **private);
-	int (*__safec_nullable get)(struct discontig_kernel_page_state *state);
-};
-
-/*
- * Describes an action an mmap_prepare hook can instruct to be taken to complete
- * the mapping of a VMA. Specified in vm_area_desc.
- */
-struct mmap_action {
-	union {
-		struct {
-			unsigned long start;
-			unsigned long start_pfn;
-			unsigned long size;
-			pgprot_t pgprot;
-		} remap;
-		struct {
-			phys_addr_t start_phys_addr;
-			unsigned long size;
-		} simple_ioremap;
-		struct {
-			unsigned long start;
-			struct page **pages;
-			unsigned long nr_pages;
-			pgoff_t pgoff;
-		} map_kernel;
-		struct {
-			void *init_private;
-			const struct discontig_kernel_page_ops *ops;
-		} map_kernel_discontig;
-	};
-	enum mmap_action_type type;
-
-	/*
-	 * If non-zero, replace errors that arise from mmap actions with this
-	 * value instead. Only valid error codes may be specified.
-	 */
-	int error_override;
-
-	/*
-	 * This should be set in rare instances where the operation required
-	 * that the rmap should not be able to access the VMA until
-	 * completely set up.
-	 */
-	bool hide_from_rmap_until_complete :1;
-};
+struct discontig_kernel_page_state;
+struct mmap_action;
 
 /*
  * Opaque type representing current VMA (vm_area_struct) flag state. Must be
@@ -1007,33 +522,7 @@ static __always_inline bool vma_flags_empty(const vma_flags_t *flags)
 	return bitmap_empty(bitmap, NUM_VMA_FLAG_BITS);
 }
 
-/*
- * Describes a VMA that is about to be mmap()'ed. Drivers may choose to
- * manipulate mutable fields which will cause those fields to be updated in the
- * resultant VMA.
- *
- * Helper functions are not required for manipulating any field.
- */
-struct vm_area_desc {
-	/* Immutable state. */
-	struct mm_struct *mm;
-	struct file *file; /* May vary from vm_file in stacked callers. */
-	unsigned long start;
-	unsigned long end;
-
-	/* Mutable fields. Populated with initial state. */
-	pgoff_t pgoff;
-	struct file *__safec_nullable vm_file;
-	vma_flags_t vma_flags;
-	pgprot_t page_prot;
-
-	/* Write-only fields. */
-	const struct vm_operations_struct *__safec_nullable vm_ops;
-	void *__safec_nullable private_data;
-
-	/* Take further action? */
-	struct mmap_action action;
-};
+struct vm_area_desc;
 
 /*
  * This struct describes a virtual memory area. There is one of these
@@ -1063,7 +552,7 @@ struct vm_area_struct {
 	 * The address space we belong to.
 	 * Unstable RCU readers are allowed to read this.
 	 */
-	struct mm_struct *vm_mm;
+	struct mm_struct *_Unchecked vm_mm;
 	pgprot_t vm_page_prot;          /* Access permissions of this VMA. */
 
 	/*
@@ -1110,28 +599,28 @@ struct vm_area_struct {
 	 */
 	struct list_head anon_vma_chain; /* Serialized by mmap_lock &
 					  * page_table_lock */
-	struct anon_vma *__safec_nullable anon_vma;	/* Serialized by page_table_lock */
+	struct anon_vma *_Unchecked __safec_nullable anon_vma;	/* Serialized by page_table_lock */
 
 	/* Function pointers to deal with this struct. */
-	const struct vm_operations_struct *__safec_nullable vm_ops;
+	const struct vm_operations_struct *_Unchecked __safec_nullable vm_ops;
 
 	/* Information about our backing store: */
 	unsigned long vm_pgoff;		/* Offset (within vm_file) in PAGE_SIZE
 					   units */
-	struct file *__safec_nullable vm_file;		/* File we map to (can be NULL). */
-	void *__safec_nullable vm_private_data;		/* was vm_pte (shared mem) */
+	struct file *_Unchecked __safec_nullable vm_file;		/* File we map to (can be NULL). */
+	void *_Unchecked __safec_nullable vm_private_data;		/* was vm_pte (shared mem) */
 
 #ifdef CONFIG_SWAP
 	atomic_long_t swap_readahead_info;
 #endif
 #ifndef CONFIG_MMU
-	struct vm_region *vm_region;	/* NOMMU mapping region */
+	struct vm_region *_Unchecked vm_region;	/* NOMMU mapping region */
 #endif
 #ifdef CONFIG_NUMA
-	struct mempolicy *vm_policy;	/* NUMA policy for the VMA */
+	struct mempolicy *_Unchecked vm_policy;	/* NUMA policy for the VMA */
 #endif
 #ifdef CONFIG_NUMA_BALANCING
-	struct vma_numab_state *numab_state;	/* NUMA Balancing state */
+	struct vma_numab_state *_Unchecked numab_state;	/* NUMA Balancing state */
 #endif
 	/*
 	 * Used to keep track of firstly, whether the VMA is attached, secondly,
@@ -1197,11 +686,11 @@ struct vm_area_struct {
 	 * terminated string containing the name given to the vma, or NULL if
 	 * unnamed. Serialized by mmap_lock. Use anon_vma_name to access.
 	 */
-	struct anon_vma_name *anon_name;
+	struct anon_vma_name *_Unchecked anon_name;
 #endif
 	struct vm_userfaultfd_ctx vm_userfaultfd_ctx;
 #ifdef __HAVE_PFNMAP_TRACKING
-	struct pfnmap_track_ctx *__safec_nullable pfnmap_track_ctx;
+	struct pfnmap_track_ctx *_Unchecked __safec_nullable pfnmap_track_ctx;
 #endif
 } __randomize_layout;
 
@@ -1327,7 +816,7 @@ struct mm_struct {
 		unsigned long mmap_compat_legacy_base;
 #endif
 		unsigned long task_size;	/* size of task vm space */
-		pgd_t * pgd;
+		pgd_t *_Unchecked pgd;
 
 #ifdef CONFIG_MEMBARRIER
 		/**
@@ -1354,7 +843,7 @@ struct mm_struct {
 		struct mm_mm_cid mm_cid;
 
 		/* sched_cache related statistics */
-		struct sched_cache_group *sched_cache_grp;
+		struct sched_cache_group *_Unchecked sched_cache_grp;
 #ifdef CONFIG_MMU
 		atomic_long_t pgtables_bytes;	/* size of all page tables */
 #endif
@@ -1441,7 +930,7 @@ struct mm_struct {
 
 		struct percpu_counter rss_stat[NR_MM_COUNTERS];
 
-		struct linux_binfmt *__safec_nullable binfmt;
+		struct linux_binfmt *_Unchecked __safec_nullable binfmt;
 
 		/* Architecture-specific MM context */
 		mm_context_t context;
@@ -1450,7 +939,7 @@ struct mm_struct {
 
 #ifdef CONFIG_AIO
 		spinlock_t			ioctx_lock;
-		struct kioctx_table __rcu	*ioctx_table;
+		struct kioctx_table __rcu	*_Unchecked ioctx_table;
 #endif
 #ifdef CONFIG_MEMCG
 		/*
@@ -1463,16 +952,20 @@ struct mm_struct {
 		 * new_owner->mm == mm
 		 * new_owner->alloc_lock is held
 		 */
-		struct task_struct __rcu *owner;
+		struct task_struct __rcu *_Unchecked owner;
 #endif
 
 		/* store ref to file /proc/<pid>/exe symlink points to */
-		struct file __rcu *__safec_nullable exe_file;
+		struct file __rcu *_Unchecked __safec_nullable exe_file;
 #ifdef CONFIG_MMU_NOTIFIER
-		struct mmu_notifier_subscriptions *notifier_subscriptions;
+		struct mmu_notifier_subscriptions *_Unchecked notifier_subscriptions;
 #endif
 #if defined(CONFIG_TRANSPARENT_HUGEPAGE) && !defined(CONFIG_SPLIT_PMD_PTLOCKS)
+#ifdef __SAFE_C__
+		struct page *_Unchecked pmd_huge_pte; /* protected by page_table_lock */
+#else
 		pgtable_t pmd_huge_pte; /* protected by page_table_lock */
+#endif
 #endif
 #ifdef CONFIG_NUMA_BALANCING
 		/*
@@ -1508,7 +1001,7 @@ struct mm_struct {
 		struct work_struct async_put_work;
 
 #ifdef CONFIG_IOMMU_MM_DATA
-		struct iommu_mm_data *iommu_mm;
+		struct iommu_mm_data *_Unchecked iommu_mm;
 #endif
 #ifdef CONFIG_KSM
 		/*
@@ -1539,7 +1032,7 @@ struct mm_struct {
 			unsigned long bitmap;
 #ifdef CONFIG_MEMCG
 			/* points to the memcg of "owner" above */
-			struct mem_cgroup *memcg;
+			struct mem_cgroup *_Unchecked memcg;
 #endif
 		} lru_gen;
 #endif /* CONFIG_LRU_GEN_WALKS_MMU */
@@ -1598,7 +1091,7 @@ static inline void __mm_flags_set_mask_bits_word(struct mm_struct *mm,
 
 #define MM_MT_FLAGS	(MT_FLAGS_ALLOC_RANGE | MT_FLAGS_LOCK_EXTERN | \
 			 MT_FLAGS_USE_RCU)
-extern struct mm_struct init_mm;
+extern struct mm_struct init_mm __unsafe;
 
 #ifdef __SAFE_C__
 #define MM_STRUCT_FLEXIBLE_ARRAY_INIT				\
@@ -1881,31 +1374,7 @@ enum vm_fault_reason {
 	{ (__force u32)VM_FAULT_NEEDDSYNC,           "NEEDDSYNC" },	\
 	{ (__force u32)VM_FAULT_COMPLETED,           "COMPLETED" }
 
-struct vm_special_mapping {
-	const char *name;	/* The name, e.g. "[vdso]". */
-
-	/*
-	 * If .fault is not provided, this points to a
-	 * NULL-terminated array of pages that back the special mapping.
-	 *
-	 * This must not be NULL unless .fault is provided.
-	 */
-	struct page *__safec_nullable *__safec_nullable pages;
-
-	/*
-	 * If non-NULL, then this is called to resolve page faults
-	 * on the special mapping.  If used, .pages is not checked.
-	 */
-	vm_fault_t (*__safec_nullable fault)(const struct vm_special_mapping *sm,
-				struct vm_area_struct *vma,
-				struct vm_fault *vmf);
-
-	int (*__safec_nullable mremap)(const struct vm_special_mapping *sm,
-		     struct vm_area_struct *new_vma);
-
-	void (*__safec_nullable close)(const struct vm_special_mapping *sm,
-		      struct vm_area_struct *vma);
-};
+struct vm_special_mapping;
 
 enum tlb_flush_reason {
 	TLB_FLUSH_ON_TASK_SWITCH,
@@ -2163,5 +1632,578 @@ static inline unsigned long mmf_init_legacy_flags(unsigned long flags)
 			   (1UL << MMF_HAS_MDWE_NO_INHERIT));
 	return flags & MMF_INIT_LEGACY_MASK;
 }
+
+#ifdef __SAFE_C__
+/*
+ * struct page, struct folio, struct ptdesc overlay unions must keep exact ABI
+ * size and offsets (FOLIO_MATCH / TABLE_MATCH / sizeof(struct page)).
+ * discontig_kernel_page_state, mmap_action (embedded in vm_area_desc),
+ * vm_special_mapping, and discontig_kernel_page_ops contain pointer-to-pointer
+ * fields or callbacks taking void **.
+ * Isolate them at the end under legacy mode while keeping checked forward
+ * declarations and all remaining mm types checked above.
+ */
+#pragma clang safe_c legacy
+#endif
+
+struct page {
+	memdesc_flags_t flags;		/* Atomic flags, some possibly
+					 * updated asynchronously */
+	/*
+	 * Five words (20/40 bytes) are available in this union.
+	 * WARNING: bit 0 of the first word is used for PageTail(). That
+	 * means the other users of this union MUST NOT use the bit to
+	 * avoid collision and false-positive PageTail().
+	 */
+	union {
+		struct {	/* Page cache and anonymous pages */
+			/**
+			 * @lru: Pageout list, eg. active_list protected by
+			 * lruvec->lru_lock.  Sometimes used as a generic list
+			 * by the page owner.
+			 */
+			union {
+				struct list_head lru;
+
+				/* Or, free page */
+				struct list_head buddy_list;
+				struct list_head pcp_list;
+				struct llist_node pcp_llist;
+			};
+			struct address_space *_Unchecked __safec_nullable mapping;
+			union {
+				pgoff_t __folio_index;		/* Our offset within mapping. */
+				unsigned long share;	/* share count for fsdax */
+			};
+			/**
+			 * @private: Mapping-private opaque data.
+			 * Usually used for buffer_heads.
+			 * Used for swp_entry_t if swapcache flag set.
+			 * Indicates order in the buddy system if PageBuddy
+			 * or on pcp_llist.
+			 */
+			unsigned long private;
+		};
+		struct {	/* page_pool used by netstack */
+			/**
+			 * @pp_magic: magic value to avoid recycling non
+			 * page_pool allocated pages.
+			 */
+			unsigned long pp_magic;
+			struct page_pool *_Unchecked pp;
+			unsigned long _pp_mapping_pad;
+			unsigned long dma_addr;
+			atomic_long_t pp_ref_count;
+		};
+		struct {	/* Tail pages of compound page */
+			unsigned long compound_info;	/* Bit zero is set */
+		};
+		struct {	/* ZONE_DEVICE pages */
+			/*
+			 * The first word is used for compound_info or folio
+			 * pgmap
+			 */
+			void *_Unchecked _unused_pgmap_compound_info;
+			void *_Unchecked zone_device_data;
+			/*
+			 * ZONE_DEVICE private pages are counted as being
+			 * mapped so the next 3 words hold the mapping, index,
+			 * and private fields from the source anonymous or
+			 * page cache page while the page is migrated to device
+			 * private memory.
+			 * ZONE_DEVICE MEMORY_DEVICE_FS_DAX pages also
+			 * use the mapping, index, and private fields when
+			 * pmem backed DAX files are mapped.
+			 */
+		};
+
+		/** @rcu_head: You can use this to free a page by RCU. */
+		struct rcu_head rcu_head;
+	};
+
+	union {		/* This union is 4 bytes in size. */
+		/*
+		 * For head pages of typed folios, the value stored here
+		 * allows for determining what this page is used for. The
+		 * tail pages of typed folios will not store a type
+		 * (page_type == _mapcount == -1).
+		 *
+		 * See page-flags.h for a list of page types which are currently
+		 * stored here.
+		 *
+		 * Owners of typed folios may reuse the lower 16 bit of the
+		 * head page page_type field after setting the page type,
+		 * but must reset these 16 bit to -1 before clearing the
+		 * page type.
+		 */
+		unsigned int page_type;
+
+		/*
+		 * For pages that are part of non-typed folios for which mappings
+		 * are tracked via the RMAP, encodes the number of times this page
+		 * is directly referenced by a page table.
+		 *
+		 * Note that the mapcount is always initialized to -1, so that
+		 * transitions both from it and to it can be tracked, using
+		 * atomic_inc_and_test() and atomic_add_negative(-1).
+		 */
+		atomic_t _mapcount;
+	};
+
+	/* Usage count. *DO NOT USE DIRECTLY*. See page_ref.h */
+	atomic_t _refcount;
+
+#ifdef CONFIG_MEMCG
+	unsigned long memcg_data;
+#elif defined(CONFIG_SLAB_OBJ_EXT)
+	unsigned long _unused_slab_obj_exts;
+#endif
+
+	/*
+	 * On machines where all RAM is mapped into kernel address space,
+	 * we can simply calculate the virtual address. On machines with
+	 * highmem some memory is mapped into kernel virtual memory
+	 * dynamically, so we need a place to store that address.
+	 * Note that this field could be 16 bits on x86 ... ;)
+	 *
+	 * Architectures with slow multiplication can define
+	 * WANT_PAGE_VIRTUAL in asm/page.h
+	 */
+#if defined(WANT_PAGE_VIRTUAL)
+	void *_Unchecked virtual;		/* Kernel virtual address (NULL if
+						   not kmapped, ie. highmem) */
+#endif /* WANT_PAGE_VIRTUAL */
+
+#ifdef LAST_CPUPID_NOT_IN_PAGE_FLAGS
+	int _last_cpupid;
+#endif
+
+#ifdef CONFIG_KMSAN
+	/*
+	 * KMSAN metadata for this page:
+	 *  - shadow page: every bit indicates whether the corresponding
+	 *    bit of the original page is initialized (0) or not (1);
+	 *  - origin page: every 4 bytes contain an id of the stack trace
+	 *    where the uninitialized value was created.
+	 */
+	struct page *_Unchecked kmsan_shadow;
+	struct page *_Unchecked kmsan_origin;
+#endif
+} _struct_page_alignment;
+
+/**
+ * struct folio - Represents a contiguous set of bytes.
+ * @flags: Identical to the page flags.
+ * @lru: Least Recently Used list; tracks how recently this folio was used.
+ * @mlock_count: Number of times this folio has been pinned by mlock().
+ * @mapping: The file this page belongs to, or refers to the anon_vma for
+ *    anonymous memory.
+ * @index: Offset within the file, in units of pages.  For anonymous memory,
+ *    this is the index from the beginning of the mmap.
+ * @share: number of DAX mappings that reference this folio. See
+ *    dax_associate_entry.
+ * @private: Filesystem per-folio data (see folio_attach_private()).
+ * @swap: Used for swp_entry_t if folio_test_swapcache().
+ * @migrate_info: Stores migration state (anon_vma pointer and
+ *    FOLIO_WAS_* markers).
+ * @_mapcount: Do not access this member directly.  Use folio_mapcount() to
+ *    find out how many times this folio is mapped by userspace.
+ * @_refcount: Do not access this member directly.  Use folio_ref_count()
+ *    to find how many references there are to this folio.
+ * @memcg_data: Memory Control Group data.
+ * @pgmap: Metadata for ZONE_DEVICE mappings
+ * @virtual: Virtual address in the kernel direct map.
+ * @_last_cpupid: IDs of last CPU and last process that accessed the folio.
+ * @_entire_mapcount: Do not use directly, call folio_entire_mapcount().
+ * @_large_mapcount: Do not use directly, call folio_mapcount().
+ * @_nr_pages_mapped: Do not use outside of rmap and debug code.
+ * @_pincount: Do not use directly, call folio_maybe_dma_pinned().
+ * @_nr_pages: Do not use directly, call folio_nr_pages().
+ * @_mm_id: Do not use outside of rmap code.
+ * @_mm_ids: Do not use outside of rmap code.
+ * @_mm_id_mapcount: Do not use outside of rmap code.
+ * @_hugetlb_subpool: Do not use directly, use accessor in hugetlb.h.
+ * @_hugetlb_cgroup: Do not use directly, use accessor in hugetlb_cgroup.h.
+ * @_hugetlb_cgroup_rsvd: Do not use directly, use accessor in hugetlb_cgroup.h.
+ * @_hugetlb_hwpoison: Do not use directly, call raw_hwp_list_head().
+ * @_deferred_list: Folios to be split under memory pressure.
+ * @_unused_slab_obj_exts: Placeholder to match obj_exts in struct slab.
+ *
+ * A folio is a physically, virtually and logically contiguous set
+ * of bytes.  It is a power-of-two in size, and it is aligned to that
+ * same power-of-two.  It is at least as large as %PAGE_SIZE.  If it is
+ * in the page cache, it is at a file offset which is a multiple of that
+ * power-of-two.  It may be mapped into userspace at an address which is
+ * at an arbitrary page offset, but its kernel virtual address is aligned
+ * to its size.
+ */
+struct folio {
+	/* private: don't document the anon union */
+	union {
+		struct {
+	/* public: */
+			memdesc_flags_t flags;
+			union {
+				struct list_head lru;
+	/* private: avoid cluttering the output */
+				/* For the Unevictable "LRU list" slot */
+				struct {
+					/* Avoid compound_info */
+					void *_Unchecked __filler;
+	/* public: */
+					unsigned int mlock_count;
+	/* private: */
+				};
+	/* public: */
+				struct dev_pagemap *_Unchecked pgmap;
+			};
+			struct address_space *_Unchecked __safec_nullable mapping;
+			union {
+				pgoff_t index;
+				unsigned long share;
+			};
+			union {
+				void *_Unchecked __safec_nullable private;
+				swp_entry_t swap;
+				unsigned long migrate_info;
+			};
+			atomic_t _mapcount;
+			atomic_t _refcount;
+#ifdef CONFIG_MEMCG
+			unsigned long memcg_data;
+#elif defined(CONFIG_SLAB_OBJ_EXT)
+			unsigned long _unused_slab_obj_exts;
+#endif
+#if defined(WANT_PAGE_VIRTUAL)
+			void *_Unchecked virtual;
+#endif
+#ifdef LAST_CPUPID_NOT_IN_PAGE_FLAGS
+			int _last_cpupid;
+#endif
+	/* private: the union with struct page is transitional */
+		};
+		struct page page;
+	};
+	union {
+		struct {
+			unsigned long _flags_1;
+			unsigned long _head_1;
+			union {
+				struct {
+	/* public: */
+					atomic_t _large_mapcount;
+					atomic_t _nr_pages_mapped;
+#ifdef CONFIG_64BIT
+					atomic_t _entire_mapcount;
+					atomic_t _pincount;
+#endif /* CONFIG_64BIT */
+					mm_id_mapcount_t _mm_id_mapcount[2];
+					union {
+						mm_id_t _mm_id[2];
+						unsigned long _mm_ids;
+					};
+	/* private: the union with struct page is transitional */
+				};
+				unsigned long _usable_1[4];
+			};
+			atomic_t _mapcount_1;
+			atomic_t _refcount_1;
+	/* public: */
+#ifdef NR_PAGES_IN_LARGE_FOLIO
+			unsigned int _nr_pages;
+#endif /* NR_PAGES_IN_LARGE_FOLIO */
+	/* private: the union with struct page is transitional */
+		};
+		struct page __page_1;
+	};
+	union {
+		struct {
+			unsigned long _flags_2;
+			unsigned long _head_2;
+	/* public: */
+			struct list_head _deferred_list;
+#ifndef CONFIG_64BIT
+			atomic_t _entire_mapcount;
+			atomic_t _pincount;
+#endif /* !CONFIG_64BIT */
+	/* private: the union with struct page is transitional */
+		};
+		struct page __page_2;
+	};
+	union {
+		struct {
+			unsigned long _flags_3;
+			unsigned long _head_3;
+	/* public: */
+			void *_Unchecked _hugetlb_subpool;
+			void *_Unchecked _hugetlb_cgroup;
+			void *_Unchecked _hugetlb_cgroup_rsvd;
+			void *_Unchecked _hugetlb_hwpoison;
+	/* private: the union with struct page is transitional */
+		};
+		struct page __page_3;
+	};
+};
+
+#define FOLIO_MATCH(pg, fl)						\
+	static_assert(offsetof(struct page, pg) == offsetof(struct folio, fl))
+FOLIO_MATCH(flags, flags);
+FOLIO_MATCH(lru, lru);
+FOLIO_MATCH(mapping, mapping);
+FOLIO_MATCH(compound_info, lru);
+FOLIO_MATCH(__folio_index, index);
+FOLIO_MATCH(private, private);
+FOLIO_MATCH(_mapcount, _mapcount);
+FOLIO_MATCH(_refcount, _refcount);
+#ifdef CONFIG_MEMCG
+FOLIO_MATCH(memcg_data, memcg_data);
+#endif
+#if defined(WANT_PAGE_VIRTUAL)
+FOLIO_MATCH(virtual, virtual);
+#endif
+#ifdef LAST_CPUPID_NOT_IN_PAGE_FLAGS
+FOLIO_MATCH(_last_cpupid, _last_cpupid);
+#endif
+#undef FOLIO_MATCH
+#define FOLIO_MATCH(pg, fl)						\
+	static_assert(offsetof(struct folio, fl) ==			\
+			offsetof(struct page, pg) + sizeof(struct page))
+FOLIO_MATCH(flags, _flags_1);
+FOLIO_MATCH(compound_info, _head_1);
+FOLIO_MATCH(_mapcount, _mapcount_1);
+FOLIO_MATCH(_refcount, _refcount_1);
+#undef FOLIO_MATCH
+#define FOLIO_MATCH(pg, fl)						\
+	static_assert(offsetof(struct folio, fl) ==			\
+			offsetof(struct page, pg) + 2 * sizeof(struct page))
+FOLIO_MATCH(flags, _flags_2);
+FOLIO_MATCH(compound_info, _head_2);
+#undef FOLIO_MATCH
+#define FOLIO_MATCH(pg, fl)						\
+	static_assert(offsetof(struct folio, fl) ==			\
+			offsetof(struct page, pg) + 3 * sizeof(struct page))
+FOLIO_MATCH(flags, _flags_3);
+FOLIO_MATCH(compound_info, _head_3);
+#undef FOLIO_MATCH
+
+/**
+ * struct ptdesc -    Memory descriptor for page tables.
+ * @pt_flags: enum pt_flags plus zone/node/section.
+ * @pt_rcu_head:      For freeing page table pages.
+ * @pt_list:          List of used page tables. Used for s390 gmap shadow pages
+ *                    (which are not linked into the user page tables) and x86
+ *                    pgds.
+ * @_pt_pad_1:        Padding that aliases with page's compound head.
+ * @pmd_huge_pte:     Protected by ptdesc->ptl, used for THPs.
+ * @__page_mapping:   Aliases with page->mapping. Unused for page tables.
+ * @pt_index:         Used for s390 gmap.
+ * @pt_mm:            Used for x86 pgds.
+ * @pt_frag_refcount: For fragmented page table tracking. Powerpc only.
+ * @pt_share_count:   Used for HugeTLB PMD page table share count.
+ * @_pt_pad_2:        Padding to ensure proper alignment.
+ * @ptl:              Lock for the page table.
+ * @__page_type:      Same as page->page_type. Unused for page tables.
+ * @__page_refcount:  Same as page refcount.
+ * @pt_memcg_data:    Memcg data. Tracked for page tables here.
+ *
+ * This struct overlays struct page for now. Do not modify without a good
+ * understanding of the issues.
+ */
+struct ptdesc {
+	memdesc_flags_t pt_flags;
+
+	union {
+		struct rcu_head pt_rcu_head;
+		struct list_head pt_list;
+		struct {
+			unsigned long _pt_pad_1;
+#ifdef __SAFE_C__
+			struct page *_Unchecked pmd_huge_pte;
+#else
+			pgtable_t pmd_huge_pte;
+#endif
+		};
+	};
+	unsigned long __page_mapping;
+
+	union {
+		pgoff_t pt_index;
+		struct mm_struct *_Unchecked pt_mm;
+		atomic_t pt_frag_refcount;
+#ifdef CONFIG_HUGETLB_PMD_PAGE_TABLE_SHARING
+		atomic_t pt_share_count;
+#endif
+	};
+
+	union {
+		unsigned long _pt_pad_2;
+#if ALLOC_SPLIT_PTLOCKS
+		spinlock_t *_Unchecked ptl;
+#else
+		spinlock_t ptl;
+#endif
+	};
+	unsigned int __page_type;
+	atomic_t __page_refcount;
+#ifdef CONFIG_MEMCG
+	unsigned long pt_memcg_data;
+#endif
+};
+
+#define TABLE_MATCH(pg, pt)						\
+	static_assert(offsetof(struct page, pg) == offsetof(struct ptdesc, pt))
+TABLE_MATCH(flags, pt_flags);
+TABLE_MATCH(compound_info, pt_list);
+TABLE_MATCH(compound_info, _pt_pad_1);
+TABLE_MATCH(mapping, __page_mapping);
+TABLE_MATCH(__folio_index, pt_index);
+TABLE_MATCH(rcu_head, pt_rcu_head);
+TABLE_MATCH(page_type, __page_type);
+TABLE_MATCH(_refcount, __page_refcount);
+#ifdef CONFIG_MEMCG
+TABLE_MATCH(memcg_data, pt_memcg_data);
+#endif
+#undef TABLE_MATCH
+static_assert(sizeof(struct ptdesc) <= sizeof(struct page));
+
+static inline void set_page_private(struct page *page, unsigned long private)
+{
+	__unsafe { page->private = private; }
+}
+
+static inline void *__safec_nullable folio_get_private(const struct folio *folio)
+{
+#ifdef __SAFE_C__
+	void *__single __safec_nullable __ret;
+	__unsafe { __ret = folio->private; }
+	return __ret;
+#else
+	return folio->private;
+#endif
+}
+
+struct discontig_kernel_page_ops {
+	int (*__safec_nullable init)(void *__safec_nullable vm_private_data, void **private);
+	int (*__safec_nullable get)(struct discontig_kernel_page_state *state);
+};
+
+struct discontig_kernel_page_state {
+	/* Map state. */
+	const unsigned long start;	/* Start address of VMA. */
+	const unsigned long end;	/* End address of VMA. */
+	unsigned long addr;		/* The current address to be mapped. */
+	pgoff_t pgoff;			/* The current pgoff to be mapped. */
+	unsigned long nr_pages_mapped;	/* The number of pages mapped. */
+	unsigned long nr_pages_remain;	/* The number of pages remaining. */
+
+	/* User-defined state. */
+	void *__safec_nullable vm_private_data;		/* VMA private data. */
+	void *private;			/* Mapping private data. */
+
+	/* Users should not touch these, use discontig_kernel_map_*() helpers. */
+	enum discontig_kernel_page_action action;
+	union {
+		struct page *__page;
+		struct page **__page_arr;
+	};
+	unsigned long __nr_pages;
+};
+
+/*
+ * Describes an action an mmap_prepare hook can instruct to be taken to complete
+ * the mapping of a VMA. Specified in vm_area_desc.
+ */
+struct mmap_action {
+	union {
+		struct {
+			unsigned long start;
+			unsigned long start_pfn;
+			unsigned long size;
+			pgprot_t pgprot;
+		} remap;
+		struct {
+			phys_addr_t start_phys_addr;
+			unsigned long size;
+		} simple_ioremap;
+		struct {
+			unsigned long start;
+			struct page **pages;
+			unsigned long nr_pages;
+			pgoff_t pgoff;
+		} map_kernel;
+		struct {
+			void *init_private;
+			const struct discontig_kernel_page_ops *ops;
+		} map_kernel_discontig;
+	};
+	enum mmap_action_type type;
+
+	/*
+	 * If non-zero, replace errors that arise from mmap actions with this
+	 * value instead. Only valid error codes may be specified.
+	 */
+	int error_override;
+
+	/*
+	 * This should be set in rare instances where the operation required
+	 * that the rmap should not be able to access the VMA until
+	 * completely set up.
+	 */
+	bool hide_from_rmap_until_complete :1;
+};
+
+/*
+ * Describes a VMA that is about to be mmap()'ed. Drivers may choose to
+ * manipulate mutable fields which will cause those fields to be updated in the
+ * resultant VMA.
+ *
+ * Helper functions are not required for manipulating any field.
+ */
+struct vm_area_desc {
+	/* Immutable state. */
+	struct mm_struct *mm;
+	struct file *file; /* May vary from vm_file in stacked callers. */
+	unsigned long start;
+	unsigned long end;
+
+	/* Mutable fields. Populated with initial state. */
+	pgoff_t pgoff;
+	struct file *__safec_nullable vm_file;
+	vma_flags_t vma_flags;
+	pgprot_t page_prot;
+
+	/* Write-only fields. */
+	const struct vm_operations_struct *__safec_nullable vm_ops;
+	void *__safec_nullable private_data;
+
+	/* Take further action? */
+	struct mmap_action action;
+};
+
+struct vm_special_mapping {
+	const char *name;	/* The name, e.g. "[vdso]". */
+
+	/*
+	 * If .fault is not provided, this points to a
+	 * NULL-terminated array of pages that back the special mapping.
+	 *
+	 * This must not be NULL unless .fault is provided.
+	 */
+	struct page *__safec_nullable *__safec_nullable pages;
+
+	/*
+	 * If non-NULL, then this is called to resolve page faults
+	 * on the special mapping.  If used, .pages is not checked.
+	 */
+	vm_fault_t (*__safec_nullable fault)(const struct vm_special_mapping *sm,
+				struct vm_area_struct *vma,
+				struct vm_fault *vmf);
+
+	int (*__safec_nullable mremap)(const struct vm_special_mapping *sm,
+		     struct vm_area_struct *new_vma);
+
+	void (*__safec_nullable close)(const struct vm_special_mapping *sm,
+		      struct vm_area_struct *vma);
+};
 
 #endif /* _LINUX_MM_TYPES_H */

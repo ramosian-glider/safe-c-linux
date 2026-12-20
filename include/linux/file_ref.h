@@ -136,7 +136,11 @@ static __always_inline void file_ref_inc(file_ref_t *ref)
  *         with a concurrent get()/put() pair. Caller is not allowed to
  *         release the protected object.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline __must_check bool file_ref_put(file_ref_t *ref)
+#else
 static __always_inline __must_check bool file_ref_put(file_ref_t *ref)
+#endif
 {
 	long cnt;
 

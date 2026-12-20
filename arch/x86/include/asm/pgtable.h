@@ -24,7 +24,7 @@
 #include <asm-generic/pgtable_uffd.h>
 #include <linux/page_table_check.h>
 
-extern pgd_t early_top_pgt[PTRS_PER_PGD];
+__unsafe extern pgd_t early_top_pgt[PTRS_PER_PGD];
 bool __init __early_make_pgtable(unsigned long address, pmdval_t pmd);
 
 struct seq_file;
@@ -47,12 +47,12 @@ void ptdump_walk_user_pgd_level_checkwx(void);
 #define pgtable_checkwx_user()	do { } while (0)
 #endif
 
-extern spinlock_t pgd_lock;
-extern struct list_head pgd_list;
+__unsafe extern spinlock_t pgd_lock;
+__unsafe extern struct list_head pgd_list;
 
 struct mm_struct *pgd_page_get_mm(struct ptdesc *pt);
 
-extern pmdval_t early_pmd_flags;
+__unsafe extern pmdval_t early_pmd_flags;
 
 #ifdef CONFIG_PARAVIRT_XXL
 #include <asm/paravirt.h>
@@ -1013,7 +1013,7 @@ static inline int pmd_none(pmd_t pmd)
 	return (val & ~_PAGE_KNL_ERRATUM_MASK) == 0;
 }
 
-static inline unsigned long pmd_page_vaddr(pmd_t pmd)
+__unsafe static inline unsigned long pmd_page_vaddr(pmd_t pmd)
 {
 	return (unsigned long)__va(pmd_val(pmd) & pmd_pfn_mask(pmd));
 }
@@ -1046,20 +1046,19 @@ static inline int pud_present(pud_t pud)
 	return pud_flags(pud) & _PAGE_PRESENT;
 }
 
-static inline pmd_t *__safec_bidi_indexable pud_pgtable(pud_t pud)
-{
 #ifdef __SAFE_C__
-	pmd_t *__bidi_indexable __ret;
-	__unsafe {
-		__ret = __unsafe_forge_bidi_indexable(pmd_t *,
-			__va(pud_val(pud) & pud_pfn_mask(pud)),
-			PTRS_PER_PMD * sizeof(pmd_t));
-	}
-	return __ret;
-#else
-	return (pmd_t *)__va(pud_val(pud) & pud_pfn_mask(pud));
-#endif
+__unsafe static inline pmd_t *__safec_bidi_indexable _Static pud_pgtable(pud_t pud)
+{
+	return __unsafe_forge_bidi_indexable(pmd_t *,
+		__va(pud_val(pud) & pud_pfn_mask(pud)),
+		PTRS_PER_PMD * sizeof(pmd_t));
 }
+#else
+static inline pmd_t *pud_pgtable(pud_t pud)
+{
+	return (pmd_t *)__va(pud_val(pud) & pud_pfn_mask(pud));
+}
+#endif
 
 /*
  * Currently stuck as a macro due to indirect forward reference to
@@ -1090,20 +1089,19 @@ static inline int p4d_present(p4d_t p4d)
 	return p4d_flags(p4d) & _PAGE_PRESENT;
 }
 
-static inline pud_t *__safec_bidi_indexable p4d_pgtable(p4d_t p4d)
-{
 #ifdef __SAFE_C__
-	pud_t *__bidi_indexable __ret;
-	__unsafe {
-		__ret = __unsafe_forge_bidi_indexable(pud_t *,
-			__va(p4d_val(p4d) & p4d_pfn_mask(p4d)),
-			PTRS_PER_PUD * sizeof(pud_t));
-	}
-	return __ret;
-#else
-	return (pud_t *)__va(p4d_val(p4d) & p4d_pfn_mask(p4d));
-#endif
+__unsafe static inline pud_t *__safec_bidi_indexable _Static p4d_pgtable(p4d_t p4d)
+{
+	return __unsafe_forge_bidi_indexable(pud_t *,
+		__va(p4d_val(p4d) & p4d_pfn_mask(p4d)),
+		PTRS_PER_PUD * sizeof(pud_t));
 }
+#else
+static inline pud_t *p4d_pgtable(p4d_t p4d)
+{
+	return (pud_t *)__va(p4d_val(p4d) & p4d_pfn_mask(p4d));
+}
+#endif
 
 /*
  * Currently stuck as a macro due to indirect forward reference to
@@ -1135,7 +1133,7 @@ static inline int pgd_present(pgd_t pgd)
 	return pgd_flags(pgd) & _PAGE_PRESENT;
 }
 
-static inline unsigned long pgd_page_vaddr(pgd_t pgd)
+__unsafe static inline unsigned long pgd_page_vaddr(pgd_t pgd)
 {
 	return (unsigned long)__va((unsigned long)pgd_val(pgd) & PTE_PFN_MASK);
 }
@@ -1147,25 +1145,23 @@ static inline unsigned long pgd_page_vaddr(pgd_t pgd)
 #define pgd_page(pgd)	pfn_to_page(pgd_pfn(pgd))
 
 /* to find an entry in a page-table-directory. */
-static inline p4d_t *__safec_bidi_indexable p4d_offset(pgd_t *pgd, unsigned long address)
-{
 #ifdef __SAFE_C__
-	p4d_t *__bidi_indexable __ret;
-	__unsafe {
-		if (!pgtable_l5_enabled())
-			__ret = __unsafe_forge_bidi_indexable(p4d_t *, pgd, sizeof(p4d_t));
-		else
-			__ret = __unsafe_forge_bidi_indexable(p4d_t *,
-				pgd_page_vaddr(*pgd), PTRS_PER_P4D * sizeof(p4d_t)) +
-				p4d_index(address);
-	}
-	return __ret;
+__unsafe static inline p4d_t *__safec_bidi_indexable p4d_offset(pgd_t *pgd, unsigned long address)
+{
+	if (!pgtable_l5_enabled())
+		return __unsafe_forge_bidi_indexable(p4d_t *, pgd, sizeof(p4d_t));
+	return __unsafe_forge_bidi_indexable(p4d_t *,
+		pgd_page_vaddr(*pgd), PTRS_PER_P4D * sizeof(p4d_t)) +
+		p4d_index(address);
+}
 #else
+static inline p4d_t *p4d_offset(pgd_t *pgd, unsigned long address)
+{
 	if (!pgtable_l5_enabled())
 		return (p4d_t *)pgd;
 	return (p4d_t *)pgd_page_vaddr(*pgd) + p4d_index(address);
-#endif
 }
+#endif
 
 static inline int pgd_bad(pgd_t pgd)
 {
@@ -1201,7 +1197,7 @@ static inline int pgd_none(pgd_t pgd)
 
 #ifndef __ASSEMBLER__
 
-extern int direct_gbpages;
+__unsafe extern int direct_gbpages;
 void init_mem_mapping(void);
 void early_alloc_pgt_buf(void);
 void __init poking_init(void);
@@ -1209,7 +1205,7 @@ unsigned long init_memory_mapping(unsigned long start,
 				  unsigned long end, pgprot_t prot);
 
 #ifdef CONFIG_X86_64
-extern pgd_t trampoline_pgd_entry;
+__unsafe extern pgd_t trampoline_pgd_entry;
 #endif
 
 /* local pte updates need not use xchg for locking */
@@ -1302,6 +1298,14 @@ static inline pte_t ptep_get_and_clear_full(struct mm_struct *mm,
 	return pte;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_try_cmpxchg_pte(pte_t *ptep, pte_t *old_pte, pte_t new_pte)
+{
+	return try_cmpxchg((long *)&ptep->pte, (long *)old_pte, *(long *)&new_pte);
+}
+#endif
+
 #define __HAVE_ARCH_PTEP_SET_WRPROTECT
 static inline void ptep_set_wrprotect(struct mm_struct *mm,
 				      unsigned long addr, pte_t *ptep)
@@ -1313,10 +1317,17 @@ static inline void ptep_set_wrprotect(struct mm_struct *mm,
 	 */
 	pte_t old_pte, new_pte;
 
+#ifdef __SAFE_C__
+	old_pte = __pte(READ_ONCE(ptep->pte));
+	do {
+		new_pte = pte_wrprotect(old_pte);
+	} while (!__safec_try_cmpxchg_pte(ptep, &old_pte, new_pte));
+#else
 	old_pte = READ_ONCE(*ptep);
 	do {
 		new_pte = pte_wrprotect(old_pte);
 	} while (!try_cmpxchg((long *)&ptep->pte, (long *)&old_pte, *(long *)&new_pte));
+#endif
 }
 
 /*
@@ -1327,7 +1338,11 @@ static inline bool ptep_try_set(pte_t *ptep, pte_t new_pte)
 {
 	pte_t old_pte = __pte(0);
 
+#ifdef __SAFE_C__
+	return __safec_try_cmpxchg_pte(ptep, &old_pte, new_pte);
+#else
 	return try_cmpxchg((long *)&ptep->pte, (long *)&old_pte, *(long *)&new_pte);
+#endif
 }
 #define ptep_try_set ptep_try_set
 
@@ -1374,6 +1389,44 @@ static inline pud_t pudp_huge_get_and_clear(struct mm_struct *mm,
 	return pud;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_try_cmpxchg_pmd(pmd_t *pmdp, pmd_t *old_pmd, pmd_t new_pmd)
+{
+	return try_cmpxchg((long *)pmdp, (long *)old_pmd, *(long *)&new_pmd);
+}
+
+__unsafe static __always_inline struct mm_struct *
+__safec_pgtable_vma_mm(const struct vm_area_struct *vma)
+{
+	return __unsafe_forge_single(struct mm_struct *, vma->vm_mm);
+}
+
+__unsafe static __always_inline pmd_t
+__safec_pmdp_swap(pmd_t *pmdp, pmd_t pmd)
+{
+	if (IS_ENABLED(CONFIG_SMP)) {
+		return xchg(pmdp, pmd);
+	} else {
+		pmd_t old = *pmdp;
+		WRITE_ONCE(*pmdp, pmd);
+		return old;
+	}
+}
+
+__unsafe static __always_inline pud_t
+__safec_pudp_swap(pud_t *pudp, pud_t pud)
+{
+	if (IS_ENABLED(CONFIG_SMP)) {
+		return xchg(pudp, pud);
+	} else {
+		pud_t old = *pudp;
+		WRITE_ONCE(*pudp, pud);
+		return old;
+	}
+}
+#endif
+
 #define __HAVE_ARCH_PMDP_SET_WRPROTECT
 static inline void pmdp_set_wrprotect(struct mm_struct *mm,
 				      unsigned long addr, pmd_t *pmdp)
@@ -1385,10 +1438,17 @@ static inline void pmdp_set_wrprotect(struct mm_struct *mm,
 	 */
 	pmd_t old_pmd, new_pmd;
 
+#ifdef __SAFE_C__
+	old_pmd = __pmd(READ_ONCE(pmdp->pmd));
+	do {
+		new_pmd = pmd_wrprotect(old_pmd);
+	} while (!__safec_try_cmpxchg_pmd(pmdp, &old_pmd, new_pmd));
+#else
 	old_pmd = READ_ONCE(*pmdp);
 	do {
 		new_pmd = pmd_wrprotect(old_pmd);
 	} while (!try_cmpxchg((long *)pmdp, (long *)&old_pmd, *(long *)&new_pmd));
+#endif
 }
 
 #ifndef pmdp_establish
@@ -1396,6 +1456,10 @@ static inline void pmdp_set_wrprotect(struct mm_struct *mm,
 static inline pmd_t pmdp_establish(struct vm_area_struct *vma,
 		unsigned long address, pmd_t *pmdp, pmd_t pmd)
 {
+#ifdef __SAFE_C__
+	page_table_check_pmd_set(__safec_pgtable_vma_mm(vma), address, pmdp, pmd);
+	return __safec_pmdp_swap(pmdp, pmd);
+#else
 	page_table_check_pmd_set(vma->vm_mm, address, pmdp, pmd);
 	if (IS_ENABLED(CONFIG_SMP)) {
 		return xchg(pmdp, pmd);
@@ -1404,6 +1468,7 @@ static inline pmd_t pmdp_establish(struct vm_area_struct *vma,
 		WRITE_ONCE(*pmdp, pmd);
 		return old;
 	}
+#endif
 }
 #endif
 
@@ -1411,6 +1476,10 @@ static inline pmd_t pmdp_establish(struct vm_area_struct *vma,
 static inline pud_t pudp_establish(struct vm_area_struct *vma,
 		unsigned long address, pud_t *pudp, pud_t pud)
 {
+#ifdef __SAFE_C__
+	page_table_check_pud_set(__safec_pgtable_vma_mm(vma), address, pudp, pud);
+	return __safec_pudp_swap(pudp, pud);
+#else
 	page_table_check_pud_set(vma->vm_mm, address, pudp, pud);
 	if (IS_ENABLED(CONFIG_SMP)) {
 		return xchg(pudp, pud);
@@ -1419,6 +1488,7 @@ static inline pud_t pudp_establish(struct vm_area_struct *vma,
 		WRITE_ONCE(*pudp, pud);
 		return old;
 	}
+#endif
 }
 #endif
 
@@ -1502,32 +1572,39 @@ static inline p4d_t *user_to_kernel_p4dp(p4d_t *p4dp)
  * dst and src can be on the same page, but the range must not overlap,
  * and must not cross a page boundary.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline pgd_t *__bidi_indexable
+__safec_pgd_range(pgd_t *p, int count)
+{
+	return __unsafe_forge_bidi_indexable(pgd_t *, p, count * sizeof(pgd_t));
+}
+
+#ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION
+__unsafe static __always_inline void
+__safec_clone_user_pgd_range(pgd_t *dst, pgd_t *src, int count)
+{
+	if (!cpu_feature_enabled(X86_FEATURE_PTI))
+		return;
+	memcpy(__unsafe_forge_bidi_indexable(pgd_t *, kernel_to_user_pgdp(dst), count * sizeof(pgd_t)),
+	       __unsafe_forge_bidi_indexable(pgd_t *, kernel_to_user_pgdp(src), count * sizeof(pgd_t)),
+	       count * sizeof(pgd_t));
+}
+#else
+static __always_inline void
+__safec_clone_user_pgd_range(pgd_t *dst, pgd_t *src, int count)
+{
+}
+#endif
+#endif
+
 static inline void clone_pgd_range(pgd_t *dst, pgd_t *src, int count)
 {
 #ifdef __SAFE_C__
-	pgd_t *__bidi_indexable __dst, *__bidi_indexable __src;
+	pgd_t *__bidi_indexable __dst = __safec_pgd_range(dst, count);
+	pgd_t *__bidi_indexable __src = __safec_pgd_range(src, count);
 
-	__unsafe {
-		__dst = __unsafe_forge_bidi_indexable(pgd_t *, dst, count * sizeof(pgd_t));
-		__src = __unsafe_forge_bidi_indexable(pgd_t *, src, count * sizeof(pgd_t));
-	}
 	memcpy(__dst, __src, count * sizeof(pgd_t));
-#ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION
-	if (!cpu_feature_enabled(X86_FEATURE_PTI))
-		return;
-	/* Clone the user space pgd as well */
-	{
-		pgd_t *__bidi_indexable __udst, *__bidi_indexable __usrc;
-
-		__unsafe {
-			__udst = __unsafe_forge_bidi_indexable(pgd_t *,
-				kernel_to_user_pgdp(dst), count * sizeof(pgd_t));
-			__usrc = __unsafe_forge_bidi_indexable(pgd_t *,
-				kernel_to_user_pgdp(src), count * sizeof(pgd_t));
-		}
-		memcpy(__udst, __usrc, count * sizeof(pgd_t));
-	}
-#endif
+	__safec_clone_user_pgd_range(dst, src, count);
 #else
 	memcpy(dst, src, count * sizeof(pgd_t));
 #ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION

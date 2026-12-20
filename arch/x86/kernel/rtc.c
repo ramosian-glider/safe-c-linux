@@ -22,7 +22,11 @@ volatile unsigned long cmos_lock;
 EXPORT_SYMBOL(cmos_lock);
 #endif /* CONFIG_X86_32 */
 
-DEFINE_SPINLOCK(rtc_lock);
+#ifndef CONFIG_PREEMPT_RT
+__unsafe spinlock_t rtc_lock = __SPIN_LOCK_INITIALIZER(rtc_lock);
+#else
+__unsafe DEFINE_SPINLOCK(rtc_lock);
+#endif
 EXPORT_SYMBOL(rtc_lock);
 
 /*
@@ -43,11 +47,11 @@ int mach_set_cmos_time(const struct timespec64 *now)
 		retval = mc146818_set_time(&tm);
 		if (retval)
 			printk(KERN_ERR "%s: RTC write failed with error %d\n",
-			       __func__, retval);
+			       (const char *__null_terminated)__func__, retval);
 	} else {
 		printk(KERN_ERR
 		       "%s: Invalid RTC value: write of %llx to RTC failed\n",
-			__func__, nowtime);
+			(const char *__null_terminated)__func__, nowtime);
 		retval = -EINVAL;
 	}
 	return retval;
@@ -111,7 +115,7 @@ void read_persistent_clock64(struct timespec64 *ts)
 }
 
 
-static struct resource rtc_resources[] = {
+__unsafe static struct resource rtc_resources[] = {
 	[0] = {
 		.start	= RTC_PORT(0),
 		.end	= RTC_PORT(1),
@@ -124,14 +128,14 @@ static struct resource rtc_resources[] = {
 	}
 };
 
-static struct platform_device rtc_device = {
+__unsafe static struct platform_device rtc_device = {
 	.name		= "rtc_cmos",
 	.id		= -1,
 	.resource	= rtc_resources,
 	.num_resources	= ARRAY_SIZE(rtc_resources),
 };
 
-static __init int add_rtc_cmos(void)
+__unsafe static __init int add_rtc_cmos(void)
 {
 	if (cmos_rtc_platform_device_present)
 		return 0;

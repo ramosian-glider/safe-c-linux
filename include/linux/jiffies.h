@@ -78,8 +78,8 @@ extern void register_refined_jiffies(long clock_tick_rate);
  * (i.e., at address @jiffies_64 + 4).
  * See arch/ARCH/kernel/vmlinux.lds.S
  */
-extern u64 __cacheline_aligned_in_smp jiffies_64;
-extern unsigned long volatile __cacheline_aligned_in_smp jiffies;
+extern u64 __cacheline_aligned_in_smp jiffies_64 __unsafe;
+extern unsigned long volatile __cacheline_aligned_in_smp jiffies __unsafe;
 
 #if (BITS_PER_LONG < 64)
 u64 get_jiffies_64(void);
@@ -329,7 +329,7 @@ static inline u64 get_jiffies_64(void)
  */
 #define MAX_JIFFY_OFFSET ((LONG_MAX >> 1)-1)
 
-extern unsigned long preset_lpj;
+extern unsigned long preset_lpj __unsafe;
 
 /*
  * We want to do realistic conversions of time so we need to use the same

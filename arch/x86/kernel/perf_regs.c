@@ -17,7 +17,7 @@
 
 #define PT_REGS_OFFSET(id, r) [id] = offsetof(struct pt_regs, r)
 
-static unsigned int pt_regs_offset[PERF_REG_X86_MAX] = {
+static const unsigned int pt_regs_offset[PERF_REG_X86_MAX] = {
 	PT_REGS_OFFSET(PERF_REG_X86_AX, ax),
 	PT_REGS_OFFSET(PERF_REG_X86_BX, bx),
 	PT_REGS_OFFSET(PERF_REG_X86_CX, cx),
@@ -348,8 +348,12 @@ void perf_get_regs_user(struct perf_regs *regs_user,
 	 * sufficient, though, as we could be in an NMI inside an interrupt
 	 * that happened during task_pt_regs setup.
 	 */
+	unsigned long user_regs_end;
+
+	__unsafe { user_regs_end = (unsigned long)(user_regs + 1); }
+
 	if (regs->sp > (unsigned long)&user_regs->r11 &&
-	    regs->sp <= (unsigned long)(user_regs + 1)) {
+	    regs->sp <= user_regs_end) {
 		regs_user->abi = PERF_SAMPLE_REGS_ABI_NONE;
 #ifdef __SAFE_C__
 		__unsafe { regs_user->regs = 0; }

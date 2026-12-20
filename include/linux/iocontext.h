@@ -70,27 +70,7 @@ enum {
  *   locks.  Due to the lock ordering, q exit is simple but ioc exit
  *   requires reverse-order double lock dance.
  */
-struct io_cq {
-	struct request_queue	*q;
-	struct io_context	*ioc;
-
-	/*
-	 * q_node and ioc_node link io_cq through icq_list of q and ioc
-	 * respectively.  Both fields are unused once ioc_exit_icq() is
-	 * called and shared with __rcu_icq_cache and __rcu_head which are
-	 * used for RCU free of io_cq.
-	 */
-	union {
-		struct list_head	q_node;
-		struct kmem_cache	*__rcu_icq_cache;
-	};
-	union {
-		struct hlist_node	ioc_node;
-		struct rcu_head		__rcu_head;
-	};
-
-	unsigned int		flags;
-};
+struct io_cq;
 
 /*
  * I/O subsystem state of the associated processes.  It is refcounted
@@ -134,5 +114,31 @@ static inline int copy_io(u64 clone_flags, struct task_struct *tsk)
 	return 0;
 }
 #endif /* CONFIG_BLOCK */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct io_cq {
+	struct request_queue	*q;
+	struct io_context	*ioc;
+
+	/*
+	 * q_node and ioc_node link io_cq through icq_list of q and ioc
+	 * respectively.  Both fields are unused once ioc_exit_icq() is
+	 * called and shared with __rcu_icq_cache and __rcu_head which are
+	 * used for RCU free of io_cq.
+	 */
+	union {
+		struct list_head	q_node;
+		struct kmem_cache	*__rcu_icq_cache;
+	};
+	union {
+		struct hlist_node	ioc_node;
+		struct rcu_head		__rcu_head;
+	};
+
+	unsigned int		flags;
+};
 
 #endif /* IOCONTEXT_H */

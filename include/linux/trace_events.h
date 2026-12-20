@@ -96,46 +96,8 @@ struct trace_entry {
  * Trace iterator - used by printout routines who present trace
  * results to users and which routines might sleep, etc:
  */
-struct trace_iterator {
-	struct trace_array	*tr;
-	struct tracer		*trace;
-	struct array_buffer	*array_buffer;
-	void			*private;
-	int			cpu_file;
-	struct mutex		mutex;
-	struct ring_buffer_iter	**buffer_iter;
-	unsigned long		iter_flags;
-	void			*temp;	/* temp holder */
-	unsigned int		temp_size;
-	char			*fmt;	/* modified format holder */
-	unsigned int		fmt_size;
-	atomic_t		wait_index;
-
-	/* trace_seq for __print_flags() and __print_symbolic() etc. */
-	struct trace_seq	tmp_seq;
-
-	cpumask_var_t		started;
-
-	/* Set when the file is closed to prevent new waiters */
-	bool			closed;
-
-	/* it's true when current open file is snapshot */
-	bool			snapshot;
-
-	/* The below is zeroed out in pipe_read */
-	struct trace_seq	seq;
-	struct trace_entry	*ent;
-	unsigned long		lost_events;
-	int			leftover;
-	int			ent_size;
-	int			cpu;
-	u64			ts;
-
-	loff_t			pos;
-	long			idx;
-
-	/* All new field here will be zeroed out in pipe_read */
-};
+/* trace_iterator moved below under safe_c legacy mode. */
+struct trace_iterator;
 
 enum trace_iter_flags {
 	TRACE_FILE_LAT_FMT	= 1,
@@ -155,11 +117,8 @@ struct trace_event_functions {
 	trace_print_func	binary;
 };
 
-struct trace_event {
-	struct hlist_node		node;
-	int				type;
-	struct trace_event_functions	*funcs;
-};
+/* trace_event moved below under safe_c legacy mode. */
+struct trace_event;
 
 extern int register_trace_event(struct trace_event *event);
 extern int unregister_trace_event(struct trace_event *event);
@@ -227,11 +186,7 @@ static inline unsigned int tracing_gen_ctx_dec(void)
 
 struct trace_event_file;
 
-struct ring_buffer_event *
-trace_event_buffer_lock_reserve(struct trace_buffer **current_buffer,
-				struct trace_event_file *trace_file,
-				int type, unsigned long len,
-				unsigned int trace_ctx);
+/* trace_event_buffer_lock_reserve moved below under safe_c legacy mode. */
 
 #define TRACE_RECORD_CMDLINE	BIT(0)
 #define TRACE_RECORD_TGID	BIT(1)
@@ -270,56 +225,14 @@ struct trace_event_call;
 
 #define TRACE_FUNCTION_TYPE ((const char *)~0UL)
 
-struct trace_event_fields {
-	const char *type;
-	union {
-		struct {
-			const char *name;
-			const int  size;
-			const int  align;
-			const unsigned int is_signed:1;
-			unsigned int needs_test:1;
-			const int  filter_type;
-			const int  len;
-		};
-		int (*define_fields)(struct trace_event_call *);
-	};
-};
-
-struct trace_event_class {
-	const char		*system;
-	void			*probe;
-#ifdef CONFIG_PERF_EVENTS
-	void			*perf_probe;
-#endif
-	int			(*reg)(struct trace_event_call *event,
-				       enum trace_reg type, void *data);
-	struct trace_event_fields *fields_array;
-	struct list_head	*(*get_fields)(struct trace_event_call *);
-	struct list_head	fields;
-	int			(*raw_init)(struct trace_event_call *);
-#ifdef CONFIG_BPF_EVENTS
-	/*
-	 * Per-template BTF ids set by DECLARE_EVENT_CLASS via BTF_ID() and
-	 * patched by resolve_btfids at link time. NULL for handcrafted classes.
-	 *   [0] FUNC   __bpf_trace_<template>
-	 *   [1] STRUCT trace_event_raw_<template>
-	 */
-	const u32		*btf_ids;
-#endif
-};
+/* trace_event_fields, trace_event_class, trace_event_buffer moved below under safe_c legacy mode. */
+struct trace_event_fields;
+struct trace_event_class;
 
 extern int trace_event_reg(struct trace_event_call *event,
 			    enum trace_reg type, void *data);
 
-struct trace_event_buffer {
-	struct trace_buffer		*buffer;
-	struct ring_buffer_event	*event;
-	struct trace_event_file		*trace_file;
-	void				*entry;
-	unsigned int			trace_ctx;
-	struct pt_regs			*regs;
-};
+struct trace_event_buffer;
 
 void *trace_event_buffer_reserve(struct trace_event_buffer *fbuffer,
 				  struct trace_event_file *trace_file,
@@ -373,6 +286,555 @@ enum {
 
 #define TRACE_EVENT_FL_UKPROBE (TRACE_EVENT_FL_KPROBE | TRACE_EVENT_FL_UPROBE)
 
+/* trace_event_call moved below under safe_c legacy mode. */
+
+#ifdef CONFIG_DYNAMIC_EVENTS
+bool trace_event_dyn_try_get_ref(struct trace_event_call *call);
+void trace_event_dyn_put_ref(struct trace_event_call *call);
+bool trace_event_dyn_busy(struct trace_event_call *call);
+#else
+static inline bool trace_event_dyn_try_get_ref(struct trace_event_call *call)
+{
+	/* Without DYNAMIC_EVENTS configured, nothing should be calling this */
+	return false;
+}
+static inline void trace_event_dyn_put_ref(struct trace_event_call *call)
+{
+}
+static inline bool trace_event_dyn_busy(struct trace_event_call *call)
+{
+	/* Nothing should call this without DYNAIMIC_EVENTS configured. */
+	return true;
+}
+#endif
+
+/* trace_event_try_get_ref, trace_event_put_ref, bpf_prog_array_valid, trace_event_name, trace_get_fields moved below under safe_c legacy mode. */
+
+struct trace_subsystem_dir;
+
+enum {
+	EVENT_FILE_FL_ENABLED_BIT,
+	EVENT_FILE_FL_RECORDED_CMD_BIT,
+	EVENT_FILE_FL_RECORDED_TGID_BIT,
+	EVENT_FILE_FL_FILTERED_BIT,
+	EVENT_FILE_FL_NO_SET_FILTER_BIT,
+	EVENT_FILE_FL_SOFT_DISABLED_BIT,
+	EVENT_FILE_FL_TRIGGER_MODE_BIT,
+	EVENT_FILE_FL_TRIGGER_COND_BIT,
+	EVENT_FILE_FL_PID_FILTER_BIT,
+	EVENT_FILE_FL_WAS_ENABLED_BIT,
+	EVENT_FILE_FL_FREED_BIT,
+};
+
+extern struct trace_event_file *trace_get_event_file(const char *instance,
+						     const char *system,
+						     const char *event);
+extern void trace_put_event_file(struct trace_event_file *file);
+
+#define MAX_DYNEVENT_CMD_LEN	(2048)
+
+enum dynevent_type {
+	DYNEVENT_TYPE_SYNTH = 1,
+	DYNEVENT_TYPE_KPROBE,
+	DYNEVENT_TYPE_NONE,
+};
+
+struct dynevent_cmd;
+
+typedef int (*dynevent_create_fn_t)(struct dynevent_cmd *cmd);
+
+/* dynevent_cmd moved below under safe_c legacy mode. */
+
+extern int dynevent_create(struct dynevent_cmd *cmd);
+
+extern int synth_event_delete(const char *name);
+
+extern void synth_event_cmd_init(struct dynevent_cmd *cmd,
+				 char *buf, int maxlen);
+
+extern int __synth_event_gen_cmd_start(struct dynevent_cmd *cmd,
+				       const char *name,
+				       struct module *mod, ...);
+
+#define synth_event_gen_cmd_start(cmd, name, mod, ...)	\
+	__synth_event_gen_cmd_start(cmd, name, mod, ## __VA_ARGS__, NULL)
+
+/* synth_field_desc moved below under safe_c legacy mode. */
+struct synth_field_desc;
+
+extern int synth_event_gen_cmd_array_start(struct dynevent_cmd *cmd,
+					   const char *name,
+					   struct module *mod,
+					   struct synth_field_desc *fields,
+					   unsigned int n_fields);
+extern int synth_event_create(const char *name,
+			      struct synth_field_desc *fields,
+			      unsigned int n_fields, struct module *mod);
+
+extern int synth_event_add_field(struct dynevent_cmd *cmd,
+				 const char *type,
+				 const char *name);
+extern int synth_event_add_field_str(struct dynevent_cmd *cmd,
+				     const char *type_name);
+extern int synth_event_add_fields(struct dynevent_cmd *cmd,
+				  struct synth_field_desc *fields,
+				  unsigned int n_fields);
+
+#define synth_event_gen_cmd_end(cmd)	\
+	dynevent_create(cmd)
+
+struct synth_event;
+
+/* synth_event_trace_state moved below under safe_c legacy mode. */
+struct synth_event_trace_state;
+
+extern int synth_event_trace(struct trace_event_file *file,
+			     unsigned int n_vals, ...);
+extern int synth_event_trace_array(struct trace_event_file *file, u64 *vals,
+				   unsigned int n_vals);
+extern int synth_event_trace_start(struct trace_event_file *file,
+				   struct synth_event_trace_state *trace_state);
+extern int synth_event_add_next_val(u64 val,
+				    struct synth_event_trace_state *trace_state);
+extern int synth_event_add_val(const char *field_name, u64 val,
+			       struct synth_event_trace_state *trace_state);
+extern int synth_event_trace_end(struct synth_event_trace_state *trace_state);
+
+extern int kprobe_event_delete(const char *name);
+
+extern void kprobe_event_cmd_init(struct dynevent_cmd *cmd,
+				  char *buf, int maxlen);
+
+#define kprobe_event_gen_cmd_start(cmd, name, loc, ...)			\
+	__kprobe_event_gen_cmd_start(cmd, false, name, loc, ## __VA_ARGS__, NULL)
+
+#define kretprobe_event_gen_cmd_start(cmd, name, loc, ...)		\
+	__kprobe_event_gen_cmd_start(cmd, true, name, loc, ## __VA_ARGS__, NULL)
+
+extern int __kprobe_event_gen_cmd_start(struct dynevent_cmd *cmd,
+					bool kretprobe,
+					const char *name,
+					const char *loc, ...);
+
+#define kprobe_event_add_fields(cmd, ...)	\
+	__kprobe_event_add_fields(cmd, ## __VA_ARGS__, NULL)
+
+#define kprobe_event_add_field(cmd, field)	\
+	__kprobe_event_add_fields(cmd, field, NULL)
+
+extern int __kprobe_event_add_fields(struct dynevent_cmd *cmd, ...);
+
+#define kprobe_event_gen_cmd_end(cmd)		\
+	dynevent_create(cmd)
+
+#define kretprobe_event_gen_cmd_end(cmd)	\
+	dynevent_create(cmd)
+
+/*
+ * Event file flags:
+ *  ENABLED	  - The event is enabled
+ *  RECORDED_CMD  - The comms should be recorded at sched_switch
+ *  RECORDED_TGID - The tgids should be recorded at sched_switch
+ *  FILTERED	  - The event has a filter attached
+ *  NO_SET_FILTER - Set when filter has error and is to be ignored
+ *  SOFT_DISABLED - When set, do not trace the event (even though its
+ *                   tracepoint may be enabled)
+ *  TRIGGER_MODE  - When set, invoke the triggers associated with the event
+ *  TRIGGER_COND  - When set, one or more triggers has an associated filter
+ *  PID_FILTER    - When set, the event is filtered based on pid
+ *  WAS_ENABLED   - Set when enabled to know to clear trace on module removal
+ *  FREED         - File descriptor is freed, all fields should be considered invalid
+ */
+enum {
+	EVENT_FILE_FL_ENABLED		= (1 << EVENT_FILE_FL_ENABLED_BIT),
+	EVENT_FILE_FL_RECORDED_CMD	= (1 << EVENT_FILE_FL_RECORDED_CMD_BIT),
+	EVENT_FILE_FL_RECORDED_TGID	= (1 << EVENT_FILE_FL_RECORDED_TGID_BIT),
+	EVENT_FILE_FL_FILTERED		= (1 << EVENT_FILE_FL_FILTERED_BIT),
+	EVENT_FILE_FL_NO_SET_FILTER	= (1 << EVENT_FILE_FL_NO_SET_FILTER_BIT),
+	EVENT_FILE_FL_SOFT_DISABLED	= (1 << EVENT_FILE_FL_SOFT_DISABLED_BIT),
+	EVENT_FILE_FL_TRIGGER_MODE	= (1 << EVENT_FILE_FL_TRIGGER_MODE_BIT),
+	EVENT_FILE_FL_TRIGGER_COND	= (1 << EVENT_FILE_FL_TRIGGER_COND_BIT),
+	EVENT_FILE_FL_PID_FILTER	= (1 << EVENT_FILE_FL_PID_FILTER_BIT),
+	EVENT_FILE_FL_WAS_ENABLED	= (1 << EVENT_FILE_FL_WAS_ENABLED_BIT),
+	EVENT_FILE_FL_FREED		= (1 << EVENT_FILE_FL_FREED_BIT),
+};
+
+/* trace_event_file moved below under safe_c legacy mode. */
+
+#ifdef CONFIG_HIST_TRIGGERS
+extern struct irq_work hist_poll_work;
+extern wait_queue_head_t hist_poll_wq;
+
+static inline void hist_poll_wakeup(void)
+{
+	if (wq_has_sleeper(&hist_poll_wq))
+		irq_work_queue(&hist_poll_work);
+}
+
+#define hist_poll_wait(file, wait)	\
+	poll_wait(file, &hist_poll_wq, wait)
+
+#else
+static inline void hist_poll_wakeup(void)
+{
+}
+#endif
+
+#define __TRACE_EVENT_FLAGS(name, value)				\
+	static int __init trace_init_flags_##name(void)			\
+	{								\
+		event_##name.flags |= value;				\
+		return 0;						\
+	}								\
+	early_initcall(trace_init_flags_##name);
+
+#define __TRACE_EVENT_PERF_PERM(name, expr...)				\
+	static int perf_perm_##name(struct trace_event_call *tp_event, \
+				    struct perf_event *p_event)		\
+	{								\
+		return ({ expr; });					\
+	}								\
+	static int __init trace_init_perf_perm_##name(void)		\
+	{								\
+		event_##name.perf_perm = &perf_perm_##name;		\
+		return 0;						\
+	}								\
+	early_initcall(trace_init_perf_perm_##name);
+
+#define PERF_MAX_TRACE_SIZE	8192
+
+#define MAX_FILTER_STR_VAL	256U	/* Should handle KSYM_SYMBOL_LEN */
+
+enum event_trigger_type {
+	ETT_NONE		= (0),
+	ETT_TRACE_ONOFF		= (1 << 0),
+	ETT_SNAPSHOT		= (1 << 1),
+	ETT_STACKTRACE		= (1 << 2),
+	ETT_EVENT_ENABLE	= (1 << 3),
+	ETT_EVENT_HIST		= (1 << 4),
+	ETT_HIST_ENABLE		= (1 << 5),
+	ETT_EVENT_EPROBE	= (1 << 6),
+};
+
+extern int filter_match_preds(struct event_filter *filter, void *rec);
+
+extern enum event_trigger_type
+event_triggers_call(struct trace_event_file *file,
+		    struct trace_buffer *buffer, void *rec,
+		    struct ring_buffer_event *event);
+extern void
+event_triggers_post_call(struct trace_event_file *file,
+			 enum event_trigger_type tt);
+
+bool trace_event_ignore_this_pid(struct trace_event_file *trace_file);
+
+bool __trace_trigger_soft_disabled(struct trace_event_file *file);
+
+/* trace_trigger_soft_disabled moved below under safe_c legacy mode. */
+
+#ifdef CONFIG_BPF_EVENTS
+unsigned int trace_call_bpf(struct trace_event_call *call, void *ctx);
+unsigned int trace_call_bpf_faultable(struct trace_event_call *call, void *ctx);
+int perf_event_attach_bpf_prog(struct perf_event *event, struct bpf_prog *prog, u64 bpf_cookie);
+void perf_event_detach_bpf_prog(struct perf_event *event);
+int perf_event_query_prog_array(struct perf_event *event, void __user *info);
+
+struct bpf_raw_tp_link;
+int bpf_probe_register(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link);
+int bpf_probe_unregister(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link);
+
+struct bpf_raw_event_map *__safec_nullable bpf_get_raw_tracepoint(const char *name);
+void bpf_put_raw_tracepoint(struct bpf_raw_event_map *btp);
+/* bpf_get_perf_event_info moved below under safe_c legacy mode. */
+int bpf_kprobe_multi_link_attach(const union bpf_attr *attr, struct bpf_prog *prog);
+int bpf_uprobe_multi_link_attach(const union bpf_attr *attr, struct bpf_prog *prog);
+int bpf_tracing_multi_attach(struct bpf_prog *prog, const union bpf_attr *attr);
+#else
+static inline unsigned int trace_call_bpf(struct trace_event_call *call, void *ctx)
+{
+	return 1;
+}
+
+static inline unsigned int trace_call_bpf_faultable(struct trace_event_call *call, void *ctx)
+{
+	return 1;
+}
+
+static inline int
+perf_event_attach_bpf_prog(struct perf_event *event, struct bpf_prog *prog, u64 bpf_cookie)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline void perf_event_detach_bpf_prog(struct perf_event *event) { }
+
+static inline int
+perf_event_query_prog_array(struct perf_event *event, void __user *info)
+{
+	return -EOPNOTSUPP;
+}
+struct bpf_raw_tp_link;
+static inline int bpf_probe_register(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link)
+{
+	return -EOPNOTSUPP;
+}
+static inline int bpf_probe_unregister(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link)
+{
+	return -EOPNOTSUPP;
+}
+#ifdef __SAFE_C__
+static inline struct bpf_raw_event_map *__safec_nullable bpf_get_raw_tracepoint(const char *name)
+{
+	return (struct bpf_raw_event_map *__safec_nullable)0;
+}
+#else
+static inline struct bpf_raw_event_map *bpf_get_raw_tracepoint(const char *name)
+{
+	return NULL;
+}
+#endif
+static inline void bpf_put_raw_tracepoint(struct bpf_raw_event_map *btp)
+{
+}
+/* bpf_get_perf_event_info moved below under safe_c legacy mode. */
+static inline int
+bpf_kprobe_multi_link_attach(const union bpf_attr *attr, struct bpf_prog *prog)
+{
+	return -EOPNOTSUPP;
+}
+static inline int
+bpf_uprobe_multi_link_attach(const union bpf_attr *attr, struct bpf_prog *prog)
+{
+	return -EOPNOTSUPP;
+}
+static inline int
+bpf_tracing_multi_attach(struct bpf_prog *prog, const union bpf_attr *attr)
+{
+	return -EOPNOTSUPP;
+}
+#endif
+
+enum {
+	FILTER_OTHER = 0,
+	FILTER_STATIC_STRING,
+	FILTER_DYN_STRING,
+	FILTER_RDYN_STRING,
+	FILTER_PTR_STRING,
+	FILTER_TRACE_FN,
+	FILTER_CPUMASK,
+	FILTER_COMM,
+	FILTER_CPU,
+	FILTER_STACKTRACE,
+	FILTER_WITHIN,
+};
+
+extern int trace_event_raw_init(struct trace_event_call *call);
+extern int trace_define_field(struct trace_event_call *call, const char *type,
+			      const char *name, int offset, int size,
+			      int is_signed, int filter_type);
+extern int trace_add_event_call(struct trace_event_call *call);
+extern int trace_remove_event_call(struct trace_event_call *call);
+extern int trace_event_get_offsets(struct trace_event_call *call);
+
+int ftrace_set_clr_event(struct trace_array *tr, const char *buf, int set, bool handle_filter);
+int trace_set_clr_event(const char *system, const char *event, int set);
+int trace_array_set_clr_event(struct trace_array *tr, const char *system,
+		const char *event, bool enable);
+
+#ifdef CONFIG_PERF_EVENTS
+struct perf_event;
+
+DECLARE_PER_CPU(struct pt_regs, perf_trace_regs);
+
+extern int  perf_trace_init(struct perf_event *event);
+extern void perf_trace_destroy(struct perf_event *event);
+extern int  perf_trace_add(struct perf_event *event, int flags);
+extern void perf_trace_del(struct perf_event *event, int flags);
+#ifdef CONFIG_KPROBE_EVENTS
+extern int  perf_kprobe_init(struct perf_event *event, bool is_retprobe);
+extern void perf_kprobe_destroy(struct perf_event *event);
+/* bpf_get_kprobe_info moved below under safe_c legacy mode. */
+#endif
+#ifdef CONFIG_UPROBE_EVENTS
+extern int  perf_uprobe_init(struct perf_event *event,
+			     unsigned long ref_ctr_offset, bool is_retprobe);
+extern void perf_uprobe_destroy(struct perf_event *event);
+/* bpf_get_uprobe_info moved below under safe_c legacy mode. */
+#endif
+extern int  ftrace_profile_set_filter(struct perf_event *event, int event_id,
+				     char *filter_str);
+extern void ftrace_profile_free_filter(struct perf_event *event);
+void perf_trace_buf_update(void *record, u16 type);
+/* perf_trace_buf_alloc moved below under safe_c legacy mode. */
+
+int perf_event_set_bpf_prog(struct perf_event *event, struct bpf_prog *prog, u64 bpf_cookie);
+void perf_event_free_bpf_prog(struct perf_event *event);
+
+void bpf_trace_run1(struct bpf_raw_tp_link *link, u64 arg1);
+void bpf_trace_run2(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2);
+void bpf_trace_run3(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		    u64 arg3);
+void bpf_trace_run4(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		    u64 arg3, u64 arg4);
+void bpf_trace_run5(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		    u64 arg3, u64 arg4, u64 arg5);
+void bpf_trace_run6(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		    u64 arg3, u64 arg4, u64 arg5, u64 arg6);
+void bpf_trace_run7(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		    u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7);
+void bpf_trace_run8(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		    u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
+		    u64 arg8);
+void bpf_trace_run9(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		    u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
+		    u64 arg8, u64 arg9);
+void bpf_trace_run10(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		     u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
+		     u64 arg8, u64 arg9, u64 arg10);
+void bpf_trace_run11(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		     u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
+		     u64 arg8, u64 arg9, u64 arg10, u64 arg11);
+void bpf_trace_run12(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
+		     u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
+		     u64 arg8, u64 arg9, u64 arg10, u64 arg11, u64 arg12);
+void perf_trace_run_bpf_submit(void *raw_data, int size, int rctx,
+			       struct trace_event_call *call, u64 count,
+			       struct pt_regs *regs, struct hlist_head *head,
+			       struct task_struct *task);
+
+static inline void
+perf_trace_buf_submit(void *raw_data, int size, int rctx, u16 type,
+		       u64 count, struct pt_regs *regs, void *head,
+		       struct task_struct *task)
+{
+	perf_tp_event(type, count, raw_data, size, regs, head, rctx, task);
+}
+
+#endif
+
+#define TRACE_EVENT_STR_MAX	512
+
+/*
+ * gcc warns that you can not use a va_list in an inlined
+ * function. But lets me make it into a macro :-/
+ */
+#define __trace_event_vstr_len(fmt, va)			\
+({							\
+	va_list __ap;					\
+	int __ret;					\
+							\
+	va_copy(__ap, *(va));				\
+	__ret = vsnprintf(NULL, 0, fmt, __ap) + 1;	\
+	va_end(__ap);					\
+							\
+	min(__ret, TRACE_EVENT_STR_MAX);		\
+})
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct trace_iterator {
+	struct trace_array	*tr;
+	struct tracer		*trace;
+	struct array_buffer	*array_buffer;
+	void			*private;
+	int			cpu_file;
+	struct mutex		mutex;
+	struct ring_buffer_iter	**buffer_iter;
+	unsigned long		iter_flags;
+	void			*temp;	/* temp holder */
+	unsigned int		temp_size;
+	char			*fmt;	/* modified format holder */
+	unsigned int		fmt_size;
+	atomic_t		wait_index;
+
+	/* trace_seq for __print_flags() and __print_symbolic() etc. */
+	struct trace_seq	tmp_seq;
+
+	cpumask_var_t		started;
+
+	/* Set when the file is closed to prevent new waiters */
+	bool			closed;
+
+	/* it's true when current open file is snapshot */
+	bool			snapshot;
+
+	/* The below is zeroed out in pipe_read */
+	struct trace_seq	seq;
+	struct trace_entry	*ent;
+	unsigned long		lost_events;
+	int			leftover;
+	int			ent_size;
+	int			cpu;
+	u64			ts;
+
+	loff_t			pos;
+	long			idx;
+
+	/* All new field here will be zeroed out in pipe_read */
+};
+
+struct trace_event {
+	struct hlist_node		node;
+	int				type;
+	struct trace_event_functions	*funcs;
+};
+
+struct ring_buffer_event *
+trace_event_buffer_lock_reserve(struct trace_buffer **current_buffer,
+				struct trace_event_file *trace_file,
+				int type, unsigned long len,
+				unsigned int trace_ctx);
+
+struct trace_event_fields {
+	const char *type;
+	union {
+		struct {
+			const char *name;
+			const int  size;
+			const int  align;
+			const unsigned int is_signed:1;
+			unsigned int needs_test:1;
+			const int  filter_type;
+			const int  len;
+		};
+		int (*define_fields)(struct trace_event_call *);
+	};
+};
+
+struct trace_event_class {
+	const char		*system;
+	void			*probe;
+#ifdef CONFIG_PERF_EVENTS
+	void			*perf_probe;
+#endif
+	int			(*reg)(struct trace_event_call *event,
+				       enum trace_reg type, void *data);
+	struct trace_event_fields *fields_array;
+	struct list_head	*(*get_fields)(struct trace_event_call *);
+	struct list_head	fields;
+	int			(*raw_init)(struct trace_event_call *);
+#ifdef CONFIG_BPF_EVENTS
+	/*
+	 * Per-template BTF ids set by DECLARE_EVENT_CLASS via BTF_ID() and
+	 * patched by resolve_btfids at link time. NULL for handcrafted classes.
+	 *   [0] FUNC   __bpf_trace_<template>
+	 *   [1] STRUCT trace_event_raw_<template>
+	 */
+	const u32		*btf_ids;
+#endif
+};
+
+struct trace_event_buffer {
+	struct trace_buffer		*buffer;
+	struct ring_buffer_event	*event;
+	struct trace_event_file		*trace_file;
+	void				*entry;
+	unsigned int			trace_ctx;
+	struct pt_regs			*regs;
+};
+
 struct trace_event_call {
 	struct list_head	list;
 	struct trace_event_class *class;
@@ -405,26 +867,6 @@ struct trace_event_call {
 			     struct perf_event *);
 #endif
 };
-
-#ifdef CONFIG_DYNAMIC_EVENTS
-bool trace_event_dyn_try_get_ref(struct trace_event_call *call);
-void trace_event_dyn_put_ref(struct trace_event_call *call);
-bool trace_event_dyn_busy(struct trace_event_call *call);
-#else
-static inline bool trace_event_dyn_try_get_ref(struct trace_event_call *call)
-{
-	/* Without DYNAMIC_EVENTS configured, nothing should be calling this */
-	return false;
-}
-static inline void trace_event_dyn_put_ref(struct trace_event_call *call)
-{
-}
-static inline bool trace_event_dyn_busy(struct trace_event_call *call)
-{
-	/* Nothing should call this without DYNAIMIC_EVENTS configured. */
-	return true;
-}
-#endif
 
 static inline bool trace_event_try_get_ref(struct trace_event_call *call)
 {
@@ -504,39 +946,6 @@ trace_get_fields(struct trace_event_call *event_call)
 	return event_call->class->get_fields(event_call);
 }
 
-struct trace_subsystem_dir;
-
-enum {
-	EVENT_FILE_FL_ENABLED_BIT,
-	EVENT_FILE_FL_RECORDED_CMD_BIT,
-	EVENT_FILE_FL_RECORDED_TGID_BIT,
-	EVENT_FILE_FL_FILTERED_BIT,
-	EVENT_FILE_FL_NO_SET_FILTER_BIT,
-	EVENT_FILE_FL_SOFT_DISABLED_BIT,
-	EVENT_FILE_FL_TRIGGER_MODE_BIT,
-	EVENT_FILE_FL_TRIGGER_COND_BIT,
-	EVENT_FILE_FL_PID_FILTER_BIT,
-	EVENT_FILE_FL_WAS_ENABLED_BIT,
-	EVENT_FILE_FL_FREED_BIT,
-};
-
-extern struct trace_event_file *trace_get_event_file(const char *instance,
-						     const char *system,
-						     const char *event);
-extern void trace_put_event_file(struct trace_event_file *file);
-
-#define MAX_DYNEVENT_CMD_LEN	(2048)
-
-enum dynevent_type {
-	DYNEVENT_TYPE_SYNTH = 1,
-	DYNEVENT_TYPE_KPROBE,
-	DYNEVENT_TYPE_NONE,
-};
-
-struct dynevent_cmd;
-
-typedef int (*dynevent_create_fn_t)(struct dynevent_cmd *cmd);
-
 struct dynevent_cmd {
 	struct seq_buf		seq;
 	const char		*event_name;
@@ -546,47 +955,10 @@ struct dynevent_cmd {
 	void			*private_data;
 };
 
-extern int dynevent_create(struct dynevent_cmd *cmd);
-
-extern int synth_event_delete(const char *name);
-
-extern void synth_event_cmd_init(struct dynevent_cmd *cmd,
-				 char *buf, int maxlen);
-
-extern int __synth_event_gen_cmd_start(struct dynevent_cmd *cmd,
-				       const char *name,
-				       struct module *mod, ...);
-
-#define synth_event_gen_cmd_start(cmd, name, mod, ...)	\
-	__synth_event_gen_cmd_start(cmd, name, mod, ## __VA_ARGS__, NULL)
-
 struct synth_field_desc {
 	const char *type;
 	const char *name;
 };
-
-extern int synth_event_gen_cmd_array_start(struct dynevent_cmd *cmd,
-					   const char *name,
-					   struct module *mod,
-					   struct synth_field_desc *fields,
-					   unsigned int n_fields);
-extern int synth_event_create(const char *name,
-			      struct synth_field_desc *fields,
-			      unsigned int n_fields, struct module *mod);
-
-extern int synth_event_add_field(struct dynevent_cmd *cmd,
-				 const char *type,
-				 const char *name);
-extern int synth_event_add_field_str(struct dynevent_cmd *cmd,
-				     const char *type_name);
-extern int synth_event_add_fields(struct dynevent_cmd *cmd,
-				  struct synth_field_desc *fields,
-				  unsigned int n_fields);
-
-#define synth_event_gen_cmd_end(cmd)	\
-	dynevent_create(cmd)
-
-struct synth_event;
 
 struct synth_event_trace_state {
 	struct trace_event_buffer fbuffer;
@@ -598,77 +970,6 @@ struct synth_event_trace_state {
 	bool disabled;
 	bool add_next;
 	bool add_name;
-};
-
-extern int synth_event_trace(struct trace_event_file *file,
-			     unsigned int n_vals, ...);
-extern int synth_event_trace_array(struct trace_event_file *file, u64 *vals,
-				   unsigned int n_vals);
-extern int synth_event_trace_start(struct trace_event_file *file,
-				   struct synth_event_trace_state *trace_state);
-extern int synth_event_add_next_val(u64 val,
-				    struct synth_event_trace_state *trace_state);
-extern int synth_event_add_val(const char *field_name, u64 val,
-			       struct synth_event_trace_state *trace_state);
-extern int synth_event_trace_end(struct synth_event_trace_state *trace_state);
-
-extern int kprobe_event_delete(const char *name);
-
-extern void kprobe_event_cmd_init(struct dynevent_cmd *cmd,
-				  char *buf, int maxlen);
-
-#define kprobe_event_gen_cmd_start(cmd, name, loc, ...)			\
-	__kprobe_event_gen_cmd_start(cmd, false, name, loc, ## __VA_ARGS__, NULL)
-
-#define kretprobe_event_gen_cmd_start(cmd, name, loc, ...)		\
-	__kprobe_event_gen_cmd_start(cmd, true, name, loc, ## __VA_ARGS__, NULL)
-
-extern int __kprobe_event_gen_cmd_start(struct dynevent_cmd *cmd,
-					bool kretprobe,
-					const char *name,
-					const char *loc, ...);
-
-#define kprobe_event_add_fields(cmd, ...)	\
-	__kprobe_event_add_fields(cmd, ## __VA_ARGS__, NULL)
-
-#define kprobe_event_add_field(cmd, field)	\
-	__kprobe_event_add_fields(cmd, field, NULL)
-
-extern int __kprobe_event_add_fields(struct dynevent_cmd *cmd, ...);
-
-#define kprobe_event_gen_cmd_end(cmd)		\
-	dynevent_create(cmd)
-
-#define kretprobe_event_gen_cmd_end(cmd)	\
-	dynevent_create(cmd)
-
-/*
- * Event file flags:
- *  ENABLED	  - The event is enabled
- *  RECORDED_CMD  - The comms should be recorded at sched_switch
- *  RECORDED_TGID - The tgids should be recorded at sched_switch
- *  FILTERED	  - The event has a filter attached
- *  NO_SET_FILTER - Set when filter has error and is to be ignored
- *  SOFT_DISABLED - When set, do not trace the event (even though its
- *                   tracepoint may be enabled)
- *  TRIGGER_MODE  - When set, invoke the triggers associated with the event
- *  TRIGGER_COND  - When set, one or more triggers has an associated filter
- *  PID_FILTER    - When set, the event is filtered based on pid
- *  WAS_ENABLED   - Set when enabled to know to clear trace on module removal
- *  FREED         - File descriptor is freed, all fields should be considered invalid
- */
-enum {
-	EVENT_FILE_FL_ENABLED		= (1 << EVENT_FILE_FL_ENABLED_BIT),
-	EVENT_FILE_FL_RECORDED_CMD	= (1 << EVENT_FILE_FL_RECORDED_CMD_BIT),
-	EVENT_FILE_FL_RECORDED_TGID	= (1 << EVENT_FILE_FL_RECORDED_TGID_BIT),
-	EVENT_FILE_FL_FILTERED		= (1 << EVENT_FILE_FL_FILTERED_BIT),
-	EVENT_FILE_FL_NO_SET_FILTER	= (1 << EVENT_FILE_FL_NO_SET_FILTER_BIT),
-	EVENT_FILE_FL_SOFT_DISABLED	= (1 << EVENT_FILE_FL_SOFT_DISABLED_BIT),
-	EVENT_FILE_FL_TRIGGER_MODE	= (1 << EVENT_FILE_FL_TRIGGER_MODE_BIT),
-	EVENT_FILE_FL_TRIGGER_COND	= (1 << EVENT_FILE_FL_TRIGGER_COND_BIT),
-	EVENT_FILE_FL_PID_FILTER	= (1 << EVENT_FILE_FL_PID_FILTER_BIT),
-	EVENT_FILE_FL_WAS_ENABLED	= (1 << EVENT_FILE_FL_WAS_ENABLED_BIT),
-	EVENT_FILE_FL_FREED		= (1 << EVENT_FILE_FL_FREED_BIT),
 };
 
 struct trace_event_file {
@@ -702,75 +1003,6 @@ struct trace_event_file {
 	atomic_t		tm_ref;	/* trigger-mode reference counter */
 };
 
-#ifdef CONFIG_HIST_TRIGGERS
-extern struct irq_work hist_poll_work;
-extern wait_queue_head_t hist_poll_wq;
-
-static inline void hist_poll_wakeup(void)
-{
-	if (wq_has_sleeper(&hist_poll_wq))
-		irq_work_queue(&hist_poll_work);
-}
-
-#define hist_poll_wait(file, wait)	\
-	poll_wait(file, &hist_poll_wq, wait)
-
-#else
-static inline void hist_poll_wakeup(void)
-{
-}
-#endif
-
-#define __TRACE_EVENT_FLAGS(name, value)				\
-	static int __init trace_init_flags_##name(void)			\
-	{								\
-		event_##name.flags |= value;				\
-		return 0;						\
-	}								\
-	early_initcall(trace_init_flags_##name);
-
-#define __TRACE_EVENT_PERF_PERM(name, expr...)				\
-	static int perf_perm_##name(struct trace_event_call *tp_event, \
-				    struct perf_event *p_event)		\
-	{								\
-		return ({ expr; });					\
-	}								\
-	static int __init trace_init_perf_perm_##name(void)		\
-	{								\
-		event_##name.perf_perm = &perf_perm_##name;		\
-		return 0;						\
-	}								\
-	early_initcall(trace_init_perf_perm_##name);
-
-#define PERF_MAX_TRACE_SIZE	8192
-
-#define MAX_FILTER_STR_VAL	256U	/* Should handle KSYM_SYMBOL_LEN */
-
-enum event_trigger_type {
-	ETT_NONE		= (0),
-	ETT_TRACE_ONOFF		= (1 << 0),
-	ETT_SNAPSHOT		= (1 << 1),
-	ETT_STACKTRACE		= (1 << 2),
-	ETT_EVENT_ENABLE	= (1 << 3),
-	ETT_EVENT_HIST		= (1 << 4),
-	ETT_HIST_ENABLE		= (1 << 5),
-	ETT_EVENT_EPROBE	= (1 << 6),
-};
-
-extern int filter_match_preds(struct event_filter *filter, void *rec);
-
-extern enum event_trigger_type
-event_triggers_call(struct trace_event_file *file,
-		    struct trace_buffer *buffer, void *rec,
-		    struct ring_buffer_event *event);
-extern void
-event_triggers_post_call(struct trace_event_file *file,
-			 enum event_trigger_type tt);
-
-bool trace_event_ignore_this_pid(struct trace_event_file *trace_file);
-
-bool __trace_trigger_soft_disabled(struct trace_event_file *file);
-
 /**
  * trace_trigger_soft_disabled - do triggers and test if soft disabled
  * @file: The file pointer of the event to test
@@ -797,72 +1029,11 @@ trace_trigger_soft_disabled(struct trace_event_file *file)
 }
 
 #ifdef CONFIG_BPF_EVENTS
-unsigned int trace_call_bpf(struct trace_event_call *call, void *ctx);
-unsigned int trace_call_bpf_faultable(struct trace_event_call *call, void *ctx);
-int perf_event_attach_bpf_prog(struct perf_event *event, struct bpf_prog *prog, u64 bpf_cookie);
-void perf_event_detach_bpf_prog(struct perf_event *event);
-int perf_event_query_prog_array(struct perf_event *event, void __user *info);
-
-struct bpf_raw_tp_link;
-int bpf_probe_register(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link);
-int bpf_probe_unregister(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link);
-
-struct bpf_raw_event_map *__safec_nullable bpf_get_raw_tracepoint(const char *name);
-void bpf_put_raw_tracepoint(struct bpf_raw_event_map *btp);
 int bpf_get_perf_event_info(const struct perf_event *event, u32 *prog_id,
 			    u32 *fd_type, const char **buf,
 			    u64 *probe_offset, u64 *probe_addr,
 			    unsigned long *missed);
-int bpf_kprobe_multi_link_attach(const union bpf_attr *attr, struct bpf_prog *prog);
-int bpf_uprobe_multi_link_attach(const union bpf_attr *attr, struct bpf_prog *prog);
-int bpf_tracing_multi_attach(struct bpf_prog *prog, const union bpf_attr *attr);
 #else
-static inline unsigned int trace_call_bpf(struct trace_event_call *call, void *ctx)
-{
-	return 1;
-}
-
-static inline unsigned int trace_call_bpf_faultable(struct trace_event_call *call, void *ctx)
-{
-	return 1;
-}
-
-static inline int
-perf_event_attach_bpf_prog(struct perf_event *event, struct bpf_prog *prog, u64 bpf_cookie)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline void perf_event_detach_bpf_prog(struct perf_event *event) { }
-
-static inline int
-perf_event_query_prog_array(struct perf_event *event, void __user *info)
-{
-	return -EOPNOTSUPP;
-}
-struct bpf_raw_tp_link;
-static inline int bpf_probe_register(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link)
-{
-	return -EOPNOTSUPP;
-}
-static inline int bpf_probe_unregister(struct bpf_raw_event_map *btp, struct bpf_raw_tp_link *link)
-{
-	return -EOPNOTSUPP;
-}
-#ifdef __SAFE_C__
-static inline struct bpf_raw_event_map *__safec_nullable bpf_get_raw_tracepoint(const char *name)
-{
-	return (struct bpf_raw_event_map *__safec_nullable)0;
-}
-#else
-static inline struct bpf_raw_event_map *bpf_get_raw_tracepoint(const char *name)
-{
-	return NULL;
-}
-#endif
-static inline void bpf_put_raw_tracepoint(struct bpf_raw_event_map *btp)
-{
-}
 static inline int bpf_get_perf_event_info(const struct perf_event *event,
 					  u32 *prog_id, u32 *fd_type,
 					  const char **buf, u64 *probe_offset,
@@ -870,62 +1041,10 @@ static inline int bpf_get_perf_event_info(const struct perf_event *event,
 {
 	return -EOPNOTSUPP;
 }
-static inline int
-bpf_kprobe_multi_link_attach(const union bpf_attr *attr, struct bpf_prog *prog)
-{
-	return -EOPNOTSUPP;
-}
-static inline int
-bpf_uprobe_multi_link_attach(const union bpf_attr *attr, struct bpf_prog *prog)
-{
-	return -EOPNOTSUPP;
-}
-static inline int
-bpf_tracing_multi_attach(struct bpf_prog *prog, const union bpf_attr *attr)
-{
-	return -EOPNOTSUPP;
-}
 #endif
 
-enum {
-	FILTER_OTHER = 0,
-	FILTER_STATIC_STRING,
-	FILTER_DYN_STRING,
-	FILTER_RDYN_STRING,
-	FILTER_PTR_STRING,
-	FILTER_TRACE_FN,
-	FILTER_CPUMASK,
-	FILTER_COMM,
-	FILTER_CPU,
-	FILTER_STACKTRACE,
-	FILTER_WITHIN,
-};
-
-extern int trace_event_raw_init(struct trace_event_call *call);
-extern int trace_define_field(struct trace_event_call *call, const char *type,
-			      const char *name, int offset, int size,
-			      int is_signed, int filter_type);
-extern int trace_add_event_call(struct trace_event_call *call);
-extern int trace_remove_event_call(struct trace_event_call *call);
-extern int trace_event_get_offsets(struct trace_event_call *call);
-
-int ftrace_set_clr_event(struct trace_array *tr, const char *buf, int set, bool handle_filter);
-int trace_set_clr_event(const char *system, const char *event, int set);
-int trace_array_set_clr_event(struct trace_array *tr, const char *system,
-		const char *event, bool enable);
-
 #ifdef CONFIG_PERF_EVENTS
-struct perf_event;
-
-DECLARE_PER_CPU(struct pt_regs, perf_trace_regs);
-
-extern int  perf_trace_init(struct perf_event *event);
-extern void perf_trace_destroy(struct perf_event *event);
-extern int  perf_trace_add(struct perf_event *event, int flags);
-extern void perf_trace_del(struct perf_event *event, int flags);
 #ifdef CONFIG_KPROBE_EVENTS
-extern int  perf_kprobe_init(struct perf_event *event, bool is_retprobe);
-extern void perf_kprobe_destroy(struct perf_event *event);
 extern int bpf_get_kprobe_info(const struct perf_event *event,
 			       u32 *fd_type, const char **symbol,
 			       u64 *probe_offset, u64 *probe_addr,
@@ -933,82 +1052,13 @@ extern int bpf_get_kprobe_info(const struct perf_event *event,
 			       bool perf_type_tracepoint);
 #endif
 #ifdef CONFIG_UPROBE_EVENTS
-extern int  perf_uprobe_init(struct perf_event *event,
-			     unsigned long ref_ctr_offset, bool is_retprobe);
-extern void perf_uprobe_destroy(struct perf_event *event);
 extern int bpf_get_uprobe_info(const struct perf_event *event,
 			       u32 *fd_type, const char **filename,
 			       u64 *probe_offset, u64 *probe_addr,
 			       bool perf_type_tracepoint);
 #endif
-extern int  ftrace_profile_set_filter(struct perf_event *event, int event_id,
-				     char *filter_str);
-extern void ftrace_profile_free_filter(struct perf_event *event);
-void perf_trace_buf_update(void *record, u16 type);
 void *perf_trace_buf_alloc(int size, struct pt_regs **regs, int *rctxp);
-
-int perf_event_set_bpf_prog(struct perf_event *event, struct bpf_prog *prog, u64 bpf_cookie);
-void perf_event_free_bpf_prog(struct perf_event *event);
-
-void bpf_trace_run1(struct bpf_raw_tp_link *link, u64 arg1);
-void bpf_trace_run2(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2);
-void bpf_trace_run3(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		    u64 arg3);
-void bpf_trace_run4(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		    u64 arg3, u64 arg4);
-void bpf_trace_run5(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		    u64 arg3, u64 arg4, u64 arg5);
-void bpf_trace_run6(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		    u64 arg3, u64 arg4, u64 arg5, u64 arg6);
-void bpf_trace_run7(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		    u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7);
-void bpf_trace_run8(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		    u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
-		    u64 arg8);
-void bpf_trace_run9(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		    u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
-		    u64 arg8, u64 arg9);
-void bpf_trace_run10(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		     u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
-		     u64 arg8, u64 arg9, u64 arg10);
-void bpf_trace_run11(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		     u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
-		     u64 arg8, u64 arg9, u64 arg10, u64 arg11);
-void bpf_trace_run12(struct bpf_raw_tp_link *link, u64 arg1, u64 arg2,
-		     u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7,
-		     u64 arg8, u64 arg9, u64 arg10, u64 arg11, u64 arg12);
-void perf_trace_run_bpf_submit(void *raw_data, int size, int rctx,
-			       struct trace_event_call *call, u64 count,
-			       struct pt_regs *regs, struct hlist_head *head,
-			       struct task_struct *task);
-
-static inline void
-perf_trace_buf_submit(void *raw_data, int size, int rctx, u16 type,
-		       u64 count, struct pt_regs *regs, void *head,
-		       struct task_struct *task)
-{
-	perf_tp_event(type, count, raw_data, size, regs, head, rctx, task);
-}
-
 #endif
-
-#define TRACE_EVENT_STR_MAX	512
-
-/*
- * gcc warns that you can not use a va_list in an inlined
- * function. But lets me make it into a macro :-/
- */
-#define __trace_event_vstr_len(fmt, va)			\
-({							\
-	va_list __ap;					\
-	int __ret;					\
-							\
-	va_copy(__ap, *(va));				\
-	__ret = vsnprintf(NULL, 0, fmt, __ap) + 1;	\
-	va_end(__ap);					\
-							\
-	min(__ret, TRACE_EVENT_STR_MAX);		\
-})
 
 #endif /* _LINUX_TRACE_EVENT_H */
 

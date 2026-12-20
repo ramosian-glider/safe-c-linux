@@ -89,15 +89,12 @@ union text_poke_insn {
 	} __attribute__((packed));
 };
 
-static __always_inline
+#ifdef __SAFE_C__
+__unsafe static __always_inline
 void __text_gen_insn(void *buf, u8 opcode, const void *addr, const void *dest, int size)
 {
-#ifdef __SAFE_C__
-	union text_poke_insn *__single insn;
-
-	__unsafe {
-		insn = __unsafe_forge_single(union text_poke_insn *, buf);
-	}
+	union text_poke_insn *__single insn =
+		__unsafe_forge_single(union text_poke_insn *, buf);
 
 	BUG_ON(size < text_opcode_size(opcode));
 
@@ -106,11 +103,9 @@ void __text_gen_insn(void *buf, u8 opcode, const void *addr, const void *dest, i
 	 * referencing code, these can mess up annotations like
 	 * ANNOTATE_NOENDBR.
 	 */
-	__unsafe {
-		OPTIMIZER_HIDE_VAR(insn);
-		OPTIMIZER_HIDE_VAR(addr);
-		OPTIMIZER_HIDE_VAR(dest);
-	}
+	OPTIMIZER_HIDE_VAR(insn);
+	OPTIMIZER_HIDE_VAR(addr);
+	OPTIMIZER_HIDE_VAR(dest);
 
 	insn->opcode = opcode;
 
@@ -124,7 +119,11 @@ void __text_gen_insn(void *buf, u8 opcode, const void *addr, const void *dest, i
 			BUG_ON((insn->disp >> 31) != (insn->disp >> 7));
 		}
 	}
+}
 #else
+static __always_inline
+void __text_gen_insn(void *buf, u8 opcode, const void *addr, const void *dest, int size)
+{
 	union text_poke_insn *insn = buf;
 
 	BUG_ON(size < text_opcode_size(opcode));
@@ -150,21 +149,22 @@ void __text_gen_insn(void *buf, u8 opcode, const void *addr, const void *dest, i
 			BUG_ON((insn->disp >> 31) != (insn->disp >> 7));
 		}
 	}
-#endif
 }
+#endif
 
-__unsafe
 static __always_inline
 void *text_gen_insn(u8 opcode, const void *addr, const void *dest)
 {
-	static union text_poke_insn insn; /* per instance */
-	__text_gen_insn(&insn, opcode, addr, dest, text_opcode_size(opcode));
-	return &insn.text;
+	__unsafe static union text_poke_insn insn; /* per instance */
+
+	__unsafe {
+		__text_gen_insn(&insn, opcode, addr, dest, text_opcode_size(opcode));
+		return &insn.text;
+	}
 }
 
-extern int after_bootmem;
-extern __ro_after_init struct mm_struct *__safec_nullable text_poke_mm;
-extern __ro_after_init unsigned long text_poke_mm_addr;
+extern int after_bootmem __unsafe;
+extern __ro_after_init unsigned long text_poke_mm_addr __unsafe;
 
 #ifndef CONFIG_UML_X86
 static __always_inline
@@ -172,6 +172,18 @@ void int3_emulate_jmp(struct pt_regs *regs, unsigned long ip)
 {
 	regs->ip = ip;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __int3_stack_push(unsigned long sp, unsigned long val)
+{
+	*__unsafe_forge_single(unsigned long *, sp) = val;
+}
+
+__unsafe static __always_inline unsigned long __int3_stack_pop(unsigned long sp)
+{
+	return *__unsafe_forge_single(unsigned long *, sp);
+}
+#endif
 
 static __always_inline
 void int3_emulate_push(struct pt_regs *regs, unsigned long val)
@@ -187,16 +199,18 @@ void int3_emulate_push(struct pt_regs *regs, unsigned long val)
 	 * FIXUP_FRAME macro.
 	 */
 	regs->sp -= sizeof(unsigned long);
-	__unsafe { *__unsafe_forge_single(unsigned long *, regs->sp) = val; }
+#ifdef __SAFE_C__
+	__int3_stack_push(regs->sp, val);
+#else
+	*(unsigned long *)regs->sp = val;
+#endif
 }
 
 static __always_inline
 unsigned long int3_emulate_pop(struct pt_regs *regs)
 {
 #ifdef __SAFE_C__
-	unsigned long val;
-
-	__unsafe { val = *__unsafe_forge_single(unsigned long *, regs->sp); }
+	unsigned long val = __int3_stack_pop(regs->sp);
 #else
 	unsigned long val = *(unsigned long *)regs->sp;
 #endif
@@ -255,5 +269,11 @@ void int3_emulate_jcc(struct pt_regs *regs, u8 cc, unsigned long ip, unsigned lo
 }
 
 #endif /* !CONFIG_UML_X86 */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern __ro_after_init struct mm_struct *__safec_nullable text_poke_mm;
 
 #endif /* _ASM_X86_TEXT_PATCHING_H */

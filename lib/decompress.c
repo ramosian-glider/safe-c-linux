@@ -42,48 +42,86 @@
 # define unzstd NULL
 #endif
 
+enum compress_id {
+	COMPRESS_NONE = 0,
+	COMPRESS_GZIP,
+	COMPRESS_BZIP2,
+	COMPRESS_LZMA,
+	COMPRESS_XZ,
+	COMPRESS_LZO,
+	COMPRESS_LZ4,
+	COMPRESS_ZSTD,
+};
+
 struct compress_format {
 	unsigned char magic[2];
-	const char *name;
-	decompress_fn decompressor;
+	const char *_Static __safec_nullable name;
+	enum compress_id id;
 };
 
 static const struct compress_format compressed_formats[] __initconst = {
-	{ .magic = {0x1f, 0x8b}, .name = "gzip", .decompressor = gunzip },
-	{ .magic = {0x1f, 0x9e}, .name = "gzip", .decompressor = gunzip },
-	{ .magic = {0x42, 0x5a}, .name = "bzip2", .decompressor = bunzip2 },
-	{ .magic = {0x5d, 0x00}, .name = "lzma", .decompressor = unlzma },
-	{ .magic = {0xfd, 0x37}, .name = "xz", .decompressor = unxz },
-	{ .magic = {0x89, 0x4c}, .name = "lzo", .decompressor = unlzo },
-	{ .magic = {0x02, 0x21}, .name = "lz4", .decompressor = unlz4 },
-	{ .magic = {0x28, 0xb5}, .name = "zstd", .decompressor = unzstd },
+	{ .magic = {0x1f, 0x8b}, .name = "gzip", .id = COMPRESS_GZIP },
+	{ .magic = {0x1f, 0x9e}, .name = "gzip", .id = COMPRESS_GZIP },
+	{ .magic = {0x42, 0x5a}, .name = "bzip2", .id = COMPRESS_BZIP2 },
+	{ .magic = {0x5d, 0x00}, .name = "lzma", .id = COMPRESS_LZMA },
+	{ .magic = {0xfd, 0x37}, .name = "xz", .id = COMPRESS_XZ },
+	{ .magic = {0x89, 0x4c}, .name = "lzo", .id = COMPRESS_LZO },
+	{ .magic = {0x02, 0x21}, .name = "lz4", .id = COMPRESS_LZ4 },
+	{ .magic = {0x28, 0xb5}, .name = "zstd", .id = COMPRESS_ZSTD },
 	{ /* sentinel */ }
 };
 
-decompress_fn __init decompress_method(const unsigned char *inbuf, long len,
-				const char **name)
+__unsafe static decompress_fn __init _Static __safec_nullable
+decompress_fn_from_id(enum compress_id id)
+{
+	switch (id) {
+	case COMPRESS_GZIP:
+		return gunzip;
+	case COMPRESS_BZIP2:
+		return bunzip2;
+	case COMPRESS_LZMA:
+		return unlzma;
+	case COMPRESS_XZ:
+		return unxz;
+	case COMPRESS_LZO:
+		return unlzo;
+	case COMPRESS_LZ4:
+		return unlz4;
+	case COMPRESS_ZSTD:
+		return unzstd;
+	default:
+		return NULL;
+	}
+}
+
+#ifdef __SAFE_C__
+static __always_inline const unsigned char *__counted_by(2)
+decompress_magic_buf(const unsigned char *inbuf)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(const unsigned char *,
+						     inbuf, 2);
+	}
+}
+#endif
+
+decompress_fn __init __safec_nullable decompress_method(
+				const unsigned char *__safec_nullable inbuf,
+				long len,
+				const char *_Unchecked __safec_nullable *__safec_nullable name)
 {
 	const struct compress_format *cf;
 
-	if (len < 2) {
-		if (name) {
-#ifdef __SAFE_C__
-			__unsafe { *name = __unsafe_forge_single(const char *, 0); }
-#else
+	if (len < 2 || !inbuf) {
+		if (name)
 			*name = NULL;
-#endif
-		}
-#ifdef __SAFE_C__
-		{ __unsafe { return __unsafe_forge_single(decompress_fn, 0); } }
-#else
 		return NULL;	/* Need at least this much... */
-#endif
 	}
 
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 		const unsigned char *__counted_by(2) buf2 =
-			__unsafe_forge_bidi_indexable(const unsigned char *, inbuf, 2);
+			decompress_magic_buf(inbuf);
 		pr_debug("Compressed data magic: %#.2x %#.2x\n", buf2[0], buf2[1]);
 
 		for (cf = compressed_formats; cf->name; cf++)
@@ -100,5 +138,5 @@ decompress_fn __init decompress_method(const unsigned char *inbuf, long len,
 
 	if (name)
 		*name = cf->name;
-	return cf->decompressor;
+	return decompress_fn_from_id(cf->id);
 }

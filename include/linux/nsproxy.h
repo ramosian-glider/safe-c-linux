@@ -12,6 +12,8 @@ struct ipc_namespace;
 struct pid_namespace;
 struct cgroup_namespace;
 struct fs_struct;
+struct nsproxy;
+struct nsset;
 
 /*
  * A structure to contain pointers to all per-process
@@ -29,6 +31,54 @@ struct fs_struct;
  * As soon as a single namespace is cloned or unshared, the
  * nsproxy is copied.
  */
+/* struct nsproxy, init_nsproxy, struct nsset and nsset_cred() are at EOF under legacy mode. */
+
+/*
+ * the namespaces access rules are:
+ *
+ *  1. only current task is allowed to change tsk->nsproxy pointer or
+ *     any pointer on the nsproxy itself.  Current must hold the task_lock
+ *     when changing tsk->nsproxy.
+ *
+ *  2. when accessing (i.e. reading) current task's namespaces - no
+ *     precautions should be taken - just dereference the pointers
+ *
+ *  3. the access to other task namespaces is performed like this
+ *     task_lock(task);
+ *     nsproxy = task->nsproxy;
+ *     if (nsproxy != NULL) {
+ *             / *
+ *               * work with the namespaces here
+ *               * e.g. get the reference on one of them
+ *               * /
+ *     } / *
+ *         * NULL task->nsproxy means that this task is
+ *         * almost dead (zombie)
+ *         * /
+ *     task_unlock(task);
+ *
+ */
+
+int copy_namespaces(u64 flags, struct task_struct *tsk);
+void switch_cred_namespaces(const struct cred *old, const struct cred *new);
+void exit_nsproxy_namespaces(struct task_struct *tsk);
+void get_cred_namespaces(struct task_struct *tsk);
+void exit_cred_namespaces(struct task_struct *tsk);
+void switch_task_namespaces(struct task_struct *tsk, struct nsproxy *new);
+int exec_task_namespaces(void);
+void deactivate_nsproxy(struct nsproxy *ns);
+void nsproxy_free(struct nsproxy *ns);
+int __init nsproxy_cache_init(void);
+
+static inline void put_nsproxy(struct nsproxy *ns);
+static inline void get_nsproxy(struct nsproxy *ns);
+
+DEFINE_FREE(put_nsproxy, struct nsproxy *, if (_T) put_nsproxy(_T))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct nsproxy {
 	refcount_t count;
 	struct uts_namespace *uts_ns;
@@ -98,44 +148,8 @@ static inline struct cred *nsset_cred(struct nsset *set)
 }
 #endif
 
-/*
- * the namespaces access rules are:
- *
- *  1. only current task is allowed to change tsk->nsproxy pointer or
- *     any pointer on the nsproxy itself.  Current must hold the task_lock
- *     when changing tsk->nsproxy.
- *
- *  2. when accessing (i.e. reading) current task's namespaces - no
- *     precautions should be taken - just dereference the pointers
- *
- *  3. the access to other task namespaces is performed like this
- *     task_lock(task);
- *     nsproxy = task->nsproxy;
- *     if (nsproxy != NULL) {
- *             / *
- *               * work with the namespaces here
- *               * e.g. get the reference on one of them
- *               * /
- *     } / *
- *         * NULL task->nsproxy means that this task is
- *         * almost dead (zombie)
- *         * /
- *     task_unlock(task);
- *
- */
-
-int copy_namespaces(u64 flags, struct task_struct *tsk);
-void switch_cred_namespaces(const struct cred *old, const struct cred *new);
-void exit_nsproxy_namespaces(struct task_struct *tsk);
-void get_cred_namespaces(struct task_struct *tsk);
-void exit_cred_namespaces(struct task_struct *tsk);
-void switch_task_namespaces(struct task_struct *tsk, struct nsproxy *new);
-int exec_task_namespaces(void);
-void deactivate_nsproxy(struct nsproxy *ns);
-void nsproxy_free(struct nsproxy *ns);
 int unshare_nsproxy_namespaces(unsigned long, struct nsproxy *__safec_nullable *,
 	struct cred *__safec_nullable, struct fs_struct *__safec_nullable);
-int __init nsproxy_cache_init(void);
 
 static inline void put_nsproxy(struct nsproxy *ns)
 {
@@ -147,7 +161,5 @@ static inline void get_nsproxy(struct nsproxy *ns)
 {
 	refcount_inc(&ns->count);
 }
-
-DEFINE_FREE(put_nsproxy, struct nsproxy *, if (_T) put_nsproxy(_T))
 
 #endif

@@ -1206,7 +1206,7 @@ static struct folio *__safec_nullable alloc_demote_folio(struct folio *src,
 	 * a demotion of cold pages from the target memtier. This can result
 	 * in the kernel placing hot pages in slower(lower) memory tiers.
 	 */
-	target_nid_mtc = *mtc;
+	__unsafe { target_nid_mtc = *mtc; }
 	target_nid_mtc.nmask = NULL;
 	target_nid_mtc.gfp_mask |= __GFP_THISNODE;
 	dst = alloc_migration_target(src, (unsigned long)&target_nid_mtc);

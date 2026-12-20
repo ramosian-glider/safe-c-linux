@@ -28,7 +28,7 @@ int default_wake_function(struct wait_queue_entry *wq_entry, unsigned mode, int 
  */
 struct wait_queue_entry {
 	unsigned int		flags;
-	void			*__safec_nullable private;
+	void			*_Unchecked __safec_nullable private;
 	wait_queue_func_t	func;
 	struct list_head	entry;
 };
@@ -87,10 +87,21 @@ extern void __init_waitqueue_head(struct wait_queue_head *wq_head, const char *n
 # define DECLARE_WAIT_QUEUE_HEAD_ONSTACK(name) DECLARE_WAIT_QUEUE_HEAD(name)
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static inline void *__safec_wait_priv_task(struct task_struct *t)
+{
+	return t;
+}
+#endif
+
 static inline void init_waitqueue_entry(struct wait_queue_entry *wq_entry, struct task_struct *p)
 {
 	wq_entry->flags		= 0;
-	__unsafe { wq_entry->private = p; }
+#ifdef __SAFE_C__
+	wq_entry->private	= __safec_wait_priv_task(p);
+#else
+	wq_entry->private	= p;
+#endif
 	wq_entry->func		= default_wake_function;
 }
 
@@ -178,7 +189,7 @@ extern int add_wait_queue_priority_exclusive(struct wait_queue_head *wq_head,
 					     struct wait_queue_entry *wq_entry);
 extern void remove_wait_queue(struct wait_queue_head *wq_head, struct wait_queue_entry *wq_entry);
 
-static inline void __add_wait_queue(struct wait_queue_head *wq_head, struct wait_queue_entry *wq_entry)
+__unsafe static inline void __add_wait_queue(struct wait_queue_head *wq_head, struct wait_queue_entry *wq_entry)
 {
 	struct list_head *head = &wq_head->head;
 	struct wait_queue_entry *wq;
@@ -1236,13 +1247,6 @@ int woken_wake_bit_function(struct wait_queue_entry *wq_entry, unsigned mode, in
 int autoremove_wake_function(struct wait_queue_entry *wq_entry, unsigned mode, int sync, void *key);
 
 #ifdef __SAFE_C__
-static inline void *__safec_wait_priv_task(struct task_struct *t)
-{
-	__unsafe {
-		return t;
-	}
-}
-
 #define DEFINE_WAIT_FUNC(name, function)					\
 	struct wait_queue_entry name = {					\
 		.private	= __safec_wait_priv_task(current),		\

@@ -16,22 +16,102 @@ static inline __wsum csum_finalize_sum(u64 temp64)
 	return (__force __wsum)((temp64 + ror64(temp64, 32)) >> 32);
 }
 
-static inline unsigned long update_csum_40b(unsigned long sum,
+__unsafe static inline unsigned long update_csum_40b(unsigned long sum,
 					    const unsigned long *__safec_counted_by(5) m)
 {
-	__unsafe {
-		asm("addq %1,%0\n\t"
-		     "adcq %2,%0\n\t"
-		     "adcq %3,%0\n\t"
-		     "adcq %4,%0\n\t"
-		     "adcq %5,%0\n\t"
-		     "adcq $0,%0"
-			:"+r" (sum)
-			:"m" (m[0]), "m" (m[1]), "m" (m[2]),
-			 "m" (m[3]), "m" (m[4]));
-	}
+	asm("addq %1,%0\n\t"
+	     "adcq %2,%0\n\t"
+	     "adcq %3,%0\n\t"
+	     "adcq %4,%0\n\t"
+	     "adcq %5,%0\n\t"
+	     "adcq $0,%0"
+		:"+r" (sum)
+		:"m" (m[0]), "m" (m[1]), "m" (m[2]),
+		 "m" (m[3]), "m" (m[4]));
 	return sum;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline const u8 *__bidi_indexable
+__csum_forge_buf(const void *buff, int len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, buff,
+					     len > 0 ? (size_t)len : 0);
+}
+
+__unsafe static __always_inline u64
+__csum_40b(u64 sum, const u8 *__bidi_indexable p)
+{
+	return update_csum_40b(sum,
+		__unsafe_forge_bidi_indexable(const unsigned long *, p, 40));
+}
+
+__unsafe static __always_inline u64 __csum_add_carry(u64 a, u64 b)
+{
+	asm("addq %1,%0\n\t"
+	    "adcq $0,%0"
+	    : "+r" (a) : "r" (b));
+	return a;
+}
+
+__unsafe static __always_inline u64
+__csum_32b(u64 sum, const u8 *__bidi_indexable p)
+{
+	typedef const char csum_b32[32];
+
+	asm("addq 0*8(%[src]),%[res]\n\t"
+	    "adcq 1*8(%[src]),%[res]\n\t"
+	    "adcq 2*8(%[src]),%[res]\n\t"
+	    "adcq 3*8(%[src]),%[res]\n\t"
+	    "adcq $0,%[res]"
+	    : [res] "+r"(sum)
+	    : [src] "r"((unsigned long)p),
+	      "m"(*__unsafe_forge_single(csum_b32 *, p)));
+	return sum;
+}
+
+__unsafe static __always_inline u64
+__csum_16b(u64 sum, const u8 *__bidi_indexable p)
+{
+	typedef const char csum_b16[16];
+
+	asm("addq 0*8(%[src]),%[res]\n\t"
+	    "adcq 1*8(%[src]),%[res]\n\t"
+	    "adcq $0,%[res]"
+	    : [res] "+r"(sum)
+	    : [src] "r"((unsigned long)p),
+	      "m"(*__unsafe_forge_single(csum_b16 *, p)));
+	return sum;
+}
+
+__unsafe static __always_inline u64
+__csum_8b(u64 sum, const u8 *__bidi_indexable p)
+{
+	typedef const char csum_b8[8];
+
+	asm("addq 0*8(%[src]),%[res]\n\t"
+	    "adcq $0,%[res]"
+	    : [res] "+r"(sum)
+	    : [src] "r"((unsigned long)p),
+	      "m"(*__unsafe_forge_single(csum_b8 *, p)));
+	return sum;
+}
+
+__unsafe static __always_inline u64
+__csum_tail(u64 sum, const u8 *__bidi_indexable p, int len)
+{
+	unsigned int shift = (-len << 3) & 63;
+	unsigned long trail;
+
+	trail = (load_unaligned_zeropad(__unsafe_forge_single(const void *, p)) << shift) >> shift;
+
+	asm("addq %[trail],%[res]\n\t"
+	    "adcq $0,%[res]"
+	    : [res] "+r"(sum)
+	    : [trail] "r"(trail));
+	return sum;
+}
+#endif
 
 /*
  * Do a checksum on an arbitrary memory area.
@@ -48,32 +128,19 @@ __wsum csum_partial(const void *buff, int len, __wsum sum)
 {
 	u64 temp64 = (__force u64)sum;
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable p;
-
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(const u8 *, buff,
-						  len > 0 ? (size_t)len : 0);
-	}
+	const u8 *__bidi_indexable p = __csum_forge_buf(buff, len);
 
 	/* Do two 40-byte chunks in parallel to get better ILP */
 	if (likely(len >= 80)) {
 		u64 temp64_2 = 0;
 		do {
-			__unsafe {
-				temp64 = update_csum_40b(temp64,
-					__unsafe_forge_bidi_indexable(const unsigned long *, p, 40));
-				temp64_2 = update_csum_40b(temp64_2,
-					__unsafe_forge_bidi_indexable(const unsigned long *, p + 40, 40));
-			}
+			temp64 = __csum_40b(temp64, p);
+			temp64_2 = __csum_40b(temp64_2, p + 40);
 			p += 80;
 			len -= 80;
 		} while (len >= 80);
 
-		__unsafe {
-			asm("addq %1,%0\n\t"
-			    "adcq $0,%0"
-			    :"+r" (temp64): "r" (temp64_2));
-		}
+		temp64 = __csum_add_carry(temp64, temp64_2);
 	}
 
 	/*
@@ -81,10 +148,7 @@ __wsum csum_partial(const void *buff, int len, __wsum sum)
 	 * early for that exact case without checking the tail bytes.
 	 */
 	if (len >= 40) {
-		__unsafe {
-			temp64 = update_csum_40b(temp64,
-				__unsafe_forge_bidi_indexable(const unsigned long *, p, 40));
-		}
+		temp64 = __csum_40b(temp64, p);
 		len -= 40;
 		if (!len)
 			return csum_finalize_sum(temp64);
@@ -92,58 +156,19 @@ __wsum csum_partial(const void *buff, int len, __wsum sum)
 	}
 
 	if (len & 32) {
-		typedef const char csum_b32[32];
-
-		__unsafe {
-			asm("addq 0*8(%[src]),%[res]\n\t"
-			    "adcq 1*8(%[src]),%[res]\n\t"
-			    "adcq 2*8(%[src]),%[res]\n\t"
-			    "adcq 3*8(%[src]),%[res]\n\t"
-			    "adcq $0,%[res]"
-			    : [res] "+r"(temp64)
-			    : [src] "r"((unsigned long)p),
-			      "m"(*__unsafe_forge_single(csum_b32 *, p)));
-		}
+		temp64 = __csum_32b(temp64, p);
 		p += 32;
 	}
 	if (len & 16) {
-		typedef const char csum_b16[16];
-
-		__unsafe {
-			asm("addq 0*8(%[src]),%[res]\n\t"
-			    "adcq 1*8(%[src]),%[res]\n\t"
-			    "adcq $0,%[res]"
-			    : [res] "+r"(temp64)
-			    : [src] "r"((unsigned long)p),
-			      "m"(*__unsafe_forge_single(csum_b16 *, p)));
-		}
+		temp64 = __csum_16b(temp64, p);
 		p += 16;
 	}
 	if (len & 8) {
-		typedef const char csum_b8[8];
-
-		__unsafe {
-			asm("addq 0*8(%[src]),%[res]\n\t"
-			    "adcq $0,%[res]"
-			    : [res] "+r"(temp64)
-			    : [src] "r"((unsigned long)p),
-			      "m"(*__unsafe_forge_single(csum_b8 *, p)));
-		}
+		temp64 = __csum_8b(temp64, p);
 		p += 8;
 	}
-	if (len & 7) {
-		unsigned int shift = (-len << 3) & 63;
-		unsigned long trail;
-
-		__unsafe {
-			trail = (load_unaligned_zeropad(__unsafe_forge_single(const void *, p)) << shift) >> shift;
-
-			asm("addq %[trail],%[res]\n\t"
-			    "adcq $0,%[res]"
-			    : [res] "+r"(temp64)
-			    : [trail] "r"(trail));
-		}
-	}
+	if (len & 7)
+		temp64 = __csum_tail(temp64, p, len);
 #else
 	/* Do two 40-byte chunks in parallel to get better ILP */
 	if (likely(len >= 80)) {

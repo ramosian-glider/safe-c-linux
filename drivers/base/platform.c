@@ -37,9 +37,19 @@
 #include "power/power.h"
 
 /* For automatically allocated device IDs */
+#ifdef __SAFE_C__
+__unsafe static struct ida platform_devid_ida = {
+	.xa = {
+		.xa_lock = __SPIN_LOCK_INITIALIZER(platform_devid_ida.xa.xa_lock),
+		.xa_flags = IDA_INIT_FLAGS,
+		.xa_head = NULL,
+	},
+};
+#else
 static DEFINE_IDA(platform_devid_ida);
+#endif
 
-struct device platform_bus = {
+__unsafe struct device platform_bus = {
 	.init_name	= "platform",
 };
 EXPORT_SYMBOL_GPL(platform_bus);
@@ -140,7 +150,8 @@ EXPORT_SYMBOL_GPL(platform_get_mem_or_io);
  */
 void __iomem *
 devm_platform_get_and_ioremap_resource(struct platform_device *pdev,
-				       unsigned int index, struct resource **res)
+				       unsigned int index,
+				       struct resource *_Unchecked *res)
 {
 	struct resource *r;
 
@@ -236,7 +247,7 @@ static const struct cpumask *get_irq_affinity(struct platform_device *dev,
  * Return: non-zero interrupt number on success, negative error number on failure.
  */
 int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
-			      const struct cpumask **affinity)
+			      const struct cpumask *_Unchecked *affinity)
 {
 	int ret;
 #ifdef CONFIG_SPARC
@@ -453,7 +464,7 @@ int devm_platform_get_irqs_affinity(struct platform_device *dev,
 				    struct irq_affinity *affd,
 				    unsigned int minvec,
 				    unsigned int maxvec,
-				    int **irqs)
+				    int *_Unchecked *irqs)
 {
 #ifdef __SAFE_C__
 	struct irq_affinity_devres *__single ptr;
@@ -681,7 +692,7 @@ EXPORT_SYMBOL_GPL(platform_get_irq_byname_optional);
  *
  * Return: 0 on success, negative error number on failure.
  */
-int platform_add_devices(struct platform_device **devs, int num)
+int platform_add_devices(struct platform_device *_Unchecked *devs, int num)
 {
 	int i, ret = 0;
 #ifdef __SAFE_C__
@@ -1340,7 +1351,7 @@ int __init_or_module __platform_driver_probe(struct platform_driver *drv,
 
 	if (drv->driver.probe_type == PROBE_PREFER_ASYNCHRONOUS) {
 		pr_err("%s: drivers registered with %s can not be probed asynchronously\n",
-		       drv->driver.name, __func__);
+		       drv->driver.name, (const char *__null_terminated)__func__);
 		return -EINVAL;
 	}
 
@@ -1471,7 +1482,7 @@ EXPORT_SYMBOL_GPL(__platform_create_bundle);
  *
  * Returns: 0 on success or a negative error code on failure.
  */
-int __platform_register_drivers(struct platform_driver * const *drivers,
+int __platform_register_drivers(struct platform_driver *_Unchecked const *drivers,
 				unsigned int count, struct module *owner, const char *mod_name)
 {
 	unsigned int i;
@@ -1539,7 +1550,7 @@ EXPORT_SYMBOL_GPL(__platform_register_drivers);
  * to complement an earlier call to platform_register_drivers(). Drivers are
  * unregistered in the reverse order in which they were registered.
  */
-void platform_unregister_drivers(struct platform_driver * const *drivers,
+void platform_unregister_drivers(struct platform_driver *_Unchecked const *drivers,
 				 unsigned int count)
 {
 #ifdef __SAFE_C__
@@ -1758,15 +1769,52 @@ static ssize_t modalias_show(struct device *dev,
 
 	return sysfs_emit(buf, "platform:%s\n", pdev->name);
 }
-static DEVICE_ATTR_RO(modalias);
+__unsafe static DEVICE_ATTR_RO(modalias);
 
 static ssize_t numa_node_show(struct device *dev,
 			      struct device_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%d\n", dev_to_node(dev));
 }
-static DEVICE_ATTR_RO(numa_node);
+__unsafe static DEVICE_ATTR_RO(numa_node);
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct attribute *_Unchecked attrs[3];
+} platform_dev_attrs_box = {
+	{
+		&dev_attr_modalias.attr,
+		&dev_attr_numa_node.attr,
+		NULL,
+	}
+};
+
+static umode_t platform_dev_attrs_visible(struct kobject *kobj,
+					  struct attribute *a, int n)
+{
+	struct device *dev = container_of(kobj, typeof(*dev), kobj);
+
+	if (a == &dev_attr_numa_node.attr && dev_to_node(dev) == NUMA_NO_NODE)
+		return 0;
+
+	return a->mode;
+}
+
+__unsafe static struct attribute_group platform_dev_group = {
+	.is_visible = platform_dev_attrs_visible,
+};
+
+static const struct attribute_group *const platform_dev_groups[] = {
+	&platform_dev_group,
+	NULL,
+};
+
+__unsafe static inline void platform_bind_dev_attrs(void)
+{
+	platform_dev_group.attrs_const =
+		(const struct attribute *const *)platform_dev_attrs_box.attrs;
+}
+#else
 static struct attribute *platform_dev_attrs[] = {
 	&dev_attr_modalias.attr,
 	&dev_attr_numa_node.attr,
@@ -1789,6 +1837,8 @@ static const struct attribute_group platform_dev_group = {
 	.is_visible = platform_dev_attrs_visible,
 };
 __ATTRIBUTE_GROUPS(platform_dev);
+#define platform_bind_dev_attrs() do {} while (0)
+#endif
 
 /**
  * platform_match - bind platform device to platform driver.
@@ -1995,6 +2045,7 @@ int __init platform_bus_init(void)
 	int error;
 
 	early_platform_cleanup();
+	platform_bind_dev_attrs();
 
 	error = device_register(&platform_bus);
 	if (error) {

@@ -327,7 +327,7 @@ static int serio_queue_event(void *object, struct module *__safec_nullable owner
 	event->owner = owner;
 
 	list_add_tail(&event->node, &serio_event_list);
-	queue_work(__safec_wq_nonnull(system_long_wq), &serio_event_work);
+	__unsafe { queue_work(__safec_wq_nonnull(system_long_wq), &serio_event_work); }
 
 	return 0;
 }

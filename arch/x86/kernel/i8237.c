@@ -45,7 +45,7 @@ static const struct syscore_ops i8237_syscore_ops = {
 	.resume		= i8237A_resume,
 };
 
-static struct syscore i8237_syscore = {
+__unsafe static struct syscore i8237_syscore = {
 	.ops = &i8237_syscore_ops,
 };
 
@@ -74,7 +74,7 @@ static int __init i8237A_init_ops(void)
 	if (x86_pnpbios_disabled() && dmi_get_bios_year() >= 2017)
 		return -ENODEV;
 
-	register_syscore(&i8237_syscore);
+	__unsafe { register_syscore(&i8237_syscore); }
 	return 0;
 }
 device_initcall(i8237A_init_ops);

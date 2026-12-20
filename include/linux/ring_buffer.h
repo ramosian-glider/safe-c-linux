@@ -226,8 +226,6 @@ bool ring_buffer_time_stamp_abs(struct trace_buffer *buffer);
 size_t ring_buffer_nr_dirty_pages(struct trace_buffer *buffer, int cpu);
 
 struct buffer_data_read_page;
-int ring_buffer_alloc_read_page(struct trace_buffer *buffer, int cpu,
-				struct buffer_data_read_page **rpage);
 void ring_buffer_free_read_page(struct trace_buffer *buffer, int cpu,
 				struct buffer_data_read_page *page);
 int ring_buffer_read_page(struct trace_buffer *buffer,
@@ -330,12 +328,7 @@ static inline size_t trace_buffer_desc_size(size_t buffer_size, unsigned int nr_
 	     (__cpu) < (__trace_pdesc)->nr_cpus;				\
 	     (__cpu)++, __pdesc = __next_ring_buffer_desc(__pdesc))
 
-struct ring_buffer_remote {
-	struct trace_buffer_desc	*desc;
-	int				(*swap_reader_page)(unsigned int cpu, void *priv);
-	int				(*reset)(unsigned int cpu, void *priv);
-	void				*priv;
-};
+struct ring_buffer_remote;
 
 int ring_buffer_poll_remote(struct trace_buffer *buffer, int cpu);
 
@@ -348,4 +341,19 @@ __ring_buffer_alloc_remote(struct ring_buffer_remote *remote,
 	static struct lock_class_key __key;			\
 	__ring_buffer_alloc_remote(remote, &__key);		\
 })
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+int ring_buffer_alloc_read_page(struct trace_buffer *buffer, int cpu,
+				struct buffer_data_read_page **rpage);
+
+struct ring_buffer_remote {
+	struct trace_buffer_desc	*desc;
+	int				(*swap_reader_page)(unsigned int cpu, void *priv);
+	int				(*reset)(unsigned int cpu, void *priv);
+	void				*priv;
+};
+
 #endif /* _LINUX_RING_BUFFER_H */

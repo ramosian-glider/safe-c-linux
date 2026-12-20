@@ -20,26 +20,6 @@ struct time_namespace;
 struct user_namespace;
 struct uts_namespace;
 
-extern struct cgroup_namespace init_cgroup_ns;
-extern struct ipc_namespace init_ipc_ns;
-extern struct mnt_namespace init_mnt_ns;
-extern struct net init_net;
-extern struct pid_namespace init_pid_ns;
-extern struct time_namespace init_time_ns;
-extern struct user_namespace init_user_ns;
-extern struct uts_namespace init_uts_ns;
-
-extern const struct proc_ns_operations cgroupns_operations;
-extern const struct proc_ns_operations ipcns_operations;
-extern const struct proc_ns_operations mntns_operations;
-extern const struct proc_ns_operations netns_operations;
-extern const struct proc_ns_operations pidns_operations;
-extern const struct proc_ns_operations pidns_for_children_operations;
-extern const struct proc_ns_operations timens_operations;
-extern const struct proc_ns_operations timens_for_children_operations;
-extern const struct proc_ns_operations userns_operations;
-extern const struct proc_ns_operations utsns_operations;
-
 /*
  * Namespace lifetimes are managed via a two-tier reference counting model:
  *
@@ -113,11 +93,11 @@ struct ns_common {
 		refcount_t __ns_ref; /* do not use directly */
 	} ____cacheline_aligned_in_smp;
 	u32 ns_type;
-	struct dentry *__safec_nullable stashed;
-	const struct proc_ns_operations *ops;
+	struct dentry *_Unchecked __safec_nullable stashed;
+	const struct proc_ns_operations *_Unchecked ops;
 	unsigned int inum;
 #ifdef CONFIG_SECURITY
-	void *ns_security;
+	void *_Unchecked ns_security;
 #endif
 	struct ns_tree;
 	struct rcu_head ns_rcu;
@@ -225,5 +205,29 @@ struct ns_common {
 #define _NS_TYPE_ASSOC(struct_name, flag) , struct struct_name *: (flag)
 
 #define ns_common_type(__ns) _Generic(__safec_ns_generic_expr(__ns) FOR_EACH_NS_TYPE(_NS_TYPE_ASSOC))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct cgroup_namespace init_cgroup_ns;
+extern struct ipc_namespace init_ipc_ns;
+extern struct mnt_namespace init_mnt_ns;
+extern struct net init_net;
+extern struct pid_namespace init_pid_ns;
+extern struct time_namespace init_time_ns;
+extern struct user_namespace init_user_ns;
+extern struct uts_namespace init_uts_ns;
+
+extern const struct proc_ns_operations cgroupns_operations;
+extern const struct proc_ns_operations ipcns_operations;
+extern const struct proc_ns_operations mntns_operations;
+extern const struct proc_ns_operations netns_operations;
+extern const struct proc_ns_operations pidns_operations;
+extern const struct proc_ns_operations pidns_for_children_operations;
+extern const struct proc_ns_operations timens_operations;
+extern const struct proc_ns_operations timens_for_children_operations;
+extern const struct proc_ns_operations userns_operations;
+extern const struct proc_ns_operations utsns_operations;
 
 #endif /* _LINUX_NS_COMMON_TYPES_H */

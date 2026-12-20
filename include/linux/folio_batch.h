@@ -25,6 +25,14 @@ struct folio;
  * folio_batch store "exceptional" entries in it which can be removed
  * by calling folio_batch_remove_exceptionals().
  */
+struct folio_batch;
+
+void __folio_batch_release(struct folio_batch *fbatch);
+void folio_batch_remove_exceptionals(struct folio_batch *fbatch);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 struct folio_batch {
 	unsigned char nr;
 	unsigned char i;
@@ -93,13 +101,10 @@ static inline struct folio *__safec_nullable folio_batch_next(struct folio_batch
 	return fbatch->folios[fbatch->i++];
 }
 
-void __folio_batch_release(struct folio_batch *fbatch);
-
 static inline void folio_batch_release(struct folio_batch *fbatch)
 {
 	if (folio_batch_count(fbatch))
 		__folio_batch_release(fbatch);
 }
 
-void folio_batch_remove_exceptionals(struct folio_batch *fbatch);
 #endif /* _LINUX_FOLIO_BATCH_H */

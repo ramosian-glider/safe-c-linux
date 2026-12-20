@@ -61,7 +61,7 @@ static inline int early_cpu_to_node(int cpu)
 #endif /* !CONFIG_DEBUG_PER_CPU_MAPS */
 
 /* Mappings between node number and cpus on that node. */
-extern cpumask_var_t node_to_cpumask_map[MAX_NUMNODES];
+extern cpumask_var_t node_to_cpumask_map __unsafe [MAX_NUMNODES];
 
 #ifdef CONFIG_DEBUG_PER_CPU_MAPS
 extern const struct cpumask *cpumask_of_node(int node);
@@ -125,7 +125,7 @@ struct x86_topology_system {
 	unsigned int	dom_size[TOPO_MAX_DOMAIN];
 };
 
-extern struct x86_topology_system x86_topo_system;
+extern struct x86_topology_system x86_topo_system __unsafe;
 
 static inline unsigned int topology_get_domain_size(enum x86_topology_domains dom)
 {
@@ -150,12 +150,12 @@ extern const struct cpumask *cpu_clustergroup_mask(int cpu);
 
 #define topology_amd_node_id(cpu)		(cpu_data(cpu).topo.amd_node_id)
 
-extern unsigned int __max_dies_per_package;
-extern unsigned int __max_logical_packages;
-extern unsigned int __max_threads_per_core;
-extern unsigned int __num_threads_per_package;
-extern unsigned int __num_cores_per_package;
-extern unsigned int __num_nodes_per_package;
+extern unsigned int __max_dies_per_package __unsafe;
+extern unsigned int __max_logical_packages __unsafe;
+extern unsigned int __max_threads_per_core __unsafe;
+extern unsigned int __num_threads_per_package __unsafe;
+extern unsigned int __num_cores_per_package __unsafe;
+extern unsigned int __num_nodes_per_package __unsafe;
 
 struct cpuinfo_x86;
 
@@ -209,7 +209,7 @@ static inline int topology_phys_to_logical_pkg(unsigned int pkg)
 				       TOPO_PKG_DOMAIN);
 }
 
-extern int __max_smt_threads;
+extern int __max_smt_threads __unsafe;
 
 static inline int topology_max_smt_threads(void)
 {
@@ -218,7 +218,7 @@ static inline int topology_max_smt_threads(void)
 
 #include <linux/cpu_smt.h>
 
-extern unsigned int __amd_nodes_per_pkg;
+extern unsigned int __amd_nodes_per_pkg __unsafe;
 
 static inline unsigned int topology_amd_nodes_per_pkg(void)
 {
@@ -231,8 +231,12 @@ static inline int topology_max_smt_threads(void) { return 1; }
 static inline unsigned int topology_amd_nodes_per_pkg(void) { return 1; }
 #endif /* !CONFIG_SMP */
 
-extern struct cpumask __cpu_primary_thread_mask;
+extern struct cpumask __cpu_primary_thread_mask __unsafe;
+#ifdef __SAFE_C__
+#define cpu_primary_thread_mask (&__cpu_primary_thread_mask)
+#else
 #define cpu_primary_thread_mask ((const struct cpumask *)&__cpu_primary_thread_mask)
+#endif
 
 /**
  * topology_is_primary_thread - Check whether CPU is the primary SMT thread
@@ -262,14 +266,14 @@ struct pci_bus;
 int x86_pci_root_bus_node(int bus);
 void x86_pci_root_bus_resources(int bus, struct list_head *resources);
 
-extern bool x86_topology_update;
+extern bool x86_topology_update __unsafe;
 
 #ifdef CONFIG_SCHED_MC_PRIO
 #include <asm/percpu.h>
 #include <linux/cache.h>
 
 DECLARE_PER_CPU_READ_MOSTLY(int, sched_core_priority);
-extern bool __read_mostly sysctl_sched_itmt_enabled;
+extern bool __read_mostly sysctl_sched_itmt_enabled __unsafe;
 
 /* Interface to set priority of a cpu */
 void sched_set_itmt_core_prio(int prio, int core_cpu);

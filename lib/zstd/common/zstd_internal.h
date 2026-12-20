@@ -164,12 +164,6 @@ static UNUSED_ATTR const U32 OF_defaultNormLog = OF_DEFAULTNORMLOG;
 static void ZSTD_copy8(void* dst, const void* src) {
 #if defined(ZSTD_ARCH_ARM_NEON)
     vst1_u8((uint8_t*)dst, vld1_u8((const uint8_t*)src));
-#elif defined(__SAFE_C__)
-    __unsafe {
-        ZSTD_memcpy(__unsafe_forge_bidi_indexable(void*, dst, 8),
-                    __unsafe_forge_bidi_indexable(const void*, src, 8),
-                    8);
-    }
 #else
     ZSTD_memcpy(dst, src, 8);
 #endif
@@ -185,13 +179,7 @@ static void ZSTD_copy16(void* dst, const void* src) {
     vst1q_u8((uint8_t*)dst, vld1q_u8((const uint8_t*)src));
 #elif defined(ZSTD_ARCH_X86_SSE2)
     _mm_storeu_si128((__m128i*)dst, _mm_loadu_si128((const __m128i*)src));
-#elif defined(__SAFE_C__)
-    __unsafe {
-        ZSTD_memmove(__unsafe_forge_bidi_indexable(void*, dst, 16),
-                     __unsafe_forge_bidi_indexable(const void*, src, 16),
-                     16);
-    }
-#elif defined(__clang__)
+#elif defined(__clang__) || defined(__SAFE_C__)
     ZSTD_memmove(dst, src, 16);
 #else
     /* ZSTD_memmove is not inlined properly by gcc */
@@ -218,7 +206,7 @@ typedef enum {
  *         - ZSTD_overlap_src_before_dst: The src and dst may overlap, but they MUST be at least 8 bytes apart.
  *           The src buffer must be before the dst buffer.
  */
-MEM_STATIC FORCE_INLINE_ATTR
+__unsafe MEM_STATIC FORCE_INLINE_ATTR
 void ZSTD_wildcopy(void* dst, const void* src, ptrdiff_t length, ZSTD_overlap_e const ovtype)
 {
 #ifdef __SAFE_C__
@@ -289,15 +277,11 @@ void ZSTD_wildcopy(void* dst, const void* src, ptrdiff_t length, ZSTD_overlap_e 
 #endif
 }
 
-MEM_STATIC size_t ZSTD_limitCopy(void* dst, size_t dstCapacity, const void* src, size_t srcSize)
+MEM_STATIC size_t ZSTD_limitCopy(void* __safec_nullable dst, size_t dstCapacity, const void* __safec_nullable src, size_t srcSize)
 {
     size_t const length = MIN(dstCapacity, srcSize);
     if (length > 0) {
-        __unsafe {
-            ZSTD_memcpy(__unsafe_forge_bidi_indexable(void*, dst, length),
-                        __unsafe_forge_bidi_indexable(const void*, src, length),
-                        length);
-        }
+        ZSTD_memcpy(dst, src, length);
     }
     return length;
 }

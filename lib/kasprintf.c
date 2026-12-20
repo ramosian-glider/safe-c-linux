@@ -12,26 +12,21 @@
 #include <linux/string.h>
 
 /* Simplified asprintf. */
-char *kvasprintf(gfp_t gfp, const char *fmt, va_list ap)
+__unsafe char *kvasprintf(gfp_t gfp, const char *fmt, va_list ap)
 {
 	unsigned int first, second;
 	char *__single __safec_nullable p;
 	va_list aq;
 
 	va_copy(aq, ap);
-	__unsafe {
-		first = vsnprintf(__unsafe_forge_single(char *, NULL), 0, fmt, aq);
-	}
+	first = vsnprintf(__unsafe_forge_single(char *, NULL), 0, fmt, aq);
 	va_end(aq);
 
-	p = kmalloc_track_caller(first+1, gfp);
-	if (!p) {
-		__unsafe {
-			return __unsafe_forge_single(char *, NULL);
-		}
-	}
+	p = kmalloc_track_caller(first + 1, gfp);
+	if (!p)
+		return __unsafe_forge_single(char *, NULL);
 
-	second = vsnprintf(p, first+1, fmt, ap);
+	second = vsnprintf(p, first + 1, fmt, ap);
 	WARN(first != second, "different return values (%u and %u) from vsnprintf(\"%s\", ...)",
 	     first, second, fmt);
 
@@ -45,30 +40,22 @@ EXPORT_SYMBOL(kvasprintf);
  * allocation and string copy. In any case, the return value should be
  * freed using kfree_const().
  */
-const char *kvasprintf_const(gfp_t gfp, const char *fmt, va_list ap)
+__unsafe const char *kvasprintf_const(gfp_t gfp, const char *fmt, va_list ap)
 {
 	if (!strchr(fmt, '%'))
 		return kstrdup_const(fmt, gfp);
 	if (!strcmp(fmt, "%s")) {
-#ifdef __SAFE_C__
-		__unsafe {
-			const char *__null_terminated s =
-				__unsafe_forge_null_terminated(const char *,
-							       va_arg(ap, const char *));
-			return kstrdup_const(s, gfp);
-		}
-#else
-		return kstrdup_const(va_arg(ap, const char*), gfp);
-#endif
+		const char *__null_terminated s =
+			__unsafe_forge_null_terminated(const char *,
+						       va_arg(ap, const char *));
+		return kstrdup_const(s, gfp);
 	}
-	__unsafe {
-		return __unsafe_forge_null_terminated(const char *,
-						       kvasprintf(gfp, fmt, ap));
-	}
+	return __unsafe_forge_null_terminated(const char *,
+					       kvasprintf(gfp, fmt, ap));
 }
 EXPORT_SYMBOL(kvasprintf_const);
 
-char *kasprintf(gfp_t gfp, const char *fmt, ...)
+__unsafe char *kasprintf(gfp_t gfp, const char *fmt, ...)
 {
 	va_list ap;
 	char *__single p;

@@ -9,6 +9,10 @@
 #include <asm/irq_regs.h>
 
 #ifndef ARCH_HAS_OWN_IRQ_REGS
+#ifdef __SAFE_C__
+DEFINE_PER_CPU(unsigned long, __irq_regs);
+#else
 DEFINE_PER_CPU(struct pt_regs *__safec_nullable, __irq_regs);
+#endif
 EXPORT_PER_CPU_SYMBOL(__irq_regs);
 #endif

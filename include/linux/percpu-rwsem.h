@@ -12,7 +12,7 @@
 
 struct percpu_rw_semaphore {
 	struct rcu_sync		rss;
-	unsigned int __percpu	*__safec_nullable read_count;
+	unsigned int __percpu	*_Unchecked __safec_nullable read_count;
 	struct rcuwait		writer;
 	wait_queue_head_t	waiters;
 	atomic_t		block;
@@ -45,6 +45,24 @@ is_static struct percpu_rw_semaphore name = {				\
 
 extern bool __percpu_down_read(struct percpu_rw_semaphore *, bool, bool);
 
+#ifdef __SAFE_C__
+__unsafe static inline void __safec_percpu_read_count_inc(struct percpu_rw_semaphore *sem)
+{
+	unsigned int __percpu *__safec_nullable rc = sem->read_count;
+
+	if (likely(rc))
+		this_cpu_inc(*rc);
+}
+
+__unsafe static inline void __safec_percpu_read_count_dec(struct percpu_rw_semaphore *sem)
+{
+	unsigned int __percpu *__safec_nullable rc = sem->read_count;
+
+	if (likely(rc))
+		this_cpu_dec(*rc);
+}
+#endif
+
 static inline void percpu_down_read_internal(struct percpu_rw_semaphore *sem,
 					     bool freezable)
 {
@@ -62,16 +80,24 @@ static inline void percpu_down_read_internal(struct percpu_rw_semaphore *sem,
 	 * anything we did within this RCU-sched read-size critical section.
 	 */
 	if (likely(rcu_sync_is_idle(&sem->rss))) {
+#ifdef __SAFE_C__
+		__safec_percpu_read_count_inc(sem);
+#else
 		unsigned int __percpu *__safec_nullable rc = sem->read_count;
 		if (likely(rc))
 			this_cpu_inc(*rc);
+#endif
 	} else
 		__percpu_down_read(sem, false, freezable); /* Unconditional memory barrier */
 	/*
 	 * The preempt_enable() prevents the compiler from
 	 * bleeding the critical section out.
 	 */
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 }
 
 static inline void percpu_down_read(struct percpu_rw_semaphore *sem)
@@ -94,12 +120,20 @@ static inline bool percpu_down_read_trylock(struct percpu_rw_semaphore *sem)
 	 * Same as in percpu_down_read().
 	 */
 	if (likely(rcu_sync_is_idle(&sem->rss))) {
+#ifdef __SAFE_C__
+		__safec_percpu_read_count_inc(sem);
+#else
 		unsigned int __percpu *__safec_nullable rc = sem->read_count;
 		if (likely(rc))
 			this_cpu_inc(*rc);
+#endif
 	} else
 		ret = __percpu_down_read(sem, true, false); /* Unconditional memory barrier */
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 	/*
 	 * The barrier() from preempt_enable() prevents the compiler from
 	 * bleeding the critical section out.
@@ -122,13 +156,21 @@ static inline void percpu_up_read(struct percpu_rw_semaphore *sem)
 	 * Same as in percpu_down_read().
 	 */
 	if (likely(rcu_sync_is_idle(&sem->rss))) {
+#ifdef __SAFE_C__
+		__safec_percpu_read_count_dec(sem);
+#else
 		unsigned int __percpu *__safec_nullable rc = sem->read_count;
 		if (likely(rc))
 			this_cpu_dec(*rc);
+#endif
 	} else {
 		__percpu_up_read(sem);
 	}
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 }
 
 extern bool percpu_is_read_locked(struct percpu_rw_semaphore *);
@@ -152,11 +194,19 @@ extern int __percpu_init_rwsem(struct percpu_rw_semaphore *,
 
 extern void percpu_free_rwsem(struct percpu_rw_semaphore *);
 
+#ifdef __SAFE_C__
+#define percpu_init_rwsem(sem)					\
+({								\
+	__unsafe static struct lock_class_key rwsem_key;	\
+	__percpu_init_rwsem(sem, #sem, &rwsem_key);		\
+})
+#else
 #define percpu_init_rwsem(sem)					\
 ({								\
 	static struct lock_class_key rwsem_key;			\
 	__percpu_init_rwsem(sem, #sem, &rwsem_key);		\
 })
+#endif
 
 #define percpu_rwsem_is_write_held(sem)	lockdep_is_held_type(sem, 0)
 #define percpu_rwsem_is_held(sem)	lockdep_is_held(sem)

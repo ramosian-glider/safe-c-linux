@@ -279,9 +279,11 @@ static inline bool within_cpu_entry(unsigned long addr, unsigned long end)
 			sizeof(unsigned long) * nr_cpu_ids))
 		return true;
 #else
-	if (within_area(addr, end, (unsigned long)&pcpu_unit_offsets,
-			sizeof(pcpu_unit_offsets)))
-		return true;
+	__unsafe {
+		if (within_area(addr, end, (unsigned long)&pcpu_unit_offsets,
+				sizeof(pcpu_unit_offsets)))
+			return true;
+	}
 #endif
 
 	for_each_possible_cpu(cpu) {

@@ -30,8 +30,8 @@
 struct folio_queue {
 	struct folio_batch	vec;		/* Folios in the queue segment */
 	u8			orders[FOLIO_BATCH_SIZE]; /* Order of each folio */
-	struct folio_queue	*next;		/* Next queue segment or NULL */
-	struct folio_queue	*prev;		/* Previous queue segment of NULL */
+	struct folio_queue	*_Unchecked next;	/* Next queue segment or NULL */
+	struct folio_queue	*_Unchecked prev;	/* Previous queue segment of NULL */
 	unsigned long		marks;		/* 1-bit mark per folio */
 	unsigned long		marks2;		/* Second 1-bit mark per folio */
 #if FOLIO_BATCH_SIZE > BITS_PER_LONG
@@ -40,6 +40,19 @@ struct folio_queue {
 	unsigned int		rreq_id;
 	unsigned int		debug_id;
 };
+
+__unsafe static __always_inline void
+__folioq_batch_init(struct folio_batch *vec)
+{
+	folio_batch_init(vec);
+}
+
+__unsafe static __always_inline void
+__folioq_set_slot(struct folio_queue *folioq, unsigned int slot,
+		  struct folio *folio)
+{
+	folioq->vec.folios[slot] = folio;
+}
 
 /**
  * folioq_init - Initialise a folio queue segment
@@ -52,7 +65,7 @@ struct folio_queue {
  */
 static inline void folioq_init(struct folio_queue *folioq, unsigned int rreq_id)
 {
-	folio_batch_init(&folioq->vec);
+	__folioq_batch_init(&folioq->vec);
 	__unsafe {
 		folioq->next = NULL;
 		folioq->prev = NULL;
@@ -82,7 +95,7 @@ static inline unsigned int folioq_nr_slots(const struct folio_queue *folioq)
  * Query the number of folios that have been added to a folio queue segment.
  * Note that this is not decreased as folios are removed from a segment.
  */
-static inline unsigned int folioq_count(struct folio_queue *folioq)
+__unsafe static inline unsigned int folioq_count(struct folio_queue *folioq)
 {
 	return folio_batch_count(&folioq->vec);
 }
@@ -195,7 +208,7 @@ static inline unsigned int folioq_append(struct folio_queue *folioq, struct foli
 {
 	unsigned int slot = folioq->vec.nr++;
 
-	folioq->vec.folios[slot] = folio;
+	__folioq_set_slot(folioq, slot, folio);
 	folioq->orders[slot] = folio_order(folio);
 	return slot;
 }
@@ -217,7 +230,7 @@ static inline unsigned int folioq_append_mark(struct folio_queue *folioq, struct
 {
 	unsigned int slot = folioq->vec.nr++;
 
-	folioq->vec.folios[slot] = folio;
+	__folioq_set_slot(folioq, slot, folio);
 	folioq->orders[slot] = folio_order(folio);
 	folioq_mark(folioq, slot);
 	return slot;

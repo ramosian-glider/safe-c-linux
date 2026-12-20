@@ -22,11 +22,15 @@
    module name. */
 #ifdef MODULE
 #define MODULE_PARAM_PREFIX /* empty */
+#ifndef __MODULE_INFO_PREFIX
 #define __MODULE_INFO_PREFIX /* empty */
+#endif
 #else
 #define MODULE_PARAM_PREFIX KBUILD_MODNAME "."
 /* We cannot use MODULE_PARAM_PREFIX because some modules override it. */
+#ifndef __MODULE_INFO_PREFIX
 #define __MODULE_INFO_PREFIX KBUILD_MODNAME "."
+#endif
 #endif
 
 /* Generic info of form tag = "info" */
@@ -86,36 +90,12 @@ enum {
 	KERNEL_PARAM_FL_HWPARAM	= (1 << 1),
 };
 
-struct kernel_param {
-	const char *name;
-	struct module *__safec_nullable mod;
-	const struct kernel_param_ops *ops;
-	const u16 perm;
-	s8 level;
-	u8 flags;
-	union {
-#ifdef __SAFE_C__
-		const void *_Unchecked __safec_nullable carg;
-		void *_Unchecked __safec_nullable arg;
-#else
-		void *arg;
-#endif
-		const struct kparam_string *str;
-		const struct kparam_array *arr;
-	};
-};
-
-#ifdef __SAFE_C__
-__unsafe
-extern const struct kernel_param __start___param[1], __stop___param[1];
-#else
-extern const struct kernel_param __start___param[], __stop___param[];
-#endif
+/* struct kernel_param and __start___param/__stop___param are defined at EOF under legacy mode. */
 
 /* Special one for strings we want to copy into */
 struct kparam_string {
 	unsigned int maxlen;
-	char *string;
+	char *_Unchecked string;
 };
 
 /* Special one for arrays */
@@ -123,9 +103,9 @@ struct kparam_array
 {
 	unsigned int max;
 	unsigned int elemsize;
-	unsigned int *num;
-	const struct kernel_param_ops *ops;
-	void *elem;
+	unsigned int *_Unchecked __safec_nullable num;
+	const struct kernel_param_ops *_Unchecked ops;
+	void *_Unchecked elem;
 };
 
 /**
@@ -668,6 +648,36 @@ static inline int module_param_sysfs_setup(struct module *mod,
 
 static inline void module_param_sysfs_remove(struct module *mod)
 { }
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct kernel_param {
+	const char *name;
+	struct module *__safec_nullable mod;
+	const struct kernel_param_ops *ops;
+	const u16 perm;
+	s8 level;
+	u8 flags;
+	union {
+#ifdef __SAFE_C__
+		const void *_Unchecked __safec_nullable carg;
+		void *_Unchecked __safec_nullable arg;
+#else
+		void *arg;
+#endif
+		const struct kparam_string *str;
+		const struct kparam_array *arr;
+	};
+};
+
+#ifdef __SAFE_C__
+__unsafe
+extern const struct kernel_param __start___param[1], __stop___param[1];
+#else
+extern const struct kernel_param __start___param[], __stop___param[];
 #endif
 
 #endif /* _LINUX_MODULE_PARAMS_H */

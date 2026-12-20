@@ -51,8 +51,8 @@ static __poll_t kmsg_poll(struct file *file, poll_table *wait)
 {
 	int unread;
 
-	poll_wait(file, &log_wait, wait);
 	__unsafe {
+		poll_wait(file, &log_wait, wait);
 		unread = do_syslog(SYSLOG_ACTION_SIZE_UNREAD, NULL, 0,
 				   SYSLOG_FROM_PROC);
 	}

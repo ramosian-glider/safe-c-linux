@@ -19,6 +19,12 @@
 context_lock_struct(__context_bitlock) { };
 #define __bitlock(bitnum, addr) ((struct __context_bitlock *)((bitnum) + (addr)))
 
+#ifdef __SAFE_C__
+#define __bit_spin_preempt_enable() __safec_preempt_enable()
+#else
+#define __bit_spin_preempt_enable() preempt_enable()
+#endif
+
 /*
  *  bit-based spin_lock()
  *
@@ -38,7 +44,7 @@ static __always_inline void bit_spin_lock(int bitnum, unsigned long *addr)
 	preempt_disable();
 #if defined(CONFIG_SMP) || defined(CONFIG_DEBUG_SPINLOCK)
 	while (unlikely(test_and_set_bit_lock(bitnum, addr))) {
-		preempt_enable();
+		__bit_spin_preempt_enable();
 		do {
 			cpu_relax();
 		} while (test_bit(bitnum, addr));
@@ -57,7 +63,7 @@ static __always_inline int bit_spin_trylock(int bitnum, unsigned long *addr)
 	preempt_disable();
 #if defined(CONFIG_SMP) || defined(CONFIG_DEBUG_SPINLOCK)
 	if (unlikely(test_and_set_bit_lock(bitnum, addr))) {
-		preempt_enable();
+		__bit_spin_preempt_enable();
 		return 0;
 	}
 #endif
@@ -77,7 +83,7 @@ static __always_inline void bit_spin_unlock(int bitnum, unsigned long *addr)
 #if defined(CONFIG_SMP) || defined(CONFIG_DEBUG_SPINLOCK)
 	clear_bit_unlock(bitnum, addr);
 #endif
-	preempt_enable();
+	__bit_spin_preempt_enable();
 	__release(__bitlock(bitnum, addr));
 }
 
@@ -95,7 +101,7 @@ static __always_inline void __bit_spin_unlock(int bitnum, unsigned long *addr)
 #if defined(CONFIG_SMP) || defined(CONFIG_DEBUG_SPINLOCK)
 	__clear_bit_unlock(bitnum, addr);
 #endif
-	preempt_enable();
+	__bit_spin_preempt_enable();
 	__release(__bitlock(bitnum, addr));
 }
 

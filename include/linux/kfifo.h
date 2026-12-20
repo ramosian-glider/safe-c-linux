@@ -51,7 +51,7 @@ struct __kfifo {
 	unsigned int	out;
 	unsigned int	mask;
 	unsigned int	esize;
-	void		*__safec_nullable data;
+	void		*_Unchecked __safec_nullable data;
 };
 
 #define __STRUCT_KFIFO_COMMON(datatype, recsize, ptrtype) \
@@ -81,23 +81,6 @@ struct __kfifo {
 
 #define STRUCT_KFIFO_PTR(type) \
 	struct __STRUCT_KFIFO_PTR(type, 0, type)
-
-/*
- * define compatibility "struct kfifo" for dynamic allocated fifos
- */
-struct kfifo __STRUCT_KFIFO_PTR(unsigned char, 0, void);
-
-#define STRUCT_KFIFO_REC_1(size) \
-	struct __STRUCT_KFIFO(unsigned char, size, 1, void)
-
-#define STRUCT_KFIFO_REC_2(size) \
-	struct __STRUCT_KFIFO(unsigned char, size, 2, void)
-
-/*
- * define kfifo_rec types
- */
-struct kfifo_rec_ptr_1 __STRUCT_KFIFO_PTR(unsigned char, 1, void);
-struct kfifo_rec_ptr_2 __STRUCT_KFIFO_PTR(unsigned char, 2, void);
 
 /*
  * helper macro to distinguish between real in place fifo where the fifo
@@ -1430,5 +1413,19 @@ extern unsigned int __kfifo_out_linear_r(struct __kfifo *fifo,
 	unsigned int *tail, unsigned int n, size_t recsize);
 
 extern unsigned int __kfifo_max_r(unsigned int len, size_t recsize);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct kfifo __STRUCT_KFIFO_PTR(unsigned char, 0, void);
+
+#define STRUCT_KFIFO_REC_1(size) \
+	struct __STRUCT_KFIFO(unsigned char, size, 1, void)
+
+#define STRUCT_KFIFO_REC_2(size) \
+	struct __STRUCT_KFIFO(unsigned char, size, 2, void)
+
+struct kfifo_rec_ptr_1 __STRUCT_KFIFO_PTR(unsigned char, 1, void);
+struct kfifo_rec_ptr_2 __STRUCT_KFIFO_PTR(unsigned char, 2, void);
 
 #endif

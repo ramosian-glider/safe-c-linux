@@ -9652,7 +9652,9 @@ static void __init bootstrap_kmalloc_sheaves(void)
 
 	for (type = KMALLOC_NORMAL; type < NR_KMALLOC_TYPES; type++) {
 		for (int idx = 0; idx < KMALLOC_SHIFT_HIGH + 1; idx++) {
-			struct kmem_cache *__safec_nullable s = kmalloc_caches[type][idx];
+			struct kmem_cache *__safec_nullable s;
+
+			__unsafe { s = kmalloc_caches[type][idx]; }
 
 			/* Do not bootstrap twice when caches are aliased */
 			if (s && !cache_has_sheaves(s))

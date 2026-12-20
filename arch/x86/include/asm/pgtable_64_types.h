@@ -21,7 +21,7 @@ typedef unsigned long	pgprotval_t;
 typedef struct { pteval_t pte; } pte_t;
 typedef struct { pmdval_t pmd; } pmd_t;
 
-extern unsigned int __pgtable_l5_enabled;
+__unsafe extern unsigned int __pgtable_l5_enabled;
 
 #ifdef USE_EARLY_PGTABLE_L5
 /*
@@ -39,8 +39,8 @@ static inline bool pgtable_l5_enabled(void)
 #define ARCH_PAGE_TABLE_SYNC_MASK \
 	(pgtable_l5_enabled() ? PGTBL_PGD_MODIFIED : PGTBL_P4D_MODIFIED)
 
-extern unsigned int pgdir_shift;
-extern unsigned int ptrs_per_p4d;
+__unsafe extern unsigned int pgdir_shift;
+__unsafe extern unsigned int ptrs_per_p4d;
 
 #endif	/* !__ASSEMBLER__ */
 

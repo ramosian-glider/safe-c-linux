@@ -13,8 +13,8 @@
  */
 
 /* Declaration required for gcc < 4.9 to prevent -Werror=missing-prototypes */
-extern inline unsigned long native_save_fl(void);
-extern __always_inline unsigned long native_save_fl(void)
+__unsafe extern inline unsigned long native_save_fl(void);
+__unsafe extern __always_inline unsigned long native_save_fl(void)
 {
 	unsigned long flags;
 
@@ -25,44 +25,36 @@ extern __always_inline unsigned long native_save_fl(void)
 	 */
 #ifdef __SAFE_C__
 	flags = 0;
-	__unsafe {
-		asm volatile("# __raw_save_flags\n\t"
-			     "pushf ; pop %0"
-			     : ASM_OUTPUT_RM (flags)
-			     : /* no input */
-			     : "memory");
-	}
-#else
+#endif
 	asm volatile("# __raw_save_flags\n\t"
 		     "pushf ; pop %0"
 		     : ASM_OUTPUT_RM (flags)
 		     : /* no input */
 		     : "memory");
-#endif
 
 	return flags;
 }
 
-static __always_inline void native_irq_disable(void)
+__unsafe static __always_inline void native_irq_disable(void)
 {
-	__unsafe { asm volatile("cli": : :"memory"); }
+	asm volatile("cli": : :"memory");
 }
 
-static __always_inline void native_irq_enable(void)
+__unsafe static __always_inline void native_irq_enable(void)
 {
-	__unsafe { asm volatile("sti": : :"memory"); }
+	asm volatile("sti": : :"memory");
 }
 
-static __always_inline void native_safe_halt(void)
+__unsafe static __always_inline void native_safe_halt(void)
 {
 	x86_idle_clear_cpu_buffers();
-	__unsafe { asm volatile("sti; hlt": : :"memory"); }
+	asm volatile("sti; hlt": : :"memory");
 }
 
-static __always_inline void native_halt(void)
+__unsafe static __always_inline void native_halt(void)
 {
 	x86_idle_clear_cpu_buffers();
-	__unsafe { asm volatile("hlt": : :"memory"); }
+	asm volatile("hlt": : :"memory");
 }
 
 static __always_inline int native_irqs_disabled_flags(unsigned long flags)

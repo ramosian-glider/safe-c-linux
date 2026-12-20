@@ -62,3 +62,18 @@ endif
         lib-y += cmpxchg16b_emu.o
         lib-y += bhi.o
 endif
+
+SAFEC_OWNERSHIP_cmdline.o := y
+SAFEC_OWNERSHIP_copy_mc.o := y
+SAFEC_OWNERSHIP_cpu.o := y
+SAFEC_OWNERSHIP_csum-partial_64.o := y
+SAFEC_OWNERSHIP_csum-wrappers_64.o := y
+SAFEC_OWNERSHIP_delay.o := y
+SAFEC_OWNERSHIP_inat.o := y
+SAFEC_OWNERSHIP_insn.o := y
+SAFEC_OWNERSHIP_iomem.o := y
+SAFEC_OWNERSHIP_misc.o := y
+SAFEC_OWNERSHIP_msr.o := y
+SAFEC_OWNERSHIP_msr-reg-export.o := y
+SAFEC_OWNERSHIP_pc-conf-reg.o := y
+SAFEC_OWNERSHIP_usercopy.o := y

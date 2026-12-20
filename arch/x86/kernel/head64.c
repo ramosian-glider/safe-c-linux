@@ -329,7 +329,7 @@ asmlinkage __visible void __init __noreturn x86_64_start_kernel(char * real_mode
 	/* Needed before cc_platform_has() can be used for TDX */
 	tdx_early_init();
 
-	copy_bootdata(__va(real_mode_data));
+	__unsafe { copy_bootdata(__unsafe_forge_single(char *, __va(real_mode_data))); }
 
 	/*
 	 * Load microcode early on BSP.
@@ -346,7 +346,7 @@ void __init __noreturn x86_64_start_reservations(char *real_mode_data)
 {
 	/* version is always not zero if it is copied */
 	if (!boot_params.hdr.version)
-		copy_bootdata(__va(real_mode_data));
+		__unsafe { copy_bootdata(__unsafe_forge_single(char *, __va(real_mode_data))); }
 
 	x86_early_init_platform_quirks();
 

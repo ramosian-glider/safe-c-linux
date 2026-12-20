@@ -22,15 +22,13 @@
  *
  * Returns: new checksum value
  */
-static inline __sum16 csum_fold(__wsum sum)
+__unsafe static inline __sum16 csum_fold(__wsum sum)
 {
-	__unsafe {
 	asm("  addl %1,%0\n"
 	    "  adcl $0xffff,%0"
 	    : "=r" (sum)
 	    : "r" ((__force u32)sum << 16),
 	      "0" ((__force u32)sum & 0xffff0000));
-	}
 	return (__force __sum16)(~(__force u32)sum >> 16);
 }
 
@@ -49,11 +47,10 @@ static inline __sum16 csum_fold(__wsum sum)
  *
  * Returns: header checksum
  */
-static inline __sum16 ip_fast_csum(const void *iph, unsigned int ihl)
+__unsafe static inline __sum16 ip_fast_csum(const void *iph, unsigned int ihl)
 {
 	unsigned int sum;
 
-	__unsafe {
 	asm("  movl (%1), %0\n"
 	    "  subl $4, %2\n"
 	    "  jbe 2f\n"
@@ -77,7 +74,6 @@ static inline __sum16 ip_fast_csum(const void *iph, unsigned int ihl)
 	    : "=r" (sum), "=r" (iph), "=r" (ihl)
 	    : "1" (iph), "2" (ihl)
 	    : "memory");
-	}
 	return (__force __sum16)sum;
 }
 
@@ -92,11 +88,10 @@ static inline __sum16 ip_fast_csum(const void *iph, unsigned int ihl)
  * Returns: the pseudo header checksum the input data. Result is
  * 32bit unfolded.
  */
-static inline __wsum
+__unsafe static inline __wsum
 csum_tcpudp_nofold(__be32 saddr, __be32 daddr, __u32 len,
 		   __u8 proto, __wsum sum)
 {
-	__unsafe {
 	asm("  addl %1, %0\n"
 	    "  adcl %2, %0\n"
 	    "  adcl %3, %0\n"
@@ -104,7 +99,6 @@ csum_tcpudp_nofold(__be32 saddr, __be32 daddr, __u32 len,
 	    : "=r" (sum)
 	    : "g" (daddr), "g" (saddr),
 	      "g" ((len + proto)<<8), "0" (sum));
-	}
 	return sum;
 }
 
@@ -156,14 +150,12 @@ extern __wsum csum_partial_copy_nocheck(const void *src, void *dst, int len);
  */
 extern __sum16 ip_compute_csum(const void *buff, int len);
 
-static inline unsigned add32_with_carry(unsigned a, unsigned b)
+__unsafe static inline unsigned add32_with_carry(unsigned a, unsigned b)
 {
-	__unsafe {
 	asm("addl %2,%0\n\t"
 	    "adcl $0,%0"
 	    : "=r" (a)
 	    : "0" (a), "rm" (b));
-	}
 	return a;
 }
 
@@ -183,6 +175,23 @@ static inline unsigned add32_with_carry(unsigned a, unsigned b)
  * Returns: the unfolded 32bit checksum.
  */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline __u64
+__csum_ipv6_adc(__u64 sum64, __u64 s0, __u64 s1, __u64 d0, __u64 d1)
+{
+	asm("	addq %1,%[sum64]\n"
+	    "	adcq %2,%[sum64]\n"
+	    "	adcq %3,%[sum64]\n"
+	    "	adcq %4,%[sum64]\n"
+	    "	adcq $0,%[sum64]\n"
+
+	    : [sum64] "+r" (sum64)
+	    : "m" (s0), "m" (s1),
+	      "m" (d0), "m" (d1));
+	return sum64;
+}
+#endif
+
 static inline __sum16 csum_ipv6_magic(
 	const struct in6_addr *_saddr, const struct in6_addr *_daddr,
 	__u32 len, __u8 proto, __wsum sum)
@@ -201,17 +210,7 @@ static inline __sum16 csum_ipv6_magic(
 		__builtin_memcpy(&d0, &_daddr->s6_addr[0], sizeof(d0));
 		__builtin_memcpy(&d1, &_daddr->s6_addr[8], sizeof(d1));
 
-		__unsafe {
-			asm("	addq %1,%[sum64]\n"
-			    "	adcq %2,%[sum64]\n"
-			    "	adcq %3,%[sum64]\n"
-			    "	adcq %4,%[sum64]\n"
-			    "	adcq $0,%[sum64]\n"
-
-			    : [sum64] "+r" (sum64)
-			    : "m" (s0), "m" (s1),
-			      "m" (d0), "m" (d1));
-		}
+		sum64 = __csum_ipv6_adc(sum64, s0, s1, d0, d1);
 	}
 #else
 	{

@@ -2989,8 +2989,10 @@ static void wb_inode_writeback_end(struct bdi_writeback *wb)
 	 * batched into one bandwidth update.
 	 */
 	spin_lock_irqsave(&wb->work_lock, flags);
-	if (bdi_wq && test_bit(WB_registered, &wb->state))
-		queue_delayed_work(bdi_wq, &wb->bw_dwork, BANDWIDTH_INTERVAL);
+	__unsafe {
+		if (bdi_wq && test_bit(WB_registered, &wb->state))
+			queue_delayed_work(bdi_wq, &wb->bw_dwork, BANDWIDTH_INTERVAL);
+	}
 	spin_unlock_irqrestore(&wb->work_lock, flags);
 }
 

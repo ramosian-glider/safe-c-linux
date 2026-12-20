@@ -32,14 +32,18 @@
  * the use of 0 and NULL. The void* cast silences ubsan warnings.
  */
 #ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_unaligned_read(void *__sized_by(sz) dst, const void *__unsafe_indexable src, __SIZE_TYPE__ sz)
+{
+	__builtin_memcpy(dst, __unsafe_forge_bidi_indexable(const void *, src, sz), sz);
+}
+
 #define __get_unaligned_t(type, ptr) ({					\
 	type *__get_unaligned_ctrl_type __always_unused = NULL;		\
 	__unqual_scalar_typeof(*__get_unaligned_ctrl_type) __get_unaligned_val; \
 	__unsafe {							\
-		__builtin_memcpy(&__get_unaligned_val,			\
-				 __unsafe_forge_bidi_indexable(const void *, (ptr), \
-						sizeof(__get_unaligned_val)), \
-				 sizeof(__get_unaligned_val));		\
+		__safec_unaligned_read(&__get_unaligned_val, (ptr),	\
+				       sizeof(__get_unaligned_val));	\
 	}								\
 	__get_unaligned_val;						\
 })
@@ -64,13 +68,17 @@
  * in order to be correct. The void* cast silences ubsan warnings.
  */
 #ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_unaligned_write(void *__unsafe_indexable dst, const void *__sized_by(sz) src, __SIZE_TYPE__ sz)
+{
+	__builtin_memcpy(__unsafe_forge_bidi_indexable(void *, dst, sz), src, sz);
+}
+
 #define __put_unaligned_t(type, val, ptr) do {				\
 	type __put_unaligned_val = (val);				\
 	__unsafe {							\
-		__builtin_memcpy(__unsafe_forge_bidi_indexable(void *, (ptr), \
-						sizeof(__put_unaligned_val)), \
-				 &__put_unaligned_val,			\
-				 sizeof(__put_unaligned_val));		\
+		__safec_unaligned_write((ptr), &__put_unaligned_val,	\
+					sizeof(__put_unaligned_val));	\
 	}								\
 } while (0)
 #else

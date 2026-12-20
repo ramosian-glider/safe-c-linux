@@ -17,20 +17,28 @@
  * performed afterwards.
  */
 #ifndef __iowrite32_copy
+#ifdef __SAFE_C__
+__unsafe static __always_inline u32 __iomem *__bidi_indexable
+iomap_u32_iomem_dst(void __iomem *to, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(u32 __iomem *, to,
+					     count * sizeof(u32));
+}
+
+__unsafe static __always_inline const u32 *__bidi_indexable
+iomap_u32_src(const void *from, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(const u32 *, from,
+					     count * sizeof(u32));
+}
+#endif
+
 void __iowrite32_copy(void __iomem *to, const void *from, size_t count)
 {
 #ifdef __SAFE_C__
-	u32 __iomem *__bidi_indexable dst;
-	const u32 *__bidi_indexable src;
-	const u32 *__bidi_indexable end;
-
-	__unsafe {
-		dst = __unsafe_forge_bidi_indexable(u32 __iomem *, to,
-						    count * sizeof(*dst));
-		src = __unsafe_forge_bidi_indexable(const u32 *, from,
-						    count * sizeof(*src));
-	}
-	end = src + count;
+	u32 __iomem *__bidi_indexable dst = iomap_u32_iomem_dst(to, count);
+	const u32 *__bidi_indexable src = iomap_u32_src(from, count);
+	const u32 *__bidi_indexable end = src + count;
 #else
 	u32 __iomem *dst = to;
 	const u32 *src = from;
@@ -53,20 +61,27 @@ EXPORT_SYMBOL_GPL(__iowrite32_copy);
  * time.  Order of access is not guaranteed, nor is a memory barrier
  * performed afterwards.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline u32 *__bidi_indexable
+iomap_u32_dst(void *to, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(u32 *, to, count * sizeof(u32));
+}
+
+__unsafe static __always_inline const u32 __iomem *__bidi_indexable
+iomap_u32_iomem_src(const void __iomem *from, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(const u32 __iomem *, from,
+					     count * sizeof(u32));
+}
+#endif
+
 void __ioread32_copy(void *to, const void __iomem *from, size_t count)
 {
 #ifdef __SAFE_C__
-	u32 *__bidi_indexable dst;
-	const u32 __iomem *__bidi_indexable src;
-	const u32 __iomem *__bidi_indexable end;
-
-	__unsafe {
-		dst = __unsafe_forge_bidi_indexable(u32 *, to,
-						    count * sizeof(*dst));
-		src = __unsafe_forge_bidi_indexable(const u32 __iomem *, from,
-						    count * sizeof(*src));
-	}
-	end = src + count;
+	u32 *__bidi_indexable dst = iomap_u32_dst(to, count);
+	const u32 __iomem *__bidi_indexable src = iomap_u32_iomem_src(from, count);
+	const u32 __iomem *__bidi_indexable end = src + count;
 #else
 	u32 *dst = to;
 	const u32 __iomem *src = from;
@@ -89,21 +104,29 @@ EXPORT_SYMBOL_GPL(__ioread32_copy);
  * performed afterwards.
  */
 #ifndef __iowrite64_copy
+#if defined(CONFIG_64BIT) && defined(__SAFE_C__)
+__unsafe static __always_inline u64 __iomem *__bidi_indexable
+iomap_u64_iomem_dst(void __iomem *to, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(u64 __iomem *, to,
+					     count * sizeof(u64));
+}
+
+__unsafe static __always_inline const u64 *__bidi_indexable
+iomap_u64_src(const void *from, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(const u64 *, from,
+					     count * sizeof(u64));
+}
+#endif
+
 void __iowrite64_copy(void __iomem *to, const void *from, size_t count)
 {
 #ifdef CONFIG_64BIT
 #ifdef __SAFE_C__
-	u64 __iomem *__bidi_indexable dst;
-	const u64 *__bidi_indexable src;
-	const u64 *__bidi_indexable end;
-
-	__unsafe {
-		dst = __unsafe_forge_bidi_indexable(u64 __iomem *, to,
-						    count * sizeof(*dst));
-		src = __unsafe_forge_bidi_indexable(const u64 *, from,
-						    count * sizeof(*src));
-	}
-	end = src + count;
+	u64 __iomem *__bidi_indexable dst = iomap_u64_iomem_dst(to, count);
+	const u64 *__bidi_indexable src = iomap_u64_src(from, count);
+	const u64 *__bidi_indexable end = src + count;
 #else
 	u64 __iomem *dst = to;
 	const u64 *src = from;

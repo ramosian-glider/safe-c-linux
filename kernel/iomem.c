@@ -25,15 +25,26 @@ static bool arch_memremap_can_ram_remap(resource_size_t offset, size_t size,
 }
 #endif
 
-static void *__safec_nullable try_ram_remap(resource_size_t offset,
-					    size_t size, unsigned long flags)
+__unsafe static __always_inline bool __safec_pfn_ram_ok(unsigned long pfn)
+{
+	return pfn_valid(pfn) && !PageHighMem(pfn_to_page(pfn));
+}
+
+__unsafe static __always_inline void *__safec_nullable _Static
+__safec_iomem_va(resource_size_t offset)
+{
+	return __va(offset);
+}
+
+static void *__safec_nullable _Static try_ram_remap(resource_size_t offset,
+						    size_t size, unsigned long flags)
 {
 	unsigned long pfn = PHYS_PFN(offset);
 
 	/* In the simple case just return the existing linear address */
-	if (pfn_valid(pfn) && !PageHighMem(pfn_to_page(pfn)) &&
+	if (__safec_pfn_ram_ok(pfn) &&
 	    arch_memremap_can_ram_remap(offset, size, flags))
-		return __va(offset);
+		return __safec_iomem_va(offset);
 
 	return NULL; /* fallback to arch_memremap_wb */
 }
@@ -66,6 +77,24 @@ static void *__safec_nullable try_ram_remap(resource_size_t offset,
  * be coalesced together (e.g. in the CPU's write buffers), but is otherwise
  * uncached. Attempts to map System RAM with this mapping type will fail.
  */
+__unsafe static __always_inline void *__safec_nullable _Static
+__safec_arch_memremap_wb(resource_size_t offset, size_t size, unsigned long flags)
+{
+	return arch_memremap_wb(offset, size, flags);
+}
+
+__unsafe static __always_inline void *__safec_nullable _Static
+__safec_ioremap_wt(resource_size_t offset, size_t size)
+{
+	return ioremap_wt(offset, size);
+}
+
+__unsafe static __always_inline void *__safec_nullable _Static
+__safec_ioremap_wc(resource_size_t offset, size_t size)
+{
+	return ioremap_wc(offset, size);
+}
+
 void *memremap(resource_size_t offset, size_t size, unsigned long flags)
 {
 	int is_ram = region_intersects(offset, size,
@@ -96,7 +125,7 @@ void *memremap(resource_size_t offset, size_t size, unsigned long flags)
 		if (is_ram == REGION_INTERSECTS)
 			addr = try_ram_remap(offset, size, flags);
 		if (!addr)
-			addr = arch_memremap_wb(offset, size, flags);
+			addr = __safec_arch_memremap_wb(offset, size, flags);
 	}
 
 	/*
@@ -112,21 +141,28 @@ void *memremap(resource_size_t offset, size_t size, unsigned long flags)
 	}
 
 	if (!addr && (flags & MEMREMAP_WT))
-		addr = ioremap_wt(offset, size);
+		addr = __safec_ioremap_wt(offset, size);
 
 	if (!addr && (flags & MEMREMAP_WC))
-		addr = ioremap_wc(offset, size);
+		addr = __safec_ioremap_wc(offset, size);
 
 	return addr;
 }
 EXPORT_SYMBOL(memremap);
 
+__unsafe static __always_inline void __safec_iounmap(void *addr)
+{
+	iounmap((void __iomem *) addr);
+}
+
 void memunmap(void *addr)
 {
 	if (is_ioremap_addr(addr))
-		iounmap((void __iomem *) addr);
+		__safec_iounmap(addr);
 }
 EXPORT_SYMBOL(memunmap);
+
+static void devm_memremap_release(struct device *dev, void *res);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void __safec_memunmap_res(void *res)
@@ -137,26 +173,25 @@ __unsafe static __always_inline int __safec_memremap_match(void *res, void *matc
 {
 	return *(void **)res == match_data;
 }
-__unsafe static __always_inline void __safec_devres_add_ptr(struct device *dev, void **ptr)
+__unsafe static __always_inline void *__safec_nullable
+__safec_devm_memremap_alloc(struct device *dev, gfp_t gfp)
 {
-	devres_add(dev, ptr);
+	return devres_alloc_node(devm_memremap_release, sizeof(void *), gfp,
+				 dev_to_node(dev));
 }
-__unsafe static __always_inline void __safec_devres_free_ptr(void **ptr)
+__unsafe static __always_inline void
+__safec_devm_memremap_commit(struct device *dev, void *res, void *addr)
 {
-	devres_free(ptr);
-}
-__unsafe static __always_inline void *__single *__safec_nullable
-__safec_alloc_memremap_ptr(void (*release)(struct device *, void *),
-			   size_t size, gfp_t gfp, int nid)
-{
-	return devres_alloc_node(release, size, gfp, nid);
+	*(void **)res = addr;
+	devres_add(dev, res);
 }
 #else
 #define __safec_memunmap_res(res) memunmap(*(void **)(res))
 #define __safec_memremap_match(res, match_data) (*(void **)(res) == (match_data))
-#define __safec_devres_add_ptr(dev, ptr) devres_add(dev, ptr)
-#define __safec_devres_free_ptr(ptr) devres_free(ptr)
-#define __safec_alloc_memremap_ptr(rel, sz, gfp, nid) devres_alloc_node(rel, sz, gfp, nid)
+#define __safec_devm_memremap_alloc(dev, gfp) \
+	devres_alloc_node(devm_memremap_release, sizeof(void *), (gfp), dev_to_node(dev))
+#define __safec_devm_memremap_commit(dev, res, addr) \
+	do { *(void **)(res) = (addr); devres_add((dev), (res)); } while (0)
 #endif
 
 static void devm_memremap_release(struct device *dev, void *res)
@@ -169,28 +204,33 @@ static int devm_memremap_match(struct device *dev, void *res, void *match_data)
 	return __safec_memremap_match(res, match_data);
 }
 
+__unsafe static __always_inline void *_Static __safec_iomem_err_ptr(long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline void *__safec_nullable _Static
+__safec_call_memremap(resource_size_t offset, size_t size, unsigned long flags)
+{
+	return memremap(offset, size, flags);
+}
+
 void *devm_memremap(struct device *dev, resource_size_t offset,
 		size_t size, unsigned long flags)
 {
-#ifdef __SAFE_C__
-	void *__single *__single ptr;
+	void *__safec_nullable __single ptr;
 	void *__safec_nullable __single addr;
-#else
-	void **ptr, *addr;
-#endif
 
-	ptr = __safec_alloc_memremap_ptr(devm_memremap_release, sizeof(*ptr),
-					 GFP_KERNEL, dev_to_node(dev));
+	ptr = __safec_devm_memremap_alloc(dev, GFP_KERNEL);
 	if (!ptr)
-		return ERR_PTR(-ENOMEM);
+		return __safec_iomem_err_ptr(-ENOMEM);
 
-	addr = memremap(offset, size, flags);
+	addr = __safec_call_memremap(offset, size, flags);
 	if (addr) {
-		*ptr = addr;
-		__safec_devres_add_ptr(dev, ptr);
+		__safec_devm_memremap_commit(dev, ptr, addr);
 	} else {
-		__safec_devres_free_ptr(ptr);
-		return ERR_PTR(-ENXIO);
+		devres_free(ptr);
+		return __safec_iomem_err_ptr(-ENXIO);
 	}
 
 	return addr;

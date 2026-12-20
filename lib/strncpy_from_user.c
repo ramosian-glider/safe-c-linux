@@ -19,13 +19,43 @@
 	(((long) dst | (long) src) & (sizeof(long) - 1))
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline const char __user *__null_terminated
+__safec_masked_user_read_begin(const char __user *src)
+{
+	const void __user *__single rsrc =
+		__unsafe_forge_single(const void __user *, (unsigned long)src);
+	return __unsafe_forge_null_terminated(const char __user *,
+		masked_user_read_access_begin(rsrc));
+}
+
+__unsafe static __always_inline bool
+__safec_user_read_begin(const char __user *src, unsigned long max)
+{
+	const void __user *__single rsrc =
+		__unsafe_forge_single(const void __user *, (unsigned long)src);
+	return user_read_access_begin(rsrc, max);
+}
+
+__unsafe static __always_inline void __safec_user_read_end(void)
+{
+	user_read_access_end();
+}
+
+__unsafe static __always_inline unsigned long
+__safec_untagged_user_addr(const char __user *src)
+{
+	return (unsigned long)untagged_addr(src);
+}
+#endif
+
 /*
  * Do a strncpy, return length of string without final '\0'.
  * 'count' is the user-supplied count (return 'count' if we
  * hit it), 'max' is the address space maximum (and we return
  * -EFAULT if we hit it).
  */
-static __always_inline long do_strncpy_from_user(char *dst, const char __user *src,
+__unsafe static __always_inline long do_strncpy_from_user(char *dst, const char __user *src,
 					unsigned long count, unsigned long max)
 {
 	const struct word_at_a_time constants = WORD_AT_A_TIME_CONSTANTS;
@@ -34,9 +64,7 @@ static __always_inline long do_strncpy_from_user(char *dst, const char __user *s
 	char *__bidi_indexable d;
 	unsigned long saddr = (unsigned long)src;
 
-	__unsafe {
-		d = __unsafe_forge_bidi_indexable(char *, dst, count);
-	}
+	d = __unsafe_forge_bidi_indexable(char *, dst, count);
 #endif
 
 	if (IS_UNALIGNED(src, dst))
@@ -49,10 +77,8 @@ static __always_inline long do_strncpy_from_user(char *dst, const char __user *s
 #ifdef __SAFE_C__
 		unsigned long __user *__single up;
 
-		__unsafe {
-			up = __unsafe_forge_single(unsigned long __user *,
-						   saddr + res);
-		}
+		up = __unsafe_forge_single(unsigned long __user *,
+					   saddr + res);
 		unsafe_get_user(c, up, byte_at_a_time);
 #else
 		unsafe_get_user(c, (unsigned long __user *)(src+res), byte_at_a_time);
@@ -102,10 +128,7 @@ byte_at_a_time:
 #ifdef __SAFE_C__
 		const char __user *__single cp;
 
-		__unsafe {
-			cp = __unsafe_forge_single(const char __user *,
-						   saddr + res);
-		}
+		cp = __unsafe_forge_single(const char __user *, saddr + res);
 		unsafe_get_user(c, cp, efault);
 		d[res] = c;
 #else
@@ -168,24 +191,24 @@ long strncpy_from_user(char *dst, const char __user *src, long count)
 		long retval;
 
 #ifdef __SAFE_C__
-		const void __user *__single rsrc;
+		const char __user *msrc = __safec_masked_user_read_begin(src);
 
-		__unsafe {
-			rsrc = __unsafe_forge_single(const void __user *,
-						     (unsigned long)src);
-			src = __unsafe_forge_null_terminated(const char __user *,
-				masked_user_read_access_begin(rsrc));
-		}
+		retval = do_strncpy_from_user(dst, msrc, count, count);
+		__safec_user_read_end();
 #else
 		src = masked_user_read_access_begin(src);
-#endif
 		retval = do_strncpy_from_user(dst, src, count, count);
 		user_read_access_end();
+#endif
 		return retval;
 	}
 
 	max_addr = TASK_SIZE_MAX;
+#ifdef __SAFE_C__
+	src_addr = __safec_untagged_user_addr(src);
+#else
 	src_addr = (unsigned long)untagged_addr(src);
+#endif
 	if (likely(src_addr < max_addr)) {
 		unsigned long max = max_addr - src_addr;
 		long retval;
@@ -198,20 +221,18 @@ long strncpy_from_user(char *dst, const char __user *src, long count)
 			max = count;
 
 #ifdef __SAFE_C__
-		const void __user *__single rsrc;
-
-		__unsafe {
-			rsrc = __unsafe_forge_single(const void __user *,
-						     (unsigned long)src);
+		if (__safec_user_read_begin(src, max)) {
+			retval = do_strncpy_from_user(dst, src, count, max);
+			__safec_user_read_end();
+			return retval;
 		}
-		if (user_read_access_begin(rsrc, max)) {
 #else
 		if (user_read_access_begin(src, max)) {
-#endif
 			retval = do_strncpy_from_user(dst, src, count, max);
 			user_read_access_end();
 			return retval;
 		}
+#endif
 	}
 	return -EFAULT;
 }

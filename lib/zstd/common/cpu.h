@@ -27,7 +27,7 @@ typedef struct {
     U32 f7c;
 } ZSTD_cpuid_t;
 
-MEM_STATIC ZSTD_cpuid_t ZSTD_cpuid(void) {
+__unsafe MEM_STATIC ZSTD_cpuid_t ZSTD_cpuid(void) {
     U32 f1c = 0;
     U32 f1d = 0;
     U32 f7b = 0;

@@ -30,7 +30,7 @@
 #if (NR_CPUS == 1) || defined(CONFIG_FORCE_NR_CPUS)
 #define nr_cpu_ids ((unsigned int)NR_CPUS)
 #else
-extern unsigned int nr_cpu_ids;
+extern unsigned int nr_cpu_ids __unsafe;
 #endif
 
 static __always_inline void set_nr_cpu_ids(unsigned int nr)
@@ -115,19 +115,28 @@ static __always_inline void set_nr_cpu_ids(unsigned int nr)
  *    only one CPU.
  */
 
-extern struct cpumask __cpu_possible_mask;
-extern struct cpumask __cpu_online_mask;
-extern struct cpumask __cpu_enabled_mask;
-extern struct cpumask __cpu_present_mask;
-extern struct cpumask __cpu_active_mask;
-extern struct cpumask __cpu_dying_mask;
+extern struct cpumask __cpu_possible_mask __unsafe;
+extern struct cpumask __cpu_online_mask __unsafe;
+extern struct cpumask __cpu_enabled_mask __unsafe;
+extern struct cpumask __cpu_present_mask __unsafe;
+extern struct cpumask __cpu_active_mask __unsafe;
+extern struct cpumask __cpu_dying_mask __unsafe;
 
 #ifdef CONFIG_PREFERRED_CPU
-extern struct cpumask __cpu_preferred_mask;
+extern struct cpumask __cpu_preferred_mask __unsafe;
 #else
 #define __cpu_preferred_mask __cpu_active_mask
 #endif
 
+#ifdef __SAFE_C__
+#define cpu_possible_mask (&__cpu_possible_mask)
+#define cpu_online_mask   (&__cpu_online_mask)
+#define cpu_enabled_mask  (&__cpu_enabled_mask)
+#define cpu_present_mask  (&__cpu_present_mask)
+#define cpu_active_mask   (&__cpu_active_mask)
+#define cpu_dying_mask    (&__cpu_dying_mask)
+#define cpu_preferred_mask (&__cpu_preferred_mask)
+#else
 #define cpu_possible_mask ((const struct cpumask *)&__cpu_possible_mask)
 #define cpu_online_mask   ((const struct cpumask *)&__cpu_online_mask)
 #define cpu_enabled_mask   ((const struct cpumask *)&__cpu_enabled_mask)
@@ -135,11 +144,12 @@ extern struct cpumask __cpu_preferred_mask;
 #define cpu_active_mask   ((const struct cpumask *)&__cpu_active_mask)
 #define cpu_dying_mask    ((const struct cpumask *)&__cpu_dying_mask)
 #define cpu_preferred_mask ((const struct cpumask *)&__cpu_preferred_mask)
+#endif
 
-extern atomic_t __num_online_cpus;
-extern unsigned int __num_possible_cpus;
+extern atomic_t __num_online_cpus __unsafe;
+extern unsigned int __num_possible_cpus __unsafe;
 
-extern cpumask_t cpus_booted_once_mask;
+extern cpumask_t cpus_booted_once_mask __unsafe;
 
 static __always_inline void cpu_max_bits_warn(unsigned int cpu, unsigned int bits)
 {
@@ -1209,51 +1219,36 @@ void set_cpu_possible(unsigned int cpu, bool possible);
  * This does the conversion, and can be used as a constant initializer.
  */
 #ifdef __SAFE_C__
-#define to_cpumask(bitmap) ({						\
-	__auto_type __safec_bm = (bitmap);				\
-	(void)sizeof(__check_is_bitmap(_Generic(			\
-		(typeof(*(__safec_bm)) *)0,				\
-		const void *: &(const unsigned long){ 0 },		\
-		void *: &(unsigned long){ 0 },				\
-		default: __safec_bm)));					\
-	_Generic((typeof(*(__safec_bm)) *)0,				\
-		const unsigned long *: ({				\
-			const struct cpumask *__safec_cm;		\
-			__unsafe {					\
-				__safec_cm = __unsafe_forge_single(	\
-					const struct cpumask *,		\
-					(unsigned long)__safec_bm);	\
-			}						\
-			__safec_cm;					\
-		}),							\
-		unsigned long *: ({					\
-			struct cpumask *__safec_m;			\
-			__unsafe {					\
-				__safec_m = __unsafe_forge_single(	\
-					struct cpumask *,		\
-					(unsigned long)__safec_bm);	\
-			}						\
-			__safec_m;					\
-		}),							\
-		const void *: ({					\
-			const struct cpumask *__safec_cm;		\
-			__unsafe {					\
-				__safec_cm = __unsafe_forge_single(	\
-					const struct cpumask *,		\
-					(unsigned long)__safec_bm);	\
-			}						\
-			__safec_cm;					\
-		}),							\
-		void *: ({						\
-			struct cpumask *__safec_m;			\
-			__unsafe {					\
-				__safec_m = __unsafe_forge_single(	\
-					struct cpumask *,		\
-					(unsigned long)__safec_bm);	\
-			}						\
-			__safec_m;					\
-		}));							\
-})
+__unsafe static __always_inline struct cpumask *
+__safec_to_cpumask(unsigned long *__safec_bm)
+{
+	return (struct cpumask *)(void *)__safec_bm;
+}
+
+__unsafe static __always_inline const struct cpumask *
+__safec_to_const_cpumask(const unsigned long *__safec_bm)
+{
+	return (const struct cpumask *)(const void *)__safec_bm;
+}
+
+__unsafe static __always_inline struct cpumask *
+__safec_void_to_cpumask(void *__safec_bm)
+{
+	return (struct cpumask *)__safec_bm;
+}
+
+__unsafe static __always_inline const struct cpumask *
+__safec_void_to_const_cpumask(const void *__safec_bm)
+{
+	return (const struct cpumask *)__safec_bm;
+}
+
+#define to_cpumask(bitmap)						\
+	(_Generic((typeof(*(bitmap)) *)0,				\
+		const unsigned long *: __safec_to_const_cpumask,	\
+		unsigned long *: __safec_to_cpumask,			\
+		const void *: __safec_void_to_const_cpumask,		\
+		void *: __safec_void_to_cpumask)(bitmap))
 #else
 #define to_cpumask(bitmap)						\
 	((struct cpumask *)(1 ? (bitmap)				\

@@ -8,6 +8,35 @@
 
 #define MAXBITS 15
 
+__unsafe static __always_inline const unsigned short *__bidi_indexable
+inftrees_lens_ptr(const unsigned short *lens, unsigned codes)
+{
+    return __unsafe_forge_bidi_indexable(const unsigned short *, lens,
+                                         codes * sizeof(unsigned short));
+}
+
+__unsafe static __always_inline unsigned short *__bidi_indexable
+inftrees_work_ptr(unsigned short *work, unsigned codes)
+{
+    return __unsafe_forge_bidi_indexable(unsigned short *, work,
+                                         codes * sizeof(unsigned short));
+}
+
+__unsafe static __always_inline code *__bidi_indexable
+inftrees_tbl_ptr(const z_code_ptr *table)
+{
+    return __unsafe_forge_bidi_indexable(code *, table->next,
+                                         table->avail * sizeof(code));
+}
+
+__unsafe static __always_inline void
+inftrees_tbl_advance(z_code_ptr *table, size_t used)
+{
+    table->next = __unsafe_forge_single(code *,
+        ((code *__unsafe_indexable)table->next) + used);
+    table->avail -= used;
+}
+
 /*
    Build a set of tables to decode the provided canonical Huffman code.
    The code lengths are lens[0..codes-1].  The result starts at *table,
@@ -21,7 +50,7 @@
    longest code or if it is less than the shortest code.
  */
 int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
-			code **table, unsigned *bits, unsigned short *work)
+			z_code_ptr *table, unsigned *bits, unsigned short *work)
 {
     unsigned len;               /* a code's length in bits */
     unsigned sym;               /* index of code symbols */
@@ -37,21 +66,14 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
     unsigned low;               /* low bits for current root entry */
     unsigned mask;              /* mask for low root bits */
     code this;                  /* table entry for duplication */
-#ifdef __SAFE_C__
-    const unsigned short *__unsafe_indexable lensp;
-    unsigned short *__unsafe_indexable workp;
-    code *__unsafe_indexable tblp;
-    code *__unsafe_indexable next; /* next available space in table */
-    const unsigned short *__unsafe_indexable base;  /* base value table to use */
-    const unsigned short *__unsafe_indexable extra; /* extra bits table to use */
-#else
-    const unsigned short *lensp = lens;
-    unsigned short *workp = work;
-    code *tblp = *table;
-    code *next;             /* next available space in table */
-    const unsigned short *base;     /* base value table to use */
-    const unsigned short *extra;    /* extra bits table to use */
-#endif
+    const unsigned short *__bidi_indexable lensp = inftrees_lens_ptr(lens, codes);
+    unsigned short *__bidi_indexable workp = inftrees_work_ptr(work, codes);
+    code *__bidi_indexable start = inftrees_tbl_ptr(table);
+    code *__bidi_indexable tblp = start;
+    code *__bidi_indexable next; /* next available space in table */
+    const unsigned short *__bidi_indexable base;  /* base value table to use */
+    const unsigned short *__bidi_indexable extra; /* extra bits table to use */
+    unsigned sym_off = 0;       /* offset subtracted from symbol index */
     int end;                    /* use base and extra for symbol > end */
     unsigned short count[MAXBITS+1];    /* number of codes of each length */
     unsigned short offs[MAXBITS+1];     /* offsets in table for each length */
@@ -102,12 +124,6 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
      */
 
     /* accumulate lengths for codes (assumes lens[] all in 0..MAXBITS) */
-#ifdef __SAFE_C__
-    __unsafe {
-    lensp = lens;
-    workp = work;
-    tblp = *table;
-#endif
     for (len = 0; len <= MAXBITS; len++)
         count[len] = 0;
     for (sym = 0; sym < codes; sym++)
@@ -124,7 +140,7 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
         this.val = (unsigned short)0;
         *tblp++ = this;                 /* make a table to force an error */
         *tblp++ = this;
-        *table = __unsafe_forge_single(code *, tblp);
+        inftrees_tbl_advance(table, (size_t)(tblp - start));
         *bits = 1;
         return 0;     /* no symbols, but wait for decoding to report error */
     }
@@ -186,14 +202,14 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
     /* set up for code type */
     switch (type) {
     case CODES:
-        base = extra = workp;    /* dummy value--not used */
+        base = lbase;
+        extra = lext;    /* dummy value--not used */
         end = 19;
         break;
     case LENS:
         base = lbase;
-        base -= 257;
         extra = lext;
-        extra -= 257;
+        sym_off = 257;
         end = 256;
         break;
     default:            /* DISTS */
@@ -226,8 +242,9 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
             this.val = workp[sym];
         }
         else if ((int)(workp[sym]) > end) {
-            this.op = (unsigned char)(extra[workp[sym]]);
-            this.val = base[workp[sym]];
+            unsigned idx = workp[sym] - sym_off;
+            this.op = (unsigned char)(extra[idx]);
+            this.val = base[idx];
         }
         else {
             this.op = (unsigned char)(32 + 64);         /* end of block */
@@ -329,12 +346,7 @@ int zlib_inflate_table(codetype type, unsigned short *lens, unsigned codes,
 
     /* set return parameters */
     tblp += used;
-#ifdef __SAFE_C__
-    *table = __unsafe_forge_single(code *, tblp);
-    }
-#else
-    *table = tblp;
-#endif
+    inftrees_tbl_advance(table, (size_t)(tblp - start));
     *bits = root;
     return 0;
 }

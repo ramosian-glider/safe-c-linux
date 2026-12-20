@@ -36,10 +36,20 @@ MODULE_LICENSE("GPL");
 
 #define INPUT_MAX_CHAR_DEVICES		1024
 #define INPUT_FIRST_DYNAMIC_DEV		256
+#ifdef __SAFE_C__
+__unsafe static struct ida input_ida = {
+	.xa = {
+		.xa_lock = __SPIN_LOCK_INITIALIZER(input_ida.xa.xa_lock),
+		.xa_flags = IDA_INIT_FLAGS,
+		.xa_head = NULL,
+	},
+};
+#else
 static DEFINE_IDA(input_ida);
+#endif
 
-static LIST_HEAD(input_dev_list);
-static LIST_HEAD(input_handler_list);
+__unsafe static LIST_HEAD(input_dev_list);
+__unsafe static LIST_HEAD(input_handler_list);
 
 /*
  * input_mutex protects access to both input_dev_list and input_handler_list.
@@ -47,7 +57,17 @@ static LIST_HEAD(input_handler_list);
  * be mutually exclusive which simplifies locking in drivers implementing
  * input handlers.
  */
-static DEFINE_MUTEX(input_mutex);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex input_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(input_mutex.wait_lock),
+	.first_waiter = NULL,
+	__DEBUG_MUTEX_INITIALIZER(input_mutex)
+	__DEP_MAP_MUTEX_INITIALIZER(input_mutex)
+};
+#else
+__unsafe static DEFINE_MUTEX(input_mutex);
+#endif
 
 static const struct input_value input_value_sync = { EV_SYN, SYN_REPORT, 1 };
 
@@ -482,7 +502,8 @@ void input_alloc_absinfo(struct input_dev *dev)
 	dev->absinfo = kzalloc_objs(*dev->absinfo, ABS_CNT);
 	if (!dev->absinfo) {
 		dev_err(dev->dev.parent ?: &dev->dev,
-			"%s: unable to allocate memory\n", __func__);
+			"%s: unable to allocate memory\n",
+			(const char *__null_terminated)__func__);
 		/*
 		 * We will handle this allocation failure in
 		 * input_register_device() when we refuse to register input
@@ -1092,7 +1113,7 @@ int input_set_keycode(struct input_dev *dev,
 	if (old_keycode > KEY_MAX) {
 		dev_warn(dev->dev.parent ?: &dev->dev,
 			 "%s: got too big old keycode %#x\n",
-			 __func__, old_keycode);
+			 (const char *__null_terminated)__func__, old_keycode);
 	} else if (test_bit(EV_KEY, dev->evbit) &&
 		   !is_event_supported(old_keycode, dev->keybit, KEY_MAX) &&
 		   __test_and_clear_bit(old_keycode, dev->key)) {
@@ -1198,9 +1219,24 @@ static int input_attach_handler(struct input_dev *dev, struct input_handler *han
 
 #ifdef CONFIG_PROC_FS
 
+#ifdef __SAFE_C__
+struct input_proc_dir_box {
+	struct proc_dir_entry *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct input_proc_dir_box proc_bus_input_dir_box;
+#define proc_bus_input_dir (proc_bus_input_dir_box.ptr)
+#else
 static struct proc_dir_entry *__safec_nullable proc_bus_input_dir;
-static DECLARE_WAIT_QUEUE_HEAD(input_devices_poll_wait);
-static int input_devices_state;
+#endif
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct wait_queue_head input_devices_poll_wait = {
+	.lock = __SPIN_LOCK_INITIALIZER(input_devices_poll_wait.lock),
+	.head = LIST_HEAD_INIT(input_devices_poll_wait.head),
+};
+#else
+__unsafe static DECLARE_WAIT_QUEUE_HEAD(input_devices_poll_wait);
+#endif
+__unsafe static int input_devices_state;
 
 static inline void input_wakeup_procfs_readers(void)
 {
@@ -1482,25 +1518,29 @@ static const struct proc_ops input_handlers_proc_ops = {
 
 static int __init input_proc_init(void)
 {
+	struct proc_dir_entry *__safec_nullable parent;
 	struct proc_dir_entry *entry;
 
-	__unsafe { proc_bus_input_dir = proc_mkdir("bus/input", NULL); }
-	if (!proc_bus_input_dir)
+	__unsafe {
+		parent = proc_mkdir("bus/input", NULL);
+		proc_bus_input_dir = parent;
+	}
+	if (!parent)
 		return -ENOMEM;
 
-	entry = proc_create("devices", 0, proc_bus_input_dir,
+	entry = proc_create("devices", 0, parent,
 			    &input_devices_proc_ops);
 	if (!entry)
 		goto fail1;
 
-	entry = proc_create("handlers", 0, proc_bus_input_dir,
+	entry = proc_create("handlers", 0, parent,
 			    &input_handlers_proc_ops);
 	if (!entry)
 		goto fail2;
 
 	return 0;
 
- fail2:	remove_proc_entry("devices", proc_bus_input_dir);
+ fail2:	remove_proc_entry("devices", parent);
  fail1:
 	__unsafe { remove_proc_entry("bus/input", NULL); }
 	return -ENOMEM;
@@ -1531,7 +1571,7 @@ static ssize_t input_dev_show_##name(struct device *dev,		\
 	return sysfs_emit(buf, "%s\n",					\
 			  input_dev->name ? input_dev->name : "");	\
 }									\
-static DEVICE_ATTR(name, S_IRUGO, input_dev_show_##name, NULL)
+__unsafe static DEVICE_ATTR(name, S_IRUGO, input_dev_show_##name, NULL)
 
 INPUT_DEV_STRING_ATTR_SHOW(name);
 INPUT_DEV_STRING_ATTR_SHOW(phys);
@@ -1759,7 +1799,7 @@ static ssize_t input_dev_show_modalias(struct device *dev,
 
 	return min_t(int, len, PAGE_SIZE);
 }
-static DEVICE_ATTR(modalias, S_IRUGO, input_dev_show_modalias, NULL);
+__unsafe static DEVICE_ATTR(modalias, S_IRUGO, input_dev_show_modalias, NULL);
 
 static int input_print_bitmap(char *buf, int buf_size, const unsigned long *bitmap,
 			      int max, int add_cr);
@@ -1773,7 +1813,7 @@ static ssize_t input_dev_show_properties(struct device *dev,
 				     INPUT_PROP_MAX, true);
 	return min_t(int, len, PAGE_SIZE);
 }
-static DEVICE_ATTR(properties, S_IRUGO, input_dev_show_properties, NULL);
+__unsafe static DEVICE_ATTR(properties, S_IRUGO, input_dev_show_properties, NULL);
 
 static int input_inhibit_device(struct input_dev *dev);
 static int input_uninhibit_device(struct input_dev *dev);
@@ -1809,8 +1849,25 @@ static ssize_t inhibited_store(struct device *dev,
 	return len;
 }
 
-static DEVICE_ATTR_RW(inhibited);
+__unsafe static DEVICE_ATTR_RW(inhibited);
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct attribute *_Unchecked attrs[7];
+} input_dev_attrs_box = {
+	{
+		&dev_attr_name.attr,
+		&dev_attr_phys.attr,
+		&dev_attr_uniq.attr,
+		&dev_attr_modalias.attr,
+		&dev_attr_properties.attr,
+		&dev_attr_inhibited.attr,
+		NULL
+	}
+};
+
+__unsafe static struct attribute_group input_dev_attr_group;
+#else
 static struct attribute *input_dev_attrs[] = {
 	&dev_attr_name.attr,
 	&dev_attr_phys.attr,
@@ -1824,6 +1881,7 @@ static struct attribute *input_dev_attrs[] = {
 static const struct attribute_group input_dev_attr_group = {
 	.attrs	= input_dev_attrs,
 };
+#endif
 
 #define INPUT_DEV_ID_ATTR(name)						\
 static ssize_t input_dev_show_id_##name(struct device *dev,		\
@@ -1833,13 +1891,30 @@ static ssize_t input_dev_show_id_##name(struct device *dev,		\
 	struct input_dev *input_dev = to_input_dev(dev);		\
 	return sysfs_emit(buf, "%04x\n", input_dev->id.name);		\
 }									\
-static DEVICE_ATTR(name, S_IRUGO, input_dev_show_id_##name, NULL)
+__unsafe static DEVICE_ATTR(name, S_IRUGO, input_dev_show_id_##name, NULL)
 
 INPUT_DEV_ID_ATTR(bustype);
 INPUT_DEV_ID_ATTR(vendor);
 INPUT_DEV_ID_ATTR(product);
 INPUT_DEV_ID_ATTR(version);
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct attribute *_Unchecked attrs[5];
+} input_dev_id_attrs_box = {
+	{
+		&dev_attr_bustype.attr,
+		&dev_attr_vendor.attr,
+		&dev_attr_product.attr,
+		&dev_attr_version.attr,
+		NULL
+	}
+};
+
+__unsafe static struct attribute_group input_dev_id_attr_group = {
+	.name	= "id",
+};
+#else
 static struct attribute *input_dev_id_attrs[] = {
 	&dev_attr_bustype.attr,
 	&dev_attr_vendor.attr,
@@ -1852,6 +1927,7 @@ static const struct attribute_group input_dev_id_attr_group = {
 	.name	= "id",
 	.attrs	= input_dev_id_attrs,
 };
+#endif
 
 static int input_print_bitmap(char *buf, int buf_size, const unsigned long *bitmap,
 			      int max, int add_cr)
@@ -1930,7 +2006,7 @@ static ssize_t input_dev_show_cap_##bm(struct device *dev,		\
 				     true);				\
 	return min_t(int, len, PAGE_SIZE);				\
 }									\
-static DEVICE_ATTR(bm, S_IRUGO, input_dev_show_cap_##bm, NULL)
+__unsafe static DEVICE_ATTR(bm, S_IRUGO, input_dev_show_cap_##bm, NULL)
 
 INPUT_DEV_CAP_ATTR(EV, ev);
 INPUT_DEV_CAP_ATTR(KEY, key);
@@ -1942,6 +2018,42 @@ INPUT_DEV_CAP_ATTR(SND, snd);
 INPUT_DEV_CAP_ATTR(FF, ff);
 INPUT_DEV_CAP_ATTR(SW, sw);
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct attribute *_Unchecked attrs[10];
+} input_dev_caps_attrs_box = {
+	{
+		&dev_attr_ev.attr,
+		&dev_attr_key.attr,
+		&dev_attr_rel.attr,
+		&dev_attr_abs.attr,
+		&dev_attr_msc.attr,
+		&dev_attr_led.attr,
+		&dev_attr_snd.attr,
+		&dev_attr_ff.attr,
+		&dev_attr_sw.attr,
+		NULL
+	}
+};
+
+__unsafe static struct attribute_group input_dev_caps_attr_group = {
+	.name	= "capabilities",
+};
+
+static const struct {
+	const struct attribute_group *_Unchecked groups[5];
+} input_dev_attr_groups_box = {
+	{
+		&input_dev_attr_group,
+		&input_dev_id_attr_group,
+		&input_dev_caps_attr_group,
+		&input_poller_attribute_group,
+		NULL
+	}
+};
+
+static inline void input_dev_bind_groups(void);
+#else
 static struct attribute *input_dev_caps_attrs[] = {
 	&dev_attr_ev.attr,
 	&dev_attr_key.attr,
@@ -1967,6 +2079,8 @@ static const struct attribute_group *input_dev_attr_groups[] = {
 	&input_poller_attribute_group,
 	NULL
 };
+#define input_dev_bind_groups() do {} while (0)
+#endif
 
 static void input_dev_release(struct device *device)
 {
@@ -2261,12 +2375,34 @@ static const struct dev_pm_ops input_dev_pm_ops = {
 	.restore	= input_dev_resume,
 };
 
+#ifdef __SAFE_C__
+__unsafe static struct device_type input_dev_type = {
+	.release	= input_dev_release,
+	.uevent		= input_dev_uevent,
+	.pm		= pm_sleep_ptr(&input_dev_pm_ops),
+};
+
+__unsafe static inline void input_dev_bind_groups(void)
+{
+	if (input_dev_type.groups)
+		return;
+	input_dev_attr_group.attrs_const =
+		(const struct attribute *const *)input_dev_attrs_box.attrs;
+	input_dev_id_attr_group.attrs_const =
+		(const struct attribute *const *)input_dev_id_attrs_box.attrs;
+	input_dev_caps_attr_group.attrs_const =
+		(const struct attribute *const *)input_dev_caps_attrs_box.attrs;
+	input_dev_type.groups =
+		(const struct attribute_group **)input_dev_attr_groups_box.groups;
+}
+#else
 static const struct device_type input_dev_type = {
 	.groups		= input_dev_attr_groups,
 	.release	= input_dev_release,
 	.uevent		= input_dev_uevent,
 	.pm		= pm_sleep_ptr(&input_dev_pm_ops),
 };
+#endif
 
 static char *input_devnode(const struct device *dev, umode_t *mode)
 {
@@ -2319,6 +2455,7 @@ struct input_dev *input_allocate_device(void)
 	INIT_LIST_HEAD(&dev->h_list);
 	INIT_LIST_HEAD(&dev->node);
 
+	input_dev_bind_groups();
 	dev->dev.type = &input_dev_type;
 	dev->dev.class = &input_class;
 	device_initialize(&dev->dev);
@@ -2352,7 +2489,7 @@ struct input_dev *input_allocate_device(void)
 EXPORT_SYMBOL(input_allocate_device);
 
 struct input_devres {
-	struct input_dev *input;
+	struct input_dev *_Unchecked input;
 };
 
 static int devm_input_device_match(struct device *dev, void *res, void *data)
@@ -2375,15 +2512,19 @@ static void devm_input_device_release(struct device *dev, void *res)
 {
 #ifdef __SAFE_C__
 	struct input_devres *__single devres;
+	struct input_dev *input;
 
-	__unsafe { devres = res; }
+	__unsafe {
+		devres = res;
+		input = devres->input;
+	}
 #else
 	struct input_devres *devres = res;
-#endif
 	struct input_dev *input = devres->input;
+#endif
 
 	dev_dbg(dev, "%s: dropping reference to %s\n",
-		__func__, dev_name(&input->dev));
+		(const char *__null_terminated)__func__, dev_name(&input->dev));
 	input_put_device(input);
 }
 
@@ -2516,7 +2657,8 @@ void input_set_capability(struct input_dev *dev, unsigned int type, unsigned int
 {
 	if (type < EV_CNT && input_max_code[type] &&
 	    code > input_max_code[type]) {
-		pr_err("%s: invalid code %u for type %u\n", __func__, code,
+		pr_err("%s: invalid code %u for type %u\n",
+		       (const char *__null_terminated)__func__, code,
 		       type);
 		dump_stack();
 		return;
@@ -2561,7 +2703,8 @@ void input_set_capability(struct input_dev *dev, unsigned int type, unsigned int
 		break;
 
 	default:
-		pr_err("%s: unknown type %u (code %u)\n", __func__, type, code);
+		pr_err("%s: unknown type %u (code %u)\n",
+		       (const char *__null_terminated)__func__, type, code);
 		dump_stack();
 		return;
 	}
@@ -2654,15 +2797,19 @@ static void devm_input_device_unregister(struct device *dev, void *res)
 {
 #ifdef __SAFE_C__
 	struct input_devres *__single devres;
+	struct input_dev *input;
 
-	__unsafe { devres = res; }
+	__unsafe {
+		devres = res;
+		input = devres->input;
+	}
 #else
 	struct input_devres *devres = res;
-#endif
 	struct input_dev *input = devres->input;
+#endif
 
 	dev_dbg(dev, "%s: unregistering device %s\n",
-		__func__, dev_name(&input->dev));
+		(const char *__null_terminated)__func__, dev_name(&input->dev));
 	__input_unregister_device(input);
 }
 
@@ -2875,7 +3022,7 @@ int input_register_device(struct input_dev *dev)
 
 	if (dev->devres_managed) {
 		dev_dbg(dev->dev.parent, "%s: registering %s with devres.\n",
-			__func__, dev_name(&dev->dev));
+			(const char *__null_terminated)__func__, dev_name(&dev->dev));
 		__unsafe { devres_add(dev->dev.parent, devres); }
 	}
 	return 0;
@@ -2929,7 +3076,7 @@ static int input_handler_check_methods(const struct input_handler *handler)
 
 	if (count > 1) {
 		pr_err("%s: only one event processing method can be defined (%s)\n",
-		       __func__, handler->name);
+		       (const char *__null_terminated)__func__, handler->name);
 		return -EINVAL;
 	}
 
@@ -3241,6 +3388,7 @@ static int __init input_init(void)
 {
 	int err;
 
+	input_dev_bind_groups();
 	err = class_register(&input_class);
 	if (err) {
 		pr_err("unable to register input_dev class\n");
@@ -3274,4 +3422,10 @@ static void __exit input_exit(void)
 }
 
 subsys_initcall(input_init);
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_input_exit __exit_call = { input_exit };
+#else
 module_exit(input_exit);
+#endif

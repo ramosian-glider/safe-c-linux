@@ -25,6 +25,6 @@ typedef struct pid *_Unchecked __safec_nullable safec_pid_ptr_t;
 #endif
 
 struct pid_namespace;
-extern struct pid_namespace init_pid_ns;
+extern struct pid_namespace init_pid_ns __unsafe;
 
 #endif /* _LINUX_PID_TYPES_H */

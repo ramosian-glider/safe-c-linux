@@ -161,14 +161,32 @@ struct vdso_rng_data {
 #else
 #define __safec_vdso_lds
 #endif
-extern struct vdso_time_data vdso_u_time_data __attribute__((visibility("hidden"))) __safec_vdso_lds;
-extern struct vdso_rng_data vdso_u_rng_data __attribute__((visibility("hidden"))) __safec_vdso_lds;
-extern struct vdso_arch_data vdso_u_arch_data __attribute__((visibility("hidden"))) __safec_vdso_lds;
+__unsafe extern struct vdso_time_data vdso_u_time_data __attribute__((visibility("hidden"))) __safec_vdso_lds;
+__unsafe extern struct vdso_rng_data vdso_u_rng_data __attribute__((visibility("hidden"))) __safec_vdso_lds;
+__unsafe extern struct vdso_arch_data vdso_u_arch_data __attribute__((visibility("hidden"))) __safec_vdso_lds;
 #undef __safec_vdso_lds
 
+#ifdef __SAFE_C__
+struct safec_vdso_time_data_box {
+	struct vdso_time_data *_Unchecked ptr;
+};
+struct safec_vdso_rng_data_box {
+	struct vdso_rng_data *_Unchecked ptr;
+};
+struct safec_vdso_arch_data_box {
+	struct vdso_arch_data *_Unchecked ptr;
+};
+__unsafe extern struct safec_vdso_time_data_box __safec_vdso_k_time_data;
+__unsafe extern struct safec_vdso_rng_data_box __safec_vdso_k_rng_data;
+__unsafe extern struct safec_vdso_arch_data_box __safec_vdso_k_arch_data;
+#define vdso_k_time_data (__safec_vdso_k_time_data.ptr)
+#define vdso_k_rng_data (__safec_vdso_k_rng_data.ptr)
+#define vdso_k_arch_data (__safec_vdso_k_arch_data.ptr)
+#else
 extern struct vdso_time_data *vdso_k_time_data;
 extern struct vdso_rng_data *vdso_k_rng_data;
 extern struct vdso_arch_data *vdso_k_arch_data;
+#endif
 
 #define VDSO_ARCH_DATA_SIZE ALIGN(sizeof(struct vdso_arch_data), PAGE_SIZE)
 #define VDSO_ARCH_DATA_PAGES (VDSO_ARCH_DATA_SIZE >> PAGE_SHIFT)

@@ -141,8 +141,10 @@ static int __init irq_init_stats(void)
 	}
 
 #ifdef CONFIG_X86_LOCAL_APIC
-	if (!x86_platform_ipi_callback)
-		clear_bit(IRQ_COUNT_X86_PLATFORM_IPI, irq_stat_count_show);
+	__unsafe {
+		if (!x86_platform_ipi_callback)
+			clear_bit(IRQ_COUNT_X86_PLATFORM_IPI, irq_stat_count_show);
+	}
 #endif
 
 #ifdef CONFIG_X86_POSTED_MSI
@@ -213,7 +215,9 @@ static __always_inline void handle_irq(struct irq_desc *desc,
 
 static struct irq_desc *__safec_nullable reevaluate_vector(int vector)
 {
-	struct irq_desc *desc = __this_cpu_read(vector_irq[vector]);
+	struct irq_desc *desc;
+
+	__unsafe { desc = __this_cpu_read(vector_irq[vector]); }
 
 	if (!IS_ERR_OR_NULL(desc))
 		return desc;
@@ -221,13 +225,15 @@ static struct irq_desc *__safec_nullable reevaluate_vector(int vector)
 	if (desc == VECTOR_UNUSED)
 		pr_emerg_ratelimited("No irq handler for %d.%u\n", smp_processor_id(), vector);
 	else
-		__this_cpu_write(vector_irq[vector], VECTOR_UNUSED);
+		__unsafe { __this_cpu_write(vector_irq[vector], VECTOR_UNUSED); }
 	return NULL;
 }
 
 static __always_inline bool call_irq_handler(int vector, struct pt_regs *regs)
 {
-	struct irq_desc *desc = __this_cpu_read(vector_irq[vector]);
+	struct irq_desc *desc;
+
+	__unsafe { desc = __this_cpu_read(vector_irq[vector]); }
 
 	if (likely(!IS_ERR_OR_NULL(desc))) {
 		handle_irq(desc, regs);

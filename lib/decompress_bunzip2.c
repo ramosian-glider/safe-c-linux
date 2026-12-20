@@ -95,13 +95,14 @@ struct bunzip_data {
 	/* I/O tracking data (file handles, buffers, positions, etc.) */
 	long (*fill)(void*, unsigned long);
 	long inbufCount, inbufPos /*, outbufPos*/;
-	unsigned char *inbuf /*,*outbuf*/;
+	unsigned char *_Unchecked __unsafe_indexable __safec_nullable inbuf /*,*outbuf*/;
 	unsigned int inbufBitCount, inbufBits;
 	/* The CRC values stored in the block header and calculated from the
 	data */
 	unsigned int crc32Table[256], headerCRC, totalCRC, writeCRC;
 	/* Intermediate buffer and its size (in bytes) */
-	unsigned int *dbuf, dbufSize;
+	unsigned int *_Unchecked __unsafe_indexable __safec_nullable dbuf;
+	unsigned int dbufSize;
 	/* These things are a bit too big to go on the stack */
 	unsigned char selectors[32768];		/* nSelectors = 15 bits */
 	struct group_data groups[MAX_GROUPS];	/* Huffman coding tables */
@@ -111,11 +112,15 @@ struct bunzip_data {
 };
 
 
-static void INIT _bunzip_error(void (*error)(char *x), const char *msg)
+__unsafe static void INIT _bunzip_error(void (*error)(char *x), const char *msg)
 {
-	__unsafe {
-		error(__unsafe_forge_single(char *, msg));
-	}
+	error(__unsafe_forge_single(char *, msg));
+}
+
+__unsafe static inline long __safec_bunzip_fill(struct bunzip_data *bd)
+{
+	return bd->fill(__unsafe_forge_single(void *, bd->inbuf),
+			BZIP2_IOBUF_SIZE);
 }
 
 /* Return the next nnn bits of input.  All reads from the compressed input
@@ -133,7 +138,7 @@ static unsigned int INIT get_bits(struct bunzip_data *bd, char bits_wanted)
 		if (bd->inbufPos == bd->inbufCount) {
 			if (bd->io_error)
 				return 0;
-			bd->inbufCount = bd->fill(bd->inbuf, BZIP2_IOBUF_SIZE);
+			bd->inbufCount = __safec_bunzip_fill(bd);
 			if (bd->inbufCount <= 0) {
 				bd->io_error = RETVAL_UNEXPECTED_INPUT_EOF;
 				return 0;
@@ -167,40 +172,72 @@ static unsigned int INIT get_bits(struct bunzip_data *bd, char bits_wanted)
 
 /* Unpacks the next block and sets up for the inverse burrows-wheeler step. */
 
+#ifdef __SAFE_C__
+__unsafe static inline int
+__safec_bunzip_dbuf_fill(struct bunzip_data *bd, int dbufCount, int t, unsigned char uc)
+{
+	while (t--)
+		bd->dbuf[dbufCount++] = uc;
+	return dbufCount;
+}
+
+__unsafe static inline void
+__safec_bunzip_dbuf_set(struct bunzip_data *bd, int idx, unsigned int val)
+{
+	bd->dbuf[idx] = val;
+}
+
+__unsafe static inline int
+__safec_bunzip_bwt_finish(struct bunzip_data *bd, int dbufCount, unsigned int origPtr)
+{
+	unsigned int *__unsafe_indexable dbuf = bd->dbuf;
+	int *byteCount = bd->byteCount;
+	int i, j, k;
+	unsigned char uc;
+
+	j = 0;
+	for (i = 0; i < 256; i++) {
+		k = j + byteCount[i];
+		byteCount[i] = j;
+		j = k;
+	}
+	for (i = 0; i < dbufCount; i++) {
+		uc = (unsigned char)(dbuf[i] & 0xff);
+		dbuf[byteCount[uc]] |= (i << 8);
+		byteCount[uc]++;
+	}
+	if (dbufCount) {
+		if (origPtr >= dbufCount)
+			return RETVAL_DATA_ERROR;
+		bd->writePos = dbuf[origPtr];
+		bd->writeCurrent = (unsigned char)(bd->writePos & 0xff);
+		bd->writePos >>= 8;
+		bd->writeRunCountdown = 5;
+	}
+	bd->writeCount = dbufCount;
+	return RETVAL_OK;
+}
+#endif
+
 static int INIT get_next_block(struct bunzip_data *bd)
 {
 #ifdef __SAFE_C__
-	struct group_data *__unsafe_indexable hufGroup;
+	struct group_data *hufGroup;
 	int *__unsafe_indexable base;
 	int *__unsafe_indexable limit;
-	unsigned int *__unsafe_indexable dbuf;
-	unsigned char *__unsafe_indexable inbuf;
 #else
 	struct group_data *hufGroup = NULL;
 	int *base = NULL;
 	int *limit = NULL;
 	unsigned int *dbuf;
+	int *byteCount;
 #endif
-	int dbufCount, nextSym, dbufSize, groupCount, selector,
-		i, j, k, t, runPos, symCount, symTotal, nSelectors, *byteCount;
-	unsigned char uc, *symToByte, *mtfSymbol, *selectors;
+	int dbufCount, nextSym, dbufSize, groupCount, selector, groupIdx = 0,
+		i, j, k, t, runPos, symCount, symTotal, nSelectors;
+	unsigned char uc;
 	unsigned int origPtr;
 
-#ifdef __SAFE_C__
-	__unsafe {
-	hufGroup = bd->groups;
-	base = hufGroup->base;
-	limit = hufGroup->limit;
-	inbuf = bd->inbuf;
-#else
-	{
-#endif
-	dbuf = bd->dbuf;
 	dbufSize = bd->dbufSize;
-	selectors = bd->selectors;
-	byteCount = bd->byteCount;
-	symToByte = bd->symToByte;
-	mtfSymbol = bd->mtfSymbol;
 
 	/* Read in header signature and CRC, then validate signature.
 	   (last block signature means CRC is for whole file, return now) */
@@ -231,7 +268,7 @@ static int INIT get_next_block(struct bunzip_data *bd)
 			k = get_bits(bd, 16);
 			for (j = 0; j < 16; j++)
 				if (k&(1 << (15-j)))
-					symToByte[symTotal++] = (16*i)+j;
+					bd->symToByte[symTotal++] = (16*i)+j;
 		}
 	}
 	/* How many different Huffman coding groups does this block use? */
@@ -247,17 +284,17 @@ static int INIT get_next_block(struct bunzip_data *bd)
 	if (!nSelectors)
 		return RETVAL_DATA_ERROR;
 	for (i = 0; i < groupCount; i++)
-		mtfSymbol[i] = i;
+		bd->mtfSymbol[i] = i;
 	for (i = 0; i < nSelectors; i++) {
 		/* Get next value */
 		for (j = 0; get_bits(bd, 1); j++)
 			if (j >= groupCount)
 				return RETVAL_DATA_ERROR;
 		/* Decode MTF to get the next selector */
-		uc = mtfSymbol[j];
+		uc = bd->mtfSymbol[j];
 		for (; j; j--)
-			mtfSymbol[j] = mtfSymbol[j-1];
-		mtfSymbol[0] = selectors[i] = uc;
+			bd->mtfSymbol[j] = bd->mtfSymbol[j-1];
+		bd->mtfSymbol[0] = bd->selectors[i] = uc;
 	}
 	/* Read the Huffman coding tables for each group, which code
 	   for symTotal literal symbols, plus two run symbols (RUNA,
@@ -333,8 +370,14 @@ static int INIT get_next_block(struct bunzip_data *bd)
 		   adjust the base and limit array pointers so we're
 		   not always wasting the first entry.  We do this
 		   again when using them (during symbol decoding).*/
+#ifdef __SAFE_C__
+		__unsafe {
 		base = hufGroup->base-1;
 		limit = hufGroup->limit-1;
+#else
+		base = hufGroup->base-1;
+		limit = hufGroup->limit-1;
+#endif
 		/* Calculate permute[].  Concurrently, initialize
 		 * temp[] and limit[]. */
 		pp = 0;
@@ -374,6 +417,9 @@ static int INIT get_next_block(struct bunzip_data *bd)
 					    * reading next sym. */
 		limit[maxLen] = pp+temp[maxLen]-1;
 		base[minLen] = 0;
+#ifdef __SAFE_C__
+		}
+#endif
 	}
 	/* We've finished reading and digesting the block header.  Now
 	   read this block's Huffman coded symbols from the file and
@@ -383,8 +429,8 @@ static int INIT get_next_block(struct bunzip_data *bd)
 	/* Initialize symbol occurrence counters and symbol Move To
 	 * Front table */
 	for (i = 0; i < 256; i++) {
-		byteCount[i] = 0;
-		mtfSymbol[i] = (unsigned char)i;
+		bd->byteCount[i] = 0;
+		bd->mtfSymbol[i] = (unsigned char)i;
 	}
 	/* Loop through compressed symbols. */
 	runPos = dbufCount = symCount = selector = 0;
@@ -394,9 +440,7 @@ static int INIT get_next_block(struct bunzip_data *bd)
 			symCount = GROUP_SIZE-1;
 			if (selector >= nSelectors)
 				return RETVAL_DATA_ERROR;
-			hufGroup = bd->groups+selectors[selector++];
-			base = hufGroup->base-1;
-			limit = hufGroup->limit-1;
+			groupIdx = bd->selectors[selector++];
 		}
 		/* Read next Huffman-coded symbol. */
 		/* Note: It is far cheaper to read maxLen bits and
@@ -410,25 +454,35 @@ static int INIT get_next_block(struct bunzip_data *bd)
 		   runs dry).  The following (up to got_huff_bits:) is
 		   equivalent to j = get_bits(bd, hufGroup->maxLen);
 		 */
-		while (bd->inbufBitCount < hufGroup->maxLen) {
+		while (bd->inbufBitCount < bd->groups[groupIdx].maxLen) {
 			if (bd->inbufPos == bd->inbufCount) {
-				j = get_bits(bd, hufGroup->maxLen);
+				j = get_bits(bd, bd->groups[groupIdx].maxLen);
 				goto got_huff_bits;
 			}
-			bd->inbufBits =
 #ifdef __SAFE_C__
-				(bd->inbufBits << 8)|inbuf[bd->inbufPos++];
+			__unsafe {
+				bd->inbufBits = (bd->inbufBits << 8) | bd->inbuf[bd->inbufPos++];
+			}
 #else
-				(bd->inbufBits << 8)|bd->inbuf[bd->inbufPos++];
+			bd->inbufBits = (bd->inbufBits << 8) | bd->inbuf[bd->inbufPos++];
 #endif
 			bd->inbufBitCount += 8;
 		}
-		bd->inbufBitCount -= hufGroup->maxLen;
+		bd->inbufBitCount -= bd->groups[groupIdx].maxLen;
 		j = (bd->inbufBits >> bd->inbufBitCount)&
-			((1 << hufGroup->maxLen)-1);
+			((1 << bd->groups[groupIdx].maxLen)-1);
 got_huff_bits:
 		/* Figure how many bits are in next symbol and
 		 * unget extras */
+		hufGroup = bd->groups + groupIdx;
+#ifdef __SAFE_C__
+		__unsafe {
+		base = hufGroup->base-1;
+		limit = hufGroup->limit-1;
+#else
+		base = hufGroup->base-1;
+		limit = hufGroup->limit-1;
+#endif
 		i = hufGroup->minLen;
 		while (j > limit[i])
 			++i;
@@ -438,6 +492,9 @@ got_huff_bits:
 			|| (((unsigned)(j = (j>>(hufGroup->maxLen-i))-base[i]))
 				>= MAX_SYMBOLS))
 			return RETVAL_DATA_ERROR;
+#ifdef __SAFE_C__
+		}
+#endif
 		nextSym = hufGroup->permute[j];
 		/* We have now decoded the symbol, which indicates
 		   either a new literal byte, or a repeated run of the
@@ -482,10 +539,14 @@ got_huff_bits:
 			if (dbufCount+t > dbufSize)
 				return RETVAL_DATA_ERROR;
 
-			uc = symToByte[mtfSymbol[0]];
-			byteCount[uc] += t;
+			uc = bd->symToByte[bd->mtfSymbol[0]];
+			bd->byteCount[uc] += t;
+#ifdef __SAFE_C__
+			dbufCount = __safec_bunzip_dbuf_fill(bd, dbufCount, t, uc);
+#else
 			while (t--)
-				dbuf[dbufCount++] = uc;
+				bd->dbuf[dbufCount++] = uc;
+#endif
 		}
 		/* Is this the terminating symbol? */
 		if (nextSym > symTotal)
@@ -502,20 +563,24 @@ got_huff_bits:
 		if (dbufCount >= dbufSize)
 			return RETVAL_DATA_ERROR;
 		i = nextSym - 1;
-		uc = mtfSymbol[i];
+		uc = bd->mtfSymbol[i];
 		/* Adjust the MTF array.  Since we typically expect to
 		 *move only a small number of symbols, and are bound
 		 *by 256 in any case, using memmove here would
 		 *typically be bigger and slower due to function call
 		 *overhead and other assorted setup costs. */
 		do {
-			mtfSymbol[i] = mtfSymbol[i-1];
+			bd->mtfSymbol[i] = bd->mtfSymbol[i-1];
 		} while (--i);
-		mtfSymbol[0] = uc;
-		uc = symToByte[uc];
+		bd->mtfSymbol[0] = uc;
+		uc = bd->symToByte[uc];
 		/* We have our literal byte.  Save it into dbuf. */
-		byteCount[uc]++;
-		dbuf[dbufCount++] = (unsigned int)uc;
+		bd->byteCount[uc]++;
+#ifdef __SAFE_C__
+		__safec_bunzip_dbuf_set(bd, dbufCount++, (unsigned int)uc);
+#else
+		bd->dbuf[dbufCount++] = (unsigned int)uc;
+#endif
 	}
 	/* At this point, we've read all the Huffman-coded symbols
 	   (and repeated runs) for this block from the input stream,
@@ -524,6 +589,11 @@ got_huff_bits:
 	   Burrows-Wheeler transform on dbuf.  See
 	   http://dogma.net/markn/articles/bwt/bwt.htm
 	 */
+#ifdef __SAFE_C__
+	return __safec_bunzip_bwt_finish(bd, dbufCount, origPtr);
+#else
+	dbuf = bd->dbuf;
+	byteCount = bd->byteCount;
 	/* Turn byteCount into cumulative occurrence counts of 0 to n-1. */
 	j = 0;
 	for (i = 0; i < 256; i++) {
@@ -552,7 +622,7 @@ got_huff_bits:
 	bd->writeCount = dbufCount;
 
 	return RETVAL_OK;
-	}
+#endif
 }
 
 /* Undo burrows-wheeler transform on intermediate buffer to produce output.
@@ -684,27 +754,48 @@ static long INIT nofill(void *buf, unsigned long len)
 /* Allocate the structure, read file header.  If in_fd ==-1, inbuf must contain
    a complete bunzip file (len bytes long).  If in_fd!=-1, inbuf and len are
    ignored, and data is read from file handle into temporary buffer. */
-static int INIT start_bunzip(struct bunzip_data **bdp, void *inbuf, long len,
+__unsafe static inline void __safec_bunzip_zero_bd(struct bunzip_data *bd)
+{
+	memset(bd, 0, sizeof(*bd));
+}
+
+__unsafe static inline unsigned char *_Unchecked __unsafe_indexable __safec_nullable
+__safec_bunzip_inbuf(void *inbuf)
+{
+	return (unsigned char *_Unchecked __unsafe_indexable)inbuf;
+}
+
+#ifdef __SAFE_C__
+__unsafe static inline unsigned int *_Unchecked __unsafe_indexable __safec_nullable
+__safec_bunzip_alloc_dbuf(struct bunzip_data *bd, unsigned long sz)
+{
+	return (unsigned int *_Unchecked __unsafe_indexable)large_malloc(sz);
+}
+
+__unsafe static inline struct bunzip_data *__single __safec_nullable _Owned
+__safec_bunzip_alloc_bd(void)
+{
+#ifndef PREBOOT
+	return (struct bunzip_data *__single __safec_nullable _Owned)
+		kzalloc(sizeof(struct bunzip_data), GFP_KERNEL);
+#else
+	return (struct bunzip_data *__single __safec_nullable _Owned)
+		malloc(sizeof(struct bunzip_data));
+#endif
+}
+#endif
+
+static int INIT start_bunzip(struct bunzip_data *bd, void *inbuf, long len,
 			     long (*fill)(void*, unsigned long))
 {
-	struct bunzip_data *bd;
 	unsigned int i, j, c;
 	const unsigned int BZh0 =
 		(((unsigned int)'B') << 24)+(((unsigned int)'Z') << 16)
 		+(((unsigned int)'h') << 8)+(unsigned int)'0';
 
-	/* Figure out how much data to allocate */
-	i = sizeof(struct bunzip_data);
-
-	/* Allocate bunzip_data.  Most fields initialize to zero. */
-	bd = *bdp = malloc(i);
-	if (!bd)
-		return RETVAL_OUT_OF_MEMORY;
-	memset(bd, 0, sizeof(struct bunzip_data));
+	__safec_bunzip_zero_bd(bd);
 	/* Setup input buffer */
-	__unsafe {
-		bd->inbuf = __unsafe_forge_single(unsigned char *, inbuf);
-	}
+	bd->inbuf = __safec_bunzip_inbuf(inbuf);
 	bd->inbufCount = len;
 	if (fill != NULL)
 		bd->fill = fill;
@@ -730,9 +821,9 @@ static int INIT start_bunzip(struct bunzip_data **bdp, void *inbuf, long len,
 
 #ifdef __SAFE_C__
 	{
-		unsigned int *__safec_nullable dbuf;
+		unsigned int *_Unchecked __unsafe_indexable __safec_nullable dbuf;
 
-		dbuf = large_malloc(bd->dbufSize * sizeof(int));
+		dbuf = __safec_bunzip_alloc_dbuf(bd, bd->dbufSize * sizeof(int));
 		if (!dbuf)
 			return RETVAL_OUT_OF_MEMORY;
 		bd->dbuf = dbuf;
@@ -745,36 +836,43 @@ static int INIT start_bunzip(struct bunzip_data **bdp, void *inbuf, long len,
 	return RETVAL_OK;
 }
 
-/* Example usage: decompress src_fd to dst_fd.  (Stops at end of bzip2 data,
-   not end of file.) */
-STATIC int INIT bunzip2(unsigned char *buf, long len,
-			long (*fill)(void*, unsigned long),
-			long (*flush)(void*, unsigned long),
-			unsigned char *outbuf,
-			long *pos,
-			void(*error)(char *x))
+#ifdef __SAFE_C__
+__unsafe static inline unsigned char *__safec_advance_outbuf(unsigned char *outbuf, int n)
 {
-	struct bunzip_data *__single bd;
-	int i = -1;
-	unsigned char *inbuf;
+	return __unsafe_forge_single(unsigned char *,
+		((unsigned char *__unsafe_indexable)outbuf) + n);
+}
 
-	if (flush)
-		outbuf = malloc(BZIP2_IOBUF_SIZE);
+__unsafe static inline void __safec_bunzip_free_dbuf(struct bunzip_data *bd)
+{
+	if (bd->dbuf)
+		large_free(__unsafe_forge_single(void *, bd->dbuf));
+}
+#endif
 
-	if (!outbuf) {
-		_bunzip_error(error, "Could not allocate output buffer");
-		return RETVAL_OUT_OF_MEMORY;
-	}
-	if (buf)
-		inbuf = buf;
-	else
-		inbuf = malloc(BZIP2_IOBUF_SIZE);
-	if (!inbuf) {
-		_bunzip_error(error, "Could not allocate input buffer");
-		i = RETVAL_OUT_OF_MEMORY;
-		goto exit_0;
-	}
-	i = start_bunzip(&bd, inbuf, len, fill);
+__unsafe static inline void
+__safec_bunzip_free_bd(struct bunzip_data *__single __safec_nullable _Owned bd)
+{
+	free(bd);
+}
+
+__unsafe static inline void
+__safec_bunzip_free_buf(unsigned char *__safec_nullable _Owned p)
+{
+	if (p)
+		free(p);
+}
+
+static int INIT __bunzip2_run(struct bunzip_data *bd, void *inbuf, long len,
+			      long (*fill)(void*, unsigned long),
+			      long (*flush)(void*, unsigned long),
+			      unsigned char *outbuf,
+			      long *pos,
+			      void(*error)(char *x))
+{
+	int i;
+
+	i = start_bunzip(bd, inbuf, len, fill);
 	if (!i) {
 		for (;;) {
 			i = read_bunzip(bd, outbuf, BZIP2_IOBUF_SIZE);
@@ -782,10 +880,7 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 				break;
 			if (!flush)
 #ifdef __SAFE_C__
-				__unsafe {
-					outbuf = __unsafe_forge_single(unsigned char *,
-						((unsigned char *__unsafe_indexable)outbuf) + i);
-				}
+				outbuf = __safec_advance_outbuf(outbuf, i);
 #else
 				outbuf += i;
 #endif
@@ -805,19 +900,94 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 	} else if (i == RETVAL_UNEXPECTED_OUTPUT_EOF) {
 		_bunzip_error(error, "Compressed file ends unexpectedly");
 	}
-	if (!bd)
-		goto exit_1;
+#ifdef __SAFE_C__
+	__safec_bunzip_free_dbuf(bd);
+#else
 	if (bd->dbuf)
 		large_free(bd->dbuf);
+#endif
 	if (pos)
 		*pos = bd->inbufPos;
+	return i;
+}
+
+static int INIT __bunzip2_in(struct bunzip_data *bd,
+			     unsigned char *__safec_nullable buf,
+			     unsigned char *__safec_nullable alloc_inbuf,
+			     long len,
+			     long (*fill)(void*, unsigned long),
+			     long (*flush)(void*, unsigned long),
+			     unsigned char *outbuf,
+			     long *pos,
+			     void(*error)(char *x))
+{
+	if (buf)
+		return __bunzip2_run(bd, buf, len, fill, flush, outbuf, pos, error);
+	if (alloc_inbuf)
+		return __bunzip2_run(bd, alloc_inbuf, len, fill, flush, outbuf, pos, error);
+	return -1;
+}
+
+/* Example usage: decompress src_fd to dst_fd.  (Stops at end of bzip2 data,
+   not end of file.) */
+STATIC int INIT bunzip2(unsigned char *buf, long len,
+			long (*fill)(void*, unsigned long),
+			long (*flush)(void*, unsigned long),
+			unsigned char *outbuf,
+			long *pos,
+			void(*error)(char *x))
+{
+	struct bunzip_data *__single __safec_nullable _Owned bd;
+	int i = -1;
+	unsigned char *__safec_nullable _Owned alloc_inbuf = NULL;
+	unsigned char *__safec_nullable _Owned alloc_outbuf = NULL;
+
+	if (flush) {
+		alloc_outbuf = malloc(BZIP2_IOBUF_SIZE);
+		if (!alloc_outbuf) {
+			_bunzip_error(error, "Could not allocate output buffer");
+			return RETVAL_OUT_OF_MEMORY;
+		}
+	} else if (!outbuf) {
+		_bunzip_error(error, "Could not allocate output buffer");
+		return RETVAL_OUT_OF_MEMORY;
+	}
+	if (!buf) {
+		alloc_inbuf = malloc(BZIP2_IOBUF_SIZE);
+		if (!alloc_inbuf) {
+			_bunzip_error(error, "Could not allocate input buffer");
+			i = RETVAL_OUT_OF_MEMORY;
+			goto exit_0;
+		}
+	}
+#ifdef __SAFE_C__
+	bd = __safec_bunzip_alloc_bd();
+#else
+	bd = malloc(sizeof(struct bunzip_data));
+#endif
+	if (!bd) {
+		i = RETVAL_OUT_OF_MEMORY;
+		goto exit_1;
+	}
+	if (flush && alloc_outbuf)
+		i = __bunzip2_in(bd, buf, alloc_inbuf, len, fill, flush, alloc_outbuf, pos, error);
+	else if (outbuf)
+		i = __bunzip2_in(bd, buf, alloc_inbuf, len, fill, flush, outbuf, pos, error);
+#ifdef __SAFE_C__
+	__safec_bunzip_free_bd(bd);
+exit_1:
+	__safec_bunzip_free_buf(alloc_inbuf);
+exit_0:
+	__safec_bunzip_free_buf(alloc_outbuf);
+#else
 	free(bd);
 exit_1:
-	if (!buf)
-		free(inbuf);
+	if (alloc_inbuf)
+		free(alloc_inbuf);
 exit_0:
-	if (flush)
-		free(outbuf);
+	if (alloc_outbuf)
+		free(alloc_outbuf);
+#endif
 	return i;
 }
 

@@ -168,7 +168,7 @@ struct kernfs_elem_dir {
 	 * The kernfs hierarchy this directory belongs to.  This fits
 	 * better directly in kernfs_node but is here to save space.
 	 */
-	struct kernfs_root	*root;
+	struct kernfs_root	*_Unchecked root;
 	/*
 	 * Monotonic revision counter, used to identify if a directory
 	 * node has changed during negative dentry revalidation.
@@ -177,14 +177,14 @@ struct kernfs_elem_dir {
 };
 
 struct kernfs_elem_symlink {
-	struct kernfs_node	*target_kn;
+	struct kernfs_node	*_Unchecked target_kn;
 };
 
 struct kernfs_elem_attr {
-	const struct kernfs_ops	*ops;
-	struct kernfs_open_node __rcu	*open;
+	const struct kernfs_ops	*_Unchecked ops;
+	struct kernfs_open_node __rcu	*_Unchecked open;
 	loff_t			size;
-	struct kernfs_node	*notify_next;	/* for kernfs_notify() */
+	struct kernfs_node	*_Unchecked notify_next;	/* for kernfs_notify() */
 };
 
 /*
@@ -208,17 +208,25 @@ struct kernfs_node {
 	 * never moved to a different parent, it is safe to access the
 	 * parent directly.
 	 */
-	struct kernfs_node	__rcu *__parent;
-	const char		__rcu *name;
+	struct kernfs_node	__rcu *_Unchecked __parent;
+	const char		__rcu *_Unchecked name;
 
 	struct rb_node		rb;
 
-	const struct ns_common	*__safec_nullable ns;	/* namespace tag */
+	const struct ns_common	*_Unchecked __safec_nullable ns;	/* namespace tag */
 	unsigned int		hash;	/* ns + name hash */
 	unsigned short		flags;
 	umode_t			mode;
 
+#ifdef __SAFE_C__
+	/*
+	 * Safe C forbids pointer-holding unions unless discriminated; keep the
+	 * sub-structs disjoint under __SAFE_C__ while preserving field names.
+	 */
+	struct {
+#else
 	union {
+#endif
 		struct kernfs_elem_dir		dir;
 		struct kernfs_elem_symlink	symlink;
 		struct kernfs_elem_attr		attr;
@@ -230,8 +238,8 @@ struct kernfs_node {
 	 */
 	u64			id;
 
-	void			*priv;
-	struct kernfs_iattrs	*__safec_nullable iattr;
+	void			*_Unchecked priv;
+	struct kernfs_iattrs	*_Unchecked __safec_nullable iattr;
 
 	struct rcu_head		rcu;
 };
@@ -259,22 +267,22 @@ struct kernfs_node *kernfs_root_to_node(struct kernfs_root *root);
 
 struct kernfs_open_file {
 	/* published fields */
-	struct kernfs_node	*kn;
-	struct file		*file;
-	struct seq_file		*seq_file;
-	void			*priv;
+	struct kernfs_node	*_Unchecked kn;
+	struct file		*_Unchecked file;
+	struct seq_file		*_Unchecked seq_file;
+	void			*_Unchecked priv;
 
 	/* private fields, do not use outside kernfs proper */
 	struct mutex		mutex;
 	struct mutex		prealloc_mutex;
 	int			event;
 	struct list_head	list;
-	char			*prealloc_buf;
+	char			*_Unchecked prealloc_buf;
 
 	size_t			atomic_write_len;
 	bool			mmapped:1;
 	bool			released:1;
-	const struct vm_operations_struct *__safec_nullable vm_ops;
+	const struct vm_operations_struct *_Unchecked __safec_nullable vm_ops;
 };
 
 struct kernfs_ops {
@@ -334,8 +342,8 @@ struct kernfs_ops {
  * The kernfs superblock creation/mount parameter context.
  */
 struct kernfs_fs_context {
-	struct kernfs_root	*root;		/* Root of the hierarchy being mounted */
-	struct ns_common	*__safec_nullable ns_tag;	/* Namespace tag of the mount (or NULL) */
+	struct kernfs_root	*_Unchecked root;		/* Root of the hierarchy being mounted */
+	struct ns_common	*_Unchecked __safec_nullable ns_tag;	/* Namespace tag of the mount (or NULL) */
 	unsigned long		magic;		/* File system specific magic number */
 
 	/* The following are set/used by kernfs_mount() */
@@ -385,10 +393,15 @@ static inline ino_t kernfs_gen(struct kernfs_node *kn)
  * under it.  All children of @kn must have non-NULL namespace tags and
  * only the ones which match the super_block's tag will be visible.
  */
+__unsafe static inline bool __safec_kernfs_dir_empty(struct kernfs_node *kn)
+{
+	return RB_EMPTY_ROOT(&kn->dir.children);
+}
+
 static inline void kernfs_enable_ns(struct kernfs_node *kn)
 {
 	WARN_ON_ONCE(kernfs_type(kn) != KERNFS_DIR);
-	__unsafe { WARN_ON_ONCE(!RB_EMPTY_ROOT(&kn->dir.children)); }
+	WARN_ON_ONCE(!__safec_kernfs_dir_empty(kn));
 	kn->flags |= KERNFS_NS;
 }
 

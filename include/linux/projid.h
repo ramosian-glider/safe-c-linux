@@ -15,7 +15,6 @@
 #include <linux/types.h>
 
 struct user_namespace;
-extern struct user_namespace init_user_ns;
 
 typedef __kernel_uid32_t projid_t;
 
@@ -86,5 +85,11 @@ static inline bool kprojid_has_mapping(struct user_namespace *ns, kprojid_t proj
 }
 
 #endif /* CONFIG_USER_NS */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct user_namespace init_user_ns;
 
 #endif /* _LINUX_PROJID_H */

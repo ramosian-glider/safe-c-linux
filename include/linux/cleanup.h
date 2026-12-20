@@ -319,25 +319,20 @@ const volatile void * __must_check_fn(const volatile void *val)
 #define DEFINE_CLASS(_name, _type, _exit, _init, _init_args...)		\
 typedef _type class_##_name##_t;					\
 typedef _type lock_##_name##_t;						\
-static __always_inline void class_##_name##_destructor(_type *p)	\
-	__no_context_analysis						\
-{ _type _T = *p; _exit; }						\
 __unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
 	__no_context_analysis						\
 { _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
-static __always_inline _type class_##_name##_constructor(_init_args)	\
+__unsafe static __always_inline _type class_##_name##_constructor(_init_args) \
 	__no_context_analysis						\
 { _type t = _init; return t; }
 
 #define EXTEND_CLASS_COND(_name, ext, _cond, _init, _init_args...)	\
 typedef lock_##_name##_t lock_##_name##ext##_t;				\
 typedef class_##_name##_t class_##_name##ext##_t;			\
-static __always_inline void class_##_name##ext##_destructor(class_##_name##_t *_T) \
-{ if (_cond) return; class_##_name##_destructor(_T); }			\
 __unsafe static __always_inline void class_##_name##ext##_cleanup(const void *p) \
 	__no_context_analysis						\
-{ struct { class_##_name##_t val; } _box; class_##_name##_t *__maybe_unused _T = &_box.val; __safec_cleanup_load(&_box.val, p, sizeof(_box.val)); if (_cond) return; class_##_name##_destructor(&_box.val); } \
-static __always_inline class_##_name##_t class_##_name##ext##_constructor(_init_args) \
+{ class_##_name##_t _val; auto __maybe_unused _T = &_val; __safec_cleanup_load(&_val, p, sizeof(_val)); if (_cond) return; class_##_name##_cleanup(&_val); } \
+__unsafe static __always_inline class_##_name##_t class_##_name##ext##_constructor(_init_args) \
 	__no_context_analysis \
 { class_##_name##_t t = _init; return t; }
 
@@ -429,8 +424,8 @@ static __maybe_unused const bool class_##_name##_is_conditional = _is_cond
 #ifdef __SAFE_C__
 #define DEFINE_CLASS_IS_UNCONDITIONAL(_name)		\
 	__DEFINE_CLASS_IS_CONDITIONAL(_name, false);	\
-	static inline void *__single __safec_nullable class_##_name##_lock_ptr(class_##_name##_t *_T) \
-	{ void *__single _p; __unsafe { _p = __unsafe_forge_single(void *, 1); } return _p; }
+	__unsafe static inline void *__single __safec_nullable class_##_name##_lock_ptr(const void *_T) \
+	{ return __unsafe_forge_single(void *, 1); }
 #else
 #define DEFINE_CLASS_IS_UNCONDITIONAL(_name)		\
 	__DEFINE_CLASS_IS_CONDITIONAL(_name, false);	\
@@ -446,20 +441,47 @@ static __maybe_unused const bool class_##_name##_is_conditional = _is_cond
 
 #ifdef __SAFE_C__
 #define __DEFINE_GUARD_LOCK_PTR(_name, _exp)                                \
-	static __always_inline void *__safec_nullable class_##_name##_lock_ptr(class_##_name##_t *_T) \
+	__unsafe static __always_inline void *__safec_nullable class_##_name##_lock_ptr(const class_##_name##_t *_T) \
 	{                                                                   \
-		void *__single __safec_nullable _ptr = NULL;                        \
-		__unsafe {                                                  \
-			_ptr = __unsafe_forge_single(void *, (__force unsigned long)*(_exp)); \
-			if (IS_ERR(_ptr)) {                                 \
-				_ptr = NULL;                                \
-			}                                                   \
+		void *__single __safec_nullable _ptr = NULL;                \
+		_ptr = __unsafe_forge_single(void *, (__force unsigned long)*(_exp)); \
+		if (IS_ERR(_ptr)) {                                         \
+			_ptr = NULL;                                        \
 		}                                                           \
 		return _ptr;                                                \
 	}                                                                   \
-	static __always_inline int class_##_name##_lock_err(class_##_name##_t *_T) \
+	static __always_inline int class_##_name##_lock_err(const class_##_name##_t *_T) \
 	{                                                                   \
 		long _rc = (__force unsigned long)*(_exp);                  \
+		if (!_rc) {                                                 \
+			_rc = -EBUSY;                                       \
+		}                                                           \
+		if (!IS_ERR_VALUE(_rc)) {                                   \
+			_rc = 0;                                            \
+		}                                                           \
+		return _rc;                                                 \
+	}
+
+#define __DEFINE_CLASS_GUARD_LOCK_PTR(_name)                                \
+	__unsafe static __always_inline void *__safec_nullable class_##_name##_lock_ptr(const void *p) \
+	{                                                                   \
+		class_##_name##_t _val;                                     \
+		void *__single __safec_nullable _ptr = NULL;                \
+		(void)(const class_##_name##_t *)p;                         \
+		__safec_cleanup_load(&_val, p, sizeof(_val));               \
+		_ptr = __unsafe_forge_single(void *, (__force unsigned long)_val); \
+		if (IS_ERR(_ptr)) {                                         \
+			_ptr = NULL;                                        \
+		}                                                           \
+		return _ptr;                                                \
+	}                                                                   \
+	__unsafe static __always_inline int class_##_name##_lock_err(const void *p) \
+	{                                                                   \
+		class_##_name##_t _val;                                     \
+		long _rc;                                                   \
+		(void)(const class_##_name##_t *)p;                         \
+		__safec_cleanup_load(&_val, p, sizeof(_val));               \
+		_rc = (__force unsigned long)_val;                          \
 		if (!_rc) {                                                 \
 			_rc = -EBUSY;                                       \
 		}                                                           \
@@ -491,6 +513,15 @@ static __maybe_unused const bool class_##_name##_is_conditional = _is_cond
 	}
 #endif
 
+#ifdef __SAFE_C__
+#define DEFINE_CLASS_IS_GUARD(_name) \
+	__DEFINE_CLASS_IS_CONDITIONAL(_name, false); \
+	__DEFINE_CLASS_GUARD_LOCK_PTR(_name)
+
+#define DEFINE_CLASS_IS_COND_GUARD(_name) \
+	__DEFINE_CLASS_IS_CONDITIONAL(_name, true); \
+	__DEFINE_CLASS_GUARD_LOCK_PTR(_name)
+#else
 #define DEFINE_CLASS_IS_GUARD(_name) \
 	__DEFINE_CLASS_IS_CONDITIONAL(_name, false); \
 	__DEFINE_GUARD_LOCK_PTR(_name, _T)
@@ -498,10 +529,11 @@ static __maybe_unused const bool class_##_name##_is_conditional = _is_cond
 #define DEFINE_CLASS_IS_COND_GUARD(_name) \
 	__DEFINE_CLASS_IS_CONDITIONAL(_name, true); \
 	__DEFINE_GUARD_LOCK_PTR(_name, _T)
+#endif
 
 #ifdef __SAFE_C__
 #define DEFINE_GUARD(_name, _type, _lock, _unlock) \
-	static __always_inline __nonnull_args(1) _type __single class_##_name##_constructor(_type _T); \
+	__unsafe static __always_inline __nonnull_args(1) _type __single class_##_name##_constructor(_type _T); \
 	DEFINE_CLASS(_name, _type __single, _unlock, ({ _lock; _T; }), _type _T); \
 	DEFINE_CLASS_IS_GUARD(_name)
 #else
@@ -517,9 +549,9 @@ static __maybe_unused const bool class_##_name##_is_conditional = _is_cond
 	EXTEND_CLASS_COND(_name, _ext, __GUARD_IS_ERR(*_T), \
 		     ({ class_##_name##_t _t = _T; __unsafe { int _RET = (_lock); if (_T && !(_cond)) _t = (class_##_name##_t)ERR_PTR(_RET); } _t; }), \
 		     class_##_name##_t _T) \
-	static __always_inline void *__safec_nullable class_##_name##_ext##_lock_ptr(class_##_name##_t *_T) \
+	static __always_inline void *__safec_nullable class_##_name##_ext##_lock_ptr(const void *_T) \
 	{ return class_##_name##_lock_ptr(_T); } \
-	static __always_inline int class_##_name##_ext##_lock_err(class_##_name##_t *_T) \
+	static __always_inline int class_##_name##_ext##_lock_err(const void *_T) \
 	{ return class_##_name##_lock_err(_T); }
 #else
 #define DEFINE_GUARD_COND_4(_name, _ext, _lock, _cond) \
@@ -607,8 +639,32 @@ _label:									\
 #ifdef __SAFE_C__
 #define __DEFINE_UNLOCK_GUARD(_name, _type, _unlock, ...)		\
 typedef _type lock_##_name##_t;						\
+typedef struct _View {							\
+	_type *lock;							\
+	__VA_ARGS__;							\
+} class_##_name##_t;							\
+									\
+static __always_inline void class_##_name##_destructor(class_##_name##_t *_T) \
+	__no_context_analysis						\
+{									\
+	__unsafe { _unlock; }						\
+}									\
+									\
+__unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
+	__no_context_analysis						\
+{									\
+	class_##_name##_t _val;						\
+	(void)(class_##_name##_t const *)p;				\
+	__safec_cleanup_load(&_val, p, sizeof(_val));			\
+	class_##_name##_destructor(&_val);				\
+}									\
+									\
+__DEFINE_GUARD_LOCK_PTR(_name, &_T->lock)
+
+#define __DEFINE_UNLOCK_GUARD_0(_name, _unlock, ...)			\
+typedef void lock_##_name##_t;						\
 typedef struct {							\
-	_type *_Unchecked lock;						\
+	unsigned long lock;						\
 	__VA_ARGS__;							\
 } class_##_name##_t;							\
 									\
@@ -630,7 +686,7 @@ __unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
 __DEFINE_GUARD_LOCK_PTR(_name, &_T->lock)
 
 #define __DEFINE_LOCK_GUARD_1(_name, _type, ...)			\
-static __always_inline __nonnull_args(1)				\
+__unsafe static __always_inline __nonnull_args(1)			\
 class_##_name##_t class_##_name##_constructor(_type *l)			\
 	__no_context_analysis						\
 {									\
@@ -643,12 +699,13 @@ class_##_name##_t class_##_name##_constructor(_type *l)			\
 static __always_inline class_##_name##_t class_##_name##_constructor(void) \
 	__no_context_analysis						\
 {									\
-	class_##_name##_t _t, *_T __maybe_unused = &_t;			\
+	class_##_name##_t _t = { .lock = 1 }, *_T __maybe_unused = &_t; \
+	class_##_name##_t _ret;						\
 	__unsafe {							\
-		_t = (class_##_name##_t){ .lock = __unsafe_forge_single(void *, 1) }; \
 		__VA_ARGS__;						\
 	}								\
-	return _t;							\
+	_ret = _t;							\
+	return _ret;							\
 }
 #else
 #define __DEFINE_UNLOCK_GUARD(_name, _type, _unlock, ...)		\
@@ -720,10 +777,17 @@ static inline void class_##_name##_destructor(class_##_name##_t *_T) _unlock;
  * variable (a double pointer to the class type), and must be cast and
  * dereferenced appropriately.
  */
+#ifdef __SAFE_C__
+#define DECLARE_LOCK_GUARD_1_ATTRS(_name, _lock, _unlock)		\
+__unsafe static inline class_##_name##_t class_##_name##_constructor(lock_##_name##_t *_T) _lock;\
+static __always_inline void __class_##_name##_cleanup_ctx(const void *_T) \
+	__no_context_analysis _unlock { }
+#else
 #define DECLARE_LOCK_GUARD_1_ATTRS(_name, _lock, _unlock)		\
 static inline class_##_name##_t class_##_name##_constructor(lock_##_name##_t *_T) _lock;\
 static __always_inline void __class_##_name##_cleanup_ctx(class_##_name##_t **_T) \
 	__no_context_analysis _unlock { }
+#endif
 #ifdef __SAFE_C__
 #define WITH_LOCK_GUARD_1_ATTRS(_name, _T)				\
 	class_##_name##_constructor(_T),				\
@@ -742,10 +806,17 @@ __DEFINE_CLASS_IS_CONDITIONAL(_name, false);				\
 __DEFINE_UNLOCK_GUARD(_name, _type, _unlock, __VA_ARGS__)		\
 __DEFINE_LOCK_GUARD_1(_name, _type, _lock)
 
+#ifdef __SAFE_C__
+#define DEFINE_LOCK_GUARD_0(_name, _lock, _unlock, ...)			\
+__DEFINE_CLASS_IS_CONDITIONAL(_name, false);				\
+__DEFINE_UNLOCK_GUARD_0(_name, _unlock, __VA_ARGS__)			\
+__DEFINE_LOCK_GUARD_0(_name, _lock)
+#else
 #define DEFINE_LOCK_GUARD_0(_name, _lock, _unlock, ...)			\
 __DEFINE_CLASS_IS_CONDITIONAL(_name, false);				\
 __DEFINE_UNLOCK_GUARD(_name, void, _unlock, __VA_ARGS__)		\
 __DEFINE_LOCK_GUARD_0(_name, _lock)
+#endif
 
 #ifdef __SAFE_C__
 #define DEFINE_LOCK_GUARD_1_COND_4(_name, _ext, _lock, _cond)		\
@@ -758,9 +829,9 @@ __DEFINE_LOCK_GUARD_0(_name, _lock)
 		        }						\
 			_t; }),						\
 		     typeof_member(class_##_name##_t, lock) l)		\
-	static __always_inline void *__safec_nullable class_##_name##_ext##_lock_ptr(class_##_name##_t *_T) \
+	static __always_inline void *__safec_nullable class_##_name##_ext##_lock_ptr(const class_##_name##_t *_T) \
 	{ return class_##_name##_lock_ptr(_T); } \
-	static __always_inline int class_##_name##_ext##_lock_err(class_##_name##_t *_T) \
+	static __always_inline int class_##_name##_ext##_lock_err(const class_##_name##_t *_T) \
 	{ return class_##_name##_lock_err(_T); }
 #else
 #define DEFINE_LOCK_GUARD_1_COND_4(_name, _ext, _lock, _cond)		\

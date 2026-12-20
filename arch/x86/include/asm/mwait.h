@@ -25,27 +25,27 @@
 #define TPAUSE_C01_STATE		1
 #define TPAUSE_C02_STATE		0
 
-static __always_inline void __monitor(const void *eax, u32 ecx, u32 edx)
+__unsafe static __always_inline void __monitor(const void *eax, u32 ecx, u32 edx)
 {
 	/*
 	 * Use the instruction mnemonic with implicit operands, as the LLVM
 	 * assembler fails to assemble the mnemonic with explicit operands:
 	 */
-	__unsafe { asm volatile("monitor" :: "a" (eax), "c" (ecx), "d" (edx)); }
+	asm volatile("monitor" :: "a" (eax), "c" (ecx), "d" (edx));
 }
 
-static __always_inline void __monitorx(const void *eax, u32 ecx, u32 edx)
+__unsafe static __always_inline void __monitorx(const void *eax, u32 ecx, u32 edx)
 {
-	__unsafe { asm volatile("monitorx" :: "a" (eax), "c" (ecx), "d"(edx)); }
+	asm volatile("monitorx" :: "a" (eax), "c" (ecx), "d"(edx));
 }
 
-static __always_inline void __mwait(u32 eax, u32 ecx)
+__unsafe static __always_inline void __mwait(u32 eax, u32 ecx)
 {
 	/*
 	 * Use the instruction mnemonic with implicit operands, as the LLVM
 	 * assembler fails to assemble the mnemonic with explicit operands:
 	 */
-	__unsafe { asm volatile("mwait" :: "a" (eax), "c" (ecx)); }
+	asm volatile("mwait" :: "a" (eax), "c" (ecx));
 }
 
 /*
@@ -74,11 +74,11 @@ static __always_inline void __mwait(u32 eax, u32 ecx)
  * EAX                     (logical) address to monitor
  * ECX                     #GP if not zero
  */
-static __always_inline void __mwaitx(u32 eax, u32 ebx, u32 ecx)
+__unsafe static __always_inline void __mwaitx(u32 eax, u32 ebx, u32 ecx)
 {
 	/* No need for TSA buffer clearing on AMD */
 
-	__unsafe { asm volatile("mwaitx" :: "a" (eax), "b" (ebx), "c" (ecx)); }
+	asm volatile("mwaitx" :: "a" (eax), "b" (ebx), "c" (ecx));
 }
 
 /*
@@ -90,11 +90,22 @@ static __always_inline void __mwaitx(u32 eax, u32 ebx, u32 ecx)
  * executing mwait, it would otherwise go unnoticed and the next tick
  * would not be reprogrammed accordingly before mwait ever wakes up.
  */
-static __always_inline void __sti_mwait(u32 eax, u32 ecx)
+__unsafe static __always_inline void __sti_mwait(u32 eax, u32 ecx)
 {
 
-	__unsafe { asm volatile("sti; mwait" :: "a" (eax), "c" (ecx)); }
+	asm volatile("sti; mwait" :: "a" (eax), "c" (ecx));
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_clflush_and_monitor_ti(void)
+{
+	const void *addr = &current_thread_info()->flags;
+
+	alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR,
+			  [addr] "a" ((const void *__unsafe_indexable)addr));
+	__monitor(addr, 0, 0);
+}
+#endif
 
 /*
  * This uses new MONITOR/MWAIT instructions on P4 processors with PNI,
@@ -114,17 +125,14 @@ static __always_inline void mwait_idle_with_hints(u32 eax, u32 ecx)
 	x86_idle_clear_cpu_buffers();
 
 	if (static_cpu_has_bug(X86_BUG_MONITOR) || !current_set_polling_and_test()) {
+#ifdef __SAFE_C__
+		__safec_clflush_and_monitor_ti();
+#else
 		const void *addr = &current_thread_info()->flags;
 
-#ifdef __SAFE_C__
-		__unsafe {
-			alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR,
-					  [addr] "a" ((const void *__unsafe_indexable)addr));
-		}
-#else
 		alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR, [addr] "a" (addr));
-#endif
 		__monitor(addr, 0, 0);
+#endif
 
 		if (need_resched())
 			goto out;
@@ -147,13 +155,11 @@ out:
  * latency). This may be overridden by the IA32_UMWAIT_CONTROL MSR
  * which can force requests for C0.2 to be downgraded to C0.1.
  */
-static inline void __tpause(u32 ecx, u32 edx, u32 eax)
+__unsafe static inline void __tpause(u32 ecx, u32 edx, u32 eax)
 {
 	/* "tpause %ecx" */
-	__unsafe {
-		asm volatile(".byte 0x66, 0x0f, 0xae, 0xf1"
-			     :: "c" (ecx), "d" (edx), "a" (eax));
-	}
+	asm volatile(".byte 0x66, 0x0f, 0xae, 0xf1"
+		     :: "c" (ecx), "d" (edx), "a" (eax));
 }
 
 #endif /* _ASM_X86_MWAIT_H */

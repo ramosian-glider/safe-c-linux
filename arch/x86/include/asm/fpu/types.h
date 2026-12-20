@@ -471,7 +471,7 @@ struct fpu {
 	 * Pointer to the active struct fpstate. Initialized to
 	 * point at @__fpstate below.
 	 */
-	struct fpstate			*fpstate;
+	struct fpstate			*_Unchecked fpstate;
 
 	/*
 	 * @__task_fpstate:
@@ -479,7 +479,7 @@ struct fpu {
 	 * Pointer to an inactive struct fpstate. Initialized to NULL. Is
 	 * used only for KVM support to swap out the regular task fpstate.
 	 */
-	struct fpstate			*__task_fpstate;
+	struct fpstate			*_Unchecked __task_fpstate;
 
 	/*
 	 * @perm:
@@ -533,7 +533,7 @@ struct fpu_guest {
 	/*
 	 * @fpstate:			Pointer to the allocated guest fpstate
 	 */
-	struct fpstate			*fpstate;
+	struct fpstate			*_Unchecked fpstate;
 };
 
 /*
@@ -616,7 +616,7 @@ struct fpu_state_config {
 };
 
 /* FPU state configuration information */
-extern struct fpu_state_config fpu_kernel_cfg, fpu_user_cfg;
-extern struct vcpu_fpu_config guest_default_cfg;
+extern struct fpu_state_config fpu_kernel_cfg __unsafe, fpu_user_cfg __unsafe;
+extern struct vcpu_fpu_config guest_default_cfg __unsafe;
 
 #endif /* _ASM_X86_FPU_TYPES_H */

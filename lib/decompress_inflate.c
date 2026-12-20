@@ -33,11 +33,130 @@
 
 #define GZIP_IOBUF_SIZE (16*1024)
 
-#ifdef __SAFE_C__
-#define _inflate_error(msg) do { __unsafe { error(__unsafe_forge_single(char *, (msg))); } } while (0)
-#else
-#define _inflate_error(msg) error((msg))
+__unsafe static __always_inline void
+inflate_error(void (*error)(char *x), const char *msg)
+{
+	error(__unsafe_forge_single(char *, msg));
+}
+
+__unsafe static __always_inline u8 *_Owned __bidi_indexable __safec_nullable
+inflate_alloc_buf(size_t sz)
+{
+	void *__safec_nullable p = malloc(sz);
+
+	return p ? __unsafe_forge_bidi_indexable(u8 *, p, sz) : NULL;
+}
+
+__unsafe static __always_inline struct z_stream_s *_Owned __safec_nullable
+inflate_alloc_strm(void)
+{
+	return __unsafe_forge_single(struct z_stream_s *__safec_nullable,
+				     malloc(sizeof(struct z_stream_s)));
+}
+
+__unsafe static __always_inline bool
+inflate_alloc_workspace(struct z_stream_s *strm, size_t sz)
+{
+	strm->workspace = malloc(sz);
+	return strm->workspace != NULL;
+}
+
+__unsafe static __always_inline void
+inflate_free_strm(struct z_stream_s *_Owned strm)
+{
+	free(strm);
+}
+
+__unsafe static __always_inline void
+inflate_free_buf(u8 *_Owned __bidi_indexable __safec_nullable p)
+{
+	free(__unsafe_forge_single(void *__safec_nullable, p));
+}
+
+__unsafe static __always_inline const u8 *__bidi_indexable
+inflate_zbuf_pick(const unsigned char *__safec_nullable buf,
+		  const u8 *__bidi_indexable __safec_nullable zbuf_alloc,
+		  size_t zlen)
+{
+	if (buf)
+		return __unsafe_forge_bidi_indexable(const u8 *, buf, zlen);
+	return __unsafe_forge_bidi_indexable(const u8 *, zbuf_alloc, zlen);
+}
+
+__unsafe static __always_inline void *
+inflate_single_void(u8 *__bidi_indexable p)
+{
+	return __unsafe_forge_single(void *, p);
+}
+
+static __always_inline long
+inflate_call_fill(long (*fill)(void *, unsigned long),
+		  unsigned char *__safec_nullable buf,
+		  u8 *__bidi_indexable __safec_nullable zbuf_alloc)
+{
+	if (buf)
+		return fill(buf, GZIP_IOBUF_SIZE);
+	if (zbuf_alloc)
+		return fill(inflate_single_void(zbuf_alloc), GZIP_IOBUF_SIZE);
+	return -1;
+}
+
+__unsafe static __always_inline unsigned char *
+inflate_out_pick(unsigned char *__safec_nullable out_buf,
+		 u8 *__bidi_indexable __safec_nullable out_alloc)
+{
+	if (out_alloc)
+		return __unsafe_forge_single(unsigned char *, out_alloc);
+	return __unsafe_forge_single(unsigned char *, out_buf);
+}
+
+__unsafe static __always_inline void
+inflate_set_next_in(struct z_stream_s *strm, const u8 *__bidi_indexable p)
+{
+	strm->next_in = __unsafe_forge_single(const Byte *, p);
+}
+
+__unsafe static __always_inline void
+inflate_set_next_out(struct z_stream_s *strm, unsigned char *p)
+{
+	strm->next_out = __unsafe_forge_single(Byte *, p);
+}
+
+#ifndef CONFIG_ZLIB_DFLTCC
+__unsafe static __always_inline void
+inflate_clear_window(struct z_stream_s *strm)
+{
+	WS(strm)->inflate_state.wsize = 0;
+	WS(strm)->inflate_state.window = NULL;
+}
 #endif
+
+static __always_inline long
+inflate_out_written(const struct z_stream_s *strm, const unsigned char *out_buf)
+{
+	__unsafe {
+		const u8 *__unsafe_indexable no = strm->next_out;
+		const u8 *__unsafe_indexable ob =
+			(const u8 *__unsafe_indexable)out_buf;
+
+		return no > ob ? (long)(no - ob) : 0;
+	}
+}
+
+static __always_inline long
+inflate_in_pos(const struct z_stream_s *strm, const u8 *__bidi_indexable zbuf)
+{
+	__unsafe {
+		return ((const u8 *__unsafe_indexable)strm->next_in -
+			(const u8 *__unsafe_indexable)zbuf) + 8;
+	}
+}
+
+__unsafe static __always_inline void
+inflate_free_workspace(struct z_stream_s *strm)
+{
+	free(__unsafe_forge_single(void *, strm->workspace));
+}
 
 static long INIT nofill(void *buffer, unsigned long len)
 {
@@ -51,60 +170,61 @@ static int INIT __gunzip(unsigned char *buf, long len,
 		       unsigned char *out_buf, long out_len,
 		       long *pos,
 		       void(*error)(char *x)) {
-#ifdef __SAFE_C__
-	u8 *__bidi_indexable __safec_nullable zbuf = NULL;
-#else
-	u8 *zbuf;
-#endif
-	struct z_stream_s *strm;
+	u8 *_Owned __bidi_indexable __safec_nullable zbuf_alloc = NULL;
+	const u8 *__bidi_indexable zbuf;
+	u8 *_Owned __bidi_indexable __safec_nullable out_alloc = NULL;
+	unsigned char *outp;
+	struct z_stream_s *_Owned __safec_nullable strm;
+	size_t zlen;
 	int rc;
 
 	rc = -1;
 	if (flush) {
 		out_len = 0x8000; /* 32 K */
-		out_buf = malloc(out_len);
+		out_alloc = inflate_alloc_buf(out_len);
+		if (!out_alloc) {
+			inflate_error(error, "Out of memory while allocating output buffer");
+			goto gunzip_nomem1;
+		}
+		outp = inflate_out_pick(NULL, out_alloc);
 	} else {
 		if (!out_len)
 			out_len = ((size_t)~0) - (size_t)out_buf; /* no limit */
-	}
-	if (!out_buf) {
-		_inflate_error("Out of memory while allocating output buffer");
-		goto gunzip_nomem1;
+		if (!out_buf) {
+			inflate_error(error, "Out of memory while allocating output buffer");
+			goto gunzip_nomem1;
+		}
+		outp = inflate_out_pick(out_buf, NULL);
 	}
 
 	if (buf) {
-#ifdef __SAFE_C__
-		size_t zlen = len > 0 ? (size_t)len : (size_t)GZIP_IOBUF_SIZE;
-		__unsafe {
-			zbuf = __unsafe_forge_bidi_indexable(u8 *, buf, zlen);
-		}
-#else
-		zbuf = buf;
-#endif
+		zlen = len > 0 ? (size_t)len : (size_t)GZIP_IOBUF_SIZE;
 	} else {
-		zbuf = malloc(GZIP_IOBUF_SIZE);
+		zbuf_alloc = inflate_alloc_buf(GZIP_IOBUF_SIZE);
+		if (!zbuf_alloc) {
+			inflate_error(error, "Out of memory while allocating input buffer");
+			goto gunzip_nomem2;
+		}
+		zlen = GZIP_IOBUF_SIZE;
 		len = 0;
 	}
-	if (!zbuf) {
-		_inflate_error("Out of memory while allocating input buffer");
-		goto gunzip_nomem2;
-	}
+	zbuf = inflate_zbuf_pick(buf, zbuf_alloc, zlen);
 
-	strm = malloc(sizeof(*strm));
+	strm = inflate_alloc_strm();
 	if (strm == NULL) {
-		_inflate_error("Out of memory while allocating z_stream");
+		inflate_error(error, "Out of memory while allocating z_stream");
 		goto gunzip_nomem3;
 	}
 
-	strm->workspace = malloc(flush ? zlib_inflate_workspacesize() :
+	if (!inflate_alloc_workspace(strm, flush ? zlib_inflate_workspacesize() :
 #ifdef CONFIG_ZLIB_DFLTCC
 	/* Always allocate the full workspace for DFLTCC */
-				 zlib_inflate_workspacesize());
+				 zlib_inflate_workspacesize()
 #else
-				 sizeof(struct inflate_state));
+				 sizeof(struct inflate_state)
 #endif
-	if (strm->workspace == NULL) {
-		_inflate_error("Out of memory while allocating workspace");
+				 )) {
+		inflate_error(error, "Out of memory while allocating workspace");
 		goto gunzip_nomem4;
 	}
 
@@ -112,58 +232,43 @@ static int INIT __gunzip(unsigned char *buf, long len,
 		fill = nofill;
 
 	if (len == 0)
-		len = fill(zbuf, GZIP_IOBUF_SIZE);
+		len = inflate_call_fill(fill, buf, zbuf_alloc);
 
 	/* verify the gzip header */
 	if (len < 10 ||
 	   zbuf[0] != 0x1f || zbuf[1] != 0x8b || zbuf[2] != 0x08) {
 		if (pos)
 			*pos = 0;
-		_inflate_error("Not a gzip file");
+		inflate_error(error, "Not a gzip file");
 		goto gunzip_5;
 	}
 
 	/* skip over gzip header (1f,8b,08... 10 bytes total +
 	 * possible asciz filename)
 	 */
-#ifdef __SAFE_C__
-	__unsafe {
-		strm->next_in = __unsafe_forge_single(const Byte *,
-			((const u8 *__unsafe_indexable)zbuf) + 10);
-	}
-#else
-	strm->next_in = zbuf + 10;
-#endif
-	strm->avail_in = len - 10;
-	/* skip over asciz filename */
-	if (zbuf[3] & 0x8) {
-#ifdef __SAFE_C__
-		__unsafe {
-		const u8 *__unsafe_indexable ni = (const u8 *__unsafe_indexable)strm->next_in;
-#else
-		const u8 *ni = strm->next_in;
-#endif
-		do {
-			/*
-			 * If the filename doesn't fit into the buffer,
-			 * the file is very probably corrupt. Don't try
-			 * to read more data.
-			 */
-			if (strm->avail_in == 0) {
-				_inflate_error("header error");
-				goto gunzip_5;
-			}
-			--strm->avail_in;
-		} while (*ni++);
-#ifdef __SAFE_C__
-		strm->next_in = __unsafe_forge_single(const Byte *, ni);
+	{
+		const u8 *__bidi_indexable ni = zbuf + 10;
+
+		strm->avail_in = len - 10;
+		/* skip over asciz filename */
+		if (zbuf[3] & 0x8) {
+			do {
+				/*
+				 * If the filename doesn't fit into the buffer,
+				 * the file is very probably corrupt. Don't try
+				 * to read more data.
+				 */
+				if (strm->avail_in == 0) {
+					inflate_error(error, "header error");
+					goto gunzip_5;
+				}
+				--strm->avail_in;
+			} while (*ni++);
 		}
-#else
-		strm->next_in = ni;
-#endif
+		inflate_set_next_in(strm, ni);
 	}
 
-	strm->next_out = out_buf;
+	inflate_set_next_out(strm, outp);
 	strm->avail_out = out_len;
 
 	rc = zlib_inflateInit2(strm, -MAX_WBITS);
@@ -171,53 +276,37 @@ static int INIT __gunzip(unsigned char *buf, long len,
 #ifdef CONFIG_ZLIB_DFLTCC
 	/* Always keep the window for DFLTCC */
 #else
-	if (!flush) {
-#ifdef __SAFE_C__
-		__unsafe {
-			WS(strm)->inflate_state.wsize = 0;
-			WS(strm)->inflate_state.window = 0;
-		}
-#else
-		WS(strm)->inflate_state.wsize = 0;
-		WS(strm)->inflate_state.window = NULL;
-#endif
-	}
+	if (!flush)
+		inflate_clear_window(strm);
 #endif
 
 	while (rc == Z_OK) {
 		if (strm->avail_in == 0) {
 			/* TODO: handle case where both pos and fill are set */
-			len = fill(zbuf, GZIP_IOBUF_SIZE);
+			len = inflate_call_fill(fill, buf, zbuf_alloc);
 			if (len < 0) {
 				rc = -1;
-				_inflate_error("read error");
+				inflate_error(error, "read error");
 				break;
 			}
-			strm->next_in = zbuf;
+			inflate_set_next_in(strm, zbuf);
 			strm->avail_in = len;
 		}
 		rc = zlib_inflate(strm, 0);
 
 		/* Write any data generated */
-#ifdef __SAFE_C__
-		if (flush && ((const u8 *__unsafe_indexable)strm->next_out >
-			      (const u8 *__unsafe_indexable)out_buf)) {
-			long l;
-			__unsafe {
-				l = (const u8 *__unsafe_indexable)strm->next_out -
-				    (const u8 *__unsafe_indexable)out_buf;
+		if (flush) {
+			long l = inflate_out_written(strm, outp);
+
+			if (l > 0) {
+				if (l != flush(outp, l)) {
+					rc = -1;
+					inflate_error(error, "write error");
+					break;
+				}
+				inflate_set_next_out(strm, outp);
+				strm->avail_out = out_len;
 			}
-#else
-		if (flush && strm->next_out > out_buf) {
-			long l = strm->next_out - out_buf;
-#endif
-			if (l != flush(out_buf, l)) {
-				rc = -1;
-				_inflate_error("write error");
-				break;
-			}
-			strm->next_out = out_buf;
-			strm->avail_out = out_len;
 		}
 
 		/* after Z_FINISH, only Z_STREAM_END is "we unpacked it all" */
@@ -225,7 +314,7 @@ static int INIT __gunzip(unsigned char *buf, long len,
 			rc = 0;
 			break;
 		} else if (rc != Z_OK) {
-			_inflate_error("uncompression error");
+			inflate_error(error, "uncompression error");
 			rc = -1;
 		}
 	}
@@ -233,26 +322,17 @@ static int INIT __gunzip(unsigned char *buf, long len,
 	zlib_inflateEnd(strm);
 	if (pos) {
 		/* add + 8 to skip over trailer */
-#ifdef __SAFE_C__
-		__unsafe {
-			*pos = ((const u8 *__unsafe_indexable)strm->next_in -
-				(const u8 *__unsafe_indexable)zbuf) + 8;
-		}
-#else
-		*pos = strm->next_in - zbuf+8;
-#endif
+		*pos = inflate_in_pos(strm, zbuf);
 	}
 
 gunzip_5:
-	free(strm->workspace);
+	inflate_free_workspace(strm);
 gunzip_nomem4:
-	free(strm);
+	inflate_free_strm(strm);
 gunzip_nomem3:
-	if (!buf)
-		free(zbuf);
+	inflate_free_buf(zbuf_alloc);
 gunzip_nomem2:
-	if (flush)
-		free(out_buf);
+	inflate_free_buf(out_alloc);
 gunzip_nomem1:
 	return rc; /* returns Z_OK (0) if successful */
 }

@@ -46,14 +46,14 @@
 
 #ifdef __SAFE_C__
 #define build_mmio_read(name, size, type, reg, barrier) \
-static inline type name(const volatile void __iomem *addr) \
-{ type ret = 0; __unsafe { asm volatile("mov" size " %1,%0":reg (ret) \
-:"m" (*__unsafe_forge_single(const volatile type __force *, addr)) barrier); } return ret; }
+__unsafe static inline type name(const volatile void __iomem *addr) \
+{ type ret = 0; asm volatile("mov" size " %1,%0":reg (ret) \
+:"m" (*__unsafe_forge_single(const volatile type __force *, addr)) barrier); return ret; }
 
 #define build_mmio_write(name, size, type, reg, barrier) \
-static inline void name(type val, volatile void __iomem *addr) \
-{ __unsafe { asm volatile("mov" size " %0,%1": :reg (val), \
-"m" (*__unsafe_forge_single(volatile type __force *, addr)) barrier); } }
+__unsafe static inline void name(type val, volatile void __iomem *addr) \
+{ asm volatile("mov" size " %0,%1": :reg (val), \
+"m" (*__unsafe_forge_single(volatile type __force *, addr)) barrier); }
 #else
 #define build_mmio_read(name, size, type, reg, barrier) \
 static inline type name(const volatile void __iomem *addr) \
@@ -161,7 +161,7 @@ static inline phys_addr_t virt_to_phys(volatile void *address)
  *	this function
  */
 
-static inline void *phys_to_virt(phys_addr_t address)
+__unsafe static inline void *phys_to_virt(phys_addr_t address)
 {
 	return __va(address);
 }
@@ -234,17 +234,15 @@ void memset_io(volatile void __iomem *, int, size_t);
  * x86_64") says that circa 2006 rep movsl is noticeably faster than a copy
  * loop.
  */
-static inline void __iowrite32_copy(void __iomem *to, const void *from,
+__unsafe static inline void __iowrite32_copy(void __iomem *to, const void *from,
 				    size_t count)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		void *__unsafe_indexable __to = to;
-		const void *__unsafe_indexable __from = from;
-		asm volatile("rep movsl"
-			     : "+D"(__to), "+S"(__from), "+c"(count)
-			     : : "memory");
-	}
+	void *__unsafe_indexable __to = to;
+	const void *__unsafe_indexable __from = from;
+	asm volatile("rep movsl"
+		     : "+D"(__to), "+S"(__from), "+c"(count)
+		     : : "memory");
 #else
 	asm volatile("rep movsl"
 		     : "+D"(to), "+S"(from), "+c"(count)
@@ -268,7 +266,7 @@ static inline void __iowrite32_copy(void __iomem *to, const void *from,
 
 extern void native_io_delay(void);
 
-extern int io_delay_type;
+extern int io_delay_type __unsafe;
 extern void io_delay_init(void);
 
 #if defined(CONFIG_PARAVIRT)
@@ -300,49 +298,41 @@ static inline type in##bwl##_p(u16 port)				\
 	return value;							\
 }									\
 									\
-static inline void outs##bwl(u16 port, const void *addr, unsigned long count) \
+__unsafe static inline void outs##bwl(u16 port, const void *addr, unsigned long count) \
 {									\
 	if (cc_platform_has(CC_ATTR_GUEST_UNROLL_STRING_IO)) {		\
 		const type *__bidi_indexable value;			\
-		__unsafe {						\
-			value = __unsafe_forge_bidi_indexable(const type *, \
-					addr, count * sizeof(type));	\
-		}							\
+		value = __unsafe_forge_bidi_indexable(const type *,	\
+				addr, count * sizeof(type));		\
 		while (count) {						\
 			out##bwl(*value, port);				\
 			value++;					\
 			count--;					\
 		}							\
 	} else {							\
-		__unsafe {						\
-			const void *__unsafe_indexable __addr = addr;	\
-			asm volatile("rep outs" #bwl			\
-				     : "+S"(__addr), "+c"(count)	\
-				     : "d"(port) : "memory");		\
-		}							\
+		const void *__unsafe_indexable __addr = addr;		\
+		asm volatile("rep outs" #bwl				\
+			     : "+S"(__addr), "+c"(count)		\
+			     : "d"(port) : "memory");			\
 	}								\
 }									\
 									\
-static inline void ins##bwl(u16 port, void *addr, unsigned long count)	\
+__unsafe static inline void ins##bwl(u16 port, void *addr, unsigned long count)	\
 {									\
 	if (cc_platform_has(CC_ATTR_GUEST_UNROLL_STRING_IO)) {		\
 		type *__bidi_indexable value;				\
-		__unsafe {						\
-			value = __unsafe_forge_bidi_indexable(type *,	\
-					addr, count * sizeof(type));	\
-		}							\
+		value = __unsafe_forge_bidi_indexable(type *,		\
+				addr, count * sizeof(type));		\
 		while (count) {						\
 			*value = in##bwl(port);				\
 			value++;					\
 			count--;					\
 		}							\
 	} else {							\
-		__unsafe {						\
-			void *__unsafe_indexable __addr = addr;		\
-			asm volatile("rep ins" #bwl			\
-				     : "+D"(__addr), "+c"(count)	\
-				     : "d"(port) : "memory");		\
-		}							\
+		void *__unsafe_indexable __addr = addr;			\
+		asm volatile("rep ins" #bwl				\
+			     : "+D"(__addr), "+c"(count)		\
+			     : "d"(port) : "memory");			\
 	}								\
 }
 #else
@@ -477,16 +467,14 @@ static inline bool phys_mem_access_encrypted(unsigned long phys_addr,
  * Warning: Do not use this helper unless your driver has checked that the CPU
  * instruction is supported on the platform.
  */
-static inline void iosubmit_cmds512(void __iomem *dst, const void *src,
-				    size_t count)
+__unsafe static inline void iosubmit_cmds512(void __iomem *dst, const void *src,
+					   size_t count)
 {
 #ifdef __SAFE_C__
 	const u8 *__bidi_indexable from;
 	const u8 *__bidi_indexable end;
 
-	__unsafe {
-		from = __unsafe_forge_bidi_indexable(const u8 *, src, count * 64);
-	}
+	from = __unsafe_forge_bidi_indexable(const u8 *, src, count * 64);
 	end = from + count * 64;
 
 	while (from < end) {

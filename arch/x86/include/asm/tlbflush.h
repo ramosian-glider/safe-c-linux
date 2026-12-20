@@ -72,7 +72,7 @@ struct tlb_context {
 };
 
 #ifdef __SAFE_C__
-extern struct mm_struct __safec_loaded_mm_switching;
+__unsafe extern struct mm_struct __safec_loaded_mm_switching;
 #endif
 
 struct tlb_state {
@@ -87,7 +87,7 @@ struct tlb_state {
 	 * when CR3 and loaded_mm would otherwise be inconsistent.  This
 	 * is for nmi_uaccess_okay()'s benefit.
 	 */
-	struct mm_struct *loaded_mm;
+	struct mm_struct *_Unchecked loaded_mm;
 
 #ifdef __SAFE_C__
 #define LOADED_MM_SWITCHING (&__safec_loaded_mm_switching)
@@ -96,10 +96,14 @@ struct tlb_state {
 #endif
 
 	/* Last user mm for optimizing IBPB */
+#ifdef __SAFE_C__
+	unsigned long		last_user_mm_spec;
+#else
 	union {
 		struct mm_struct	*last_user_mm;
 		unsigned long		last_user_mm_spec;
 	};
+#endif
 
 	u16 loaded_mm_asid;
 	u16 next_asid;
@@ -195,7 +199,7 @@ DECLARE_PER_CPU_SHARED_ALIGNED(struct tlb_state_shared, cpu_tlbstate_shared);
  * calling switch_mm_irqs_off().
  */
 #define enter_lazy_tlb enter_lazy_tlb
-static __always_inline void enter_lazy_tlb(struct mm_struct *mm, struct task_struct *tsk)
+__unsafe static __always_inline void enter_lazy_tlb(struct mm_struct *mm, struct task_struct *tsk)
 {
 	if (this_cpu_read(cpu_tlbstate.loaded_mm) == &init_mm)
 		return;
@@ -207,16 +211,15 @@ bool nmi_uaccess_okay(void);
 #define nmi_uaccess_okay nmi_uaccess_okay
 
 /* Initialize cr4 shadow for this CPU. */
-static inline void cr4_init_shadow(void)
+__unsafe static inline void cr4_init_shadow(void)
 {
 	this_cpu_write(cpu_tlbstate.cr4, __read_cr4());
 }
 
-extern unsigned long mmu_cr4_features;
-extern u32 *__safec_nullable trampoline_cr4_features;
+__unsafe extern unsigned long mmu_cr4_features;
 
 /* How many pages can be invalidated with one INVLPGB. */
-extern u16 invlpgb_count_max;
+__unsafe extern u16 invlpgb_count_max;
 
 extern void initialize_tlbstate_and_flush(void);
 
@@ -256,7 +259,7 @@ struct flush_tlb_info {
 	 *   will be NULL, .end will be TLB_FLUSH_ALL, and .new_tlb_gen
 	 *   will be zero.
 	 */
-	struct mm_struct	*__safec_nullable mm;
+	struct mm_struct	*_Unchecked __safec_nullable mm;
 	unsigned long		start;
 	unsigned long		end;
 	u64			new_tlb_gen;
@@ -340,11 +343,27 @@ static inline void mm_clear_asid_transition(struct mm_struct *mm) { }
 static inline bool mm_in_asid_transition(struct mm_struct *__safec_nullable mm) { return false; }
 #endif /* CONFIG_BROADCAST_TLB_FLUSH */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct mm_struct *
+__safec_tlb_vma_mm(const struct vm_area_struct *vma)
+{
+	return __unsafe_forge_single(struct mm_struct *, vma->vm_mm);
+}
+
+__unsafe static __always_inline void __safec_tlb_put_cpu(void)
+{
+	put_cpu();
+}
+#else
+#define __safec_tlb_vma_mm(vma) ((vma)->vm_mm)
+#define __safec_tlb_put_cpu() put_cpu()
+#endif
+
 #define flush_tlb_mm(mm)						\
 		flush_tlb_mm_range(mm, 0UL, TLB_FLUSH_ALL, 0UL, true)
 
 #define flush_tlb_range(vma, start, end)				\
-	flush_tlb_mm_range((vma)->vm_mm, start, end,			\
+	flush_tlb_mm_range(__safec_tlb_vma_mm(vma), start, end,		\
 			   ((vma)->vm_flags & VM_HUGETLB)		\
 				? huge_page_shift(hstate_vma(vma))	\
 				: PAGE_SHIFT, true)
@@ -357,7 +376,7 @@ extern void flush_tlb_kernel_range(unsigned long start, unsigned long end);
 
 static inline void flush_tlb_page(struct vm_area_struct *vma, unsigned long a)
 {
-	flush_tlb_mm_range(vma->vm_mm, a, a + PAGE_SIZE, PAGE_SHIFT, false);
+	flush_tlb_mm_range(__safec_tlb_vma_mm(vma), a, a + PAGE_SIZE, PAGE_SHIFT, false);
 }
 
 static inline bool arch_tlbbatch_should_defer(struct mm_struct *mm)
@@ -367,7 +386,7 @@ static inline bool arch_tlbbatch_should_defer(struct mm_struct *mm)
 	/* If remote CPUs need to be flushed then defer batch the flush */
 	if (cpumask_any_but(mm_cpumask(mm), get_cpu()) < nr_cpu_ids)
 		should_defer = true;
-	put_cpu();
+	__safec_tlb_put_cpu();
 
 	return should_defer;
 }
@@ -528,4 +547,14 @@ static inline void __native_tlb_flush_global(unsigned long cr4)
 	native_write_cr4(cr4 ^ X86_CR4_PGE);
 	native_write_cr4(cr4);
 }
+
+#ifdef __SAFE_C__
+/*
+ * trampoline_cr4_features is an irreducible mutable global pointer (u32 *);
+ * isolate it at EOF under legacy mode.
+ */
+#pragma clang safe_c legacy
+#endif
+extern u32 *__safec_nullable trampoline_cr4_features;
+
 #endif /* _ASM_X86_TLBFLUSH_H */

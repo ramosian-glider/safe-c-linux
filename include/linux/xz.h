@@ -128,11 +128,11 @@ enum xz_ret {
  * the variables in_pos and out_pos are modified by the XZ code.
  */
 struct xz_buf {
-	const uint8_t *in;
+	const uint8_t *_Unchecked in;
 	size_t in_pos;
 	size_t in_size;
 
-	uint8_t *out;
+	uint8_t *_Unchecked out;
 	size_t out_pos;
 	size_t out_size;
 };

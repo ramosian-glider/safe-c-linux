@@ -33,23 +33,6 @@ union __u128_halves {
 	};
 };
 
-#ifdef __SAFE_C__
-#define __arch_cmpxchg128(_ptr, _old, _new, _lock)			\
-({									\
-	union __u128_halves o = { .full = (_old), },			\
-			    n = { .full = (_new), };			\
-									\
-	__unsafe {							\
-		asm_inline volatile(_lock "cmpxchg16b %[ptr]"		\
-			     : [ptr] "+m" (*(_ptr)),			\
-			       "+a" (o.low), "+d" (o.high)		\
-			     : "b" (n.low), "c" (n.high)		\
-			     : "memory");				\
-	}								\
-									\
-	o.full;								\
-})
-#else
 #define __arch_cmpxchg128(_ptr, _old, _new, _lock)			\
 ({									\
 	union __u128_halves o = { .full = (_old), },			\
@@ -63,42 +46,19 @@ union __u128_halves {
 									\
 	o.full;								\
 })
-#endif
 
-static __always_inline u128 arch_cmpxchg128(volatile u128 *ptr, u128 old, u128 new)
+__unsafe static __always_inline u128 arch_cmpxchg128(volatile u128 *ptr, u128 old, u128 new)
 {
 	return __arch_cmpxchg128(ptr, old, new, LOCK_PREFIX);
 }
 #define arch_cmpxchg128 arch_cmpxchg128
 
-static __always_inline u128 arch_cmpxchg128_local(volatile u128 *ptr, u128 old, u128 new)
+__unsafe static __always_inline u128 arch_cmpxchg128_local(volatile u128 *ptr, u128 old, u128 new)
 {
 	return __arch_cmpxchg128(ptr, old, new,);
 }
 #define arch_cmpxchg128_local arch_cmpxchg128_local
 
-#ifdef __SAFE_C__
-#define __arch_try_cmpxchg128(_ptr, _oldp, _new, _lock)			\
-({									\
-	union __u128_halves o = { .full = *(_oldp), },			\
-			    n = { .full = (_new), };			\
-	bool ret = false;						\
-									\
-	__unsafe {							\
-		asm_inline volatile(_lock "cmpxchg16b %[ptr]"		\
-			     : "=@ccz" (ret),				\
-			       [ptr] "+m" (*(_ptr)),			\
-			       "+a" (o.low), "+d" (o.high)		\
-			     : "b" (n.low), "c" (n.high)		\
-			     : "memory");				\
-	}								\
-									\
-	if (unlikely(!ret))						\
-		*(_oldp) = o.full;					\
-									\
-	likely(ret);							\
-})
-#else
 #define __arch_try_cmpxchg128(_ptr, _oldp, _new, _lock)			\
 ({									\
 	union __u128_halves o = { .full = *(_oldp), },			\
@@ -117,15 +77,14 @@ static __always_inline u128 arch_cmpxchg128_local(volatile u128 *ptr, u128 old, 
 									\
 	likely(ret);							\
 })
-#endif
 
-static __always_inline bool arch_try_cmpxchg128(volatile u128 *ptr, u128 *oldp, u128 new)
+__unsafe static __always_inline bool arch_try_cmpxchg128(volatile u128 *ptr, u128 *oldp, u128 new)
 {
 	return __arch_try_cmpxchg128(ptr, oldp, new, LOCK_PREFIX);
 }
 #define arch_try_cmpxchg128 arch_try_cmpxchg128
 
-static __always_inline bool arch_try_cmpxchg128_local(volatile u128 *ptr, u128 *oldp, u128 new)
+__unsafe static __always_inline bool arch_try_cmpxchg128_local(volatile u128 *ptr, u128 *oldp, u128 new)
 {
 	return __arch_try_cmpxchg128(ptr, oldp, new,);
 }

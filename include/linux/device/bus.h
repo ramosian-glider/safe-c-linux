@@ -19,8 +19,238 @@
 #include <linux/pm.h>
 
 
+struct bus_type;
 struct device_driver;
+struct device_node;
 struct fwnode_handle;
+struct acpi_device;
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline const void *__safec_nullable
+__safec_of_node_data(const struct device_node *__safec_nullable np)
+{
+	return np;
+}
+
+__unsafe static __always_inline const void *__safec_nullable
+__safec_fwnode_data(const struct fwnode_handle *__safec_nullable fwnode)
+{
+	return fwnode;
+}
+
+__unsafe static __always_inline const void *__safec_nullable
+__safec_acpi_dev_data(const struct acpi_device *__safec_nullable adev)
+{
+	return adev;
+}
+#else
+#define __safec_of_node_data(np) (np)
+#define __safec_fwnode_data(fwnode) (fwnode)
+#define __safec_acpi_dev_data(adev) (adev)
+#endif
+
+int __must_check companion_bus_register(const struct bus_type *bus);
+int __must_check bus_register(const struct bus_type *bus);
+
+void bus_unregister(const struct bus_type *bus);
+
+int __must_check bus_rescan_devices(const struct bus_type *bus);
+
+struct bus_attribute {
+	struct attribute	attr;
+	ssize_t (*__safec_nullable show)(const struct bus_type *bus, char *buf);
+	ssize_t (*__safec_nullable store)(const struct bus_type *bus, const char *buf, size_t count);
+};
+
+#define BUS_ATTR_RW(_name) \
+	struct bus_attribute bus_attr_##_name = __ATTR_RW(_name)
+#define BUS_ATTR_RO(_name) \
+	struct bus_attribute bus_attr_##_name = __ATTR_RO(_name)
+#define BUS_ATTR_WO(_name) \
+	struct bus_attribute bus_attr_##_name = __ATTR_WO(_name)
+
+int __must_check bus_create_file(const struct bus_type *bus, struct bus_attribute *attr);
+void bus_remove_file(const struct bus_type *bus, struct bus_attribute *attr);
+
+/* Matching function type for drivers/base APIs to find a specific device */
+typedef int (*device_match_t)(struct device *dev, const void *data);
+
+/* Generic device matching functions that all busses can use to match with */
+int device_match_name(struct device *dev, const void *name);
+int device_match_type(struct device *dev, const void *type);
+int device_match_of_node(struct device *dev, const void *np);
+int device_match_fwnode(struct device *dev, const void *fwnode);
+int device_match_devt(struct device *dev, const void *pdevt);
+int device_match_acpi_dev(struct device *dev, const void *adev);
+int device_match_acpi_handle(struct device *dev, const void *handle);
+int device_match_any(struct device *dev, const void *unused);
+
+/* Device iterating function type for various driver core for_each APIs */
+typedef int (*device_iter_t)(struct device *dev, void *data);
+
+/* iterator helpers for buses */
+int bus_for_each_dev(const struct bus_type *bus,
+		     struct device *__safec_nullable start,
+		     void *__safec_nullable data, device_iter_t fn);
+struct device *__safec_nullable
+bus_find_device(const struct bus_type *bus,
+		struct device *__safec_nullable start,
+		const void *__safec_nullable data, device_match_t match);
+struct device *__safec_nullable
+bus_find_device_reverse(const struct bus_type *bus,
+			struct device *__safec_nullable start,
+			const void *__safec_nullable data,
+			device_match_t match);
+/**
+ * bus_find_device_by_name - device iterator for locating a particular device
+ * of a specific name.
+ * @bus: bus type
+ * @start: Device to begin with
+ * @name: name of the device to match
+ */
+static inline struct device *__safec_nullable
+bus_find_device_by_name(const struct bus_type *bus,
+			struct device *__safec_nullable start,
+			const char *name)
+{
+#ifdef __SAFE_C__
+	return bus_find_device(bus, start, __unsafe_null_terminated_to_indexable(name),
+			       device_match_name);
+#else
+	return bus_find_device(bus, start, name, device_match_name);
+#endif
+}
+
+/**
+ * bus_find_device_by_of_node : device iterator for locating a particular device
+ * matching the of_node.
+ * @bus: bus type
+ * @np: of_node of the device to match.
+ */
+static inline struct device *__safec_nullable
+bus_find_device_by_of_node(const struct bus_type *bus,
+			   const struct device_node *__safec_nullable np)
+{
+	return bus_find_device(bus, NULL, __safec_of_node_data(np),
+			       device_match_of_node);
+}
+
+/**
+ * bus_find_device_by_fwnode : device iterator for locating a particular device
+ * matching the fwnode.
+ * @bus: bus type
+ * @fwnode: fwnode of the device to match.
+ */
+static inline struct device *__safec_nullable
+bus_find_device_by_fwnode(const struct bus_type *bus,
+			   const struct fwnode_handle *__safec_nullable fwnode)
+{
+	return bus_find_device(bus, NULL, __safec_fwnode_data(fwnode),
+			       device_match_fwnode);
+}
+
+/**
+ * bus_find_device_by_devt : device iterator for locating a particular device
+ * matching the device type.
+ * @bus: bus type
+ * @devt: device type of the device to match.
+ */
+static inline struct device *__safec_nullable
+bus_find_device_by_devt(const struct bus_type *bus, dev_t devt)
+{
+	return bus_find_device(bus, NULL, &devt, device_match_devt);
+}
+
+/**
+ * bus_find_next_device - Find the next device after a given device in a
+ * given bus.
+ * @bus: bus type
+ * @cur: device to begin the search with.
+ */
+static inline struct device *__safec_nullable
+bus_find_next_device(const struct bus_type *bus,
+		     struct device *__safec_nullable cur)
+{
+	return bus_find_device(bus, cur, NULL, device_match_any);
+}
+
+struct acpi_device;
+
+#ifdef CONFIG_ACPI
+/**
+ * bus_find_device_by_acpi_dev : device iterator for locating a particular device
+ * matching the ACPI COMPANION device.
+ * @bus: bus type
+ * @adev: ACPI COMPANION device to match.
+ */
+static inline struct device *__safec_nullable
+bus_find_device_by_acpi_dev(const struct bus_type *bus,
+			     const struct acpi_device *__safec_nullable adev)
+{
+	return bus_find_device(bus, NULL, __safec_acpi_dev_data(adev),
+			       device_match_acpi_dev);
+}
+#else
+static inline struct device *__safec_nullable
+bus_find_device_by_acpi_dev(const struct bus_type *bus,
+			     const struct acpi_device *__safec_nullable adev)
+{
+	return NULL;
+}
+#endif
+
+int bus_for_each_drv(const struct bus_type *bus, struct device_driver *start,
+		     void *data, int (*fn)(struct device_driver *, void *));
+void bus_sort_breadthfirst(const struct bus_type *bus,
+			   int (*compare)(const struct device *a,
+					  const struct device *b));
+/*
+ * Bus notifiers: Get notified of addition/removal of devices
+ * and binding/unbinding of drivers to devices.
+ * In the long run, it should be a replacement for the platform
+ * notify hooks.
+ */
+struct notifier_block;
+
+int bus_register_notifier(const struct bus_type *bus, struct notifier_block *nb);
+int bus_unregister_notifier(const struct bus_type *bus, struct notifier_block *nb);
+
+/**
+ * enum bus_notifier_event - Bus Notifier events that have happened
+ * @BUS_NOTIFY_ADD_DEVICE: device is added to this bus
+ * @BUS_NOTIFY_DEL_DEVICE: device is about to be removed from this bus
+ * @BUS_NOTIFY_REMOVED_DEVICE: device is successfully removed from this bus
+ * @BUS_NOTIFY_BIND_DRIVER: a driver is about to be bound to this device on this bus
+ * @BUS_NOTIFY_BOUND_DRIVER: a driver is successfully bound to this device on this bus
+ * @BUS_NOTIFY_UNBIND_DRIVER: a driver is about to be unbound from this device on this bus
+ * @BUS_NOTIFY_UNBOUND_DRIVER: a driver is successfully unbound from this device on this bus
+ * @BUS_NOTIFY_DRIVER_NOT_BOUND: a driver failed to be bound to this device on this bus
+ *
+ * These are the value passed to a bus notifier when a specific event happens.
+ *
+ * Note that bus notifiers are likely to be called with the device lock already
+ * held by the driver core, so be careful in any notifier callback as to what
+ * you do with the device structure.
+ *
+ * All bus notifiers are called with the target struct device * as an argument.
+ */
+enum bus_notifier_event {
+	BUS_NOTIFY_ADD_DEVICE,
+	BUS_NOTIFY_DEL_DEVICE,
+	BUS_NOTIFY_REMOVED_DEVICE,
+	BUS_NOTIFY_BIND_DRIVER,
+	BUS_NOTIFY_BOUND_DRIVER,
+	BUS_NOTIFY_UNBIND_DRIVER,
+	BUS_NOTIFY_UNBOUND_DRIVER,
+	BUS_NOTIFY_DRIVER_NOT_BOUND,
+};
+
+struct kset *bus_get_kset(const struct bus_type *bus);
+struct device *__safec_nullable bus_get_dev_root(const struct bus_type *bus);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 /**
  * struct bus_type - The bus type of the device
@@ -110,202 +340,5 @@ struct bus_type {
 
 	bool driver_override;
 };
-
-int __must_check companion_bus_register(const struct bus_type *bus);
-int __must_check bus_register(const struct bus_type *bus);
-
-void bus_unregister(const struct bus_type *bus);
-
-int __must_check bus_rescan_devices(const struct bus_type *bus);
-
-struct bus_attribute {
-	struct attribute	attr;
-	ssize_t (*__safec_nullable show)(const struct bus_type *bus, char *buf);
-	ssize_t (*__safec_nullable store)(const struct bus_type *bus, const char *buf, size_t count);
-};
-
-#define BUS_ATTR_RW(_name) \
-	struct bus_attribute bus_attr_##_name = __ATTR_RW(_name)
-#define BUS_ATTR_RO(_name) \
-	struct bus_attribute bus_attr_##_name = __ATTR_RO(_name)
-#define BUS_ATTR_WO(_name) \
-	struct bus_attribute bus_attr_##_name = __ATTR_WO(_name)
-
-int __must_check bus_create_file(const struct bus_type *bus, struct bus_attribute *attr);
-void bus_remove_file(const struct bus_type *bus, struct bus_attribute *attr);
-
-/* Matching function type for drivers/base APIs to find a specific device */
-typedef int (*device_match_t)(struct device *dev, const void *data);
-
-/* Generic device matching functions that all busses can use to match with */
-int device_match_name(struct device *dev, const void *name);
-int device_match_type(struct device *dev, const void *type);
-int device_match_of_node(struct device *dev, const void *np);
-int device_match_fwnode(struct device *dev, const void *fwnode);
-int device_match_devt(struct device *dev, const void *pdevt);
-int device_match_acpi_dev(struct device *dev, const void *adev);
-int device_match_acpi_handle(struct device *dev, const void *handle);
-int device_match_any(struct device *dev, const void *unused);
-
-/* Device iterating function type for various driver core for_each APIs */
-typedef int (*device_iter_t)(struct device *dev, void *data);
-
-/* iterator helpers for buses */
-int bus_for_each_dev(const struct bus_type *bus,
-		     struct device *__safec_nullable start,
-		     void *__safec_nullable data, device_iter_t fn);
-struct device *__safec_nullable
-bus_find_device(const struct bus_type *bus,
-		struct device *__safec_nullable start,
-		const void *__safec_nullable data, device_match_t match);
-struct device *__safec_nullable
-bus_find_device_reverse(const struct bus_type *bus,
-			struct device *__safec_nullable start,
-			const void *__safec_nullable data,
-			device_match_t match);
-/**
- * bus_find_device_by_name - device iterator for locating a particular device
- * of a specific name.
- * @bus: bus type
- * @start: Device to begin with
- * @name: name of the device to match
- */
-static inline struct device *__safec_nullable
-bus_find_device_by_name(const struct bus_type *bus,
-			struct device *__safec_nullable start,
-			const char *name)
-{
-#ifdef __SAFE_C__
-	return bus_find_device(bus, start, __unsafe_null_terminated_to_indexable(name),
-			       device_match_name);
-#else
-	return bus_find_device(bus, start, name, device_match_name);
-#endif
-}
-
-/**
- * bus_find_device_by_of_node : device iterator for locating a particular device
- * matching the of_node.
- * @bus: bus type
- * @np: of_node of the device to match.
- */
-static inline struct device *__safec_nullable
-bus_find_device_by_of_node(const struct bus_type *bus,
-			   const struct device_node *__safec_nullable np)
-{
-	return bus_find_device(bus, NULL, np, device_match_of_node);
-}
-
-/**
- * bus_find_device_by_fwnode : device iterator for locating a particular device
- * matching the fwnode.
- * @bus: bus type
- * @fwnode: fwnode of the device to match.
- */
-static inline struct device *__safec_nullable
-bus_find_device_by_fwnode(const struct bus_type *bus,
-			   const struct fwnode_handle *__safec_nullable fwnode)
-{
-	return bus_find_device(bus, NULL, fwnode, device_match_fwnode);
-}
-
-/**
- * bus_find_device_by_devt : device iterator for locating a particular device
- * matching the device type.
- * @bus: bus type
- * @devt: device type of the device to match.
- */
-static inline struct device *__safec_nullable
-bus_find_device_by_devt(const struct bus_type *bus, dev_t devt)
-{
-	return bus_find_device(bus, NULL, &devt, device_match_devt);
-}
-
-/**
- * bus_find_next_device - Find the next device after a given device in a
- * given bus.
- * @bus: bus type
- * @cur: device to begin the search with.
- */
-static inline struct device *__safec_nullable
-bus_find_next_device(const struct bus_type *bus,
-		     struct device *__safec_nullable cur)
-{
-	return bus_find_device(bus, cur, NULL, device_match_any);
-}
-
-struct acpi_device;
-
-#ifdef CONFIG_ACPI
-/**
- * bus_find_device_by_acpi_dev : device iterator for locating a particular device
- * matching the ACPI COMPANION device.
- * @bus: bus type
- * @adev: ACPI COMPANION device to match.
- */
-static inline struct device *__safec_nullable
-bus_find_device_by_acpi_dev(const struct bus_type *bus,
-			     const struct acpi_device *__safec_nullable adev)
-{
-	return bus_find_device(bus, NULL, adev, device_match_acpi_dev);
-}
-#else
-static inline struct device *__safec_nullable
-bus_find_device_by_acpi_dev(const struct bus_type *bus,
-			     const struct acpi_device *__safec_nullable adev)
-{
-	return NULL;
-}
-#endif
-
-int bus_for_each_drv(const struct bus_type *bus, struct device_driver *start,
-		     void *data, int (*fn)(struct device_driver *, void *));
-void bus_sort_breadthfirst(const struct bus_type *bus,
-			   int (*compare)(const struct device *a,
-					  const struct device *b));
-/*
- * Bus notifiers: Get notified of addition/removal of devices
- * and binding/unbinding of drivers to devices.
- * In the long run, it should be a replacement for the platform
- * notify hooks.
- */
-struct notifier_block;
-
-int bus_register_notifier(const struct bus_type *bus, struct notifier_block *nb);
-int bus_unregister_notifier(const struct bus_type *bus, struct notifier_block *nb);
-
-/**
- * enum bus_notifier_event - Bus Notifier events that have happened
- * @BUS_NOTIFY_ADD_DEVICE: device is added to this bus
- * @BUS_NOTIFY_DEL_DEVICE: device is about to be removed from this bus
- * @BUS_NOTIFY_REMOVED_DEVICE: device is successfully removed from this bus
- * @BUS_NOTIFY_BIND_DRIVER: a driver is about to be bound to this device on this bus
- * @BUS_NOTIFY_BOUND_DRIVER: a driver is successfully bound to this device on this bus
- * @BUS_NOTIFY_UNBIND_DRIVER: a driver is about to be unbound from this device on this bus
- * @BUS_NOTIFY_UNBOUND_DRIVER: a driver is successfully unbound from this device on this bus
- * @BUS_NOTIFY_DRIVER_NOT_BOUND: a driver failed to be bound to this device on this bus
- *
- * These are the value passed to a bus notifier when a specific event happens.
- *
- * Note that bus notifiers are likely to be called with the device lock already
- * held by the driver core, so be careful in any notifier callback as to what
- * you do with the device structure.
- *
- * All bus notifiers are called with the target struct device * as an argument.
- */
-enum bus_notifier_event {
-	BUS_NOTIFY_ADD_DEVICE,
-	BUS_NOTIFY_DEL_DEVICE,
-	BUS_NOTIFY_REMOVED_DEVICE,
-	BUS_NOTIFY_BIND_DRIVER,
-	BUS_NOTIFY_BOUND_DRIVER,
-	BUS_NOTIFY_UNBIND_DRIVER,
-	BUS_NOTIFY_UNBOUND_DRIVER,
-	BUS_NOTIFY_DRIVER_NOT_BOUND,
-};
-
-struct kset *bus_get_kset(const struct bus_type *bus);
-struct device *__safec_nullable bus_get_dev_root(const struct bus_type *bus);
-
 
 #endif

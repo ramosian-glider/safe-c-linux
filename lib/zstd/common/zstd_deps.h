@@ -30,32 +30,32 @@
 #include <linux/stddef.h>
 
 #ifdef __SAFE_C__
-#define ZSTD_memcpy(d, s, n) ({					\
-	size_t __zn = (n);					\
-	__unsafe {						\
-		__builtin_memcpy(				\
-			__unsafe_forge_bidi_indexable(void *, (d), __zn), \
-			__unsafe_forge_bidi_indexable(const void *, (s), __zn), \
-			__zn);					\
-	}							\
-})
-#define ZSTD_memmove(d, s, n) ({				\
-	size_t __zn = (n);					\
-	__unsafe {						\
-		__builtin_memmove(				\
-			__unsafe_forge_bidi_indexable(void *, (d), __zn), \
-			__unsafe_forge_bidi_indexable(const void *, (s), __zn), \
-			__zn);					\
-	}							\
-})
-#define ZSTD_memset(d, c, n) ({					\
-	size_t __zn = (n);					\
-	__unsafe {						\
-		__builtin_memset(				\
-			__unsafe_forge_bidi_indexable(void *, (d), __zn), \
-			(c), __zn);				\
-	}							\
-})
+__unsafe static inline void *__safec_nullable ZSTD_memcpy(void *__safec_nullable d, const void *__safec_nullable s, size_t n)
+{
+	if (n == 0)
+		return d;
+	return __builtin_memcpy(
+		__unsafe_forge_bidi_indexable(void *, d, n),
+		__unsafe_forge_bidi_indexable(const void *, s, n),
+		n);
+}
+__unsafe static inline void *__safec_nullable ZSTD_memmove(void *__safec_nullable d, const void *__safec_nullable s, size_t n)
+{
+	if (n == 0)
+		return d;
+	return __builtin_memmove(
+		__unsafe_forge_bidi_indexable(void *, d, n),
+		__unsafe_forge_bidi_indexable(const void *, s, n),
+		n);
+}
+__unsafe static inline void *__safec_nullable ZSTD_memset(void *__safec_nullable d, int c, size_t n)
+{
+	if (n == 0)
+		return d;
+	return __builtin_memset(
+		__unsafe_forge_bidi_indexable(void *, d, n),
+		c, n);
+}
 #else
 #define ZSTD_memcpy(d,s,n) __builtin_memcpy((d),(s),(n))
 #define ZSTD_memmove(d,s,n) __builtin_memmove((d),(s),(n))
@@ -77,9 +77,9 @@
 #define ZSTD_DEPS_MALLOC
 
 #ifdef __SAFE_C__
-#define ZSTD_malloc(s) ({ (void)(s); (void *__single)0; })
-#define ZSTD_free(p) ((void)(p))
-#define ZSTD_calloc(n,s) ({ (void)(n); (void)(s); (void *__single)0; })
+static inline void* _Static __safec_nullable ZSTD_malloc(size_t s) { (void)s; return NULL; }
+static inline void ZSTD_free(void* __safec_nullable p) { (void)p; }
+static inline void* _Static __safec_nullable ZSTD_calloc(size_t n, size_t s) { (void)n; (void)s; return NULL; }
 #else
 #define ZSTD_malloc(s) ({ (void)(s); NULL; })
 #define ZSTD_free(p) ((void)(p))

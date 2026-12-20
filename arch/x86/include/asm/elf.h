@@ -75,8 +75,8 @@ typedef struct user_i387_struct elf_fpregset_t;
 
 #include <asm/vdso.h>
 
-extern unsigned int vdso64_enabled;
-extern unsigned int vdso32_enabled;
+__unsafe extern unsigned int vdso64_enabled;
+__unsafe extern unsigned int vdso32_enabled;
 
 /*
  * This is used to ensure we don't load something for the wrong architecture.
@@ -218,7 +218,7 @@ do {								\
 /* I'm not sure if we can use '-' here */
 #define ELF_PLATFORM       ("x86_64")
 extern void set_personality_64bit(void);
-extern int force_personality32;
+__unsafe extern int force_personality32;
 
 #endif /* !CONFIG_X86_32 */
 
@@ -239,7 +239,7 @@ extern int force_personality32;
 
 #define ELF_HWCAP		(boot_cpu_data.x86_capability[CPUID_1_EDX])
 
-extern u32 elf_hwcap2;
+__unsafe extern u32 elf_hwcap2;
 
 /*
  * HWCAP2 supplies mask with kernel enabled CPU features, so that
@@ -298,7 +298,7 @@ do {									\
 /*
  * True on X86_32 or when emulating IA32 on X86_64
  */
-static inline int mmap_is_ia32(void)
+__unsafe static inline int mmap_is_ia32(void)
 {
 	return IS_ENABLED(CONFIG_X86_32) ||
 	       (IS_ENABLED(CONFIG_COMPAT) &&
@@ -386,5 +386,5 @@ struct va_alignment {
 	unsigned long bits;
 } ____cacheline_aligned;
 
-extern struct va_alignment va_align;
+__unsafe extern struct va_alignment va_align;
 #endif /* _ASM_X86_ELF_H */

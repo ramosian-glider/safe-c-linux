@@ -1933,7 +1933,7 @@ get_event_groups(struct perf_event *event, struct perf_event_context *ctx)
  */
 static void perf_event_groups_init(struct perf_event_groups *groups)
 {
-	groups->tree = RB_ROOT;
+	groups->tree.rb_node = NULL;
 	groups->index = 0;
 }
 
@@ -11361,7 +11361,8 @@ void perf_event_ksymbol(u16 ksym_type, u64 addr, u32 len, bool unregister,
 #endif
 	return;
 err:
-	WARN_ONCE(1, "%s: Invalid KSYMBOL type 0x%x\n", __func__, ksym_type);
+	WARN_ONCE(1, "%s: Invalid KSYMBOL type 0x%x\n",
+		  (const char *__safec_null_terminated)__func__, ksym_type);
 }
 
 /*

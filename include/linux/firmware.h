@@ -12,10 +12,10 @@
 
 struct firmware {
 	size_t size;
-	const u8 *data;
+	const u8 *_Unchecked data;
 
 	/* firmware loader private fields */
-	void *priv;
+	void *_Unchecked priv;
 };
 
 /**
@@ -45,8 +45,8 @@ enum fw_upload_err {
 };
 
 struct fw_upload {
-	void *dd_handle; /* reference to parent driver */
-	void *priv;	 /* firmware loader private fields */
+	void *_Unchecked dd_handle; /* reference to parent driver */
+	void *_Unchecked priv;	 /* firmware loader private fields */
 };
 
 /**
@@ -96,16 +96,10 @@ static inline bool firmware_request_builtin(struct firmware *fw,
 #endif
 
 #if IS_REACHABLE(CONFIG_FW_LOADER)
-int request_firmware(const struct firmware **fw, const char *name,
-		     struct device *device);
 int firmware_request_nowait_nowarn(
 	struct module *module, const char *name,
 	struct device *device, gfp_t gfp, void *context,
 	void (*cont)(const struct firmware *fw, void *context));
-int firmware_request_nowarn(const struct firmware **fw, const char *name,
-			    struct device *device);
-int firmware_request_platform(const struct firmware **fw, const char *name,
-			      struct device *device);
 int request_firmware_nowait(
 	struct module *module, bool uevent,
 	const char *name, struct device *device, gfp_t gfp, void *context,
@@ -113,41 +107,13 @@ int request_firmware_nowait(
 void request_firmware_nowait_cancel(struct device *device, void *context,
 				    void (*cont)(const struct firmware *fw,
 						 void *context));
-int request_firmware_direct(const struct firmware **fw, const char *name,
-			    struct device *device);
-int request_firmware_into_buf(const struct firmware **firmware_p,
-	const char *name, struct device *device, void *buf, size_t size);
-int request_partial_firmware_into_buf(const struct firmware **firmware_p,
-				      const char *name, struct device *device,
-				      void *buf, size_t size, size_t offset);
 
 void release_firmware(const struct firmware *fw);
 #else
-static inline int request_firmware(const struct firmware **fw,
-				   const char *name,
-				   struct device *device)
-{
-	return -EINVAL;
-}
-
 static inline int firmware_request_nowait_nowarn(
 	struct module *module, const char *name,
 	struct device *device, gfp_t gfp, void *context,
 	void (*cont)(const struct firmware *fw, void *context))
-{
-	return -EINVAL;
-}
-
-static inline int firmware_request_nowarn(const struct firmware **fw,
-					  const char *name,
-					  struct device *device)
-{
-	return -EINVAL;
-}
-
-static inline int firmware_request_platform(const struct firmware **fw,
-					    const char *name,
-					    struct device *device)
 {
 	return -EINVAL;
 }
@@ -169,6 +135,75 @@ static inline void request_firmware_nowait_cancel(struct device *device,
 
 static inline void release_firmware(const struct firmware *fw)
 {
+}
+#endif
+
+#ifdef CONFIG_FW_UPLOAD
+
+struct fw_upload *
+firmware_upload_register(struct module *module, struct device *parent,
+			 const char *name, const struct fw_upload_ops *ops,
+			 void *dd_handle);
+void firmware_upload_unregister(struct fw_upload *fw_upload);
+
+#else
+
+__unsafe static inline struct fw_upload *
+firmware_upload_register(struct module *module, struct device *parent,
+			 const char *name, const struct fw_upload_ops *ops,
+			 void *dd_handle)
+{
+	return ERR_PTR(-EINVAL);
+}
+
+static inline void firmware_upload_unregister(struct fw_upload *fw_upload)
+{
+}
+
+#endif
+
+int firmware_request_cache(struct device *device, const char *name);
+
+DEFINE_FREE(firmware, struct firmware *, release_firmware(_T))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#if IS_REACHABLE(CONFIG_FW_LOADER)
+int request_firmware(const struct firmware **fw, const char *name,
+		     struct device *device);
+int firmware_request_nowarn(const struct firmware **fw, const char *name,
+			    struct device *device);
+int firmware_request_platform(const struct firmware **fw, const char *name,
+			      struct device *device);
+int request_firmware_direct(const struct firmware **fw, const char *name,
+			    struct device *device);
+int request_firmware_into_buf(const struct firmware **firmware_p,
+	const char *name, struct device *device, void *buf, size_t size);
+int request_partial_firmware_into_buf(const struct firmware **firmware_p,
+				      const char *name, struct device *device,
+				      void *buf, size_t size, size_t offset);
+#else
+static inline int request_firmware(const struct firmware **fw,
+				   const char *name,
+				   struct device *device)
+{
+	return -EINVAL;
+}
+
+static inline int firmware_request_nowarn(const struct firmware **fw,
+					  const char *name,
+					  struct device *device)
+{
+	return -EINVAL;
+}
+
+static inline int firmware_request_platform(const struct firmware **fw,
+					    const char *name,
+					    struct device *device)
+{
+	return -EINVAL;
 }
 
 static inline int request_firmware_direct(const struct firmware **fw,
@@ -192,35 +227,6 @@ static inline int request_partial_firmware_into_buf
 {
 	return -EINVAL;
 }
-
 #endif
-
-#ifdef CONFIG_FW_UPLOAD
-
-struct fw_upload *
-firmware_upload_register(struct module *module, struct device *parent,
-			 const char *name, const struct fw_upload_ops *ops,
-			 void *dd_handle);
-void firmware_upload_unregister(struct fw_upload *fw_upload);
-
-#else
-
-static inline struct fw_upload *
-firmware_upload_register(struct module *module, struct device *parent,
-			 const char *name, const struct fw_upload_ops *ops,
-			 void *dd_handle)
-{
-	__unsafe { return ERR_PTR(-EINVAL); }
-}
-
-static inline void firmware_upload_unregister(struct fw_upload *fw_upload)
-{
-}
-
-#endif
-
-int firmware_request_cache(struct device *device, const char *name);
-
-DEFINE_FREE(firmware, struct firmware *, release_firmware(_T))
 
 #endif

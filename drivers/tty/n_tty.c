@@ -123,10 +123,178 @@ struct n_tty_data {
 	struct mutex output_lock;
 };
 
-static inline struct n_tty_data *n_tty_ldata(const struct tty_struct *tty)
+#ifdef __SAFE_C__
+__unsafe static inline struct n_tty_data *n_tty_ldata(struct tty_struct *tty)
 {
-	__unsafe { return __unsafe_forge_single(struct n_tty_data *, tty->disc_data); }
+	return __unsafe_forge_single(struct n_tty_data *, tty->disc_data);
 }
+
+__unsafe static __always_inline u8 *__bidi_indexable
+n_tty_forge_u8(void *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, p, len);
+}
+
+__unsafe static __always_inline const u8 *__bidi_indexable
+n_tty_forge_cu8(const void *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, p, len);
+}
+
+__unsafe static __always_inline const u8 *__bidi_indexable __safec_nullable
+n_tty_forge_cu8_nullable(const void *__safec_nullable p, size_t len)
+{
+	return p ? __unsafe_forge_bidi_indexable(const u8 *, p, len) : NULL;
+}
+
+static __always_inline struct tty_port *__safec_nullable
+n_tty_port(struct tty_struct *tty)
+{
+	__unsafe { return tty->port; }
+}
+
+static __always_inline struct tty_struct *__safec_nullable
+n_tty_link(struct tty_struct *tty)
+{
+	__unsafe { return tty->link; }
+}
+
+static __always_inline bool n_tty_link_closed(const struct tty_struct *tty)
+{
+	__unsafe { return tty->link && !tty->link->count; }
+}
+
+static __always_inline bool n_tty_is_pty(const struct tty_struct *tty)
+{
+	__unsafe { return tty->driver->type == TTY_DRIVER_TYPE_PTY; }
+}
+
+static __always_inline bool n_tty_real_raw_driver(const struct tty_struct *tty)
+{
+	__unsafe { return tty->driver->flags & TTY_DRIVER_REAL_RAW; }
+}
+
+static __always_inline bool n_tty_has_ops_write(const struct tty_struct *tty)
+{
+	__unsafe { return tty->ops->write != NULL; }
+}
+
+static __always_inline void
+n_tty_ops_write_if(struct tty_struct *tty, const u8 *buf, size_t len)
+{
+	__unsafe {
+		if (tty->ops->write)
+			tty->ops->write(tty, buf, len);
+	}
+}
+
+static __always_inline ssize_t
+n_tty_ops_write(struct tty_struct *tty, const u8 *buf, size_t len)
+{
+	__unsafe {
+		return tty->ops->write ? tty->ops->write(tty, buf, len) : -EIO;
+	}
+}
+
+static __always_inline void n_tty_ops_flush_chars(struct tty_struct *tty)
+{
+	__unsafe {
+		if (tty->ops->flush_chars)
+			tty->ops->flush_chars(tty);
+	}
+}
+
+__unsafe static __always_inline void
+n_tty_warn_itty_halted(const struct tty_struct *tty, struct tty_port *port)
+{
+	WARN_RATELIMIT(port->itty == NULL,
+		       "scheduling with invalid itty\n");
+	WARN_RATELIMIT(test_bit(TTY_LDISC_HALTED, &tty->flags),
+		       "scheduling buffer work for halted ldisc\n");
+}
+
+__unsafe static __always_inline void n_tty_kill_fasync_in(struct tty_struct *tty)
+{
+	kill_fasync(&tty->fasync, SIGIO, POLL_IN);
+}
+
+__unsafe static __always_inline void n_tty_kill_fasync_out(struct tty_struct *tty)
+{
+	kill_fasync(&tty->fasync, SIGIO, POLL_OUT);
+}
+
+__unsafe static __always_inline void n_tty_wake_read_poll(struct tty_struct *tty)
+{
+	__wake_up(&tty->read_wait, TASK_INTERRUPTIBLE, 1,
+		  __unsafe_forge_single(void *, poll_to_key(EPOLLIN | EPOLLRDNORM)));
+}
+
+__unsafe static __always_inline bool n_tty_signal_pending(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static __always_inline void
+n_tty_init_wait_woken(struct wait_queue_entry *wait)
+{
+	init_wait_func(wait, woken_wake_function);
+}
+
+__unsafe static __always_inline bool n_tty_is_redirected_tty(struct file *file)
+{
+	return file->f_op->write_iter == redirected_tty_write;
+}
+
+static __always_inline bool n_tty_has_fasync(const struct tty_struct *tty)
+{
+	__unsafe { return tty->fasync != NULL; }
+}
+
+static __always_inline void n_tty_free_ldata(struct tty_struct *tty)
+{
+	__unsafe {
+		vfree(tty->disc_data);
+		tty->disc_data = NULL;
+	}
+}
+
+__unsafe static __always_inline int n_tty_alloc_ldata(struct tty_struct *tty)
+{
+	struct n_tty_data *ldata = vzalloc(sizeof(*ldata));
+
+	if (!ldata)
+		return -ENOMEM;
+
+	ldata->overrun_time = jiffies;
+	mutex_init(&ldata->atomic_read_lock);
+	mutex_init(&ldata->output_lock);
+	tty->disc_data = ldata;
+	return 0;
+}
+
+__unsafe static __always_inline int
+n_tty_put_user_int_arg(int val, unsigned long arg)
+{
+	return put_user(val, __unsafe_forge_single(int __user *, arg));
+}
+
+__unsafe static __always_inline int
+n_tty_put_user_uint_arg(unsigned int val, unsigned long arg)
+{
+	return put_user(val, __unsafe_forge_single(unsigned int __user *, arg));
+}
+
+__unsafe static __always_inline void
+n_tty_set_cookie(void *_Unchecked *cookie, bool keep)
+{
+	*cookie = keep ? cookie : NULL;
+}
+#else
+static inline struct n_tty_data *n_tty_ldata(struct tty_struct *tty)
+{
+	return tty->disc_data;
+}
+#endif
 
 #define MASK(x) ((x) & (N_TTY_BUF_SIZE - 1))
 
@@ -154,16 +322,14 @@ static void zero_buffer(const struct tty_struct *tty,
 		memset(buffer, 0, size);
 }
 
-static void tty_copy(const struct tty_struct *tty, void *to, size_t tail,
+static void tty_copy(struct tty_struct *tty, void *to, size_t tail,
 		     size_t n)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 	size_t size = N_TTY_BUF_SIZE - tail;
 	u8 *__safec_bidi_indexable from = &ldata->read_buf[MASK(tail)];
 #ifdef __SAFE_C__
-	u8 *__bidi_indexable dst;
-
-	__unsafe { dst = __unsafe_forge_bidi_indexable(u8 *, to, n); }
+	u8 *__bidi_indexable dst = n_tty_forge_u8(to, n);
 #else
 	u8 *dst = to;
 #endif
@@ -193,33 +359,43 @@ static void tty_copy(const struct tty_struct *tty, void *to, size_t tail,
  *  * n_tty_read()/consumer path:
  *	holds non-exclusive %termios_rwsem
  */
-static void n_tty_kick_worker(const struct tty_struct *tty)
+static void n_tty_kick_worker(struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 
 	/* Did the input worker stop? Restart it */
 	if (unlikely(READ_ONCE(ldata->no_room))) {
+#ifdef __SAFE_C__
+		struct tty_port *__safec_nullable port;
+
+		WRITE_ONCE(ldata->no_room, 0);
+		port = n_tty_port(tty);
+
+		if (port) {
+			n_tty_warn_itty_halted(tty, port);
+			tty_buffer_restart_work(port);
+		}
+#else
 		struct tty_port *__safec_nullable port = tty->port;
 
 		WRITE_ONCE(ldata->no_room, 0);
 
 		if (port) {
-			__unsafe {
-				WARN_RATELIMIT(port->itty == NULL,
-						"scheduling with invalid itty\n");
-				/* see if ldisc has been killed - if so, this means that
-				 * even though the ldisc has been halted and ->buf.work
-				 * cancelled, ->buf.work is about to be rescheduled
-				 */
-				WARN_RATELIMIT(test_bit(TTY_LDISC_HALTED, &tty->flags),
-					       "scheduling buffer work for halted ldisc\n");
-			}
+			WARN_RATELIMIT(port->itty == NULL,
+					"scheduling with invalid itty\n");
+			/* see if ldisc has been killed - if so, this means that
+			 * even though the ldisc has been halted and ->buf.work
+			 * cancelled, ->buf.work is about to be rescheduled
+			 */
+			WARN_RATELIMIT(test_bit(TTY_LDISC_HALTED, &tty->flags),
+				       "scheduling buffer work for halted ldisc\n");
 			tty_buffer_restart_work(port);
 		}
+#endif
 	}
 }
 
-static ssize_t chars_in_buffer(const struct tty_struct *tty)
+static ssize_t chars_in_buffer(struct tty_struct *tty)
 {
 	const struct n_tty_data *ldata = n_tty_ldata(tty);
 	size_t head = ldata->icanon ? ldata->canon_head : ldata->commit_head;
@@ -237,7 +413,11 @@ static ssize_t chars_in_buffer(const struct tty_struct *tty)
 static void n_tty_write_wakeup(struct tty_struct *tty)
 {
 	clear_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
+#ifdef __SAFE_C__
+	n_tty_kill_fasync_out(tty);
+#else
 	kill_fasync(&tty->fasync, SIGIO, POLL_OUT);
+#endif
 }
 
 static void n_tty_check_throttle(struct tty_struct *tty)
@@ -254,6 +434,9 @@ static void n_tty_check_throttle(struct tty_struct *tty)
 
 	do {
 		tty_set_flow_change(tty, TTY_THROTTLE_SAFE);
+#ifdef __SAFE_C__
+		ldata = n_tty_ldata(tty);
+#endif
 		if (N_TTY_BUF_SIZE - read_cnt(ldata) >= TTY_THRESHOLD_THROTTLE)
 			break;
 	} while (!tty_throttle_safe(tty));
@@ -263,6 +446,19 @@ static void n_tty_check_throttle(struct tty_struct *tty)
 
 static void n_tty_check_unthrottle(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	if (n_tty_is_pty(tty)) {
+		struct tty_struct *__safec_nullable to;
+
+		if (chars_in_buffer(tty) > TTY_THRESHOLD_UNTHROTTLE)
+			return;
+		n_tty_kick_worker(tty);
+		to = n_tty_link(tty);
+		if (to)
+			tty_wakeup(to);
+		return;
+	}
+#else
 	if (tty->driver->type == TTY_DRIVER_TYPE_PTY) {
 		struct tty_struct *__safec_nullable to = tty->link;
 
@@ -273,6 +469,7 @@ static void n_tty_check_unthrottle(struct tty_struct *tty)
 			tty_wakeup(to);
 		return;
 	}
+#endif
 
 	/* If there is enough space in the read buffer now, let the
 	 * low-level driver know. We use chars_in_buffer() to
@@ -336,6 +533,18 @@ static void reset_buffer_flags(struct n_tty_data *ldata)
 
 static void n_tty_packet_mode_flush(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable to = n_tty_link(tty);
+
+	if (to && to->ctrl.packet) {
+		unsigned long flags;
+
+		spin_lock_irqsave(&tty->ctrl.lock, flags);
+		tty->ctrl.pktstatus |= TIOCPKT_FLUSHREAD;
+		spin_unlock_irqrestore(&tty->ctrl.lock, flags);
+		wake_up_interruptible(&to->read_wait);
+	}
+#else
 	struct tty_struct *__safec_nullable to = tty->link;
 
 	if (to && to->ctrl.packet) {
@@ -343,6 +552,7 @@ static void n_tty_packet_mode_flush(struct tty_struct *tty)
 			tty->ctrl.pktstatus |= TIOCPKT_FLUSHREAD;
 		wake_up_interruptible(&to->read_wait);
 	}
+#endif
 }
 
 /**
@@ -360,12 +570,22 @@ static void n_tty_packet_mode_flush(struct tty_struct *tty)
  */
 static void n_tty_flush_buffer(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	down_write(&tty->termios_rwsem);
+	reset_buffer_flags(n_tty_ldata(tty));
+	n_tty_kick_worker(tty);
+
+	if (n_tty_link(tty))
+		n_tty_packet_mode_flush(tty);
+	up_write(&tty->termios_rwsem);
+#else
 	guard(rwsem_write)(&tty->termios_rwsem);
 	reset_buffer_flags(n_tty_ldata(tty));
 	n_tty_kick_worker(tty);
 
 	if (tty->link)
 		n_tty_packet_mode_flush(tty);
+#endif
 }
 
 /**
@@ -429,8 +649,12 @@ static int do_output_char(u8 c, struct tty_struct *tty, int space)
 			if (space < 2)
 				return -1;
 			ldata->canon_column = ldata->column = 0;
+#ifdef __SAFE_C__
+			n_tty_ops_write_if(tty, "\r\n", 2);
+#else
 			if (tty->ops->write)
 				tty->ops->write(tty, "\r\n", 2);
+#endif
 			return 2;
 		}
 		ldata->canon_column = ldata->column;
@@ -452,8 +676,12 @@ static int do_output_char(u8 c, struct tty_struct *tty, int space)
 			if (space < spaces)
 				return -1;
 			ldata->column += spaces;
+#ifdef __SAFE_C__
+			n_tty_ops_write_if(tty, "        ", spaces);
+#else
 			if (tty->ops->write)
 				tty->ops->write(tty, "        ", spaces);
+#endif
 			return spaces;
 		}
 		ldata->column += spaces;
@@ -493,12 +721,22 @@ static int process_output(u8 c, struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 
+#ifdef __SAFE_C__
+	int ret;
+
+	mutex_lock(&ldata->output_lock);
+	ret = do_output_char(c, tty, tty_write_room(tty)) < 0 ? -1 : 0;
+	ldata = n_tty_ldata(tty);
+	mutex_unlock(&ldata->output_lock);
+	return ret;
+#else
 	guard(mutex)(&ldata->output_lock);
 
 	if (do_output_char(c, tty, tty_write_room(tty)) < 0)
 		return -1;
 
 	return 0;
+#endif
 }
 
 /**
@@ -526,6 +764,63 @@ static ssize_t process_output_block(struct tty_struct *tty,
 	unsigned int space, i;
 	const u8 *__bidi_indexable cp;
 
+#ifdef __SAFE_C__
+	ssize_t ret;
+
+	mutex_lock(&ldata->output_lock);
+
+	space = tty_write_room(tty);
+	if (space == 0) {
+		ldata = n_tty_ldata(tty);
+		mutex_unlock(&ldata->output_lock);
+		return 0;
+	}
+
+	if (nr > space)
+		nr = space;
+
+	ldata = n_tty_ldata(tty);
+	cp = n_tty_forge_cu8(buf, nr);
+	for (i = 0; i < nr; i++, cp++) {
+		u8 c = *cp;
+
+		switch (c) {
+		case '\n':
+			if (O_ONLRET(tty))
+				ldata->column = 0;
+			if (O_ONLCR(tty))
+				goto do_write;
+			ldata->canon_column = ldata->column;
+			break;
+		case '\r':
+			if (O_ONOCR(tty) && ldata->column == 0)
+				goto do_write;
+			if (O_OCRNL(tty))
+				goto do_write;
+			ldata->canon_column = ldata->column = 0;
+			break;
+		case '\t':
+			goto do_write;
+		case '\b':
+			if (ldata->column > 0)
+				ldata->column--;
+			break;
+		default:
+			if (!iscntrl(c)) {
+				if (O_OLCUC(tty))
+					goto do_write;
+				if (!is_continuation(c, tty))
+					ldata->column++;
+			}
+			break;
+		}
+	}
+do_write:
+	ret = n_tty_ops_write(tty, buf, i);
+	ldata = n_tty_ldata(tty);
+	mutex_unlock(&ldata->output_lock);
+	return ret;
+#else
 	guard(mutex)(&ldata->output_lock);
 
 	space = tty_write_room(tty);
@@ -535,12 +830,7 @@ static ssize_t process_output_block(struct tty_struct *tty,
 	if (nr > space)
 		nr = space;
 
-#ifdef __SAFE_C__
-	__unsafe { cp = __unsafe_forge_bidi_indexable(const u8 *, buf, nr); }
-	for (i = 0; i < nr; i++, cp++) {
-#else
 	for (i = 0, cp = buf; i < nr; i++, cp++) {
-#endif
 		u8 c = *cp;
 
 		switch (c) {
@@ -576,6 +866,7 @@ static ssize_t process_output_block(struct tty_struct *tty,
 	}
 do_write:
 	return tty->ops->write ? tty->ops->write(tty, buf, i) : -EIO;
+#endif
 }
 
 static int n_tty_process_echo_ops(struct tty_struct *tty, size_t *tail,
@@ -623,6 +914,9 @@ static int n_tty_process_echo_ops(struct tty_struct *tty, size_t *tail,
 		space -= num_bs;
 		while (num_bs--) {
 			tty_put_char(tty, '\b');
+#ifdef __SAFE_C__
+			ldata = n_tty_ldata(tty);
+#endif
 			if (ldata->column > 0)
 				ldata->column--;
 		}
@@ -646,6 +940,9 @@ static int n_tty_process_echo_ops(struct tty_struct *tty, size_t *tail,
 			return -ENOSPC;
 
 		tty_put_char(tty, ECHO_OP_START);
+#ifdef __SAFE_C__
+		ldata = n_tty_ldata(tty);
+#endif
 		ldata->column++;
 		space--;
 		*tail += 2;
@@ -663,6 +960,9 @@ static int n_tty_process_echo_ops(struct tty_struct *tty, size_t *tail,
 
 		tty_put_char(tty, '^');
 		tty_put_char(tty, op ^ 0100);
+#ifdef __SAFE_C__
+		ldata = n_tty_ldata(tty);
+#endif
 		ldata->column += 2;
 		space -= 2;
 		*tail += 2;
@@ -696,18 +996,20 @@ static int n_tty_process_echo_ops(struct tty_struct *tty, size_t *tail,
  */
 static size_t __process_echoes(struct tty_struct *tty)
 {
-	struct n_tty_data *ldata = n_tty_ldata(tty);
+	struct n_tty_data *ldata;
 	unsigned int space, old_space;
 	size_t tail;
 	u8 c;
 
 	old_space = space = tty_write_room(tty);
+	ldata = n_tty_ldata(tty);
 
 	tail = ldata->echo_tail;
 	while (MASK(ldata->echo_commit) != MASK(tail)) {
 		c = echo_buf(ldata, tail);
 		if (c == ECHO_OP_START) {
 			int ret = n_tty_process_echo_ops(tty, &tail, space);
+			ldata = n_tty_ldata(tty);
 			if (ret == -ENODATA)
 				goto not_yet_stored;
 			if (ret < 0)
@@ -716,6 +1018,7 @@ static size_t __process_echoes(struct tty_struct *tty)
 		} else {
 			if (O_OPOST(tty)) {
 				int retval = do_output_char(c, tty, space);
+				ldata = n_tty_ldata(tty);
 				if (retval < 0)
 					break;
 				space -= retval;
@@ -723,6 +1026,7 @@ static size_t __process_echoes(struct tty_struct *tty)
 				if (!space)
 					break;
 				tty_put_char(tty, c);
+				ldata = n_tty_ldata(tty);
 				space -= 1;
 			}
 			tail += 1;
@@ -754,6 +1058,26 @@ static void commit_echoes(struct tty_struct *tty)
 	size_t nr, old, echoed;
 	size_t head;
 
+#ifdef __SAFE_C__
+	mutex_lock(&ldata->output_lock);
+	head = ldata->echo_head;
+	ldata->echo_mark = head;
+	old = ldata->echo_commit - ldata->echo_tail;
+
+	nr = head - ldata->echo_tail;
+	if (nr < ECHO_COMMIT_WATERMARK || (nr % ECHO_BLOCK > old % ECHO_BLOCK)) {
+		mutex_unlock(&ldata->output_lock);
+		return;
+	}
+
+	ldata->echo_commit = head;
+	echoed = __process_echoes(tty);
+	ldata = n_tty_ldata(tty);
+	mutex_unlock(&ldata->output_lock);
+
+	if (echoed)
+		n_tty_ops_flush_chars(tty);
+#else
 	scoped_guard(mutex, &ldata->output_lock) {
 		head = ldata->echo_head;
 		ldata->echo_mark = head;
@@ -773,6 +1097,7 @@ static void commit_echoes(struct tty_struct *tty)
 
 	if (echoed && tty->ops->flush_chars)
 		tty->ops->flush_chars(tty);
+#endif
 }
 
 static void process_echoes(struct tty_struct *tty)
@@ -783,6 +1108,16 @@ static void process_echoes(struct tty_struct *tty)
 	if (ldata->echo_mark == ldata->echo_tail)
 		return;
 
+#ifdef __SAFE_C__
+	mutex_lock(&ldata->output_lock);
+	ldata->echo_commit = ldata->echo_mark;
+	echoed = __process_echoes(tty);
+	ldata = n_tty_ldata(tty);
+	mutex_unlock(&ldata->output_lock);
+
+	if (echoed)
+		n_tty_ops_flush_chars(tty);
+#else
 	scoped_guard(mutex, &ldata->output_lock) {
 		ldata->echo_commit = ldata->echo_mark;
 		echoed = __process_echoes(tty);
@@ -790,6 +1125,7 @@ static void process_echoes(struct tty_struct *tty)
 
 	if (echoed && tty->ops->flush_chars)
 		tty->ops->flush_chars(tty);
+#endif
 }
 
 /* NB: echo_mark and echo_head should be equivalent here */
@@ -801,9 +1137,17 @@ static void flush_echoes(struct tty_struct *tty)
 	    ldata->echo_commit == ldata->echo_head)
 		return;
 
+#ifdef __SAFE_C__
+	mutex_lock(&ldata->output_lock);
+	ldata->echo_commit = ldata->echo_head;
+	__process_echoes(tty);
+	ldata = n_tty_ldata(tty);
+	mutex_unlock(&ldata->output_lock);
+#else
 	guard(mutex)(&ldata->output_lock);
 	ldata->echo_commit = ldata->echo_head;
 	__process_echoes(tty);
+#endif
 }
 
 /**
@@ -905,7 +1249,7 @@ static void echo_char_raw(u8 c, struct n_tty_data *ldata)
  * This variant tags control characters to be echoed as "^X" (where X is the
  * letter representing the control char).
  */
-static void echo_char(u8 c, const struct tty_struct *tty)
+static void echo_char(u8 c, struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 
@@ -943,7 +1287,7 @@ static inline void finish_erasing(struct n_tty_data *ldata)
  * Locking: n_tty_receive_buf()/producer path:
  *	caller holds non-exclusive %termios_rwsem
  */
-static void eraser(u8 c, const struct tty_struct *tty)
+static void eraser(u8 c, struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 	enum { ERASE, WERASE, KILL } kill_type;
@@ -969,8 +1313,10 @@ static void eraser(u8 c, const struct tty_struct *tty)
 			finish_erasing(ldata);
 			echo_char(KILL_CHAR(tty), tty);
 			/* Add a newline if ECHOK is on and ECHOKE is off. */
-			if (L_ECHOK(tty))
+			if (L_ECHOK(tty)) {
+				ldata = n_tty_ldata(tty);
 				echo_char_raw('\n', ldata);
+			}
 			return;
 		}
 		kill_type = KILL;
@@ -1008,6 +1354,7 @@ static void eraser(u8 c, const struct tty_struct *tty)
 				}
 				/* if cnt > 1, output a multi-byte character */
 				echo_char(c, tty);
+				ldata = n_tty_ldata(tty);
 				while (--cnt > 0) {
 					head++;
 					echo_char_raw(read_buf(ldata, head), ldata);
@@ -1015,6 +1362,7 @@ static void eraser(u8 c, const struct tty_struct *tty)
 				}
 			} else if (kill_type == ERASE && !L_ECHOE(tty)) {
 				echo_char(ERASE_CHAR(tty), tty);
+				ldata = n_tty_ldata(tty);
 			} else if (c == '\t') {
 				unsigned int num_chars = 0;
 				int after_tab = 0;
@@ -1097,6 +1445,28 @@ static void isig(int sig, struct tty_struct *tty)
 
 	/* signal and flush */
 	up_read(&tty->termios_rwsem);
+#ifdef __SAFE_C__
+	down_write(&tty->termios_rwsem);
+	__isig(sig, tty);
+	ldata = n_tty_ldata(tty);
+
+	/* clear echo buffer */
+	mutex_lock(&ldata->output_lock);
+	ldata->echo_head = ldata->echo_tail = 0;
+	ldata->echo_mark = ldata->echo_commit = 0;
+	mutex_unlock(&ldata->output_lock);
+
+	/* clear output buffer */
+	tty_driver_flush_buffer(tty);
+
+	/* clear input buffer */
+	reset_buffer_flags(n_tty_ldata(tty));
+
+	/* notify pty master of flush */
+	if (n_tty_link(tty))
+		n_tty_packet_mode_flush(tty);
+	up_write(&tty->termios_rwsem);
+#else
 	scoped_guard(rwsem_write, &tty->termios_rwsem) {
 		__isig(sig, tty);
 
@@ -1116,6 +1486,7 @@ static void isig(int sig, struct tty_struct *tty)
 		if (tty->link)
 			n_tty_packet_mode_flush(tty);
 	}
+#endif
 	down_read(&tty->termios_rwsem);
 }
 
@@ -1158,7 +1529,7 @@ static void n_tty_receive_break(struct tty_struct *tty)
  * Called from the receive_buf path so single threaded. Does not need locking
  * as num_overrun and overrun_time are function private.
  */
-static void n_tty_receive_overrun(const struct tty_struct *tty)
+static void n_tty_receive_overrun(struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 
@@ -1181,7 +1552,7 @@ static void n_tty_receive_overrun(const struct tty_struct *tty)
  * Locking: n_tty_receive_buf()/producer path:
  * 	caller holds non-exclusive %termios_rwsem
  */
-static void n_tty_receive_parity_error(const struct tty_struct *tty,
+static void n_tty_receive_parity_error(struct tty_struct *tty,
 				       u8 c)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
@@ -1259,13 +1630,11 @@ static void n_tty_receive_handle_newline(struct tty_struct *tty, u8 c)
 	set_bit(MASK(ldata->read_head), ldata->read_flags);
 	put_tty_queue(c, ldata);
 	smp_store_release(&ldata->canon_head, ldata->read_head);
-	kill_fasync(&tty->fasync, SIGIO, POLL_IN);
 #ifdef __SAFE_C__
-	__unsafe {
-		__wake_up(&tty->read_wait, TASK_INTERRUPTIBLE, 1,
-			  __unsafe_forge_single(void *, poll_to_key(EPOLLIN | EPOLLRDNORM)));
-	}
+	n_tty_kill_fasync_in(tty);
+	n_tty_wake_read_poll(tty);
 #else
+	kill_fasync(&tty->fasync, SIGIO, POLL_IN);
 	wake_up_interruptible_poll(&tty->read_wait, EPOLLIN | EPOLLRDNORM);
 #endif
 }
@@ -1301,9 +1670,11 @@ static bool n_tty_receive_char_canon(struct tty_struct *tty, u8 c)
 
 		finish_erasing(ldata);
 		echo_char(c, tty);
+		ldata = n_tty_ldata(tty);
 		echo_char_raw('\n', ldata);
 		while (MASK(tail) != MASK(ldata->read_head)) {
 			echo_char(read_buf(ldata, tail), tty);
+			ldata = n_tty_ldata(tty);
 			tail++;
 		}
 		commit_echoes(tty);
@@ -1339,6 +1710,7 @@ static bool n_tty_receive_char_canon(struct tty_struct *tty, u8 c)
 				echo_set_canon_col(ldata);
 			echo_char(c, tty);
 			commit_echoes(tty);
+			ldata = n_tty_ldata(tty);
 		}
 		/*
 		 * XXX does PARMRK doubling happen for
@@ -1379,6 +1751,7 @@ static void n_tty_receive_char_special(struct tty_struct *tty, u8 c,
 	if (tty->flow.stopped && !tty->flow.tco_stopped && I_IXON(tty) && I_IXANY(tty)) {
 		start_tty(tty);
 		process_echoes(tty);
+		ldata = n_tty_ldata(tty);
 	}
 
 	if (c == '\r') {
@@ -1389,9 +1762,11 @@ static void n_tty_receive_char_special(struct tty_struct *tty, u8 c,
 	} else if (c == '\n' && I_INLCR(tty))
 		c = '\r';
 
+	ldata = n_tty_ldata(tty);
 	if (ldata->icanon && n_tty_receive_char_canon(tty, c))
 		return;
 
+	ldata = n_tty_ldata(tty);
 	if (L_ECHO(tty)) {
 		finish_erasing(ldata);
 		if (c == '\n')
@@ -1403,6 +1778,7 @@ static void n_tty_receive_char_special(struct tty_struct *tty, u8 c,
 			echo_char(c, tty);
 		}
 		commit_echoes(tty);
+		ldata = n_tty_ldata(tty);
 	}
 
 	/* PARMRK doubling check */
@@ -1431,6 +1807,7 @@ static void n_tty_receive_char(struct tty_struct *tty, u8 c)
 	if (tty->flow.stopped && !tty->flow.tco_stopped && I_IXON(tty) && I_IXANY(tty)) {
 		start_tty(tty);
 		process_echoes(tty);
+		ldata = n_tty_ldata(tty);
 	}
 	if (L_ECHO(tty)) {
 		finish_erasing(ldata);
@@ -1439,6 +1816,7 @@ static void n_tty_receive_char(struct tty_struct *tty, u8 c)
 			echo_set_canon_col(ldata);
 		echo_char(c, tty);
 		commit_echoes(tty);
+		ldata = n_tty_ldata(tty);
 	}
 	/* PARMRK doubling check */
 	if (c == '\377' && I_PARMRK(tty))
@@ -1508,14 +1886,9 @@ static void n_tty_lookahead_flow_ctrl(struct tty_struct *tty, const u8 *cp,
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 	u8 flag = TTY_NORMAL;
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable cp_b;
-	const u8 *__bidi_indexable __safec_nullable fp_b = NULL;
-
-	__unsafe {
-		cp_b = __unsafe_forge_bidi_indexable(const u8 *, cp, count);
-		if (fp)
-			fp_b = __unsafe_forge_bidi_indexable(const u8 *, fp, count);
-	}
+	const u8 *__bidi_indexable cp_b = n_tty_forge_cu8(cp, count);
+	const u8 *__bidi_indexable __safec_nullable fp_b =
+		n_tty_forge_cu8_nullable(fp, count);
 #else
 	const u8 *cp_b = cp;
 	const u8 *fp_b = fp;
@@ -1536,14 +1909,12 @@ static void n_tty_lookahead_flow_ctrl(struct tty_struct *tty, const u8 *cp,
 }
 
 static void
-n_tty_receive_buf_real_raw(const struct tty_struct *tty, const u8 *cp,
+n_tty_receive_buf_real_raw(struct tty_struct *tty, const u8 *cp,
 			   size_t count)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable cp_b;
-
-	__unsafe { cp_b = __unsafe_forge_bidi_indexable(const u8 *, cp, count); }
+	const u8 *__bidi_indexable cp_b = n_tty_forge_cu8(cp, count);
 #else
 	const u8 *cp_b = cp;
 #endif
@@ -1568,14 +1939,9 @@ n_tty_receive_buf_raw(struct tty_struct *tty, const u8 *cp,
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 	u8 flag = TTY_NORMAL;
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable cp_b;
-	const u8 *__bidi_indexable __safec_nullable fp_b = NULL;
-
-	__unsafe {
-		cp_b = __unsafe_forge_bidi_indexable(const u8 *, cp, count);
-		if (fp)
-			fp_b = __unsafe_forge_bidi_indexable(const u8 *, fp, count);
-	}
+	const u8 *__bidi_indexable cp_b = n_tty_forge_cu8(cp, count);
+	const u8 *__bidi_indexable __safec_nullable fp_b =
+		n_tty_forge_cu8_nullable(fp, count);
 #else
 	const u8 *cp_b = cp;
 	const u8 *fp_b = fp;
@@ -1584,10 +1950,12 @@ n_tty_receive_buf_raw(struct tty_struct *tty, const u8 *cp,
 	while (count--) {
 		if (fp_b)
 			flag = *fp_b++;
-		if (likely(flag == TTY_NORMAL))
+		if (likely(flag == TTY_NORMAL)) {
 			put_tty_queue(*cp_b++, ldata);
-		else
+		} else {
 			n_tty_receive_char_flagged(tty, *cp_b++, flag);
+			ldata = n_tty_ldata(tty);
+		}
 	}
 }
 
@@ -1598,14 +1966,9 @@ n_tty_receive_buf_closing(struct tty_struct *tty, const u8 *cp,
 {
 	u8 flag = TTY_NORMAL;
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable cp_b;
-	const u8 *__bidi_indexable __safec_nullable fp_b = NULL;
-
-	__unsafe {
-		cp_b = __unsafe_forge_bidi_indexable(const u8 *, cp, count);
-		if (fp)
-			fp_b = __unsafe_forge_bidi_indexable(const u8 *, fp, count);
-	}
+	const u8 *__bidi_indexable cp_b = n_tty_forge_cu8(cp, count);
+	const u8 *__bidi_indexable __safec_nullable fp_b =
+		n_tty_forge_cu8_nullable(fp, count);
 #else
 	const u8 *cp_b = cp;
 	const u8 *fp_b = fp;
@@ -1623,17 +1986,12 @@ static void n_tty_receive_buf_standard(struct tty_struct *tty, const u8 *cp,
 				       const u8 *__safec_nullable fp,
 				       size_t count, bool lookahead_done)
 {
-	struct n_tty_data *ldata = n_tty_ldata(tty);
+	struct n_tty_data *ldata;
 	u8 flag = TTY_NORMAL;
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable cp_b;
-	const u8 *__bidi_indexable __safec_nullable fp_b = NULL;
-
-	__unsafe {
-		cp_b = __unsafe_forge_bidi_indexable(const u8 *, cp, count);
-		if (fp)
-			fp_b = __unsafe_forge_bidi_indexable(const u8 *, fp, count);
-	}
+	const u8 *__bidi_indexable cp_b = n_tty_forge_cu8(cp, count);
+	const u8 *__bidi_indexable __safec_nullable fp_b =
+		n_tty_forge_cu8_nullable(fp, count);
 #else
 	const u8 *cp_b = cp;
 	const u8 *fp_b = fp;
@@ -1642,6 +2000,7 @@ static void n_tty_receive_buf_standard(struct tty_struct *tty, const u8 *cp,
 	while (count--) {
 		u8 c = *cp_b++;
 
+		ldata = n_tty_ldata(tty);
 		if (fp_b)
 			flag = *fp_b++;
 
@@ -1678,14 +2037,9 @@ static void __receive_buf(struct tty_struct *tty, const u8 *cp,
 	bool preops = I_ISTRIP(tty) || (I_IUCLC(tty) && L_IEXTEN(tty));
 	size_t la_count = min_t(size_t, ldata->lookahead_count, count);
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable cp_b;
-	const u8 *__bidi_indexable __safec_nullable fp_b = NULL;
-
-	__unsafe {
-		cp_b = __unsafe_forge_bidi_indexable(const u8 *, cp, count);
-		if (fp)
-			fp_b = __unsafe_forge_bidi_indexable(const u8 *, fp, count);
-	}
+	const u8 *__bidi_indexable cp_b = n_tty_forge_cu8(cp, count);
+	const u8 *__bidi_indexable __safec_nullable fp_b =
+		n_tty_forge_cu8_nullable(fp, count);
 #else
 	const u8 *cp_b = cp;
 	const u8 *fp_b = fp;
@@ -1717,10 +2071,15 @@ static void __receive_buf(struct tty_struct *tty, const u8 *cp,
 			n_tty_receive_buf_standard(tty, cp_b, fp_b, count, false);
 
 		flush_echoes(tty);
+#ifdef __SAFE_C__
+		n_tty_ops_flush_chars(tty);
+#else
 		if (tty->ops->flush_chars)
 			tty->ops->flush_chars(tty);
+#endif
 	}
 
+	ldata = n_tty_ldata(tty);
 	ldata->lookahead_count -= la_count;
 
 	if (ldata->icanon && !L_EXTPROC(tty))
@@ -1730,13 +2089,11 @@ static void __receive_buf(struct tty_struct *tty, const u8 *cp,
 	smp_store_release(&ldata->commit_head, ldata->read_head);
 
 	if (read_cnt(ldata)) {
-		kill_fasync(&tty->fasync, SIGIO, POLL_IN);
 #ifdef __SAFE_C__
-		__unsafe {
-			__wake_up(&tty->read_wait, TASK_INTERRUPTIBLE, 1,
-				  __unsafe_forge_single(void *, poll_to_key(EPOLLIN | EPOLLRDNORM)));
-		}
+		n_tty_kill_fasync_in(tty);
+		n_tty_wake_read_poll(tty);
 #else
+		kill_fasync(&tty->fasync, SIGIO, POLL_IN);
 		wake_up_interruptible_poll(&tty->read_wait, EPOLLIN | EPOLLRDNORM);
 #endif
 	}
@@ -1779,24 +2136,21 @@ static size_t
 n_tty_receive_buf_common(struct tty_struct *tty, const u8 *cp, const u8 *fp,
 			 size_t count, bool flow)
 {
-	struct n_tty_data *ldata = n_tty_ldata(tty);
+	struct n_tty_data *ldata;
 	size_t n, rcvd = 0;
 	int room, overflow;
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable cp_b;
-	const u8 *__bidi_indexable __safec_nullable fp_b = NULL;
+	const u8 *__bidi_indexable cp_b = n_tty_forge_cu8(cp, count);
+	const u8 *__bidi_indexable __safec_nullable fp_b =
+		n_tty_forge_cu8_nullable(fp, count);
 
-	__unsafe {
-		cp_b = __unsafe_forge_bidi_indexable(const u8 *, cp, count);
-		if (fp)
-			fp_b = __unsafe_forge_bidi_indexable(const u8 *, fp, count);
-	}
+	down_read(&tty->termios_rwsem);
 #else
 	const u8 *cp_b = cp;
 	const u8 *fp_b = fp;
-#endif
 
 	guard(rwsem_read)(&tty->termios_rwsem);
+#endif
 
 	do {
 		/*
@@ -1812,7 +2166,10 @@ n_tty_receive_buf_common(struct tty_struct *tty, const u8 *cp, const u8 *fp,
 		 * the consumer has loaded the data in read_buf up to the new
 		 * read_tail (so this producer will not overwrite unread data)
 		 */
-		size_t tail = smp_load_acquire(&ldata->read_tail);
+		size_t tail;
+
+		ldata = n_tty_ldata(tty);
+		tail = smp_load_acquire(&ldata->read_tail);
 
 		room = N_TTY_BUF_SIZE - (ldata->read_head - tail);
 		if (I_PARMRK(tty))
@@ -1845,7 +2202,11 @@ n_tty_receive_buf_common(struct tty_struct *tty, const u8 *cp, const u8 *fp,
 	tty->receive_room = room;
 
 	/* Unthrottle if handling overflow on pty */
+#ifdef __SAFE_C__
+	if (n_tty_is_pty(tty)) {
+#else
 	if (tty->driver->type == TTY_DRIVER_TYPE_PTY) {
+#endif
 		if (overflow) {
 			tty_set_flow_change(tty, TTY_UNTHROTTLE_SAFE);
 			tty_unthrottle_safe(tty);
@@ -1854,6 +2215,7 @@ n_tty_receive_buf_common(struct tty_struct *tty, const u8 *cp, const u8 *fp,
 	} else
 		n_tty_check_throttle(tty);
 
+	ldata = n_tty_ldata(tty);
 	if (unlikely(ldata->no_room)) {
 		/*
 		 * Barrier here is to ensure to read the latest read_tail in
@@ -1865,6 +2227,9 @@ n_tty_receive_buf_common(struct tty_struct *tty, const u8 *cp, const u8 *fp,
 			n_tty_kick_worker(tty);
 	}
 
+#ifdef __SAFE_C__
+	up_read(&tty->termios_rwsem);
+#endif
 	return rcvd;
 }
 
@@ -1956,7 +2321,11 @@ static void n_tty_set_termios(struct tty_struct *tty, const struct ktermios *old
 		ldata->raw = 1;
 		if ((I_IGNBRK(tty) || (!I_BRKINT(tty) && !I_PARMRK(tty))) &&
 		    (I_IGNPAR(tty) || !I_INPCK(tty)) &&
+#ifdef __SAFE_C__
+		    n_tty_real_raw_driver(tty))
+#else
 		    (tty->driver->flags & TTY_DRIVER_REAL_RAW))
+#endif
 			ldata->real_raw = 1;
 		else
 			ldata->real_raw = 0;
@@ -1985,6 +2354,14 @@ static void n_tty_set_termios(struct tty_struct *tty, const struct ktermios *old
  */
 static void n_tty_close(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	if (n_tty_link(tty))
+		n_tty_packet_mode_flush(tty);
+
+	down_write(&tty->termios_rwsem);
+	n_tty_free_ldata(tty);
+	up_write(&tty->termios_rwsem);
+#else
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 
 	if (tty->link)
@@ -1992,7 +2369,8 @@ static void n_tty_close(struct tty_struct *tty)
 
 	guard(rwsem_write)(&tty->termios_rwsem);
 	vfree(ldata);
-	__unsafe { tty->disc_data = NULL; }
+	tty->disc_data = NULL;
+#endif
 }
 
 /**
@@ -2005,6 +2383,11 @@ static void n_tty_close(struct tty_struct *tty)
  */
 static int n_tty_open(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	/* Currently a malloc failure here can panic */
+	if (n_tty_alloc_ldata(tty))
+		return -ENOMEM;
+#else
 	struct n_tty_data *ldata;
 
 	/* Currently a malloc failure here can panic */
@@ -2013,12 +2396,11 @@ static int n_tty_open(struct tty_struct *tty)
 		return -ENOMEM;
 
 	ldata->overrun_time = jiffies;
-	__unsafe {
-		mutex_init(&ldata->atomic_read_lock);
-		mutex_init(&ldata->output_lock);
+	mutex_init(&ldata->atomic_read_lock);
+	mutex_init(&ldata->output_lock);
 
-		tty->disc_data = ldata;
-	}
+	tty->disc_data = ldata;
+#endif
 	tty->closing = 0;
 	/* indicate buffer work may resume */
 	clear_bit(TTY_LDISC_HALTED, &tty->flags);
@@ -2027,7 +2409,7 @@ static int n_tty_open(struct tty_struct *tty)
 	return 0;
 }
 
-static inline int input_available_p(const struct tty_struct *tty, int poll)
+static inline int input_available_p(struct tty_struct *tty, int poll)
 {
 	const struct n_tty_data *ldata = n_tty_ldata(tty);
 	int amt = poll && !TIME_CHAR(tty) && MIN_CHAR(tty) ? MIN_CHAR(tty) : 1;
@@ -2056,7 +2438,7 @@ static inline int input_available_p(const struct tty_struct *tty, int poll)
  *		caller holds non-exclusive %termios_rwsem;
  *		read_tail published
  */
-static bool copy_from_read_buf(const struct tty_struct *tty, u8 *kb,
+static bool copy_from_read_buf(struct tty_struct *tty, u8 *kb,
 			       size_t *nr)
 
 {
@@ -2073,9 +2455,7 @@ static bool copy_from_read_buf(const struct tty_struct *tty, u8 *kb,
 
 	u8 *__safec_bidi_indexable from = &ldata->read_buf[tail];
 #ifdef __SAFE_C__
-	u8 *__bidi_indexable dst;
-
-	__unsafe { dst = __unsafe_forge_bidi_indexable(u8 *, kb, n); }
+	u8 *__bidi_indexable dst = n_tty_forge_u8(kb, n);
 	memcpy(dst, from, n);
 #else
 	memcpy(kb, from, n);
@@ -2118,7 +2498,7 @@ static bool copy_from_read_buf(const struct tty_struct *tty, u8 *kb,
  *	caller holds non-exclusive %termios_rwsem;
  *	read_tail published
  */
-static bool canon_copy_from_read_buf(const struct tty_struct *tty, u8 *kb,
+static bool canon_copy_from_read_buf(struct tty_struct *tty, u8 *kb,
 				     size_t *nr)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
@@ -2155,6 +2535,7 @@ static bool canon_copy_from_read_buf(const struct tty_struct *tty, u8 *kb,
 		n = c;
 
 	tty_copy(tty, kb, tail, n);
+	ldata = n_tty_ldata(tty);
 	*nr -= n;
 
 	if (found)
@@ -2223,7 +2604,11 @@ static int job_control(struct tty_struct *tty, struct file *file)
 	/* NOTE: not yet done after every sleep pending a thorough
 	   check of the logic of this change. -- jlc */
 	/* don't stop on /dev/console */
+#ifdef __SAFE_C__
+	if (n_tty_is_redirected_tty(file))
+#else
 	if (file->f_op->write_iter == redirected_tty_write)
+#endif
 		return 0;
 
 	return __tty_check_change(tty, SIGTTIN);
@@ -2234,15 +2619,12 @@ static int job_control(struct tty_struct *tty, struct file *file)
  * continue to copy data.
  */
 static ssize_t n_tty_continue_cookie(struct tty_struct *tty, u8 *kbuf,
-				   size_t nr, void **cookie)
+				   size_t nr, void *_Unchecked *cookie)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 #ifdef __SAFE_C__
-	u8 *__bidi_indexable kbuf_b;
-	u8 *__bidi_indexable kb;
-
-	__unsafe { kbuf_b = __unsafe_forge_bidi_indexable(u8 *, kbuf, nr); }
-	kb = kbuf_b;
+	u8 *__bidi_indexable kbuf_b = n_tty_forge_u8(kbuf, nr);
+	u8 *__bidi_indexable kb = kbuf_b;
 #else
 	u8 *kbuf_b = kbuf;
 	u8 *kb = kbuf_b;
@@ -2276,8 +2658,13 @@ static ssize_t n_tty_continue_cookie(struct tty_struct *tty, u8 *kbuf,
 	n_tty_kick_worker(tty);
 	n_tty_check_unthrottle(tty);
 	up_read(&tty->termios_rwsem);
+	ldata = n_tty_ldata(tty);
 	mutex_unlock(&ldata->atomic_read_lock);
-	__unsafe { *cookie = NULL; }
+#ifdef __SAFE_C__
+	n_tty_set_cookie(cookie, false);
+#else
+	*cookie = NULL;
+#endif
 
 	return kb - kbuf_b;
 }
@@ -2299,7 +2686,11 @@ static int n_tty_wait_for_input(struct tty_struct *tty, struct file *file,
 		return 0;
 	if (tty_io_nonblock(tty, file))
 		return -EAGAIN;
+#ifdef __SAFE_C__
+	if (n_tty_signal_pending())
+#else
 	if (signal_pending(current))
+#endif
 		return -ERESTARTSYS;
 
 	up_read(&tty->termios_rwsem);
@@ -2330,19 +2721,15 @@ static int n_tty_wait_for_input(struct tty_struct *tty, struct file *file,
  *	publishes read_tail
  */
 static ssize_t n_tty_read(struct tty_struct *tty, struct file *file, u8 *kbuf,
-			  size_t nr, void **cookie, unsigned long offset)
+			  size_t nr, void *_Unchecked *cookie, unsigned long offset)
 {
 	struct n_tty_data *ldata = n_tty_ldata(tty);
 #ifdef __SAFE_C__
-	u8 *__bidi_indexable kbuf_b;
-	u8 *__bidi_indexable kb;
+	u8 *__bidi_indexable kbuf_b = n_tty_forge_u8(kbuf, nr);
+	u8 *__bidi_indexable kb = kbuf_b;
 	struct wait_queue_entry wait;
 
-	__unsafe {
-		kbuf_b = __unsafe_forge_bidi_indexable(u8 *, kbuf, nr);
-		init_wait_func(&wait, woken_wake_function);
-	}
-	kb = kbuf_b;
+	n_tty_init_wait_woken(&wait);
 #else
 	u8 *kbuf_b = kbuf;
 	u8 *kb = kbuf_b;
@@ -2362,6 +2749,7 @@ static ssize_t n_tty_read(struct tty_struct *tty, struct file *file, u8 *kbuf,
 	if (retval < 0)
 		return retval;
 
+	ldata = n_tty_ldata(tty);
 	/*
 	 *	Internal serialization of reads.
 	 */
@@ -2375,6 +2763,7 @@ static ssize_t n_tty_read(struct tty_struct *tty, struct file *file, u8 *kbuf,
 
 	down_read(&tty->termios_rwsem);
 
+	ldata = n_tty_ldata(tty);
 	minimum = time = 0;
 	timeout = MAX_SCHEDULE_TIMEOUT;
 	if (!ldata->icanon) {
@@ -2392,26 +2781,44 @@ static ssize_t n_tty_read(struct tty_struct *tty, struct file *file, u8 *kbuf,
 
 	add_wait_queue(&tty->read_wait, &wait);
 	while (nr) {
+#ifdef __SAFE_C__
+		struct tty_struct *__safec_nullable to = n_tty_link(tty);
+#else
 		struct tty_struct *__safec_nullable to = tty->link;
+#endif
 
 		/* First test for status change. */
 		if (packet && to && to->ctrl.pktstatus) {
 			u8 cs;
 			if (kb != kbuf_b)
 				break;
+#ifdef __SAFE_C__
+			spin_lock_irq(&to->ctrl.lock);
+			cs = to->ctrl.pktstatus;
+			to->ctrl.pktstatus = 0;
+			spin_unlock_irq(&to->ctrl.lock);
+#else
 			scoped_guard(spinlock_irq, &to->ctrl.lock) {
 				cs = to->ctrl.pktstatus;
 				to->ctrl.pktstatus = 0;
 			}
+#endif
 			*kb++ = cs;
 			nr--;
 			break;
 		}
 
 		if (!input_available_p(tty, 0)) {
+#ifdef __SAFE_C__
+			struct tty_port *__safec_nullable port;
+
+			up_read(&tty->termios_rwsem);
+			port = n_tty_port(tty);
+#else
 			struct tty_port *__safec_nullable port = tty->port;
 
 			up_read(&tty->termios_rwsem);
+#endif
 			if (port)
 				tty_buffer_flush_work(port);
 			down_read(&tty->termios_rwsem);
@@ -2426,6 +2833,7 @@ static ssize_t n_tty_read(struct tty_struct *tty, struct file *file, u8 *kbuf,
 			}
 		}
 
+		ldata = n_tty_ldata(tty);
 		if (ldata->icanon && !L_EXTPROC(tty)) {
 			size_t orig_nr = nr;
 			bool more = canon_copy_from_read_buf(tty, kb, &nr);
@@ -2457,6 +2865,7 @@ static ssize_t n_tty_read(struct tty_struct *tty, struct file *file, u8 *kbuf,
 		if (time)
 			timeout = time;
 	}
+	ldata = n_tty_ldata(tty);
 	if (old_tail != ldata->read_tail) {
 		/*
 		 * Make sure no_room is not read in n_tty_kick_worker()
@@ -2468,6 +2877,7 @@ static ssize_t n_tty_read(struct tty_struct *tty, struct file *file, u8 *kbuf,
 	up_read(&tty->termios_rwsem);
 
 	remove_wait_queue(&tty->read_wait, &wait);
+	ldata = n_tty_ldata(tty);
 	mutex_unlock(&ldata->atomic_read_lock);
 
 	if (kb - kbuf_b)
@@ -2483,7 +2893,11 @@ more_to_be_read:
 	 * still held, the retries will release them when done.
 	 */
 	remove_wait_queue(&tty->read_wait, &wait);
-	__unsafe { *cookie = cookie; }
+#ifdef __SAFE_C__
+	n_tty_set_cookie(cookie, true);
+#else
+	*cookie = cookie;
+#endif
 
 	return kb - kbuf_b;
 }
@@ -2512,13 +2926,11 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 			   const u8 *buf, size_t nr)
 {
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable b;
+	const u8 *__bidi_indexable b_start = n_tty_forge_cu8(buf, nr);
+	const u8 *__bidi_indexable b = b_start;
 	struct wait_queue_entry wait;
 
-	__unsafe {
-		b = __unsafe_forge_bidi_indexable(const u8 *, buf, nr);
-		init_wait_func(&wait, woken_wake_function);
-	}
+	n_tty_init_wait_woken(&wait);
 #else
 	const u8 *b = buf;
 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
@@ -2526,24 +2938,40 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 	ssize_t num, retval = 0;
 
 	/* Job control check -- must be done at start (POSIX.1 7.1.1.4). */
+#ifdef __SAFE_C__
+	if (L_TOSTOP(tty) && !n_tty_is_redirected_tty(file)) {
+#else
 	if (L_TOSTOP(tty) && file->f_op->write_iter != redirected_tty_write) {
+#endif
 		retval = tty_check_change(tty);
 		if (retval)
 			return retval;
 	}
 
+#ifdef __SAFE_C__
+	down_read(&tty->termios_rwsem);
+#else
 	guard(rwsem_read)(&tty->termios_rwsem);
+#endif
 
 	/* Write out any echoed characters that are still pending */
 	process_echoes(tty);
 
 	add_wait_queue(&tty->write_wait, &wait);
 	while (1) {
+#ifdef __SAFE_C__
+		if (n_tty_signal_pending()) {
+#else
 		if (signal_pending(current)) {
+#endif
 			retval = -ERESTARTSYS;
 			break;
 		}
+#ifdef __SAFE_C__
+		if (tty_hung_up_p(file) || n_tty_link_closed(tty)) {
+#else
 		if (tty_hung_up_p(file) || (tty->link && !tty->link->count)) {
+#endif
 			retval = -EIO;
 			break;
 		}
@@ -2564,18 +2992,33 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 					break;
 				b++; nr--;
 			}
+#ifdef __SAFE_C__
+			n_tty_ops_flush_chars(tty);
+#else
 			if (tty->ops->flush_chars)
 				tty->ops->flush_chars(tty);
+#endif
 		} else {
 			struct n_tty_data *ldata = n_tty_ldata(tty);
 
 			while (nr > 0) {
+#ifdef __SAFE_C__
+				if (!n_tty_has_ops_write(tty)) {
+					retval = -EIO;
+					goto break_out;
+				}
+				mutex_lock(&ldata->output_lock);
+				num = n_tty_ops_write(tty, b, nr);
+				ldata = n_tty_ldata(tty);
+				mutex_unlock(&ldata->output_lock);
+#else
 				if (!tty->ops->write) {
 					retval = -EIO;
 					goto break_out;
 				}
 				scoped_guard(mutex, &ldata->output_lock)
 					num = tty->ops->write(tty, b, nr);
+#endif
 				if (num < 0) {
 					retval = num;
 					goto break_out;
@@ -2600,10 +3043,18 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 	}
 break_out:
 	remove_wait_queue(&tty->write_wait, &wait);
+#ifdef __SAFE_C__
+	up_read(&tty->termios_rwsem);
+	if (nr && n_tty_has_fasync(tty))
+		set_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
+
+	return (b - b_start) ? b - b_start : retval;
+#else
 	if (nr && tty->fasync)
 		set_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
 
 	return (b - buf) ? b - buf : retval;
+#endif
 }
 
 /**
@@ -2630,7 +3081,11 @@ static __poll_t n_tty_poll(struct tty_struct *tty, struct file *file,
 	if (input_available_p(tty, 1))
 		mask |= EPOLLIN | EPOLLRDNORM;
 	else {
+#ifdef __SAFE_C__
+		struct tty_port *__safec_nullable port = n_tty_port(tty);
+#else
 		struct tty_port *__safec_nullable port = tty->port;
+#endif
 
 		if (port)
 			tty_buffer_flush_work(port);
@@ -2638,7 +3093,11 @@ static __poll_t n_tty_poll(struct tty_struct *tty, struct file *file,
 			mask |= EPOLLIN | EPOLLRDNORM;
 	}
 	if (tty->ctrl.packet) {
+#ifdef __SAFE_C__
+		struct tty_struct *__safec_nullable to = n_tty_link(tty);
+#else
 		struct tty_struct *__safec_nullable to = tty->link;
+#endif
 
 		if (to && to->ctrl.pktstatus)
 			mask |= EPOLLPRI | EPOLLIN | EPOLLRDNORM;
@@ -2647,7 +3106,11 @@ static __poll_t n_tty_poll(struct tty_struct *tty, struct file *file,
 		mask |= EPOLLHUP;
 	if (tty_hung_up_p(file))
 		mask |= EPOLLHUP;
+#ifdef __SAFE_C__
+	if (n_tty_has_ops_write(tty) && !tty_is_writelocked(tty) &&
+#else
 	if (tty->ops->write && !tty_is_writelocked(tty) &&
+#endif
 			tty_chars_in_buffer(tty) < WAKEUP_CHARS &&
 			tty_write_room(tty) > 0)
 		mask |= EPOLLOUT | EPOLLWRNORM;
@@ -2682,27 +3145,27 @@ static int n_tty_ioctl(struct tty_struct *tty, unsigned int cmd,
 	switch (cmd) {
 	case TIOCOUTQ: {
 #ifdef __SAFE_C__
-		int __user *__single uarg;
-
-		__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
-		return put_user(tty_chars_in_buffer(tty), uarg);
+		return n_tty_put_user_int_arg(tty_chars_in_buffer(tty), arg);
 #else
 		return put_user(tty_chars_in_buffer(tty), (int __user *) arg);
 #endif
 	}
 	case TIOCINQ: {
 #ifdef __SAFE_C__
-		unsigned int __user *__single uarg;
-#endif
+		down_write(&tty->termios_rwsem);
+		ldata = n_tty_ldata(tty);
+		if (L_ICANON(tty) && !L_EXTPROC(tty))
+			num = inq_canon(ldata);
+		else
+			num = read_cnt(ldata);
+		up_write(&tty->termios_rwsem);
+		return n_tty_put_user_uint_arg(num, arg);
+#else
 		scoped_guard(rwsem_write, &tty->termios_rwsem)
 			if (L_ICANON(tty) && !L_EXTPROC(tty))
 				num = inq_canon(ldata);
 			else
 				num = read_cnt(ldata);
-#ifdef __SAFE_C__
-		__unsafe { uarg = __unsafe_forge_single(unsigned int __user *, arg); }
-		return put_user(num, uarg);
-#else
 		return put_user(num, (unsigned int __user *) arg);
 #endif
 	}
@@ -2711,16 +3174,16 @@ static int n_tty_ioctl(struct tty_struct *tty, unsigned int cmd,
 	}
 }
 
-static struct tty_ldisc_ops n_tty_ops = {
+__unsafe static struct tty_ldisc_ops n_tty_ops = {
 	.owner		 = THIS_MODULE,
 	.num		 = N_TTY,
 #ifndef __SAFE_C__
 	.name            = "n_tty",
+	.read            = n_tty_read,
 #endif
 	.open            = n_tty_open,
 	.close           = n_tty_close,
 	.flush_buffer    = n_tty_flush_buffer,
-	.read            = n_tty_read,
 	.write           = n_tty_write,
 	.ioctl           = n_tty_ioctl,
 	.set_termios     = n_tty_set_termios,
@@ -2730,6 +3193,17 @@ static struct tty_ldisc_ops n_tty_ops = {
 	.receive_buf2	 = n_tty_receive_buf2,
 	.lookahead_buf	 = n_tty_lookahead_flow_ctrl,
 };
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+n_tty_init_ldisc_ops(struct tty_ldisc_ops *ops, bool clear_owner)
+{
+	ops->name = __unsafe_forge_single(char *, "n_tty");
+	ops->read = (typeof(ops->read))n_tty_read;
+	if (clear_owner)
+		ops->owner = 0;
+}
+#endif
 
 /**
  *	n_tty_inherit_ops	-	inherit N_TTY methods
@@ -2742,10 +3216,7 @@ void n_tty_inherit_ops(struct tty_ldisc_ops *ops)
 {
 	*ops = n_tty_ops;
 #ifdef __SAFE_C__
-	__unsafe {
-		ops->name = __unsafe_forge_single(char *, "n_tty");
-		ops->owner = 0;
-	}
+	n_tty_init_ldisc_ops(ops, true);
 #else
 	ops->owner = NULL;
 #endif
@@ -2755,7 +3226,7 @@ EXPORT_SYMBOL_GPL(n_tty_inherit_ops);
 void __init n_tty_init(void)
 {
 #ifdef __SAFE_C__
-	__unsafe { n_tty_ops.name = __unsafe_forge_single(char *, "n_tty"); }
+	n_tty_init_ldisc_ops(&n_tty_ops, false);
 #endif
 	tty_register_ldisc(&n_tty_ops);
 }

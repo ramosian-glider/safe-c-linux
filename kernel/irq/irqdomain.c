@@ -805,6 +805,13 @@ int irq_domain_associate(struct irq_domain *domain, unsigned int virq,
 }
 EXPORT_SYMBOL_GPL(irq_domain_associate);
 
+__unsafe static __always_inline const char *__safec_null_terminated
+__safec_of_node_full_name(const struct device_node *__safec_nullable np)
+{
+	return __unsafe_forge_null_terminated(const char *,
+					       of_node_full_name(np));
+}
+
 void irq_domain_associate_many(struct irq_domain *domain, unsigned int irq_base,
 			       irq_hw_number_t hwirq_base, int count)
 {
@@ -812,8 +819,10 @@ void irq_domain_associate_many(struct irq_domain *domain, unsigned int irq_base,
 	int i;
 
 	of_node = irq_domain_get_of_node(domain);
-	pr_debug("%s(%s, irqbase=%i, hwbase=%i, count=%i)\n", __func__,
-		of_node_full_name(of_node), irq_base, (int)hwirq_base, count);
+	pr_debug("%s(%s, irqbase=%i, hwbase=%i, count=%i)\n",
+		 (const char *__safec_null_terminated)__func__,
+		 __safec_of_node_full_name(of_node), irq_base,
+		 (int)hwirq_base, count);
 
 	for (i = 0; i < count; i++)
 		irq_domain_associate(domain, irq_base + i, hwirq_base + i);
@@ -912,7 +921,8 @@ unsigned int irq_create_mapping_affinity(struct irq_domain *domain,
 	if (domain == NULL)
 		domain = irq_default_domain;
 	if (domain == NULL) {
-		WARN(1, "%s(, %lx) called with NULL domain\n", __func__, hwirq);
+		WARN(1, "%s(, %lx) called with NULL domain\n",
+		     (const char *__safec_null_terminated)__func__, hwirq);
 		return 0;
 	}
 

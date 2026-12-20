@@ -328,8 +328,8 @@ extern const char *__safec_nullable regs_query_register_name(unsigned int offset
  * offset of the register in struct pt_regs address which specified by @regs.
  * If @offset is bigger than MAX_REG_OFFSET, this returns 0.
  */
-static inline unsigned long regs_get_register(struct pt_regs *regs,
-					      unsigned int offset)
+__unsafe static inline unsigned long regs_get_register(struct pt_regs *regs,
+						       unsigned int offset)
 {
 	if (unlikely(offset > MAX_REG_OFFSET))
 		return 0;
@@ -341,25 +341,10 @@ static inline unsigned long regs_get_register(struct pt_regs *regs,
 	    offset == offsetof(struct pt_regs, es) ||
 	    offset == offsetof(struct pt_regs, fs) ||
 	    offset == offsetof(struct pt_regs, gs)) {
-#ifdef __SAFE_C__
-		u16 __ret16;
-		__unsafe { __ret16 = *(u16 *)((unsigned long)regs + offset); }
-		return __ret16;
-#else
 		return *(u16 *)((unsigned long)regs + offset);
-#endif
-
 	}
 #endif
-#ifdef __SAFE_C__
-	{
-		unsigned long __ret;
-		__unsafe { __ret = *(unsigned long *)((unsigned long)regs + offset); }
-		return __ret;
-	}
-#else
 	return *(unsigned long *)((unsigned long)regs + offset);
-#endif
 }
 
 /**
@@ -385,32 +370,17 @@ static inline int regs_within_kernel_stack(struct pt_regs *regs,
  * kernel stack which is specified by @regs. If the @n th entry is NOT in
  * the kernel stack, this returns NULL.
  */
-#ifdef __SAFE_C__
-static inline unsigned long *__safec_nullable regs_get_kernel_stack_nth_addr(struct pt_regs *regs, unsigned int n)
+__unsafe static inline unsigned long *__safec_nullable regs_get_kernel_stack_nth_addr(struct pt_regs *regs, unsigned int n)
 {
 	unsigned long *__safec_nullable addr;
 
-	__unsafe {
-		addr = __unsafe_forge_single(unsigned long *,
-					     regs->sp + (unsigned long)n * sizeof(unsigned long));
-	}
+	addr = __unsafe_forge_single(unsigned long *,
+				     regs->sp + (unsigned long)n * sizeof(unsigned long));
 	if (regs_within_kernel_stack(regs, (unsigned long)addr))
 		return addr;
 	else
 		return NULL;
 }
-#else
-static inline unsigned long *regs_get_kernel_stack_nth_addr(struct pt_regs *regs, unsigned int n)
-{
-	unsigned long *addr = (unsigned long *)regs->sp;
-
-	addr += n;
-	if (regs_within_kernel_stack(regs, (unsigned long)addr))
-		return addr;
-	else
-		return NULL;
-}
-#endif
 
 /* To avoid include hell, we can't include uaccess.h */
 extern long copy_from_kernel_nofault(void *dst, const void *src, size_t size);

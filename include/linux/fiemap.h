@@ -16,7 +16,7 @@ struct fiemap_extent_info {
 	unsigned int fi_flags;
 	unsigned int fi_extents_mapped;
 	unsigned int fi_extents_max;
-	struct fiemap_extent __user *fi_extents_start;
+	struct fiemap_extent __user *_Unchecked fi_extents_start;
 };
 
 int fiemap_prep(struct inode *inode, struct fiemap_extent_info *fieinfo,

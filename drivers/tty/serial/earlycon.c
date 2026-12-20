@@ -27,13 +27,13 @@
 
 #include <asm/serial.h>
 
-static struct console early_con = {
+__unsafe static struct console early_con = {
 	.name =		"uart",		/* fixed up at earlycon registration */
 	.flags =	CON_PRINTBUFFER | CON_BOOT,
 	.index =	0,
 };
 
-static struct earlycon_device early_console_dev = {
+__unsafe static struct earlycon_device early_console_dev = {
 	.con = &early_con,
 };
 
@@ -55,7 +55,7 @@ static void __iomem *__safec_nullable __init earlycon_map(resource_size_t paddr,
 	base = ioremap(paddr, size);
 #endif
 	if (!base)
-		pr_err("%s: Couldn't map %pa\n", __func__, &paddr);
+		pr_err("%s: Couldn't map %pa\n", (const char *__null_terminated)__func__, &paddr);
 
 	return base;
 }
@@ -351,7 +351,7 @@ again:
  * This defers the initialization of the early console until after ACPI has
  * been initialized.
  */
-bool earlycon_acpi_spcr_enable __initdata;
+__unsafe bool earlycon_acpi_spcr_enable __initdata;
 
 /* early_param wrapper for setup_earlycon() */
 static int __init param_setup_earlycon(char *buf)

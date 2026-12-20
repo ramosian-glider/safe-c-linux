@@ -24,6 +24,6 @@
 #include <uapi/linux/edd.h>
 
 #ifndef __ASSEMBLY__
-extern struct edd edd;
+__unsafe extern struct edd edd;
 #endif				/*!__ASSEMBLY__ */
 #endif				/* _LINUX_EDD_H */

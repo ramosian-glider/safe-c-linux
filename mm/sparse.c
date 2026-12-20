@@ -25,6 +25,9 @@
  * 1) mem_section	- memory sections, mem_map's for valid memory
  */
 #ifdef CONFIG_SPARSEMEM_EXTREME
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct mem_section *__safec_nullable *__safec_nullable mem_section;
 #else
 struct mem_section mem_section[NR_SECTION_ROOTS][SECTIONS_PER_ROOT]
@@ -61,10 +64,13 @@ static inline void set_section_nid(unsigned long section_nr, int nid)
 #endif
 
 #ifdef CONFIG_SPARSEMEM_EXTREME
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static noinline struct mem_section *__safec_nullable __ref sparse_index_alloc(int nid)
 {
 #ifdef __SAFE_C__
-	struct mem_section *__single __safec_nullable section = 0;
+	struct mem_section *__single __safec_nullable section = NULL;
 #else
 	struct mem_section *section = NULL;
 #endif
@@ -74,42 +80,55 @@ static noinline struct mem_section *__safec_nullable __ref sparse_index_alloc(in
 	if (slab_is_available()) {
 		section = kzalloc_node(array_size, GFP_KERNEL, nid);
 	} else {
-#ifdef __SAFE_C__
-		void *__single raw_sec;
-
-		raw_sec = memblock_alloc_node(array_size, SMP_CACHE_BYTES, nid);
-		if (!raw_sec)
-			panic("%s: Failed to allocate %lu bytes nid=%d\n",
-			      __func__, array_size, nid);
-		__unsafe { section = __unsafe_forge_single(struct mem_section *, raw_sec); }
-#else
 		section = memblock_alloc_node(array_size, SMP_CACHE_BYTES,
 					      nid);
 		if (!section)
 			panic("%s: Failed to allocate %lu bytes nid=%d\n",
 			      __func__, array_size, nid);
-#endif
 	}
 
 	return section;
 }
 
-static inline struct mem_section *__safec_nullable *__sparse_section_roots(void)
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool __sparse_has_section_root(unsigned long root)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(
+	struct mem_section *__safec_nullable *__bidi_indexable roots =
+		__unsafe_forge_bidi_indexable(
 			struct mem_section *__safec_nullable *, mem_section,
 			NR_SECTION_ROOTS * sizeof(struct mem_section *));
-	}
+
+	return !!roots[root];
 }
+
+__unsafe static __always_inline int __sparse_init_section_root(unsigned long root, int nid)
+{
+	struct mem_section *__safec_nullable *__bidi_indexable roots =
+		__unsafe_forge_bidi_indexable(
+			struct mem_section *__safec_nullable *, mem_section,
+			NR_SECTION_ROOTS * sizeof(struct mem_section *));
+	struct mem_section *__safec_nullable section;
+
+	if (roots[root])
+		return 0;
+	section = sparse_index_alloc(nid);
+	if (!section)
+		return -ENOMEM;
+	roots[root] = section;
+	return 0;
+}
+
+__unsafe static __always_inline void __sparse_alloc_mem_section_roots(unsigned long size)
+{
+	mem_section = __unsafe_forge_single(struct mem_section **,
+		memblock_alloc_or_panic(size, INTERNODE_CACHE_BYTES));
+}
+#endif
 
 int __meminit sparse_index_init(unsigned long section_nr, int nid)
 {
 	unsigned long root = SECTION_NR_TO_ROOT(section_nr);
-	struct mem_section *__single section;
-	struct mem_section *__safec_nullable *__bidi_indexable roots;
 
-	roots = __sparse_section_roots();
 	/*
 	 * An existing section is possible in the sub-section hotplug
 	 * case. First hot-add instantiates, follow-on hot-add reuses
@@ -117,26 +136,36 @@ int __meminit sparse_index_init(unsigned long section_nr, int nid)
 	 *
 	 * The mem_hotplug_lock resolves the apparent race below.
 	 */
-	if (roots[root])
+#ifdef __SAFE_C__
+	if (__sparse_has_section_root(root))
 		return 0;
+	return __sparse_init_section_root(root, nid);
+#else
+	{
+		struct mem_section *section;
 
-	section = sparse_index_alloc(nid);
-	if (!section)
-		return -ENOMEM;
+		if (mem_section[root])
+			return 0;
 
-	roots[root] = section;
+		section = sparse_index_alloc(nid);
+		if (!section)
+			return -ENOMEM;
 
-	return 0;
+		mem_section[root] = section;
+		return 0;
+	}
+#endif
 }
 
 static void __init sparse_extreme_init(void)
 {
 	const unsigned long size = sizeof(struct mem_section *) * NR_SECTION_ROOTS;
 
-	__unsafe {
-		mem_section = __unsafe_forge_single(struct mem_section **,
-			memblock_alloc_or_panic(size, INTERNODE_CACHE_BYTES));
-	}
+#ifdef __SAFE_C__
+	__sparse_alloc_mem_section_roots(size);
+#else
+	mem_section = memblock_alloc_or_panic(size, INTERNODE_CACHE_BYTES);
+#endif
 }
 #else /* !SPARSEMEM_EXTREME */
 int __meminit sparse_index_init(unsigned long section_nr, int nid)
@@ -165,6 +194,17 @@ static inline int sparse_early_nid(struct mem_section *section)
 	return (section->section_mem_map >> SECTION_NID_SHIFT);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__sparse_dprintk_range(const char *__null_terminated msg,
+		       unsigned long start, unsigned long end,
+		       unsigned long max_pfn)
+{
+	mminit_dprintk(MMINIT_WARNING, "pfnvalidation", msg,
+		       start, end, max_pfn);
+}
+#endif
+
 /* Validate the physical addressing limitations of the model */
 static void __init mminit_validate_memmodel_limits(unsigned long *start_pfn,
 						unsigned long *end_pfn)
@@ -176,16 +216,28 @@ static void __init mminit_validate_memmodel_limits(unsigned long *start_pfn,
 	 * in larger pfns than the maximum scope of sparsemem:
 	 */
 	if (*start_pfn > max_sparsemem_pfn) {
+#ifdef __SAFE_C__
+		__sparse_dprintk_range(
+			"Start of range %lu -> %lu exceeds SPARSEMEM max %lu\n",
+			*start_pfn, *end_pfn, max_sparsemem_pfn);
+#else
 		mminit_dprintk(MMINIT_WARNING, "pfnvalidation",
 			"Start of range %lu -> %lu exceeds SPARSEMEM max %lu\n",
 			*start_pfn, *end_pfn, max_sparsemem_pfn);
+#endif
 		WARN_ON_ONCE(1);
 		*start_pfn = max_sparsemem_pfn;
 		*end_pfn = max_sparsemem_pfn;
 	} else if (*end_pfn > max_sparsemem_pfn) {
+#ifdef __SAFE_C__
+		__sparse_dprintk_range(
+			"End of range %lu -> %lu exceeds SPARSEMEM max %lu\n",
+			*start_pfn, *end_pfn, max_sparsemem_pfn);
+#else
 		mminit_dprintk(MMINIT_WARNING, "pfnvalidation",
 			"End of range %lu -> %lu exceeds SPARSEMEM max %lu\n",
 			*start_pfn, *end_pfn, max_sparsemem_pfn);
+#endif
 		WARN_ON_ONCE(1);
 		*end_pfn = max_sparsemem_pfn;
 	}
@@ -203,6 +255,25 @@ static inline unsigned long first_early_section_nr(void)
 	return next_early_section_nr(-1);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__sparse_section_needs_early_init(unsigned long section_nr)
+{
+	struct mem_section *ms = __nr_to_section(section_nr);
+
+	return ms && !ms->section_mem_map;
+}
+
+__unsafe static __always_inline void
+__sparse_section_set_early_map(unsigned long section_nr, unsigned long map)
+{
+	struct mem_section *ms = __nr_to_section(section_nr);
+
+	if (ms)
+		ms->section_mem_map = map;
+}
+#endif
+
 void __init sparse_sections_init(void)
 {
 	const unsigned long flags = SECTION_IS_EARLY | SECTION_IS_ONLINE;
@@ -216,24 +287,34 @@ void __init sparse_sections_init(void)
 		mminit_validate_memmodel_limits(&start_pfn, &end_pfn);
 
 		for (pfn = start_pfn; pfn < end_pfn; pfn += PAGES_PER_SECTION) {
-			struct mem_section *ms;
-
 			section_nr = pfn_to_section_nr(pfn);
 			sparse_index_init(section_nr, nid);
-			ms = __nr_to_section(section_nr);
-			if (!ms || ms->section_mem_map)
+#ifdef __SAFE_C__
+			if (!__sparse_section_needs_early_init(section_nr))
 				continue;
 
 			set_section_nid(section_nr, nid);
-			ms->section_mem_map = sparse_encode_early_nid(nid) | flags;
+			__sparse_section_set_early_map(section_nr,
+				sparse_encode_early_nid(nid) | flags);
+#else
+			{
+				struct mem_section *ms = __nr_to_section(section_nr);
+
+				if (!ms || ms->section_mem_map)
+					continue;
+
+				set_section_nid(section_nr, nid);
+				ms->section_mem_map = sparse_encode_early_nid(nid) | flags;
+			}
+#endif
 		}
 	}
 	__highest_used_section_nr = section_nr;
 }
 #ifndef CONFIG_SPARSEMEM_VMEMMAP
-struct page __init *__populate_section_memmap(unsigned long pfn,
-		unsigned long nr_pages, int nid, struct vmem_altmap *altmap,
-		struct dev_pagemap *pgmap)
+struct page *_Static __safec_nullable __init __populate_section_memmap(unsigned long pfn,
+		unsigned long nr_pages, int nid, struct vmem_altmap *__safec_nullable altmap,
+		struct dev_pagemap *__safec_nullable pgmap)
 {
 	const unsigned long size = PAGE_ALIGN(sizeof(struct page) * PAGES_PER_SECTION);
 
@@ -250,27 +331,58 @@ void __meminit vmemmap_populate_print_last(void)
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__sparse_alloc_usage(unsigned long nr_sections, int nid)
+{
+	void *__single raw_usage = memblock_alloc_node(nr_sections * mem_section_usage_size(),
+					      SMP_CACHE_BYTES, nid);
+
+	if (!raw_usage)
+		panic("Failed to allocate usemap for node %d\n", nid);
+	return (unsigned long)raw_usage;
+}
+
+__unsafe static __always_inline void
+__sparse_init_one_nr(unsigned long section_nr, struct page *mem_map,
+		     unsigned long usage_addr)
+{
+	struct mem_section *ms = __nr_to_section(section_nr);
+
+	if (ms)
+		sparse_init_one_section(ms, section_nr, mem_map,
+			__unsafe_forge_single(struct mem_section_usage *, usage_addr));
+}
+
+__unsafe static __always_inline int __sparse_early_section_nid(unsigned long section_nr)
+{
+	struct mem_section *ms = __nr_to_section(section_nr);
+
+	if (unlikely(!ms))
+		panic("Missing mem_section %lu\n", section_nr);
+	return sparse_early_nid(ms);
+}
+
+__unsafe static __always_inline unsigned long
+__sparse_pfn_to_page_addr(unsigned long pfn)
+{
+	return (unsigned long)pfn_to_page(pfn);
+}
+#endif
+
 static void __init sparse_metadata_init_nid(int nid,
 		unsigned long start_section_nr, unsigned long end_section_nr,
 		unsigned long nr_sections)
 {
 #ifdef __SAFE_C__
-	struct mem_section_usage *__single usage;
-	void *__single raw_usage;
+	unsigned long usage;
 #else
 	struct mem_section_usage *usage;
 #endif
 	unsigned long section_nr;
 
 #ifdef __SAFE_C__
-	raw_usage = memblock_alloc_node(nr_sections * mem_section_usage_size(),
-					SMP_CACHE_BYTES, nid);
-	if (!raw_usage)
-		panic("Failed to allocate usemap for node %d\n", nid);
-	__unsafe {
-		usage = __unsafe_forge_single(struct mem_section_usage *,
-					      raw_usage);
-	}
+	usage = __sparse_alloc_usage(nr_sections, nid);
 #else
 	usage = memblock_alloc_node(nr_sections * mem_section_usage_size(),
 				    SMP_CACHE_BYTES, nid);
@@ -281,38 +393,41 @@ static void __init sparse_metadata_init_nid(int nid,
 	for_each_early_section_nr(start_section_nr, section_nr) {
 		const unsigned long pfn = section_nr_to_pfn(section_nr);
 		struct page *mem_map;
-		struct mem_section *ms;
 
 		if (section_nr >= end_section_nr)
 			break;
 
-#ifdef __SAFE_C__
-		__unsafe {
-			mem_map = __populate_section_memmap(pfn, PAGES_PER_SECTION,
-							    nid, 0, 0);
-		}
-#else
 		mem_map = __populate_section_memmap(pfn, PAGES_PER_SECTION, nid,
 						    NULL, NULL);
-#endif
-		if (!mem_map)
+		if (!mem_map) {
+#ifdef __SAFE_C__
+			__unsafe {
+				panic("Failed to allocate memmap for section %lu\n",
+				      section_nr);
+			}
+			return;
+#else
 			panic("Failed to allocate memmap for section %lu\n",
 			      section_nr);
-		memmap_boot_pages_add(section_nr_vmemmap_pages(pfn, PAGES_PER_SECTION));
-		ms = __nr_to_section(section_nr);
-		if (ms)
-			sparse_init_one_section(ms, section_nr, mem_map, usage);
-#ifdef __SAFE_C__
-		__unsafe {
-			usage = __unsafe_forge_single(struct mem_section_usage *,
-				(unsigned long)usage + mem_section_usage_size());
+#endif
 		}
+		memmap_boot_pages_add(section_nr_vmemmap_pages(pfn, PAGES_PER_SECTION));
+#ifdef __SAFE_C__
+		__sparse_init_one_nr(section_nr, mem_map, usage);
+		usage += mem_section_usage_size();
 #else
-		usage = (void *)usage + mem_section_usage_size();
+		{
+			struct mem_section *ms = __nr_to_section(section_nr);
+
+			if (ms)
+				sparse_init_one_section(ms, section_nr, mem_map, usage);
+			usage = (void *)usage + mem_section_usage_size();
+		}
 #endif
 	}
 }
 
+#ifndef __SAFE_C__
 static inline int __sparse_early_section_nid(unsigned long section_nr)
 {
 	struct mem_section *ms = __nr_to_section(section_nr);
@@ -321,6 +436,7 @@ static inline int __sparse_early_section_nid(unsigned long section_nr)
 		panic("Missing mem_section %lu\n", section_nr);
 	return sparse_early_nid(ms);
 }
+#endif
 
 static void __init sparse_metadata_init(void)
 {
@@ -352,8 +468,13 @@ static void __init sparse_metadata_init(void)
 void __init sparse_init(void)
 {
 	if (compound_info_has_mask()) {
+#ifdef __SAFE_C__
+		VM_WARN_ON_ONCE(!IS_ALIGNED(__sparse_pfn_to_page_addr(0),
+				    MAX_FOLIO_VMEMMAP_ALIGN));
+#else
 		VM_WARN_ON_ONCE(!IS_ALIGNED((unsigned long) pfn_to_page(0),
 				    MAX_FOLIO_VMEMMAP_ALIGN));
+#endif
 	}
 
 	sparse_metadata_init();

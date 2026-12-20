@@ -41,7 +41,7 @@ static const tcflag_t baud_bits[] = {
 #endif
 };
 
-static int n_baud_table = ARRAY_SIZE(baud_table);
+static const int n_baud_table = ARRAY_SIZE(baud_table);
 
 /**
  *	tty_termios_baud_rate

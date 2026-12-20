@@ -45,10 +45,10 @@ struct exception_table_entry;
 
 struct module_kobject {
 	struct kobject kobj;
-	struct module *__safec_nullable mod;
-	struct kobject *__safec_nullable drivers_dir;
-	struct module_param_attrs *__safec_nullable mp;
-	struct completion *__safec_nullable kobj_completion;
+	struct module *_Unchecked __safec_nullable mod;
+	struct kobject *_Unchecked __safec_nullable drivers_dir;
+	struct module_param_attrs *_Unchecked __safec_nullable mp;
+	struct completion *_Unchecked __safec_nullable kobj_completion;
 } __randomize_layout;
 
 struct module_attribute {
@@ -64,8 +64,8 @@ struct module_attribute {
 
 struct module_version_attribute {
 	struct module_attribute mattr;
-	const char *module_name;
-	const char *version;
+	const char *_Unchecked module_name;
+	const char *_Unchecked version;
 };
 
 extern ssize_t __modver_version_show(const struct module_attribute *,
@@ -311,7 +311,7 @@ enum module_state {
 };
 
 struct mod_tree_node {
-	struct module *mod;
+	struct module *_Unchecked mod;
 	struct latch_tree_node node;
 };
 
@@ -354,7 +354,7 @@ enum mod_mem_type {
 		if (mod_mem_type_is_##class(type))
 
 struct module_memory {
-	void *base;
+	void *_Unchecked base;
 	bool is_rox;
 	unsigned int size;
 
@@ -371,10 +371,10 @@ struct module_memory {
 #endif
 
 struct mod_kallsyms {
-	Elf_Sym *symtab;
+	Elf_Sym *_Unchecked symtab;
 	unsigned int num_symtab;
-	char *strtab;
-	char *typetab;
+	char *_Unchecked strtab;
+	char *_Unchecked typetab;
 };
 
 #ifdef CONFIG_LIVEPATCH
@@ -388,8 +388,8 @@ struct mod_kallsyms {
  */
 struct klp_modinfo {
 	Elf_Ehdr hdr;
-	Elf_Shdr *sechdrs;
-	char *secstrings;
+	Elf_Shdr *_Unchecked sechdrs;
+	char *_Unchecked secstrings;
 	unsigned int symndx;
 };
 #endif
@@ -410,28 +410,28 @@ struct module {
 
 	/* Sysfs stuff. */
 	struct module_kobject mkobj;
-	struct module_attribute *modinfo_attrs;
-	const char *version;
-	const char *srcversion;
-	const char *imported_namespaces;
-	struct kobject *holders_dir;
+	struct module_attribute *_Unchecked modinfo_attrs;
+	const char *_Unchecked version;
+	const char *_Unchecked srcversion;
+	const char *_Unchecked imported_namespaces;
+	struct kobject *_Unchecked holders_dir;
 
 	/* Exported symbols */
-	const struct kernel_symbol *syms;
-	const u32 *crcs;
-	const u8 *flagstab;
+	const struct kernel_symbol *_Unchecked syms;
+	const u32 *_Unchecked crcs;
+	const u8 *_Unchecked flagstab;
 	unsigned int num_syms;
 
 #ifdef CONFIG_ARCH_USES_CFI_TRAPS
-	s32 *kcfi_traps;
-	s32 *kcfi_traps_end;
+	s32 *_Unchecked kcfi_traps;
+	s32 *_Unchecked kcfi_traps_end;
 #endif
 
 	/* Kernel parameters. */
 #ifdef CONFIG_SYSFS
 	struct mutex param_lock;
 #endif
-	struct kernel_param *kp;
+	struct kernel_param *_Unchecked kp;
 	unsigned int num_kp;
 
 	/* GPL-only exported symbols. */
@@ -446,7 +446,7 @@ struct module {
 
 	/* Exception table */
 	unsigned int num_exentries;
-	struct exception_table_entry *extable;
+	struct exception_table_entry *_Unchecked extable;
 
 	/* Startup function. */
 	int (*init)(void);
@@ -462,84 +462,84 @@ struct module {
 	/* Support for BUG */
 	unsigned num_bugs;
 	struct list_head bug_list;
-	struct bug_entry *bug_table;
+	struct bug_entry *_Unchecked bug_table;
 #endif
 
 #ifdef CONFIG_KALLSYMS
 	/* Protected by RCU and/or module_mutex: use rcu_dereference() */
-	struct mod_kallsyms __rcu *kallsyms;
+	struct mod_kallsyms __rcu *_Unchecked kallsyms;
 	struct mod_kallsyms core_kallsyms;
 
 	/* Section attributes */
-	struct module_sect_attrs *sect_attrs;
+	struct module_sect_attrs *_Unchecked sect_attrs;
 
 	/* Notes attributes */
-	struct module_notes_attrs *notes_attrs;
+	struct module_notes_attrs *_Unchecked notes_attrs;
 #endif
 
 #ifdef CONFIG_SMP
 	/* Per-cpu data. */
-	void __percpu *percpu;
+	void __percpu *_Unchecked percpu;
 	unsigned int percpu_size;
 #endif
-	void *noinstr_text_start;
+	void *_Unchecked noinstr_text_start;
 	unsigned int noinstr_text_size;
 
 #ifdef CONFIG_TRACEPOINTS
 	unsigned int num_tracepoints;
-	tracepoint_ptr_t *tracepoints_ptrs;
+	tracepoint_ptr_t *_Unchecked tracepoints_ptrs;
 #endif
 #ifdef CONFIG_TREE_SRCU
 	unsigned int num_srcu_structs;
-	struct srcu_struct **srcu_struct_ptrs;
+	struct srcu_struct *_Unchecked *_Unchecked srcu_struct_ptrs;
 #endif
 #ifdef CONFIG_BPF_EVENTS
 	unsigned int num_bpf_raw_events;
-	struct bpf_raw_event_map *bpf_raw_events;
+	struct bpf_raw_event_map *_Unchecked bpf_raw_events;
 #endif
 #ifdef CONFIG_DEBUG_INFO_BTF_MODULES
 	unsigned int btf_data_size;
 	unsigned int btf_base_data_size;
-	void *btf_data;
-	void *btf_base_data;
+	void *_Unchecked btf_data;
+	void *_Unchecked btf_base_data;
 #endif
 #if IS_ENABLED(CONFIG_DEBUG_INFO_BTF_INLINE)
 	unsigned int btf_inline_data_size;
-	void *btf_inline_data;
+	void *_Unchecked btf_inline_data;
 #endif
 #ifdef CONFIG_JUMP_LABEL
-	struct jump_entry *jump_entries;
+	struct jump_entry *_Unchecked jump_entries;
 	unsigned int num_jump_entries;
 #endif
 #ifdef CONFIG_TRACING
 	unsigned int num_trace_bprintk_fmt;
-	const char **trace_bprintk_fmt_start;
+	const char *_Unchecked *_Unchecked trace_bprintk_fmt_start;
 #endif
 #ifdef CONFIG_EVENT_TRACING
-	struct trace_event_call **trace_events;
+	struct trace_event_call *_Unchecked *_Unchecked trace_events;
 	unsigned int num_trace_events;
-	struct trace_eval_map **trace_evals;
+	struct trace_eval_map *_Unchecked *_Unchecked trace_evals;
 	unsigned int num_trace_evals;
 #endif
 #ifdef CONFIG_DYNAMIC_FTRACE
 	unsigned int num_ftrace_callsites;
-	unsigned long *ftrace_callsites;
+	unsigned long *_Unchecked ftrace_callsites;
 #endif
 #ifdef CONFIG_KPROBES
-	void *kprobes_text_start;
+	void *_Unchecked kprobes_text_start;
 	unsigned int kprobes_text_size;
-	unsigned long *kprobe_blacklist;
+	unsigned long *_Unchecked kprobe_blacklist;
 	unsigned int num_kprobe_blacklist;
 #endif
 #ifdef CONFIG_HAVE_STATIC_CALL_INLINE
 	int num_static_call_sites;
-	struct static_call_site *static_call_sites;
+	struct static_call_site *_Unchecked static_call_sites;
 #endif
 #if IS_ENABLED(CONFIG_KUNIT)
 	int num_kunit_init_suites;
-	struct kunit_suite **kunit_init_suites;
+	struct kunit_suite *_Unchecked *_Unchecked kunit_init_suites;
 	int num_kunit_suites;
-	struct kunit_suite **kunit_suites;
+	struct kunit_suite *_Unchecked *_Unchecked kunit_suites;
 #endif
 
 
@@ -548,12 +548,12 @@ struct module {
 	bool klp_alive;
 
 	/* ELF information */
-	struct klp_modinfo *klp_info;
+	struct klp_modinfo *_Unchecked klp_info;
 #endif
 
 #ifdef CONFIG_PRINTK_INDEX
 	unsigned int printk_index_size;
-	struct pi_entry **printk_index_start;
+	struct pi_entry *_Unchecked *_Unchecked printk_index_start;
 #endif
 
 #ifdef CONFIG_MODULE_UNLOAD
@@ -570,12 +570,12 @@ struct module {
 
 #ifdef CONFIG_CONSTRUCTORS
 	/* Constructor functions. */
-	ctor_fn_t *ctors;
+	ctor_fn_t *_Unchecked ctors;
 	unsigned int num_ctors;
 #endif
 
 #ifdef CONFIG_FUNCTION_ERROR_INJECTION
-	struct error_injection_entry *ei_funcs;
+	struct error_injection_entry *_Unchecked ei_funcs;
 	unsigned int num_ei_funcs;
 #endif
 #ifdef CONFIG_DYNAMIC_DEBUG_CORE
@@ -882,7 +882,7 @@ static inline bool module_requested_async_probing(struct module *__safec_nullabl
 
 
 /* Dereference module function descriptor */
-static inline
+__unsafe static inline
 void *dereference_module_function_descriptor(struct module *mod, void *ptr)
 {
 	return ptr;
@@ -905,7 +905,6 @@ static inline void add_taint_module(struct module *mod, unsigned flag,
 #endif /* CONFIG_MODULES */
 
 #ifdef CONFIG_SYSFS
-extern struct kset *__safec_nullable module_kset;
 extern const struct kobj_type module_ktype;
 #endif /* CONFIG_SYSFS */
 
@@ -969,15 +968,6 @@ int module_kallsyms_on_each_symbol(const char *modname,
 				   int (*fn)(void *, const char *, unsigned long),
 				   void *data);
 
-/* For kallsyms to ask for address resolution.  namebuf should be at
- * least KSYM_NAME_LEN long: a pointer to namebuf is returned if
- * found, otherwise NULL.
- */
-int module_address_lookup(unsigned long addr,
-			  unsigned long *symbolsize,
-			  unsigned long *offset,
-			  char **modname, const unsigned char **modbuildid,
-			  char *namebuf);
 int lookup_module_symbol_name(unsigned long addr, char *symname);
 int lookup_module_symbol_attrs(unsigned long addr,
 			       unsigned long *size,
@@ -1003,17 +993,6 @@ static inline int module_kallsyms_on_each_symbol(const char *modname,
 						 void *data)
 {
 	return -EOPNOTSUPP;
-}
-
-/* For kallsyms to ask for address resolution.  NULL means not found. */
-static inline int module_address_lookup(unsigned long addr,
-						unsigned long *symbolsize,
-						unsigned long *offset,
-						char **modname,
-						const unsigned char **modbuildid,
-						char *namebuf)
-{
-	return 0;
 }
 
 static inline int lookup_module_symbol_name(unsigned long addr, char *symname)
@@ -1043,5 +1022,36 @@ static inline unsigned long find_kallsyms_symbol_value(struct module *mod,
 
 /* Define __free(module_put) macro for struct module *. */
 DEFINE_FREE(module_put, struct module *, if (_T) module_put(_T))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_SYSFS
+extern struct kset *__safec_nullable module_kset;
+#endif /* CONFIG_SYSFS */
+
+#if defined(CONFIG_MODULES) && defined(CONFIG_KALLSYMS)
+/* For kallsyms to ask for address resolution.  namebuf should be at
+ * least KSYM_NAME_LEN long: a pointer to namebuf is returned if
+ * found, otherwise NULL.
+ */
+int module_address_lookup(unsigned long addr,
+			  unsigned long *symbolsize,
+			  unsigned long *offset,
+			  char **modname, const unsigned char **modbuildid,
+			  char *namebuf);
+#else	/* CONFIG_MODULES && CONFIG_KALLSYMS */
+/* For kallsyms to ask for address resolution.  NULL means not found. */
+static inline int module_address_lookup(unsigned long addr,
+						unsigned long *symbolsize,
+						unsigned long *offset,
+						char **modname,
+						const unsigned char **modbuildid,
+						char *namebuf)
+{
+	return 0;
+}
+#endif  /* CONFIG_MODULES && CONFIG_KALLSYMS */
 
 #endif /* _LINUX_MODULE_H */

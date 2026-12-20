@@ -191,27 +191,30 @@
 struct mmu_table_batch {
 	struct rcu_head		rcu;
 	unsigned int		nr;
-	void			*tables[];
+	void			*_Unchecked tables[];
 };
 
 #define MAX_TABLE_BATCH		\
 	((PAGE_SIZE - sizeof(struct mmu_table_batch)) / sizeof(void *))
 
 #ifndef CONFIG_HAVE_ARCH_TLB_REMOVE_TABLE
-static inline void __tlb_remove_table(void *table)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void __tlb_remove_table(void *table)
 {
 #ifdef __SAFE_C__
-	struct ptdesc *ptdesc;
-
-	__unsafe {
-		ptdesc = __unsafe_forge_single(struct ptdesc *, table);
-	}
+	struct ptdesc *ptdesc = __unsafe_forge_single(struct ptdesc *, table);
 #else
 	struct ptdesc *ptdesc = (struct ptdesc *)table;
 #endif
 
 	pagetable_dtor_free(ptdesc);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #endif
 
 extern void tlb_remove_table(struct mmu_gather *tlb, void *table);
@@ -236,10 +239,10 @@ void tlb_remove_table_sync_rcu(void);
 #define MMU_GATHER_BUNDLE	8
 
 struct mmu_gather_batch {
-	struct mmu_gather_batch	*__safec_nullable next;
+	struct mmu_gather_batch	*_Unchecked __safec_nullable next;
 	unsigned int		nr;
 	unsigned int		max;
-	struct encoded_page	*encoded_pages[];
+	struct encoded_page	*_Unchecked encoded_pages[];
 };
 
 #define MAX_GATHER_BATCH	\
@@ -277,9 +280,9 @@ static inline void tlb_flush_rmaps(struct mmu_gather *tlb, struct vm_area_struct
  * any data needed by arch specific code for tlb_remove_page.
  */
 struct mmu_gather {
-	struct mm_struct	*mm;
+	struct mm_struct	*_Unchecked mm;
 
-	struct mmu_table_batch	*__safec_nullable batch;
+	struct mmu_table_batch	*_Unchecked __safec_nullable batch;
 
 	unsigned long		start;
 	unsigned long		end;
@@ -337,9 +340,9 @@ struct mmu_gather {
 	unsigned int		batch_count;
 
 #ifndef CONFIG_MMU_GATHER_NO_GATHER
-	struct mmu_gather_batch *active;
+	struct mmu_gather_batch *_Unchecked active;
 	struct mmu_gather_batch	local;
-	struct page		*__pages[MMU_GATHER_BUNDLE];
+	struct page		*_Unchecked __pages[MMU_GATHER_BUNDLE];
 
 #ifdef CONFIG_MMU_GATHER_PAGE_SIZE
 	unsigned int page_size;
@@ -473,13 +476,20 @@ static inline void tlb_remove_page(struct mmu_gather *tlb, struct page *page)
 	return tlb_remove_page_size(tlb, page, PAGE_SIZE);
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void *__safec_ptdesc_to_table(struct ptdesc *pt)
+{
+	return pt;
+}
+#pragma clang diagnostic pop
+#endif
+
 static inline void tlb_remove_ptdesc(struct mmu_gather *tlb, struct ptdesc *pt)
 {
 #ifdef __SAFE_C__
-	void *__single table;
-
-	__unsafe { table = pt; }
-	tlb_remove_table(tlb, table);
+	tlb_remove_table(tlb, __safec_ptdesc_to_table(pt));
 #else
 	tlb_remove_table(tlb, pt);
 #endif
@@ -627,6 +637,18 @@ static inline void __tlb_remove_tlb_entry(struct mmu_gather *tlb, pte_t *ptep, u
  * Similar to tlb_remove_tlb_entry(), but remember unmapping of multiple
  * consecutive ptes instead of only a single one.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline pte_t *__bidi_indexable
+__safec_tlb_forge_ptep(pte_t *ptep, unsigned int nr)
+{
+	return __unsafe_forge_bidi_indexable(pte_t *, ptep,
+		(nr ? (size_t)nr : 1) * sizeof(pte_t));
+}
+#pragma clang diagnostic pop
+#endif
+
 static inline void tlb_remove_tlb_entries(struct mmu_gather *tlb,
 		pte_t *ptep, unsigned int nr, unsigned long address)
 {
@@ -634,10 +656,7 @@ static inline void tlb_remove_tlb_entries(struct mmu_gather *tlb,
 	pte_t *__bidi_indexable __ptep;
 
 	tlb_flush_pte_range(tlb, address, PAGE_SIZE * nr);
-	__unsafe {
-		__ptep = __unsafe_forge_bidi_indexable(pte_t *, ptep,
-			(nr ? (size_t)nr : 1) * sizeof(pte_t));
-	}
+	__ptep = __safec_tlb_forge_ptep(ptep, nr);
 	for (;;) {
 		__tlb_remove_tlb_entry(tlb, __ptep, address);
 		if (--nr == 0)

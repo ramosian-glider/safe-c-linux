@@ -497,7 +497,7 @@ kmalloc_slab(size_t size, kmem_buckets *__safec_nullable b, gfp_t flags,
 		type = KMALLOC_NO_OBJ_EXT;
 
 	if (!b)
-		b = &kmalloc_caches[type];
+		__unsafe { b = &kmalloc_caches[type]; }
 	if (size <= 192)
 		index = kmalloc_size_index[size_index_elem(size)];
 	else

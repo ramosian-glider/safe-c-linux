@@ -73,24 +73,20 @@ static __always_inline void *rt_node_to_void(rt_node_null_t n)
 	}
 }
 
-static __always_inline rt_node_null_t rt_kmem_alloc(gfp_t gfp)
+__unsafe static __always_inline rt_node_null_t rt_kmem_alloc(gfp_t gfp)
 {
 	if (unlikely(!radix_tree_node_cachep))
 		return NULL;
-	__unsafe {
-		return __unsafe_forge_single(
-			struct radix_tree_node *,
-			kmem_cache_alloc(radix_tree_node_cachep, gfp));
-	}
+	return __unsafe_forge_single(
+		struct radix_tree_node *,
+		kmem_cache_alloc(radix_tree_node_cachep, gfp));
 }
 
-static __always_inline void rt_kmem_free(struct radix_tree_node *node)
+__unsafe static __always_inline void rt_kmem_free(struct radix_tree_node *node)
 {
 	if (unlikely(!radix_tree_node_cachep))
 		return;
-	__unsafe {
-		kmem_cache_free(radix_tree_node_cachep, node);
-	}
+	kmem_cache_free(radix_tree_node_cachep, node);
 }
 
 static __always_inline struct rcu_head *

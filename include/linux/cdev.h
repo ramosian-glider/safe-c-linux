@@ -13,8 +13,8 @@ struct module;
 
 struct cdev {
 	struct kobject kobj;
-	struct module *__safec_nullable owner;
-	const struct file_operations *ops;
+	struct module *_Unchecked __safec_nullable owner;
+	const struct file_operations *_Unchecked ops;
 	struct list_head list;
 	dev_t dev;
 	unsigned int count;

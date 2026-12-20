@@ -39,13 +39,221 @@
 #endif
 
 #ifdef CONFIG_UNIX98_PTYS
-static struct tty_driver *__safec_nullable ptm_driver;
-static struct tty_driver *__safec_nullable pts_driver;
-static DEFINE_MUTEX(devpts_mutex);
+struct pty_drivers_state {
+	struct tty_driver *_Unchecked __safec_nullable ptm;
+	struct tty_driver *_Unchecked __safec_nullable pts;
+};
+__unsafe static struct pty_drivers_state pty_drivers;
+
+static inline struct tty_driver *__safec_nullable pty_ptm_driver(void)
+{
+	__unsafe { return pty_drivers.ptm; }
+}
+
+static inline void pty_set_drivers(struct tty_driver *ptm, struct tty_driver *pts)
+{
+	__unsafe {
+		pty_drivers.ptm = ptm;
+		pty_drivers.pts = pts;
+	}
+}
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex devpts_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(devpts_mutex.wait_lock),
+	.first_waiter = NULL,
+	__DEBUG_MUTEX_INITIALIZER(devpts_mutex)
+	__DEP_MAP_MUTEX_INITIALIZER(devpts_mutex)
+};
+#else
+__unsafe static DEFINE_MUTEX(devpts_mutex);
+#endif
+#endif
+
+#ifdef __SAFE_C__
+#ifdef CONFIG_UNIX98_PTYS
+static __always_inline bool pty_is_ptm(struct tty_struct *tty)
+{
+	__unsafe { return tty->driver == pty_drivers.ptm; }
+}
+
+static __always_inline bool pty_has_ptm(void)
+{
+	__unsafe { return pty_drivers.ptm != NULL; }
+}
+
+__unsafe static __always_inline void
+pty_devpts_kill_link_data(struct tty_struct *tty)
+{
+	if (tty->link && tty->link->driver_data)
+		devpts_pty_kill(tty->link->driver_data);
+}
+#endif
+
+static __always_inline bool pty_driver_is_master(struct tty_struct *tty)
+{
+	__unsafe { return tty->driver->subtype == PTY_TYPE_MASTER; }
+}
+
+static __always_inline struct tty_struct *__safec_nullable
+pty_tty_link(struct tty_struct *tty)
+{
+	__unsafe { return tty->link; }
+}
+
+static __always_inline struct tty_port *__safec_nullable
+pty_tty_port(struct tty_struct *tty)
+{
+	__unsafe { return tty->port; }
+}
+
+__unsafe static __always_inline int
+pty_get_user_int_arg(int *val, unsigned long arg)
+{
+	return get_user(*val, __unsafe_forge_single(int __user *, arg));
+}
+
+__unsafe static __always_inline int
+pty_put_user_int_arg(int val, unsigned long arg)
+{
+	return put_user(val, __unsafe_forge_single(int __user *, arg));
+}
+
+__unsafe static __always_inline int
+pty_put_user_uint_arg(unsigned int val, unsigned long arg)
+{
+	return put_user(val, __unsafe_forge_single(unsigned int __user *, arg));
+}
+
+__unsafe static __always_inline void
+pty_kill_pgrp(struct pid *__safec_nullable pgrp, int sig, int priv)
+{
+	if (pgrp)
+		kill_pgrp(__unsafe_forge_single(struct pid *, pgrp), sig, priv);
+}
+
+static __always_inline void
+pty_resize_signal(struct tty_struct *tty)
+{
+	struct pid *__safec_nullable pgrp, *__safec_nullable rpgrp;
+
+	/* Signal the foreground process group of both ptys */
+	__unsafe {
+		struct tty_struct *pty = tty->link;
+
+		pgrp = tty_get_pgrp(tty);
+		rpgrp = tty_get_pgrp(pty);
+	}
+
+	if (pgrp)
+		pty_kill_pgrp(pgrp, SIGWINCH, 1);
+	if (rpgrp != pgrp && rpgrp)
+		pty_kill_pgrp(rpgrp, SIGWINCH, 1);
+
+	put_pid(pgrp);
+	put_pid(rpgrp);
+}
+
+static __always_inline void pty_flush_buffer_raw(struct tty_struct *to)
+{
+	__unsafe { tty_buffer_flush(to, NULL); }
+}
+
+static __always_inline bool pty_link_packet(struct tty_struct *tty)
+{
+	__unsafe { return tty->link && tty->link->ctrl.packet; }
+}
+
+static __always_inline void pty_wake_link_read(struct tty_struct *tty)
+{
+	__unsafe {
+		if (tty->link)
+			wake_up_interruptible(&tty->link->read_wait);
+	}
+}
+
+__unsafe static __always_inline void pty_wake_link_poll(struct tty_struct *tty)
+{
+	if (tty->link)
+		__wake_up(&tty->link->read_wait, TASK_INTERRUPTIBLE, 1,
+			  __unsafe_forge_single(void *, (__force unsigned long)EPOLLIN));
+}
+
+static __always_inline int pty_open_raw(struct tty_struct *tty)
+{
+	__unsafe {
+		if (!tty || !tty->link)
+			return -ENODEV;
+		if (test_bit(TTY_OTHER_CLOSED, &tty->flags))
+			return -EIO;
+		if (test_bit(TTY_PTY_LOCK, &tty->link->flags))
+			return -EIO;
+		if (tty->driver->subtype == PTY_TYPE_SLAVE &&
+		    tty->link->count != 1)
+			return -EIO;
+		clear_bit(TTY_IO_ERROR, &tty->flags);
+		clear_bit(TTY_OTHER_CLOSED, &tty->link->flags);
+		set_bit(TTY_THROTTLED, &tty->flags);
+	}
+	return 0;
+}
+
+static __always_inline void
+pty_copy_link_winsize(struct tty_struct *tty, const struct winsize *ws)
+{
+	__unsafe {
+		if (tty->link)
+			tty->link->winsize = *ws;
+	}
+}
+
+static __always_inline void pty_vhangup_link(struct tty_struct *tty)
+{
+	struct tty_struct *__safec_nullable link = pty_tty_link(tty);
+
+	if (link)
+		tty_vhangup(link);
+}
 #endif
 
 static void pty_close(struct tty_struct *tty, struct file *filp)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable link;
+
+	if (pty_driver_is_master(tty))
+		WARN_ON(tty->count > 1);
+	else {
+		if (tty_io_error(tty))
+			return;
+		if (tty->count > 2)
+			return;
+	}
+	set_bit(TTY_IO_ERROR, &tty->flags);
+	wake_up_interruptible(&tty->read_wait);
+	wake_up_interruptible(&tty->write_wait);
+	spin_lock_irq(&tty->ctrl.lock);
+	tty->ctrl.packet = false;
+	spin_unlock_irq(&tty->ctrl.lock);
+	/* Review - krefs on tty_link ?? */
+	link = pty_tty_link(tty);
+	if (!link)
+		return;
+	set_bit(TTY_OTHER_CLOSED, &link->flags);
+	wake_up_interruptible(&link->read_wait);
+	wake_up_interruptible(&link->write_wait);
+	if (pty_driver_is_master(tty)) {
+		set_bit(TTY_OTHER_CLOSED, &tty->flags);
+#ifdef CONFIG_UNIX98_PTYS
+		if (pty_is_ptm(tty)) {
+			mutex_lock(&devpts_mutex);
+			pty_devpts_kill_link_data(tty);
+			mutex_unlock(&devpts_mutex);
+		}
+#endif
+		pty_vhangup_link(tty);
+	}
+#else
 	if (tty->driver->subtype == PTY_TYPE_MASTER)
 		WARN_ON(tty->count > 1);
 	else {
@@ -68,7 +276,7 @@ static void pty_close(struct tty_struct *tty, struct file *filp)
 	if (tty->driver->subtype == PTY_TYPE_MASTER) {
 		set_bit(TTY_OTHER_CLOSED, &tty->flags);
 #ifdef CONFIG_UNIX98_PTYS
-		if (tty->driver == ptm_driver) {
+		if (tty->driver == pty_ptm_driver()) {
 			guard(mutex)(&devpts_mutex);
 			if (tty->link->driver_data)
 				__unsafe { devpts_pty_kill(tty->link->driver_data); }
@@ -76,6 +284,7 @@ static void pty_close(struct tty_struct *tty, struct file *filp)
 #endif
 		tty_vhangup(tty->link);
 	}
+#endif
 }
 
 /*
@@ -90,7 +299,11 @@ static void pty_close(struct tty_struct *tty, struct file *filp)
  */
 static void pty_unthrottle(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable to = pty_tty_link(tty);
+#else
 	struct tty_struct *__safec_nullable to = tty->link;
+#endif
 
 	if (to)
 		tty_wakeup(to);
@@ -111,6 +324,15 @@ static void pty_unthrottle(struct tty_struct *tty)
 
 static ssize_t pty_write(struct tty_struct *tty, const u8 *buf, size_t c)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable to = pty_tty_link(tty);
+	struct tty_port *__safec_nullable port;
+
+	if (!to || tty->flow.stopped || !c)
+		return 0;
+
+	port = pty_tty_port(to);
+#else
 	struct tty_struct *__safec_nullable to = tty->link;
 	struct tty_port *__safec_nullable port;
 
@@ -118,6 +340,7 @@ static ssize_t pty_write(struct tty_struct *tty, const u8 *buf, size_t c)
 		return 0;
 
 	port = to->port;
+#endif
 	if (!port)
 		return 0;
 
@@ -134,6 +357,15 @@ static ssize_t pty_write(struct tty_struct *tty, const u8 *buf, size_t c)
 
 static unsigned int pty_write_room(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable to = pty_tty_link(tty);
+	struct tty_port *__safec_nullable port;
+
+	if (!to || tty->flow.stopped)
+		return 0;
+
+	port = pty_tty_port(to);
+#else
 	struct tty_struct *__safec_nullable to = tty->link;
 	struct tty_port *__safec_nullable port;
 
@@ -141,11 +373,69 @@ static unsigned int pty_write_room(struct tty_struct *tty)
 		return 0;
 
 	port = to->port;
+#endif
 	if (!port)
 		return 0;
 	return tty_buffer_space_avail(port);
 }
 
+#ifdef __SAFE_C__
+/* Set the lock flag on a pty */
+static int pty_set_lock(struct tty_struct *tty, unsigned long arg)
+{
+	int val;
+
+	if (pty_get_user_int_arg(&val, arg))
+		return -EFAULT;
+	assign_bit(TTY_PTY_LOCK, &tty->flags, val);
+	return 0;
+}
+
+static int pty_get_lock(struct tty_struct *tty, unsigned long arg)
+{
+	int locked = test_bit(TTY_PTY_LOCK, &tty->flags);
+
+	return pty_put_user_int_arg(locked, arg);
+}
+
+/* Set the packet mode on a pty */
+static int pty_set_pktmode(struct tty_struct *tty, unsigned long arg)
+{
+	int want_pktmode;
+	struct tty_struct *__safec_nullable to;
+
+	if (pty_get_user_int_arg(&want_pktmode, arg))
+		return -EFAULT;
+
+	spin_lock_irq(&tty->ctrl.lock);
+	if (!want_pktmode) {
+		tty->ctrl.packet = false;
+		spin_unlock_irq(&tty->ctrl.lock);
+		return 0;
+	}
+
+	to = pty_tty_link(tty);
+	if (!to || tty->ctrl.packet) {
+		spin_unlock_irq(&tty->ctrl.lock);
+		return 0;
+	}
+
+	to->ctrl.pktstatus = 0;
+	smp_mb();
+	tty->ctrl.packet = true;
+	spin_unlock_irq(&tty->ctrl.lock);
+
+	return 0;
+}
+
+/* Get the packet mode of a pty */
+static int pty_get_pktmode(struct tty_struct *tty, unsigned long arg)
+{
+	int pktmode = tty->ctrl.packet;
+
+	return pty_put_user_int_arg(pktmode, arg);
+}
+#else
 /* Set the lock flag on a pty */
 static int pty_set_lock(struct tty_struct *tty, int __user *arg)
 {
@@ -197,41 +487,79 @@ static int pty_get_pktmode(struct tty_struct *tty, int __user *arg)
 
 	return put_user(pktmode, arg);
 }
+#endif
 
 /* Send a signal to the slave */
 static int pty_signal(struct tty_struct *tty, int sig)
 {
-	struct pid *pgrp;
+	struct pid *__safec_nullable pgrp;
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable link;
+#endif
 
 	if (sig != SIGINT && sig != SIGQUIT && sig != SIGTSTP)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	link = pty_tty_link(tty);
+	if (link) {
+		pgrp = tty_get_pgrp(link);
+		pty_kill_pgrp(pgrp, sig, 1);
+		put_pid(pgrp);
+	}
+#else
 	if (tty->link) {
 		pgrp = tty_get_pgrp(tty->link);
 		if (pgrp)
 			kill_pgrp(pgrp, sig, 1);
 		put_pid(pgrp);
 	}
+#endif
 	return 0;
 }
 
 static void pty_flush_buffer(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable to = pty_tty_link(tty);
+
+	if (!to)
+		return;
+
+	pty_flush_buffer_raw(to);
+	if (to->ctrl.packet) {
+		spin_lock_irq(&tty->ctrl.lock);
+		tty->ctrl.pktstatus |= TIOCPKT_FLUSHWRITE;
+		wake_up_interruptible(&to->read_wait);
+		spin_unlock_irq(&tty->ctrl.lock);
+	}
+#else
 	struct tty_struct *to = tty->link;
 
 	if (!to)
 		return;
 
-	__unsafe { tty_buffer_flush(to, NULL); }
+	tty_buffer_flush(to, NULL);
 	if (to->ctrl.packet) {
 		guard(spinlock_irq)(&tty->ctrl.lock);
 		tty->ctrl.pktstatus |= TIOCPKT_FLUSHWRITE;
 		wake_up_interruptible(&to->read_wait);
 	}
+#endif
 }
 
 static int pty_open(struct tty_struct *tty, struct file *filp)
 {
+#ifdef __SAFE_C__
+	int ret = pty_open_raw(tty);
+
+	if (ret) {
+		if (ret != -ENODEV)
+			set_bit(TTY_IO_ERROR, &tty->flags);
+		return ret;
+	}
+	return 0;
+#else
 	if (!tty || !tty->link)
 		return -ENODEV;
 
@@ -250,12 +578,38 @@ static int pty_open(struct tty_struct *tty, struct file *filp)
 out:
 	set_bit(TTY_IO_ERROR, &tty->flags);
 	return -EIO;
+#endif
 }
 
 static void pty_set_termios(struct tty_struct *tty,
 			    const struct ktermios *old_termios)
 {
 	/* See if packet mode change of state. */
+#ifdef __SAFE_C__
+	if (pty_link_packet(tty)) {
+		int extproc = (old_termios->c_lflag & EXTPROC) | L_EXTPROC(tty);
+		int old_flow = ((old_termios->c_iflag & IXON) &&
+				(old_termios->c_cc[VSTOP] == '\023') &&
+				(old_termios->c_cc[VSTART] == '\021'));
+		int new_flow = (I_IXON(tty) &&
+				STOP_CHAR(tty) == '\023' &&
+				START_CHAR(tty) == '\021');
+		if ((old_flow != new_flow) || extproc) {
+			spin_lock_irq(&tty->ctrl.lock);
+			if (old_flow != new_flow) {
+				tty->ctrl.pktstatus &= ~(TIOCPKT_DOSTOP | TIOCPKT_NOSTOP);
+				if (new_flow)
+					tty->ctrl.pktstatus |= TIOCPKT_DOSTOP;
+				else
+					tty->ctrl.pktstatus |= TIOCPKT_NOSTOP;
+			}
+			if (extproc)
+				tty->ctrl.pktstatus |= TIOCPKT_IOCTL;
+			spin_unlock_irq(&tty->ctrl.lock);
+			pty_wake_link_read(tty);
+		}
+	}
+#else
 	if (tty->link && tty->link->ctrl.packet) {
 		int extproc = (old_termios->c_lflag & EXTPROC) | L_EXTPROC(tty);
 		int old_flow = ((old_termios->c_iflag & IXON) &&
@@ -279,6 +633,7 @@ static void pty_set_termios(struct tty_struct *tty,
 			wake_up_interruptible(&tty->link->read_wait);
 		}
 	}
+#endif
 
 	tty->termios.c_cflag &= ~(CSIZE | PARENB);
 	tty->termios.c_cflag |= (CS8 | CREAD);
@@ -295,6 +650,23 @@ static void pty_set_termios(struct tty_struct *tty,
 
 static int pty_resize(struct tty_struct *tty,  struct winsize *ws)
 {
+#ifdef __SAFE_C__
+	if (!pty_tty_link(tty))
+		return -ENODEV;
+
+	/* For a PTY we need to lock the tty side */
+	mutex_lock(&tty->winsize_mutex);
+	if (!memcmp(ws, &tty->winsize, sizeof(*ws))) {
+		mutex_unlock(&tty->winsize_mutex);
+		return 0;
+	}
+
+	pty_resize_signal(tty);
+
+	tty->winsize = *ws;
+	pty_copy_link_winsize(tty, ws);	/* Never used so will go away soon */
+	mutex_unlock(&tty->winsize_mutex);
+#else
 	struct pid *pgrp, *rpgrp;
 	struct tty_struct *__safec_nullable pty = tty->link;
 
@@ -320,6 +692,7 @@ static int pty_resize(struct tty_struct *tty,  struct winsize *ws)
 
 	tty->winsize = *ws;
 	pty->winsize = *ws;	/* Never used so will go away soon */
+#endif
 
 	return 0;
 }
@@ -336,6 +709,18 @@ static int pty_resize(struct tty_struct *tty,  struct winsize *ws)
  */
 static void pty_start(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	unsigned long flags;
+
+	if (!pty_link_packet(tty))
+		return;
+
+	spin_lock_irqsave(&tty->ctrl.lock, flags);
+	tty->ctrl.pktstatus &= ~TIOCPKT_STOP;
+	tty->ctrl.pktstatus |= TIOCPKT_START;
+	spin_unlock_irqrestore(&tty->ctrl.lock, flags);
+	pty_wake_link_poll(tty);
+#else
 	if (!tty->link || !tty->link->ctrl.packet)
 		return;
 
@@ -343,18 +728,24 @@ static void pty_start(struct tty_struct *tty)
 		tty->ctrl.pktstatus &= ~TIOCPKT_STOP;
 		tty->ctrl.pktstatus |= TIOCPKT_START;
 	}
-#ifdef __SAFE_C__
-	__unsafe {
-		__wake_up(&tty->link->read_wait, TASK_INTERRUPTIBLE, 1,
-			  __unsafe_forge_single(void *, (__force unsigned long)EPOLLIN));
-	}
-#else
 	wake_up_interruptible_poll(&tty->link->read_wait, EPOLLIN);
 #endif
 }
 
 static void pty_stop(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	unsigned long flags;
+
+	if (!pty_link_packet(tty))
+		return;
+
+	spin_lock_irqsave(&tty->ctrl.lock, flags);
+	tty->ctrl.pktstatus &= ~TIOCPKT_START;
+	tty->ctrl.pktstatus |= TIOCPKT_STOP;
+	spin_unlock_irqrestore(&tty->ctrl.lock, flags);
+	pty_wake_link_poll(tty);
+#else
 	if (!tty->link || !tty->link->ctrl.packet)
 		return;
 
@@ -362,32 +753,89 @@ static void pty_stop(struct tty_struct *tty)
 		tty->ctrl.pktstatus &= ~TIOCPKT_START;
 		tty->ctrl.pktstatus |= TIOCPKT_STOP;
 	}
-#ifdef __SAFE_C__
-	__unsafe {
-		__wake_up(&tty->link->read_wait, TASK_INTERRUPTIBLE, 1,
-			  __unsafe_forge_single(void *, (__force unsigned long)EPOLLIN));
-	}
-#else
 	wake_up_interruptible_poll(&tty->link->read_wait, EPOLLIN);
 #endif
 }
 
-static inline void pty_set_tty_slot(struct tty_driver *drv, int idx,
-				    struct tty_struct *__safec_nullable tty)
+__unsafe static inline void pty_set_tty_slot(struct tty_driver *drv, int idx,
+					    struct tty_struct *__safec_nullable tty)
 {
 #ifdef __SAFE_C__
-	struct tty_struct **__bidi_indexable ttys;
-
-	__unsafe {
-		ttys = __unsafe_forge_bidi_indexable(struct tty_struct **,
-						     drv->ttys,
-						     drv->num * sizeof(*drv->ttys));
-		ttys[idx] = tty;
-	}
+	struct tty_struct **__bidi_indexable ttys =
+		__unsafe_forge_bidi_indexable(struct tty_struct **,
+					     drv->ttys,
+					     drv->num * sizeof(*drv->ttys));
+	ttys[idx] = tty;
 #else
 	drv->ttys[idx] = tty;
 #endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+pty_common_install_raw(struct tty_driver *driver, struct tty_struct *tty,
+		       bool legacy)
+{
+	struct tty_struct *o_tty;
+	struct tty_port *ports[2];
+	int idx = tty->index;
+	int retval = -ENOMEM;
+
+	if (driver->subtype != PTY_TYPE_MASTER)
+		return -EIO;
+
+	ports[0] = kmalloc_obj(**ports);
+	ports[1] = kmalloc_obj(**ports);
+	if (!ports[0] || !ports[1])
+		goto err;
+	if (!try_module_get(driver->other->owner))
+		goto err;
+	o_tty = alloc_tty_struct(driver->other, idx);
+	if (!o_tty)
+		goto err_put_module;
+
+	tty_set_lock_subclass(o_tty);
+	lockdep_set_subclass(&o_tty->termios_rwsem, TTY_LOCK_SLAVE);
+
+	if (legacy) {
+		tty_init_termios(tty);
+		tty_init_termios(o_tty);
+
+		pty_set_tty_slot(driver->other, idx, o_tty);
+		pty_set_tty_slot(driver, idx, tty);
+	} else {
+		memset(&tty->termios_locked, 0, sizeof(tty->termios_locked));
+		tty->termios = driver->init_termios;
+		memset(&o_tty->termios_locked, 0, sizeof(tty->termios_locked));
+		o_tty->termios = driver->other->init_termios;
+	}
+
+	tty_driver_kref_get(driver->other);
+	tty->link   = o_tty;
+	o_tty->link = tty;
+	tty_port_init(ports[0]);
+	tty_port_init(ports[1]);
+	tty_buffer_set_limit(ports[0], 8192);
+	tty_buffer_set_limit(ports[1], 8192);
+	o_tty->port = ports[0];
+	tty->port = ports[1];
+	ports[0]->itty = o_tty;
+
+	tty_buffer_set_lock_subclass(ports[0]);
+
+	tty_driver_kref_get(driver);
+	tty->count++;
+	o_tty->count++;
+	return 0;
+
+err_put_module:
+	module_put(driver->other->owner);
+err:
+	kfree(ports[0]);
+	kfree(ports[1]);
+	return retval;
+}
+#endif
 
 /**
  *	pty_common_install		-	set up the pty pair
@@ -403,6 +851,9 @@ static inline void pty_set_tty_slot(struct tty_driver *drv, int idx,
 static int pty_common_install(struct tty_driver *driver, struct tty_struct *tty,
 		bool legacy)
 {
+#ifdef __SAFE_C__
+	return pty_common_install_raw(driver, tty, legacy);
+#else
 	struct tty_struct *o_tty;
 	struct tty_port *ports[2];
 	int idx = tty->index;
@@ -470,11 +921,16 @@ err:
 	kfree(ports[0]);
 	kfree(ports[1]);
 	return retval;
+#endif
 }
 
 static void pty_cleanup(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct tty_port *__safec_nullable port = pty_tty_port(tty);
+#else
 	struct tty_port *__safec_nullable port = tty->port;
+#endif
 
 	if (port)
 		tty_port_put(port);
@@ -490,32 +946,48 @@ static int pty_install(struct tty_driver *driver, struct tty_struct *tty)
 
 static void pty_remove(struct tty_driver *driver, struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *__safec_nullable pair = pty_tty_link(tty);
+
+	pty_set_tty_slot(driver, tty->index, NULL);
+	if (pair) {
+		struct tty_driver *__safec_nullable pair_drv;
+
+		__unsafe { pair_drv = pair->driver; }
+		if (pair_drv)
+			pty_set_tty_slot(pair_drv, pair->index, NULL);
+	}
+#else
 	struct tty_struct *pair = tty->link;
 
 	pty_set_tty_slot(driver, tty->index, NULL);
 	if (pair)
 		pty_set_tty_slot(pair->driver, pair->index, NULL);
+#endif
 }
 
 static int pty_bsd_ioctl(struct tty_struct *tty,
 			 unsigned int cmd, unsigned long arg)
 {
-#ifdef __SAFE_C__
-	int __user *__single uarg;
-
-	__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
-#else
-	int __user *uarg = (int __user *)arg;
-#endif
 	switch (cmd) {
 	case TIOCSPTLCK: /* Set PT Lock (disallow slave open) */
-		return pty_set_lock(tty, uarg);
+#ifdef __SAFE_C__
+		return pty_set_lock(tty, arg);
 	case TIOCGPTLCK: /* Get PT Lock status */
-		return pty_get_lock(tty, uarg);
+		return pty_get_lock(tty, arg);
 	case TIOCPKT: /* Set PT packet mode */
-		return pty_set_pktmode(tty, uarg);
+		return pty_set_pktmode(tty, arg);
 	case TIOCGPKT: /* Get PT packet mode */
-		return pty_get_pktmode(tty, uarg);
+		return pty_get_pktmode(tty, arg);
+#else
+		return pty_set_lock(tty, (int __user *)arg);
+	case TIOCGPTLCK: /* Get PT Lock status */
+		return pty_get_lock(tty, (int __user *)arg);
+	case TIOCPKT: /* Set PT packet mode */
+		return pty_set_pktmode(tty, (int __user *)arg);
+	case TIOCGPKT: /* Get PT packet mode */
+		return pty_get_pktmode(tty, (int __user *)arg);
+#endif
 	case TIOCSIG:    /* Send signal to other side of pty */
 		return pty_signal(tty, (int) arg);
 	case TIOCGPTN: /* TTY returns ENOTTY, but glibc expects EINVAL here */
@@ -538,7 +1010,7 @@ static long pty_bsd_compat_ioctl(struct tty_struct *tty,
 #define pty_bsd_compat_ioctl NULL
 #endif
 
-static int legacy_count = CONFIG_LEGACY_PTY_COUNT;
+__unsafe static int legacy_count = CONFIG_LEGACY_PTY_COUNT;
 /*
  * not really modular, but the easiest way to keep compat with existing
  * bootargs behaviour is to continue using module_param here.
@@ -580,32 +1052,11 @@ static const struct tty_operations slave_pty_ops_bsd = {
 	.remove = pty_remove
 };
 
-static void __init legacy_pty_init(void)
+#ifdef __SAFE_C__
+__unsafe static void __init pty_legacy_init_raw(void)
 {
 	struct tty_driver *pty_driver, *pty_slave_driver;
 
-	if (legacy_count <= 0)
-		return;
-
-#ifdef __SAFE_C__
-	__unsafe {
-		pty_driver = tty_alloc_driver(legacy_count,
-				TTY_DRIVER_RESET_TERMIOS |
-				TTY_DRIVER_REAL_RAW |
-				TTY_DRIVER_DYNAMIC_ALLOC |
-				TTY_DRIVER_NO_WORKQUEUE);
-	}
-	if (IS_ERR(pty_driver))
-		panic("Couldn't allocate pty driver");
-
-	__unsafe {
-		pty_slave_driver = tty_alloc_driver(legacy_count,
-				TTY_DRIVER_RESET_TERMIOS |
-				TTY_DRIVER_REAL_RAW |
-				TTY_DRIVER_DYNAMIC_ALLOC |
-				TTY_DRIVER_NO_WORKQUEUE);
-	}
-#else
 	pty_driver = tty_alloc_driver(legacy_count,
 			TTY_DRIVER_RESET_TERMIOS |
 			TTY_DRIVER_REAL_RAW |
@@ -619,7 +1070,6 @@ static void __init legacy_pty_init(void)
 			TTY_DRIVER_REAL_RAW |
 			TTY_DRIVER_DYNAMIC_ALLOC |
 			TTY_DRIVER_NO_WORKQUEUE);
-#endif
 	if (IS_ERR(pty_slave_driver))
 		panic("Couldn't allocate pty slave driver");
 
@@ -657,37 +1107,123 @@ static void __init legacy_pty_init(void)
 	if (tty_register_driver(pty_slave_driver))
 		panic("Couldn't register pty slave driver");
 }
+#endif
+
+static void __init legacy_pty_init(void)
+{
+	if (legacy_count <= 0)
+		return;
+
+#ifdef __SAFE_C__
+	pty_legacy_init_raw();
+#else
+	struct tty_driver *pty_driver, *pty_slave_driver;
+
+	pty_driver = tty_alloc_driver(legacy_count,
+			TTY_DRIVER_RESET_TERMIOS |
+			TTY_DRIVER_REAL_RAW |
+			TTY_DRIVER_DYNAMIC_ALLOC |
+			TTY_DRIVER_NO_WORKQUEUE);
+	if (IS_ERR(pty_driver))
+		panic("Couldn't allocate pty driver");
+
+	pty_slave_driver = tty_alloc_driver(legacy_count,
+			TTY_DRIVER_RESET_TERMIOS |
+			TTY_DRIVER_REAL_RAW |
+			TTY_DRIVER_DYNAMIC_ALLOC |
+			TTY_DRIVER_NO_WORKQUEUE);
+	if (IS_ERR(pty_slave_driver))
+		panic("Couldn't allocate pty slave driver");
+
+	pty_driver->driver_name = "pty_master";
+	pty_driver->name = "pty";
+	pty_driver->major = PTY_MASTER_MAJOR;
+	pty_driver->minor_start = 0;
+	pty_driver->type = TTY_DRIVER_TYPE_PTY;
+	pty_driver->subtype = PTY_TYPE_MASTER;
+	pty_driver->init_termios = tty_std_termios;
+	pty_driver->init_termios.c_iflag = 0;
+	pty_driver->init_termios.c_oflag = 0;
+	pty_driver->init_termios.c_cflag = B38400 | CS8 | CREAD;
+	pty_driver->init_termios.c_lflag = 0;
+	pty_driver->init_termios.c_ispeed = 38400;
+	pty_driver->init_termios.c_ospeed = 38400;
+	pty_driver->other = pty_slave_driver;
+	tty_set_operations(pty_driver, &master_pty_ops_bsd);
+
+	pty_slave_driver->driver_name = "pty_slave";
+	pty_slave_driver->name = "ttyp";
+	pty_slave_driver->major = PTY_SLAVE_MAJOR;
+	pty_slave_driver->minor_start = 0;
+	pty_slave_driver->type = TTY_DRIVER_TYPE_PTY;
+	pty_slave_driver->subtype = PTY_TYPE_SLAVE;
+	pty_slave_driver->init_termios = tty_std_termios;
+	pty_slave_driver->init_termios.c_cflag = B38400 | CS8 | CREAD;
+	pty_slave_driver->init_termios.c_ispeed = 38400;
+	pty_slave_driver->init_termios.c_ospeed = 38400;
+	pty_slave_driver->other = pty_driver;
+	tty_set_operations(pty_slave_driver, &slave_pty_ops_bsd);
+
+	if (tty_register_driver(pty_driver))
+		panic("Couldn't register pty driver");
+	if (tty_register_driver(pty_slave_driver))
+		panic("Couldn't register pty slave driver");
+#endif
+}
 #else
 static inline void legacy_pty_init(void) { }
 #endif
 
 /* Unix98 devices */
 #ifdef CONFIG_UNIX98_PTYS
-static struct cdev ptmx_cdev;
+__unsafe static struct cdev ptmx_cdev;
 
-static struct file *ptm_open_peer_file(struct file *master,
-				       struct tty_struct *tty, int flags)
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct file *
+ptm_open_peer_file_raw(struct file *master, struct tty_struct *tty, int flags)
 {
 	struct path path;
 	struct file *file;
 
-	/* Compute the slave's path */
-#ifdef __SAFE_C__
-	__unsafe { path.mnt = devpts_mntget(master, tty->driver_data); }
-	if (IS_ERR(path.mnt))
-		__unsafe { return ERR_CAST(path.mnt); }
-	__unsafe { path.dentry = tty->link->driver_data; }
-#else
 	path.mnt = devpts_mntget(master, tty->driver_data);
 	if (IS_ERR(path.mnt))
 		return ERR_CAST(path.mnt);
 	path.dentry = tty->link->driver_data;
-#endif
 
 	file = dentry_open(&path, flags, current_cred());
 	mntput(path.mnt);
 	return file;
 }
+#endif
+
+static struct file *ptm_open_peer_file(struct file *master,
+				       struct tty_struct *tty, int flags)
+{
+#ifdef __SAFE_C__
+	return ptm_open_peer_file_raw(master, tty, flags);
+#else
+	struct path path;
+	struct file *file;
+
+	/* Compute the slave's path */
+	path.mnt = devpts_mntget(master, tty->driver_data);
+	if (IS_ERR(path.mnt))
+		return ERR_CAST(path.mnt);
+	path.dentry = tty->link->driver_data;
+
+	file = dentry_open(&path, flags, current_cred());
+	mntput(path.mnt);
+	return file;
+#endif
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+ptm_fd_add_peer(struct file *master, struct tty_struct *tty, int flags)
+{
+	return FD_ADD(flags, ptm_open_peer_file(master, tty, flags));
+}
+#endif
 
 /**
  *	ptm_open_peer - open the peer of a pty
@@ -701,40 +1237,43 @@ static struct file *ptm_open_peer_file(struct file *master,
  */
 int ptm_open_peer(struct file *master, struct tty_struct *tty, int flags)
 {
-	if (tty->driver != ptm_driver)
+#ifdef __SAFE_C__
+	if (!pty_is_ptm(tty))
+		return -EIO;
+
+	return ptm_fd_add_peer(master, tty, flags);
+#else
+	if (tty->driver != pty_ptm_driver())
 		return -EIO;
 
 	return FD_ADD(flags, ptm_open_peer_file(master, tty, flags));
+#endif
 }
 
 static int pty_unix98_ioctl(struct tty_struct *tty,
 			    unsigned int cmd, unsigned long arg)
 {
-#ifdef __SAFE_C__
-	int __user *__single uarg;
-
-	__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
-#else
-	int __user *uarg = (int __user *)arg;
-#endif
 	switch (cmd) {
 	case TIOCSPTLCK: /* Set PT Lock (disallow slave open) */
-		return pty_set_lock(tty, uarg);
-	case TIOCGPTLCK: /* Get PT Lock status */
-		return pty_get_lock(tty, uarg);
-	case TIOCPKT: /* Set PT packet mode */
-		return pty_set_pktmode(tty, uarg);
-	case TIOCGPKT: /* Get PT packet mode */
-		return pty_get_pktmode(tty, uarg);
-	case TIOCGPTN: /* Get PT Number */
 #ifdef __SAFE_C__
-		{
-			unsigned int __user *__single ptn;
-
-			__unsafe { ptn = __unsafe_forge_single(unsigned int __user *, arg); }
-			return put_user(tty->index, ptn);
-		}
+		return pty_set_lock(tty, arg);
+	case TIOCGPTLCK: /* Get PT Lock status */
+		return pty_get_lock(tty, arg);
+	case TIOCPKT: /* Set PT packet mode */
+		return pty_set_pktmode(tty, arg);
+	case TIOCGPKT: /* Get PT packet mode */
+		return pty_get_pktmode(tty, arg);
+	case TIOCGPTN: /* Get PT Number */
+		return pty_put_user_uint_arg(tty->index, arg);
 #else
+		return pty_set_lock(tty, (int __user *)arg);
+	case TIOCGPTLCK: /* Get PT Lock status */
+		return pty_get_lock(tty, (int __user *)arg);
+	case TIOCPKT: /* Set PT packet mode */
+		return pty_set_pktmode(tty, (int __user *)arg);
+	case TIOCGPKT: /* Get PT packet mode */
+		return pty_get_pktmode(tty, (int __user *)arg);
+	case TIOCGPTN: /* Get PT Number */
 		return put_user(tty->index, (unsigned int __user *)arg);
 #endif
 	case TIOCSIG:    /* Send signal to other side of pty */
@@ -769,11 +1308,61 @@ static long pty_unix98_compat_ioctl(struct tty_struct *tty,
  *	This provides our locking.
  */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct tty_struct *
+pty_tty_err_ptr(struct tty_driver *driver, long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline struct tty_struct *
+pty_pts_lookup_locked(struct tty_driver *driver, struct file *file)
+{
+	return devpts_get_priv(file->f_path.dentry) ? : ERR_PTR(-EIO);
+}
+
+__unsafe static __always_inline void
+pty_unix98_kill_fsi(struct tty_struct *tty)
+{
+	struct pts_fs_info *fsi;
+
+	if (tty->driver->subtype == PTY_TYPE_MASTER)
+		fsi = tty->driver_data;
+	else
+		fsi = tty->link->driver_data;
+
+	if (fsi) {
+		devpts_kill_index(fsi, tty->index);
+		devpts_release(fsi);
+	}
+}
+
+__unsafe static __always_inline void
+pty_seq_printf_index(struct seq_file *m, int index)
+{
+	seq_printf(m, "tty-index:\t%d\n", index);
+}
+#endif
+
+/**
+ *	ptm_unix98_lookup	-	find a pty master
+ *	@driver: ptm driver
+ *	@file: unused
+ *	@idx: tty index
+ *
+ *	Look up a pty master device. Called under the tty_mutex for now.
+ *	This provides our locking.
+ */
+
 static struct tty_struct *ptm_unix98_lookup(struct tty_driver *driver,
 		struct file *file, int idx)
 {
 	/* Master must be open via /dev/ptmx */
-	__unsafe { return ERR_PTR(-EIO); }
+#ifdef __SAFE_C__
+	return pty_tty_err_ptr(driver, -EIO);
+#else
+	return ERR_PTR(-EIO);
+#endif
 }
 
 /**
@@ -789,9 +1378,19 @@ static struct tty_struct *ptm_unix98_lookup(struct tty_driver *driver,
 static struct tty_struct *pts_unix98_lookup(struct tty_driver *driver,
 		struct file *file, int idx)
 {
+#ifdef __SAFE_C__
+	struct tty_struct *tty;
+
+	mutex_lock(&devpts_mutex);
+	/* Master must be open before slave */
+	tty = pty_pts_lookup_locked(driver, file);
+	mutex_unlock(&devpts_mutex);
+	return tty;
+#else
 	guard(mutex)(&devpts_mutex);
 	/* Master must be open before slave */
-	__unsafe { return devpts_get_priv(file->f_path.dentry) ? : ERR_PTR(-EIO); }
+	return devpts_get_priv(file->f_path.dentry) ? : ERR_PTR(-EIO);
+#endif
 }
 
 static int pty_unix98_install(struct tty_driver *driver, struct tty_struct *tty)
@@ -803,14 +1402,7 @@ static int pty_unix98_install(struct tty_driver *driver, struct tty_struct *tty)
 static void pty_unix98_remove(struct tty_driver *driver, struct tty_struct *tty)
 {
 #ifdef __SAFE_C__
-	struct pts_fs_info *__single __safec_nullable fsi;
-
-	__unsafe {
-		if (tty->driver->subtype == PTY_TYPE_MASTER)
-			fsi = tty->driver_data;
-		else
-			fsi = tty->link->driver_data;
-	}
+	pty_unix98_kill_fsi(tty);
 #else
 	struct pts_fs_info *fsi;
 
@@ -818,17 +1410,21 @@ static void pty_unix98_remove(struct tty_driver *driver, struct tty_struct *tty)
 		fsi = tty->driver_data;
 	else
 		fsi = tty->link->driver_data;
-#endif
 
 	if (fsi) {
 		devpts_kill_index(fsi, tty->index);
 		devpts_release(fsi);
 	}
+#endif
 }
 
 static void pty_show_fdinfo(struct tty_struct *tty, struct seq_file *m)
 {
+#ifdef __SAFE_C__
+	pty_seq_printf_index(m, tty->index);
+#else
 	seq_printf(m, "tty-index:\t%d\n", tty->index);
+#endif
 }
 
 static const struct tty_operations ptm_unix98_ops = {
@@ -876,16 +1472,113 @@ static const struct tty_operations pty_unix98_ops = {
  *		allocated_ptys_lock handles the list of free pty numbers
  */
 
-static int ptmx_open(struct inode *inode, struct file *filp)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+pty_set_fsnotify_nonotify(struct file *filp)
 {
+	file_set_fsnotify_mode(filp, FMODE_NONOTIFY);
+}
+
+__unsafe static __always_inline int
+pty_ptmx_open_devpts(struct inode *inode, struct file *filp)
+{
+	struct tty_driver *drv = pty_drivers.ptm;
 	struct pts_fs_info *fsi;
-	struct tty_driver *drv;
 	struct tty_struct *tty;
 	struct dentry *dentry;
 	int retval;
 	int index;
 
-	drv = ptm_driver;
+	fsi = devpts_acquire(filp);
+	if (IS_ERR(fsi)) {
+		retval = PTR_ERR(fsi);
+		goto out_free_file;
+	}
+
+	/* find a device that is not in use. */
+	mutex_lock(&devpts_mutex);
+	index = devpts_new_index(fsi);
+	mutex_unlock(&devpts_mutex);
+
+	retval = index;
+	if (index < 0)
+		goto out_put_fsi;
+
+	/* The tty returned here is locked so we can safely drop the mutex */
+	mutex_lock(&tty_mutex);
+	tty = tty_init_dev(drv, index);
+	mutex_unlock(&tty_mutex);
+
+	retval = PTR_ERR(tty);
+	if (IS_ERR(tty))
+		goto out;
+
+	/*
+	 * From here on out, the tty is "live", and the index and
+	 * fsi will be killed/put by the tty_release()
+	 */
+	set_bit(TTY_PTY_LOCK, &tty->flags); /* LOCK THE SLAVE */
+	tty->driver_data = fsi;
+
+	tty_add_file(tty, filp);
+
+	dentry = devpts_pty_new(fsi, index, tty->link);
+	if (IS_ERR(dentry)) {
+		retval = PTR_ERR(dentry);
+		goto err_release;
+	}
+	tty->link->driver_data = dentry;
+
+	retval = drv->ops->open ? drv->ops->open(tty, filp) : 0;
+	if (retval)
+		goto err_release;
+
+	tty_debug_hangup(tty, "opening (count=%d)\n", tty->count);
+
+	tty_unlock(tty);
+	return 0;
+err_release:
+	tty_unlock(tty);
+	// This will also put-ref the fsi
+	tty_release(inode, filp);
+	return retval;
+out:
+	devpts_kill_index(fsi, index);
+out_put_fsi:
+	devpts_release(fsi);
+out_free_file:
+	tty_free_file(filp);
+	return retval;
+}
+#endif
+
+static int ptmx_open(struct inode *inode, struct file *filp)
+{
+#ifdef __SAFE_C__
+	int retval;
+
+	if (!pty_has_ptm())
+		return -ENODEV;
+
+	nonseekable_open(inode, filp);
+
+	/* We refuse fsnotify events on ptmx, since it's a shared resource */
+	pty_set_fsnotify_nonotify(filp);
+
+	retval = tty_alloc_file(filp);
+	if (retval)
+		return retval;
+
+	return pty_ptmx_open_devpts(inode, filp);
+#else
+	struct pts_fs_info *fsi;
+	struct tty_struct *tty;
+	int retval;
+	int index;
+	struct tty_driver *drv;
+	struct dentry *dentry;
+
+	drv = pty_ptm_driver();
 	if (!drv)
 		return -ENODEV;
 
@@ -930,12 +1623,12 @@ static int ptmx_open(struct inode *inode, struct file *filp)
 
 	tty_add_file(tty, filp);
 
-	__unsafe { dentry = devpts_pty_new(fsi, index, tty->link); }
+	dentry = devpts_pty_new(fsi, index, tty->link);
 	if (IS_ERR(dentry)) {
 		retval = PTR_ERR(dentry);
 		goto err_release;
 	}
-	__unsafe { tty->link->driver_data = dentry; }
+	tty->link->driver_data = dentry;
 
 	retval = drv->ops->open ? drv->ops->open(tty, filp) : 0;
 	if (retval)
@@ -957,36 +1650,16 @@ out_put_fsi:
 out_free_file:
 	tty_free_file(filp);
 	return retval;
+#endif
 }
 
-static struct file_operations ptmx_fops __ro_after_init;
+__unsafe static struct file_operations ptmx_fops __ro_after_init;
 
-static void __init unix98_pty_init(void)
+#ifdef __SAFE_C__
+__unsafe static void __init pty_unix98_init_drivers(void)
 {
 	struct tty_driver *ptm, *pts;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		ptm = tty_alloc_driver(NR_UNIX98_PTY_MAX,
-				TTY_DRIVER_RESET_TERMIOS |
-				TTY_DRIVER_REAL_RAW |
-				TTY_DRIVER_DYNAMIC_DEV |
-				TTY_DRIVER_DEVPTS_MEM |
-				TTY_DRIVER_DYNAMIC_ALLOC |
-				TTY_DRIVER_NO_WORKQUEUE);
-	}
-	if (IS_ERR(ptm))
-		panic("Couldn't allocate Unix98 ptm driver");
-	__unsafe {
-		pts = tty_alloc_driver(NR_UNIX98_PTY_MAX,
-				TTY_DRIVER_RESET_TERMIOS |
-				TTY_DRIVER_REAL_RAW |
-				TTY_DRIVER_DYNAMIC_DEV |
-				TTY_DRIVER_DEVPTS_MEM |
-				TTY_DRIVER_DYNAMIC_ALLOC |
-				TTY_DRIVER_NO_WORKQUEUE);
-	}
-#else
 	ptm = tty_alloc_driver(NR_UNIX98_PTY_MAX,
 			TTY_DRIVER_RESET_TERMIOS |
 			TTY_DRIVER_REAL_RAW |
@@ -1003,7 +1676,6 @@ static void __init unix98_pty_init(void)
 			TTY_DRIVER_DEVPTS_MEM |
 			TTY_DRIVER_DYNAMIC_ALLOC |
 			TTY_DRIVER_NO_WORKQUEUE);
-#endif
 	if (IS_ERR(pts))
 		panic("Couldn't allocate Unix98 pts driver");
 
@@ -1036,23 +1708,109 @@ static void __init unix98_pty_init(void)
 	pts->other = ptm;
 	tty_set_operations(pts, &pty_unix98_ops);
 
-	ptm_driver = ptm;
-	pts_driver = pts;
+	pty_set_drivers(ptm, pts);
 
 	if (tty_register_driver(ptm))
 		panic("Couldn't register Unix98 ptm driver");
 	if (tty_register_driver(pts))
 		panic("Couldn't register Unix98 pts driver");
+}
 
-	/* Now create the /dev/ptmx special device */
+static __always_inline void __init pty_create_ptmx_device(void)
+{
+	__unsafe {
+		device_create(&tty_class, NULL, MKDEV(TTYAUX_MAJOR, 2), NULL,
+			      "ptmx");
+	}
+}
+
+__unsafe static __always_inline void __init pty_init_ptmx_fops(void)
+{
 	tty_default_fops(&ptmx_fops);
 	ptmx_fops.open = ptmx_open;
+}
+#endif
+
+static void __init unix98_pty_init(void)
+{
+#ifdef __SAFE_C__
+	pty_unix98_init_drivers();
+#else
+	struct tty_driver *ptm, *pts;
+
+	ptm = tty_alloc_driver(NR_UNIX98_PTY_MAX,
+			TTY_DRIVER_RESET_TERMIOS |
+			TTY_DRIVER_REAL_RAW |
+			TTY_DRIVER_DYNAMIC_DEV |
+			TTY_DRIVER_DEVPTS_MEM |
+			TTY_DRIVER_DYNAMIC_ALLOC |
+			TTY_DRIVER_NO_WORKQUEUE);
+	if (IS_ERR(ptm))
+		panic("Couldn't allocate Unix98 ptm driver");
+	pts = tty_alloc_driver(NR_UNIX98_PTY_MAX,
+			TTY_DRIVER_RESET_TERMIOS |
+			TTY_DRIVER_REAL_RAW |
+			TTY_DRIVER_DYNAMIC_DEV |
+			TTY_DRIVER_DEVPTS_MEM |
+			TTY_DRIVER_DYNAMIC_ALLOC |
+			TTY_DRIVER_NO_WORKQUEUE);
+	if (IS_ERR(pts))
+		panic("Couldn't allocate Unix98 pts driver");
+
+	ptm->driver_name = "pty_master";
+	ptm->name = "ptm";
+	ptm->major = UNIX98_PTY_MASTER_MAJOR;
+	ptm->minor_start = 0;
+	ptm->type = TTY_DRIVER_TYPE_PTY;
+	ptm->subtype = PTY_TYPE_MASTER;
+	ptm->init_termios = tty_std_termios;
+	ptm->init_termios.c_iflag = 0;
+	ptm->init_termios.c_oflag = 0;
+	ptm->init_termios.c_cflag = B38400 | CS8 | CREAD;
+	ptm->init_termios.c_lflag = 0;
+	ptm->init_termios.c_ispeed = 38400;
+	ptm->init_termios.c_ospeed = 38400;
+	ptm->other = pts;
+	tty_set_operations(ptm, &ptm_unix98_ops);
+
+	pts->driver_name = "pty_slave";
+	pts->name = "pts";
+	pts->major = UNIX98_PTY_SLAVE_MAJOR;
+	pts->minor_start = 0;
+	pts->type = TTY_DRIVER_TYPE_PTY;
+	pts->subtype = PTY_TYPE_SLAVE;
+	pts->init_termios = tty_std_termios;
+	pts->init_termios.c_cflag = B38400 | CS8 | CREAD;
+	pts->init_termios.c_ispeed = 38400;
+	pts->init_termios.c_ospeed = 38400;
+	pts->other = ptm;
+	tty_set_operations(pts, &pty_unix98_ops);
+
+	pty_set_drivers(ptm, pts);
+
+	if (tty_register_driver(ptm))
+		panic("Couldn't register Unix98 ptm driver");
+	if (tty_register_driver(pts))
+		panic("Couldn't register Unix98 pts driver");
+#endif
+
+	/* Now create the /dev/ptmx special device */
+#ifdef __SAFE_C__
+	pty_init_ptmx_fops();
+#else
+	tty_default_fops(&ptmx_fops);
+	ptmx_fops.open = ptmx_open;
+#endif
 
 	cdev_init(&ptmx_cdev, &ptmx_fops);
 	if (cdev_add(&ptmx_cdev, MKDEV(TTYAUX_MAJOR, 2), 1) ||
 	    register_chrdev_region(MKDEV(TTYAUX_MAJOR, 2), 1, "/dev/ptmx") < 0)
 		panic("Couldn't register /dev/ptmx driver");
-	__unsafe { device_create(&tty_class, NULL, MKDEV(TTYAUX_MAJOR, 2), NULL, "ptmx"); }
+#ifdef __SAFE_C__
+	pty_create_ptmx_device();
+#else
+	device_create(&tty_class, NULL, MKDEV(TTYAUX_MAJOR, 2), NULL, "ptmx");
+#endif
 }
 
 #else

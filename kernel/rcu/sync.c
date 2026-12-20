@@ -14,13 +14,24 @@ enum { GP_IDLE = 0, GP_ENTER, GP_PASSED, GP_EXIT, GP_REPLAY };
 
 #define	rss_lock	gp_wait.lock
 
+__unsafe static __always_inline void rcu_sync_zero(struct rcu_sync *rsp)
+{
+	memset(rsp, 0, sizeof(*rsp));
+}
+
+__unsafe static __always_inline struct rcu_sync *
+rcu_sync_from_cb(struct rcu_head *rhp)
+{
+	return container_of(rhp, struct rcu_sync, cb_head);
+}
+
 /**
  * rcu_sync_init() - Initialize an rcu_sync structure
  * @rsp: Pointer to rcu_sync structure to be initialized
  */
 void rcu_sync_init(struct rcu_sync *rsp)
 {
-	memset(rsp, 0, sizeof(*rsp));
+	rcu_sync_zero(rsp);
 	init_waitqueue_head(&rsp->gp_wait);
 }
 
@@ -56,7 +67,7 @@ static void rcu_sync_call(struct rcu_sync *rsp)
  */
 static void rcu_sync_func(struct rcu_head *rhp)
 {
-	struct rcu_sync *rsp = container_of(rhp, struct rcu_sync, cb_head);
+	struct rcu_sync *rsp = rcu_sync_from_cb(rhp);
 	unsigned long flags;
 
 	WARN_ON_ONCE(READ_ONCE(rsp->gp_state) == GP_IDLE);

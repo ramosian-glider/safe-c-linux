@@ -9,10 +9,10 @@
 
 /* attempt to consolidate cpu attributes */
 struct cpu_dev {
-	const char	*c_vendor;
+	const char	*_Static c_vendor;
 
 	/* some have two possibilities for cpuid string */
-	const char	*__safec_nullable c_ident[2];
+	const char	*_Static __safec_nullable c_ident[2];
 
 	void            (*__safec_nullable c_early_init)(struct cpuinfo_x86 *);
 	void		(*__safec_nullable c_bsp_init)(struct cpuinfo_x86 *);
@@ -28,7 +28,7 @@ struct cpu_dev {
 	/* Family/stepping-based lookup table for model names. */
 	struct legacy_cpu_model_info {
 		int		family;
-		const char	*__safec_nullable model_names[16];
+		const char	*_Static __safec_nullable model_names[16];
 	}		legacy_models[5];
 #endif
 };
@@ -37,9 +37,6 @@ struct cpu_dev {
 	static const struct cpu_dev *const __cpu_dev_##cpu_devX __used \
 	__section(".x86_cpu_dev.init") = \
 	&cpu_devX;
-
-extern const struct cpu_dev *const __x86_cpu_dev_start[],
-			    *const __x86_cpu_dev_end[];
 
 #ifdef CONFIG_CPU_SUP_INTEL
 extern void __init tsx_init(void);
@@ -81,7 +78,7 @@ extern void x86_spec_ctrl_setup_ap(void);
 extern void update_srbds_msr(void);
 extern void update_gds_msr(void);
 
-extern enum spectre_v2_mitigation spectre_v2_enabled;
+__unsafe extern enum spectre_v2_mitigation spectre_v2_enabled;
 
 static inline bool spectre_v2_in_eibrs_mode(enum spectre_v2_mitigation mode)
 {
@@ -89,5 +86,12 @@ static inline bool spectre_v2_in_eibrs_mode(enum spectre_v2_mitigation mode)
 	       mode == SPECTRE_V2_EIBRS_RETPOLINE ||
 	       mode == SPECTRE_V2_EIBRS_LFENCE;
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern const struct cpu_dev *const __x86_cpu_dev_start[],
+			    *const __x86_cpu_dev_end[];
 
 #endif /* ARCH_X86_CPU_H */

@@ -33,10 +33,18 @@ extern int __get_user_bad(void);
 #define __uaccess_begin() stac()
 #define __uaccess_end()   clac()
 #ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __safec_asm_uaccess_barrier_nospec(void)
+{
+	barrier_nospec();
+}
+#pragma clang diagnostic pop
+
 #define __uaccess_begin_nospec()	\
 ({					\
 	stac();				\
-	__unsafe { barrier_nospec(); }	\
+	__safec_asm_uaccess_barrier_nospec(); \
 })
 #else
 #define __uaccess_begin_nospec()	\
@@ -878,6 +886,97 @@ do {									\
 } while (0)
 #endif
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline bool
+__safec_get_kernel_nofault(void *_Unchecked __safec_nullable dst,
+			   const void *_Unchecked __safec_nullable src,
+			   size_t size)
+{
+#ifdef CONFIG_CC_HAS_ASM_GOTO_OUTPUT
+	switch (size) {
+	case 1:
+		__get_user_size(*(u8 *)dst, (__force u8 __user *)src, 1, efault);
+		return false;
+	case 2:
+		__get_user_size(*(u16 *)dst, (__force u16 __user *)src, 2, efault);
+		return false;
+	case 4:
+		__get_user_size(*(u32 *)dst, (__force u32 __user *)src, 4, efault);
+		return false;
+	case 8:
+		__get_user_size(*(u64 *)dst, (__force u64 __user *)src, 8, efault);
+		return false;
+	default:
+		__get_user_bad();
+		return true;
+	}
+efault:
+	return true;
+#else
+	int __kr_err = 0;
+
+	switch (size) {
+	case 1:
+		__get_user_size(*(u8 *)dst, (__force u8 __user *)src, 1, __kr_err);
+		break;
+	case 2:
+		__get_user_size(*(u16 *)dst, (__force u16 __user *)src, 2, __kr_err);
+		break;
+	case 4:
+		__get_user_size(*(u32 *)dst, (__force u32 __user *)src, 4, __kr_err);
+		break;
+	case 8:
+		__get_user_size(*(u64 *)dst, (__force u64 __user *)src, 8, __kr_err);
+		break;
+	default:
+		__get_user_bad();
+		return true;
+	}
+	return unlikely(__kr_err);
+#endif
+}
+
+__unsafe static __always_inline bool
+__safec_put_kernel_nofault(void *_Unchecked __safec_nullable dst,
+			   const void *_Unchecked __safec_nullable src,
+			   size_t size)
+{
+	switch (size) {
+	case 1:
+		__put_user_size(*(const u8 *)src, (__force u8 __user *)dst, 1, efault);
+		return false;
+	case 2:
+		__put_user_size(*(const u16 *)src, (__force u16 __user *)dst, 2, efault);
+		return false;
+	case 4:
+		__put_user_size(*(const u32 *)src, (__force u32 __user *)dst, 4, efault);
+		return false;
+	case 8:
+		__put_user_size(*(const u64 *)src, (__force u64 __user *)dst, 8, efault);
+		return false;
+	default:
+		__put_user_bad();
+		return true;
+	}
+efault:
+	return true;
+}
+#pragma clang diagnostic pop
+
+#define arch_get_kernel_nofault(dst, src, type, err_label)		\
+do {									\
+	if (unlikely(__safec_get_kernel_nofault((dst), (src), sizeof(type)))) \
+		goto err_label;						\
+} while (0)
+
+#define arch_put_kernel_nofault(dst, src, type, err_label)		\
+do {									\
+	if (unlikely(__safec_put_kernel_nofault((dst), (src), sizeof(type)))) \
+		goto err_label;						\
+} while (0)
+#else
 #ifdef CONFIG_CC_HAS_ASM_GOTO_OUTPUT
 #define arch_get_kernel_nofault(dst, src, type, err_label)		\
 	__get_user_size(*((type *)(dst)), (__force type __user *)(src),	\
@@ -897,6 +996,7 @@ do {									\
 #define arch_put_kernel_nofault(dst, src, type, err_label)		\
 	__put_user_size(*((type *)(src)), (__force type __user *)(dst),	\
 			sizeof(type), err_label)
+#endif
 
 #endif /* _ASM_X86_UACCESS_H */
 

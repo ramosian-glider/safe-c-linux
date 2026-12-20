@@ -204,6 +204,10 @@ struct ifmap {
 };
 #endif /* __UAPI_DEF_IF_IFMAP */
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct if_settings {
 	unsigned int type;	/* Type of physical device or protocol */
 	unsigned int size;	/* Size of the data allocated by the caller */

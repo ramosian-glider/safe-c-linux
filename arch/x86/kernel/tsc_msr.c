@@ -157,6 +157,18 @@ static const struct x86_cpu_id tsc_msr_cpu_ids[] = {
 	{}
 };
 
+__unsafe static __always_inline const struct freq_desc *_Static
+__safec_tsc_freq_desc(const struct x86_cpu_id *id)
+{
+	return __unsafe_forge_single(const struct freq_desc *, id->driver_data);
+}
+
+__unsafe static __always_inline void __safec_tsc_setup_caps(void)
+{
+	setup_force_cpu_cap(X86_FEATURE_TSC_KNOWN_FREQ);
+	setup_force_cpu_cap(X86_FEATURE_TSC_RELIABLE);
+}
+
 /*
  * MSR-based CPU/TSC frequency discovery for certain CPUs.
  *
@@ -178,7 +190,7 @@ unsigned long cpu_khz_from_msr(void)
 		return 0;
 
 #ifdef __SAFE_C__
-	__unsafe { freq_desc = __unsafe_forge_single(const struct freq_desc *, id->driver_data); }
+	freq_desc = __safec_tsc_freq_desc(id);
 #else
 	freq_desc = (struct freq_desc *)id->driver_data;
 #endif
@@ -225,8 +237,6 @@ unsigned long cpu_khz_from_msr(void)
 	 * Another fact is that on MSR capable platforms, PIT/HPET is
 	 * generally not available so calibration won't work at all.
 	 */
-	setup_force_cpu_cap(X86_FEATURE_TSC_KNOWN_FREQ);
-
 	/*
 	 * Unfortunately there is no way for hardware to tell whether the
 	 * TSC is reliable.  We were told by silicon design team that TSC
@@ -235,7 +245,7 @@ unsigned long cpu_khz_from_msr(void)
 	 * or not functional) so mark TSC reliable which removes the
 	 * requirement for a watchdog clocksource.
 	 */
-	setup_force_cpu_cap(X86_FEATURE_TSC_RELIABLE);
+	__safec_tsc_setup_caps();
 
 	return res;
 }

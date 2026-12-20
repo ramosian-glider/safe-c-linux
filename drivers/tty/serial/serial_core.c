@@ -876,7 +876,7 @@ static int uart_get_info(struct tty_port *port, struct serial_struct *retinfo)
 	struct uart_port *__safec_nullable uport;
 
 	/* Initialize structure in case we error out later to prevent any stack info leakage. */
-	*retinfo = (struct serial_struct){};
+	__unsafe { *retinfo = (struct serial_struct){}; }
 
 	/*
 	 * Ensure the state we copy is consistent and no hardware changes

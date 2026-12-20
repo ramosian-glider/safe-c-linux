@@ -326,7 +326,7 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 		if (err)
 			goto out;
 		/* Flush all of the data produced if using flush(). */
-		if (flush != NULL && out.pos > 0) {
+		if (flush != NULL && out.pos > 0 && out.dst != NULL) {
 			if (out.pos != flush(out.dst, out.pos)) {
 				_unzstd_error(error, "Failed to flush()");
 				err = -1;

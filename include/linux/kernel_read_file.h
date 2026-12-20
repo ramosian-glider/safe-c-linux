@@ -36,6 +36,10 @@ static inline const char *kernel_read_file_id_str(enum kernel_read_file_id id)
 	return kernel_read_file_str[id];
 }
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 ssize_t kernel_read_file(struct file *file, loff_t offset,
 			 void **buf, size_t buf_size,
 			 size_t *file_size,

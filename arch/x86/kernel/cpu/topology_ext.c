@@ -43,26 +43,40 @@ static const unsigned int topo_domain_map_80000026[MAX_TYPE_80000026] = {
 	[AMD_SOCKET_TYPE]	= TOPO_DIE_DOMAIN,
 };
 
+struct topo_ext_subleaf {
+	// eax
+	u32	x2apic_shift	:  5, // Number of bits to shift APIC ID right
+				      // for the topology ID at the next level
+				: 27; // Reserved
+	// ebx
+	u32	num_processors	: 16, // Number of processors at current level
+				: 16; // Reserved
+	// ecx
+	u32	level		:  8, // Current topology level. Same as sub leaf number
+		type		:  8, // Level type. If 0, invalid
+				: 16; // Reserved
+	// edx
+	u32	x2apic_id	: 32; // X2APIC ID of the current logical processor
+};
+
+__unsafe static __always_inline void
+topo_ext_set_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_cap(c, bit);
+}
+
+__unsafe static __always_inline void
+topo_ext_cpuid_read_subleaf(u32 leaf, u32 subleaf, struct topo_ext_subleaf *sl)
+{
+	cpuid_read_subleaf(leaf, subleaf, sl);
+}
+
 static inline bool topo_subleaf(struct topo_scan *tscan, u32 leaf, u32 subleaf,
 				unsigned int *last_dom)
 {
 	unsigned int dom, maxtype;
 	const unsigned int *map;
-	struct {
-		// eax
-		u32	x2apic_shift	:  5, // Number of bits to shift APIC ID right
-					      // for the topology ID at the next level
-					: 27; // Reserved
-		// ebx
-		u32	num_processors	: 16, // Number of processors at current level
-					: 16; // Reserved
-		// ecx
-		u32	level		:  8, // Current topology level. Same as sub leaf number
-			type		:  8, // Level type. If 0, invalid
-					: 16; // Reserved
-		// edx
-		u32	x2apic_id	: 32; // X2APIC ID of the current logical processor
-	} sl;
+	struct topo_ext_subleaf sl;
 
 	switch (leaf) {
 	case 0x0b: maxtype = MAX_TYPE_0B; map = topo_domain_map_0b_1f; break;
@@ -71,7 +85,7 @@ static inline bool topo_subleaf(struct topo_scan *tscan, u32 leaf, u32 subleaf,
 	default: return false;
 	}
 
-	cpuid_read_subleaf(leaf, subleaf, &sl);
+	topo_ext_cpuid_read_subleaf(leaf, subleaf, &sl);
 
 	if (!sl.num_processors || sl.type == INVALID_TYPE)
 		return false;
@@ -127,7 +141,7 @@ static bool parse_topology_leaf(struct topo_scan *tscan, u32 leaf)
 		topology_update_dom(tscan, TOPO_SMT_DOMAIN, sft, tscan->dom_ncpus[TOPO_SMT_DOMAIN]);
 	}
 
-	set_cpu_cap(tscan->c, X86_FEATURE_XTOPOLOGY);
+	topo_ext_set_cpu_cap(tscan->c, X86_FEATURE_XTOPOLOGY);
 	return true;
 }
 

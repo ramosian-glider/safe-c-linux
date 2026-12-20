@@ -19,9 +19,7 @@ void signal_fault(struct pt_regs *regs, const void __user *frame, const char *wh
 void signal_fault(struct pt_regs *regs, const void __user *frame, char *where);
 #endif
 
-void __user *
-get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
-	     void __user *__safec_nullable *fpstate);
+/* get_sigframe moved below under safe_c legacy mode. */
 
 int ia32_setup_frame(struct ksignal *ksig, struct pt_regs *regs);
 int ia32_setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs);
@@ -49,5 +47,13 @@ static __always_inline void prevent_single_step_upon_eretu(struct pt_regs *regs)
 		regs->fred_ss.swevent = 0;
 #endif
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+void __user *
+get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
+	     void __user *__safec_nullable *fpstate);
 
 #endif /* _ASM_X86_SIGHANDLING_H */

@@ -42,14 +42,37 @@ static inline bool try_assign_cnt(struct unwind_task_info *info, u32 cnt)
 	((SZ_4K - sizeof(struct unwind_cache)) / sizeof(long))
 
 /* Guards adding to or removing from the list of callbacks */
-static DEFINE_MUTEX(callback_mutex);
-static LIST_HEAD(callbacks);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex callback_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(callback_mutex.wait_lock),
+};
+#else
+__unsafe static DEFINE_MUTEX(callback_mutex);
+#endif
+__unsafe static LIST_HEAD(callbacks);
 
 #define RESERVED_BITS	(UNWIND_PENDING | UNWIND_USED)
 
 /* Zero'd bits are available for assigning callback users */
-static unsigned long unwind_mask = RESERVED_BITS;
-DEFINE_STATIC_SRCU(unwind_srcu);
+__unsafe static unsigned long unwind_mask = RESERVED_BITS;
+#if defined(__SAFE_C__) && defined(CONFIG_TINY_SRCU)
+__unsafe static struct srcu_struct unwind_srcu = {
+	.srcu_wq = {
+		.lock = __RAW_SPIN_LOCK_INITIALIZER(unwind_srcu.srcu_wq.lock),
+		.task_list = LIST_HEAD_INIT(unwind_srcu.srcu_wq.task_list),
+	},
+	.srcu_cb_tail = &unwind_srcu.srcu_cb_head,
+	.srcu_work = __WORK_INITIALIZER(unwind_srcu.srcu_work, srcu_drive_gp),
+	.srcu_irq_work = { .func = srcu_tiny_irq_work },
+	.defer_cbs = LLIST_HEAD_INIT(unwind_srcu.defer_cbs),
+	.defer_iw = { .node = { .u_flags = IRQ_WORK_HARD_IRQ },
+		      .func = srcu_defer_drain },
+	__SRCU_DEP_MAP_INIT(unwind_srcu)
+};
+#else
+__unsafe DEFINE_STATIC_SRCU(unwind_srcu);
+#endif
 
 static inline bool unwind_pending(struct unwind_task_info *info)
 {
@@ -75,6 +98,16 @@ static DEFINE_PER_CPU(u32, unwind_ctx_ctr);
  * request is made after the cookie was cleared and before reentering user
  * space.
  */
+__unsafe static __always_inline u32 __safec_unwind_ctx_ctr_next(u32 cnt)
+{
+	return cnt | (__this_cpu_read(unwind_ctx_ctr) + 2);
+}
+
+__unsafe static __always_inline void __safec_unwind_ctx_ctr_write(u32 cnt)
+{
+	__this_cpu_write(unwind_ctx_ctr, cnt);
+}
+
 static u64 get_cookie(struct unwind_task_info *info)
 {
 	u32 cnt = 1;
@@ -85,10 +118,10 @@ static u64 get_cookie(struct unwind_task_info *info)
 		return info->id.id;
 
 	/* LSB is always set to ensure 0 is an invalid value */
-	cnt |= __this_cpu_read(unwind_ctx_ctr) + 2;
+	cnt = __safec_unwind_ctx_ctr_next(cnt);
 	if (try_assign_cnt(info, cnt)) {
 		/* Update the per cpu counter */
-		__this_cpu_write(unwind_ctx_ctr, cnt);
+		__safec_unwind_ctx_ctr_write(cnt);
 	}
 	/* Interrupts are disabled, the CPU will always be same */
 	info->id.cpu = smp_processor_id() + 1; /* Must be non zero */
@@ -96,25 +129,11 @@ static u64 get_cookie(struct unwind_task_info *info)
 	return info->id.id;
 }
 
-/**
- * unwind_user_faultable - Produce a user stacktrace in faultable context
- * @trace: The descriptor that will store the user stacktrace
- *
- * This must be called in a known faultable context (usually when entering
- * or exiting user space). Depending on the available implementations
- * the @trace will be loaded with the addresses of the user space stacktrace
- * if it can be found.
- *
- * Return: 0 on success and negative on error
- *         On success @trace will contain the user space stacktrace
- */
-int unwind_user_faultable(struct unwind_stacktrace *trace)
+__unsafe static __always_inline int
+__safec_unwind_user_faultable_cur(struct unwind_stacktrace *trace)
 {
 	struct unwind_task_info *info = &current->unwind_info;
 	struct unwind_cache *cache;
-
-	/* Should always be called from faultable context */
-	might_fault();
 
 	if (!current->mm)
 		return -EINVAL;
@@ -145,11 +164,37 @@ int unwind_user_faultable(struct unwind_stacktrace *trace)
 	return 0;
 }
 
+int unwind_user_faultable(struct unwind_stacktrace *trace)
+{
+	/* Should always be called from faultable context */
+	might_fault();
+
+	return __safec_unwind_user_faultable_cur(trace);
+}
+
+__unsafe static __always_inline void
+__safec_process_unwind_callbacks(struct unwind_task_info *info,
+				 struct unwind_stacktrace *trace,
+				 unsigned long bits, u64 cookie)
+{
+	struct unwind_work *work;
+	int idx = srcu_read_lock(&unwind_srcu);
+
+	list_for_each_entry_srcu(work, &callbacks, list,
+				 srcu_read_lock_held(&unwind_srcu)) {
+		if (test_bit(work->bit, &bits)) {
+			work->func(work, trace, cookie);
+			if (info->cache)
+				info->cache->unwind_completed |= BIT(work->bit);
+		}
+	}
+	srcu_read_unlock(&unwind_srcu, idx);
+}
+
 static void process_unwind_deferred(struct task_struct *task)
 {
 	struct unwind_task_info *info = &task->unwind_info;
 	struct unwind_stacktrace trace;
-	struct unwind_work *work;
 	unsigned long bits;
 	u64 cookie;
 
@@ -168,76 +213,109 @@ static void process_unwind_deferred(struct task_struct *task)
 
 	unwind_user_faultable(&trace);
 
-	if (info->cache)
-		bits &= ~(info->cache->unwind_completed);
+	__unsafe {
+		if (info->cache)
+			bits &= ~(info->cache->unwind_completed);
+	}
 
 	cookie = info->id.id;
 
-	guard(srcu)(&unwind_srcu);
-	list_for_each_entry_srcu(work, &callbacks, list,
-				 srcu_read_lock_held(&unwind_srcu)) {
-		if (test_bit(work->bit, &bits)) {
-			work->func(work, &trace, cookie);
-			if (info->cache)
-				info->cache->unwind_completed |= BIT(work->bit);
-		}
-	}
+	__safec_process_unwind_callbacks(info, &trace, bits, cookie);
 }
 
-static void unwind_deferred_task_work(struct callback_head *head)
+__unsafe static __always_inline void __safec_unwind_deferred_cur(void)
 {
 	process_unwind_deferred(current);
 }
 
+static void unwind_deferred_task_work(struct callback_head *head)
+{
+	__safec_unwind_deferred_cur();
+}
+
+__unsafe static __always_inline bool __safec_cur_unwind_pending(void)
+{
+	return unwind_pending(&current->unwind_info);
+}
+
+__unsafe static __always_inline void
+__safec_cur_unwind_cancel_tw(struct task_struct *task)
+{
+	task_work_cancel(task, &current->unwind_info.work);
+}
+
 void unwind_deferred_task_exit(struct task_struct *task)
 {
-	struct unwind_task_info *info = &current->unwind_info;
-
-	if (!unwind_pending(info))
+	if (!__safec_cur_unwind_pending())
 		return;
 
 	process_unwind_deferred(task);
 
-	task_work_cancel(task, &info->work);
+	__safec_cur_unwind_cancel_tw(task);
 }
 
-/**
- * unwind_deferred_request - Request a user stacktrace on task kernel exit
- * @work: Unwind descriptor requesting the trace
- * @cookie: The cookie of the first request made for this task
- *
- * Schedule a user space unwind to be done in task work before exiting the
- * kernel.
- *
- * The returned @cookie output is the generated cookie of the very first
- * request for a user space stacktrace for this task since it entered the
- * kernel. It can be from a request by any caller of this infrastructure.
- * Its value will also be passed to the callback function.  It can be
- * used to stitch kernel and user stack traces together in post-processing.
- *
- * It's valid to call this function multiple times for the same @work within
- * the same task entry context.  Each call will return the same cookie
- * while the task hasn't left the kernel. If the callback is not pending
- * because it has already been previously called for the same entry context,
- * it will be called again with the same stack trace and cookie.
- *
- * Return: 0 if the callback successfully was queued.
- *         1 if the callback is pending or was already executed.
- *         Negative if there's an error.
- *         @cookie holds the cookie of the first request by any user
- */
-int unwind_deferred_request(struct unwind_work *work, u64 *cookie)
+__unsafe static __always_inline bool __safec_cur_can_unwind_user(void)
+{
+	return !(current->flags & (PF_KTHREAD | PF_EXITING)) &&
+	       user_mode(task_pt_regs(current));
+}
+
+__unsafe static __always_inline int
+__safec_cur_unwind_req_locked(unsigned long bit, int twa_mode, u64 *cookie)
 {
 	struct unwind_task_info *info = &current->unwind_info;
-	int twa_mode = TWA_RESUME;
-	unsigned long old, bits;
-	unsigned long bit;
+	unsigned long old, bits, flags;
 	int ret;
+
+	local_irq_save(flags);
+
+	*cookie = get_cookie(info);
+
+	old = atomic_long_read(&info->unwind_mask);
+
+	/* Is this already queued or executed */
+	if (old & bit) {
+		ret = 1;
+		goto out;
+	}
+
+	/*
+	 * This work's bit hasn't been set yet. Now set it with the PENDING
+	 * bit and fetch the current value of unwind_mask. If ether the
+	 * work's bit or PENDING was already set, then this is already queued
+	 * to have a callback.
+	 */
+	bits = UNWIND_PENDING | bit;
+	old = atomic_long_fetch_or(bits, &info->unwind_mask);
+	if (old & bits) {
+		/*
+		 * If the work's bit was set, whatever set it had better
+		 * have also set pending and queued a callback.
+		 */
+		WARN_ON_ONCE(!(old & UNWIND_PENDING));
+		ret = old & bit;
+		goto out;
+	}
+
+	/* The work has been claimed, now schedule it. */
+	ret = task_work_add(current, &info->work, twa_mode);
+
+	if (WARN_ON_ONCE(ret))
+		atomic_long_set(&info->unwind_mask, 0);
+
+out:
+	local_irq_restore(flags);
+	return ret;
+}
+
+int unwind_deferred_request(struct unwind_work *work, u64 *cookie)
+{
+	int twa_mode = TWA_RESUME;
+	unsigned long bit;
 
 	*cookie = 0;
 
-	if ((current->flags & (PF_KTHREAD | PF_EXITING)) ||
-	    !user_mode(task_pt_regs(current)))
+	if (!__safec_cur_can_unwind_user())
 		return -EINVAL;
 
 	/*
@@ -259,45 +337,27 @@ int unwind_deferred_request(struct unwind_work *work, u64 *cookie)
 	/* Only need the mask now */
 	bit = BIT(bit);
 
-	guard(irqsave)();
+	return __safec_cur_unwind_req_locked(bit, twa_mode, cookie);
+}
 
-	*cookie = get_cookie(info);
+__unsafe static __always_inline void
+__safec_unwind_clear_bit_all_threads(int bit)
+{
+	struct task_struct *g, *t;
 
-	old = atomic_long_read(&info->unwind_mask);
-
-	/* Is this already queued or executed */
-	if (old & bit)
-		return 1;
-
-	/*
-	 * This work's bit hasn't been set yet. Now set it with the PENDING
-	 * bit and fetch the current value of unwind_mask. If ether the
-	 * work's bit or PENDING was already set, then this is already queued
-	 * to have a callback.
-	 */
-	bits = UNWIND_PENDING | bit;
-	old = atomic_long_fetch_or(bits, &info->unwind_mask);
-	if (old & bits) {
-		/*
-		 * If the work's bit was set, whatever set it had better
-		 * have also set pending and queued a callback.
-		 */
-		WARN_ON_ONCE(!(old & UNWIND_PENDING));
-		return old & bit;
+	rcu_read_lock();
+	/* Clear this bit from all threads */
+	for_each_process_thread(g, t) {
+		atomic_long_andnot(BIT(bit),
+				   &t->unwind_info.unwind_mask);
+		if (t->unwind_info.cache)
+			clear_bit(bit, &t->unwind_info.cache->unwind_completed);
 	}
-
-	/* The work has been claimed, now schedule it. */
-	ret = task_work_add(current, &info->work, twa_mode);
-
-	if (WARN_ON_ONCE(ret))
-		atomic_long_set(&info->unwind_mask, 0);
-
-	return ret;
+	rcu_read_unlock();
 }
 
 void unwind_deferred_cancel(struct unwind_work *work)
 {
-	struct task_struct *g, *t;
 	int bit;
 
 	if (!work)
@@ -309,7 +369,7 @@ void unwind_deferred_cancel(struct unwind_work *work)
 	if (WARN_ON_ONCE(BIT(bit) & RESERVED_BITS))
 		return;
 
-	guard(mutex)(&callback_mutex);
+	mutex_lock(&callback_mutex);
 	list_del_rcu(&work->list);
 
 	/* Do not allow any more requests and prevent callbacks */
@@ -319,31 +379,48 @@ void unwind_deferred_cancel(struct unwind_work *work)
 
 	synchronize_srcu(&unwind_srcu);
 
-	guard(rcu)();
-	/* Clear this bit from all threads */
-	for_each_process_thread(g, t) {
-		atomic_long_andnot(BIT(bit),
-				   &t->unwind_info.unwind_mask);
-		if (t->unwind_info.cache)
-			clear_bit(bit, &t->unwind_info.cache->unwind_completed);
-	}
+	__safec_unwind_clear_bit_all_threads(bit);
+	mutex_unlock(&callback_mutex);
+}
+
+__unsafe static __always_inline void __safec_zero_unwind_work(struct unwind_work *work)
+{
+	memset(work, 0, sizeof(*work));
+}
+
+__unsafe static __always_inline void __safec_zero_unwind_info(struct unwind_task_info *info)
+{
+	memset(info, 0, sizeof(*info));
+}
+
+__unsafe static __always_inline void __safec_free_unwind_cache(struct unwind_task_info *info)
+{
+	kfree(info->cache);
+}
+
+__unsafe static __always_inline void __safec_task_unwind_cancel(struct task_struct *task)
+{
+	task_work_cancel(task, &task->unwind_info.work);
 }
 
 int unwind_deferred_init(struct unwind_work *work, unwind_callback_t func)
 {
-	memset(work, 0, sizeof(*work));
+	__safec_zero_unwind_work(work);
 
-	guard(mutex)(&callback_mutex);
+	mutex_lock(&callback_mutex);
 
 	/* See if there's a bit in the mask available */
-	if (unwind_mask == ~0UL)
+	if (unwind_mask == ~0UL) {
+		mutex_unlock(&callback_mutex);
 		return -EBUSY;
+	}
 
 	work->bit = ffz(unwind_mask);
 	__set_bit(work->bit, &unwind_mask);
 
 	list_add_rcu(&work->list, &callbacks);
 	work->func = func;
+	mutex_unlock(&callback_mutex);
 	return 0;
 }
 
@@ -351,7 +428,7 @@ void unwind_task_init(struct task_struct *task)
 {
 	struct unwind_task_info *info = &task->unwind_info;
 
-	memset(info, 0, sizeof(*info));
+	__safec_zero_unwind_info(info);
 	init_task_work(&info->work, unwind_deferred_task_work);
 	atomic_long_set(&info->unwind_mask, 0);
 }
@@ -360,6 +437,6 @@ void unwind_task_free(struct task_struct *task)
 {
 	struct unwind_task_info *info = &task->unwind_info;
 
-	kfree(info->cache);
-	task_work_cancel(task, &info->work);
+	__safec_free_unwind_cache(info);
+	__safec_task_unwind_cancel(task);
 }

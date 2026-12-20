@@ -48,7 +48,7 @@
  * Initializes the list_head to point to itself.  If it is a list header,
  * the result is an empty list.
  */
-static inline void INIT_LIST_HEAD(struct list_head *list)
+__unsafe static inline void INIT_LIST_HEAD(struct list_head *list)
 {
 	WRITE_ONCE(list->next, list);
 	WRITE_ONCE(list->prev, list);
@@ -78,7 +78,7 @@ bool __list_valid_slowpath __list_add_valid_or_report(struct list_head *new,
  * inline to catch non-faulting corruptions, and only if a corruption is
  * detected calls the reporting function __list_add_valid_or_report().
  */
-static __always_inline bool __list_add_valid(struct list_head *new,
+__unsafe static __always_inline bool __list_add_valid(struct list_head *new,
 					     struct list_head *prev,
 					     struct list_head *next)
 {
@@ -119,7 +119,7 @@ bool __list_valid_slowpath __list_del_entry_valid_or_report(struct list_head *en
  * inline to catch non-faulting corruptions, and only if a corruption is
  * detected calls the reporting function __list_del_entry_valid_or_report().
  */
-static __always_inline bool __list_del_entry_valid(struct list_head *entry)
+__unsafe static __always_inline bool __list_del_entry_valid(struct list_head *entry)
 {
 	bool ret = true;
 
@@ -162,19 +162,17 @@ static inline bool __list_del_entry_valid(struct list_head *entry)
  * Must be inlined to ensure it can be safely called
  * with initdata arguments.
  */
-static __always_inline void __list_add(struct list_head *new,
+__unsafe static __always_inline void __list_add(struct list_head *new,
 				       struct list_head *prev,
 				       struct list_head *next)
 {
 	if (!__list_add_valid(new, prev, next))
 		return;
 
-	__unsafe {
-		next->prev = new;
-		new->next = next;
-		new->prev = prev;
-		WRITE_ONCE(prev->next, new);
-	}
+	next->prev = new;
+	new->next = next;
+	new->prev = prev;
+	WRITE_ONCE(prev->next, new);
 }
 
 /**
@@ -222,18 +220,16 @@ static inline void list_add_tail(struct list_head *new, struct list_head *head)
  * queues, in particular one that the elements will be walked through forwards
  * locklessly.
  */
-static inline void list_add_tail_release(struct list_head *new,
+__unsafe static inline void list_add_tail_release(struct list_head *new,
 					 struct list_head *head)
 {
-	__unsafe {
-		struct list_head *prev = head->prev;
+	struct list_head *prev = head->prev;
 
-		if (__list_add_valid(new, prev, head)) {
-			new->next = head;
-			new->prev = prev;
-			head->prev = new;
-			smp_store_release(&prev->next, new);
-		}
+	if (__list_add_valid(new, prev, head)) {
+		new->next = head;
+		new->prev = prev;
+		head->prev = new;
+		smp_store_release(&prev->next, new);
 	}
 }
 
@@ -244,12 +240,10 @@ static inline void list_add_tail_release(struct list_head *new,
  * This is only for internal list manipulation where we know
  * the prev/next entries already!
  */
-static inline void __list_del(struct list_head * prev, struct list_head * next)
+__unsafe static inline void __list_del(struct list_head * prev, struct list_head * next)
 {
-	__unsafe {
-		next->prev = prev;
-		WRITE_ONCE(prev->next, next);
-	}
+	next->prev = prev;
+	WRITE_ONCE(prev->next, next);
 }
 
 /*
@@ -260,15 +254,13 @@ static inline void __list_del(struct list_head * prev, struct list_head * next)
  * WRITE_ONCE() overhead of a regular list_del_init(). The code that uses this
  * needs to check the node 'prev' pointer instead of calling list_empty().
  */
-static inline void __list_del_clearprev(struct list_head *entry)
+__unsafe static inline void __list_del_clearprev(struct list_head *entry)
 {
 #ifdef __SAFE_C__
 	unsigned long __zero = 0;
 
-	__unsafe {
-		__list_del(entry->prev, entry->next);
-		entry->prev = (struct list_head *)__builtin_unsafe_forge_single((const void *)__zero);
-	}
+	__list_del(entry->prev, entry->next);
+	entry->prev = (struct list_head *)__builtin_unsafe_forge_single((const void *)__zero);
 #else
 	__list_del(entry->prev, entry->next);
 	entry->prev = NULL;
@@ -291,13 +283,11 @@ static inline void __list_del_entry(struct list_head *entry)
  * Note: list_empty() on entry does not return true after this, the entry is
  * in an undefined state.
  */
-static inline void list_del(struct list_head *entry)
+__unsafe static inline void list_del(struct list_head *entry)
 {
 	__list_del_entry(entry);
-	__unsafe {
-		entry->next = __unsafe_forge_single(struct list_head *, LIST_POISON1);
-		entry->prev = __unsafe_forge_single(struct list_head *, LIST_POISON2);
-	}
+	entry->next = __unsafe_forge_single(struct list_head *, LIST_POISON1);
+	entry->prev = __unsafe_forge_single(struct list_head *, LIST_POISON2);
 }
 
 /**
@@ -340,7 +330,9 @@ static inline void list_replace_init(struct list_head *old,
 static inline void list_swap(struct list_head *entry1,
 			     struct list_head *entry2)
 {
-	struct list_head *pos = entry2->prev;
+	struct list_head *pos;
+
+	__unsafe { pos = entry2->prev; }
 
 	list_del(entry2);
 	list_replace(entry1, entry2);
@@ -395,14 +387,16 @@ static inline void list_bulk_move_tail(struct list_head *head,
 				       struct list_head *first,
 				       struct list_head *last)
 {
-	first->prev->next = last->next;
-	last->next->prev = first->prev;
+	__unsafe {
+		first->prev->next = last->next;
+		last->next->prev = first->prev;
 
-	head->prev->next = first;
-	first->prev = head->prev;
+		head->prev->next = first;
+		first->prev = head->prev;
 
-	last->next = head;
-	head->prev = last;
+		last->next = head;
+		head->prev = last;
+	}
 }
 
 /**
@@ -439,7 +433,7 @@ static inline int list_is_head(const struct list_head *list, const struct list_h
  * list_empty - tests whether a list is empty
  * @head: the list to test.
  */
-static inline int list_empty(const struct list_head *head)
+__unsafe static inline int list_empty(const struct list_head *head)
 {
 	return READ_ONCE(head->next) == head;
 }
@@ -455,7 +449,7 @@ static inline int list_empty(const struct list_head *head)
  * Any memory operations done before a list_del_init_careful() are
  * guaranteed to be visible after a list_empty_careful() test.
  */
-static inline void list_del_init_careful(struct list_head *entry)
+__unsafe static inline void list_del_init_careful(struct list_head *entry)
 {
 	__list_del_entry(entry);
 	WRITE_ONCE(entry->prev, entry);
@@ -475,7 +469,7 @@ static inline void list_del_init_careful(struct list_head *entry)
  * to the list entry is list_del_init(). Eg. it cannot be used
  * if another CPU could re-list_add() it.
  */
-static inline int list_empty_careful(const struct list_head *head)
+__unsafe static inline int list_empty_careful(const struct list_head *head)
 	__context_unsafe(/* intentional lockless access to @head */)
 {
 	struct list_head *next = smp_load_acquire(&head->next);
@@ -491,7 +485,7 @@ static inline void list_rotate_left(struct list_head *head)
 	struct list_head *first;
 
 	if (!list_empty(head)) {
-		first = head->next;
+		__unsafe { first = head->next; }
 		list_move_tail(first, head);
 	}
 }
@@ -526,13 +520,15 @@ static inline int list_is_singular(const struct list_head *head)
 static inline void __list_cut_position(struct list_head *list,
 		struct list_head *head, struct list_head *entry)
 {
-	struct list_head *new_first = entry->next;
-	list->next = head->next;
-	list->next->prev = list;
-	list->prev = entry;
-	entry->next = list;
-	head->next = new_first;
-	new_first->prev = head;
+	__unsafe {
+		struct list_head *new_first = entry->next;
+		list->next = head->next;
+		list->next->prev = list;
+		list->prev = entry;
+		entry->next = list;
+		head->next = new_first;
+		new_first->prev = head;
+	}
 }
 
 /**
@@ -584,26 +580,30 @@ static inline void list_cut_before(struct list_head *list,
 		INIT_LIST_HEAD(list);
 		return;
 	}
-	list->next = head->next;
-	list->next->prev = list;
-	list->prev = entry->prev;
-	list->prev->next = list;
-	head->next = entry;
-	entry->prev = head;
+	__unsafe {
+		list->next = head->next;
+		list->next->prev = list;
+		list->prev = entry->prev;
+		list->prev->next = list;
+		head->next = entry;
+		entry->prev = head;
+	}
 }
 
 static inline void __list_splice(const struct list_head *list,
 				 struct list_head *prev,
 				 struct list_head *next)
 {
-	struct list_head *first = list->next;
-	struct list_head *last = list->prev;
+	__unsafe {
+		struct list_head *first = list->next;
+		struct list_head *last = list->prev;
 
-	first->prev = prev;
-	prev->next = first;
+		first->prev = prev;
+		prev->next = first;
 
-	last->next = next;
-	next->prev = last;
+		last->next = next;
+		next->prev = last;
+	}
 }
 
 /**
@@ -614,8 +614,11 @@ static inline void __list_splice(const struct list_head *list,
 static inline void list_splice(const struct list_head *list,
 				struct list_head *head)
 {
-	if (!list_empty(list))
-		__list_splice(list, head, head->next);
+	if (!list_empty(list)) {
+		__unsafe {
+			__list_splice(list, head, head->next);
+		}
+	}
 }
 
 /**
@@ -626,8 +629,11 @@ static inline void list_splice(const struct list_head *list,
 static inline void list_splice_tail(struct list_head *list,
 				struct list_head *head)
 {
-	if (!list_empty(list))
-		__list_splice(list, head->prev, head);
+	if (!list_empty(list)) {
+		__unsafe {
+			__list_splice(list, head->prev, head);
+		}
+	}
 }
 
 /**
@@ -641,7 +647,9 @@ static inline void list_splice_init(struct list_head *list,
 				    struct list_head *head)
 {
 	if (!list_empty(list)) {
-		__list_splice(list, head, head->next);
+		__unsafe {
+			__list_splice(list, head, head->next);
+		}
 		INIT_LIST_HEAD(list);
 	}
 }
@@ -658,7 +666,9 @@ static inline void list_splice_tail_init(struct list_head *list,
 					 struct list_head *head)
 {
 	if (!list_empty(list)) {
-		__list_splice(list, head->prev, head);
+		__unsafe {
+			__list_splice(list, head->prev, head);
+		}
 		INIT_LIST_HEAD(list);
 	}
 }
@@ -835,8 +845,10 @@ static inline size_t list_count_nodes(struct list_head *head)
 	struct list_head *pos;
 	size_t count = 0;
 
-	list_for_each(pos, head)
-		count++;
+	__unsafe {
+		list_for_each(pos, head)
+			count++;
+	}
 
 	return count;
 }
@@ -1048,7 +1060,7 @@ static inline int hlist_unhashed(const struct hlist_node *h)
  * to avoid potential load-tearing.  The READ_ONCE() is paired with the
  * various WRITE_ONCE() in hlist helpers that are defined below.
  */
-static inline int hlist_unhashed_lockless(const struct hlist_node *h)
+__unsafe static inline int hlist_unhashed_lockless(const struct hlist_node *h)
 {
 	return !READ_ONCE(h->pprev);
 }
@@ -1057,22 +1069,20 @@ static inline int hlist_unhashed_lockless(const struct hlist_node *h)
  * hlist_empty - Is the specified hlist_head structure an empty hlist?
  * @h: Structure to check.
  */
-static inline int hlist_empty(const struct hlist_head *h)
+__unsafe static inline int hlist_empty(const struct hlist_head *h)
 {
 	return !READ_ONCE(h->first);
 }
 
-static inline void __hlist_del(struct hlist_node *n)
+__unsafe static inline void __hlist_del(struct hlist_node *n)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		struct hlist_node *__safec_nullable next = n->next;
-		struct hlist_node *_Unchecked __safec_nullable *pprev = (struct hlist_node *_Unchecked __safec_nullable *)n->pprev;
+	struct hlist_node *__safec_nullable next = n->next;
+	struct hlist_node *_Unchecked __safec_nullable *pprev = (struct hlist_node *_Unchecked __safec_nullable *)n->pprev;
 
-		WRITE_ONCE(*pprev, next);
-		if (next)
-			WRITE_ONCE(next->pprev, pprev);
-	}
+	WRITE_ONCE(*pprev, next);
+	if (next)
+		WRITE_ONCE(next->pprev, pprev);
 #else
 	struct hlist_node *next = n->next;
 	struct hlist_node **pprev = n->pprev;
@@ -1090,13 +1100,11 @@ static inline void __hlist_del(struct hlist_node *n)
  * Note that this function leaves the node in hashed state.  Use
  * hlist_del_init() or similar instead to unhash @n.
  */
-static inline void hlist_del(struct hlist_node *n)
+__unsafe static inline void hlist_del(struct hlist_node *n)
 {
 	__hlist_del(n);
-	__unsafe {
-		n->next = __unsafe_forge_single(struct hlist_node *, LIST_POISON1);
-		n->pprev = __unsafe_forge_single(void *, LIST_POISON2);
-	}
+	n->next = __unsafe_forge_single(struct hlist_node *, LIST_POISON1);
+	n->pprev = __unsafe_forge_single(void *, LIST_POISON2);
 }
 
 /**
@@ -1121,16 +1129,14 @@ static inline void hlist_del_init(struct hlist_node *n)
  * Insert a new entry after the specified head.
  * This is good for implementing stacks.
  */
-static inline void hlist_add_head(struct hlist_node *n, struct hlist_head *h)
+__unsafe static inline void hlist_add_head(struct hlist_node *n, struct hlist_head *h)
 {
-	__unsafe {
-		struct hlist_node *__safec_nullable first = h->first;
-		WRITE_ONCE(n->next, first);
-		if (first)
-			WRITE_ONCE(first->pprev, &n->next);
-		WRITE_ONCE(h->first, n);
-		WRITE_ONCE(n->pprev, &h->first);
-	}
+	struct hlist_node *__safec_nullable first = h->first;
+	WRITE_ONCE(n->next, first);
+	if (first)
+		WRITE_ONCE(first->pprev, &n->next);
+	WRITE_ONCE(h->first, n);
+	WRITE_ONCE(n->pprev, &h->first);
 }
 
 /**
@@ -1138,16 +1144,14 @@ static inline void hlist_add_head(struct hlist_node *n, struct hlist_head *h)
  * @n: new entry to be added
  * @next: hlist node to add it before, which must be non-NULL
  */
-static inline void hlist_add_before(struct hlist_node *n,
+__unsafe static inline void hlist_add_before(struct hlist_node *n,
 				    struct hlist_node *next)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		WRITE_ONCE(n->pprev, next->pprev);
-		WRITE_ONCE(n->next, next);
-		WRITE_ONCE(next->pprev, &n->next);
-		WRITE_ONCE(*(struct hlist_node *_Unchecked __safec_nullable *)(n->pprev), n);
-	}
+	WRITE_ONCE(n->pprev, next->pprev);
+	WRITE_ONCE(n->next, next);
+	WRITE_ONCE(next->pprev, &n->next);
+	WRITE_ONCE(*(struct hlist_node *_Unchecked __safec_nullable *)(n->pprev), n);
 #else
 	WRITE_ONCE(n->pprev, next->pprev);
 	WRITE_ONCE(n->next, next);
@@ -1161,17 +1165,15 @@ static inline void hlist_add_before(struct hlist_node *n,
  * @n: new entry to be added
  * @prev: hlist node to add it after, which must be non-NULL
  */
-static inline void hlist_add_behind(struct hlist_node *n,
+__unsafe static inline void hlist_add_behind(struct hlist_node *n,
 				    struct hlist_node *prev)
 {
-	__unsafe {
-		WRITE_ONCE(n->next, prev->next);
-		WRITE_ONCE(prev->next, n);
-		WRITE_ONCE(n->pprev, &prev->next);
+	WRITE_ONCE(n->next, prev->next);
+	WRITE_ONCE(prev->next, n);
+	WRITE_ONCE(n->pprev, &prev->next);
 
-		if (n->next)
-			WRITE_ONCE(n->next->pprev, &n->next);
-	}
+	if (n->next)
+		WRITE_ONCE(n->next->pprev, &n->next);
 }
 
 /**
@@ -1182,24 +1184,18 @@ static inline void hlist_add_behind(struct hlist_node *n,
  * The point of this is to allow things like hlist_del() to work correctly
  * in cases where there is no list.
  */
-static inline void hlist_add_fake(struct hlist_node *n)
+__unsafe static inline void hlist_add_fake(struct hlist_node *n)
 {
-	__unsafe { n->pprev = &n->next; }
+	n->pprev = &n->next;
 }
 
 /**
  * hlist_fake: Is this node a fake hlist?
  * @h: Node to check for being a self-referential fake hlist.
  */
-static inline bool hlist_fake(struct hlist_node *h)
+__unsafe static inline bool hlist_fake(struct hlist_node *h)
 {
-#ifdef __SAFE_C__
-	bool __ret;
-	__unsafe { __ret = (h->pprev == &h->next); }
-	return __ret;
-#else
 	return h->pprev == &h->next;
-#endif
 }
 
 /**
@@ -1210,16 +1206,10 @@ static inline bool hlist_fake(struct hlist_node *h)
  * Check whether the node is the only node of the head without
  * accessing head, thus avoiding unnecessary cache misses.
  */
-static inline bool
+__unsafe static inline bool
 hlist_is_singular_node(struct hlist_node *n, struct hlist_head *h)
 {
-#ifdef __SAFE_C__
-	bool __ret;
-	__unsafe { __ret = (!n->next && n->pprev == &h->first); }
-	return __ret;
-#else
 	return !n->next && n->pprev == &h->first;
-#endif
 }
 
 /**
@@ -1230,15 +1220,13 @@ hlist_is_singular_node(struct hlist_node *n, struct hlist_head *h)
  * Move a list from one list head to another. Fixup the pprev
  * reference of the first entry if it exists.
  */
-static inline void hlist_move_list(struct hlist_head *old,
+__unsafe static inline void hlist_move_list(struct hlist_head *old,
 				   struct hlist_head *new)
 {
-	__unsafe {
-		new->first = old->first;
-		if (new->first)
-			WRITE_ONCE(new->first->pprev, &new->first);
-		old->first = NULL;
-	}
+	new->first = old->first;
+	if (new->first)
+		WRITE_ONCE(new->first->pprev, &new->first);
+	old->first = NULL;
 }
 
 /**
@@ -1249,20 +1237,18 @@ static inline void hlist_move_list(struct hlist_head *old,
  *
  * @to can be empty, @from must contain at least @last.
  */
-static inline void hlist_splice_init(struct hlist_head *from,
+__unsafe static inline void hlist_splice_init(struct hlist_head *from,
 				     struct hlist_node *last,
 				     struct hlist_head *to)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		if (to->first)
-			WRITE_ONCE(to->first->pprev, &last->next);
-		last->next = to->first;
-		to->first = from->first;
-		if (from->first)
-			WRITE_ONCE(from->first->pprev, &to->first);
-		from->first = NULL;
-	}
+	if (to->first)
+		WRITE_ONCE(to->first->pprev, &last->next);
+	last->next = to->first;
+	to->first = from->first;
+	if (from->first)
+		WRITE_ONCE(from->first->pprev, &to->first);
+	from->first = NULL;
 #else
 	if (to->first)
 		WRITE_ONCE(to->first->pprev, &last->next);
@@ -1338,8 +1324,10 @@ static inline size_t hlist_count_nodes(struct hlist_head *head)
 	struct hlist_node *pos;
 	size_t count = 0;
 
-	hlist_for_each(pos, head)
-		count++;
+	__unsafe {
+		hlist_for_each(pos, head)
+			count++;
+	}
 
 	return count;
 }

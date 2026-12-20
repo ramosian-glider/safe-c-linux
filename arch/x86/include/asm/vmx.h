@@ -698,7 +698,7 @@ enum vmx_l1d_flush_state {
 	VMENTER_L1D_FLUSH_NOT_REQUIRED,
 };
 
-extern enum vmx_l1d_flush_state l1tf_vmx_mitigation;
+__unsafe extern enum vmx_l1d_flush_state l1tf_vmx_mitigation;
 
 struct vmx_ve_information {
 	u32 exit_reason;

@@ -66,12 +66,17 @@ static int collect_syscall(struct task_struct *target, struct syscall_info *info
  *
  * Returns -%EAGAIN if @target does not remain blocked.
  */
+__unsafe static inline bool __safec_is_current(const struct task_struct *target)
+{
+	return target == current;
+}
+
 int task_current_syscall(struct task_struct *target, struct syscall_info *info)
 {
 	unsigned long ncsw;
 	unsigned int state;
 
-	if (target == current)
+	if (__safec_is_current(target))
 		return collect_syscall(target, info);
 
 	state = READ_ONCE(target->__state);

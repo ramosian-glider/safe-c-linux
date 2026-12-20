@@ -58,10 +58,7 @@ enum memcg_memory_event {
 	MEMCG_NR_MEMORY_EVENTS,
 };
 
-struct mem_cgroup_reclaim_cookie {
-	pg_data_t *pgdat;
-	int generation;
-};
+struct mem_cgroup_reclaim_cookie;
 
 #ifdef CONFIG_MEMCG
 
@@ -1602,19 +1599,7 @@ static inline struct lruvec *folio_lruvec_relock_irq(const struct folio *folio,
 	return folio_lruvec_lock_irq(folio);
 }
 
-/* Don't lock again iff folio's lruvec locked */
-static inline void folio_lruvec_relock_irqsave(const struct folio *folio,
-		struct lruvec **lruvecp, unsigned long *flags)
-{
-	if (*lruvecp) {
-		if (folio_matches_lruvec(folio, *lruvecp))
-			return;
 
-		lruvec_unlock_irqrestore(*lruvecp, *flags);
-	}
-
-	*lruvecp = folio_lruvec_lock_irqsave(folio, flags);
-}
 
 #ifdef CONFIG_CGROUP_WRITEBACK
 
@@ -2030,5 +2015,28 @@ static inline void memcg1_swapin(struct folio *folio)
 {
 }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct mem_cgroup_reclaim_cookie {
+	pg_data_t *pgdat;
+	int generation;
+};
+
+/* Don't lock again iff folio's lruvec locked */
+static inline void folio_lruvec_relock_irqsave(const struct folio *folio,
+		struct lruvec **lruvecp, unsigned long *flags)
+{
+	if (*lruvecp) {
+		if (folio_matches_lruvec(folio, *lruvecp))
+			return;
+
+		lruvec_unlock_irqrestore(*lruvecp, *flags);
+	}
+
+	*lruvecp = folio_lruvec_lock_irqsave(folio, flags);
+}
 
 #endif /* _LINUX_MEMCONTROL_H */

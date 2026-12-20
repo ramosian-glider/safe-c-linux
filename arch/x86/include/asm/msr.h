@@ -18,12 +18,12 @@
 struct msr_info {
 	u32			msr_no;
 	struct msr		reg;
-	struct msr __percpu	*msrs;
+	struct msr __percpu	*_Unchecked msrs;
 	int			err;
 };
 
 struct msr_regs_info {
-	u32 *regs;
+	u32 *_Unchecked regs;
 	int err;
 };
 
@@ -34,7 +34,7 @@ struct saved_msr {
 
 struct saved_msrs {
 	unsigned int num;
-	struct saved_msr *array;
+	struct saved_msr *_Unchecked array;
 };
 
 /*
@@ -63,28 +63,24 @@ static inline void do_trace_rdpmc(u32 msr, u64 val, int failed) {}
  * think of extending them - you will be slapped with a stinking trout or a frozen
  * shark will reach you, wherever you are! You've been warned.
  */
-static __always_inline u64 __rdmsr(u32 msr)
+__unsafe static __always_inline u64 __rdmsr(u32 msr)
 {
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
-	__unsafe {
-		asm volatile("1: rdmsr\n"
-			     "2:\n"
-			     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_RDMSR)
-			     : EAX_EDX_RET(val, low, high) : "c" (msr));
-	}
+	asm volatile("1: rdmsr\n"
+		     "2:\n"
+		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_RDMSR)
+		     : EAX_EDX_RET(val, low, high) : "c" (msr));
 
 	return EAX_EDX_VAL(val, low, high);
 }
 
-static __always_inline void __wrmsrq(u32 msr, u64 val)
+__unsafe static __always_inline void __wrmsrq(u32 msr, u64 val)
 {
-	__unsafe {
-		asm volatile("1: wrmsr\n"
-			     "2:\n"
-			     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_WRMSR)
-			     : : "c" (msr), "a" ((u32)val), "d" ((u32)(val >> 32)) : "memory");
-	}
+	asm volatile("1: wrmsr\n"
+		     "2:\n"
+		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_WRMSR)
+		     : : "c" (msr), "a" ((u32)val), "d" ((u32)(val >> 32)) : "memory");
 }
 
 #define native_rdmsr(msr, val1, val2)			\
@@ -117,31 +113,32 @@ static inline u64 native_read_msr(u32 msr)
 	return val;
 }
 
-static inline int native_read_msr_safe(u32 msr, u64 *p)
+__unsafe static __always_inline int __native_read_msr_safe_asm(u32 msr, u64 *val_out)
 {
 	int err;
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
 #ifdef __SAFE_C__
 	err = 0;
-	__unsafe {
-		asm volatile("1: rdmsr ; xor %[err],%[err]\n"
-			     "2:\n\t"
-			     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_RDMSR_SAFE, %[err])
-			     : [err] "=r" (err), EAX_EDX_RET(val, low, high)
-			     : "c" (msr));
-	}
-#else
+#endif
 	asm volatile("1: rdmsr ; xor %[err],%[err]\n"
 		     "2:\n\t"
 		     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_RDMSR_SAFE, %[err])
 		     : [err] "=r" (err), EAX_EDX_RET(val, low, high)
 		     : "c" (msr));
-#endif
-	if (tracepoint_enabled(read_msr))
-		do_trace_read_msr(msr, EAX_EDX_VAL(val, low, high), err);
+	*val_out = EAX_EDX_VAL(val, low, high);
+	return err;
+}
 
-	*p = EAX_EDX_VAL(val, low, high);
+static inline int native_read_msr_safe(u32 msr, u64 *p)
+{
+	u64 val;
+	int err = __native_read_msr_safe_asm(msr, &val);
+
+	if (tracepoint_enabled(read_msr))
+		do_trace_read_msr(msr, val, err);
+
+	*p = val;
 
 	return err;
 }
@@ -155,29 +152,27 @@ static inline void notrace native_write_msr(u32 msr, u64 val)
 		do_trace_write_msr(msr, val, 0);
 }
 
-/* Can be uninlined because referenced by paravirt */
-static inline int notrace native_write_msr_safe(u32 msr, u64 val)
+__unsafe static __always_inline int notrace __native_write_msr_safe_asm(u32 msr, u64 val)
 {
 	int err;
 
 #ifdef __SAFE_C__
 	err = 0;
-	__unsafe {
-		asm volatile("1: wrmsr ; xor %[err],%[err]\n"
-			     "2:\n\t"
-			     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_WRMSR_SAFE, %[err])
-			     : [err] "=a" (err)
-			     : "c" (msr), "0" ((u32)val), "d" ((u32)(val >> 32))
-			     : "memory");
-	}
-#else
+#endif
 	asm volatile("1: wrmsr ; xor %[err],%[err]\n"
 		     "2:\n\t"
 		     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_WRMSR_SAFE, %[err])
 		     : [err] "=a" (err)
 		     : "c" (msr), "0" ((u32)val), "d" ((u32)(val >> 32))
 		     : "memory");
-#endif
+	return err;
+}
+
+/* Can be uninlined because referenced by paravirt */
+static inline int notrace native_write_msr_safe(u32 msr, u64 val)
+{
+	int err = __native_write_msr_safe_asm(msr, val);
+
 	if (tracepoint_enabled(write_msr))
 		do_trace_write_msr(msr, val, err);
 	return err;
@@ -186,16 +181,21 @@ static inline int notrace native_write_msr_safe(u32 msr, u64 val)
 extern int rdmsr_safe_regs(u32 regs[8]);
 extern int wrmsr_safe_regs(u32 regs[8]);
 
-static inline u64 native_read_pmc(int counter)
+__unsafe static __always_inline u64 __native_read_pmc_asm(int counter)
 {
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
-	__unsafe {
-		asm volatile("rdpmc" : EAX_EDX_RET(val, low, high) : "c" (counter));
-	}
-	if (tracepoint_enabled(rdpmc))
-		do_trace_rdpmc(counter, EAX_EDX_VAL(val, low, high), 0);
+	asm volatile("rdpmc" : EAX_EDX_RET(val, low, high) : "c" (counter));
 	return EAX_EDX_VAL(val, low, high);
+}
+
+static inline u64 native_read_pmc(int counter)
+{
+	u64 val = __native_read_pmc_asm(counter);
+
+	if (tracepoint_enabled(rdpmc))
+		do_trace_rdpmc(counter, val, 0);
+	return val;
 }
 
 #ifdef CONFIG_PARAVIRT_XXL
@@ -260,17 +260,15 @@ static __always_inline u64 rdpmc(int counter)
 #define ASM_WRMSRNS _ASM_BYTES(0x0f,0x01,0xc6)
 
 /* Non-serializing WRMSR, when available.  Falls back to a serializing WRMSR. */
-static __always_inline void wrmsrns(u32 msr, u64 val)
+__unsafe static __always_inline void wrmsrns(u32 msr, u64 val)
 {
 	/*
 	 * WRMSR is 2 bytes.  WRMSRNS is 3 bytes.  Pad WRMSR with a redundant
 	 * DS prefix to avoid a trailing NOP.
 	 */
-	__unsafe {
-		asm volatile("1: " ALTERNATIVE("ds wrmsr", ASM_WRMSRNS, X86_FEATURE_WRMSRNS)
-			     "2: " _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_WRMSR)
-			     : : "c" (msr), "a" ((u32)val), "d" ((u32)(val >> 32)));
-	}
+	asm volatile("1: " ALTERNATIVE("ds wrmsr", ASM_WRMSRNS, X86_FEATURE_WRMSRNS)
+		     "2: " _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_WRMSR)
+		     : : "c" (msr), "a" ((u32)val), "d" ((u32)(val >> 32)));
 }
 
 /*
@@ -306,12 +304,12 @@ static inline int wrmsrq_on_cpu(unsigned int cpu, u32 msr_no, u64 q)
 	wrmsrq(msr_no, q);
 	return 0;
 }
-static inline void rdmsr_on_cpus(const struct cpumask *m, u32 msr_no,
+__unsafe static inline void rdmsr_on_cpus(const struct cpumask *m, u32 msr_no,
 				struct msr __percpu *msrs)
 {
 	rdmsrq_on_cpu(0, msr_no, raw_cpu_ptr(&msrs->q));
 }
-static inline void wrmsr_on_cpus(const struct cpumask *m, u32 msr_no,
+__unsafe static inline void wrmsr_on_cpus(const struct cpumask *m, u32 msr_no,
 				struct msr __percpu *msrs)
 {
 	wrmsrq_on_cpu(0, msr_no, raw_cpu_read(msrs->q));

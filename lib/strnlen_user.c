@@ -7,6 +7,36 @@
 
 #include <asm/word-at-a-time.h>
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline const char __user *__null_terminated
+__safec_masked_user_read_begin(const char __user *str)
+{
+	const void __user *__single rstr =
+		__unsafe_forge_single(const void __user *, (unsigned long)str);
+	return __unsafe_forge_null_terminated(const char __user *,
+		masked_user_read_access_begin(rstr));
+}
+
+__unsafe static __always_inline bool
+__safec_user_read_begin(const char __user *str, unsigned long max)
+{
+	const void __user *__single rstr =
+		__unsafe_forge_single(const void __user *, (unsigned long)str);
+	return user_read_access_begin(rstr, max);
+}
+
+__unsafe static __always_inline void __safec_user_read_end(void)
+{
+	user_read_access_end();
+}
+
+__unsafe static __always_inline unsigned long
+__safec_untagged_user_addr(const char __user *str)
+{
+	return (unsigned long)untagged_addr(str);
+}
+#endif
+
 /*
  * Do a strnlen, return length of string *with* final '\0'.
  * 'count' is the user-supplied count, while 'max' is the
@@ -20,7 +50,7 @@
  * if it fits in a aligned 'long'. The caller needs to check
  * the return value against "> max".
  */
-static __always_inline long do_strnlen_user(const char __user *src, unsigned long count, unsigned long max)
+__unsafe static __always_inline long do_strnlen_user(const char __user *src, unsigned long count, unsigned long max)
 {
 	const struct word_at_a_time constants = WORD_AT_A_TIME_CONSTANTS;
 	unsigned long align, res = 0;
@@ -39,9 +69,7 @@ static __always_inline long do_strnlen_user(const char __user *src, unsigned lon
 	saddr -= align;
 	max += align;
 
-	__unsafe {
-		up = __unsafe_forge_single(unsigned long __user *, saddr);
-	}
+	up = __unsafe_forge_single(unsigned long __user *, saddr);
 	unsafe_get_user(c, up, efault);
 #else
 	src -= align;
@@ -64,10 +92,8 @@ static __always_inline long do_strnlen_user(const char __user *src, unsigned lon
 			break;
 		max -= sizeof(unsigned long);
 #ifdef __SAFE_C__
-		__unsafe {
-			up = __unsafe_forge_single(unsigned long __user *,
-						   saddr + res);
-		}
+		up = __unsafe_forge_single(unsigned long __user *,
+					   saddr + res);
 		unsafe_get_user(c, up, efault);
 #else
 		unsafe_get_user(c, (unsigned long __user *)(src+res), efault);
@@ -122,24 +148,24 @@ long strnlen_user(const char __user *str, long count)
 		long retval;
 
 #ifdef __SAFE_C__
-		const void __user *__single rstr;
+		const char __user *mstr = __safec_masked_user_read_begin(str);
 
-		__unsafe {
-			rstr = __unsafe_forge_single(const void __user *,
-						     (unsigned long)str);
-			str = __unsafe_forge_null_terminated(const char __user *,
-				masked_user_read_access_begin(rstr));
-		}
+		retval = do_strnlen_user(mstr, count, count);
+		__safec_user_read_end();
 #else
 		str = masked_user_read_access_begin(str);
-#endif
 		retval = do_strnlen_user(str, count, count);
 		user_read_access_end();
+#endif
 		return retval;
 	}
 
 	max_addr = TASK_SIZE_MAX;
+#ifdef __SAFE_C__
+	src_addr = __safec_untagged_user_addr(str);
+#else
 	src_addr = (unsigned long)untagged_addr(str);
+#endif
 	if (likely(src_addr < max_addr)) {
 		unsigned long max = max_addr - src_addr;
 		long retval;
@@ -152,20 +178,18 @@ long strnlen_user(const char __user *str, long count)
 			max = count;
 
 #ifdef __SAFE_C__
-		const void __user *__single rstr;
-
-		__unsafe {
-			rstr = __unsafe_forge_single(const void __user *,
-						     (unsigned long)str);
+		if (__safec_user_read_begin(str, max)) {
+			retval = do_strnlen_user(str, count, max);
+			__safec_user_read_end();
+			return retval;
 		}
-		if (user_read_access_begin(rstr, max)) {
 #else
 		if (user_read_access_begin(str, max)) {
-#endif
 			retval = do_strnlen_user(str, count, max);
 			user_read_access_end();
 			return retval;
 		}
+#endif
 	}
 	return 0;
 }

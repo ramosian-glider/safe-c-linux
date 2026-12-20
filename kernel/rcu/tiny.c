@@ -83,7 +83,8 @@ static void rcu_do_enqueue(struct rcu_head *head, rcu_callback_t func)
 
 	if (debug_rcu_head_queue(head)) {
 		if (atomic_inc_return(&doublefrees) < 4) {
-			pr_err("%s(): Double-freed CB %p->%pS()!!!  ", __func__, head, head->func);
+			pr_err("%s(): Double-freed CB %p->%pS()!!!  ",
+			       (const char *__null_terminated)__func__, head, head->func);
 			__unsafe { mem_dump_obj(head); }
 		}
 		return;

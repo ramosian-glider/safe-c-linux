@@ -111,12 +111,11 @@ struct node {
 	struct list_head access_list;
 #ifdef CONFIG_HMEM_REPORTING
 	struct list_head cache_attrs;
-	struct device *cache_dev;
+	struct device *_Unchecked cache_dev;
 #endif
 };
 
 struct memory_block;
-extern struct node *node_devices[];
 
 #if defined(CONFIG_MEMORY_HOTPLUG) && defined(CONFIG_NUMA)
 void register_memory_blocks_under_node_hotplug(int nid, unsigned long start_pfn,
@@ -209,5 +208,11 @@ static inline void unregister_memory_block_under_nodes(struct memory_block *mem_
 #endif
 
 #define to_node(device) container_of(device, struct node, dev)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct node *node_devices[];
 
 #endif /* _LINUX_NODE_H_ */

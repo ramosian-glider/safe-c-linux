@@ -48,7 +48,7 @@ struct xz_dec_bcj {
 	uint32_t x86_prev_mask;
 
 	/* Temporary space to hold the variables from struct xz_buf */
-	uint8_t *out;
+	uint8_t *_Unchecked out;
 	size_t out_pos;
 	size_t out_size;
 
@@ -77,8 +77,36 @@ struct xz_dec_bcj {
 
 #ifdef __SAFE_C__
 #define bcj_u8p(p) ((uint8_t *__unsafe_indexable)(p))
+
+__unsafe static __always_inline uint32_t
+bcj_get_le32(const uint8_t *__unsafe_indexable p)
+{
+	return get_unaligned_le32(__unsafe_forge_single(const void *, p));
+}
+
+__unsafe static __always_inline void
+bcj_put_le32(uint32_t v, uint8_t *__unsafe_indexable p)
+{
+	put_unaligned_le32(v, __unsafe_forge_single(void *, p));
+}
+
+__unsafe static __always_inline uint32_t
+bcj_get_be32(const uint8_t *__unsafe_indexable p)
+{
+	return get_unaligned_be32(__unsafe_forge_single(const void *, p));
+}
+
+__unsafe static __always_inline void
+bcj_put_be32(uint32_t v, uint8_t *__unsafe_indexable p)
+{
+	put_unaligned_be32(v, __unsafe_forge_single(void *, p));
+}
 #else
 #define bcj_u8p(p) (p)
+#define bcj_get_le32(p) get_unaligned_le32(p)
+#define bcj_put_le32(v, p) put_unaligned_le32(v, p)
+#define bcj_get_be32(p) get_unaligned_be32(p)
+#define bcj_put_be32(v, p) put_unaligned_be32(v, p)
 #endif
 
 #ifdef XZ_DEC_X86
@@ -134,7 +162,7 @@ static size_t bcj_x86(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, siz
 		prev_pos = i;
 
 		if (bcj_x86_test_msbyte(buf[i + 4])) {
-			src = get_unaligned_le32(__unsafe_forge_single(const void *, buf + i + 1));
+			src = bcj_get_le32(buf + i + 1);
 			while (true) {
 				dest = src - (s->pos + (uint32_t)i + 5);
 				if (prev_mask == 0)
@@ -150,7 +178,7 @@ static size_t bcj_x86(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, siz
 
 			dest &= 0x01FFFFFF;
 			dest |= (uint32_t)0 - (dest & 0x01000000);
-			put_unaligned_le32(dest, __unsafe_forge_single(void *, buf + i + 1));
+			bcj_put_le32(dest, buf + i + 1);
 			i += 4;
 		} else {
 			prev_mask = (prev_mask << 1) | 1;
@@ -174,13 +202,13 @@ static size_t bcj_powerpc(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf,
 
 	__unsafe {
 	for (i = 0; i < size; i += 4) {
-		instr = get_unaligned_be32(__unsafe_forge_single(const void *, buf + i));
+		instr = bcj_get_be32(buf + i);
 		if ((instr & 0xFC000003) == 0x48000001) {
 			instr &= 0x03FFFFFC;
 			instr -= s->pos + (uint32_t)i;
 			instr &= 0x03FFFFFC;
 			instr |= 0x48000001;
-			put_unaligned_be32(instr, __unsafe_forge_single(void *, buf + i));
+			bcj_put_be32(instr, buf + i);
 		}
 	}
 
@@ -261,14 +289,14 @@ static size_t bcj_sparc(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, s
 
 	__unsafe {
 	for (i = 0; i < size; i += 4) {
-		instr = get_unaligned_be32(__unsafe_forge_single(const void *, buf + i));
+		instr = bcj_get_be32(buf + i);
 		if ((instr >> 22) == 0x100 || (instr >> 22) == 0x1FF) {
 			instr <<= 2;
 			instr -= s->pos + (uint32_t)i;
 			instr >>= 2;
 			instr = ((uint32_t)0x40000000 - (instr & 0x400000))
 					| 0x40000000 | (instr & 0x3FFFFF);
-			put_unaligned_be32(instr, __unsafe_forge_single(void *, buf + i));
+			bcj_put_be32(instr, buf + i);
 		}
 	}
 
@@ -288,13 +316,13 @@ static size_t bcj_arm64(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, s
 
 	__unsafe {
 	for (i = 0; i < size; i += 4) {
-		instr = get_unaligned_le32(__unsafe_forge_single(const void *, buf + i));
+		instr = bcj_get_le32(buf + i);
 
 		if ((instr >> 26) == 0x25) {
 			/* BL instruction */
 			addr = instr - ((s->pos + (uint32_t)i) >> 2);
 			instr = 0x94000000 | (addr & 0x03FFFFFF);
-			put_unaligned_le32(instr, __unsafe_forge_single(void *, buf + i));
+			bcj_put_le32(instr, buf + i);
 
 		} else if ((instr & 0x9F000000) == 0x90000000) {
 			/* ADRP instruction */
@@ -311,7 +339,7 @@ static size_t bcj_arm64(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, s
 			instr |= (addr & 0x03FFFC) << 3;
 			instr |= (0U - (addr & 0x020000)) & 0xE00000;
 
-			put_unaligned_le32(instr, __unsafe_forge_single(void *, buf + i));
+			bcj_put_le32(instr, buf + i);
 		}
 	}
 
@@ -373,7 +401,7 @@ static size_t bcj_riscv(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, s
 
 			if (instr & 0xE80) {
 				/* AUIPC's rd doesn't equal x0 or x2. */
-				instr2 = get_unaligned_le32(__unsafe_forge_single(const void *, buf + i + 4));
+				instr2 = bcj_get_le32(buf + i + 4);
 
 				if (((instr << 8) ^ (instr2 - 3)) & 0xF8003) {
 					i += 6 - 2;
@@ -394,7 +422,7 @@ static size_t bcj_riscv(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, s
 					continue;
 				}
 
-				addr = get_unaligned_be32(__unsafe_forge_single(const void *, buf + i + 4));
+				addr = bcj_get_be32(buf + i + 4);
 				addr -= s->pos + (uint32_t)i;
 
 				instr2 = (instr >> 12) | (addr << 20);
@@ -403,8 +431,8 @@ static size_t bcj_riscv(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, s
 					| ((addr + 0x800) & 0xFFFFF000);
 			}
 
-			put_unaligned_le32(instr, __unsafe_forge_single(void *, buf + i));
-			put_unaligned_le32(instr2, __unsafe_forge_single(void *, buf + i + 4));
+			bcj_put_le32(instr, buf + i);
+			bcj_put_le32(instr2, buf + i + 4);
 
 			i += 8 - 2;
 		}
@@ -424,14 +452,11 @@ static size_t bcj_riscv(struct xz_dec_bcj *s, uint8_t *__unsafe_indexable buf, s
  * avoid pointers to static data (at least on x86).
  */
 static void bcj_apply(struct xz_dec_bcj *s,
-		      uint8_t *__unsafe_indexable buf,
-		      size_t *pos, size_t size)
+			       uint8_t *__unsafe_indexable buf,
+			       size_t *pos, size_t size)
 {
 	size_t filtered;
 
-#ifdef __SAFE_C__
-	__unsafe {
-#endif
 	buf += *pos;
 	size -= *pos;
 
@@ -479,9 +504,6 @@ static void bcj_apply(struct xz_dec_bcj *s,
 
 	*pos += filtered;
 	s->pos += filtered;
-#ifdef __SAFE_C__
-	}
-#endif
 }
 
 /*
@@ -489,16 +511,14 @@ static void bcj_apply(struct xz_dec_bcj *s,
  * Move the remaining mixture of possibly filtered and unfiltered
  * data to the beginning of temp.
  */
-static void bcj_flush(struct xz_dec_bcj *s, struct xz_buf *b)
+__unsafe static void bcj_flush(struct xz_dec_bcj *s, struct xz_buf *b)
 {
 	size_t copy_size;
 
 	copy_size = min(s->temp.filtered, b->out_size - b->out_pos);
 #ifdef __SAFE_C__
-	__unsafe {
-		memcpy(__unsafe_forge_bidi_indexable(void *, bcj_u8p(b->out) + b->out_pos, copy_size),
-		       s->temp.buf, copy_size);
-	}
+	memcpy(__unsafe_forge_bidi_indexable(void *, bcj_u8p(b->out) + b->out_pos, copy_size),
+	       s->temp.buf, copy_size);
 #else
 	memcpy(b->out + b->out_pos, s->temp.buf, copy_size);
 #endif
@@ -507,6 +527,48 @@ static void bcj_flush(struct xz_dec_bcj *s, struct xz_buf *b)
 	s->temp.filtered -= copy_size;
 	s->temp.size -= copy_size;
 	memmove(s->temp.buf, s->temp.buf + copy_size, s->temp.size);
+}
+
+__unsafe static inline void bcj_copy_to_out(struct xz_buf *b, const uint8_t *src, size_t n)
+{
+#ifdef __SAFE_C__
+	memcpy(__unsafe_forge_bidi_indexable(void *, bcj_u8p(b->out) + b->out_pos, n),
+	       src, n);
+#else
+	memcpy(b->out + b->out_pos, src, n);
+#endif
+}
+
+__unsafe static inline void bcj_copy_to_temp(uint8_t *dst, const struct xz_buf *b, size_t n)
+{
+#ifdef __SAFE_C__
+	memcpy(dst,
+	       __unsafe_forge_bidi_indexable(const void *, bcj_u8p(b->out) + b->out_pos, n),
+	       n);
+#else
+	memcpy(dst, b->out + b->out_pos, n);
+#endif
+}
+
+static inline void bcj_apply_out(struct xz_dec_bcj *s,
+				 const struct xz_buf *b,
+				 size_t *out_start)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		bcj_apply(s, bcj_u8p(b->out), out_start, b->out_pos);
+	}
+#else
+	bcj_apply(s, b->out, out_start, b->out_pos);
+#endif
+}
+
+__unsafe static inline void bcj_apply_temp(struct xz_dec_bcj *s)
+{
+	size_t filtered = s->temp.filtered;
+
+	bcj_apply(s, s->temp.buf, &filtered, s->temp.size);
+	s->temp.filtered = filtered;
 }
 
 /*
@@ -547,14 +609,7 @@ enum xz_ret xz_dec_bcj_run(struct xz_dec_bcj *s, struct xz_dec_lzma2 *lzma2,
 	 */
 	if (s->temp.size < b->out_size - b->out_pos || s->temp.size == 0) {
 		out_start = b->out_pos;
-#ifdef __SAFE_C__
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *, bcj_u8p(b->out) + b->out_pos, s->temp.size),
-			       s->temp.buf, s->temp.size);
-		}
-#else
-		memcpy(b->out + b->out_pos, s->temp.buf, s->temp.size);
-#endif
+		bcj_copy_to_out(b, s->temp.buf, s->temp.size);
 		b->out_pos += s->temp.size;
 
 		s->ret = xz_dec_lzma2_run(lzma2, b);
@@ -562,13 +617,7 @@ enum xz_ret xz_dec_bcj_run(struct xz_dec_bcj *s, struct xz_dec_lzma2 *lzma2,
 				&& (s->ret != XZ_OK || s->single_call))
 			return s->ret;
 
-#ifdef __SAFE_C__
-		__unsafe {
-			bcj_apply(s, bcj_u8p(b->out), &out_start, b->out_pos);
-		}
-#else
-		bcj_apply(s, b->out, &out_start, b->out_pos);
-#endif
+		bcj_apply_out(s, b, &out_start);
 
 		/*
 		 * As an exception, if the next filter returned XZ_STREAM_END,
@@ -580,15 +629,7 @@ enum xz_ret xz_dec_bcj_run(struct xz_dec_bcj *s, struct xz_dec_lzma2 *lzma2,
 
 		s->temp.size = b->out_pos - out_start;
 		b->out_pos -= s->temp.size;
-#ifdef __SAFE_C__
-		__unsafe {
-			memcpy(s->temp.buf,
-			       __unsafe_forge_bidi_indexable(const void *, bcj_u8p(b->out) + b->out_pos, s->temp.size),
-			       s->temp.size);
-		}
-#else
-		memcpy(s->temp.buf, b->out + b->out_pos, s->temp.size);
-#endif
+		bcj_copy_to_temp(s->temp.buf, b, s->temp.size);
 
 		/*
 		 * If there wasn't enough input to the next filter to fill
@@ -626,9 +667,7 @@ enum xz_ret xz_dec_bcj_run(struct xz_dec_bcj *s, struct xz_dec_lzma2 *lzma2,
 		if (s->ret != XZ_OK && s->ret != XZ_STREAM_END)
 			return s->ret;
 
-		__unsafe {
-			bcj_apply(s, s->temp.buf, &s->temp.filtered, s->temp.size);
-		}
+		bcj_apply_temp(s);
 
 		/*
 		 * If the next filter returned XZ_STREAM_END, we mark that
@@ -646,7 +685,7 @@ enum xz_ret xz_dec_bcj_run(struct xz_dec_bcj *s, struct xz_dec_lzma2 *lzma2,
 	return s->ret;
 }
 
-struct xz_dec_bcj *__safec_nullable xz_dec_bcj_create(bool single_call)
+__unsafe struct xz_dec_bcj *__safec_nullable xz_dec_bcj_create(bool single_call)
 {
 	struct xz_dec_bcj *__safec_nullable s = kmalloc_obj(*s);
 	if (s != NULL)

@@ -2,3 +2,5 @@
 
 obj-$(CONFIG_KVM_AMD_SEV) += sev.o
 obj-$(CONFIG_CPU_SUP_AMD) += cmdline.o
+
+SAFEC_OWNERSHIP_cmdline.o := y

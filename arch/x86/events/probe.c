@@ -12,6 +12,18 @@ not_visible(struct kobject *kobj, struct attribute *attr, int i)
 	return 0;
 }
 
+__unsafe static inline void
+__probe_set_visible(struct attribute_group *grp, bool visible)
+{
+	grp->is_visible = visible ? NULL : not_visible;
+}
+
+__unsafe static inline bool
+__probe_test(const struct perf_msr *m, int bit, void *_Unchecked __safec_nullable data)
+{
+	return m->test(bit, (void *)data);
+}
+
 /*
  * Accepts msr[] array with non populated entries as long as either
  * msr[i].msr is 0 or msr[i].grp is NULL. Note that the default sysfs
@@ -29,20 +41,20 @@ perf_msr_probe(struct perf_msr *__safec_counted_by(cnt) msr, int cnt, bool zero,
 
 	for (bit = 0; bit < cnt; bit++) {
 		if (!msr[bit].no_check) {
-			struct attribute_group *grp = msr[bit].grp;
+			struct attribute_group *__safec_nullable grp = msr[bit].grp;
 			u64 mask;
 
 			/* skip entry with no group */
 			if (!grp)
 				continue;
 
-			grp->is_visible = not_visible;
+			__probe_set_visible(grp, false);
 
 			/* skip unpopulated entry */
 			if (!msr[bit].msr)
 				continue;
 
-			if (msr[bit].test && !msr[bit].test(bit, data))
+			if (msr[bit].test && !__probe_test(&msr[bit], bit, data))
 				continue;
 			/* Virt sucks; you cannot tell if a R/O MSR is present :/ */
 			if (rdmsrq_safe(msr[bit].msr, &val))
@@ -55,7 +67,7 @@ perf_msr_probe(struct perf_msr *__safec_counted_by(cnt) msr, int cnt, bool zero,
 			if (!zero && !(val & mask))
 				continue;
 
-			grp->is_visible = NULL;
+			__probe_set_visible(grp, true);
 		}
 		avail |= BIT(bit);
 	}

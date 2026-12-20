@@ -51,88 +51,7 @@ enum probe_type {
 	PROBE_FORCE_SYNCHRONOUS,
 };
 
-/**
- * struct device_driver - The basic device driver structure
- * @name:	Name of the device driver.
- * @bus:	The bus which the device of this driver belongs to.
- * @owner:	The module owner.
- * @mod_name:	Used for built-in modules.
- * @suppress_bind_attrs: Disables bind/unbind via sysfs.
- * @probe_type:	Type of the probe (synchronous or asynchronous) to use.
- * @of_match_table: The open firmware table.
- * @acpi_match_table: The ACPI match table.
- * @probe:	Called to query the existence of a specific device,
- *		whether this driver can work with it, and bind the driver
- *		to a specific device.
- * @sync_state:	Called to sync device state to software state after all the
- *		state tracking consumers linked to this device (present at
- *		the time of late_initcall) have successfully bound to a
- *		driver. If the device has no consumers, this function will
- *		be called at late_initcall_sync level. If the device has
- *		consumers that are never bound to a driver, this function
- *		will never get called until they do.
- * @remove:	Called when the device is removed from the system to
- *		unbind a device from this driver.
- * @shutdown:	Called at shut-down time to quiesce the device.
- * @suspend:	Called to put the device to sleep mode. Usually to a
- *		low power state.
- * @resume:	Called to bring a device from sleep mode.
- * @groups:	Default attributes that get created by the driver core
- *		automatically.
- * @dev_groups:	Additional attributes attached to device instance once
- *		it is bound to the driver.
- * @pm:		Power management operations of the device which matched
- *		this driver.
- * @coredump:	Called when sysfs entry is written to. The device driver
- *		is expected to call the dev_coredump API resulting in a
- *		uevent.
- * @p:		Driver core's private data, no one other than the driver
- *		core can touch this.
- * @p_cb:	Callbacks private to the driver core; no one other than the
- *		driver core is allowed to touch this.
- *
- * The device driver-model tracks all of the drivers known to the system.
- * The main reason for this tracking is to enable the driver core to match
- * up drivers with new devices. Once drivers are known objects within the
- * system, however, a number of other things become possible. Device drivers
- * can export information and configuration variables that are independent
- * of any specific device.
- */
-struct device_driver {
-	const char		*name;
-	const struct bus_type	*bus;
-
-	struct module		*__safec_nullable owner;
-	const char		*__safec_nullable mod_name;	/* used for built-in modules */
-
-	bool suppress_bind_attrs;	/* disables bind/unbind via sysfs */
-	enum probe_type probe_type;
-
-	const struct of_device_id	*__safec_nullable of_match_table;
-	const struct acpi_device_id	*__safec_nullable acpi_match_table;
-
-	int (*__safec_nullable probe) (struct device *dev);
-	void (*__safec_nullable sync_state)(struct device *dev);
-	int (*__safec_nullable remove) (struct device *dev);
-	void (*__safec_nullable shutdown) (struct device *dev);
-	int (*__safec_nullable suspend) (struct device *dev, pm_message_t state);
-	int (*__safec_nullable resume) (struct device *dev);
-	const struct attribute_group *const *__safec_nullable groups;
-	const struct attribute_group *const *__safec_nullable dev_groups;
-
-	const struct dev_pm_ops *__safec_nullable pm;
-	void (*__safec_nullable coredump) (struct device *dev);
-
-	struct driver_private *p;
-	struct {
-		/*
-		 * Called after remove() but before devres entries are released.
-		 * This is a Rust only callback.
-		 */
-		void (*__safec_nullable post_unbind_rust)(struct device *dev);
-	} p_cb;
-};
-
+struct device_driver;
 
 int __must_check driver_register(struct device_driver *drv);
 void driver_unregister(struct device_driver *drv);
@@ -201,7 +120,8 @@ static inline struct device *__safec_nullable
 driver_find_device_by_of_node(const struct device_driver *drv,
 			      const struct device_node *__safec_nullable np)
 {
-	return driver_find_device(drv, NULL, np, device_match_of_node);
+	return driver_find_device(drv, NULL, __safec_of_node_data(np),
+				  device_match_of_node);
 }
 
 /**
@@ -214,7 +134,8 @@ static inline struct device *__safec_nullable
 driver_find_device_by_fwnode(struct device_driver *drv,
 			     const struct fwnode_handle *__safec_nullable fwnode)
 {
-	return driver_find_device(drv, NULL, fwnode, device_match_fwnode);
+	return driver_find_device(drv, NULL, __safec_fwnode_data(fwnode),
+				  device_match_fwnode);
 }
 
 /**
@@ -247,7 +168,8 @@ static inline struct device *__safec_nullable
 driver_find_device_by_acpi_dev(const struct device_driver *drv,
 			       const struct acpi_device *__safec_nullable adev)
 {
-	return driver_find_device(drv, NULL, adev, device_match_acpi_dev);
+	return driver_find_device(drv, NULL, __safec_acpi_dev_data(adev),
+				  device_match_acpi_dev);
 }
 #else
 static inline struct device *__safec_nullable
@@ -341,5 +263,90 @@ static void __exit __driver##_exit(void) \
 } \
 module_exit(__driver##_exit)
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * struct device_driver - The basic device driver structure
+ * @name:	Name of the device driver.
+ * @bus:	The bus which the device of this driver belongs to.
+ * @owner:	The module owner.
+ * @mod_name:	Used for built-in modules.
+ * @suppress_bind_attrs: Disables bind/unbind via sysfs.
+ * @probe_type:	Type of the probe (synchronous or asynchronous) to use.
+ * @of_match_table: The open firmware table.
+ * @acpi_match_table: The ACPI match table.
+ * @probe:	Called to query the existence of a specific device,
+ *		whether this driver can work with it, and bind the driver
+ *		to a specific device.
+ * @sync_state:	Called to sync device state to software state after all the
+ *		state tracking consumers linked to this device (present at
+ *		the time of late_initcall) have successfully bound to a
+ *		driver. If the device has no consumers, this function will
+ *		be called at late_initcall_sync level. If the device has
+ *		consumers that are never bound to a driver, this function
+ *		will never get called until they do.
+ * @remove:	Called when the device is removed from the system to
+ *		unbind a device from this driver.
+ * @shutdown:	Called at shut-down time to quiesce the device.
+ * @suspend:	Called to put the device to sleep mode. Usually to a
+ *		low power state.
+ * @resume:	Called to bring a device from sleep mode.
+ * @groups:	Default attributes that get created by the driver core
+ *		automatically.
+ * @dev_groups:	Additional attributes attached to device instance once
+ *		it is bound to the driver.
+ * @pm:		Power management operations of the device which matched
+ *		this driver.
+ * @coredump:	Called when sysfs entry is written to. The device driver
+ *		is expected to call the dev_coredump API resulting in a
+ *		uevent.
+ * @p:		Driver core's private data, no one other than the driver
+ *		core can touch this.
+ * @p_cb:	Callbacks private to the driver core; no one other than the
+ *		driver core is allowed to touch this.
+ *
+ * The device driver-model tracks all of the drivers known to the system.
+ * The main reason for this tracking is to enable the driver core to match
+ * up drivers with new devices. Once drivers are known objects within the
+ * system, however, a number of other things become possible. Device drivers
+ * can export information and configuration variables that are independent
+ * of any specific device.
+ */
+struct device_driver {
+	const char		*name;
+	const struct bus_type	*bus;
+
+	struct module		*__safec_nullable owner;
+	const char		*__safec_nullable mod_name;	/* used for built-in modules */
+
+	bool suppress_bind_attrs;	/* disables bind/unbind via sysfs */
+	enum probe_type probe_type;
+
+	const struct of_device_id	*__safec_nullable of_match_table;
+	const struct acpi_device_id	*__safec_nullable acpi_match_table;
+
+	int (*__safec_nullable probe) (struct device *dev);
+	void (*__safec_nullable sync_state)(struct device *dev);
+	int (*__safec_nullable remove) (struct device *dev);
+	void (*__safec_nullable shutdown) (struct device *dev);
+	int (*__safec_nullable suspend) (struct device *dev, pm_message_t state);
+	int (*__safec_nullable resume) (struct device *dev);
+	const struct attribute_group *const *__safec_nullable groups;
+	const struct attribute_group *const *__safec_nullable dev_groups;
+
+	const struct dev_pm_ops *__safec_nullable pm;
+	void (*__safec_nullable coredump) (struct device *dev);
+
+	struct driver_private *p;
+	struct {
+		/*
+		 * Called after remove() but before devres entries are released.
+		 * This is a Rust only callback.
+		 */
+		void (*__safec_nullable post_unbind_rust)(struct device *dev);
+	} p_cb;
+};
 
 #endif	/* _DEVICE_DRIVER_H_ */

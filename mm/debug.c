@@ -27,7 +27,7 @@
 #define EM(a, b)	b,
 #define EMe(a, b)	b
 
-const char *migrate_reason_names[MR_TYPES] = {
+const char *__null_terminated const migrate_reason_names[MR_TYPES] = {
 	MIGRATE_REASON
 };
 
@@ -48,7 +48,7 @@ const struct trace_print_flags vmaflag_names[] = {
 
 #define DEF_PAGETYPE_NAME(_name) [PGTY_##_name - 0xf0] =  __stringify(_name)
 
-static const char *page_type_names[] = {
+static const char *__null_terminated __safec_nullable const page_type_names[] = {
 	DEF_PAGETYPE_NAME(slab),
 	DEF_PAGETYPE_NAME(hugetlb),
 	DEF_PAGETYPE_NAME(offline),
@@ -58,14 +58,34 @@ static const char *page_type_names[] = {
 	DEF_PAGETYPE_NAME(unaccepted),
 };
 
-static const char *page_type_name(unsigned int page_type)
+static const char *__null_terminated _Static page_type_name(unsigned int page_type)
 {
 	unsigned i = (page_type >> 24) - 0xf0;
+	const char *__null_terminated __safec_nullable name;
 
 	if (i >= ARRAY_SIZE(page_type_names))
 		return "unknown";
-	return page_type_names[i];
+	name = page_type_names[i];
+	return name ? name : "unknown";
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__debug_print_hex_page(const struct page *page)
+{
+	print_hex_dump(KERN_WARNING, "raw: ", DUMP_PREFIX_NONE, 32,
+		       sizeof(unsigned long), page,
+		       sizeof(struct page), false);
+}
+
+__unsafe static __always_inline void
+__debug_print_hex_folio(const struct folio *folio)
+{
+	print_hex_dump(KERN_WARNING, "head: ", DUMP_PREFIX_NONE, 32,
+		       sizeof(unsigned long), folio,
+		       2 * sizeof(struct page), false);
+}
+#endif
 
 static void __dump_folio(const struct folio *folio, const struct page *page,
 		unsigned long pfn, unsigned long idx)
@@ -130,13 +150,21 @@ static void __dump_folio(const struct folio *folio, const struct page *page,
 				page_type_name(folio->page.page_type));
 	}
 
+#ifdef __SAFE_C__
+	__debug_print_hex_page(page);
+#else
 	print_hex_dump(KERN_WARNING, "raw: ", DUMP_PREFIX_NONE, 32,
 			sizeof(unsigned long), page,
 			sizeof(struct page), false);
+#endif
 	if (folio_test_large(folio))
+#ifdef __SAFE_C__
+		__debug_print_hex_folio(folio);
+#else
 		print_hex_dump(KERN_WARNING, "head: ", DUMP_PREFIX_NONE, 32,
 			sizeof(unsigned long), folio,
 			2 * sizeof(struct page), false);
+#endif
 }
 
 static void __dump_page(const struct page *page)

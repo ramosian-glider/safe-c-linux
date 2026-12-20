@@ -43,7 +43,7 @@ extern int uids_sysfs_init(void);
 
 extern struct user_struct *__safec_nullable find_user(kuid_t);
 
-extern struct user_struct root_user;
+extern struct user_struct root_user __unsafe;
 #define INIT_USER (&root_user)
 
 

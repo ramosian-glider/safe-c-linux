@@ -13,7 +13,7 @@
 /* associates an integer enumerator with a pattern string. */
 struct match_token {
 	int token;
-	const char *__safec_nullable pattern;
+	const char *_Static __safec_nullable pattern;
 };
 
 typedef struct match_token match_table_t[];
@@ -23,8 +23,8 @@ enum {MAX_OPT_ARGS = 3};
 
 /* Describe the location within a string of a substring */
 typedef struct {
-	char *from;
-	char *to;
+	char *_Unchecked from;
+	char *_Unchecked to;
 } substring_t;
 
 #ifdef __SAFE_C__

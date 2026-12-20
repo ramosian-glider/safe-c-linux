@@ -33,11 +33,18 @@ static __always_inline unsigned long fix_to_virt(const unsigned int idx)
 	return __fix_to_virt(idx);
 }
 
-static inline unsigned long virt_to_fix(const unsigned long vaddr)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline unsigned long virt_to_fix(const unsigned long vaddr)
 {
 	BUG_ON(vaddr >= FIXADDR_TOP || vaddr < FIXADDR_START);
 	return __virt_to_fix(vaddr);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /*
  * Provide some reasonable defaults for page flags.

@@ -30,7 +30,7 @@
  * perfectly legal to run concurrently with the _rcu list-traversal
  * primitives, such as hlist_nulls_for_each_entry_rcu().
  */
-static inline void hlist_nulls_del_init_rcu(struct hlist_nulls_node *n)
+__unsafe static inline void hlist_nulls_del_init_rcu(struct hlist_nulls_node *n)
 {
 	if (!hlist_nulls_unhashed(n)) {
 		__hlist_nulls_del(n);
@@ -85,12 +85,10 @@ static inline void hlist_nulls_del_init_rcu(struct hlist_nulls_node *n)
  * the _rcu list-traversal primitives, such as
  * hlist_nulls_for_each_entry().
  */
-static inline void hlist_nulls_del_rcu(struct hlist_nulls_node *n)
+__unsafe static inline void hlist_nulls_del_rcu(struct hlist_nulls_node *n)
 {
 	__hlist_nulls_del(n);
-	__unsafe {
-		WRITE_ONCE(n->pprev, __unsafe_forge_single(void *, LIST_POISON2));
-	}
+	WRITE_ONCE(n->pprev, __unsafe_forge_single(void *, LIST_POISON2));
 }
 
 /**
@@ -112,18 +110,16 @@ static inline void hlist_nulls_del_rcu(struct hlist_nulls_node *n)
  * problems on Alpha CPUs.  Regardless of the type of CPU, the
  * list-traversal primitive must be guarded by rcu_read_lock().
  */
-static inline void hlist_nulls_add_head_rcu(struct hlist_nulls_node *n,
+__unsafe static inline void hlist_nulls_add_head_rcu(struct hlist_nulls_node *n,
 					struct hlist_nulls_head *h)
 {
-	__unsafe {
-		struct hlist_nulls_node *__safec_nullable first = h->first;
+	struct hlist_nulls_node *__safec_nullable first = h->first;
 
-		WRITE_ONCE(n->next, first);
-		WRITE_ONCE(n->pprev, &h->first);
-		rcu_assign_pointer(hlist_nulls_first_rcu(h), n);
-		if (!is_a_nulls(first))
-			WRITE_ONCE(first->pprev, &n->next);
-	}
+	WRITE_ONCE(n->next, first);
+	WRITE_ONCE(n->pprev, &h->first);
+	rcu_assign_pointer(hlist_nulls_first_rcu(h), n);
+	if (!is_a_nulls(first))
+		WRITE_ONCE(first->pprev, &n->next);
 }
 
 /**
@@ -145,23 +141,21 @@ static inline void hlist_nulls_add_head_rcu(struct hlist_nulls_node *n,
  * problems on Alpha CPUs.  Regardless of the type of CPU, the
  * list-traversal primitive must be guarded by rcu_read_lock().
  */
-static inline void hlist_nulls_add_tail_rcu(struct hlist_nulls_node *n,
+__unsafe static inline void hlist_nulls_add_tail_rcu(struct hlist_nulls_node *n,
 					    struct hlist_nulls_head *h)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		struct hlist_nulls_node *__safec_nullable i, *__safec_nullable last = NULL;
+	struct hlist_nulls_node *__safec_nullable i, *__safec_nullable last = NULL;
 
-		for (i = h->first; i && !is_a_nulls(i); i = i->next)
-			last = i;
+	for (i = h->first; i && !is_a_nulls(i); i = i->next)
+		last = i;
 
-		if (last) {
-			WRITE_ONCE(n->next, last->next);
-			WRITE_ONCE(n->pprev, &last->next);
-			rcu_assign_pointer(hlist_nulls_next_rcu(last), n);
-		} else {
-			hlist_nulls_add_head_rcu(n, h);
-		}
+	if (last) {
+		WRITE_ONCE(n->next, last->next);
+		WRITE_ONCE(n->pprev, &last->next);
+		rcu_assign_pointer(hlist_nulls_next_rcu(last), n);
+	} else {
+		hlist_nulls_add_head_rcu(n, h);
 	}
 #else
 	struct hlist_nulls_node *i, *last = NULL;
@@ -181,12 +175,10 @@ static inline void hlist_nulls_add_tail_rcu(struct hlist_nulls_node *n,
 }
 
 /* after that hlist_nulls_del will work */
-static inline void hlist_nulls_add_fake(struct hlist_nulls_node *n)
+__unsafe static inline void hlist_nulls_add_fake(struct hlist_nulls_node *n)
 {
-	__unsafe {
-		WRITE_ONCE(n->pprev, &n->next);
-		WRITE_ONCE(n->next, __unsafe_forge_single(struct hlist_nulls_node *, NULLS_MARKER(NULL)));
-	}
+	WRITE_ONCE(n->pprev, &n->next);
+	WRITE_ONCE(n->next, __unsafe_forge_single(struct hlist_nulls_node *, NULLS_MARKER(NULL)));
 }
 
 /**
@@ -204,18 +196,16 @@ static inline void hlist_nulls_add_fake(struct hlist_nulls_node *n)
  * list.  However, it is perfectly legal to run concurrently with the _rcu
  * list-traversal primitives, such as hlist_nulls_for_each_entry_rcu().
  */
-static inline void hlist_nulls_replace_rcu(struct hlist_nulls_node *old,
+__unsafe static inline void hlist_nulls_replace_rcu(struct hlist_nulls_node *old,
 					   struct hlist_nulls_node *new)
 {
-	__unsafe {
-		struct hlist_nulls_node *__safec_nullable next = old->next;
+	struct hlist_nulls_node *__safec_nullable next = old->next;
 
-		WRITE_ONCE(new->next, next);
-		WRITE_ONCE(new->pprev, old->pprev);
-		rcu_assign_pointer(hlist_nulls_pprev_rcu(new), new);
-		if (!is_a_nulls(next))
-			WRITE_ONCE(next->pprev, &new->next);
-	}
+	WRITE_ONCE(new->next, next);
+	WRITE_ONCE(new->pprev, old->pprev);
+	rcu_assign_pointer(hlist_nulls_pprev_rcu(new), new);
+	if (!is_a_nulls(next))
+		WRITE_ONCE(next->pprev, &new->next);
 }
 
 /**
@@ -236,7 +226,7 @@ static inline void hlist_nulls_replace_rcu(struct hlist_nulls_node *old,
  * list. However, it is perfectly legal to run concurrently with the _rcu
  * list-traversal primitives, such as hlist_nulls_for_each_entry_rcu().
  */
-static inline void hlist_nulls_replace_init_rcu(struct hlist_nulls_node *old,
+__unsafe static inline void hlist_nulls_replace_init_rcu(struct hlist_nulls_node *old,
 						struct hlist_nulls_node *new)
 {
 	hlist_nulls_replace_rcu(old, new);

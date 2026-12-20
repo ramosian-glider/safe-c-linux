@@ -44,6 +44,29 @@ static void show_all_irqs(struct seq_file *p)
 	show_irq_gap(p, irq_get_nr_irqs() - next);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_seq_printf_cpu(struct seq_file *p, int cpu)
+{
+	seq_printf(p, "cpu%d", cpu);
+}
+
+__unsafe static __always_inline void
+__safec_seq_printf_stats(struct seq_file *p, u64 ctxt,
+			 unsigned long long boottime_sec,
+			 unsigned long forks, unsigned int running,
+			 unsigned int iowait)
+{
+	seq_printf(p,
+		"\nctxt %llu\n"
+		"btime %llu\n"
+		"processes %lu\n"
+		"procs_running %u\n"
+		"procs_blocked %u\n",
+		ctxt, boottime_sec, forks, running, iowait);
+}
+#endif
+
 static int show_stat(struct seq_file *p, void *v)
 {
 	int i, j;
@@ -117,7 +140,11 @@ static int show_stat(struct seq_file *p, void *v)
 		steal		= cpustat[CPUTIME_STEAL];
 		guest		= cpustat[CPUTIME_GUEST];
 		guest_nice	= cpustat[CPUTIME_GUEST_NICE];
+#ifdef __SAFE_C__
+		__safec_seq_printf_cpu(p, i);
+#else
 		seq_printf(p, "cpu%d", i);
+#endif
 		seq_put_decimal_ull(p, " ", nsec_to_clock_t(user));
 		seq_put_decimal_ull(p, " ", nsec_to_clock_t(nice));
 		seq_put_decimal_ull(p, " ", nsec_to_clock_t(system));
@@ -134,6 +161,11 @@ static int show_stat(struct seq_file *p, void *v)
 
 	show_all_irqs(p);
 
+#ifdef __SAFE_C__
+	__safec_seq_printf_stats(p, nr_context_switches(),
+				 (unsigned long long)boottime.tv_sec,
+				 total_forks, nr_running(), nr_iowait());
+#else
 	seq_printf(p,
 		"\nctxt %llu\n"
 		"btime %llu\n"
@@ -145,6 +177,7 @@ static int show_stat(struct seq_file *p, void *v)
 		total_forks,
 		nr_running(),
 		nr_iowait());
+#endif
 
 	seq_put_decimal_ull(p, "softirq ", (unsigned long long)sum_softirq);
 

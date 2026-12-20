@@ -14,9 +14,17 @@
 
 #include <asm/sev-common.h>
 
-struct sev_config sev_cfg __read_mostly;
+__unsafe struct sev_config sev_cfg __read_mostly;
 
-static int __init init_sev_config(char *str)
+#ifdef __SAFE_C__
+__unsafe static __always_inline const char *__null_terminated
+sev_forge_cmdline(const void *__safec_noescape str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+#endif
+
+static int __init init_sev_config(char *__safec_nullable str)
 {
 #ifdef __SAFE_C__
 	const char *__null_terminated p;
@@ -24,9 +32,7 @@ static int __init init_sev_config(char *str)
 	if (!str)
 		return 1;
 
-	__unsafe {
-		p = __unsafe_forge_null_terminated(const char *, str);
-	}
+	p = sev_forge_cmdline(str);
 
 	while (*p) {
 		size_t len = strcspn(p, ",");
@@ -81,4 +87,12 @@ warn:
 
 	return 1;
 }
+#ifdef __SAFE_C__
+static const char __setup_str_init_sev_config[] __initconst __aligned(1) = "sev=";
+__unsafe static struct obs_kernel_param __setup_init_sev_config
+	__used __section(".init.setup")
+	__aligned(__alignof__(struct obs_kernel_param))
+	= { __setup_str_init_sev_config, init_sev_config, 0 };
+#else
 __setup("sev=", init_sev_config);
+#endif

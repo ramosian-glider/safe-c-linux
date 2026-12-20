@@ -3,6 +3,31 @@
 #include <linux/bug.h>
 #include <linux/bitmap.h>
 
+#ifdef __SAFE_C__
+__unsafe static inline const unsigned char *__bidi_indexable
+memweight_bytes(const void *ptr, size_t bytes)
+{
+	return __unsafe_forge_bidi_indexable(const unsigned char *, ptr, bytes);
+}
+
+__unsafe static __always_inline void memweight_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static inline unsigned int
+memweight_bitmap_weight(const unsigned char *__bidi_indexable bitmap,
+			size_t longs)
+{
+	/* Preceding loop aligned bitmap to sizeof(long). */
+	return bitmap_weight(
+		__unsafe_forge_bidi_indexable(const unsigned long *,
+					      bitmap,
+					      longs * sizeof(long)),
+		longs * BITS_PER_LONG);
+}
+#endif
+
 /**
  * memweight - count the total number of bits set in memory area
  * @ptr: pointer to the start of the area
@@ -13,12 +38,7 @@ size_t memweight(const void *ptr, size_t bytes)
 	size_t ret = 0;
 	size_t longs;
 #ifdef __SAFE_C__
-	const unsigned char *__bidi_indexable bitmap;
-
-	__unsafe {
-		bitmap = __unsafe_forge_bidi_indexable(const unsigned char *,
-						       ptr, bytes);
-	}
+	const unsigned char *__bidi_indexable bitmap = memweight_bytes(ptr, bytes);
 #else
 	const unsigned char *bitmap = ptr;
 #endif
@@ -29,17 +49,11 @@ size_t memweight(const void *ptr, size_t bytes)
 
 	longs = bytes / sizeof(long);
 	if (longs) {
-		BUG_ON(longs >= INT_MAX / BITS_PER_LONG);
 #ifdef __SAFE_C__
-		__unsafe {
-			/* Preceding loop aligned bitmap to sizeof(long). */
-			ret += bitmap_weight(
-				__unsafe_forge_bidi_indexable(const unsigned long *,
-							      bitmap,
-							      longs * sizeof(long)),
-				longs * BITS_PER_LONG);
-		}
+		memweight_bug_on(longs >= INT_MAX / BITS_PER_LONG);
+		ret += memweight_bitmap_weight(bitmap, longs);
 #else
+		BUG_ON(longs >= INT_MAX / BITS_PER_LONG);
 		ret += bitmap_weight((unsigned long *)bitmap,
 				longs * BITS_PER_LONG);
 #endif

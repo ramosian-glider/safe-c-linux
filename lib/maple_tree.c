@@ -91,43 +91,39 @@
 
 #ifdef __SAFE_C__
 #define __mt_entry_ptr void *__single __safec_nullable
-static __always_inline struct maple_pnode *ma_parent_ptr_val(unsigned long x)
+__unsafe static __always_inline struct maple_pnode *_Unchecked
+ma_parent_ptr_val(unsigned long x)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct maple_pnode *, x);
-	}
+	return __unsafe_forge_single(struct maple_pnode *_Unchecked, x);
 }
 
-static __always_inline struct maple_node *ma_mnode_ptr_val(unsigned long x)
+__unsafe static __always_inline struct maple_node *_Unchecked
+ma_mnode_ptr_val(unsigned long x)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct maple_node *, x);
-	}
+	return __unsafe_forge_single(struct maple_node *_Unchecked, x);
 }
 
-static __always_inline struct maple_enode *ma_enode_ptr_val(unsigned long x)
+__unsafe static __always_inline struct maple_enode *
+__safec_enode_ptr(const struct maple_node *x)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct maple_enode *, x);
-	}
+	return __unsafe_forge_single(struct maple_enode *, (unsigned long)x);
 }
 
-static __always_inline struct maple_enode *ma_error_ptr(long err)
+__unsafe static __always_inline struct maple_enode *_Static
+ma_error_ptr(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct maple_enode *,
-					     (((unsigned long)err << 2) | 2UL));
-	}
+	return __unsafe_forge_single(struct maple_enode *,
+				     (((unsigned long)err << 2) | 2UL));
 }
 
 #define ma_parent_ptr(x) ma_parent_ptr_val((unsigned long)(x))
 #define ma_mnode_ptr(x) ma_mnode_ptr_val((unsigned long)(x))
-#define ma_enode_ptr(x) ma_enode_ptr_val((unsigned long)(x))
+#define ma_enode_ptr(x) __safec_enode_ptr(x)
 #undef MA_ERROR
 #define MA_ERROR(err) ma_error_ptr(err)
 
-static __always_inline struct maple_pnode *__safec_nullable
-ma_node_parent(const struct maple_node *node)
+static __always_inline struct maple_pnode *_Unchecked __safec_nullable
+ma_node_parent(const struct maple_node *_Unchecked node)
 {
 	__unsafe {
 		return node->parent;
@@ -136,7 +132,7 @@ ma_node_parent(const struct maple_node *node)
 
 static __always_inline void
 ma_set_node_parent(struct maple_node *node,
-		   struct maple_pnode *__safec_nullable p)
+		   struct maple_pnode *_Unchecked __safec_nullable p)
 {
 	__unsafe {
 		node->parent = p;
@@ -144,61 +140,358 @@ ma_set_node_parent(struct maple_node *node,
 }
 
 static __always_inline enum maple_type
-ma_node_type(const struct maple_node *node)
+ma_node_type(const struct maple_node *_Unchecked node)
 {
 	__unsafe {
 		return node->type;
 	}
 }
 
-static __always_inline struct maple_enode *mte_from_void(void *p)
+__unsafe static __always_inline struct maple_enode *
+mte_from_void(const void *p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct maple_enode *,
-					     (unsigned long)p);
-	}
+	return __unsafe_forge_single(struct maple_enode *, (unsigned long)p);
 }
 
-static __always_inline struct maple_enode *__safec_nullable
-mte_from_void_null(void *__safec_nullable p)
+__unsafe static __always_inline struct maple_enode *__safec_nullable
+mte_from_void_null(const void *__safec_nullable p)
 {
-	__unsafe {
-		return __unsafe_forge_single(
-			struct maple_enode *__safec_nullable,
-			(unsigned long)p);
-	}
+	return __unsafe_forge_single(
+		struct maple_enode *__safec_nullable, (unsigned long)p);
 }
 
-static __always_inline void *mt_ret_void(void *__single __safec_nullable p)
+__unsafe static __always_inline void *__safec_nullable
+mte_to_void_null(const struct maple_enode *__safec_nullable p)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, p);
-	}
+	return __unsafe_forge_single(void *__safec_nullable, (unsigned long)p);
+}
+
+__unsafe static __always_inline struct maple_enode *__safec_nullable
+mas_node(const struct ma_state *mas)
+{
+	return __unsafe_forge_single(struct maple_enode *__safec_nullable,
+				     mas->node);
+}
+
+__unsafe static __always_inline struct maple_tree *
+mas_tree(const struct ma_state *mas)
+{
+	return __unsafe_forge_single(struct maple_tree *, mas->tree);
+}
+
+__unsafe static __always_inline struct ma_state *
+mas_wr_state(const struct ma_wr_state *wr_mas)
+{
+	return __unsafe_forge_single(struct ma_state *, wr_mas->mas);
+}
+
+__unsafe static __always_inline struct maple_node *
+mas_wr_node(const struct ma_wr_state *wr_mas)
+{
+	return __unsafe_forge_single(struct maple_node *, wr_mas->node);
+}
+
+__unsafe static __always_inline void *
+mt_ret_void(const void *__single __safec_nullable p)
+{
+	return __unsafe_forge_single(void *, p);
 }
 #define mt_null_void() mt_ret_void(NULL)
 
-static __always_inline unsigned long ma_cp_max(const struct maple_copy *cp)
+static __always_inline unsigned long
+ma_cp_max(const struct maple_copy *cp)
 {
 	__unsafe {
 		return cp->max;
 	}
 }
 
-static __always_inline void ma_cp_set_max(struct maple_copy *cp, unsigned long v)
+static __always_inline void
+ma_cp_set_max(struct maple_copy *cp, unsigned long v)
 {
 	__unsafe {
 		cp->max = v;
 	}
 }
 
-static __always_inline void mas_set_alloc(struct ma_state *mas,
-					  struct maple_node *__safec_nullable p)
+__unsafe static __always_inline int
+mt_xa_err(const struct maple_enode *_Unchecked __safec_nullable node)
+{
+	return xa_err((const void *)node);
+}
+
+__unsafe static __always_inline bool
+mt_xa_is_node(const struct maple_enode *__safec_nullable p)
+{
+	return p && xa_is_node((const void *)p);
+}
+
+__unsafe static __always_inline void *
+mt_ret_tree_void(const struct maple_tree *mt,
+		 const void *_Unchecked __safec_nullable p)
+{
+	return __unsafe_forge_single(void *,
+				     ((unsigned long)mt & 0UL) |
+				     (unsigned long)p);
+}
+
+__unsafe static __always_inline struct maple_enode *__safec_nullable
+mat_head(const struct ma_topiary *mat)
+{
+	return __unsafe_forge_single(struct maple_enode *__safec_nullable,
+				     mat->head);
+}
+
+static __always_inline void
+mat_set_head(struct ma_topiary *mat,
+	     struct maple_enode *_Unchecked __safec_nullable p)
+{
+	__unsafe {
+		mat->head = p;
+	}
+}
+
+__unsafe static __always_inline struct maple_enode *__safec_nullable
+mat_tail(const struct ma_topiary *mat)
+{
+	return __unsafe_forge_single(struct maple_enode *__safec_nullable,
+				     mat->tail);
+}
+
+static __always_inline void
+mat_set_tail(struct ma_topiary *mat,
+	     struct maple_enode *_Unchecked __safec_nullable p)
+{
+	__unsafe {
+		mat->tail = p;
+	}
+}
+
+__unsafe static __always_inline void
+mas_free_alloc(struct ma_state *mas)
+{
+	kfree(mas->alloc);
+	mas->alloc = NULL;
+}
+
+__unsafe static __always_inline struct slab_sheaf *__safec_nullable
+mas_sheaf(const struct ma_state *mas)
+{
+	return __unsafe_forge_single(struct slab_sheaf *__safec_nullable,
+				     mas->sheaf);
+}
+
+__unsafe static __always_inline void
+mt_assign_root(struct maple_tree *mt,
+	       const void *_Unchecked __safec_nullable val)
+{
+	rcu_assign_pointer(mt->ma_root,
+			   __unsafe_forge_single(void *__safec_nullable,
+						 (unsigned long)val));
+}
+
+__unsafe static __always_inline void
+mt_assign_root_enode(struct maple_tree *mt,
+		     const struct maple_enode *_Unchecked __safec_nullable val)
+{
+	rcu_assign_pointer(mt->ma_root,
+			   __unsafe_forge_single(void *__safec_nullable,
+						 (unsigned long)val));
+}
+
+__unsafe static __always_inline void
+mt_init_wr_state(struct ma_wr_state *wr_mas, struct ma_state *mas,
+		 const void *_Unchecked __safec_nullable entry)
+{
+	memset(wr_mas, 0, sizeof(*wr_mas));
+	wr_mas->mas = mas;
+	wr_mas->entry = __unsafe_forge_single(void *__safec_nullable,
+					      (unsigned long)entry);
+}
+#define MT_WR_STATE_INIT(name, ma_state, wr_entry) \
+	struct ma_wr_state name; \
+	mt_init_wr_state(&(name), (ma_state), (wr_entry))
+
+__unsafe static __always_inline void
+mt_bug_on(const struct maple_tree *_Unchecked mt, bool cond)
+{
+	MT_BUG_ON(mt, cond);
+}
+
+__unsafe static __always_inline void
+mas_bug_on(const struct ma_state *mas, bool cond)
+{
+	MAS_BUG_ON(mas, cond);
+}
+
+__unsafe static __always_inline void
+mas_wr_bug_on(const struct ma_wr_state *wr_mas, bool cond)
+{
+	MAS_WR_BUG_ON(wr_mas, cond);
+}
+
+__unsafe static __always_inline void
+mt_assign_cp_slot(struct maple_copy *cp, unsigned char idx,
+		  const void *_Unchecked __safec_nullable val)
+{
+	RCU_INIT_POINTER(cp->slot[idx],
+			 __unsafe_forge_single(void *__safec_nullable,
+					       (unsigned long)val));
+}
+
+__unsafe static __always_inline struct maple_node *
+ma_cp_src_node(const struct maple_copy *cp, int idx)
+{
+	return __unsafe_forge_single(struct maple_node *, cp->src[idx].node);
+}
+
+__unsafe static __always_inline struct maple_node *
+ma_cp_dst_node(const struct maple_copy *cp, int idx)
+{
+	return __unsafe_forge_single(struct maple_node *, cp->dst[idx].node);
+}
+
+__unsafe static __always_inline void
+ma_cp_set_src_node(struct maple_copy *cp, int idx,
+		   const struct maple_node *p)
+{
+	cp->src[idx].node = (struct maple_node *)p;
+}
+
+__unsafe static __always_inline void
+ma_cp_set_dst_node(struct maple_copy *cp, int idx,
+		   const struct maple_node *p)
+{
+	cp->dst[idx].node = (struct maple_node *)p;
+}
+
+__unsafe static __always_inline struct maple_node *
+ma_rcu_to_node(struct rcu_head *head)
+{
+	return container_of(head, struct maple_node, rcu);
+}
+
+__unsafe static __always_inline void
+ma_node_set_piv_parent(struct maple_node *node, enum maple_type type,
+		       const struct maple_enode *_Unchecked prev,
+		       unsigned char offset)
+{
+	node->type = type;
+	node->piv_parent = (struct maple_enode *)prev;
+	node->parent_slot = offset;
+}
+
+__unsafe static __always_inline struct maple_node *
+mas_null_mnode(const struct ma_state *mas)
+{
+	return __unsafe_forge_single(struct maple_node *,
+				     (unsigned long)mas & 0UL);
+}
+
+__unsafe static __always_inline void
+ma_cp_set_src_self(struct maple_copy *cp, int idx)
+{
+	cp->src[idx].node = (struct maple_node *)cp;
+}
+
+__unsafe static __always_inline void *__safec_nullable
+ma_wr_entry(const struct ma_wr_state *wr_mas)
+{
+	return __unsafe_forge_single(void *__safec_nullable, wr_mas->entry);
+}
+
+__unsafe static __always_inline void *
+mt_ret_void_mas(const struct ma_state *mas,
+		const void *_Unchecked __safec_nullable p)
+{
+	return __unsafe_forge_single(void *,
+				     ((unsigned long)mas & 0UL) |
+				     (unsigned long)p);
+}
+
+static __always_inline void
+mas_wr_set_content_node(struct ma_wr_state *wr_mas)
+{
+	__unsafe {
+		wr_mas->mas->node = mte_from_void_null(wr_mas->content);
+	}
+}
+
+static __always_inline void
+mas_wr_trace_write(const char *fn, const struct ma_wr_state *wr_mas,
+		   unsigned long val)
+{
+	__unsafe {
+		trace_ma_write(fn, wr_mas->mas, val, wr_mas->entry);
+	}
+}
+
+__unsafe static __always_inline struct maple_enode *__safec_nullable
+mas_mat_pop_head(struct ma_topiary *mat)
+{
+	struct maple_enode *__safec_nullable head =
+		__unsafe_forge_single(struct maple_enode *__safec_nullable,
+				      mat->head);
+
+	if (head) {
+		struct maple_topiary *top = __unsafe_forge_single(
+			struct maple_topiary *,
+			((unsigned long)head & ~MAPLE_NODE_MASK));
+
+		mat->head = top->next;
+	}
+	return head;
+}
+
+__unsafe static __always_inline void
+ma_copy_node(struct maple_node *dst, const struct maple_node *src)
+{
+	memcpy(dst, src, sizeof(struct maple_node));
+}
+
+__unsafe static __always_inline void
+ma_zero_node(struct maple_node *node)
+{
+	memset(node, 0, sizeof(*node));
+}
+
+__unsafe static __always_inline void
+ma_free_node(const struct maple_node *node)
+{
+	kfree(node);
+}
+
+__unsafe static __always_inline void
+mt_dup_set_root_parent(const struct maple_enode *_Unchecked __safec_nullable root,
+		       const struct ma_state *new_mas)
+{
+	struct maple_node *node = __unsafe_forge_single(
+		struct maple_node *, ((unsigned long)root & ~MAPLE_NODE_MASK));
+	unsigned long p = (unsigned long)new_mas->tree | MA_ROOT_PARENT;
+
+	ma_set_node_parent(node, ma_parent_ptr(p));
+}
+
+__unsafe static __always_inline void
+mt_finish_dup(struct ma_state *mas, struct ma_state *new_mas,
+	      const struct maple_enode *_Unchecked __safec_nullable root)
+{
+	new_mas->tree->ma_flags = mas->tree->ma_flags;
+	rcu_assign_pointer(new_mas->tree->ma_root,
+			   __unsafe_forge_single(void *__safec_nullable,
+						 (unsigned long)root));
+}
+
+static __always_inline void
+mas_set_alloc(struct ma_state *mas,
+	      struct maple_node *_Unchecked __safec_nullable p)
 {
 	mas->alloc = p;
 }
 
-static __always_inline void mas_set_sheaf(struct ma_state *mas,
-					  struct slab_sheaf *__safec_nullable s)
+static __always_inline void
+mas_set_sheaf(struct ma_state *mas,
+	      struct slab_sheaf *_Unchecked __safec_nullable s)
 {
 	mas->sheaf = s;
 }
@@ -213,7 +506,11 @@ static __always_inline bool ma_xa_is_node(const void *__single __safec_nullable 
 	return p && xa_is_node(p);
 }
 
-static struct kmem_cache *__safec_nullable maple_node_cache;
+struct __safec_kmem_cache_holder {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct __safec_kmem_cache_holder maple_node_cache_holder;
+#define maple_node_cache (maple_node_cache_holder.ptr)
 #else
 #define __mt_entry_ptr void *
 #define ma_parent_ptr(x) ((struct maple_pnode *)(x))
@@ -224,10 +521,54 @@ static struct kmem_cache *__safec_nullable maple_node_cache;
 #define ma_node_type(node) ((node)->type)
 #define mte_from_void(p) ((struct maple_enode *)(p))
 #define mte_from_void_null(p) ((struct maple_enode *)(p))
+#define mte_to_void_null(p) ((void *)(p))
+#define mas_node(mas) ((mas)->node)
+#define mas_tree(mas) ((mas)->tree)
+#define mas_wr_state(w) ((w)->mas)
+#define mas_wr_node(w) ((w)->node)
 #define mt_ret_void(p) (p)
 #define mt_null_void() NULL
 #define ma_cp_max(cp) ((cp)->max)
 #define ma_cp_set_max(cp, v) ((cp)->max = (v))
+#define mt_xa_err(n) xa_err(n)
+#define mt_xa_is_node(p) ((p) && xa_is_node(p))
+#define mt_ret_tree_void(mt, p) (p)
+#define mat_head(m) ((m)->head)
+#define mat_set_head(m, p) ((m)->head = (p))
+#define mat_tail(m) ((m)->tail)
+#define mat_set_tail(m, p) ((m)->tail = (p))
+#define mas_free_alloc(m) do { kfree((m)->alloc); (m)->alloc = NULL; } while (0)
+#define mas_sheaf(m) ((m)->sheaf)
+#define mt_assign_root(mt, v) rcu_assign_pointer((mt)->ma_root, (v))
+#define mt_assign_root_enode(mt, v) rcu_assign_pointer((mt)->ma_root, (v))
+#define MT_WR_STATE_INIT(name, ma_state, wr_entry) MA_WR_STATE(name, ma_state, wr_entry)
+#define mt_bug_on(mt, c) MT_BUG_ON((mt), (c))
+#define mas_bug_on(mas, c) MAS_BUG_ON((mas), (c))
+#define mas_wr_bug_on(w, c) MAS_WR_BUG_ON((w), (c))
+#define mt_assign_cp_slot(cp, i, v) RCU_INIT_POINTER((cp)->slot[i], (v))
+#define ma_cp_slot(mt, cp, i) rcu_dereference_protected((cp)->slot[i], mt_write_locked(mt))
+#define ma_cp_src_node(cp, i) ((cp)->src[i].node)
+#define ma_cp_dst_node(cp, i) ((cp)->dst[i].node)
+#define ma_cp_set_src_node(cp, i, p) ((cp)->src[i].node = (p))
+#define ma_cp_set_dst_node(cp, i, p) ((cp)->dst[i].node = (p))
+#define ma_rcu_to_node(h) container_of((h), struct maple_node, rcu)
+#define ma_node_set_piv_parent(n, t, p, o) do { (n)->type = (t); (n)->piv_parent = (struct maple_enode *)(p); (n)->parent_slot = (o); } while (0)
+#define mas_clear_slot_marks(s, c) do { for (unsigned char _i = 0; _i < (c); _i++) ((unsigned long *)(s))[_i] &= ~MAPLE_NODE_MASK; } while (0)
+#define ma_init_cp_slot(c, i, mn, mt) ma_init_slot(&(c)->slot[i], mn, mt)
+#define mas_null_mnode(m) ma_mnode_ptr(0)
+#define ma_cp_set_src_self(c, i) ((c)->src[i].node = ma_mnode_ptr(c))
+#define ma_wr_entry(w) ((w)->entry)
+#define mt_ret_void_mas(m, p) (p)
+#define mas_wr_set_content_node(w) ((w)->mas->node = mte_from_void_null((w)->content))
+#define mas_wr_trace_write(fn, w, v) trace_ma_write((fn), (w)->mas, (v), (w)->entry)
+#define ma_copy_node(d, s) memcpy((d), (s), sizeof(struct maple_node))
+#define ma_zero_node(n) memset((n), 0, sizeof(*(n)))
+#define mt_alloc_from_sheaf(m, s) kmem_cache_alloc_from_sheaf(maple_node_cache, GFP_NOWAIT, (s))
+#define mas_mat_pop_head(mat) ({ struct maple_enode *_h = (mat)->head; if (_h) (mat)->head = mte_to_mat(_h)->next; _h; })
+#define mte_free_rcu(u) ma_free_rcu(mte_to_node(u))
+#define ma_free_node(n) kfree(n)
+#define mt_dup_set_root_parent(r, nm) ma_set_node_parent(mte_to_node(r), ma_parent_ptr(mas_tree_parent(nm)))
+#define mt_finish_dup(mas, nmas, root) do { (nmas)->tree->ma_flags = (mas)->tree->ma_flags; rcu_assign_pointer((nmas)->tree->ma_root, (root)); } while (0)
 #define mas_set_alloc(mas, p) ((mas)->alloc = (p))
 #define mas_set_sheaf(mas, s) ((mas)->sheaf = (s))
 #define ma_xa_is_zero(p) xa_is_zero(p)
@@ -275,24 +616,39 @@ static const unsigned char mt_min_slots[] = {
 #define mt_min_slot_count(x) mt_min_slots[mte_node_type(x)]
 
 #ifdef __SAFE_C__
-static __always_inline unsigned long *__bidi_indexable
+__unsafe static __always_inline unsigned long *__bidi_indexable
 ma_wr_pivots(const struct ma_wr_state *wr_mas)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(
-			unsigned long *, wr_mas->pivots,
-			mt_pivots[wr_mas->type] * sizeof(unsigned long));
-	}
+	return __unsafe_forge_bidi_indexable(
+		unsigned long *, wr_mas->pivots,
+		mt_pivots[wr_mas->type] * sizeof(unsigned long));
 }
 
-static __always_inline mt_slot_t *__bidi_indexable
+typedef struct {
+	mt_slot_t v;
+} mt_slot_cell;
+_Static_assert(sizeof(mt_slot_cell) == sizeof(mt_slot_t), "slot size");
+#define ma_slot_val(x) ((x).v)
+
+__unsafe static __always_inline mt_slot_cell *__bidi_indexable
 ma_wr_slots(const struct ma_wr_state *wr_mas)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(
-			mt_slot_t *, wr_mas->slots,
-			mt_slots[wr_mas->type] * sizeof(void *));
-	}
+	return __unsafe_forge_bidi_indexable(
+		mt_slot_cell *, wr_mas->slots,
+		mt_slots[wr_mas->type] * sizeof(mt_slot_cell));
+}
+
+__unsafe static __always_inline void
+mt_copy_slots(mt_slot_cell *__bidi_indexable dst,
+	      const mt_slot_cell *__bidi_indexable src, size_t count)
+{
+	memcpy(dst, src, count * sizeof(void __rcu *));
+}
+
+__unsafe static __always_inline void
+mt_clear_slots(mt_slot_cell *__bidi_indexable dst, size_t count)
+{
+	memset(dst, 0, count * sizeof(void __rcu *));
 }
 
 static __always_inline void
@@ -302,54 +658,81 @@ ma_wr_set_content(struct ma_wr_state *wr_mas,
 	wr_mas->content = p;
 }
 #else
+typedef mt_slot_t mt_slot_cell;
+#define ma_slot_val(x) (x)
 #define ma_wr_pivots(w) ((w)->pivots)
 #define ma_wr_slots(w) ((w)->slots)
 #define ma_wr_set_content(w, p) ((w)->content = (p))
 #endif
 
 /* Functions */
-static inline struct maple_node *__safec_nullable mt_alloc_one(gfp_t gfp)
+__unsafe static inline struct maple_node *__safec_nullable
+mt_alloc_one(const struct maple_tree *mt, gfp_t gfp)
 {
 	if (unlikely(!maple_node_cache))
 		return NULL;
-#ifdef __SAFE_C__
-	__unsafe {
-		return (struct maple_node *)kmem_cache_alloc(maple_node_cache, gfp);
-	}
-#else
-	return kmem_cache_alloc(maple_node_cache, gfp);
-#endif
+	return __unsafe_forge_single(struct maple_node *__safec_nullable,
+				     ((unsigned long)mt & 0UL) |
+				     (unsigned long)kmem_cache_alloc(maple_node_cache, gfp));
 }
 
-static inline void mt_free_bulk(size_t size, mt_slot_t *slots_arg)
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct maple_node *__safec_nullable
+mt_alloc_from_sheaf(const struct ma_state *mas,
+		    struct slab_sheaf *_Unchecked __safec_nullable sheaf)
 {
-	__unsafe {
-		kmem_cache_free_bulk(maple_node_cache, size,
-				     __unsafe_forge_bidi_indexable(void **, slots_arg,
-								   size * sizeof(void *)));
-	}
+	if (!sheaf || unlikely(!maple_node_cache))
+		return NULL;
+	return __unsafe_forge_single(
+		struct maple_node *__safec_nullable,
+		((unsigned long)mas & 0UL) |
+		(unsigned long)kmem_cache_alloc_from_sheaf(maple_node_cache,
+							   GFP_NOWAIT, sheaf));
+}
+#endif
+
+__unsafe static inline void
+mt_free_bulk(size_t size, mt_slot_cell *__bidi_indexable slots_arg)
+{
+	kmem_cache_free_bulk(maple_node_cache, size,
+			     __unsafe_forge_bidi_indexable(void **, slots_arg,
+							   size * sizeof(void *)));
 }
 
 static void mt_return_sheaf(struct slab_sheaf *sheaf)
 {
-	if (unlikely(!maple_node_cache))
-		return;
-	kmem_cache_return_sheaf(maple_node_cache, GFP_NOWAIT, sheaf);
+	__unsafe {
+		if (unlikely(!maple_node_cache))
+			return;
+		kmem_cache_return_sheaf(maple_node_cache, GFP_NOWAIT, sheaf);
+	}
 }
 
-static struct slab_sheaf *__safec_nullable mt_get_sheaf(gfp_t gfp, int count)
+__unsafe static struct slab_sheaf *__safec_nullable
+mt_get_sheaf(const struct maple_tree *mt, gfp_t gfp, int count)
 {
 	if (unlikely(!maple_node_cache))
 		return NULL;
-	return kmem_cache_prefill_sheaf(maple_node_cache, gfp, count);
+	return __unsafe_forge_single(
+		struct slab_sheaf *__safec_nullable,
+		((unsigned long)mt & 0UL) |
+		(unsigned long)kmem_cache_prefill_sheaf(maple_node_cache, gfp, count));
 }
 
-static int mt_refill_sheaf(gfp_t gfp, struct slab_sheaf **sheaf,
+static int mt_refill_sheaf(gfp_t gfp, struct ma_state *mas,
 		unsigned int size)
 {
-	if (unlikely(!maple_node_cache))
-		return -ENOMEM;
-	return kmem_cache_refill_sheaf(maple_node_cache, gfp, sheaf, size);
+	int ret;
+
+	__unsafe {
+		struct slab_sheaf *_Unchecked __safec_nullable s = mas->sheaf;
+
+		if (unlikely(!maple_node_cache))
+			return -ENOMEM;
+		ret = kmem_cache_refill_sheaf(maple_node_cache, gfp, &s, size);
+		mas_set_sheaf(mas, s);
+	}
+	return ret;
 }
 
 /*
@@ -359,15 +742,26 @@ static int mt_refill_sheaf(gfp_t gfp, struct slab_sheaf **sheaf,
  * The maple tree uses the parent pointer to indicate this node is no longer in
  * use and will be freed.
  */
-static void ma_free_rcu(struct maple_node *node)
+__unsafe static void ma_free_rcu(struct maple_node *node)
 {
 	WARN_ON(ma_node_parent(node) != ma_parent_ptr(node));
-	__unsafe {
-		kfree_rcu(node, rcu);
-	}
+	kfree_rcu(node, rcu);
 }
 
-static void mt_set_height(struct maple_tree *mt, unsigned char height)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+mte_free_rcu(const struct maple_enode *_Unchecked used)
+{
+	struct maple_node *node = __unsafe_forge_single(
+		struct maple_node *,
+		((unsigned long)used & ~MAPLE_NODE_MASK));
+
+	ma_free_rcu(node);
+}
+#endif
+
+__unsafe static void mt_set_height(struct maple_tree *_Unchecked mt,
+				   unsigned char height)
 {
 	unsigned int new_flags = mt->ma_flags;
 
@@ -379,16 +773,20 @@ static void mt_set_height(struct maple_tree *mt, unsigned char height)
 
 static unsigned int mas_mt_height(struct ma_state *mas)
 {
-	return mt_height(mas->tree);
+	__unsafe {
+		return mt_height(mas->tree);
+	}
 }
 
-static inline unsigned int mt_attr(struct maple_tree *mt)
+static inline unsigned int mt_attr(const struct maple_tree *_Unchecked mt)
 {
-	return mt->ma_flags & ~MT_FLAGS_HEIGHT_MASK;
+	__unsafe {
+		return mt->ma_flags & ~MT_FLAGS_HEIGHT_MASK;
+	}
 }
 
 static __always_inline enum maple_type mte_node_type(
-		const struct maple_enode *__safec_nullable entry)
+		const struct maple_enode *_Unchecked __safec_nullable entry)
 {
 	return ((unsigned long)entry >> MAPLE_NODE_TYPE_SHIFT) &
 		MAPLE_NODE_TYPE_MASK;
@@ -404,7 +802,7 @@ static __always_inline bool ma_is_leaf(const enum maple_type type)
 	return type < maple_range_64;
 }
 
-static __always_inline bool mte_is_leaf(const struct maple_enode *__safec_nullable entry)
+static __always_inline bool mte_is_leaf(const struct maple_enode *_Unchecked __safec_nullable entry)
 {
 	return ma_is_leaf(mte_node_type(entry));
 }
@@ -445,12 +843,12 @@ static __always_inline bool mas_is_paused(const struct ma_state *mas)
 	return mas->status == ma_pause;
 }
 
-static __always_inline bool mas_is_overflow(struct ma_state *mas)
+static __always_inline bool mas_is_overflow(const struct ma_state *mas)
 {
 	return mas->status == ma_overflow;
 }
 
-static inline bool mas_is_underflow(struct ma_state *mas)
+static inline bool mas_is_underflow(const struct ma_state *mas)
 {
 	return mas->status == ma_underflow;
 }
@@ -461,23 +859,19 @@ static inline void mas_make_walkable(struct ma_state *mas)
 		mas->status = ma_start;
 }
 
-static __always_inline struct maple_node *mte_to_node(
-		const struct maple_enode *__safec_nullable entry)
+__unsafe static __always_inline struct maple_node *
+mte_to_node(const struct maple_enode *__safec_nullable entry)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct maple_node *,
-					     ((unsigned long)entry & ~MAPLE_NODE_MASK));
-	}
+	return __unsafe_forge_single(struct maple_node *,
+				     ((unsigned long)entry & ~MAPLE_NODE_MASK));
 }
 
-static __always_inline struct maple_node *__safec_nullable
+__unsafe static __always_inline struct maple_node *__safec_nullable
 mte_to_node_null(const struct maple_enode *__safec_nullable entry)
 {
-	__unsafe {
-		return __unsafe_forge_single(
-			struct maple_node *__safec_nullable,
-			((unsigned long)entry & ~MAPLE_NODE_MASK));
-	}
+	return __unsafe_forge_single(
+		struct maple_node *__safec_nullable,
+		((unsigned long)entry & ~MAPLE_NODE_MASK));
 }
 
 /*
@@ -486,13 +880,11 @@ mte_to_node_null(const struct maple_enode *__safec_nullable entry)
  *
  * Return: a maple topiary pointer
  */
-static inline struct maple_topiary *mte_to_mat(
-		const struct maple_enode *__safec_nullable entry)
+__unsafe static inline struct maple_topiary *
+mte_to_mat(const struct maple_enode *__safec_nullable entry)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct maple_topiary *,
-					     ((unsigned long)entry & ~MAPLE_NODE_MASK));
-	}
+	return __unsafe_forge_single(struct maple_topiary *,
+				     ((unsigned long)entry & ~MAPLE_NODE_MASK));
 }
 
 /*
@@ -501,18 +893,24 @@ static inline struct maple_topiary *mte_to_mat(
  *
  * Return: the maple node (not encoded - bare pointer).
  */
-static inline struct maple_node *mas_mn(const struct ma_state *mas)
+__unsafe static inline struct maple_node *mas_mn(const struct ma_state *mas)
 {
-	return mte_to_node(mas->node);
+	return __unsafe_forge_single(
+		struct maple_node *,
+		((unsigned long)mas->node & ~MAPLE_NODE_MASK));
 }
 
 /*
  * mte_set_node_dead() - Set a maple encoded node as dead.
  * @mn: The maple encoded node.
  */
-static inline void mte_set_node_dead(struct maple_enode *__safec_nullable mn)
+__unsafe static inline void
+mte_set_node_dead(struct maple_enode *_Unchecked __safec_nullable mn)
 {
-	ma_set_node_parent(mte_to_node(mn), ma_parent_ptr(mte_to_node(mn)));
+	struct maple_node *node = __unsafe_forge_single(
+		struct maple_node *, ((unsigned long)mn & ~MAPLE_NODE_MASK));
+
+	ma_set_node_parent(node, ma_parent_ptr(node));
 	smp_wmb(); /* Needed for RCU */
 }
 
@@ -523,79 +921,101 @@ static inline void mte_set_node_dead(struct maple_enode *__safec_nullable mn)
 /* Bit 2 means a NULL somewhere below */
 #define MAPLE_ENODE_NULL		0x04
 
-static inline struct maple_enode *mt_mk_node(const struct maple_node *node,
-					     enum maple_type type)
+__unsafe static inline struct maple_enode *
+mt_mk_node(const struct maple_node *node, enum maple_type type)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct maple_enode *,
-					     ((unsigned long)node |
-					      (type << MAPLE_ENODE_TYPE_SHIFT) |
-					      MAPLE_ENODE_NULL));
-	}
-#else
-	return (void *)((unsigned long)node |
-			(type << MAPLE_ENODE_TYPE_SHIFT) | MAPLE_ENODE_NULL);
-#endif
+	return __unsafe_forge_single(struct maple_enode *,
+				     ((unsigned long)node |
+				      (type << MAPLE_ENODE_TYPE_SHIFT) |
+				      MAPLE_ENODE_NULL));
 }
 
-static inline void ma_init_slot(mt_slot_t *slot, const struct maple_node *mn,
-				const enum maple_type mt)
+__unsafe static inline void
+ma_init_slot(mt_slot_t *slot, const struct maple_node *mn,
+	     const enum maple_type mt)
 {
 	/* WARNING: this is unsafe if the slot is exposed to readers. */
-	RCU_INIT_POINTER(*slot, (void *)mt_mk_node(mn, mt));
+	RCU_INIT_POINTER(*slot,
+			 __unsafe_forge_single(void *,
+					       (unsigned long)mt_mk_node(mn, mt)));
 }
 
-static inline void *mte_mk_root(const struct maple_enode *__safec_nullable node)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+ma_init_cp_dst_slot(struct maple_copy *cp, unsigned char idx,
+		    const enum maple_type mt)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     ((unsigned long)node | MAPLE_ROOT_NODE));
-	}
-}
+	struct maple_node *mn = ma_cp_dst_node(cp, idx);
 
-static inline void *mte_safe_root(const struct maple_enode *__safec_nullable node)
+	RCU_INIT_POINTER(cp->slot[idx],
+			 __unsafe_forge_single(void *,
+					       (unsigned long)mt_mk_node(mn, mt)));
+}
+#else
+#define ma_init_cp_dst_slot(c, i, mt) ma_init_slot(&(c)->slot[i], ma_cp_dst_node((c), (i)), (mt))
+#endif
+
+__unsafe static inline void *
+mte_mk_root(const struct maple_enode *__safec_nullable node)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     ((unsigned long)node & ~MAPLE_ROOT_NODE));
-	}
+	return __unsafe_forge_single(void *,
+				     ((unsigned long)node | MAPLE_ROOT_NODE));
 }
 
-static inline void __maybe_unused *mte_set_full(const struct maple_enode *__safec_nullable node)
+__unsafe static inline void *
+mte_safe_root(const struct maple_enode *__safec_nullable node)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     ((unsigned long)node & ~MAPLE_ENODE_NULL));
-	}
+	return __unsafe_forge_single(void *,
+				     ((unsigned long)node & ~MAPLE_ROOT_NODE));
 }
 
-static inline void __maybe_unused *mte_clear_full(const struct maple_enode *__safec_nullable node)
+__unsafe static inline void __maybe_unused *
+mte_set_full(const struct maple_enode *__safec_nullable node)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     ((unsigned long)node | MAPLE_ENODE_NULL));
-	}
+	return __unsafe_forge_single(void *,
+				     ((unsigned long)node & ~MAPLE_ENODE_NULL));
 }
 
-static inline bool __maybe_unused mte_has_null(const struct maple_enode *__safec_nullable node)
+__unsafe static inline void __maybe_unused *
+mte_clear_full(const struct maple_enode *__safec_nullable node)
+{
+	return __unsafe_forge_single(void *,
+				     ((unsigned long)node | MAPLE_ENODE_NULL));
+}
+
+static inline bool __maybe_unused
+mte_has_null(const struct maple_enode *_Unchecked __safec_nullable node)
 {
 	return (unsigned long)node & MAPLE_ENODE_NULL;
 }
 
-static __always_inline bool ma_is_root(struct maple_node *node)
+static __always_inline bool ma_is_root(const struct maple_node *_Unchecked node)
 {
 	return ((unsigned long)ma_node_parent(node) & MA_ROOT_PARENT);
 }
 
-static __always_inline bool mte_is_root(const struct maple_enode *__safec_nullable node)
+__unsafe static __always_inline unsigned long
+__mte_parent_ul(const struct maple_enode *_Unchecked __safec_nullable node)
 {
-	return ma_is_root(mte_to_node(node));
+	const struct maple_node *mn = __unsafe_forge_single(
+		const struct maple_node *,
+		((unsigned long)node & ~MAPLE_NODE_MASK));
+
+	return (unsigned long)mn->parent;
 }
 
-static __always_inline bool mt_is_alloc(struct maple_tree *mt)
+static __always_inline bool
+mte_is_root(const struct maple_enode *_Unchecked __safec_nullable node)
 {
-	return (mt->ma_flags & MT_FLAGS_ALLOC_RANGE);
+	return __mte_parent_ul(node) & MA_ROOT_PARENT;
+}
+
+static __always_inline bool
+mt_is_alloc(const struct maple_tree *_Unchecked mt)
+{
+	__unsafe {
+		return (mt->ma_flags & MT_FLAGS_ALLOC_RANGE);
+	}
 }
 
 /*
@@ -666,13 +1086,13 @@ static inline unsigned long mte_parent_slot_mask(unsigned long parent)
  * @enode: The maple_enode to extract the parent's enum
  * Return: The node->parent maple_type
  */
-static inline
-enum maple_type mas_parent_type(struct ma_state *mas,
-				struct maple_enode *__safec_nullable enode)
+static inline enum maple_type
+mas_parent_type(const struct ma_state *mas,
+		const struct maple_enode *_Unchecked __safec_nullable enode)
 {
 	unsigned long p_type;
 
-	p_type = (unsigned long)ma_node_parent(mte_to_node(enode));
+	p_type = __mte_parent_ul(enode);
 	if (WARN_ON(p_type & MAPLE_PARENT_ROOT))
 		return 0;
 
@@ -680,8 +1100,10 @@ enum maple_type mas_parent_type(struct ma_state *mas,
 	p_type &= ~mte_parent_slot_mask(p_type);
 	switch (p_type) {
 	case MAPLE_PARENT_RANGE64: /* or MAPLE_PARENT_ARANGE64 */
-		if (mt_is_alloc(mas->tree))
-			return maple_arange_64;
+		__unsafe {
+			if (mt_is_alloc(mas->tree))
+				return maple_arange_64;
+		}
 		return maple_range_64;
 	}
 
@@ -695,9 +1117,9 @@ enum maple_type mas_parent_type(struct ma_state *mas,
  * Return: The slot in the parent node where @enode resides.
  */
 static __always_inline
-unsigned int mte_parent_slot(const struct maple_enode *__safec_nullable enode)
+unsigned int mte_parent_slot(const struct maple_enode *_Unchecked __safec_nullable enode)
 {
-	unsigned long val = (unsigned long)ma_node_parent(mte_to_node(enode));
+	unsigned long val = __mte_parent_ul(enode);
 
 	if (unlikely(val & MA_ROOT_PARENT))
 		return 0;
@@ -715,15 +1137,13 @@ unsigned int mte_parent_slot(const struct maple_enode *__safec_nullable enode)
  *
  * Return: The parent maple node.
  */
-static __always_inline
-struct maple_node *mte_parent(const struct maple_enode *__safec_nullable enode)
+__unsafe static __always_inline struct maple_node *
+mte_parent(const struct maple_enode *__safec_nullable enode)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct maple_node *,
-					     ((unsigned long)ma_node_parent(mte_to_node(enode)) &
-					      ~MAPLE_NODE_MASK));
-	}
+	return __unsafe_forge_single(struct maple_node *,
+				     ((unsigned long)ma_node_parent(mte_to_node(enode)) &
+				      ~MAPLE_NODE_MASK));
 #else
 	return (void *)((unsigned long)
 			(mte_to_node(enode)->parent) & ~MAPLE_NODE_MASK);
@@ -752,12 +1172,23 @@ static __always_inline bool ma_dead_node(const struct maple_node *node)
  *
  * Return: true if dead, false otherwise.
  */
-static __always_inline bool mte_dead_node(const struct maple_enode *__safec_nullable enode)
+__unsafe static __always_inline bool
+__mte_dead_node_raw(const struct maple_enode *_Unchecked __safec_nullable enode)
 {
-	struct maple_node *node;
+	const struct maple_node *node = __unsafe_forge_single(
+		const struct maple_node *,
+		((unsigned long)enode & ~MAPLE_NODE_MASK));
+	unsigned long parent;
 
-	node = mte_to_node(enode);
-	return ma_dead_node(node);
+	smp_rmb();
+	parent = (unsigned long)node->parent & ~MAPLE_NODE_MASK;
+	return (parent == (unsigned long)node);
+}
+
+static __always_inline bool
+mte_dead_node(const struct maple_enode *_Unchecked __safec_nullable enode)
+{
+	return __mte_dead_node_raw(enode);
 }
 
 /*
@@ -770,50 +1201,46 @@ static __always_inline bool mte_dead_node(const struct maple_enode *__safec_null
  * Return: A pointer to the maple node pivots
  */
 #ifdef __SAFE_C__
-static inline unsigned long *__bidi_indexable
+__unsafe static inline unsigned long *__bidi_indexable
 ma_pivots(struct maple_node *node, enum maple_type type)
 {
-	__unsafe {
-		switch (type) {
-		case maple_arange_64:
-			return __unsafe_forge_bidi_indexable(
-				unsigned long *, node->ma64.pivot,
-				sizeof(node->ma64.pivot));
-		case maple_range_64:
-		case maple_leaf_64:
-			return __unsafe_forge_bidi_indexable(
-				unsigned long *, node->mr64.pivot,
-				sizeof(node->mr64.pivot));
-		case maple_copy:
-			return __unsafe_forge_bidi_indexable(
-				unsigned long *, node->cp.pivot,
-				sizeof(node->cp.pivot));
-		case maple_dense:
-			break;
-		}
+	switch (type) {
+	case maple_arange_64:
 		return __unsafe_forge_bidi_indexable(
-			unsigned long *, node->mr64.pivot, 0);
+			unsigned long *, node->ma64.pivot,
+			sizeof(node->ma64.pivot));
+	case maple_range_64:
+	case maple_leaf_64:
+		return __unsafe_forge_bidi_indexable(
+			unsigned long *, node->mr64.pivot,
+			sizeof(node->mr64.pivot));
+	case maple_copy:
+		return __unsafe_forge_bidi_indexable(
+			unsigned long *, node->cp.pivot,
+			sizeof(node->cp.pivot));
+	case maple_dense:
+		break;
 	}
+	return __unsafe_forge_bidi_indexable(
+		unsigned long *, node->mr64.pivot, 0);
 }
 
-static inline unsigned long *__bidi_indexable __safec_nullable
+__unsafe static inline unsigned long *__bidi_indexable __safec_nullable
 ma_gaps(struct maple_node *node, enum maple_type type)
 {
-	__unsafe {
-		switch (type) {
-		case maple_arange_64:
-			return __unsafe_forge_bidi_indexable(
-				unsigned long *, node->ma64.gap,
-				sizeof(node->ma64.gap));
-		case maple_copy:
-			return __unsafe_forge_bidi_indexable(
-				unsigned long *, node->cp.gap,
-				sizeof(node->cp.gap));
-		case maple_range_64:
-		case maple_leaf_64:
-		case maple_dense:
-			return NULL;
-		}
+	switch (type) {
+	case maple_arange_64:
+		return __unsafe_forge_bidi_indexable(
+			unsigned long *, node->ma64.gap,
+			sizeof(node->ma64.gap));
+	case maple_copy:
+		return __unsafe_forge_bidi_indexable(
+			unsigned long *, node->cp.gap,
+			sizeof(node->cp.gap));
+	case maple_range_64:
+	case maple_leaf_64:
+	case maple_dense:
+		return NULL;
 	}
 	return NULL;
 }
@@ -871,7 +1298,7 @@ static inline unsigned long *ma_gaps(struct maple_node *node,
  */
 static __always_inline unsigned long
 mas_safe_pivot(const struct ma_state *mas,
-	       unsigned long *__bidi_indexable pivots,
+	       const unsigned long *__bidi_indexable pivots,
 	       unsigned char piv, enum maple_type type)
 {
 	if (piv >= mt_pivots[type])
@@ -889,8 +1316,8 @@ mas_safe_pivot(const struct ma_state *mas,
  * Return: The minimum range value that is contained in @offset.
  */
 static inline unsigned long
-mas_safe_min(struct ma_state *mas,
-	     unsigned long *__bidi_indexable pivots,
+mas_safe_min(const struct ma_state *mas,
+	     const unsigned long *__bidi_indexable pivots,
 	     unsigned char offset)
 {
 	if (likely(offset))
@@ -905,14 +1332,15 @@ mas_safe_min(struct ma_state *mas,
  * @piv: The pivot offset
  * @val: The value of the pivot
  */
-static inline void mte_set_pivot(struct maple_enode *__safec_nullable mn,
-				 unsigned char piv, unsigned long val)
+__unsafe static inline void
+mte_set_pivot(struct maple_enode *_Unchecked __safec_nullable mn,
+	      unsigned char piv, unsigned long val)
 {
-	struct maple_node *node = mte_to_node(mn);
+	struct maple_node *node = __unsafe_forge_single(
+		struct maple_node *, ((unsigned long)mn & ~MAPLE_NODE_MASK));
 	enum maple_type type = mte_node_type(mn);
 
 	BUG_ON(piv >= mt_pivots[type]);
-	__unsafe {
 	switch (type) {
 	case maple_range_64:
 	case maple_leaf_64:
@@ -925,8 +1353,6 @@ static inline void mte_set_pivot(struct maple_enode *__safec_nullable mn,
 	case maple_dense:
 		break;
 	}
-	}
-
 }
 
 /*
@@ -937,34 +1363,125 @@ static inline void mte_set_pivot(struct maple_enode *__safec_nullable mn,
  * Return: A pointer to the maple node slots
  */
 #ifdef __SAFE_C__
-static inline mt_slot_t *__bidi_indexable
-ma_slots(struct maple_node *mn, enum maple_type mt)
+__unsafe static inline mt_slot_cell *__bidi_indexable
+ma_slots(struct maple_node *__safec_nullable mn, enum maple_type mt)
+{
+	switch (mt) {
+	case maple_arange_64:
+		return __unsafe_forge_bidi_indexable(
+			mt_slot_cell *, mn->ma64.slot, sizeof(mn->ma64.slot));
+	case maple_range_64:
+	case maple_leaf_64:
+		return __unsafe_forge_bidi_indexable(
+			mt_slot_cell *, mn->mr64.slot, sizeof(mn->mr64.slot));
+	case maple_copy:
+		return __unsafe_forge_bidi_indexable(
+			mt_slot_cell *, mn->cp.slot, sizeof(mn->cp.slot));
+	case maple_dense:
+		return __unsafe_forge_bidi_indexable(
+			mt_slot_cell *, mn->slot, sizeof(mn->slot));
+	}
+	return __unsafe_forge_bidi_indexable(
+		mt_slot_cell *, mn->slot, sizeof(mn->slot));
+}
+
+__unsafe static __always_inline void
+ma_wr_init_slots(struct ma_wr_state *wr_mas)
+{
+	wr_mas->slots = (mt_slot_t *)ma_slots(wr_mas->node, wr_mas->type);
+}
+__unsafe static __always_inline void
+mt_assign_slot(mt_slot_cell *__bidi_indexable slots, unsigned char idx,
+	       const void *_Unchecked __safec_nullable val)
+{
+	rcu_assign_pointer(ma_slot_val(slots[idx]),
+			   __unsafe_forge_single(void *__safec_nullable,
+						 (unsigned long)val));
+}
+
+__unsafe static __always_inline void
+mt_assign_slot_enode(mt_slot_cell *__bidi_indexable slots, unsigned char idx,
+		     const struct maple_enode *_Unchecked __safec_nullable val)
+{
+	rcu_assign_pointer(ma_slot_val(slots[idx]),
+			   __unsafe_forge_single(void *__safec_nullable,
+						 (unsigned long)val));
+}
+
+__unsafe static __always_inline void
+mt_assign_slot_node(mt_slot_cell *__bidi_indexable slots, unsigned char idx,
+		    const struct maple_node *_Unchecked __safec_nullable val)
+{
+	rcu_assign_pointer(ma_slot_val(slots[idx]),
+			   __unsafe_forge_single(void *__safec_nullable,
+						 (unsigned long)val));
+}
+
+__unsafe static __always_inline struct maple_node *
+mte_dead_walk_next(const mt_slot_cell *__bidi_indexable slots,
+		   unsigned char offset)
+{
+	mt_slot_cell *__bidi_indexable s =
+		__unsafe_forge_bidi_indexable(mt_slot_cell *, slots,
+					      (offset + 1) * sizeof(mt_slot_cell));
+	void *__single __safec_nullable p = rcu_dereference_protected(
+		ma_slot_val(s[offset]), lock_is_held(&rcu_callback_map));
+
+	return ma_mnode_ptr(p);
+}
+
+__unsafe static __always_inline struct maple_enode *__safec_nullable
+mat_next(const struct maple_enode *p)
+{
+	return __unsafe_forge_single(struct maple_enode *__safec_nullable,
+				     mte_to_mat(p)->next);
+}
+
+static __always_inline void
+mat_set_next(struct maple_enode *p,
+	     struct maple_enode *_Unchecked __safec_nullable n)
 {
 	__unsafe {
-		switch (mt) {
-		case maple_arange_64:
-			return __unsafe_forge_bidi_indexable(
-				mt_slot_t *, mn->ma64.slot,
-				sizeof(mn->ma64.slot));
-		case maple_range_64:
-		case maple_leaf_64:
-			return __unsafe_forge_bidi_indexable(
-				mt_slot_t *, mn->mr64.slot,
-				sizeof(mn->mr64.slot));
-		case maple_copy:
-			return __unsafe_forge_bidi_indexable(
-				mt_slot_t *, mn->cp.slot,
-				sizeof(mn->cp.slot));
-		case maple_dense:
-			return __unsafe_forge_bidi_indexable(
-				mt_slot_t *, mn->slot,
-				sizeof(mn->slot));
-		}
-		return __unsafe_forge_bidi_indexable(
-			mt_slot_t *, mn->slot, sizeof(mn->slot));
+		mte_to_mat(p)->next = n;
 	}
 }
+
+__unsafe static __always_inline struct maple_node *__safec_nullable
+mas_pop_alloc(struct ma_state *mas)
+{
+	struct maple_node *__safec_nullable alloc =
+		__unsafe_forge_single(struct maple_node *__safec_nullable,
+				      mas->alloc);
+
+	if (alloc)
+		mas->alloc = NULL;
+	return alloc;
+}
+
+__unsafe static __always_inline void
+mas_clear_slot_marks(mt_slot_cell *__bidi_indexable slots, unsigned char count)
+{
+	unsigned char i;
+
+	for (i = 0; i < count; i++)
+		((unsigned long *__unsafe_indexable)slots)[i] &= ~MAPLE_NODE_MASK;
+}
 #else
+#define ma_wr_init_slots(w) ((w)->slots = ma_slots((w)->node, (w)->type))
+#define mt_copy_slots(dst, src, count) \
+	memcpy((dst), (src), (count) * sizeof(void __rcu *))
+#define mt_clear_slots(dst, count) \
+	memset((dst), 0, (count) * sizeof(void __rcu *))
+#define mt_assign_slot(s, i, v) rcu_assign_pointer((s)[i], (v))
+#define mt_assign_slot_enode(s, i, v) rcu_assign_pointer((s)[i], (v))
+#define mt_assign_slot_node(s, i, v) rcu_assign_pointer((s)[i], (v))
+#define mte_dead_walk_next(s, o) \
+	ma_mnode_ptr(rcu_dereference_protected((s)[o], lock_is_held(&rcu_callback_map)))
+#define mat_next(p) (mte_to_mat(p)->next)
+#define mat_set_next(p, n) (mte_to_mat(p)->next = (n))
+#define mas_pop_alloc(m) ({ struct maple_node *_a = (m)->alloc; if (_a) (m)->alloc = NULL; _a; })
+#define mt_init_dup_slot(ns, i, m, v) \
+	RCU_INIT_POINTER((ns)[i], ma_mnode_ptr((unsigned long)mas_pop_node(m) | (v)))
 static inline mt_slot_t *ma_slots(struct maple_node *mn, enum maple_type mt)
 {
 	switch (mt) {
@@ -989,24 +1506,39 @@ static inline bool mt_write_locked(const struct maple_tree *mt)
 		lockdep_is_held(&mt->ma_lock);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void *__safec_nullable
+ma_cp_slot(const struct maple_tree *_Unchecked mt, const struct maple_copy *cp,
+	   unsigned char idx)
+{
+	return rcu_dereference_protected(cp->slot[idx], mt_write_locked(mt));
+}
+#endif
+
 static __always_inline bool mt_locked(const struct maple_tree *mt)
 {
 	return mt_external_lock(mt) ? mt_lock_is_held(mt) :
 		lockdep_is_held(&mt->ma_lock);
 }
 
-static __always_inline void *__safec_nullable mt_slot(const struct maple_tree *mt,
-		mt_slot_t *__bidi_indexable slots,
-		unsigned char offset)
+__unsafe static __always_inline void *__safec_nullable
+mt_slot(const struct maple_tree *_Unchecked mt,
+	const mt_slot_cell *__bidi_indexable slots, unsigned char offset)
 {
-	return rcu_dereference_check(slots[offset], mt_locked(mt));
+	mt_slot_cell *__bidi_indexable s =
+		__unsafe_forge_bidi_indexable(mt_slot_cell *, slots,
+					      (offset + 1) * sizeof(mt_slot_cell));
+	return rcu_dereference_check(ma_slot_val(s[offset]), mt_locked(mt));
 }
 
-static __always_inline void *__safec_nullable mt_slot_locked(struct maple_tree *mt,
-		mt_slot_t *__bidi_indexable slots,
-		unsigned char offset)
+__unsafe static __always_inline void *__safec_nullable
+mt_slot_locked(const struct maple_tree *_Unchecked mt,
+	       const mt_slot_cell *__bidi_indexable slots, unsigned char offset)
 {
-	return rcu_dereference_protected(slots[offset], mt_write_locked(mt));
+	mt_slot_cell *__bidi_indexable s =
+		__unsafe_forge_bidi_indexable(mt_slot_cell *, slots,
+					      (offset + 1) * sizeof(mt_slot_cell));
+	return rcu_dereference_protected(ma_slot_val(s[offset]), mt_write_locked(mt));
 }
 /*
  * mas_slot_locked() - Get the slot value when holding the maple tree lock.
@@ -1016,8 +1548,9 @@ static __always_inline void *__safec_nullable mt_slot_locked(struct maple_tree *
  *
  * Return: The entry stored in @slots at the @offset.
  */
-static __always_inline void *__safec_nullable mas_slot_locked(struct ma_state *mas,
-		mt_slot_t *__bidi_indexable slots,
+__unsafe static __always_inline void *__safec_nullable
+mas_slot_locked(const struct ma_state *mas,
+		const mt_slot_cell *__bidi_indexable slots,
 		unsigned char offset)
 {
 	return mt_slot_locked(mas->tree, slots, offset);
@@ -1031,9 +1564,10 @@ static __always_inline void *__safec_nullable mas_slot_locked(struct ma_state *m
  *
  * Return: The entry stored in @slots at the @offset
  */
-static __always_inline void *__safec_nullable mas_slot(struct ma_state *mas,
-		mt_slot_t *__bidi_indexable slots,
-		unsigned char offset)
+__unsafe static __always_inline void *__safec_nullable
+mas_slot(const struct ma_state *mas,
+	 const mt_slot_cell *__bidi_indexable slots,
+	 unsigned char offset)
 {
 	return mt_slot(mas->tree, slots, offset);
 }
@@ -1044,12 +1578,14 @@ static __always_inline void *__safec_nullable mas_slot(struct ma_state *mas,
  *
  * Return: The pointer to the root of the tree
  */
-static __always_inline void *__safec_nullable mas_root(struct ma_state *mas)
+__unsafe static __always_inline void *__safec_nullable
+mas_root(struct ma_state *mas)
 {
 	return rcu_dereference_check(mas->tree->ma_root, mt_locked(mas->tree));
 }
 
-static inline void *__safec_nullable mt_root_locked(struct maple_tree *mt)
+__unsafe static inline void *__safec_nullable
+mt_root_locked(struct maple_tree *mt)
 {
 	return rcu_dereference_protected(mt->ma_root, mt_write_locked(mt));
 }
@@ -1060,21 +1596,22 @@ static inline void *__safec_nullable mt_root_locked(struct maple_tree *mt)
  *
  * Return: The pointer to the root of the tree
  */
-static inline void *__safec_nullable mas_root_locked(struct ma_state *mas)
+static inline void *__safec_nullable
+mas_root_locked(struct ma_state *mas)
 {
-	return mt_root_locked(mas->tree);
+	return mt_root_locked(mas_tree(mas));
 }
 
-static inline struct maple_metadata *ma_meta(struct maple_node *mn,
-					     enum maple_type mt)
+static inline struct maple_metadata *
+ma_meta(struct maple_node *mn, enum maple_type mt)
 {
 	__unsafe {
-	switch (mt) {
-	case maple_arange_64:
-		return &mn->ma64.meta;
-	default:
-		return &mn->mr64.meta;
-	}
+		switch (mt) {
+		case maple_arange_64:
+			return &mn->ma64.meta;
+		default:
+			return &mn->mr64.meta;
+		}
 	}
 }
 
@@ -1099,12 +1636,17 @@ static inline void ma_set_meta(struct maple_node *mn, enum maple_type mt,
  * @mn: The maple node
  * @mt: The maple node type
  */
-static inline unsigned char ma_meta_end(struct maple_node *mn,
+static inline unsigned char ma_meta_end(const struct maple_node *mn,
 					enum maple_type mt)
 {
-	struct maple_metadata *meta = ma_meta(mn, mt);
-
-	return meta->end;
+	__unsafe {
+		switch (mt) {
+		case maple_arange_64:
+			return mn->ma64.meta.end;
+		default:
+			return mn->mr64.meta.end;
+		}
+	}
 }
 
 /*
@@ -1141,10 +1683,11 @@ static inline void ma_set_meta_gap(struct maple_node *mn, enum maple_type mt,
  * @start_slot: The offset into @slot
  * @count: The number of slots to set (eg: exclusive)
  */
-static inline
-void mas_set_parent_slots(struct ma_state *mas, struct maple_enode *parent,
-	mt_slot_t *__bidi_indexable slots,
-	unsigned char start_slot, unsigned char count)
+__unsafe static inline void
+mas_set_parent_slots(const struct ma_state *mas,
+		     const struct maple_enode *parent,
+		     const mt_slot_cell *__bidi_indexable slots,
+		     unsigned char start_slot, unsigned char count)
 {
 	unsigned long val;
 	unsigned long shift;
@@ -1182,17 +1725,18 @@ void mas_set_parent_slots(struct ma_state *mas, struct maple_enode *parent,
 static inline void mat_add(struct ma_topiary *mat,
 			   struct maple_enode *dead_enode)
 {
-	struct maple_enode *__safec_nullable tail = mat->tail;
+	struct maple_enode *__safec_nullable tail = mat_tail(mat);
 
 	mte_set_node_dead(dead_enode);
-	mte_to_mat(dead_enode)->next = NULL;
+	mat_set_next(dead_enode, NULL);
 	if (!tail) {
-		mat->tail = mat->head = dead_enode;
+		mat_set_tail(mat, dead_enode);
+		mat_set_head(mat, dead_enode);
 		return;
 	}
 
-	mte_to_mat(tail)->next = dead_enode;
-	mat->tail = dead_enode;
+	mat_set_next(tail, dead_enode);
+	mat_set_tail(mat, dead_enode);
 }
 
 static void mt_free_walk(struct rcu_head *head);
@@ -1208,20 +1752,18 @@ static void mt_destroy_walk(struct maple_enode *enode, struct maple_tree *mt,
 static void mas_mat_destroy(struct ma_state *mas, struct ma_topiary *mat)
 {
 	struct maple_enode *__safec_nullable head;
-	struct maple_enode *__safec_nullable next;
 	struct maple_node *node;
-	bool in_rcu = mt_in_rcu(mas->tree);
+	struct maple_tree *mt = mas_tree(mas);
+	bool in_rcu = mt_in_rcu(mt);
 
-	while ((head = mat->head) != NULL) {
-		next = mte_to_mat(head)->next;
-		node = mte_to_node(head);
-		mt_destroy_walk(head, mas->tree, !in_rcu);
+	while ((head = mas_mat_pop_head(mat)) != NULL) {
+		mt_destroy_walk(head, mt, !in_rcu);
 		if (in_rcu) {
 			__unsafe {
+				node = mte_to_node(head);
 				call_rcu(&node->rcu, mt_free_walk);
 			}
 		}
-		mat->head = next;
 	}
 }
 /*
@@ -1235,7 +1777,7 @@ static inline void mas_descend(struct ma_state *mas)
 	enum maple_type type;
 	unsigned long *pivots;
 	struct maple_node *node;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 
 	node = mas_mn(mas);
 	type = mte_node_type(mas->node);
@@ -1275,7 +1817,7 @@ static int mas_ascend(struct ma_state *mas)
 		return 0;
 	}
 
-	p_node = mte_parent(mas->node);
+	p_node = mte_parent(mas_node(mas));
 	if (unlikely(a_node == p_node))
 		return 1;
 
@@ -1284,7 +1826,7 @@ static int mas_ascend(struct ma_state *mas)
 	a_enode = mt_mk_node(p_node, a_type);
 
 	/* Check to make sure all parent information is still accurate */
-	if (p_node != mte_parent(mas->node))
+	if (p_node != mte_parent(mas_node(mas)))
 		return 1;
 
 	mas->node = a_enode;
@@ -1356,26 +1898,22 @@ static __always_inline struct maple_node *mas_pop_node(struct ma_state *mas)
 	struct maple_node *__single __safec_nullable ret;
 
 	{
-		struct maple_node *__safec_nullable alloc = mas->alloc;
+		struct maple_node *__safec_nullable alloc = mas_pop_alloc(mas);
 
 		if (alloc) {
 			ret = alloc;
-			mas_set_alloc(mas, NULL);
 			goto out;
 		}
 	}
 
 	{
-		struct slab_sheaf *__safec_nullable sheaf = mas->sheaf;
+		struct slab_sheaf *__safec_nullable sheaf = mas_sheaf(mas);
 
 		if (WARN_ON_ONCE(!sheaf) || unlikely(!maple_node_cache))
-			return ma_mnode_ptr(0);
+			return mas_null_mnode(mas);
 
 #ifdef __SAFE_C__
-		__unsafe {
-			ret = (struct maple_node *)kmem_cache_alloc_from_sheaf(
-				maple_node_cache, GFP_NOWAIT, sheaf);
-		}
+		ret = mt_alloc_from_sheaf(mas, sheaf);
 #else
 		ret = kmem_cache_alloc_from_sheaf(maple_node_cache, GFP_NOWAIT, sheaf);
 #endif
@@ -1383,10 +1921,22 @@ static __always_inline struct maple_node *mas_pop_node(struct ma_state *mas)
 
 out:
 	if (unlikely(!ret))
-		return ma_mnode_ptr(0);
-	memset(ret, 0, sizeof(*ret));
+		return mas_null_mnode(mas);
+	ma_zero_node(ret);
 	return ret;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+mt_init_dup_slot(mt_slot_cell *__bidi_indexable new_slots, unsigned char idx,
+		 struct ma_state *mas, unsigned long val)
+{
+	RCU_INIT_POINTER(ma_slot_val(new_slots[idx]),
+			 __unsafe_forge_single(void *,
+					       (unsigned long)mas_pop_node(mas) |
+					       val));
+}
+#endif
 
 /*
  * mas_alloc_nodes() - Allocate nodes into a maple state
@@ -1407,7 +1957,7 @@ static inline void mas_alloc_nodes(struct ma_state *mas, gfp_t gfp)
 		if (mas->alloc)
 			return;
 
-		node = mt_alloc_one(gfp);
+		node = mt_alloc_one(mas_tree(mas), gfp);
 		if (!node)
 			goto error;
 
@@ -1417,13 +1967,11 @@ static inline void mas_alloc_nodes(struct ma_state *mas, gfp_t gfp)
 	}
 
 use_sheaf:
-	if (unlikely(mas->alloc)) {
-		kfree(mas->alloc);
-		mas_set_alloc(mas, NULL);
-	}
+	if (unlikely(mas->alloc))
+		mas_free_alloc(mas);
 
 	{
-		struct slab_sheaf *__safec_nullable sheaf = mas->sheaf;
+		struct slab_sheaf *__safec_nullable sheaf = mas_sheaf(mas);
 
 		if (sheaf) {
 			unsigned long refill = mas->node_request;
@@ -1434,19 +1982,16 @@ use_sheaf:
 				return;
 			}
 
-			if (mt_refill_sheaf(gfp, &s, refill)) {
-				mas_set_sheaf(mas, s);
+			if (mt_refill_sheaf(gfp, mas, refill))
 				goto error;
-			}
 
-			mas_set_sheaf(mas, s);
 			mas->node_request = 0;
 			return;
 		}
 	}
 
 	{
-		struct slab_sheaf *__safec_nullable sheaf = mt_get_sheaf(gfp, mas->node_request);
+		struct slab_sheaf *__safec_nullable sheaf = mt_get_sheaf(mas_tree(mas), gfp, mas->node_request);
 
 		if (likely(sheaf)) {
 			mas_set_sheaf(mas, sheaf);
@@ -1461,7 +2006,7 @@ error:
 
 static inline void mas_empty_nodes(struct ma_state *mas)
 {
-	struct slab_sheaf *__safec_nullable sheaf = mas->sheaf;
+	struct slab_sheaf *__safec_nullable sheaf = mas_sheaf(mas);
 
 	mas->node_request = 0;
 	if (sheaf) {
@@ -1469,10 +2014,8 @@ static inline void mas_empty_nodes(struct ma_state *mas)
 		mas_set_sheaf(mas, NULL);
 	}
 
-	if (mas->alloc) {
-		kfree(mas->alloc);
-		mas_set_alloc(mas, NULL);
-	}
+	if (mas->alloc)
+		mas_free_alloc(mas);
 }
 
 /*
@@ -1483,9 +2026,10 @@ static inline void mas_empty_nodes(struct ma_state *mas)
  * Uses rcu free if necessary, pushes @used back on the maple state allocations
  * otherwise.
  */
-static inline void mas_free(struct ma_state *mas, struct maple_enode *used)
+static inline void mas_free(struct ma_state *mas,
+			    const struct maple_enode *_Unchecked used)
 {
-	ma_free_rcu(mte_to_node(used));
+	mte_free_rcu(used);
 }
 
 
@@ -1587,7 +2131,7 @@ retry:
 		mas->depth = 0;
 		root = mte_from_void_null(mas_root(mas));
 		/* Tree with nodes */
-		if (likely(root && xa_is_node(root))) {
+		if (likely(mt_xa_is_node(root))) {
 			struct maple_enode *node =
 				mte_from_void(mte_safe_root(root));
 
@@ -1633,9 +2177,9 @@ retry:
  * Uses metadata to find the end of the data when possible.
  * Return: The zero indexed last slot with data (may be null).
  */
-static __always_inline unsigned char ma_data_end(struct maple_node *node,
+static __always_inline unsigned char ma_data_end(const struct maple_node *node,
 		enum maple_type type,
-		unsigned long *__bidi_indexable pivots,
+		const unsigned long *__bidi_indexable pivots,
 		unsigned long max)
 {
 	unsigned char offset;
@@ -1692,12 +2236,15 @@ static inline unsigned char mas_data_end(struct ma_state *mas)
 }
 
 static inline
-void wr_mas_setup(struct ma_wr_state *wr_mas, struct ma_state *mas)
+void wr_mas_setup(struct ma_wr_state *wr_mas)
 {
-	wr_mas->node = mas_mn(mas);
+	struct ma_state *mas = mas_wr_state(wr_mas);
+	struct maple_node *node = mas_mn(mas);
+
+	wr_mas->node = node;
 	wr_mas->type = mte_node_type(mas->node);
-	wr_mas->pivots = ma_pivots(wr_mas->node, wr_mas->type);
-	wr_mas->slots = ma_slots(wr_mas->node, wr_mas->type);
+	wr_mas->pivots = ma_pivots(node, wr_mas->type);
+	ma_wr_init_slots(wr_mas);
 	wr_mas->r_min = mas_safe_min(mas, ma_wr_pivots(wr_mas), mas->offset);
 	wr_mas->r_max = mas_safe_pivot(mas, ma_wr_pivots(wr_mas), mas->offset,
 				       wr_mas->type);
@@ -1706,21 +2253,22 @@ void wr_mas_setup(struct ma_wr_state *wr_mas, struct ma_state *mas)
 static inline
 void wr_mas_ascend(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas;
 
-	mas_ascend(mas);
-	wr_mas_setup(wr_mas, mas);
-	mas->end = ma_data_end(wr_mas->node, wr_mas->type, ma_wr_pivots(wr_mas),
-			       mas->max);
+	mas_ascend(mas_wr_state(wr_mas));
+	wr_mas_setup(wr_mas);
+	mas = mas_wr_state(wr_mas);
+	mas->end = ma_data_end(mas_wr_node(wr_mas), wr_mas->type,
+			       ma_wr_pivots(wr_mas), mas->max);
 	/* Careful, this may be wrong.. */
 	wr_mas->end_piv = wr_mas->r_max;
 	wr_mas->offset_end = mas->offset;
 }
 
-static inline unsigned long ma_leaf_max_gap(struct maple_node *mn,
+static inline unsigned long ma_leaf_max_gap(const struct maple_node *mn,
 		enum maple_type mt, unsigned long min, unsigned long max,
-		unsigned long *__bidi_indexable pivots,
-		mt_slot_t *__bidi_indexable slots
+		const unsigned long *__bidi_indexable pivots,
+		const mt_slot_cell *__bidi_indexable slots
 		)
 {
 	unsigned long pstart, gap, max_gap;
@@ -1731,7 +2279,7 @@ static inline unsigned long ma_leaf_max_gap(struct maple_node *mn,
 	if (unlikely(ma_is_dense(mt))) {
 		gap = 0;
 		for (i = 0; i < mt_slots[mt]; i++) {
-			if (slots[i]) {
+			if (ma_slot_val(slots[i])) {
 				if (gap > max_gap)
 					max_gap = gap;
 				gap = 0;
@@ -1748,7 +2296,7 @@ static inline unsigned long ma_leaf_max_gap(struct maple_node *mn,
 	 * Check the first implied pivot optimizes the loop below and slot 1 may
 	 * be skipped if there is a gap in slot 0.
 	 */
-	if (likely(!slots[0])) {
+	if (likely(!ma_slot_val(slots[0]))) {
 		max_gap = pivots[0] - min + 1;
 		i = 2;
 	} else {
@@ -1761,7 +2309,7 @@ static inline unsigned long ma_leaf_max_gap(struct maple_node *mn,
 	 * Check end implied pivot which can only be a gap on the right most
 	 * node.
 	 */
-	if (unlikely(max == ULONG_MAX) && !slots[max_piv + 1]) {
+	if (unlikely(max == ULONG_MAX) && !ma_slot_val(slots[max_piv + 1])) {
 		gap = ULONG_MAX - pivots[max_piv];
 		if (gap > max_gap)
 			max_gap = gap;
@@ -1772,7 +2320,7 @@ static inline unsigned long ma_leaf_max_gap(struct maple_node *mn,
 
 	for (; i <= max_piv; i++) {
 		/* data == no gap. */
-		if (likely(slots[i]))
+		if (likely(ma_slot_val(slots[i])))
 			continue;
 
 		pstart = pivots[i - 1];
@@ -1797,7 +2345,7 @@ static inline unsigned long mas_leaf_max_gap(struct ma_state *mas)
 	enum maple_type mt;
 	struct maple_node *mn;
 	unsigned long *__bidi_indexable pivots;
-	mt_slot_t *__bidi_indexable slots;
+	mt_slot_cell *__bidi_indexable slots;
 
 	mn = mas_mn(mas);
 	mt = mte_node_type(mas->node);
@@ -1856,7 +2404,7 @@ static inline unsigned long mas_max_gap(struct ma_state *mas)
 		return mas_leaf_max_gap(mas);
 
 	node = mas_mn(mas);
-	MAS_BUG_ON(mas, mt != maple_arange_64);
+	mas_bug_on(mas, mt != maple_arange_64);
 	offset = ma_meta_gap(node);
 	gaps = ma_gaps(node, mt);
 	if (unlikely(!gaps))
@@ -1883,13 +2431,13 @@ static inline void mas_parent_gap(struct ma_state *mas, unsigned char offset,
 	unsigned char meta_offset;
 	enum maple_type pmt;
 
-	pnode = mte_parent(mas->node);
+	pnode = mte_parent(mas_node(mas));
 	pmt = mas_parent_type(mas, mas->node);
 	penode = mt_mk_node(pnode, pmt);
 	pgaps = ma_gaps(pnode, pmt);
 
 ascend:
-	MAS_BUG_ON(mas, pmt != maple_arange_64);
+	mas_bug_on(mas, pmt != maple_arange_64);
 	if (unlikely(!pgaps))
 		return;
 	meta_offset = ma_meta_gap(pnode);
@@ -1930,7 +2478,7 @@ static __always_inline void mas_update_gap_known(struct ma_state *mas,
 	unsigned long p_gap;
 
 	pslot = mte_parent_slot(mas->node);
-	pgaps = ma_gaps(mte_parent(mas->node), mas_parent_type(mas, mas->node));
+	pgaps = ma_gaps(mte_parent(mas_node(mas)), mas_parent_type(mas, mas->node));
 	if (unlikely(!pgaps))
 		return;
 	p_gap = pgaps[pslot];
@@ -1963,12 +2511,12 @@ static inline void mas_update_gap(struct ma_state *mas)
  * @mas: the maple state (for the tree)
  * @parent: the maple encoded node containing the children.
  */
-static inline void mas_adopt_children(struct ma_state *mas,
-		struct maple_enode *parent)
+static inline void mas_adopt_children(const struct ma_state *mas,
+		const struct maple_enode *parent)
 {
 	enum maple_type type = mte_node_type(parent);
 	struct maple_node *node = mte_to_node(parent);
-	mt_slot_t *__bidi_indexable slots = ma_slots(node, type);
+	mt_slot_cell *__bidi_indexable slots = ma_slots(node, type);
 	unsigned long *__bidi_indexable pivots = ma_pivots(node, type);
 	unsigned char end;
 
@@ -1984,23 +2532,23 @@ static inline void mas_adopt_children(struct ma_state *mas,
  * @new_height: if we are inserting a root node, update the height of the tree
  */
 static inline void mas_put_in_tree(struct ma_state *mas,
-		struct maple_enode *__safec_nullable old_enode,
+		struct maple_enode *_Unchecked __safec_nullable old_enode,
 		char new_height)
 	__must_hold(mas->tree->ma_lock)
 {
 	unsigned char offset;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 
 	if (mte_is_root(mas->node)) {
 		ma_set_node_parent(mas_mn(mas), ma_parent_ptr(mas_tree_parent(mas)));
-		rcu_assign_pointer(mas->tree->ma_root, mte_mk_root(mas->node));
+		mt_assign_root(mas_tree(mas), mte_mk_root(mas_node(mas)));
 		mt_set_height(mas->tree, new_height);
 	} else {
 
 		offset = mte_parent_slot(mas->node);
-		slots = ma_slots(mte_parent(mas->node),
+		slots = ma_slots(mte_parent(mas_node(mas)),
 				 mas_parent_type(mas, mas->node));
-		rcu_assign_pointer(slots[offset], mas->node);
+		mt_assign_slot_enode(slots, offset, mas->node);
 	}
 
 	if (old_enode)
@@ -2016,7 +2564,7 @@ static inline void mas_put_in_tree(struct ma_state *mas,
  * @new_height: The new height of the tree as a result of the operation
  */
 static inline void mas_replace_node(struct ma_state *mas,
-		struct maple_enode *__safec_nullable old_enode,
+		struct maple_enode *_Unchecked __safec_nullable old_enode,
 		unsigned char new_height)
 	__must_hold(mas->tree->ma_lock)
 {
@@ -2039,7 +2587,7 @@ static inline bool mas_find_child(struct ma_state *mas, struct ma_state *child)
 	unsigned long *pivots;
 	struct maple_enode *__safec_nullable entry;
 	struct maple_node *node;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 
 	mt = mte_node_type(mas->node);
 	node = mas_mn(mas);
@@ -2049,7 +2597,7 @@ static inline bool mas_find_child(struct ma_state *mas, struct ma_state *child)
 	for (offset = mas->offset; offset <= end; offset++) {
 		entry = mte_from_void_null(mas_slot_locked(mas, slots, offset));
 		if (mte_parent(entry) == node) {
-			*child = *mas;
+			__unsafe { *child = *mas; }
 			mas->offset = offset + 1;
 			child->offset = offset;
 			mas_descend(child);
@@ -2106,13 +2654,13 @@ static inline bool mas_next_sibling(struct ma_state *mas)
 	if (mte_is_root(mas->node))
 		return false;
 
-	parent = *mas;
+	__unsafe { parent = *mas; }
 	mas_ascend(&parent);
 	parent.offset = mte_parent_slot(mas->node) + 1;
 	if (parent.offset > mas_data_end(&parent))
 		return false;
 
-	*mas = parent;
+	__unsafe { *mas = parent; }
 	mas_descend(mas);
 	return true;
 }
@@ -2127,7 +2675,8 @@ static inline bool mas_next_sibling(struct ma_state *mas)
  */
 static inline void mas_wr_node_walk(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
+	struct maple_node *node;
 	unsigned char count, offset;
 
 	unsigned long *pivots;
@@ -2138,10 +2687,11 @@ static inline void mas_wr_node_walk(struct ma_wr_state *wr_mas)
 		return;
 	}
 
-	wr_mas->node = mas_mn(wr_mas->mas);
-	pivots = ma_pivots(wr_mas->node, wr_mas->type);
+	node = mas_mn(mas);
+	wr_mas->node = node;
+	pivots = ma_pivots(node, wr_mas->type);
 	wr_mas->pivots = pivots;
-	count = mas->end = ma_data_end(wr_mas->node, wr_mas->type,
+	count = mas->end = ma_data_end(node, wr_mas->type,
 				       pivots, mas->max);
 	offset = mas->offset;
 
@@ -2155,7 +2705,7 @@ static inline void mas_wr_node_walk(struct ma_wr_state *wr_mas)
 
 static inline void rebalance_sib(struct ma_state *parent, struct ma_state *sib)
 {
-	*sib = *parent;
+	__unsafe { *sib = *parent; }
 	/* Prioritize move right to pull data left */
 	if (sib->offset < sib->end)
 		sib->offset++;
@@ -2170,9 +2720,14 @@ static inline
 void spanning_sib(struct ma_wr_state *l_wr_mas,
 		struct ma_wr_state *r_wr_mas, struct ma_state *nneighbour)
 {
-	struct ma_state l_tmp = *l_wr_mas->mas;
-	struct ma_state r_tmp = *r_wr_mas->mas;
+	struct ma_state l_tmp;
+	struct ma_state r_tmp;
 	unsigned char depth = 0;
+
+	__unsafe {
+		l_tmp = *mas_wr_state(l_wr_mas);
+		r_tmp = *mas_wr_state(r_wr_mas);
+	}
 
 	do {
 		mas_ascend(&r_tmp);
@@ -2186,7 +2741,7 @@ void spanning_sib(struct ma_wr_state *l_wr_mas,
 				mas_descend(&r_tmp);
 
 			r_tmp.end = mas_data_end(&r_tmp);
-			*nneighbour = r_tmp;
+			__unsafe { *nneighbour = r_tmp; }
 			return;
 		} else if (l_tmp.offset) {
 			l_tmp.offset--;
@@ -2196,7 +2751,7 @@ void spanning_sib(struct ma_wr_state *l_wr_mas,
 			} while (--depth);
 
 			l_tmp.end = l_tmp.offset;
-			*nneighbour = l_tmp;
+			__unsafe { *nneighbour = l_tmp; }
 			return;
 		}
 	} while (!mte_is_root(r_tmp.node));
@@ -2220,7 +2775,7 @@ static inline void mas_topiary_node(struct ma_state *mas,
 	if (mas_is_none(tmp_mas))
 		return;
 
-	enode = tmp_mas->node;
+	enode = mas_node(tmp_mas);
 	tmp = mte_to_node(enode);
 	mte_set_node_dead(enode);
 	ma_free_rcu(tmp);
@@ -2245,7 +2800,7 @@ static inline void mas_topiary_node(struct ma_state *mas,
  *
  */
 static inline void mas_topiary_replace(struct ma_state *mas,
-		struct maple_enode *__safec_nullable old_enode,
+		struct maple_enode *_Unchecked __safec_nullable old_enode,
 		unsigned char new_height)
 {
 	struct ma_state tmp[3], tmp_next[3];
@@ -2257,7 +2812,7 @@ static inline void mas_topiary_replace(struct ma_state *mas,
 	mas_put_in_tree(mas, old_enode, new_height);
 
 	/* Update the parent pointers in the tree */
-	tmp[0] = *mas;
+	__unsafe { tmp[0] = *mas; }
 	tmp[0].offset = 0;
 	tmp[1].status = ma_none;
 	tmp[2].status = ma_none;
@@ -2273,8 +2828,13 @@ static inline void mas_topiary_replace(struct ma_state *mas,
 				n++;
 			}
 
-			if (tmp[i].node)
-				mas_adopt_children(&tmp[i], tmp[i].node);
+			{
+				struct maple_enode *__safec_nullable _n =
+					mas_node(&tmp[i]);
+
+				if (_n)
+					mas_adopt_children(&tmp[i], _n);
+			}
 		}
 
 		if (MAS_WARN_ON(mas, n == 0))
@@ -2284,7 +2844,7 @@ static inline void mas_topiary_replace(struct ma_state *mas,
 			tmp_next[n++].status = ma_none;
 
 		for (i = 0; i < 3; i++)
-			tmp[i] = tmp_next[i];
+			__unsafe { tmp[i] = tmp_next[i]; }
 	}
 
 	if (!old_enode)
@@ -2294,12 +2854,12 @@ static inline void mas_topiary_replace(struct ma_state *mas,
 	if (mte_is_leaf(old_enode))
 		return mas_free(mas, old_enode);
 
-	tmp[0] = *mas;
+	__unsafe { tmp[0] = *mas; }
 	tmp[0].offset = 0;
 	tmp[0].node = old_enode;
 	tmp[1].status = ma_none;
 	tmp[2].status = ma_none;
-	in_rcu = mt_in_rcu(mas->tree);
+	in_rcu = mt_in_rcu(mas_tree(mas));
 	do {
 		n = 0;
 		for (i = 0; i < 3; i++) {
@@ -2312,8 +2872,11 @@ static inline void mas_topiary_replace(struct ma_state *mas,
 
 				if ((tmp_next[n].min >= tmp_next->index) &&
 				    (tmp_next[n].max <= tmp_next->last)) {
-					if (tmp_next[n].node)
-						mat_add(&subtrees, tmp_next[n].node);
+					struct maple_enode *__safec_nullable _n =
+						mas_node(&tmp_next[n]);
+
+					if (_n)
+						mat_add(&subtrees, _n);
 					tmp_next[n].status = ma_none;
 				} else {
 					n++;
@@ -2329,7 +2892,7 @@ static inline void mas_topiary_replace(struct ma_state *mas,
 
 		for (i = 0; i < 3; i++) {
 			mas_topiary_node(mas, &tmp[i], in_rcu);
-			tmp[i] = tmp_next[i];
+			__unsafe { tmp[i] = tmp_next[i]; }
 		}
 	} while (!mte_is_leaf(tmp[0].node));
 
@@ -2359,7 +2922,7 @@ unsigned long node_copy(struct ma_state *mas, struct maple_node *src,
 	enum maple_type d_mt)
 {
 	unsigned long *s_pivots, *d_pivots;
-	mt_slot_t *s_slots, *d_slots;
+	mt_slot_cell *s_slots, *d_slots;
 	unsigned long *s_gaps, *d_gaps;
 	unsigned long d_max;
 
@@ -2367,7 +2930,7 @@ unsigned long node_copy(struct ma_state *mas, struct maple_node *src,
 	d_pivots = ma_pivots(dst, d_mt) + d_start;
 	s_slots = ma_slots(src, s_mt) + start;
 	s_pivots = ma_pivots(src, s_mt) + start;
-	memcpy(d_slots, s_slots, size * sizeof(void __rcu *));
+	mt_copy_slots(d_slots, s_slots, size);
 
 	if (!ma_is_leaf(d_mt) && s_mt == maple_copy)
 		mas_set_parent_slots(mas, mt_mk_node(dst, d_mt),
@@ -2386,12 +2949,16 @@ unsigned long node_copy(struct ma_state *mas, struct maple_node *src,
 	else
 		d_max = s_max;
 
-	if (d_start + size <= mt_pivots[d_mt])
+	if (d_start + size <= mt_pivots[d_mt]) {
+		d_pivots = ma_pivots(dst, d_mt) + d_start;
 		d_pivots[size - 1] = d_max;
+	}
 
 	size--;
-	if (size)
+	if (size) {
+		d_pivots = ma_pivots(dst, d_mt) + d_start;
 		memcpy(d_pivots, s_pivots, size * sizeof(unsigned long));
+	}
 
 	return d_max;
 }
@@ -2411,11 +2978,11 @@ void node_finalise(struct maple_node *node, enum maple_type mt,
 	unsigned long *gaps;
 	unsigned char gap_slot;
 
-	gaps = ma_gaps(node, mt);
 	if (end < max_end - 1) {
 		size = max_end - end;
-		memset(ma_slots(node, mt) + end, 0, size * sizeof(void *));
+		mt_clear_slots(ma_slots(node, mt) + end, size);
 
+		gaps = ma_gaps(node, mt);
 		if (gaps)
 			memset(gaps + end, 0, size * sizeof(unsigned long));
 
@@ -2424,6 +2991,7 @@ void node_finalise(struct maple_node *node, enum maple_type mt,
 	}
 
 	gap_slot = 0;
+	gaps = ma_gaps(node, mt);
 	if (gaps && !ma_is_leaf(mt)) {
 		unsigned long max_gap;
 
@@ -2448,12 +3016,12 @@ static inline void *__safec_nullable mtree_range_walk(struct ma_state *mas)
 	struct maple_node *node;
 	struct maple_enode *__safec_nullable next, *last;
 	enum maple_type type;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	unsigned char end;
 	unsigned long max, min;
 	unsigned long prev_max, prev_min;
 
-	next = mas->node;
+	next = mas_node(mas);
 	min = mas->min;
 	max = mas->max;
 	do {
@@ -2494,7 +3062,7 @@ next:
 	mas->min = prev_min;
 	mas->max = prev_max;
 	mas->node = last;
-	return (void *)next;
+	return mte_to_void_null(next);
 
 dead_node:
 	mas_reset(mas);
@@ -2510,10 +3078,10 @@ dead_node:
  */
 static inline void mas_wmb_replace(struct ma_state *mas, struct maple_copy *cp)
 {
-	struct maple_enode *__safec_nullable old_enode;
+	struct maple_enode *_Unchecked __safec_nullable old_enode;
 
 	old_enode = mas->node;
-	mas->node = mte_from_void_null(mt_slot_locked(mas->tree, cp->slot, 0));
+	mas->node = mte_from_void_null(ma_cp_slot(mas->tree, cp, 0));
 	/* Insert the new data in the tree */
 	mas_topiary_replace(mas, old_enode, cp->height);
 	if (mt_is_alloc(mas->tree) && !mte_is_root(mas->node))
@@ -2532,8 +3100,8 @@ static inline void mas_wmb_replace(struct ma_state *mas, struct maple_copy *cp)
  * @r_wr_mas: The right write state of the spanning store
  */
 static inline void cp_leaf_init(struct maple_copy *cp,
-		struct ma_state *mas, struct ma_wr_state *l_wr_mas,
-		struct ma_wr_state *r_wr_mas)
+		const struct ma_state *mas, const struct ma_wr_state *l_wr_mas,
+		const struct ma_wr_state *r_wr_mas)
 {
 	unsigned char end = 0;
 
@@ -2547,16 +3115,16 @@ static inline void cp_leaf_init(struct maple_copy *cp,
 	/* Create entries to insert including split entries to left and right */
 	if (l_wr_mas->r_min < mas->index) {
 		end++;
-		RCU_INIT_POINTER(cp->slot[0], l_wr_mas->content);
+		mt_assign_cp_slot(cp, 0, l_wr_mas->content);
 		cp->pivot[0] = mas->index - 1;
 	}
-	RCU_INIT_POINTER(cp->slot[end], l_wr_mas->entry);
+	mt_assign_cp_slot(cp, end, l_wr_mas->entry);
 	cp->pivot[end] = mas->last;
 
 	if (r_wr_mas->end_piv > mas->last) {
 		end++;
-		RCU_INIT_POINTER(cp->slot[end],
-				 ma_wr_slots(r_wr_mas)[r_wr_mas->offset_end]);
+		mt_assign_cp_slot(cp, end,
+				  ma_slot_val(ma_wr_slots(r_wr_mas)[r_wr_mas->offset_end]));
 		cp->pivot[end] = r_wr_mas->end_piv;
 	}
 
@@ -2579,11 +3147,11 @@ static inline void cp_data_calc(struct maple_copy *cp,
 {
 
 	/* Add 1 every time for the 0th element */
-	cp->data = l_wr_mas->mas->offset;
+	cp->data = mas_wr_state(l_wr_mas)->offset;
 	/* Add the new data and any partial overwrites */
 	cp->data += cp->end + 1;
 	/* Data from right (offset + 1 to end), +1 for zero */
-	cp->data += r_wr_mas->mas->end - r_wr_mas->offset_end;
+	cp->data += mas_wr_state(r_wr_mas)->end - r_wr_mas->offset_end;
 }
 
 static bool data_fits(struct ma_state *sib, struct ma_state *mas,
@@ -2632,7 +3200,7 @@ static inline void push_data_sib(struct maple_copy *cp, struct ma_state *mas,
 		goto no_push;
 
 
-	*sib = *parent;
+	__unsafe { *sib = *parent; }
 	if (sib->offset) {
 		sib->offset--;
 		mas_descend(sib);
@@ -2640,7 +3208,7 @@ static inline void push_data_sib(struct maple_copy *cp, struct ma_state *mas,
 		if (data_fits(sib, mas, cp))	/* Push left */
 			return;
 
-		*sib = *parent;
+		__unsafe { *sib = *parent; }
 	}
 
 	if (sib->offset >= sib->end)
@@ -2671,15 +3239,17 @@ static inline void rebalance_data(struct maple_copy *cp,
 		struct ma_wr_state *wr_mas, struct ma_state *sib,
 		struct ma_state *parent)
 {
+	struct ma_state *mas = mas_wr_state(wr_mas);
+
 	cp_data_calc(cp, wr_mas, wr_mas);
 	sib->end = 0;
 	if (cp->data > mt_slots[wr_mas->type]) {
-		push_data_sib(cp, wr_mas->mas, sib, parent);
+		push_data_sib(cp, mas, sib, parent);
 		if (sib->end)
 			goto use_sib;
 	} else if (cp->data <= mt_min_slots[wr_mas->type]) {
-		if ((wr_mas->mas->min != 0) ||
-		    (wr_mas->mas->max != ULONG_MAX)) {
+		if ((mas->min != 0) ||
+		    (mas->max != ULONG_MAX)) {
 			rebalance_sib(parent, sib);
 			goto use_sib;
 		}
@@ -2707,7 +3277,8 @@ static inline void spanning_data(struct maple_copy *cp,
 		struct ma_state *sib)
 {
 	cp_data_calc(cp, l_wr_mas, r_wr_mas);
-	if (((l_wr_mas->mas->min != 0) || (r_wr_mas->mas->max != ULONG_MAX)) &&
+	if (((mas_wr_state(l_wr_mas)->min != 0) ||
+	     (mas_wr_state(r_wr_mas)->max != ULONG_MAX)) &&
 	    (cp->data <= mt_min_slots[l_wr_mas->type])) {
 		spanning_sib(l_wr_mas, r_wr_mas, sib);
 		cp->data += sib->end + 1;
@@ -2762,7 +3333,7 @@ void dst_setup(struct maple_copy *cp, struct ma_state *mas, enum maple_type mt)
 		}
 
 		off += cp->src[s].start;
-		if (ma_slots(cp->src[s].node, cp->src[s].mt)[off])
+		if (ma_slot_val(ma_slots(ma_cp_src_node(cp, s), cp->src[s].mt)[off]))
 			goto node_setup;
 
 		cp->split++;
@@ -2782,7 +3353,7 @@ void dst_setup(struct maple_copy *cp, struct ma_state *mas, enum maple_type mt)
 node_setup:
 	for (int i = 0; i < cp->d_count; i++) {
 		cp->dst[i].mt = mt;
-		cp->dst[i].node = ma_mnode_ptr(mas_pop_node(mas));
+		ma_cp_set_dst_node(cp, i, mas_pop_node(mas));
 	}
 }
 
@@ -2796,7 +3367,7 @@ static inline void append_mas_cp(struct maple_copy *cp,
 	count = cp->s_count;
 	node = mas_mn(mas);
 	mt = mte_node_type(mas->node);
-	cp->src[count].node = node;
+	ma_cp_set_src_node(cp, count, node);
 	cp->src[count].mt = mt;
 	if (mas->end <= end)
 		cp->src[count].max = mas->max;
@@ -2811,13 +3382,14 @@ static inline void append_mas_cp(struct maple_copy *cp,
 static inline void append_wr_mas_cp(struct maple_copy *cp,
 	struct ma_wr_state *wr_mas, unsigned char start, unsigned char end)
 {
+	struct ma_state *mas = mas_wr_state(wr_mas);
 	unsigned char count;
 
 	count = cp->s_count;
-	cp->src[count].node = wr_mas->node;
+	ma_cp_set_src_node(cp, count, mas_wr_node(wr_mas));
 	cp->src[count].mt = wr_mas->type;
-	if (wr_mas->mas->end <= end)
-		cp->src[count].max = wr_mas->mas->max;
+	if (mas->end <= end)
+		cp->src[count].max = mas->max;
 	else
 		cp->src[count].max = ma_wr_pivots(wr_mas)[end];
 
@@ -2828,7 +3400,7 @@ static inline void append_wr_mas_cp(struct maple_copy *cp,
 
 static inline void init_cp_src(struct maple_copy *cp)
 {
-	cp->src[cp->s_count].node = ma_mnode_ptr(cp);
+	ma_cp_set_src_self(cp, cp->s_count);
 	cp->src[cp->s_count].mt = maple_copy;
 	cp->src[cp->s_count].max = ma_cp_max(cp);
 	cp->src[cp->s_count].start = 0;
@@ -2849,13 +3421,16 @@ static inline
 void multi_src_setup(struct maple_copy *cp, struct ma_wr_state *l_wr_mas,
 		struct ma_wr_state *r_wr_mas, struct ma_state *sib)
 {
+	struct ma_state *l_mas = mas_wr_state(l_wr_mas);
+	struct ma_state *r_mas = mas_wr_state(r_wr_mas);
+
 	cp->s_count = 0;
-	if (sib->end && sib->max < l_wr_mas->mas->min)
+	if (sib->end && sib->max < l_mas->min)
 		append_mas_cp(cp, sib, 0, sib->end);
 
 	/* Copy left 0 - offset */
-	if (l_wr_mas->mas->offset) {
-		unsigned char off = l_wr_mas->mas->offset - 1;
+	if (l_mas->offset) {
+		unsigned char off = l_mas->offset - 1;
 
 		append_wr_mas_cp(cp, l_wr_mas, 0, off);
 		cp->src[cp->s_count - 1].max = cp->min - 1;
@@ -2864,11 +3439,11 @@ void multi_src_setup(struct maple_copy *cp, struct ma_wr_state *l_wr_mas,
 	init_cp_src(cp);
 
 	/* Copy right either from offset or offset + 1 pending on r_max */
-	if (r_wr_mas->mas->end != r_wr_mas->offset_end)
+	if (r_mas->end != r_wr_mas->offset_end)
 		append_wr_mas_cp(cp, r_wr_mas, r_wr_mas->offset_end + 1,
-			       r_wr_mas->mas->end);
+				 r_mas->end);
 
-	if (sib->end && sib->min > r_wr_mas->mas->max)
+	if (sib->end && sib->min > r_mas->max)
 		append_mas_cp(cp, sib, 0, sib->end);
 }
 
@@ -2888,8 +3463,8 @@ void cp_data_write(struct maple_copy *cp, struct ma_state *mas)
 	data_offset = 0;
 	s = d = 0;
 	/* Readability help */
-	src = cp->src[s].node;
-	dst = cp->dst[d].node;
+	src = ma_cp_src_node(cp, s);
+	dst = ma_cp_dst_node(cp, d);
 	s_offset = cp->src[s].start;
 	src_end = cp->src[s].end;
 	split = cp->split;
@@ -2899,7 +3474,7 @@ void cp_data_write(struct maple_copy *cp, struct ma_state *mas)
 	do {
 		dst_offset = 0;
 		d_max = 0;
-		dst = cp->dst[d].node;
+		dst = ma_cp_dst_node(cp, d);
 		d_mt = cp->dst[d].mt;
 		dst_size = split + 1;
 
@@ -2925,7 +3500,7 @@ void cp_data_write(struct maple_copy *cp, struct ma_state *mas)
 					return;
 				}
 				/* Reset local src */
-				src = cp->src[s].node;
+				src = ma_cp_src_node(cp, s);
 				s_offset = cp->src[s].start;
 				src_end = cp->src[s].end;
 				s_max = cp->src[s].max;
@@ -2940,10 +3515,10 @@ void cp_data_write(struct maple_copy *cp, struct ma_state *mas)
 		cp->dst[d].max = d_max;
 		/* Handle null entries */
 		if (cp->dst[d].max != ULONG_MAX &&
-		    !ma_slots(dst, d_mt)[dst_offset - 1]) {
+		    !ma_slot_val(ma_slots(dst, d_mt)[dst_offset - 1])) {
 			if (s_offset == cp->src[s].start) {
 				s--;
-				src = cp->src[s].node;
+				src = ma_cp_src_node(cp, s);
 				src_end = cp->src[s].end;
 				s_max = cp->src[s].max;
 				s_mt = cp->src[s].mt;
@@ -2986,7 +3561,7 @@ static inline void cp_dst_to_slots(struct maple_copy *cp, unsigned long min,
 	unsigned long slot_min = min;
 
 	for (d = 0; d < cp->d_count; d++) {
-		struct maple_node *mn = cp->dst[d].node;
+		struct maple_node *mn = ma_cp_dst_node(cp, d);
 		enum maple_type mt = cp->dst[d].mt;
 		unsigned long slot_max = cp->dst[d].max;
 
@@ -2996,7 +3571,8 @@ static inline void cp_dst_to_slots(struct maple_copy *cp, unsigned long min,
 		 * read-side operations that can view them until they are
 		 * inserted into the tree after an rcu_assign_pointer() call.
 		 */
-		ma_init_slot(&cp->slot[d], mn, mt);
+		ma_init_cp_dst_slot(cp, d, mt);
+		mn = ma_cp_dst_node(cp, d);
 		cp->pivot[d] = slot_max;
 		if (mt_is_alloc(mas->tree)) {
 			if (ma_is_leaf(mt)) {
@@ -3037,21 +3613,22 @@ static inline bool cp_is_new_root(struct maple_copy *cp, struct ma_state *mas)
 		cp->s_count = 0;
 		dst_setup(cp, mas, mt);
 		init_cp_src(cp);
-		node_copy(mas, cp->src[0].node, 0, cp->data, ma_cp_max(cp), maple_copy,
-			  cp->dst[0].node, 0, mt);
-		node_finalise(cp->dst[0].node, mt, cp->end + 1);
+		node_copy(mas, ma_cp_src_node(cp, 0), 0, cp->data,
+			  ma_cp_max(cp), maple_copy, ma_cp_dst_node(cp, 0), 0, mt);
+		node_finalise(ma_cp_dst_node(cp, 0), mt, cp->end + 1);
 		/*
 		 * Warning, see cp_leaf_init() comment and rcu_assign_pointer()
 		 * documentation.  Since this is a new root, there are no
 		 * read-side operations that can view it until it is insert into
 		 * the tree after an rcu_assign_pointer() call.
 		 */
-		ma_init_slot(&cp->slot[0], cp->dst[0].node, mt);
+		ma_init_cp_dst_slot(cp, 0, mt);
 		cp->height++;
 	}
-	WARN_ON_ONCE(cp->dst[0].node != mte_to_node(
-				mte_from_void_null(mt_slot_locked(mas->tree, cp->slot, 0))));
-	ma_set_node_parent(cp->dst[0].node, ma_parent_ptr(mas_tree_parent(mas)));
+	WARN_ON_ONCE(ma_cp_dst_node(cp, 0) !=
+		     mte_to_node(mte_from_void_null(ma_cp_slot(mas->tree, cp, 0))));
+	ma_set_node_parent(ma_cp_dst_node(cp, 0),
+			   ma_parent_ptr(mas_tree_parent(mas)));
 	mas->min = 0;
 	mas->max = ULONG_MAX;
 	mas->depth = 0;
@@ -3065,7 +3642,7 @@ static inline bool cp_converged(struct maple_copy *cp, struct ma_state *mas,
 	if (cp->d_count != 1 || sib->end)
 		return false;
 
-	ma_set_node_parent(cp->dst[0].node, ma_node_parent(mas_mn(mas)));
+	ma_set_node_parent(ma_cp_dst_node(cp, 0), ma_node_parent(mas_mn(mas)));
 	return true;
 }
 
@@ -3079,25 +3656,36 @@ static inline bool cp_converged(struct maple_copy *cp, struct ma_state *mas,
  *
  * Returns: True if another iteration is necessary.
  */
-static bool spanning_ascend(struct maple_copy *cp, struct ma_state *mas,
+static bool spanning_ascend(struct maple_copy *cp,
 			    struct ma_wr_state *l_wr_mas, struct ma_wr_state *r_wr_mas,
 			    struct ma_state *sib)
 {
+	struct ma_state *l_mas = mas_wr_state(l_wr_mas);
+	struct ma_state *r_mas = mas_wr_state(r_wr_mas);
+	unsigned long l_min, r_max;
+
 	if (sib->end) {
-		if (sib->max < l_wr_mas->mas->min)
-			*l_wr_mas->mas = *sib;
-		else
-			*r_wr_mas->mas = *sib;
+		__unsafe {
+			if (sib->max < l_mas->min)
+				*l_mas = *sib;
+			else
+				*r_mas = *sib;
+		}
 	}
 
-	cp_dst_to_slots(cp, l_wr_mas->mas->min, r_wr_mas->mas->max, mas);
-	if (cp_is_new_root(cp, mas))
+	l_min = l_mas->min;
+	r_max = r_mas->max;
+	cp_dst_to_slots(cp, l_min, r_max, mas_wr_state(l_wr_mas));
+	if (cp_is_new_root(cp, mas_wr_state(l_wr_mas)))
 		return false;
 
 	/* Converged and has a single destination */
+	l_mas = mas_wr_state(l_wr_mas);
+	r_mas = mas_wr_state(r_wr_mas);
 	if ((cp->d_count == 1) &&
-	    (l_wr_mas->mas->node == r_wr_mas->mas->node)) {
-		ma_set_node_parent(cp->dst[0].node, ma_node_parent(mas_mn(mas)));
+	    (l_mas->node == r_mas->node)) {
+		ma_set_node_parent(ma_cp_dst_node(cp, 0),
+				   ma_node_parent(mas_mn(l_mas)));
 		return false;
 	}
 
@@ -3132,7 +3720,7 @@ static inline bool rebalance_ascend(struct maple_copy *cp,
 	struct ma_state *mas;
 	unsigned long min, max;
 
-	mas = wr_mas->mas;
+	mas = mas_wr_state(wr_mas);
 	if (!sib->end) {
 		min = mas->min;
 		max = mas->max;
@@ -3156,7 +3744,7 @@ static inline bool rebalance_ascend(struct maple_copy *cp,
 
 	cp->height++;
 	copy_tree_location(parent, mas);
-	wr_mas_setup(wr_mas, mas);
+	wr_mas_setup(wr_mas);
 	return true;
 }
 
@@ -3167,10 +3755,11 @@ static inline bool rebalance_ascend(struct maple_copy *cp,
  */
 static inline void mas_root_expand(struct ma_state *mas, void *entry)
 {
-	__mt_entry_ptr contents = mas_root_locked(mas);
+	const void *__single _Unchecked __safec_nullable contents = mas_root_locked(mas);
 	enum maple_type type = maple_leaf_64;
 	struct maple_node *node;
-	mt_slot_t *slots;
+	struct maple_enode *enode;
+	mt_slot_cell *slots;
 	unsigned long *pivots;
 	int slot = 0;
 
@@ -3178,20 +3767,23 @@ static inline void mas_root_expand(struct ma_state *mas, void *entry)
 	pivots = ma_pivots(node, type);
 	slots = ma_slots(node, type);
 	ma_set_node_parent(node, ma_parent_ptr(mas_tree_parent(mas)));
-	mas->node = mt_mk_node(node, type);
+	enode = mt_mk_node(node, type);
+	mas->node = enode;
 	mas->status = ma_active;
 
 	if (mas->index) {
 		if (contents) {
-			rcu_assign_pointer(slots[slot], contents);
+			mt_assign_slot(slots, slot, contents);
 			if (likely(mas->index > 1))
 				slot++;
 		}
+		pivots = ma_pivots(node, type);
 		pivots[slot++] = mas->index - 1;
 	}
 
-	rcu_assign_pointer(slots[slot], entry);
+	mt_assign_slot(slots, slot, entry);
 	mas->offset = slot;
+	pivots = ma_pivots(node, type);
 	pivots[slot] = mas->last;
 	if (mas->last != ULONG_MAX)
 		pivots[++slot] = ULONG_MAX;
@@ -3199,7 +3791,7 @@ static inline void mas_root_expand(struct ma_state *mas, void *entry)
 	mt_set_height(mas->tree, 1);
 	ma_set_meta(node, maple_leaf_64, 0, slot);
 	/* swap the new root into the tree */
-	rcu_assign_pointer(mas->tree->ma_root, mte_mk_root(mas->node));
+	mt_assign_root(mas_tree(mas), mte_mk_root(mas_node(mas)));
 }
 
 /*
@@ -3214,13 +3806,13 @@ static inline void mas_store_root(struct ma_state *mas, void *__safec_nullable e
 {
 	if (!entry) {
 		if (!mas->index)
-			rcu_assign_pointer(mas->tree->ma_root, NULL);
+			mt_assign_root(mas_tree(mas), NULL);
 	} else if (likely((mas->last != 0) || (mas->index != 0)))
 		mas_root_expand(mas, entry);
 	else if (((unsigned long) (entry) & 3) == 2)
 		mas_root_expand(mas, entry);
 	else {
-		rcu_assign_pointer(mas->tree->ma_root, entry);
+		mt_assign_root(mas_tree(mas), entry);
 		mas->status = ma_start;
 	}
 }
@@ -3237,17 +3829,18 @@ static inline void mas_store_root(struct ma_state *mas, void *__safec_nullable e
  */
 static bool mas_is_span_wr(struct ma_wr_state *wr_mas)
 {
+	struct ma_state *mas = mas_wr_state(wr_mas);
 	unsigned long max = wr_mas->r_max;
-	unsigned long last = wr_mas->mas->last;
+	unsigned long last = mas->last;
 	enum maple_type type = wr_mas->type;
-	__mt_entry_ptr entry = wr_mas->entry;
+	__mt_entry_ptr entry = ma_wr_entry(wr_mas);
 
 	/* Contained in this pivot, fast path */
 	if (last < max)
 		return false;
 
 	if (ma_is_leaf(type)) {
-		max = wr_mas->mas->max;
+		max = mas->max;
 		if (last < max)
 			return false;
 	}
@@ -3261,24 +3854,26 @@ static bool mas_is_span_wr(struct ma_wr_state *wr_mas)
 			return false;
 	}
 
-	trace_ma_write(TP_FCT, wr_mas->mas, wr_mas->r_max, entry);
+	mas_wr_trace_write(TP_FCT, wr_mas, wr_mas->r_max);
 	return true;
 }
 
 static inline void mas_wr_walk_descend(struct ma_wr_state *wr_mas)
 {
-	wr_mas->type = mte_node_type(wr_mas->mas->node);
+	wr_mas->type = mte_node_type(mas_wr_state(wr_mas)->node);
 	mas_wr_node_walk(wr_mas);
-	wr_mas->slots = ma_slots(wr_mas->node, wr_mas->type);
+	ma_wr_init_slots(wr_mas);
 }
 
 static inline void mas_wr_walk_traverse(struct ma_wr_state *wr_mas)
 {
-	wr_mas->mas->max = wr_mas->r_max;
-	wr_mas->mas->min = wr_mas->r_min;
-	wr_mas->mas->node = mte_from_void_null(wr_mas->content);
-	wr_mas->mas->offset = 0;
-	wr_mas->mas->depth++;
+	struct ma_state *mas = mas_wr_state(wr_mas);
+
+	mas->max = wr_mas->r_max;
+	mas->min = wr_mas->r_min;
+	mas->offset = 0;
+	mas->depth++;
+	mas_wr_set_content_node(wr_mas);
 }
 /*
  * mas_wr_walk() - Walk the tree for a write.
@@ -3290,7 +3885,7 @@ static inline void mas_wr_walk_traverse(struct ma_wr_state *wr_mas)
  */
 static bool mas_wr_walk(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 
 	while (true) {
 		mas_wr_walk_descend(wr_mas);
@@ -3321,7 +3916,7 @@ static bool mas_wr_walk(struct ma_wr_state *wr_mas)
 
 static void mas_wr_walk_index(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 
 	while (true) {
 		mas_wr_walk_descend(wr_mas);
@@ -3341,8 +3936,8 @@ static void mas_wr_walk_index(struct ma_wr_state *wr_mas)
 static inline void mas_extend_spanning_null(struct ma_wr_state *l_wr_mas,
 					    struct ma_wr_state *r_wr_mas)
 {
-	struct ma_state *r_mas = r_wr_mas->mas;
-	struct ma_state *l_mas = l_wr_mas->mas;
+	struct ma_state *r_mas = mas_wr_state(r_wr_mas);
+	struct ma_state *l_mas = mas_wr_state(l_wr_mas);
 	unsigned char l_slot;
 
 	l_slot = l_mas->offset;
@@ -3372,7 +3967,7 @@ static inline void *__safec_nullable mas_state_walk(struct ma_state *mas)
 {
 	__mt_entry_ptr entry;
 
-	entry = mas_start(mas);
+	entry = mte_to_void_null(mas_start(mas));
 	if (mas_is_none(mas))
 		return NULL;
 
@@ -3398,10 +3993,10 @@ static inline void *__safec_nullable mtree_lookup_walk(struct ma_state *mas)
 	struct maple_node *node;
 	struct maple_enode *__safec_nullable next;
 	enum maple_type type;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	unsigned char end;
 
-	next = mas->node;
+	next = mas_node(mas);
 	do {
 		node = mte_to_node(next);
 		type = mte_node_type(next);
@@ -3419,7 +4014,7 @@ static inline void *__safec_nullable mtree_lookup_walk(struct ma_state *mas)
 			goto dead_node;
 	} while (!ma_is_leaf(type));
 
-	return (void *)next;
+	return mte_to_void_null(next);
 
 dead_node:
 	mas_reset(mas);
@@ -3427,6 +4022,18 @@ dead_node:
 }
 
 static void mte_destroy_walk(struct maple_enode *, struct maple_tree *);
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+mt_destroy_if_node(struct maple_tree *mt,
+		   const void *_Unchecked __safec_nullable root)
+{
+	if (root && xa_is_node((const void *)root))
+		mte_destroy_walk(mte_from_void((const void *)root), mt);
+}
+#else
+#define mt_destroy_if_node(mt, root) \
+	do { if ((root) && xa_is_node(root)) mte_destroy_walk(mte_from_void(root), (mt)); } while (0)
+#endif
 /*
  * mas_new_root() - Create a new root node that only contains the entry passed
  * in.
@@ -3437,17 +4044,18 @@ static void mte_destroy_walk(struct maple_enode *, struct maple_tree *);
  */
 static inline void mas_new_root(struct ma_state *mas, void *__safec_nullable entry)
 {
-	struct maple_enode *__safec_nullable root = mte_from_void_null(mas_root_locked(mas));
+	const void *__single _Unchecked __safec_nullable root = mas_root_locked(mas);
 	enum maple_type type = maple_leaf_64;
 	struct maple_node *node;
-	mt_slot_t *slots;
+	struct maple_enode *enode;
+	mt_slot_cell *slots;
 	unsigned long *pivots;
 
 	WARN_ON_ONCE(mas->index || mas->last != ULONG_MAX);
 
 	if (!entry) {
 		mt_set_height(mas->tree, 0);
-		rcu_assign_pointer(mas->tree->ma_root, entry);
+		mt_assign_root(mas_tree(mas), entry);
 		mas->status = ma_start;
 		goto done;
 	}
@@ -3456,16 +4064,16 @@ static inline void mas_new_root(struct ma_state *mas, void *__safec_nullable ent
 	pivots = ma_pivots(node, type);
 	slots = ma_slots(node, type);
 	ma_set_node_parent(node, ma_parent_ptr(mas_tree_parent(mas)));
-	mas->node = mt_mk_node(node, type);
+	enode = mt_mk_node(node, type);
+	mas->node = enode;
 	mas->status = ma_active;
-	rcu_assign_pointer(slots[0], entry);
 	pivots[0] = mas->last;
+	mt_assign_slot(slots, 0, entry);
 	mt_set_height(mas->tree, 1);
-	rcu_assign_pointer(mas->tree->ma_root, mte_mk_root(mas->node));
+	mt_assign_root(mas_tree(mas), mte_mk_root(mas_node(mas)));
 
 done:
-	if (root && xa_is_node(root))
-		mte_destroy_walk(root, mas->tree);
+	mt_destroy_if_node(mas_tree(mas), root);
 }
 /*
  * mas_wr_spanning_store() - Create a subtree with the store operation completed
@@ -3482,7 +4090,7 @@ static void mas_wr_spanning_store(struct ma_wr_state *wr_mas)
 
 	/* Left and Right side of spanning store */
 	MA_STATE(r_mas, NULL, 0, 0);
-	MA_WR_STATE(r_wr_mas, &r_mas, wr_mas->entry);
+	MT_WR_STATE_INIT(r_wr_mas, &r_mas, wr_mas->entry);
 
 	/*
 	 * A store operation that spans multiple nodes is called a spanning
@@ -3496,11 +4104,13 @@ static void mas_wr_spanning_store(struct ma_wr_state *wr_mas)
 	 * a rebalance is required for the operation to complete and an overflow
 	 * of data may happen.
 	 */
-	mas = wr_mas->mas;
+	mas = mas_wr_state(wr_mas);
 	trace_ma_op(TP_FCT, mas);
 
-	if (unlikely(!mas->index && mas->last == ULONG_MAX))
-		return mas_new_root(mas, wr_mas->entry);
+	if (unlikely(!mas->index && mas->last == ULONG_MAX)) {
+		__unsafe { mas_new_root(mas, wr_mas->entry); }
+		return;
+	}
 	/*
 	 * Node rebalancing may occur due to this store, so there may be three new
 	 * entries per level plus a new root.
@@ -3511,7 +4121,7 @@ static void mas_wr_spanning_store(struct ma_wr_state *wr_mas)
 	 * store to ensure it's not NULL and to combine both the next node and
 	 * the node with the start together.
 	 */
-	r_mas = *mas;
+	__unsafe { r_mas = *mas; }
 	/* Avoid overflow, walk to next slot in the tree. */
 	if (r_mas.last + 1)
 		r_mas.last++;
@@ -3532,7 +4142,8 @@ static void mas_wr_spanning_store(struct ma_wr_state *wr_mas)
 	/* expanding NULLs may make this cover the entire range */
 	if (!mas->index && r_mas.last == ULONG_MAX) {
 		mas_set_range(mas, 0, ULONG_MAX);
-		return mas_new_root(mas, wr_mas->entry);
+		__unsafe { mas_new_root(mas, wr_mas->entry); }
+		return;
 	}
 
 	cp_leaf_init(&cp, mas, wr_mas, &r_wr_mas);
@@ -3541,7 +4152,7 @@ static void mas_wr_spanning_store(struct ma_wr_state *wr_mas)
 		multi_src_setup(&cp, wr_mas, &r_wr_mas, &sib);
 		dst_setup(&cp, mas, wr_mas->type);
 		cp_data_write(&cp, mas);
-	} while (spanning_ascend(&cp, mas, wr_mas, &r_wr_mas, &sib));
+	} while (spanning_ascend(&cp, wr_mas, &r_wr_mas, &sib));
 
 	mas_wmb_replace(mas, &cp);
 }
@@ -3552,20 +4163,19 @@ static void mas_wr_spanning_store(struct ma_wr_state *wr_mas)
  *
  * Attempts to reuse the node, but may allocate.
  */
-static inline void mas_wr_node_store(struct ma_wr_state *wr_mas)
+static inline void mas_wr_node_store_into(struct ma_wr_state *wr_mas,
+					  struct maple_node *newnode,
+					  bool in_rcu)
 {
 	unsigned char dst_offset, offset_end;
 	unsigned char copy_size, node_pivots, node_slots;
-	struct maple_node reuse, *newnode;
 	unsigned long *dst_pivots;
-	mt_slot_t *dst_slots;
+	mt_slot_cell *dst_slots;
 	unsigned char new_end;
-	struct ma_state *mas;
-	bool in_rcu;
+	struct ma_state *mas = mas_wr_state(wr_mas);
+	unsigned long *wr_pivots = ma_wr_pivots(wr_mas);
+	mt_slot_cell *wr_slots = ma_wr_slots(wr_mas);
 
-	mas = wr_mas->mas;
-	trace_ma_op(TP_FCT, mas);
-	in_rcu = mt_in_rcu(mas->tree);
 	offset_end = wr_mas->offset_end;
 	node_pivots = mt_pivots[wr_mas->type];
 	node_slots = mt_slots[wr_mas->type];
@@ -3576,36 +4186,29 @@ static inline void mas_wr_node_store(struct ma_wr_state *wr_mas)
 		new_end--;
 	}
 
-	/* set up node. */
-	unsigned long *wr_pivots = ma_wr_pivots(wr_mas);
-	mt_slot_t *wr_slots = ma_wr_slots(wr_mas);
-
-	if (in_rcu) {
-		newnode = mas_pop_node(mas);
-	} else {
-		newnode = &reuse;
-	}
-
 	ma_set_node_parent(newnode, ma_node_parent(mas_mn(mas)));
 	dst_pivots = ma_pivots(newnode, wr_mas->type);
 	dst_slots = ma_slots(newnode, wr_mas->type);
 	/* Copy from start to insert point */
 	if (mas->offset) {
 		memcpy(dst_pivots, wr_pivots, sizeof(unsigned long) * mas->offset);
-		memcpy(dst_slots, wr_slots, sizeof(void __rcu *) * mas->offset);
+		mt_copy_slots(dst_slots, wr_slots, mas->offset);
 	}
 
 	/* Handle insert of new range starting after old range */
 	if (wr_mas->r_min < mas->index) {
-		rcu_assign_pointer(dst_slots[mas->offset], wr_mas->content);
+		mt_assign_slot(dst_slots, mas->offset, wr_mas->content);
+		dst_pivots = ma_pivots(newnode, wr_mas->type);
 		dst_pivots[mas->offset++] = mas->index - 1;
 		new_end++;
 	}
 
 	/* Store the new entry and range end. */
-	if (mas->offset < node_pivots)
+	if (mas->offset < node_pivots) {
+		dst_pivots = ma_pivots(newnode, wr_mas->type);
 		dst_pivots[mas->offset] = mas->last;
-	rcu_assign_pointer(dst_slots[mas->offset], wr_mas->entry);
+	}
+	mt_assign_slot(dst_slots, mas->offset, wr_mas->entry);
 
 	/*
 	 * this range wrote to the end of the node or it overwrote the rest of
@@ -3617,8 +4220,8 @@ static inline void mas_wr_node_store(struct ma_wr_state *wr_mas)
 	dst_offset = mas->offset + 1;
 	/* Copy to the end of node if necessary. */
 	copy_size = mas->end - offset_end + 1;
-	memcpy(dst_slots + dst_offset, wr_slots + offset_end,
-	       sizeof(void __rcu *) * copy_size);
+	mt_copy_slots(dst_slots + dst_offset, wr_slots + offset_end, copy_size);
+	dst_pivots = ma_pivots(newnode, wr_mas->type);
 	memcpy(dst_pivots + dst_offset, wr_pivots + offset_end,
 	       sizeof(unsigned long) * (copy_size - 1));
 
@@ -3633,25 +4236,42 @@ done:
 		 * Note that the last slot is never cleared, since the metadata
 		 * will be stored there or it has a value.
 		 */
-		memset(dst_slots + clear_from, 0,
-		       sizeof(void __rcu *) * (node_slots - clear_from));
-		if (clear_from < node_pivots)
+		mt_clear_slots(dst_slots + clear_from, node_slots - clear_from);
+		if (clear_from < node_pivots) {
+			dst_pivots = ma_pivots(newnode, wr_mas->type);
 			memset(dst_pivots + clear_from, 0,
 			       sizeof(unsigned long) * (node_pivots - clear_from));
+		}
 	}
 
 	mas_leaf_set_meta(newnode, wr_mas->type, new_end);
 	if (in_rcu) {
-		struct maple_enode *__safec_nullable old_enode = mas->node;
+		struct maple_enode *_Unchecked __safec_nullable old_enode = mas->node;
 
 		mas->node = mt_mk_node(newnode, wr_mas->type);
 		mas_replace_node(mas, old_enode, mas_mt_height(mas));
 	} else {
-		memcpy(wr_mas->node, newnode, sizeof(struct maple_node));
+		ma_copy_node(mas_wr_node(wr_mas), newnode);
 	}
-	trace_ma_write(TP_FCT, mas, 0, wr_mas->entry);
-	mas_update_gap(mas);
-	mas->end = new_end;
+	mas_wr_trace_write(TP_FCT, wr_mas, 0);
+	mas_update_gap(mas_wr_state(wr_mas));
+	mas_wr_state(wr_mas)->end = new_end;
+}
+
+static inline void mas_wr_node_store(struct ma_wr_state *wr_mas)
+{
+	struct ma_state *mas = mas_wr_state(wr_mas);
+	bool in_rcu;
+
+	trace_ma_op(TP_FCT, mas);
+	in_rcu = mt_in_rcu(mas_tree(mas));
+	if (in_rcu) {
+		mas_wr_node_store_into(wr_mas, mas_pop_node(mas), true);
+	} else {
+		struct maple_node reuse;
+
+		mas_wr_node_store_into(wr_mas, &reuse, false);
+	}
 }
 
 /*
@@ -3660,11 +4280,13 @@ done:
  */
 static inline void mas_wr_slot_store(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 	unsigned char offset = mas->offset;
-	mt_slot_t *slots = ma_wr_slots(wr_mas);
+	bool in_rcu = mt_in_rcu(mas_tree(mas));
+	mt_slot_cell *slots = ma_wr_slots(wr_mas);
 	unsigned long *pivots = ma_wr_pivots(wr_mas);
 	bool gap = false;
+	bool has_entry = !!wr_mas->entry;
 
 	gap |= !wr_mas->content;
 	gap |= !mt_slot_locked(mas->tree, slots, offset + 1);
@@ -3672,50 +4294,50 @@ static inline void mas_wr_slot_store(struct ma_wr_state *wr_mas)
 	if (wr_mas->offset_end - offset == 1) {
 		if (mas->index == wr_mas->r_min) {
 			/* Overwriting the range and a part of the next one */
-			rcu_assign_pointer(slots[offset], wr_mas->entry);
 			pivots[offset] = mas->last;
+			mt_assign_slot(slots, offset, wr_mas->entry);
 		} else {
 			/* Overwriting a part of the range and the next one */
-			rcu_assign_pointer(slots[offset + 1], wr_mas->entry);
 			pivots[offset] = mas->index - 1;
-			mas->offset++; /* Keep mas accurate. */
+			mt_assign_slot(slots, offset + 1, wr_mas->entry);
+			mas_wr_state(wr_mas)->offset++; /* Keep mas accurate. */
 		}
 	} else {
-		WARN_ON_ONCE(mt_in_rcu(mas->tree));
+		WARN_ON_ONCE(in_rcu);
 		/*
 		 * Expand the range, only partially overwriting the previous and
 		 * next ranges
 		 */
 		gap |= !mt_slot_locked(mas->tree, slots, offset + 2);
-		rcu_assign_pointer(slots[offset + 1], wr_mas->entry);
 		pivots[offset] = mas->index - 1;
 		pivots[offset + 1] = mas->last;
-		mas->offset++; /* Keep mas accurate. */
+		mt_assign_slot(slots, offset + 1, wr_mas->entry);
+		mas_wr_state(wr_mas)->offset++; /* Keep mas accurate. */
 	}
 
-	trace_ma_write(TP_FCT, mas, 0, wr_mas->entry);
+	mas_wr_trace_write(TP_FCT, wr_mas, 0);
 	/*
 	 * Only update gap when the new entry is empty or there is an empty
 	 * entry in the original two ranges.
 	 */
-	if (!wr_mas->entry || gap)
-		mas_update_gap(mas);
+	if (!has_entry || gap)
+		mas_update_gap(mas_wr_state(wr_mas));
 }
 
 static inline void mas_wr_extend_null(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
-	mt_slot_t *slots = ma_wr_slots(wr_mas);
+	struct ma_state *mas = mas_wr_state(wr_mas);
+	mt_slot_cell *slots = ma_wr_slots(wr_mas);
 	unsigned long *pivots = ma_wr_pivots(wr_mas);
 
-	if (!slots[wr_mas->offset_end]) {
+	if (!ma_slot_val(slots[wr_mas->offset_end])) {
 		/* If this one is null, the next and prev are not */
 		mas->last = wr_mas->end_piv;
 	} else {
 		/* Check next slot(s) if we are overwriting the end */
 		if ((mas->last == wr_mas->end_piv) &&
 		    (mas->end != wr_mas->offset_end) &&
-		    !slots[wr_mas->offset_end + 1]) {
+		    !ma_slot_val(slots[wr_mas->offset_end + 1])) {
 			wr_mas->offset_end++;
 			if (wr_mas->offset_end == mas->end)
 				mas->last = mas->max;
@@ -3731,7 +4353,7 @@ static inline void mas_wr_extend_null(struct ma_wr_state *wr_mas)
 	} else {
 		/* Check prev slot if we are overwriting the start */
 		if (mas->index == wr_mas->r_min && mas->offset &&
-		    !slots[mas->offset - 1]) {
+		    !ma_slot_val(slots[mas->offset - 1])) {
 			mas->offset--;
 			wr_mas->r_min = mas->index =
 				mas_safe_min(mas, pivots, mas->offset);
@@ -3742,21 +4364,22 @@ static inline void mas_wr_extend_null(struct ma_wr_state *wr_mas)
 
 static inline void mas_wr_end_piv(struct ma_wr_state *wr_mas)
 {
+	struct ma_state *mas = mas_wr_state(wr_mas);
 	unsigned long *pivots = ma_wr_pivots(wr_mas);
 
-	while ((wr_mas->offset_end < wr_mas->mas->end) &&
-	       (wr_mas->mas->last > pivots[wr_mas->offset_end]))
+	while ((wr_mas->offset_end < mas->end) &&
+	       (mas->last > pivots[wr_mas->offset_end]))
 		wr_mas->offset_end++;
 
-	if (wr_mas->offset_end < wr_mas->mas->end)
+	if (wr_mas->offset_end < mas->end)
 		wr_mas->end_piv = pivots[wr_mas->offset_end];
 	else
-		wr_mas->end_piv = wr_mas->mas->max;
+		wr_mas->end_piv = mas->max;
 }
 
 static inline unsigned char mas_wr_new_end(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 	unsigned char new_end = mas->end + 2;
 
 	new_end -= wr_mas->offset_end - mas->offset;
@@ -3779,44 +4402,49 @@ static inline unsigned char mas_wr_new_end(struct ma_wr_state *wr_mas)
  */
 static inline void mas_wr_append(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
-	mt_slot_t *slots;
+	struct ma_state *mas = mas_wr_state(wr_mas);
+	mt_slot_cell *slots;
 	unsigned long *pivots = ma_wr_pivots(wr_mas);
 	unsigned char end = mas->end;
 	unsigned char new_end = mas_wr_new_end(wr_mas);
 
+	unsigned long index = mas->index;
+	unsigned long last = mas->last;
+	bool need_gap = !wr_mas->content || !wr_mas->entry;
+
 	if (new_end < mt_pivots[wr_mas->type]) {
 		pivots[new_end] = pivots[end];
-		ma_set_meta(wr_mas->node, wr_mas->type, 0, new_end);
+		ma_set_meta(mas_wr_node(wr_mas), wr_mas->type, 0, new_end);
 	}
 
 	slots = ma_wr_slots(wr_mas);
 	if (new_end == end + 1) {
-		if (mas->last == wr_mas->r_max) {
+		if (last == wr_mas->r_max) {
 			/* Append to end of range */
-			rcu_assign_pointer(slots[new_end], wr_mas->entry);
-			pivots[end] = mas->index - 1;
-			mas->offset = new_end;
+			pivots[end] = index - 1;
+			mt_assign_slot(slots, new_end, wr_mas->entry);
+			mas_wr_state(wr_mas)->offset = new_end;
 		} else {
 			/* Append to start of range */
-			rcu_assign_pointer(slots[new_end], wr_mas->content);
-			pivots[end] = mas->last;
-			rcu_assign_pointer(slots[end], wr_mas->entry);
+			pivots[end] = last;
+			mt_assign_slot(slots, new_end, wr_mas->content);
+			mt_assign_slot(slots, end, wr_mas->entry);
 		}
 	} else {
 		/* Append to the range without touching any boundaries. */
-		rcu_assign_pointer(slots[new_end], wr_mas->content);
-		pivots[end + 1] = mas->last;
-		rcu_assign_pointer(slots[end + 1], wr_mas->entry);
-		pivots[end] = mas->index - 1;
-		mas->offset = end + 1;
+		pivots[end + 1] = last;
+		pivots[end] = index - 1;
+		mt_assign_slot(slots, new_end, wr_mas->content);
+		mt_assign_slot(slots, end + 1, wr_mas->entry);
+		mas_wr_state(wr_mas)->offset = end + 1;
 	}
 
-	if (!wr_mas->content || !wr_mas->entry)
+	mas = mas_wr_state(wr_mas);
+	if (need_gap)
 		mas_update_gap(mas);
 
 	mas->end = new_end;
-	trace_ma_write(TP_FCT, mas, new_end, wr_mas->entry);
+	mas_wr_trace_write(TP_FCT, wr_mas, new_end);
 }
 
 /*
@@ -3835,7 +4463,7 @@ static inline bool split_ascend(struct maple_copy *cp,
 	struct ma_state *mas;
 	unsigned long min, max;
 
-	mas = wr_mas->mas;
+	mas = mas_wr_state(wr_mas);
 	min = mas->min; /* push right, or normal split */
 	max = mas->max;
 	wr_mas->offset_end = parent->offset;
@@ -3858,7 +4486,7 @@ static inline bool split_ascend(struct maple_copy *cp,
 
 	cp->height++;
 	copy_tree_location(parent, mas);
-	wr_mas_setup(wr_mas, mas);
+	wr_mas_setup(wr_mas);
 	return true;
 }
 
@@ -3883,7 +4511,7 @@ static inline void split_data(struct maple_copy *cp,
 		return;
 	}
 
-	push_data_sib(cp, wr_mas->mas, sib, parent);
+	push_data_sib(cp, mas_wr_state(wr_mas), sib, parent);
 	if (sib->end)
 		cp->data += sib->end + 1;
 }
@@ -3899,9 +4527,9 @@ static void mas_wr_split(struct ma_wr_state *wr_mas)
 	struct maple_copy cp;
 	struct ma_state sib;
 
-	mas = wr_mas->mas;
-	trace_ma_write(TP_FCT, wr_mas->mas, 0, wr_mas->entry);
-	parent = *mas;
+	mas = mas_wr_state(wr_mas);
+	mas_wr_trace_write(TP_FCT, wr_mas, 0);
+	__unsafe { parent = *mas; }
 	cp_leaf_init(&cp, mas, wr_mas, wr_mas);
 	do {
 		if (!mte_is_root(parent.node)) {
@@ -3942,9 +4570,9 @@ static void mas_wr_rebalance(struct ma_wr_state *wr_mas)
 	 * entire range of the tree, then that node is used as a new root node.
 	 */
 
-	mas = wr_mas->mas;
+	mas = mas_wr_state(wr_mas);
 	trace_ma_op(TP_FCT, mas);
-	parent = *mas;
+	__unsafe { parent = *mas; }
 	cp_leaf_init(&cp, mas, wr_mas, wr_mas);
 	do {
 		if (!mte_is_root(parent.node)) {
@@ -3966,13 +4594,13 @@ static void mas_wr_rebalance(struct ma_wr_state *wr_mas)
  */
 static inline void mas_wr_store_entry(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 
 	switch (mas->store_type) {
 	case wr_exact_fit:
-		rcu_assign_pointer(ma_wr_slots(wr_mas)[mas->offset], wr_mas->entry);
+		mt_assign_slot(ma_wr_slots(wr_mas), mas->offset, wr_mas->entry);
 		if (!!wr_mas->entry ^ !!wr_mas->content)
-			mas_update_gap(mas);
+			mas_update_gap(mas_wr_state(wr_mas));
 		break;
 	case wr_append:
 		mas_wr_append(wr_mas);
@@ -3993,19 +4621,19 @@ static inline void mas_wr_store_entry(struct ma_wr_state *wr_mas)
 		mas_wr_rebalance(wr_mas);
 		break;
 	case wr_new_root:
-		mas_new_root(mas, wr_mas->entry);
+		__unsafe { mas_new_root(mas, wr_mas->entry); }
 		break;
 	case wr_store_root:
-		mas_store_root(mas, wr_mas->entry);
+		__unsafe { mas_store_root(mas, wr_mas->entry); }
 		break;
 	case wr_invalid:
-		MT_BUG_ON(mas->tree, 1);
+		mt_bug_on(mas->tree, 1);
 	}
 }
 
 static inline void mas_wr_prealloc_setup(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 
 	if (!mas_is_active(mas)) {
 		if (mas_is_start(mas))
@@ -4043,7 +4671,7 @@ static inline void mas_wr_prealloc_setup(struct ma_wr_state *wr_mas)
 reset:
 	mas_reset(mas);
 set_content:
-	ma_wr_set_content(wr_mas, mas_start(mas));
+	ma_wr_set_content(wr_mas, mte_to_void_null(mas_start(mas)));
 }
 
 /**
@@ -4057,7 +4685,7 @@ set_content:
 static inline void mas_prealloc_calc(struct ma_wr_state *wr_mas,
 					   void *__safec_nullable entry)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 	unsigned char height = mas_mt_height(mas);
 	int ret = height * 3 + 1;
 	unsigned char delta = height - wr_mas->vacant_height;
@@ -4084,7 +4712,7 @@ static inline void mas_prealloc_calc(struct ma_wr_state *wr_mas,
 			ret = delta * 2 + 1;
 		break;
 	case wr_node_store:
-		ret = mt_in_rcu(mas->tree) ? 1 : 0;
+		ret = mt_in_rcu(mas_tree(mas)) ? 1 : 0;
 		break;
 	case wr_new_root:
 		ret = 1;
@@ -4113,7 +4741,7 @@ static inline void mas_prealloc_calc(struct ma_wr_state *wr_mas,
  */
 static inline enum store_type mas_wr_store_type(struct ma_wr_state *wr_mas)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 	unsigned char new_end;
 	bool appending;
 	bool one_slot;
@@ -4137,7 +4765,7 @@ static inline enum store_type mas_wr_store_type(struct ma_wr_state *wr_mas)
 		return wr_new_root;
 
 	new_end = mas_wr_new_end(wr_mas);
-	in_rcu = mt_in_rcu(mas->tree);
+	in_rcu = mt_in_rcu(mas_tree(mas));
 	appending = mas->offset == mas->end;
 	one_slot = wr_mas->offset_end - mas->offset == 1;
 
@@ -4175,7 +4803,7 @@ static inline enum store_type mas_wr_store_type(struct ma_wr_state *wr_mas)
 static inline void mas_wr_preallocate(struct ma_wr_state *wr_mas,
 					    void *__safec_nullable entry)
 {
-	struct ma_state *mas = wr_mas->mas;
+	struct ma_state *mas = mas_wr_state(wr_mas);
 
 	mas_wr_prealloc_setup(wr_mas);
 	mas->store_type = mas_wr_store_type(wr_mas);
@@ -4196,7 +4824,7 @@ static inline void mas_wr_preallocate(struct ma_wr_state *wr_mas,
  */
 static inline void *__safec_nullable mas_insert(struct ma_state *mas, void *entry)
 {
-	MA_WR_STATE(wr_mas, mas, entry);
+	MT_WR_STATE_INIT(wr_mas, mas, entry);
 
 	/*
 	 * Inserting a new range inserts either 0, 1, or 2 pivots within the
@@ -4212,7 +4840,7 @@ static inline void *__safec_nullable mas_insert(struct ma_state *mas, void *entr
 	 * is when inserting at the end of a node (appending).  When done
 	 * carefully, appending can reuse the node in place.
 	 */
-	ma_wr_set_content(&wr_mas, mas_start(mas));
+	ma_wr_set_content(&wr_mas, mte_to_void_null(mas_start(mas)));
 	if (wr_mas.content)
 		goto exists;
 
@@ -4234,11 +4862,11 @@ static inline void *__safec_nullable mas_insert(struct ma_state *mas, void *entr
 	}
 
 	mas_wr_store_entry(&wr_mas);
-	return wr_mas.content;
+	return mt_ret_void_mas(mas, wr_mas.content);
 
 exists:
 	mas_set_err(mas, -EEXIST);
-	return wr_mas.content;
+	return mt_ret_void_mas(mas, wr_mas.content);
 
 }
 
@@ -4280,18 +4908,18 @@ int mas_alloc_cyclic(struct ma_state *mas, unsigned long *startp,
 	} while (mas_nomem(mas, gfp));
 
 	if (mas_is_err(mas)) {
-		ret = xa_err(mas->node);
+		ret = mt_xa_err(mas->node);
 		goto out;
 	}
 
-	if ((mas->tree->ma_flags & MT_FLAGS_ALLOC_WRAPPED) && ret == 0) {
-		mas->tree->ma_flags &= ~MT_FLAGS_ALLOC_WRAPPED;
+	if ((mas_tree(mas)->ma_flags & MT_FLAGS_ALLOC_WRAPPED) && ret == 0) {
+		mas_tree(mas)->ma_flags &= ~MT_FLAGS_ALLOC_WRAPPED;
 		ret = 1;
 	}
 	*startp = mas->index;
 	*next = *startp + 1;
 	if (*next == 0)
-		mas->tree->ma_flags |= MT_FLAGS_ALLOC_WRAPPED;
+		mas_tree(mas)->ma_flags |= MT_FLAGS_ALLOC_WRAPPED;
 
 out:
 	mas_destroy(mas);
@@ -4383,7 +5011,7 @@ static int mas_prev_node(struct ma_state *mas, unsigned long min)
 {
 	enum maple_type mt;
 	int offset, level;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	struct maple_node *node;
 	unsigned long *pivots;
 	unsigned long max;
@@ -4462,7 +5090,7 @@ no_entry:
 static void *__safec_nullable mas_prev_slot(struct ma_state *mas, unsigned long min, bool empty)
 {
 	__mt_entry_ptr entry;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	unsigned long pivot;
 	enum maple_type type;
 	unsigned long *pivots;
@@ -4551,18 +5179,18 @@ dead:
  * overflowed.
  * Return: 1 on dead node, 0 otherwise.
  */
-static int mas_next_node(struct ma_state *mas, struct maple_node *node,
-		unsigned long max)
+static int mas_next_node(struct ma_state *mas, unsigned long max)
 {
 	unsigned long min;
 	unsigned long *pivots;
 	struct maple_enode *__safec_nullable enode;
-	struct maple_node *tmp;
+	struct maple_node *node, *tmp;
 	int level = 0;
 	unsigned char node_end;
 	enum maple_type mt;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 
+	node = mas_mn(mas);
 	if (mas->max >= max)
 		goto overflow;
 
@@ -4640,7 +5268,7 @@ overflow:
  */
 static void *__safec_nullable mas_next_slot(struct ma_state *mas, unsigned long max, bool empty)
 {
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	unsigned long *pivots;
 	unsigned long pivot;
 	enum maple_type type;
@@ -4684,7 +5312,7 @@ again:
 			return NULL;
 		}
 
-		if (mas_next_node(mas, node, max))
+		if (mas_next_node(mas, max))
 			goto dead;
 
 		if (WARN_ON_ONCE(mas_is_overflow(mas)))
@@ -4714,6 +5342,7 @@ again:
 		}
 
 		mas->index = mas->last + 1;
+		pivots = ma_pivots(node, type);
 		goto again;
 	}
 
@@ -4739,16 +5368,19 @@ dead:
 static bool mas_rev_awalk(struct ma_state *mas, unsigned long size,
 		unsigned long *gap_min, unsigned long *gap_max)
 {
-	enum maple_type type = mte_node_type(mas->node);
-	struct maple_node *node = mas_mn(mas);
+	enum maple_type type;
+	struct maple_node *node;
 	unsigned long *pivots, *gaps;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	unsigned long gap = 0;
 	unsigned long max, min;
 	unsigned char offset;
 
 	if (unlikely(mas_is_err(mas)))
 		return true;
+
+	type = mte_node_type(mas->node);
+	node = mas_mn(mas);
 
 	if (ma_is_dense(type)) {
 		/* dense nodes. */
@@ -4829,7 +5461,7 @@ static inline bool mas_anode_descend(struct ma_state *mas, unsigned long size)
 	unsigned long pivot, min, gap = 0;
 	unsigned char offset, data_end;
 	unsigned long *gaps, *pivots;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	struct maple_node *node;
 	bool found = false;
 
@@ -4976,7 +5608,7 @@ static inline bool mas_skip_node(struct ma_state *mas)
  */
 static inline void mas_awalk(struct ma_state *mas, unsigned long size)
 {
-	struct maple_enode *last = NULL;
+	const struct maple_enode *_Unchecked __safec_nullable last = NULL;
 
 	/*
 	 * There are 4 options:
@@ -5065,7 +5697,7 @@ int mas_empty_area(struct ma_state *mas, unsigned long min,
 	mas_awalk(mas, size);
 
 	if (unlikely(mas_is_err(mas)))
-		return xa_err(mas->node);
+		return mt_xa_err(mas->node);
 
 	offset = mas->offset;
 	node = mas_mn(mas);
@@ -5091,7 +5723,7 @@ EXPORT_SYMBOL_GPL(mas_empty_area);
 int mas_empty_area_rev(struct ma_state *mas, unsigned long min,
 		unsigned long max, unsigned long size)
 {
-	struct maple_enode *last = mas->node;
+	const struct maple_enode *_Unchecked __safec_nullable last = mas->node;
 
 	if (min > max)
 		return -EINVAL;
@@ -5126,7 +5758,7 @@ int mas_empty_area_rev(struct ma_state *mas, unsigned long min,
 	}
 
 	if (mas_is_err(mas))
-		return xa_err(mas->node);
+		return mt_xa_err(mas->node);
 
 	if (unlikely(mas->offset == MAPLE_NODE_SLOTS))
 		return -EBUSY;
@@ -5152,8 +5784,9 @@ EXPORT_SYMBOL_GPL(mas_empty_area_rev);
  * Return: The number of leaves marked as dead.
  */
 static inline
-unsigned char mte_dead_leaves(struct maple_enode *enode, struct maple_tree *mt,
-			      mt_slot_t *__bidi_indexable slots)
+unsigned char mte_dead_leaves(enum maple_type node_type,
+			      struct maple_tree *mt,
+			      mt_slot_cell *__bidi_indexable slots)
 {
 	struct maple_node *__safec_nullable node;
 	enum maple_type type;
@@ -5164,7 +5797,7 @@ unsigned char mte_dead_leaves(struct maple_enode *enode, struct maple_tree *mt,
 #endif
 	int offset;
 
-	for (offset = 0; offset < mt_slot_count(enode); offset++) {
+	for (offset = 0; offset < mt_slots[node_type]; offset++) {
 		entry = mte_from_void_null(mt_slot(mt, slots, offset));
 		type = mte_node_type(entry);
 		node = mte_to_node_null(entry);
@@ -5176,7 +5809,7 @@ unsigned char mte_dead_leaves(struct maple_enode *enode, struct maple_tree *mt,
 		__unsafe {
 			node->type = type;
 		}
-		rcu_assign_pointer(slots[offset], node);
+		mt_assign_slot_node(slots, offset, node);
 	}
 
 	return offset;
@@ -5189,25 +5822,23 @@ unsigned char mte_dead_leaves(struct maple_enode *enode, struct maple_tree *mt,
  *
  * Note: This can only be used from the RCU callback context.
  */
-static mt_slot_t *
-__bidi_indexable
-mte_dead_walk(struct maple_enode **enode, unsigned char offset)
+static struct maple_enode *
+mte_dead_walk(struct maple_enode *enode, unsigned char offset)
 {
 	struct maple_node *node;
 	struct maple_node *__single next;
-	mt_slot_t *__bidi_indexable slots = NULL;
+	mt_slot_cell *__bidi_indexable slots;
 
-	next = mte_to_node(*enode);
+	next = mte_to_node(enode);
 	do {
-		*enode = ma_enode_ptr(next);
-		node = mte_to_node(*enode);
+		enode = ma_enode_ptr(next);
+		node = mte_to_node(enode);
 		slots = ma_slots(node, ma_node_type(node));
-		next = ma_mnode_ptr(rcu_dereference_protected(slots[offset],
-					lock_is_held(&rcu_callback_map)));
+		next = mte_dead_walk_next(slots, offset);
 		offset = 0;
 	} while (!ma_is_leaf(ma_node_type(next)));
 
-	return slots;
+	return enode;
 }
 
 /**
@@ -5218,24 +5849,24 @@ mte_dead_walk(struct maple_enode **enode, unsigned char offset)
  */
 static void mt_free_walk(struct rcu_head *head)
 {
-	mt_slot_t *__bidi_indexable slots;
-	struct maple_node *node, *start;
+	mt_slot_cell *__bidi_indexable slots;
+	struct maple_node *node;
 	struct maple_enode *__single enode;
 	unsigned char offset;
 	enum maple_type type;
 
-	__unsafe {
-		node = container_of(head, struct maple_node, rcu);
-	}
+	node = ma_rcu_to_node(head);
 
 	if (ma_is_leaf(ma_node_type(node)))
 		goto free_leaf;
 
-	start = node;
+	unsigned long start_addr = (unsigned long)node;
+
 	__unsafe {
 	enode = mt_mk_node(node, node->type);
-	slots = mte_dead_walk(&enode, 0);
+	enode = mte_dead_walk(enode, 0);
 	node = mte_to_node(enode);
+	slots = ma_slots(node, ma_node_type(node));
 	do {
 		mt_free_bulk(node->slot_len, slots);
 		offset = node->parent_slot + 1;
@@ -5244,65 +5875,86 @@ static void mt_free_walk(struct rcu_head *head)
 			goto free_leaf;
 
 		type = mte_node_type(enode);
-		slots = ma_slots(mte_to_node(enode), type);
-		if (offset < mte_to_node(enode)->slot_len)
-			slots = mte_dead_walk(&enode, offset);
 		node = mte_to_node(enode);
-	} while ((node != start) || (node->slot_len < offset));
+		slots = ma_slots(node, type);
+		if (offset < node->slot_len) {
+			enode = mte_dead_walk(enode, offset);
+			node = mte_to_node(enode);
+			slots = ma_slots(node, ma_node_type(node));
+		}
+	} while (((unsigned long)node != start_addr) || (node->slot_len < offset));
 
 	slots = ma_slots(node, node->type);
 	mt_free_bulk(node->slot_len, slots);
 	}
 
 free_leaf:
-	kfree(node);
+	ma_free_node(node);
 }
 
-static inline mt_slot_t *
-__bidi_indexable
-mte_destroy_descend(struct maple_enode **enode,
-	struct maple_tree *mt, struct maple_enode *prev, unsigned char offset)
+static inline struct maple_enode *
+mte_destroy_descend(struct maple_enode *enode,
+	struct maple_tree *mt, const struct maple_enode *_Unchecked prev,
+	unsigned char offset)
 {
 	struct maple_node *node;
-	struct maple_enode *__safec_nullable next = *enode;
+	struct maple_enode *__safec_nullable next = enode;
 #ifdef __SAFE_C__
-	mt_slot_t *__bidi_indexable slots;
+	mt_slot_cell *__bidi_indexable slots;
 #else
-	mt_slot_t *slots = NULL;
+	mt_slot_cell *slots = NULL;
 #endif
 	enum maple_type type;
 	unsigned char next_offset = 0;
 
 	if (unlikely(!next))
-		return ma_slots(mte_to_node(*enode), mte_node_type(*enode));
+		return enode;
 
 	do {
-		*enode = next;
-		node = mte_to_node(*enode);
-		type = mte_node_type(*enode);
+		enode = next;
+		node = mte_to_node(enode);
+		type = mte_node_type(enode);
 		slots = ma_slots(node, type);
 		next = mte_from_void_null(mt_slot_locked(mt, slots, next_offset));
 		if (next && mte_dead_node(next))
 			next = mte_from_void_null(mt_slot_locked(mt, slots, ++next_offset));
 
-		mte_set_node_dead(*enode);
-		__unsafe {
-			node->type = type;
-			node->piv_parent = prev;
-			node->parent_slot = offset;
-		}
+		mte_set_node_dead(enode);
+		ma_node_set_piv_parent(node, type, prev, offset);
 		offset = next_offset;
 		next_offset = 0;
-		prev = *enode;
+		prev = enode;
 	} while (next && !mte_is_leaf(next));
 
-	return slots;
+	return enode;
+}
+
+static __always_inline void
+ma_free_dead_node_slots(struct maple_node *node, enum maple_type type,
+			struct maple_tree *mt, bool free)
+{
+	mt_slot_cell *__bidi_indexable slots;
+	unsigned char len;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		slots = ma_slots(node, node->type);
+	}
+#else
+	slots = ma_slots(node, node->type);
+#endif
+	len = mte_dead_leaves(type, mt, slots);
+	if (free)
+		mt_free_bulk(len, slots);
+	__unsafe {
+		node->slot_len = len;
+	}
 }
 
 static void mt_destroy_walk(struct maple_enode *enode, struct maple_tree *mt,
 			    bool free)
 {
-	mt_slot_t *__bidi_indexable slots;
+	mt_slot_cell *__bidi_indexable slots;
 	struct maple_node *node = mte_to_node(enode);
 	struct maple_enode *__single start;
 	struct maple_enode *__single cur_enode = enode;
@@ -5313,50 +5965,50 @@ static void mt_destroy_walk(struct maple_enode *enode, struct maple_tree *mt,
 		goto free_leaf;
 	}
 
-	start = cur_enode;
-	slots = mte_destroy_descend(&cur_enode, mt, start, 0);
-	node = mte_to_node(cur_enode); // Updated in the above call.
-	do {
-		enum maple_type type;
-		unsigned char offset;
-		struct maple_enode *parent;
-		struct maple_enode *__safec_nullable tmp;
+	{
+		unsigned long start_addr = (unsigned long)cur_enode;
 
-		__unsafe {
-			node->slot_len = mte_dead_leaves(cur_enode, mt, slots);
-			if (free)
-				mt_free_bulk(node->slot_len, slots);
-			offset = node->parent_slot + 1;
-			cur_enode = node->piv_parent;
-		}
-		if (mte_to_node(cur_enode) == node)
-			goto free_leaf;
+		start = cur_enode;
+		cur_enode = mte_destroy_descend(cur_enode, mt, start, 0);
+		node = mte_to_node(cur_enode); // Updated in the above call.
+		do {
+			enum maple_type type;
+			unsigned char offset;
+			struct maple_enode *parent;
+			struct maple_enode *__safec_nullable tmp;
 
-		type = mte_node_type(cur_enode);
-		slots = ma_slots(mte_to_node(cur_enode), type);
-		if (offset >= mt_slots[type])
-			goto next;
+			ma_free_dead_node_slots(node, mte_node_type(cur_enode),
+						mt, free);
+			__unsafe {
+				offset = node->parent_slot + 1;
+				cur_enode = node->piv_parent;
+			}
+			if (mte_to_node(cur_enode) == node)
+				goto free_leaf;
 
-		tmp = mte_from_void_null(mt_slot_locked(mt, slots, offset));
-		if (tmp && mte_node_type(tmp) && mte_to_node_null(tmp)) {
-			parent = cur_enode;
-			cur_enode = tmp;
-			slots = mte_destroy_descend(&cur_enode, mt, parent, offset);
-		}
+			type = mte_node_type(cur_enode);
+			slots = ma_slots(mte_to_node(cur_enode), type);
+			if (offset >= mt_slots[type])
+				goto next;
+
+			tmp = mte_from_void_null(mt_slot_locked(mt, slots, offset));
+			if (tmp && mte_node_type(tmp) && mte_to_node_null(tmp)) {
+				parent = cur_enode;
+				cur_enode = mte_destroy_descend(tmp, mt, parent, offset);
+				node = mte_to_node(cur_enode);
+				continue;
+			}
 next:
-		node = mte_to_node(cur_enode);
-	} while (start != cur_enode);
+			node = mte_to_node(cur_enode);
+		} while (start_addr != (unsigned long)cur_enode);
+	}
 
 	node = mte_to_node(cur_enode);
-	__unsafe {
-		node->slot_len = mte_dead_leaves(cur_enode, mt, slots);
-		if (free)
-			mt_free_bulk(node->slot_len, slots);
-	}
+	ma_free_dead_node_slots(node, mte_node_type(cur_enode), mt, free);
 
 free_leaf:
 	if (free)
-		kfree(node);
+		ma_free_node(node);
 }
 
 /*
@@ -5369,11 +6021,13 @@ free_leaf:
 static inline void mte_destroy_walk(struct maple_enode *enode,
 				    struct maple_tree *mt)
 {
-	struct maple_node *node = mte_to_node(enode);
-
 	if (mt_in_rcu(mt)) {
 		mt_destroy_walk(enode, mt, false);
-		__unsafe { call_rcu(&node->rcu, mt_free_walk); }
+		__unsafe {
+			struct maple_node *node = mte_to_node(enode);
+
+			call_rcu(&node->rcu, mt_free_walk);
+		}
 	} else {
 		mt_destroy_walk(enode, mt, true);
 	}
@@ -5391,7 +6045,7 @@ static inline void mte_destroy_walk(struct maple_enode *enode,
  */
 void *__safec_nullable mas_store(struct ma_state *mas, void *__safec_nullable entry)
 {
-	MA_WR_STATE(wr_mas, mas, entry);
+	MT_WR_STATE_INIT(wr_mas, mas, entry);
 
 	mas_may_init_lock_check(mas);
 	trace_ma_write(TP_FCT, mas, 0, entry);
@@ -5417,8 +6071,8 @@ void *__safec_nullable mas_store(struct ma_state *mas, void *__safec_nullable en
 	mas->store_type = mas_wr_store_type(&wr_mas);
 	if (mas->mas_flags & MA_STATE_PREALLOC) {
 		mas_wr_store_entry(&wr_mas);
-		MAS_WR_BUG_ON(&wr_mas, mas_is_err(mas));
-		return wr_mas.content;
+		mas_wr_bug_on(&wr_mas, mas_is_err(mas));
+		return mt_ret_void_mas(mas, wr_mas.content);
 	}
 
 	mas_prealloc_calc(&wr_mas, entry);
@@ -5432,7 +6086,7 @@ void *__safec_nullable mas_store(struct ma_state *mas, void *__safec_nullable en
 store:
 	mas_wr_store_entry(&wr_mas);
 	mas_destroy(mas);
-	return wr_mas.content;
+	return mt_ret_void_mas(mas, wr_mas.content);
 }
 EXPORT_SYMBOL_GPL(mas_store);
 
@@ -5449,7 +6103,7 @@ int mas_store_gfp(struct ma_state *mas, void *__safec_nullable entry, gfp_t gfp)
 {
 	unsigned long index = mas->index;
 	unsigned long last = mas->last;
-	MA_WR_STATE(wr_mas, mas, entry);
+	MT_WR_STATE_INIT(wr_mas, mas, entry);
 	int ret = 0;
 
 	mas_may_init_lock_check(mas);
@@ -5462,7 +6116,7 @@ retry:
 	}
 
 	if (mas_is_err(mas)) {
-		ret = xa_err(mas->node);
+		ret = mt_xa_err(mas->node);
 		goto out;
 	}
 
@@ -5481,7 +6135,7 @@ EXPORT_SYMBOL_GPL(mas_store_gfp);
  */
 void mas_store_prealloc(struct ma_state *mas, void *entry)
 {
-	MA_WR_STATE(wr_mas, mas, entry);
+	MT_WR_STATE_INIT(wr_mas, mas, entry);
 
 	mas_lock_check(mas);
 	if (mas->store_type == wr_store_root) {
@@ -5501,7 +6155,7 @@ void mas_store_prealloc(struct ma_state *mas, void *entry)
 store:
 	trace_ma_write(TP_FCT, mas, 0, entry);
 	mas_wr_store_entry(&wr_mas);
-	MAS_WR_BUG_ON(&wr_mas, mas_is_err(mas));
+	mas_wr_bug_on(&wr_mas, mas_is_err(mas));
 	mas_destroy(mas);
 }
 EXPORT_SYMBOL_GPL(mas_store_prealloc);
@@ -5516,7 +6170,7 @@ EXPORT_SYMBOL_GPL(mas_store_prealloc);
  */
 int mas_preallocate(struct ma_state *mas, void *__safec_nullable entry, gfp_t gfp)
 {
-	MA_WR_STATE(wr_mas, mas, entry);
+	MT_WR_STATE_INIT(wr_mas, mas, entry);
 
 	mas_may_init_lock_check(mas);
 	mas_wr_prealloc_setup(&wr_mas);
@@ -5528,7 +6182,7 @@ int mas_preallocate(struct ma_state *mas, void *__safec_nullable entry, gfp_t gf
 	mas->mas_flags &= ~MA_STATE_PREALLOC;
 	mas_alloc_nodes(mas, gfp);
 	if (mas_is_err(mas)) {
-		int ret = xa_err(mas->node);
+		int ret = mt_xa_err(mas->node);
 
 		mas->node_request = 0;
 		mas_destroy(mas);
@@ -5569,19 +6223,21 @@ static void mas_may_activate(struct ma_state *mas)
 	}
 }
 
-static bool mas_next_setup(struct ma_state *mas, unsigned long max,
-		__mt_entry_ptr *entry)
+static __mt_entry_ptr mas_next_setup(struct ma_state *mas, unsigned long max,
+		bool *done)
 {
 	bool was_none = mas_is_none(mas);
 
 	if (unlikely(mas->last >= max)) {
 		mas->status = ma_overflow;
-		return true;
+		*done = true;
+		return NULL;
 	}
 
 	switch (mas->status) {
 	case ma_active:
-		return false;
+		*done = false;
+		return NULL;
 	case ma_none:
 		fallthrough;
 	case ma_pause:
@@ -5597,35 +6253,47 @@ static bool mas_next_setup(struct ma_state *mas, unsigned long max,
 	case ma_underflow:
 		/* The user expects the mas to be one before where it is */
 		mas_may_activate(mas);
-		*entry = mas_walk(mas);
-		if (*entry)
-			return true;
+		{
+			__mt_entry_ptr entry = mas_walk(mas);
+
+			if (entry) {
+				*done = true;
+				return entry;
+			}
+		}
 		break;
 	case ma_root:
 		break;
 	case ma_error:
-		return true;
+		*done = true;
+		return NULL;
 	}
 
-	if (likely(mas_is_active(mas))) /* Fast path */
-		return false;
+	if (likely(mas_is_active(mas))) { /* Fast path */
+		*done = false;
+		return NULL;
+	}
 
 	if (mas_is_ptr(mas)) {
-		*entry = NULL;
 		if (was_none && mas->index == 0) {
 			mas->index = mas->last = 0;
-			return true;
+			*done = true;
+			return NULL;
 		}
 		mas->index = 1;
 		mas->last = ULONG_MAX;
 		mas->status = ma_none;
-		return true;
+		*done = true;
+		return NULL;
 	}
 
-	if (mas_is_none(mas))
-		return true;
+	if (mas_is_none(mas)) {
+		*done = true;
+		return NULL;
+	}
 
-	return false;
+	*done = false;
+	return NULL;
 }
 
 /**
@@ -5641,10 +6309,12 @@ static bool mas_next_setup(struct ma_state *mas, unsigned long max,
  */
 void *mas_next(struct ma_state *mas, unsigned long max)
 {
-	__mt_entry_ptr entry = NULL;
+	__mt_entry_ptr entry;
+	bool done;
 
 	mas_may_init_lock_check(mas);
-	if (mas_next_setup(mas, max, &entry))
+	entry = mas_next_setup(mas, max, &done);
+	if (done)
 		return mt_ret_void(entry);
 
 	/* Retries on dead nodes handled by mas_next_slot */
@@ -5665,10 +6335,12 @@ EXPORT_SYMBOL_GPL(mas_next);
  */
 void *mas_next_range(struct ma_state *mas, unsigned long max)
 {
-	__mt_entry_ptr entry = NULL;
+	__mt_entry_ptr entry;
+	bool done;
 
 	mas_may_init_lock_check(mas);
-	if (mas_next_setup(mas, max, &entry))
+	entry = mas_next_setup(mas, max, &done);
+	if (done)
 		return mt_ret_void(entry);
 
 	/* Retries on dead nodes handled by mas_next_slot */
@@ -5696,20 +6368,22 @@ void *mt_next(struct maple_tree *mt, unsigned long index, unsigned long max)
 	rcu_read_lock();
 	entry = mas_next(&mas, max);
 	rcu_read_unlock();
-	return mt_ret_void(entry);
+	return mt_ret_tree_void(mt, entry);
 }
 EXPORT_SYMBOL_GPL(mt_next);
 
-static bool mas_prev_setup(struct ma_state *mas, unsigned long min, __mt_entry_ptr *entry)
+static __mt_entry_ptr mas_prev_setup(struct ma_state *mas, unsigned long min, bool *done)
 {
 	if (unlikely(mas->index <= min)) {
 		mas->status = ma_underflow;
-		return true;
+		*done = true;
+		return NULL;
 	}
 
 	switch (mas->status) {
 	case ma_active:
-		return false;
+		*done = false;
+		return NULL;
 	case ma_start:
 		break;
 	case ma_none:
@@ -5724,14 +6398,20 @@ static bool mas_prev_setup(struct ma_state *mas, unsigned long min, __mt_entry_p
 	case ma_overflow:
 		/* User expects mas to be one after where it is */
 		mas_may_activate(mas);
-		*entry = mas_walk(mas);
-		if (*entry)
-			return true;
+		{
+			__mt_entry_ptr entry = mas_walk(mas);
+
+			if (entry) {
+				*done = true;
+				return entry;
+			}
+		}
 		break;
 	case ma_root:
 		break;
 	case ma_error:
-		return true;
+		*done = true;
+		return NULL;
 	}
 
 	if (mas_is_start(mas))
@@ -5740,11 +6420,12 @@ static bool mas_prev_setup(struct ma_state *mas, unsigned long min, __mt_entry_p
 	if (unlikely(mas_is_ptr(mas))) {
 		if (!mas->index) {
 			mas->status = ma_none;
-			return true;
+			*done = true;
+			return NULL;
 		}
 		mas->index = mas->last = 0;
-		*entry = mas_root(mas);
-		return true;
+		*done = true;
+		return mas_root(mas);
 	}
 
 	if (mas_is_none(mas)) {
@@ -5752,13 +6433,15 @@ static bool mas_prev_setup(struct ma_state *mas, unsigned long min, __mt_entry_p
 			/* Walked to out-of-range pointer? */
 			mas->index = mas->last = 0;
 			mas->status = ma_root;
-			*entry = mas_root(mas);
-			return true;
+			*done = true;
+			return mas_root(mas);
 		}
-		return true;
+		*done = true;
+		return NULL;
 	}
 
-	return false;
+	*done = false;
+	return NULL;
 }
 
 /**
@@ -5774,10 +6457,12 @@ static bool mas_prev_setup(struct ma_state *mas, unsigned long min, __mt_entry_p
  */
 void *mas_prev(struct ma_state *mas, unsigned long min)
 {
-	__mt_entry_ptr entry = NULL;
+	__mt_entry_ptr entry;
+	bool done;
 
 	mas_may_init_lock_check(mas);
-	if (mas_prev_setup(mas, min, &entry))
+	entry = mas_prev_setup(mas, min, &done);
+	if (done)
 		return mt_ret_void(entry);
 
 	return mt_ret_void(mas_prev_slot(mas, min, false));
@@ -5798,10 +6483,12 @@ EXPORT_SYMBOL_GPL(mas_prev);
  */
 void *mas_prev_range(struct ma_state *mas, unsigned long min)
 {
-	__mt_entry_ptr entry = NULL;
+	__mt_entry_ptr entry;
+	bool done;
 
 	mas_may_init_lock_check(mas);
-	if (mas_prev_setup(mas, min, &entry))
+	entry = mas_prev_setup(mas, min, &done);
+	if (done)
 		return mt_ret_void(entry);
 
 	return mt_ret_void(mas_prev_slot(mas, min, true));
@@ -5828,7 +6515,7 @@ void *mt_prev(struct maple_tree *mt, unsigned long index, unsigned long min)
 	rcu_read_lock();
 	entry = mas_prev(&mas, min);
 	rcu_read_unlock();
-	return mt_ret_void(entry);
+	return mt_ret_tree_void(mt, entry);
 }
 EXPORT_SYMBOL_GPL(mt_prev);
 
@@ -5861,25 +6548,32 @@ EXPORT_SYMBOL_GPL(mas_pause);
  *
  * Returns: True if entry is the answer, false otherwise.
  */
-static __always_inline bool mas_find_setup(struct ma_state *mas, unsigned long max, __mt_entry_ptr *entry)
+static __always_inline __mt_entry_ptr mas_find_setup(struct ma_state *mas, unsigned long max, bool *done)
 {
 	switch (mas->status) {
 	case ma_active:
-		if (mas->last < max)
-			return false;
-		return true;
+		if (mas->last < max) {
+			*done = false;
+			return NULL;
+		}
+		*done = true;
+		return NULL;
 	case ma_start:
 		break;
 	case ma_pause:
-		if (unlikely(mas->last >= max))
-			return true;
+		if (unlikely(mas->last >= max)) {
+			*done = true;
+			return NULL;
+		}
 
 		mas->index = ++mas->last;
 		mas->status = ma_start;
 		break;
 	case ma_none:
-		if (unlikely(mas->last >= max))
-			return true;
+		if (unlikely(mas->last >= max)) {
+			*done = true;
+			return NULL;
+		}
 
 		mas->index = mas->last;
 		mas->status = ma_start;
@@ -5888,56 +6582,83 @@ static __always_inline bool mas_find_setup(struct ma_state *mas, unsigned long m
 		/* mas is pointing at entry before unable to go lower */
 		if (unlikely(mas->index >= max)) {
 			mas->status = ma_overflow;
-			return true;
+			*done = true;
+			return NULL;
 		}
 
 		mas_may_activate(mas);
-		*entry = mas_walk(mas);
-		if (*entry)
-			return true;
+		{
+			__mt_entry_ptr entry = mas_walk(mas);
+
+			if (entry) {
+				*done = true;
+				return entry;
+			}
+		}
 		break;
 	case ma_overflow:
-		if (unlikely(mas->last >= max))
-			return true;
+		if (unlikely(mas->last >= max)) {
+			*done = true;
+			return NULL;
+		}
 
 		mas_may_activate(mas);
-		*entry = mas_walk(mas);
-		if (*entry)
-			return true;
+		{
+			__mt_entry_ptr entry = mas_walk(mas);
+
+			if (entry) {
+				*done = true;
+				return entry;
+			}
+		}
 		break;
 	case ma_root:
 		break;
 	case ma_error:
-		return true;
+		*done = true;
+		return NULL;
 	}
 
 	if (mas_is_start(mas)) {
 		/* First run or continue */
-		if (mas->index > max)
-			return true;
+		if (mas->index > max) {
+			*done = true;
+			return NULL;
+		}
 
-		*entry = mas_walk(mas);
-		if (*entry)
-			return true;
+		{
+			__mt_entry_ptr entry = mas_walk(mas);
+
+			if (entry) {
+				*done = true;
+				return entry;
+			}
+		}
 
 	}
 
 	if (unlikely(mas_is_ptr(mas)))
 		goto ptr_out_of_range;
 
-	if (unlikely(mas_is_none(mas)))
-		return true;
+	if (unlikely(mas_is_none(mas))) {
+		*done = true;
+		return NULL;
+	}
 
-	if (mas->index == max)
-		return true;
+	if (mas->index == max) {
+		*done = true;
+		return NULL;
+	}
 
-	return false;
+	*done = false;
+	return NULL;
 
 ptr_out_of_range:
 	mas->status = ma_none;
 	mas->index = 1;
 	mas->last = ULONG_MAX;
-	return true;
+	*done = true;
+	return NULL;
 }
 
 /**
@@ -5954,10 +6675,12 @@ ptr_out_of_range:
  */
 void *mas_find(struct ma_state *mas, unsigned long max)
 {
-	__mt_entry_ptr entry = NULL;
+	__mt_entry_ptr entry;
+	bool done;
 
 	mas_may_init_lock_check(mas);
-	if (mas_find_setup(mas, max, &entry))
+	entry = mas_find_setup(mas, max, &done);
+	if (done)
 		return mt_ret_void(entry);
 
 	/* Retries on dead nodes handled by mas_next_slot */
@@ -5984,10 +6707,12 @@ EXPORT_SYMBOL_GPL(mas_find);
  */
 void *mas_find_range(struct ma_state *mas, unsigned long max)
 {
-	__mt_entry_ptr entry = NULL;
+	__mt_entry_ptr entry;
+	bool done;
 
 	mas_may_init_lock_check(mas);
-	if (mas_find_setup(mas, max, &entry))
+	entry = mas_find_setup(mas, max, &done);
+	if (done)
 		return mt_ret_void(entry);
 
 	/* Retries on dead nodes handled by mas_next_slot */
@@ -6003,8 +6728,8 @@ EXPORT_SYMBOL_GPL(mas_find_range);
  *
  * Returns: True if entry is the answer, false otherwise.
  */
-static bool mas_find_rev_setup(struct ma_state *mas, unsigned long min,
-		__mt_entry_ptr *entry)
+static __mt_entry_ptr mas_find_rev_setup(struct ma_state *mas, unsigned long min,
+		bool *done)
 {
 	switch (mas->status) {
 	case ma_active:
@@ -6014,7 +6739,8 @@ static bool mas_find_rev_setup(struct ma_state *mas, unsigned long min,
 	case ma_pause:
 		if (unlikely(mas->index <= min)) {
 			mas->status = ma_underflow;
-			return true;
+			*done = true;
+			return NULL;
 		}
 		mas->last = --mas->index;
 		mas->status = ma_start;
@@ -6029,31 +6755,42 @@ static bool mas_find_rev_setup(struct ma_state *mas, unsigned long min,
 	case ma_overflow: /* user expects the mas to be one after where it is */
 		if (unlikely(mas->index <= min)) {
 			mas->status = ma_underflow;
-			return true;
+			*done = true;
+			return NULL;
 		}
 
 		mas->status = ma_active;
 		break;
 	case ma_underflow: /* user expects the mas to be one before where it is */
-		if (unlikely(mas->index <= min))
-			return true;
+		if (unlikely(mas->index <= min)) {
+			*done = true;
+			return NULL;
+		}
 
 		mas->status = ma_active;
 		break;
 	case ma_root:
 		break;
 	case ma_error:
-		return true;
+		*done = true;
+		return NULL;
 	}
 
 	if (mas_is_start(mas)) {
 		/* First run or continue */
-		if (mas->index < min)
-			return true;
+		if (mas->index < min) {
+			*done = true;
+			return NULL;
+		}
 
-		*entry = mas_walk(mas);
-		if (*entry)
-			return true;
+		{
+			__mt_entry_ptr entry = mas_walk(mas);
+
+			if (entry) {
+				*done = true;
+				return entry;
+			}
+		}
 	}
 
 	if (unlikely(mas_is_ptr(mas)))
@@ -6066,19 +6803,23 @@ static bool mas_find_rev_setup(struct ma_state *mas, unsigned long min,
 		 */
 		mas->last = mas->index = 0;
 		mas->status = ma_root;
-		*entry = mas_root(mas);
-		return true;
+		*done = true;
+		return mas_root(mas);
 	}
 
 active:
-	if (mas->index < min)
-		return true;
+	if (mas->index < min) {
+		*done = true;
+		return NULL;
+	}
 
-	return false;
+	*done = false;
+	return NULL;
 
 none:
 	mas->status = ma_none;
-	return true;
+	*done = true;
+	return NULL;
 }
 
 /**
@@ -6096,10 +6837,12 @@ none:
  */
 void *mas_find_rev(struct ma_state *mas, unsigned long min)
 {
-	__mt_entry_ptr entry = NULL;
+	__mt_entry_ptr entry;
+	bool done;
 
 	mas_may_init_lock_check(mas);
-	if (mas_find_rev_setup(mas, min, &entry))
+	entry = mas_find_rev_setup(mas, min, &done);
+	if (done)
 		return mt_ret_void(entry);
 
 	/* Retries on dead nodes handled by mas_prev_slot */
@@ -6123,10 +6866,12 @@ EXPORT_SYMBOL_GPL(mas_find_rev);
  */
 void *mas_find_range_rev(struct ma_state *mas, unsigned long min)
 {
-	__mt_entry_ptr entry = NULL;
+	__mt_entry_ptr entry;
+	bool done;
 
 	mas_may_init_lock_check(mas);
-	if (mas_find_rev_setup(mas, min, &entry))
+	entry = mas_find_rev_setup(mas, min, &done);
+	if (done)
 		return mt_ret_void(entry);
 
 	/* Retries on dead nodes handled by mas_prev_slot */
@@ -6152,16 +6897,16 @@ EXPORT_SYMBOL_GPL(mas_find_range_rev);
  */
 void *mas_erase(struct ma_state *mas)
 {
-	__mt_entry_ptr entry;
+	void *__single _Unchecked __safec_nullable entry = NULL;
 	unsigned long index = mas->index;
-	MA_WR_STATE(wr_mas, mas, NULL);
+	MT_WR_STATE_INIT(wr_mas, mas, NULL);
 
 	/*
 	 * In low memory situations, the allocation is retried with the gfp flag
 	 * GFP_KERNEL | __GFP_NOFAIL.  The internal spinlock is dropped in
 	 * mas_nomem_nofail(), however the external lock is not dropped.
 	 */
-	if (mt_external_lock(mas->tree))
+	if (mt_external_lock(mas_tree(mas)))
 		might_alloc(GFP_KERNEL);
 
 	mas_make_walkable(mas);
@@ -6179,7 +6924,7 @@ write_retry:
 	mas_wr_store_entry(&wr_mas);
 out:
 	mas_destroy(mas);
-	return mt_ret_void(entry);
+	return mt_ret_void_mas(mas, entry);
 }
 EXPORT_SYMBOL_GPL(mas_erase);
 
@@ -6194,17 +6939,19 @@ EXPORT_SYMBOL_GPL(mas_erase);
 bool mas_nomem(struct ma_state *mas, gfp_t gfp)
 	__must_hold(mas->tree->ma_lock)
 {
+	struct maple_tree *mt = mas_tree(mas);
+
 	if (likely(mas->node != MA_ERROR(-ENOMEM)))
 		return false;
 
 	/* Allocations can fail, don't do this. */
 	WARN_ON_ONCE(!gfpflags_allow_blocking(gfp) &&
-		     mt_external_lock(mas->tree));
+		     mt_external_lock(mt));
 
-	if (gfpflags_allow_blocking(gfp) && !mt_external_lock(mas->tree)) {
-		mtree_unlock(mas->tree);
+	if (gfpflags_allow_blocking(gfp) && !mt_external_lock(mt)) {
+		mtree_unlock(mt);
 		mas_alloc_nodes(mas, gfp);
-		mtree_lock(mas->tree);
+		mtree_lock(mas_tree(mas));
 	} else {
 		mas_alloc_nodes(mas, gfp);
 	}
@@ -6237,16 +6984,17 @@ bool mas_nomem_nofail(struct ma_state *mas, unsigned long index,
 		unsigned long last)
 	__must_hold(mas->tree->ma_lock)
 {
+	struct maple_tree *mt = mas_tree(mas);
 	gfp_t gfp;
 
 	if (likely(mas->node != MA_ERROR(-ENOMEM)))
 		return false;
 
 	gfp = GFP_KERNEL | __GFP_NOFAIL;
-	if (!mt_external_lock(mas->tree)) {
-		mtree_unlock(mas->tree);
+	if (!mt_external_lock(mt)) {
+		mtree_unlock(mt);
 		mas_alloc_nodes(mas, gfp);
-		mtree_lock(mas->tree);
+		mtree_lock(mas_tree(mas));
 	} else {
 		mas_alloc_nodes(mas, gfp);
 	}
@@ -6288,7 +7036,7 @@ void *mtree_load(struct maple_tree *mt, unsigned long index)
 	trace_ma_read(TP_FCT, &mas);
 	rcu_read_lock();
 retry:
-	entry = mas_start(&mas);
+	entry = mte_to_void_null(mas_start(&mas));
 	if (unlikely(mas_is_none(&mas)))
 		goto unlock;
 
@@ -6307,7 +7055,7 @@ unlock:
 	if (ma_xa_is_zero(entry))
 		return NULL;
 
-	return entry;
+	return mt_ret_tree_void(mt, entry);
 }
 EXPORT_SYMBOL(mtree_load);
 
@@ -6394,7 +7142,7 @@ retry:
 
 	mtree_unlock(mt);
 	if (mas_is_err(&ms))
-		ret = xa_err(ms.node);
+		ret = mt_xa_err(ms.node);
 
 	mas_destroy(&ms);
 	return ret;
@@ -6446,7 +7194,7 @@ retry:
 		goto retry;
 
 	if (mas_is_err(&mas))
-		ret = xa_err(mas.node);
+		ret = mt_xa_err(mas.node);
 	else
 		*startp = mas.index;
 
@@ -6528,7 +7276,7 @@ retry:
 		goto retry;
 
 	if (mas_is_err(&mas))
-		ret = xa_err(mas.node);
+		ret = mt_xa_err(mas.node);
 	else
 		*startp = mas.index;
 
@@ -6565,7 +7313,7 @@ void *mtree_erase(struct maple_tree *mt, unsigned long index)
 	entry = mas_erase(&mas);
 	mtree_unlock(mt);
 
-	return mt_ret_void(entry);
+	return mt_ret_tree_void(mt, entry);
 }
 EXPORT_SYMBOL(mtree_erase);
 
@@ -6582,8 +7330,8 @@ static void mas_dup_free(struct ma_state *mas)
 {
 	struct maple_node *node;
 	enum maple_type type;
-	mt_slot_t *slots;
-	unsigned char count, i;
+	mt_slot_cell *slots;
+	unsigned char count;
 
 	/* Maybe the first node allocation failed. */
 	if (mas_is_none(mas))
@@ -6601,20 +7349,16 @@ static void mas_dup_free(struct ma_state *mas)
 			mas_ascend(mas);
 		}
 
-		node = mte_to_node(mas->node);
+		count = mas_data_end(mas) + 1;
+		node = mte_to_node(mas_node(mas));
 		type = mte_node_type(mas->node);
 		slots = ma_slots(node, type);
-		count = mas_data_end(mas) + 1;
-		for (i = 0; i < count; i++) {
-			__unsafe {
-				((unsigned long *__unsafe_indexable)slots)[i] &= ~MAPLE_NODE_MASK;
-			}
-		}
+		mas_clear_slot_marks(slots, count);
 		mt_free_bulk(count, slots);
 	}
 
-	node = mte_to_node(mas->node);
-	kfree(node);
+	node = mte_to_node(mas_node(mas));
+	ma_free_node(node);
 }
 
 /*
@@ -6627,14 +7371,14 @@ static void mas_dup_free(struct ma_state *mas)
  * @new_mas->node. If memory allocation fails, @mas is set to -ENOMEM.
  */
 static inline void mas_copy_node(struct ma_state *mas, struct ma_state *new_mas,
-		struct maple_pnode *__safec_nullable parent)
+		struct maple_pnode *_Unchecked __safec_nullable parent)
 {
-	struct maple_node *node = mte_to_node(mas->node);
-	struct maple_node *new_node = mte_to_node(new_mas->node);
+	struct maple_node *node = mte_to_node(mas_node(mas));
+	struct maple_node *new_node = mte_to_node(mas_node(new_mas));
 	unsigned long val;
 
 	/* Copy the node completely. */
-	memcpy(new_node, node, sizeof(struct maple_node));
+	ma_copy_node(new_node, node);
 	/* Update the parent node pointer. */
 	val = (unsigned long)ma_node_parent(node) & MAPLE_NODE_MASK;
 	ma_set_node_parent(new_node, ma_parent_ptr(val | (unsigned long)parent));
@@ -6652,24 +7396,26 @@ static inline void mas_copy_node(struct ma_state *mas, struct ma_state *new_mas,
 static inline void mas_dup_alloc(struct ma_state *mas, struct ma_state *new_mas,
 		gfp_t gfp)
 {
-	struct maple_node *node = mte_to_node(mas->node);
-	struct maple_node *new_node = mte_to_node(new_mas->node);
+	struct maple_node *node;
+	struct maple_node *new_node;
 	enum maple_type type;
 	unsigned char count, i;
-	mt_slot_t *slots;
-	mt_slot_t *new_slots;
+	mt_slot_cell *slots;
+	mt_slot_cell *new_slots;
 	unsigned long val;
 
 	/* Allocate memory for child nodes. */
 	type = mte_node_type(mas->node);
-	new_slots = ma_slots(new_node, type);
 	count = mas->node_request = mas_data_end(mas) + 1;
 	mas_alloc_nodes(mas, gfp);
 	if (unlikely(mas_is_err(mas)))
 		return;
 
-	slots = ma_slots(node, type);
+	node = mte_to_node(mas_node(mas));
+	new_node = mte_to_node(mas_node(new_mas));
+	new_slots = ma_slots(new_node, type);
 	for (i = 0; i < count; i++) {
+		slots = ma_slots(mte_to_node(mas_node(mas)), type);
 		val = (unsigned long)mt_slot_locked(mas->tree, slots, i);
 		val &= MAPLE_NODE_MASK;
 		/*
@@ -6678,18 +7424,7 @@ static inline void mas_dup_alloc(struct ma_state *mas, struct ma_state *new_mas,
 		 * tree until after the rcu_assign_pointer() call in
 		 * mas_dup_build().
 		 */
-#ifdef __SAFE_C__
-		__unsafe {
-			RCU_INIT_POINTER(new_slots[i],
-					 __unsafe_forge_single(void *,
-							       (unsigned long)mas_pop_node(mas) |
-							       val));
-		}
-#else
-		RCU_INIT_POINTER(new_slots[i],
-				 ma_mnode_ptr((unsigned long)mas_pop_node(mas) |
-					      val));
-#endif
+		mt_init_dup_slot(new_slots, i, mas, val);
 	}
 }
 
@@ -6710,12 +7445,12 @@ static inline void mas_dup_build(struct ma_state *mas, struct ma_state *new_mas,
 		gfp_t gfp)
 {
 	struct maple_node *__safec_nullable node;
-	struct maple_pnode *__safec_nullable parent = NULL;
-	struct maple_enode *__safec_nullable root;
+	struct maple_pnode *_Unchecked __safec_nullable parent = NULL;
+	struct maple_enode *_Unchecked __safec_nullable root;
 	enum maple_type type;
 
 	if (unlikely(mt_attr(mas->tree) != mt_attr(new_mas->tree)) ||
-	    unlikely(!mtree_empty(new_mas->tree))) {
+	    unlikely(!mtree_empty(mas_tree(new_mas)))) {
 		mas_set_err(mas, -EINVAL);
 		return;
 	}
@@ -6724,7 +7459,7 @@ static inline void mas_dup_build(struct ma_state *mas, struct ma_state *new_mas,
 	if (mas_is_ptr(mas) || mas_is_none(mas))
 		goto set_new_tree;
 
-	node = mt_alloc_one(gfp);
+	node = mt_alloc_one(mas_tree(new_mas), gfp);
 	if (!node) {
 		new_mas->status = ma_none;
 		mas_set_err(mas, -ENOMEM);
@@ -6732,11 +7467,14 @@ static inline void mas_dup_build(struct ma_state *mas, struct ma_state *new_mas,
 	}
 
 	type = mte_node_type(mas->node);
-	root = mt_mk_node(node, type);
-	new_mas->node = root;
-	new_mas->min = 0;
-	new_mas->max = ULONG_MAX;
-	root = mte_from_void(mte_mk_root(root));
+	{
+		struct maple_enode *new_root = mt_mk_node(node, type);
+
+		new_mas->node = new_root;
+		new_mas->min = 0;
+		new_mas->max = ULONG_MAX;
+		root = mte_from_void(mte_mk_root(new_root));
+	}
 	while (1) {
 		mas_copy_node(mas, new_mas, parent);
 		if (!mte_is_leaf(mas->node)) {
@@ -6764,18 +7502,17 @@ static inline void mas_dup_build(struct ma_state *mas, struct ma_state *new_mas,
 		}
 
 		mas_descend(mas);
-		parent = ma_parent_ptr(mte_to_node(new_mas->node));
+		parent = ma_parent_ptr(mte_to_node(mas_node(new_mas)));
 		mas_descend(new_mas);
 		mas->offset = 0;
 		new_mas->offset = 0;
 	}
 done:
 	/* Specially handle the parent of the root node. */
-	ma_set_node_parent(mte_to_node(root), ma_parent_ptr(mas_tree_parent(new_mas)));
+	mt_dup_set_root_parent(root, new_mas);
 set_new_tree:
 	/* Make them the same height */
-	new_mas->tree->ma_flags = mas->tree->ma_flags;
-	rcu_assign_pointer(new_mas->tree->ma_root, root);
+	mt_finish_dup(mas, new_mas, root);
 empty_mas:
 	mas_empty_nodes(mas);
 }
@@ -6809,7 +7546,7 @@ int __mt_dup(struct maple_tree *mt, struct maple_tree *new, gfp_t gfp)
 
 	mas_dup_build(&mas, &new_mas, gfp);
 	if (unlikely(mas_is_err(&mas))) {
-		ret = xa_err(mas.node);
+		ret = mt_xa_err(mas.node);
 		if (ret == -ENOMEM)
 			mas_dup_free(&new_mas);
 	}
@@ -6849,7 +7586,7 @@ int mtree_dup(struct maple_tree *mt, struct maple_tree *new, gfp_t gfp)
 	mas_dup_build(&mas, &new_mas, gfp);
 	mas_unlock(&mas);
 	if (unlikely(mas_is_err(&mas))) {
-		ret = xa_err(mas.node);
+		ret = mt_xa_err(mas.node);
 		if (ret == -ENOMEM)
 			mas_dup_free(&new_mas);
 	}
@@ -6865,13 +7602,28 @@ EXPORT_SYMBOL(mtree_dup);
  *
  * Note: Does not handle locking.
  */
-void __mt_destroy(struct maple_tree *mt)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __mt_destroy_root_nodes(struct maple_tree *mt)
 {
 	__mt_entry_ptr root = mt_root_locked(mt);
 
-	rcu_assign_pointer(mt->ma_root, NULL);
+	mt_assign_root(mt, NULL);
 	if (root && xa_is_node(root))
 		mte_destroy_walk(mte_from_void(root), mt);
+}
+#endif
+
+void __mt_destroy(struct maple_tree *mt)
+{
+#ifdef __SAFE_C__
+	__mt_destroy_root_nodes(mt);
+#else
+	__mt_entry_ptr root = mt_root_locked(mt);
+
+	mt_assign_root(mt, NULL);
+	if (root && xa_is_node(root))
+		mte_destroy_walk(mte_from_void(root), mt);
+#endif
 
 	mt->ma_flags = mt_attr(mt);
 }
@@ -6932,7 +7684,7 @@ retry:
 	if (entry)
 		goto unlock;
 
-	while (mas_is_active(&mas) && (mas.last < max)) {
+	while (mas.status == ma_active && (mas.last < max)) {
 		entry = mas_next_slot(&mas, max, false);
 		if (likely(entry && !ma_xa_is_zero(entry)))
 			break;
@@ -6951,7 +7703,7 @@ unlock:
 #endif
 	}
 
-	return mt_ret_void(entry);
+	return mt_ret_tree_void(mt, entry);
 }
 EXPORT_SYMBOL(mt_find);
 
@@ -7069,7 +7821,7 @@ static void mas_dfs_postorder(struct ma_state *mas, unsigned long max)
 	struct maple_enode *p, *mn = mas->node;
 	unsigned long p_min, p_max;
 
-	mas_next_node(mas, mas_mn(mas), max);
+	mas_next_node(mas, max);
 	if (!mas_is_overflow(mas))
 		return;
 
@@ -7393,7 +8145,7 @@ static void mas_validate_parent_slot(struct ma_state *mas)
 	struct maple_enode *node;
 	enum maple_type p_type;
 	unsigned char p_slot;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	int i;
 
 	if (mte_is_root(mas->node))
@@ -7425,7 +8177,7 @@ static void mas_validate_parent_slot(struct ma_state *mas)
 static void mas_validate_child_slot(struct ma_state *mas)
 {
 	enum maple_type type = mte_node_type(mas->node);
-	mt_slot_t *slots = ma_slots(mte_to_node(mas->node), type);
+	mt_slot_cell *slots = ma_slots(mte_to_node(mas->node), type);
 	unsigned long *pivots = ma_pivots(mte_to_node(mas->node), type);
 	struct maple_enode *child;
 	unsigned char i;
@@ -7471,7 +8223,7 @@ static void mas_validate_limits(struct ma_state *mas)
 	int i;
 	unsigned long prev_piv = 0;
 	enum maple_type type = mte_node_type(mas->node);
-	mt_slot_t *slots = ma_slots(mte_to_node(mas->node), type);
+	mt_slot_cell *slots = ma_slots(mte_to_node(mas->node), type);
 	unsigned long *pivots = ma_pivots(mas_mn(mas), type);
 
 	for (i = 0; i < mt_slots[type]; i++) {
@@ -7538,7 +8290,7 @@ static void mt_validate_nulls(struct maple_tree *mt)
 {
 	void *entry, *last = (void *)1;
 	unsigned char offset = 0;
-	mt_slot_t *slots;
+	mt_slot_cell *slots;
 	MA_STATE(mas, mt, 0, 0);
 
 	mas_start(&mas);
@@ -7558,7 +8310,7 @@ static void mt_validate_nulls(struct maple_tree *mt)
 		MT_BUG_ON(mt, !last && !entry);
 		last = entry;
 		if (offset == mas_data_end(&mas)) {
-			mas_next_node(&mas, mas_mn(&mas), ULONG_MAX);
+			mas_next_node(&mas, ULONG_MAX);
 			if (mas_is_overflow(&mas))
 				return;
 			offset = 0;

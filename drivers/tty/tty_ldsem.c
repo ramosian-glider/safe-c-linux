@@ -48,7 +48,7 @@
 
 struct ldsem_waiter {
 	struct list_head list;
-	struct task_struct *task;
+	struct task_struct *_Unchecked __safec_nullable task;
 };
 
 /*
@@ -71,10 +71,75 @@ void __init_ldsem(struct ld_semaphore *sem, const char *name,
 	INIT_LIST_HEAD(&sem->write_wait);
 }
 
-static void __ldsem_wake_readers(struct ld_semaphore *sem)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+ldsem_wake_readers_list(struct ld_semaphore *sem)
 {
 	struct ldsem_waiter *waiter, *next;
-	struct task_struct *tsk;
+
+	list_for_each_entry_safe(waiter, next, &sem->read_wait, list) {
+		struct task_struct *__safec_nullable tsk = waiter->task;
+
+		smp_store_release(&waiter->task, (struct task_struct *)0);
+		if (tsk) {
+			wake_up_process(tsk);
+			put_task_struct(tsk);
+		}
+	}
+}
+
+__unsafe static __always_inline void
+ldsem_wake_first_writer(struct ld_semaphore *sem)
+{
+	struct ldsem_waiter *waiter =
+		list_entry(sem->write_wait.next, struct ldsem_waiter, list);
+	struct task_struct *__safec_nullable tsk = waiter->task;
+
+	if (tsk)
+		wake_up_process(tsk);
+}
+
+__unsafe static __always_inline void
+ldsem_waiter_set_current(struct ldsem_waiter *waiter, bool get_ref)
+{
+	waiter->task = current;
+	if (get_ref)
+		get_task_struct(current);
+}
+
+__unsafe static __always_inline bool
+ldsem_waiter_task_clear(struct ldsem_waiter *waiter)
+{
+	return !smp_load_acquire(&waiter->task);
+}
+
+static __always_inline bool
+ldsem_waiter_cancel_task(struct ldsem_waiter *waiter)
+{
+	struct task_struct *__safec_nullable tsk;
+
+	__unsafe { tsk = waiter->task; }
+	if (!tsk)
+		return false;
+	put_task_struct(tsk);
+	return true;
+}
+
+__unsafe static __always_inline void
+ldsem_set_current_state(long state)
+{
+	set_current_state(state);
+}
+
+__unsafe static __always_inline void
+ldsem_set_current_running(void)
+{
+	__set_current_state(TASK_RUNNING);
+}
+#endif
+
+static void __ldsem_wake_readers(struct ld_semaphore *sem)
+{
 	long adjust, count;
 
 	/*
@@ -91,16 +156,23 @@ static void __ldsem_wake_readers(struct ld_semaphore *sem)
 			return;
 	} while (1);
 
-	list_for_each_entry_safe(waiter, next, &sem->read_wait, list) {
-		tsk = waiter->task;
 #ifdef __SAFE_C__
-		__unsafe { smp_store_release(&waiter->task, (struct task_struct *)0); }
+	ldsem_wake_readers_list(sem);
 #else
-		smp_store_release(&waiter->task, NULL);
-#endif
-		wake_up_process(tsk);
-		put_task_struct(tsk);
+	{
+		struct ldsem_waiter *waiter, *next;
+		struct task_struct *tsk;
+
+		list_for_each_entry_safe(waiter, next, &sem->read_wait, list) {
+			tsk = waiter->task;
+			smp_store_release(&waiter->task, NULL);
+			if (tsk) {
+				wake_up_process(tsk);
+				put_task_struct(tsk);
+			}
+		}
 	}
+#endif
 	INIT_LIST_HEAD(&sem->read_wait);
 	sem->wait_readers = 0;
 }
@@ -122,10 +194,17 @@ static inline int writer_trylock(struct ld_semaphore *sem)
 
 static void __ldsem_wake_writer(struct ld_semaphore *sem)
 {
+#ifdef __SAFE_C__
+	ldsem_wake_first_writer(sem);
+#else
 	struct ldsem_waiter *waiter;
+	struct task_struct *tsk;
 
 	waiter = list_entry(sem->write_wait.next, struct ldsem_waiter, list);
-	wake_up_process(waiter->task);
+	tsk = waiter->task;
+	if (tsk)
+		wake_up_process(tsk);
+#endif
 }
 
 /*
@@ -188,8 +267,12 @@ down_read_failed(struct ld_semaphore *sem, long count, long timeout)
 	list_add_tail(&waiter.list, &sem->read_wait);
 	sem->wait_readers++;
 
+#ifdef __SAFE_C__
+	ldsem_waiter_set_current(&waiter, true);
+#else
 	waiter.task = current;
 	get_task_struct(current);
+#endif
 
 	/* if there are no active locks, wake the new lock owner(s) */
 	if ((count & LDSEM_ACTIVE_MASK) == 0)
@@ -199,16 +282,29 @@ down_read_failed(struct ld_semaphore *sem, long count, long timeout)
 
 	/* wait to be given the lock */
 	for (;;) {
+#ifdef __SAFE_C__
+		ldsem_set_current_state(TASK_UNINTERRUPTIBLE);
+		if (ldsem_waiter_task_clear(&waiter))
+			break;
+#else
 		set_current_state(TASK_UNINTERRUPTIBLE);
-
 		if (!smp_load_acquire(&waiter.task))
 			break;
+#endif
 		if (!timeout)
 			break;
 		timeout = schedule_timeout(timeout);
 	}
 
+#ifdef __SAFE_C__
+	ldsem_set_current_running();
+#else
+#ifdef __SAFE_C__
+	ldsem_set_current_running();
+#else
 	__set_current_state(TASK_RUNNING);
+#endif
+#endif
 
 	if (!timeout) {
 		/*
@@ -217,6 +313,16 @@ down_read_failed(struct ld_semaphore *sem, long count, long timeout)
 		 * was no timeout; otherwise, cleanup lock wait.
 		 */
 		raw_spin_lock_irq(&sem->wait_lock);
+#ifdef __SAFE_C__
+		if (waiter.task) {
+			atomic_long_add_return(-LDSEM_WAIT_BIAS, &sem->count);
+			sem->wait_readers--;
+			list_del(&waiter.list);
+			raw_spin_unlock_irq(&sem->wait_lock);
+			ldsem_waiter_cancel_task(&waiter);
+			return NULL;
+		}
+#else
 		if (waiter.task) {
 			atomic_long_add_return(-LDSEM_WAIT_BIAS, &sem->count);
 			sem->wait_readers--;
@@ -225,6 +331,7 @@ down_read_failed(struct ld_semaphore *sem, long count, long timeout)
 			put_task_struct(waiter.task);
 			return NULL;
 		}
+#endif
 		raw_spin_unlock_irq(&sem->wait_lock);
 	}
 
@@ -264,16 +371,28 @@ down_write_failed(struct ld_semaphore *sem, long count, long timeout)
 
 	list_add_tail(&waiter.list, &sem->write_wait);
 
+#ifdef __SAFE_C__
+	ldsem_waiter_set_current(&waiter, false);
+#else
 	waiter.task = current;
+#endif
 
+#ifdef __SAFE_C__
+	ldsem_set_current_state(TASK_UNINTERRUPTIBLE);
+#else
 	set_current_state(TASK_UNINTERRUPTIBLE);
+#endif
 	for (;;) {
 		if (!timeout)
 			break;
 		raw_spin_unlock_irq(&sem->wait_lock);
 		timeout = schedule_timeout(timeout);
 		raw_spin_lock_irq(&sem->wait_lock);
+#ifdef __SAFE_C__
+		ldsem_set_current_state(TASK_UNINTERRUPTIBLE);
+#else
 		set_current_state(TASK_UNINTERRUPTIBLE);
+#endif
 		locked = writer_trylock(sem);
 		if (locked)
 			break;
@@ -294,7 +413,11 @@ down_write_failed(struct ld_semaphore *sem, long count, long timeout)
 
 	raw_spin_unlock_irq(&sem->wait_lock);
 
+#ifdef __SAFE_C__
+	ldsem_set_current_running();
+#else
 	__set_current_state(TASK_RUNNING);
+#endif
 
 	/* lock wait may have timed out */
 	if (!locked)

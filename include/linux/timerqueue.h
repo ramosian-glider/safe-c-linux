@@ -18,7 +18,7 @@ bool timerqueue_linked_add(struct timerqueue_linked_head *head, struct timerqueu
  *
  * Returns a pointer to the timer node that has the earliest expiration time.
  */
-static inline struct timerqueue_node *timerqueue_getnext(struct timerqueue_head *head)
+__unsafe static inline struct timerqueue_node *timerqueue_getnext(struct timerqueue_head *head)
 {
 	struct rb_node *leftmost = rb_first_cached(&head->rb_root);
 
@@ -37,24 +37,25 @@ static inline bool timerqueue_node_queued(struct timerqueue_node *node)
 
 static inline void timerqueue_init_head(struct timerqueue_head *head)
 {
-	head->rb_root = RB_ROOT_CACHED;
+	head->rb_root.rb_root.rb_node = NULL;
+	head->rb_root.rb_leftmost = NULL;
 }
 
 /* Timer queues with linked nodes */
 
-static __always_inline
+__unsafe static __always_inline
 struct timerqueue_linked_node *timerqueue_linked_first(struct timerqueue_linked_head *head)
 {
 	return rb_entry_safe(head->rb_root.rb_leftmost, struct timerqueue_linked_node, node);
 }
 
-static __always_inline
+__unsafe static __always_inline
 struct timerqueue_linked_node *timerqueue_linked_next(struct timerqueue_linked_node *node)
 {
 	return rb_entry_safe(node->node.next, struct timerqueue_linked_node, node);
 }
 
-static __always_inline
+__unsafe static __always_inline
 struct timerqueue_linked_node *timerqueue_linked_prev(struct timerqueue_linked_node *node)
 {
 	return rb_entry_safe(node->node.prev, struct timerqueue_linked_node, node);
@@ -78,7 +79,8 @@ static __always_inline bool timerqueue_linked_node_queued(struct timerqueue_link
 
 static __always_inline void timerqueue_linked_init_head(struct timerqueue_linked_head *head)
 {
-	head->rb_root = RB_ROOT_LINKED;
+	head->rb_root.rb_root.rb_node = NULL;
+	head->rb_root.rb_leftmost = NULL;
 }
 
 #endif /* _LINUX_TIMERQUEUE_H */

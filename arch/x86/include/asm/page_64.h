@@ -12,13 +12,13 @@
 #include <linux/mmdebug.h>
 
 /* duplicated to the one in bootmem.h */
-extern unsigned long max_pfn;
-extern unsigned long phys_base;
+__unsafe extern unsigned long max_pfn;
+__unsafe extern unsigned long phys_base;
 
-extern unsigned long page_offset_base;
-extern unsigned long vmalloc_base;
-extern unsigned long vmemmap_base;
-extern unsigned long direct_map_physmem_end;
+__unsafe extern unsigned long page_offset_base;
+__unsafe extern unsigned long vmalloc_base;
+__unsafe extern unsigned long vmemmap_base;
+__unsafe extern unsigned long direct_map_physmem_end;
 
 static __always_inline unsigned long __phys_addr_nodebug(unsigned long x)
 {
@@ -82,6 +82,20 @@ KCFI_REFERENCE(__clear_pages_unrolled);
  *
  * Does absolutely no exception handling.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_clear_pages_asm(void *addr, u64 len)
+{
+	void *__unsafe_indexable __addr = addr;
+
+	asm volatile(ALTERNATIVE_2("call __clear_pages_unrolled",
+				   "shrq $3, %%rcx; rep stosq", X86_FEATURE_REP_GOOD,
+				   "rep stosb", X86_FEATURE_ERMS)
+			: "+c" (len), "+D" (__addr)
+			: "a" (0)
+			: "cc", "memory");
+}
+#endif
+
 static inline void clear_pages(void *addr, unsigned int npages)
 {
 	u64 len = npages * PAGE_SIZE;
@@ -101,15 +115,7 @@ static inline void clear_pages(void *addr, unsigned int npages)
 	 * specification.
 	 */
 #ifdef __SAFE_C__
-	void *__unsafe_indexable __addr = addr;
-	__unsafe {
-		asm volatile(ALTERNATIVE_2("call __clear_pages_unrolled",
-					   "shrq $3, %%rcx; rep stosq", X86_FEATURE_REP_GOOD,
-					   "rep stosb", X86_FEATURE_ERMS)
-				: "+c" (len), "+D" (__addr)
-				: "a" (0)
-				: "cc", "memory");
-	}
+	__safec_clear_pages_asm(addr, len);
 #else
 	asm volatile(ALTERNATIVE_2("call __clear_pages_unrolled",
 				   "shrq $3, %%rcx; rep stosq", X86_FEATURE_REP_GOOD,
@@ -147,17 +153,15 @@ KCFI_REFERENCE(copy_page);
  *
  * With page table isolation enabled, we map the LDT in ... [stay tuned]
  */
-static __always_inline unsigned long task_size_max(void)
+__unsafe static __always_inline unsigned long task_size_max(void)
 {
 	unsigned long ret = 0;
 
-	__unsafe {
-		alternative_io("movq %[small],%0","movq %[large],%0",
-				X86_FEATURE_LA57,
-				"=r" (ret),
-				[small] "i" ((1ul << 47)-PAGE_SIZE),
-				[large] "i" ((1ul << 56)-PAGE_SIZE));
-	}
+	alternative_io("movq %[small],%0","movq %[large],%0",
+			X86_FEATURE_LA57,
+			"=r" (ret),
+			[small] "i" ((1ul << 47)-PAGE_SIZE),
+			[large] "i" ((1ul << 56)-PAGE_SIZE));
 
 	return ret;
 }

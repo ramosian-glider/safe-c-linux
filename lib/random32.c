@@ -62,6 +62,18 @@ u32 prandom_u32_state(struct rnd_state *state)
 }
 EXPORT_SYMBOL(prandom_u32_state);
 
+__unsafe static __always_inline u8 *__bidi_indexable
+prandom_buf(void *buf, size_t bytes)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, buf, bytes);
+}
+
+__unsafe static __always_inline struct rnd_state *
+prandom_cpu_state(struct rnd_state __percpu *pcpu_state, int cpu)
+{
+	return per_cpu_ptr(pcpu_state, cpu);
+}
+
 /**
  *	prandom_bytes_state - get the requested number of pseudo-random bytes
  *
@@ -76,15 +88,7 @@ void prandom_bytes_state(struct rnd_state *state,
 			 void *__safec_sized_by(bytes) buf, size_t bytes)
 {
 	size_t rem_bytes = bytes;
-#ifdef __SAFE_C__
-	u8 *ptr;
-
-	__unsafe {
-		ptr = __unsafe_forge_bidi_indexable(u8 *, buf, rem_bytes);
-	}
-#else
-	u8 *ptr = buf;
-#endif
+	u8 *__bidi_indexable ptr = prandom_buf(buf, rem_bytes);
 
 	while (rem_bytes >= sizeof(u32)) {
 #ifdef __SAFE_C__
@@ -139,7 +143,7 @@ void prandom_seed_full_state(struct rnd_state __percpu *pcpu_state)
 	int i;
 
 	for_each_possible_cpu(i) {
-		struct rnd_state *state = per_cpu_ptr(pcpu_state, i);
+		struct rnd_state *state = prandom_cpu_state(pcpu_state, i);
 		u32 seeds[4];
 
 		get_random_bytes(&seeds, sizeof(seeds));

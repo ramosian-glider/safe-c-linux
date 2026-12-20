@@ -88,10 +88,17 @@ static int anon_transport_dummy_function(struct transport_container *tc,
  * events.  Use prezero and then use DECLARE_ANON_TRANSPORT_CLASS() to
  * initialise the anon transport class storage.
  */
+static void __safec_ac_set_no_classdevs(struct attribute_container *cont);
+__unsafe static __always_inline void
+__safec_ac_set_no_classdevs(struct attribute_container *cont)
+{
+	attribute_container_set_no_classdevs(cont);
+}
+
 void anon_transport_class_register(struct anon_transport_class *atc)
 {
 	atc->container.class = &atc->tclass.class;
-	attribute_container_set_no_classdevs(&atc->container);
+	__safec_ac_set_no_classdevs(&atc->container);
 	attribute_container_register(&atc->container);
 	atc->tclass.setup = anon_transport_dummy_function;
 	atc->tclass.remove = anon_transport_dummy_function;
@@ -106,10 +113,39 @@ EXPORT_SYMBOL_GPL(anon_transport_class_register);
  * Must be called prior to deallocating the memory for the anon
  * transport class.
  */
+__unsafe static __always_inline struct transport_class *
+__safec_cont_to_tclass(struct attribute_container *cont)
+{
+	return class_to_transport_class(cont->class);
+}
+
+__unsafe static __always_inline struct transport_container *
+__safec_cont_to_tcont(struct attribute_container *cont)
+{
+	return attribute_container_to_transport_container(cont);
+}
+
+static __always_inline bool
+__safec_tcont_has_stats(const struct transport_container *tcont)
+{
+	return tcont->statistics != NULL;
+}
+
+static __always_inline bool
+__safec_tcont_has_enc(const struct transport_container *tcont)
+{
+	return tcont->encryption != NULL;
+}
+
+__unsafe static __always_inline __noreturn void __safec_tc_bug(void)
+{
+	BUG();
+}
+
 void anon_transport_class_unregister(struct anon_transport_class *atc)
 {
 	if (unlikely(attribute_container_unregister(&atc->container)))
-		BUG();
+		__safec_tc_bug();
 }
 EXPORT_SYMBOL_GPL(anon_transport_class_unregister);
 
@@ -117,8 +153,8 @@ static int transport_setup_classdev(struct attribute_container *cont,
 				    struct device *dev,
 				    struct device *classdev)
 {
-	struct transport_class *tclass = class_to_transport_class(cont->class);
-	struct transport_container *tcont = attribute_container_to_transport_container(cont);
+	struct transport_class *tclass = __safec_cont_to_tclass(cont);
+	struct transport_container *tcont = __safec_cont_to_tcont(cont);
 
 	if (tclass->setup)
 		tclass->setup(tcont, dev, classdev);
@@ -151,22 +187,21 @@ static int transport_add_class_device(struct attribute_container *cont,
 				      struct device *dev,
 				      struct device *classdev)
 {
-	struct transport_class *tclass = class_to_transport_class(cont->class);
+	struct transport_class *tclass = __safec_cont_to_tclass(cont);
 	int error = attribute_container_add_class_device(classdev);
-	struct transport_container *tcont = 
-		attribute_container_to_transport_container(cont);
+	struct transport_container *tcont = __safec_cont_to_tcont(cont);
 
 	if (error)
 		goto err_remove;
 
-	if (tcont->statistics) {
-		error = sysfs_create_group(&classdev->kobj, tcont->statistics);
+	if (__safec_tcont_has_stats(tcont)) {
+		__unsafe { error = sysfs_create_group(&classdev->kobj, tcont->statistics); }
 		if (error)
 			goto err_del;
 	}
 
-	if (tcont->encryption) {
-		error = sysfs_create_group(&classdev->kobj, tcont->encryption);
+	if (__safec_tcont_has_enc(tcont)) {
+		__unsafe { error = sysfs_create_group(&classdev->kobj, tcont->encryption); }
 		if (error)
 			goto err_del_statistics;
 	}
@@ -174,11 +209,12 @@ static int transport_add_class_device(struct attribute_container *cont,
 	return 0;
 
 err_del_statistics:
-	if (tcont->statistics)
-		sysfs_remove_group(&classdev->kobj, tcont->statistics);
+	if (__safec_tcont_has_stats(tcont))
+		__unsafe { sysfs_remove_group(&classdev->kobj, tcont->statistics); }
 err_del:
 	attribute_container_class_device_del(classdev);
 err_remove:
+	tclass = __safec_cont_to_tclass(cont);
 	if (tclass->remove)
 		tclass->remove(tcont, dev, classdev);
 
@@ -208,8 +244,8 @@ static int transport_configure(struct attribute_container *cont,
 			       struct device *dev,
 			       struct device *cdev)
 {
-	struct transport_class *tclass = class_to_transport_class(cont->class);
-	struct transport_container *tcont = attribute_container_to_transport_container(cont);
+	struct transport_class *tclass = __safec_cont_to_tclass(cont);
+	struct transport_container *tcont = __safec_cont_to_tcont(cont);
 
 	if (tclass->configure)
 		tclass->configure(tcont, dev, cdev);
@@ -239,18 +275,18 @@ static int transport_remove_classdev(struct attribute_container *cont,
 				     struct device *dev,
 				     struct device *classdev)
 {
-	struct transport_container *tcont = 
-		attribute_container_to_transport_container(cont);
-	struct transport_class *tclass = class_to_transport_class(cont->class);
+	struct transport_container *tcont = __safec_cont_to_tcont(cont);
+	struct transport_class *tclass = __safec_cont_to_tclass(cont);
+	bool is_anon = (tclass->remove == anon_transport_dummy_function);
 
 	if (tclass->remove)
 		tclass->remove(tcont, dev, classdev);
 
-	if (tclass->remove != anon_transport_dummy_function) {
-		if (tcont->statistics)
-			sysfs_remove_group(&classdev->kobj, tcont->statistics);
-		if (tcont->encryption)
-			sysfs_remove_group(&classdev->kobj, tcont->encryption);
+	if (!is_anon) {
+		if (__safec_tcont_has_stats(tcont))
+			__unsafe { sysfs_remove_group(&classdev->kobj, tcont->statistics); }
+		if (__safec_tcont_has_enc(tcont))
+			__unsafe { sysfs_remove_group(&classdev->kobj, tcont->encryption); }
 		attribute_container_class_device_del(classdev);
 	}
 
@@ -280,7 +316,7 @@ static void transport_destroy_classdev(struct attribute_container *cont,
 				      struct device *dev,
 				      struct device *classdev)
 {
-	struct transport_class *tclass = class_to_transport_class(cont->class);
+	struct transport_class *tclass = __safec_cont_to_tclass(cont);
 
 	if (tclass->remove != anon_transport_dummy_function)
 		put_device(classdev);

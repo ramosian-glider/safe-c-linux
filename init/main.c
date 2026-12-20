@@ -142,12 +142,20 @@ EXPORT_SYMBOL(system_state);
 #define MAX_INIT_ENVS CONFIG_INIT_ENV_ARG_LIMIT
 
 /* Default late time init is NULL. archs can override this later. */
+#ifdef __SAFE_C__
+__unsafe struct safec_late_time_init_hook __initdata __safec_late_time_init;
+#else
 void (*__initdata __safec_nullable late_time_init)(void);
+#endif
 
 /* Untouched command line saved by arch-specific code. */
 char __initdata boot_command_line[COMMAND_LINE_SIZE];
 /* Untouched saved command line (eg. for /proc) */
+#ifdef __SAFE_C__
+__unsafe struct safec_cmdline_box __safec_saved_command_line __ro_after_init;
+#else
 char *__safec_nullable __null_terminated saved_command_line __ro_after_init;
+#endif
 unsigned int saved_command_line_len __ro_after_init;
 /* Command line for parameter parsing */
 static char *__safec_nullable static_command_line;
@@ -834,9 +842,9 @@ static void __init setup_command_line(char *command_line)
 			}
 		}
 
-		saved_command_line = __unsafe_forge_null_terminated(char *__safec_nullable, saved_buf);
+		__safec_saved_command_line.ptr = __unsafe_forge_null_terminated(char *__safec_nullable, saved_buf);
 		static_command_line = __unsafe_forge_single(char *__safec_nullable, static_buf);
-		saved_command_line_len = strlen(saved_command_line);
+		saved_command_line_len = saved_command_line ? strlen(saved_command_line) : 0;
 	}
 #else
 	size_t len, xlen = 0, ilen = 0;
@@ -938,7 +946,9 @@ static noinline void __ref __noreturn rest_init(void)
 	numa_default_policy();
 	pid = kernel_thread(kthreadd, NULL, NULL, CLONE_FS | CLONE_FILES);
 	rcu_read_lock();
-	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
+	__unsafe {
+		kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
+	}
 	rcu_read_unlock();
 
 	/*
@@ -1139,7 +1149,7 @@ static void __init print_unknown_bootoptions(void)
 	unknown_options = memblock_alloc(len, SMP_CACHE_BYTES);
 	if (!unknown_options) {
 		pr_err("%s: Failed to allocate %zu bytes\n",
-			__func__, len);
+			(const char *__null_terminated)__func__, len);
 		return;
 	}
 
@@ -1867,7 +1877,8 @@ static void __init do_initcalls(void)
 	void *__safec_nullable raw = kzalloc(len, GFP_KERNEL);
 
 	if (!raw)
-		panic("%s: Failed to allocate %zu bytes\n", __func__, len);
+		panic("%s: Failed to allocate %zu bytes\n",
+		      (const char *__null_terminated)__func__, len);
 
 	for (level = 0; level < ARRAY_SIZE(initcall_level_names); level++) {
 		__unsafe {
@@ -2120,7 +2131,7 @@ static noinline void __init kernel_init_freeable(void)
 	 */
 	set_mems_allowed(node_states[N_MEMORY]);
 
-	rcu_assign_pointer(cad_pid, get_pid(task_pid(current)));
+	__unsafe { rcu_assign_pointer(cad_pid, get_pid(task_pid(current))); }
 
 	smp_prepare_cpus(setup_max_cpus);
 

@@ -28,7 +28,7 @@ size_t HUF_compressBound(size_t size);   /*< maximum compressed size (worst case
 
 /* Error Management */
 unsigned    HUF_isError(size_t code);       /*< tells if a return value is an error code */
-const char* HUF_getErrorName(size_t code);  /*< provides error code string (useful for debugging) */
+const char* _Static HUF_getErrorName(size_t code);  /*< provides error code string (useful for debugging) */
 
 
 #define HUF_WORKSPACE_SIZE ((8 << 10) + 512 /* sorting scratch space */)

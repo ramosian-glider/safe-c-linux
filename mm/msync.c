@@ -16,6 +16,17 @@
 #include <linux/syscalls.h>
 #include <linux/sched.h>
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct file *__safec_nullable
+__safec_msync_vma_file(const struct vm_area_struct *vma)
+{
+	return vma->vm_file;
+}
+#pragma clang diagnostic pop
+#endif
+
 /*
  * MS_SYNC syncs the entire file - including mappings.
  *
@@ -85,7 +96,11 @@ SYSCALL_DEFINE3(msync, unsigned long, start, size_t, len, int, flags)
 			error = -EBUSY;
 			goto out_unlock;
 		}
+#ifdef __SAFE_C__
+		file = __safec_msync_vma_file(vma);
+#else
 		file = vma->vm_file;
+#endif
 		fstart = (loff_t)linear_page_index(vma, start) << PAGE_SHIFT;
 		fend = fstart + (min(end, vma->vm_end) - start) - 1;
 		start = vma->vm_end;

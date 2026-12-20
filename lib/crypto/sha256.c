@@ -208,6 +208,18 @@ void sha224_init(struct sha224_ctx *ctx)
 }
 EXPORT_SYMBOL_GPL(sha224_init);
 
+__unsafe static __always_inline const u8 *__bidi_indexable
+sha256_in_buf(const u8 *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, p, len);
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+sha256_out_buf(u8 *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, p, len);
+}
+
 void sha256_init(struct sha256_ctx *ctx)
 {
 	__sha256_init(&ctx->ctx, &sha256_iv, 0);
@@ -217,13 +229,7 @@ EXPORT_SYMBOL_GPL(sha256_init);
 void __sha256_update(struct __sha256_ctx *ctx, const u8 *data, size_t len)
 {
 	size_t partial = ctx->bytecount % SHA256_BLOCK_SIZE;
-#ifdef __SAFE_C__
-	const u8 *__bidi_indexable p;
-
-	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, data, len); }
-#else
-	const u8 *p = data;
-#endif
+	const u8 *__bidi_indexable p = sha256_in_buf(data, len);
 
 	ctx->bytecount += len;
 
@@ -259,13 +265,7 @@ static void __sha256_final(struct __sha256_ctx *ctx,
 {
 	u64 bitcount = ctx->bytecount << 3;
 	size_t partial = ctx->bytecount % SHA256_BLOCK_SIZE;
-#ifdef __SAFE_C__
-	u8 *__bidi_indexable o;
-
-	__unsafe { o = __unsafe_forge_bidi_indexable(u8 *, out, digest_size); }
-#else
-	u8 *o = out;
-#endif
+	u8 *__bidi_indexable o = sha256_out_buf(out, digest_size);
 
 	ctx->buf[partial++] = 0x80;
 	if (partial > SHA256_BLOCK_SIZE - 8) {
@@ -387,17 +387,8 @@ static void __hmac_sha256_preparekey(struct sha256_block_state *istate,
 		else
 			sha256(raw_key, raw_key_len, derived_key.b);
 	} else {
-#ifdef __SAFE_C__
-		const u8 *__bidi_indexable k;
-
-		__unsafe {
-			k = __unsafe_forge_bidi_indexable(const u8 *, raw_key,
-							  raw_key_len);
-		}
-		memcpy(derived_key.b, k, raw_key_len);
-#else
-		memcpy(derived_key.b, raw_key, raw_key_len);
-#endif
+		memcpy(derived_key.b, sha256_in_buf(raw_key, raw_key_len),
+		       raw_key_len);
 	}
 
 	for (size_t i = 0; i < ARRAY_SIZE(derived_key.w); i++)
@@ -459,13 +450,7 @@ EXPORT_SYMBOL_GPL(hmac_sha256_init_usingrawkey);
 static void __hmac_sha256_final(struct __hmac_sha256_ctx *ctx,
 				u8 *out, size_t digest_size)
 {
-#ifdef __SAFE_C__
-	u8 *__bidi_indexable o;
-
-	__unsafe { o = __unsafe_forge_bidi_indexable(u8 *, out, digest_size); }
-#else
-	u8 *o = out;
-#endif
+	u8 *__bidi_indexable o = sha256_out_buf(out, digest_size);
 	/* Generate the padded input for the outer hash in ctx->sha_ctx.buf. */
 	__sha256_final(&ctx->sha_ctx, ctx->sha_ctx.buf, digest_size);
 	memset(&ctx->sha_ctx.buf[digest_size], 0,
@@ -569,7 +554,13 @@ subsys_initcall(sha256_mod_init);
 static void __exit sha256_mod_exit(void)
 {
 }
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_sha256_mod_exit __exit_call = { sha256_mod_exit };
+#else
 module_exit(sha256_mod_exit);
+#endif
 #endif
 
 #endif /* !__DISABLE_EXPORTS */

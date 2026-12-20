@@ -33,3 +33,7 @@ obj-$(CONFIG_TIME_NS)				+= namespace.o
 obj-$(CONFIG_TIME_NS_VDSO)			+= namespace_vdso.o
 obj-$(CONFIG_TEST_CLOCKSOURCE_WATCHDOG)		+= clocksource-wdtest.o
 obj-$(CONFIG_TIME_KUNIT_TEST)			+= time_test.o
+
+SAFEC_OWNERSHIP_timeconv.o := y
+SAFEC_OWNERSHIP_timecounter.o := y
+SAFEC_OWNERSHIP_vsyscall.o := y

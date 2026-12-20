@@ -15,7 +15,11 @@
 /*-****************************************
 *  Dependencies
 ******************************************/
+#ifdef __SAFE_C__
+#include <asm/byteorder.h>
+#else
 #include <linux/unaligned.h>  /* get_unaligned, put_unaligned* */
+#endif
 #include <linux/compiler.h>  /* inline */
 #include <linux/swab.h>  /* swab32, swab64 */
 #include <linux/types.h>  /* size_t, ptrdiff_t */
@@ -109,67 +113,142 @@ MEM_STATIC unsigned MEM_isLittleEndian(void)
     return MEM_LITTLE_ENDIAN;
 }
 
+#ifdef __SAFE_C__
+__unsafe MEM_STATIC U16 MEM_read16(const void *memPtr)
+{
+    U16 v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return v;
+}
+
+__unsafe MEM_STATIC U32 MEM_read32(const void *memPtr)
+{
+    U32 v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return v;
+}
+
+__unsafe MEM_STATIC U64 MEM_read64(const void *memPtr)
+{
+    U64 v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return v;
+}
+
+__unsafe MEM_STATIC size_t MEM_readST(const void *memPtr)
+{
+    size_t v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return v;
+}
+
+__unsafe MEM_STATIC void MEM_write16(void *memPtr, U16 value)
+{
+    __builtin_memcpy(__unsafe_forge_bidi_indexable(void *, memPtr, sizeof(value)), &value, sizeof(value));
+}
+
+__unsafe MEM_STATIC void MEM_write32(void *memPtr, U32 value)
+{
+    __builtin_memcpy(__unsafe_forge_bidi_indexable(void *, memPtr, sizeof(value)), &value, sizeof(value));
+}
+
+__unsafe MEM_STATIC void MEM_write64(void *memPtr, U64 value)
+{
+    __builtin_memcpy(__unsafe_forge_bidi_indexable(void *, memPtr, sizeof(value)), &value, sizeof(value));
+}
+
+/*=== Little endian r/w ===*/
+
+__unsafe MEM_STATIC U16 MEM_readLE16(const void *memPtr)
+{
+    __le16 v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return le16_to_cpu(v);
+}
+
+__unsafe MEM_STATIC void MEM_writeLE16(void *memPtr, U16 val)
+{
+    __le16 v = cpu_to_le16(val);
+    __builtin_memcpy(__unsafe_forge_bidi_indexable(void *, memPtr, sizeof(v)), &v, sizeof(v));
+}
+
+MEM_STATIC U32 MEM_readLE24(const void *memPtr)
+{
+    __unsafe {
+        const BYTE *__counted_by(3) p = __unsafe_forge_bidi_indexable(const BYTE *, memPtr, 3);
+        return (U32)p[0] | ((U32)p[1] << 8) | ((U32)p[2] << 16);
+    }
+}
+
+MEM_STATIC void MEM_writeLE24(void *memPtr, U32 val)
+{
+    __unsafe {
+        BYTE *__counted_by(3) p = __unsafe_forge_bidi_indexable(BYTE *, memPtr, 3);
+        p[0] = (BYTE)(val & 0xff);
+        p[1] = (BYTE)((val >> 8) & 0xff);
+        p[2] = (BYTE)((val >> 16) & 0xff);
+    }
+}
+
+__unsafe MEM_STATIC U32 MEM_readLE32(const void *memPtr)
+{
+    __le32 v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return le32_to_cpu(v);
+}
+
+__unsafe MEM_STATIC void MEM_writeLE32(void *memPtr, U32 val32)
+{
+    __le32 v = cpu_to_le32(val32);
+    __builtin_memcpy(__unsafe_forge_bidi_indexable(void *, memPtr, sizeof(v)), &v, sizeof(v));
+}
+
+__unsafe MEM_STATIC U64 MEM_readLE64(const void *memPtr)
+{
+    __le64 v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return le64_to_cpu(v);
+}
+
+__unsafe MEM_STATIC void MEM_writeLE64(void *memPtr, U64 val64)
+{
+    __le64 v = cpu_to_le64(val64);
+    __builtin_memcpy(__unsafe_forge_bidi_indexable(void *, memPtr, sizeof(v)), &v, sizeof(v));
+}
+#else
 MEM_STATIC U16 MEM_read16(const void *memPtr)
 {
-#ifdef __SAFE_C__
-    return __get_unaligned_t(U16, memPtr);
-#else
     return get_unaligned((const U16 *)memPtr);
-#endif
 }
 
 MEM_STATIC U32 MEM_read32(const void *memPtr)
 {
-#ifdef __SAFE_C__
-    return __get_unaligned_t(U32, memPtr);
-#else
     return get_unaligned((const U32 *)memPtr);
-#endif
 }
 
 MEM_STATIC U64 MEM_read64(const void *memPtr)
 {
-#ifdef __SAFE_C__
-    return __get_unaligned_t(U64, memPtr);
-#else
     return get_unaligned((const U64 *)memPtr);
-#endif
 }
 
 MEM_STATIC size_t MEM_readST(const void *memPtr)
 {
-#ifdef __SAFE_C__
-    return __get_unaligned_t(size_t, memPtr);
-#else
     return get_unaligned((const size_t *)memPtr);
-#endif
 }
 
 MEM_STATIC void MEM_write16(void *memPtr, U16 value)
 {
-#ifdef __SAFE_C__
-    __put_unaligned_t(U16, value, memPtr);
-#else
     put_unaligned(value, (U16 *)memPtr);
-#endif
 }
 
 MEM_STATIC void MEM_write32(void *memPtr, U32 value)
 {
-#ifdef __SAFE_C__
-    __put_unaligned_t(U32, value, memPtr);
-#else
     put_unaligned(value, (U32 *)memPtr);
-#endif
 }
 
 MEM_STATIC void MEM_write64(void *memPtr, U64 value)
 {
-#ifdef __SAFE_C__
-    __put_unaligned_t(U64, value, memPtr);
-#else
     put_unaligned(value, (U64 *)memPtr);
-#endif
 }
 
 /*=== Little endian r/w ===*/
@@ -186,21 +265,13 @@ MEM_STATIC void MEM_writeLE16(void *memPtr, U16 val)
 
 MEM_STATIC U32 MEM_readLE24(const void *memPtr)
 {
-#ifdef __SAFE_C__
-    return get_unaligned_le24(memPtr);
-#else
     return MEM_readLE16(memPtr) + (((const BYTE *)memPtr)[2] << 16);
-#endif
 }
 
 MEM_STATIC void MEM_writeLE24(void *memPtr, U32 val)
 {
-#ifdef __SAFE_C__
-	put_unaligned_le24(val, memPtr);
-#else
 	MEM_writeLE16(memPtr, (U16)val);
 	((BYTE *)memPtr)[2] = (BYTE)(val >> 16);
-#endif
 }
 
 MEM_STATIC U32 MEM_readLE32(const void *memPtr)
@@ -222,6 +293,7 @@ MEM_STATIC void MEM_writeLE64(void *memPtr, U64 val64)
 {
     put_unaligned_le64(val64, memPtr);
 }
+#endif
 
 MEM_STATIC size_t MEM_readLEST(const void *memPtr)
 {
@@ -241,6 +313,33 @@ MEM_STATIC void MEM_writeLEST(void *memPtr, size_t val)
 
 /*=== Big endian r/w ===*/
 
+#ifdef __SAFE_C__
+__unsafe MEM_STATIC U32 MEM_readBE32(const void *memPtr)
+{
+    __be32 v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return be32_to_cpu(v);
+}
+
+__unsafe MEM_STATIC void MEM_writeBE32(void *memPtr, U32 val32)
+{
+    __be32 v = cpu_to_be32(val32);
+    __builtin_memcpy(__unsafe_forge_bidi_indexable(void *, memPtr, sizeof(v)), &v, sizeof(v));
+}
+
+__unsafe MEM_STATIC U64 MEM_readBE64(const void *memPtr)
+{
+    __be64 v;
+    __builtin_memcpy(&v, __unsafe_forge_bidi_indexable(const void *, memPtr, sizeof(v)), sizeof(v));
+    return be64_to_cpu(v);
+}
+
+__unsafe MEM_STATIC void MEM_writeBE64(void *memPtr, U64 val64)
+{
+    __be64 v = cpu_to_be64(val64);
+    __builtin_memcpy(__unsafe_forge_bidi_indexable(void *, memPtr, sizeof(v)), &v, sizeof(v));
+}
+#else
 MEM_STATIC U32 MEM_readBE32(const void *memPtr)
 {
     return get_unaligned_be32(memPtr);
@@ -260,6 +359,7 @@ MEM_STATIC void MEM_writeBE64(void *memPtr, U64 val64)
 {
     put_unaligned_be64(val64, memPtr);
 }
+#endif
 
 MEM_STATIC size_t MEM_readBEST(const void *memPtr)
 {

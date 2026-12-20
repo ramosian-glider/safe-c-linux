@@ -82,7 +82,7 @@ struct apm_info {
 /*
  * in arch/i386/kernel/setup.c
  */
-extern struct apm_info	apm_info;
+__unsafe extern struct apm_info	apm_info;
 
 /*
  * This is the "All Devices" ID communicated to the BIOS

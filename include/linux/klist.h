@@ -36,7 +36,7 @@ extern void klist_init(struct klist *k,
 		       void (*__safec_nullable put)(struct klist_node *));
 
 struct klist_node {
-	void			*__safec_nullable n_klist;	/* never access directly */
+	void			*_Unchecked __safec_nullable n_klist;	/* never access directly */
 	struct list_head	n_node;
 	struct kref		n_ref;
 };
@@ -53,8 +53,8 @@ extern int klist_node_attached(struct klist_node *n);
 
 
 struct klist_iter {
-	struct klist		*i_klist;
-	struct klist_node	*__safec_nullable i_cur;
+	struct klist		*_Unchecked i_klist;
+	struct klist_node	*_Unchecked __safec_nullable i_cur;
 };
 
 

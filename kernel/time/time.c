@@ -60,6 +60,43 @@ EXPORT_SYMBOL(sys_tz);
 
 #if defined(__ARCH_WANT_SYS_TIME) && defined(__WANT_OLD_TIME_TYPE_SYSCALL)
 
+__unsafe static __always_inline int
+__safec_put_old_time( __kernel_old_time_t i, __kernel_old_time_t __user *tloc)
+{
+	return put_user(i, tloc);
+}
+
+__unsafe static __always_inline int
+__safec_get_old_time(time64_t *val, __kernel_old_time_t __user *tptr)
+{
+	__kernel_old_time_t tmp;
+	int ret = get_user(tmp, tptr);
+
+	if (!ret)
+		*val = tmp;
+	return ret;
+}
+
+__unsafe static __always_inline int
+__safec_put_old_timeval(const struct timespec64 *ts,
+			struct __kernel_old_timeval __user *tv)
+{
+	if (put_user(ts->tv_sec, &tv->tv_sec) ||
+	    put_user(ts->tv_nsec / 1000, &tv->tv_usec))
+		return -EFAULT;
+	return 0;
+}
+
+__unsafe static __always_inline int
+__safec_get_old_timeval(struct timespec64 *ts,
+			struct __kernel_old_timeval __user *tv)
+{
+	if (get_user(ts->tv_sec, &tv->tv_sec) ||
+	    get_user(ts->tv_nsec, &tv->tv_usec))
+		return -EFAULT;
+	return 0;
+}
+
 /*
  * sys_time() can be implemented in user-level using
  * sys_gettimeofday().  Is this for backwards compatibility?  If so,
@@ -71,7 +108,7 @@ SYSCALL_DEFINE1(time, __kernel_old_time_t __user *, tloc)
 	__kernel_old_time_t i = (__kernel_old_time_t)ktime_get_real_seconds();
 
 	if (tloc) {
-		if (put_user(i,tloc))
+		if (__safec_put_old_time(i, tloc))
 			return -EFAULT;
 	}
 	force_successful_syscall_return();
@@ -90,7 +127,7 @@ SYSCALL_DEFINE1(stime, __kernel_old_time_t __user *, tptr)
 	struct timespec64 tv;
 	int err;
 
-	if (get_user(tv.tv_sec, tptr))
+	if (__safec_get_old_time(&tv.tv_sec, tptr))
 		return -EFAULT;
 
 	tv.tv_nsec = 0;
@@ -152,8 +189,7 @@ SYSCALL_DEFINE2(gettimeofday, struct __kernel_old_timeval __user *, tv,
 		struct timespec64 ts;
 
 		ktime_get_real_ts64(&ts);
-		if (put_user(ts.tv_sec, &tv->tv_sec) ||
-		    put_user(ts.tv_nsec / 1000, &tv->tv_usec))
+		if (__safec_put_old_timeval(&ts, tv))
 			return -EFAULT;
 	}
 	if (unlikely(tz != NULL)) {
@@ -175,7 +211,7 @@ SYSCALL_DEFINE2(gettimeofday, struct __kernel_old_timeval __user *, tv,
  * various programs will get confused when the clock gets warped.
  */
 
-static atomic_t settimeofday_firsttime = ATOMIC_INIT(1);
+__unsafe static atomic_t settimeofday_firsttime = ATOMIC_INIT(1);
 
 int do_sys_settimeofday64(const struct timespec64 *tv, const struct timezone *tz)
 {
@@ -216,8 +252,7 @@ SYSCALL_DEFINE2(settimeofday, struct __kernel_old_timeval __user *, tv,
 		if (!IS_ENABLED(__WANT_OLD_TIME_TYPE_SYSCALL))
 			return -EINVAL;
 
-		if (get_user(new_ts.tv_sec, &tv->tv_sec) ||
-		    get_user(new_ts.tv_nsec, &tv->tv_usec))
+		if (__safec_get_old_timeval(&new_ts, tv))
 			return -EFAULT;
 
 		if (new_ts.tv_nsec >= USEC_PER_SEC || new_ts.tv_nsec < 0)
@@ -230,7 +265,16 @@ SYSCALL_DEFINE2(settimeofday, struct __kernel_old_timeval __user *, tv,
 			return -EFAULT;
 	}
 
-	return do_sys_settimeofday64(tv ? &new_ts : NULL, tz ? &new_tz : NULL);
+	{
+		struct timespec64 *__safec_nullable ts_p = NULL;
+		struct timezone *__safec_nullable tz_p = NULL;
+
+		if (tv)
+			ts_p = &new_ts;
+		if (tz)
+			tz_p = &new_tz;
+		return do_sys_settimeofday64(ts_p, tz_p);
+	}
 }
 
 #ifdef CONFIG_COMPAT_32BIT_TIME
@@ -241,8 +285,7 @@ COMPAT_SYSCALL_DEFINE2(gettimeofday, struct old_timeval32 __user *, tv,
 		struct timespec64 ts;
 
 		ktime_get_real_ts64(&ts);
-		if (put_user(ts.tv_sec, &tv->tv_sec) ||
-		    put_user(ts.tv_nsec / 1000, &tv->tv_usec))
+		if (__safec_put_old_timeval(&ts, tv))
 			return -EFAULT;
 	}
 	if (tz) {
@@ -265,8 +308,7 @@ COMPAT_SYSCALL_DEFINE2(settimeofday, struct old_timeval32 __user *, tv,
 		if (!IS_ENABLED(CONFIG_COMPAT_32BIT_TIME))
 			return -EINVAL;
 
-		if (get_user(new_ts.tv_sec, &tv->tv_sec) ||
-		    get_user(new_ts.tv_nsec, &tv->tv_usec))
+		if (__safec_get_old_timeval(&new_ts, tv))
 			return -EFAULT;
 
 		if (new_ts.tv_nsec >= USEC_PER_SEC || new_ts.tv_nsec < 0)
@@ -279,7 +321,16 @@ COMPAT_SYSCALL_DEFINE2(settimeofday, struct old_timeval32 __user *, tv,
 			return -EFAULT;
 	}
 
-	return do_sys_settimeofday64(tv ? &new_ts : NULL, tz ? &new_tz : NULL);
+	{
+		struct timespec64 *__safec_nullable ts_p = NULL;
+		struct timezone *__safec_nullable tz_p = NULL;
+
+		if (tv)
+			ts_p = &new_ts;
+		if (tz)
+			tz_p = &new_tz;
+		return do_sys_settimeofday64(ts_p, tz_p);
+	}
 }
 #endif /* CONFIG_COMPAT */
 
@@ -505,6 +556,12 @@ EXPORT_SYMBOL(ns_to_kernel_old_timeval);
  * Note: The tv_nsec part is always in the range of 0 <= tv_nsec < NSEC_PER_SEC.
  * For negative values only the tv_sec field is negative !
  */
+__unsafe static __always_inline s64 __safec_keep_nsec(s64 nsec)
+{
+	asm("" : "+rm"(nsec));
+	return nsec;
+}
+
 void set_normalized_timespec64(struct timespec64 *ts, time64_t sec, s64 nsec)
 {
 	while (nsec >= NSEC_PER_SEC) {
@@ -513,12 +570,12 @@ void set_normalized_timespec64(struct timespec64 *ts, time64_t sec, s64 nsec)
 		 * optimising this loop into a modulo operation. See
 		 * also __iter_div_u64_rem() in include/linux/time.h
 		 */
-		__unsafe { asm("" : "+rm"(nsec)); }
+		nsec = __safec_keep_nsec(nsec);
 		nsec -= NSEC_PER_SEC;
 		++sec;
 	}
 	while (nsec < 0) {
-		__unsafe { asm("" : "+rm"(nsec)); }
+		nsec = __safec_keep_nsec(nsec);
 		nsec += NSEC_PER_SEC;
 		--sec;
 	}
@@ -960,14 +1017,24 @@ static int __put_old_timespec32(const struct timespec64 *ts64,
  *
  * Return: 0 on success or negative errno on error
  */
+__unsafe static __always_inline int
+__safec_get_old_timespec32(struct timespec64 *ts, const void __user *uts)
+{
+	return __get_old_timespec32(ts, uts);
+}
+
+__unsafe static __always_inline int
+__safec_put_old_timespec32(const struct timespec64 *ts, void __user *uts)
+{
+	return __put_old_timespec32(ts, uts);
+}
+
 int get_old_timespec32(struct timespec64 *ts, const void __user *uts)
 {
 	if (COMPAT_USE_64BIT_TIME)
 		return copy_from_user(ts, uts, sizeof(*ts)) ? -EFAULT : 0;
 	else
-		__unsafe {
-			return __get_old_timespec32(ts, uts);
-		}
+		return __safec_get_old_timespec32(ts, uts);
 }
 EXPORT_SYMBOL_GPL(get_old_timespec32);
 
@@ -986,9 +1053,7 @@ int put_old_timespec32(const struct timespec64 *ts, void __user *uts)
 	if (COMPAT_USE_64BIT_TIME)
 		return copy_to_user(uts, ts, sizeof(*ts)) ? -EFAULT : 0;
 	else
-		__unsafe {
-			return __put_old_timespec32(ts, uts);
-		}
+		return __safec_put_old_timespec32(ts, uts);
 }
 EXPORT_SYMBOL_GPL(put_old_timespec32);
 

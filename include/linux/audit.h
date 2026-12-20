@@ -56,13 +56,13 @@ struct audit_krule {
 	u32			mask[AUDIT_BITMASK_SIZE];
 	u32			buflen; /* for data alloc on list rules */
 	u32			field_count;
-	char			*filterkey; /* ties events to rules */
-	struct audit_field	*fields;
-	struct audit_field	*arch_f; /* quick access to arch field */
-	struct audit_field	*inode_f; /* quick access to an inode field */
-	struct audit_watch	*watch;	/* associated watch */
-	struct audit_tree	*tree;	/* associated watched tree */
-	struct audit_fsnotify_mark	*exe;
+	char			*_Unchecked filterkey; /* ties events to rules */
+	struct audit_field	*_Unchecked fields;
+	struct audit_field	*_Unchecked arch_f; /* quick access to arch field */
+	struct audit_field	*_Unchecked inode_f; /* quick access to an inode field */
+	struct audit_watch	*_Unchecked watch;	/* associated watch */
+	struct audit_tree	*_Unchecked tree;	/* associated watched tree */
+	struct audit_fsnotify_mark	*_Unchecked exe;
 	struct list_head	rlist;	/* entry in audit_{watch,tree}.rules list */
 	struct list_head	list;	/* for AUDIT_LIST* purposes only */
 	u64			prio;
@@ -71,19 +71,7 @@ struct audit_krule {
 /* Flag to indicate legacy AUDIT_LOGINUID unset usage */
 #define AUDIT_LOGINUID_LEGACY		0x1
 
-struct audit_field {
-	u32				type;
-	union {
-		u32			val;
-		kuid_t			uid;
-		kgid_t			gid;
-		struct {
-			char		*lsm_str;
-			void		*lsm_rule;
-		};
-	};
-	u32				op;
-};
+struct audit_field;
 
 enum audit_ntp_type {
 	AUDIT_NTP_OFFSET,
@@ -218,7 +206,7 @@ static inline unsigned int audit_get_sessionid(struct task_struct *tsk)
 	return tsk->sessionid;
 }
 
-extern u32 audit_enabled;
+__unsafe extern u32 audit_enabled;
 
 extern int audit_signal_info(int sig, struct task_struct *t);
 
@@ -605,8 +593,8 @@ static inline void audit_log_fsopen(const char *fs_name)
 		__audit_log_fsopen(fs_name);
 }
 
-extern int audit_n_rules;
-extern int audit_signals;
+__unsafe extern int audit_n_rules;
+__unsafe extern int audit_signals;
 #else /* CONFIG_AUDITSYSCALL */
 static inline int audit_alloc(struct task_struct *task)
 {
@@ -748,5 +736,23 @@ static inline bool audit_loginuid_set(struct task_struct *tsk)
 {
 	return uid_valid(audit_get_loginuid(tsk));
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct audit_field {
+	u32				type;
+	union {
+		u32			val;
+		kuid_t			uid;
+		kgid_t			gid;
+		struct {
+			char		*lsm_str;
+			void		*lsm_rule;
+		};
+	};
+	u32				op;
+};
 
 #endif

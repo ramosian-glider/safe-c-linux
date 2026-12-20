@@ -22,10 +22,12 @@
 struct resource {
 	resource_size_t start;
 	resource_size_t end;
-	const char *__safec_nullable name;
+	const char *_Unchecked __safec_nullable name;
 	unsigned long flags;
 	unsigned long desc;
-	struct resource *__safec_nullable parent, *__safec_nullable sibling, *__safec_nullable child;
+	struct resource *_Unchecked __safec_nullable parent;
+	struct resource *_Unchecked __safec_nullable sibling;
+	struct resource *_Unchecked __safec_nullable child;
 };
 
 /*
@@ -233,13 +235,13 @@ typedef resource_size_t (*resource_alignf)(void *data,
 struct resource_constraint {
 	resource_size_t min, max, align;
 	resource_alignf alignf;
-	void *__safec_nullable alignf_data;
+	void *_Unchecked __safec_nullable alignf_data;
 };
 
 /* PC/ISA/whatever - the normal PC address spaces: IO and memory */
-extern struct resource ioport_resource;
-extern struct resource iomem_resource;
-extern struct resource soft_reserve_resource;
+extern struct resource ioport_resource __unsafe;
+extern struct resource iomem_resource __unsafe;
+extern struct resource soft_reserve_resource __unsafe;
 
 extern struct resource *__safec_nullable request_resource_conflict(struct resource *root, struct resource *new);
 extern int request_resource(struct resource *root, struct resource *new);

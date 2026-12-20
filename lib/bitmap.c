@@ -12,24 +12,40 @@
 #include <linux/slab.h>
 
 #ifdef __SAFE_C__
-static __always_inline __attribute_const__ unsigned long *__bidi_indexable
+__unsafe static __always_inline __attribute_const__ unsigned long *__bidi_indexable
 bm_mut(unsigned long *p, unsigned long nbits)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(
-			unsigned long *, p,
-			BITS_TO_LONGS(nbits) * sizeof(unsigned long));
-	}
+	return __unsafe_forge_bidi_indexable(
+		unsigned long *, p,
+		BITS_TO_LONGS(nbits) * sizeof(unsigned long));
 }
 
-static __always_inline __attribute_const__ const unsigned long *__bidi_indexable
+__unsafe static __always_inline __attribute_const__ const unsigned long *__bidi_indexable
 bm_const(const unsigned long *p, unsigned long nbits)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(
-			const unsigned long *, p,
-			BITS_TO_LONGS(nbits) * sizeof(unsigned long));
-	}
+	return __unsafe_forge_bidi_indexable(
+		const unsigned long *, p,
+		BITS_TO_LONGS(nbits) * sizeof(unsigned long));
+}
+
+__unsafe static __always_inline unsigned long *__single
+bm_from_void(void *data)
+{
+	return __unsafe_forge_single(unsigned long *, data);
+}
+
+__unsafe static __always_inline const u32 *__bidi_indexable
+bm_u32_const(const u32 *p, unsigned int nbits)
+{
+	return __unsafe_forge_bidi_indexable(
+		const u32 *, p, (size_t)DIV_ROUND_UP(nbits, 32) * sizeof(u32));
+}
+
+__unsafe static __always_inline u32 *__bidi_indexable
+bm_u32_mut(u32 *p, unsigned int nbits)
+{
+	return __unsafe_forge_bidi_indexable(
+		u32 *, p, (size_t)DIV_ROUND_UP(nbits, 32) * sizeof(u32));
 }
 #else
 #define bm_mut(p, nbits) (p)
@@ -576,10 +592,7 @@ static int bitmap_pos_to_ord(const unsigned long *buf, unsigned int pos, unsigne
 
 		if (pos >= nbits)
 			return -1;
-		__unsafe {
-			b = __unsafe_forge_bidi_indexable(const unsigned long *,
-				buf, BITS_TO_LONGS(nbits) * sizeof(unsigned long));
-		}
+		b = bm_const(buf, nbits);
 		if (!test_bit(pos, b))
 			return -1;
 		return bitmap_weight(b, pos);
@@ -634,18 +647,11 @@ void bitmap_remap(unsigned long *dst, const unsigned long *src,
 		return;
 #ifdef __SAFE_C__
 	{
-		size_t bm_bytes = BITS_TO_LONGS(nbits) * sizeof(unsigned long);
-		unsigned long *__bidi_indexable d;
-		const unsigned long *__bidi_indexable s;
-		const unsigned long *__bidi_indexable o;
-		const unsigned long *__bidi_indexable n_bm;
+		unsigned long *__bidi_indexable d = bm_mut(dst, nbits);
+		const unsigned long *__bidi_indexable s = bm_const(src, nbits);
+		const unsigned long *__bidi_indexable o = bm_const(old, nbits);
+		const unsigned long *__bidi_indexable n_bm = bm_const(new, nbits);
 
-		__unsafe {
-			d = __unsafe_forge_bidi_indexable(unsigned long *, dst, bm_bytes);
-			s = __unsafe_forge_bidi_indexable(const unsigned long *, src, bm_bytes);
-			o = __unsafe_forge_bidi_indexable(const unsigned long *, old, bm_bytes);
-			n_bm = __unsafe_forge_bidi_indexable(const unsigned long *, new, bm_bytes);
-		}
 		bitmap_zero(d, nbits);
 
 		w = bitmap_weight(n_bm, nbits);
@@ -705,15 +711,11 @@ int bitmap_bitremap(int oldbit, const unsigned long *old,
 {
 #ifdef __SAFE_C__
 	{
-		size_t bm_bytes = bits > 0 ? BITS_TO_LONGS(bits) * sizeof(unsigned long) : 0;
-		const unsigned long *__bidi_indexable o;
-		const unsigned long *__bidi_indexable n_bm;
+		unsigned int nbits = bits > 0 ? (unsigned int)bits : 0;
+		const unsigned long *__bidi_indexable o = bm_const(old, nbits);
+		const unsigned long *__bidi_indexable n_bm = bm_const(new, nbits);
 		int w, n;
 
-		__unsafe {
-			o = __unsafe_forge_bidi_indexable(const unsigned long *, old, bm_bytes);
-			n_bm = __unsafe_forge_bidi_indexable(const unsigned long *, new, bm_bytes);
-		}
 		w = bitmap_weight(n_bm, bits);
 		n = bitmap_pos_to_ord(o, oldbit, bits);
 		if (n < 0 || w == 0)
@@ -892,35 +894,31 @@ void bitmap_fold(unsigned long *dst, const unsigned long *orig,
 }
 #endif /* CONFIG_NUMA */
 
-unsigned long *bitmap_alloc(unsigned int nbits, gfp_t flags)
+__unsafe unsigned long *bitmap_alloc(unsigned int nbits, gfp_t flags)
 {
-	__unsafe {
-		return __unsafe_forge_single(
-			unsigned long *,
-			kmalloc_array(BITS_TO_LONGS(nbits), sizeof(unsigned long),
-				      flags));
-	}
+	return __unsafe_forge_single(
+		unsigned long *,
+		kmalloc_array(BITS_TO_LONGS(nbits), sizeof(unsigned long),
+			      flags));
 }
 EXPORT_SYMBOL(bitmap_alloc);
 
-unsigned long *bitmap_zalloc(unsigned int nbits, gfp_t flags)
+__unsafe unsigned long *bitmap_zalloc(unsigned int nbits, gfp_t flags)
 {
 	return bitmap_alloc(nbits, flags | __GFP_ZERO);
 }
 EXPORT_SYMBOL(bitmap_zalloc);
 
-unsigned long *bitmap_alloc_node(unsigned int nbits, gfp_t flags, int node)
+__unsafe unsigned long *bitmap_alloc_node(unsigned int nbits, gfp_t flags, int node)
 {
-	__unsafe {
-		return __unsafe_forge_single(
-			unsigned long *,
-			kmalloc_array_node(BITS_TO_LONGS(nbits),
-					   sizeof(unsigned long), flags, node));
-	}
+	return __unsafe_forge_single(
+		unsigned long *,
+		kmalloc_array_node(BITS_TO_LONGS(nbits),
+				   sizeof(unsigned long), flags, node));
 }
 EXPORT_SYMBOL(bitmap_alloc_node);
 
-unsigned long *bitmap_zalloc_node(unsigned int nbits, gfp_t flags, int node)
+__unsafe unsigned long *bitmap_zalloc_node(unsigned int nbits, gfp_t flags, int node)
 {
 	return bitmap_alloc_node(nbits, flags | __GFP_ZERO, node);
 }
@@ -935,11 +933,7 @@ EXPORT_SYMBOL(bitmap_free);
 static void devm_bitmap_free(void *data)
 {
 #ifdef __SAFE_C__
-	unsigned long *__single bitmap;
-
-	__unsafe {
-		bitmap = __unsafe_forge_single(unsigned long *, data);
-	}
+	unsigned long *__single bitmap = bm_from_void(data);
 #else
 	unsigned long *bitmap = data;
 #endif
@@ -947,26 +941,20 @@ static void devm_bitmap_free(void *data)
 	bitmap_free(bitmap);
 }
 
-unsigned long *devm_bitmap_alloc(struct device *dev,
-				 unsigned int nbits, gfp_t flags)
+__unsafe unsigned long *devm_bitmap_alloc(struct device *dev,
+					  unsigned int nbits, gfp_t flags)
 {
 #ifdef __SAFE_C__
 	unsigned long *__single __safec_nullable bitmap;
 	int ret;
 
 	bitmap = bitmap_alloc(nbits, flags);
-	if (!bitmap) {
-		__unsafe {
-			return __unsafe_forge_single(unsigned long *, NULL);
-		}
-	}
+	if (!bitmap)
+		return __unsafe_forge_single(unsigned long *, NULL);
 
 	ret = devm_add_action_or_reset(dev, devm_bitmap_free, bitmap);
-	if (ret) {
-		__unsafe {
-			return __unsafe_forge_single(unsigned long *, NULL);
-		}
-	}
+	if (ret)
+		return __unsafe_forge_single(unsigned long *, NULL);
 
 	return bitmap;
 #else
@@ -1005,13 +993,9 @@ void bitmap_from_arr32(unsigned long *bitmap, const u32 *buf, unsigned int nbits
 	unsigned int i, halfwords;
 	unsigned long *bm = bm_mut(bitmap, nbits);
 #ifdef __SAFE_C__
-	const u32 *__bidi_indexable src;
+	const u32 *__bidi_indexable src = bm_u32_const(buf, nbits);
 
 	halfwords = DIV_ROUND_UP(nbits, 32);
-	__unsafe {
-		src = __unsafe_forge_bidi_indexable(
-			const u32 *, buf, (size_t)halfwords * sizeof(u32));
-	}
 #else
 	const u32 *src = buf;
 
@@ -1040,13 +1024,9 @@ void bitmap_to_arr32(u32 *buf, const unsigned long *bitmap, unsigned int nbits)
 	unsigned int i, halfwords;
 	const unsigned long *bm = bm_const(bitmap, nbits);
 #ifdef __SAFE_C__
-	u32 *__bidi_indexable dst;
+	u32 *__bidi_indexable dst = bm_u32_mut(buf, nbits);
 
 	halfwords = DIV_ROUND_UP(nbits, 32);
-	__unsafe {
-		dst = __unsafe_forge_bidi_indexable(
-			u32 *, buf, (size_t)halfwords * sizeof(u32));
-	}
 #else
 	u32 *dst = buf;
 

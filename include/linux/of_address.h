@@ -9,10 +9,10 @@
 struct of_bus;
 
 struct of_pci_range_parser {
-	struct device_node *node;
-	const struct of_bus *bus;
-	const __be32 *range;
-	const __be32 *end;
+	struct device_node *_Unchecked __safec_nullable node;
+	const struct of_bus *_Unchecked __safec_nullable bus;
+	const __be32 *_Unchecked __safec_nullable range;
+	const __be32 *_Unchecked __safec_nullable end;
 	int na;
 	int ns;
 	int pna;
@@ -45,11 +45,15 @@ struct of_pci_range {
  * Note that calling this within or after the for_each_of_range() iterator will
  * be inaccurate giving the number of entries remaining.
  */
-static inline int of_range_count(const struct of_range_parser *parser)
+static inline int of_range_count(const struct of_range_parser *__safec_nullable parser)
 {
-	if (!parser || !parser->node || !parser->range || parser->range == parser->end)
-		return 0;
-	return (parser->end - parser->range) / (parser->na + parser->pna + parser->ns);
+	__unsafe {
+		if (!parser || !parser->node || !parser->range ||
+		    parser->range == parser->end)
+			return 0;
+		return (parser->end - parser->range) /
+		       (parser->na + parser->pna + parser->ns);
+	}
 }
 
 /* Translate a DMA address from device space to CPU space */
@@ -91,7 +95,7 @@ extern int of_range_to_resource(struct device_node *np, int index,
 				struct resource *res);
 extern bool of_dma_is_coherent(struct device_node *np);
 #else /* CONFIG_OF_ADDRESS */
-static inline void __iomem *of_io_request_and_map(struct device_node *device,
+__unsafe static inline void __iomem *of_io_request_and_map(struct device_node *device,
 						  int index, const char *name)
 {
 	return IOMEM_ERR_PTR(-EINVAL);

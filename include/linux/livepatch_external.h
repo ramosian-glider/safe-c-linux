@@ -60,6 +60,9 @@ struct klp_callbacks {
  * simplify livepatch's interface as well as its data structure lifetime
  * management.
  */
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 struct klp_func_ext {
 	const char *old_name;
 	void *new_func;

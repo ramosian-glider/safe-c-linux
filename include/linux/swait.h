@@ -46,7 +46,7 @@ struct swait_queue_head {
 };
 
 struct swait_queue {
-	struct task_struct	*task;
+	struct task_struct	*_Unchecked task;
 	struct list_head	task_list;
 };
 
@@ -69,11 +69,19 @@ struct swait_queue {
 extern void __init_swait_queue_head(struct swait_queue_head *q, const char *name,
 				    struct lock_class_key *key);
 
+#ifdef __SAFE_C__
+#define init_swait_queue_head(q)				\
+	do {							\
+		__unsafe static struct lock_class_key __key;	\
+		__init_swait_queue_head((q), #q, &__key);	\
+	} while (0)
+#else
 #define init_swait_queue_head(q)				\
 	do {							\
 		static struct lock_class_key __key;		\
 		__init_swait_queue_head((q), #q, &__key);	\
 	} while (0)
+#endif
 
 #ifdef CONFIG_LOCKDEP
 # define __SWAIT_QUEUE_HEAD_INIT_ONSTACK(name)			\

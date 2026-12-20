@@ -119,13 +119,13 @@ enum page_walk_action {
  * (see the comment on walk_page_range() for more details)
  */
 struct mm_walk {
-	const struct mm_walk_ops *ops;
-	struct mm_struct *mm;
-	pgd_t *pgd;
-	struct vm_area_struct *vma;
+	const struct mm_walk_ops *_Unchecked ops;
+	struct mm_struct *_Unchecked mm;
+	pgd_t *_Unchecked pgd;
+	struct vm_area_struct *_Unchecked vma;
 	enum page_walk_action action;
 	bool no_vma;
-	void *private;
+	void *_Unchecked private;
 };
 
 int walk_page_range(struct mm_struct *mm, unsigned long start,
@@ -157,6 +157,9 @@ enum folio_walk_level {
 	FW_LEVEL_PUD,
 };
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 /**
  * struct folio_walk - folio_walk_start() / folio_walk_end() data
  * @page:	exact folio page referenced (if applicable)

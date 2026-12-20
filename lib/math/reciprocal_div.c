@@ -46,7 +46,7 @@ struct reciprocal_value_adv reciprocal_value_adv(u32 d, u8 prec)
 	 */
 	WARN(l == 32,
 	     "ceil(log2(0x%08x)) == 32, %s doesn't support such divisor",
-	     d, __func__);
+	     d, (const char *__null_terminated)__func__);
 	post_shift = l;
 	mlow = 1ULL << (32 + l);
 	do_div(mlow, d);

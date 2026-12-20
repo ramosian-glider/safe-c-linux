@@ -27,17 +27,17 @@ struct module;
 struct codetag {
 	unsigned int flags;
 	unsigned int lineno;
-	const char *modname;
-	const char *function;
-	const char *filename;
+	const char *_Unchecked modname;
+	const char *_Unchecked function;
+	const char *_Unchecked filename;
 } __aligned(8);
 
 union codetag_ref {
-	struct codetag *__safec_nullable ct;
+	struct codetag *_Unchecked __safec_nullable ct;
 };
 
 struct codetag_type_desc {
-	const char *section;
+	const char *_Unchecked section;
 	size_t tag_size;
 	int (*module_load)(struct module *mod,
 			   struct codetag *start, struct codetag *end);
@@ -53,10 +53,10 @@ struct codetag_type_desc {
 };
 
 struct codetag_iterator {
-	struct codetag_type *cttype;
-	struct codetag_module *cmod;
+	struct codetag_type *_Unchecked cttype;
+	struct codetag_module *_Unchecked cmod;
 	unsigned long mod_id;
-	struct codetag *ct;
+	struct codetag *_Unchecked ct;
 	unsigned long mod_seq;
 };
 
@@ -79,7 +79,11 @@ bool codetag_trylock_module_list(struct codetag_type *cttype);
 void codetag_unlock_module_list(struct codetag_type *cttype);
 unsigned long codetag_get_content_id(struct codetag_type *cttype);
 unsigned int codetag_get_count(struct codetag_type *cttype);
+#ifdef __SAFE_C__
+#include <linux/codetag_legacy.h>
+#else
 struct codetag_iterator codetag_get_ct_iter(struct codetag_type *cttype);
+#endif
 struct codetag *codetag_next_ct(struct codetag_iterator *iter);
 
 void codetag_to_text(struct seq_buf *out, struct codetag *ct);

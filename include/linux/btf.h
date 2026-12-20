@@ -135,26 +135,15 @@ struct btf_link {
 
 typedef int (*btf_kfunc_filter_t)(const struct bpf_prog *prog, u32 kfunc_id);
 
-struct btf_kfunc_id_set {
-	struct module *owner;
-	struct btf_id_set8 *set;
-	btf_kfunc_filter_t filter;
-};
+struct btf_kfunc_id_set;
 
 struct btf_id_dtor_kfunc {
 	u32 btf_id;
 	u32 kfunc_btf_id;
 };
 
-struct btf_struct_meta {
-	u32 btf_id;
-	struct btf_record *record;
-};
-
-struct btf_struct_metas {
-	u32 cnt;
-	struct btf_struct_meta types[];
-};
+struct btf_struct_meta;
+struct btf_struct_metas;
 
 extern const struct file_operations btf_fops;
 
@@ -254,7 +243,6 @@ int btf_check_and_fixup_fields(const struct btf *btf, struct btf_record *rec);
 bool btf_type_is_void(const struct btf_type *t);
 bool btf_type_is_arena_ptr(const struct btf *btf, const struct btf_type *t);
 s32 btf_find_by_name_kind(const struct btf *btf, const char *name, u8 kind);
-s32 bpf_find_btf_id(const char *name, u32 kind, struct btf **btf_p);
 struct btf *btf_get_module_btf(const struct module *module);
 __u32 btf_relocate_id(const struct btf *btf, __u32 id);
 const struct btf_type *btf_type_skip_modifiers(const struct btf *btf,
@@ -738,19 +726,11 @@ struct btf_field_desc {
 	int m_off_cnt, m_offs[2];
 };
 
-struct btf_field_iter {
-	struct btf_field_desc desc;
-	void *p;
-	int m_idx;
-	int off_idx;
-	int vlen;
-};
+struct btf_field_iter;
 
 #ifdef CONFIG_BPF_SYSCALL
 const struct btf_type *__safec_nullable btf_type_by_id(const struct btf *btf, u32 type_id);
 void btf_set_base_btf(struct btf *btf, const struct btf *base_btf);
-int btf_relocate(struct btf *btf, const struct btf *base_btf, __u32 **map_ids,
-		 __u32 **map_strs);
 int btf_field_iter_init(struct btf_field_iter *it, struct btf_type *t,
 			enum btf_field_iter_kind iter_kind);
 __u32 *__safec_nullable btf_field_iter_next(struct btf_field_iter *it);
@@ -824,12 +804,6 @@ static inline void btf_set_base_btf(struct btf *btf, const struct btf *base_btf)
 {
 }
 
-static inline int btf_relocate(void *log, struct btf *btf, const struct btf *base_btf,
-			       __u32 **map_ids, __u32 **map_strs)
-{
-	return -EOPNOTSUPP;
-}
-
 static inline int btf_field_iter_init(struct btf_field_iter *it, struct btf_type *t,
 				      enum btf_field_iter_kind iter_kind)
 {
@@ -892,4 +866,46 @@ static inline int btf_check_iter_arg(struct btf *btf, const struct btf_type *fun
 	return -EOPNOTSUPP;
 }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct btf_kfunc_id_set {
+	struct module *owner;
+	struct btf_id_set8 *set;
+	btf_kfunc_filter_t filter;
+};
+
+struct btf_struct_meta {
+	u32 btf_id;
+	struct btf_record *record;
+};
+
+struct btf_struct_metas {
+	u32 cnt;
+	struct btf_struct_meta types[];
+};
+
+struct btf_field_iter {
+	struct btf_field_desc desc;
+	void *p;
+	int m_idx;
+	int off_idx;
+	int vlen;
+};
+
+s32 bpf_find_btf_id(const char *name, u32 kind, struct btf **btf_p);
+
+#ifdef CONFIG_BPF_SYSCALL
+int btf_relocate(struct btf *btf, const struct btf *base_btf, __u32 **map_ids,
+		 __u32 **map_strs);
+#else
+static inline int btf_relocate(void *log, struct btf *btf, const struct btf *base_btf,
+			       __u32 **map_ids, __u32 **map_strs)
+{
+	return -EOPNOTSUPP;
+}
+#endif
+
 #endif

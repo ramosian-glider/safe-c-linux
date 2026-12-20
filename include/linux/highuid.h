@@ -32,8 +32,8 @@
  * 65536, etc.
  */
 
-extern int overflowuid;
-extern int overflowgid;
+extern int overflowuid __unsafe;
+extern int overflowgid __unsafe;
 
 extern void __bad_uid(void);
 extern void __bad_gid(void);
@@ -79,8 +79,8 @@ extern void __bad_gid(void);
  * This is the UID and GID that will get written to disk if a filesystem
  * only supports 16-bit UIDs and the kernel has a high UID/GID to write
  */
-extern int fs_overflowuid;
-extern int fs_overflowgid;
+extern int fs_overflowuid __unsafe;
+extern int fs_overflowgid __unsafe;
 
 #define DEFAULT_FS_OVERFLOWUID	65534
 #define DEFAULT_FS_OVERFLOWGID	65534

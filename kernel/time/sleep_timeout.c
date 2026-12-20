@@ -83,7 +83,8 @@ signed long __sched schedule_timeout(signed long timeout)
 		 * that will tell you if something is gone wrong and where.
 		 */
 		if (timeout < 0) {
-			pr_err("%s: wrong timeout value %lx\n", __func__, timeout);
+			pr_err("%s: wrong timeout value %lx\n",
+			       (const char *__null_terminated)__func__, timeout);
 			dump_stack();
 			__set_current_state(TASK_RUNNING);
 			goto out;

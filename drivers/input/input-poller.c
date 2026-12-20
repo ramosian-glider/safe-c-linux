@@ -20,9 +20,14 @@ struct input_dev_poller {
 	unsigned int poll_interval_max; /* msec */
 	unsigned int poll_interval_min; /* msec */
 
-	struct input_dev *input;
+	struct input_dev *_Unchecked input;
 	struct delayed_work work;
 };
+
+static inline void input_dev_poller_call_poll(struct input_dev_poller *poller)
+{
+	__unsafe { poller->poll(poller->input); }
+}
 
 static void input_dev_poller_queue_work(struct input_dev_poller *poller)
 {
@@ -32,7 +37,7 @@ static void input_dev_poller_queue_work(struct input_dev_poller *poller)
 	if (delay >= HZ)
 		delay = round_jiffies_relative(delay);
 
-	queue_delayed_work(__safec_wq_nonnull(system_freezable_wq), &poller->work, delay);
+	__unsafe { queue_delayed_work(__safec_wq_nonnull(system_freezable_wq), &poller->work, delay); }
 }
 
 static void input_dev_poller_work(struct work_struct *work)
@@ -40,7 +45,7 @@ static void input_dev_poller_work(struct work_struct *work)
 	struct input_dev_poller *poller =
 		container_of(work, struct input_dev_poller, work.work);
 
-	poller->poll(poller->input);
+	input_dev_poller_call_poll(poller);
 	input_dev_poller_queue_work(poller);
 }
 
@@ -56,7 +61,7 @@ void input_dev_poller_start(struct input_dev_poller *poller)
 {
 	/* Only start polling if polling is enabled */
 	if (poller->poll_interval > 0) {
-		poller->poll(poller->input);
+		input_dev_poller_call_poll(poller);
 		input_dev_poller_queue_work(poller);
 	}
 }
@@ -65,6 +70,12 @@ void input_dev_poller_stop(struct input_dev_poller *poller)
 {
 	cancel_delayed_work_sync(&poller->work);
 }
+
+#ifdef __SAFE_C__
+static inline void input_poller_bind_attrs(void);
+#else
+#define input_poller_bind_attrs() do {} while (0)
+#endif
 
 int input_setup_polling(struct input_dev *dev,
 			void (*poll_fn)(struct input_dev *dev))
@@ -79,10 +90,12 @@ int input_setup_polling(struct input_dev *dev,
 		 * device we were dealing with is helpful.
 		 */
 		dev_err(dev->dev.parent ?: &dev->dev,
-			"%s: unable to allocate poller structure\n", __func__);
+			"%s: unable to allocate poller structure\n",
+			(const char *__null_terminated)__func__);
 		return -ENOMEM;
 	}
 
+	input_poller_bind_attrs();
 	INIT_DELAYED_WORK(&poller->work, input_dev_poller_work);
 	poller->input = dev;
 	poller->poll = poll_fn;
@@ -182,8 +195,9 @@ static ssize_t input_dev_set_poll_interval(struct device *dev,
 	return count;
 }
 
-static DEVICE_ATTR(poll, 0644,
-		   input_dev_get_poll_interval, input_dev_set_poll_interval);
+__unsafe static DEVICE_ATTR(poll, 0644,
+			    input_dev_get_poll_interval,
+			    input_dev_set_poll_interval);
 
 static ssize_t input_dev_get_poll_max(struct device *dev,
 				      struct device_attribute *attr, char *buf)
@@ -196,7 +210,7 @@ static ssize_t input_dev_get_poll_max(struct device *dev,
 	return sprintf(buf, "%d\n", input->poller->poll_interval_max);
 }
 
-static DEVICE_ATTR(max, 0444, input_dev_get_poll_max, NULL);
+__unsafe static DEVICE_ATTR(max, 0444, input_dev_get_poll_max, NULL);
 
 static ssize_t input_dev_get_poll_min(struct device *dev,
 				     struct device_attribute *attr, char *buf)
@@ -209,7 +223,7 @@ static ssize_t input_dev_get_poll_min(struct device *dev,
 	return sprintf(buf, "%d\n", input->poller->poll_interval_min);
 }
 
-static DEVICE_ATTR(min, 0444, input_dev_get_poll_min, NULL);
+__unsafe static DEVICE_ATTR(min, 0444, input_dev_get_poll_min, NULL);
 
 static umode_t input_poller_attrs_visible(struct kobject *kobj,
 					  struct attribute *attr, int n)
@@ -220,6 +234,29 @@ static umode_t input_poller_attrs_visible(struct kobject *kobj,
 	return input->poller ? attr->mode : 0;
 }
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct attribute *_Unchecked attrs[4];
+} input_poller_attrs_box = {
+	{
+		&dev_attr_poll.attr,
+		&dev_attr_max.attr,
+		&dev_attr_min.attr,
+		NULL
+	}
+};
+
+__unsafe struct attribute_group input_poller_attribute_group = {
+	.is_visible	= input_poller_attrs_visible,
+};
+
+__unsafe static inline void input_poller_bind_attrs(void)
+{
+	if (!input_poller_attribute_group.attrs_const)
+		input_poller_attribute_group.attrs_const =
+			(const struct attribute *const *)input_poller_attrs_box.attrs;
+}
+#else
 static struct attribute *input_poller_attrs[] = {
 	&dev_attr_poll.attr,
 	&dev_attr_max.attr,
@@ -231,3 +268,4 @@ struct attribute_group input_poller_attribute_group = {
 	.is_visible	= input_poller_attrs_visible,
 	.attrs		= input_poller_attrs,
 };
+#endif

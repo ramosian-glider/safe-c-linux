@@ -67,7 +67,7 @@ enum tick_broadcast_state {
 	TICK_BROADCAST_ENTER,
 };
 
-extern struct static_key_false arch_needs_tick_broadcast;
+extern struct static_key_false arch_needs_tick_broadcast __unsafe;
 
 #ifdef CONFIG_GENERIC_CLOCKEVENTS_BROADCAST
 extern void tick_broadcast_control(enum tick_broadcast_mode mode);
@@ -165,9 +165,8 @@ static inline ktime_t tick_nohz_get_sleep_length(ktime_t *delta_next)
  * Mask of CPUs that are nohz_full.
  *
  * Users should be guarded by CONFIG_NO_HZ_FULL or a tick_nohz_full_cpu()
- * check.
+ * check. (Declared at EOF under safe_c legacy for CONFIG_CPUMASK_OFFSTACK.)
  */
-extern cpumask_var_t tick_nohz_full_mask;
 
 #ifdef CONFIG_NO_HZ_FULL
 extern bool tick_nohz_full_running;
@@ -307,5 +306,11 @@ static inline void tick_nohz_user_enter_prepare(void)
 	if (tick_nohz_full_cpu(smp_processor_id()))
 		rcu_nocb_flush_deferred_wakeup();
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern cpumask_var_t tick_nohz_full_mask;
 
 #endif

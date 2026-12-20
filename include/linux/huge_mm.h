@@ -67,8 +67,7 @@ ssize_t single_hugepage_flag_store(struct kobject *kobj,
 ssize_t single_hugepage_flag_show(struct kobject *kobj,
 				  struct kobj_attribute *attr, char *buf,
 				  enum transparent_hugepage_flag flag);
-extern struct kobj_attribute shmem_enabled_attr;
-extern struct kobj_attribute thpsize_shmem_enabled_attr;
+/* shmem_enabled_attr / thpsize_shmem_enabled_attr defined below under safe_c legacy mode. */
 
 /*
  * Mask of all large folio orders supported for anonymous THP; all orders up to
@@ -576,7 +575,7 @@ static inline bool is_huge_zero_pmd(pmd_t pmd)
 struct folio *mm_get_huge_zero_folio(struct mm_struct *mm);
 void mm_put_huge_zero_folio(struct mm_struct *mm);
 
-static inline struct folio *__safec_nullable get_persistent_huge_zero_folio(void)
+static inline struct folio *_Static __safec_nullable get_persistent_huge_zero_folio(void)
 {
 	if (!IS_ENABLED(CONFIG_PERSISTENT_HUGE_ZERO_FOLIO))
 		return NULL;
@@ -804,7 +803,7 @@ static inline int change_huge_pud(struct mmu_gather *tlb,
 	return 0;
 }
 
-static inline struct folio *__safec_nullable get_persistent_huge_zero_folio(void)
+static inline struct folio *_Static __safec_nullable get_persistent_huge_zero_folio(void)
 {
 	return NULL;
 }
@@ -849,13 +848,30 @@ static inline int split_folio_to_order(struct folio *folio, int new_order)
  * Return: pointer to PMD sized zero folio if CONFIG_PERSISTENT_HUGE_ZERO_FOLIO
  * is enabled or a single page sized zero folio
  */
-static inline struct folio *largest_zero_folio(void)
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct folio *_Static __safec_zero_folio(void)
+{
+	return page_folio(ZERO_PAGE(0));
+}
+#endif
+
+static inline struct folio *_Static largest_zero_folio(void)
 {
 	struct folio *folio = get_persistent_huge_zero_folio();
 
 	if (folio)
 		return folio;
 
+#ifdef __SAFE_C__
+	return __safec_zero_folio();
+#else
 	return page_folio(ZERO_PAGE(0));
+#endif
 }
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern struct kobj_attribute shmem_enabled_attr;
+extern struct kobj_attribute thpsize_shmem_enabled_attr;
+
 #endif /* _LINUX_HUGE_MM_H */

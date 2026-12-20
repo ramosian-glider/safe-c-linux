@@ -13,15 +13,8 @@
 #include <linux/sysfs.h>
 
 /*
- * mount.c
- */
-extern struct kernfs_node *__safec_nullable sysfs_root_kn;
-
-/*
  * dir.c
  */
-extern spinlock_t sysfs_symlink_target_lock;
-
 void sysfs_warn_dup(struct kernfs_node *parent, const char *name);
 
 /*
@@ -40,5 +33,16 @@ int sysfs_add_bin_file_mode_ns(struct kernfs_node *parent,
  */
 int sysfs_create_link_sd(struct kernfs_node *kn, struct kobject *target,
 			 const char *name);
+
+__unsafe extern spinlock_t sysfs_symlink_target_lock;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * mount.c
+ */
+extern struct kernfs_node *__safec_nullable sysfs_root_kn;
 
 #endif	/* __SYSFS_INTERNAL_H */

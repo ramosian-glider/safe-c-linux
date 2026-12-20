@@ -25,6 +25,7 @@ struct super_block;
 struct user_namespace;
 struct vfsmount;
 struct path;
+struct fs_parameter;
 
 enum fs_context_purpose {
 	FS_CONTEXT_FOR_MOUNT,		/* New superblock for explicit mount */
@@ -60,22 +61,11 @@ enum fs_value_type {
 /*
  * Configuration parameter.
  */
-struct fs_parameter {
-	const char		*__safec_nullable key;	/* Parameter name */
-	enum fs_value_type	type:8;		/* The type of value here */
-	union {
-		char		*__safec_nullable string;
-		void		*__safec_nullable blob;
-		struct filename	*__safec_nullable name;
-		struct file	*__safec_nullable file;
-	};
-	size_t	size;
-	int	dirfd;
-};
+struct fs_parameter;
 
 struct p_log {
-	const char *prefix;
-	struct fc_log *__safec_nullable log;
+	const char *_Unchecked prefix;
+	struct fc_log *_Unchecked __safec_nullable log;
 };
 
 /*
@@ -88,23 +78,23 @@ struct p_log {
  * See Documentation/filesystems/mount_api.rst
  */
 struct fs_context {
-	const struct fs_context_operations *ops;
+	const struct fs_context_operations *_Unchecked ops;
 	struct mutex		uapi_mutex;	/* Userspace access mutex */
-	struct file_system_type	*fs_type;
-	void			*__safec_nullable fs_private;	/* The filesystem's context */
-	void			*__safec_nullable sget_key;
-	struct dentry		*__safec_nullable root;		/* The root and superblock */
-	struct user_namespace	*user_ns;	/* The user namespace for this mount */
+	struct file_system_type	*_Unchecked fs_type;
+	void			*_Unchecked __safec_nullable fs_private;	/* The filesystem's context */
+	void			*_Unchecked __safec_nullable sget_key;
+	struct dentry		*_Unchecked __safec_nullable root;		/* The root and superblock */
+	struct user_namespace	*_Unchecked user_ns;	/* The user namespace for this mount */
 #ifdef CONFIG_NET
-	struct net		*net_ns;	/* The network namespace for this mount */
+	struct net		*_Unchecked net_ns;	/* The network namespace for this mount */
 #else
-	struct net		*__safec_nullable net_ns;	/* The network namespace for this mount */
+	struct net		*_Unchecked __safec_nullable net_ns;	/* The network namespace for this mount */
 #endif
-	const struct cred	*cred;		/* The mounter's credentials */
+	const struct cred	*_Unchecked cred;		/* The mounter's credentials */
 	struct p_log		log;		/* Logging buffer */
-	const char		*__safec_nullable source;	/* The source name (eg. dev path) */
-	void			*__safec_nullable security;	/* LSM options */
-	void			*__safec_nullable s_fs_info;	/* Proposed s_fs_info */
+	const char		*_Unchecked __safec_nullable source;	/* The source name (eg. dev path) */
+	void			*_Unchecked __safec_nullable security;	/* LSM options */
+	void			*_Unchecked __safec_nullable s_fs_info;	/* Proposed s_fs_info */
 	unsigned int		sb_flags;	/* Proposed superblock flags (SB_*) */
 	unsigned int		sb_flags_mask;	/* Superblock flags that were changed */
 	unsigned int		s_iflags;	/* OR'd with sb->s_iflags */
@@ -157,8 +147,6 @@ static inline int vfs_parse_fs_string(struct fs_context *fc, const char *key,
 	return vfs_parse_fs_qstr(fc, key, value ? &QSTR(value) : NULL);
 #endif
 }
-int vfs_parse_monolithic_sep(struct fs_context *fc, void *data,
-			     char *(*sep)(char **));
 extern int generic_parse_monolithic(struct fs_context *fc, void *data);
 extern int vfs_get_tree(struct fs_context *fc);
 extern void put_fs_context(struct fs_context *fc);
@@ -204,8 +192,8 @@ struct fc_log {
 	u8		head;		/* Insertion index in buffer[] */
 	u8		tail;		/* Removal index in buffer[] */
 	u8		need_free;	/* Mask of kfree'able items in buffer[] */
-	struct module	*__safec_nullable owner;		/* Owner module for strings that don't then need freeing */
-	char		*buffer[8];
+	struct module	*_Unchecked __safec_nullable owner;		/* Owner module for strings that don't then need freeing */
+	char		*_Unchecked buffer[8];
 };
 
 extern __attribute__((format(printf, 4, 5)))
@@ -272,5 +260,24 @@ void logfc(struct fc_log *__safec_nullable log, const char *__safec_nullable pre
 #define invalfc(fc, fmt, ...) (errorfc(fc, fmt, ## __VA_ARGS__), -EINVAL)
 #define invalfcp(fc, prefix, fmt, ...) \
 	(errorfcp(fc, prefix, fmt, ## __VA_ARGS__), -EINVAL)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct fs_parameter {
+	const char		*__safec_nullable key;	/* Parameter name */
+	enum fs_value_type	type:8;		/* The type of value here */
+	union {
+		char		*__safec_nullable string;
+		void		*__safec_nullable blob;
+		struct filename	*__safec_nullable name;
+		struct file	*__safec_nullable file;
+	};
+	size_t	size;
+	int	dirfd;
+};
+
+int vfs_parse_monolithic_sep(struct fs_context *fc, void *data,
+			     char *(*sep)(char **));
 
 #endif /* _LINUX_FS_CONTEXT_H */

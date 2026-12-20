@@ -51,11 +51,11 @@ struct device;
 #define FWNODE_FLAG_VISITED			5
 
 struct fwnode_handle {
-	struct fwnode_handle *__safec_nullable secondary;
-	const struct fwnode_operations *__safec_nullable ops;
+	struct fwnode_handle *_Unchecked __safec_nullable secondary;
+	const struct fwnode_operations *_Unchecked __safec_nullable ops;
 
 	/* The below is used solely by device links, don't use otherwise */
-	struct device *__safec_nullable dev;
+	struct device *_Unchecked __safec_nullable dev;
 	struct list_head suppliers;
 	struct list_head consumers;
 	unsigned long flags;
@@ -71,9 +71,9 @@ struct fwnode_handle {
 #define FWLINK_FLAG_IGNORE			BIT(1)
 
 struct fwnode_link {
-	struct fwnode_handle *supplier;
+	struct fwnode_handle *_Unchecked supplier;
 	struct list_head s_hook;
-	struct fwnode_handle *consumer;
+	struct fwnode_handle *_Unchecked consumer;
 	struct list_head c_hook;
 	u8 flags;
 };
@@ -87,7 +87,7 @@ struct fwnode_link {
 struct fwnode_endpoint {
 	unsigned int port;
 	unsigned int id;
-	const struct fwnode_handle *local_fwnode;
+	const struct fwnode_handle *_Unchecked local_fwnode;
 };
 
 /*
@@ -106,10 +106,99 @@ struct fwnode_endpoint {
  * @args: Integer arguments on the fwnode
  */
 struct fwnode_reference_args {
-	struct fwnode_handle *fwnode;
+	struct fwnode_handle *_Unchecked fwnode;
 	unsigned int nargs;
 	u64 args[NR_FWNODE_REFERENCE_ARGS];
 };
+
+#define fwnode_has_op(fwnode, op)					\
+	(!IS_ERR_OR_NULL(fwnode) && (fwnode)->ops && (fwnode)->ops->op)
+
+#define fwnode_call_int_op(fwnode, op, ...)				\
+	(fwnode_has_op(fwnode, op) ?					\
+	 (fwnode)->ops->op(fwnode, ## __VA_ARGS__) : (IS_ERR_OR_NULL(fwnode) ? -EINVAL : -ENXIO))
+
+#define fwnode_call_bool_op(fwnode, op, ...)		\
+	(fwnode_has_op(fwnode, op) ?			\
+	 (fwnode)->ops->op(fwnode, ## __VA_ARGS__) : false)
+
+#define fwnode_call_ptr_op(fwnode, op, ...)		\
+	(fwnode_has_op(fwnode, op) ?			\
+	 (fwnode)->ops->op(fwnode, ## __VA_ARGS__) : NULL)
+#define fwnode_call_void_op(fwnode, op, ...)				\
+	do {								\
+		if (fwnode_has_op(fwnode, op))				\
+			(fwnode)->ops->op(fwnode, ## __VA_ARGS__);	\
+	} while (false)
+
+static inline void fwnode_init(struct fwnode_handle *fwnode,
+			       const struct fwnode_operations *__safec_nullable ops)
+{
+	fwnode->secondary = NULL;
+	fwnode->ops = ops;
+	fwnode->dev = NULL;
+	INIT_LIST_HEAD(&fwnode->consumers);
+	INIT_LIST_HEAD(&fwnode->suppliers);
+	fwnode->flags = 0;
+}
+
+static inline void fwnode_set_flag(struct fwnode_handle *fwnode,
+				   unsigned int bit)
+{
+	set_bit(bit, &fwnode->flags);
+}
+
+static inline void fwnode_clear_flag(struct fwnode_handle *fwnode,
+				     unsigned int bit)
+{
+	clear_bit(bit, &fwnode->flags);
+}
+
+static inline void fwnode_assign_flag(struct fwnode_handle *fwnode,
+				      unsigned int bit, bool value)
+{
+	assign_bit(bit, &fwnode->flags, value);
+}
+
+static inline bool fwnode_test_flag(struct fwnode_handle *fwnode,
+				    unsigned int bit)
+{
+	return test_bit(bit, &fwnode->flags);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__fwnode_is_err_or_null(const struct fwnode_handle *__safec_nullable fwnode)
+{
+	return IS_ERR_OR_NULL(fwnode);
+}
+#endif
+
+static inline void fwnode_dev_initialized(struct fwnode_handle *fwnode,
+					  bool initialized)
+{
+#ifdef __SAFE_C__
+	if (__fwnode_is_err_or_null(fwnode))
+		return;
+#else
+	if (IS_ERR_OR_NULL(fwnode))
+		return;
+#endif
+
+	fwnode_assign_flag(fwnode, FWNODE_FLAG_INITIALIZED, initialized);
+}
+
+int fwnode_link_add(struct fwnode_handle *con, struct fwnode_handle *sup,
+		    u8 flags);
+void fwnode_links_purge(struct fwnode_handle *fwnode);
+void fw_devlink_purge_absent_suppliers(struct fwnode_handle *fwnode);
+void fw_devlink_refresh_fwnode(struct fwnode_handle *fwnode);
+bool fw_devlink_is_strict(void);
+
+#ifdef __SAFE_C__
+/* property_read_string_array takes const char **val (unsupported in function ptrs). */
+#pragma clang safe_c legacy
+#endif
 
 /**
  * struct fwnode_operations - Operations for fwnode interface
@@ -188,76 +277,5 @@ struct fwnode_operations {
 	int (*__safec_nullable irq_get)(const struct fwnode_handle *fwnode, unsigned int index);
 	int (*__safec_nullable add_links)(struct fwnode_handle *fwnode);
 };
-
-#define fwnode_has_op(fwnode, op)					\
-	(!IS_ERR_OR_NULL(fwnode) && (fwnode)->ops && (fwnode)->ops->op)
-
-#define fwnode_call_int_op(fwnode, op, ...)				\
-	(fwnode_has_op(fwnode, op) ?					\
-	 (fwnode)->ops->op(fwnode, ## __VA_ARGS__) : (IS_ERR_OR_NULL(fwnode) ? -EINVAL : -ENXIO))
-
-#define fwnode_call_bool_op(fwnode, op, ...)		\
-	(fwnode_has_op(fwnode, op) ?			\
-	 (fwnode)->ops->op(fwnode, ## __VA_ARGS__) : false)
-
-#define fwnode_call_ptr_op(fwnode, op, ...)		\
-	(fwnode_has_op(fwnode, op) ?			\
-	 (fwnode)->ops->op(fwnode, ## __VA_ARGS__) : NULL)
-#define fwnode_call_void_op(fwnode, op, ...)				\
-	do {								\
-		if (fwnode_has_op(fwnode, op))				\
-			(fwnode)->ops->op(fwnode, ## __VA_ARGS__);	\
-	} while (false)
-
-static inline void fwnode_init(struct fwnode_handle *fwnode,
-			       const struct fwnode_operations *__safec_nullable ops)
-{
-	fwnode->secondary = NULL;
-	fwnode->ops = ops;
-	fwnode->dev = NULL;
-	INIT_LIST_HEAD(&fwnode->consumers);
-	INIT_LIST_HEAD(&fwnode->suppliers);
-	fwnode->flags = 0;
-}
-
-static inline void fwnode_set_flag(struct fwnode_handle *fwnode,
-				   unsigned int bit)
-{
-	set_bit(bit, &fwnode->flags);
-}
-
-static inline void fwnode_clear_flag(struct fwnode_handle *fwnode,
-				     unsigned int bit)
-{
-	clear_bit(bit, &fwnode->flags);
-}
-
-static inline void fwnode_assign_flag(struct fwnode_handle *fwnode,
-				      unsigned int bit, bool value)
-{
-	assign_bit(bit, &fwnode->flags, value);
-}
-
-static inline bool fwnode_test_flag(struct fwnode_handle *fwnode,
-				    unsigned int bit)
-{
-	return test_bit(bit, &fwnode->flags);
-}
-
-static inline void fwnode_dev_initialized(struct fwnode_handle *fwnode,
-					  bool initialized)
-{
-	if (IS_ERR_OR_NULL(fwnode))
-		return;
-
-	fwnode_assign_flag(fwnode, FWNODE_FLAG_INITIALIZED, initialized);
-}
-
-int fwnode_link_add(struct fwnode_handle *con, struct fwnode_handle *sup,
-		    u8 flags);
-void fwnode_links_purge(struct fwnode_handle *fwnode);
-void fw_devlink_purge_absent_suppliers(struct fwnode_handle *fwnode);
-void fw_devlink_refresh_fwnode(struct fwnode_handle *fwnode);
-bool fw_devlink_is_strict(void);
 
 #endif

@@ -73,6 +73,20 @@ struct file_kattr;
 struct iomap_iter;
 struct iomap;
 struct delegated_inode;
+struct iattr;
+struct address_space_operations;
+struct mapping_metadata_bhs;
+struct address_space;
+struct inode;
+struct fown_struct;
+struct file;
+struct fasync_struct;
+struct renamedata;
+struct file_operations;
+struct file_system_type;
+struct filename;
+struct delayed_filename;
+struct tree_descr;
 
 extern void __init inode_init(void);
 extern void __init inode_init_early(void);
@@ -80,7 +94,7 @@ extern void __init files_init(void);
 extern void __init files_maxfiles_init(void);
 
 extern unsigned long get_max_files(void);
-extern unsigned int sysctl_nr_open;
+__unsafe extern unsigned int sysctl_nr_open;
 
 typedef __kernel_rwf_t rwf_t;
 
@@ -247,51 +261,6 @@ typedef int (dio_iodone_t)(struct kiocb *iocb, loff_t offset,
 #define WHITEOUT_DEV 0
 
 /*
- * This is the Inode Attributes structure, used for notify_change().  It
- * uses the above definitions as flags, to know which values have changed.
- * Also, in this manner, a Filesystem can look at only the values it cares
- * about.  Basically, these are the attributes that the VFS layer can
- * request to change from the FS layer.
- *
- * Derek Atkins <warlord@MIT.EDU> 94-10-20
- */
-struct iattr {
-	unsigned int	ia_valid;
-	umode_t		ia_mode;
-	/*
-	 * The two anonymous unions wrap structures with the same member.
-	 *
-	 * Filesystems raising FS_ALLOW_IDMAP need to use ia_vfs{g,u}id which
-	 * are a dedicated type requiring the filesystem to use the dedicated
-	 * helpers. Other filesystem can continue to use ia_{g,u}id until they
-	 * have been ported.
-	 *
-	 * They always contain the same value. In other words FS_ALLOW_IDMAP
-	 * pass down the same value on idmapped mounts as they would on regular
-	 * mounts.
-	 */
-	union {
-		kuid_t		ia_uid;
-		vfsuid_t	ia_vfsuid;
-	};
-	union {
-		kgid_t		ia_gid;
-		vfsgid_t	ia_vfsgid;
-	};
-	loff_t		ia_size;
-	struct timespec64 ia_atime;
-	struct timespec64 ia_mtime;
-	struct timespec64 ia_ctime;
-
-	/*
-	 * Not an attribute, but an auxiliary info for filesystems wanting to
-	 * implement an ftruncate() like method.  NOTE: filesystem should
-	 * check for (ia_valid & ATTR_FILE), and not for (ia_file != NULL).
-	 */
-	struct file	*ia_file;
-};
-
-/*
  * Maximum number of layers of fs stack.  Needs to be limited to
  * prevent kernel stack overflow
  */
@@ -377,215 +346,10 @@ struct readahead_control;
 	{ IOCB_AIO_RW,		"AIO_RW" }, \
 	{ IOCB_HAS_METADATA,	"AIO_HAS_METADATA" }
 
-struct kiocb {
-	struct file		*ki_filp;
-	loff_t			ki_pos;
-	void (*ki_complete)(struct kiocb *iocb, long ret);
-	void			*private;
-	int			ki_flags;
-	u16			ki_ioprio; /* See linux/ioprio.h */
-	u8			ki_write_stream;
-
-	/*
-	 * Only used for async buffered reads, where it denotes the page
-	 * waitqueue associated with completing the read.
-	 * Valid IFF IOCB_WAITQ is set.
-	 */
-	struct wait_page_queue	*ki_waitq;
-};
-
-static inline bool is_sync_kiocb(struct kiocb *kiocb)
-{
-	return kiocb->ki_complete == NULL;
-}
-
-struct address_space_operations {
-	int (*__safec_nullable read_folio)(struct file *, struct folio *);
-
-	/* Write back some dirty pages from this mapping. */
-	int (*__safec_nullable writepages)(struct address_space *, struct writeback_control *);
-
-	/* Mark a folio dirty.  Return true if this dirtied it */
-	bool (*__safec_nullable dirty_folio)(struct address_space *, struct folio *);
-
-	void (*__safec_nullable readahead)(struct readahead_control *);
-
-	int (*__safec_nullable write_begin)(const struct kiocb *, struct address_space *mapping,
-				loff_t pos, unsigned len,
-				struct folio **foliop, void **fsdata);
-	int (*__safec_nullable write_end)(const struct kiocb *, struct address_space *mapping,
-				loff_t pos, unsigned len, unsigned copied,
-				struct folio *folio, void *fsdata);
-
-	/* Unfortunately this kludge is needed for FIBMAP. Don't use it */
-	sector_t (*__safec_nullable bmap)(struct address_space *, sector_t);
-	void (*__safec_nullable invalidate_folio) (struct folio *, size_t offset, size_t len);
-	bool (*__safec_nullable release_folio)(struct folio *, gfp_t);
-	void (*__safec_nullable free_folio)(struct folio *folio);
-	ssize_t (*__safec_nullable direct_IO)(struct kiocb *, struct iov_iter *iter);
-	/*
-	 * migrate the contents of a folio to the specified target. If
-	 * migrate_mode is MIGRATE_ASYNC, it must not block.
-	 */
-	int (*__safec_nullable migrate_folio)(struct address_space *, struct folio *dst,
-			struct folio *src, enum migrate_mode);
-	int (*__safec_nullable launder_folio)(struct folio *);
-	bool (*__safec_nullable is_partially_uptodate) (struct folio *, size_t from,
-			size_t count);
-	void (*__safec_nullable is_dirty_writeback) (struct folio *, bool *dirty, bool *wb);
-	int (*__safec_nullable error_remove_folio)(struct address_space *, struct folio *);
-
-	/* swapfile support */
-	int (*__safec_nullable swap_activate)(struct swap_info_struct *sis, struct file *file,
-				sector_t *span);
-	void (*__safec_nullable swap_deactivate)(struct file *file);
-};
-
-extern const struct address_space_operations empty_aops;
-
-/* Structure for tracking metadata buffer heads associated with the mapping */
-struct mapping_metadata_bhs {
-	struct address_space *mapping;	/* Mapping bhs are associated with */
-	spinlock_t lock;	/* Lock protecting bh list */
-	struct list_head list;	/* The list of bhs (b_assoc_buffers) */
-};
-
-/**
- * struct address_space - Contents of a cacheable, mappable object.
- * @host: Owner, either the inode or the block_device.
- * @i_pages: Cached pages.
- * @invalidate_lock: Guards coherency between page cache contents and
- *   file offset->disk block mappings in the filesystem during invalidates.
- *   It is also used to block modification of page cache contents through
- *   memory mappings.
- * @gfp_mask: Memory allocation flags to use for allocating pages.
- * @i_mmap_writable: Number of VM_SHARED, VM_MAYWRITE mappings.
- * @i_mmap: Tree of private and shared mappings.
- * @i_mmap_rwsem: Protects @i_mmap and @i_mmap_writable.
- * @nrpages: Number of page entries, protected by the i_pages lock.
- * @writeback_index: Writeback starts here.
- * @a_ops: Methods.
- * @flags: Error bits and flags (AS_*).
- * @wb_err: The most recent error which has occurred.
- * @i_private_lock: For use by the owner of the address_space.
- */
-struct address_space {
-	struct inode		*host;
-	struct xarray		i_pages;
-	struct rw_semaphore	invalidate_lock;
-	gfp_t			gfp_mask;
-	atomic_t		i_mmap_writable;
-	struct rb_root_cached	i_mmap;
-	unsigned long		nrpages;
-	pgoff_t			writeback_index;
-	const struct address_space_operations *a_ops;
-	unsigned long		flags;
-	errseq_t		wb_err;
-	spinlock_t		i_private_lock;
-	struct rw_semaphore	i_mmap_rwsem;
-} __attribute__((aligned(sizeof(long)))) __randomize_layout;
-	/*
-	 * On most architectures that alignment is already the case; but
-	 * must be enforced here for CRIS, to let the least significant bit
-	 * of struct folio's "mapping" pointer be used for FOLIO_MAPPING_ANON.
-	 */
-
 /* XArray tags, for tagging dirty and writeback pages in the pagecache. */
 #define PAGECACHE_TAG_DIRTY	XA_MARK_0
 #define PAGECACHE_TAG_WRITEBACK	XA_MARK_1
 #define PAGECACHE_TAG_TOWRITE	XA_MARK_2
-
-/*
- * Returns true if any of the pages in the mapping are marked with the tag.
- */
-static inline bool mapping_tagged(const struct address_space *mapping, xa_mark_t tag)
-{
-	return xa_marked(&mapping->i_pages, tag);
-}
-
-static inline void i_mmap_lock_write(struct address_space *mapping)
-{
-	down_write(&mapping->i_mmap_rwsem);
-}
-
-static inline int i_mmap_trylock_write(struct address_space *mapping)
-{
-	return down_write_trylock(&mapping->i_mmap_rwsem);
-}
-
-static inline void i_mmap_unlock_write(struct address_space *mapping)
-{
-	up_write(&mapping->i_mmap_rwsem);
-}
-
-static inline int i_mmap_trylock_read(struct address_space *mapping)
-{
-	return down_read_trylock(&mapping->i_mmap_rwsem);
-}
-
-static inline void i_mmap_lock_read(struct address_space *mapping)
-{
-	down_read(&mapping->i_mmap_rwsem);
-}
-
-static inline void i_mmap_unlock_read(struct address_space *mapping)
-{
-	up_read(&mapping->i_mmap_rwsem);
-}
-
-static inline void i_mmap_assert_locked(struct address_space *mapping)
-{
-	lockdep_assert_held(&mapping->i_mmap_rwsem);
-}
-
-static inline void i_mmap_assert_write_locked(struct address_space *mapping)
-{
-	lockdep_assert_held_write(&mapping->i_mmap_rwsem);
-}
-
-/*
- * Might pages of this file be mapped into userspace?
- */
-static inline int mapping_mapped(const struct address_space *mapping)
-{
-	return	!RB_EMPTY_ROOT(&mapping->i_mmap.rb_root);
-}
-
-/*
- * Might pages of this file have been modified in userspace?
- * Note that i_mmap_writable counts all VM_SHARED, VM_MAYWRITE vmas: do_mmap
- * marks vma as VM_SHARED if it is shared, and the file was opened for
- * writing i.e. vma may be mprotected writable even if now readonly.
- *
- * If i_mmap_writable is negative, no new writable mappings are allowed. You
- * can only deny writable mappings, if none exists right now.
- */
-static inline int mapping_writably_mapped(const struct address_space *mapping)
-{
-	return atomic_read(&mapping->i_mmap_writable) > 0;
-}
-
-static inline int mapping_map_writable(struct address_space *mapping)
-{
-	return atomic_inc_unless_negative(&mapping->i_mmap_writable) ?
-		0 : -EPERM;
-}
-
-static inline void mapping_unmap_writable(struct address_space *mapping)
-{
-	atomic_dec(&mapping->i_mmap_writable);
-}
-
-static inline int mapping_deny_writable(struct address_space *mapping)
-{
-	return atomic_dec_unless_positive(&mapping->i_mmap_writable) ?
-		0 : -EBUSY;
-}
-
-static inline void mapping_allow_writable(struct address_space *mapping)
-{
-	atomic_inc(&mapping->i_mmap_writable);
-}
 
 /*
  * Use sequence counter to get consistent i_size on 32-bit processors.
@@ -607,13 +371,11 @@ struct posix_acl;
  */
 #define ACL_DONT_CACHE ((void *)(-3))
 
-static inline struct posix_acl *
+__unsafe static inline struct posix_acl *
 uncached_acl_sentinel(struct task_struct *task)
 {
 #ifdef __SAFE_C__
-	struct posix_acl *__ret;
-	__unsafe { __ret = __unsafe_forge_single(struct posix_acl *, (unsigned long)task + 1); }
-	return __ret;
+	return __unsafe_forge_single(struct posix_acl *, (unsigned long)task + 1);
 #else
 	return (void *)task + 1;
 #endif
@@ -760,6 +522,1618 @@ enum inode_state_flags_enum {
 struct inode_state_flags {
 	enum inode_state_flags_enum __state;
 };
+
+/*
+ * Get bit address from inode->i_state to use with wait_var_event()
+ * infrastructre.
+ */
+#define inode_state_wait_address(inode, bit) ((char *)&(inode)->i_state + (bit))
+
+struct wait_queue_head *inode_bit_waitqueue(struct wait_bit_queue_entry *wqe,
+					    struct inode *inode, u32 bit);
+
+struct timespec64 timestamp_truncate(struct timespec64 t, struct inode *inode);
+
+void wait_on_new_inode(struct inode *inode);
+
+/*
+ * inode->i_rwsem nesting subclasses for the lock validator:
+ *
+ * 0: the object of the current VFS operation
+ * 1: parent
+ * 2: child/target
+ * 3: xattr
+ * 4: second non-directory
+ * 5: second parent (when locking independent directories in rename)
+ *
+ * I_MUTEX_NONDIR2 is for certain operations (such as rename) which lock two
+ * non-directories at once.
+ *
+ * The locking order between these classes is
+ * parent[2] -> child -> grandchild -> normal -> xattr -> second non-directory
+ */
+enum inode_i_mutex_lock_class
+{
+	I_MUTEX_NORMAL,
+	I_MUTEX_PARENT,
+	I_MUTEX_CHILD,
+	I_MUTEX_XATTR,
+	I_MUTEX_NONDIR2,
+	I_MUTEX_PARENT2,
+};
+
+void lock_two_nondirectories(struct inode *, struct inode*);
+void unlock_two_nondirectories(struct inode *, struct inode*);
+
+void filemap_invalidate_lock_two(struct address_space *mapping1,
+				 struct address_space *mapping2);
+void filemap_invalidate_unlock_two(struct address_space *mapping1,
+				   struct address_space *mapping2);
+
+/**
+ * struct file_ra_state - Track a file's readahead state.
+ * @start: Where the most recent readahead started.
+ * @size: Number of pages read in the most recent readahead.
+ * @async_size: Numer of pages that were/are not needed immediately
+ *      and so were/are genuinely "ahead".  Start next readahead when
+ *      the first of these pages is accessed.
+ * @ra_pages: Maximum size of a readahead request, copied from the bdi.
+ * @order: Preferred folio order used for most recent readahead.
+ * @mmap_miss: How many mmap accesses missed in the page cache.
+ * @prev_pos: The last byte in the most recent read request.
+ *
+ * When this structure is passed to ->readahead(), the "most recent"
+ * readahead means the current readahead.
+ */
+struct file_ra_state {
+	pgoff_t start;
+	unsigned int size;
+	unsigned int async_size;
+	unsigned int ra_pages;
+	unsigned short order;
+	unsigned short mmap_miss;
+	loff_t prev_pos;
+};
+
+/*
+ * Check if @index falls in the readahead windows.
+ */
+static inline int ra_has_index(struct file_ra_state *ra, pgoff_t index)
+{
+	return (index >= ra->start &&
+		index <  ra->start + ra->size);
+}
+
+struct file_handle {
+	__u32 handle_bytes;
+	int handle_type;
+	/* file identifier */
+	unsigned char f_handle[] __counted_by(handle_bytes);
+};
+
+#define file_count(f)	file_ref_read(&(f)->f_ref)
+
+#define	MAX_NON_LFS	((1UL<<31) - 1)
+
+/* Page cache limit. The filesystems should put that into their s_maxbytes 
+   limits, otherwise bad things can happen in VM. */ 
+#if BITS_PER_LONG==32
+#define MAX_LFS_FILESIZE	((loff_t)ULONG_MAX << PAGE_SHIFT)
+#elif BITS_PER_LONG==64
+#define MAX_LFS_FILESIZE 	((loff_t)LLONG_MAX)
+#endif
+
+/* legacy typedef, should eventually be removed */
+typedef void *fl_owner_t;
+
+struct file_lock;
+struct file_lease;
+
+/* The following constant reflects the upper bound of the file/locking space */
+#ifndef OFFSET_MAX
+#define OFFSET_MAX	type_max(loff_t)
+#define OFFT_OFFSET_MAX	type_max(off_t)
+#endif
+
+int file_f_owner_allocate(struct file *file);
+
+extern void send_sigio(struct fown_struct *fown, int fd, int band);
+
+#define FASYNC_MAGIC 0x4601
+
+extern struct fasync_struct *fasync_alloc(void);
+extern void fasync_free(struct fasync_struct *);
+
+extern void __f_setown(struct file *filp, struct pid *, enum pid_type, int force);
+extern int f_setown(struct file *filp, int who, int force);
+extern void f_delown(struct file *filp);
+extern pid_t f_getown(struct file *filp);
+extern int send_sigurg(struct file *file);
+
+/*
+ *	Umount options
+ */
+
+#define MNT_FORCE	0x00000001	/* Attempt to forcibily umount */
+#define MNT_DETACH	0x00000002	/* Just detach from the tree */
+#define MNT_EXPIRE	0x00000004	/* Mark for expiry */
+#define UMOUNT_NOFOLLOW	0x00000008	/* Don't follow symlink on umount */
+#define UMOUNT_UNUSED	0x80000000	/* Flag guaranteed to be unused */
+
+struct timespec64 current_time(struct inode *inode);
+struct timespec64 inode_set_ctime_current(struct inode *inode);
+struct timespec64 inode_set_ctime_deleg(struct inode *inode,
+					struct timespec64 update);
+
+/*
+ * Multigrain timestamps
+ *
+ * Conditionally use fine-grained ctime and mtime timestamps when there
+ * are users actively observing them via getattr. The primary use-case
+ * for this is NFS clients that use the ctime to distinguish between
+ * different states of the file, and that are often fooled by multiple
+ * operations that occur in the same coarse-grained timer tick.
+ */
+#define I_CTIME_QUERIED		((u32)BIT(31))
+
+struct timespec64 inode_set_ctime_to_ts(struct inode *inode, struct timespec64 ts);
+
+/**
+ * inode_set_ctime - set the ctime in the inode
+ * @inode: inode in which to set the ctime
+ * @sec: tv_sec value to set
+ * @nsec: tv_nsec value to set
+ *
+ * Set the ctime in @inode to { @sec, @nsec }
+ */
+static inline struct timespec64 inode_set_ctime(struct inode *inode,
+						time64_t sec, long nsec)
+{
+	struct timespec64 ts = { .tv_sec  = sec,
+				 .tv_nsec = nsec };
+
+	return inode_set_ctime_to_ts(inode, ts);
+}
+
+struct timespec64 simple_inode_init_ts(struct inode *inode);
+
+bool inode_owner_or_capable(const struct mnt_idmap *idmap,
+			    const struct inode *inode);
+
+/*
+ * VFS helper functions..
+ */
+int vfs_create(const struct mnt_idmap *, struct dentry *, umode_t,
+	       struct delegated_inode *);
+struct dentry *vfs_mkdir(const struct mnt_idmap *, struct inode *,
+			 struct dentry *, umode_t, struct delegated_inode *);
+int vfs_mknod(const struct mnt_idmap *, struct inode *, struct dentry *,
+	      umode_t, dev_t, struct delegated_inode *__safec_nullable);
+int vfs_symlink(const struct mnt_idmap *, struct inode *,
+		struct dentry *, const char *, struct delegated_inode *);
+int vfs_link(struct dentry *, const struct mnt_idmap *, struct inode *,
+	     struct dentry *, struct delegated_inode *);
+int vfs_rmdir(const struct mnt_idmap *, struct inode *, struct dentry *,
+	      struct delegated_inode *);
+int vfs_unlink(const struct mnt_idmap *, struct inode *, struct dentry *,
+	       struct delegated_inode *);
+
+int vfs_rename(struct renamedata *);
+
+static inline int vfs_whiteout(const struct mnt_idmap *idmap,
+			       struct inode *dir, struct dentry *dentry)
+{
+	return vfs_mknod(idmap, dir, dentry, S_IFCHR | WHITEOUT_MODE,
+			 WHITEOUT_DEV, NULL);
+}
+
+struct file *kernel_tmpfile_open(const struct mnt_idmap *idmap,
+				 const struct path *parentpath,
+				 umode_t mode, int open_flag,
+				 const struct cred *cred);
+struct file *kernel_file_open(const struct path *path, int flags,
+			      const struct cred *cred);
+
+int vfs_mkobj(struct dentry *, umode_t,
+		int (*f)(struct dentry *, umode_t, void *),
+		void *);
+
+int vfs_fchown(struct file *file, uid_t user, gid_t group);
+int vfs_fchmod(struct file *file, umode_t mode);
+int vfs_utimes(const struct path *path, struct timespec64 *times);
+
+#ifdef CONFIG_COMPAT
+extern long compat_ptr_ioctl(struct file *file, unsigned int cmd,
+					unsigned long arg);
+#else
+#define compat_ptr_ioctl NULL
+#endif
+
+/*
+ * VFS file helper functions.
+ */
+void inode_init_owner(const struct mnt_idmap *idmap, struct inode *inode,
+		      const struct inode *__safec_nullable dir, umode_t mode);
+extern bool may_open_dev(const struct path *path);
+umode_t mode_strip_sgid(const struct mnt_idmap *idmap,
+			const struct inode *dir, umode_t mode);
+bool in_group_or_capable(const struct mnt_idmap *idmap,
+			 const struct inode *inode, vfsgid_t vfsgid);
+
+/*
+ * This is the "filldir" function type, used by readdir() to let
+ * the kernel specify what kind of dirent layout it wants to have.
+ * This allows the kernel to read directories into kernel space or
+ * to have different dirent layouts depending on the binary type.
+ * Return 'true' to keep going and 'false' if there are no more entries.
+ */
+struct dir_context;
+typedef bool (*filldir_t)(struct dir_context *, const char *, int, loff_t, u64,
+			 unsigned);
+
+struct dir_context {
+	filldir_t actor;
+	loff_t pos;
+	/*
+	 * Filesystems MUST NOT MODIFY count, but may use as a hint:
+	 * 0	    unknown
+	 * > 0      space in buffer (assume at least one entry)
+	 * INT_MAX  unlimited
+	 */
+	int count;
+	/* @actor supports these flags in d_type high bits */
+	unsigned int dt_flags_mask;
+};
+
+/* If OR-ed with d_type, pending signals are not checked */
+#define FILLDIR_FLAG_NOINTR	0x1000
+
+/*
+ * These flags let !MMU mmap() govern direct device mapping vs immediate
+ * copying more easily for MAP_PRIVATE, especially for ROM filesystems.
+ *
+ * NOMMU_MAP_COPY:	Copy can be mapped (MAP_PRIVATE)
+ * NOMMU_MAP_DIRECT:	Can be mapped directly (MAP_SHARED)
+ * NOMMU_MAP_READ:	Can be mapped for reading
+ * NOMMU_MAP_WRITE:	Can be mapped for writing
+ * NOMMU_MAP_EXEC:	Can be mapped for execution
+ */
+#define NOMMU_MAP_COPY		0x00000001
+#define NOMMU_MAP_DIRECT	0x00000008
+#define NOMMU_MAP_READ		VM_MAYREAD
+#define NOMMU_MAP_WRITE		VM_MAYWRITE
+#define NOMMU_MAP_EXEC		VM_MAYEXEC
+
+#define NOMMU_VMFLAGS \
+	(NOMMU_MAP_READ | NOMMU_MAP_WRITE | NOMMU_MAP_EXEC)
+
+/*
+ * These flags control the behavior of the remap_file_range function pointer.
+ * If it is called with len == 0 that means "remap to end of source file".
+ * See Documentation/filesystems/vfs.rst for more details about this call.
+ *
+ * REMAP_FILE_DEDUP: only remap if contents identical (i.e. deduplicate)
+ * REMAP_FILE_CAN_SHORTEN: caller can handle a shortened request
+ */
+#define REMAP_FILE_DEDUP		(1 << 0)
+#define REMAP_FILE_CAN_SHORTEN		(1 << 1)
+
+/*
+ * These flags signal that the caller is ok with altering various aspects of
+ * the behavior of the remap operation.  The changes must be made by the
+ * implementation; the vfs remap helper functions can take advantage of them.
+ * Flags in this category exist to preserve the quirky behavior of the hoisted
+ * btrfs clone/dedupe ioctls.
+ */
+#define REMAP_FILE_ADVISORY		(REMAP_FILE_CAN_SHORTEN)
+
+/*
+ * These flags control the behavior of vfs_copy_file_range().
+ * They are not available to the user via syscall.
+ *
+ * COPY_FILE_SPLICE: call splice direct instead of fs clone/copy ops
+ */
+#define COPY_FILE_SPLICE		(1 << 0)
+
+struct io_uring_cmd;
+struct dma_buf_io_ctx;
+struct offset_ctx;
+
+/* Supports async buffered reads */
+#define FOP_BUFFER_RASYNC	((__force fop_flags_t)(1 << 0))
+/* Supports async buffered writes */
+#define FOP_BUFFER_WASYNC	((__force fop_flags_t)(1 << 1))
+/* Supports synchronous page faults for mappings */
+#define FOP_MMAP_SYNC		((__force fop_flags_t)(1 << 2))
+/* Supports non-exclusive O_DIRECT writes from multiple threads */
+#define FOP_DIO_PARALLEL_WRITE	((__force fop_flags_t)(1 << 3))
+/* Contains huge pages */
+#define FOP_HUGE_PAGES		((__force fop_flags_t)(1 << 4))
+/* Treat loff_t as unsigned (e.g., /dev/mem) */
+#define FOP_UNSIGNED_OFFSET	((__force fop_flags_t)(1 << 5))
+/* Supports asynchronous lock callbacks */
+#define FOP_ASYNC_LOCK		((__force fop_flags_t)(1 << 6))
+/* File system supports uncached read/write buffered IO */
+#define FOP_DONTCACHE		((__force fop_flags_t)(1 << 7))
+/* Never changes and is never removed, readdir of a directory takes no lock */
+#define FOP_IMMUTABLE		((__force fop_flags_t)(1 << 8))
+
+/* Wrap a directory iterator that needs exclusive inode access */
+int wrap_directory_iterator(struct file *, struct dir_context *,
+			    int (*) (struct file *, struct dir_context *));
+#define WRAP_DIR_ITER(x) \
+	static int shared_##x(struct file *file , struct dir_context *ctx) \
+	{ return wrap_directory_iterator(file, ctx, x); }
+
+enum fs_update_time {
+	FS_UPD_ATIME,
+	FS_UPD_CMTIME,
+};
+
+struct inode_operations {
+	struct dentry * (*__safec_nullable lookup) (struct inode *,struct dentry *, unsigned int);
+	const char * (*__safec_nullable get_link) (struct dentry *, struct inode *, struct delayed_call *);
+	int (*__safec_nullable permission) (const struct mnt_idmap *, struct inode *, int);
+	struct posix_acl * (*__safec_nullable get_inode_acl)(struct inode *, int, bool);
+
+	int (*__safec_nullable readlink) (struct dentry *, char __user *,int);
+
+	int (*__safec_nullable create) (const struct mnt_idmap *, struct inode *,struct dentry *,
+		       umode_t);
+	int (*__safec_nullable link) (struct dentry *,struct inode *,struct dentry *);
+	int (*__safec_nullable unlink) (struct inode *,struct dentry *);
+	int (*__safec_nullable symlink) (const struct mnt_idmap *, struct inode *,struct dentry *,
+			const char *);
+	struct dentry *(*__safec_nullable mkdir) (const struct mnt_idmap *, struct inode *,
+				 struct dentry *, umode_t);
+	int (*__safec_nullable rmdir) (struct inode *,struct dentry *);
+	int (*__safec_nullable mknod) (const struct mnt_idmap *, struct inode *,struct dentry *,
+		      umode_t,dev_t);
+	int (*__safec_nullable rename) (const struct mnt_idmap *, struct inode *, struct dentry *,
+			struct inode *, struct dentry *, unsigned int);
+	int (*__safec_nullable setattr) (const struct mnt_idmap *, struct dentry *, struct iattr *);
+	int (*__safec_nullable getattr) (const struct mnt_idmap *, const struct path *,
+			struct kstat *, u32, unsigned int);
+	ssize_t (*__safec_nullable listxattr) (struct dentry *, char *, size_t);
+	int (*__safec_nullable fiemap)(struct inode *, struct fiemap_extent_info *, u64 start,
+		      u64 len);
+	int (*__safec_nullable update_time)(struct inode *inode, enum fs_update_time type,
+			   unsigned int flags);
+	void (*__safec_nullable sync_lazytime)(struct inode *inode);
+	int (*__safec_nullable atomic_open)(struct inode *, struct dentry *,
+			   struct file *, unsigned open_flag,
+			   umode_t create_mode);
+	int (*__safec_nullable tmpfile) (const struct mnt_idmap *, struct inode *,
+			struct file *, umode_t);
+	struct posix_acl *(*__safec_nullable get_acl)(const struct mnt_idmap *, struct dentry *,
+				     int);
+	int (*__safec_nullable set_acl)(const struct mnt_idmap *, struct dentry *,
+		       struct posix_acl *, int);
+	int (*__safec_nullable fileattr_set)(const struct mnt_idmap *idmap,
+			    struct dentry *dentry, struct file_kattr *fa);
+	int (*__safec_nullable fileattr_get)(struct dentry *dentry, struct file_kattr *fa);
+	struct offset_ctx *(*__safec_nullable get_offset_ctx)(struct inode *inode);
+} ____cacheline_aligned;
+
+void compat_set_desc_from_vma(struct vm_area_desc *desc, const struct file *file,
+			      const struct vm_area_struct *vma);
+int __compat_vma_mmap(struct vm_area_desc *desc, struct vm_area_struct *vma);
+int compat_vma_mmap(struct file *file, struct vm_area_struct *vma);
+
+extern ssize_t vfs_read(struct file *, char __user *, size_t, loff_t *);
+extern ssize_t vfs_write(struct file *, const char __user *, size_t, loff_t *);
+extern ssize_t vfs_copy_file_range(struct file *, loff_t , struct file *,
+				   loff_t, size_t, unsigned int);
+int remap_verify_area(struct file *file, loff_t pos, loff_t len, bool write);
+int __generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
+				    struct file *file_out, loff_t pos_out,
+				    loff_t *len, unsigned int remap_flags,
+				    int (*dax_read_next)(const struct iomap_iter *iter,
+							 struct iomap *iomap,
+							 struct iomap *srcmap));
+int generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
+				  struct file *file_out, loff_t pos_out,
+				  loff_t *count, unsigned int remap_flags);
+extern loff_t vfs_clone_file_range(struct file *file_in, loff_t pos_in,
+				   struct file *file_out, loff_t pos_out,
+				   loff_t len, unsigned int remap_flags);
+extern int vfs_dedupe_file_range(struct file *file,
+				 struct file_dedupe_range *same);
+extern loff_t vfs_dedupe_file_range_one(struct file *src_file, loff_t src_pos,
+					struct file *dst_file, loff_t dst_pos,
+					loff_t len, unsigned int remap_flags);
+
+/*
+ * Inode flags - they have no relation to superblock flags now
+ */
+#define S_SYNC		(1 << 0)  /* Writes are synced at once */
+#define S_NOATIME	(1 << 1)  /* Do not update access times */
+#define S_APPEND	(1 << 2)  /* Append-only file */
+#define S_IMMUTABLE	(1 << 3)  /* Immutable file */
+#define S_DEAD		(1 << 4)  /* removed, but still open directory */
+#define S_NOQUOTA	(1 << 5)  /* Inode is not counted to quota */
+#define S_DIRSYNC	(1 << 6)  /* Directory modifications are synchronous */
+#define S_NOCMTIME	(1 << 7)  /* Do not update file c/mtime */
+#define S_SWAPFILE	(1 << 8)  /* Do not truncate: swapon got its bmaps */
+#define S_PRIVATE	(1 << 9)  /* Inode is fs-internal */
+#define S_IMA		(1 << 10) /* Inode has an associated IMA struct */
+#define S_AUTOMOUNT	(1 << 11) /* Automount/referral quasi-directory */
+#define S_NOSEC		(1 << 12) /* no suid or xattr security attributes */
+#ifdef CONFIG_FS_DAX
+#define S_DAX		(1 << 13) /* Direct Access, avoiding the page cache */
+#else
+#define S_DAX		0	  /* Make all the DAX code disappear */
+#endif
+#define S_ENCRYPTED	(1 << 14) /* Encrypted file (using fs/crypto/) */
+#define S_CASEFOLD	(1 << 15) /* Casefolded file */
+#define S_VERITY	(1 << 16) /* Verity file (using fs/verity/) */
+#define S_KERNEL_FILE	(1 << 17) /* File is in use by the kernel (eg. fs/cachefiles) */
+#define S_ANON_INODE	(1 << 19) /* Inode is an anonymous inode */
+
+/*
+ * Note that nosuid etc flags are inode-specific: setting some file-system
+ * flags just means all the inodes inherit those flags by default. It might be
+ * possible to override it selectively if you really wanted to with some
+ * ioctl() that is not currently implemented.
+ *
+ * Exception: SB_RDONLY is always applied to the entire file system.
+ *
+ * Unfortunately, it is possible to change a filesystems flags with it mounted
+ * with files in use.  This means that all of the inodes will not have their
+ * i_flags updated.  Hence, i_flags no longer inherit the superblock mount
+ * flags, so these have to be checked separately. -- rmk@arm.uk.linux.org
+ */
+#define __IS_FLG(inode, flg)	((inode)->i_sb->s_flags & (flg))
+
+#define IS_RDONLY(inode)	sb_rdonly((inode)->i_sb)
+#define IS_SYNC(inode)		(__IS_FLG(inode, SB_SYNCHRONOUS) || \
+					((inode)->i_flags & S_SYNC))
+#define IS_DIRSYNC(inode)	(__IS_FLG(inode, SB_SYNCHRONOUS|SB_DIRSYNC) || \
+					((inode)->i_flags & (S_SYNC|S_DIRSYNC)))
+#define IS_MANDLOCK(inode)	__IS_FLG(inode, SB_MANDLOCK)
+#define IS_NOATIME(inode)	__IS_FLG(inode, SB_RDONLY|SB_NOATIME)
+#define IS_I_VERSION(inode)	__IS_FLG(inode, SB_I_VERSION)
+
+#define IS_NOQUOTA(inode)	((inode)->i_flags & S_NOQUOTA)
+#define IS_APPEND(inode)	((inode)->i_flags & S_APPEND)
+#define IS_IMMUTABLE(inode)	((inode)->i_flags & S_IMMUTABLE)
+
+#ifdef CONFIG_FS_POSIX_ACL
+#define IS_POSIXACL(inode)	__IS_FLG(inode, SB_POSIXACL)
+#else
+#define IS_POSIXACL(inode)	0
+#endif
+
+#define IS_DEADDIR(inode)	((inode)->i_flags & S_DEAD)
+#define IS_NOCMTIME(inode)	((inode)->i_flags & S_NOCMTIME)
+
+#ifdef CONFIG_SWAP
+#define IS_SWAPFILE(inode)	((inode)->i_flags & S_SWAPFILE)
+#else
+#define IS_SWAPFILE(inode)	((void)(inode), 0U)
+#endif
+
+#define IS_PRIVATE(inode)	((inode)->i_flags & S_PRIVATE)
+#define IS_IMA(inode)		((inode)->i_flags & S_IMA)
+#define IS_AUTOMOUNT(inode)	((inode)->i_flags & S_AUTOMOUNT)
+#define IS_NOSEC(inode)		((inode)->i_flags & S_NOSEC)
+#define IS_DAX(inode)		((inode)->i_flags & S_DAX)
+#define IS_ENCRYPTED(inode)	((inode)->i_flags & S_ENCRYPTED)
+#define IS_CASEFOLDED(inode)	((inode)->i_flags & S_CASEFOLD)
+#define IS_VERITY(inode)	((inode)->i_flags & S_VERITY)
+
+#define IS_WHITEOUT(inode)	(S_ISCHR(inode->i_mode) && \
+				 (inode)->i_rdev == WHITEOUT_DEV)
+#define IS_ANON_FILE(inode)	((inode)->i_flags & S_ANON_INODE)
+
+extern void __mark_inode_dirty(struct inode *, int);
+static inline void mark_inode_dirty(struct inode *inode)
+{
+	__mark_inode_dirty(inode, I_DIRTY);
+}
+
+static inline void mark_inode_dirty_sync(struct inode *inode)
+{
+	__mark_inode_dirty(inode, I_DIRTY_SYNC);
+}
+
+extern void inc_nlink(struct inode *inode);
+extern void drop_nlink(struct inode *inode);
+extern void clear_nlink(struct inode *inode);
+extern void set_nlink(struct inode *inode, unsigned int nlink);
+
+static inline void inode_inc_link_count(struct inode *inode)
+{
+	inc_nlink(inode);
+	mark_inode_dirty(inode);
+}
+
+static inline void inode_dec_link_count(struct inode *inode)
+{
+	drop_nlink(inode);
+	mark_inode_dirty(inode);
+}
+
+extern bool atime_needs_update(const struct path *, struct inode *);
+extern void touch_atime(const struct path *);
+
+extern int file_modified(struct file *file);
+int kiocb_modified(struct kiocb *iocb);
+
+int sync_inode_metadata(struct inode *inode, int wait);
+
+#define FS_REQUIRES_DEV		1
+#define FS_BINARY_MOUNTDATA	2
+#define FS_HAS_SUBTYPE		4
+#define FS_USERNS_MOUNT		8	/* Can be mounted by userns root */
+#define FS_DISALLOW_NOTIFY_PERM	16	/* Disable fanotify permission events */
+#define FS_ALLOW_IDMAP         32      /* FS has been updated to handle vfs idmappings. */
+#define FS_MGTIME		64	/* FS uses multigrain timestamps */
+#define FS_LBS			128	/* FS supports LBS */
+#define FS_POWER_FREEZE		256	/* Always freeze on suspend/hibernate */
+#define FS_USERNS_MOUNT_RESTRICTED 512	/* Restrict mount in userns if not already visible */
+#define FS_USERNS_DELEGATABLE	1024	/* Can be mounted inside userns from outside */
+#define FS_DISALLOW_NOTIFY	2048	/* No fsnotify marks on its objects */
+#define FS_RENAME_DOES_D_MOVE	32768	/* FS will handle d_move() during rename() internally. */
+
+#define MODULE_ALIAS_FS(NAME) MODULE_ALIAS("fs-" NAME)
+
+extern struct dentry *mount_subtree(struct vfsmount *mnt, const char *path);
+void retire_super(struct super_block *sb);
+void generic_shutdown_super(struct super_block *sb);
+void kill_block_super(struct super_block *sb);
+void kill_anon_super(struct super_block *sb);
+void deactivate_super(struct super_block *sb);
+void deactivate_locked_super(struct super_block *sb);
+int set_anon_super(struct super_block *s, void *data);
+int set_anon_super_fc(struct super_block *s, struct fs_context *fc);
+int get_anon_bdev(dev_t *);
+void free_anon_bdev(dev_t);
+struct super_block *sget_fc(struct fs_context *fc,
+			    int (*test)(struct super_block *, struct fs_context *),
+			    int (*set)(struct super_block *, struct fs_context *));
+struct super_block *sget_dev(struct fs_context *fc, dev_t dev);
+
+/* Alas, no aliases. Too much hassle with bringing module.h everywhere */
+#define fops_get(fops) ({						\
+	const struct file_operations *_fops = (fops);			\
+	(((_fops) && try_module_get((_fops)->owner) ? (_fops) : NULL));	\
+})
+
+#define fops_put(fops) ({						\
+	const struct file_operations *_fops = (fops);			\
+	if (_fops)							\
+		module_put((_fops)->owner);				\
+})
+
+/*
+ * This one is to be used *ONLY* from ->open() instances.
+ * fops must be non-NULL, pinned down *and* module dependencies
+ * should be sufficient to pin the caller down as well.
+ */
+#define replace_fops(f, fops) \
+	do {	\
+		struct file *__file = (f); \
+		fops_put(__file->f_op); \
+		BUG_ON(!(__file->f_op = (fops))); \
+	} while(0)
+
+extern int register_filesystem(struct file_system_type *);
+extern int unregister_filesystem(struct file_system_type *);
+extern int vfs_statfs(const struct path *, struct kstatfs *);
+extern int user_statfs(const char __user *, struct kstatfs *);
+extern int fd_statfs(int, struct kstatfs *);
+extern __printf(2, 3)
+int super_setup_bdi_name(struct super_block *sb, char *fmt, ...);
+extern int super_setup_bdi(struct super_block *sb);
+
+extern void ihold(struct inode * inode);
+extern void iput(struct inode *);
+void iput_not_last(struct inode *);
+
+int inode_update_time(struct inode *inode, enum fs_update_time type,
+		unsigned int flags);
+int generic_update_time(struct inode *inode, enum fs_update_time type,
+		unsigned int flags);
+
+#define MAX_RW_COUNT (INT_MAX & PAGE_MASK)
+
+/* fs/open.c */
+struct audit_names;
+
+/**
+ * is_idmapped_mnt - check whether a mount is mapped
+ * @mnt: the mount to check
+ *
+ * If @mnt has an non @nop_mnt_idmap attached to it then @mnt is mapped.
+ *
+ * Return: true if mount is mapped, false if not.
+ */
+__unsafe static inline bool is_idmapped_mnt(const struct vfsmount *mnt)
+{
+	return mnt_idmap(mnt) != &nop_mnt_idmap;
+}
+
+int vfs_truncate(const struct path *, loff_t);
+int do_truncate(const struct mnt_idmap *, struct dentry *, loff_t start,
+		unsigned int time_attrs, struct file *filp);
+extern int vfs_fallocate(struct file *file, int mode, loff_t offset,
+			loff_t len);
+int do_sys_open(int dfd, const char __user *filename, int flags,
+		umode_t mode);
+extern struct file *file_open_name(struct filename *, int, umode_t);
+extern struct file *filp_open(const char *, int, umode_t);
+extern struct file *file_open_root(const struct path *,
+				   const char *, int, umode_t);
+struct file *dentry_open(const struct path *path, int flags,
+			 const struct cred *creds);
+struct file *dentry_open_nonotify(const struct path *path, int flags,
+				  const struct cred *cred);
+struct file *dentry_create(struct path *path, int flags, umode_t mode,
+			   const struct cred *cred);
+const struct path *backing_file_user_path(const struct file *f);
+
+#ifdef CONFIG_SECURITY
+void *__safec_nullable backing_file_security(const struct file *f);
+void backing_file_set_security(struct file *f, void *security);
+#else
+static inline void *__safec_nullable backing_file_security(const struct file *f)
+{
+	return NULL;
+}
+static inline void backing_file_set_security(struct file *f, void *security)
+{
+}
+#endif /* CONFIG_SECURITY */
+
+extern int filp_close(struct file *, fl_owner_t id);
+
+extern struct filename *getname_flags(const char __user *, int);
+extern struct filename *getname_uflags(const char __user *, int);
+static inline struct filename *getname(const char __user *name)
+{
+	return getname_flags(name, 0);
+}
+extern struct filename *getname_kernel(const char *);
+extern struct filename *__getname_maybe_null(const char __user *);
+static inline struct filename *__safec_nullable getname_maybe_null(const char __user *name, int flags)
+{
+	if (!(flags & AT_EMPTY_PATH))
+		return getname(name);
+
+	if (!name)
+		return NULL;
+	return __getname_maybe_null(name);
+}
+extern void putname(struct filename *name);
+DEFINE_FREE(putname, struct filename *, if (!IS_ERR_OR_NULL(_T)) putname(_T))
+
+#define INIT_DELAYED_FILENAME(ptr) \
+	((void)(*(ptr) = (struct delayed_filename){}))
+int delayed_getname(struct delayed_filename *, const char __user *);
+int delayed_getname_uflags(struct delayed_filename *v, const char __user *, int);
+void dismiss_delayed_filename(struct delayed_filename *);
+int putname_to_delayed(struct delayed_filename *, struct filename *);
+struct filename *complete_getname(struct delayed_filename *);
+
+#ifdef __SAFE_C__
+#define __FS_DEFINE_CLASS(_name, _type, _exit, _init, _init_args...)	\
+typedef _type class_##_name##_t;					\
+typedef _type lock_##_name##_t;						\
+__unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
+	__no_context_analysis						\
+{ _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
+static __always_inline _type class_##_name##_constructor(_init_args)	\
+	__no_context_analysis						\
+{ _type t = _init; return t; }
+
+#define __FS_EXTEND_CLASS(_name, ext, _init, _init_args...)		\
+typedef lock_##_name##_t lock_##_name##ext##_t;				\
+typedef class_##_name##_t class_##_name##ext##_t;			\
+__unsafe static __always_inline void class_##_name##ext##_cleanup(const void *p) \
+	__no_context_analysis						\
+{ class_##_name##_t _val; auto __maybe_unused _T = &_val; __safec_cleanup_load(&_val, p, sizeof(_val)); class_##_name##_cleanup(&_val); } \
+static __always_inline class_##_name##_t class_##_name##ext##_constructor(_init_args) \
+	__no_context_analysis						\
+{ class_##_name##_t t = _init; return t; }
+
+__FS_DEFINE_CLASS(filename, struct filename *, putname(_T), getname(p), const char __user *p)
+__FS_EXTEND_CLASS(filename, _kernel, getname_kernel(p), const char *p)
+__FS_EXTEND_CLASS(filename, _flags, getname_flags(p, f), const char __user *p, unsigned int f)
+__FS_EXTEND_CLASS(filename, _uflags, getname_uflags(p, f), const char __user *p, unsigned int f)
+__FS_DEFINE_CLASS(filename_maybe_null, struct filename *__safec_nullable,
+		  if (_T) putname(_T), getname_maybe_null(p, f),
+		  const char __user *p, unsigned int f)
+__FS_EXTEND_CLASS(filename, _complete_delayed, complete_getname(p), struct delayed_filename *p)
+
+#undef __FS_DEFINE_CLASS
+#undef __FS_EXTEND_CLASS
+#else
+DEFINE_CLASS(filename, struct filename *, putname(_T), getname(p), const char __user *p)
+EXTEND_CLASS(filename, _kernel, getname_kernel(p), const char *p)
+EXTEND_CLASS(filename, _flags, getname_flags(p, f), const char __user *p, unsigned int f)
+EXTEND_CLASS(filename, _uflags, getname_uflags(p, f), const char __user *p, unsigned int f)
+EXTEND_CLASS(filename, _maybe_null, getname_maybe_null(p, f), const char __user *p, unsigned int f)
+EXTEND_CLASS(filename, _complete_delayed, complete_getname(p), struct delayed_filename *p)
+#endif
+
+extern int finish_open(struct file *file, struct dentry *dentry,
+			int (*__safec_nullable open)(struct inode *, struct file *));
+extern int finish_no_open(struct file *file, struct dentry *dentry);
+
+/* fs/dcache.c */
+extern void __init vfs_caches_init_early(void);
+extern void __init vfs_caches_init(void);
+
+#define __getname()		kmalloc(PATH_MAX, GFP_KERNEL)
+#define __putname(name)		kfree(name)
+
+void emergency_thaw_all(void);
+extern int sync_filesystem(struct super_block *);
+
+/* fs/char_dev.c */
+#define CHRDEV_MAJOR_MAX 512
+/* Marks the bottom of the first segment of free char majors */
+#define CHRDEV_MAJOR_DYN_END 234
+/* Marks the top and bottom of the second segment of free char majors */
+#define CHRDEV_MAJOR_DYN_EXT_START 511
+#define CHRDEV_MAJOR_DYN_EXT_END 384
+
+extern int alloc_chrdev_region(dev_t *, unsigned, unsigned, const char *);
+extern int register_chrdev_region(dev_t, unsigned, const char *);
+extern int __register_chrdev(unsigned int major, unsigned int baseminor,
+			     unsigned int count, const char *name,
+			     const struct file_operations *fops);
+extern void __unregister_chrdev(unsigned int major, unsigned int baseminor,
+				unsigned int count, const char *name);
+extern void unregister_chrdev_region(dev_t, unsigned);
+extern void chrdev_show(struct seq_file *,off_t);
+
+static inline int register_chrdev(unsigned int major, const char *name,
+				  const struct file_operations *fops)
+{
+	return __register_chrdev(major, 0, 256, name, fops);
+}
+
+static inline void unregister_chrdev(unsigned int major, const char *name)
+{
+	__unregister_chrdev(major, 0, 256, name);
+}
+
+extern void init_special_inode(struct inode *, umode_t, dev_t);
+
+/* Invalid inode operations -- fs/bad_inode.c */
+extern void make_bad_inode(struct inode *);
+extern bool is_bad_inode(struct inode *);
+
+extern int __must_check file_fdatawait_range(struct file *file, loff_t lstart,
+						loff_t lend);
+extern int __must_check file_check_and_advance_wb_err(struct file *file);
+extern int __must_check file_write_and_wait_range(struct file *file,
+						loff_t start, loff_t end);
+int filemap_flush_range(struct address_space *mapping, loff_t start,
+		loff_t end);
+void filemap_dontcache_kick_writeback(struct address_space *mapping);
+
+static inline int file_write_and_wait(struct file *file)
+{
+	return file_write_and_wait_range(file, 0, LLONG_MAX);
+}
+
+extern int vfs_fsync_range(struct file *file, loff_t start, loff_t end,
+			   int datasync);
+extern int vfs_fsync(struct file *file, int datasync);
+
+extern int sync_file_range(struct file *file, loff_t offset, loff_t nbytes,
+				unsigned int flags);
+
+extern void emergency_sync(void);
+extern void emergency_remount(void);
+
+#ifdef CONFIG_BLOCK
+extern int bmap(struct inode *inode, sector_t *block);
+#else
+static inline int bmap(struct inode *inode,  sector_t *block)
+{
+	return -EINVAL;
+}
+#endif
+
+int notify_change(const struct mnt_idmap *, struct dentry *,
+		  struct iattr *, struct delegated_inode *);
+int inode_permission(const struct mnt_idmap *, struct inode *, int);
+int generic_permission(const struct mnt_idmap *, struct inode *, int);
+int __check_sticky(const struct mnt_idmap *idmap, struct inode *dir,
+		   struct inode *inode);
+
+int may_delete_dentry(const struct mnt_idmap *idmap, struct inode *dir,
+		      struct dentry *victim, bool isdir);
+int may_create_dentry(const struct mnt_idmap *idmap,
+		      struct inode *dir, struct dentry *child);
+
+extern int do_pipe_flags(int *, int);
+
+extern ssize_t kernel_read(struct file *, void *, size_t, loff_t *);
+ssize_t __kernel_read(struct file *file, void *buf, size_t count, loff_t *pos);
+extern ssize_t kernel_write(struct file *, const void *, size_t, loff_t *);
+extern ssize_t __kernel_write(struct file *, const void *, size_t, loff_t *);
+extern struct file * open_exec(const char *);
+ 
+/* fs/dcache.c -- generic fs support functions */
+extern bool is_subdir(struct dentry *, struct dentry *);
+extern bool path_is_under(const struct path *, const struct path *);
+u64 vfsmount_to_propagation_flags(struct vfsmount *mnt);
+
+extern char *file_path(struct file *, char *, int);
+
+static inline bool name_is_dot(const char *__safec_counted_by(len) name, size_t len)
+{
+	return unlikely(len == 1 && name[0] == '.');
+}
+
+static inline bool name_is_dotdot(const char *__safec_counted_by(len) name, size_t len)
+{
+	return unlikely(len == 2 && name[0] == '.' && name[1] == '.');
+}
+
+/**
+ * name_is_dot_dotdot - returns true only if @name is "." or ".."
+ * @name: file name to check
+ * @len: length of file name, in bytes
+ */
+static inline bool name_is_dot_dotdot(const char *__safec_counted_by(len) name, size_t len)
+{
+	return len && unlikely(name[0] == '.') &&
+		(len == 1 || (len == 2 && name[1] == '.'));
+}
+
+/**
+ * name_contains_dotdot - check if a file name contains ".." path components
+ * @name: File path string to check
+ * Search for ".." surrounded by either '/' or start/end of string.
+ */
+static inline bool name_contains_dotdot(const char *name)
+{
+	size_t name_len;
+
+	name_len = strlen(name);
+#ifdef __SAFE_C__
+	{
+		const char *__idx = __unsafe_null_terminated_to_indexable(name);
+		return strcmp(name, "..") == 0 ||
+		       strncmp(name, "../", 3) == 0 ||
+		       strstr(name, "/../") != NULL ||
+		       (name_len >= 3 && memcmp(__idx + name_len - 3, "/..", 4) == 0);
+	}
+#else
+	return strcmp(name, "..") == 0 ||
+	       strncmp(name, "../", 3) == 0 ||
+	       strstr(name, "/../") != NULL ||
+	       (name_len >= 3 && strcmp(name + name_len - 3, "/..") == 0);
+#endif
+}
+
+#include <linux/err.h>
+
+/* needed for stackable file system support */
+loff_t default_llseek(struct file *file, loff_t offset, int whence);
+
+loff_t vfs_llseek(struct file *file, loff_t offset, int whence);
+
+int inode_init_always_gfp(struct super_block *sb, struct inode *inode, gfp_t gfp);
+static inline int inode_init_always(struct super_block *sb, struct inode *inode)
+{
+	return inode_init_always_gfp(sb, inode, GFP_NOFS);
+}
+
+void inode_init_once(struct inode *inode);
+void address_space_init_once(struct address_space *mapping);
+struct inode *igrab(struct inode *inode);
+ino_t iunique(struct super_block *sb, ino_t max_reserved);
+int inode_needs_sync(struct inode *inode);
+int inode_just_drop(struct inode *inode);
+void d_mark_dontcache(struct inode *inode);
+
+struct inode *ilookup5_nowait(struct super_block *sb, u64 hashval,
+			      int (*test)(struct inode *, void *), void *data,
+			      bool *isnew);
+struct inode *ilookup5(struct super_block *sb, u64 hashval,
+		       int (*test)(struct inode *, void *), void *data);
+struct inode *ilookup(struct super_block *sb, u64 ino);
+
+struct inode *inode_insert5(struct inode *inode, u64 hashval,
+			    int (*test)(struct inode *, void *),
+			    int (*set)(struct inode *, void *), void *data);
+struct inode *iget5_locked(struct super_block *sb, u64 hashval,
+			   int (*test)(struct inode *, void *),
+			   int (*set)(struct inode *, void *), void *data);
+struct inode *iget5_locked_rcu(struct super_block *sb, u64 hashval,
+			       int (*test)(struct inode *, void *),
+			       int (*set)(struct inode *, void *), void *data);
+struct inode *iget_locked(struct super_block *sb, u64 ino);
+struct inode *find_inode_nowait(struct super_block *sb, u64 hashval,
+				int (*match)(struct inode *, u64, void *),
+				void *data);
+struct inode *find_inode_rcu(struct super_block *sb, u64 hashval,
+			     int (*test)(struct inode *, void *), void *data);
+struct inode *find_inode_by_ino_rcu(struct super_block *sb, u64 ino);
+int insert_inode_locked4(struct inode *inode, u64 hashval,
+			 int (*test)(struct inode *, void *), void *data);
+int insert_inode_locked(struct inode *inode);
+#ifdef CONFIG_DEBUG_LOCK_ALLOC
+void lockdep_annotate_inode_mutex_key(struct inode *inode);
+#else
+static inline void lockdep_annotate_inode_mutex_key(struct inode *inode) { };
+#endif
+void unlock_new_inode(struct inode *inode);
+void discard_new_inode(struct inode *inode);
+unsigned int get_next_ino(void);
+void evict_inodes(struct super_block *sb);
+void dump_mapping(const struct address_space *);
+
+/*
+ * Userspace may rely on the inode number being non-zero. For example, glibc
+ * simply ignores files with zero i_ino in unlink() and other places.
+ *
+ * As an additional complication, if userspace was compiled with
+ * _FILE_OFFSET_BITS=32 on a 64-bit kernel we'll only end up reading out the
+ * lower 32 bits, so we need to check that those aren't zero explicitly. With
+ * _FILE_OFFSET_BITS=64, this may cause some harmless false-negatives, but
+ * better safe than sorry.
+ */
+static inline bool is_zero_ino(ino_t ino)
+{
+	return (u32)ino == 0;
+}
+
+extern void iget_failed(struct inode *);
+extern void clear_inode(struct inode *);
+extern void __destroy_inode(struct inode *);
+struct inode *alloc_inode(struct super_block *sb);
+static inline struct inode *new_inode_pseudo(struct super_block *sb)
+{
+	return alloc_inode(sb);
+}
+extern struct inode *new_inode(struct super_block *sb);
+extern void free_inode_nonrcu(struct inode *inode);
+extern int setattr_should_drop_suidgid(const struct mnt_idmap *, struct inode *);
+extern int file_remove_privs(struct file *);
+int setattr_should_drop_sgid(const struct mnt_idmap *idmap,
+			     const struct inode *inode);
+
+/*
+ * This must be used for allocating filesystems specific inodes to set
+ * up the inode reclaim context correctly.
+ */
+#define alloc_inode_sb(_sb, _cache, _gfp) kmem_cache_alloc_lru(_cache, &_sb->s_inode_lru, _gfp)
+
+void __insert_inode_hash(struct inode *inode, u64 hashval);
+
+void __remove_inode_hash(struct inode *inode);
+
+void inode_sb_list_add(struct inode *inode);
+void inode_lru_list_add(struct inode *inode);
+
+int generic_file_mmap(struct file *, struct vm_area_struct *);
+int generic_file_mmap_prepare(struct vm_area_desc *desc);
+int generic_file_readonly_mmap(struct file *, struct vm_area_struct *);
+int generic_file_readonly_mmap_prepare(struct vm_area_desc *desc);
+extern ssize_t generic_write_checks(struct kiocb *, struct iov_iter *);
+int generic_write_checks_count(struct kiocb *iocb, loff_t *count);
+extern int generic_write_check_limits(struct file *file, loff_t pos,
+		loff_t *count);
+extern int generic_file_rw_checks(struct file *file_in, struct file *file_out);
+ssize_t filemap_read(struct kiocb *iocb, struct iov_iter *to,
+		ssize_t already_read);
+extern ssize_t generic_file_read_iter(struct kiocb *, struct iov_iter *);
+extern ssize_t __generic_file_write_iter(struct kiocb *, struct iov_iter *);
+extern ssize_t generic_file_write_iter(struct kiocb *, struct iov_iter *);
+extern ssize_t generic_file_direct_write(struct kiocb *, struct iov_iter *);
+ssize_t generic_perform_write(struct kiocb *, struct iov_iter *);
+ssize_t direct_write_fallback(struct kiocb *iocb, struct iov_iter *iter,
+		ssize_t direct_written, ssize_t buffered_written);
+
+ssize_t vfs_iter_read(struct file *file, struct iov_iter *iter, loff_t *ppos,
+		rwf_t flags);
+ssize_t vfs_iter_write(struct file *file, struct iov_iter *iter, loff_t *ppos,
+		rwf_t flags);
+ssize_t vfs_iocb_iter_read(struct file *file, struct kiocb *iocb,
+			   struct iov_iter *iter);
+ssize_t vfs_iocb_iter_write(struct file *file, struct kiocb *iocb,
+			    struct iov_iter *iter);
+
+/* fs/splice.c */
+ssize_t filemap_splice_read(struct file *in, loff_t *ppos,
+			    struct pipe_inode_info *pipe,
+			    size_t len, unsigned int flags);
+ssize_t copy_splice_read(struct file *in, loff_t *ppos,
+			 struct pipe_inode_info *pipe,
+			 size_t len, unsigned int flags);
+extern ssize_t iter_file_splice_write(struct pipe_inode_info *,
+		struct file *, loff_t *, size_t, unsigned int);
+
+
+extern void
+file_ra_state_init(struct file_ra_state *ra, struct address_space *mapping);
+extern loff_t noop_llseek(struct file *file, loff_t offset, int whence);
+extern loff_t vfs_setpos(struct file *file, loff_t offset, loff_t maxsize);
+extern loff_t generic_file_llseek(struct file *file, loff_t offset, int whence);
+extern loff_t generic_file_llseek_size(struct file *file, loff_t offset,
+		int whence, loff_t maxsize, loff_t eof);
+loff_t generic_llseek_cookie(struct file *file, loff_t offset, int whence,
+			     u64 *cookie);
+extern loff_t fixed_size_llseek(struct file *file, loff_t offset,
+		int whence, loff_t size);
+extern loff_t no_seek_end_llseek_size(struct file *, loff_t, int, loff_t);
+extern loff_t no_seek_end_llseek(struct file *, loff_t, int);
+int rw_verify_area(int, struct file *, const loff_t *, size_t);
+extern int generic_file_open(struct inode * inode, struct file * filp);
+extern int nonseekable_open(struct inode * inode, struct file * filp);
+extern int stream_open(struct inode * inode, struct file * filp);
+
+#ifdef CONFIG_BLOCK
+typedef void (dio_submit_t)(struct bio *bio, struct inode *inode,
+			    loff_t file_offset);
+
+enum {
+	/* need locking between buffered and direct access */
+	DIO_LOCKING	= 0x01,
+
+	/* filesystem does not support filling holes */
+	DIO_SKIP_HOLES	= 0x02,
+};
+
+ssize_t __blockdev_direct_IO(struct kiocb *iocb, struct inode *inode,
+			     struct block_device *bdev, struct iov_iter *iter,
+			     get_block_t get_block,
+			     dio_iodone_t end_io,
+			     int flags);
+#endif
+
+bool inode_dio_finished(const struct inode *inode);
+void inode_dio_wait(struct inode *inode);
+void inode_dio_wait_interruptible(struct inode *inode);
+
+extern void inode_set_flags(struct inode *inode, unsigned int flags,
+			    unsigned int mask);
+
+#define special_file(m) (S_ISCHR(m)||S_ISBLK(m)||S_ISFIFO(m)||S_ISSOCK(m))
+
+extern int readlink_copy(char __user *, int, const char *, int);
+extern int page_readlink(struct dentry *, char __user *, int);
+extern const char *page_get_link_raw(struct dentry *, struct inode *,
+				     struct delayed_call *);
+extern const char *page_get_link(struct dentry *, struct inode *,
+				 struct delayed_call *);
+extern void page_put_link(void *);
+extern int page_symlink(struct inode *inode, const char *symname, int len);
+extern const struct inode_operations page_symlink_inode_operations;
+extern void kfree_link(void *);
+void fill_mg_cmtime(struct kstat *stat, u32 request_mask, struct inode *inode);
+void generic_fillattr(const struct mnt_idmap *, u32, struct inode *, struct kstat *);
+void generic_fill_statx_attr(struct inode *inode, struct kstat *stat);
+void generic_fill_statx_atomic_writes(struct kstat *stat,
+				      unsigned int unit_min,
+				      unsigned int unit_max,
+				      unsigned int unit_max_opt);
+extern int vfs_getattr_nosec(const struct path *, struct kstat *, u32, unsigned int);
+extern int vfs_getattr(const struct path *, struct kstat *, u32, unsigned int);
+void __inode_add_bytes(struct inode *inode, loff_t bytes);
+void inode_add_bytes(struct inode *inode, loff_t bytes);
+void __inode_sub_bytes(struct inode *inode, loff_t bytes);
+void inode_sub_bytes(struct inode *inode, loff_t bytes);
+loff_t inode_get_bytes(struct inode *inode);
+void inode_set_bytes(struct inode *inode, loff_t bytes);
+const char *simple_get_link(struct dentry *, struct inode *,
+			    struct delayed_call *);
+extern const struct inode_operations simple_symlink_inode_operations;
+
+extern int iterate_dir(struct file *, struct dir_context *);
+
+int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat,
+		int flags);
+int vfs_fstat(int fd, struct kstat *stat);
+
+static inline int vfs_stat(const char __user *filename, struct kstat *stat)
+{
+	return vfs_fstatat(AT_FDCWD, filename, stat, 0);
+}
+static inline int vfs_lstat(const char __user *name, struct kstat *stat)
+{
+	return vfs_fstatat(AT_FDCWD, name, stat, AT_SYMLINK_NOFOLLOW);
+}
+
+extern const char *vfs_get_link(struct dentry *, struct delayed_call *);
+extern int vfs_readlink(struct dentry *, char __user *, int);
+
+extern struct file_system_type *get_filesystem(struct file_system_type *fs);
+extern void put_filesystem(struct file_system_type *fs);
+extern struct file_system_type *get_fs_type(const char *name);
+extern void drop_super(struct super_block *sb);
+extern void drop_super_exclusive(struct super_block *sb);
+extern void iterate_supers(void (*f)(struct super_block *, void *), void *arg);
+extern void iterate_supers_type(struct file_system_type *,
+			        void (*)(struct super_block *, void *), void *);
+void filesystems_freeze(bool freeze_all);
+void filesystems_thaw(void);
+
+void end_dirop(struct dentry *de);
+
+extern int dcache_dir_open(struct inode *, struct file *);
+extern int dcache_dir_close(struct inode *, struct file *);
+extern loff_t dcache_dir_lseek(struct file *, loff_t, int);
+extern int dcache_readdir(struct file *, struct dir_context *);
+extern int simple_setattr(const struct mnt_idmap *, struct dentry *,
+			  struct iattr *);
+extern int simple_getattr(const struct mnt_idmap *, const struct path *,
+			  struct kstat *, u32, unsigned int);
+extern int simple_statfs(struct dentry *, struct kstatfs *);
+extern int simple_open(struct inode *inode, struct file *file);
+extern int simple_link(struct dentry *, struct inode *, struct dentry *);
+extern int simple_unlink(struct inode *, struct dentry *);
+extern int simple_rmdir(struct inode *, struct dentry *);
+extern void __simple_unlink(struct inode *, struct dentry *);
+extern void __simple_rmdir(struct inode *, struct dentry *);
+void simple_rename_timestamp(struct inode *old_dir, struct dentry *old_dentry,
+			     struct inode *new_dir, struct dentry *new_dentry);
+extern int simple_rename_exchange(struct inode *old_dir, struct dentry *old_dentry,
+				  struct inode *new_dir, struct dentry *new_dentry);
+extern int simple_rename(const struct mnt_idmap *, struct inode *,
+			 struct dentry *, struct inode *, struct dentry *,
+			 unsigned int);
+extern void simple_recursive_removal(struct dentry *,
+                              void (*callback)(struct dentry *));
+extern void simple_remove_by_name(struct dentry *, const char *,
+                              void (*callback)(struct dentry *));
+extern void locked_recursive_removal(struct dentry *,
+                              void (*callback)(struct dentry *));
+extern int noop_fsync(struct file *, loff_t, loff_t, int);
+extern ssize_t noop_direct_IO(struct kiocb *iocb, struct iov_iter *iter);
+extern int simple_empty(struct dentry *);
+extern int always_delete_dentry(const struct dentry *);
+extern struct inode *alloc_anon_inode(struct super_block *);
+struct inode *anon_inode_make_secure_inode(struct super_block *sb, const char *name,
+					   const struct inode *context_inode);
+
+extern struct dentry *simple_lookup(struct inode *, struct dentry *, unsigned int flags);
+extern ssize_t generic_read_dir(struct file *, char __user *, size_t, loff_t *);
+extern const struct inode_operations simple_dir_inode_operations;
+extern void make_empty_dir_inode(struct inode *inode);
+extern bool is_empty_dir_inode(struct inode *inode);
+struct dentry *d_alloc_name(struct dentry *, const char *);
+extern int simple_fill_super(struct super_block *, unsigned long,
+			     const struct tree_descr *);
+struct dentry *simple_start_creating(struct dentry *, const char *);
+void simple_done_creating(struct dentry *);
+
+extern ssize_t simple_read_from_buffer(void __user *to, size_t count,
+			loff_t *ppos, const void *from, size_t available);
+extern ssize_t simple_write_to_buffer(void *to, size_t available, loff_t *ppos,
+		const void __user *from, size_t count);
+
+struct offset_ctx {
+	struct maple_tree	mt;
+	unsigned long		next_offset;
+};
+
+void simple_offset_init(struct offset_ctx *octx, struct inode *dir);
+int simple_offset_add(struct offset_ctx *octx, struct dentry *dentry);
+void simple_offset_remove(struct offset_ctx *octx, struct dentry *dentry);
+void simple_offset_rename(struct inode *old_dir, struct dentry *old_dentry,
+			 struct inode *new_dir, struct dentry *new_dentry);
+int simple_offset_rename_exchange(struct inode *old_dir,
+				  struct dentry *old_dentry,
+				  struct inode *new_dir,
+				  struct dentry *new_dentry);
+void simple_offset_destroy(struct offset_ctx *octx);
+
+extern int simple_fsync_noflush(struct file *, loff_t, loff_t, int);
+extern int simple_fsync(struct file *, loff_t, loff_t, int);
+
+extern int generic_check_addressable(unsigned, u64);
+
+extern void generic_set_sb_d_ops(struct super_block *sb);
+extern int generic_ci_match(const struct inode *parent,
+			    const struct qstr *name,
+			    const struct qstr *folded_name,
+			    const u8 *de_name, u32 de_name_len);
+
+#if IS_ENABLED(CONFIG_UNICODE)
+int generic_ci_d_hash(const struct dentry *dentry, struct qstr *str);
+int generic_ci_d_compare(const struct dentry *dentry, unsigned int len,
+			 const char *str, const struct qstr *name);
+#endif
+
+int may_setattr(const struct mnt_idmap *idmap, struct inode *inode,
+		unsigned int ia_valid);
+int setattr_prepare(const struct mnt_idmap *, struct dentry *, struct iattr *);
+extern int inode_newsize_ok(const struct inode *, loff_t offset);
+void setattr_copy(const struct mnt_idmap *, struct inode *inode,
+		  const struct iattr *attr);
+
+extern int file_update_time(struct file *file);
+
+/* Transaction based IO helpers */
+
+/*
+ * An argresp is stored in an allocated page and holds the
+ * size of the argument or response, along with its content
+ */
+struct simple_transaction_argresp {
+	ssize_t size;
+	char data[];
+};
+
+#define SIMPLE_TRANSACTION_LIMIT (PAGE_SIZE - sizeof(struct simple_transaction_argresp))
+
+char *simple_transaction_get(struct file *file, const char __user *buf,
+				size_t size);
+ssize_t simple_transaction_read(struct file *file, char __user *buf,
+				size_t size, loff_t *pos);
+int simple_transaction_release(struct inode *inode, struct file *file);
+
+void simple_transaction_set(struct file *file, size_t n);
+
+/*
+ * simple attribute files
+ *
+ * These attributes behave similar to those in sysfs:
+ *
+ * Writing to an attribute immediately sets a value, an open file can be
+ * written to multiple times.
+ *
+ * Reading from an attribute creates a buffer from the value that might get
+ * read with multiple read calls. When the attribute has been read
+ * completely, no further read calls are possible until the file is opened
+ * again.
+ *
+ * All attributes contain a text representation of a numeric value
+ * that are accessed with the get() and set() functions.
+ */
+#define DEFINE_SIMPLE_ATTRIBUTE_XSIGNED(__fops, __get, __set, __fmt, __is_signed)	\
+static int __fops ## _open(struct inode *inode, struct file *file)	\
+{									\
+	__simple_attr_check_format(__fmt, 0ull);			\
+	return simple_attr_open(inode, file, __get, __set, __fmt);	\
+}									\
+static const struct file_operations __fops = {				\
+	.owner	 = THIS_MODULE,						\
+	.open	 = __fops ## _open,					\
+	.release = simple_attr_release,					\
+	.read	 = simple_attr_read,					\
+	.write	 = (__is_signed) ? simple_attr_write_signed : simple_attr_write,	\
+	.llseek	 = generic_file_llseek,					\
+}
+
+#define DEFINE_SIMPLE_ATTRIBUTE(__fops, __get, __set, __fmt)		\
+	DEFINE_SIMPLE_ATTRIBUTE_XSIGNED(__fops, __get, __set, __fmt, false)
+
+#define DEFINE_SIMPLE_ATTRIBUTE_SIGNED(__fops, __get, __set, __fmt)	\
+	DEFINE_SIMPLE_ATTRIBUTE_XSIGNED(__fops, __get, __set, __fmt, true)
+
+static inline __printf(1, 2)
+void __simple_attr_check_format(const char *fmt, ...)
+{
+	/* don't do anything, just let the compiler check the arguments; */
+}
+
+int simple_attr_open(struct inode *inode, struct file *file,
+		     int (*get)(void *, u64 *), int (*set)(void *, u64),
+		     const char *fmt);
+int simple_attr_release(struct inode *inode, struct file *file);
+ssize_t simple_attr_read(struct file *file, char __user *buf,
+			 size_t len, loff_t *ppos);
+ssize_t simple_attr_write(struct file *file, const char __user *buf,
+			  size_t len, loff_t *ppos);
+ssize_t simple_attr_write_signed(struct file *file, const char __user *buf,
+				 size_t len, loff_t *ppos);
+
+int __init list_bdev_fs_names(char *buf, size_t size);
+
+#define __FMODE_EXEC		((__force int) FMODE_EXEC)
+
+#define ACC_MODE(x) ("\004\002\006\006"[(x)&O_ACCMODE])
+#define OPEN_FMODE(flag) ((__force fmode_t)((flag + 1) & O_ACCMODE))
+
+static inline bool is_sxid(umode_t mode)
+{
+	return mode & (S_ISUID | S_ISGID);
+}
+
+static inline bool dir_emit(struct dir_context *ctx,
+			    const char *name, int namelen,
+			    u64 ino, unsigned type)
+{
+	unsigned int dt_mask = S_DT_MASK | ctx->dt_flags_mask;
+
+	return ctx->actor(ctx, name, namelen, ctx->pos, ino, type & dt_mask);
+}
+
+extern bool path_noexec(const struct path *path);
+extern void inode_nohighmem(struct inode *inode);
+
+/* mm/fadvise.c */
+extern int vfs_fadvise(struct file *file, loff_t offset, loff_t len,
+		       int advice);
+extern int generic_fadvise(struct file *file, loff_t offset, loff_t len,
+			   int advice);
+
+int generic_atomic_write_valid(struct kiocb *iocb, struct iov_iter *iter);
+
+static inline bool extensible_ioctl_valid(unsigned int cmd_a,
+					  unsigned int cmd_b, size_t min_size)
+{
+	if (_IOC_DIR(cmd_a) != _IOC_DIR(cmd_b))
+		return false;
+	if (_IOC_TYPE(cmd_a) != _IOC_TYPE(cmd_b))
+		return false;
+	if (_IOC_NR(cmd_a) != _IOC_NR(cmd_b))
+		return false;
+	if (_IOC_SIZE(cmd_a) < min_size)
+		return false;
+	return true;
+}
+
+#ifdef __SAFE_C__
+/*
+ * Pointer-heavy VFS core structures with unions/backpointers (iattr, kiocb,
+ * address_space, inode, file, file_operations, file_system_type, filename,
+ * etc.), ** API prototypes, global operations/kobject declarations, and their
+ * inline accessors are isolated here under legacy mode while keeping all
+ * checked VFS prototypes and helpers above.
+ */
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * This is the Inode Attributes structure, used for notify_change().  It
+ * uses the above definitions as flags, to know which values have changed.
+ * Also, in this manner, a Filesystem can look at only the values it cares
+ * about.  Basically, these are the attributes that the VFS layer can
+ * request to change from the FS layer.
+ *
+ * Derek Atkins <warlord@MIT.EDU> 94-10-20
+ */
+struct iattr {
+	unsigned int	ia_valid;
+	umode_t		ia_mode;
+	/*
+	 * The two anonymous unions wrap structures with the same member.
+	 *
+	 * Filesystems raising FS_ALLOW_IDMAP need to use ia_vfs{g,u}id which
+	 * are a dedicated type requiring the filesystem to use the dedicated
+	 * helpers. Other filesystem can continue to use ia_{g,u}id until they
+	 * have been ported.
+	 *
+	 * They always contain the same value. In other words FS_ALLOW_IDMAP
+	 * pass down the same value on idmapped mounts as they would on regular
+	 * mounts.
+	 */
+	union {
+		kuid_t		ia_uid;
+		vfsuid_t	ia_vfsuid;
+	};
+	union {
+		kgid_t		ia_gid;
+		vfsgid_t	ia_vfsgid;
+	};
+	loff_t		ia_size;
+	struct timespec64 ia_atime;
+	struct timespec64 ia_mtime;
+	struct timespec64 ia_ctime;
+
+	/*
+	 * Not an attribute, but an auxiliary info for filesystems wanting to
+	 * implement an ftruncate() like method.  NOTE: filesystem should
+	 * check for (ia_valid & ATTR_FILE), and not for (ia_file != NULL).
+	 */
+	struct file	*ia_file;
+};
+
+struct kiocb {
+	struct file		*ki_filp;
+	loff_t			ki_pos;
+	void (*ki_complete)(struct kiocb *iocb, long ret);
+	void			*private;
+	int			ki_flags;
+	u16			ki_ioprio; /* See linux/ioprio.h */
+	u8			ki_write_stream;
+
+	/*
+	 * Only used for async buffered reads, where it denotes the page
+	 * waitqueue associated with completing the read.
+	 * Valid IFF IOCB_WAITQ is set.
+	 */
+	struct wait_page_queue	*ki_waitq;
+};
+
+static inline bool is_sync_kiocb(struct kiocb *kiocb)
+{
+	return kiocb->ki_complete == NULL;
+}
+
+struct address_space_operations {
+	int (*__safec_nullable read_folio)(struct file *, struct folio *);
+
+	/* Write back some dirty pages from this mapping. */
+	int (*__safec_nullable writepages)(struct address_space *, struct writeback_control *);
+
+	/* Mark a folio dirty.  Return true if this dirtied it */
+	bool (*__safec_nullable dirty_folio)(struct address_space *, struct folio *);
+
+	void (*__safec_nullable readahead)(struct readahead_control *);
+
+	int (*__safec_nullable write_begin)(const struct kiocb *, struct address_space *mapping,
+				loff_t pos, unsigned len,
+				struct folio **foliop, void **fsdata);
+	int (*__safec_nullable write_end)(const struct kiocb *, struct address_space *mapping,
+				loff_t pos, unsigned len, unsigned copied,
+				struct folio *folio, void *fsdata);
+
+	/* Unfortunately this kludge is needed for FIBMAP. Don't use it */
+	sector_t (*__safec_nullable bmap)(struct address_space *, sector_t);
+	void (*__safec_nullable invalidate_folio) (struct folio *, size_t offset, size_t len);
+	bool (*__safec_nullable release_folio)(struct folio *, gfp_t);
+	void (*__safec_nullable free_folio)(struct folio *folio);
+	ssize_t (*__safec_nullable direct_IO)(struct kiocb *, struct iov_iter *iter);
+	/*
+	 * migrate the contents of a folio to the specified target. If
+	 * migrate_mode is MIGRATE_ASYNC, it must not block.
+	 */
+	int (*__safec_nullable migrate_folio)(struct address_space *, struct folio *dst,
+			struct folio *src, enum migrate_mode);
+	int (*__safec_nullable launder_folio)(struct folio *);
+	bool (*__safec_nullable is_partially_uptodate) (struct folio *, size_t from,
+			size_t count);
+	void (*__safec_nullable is_dirty_writeback) (struct folio *, bool *dirty, bool *wb);
+	int (*__safec_nullable error_remove_folio)(struct address_space *, struct folio *);
+
+	/* swapfile support */
+	int (*__safec_nullable swap_activate)(struct swap_info_struct *sis, struct file *file,
+				sector_t *span);
+	void (*__safec_nullable swap_deactivate)(struct file *file);
+};
+
+extern const struct address_space_operations empty_aops;
+
+/* Structure for tracking metadata buffer heads associated with the mapping */
+struct mapping_metadata_bhs {
+	struct address_space *mapping;	/* Mapping bhs are associated with */
+	spinlock_t lock;	/* Lock protecting bh list */
+	struct list_head list;	/* The list of bhs (b_assoc_buffers) */
+};
+
+/**
+ * struct address_space - Contents of a cacheable, mappable object.
+ * @host: Owner, either the inode or the block_device.
+ * @i_pages: Cached pages.
+ * @invalidate_lock: Guards coherency between page cache contents and
+ *   file offset->disk block mappings in the filesystem during invalidates.
+ *   It is also used to block modification of page cache contents through
+ *   memory mappings.
+ * @gfp_mask: Memory allocation flags to use for allocating pages.
+ * @i_mmap_writable: Number of VM_SHARED, VM_MAYWRITE mappings.
+ * @i_mmap: Tree of private and shared mappings.
+ * @i_mmap_rwsem: Protects @i_mmap and @i_mmap_writable.
+ * @nrpages: Number of page entries, protected by the i_pages lock.
+ * @writeback_index: Writeback starts here.
+ * @a_ops: Methods.
+ * @flags: Error bits and flags (AS_*).
+ * @wb_err: The most recent error which has occurred.
+ * @i_private_lock: For use by the owner of the address_space.
+ */
+struct address_space {
+	struct inode		*host;
+	struct xarray		i_pages;
+	struct rw_semaphore	invalidate_lock;
+	gfp_t			gfp_mask;
+	atomic_t		i_mmap_writable;
+	struct rb_root_cached	i_mmap;
+	unsigned long		nrpages;
+	pgoff_t			writeback_index;
+	const struct address_space_operations *a_ops;
+	unsigned long		flags;
+	errseq_t		wb_err;
+	spinlock_t		i_private_lock;
+	struct rw_semaphore	i_mmap_rwsem;
+} __attribute__((aligned(sizeof(long)))) __randomize_layout;
+	/*
+	 * On most architectures that alignment is already the case; but
+	 * must be enforced here for CRIS, to let the least significant bit
+	 * of struct folio's "mapping" pointer be used for FOLIO_MAPPING_ANON.
+	 */
+
+/*
+ * Returns true if any of the pages in the mapping are marked with the tag.
+ */
+static inline bool mapping_tagged(const struct address_space *mapping, xa_mark_t tag)
+{
+	return xa_marked(&mapping->i_pages, tag);
+}
+
+static inline void i_mmap_lock_write(struct address_space *mapping)
+{
+	down_write(&mapping->i_mmap_rwsem);
+}
+
+static inline int i_mmap_trylock_write(struct address_space *mapping)
+{
+	return down_write_trylock(&mapping->i_mmap_rwsem);
+}
+
+static inline void i_mmap_unlock_write(struct address_space *mapping)
+{
+	up_write(&mapping->i_mmap_rwsem);
+}
+
+static inline int i_mmap_trylock_read(struct address_space *mapping)
+{
+	return down_read_trylock(&mapping->i_mmap_rwsem);
+}
+
+static inline void i_mmap_lock_read(struct address_space *mapping)
+{
+	down_read(&mapping->i_mmap_rwsem);
+}
+
+static inline void i_mmap_unlock_read(struct address_space *mapping)
+{
+	up_read(&mapping->i_mmap_rwsem);
+}
+
+static inline void i_mmap_assert_locked(struct address_space *mapping)
+{
+	lockdep_assert_held(&mapping->i_mmap_rwsem);
+}
+
+static inline void i_mmap_assert_write_locked(struct address_space *mapping)
+{
+	lockdep_assert_held_write(&mapping->i_mmap_rwsem);
+}
+
+/*
+ * Might pages of this file be mapped into userspace?
+ */
+static inline int mapping_mapped(const struct address_space *mapping)
+{
+	return	!RB_EMPTY_ROOT(&mapping->i_mmap.rb_root);
+}
+
+/*
+ * Might pages of this file have been modified in userspace?
+ * Note that i_mmap_writable counts all VM_SHARED, VM_MAYWRITE vmas: do_mmap
+ * marks vma as VM_SHARED if it is shared, and the file was opened for
+ * writing i.e. vma may be mprotected writable even if now readonly.
+ *
+ * If i_mmap_writable is negative, no new writable mappings are allowed. You
+ * can only deny writable mappings, if none exists right now.
+ */
+static inline int mapping_writably_mapped(const struct address_space *mapping)
+{
+	return atomic_read(&mapping->i_mmap_writable) > 0;
+}
+
+static inline int mapping_map_writable(struct address_space *mapping)
+{
+	return atomic_inc_unless_negative(&mapping->i_mmap_writable) ?
+		0 : -EPERM;
+}
+
+static inline void mapping_unmap_writable(struct address_space *mapping)
+{
+	atomic_dec(&mapping->i_mmap_writable);
+}
+
+static inline int mapping_deny_writable(struct address_space *mapping)
+{
+	return atomic_dec_unless_positive(&mapping->i_mmap_writable) ?
+		0 : -EBUSY;
+}
+
+static inline void mapping_allow_writable(struct address_space *mapping)
+{
+	atomic_inc(&mapping->i_mmap_writable);
+}
 
 /*
  * Keep mostly read-only and often accessed (especially for
@@ -972,22 +2346,11 @@ static inline void inode_set_cached_link(struct inode *inode, char *link, int li
 	inode->i_opflags |= IOP_CACHED_LINK;
 }
 
-/*
- * Get bit address from inode->i_state to use with wait_var_event()
- * infrastructre.
- */
-#define inode_state_wait_address(inode, bit) ((char *)&(inode)->i_state + (bit))
-
-struct wait_queue_head *inode_bit_waitqueue(struct wait_bit_queue_entry *wqe,
-					    struct inode *inode, u32 bit);
-
 static inline void inode_wake_up_bit(struct inode *inode, u32 bit)
 {
 	/* Caller is responsible for correct memory barriers. */
 	wake_up_var(inode_state_wait_address(inode, bit));
 }
-
-struct timespec64 timestamp_truncate(struct timespec64 t, struct inode *inode);
 
 static inline unsigned int i_blocksize(const struct inode *node)
 {
@@ -1009,34 +2372,6 @@ static inline void inode_fake_hash(struct inode *inode)
 {
 	hlist_add_fake(&inode->i_hash);
 }
-
-void wait_on_new_inode(struct inode *inode);
-
-/*
- * inode->i_rwsem nesting subclasses for the lock validator:
- *
- * 0: the object of the current VFS operation
- * 1: parent
- * 2: child/target
- * 3: xattr
- * 4: second non-directory
- * 5: second parent (when locking independent directories in rename)
- *
- * I_MUTEX_NONDIR2 is for certain operations (such as rename) which lock two
- * non-directories at once.
- *
- * The locking order between these classes is
- * parent[2] -> child -> grandchild -> normal -> xattr -> second non-directory
- */
-enum inode_i_mutex_lock_class
-{
-	I_MUTEX_NORMAL,
-	I_MUTEX_PARENT,
-	I_MUTEX_CHILD,
-	I_MUTEX_XATTR,
-	I_MUTEX_NONDIR2,
-	I_MUTEX_PARENT2,
-};
 
 static inline void inode_lock(struct inode *inode)
 {
@@ -1120,15 +2455,6 @@ static inline void filemap_invalidate_unlock_shared(
 	up_read(&mapping->invalidate_lock);
 }
 
-void lock_two_nondirectories(struct inode *, struct inode*);
-void unlock_two_nondirectories(struct inode *, struct inode*);
-
-void filemap_invalidate_lock_two(struct address_space *mapping1,
-				 struct address_space *mapping2);
-void filemap_invalidate_unlock_two(struct address_space *mapping1,
-				   struct address_space *mapping2);
-
-
 /*
  * NOTE: in a 32bit arch with a preemptable kernel and
  * an UP compile the i_size_read/write must be atomic
@@ -1210,40 +2536,6 @@ struct fown_struct {
 };
 
 /**
- * struct file_ra_state - Track a file's readahead state.
- * @start: Where the most recent readahead started.
- * @size: Number of pages read in the most recent readahead.
- * @async_size: Numer of pages that were/are not needed immediately
- *      and so were/are genuinely "ahead".  Start next readahead when
- *      the first of these pages is accessed.
- * @ra_pages: Maximum size of a readahead request, copied from the bdi.
- * @order: Preferred folio order used for most recent readahead.
- * @mmap_miss: How many mmap accesses missed in the page cache.
- * @prev_pos: The last byte in the most recent read request.
- *
- * When this structure is passed to ->readahead(), the "most recent"
- * readahead means the current readahead.
- */
-struct file_ra_state {
-	pgoff_t start;
-	unsigned int size;
-	unsigned int async_size;
-	unsigned int ra_pages;
-	unsigned short order;
-	unsigned short mmap_miss;
-	loff_t prev_pos;
-};
-
-/*
- * Check if @index falls in the readahead windows.
- */
-static inline int ra_has_index(struct file_ra_state *ra, pgoff_t index)
-{
-	return (index >= ra->start &&
-		index <  ra->start + ra->size);
-}
-
-/**
  * struct file - Represents a file
  * @f_lock: Protects f_ep, f_flags. Must not be taken from IRQ context.
  * @f_mode: FMODE_* flags often used in hotpaths
@@ -1319,13 +2611,6 @@ struct file {
 } __randomize_layout
   __attribute__((aligned(4)));	/* lest something weird decides that 2 is OK */
 
-struct file_handle {
-	__u32 handle_bytes;
-	int handle_type;
-	/* file identifier */
-	unsigned char f_handle[] __counted_by(handle_bytes);
-};
-
 static inline struct file *get_file(struct file *f)
 {
 	file_ref_inc(&f->f_ref);
@@ -1335,37 +2620,10 @@ static inline struct file *get_file(struct file *f)
 struct file *get_file_rcu(struct file __rcu **f);
 struct file *get_file_active(struct file **f);
 
-#define file_count(f)	file_ref_read(&(f)->f_ref)
-
-#define	MAX_NON_LFS	((1UL<<31) - 1)
-
-/* Page cache limit. The filesystems should put that into their s_maxbytes 
-   limits, otherwise bad things can happen in VM. */ 
-#if BITS_PER_LONG==32
-#define MAX_LFS_FILESIZE	((loff_t)ULONG_MAX << PAGE_SHIFT)
-#elif BITS_PER_LONG==64
-#define MAX_LFS_FILESIZE 	((loff_t)LLONG_MAX)
-#endif
-
-/* legacy typedef, should eventually be removed */
-typedef void *fl_owner_t;
-
-struct file_lock;
-struct file_lease;
-
-/* The following constant reflects the upper bound of the file/locking space */
-#ifndef OFFSET_MAX
-#define OFFSET_MAX	type_max(loff_t)
-#define OFFT_OFFSET_MAX	type_max(off_t)
-#endif
-
-int file_f_owner_allocate(struct file *file);
 static inline struct fown_struct *file_f_owner(const struct file *file)
 {
 	return READ_ONCE(file->f_owner);
 }
-
-extern void send_sigio(struct fown_struct *fown, int fd, int band);
 
 static inline struct inode *file_inode(const struct file *f)
 {
@@ -1399,33 +2657,13 @@ struct fasync_struct {
 	struct rcu_head		fa_rcu;
 };
 
-#define FASYNC_MAGIC 0x4601
-
 /* SMP safe fasync helpers: */
 extern int fasync_helper(int, struct file *, int, struct fasync_struct **);
 extern struct fasync_struct *fasync_insert_entry(int, struct file *, struct fasync_struct **, struct fasync_struct *);
 extern int fasync_remove_entry(struct file *, struct fasync_struct **);
-extern struct fasync_struct *fasync_alloc(void);
-extern void fasync_free(struct fasync_struct *);
 
 /* can be called from interrupts */
 extern void kill_fasync(struct fasync_struct **, int, int);
-
-extern void __f_setown(struct file *filp, struct pid *, enum pid_type, int force);
-extern int f_setown(struct file *filp, int who, int force);
-extern void f_delown(struct file *filp);
-extern pid_t f_getown(struct file *filp);
-extern int send_sigurg(struct file *file);
-
-/*
- *	Umount options
- */
-
-#define MNT_FORCE	0x00000001	/* Attempt to forcibily umount */
-#define MNT_DETACH	0x00000002	/* Just detach from the tree */
-#define MNT_EXPIRE	0x00000004	/* Mark for expiry */
-#define UMOUNT_NOFOLLOW	0x00000008	/* Don't follow symlink on umount */
-#define UMOUNT_UNUSED	0x80000000	/* Flag guaranteed to be unused */
 
 static inline struct user_namespace *i_user_ns(const struct inode *inode)
 {
@@ -1617,11 +2855,6 @@ static inline bool fsuidgid_has_mapping(struct super_block *sb,
 	       kgid_has_mapping(fs_userns, kgid);
 }
 
-struct timespec64 current_time(struct inode *inode);
-struct timespec64 inode_set_ctime_current(struct inode *inode);
-struct timespec64 inode_set_ctime_deleg(struct inode *inode,
-					struct timespec64 update);
-
 static inline time64_t inode_get_atime_sec(const struct inode *inode)
 {
 	return READ_ONCE(inode->i_atime_sec);
@@ -1690,17 +2923,6 @@ static inline struct timespec64 inode_set_mtime(struct inode *inode,
 	return inode_set_mtime_to_ts(inode, ts);
 }
 
-/*
- * Multigrain timestamps
- *
- * Conditionally use fine-grained ctime and mtime timestamps when there
- * are users actively observing them via getattr. The primary use-case
- * for this is NFS clients that use the ctime to distinguish between
- * different states of the file, and that are often fooled by multiple
- * operations that occur in the same coarse-grained timer tick.
- */
-#define I_CTIME_QUERIED		((u32)BIT(31))
-
 static inline time64_t inode_get_ctime_sec(const struct inode *inode)
 {
 	return READ_ONCE(inode->i_ctime_sec);
@@ -1718,27 +2940,6 @@ static inline struct timespec64 inode_get_ctime(const struct inode *inode)
 
 	return ts;
 }
-
-struct timespec64 inode_set_ctime_to_ts(struct inode *inode, struct timespec64 ts);
-
-/**
- * inode_set_ctime - set the ctime in the inode
- * @inode: inode in which to set the ctime
- * @sec: tv_sec value to set
- * @nsec: tv_nsec value to set
- *
- * Set the ctime in @inode to { @sec, @nsec }
- */
-static inline struct timespec64 inode_set_ctime(struct inode *inode,
-						time64_t sec, long nsec)
-{
-	struct timespec64 ts = { .tv_sec  = sec,
-				 .tv_nsec = nsec };
-
-	return inode_set_ctime_to_ts(inode, ts);
-}
-
-struct timespec64 simple_inode_init_ts(struct inode *inode);
 
 static inline int inode_time_dirty_flag(struct inode *inode)
 {
@@ -1781,27 +2982,6 @@ static inline bool file_write_not_started(const struct file *file)
 	return sb_write_not_started(file_inode(file)->i_sb);
 }
 
-bool inode_owner_or_capable(const struct mnt_idmap *idmap,
-			    const struct inode *inode);
-
-/*
- * VFS helper functions..
- */
-int vfs_create(const struct mnt_idmap *, struct dentry *, umode_t,
-	       struct delegated_inode *);
-struct dentry *vfs_mkdir(const struct mnt_idmap *, struct inode *,
-			 struct dentry *, umode_t, struct delegated_inode *);
-int vfs_mknod(const struct mnt_idmap *, struct inode *, struct dentry *,
-	      umode_t, dev_t, struct delegated_inode *__safec_nullable);
-int vfs_symlink(const struct mnt_idmap *, struct inode *,
-		struct dentry *, const char *, struct delegated_inode *);
-int vfs_link(struct dentry *, const struct mnt_idmap *, struct inode *,
-	     struct dentry *, struct delegated_inode *);
-int vfs_rmdir(const struct mnt_idmap *, struct inode *, struct dentry *,
-	      struct delegated_inode *);
-int vfs_unlink(const struct mnt_idmap *, struct inode *, struct dentry *,
-	       struct delegated_inode *);
-
 /**
  * struct renamedata - contains all information required for renaming
  * @mnt_idmap:     idmap of the mount in which the rename is happening.
@@ -1821,127 +3001,6 @@ struct renamedata {
 	struct delegated_inode *delegated_inode;
 	unsigned int flags;
 } __randomize_layout;
-
-int vfs_rename(struct renamedata *);
-
-static inline int vfs_whiteout(const struct mnt_idmap *idmap,
-			       struct inode *dir, struct dentry *dentry)
-{
-	return vfs_mknod(idmap, dir, dentry, S_IFCHR | WHITEOUT_MODE,
-			 WHITEOUT_DEV, NULL);
-}
-
-struct file *kernel_tmpfile_open(const struct mnt_idmap *idmap,
-				 const struct path *parentpath,
-				 umode_t mode, int open_flag,
-				 const struct cred *cred);
-struct file *kernel_file_open(const struct path *path, int flags,
-			      const struct cred *cred);
-
-int vfs_mkobj(struct dentry *, umode_t,
-		int (*f)(struct dentry *, umode_t, void *),
-		void *);
-
-int vfs_fchown(struct file *file, uid_t user, gid_t group);
-int vfs_fchmod(struct file *file, umode_t mode);
-int vfs_utimes(const struct path *path, struct timespec64 *times);
-
-#ifdef CONFIG_COMPAT
-extern long compat_ptr_ioctl(struct file *file, unsigned int cmd,
-					unsigned long arg);
-#else
-#define compat_ptr_ioctl NULL
-#endif
-
-/*
- * VFS file helper functions.
- */
-void inode_init_owner(const struct mnt_idmap *idmap, struct inode *inode,
-		      const struct inode *__safec_nullable dir, umode_t mode);
-extern bool may_open_dev(const struct path *path);
-umode_t mode_strip_sgid(const struct mnt_idmap *idmap,
-			const struct inode *dir, umode_t mode);
-bool in_group_or_capable(const struct mnt_idmap *idmap,
-			 const struct inode *inode, vfsgid_t vfsgid);
-
-/*
- * This is the "filldir" function type, used by readdir() to let
- * the kernel specify what kind of dirent layout it wants to have.
- * This allows the kernel to read directories into kernel space or
- * to have different dirent layouts depending on the binary type.
- * Return 'true' to keep going and 'false' if there are no more entries.
- */
-struct dir_context;
-typedef bool (*filldir_t)(struct dir_context *, const char *, int, loff_t, u64,
-			 unsigned);
-
-struct dir_context {
-	filldir_t actor;
-	loff_t pos;
-	/*
-	 * Filesystems MUST NOT MODIFY count, but may use as a hint:
-	 * 0	    unknown
-	 * > 0      space in buffer (assume at least one entry)
-	 * INT_MAX  unlimited
-	 */
-	int count;
-	/* @actor supports these flags in d_type high bits */
-	unsigned int dt_flags_mask;
-};
-
-/* If OR-ed with d_type, pending signals are not checked */
-#define FILLDIR_FLAG_NOINTR	0x1000
-
-/*
- * These flags let !MMU mmap() govern direct device mapping vs immediate
- * copying more easily for MAP_PRIVATE, especially for ROM filesystems.
- *
- * NOMMU_MAP_COPY:	Copy can be mapped (MAP_PRIVATE)
- * NOMMU_MAP_DIRECT:	Can be mapped directly (MAP_SHARED)
- * NOMMU_MAP_READ:	Can be mapped for reading
- * NOMMU_MAP_WRITE:	Can be mapped for writing
- * NOMMU_MAP_EXEC:	Can be mapped for execution
- */
-#define NOMMU_MAP_COPY		0x00000001
-#define NOMMU_MAP_DIRECT	0x00000008
-#define NOMMU_MAP_READ		VM_MAYREAD
-#define NOMMU_MAP_WRITE		VM_MAYWRITE
-#define NOMMU_MAP_EXEC		VM_MAYEXEC
-
-#define NOMMU_VMFLAGS \
-	(NOMMU_MAP_READ | NOMMU_MAP_WRITE | NOMMU_MAP_EXEC)
-
-/*
- * These flags control the behavior of the remap_file_range function pointer.
- * If it is called with len == 0 that means "remap to end of source file".
- * See Documentation/filesystems/vfs.rst for more details about this call.
- *
- * REMAP_FILE_DEDUP: only remap if contents identical (i.e. deduplicate)
- * REMAP_FILE_CAN_SHORTEN: caller can handle a shortened request
- */
-#define REMAP_FILE_DEDUP		(1 << 0)
-#define REMAP_FILE_CAN_SHORTEN		(1 << 1)
-
-/*
- * These flags signal that the caller is ok with altering various aspects of
- * the behavior of the remap operation.  The changes must be made by the
- * implementation; the vfs remap helper functions can take advantage of them.
- * Flags in this category exist to preserve the quirky behavior of the hoisted
- * btrfs clone/dedupe ioctls.
- */
-#define REMAP_FILE_ADVISORY		(REMAP_FILE_CAN_SHORTEN)
-
-/*
- * These flags control the behavior of vfs_copy_file_range().
- * They are not available to the user via syscall.
- *
- * COPY_FILE_SPLICE: call splice direct instead of fs clone/copy ops
- */
-#define COPY_FILE_SPLICE		(1 << 0)
-
-struct io_uring_cmd;
-struct dma_buf_io_ctx;
-struct offset_ctx;
 
 struct file_operations {
 	struct module *__safec_nullable owner;
@@ -1990,82 +3049,6 @@ struct file_operations {
 	int (*__safec_nullable init_dma_buf_io_ctx)(struct file *, struct dma_buf_io_ctx *);
 } __randomize_layout;
 
-/* Supports async buffered reads */
-#define FOP_BUFFER_RASYNC	((__force fop_flags_t)(1 << 0))
-/* Supports async buffered writes */
-#define FOP_BUFFER_WASYNC	((__force fop_flags_t)(1 << 1))
-/* Supports synchronous page faults for mappings */
-#define FOP_MMAP_SYNC		((__force fop_flags_t)(1 << 2))
-/* Supports non-exclusive O_DIRECT writes from multiple threads */
-#define FOP_DIO_PARALLEL_WRITE	((__force fop_flags_t)(1 << 3))
-/* Contains huge pages */
-#define FOP_HUGE_PAGES		((__force fop_flags_t)(1 << 4))
-/* Treat loff_t as unsigned (e.g., /dev/mem) */
-#define FOP_UNSIGNED_OFFSET	((__force fop_flags_t)(1 << 5))
-/* Supports asynchronous lock callbacks */
-#define FOP_ASYNC_LOCK		((__force fop_flags_t)(1 << 6))
-/* File system supports uncached read/write buffered IO */
-#define FOP_DONTCACHE		((__force fop_flags_t)(1 << 7))
-/* Never changes and is never removed, readdir of a directory takes no lock */
-#define FOP_IMMUTABLE		((__force fop_flags_t)(1 << 8))
-
-/* Wrap a directory iterator that needs exclusive inode access */
-int wrap_directory_iterator(struct file *, struct dir_context *,
-			    int (*) (struct file *, struct dir_context *));
-#define WRAP_DIR_ITER(x) \
-	static int shared_##x(struct file *file , struct dir_context *ctx) \
-	{ return wrap_directory_iterator(file, ctx, x); }
-
-enum fs_update_time {
-	FS_UPD_ATIME,
-	FS_UPD_CMTIME,
-};
-
-struct inode_operations {
-	struct dentry * (*__safec_nullable lookup) (struct inode *,struct dentry *, unsigned int);
-	const char * (*__safec_nullable get_link) (struct dentry *, struct inode *, struct delayed_call *);
-	int (*__safec_nullable permission) (const struct mnt_idmap *, struct inode *, int);
-	struct posix_acl * (*__safec_nullable get_inode_acl)(struct inode *, int, bool);
-
-	int (*__safec_nullable readlink) (struct dentry *, char __user *,int);
-
-	int (*__safec_nullable create) (const struct mnt_idmap *, struct inode *,struct dentry *,
-		       umode_t);
-	int (*__safec_nullable link) (struct dentry *,struct inode *,struct dentry *);
-	int (*__safec_nullable unlink) (struct inode *,struct dentry *);
-	int (*__safec_nullable symlink) (const struct mnt_idmap *, struct inode *,struct dentry *,
-			const char *);
-	struct dentry *(*__safec_nullable mkdir) (const struct mnt_idmap *, struct inode *,
-				 struct dentry *, umode_t);
-	int (*__safec_nullable rmdir) (struct inode *,struct dentry *);
-	int (*__safec_nullable mknod) (const struct mnt_idmap *, struct inode *,struct dentry *,
-		      umode_t,dev_t);
-	int (*__safec_nullable rename) (const struct mnt_idmap *, struct inode *, struct dentry *,
-			struct inode *, struct dentry *, unsigned int);
-	int (*__safec_nullable setattr) (const struct mnt_idmap *, struct dentry *, struct iattr *);
-	int (*__safec_nullable getattr) (const struct mnt_idmap *, const struct path *,
-			struct kstat *, u32, unsigned int);
-	ssize_t (*__safec_nullable listxattr) (struct dentry *, char *, size_t);
-	int (*__safec_nullable fiemap)(struct inode *, struct fiemap_extent_info *, u64 start,
-		      u64 len);
-	int (*__safec_nullable update_time)(struct inode *inode, enum fs_update_time type,
-			   unsigned int flags);
-	void (*__safec_nullable sync_lazytime)(struct inode *inode);
-	int (*__safec_nullable atomic_open)(struct inode *, struct dentry *,
-			   struct file *, unsigned open_flag,
-			   umode_t create_mode);
-	int (*__safec_nullable tmpfile) (const struct mnt_idmap *, struct inode *,
-			struct file *, umode_t);
-	struct posix_acl *(*__safec_nullable get_acl)(const struct mnt_idmap *, struct dentry *,
-				     int);
-	int (*__safec_nullable set_acl)(const struct mnt_idmap *, struct dentry *,
-		       struct posix_acl *, int);
-	int (*__safec_nullable fileattr_set)(const struct mnt_idmap *idmap,
-			    struct dentry *dentry, struct file_kattr *fa);
-	int (*__safec_nullable fileattr_get)(struct dentry *dentry, struct file_kattr *fa);
-	struct offset_ctx *(*__safec_nullable get_offset_ctx)(struct inode *inode);
-} ____cacheline_aligned;
-
 /* Did the driver provide valid mmap hook configuration? */
 static inline bool can_mmap_file(struct file *file)
 {
@@ -2080,11 +3063,6 @@ static inline bool can_mmap_file(struct file *file)
 
 	return true;
 }
-
-void compat_set_desc_from_vma(struct vm_area_desc *desc, const struct file *file,
-			      const struct vm_area_struct *vma);
-int __compat_vma_mmap(struct vm_area_desc *desc, struct vm_area_struct *vma);
-int compat_vma_mmap(struct file *file, struct vm_area_struct *vma);
 
 static inline int vfs_mmap(struct file *file, struct vm_area_struct *vma)
 {
@@ -2101,112 +3079,6 @@ static inline int vfs_mmap_prepare(struct file *file, struct vm_area_desc *desc)
 		return file->f_op->mmap_prepare(desc);
 	return -ENODEV;
 }
-
-extern ssize_t vfs_read(struct file *, char __user *, size_t, loff_t *);
-extern ssize_t vfs_write(struct file *, const char __user *, size_t, loff_t *);
-extern ssize_t vfs_copy_file_range(struct file *, loff_t , struct file *,
-				   loff_t, size_t, unsigned int);
-int remap_verify_area(struct file *file, loff_t pos, loff_t len, bool write);
-int __generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
-				    struct file *file_out, loff_t pos_out,
-				    loff_t *len, unsigned int remap_flags,
-				    int (*dax_read_next)(const struct iomap_iter *iter,
-							 struct iomap *iomap,
-							 struct iomap *srcmap));
-int generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
-				  struct file *file_out, loff_t pos_out,
-				  loff_t *count, unsigned int remap_flags);
-extern loff_t vfs_clone_file_range(struct file *file_in, loff_t pos_in,
-				   struct file *file_out, loff_t pos_out,
-				   loff_t len, unsigned int remap_flags);
-extern int vfs_dedupe_file_range(struct file *file,
-				 struct file_dedupe_range *same);
-extern loff_t vfs_dedupe_file_range_one(struct file *src_file, loff_t src_pos,
-					struct file *dst_file, loff_t dst_pos,
-					loff_t len, unsigned int remap_flags);
-
-/*
- * Inode flags - they have no relation to superblock flags now
- */
-#define S_SYNC		(1 << 0)  /* Writes are synced at once */
-#define S_NOATIME	(1 << 1)  /* Do not update access times */
-#define S_APPEND	(1 << 2)  /* Append-only file */
-#define S_IMMUTABLE	(1 << 3)  /* Immutable file */
-#define S_DEAD		(1 << 4)  /* removed, but still open directory */
-#define S_NOQUOTA	(1 << 5)  /* Inode is not counted to quota */
-#define S_DIRSYNC	(1 << 6)  /* Directory modifications are synchronous */
-#define S_NOCMTIME	(1 << 7)  /* Do not update file c/mtime */
-#define S_SWAPFILE	(1 << 8)  /* Do not truncate: swapon got its bmaps */
-#define S_PRIVATE	(1 << 9)  /* Inode is fs-internal */
-#define S_IMA		(1 << 10) /* Inode has an associated IMA struct */
-#define S_AUTOMOUNT	(1 << 11) /* Automount/referral quasi-directory */
-#define S_NOSEC		(1 << 12) /* no suid or xattr security attributes */
-#ifdef CONFIG_FS_DAX
-#define S_DAX		(1 << 13) /* Direct Access, avoiding the page cache */
-#else
-#define S_DAX		0	  /* Make all the DAX code disappear */
-#endif
-#define S_ENCRYPTED	(1 << 14) /* Encrypted file (using fs/crypto/) */
-#define S_CASEFOLD	(1 << 15) /* Casefolded file */
-#define S_VERITY	(1 << 16) /* Verity file (using fs/verity/) */
-#define S_KERNEL_FILE	(1 << 17) /* File is in use by the kernel (eg. fs/cachefiles) */
-#define S_ANON_INODE	(1 << 19) /* Inode is an anonymous inode */
-
-/*
- * Note that nosuid etc flags are inode-specific: setting some file-system
- * flags just means all the inodes inherit those flags by default. It might be
- * possible to override it selectively if you really wanted to with some
- * ioctl() that is not currently implemented.
- *
- * Exception: SB_RDONLY is always applied to the entire file system.
- *
- * Unfortunately, it is possible to change a filesystems flags with it mounted
- * with files in use.  This means that all of the inodes will not have their
- * i_flags updated.  Hence, i_flags no longer inherit the superblock mount
- * flags, so these have to be checked separately. -- rmk@arm.uk.linux.org
- */
-#define __IS_FLG(inode, flg)	((inode)->i_sb->s_flags & (flg))
-
-#define IS_RDONLY(inode)	sb_rdonly((inode)->i_sb)
-#define IS_SYNC(inode)		(__IS_FLG(inode, SB_SYNCHRONOUS) || \
-					((inode)->i_flags & S_SYNC))
-#define IS_DIRSYNC(inode)	(__IS_FLG(inode, SB_SYNCHRONOUS|SB_DIRSYNC) || \
-					((inode)->i_flags & (S_SYNC|S_DIRSYNC)))
-#define IS_MANDLOCK(inode)	__IS_FLG(inode, SB_MANDLOCK)
-#define IS_NOATIME(inode)	__IS_FLG(inode, SB_RDONLY|SB_NOATIME)
-#define IS_I_VERSION(inode)	__IS_FLG(inode, SB_I_VERSION)
-
-#define IS_NOQUOTA(inode)	((inode)->i_flags & S_NOQUOTA)
-#define IS_APPEND(inode)	((inode)->i_flags & S_APPEND)
-#define IS_IMMUTABLE(inode)	((inode)->i_flags & S_IMMUTABLE)
-
-#ifdef CONFIG_FS_POSIX_ACL
-#define IS_POSIXACL(inode)	__IS_FLG(inode, SB_POSIXACL)
-#else
-#define IS_POSIXACL(inode)	0
-#endif
-
-#define IS_DEADDIR(inode)	((inode)->i_flags & S_DEAD)
-#define IS_NOCMTIME(inode)	((inode)->i_flags & S_NOCMTIME)
-
-#ifdef CONFIG_SWAP
-#define IS_SWAPFILE(inode)	((inode)->i_flags & S_SWAPFILE)
-#else
-#define IS_SWAPFILE(inode)	((void)(inode), 0U)
-#endif
-
-#define IS_PRIVATE(inode)	((inode)->i_flags & S_PRIVATE)
-#define IS_IMA(inode)		((inode)->i_flags & S_IMA)
-#define IS_AUTOMOUNT(inode)	((inode)->i_flags & S_AUTOMOUNT)
-#define IS_NOSEC(inode)		((inode)->i_flags & S_NOSEC)
-#define IS_DAX(inode)		((inode)->i_flags & S_DAX)
-#define IS_ENCRYPTED(inode)	((inode)->i_flags & S_ENCRYPTED)
-#define IS_CASEFOLDED(inode)	((inode)->i_flags & S_CASEFOLD)
-#define IS_VERITY(inode)	((inode)->i_flags & S_VERITY)
-
-#define IS_WHITEOUT(inode)	(S_ISCHR(inode->i_mode) && \
-				 (inode)->i_rdev == WHITEOUT_DEV)
-#define IS_ANON_FILE(inode)	((inode)->i_flags & S_ANON_INODE)
 
 static inline bool HAS_UNMAPPED_ID(const struct mnt_idmap *idmap,
 				   struct inode *inode)
@@ -2233,17 +3105,6 @@ static inline void kiocb_clone(struct kiocb *kiocb, struct kiocb *kiocb_src,
 		.ki_ioprio = kiocb_src->ki_ioprio,
 		.ki_pos = kiocb_src->ki_pos,
 	};
-}
-
-extern void __mark_inode_dirty(struct inode *, int);
-static inline void mark_inode_dirty(struct inode *inode)
-{
-	__mark_inode_dirty(inode, I_DIRTY);
-}
-
-static inline void mark_inode_dirty_sync(struct inode *inode)
-{
-	__mark_inode_dirty(inode, I_DIRTY_SYNC);
 }
 
 static inline void set_inode_metadata_writeback(struct inode *inode)
@@ -2286,53 +3147,15 @@ static inline bool inode_is_dirtytime_only(struct inode *inode)
 	       (I_DIRTY_TIME | I_NEW | I_FREEING | I_WILL_FREE)) == I_DIRTY_TIME;
 }
 
-extern void inc_nlink(struct inode *inode);
-extern void drop_nlink(struct inode *inode);
-extern void clear_nlink(struct inode *inode);
-extern void set_nlink(struct inode *inode, unsigned int nlink);
-
-static inline void inode_inc_link_count(struct inode *inode)
-{
-	inc_nlink(inode);
-	mark_inode_dirty(inode);
-}
-
-static inline void inode_dec_link_count(struct inode *inode)
-{
-	drop_nlink(inode);
-	mark_inode_dirty(inode);
-}
-
-extern bool atime_needs_update(const struct path *, struct inode *);
-extern void touch_atime(const struct path *);
-
 static inline void file_accessed(struct file *file)
 {
 	if (!(file->f_flags & O_NOATIME))
 		touch_atime(&file->f_path);
 }
 
-extern int file_modified(struct file *file);
-int kiocb_modified(struct kiocb *iocb);
-
-int sync_inode_metadata(struct inode *inode, int wait);
-
 struct file_system_type {
 	const char *name;
 	int fs_flags;
-#define FS_REQUIRES_DEV		1 
-#define FS_BINARY_MOUNTDATA	2
-#define FS_HAS_SUBTYPE		4
-#define FS_USERNS_MOUNT		8	/* Can be mounted by userns root */
-#define FS_DISALLOW_NOTIFY_PERM	16	/* Disable fanotify permission events */
-#define FS_ALLOW_IDMAP         32      /* FS has been updated to handle vfs idmappings. */
-#define FS_MGTIME		64	/* FS uses multigrain timestamps */
-#define FS_LBS			128	/* FS supports LBS */
-#define FS_POWER_FREEZE		256	/* Always freeze on suspend/hibernate */
-#define FS_USERNS_MOUNT_RESTRICTED 512	/* Restrict mount in userns if not already visible */
-#define FS_USERNS_DELEGATABLE	1024	/* Can be mounted inside userns from outside */
-#define FS_DISALLOW_NOTIFY	2048	/* No fsnotify marks on its objects */
-#define FS_RENAME_DOES_D_MOVE	32768	/* FS will handle d_move() during rename() internally. */
 	int (*init_fs_context)(struct fs_context *);
 	const struct fs_parameter_spec *__safec_nullable parameters;
 	void (*kill_sb) (struct super_block *);
@@ -2353,8 +3176,6 @@ struct file_system_type {
 	struct lock_class_key d_lookup_key;
 };
 
-#define MODULE_ALIAS_FS(NAME) MODULE_ALIAS("fs-" NAME)
-
 /**
  * is_mgtime: is this inode using multigrain timestamps
  * @inode: inode to test for multigrain timestamps
@@ -2365,55 +3186,6 @@ static inline bool is_mgtime(const struct inode *inode)
 {
 	return inode->i_opflags & IOP_MGTIME;
 }
-
-extern struct dentry *mount_subtree(struct vfsmount *mnt, const char *path);
-void retire_super(struct super_block *sb);
-void generic_shutdown_super(struct super_block *sb);
-void kill_block_super(struct super_block *sb);
-void kill_anon_super(struct super_block *sb);
-void deactivate_super(struct super_block *sb);
-void deactivate_locked_super(struct super_block *sb);
-int set_anon_super(struct super_block *s, void *data);
-int set_anon_super_fc(struct super_block *s, struct fs_context *fc);
-int get_anon_bdev(dev_t *);
-void free_anon_bdev(dev_t);
-struct super_block *sget_fc(struct fs_context *fc,
-			    int (*test)(struct super_block *, struct fs_context *),
-			    int (*set)(struct super_block *, struct fs_context *));
-struct super_block *sget_dev(struct fs_context *fc, dev_t dev);
-
-/* Alas, no aliases. Too much hassle with bringing module.h everywhere */
-#define fops_get(fops) ({						\
-	const struct file_operations *_fops = (fops);			\
-	(((_fops) && try_module_get((_fops)->owner) ? (_fops) : NULL));	\
-})
-
-#define fops_put(fops) ({						\
-	const struct file_operations *_fops = (fops);			\
-	if (_fops)							\
-		module_put((_fops)->owner);				\
-})
-
-/*
- * This one is to be used *ONLY* from ->open() instances.
- * fops must be non-NULL, pinned down *and* module dependencies
- * should be sufficient to pin the caller down as well.
- */
-#define replace_fops(f, fops) \
-	do {	\
-		struct file *__file = (f); \
-		fops_put(__file->f_op); \
-		BUG_ON(!(__file->f_op = (fops))); \
-	} while(0)
-
-extern int register_filesystem(struct file_system_type *);
-extern int unregister_filesystem(struct file_system_type *);
-extern int vfs_statfs(const struct path *, struct kstatfs *);
-extern int user_statfs(const char __user *, struct kstatfs *);
-extern int fd_statfs(int, struct kstatfs *);
-extern __printf(2, 3)
-int super_setup_bdi_name(struct super_block *sb, char *fmt, ...);
-extern int super_setup_bdi(struct super_block *sb);
 
 #ifdef __SAFE_C__
 static inline void super_set_uuid(struct super_block *sb, const u8 *__counted_by(len) uuid, unsigned len)
@@ -2471,10 +3243,6 @@ static inline void super_set_sysfs_name_generic(struct super_block *sb, const ch
 	va_end(args);
 }
 
-extern void ihold(struct inode * inode);
-extern void iput(struct inode *);
-void iput_not_last(struct inode *);
-
 /**
  * iput_if_not_last - drop an inode reference only if it is not the last one
  * @inode: inode to put
@@ -2489,18 +3257,8 @@ static inline bool __must_check iput_if_not_last(struct inode *inode)
 	return atomic_add_unless(&inode->i_count, -1, 1);
 }
 
-int inode_update_time(struct inode *inode, enum fs_update_time type,
-		unsigned int flags);
-int generic_update_time(struct inode *inode, enum fs_update_time type,
-		unsigned int flags);
-
 /* /sys/fs */
-extern struct kobject *fs_kobj;
-
-#define MAX_RW_COUNT (INT_MAX & PAGE_MASK)
-
-/* fs/open.c */
-struct audit_names;
+extern struct kobject *__safec_nullable fs_kobj;
 
 struct __filename_head {
 	const char		*name;	/* pointer to actual string */
@@ -2529,56 +3287,12 @@ static inline bool file_owner_or_capable(const struct file *file)
 	return inode_owner_or_capable(file_mnt_idmap(file), file_inode(file));
 }
 
-/**
- * is_idmapped_mnt - check whether a mount is mapped
- * @mnt: the mount to check
- *
- * If @mnt has an non @nop_mnt_idmap attached to it then @mnt is mapped.
- *
- * Return: true if mount is mapped, false if not.
- */
-static inline bool is_idmapped_mnt(const struct vfsmount *mnt)
-{
-	return mnt_idmap(mnt) != &nop_mnt_idmap;
-}
-
-int vfs_truncate(const struct path *, loff_t);
-int do_truncate(const struct mnt_idmap *, struct dentry *, loff_t start,
-		unsigned int time_attrs, struct file *filp);
-extern int vfs_fallocate(struct file *file, int mode, loff_t offset,
-			loff_t len);
-int do_sys_open(int dfd, const char __user *filename, int flags,
-		umode_t mode);
-extern struct file *file_open_name(struct filename *, int, umode_t);
-extern struct file *filp_open(const char *, int, umode_t);
-extern struct file *file_open_root(const struct path *,
-				   const char *, int, umode_t);
 static inline struct file *file_open_root_mnt(struct vfsmount *mnt,
 				   const char *name, int flags, umode_t mode)
 {
 	return file_open_root(&(struct path){.mnt = mnt, .dentry = mnt->mnt_root},
 			      name, flags, mode);
 }
-struct file *dentry_open(const struct path *path, int flags,
-			 const struct cred *creds);
-struct file *dentry_open_nonotify(const struct path *path, int flags,
-				  const struct cred *cred);
-struct file *dentry_create(struct path *path, int flags, umode_t mode,
-			   const struct cred *cred);
-const struct path *backing_file_user_path(const struct file *f);
-
-#ifdef CONFIG_SECURITY
-void *__safec_nullable backing_file_security(const struct file *f);
-void backing_file_set_security(struct file *f, void *security);
-#else
-static inline void *__safec_nullable backing_file_security(const struct file *f)
-{
-	return NULL;
-}
-static inline void backing_file_set_security(struct file *f, void *security)
-{
-}
-#endif /* CONFIG_SECURITY */
 
 /*
  * When mmapping a file on a stackable filesystem (e.g., overlayfs), the file
@@ -2612,55 +3326,10 @@ static inline struct file *file_clone_open(struct file *file)
 {
 	return dentry_open(&file->f_path, file->f_flags, file->f_cred);
 }
-extern int filp_close(struct file *, fl_owner_t id);
-
-extern struct filename *getname_flags(const char __user *, int);
-extern struct filename *getname_uflags(const char __user *, int);
-static inline struct filename *getname(const char __user *name)
-{
-	return getname_flags(name, 0);
-}
-extern struct filename *getname_kernel(const char *);
-extern struct filename *__getname_maybe_null(const char __user *);
-static inline struct filename *__safec_nullable getname_maybe_null(const char __user *name, int flags)
-{
-	if (!(flags & AT_EMPTY_PATH))
-		return getname(name);
-
-	if (!name)
-		return NULL;
-	return __getname_maybe_null(name);
-}
-extern void putname(struct filename *name);
-DEFINE_FREE(putname, struct filename *, if (!IS_ERR_OR_NULL(_T)) putname(_T))
 
 struct delayed_filename {
 	struct filename *__incomplete_filename;	// don't touch
 };
-#define INIT_DELAYED_FILENAME(ptr) \
-	((void)(*(ptr) = (struct delayed_filename){}))
-int delayed_getname(struct delayed_filename *, const char __user *);
-int delayed_getname_uflags(struct delayed_filename *v, const char __user *, int);
-void dismiss_delayed_filename(struct delayed_filename *);
-int putname_to_delayed(struct delayed_filename *, struct filename *);
-struct filename *complete_getname(struct delayed_filename *);
-
-DEFINE_CLASS(filename, struct filename *, putname(_T), getname(p), const char __user *p)
-EXTEND_CLASS(filename, _kernel, getname_kernel(p), const char *p)
-EXTEND_CLASS(filename, _flags, getname_flags(p, f), const char __user *p, unsigned int f)
-EXTEND_CLASS(filename, _uflags, getname_uflags(p, f), const char __user *p, unsigned int f)
-#ifdef __SAFE_C__
-DEFINE_CLASS(filename_maybe_null, struct filename *__safec_nullable,
-	     if (_T) putname(_T), getname_maybe_null(p, f),
-	     const char __user *p, unsigned int f)
-#else
-EXTEND_CLASS(filename, _maybe_null, getname_maybe_null(p, f), const char __user *p, unsigned int f)
-#endif
-EXTEND_CLASS(filename, _complete_delayed, complete_getname(p), struct delayed_filename *p)
-
-extern int finish_open(struct file *file, struct dentry *dentry,
-			int (*__safec_nullable open)(struct inode *, struct file *));
-extern int finish_no_open(struct file *file, struct dentry *dentry);
 
 /* Helper for the simple case when original dentry is used */
 static inline int finish_open_simple(struct file *file, int error)
@@ -2676,73 +3345,8 @@ static inline int finish_open_simple(struct file *file, int error)
 	return finish_open(file, dentry, NULL);
 }
 
-/* fs/dcache.c */
-extern void __init vfs_caches_init_early(void);
-extern void __init vfs_caches_init(void);
-
-#define __getname()		kmalloc(PATH_MAX, GFP_KERNEL)
-#define __putname(name)		kfree(name)
-
-void emergency_thaw_all(void);
-extern int sync_filesystem(struct super_block *);
 extern const struct file_operations def_blk_fops;
 extern const struct file_operations def_chr_fops;
-
-/* fs/char_dev.c */
-#define CHRDEV_MAJOR_MAX 512
-/* Marks the bottom of the first segment of free char majors */
-#define CHRDEV_MAJOR_DYN_END 234
-/* Marks the top and bottom of the second segment of free char majors */
-#define CHRDEV_MAJOR_DYN_EXT_START 511
-#define CHRDEV_MAJOR_DYN_EXT_END 384
-
-extern int alloc_chrdev_region(dev_t *, unsigned, unsigned, const char *);
-extern int register_chrdev_region(dev_t, unsigned, const char *);
-extern int __register_chrdev(unsigned int major, unsigned int baseminor,
-			     unsigned int count, const char *name,
-			     const struct file_operations *fops);
-extern void __unregister_chrdev(unsigned int major, unsigned int baseminor,
-				unsigned int count, const char *name);
-extern void unregister_chrdev_region(dev_t, unsigned);
-extern void chrdev_show(struct seq_file *,off_t);
-
-static inline int register_chrdev(unsigned int major, const char *name,
-				  const struct file_operations *fops)
-{
-	return __register_chrdev(major, 0, 256, name, fops);
-}
-
-static inline void unregister_chrdev(unsigned int major, const char *name)
-{
-	__unregister_chrdev(major, 0, 256, name);
-}
-
-extern void init_special_inode(struct inode *, umode_t, dev_t);
-
-/* Invalid inode operations -- fs/bad_inode.c */
-extern void make_bad_inode(struct inode *);
-extern bool is_bad_inode(struct inode *);
-
-extern int __must_check file_fdatawait_range(struct file *file, loff_t lstart,
-						loff_t lend);
-extern int __must_check file_check_and_advance_wb_err(struct file *file);
-extern int __must_check file_write_and_wait_range(struct file *file,
-						loff_t start, loff_t end);
-int filemap_flush_range(struct address_space *mapping, loff_t start,
-		loff_t end);
-void filemap_dontcache_kick_writeback(struct address_space *mapping);
-
-static inline int file_write_and_wait(struct file *file)
-{
-	return file_write_and_wait_range(file, 0, LLONG_MAX);
-}
-
-extern int vfs_fsync_range(struct file *file, loff_t start, loff_t end,
-			   int datasync);
-extern int vfs_fsync(struct file *file, int datasync);
-
-extern int sync_file_range(struct file *file, loff_t offset, loff_t nbytes,
-				unsigned int flags);
 
 static inline bool iocb_is_dsync(const struct kiocb *iocb)
 {
@@ -2770,22 +3374,6 @@ static inline ssize_t generic_write_sync(struct kiocb *iocb, ssize_t count)
 	return count;
 }
 
-extern void emergency_sync(void);
-extern void emergency_remount(void);
-
-#ifdef CONFIG_BLOCK
-extern int bmap(struct inode *inode, sector_t *block);
-#else
-static inline int bmap(struct inode *inode,  sector_t *block)
-{
-	return -EINVAL;
-}
-#endif
-
-int notify_change(const struct mnt_idmap *, struct dentry *,
-		  struct iattr *, struct delegated_inode *);
-int inode_permission(const struct mnt_idmap *, struct inode *, int);
-int generic_permission(const struct mnt_idmap *, struct inode *, int);
 static inline int file_permission(struct file *file, int mask)
 {
 	return inode_permission(file_mnt_idmap(file),
@@ -2801,13 +3389,6 @@ static inline int path_permission(const struct path *path, int mask)
 	return inode_permission(mnt_idmap(mnt),
 				d_inode(dentry), mask);
 }
-int __check_sticky(const struct mnt_idmap *idmap, struct inode *dir,
-		   struct inode *inode);
-
-int may_delete_dentry(const struct mnt_idmap *idmap, struct inode *dir,
-		      struct dentry *victim, bool isdir);
-int may_create_dentry(const struct mnt_idmap *idmap,
-		      struct inode *dir, struct dentry *child);
 
 static inline bool execute_ok(struct inode *inode)
 {
@@ -2980,143 +3561,10 @@ static inline void i_readcount_inc(struct inode *inode)
 	return;
 }
 #endif
-extern int do_pipe_flags(int *, int);
 
-extern ssize_t kernel_read(struct file *, void *, size_t, loff_t *);
-ssize_t __kernel_read(struct file *file, void *buf, size_t count, loff_t *pos);
-extern ssize_t kernel_write(struct file *, const void *, size_t, loff_t *);
-extern ssize_t __kernel_write(struct file *, const void *, size_t, loff_t *);
-extern struct file * open_exec(const char *);
- 
-/* fs/dcache.c -- generic fs support functions */
-extern bool is_subdir(struct dentry *, struct dentry *);
-extern bool path_is_under(const struct path *, const struct path *);
-u64 vfsmount_to_propagation_flags(struct vfsmount *mnt);
-
-extern char *file_path(struct file *, char *, int);
-
-static inline bool name_is_dot(const char *__safec_counted_by(len) name, size_t len)
-{
-	return unlikely(len == 1 && name[0] == '.');
-}
-
-static inline bool name_is_dotdot(const char *__safec_counted_by(len) name, size_t len)
-{
-	return unlikely(len == 2 && name[0] == '.' && name[1] == '.');
-}
-
-/**
- * name_is_dot_dotdot - returns true only if @name is "." or ".."
- * @name: file name to check
- * @len: length of file name, in bytes
- */
-static inline bool name_is_dot_dotdot(const char *__safec_counted_by(len) name, size_t len)
-{
-	return len && unlikely(name[0] == '.') &&
-		(len == 1 || (len == 2 && name[1] == '.'));
-}
-
-/**
- * name_contains_dotdot - check if a file name contains ".." path components
- * @name: File path string to check
- * Search for ".." surrounded by either '/' or start/end of string.
- */
-static inline bool name_contains_dotdot(const char *name)
-{
-	size_t name_len;
-
-	name_len = strlen(name);
-#ifdef __SAFE_C__
-	{
-		const char *__idx = __unsafe_null_terminated_to_indexable(name);
-		return strcmp(name, "..") == 0 ||
-		       strncmp(name, "../", 3) == 0 ||
-		       strstr(name, "/../") != NULL ||
-		       (name_len >= 3 && memcmp(__idx + name_len - 3, "/..", 4) == 0);
-	}
-#else
-	return strcmp(name, "..") == 0 ||
-	       strncmp(name, "../", 3) == 0 ||
-	       strstr(name, "/../") != NULL ||
-	       (name_len >= 3 && strcmp(name + name_len - 3, "/..") == 0);
-#endif
-}
-
-#include <linux/err.h>
-
-/* needed for stackable file system support */
-loff_t default_llseek(struct file *file, loff_t offset, int whence);
-
-loff_t vfs_llseek(struct file *file, loff_t offset, int whence);
-
-int inode_init_always_gfp(struct super_block *sb, struct inode *inode, gfp_t gfp);
-static inline int inode_init_always(struct super_block *sb, struct inode *inode)
-{
-	return inode_init_always_gfp(sb, inode, GFP_NOFS);
-}
-
-void inode_init_once(struct inode *inode);
-void address_space_init_once(struct address_space *mapping);
-struct inode *igrab(struct inode *inode);
-ino_t iunique(struct super_block *sb, ino_t max_reserved);
-int inode_needs_sync(struct inode *inode);
-int inode_just_drop(struct inode *inode);
 static inline int inode_generic_drop(struct inode *inode)
 {
 	return !inode->i_nlink || inode_unhashed(inode);
-}
-void d_mark_dontcache(struct inode *inode);
-
-struct inode *ilookup5_nowait(struct super_block *sb, u64 hashval,
-			      int (*test)(struct inode *, void *), void *data,
-			      bool *isnew);
-struct inode *ilookup5(struct super_block *sb, u64 hashval,
-		       int (*test)(struct inode *, void *), void *data);
-struct inode *ilookup(struct super_block *sb, u64 ino);
-
-struct inode *inode_insert5(struct inode *inode, u64 hashval,
-			    int (*test)(struct inode *, void *),
-			    int (*set)(struct inode *, void *), void *data);
-struct inode *iget5_locked(struct super_block *sb, u64 hashval,
-			   int (*test)(struct inode *, void *),
-			   int (*set)(struct inode *, void *), void *data);
-struct inode *iget5_locked_rcu(struct super_block *sb, u64 hashval,
-			       int (*test)(struct inode *, void *),
-			       int (*set)(struct inode *, void *), void *data);
-struct inode *iget_locked(struct super_block *sb, u64 ino);
-struct inode *find_inode_nowait(struct super_block *sb, u64 hashval,
-				int (*match)(struct inode *, u64, void *),
-				void *data);
-struct inode *find_inode_rcu(struct super_block *sb, u64 hashval,
-			     int (*test)(struct inode *, void *), void *data);
-struct inode *find_inode_by_ino_rcu(struct super_block *sb, u64 ino);
-int insert_inode_locked4(struct inode *inode, u64 hashval,
-			 int (*test)(struct inode *, void *), void *data);
-int insert_inode_locked(struct inode *inode);
-#ifdef CONFIG_DEBUG_LOCK_ALLOC
-void lockdep_annotate_inode_mutex_key(struct inode *inode);
-#else
-static inline void lockdep_annotate_inode_mutex_key(struct inode *inode) { };
-#endif
-void unlock_new_inode(struct inode *inode);
-void discard_new_inode(struct inode *inode);
-unsigned int get_next_ino(void);
-void evict_inodes(struct super_block *sb);
-void dump_mapping(const struct address_space *);
-
-/*
- * Userspace may rely on the inode number being non-zero. For example, glibc
- * simply ignores files with zero i_ino in unlink() and other places.
- *
- * As an additional complication, if userspace was compiled with
- * _FILE_OFFSET_BITS=32 on a 64-bit kernel we'll only end up reading out the
- * lower 32 bits, so we need to check that those aren't zero explicitly. With
- * _FILE_OFFSET_BITS=64, this may cause some harmless false-negatives, but
- * better safe than sorry.
- */
-static inline bool is_zero_ino(ino_t ino)
-{
-	return (u32)ino == 0;
 }
 
 static inline void __iget(struct inode *inode)
@@ -3125,118 +3573,18 @@ static inline void __iget(struct inode *inode)
 	atomic_inc(&inode->i_count);
 }
 
-extern void iget_failed(struct inode *);
-extern void clear_inode(struct inode *);
-extern void __destroy_inode(struct inode *);
-struct inode *alloc_inode(struct super_block *sb);
-static inline struct inode *new_inode_pseudo(struct super_block *sb)
-{
-	return alloc_inode(sb);
-}
-extern struct inode *new_inode(struct super_block *sb);
-extern void free_inode_nonrcu(struct inode *inode);
-extern int setattr_should_drop_suidgid(const struct mnt_idmap *, struct inode *);
-extern int file_remove_privs(struct file *);
-int setattr_should_drop_sgid(const struct mnt_idmap *idmap,
-			     const struct inode *inode);
-
-/*
- * This must be used for allocating filesystems specific inodes to set
- * up the inode reclaim context correctly.
- */
-#define alloc_inode_sb(_sb, _cache, _gfp) kmem_cache_alloc_lru(_cache, &_sb->s_inode_lru, _gfp)
-
-void __insert_inode_hash(struct inode *inode, u64 hashval);
 static inline void insert_inode_hash(struct inode *inode)
 {
 	__insert_inode_hash(inode, inode->i_ino);
 }
 
-void __remove_inode_hash(struct inode *inode);
 static inline void remove_inode_hash(struct inode *inode)
 {
 	if (!inode_unhashed(inode) && !hlist_fake(&inode->i_hash))
 		__remove_inode_hash(inode);
 }
 
-void inode_sb_list_add(struct inode *inode);
-void inode_lru_list_add(struct inode *inode);
-
-int generic_file_mmap(struct file *, struct vm_area_struct *);
-int generic_file_mmap_prepare(struct vm_area_desc *desc);
-int generic_file_readonly_mmap(struct file *, struct vm_area_struct *);
-int generic_file_readonly_mmap_prepare(struct vm_area_desc *desc);
-extern ssize_t generic_write_checks(struct kiocb *, struct iov_iter *);
-int generic_write_checks_count(struct kiocb *iocb, loff_t *count);
-extern int generic_write_check_limits(struct file *file, loff_t pos,
-		loff_t *count);
-extern int generic_file_rw_checks(struct file *file_in, struct file *file_out);
-ssize_t filemap_read(struct kiocb *iocb, struct iov_iter *to,
-		ssize_t already_read);
-extern ssize_t generic_file_read_iter(struct kiocb *, struct iov_iter *);
-extern ssize_t __generic_file_write_iter(struct kiocb *, struct iov_iter *);
-extern ssize_t generic_file_write_iter(struct kiocb *, struct iov_iter *);
-extern ssize_t generic_file_direct_write(struct kiocb *, struct iov_iter *);
-ssize_t generic_perform_write(struct kiocb *, struct iov_iter *);
-ssize_t direct_write_fallback(struct kiocb *iocb, struct iov_iter *iter,
-		ssize_t direct_written, ssize_t buffered_written);
-
-ssize_t vfs_iter_read(struct file *file, struct iov_iter *iter, loff_t *ppos,
-		rwf_t flags);
-ssize_t vfs_iter_write(struct file *file, struct iov_iter *iter, loff_t *ppos,
-		rwf_t flags);
-ssize_t vfs_iocb_iter_read(struct file *file, struct kiocb *iocb,
-			   struct iov_iter *iter);
-ssize_t vfs_iocb_iter_write(struct file *file, struct kiocb *iocb,
-			    struct iov_iter *iter);
-
-/* fs/splice.c */
-ssize_t filemap_splice_read(struct file *in, loff_t *ppos,
-			    struct pipe_inode_info *pipe,
-			    size_t len, unsigned int flags);
-ssize_t copy_splice_read(struct file *in, loff_t *ppos,
-			 struct pipe_inode_info *pipe,
-			 size_t len, unsigned int flags);
-extern ssize_t iter_file_splice_write(struct pipe_inode_info *,
-		struct file *, loff_t *, size_t, unsigned int);
-
-
-extern void
-file_ra_state_init(struct file_ra_state *ra, struct address_space *mapping);
-extern loff_t noop_llseek(struct file *file, loff_t offset, int whence);
-extern loff_t vfs_setpos(struct file *file, loff_t offset, loff_t maxsize);
-extern loff_t generic_file_llseek(struct file *file, loff_t offset, int whence);
-extern loff_t generic_file_llseek_size(struct file *file, loff_t offset,
-		int whence, loff_t maxsize, loff_t eof);
-loff_t generic_llseek_cookie(struct file *file, loff_t offset, int whence,
-			     u64 *cookie);
-extern loff_t fixed_size_llseek(struct file *file, loff_t offset,
-		int whence, loff_t size);
-extern loff_t no_seek_end_llseek_size(struct file *, loff_t, int, loff_t);
-extern loff_t no_seek_end_llseek(struct file *, loff_t, int);
-int rw_verify_area(int, struct file *, const loff_t *, size_t);
-extern int generic_file_open(struct inode * inode, struct file * filp);
-extern int nonseekable_open(struct inode * inode, struct file * filp);
-extern int stream_open(struct inode * inode, struct file * filp);
-
 #ifdef CONFIG_BLOCK
-typedef void (dio_submit_t)(struct bio *bio, struct inode *inode,
-			    loff_t file_offset);
-
-enum {
-	/* need locking between buffered and direct access */
-	DIO_LOCKING	= 0x01,
-
-	/* filesystem does not support filling holes */
-	DIO_SKIP_HOLES	= 0x02,
-};
-
-ssize_t __blockdev_direct_IO(struct kiocb *iocb, struct inode *inode,
-			     struct block_device *bdev, struct iov_iter *iter,
-			     get_block_t get_block,
-			     dio_iodone_t end_io,
-			     int flags);
-
 static inline ssize_t blockdev_direct_IO(struct kiocb *iocb,
 					 struct inode *inode,
 					 struct iov_iter *iter,
@@ -3247,201 +3595,36 @@ static inline ssize_t blockdev_direct_IO(struct kiocb *iocb,
 }
 #endif
 
-bool inode_dio_finished(const struct inode *inode);
-void inode_dio_wait(struct inode *inode);
-void inode_dio_wait_interruptible(struct inode *inode);
-
-/**
- * inode_dio_begin - signal start of a direct I/O requests
- * @inode: inode the direct I/O happens on
- *
- * This is called once we've finished processing a direct I/O request,
- * and is used to wake up callers waiting for direct I/O to be quiesced.
- */
 static inline void inode_dio_begin(struct inode *inode)
 {
 	atomic_inc(&inode->i_dio_count);
 }
 
-/**
- * inode_dio_end - signal finish of a direct I/O requests
- * @inode: inode the direct I/O happens on
- *
- * This is called once we've finished processing a direct I/O request,
- * and is used to wake up callers waiting for direct I/O to be quiesced.
- */
 static inline void inode_dio_end(struct inode *inode)
 {
 	if (atomic_dec_and_test(&inode->i_dio_count))
 		wake_up_var(&inode->i_dio_count);
 }
 
-extern void inode_set_flags(struct inode *inode, unsigned int flags,
-			    unsigned int mask);
-
 extern const struct file_operations generic_ro_fops;
 
-#define special_file(m) (S_ISCHR(m)||S_ISBLK(m)||S_ISFIFO(m)||S_ISSOCK(m))
-
-extern int readlink_copy(char __user *, int, const char *, int);
-extern int page_readlink(struct dentry *, char __user *, int);
-extern const char *page_get_link_raw(struct dentry *, struct inode *,
-				     struct delayed_call *);
-extern const char *page_get_link(struct dentry *, struct inode *,
-				 struct delayed_call *);
-extern void page_put_link(void *);
-extern int page_symlink(struct inode *inode, const char *symname, int len);
-extern const struct inode_operations page_symlink_inode_operations;
-extern void kfree_link(void *);
-void fill_mg_cmtime(struct kstat *stat, u32 request_mask, struct inode *inode);
-void generic_fillattr(const struct mnt_idmap *, u32, struct inode *, struct kstat *);
-void generic_fill_statx_attr(struct inode *inode, struct kstat *stat);
-void generic_fill_statx_atomic_writes(struct kstat *stat,
-				      unsigned int unit_min,
-				      unsigned int unit_max,
-				      unsigned int unit_max_opt);
-extern int vfs_getattr_nosec(const struct path *, struct kstat *, u32, unsigned int);
-extern int vfs_getattr(const struct path *, struct kstat *, u32, unsigned int);
-void __inode_add_bytes(struct inode *inode, loff_t bytes);
-void inode_add_bytes(struct inode *inode, loff_t bytes);
-void __inode_sub_bytes(struct inode *inode, loff_t bytes);
-void inode_sub_bytes(struct inode *inode, loff_t bytes);
 static inline loff_t __inode_get_bytes(struct inode *inode)
 {
 	return (((loff_t)inode->i_blocks) << 9) + inode->i_bytes;
 }
-loff_t inode_get_bytes(struct inode *inode);
-void inode_set_bytes(struct inode *inode, loff_t bytes);
-const char *simple_get_link(struct dentry *, struct inode *,
-			    struct delayed_call *);
-extern const struct inode_operations simple_symlink_inode_operations;
 
-extern int iterate_dir(struct file *, struct dir_context *);
-
-int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat,
-		int flags);
-int vfs_fstat(int fd, struct kstat *stat);
-
-static inline int vfs_stat(const char __user *filename, struct kstat *stat)
-{
-	return vfs_fstatat(AT_FDCWD, filename, stat, 0);
-}
-static inline int vfs_lstat(const char __user *name, struct kstat *stat)
-{
-	return vfs_fstatat(AT_FDCWD, name, stat, AT_SYMLINK_NOFOLLOW);
-}
-
-extern const char *vfs_get_link(struct dentry *, struct delayed_call *);
-extern int vfs_readlink(struct dentry *, char __user *, int);
-
-extern struct file_system_type *get_filesystem(struct file_system_type *fs);
-extern void put_filesystem(struct file_system_type *fs);
-extern struct file_system_type *get_fs_type(const char *name);
-extern void drop_super(struct super_block *sb);
-extern void drop_super_exclusive(struct super_block *sb);
-extern void iterate_supers(void (*f)(struct super_block *, void *), void *arg);
-extern void iterate_supers_type(struct file_system_type *,
-			        void (*)(struct super_block *, void *), void *);
-void filesystems_freeze(bool freeze_all);
-void filesystems_thaw(void);
-
-void end_dirop(struct dentry *de);
-
-extern int dcache_dir_open(struct inode *, struct file *);
-extern int dcache_dir_close(struct inode *, struct file *);
-extern loff_t dcache_dir_lseek(struct file *, loff_t, int);
-extern int dcache_readdir(struct file *, struct dir_context *);
-extern int simple_setattr(const struct mnt_idmap *, struct dentry *,
-			  struct iattr *);
-extern int simple_getattr(const struct mnt_idmap *, const struct path *,
-			  struct kstat *, u32, unsigned int);
-extern int simple_statfs(struct dentry *, struct kstatfs *);
-extern int simple_open(struct inode *inode, struct file *file);
-extern int simple_link(struct dentry *, struct inode *, struct dentry *);
-extern int simple_unlink(struct inode *, struct dentry *);
-extern int simple_rmdir(struct inode *, struct dentry *);
-extern void __simple_unlink(struct inode *, struct dentry *);
-extern void __simple_rmdir(struct inode *, struct dentry *);
-void simple_rename_timestamp(struct inode *old_dir, struct dentry *old_dentry,
-			     struct inode *new_dir, struct dentry *new_dentry);
-extern int simple_rename_exchange(struct inode *old_dir, struct dentry *old_dentry,
-				  struct inode *new_dir, struct dentry *new_dentry);
-extern int simple_rename(const struct mnt_idmap *, struct inode *,
-			 struct dentry *, struct inode *, struct dentry *,
-			 unsigned int);
-extern void simple_recursive_removal(struct dentry *,
-                              void (*callback)(struct dentry *));
-extern void simple_remove_by_name(struct dentry *, const char *,
-                              void (*callback)(struct dentry *));
-extern void locked_recursive_removal(struct dentry *,
-                              void (*callback)(struct dentry *));
-extern int noop_fsync(struct file *, loff_t, loff_t, int);
-extern ssize_t noop_direct_IO(struct kiocb *iocb, struct iov_iter *iter);
-extern int simple_empty(struct dentry *);
 extern int simple_write_begin(const struct kiocb *iocb,
 			      struct address_space *mapping,
 			      loff_t pos, unsigned len,
 			      struct folio **foliop, void **fsdata);
 extern const struct address_space_operations ram_aops;
-extern int always_delete_dentry(const struct dentry *);
-extern struct inode *alloc_anon_inode(struct super_block *);
-struct inode *anon_inode_make_secure_inode(struct super_block *sb, const char *name,
-					   const struct inode *context_inode);
-
-extern struct dentry *simple_lookup(struct inode *, struct dentry *, unsigned int flags);
-extern ssize_t generic_read_dir(struct file *, char __user *, size_t, loff_t *);
 extern const struct file_operations simple_dir_operations;
-extern const struct inode_operations simple_dir_inode_operations;
-extern void make_empty_dir_inode(struct inode *inode);
-extern bool is_empty_dir_inode(struct inode *inode);
 struct tree_descr { const char *name; const struct file_operations *ops; int mode; };
-struct dentry *d_alloc_name(struct dentry *, const char *);
-extern int simple_fill_super(struct super_block *, unsigned long,
-			     const struct tree_descr *);
 extern int simple_pin_fs(struct file_system_type *, struct vfsmount **mount, int *count);
 extern void simple_release_fs(struct vfsmount **mount, int *count);
-struct dentry *simple_start_creating(struct dentry *, const char *);
-void simple_done_creating(struct dentry *);
-
-extern ssize_t simple_read_from_buffer(void __user *to, size_t count,
-			loff_t *ppos, const void *from, size_t available);
-extern ssize_t simple_write_to_buffer(void *to, size_t available, loff_t *ppos,
-		const void __user *from, size_t count);
-
-struct offset_ctx {
-	struct maple_tree	mt;
-	unsigned long		next_offset;
-};
-
-void simple_offset_init(struct offset_ctx *octx, struct inode *dir);
-int simple_offset_add(struct offset_ctx *octx, struct dentry *dentry);
-void simple_offset_remove(struct offset_ctx *octx, struct dentry *dentry);
-void simple_offset_rename(struct inode *old_dir, struct dentry *old_dentry,
-			 struct inode *new_dir, struct dentry *new_dentry);
-int simple_offset_rename_exchange(struct inode *old_dir,
-				  struct dentry *old_dentry,
-				  struct inode *new_dir,
-				  struct dentry *new_dentry);
-void simple_offset_destroy(struct offset_ctx *octx);
-
 extern const struct file_operations simple_offset_dir_operations;
 
-extern int simple_fsync_noflush(struct file *, loff_t, loff_t, int);
-extern int simple_fsync(struct file *, loff_t, loff_t, int);
-
-extern int generic_check_addressable(unsigned, u64);
-
-extern void generic_set_sb_d_ops(struct super_block *sb);
-extern int generic_ci_match(const struct inode *parent,
-			    const struct qstr *name,
-			    const struct qstr *folded_name,
-			    const u8 *de_name, u32 de_name_len);
-
 #if IS_ENABLED(CONFIG_UNICODE)
-int generic_ci_d_hash(const struct dentry *dentry, struct qstr *str);
-int generic_ci_d_compare(const struct dentry *dentry, unsigned int len,
-			 const char *str, const struct qstr *name);
-
 /**
  * generic_ci_validate_strict_name - Check if a given name is suitable
  * for a directory
@@ -3486,15 +3669,6 @@ static inline bool generic_ci_validate_strict_name(struct inode *dir,
 	return true;
 }
 #endif
-
-int may_setattr(const struct mnt_idmap *idmap, struct inode *inode,
-		unsigned int ia_valid);
-int setattr_prepare(const struct mnt_idmap *, struct dentry *, struct iattr *);
-extern int inode_newsize_ok(const struct inode *, loff_t offset);
-void setattr_copy(const struct mnt_idmap *, struct inode *inode,
-		  const struct iattr *attr);
-
-extern int file_update_time(struct file *file);
 
 static inline bool file_is_dax(const struct file *file)
 {
@@ -3581,93 +3755,6 @@ static inline int kiocb_set_rw_flags(struct kiocb *ki, rwf_t flags,
 	return 0;
 }
 
-/* Transaction based IO helpers */
-
-/*
- * An argresp is stored in an allocated page and holds the
- * size of the argument or response, along with its content
- */
-struct simple_transaction_argresp {
-	ssize_t size;
-	char data[];
-};
-
-#define SIMPLE_TRANSACTION_LIMIT (PAGE_SIZE - sizeof(struct simple_transaction_argresp))
-
-char *simple_transaction_get(struct file *file, const char __user *buf,
-				size_t size);
-ssize_t simple_transaction_read(struct file *file, char __user *buf,
-				size_t size, loff_t *pos);
-int simple_transaction_release(struct inode *inode, struct file *file);
-
-void simple_transaction_set(struct file *file, size_t n);
-
-/*
- * simple attribute files
- *
- * These attributes behave similar to those in sysfs:
- *
- * Writing to an attribute immediately sets a value, an open file can be
- * written to multiple times.
- *
- * Reading from an attribute creates a buffer from the value that might get
- * read with multiple read calls. When the attribute has been read
- * completely, no further read calls are possible until the file is opened
- * again.
- *
- * All attributes contain a text representation of a numeric value
- * that are accessed with the get() and set() functions.
- */
-#define DEFINE_SIMPLE_ATTRIBUTE_XSIGNED(__fops, __get, __set, __fmt, __is_signed)	\
-static int __fops ## _open(struct inode *inode, struct file *file)	\
-{									\
-	__simple_attr_check_format(__fmt, 0ull);			\
-	return simple_attr_open(inode, file, __get, __set, __fmt);	\
-}									\
-static const struct file_operations __fops = {				\
-	.owner	 = THIS_MODULE,						\
-	.open	 = __fops ## _open,					\
-	.release = simple_attr_release,					\
-	.read	 = simple_attr_read,					\
-	.write	 = (__is_signed) ? simple_attr_write_signed : simple_attr_write,	\
-	.llseek	 = generic_file_llseek,					\
-}
-
-#define DEFINE_SIMPLE_ATTRIBUTE(__fops, __get, __set, __fmt)		\
-	DEFINE_SIMPLE_ATTRIBUTE_XSIGNED(__fops, __get, __set, __fmt, false)
-
-#define DEFINE_SIMPLE_ATTRIBUTE_SIGNED(__fops, __get, __set, __fmt)	\
-	DEFINE_SIMPLE_ATTRIBUTE_XSIGNED(__fops, __get, __set, __fmt, true)
-
-static inline __printf(1, 2)
-void __simple_attr_check_format(const char *fmt, ...)
-{
-	/* don't do anything, just let the compiler check the arguments; */
-}
-
-int simple_attr_open(struct inode *inode, struct file *file,
-		     int (*get)(void *, u64 *), int (*set)(void *, u64),
-		     const char *fmt);
-int simple_attr_release(struct inode *inode, struct file *file);
-ssize_t simple_attr_read(struct file *file, char __user *buf,
-			 size_t len, loff_t *ppos);
-ssize_t simple_attr_write(struct file *file, const char __user *buf,
-			  size_t len, loff_t *ppos);
-ssize_t simple_attr_write_signed(struct file *file, const char __user *buf,
-				 size_t len, loff_t *ppos);
-
-int __init list_bdev_fs_names(char *buf, size_t size);
-
-#define __FMODE_EXEC		((__force int) FMODE_EXEC)
-
-#define ACC_MODE(x) ("\004\002\006\006"[(x)&O_ACCMODE])
-#define OPEN_FMODE(flag) ((__force fmode_t)((flag + 1) & O_ACCMODE))
-
-static inline bool is_sxid(umode_t mode)
-{
-	return mode & (S_ISUID | S_ISGID);
-}
-
 static inline int check_sticky(const struct mnt_idmap *idmap,
 			       struct inode *dir, struct inode *inode)
 {
@@ -3690,14 +3777,6 @@ static inline bool is_root_inode(struct inode *inode)
 	return s_root && inode == s_root->d_inode;
 }
 
-static inline bool dir_emit(struct dir_context *ctx,
-			    const char *name, int namelen,
-			    u64 ino, unsigned type)
-{
-	unsigned int dt_mask = S_DT_MASK | ctx->dt_flags_mask;
-
-	return ctx->actor(ctx, name, namelen, ctx->pos, ino, type & dt_mask);
-}
 static inline bool dir_emit_dot(struct file *file, struct dir_context *ctx)
 {
 	struct dentry *__safec_nullable dentry = file->f_path.dentry;
@@ -3742,31 +3821,6 @@ static inline bool dir_relax_shared(struct inode *inode)
 	inode_unlock_shared(inode);
 	inode_lock_shared(inode);
 	return !IS_DEADDIR(inode);
-}
-
-extern bool path_noexec(const struct path *path);
-extern void inode_nohighmem(struct inode *inode);
-
-/* mm/fadvise.c */
-extern int vfs_fadvise(struct file *file, loff_t offset, loff_t len,
-		       int advice);
-extern int generic_fadvise(struct file *file, loff_t offset, loff_t len,
-			   int advice);
-
-int generic_atomic_write_valid(struct kiocb *iocb, struct iov_iter *iter);
-
-static inline bool extensible_ioctl_valid(unsigned int cmd_a,
-					  unsigned int cmd_b, size_t min_size)
-{
-	if (_IOC_DIR(cmd_a) != _IOC_DIR(cmd_b))
-		return false;
-	if (_IOC_TYPE(cmd_a) != _IOC_TYPE(cmd_b))
-		return false;
-	if (_IOC_NR(cmd_a) != _IOC_NR(cmd_b))
-		return false;
-	if (_IOC_SIZE(cmd_a) < min_size)
-		return false;
-	return true;
 }
 
 #endif /* _LINUX_FS_H */

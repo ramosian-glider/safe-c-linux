@@ -102,11 +102,23 @@ typedef enum {
 } ZSTD_dictUses_e;
 
 /* Hashset for storing references to multiple ZSTD_DDict within ZSTD_DCtx */
+#ifdef __SAFE_C__
+typedef struct {
+    const ZSTD_DDict* _Unchecked __safec_nullable p;
+} ZSTD_DDictPtr;
+
+typedef struct {
+    ZSTD_DDictPtr* _Unchecked __safec_nullable ddictPtrTable;
+    size_t ddictPtrTableSize;
+    size_t ddictPtrCount;
+} ZSTD_DDictHashSet;
+#else
 typedef struct {
     const ZSTD_DDict* __safec_nullable *__safec_nullable ddictPtrTable;
     size_t ddictPtrTableSize;
     size_t ddictPtrCount;
 } ZSTD_DDictHashSet;
+#endif
 
 #ifndef ZSTD_DECODER_INTERNAL_BUFFER
 #  define ZSTD_DECODER_INTERNAL_BUFFER  (1 << 16)
@@ -127,16 +139,16 @@ typedef enum {
 struct ZSTD_DCtx_s
 {
 #ifdef __SAFE_C__
-    const ZSTD_seqSymbol* __safec_nullable LLTptr;
-    const ZSTD_seqSymbol* __safec_nullable MLTptr;
-    const ZSTD_seqSymbol* __safec_nullable OFTptr;
-    const HUF_DTable* __safec_nullable HUFptr;
+    const ZSTD_seqSymbol* _Unchecked __safec_nullable LLTptr;
+    const ZSTD_seqSymbol* _Unchecked __safec_nullable MLTptr;
+    const ZSTD_seqSymbol* _Unchecked __safec_nullable OFTptr;
+    const HUF_DTable* _Unchecked __safec_nullable HUFptr;
     ZSTD_entropyDTables_t entropy;
     U32 workspace[HUF_DECOMPRESS_WORKSPACE_SIZE_U32];   /* space needed when building huffman tables */
-    const void* __safec_nullable previousDstEnd;   /* detect continuity */
-    const void* __safec_nullable prefixStart;      /* start of current segment */
-    const void* __safec_nullable virtualStart;     /* virtual start of previous segment if it was just before current one */
-    const void* __safec_nullable dictEnd;          /* end of previous segment */
+    const void* _Unchecked __safec_nullable previousDstEnd;   /* detect continuity */
+    const void* _Unchecked __safec_nullable prefixStart;      /* start of current segment */
+    const void* _Unchecked __safec_nullable virtualStart;     /* virtual start of previous segment if it was just before current one */
+    const void* _Unchecked __safec_nullable dictEnd;          /* end of previous segment */
     size_t expected;
     ZSTD_FrameHeader fParams;
     U64 processedCSize;
@@ -150,8 +162,10 @@ struct ZSTD_DCtx_s
     ZSTD_format_e format;
     ZSTD_forceIgnoreChecksum_e forceIgnoreChecksum;   /* User specified: if == 1, will ignore checksums in compressed frame. Default == 0 */
     U32 validateChecksum;         /* if == 1, will validate checksum. Is == 1 if (fParams.checksumFlag == 1) and (forceIgnoreChecksum == 0). */
-    const BYTE* __safec_nullable litPtr;
-    ZSTD_customMem customMem;
+    const BYTE* _Unchecked __safec_nullable litPtr;
+    ZSTD_allocFunction __safec_nullable customAlloc;
+    ZSTD_freeFunction __safec_nullable customFree;
+    void* _Unchecked __safec_nullable customOpaque;
     size_t litSize;
     size_t rleSize;
     size_t staticSize;
@@ -161,23 +175,23 @@ struct ZSTD_DCtx_s
 #endif
 
     /* dictionary */
-    ZSTD_DDict* __safec_nullable ddictLocal;
-    const ZSTD_DDict* __safec_nullable ddict;     /* set by ZSTD_initDStream_usingDDict(), or ZSTD_DCtx_refDDict() */
+    ZSTD_DDict* _Unchecked __safec_nullable ddictLocal;
+    const ZSTD_DDict* _Unchecked __safec_nullable ddict;     /* set by ZSTD_initDStream_usingDDict(), or ZSTD_DCtx_refDDict() */
     U32 dictID;
     int ddictIsCold;             /* if == 1 : dictionary is "new" for working context, and presumed "cold" (not in cpu cache) */
     ZSTD_dictUses_e dictUses;
-    ZSTD_DDictHashSet* __safec_nullable ddictSet;                    /* Hash set for multiple ddicts */
+    ZSTD_DDictHashSet* _Unchecked __safec_nullable ddictSet;                    /* Hash set for multiple ddicts */
     ZSTD_refMultipleDDicts_e refMultipleDDicts;     /* User specified: if == 1, will allow references to multiple DDicts. Default == 0 (disabled) */
     int disableHufAsm;
     int maxBlockSizeParam;
 
     /* streaming */
     ZSTD_dStreamStage streamStage;
-    char* __safec_nullable inBuff;
+    char* _Unchecked __safec_nullable inBuff;
     size_t inBuffSize;
     size_t inPos;
     size_t maxWindowSize;
-    char* __safec_nullable outBuff;
+    char* _Unchecked __safec_nullable outBuff;
     size_t outBuffSize;
     size_t outStart;
     size_t outEnd;
@@ -185,11 +199,13 @@ struct ZSTD_DCtx_s
     U32 hostageByte;
     int noForwardProgress;
     ZSTD_bufferMode_e outBufferMode;
-    ZSTD_outBuffer expectedOutBuffer;
+    void* _Unchecked __safec_nullable expectedOutDst;
+    size_t expectedOutSize;
+    size_t expectedOutPos;
 
     /* workspace */
-    BYTE* __safec_nullable litBuffer;
-    const BYTE* __safec_nullable litBufferEnd;
+    BYTE* _Unchecked __safec_nullable litBuffer;
+    const BYTE* _Unchecked __safec_nullable litBufferEnd;
     ZSTD_litLocation_e litBufferLocation;
     BYTE litExtraBuffer[ZSTD_LITBUFFEREXTRASIZE + WILDCOPY_OVERLENGTH]; /* literal buffer can be split between storage within dst and within this scratch buffer */
     BYTE headerBuffer[ZSTD_FRAMEHEADERSIZE_MAX];
@@ -279,6 +295,22 @@ struct ZSTD_DCtx_s
     /* Tracing */
 };  /* typedef'd to ZSTD_DCtx within "zstd.h" */
 
+#ifdef __SAFE_C__
+#define ZSTD_DCTX_CMEM(dctx) ((ZSTD_customMem){ (dctx)->customAlloc, (dctx)->customFree, (dctx)->customOpaque })
+MEM_STATIC void ZSTD_DCtx_setCustomMem(ZSTD_DCtx* dctx, ZSTD_customMem cm)
+{
+    dctx->customAlloc = cm.customAlloc;
+    dctx->customFree = cm.customFree;
+    dctx->customOpaque = cm.opaque;
+}
+#else
+#define ZSTD_DCTX_CMEM(dctx) ((dctx)->customMem)
+MEM_STATIC void ZSTD_DCtx_setCustomMem(ZSTD_DCtx* dctx, ZSTD_customMem cm)
+{
+    dctx->customMem = cm;
+}
+#endif
+
 MEM_STATIC int ZSTD_DCtx_get_bmi2(const struct ZSTD_DCtx_s *dctx) {
 #if DYNAMIC_BMI2
     return dctx->bmi2;
@@ -306,31 +338,49 @@ size_t ZSTD_loadDEntropy(ZSTD_entropyDTables_t* entropy,
 void ZSTD_checkContinuity(ZSTD_DCtx* dctx, const void* dst, size_t dstSize);
 
 #ifdef __SAFE_C__
-MEM_STATIC const void* ZSTD_ptrAdd_c(const void* p, size_t n)
+__unsafe MEM_STATIC const void* ZSTD_ptrAdd_c(const void* p, size_t n)
 {
-    __unsafe { return __unsafe_forge_single(const void*, (const BYTE* __unsafe_indexable)p + n); }
+    return __unsafe_forge_single(const void*, (const BYTE* __unsafe_indexable)p + n);
 }
-MEM_STATIC void* ZSTD_ptrAdd(void* p, size_t n)
+__unsafe MEM_STATIC const void* __safec_nullable ZSTD_maybePtrAdd_c(const void* __safec_nullable p, size_t n)
 {
-    __unsafe { return __unsafe_forge_single(void*, (BYTE* __unsafe_indexable)p + n); }
+    if (!p) return NULL;
+    return __unsafe_forge_single(const void*, (const BYTE* __unsafe_indexable)p + n);
 }
-MEM_STATIC BYTE ZSTD_readByteAt(const void* p, size_t idx)
+__unsafe MEM_STATIC const void* _Unchecked __safec_nullable ZSTD_uptrAdd_c(const void* _Unchecked __safec_nullable p, size_t n)
 {
-    __unsafe { return ((const BYTE* __unsafe_indexable)p)[idx]; }
+    if (!p) return NULL;
+    return __unsafe_forge_single(const void*, (const BYTE* __unsafe_indexable)p + n);
 }
-MEM_STATIC size_t ZSTD_ptrDiff(const void* end, const void* start)
+__unsafe MEM_STATIC void* ZSTD_ptrAdd(void* p, size_t n)
 {
-    __unsafe { return (size_t)((const BYTE* __unsafe_indexable)end - (const BYTE* __unsafe_indexable)start); }
+    return __unsafe_forge_single(void*, (BYTE* __unsafe_indexable)p + n);
 }
-MEM_STATIC char* ZSTD_charPtrAdd(void* p, size_t n)
+__unsafe MEM_STATIC void* __safec_nullable ZSTD_maybePtrAdd(void* __safec_nullable p, size_t n)
 {
-    __unsafe { return __unsafe_forge_single(char*, (char* __unsafe_indexable)p + n); }
+    if (!p) return NULL;
+    return __unsafe_forge_single(void*, (BYTE* __unsafe_indexable)p + n);
+}
+__unsafe MEM_STATIC BYTE ZSTD_readByteAt(const void* _Unchecked p, size_t idx)
+{
+    return ((const BYTE* __unsafe_indexable)p)[idx];
+}
+__unsafe MEM_STATIC size_t ZSTD_ptrDiff(const void* _Unchecked __safec_nullable end, const void* _Unchecked __safec_nullable start)
+{
+    return (size_t)((const BYTE* __unsafe_indexable)end - (const BYTE* __unsafe_indexable)start);
+}
+__unsafe MEM_STATIC char* ZSTD_charPtrAdd(void* p, size_t n)
+{
+    return __unsafe_forge_single(char*, (char* __unsafe_indexable)p + n);
 }
 #define ZSTD_cvoid(p) __unsafe_forge_single(const void*, (p))
 #define ZSTD_mvoid(p) __unsafe_forge_single(void*, (p))
 #else
 #define ZSTD_ptrAdd_c(p, n) ((const void*)((const BYTE*)(p) + (n)))
+#define ZSTD_maybePtrAdd_c(p, n) ((p) ? (const void*)((const BYTE*)(p) + (n)) : NULL)
+#define ZSTD_uptrAdd_c(p, n) ((p) ? (const void*)((const BYTE*)(p) + (n)) : NULL)
 #define ZSTD_ptrAdd(p, n) ((void*)((BYTE*)(p) + (n)))
+#define ZSTD_maybePtrAdd(p, n) ((p) ? (void*)((BYTE*)(p) + (n)) : NULL)
 #define ZSTD_readByteAt(p, idx) (((const BYTE*)(p))[(idx)])
 #define ZSTD_ptrDiff(end, start) ((size_t)((const BYTE*)(end) - (const BYTE*)(start)))
 #define ZSTD_charPtrAdd(p, n) ((char*)(p) + (n))

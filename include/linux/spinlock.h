@@ -309,6 +309,132 @@ static inline void do_raw_spin_unlock(raw_spinlock_t *lock) __releases(lock)
 # include <linux/spinlock_api_up.h>
 #endif
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __safec_raw_spin_lock_bh(raw_spinlock_t *lock)
+	__acquires(lock) __no_context_analysis
+{
+	raw_spin_lock_bh(lock);
+}
+#undef raw_spin_lock_bh
+#define raw_spin_lock_bh(lock) __safec_raw_spin_lock_bh(lock)
+
+__unsafe static __always_inline void __safec_raw_spin_unlock(raw_spinlock_t *lock)
+	__releases(lock) __no_context_analysis
+{
+	raw_spin_unlock(lock);
+}
+#undef raw_spin_unlock
+#define raw_spin_unlock(lock) __safec_raw_spin_unlock(lock)
+
+__unsafe static __always_inline void __safec_raw_spin_unlock_irq(raw_spinlock_t *lock)
+	__releases(lock) __no_context_analysis
+{
+	raw_spin_unlock_irq(lock);
+}
+#undef raw_spin_unlock_irq
+#define raw_spin_unlock_irq(lock) __safec_raw_spin_unlock_irq(lock)
+
+__unsafe static __always_inline void __safec_raw_spin_unlock_irq_enable(raw_spinlock_t *lock)
+	__releases(lock) __no_context_analysis
+{
+	raw_spin_unlock_irq_enable(lock);
+}
+#undef raw_spin_unlock_irq_enable
+#define raw_spin_unlock_irq_enable(lock) __safec_raw_spin_unlock_irq_enable(lock)
+
+__unsafe static __always_inline void
+__safec_raw_spin_unlock_irqrestore(raw_spinlock_t *lock, unsigned long flags)
+	__releases(lock) __no_context_analysis
+{
+	_raw_spin_unlock_irqrestore(lock, flags);
+}
+#undef raw_spin_unlock_irqrestore
+#define raw_spin_unlock_irqrestore(lock, flags)			\
+	do {							\
+		typecheck(unsigned long, flags);		\
+		__safec_raw_spin_unlock_irqrestore(lock, flags);\
+	} while (0)
+
+__unsafe static __always_inline void __safec_raw_spin_unlock_bh(raw_spinlock_t *lock)
+	__releases(lock) __no_context_analysis
+{
+	raw_spin_unlock_bh(lock);
+}
+#undef raw_spin_unlock_bh
+#define raw_spin_unlock_bh(lock) __safec_raw_spin_unlock_bh(lock)
+
+__unsafe static __always_inline int __safec_raw_spin_trylock_bh(raw_spinlock_t *lock)
+	__cond_acquires(true, lock) __no_context_analysis
+{
+	return raw_spin_trylock_bh(lock);
+}
+#undef raw_spin_trylock_bh
+#define raw_spin_trylock_bh(lock) __safec_raw_spin_trylock_bh(lock)
+
+#ifndef CONFIG_PREEMPT_RT
+__unsafe static __always_inline void __safec_read_unlock(rwlock_t *lock)
+	__releases_shared(lock) __no_context_analysis
+{
+	read_unlock(lock);
+}
+#undef read_unlock
+#define read_unlock(lock) __safec_read_unlock(lock)
+
+__unsafe static __always_inline void __safec_read_unlock_irq(rwlock_t *lock)
+	__releases_shared(lock) __no_context_analysis
+{
+	read_unlock_irq(lock);
+}
+#undef read_unlock_irq
+#define read_unlock_irq(lock) __safec_read_unlock_irq(lock)
+
+__unsafe static __always_inline void
+__safec_read_unlock_irqrestore(rwlock_t *lock, unsigned long flags)
+	__releases_shared(lock) __no_context_analysis
+{
+	_raw_read_unlock_irqrestore(lock, flags);
+}
+#undef read_unlock_irqrestore
+#define read_unlock_irqrestore(lock, flags)			\
+	do {							\
+		typecheck(unsigned long, flags);		\
+		__safec_read_unlock_irqrestore(lock, flags);	\
+	} while (0)
+
+__unsafe static __always_inline void __safec_write_unlock(rwlock_t *lock)
+	__releases(lock) __no_context_analysis
+{
+	write_unlock(lock);
+}
+#undef write_unlock
+#define write_unlock(lock) __safec_write_unlock(lock)
+
+__unsafe static __always_inline void __safec_write_unlock_irq(rwlock_t *lock)
+	__releases(lock) __no_context_analysis
+{
+	write_unlock_irq(lock);
+}
+#undef write_unlock_irq
+#define write_unlock_irq(lock) __safec_write_unlock_irq(lock)
+
+__unsafe static __always_inline void
+__safec_write_unlock_irqrestore(rwlock_t *lock, unsigned long flags)
+	__releases(lock) __no_context_analysis
+{
+	_raw_write_unlock_irqrestore(lock, flags);
+}
+#undef write_unlock_irqrestore
+#define write_unlock_irqrestore(lock, flags)			\
+	do {							\
+		typecheck(unsigned long, flags);		\
+		__safec_write_unlock_irqrestore(lock, flags);	\
+	} while (0)
+#endif /* !CONFIG_PREEMPT_RT */
+#pragma clang diagnostic pop
+#endif /* __SAFE_C__ */
+
 /* Non PREEMPT_RT kernel, map to raw spinlocks: */
 #ifndef CONFIG_PREEMPT_RT
 
@@ -538,10 +664,14 @@ extern int _atomic_dec_and_raw_lock_irqsave(atomic_t *atomic, raw_spinlock_t *lo
 					    unsigned long *flags) __cond_acquires(true, lock);
 #define atomic_dec_and_raw_lock_irqsave(atomic, lock, flags) _atomic_dec_and_raw_lock_irqsave(atomic, lock, &(flags))
 
+#ifdef __SAFE_C__
+#include <linux/spinlock_legacy.h>
+#else
 int __alloc_bucket_spinlocks(spinlock_t **locks, unsigned int *lock_mask,
 			     size_t max_size, unsigned int cpu_mult,
 			     gfp_t gfp, const char *name,
 			     struct lock_class_key *key);
+#endif
 
 #define alloc_bucket_spinlocks(locks, lock_mask, max_size, cpu_mult, gfp)    \
 	({								     \

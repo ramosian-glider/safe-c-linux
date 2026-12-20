@@ -127,13 +127,41 @@ void *idr_replace(struct idr *, void *, unsigned long id);
 void idr_destroy(struct idr *);
 
 struct __class_idr {
+#ifdef __SAFE_C__
+	unsigned long idr;
+#else
 	struct idr *idr;
+#endif
 	int id;
 };
 
-#define idr_null ((struct __class_idr){ NULL, -1 })
+#define idr_null ((struct __class_idr){ 0, -1 })
 #define take_idr_id(id) __get_and_null(id, idr_null)
 
+#ifdef __SAFE_C__
+typedef struct __class_idr class_idr_alloc_t;
+typedef struct __class_idr lock_idr_alloc_t;
+__unsafe static __always_inline void class_idr_alloc_cleanup(const void *p)
+	__no_context_analysis
+{
+	struct __class_idr _T;
+	(void)(typeof(struct __class_idr) const *)p;
+	__safec_cleanup_load(&_T, p, sizeof(_T));
+	if (_T.id >= 0)
+		idr_remove(__unsafe_forge_single(struct idr *, _T.idr), _T.id);
+}
+static __always_inline struct __class_idr
+class_idr_alloc_constructor(struct idr *idr, void *__safec_nullable ptr,
+			    int start, int end, gfp_t gfp)
+	__no_context_analysis
+{
+	struct __class_idr t = {
+		.idr = (unsigned long)idr,
+		.id = idr_alloc(idr, ptr, start, end, gfp),
+	};
+	return t;
+}
+#else
 DEFINE_CLASS(idr_alloc, struct __class_idr,
 	     if (_T.id >= 0) idr_remove(_T.idr, _T.id),
 	     ((struct __class_idr){
@@ -141,6 +169,7 @@ DEFINE_CLASS(idr_alloc, struct __class_idr,
 		.id = idr_alloc(idr, ptr, start, end, gfp),
 	     }),
 	     struct idr *idr, void *__safec_nullable ptr, int start, int end, gfp_t gfp);
+#endif
 
 /**
  * idr_init_base() - Initialise an IDR.

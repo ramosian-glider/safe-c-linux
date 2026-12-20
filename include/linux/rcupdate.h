@@ -31,9 +31,16 @@
 #include <asm/processor.h>
 #include <linux/context_tracking_irq.h>
 
+#ifdef __SAFE_C__
+context_lock_struct(__ctx_lock_RCU, __reentrant_ctx_lock) {};
+extern const struct __ctx_lock_RCU * const RCU;
+extern const struct __ctx_lock_RCU * const RCU_SCHED;
+extern const struct __ctx_lock_RCU * const RCU_BH;
+#else
 token_context_lock(RCU, __reentrant_ctx_lock);
 token_context_lock_instance(RCU, RCU_SCHED);
 token_context_lock_instance(RCU, RCU_BH);
+#endif
 
 /*
  * A convenience macro that can be used for RCU-protected globals or struct
@@ -116,7 +123,11 @@ static inline void __rcu_read_unlock(void)
 {
 	if (IS_ENABLED(CONFIG_RCU_STRICT_GRACE_PERIOD))
 		rcu_read_unlock_strict();
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 }
 
 static inline int rcu_preempt_depth(void)
@@ -137,7 +148,7 @@ static inline void call_rcu_hurry(struct rcu_head *head, rcu_callback_t func)
 
 /* Internal to kernel */
 void rcu_init(void);
-extern int rcu_scheduler_active;
+extern int rcu_scheduler_active __unsafe;
 void rcu_sched_clock_irq(int user);
 
 #ifdef CONFIG_RCU_STALL_COMMON
@@ -297,10 +308,10 @@ bool rcu_lockdep_current_cpu_online(void);
 static inline bool rcu_lockdep_current_cpu_online(void) { return true; }
 #endif /* #else #if defined(CONFIG_HOTPLUG_CPU) && defined(CONFIG_PROVE_RCU) */
 
-extern struct lockdep_map rcu_lock_map;
-extern struct lockdep_map rcu_bh_lock_map;
-extern struct lockdep_map rcu_sched_lock_map;
-extern struct lockdep_map rcu_callback_map;
+extern struct lockdep_map rcu_lock_map __unsafe;
+extern struct lockdep_map rcu_bh_lock_map __unsafe;
+extern struct lockdep_map rcu_sched_lock_map __unsafe;
+extern struct lockdep_map rcu_callback_map __unsafe;
 
 #ifdef CONFIG_DEBUG_LOCK_ALLOC
 
@@ -1012,7 +1023,11 @@ static inline void rcu_read_unlock_sched(void)
 	rcu_lock_release(&rcu_sched_lock_map);
 	__release_shared(RCU_SCHED);
 	__release_shared(RCU);
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 }
 
 /* Used by lockdep and tracing: cannot be traced, cannot call lockdep. */
@@ -1021,7 +1036,11 @@ static inline notrace void rcu_read_unlock_sched_notrace(void)
 {
 	__release_shared(RCU_SCHED);
 	__release_shared(RCU);
+#ifdef __SAFE_C__
+	__safec_preempt_enable_notrace();
+#else
 	preempt_enable_notrace();
+#endif
 }
 
 static __always_inline void rcu_read_lock_dont_migrate(void)
@@ -1221,12 +1240,10 @@ do {										\
  * allocating that structure.  Calls to this function must not race with
  * calls to call_rcu(), rcu_head_after_call_rcu(), or callback invocation.
  */
-static inline void rcu_head_init(struct rcu_head *rhp)
+__unsafe static inline void rcu_head_init(struct rcu_head *rhp)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		rhp->func = __unsafe_forge_single(rcu_callback_t, ~0UL);
-	}
+	rhp->func = __unsafe_forge_single(rcu_callback_t, ~0UL);
 #else
 	rhp->func = (rcu_callback_t)~0L;
 #endif
@@ -1245,21 +1262,15 @@ static inline void rcu_head_init(struct rcu_head *rhp)
  * in an RCU read-side critical section that includes a read-side fetch
  * of the pointer to the structure containing @rhp.
  */
-static inline bool
+__unsafe static inline bool
 rcu_head_after_call_rcu(struct rcu_head *rhp, rcu_callback_t f)
 {
 	rcu_callback_t func = READ_ONCE(rhp->func);
-#ifdef __SAFE_C__
-	bool __not_init;
-#endif
 
 	if (func == f)
 		return true;
 #ifdef __SAFE_C__
-	__unsafe {
-		__not_init = (func != __unsafe_forge_single(rcu_callback_t, ~0UL));
-	}
-	WARN_ON_ONCE(__not_init);
+	WARN_ON_ONCE(func != __unsafe_forge_single(rcu_callback_t, ~0UL));
 #else
 	WARN_ON_ONCE(func != (rcu_callback_t)~0L);
 #endif
@@ -1267,8 +1278,8 @@ rcu_head_after_call_rcu(struct rcu_head *rhp, rcu_callback_t f)
 }
 
 /* kernel/ksysfs.c definitions */
-extern int rcu_expedited;
-extern int rcu_normal;
+extern int rcu_expedited __unsafe;
+extern int rcu_normal __unsafe;
 
 DEFINE_LOCK_GUARD_0(rcu, rcu_read_lock(), rcu_read_unlock())
 DECLARE_LOCK_GUARD_0_ATTRS(rcu, __acquires_shared(RCU), __releases_shared(RCU))

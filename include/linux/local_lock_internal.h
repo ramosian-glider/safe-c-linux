@@ -69,10 +69,10 @@ static inline void local_lock_debug_init(local_lock_t *l)
 #else /* CONFIG_DEBUG_LOCK_ALLOC */
 # define LOCAL_LOCK_DEBUG_INIT(lockname)
 # define LOCAL_TRYLOCK_DEBUG_INIT(lockname)
-static inline void local_lock_acquire(local_lock_t *l) { }
-static inline void local_trylock_acquire(local_lock_t *l) { }
-static inline void local_lock_release(local_lock_t *l) { }
-static inline void local_lock_debug_init(local_lock_t *l) { }
+static __always_inline void local_lock_acquire(local_lock_t *__safec_nullable l) { }
+static __always_inline void local_trylock_acquire(local_lock_t *__safec_nullable l) { }
+static __always_inline void local_lock_release(local_lock_t *__safec_nullable l) { }
+static __always_inline void local_lock_debug_init(local_lock_t *__safec_nullable l) { }
 #endif /* !CONFIG_DEBUG_LOCK_ALLOC */
 
 #define INIT_LOCAL_LOCK(lockname)	{ LOCAL_LOCK_DEBUG_INIT(lockname) }
@@ -106,18 +106,24 @@ do {								\
 } while (0)
 
 #if defined(__SAFE_C__) && !defined(CONFIG_DEBUG_LOCK_ALLOC)
+static __always_inline void
+__safec_local_lock_acquire(local_lock_t *__safec_nullable l)
+	__attribute__((overloadable))
+{
+}
+
+static __always_inline void
+__safec_local_lock_acquire(local_trylock_t *tl)
+	__attribute__((overloadable))
+{
+	lockdep_assert(tl->acquired == 0);
+	WRITE_ONCE(tl->acquired, 1);
+}
+
 #define __local_lock_acquire(lock)					\
 	do {								\
-		_Generic(*(lock),					\
-			local_trylock_t: ({				\
-				__unsafe {				\
-					local_trylock_t *__tl =		\
-						(local_trylock_t *)(lock); \
-					lockdep_assert(__tl->acquired == 0); \
-					WRITE_ONCE(__tl->acquired, 1);	\
-				}					\
-			}),						\
-			local_lock_t: (void)0);				\
+		auto __safec_ll = (lock);				\
+		__safec_local_lock_acquire(__safec_ll);			\
 	} while (0)
 #else
 #define __local_lock_acquire(lock)					\
@@ -196,18 +202,24 @@ do {								\
 #define __local_lock_is_locked(lock) READ_ONCE(this_cpu_ptr(lock)->acquired)
 
 #if defined(__SAFE_C__) && !defined(CONFIG_DEBUG_LOCK_ALLOC)
+static __always_inline void
+__safec_local_lock_release(local_lock_t *__safec_nullable l)
+	__attribute__((overloadable))
+{
+}
+
+static __always_inline void
+__safec_local_lock_release(local_trylock_t *tl)
+	__attribute__((overloadable))
+{
+	lockdep_assert(tl->acquired == 1);
+	WRITE_ONCE(tl->acquired, 0);
+}
+
 #define __local_lock_release(lock)					\
 	do {								\
-		_Generic(*(lock),					\
-			local_trylock_t: ({				\
-				__unsafe {				\
-					local_trylock_t *__tl =		\
-						(local_trylock_t *)(lock); \
-					lockdep_assert(__tl->acquired == 1); \
-					WRITE_ONCE(__tl->acquired, 0);	\
-				}					\
-			}),						\
-			local_lock_t: (void)0);				\
+		auto __safec_ll = (lock);				\
+		__safec_local_lock_release(__safec_ll);			\
 	} while (0)
 #else
 #define __local_lock_release(lock)					\
@@ -227,12 +239,21 @@ do {								\
 	} while (0)
 #endif
 
+#ifdef __SAFE_C__
+#define __local_unlock(lock)					\
+	do {							\
+		__release(lock);				\
+		__local_lock_release(lock);			\
+		__safec_preempt_enable();			\
+	} while (0)
+#else
 #define __local_unlock(lock)					\
 	do {							\
 		__release(lock);				\
 		__local_lock_release(lock);			\
 		preempt_enable();				\
 	} while (0)
+#endif
 
 #define __local_unlock_irq(lock)				\
 	do {							\
@@ -250,15 +271,17 @@ do {								\
 
 #define __local_lock_nested_bh(lock)				\
 	do {							\
+		auto __safec_ll = (lock);			\
 		lockdep_assert_in_softirq();			\
-		local_lock_acquire((lock));			\
+		local_lock_acquire(__safec_ll);			\
 		__acquire(lock);				\
 	} while (0)
 
 #define __local_unlock_nested_bh(lock)				\
 	do {							\
+		auto __safec_ll = (lock);			\
 		__release(lock);				\
-		local_lock_release((lock));			\
+		local_lock_release(__safec_ll);			\
 	} while (0)
 
 #else /* !CONFIG_PREEMPT_RT */
@@ -368,10 +391,26 @@ static __always_inline local_trylock_t *__this_cpu_local_lock(local_trylock_t __
 #endif /* CONFIG_PREEMPT_RT */
 #else  /* WARN_CONTEXT_ANALYSIS */
 #if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT) && !defined(CONFIG_DEBUG_LOCK_ALLOC)
+static __always_inline local_lock_t *_Static __safec_nullable
+__safec_null_local_lock(void)
+{
+	return NULL;
+}
+
+__unsafe static __always_inline local_trylock_t *
+__safec_this_cpu_trylock(local_trylock_t __percpu *base)
+{
+	return this_cpu_ptr(base);
+}
+
 #define __this_cpu_local_lock(base)					\
 	_Generic(*(base),						\
-		local_trylock_t: this_cpu_ptr((local_trylock_t __percpu *)(base)), \
-		local_lock_t: ((local_lock_t *__single __safec_nullable)NULL))
+		local_trylock_t: __safec_this_cpu_trylock(		\
+			__builtin_choose_expr(				\
+				__same_type(*(base), local_trylock_t),	\
+				(base),					\
+				(local_trylock_t __percpu *)0)),	\
+		local_lock_t: __safec_null_local_lock())
 #else
 #define __this_cpu_local_lock(base) this_cpu_ptr(base)
 #endif

@@ -9,22 +9,57 @@
 
 #include "cpu.h"
 
+struct topo_amd_8000_0008_ecx {
+	// ecx
+	u32	cpu_nthreads		:  8, // Number of physical threads - 1
+					:  4, // Reserved
+		apicid_coreid_len	:  4, // Number of thread core ID bits (shift) in APIC ID
+		perf_tsc_len		:  2, // Performance time-stamp counter size
+					: 14; // Reserved
+};
+
+struct topo_amd_8000_001e_leaf {
+	// eax
+	u32	ext_apic_id		: 32; // Extended APIC ID
+	// ebx
+	u32	core_id			:  8, // Unique per-socket logical core unit ID
+		core_nthreads		:  8, // #Threads per core (zero-based)
+					: 16; // Reserved
+	// ecx
+	u32	node_id			:  8, // Node (die) ID of invoking logical CPU
+		nnodes_per_socket	:  3, // #nodes in invoking logical CPU's package/socket
+					: 21; // Reserved
+	// edx
+	u32				: 32; // Reserved
+};
+
+__unsafe static __always_inline void
+topo_amd_set_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_cap(c, bit);
+}
+
+__unsafe static __always_inline void
+topo_amd_cpuid_8000_0008_ecx(struct topo_amd_8000_0008_ecx *ecx)
+{
+	cpuid_leaf_reg(0x80000008, CPUID_ECX, ecx);
+}
+
+__unsafe static __always_inline void
+topo_amd_cpuid_8000_001e(struct topo_amd_8000_001e_leaf *leaf)
+{
+	cpuid_read(0x8000001e, leaf);
+}
+
 static bool parse_8000_0008(struct topo_scan *tscan)
 {
-	struct {
-		// ecx
-		u32	cpu_nthreads		:  8, // Number of physical threads - 1
-						:  4, // Reserved
-			apicid_coreid_len	:  4, // Number of thread core ID bits (shift) in APIC ID
-			perf_tsc_len		:  2, // Performance time-stamp counter size
-						: 14; // Reserved
-	} ecx;
+	struct topo_amd_8000_0008_ecx ecx;
 	unsigned int sft;
 
 	if (tscan->c->extended_cpuid_level < 0x80000008)
 		return false;
 
-	cpuid_leaf_reg(0x80000008, CPUID_ECX, &ecx);
+	topo_amd_cpuid_8000_0008_ecx(&ecx);
 
 	/* If the thread bits are 0, then get the shift value from ecx.cpu_nthreads */
 	sft = ecx.apicid_coreid_len;
@@ -62,25 +97,12 @@ static void store_node(struct topo_scan *tscan, u16 nr_nodes, u16 node_id)
 
 static bool parse_8000_001e(struct topo_scan *tscan)
 {
-	struct {
-		// eax
-		u32	ext_apic_id		: 32; // Extended APIC ID
-		// ebx
-		u32	core_id			:  8, // Unique per-socket logical core unit ID
-			core_nthreads		:  8, // #Threads per core (zero-based)
-						: 16; // Reserved
-		// ecx
-		u32	node_id			:  8, // Node (die) ID of invoking logical CPU
-			nnodes_per_socket	:  3, // #nodes in invoking logical CPU's package/socket
-						: 21; // Reserved
-		// edx
-		u32				: 32; // Reserved
-	} leaf;
+	struct topo_amd_8000_001e_leaf leaf;
 
 	if (!boot_cpu_has(X86_FEATURE_TOPOEXT))
 		return false;
 
-	cpuid_read(0x8000001e, &leaf);
+	topo_amd_cpuid_8000_001e(&leaf);
 
 	/*
 	 * If leaf 0xb/0x26 is available, then the APIC ID and the domain
@@ -170,7 +192,7 @@ static void topoext_fixup(struct topo_scan *tscan)
 
 	rdmsrq(MSR_AMD64_CPUID_EXT_FEAT, msrval);
 	if (msrval & MSR_AMD64_CPUID_EXT_FEAT_TOPOEXT) {
-		set_cpu_cap(c, X86_FEATURE_TOPOEXT);
+		topo_amd_set_cpu_cap(c, X86_FEATURE_TOPOEXT);
 		pr_info_once(FW_INFO "CPU: Re-enabling disabled Topology Extensions Support.\n");
 	}
 }
@@ -214,7 +236,7 @@ void cpu_parse_topology_amd(struct topo_scan *tscan)
 	legacy_set_llc(tscan);
 
 	if (tscan->amd_nodes_per_pkg > 1)
-		set_cpu_cap(tscan->c, X86_FEATURE_AMD_DCM);
+		topo_amd_set_cpu_cap(tscan->c, X86_FEATURE_AMD_DCM);
 }
 
 void cpu_topology_fixup_amd(struct topo_scan *tscan)

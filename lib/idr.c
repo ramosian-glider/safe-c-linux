@@ -8,37 +8,180 @@
 #include <linux/xarray.h>
 
 #ifdef __SAFE_C__
-static inline struct xa_node *__idr_xas_restart(void)
+__unsafe static __always_inline struct xa_node *_Unchecked
+__idr_xas_restart(void)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct xa_node *, 3UL);
-	}
+	return __unsafe_forge_single(struct xa_node *_Unchecked, 3UL);
 }
 #undef XAS_RESTART
 #define XAS_RESTART __idr_xas_restart()
 
-static inline void *idr_null_ptr(void)
+__unsafe static __always_inline void *_Static idr_null_ptr(void)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, 0);
-	}
+	return __unsafe_forge_single(void *, 0);
 }
 
-static inline struct ida_bitmap *__safec_nullable
+__unsafe static __always_inline struct ida_bitmap *__safec_nullable
 ida_entry_to_bitmap(void *__single __safec_nullable entry)
 {
-	__unsafe {
-		return __unsafe_forge_single(
-			struct ida_bitmap *__safec_nullable, entry);
-	}
+	return __unsafe_forge_single(
+		struct ida_bitmap *__safec_nullable, entry);
 }
 
-static inline struct ida_bitmap *
+__unsafe static __always_inline struct ida_bitmap *
 ida_entry_to_bitmap_nonnull(void *__single entry)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct ida_bitmap *, entry);
-	}
+	return __unsafe_forge_single(struct ida_bitmap *, entry);
+}
+
+__unsafe static __always_inline unsigned long *__bidi_indexable
+ida_entry_bitmap_bits(void *entry)
+{
+	struct ida_bitmap *b = __unsafe_forge_single(struct ida_bitmap *, entry);
+
+	return __unsafe_forge_bidi_indexable(unsigned long *, b->bitmap,
+					     sizeof(b->bitmap));
+}
+
+__unsafe static __always_inline struct ida_bitmap *_Static
+ida_value_as_bitmap(unsigned long bit)
+{
+	return __unsafe_forge_single(struct ida_bitmap *,
+				     xa_mk_value(1UL << bit));
+}
+
+static __always_inline struct ida_bitmap *_Owned __safec_nullable
+ida_alloc_bitmap(gfp_t gfp)
+{
+	return kzalloc(sizeof(struct ida_bitmap), gfp);
+}
+
+__unsafe static __always_inline void
+ida_free_bitmap(struct ida_bitmap *_Owned __safec_nullable bitmap)
+{
+	kfree(bitmap);
+}
+
+__unsafe static __always_inline struct ida_bitmap *_Owned __safec_nullable
+ida_xas_try_store(struct xa_state *xas, struct ida_bitmap *_Owned bitmap)
+{
+	xas_store(xas, bitmap);
+	if (xas_error(xas))
+		return bitmap;
+	return NULL;
+}
+
+struct idr_slot {
+	unsigned long raw;
+};
+
+__unsafe static __always_inline int
+idr_rt_get_free_slot(struct radix_tree_root *root,
+		     struct radix_tree_iter *iter, unsigned int id,
+		     unsigned long max, gfp_t gfp, struct idr_slot *out)
+{
+	void __rcu **slot;
+
+	radix_tree_iter_init(iter, id);
+	slot = idr_get_free(root, iter, gfp, max);
+	if (IS_ERR(slot))
+		return PTR_ERR(slot);
+	out->raw = (unsigned long)slot;
+	return 0;
+}
+
+__unsafe static __always_inline void
+idr_rt_replace_slot(struct radix_tree_root *root,
+		    const struct radix_tree_iter *iter,
+		    struct idr_slot slot, void *__safec_nullable ptr)
+{
+	radix_tree_iter_replace(
+		root, iter,
+		__unsafe_forge_single(void __rcu *_Unchecked __safec_nullable *,
+				      slot.raw),
+		ptr);
+}
+
+__unsafe static __always_inline bool
+idr_slot_begin(const struct radix_tree_root *root,
+	       struct radix_tree_iter *iter, unsigned long start,
+	       struct idr_slot *s)
+{
+	void __rcu *_Unchecked *__safec_nullable slot =
+		radix_tree_iter_init(iter, start);
+
+	if (!slot)
+		slot = radix_tree_next_chunk(root, iter, 0);
+	s->raw = (unsigned long)slot;
+	return slot != NULL;
+}
+
+__unsafe static __always_inline bool
+idr_slot_next(const struct radix_tree_root *root,
+	      struct radix_tree_iter *iter, struct idr_slot *s)
+{
+	void __rcu *_Unchecked *__safec_nullable slot =
+		__unsafe_forge_single(void __rcu *_Unchecked *__safec_nullable,
+				      s->raw);
+
+	slot = radix_tree_next_slot(slot, iter, 0);
+	if (!slot)
+		slot = radix_tree_next_chunk(root, iter, 0);
+	s->raw = (unsigned long)slot;
+	return slot != NULL;
+}
+
+__unsafe static __always_inline void *__safec_nullable
+idr_slot_deref(const struct idr *idr, struct idr_slot s)
+{
+	void __rcu *_Unchecked *slot =
+		__unsafe_forge_single(void __rcu *_Unchecked *, s.raw);
+
+	return rcu_dereference_raw(*slot);
+}
+
+__unsafe static __always_inline int
+idr_slot_call_fn(const struct idr *idr, struct idr_slot s, int id,
+		 int (*fn)(int id, void *p, void *data), void *data)
+{
+	void __rcu *_Unchecked *slot =
+		__unsafe_forge_single(void __rcu *_Unchecked *, s.raw);
+
+	return fn(id, rcu_dereference_raw(*slot), data);
+}
+
+__unsafe static __always_inline bool
+idr_slot_is_root_head(const struct idr *idr, struct idr_slot s)
+{
+	return __unsafe_forge_single(void __rcu *__single, s.raw) ==
+	       (void __rcu *__single)&idr->idr_rt.xa_head;
+}
+
+__unsafe static __always_inline bool
+idr_slot_retry(struct radix_tree_iter *iter, struct idr_slot *s)
+{
+	void __rcu *_Unchecked *__safec_nullable slot =
+		radix_tree_iter_retry(iter);
+
+	s->raw = (unsigned long)slot;
+	return slot != NULL;
+}
+
+__unsafe static __always_inline void *
+idr_rt_replace(struct idr *idr, void *ptr, unsigned long id)
+{
+	struct radix_tree_node *__single node;
+	void __rcu *__single *__single slot = NULL;
+	void *__single entry;
+
+	entry = __radix_tree_lookup(&idr->idr_rt, id, &node, &slot);
+	if (!slot || radix_tree_tag_get(&idr->idr_rt, id, IDR_FREE))
+		return ERR_PTR(-ENOENT);
+
+	__radix_tree_replace(&idr->idr_rt, node,
+			     __unsafe_forge_single(void __rcu *_Unchecked __safec_nullable *, slot),
+			     ptr);
+	return __unsafe_forge_single(void *, entry);
 }
 #else
 static inline void *idr_null_ptr(void)
@@ -53,6 +196,121 @@ static inline struct ida_bitmap *ida_entry_to_bitmap(void *entry)
 
 static inline struct ida_bitmap *ida_entry_to_bitmap_nonnull(void *entry)
 {
+	return entry;
+}
+
+static inline unsigned long *ida_entry_bitmap_bits(void *entry)
+{
+	return ((struct ida_bitmap *)entry)->bitmap;
+}
+
+static inline struct ida_bitmap *ida_value_as_bitmap(unsigned long bit)
+{
+	return xa_mk_value(1UL << bit);
+}
+
+static inline struct ida_bitmap *ida_alloc_bitmap(gfp_t gfp)
+{
+	return kzalloc(sizeof(struct ida_bitmap), gfp);
+}
+
+static inline void ida_free_bitmap(struct ida_bitmap *bitmap)
+{
+	kfree(bitmap);
+}
+
+static inline struct ida_bitmap *
+ida_xas_try_store(struct xa_state *xas, struct ida_bitmap *bitmap)
+{
+	xas_store(xas, bitmap);
+	if (xas_error(xas))
+		return bitmap;
+	return NULL;
+}
+
+struct idr_slot {
+	void __rcu **slot;
+};
+
+static inline int
+idr_rt_get_free_slot(struct radix_tree_root *root,
+		     struct radix_tree_iter *iter, unsigned int id,
+		     unsigned long max, gfp_t gfp, struct idr_slot *out)
+{
+	radix_tree_iter_init(iter, id);
+	out->slot = idr_get_free(root, iter, gfp, max);
+	if (IS_ERR(out->slot))
+		return PTR_ERR(out->slot);
+	return 0;
+}
+
+static inline void
+idr_rt_replace_slot(struct radix_tree_root *root,
+		    const struct radix_tree_iter *iter,
+		    struct idr_slot slot, void *ptr)
+{
+	radix_tree_iter_replace(root, iter, slot.slot, ptr);
+}
+
+static inline int
+idr_slot_call_fn(const struct idr *idr, struct idr_slot s, int id,
+		 int (*fn)(int id, void *p, void *data), void *data)
+{
+	return fn(id, rcu_dereference_raw(*s.slot), data);
+}
+
+static inline bool
+idr_slot_begin(const struct radix_tree_root *root,
+	       struct radix_tree_iter *iter, unsigned long start,
+	       struct idr_slot *s)
+{
+	s->slot = radix_tree_iter_init(iter, start);
+	if (!s->slot)
+		s->slot = radix_tree_next_chunk(root, iter, 0);
+	return s->slot != NULL;
+}
+
+static inline bool
+idr_slot_next(const struct radix_tree_root *root,
+	      struct radix_tree_iter *iter, struct idr_slot *s)
+{
+	s->slot = radix_tree_next_slot(s->slot, iter, 0);
+	if (!s->slot)
+		s->slot = radix_tree_next_chunk(root, iter, 0);
+	return s->slot != NULL;
+}
+
+static inline void *
+idr_slot_deref(const struct idr *idr, struct idr_slot s)
+{
+	return rcu_dereference_raw(*s.slot);
+}
+
+static inline bool
+idr_slot_is_root_head(const struct idr *idr, struct idr_slot s)
+{
+	return s.slot == &idr->idr_rt.xa_head;
+}
+
+static inline bool
+idr_slot_retry(struct radix_tree_iter *iter, struct idr_slot *s)
+{
+	s->slot = radix_tree_iter_retry(iter);
+	return s->slot != NULL;
+}
+
+static inline void *
+idr_rt_replace(struct idr *idr, void *ptr, unsigned long id)
+{
+	struct radix_tree_node *node;
+	void __rcu **slot = NULL;
+	void *entry;
+
+	entry = __radix_tree_lookup(&idr->idr_rt, id, &node, &slot);
+	if (!slot || radix_tree_tag_get(&idr->idr_rt, id, IDR_FREE))
+		return ERR_PTR(-ENOENT);
+
+	__radix_tree_replace(&idr->idr_rt, node, slot, ptr);
 	return entry;
 }
 #endif
@@ -84,9 +342,10 @@ int idr_alloc_u32(struct idr *idr, void *ptr, u32 *nextid,
 			unsigned long max, gfp_t gfp)
 {
 	struct radix_tree_iter iter;
-	void __rcu **slot;
+	struct idr_slot slot;
 	unsigned int base = idr->idr_base;
 	unsigned int id = *nextid;
+	int err;
 
 	if (WARN_ON_ONCE(!(idr->idr_rt.xa_flags & ROOT_IS_IDR)))
 		idr->idr_rt.xa_flags |= IDR_RT_MARKER;
@@ -94,14 +353,14 @@ int idr_alloc_u32(struct idr *idr, void *ptr, u32 *nextid,
 		return -ENOSPC;
 
 	id = (id < base) ? 0 : id - base;
-	radix_tree_iter_init(&iter, id);
-	slot = idr_get_free(&idr->idr_rt, &iter, gfp, max - base);
-	if (IS_ERR(slot))
-		return PTR_ERR(slot);
+	err = idr_rt_get_free_slot(&idr->idr_rt, &iter, id, max - base,
+				   gfp, &slot);
+	if (err)
+		return err;
 
 	*nextid = iter.index + base;
 	/* there is a memory barrier inside radix_tree_iter_replace() */
-	radix_tree_iter_replace(&idr->idr_rt, &iter, slot, ptr);
+	idr_rt_replace_slot(&idr->idr_rt, &iter, slot, ptr);
 	radix_tree_iter_tag_clear(&idr->idr_rt, &iter, IDR_FREE);
 
 	return 0;
@@ -249,16 +508,18 @@ int idr_for_each(const struct idr *idr,
 		int (*fn)(int id, void *p, void *data), void *data)
 {
 	struct radix_tree_iter iter;
-	void __rcu **slot;
+	struct idr_slot slot;
 	int base = idr->idr_base;
+	bool ok;
 
-	radix_tree_for_each_slot(slot, &idr->idr_rt, &iter, 0) {
+	for (ok = idr_slot_begin(&idr->idr_rt, &iter, 0, &slot); ok;
+	     ok = idr_slot_next(&idr->idr_rt, &iter, &slot)) {
 		int ret;
 		unsigned long id = iter.index + base;
 
 		if (WARN_ON_ONCE(id > INT_MAX))
 			break;
-		ret = fn(id, rcu_dereference_raw(*slot), data);
+		ret = idr_slot_call_fn(idr, slot, id, fn, data);
 		if (ret)
 			return ret;
 	}
@@ -280,23 +541,25 @@ EXPORT_SYMBOL(idr_for_each);
 void *idr_get_next_ul(struct idr *idr, unsigned long *nextid)
 {
 	struct radix_tree_iter iter;
-	void __rcu **slot;
+	struct idr_slot slot;
 	void *__single __safec_nullable entry = NULL;
 	unsigned long base = idr->idr_base;
 	unsigned long id = *nextid;
+	bool ok;
 
 	id = (id < base) ? 0 : id - base;
-	radix_tree_for_each_slot(slot, &idr->idr_rt, &iter, id) {
-		entry = rcu_dereference_raw(*slot);
+	for (ok = idr_slot_begin(&idr->idr_rt, &iter, id, &slot); ok;
+	     ok = idr_slot_next(&idr->idr_rt, &iter, &slot)) {
+		entry = idr_slot_deref(idr, slot);
 		if (!entry)
 			continue;
 		if (!xa_is_internal(entry))
 			break;
-		if (slot != &idr->idr_rt.xa_head && !xa_is_retry(entry))
+		if (!idr_slot_is_root_head(idr, slot) && !xa_is_retry(entry))
 			break;
-		slot = radix_tree_iter_retry(&iter);
+		ok = idr_slot_retry(&iter, &slot);
 	}
-	if (!slot || !entry)
+	if (!ok || !entry)
 		return idr_null_ptr();
 
 	*nextid = iter.index + base;
@@ -342,30 +605,7 @@ EXPORT_SYMBOL(idr_get_next);
  */
 void *idr_replace(struct idr *idr, void *ptr, unsigned long id)
 {
-#ifdef __SAFE_C__
-	struct radix_tree_node *__single node;
-	void __rcu *__single dummy_slot = NULL;
-	void __rcu **__single slot = &dummy_slot;
-	void *__single entry;
-#else
-	struct radix_tree_node *node;
-	void __rcu **slot = NULL;
-	void *entry;
-#endif
-
-	id -= idr->idr_base;
-
-	entry = __radix_tree_lookup(&idr->idr_rt, id, &node, &slot);
-#ifdef __SAFE_C__
-	if (slot == &dummy_slot || radix_tree_tag_get(&idr->idr_rt, id, IDR_FREE))
-#else
-	if (!slot || radix_tree_tag_get(&idr->idr_rt, id, IDR_FREE))
-#endif
-		return ERR_PTR(-ENOENT);
-
-	__radix_tree_replace(&idr->idr_rt, node, slot, ptr);
-
-	return entry;
+	return idr_rt_replace(idr, ptr, id - idr->idr_base);
 }
 EXPORT_SYMBOL(idr_replace);
 
@@ -449,7 +689,7 @@ int ida_alloc_range(struct ida *ida, unsigned int min, unsigned int max,
 	unsigned long flags;
 #ifdef __SAFE_C__
 	struct ida_bitmap *__single __safec_nullable bitmap;
-	struct ida_bitmap *__single __safec_nullable alloc = NULL;
+	struct ida_bitmap *_Owned __safec_nullable alloc = NULL;
 #else
 	struct ida_bitmap *bitmap, *alloc = NULL;
 #endif
@@ -484,17 +724,18 @@ next:
 				goto out;
 			}
 		}
-		bitmap = alloc;
-		if (!bitmap)
-			bitmap = kzalloc_obj(*bitmap, GFP_NOWAIT);
-		if (!bitmap)
+		if (!alloc)
+			alloc = ida_alloc_bitmap(GFP_NOWAIT);
+		if (!alloc)
 			goto alloc;
-		bitmap->bitmap[0] = tmp;
-		xas_store(&xas, bitmap);
+		alloc->bitmap[0] = tmp;
+		alloc = ida_xas_try_store(&xas, alloc);
 		if (xas_error(&xas)) {
-			bitmap->bitmap[0] = 0;
+			if (alloc)
+				alloc->bitmap[0] = 0;
 			goto out;
 		}
+		bitmap = ida_entry_to_bitmap(xas_reload(&xas));
 	}
 
 	if (bitmap) {
@@ -509,20 +750,15 @@ next:
 			xas_clear_mark(&xas, XA_FREE_MARK);
 	} else {
 		if (bit < BITS_PER_XA_VALUE) {
-			__unsafe {
-				bitmap = __unsafe_forge_single(
-					struct ida_bitmap *,
-					xa_mk_value(1UL << bit));
-			}
+			bitmap = ida_value_as_bitmap(bit);
 			xas_store(&xas, xa_mk_value(1UL << bit));
 		} else {
-			bitmap = alloc;
-			if (!bitmap)
-				bitmap = kzalloc_obj(*bitmap, GFP_NOWAIT);
-			if (!bitmap)
+			if (!alloc)
+				alloc = ida_alloc_bitmap(GFP_NOWAIT);
+			if (!alloc)
 				goto alloc;
-			__set_bit(bit, bitmap->bitmap);
-			xas_store(&xas, xa_mk_value(1UL << bit));
+			__set_bit(bit, alloc->bitmap);
+			alloc = ida_xas_try_store(&xas, alloc);
 		}
 	}
 out:
@@ -532,14 +768,14 @@ out:
 		bit = min % IDA_BITMAP_BITS;
 		goto retry;
 	}
-	if (bitmap != alloc && alloc)
-		kfree(alloc);
+	ida_free_bitmap(alloc);
+	alloc = NULL;
 	if (xas_error(&xas))
 		return xas_error(&xas);
 	return xas.xa_index * IDA_BITMAP_BITS + bit;
 alloc:
 	xas_unlock_irqrestore(&xas, flags);
-	alloc = kzalloc_obj(*bitmap, gfp);
+	alloc = ida_alloc_bitmap(gfp);
 	if (!alloc)
 		return -ENOMEM;
 	xas_set(&xas, min / IDA_BITMAP_BITS);
@@ -547,8 +783,7 @@ alloc:
 	goto retry;
 nospc:
 	xas_unlock_irqrestore(&xas, flags);
-	if (alloc)
-		kfree(alloc);
+	ida_free_bitmap(alloc);
 	return -ENOSPC;
 }
 EXPORT_SYMBOL(ida_alloc_range);
@@ -569,7 +804,7 @@ int ida_find_first_range(struct ida *ida, unsigned int min, unsigned int max)
 {
 	unsigned long index = min / IDA_BITMAP_BITS;
 	unsigned int offset = min % IDA_BITMAP_BITS;
-	unsigned long *addr, size, bit;
+	unsigned long size, bit;
 	unsigned long tmp = 0;
 	unsigned long flags;
 	void *__single __safec_nullable entry;
@@ -597,17 +832,12 @@ int ida_find_first_range(struct ida *ida, unsigned int min, unsigned int max)
 
 	if (xa_is_value(entry)) {
 		tmp = xa_to_value(entry);
-		addr = &tmp;
 		size = BITS_PER_XA_VALUE;
+		bit = find_next_bit(&tmp, size, offset);
 	} else {
-		__unsafe {
-			addr = __unsafe_forge_single(struct ida_bitmap *,
-						     entry)->bitmap;
-		}
 		size = IDA_BITMAP_BITS;
+		bit = find_next_bit(ida_entry_bitmap_bits(entry), size, offset);
 	}
-
-	bit = find_next_bit(addr, size, offset);
 
 	xa_unlock_irqrestore(&ida->xa, flags);
 

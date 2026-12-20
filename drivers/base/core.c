@@ -38,14 +38,32 @@
 #include "power/power.h"
 
 /* Device links support. */
-static LIST_HEAD(deferred_sync);
-static unsigned int defer_sync_state_count = 1;
-static DEFINE_MUTEX(fwnode_link_lock);
+__unsafe static LIST_HEAD(deferred_sync);
+__unsafe static unsigned int defer_sync_state_count = 1;
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex fwnode_link_lock = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(fwnode_link_lock.wait_lock),
+	.first_waiter = NULL,
+	__DEBUG_MUTEX_INITIALIZER(fwnode_link_lock)
+	__DEP_MAP_MUTEX_INITIALIZER(fwnode_link_lock)
+};
+#else
+__unsafe static DEFINE_MUTEX(fwnode_link_lock);
+#endif
 static bool fw_devlink_is_permissive(void);
 static void __fw_devlink_link_to_consumers(struct device *dev);
-static bool fw_devlink_drv_reg_done;
-static bool fw_devlink_best_effort;
+__unsafe static bool fw_devlink_drv_reg_done;
+__unsafe static bool fw_devlink_best_effort;
+#ifdef __SAFE_C__
+struct device_link_wq_box {
+	struct workqueue_struct *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct device_link_wq_box device_link_wq_box;
+#define device_link_wq (device_link_wq_box.ptr)
+#else
 static struct workqueue_struct *__safec_nullable device_link_wq;
+#endif
 
 /**
  * __fwnode_link_add - Create a link between two fwnode_handles.
@@ -321,8 +339,34 @@ void fw_devlink_refresh_fwnode(struct fwnode_handle *fwnode)
 	fwnode_handle_put(fwnode);
 }
 
-static DEFINE_MUTEX(device_links_lock);
-DEFINE_STATIC_SRCU(device_links_srcu);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex device_links_lock = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(device_links_lock.wait_lock),
+	.first_waiter = NULL,
+	__DEBUG_MUTEX_INITIALIZER(device_links_lock)
+	__DEP_MAP_MUTEX_INITIALIZER(device_links_lock)
+};
+#else
+__unsafe static DEFINE_MUTEX(device_links_lock);
+#endif
+#if defined(__SAFE_C__) && defined(CONFIG_TINY_SRCU) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct srcu_struct device_links_srcu = {
+	.srcu_wq = {
+		.lock = __RAW_SPIN_LOCK_INITIALIZER(device_links_srcu.srcu_wq.lock),
+		.task_list = LIST_HEAD_INIT(device_links_srcu.srcu_wq.task_list),
+	},
+	.srcu_cb_tail = &device_links_srcu.srcu_cb_head,
+	.srcu_work = __WORK_INITIALIZER(device_links_srcu.srcu_work, srcu_drive_gp),
+	.srcu_irq_work = { .func = srcu_tiny_irq_work },
+	.defer_cbs = LLIST_HEAD_INIT(device_links_srcu.defer_cbs),
+	.defer_iw = { .node = { .u_flags = IRQ_WORK_HARD_IRQ },
+		      .func = srcu_defer_drain },
+	__SRCU_DEP_MAP_INIT(device_links_srcu)
+};
+#else
+__unsafe DEFINE_STATIC_SRCU(device_links_srcu);
+#endif
 
 static inline void device_links_write_lock(void)
 {
@@ -575,7 +619,7 @@ static ssize_t status_show(struct device *dev,
 
 	return sysfs_emit(buf, "%s\n", output);
 }
-static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(status);
+__unsafe static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(status);
 
 static ssize_t auto_remove_on_show(struct device *dev,
 				   struct device_attribute *attr, char *buf)
@@ -592,7 +636,7 @@ static ssize_t auto_remove_on_show(struct device *dev,
 
 	return sysfs_emit(buf, "%s\n", output);
 }
-static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(auto_remove_on);
+__unsafe static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(auto_remove_on);
 
 static ssize_t runtime_pm_show(struct device *dev,
 			       struct device_attribute *attr, char *buf)
@@ -601,7 +645,7 @@ static ssize_t runtime_pm_show(struct device *dev,
 
 	return sysfs_emit(buf, "%d\n", device_link_test(link, DL_FLAG_PM_RUNTIME));
 }
-static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(runtime_pm);
+__unsafe static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(runtime_pm);
 
 static ssize_t sync_state_only_show(struct device *dev,
 				    struct device_attribute *attr, char *buf)
@@ -610,20 +654,31 @@ static ssize_t sync_state_only_show(struct device *dev,
 
 	return sysfs_emit(buf, "%d\n", device_link_test(link, DL_FLAG_SYNC_STATE_ONLY));
 }
-static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(sync_state_only);
+__unsafe static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(sync_state_only);
 
 #ifdef __SAFE_C__
-static struct attribute *devlink_attrs[] = {
-	&dev_attr_status.attr,
-	&dev_attr_auto_remove_on.attr,
-	&dev_attr_runtime_pm.attr,
-	&dev_attr_sync_state_only.attr,
-	NULL,
+static const struct {
+	const struct attribute *_Unchecked attrs[5];
+} devlink_attrs_box = {
+	{
+		&dev_attr_status.attr,
+		&dev_attr_auto_remove_on.attr,
+		&dev_attr_runtime_pm.attr,
+		&dev_attr_sync_state_only.attr,
+		NULL,
+	}
 };
-static const struct attribute_group devlink_group = {
-	.attrs = devlink_attrs,
+
+__unsafe static struct attribute_group devlink_group;
+
+static const struct {
+	const struct attribute_group *_Unchecked groups[2];
+} devlink_groups_box = {
+	{
+		&devlink_group,
+		NULL,
+	}
 };
-__ATTRIBUTE_GROUPS(devlink);
 #else
 static const struct attribute *const devlink_attrs[] = {
 	&dev_attr_status.attr,
@@ -664,7 +719,9 @@ static void device_link_release_fn(struct work_struct *work)
 static void devlink_dev_release(struct device *dev)
 {
 	struct device_link *link = to_devlink(dev);
-	struct workqueue_struct *wq = device_link_wq;
+	struct workqueue_struct *__safec_nullable wq;
+
+	__unsafe { wq = device_link_wq; }
 
 	INIT_WORK(&link->rm_work, device_link_release_fn);
 	/*
@@ -682,7 +739,9 @@ static void devlink_dev_release(struct device *dev)
  */
 void device_link_wait_removal(void)
 {
-	struct workqueue_struct *wq = device_link_wq;
+	struct workqueue_struct *__safec_nullable wq;
+
+	__unsafe { wq = device_link_wq; }
 
 	/*
 	 * devlink removal jobs are queued in the dedicated work queue.
@@ -694,11 +753,18 @@ void device_link_wait_removal(void)
 }
 EXPORT_SYMBOL_GPL(device_link_wait_removal);
 
+#ifdef __SAFE_C__
+__unsafe static struct class devlink_class = {
+	.name = "devlink",
+	.dev_release = devlink_dev_release,
+};
+#else
 static const struct class devlink_class = {
 	.name = "devlink",
 	.dev_groups = devlink_groups,
 	.dev_release = devlink_dev_release,
 };
+#endif
 
 static int devlink_add_symlinks(struct device *dev)
 {
@@ -792,7 +858,7 @@ out:
 	WARN(1, "Unable to properly free device link symlinks!\n");
 }
 
-static struct class_interface devlink_class_intf = {
+__unsafe static struct class_interface devlink_class_intf = {
 	.class = &devlink_class,
 	.add_dev = devlink_add_symlinks,
 	.remove_dev = devlink_remove_symlinks,
@@ -801,6 +867,15 @@ static struct class_interface devlink_class_intf = {
 static int __init devlink_class_init(void)
 {
 	int ret;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		devlink_group.attrs_const =
+			(const struct attribute *const *)devlink_attrs_box.attrs;
+		devlink_class.dev_groups =
+			(const struct attribute_group **)devlink_groups_box.groups;
+	}
+#endif
 
 	ret = class_register(&devlink_class);
 	if (ret)
@@ -1807,7 +1882,7 @@ static void device_links_purge(struct device *dev)
 #define FW_DEVLINK_FLAGS_RPM		(FW_DEVLINK_FLAGS_ON | \
 					 DL_FLAG_PM_RUNTIME)
 
-static u32 fw_devlink_flags = FW_DEVLINK_FLAGS_RPM;
+__unsafe static u32 fw_devlink_flags = FW_DEVLINK_FLAGS_RPM;
 static int __init fw_devlink_setup(char *arg)
 {
 #ifdef __SAFE_C__
@@ -1837,7 +1912,7 @@ static int __init fw_devlink_setup(char *arg)
 }
 early_param("fw_devlink", fw_devlink_setup);
 
-static bool fw_devlink_strict;
+__unsafe static bool fw_devlink_strict;
 static int __init fw_devlink_strict_setup(char *arg)
 {
 	__unsafe {
@@ -1850,9 +1925,9 @@ early_param("fw_devlink.strict", fw_devlink_strict_setup);
 #define FW_DEVLINK_SYNC_STATE_TIMEOUT	1
 
 #ifndef CONFIG_FW_DEVLINK_SYNC_STATE_TIMEOUT
-static int fw_devlink_sync_state;
+__unsafe static int fw_devlink_sync_state;
 #else
-static int fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_TIMEOUT;
+__unsafe static int fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_TIMEOUT;
 #endif
 
 static int __init fw_devlink_sync_state_setup(char *arg)
@@ -2525,6 +2600,17 @@ static void fw_devlink_link_device(struct device *dev)
 
 /* Device links support end. */
 
+#ifdef __SAFE_C__
+struct core_kobj_box {
+	struct kobject *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct core_kobj_box core_dev_kobj_box;
+__unsafe static struct core_kobj_box core_sysfs_dev_char_kobj_box;
+__unsafe static struct core_kobj_box core_sysfs_dev_block_kobj_box;
+#define dev_kobj (core_dev_kobj_box.ptr)
+#define sysfs_dev_char_kobj (core_sysfs_dev_char_kobj_box.ptr)
+#define sysfs_dev_block_kobj (core_sysfs_dev_block_kobj_box.ptr)
+#else
 static struct kobject *__safec_nullable dev_kobj;
 
 /* /sys/dev/char */
@@ -2532,8 +2618,19 @@ static struct kobject *__safec_nullable sysfs_dev_char_kobj;
 
 /* /sys/dev/block */
 static struct kobject *__safec_nullable sysfs_dev_block_kobj;
+#endif
 
-static DEFINE_MUTEX(device_hotplug_lock);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex device_hotplug_lock = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(device_hotplug_lock.wait_lock),
+	.first_waiter = NULL,
+	__DEBUG_MUTEX_INITIALIZER(device_hotplug_lock)
+	__DEP_MAP_MUTEX_INITIALIZER(device_hotplug_lock)
+};
+#else
+__unsafe static DEFINE_MUTEX(device_hotplug_lock);
+#endif
 
 void lock_device_hotplug(void)
 {
@@ -2927,7 +3024,7 @@ static int dev_uevent(const struct kobject *kobj, struct kobj_uevent_env *env)
 		retval = dev->bus->uevent(dev, env);
 		if (retval)
 			pr_debug("device: '%s': %s: bus uevent() returned %d\n",
-				 dev_name(dev), __func__, retval);
+				 dev_name(dev), (const char *__null_terminated)__func__, retval);
 	}
 
 	/* have the class specific function add its stuff */
@@ -2936,7 +3033,7 @@ static int dev_uevent(const struct kobject *kobj, struct kobj_uevent_env *env)
 		if (retval)
 			pr_debug("device: '%s': %s: class uevent() "
 				 "returned %d\n", dev_name(dev),
-				 __func__, retval);
+				 (const char *__null_terminated)__func__, retval);
 	}
 
 	/* have the device type specific function add its stuff */
@@ -2945,7 +3042,7 @@ static int dev_uevent(const struct kobject *kobj, struct kobj_uevent_env *env)
 		if (retval)
 			pr_debug("device: '%s': %s: dev_type uevent() "
 				 "returned %d\n", dev_name(dev),
-				 __func__, retval);
+				 (const char *__null_terminated)__func__, retval);
 	}
 
 	return retval;
@@ -3103,38 +3200,55 @@ static ssize_t removable_show(struct device *dev, struct device_attribute *attr,
 static const DEVICE_ATTR_RO(removable);
 
 int device_add_groups(struct device *dev,
-		      const struct attribute_group *const *__safec_nullable groups)
+		      const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return groups ? sysfs_create_groups(&dev->kobj,
+			(const struct attribute_group *const *)groups) : 0;
+	}
+#else
 	return groups ? sysfs_create_groups(&dev->kobj, groups) : 0;
+#endif
 }
 EXPORT_SYMBOL_GPL(device_add_groups);
 
 void device_remove_groups(struct device *dev,
-			  const struct attribute_group *const *__safec_nullable groups)
+			  const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (groups)
+			sysfs_remove_groups(&dev->kobj,
+				(const struct attribute_group *const *)groups);
+	}
+#else
 	if (groups)
 		sysfs_remove_groups(&dev->kobj, groups);
+#endif
 }
 EXPORT_SYMBOL_GPL(device_remove_groups);
 
 struct device_attr_group_devres {
-	const struct attribute_group *group;
+	const struct attribute_group *_Unchecked group;
 };
 
 static void devm_attr_group_remove(struct device *dev, void *res)
 {
 #ifdef __SAFE_C__
 	struct device_attr_group_devres *__single devres;
+	const struct attribute_group *group;
 
 	__unsafe {
 		devres = (struct device_attr_group_devres *__single)res;
+		group = devres->group;
 	}
 #else
 	struct device_attr_group_devres *devres = res;
-#endif
 	const struct attribute_group *group = devres->group;
+#endif
 
-	dev_dbg(dev, "%s: removing group %p\n", __func__, group);
+	dev_dbg(dev, "%s: removing group %p\n", (const char *__null_terminated)__func__, group);
 	sysfs_remove_group(&dev->kobj, group);
 }
 
@@ -3269,7 +3383,7 @@ static ssize_t dev_show(struct device *dev, struct device_attribute *attr,
 static const DEVICE_ATTR_RO(dev);
 
 /* /sys/devices/ */
-struct kset *__safec_nullable devices_kset;
+__unsafe struct kset *__safec_nullable devices_kset;
 
 /**
  * devices_kset_move_before - Move device in the devices_kset's list.
@@ -3493,7 +3607,7 @@ struct kobject *virtual_device_parent(void)
 
 struct class_dir {
 	struct kobject kobj;
-	const struct class *class;
+	const struct class *_Unchecked class;
 };
 
 #define to_class_dir(obj) container_of(obj, struct class_dir, kobj)
@@ -3508,7 +3622,7 @@ static const
 struct kobj_ns_type_operations *__safec_nullable class_dir_child_ns_type(const struct kobject *kobj)
 {
 	const struct class_dir *dir = to_class_dir(kobj);
-	return dir->class->ns_type;
+	__unsafe { return dir->class->ns_type; }
 }
 
 static const struct kobj_type class_dir_ktype = {
@@ -3532,7 +3646,9 @@ static struct kobject *class_dir_create_and_add(struct subsys_private *sp,
 
 	dir->kobj.kset = &sp->glue_dirs;
 
-	retval = kobject_add(&dir->kobj, parent_kobj, "%s", sp->class->name);
+	__unsafe {
+		retval = kobject_add(&dir->kobj, parent_kobj, "%s", dir->class->name);
+	}
 	if (retval < 0) {
 		kobject_put(&dir->kobj);
 		__unsafe { return ERR_PTR(retval); }
@@ -3540,7 +3656,17 @@ static struct kobject *class_dir_create_and_add(struct subsys_private *sp,
 	return &dir->kobj;
 }
 
-static DEFINE_MUTEX(gdp_mutex);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex gdp_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(gdp_mutex.wait_lock),
+	.first_waiter = NULL,
+	__DEBUG_MUTEX_INITIALIZER(gdp_mutex)
+	__DEP_MAP_MUTEX_INITIALIZER(gdp_mutex)
+};
+#else
+__unsafe static DEFINE_MUTEX(gdp_mutex);
+#endif
 
 static struct kobject *get_device_parent(struct device *dev,
 					 struct device *parent)
@@ -3809,10 +3935,12 @@ EXPORT_SYMBOL_GPL(dev_set_name);
 /* select a /sys/dev/ directory for the device */
 static struct kobject *__safec_nullable device_to_dev_kobj(struct device *dev)
 {
-	if (is_blockdev(dev))
-		return sysfs_dev_block_kobj;
-	else
-		return sysfs_dev_char_kobj;
+	__unsafe {
+		if (is_blockdev(dev))
+			return sysfs_dev_block_kobj;
+		else
+			return sysfs_dev_char_kobj;
+	}
 }
 
 static int device_create_sys_dev_entry(struct device *dev)
@@ -3935,7 +4063,7 @@ int device_add(struct device *dev)
 	if (error)
 		goto name_error;
 
-	pr_debug("device: '%s': %s\n", dev_name(dev), __func__);
+	pr_debug("device: '%s': %s\n", dev_name(dev), (const char *__null_terminated)__func__);
 
 	parent = get_device(dev->parent);
 	kobj = get_device_parent(dev, parent);
@@ -4268,7 +4396,7 @@ EXPORT_SYMBOL_GPL(device_del);
  */
 void device_unregister(struct device *dev)
 {
-	pr_debug("device: '%s': %s\n", dev_name(dev), __func__);
+	pr_debug("device: '%s': %s\n", dev_name(dev), (const char *__null_terminated)__func__);
 	device_del(dev);
 	put_device(dev);
 }
@@ -4317,7 +4445,7 @@ const char *__safec_nullable device_get_devnode(const struct device *dev,
 			       umode_t *__safec_nullable mode,
 			       kuid_t *__safec_nullable uid,
 			       kgid_t *__safec_nullable gid,
-			       const char *__null_terminated __safec_nullable *tmp)
+			       const char *__null_terminated _Unchecked __safec_nullable *tmp)
 {
 	char *s;
 
@@ -4575,19 +4703,27 @@ int __init devices_init(void)
 	}
 	if (!kobj)
 		goto dev_kobj_err;
-	dev_kobj = kobj;
-	blk_kobj = kobject_create_and_add("block", kobj);
+	__unsafe {
+		dev_kobj = kobj;
+		blk_kobj = kobject_create_and_add("block", kobj);
+	}
 	if (!blk_kobj)
 		goto block_kobj_err;
-	sysfs_dev_block_kobj = blk_kobj;
-	chr_kobj = kobject_create_and_add("char", kobj);
+	__unsafe {
+		sysfs_dev_block_kobj = blk_kobj;
+		chr_kobj = kobject_create_and_add("char", kobj);
+	}
 	if (!chr_kobj)
 		goto char_kobj_err;
-	sysfs_dev_char_kobj = chr_kobj;
+	__unsafe {
+		sysfs_dev_char_kobj = chr_kobj;
+	}
 	wq = alloc_workqueue("device_link_wq", WQ_PERCPU, 0);
 	if (!wq)
 		goto wq_err;
-	device_link_wq = wq;
+	__unsafe {
+		device_link_wq = wq;
+	}
 
 	return 0;
 
@@ -4697,7 +4833,7 @@ int device_online(struct device *dev)
 
 struct root_device {
 	struct device dev;
-	struct module *__safec_nullable owner;
+	struct module *_Unchecked __safec_nullable owner;
 };
 
 static inline struct root_device *to_root_device(struct device *d)
@@ -4784,8 +4920,10 @@ void root_device_unregister(struct device *dev)
 {
 	struct root_device *root = to_root_device(dev);
 
-	if (root->owner)
-		sysfs_remove_link(&root->dev.kobj, "module");
+	__unsafe {
+		if (root->owner)
+			sysfs_remove_link(&root->dev.kobj, "module");
+	}
 
 	device_unregister(dev);
 }
@@ -4794,14 +4932,14 @@ EXPORT_SYMBOL_GPL(root_device_unregister);
 
 static void device_create_release(struct device *dev)
 {
-	pr_debug("device: '%s': %s\n", dev_name(dev), __func__);
+	pr_debug("device: '%s': %s\n", dev_name(dev), (const char *__null_terminated)__func__);
 	kfree(dev);
 }
 
 static __printf(6, 0) struct device *
 device_create_groups_vargs(const struct class *class, struct device *parent,
 			   dev_t devt, void *drvdata,
-			   const struct attribute_group **__safec_nullable groups,
+			   const struct attribute_group *_Unchecked *__safec_nullable groups,
 			   const char *fmt, va_list args)
 {
 	struct device *dev = NULL;
@@ -4821,7 +4959,7 @@ device_create_groups_vargs(const struct class *class, struct device *parent,
 	dev->class = class;
 	dev->parent = parent;
 	__unsafe {
-		dev->groups = groups;
+		dev->groups = (const struct attribute_group **)groups;
 	}
 	dev->release = device_create_release;
 	dev_set_drvdata(dev, drvdata);
@@ -4903,7 +5041,7 @@ EXPORT_SYMBOL_GPL(device_create);
 struct device *device_create_with_groups(const struct class *class,
 					 struct device *parent, dev_t devt,
 					 void *drvdata,
-					 const struct attribute_group **groups,
+					 const struct attribute_group *_Unchecked *groups,
 					 const char *fmt, ...)
 {
 	va_list vargs;
@@ -5069,7 +5207,8 @@ int device_move(struct device *dev, struct device *new_parent,
 	}
 
 	pr_debug("device: '%s': %s: moving to '%s'\n", dev_name(dev),
-		 __func__, new_parent ? dev_name(new_parent) : "<NULL>");
+		 (const char *__null_terminated)__func__,
+		 new_parent ? dev_name(new_parent) : "<NULL>");
 	error = kobject_move(&dev->kobj, new_parent_kobj);
 	if (error) {
 		cleanup_glue_dir(dev, new_parent_kobj);

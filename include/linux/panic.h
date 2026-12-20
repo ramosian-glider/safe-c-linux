@@ -8,12 +8,20 @@
 
 struct pt_regs;
 
+#ifdef __SAFE_C__
+struct safec_panic_blink_hook {
+	long (*__safec_nullable fn)(int state);
+};
+__unsafe extern struct safec_panic_blink_hook __safec_panic_blink;
+#define panic_blink (__safec_panic_blink.fn)
+#else
 extern long (*__safec_nullable panic_blink)(int state);
-__printf(1, 2)
+#endif
+__unsafe __printf(1, 2)
 void panic(const char *fmt, ...) __noreturn __cold;
 __printf(1, 0)
 void vpanic(const char *fmt, va_list args) __noreturn __cold;
-__printf(2, 3)
+__unsafe __printf(2, 3)
 void nmi_panic(struct pt_regs *regs, const char *fmt, ...);
 void check_panic_on_warn(const char *origin);
 extern void oops_enter(void);

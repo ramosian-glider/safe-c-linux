@@ -53,7 +53,12 @@ typedef enum {
     DISTS
 } codetype;
 
+typedef struct {
+    code *_Unchecked __safec_nullable next;
+    size_t avail;
+} z_code_ptr;
+
 extern int zlib_inflate_table (codetype type, unsigned short *lens,
-                             unsigned codes, code **table,
+                             unsigned codes, z_code_ptr *table,
                              unsigned *bits, unsigned short *work);
 #endif

@@ -60,13 +60,13 @@ struct vm86;
 # define ARCH_MIN_MMSTRUCT_ALIGN	0
 #endif
 
-extern u16 __read_mostly tlb_lli_4k;
-extern u16 __read_mostly tlb_lli_2m;
-extern u16 __read_mostly tlb_lli_4m;
-extern u16 __read_mostly tlb_lld_4k;
-extern u16 __read_mostly tlb_lld_2m;
-extern u16 __read_mostly tlb_lld_4m;
-extern u16 __read_mostly tlb_lld_1g;
+extern u16 __read_mostly tlb_lli_4k __unsafe;
+extern u16 __read_mostly tlb_lli_2m __unsafe;
+extern u16 __read_mostly tlb_lli_4m __unsafe;
+extern u16 __read_mostly tlb_lld_4k __unsafe;
+extern u16 __read_mostly tlb_lld_2m __unsafe;
+extern u16 __read_mostly tlb_lld_4m __unsafe;
+extern u16 __read_mostly tlb_lld_1g __unsafe;
 
 enum x86_topology_cpu_type {
 	/* X86_CPU_TYPE_ANY */
@@ -223,11 +223,11 @@ struct cpuinfo_x86 {
 /*
  * capabilities of CPUs
  */
-extern struct cpuinfo_x86	boot_cpu_data;
-extern struct cpuinfo_x86	new_cpu_data;
+extern struct cpuinfo_x86	boot_cpu_data __unsafe;
+extern struct cpuinfo_x86	new_cpu_data __unsafe;
 
-extern __u32			cpu_caps_cleared[NCAPINTS + NBUGINTS];
-extern __u32			cpu_caps_set[NCAPINTS + NBUGINTS];
+extern __u32			cpu_caps_cleared __unsafe [NCAPINTS + NBUGINTS];
+extern __u32			cpu_caps_set __unsafe [NCAPINTS + NBUGINTS];
 
 DECLARE_PER_CPU_READ_MOSTLY(struct cpuinfo_x86, cpu_info);
 #define cpu_data(cpu)		per_cpu(cpu_info, cpu)
@@ -433,7 +433,11 @@ struct irq_stack {
 	char		stack[IRQ_STACK_SIZE];
 } __aligned(IRQ_STACK_SIZE);
 
+#ifdef __SAFE_C__
+#include <asm/irq_stack_legacy.h>
+#else
 DECLARE_PER_CPU_CACHE_HOT(struct irq_stack *__safec_nullable, hardirq_stack_ptr);
+#endif
 #ifdef CONFIG_X86_64
 DECLARE_PER_CPU_CACHE_HOT(bool, hardirq_stack_inuse);
 #else
@@ -492,7 +496,7 @@ struct thread_struct {
 #endif
 
 	/* Save middle states of ptrace breakpoints */
-	struct perf_event	*__safec_nullable ptrace_bps[HBP_NUM];
+	struct perf_event	*_Unchecked __safec_nullable ptrace_bps[HBP_NUM];
 	/* Debug status used for traps, single steps, etc... */
 	unsigned long           virtual_dr6;
 	/* Keep track of the exact dr7 value set by the user */
@@ -506,7 +510,7 @@ struct thread_struct {
 	struct vm86		*vm86;
 #endif
 	/* IO permissions: */
-	struct io_bitmap	*__safec_nullable io_bitmap;
+	struct io_bitmap	*_Unchecked __safec_nullable io_bitmap;
 
 	/*
 	 * IOPL. Privilege level dependent I/O permission which is
@@ -537,14 +541,13 @@ struct thread_struct {
 #ifdef CONFIG_X86_DEBUG_FPU
 extern struct fpu *x86_task_fpu(struct task_struct *task);
 #elif defined(__SAFE_C__)
-# define x86_task_fpu(task) ({						\
-	struct fpu *__single __safec_fpu;				\
-	__unsafe {							\
-		__safec_fpu = __unsafe_forge_single(struct fpu *,	\
-			(unsigned long)(task) + sizeof(*(task)));	\
-	}								\
-	__safec_fpu;							\
-})
+__unsafe static __always_inline struct fpu *
+__safec_x86_task_fpu(const struct task_struct *task, unsigned long task_size)
+{
+	return __unsafe_forge_single(struct fpu *,
+				     (unsigned long)task + task_size);
+}
+# define x86_task_fpu(task)	__safec_x86_task_fpu((task), sizeof(*(task)))
 #else
 # define x86_task_fpu(task)	((struct fpu *)((void *)(task) + sizeof(*(task))))
 #endif
@@ -557,20 +560,20 @@ static inline void arch_thread_struct_whitelist(unsigned long *offset,
 	fpu_thread_struct_whitelist(offset, size);
 }
 
-static inline void
+__unsafe static inline void
 native_load_sp0(unsigned long sp0)
 {
 	this_cpu_write(cpu_tss_rw.x86_tss.sp0, sp0);
 }
 
-static __always_inline void native_swapgs(void)
+__unsafe static __always_inline void native_swapgs(void)
 {
 #ifdef CONFIG_X86_64
-	__unsafe { asm volatile("swapgs" ::: "memory"); }
+	asm volatile("swapgs" ::: "memory");
 #endif
 }
 
-static __always_inline unsigned long current_top_of_stack(void)
+__unsafe static __always_inline unsigned long current_top_of_stack(void)
 {
 	/*
 	 *  We can't read directly from tss.sp0: sp0 on x86_32 is special in
@@ -605,7 +608,7 @@ unsigned long __get_wchan(struct task_struct *p);
 extern void select_idle_routine(void);
 extern void amd_e400_c1e_apic_setup(void);
 
-extern unsigned long		boot_option_idle_override;
+extern unsigned long		boot_option_idle_override __unsafe;
 
 enum idle_boot_override {IDLE_NO_OVERRIDE=0, IDLE_HALT, IDLE_NOMWAIT,
 			 IDLE_POLL};
@@ -614,7 +617,7 @@ extern void enable_sep_cpu(void);
 
 
 /* Defined in head.S */
-extern struct desc_ptr		early_gdt_descr;
+extern struct desc_ptr		early_gdt_descr __unsafe;
 
 extern void switch_gdt_and_percpu_base(int);
 extern void load_direct_gdt(int);
@@ -627,10 +630,10 @@ extern void cr4_init(void);
 extern void set_task_blockstep(struct task_struct *task, bool on);
 
 /* Boot loader type from the setup header: */
-extern int			bootloader_type;
-extern int			bootloader_version;
+extern int			bootloader_type __unsafe;
+extern int			bootloader_version __unsafe;
 
-extern char			ignore_fpu_irq;
+extern char			ignore_fpu_irq __unsafe;
 
 #define HAVE_ARCH_PICK_MMAP_LAYOUT 1
 #define ARCH_HAS_PREFETCHW
@@ -649,15 +652,13 @@ extern char			ignore_fpu_irq;
  * because they are microcoded there and very slow.
  */
 #ifdef __SAFE_C__
-static inline void prefetch(const void *__safec_nullable x)
+__unsafe static inline void prefetch(const void *__safec_nullable x)
 {
-	__unsafe {
-		const char *__unsafe_indexable __p =
-			(const char *__unsafe_indexable)x;
-		alternative_input(BASE_PREFETCH, "prefetchnta %1",
-				  X86_FEATURE_XMM,
-				  "m" (*__p));
-	}
+	const char *__unsafe_indexable __p =
+		(const char *__unsafe_indexable)x;
+	alternative_input(BASE_PREFETCH, "prefetchnta %1",
+			  X86_FEATURE_XMM,
+			  "m" (*__p));
 }
 #else
 static inline void prefetch(const void *x)
@@ -674,15 +675,13 @@ static inline void prefetch(const void *x)
  * cache coherency protocol:
  */
 #ifdef __SAFE_C__
-static __always_inline void prefetchw(const void *__safec_nullable x)
+__unsafe static __always_inline void prefetchw(const void *__safec_nullable x)
 {
-	__unsafe {
-		const char *__unsafe_indexable __p =
-			(const char *__unsafe_indexable)x;
-		alternative_input(BASE_PREFETCH, "prefetchw %1",
-				  X86_FEATURE_3DNOWPREFETCH,
-				  "m" (*__p));
-	}
+	const char *__unsafe_indexable __p =
+		(const char *__unsafe_indexable)x;
+	alternative_input(BASE_PREFETCH, "prefetchw %1",
+			  X86_FEATURE_3DNOWPREFETCH,
+			  "m" (*__p));
 }
 #else
 static __always_inline void prefetchw(const void *x)
@@ -703,18 +702,17 @@ static __always_inline void prefetchw(const void *x)
 #endif
 
 #ifdef __SAFE_C__
+struct pt_regs;
+__unsafe static __always_inline struct pt_regs *
+__safec_task_pt_regs(const void *stack_page, unsigned long offset)
+{
+	return __unsafe_forge_single(struct pt_regs *,
+				     (unsigned long)stack_page + offset);
+}
 #define task_pt_regs(task) \
-({									\
-	unsigned long __ptr = (unsigned long)task_stack_page(task);	\
-	struct pt_regs *__single __safec_regs;				\
-	__ptr += THREAD_SIZE - TOP_OF_KERNEL_STACK_PADDING -		\
-		 sizeof(struct pt_regs);				\
-	__unsafe {							\
-		__safec_regs = __unsafe_forge_single(struct pt_regs *,	\
-						     __ptr);		\
-	}								\
-	__safec_regs;							\
-})
+	__safec_task_pt_regs(task_stack_page(task), \
+			     THREAD_SIZE - TOP_OF_KERNEL_STACK_PADDING - \
+			     sizeof(struct pt_regs))
 #else
 #define task_pt_regs(task) \
 ({									\
@@ -731,7 +729,7 @@ static __always_inline void prefetchw(const void *x)
 }
 
 #else
-extern unsigned long __top_init_kernel_stack[];
+extern unsigned long __top_init_kernel_stack __unsafe [];
 
 #define INIT_THREAD {							\
 	.sp	= (unsigned long)&__top_init_kernel_stack,		\
@@ -761,17 +759,17 @@ extern int set_tsc_mode(unsigned int val);
 
 DECLARE_PER_CPU(u64, msr_misc_features_shadow);
 
-static inline u32 per_cpu_llc_id(unsigned int cpu)
+__unsafe static inline u32 per_cpu_llc_id(unsigned int cpu)
 {
 	return per_cpu(cpu_info.topo.llc_id, cpu);
 }
 
-static inline u32 per_cpu_l2c_id(unsigned int cpu)
+__unsafe static inline u32 per_cpu_l2c_id(unsigned int cpu)
 {
 	return per_cpu(cpu_info.topo.l2c_id, cpu);
 }
 
-static inline u32 per_cpu_core_id(unsigned int cpu)
+__unsafe static inline u32 per_cpu_core_id(unsigned int cpu)
 {
 	return per_cpu(cpu_info.topo.core_id, cpu);
 }
@@ -781,12 +779,10 @@ static inline u32 per_cpu_core_id(unsigned int cpu)
  * Issue a DIV 0/1 insn to clear any division data from previous DIV
  * operations.
  */
-static __always_inline void amd_clear_divider(void)
+__unsafe static __always_inline void amd_clear_divider(void)
 {
-	__unsafe {
-		asm volatile(ALTERNATIVE("", "div %2\n\t", X86_BUG_DIV0)
-			     :: "a" (0), "d" (0), "r" (1));
-	}
+	asm volatile(ALTERNATIVE("", "div %2\n\t", X86_BUG_DIV0)
+		     :: "a" (0), "d" (0), "r" (1));
 }
 
 extern void amd_check_microcode(void);
@@ -807,7 +803,7 @@ bool xen_set_default_idle(void);
 #endif
 
 void __noreturn stop_this_cpu(void *__safec_nullable dummy);
-extern bool x86_hypervisor_present;
+extern bool x86_hypervisor_present __unsafe;
 void microcode_check(struct cpuinfo_x86 *prev_info);
 void store_cpu_caps(struct cpuinfo_x86 *info);
 
@@ -823,7 +819,7 @@ enum l1tf_mitigations {
 	L1TF_MITIGATION_FULL_FORCE
 };
 
-extern enum l1tf_mitigations l1tf_mitigation;
+extern enum l1tf_mitigations l1tf_mitigation __unsafe;
 
 enum mds_mitigations {
 	MDS_MITIGATION_OFF,
@@ -847,9 +843,9 @@ extern bool gds_ucode_mitigated(void);
  * do not require this barrier.  This is only required for the
  * IA32_TSC_DEADLINE and X2APIC MSRs.
  */
-static inline void weak_wrmsr_fence(void)
+__unsafe static inline void weak_wrmsr_fence(void)
 {
-	__unsafe { alternative("mfence; lfence", "", ALT_NOT(X86_FEATURE_APIC_MSRS_FENCE)); }
+	alternative("mfence; lfence", "", ALT_NOT(X86_FEATURE_APIC_MSRS_FENCE));
 }
 
 #endif /* _ASM_X86_PROCESSOR_H */

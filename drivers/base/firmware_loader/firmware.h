@@ -64,16 +64,16 @@ struct fw_state {
 struct fw_priv {
 	struct kref ref;
 	struct list_head list;
-	struct firmware_cache *fwc;
+	struct firmware_cache *_Unchecked fwc;
 	struct fw_state fw_st;
-	void *data;
+	void *_Unchecked data;
 	size_t size;
 	size_t allocated_size;
 	size_t offset;
 	u32 opt_flags;
 #ifdef CONFIG_FW_LOADER_PAGED_BUF
 	bool is_paged_buf;
-	struct page **pages;
+	struct page *_Unchecked *_Unchecked pages;
 	int nr_pages;
 	int page_array_size;
 #endif
@@ -81,12 +81,8 @@ struct fw_priv {
 	bool need_uevent;
 	struct list_head pending_list;
 #endif
-	const char *fw_name;
+	const char *_Unchecked fw_name;
 };
-
-extern struct mutex fw_lock;
-extern struct firmware_cache fw_cache;
-extern bool fw_load_abort_all;
 
 static inline bool __fw_state_check(struct fw_priv *fw_priv,
 				    enum fw_status status)
@@ -159,9 +155,6 @@ static inline bool fw_state_is_loading(struct fw_priv *fw_priv)
 	return __fw_state_check(fw_priv, FW_STATUS_LOADING);
 }
 
-int alloc_lookup_fw_priv(const char *fw_name, struct firmware_cache *fwc,
-			 struct fw_priv **fw_priv, void *dbuf, size_t size,
-			 size_t offset, u32 opt_flags);
 int assign_fw(struct firmware *fw, struct device *device);
 void free_fw_priv(struct fw_priv *fw_priv);
 void fw_state_init(struct fw_priv *fw_priv);
@@ -194,5 +187,17 @@ static inline int fw_grow_paged_buf(struct fw_priv *fw_priv, int pages_needed) {
 static inline int fw_map_paged_buf(struct fw_priv *fw_priv) { return -ENXIO; }
 static inline bool fw_is_paged_buf(struct fw_priv *fw_priv) { return false; }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct mutex fw_lock;
+extern struct firmware_cache fw_cache;
+extern bool fw_load_abort_all;
+
+int alloc_lookup_fw_priv(const char *fw_name, struct firmware_cache *fwc,
+			 struct fw_priv **fw_priv, void *dbuf, size_t size,
+			 size_t offset, u32 opt_flags);
 
 #endif /* __FIRMWARE_LOADER_H */

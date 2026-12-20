@@ -50,11 +50,6 @@ static inline void kmemleak_free_recursive(const void *ptr, slab_flags_t flags)
 		kmemleak_free(ptr);
 }
 
-static inline void kmemleak_erase(void **ptr)
-{
-	*ptr = NULL;
-}
-
 #else
 
 static inline void kmemleak_init(void)
@@ -107,9 +102,6 @@ static inline void kmemleak_ignore(const void *ptr)
 static inline void kmemleak_scan_area(const void *ptr, size_t size, gfp_t gfp)
 {
 }
-static inline void kmemleak_erase(void **ptr)
-{
-}
 static inline void kmemleak_no_scan(const void *ptr)
 {
 }
@@ -125,5 +117,20 @@ static inline void kmemleak_ignore_phys(phys_addr_t phys)
 }
 
 #endif	/* CONFIG_DEBUG_KMEMLEAK */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_DEBUG_KMEMLEAK
+static inline void kmemleak_erase(void **ptr)
+{
+	*ptr = NULL;
+}
+#else
+static inline void kmemleak_erase(void **ptr)
+{
+}
+#endif
 
 #endif	/* __KMEMLEAK_H */

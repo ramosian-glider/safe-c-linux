@@ -69,3 +69,5 @@ $(obj)/crc32table.h: $(obj)/gen_crc32table
 
 $(obj)/crc64table.h: $(obj)/gen_crc64table
 	$(call cmd,crc64)
+
+SAFEC_OWNERSHIP_crc32-main.o := y

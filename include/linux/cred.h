@@ -20,7 +20,7 @@
 struct cred;
 struct inode;
 
-extern struct task_struct init_task;
+extern struct task_struct init_task __unsafe;
 
 /*
  * COW Supplementary groups list
@@ -112,6 +112,237 @@ static inline int groups_search(const struct group_info *group_info, kgid_t grp)
  * temporarily to point to another security context, but normally points to the
  * same context as task->real_cred.
  */
+/* struct cred and its inline accessors are defined at EOF under legacy mode. */
+
+extern void __put_cred(struct cred *);
+extern void exit_creds(struct task_struct *);
+extern int copy_creds(struct task_struct *, u64);
+extern const struct cred *get_task_cred(struct task_struct *);
+extern struct cred *__safec_nullable cred_alloc_blank(void);
+extern struct cred *__safec_nullable prepare_creds(void);
+extern struct cred *prepare_exec_creds(void);
+extern int commit_creds(struct cred *);
+extern void abort_creds(struct cred *);
+extern struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *);
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline const struct cred *kernel_cred(void)
+{
+	/* shut up sparse */
+	return __unsafe_forge_single(const struct cred *,
+				     rcu_dereference_raw(init_task.cred));
+}
+#pragma clang diagnostic pop
+#else
+static inline const struct cred *kernel_cred(void)
+{
+	/* shut up sparse */
+	return rcu_dereference_raw(init_task.cred);
+}
+#endif
+extern int set_security_override(struct cred *, u32);
+extern int set_create_files_as(struct cred *, struct inode *);
+extern int cred_fscmp(const struct cred *, const struct cred *);
+extern void __init cred_init(void);
+extern int set_cred_ucounts(struct cred *);
+
+static inline bool cap_ambient_invariant_ok(const struct cred *cred);
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline const struct cred *override_creds(const struct cred *override_cred)
+{
+	const struct cred *old = __unsafe_forge_single(const struct cred *, current->cred);
+
+	current->cred = override_cred;
+	return old;
+}
+
+__unsafe static inline const struct cred *revert_creds(const struct cred *revert_cred)
+{
+	const struct cred *override_cred = __unsafe_forge_single(const struct cred *, current->cred);
+
+	current->cred = revert_cred;
+	return override_cred;
+}
+#pragma clang diagnostic pop
+#else
+static inline const struct cred *override_creds(const struct cred *override_cred)
+{
+	const struct cred *old = current->cred;
+
+	current->cred = override_cred;
+	return old;
+}
+
+static inline const struct cred *revert_creds(const struct cred *revert_cred)
+{
+	const struct cred *override_cred = current->cred;
+
+	current->cred = revert_cred;
+	return override_cred;
+}
+#endif
+/* DEFINE_CLASS(override_creds, ...) is at EOF under legacy mode. */
+
+#define scoped_with_creds(cred) \
+	scoped_class(override_creds, __UNIQUE_ID(label), cred)
+
+#define scoped_with_kernel_creds() scoped_with_creds(kernel_cred())
+
+static inline const struct cred *get_cred_many(const struct cred *cred, int nr);
+static inline const struct cred *get_cred(const struct cred *cred);
+#ifdef __SAFE_C__
+static inline const struct cred *__safec_nullable get_cred_rcu(const struct cred *__safec_nullable cred);
+static inline void put_cred_many(const struct cred *__safec_nullable _cred, int nr);
+static inline void put_cred(const struct cred *__safec_nullable cred);
+#else
+static inline const struct cred *get_cred_rcu(const struct cred *cred);
+static inline void put_cred_many(const struct cred *_cred, int nr);
+static inline void put_cred(const struct cred *cred);
+#endif
+
+DEFINE_CLASS(prepare_creds,
+	      struct cred *,
+	      if (_T) put_cred(_T),
+	      prepare_creds(), void)
+
+DEFINE_FREE(put_cred, struct cred *, if (!IS_ERR_OR_NULL(_T)) put_cred(_T))
+
+/**
+ * current_cred - Access the current task's subjective credentials
+ *
+ * Access the subjective credentials of the current task.
+ * Nobody else can modify it.
+ */
+#define current_cred() (current->cred)
+
+/**
+ * current_real_cred - Access the current task's objective credentials
+ *
+ * Access the objective credentials of the current task.  RCU-safe,
+ * since nobody else can modify it.
+ */
+#define current_real_cred() \
+	rcu_dereference_protected(current->real_cred, 1)
+
+/**
+ * __task_cred - Access a task's objective credentials
+ * @task: The task to query
+ *
+ * Access the objective credentials of a task.  The caller must hold the RCU
+ * readlock.
+ *
+ * The result of this function should not be passed directly to get_cred();
+ * rather get_task_cred() should be used instead.
+ */
+#define __task_cred(task)	\
+	rcu_dereference((task)->real_cred)
+
+/**
+ * get_current_cred - Get the current task's subjective credentials
+ *
+ * Get the subjective credentials of the current task, pinning them so that
+ * they can't go away.  Accessing the current task's credentials directly is
+ * not permitted.
+ */
+#define get_current_cred()				\
+	(get_cred(current_cred()))
+
+/**
+ * get_current_user - Get the current task's user_struct
+ *
+ * Get the user record of the current task, pinning it so that it can't go
+ * away.
+ */
+#define get_current_user()				\
+({							\
+	struct user_struct *__u;			\
+	const struct cred *__cred;			\
+	__cred = current_cred();			\
+	__u = get_uid(__cred->user);			\
+	__u;						\
+})
+
+/**
+ * get_current_groups - Get the current task's supplementary group list
+ *
+ * Get the supplementary group list of the current task, pinning it so that it
+ * can't go away.
+ */
+#define get_current_groups()				\
+({							\
+	struct group_info *__groups;			\
+	const struct cred *__cred;			\
+	__cred = current_cred();			\
+	__groups = get_group_info(__cred->group_info);	\
+	__groups;					\
+})
+
+#define task_cred_xxx(task, xxx)			\
+({							\
+	__typeof__(((struct cred *)NULL)->xxx) ___val;	\
+	rcu_read_lock();				\
+	___val = __task_cred((task))->xxx;		\
+	rcu_read_unlock();				\
+	___val;						\
+})
+
+#define task_uid(task)		(task_cred_xxx((task), uid))
+#define task_ucounts(task)	(task_cred_xxx((task), ucounts))
+
+#define current_cred_xxx(xxx)			\
+({						\
+	current_cred()->xxx;			\
+})
+
+#define current_uid()		(current_cred_xxx(uid))
+#define current_gid()		(current_cred_xxx(gid))
+#define current_euid()		(current_cred_xxx(euid))
+#define current_egid()		(current_cred_xxx(egid))
+#define current_suid()		(current_cred_xxx(suid))
+#define current_sgid()		(current_cred_xxx(sgid))
+#define current_fsuid() 	(current_cred_xxx(fsuid))
+#define current_fsgid() 	(current_cred_xxx(fsgid))
+#define current_cap()		(current_cred_xxx(cap_effective))
+#define current_user()		(current_cred_xxx(user))
+#define current_ucounts()	(current_cred_xxx(ucounts))
+
+#ifdef CONFIG_USER_NS
+#define current_user_ns()	(current_cred_xxx(user_ns))
+#endif
+
+
+#define current_uid_gid(_uid, _gid)		\
+do {						\
+	const struct cred *__cred;		\
+	__cred = current_cred();		\
+	*(_uid) = __cred->uid;			\
+	*(_gid) = __cred->gid;			\
+} while(0)
+
+#define current_euid_egid(_euid, _egid)		\
+do {						\
+	const struct cred *__cred;		\
+	__cred = current_cred();		\
+	*(_euid) = __cred->euid;		\
+	*(_egid) = __cred->egid;		\
+} while(0)
+
+#define current_fsuid_fsgid(_fsuid, _fsgid)	\
+do {						\
+	const struct cred *__cred;		\
+	__cred = current_cred();		\
+	*(_fsuid) = __cred->fsuid;		\
+	*(_fsgid) = __cred->fsgid;		\
+} while(0)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct cred {
 	atomic_long_t	usage;
 	kuid_t		uid;		/* real UID of the task */
@@ -150,59 +381,12 @@ struct cred {
 	};
 } __randomize_layout;
 
-extern void __put_cred(struct cred *);
-extern void exit_creds(struct task_struct *);
-extern int copy_creds(struct task_struct *, u64);
-extern const struct cred *get_task_cred(struct task_struct *);
-extern struct cred *__safec_nullable cred_alloc_blank(void);
-extern struct cred *__safec_nullable prepare_creds(void);
-extern struct cred *prepare_exec_creds(void);
-extern int commit_creds(struct cred *);
-extern void abort_creds(struct cred *);
-extern struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *);
-static inline const struct cred *kernel_cred(void)
-{
-	/* shut up sparse */
-	return rcu_dereference_raw(init_task.cred);
-}
-extern int set_security_override(struct cred *, u32);
-extern int set_create_files_as(struct cred *, struct inode *);
-extern int cred_fscmp(const struct cred *, const struct cred *);
-extern void __init cred_init(void);
-extern int set_cred_ucounts(struct cred *);
-
 static inline bool cap_ambient_invariant_ok(const struct cred *cred)
 {
 	return cap_issubset(cred->cap_ambient,
 			    cap_intersect(cred->cap_permitted,
 					  cred->cap_inheritable));
 }
-
-static inline const struct cred *override_creds(const struct cred *override_cred)
-{
-	const struct cred *old = current->cred;
-
-	current->cred = override_cred;
-	return old;
-}
-
-static inline const struct cred *revert_creds(const struct cred *revert_cred)
-{
-	const struct cred *override_cred = current->cred;
-
-	current->cred = revert_cred;
-	return override_cred;
-}
-
-DEFINE_CLASS(override_creds,
-	     const struct cred *,
-	     revert_creds(_T),
-	     override_creds(override_cred), const struct cred *override_cred)
-
-#define scoped_with_creds(cred) \
-	scoped_class(override_creds, __UNIQUE_ID(label), cred)
-
-#define scoped_with_kernel_creds() scoped_with_creds(kernel_cred())
 
 /**
  * get_cred_many - Get references on a set of credentials
@@ -338,145 +522,17 @@ static inline void put_cred(const struct cred *cred)
 }
 #endif
 
-DEFINE_CLASS(prepare_creds,
-	      struct cred *,
-	      if (_T) put_cred(_T),
-	      prepare_creds(), void)
-
-DEFINE_FREE(put_cred, struct cred *, if (!IS_ERR_OR_NULL(_T)) put_cred(_T))
-
-/**
- * current_cred - Access the current task's subjective credentials
- *
- * Access the subjective credentials of the current task.
- * Nobody else can modify it.
- */
-#define current_cred() (current->cred)
-
-/**
- * current_real_cred - Access the current task's objective credentials
- *
- * Access the objective credentials of the current task.  RCU-safe,
- * since nobody else can modify it.
- */
-#define current_real_cred() \
-	rcu_dereference_protected(current->real_cred, 1)
-
-/**
- * __task_cred - Access a task's objective credentials
- * @task: The task to query
- *
- * Access the objective credentials of a task.  The caller must hold the RCU
- * readlock.
- *
- * The result of this function should not be passed directly to get_cred();
- * rather get_task_cred() should be used instead.
- */
-#define __task_cred(task)	\
-	rcu_dereference((task)->real_cred)
-
-/**
- * get_current_cred - Get the current task's subjective credentials
- *
- * Get the subjective credentials of the current task, pinning them so that
- * they can't go away.  Accessing the current task's credentials directly is
- * not permitted.
- */
-#define get_current_cred()				\
-	(get_cred(current_cred()))
-
-/**
- * get_current_user - Get the current task's user_struct
- *
- * Get the user record of the current task, pinning it so that it can't go
- * away.
- */
-#define get_current_user()				\
-({							\
-	struct user_struct *__u;			\
-	const struct cred *__cred;			\
-	__cred = current_cred();			\
-	__u = get_uid(__cred->user);			\
-	__u;						\
-})
-
-/**
- * get_current_groups - Get the current task's supplementary group list
- *
- * Get the supplementary group list of the current task, pinning it so that it
- * can't go away.
- */
-#define get_current_groups()				\
-({							\
-	struct group_info *__groups;			\
-	const struct cred *__cred;			\
-	__cred = current_cred();			\
-	__groups = get_group_info(__cred->group_info);	\
-	__groups;					\
-})
-
-#define task_cred_xxx(task, xxx)			\
-({							\
-	__typeof__(((struct cred *)NULL)->xxx) ___val;	\
-	rcu_read_lock();				\
-	___val = __task_cred((task))->xxx;		\
-	rcu_read_unlock();				\
-	___val;						\
-})
-
-#define task_uid(task)		(task_cred_xxx((task), uid))
-#define task_ucounts(task)	(task_cred_xxx((task), ucounts))
-
-#define current_cred_xxx(xxx)			\
-({						\
-	current_cred()->xxx;			\
-})
-
-#define current_uid()		(current_cred_xxx(uid))
-#define current_gid()		(current_cred_xxx(gid))
-#define current_euid()		(current_cred_xxx(euid))
-#define current_egid()		(current_cred_xxx(egid))
-#define current_suid()		(current_cred_xxx(suid))
-#define current_sgid()		(current_cred_xxx(sgid))
-#define current_fsuid() 	(current_cred_xxx(fsuid))
-#define current_fsgid() 	(current_cred_xxx(fsgid))
-#define current_cap()		(current_cred_xxx(cap_effective))
-#define current_user()		(current_cred_xxx(user))
-#define current_ucounts()	(current_cred_xxx(ucounts))
+DEFINE_CLASS(override_creds,
+	     const struct cred *,
+	     revert_creds(_T),
+	     override_creds(override_cred), const struct cred *override_cred)
 
 extern struct user_namespace init_user_ns;
-#ifdef CONFIG_USER_NS
-#define current_user_ns()	(current_cred_xxx(user_ns))
-#else
+#ifndef CONFIG_USER_NS
 static inline struct user_namespace *current_user_ns(void)
 {
 	return &init_user_ns;
 }
 #endif
-
-
-#define current_uid_gid(_uid, _gid)		\
-do {						\
-	const struct cred *__cred;		\
-	__cred = current_cred();		\
-	*(_uid) = __cred->uid;			\
-	*(_gid) = __cred->gid;			\
-} while(0)
-
-#define current_euid_egid(_euid, _egid)		\
-do {						\
-	const struct cred *__cred;		\
-	__cred = current_cred();		\
-	*(_euid) = __cred->euid;		\
-	*(_egid) = __cred->egid;		\
-} while(0)
-
-#define current_fsuid_fsgid(_fsuid, _fsgid)	\
-do {						\
-	const struct cred *__cred;		\
-	__cred = current_cred();		\
-	*(_fsuid) = __cred->fsuid;		\
-	*(_fsgid) = __cred->fsgid;		\
-} while(0)
 
 #endif /* _LINUX_CRED_H */

@@ -25,7 +25,11 @@
  *
  * Like IS_ERR(), but does not generate a compiler warning if result is unused.
  */
+#ifdef __SAFE_C__
+#define IS_ERR_VALUE(x) unlikely((unsigned long)(x) >= (unsigned long)-MAX_ERRNO)
+#else
 #define IS_ERR_VALUE(x) unlikely((unsigned long)(void *)(x) >= (unsigned long)-MAX_ERRNO)
+#endif
 
 /**
  * ERR_PTR - Create an error pointer.
@@ -73,7 +77,7 @@ static __always_inline long __must_check PTR_ERR(__force const void *__safec_nul
  * @ptr: The pointer to check.
  * Return: true if @ptr is an error pointer, false otherwise.
  */
-__unsafe static __always_inline bool __must_check IS_ERR(__force const void *__safec_nullable ptr)
+static __always_inline bool __must_check IS_ERR(__force const void *__safec_nullable ptr)
 {
 	return IS_ERR_VALUE((unsigned long)ptr);
 }
@@ -87,7 +91,7 @@ __unsafe static __always_inline bool __must_check IS_ERR(__force const void *__s
  *
  * Like IS_ERR(), but also returns true for a null pointer.
  */
-__unsafe static __always_inline bool __must_check IS_ERR_OR_NULL(__force const void *__safec_nullable ptr)
+static __always_inline bool __must_check IS_ERR_OR_NULL(__force const void *__safec_nullable ptr)
 {
 	return unlikely(!ptr) || IS_ERR_VALUE((unsigned long)ptr);
 }

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0
 obj-y  += main.o
 
+SAFEC_OWNERSHIP_main.o := y
+
 # Create $(fwdir) from $(CONFIG_EXTRA_FIRMWARE_DIR) -- if it doesn't have a
 # leading /, it's relative to $(srctree).
 fwdir := $(CONFIG_EXTRA_FIRMWARE_DIR)

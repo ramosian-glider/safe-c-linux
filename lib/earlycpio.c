@@ -48,39 +48,61 @@ enum cpio_fields {
  *              beginning of the cpio to the beginning of the next file, not the
  *              matching file itself. It can be used to iterate through the cpio
  *              to find all files inside of a directory path.
- *
- * Return:      &struct cpio_data containing the address, length and
+ * @out:        Output &struct cpio_data populated with the address, length and
  *              filename (with the directory path cut off) of the found file.
  *              If you search for a filename and not for files in a directory,
  *              pass the absolute path of the filename in the cpio and make sure
  *              the match returned an empty filename string.
  */
 
-struct cpio_data find_cpio_data(const char *path, void *data,
-				size_t len,  long *nextoff)
+__unsafe static __always_inline const char *__bidi_indexable
+earlycpio_data_ptr(const void *data, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const char *, data, len);
+}
+
+__unsafe static __always_inline const char *
+earlycpio_forge_nt(const char *__bidi_indexable p)
+{
+	return __unsafe_forge_null_terminated(const char *, p);
+}
+
+__unsafe static __always_inline void *_Unchecked __safec_nullable
+earlycpio_forge_data(const char *__bidi_indexable dptr, size_t sz)
+{
+	return __unsafe_forge_bidi_indexable(void *, dptr, sz);
+}
+
+void find_cpio_data(const char *__safec_noescape path,
+		    void *data, size_t len,
+		    long *__safec_nullable nextoff,
+		    struct cpio_data *out)
 {
 	const size_t cpio_header_len = 8*C_NFIELDS - 2;
-	struct cpio_data cd = { NULL, 0, "" };
-#ifdef __SAFE_C__
-	const char *__unsafe_indexable p;
-	const char *__unsafe_indexable dptr;
-	const char *__unsafe_indexable nptr;
-#else
-	const char *p, *dptr, *nptr;
-#endif
+	const char *__bidi_indexable start;
+	const char *__bidi_indexable p;
+	const char *__bidi_indexable dptr;
+	const char *__bidi_indexable nptr;
 	unsigned int ch[C_NFIELDS], *chp, v;
 	unsigned char c, x;
-	size_t mypathsize = strlen(path);
+	size_t mypathsize;
 	int i, j;
 
-#ifdef __SAFE_C__
-	__unsafe {
-	p = (const char *__unsafe_indexable)data;
-#else
-	p = data;
-#endif
+	out->data = NULL;
+	out->size = 0;
+	memset(out->name, 0, sizeof(out->name));
+
+	if (len <= cpio_header_len)
+		return;
+
+	mypathsize = strlen(path);
+	start = earlycpio_data_ptr(data, len);
+	p = start;
 
 	while (len > cpio_header_len) {
+		size_t doff, noff, fsize;
+		unsigned long paddr;
+
 		if (!*p) {
 			/* All cpio headers need to be 4-byte aligned */
 			p += 4;
@@ -108,60 +130,61 @@ struct cpio_data find_cpio_data(const char *path, void *data,
 					continue;
 				}
 
-				goto quit; /* Invalid hexadecimal */
+				return; /* Invalid hexadecimal */
 			}
 			*chp++ = v;
 			j = 8;	/* All other fields are 8 characters */
 		}
 
 		if ((ch[C_MAGIC] - 0x070701) > 1)
-			goto quit; /* Invalid magic */
+			return; /* Invalid magic */
 
 		len -= cpio_header_len;
 
-#ifdef __SAFE_C__
-		dptr = (const char *__unsafe_indexable)ALIGN((unsigned long)(p + ch[C_NAMESIZE]), 4);
-		nptr = (const char *__unsafe_indexable)ALIGN((unsigned long)(dptr + ch[C_FILESIZE]), 4);
-#else
-		dptr = PTR_ALIGN(p + ch[C_NAMESIZE], 4);
-		nptr = PTR_ALIGN(dptr + ch[C_FILESIZE], 4);
-#endif
+		paddr = (unsigned long)p;
+		doff = (size_t)ch[C_NAMESIZE];
+		if (doff > len)
+			return;
+		doff += (-(paddr + doff)) & 3;
+		if (doff > len)
+			return;
 
-		if (nptr > p + len || dptr < p || nptr < dptr)
-			goto quit; /* Buffer overrun */
+		fsize = (size_t)ch[C_FILESIZE];
+		if (fsize > len - doff)
+			return;
+		noff = doff + fsize;
+		noff += (-(paddr + noff)) & 3;
+		if (noff > len)
+			return;
+
+		dptr = p + doff;
+		nptr = p + noff;
 
 		if ((ch[C_MODE] & 0170000) == 0100000 &&
 		    ch[C_NAMESIZE] >= mypathsize &&
-		    !memcmp(__unsafe_forge_bidi_indexable(const void *, p, mypathsize),
-			    __null_terminated_to_indexable(path), mypathsize)) {
+		    !memcmp(p, __null_terminated_to_indexable(path), mypathsize)) {
 			size_t k, avail, maxc;
 
 			if (nextoff)
-				*nextoff = (long)nptr - (long)data;
+				*nextoff = nptr - start;
 
 			if (ch[C_NAMESIZE] - mypathsize >= MAX_CPIO_FILE_NAME) {
 				pr_warn(
 				"File %s exceeding MAX_CPIO_FILE_NAME [%d]\n",
-				__unsafe_forge_null_terminated(const char *, p),
+				earlycpio_forge_nt(p),
 				MAX_CPIO_FILE_NAME);
 			}
 			avail = ch[C_NAMESIZE] - mypathsize;
 			maxc = avail < MAX_CPIO_FILE_NAME - 1 ? avail : MAX_CPIO_FILE_NAME - 1;
 			for (k = 0; k < maxc && p[mypathsize + k]; k++)
-				cd.name[k] = p[mypathsize + k];
-			cd.name[k] = '\0';
+				out->name[k] = p[mypathsize + k];
+			out->name[k] = '\0';
 
-			cd.data = __unsafe_forge_bidi_indexable(void *, dptr, ch[C_FILESIZE]);
-			cd.size = ch[C_FILESIZE];
-			return cd; /* Found it! */
+			out->data = earlycpio_forge_data(dptr, ch[C_FILESIZE]);
+			out->size = ch[C_FILESIZE];
+			return; /* Found it! */
 		}
-		len -= (nptr - p);
+		len -= noff;
 		p = nptr;
 	}
-
-quit:
-	return cd;
-#ifdef __SAFE_C__
-	}
-#endif
 }

@@ -9,7 +9,7 @@
 
 #include "internal.h"
 
-static struct path failfs_root_path = {};
+__unsafe static struct path failfs_root_path = {};
 
 void failfs_get_root(struct path *path)
 {
@@ -17,11 +17,17 @@ void failfs_get_root(struct path *path)
 	path_get(path);
 }
 
-bool failfs_mnt(const struct vfsmount *mnt)
+__unsafe static __always_inline bool
+__safec_failfs_mnt(const struct vfsmount *mnt)
 {
 	struct vfsmount *__safec_nullable root_mnt = failfs_root_path.mnt;
 
 	return root_mnt && mnt->mnt_sb == root_mnt->mnt_sb;
+}
+
+bool failfs_mnt(const struct vfsmount *mnt)
+{
+	return __safec_failfs_mnt(mnt);
 }
 
 static int failfs_permission(const struct mnt_idmap *idmap, struct inode *inode,
@@ -30,11 +36,11 @@ static int failfs_permission(const struct mnt_idmap *idmap, struct inode *inode,
 	return -EOPNOTSUPP;
 }
 
-static struct dentry *failfs_lookup(struct inode *dir, struct dentry *dentry,
-				    unsigned int flags)
+__unsafe static struct dentry *failfs_lookup(struct inode *dir, struct dentry *dentry,
+					     unsigned int flags)
 {
 	/* Unreachable: ->permission() already failed the walk. */
-	__unsafe { return ERR_PTR(-EOPNOTSUPP); }
+	return ERR_PTR(-EOPNOTSUPP);
 }
 
 static int failfs_getattr(const struct mnt_idmap *idmap, const struct path *path,
@@ -65,7 +71,7 @@ static int failfs_d_weak_revalidate(struct dentry *dentry, unsigned int flags)
 	return -EOPNOTSUPP;
 }
 
-static char *failfs_dname(struct dentry *dentry, char *buffer, int buflen)
+__unsafe static char *failfs_dname(struct dentry *dentry, char *buffer, int buflen)
 {
 	return dynamic_dname(buffer, buflen, "failfs:/");
 }
@@ -84,28 +90,19 @@ static const struct super_operations failfs_super_operations = {
 	.statfs	= failfs_statfs,
 };
 
-static int failfs_fill_super(struct super_block *s, struct fs_context *fc)
+__unsafe static __always_inline void
+__safec_failfs_setup_sb(struct super_block *s)
 {
-	struct inode *inode;
-
-	s->s_maxbytes		= MAX_LFS_FILESIZE;
-	s->s_blocksize		= PAGE_SIZE;
-	s->s_blocksize_bits	= PAGE_SHIFT;
-	s->s_magic		= FAIL_FS_MAGIC;
 	s->s_op			= &failfs_super_operations;
-#ifdef __SAFE_C__
-	__unsafe {
-		s->s_export_op	= 0;
-		s->s_xattr	= 0;
-	}
-#else
 	s->s_export_op		= NULL;
 	s->s_xattr		= NULL;
-#endif
-	s->s_time_gran		= 1;
-	s->s_d_flags		= 0;
+}
 
-	inode = new_inode(s);
+__unsafe static __always_inline int
+__safec_failfs_setup_root_inode(struct super_block *s)
+{
+	struct inode *inode = new_inode(s);
+
 	if (!inode)
 		return -ENOMEM;
 
@@ -113,7 +110,7 @@ static int failfs_fill_super(struct super_block *s, struct fs_context *fc)
 	inode->i_mode	= S_IFDIR;
 	set_nlink(inode, 2);
 	inode->i_op	= &failfs_dir_inode_operations;
-	__unsafe { inode->i_fop = &failfs_dir_operations; }
+	inode->i_fop	= &failfs_dir_operations;
 	simple_inode_init_ts(inode);
 	inode->i_ino	= 1;
 	/* ... and is immutable. */
@@ -125,6 +122,19 @@ static int failfs_fill_super(struct super_block *s, struct fs_context *fc)
 		return -ENOMEM;
 
 	return 0;
+}
+
+static int failfs_fill_super(struct super_block *s, struct fs_context *fc)
+{
+	s->s_maxbytes		= MAX_LFS_FILESIZE;
+	s->s_blocksize		= PAGE_SIZE;
+	s->s_blocksize_bits	= PAGE_SHIFT;
+	s->s_magic		= FAIL_FS_MAGIC;
+	__safec_failfs_setup_sb(s);
+	s->s_time_gran		= 1;
+	s->s_d_flags		= 0;
+
+	return __safec_failfs_setup_root_inode(s);
 }
 
 static int failfs_get_tree(struct fs_context *fc)
@@ -145,23 +155,29 @@ static int failfs_init_fs_context(struct fs_context *fc)
 	return 0;
 }
 
+__unsafe static __always_inline void
+__safec_set_current_fs_pwd(const struct path *path)
+{
+	set_fs_pwd(current->fs, path);
+}
+
 int failfs_current_chdir(void)
 {
 	struct path path;
 
 	failfs_get_root(&path);
-	set_fs_pwd(current->fs, &path);
+	__safec_set_current_fs_pwd(&path);
 	path_put(&path);
 	return 0;
 }
 
-static struct file_system_type failfs_fs_type = {
+__unsafe static struct file_system_type failfs_fs_type = {
 	.name			= "failfs",
 	.init_fs_context	= failfs_init_fs_context,
 	.kill_sb		= kill_anon_super,
 };
 
-void __init failfs_init(void)
+__unsafe static __always_inline void __init __safec_failfs_mount_init(void)
 {
 	struct vfsmount *mnt;
 
@@ -172,4 +188,9 @@ void __init failfs_init(void)
 
 	failfs_root_path.mnt	= mnt;
 	failfs_root_path.dentry	= mnt->mnt_root;
+}
+
+void __init failfs_init(void)
+{
+	__safec_failfs_mount_init();
 }

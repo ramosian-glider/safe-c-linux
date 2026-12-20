@@ -30,11 +30,19 @@ struct debug_obj {
 	struct hlist_node		node;
 	enum debug_obj_state		state;
 	unsigned int			astate;
+#ifdef __SAFE_C__
+	/*
+	 * Safe C forbids pointer-holding unions unless discriminated; keep the
+	 * fields disjoint under __SAFE_C__ while preserving field names.
+	 */
+	struct {
+#else
 	union {
-		void			*object;
-		struct hlist_node	*batch_last;
+#endif
+		void			*_Unchecked object;
+		struct hlist_node	*_Unchecked batch_last;
 	};
-	const struct debug_obj_descr *descr;
+	const struct debug_obj_descr *_Unchecked descr;
 };
 
 /**
@@ -57,7 +65,7 @@ struct debug_obj {
  *			check fails
  */
 struct debug_obj_descr {
-	const char		*name;
+	const char		*_Unchecked name;
 	void *(*debug_hint)(void *addr);
 	bool (*is_static_object)(void *addr);
 	bool (*fixup_init)(void *addr, enum debug_obj_state state);

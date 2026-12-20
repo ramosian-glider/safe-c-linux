@@ -247,18 +247,23 @@ static __always_inline unsigned long _compound_head(const struct page *page)
 	return (unsigned long)page & mask;
 }
 
-#ifdef __SAFE_C__
-#define compound_head(page) ({						\
-	typeof(*(page)) *__single __safec_ch;				\
-	__unsafe {							\
-		__safec_ch = __unsafe_forge_single(typeof(*(page)) *,	\
-						   _compound_head(page)); \
-	}								\
-	__safec_ch;							\
-})
-#else
-#define compound_head(page)	((typeof(page))_compound_head(page))
-#endif
+__unsafe static __always_inline const struct page *
+__safec_compound_head_const(const struct page *page)
+{
+	return __unsafe_forge_single(const struct page *, _compound_head(page));
+}
+
+__unsafe static __always_inline struct page *
+__safec_compound_head(const struct page *page)
+{
+	return __unsafe_forge_single(struct page *, _compound_head(page));
+}
+
+#define compound_head(page)						\
+	__builtin_choose_expr(						\
+		__same_type(const typeof(*(page)) *, typeof(*(page)) *), \
+		__safec_compound_head_const(page),			\
+		__safec_compound_head(page))
 
 static __always_inline void set_compound_head(struct page *tail,
 		const struct page *head, unsigned int order)
@@ -303,50 +308,25 @@ static __always_inline void clear_compound_head(struct page *page)
  * a reference on the folio.
  * Return: The folio which contains this page.
  */
-#ifdef __SAFE_C__
-#define page_folio(p) ({						\
-	const typeof(p) __safec_p = (p);				\
-	_Generic((typeof(*(__safec_p)) *)0,				\
-		const struct page *: ({					\
-			const struct folio *__safec_f;			\
-			__unsafe {					\
-				__safec_f = __unsafe_forge_single(const struct folio *, _compound_head(__safec_p)); \
-			}						\
-			__safec_f;					\
-		}),							\
-		struct page *: ({					\
-			struct folio *__safec_f;			\
-			__unsafe {					\
-				__safec_f = __unsafe_forge_single(struct folio *, _compound_head(__safec_p)); \
-			}						\
-			__safec_f;					\
-		}));							\
-})
+__unsafe static __always_inline const struct folio *
+__safec_page_folio_const(const struct page *__safec_nullable p)
+{
+	return __unsafe_forge_single(const struct folio *,
+		_compound_head(__unsafe_forge_single(const struct page *, p)));
+}
 
-#define folio_page(folio, n) ({						\
-	const typeof(folio) __safec_fo = (folio);			\
-	_Generic((typeof(*(__safec_fo)) *)0,				\
-		const struct folio *: ({				\
-			const struct page *__safec_p;			\
-			__unsafe {					\
-				__safec_p = __unsafe_forge_single(const struct page *, \
-					(unsigned long)&(__safec_fo)->page + (unsigned long)(n) * sizeof(struct page)); \
-			}						\
-			__safec_p;					\
-		}),							\
-		struct folio *: ({					\
-			struct page *__safec_p;				\
-			__unsafe {					\
-				__safec_p = __unsafe_forge_single(struct page *, \
-					(unsigned long)&(__safec_fo)->page + (unsigned long)(n) * sizeof(struct page)); \
-			}						\
-			__safec_p;					\
-		}));							\
-})
-#else
-#define page_folio(p)		(_Generic((p),				\
-	const struct page *:	(const struct folio *)_compound_head(p), \
-	struct page *:		(struct folio *)_compound_head(p)))
+__unsafe static __always_inline struct folio *
+__safec_page_folio(const struct page *__safec_nullable p)
+{
+	return __unsafe_forge_single(struct folio *,
+		_compound_head(__unsafe_forge_single(const struct page *, p)));
+}
+
+#define page_folio(p)							\
+	__builtin_choose_expr(						\
+		__same_type(const typeof(*(p)) *, typeof(*(p)) *),	\
+		__safec_page_folio_const(p),				\
+		__safec_page_folio(p))
 
 /**
  * folio_page - Return a page from a folio.
@@ -357,6 +337,31 @@ static __always_inline void clear_compound_head(struct page *page)
  * check that the page number lies within @folio; the caller is presumed
  * to have a reference to the page.
  */
+#ifdef __SAFE_C__
+#define folio_page(folio, n)						\
+	__builtin_choose_expr(						\
+		__same_type(const typeof(*(folio)) *, typeof(*(folio)) *), \
+		({							\
+			const struct page *__safec_fp;			\
+			__unsafe {					\
+				__safec_fp = __unsafe_forge_single(	\
+					const struct page *,		\
+					(unsigned long)&(folio)->page +	\
+					(unsigned long)(n) * sizeof(struct page)); \
+			}						\
+			__safec_fp;					\
+		}),							\
+		({							\
+			struct page *__safec_fp;			\
+			__unsafe {					\
+				__safec_fp = __unsafe_forge_single(	\
+					struct page *,			\
+					(unsigned long)&(folio)->page +	\
+					(unsigned long)(n) * sizeof(struct page)); \
+			}						\
+			__safec_fp;					\
+		}))
+#else
 #define folio_page(folio, n)	(&(folio)->page + (n))
 #endif
 
@@ -385,21 +390,17 @@ static inline void page_init_poison(struct page *page, size_t size)
 }
 #endif
 
-static const unsigned long *const_folio_flags(const struct folio *folio,
+__unsafe static const unsigned long *const_folio_flags(const struct folio *folio,
 		unsigned n)
 {
 #ifdef __SAFE_C__
-	const unsigned long *__safec_flags;
-	__unsafe {
-		const struct page *page = __unsafe_forge_bidi_indexable(
-			const struct page *, &folio->page,
-			(size_t)(n + 1) * sizeof(struct page));
+	const struct page *page = __unsafe_forge_bidi_indexable(
+		const struct page *, &folio->page,
+		(size_t)(n + 1) * sizeof(struct page));
 
-		VM_BUG_ON_PGFLAGS(page->compound_info & 1, page);
-		VM_BUG_ON_PGFLAGS(n > 0 && !test_bit(PG_head, &page->flags.f), page);
-		__safec_flags = &page[n].flags.f;
-	}
-	return __safec_flags;
+	VM_BUG_ON_PGFLAGS(page->compound_info & 1, page);
+	VM_BUG_ON_PGFLAGS(n > 0 && !test_bit(PG_head, &page->flags.f), page);
+	return &page[n].flags.f;
 #else
 	const struct page *page = &folio->page;
 
@@ -409,20 +410,16 @@ static const unsigned long *const_folio_flags(const struct folio *folio,
 #endif
 }
 
-static unsigned long *folio_flags(struct folio *folio, unsigned n)
+__unsafe static unsigned long *folio_flags(struct folio *folio, unsigned n)
 {
 #ifdef __SAFE_C__
-	unsigned long *__safec_flags;
-	__unsafe {
-		struct page *page = __unsafe_forge_bidi_indexable(
-			struct page *, &folio->page,
-			(size_t)(n + 1) * sizeof(struct page));
+	struct page *page = __unsafe_forge_bidi_indexable(
+		struct page *, &folio->page,
+		(size_t)(n + 1) * sizeof(struct page));
 
-		VM_BUG_ON_PGFLAGS(page->compound_info & 1, page);
-		VM_BUG_ON_PGFLAGS(n > 0 && !test_bit(PG_head, &page->flags.f), page);
-		__safec_flags = &page[n].flags.f;
-	}
-	return __safec_flags;
+	VM_BUG_ON_PGFLAGS(page->compound_info & 1, page);
+	VM_BUG_ON_PGFLAGS(n > 0 && !test_bit(PG_head, &page->flags.f), page);
+	return &page[n].flags.f;
 #else
 	struct page *page = &folio->page;
 
@@ -455,31 +452,128 @@ static unsigned long *folio_flags(struct folio *folio, unsigned n)
  * PF_SECOND:
  *     the page flag is stored in the first tail page.
  */
-#define PF_POISONED_CHECK(page) ({					\
-		VM_BUG_ON_PGFLAGS(PagePoisoned(page), page);		\
-		page; })
-#define PF_ANY(page, enforce)	PF_POISONED_CHECK(page)
-#define PF_HEAD(page, enforce)	PF_POISONED_CHECK(compound_head(page))
-#define PF_NO_TAIL(page, enforce) ({					\
-		VM_BUG_ON_PGFLAGS(enforce && PageTail(page), page);	\
-		PF_POISONED_CHECK(compound_head(page)); })
-#define PF_NO_COMPOUND(page, enforce) ({				\
-		VM_BUG_ON_PGFLAGS(enforce && PageCompound(page), page);	\
-		PF_POISONED_CHECK(page); })
-#ifdef __SAFE_C__
-#define PF_SECOND(page, enforce) ({					\
-		VM_BUG_ON_PGFLAGS(!PageHead(page), page);		\
-		typeof(*(page)) *__single __safec_p2;			\
-		__unsafe {						\
-			__safec_p2 = __unsafe_forge_single(typeof(*(page)) *, \
-				(unsigned long)(page) + sizeof(struct page)); \
-		}							\
-		PF_POISONED_CHECK(__safec_p2); })
-#else
-#define PF_SECOND(page, enforce) ({					\
-		VM_BUG_ON_PGFLAGS(!PageHead(page), page);		\
-		PF_POISONED_CHECK(&page[1]); })
-#endif
+static __always_inline const struct page *
+__pf_poisoned_check_const(const struct page *page)
+{
+	VM_BUG_ON_PGFLAGS(PagePoisoned(page), page);
+	return page;
+}
+
+__unsafe static __always_inline struct page *
+__pf_poisoned_check(const struct page *page)
+{
+	VM_BUG_ON_PGFLAGS(PagePoisoned(page), page);
+	return __unsafe_forge_single(struct page *, page);
+}
+
+#define PF_POISONED_CHECK(page)						\
+	__builtin_choose_expr(						\
+		__same_type(const typeof(*(page)) *, typeof(*(page)) *), \
+		__pf_poisoned_check_const(page),			\
+		__pf_poisoned_check(page))
+
+static __always_inline int PageHead(const struct page *page);
+
+static __always_inline const struct page *
+PF_ANY_const(const struct page *page, bool enforce)
+{
+	return __pf_poisoned_check_const(page);
+}
+
+static __always_inline struct page *
+PF_ANY_mut(struct page *page, bool enforce)
+{
+	VM_BUG_ON_PGFLAGS(PagePoisoned(page), page);
+	return page;
+}
+
+static __always_inline const struct page *
+PF_HEAD_const(const struct page *page, bool enforce)
+{
+	const struct page *__ch = compound_head(page);
+
+	return __pf_poisoned_check_const(__ch);
+}
+
+static __always_inline struct page *
+PF_HEAD_mut(struct page *page, bool enforce)
+{
+	struct page *__ch = compound_head(page);
+
+	VM_BUG_ON_PGFLAGS(PagePoisoned(__ch), __ch);
+	return __ch;
+}
+
+static __always_inline const struct page *
+PF_NO_TAIL_const(const struct page *page, bool enforce)
+{
+	const struct page *__ch;
+
+	VM_BUG_ON_PGFLAGS(enforce && PageTail(page), page);
+	__ch = compound_head(page);
+	return __pf_poisoned_check_const(__ch);
+}
+
+static __always_inline struct page *
+PF_NO_TAIL_mut(struct page *page, bool enforce)
+{
+	struct page *__ch;
+
+	VM_BUG_ON_PGFLAGS(enforce && PageTail(page), page);
+	__ch = compound_head(page);
+	VM_BUG_ON_PGFLAGS(PagePoisoned(__ch), __ch);
+	return __ch;
+}
+
+static __always_inline const struct page *
+PF_NO_COMPOUND_const(const struct page *page, bool enforce)
+{
+	VM_BUG_ON_PGFLAGS(enforce && PageCompound(page), page);
+	return __pf_poisoned_check_const(page);
+}
+
+static __always_inline struct page *
+PF_NO_COMPOUND_mut(struct page *page, bool enforce)
+{
+	VM_BUG_ON_PGFLAGS(enforce && PageCompound(page), page);
+	VM_BUG_ON_PGFLAGS(PagePoisoned(page), page);
+	return page;
+}
+
+__unsafe static __always_inline const struct page *
+__safec_pf_second_const(const struct page *page)
+{
+	return __unsafe_forge_single(const struct page *,
+		(unsigned long)page + sizeof(struct page));
+}
+
+__unsafe static __always_inline struct page *
+__safec_pf_second(const struct page *page)
+{
+	return __unsafe_forge_single(struct page *,
+		(unsigned long)page + sizeof(struct page));
+}
+
+static __always_inline const struct page *
+PF_SECOND_const(const struct page *page, bool enforce)
+{
+	const struct page *__p2;
+
+	VM_BUG_ON_PGFLAGS(!PageHead(page), page);
+	__p2 = __safec_pf_second_const(page);
+	return __pf_poisoned_check_const(__p2);
+}
+
+static __always_inline struct page *
+PF_SECOND_mut(struct page *page, bool enforce)
+{
+	struct page *__p2;
+
+	VM_BUG_ON_PGFLAGS(!PageHead(page), page);
+	__p2 = __safec_pf_second(page);
+	VM_BUG_ON_PGFLAGS(PagePoisoned(__p2), __p2);
+	return __p2;
+}
 
 /* Which page is the flag stored in */
 #define FOLIO_PF_ANY		0
@@ -496,31 +590,52 @@ static unsigned long *folio_flags(struct folio *folio, unsigned n)
  */
 #define FOLIO_TEST_FLAG(name, page)					\
 static __always_inline bool folio_test_##name(const struct folio *folio) \
-{ return test_bit(PG_##name, const_folio_flags(folio, page)); }
+{									\
+	const unsigned long *__flags = const_folio_flags(folio, page);	\
+	return test_bit(PG_##name, __flags);				\
+}
 
 #define FOLIO_SET_FLAG(name, page)					\
 static __always_inline void folio_set_##name(struct folio *folio)	\
-{ set_bit(PG_##name, folio_flags(folio, page)); }
+{									\
+	unsigned long *__flags = folio_flags(folio, page);		\
+	set_bit(PG_##name, __flags);					\
+}
 
 #define FOLIO_CLEAR_FLAG(name, page)					\
 static __always_inline void folio_clear_##name(struct folio *folio)	\
-{ clear_bit(PG_##name, folio_flags(folio, page)); }
+{									\
+	unsigned long *__flags = folio_flags(folio, page);		\
+	clear_bit(PG_##name, __flags);					\
+}
 
 #define __FOLIO_SET_FLAG(name, page)					\
 static __always_inline void __folio_set_##name(struct folio *folio)	\
-{ __set_bit(PG_##name, folio_flags(folio, page)); }
+{									\
+	unsigned long *__flags = folio_flags(folio, page);		\
+	__set_bit(PG_##name, __flags);					\
+}
 
 #define __FOLIO_CLEAR_FLAG(name, page)					\
 static __always_inline void __folio_clear_##name(struct folio *folio)	\
-{ __clear_bit(PG_##name, folio_flags(folio, page)); }
+{									\
+	unsigned long *__flags = folio_flags(folio, page);		\
+	__clear_bit(PG_##name, __flags);				\
+}
 
 #define FOLIO_TEST_SET_FLAG(name, page)					\
 static __always_inline bool folio_test_set_##name(struct folio *folio)	\
-{ return test_and_set_bit(PG_##name, folio_flags(folio, page)); }
+{									\
+	unsigned long *__flags = folio_flags(folio, page);		\
+	return test_and_set_bit(PG_##name, __flags);			\
+}
 
 #define FOLIO_TEST_CLEAR_FLAG(name, page)				\
 static __always_inline bool folio_test_clear_##name(struct folio *folio) \
-{ return test_and_clear_bit(PG_##name, folio_flags(folio, page)); }
+{									\
+	unsigned long *__flags = folio_flags(folio, page);		\
+	return test_and_clear_bit(PG_##name, __flags);			\
+}
 
 #define FOLIO_FLAG(name, page)						\
 FOLIO_TEST_FLAG(name, page)						\
@@ -530,37 +645,65 @@ FOLIO_CLEAR_FLAG(name, page)
 #define TESTPAGEFLAG(uname, lname, policy)				\
 FOLIO_TEST_FLAG(lname, FOLIO_##policy)					\
 static __always_inline int Page##uname(const struct page *page)		\
-{ return test_bit(PG_##lname, &policy(page, 0)->flags.f); }
+{									\
+	const struct page *__p = policy##_const(page, 0);		\
+	const unsigned long *__flags = &__p->flags.f;			\
+	return test_bit(PG_##lname, __flags);				\
+}
 
 #define SETPAGEFLAG(uname, lname, policy)				\
 FOLIO_SET_FLAG(lname, FOLIO_##policy)					\
 static __always_inline void SetPage##uname(struct page *page)		\
-{ set_bit(PG_##lname, &policy(page, 1)->flags.f); }
+{									\
+	struct page *__p = policy##_mut(page, 1);			\
+	unsigned long *__flags = &__p->flags.f;				\
+	set_bit(PG_##lname, __flags);					\
+}
 
 #define CLEARPAGEFLAG(uname, lname, policy)				\
 FOLIO_CLEAR_FLAG(lname, FOLIO_##policy)					\
 static __always_inline void ClearPage##uname(struct page *page)		\
-{ clear_bit(PG_##lname, &policy(page, 1)->flags.f); }
+{									\
+	struct page *__p = policy##_mut(page, 1);			\
+	unsigned long *__flags = &__p->flags.f;				\
+	clear_bit(PG_##lname, __flags);					\
+}
 
 #define __SETPAGEFLAG(uname, lname, policy)				\
 __FOLIO_SET_FLAG(lname, FOLIO_##policy)					\
 static __always_inline void __SetPage##uname(struct page *page)		\
-{ __set_bit(PG_##lname, &policy(page, 1)->flags.f); }
+{									\
+	struct page *__p = policy##_mut(page, 1);			\
+	unsigned long *__flags = &__p->flags.f;				\
+	__set_bit(PG_##lname, __flags);					\
+}
 
 #define __CLEARPAGEFLAG(uname, lname, policy)				\
 __FOLIO_CLEAR_FLAG(lname, FOLIO_##policy)				\
 static __always_inline void __ClearPage##uname(struct page *page)	\
-{ __clear_bit(PG_##lname, &policy(page, 1)->flags.f); }
+{									\
+	struct page *__p = policy##_mut(page, 1);			\
+	unsigned long *__flags = &__p->flags.f;				\
+	__clear_bit(PG_##lname, __flags);				\
+}
 
 #define TESTSETFLAG(uname, lname, policy)				\
 FOLIO_TEST_SET_FLAG(lname, FOLIO_##policy)				\
 static __always_inline int TestSetPage##uname(struct page *page)	\
-{ return test_and_set_bit(PG_##lname, &policy(page, 1)->flags.f); }
+{									\
+	struct page *__p = policy##_mut(page, 1);			\
+	unsigned long *__flags = &__p->flags.f;				\
+	return test_and_set_bit(PG_##lname, __flags);			\
+}
 
 #define TESTCLEARFLAG(uname, lname, policy)				\
 FOLIO_TEST_CLEAR_FLAG(lname, FOLIO_##policy)				\
 static __always_inline int TestClearPage##uname(struct page *page)	\
-{ return test_and_clear_bit(PG_##lname, &policy(page, 1)->flags.f); }
+{									\
+	struct page *__p = policy##_mut(page, 1);			\
+	unsigned long *__flags = &__p->flags.f;				\
+	return test_and_clear_bit(PG_##lname, __flags);			\
+}
 
 #define PAGEFLAG(uname, lname, policy)					\
 	TESTPAGEFLAG(uname, lname, policy)				\
@@ -666,20 +809,14 @@ FOLIO_FLAG(swapbacked, FOLIO_HEAD_PAGE)
  * - folio->private and PG_private_2 cause release_folio() and co to be invoked
  */
 
-static __always_inline bool folio_test_private(const struct folio *folio)
+__unsafe static __always_inline bool folio_test_private(const struct folio *folio)
 {
 	/*
 	 * data_race() is added for readers without holding the folio lock.
 	 * Only the NULL/non-NULL answer is used and both are valid while
 	 * private is being attached or detached, so the race is benign.
 	 */
-#ifdef __SAFE_C__
-	bool __ret;
-	__unsafe { __ret = data_race(folio->private); }
-	return __ret;
-#else
 	return data_race(folio->private);
-#endif
 }
 
 FOLIO_FLAG(private_2, FOLIO_HEAD_PAGE)
@@ -726,8 +863,10 @@ PAGEFLAG_FALSE(HighMem, highmem)
 #ifdef CONFIG_SWAP
 static __always_inline bool folio_test_swapcache(const struct folio *folio)
 {
+	const unsigned long *__flags = const_folio_flags(folio, 0);
+
 	return folio_test_swapbacked(folio) &&
-			test_bit(PG_swapcache, const_folio_flags(folio, 0));
+			test_bit(PG_swapcache, __flags);
 }
 
 FOLIO_SET_FLAG(swapcache, FOLIO_HEAD_PAGE)
@@ -834,19 +973,19 @@ static __always_inline bool folio_test_lazyfree(const struct folio *folio)
 
 static __always_inline bool PageAnonNotKsm(const struct page *page)
 {
-#ifdef __SAFE_C__
+	const struct folio *folio = page_folio(page);
 	unsigned long flags;
-	__unsafe { flags = (unsigned long)page_folio(page)->mapping; }
-#else
-	unsigned long flags = (unsigned long)page_folio(page)->mapping;
-#endif
+
+	__unsafe { flags = (unsigned long)folio->mapping; }
 
 	return (flags & FOLIO_MAPPING_FLAGS) == FOLIO_MAPPING_ANON;
 }
 
 static __always_inline bool PageAnon(const struct page *page)
 {
-	return folio_test_anon(page_folio(page));
+	const struct folio *folio = page_folio(page);
+
+	return folio_test_anon(folio);
 }
 #ifdef CONFIG_KSM
 /*
@@ -882,7 +1021,9 @@ u64 stable_page_flags(const struct page *page);
 static inline bool folio_xor_flags_has_waiters(struct folio *folio,
 		unsigned long mask)
 {
-	return xor_unlock_is_negative_byte(mask, folio_flags(folio, 0));
+	unsigned long *__flags = folio_flags(folio, 0);
+
+	return xor_unlock_is_negative_byte(mask, __flags);
 }
 
 /**
@@ -897,7 +1038,8 @@ static inline bool folio_xor_flags_has_waiters(struct folio *folio,
  */
 static inline bool folio_test_uptodate(const struct folio *folio)
 {
-	bool ret = test_bit(PG_uptodate, const_folio_flags(folio, 0));
+	const unsigned long *__flags = const_folio_flags(folio, 0);
+	bool ret = test_bit(PG_uptodate, __flags);
 	/*
 	 * Must ensure that the data we read out of the folio is loaded
 	 * _after_ we've loaded folio->flags to check the uptodate bit.
@@ -914,34 +1056,40 @@ static inline bool folio_test_uptodate(const struct folio *folio)
 
 static inline bool PageUptodate(const struct page *page)
 {
-	return folio_test_uptodate(page_folio(page));
+	const struct folio *folio = page_folio(page);
+
+	return folio_test_uptodate(folio);
 }
 
 static __always_inline void __folio_mark_uptodate(struct folio *folio)
 {
+	unsigned long *__flags = folio_flags(folio, 0);
+
 	smp_wmb();
-	__set_bit(PG_uptodate, folio_flags(folio, 0));
+	__set_bit(PG_uptodate, __flags);
 }
 
 static __always_inline void folio_mark_uptodate(struct folio *folio)
 {
+	unsigned long *__flags = folio_flags(folio, 0);
+
 	/*
 	 * Memory barrier must be issued before setting the PG_uptodate bit,
 	 * so that all previous stores issued in order to bring the folio
 	 * uptodate are actually visible before folio_test_uptodate becomes true.
 	 */
 	smp_wmb();
-	set_bit(PG_uptodate, folio_flags(folio, 0));
+	set_bit(PG_uptodate, __flags);
 }
 
-static __always_inline void __SetPageUptodate(struct page *page)
+__unsafe static __always_inline void __SetPageUptodate(struct page *page)
 {
-	__unsafe { __folio_mark_uptodate((struct folio *)page); }
+	__folio_mark_uptodate((struct folio *)page);
 }
 
-static __always_inline void SetPageUptodate(struct page *page)
+__unsafe static __always_inline void SetPageUptodate(struct page *page)
 {
-	__unsafe { folio_mark_uptodate((struct folio *)page); }
+	folio_mark_uptodate((struct folio *)page);
 }
 
 CLEARPAGEFLAG(Uptodate, uptodate, PF_NO_TAIL)
@@ -954,7 +1102,9 @@ void set_page_writeback(struct page *page);
 
 static __always_inline bool folio_test_head(const struct folio *folio)
 {
-	return test_bit(PG_head, const_folio_flags(folio, FOLIO_PF_ANY));
+	const unsigned long *__flags = const_folio_flags(folio, FOLIO_PF_ANY);
+
+	return test_bit(PG_head, __flags);
 }
 
 static __always_inline int PageHead(const struct page *page)
@@ -1194,7 +1344,9 @@ PAGE_TYPE_OPS(LargeKmalloc, large_kmalloc, large_kmalloc)
  */
 static inline bool PageHuge(const struct page *page)
 {
-	return folio_test_hugetlb(page_folio(page));
+	const struct folio *folio = page_folio(page);
+
+	return folio_test_hugetlb(folio);
 }
 
 /*
@@ -1278,6 +1430,9 @@ static inline bool page_has_movable_ops(const struct page *page)
 
 static __always_inline int PageAnonExclusive(const struct page *page)
 {
+	const struct page *__p;
+	const unsigned long *__flags;
+
 	VM_BUG_ON_PGFLAGS(!PageAnon(page), page);
 	/*
 	 * HugeTLB stores this information on the head page; THP keeps it per
@@ -1285,28 +1440,45 @@ static __always_inline int PageAnonExclusive(const struct page *page)
 	 */
 	if (PageHuge(page))
 		page = compound_head(page);
-	return test_bit(PG_anon_exclusive, &PF_ANY(page, 1)->flags.f);
+	__p = PF_ANY_const(page, 1);
+	__flags = &__p->flags.f;
+	return test_bit(PG_anon_exclusive, __flags);
 }
 
 static __always_inline void SetPageAnonExclusive(struct page *page)
 {
+	struct page *__p;
+	unsigned long *__flags;
+
 	VM_BUG_ON_PGFLAGS(!PageAnonNotKsm(page), page);
 	VM_BUG_ON_PGFLAGS(PageHuge(page) && !PageHead(page), page);
-	set_bit(PG_anon_exclusive, &PF_ANY(page, 1)->flags.f);
+	__p = PF_ANY_mut(page, 1);
+	__flags = &__p->flags.f;
+	set_bit(PG_anon_exclusive, __flags);
 }
 
 static __always_inline void ClearPageAnonExclusive(struct page *page)
 {
+	struct page *__p;
+	unsigned long *__flags;
+
 	VM_BUG_ON_PGFLAGS(!PageAnonNotKsm(page), page);
 	VM_BUG_ON_PGFLAGS(PageHuge(page) && !PageHead(page), page);
-	clear_bit(PG_anon_exclusive, &PF_ANY(page, 1)->flags.f);
+	__p = PF_ANY_mut(page, 1);
+	__flags = &__p->flags.f;
+	clear_bit(PG_anon_exclusive, __flags);
 }
 
 static __always_inline void __ClearPageAnonExclusive(struct page *page)
 {
+	struct page *__p;
+	unsigned long *__flags;
+
 	VM_BUG_ON_PGFLAGS(!PageAnon(page), page);
 	VM_BUG_ON_PGFLAGS(PageHuge(page) && !PageHead(page), page);
-	__clear_bit(PG_anon_exclusive, &PF_ANY(page, 1)->flags.f);
+	__p = PF_ANY_mut(page, 1);
+	__flags = &__p->flags.f;
+	__clear_bit(PG_anon_exclusive, __flags);
 }
 
 #ifdef CONFIG_MMU
@@ -1382,11 +1554,6 @@ static inline int folio_has_private(const struct folio *folio)
 	return folio_has_attached_private(folio) || folio_test_private_2(folio);
 }
 
-#undef PF_ANY
-#undef PF_HEAD
-#undef PF_NO_TAIL
-#undef PF_NO_COMPOUND
-#undef PF_SECOND
 #endif /* !__GENERATING_BOUNDS_H */
 
 #endif	/* PAGE_FLAGS_H */

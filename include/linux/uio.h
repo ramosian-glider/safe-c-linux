@@ -11,15 +11,13 @@
 #include <uapi/linux/uio.h>
 
 struct page;
+struct bio_vec;
 struct folio_queue;
 struct dma_buf_io_map;
 
 typedef unsigned int __bitwise iov_iter_extraction_t;
 
-struct kvec {
-	void *iov_base; /* and that should *never* hold a userland pointer */
-	size_t iov_len;
-};
+struct kvec;
 
 enum iter_type {
 	/* iter types */
@@ -42,173 +40,16 @@ struct iov_iter_state {
 	unsigned long nr_segs;
 };
 
-struct iov_iter {
-	u8 iter_type;
-	bool nofault;
-	bool data_source;
-	size_t iov_offset;
-	/*
-	 * Hack alert: overlay ubuf_iovec with iovec + count, so
-	 * that the members resolve correctly regardless of the type
-	 * of iterator used. This means that you can use:
-	 *
-	 * &iter->__ubuf_iovec or iter->__iov
-	 *
-	 * interchangably for the user_backed cases, hence simplifying
-	 * some of the cases that need to deal with both.
-	 */
-	union {
-		/*
-		 * This really should be a const, but we cannot do that without
-		 * also modifying any of the zero-filling iter init functions.
-		 * Leave it non-const for now, but it should be treated as such.
-		 */
-		struct iovec __ubuf_iovec;
-		struct {
-			union {
-				/* use iter_iov() to get the current vec */
-				const struct iovec *__iov;
-				const struct kvec *kvec;
-				const struct bio_vec *bvec;
-				const struct folio_queue *folioq;
-				struct xarray *xarray;
-				void __user *ubuf;
-				struct dma_buf_io_map *dmabuf_map;
-			};
-			size_t count;
-		};
-	};
-	union {
-		unsigned long nr_segs;
-		u8 folioq_slot;
-		loff_t xarray_start;
-	};
-};
+struct iov_iter;
 
 typedef __u16 uio_meta_flags_t;
 
-struct uio_meta {
-	uio_meta_flags_t	flags;
-	u16			app_tag;
-	u64			seed;
-	struct iov_iter		iter;
-};
+struct uio_meta;
 
-static inline const struct iovec *iter_iov(const struct iov_iter *iter)
-{
-#ifdef __SAFE_C__
-	const struct iovec *__ret;
-	__unsafe {
-		if (iter->iter_type == ITER_UBUF)
-			__ret = (const struct iovec *)&iter->__ubuf_iovec;
-		else
-			__ret = iter->__iov;
-	}
-	return __ret;
-#else
-	if (iter->iter_type == ITER_UBUF)
-		return (const struct iovec *) &iter->__ubuf_iovec;
-	return iter->__iov;
-#endif
-}
-
-#ifdef __SAFE_C__
-static inline void __user *iter_iov_addr(const struct iov_iter *iter)
-{
-	void __user *__single __ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(void __user *,
-			(unsigned long)iter_iov(iter)->iov_base + iter->iov_offset);
-	}
-	return __ret;
-}
-#else
-#define iter_iov_addr(iter)	(iter_iov(iter)->iov_base + (iter)->iov_offset)
-#endif
-
-static inline size_t iter_iov_len(const struct iov_iter *i)
-{
-#ifdef __SAFE_C__
-	size_t __ret;
-	__unsafe {
-		if (i->iter_type == ITER_UBUF)
-			__ret = i->count;
-		else
-			__ret = iter_iov(i)->iov_len - i->iov_offset;
-	}
-	return __ret;
-#else
-	if (i->iter_type == ITER_UBUF)
-		return i->count;
-	return iter_iov(i)->iov_len - i->iov_offset;
-#endif
-}
-
-static inline enum iter_type iov_iter_type(const struct iov_iter *i)
-{
-	return i->iter_type;
-}
-
-static inline void iov_iter_save_state(struct iov_iter *iter,
-				       struct iov_iter_state *state)
-{
-	state->iov_offset = iter->iov_offset;
-	__unsafe {
-		state->count = iter->count;
-		state->nr_segs = iter->nr_segs;
-	}
-}
-
-static inline bool iter_is_ubuf(const struct iov_iter *i)
-{
-	return iov_iter_type(i) == ITER_UBUF;
-}
-
-static inline bool iter_is_iovec(const struct iov_iter *i)
-{
-	return iov_iter_type(i) == ITER_IOVEC;
-}
-
-static inline bool iov_iter_is_kvec(const struct iov_iter *i)
-{
-	return iov_iter_type(i) == ITER_KVEC;
-}
-
-static inline bool iov_iter_is_bvec(const struct iov_iter *i)
-{
-	return iov_iter_type(i) == ITER_BVEC;
-}
-
-static inline bool iov_iter_is_discard(const struct iov_iter *i)
-{
-	return iov_iter_type(i) == ITER_DISCARD;
-}
-
-static inline bool iov_iter_is_folioq(const struct iov_iter *i)
-{
-	return iov_iter_type(i) == ITER_FOLIOQ;
-}
-
-static inline bool iov_iter_is_xarray(const struct iov_iter *i)
-{
-	return iov_iter_type(i) == ITER_XARRAY;
-}
-
-static inline bool iov_iter_is_dmabuf_map(const struct iov_iter *i)
-{
-	return iov_iter_type(i) == ITER_DMABUF_MAP;
-}
-
-static inline unsigned char iov_iter_rw(const struct iov_iter *i)
-{
-	return i->data_source ? WRITE : READ;
-}
-
-static inline bool user_backed_iter(const struct iov_iter *i)
-{
-	return iter_is_ubuf(i) || iter_is_iovec(i);
-}
+/*
+ * kvec, iov_iter, uio_meta, and their field-access helpers moved below under
+ * safe_c legacy mode.
+ */
 
 /*
  * Total number of bytes covered by an iovec.
@@ -363,14 +204,220 @@ void iov_iter_xarray(struct iov_iter *i, unsigned int direction, struct xarray *
 void iov_iter_dmabuf_map(struct iov_iter *i, unsigned int direction,
 			struct dma_buf_io_map *map,
 			loff_t off, size_t count);
-ssize_t iov_iter_get_pages2(struct iov_iter *i, struct page **pages,
-			size_t maxsize, unsigned maxpages, size_t *start);
-ssize_t iov_iter_get_pages_alloc2(struct iov_iter *i, struct page ***pages,
-			size_t maxsize, size_t *start);
+/* iov_iter_get_pages2/alloc2 moved below under safe_c legacy mode. */
 int iov_iter_npages(const struct iov_iter *i, int maxpages);
 void iov_iter_restore(struct iov_iter *i, struct iov_iter_state *state);
 
 const void *__safec_nullable dup_iter(struct iov_iter *new, struct iov_iter *old, gfp_t flags);
+
+struct iovec *iovec_from_user(const struct iovec __user *uvector,
+		unsigned long nr_segs, unsigned long fast_segs,
+		struct iovec *fast_iov, bool compat);
+/* import_iovec/__import_iovec/iov_iter_ubuf moved below under safe_c legacy mode. */
+int import_ubuf(int type, void __user *buf, size_t len, struct iov_iter *i);
+
+/* Flags for iov_iter_get/extract_pages*() */
+/* Allow P2PDMA on the extracted pages */
+#define ITER_ALLOW_P2PDMA	((__force iov_iter_extraction_t)0x01)
+
+/* iov_iter_extract_pages moved below under safe_c legacy mode. */
+/*
+ * Block-layer consumers (e.g. bio_iov_iter_get_pages()) require that the
+ * segments of an ITER_BVEC iterator are already aligned to the target device's
+ * DMA alignment, and forward them as-is.  In-kernel users that build their own
+ * bvecs must not create sub-aligned segments; iov_iter_extract_bvecs() enforces
+ * the same for the segments it extracts via @mem_align_mask.
+ */
+ssize_t iov_iter_extract_bvecs(struct iov_iter *iter, struct bio_vec *bv,
+		size_t max_size, unsigned short *nr_vecs,
+		unsigned short max_vecs, unsigned mem_align_mask,
+		iov_iter_extraction_t extraction_flags);
+
+/* iov_iter_extract_will_pin moved below under safe_c legacy mode. */
+
+struct sg_table;
+ssize_t extract_iter_to_sg(struct iov_iter *iter, size_t len,
+			   struct sg_table *sgtable, unsigned int sg_max,
+			   iov_iter_extraction_t extraction_flags);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct kvec {
+	void *iov_base; /* and that should *never* hold a userland pointer */
+	size_t iov_len;
+};
+
+struct iov_iter {
+	u8 iter_type;
+	bool nofault;
+	bool data_source;
+	size_t iov_offset;
+	/*
+	 * Hack alert: overlay ubuf_iovec with iovec + count, so
+	 * that the members resolve correctly regardless of the type
+	 * of iterator used. This means that you can use:
+	 *
+	 * &iter->__ubuf_iovec or iter->__iov
+	 *
+	 * interchangably for the user_backed cases, hence simplifying
+	 * some of the cases that need to deal with both.
+	 */
+	union {
+		/*
+		 * This really should be a const, but we cannot do that without
+		 * also modifying any of the zero-filling iter init functions.
+		 * Leave it non-const for now, but it should be treated as such.
+		 */
+		struct iovec __ubuf_iovec;
+		struct {
+			union {
+				/* use iter_iov() to get the current vec */
+				const struct iovec *__iov;
+				const struct kvec *kvec;
+				const struct bio_vec *bvec;
+				const struct folio_queue *folioq;
+				struct xarray *xarray;
+				void __user *ubuf;
+#ifdef __SAFE_C__
+				void *dmabuf_map;
+#else
+				struct dma_buf_io_map *dmabuf_map;
+#endif
+			};
+			size_t count;
+		};
+	};
+	union {
+		unsigned long nr_segs;
+		u8 folioq_slot;
+		loff_t xarray_start;
+	};
+};
+
+struct uio_meta {
+	uio_meta_flags_t	flags;
+	u16			app_tag;
+	u64			seed;
+	struct iov_iter		iter;
+};
+
+static inline const struct iovec *iter_iov(const struct iov_iter *iter)
+{
+#ifdef __SAFE_C__
+	const struct iovec *__ret;
+	__unsafe {
+		if (iter->iter_type == ITER_UBUF)
+			__ret = (const struct iovec *)&iter->__ubuf_iovec;
+		else
+			__ret = iter->__iov;
+	}
+	return __ret;
+#else
+	if (iter->iter_type == ITER_UBUF)
+		return (const struct iovec *) &iter->__ubuf_iovec;
+	return iter->__iov;
+#endif
+}
+
+#ifdef __SAFE_C__
+static inline void __user *iter_iov_addr(const struct iov_iter *iter)
+{
+	void __user *__single __ret;
+
+	__unsafe {
+		__ret = __unsafe_forge_single(void __user *,
+			(unsigned long)iter_iov(iter)->iov_base + iter->iov_offset);
+	}
+	return __ret;
+}
+#else
+#define iter_iov_addr(iter)	(iter_iov(iter)->iov_base + (iter)->iov_offset)
+#endif
+
+static inline size_t iter_iov_len(const struct iov_iter *i)
+{
+#ifdef __SAFE_C__
+	size_t __ret;
+	__unsafe {
+		if (i->iter_type == ITER_UBUF)
+			__ret = i->count;
+		else
+			__ret = iter_iov(i)->iov_len - i->iov_offset;
+	}
+	return __ret;
+#else
+	if (i->iter_type == ITER_UBUF)
+		return i->count;
+	return iter_iov(i)->iov_len - i->iov_offset;
+#endif
+}
+
+static inline enum iter_type iov_iter_type(const struct iov_iter *i)
+{
+	return i->iter_type;
+}
+
+static inline void iov_iter_save_state(struct iov_iter *iter,
+				       struct iov_iter_state *state)
+{
+	state->iov_offset = iter->iov_offset;
+	__unsafe {
+		state->count = iter->count;
+		state->nr_segs = iter->nr_segs;
+	}
+}
+
+static inline bool iter_is_ubuf(const struct iov_iter *i)
+{
+	return iov_iter_type(i) == ITER_UBUF;
+}
+
+static inline bool iter_is_iovec(const struct iov_iter *i)
+{
+	return iov_iter_type(i) == ITER_IOVEC;
+}
+
+static inline bool iov_iter_is_kvec(const struct iov_iter *i)
+{
+	return iov_iter_type(i) == ITER_KVEC;
+}
+
+static inline bool iov_iter_is_bvec(const struct iov_iter *i)
+{
+	return iov_iter_type(i) == ITER_BVEC;
+}
+
+static inline bool iov_iter_is_discard(const struct iov_iter *i)
+{
+	return iov_iter_type(i) == ITER_DISCARD;
+}
+
+static inline bool iov_iter_is_folioq(const struct iov_iter *i)
+{
+	return iov_iter_type(i) == ITER_FOLIOQ;
+}
+
+static inline bool iov_iter_is_xarray(const struct iov_iter *i)
+{
+	return iov_iter_type(i) == ITER_XARRAY;
+}
+
+static inline bool iov_iter_is_dmabuf_map(const struct iov_iter *i)
+{
+	return iov_iter_type(i) == ITER_DMABUF_MAP;
+}
+
+static inline unsigned char iov_iter_rw(const struct iov_iter *i)
+{
+	return i->data_source ? WRITE : READ;
+}
+
+static inline bool user_backed_iter(const struct iov_iter *i)
+{
+	return iter_is_ubuf(i) || iter_is_iovec(i);
+}
 
 static inline size_t iov_iter_count(const struct iov_iter *i)
 {
@@ -429,17 +476,6 @@ iov_iter_npages_cap(struct iov_iter *i, int maxpages, size_t max_bytes)
 	return npages;
 }
 
-struct iovec *iovec_from_user(const struct iovec __user *uvector,
-		unsigned long nr_segs, unsigned long fast_segs,
-		struct iovec *fast_iov, bool compat);
-ssize_t import_iovec(int type, const struct iovec __user *uvec,
-		 unsigned long nr_segs, unsigned int fast_segs,
-		 struct iovec **iovp, struct iov_iter *i);
-ssize_t __import_iovec(int type, const struct iovec __user *uvec,
-		 unsigned long nr_segs, unsigned int fast_segs,
-		 struct iovec **iovp, struct iov_iter *i, bool compat);
-int import_ubuf(int type, void __user *buf, size_t len, struct iov_iter *i);
-
 static inline void iov_iter_ubuf(struct iov_iter *i, unsigned int direction,
 			void __user *buf, size_t count)
 {
@@ -452,25 +488,6 @@ static inline void iov_iter_ubuf(struct iov_iter *i, unsigned int direction,
 		.nr_segs = 1
 	};
 }
-/* Flags for iov_iter_get/extract_pages*() */
-/* Allow P2PDMA on the extracted pages */
-#define ITER_ALLOW_P2PDMA	((__force iov_iter_extraction_t)0x01)
-
-ssize_t iov_iter_extract_pages(struct iov_iter *i, struct page ***pages,
-			       size_t maxsize, unsigned int maxpages,
-			       iov_iter_extraction_t extraction_flags,
-			       size_t *offset0);
-/*
- * Block-layer consumers (e.g. bio_iov_iter_get_pages()) require that the
- * segments of an ITER_BVEC iterator are already aligned to the target device's
- * DMA alignment, and forward them as-is.  In-kernel users that build their own
- * bvecs must not create sub-aligned segments; iov_iter_extract_bvecs() enforces
- * the same for the segments it extracts via @mem_align_mask.
- */
-ssize_t iov_iter_extract_bvecs(struct iov_iter *iter, struct bio_vec *bv,
-		size_t max_size, unsigned short *nr_vecs,
-		unsigned short max_vecs, unsigned mem_align_mask,
-		iov_iter_extraction_t extraction_flags);
 
 /**
  * iov_iter_extract_will_pin - Indicate how pages from the iterator will be retained
@@ -493,9 +510,19 @@ static inline bool iov_iter_extract_will_pin(const struct iov_iter *iter)
 	return user_backed_iter(iter);
 }
 
-struct sg_table;
-ssize_t extract_iter_to_sg(struct iov_iter *iter, size_t len,
-			   struct sg_table *sgtable, unsigned int sg_max,
-			   iov_iter_extraction_t extraction_flags);
+ssize_t iov_iter_get_pages2(struct iov_iter *i, struct page **pages,
+			size_t maxsize, unsigned maxpages, size_t *start);
+ssize_t iov_iter_get_pages_alloc2(struct iov_iter *i, struct page ***pages,
+			size_t maxsize, size_t *start);
+ssize_t import_iovec(int type, const struct iovec __user *uvec,
+		 unsigned long nr_segs, unsigned int fast_segs,
+		 struct iovec **iovp, struct iov_iter *i);
+ssize_t __import_iovec(int type, const struct iovec __user *uvec,
+		 unsigned long nr_segs, unsigned int fast_segs,
+		 struct iovec **iovp, struct iov_iter *i, bool compat);
+ssize_t iov_iter_extract_pages(struct iov_iter *i, struct page ***pages,
+			       size_t maxsize, unsigned int maxpages,
+			       iov_iter_extraction_t extraction_flags,
+			       size_t *offset0);
 
 #endif

@@ -524,13 +524,15 @@ void init_dl_bw(struct dl_bw *dl_b)
 
 void init_dl_rq(struct dl_rq *dl_rq)
 {
-	dl_rq->root = RB_ROOT_CACHED;
+	dl_rq->root.rb_root.rb_node = NULL;
+	dl_rq->root.rb_leftmost = NULL;
 
 	/* zero means no -deadline tasks */
 	dl_rq->earliest_dl.curr = dl_rq->earliest_dl.next = 0;
 
 	dl_rq->overloaded = 0;
-	dl_rq->pushable_dl_tasks_root = RB_ROOT_CACHED;
+	dl_rq->pushable_dl_tasks_root.rb_root.rb_node = NULL;
+	dl_rq->pushable_dl_tasks_root.rb_leftmost = NULL;
 
 	dl_rq->running_bw = 0;
 	dl_rq->this_bw = 0;

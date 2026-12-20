@@ -1241,7 +1241,7 @@ static LIST_HEAD(free_vmap_area_list);
  * of its sub-tree, right or left. Therefore it is possible to
  * find a lowest match of free area.
  */
-static struct rb_root free_vmap_area_root = RB_ROOT;
+static struct rb_root free_vmap_area_root = { NULL };
 
 /*
  * Preload a CPU with one object for "no edge" split case. The
@@ -2590,7 +2590,7 @@ static void
 decay_va_pool_node(struct vmap_node *vn, bool full_decay)
 {
 	LIST_HEAD(decay_list);
-	struct rb_root decay_root = RB_ROOT;
+	struct rb_root decay_root = { NULL };
 	struct vmap_area *va, *nva;
 	unsigned long n_decay, pool_len;
 	int i;
@@ -5996,11 +5996,11 @@ static void vmap_init_nodes(void)
 #endif
 
 	for_each_vmap_node(vn) {
-		vn->busy.root = RB_ROOT;
+		vn->busy.root.rb_node = NULL;
 		INIT_LIST_HEAD(&vn->busy.head);
 		spin_lock_init(&vn->busy.lock);
 
-		vn->lazy.root = RB_ROOT;
+		vn->lazy.root.rb_node = NULL;
 		INIT_LIST_HEAD(&vn->lazy.head);
 		spin_lock_init(&vn->lazy.lock);
 

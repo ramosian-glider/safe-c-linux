@@ -2,8 +2,8 @@
 #ifndef _ASM_X86_INVPCID
 #define _ASM_X86_INVPCID
 
-static inline void __invpcid(unsigned long pcid, unsigned long addr,
-			     unsigned long type)
+__unsafe static inline void __invpcid(unsigned long pcid, unsigned long addr,
+				      unsigned long type)
 {
 	struct { u64 d[2]; } desc = { { pcid, addr } };
 
@@ -13,10 +13,8 @@ static inline void __invpcid(unsigned long pcid, unsigned long addr,
 	 * mappings, we don't want the compiler to reorder any subsequent
 	 * memory accesses before the TLB flush.
 	 */
-	__unsafe {
-		asm volatile("invpcid %[desc], %[type]"
-			     :: [desc] "m" (desc), [type] "r" (type) : "memory");
-	}
+	asm volatile("invpcid %[desc], %[type]"
+		     :: [desc] "m" (desc), [type] "r" (type) : "memory");
 }
 
 #define INVPCID_TYPE_INDIV_ADDR		0

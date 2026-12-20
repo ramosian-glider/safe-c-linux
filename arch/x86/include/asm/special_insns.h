@@ -12,48 +12,48 @@
 
 void native_write_cr0(unsigned long val);
 
-static inline unsigned long native_read_cr0(void)
+__unsafe static inline unsigned long native_read_cr0(void)
 {
 	unsigned long val;
-	__unsafe { asm volatile("mov %%cr0,%0" : "=r" (val)); }
+	asm volatile("mov %%cr0,%0" : "=r" (val));
 	return val;
 }
 
-static __always_inline unsigned long native_read_cr2(void)
+__unsafe static __always_inline unsigned long native_read_cr2(void)
 {
 	unsigned long val;
-	__unsafe { asm volatile("mov %%cr2,%0" : "=r" (val)); }
+	asm volatile("mov %%cr2,%0" : "=r" (val));
 	return val;
 }
 
-static __always_inline void native_write_cr2(unsigned long val)
+__unsafe static __always_inline void native_write_cr2(unsigned long val)
 {
-	__unsafe { asm volatile("mov %0,%%cr2": : "r" (val) : "memory"); }
+	asm volatile("mov %0,%%cr2": : "r" (val) : "memory");
 }
 
-static __always_inline unsigned long __native_read_cr3(void)
+__unsafe static __always_inline unsigned long __native_read_cr3(void)
 {
 	unsigned long val;
-	__unsafe { asm volatile("mov %%cr3,%0" : "=r" (val)); }
+	asm volatile("mov %%cr3,%0" : "=r" (val));
 	return val;
 }
 
-static __always_inline void native_write_cr3(unsigned long val)
+__unsafe static __always_inline void native_write_cr3(unsigned long val)
 {
-	__unsafe { asm volatile("mov %0,%%cr3": : "r" (val) : "memory"); }
+	asm volatile("mov %0,%%cr3": : "r" (val) : "memory");
 }
 
-static inline unsigned long native_read_cr4(void)
+__unsafe static inline unsigned long native_read_cr4(void)
 {
 	unsigned long val;
-	__unsafe { asm volatile("mov %%cr4,%0" : "=r" (val)); }
+	asm volatile("mov %%cr4,%0" : "=r" (val));
 	return val;
 }
 
 void native_write_cr4(unsigned long val);
 
 #ifdef CONFIG_X86_INTEL_MEMORY_PROTECTION_KEYS
-static inline u32 rdpkru(void)
+__unsafe static inline u32 rdpkru(void)
 {
 	u32 ecx = 0;
 	u32 edx, pkru;
@@ -62,11 +62,11 @@ static inline u32 rdpkru(void)
 	 * "rdpkru" instruction.  Places PKRU contents in to EAX,
 	 * clears EDX and requires that ecx=0.
 	 */
-	__unsafe { asm volatile("rdpkru" : "=a" (pkru), "=d" (edx) : "c" (ecx)); }
+	asm volatile("rdpkru" : "=a" (pkru), "=d" (edx) : "c" (ecx));
 	return pkru;
 }
 
-static inline void wrpkru(u32 pkru)
+__unsafe static inline void wrpkru(u32 pkru)
 {
 	u32 ecx = 0, edx = 0;
 
@@ -74,7 +74,7 @@ static inline void wrpkru(u32 pkru)
 	 * "wrpkru" instruction.  Loads contents in EAX to PKRU,
 	 * requires that ecx = edx = 0.
 	 */
-	__unsafe { asm volatile("wrpkru" : : "a" (pkru), "c"(ecx), "d"(edx)); }
+	asm volatile("wrpkru" : : "a" (pkru), "c"(ecx), "d"(edx));
 }
 
 #else
@@ -95,9 +95,9 @@ static inline void wrpkru(u32 pkru)
  * lower level caches associated with another logical processor that shares any
  * level of this processor's cache hierarchy.
  */
-static __always_inline void wbinvd(void)
+__unsafe static __always_inline void wbinvd(void)
 {
-	__unsafe { asm volatile("wbinvd" : : : "memory"); }
+	asm volatile("wbinvd" : : : "memory");
 }
 
 /* Instruction encoding provided for binutils backwards compatibility. */
@@ -108,7 +108,7 @@ static __always_inline void wbinvd(void)
  * logical processor to main memory, but do NOT explicitly invalidate caches,
  * i.e. leave all/most cache lines in the hierarchy in non-modified state.
  */
-static __always_inline void wbnoinvd(void)
+__unsafe static __always_inline void wbnoinvd(void)
 {
 	/*
 	 * Explicitly encode WBINVD if X86_FEATURE_WBNOINVD is unavailable even
@@ -117,7 +117,7 @@ static __always_inline void wbnoinvd(void)
 	 * needs to be avoided for any reason.  For all supported usage in the
 	 * kernel, WBINVD is functionally a superset of WBNOINVD.
 	 */
-	__unsafe { alternative("wbinvd", ASM_WBNOINVD, X86_FEATURE_WBNOINVD); }
+	alternative("wbinvd", ASM_WBNOINVD, X86_FEATURE_WBNOINVD);
 }
 
 static inline unsigned long __read_cr4(void)
@@ -169,37 +169,31 @@ static inline void __write_cr4(unsigned long x)
 }
 #endif /* CONFIG_PARAVIRT_XXL */
 
-static __always_inline void clflush(volatile void *__p)
+__unsafe static __always_inline void clflush(volatile void *__p)
 {
-	__unsafe {
-		asm volatile("clflush %0" : "+m" (*(volatile char __force *)__p));
-	}
+	asm volatile("clflush %0" : "+m" (*(volatile char __force *)__p));
 }
 
-static inline void clflushopt(volatile void *__p)
+__unsafe static inline void clflushopt(volatile void *__p)
 {
-	__unsafe {
-		alternative_io("ds clflush %0",
-			       "clflushopt %0", X86_FEATURE_CLFLUSHOPT,
-			       "+m" (*(volatile char __force *)__p));
-	}
+	alternative_io("ds clflush %0",
+		       "clflushopt %0", X86_FEATURE_CLFLUSHOPT,
+		       "+m" (*(volatile char __force *)__p));
 }
 
-static inline void clwb(volatile void *__p)
+__unsafe static inline void clwb(volatile void *__p)
 {
-	__unsafe {
-		volatile struct { char x[64]; } *__single p = __p;
+	volatile struct { char x[64]; } *__single p = __p;
 
-		asm_inline volatile(ALTERNATIVE_2(
-			"ds clflush %0",
-			"clflushopt %0", X86_FEATURE_CLFLUSHOPT,
-			"clwb %0", X86_FEATURE_CLWB)
-			: "+m" (*p));
-	}
+	asm_inline volatile(ALTERNATIVE_2(
+		"ds clflush %0",
+		"clflushopt %0", X86_FEATURE_CLFLUSHOPT,
+		"clwb %0", X86_FEATURE_CLWB)
+		: "+m" (*p));
 }
 
 #ifdef CONFIG_X86_USER_SHADOW_STACK
-static inline int write_user_shstk_64(u64 __user *addr, u64 val)
+__unsafe static inline int write_user_shstk_64(u64 __user *addr, u64 val)
 {
 	asm goto("1: wrussq %[val], %[addr]\n"
 			  _ASM_EXTABLE(1b, %l[fail])
@@ -212,32 +206,34 @@ fail:
 #endif /* CONFIG_X86_USER_SHADOW_STACK */
 
 #ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_nop(void)
+{
+	asm volatile ("nop");
+}
 #undef nop
-#define nop() do { __unsafe { asm volatile ("nop"); } } while (0)
+#define nop() __safec_nop()
 #else
 #define nop() asm volatile ("nop")
 #endif
 
-static __always_inline void serialize(void)
+__unsafe static __always_inline void serialize(void)
 {
 	/* Instruction opcode for SERIALIZE; supported in binutils >= 2.35. */
-	__unsafe { asm volatile(".byte 0xf, 0x1, 0xe8" ::: "memory"); }
+	asm volatile(".byte 0xf, 0x1, 0xe8" ::: "memory");
 }
 
 /* The dst parameter must be 64-bytes aligned */
-static inline void movdir64b(void *dst, const void *src)
+__unsafe static inline void movdir64b(void *dst, const void *src)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		const struct { char _[64]; } *__single __src = src;
-		struct { char _[64]; } *__single __dst = dst;
+	const struct { char _[64]; } *__single __src = src;
+	struct { char _[64]; } *__single __dst = dst;
 
-		asm volatile(".byte 0x66, 0x0f, 0x38, 0xf8, 0x02"
-			     : "+m" (*__dst)
-			     :  "m" (*__src),
-				"a" ((void *__unsafe_indexable)__dst),
-				"d" ((const void *__unsafe_indexable)__src));
-	}
+	asm volatile(".byte 0x66, 0x0f, 0x38, 0xf8, 0x02"
+		     : "+m" (*__dst)
+		     :  "m" (*__src),
+			"a" ((void *__unsafe_indexable)__dst),
+			"d" ((const void *__unsafe_indexable)__src));
 #else
 	const struct { char _[64]; } *__src = src;
 	struct { char _[64]; } *__dst = dst;
@@ -259,7 +255,7 @@ static inline void movdir64b(void *dst, const void *src)
 #endif
 }
 
-static inline void movdir64b_io(void __iomem *dst, const void *src)
+__unsafe static inline void movdir64b_io(void __iomem *dst, const void *src)
 {
 	movdir64b((void __force *)dst, src);
 }
@@ -283,20 +279,18 @@ static inline void movdir64b_io(void __iomem *dst, const void *src)
  * ENQCMDS instruction is supported on the platform and the device accepts
  * ENQCMDS.
  */
-static inline int enqcmds(void __iomem *dst, const void *src)
+__unsafe static inline int enqcmds(void __iomem *dst, const void *src)
 {
 #ifdef __SAFE_C__
 	bool zf;
-	__unsafe {
-		const struct { char _[64]; } *__single __src = src;
-		struct { char _[64]; } __iomem *__single __dst = dst;
+	const struct { char _[64]; } *__single __src = src;
+	struct { char _[64]; } __iomem *__single __dst = dst;
 
-		asm volatile(".byte 0xf3, 0x0f, 0x38, 0xf8, 0x02, 0x66, 0x90"
-			     : "=@ccz" (zf), "+m" (*__dst)
-			     : "m" (*__src),
-			       "a" ((void *__unsafe_indexable)__dst),
-			       "d" ((const void *__unsafe_indexable)__src));
-	}
+	asm volatile(".byte 0xf3, 0x0f, 0x38, 0xf8, 0x02, 0x66, 0x90"
+		     : "=@ccz" (zf), "+m" (*__dst)
+		     : "m" (*__src),
+		       "a" ((void *__unsafe_indexable)__dst),
+		       "d" ((const void *__unsafe_indexable)__src));
 	if (zf)
 		return -EAGAIN;
 	return 0;
@@ -322,13 +316,13 @@ static inline int enqcmds(void __iomem *dst, const void *src)
 #endif
 }
 
-static __always_inline void tile_release(void)
+__unsafe static __always_inline void tile_release(void)
 {
 	/*
 	 * Instruction opcode for TILERELEASE; supported in binutils
 	 * version >= 2.36.
 	 */
-	__unsafe { asm volatile(".byte 0xc4, 0xe2, 0x78, 0x49, 0xc0"); }
+	asm volatile(".byte 0xc4, 0xe2, 0x78, 0x49, 0xc0");
 }
 
 #endif /* __KERNEL__ */

@@ -14,24 +14,35 @@
 #include <linux/smp.h>
 #include <linux/stddef.h>
 
-unsigned long lpj_fine;
+unsigned long lpj_fine __unsafe;
 unsigned long preset_lpj;
 
-static int __init lpj_setup(char *str)
+__unsafe static __always_inline const char *__null_terminated
+calibrate_forge_nt(const void *__safec_noescape str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+
+static int __init lpj_setup(char *__safec_nullable str)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated s;
-
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
-	return kstrtoul(s, 0, &preset_lpj) == 0;
+	if (!str)
+		return 0;
+	return kstrtoul(calibrate_forge_nt(str), 0, &preset_lpj) == 0;
 #else
 	return kstrtoul(str, 0, &preset_lpj) == 0;
 #endif
 }
 
+#ifdef __SAFE_C__
+static const char __setup_str_lpj_setup[] __initconst __aligned(1) = "lpj=";
+__unsafe static struct obs_kernel_param __setup_lpj_setup
+	__used __section(".init.setup")
+	__aligned(__alignof__(struct obs_kernel_param))
+	= { __setup_str_lpj_setup, lpj_setup, 0 };
+#else
 __setup("lpj=", lpj_setup);
+#endif
 
 #ifdef CONFIG_ARCH_HAS_DELAY_TIMER
 
@@ -261,6 +272,18 @@ recalibrate:
 
 static DEFINE_PER_CPU(unsigned long, cpu_loops_per_jiffy) = { 0 };
 
+__unsafe static __always_inline unsigned long
+calibrate_get_cpu_lpj(int cpu)
+{
+	return per_cpu(cpu_loops_per_jiffy, cpu);
+}
+
+__unsafe static __always_inline void
+calibrate_set_cpu_lpj(int cpu, unsigned long lpj)
+{
+	per_cpu(cpu_loops_per_jiffy, cpu) = lpj;
+}
+
 /*
  * Check if cpu calibration delay is already known. For example,
  * some processors with multi-core sockets may have all cores
@@ -301,8 +324,8 @@ void calibrate_delay(void)
 #endif
 	int this_cpu = smp_processor_id();
 
-	if (per_cpu(cpu_loops_per_jiffy, this_cpu)) {
-		lpj = per_cpu(cpu_loops_per_jiffy, this_cpu);
+	if (calibrate_get_cpu_lpj(this_cpu)) {
+		lpj = calibrate_get_cpu_lpj(this_cpu);
 		if (!printed)
 			pr_info("Calibrating delay loop (skipped) "
 				"already calibrated this CPU");
@@ -326,7 +349,7 @@ void calibrate_delay(void)
 			pr_info("Calibrating delay loop... ");
 		lpj = calibrate_delay_converge();
 	}
-	per_cpu(cpu_loops_per_jiffy, this_cpu) = lpj;
+	calibrate_set_cpu_lpj(this_cpu, lpj);
 	if (!printed)
 		pr_cont("%lu.%02lu BogoMIPS (lpj=%lu)\n",
 			lpj/(500000/HZ),

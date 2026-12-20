@@ -10,7 +10,6 @@ struct user_namespace;
 
 extern const struct mnt_idmap nop_mnt_idmap;
 extern const struct mnt_idmap invalid_mnt_idmap;
-extern struct user_namespace init_user_ns;
 
 typedef struct {
 	uid_t val;
@@ -25,7 +24,7 @@ static_assert(sizeof(vfsgid_t) == sizeof(kgid_t));
 static_assert(offsetof(vfsuid_t, val) == offsetof(kuid_t, val));
 static_assert(offsetof(vfsgid_t, val) == offsetof(kgid_t, val));
 
-static inline bool is_valid_mnt_idmap(const struct mnt_idmap *idmap)
+__unsafe static inline bool is_valid_mnt_idmap(const struct mnt_idmap *idmap)
 {
 	return idmap != &nop_mnt_idmap && idmap != &invalid_mnt_idmap;
 }
@@ -225,8 +224,8 @@ static inline kgid_t vfsgid_into_kgid(vfsgid_t vfsgid)
  *
  * Return: the caller's current fsuid mapped up according to @idmap.
  */
-static inline kuid_t mapped_fsuid(const struct mnt_idmap *idmap,
-				  struct user_namespace *fs_userns)
+__unsafe static inline kuid_t mapped_fsuid(const struct mnt_idmap *idmap,
+					   struct user_namespace *fs_userns)
 {
 	return from_vfsuid(idmap, fs_userns, VFSUIDT_INIT(current_fsuid()));
 }
@@ -244,10 +243,16 @@ static inline kuid_t mapped_fsuid(const struct mnt_idmap *idmap,
  *
  * Return: the caller's current fsgid mapped up according to @idmap.
  */
-static inline kgid_t mapped_fsgid(const struct mnt_idmap *idmap,
-				  struct user_namespace *fs_userns)
+__unsafe static inline kgid_t mapped_fsgid(const struct mnt_idmap *idmap,
+					   struct user_namespace *fs_userns)
 {
 	return from_vfsgid(idmap, fs_userns, VFSGIDT_INIT(current_fsgid()));
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct user_namespace init_user_ns;
 
 #endif /* _LINUX_MNT_IDMAPPING_H */

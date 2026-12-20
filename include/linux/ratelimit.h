@@ -49,7 +49,7 @@ static inline void ratelimit_state_reset_interval(struct ratelimit_state *rs, in
 	raw_spin_unlock_irqrestore(&rs->lock, flags);
 }
 
-static inline void ratelimit_state_exit(struct ratelimit_state *rs)
+__unsafe static inline void ratelimit_state_exit(struct ratelimit_state *rs)
 {
 	int m;
 
@@ -76,7 +76,7 @@ ratelimit_set_flags(struct ratelimit_state *rs, unsigned long flags)
 	rs->flags = flags;
 }
 
-extern struct ratelimit_state printk_ratelimit_state;
+extern struct ratelimit_state printk_ratelimit_state __unsafe;
 
 #ifdef CONFIG_PRINTK
 

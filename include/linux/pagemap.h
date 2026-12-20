@@ -1208,30 +1208,8 @@ static inline pgoff_t linear_anon_page_index(const struct vm_area_struct *vma,
 	return pgoff;
 }
 
-struct wait_page_key {
-	struct folio *folio;
-	int bit_nr;
-	int page_match;
-};
-
-struct wait_page_queue {
-	struct folio *folio;
-	int bit_nr;
-	wait_queue_entry_t wait;
-};
-
-static inline bool wake_page_match(struct wait_page_queue *wait_page,
-				  struct wait_page_key *key)
-{
-	if (wait_page->folio != key->folio)
-	       return false;
-	key->page_match = 1;
-
-	if (wait_page->bit_nr != key->bit_nr)
-		return false;
-
-	return true;
-}
+struct wait_page_key;
+struct wait_page_queue;
 
 void __folio_lock(struct folio *folio);
 int __folio_lock_killable(struct folio *folio);
@@ -1429,9 +1407,7 @@ bool filemap_release_folio(struct folio *folio, gfp_t gfp);
 loff_t mapping_seek_hole_data(struct address_space *, loff_t start, loff_t end,
 		int whence);
 
-/* Must be non-static for BPF error injection */
-int __filemap_add_folio(struct address_space *mapping, struct folio *folio,
-		pgoff_t index, gfp_t gfp, void *__safec_nullable *__safec_nullable shadowp);
+/* __filemap_add_folio moved below under safe_c legacy mode. */
 
 bool filemap_range_has_writeback(struct address_space *mapping,
 				 loff_t start_byte, loff_t end_byte);
@@ -1478,19 +1454,7 @@ static inline bool filemap_range_needs_writeback(struct address_space *mapping,
  * @mapping: Readahead this filesystem object.
  * @ra: File readahead state.  May be NULL.
  */
-struct readahead_control {
-	struct file *file;
-	struct address_space *mapping;
-	struct file_ra_state *ra;
-/* private: use the readahead_* accessors instead */
-	pgoff_t _index;
-	unsigned int _nr_pages;
-	unsigned int _batch_count;
-	bool dropbehind;
-	bool _workingset;
-	unsigned long _pflags;
-	bool _forward;
-};
+struct readahead_control;
 
 #define DEFINE_READAHEAD(ractl, f, r, m, i)				\
 	struct readahead_control ractl = {				\
@@ -1510,19 +1474,122 @@ void page_cache_async_ra(struct readahead_control *, struct folio *,
 void readahead_expand(struct readahead_control *ractl,
 		      loff_t new_start, size_t new_len);
 
+static inline unsigned long dir_pages(const struct inode *inode)
+{
+	return (unsigned long)(inode->i_size + PAGE_SIZE - 1) >>
+			       PAGE_SHIFT;
+}
+
 /**
- * page_cache_sync_readahead - generic file readahead
- * @mapping: address_space which holds the pagecache and I/O vectors
- * @ra: file_ra_state which holds the readahead state
- * @file: Used by the filesystem for authentication.
- * @index: Index of first page to be read.
- * @req_count: Total number of pages being read by the caller.
+ * folio_mkwrite_check_truncate - check if folio was truncated
+ * @folio: the folio to check
+ * @inode: the inode to check the folio against
  *
- * page_cache_sync_readahead() should be called when a cache miss happened:
- * it will submit the read.  The readahead logic may decide to piggyback more
- * pages onto the read request if access patterns suggest it will improve
- * performance.
+ * Return: the number of bytes in the folio up to EOF,
+ * or -EFAULT if the folio was truncated.
  */
+static inline ssize_t folio_mkwrite_check_truncate(const struct folio *folio,
+						   const struct inode *inode)
+{
+	loff_t size = i_size_read(inode);
+	pgoff_t index = size >> PAGE_SHIFT;
+	size_t offset = offset_in_folio(folio, size);
+
+#ifdef __SAFE_C__
+	bool __has_mapping;
+	pgoff_t __f_idx;
+	__unsafe {
+		__has_mapping = !!folio->mapping;
+		__f_idx = folio->index;
+	}
+	if (!__has_mapping)
+		return -EFAULT;
+
+	/* folio is wholly inside EOF */
+	if (folio_next_index(folio) - 1 < index)
+		return folio_size(folio);
+	/* folio is wholly past EOF */
+	if (__f_idx > index || !offset)
+		return -EFAULT;
+#else
+	if (!folio->mapping)
+		return -EFAULT;
+
+	/* folio is wholly inside EOF */
+	if (folio_next_index(folio) - 1 < index)
+		return folio_size(folio);
+	/* folio is wholly past EOF */
+	if (folio->index > index || !offset)
+		return -EFAULT;
+#endif
+	/* folio is partially inside EOF */
+	return offset;
+}
+
+/**
+ * i_blocks_per_folio - How many blocks fit in this folio.
+ * @inode: The inode which contains the blocks.
+ * @folio: The folio.
+ *
+ * If the block size is larger than the size of this folio, return zero.
+ *
+ * Context: The caller should hold a refcount on the folio to prevent it
+ * from being split.
+ * Return: The number of filesystem blocks covered by this folio.
+ */
+static inline
+unsigned int i_blocks_per_folio(const struct inode *inode,
+				const struct folio *folio)
+{
+	return folio_size(folio) >> inode->i_blkbits;
+}
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct wait_page_key {
+	struct folio *folio;
+	int bit_nr;
+	int page_match;
+};
+
+struct wait_page_queue {
+	struct folio *folio;
+	int bit_nr;
+	wait_queue_entry_t wait;
+};
+
+static inline bool wake_page_match(struct wait_page_queue *wait_page,
+				  struct wait_page_key *key)
+{
+	if (wait_page->folio != key->folio)
+	       return false;
+	key->page_match = 1;
+
+	if (wait_page->bit_nr != key->bit_nr)
+		return false;
+
+	return true;
+}
+
+/* Must be non-static for BPF error injection */
+int __filemap_add_folio(struct address_space *mapping, struct folio *folio,
+		pgoff_t index, gfp_t gfp, void *__safec_nullable *__safec_nullable shadowp);
+
+struct readahead_control {
+	struct file *file;
+	struct address_space *mapping;
+	struct file_ra_state *ra;
+/* private: use the readahead_* accessors instead */
+	pgoff_t _index;
+	unsigned int _nr_pages;
+	unsigned int _batch_count;
+	bool dropbehind;
+	bool _workingset;
+	unsigned long _pflags;
+	bool _forward;
+};
+
 static inline
 void page_cache_sync_readahead(struct address_space *mapping,
 		struct file_ra_state *ra, struct file *file, pgoff_t index,
@@ -1532,19 +1599,6 @@ void page_cache_sync_readahead(struct address_space *mapping,
 	page_cache_sync_ra(&ractl, req_count);
 }
 
-/**
- * page_cache_async_readahead - file readahead for marked pages
- * @mapping: address_space which holds the pagecache and I/O vectors
- * @ra: file_ra_state which holds the readahead state
- * @file: Used by the filesystem for authentication.
- * @folio: The folio which triggered the readahead call.
- * @req_count: Total number of pages being read by the caller.
- *
- * page_cache_async_readahead() should be called when a page is used which
- * is marked as PageReadahead; this is a marker to suggest that the application
- * has used up enough of the readahead window that we should start pulling in
- * more pages.
- */
 static inline
 void page_cache_async_readahead(struct address_space *mapping,
 		struct file_ra_state *ra, struct file *file,
@@ -1560,10 +1614,6 @@ void page_cache_async_readahead(struct address_space *mapping,
 	page_cache_async_ra(&ractl, folio, req_count);
 }
 
-/*
- * Adjust readahead_control to ensure next folio comes from
- * [_index, _index + _nr_pages) afterwards and reset _batch_count.
- */
 static inline void __readahead_advance(struct readahead_control *rac)
 {
 	if (rac->_forward)
@@ -1611,14 +1661,6 @@ static inline struct folio *__readahead_folio(struct readahead_control *ractl)
 }
 #endif
 
-/**
- * readahead_folio - Get the next folio to read.
- * @ractl: The current readahead request.
- *
- * Context: The folio is locked.  The caller should unlock the folio once
- * all I/O to that folio has completed.
- * Return: A pointer to the next folio, or %NULL if we are done.
- */
 static inline struct folio *__safec_nullable readahead_folio(struct readahead_control *ractl)
 {
 	struct folio *__single __safec_nullable folio = __readahead_folio(ractl);
@@ -1628,17 +1670,6 @@ static inline struct folio *__safec_nullable readahead_folio(struct readahead_co
 	return folio;
 }
 
-/**
- * readahead_folio_last - Get the next folio to read, from the tail.
- * @ractl: The current readahead request.
- *
- * Like readahead_folio(), but walks the range back-to-front. The folio is
- * returned locked with its refcount dropped; the caller unlocks it once I/O
- * completes. Compound folios are returned once, at their head index.
- *
- * Context: The folio is locked.
- * Return: A pointer to the next folio, or %NULL when done.
- */
 #ifdef __SAFE_C__
 static inline struct folio *__safec_nullable readahead_folio_last(struct readahead_control *ractl)
 {
@@ -1740,118 +1771,29 @@ static inline unsigned int __readahead_batch(struct readahead_control *rac,
 	return i;
 }
 
-/**
- * readahead_pos - The byte offset into the file of this readahead request.
- * @rac: The readahead request.
- */
 static inline loff_t readahead_pos(const struct readahead_control *rac)
 {
 	return (loff_t)rac->_index * PAGE_SIZE;
 }
 
-/**
- * readahead_length - The number of bytes in this readahead request.
- * @rac: The readahead request.
- */
 static inline size_t readahead_length(const struct readahead_control *rac)
 {
 	return rac->_nr_pages * PAGE_SIZE;
 }
 
-/**
- * readahead_index - The index of the first page in this readahead request.
- * @rac: The readahead request.
- */
 static inline pgoff_t readahead_index(const struct readahead_control *rac)
 {
 	return rac->_index;
 }
 
-/**
- * readahead_count - The number of pages in this readahead request.
- * @rac: The readahead request.
- */
 static inline unsigned int readahead_count(const struct readahead_control *rac)
 {
 	return rac->_nr_pages;
 }
 
-/**
- * readahead_batch_length - The number of bytes in the current batch.
- * @rac: The readahead request.
- */
 static inline size_t readahead_batch_length(const struct readahead_control *rac)
 {
 	return rac->_batch_count * PAGE_SIZE;
 }
 
-static inline unsigned long dir_pages(const struct inode *inode)
-{
-	return (unsigned long)(inode->i_size + PAGE_SIZE - 1) >>
-			       PAGE_SHIFT;
-}
-
-/**
- * folio_mkwrite_check_truncate - check if folio was truncated
- * @folio: the folio to check
- * @inode: the inode to check the folio against
- *
- * Return: the number of bytes in the folio up to EOF,
- * or -EFAULT if the folio was truncated.
- */
-static inline ssize_t folio_mkwrite_check_truncate(const struct folio *folio,
-						   const struct inode *inode)
-{
-	loff_t size = i_size_read(inode);
-	pgoff_t index = size >> PAGE_SHIFT;
-	size_t offset = offset_in_folio(folio, size);
-
-#ifdef __SAFE_C__
-	bool __has_mapping;
-	pgoff_t __f_idx;
-	__unsafe {
-		__has_mapping = !!folio->mapping;
-		__f_idx = folio->index;
-	}
-	if (!__has_mapping)
-		return -EFAULT;
-
-	/* folio is wholly inside EOF */
-	if (folio_next_index(folio) - 1 < index)
-		return folio_size(folio);
-	/* folio is wholly past EOF */
-	if (__f_idx > index || !offset)
-		return -EFAULT;
-#else
-	if (!folio->mapping)
-		return -EFAULT;
-
-	/* folio is wholly inside EOF */
-	if (folio_next_index(folio) - 1 < index)
-		return folio_size(folio);
-	/* folio is wholly past EOF */
-	if (folio->index > index || !offset)
-		return -EFAULT;
-#endif
-	/* folio is partially inside EOF */
-	return offset;
-}
-
-/**
- * i_blocks_per_folio - How many blocks fit in this folio.
- * @inode: The inode which contains the blocks.
- * @folio: The folio.
- *
- * If the block size is larger than the size of this folio, return zero.
- *
- * Context: The caller should hold a refcount on the folio to prevent it
- * from being split.
- * Return: The number of filesystem blocks covered by this folio.
- */
-static inline
-unsigned int i_blocks_per_folio(const struct inode *inode,
-				const struct folio *folio)
-{
-	return folio_size(folio) >> inode->i_blkbits;
-}
 #endif /* _LINUX_PAGEMAP_H */

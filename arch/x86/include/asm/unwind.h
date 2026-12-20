@@ -14,28 +14,28 @@
 struct unwind_state {
 	struct stack_info stack_info;
 	unsigned long stack_mask;
-	struct task_struct *task;
+	struct task_struct *_Unchecked task;
 	int graph_idx;
 #if defined(CONFIG_RETHOOK)
-	struct llist_node *kr_cur;
+	struct llist_node *_Unchecked kr_cur;
 #endif
 	bool error;
 #if defined(CONFIG_UNWINDER_ORC)
 	bool signal, full_regs;
 	unsigned long sp, bp, ip;
-	struct pt_regs *regs, *prev_regs;
+	struct pt_regs *_Unchecked regs, *_Unchecked prev_regs;
 #elif defined(CONFIG_UNWINDER_FRAME_POINTER)
 	bool got_irq;
-	unsigned long *bp, *orig_sp, ip;
+	unsigned long *_Unchecked bp, *_Unchecked orig_sp, ip;
 	/*
 	 * If non-NULL: The current frame is incomplete and doesn't contain a
 	 * valid BP. When looking for the next frame, use this instead of the
 	 * non-existent saved BP.
 	 */
-	unsigned long *next_bp;
-	struct pt_regs *regs;
+	unsigned long *_Unchecked next_bp;
+	struct pt_regs *_Unchecked regs;
 #else
-	unsigned long *sp;
+	unsigned long *_Unchecked sp;
 #endif
 };
 
@@ -46,23 +46,38 @@ bool unwind_next_frame(struct unwind_state *state);
 unsigned long unwind_get_return_address(struct unwind_state *state);
 unsigned long *__safec_nullable unwind_get_return_address_ptr(struct unwind_state *state);
 
-static inline bool unwind_done(struct unwind_state *state)
+static inline bool unwind_done(const struct unwind_state *state)
 {
 	return state->stack_info.type == STACK_TYPE_UNKNOWN;
 }
 
-static inline bool unwind_error(struct unwind_state *state)
+static inline bool unwind_error(const struct unwind_state *state)
 {
 	return state->error;
 }
+
+#ifdef __SAFE_C__
+__unsafe static inline void __safec_unwind_start(struct unwind_state *state,
+						 struct task_struct *task,
+						 struct pt_regs *__safec_nullable regs)
+{
+	__unwind_start(state, task, regs, get_stack_pointer(task, regs));
+}
+#endif
 
 static inline
 void unwind_start(struct unwind_state *state, struct task_struct *task,
 		  struct pt_regs *__safec_nullable regs,
 		  unsigned long *__safec_nullable first_frame)
 {
-	__unwind_start(state, task, regs,
-		       first_frame ? first_frame : get_stack_pointer(task, regs));
+	if (first_frame)
+		__unwind_start(state, task, regs, first_frame);
+	else
+#ifdef __SAFE_C__
+		__safec_unwind_start(state, task, regs);
+#else
+		__unwind_start(state, task, regs, get_stack_pointer(task, regs));
+#endif
 }
 
 #if defined(CONFIG_UNWINDER_ORC) || defined(CONFIG_UNWINDER_FRAME_POINTER)
@@ -83,7 +98,7 @@ static inline struct pt_regs *__safec_nullable unwind_get_entry_regs(struct unwi
 #endif
 	}
 
-	return state->regs;
+	__unsafe { return state->regs; }
 }
 #else
 static inline struct pt_regs *__safec_nullable unwind_get_entry_regs(struct unwind_state *state,
@@ -110,8 +125,11 @@ unsigned long unwind_recover_rethook(struct unwind_state *state,
 {
 #ifdef CONFIG_RETHOOK
 	if (is_rethook_trampoline(addr))
-		return rethook_find_ret_addr(state->task, (unsigned long)addr_p,
-					     &state->kr_cur);
+		__unsafe {
+			return rethook_find_ret_addr(state->task,
+						     (unsigned long)addr_p,
+						     &state->kr_cur);
+		}
 #endif
 	return addr;
 }
@@ -123,8 +141,10 @@ unsigned long unwind_recover_ret_addr(struct unwind_state *state,
 {
 	unsigned long ret;
 
-	ret = ftrace_graph_ret_addr(state->task, &state->graph_idx,
-				    addr, addr_p);
+	__unsafe {
+		ret = ftrace_graph_ret_addr(state->task, &state->graph_idx,
+					    addr, addr_p);
+	}
 	return unwind_recover_rethook(state, ret, addr_p);
 }
 
@@ -146,7 +166,7 @@ unsigned long unwind_recover_ret_addr(struct unwind_state *state,
 static inline bool task_on_another_cpu(struct task_struct *task)
 {
 #ifdef CONFIG_SMP
-	return task != current && task->on_cpu;
+	__unsafe { return task != current && task->on_cpu; }
 #else
 	return false;
 #endif

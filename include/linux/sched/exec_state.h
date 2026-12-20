@@ -12,11 +12,11 @@
 struct task_exec_state {
 	refcount_t		count;
 	enum task_dumpable	dumpable;
-	struct user_namespace	*user_ns;
+	struct user_namespace	*_Unchecked user_ns;
 	struct rcu_head		rcu;
 };
 
-extern struct task_exec_state init_task_exec_state;
+extern struct task_exec_state init_task_exec_state __unsafe;
 
 struct task_exec_state *__safec_nullable alloc_task_exec_state(struct user_namespace *user_ns);
 void put_task_exec_state(struct task_exec_state *exec_state);

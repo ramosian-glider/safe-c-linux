@@ -48,36 +48,48 @@ static inline int vdso_do_munmap(struct mm_struct *mm, unsigned long start,
 	}
 }
 
-int __init init_vdso_image(const struct vdso_image *image)
+__unsafe static __init void __safec_init_vdso_image_alt(const struct vdso_image *image)
 {
-	BUILD_BUG_ON(VDSO_CLOCKMODE_MAX >= 32);
 	BUG_ON(image->size % PAGE_SIZE != 0);
-
-#ifdef __SAFE_C__
-	struct alt_instr *__safec_bidi_indexable alt_start;
-	struct alt_instr *__safec_bidi_indexable alt_end;
-
-	__unsafe {
-		alt_start = __unsafe_forge_bidi_indexable(struct alt_instr *,
-							  image->data + image->alt,
-							  image->alt_len);
-		alt_end = alt_start + image->alt_len / sizeof(*alt_start);
-	}
-	apply_alternatives(alt_start, alt_end);
-#else
 	apply_alternatives((struct alt_instr *)(image->data + image->alt),
 			   (struct alt_instr *)(image->data + image->alt +
 						image->alt_len));
-#endif
+}
+
+int __init init_vdso_image(const struct vdso_image *image)
+{
+	BUILD_BUG_ON(VDSO_CLOCKMODE_MAX >= 32);
+	__safec_init_vdso_image_alt(image);
 
 	return 0;
 }
 
 struct linux_binprm;
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline vm_fault_t
+__safec_vdso_fault(struct vm_area_struct *vma, struct vm_fault *vmf)
+{
+	const struct vdso_image *image = vma->vm_mm->context.vdso_image;
+	struct page *__safec_nullable pg;
+
+	if (!image || (vmf->pgoff << PAGE_SHIFT) >= image->size)
+		return VM_FAULT_SIGBUS;
+
+	pg = virt_to_page(image->data + (vmf->pgoff << PAGE_SHIFT));
+	vmf->page = pg;
+	if (pg)
+		get_page(pg);
+	return 0;
+}
+#endif
+
 static vm_fault_t vdso_fault(const struct vm_special_mapping *sm,
 		      struct vm_area_struct *vma, struct vm_fault *vmf)
 {
+#ifdef __SAFE_C__
+	return __safec_vdso_fault(vma, vmf);
+#else
 	const struct vdso_image *image = vma->vm_mm->context.vdso_image;
 
 	if (!image || (vmf->pgoff << PAGE_SHIFT) >= image->size)
@@ -90,17 +102,36 @@ static vm_fault_t vdso_fault(const struct vm_special_mapping *sm,
 			get_page(pg);
 	}
 	return 0;
+#endif
 }
 
-static void vdso_fix_landing(const struct vdso_image *image,
-		struct vm_area_struct *new_vma)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_vdso_fix_landing(const struct vdso_image *image,
+			 unsigned long vm_start)
 {
 	struct pt_regs *regs = current_pt_regs();
 	unsigned long ipoffset = regs->ip -
 		(unsigned long)current->mm->context.vdso;
 
 	if (ipoffset < image->size)
+		regs->ip = vm_start + ipoffset;
+}
+#endif
+
+static void vdso_fix_landing(const struct vdso_image *image,
+		struct vm_area_struct *new_vma)
+{
+#ifdef __SAFE_C__
+	__safec_vdso_fix_landing(image, new_vma->vm_start);
+#else
+	struct pt_regs *regs = current_pt_regs();
+	unsigned long ipoffset = regs->ip -
+		(unsigned long)current->mm->context.vdso;
+
+	if (ipoffset < image->size)
 		regs->ip = new_vma->vm_start + ipoffset;
+#endif
 }
 
 #ifdef CONFIG_FUTEX_ROBUST_UNLOCK
@@ -128,23 +159,57 @@ static void vdso_futex_robust_unlock_update_ips(void)
 static inline void vdso_futex_robust_unlock_update_ips(void) { }
 #endif
 
-static int vdso_mremap(const struct vm_special_mapping *sm,
-		struct vm_area_struct *new_vma)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_vdso_mremap(struct vm_area_struct *new_vma)
 {
 	const struct vdso_image *image = current->mm->context.vdso_image;
 
 	vdso_fix_landing(image, new_vma);
 	current->mm->context.vdso = vdso_user_ptr(new_vma->vm_start);
 	vdso_futex_robust_unlock_update_ips();
+}
+#endif
+
+static int vdso_mremap(const struct vm_special_mapping *sm,
+		struct vm_area_struct *new_vma)
+{
+#ifdef __SAFE_C__
+	__safec_vdso_mremap(new_vma);
+#else
+	const struct vdso_image *image = current->mm->context.vdso_image;
+
+	vdso_fix_landing(image, new_vma);
+	current->mm->context.vdso = vdso_user_ptr(new_vma->vm_start);
+	vdso_futex_robust_unlock_update_ips();
+#endif
 
 	return 0;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline vm_fault_t
+__safec_vvar_pvclock_fault(struct vm_area_struct *vma, unsigned long address)
+{
+	struct pvclock_vsyscall_time_info *__safec_nullable pvti =
+		pvclock_get_pvti_cpu0_va();
+
+	if (pvti && vclock_was_used(VDSO_CLOCKMODE_PVCLOCK))
+		return vmf_insert_pfn_prot(vma, address,
+				__pa(pvti) >> PAGE_SHIFT,
+				pgprot_decrypted(vma->vm_page_prot));
+	return VM_FAULT_SIGBUS;
+}
+#endif
 
 static vm_fault_t vvar_vclock_fault(const struct vm_special_mapping *sm,
 				    struct vm_area_struct *vma, struct vm_fault *vmf)
 {
 	switch (vmf->pgoff) {
 	case VDSO_PAGE_PVCLOCK_OFFSET:
+#ifdef __SAFE_C__
+		return __safec_vvar_pvclock_fault(vma, vmf->address);
+#else
 	{
 		struct pvclock_vsyscall_time_info *__safec_nullable pvti =
 			pvclock_get_pvti_cpu0_va();
@@ -155,6 +220,7 @@ static vm_fault_t vvar_vclock_fault(const struct vm_special_mapping *sm,
 					pgprot_decrypted(vma->vm_page_prot));
 		break;
 	}
+#endif
 	case VDSO_PAGE_HVCLOCK_OFFSET:
 	{
 		unsigned long pfn = hv_get_tsc_pfn();
@@ -177,14 +243,43 @@ static const struct vm_special_mapping vvar_vclock_mapping = {
 	.fault = vvar_vclock_fault,
 };
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_vdso_install_vvar(struct mm_struct *mm, unsigned long addr,
+			  unsigned long text_start, unsigned long size)
+{
+	struct vm_area_struct *vma = vdso_install_vvar_mapping(mm, addr);
+
+	if (IS_ERR(vma)) {
+		vdso_do_munmap(mm, text_start, size);
+		return PTR_ERR(vma);
+	}
+	return 0;
+}
+
+__unsafe static __always_inline long
+__safec_vma_err(const struct vm_area_struct *vma)
+{
+	return IS_ERR(vma) ? PTR_ERR(vma) : 0;
+}
+
+__unsafe static __always_inline void
+__safec_set_mm_vdso(struct mm_struct *mm, unsigned long text_start,
+		    const struct vdso_image *image)
+{
+	mm->context.vdso = vdso_user_ptr(text_start);
+	mm->context.vdso_image = image;
+}
+#endif
+
 /*
  * Add vdso and vvar mappings to current process.
  * @image          - blob to map
  * @addr           - request a specific address (zero to map at free addr)
  */
-static int map_vdso(const struct vdso_image *image, unsigned long addr)
+static int map_vdso_mm(struct mm_struct *mm, const struct vdso_image *image,
+		       unsigned long addr)
 {
-	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma;
 	unsigned long text_start;
 	int ret = 0;
@@ -215,17 +310,29 @@ static int map_vdso(const struct vdso_image *image, unsigned long addr)
 				       VM_SEALED_SYSMAP,
 				       &vdso_mapping);
 
+#ifdef __SAFE_C__
+	ret = __safec_vma_err(vma);
+	if (ret)
+		goto up_fail;
+#else
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
 		goto up_fail;
 	}
+#endif
 
+#ifdef __SAFE_C__
+	ret = __safec_vdso_install_vvar(mm, addr, text_start, image->size);
+	if (ret)
+		goto up_fail;
+#else
 	vma = vdso_install_vvar_mapping(mm, addr);
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
 		vdso_do_munmap(mm, text_start, image->size);
 		goto up_fail;
 	}
+#endif
 
 	vma = _install_special_mapping(mm,
 				       VDSO_VCLOCK_PAGES_START(addr),
@@ -234,15 +341,28 @@ static int map_vdso(const struct vdso_image *image, unsigned long addr)
 				       VM_PFNMAP|VM_SEALED_SYSMAP,
 				       &vvar_vclock_mapping);
 
+#ifdef __SAFE_C__
+	ret = __safec_vma_err(vma);
+	if (ret) {
+		vdso_do_munmap(mm, text_start, image->size);
+		vdso_do_munmap(mm, addr, VDSO_NR_PAGES * PAGE_SIZE);
+		goto up_fail;
+	}
+#else
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
 		vdso_do_munmap(mm, text_start, image->size);
 		vdso_do_munmap(mm, addr, VDSO_NR_PAGES * PAGE_SIZE);
 		goto up_fail;
 	}
+#endif
 
+#ifdef __SAFE_C__
+	__safec_set_mm_vdso(mm, text_start, image);
+#else
 	mm->context.vdso = vdso_user_ptr(text_start);
 	mm->context.vdso_image = image;
+#endif
 
 	vdso_futex_robust_unlock_update_ips();
 
@@ -251,9 +371,13 @@ up_fail:
 	return ret;
 }
 
-int map_vdso_once(const struct vdso_image *image, unsigned long addr)
+__unsafe static int map_vdso(const struct vdso_image *image, unsigned long addr)
 {
-	struct mm_struct *mm = __safec_current_mm();
+	return map_vdso_mm(__safec_current_mm(), image, addr);
+}
+
+__unsafe static bool __safec_vdso_already_mapped(struct mm_struct *mm)
+{
 	struct vm_area_struct *vma;
 	VMA_ITERATOR(vmi, mm, 0);
 
@@ -270,10 +394,17 @@ int map_vdso_once(const struct vdso_image *image, unsigned long addr)
 				vma_is_special_mapping(vma, &vdso_vvar_mapping) ||
 				vma_is_special_mapping(vma, &vvar_vclock_mapping)) {
 			mmap_write_unlock(mm);
-			return -EEXIST;
+			return true;
 		}
 	}
 	mmap_write_unlock(mm);
+	return false;
+}
+
+__unsafe int map_vdso_once(const struct vdso_image *image, unsigned long addr)
+{
+	if (__safec_vdso_already_mapped(__safec_current_mm()))
+		return -EEXIST;
 
 	return map_vdso(image, addr);
 }
@@ -315,28 +446,38 @@ int compat_arch_setup_additional_pages(struct linux_binprm *bprm,
 }
 #endif
 
-bool arch_syscall_is_vdso_sigreturn(struct pt_regs *regs)
+__unsafe static __always_inline bool
+__safec_is_vdso32_sigreturn(unsigned long ip)
 {
 	const struct vdso_image *image = current->mm->context.vdso_image;
 	unsigned long vdso = (unsigned long) current->mm->context.vdso;
 
 	if (in_ia32_syscall() && image == &vdso32_image) {
-		if (regs->ip == vdso + image->sym_vdso32_sigreturn_landing_pad ||
-		    regs->ip == vdso + image->sym_vdso32_rt_sigreturn_landing_pad)
+		if (ip == vdso + image->sym_vdso32_sigreturn_landing_pad ||
+		    ip == vdso + image->sym_vdso32_rt_sigreturn_landing_pad)
 			return true;
 	}
 	return false;
 }
 
+bool arch_syscall_is_vdso_sigreturn(struct pt_regs *regs)
+{
+	return __safec_is_vdso32_sigreturn(regs->ip);
+}
+
 #ifdef CONFIG_X86_64
 #ifdef __SAFE_C__
+__unsafe static __init unsigned long __safec_vdso_strtoul(char *s)
+{
+	return simple_strtoul(__unsafe_forge_null_terminated(const char *, s),
+			      NULL, 0);
+}
+
 static __init int vdso_setup(char *__safec_nullable s)
 {
 	if (!s)
 		return 0;
-	__unsafe {
-		vdso64_enabled = simple_strtoul(s, NULL, 0);
-	}
+	vdso64_enabled = __safec_vdso_strtoul(s);
 	return 1;
 }
 #else

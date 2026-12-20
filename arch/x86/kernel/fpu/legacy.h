@@ -4,9 +4,9 @@
 
 #include <asm/fpu/types.h>
 
-extern unsigned int mxcsr_feature_mask;
+__unsafe extern unsigned int mxcsr_feature_mask;
 
-static inline void ldmxcsr(u32 mxcsr)
+__unsafe static inline void ldmxcsr(u32 mxcsr)
 {
 	__unsafe {
 		asm volatile("ldmxcsr %0" :: "m" (mxcsr));
@@ -54,12 +54,12 @@ static inline void ldmxcsr(u32 mxcsr)
 		     _ASM_EXTABLE_TYPE(1b, 2b, EX_TYPE_FPU_RESTORE)	\
 		     : output : input))
 
-static inline int fnsave_to_user_sigframe(struct fregs_state __user *fx)
+__unsafe static inline int fnsave_to_user_sigframe(struct fregs_state __user *fx)
 {
 	return user_insn(fnsave %[fx]; fwait,  [fx] "=m" (*fx), "m" (*fx));
 }
 
-static inline int fxsave_to_user_sigframe(struct fxregs_state __user *fx)
+__unsafe static inline int fxsave_to_user_sigframe(struct fxregs_state __user *fx)
 {
 	if (IS_ENABLED(CONFIG_X86_32))
 		return user_insn(fxsave %[fx], [fx] "=m" (*fx), "m" (*fx));
@@ -68,7 +68,7 @@ static inline int fxsave_to_user_sigframe(struct fxregs_state __user *fx)
 
 }
 
-static inline void fxrstor(struct fxregs_state *fx)
+__unsafe static inline void fxrstor(struct fxregs_state *fx)
 {
 	if (IS_ENABLED(CONFIG_X86_32))
 		kernel_insn(fxrstor %[fx], "=m" (*fx), [fx] "m" (*fx));
@@ -76,7 +76,7 @@ static inline void fxrstor(struct fxregs_state *fx)
 		kernel_insn(fxrstorq %[fx], "=m" (*fx), [fx] "m" (*fx));
 }
 
-static inline int fxrstor_safe(struct fxregs_state *fx)
+__unsafe static inline int fxrstor_safe(struct fxregs_state *fx)
 {
 	if (IS_ENABLED(CONFIG_X86_32))
 		return kernel_insn_err(fxrstor %[fx], "=m" (*fx), [fx] "m" (*fx));
@@ -84,7 +84,7 @@ static inline int fxrstor_safe(struct fxregs_state *fx)
 		return kernel_insn_err(fxrstorq %[fx], "=m" (*fx), [fx] "m" (*fx));
 }
 
-static inline int fxrstor_from_user_sigframe(struct fxregs_state __user *fx)
+__unsafe static inline int fxrstor_from_user_sigframe(struct fxregs_state __user *fx)
 {
 	if (IS_ENABLED(CONFIG_X86_32))
 		return user_insn(fxrstor %[fx], "=m" (*fx), [fx] "m" (*fx));
@@ -92,22 +92,22 @@ static inline int fxrstor_from_user_sigframe(struct fxregs_state __user *fx)
 		return user_insn(fxrstorq %[fx], "=m" (*fx), [fx] "m" (*fx));
 }
 
-static inline void frstor(struct fregs_state *fx)
+__unsafe static inline void frstor(struct fregs_state *fx)
 {
 	kernel_insn(frstor %[fx], "=m" (*fx), [fx] "m" (*fx));
 }
 
-static inline int frstor_safe(struct fregs_state *fx)
+__unsafe static inline int frstor_safe(struct fregs_state *fx)
 {
 	return kernel_insn_err(frstor %[fx], "=m" (*fx), [fx] "m" (*fx));
 }
 
-static inline int frstor_from_user_sigframe(struct fregs_state __user *fx)
+__unsafe static inline int frstor_from_user_sigframe(struct fregs_state __user *fx)
 {
 	return user_insn(frstor %[fx], "=m" (*fx), [fx] "m" (*fx));
 }
 
-static inline void fxsave(struct fxregs_state *fx)
+__unsafe static inline void fxsave(struct fxregs_state *fx)
 {
 	__safec_fpu_unsafe(
 	if (IS_ENABLED(CONFIG_X86_32))

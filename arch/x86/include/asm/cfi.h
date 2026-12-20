@@ -97,7 +97,7 @@ enum cfi_mode {
 	CFI_FINEIBT,	/* see arch/x86/kernel/alternative.c */
 };
 
-extern enum cfi_mode cfi_mode;
+extern enum cfi_mode cfi_mode __unsafe;
 
 #ifdef CONFIG_FINEIBT_BHI
 extern bool cfi_bhi;
@@ -106,8 +106,8 @@ extern bool cfi_bhi;
 #endif
 
 typedef u8 bhi_thunk[32];
-extern bhi_thunk __bhi_args[];
-extern bhi_thunk __bhi_args_end[];
+extern bhi_thunk __bhi_args __unsafe [];
+extern bhi_thunk __bhi_args_end __unsafe [];
 
 struct pt_regs;
 

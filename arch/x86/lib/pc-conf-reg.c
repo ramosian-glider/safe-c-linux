@@ -10,4 +10,8 @@
 
 #include <asm/pc-conf-reg.h>
 
+#ifdef __SAFE_C__
+__unsafe raw_spinlock_t pc_conf_lock = __RAW_SPIN_LOCK_INITIALIZER(pc_conf_lock);
+#else
 DEFINE_RAW_SPINLOCK(pc_conf_lock);
+#endif

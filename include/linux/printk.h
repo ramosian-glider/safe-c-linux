@@ -161,10 +161,10 @@ struct va_format {
 })
 
 #ifdef CONFIG_EARLY_PRINTK
-extern asmlinkage __printf(1, 2)
+__unsafe extern asmlinkage __printf(1, 2)
 void early_printk(const char *fmt, ...);
 #else
-static inline __printf(1, 2) __cold
+__unsafe static inline __printf(1, 2) __cold
 void early_printk(const char *s, ...) { }
 #endif
 
@@ -181,13 +181,13 @@ int vprintk(const char *fmt, va_list args);
 __printf(1, 0)
 int vprintk_deferred(const char *fmt, va_list args);
 
-asmlinkage __printf(1, 2) __cold
+__unsafe asmlinkage __printf(1, 2) __cold
 int _printk(const char *fmt, ...);
 
 /*
  * Special printk facility for scheduler/timekeeping use only, _DO_NOT_USE_ !
  */
-__printf(1, 2) __cold int _printk_deferred(const char *fmt, ...);
+__unsafe __printf(1, 2) __cold int _printk_deferred(const char *fmt, ...);
 
 extern void __printk_deferred_enter(void);
 extern void __printk_deferred_exit(void);
@@ -222,7 +222,7 @@ char *log_buf_addr_get(void);
 u32 log_buf_len_get(void);
 void log_buf_vmcoreinfo_setup(void);
 void __init setup_log_buf(int early);
-__printf(1, 2) void dump_stack_set_arch_desc(const char *fmt, ...);
+__unsafe __printf(1, 2) void dump_stack_set_arch_desc(const char *fmt, ...);
 void dump_stack_print_info(const char *log_lvl);
 void show_regs_print_info(const char *log_lvl);
 extern asmlinkage void dump_stack_lvl(const char *log_lvl) __cold;
@@ -781,8 +781,6 @@ do {									\
 	no_printk(KERN_DEBUG pr_fmt(fmt), ##__VA_ARGS__)
 #endif
 
-extern const struct file_operations kmsg_fops;
-
 enum {
 	DUMP_PREFIX_NONE,
 	DUMP_PREFIX_ADDRESS,
@@ -855,5 +853,11 @@ static inline void print_hex_dump_devel(const char *prefix_str, int prefix_type,
  */
 #define print_hex_dump_bytes(prefix_str, prefix_type, buf, len)	\
 	print_hex_dump_debug(prefix_str, prefix_type, 16, 1, buf, len, true)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern const struct file_operations kmsg_fops;
 
 #endif

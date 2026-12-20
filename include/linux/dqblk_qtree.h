@@ -27,7 +27,7 @@ struct qtree_fmt_operations {
 
 /* Inmemory copy of version specific information */
 struct qtree_mem_dqinfo {
-	struct super_block *dqi_sb;	/* Sb quota is on */
+	struct super_block *_Unchecked dqi_sb;	/* Sb quota is on */
 	int dqi_type;			/* Quota type */
 	unsigned int dqi_blocks;	/* # of blocks in quota file */
 	unsigned int dqi_free_blk;	/* First block in list of free blocks */
@@ -36,7 +36,7 @@ struct qtree_mem_dqinfo {
 	unsigned int dqi_entry_size;	/* Size of quota entry in quota file */
 	unsigned int dqi_usable_bs;	/* Space usable in block for quota data */
 	unsigned int dqi_qtree_depth;	/* Precomputed depth of quota tree */
-	const struct qtree_fmt_operations *dqi_ops; /* Operations for entry manipulation */
+	const struct qtree_fmt_operations *_Unchecked dqi_ops; /* Operations for entry manipulation */
 };
 
 int qtree_write_dquot(struct qtree_mem_dqinfo *info, struct dquot *dquot);

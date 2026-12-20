@@ -6,7 +6,7 @@
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 
-struct page **dma_common_find_pages(void *cpu_addr)
+struct page **__safec_nullable dma_common_find_pages(void *cpu_addr)
 {
 	struct vm_struct *area = find_vm_area(cpu_addr);
 
@@ -21,7 +21,7 @@ struct page **dma_common_find_pages(void *cpu_addr)
  * Remaps an array of PAGE_SIZE pages into another vm_area.
  * Cannot be used in non-sleeping contexts
  */
-void *dma_common_pages_remap(struct page **pages, size_t size,
+void *dma_common_pages_remap(struct page *_Unchecked *pages, size_t size,
 			 pgprot_t prot, const void *caller)
 {
 	void *__single vaddr;
@@ -32,7 +32,7 @@ void *dma_common_pages_remap(struct page **pages, size_t size,
 		struct vm_struct *area = find_vm_area(vaddr);
 
 		if (area)
-			area->pages = pages;
+			__unsafe { area->pages = pages; }
 	}
 	return vaddr;
 }

@@ -17,14 +17,14 @@ struct msr {
  * boot kernel since they rely on tracepoint/exception handling infrastructure
  * that's not available here.
  */
-static inline void raw_rdmsr(unsigned int reg, struct msr *m)
+__unsafe static inline void raw_rdmsr(unsigned int reg, struct msr *m)
 {
-	__unsafe { asm volatile("rdmsr" : "=a" (m->l), "=d" (m->h) : "c" (reg)); }
+	asm volatile("rdmsr" : "=a" (m->l), "=d" (m->h) : "c" (reg));
 }
 
-static inline void raw_wrmsr(unsigned int reg, const struct msr *m)
+__unsafe static inline void raw_wrmsr(unsigned int reg, const struct msr *m)
 {
-	__unsafe { asm volatile("wrmsr" : : "c" (reg), "a"(m->l), "d" (m->h) : "memory"); }
+	asm volatile("wrmsr" : : "c" (reg), "a"(m->l), "d" (m->h) : "memory");
 }
 
 #endif /* _ASM_X86_SHARED_MSR_H */

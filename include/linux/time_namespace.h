@@ -22,18 +22,18 @@ struct timens_offsets {
 };
 
 struct time_namespace {
-	struct user_namespace	*user_ns;
-	struct ucounts		*ucounts;
+	struct user_namespace	*_Unchecked user_ns;
+	struct ucounts		*_Unchecked ucounts;
 	struct ns_common	ns;
 	struct timens_offsets	offsets;
 #ifdef CONFIG_TIME_NS_VDSO
-	struct page		*vvar_page;
+	struct page		*_Unchecked vvar_page;
 #endif
 	/* If set prevents changing offsets after any task joined namespace. */
 	bool			frozen_offsets;
 } __randomize_layout;
 
-extern struct time_namespace init_time_ns;
+extern struct time_namespace init_time_ns __unsafe;
 
 #ifdef CONFIG_TIME_NS
 static inline struct time_namespace *to_time_ns(struct ns_common *ns)

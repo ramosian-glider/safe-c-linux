@@ -39,14 +39,14 @@
 #include "internal.h"
 
 /* Maximum number of mounts in a mount namespace */
-static unsigned int sysctl_mount_max __read_mostly = 100000;
+__unsafe static unsigned int sysctl_mount_max __read_mostly = 100000;
 
-static unsigned int m_hash_mask __ro_after_init;
-static unsigned int m_hash_shift __ro_after_init;
-static unsigned int mp_hash_mask __ro_after_init;
-static unsigned int mp_hash_shift __ro_after_init;
+__unsafe static unsigned int m_hash_mask __ro_after_init;
+__unsafe static unsigned int m_hash_shift __ro_after_init;
+__unsafe static unsigned int mp_hash_mask __ro_after_init;
+__unsafe static unsigned int mp_hash_shift __ro_after_init;
 
-static __initdata unsigned long mhash_entries;
+__unsafe static __initdata unsigned long mhash_entries;
 static int __init set_mhash_entries(char *str)
 {
 	__unsafe {
@@ -56,7 +56,7 @@ static int __init set_mhash_entries(char *str)
 }
 __setup("mhash_entries=", set_mhash_entries);
 
-static __initdata unsigned long mphash_entries;
+__unsafe static __initdata unsigned long mphash_entries;
 static int __init set_mphash_entries(char *str)
 {
 	__unsafe {
@@ -66,7 +66,7 @@ static int __init set_mphash_entries(char *str)
 }
 __setup("mphash_entries=", set_mphash_entries);
 
-static char *__safec_nullable __initdata initramfs_options;
+__unsafe static char *__safec_nullable __initdata initramfs_options;
 static int __init initramfs_options_setup(char *str)
 {
 	initramfs_options = str;
@@ -75,23 +75,23 @@ static int __init initramfs_options_setup(char *str)
 
 __setup("initramfs_options=", initramfs_options_setup);
 
-static u64 event;
-static DEFINE_XARRAY_FLAGS(mnt_id_xa, XA_FLAGS_ALLOC);
-static DEFINE_IDA(mnt_group_ida);
+__unsafe static u64 event;
+__unsafe static DEFINE_XARRAY_FLAGS(mnt_id_xa, XA_FLAGS_ALLOC);
+__unsafe static DEFINE_IDA(mnt_group_ida);
 
 /* Don't allow confusion with old 32bit mount ID */
 #define MNT_UNIQUE_ID_OFFSET (1ULL << 31)
-static u64 mnt_id_ctr = MNT_UNIQUE_ID_OFFSET;
+__unsafe static u64 mnt_id_ctr = MNT_UNIQUE_ID_OFFSET;
 
-static struct hlist_head *__safec_nullable __single mount_hashtable __ro_after_init;
-static struct hlist_head *__safec_nullable __single mountpoint_hashtable __ro_after_init;
-static struct kmem_cache *__safec_nullable mnt_cache __ro_after_init;
-struct vfsmount *__safec_nullable knullfs __ro_after_init;	/* private nullfs instance */
-static struct vfsmount *__safec_nullable knullfs_file __ro_after_init;	/* its regular file */
-static DECLARE_RWSEM(namespace_sem);
-static HLIST_HEAD(unmounted);	/* protected by namespace_sem */
-static LIST_HEAD(ex_mountpoints); /* protected by namespace_sem */
-static struct mnt_namespace *__safec_nullable emptied_ns; /* protected by namespace_sem */
+__unsafe static struct hlist_head *__safec_nullable __single mount_hashtable __ro_after_init;
+__unsafe static struct hlist_head *__safec_nullable __single mountpoint_hashtable __ro_after_init;
+__unsafe static struct kmem_cache *__safec_nullable mnt_cache __ro_after_init;
+__unsafe struct vfsmount *__safec_nullable knullfs __ro_after_init;	/* private nullfs instance */
+__unsafe static struct vfsmount *__safec_nullable knullfs_file __ro_after_init;	/* its regular file */
+__unsafe static DECLARE_RWSEM(namespace_sem);
+__unsafe static HLIST_HEAD(unmounted);	/* protected by namespace_sem */
+__unsafe static LIST_HEAD(ex_mountpoints); /* protected by namespace_sem */
+__unsafe static struct mnt_namespace *__safec_nullable emptied_ns; /* protected by namespace_sem */
 
 static inline void namespace_lock(void);
 static void namespace_unlock(void);
@@ -116,8 +116,8 @@ struct mount_kattr {
 	unsigned int propagation;
 	unsigned int lookup_flags;
 	enum mount_kattr_flags_t kflags;
-	struct user_namespace *__safec_nullable mnt_userns;
-	const struct mnt_idmap *__safec_nullable mnt_idmap;
+	struct user_namespace *__safec_nullable _Unchecked mnt_userns;
+	const struct mnt_idmap *__safec_nullable _Unchecked mnt_idmap;
 };
 
 /* /sys/fs */
@@ -132,7 +132,7 @@ EXPORT_SYMBOL_GPL(fs_kobj);
  * It should be taken for write in all cases where the vfsmount
  * tree or hash is modified or when a vfsmount structure is modified.
  */
-__cacheline_aligned_in_smp DEFINE_SEQLOCK(mount_lock);
+__cacheline_aligned_in_smp __unsafe DEFINE_SEQLOCK(mount_lock);
 
 static void mnt_ns_release(struct mnt_namespace *__safec_nullable ns)
 {
@@ -243,8 +243,8 @@ static inline struct hlist_head *mp_hash(struct dentry *dentry)
 struct mnt_cover {
 	struct hlist_node node;		/* parent->mnt_covers, RCU */
 	struct hlist_node pin;		/* mp->m_covers, keeps the mountpoint */
-	struct dentry *dentry;
-	struct mountpoint *mp;
+	struct dentry *_Unchecked dentry;
+	struct mountpoint *_Unchecked mp;
 	struct rcu_head rcu;
 };
 
@@ -998,8 +998,8 @@ bool __is_local_mountpoint(const struct dentry *dentry)
 
 struct pinned_mountpoint {
 	struct hlist_node node;
-	struct mountpoint *mp;
-	struct mount *parent;
+	struct mountpoint *_Unchecked mp;
+	struct mount *_Unchecked parent;
 };
 
 static bool lookup_mountpoint(struct dentry *dentry, struct pinned_mountpoint *m)
@@ -1541,7 +1541,7 @@ static void __cleanup_mnt(struct rcu_head *head)
 	cleanup_mnt(container_of(head, struct mount, mnt_rcu));
 }
 
-static LLIST_HEAD(delayed_mntput_list);
+__unsafe static LLIST_HEAD(delayed_mntput_list);
 static void delayed_mntput(struct work_struct *unused)
 {
 	struct llist_node *node = llist_del_all(&delayed_mntput_list);
@@ -1551,7 +1551,7 @@ static void delayed_mntput(struct work_struct *unused)
 		cleanup_mnt(m);
 }
 #ifdef __SAFE_C__
-static struct delayed_work delayed_mntput_work;
+__unsafe static struct delayed_work delayed_mntput_work;
 #else
 static DECLARE_DELAYED_WORK(delayed_mntput_work, delayed_mntput);
 #endif
@@ -5025,7 +5025,7 @@ static struct mnt_namespace *alloc_mnt_ns(struct user_namespace *user_ns, bool a
 	if (anon)
 		ret = ns_common_init_inum(new_ns, MNT_NS_ANON_INO);
 	else
-		ret = ns_common_init(new_ns);
+		__unsafe { ret = ns_common_init(new_ns); }
 	if (ret) {
 		kfree(new_ns);
 		dec_mnt_namespaces(ucounts);
@@ -5033,7 +5033,7 @@ static struct mnt_namespace *alloc_mnt_ns(struct user_namespace *user_ns, bool a
 	}
 	new_ns->is_anon = anon;
 	refcount_set(&new_ns->passive, 1);
-	new_ns->mounts = RB_ROOT;
+	new_ns->mounts.rb_node = NULL;
 	init_waitqueue_head(&new_ns->poll);
 	new_ns->user_ns = get_user_ns(user_ns);
 	new_ns->ucounts = ucounts;
@@ -5148,7 +5148,7 @@ struct dentry *mount_subtree(struct vfsmount *m, const char *name)
 	struct path path;
 	int err;
 
-	ns = alloc_mnt_ns(&init_user_ns, true);
+	__unsafe { ns = alloc_mnt_ns(&init_user_ns, true); }
 	if (IS_ERR(ns)) {
 		mntput(m);
 		__unsafe { return ERR_CAST(ns); }
@@ -5916,8 +5916,10 @@ static int build_mount_idmapped(const struct mount_attr *attr, size_t usize,
 	 * result.
 	 */
 	mnt_userns = container_of(ns, struct user_namespace, ns);
-	if (mnt_userns == &init_user_ns)
-		return -EPERM;
+	__unsafe {
+		if (mnt_userns == &init_user_ns)
+			return -EPERM;
+	}
 
 	/* We're not controlling the target namespace. */
 	if (!ns_capable(mnt_userns, CAP_SYS_ADMIN))
@@ -6033,7 +6035,7 @@ SYSCALL_DEFINE5(mount_setattr, int, dfd, const char __user *, path,
 {
 	int err;
 	struct path target;
-	struct mount_kattr kattr;
+	struct mount_kattr kattr = {};
 	unsigned int lookup_flags = LOOKUP_AUTOMOUNT | LOOKUP_FOLLOW;
 
 	if (flags & ~(AT_EMPTY_PATH |
@@ -6047,9 +6049,7 @@ SYSCALL_DEFINE5(mount_setattr, int, dfd, const char __user *, path,
 	if (flags & AT_SYMLINK_NOFOLLOW)
 		lookup_flags &= ~LOOKUP_FOLLOW;
 
-	kattr = (struct mount_kattr) {
-		.lookup_flags	= lookup_flags,
-	};
+	kattr.lookup_flags = lookup_flags;
 
 	if (flags & AT_RECURSIVE)
 		kattr.kflags |= MOUNT_KATTR_RECURSE;
@@ -6121,10 +6121,10 @@ static struct vfsmount *__safec_nullable lookup_mnt_in_ns(u64 id, struct mnt_nam
 }
 
 struct kstatmount {
-	struct statmount __user *buf;
+	struct statmount __user *_Unchecked buf;
 	size_t bufsize;
-	struct vfsmount *mnt;
-	const struct mnt_idmap *idmap;
+	struct vfsmount *_Unchecked mnt;
+	const struct mnt_idmap *_Unchecked idmap;
 	u64 mask;
 	struct path root;
 	struct seq_file seq;
@@ -7003,9 +7003,9 @@ retry:
 struct klistmount {
 	u64 last_mnt_id;
 	u64 mnt_parent_id;
-	u64 *__safec_nullable kmnt_ids;
+	u64 *__safec_nullable _Unchecked kmnt_ids;
 	u32 nr_mnt_ids;
-	struct mnt_namespace *__safec_nullable ns;
+	struct mnt_namespace *__safec_nullable _Unchecked ns;
 	struct path root;
 };
 
@@ -7187,9 +7187,11 @@ SYSCALL_DEFINE4(listmount, const struct mnt_id_req __user *, req,
 	return ret;
 }
 
-struct mnt_namespace init_mnt_ns = {
+__unsafe struct mnt_namespace init_mnt_ns = {
 	.ns		= NS_COMMON_INIT(init_mnt_ns),
+#ifndef __SAFE_C__
 	.user_ns	= &init_user_ns,
+#endif
 	.passive	= REFCOUNT_INIT(1),
 	.mounts		= RB_ROOT,
 	.poll		= __WAIT_QUEUE_HEAD_INITIALIZER(init_mnt_ns.poll),
@@ -7328,6 +7330,7 @@ void __init mnt_init(void)
 #ifdef __SAFE_C__
 	INIT_DELAYED_WORK(&delayed_mntput_work, delayed_mntput);
 	__unsafe {
+		init_mnt_ns.user_ns = &init_user_ns;
 		mnt_cache = kmem_cache_create("mnt_cache", sizeof(struct mount),
 				0, SLAB_HWCACHE_ALIGN|SLAB_PANIC|SLAB_ACCOUNT, NULL);
 
@@ -7365,10 +7368,11 @@ void __init mnt_init(void)
 	err = sysfs_init();
 	if (err)
 		printk(KERN_WARNING "%s: sysfs_init error: %d\n",
-			__func__, err);
+			(const char *__null_terminated)__func__, err);
 	__unsafe { fs_kobj = kobject_create_and_add("fs", NULL); }
 	if (!fs_kobj)
-		printk(KERN_WARNING "%s: kobj create error\n", __func__);
+		printk(KERN_WARNING "%s: kobj create error\n",
+		       (const char *__null_terminated)__func__);
 	shmem_init();
 	init_rootfs();
 	init_mount_tree();
@@ -7526,8 +7530,10 @@ static bool mount_too_revealing(const struct super_block *sb, int *new_mnt_flags
 	const unsigned long required_iflags = SB_I_NOEXEC | SB_I_NODEV;
 	struct mnt_namespace *ns = current->nsproxy->mnt_ns;
 	unsigned long s_iflags;
+	bool is_init_ns;
 
-	if (ns->user_ns == &init_user_ns)
+	__unsafe { is_init_ns = (ns->user_ns == &init_user_ns); }
+	if (is_init_ns)
 		return false;
 
 	/* Can this filesystem be too revealing? */
@@ -7648,7 +7654,7 @@ const struct proc_ns_operations mntns_operations = {
 
 #ifdef CONFIG_SYSCTL
 #ifdef __SAFE_C__
-static int ns_sysctl_one = 1;
+__unsafe static int ns_sysctl_one = 1;
 #define NS_SYSCTL_ONE	(&ns_sysctl_one)
 #else
 #define NS_SYSCTL_ONE	SYSCTL_ONE

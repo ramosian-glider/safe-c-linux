@@ -39,7 +39,7 @@ struct list_lru_one {
 struct list_lru_memcg {
 	struct rcu_head		rcu;
 	/* owning memcg, only compared and never dereferenced */
-	const void		*memcg;
+	const void		*_Unchecked memcg;
 	/* array of per cgroup per node lists, indexed by node id */
 	struct list_lru_one	node[];
 };
@@ -51,7 +51,7 @@ struct list_lru_node {
 } ____cacheline_aligned_in_smp;
 
 struct list_lru {
-	struct list_lru_node	*node;
+	struct list_lru_node	*_Unchecked node;
 #ifdef CONFIG_MEMCG
 	struct list_head	list;
 	int			shrinker_id;
@@ -59,7 +59,7 @@ struct list_lru {
 	struct xarray		xa;
 #endif
 #ifdef CONFIG_LOCKDEP
-	struct lock_class_key	*key;
+	struct lock_class_key	*_Unchecked key;
 #endif
 };
 
@@ -113,36 +113,13 @@ static inline int folio_memcg_list_lru_alloc(struct folio *folio,
 void memcg_reparent_list_lrus(struct mem_cgroup *memcg, struct mem_cgroup *parent);
 
 /**
- * list_lru_lock: lock the sublist for the given node and memcg
- * @lru: the lru pointer
- * @nid: the node id of the sublist to lock.
- * @memcg: pointer to the cgroup of the sublist to lock. On return,
- *         updated to the cgroup whose sublist was actually locked,
- *         which may be an ancestor if the original memcg was dying.
- *
- * Returns the locked list_lru_one sublist. The caller must call
- * list_lru_unlock() when done.
- *
- * You must ensure that the memcg is not freed during this call (e.g., with
- * rcu or by taking a css refcnt).
- *
- * Return: the locked list_lru_one, or NULL on failure
- */
-struct list_lru_one *list_lru_lock(struct list_lru *lru, int nid,
-		struct mem_cgroup **memcg);
-
-/**
  * list_lru_unlock: unlock a sublist locked by list_lru_lock()
  * @l: the list_lru_one to unlock
  */
 void list_lru_unlock(struct list_lru_one *l);
 
-struct list_lru_one *list_lru_lock_irq(struct list_lru *lru, int nid,
-		struct mem_cgroup **memcg);
 void list_lru_unlock_irq(struct list_lru_one *l);
 
-struct list_lru_one *list_lru_lock_irqsave(struct list_lru *lru, int nid,
-		struct mem_cgroup **memcg, unsigned long *irq_flags);
 void list_lru_unlock_irqrestore(struct list_lru_one *l,
 		unsigned long *irq_flags);
 
@@ -259,7 +236,13 @@ unsigned long list_lru_count_node(struct list_lru *lru, int nid);
 static inline unsigned long list_lru_shrink_count(struct list_lru *lru,
 						  struct shrink_control *sc)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return list_lru_count_one(lru, sc->nid, sc->memcg);
+	}
+#else
 	return list_lru_count_one(lru, sc->nid, sc->memcg);
+#endif
 }
 
 static inline unsigned long list_lru_count(struct list_lru *lru)
@@ -331,16 +314,30 @@ static inline unsigned long
 list_lru_shrink_walk(struct list_lru *lru, struct shrink_control *sc,
 		     list_lru_walk_cb isolate, void *cb_arg)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return list_lru_walk_one(lru, sc->nid, sc->memcg, isolate,
+					 cb_arg, &sc->nr_to_scan);
+	}
+#else
 	return list_lru_walk_one(lru, sc->nid, sc->memcg, isolate, cb_arg,
 				 &sc->nr_to_scan);
+#endif
 }
 
 static inline unsigned long
 list_lru_shrink_walk_irq(struct list_lru *lru, struct shrink_control *sc,
 			 list_lru_walk_cb isolate, void *cb_arg)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return list_lru_walk_one_irq(lru, sc->nid, sc->memcg, isolate,
+					     cb_arg, &sc->nr_to_scan);
+	}
+#else
 	return list_lru_walk_one_irq(lru, sc->nid, sc->memcg, isolate, cb_arg,
 				     &sc->nr_to_scan);
+#endif
 }
 
 static inline unsigned long
@@ -358,4 +355,34 @@ list_lru_walk(struct list_lru *lru, list_lru_walk_cb isolate,
 	}
 	return isolated;
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * list_lru_lock: lock the sublist for the given node and memcg
+ * @lru: the lru pointer
+ * @nid: the node id of the sublist to lock.
+ * @memcg: pointer to the cgroup of the sublist to lock. On return,
+ *         updated to the cgroup whose sublist was actually locked,
+ *         which may be an ancestor if the original memcg was dying.
+ *
+ * Returns the locked list_lru_one sublist. The caller must call
+ * list_lru_unlock() when done.
+ *
+ * You must ensure that the memcg is not freed during this call (e.g., with
+ * rcu or by taking a css refcnt).
+ *
+ * Return: the locked list_lru_one, or NULL on failure
+ */
+struct list_lru_one *list_lru_lock(struct list_lru *lru, int nid,
+		struct mem_cgroup **memcg);
+
+struct list_lru_one *list_lru_lock_irq(struct list_lru *lru, int nid,
+		struct mem_cgroup **memcg);
+
+struct list_lru_one *list_lru_lock_irqsave(struct list_lru *lru, int nid,
+		struct mem_cgroup **memcg, unsigned long *irq_flags);
+
 #endif /* _LRU_LIST_H */

@@ -18,7 +18,11 @@
 struct path;
 struct file;
 struct vfsmount;
+struct inode;
 
+struct qstr;
+struct dentry;
+struct name_snapshot;
 /*
  * linux/include/linux/dcache.h
  *
@@ -39,30 +43,9 @@ struct vfsmount;
  #define bytemask_from_count(cnt)	(~(~0ul >> (cnt)*8))
 #endif
 
-/*
- * "quick string" -- eases parameter passing, but more importantly
- * saves "metadata" about the string (ie length and the hash).
- *
- * hash comes first so it snuggles against d_parent in the
- * dentry.
- */
-struct qstr {
-	union {
-		struct {
-			HASH_LEN_DECLARE;
-		};
-		u64 hash_len;
-	};
-	const unsigned char *name;
-};
-
 #define QSTR_INIT(n,l) { { { .len = l } }, .name = n }
 #define QSTR_LEN(n,l) (struct qstr)QSTR_INIT(n,l)
 #define QSTR(n) QSTR_LEN(n, strlen(n))
-
-extern const struct qstr empty_name;
-extern const struct qstr slash_name;
-extern const struct qstr dotdot_name;
 
 /*
  * Try to keep struct dentry aligned on 64 byte cachelines (this will
@@ -84,62 +67,6 @@ extern const struct qstr dotdot_name;
 union shortname_store {
 	unsigned char string[DNAME_INLINE_LEN];
 	unsigned long words[DNAME_INLINE_WORDS];
-};
-
-#define d_lock	d_lockref.lock
-#define d_iname d_shortname.string
-struct completion_list;
-
-struct dentry {
-	/* RCU lookup touched fields */
-	unsigned int d_flags;		/* protected by d_lock */
-	seqcount_spinlock_t d_seq;	/* per dentry seqlock */
-	struct hlist_bl_node d_hash;	/* lookup hash list */
-	struct dentry *d_parent;	/* parent directory */
-	union {
-	struct qstr __d_name;		/* for use ONLY in fs/dcache.c */
-	const struct qstr d_name;
-	};
-	struct inode *__safec_nullable d_inode;		/* Where the name belongs to - NULL is
-					 * negative */
-	union shortname_store d_shortname;
-	/* --- cacheline 1 boundary (64 bytes) was 32 bytes ago --- */
-
-	/* Ref lookup also touches following */
-	const struct dentry_operations *__safec_nullable d_op;
-	struct super_block *d_sb;	/* The root of the dentry tree */
-	unsigned long d_time;		/* used by d_revalidate */
-	void *__safec_nullable d_fsdata;			/* fs-specific data */
-	/* --- cacheline 2 boundary (128 bytes) --- */
-	struct lockref d_lockref;	/* per-dentry lock and refcount
-					 * keep separate from RCU lookup area if
-					 * possible!
-					 */
-
-	/* lockdep tracking of DCACHE_PAR_LOOKUP locks */
-	struct lockdep_map		dep_map;
-	struct list_head d_lru;		/* LRU list */
-	struct hlist_node d_sib;	/* child of parent list */
-	struct hlist_head d_children;	/* our children */
-	/*
-	 * the following members can share memory - their uses are
-	 * mutually exclusive.
-	 */
-	union {
-		/* positives: inode alias list */
-		struct hlist_node d_alias;
-		/* in-lookup ones (all negative, live): hash chain */
-		struct hlist_bl_node d_in_lookup_hash;
-		/* killed ones: (already negative) used to schedule freeing */
-	 	struct rcu_head d_rcu;
-		/*
-		 * live non-in-lookup negatives: used if shrink_dcache_tree()
-		 * races with eviction by another thread and needs to wait for
-		 * this dentry to get killed .  Remains NULL for almost all
-		 * negative dentries.
-		 */
-		struct completion_list *__safec_nullable waiters;
-	};
 };
 
 /*
@@ -246,7 +173,7 @@ enum dentry_flags {
 #define DCACHE_MANAGED_DENTRY \
 	(DCACHE_MOUNTED|DCACHE_NEED_AUTOMOUNT|DCACHE_MANAGE_TRANSIT)
 
-extern seqlock_t rename_lock;
+__unsafe extern seqlock_t rename_lock;
 
 /*
  * These are the low-level FS interfaces to the dcache..
@@ -308,11 +235,6 @@ extern struct dentry *d_ancestor(struct dentry *, struct dentry *);
 
 extern struct dentry *d_lookup(const struct dentry *, const struct qstr *);
 
-static inline unsigned d_count(const struct dentry *dentry)
-{
-	return dentry->d_lockref.count;
-}
-
 ino_t d_parent_ino(struct dentry *dentry);
 
 /*
@@ -326,6 +248,127 @@ extern char *d_absolute_path(const struct path *, char *, int);
 extern char *d_path(const struct path *, char *, int);
 extern char *dentry_path_raw(const struct dentry *, char *, int);
 extern char *dentry_path(const struct dentry *, char *, int);
+
+
+extern struct dentry *dget_parent(struct dentry *dentry);
+
+
+extern void __d_lookup_unhash_wake(struct dentry *dentry);
+
+
+extern void dput(struct dentry *__safec_nullable);
+
+
+unsigned long vfs_pressure_ratio(unsigned long val);
+
+
+bool take_dentry_name_snapshot(struct name_snapshot *, struct dentry *);
+void release_dentry_name_snapshot(struct name_snapshot *);
+
+
+void set_default_d_op(struct super_block *, const struct dentry_operations *__safec_nullable);
+struct dentry *d_make_persistent(struct dentry *, struct inode *);
+void d_make_discardable(struct dentry *dentry);
+
+/* inode->i_lock must be held over that */
+#define for_each_alias(dentry, inode) \
+	hlist_for_each_entry(dentry, &(inode)->i_dentry, d_alias)
+
+
+#ifdef __SAFE_C__
+/*
+ * struct qstr is copied by value in callers (e.g. QSTR_LEN) and cannot hold
+ * _Unchecked pointers; empty_name/slash_name/dotdot_name hold qstr.name;
+ * struct dentry embeds struct qstr and pointer unions.
+ * Keep them and dentry inline accessors under legacy mode at EOF while
+ * keeping all public prototypes and dentry_operations checked above.
+ */
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * "quick string" -- eases parameter passing, but more importantly
+ * saves "metadata" about the string (ie length and the hash).
+ *
+ * hash comes first so it snuggles against d_parent in the
+ * dentry.
+ */
+struct qstr {
+	union {
+		struct {
+			HASH_LEN_DECLARE;
+		};
+		u64 hash_len;
+	};
+	const unsigned char *name;
+};
+
+
+extern const struct qstr empty_name;
+extern const struct qstr slash_name;
+extern const struct qstr dotdot_name;
+
+
+#define d_lock	d_lockref.lock
+#define d_iname d_shortname.string
+struct completion_list;
+
+struct dentry {
+	/* RCU lookup touched fields */
+	unsigned int d_flags;		/* protected by d_lock */
+	seqcount_spinlock_t d_seq;	/* per dentry seqlock */
+	struct hlist_bl_node d_hash;	/* lookup hash list */
+	struct dentry *_Unchecked d_parent;	/* parent directory */
+	union {
+	struct qstr __d_name;		/* for use ONLY in fs/dcache.c */
+	const struct qstr d_name;
+	};
+	struct inode *_Unchecked __safec_nullable d_inode;		/* Where the name belongs to - NULL is
+					 * negative */
+	union shortname_store d_shortname;
+	/* --- cacheline 1 boundary (64 bytes) was 32 bytes ago --- */
+
+	/* Ref lookup also touches following */
+	const struct dentry_operations *_Unchecked __safec_nullable d_op;
+	struct super_block *_Unchecked d_sb;	/* The root of the dentry tree */
+	unsigned long d_time;		/* used by d_revalidate */
+	void *_Unchecked __safec_nullable d_fsdata;			/* fs-specific data */
+	/* --- cacheline 2 boundary (128 bytes) --- */
+	struct lockref d_lockref;	/* per-dentry lock and refcount
+					 * keep separate from RCU lookup area if
+					 * possible!
+					 */
+
+	/* lockdep tracking of DCACHE_PAR_LOOKUP locks */
+	struct lockdep_map		dep_map;
+	struct list_head d_lru;		/* LRU list */
+	struct hlist_node d_sib;	/* child of parent list */
+	struct hlist_head d_children;	/* our children */
+	/*
+	 * the following members can share memory - their uses are
+	 * mutually exclusive.
+	 */
+	union {
+		/* positives: inode alias list */
+		struct hlist_node d_alias;
+		/* in-lookup ones (all negative, live): hash chain */
+		struct hlist_bl_node d_in_lookup_hash;
+		/* killed ones: (already negative) used to schedule freeing */
+	 	struct rcu_head d_rcu;
+		/*
+		 * live non-in-lookup negatives: used if shrink_dcache_tree()
+		 * races with eviction by another thread and needs to wait for
+		 * this dentry to get killed .  Remains NULL for almost all
+		 * negative dentries.
+		 */
+		struct completion_list *_Unchecked __safec_nullable waiters;
+	};
+};
+
+static inline unsigned d_count(const struct dentry *dentry)
+{
+	return dentry->d_lockref.count;
+}
 
 /* Allocation counts.. */
 
@@ -389,8 +432,6 @@ static inline bool dget_alias_ilocked(struct dentry *dentry)
 	return false;
 }
 
-extern struct dentry *dget_parent(struct dentry *dentry);
-
 /**
  * d_unhashed - is dentry hashed
  * @dentry: entry to check
@@ -419,8 +460,6 @@ static inline void dont_mount(struct dentry *dentry)
 	spin_unlock(&dentry->d_lock);
 }
 
-extern void __d_lookup_unhash_wake(struct dentry *dentry);
-
 static inline int d_in_lookup(const struct dentry *dentry)
 {
 	return dentry->d_flags & DCACHE_PAR_LOOKUP;
@@ -431,8 +470,6 @@ static inline void d_lookup_done(struct dentry *dentry)
 	if (unlikely(d_in_lookup(dentry)))
 		__d_lookup_unhash_wake(dentry);
 }
-
-extern void dput(struct dentry *__safec_nullable);
 
 static inline bool d_managed(const struct dentry *dentry)
 {
@@ -555,8 +592,6 @@ static inline int simple_positive(const struct dentry *dentry)
 {
 	return d_really_is_positive(dentry) && !d_unhashed(dentry);
 }
-
-unsigned long vfs_pressure_ratio(unsigned long val);
 
 /**
  * d_lookup_release - release ownership of DCACHE_PAR_LOOKUP lock
@@ -687,8 +722,6 @@ struct name_snapshot {
 	struct qstr name;
 	union shortname_store inline_name;
 };
-bool take_dentry_name_snapshot(struct name_snapshot *, struct dentry *);
-void release_dentry_name_snapshot(struct name_snapshot *);
 
 static inline struct dentry *d_first_child(const struct dentry *dentry)
 {
@@ -700,12 +733,5 @@ static inline struct dentry *d_next_sibling(const struct dentry *dentry)
 	return hlist_entry_safe(dentry->d_sib.next, struct dentry, d_sib);
 }
 
-void set_default_d_op(struct super_block *, const struct dentry_operations *__safec_nullable);
-struct dentry *d_make_persistent(struct dentry *, struct inode *);
-void d_make_discardable(struct dentry *dentry);
-
-/* inode->i_lock must be held over that */
-#define for_each_alias(dentry, inode) \
-	hlist_for_each_entry(dentry, &(inode)->i_dentry, d_alias)
 
 #endif	/* __LINUX_DCACHE_H */

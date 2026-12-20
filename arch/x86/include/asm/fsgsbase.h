@@ -21,32 +21,32 @@ extern void x86_gsbase_write_task(struct task_struct *task, unsigned long gsbase
 
 /* Must be protected by X86_FEATURE_FSGSBASE check. */
 
-static __always_inline unsigned long rdfsbase(void)
+__unsafe static __always_inline unsigned long rdfsbase(void)
 {
 	unsigned long fsbase;
 
-	__unsafe { asm volatile("rdfsbase %0" : "=r" (fsbase)); }
+	asm volatile("rdfsbase %0" : "=r" (fsbase));
 
 	return fsbase;
 }
 
-static __always_inline unsigned long rdgsbase(void)
+__unsafe static __always_inline unsigned long rdgsbase(void)
 {
 	unsigned long gsbase;
 
-	__unsafe { asm volatile("rdgsbase %0" : "=r" (gsbase)); }
+	asm volatile("rdgsbase %0" : "=r" (gsbase));
 
 	return gsbase;
 }
 
-static __always_inline void wrfsbase(unsigned long fsbase)
+__unsafe static __always_inline void wrfsbase(unsigned long fsbase)
 {
-	__unsafe { asm volatile("wrfsbase %0" :: "r" (fsbase) : "memory"); }
+	asm volatile("wrfsbase %0" :: "r" (fsbase) : "memory");
 }
 
-static __always_inline void wrgsbase(unsigned long gsbase)
+__unsafe static __always_inline void wrgsbase(unsigned long gsbase)
 {
-	__unsafe { asm volatile("wrgsbase %0" :: "r" (gsbase) : "memory"); }
+	asm volatile("wrgsbase %0" :: "r" (gsbase) : "memory");
 }
 
 #include <asm/cpufeature.h>

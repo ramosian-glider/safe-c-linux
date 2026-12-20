@@ -54,11 +54,11 @@
 #include <linux/types.h>
 
 struct llist_head {
-	struct llist_node *__safec_nullable first;
+	struct llist_node *_Unchecked __safec_nullable first;
 };
 
 struct llist_node {
-	struct llist_node *__safec_nullable next;
+	struct llist_node *_Unchecked __safec_nullable next;
 };
 
 #define LLIST_HEAD_INIT(name)	{ NULL }
@@ -81,7 +81,7 @@ static inline void init_llist_head(struct llist_head *list)
  * a list or not, this initialises the node to clearly
  * not be on any list.
  */
-static inline void init_llist_node(struct llist_node *node)
+__unsafe static inline void init_llist_node(struct llist_node *node)
 {
 	WRITE_ONCE(node->next, node);
 }
@@ -95,7 +95,7 @@ static inline void init_llist_node(struct llist_node *node)
  * in init_llist_node() to record that a node is not on any list,
  * and here to test whether it is on any list.
  */
-static inline bool llist_on_list(const struct llist_node *node)
+__unsafe static inline bool llist_on_list(const struct llist_node *node)
 {
 	return READ_ONCE(node->next) != node;
 }
@@ -213,12 +213,12 @@ static inline bool llist_on_list(const struct llist_node *node)
  * test whether the list is empty without deleting something from the
  * list.
  */
-static inline bool llist_empty(const struct llist_head *head)
+__unsafe static inline bool llist_empty(const struct llist_head *head)
 {
 	return READ_ONCE(head->first) == NULL;
 }
 
-static inline struct llist_node *__safec_nullable llist_next(struct llist_node *node)
+__unsafe static inline struct llist_node *__safec_nullable llist_next(struct llist_node *node)
 {
 	return READ_ONCE(node->next);
 }
@@ -231,7 +231,7 @@ static inline struct llist_node *__safec_nullable llist_next(struct llist_node *
  *
  * Return whether list is empty before adding.
  */
-static inline bool llist_add_batch(struct llist_node *new_first,
+__unsafe static inline bool llist_add_batch(struct llist_node *new_first,
 				   struct llist_node *new_last,
 				   struct llist_head *head)
 {
@@ -260,14 +260,16 @@ static inline bool __llist_add_batch(struct llist_node *new_first,
  *
  * Returns true if the list was empty prior to adding this entry.
  */
-static inline bool llist_add(struct llist_node *new, struct llist_head *head)
+__unsafe static inline bool llist_add(struct llist_node *new, struct llist_head *head)
 {
 	return llist_add_batch(new, new, head);
 }
 
 static inline bool __llist_add(struct llist_node *new, struct llist_head *head)
 {
-	return __llist_add_batch(new, new, head);
+	new->next = head->first;
+	head->first = new;
+	return new->next == NULL;
 }
 
 /**
@@ -278,15 +280,18 @@ static inline bool __llist_add(struct llist_node *new, struct llist_head *head)
  * return the pointer to the first entry.  The order of entries
  * deleted is from the newest to the oldest added one.
  */
-static inline struct llist_node *__safec_nullable llist_del_all(struct llist_head *head)
+__unsafe static inline struct llist_node *__safec_nullable llist_del_all(struct llist_head *head)
 {
 	return xchg(&head->first, NULL);
 }
 
 static inline struct llist_node *__safec_nullable __llist_del_all(struct llist_head *head)
 {
-	struct llist_node *__safec_nullable first = head->first;
+	struct llist_node *__safec_nullable first;
 
+	__unsafe {
+		first = head->first;
+	}
 	head->first = NULL;
 	return first;
 }

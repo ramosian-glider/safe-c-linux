@@ -50,6 +50,30 @@ static inline const char *next_terminator(const char *first, const char *last)
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline long
+__safec_file_err(const struct file *file)
+{
+	return IS_ERR(file) ? PTR_ERR(file) : 0;
+}
+
+__unsafe static __always_inline int
+__safec_copy_bprm_buf_str(struct linux_binprm *bprm, size_t off)
+{
+	return copy_string_kernel(
+		__unsafe_null_terminated_from_indexable(&bprm->buf[off]),
+		bprm);
+}
+
+__unsafe static __always_inline int
+__safec_change_bprm_interp(struct linux_binprm *bprm, size_t off)
+{
+	return bprm_change_interp(
+		__unsafe_null_terminated_from_indexable(&bprm->buf[off]),
+		bprm);
+}
+#endif
+
 static int load_script(struct linux_binprm *bprm)
 {
 #ifdef __SAFE_C__
@@ -59,6 +83,9 @@ static int load_script(struct linux_binprm *bprm)
 	char *__bidi_indexable __safec_nullable found_end;
 	char *__bidi_indexable i_end;
 	char *__bidi_indexable buf_end;
+	size_t name_off;
+	size_t arg_off = 0;
+	bool has_arg = false;
 #else
 	const char *i_name, *i_sep, *i_arg, *i_end, *buf_end;
 #endif
@@ -157,6 +184,15 @@ static int load_script(struct linux_binprm *bprm)
 	 * This is done in reverse order, because of how the
 	 * user environment and arguments are stored.
 	 */
+#ifdef __SAFE_C__
+	*i_end = '\0';
+	if (i_arg && i_sep) {
+		*i_sep = '\0';
+		has_arg = true;
+		arg_off = (size_t)(i_arg - bprm->buf);
+	}
+	name_off = (size_t)(i_name - bprm->buf);
+#endif
 	retval = remove_arg_zero(bprm);
 	if (retval)
 		return retval;
@@ -165,37 +201,29 @@ static int load_script(struct linux_binprm *bprm)
 
 		if (unlikely(!interp))
 			return -ENOEXEC;
+#ifdef __SAFE_C__
+		__unsafe {
+			retval = copy_string_kernel(interp, bprm);
+		}
+#else
 		retval = copy_string_kernel(interp, bprm);
+#endif
 	}
 	if (retval < 0)
 		return retval;
 	bprm->argc++;
 #ifdef __SAFE_C__
-	*i_end = '\0';
-	if (i_arg && i_sep) {
-		*i_sep = '\0';
-		__unsafe {
-			retval = copy_string_kernel(
-				__unsafe_null_terminated_from_indexable(i_arg),
-				bprm);
-		}
+	if (has_arg) {
+		retval = __safec_copy_bprm_buf_str(bprm, arg_off);
 		if (retval < 0)
 			return retval;
 		bprm->argc++;
 	}
-	__unsafe {
-		retval = copy_string_kernel(
-			__unsafe_null_terminated_from_indexable(i_name),
-			bprm);
-	}
+	retval = __safec_copy_bprm_buf_str(bprm, name_off);
 	if (retval)
 		return retval;
 	bprm->argc++;
-	__unsafe {
-		retval = bprm_change_interp(
-			__unsafe_null_terminated_from_indexable(i_name),
-			bprm);
-	}
+	retval = __safec_change_bprm_interp(bprm, name_off);
 	if (retval < 0)
 		return retval;
 
@@ -203,7 +231,8 @@ static int load_script(struct linux_binprm *bprm)
 	 * OK, now restart the process with the interpreter's dentry.
 	 */
 	__unsafe {
-		file = open_exec(__unsafe_null_terminated_from_indexable(i_name));
+		file = open_exec(__unsafe_null_terminated_from_indexable(
+			&bprm->buf[name_off]));
 	}
 #else
 	*((char *)i_end) = '\0';
@@ -227,14 +256,23 @@ static int load_script(struct linux_binprm *bprm)
 	 */
 	file = open_exec(i_name);
 #endif
+#ifdef __SAFE_C__
+	{
+		long err = __safec_file_err(file);
+
+		if (err)
+			return err;
+	}
+#else
 	if (IS_ERR(file))
 		return PTR_ERR(file);
+#endif
 
 	bprm->interpreter = file;
 	return 0;
 }
 
-static struct linux_binfmt script_format = {
+__unsafe static struct linux_binfmt script_format = {
 	.module		= THIS_MODULE,
 	.load_binary	= load_script,
 };
@@ -251,6 +289,12 @@ static void __exit exit_script_binfmt(void)
 }
 
 core_initcall(init_script_binfmt);
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_exit_script_binfmt __exit_call = { exit_script_binfmt };
+#else
 module_exit(exit_script_binfmt);
+#endif
 MODULE_DESCRIPTION("Kernel support for scripts starting with #!");
 MODULE_LICENSE("GPL");

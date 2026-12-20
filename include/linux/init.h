@@ -144,8 +144,30 @@ typedef void (*ctor_fn_t)(void);
 
 struct file_system_type;
 
+#ifdef __SAFE_C__
+struct safec_cmdline_box {
+	char *_Unchecked __safec_nullable __null_terminated ptr;
+};
+__unsafe extern struct safec_cmdline_box __safec_saved_command_line;
+__unsafe static __always_inline const char *__null_terminated _Static
+__safec_get_saved_command_line(void)
+{
+	const char *__safec_nullable __null_terminated _p =
+		__unsafe_forge_null_terminated(const char *__safec_nullable,
+					       __safec_saved_command_line.ptr);
+	return _p ? _p : "";
+}
+#define saved_command_line __safec_get_saved_command_line()
+
+struct safec_late_time_init_hook {
+	void (*__safec_nullable fn)(void);
+};
+__unsafe extern struct safec_late_time_init_hook __safec_late_time_init;
+#define late_time_init (__safec_late_time_init.fn)
+#else
 __unsafe extern char *__safec_nullable __null_terminated saved_command_line;
 __unsafe extern void (*__safec_nullable late_time_init)(void);
+#endif
 
 /* Defined in init/main.c */
 extern int do_one_initcall(initcall_t fn);
@@ -194,11 +216,9 @@ __unsafe extern initcall_entry_t __initcall7_start[];
 __unsafe extern initcall_entry_t __initcall_end[];
 #endif
 
-__unsafe extern struct file_system_type rootfs_fs_type;
-
-__unsafe extern bool rodata_enabled;
 void mark_rodata_ro(void);
 
+__unsafe extern bool rodata_enabled;
 __unsafe extern bool initcall_debug;
 
 #ifdef MODULE
@@ -369,7 +389,7 @@ extern const struct obs_kernel_param __setup_start[], __setup_end[];
 #define __setup_param(str, unique_id, fn, early)			\
 	static const char __setup_str_##unique_id[] __initconst		\
 		__aligned(1) = str; 					\
-	static struct obs_kernel_param __setup_##unique_id		\
+	__unsafe static struct obs_kernel_param __setup_##unique_id	\
 		__used __section(".init.setup")				\
 		__aligned(__alignof__(struct obs_kernel_param))		\
 		= { __setup_str_##unique_id, fn, early }
@@ -427,6 +447,13 @@ void __init parse_early_options(char *cmdline);
 #define __exit_p(x) x
 #else
 #define __exit_p(x) NULL
+#endif
+
+#ifndef __ASSEMBLY__
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+__unsafe extern struct file_system_type rootfs_fs_type;
 #endif
 
 #endif /* _LINUX_INIT_H */

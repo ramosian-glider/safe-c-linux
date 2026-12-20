@@ -16,32 +16,102 @@ enum devm_ioremap_type {
 	DEVM_IOREMAP_NP,
 };
 
+__unsafe static inline void __iomem *__safec_devm_deref_iomem(void *res)
+{
+	return *(void __iomem **)res;
+}
+
+__unsafe static inline bool __safec_devm_match_ptr(void *res, void *match_data)
+{
+	return *(void **)res == match_data;
+}
+
+__unsafe static inline void __safec_devm_store_iomem(void *res,
+						     void __iomem *addr)
+{
+	*(void __iomem **)res = addr;
+}
+
+__unsafe static inline void *__safec_iomem_to_void(void __iomem *addr)
+{
+	return (__force void *)addr;
+}
+
+__unsafe static inline int __safec_devm_dev_to_node(struct device *dev)
+{
+	return dev_to_node(dev);
+}
+
+__unsafe static inline void __safec_devm_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static inline void __iomem *_Static __safec_iomem_err_ptr(long err)
+{
+	return IOMEM_ERR_PTR(err);
+}
+
+__unsafe static inline void __iomem *__single __safec_nullable
+__safec_ioremap(struct device *dev, resource_size_t offset,
+		resource_size_t size, enum devm_ioremap_type type)
+{
+	switch (type) {
+	case DEVM_IOREMAP:
+		return ioremap(offset, size);
+	case DEVM_IOREMAP_UC:
+		return ioremap_uc(offset, size);
+	case DEVM_IOREMAP_WC:
+		return ioremap_wc(offset, size);
+	case DEVM_IOREMAP_NP:
+		return ioremap_np(offset, size);
+	}
+	return NULL;
+}
+
+__unsafe static inline void __iomem *__single __safec_nullable
+__safec_ioport_map(struct device *dev, unsigned long port, unsigned int nr)
+{
+	return ioport_map(port, nr);
+}
+
+__unsafe static inline int
+__safec_dev_err_probe_res(struct device *dev, int err,
+			  const char *__null_terminated msg,
+			  const struct resource *__safec_nullable res)
+{
+	return dev_err_probe(dev, err, "%s %pR\n", msg, res);
+}
+
+__unsafe static inline char *__null_terminated __safec_nullable
+__safec_devm_pretty_name(struct device *dev, const struct resource *res)
+{
+	if (res->name)
+		return __unsafe_forge_null_terminated(char *,
+			devm_kasprintf(dev, GFP_KERNEL, "%s %s",
+				       dev_name(dev), res->name));
+	return __unsafe_forge_null_terminated(char *,
+		devm_kstrdup(dev, dev_name(dev), GFP_KERNEL));
+}
+
+__unsafe static inline int __safec_devm_deref_int(const void *res)
+{
+	return *(const int *)res;
+}
+
+__unsafe static inline void __safec_devm_store_int(void *res, int val)
+{
+	*(int *)res = val;
+}
+
 void devm_ioremap_release(struct device *dev, void *res)
 {
-#ifdef __SAFE_C__
-	void __iomem *__single *__single p;
-
-	__unsafe {
-		p = __unsafe_forge_single(void __iomem *__single *, res);
-	}
-	iounmap(*p);
-#else
-	iounmap(*(void __iomem **)res);
-#endif
+	iounmap(__safec_devm_deref_iomem(res));
 }
 
 static int devm_ioremap_match(struct device *dev, void *res, void *match_data)
 {
-#ifdef __SAFE_C__
-	void *__single *__single p;
-
-	__unsafe {
-		p = __unsafe_forge_single(void *__single *, res);
-	}
-	return *p == match_data;
-#else
-	return *(void **)res == match_data;
-#endif
+	return __safec_devm_match_ptr(res, match_data);
 }
 
 static void __iomem *__safec_nullable __devm_ioremap(struct device *dev,
@@ -49,52 +119,21 @@ static void __iomem *__safec_nullable __devm_ioremap(struct device *dev,
 						    resource_size_t size,
 						    enum devm_ioremap_type type)
 {
-#ifdef __SAFE_C__
-	void __iomem *__single *__single ptr;
+	void *__single __safec_nullable ptr;
 	void __iomem *__single __safec_nullable addr = NULL;
 
-	__unsafe {
-		ptr = __unsafe_forge_single(void __iomem *__single *,
-			devres_alloc_node(devm_ioremap_release, sizeof(*ptr),
-					  GFP_KERNEL, dev_to_node(dev)));
-	}
-#else
-	void __iomem **ptr, *addr = NULL;
-
-	ptr = devres_alloc_node(devm_ioremap_release, sizeof(*ptr), GFP_KERNEL,
-				dev_to_node(dev));
-#endif
+	ptr = devres_alloc_node(devm_ioremap_release, sizeof(void __iomem *),
+				GFP_KERNEL, __safec_devm_dev_to_node(dev));
 	if (!ptr)
 		return NULL;
 
-	switch (type) {
-	case DEVM_IOREMAP:
-		addr = ioremap(offset, size);
-		break;
-	case DEVM_IOREMAP_UC:
-		addr = ioremap_uc(offset, size);
-		break;
-	case DEVM_IOREMAP_WC:
-		addr = ioremap_wc(offset, size);
-		break;
-	case DEVM_IOREMAP_NP:
-		addr = ioremap_np(offset, size);
-		break;
-	}
+	addr = __safec_ioremap(dev, offset, size, type);
 
 	if (addr) {
-		*ptr = addr;
-#ifdef __SAFE_C__
-		__unsafe { devres_add(dev, (void *)ptr); }
-#else
+		__safec_devm_store_iomem(ptr, addr);
 		devres_add(dev, ptr);
-#endif
 	} else {
-#ifdef __SAFE_C__
-		__unsafe { devres_free((void *)ptr); }
-#else
 		devres_free(ptr);
-#endif
 	}
 
 	return addr;
@@ -155,7 +194,7 @@ EXPORT_SYMBOL(devm_ioremap_wc);
 void devm_iounmap(struct device *dev, void __iomem *addr)
 {
 	WARN_ON(devres_release(dev, devm_ioremap_release, devm_ioremap_match,
-			       (__force void *)addr));
+			       __safec_iomem_to_void(addr)));
 }
 EXPORT_SYMBOL(devm_iounmap);
 
@@ -168,11 +207,11 @@ __devm_ioremap_resource(struct device *dev, const struct resource *res,
 	char *__null_terminated __safec_nullable pretty_name;
 	int ret;
 
-	BUG_ON(!dev);
+	__safec_devm_bug_on(!dev);
 
 	if (!res || resource_type(res) != IORESOURCE_MEM) {
-		ret = dev_err_probe(dev, -EINVAL, "invalid resource %pR\n", res);
-		return IOMEM_ERR_PTR(ret);
+		ret = __safec_dev_err_probe_res(dev, -EINVAL, "invalid resource", res);
+		return __safec_iomem_err_ptr(ret);
 	}
 
 	if (type == DEVM_IOREMAP && res->flags & IORESOURCE_MEM_NONPOSTED)
@@ -180,30 +219,28 @@ __devm_ioremap_resource(struct device *dev, const struct resource *res,
 
 	size = resource_size(res);
 
-	__unsafe {
-		if (res->name)
-			pretty_name = __unsafe_forge_null_terminated(char *,
-				devm_kasprintf(dev, GFP_KERNEL, "%s %s",
-					       dev_name(dev), res->name));
-		else
-			pretty_name = __unsafe_forge_null_terminated(char *,
-				devm_kstrdup(dev, dev_name(dev), GFP_KERNEL));
-	}
+	pretty_name = __safec_devm_pretty_name(dev, res);
 	if (!pretty_name) {
-		ret = dev_err_probe(dev, -ENOMEM, "can't generate pretty name for resource %pR\n", res);
-		return IOMEM_ERR_PTR(ret);
+		ret = __safec_dev_err_probe_res(dev, -ENOMEM,
+						"can't generate pretty name for resource",
+						res);
+		return __safec_iomem_err_ptr(ret);
 	}
 
 	if (!devm_request_mem_region(dev, res->start, size, pretty_name)) {
-		ret = dev_err_probe(dev, -EBUSY, "can't request region for resource %pR\n", res);
-		return IOMEM_ERR_PTR(ret);
+		ret = __safec_dev_err_probe_res(dev, -EBUSY,
+						"can't request region for resource",
+						res);
+		return __safec_iomem_err_ptr(ret);
 	}
 
 	dest_ptr = __devm_ioremap(dev, res->start, size, type);
 	if (!dest_ptr) {
 		devm_release_mem_region(dev, res->start, size);
-		ret = dev_err_probe(dev, -ENOMEM, "ioremap failed for resource %pR\n", res);
-		return IOMEM_ERR_PTR(ret);
+		ret = __safec_dev_err_probe_res(dev, -ENOMEM,
+						"ioremap failed for resource",
+						res);
+		return __safec_iomem_err_ptr(ret);
 	}
 
 	return dest_ptr;
@@ -287,7 +324,7 @@ void __iomem *devm_of_iomap(struct device *dev, struct device_node *node, int in
 	struct resource res;
 
 	if (of_address_to_resource(node, index, &res))
-		return IOMEM_ERR_PTR(-EINVAL);
+		return __safec_iomem_err_ptr(-EINVAL);
 	if (size)
 		*size = resource_size(&res);
 	return devm_ioremap_resource(dev, &res);
@@ -300,31 +337,13 @@ EXPORT_SYMBOL(devm_of_iomap);
  */
 static void devm_ioport_map_release(struct device *dev, void *res)
 {
-#ifdef __SAFE_C__
-	void __iomem *__single *__single p;
-
-	__unsafe {
-		p = __unsafe_forge_single(void __iomem *__single *, res);
-	}
-	ioport_unmap(*p);
-#else
-	ioport_unmap(*(void __iomem **)res);
-#endif
+	ioport_unmap(__safec_devm_deref_iomem(res));
 }
 
 static int devm_ioport_map_match(struct device *dev, void *res,
 				 void *match_data)
 {
-#ifdef __SAFE_C__
-	void *__single *__single p;
-
-	__unsafe {
-		p = __unsafe_forge_single(void *__single *, res);
-	}
-	return *p == match_data;
-#else
-	return *(void **)res == match_data;
-#endif
+	return __safec_devm_match_ptr(res, match_data);
 }
 
 /**
@@ -341,38 +360,20 @@ static int devm_ioport_map_match(struct device *dev, void *res,
 void __iomem *devm_ioport_map(struct device *dev, unsigned long port,
 			       unsigned int nr)
 {
-#ifdef __SAFE_C__
-	void __iomem *__single *__single ptr;
+	void *__single __safec_nullable ptr;
 	void __iomem *__single addr;
 
-	__unsafe {
-		ptr = __unsafe_forge_single(void __iomem *__single *,
-			devres_alloc_node(devm_ioport_map_release, sizeof(*ptr),
-					  GFP_KERNEL, dev_to_node(dev)));
-	}
-#else
-	void __iomem **ptr, *addr;
-
-	ptr = devres_alloc_node(devm_ioport_map_release, sizeof(*ptr), GFP_KERNEL,
-				dev_to_node(dev));
-#endif
+	ptr = devres_alloc_node(devm_ioport_map_release, sizeof(void __iomem *),
+				GFP_KERNEL, __safec_devm_dev_to_node(dev));
 	if (!ptr)
 		return NULL;
 
-	addr = ioport_map(port, nr);
+	addr = __safec_ioport_map(dev, port, nr);
 	if (addr) {
-		*ptr = addr;
-#ifdef __SAFE_C__
-		__unsafe { devres_add(dev, (void *)ptr); }
-#else
+		__safec_devm_store_iomem(ptr, addr);
 		devres_add(dev, ptr);
-#endif
 	} else {
-#ifdef __SAFE_C__
-		__unsafe { devres_free((void *)ptr); }
-#else
 		devres_free(ptr);
-#endif
 	}
 
 	return addr;
@@ -390,23 +391,14 @@ EXPORT_SYMBOL(devm_ioport_map);
 void devm_ioport_unmap(struct device *dev, void __iomem *addr)
 {
 	WARN_ON(devres_release(dev, devm_ioport_map_release,
-			       devm_ioport_map_match, (__force void *)addr));
+			       devm_ioport_map_match, __safec_iomem_to_void(addr)));
 }
 EXPORT_SYMBOL(devm_ioport_unmap);
 #endif /* CONFIG_HAS_IOPORT_MAP */
 
 static void devm_arch_phys_ac_add_release(struct device *dev, void *res)
 {
-#ifdef __SAFE_C__
-	const int *__single p;
-
-	__unsafe {
-		p = __unsafe_forge_single(const int *, res);
-	}
-	arch_phys_wc_del(*p);
-#else
-	arch_phys_wc_del(*((int *)res));
-#endif
+	arch_phys_wc_del(__safec_devm_deref_int(res));
 }
 
 /**
@@ -420,23 +412,12 @@ static void devm_arch_phys_ac_add_release(struct device *dev, void *res)
  */
 int devm_arch_phys_wc_add(struct device *dev, unsigned long base, unsigned long size)
 {
-#ifdef __SAFE_C__
-	int *__single mtrr;
-
-	__unsafe {
-		mtrr = __unsafe_forge_single(int *,
-			devres_alloc_node(devm_arch_phys_ac_add_release,
-					  sizeof(*mtrr), GFP_KERNEL,
-					  dev_to_node(dev)));
-	}
-#else
-	int *mtrr;
-
-	mtrr = devres_alloc_node(devm_arch_phys_ac_add_release, sizeof(*mtrr), GFP_KERNEL,
-				 dev_to_node(dev));
-#endif
+	void *__single __safec_nullable mtrr;
 	int ret;
 
+	mtrr = devres_alloc_node(devm_arch_phys_ac_add_release,
+				 sizeof(int), GFP_KERNEL,
+				 __safec_devm_dev_to_node(dev));
 	if (!mtrr)
 		return -ENOMEM;
 
@@ -446,7 +427,7 @@ int devm_arch_phys_wc_add(struct device *dev, unsigned long base, unsigned long 
 		return ret;
 	}
 
-	*mtrr = ret;
+	__safec_devm_store_int(mtrr, ret);
 	devres_add(dev, mtrr);
 
 	return ret;
@@ -458,18 +439,24 @@ struct arch_io_reserve_memtype_wc_devres {
 	resource_size_t size;
 };
 
+__unsafe static inline const struct arch_io_reserve_memtype_wc_devres *
+__safec_devm_memtype_get(const void *res)
+{
+	return (const struct arch_io_reserve_memtype_wc_devres *)res;
+}
+
+__unsafe static inline struct arch_io_reserve_memtype_wc_devres *__safec_nullable
+__safec_devm_alloc_memtype(struct device *dev, dr_release_t release)
+{
+	return devres_alloc_node(release,
+				 sizeof(struct arch_io_reserve_memtype_wc_devres),
+				 GFP_KERNEL, dev_to_node(dev));
+}
+
 static void devm_arch_io_free_memtype_wc_release(struct device *dev, void *res)
 {
-#ifdef __SAFE_C__
-	const struct arch_io_reserve_memtype_wc_devres *__single this;
-
-	__unsafe {
-		this = __unsafe_forge_single(const struct arch_io_reserve_memtype_wc_devres *,
-					     res);
-	}
-#else
-	const struct arch_io_reserve_memtype_wc_devres *this = res;
-#endif
+	const struct arch_io_reserve_memtype_wc_devres *this =
+		__safec_devm_memtype_get(res);
 
 	arch_io_free_memtype_wc(this->start, this->size);
 }
@@ -487,21 +474,9 @@ static void devm_arch_io_free_memtype_wc_release(struct device *dev, void *res)
 int devm_arch_io_reserve_memtype_wc(struct device *dev, resource_size_t start,
 				    resource_size_t size)
 {
-#ifdef __SAFE_C__
-	struct arch_io_reserve_memtype_wc_devres *__single dr;
+	struct arch_io_reserve_memtype_wc_devres *__single __safec_nullable dr;
 
-	__unsafe {
-		dr = __unsafe_forge_single(struct arch_io_reserve_memtype_wc_devres *,
-			devres_alloc_node(devm_arch_io_free_memtype_wc_release,
-					  sizeof(*dr), GFP_KERNEL,
-					  dev_to_node(dev)));
-	}
-#else
-	struct arch_io_reserve_memtype_wc_devres *dr;
-
-	dr = devres_alloc_node(devm_arch_io_free_memtype_wc_release, sizeof(*dr), GFP_KERNEL,
-			       dev_to_node(dev));
-#endif
+	dr = __safec_devm_alloc_memtype(dev, devm_arch_io_free_memtype_wc_release);
 	if (!dr)
 		return -ENOMEM;
 

@@ -90,11 +90,7 @@ enum lsm_event {
 	LSM_STARTED_ALL,
 };
 
-struct dm_verity_digest {
-	const char *alg;
-	const u8 *digest;
-	size_t digest_len;
-};
+struct dm_verity_digest;
 
 enum lsm_integrity_type {
 	LSM_INT_DMVERITY_SIG_VALID,
@@ -192,9 +188,6 @@ int cap_inode_removexattr(const struct mnt_idmap *idmap,
 			  struct dentry *dentry, const char *name);
 int cap_inode_need_killpriv(struct dentry *dentry);
 int cap_inode_killpriv(const struct mnt_idmap *idmap, struct dentry *dentry);
-int cap_inode_getsecurity(const struct mnt_idmap *idmap,
-			  struct inode *inode, const char *name, void **buffer,
-			  bool alloc);
 extern int cap_mmap_addr(unsigned long addr);
 extern int cap_task_fix_setuid(struct cred *new, const struct cred *old, int flags);
 extern int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
@@ -219,8 +212,8 @@ struct seq_file;
 struct sctp_association;
 
 #ifdef CONFIG_MMU
-extern unsigned long mmap_min_addr;
-extern unsigned long dac_mmap_min_addr;
+extern unsigned long mmap_min_addr __unsafe;
+extern unsigned long dac_mmap_min_addr __unsafe;
 #else
 #define mmap_min_addr		0UL
 #define dac_mmap_min_addr	0UL
@@ -232,11 +225,7 @@ extern unsigned long dac_mmap_min_addr;
  * This structure contains the string, its length, and which LSM
  * it is useful for.
  */
-struct lsm_context {
-	char	*context;	/* Provided by the module */
-	u32	len;
-	int	id;		/* Identifies the module */
-};
+struct lsm_context;
 
 /*
  * Values used in the task_security_ops calls
@@ -370,8 +359,6 @@ int security_fs_context_parse_param(struct fs_context *fc, struct fs_parameter *
 int security_sb_alloc(struct super_block *sb);
 void security_sb_delete(struct super_block *sb);
 void security_sb_free(struct super_block *sb);
-void security_free_mnt_opts(void *__safec_nullable *mnt_opts);
-int security_sb_eat_lsm_opts(char *options, void *__safec_nullable *mnt_opts);
 int security_sb_mnt_opts_compat(struct super_block *sb,
 				void *__safec_nullable mnt_opts);
 int security_sb_remount(struct super_block *sb, void *__safec_nullable mnt_opts);
@@ -391,10 +378,6 @@ int security_sb_clone_mnt_opts(const struct super_block *oldsb,
 				unsigned long kern_flags,
 				unsigned long *set_kern_flags);
 int security_move_mount(const struct path *from_path, const struct path *to_path);
-int security_dentry_init_security(struct dentry *dentry, int mode,
-				  const struct qstr *name,
-				  const char **xattr_name,
-				  struct lsm_context *lsmcxt);
 int security_dentry_create_files_as(struct dentry *dentry, int mode,
 					const struct qstr *name,
 					const struct cred *old,
@@ -465,13 +448,8 @@ int security_inode_file_getattr(struct dentry *dentry,
 			      struct file_kattr *fa);
 int security_inode_need_killpriv(struct dentry *dentry);
 int security_inode_killpriv(const struct mnt_idmap *idmap, struct dentry *dentry);
-int security_inode_getsecurity(const struct mnt_idmap *idmap,
-			       struct inode *inode, const char *name,
-			       void **buffer, bool alloc);
 int security_inode_setsecurity(struct inode *inode, const char *name, const void *value, size_t size, int flags);
-int security_inode_listsecurity(struct inode *inode, char **buffer, ssize_t *remaining_size);
 void security_inode_getlsmprop(struct inode *inode, struct lsm_prop *prop);
-int security_inode_copy_up(struct dentry *src, struct cred **new);
 int security_inode_copy_up_xattr(struct dentry *src, const char *name);
 int security_inode_setintegrity(const struct inode *inode,
 				enum lsm_integrity_type type, const void *value,
@@ -582,8 +560,6 @@ int security_getselfattr(unsigned int attr, struct lsm_ctx __user *ctx,
 			 u32 __user *size, u32 flags);
 int security_setselfattr(unsigned int attr, struct lsm_ctx __user *ctx,
 			 u32 size, u32 flags);
-int security_getprocattr(struct task_struct *p, int lsmid, const char *name,
-			 char **value);
 int security_setprocattr(int lsmid, const char *name, void *value, size_t size);
 int security_ismaclabel(const char *name);
 int security_secid_to_secctx(u32 secid, struct lsm_context *cp);
@@ -636,9 +612,6 @@ static inline u64 lsm_name_to_attr(const char *name)
 	return LSM_ATTR_UNDEF;
 }
 
-static inline void security_free_mnt_opts(void *__safec_nullable *mnt_opts)
-{
-}
 
 /*
  * This is the default capabilities functionality.  Most of these functions
@@ -793,11 +766,6 @@ static inline void security_sb_delete(struct super_block *sb)
 static inline void security_sb_free(struct super_block *sb)
 { }
 
-static inline int security_sb_eat_lsm_opts(char *options,
-					   void *__safec_nullable *mnt_opts)
-{
-	return 0;
-}
 
 static inline int security_sb_remount(struct super_block *sb,
 				      void *__safec_nullable mnt_opts)
@@ -882,14 +850,6 @@ static inline int security_inode_alloc(struct inode *inode, gfp_t gfp)
 static inline void security_inode_free(struct inode *inode)
 { }
 
-static inline int security_dentry_init_security(struct dentry *dentry,
-						 int mode,
-						 const struct qstr *name,
-						 const char **xattr_name,
-						 struct lsm_context *lsmcxt)
-{
-	return -EOPNOTSUPP;
-}
 
 static inline int security_dentry_create_files_as(struct dentry *dentry,
 						  int mode, const struct qstr *name,
@@ -1104,34 +1064,15 @@ static inline int security_inode_killpriv(const struct mnt_idmap *idmap,
 	return cap_inode_killpriv(idmap, dentry);
 }
 
-static inline int security_inode_getsecurity(const struct mnt_idmap *idmap,
-					     struct inode *inode,
-					     const char *name, void **buffer,
-					     bool alloc)
-{
-	return cap_inode_getsecurity(idmap, inode, name, buffer, alloc);
-}
-
 static inline int security_inode_setsecurity(struct inode *inode, const char *name, const void *value, size_t size, int flags)
 {
 	return -EOPNOTSUPP;
-}
-
-static inline int security_inode_listsecurity(struct inode *inode,
-					char **buffer, ssize_t *remaining_size)
-{
-	return 0;
 }
 
 static inline void security_inode_getlsmprop(struct inode *inode,
 					     struct lsm_prop *prop)
 {
 	lsmprop_init(prop);
-}
-
-static inline int security_inode_copy_up(struct dentry *src, struct cred **new)
-{
-	return 0;
 }
 
 static inline int security_inode_setintegrity(const struct inode *inode,
@@ -1588,11 +1529,6 @@ static inline int security_setselfattr(unsigned int attr,
 	return -EOPNOTSUPP;
 }
 
-static inline int security_getprocattr(struct task_struct *p, int lsmid,
-				       const char *name, char **value)
-{
-	return -EINVAL;
-}
 
 static inline int security_setprocattr(int lsmid, char *name, void *value,
 				       size_t size)
@@ -1718,8 +1654,6 @@ int security_socket_getsockopt(struct socket *sock, int level, int optname);
 int security_socket_setsockopt(struct socket *sock, int level, int optname);
 int security_socket_shutdown(struct socket *sock, int how);
 int security_sock_rcv_skb(struct sock *sk, struct sk_buff *skb);
-int security_socket_getpeersec_stream(struct socket *sock, sockptr_t optval,
-				      sockptr_t optlen, unsigned int len);
 int security_socket_getpeersec_dgram(struct socket *sock, struct sk_buff *skb, u32 *secid);
 int security_sk_alloc(struct sock *sk, int family, gfp_t priority);
 void security_sk_free(struct sock *sk);
@@ -1738,7 +1672,6 @@ void security_inet_conn_established(struct sock *sk,
 int security_secmark_relabel_packet(u32 secid);
 void security_secmark_refcount_inc(void);
 void security_secmark_refcount_dec(void);
-int security_tun_dev_alloc_security(void **security);
 void security_tun_dev_free_security(void *security);
 int security_tun_dev_create(void);
 int security_tun_dev_attach_queue(void *security);
@@ -1862,13 +1795,6 @@ static inline int security_sock_rcv_skb(struct sock *sk,
 	return 0;
 }
 
-static inline int security_socket_getpeersec_stream(struct socket *sock,
-						    sockptr_t optval,
-						    sockptr_t optlen,
-						    unsigned int len)
-{
-	return -ENOPROTOOPT;
-}
 
 static inline int security_socket_getpeersec_dgram(struct socket *sock, struct sk_buff *skb, u32 *secid)
 {
@@ -1931,10 +1857,6 @@ static inline void security_secmark_refcount_dec(void)
 {
 }
 
-static inline int security_tun_dev_alloc_security(void **security)
-{
-	return 0;
-}
 
 static inline void security_tun_dev_free_security(void *security)
 {
@@ -2005,7 +1927,6 @@ static inline int security_unix_find(const struct path *path, struct sock *other
 #ifdef CONFIG_SECURITY_INFINIBAND
 int security_ib_pkey_access(void *sec, u64 subnet_prefix, u16 pkey);
 int security_ib_endport_manage_subnet(void *sec, const char *name, u8 port_num);
-int security_ib_alloc_security(void **sec);
 void security_ib_free_security(void *sec);
 #else	/* CONFIG_SECURITY_INFINIBAND */
 static inline int security_ib_pkey_access(void *sec, u64 subnet_prefix, u16 pkey)
@@ -2018,10 +1939,6 @@ static inline int security_ib_endport_manage_subnet(void *sec, const char *dev_n
 	return 0;
 }
 
-static inline int security_ib_alloc_security(void **sec)
-{
-	return 0;
-}
 
 static inline void security_ib_free_security(void *sec)
 {
@@ -2030,9 +1947,6 @@ static inline void security_ib_free_security(void *sec)
 
 #ifdef CONFIG_SECURITY_NETWORK_XFRM
 
-int security_xfrm_policy_alloc(struct xfrm_sec_ctx **ctxp,
-			       struct xfrm_user_sec_ctx *sec_ctx, gfp_t gfp);
-int security_xfrm_policy_clone(struct xfrm_sec_ctx *old_ctx, struct xfrm_sec_ctx **new_ctxp);
 void security_xfrm_policy_free(struct xfrm_sec_ctx *ctx);
 int security_xfrm_policy_delete(struct xfrm_sec_ctx *ctx);
 int security_xfrm_state_alloc(struct xfrm_state *x, struct xfrm_user_sec_ctx *sec_ctx);
@@ -2049,17 +1963,6 @@ void security_skb_classify_flow(struct sk_buff *skb, struct flowi_common *flic);
 
 #else	/* CONFIG_SECURITY_NETWORK_XFRM */
 
-static inline int security_xfrm_policy_alloc(struct xfrm_sec_ctx **ctxp,
-					     struct xfrm_user_sec_ctx *sec_ctx,
-					     gfp_t gfp)
-{
-	return 0;
-}
-
-static inline int security_xfrm_policy_clone(struct xfrm_sec_ctx *old, struct xfrm_sec_ctx **new_ctxp)
-{
-	return 0;
-}
 
 static inline void security_xfrm_policy_free(struct xfrm_sec_ctx *ctx)
 {
@@ -2210,7 +2113,6 @@ int security_key_alloc(struct key *key, const struct cred *cred, unsigned long f
 void security_key_free(struct key *key);
 int security_key_permission(key_ref_t key_ref, const struct cred *cred,
 			    enum key_need_perm need_perm);
-int security_key_getsecurity(struct key *key, char **_buffer);
 void security_key_post_create_or_update(struct key *keyring, struct key *key,
 					const void *payload, size_t payload_len,
 					unsigned long flags, bool create);
@@ -2235,11 +2137,6 @@ static inline int security_key_permission(key_ref_t key_ref,
 	return 0;
 }
 
-static inline int security_key_getsecurity(struct key *key, char **_buffer)
-{
-	*_buffer = NULL;
-	return 0;
-}
 
 static inline void security_key_post_create_or_update(struct key *keyring,
 						      struct key *key,
@@ -2254,8 +2151,6 @@ static inline void security_key_post_create_or_update(struct key *keyring,
 
 #ifdef CONFIG_AUDIT
 #ifdef CONFIG_SECURITY
-int security_audit_rule_init(u32 field, u32 op, char *rulestr, void **lsmrule,
-			     gfp_t gfp);
 int security_audit_rule_known(struct audit_krule *krule);
 int security_audit_rule_match(struct lsm_prop *prop, u32 field, u32 op,
 			      void *lsmrule);
@@ -2263,11 +2158,6 @@ void security_audit_rule_free(void *lsmrule);
 
 #else
 
-static inline int security_audit_rule_init(u32 field, u32 op, char *rulestr,
-					   void **lsmrule, gfp_t gfp)
-{
-	return 0;
-}
 
 static inline int security_audit_rule_known(struct audit_krule *krule)
 {
@@ -2496,5 +2386,156 @@ static inline void security_initramfs_populated(void)
 {
 }
 #endif /* CONFIG_SECURITY */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct dm_verity_digest {
+	const char *alg;
+	const u8 *digest;
+	size_t digest_len;
+};
+
+struct lsm_context {
+	char	*context;	/* Provided by the module */
+	u32	len;
+	int	id;		/* Identifies the module */
+};
+
+int cap_inode_getsecurity(const struct mnt_idmap *idmap,
+			  struct inode *inode, const char *name, void **buffer,
+			  bool alloc);
+
+#ifdef CONFIG_SECURITY
+void security_free_mnt_opts(void *__safec_nullable *mnt_opts);
+int security_sb_eat_lsm_opts(char *options, void *__safec_nullable *mnt_opts);
+int security_dentry_init_security(struct dentry *dentry, int mode,
+				  const struct qstr *name,
+				  const char **xattr_name,
+				  struct lsm_context *lsmcxt);
+int security_inode_getsecurity(const struct mnt_idmap *idmap,
+			       struct inode *inode, const char *name,
+			       void **buffer, bool alloc);
+int security_inode_listsecurity(struct inode *inode, char **buffer, ssize_t *remaining_size);
+int security_inode_copy_up(struct dentry *src, struct cred **new);
+int security_getprocattr(struct task_struct *p, int lsmid, const char *name,
+			 char **value);
+#else
+static inline void security_free_mnt_opts(void *__safec_nullable *mnt_opts)
+{
+}
+
+static inline int security_sb_eat_lsm_opts(char *options,
+					   void *__safec_nullable *mnt_opts)
+{
+	return 0;
+}
+
+static inline int security_dentry_init_security(struct dentry *dentry,
+						 int mode,
+						 const struct qstr *name,
+						 const char **xattr_name,
+						 struct lsm_context *lsmcxt)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline int security_inode_getsecurity(const struct mnt_idmap *idmap,
+					     struct inode *inode,
+					     const char *name, void **buffer,
+					     bool alloc)
+{
+	return cap_inode_getsecurity(idmap, inode, name, buffer, alloc);
+}
+
+static inline int security_inode_listsecurity(struct inode *inode,
+					char **buffer, ssize_t *remaining_size)
+{
+	return 0;
+}
+
+static inline int security_inode_copy_up(struct dentry *src, struct cred **new)
+{
+	return 0;
+}
+
+static inline int security_getprocattr(struct task_struct *p, int lsmid,
+				       const char *name, char **value)
+{
+	return -EINVAL;
+}
+#endif /* CONFIG_SECURITY */
+
+#ifdef CONFIG_SECURITY_NETWORK
+int security_socket_getpeersec_stream(struct socket *sock, sockptr_t optval,
+				      sockptr_t optlen, unsigned int len);
+int security_tun_dev_alloc_security(void **security);
+#else
+static inline int security_socket_getpeersec_stream(struct socket *sock,
+						    sockptr_t optval,
+						    sockptr_t optlen,
+						    unsigned int len)
+{
+	return -ENOPROTOOPT;
+}
+
+static inline int security_tun_dev_alloc_security(void **security)
+{
+	return 0;
+}
+#endif /* CONFIG_SECURITY_NETWORK */
+
+#ifdef CONFIG_SECURITY_INFINIBAND
+int security_ib_alloc_security(void **sec);
+#else
+static inline int security_ib_alloc_security(void **sec)
+{
+	return 0;
+}
+#endif /* CONFIG_SECURITY_INFINIBAND */
+
+#ifdef CONFIG_SECURITY_NETWORK_XFRM
+int security_xfrm_policy_alloc(struct xfrm_sec_ctx **ctxp,
+			       struct xfrm_user_sec_ctx *sec_ctx, gfp_t gfp);
+int security_xfrm_policy_clone(struct xfrm_sec_ctx *old_ctx, struct xfrm_sec_ctx **new_ctxp);
+#else
+static inline int security_xfrm_policy_alloc(struct xfrm_sec_ctx **ctxp,
+					     struct xfrm_user_sec_ctx *sec_ctx,
+					     gfp_t gfp)
+{
+	return 0;
+}
+
+static inline int security_xfrm_policy_clone(struct xfrm_sec_ctx *old, struct xfrm_sec_ctx **new_ctxp)
+{
+	return 0;
+}
+#endif /* CONFIG_SECURITY_NETWORK_XFRM */
+
+#ifdef CONFIG_KEYS
+#ifdef CONFIG_SECURITY
+int security_key_getsecurity(struct key *key, char **_buffer);
+#else
+static inline int security_key_getsecurity(struct key *key, char **_buffer)
+{
+	*_buffer = NULL;
+	return 0;
+}
+#endif
+#endif /* CONFIG_KEYS */
+
+#ifdef CONFIG_AUDIT
+#ifdef CONFIG_SECURITY
+int security_audit_rule_init(u32 field, u32 op, char *rulestr, void **lsmrule,
+			     gfp_t gfp);
+#else
+static inline int security_audit_rule_init(u32 field, u32 op, char *rulestr,
+					   void **lsmrule, gfp_t gfp)
+{
+	return 0;
+}
+#endif /* CONFIG_SECURITY */
+#endif /* CONFIG_AUDIT */
 
 #endif /* ! __LINUX_SECURITY_H */

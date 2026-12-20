@@ -53,12 +53,18 @@ struct cyclecounter {
  * @frac:		accumulated fractional nanoseconds
  */
 struct timecounter {
-	struct cyclecounter *cc;
+	struct cyclecounter *_Unchecked __safec_nullable cc;
 	u64 cycle_last;
 	u64 nsec;
 	u64 mask;
 	u64 frac;
 };
+
+__unsafe static __always_inline const struct cyclecounter *
+timecounter_cc_const(const struct timecounter *tc)
+{
+	return __unsafe_forge_single(const struct cyclecounter *, tc->cc);
+}
 
 /**
  * cyclecounter_cyc2ns - converts cycle counter cycles to nanoseconds
@@ -142,7 +148,7 @@ static inline u64 cc_cyc2ns_backwards(const struct cyclecounter *cc, u64 cycles,
  */
 static inline u64 timecounter_cyc2time(const struct timecounter *tc, u64 cycle_tstamp)
 {
-	const struct cyclecounter *cc = tc->cc;
+	const struct cyclecounter *cc = timecounter_cc_const(tc);
 	u64 delta = (cycle_tstamp - tc->cycle_last) & cc->mask;
 	u64 nsec = tc->nsec, frac = tc->frac;
 

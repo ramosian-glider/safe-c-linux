@@ -3,36 +3,62 @@
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 
+__unsafe static __always_inline struct z_stream_s *_Owned __safec_nullable
+infutil_alloc_strm(void)
+{
+	return __unsafe_forge_single(struct z_stream_s *__safec_nullable,
+				     kmalloc(sizeof(struct z_stream_s), GFP_KERNEL));
+}
+
+__unsafe static __always_inline bool
+infutil_alloc_workspace(struct z_stream_s *strm)
+{
+	strm->workspace = kmalloc(zlib_inflate_workspacesize(), GFP_KERNEL);
+	return strm->workspace != NULL;
+}
+
+__unsafe static __always_inline void
+infutil_setup_strm(struct z_stream_s *strm, const void *buf, unsigned int len,
+		   void *gunzip_buf, unsigned int sz)
+{
+	strm->next_in = __unsafe_forge_single(const Byte *, buf);
+	strm->avail_in = len;
+	strm->next_out = __unsafe_forge_single(Byte *, gunzip_buf);
+	strm->avail_out = sz;
+}
+
+__unsafe static __always_inline void
+infutil_free_workspace(struct z_stream_s *strm)
+{
+	kfree(__unsafe_forge_single(void *, strm->workspace));
+}
+
+__unsafe static __always_inline void
+infutil_free_strm(struct z_stream_s *_Owned strm)
+{
+	kfree(strm);
+}
+
 /* Utility function: initialize zlib, unpack binary blob, clean up zlib,
  * return len or negative error code.
  */
 int zlib_inflate_blob(void *gunzip_buf, unsigned int sz,
 		      const void *buf, unsigned int len)
 {
-#ifdef __SAFE_C__
-	const u8 *__single zbuf;
-	__unsafe { zbuf = __unsafe_forge_single(const u8 *, buf); }
-#else
-	const u8 *zbuf = buf;
-#endif
-	struct z_stream_s *strm;
+	struct z_stream_s *_Owned __safec_nullable strm;
 	int rc;
 
 	rc = -ENOMEM;
-	strm = kmalloc_obj(*strm);
+	strm = infutil_alloc_strm();
 	if (strm == NULL)
 		goto gunzip_nomem1;
-	strm->workspace = kmalloc(zlib_inflate_workspacesize(), GFP_KERNEL);
-	if (strm->workspace == NULL)
+	if (!infutil_alloc_workspace(strm))
 		goto gunzip_nomem2;
 
 	/* gzip header (1f,8b,08... 10 bytes total + possible asciz filename)
 	 * expected to be stripped from input
 	 */
-	strm->next_in = zbuf;
-	strm->avail_in = len;
-	__unsafe { strm->next_out = __unsafe_forge_single(Byte *, gunzip_buf); }
-	strm->avail_out = sz;
+	infutil_setup_strm(strm, buf, len, gunzip_buf, sz);
 
 	rc = zlib_inflateInit2(strm, -MAX_WBITS);
 	if (rc == Z_OK) {
@@ -46,9 +72,9 @@ int zlib_inflate_blob(void *gunzip_buf, unsigned int sz,
 	} else
 		rc = -EINVAL;
 
-	kfree(strm->workspace);
+	infutil_free_workspace(strm);
 gunzip_nomem2:
-	kfree(strm);
+	infutil_free_strm(strm);
 gunzip_nomem1:
 	return rc; /* returns Z_OK (0) if successful */
 }

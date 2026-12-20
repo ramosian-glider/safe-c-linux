@@ -132,7 +132,9 @@ static bool inode_io_list_move_locked(struct inode *inode,
 static void wb_wakeup(struct bdi_writeback *wb)
 {
 #ifdef __SAFE_C__
-	struct workqueue_struct *__safec_nullable wq = bdi_wq;
+	struct workqueue_struct *__safec_nullable wq;
+
+	__unsafe { wq = bdi_wq; }
 #endif
 
 	spin_lock_irq(&wb->work_lock);
@@ -164,7 +166,9 @@ static void wb_wakeup_delayed(struct bdi_writeback *wb)
 {
 	unsigned long timeout;
 #ifdef __SAFE_C__
-	struct workqueue_struct *__safec_nullable wq = bdi_wq;
+	struct workqueue_struct *__safec_nullable wq;
+
+	__unsafe { wq = bdi_wq; }
 #endif
 
 	timeout = msecs_to_jiffies(dirty_writeback_interval * 10);
@@ -198,7 +202,9 @@ static void wb_queue_work(struct bdi_writeback *wb,
 			  struct wb_writeback_work *work)
 {
 #ifdef __SAFE_C__
-	struct workqueue_struct *__safec_nullable wq = bdi_wq;
+	struct workqueue_struct *__safec_nullable wq;
+
+	__unsafe { wq = bdi_wq; }
 #endif
 
 	trace_writeback_queue(wb, work);
@@ -2706,7 +2712,7 @@ static int dirtytime_interval_handler(const struct ctl_table *table, int write,
 	ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
 	if (ret == 0 && write) {
 		if (dirtytime_expire_interval)
-			mod_delayed_work(__safec_wq_nonnull(system_percpu_wq), &dirtytime_work, 0);
+			__unsafe { mod_delayed_work(__safec_wq_nonnull(system_percpu_wq), &dirtytime_work, 0); }
 		else
 			cancel_delayed_work_sync(&dirtytime_work);
 	}

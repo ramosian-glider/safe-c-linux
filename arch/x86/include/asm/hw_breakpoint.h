@@ -72,6 +72,9 @@ int decode_dr7(unsigned long dr7, int bpnum, unsigned *len, unsigned *type);
 extern int arch_bp_generic_fields(int x86_len, int x86_type,
 				  int *gen_len, int *gen_type);
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 extern struct pmu perf_ops_bp;
 
 #endif	/* _I386_HW_BREAKPOINT_H */

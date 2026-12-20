@@ -16,29 +16,64 @@
 #include <linux/rcupdate.h>
 #include <linux/lwq.h>
 
-struct llist_node *__lwq_dequeue(struct lwq *q)
+struct lwq_splice_pair {
+	struct llist_node *_Unchecked __safec_nullable ready;
+	struct llist_node *_Unchecked __safec_nullable new;
+};
+
+__unsafe static __always_inline struct llist_node *__safec_nullable
+lwq_get_ready(const struct lwq *q)
 {
-	struct llist_node *this;
+	return __unsafe_forge_single(struct llist_node *__safec_nullable,
+				     q->ready);
+}
+
+__unsafe static __always_inline void lwq_mark_ready_busy(struct lwq *q)
+{
+	/* ensure queue doesn't appear transiently lwq_empty */
+	smp_store_release(&q->ready,
+			  __unsafe_forge_single(struct llist_node *, 1));
+}
+
+__unsafe static __always_inline struct llist_node *__safec_nullable
+lwq_splice_pair_finish(const struct lwq *q, struct lwq_splice_pair *p)
+{
+	struct llist_node *__safec_nullable r =
+		__unsafe_forge_single(struct llist_node *__safec_nullable,
+				      p->ready);
+	struct llist_node *__safec_nullable t =
+		__unsafe_forge_single(struct llist_node *__safec_nullable,
+				      p->new);
+	struct llist_node *__safec_nullable rev;
+	struct llist_node *cur;
+
+	(void)q;
+	if (!t)
+		return r;
+	rev = llist_reverse_order(t);
+	if (!r)
+		return rev;
+	cur = r;
+	while (cur->next)
+		cur = cur->next;
+	cur->next = rev;
+	return r;
+}
+
+struct llist_node *__safec_nullable __lwq_dequeue(struct lwq *q)
+{
+	struct llist_node *__safec_nullable this;
 
 	if (lwq_empty(q))
 		return NULL;
 	spin_lock(&q->lock);
-	this = q->ready;
+	this = lwq_get_ready(q);
 	if (!this && !llist_empty(&q->new)) {
-#ifdef __SAFE_C__
 		struct llist_node *__safec_nullable del;
-		__unsafe {
-			/* ensure queue doesn't appear transiently lwq_empty */
-			smp_store_release(&q->ready,
-				__unsafe_forge_single(struct llist_node *, 1));
-		}
+
+		lwq_mark_ready_busy(q);
 		del = llist_del_all(&q->new);
 		this = del ? llist_reverse_order(del) : NULL;
-#else
-		/* ensure queue doesn't appear transiently lwq_empty */
-		smp_store_release(&q->ready, (void *)1);
-		this = llist_reverse_order(llist_del_all(&q->new));
-#endif
 		if (!this)
 			q->ready = NULL;
 	}
@@ -57,29 +92,19 @@ EXPORT_SYMBOL_GPL(__lwq_dequeue);
  * in the queue. The first on the list will be the object that was least
  * recently enqueued.
  */
-struct llist_node *lwq_dequeue_all(struct lwq *q)
+struct llist_node *__safec_nullable lwq_dequeue_all(struct lwq *q)
 {
-#ifdef __SAFE_C__
-	struct llist_node *__single __safec_nullable r;
-	struct llist_node *__safec_nullable t;
-	struct llist_node *__single __safec_nullable *ep;
-#else
-	struct llist_node *r, *t, **ep;
-#endif
+	struct lwq_splice_pair p;
 
 	if (lwq_empty(q))
 		return NULL;
 
 	spin_lock(&q->lock);
-	r = q->ready;
+	p.ready = q->ready;
 	q->ready = NULL;
-	t = llist_del_all(&q->new);
+	p.new = llist_del_all(&q->new);
 	spin_unlock(&q->lock);
-	ep = &r;
-	while (*ep)
-		ep = &(*ep)->next;
-	*ep = t ? llist_reverse_order(t) : NULL;
-	return r;
+	return lwq_splice_pair_finish(q, &p);
 }
 EXPORT_SYMBOL_GPL(lwq_dequeue_all);
 

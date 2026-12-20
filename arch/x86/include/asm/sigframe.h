@@ -57,7 +57,11 @@ struct rt_sigframe_ia32 {
 #ifdef CONFIG_X86_64
 
 struct rt_sigframe {
+#ifdef __SAFE_C__
+	char __user *_Unchecked pretcode;
+#else
 	char __user *pretcode;
+#endif
 	struct ucontext uc;
 	struct siginfo info;
 	/* fp state follows here */

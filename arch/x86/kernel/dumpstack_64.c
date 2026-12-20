@@ -145,9 +145,11 @@ static __always_inline bool in_exception_stack(unsigned long *stack, struct stac
 static __always_inline bool in_irq_stack(unsigned long *stack, struct stack_info *info)
 {
 #ifdef __SAFE_C__
-	struct irq_stack *__safec_nullable raw_end = this_cpu_read(hardirq_stack_ptr);
+	struct irq_stack *__safec_nullable raw_end;
 	unsigned long *__single end_s;
 	unsigned long *__single begin_s;
+
+	__unsafe { raw_end = this_cpu_read(hardirq_stack_ptr); }
 
 	if (!raw_end)
 		return false;

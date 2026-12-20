@@ -32,7 +32,7 @@ struct tsc_adjust {
 };
 
 static DEFINE_PER_CPU(struct tsc_adjust, tsc_adjust);
-static struct timer_list tsc_sync_check_timer;
+__unsafe static struct timer_list tsc_sync_check_timer;
 
 /*
  * TSC's on different sockets may be reset asynchronously.
@@ -52,13 +52,10 @@ void mark_tsc_async_resets(char *reason)
 	pr_info("tsc: Marking TSC async resets true due to %s\n", reason);
 }
 
-void tsc_verify_tsc_adjust(bool resume)
+__unsafe static void __tsc_verify_tsc_adjust(bool resume)
 {
 	struct tsc_adjust *adj = this_cpu_ptr(&tsc_adjust);
 	s64 curval;
-
-	if (!boot_cpu_has(X86_FEATURE_TSC_ADJUST))
-		return;
 
 	/* Skip unnecessary error messages if TSC already unstable */
 	if (check_tsc_unstable())
@@ -82,6 +79,14 @@ void tsc_verify_tsc_adjust(bool resume)
 			smp_processor_id(), adj->adjusted, curval);
 		adj->warned = true;
 	}
+}
+
+void tsc_verify_tsc_adjust(bool resume)
+{
+	if (!boot_cpu_has(X86_FEATURE_TSC_ADJUST))
+		return;
+
+	__tsc_verify_tsc_adjust(resume);
 }
 
 /*
@@ -158,11 +163,19 @@ static void tsc_sanitize_first_cpu(struct tsc_adjust *cur, s64 bootval,
 }
 
 #ifndef CONFIG_SMP
-bool __init tsc_store_and_check_tsc_adjust(bool bootcpu)
+__unsafe static void __tsc_store_and_check_tsc_adjust(bool bootcpu)
 {
 	struct tsc_adjust *cur = this_cpu_ptr(&tsc_adjust);
 	s64 bootval;
 
+	rdmsrq(MSR_IA32_TSC_ADJUST, bootval);
+	cur->bootval = bootval;
+	cur->nextcheck = jiffies + HZ;
+	tsc_sanitize_first_cpu(cur, bootval, smp_processor_id(), bootcpu);
+}
+
+bool __init tsc_store_and_check_tsc_adjust(bool bootcpu)
+{
 	if (!boot_cpu_has(X86_FEATURE_TSC_ADJUST))
 		return false;
 
@@ -170,10 +183,7 @@ bool __init tsc_store_and_check_tsc_adjust(bool bootcpu)
 	if (check_tsc_unstable())
 		return false;
 
-	rdmsrq(MSR_IA32_TSC_ADJUST, bootval);
-	cur->bootval = bootval;
-	cur->nextcheck = jiffies + HZ;
-	tsc_sanitize_first_cpu(cur, bootval, smp_processor_id(), bootcpu);
+	__tsc_store_and_check_tsc_adjust(bootcpu);
 	return false;
 }
 

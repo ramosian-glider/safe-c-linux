@@ -34,11 +34,11 @@
 
 #ifdef CONFIG_UEVENT_HELPER
 /* path to the userspace helper executed on an event */
-extern char uevent_helper[];
+extern char uevent_helper __unsafe [];
 #endif
 
 /* counter to tag the uevent, read only except for the kobject core */
-extern atomic64_t uevent_seqnum;
+extern atomic64_t uevent_seqnum __unsafe;
 
 /*
  * The actions here must match the index to the string array
@@ -61,13 +61,15 @@ enum kobject_action {
 	KOBJ_UNBIND,
 };
 
+struct kobj_type;
+
 struct kobject {
-	const char		*__safec_nullable name;
+	const char		*_Unchecked __safec_nullable name;
 	struct list_head	entry;
-	struct kobject		*__safec_nullable parent;
-	struct kset		*__safec_nullable kset;
-	const struct kobj_type	*__safec_nullable ktype;
-	struct kernfs_node	*__safec_nullable sd; /* sysfs directory entry */
+	struct kobject		*_Unchecked __safec_nullable parent;
+	struct kset		*_Unchecked __safec_nullable kset;
+	const struct kobj_type	*_Unchecked __safec_nullable ktype;
+	struct kernfs_node	*_Unchecked __safec_nullable sd; /* sysfs directory entry */
 	struct kref		kref;
 
 	unsigned int state_initialized:1;
@@ -88,7 +90,9 @@ __printf(2, 0) int kobject_set_name_vargs(struct kobject *kobj,
 
 static inline const char *__safec_nullable kobject_name(const struct kobject *kobj)
 {
-	return kobj->name;
+	__unsafe {
+		return kobj->name;
+	}
 }
 
 void kobject_init(struct kobject *kobj, const struct kobj_type *ktype);
@@ -116,18 +120,9 @@ const struct ns_common *__safec_nullable kobject_namespace(const struct kobject 
 void kobject_get_ownership(const struct kobject *kobj, kuid_t *uid, kgid_t *gid);
 char *__safec_nullable kobject_get_path(const struct kobject *kobj, gfp_t flag);
 
-struct kobj_type {
-	void (*__safec_nullable release)(struct kobject *kobj);
-	const struct sysfs_ops *__safec_nullable sysfs_ops;
-	const struct attribute_group **__safec_nullable default_groups;
-	const struct kobj_ns_type_operations *__safec_nullable (*__safec_nullable child_ns_type)(const struct kobject *kobj);
-	const struct ns_common *__safec_nullable (*__safec_nullable namespace)(const struct kobject *kobj);
-	void (*__safec_nullable get_ownership)(const struct kobject *kobj, kuid_t *uid, kgid_t *gid);
-};
-
 struct kobj_uevent_env {
-	char *argv[3];
-	char *envp[UEVENT_NUM_ENVP];
+	char *_Unchecked argv[3];
+	char *_Unchecked envp[UEVENT_NUM_ENVP];
 	int envp_idx;
 	char buf[UEVENT_BUFFER_SIZE];
 	int buflen;
@@ -239,7 +234,7 @@ struct kset {
 	struct list_head list;
 	spinlock_t list_lock;
 	struct kobject kobj;
-	const struct kset_uevent_ops *__safec_nullable uevent_ops;
+	const struct kset_uevent_ops *_Unchecked __safec_nullable uevent_ops;
 } __randomize_layout;
 
 void kset_init(struct kset *kset);
@@ -249,9 +244,16 @@ struct kset *__safec_nullable __must_check kset_create_and_add(const char *name,
 							      const struct kset_uevent_ops *__safec_nullable u,
 							      struct kobject *__safec_nullable parent_kobj);
 
+__unsafe static inline struct kset *__safec_to_kset(struct kobject *kobj)
+{
+	return container_of(kobj, struct kset, kobj);
+}
+
 static inline struct kset *__safec_nullable to_kset(struct kobject *__safec_nullable kobj)
 {
-	return kobj ? container_of(kobj, struct kset, kobj) : NULL;
+	if (!kobj)
+		return NULL;
+	return __safec_to_kset(kobj);
 }
 
 static inline struct kset *__safec_nullable kset_get(struct kset *__safec_nullable k)
@@ -267,21 +269,12 @@ static inline void kset_put(struct kset *__safec_nullable k)
 
 static inline const struct kobj_type *__safec_nullable get_ktype(const struct kobject *kobj)
 {
-	return kobj->ktype;
+	__unsafe {
+		return kobj->ktype;
+	}
 }
 
 struct kobject *__safec_nullable kset_find_obj(struct kset *, const char *);
-
-/* The global /sys/kernel/ kobject for people to chain off of */
-extern struct kobject *__safec_nullable kernel_kobj;
-/* The global /sys/kernel/mm/ kobject for people to chain off of */
-extern struct kobject *__safec_nullable mm_kobj;
-/* The global /sys/hypervisor/ kobject for people to chain off of */
-extern struct kobject *hypervisor_kobj;
-/* The global /sys/power/ kobject for people to chain off of */
-extern struct kobject *power_kobj;
-/* The global /sys/firmware/ kobject for people to chain off of */
-extern struct kobject *__safec_nullable firmware_kobj;
 
 int kobject_uevent(struct kobject *kobj, enum kobject_action action);
 #ifdef __SAFE_C__
@@ -295,5 +288,29 @@ int kobject_synth_uevent(struct kobject *kobj, const char *buf, size_t count);
 
 __printf(2, 3)
 int add_uevent_var(struct kobj_uevent_env *env, const char *format, ...);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct kobj_type {
+	void (*__safec_nullable release)(struct kobject *kobj);
+	const struct sysfs_ops *__safec_nullable sysfs_ops;
+	const struct attribute_group **__safec_nullable default_groups;
+	const struct kobj_ns_type_operations *__safec_nullable (*__safec_nullable child_ns_type)(const struct kobject *kobj);
+	const struct ns_common *__safec_nullable (*__safec_nullable namespace)(const struct kobject *kobj);
+	void (*__safec_nullable get_ownership)(const struct kobject *kobj, kuid_t *uid, kgid_t *gid);
+};
+
+/* The global /sys/kernel/ kobject for people to chain off of */
+extern struct kobject *__safec_nullable kernel_kobj;
+/* The global /sys/kernel/mm/ kobject for people to chain off of */
+extern struct kobject *__safec_nullable mm_kobj;
+/* The global /sys/hypervisor/ kobject for people to chain off of */
+extern struct kobject *hypervisor_kobj;
+/* The global /sys/power/ kobject for people to chain off of */
+extern struct kobject *power_kobj;
+/* The global /sys/firmware/ kobject for people to chain off of */
+extern struct kobject *__safec_nullable firmware_kobj;
 
 #endif /* _KOBJECT_H_ */

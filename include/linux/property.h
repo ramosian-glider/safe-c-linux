@@ -20,6 +20,7 @@
 #include <linux/util_macros.h>
 
 struct device;
+struct property_entry;
 
 #ifdef __SAFE_C__
 #define __safec_prop_null(T) ((T *__safec_nullable)0)
@@ -59,11 +60,6 @@ int device_property_read_u32_array(const struct device *dev, const char *propnam
 int device_property_read_u64_array(const struct device *dev, const char *propname,
 				   u64 *__safec_nullable __safec_counted_by_or_null(nval) val,
 				   size_t nval);
-int device_property_read_string_array(const struct device *dev, const char *propname,
-				      const char **__safec_nullable __safec_counted_by_or_null(nval) val,
-				      size_t nval);
-int device_property_read_string(const struct device *dev, const char *propname,
-				const char **val);
 int device_property_match_string(const struct device *dev,
 				 const char *propname, const char *string);
 
@@ -87,12 +83,6 @@ int fwnode_property_read_u64_array(const struct fwnode_handle *fwnode,
 				   const char *propname,
 				   u64 *__safec_nullable __safec_counted_by_or_null(nval) val,
 				   size_t nval);
-int fwnode_property_read_string_array(const struct fwnode_handle *fwnode,
-				      const char *propname,
-				      const char **__safec_nullable __safec_counted_by_or_null(nval) val,
-				      size_t nval);
-int fwnode_property_read_string(const struct fwnode_handle *fwnode,
-				const char *propname, const char **val);
 int fwnode_property_match_string(const struct fwnode_handle *fwnode,
 				 const char *propname, const char *string);
 
@@ -140,18 +130,6 @@ static inline bool device_is_big_endian(const struct device *dev)
 static inline bool device_is_compatible(const struct device *dev, const char *compat)
 {
 	return fwnode_device_is_compatible(dev_fwnode(dev), compat);
-}
-
-int fwnode_property_match_property_string(const struct fwnode_handle *fwnode,
-					  const char *propname,
-					  const char * const *array, size_t n);
-
-static inline
-int device_property_match_property_string(const struct device *dev,
-					  const char *propname,
-					  const char * const *array, size_t n)
-{
-	return fwnode_property_match_property_string(dev_fwnode(dev), propname, array, n);
 }
 
 int fwnode_property_get_reference_args(const struct fwnode_handle *fwnode,
@@ -242,7 +220,7 @@ struct fwnode_handle *fwnode_handle_get(struct fwnode_handle *fwnode);
  * with break or return to prevent stale device node references from being left
  * behind.
  */
-static inline void fwnode_handle_put(struct fwnode_handle *fwnode)
+__unsafe static inline void fwnode_handle_put(struct fwnode_handle *fwnode)
 {
 	fwnode_call_void_op(fwnode, put);
 }
@@ -311,12 +289,6 @@ static inline int device_property_count_u64(const struct device *dev, const char
 	return device_property_read_u64_array(dev, propname, __safec_prop_null(u64), 0);
 }
 
-static inline int device_property_string_array_count(const struct device *dev,
-						     const char *propname)
-{
-	return device_property_read_string_array(dev, propname, __safec_prop_null_cstr, 0);
-}
-
 static inline int fwnode_property_read_u8(const struct fwnode_handle *fwnode,
 					  const char *propname, u8 *val)
 {
@@ -365,13 +337,6 @@ static inline int fwnode_property_count_u64(const struct fwnode_handle *fwnode,
 	return fwnode_property_read_u64_array(fwnode, propname, __safec_prop_null(u64), 0);
 }
 
-static inline int
-fwnode_property_string_array_count(const struct fwnode_handle *fwnode,
-				   const char *propname)
-{
-	return fwnode_property_read_string_array(fwnode, propname, __safec_prop_null_cstr, 0);
-}
-
 struct software_node;
 
 /**
@@ -382,8 +347,8 @@ struct software_node;
  * @args: Integer arguments
  */
 struct software_node_ref_args {
-	const struct software_node *swnode;
-	struct fwnode_handle *fwnode;
+	const struct software_node *_Unchecked swnode;
+	struct fwnode_handle *_Unchecked fwnode;
 	unsigned int nargs;
 	u64 args[NR_FWNODE_REFERENCE_ARGS];
 };
@@ -400,34 +365,6 @@ struct software_node_ref_args {
 	.nargs = COUNT_ARGS(__VA_ARGS__),			\
 	.args = { __VA_ARGS__ },				\
 }
-
-/**
- * struct property_entry - "Built-in" device property representation.
- * @name: Name of the property.
- * @length: Length of data making up the value.
- * @is_inline: True when the property value is stored inline.
- * @type: Type of the data in unions.
- * @pointer: Pointer to the property when it is not stored inline.
- * @value: Value of the property when it is stored inline.
- */
-struct property_entry {
-	const char *name;
-	size_t length;
-	bool is_inline;
-	enum dev_prop_type type;
-	union {
-		const void *pointer;
-		union {
-			/* private: internal representation of @value */
-			u8 u8_data[sizeof(u64) / sizeof(u8)];
-			u16 u16_data[sizeof(u64) / sizeof(u16)];
-			u32 u32_data[sizeof(u64) / sizeof(u32)];
-			u64 u64_data[sizeof(u64) / sizeof(u64)];
-			const char *str[sizeof(u64) / sizeof(char *)];
-			/* public: */
-		} value;
-	};
-};
 
 /*
  * Note: the below initializers for the anonymous union are carefully
@@ -591,11 +528,6 @@ static inline void *device_connection_find_match(const struct device *dev,
 	return fwnode_connection_find_match(dev_fwnode(dev), con_id, data, match);
 }
 
-int fwnode_connection_find_matches(const struct fwnode_handle *fwnode,
-				   const char *con_id, void *data,
-				   devcon_match_fn_t match,
-				   void **matches, unsigned int matches_len);
-
 /* -------------------------------------------------------------------------- */
 /* Software fwnode support - when HW description is incomplete or missing */
 
@@ -606,9 +538,9 @@ int fwnode_connection_find_matches(const struct fwnode_handle *fwnode,
  * @properties: Array of device properties
  */
 struct software_node {
-	const char *name;
-	const struct software_node *parent;
-	const struct property_entry *properties;
+	const char *_Unchecked name;
+	const struct software_node *_Unchecked parent;
+	const struct property_entry *_Unchecked properties;
 };
 
 #define SOFTWARE_NODE(_name_, _properties_, _parent_)	\
@@ -627,9 +559,6 @@ const struct software_node *
 software_node_find_by_name(const struct software_node *parent,
 			   const char *name);
 
-int software_node_register_node_group(const struct software_node * const *node_group);
-void software_node_unregister_node_group(const struct software_node * const *node_group);
-
 int software_node_register(const struct software_node *node);
 void software_node_unregister(const struct software_node *node);
 
@@ -645,5 +574,81 @@ int device_create_managed_software_node(struct device *dev,
 					const struct property_entry *properties,
 					const struct software_node *parent);
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * struct property_entry - "Built-in" device property representation.
+ * @name: Name of the property.
+ * @length: Length of data making up the value.
+ * @is_inline: True when the property value is stored inline.
+ * @type: Type of the data in unions.
+ * @pointer: Pointer to the property when it is not stored inline.
+ * @value: Value of the property when it is stored inline.
+ */
+struct property_entry {
+	const char *name;
+	size_t length;
+	bool is_inline;
+	enum dev_prop_type type;
+	union {
+		const void *pointer;
+		union {
+			/* private: internal representation of @value */
+			u8 u8_data[sizeof(u64) / sizeof(u8)];
+			u16 u16_data[sizeof(u64) / sizeof(u16)];
+			u32 u32_data[sizeof(u64) / sizeof(u32)];
+			u64 u64_data[sizeof(u64) / sizeof(u64)];
+			const char *str[sizeof(u64) / sizeof(char *)];
+			/* public: */
+		} value;
+	};
+};
+
+int device_property_read_string_array(const struct device *dev, const char *propname,
+				      const char **__safec_nullable __safec_counted_by_or_null(nval) val,
+				      size_t nval);
+int device_property_read_string(const struct device *dev, const char *propname,
+				const char **val);
+int fwnode_property_read_string_array(const struct fwnode_handle *fwnode,
+				      const char *propname,
+				      const char **__safec_nullable __safec_counted_by_or_null(nval) val,
+				      size_t nval);
+int fwnode_property_read_string(const struct fwnode_handle *fwnode,
+				const char *propname, const char **val);
+
+int fwnode_property_match_property_string(const struct fwnode_handle *fwnode,
+					  const char *propname,
+					  const char * const *array, size_t n);
+
+static inline
+int device_property_match_property_string(const struct device *dev,
+					  const char *propname,
+					  const char * const *array, size_t n)
+{
+	return fwnode_property_match_property_string(dev_fwnode(dev), propname, array, n);
+}
+
+static inline int device_property_string_array_count(const struct device *dev,
+						     const char *propname)
+{
+	return device_property_read_string_array(dev, propname, __safec_prop_null_cstr, 0);
+}
+
+static inline int
+fwnode_property_string_array_count(const struct fwnode_handle *fwnode,
+				   const char *propname)
+{
+	return fwnode_property_read_string_array(fwnode, propname, __safec_prop_null_cstr, 0);
+}
+
+int fwnode_connection_find_matches(const struct fwnode_handle *fwnode,
+				   const char *con_id, void *data,
+				   devcon_match_fn_t match,
+				   void **matches, unsigned int matches_len);
+
+int software_node_register_node_group(const struct software_node * const *node_group);
+void software_node_unregister_node_group(const struct software_node * const *node_group);
 
 #endif /* _LINUX_PROPERTY_H_ */

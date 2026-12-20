@@ -42,7 +42,12 @@ plain Clang with the same minimal configuration.
 
 From the root of this kernel checkout:
 
-### Safe C build (`-fsafe-c`, ownership checking disabled)
+### Safe C build (`-fsafe-c`, selective `-mllvm -safe-c-ownership=true`)
+
+Per-directory Makefiles opt `181` C translation units (out of `623` in this
+configuration) into full ownership checking (`-mllvm -safe-c-ownership=true` via
+`SAFEC_OWNERSHIP_<unit>.o := y`), while remaining units compile with spatial
+bounds, nullability, and termination safety (`-mllvm -safe-c-ownership=false`):
 
 ```sh
 make O=build-safec LLVM=1 CC="$SAFEC_BIN/clang" LD="$SAFEC_BIN/ld.lld" \
@@ -54,6 +59,10 @@ make O=build-safec LLVM=1 CC="$SAFEC_BIN/clang" LD="$SAFEC_BIN/ld.lld" \
 ```
 
 Output image: `build-safec/arch/x86/boot/bzImage`.
+
+To force `-mllvm -safe-c-ownership=false` globally across all units (disabling
+per-unit `SAFEC_OWNERSHIP_*` opt-ins), append `SAFEC_OWNERSHIP=n` to the
+`make` command.
 
 ### Plain Clang baseline (same compiler & config, without `-fsafe-c`)
 
@@ -139,6 +148,12 @@ reboot: machine restart
   the `safe-c-minboot.config` build graph are annotated with Safe C qualifiers,
   bounds attributes, `__unsafe` blocks for low-level casts/asm interfaces, and
   isolated legacy headers for `string`/`__section` macros.
+- **Header isolation & ownership opt-in (`scripts/Makefile.lib`, per-subdir `Makefile`s):**
+  `SAFEC_OWNERSHIP_<unit>.o := y` / `SAFEC_OWNERSHIP := y` enables
+  `-mllvm -safe-c-ownership=true` incrementally (`181` C units enabled); shared
+  headers isolate irreducible C globals/structs/pointer-to-pointer declarations
+  at EOF under `#pragma clang safe_c legacy` while keeping scalar `extern`
+  declarations annotated with `__unsafe extern` above `legacy`.
 - **Weak cross-TU stubs (`scripts/gen-safec-stubs.py`, `Makefile`):** Generates
   `.weak` fallback definitions for inline helpers defined with `__unsafe` whose
   Safe C bounds-mangled aliases may be referenced externally.

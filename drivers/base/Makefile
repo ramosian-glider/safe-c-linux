@@ -34,3 +34,6 @@ ccflags-$(CONFIG_DEBUG_DRIVER) := -DDEBUG
 # define_trace.h needs to know how to find our header
 CFLAGS_trace.o		:= -I$(src)
 obj-$(CONFIG_TRACING)	+= trace.o
+
+SAFEC_OWNERSHIP_map.o := y
+SAFEC_OWNERSHIP_transport_class.o := y

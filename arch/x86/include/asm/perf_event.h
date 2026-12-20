@@ -732,35 +732,7 @@ extern void perf_events_lapic_init(void);
 #define PERF_EFLAGS_VM		(1UL << 5)
 
 struct pt_regs;
-struct x86_perf_regs {
-	struct pt_regs	regs;
-	u64		abi;
-	union {
-		u64	*__safec_nullable xmm_regs;
-		u32	*__safec_nullable xmm_space;	/* for xsaves */
-	};
-	union {
-		u64	*__safec_nullable ymmh_regs;
-		struct ymmh_struct *__safec_nullable ymmh;
-	};
-	union {
-		u64	*__safec_nullable zmmh_regs;
-		struct avx_512_zmm_uppers_state *__safec_nullable zmmh;
-	};
-	union {
-		u64	*__safec_nullable h16zmm_regs;
-		struct avx_512_hi16_state *__safec_nullable h16zmm;
-	};
-	union {
-		u64	*__safec_nullable opmask_regs;
-		struct avx_512_opmask_state *__safec_nullable opmask;
-	};
-	union {
-		u64	*__safec_nullable egpr_regs;
-		struct apx_state *__safec_nullable egpr;
-	};
-	u64	*__safec_nullable ssp;
-};
+struct x86_perf_regs;
 
 extern unsigned long perf_arch_instruction_pointer(struct pt_regs *regs);
 extern unsigned long perf_arch_misc_flags(struct pt_regs *regs);
@@ -800,7 +772,7 @@ extern void perf_check_microcode(void);
 extern void perf_clear_dirty_counters(void);
 extern int x86_perf_rdpmc_index(struct perf_event *event);
 #else
-static inline void perf_get_x86_pmu_capability(struct x86_pmu_capability *cap)
+__unsafe static inline void perf_get_x86_pmu_capability(struct x86_pmu_capability *cap)
 {
 	memset(cap, 0, sizeof(*cap));
 }
@@ -831,7 +803,7 @@ extern void x86_perf_get_lbr(struct x86_pmu_lbr *lbr);
 #else
 struct perf_guest_switch_msr *perf_guest_get_msrs(int *nr,
 						  struct x86_guest_pebs *guest_pebs);
-static inline void x86_perf_get_lbr(struct x86_pmu_lbr *lbr)
+__unsafe static inline void x86_perf_get_lbr(struct x86_pmu_lbr *lbr)
 {
 	memset(lbr, 0, sizeof(*lbr));
 }
@@ -876,5 +848,40 @@ static __always_inline void perf_lopwr_cb(bool lopwr_in)
 #endif
 
 #define arch_perf_out_copy_user copy_from_user_nmi
+
+#ifdef CONFIG_PERF_EVENTS
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct x86_perf_regs {
+	struct pt_regs	regs;
+	u64		abi;
+	union {
+		u64	*__safec_nullable xmm_regs;
+		u32	*__safec_nullable xmm_space;	/* for xsaves */
+	};
+	union {
+		u64	*__safec_nullable ymmh_regs;
+		struct ymmh_struct *__safec_nullable ymmh;
+	};
+	union {
+		u64	*__safec_nullable zmmh_regs;
+		struct avx_512_zmm_uppers_state *__safec_nullable zmmh;
+	};
+	union {
+		u64	*__safec_nullable h16zmm_regs;
+		struct avx_512_hi16_state *__safec_nullable h16zmm;
+	};
+	union {
+		u64	*__safec_nullable opmask_regs;
+		struct avx_512_opmask_state *__safec_nullable opmask;
+	};
+	union {
+		u64	*__safec_nullable egpr_regs;
+		struct apx_state *__safec_nullable egpr;
+	};
+	u64	*__safec_nullable ssp;
+};
+#endif
 
 #endif /* _ASM_X86_PERF_EVENT_H */

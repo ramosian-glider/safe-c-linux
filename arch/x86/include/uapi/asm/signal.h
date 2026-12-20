@@ -101,7 +101,7 @@ struct sigaction {
 # endif /* ! __KERNEL__ */
 
 typedef struct sigaltstack {
-	void __user *ss_sp;
+	void __user *_Unchecked ss_sp;
 	int ss_flags;
 	__kernel_size_t ss_size;
 } stack_t;

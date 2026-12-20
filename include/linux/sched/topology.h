@@ -24,13 +24,8 @@ enum {
 };
 #undef SD_FLAG
 
-struct sd_flag_debug {
-	unsigned int meta_flags;
-	const char *name;
-};
-extern const struct sd_flag_debug sd_flag_debug[];
-
 struct sched_domain_topology_level;
+struct sched_domain;
 
 #ifdef CONFIG_SCHED_SMT
 extern int cpu_smt_flags(void);
@@ -59,8 +54,6 @@ struct sched_domain_attr {
 	.relax_domain_level = -1,			\
 }
 
-extern int sched_domain_level_max;
-
 struct sched_group;
 
 struct sched_domain_shared {
@@ -85,6 +78,131 @@ struct sched_domain_shared {
 #ifdef CONFIG_SCHED_CACHE
 	unsigned long	util_avg;
 	unsigned long	capacity;
+#endif
+};
+
+#ifdef __SAFE_C__
+extern void partition_sched_domains(int ndoms_new,
+	cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms_new) doms_new,
+	struct sched_domain_attr *__safec_nullable dattr_new);
+
+/* Allocate an array of sched domains, for partition_sched_domains(). */
+cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms) alloc_sched_domains(unsigned int ndoms);
+void free_sched_domains(cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms) doms,
+			unsigned int ndoms);
+#else
+extern void partition_sched_domains(int ndoms_new, cpumask_var_t doms_new[],
+				    struct sched_domain_attr *dattr_new);
+
+/* Allocate an array of sched domains, for partition_sched_domains(). */
+cpumask_var_t *alloc_sched_domains(unsigned int ndoms);
+void free_sched_domains(cpumask_var_t doms[], unsigned int ndoms);
+#endif
+
+bool cpus_equal_capacity(int this_cpu, int that_cpu);
+bool cpus_share_cache(int this_cpu, int that_cpu);
+bool cpus_share_resources(int this_cpu, int that_cpu);
+
+typedef const struct cpumask *(*sched_domain_mask_f)(struct sched_domain_topology_level *tl, int cpu);
+typedef int (*sched_domain_flags_f)(void);
+
+extern void __init set_sched_topology(struct sched_domain_topology_level *tl);
+extern void sched_update_asym_prefer_cpu(int cpu, int old_prio, int new_prio);
+
+#define SDTL_INIT(maskfn, flagsfn, dname) ((struct sched_domain_topology_level) \
+	    { .mask = maskfn, .sd_flags = flagsfn, .name = #dname })
+
+#if defined(CONFIG_ENERGY_MODEL) && defined(CONFIG_CPU_FREQ_GOV_SCHEDUTIL)
+extern void rebuild_sched_domains_energy(void);
+#else
+static inline void rebuild_sched_domains_energy(void)
+{
+}
+#endif
+
+#ifndef arch_scale_cpu_capacity
+/**
+ * arch_scale_cpu_capacity - get the capacity scale factor of a given CPU.
+ * @cpu: the CPU in question.
+ *
+ * Return: the CPU scale factor normalized against SCHED_CAPACITY_SCALE, i.e.
+ *
+ *             max_perf(cpu)
+ *      ----------------------------- * SCHED_CAPACITY_SCALE
+ *      max(max_perf(c) : c \in CPUs)
+ */
+static __always_inline
+unsigned long arch_scale_cpu_capacity(int cpu)
+{
+	return SCHED_CAPACITY_SCALE;
+}
+#endif
+
+#ifndef arch_scale_hw_pressure
+static __always_inline
+unsigned long arch_scale_hw_pressure(int cpu)
+{
+	return 0;
+}
+#endif
+
+#ifndef arch_update_hw_pressure
+static __always_inline
+void arch_update_hw_pressure(const struct cpumask *cpus,
+				  unsigned long capped_frequency)
+{ }
+#endif
+
+#ifndef arch_scale_freq_ref
+static __always_inline
+unsigned int arch_scale_freq_ref(int cpu)
+{
+	return 0;
+}
+#endif
+
+static inline int task_node(const struct task_struct *p)
+{
+	return cpu_to_node(task_cpu(p));
+}
+
+#ifdef CONFIG_SCHED_CACHE
+extern void sched_update_llc_bytes(const struct cpumask *cpus);
+#else
+static inline void sched_update_llc_bytes(const struct cpumask *cpus) { }
+#endif
+
+#ifdef __SAFE_C__
+/*
+ * Irreducible mutable globals, pointer-holding union inside struct sched_domain,
+ * and sched_domain_span() depending on sizeof(struct sched_domain).
+ */
+#pragma clang safe_c legacy
+#endif
+
+struct sd_flag_debug {
+	unsigned int meta_flags;
+	const char *name;
+};
+extern const struct sd_flag_debug sd_flag_debug[];
+
+extern int sched_domain_level_max;
+
+struct sd_data {
+	struct sched_domain *__safec_nullable __percpu *__safec_nullable sd;
+	struct sched_group *__safec_nullable __percpu *__safec_nullable sg;
+	struct sched_group_capacity *__safec_nullable __percpu *__safec_nullable sgc;
+};
+
+struct sched_domain_topology_level {
+	sched_domain_mask_f __safec_nullable mask;
+	sched_domain_flags_f __safec_nullable sd_flags;
+	int		    numa_level;
+	struct sd_data      data;
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable name;
+#else
+	char                *name;
 #endif
 };
 
@@ -204,114 +322,5 @@ static inline struct cpumask *sched_domain_span(struct sched_domain *sd)
 	return to_cpumask(bitmap);
 #endif
 }
-
-#ifdef __SAFE_C__
-extern void partition_sched_domains(int ndoms_new,
-	cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms_new) doms_new,
-	struct sched_domain_attr *__safec_nullable dattr_new);
-
-/* Allocate an array of sched domains, for partition_sched_domains(). */
-cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms) alloc_sched_domains(unsigned int ndoms);
-void free_sched_domains(cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms) doms,
-			unsigned int ndoms);
-#else
-extern void partition_sched_domains(int ndoms_new, cpumask_var_t doms_new[],
-				    struct sched_domain_attr *dattr_new);
-
-/* Allocate an array of sched domains, for partition_sched_domains(). */
-cpumask_var_t *alloc_sched_domains(unsigned int ndoms);
-void free_sched_domains(cpumask_var_t doms[], unsigned int ndoms);
-#endif
-
-bool cpus_equal_capacity(int this_cpu, int that_cpu);
-bool cpus_share_cache(int this_cpu, int that_cpu);
-bool cpus_share_resources(int this_cpu, int that_cpu);
-
-typedef const struct cpumask *(*sched_domain_mask_f)(struct sched_domain_topology_level *tl, int cpu);
-typedef int (*sched_domain_flags_f)(void);
-
-struct sd_data {
-	struct sched_domain *__safec_nullable __percpu *__safec_nullable sd;
-	struct sched_group *__safec_nullable __percpu *__safec_nullable sg;
-	struct sched_group_capacity *__safec_nullable __percpu *__safec_nullable sgc;
-};
-
-struct sched_domain_topology_level {
-	sched_domain_mask_f __safec_nullable mask;
-	sched_domain_flags_f __safec_nullable sd_flags;
-	int		    numa_level;
-	struct sd_data      data;
-#ifdef __SAFE_C__
-	const char *__null_terminated __safec_nullable name;
-#else
-	char                *name;
-#endif
-};
-
-extern void __init set_sched_topology(struct sched_domain_topology_level *tl);
-extern void sched_update_asym_prefer_cpu(int cpu, int old_prio, int new_prio);
-
-#define SDTL_INIT(maskfn, flagsfn, dname) ((struct sched_domain_topology_level) \
-	    { .mask = maskfn, .sd_flags = flagsfn, .name = #dname })
-
-#if defined(CONFIG_ENERGY_MODEL) && defined(CONFIG_CPU_FREQ_GOV_SCHEDUTIL)
-extern void rebuild_sched_domains_energy(void);
-#else
-static inline void rebuild_sched_domains_energy(void)
-{
-}
-#endif
-
-#ifndef arch_scale_cpu_capacity
-/**
- * arch_scale_cpu_capacity - get the capacity scale factor of a given CPU.
- * @cpu: the CPU in question.
- *
- * Return: the CPU scale factor normalized against SCHED_CAPACITY_SCALE, i.e.
- *
- *             max_perf(cpu)
- *      ----------------------------- * SCHED_CAPACITY_SCALE
- *      max(max_perf(c) : c \in CPUs)
- */
-static __always_inline
-unsigned long arch_scale_cpu_capacity(int cpu)
-{
-	return SCHED_CAPACITY_SCALE;
-}
-#endif
-
-#ifndef arch_scale_hw_pressure
-static __always_inline
-unsigned long arch_scale_hw_pressure(int cpu)
-{
-	return 0;
-}
-#endif
-
-#ifndef arch_update_hw_pressure
-static __always_inline
-void arch_update_hw_pressure(const struct cpumask *cpus,
-				  unsigned long capped_frequency)
-{ }
-#endif
-
-#ifndef arch_scale_freq_ref
-static __always_inline
-unsigned int arch_scale_freq_ref(int cpu)
-{
-	return 0;
-}
-#endif
-
-static inline int task_node(const struct task_struct *p)
-{
-	return cpu_to_node(task_cpu(p));
-}
-
-#ifdef CONFIG_SCHED_CACHE
-extern void sched_update_llc_bytes(const struct cpumask *cpus);
-#else
-static inline void sched_update_llc_bytes(const struct cpumask *cpus) { }
-#endif
 
 #endif /* _LINUX_SCHED_TOPOLOGY_H */

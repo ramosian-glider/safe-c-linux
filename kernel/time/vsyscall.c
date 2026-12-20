@@ -28,15 +28,23 @@ static __always_inline void __arch_sync_vdso_time_data(struct vdso_time_data *vd
 }
 #endif /* __arch_sync_vdso_time_data */
 
+__unsafe static __always_inline u64
+vsyscall_tk_max_cycles(const struct tk_read_base *base)
+{
+#ifdef CONFIG_GENERIC_VDSO_OVERFLOW_PROTECT
+	const struct clocksource *cs = base->clock;
+
+	return cs ? cs->max_cycles : 0;
+#else
+	return 0;
+#endif
+}
+
 static inline void fill_clock_configuration(struct vdso_clock *vc, const struct tk_read_base *base)
 {
 	vc->cycle_last	= base->cycle_last;
 #ifdef CONFIG_GENERIC_VDSO_OVERFLOW_PROTECT
-	{
-		const struct clocksource *cs = base->clock;
-
-		vc->max_cycles	= cs ? cs->max_cycles : 0;
-	}
+	vc->max_cycles	= vsyscall_tk_max_cycles(base);
 #endif
 	vc->mask	= base->mask;
 	vc->mult	= base->mult;
@@ -85,7 +93,16 @@ static inline void update_vdso_time_data(struct vdso_time_data *vdata, struct ti
 	vdso_ts->nsec	= tk->tkr_mono.xtime_nsec;
 }
 
-void update_vsyscall(struct timekeeper *tk)
+__unsafe static __always_inline s32
+vsyscall_tk_clock_mode(const struct timekeeper *tk)
+{
+	const struct clocksource *cs = tk->tkr_mono.clock;
+
+	return cs ? cs->vdso_clock_mode : VDSO_CLOCKMODE_NONE;
+}
+
+__unsafe static __always_inline void
+vsyscall_update_vdso_page(struct timekeeper *tk)
 {
 	struct vdso_time_data *vdata = vdso_k_time_data;
 	struct vdso_clock *vc = vdata->clock_data;
@@ -96,11 +113,7 @@ void update_vsyscall(struct timekeeper *tk)
 	/* copy vsyscall data */
 	vdso_write_begin(vdata);
 
-	{
-		const struct clocksource *cs = tk->tkr_mono.clock;
-
-		clock_mode = cs ? cs->vdso_clock_mode : VDSO_CLOCKMODE_NONE;
-	}
+	clock_mode = vsyscall_tk_clock_mode(tk);
 	vc[CS_HRES_COARSE].clock_mode	= clock_mode;
 	vc[CS_RAW].clock_mode		= clock_mode;
 
@@ -141,7 +154,12 @@ void update_vsyscall(struct timekeeper *tk)
 	__arch_sync_vdso_time_data(vdata);
 }
 
-void update_vsyscall_tz(void)
+void update_vsyscall(struct timekeeper *tk)
+{
+	vsyscall_update_vdso_page(tk);
+}
+
+__unsafe static __always_inline void vsyscall_write_tz(void)
 {
 	struct vdso_time_data *vdata = vdso_k_time_data;
 
@@ -151,8 +169,14 @@ void update_vsyscall_tz(void)
 	__arch_sync_vdso_time_data(vdata);
 }
 
+void update_vsyscall_tz(void)
+{
+	vsyscall_write_tz();
+}
+
 #ifdef CONFIG_POSIX_AUX_CLOCKS
-void vdso_time_update_aux(struct timekeeper *tk)
+__unsafe static __always_inline void
+vsyscall_update_aux_page(struct timekeeper *tk)
 {
 	struct vdso_time_data *vdata = vdso_k_time_data;
 	struct vdso_timestamp *vdso_ts;
@@ -162,11 +186,7 @@ void vdso_time_update_aux(struct timekeeper *tk)
 
 	vc = &vdata->aux_clock_data[tk->id - TIMEKEEPER_AUX_FIRST];
 	vdso_ts = &vc->basetime[VDSO_BASE_AUX];
-	{
-		const struct clocksource *cs = tk->tkr_mono.clock;
-
-		clock_mode = cs ? cs->vdso_clock_mode : VDSO_CLOCKMODE_NONE;
-	}
+	clock_mode = vsyscall_tk_clock_mode(tk);
 	if (!tk->clock_valid)
 		clock_mode = VDSO_CLOCKMODE_NONE;
 
@@ -193,6 +213,11 @@ void vdso_time_update_aux(struct timekeeper *tk)
 
 	__arch_sync_vdso_time_data(vdata);
 }
+
+void vdso_time_update_aux(struct timekeeper *tk)
+{
+	vsyscall_update_aux_page(tk);
+}
 #endif
 
 /**
@@ -209,10 +234,13 @@ void vdso_time_update_aux(struct timekeeper *tk)
  */
 unsigned long vdso_time_update_begin(void)
 {
-	struct vdso_time_data *vdata = vdso_k_time_data;
 	unsigned long flags = timekeeper_lock_irqsave();
 
-	vdso_write_begin(vdata);
+	__unsafe {
+		struct vdso_time_data *vdata = vdso_k_time_data;
+
+		vdso_write_begin(vdata);
+	}
 	return flags;
 }
 
@@ -226,9 +254,11 @@ unsigned long vdso_time_update_begin(void)
  */
 void vdso_time_update_end(unsigned long flags)
 {
-	struct vdso_time_data *vdata = vdso_k_time_data;
+	__unsafe {
+		struct vdso_time_data *vdata = vdso_k_time_data;
 
-	vdso_write_end(vdata);
-	__arch_sync_vdso_time_data(vdata);
+		vdso_write_end(vdata);
+		__arch_sync_vdso_time_data(vdata);
+	}
 	timekeeper_unlock_irqrestore(flags);
 }

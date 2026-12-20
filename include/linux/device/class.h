@@ -20,60 +20,14 @@
 #include <linux/device/bus.h>
 
 
+struct class;
 struct device;
 struct fwnode_handle;
 
-/**
- * struct class - device classes
- * @name:	Name of the class.
- * @class_groups: Default attributes of this class.
- * @dev_groups:	Default attributes of the devices that belong to the class.
- * @dev_uevent:	Called when a device is added, removed from this class, or a
- *		few other things that generate uevents to add the environment
- *		variables.
- * @devnode:	Callback to provide the devtmpfs.
- * @class_release: Called to release this class.
- * @dev_release: Called to release the device.
- * @shutdown_pre: Called at shut-down time before driver shutdown.
- * @ns_type:	Callbacks so sysfs can determine namespaces.
- * @namespace:	Namespace of the device belongs to this class.
- * @get_ownership: Allows class to specify uid/gid of the sysfs directories
- *		for the devices belonging to the class. Usually tied to
- *		device's namespace.
- * @pm:		The default device power management operations of this class.
- *
- * A class is a higher-level view of a device that abstracts out low-level
- * implementation details. Drivers may see a SCSI disk or an ATA disk, but,
- * at the class level, they are all simply disks. Classes allow user space
- * to work with devices based on what they do, rather than how they are
- * connected or how they work.
- */
-struct class {
-	const char		*name;
-
-	const struct attribute_group	*const *__safec_nullable class_groups;
-	const struct attribute_group	*const *__safec_nullable dev_groups;
-
-	int (*__safec_nullable dev_uevent)(const struct device *dev, struct kobj_uevent_env *env);
-	char *__safec_nullable (*__safec_nullable devnode)(const struct device *dev, umode_t *mode);
-
-	void (*__safec_nullable class_release)(const struct class *class);
-	void (*__safec_nullable dev_release)(struct device *dev);
-
-	int (*__safec_nullable shutdown_pre)(struct device *dev);
-
-	const struct kobj_ns_type_operations *__safec_nullable ns_type;
-	const struct ns_common *(*__safec_nullable namespace)(const struct device *dev);
-
-	void (*__safec_nullable get_ownership)(const struct device *dev, kuid_t *uid, kgid_t *gid);
-
-	const struct dev_pm_ops *__safec_nullable pm;
-};
-
 struct class_dev_iter {
 	struct klist_iter		ki;
-	const struct device_type	*__safec_nullable type;
-	struct subsys_private		*__safec_nullable sp;
+	const struct device_type	*_Unchecked __safec_nullable type;
+	struct subsys_private		*_Unchecked __safec_nullable sp;
 };
 
 int __must_check class_register(const struct class *class);
@@ -127,7 +81,8 @@ static inline struct device *__safec_nullable
 class_find_device_by_of_node(const struct class *class,
 			     const struct device_node *__safec_nullable np)
 {
-	return class_find_device(class, NULL, np, device_match_of_node);
+	return class_find_device(class, NULL, __safec_of_node_data(np),
+				 device_match_of_node);
 }
 
 /**
@@ -140,7 +95,8 @@ static inline struct device *__safec_nullable
 class_find_device_by_fwnode(const struct class *class,
 			    const struct fwnode_handle *__safec_nullable fwnode)
 {
-	return class_find_device(class, NULL, fwnode, device_match_fwnode);
+	return class_find_device(class, NULL, __safec_fwnode_data(fwnode),
+				 device_match_fwnode);
 }
 
 /**
@@ -167,7 +123,8 @@ static inline struct device *__safec_nullable
 class_find_device_by_acpi_dev(const struct class *class,
 			      const struct acpi_device *__safec_nullable adev)
 {
-	return class_find_device(class, NULL, adev, device_match_acpi_dev);
+	return class_find_device(class, NULL, __safec_acpi_dev_data(adev),
+				 device_match_acpi_dev);
 }
 #else
 static inline struct device *__safec_nullable
@@ -213,7 +170,7 @@ static inline void class_remove_file(const struct class *class,
 /* Simple class attribute that is just a static string */
 struct class_attribute_string {
 	struct class_attribute attr;
-	char *str;
+	char *_Unchecked str;
 };
 
 /* Currently read-only only */
@@ -228,7 +185,7 @@ ssize_t show_class_attr_string(const struct class *class, const struct class_att
 
 struct class_interface {
 	struct list_head	node;
-	const struct class	*class;
+	const struct class	*_Unchecked class;
 
 	int (*__safec_nullable add_dev)		(struct device *dev);
 	void (*__safec_nullable remove_dev)	(struct device *dev);
@@ -240,5 +197,55 @@ void class_interface_unregister(struct class_interface *);
 struct class * __must_check class_create(const char *name);
 void class_destroy(const struct class *cls);
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * struct class - device classes
+ * @name:	Name of the class.
+ * @class_groups: Default attributes of this class.
+ * @dev_groups:	Default attributes of the devices that belong to the class.
+ * @dev_uevent:	Called when a device is added, removed from this class, or a
+ *		few other things that generate uevents to add the environment
+ *		variables.
+ * @devnode:	Callback to provide the devtmpfs.
+ * @class_release: Called to release this class.
+ * @dev_release: Called to release the device.
+ * @shutdown_pre: Called at shut-down time before driver shutdown.
+ * @ns_type:	Callbacks so sysfs can determine namespaces.
+ * @namespace:	Namespace of the device belongs to this class.
+ * @get_ownership: Allows class to specify uid/gid of the sysfs directories
+ *		for the devices belonging to the class. Usually tied to
+ *		device's namespace.
+ * @pm:		The default device power management operations of this class.
+ *
+ * A class is a higher-level view of a device that abstracts out low-level
+ * implementation details. Drivers may see a SCSI disk or an ATA disk, but,
+ * at the class level, they are all simply disks. Classes allow user space
+ * to work with devices based on what they do, rather than how they are
+ * connected or how they work.
+ */
+struct class {
+	const char		*name;
+
+	const struct attribute_group	*const *__safec_nullable class_groups;
+	const struct attribute_group	*const *__safec_nullable dev_groups;
+
+	int (*__safec_nullable dev_uevent)(const struct device *dev, struct kobj_uevent_env *env);
+	char *__safec_nullable (*__safec_nullable devnode)(const struct device *dev, umode_t *mode);
+
+	void (*__safec_nullable class_release)(const struct class *class);
+	void (*__safec_nullable dev_release)(struct device *dev);
+
+	int (*__safec_nullable shutdown_pre)(struct device *dev);
+
+	const struct kobj_ns_type_operations *__safec_nullable ns_type;
+	const struct ns_common *(*__safec_nullable namespace)(const struct device *dev);
+
+	void (*__safec_nullable get_ownership)(const struct device *dev, kuid_t *uid, kgid_t *gid);
+
+	const struct dev_pm_ops *__safec_nullable pm;
+};
 
 #endif	/* _DEVICE_CLASS_H_ */

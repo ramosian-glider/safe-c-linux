@@ -40,7 +40,7 @@ enum hrtimer_restart {
  */
 struct hrtimer {
 	struct timerqueue_linked_node	node;
-	struct hrtimer_clock_base	*base;
+	struct hrtimer_clock_base	*_Unchecked base;
 	bool				is_queued;
 	bool				is_rel;
 	bool				is_soft;

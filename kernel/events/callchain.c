@@ -15,18 +15,12 @@
 
 #include "internal.h"
 
-#ifdef __SAFE_C__
-typedef struct perf_callchain_entry *__safec_nullable callchain_entry_ptr_t;
-#endif
+typedef struct perf_callchain_entry *_Unchecked __safec_nullable callchain_entry_ptr_t;
 
 struct callchain_cpus_entries {
 	struct rcu_head			rcu_head;
 	int				nr_cpus;
-#ifdef __SAFE_C__
 	callchain_entry_ptr_t		cpu_entries[] __safec_counted_by(nr_cpus);
-#else
-	struct perf_callchain_entry	*cpu_entries[];
-#endif
 };
 
 int sysctl_perf_event_max_stack __read_mostly = PERF_MAX_STACK_DEPTH;
@@ -54,26 +48,41 @@ static inline size_t perf_callchain_entry__sizeof(void)
 }
 
 static DEFINE_PER_CPU(u8, callchain_recursion[PERF_NR_CONTEXTS]);
-static atomic_t nr_callchain_events;
+__unsafe static atomic_t nr_callchain_events;
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex callchain_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(callchain_mutex.wait_lock),
+	.first_waiter = NULL
+	__DEBUG_MUTEX_INITIALIZER(callchain_mutex)
+	__DEP_MAP_MUTEX_INITIALIZER(callchain_mutex)
+};
+#else
 static DEFINE_MUTEX(callchain_mutex);
+#endif
+#ifdef __SAFE_C__
+struct safec_callchain_state {
+	struct callchain_cpus_entries *_Unchecked __safec_nullable cpus_entries;
+};
+__unsafe static struct safec_callchain_state callchain_state;
+#else
 static struct callchain_cpus_entries *__safec_nullable callchain_cpus_entries;
+#endif
 
-static inline struct callchain_cpus_entries *__safec_nullable
+__unsafe static inline struct callchain_cpus_entries *__safec_nullable
 alloc_callchain_cpus_entries(int nr_cpus)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		struct callchain_cpus_entries *__safec_nullable entries;
-		size_t size = offsetof(struct callchain_cpus_entries,
-				       cpu_entries[nr_cpus]);
+	struct callchain_cpus_entries *__safec_nullable entries;
+	size_t size = offsetof(struct callchain_cpus_entries, cpu_entries) +
+		      (size_t)nr_cpus * sizeof(callchain_entry_ptr_t);
 
-		entries = __unsafe_forge_single(
-			struct callchain_cpus_entries *__safec_nullable,
-			kzalloc(size, GFP_KERNEL));
-		if (entries)
-			entries->nr_cpus = nr_cpus;
-		return entries;
-	}
+	entries = __unsafe_forge_single(
+		struct callchain_cpus_entries *__safec_nullable,
+		kzalloc(size, GFP_KERNEL));
+	if (entries)
+		entries->nr_cpus = nr_cpus;
+	return entries;
 #else
 	size_t size = offsetof(struct callchain_cpus_entries, cpu_entries[nr_cpus]);
 	struct callchain_cpus_entries *entries = kzalloc(size, GFP_KERNEL);
@@ -84,28 +93,76 @@ alloc_callchain_cpus_entries(int nr_cpus)
 #endif
 }
 
-static inline struct perf_callchain_entry *__safec_nullable
+__unsafe static inline struct perf_callchain_entry *__safec_nullable
 alloc_callchain_cpu_entry(size_t size, int node)
 {
-	__unsafe {
-		return __unsafe_forge_single(
-			struct perf_callchain_entry *__safec_nullable,
-			kmalloc_node(size, GFP_KERNEL, node));
-	}
+	return __unsafe_forge_single(
+		struct perf_callchain_entry *__safec_nullable,
+		kmalloc_node(size, GFP_KERNEL, node));
 }
 
-static inline struct perf_callchain_entry *
+__unsafe static inline struct perf_callchain_entry *
 callchain_entry_at(struct perf_callchain_entry *base, int rctx)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(
-			struct perf_callchain_entry *,
-			(unsigned long)base +
-				rctx * perf_callchain_entry__sizeof());
-	}
+	return __unsafe_forge_single(
+		struct perf_callchain_entry *,
+		(unsigned long)base +
+			rctx * perf_callchain_entry__sizeof());
 #else
 	return ((void *)base) + (rctx * perf_callchain_entry__sizeof());
+#endif
+}
+
+__unsafe static __always_inline struct perf_callchain_entry *__single __safec_nullable
+__safec_get_cpu_entry(struct callchain_cpus_entries *__safec_nullable entries, int cpu)
+{
+	return (struct perf_callchain_entry *__single __safec_nullable)
+		entries->cpu_entries[cpu];
+}
+
+__unsafe static __always_inline void
+__safec_set_cpu_entry(struct callchain_cpus_entries *__safec_nullable entries, int cpu,
+		      struct perf_callchain_entry *__safec_nullable entry)
+{
+	entries->cpu_entries[cpu] = (callchain_entry_ptr_t)entry;
+}
+
+__unsafe static __always_inline struct callchain_cpus_entries *__safec_nullable
+__safec_take_cpus_entries(void)
+{
+#ifdef __SAFE_C__
+	struct callchain_cpus_entries *__safec_nullable entries =
+		(struct callchain_cpus_entries *__safec_nullable)
+			callchain_state.cpus_entries;
+	RCU_INIT_POINTER(callchain_state.cpus_entries, NULL);
+	return entries;
+#else
+	struct callchain_cpus_entries *entries = callchain_cpus_entries;
+	RCU_INIT_POINTER(callchain_cpus_entries, NULL);
+	return entries;
+#endif
+}
+
+__unsafe static __always_inline void
+__safec_assign_cpus_entries(struct callchain_cpus_entries *__safec_nullable entries)
+{
+#ifdef __SAFE_C__
+	rcu_assign_pointer(callchain_state.cpus_entries,
+			   (struct callchain_cpus_entries *_Unchecked)entries);
+#else
+	rcu_assign_pointer(callchain_cpus_entries, entries);
+#endif
+}
+
+__unsafe static __always_inline struct callchain_cpus_entries *__safec_nullable
+__safec_deref_cpus_entries(void)
+{
+#ifdef __SAFE_C__
+	return (struct callchain_cpus_entries *__safec_nullable)
+		rcu_dereference(callchain_state.cpus_entries);
+#else
+	return rcu_dereference(callchain_cpus_entries);
 #endif
 }
 
@@ -127,35 +184,68 @@ void perf_callchain_user(struct perf_callchain_entry_ctx *entry,
 }
 #endif
 
+__unsafe static __always_inline struct callchain_cpus_entries *
+__safec_rcu_to_entries(struct rcu_head *head)
+{
+	return container_of(head, struct callchain_cpus_entries, rcu_head);
+}
+
+__unsafe static __always_inline void
+__safec_kfree_entries(struct callchain_cpus_entries *entries)
+{
+	kfree(entries);
+}
+
 static void release_callchain_buffers_rcu(struct rcu_head *head)
 {
 	struct callchain_cpus_entries *entries;
 	int cpu;
 
-	entries = container_of(head, struct callchain_cpus_entries, rcu_head);
+	entries = __safec_rcu_to_entries(head);
 
 	for_each_possible_cpu(cpu) {
 		struct perf_callchain_entry *__single __safec_nullable entry =
-			entries->cpu_entries[cpu];
+			__safec_get_cpu_entry(entries, cpu);
 
 		if (entry)
 			kfree(entry);
 	}
 
-	kfree(entries);
+	__safec_kfree_entries(entries);
 }
 
-static void release_callchain_buffers(void)
+__unsafe static __always_inline void
+__safec_callchain_enter_ctx(struct perf_callchain_entry_ctx *ctx,
+			    struct perf_callchain_entry *entry,
+			    u32 max_stack)
+{
+	ctx->entry		= entry;
+	ctx->max_stack		= max_stack;
+	ctx->nr			= entry->nr = 0;
+	ctx->contexts		= 0;
+	ctx->contexts_maxed	= false;
+}
+
+__unsafe static __always_inline int __safec_get_callchain_recursion(void)
+{
+	return get_recursion_context(this_cpu_ptr(callchain_recursion));
+}
+
+__unsafe static __always_inline void __safec_put_callchain_recursion(int rctx)
+{
+	put_recursion_context(this_cpu_ptr(callchain_recursion), rctx);
+}
+
+__unsafe static __always_inline void __safec_release_callchain_buffers(void)
 {
 	struct callchain_cpus_entries *__safec_nullable entries;
 
-	entries = callchain_cpus_entries;
-	RCU_INIT_POINTER(callchain_cpus_entries, NULL);
+	entries = __safec_take_cpus_entries();
 	if (entries)
 		call_rcu(&entries->rcu_head, release_callchain_buffers_rcu);
 }
 
-static int alloc_callchain_buffers(void)
+__unsafe static int __safec_alloc_callchain_buffers(void)
 {
 	int cpu;
 	int size;
@@ -173,20 +263,21 @@ static int alloc_callchain_buffers(void)
 	size = perf_callchain_entry__sizeof() * PERF_NR_CONTEXTS;
 
 	for_each_possible_cpu(cpu) {
-		entries->cpu_entries[cpu] =
+		struct perf_callchain_entry *__safec_nullable entry =
 			alloc_callchain_cpu_entry(size, cpu_to_node(cpu));
-		if (!entries->cpu_entries[cpu])
+		if (!entry)
 			goto fail;
+		__safec_set_cpu_entry(entries, cpu, entry);
 	}
 
-	rcu_assign_pointer(callchain_cpus_entries, entries);
+	__safec_assign_cpus_entries(entries);
 
 	return 0;
 
 fail:
 	for_each_possible_cpu(cpu) {
 		struct perf_callchain_entry *__single __safec_nullable entry =
-			entries->cpu_entries[cpu];
+			__safec_get_cpu_entry(entries, cpu);
 
 		if (entry)
 			kfree(entry);
@@ -194,6 +285,16 @@ fail:
 	kfree(entries);
 
 	return -ENOMEM;
+}
+
+static void release_callchain_buffers(void)
+{
+	__safec_release_callchain_buffers();
+}
+
+static int alloc_callchain_buffers(void)
+{
+	return __safec_alloc_callchain_buffers();
 }
 
 int get_callchain_buffers(int event_max_stack)
@@ -240,26 +341,26 @@ void put_callchain_buffers(void)
 	}
 }
 
-struct perf_callchain_entry *get_callchain_entry(int *rctx)
+__unsafe struct perf_callchain_entry *get_callchain_entry(int *rctx)
 {
 	int cpu;
 	struct callchain_cpus_entries *__safec_nullable entries;
 	struct perf_callchain_entry *__safec_nullable entry;
 
-	*rctx = get_recursion_context(this_cpu_ptr(callchain_recursion));
+	*rctx = __safec_get_callchain_recursion();
 	if (*rctx == -1)
 		return NULL;
 
-	entries = rcu_dereference(callchain_cpus_entries);
+	entries = __safec_deref_cpus_entries();
 	if (!entries) {
-		put_recursion_context(this_cpu_ptr(callchain_recursion), *rctx);
+		__safec_put_callchain_recursion(*rctx);
 		return NULL;
 	}
 
 	cpu = smp_processor_id();
-	entry = entries->cpu_entries[cpu];
+	entry = __safec_get_cpu_entry(entries, cpu);
 	if (!entry) {
-		put_recursion_context(this_cpu_ptr(callchain_recursion), *rctx);
+		__safec_put_callchain_recursion(*rctx);
 		return NULL;
 	}
 
@@ -269,7 +370,7 @@ struct perf_callchain_entry *get_callchain_entry(int *rctx)
 void
 put_callchain_entry(int rctx)
 {
-	put_recursion_context(this_cpu_ptr(callchain_recursion), rctx);
+	__safec_put_callchain_recursion(rctx);
 }
 
 static void fixup_uretprobe_trampoline_entries(struct perf_callchain_entry *entry,
@@ -310,13 +411,55 @@ static void fixup_uretprobe_trampoline_entries(struct perf_callchain_entry *entr
 #endif
 }
 
-struct perf_callchain_entry *
+__unsafe static __always_inline void
+__safec_store_context(struct perf_callchain_entry_ctx *ctx, u64 ip)
+{
+	perf_callchain_store_context(ctx, ip);
+}
+
+__unsafe static __always_inline void
+__safec_callchain_user_block(struct perf_callchain_entry_ctx *ctx,
+			     struct perf_callchain_entry *entry,
+			     struct pt_regs *__safec_nullable regs,
+			     u64 defer_cookie, bool add_mark)
+{
+	int start_entry_idx;
+
+	if (!regs || !user_mode(regs)) {
+		if (!is_user_task(current))
+			return;
+		regs = task_pt_regs(current);
+		if (!regs)
+			return;
+	}
+
+	if (defer_cookie) {
+		/*
+		 * Foretell the coming of PERF_RECORD_CALLCHAIN_DEFERRED
+		 * which can be stitched to this one, and add
+		 * the cookie after it (it will be cut off when the
+		 * user stack is copied to the callchain).
+		 */
+		__safec_store_context(ctx, PERF_CONTEXT_USER_DEFERRED);
+		__safec_store_context(ctx, defer_cookie);
+		return;
+	}
+
+	if (add_mark)
+		__safec_store_context(ctx, PERF_CONTEXT_USER);
+
+	start_entry_idx = entry->nr;
+	perf_callchain_user(ctx, regs);
+	fixup_uretprobe_trampoline_entries(entry, start_entry_idx);
+}
+
+__unsafe struct perf_callchain_entry *
 get_perf_callchain(struct pt_regs *regs, bool kernel, bool user,
 		   u32 max_stack, bool crosstask, bool add_mark, u64 defer_cookie)
 {
 	struct perf_callchain_entry *entry;
 	struct perf_callchain_entry_ctx ctx;
-	int rctx, start_entry_idx;
+	int rctx;
 
 	/* crosstask is not supported for user stacks */
 	if (crosstask && user && !kernel)
@@ -326,84 +469,63 @@ get_perf_callchain(struct pt_regs *regs, bool kernel, bool user,
 	if (!entry)
 		return NULL;
 
-	ctx.entry		= entry;
-	ctx.max_stack		= max_stack;
-	ctx.nr			= entry->nr = 0;
-	ctx.contexts		= 0;
-	ctx.contexts_maxed	= false;
+	__safec_callchain_enter_ctx(&ctx, entry, max_stack);
 
 	if (kernel && regs && !user_mode(regs)) {
 		if (add_mark)
-			perf_callchain_store_context(&ctx, PERF_CONTEXT_KERNEL);
+			__safec_store_context(&ctx, PERF_CONTEXT_KERNEL);
 		perf_callchain_kernel(&ctx, regs);
 	}
 
-	if (user && !crosstask) {
-		if (!regs || !user_mode(regs)) {
-			if (!is_user_task(current))
-				goto exit_put;
-			regs = task_pt_regs(current);
-			if (!regs)
-				goto exit_put;
-		}
+	if (user && !crosstask)
+		__safec_callchain_user_block(&ctx, entry, regs, defer_cookie,
+					     add_mark);
 
-		if (defer_cookie) {
-			/*
-			 * Foretell the coming of PERF_RECORD_CALLCHAIN_DEFERRED
-			 * which can be stitched to this one, and add
-			 * the cookie after it (it will be cut off when the
-			 * user stack is copied to the callchain).
-			 */
-			perf_callchain_store_context(&ctx, PERF_CONTEXT_USER_DEFERRED);
-			perf_callchain_store_context(&ctx, defer_cookie);
-			goto exit_put;
-		}
-
-		if (add_mark)
-			perf_callchain_store_context(&ctx, PERF_CONTEXT_USER);
-
-		start_entry_idx = entry->nr;
-		perf_callchain_user(&ctx, regs);
-		fixup_uretprobe_trampoline_entries(entry, start_entry_idx);
-	}
-
-exit_put:
 	put_callchain_entry(rctx);
 
 	return entry;
 }
 
-static inline int *callchain_sysctl_data(void *data)
+__unsafe static inline int *__safec_nullable
+callchain_sysctl_data(const struct ctl_table *table)
 {
-	__unsafe {
-		return __unsafe_forge_single(int *, data);
-	}
+	return __unsafe_forge_single(int *__safec_nullable, table->data);
+}
+
+__unsafe static __always_inline int
+__safec_proc_dointvec_minmax(const struct ctl_table *table, int *new_value,
+			     int write, void *buffer, size_t *lenp,
+			     loff_t *ppos)
+{
+	struct ctl_table new_table = *table;
+
+	new_table.data = new_value;
+	return proc_dointvec_minmax(&new_table, write, buffer, lenp, ppos);
 }
 
 static int perf_event_max_stack_handler(const struct ctl_table *table, int write,
 					void *buffer, size_t *lenp, loff_t *ppos)
 {
 #ifdef __SAFE_C__
-	int *__single value;
+	int *__single __safec_nullable value = callchain_sysctl_data(table);
+	int new_value, ret;
+
+	if (!value)
+		return -EINVAL;
 #else
 	int *value = table->data;
-#endif
 	int new_value, ret;
 	struct ctl_table new_table = *table;
-
-#ifdef __SAFE_C__
-	{
-		void *__single __safec_nullable data = table->data;
-
-		if (!data)
-			return -EINVAL;
-		value = callchain_sysctl_data(data);
-	}
 #endif
 	new_value = *value;
 
+#ifdef __SAFE_C__
+	ret = __safec_proc_dointvec_minmax(table, &new_value, write, buffer,
+					   lenp, ppos);
+#else
 	new_table.data = &new_value;
 	ret = proc_dointvec_minmax(&new_table, write, buffer, lenp, ppos);
+#endif
 	if (ret || !write)
 		return ret;
 

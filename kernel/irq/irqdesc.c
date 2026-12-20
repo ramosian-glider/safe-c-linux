@@ -413,7 +413,7 @@ static int __init irq_sysfs_init(void)
 
 	/* Prevent concurrent irq alloc/free */
 	guard(mutex)(&sparse_irq_lock);
-	irq_kobj_base = kobject_create_and_add("irq", kernel_kobj);
+	__unsafe { irq_kobj_base = kobject_create_and_add("irq", kernel_kobj); }
 	if (!irq_kobj_base)
 		return -ENOMEM;
 

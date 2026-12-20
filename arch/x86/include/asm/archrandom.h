@@ -17,28 +17,24 @@
 
 /* Unconditional execution of RDRAND and RDSEED */
 
-static inline bool __must_check rdrand_long(unsigned long *v)
+__unsafe static inline bool __must_check rdrand_long(unsigned long *v)
 {
 	bool ok;
 	unsigned int retry = RDRAND_RETRY_LOOPS;
 	do {
-		__unsafe {
-			asm volatile("rdrand %[out]"
-				     : "=@ccc" (ok), [out] "=r" (*v));
-		}
+		asm volatile("rdrand %[out]"
+			     : "=@ccc" (ok), [out] "=r" (*v));
 		if (ok)
 			return true;
 	} while (--retry);
 	return false;
 }
 
-static inline bool __must_check rdseed_long(unsigned long *v)
+__unsafe static inline bool __must_check rdseed_long(unsigned long *v)
 {
 	bool ok;
-	__unsafe {
-		asm volatile("rdseed %[out]"
-			     : "=@ccc" (ok), [out] "=r" (*v));
-	}
+	asm volatile("rdseed %[out]"
+		     : "=@ccc" (ok), [out] "=r" (*v));
 	return ok;
 }
 

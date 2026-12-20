@@ -69,7 +69,7 @@
 /* A complete grace period count */
 #define RCU_SEQ_GP (RCU_SEQ_STATE_MASK + 1)
 
-extern int sysctl_sched_rt_runtime;
+extern int sysctl_sched_rt_runtime __unsafe;
 
 /*
  * Return the counter portion of a sequence number previously returned
@@ -279,14 +279,16 @@ static inline bool rcu_barrier_cb_is_done(struct rcu_head *rhp)
 	return rhp->next == rhp;
 }
 
-extern int rcu_cpu_stall_suppress_at_boot;
+extern int rcu_cpu_stall_suppress_at_boot __unsafe;
 
 static inline bool rcu_stall_is_suppressed_at_boot(void)
 {
-	return rcu_cpu_stall_suppress_at_boot && !rcu_inkernel_boot_has_ended();
+	__unsafe {
+		return rcu_cpu_stall_suppress_at_boot && !rcu_inkernel_boot_has_ended();
+	}
 }
 
-extern int rcu_cpu_stall_notifiers;
+extern int rcu_cpu_stall_notifiers __unsafe;
 
 #ifdef CONFIG_RCU_STALL_COMMON
 

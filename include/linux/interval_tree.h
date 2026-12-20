@@ -52,7 +52,7 @@ interval_tree_iter_next(struct interval_tree_node *node,
  */
 struct interval_tree_span_iter {
 	/* private: not for use by the caller */
-	struct interval_tree_node *nodes[2];
+	struct interval_tree_node *_Unchecked nodes[2];
 	unsigned long first_index;
 	unsigned long last_index;
 

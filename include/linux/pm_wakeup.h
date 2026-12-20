@@ -41,11 +41,11 @@ struct wake_irq;
  * @autosleep_enabled: Autosleep is active, so update @prevent_sleep_time.
  */
 struct wakeup_source {
-	const char 		*name;
+	const char 		*_Unchecked name;
 	int			id;
 	struct list_head	entry;
 	spinlock_t		lock;
-	struct wake_irq		*wakeirq;
+	struct wake_irq		*_Unchecked wakeirq;
 	struct timer_list	timer;
 	unsigned long		timer_expires;
 	ktime_t total_time;
@@ -58,7 +58,7 @@ struct wakeup_source {
 	unsigned long		relax_count;
 	unsigned long		expire_count;
 	unsigned long		wakeup_count;
-	struct device		*dev;
+	struct device		*_Unchecked dev;
 	bool			active:1;
 	bool			autosleep_enabled:1;
 };

@@ -9,7 +9,7 @@
 /* Included from linux/ktime.h */
 
 void timekeeping_init(void);
-extern int timekeeping_suspended;
+extern int timekeeping_suspended __unsafe;
 
 /* Architecture timer tick functions: */
 extern void legacy_timer_tick(unsigned long ticks);
@@ -369,7 +369,7 @@ extern void ktime_get_snapshot_id(clockid_t clock_id, struct system_time_snapsho
 /*
  * Persistent clock related interfaces
  */
-extern int persistent_clock_is_local;
+extern int persistent_clock_is_local __unsafe;
 
 extern void read_persistent_clock64(struct timespec64 *ts);
 void read_persistent_wall_and_boot_offset(struct timespec64 *wall_clock,

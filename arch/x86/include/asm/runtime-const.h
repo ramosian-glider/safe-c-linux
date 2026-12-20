@@ -119,33 +119,31 @@
  * when the text section hasn't been marked RO, and before the text
  * has ever been executed.
  */
-static inline void __runtime_fixup_ptr(void *where, unsigned long val)
+__unsafe static inline void __runtime_fixup_ptr(void *where, unsigned long val)
 {
-	__unsafe { *(unsigned long *)where = val; }
+	*(unsigned long *)where = val;
 }
 
-static inline void __runtime_fixup_shift(void *where, unsigned long val)
+__unsafe static inline void __runtime_fixup_shift(void *where, unsigned long val)
 {
-	__unsafe { *(unsigned char *)where = val; }
+	*(unsigned char *)where = val;
 }
 
-static inline void __runtime_fixup_mask(void *where, unsigned long val)
+__unsafe static inline void __runtime_fixup_mask(void *where, unsigned long val)
 {
-	__unsafe { *(unsigned int *)where = val; }
+	*(unsigned int *)where = val;
 }
 
 #ifdef __SAFE_C__
-static inline void runtime_const_fixup(void (*fn)(void *, unsigned long),
+__unsafe static inline void runtime_const_fixup(void (*fn)(void *, unsigned long),
 	unsigned long val, s32 *__unsafe_indexable start, s32 *__unsafe_indexable end)
 {
-	__unsafe {
-		s32 *__unsafe_indexable p = start;
-		s32 *__unsafe_indexable e = end;
+	s32 *__unsafe_indexable p = start;
+	s32 *__unsafe_indexable e = end;
 
-		while (p < e) {
-			fn(__unsafe_forge_single(void *, (unsigned long)p + *p), val);
-			p++;
-		}
+	while (p < e) {
+		fn(__unsafe_forge_single(void *, (unsigned long)p + *p), val);
+		p++;
 	}
 }
 #else

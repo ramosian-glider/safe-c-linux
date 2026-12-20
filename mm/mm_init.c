@@ -246,7 +246,7 @@ __initcall(mm_compute_batch_init);
 
 static int __init mm_sysfs_init(void)
 {
-	mm_kobj = kobject_create_and_add("mm", kernel_kobj);
+	__unsafe { mm_kobj = kobject_create_and_add("mm", kernel_kobj); }
 	if (!mm_kobj)
 		return -ENOMEM;
 
@@ -428,16 +428,18 @@ static void __init find_zone_movable_pfns_for_nodes(void)
 	 * options.
 	 */
 	if (movable_node_is_enabled()) {
-		for_each_mem_region(r) {
-			if (!memblock_is_hotpluggable(r))
-				continue;
+		__unsafe {
+			for_each_mem_region(r) {
+				if (!memblock_is_hotpluggable(r))
+					continue;
 
-			nid = memblock_get_region_node(r);
+				nid = memblock_get_region_node(r);
 
-			usable_startpfn = memblock_region_memory_base_pfn(r);
-			zone_movable_pfn[nid] = zone_movable_pfn[nid] ?
-				min(usable_startpfn, zone_movable_pfn[nid]) :
-				usable_startpfn;
+				usable_startpfn = memblock_region_memory_base_pfn(r);
+				zone_movable_pfn[nid] = zone_movable_pfn[nid] ?
+					min(usable_startpfn, zone_movable_pfn[nid]) :
+					usable_startpfn;
+			}
 		}
 
 		goto out2;
@@ -459,22 +461,24 @@ static void __init find_zone_movable_pfns_for_nodes(void)
 			goto out;
 		}
 
-		for_each_mem_region(r) {
-			if (memblock_is_mirror(r))
-				continue;
+		__unsafe {
+			for_each_mem_region(r) {
+				if (memblock_is_mirror(r))
+					continue;
 
-			nid = memblock_get_region_node(r);
+				nid = memblock_get_region_node(r);
 
-			usable_startpfn = memblock_region_memory_base_pfn(r);
+				usable_startpfn = memblock_region_memory_base_pfn(r);
 
-			if (usable_startpfn < PHYS_PFN(SZ_4G)) {
-				mem_below_4gb_not_mirrored = true;
-				continue;
+				if (usable_startpfn < PHYS_PFN(SZ_4G)) {
+					mem_below_4gb_not_mirrored = true;
+					continue;
+				}
+
+				zone_movable_pfn[nid] = zone_movable_pfn[nid] ?
+					min(usable_startpfn, zone_movable_pfn[nid]) :
+					usable_startpfn;
 			}
-
-			zone_movable_pfn[nid] = zone_movable_pfn[nid] ?
-				min(usable_startpfn, zone_movable_pfn[nid]) :
-				usable_startpfn;
 		}
 
 		if (mem_below_4gb_not_mirrored)
@@ -1403,17 +1407,19 @@ static void __init calc_nr_kernel_pages(void)
 
 	int dummy_nid;
 
-	for_each_free_mem_range(u, NUMA_NO_NODE, MEMBLOCK_NONE, &start_addr, &end_addr, &dummy_nid) {
-		start_pfn = PFN_UP(start_addr);
-		end_pfn   = PFN_DOWN(end_addr);
+	__unsafe {
+		for_each_free_mem_range(u, NUMA_NO_NODE, MEMBLOCK_NONE, &start_addr, &end_addr, &dummy_nid) {
+			start_pfn = PFN_UP(start_addr);
+			end_pfn   = PFN_DOWN(end_addr);
 
-		if (start_pfn < end_pfn) {
-			nr_all_pages += end_pfn - start_pfn;
+			if (start_pfn < end_pfn) {
+				nr_all_pages += end_pfn - start_pfn;
 #ifdef CONFIG_HIGHMEM
-			start_pfn = clamp(start_pfn, 0, high_zone_low);
-			end_pfn = clamp(end_pfn, 0, high_zone_low);
+				start_pfn = clamp(start_pfn, 0, high_zone_low);
+				end_pfn = clamp(end_pfn, 0, high_zone_low);
 #endif
-			nr_kernel_pages += end_pfn - start_pfn;
+				nr_kernel_pages += end_pfn - start_pfn;
+			}
 		}
 	}
 }

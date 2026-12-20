@@ -21,13 +21,13 @@ extern void wake_up_if_idle(int cpu);
 
 #ifdef _ASM_GENERIC_BITOPS_INSTRUMENTED_ATOMIC_H
 
-static __always_inline void __current_set_polling(void)
+__unsafe static __always_inline void __current_set_polling(void)
 {
 	arch_set_bit(TIF_POLLING_NRFLAG,
 		     (unsigned long *)(&current_thread_info()->flags));
 }
 
-static __always_inline void __current_clr_polling(void)
+__unsafe static __always_inline void __current_clr_polling(void)
 {
 	arch_clear_bit(TIF_POLLING_NRFLAG,
 		       (unsigned long *)(&current_thread_info()->flags));
@@ -35,13 +35,13 @@ static __always_inline void __current_clr_polling(void)
 
 #else
 
-static __always_inline void __current_set_polling(void)
+__unsafe static __always_inline void __current_set_polling(void)
 {
 	set_bit(TIF_POLLING_NRFLAG,
 		(unsigned long *)(&current_thread_info()->flags));
 }
 
-static __always_inline void __current_clr_polling(void)
+__unsafe static __always_inline void __current_clr_polling(void)
 {
 	clear_bit(TIF_POLLING_NRFLAG,
 		  (unsigned long *)(&current_thread_info()->flags));

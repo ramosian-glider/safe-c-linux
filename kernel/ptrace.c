@@ -49,25 +49,33 @@
  * capability on every access, without re-running LSM hooks or
  * cred_cap_issubset() checks performed at attach time.
  */
-bool ptracer_access_allowed(struct task_struct *tsk)
+__unsafe static __always_inline bool
+__safec_ptracer_access_allowed(struct task_struct *tsk)
 {
 	const struct task_exec_state *es;
+	bool ret;
 
-	guard(rcu)();
-	if (ptrace_parent(tsk) != current)
+	rcu_read_lock();
+	if (ptrace_parent(tsk) != current) {
+		rcu_read_unlock();
 		return false;
+	}
 	es = task_exec_state_rcu(tsk);
-	return READ_ONCE(es->dumpable) == TASK_DUMPABLE_OWNER ||
-	       ptracer_capable(tsk, es->user_ns);
+	ret = READ_ONCE(es->dumpable) == TASK_DUMPABLE_OWNER ||
+	      ptracer_capable(tsk, es->user_ns);
+	rcu_read_unlock();
+	return ret;
 }
 
-/*
- * Access another process' address space via ptrace.
- * Source/target buffer must be kernel space,
- * Do not walk the page table directly, use get_user_pages
- */
-int ptrace_access_vm(struct task_struct *tsk, unsigned long addr,
-		     void *buf, int len, unsigned int gup_flags)
+bool ptracer_access_allowed(struct task_struct *tsk)
+{
+	return __safec_ptracer_access_allowed(tsk);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_ptrace_access_vm_impl(struct task_struct *tsk, unsigned long addr,
+			      void *buf, int len, unsigned int gup_flags)
 {
 	struct mm_struct *mm;
 	int ret = 0;
@@ -82,15 +90,65 @@ int ptrace_access_vm(struct task_struct *tsk, unsigned long addr,
 
 	return ret;
 }
+#endif
 
+/*
+ * Access another process' address space via ptrace.
+ * Source/target buffer must be kernel space,
+ * Do not walk the page table directly, use get_user_pages
+ */
+int ptrace_access_vm(struct task_struct *tsk, unsigned long addr,
+		     void *buf, int len, unsigned int gup_flags)
+{
+#ifdef __SAFE_C__
+	return __safec_ptrace_access_vm_impl(tsk, addr, buf, len, gup_flags);
+#else
+	struct mm_struct *mm;
+	int ret = 0;
+
+	mm = get_task_mm(tsk);
+	if (!mm)
+		return 0;
+
+	if (ptracer_access_allowed(tsk))
+		ret = access_remote_vm(mm, addr, buf, len, gup_flags);
+	mmput(mm);
+
+	return ret;
+#endif
+}
+
+__unsafe static __always_inline void
+__safec_bug_on_ptrace_entry(const struct task_struct *child)
+{
+	BUG_ON(!list_empty(&child->ptrace_entry));
+}
+
+__unsafe static __always_inline void
+__safec_set_ptracer_cred(struct task_struct *child,
+			 const struct cred *ptracer_cred)
+{
+	child->ptracer_cred = get_cred(ptracer_cred);
+}
 
 void __ptrace_link(struct task_struct *child, struct task_struct *new_parent,
 		   const struct cred *ptracer_cred)
 {
-	BUG_ON(!list_empty(&child->ptrace_entry));
+	__safec_bug_on_ptrace_entry(child);
 	list_add(&child->ptrace_entry, &new_parent->ptraced);
 	child->parent = new_parent;
+#ifdef __SAFE_C__
+	__safec_set_ptracer_cred(child, ptracer_cred);
+#else
 	child->ptracer_cred = get_cred(ptracer_cred);
+#endif
+}
+
+__unsafe static __always_inline void
+__safec_ptrace_link_current(struct task_struct *child,
+			    struct task_struct *new_parent)
+{
+	__ptrace_link(child, new_parent, current_cred());
 }
 
 /*
@@ -101,7 +159,7 @@ void __ptrace_link(struct task_struct *child, struct task_struct *new_parent,
  */
 static void ptrace_link(struct task_struct *child, struct task_struct *new_parent)
 {
-	__ptrace_link(child, new_parent, current_cred());
+	__safec_ptrace_link_current(child, new_parent);
 }
 
 /**
@@ -132,10 +190,54 @@ static void ptrace_link(struct task_struct *child, struct task_struct *new_paren
  * CONTEXT:
  * write_lock_irq(tasklist_lock)
  */
-void __ptrace_unlink(struct task_struct *child)
+__unsafe static __always_inline void
+__safec_bug_on_not_ptraced(const struct task_struct *child)
+{
+	BUG_ON(!child->ptrace);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_unlink_ptracer_cred(struct task_struct *child)
 {
 	const struct cred *old_cred;
-	BUG_ON(!child->ptrace);
+
+	old_cred = child->ptracer_cred;
+	child->ptracer_cred = NULL;
+	put_cred(old_cred);
+}
+
+static __always_inline void
+__safec_lock_task_siglock(struct task_struct *task)
+{
+	__unsafe { spin_lock(&task->sighand->siglock); }
+}
+
+static __always_inline void
+__safec_unlock_task_siglock(struct task_struct *task)
+{
+	__unsafe { spin_unlock(&task->sighand->siglock); }
+}
+
+static __always_inline bool
+__safec_signal_stop_active(const struct task_struct *child)
+{
+	bool active;
+
+	__unsafe {
+		active = child->signal->flags & SIGNAL_STOP_STOPPED ||
+			 child->signal->group_stop_count;
+	}
+	return active;
+}
+#endif
+
+void __ptrace_unlink(struct task_struct *child)
+{
+#ifndef __SAFE_C__
+	const struct cred *old_cred;
+#endif
+	__safec_bug_on_not_ptraced(child);
 
 	clear_task_syscall_work(child, SYSCALL_TRACE);
 #if defined(CONFIG_GENERIC_ENTRY) || defined(TIF_SYSCALL_EMU)
@@ -144,11 +246,17 @@ void __ptrace_unlink(struct task_struct *child)
 
 	child->parent = child->real_parent;
 	list_del_init(&child->ptrace_entry);
+#ifdef __SAFE_C__
+	__safec_unlink_ptracer_cred(child);
+
+	__safec_lock_task_siglock(child);
+#else
 	old_cred = child->ptracer_cred;
 	child->ptracer_cred = NULL;
 	put_cred(old_cred);
 
 	spin_lock(&child->sighand->siglock);
+#endif
 	child->ptrace = 0;
 	/*
 	 * Clear all pending traps and TRAPPING.  TRAPPING should be
@@ -162,8 +270,12 @@ void __ptrace_unlink(struct task_struct *child)
 	 * @child isn't dead.
 	 */
 	if (!(child->flags & PF_EXITING) &&
+#ifdef __SAFE_C__
+	    __safec_signal_stop_active(child))
+#else
 	    (child->signal->flags & SIGNAL_STOP_STOPPED ||
 	     child->signal->group_stop_count))
+#endif
 		child->jobctl |= JOBCTL_STOP_PENDING;
 
 	/*
@@ -175,7 +287,11 @@ void __ptrace_unlink(struct task_struct *child)
 	if (child->jobctl & JOBCTL_STOP_PENDING || task_is_traced(child))
 		ptrace_signal_wake_up(child, true);
 
+#ifdef __SAFE_C__
+	__safec_unlock_task_siglock(child);
+#else
 	spin_unlock(&child->sighand->siglock);
+#endif
 }
 
 static bool looks_like_a_spurious_pid(struct task_struct *task)
@@ -199,6 +315,18 @@ static bool looks_like_a_spurious_pid(struct task_struct *task)
  * A task is switched to this state while a ptrace operation is in progress;
  * such that the ptrace operation is uninterruptible.
  */
+static __always_inline void
+__safec_lock_task_siglock_irq(struct task_struct *task)
+{
+	__unsafe { spin_lock_irq(&task->sighand->siglock); }
+}
+
+static __always_inline void
+__safec_unlock_task_siglock_irq(struct task_struct *task)
+{
+	__unsafe { spin_unlock_irq(&task->sighand->siglock); }
+}
+
 static bool ptrace_freeze_traced(struct task_struct *task)
 {
 	bool ret = false;
@@ -207,13 +335,13 @@ static bool ptrace_freeze_traced(struct task_struct *task)
 	if (task->jobctl & JOBCTL_LISTENING)
 		return ret;
 
-	spin_lock_irq(&task->sighand->siglock);
+	__safec_lock_task_siglock_irq(task);
 	if (task_is_traced(task) && !looks_like_a_spurious_pid(task) &&
 	    !__fatal_signal_pending(task)) {
 		task->jobctl |= JOBCTL_PTRACE_FROZEN;
 		ret = true;
 	}
-	spin_unlock_irq(&task->sighand->siglock);
+	__safec_unlock_task_siglock_irq(task);
 
 	return ret;
 }
@@ -254,6 +382,12 @@ static void ptrace_unfreeze_traced(struct task_struct *task)
  * RETURNS:
  * 0 on success, -ESRCH if %child is not ready.
  */
+__unsafe static __always_inline bool
+__safec_child_traced_by_current(const struct task_struct *child)
+{
+	return child->ptrace && child->parent == current;
+}
+
 static int ptrace_check_attach(struct task_struct *child, bool ignore_state)
 {
 	int ret = -ESRCH;
@@ -266,7 +400,7 @@ static int ptrace_check_attach(struct task_struct *child, bool ignore_state)
 	 * be changed by us so it's not changing right after this.
 	 */
 	read_lock(&tasklist_lock);
-	if (child->ptrace && child->parent == current) {
+	if (__safec_child_traced_by_current(child)) {
 		/*
 		 * child->sighand can't be NULL, release_task()
 		 * does ptrace_unlink() before __exit_signal().
@@ -293,18 +427,65 @@ static bool ptrace_has_cap(struct user_namespace *ns, unsigned int mode)
 static bool task_still_dumpable(struct task_struct *task, unsigned int mode)
 {
 	const struct task_exec_state *exec_state;
+	bool ret;
 
-	guard(rcu)();
+	rcu_read_lock();
 	exec_state = task_exec_state_rcu(task);
 	if (READ_ONCE(exec_state->dumpable) == TASK_DUMPABLE_OWNER)
-		return true;
-	return ptrace_has_cap(exec_state->user_ns, mode);
+		ret = true;
+	else {
+		__unsafe { ret = ptrace_has_cap(exec_state->user_ns, mode); }
+	}
+	rcu_read_unlock();
+	return ret;
 }
+
+__unsafe static __always_inline bool
+__safec_tcred_ptrace_ok(struct task_struct *task, kuid_t caller_uid,
+			kgid_t caller_gid, unsigned int mode)
+{
+	const struct cred *tcred = __task_cred(task);
+
+	if (uid_eq(caller_uid, tcred->euid) &&
+	    uid_eq(caller_uid, tcred->suid) &&
+	    uid_eq(caller_uid, tcred->uid)  &&
+	    gid_eq(caller_gid, tcred->egid) &&
+	    gid_eq(caller_gid, tcred->sgid) &&
+	    gid_eq(caller_gid, tcred->gid))
+		return true;
+	if (ptrace_has_cap(tcred->user_ns, mode))
+		return true;
+	return false;
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_task_in_current_tg(const struct task_struct *task)
+{
+	return same_thread_group(task, current);
+}
+
+__unsafe static __always_inline void
+__safec_caller_cred_ids(unsigned int mode, kuid_t *uid, kgid_t *gid)
+{
+	const struct cred *cred = current_cred();
+
+	if (mode & PTRACE_MODE_FSCREDS) {
+		*uid = cred->fsuid;
+		*gid = cred->fsgid;
+	} else {
+		*uid = cred->uid;
+		*gid = cred->gid;
+	}
+}
+#endif
 
 /* Returns 0 on success, -errno on denial. */
 static int __ptrace_may_access(struct task_struct *task, unsigned int mode)
 {
-	const struct cred *cred = current_cred(), *tcred;
+#ifndef __SAFE_C__
+	const struct cred *cred = current_cred();
+#endif
 	kuid_t caller_uid;
 	kgid_t caller_gid;
 
@@ -323,9 +504,16 @@ static int __ptrace_may_access(struct task_struct *task, unsigned int mode)
 	 */
 
 	/* Don't let security modules deny introspection */
+#ifdef __SAFE_C__
+	if (__safec_task_in_current_tg(task))
+#else
 	if (same_thread_group(task, current))
+#endif
 		return 0;
 	rcu_read_lock();
+#ifdef __SAFE_C__
+	__safec_caller_cred_ids(mode, &caller_uid, &caller_gid);
+#else
 	if (mode & PTRACE_MODE_FSCREDS) {
 		caller_uid = cred->fsuid;
 		caller_gid = cred->fsgid;
@@ -341,15 +529,8 @@ static int __ptrace_may_access(struct task_struct *task, unsigned int mode)
 		caller_uid = cred->uid;
 		caller_gid = cred->gid;
 	}
-	tcred = __task_cred(task);
-	if (uid_eq(caller_uid, tcred->euid) &&
-	    uid_eq(caller_uid, tcred->suid) &&
-	    uid_eq(caller_uid, tcred->uid)  &&
-	    gid_eq(caller_gid, tcred->egid) &&
-	    gid_eq(caller_gid, tcred->sgid) &&
-	    gid_eq(caller_gid, tcred->gid))
-		goto ok;
-	if (ptrace_has_cap(tcred->user_ns, mode))
+#endif
+	if (__safec_tcred_ptrace_ok(task, caller_uid, caller_gid, mode))
 		goto ok;
 	rcu_read_unlock();
 	return -EPERM;
@@ -400,45 +581,56 @@ static int check_ptrace_options(unsigned long data)
 	return 0;
 }
 
-static inline void ptrace_set_stopped(struct task_struct *task, bool seize)
+__unsafe static __always_inline void
+__safec_ptrace_set_stopped(struct task_struct *task, bool seize)
 {
-	guard(spinlock)(&task->sighand->siglock);
+	spin_lock(&task->sighand->siglock);
 
 	/* SEIZE doesn't trap tracee on attach */
 	if (!seize) {
-#ifdef __SAFE_C__
-		__unsafe {
-			send_signal_locked(SIGSTOP,
-					   __unsafe_forge_single(struct kernel_siginfo *,
-								 (void *)1UL),
-					   task, PIDTYPE_PID);
-		}
-#else
-		send_signal_locked(SIGSTOP, SEND_SIG_PRIV, task, PIDTYPE_PID);
-#endif
+		send_signal_locked(SIGSTOP,
+				   __unsafe_forge_single(struct kernel_siginfo *,
+							 (void *)1UL),
+				   task, PIDTYPE_PID);
 	}
-	/*
-	 * If the task is already STOPPED, set JOBCTL_TRAP_STOP and
-	 * TRAPPING, and kick it so that it transits to TRACED.  TRAPPING
-	 * will be cleared if the child completes the transition or any
-	 * event which clears the group stop states happens.  We'll wait
-	 * for the transition to complete before returning from this
-	 * function.
-	 *
-	 * This hides STOPPED -> RUNNING -> TRACED transition from the
-	 * attaching thread but a different thread in the same group can
-	 * still observe the transient RUNNING state.  IOW, if another
-	 * thread's WNOHANG wait(2) on the stopped tracee races against
-	 * ATTACH, the wait(2) may fail due to the transient RUNNING.
-	 *
-	 * The following task_is_stopped() test is safe as both transitions
-	 * in and out of STOPPED are protected by siglock.
-	 */
 	if (task_is_stopped(task) &&
 	    task_set_jobctl_pending(task, JOBCTL_TRAP_STOP | JOBCTL_TRAPPING)) {
 		task->jobctl &= ~JOBCTL_STOPPED;
 		signal_wake_up_state(task, __TASK_STOPPED);
 	}
+	spin_unlock(&task->sighand->siglock);
+}
+
+static inline void ptrace_set_stopped(struct task_struct *task, bool seize)
+{
+	__safec_ptrace_set_stopped(task, seize);
+}
+
+__unsafe static __always_inline bool
+__safec_same_tg_current(struct task_struct *task)
+{
+	return same_thread_group(task, current);
+}
+
+static __always_inline int
+__safec_lock_cred_guard_mutex(struct task_struct *task)
+{
+	int ret;
+
+	__unsafe { ret = mutex_lock_interruptible(&task->signal->cred_guard_mutex); }
+	return ret;
+}
+
+static __always_inline void
+__safec_unlock_cred_guard_mutex(struct task_struct *task)
+{
+	__unsafe { mutex_unlock(&task->signal->cred_guard_mutex); }
+}
+
+__unsafe static __always_inline void
+__safec_ptrace_link_attach(struct task_struct *task)
+{
+	ptrace_link(task, current);
 }
 
 static int ptrace_attach(struct task_struct *task, long request,
@@ -471,7 +663,7 @@ static int ptrace_attach(struct task_struct *task, long request,
 
 	if (unlikely(task->flags & PF_KTHREAD))
 		return -EPERM;
-	if (same_thread_group(task, current))
+	if (__safec_same_tg_current(task))
 		return -EPERM;
 
 	/*
@@ -479,26 +671,27 @@ static int ptrace_attach(struct task_struct *task, long request,
 	 * SUID, SGID and LSM creds get determined differently
 	 * under ptrace.
 	 */
-	scoped_cond_guard (mutex_intr, return -ERESTARTNOINTR,
-			   &task->signal->cred_guard_mutex) {
+	if (__safec_lock_cred_guard_mutex(task))
+		return -ERESTARTNOINTR;
 
-		scoped_guard (task_lock, task) {
-			retval = __ptrace_may_access(task, PTRACE_MODE_ATTACH_REALCREDS);
-			if (retval)
-				return retval;
-		}
+	task_lock(task);
+	retval = __ptrace_may_access(task, PTRACE_MODE_ATTACH_REALCREDS);
+	task_unlock(task);
+	if (retval)
+		goto out_unlock_cred;
 
-		scoped_guard (write_lock_irq, &tasklist_lock) {
-			if (unlikely(task->exit_state))
-				return -EPERM;
-			if (task->ptrace)
-				return -EPERM;
-
-			task->ptrace = flags;
-			ptrace_link(task, current);
-			ptrace_set_stopped(task, seize);
-		}
+	write_lock_irq(&tasklist_lock);
+	if (unlikely(task->exit_state) || task->ptrace) {
+		write_unlock_irq(&tasklist_lock);
+		retval = -EPERM;
+		goto out_unlock_cred;
 	}
+
+	task->ptrace = flags;
+	__safec_ptrace_link_attach(task);
+	ptrace_set_stopped(task, seize);
+	write_unlock_irq(&tasklist_lock);
+	__safec_unlock_cred_guard_mutex(task);
 
 	/*
 	 * We do not bother to change retval or clear JOBCTL_TRAPPING
@@ -511,6 +704,10 @@ static int ptrace_attach(struct task_struct *task, long request,
 	proc_ptrace_connector(task, PTRACE_ATTACH);
 
 	return 0;
+
+out_unlock_cred:
+	__safec_unlock_cred_guard_mutex(task);
+	return retval;
 }
 
 /**
@@ -519,7 +716,7 @@ static int ptrace_attach(struct task_struct *task, long request,
  * Performs checks and sets PT_PTRACED.
  * Should be used by all ptrace implementations for PTRACE_TRACEME.
  */
-static int ptrace_traceme(void)
+__unsafe static int ptrace_traceme(void)
 {
 	int ret = -EPERM;
 
@@ -545,39 +742,46 @@ static int ptrace_traceme(void)
 /*
  * Called with irqs disabled, returns true if childs should reap themselves.
  */
-static int ignoring_children(struct sighand_struct *sigh)
+__unsafe static int ignoring_children(struct sighand_struct *sigh)
 {
 	int ret;
 	spin_lock(&sigh->siglock);
-#ifdef __SAFE_C__
-	__unsafe {
-		ret = (sigh->action[SIGCHLD-1].sa.sa_handler ==
-		       (__force __sighandler_t)(void *)1UL) ||
-		      (sigh->action[SIGCHLD-1].sa.sa_flags & SA_NOCLDWAIT);
-	}
-#else
-	ret = (sigh->action[SIGCHLD-1].sa.sa_handler == SIG_IGN) ||
+	ret = (sigh->action[SIGCHLD-1].sa.sa_handler ==
+	       (__force __sighandler_t)(void *)1UL) ||
 	      (sigh->action[SIGCHLD-1].sa.sa_flags & SA_NOCLDWAIT);
-#endif
 	spin_unlock(&sigh->siglock);
 	return ret;
 }
 
-/*
- * Called with tasklist_lock held for writing.
- * Unlink a traced task, and clean it up if it was a traced zombie.
- * Return true if it needs to be reaped with release_task().
- * (We can't call release_task() here because we already hold tasklist_lock.)
- *
- * If it's a zombie, our attachedness prevented normal parent notification
- * or self-reaping.  Do notification now if it would have happened earlier.
- * If it should reap itself, return true.
- *
- * If it's our own child, there is no notification to do. But if our normal
- * children self-reap, then this child was prevented by ptrace and we must
- * reap it now, in that case we must also wake up sub-threads sleeping in
- * do_wait().
- */
+static __always_inline bool
+__safec_is_real_parent_tg(struct task_struct *p, struct task_struct *tracer)
+{
+	bool same;
+
+	__unsafe { same = same_thread_group(p->real_parent, tracer); }
+	return same;
+}
+
+#ifdef __SAFE_C__
+static __always_inline bool
+__safec_ignoring_children(const struct task_struct *tracer)
+{
+	bool res;
+
+	__unsafe { res = ignoring_children(tracer->sighand); }
+	return res;
+}
+
+static __always_inline bool
+__safec_signal_autoreap(const struct task_struct *p)
+{
+	bool res;
+
+	__unsafe { res = p->signal->autoreap; }
+	return res;
+}
+#endif
+
 static bool __ptrace_detach(struct task_struct *tracer, struct task_struct *p)
 {
 	bool dead;
@@ -590,10 +794,15 @@ static bool __ptrace_detach(struct task_struct *tracer, struct task_struct *p)
 	dead = !thread_group_leader(p);
 
 	if (!dead && thread_group_empty(p)) {
-		if (!same_thread_group(p->real_parent, tracer))
+		if (!__safec_is_real_parent_tg(p, tracer))
 			dead = do_notify_parent(p, p->exit_signal);
+#ifdef __SAFE_C__
+		else if (__safec_ignoring_children(tracer) ||
+			 __safec_signal_autoreap(p)) {
+#else
 		else if (ignoring_children(tracer->sighand) ||
 			 p->signal->autoreap) {
+#endif
 			__wake_up_parent(p, tracer);
 			dead = true;
 		}
@@ -602,6 +811,12 @@ static bool __ptrace_detach(struct task_struct *tracer, struct task_struct *p)
 	if (dead)
 		p->exit_state = EXIT_DEAD;
 	return dead;
+}
+
+__unsafe static __always_inline void
+__safec_ptrace_detach_current(struct task_struct *child)
+{
+	__ptrace_detach(current, child);
 }
 
 static int ptrace_detach(struct task_struct *child, unsigned int data)
@@ -623,7 +838,7 @@ static int ptrace_detach(struct task_struct *child, unsigned int data)
 	 * the comment in ptrace_resume().
 	 */
 	child->exit_code = data;
-	__ptrace_detach(current, child);
+	__safec_ptrace_detach_current(child);
 	write_unlock_irq(&tasklist_lock);
 
 	proc_ptrace_connector(child, PTRACE_DETACH);
@@ -635,27 +850,27 @@ static int ptrace_detach(struct task_struct *child, unsigned int data)
  * Detach all tasks we were using ptrace on. Called with tasklist held
  * for writing.
  */
-void exit_ptrace(struct task_struct *tracer, struct list_head *dead)
+__unsafe void exit_ptrace(struct task_struct *tracer, struct list_head *dead)
 {
 	struct task_struct *p, *n;
 
 	list_for_each_entry_safe(p, n, &tracer->ptraced, ptrace_entry) {
 		if (unlikely(p->ptrace & PT_EXITKILL)) {
-#ifdef __SAFE_C__
-			__unsafe {
-				send_sig_info(SIGKILL,
-					      __unsafe_forge_single(struct kernel_siginfo *,
-								    (void *)1UL),
-					      p);
-			}
-#else
-			send_sig_info(SIGKILL, SEND_SIG_PRIV, p);
-#endif
+			send_sig_info(SIGKILL,
+				      __unsafe_forge_single(struct kernel_siginfo *,
+							    (void *)1UL),
+				      p);
 		}
 
 		if (__ptrace_detach(tracer, p))
 			list_add(&p->ptrace_entry, dead);
 	}
+}
+
+__unsafe static __always_inline char __user *
+__safec_advance_user_char(char __user *p, int offset)
+{
+	return __unsafe_forge_single(char __user *, (unsigned long)p + offset);
 }
 
 int ptrace_readdata(struct task_struct *tsk, unsigned long src, char __user *dst, int len)
@@ -679,10 +894,7 @@ int ptrace_readdata(struct task_struct *tsk, unsigned long src, char __user *dst
 		copied += retval;
 		src += retval;
 #ifdef __SAFE_C__
-		__unsafe {
-			dst = __unsafe_forge_single(char __user *,
-						    (unsigned long)dst + retval);
-		}
+		dst = __safec_advance_user_char(dst, retval);
 #else
 		dst += retval;
 #endif
@@ -711,10 +923,7 @@ int ptrace_writedata(struct task_struct *tsk, char __user *src, unsigned long ds
 		}
 		copied += retval;
 #ifdef __SAFE_C__
-		__unsafe {
-			src = __unsafe_forge_single(char __user *,
-						    (unsigned long)src + retval);
-		}
+		src = __safec_advance_user_char(src, retval);
 #else
 		src += retval;
 #endif
@@ -742,17 +951,43 @@ static int ptrace_setoptions(struct task_struct *child, unsigned long data)
 	return 0;
 }
 
+static __always_inline int
+__safec_ptrace_get_last_siginfo(struct task_struct *child,
+				kernel_siginfo_t *info)
+{
+	int err = -EINVAL;
+
+	__unsafe {
+		if (likely(child->last_siginfo != NULL)) {
+			copy_siginfo(info, child->last_siginfo);
+			err = 0;
+		}
+	}
+	return err;
+}
+
+static __always_inline int
+__safec_ptrace_set_last_siginfo(struct task_struct *child,
+				const kernel_siginfo_t *info)
+{
+	int err = -EINVAL;
+
+	__unsafe {
+		if (likely(child->last_siginfo != NULL)) {
+			copy_siginfo(child->last_siginfo, info);
+			err = 0;
+		}
+	}
+	return err;
+}
+
 static int ptrace_getsiginfo(struct task_struct *child, kernel_siginfo_t *info)
 {
 	unsigned long flags;
 	int error = -ESRCH;
 
 	if (lock_task_sighand(child, &flags)) {
-		error = -EINVAL;
-		if (likely(child->last_siginfo != NULL)) {
-			copy_siginfo(info, child->last_siginfo);
-			error = 0;
-		}
+		error = __safec_ptrace_get_last_siginfo(child, info);
 		unlock_task_sighand(child, &flags);
 	}
 	return error;
@@ -764,32 +999,68 @@ static int ptrace_setsiginfo(struct task_struct *child, const kernel_siginfo_t *
 	int error = -ESRCH;
 
 	if (lock_task_sighand(child, &flags)) {
-		error = -EINVAL;
-		if (likely(child->last_siginfo != NULL)) {
-			copy_siginfo(child->last_siginfo, info);
-			error = 0;
-		}
+		error = __safec_ptrace_set_last_siginfo(child, info);
 		unlock_task_sighand(child, &flags);
 	}
 	return error;
 }
+
+__unsafe static __always_inline int
+__safec_copy_peeksiginfo_args(struct ptrace_peeksiginfo_args *arg,
+			      unsigned long addr)
+{
+	return copy_from_user(arg, __unsafe_forge_single(const void __user *, addr),
+			      sizeof(struct ptrace_peeksiginfo_args));
+}
+
+__unsafe static __always_inline bool
+__safec_peek_sigpending(struct task_struct *child, bool shared,
+			unsigned long off, kernel_siginfo_t *info)
+{
+	struct sigpending *pending =
+		shared ? &child->signal->shared_pending : &child->pending;
+	struct sigqueue *q;
+	bool found = false;
+
+	spin_lock_irq(&child->sighand->siglock);
+	list_for_each_entry(q, &pending->list, list) {
+		if (!off--) {
+			found = true;
+			copy_siginfo(info, &q->info);
+			break;
+		}
+	}
+	spin_unlock_irq(&child->sighand->siglock);
+	return found;
+}
+
+__unsafe static __always_inline int
+__safec_copy_siginfo_to_user_addr(unsigned long data,
+				  const kernel_siginfo_t *info)
+{
+	siginfo_t __user *__single uinfo =
+		__unsafe_forge_single(siginfo_t __user *, data);
+
+	return copy_siginfo_to_user(uinfo, info);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool __safec_current_signal_pending(void)
+{
+	return signal_pending(current);
+}
+#endif
 
 static int ptrace_peek_siginfo(struct task_struct *child,
 				unsigned long addr,
 				unsigned long data)
 {
 	struct ptrace_peeksiginfo_args arg;
-	struct sigpending *pending;
-	struct sigqueue *q;
+	bool shared;
 	int ret, i;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		ret = copy_from_user(&arg,
-				     __unsafe_forge_single(const void __user *,
-							   addr),
-				     sizeof(struct ptrace_peeksiginfo_args));
-	}
+	ret = __safec_copy_peeksiginfo_args(&arg, addr);
 #else
 	ret = copy_from_user(&arg, (void __user *) addr,
 				sizeof(struct ptrace_peeksiginfo_args));
@@ -807,27 +1078,13 @@ static int ptrace_peek_siginfo(struct task_struct *child,
 	if (arg.off > ULONG_MAX)
 		return 0;
 
-	if (arg.flags & PTRACE_PEEKSIGINFO_SHARED)
-		pending = &child->signal->shared_pending;
-	else
-		pending = &child->pending;
+	shared = !!(arg.flags & PTRACE_PEEKSIGINFO_SHARED);
 
 	for (i = 0; i < arg.nr; ) {
 		kernel_siginfo_t info;
 		unsigned long off = arg.off + i;
-		bool found = false;
 
-		spin_lock_irq(&child->sighand->siglock);
-		list_for_each_entry(q, &pending->list, list) {
-			if (!off--) {
-				found = true;
-				copy_siginfo(&info, &q->info);
-				break;
-			}
-		}
-		spin_unlock_irq(&child->sighand->siglock);
-
-		if (!found) /* beyond the end of the list */
+		if (!__safec_peek_sigpending(child, shared, off, &info))
 			break;
 
 #ifdef CONFIG_COMPAT
@@ -842,18 +1099,7 @@ static int ptrace_peek_siginfo(struct task_struct *child,
 		} else
 #endif
 		{
-#ifdef __SAFE_C__
-			siginfo_t __user *__single uinfo;
-
-			__unsafe {
-				uinfo = __unsafe_forge_single(siginfo_t __user *,
-							      data);
-			}
-#else
-			siginfo_t __user *uinfo = (siginfo_t __user *) data;
-#endif
-
-			if (copy_siginfo_to_user(uinfo, &info)) {
+			if (__safec_copy_siginfo_to_user_addr(data, &info)) {
 				ret = -EFAULT;
 				break;
 			}
@@ -862,7 +1108,11 @@ static int ptrace_peek_siginfo(struct task_struct *child,
 		data += sizeof(siginfo_t);
 		i++;
 
+#ifdef __SAFE_C__
+		if (__safec_current_signal_pending())
+#else
 		if (signal_pending(current))
+#endif
 			break;
 
 		cond_resched();
@@ -945,18 +1195,18 @@ static int ptrace_resume(struct task_struct *child, long request,
 	 * status was not reported yet, the new status must not be cleared by
 	 * wait_task_stopped() after resume.
 	 */
-	spin_lock_irq(&child->sighand->siglock);
+	__safec_lock_task_siglock_irq(child);
 	child->exit_code = data;
 	child->jobctl &= ~JOBCTL_TRACED;
 	wake_up_state(child, __TASK_TRACED);
-	spin_unlock_irq(&child->sighand->siglock);
+	__safec_unlock_task_siglock_irq(child);
 
 	return 0;
 }
 
 #ifdef CONFIG_HAVE_ARCH_TRACEHOOK
 
-static const struct user_regset *__safec_nullable
+__unsafe static const struct user_regset *__safec_nullable
 find_regset(const struct user_regset_view *view, unsigned int type)
 {
 	const struct user_regset *regset;
@@ -971,8 +1221,17 @@ find_regset(const struct user_regset_view *view, unsigned int type)
 	return NULL;
 }
 
-static int ptrace_regset(struct task_struct *task, int req, unsigned int type,
-			 struct iovec *kiov)
+__unsafe static __always_inline int
+__safec_regset_no(const struct user_regset *regset,
+		  const struct user_regset_view *view)
+{
+	return regset - view->regsets;
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_ptrace_regset_copy(struct task_struct *task, int req,
+			   unsigned int type, struct iovec *kiov)
 {
 	const struct user_regset_view *view = task_user_regset_view(task);
 	const struct user_regset *regset = find_regset(view, type);
@@ -981,16 +1240,43 @@ static int ptrace_regset(struct task_struct *task, int req, unsigned int type,
 	if (!regset || (kiov->iov_len % regset->size) != 0)
 		return -EINVAL;
 
-	regset_no = regset - view->regsets;
+	regset_no = __safec_regset_no(regset, view);
 	kiov->iov_len = min(kiov->iov_len,
 			    (__kernel_size_t) (regset->n * regset->size));
 
 	if (req == PTRACE_GETREGSET)
 		return copy_regset_to_user(task, view, regset_no, 0,
 					   kiov->iov_len, kiov->iov_base);
-	else
+	return copy_regset_from_user(task, view, regset_no, 0,
+				     kiov->iov_len, kiov->iov_base);
+}
+#endif
+
+static int ptrace_regset(struct task_struct *task, int req, unsigned int type,
+			 struct iovec *kiov)
+{
+#ifdef __SAFE_C__
+	return __safec_ptrace_regset_copy(task, req, type, kiov);
+#else
+	const struct user_regset_view *view = task_user_regset_view(task);
+	const struct user_regset *regset = find_regset(view, type);
+	int regset_no;
+
+	if (!regset || (kiov->iov_len % regset->size) != 0)
+		return -EINVAL;
+
+	regset_no = __safec_regset_no(regset, view);
+	kiov->iov_len = min(kiov->iov_len,
+			    (__kernel_size_t) (regset->n * regset->size));
+
+	if (req == PTRACE_GETREGSET) {
+		return copy_regset_to_user(task, view, regset_no, 0,
+					   kiov->iov_len, kiov->iov_base);
+	} else {
 		return copy_regset_from_user(task, view, regset_no, 0,
 					     kiov->iov_len, kiov->iov_base);
+	}
+#endif
 }
 
 /*
@@ -1053,13 +1339,18 @@ ptrace_get_syscall_info_exit(struct task_struct *child, struct pt_regs *regs,
 static int
 ptrace_get_syscall_info_op(struct task_struct *child)
 {
+	int si_code;
+
 	/*
 	 * This does not need lock_task_sighand() to access
 	 * child->last_siginfo because ptrace_freeze_traced()
 	 * called earlier by ptrace_check_attach() ensures that
 	 * the tracee cannot go away and clear its last_siginfo.
 	 */
-	switch (child->last_siginfo ? child->last_siginfo->si_code : 0) {
+	__unsafe {
+		si_code = child->last_siginfo ? child->last_siginfo->si_code : 0;
+	}
+	switch (si_code) {
 	case SIGTRAP | 0x80:
 		switch (child->ptrace_message) {
 		case PTRACE_EVENTMSG_SYSCALL_ENTRY:
@@ -1076,19 +1367,54 @@ ptrace_get_syscall_info_op(struct task_struct *child)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__safec_get_syscall_info(struct task_struct *child,
+			 struct ptrace_syscall_info *info)
+{
+	struct pt_regs *regs = task_pt_regs(child);
+	unsigned long actual_size = offsetof(struct ptrace_syscall_info, entry);
+
+	info->instruction_pointer = instruction_pointer(regs);
+	info->stack_pointer = user_stack_pointer(regs);
+
+	switch (info->op) {
+	case PTRACE_SYSCALL_INFO_ENTRY:
+		actual_size = ptrace_get_syscall_info_entry(child, regs, info);
+		break;
+	case PTRACE_SYSCALL_INFO_EXIT:
+		actual_size = ptrace_get_syscall_info_exit(child, regs, info);
+		break;
+	case PTRACE_SYSCALL_INFO_SECCOMP:
+		actual_size = ptrace_get_syscall_info_seccomp(child, regs, info);
+		break;
+	}
+
+	return actual_size;
+}
+#endif
+
 static int
 ptrace_get_syscall_info(struct task_struct *child, unsigned long user_size,
 			void __user *datavp)
 {
-	struct pt_regs *regs = task_pt_regs(child);
 	struct ptrace_syscall_info info = {
 		.op = ptrace_get_syscall_info_op(child),
 		.arch = syscall_get_arch(child),
-		.instruction_pointer = instruction_pointer(regs),
-		.stack_pointer = user_stack_pointer(regs),
 	};
+#ifndef __SAFE_C__
+	struct pt_regs *regs = task_pt_regs(child);
 	unsigned long actual_size = offsetof(struct ptrace_syscall_info, entry);
+#else
+	unsigned long actual_size;
+#endif
 	unsigned long write_size;
+
+#ifdef __SAFE_C__
+	actual_size = __safec_get_syscall_info(child, &info);
+#else
+	info.instruction_pointer = instruction_pointer(regs);
+	info.stack_pointer = user_stack_pointer(regs);
 
 	switch (info.op) {
 	case PTRACE_SYSCALL_INFO_ENTRY:
@@ -1101,6 +1427,7 @@ ptrace_get_syscall_info(struct task_struct *child, unsigned long user_size,
 		actual_size = ptrace_get_syscall_info_seccomp(child, regs, &info);
 		break;
 	}
+#endif
 
 	write_size = min(actual_size, user_size);
 	return copy_to_user(datavp, &info, write_size) ? -EFAULT : actual_size;
@@ -1179,11 +1506,34 @@ ptrace_set_syscall_info_exit(struct task_struct *child, struct pt_regs *regs,
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_set_syscall_info(struct task_struct *child,
+			 struct ptrace_syscall_info *info)
+{
+	struct pt_regs *regs = task_pt_regs(child);
+
+	switch (info->op) {
+	case PTRACE_SYSCALL_INFO_ENTRY:
+		return ptrace_set_syscall_info_entry(child, regs, info);
+	case PTRACE_SYSCALL_INFO_EXIT:
+		return ptrace_set_syscall_info_exit(child, regs, info);
+	case PTRACE_SYSCALL_INFO_SECCOMP:
+		return ptrace_set_syscall_info_seccomp(child, regs, info);
+	default:
+		/* Other types of system call stops are not supported yet. */
+		return -EINVAL;
+	}
+}
+#endif
+
 static int
 ptrace_set_syscall_info(struct task_struct *child, unsigned long user_size,
 			const void __user *datavp)
 {
-	struct pt_regs *regs = task_pt_regs(child);
+#ifndef __SAFE_C__
+	struct pt_regs *regs;
+#endif
 	struct ptrace_syscall_info info;
 
 	if (user_size < sizeof(info))
@@ -1205,6 +1555,11 @@ ptrace_set_syscall_info(struct task_struct *child, unsigned long user_size,
 	if (ptrace_get_syscall_info_op(child) != info.op)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	return __safec_set_syscall_info(child, &info);
+#else
+	regs = task_pt_regs(child);
+
 	switch (info.op) {
 	case PTRACE_SYSCALL_INFO_ENTRY:
 		return ptrace_set_syscall_info_entry(child, regs, &info);
@@ -1216,28 +1571,102 @@ ptrace_set_syscall_info(struct task_struct *child, unsigned long user_size,
 		/* Other types of system call stops are not supported yet. */
 		return -EINVAL;
 	}
+#endif
 }
 #endif /* CONFIG_HAVE_ARCH_TRACEHOOK */
 
+__unsafe static __always_inline int
+__safec_ptrace_get_iov(struct iovec *kiov, struct iovec __user *uiov)
+{
+	unsigned long base;
+
+	static_assert(sizeof(kiov->iov_base) == sizeof(base));
+	if (get_user(base, (unsigned long __user *)&uiov->iov_base) ||
+	    get_user(kiov->iov_len, &uiov->iov_len))
+		return -EFAULT;
+	kiov->iov_base = __unsafe_forge_single(void __user *__safec_nullable,
+					       base);
+	return 0;
+}
+
+__unsafe static __always_inline int
+__safec_ptrace_put_ulong(unsigned long val, void __user *datavp)
+{
+	return put_user(val, (unsigned long __user *)datavp);
+}
+
+__unsafe static __always_inline int
+__safec_ptrace_put_ulong_addr(unsigned long val, unsigned long data)
+{
+	return put_user(val, (unsigned long __user *)data);
+}
+
+__unsafe static __always_inline int
+__safec_ptrace_put_iov_len(const struct iovec *kiov, struct iovec __user *uiov)
+{
+	return put_user(kiov->iov_len, &uiov->iov_len);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_ptrace_copy_siginfo_to_user(void __user *datavp,
+				    const kernel_siginfo_t *siginfo)
+{
+	return copy_siginfo_to_user((siginfo_t __user *)datavp, siginfo);
+}
+
+__unsafe static __always_inline int
+__safec_ptrace_copy_siginfo_from_user(kernel_siginfo_t *siginfo,
+				      const void __user *datavp)
+{
+	return copy_siginfo_from_user(siginfo, (const siginfo_t __user *)datavp);
+}
+
+__unsafe static __always_inline int
+__safec_ptrace_get_iov_from_void(struct iovec *kiov, void __user *datavp)
+{
+	return __safec_ptrace_get_iov(kiov, (struct iovec __user *)datavp);
+}
+
+__unsafe static __always_inline int
+__safec_ptrace_put_iov_len_to_void(const struct iovec *kiov,
+				   void __user *datavp)
+{
+	return __safec_ptrace_put_iov_len(kiov, (struct iovec __user *)datavp);
+}
+
+static __always_inline bool
+__safec_last_siginfo_is_stop(const struct task_struct *child)
+{
+	bool is_stop;
+
+	__unsafe {
+		kernel_siginfo_t *si = child->last_siginfo;
+
+		is_stop = likely(si && (si->si_code >> 8) == PTRACE_EVENT_STOP);
+	}
+	return is_stop;
+}
+
+static int __ptrace_request_user(struct task_struct *child, long request,
+				 unsigned long addr, unsigned long data,
+				 void __user *datavp)
+{
+	bool seized = child->ptrace & PT_SEIZED;
+	int ret = -EIO;
+	kernel_siginfo_t siginfo;
+	unsigned long flags;
+#else
 int ptrace_request(struct task_struct *child, long request,
 		   unsigned long addr, unsigned long data)
 {
 	bool seized = child->ptrace & PT_SEIZED;
 	int ret = -EIO;
 	kernel_siginfo_t siginfo, *si;
-#ifdef __SAFE_C__
-	void __user *__single datavp;
-	unsigned long __user *__single datalp;
-
-	__unsafe {
-		datavp = __unsafe_forge_single(void __user *, data);
-		datalp = datavp;
-	}
-#else
 	void __user *datavp = (void __user *) data;
 	unsigned long __user *datalp = datavp;
-#endif
 	unsigned long flags;
+#endif
 
 	switch (request) {
 	case PTRACE_PEEKTEXT:
@@ -1254,7 +1683,11 @@ int ptrace_request(struct task_struct *child, long request,
 		ret = ptrace_setoptions(child, data);
 		break;
 	case PTRACE_GETEVENTMSG:
+#ifdef __SAFE_C__
+		ret = __safec_ptrace_put_ulong(child->ptrace_message, datavp);
+#else
 		ret = put_user(child->ptrace_message, datalp);
+#endif
 		break;
 
 	case PTRACE_PEEKSIGINFO:
@@ -1264,16 +1697,20 @@ int ptrace_request(struct task_struct *child, long request,
 	case PTRACE_GETSIGINFO:
 		ret = ptrace_getsiginfo(child, &siginfo);
 		if (!ret) {
-			__unsafe {
-				ret = copy_siginfo_to_user(datavp, &siginfo);
-			}
+#ifdef __SAFE_C__
+			ret = __safec_ptrace_copy_siginfo_to_user(datavp, &siginfo);
+#else
+			ret = copy_siginfo_to_user(datavp, &siginfo);
+#endif
 		}
 		break;
 
 	case PTRACE_SETSIGINFO:
-		__unsafe {
-			ret = copy_siginfo_from_user(&siginfo, datavp);
-		}
+#ifdef __SAFE_C__
+		ret = __safec_ptrace_copy_siginfo_from_user(&siginfo, datavp);
+#else
+		ret = copy_siginfo_from_user(&siginfo, datavp);
+#endif
 		if (!ret)
 			ret = ptrace_setsiginfo(child, &siginfo);
 		break;
@@ -1325,9 +1762,9 @@ int ptrace_request(struct task_struct *child, long request,
 		 * retarget_shared_pending() and recalc_sigpending() are not
 		 * called here.
 		 */
-		spin_lock_irq(&child->sighand->siglock);
+		__safec_lock_task_siglock_irq(child);
 		child->blocked = new_set;
-		spin_unlock_irq(&child->sighand->siglock);
+		__safec_unlock_task_siglock_irq(child);
 
 		clear_tsk_restore_sigmask(child);
 
@@ -1374,8 +1811,12 @@ int ptrace_request(struct task_struct *child, long request,
 		if (unlikely(!seized || !lock_task_sighand(child, &flags)))
 			break;
 
+#ifdef __SAFE_C__
+		if (__safec_last_siginfo_is_stop(child)) {
+#else
 		si = child->last_siginfo;
 		if (likely(si && (si->si_code >> 8) == PTRACE_EVENT_STOP)) {
+#endif
 			child->jobctl |= JOBCTL_LISTENING;
 			/*
 			 * If NOTIFY is set, it means event happened between
@@ -1439,22 +1880,23 @@ int ptrace_request(struct task_struct *child, long request,
 	case PTRACE_SETREGSET: {
 		struct iovec kiov;
 #ifdef __SAFE_C__
-		struct iovec __user *__single uiov;
-
-		__unsafe {
-			uiov = datavp;
-		}
+		if (__safec_ptrace_get_iov_from_void(&kiov, datavp))
+			return -EFAULT;
 #else
 		struct iovec __user *uiov = datavp;
-#endif
 
 		if (get_user(kiov.iov_base, &uiov->iov_base) ||
 		    get_user(kiov.iov_len, &uiov->iov_len))
 			return -EFAULT;
+#endif
 
 		ret = ptrace_regset(child, request, addr, &kiov);
 		if (!ret)
+#ifdef __SAFE_C__
+			ret = __safec_ptrace_put_iov_len_to_void(&kiov, datavp);
+#else
 			ret = put_user(kiov.iov_len, &uiov->iov_len);
+#endif
 		break;
 	}
 
@@ -1496,8 +1938,9 @@ int ptrace_request(struct task_struct *child, long request,
 	return ret;
 }
 
-SYSCALL_DEFINE4(ptrace, long, request, long, pid, unsigned long, addr,
-		unsigned long, data)
+__unsafe static __always_inline long
+__safec_sys_ptrace(long request, long pid, unsigned long addr,
+		   unsigned long data)
 {
 	struct task_struct *child;
 	long ret;
@@ -1533,6 +1976,28 @@ SYSCALL_DEFINE4(ptrace, long, request, long, pid, unsigned long, addr,
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_call_ptrace_request(struct task_struct *child, long request,
+			    unsigned long addr, unsigned long data)
+{
+	return __ptrace_request_user(child, request, addr, data,
+				     __unsafe_forge_single(void __user *, data));
+}
+
+int ptrace_request(struct task_struct *child, long request,
+		   unsigned long addr, unsigned long data)
+{
+	return __safec_call_ptrace_request(child, request, addr, data);
+}
+#endif
+
+SYSCALL_DEFINE4(ptrace, long, request, long, pid, unsigned long, addr,
+		unsigned long, data)
+{
+	return __safec_sys_ptrace(request, pid, addr, data);
+}
+
 int generic_ptrace_peekdata(struct task_struct *tsk, unsigned long addr,
 			    unsigned long data)
 {
@@ -1543,15 +2008,7 @@ int generic_ptrace_peekdata(struct task_struct *tsk, unsigned long addr,
 	if (copied != sizeof(tmp))
 		return -EIO;
 #ifdef __SAFE_C__
-	{
-		unsigned long __user *__single datalp;
-
-		__unsafe {
-			datalp = __unsafe_forge_single(unsigned long __user *,
-						       data);
-			return put_user(tmp, datalp);
-		}
-	}
+	return __safec_ptrace_put_ulong_addr(tmp, data);
 #else
 	return put_user(tmp, (unsigned long __user *)data);
 #endif
@@ -1632,7 +2089,11 @@ int compat_ptrace_request(struct task_struct *child, compat_long_t request,
 
 		ret = ptrace_regset(child, request, addr, &kiov);
 		if (!ret)
+#ifdef __SAFE_C__
+			ret = __safec_ptrace_put_iov_len(&kiov, uiov);
+#else
 			ret = put_user(kiov.iov_len, &uiov->iov_len);
+#endif
 		break;
 	}
 #endif

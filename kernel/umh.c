@@ -517,7 +517,7 @@ int call_usermodehelper_exec(struct subprocess_info *sub_info, int wait)
 	sub_info->complete = (wait == UMH_NO_WAIT) ? NULL : &done;
 	sub_info->wait = wait;
 
-	queue_work(__safec_wq_nonnull(system_dfl_wq), &sub_info->work);
+	__unsafe { queue_work(__safec_wq_nonnull(system_dfl_wq), &sub_info->work); }
 	if (wait == UMH_NO_WAIT)	/* task has freed sub_info */
 		goto unlock;
 

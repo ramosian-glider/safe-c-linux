@@ -11,11 +11,52 @@
 #include <linux/errno.h>
 #include <trace/events/lock.h>
 
+__unsafe static inline bool
+__safec_percpu_rwsem_alloc(struct percpu_rw_semaphore *sem)
+{
+	sem->read_count = alloc_percpu(int);
+	return sem->read_count != NULL;
+}
+
+static inline void
+__safec_percpu_rwsem_free(struct percpu_rw_semaphore *sem)
+{
+	__unsafe {
+		if (!sem->read_count)
+			return;
+		free_percpu(sem->read_count);
+		sem->read_count = NULL;
+	}
+}
+
+static inline bool
+__safec_percpu_rwsem_has_rc(const struct percpu_rw_semaphore *sem)
+{
+	return sem->read_count != NULL;
+}
+
+__unsafe static inline void
+__safec_percpu_rwsem_inc(struct percpu_rw_semaphore *sem)
+{
+	unsigned int __percpu *rc = sem->read_count;
+
+	if (likely(rc))
+		this_cpu_inc(*rc);
+}
+
+__unsafe static inline void
+__safec_percpu_rwsem_dec(struct percpu_rw_semaphore *sem)
+{
+	unsigned int __percpu *rc = sem->read_count;
+
+	if (likely(rc))
+		this_cpu_dec(*rc);
+}
+
 int __percpu_init_rwsem(struct percpu_rw_semaphore *sem,
 			const char *name, struct lock_class_key *key)
 {
-	sem->read_count = alloc_percpu(int);
-	if (unlikely(!sem->read_count))
+	if (unlikely(!__safec_percpu_rwsem_alloc(sem)))
 		return -ENOMEM;
 
 	rcu_sync_init(&sem->rss);
@@ -36,22 +77,19 @@ void percpu_free_rwsem(struct percpu_rw_semaphore *sem)
 	 * XXX: temporary kludge. The error path in alloc_super()
 	 * assumes that percpu_free_rwsem() is safe after kzalloc().
 	 */
-	if (!sem->read_count)
+	if (!__safec_percpu_rwsem_has_rc(sem))
 		return;
 
 	rcu_sync_dtor(&sem->rss);
-	free_percpu(sem->read_count);
-	sem->read_count = NULL; /* catch use after free bugs */
+	__safec_percpu_rwsem_free(sem); /* catch use after free bugs */
 }
 EXPORT_SYMBOL_GPL(percpu_free_rwsem);
 
 static bool __percpu_down_read_trylock(struct percpu_rw_semaphore *sem)
 {
-	unsigned int __percpu *rc = sem->read_count;
-
-	if (unlikely(!rc))
+	if (unlikely(!__safec_percpu_rwsem_has_rc(sem)))
 		return false;
-	this_cpu_inc(*rc);
+	__safec_percpu_rwsem_inc(sem);
 
 	/*
 	 * Due to having preemption disabled the decrement happens on
@@ -77,7 +115,7 @@ static bool __percpu_down_read_trylock(struct percpu_rw_semaphore *sem)
 	if (likely(!atomic_read_acquire(&sem->block)))
 		return true;
 
-	this_cpu_dec(*rc);
+	__safec_percpu_rwsem_dec(sem);
 
 	/* Prod writer to re-evaluate readers_active_check() */
 	rcuwait_wake_up(&sem->writer);
@@ -100,7 +138,11 @@ static bool __percpu_rwsem_trylock(struct percpu_rw_semaphore *sem, bool reader)
 
 		preempt_disable();
 		ret = __percpu_down_read_trylock(sem);
-		preempt_enable();
+	#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
+	preempt_enable();
+#endif
 
 		return ret;
 	}
@@ -127,7 +169,7 @@ __unsafe static inline void *__safec_task_to_wait_private(struct task_struct *t)
 }
 
 __unsafe static inline struct task_struct *__safec_nullable
-__safec_wait_private_to_task(void *__safec_nullable p)
+__safec_wait_private_to_task(void *_Unchecked __safec_nullable p)
 {
 	return (struct task_struct *__safec_nullable)p;
 }
@@ -141,6 +183,11 @@ __safec_key_to_percpu_rwsem(void *key)
 __unsafe static inline void *__safec_percpu_rwsem_to_key(struct percpu_rw_semaphore *sem)
 {
 	return (void *)sem;
+}
+
+__unsafe static inline void __safec_percpu_rwsem_wake(struct percpu_rw_semaphore *sem)
+{
+	__wake_up(&sem->waiters, TASK_NORMAL, 1, (void *)sem);
 }
 #else
 static inline void *__safec_task_to_wait_private(struct task_struct *t)
@@ -162,24 +209,27 @@ static inline void *__safec_percpu_rwsem_to_key(struct percpu_rw_semaphore *sem)
 {
 	return sem;
 }
+
+static inline void __safec_percpu_rwsem_wake(struct percpu_rw_semaphore *sem)
+{
+	__wake_up(&sem->waiters, TASK_NORMAL, 1, sem);
+}
 #endif
 
-static int percpu_rwsem_wake_function(struct wait_queue_entry *wq_entry,
-				      unsigned int mode, int wake_flags,
-				      void *key)
+__unsafe static inline struct task_struct *__safec_nullable
+__safec_wq_entry_task(const struct wait_queue_entry *wq_entry)
 {
-	bool reader = wq_entry->flags & WQ_FLAG_CUSTOM;
-	struct percpu_rw_semaphore *__single sem = __safec_key_to_percpu_rwsem(key);
-	struct task_struct *__safec_nullable priv;
+	return (struct task_struct *__safec_nullable)wq_entry->private;
+}
+
+__unsafe static inline void
+__safec_wq_wake_task(struct wait_queue_entry *wq_entry)
+{
+	struct task_struct *__safec_nullable priv = __safec_wq_entry_task(wq_entry);
 	struct task_struct *p;
 
-	/* concurrent against percpu_down_write(), can get stolen */
-	if (!__percpu_rwsem_trylock(sem, reader))
-		return 1;
-
-	priv = __safec_wait_private_to_task(wq_entry->private);
 	if (!priv)
-		return 1;
+		return;
 
 	p = get_task_struct(priv);
 	list_del_init(&wq_entry->entry);
@@ -187,6 +237,47 @@ static int percpu_rwsem_wake_function(struct wait_queue_entry *wq_entry,
 
 	wake_up_process(p);
 	put_task_struct(p);
+}
+
+__unsafe static inline void __safec_set_current_state(unsigned int state)
+{
+	set_current_state(state);
+}
+
+__unsafe static inline void __safec_set_running_state(void)
+{
+	__set_current_state(TASK_RUNNING);
+}
+
+__unsafe static inline void
+__safec_wq_entry_clear(struct wait_queue_entry *wq_entry)
+{
+	smp_store_release(&wq_entry->private, NULL);
+}
+
+__unsafe static inline void *_Unchecked __safec_nullable __safec_cur_wait_private(void)
+{
+	return __safec_task_to_wait_private(current);
+}
+
+__unsafe static inline bool
+__safec_wq_entry_cleared(struct wait_queue_entry *wq_entry)
+{
+	return !smp_load_acquire(&wq_entry->private);
+}
+
+static int percpu_rwsem_wake_function(struct wait_queue_entry *wq_entry,
+				      unsigned int mode, int wake_flags,
+				      void *key)
+{
+	bool reader = wq_entry->flags & WQ_FLAG_CUSTOM;
+	struct percpu_rw_semaphore *__single sem = __safec_key_to_percpu_rwsem(key);
+
+	/* concurrent against percpu_down_write(), can get stolen */
+	if (!__percpu_rwsem_trylock(sem, reader))
+		return 1;
+
+	__safec_wq_wake_task(wq_entry);
 
 	return !reader; /* wake (readers until) 1 writer */
 }
@@ -195,7 +286,7 @@ static void percpu_rwsem_wait(struct percpu_rw_semaphore *sem, bool reader,
 			      bool freeze)
 {
 	struct wait_queue_entry wq_entry = {
-		.private	= __safec_task_to_wait_private(current),
+		.private	= __safec_cur_wait_private(),
 		.func		= percpu_rwsem_wake_function,
 		.entry		= LIST_HEAD_INIT(wq_entry.entry),
 	};
@@ -214,13 +305,13 @@ static void percpu_rwsem_wait(struct percpu_rw_semaphore *sem, bool reader,
 	spin_unlock_irq(&sem->waiters.lock);
 
 	while (wait) {
-		set_current_state(TASK_UNINTERRUPTIBLE |
-				  (freeze ? TASK_FREEZABLE : 0));
-		if (!smp_load_acquire(&wq_entry.private))
+		__safec_set_current_state(TASK_UNINTERRUPTIBLE |
+					  (freeze ? TASK_FREEZABLE : 0));
+		if (__safec_wq_entry_cleared(&wq_entry))
 			break;
 		schedule();
 	}
-	__set_current_state(TASK_RUNNING);
+	__safec_set_running_state();
 }
 
 bool __sched __percpu_down_read(struct percpu_rw_semaphore *sem, bool try,
@@ -232,11 +323,16 @@ bool __sched __percpu_down_read(struct percpu_rw_semaphore *sem, bool try,
 	if (try)
 		return false;
 
-	trace_contention_begin(sem, LCB_F_PERCPU | LCB_F_READ);
+	trace_contention_begin(__safec_percpu_rwsem_to_key(sem),
+			       LCB_F_PERCPU | LCB_F_READ);
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 	percpu_rwsem_wait(sem, /* .reader = */ true, freeze);
 	preempt_disable();
-	trace_contention_end(sem, 0);
+	trace_contention_end(__safec_percpu_rwsem_to_key(sem), 0);
 
 	return true;
 }
@@ -252,13 +348,23 @@ EXPORT_SYMBOL_GPL(__percpu_down_read);
 	__sum;								\
 })
 
-bool percpu_is_read_locked(struct percpu_rw_semaphore *sem)
+__unsafe static inline unsigned int
+__safec_percpu_rwsem_sum(struct percpu_rw_semaphore *sem, bool racy)
 {
 	unsigned int __percpu *rc = sem->read_count;
 
 	if (unlikely(!rc))
+		return 0;
+	if (racy)
+		return data_race(per_cpu_sum(*rc));
+	return per_cpu_sum(*rc);
+}
+
+bool percpu_is_read_locked(struct percpu_rw_semaphore *sem)
+{
+	if (unlikely(!__safec_percpu_rwsem_has_rc(sem)))
 		return false;
-	return per_cpu_sum(*rc) != 0 && !atomic_read(&sem->block);
+	return __safec_percpu_rwsem_sum(sem, false) != 0 && !atomic_read(&sem->block);
 }
 EXPORT_SYMBOL_GPL(percpu_is_read_locked);
 
@@ -272,9 +378,8 @@ EXPORT_SYMBOL_GPL(percpu_is_read_locked);
  */
 static bool readers_active_check(struct percpu_rw_semaphore *sem)
 {
-	unsigned int __percpu *rc = sem->read_count;
-
-	if (likely(rc) && data_race(per_cpu_sum(*rc)) != 0)
+	if (likely(__safec_percpu_rwsem_has_rc(sem)) &&
+	    __safec_percpu_rwsem_sum(sem, true) != 0)
 		return false;
 
 	/*
@@ -302,7 +407,8 @@ void __sched percpu_down_write(struct percpu_rw_semaphore *sem)
 	 * Having sem->block set makes new readers block.
 	 */
 	if (!__percpu_down_write_trylock(sem)) {
-		trace_contention_begin(sem, LCB_F_PERCPU | LCB_F_WRITE);
+		trace_contention_begin(__safec_percpu_rwsem_to_key(sem),
+				       LCB_F_PERCPU | LCB_F_WRITE);
 		percpu_rwsem_wait(sem, /* .reader = */ false, false);
 		contended = true;
 	}
@@ -318,7 +424,7 @@ void __sched percpu_down_write(struct percpu_rw_semaphore *sem)
 	/* Wait for all active readers to complete. */
 	rcuwait_wait_event(&sem->writer, readers_active_check(sem), TASK_UNINTERRUPTIBLE);
 	if (contended)
-		trace_contention_end(sem, 0);
+		trace_contention_end(__safec_percpu_rwsem_to_key(sem), 0);
 }
 EXPORT_SYMBOL_GPL(percpu_down_write);
 
@@ -327,7 +433,7 @@ void percpu_up_write(struct percpu_rw_semaphore *sem)
 	rwsem_release(&sem->dep_map, _RET_IP_);
 
 	if (trace_contended_release_enabled() && wq_has_sleeper(&sem->waiters))
-		trace_call__contended_release(sem);
+		trace_call__contended_release(__safec_percpu_rwsem_to_key(sem));
 
 	/*
 	 * Signal the writer is done, no fast path yet.
@@ -344,7 +450,7 @@ void percpu_up_write(struct percpu_rw_semaphore *sem)
 	/*
 	 * Prod any pending reader/writer to make progress.
 	 */
-	__wake_up(&sem->waiters, TASK_NORMAL, 1, __safec_percpu_rwsem_to_key(sem));
+	__safec_percpu_rwsem_wake(sem);
 
 	/*
 	 * Once this completes (at least one RCU-sched grace period hence) the
@@ -365,7 +471,7 @@ void __percpu_up_read(struct percpu_rw_semaphore *sem)
 	 * readers to drain.
 	 */
 	if (trace_contended_release_enabled() && rcuwait_active(&sem->writer))
-		trace_call__contended_release(sem);
+		trace_call__contended_release(__safec_percpu_rwsem_to_key(sem));
 	/*
 	 * slowpath; reader will only ever wake a single blocked
 	 * writer.
@@ -376,12 +482,7 @@ void __percpu_up_read(struct percpu_rw_semaphore *sem)
 	 * aggregate zero, as that is the only time it matters) they
 	 * will also see our critical section.
 	 */
-	{
-		unsigned int __percpu *rc = sem->read_count;
-
-		if (likely(rc))
-			this_cpu_dec(*rc);
-	}
+	__safec_percpu_rwsem_dec(sem);
 	rcuwait_wake_up(&sem->writer);
 }
 EXPORT_SYMBOL_GPL(__percpu_up_read);

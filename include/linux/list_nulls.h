@@ -28,8 +28,14 @@ struct hlist_nulls_node {
 	void *_Unchecked __safec_nullable pprev;
 };
 #define NULLS_MARKER(value) (1UL | (((long)value) << 1))
+__unsafe static inline void __init_hlist_nulls_head(struct hlist_nulls_head *ptr,
+						    unsigned long nulls)
+{
+	ptr->first = __unsafe_forge_single(struct hlist_nulls_node *,
+					   NULLS_MARKER(nulls));
+}
 #define INIT_HLIST_NULLS_HEAD(ptr, nulls) \
-	do { __unsafe { (ptr)->first = __unsafe_forge_single(struct hlist_nulls_node *, NULLS_MARKER(nulls)); } } while (0)
+	do { __init_hlist_nulls_head((ptr), (unsigned long)(nulls)); } while (0)
 #define HLIST_NULLS_HEAD_INIT(nulls) {.first = (struct hlist_nulls_node *)NULLS_MARKER(nulls)}
 #else
 struct hlist_nulls_head {
@@ -88,42 +94,38 @@ static inline int hlist_nulls_unhashed(const struct hlist_nulls_node *h)
  * but hlist_nulls_del() does not.  Unlike hlist_nulls_unhashed(), this
  * function may be used locklessly.
  */
-static inline int hlist_nulls_unhashed_lockless(const struct hlist_nulls_node *h)
+__unsafe static inline int hlist_nulls_unhashed_lockless(const struct hlist_nulls_node *h)
 {
 	return !READ_ONCE(h->pprev);
 }
 
-static inline int hlist_nulls_empty(const struct hlist_nulls_head *h)
+__unsafe static inline int hlist_nulls_empty(const struct hlist_nulls_head *h)
 {
 	return is_a_nulls(READ_ONCE(h->first));
 }
 
-static inline void hlist_nulls_add_head(struct hlist_nulls_node *n,
-					struct hlist_nulls_head *h)
+__unsafe static inline void hlist_nulls_add_head(struct hlist_nulls_node *n,
+						 struct hlist_nulls_head *h)
 {
-	__unsafe {
-		struct hlist_nulls_node *__safec_nullable first = h->first;
+	struct hlist_nulls_node *__safec_nullable first = h->first;
 
-		n->next = first;
-		WRITE_ONCE(n->pprev, &h->first);
-		h->first = n;
-		if (!is_a_nulls(first))
-			WRITE_ONCE(first->pprev, &n->next);
-	}
+	n->next = first;
+	WRITE_ONCE(n->pprev, &h->first);
+	h->first = n;
+	if (!is_a_nulls(first))
+		WRITE_ONCE(first->pprev, &n->next);
 }
 
-static inline void __hlist_nulls_del(struct hlist_nulls_node *n)
+__unsafe static inline void __hlist_nulls_del(struct hlist_nulls_node *n)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		struct hlist_nulls_node *__safec_nullable next = n->next;
-		struct hlist_nulls_node *_Unchecked __safec_nullable *pprev =
-			(struct hlist_nulls_node *_Unchecked __safec_nullable *)n->pprev;
+	struct hlist_nulls_node *__safec_nullable next = n->next;
+	struct hlist_nulls_node *_Unchecked __safec_nullable *pprev =
+		(struct hlist_nulls_node *_Unchecked __safec_nullable *)n->pprev;
 
-		WRITE_ONCE(*pprev, next);
-		if (!is_a_nulls(next))
-			WRITE_ONCE(next->pprev, pprev);
-	}
+	WRITE_ONCE(*pprev, next);
+	if (!is_a_nulls(next))
+		WRITE_ONCE(next->pprev, pprev);
 #else
 	struct hlist_nulls_node *next = n->next;
 	struct hlist_nulls_node **pprev = n->pprev;
@@ -134,12 +136,10 @@ static inline void __hlist_nulls_del(struct hlist_nulls_node *n)
 #endif
 }
 
-static inline void hlist_nulls_del(struct hlist_nulls_node *n)
+__unsafe static inline void hlist_nulls_del(struct hlist_nulls_node *n)
 {
 	__hlist_nulls_del(n);
-	__unsafe {
-		WRITE_ONCE(n->pprev, __unsafe_forge_single(void *, LIST_POISON2));
-	}
+	WRITE_ONCE(n->pprev, __unsafe_forge_single(void *, LIST_POISON2));
 }
 
 /**

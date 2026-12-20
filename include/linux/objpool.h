@@ -55,7 +55,7 @@ struct objpool_slot {
 	uint32_t            tail;
 	uint32_t            last;
 	uint32_t            mask;
-	void               *entries[];
+	void               *_Unchecked entries[];
 } __packed;
 
 struct objpool_head;
@@ -90,9 +90,13 @@ struct objpool_head {
 	gfp_t                   gfp;
 	refcount_t              ref;
 	unsigned long           flags;
-	struct objpool_slot   *__safec_nullable *__safec_nullable cpu_slots;
+#ifdef __SAFE_C__
+	void                   *_Unchecked __safec_nullable cpu_slots;
+#else
+	struct objpool_slot   **cpu_slots;
+#endif
 	objpool_fini_cb         __safec_nullable release;
-	void                   *context;
+	void                   *_Unchecked context;
 };
 
 #define OBJPOOL_NR_OBJECT_MAX	(1UL << 24) /* maximum numbers of total objects */
@@ -124,56 +128,56 @@ int objpool_init(struct objpool_head *pool, int nr_objs, int object_size,
 		 objpool_fini_cb __safec_nullable release);
 
 #ifdef __SAFE_C__
-static inline struct objpool_slot *__safec_nullable
+__unsafe static inline struct objpool_slot *__safec_nullable
 __objpool_cpu_slot(struct objpool_head *pool, int cpu)
 {
-	struct objpool_slot *__single __safec_nullable slot;
-	struct objpool_slot *__safec_nullable *__safec_nullable slots = pool->cpu_slots;
+	void *__single _Unchecked __safec_nullable slots = pool->cpu_slots;
 
 	if (!slots)
 		return NULL;
-	__unsafe {
-		struct objpool_slot *__safec_nullable *__bidi_indexable __slots =
+	{
+		struct objpool_slot *_Unchecked __safec_nullable *__bidi_indexable __slots =
 			__unsafe_forge_bidi_indexable(
-				struct objpool_slot *__safec_nullable *, slots,
-				(size_t)nr_cpu_ids * sizeof(*slots));
-		slot = __slots[cpu];
+				struct objpool_slot *_Unchecked __safec_nullable *, slots,
+				(size_t)nr_cpu_ids * sizeof(struct objpool_slot *));
+		return __unsafe_forge_single(struct objpool_slot *__safec_nullable,
+					     __slots[cpu]);
 	}
-	return slot;
 }
 
-static inline uint32_t *__objpool_slot_u32_ptr(struct objpool_slot *slot,
-					       size_t offset)
+__unsafe static inline uint32_t *
+__objpool_slot_u32_ptr(struct objpool_slot *slot, size_t offset)
 {
-	uint32_t *p;
-
-	__unsafe {
-		p = __unsafe_forge_single(uint32_t *,
-					  (unsigned long)slot + offset);
-	}
-	return p;
+	return __unsafe_forge_single(uint32_t *, (unsigned long)slot + offset);
 }
 
-static inline void *__single *
-__objpool_slot_entry_ptr(struct objpool_slot *slot, uint32_t idx)
+__unsafe static inline void *__safec_nullable
+__objpool_slot_entry_get(struct objpool_slot *slot, uint32_t idx)
 {
-	void *__single *p;
+	void *_Unchecked __safec_nullable *__bidi_indexable entries =
+		__unsafe_forge_bidi_indexable(
+			void *_Unchecked __safec_nullable *,
+			(unsigned long)slot + offsetof(struct objpool_slot, entries),
+			((size_t)slot->mask + 1) * sizeof(void *));
+	return __unsafe_forge_single(void *__safec_nullable,
+				     READ_ONCE(entries[idx]));
+}
 
-	__unsafe {
-		void *__single *__bidi_indexable entries =
-			__unsafe_forge_bidi_indexable(
-				void *__single *,
-				(unsigned long)slot +
-				offsetof(struct objpool_slot, entries),
-				((size_t)slot->mask + 1) * sizeof(void *));
-		p = __unsafe_forge_single(void *__single *, &entries[idx]);
-	}
-	return p;
+__unsafe static inline void
+__objpool_slot_entry_set(struct objpool_slot *slot, uint32_t idx, void *obj)
+{
+	void *_Unchecked __safec_nullable *__bidi_indexable entries =
+		__unsafe_forge_bidi_indexable(
+			void *_Unchecked __safec_nullable *,
+			(unsigned long)slot + offsetof(struct objpool_slot, entries),
+			((size_t)slot->mask + 1) * sizeof(void *));
+	WRITE_ONCE(entries[idx], (void *_Unchecked)obj);
 }
 #endif
 
 /* try to retrieve object from slot */
-static inline void *__safec_nullable __objpool_try_get_slot(struct objpool_head *pool, int cpu)
+__unsafe static inline void *__safec_nullable
+__objpool_try_get_slot(struct objpool_head *pool, int cpu)
 {
 #ifdef __SAFE_C__
 	struct objpool_slot *__safec_nullable slot = __objpool_cpu_slot(pool, cpu);
@@ -189,7 +193,7 @@ static inline void *__safec_nullable __objpool_try_get_slot(struct objpool_head 
 	head = smp_load_acquire(headp);
 
 	while (head != READ_ONCE(*lastp)) {
-		void *__single obj;
+		void *__single __safec_nullable obj;
 
 		/*
 		 * data visibility of 'last' and 'head' could be out of
@@ -209,7 +213,7 @@ static inline void *__safec_nullable __objpool_try_get_slot(struct objpool_head 
 		}
 
 		/* obj must be retrieved before moving forward head */
-		obj = READ_ONCE(*__objpool_slot_entry_ptr(slot, head & slot->mask));
+		obj = __objpool_slot_entry_get(slot, head & slot->mask);
 
 		/* move head forward to mark it's consumption */
 		if (try_cmpxchg_release(headp, &head, head + 1))
@@ -281,7 +285,7 @@ static inline void *__safec_nullable objpool_pop(struct objpool_head *pool)
 }
 
 /* adding object to slot, abort if the slot was already full */
-static inline int
+__unsafe static inline int
 __objpool_try_add_slot(void *obj, struct objpool_head *pool, int cpu)
 {
 #ifdef __SAFE_C__
@@ -305,7 +309,7 @@ __objpool_try_add_slot(void *obj, struct objpool_head *pool, int cpu)
 	} while (!try_cmpxchg_acquire(tailp, &tail, tail + 1));
 
 	/* now the tail position is reserved for the given obj */
-	WRITE_ONCE(*__objpool_slot_entry_ptr(slot, tail & slot->mask), obj);
+	__objpool_slot_entry_set(slot, tail & slot->mask, obj);
 	/* update sequence to make this obj available for pop() */
 	smp_store_release(lastp, tail + 1);
 

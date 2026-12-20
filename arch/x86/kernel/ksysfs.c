@@ -25,7 +25,7 @@ static ssize_t version_show(struct kobject *kobj,
 	return sprintf(buf, "0x%04x\n", boot_params.hdr.version);
 }
 
-static struct kobj_attribute boot_params_version_attr = __ATTR_RO(version);
+__unsafe static struct kobj_attribute boot_params_version_attr = __ATTR_RO(version);
 
 static ssize_t boot_params_data_read(struct file *fp, struct kobject *kobj,
 				     const struct bin_attribute *bin_attr,
@@ -54,6 +54,35 @@ static const struct bin_attribute boot_params_data_attr = {
 	.size = sizeof(boot_params),
 };
 
+#ifdef __SAFE_C__
+static const struct {
+	struct attribute *_Unchecked attrs[2];
+} boot_params_version_attrs_box = {
+	{
+		&boot_params_version_attr.attr,
+		NULL,
+	}
+};
+
+static const struct {
+	const struct bin_attribute *_Unchecked attrs[2];
+} boot_params_data_attrs_box = {
+	{
+		&boot_params_data_attr,
+		NULL,
+	}
+};
+
+__unsafe static struct attribute_group boot_params_attr_group __ro_after_init;
+
+__unsafe static inline void boot_params_bind_attrs(void)
+{
+	boot_params_attr_group.attrs =
+		(struct attribute **)boot_params_version_attrs_box.attrs;
+	boot_params_attr_group.bin_attrs =
+		(const struct bin_attribute *const *)boot_params_data_attrs_box.attrs;
+}
+#else
 static struct attribute *boot_params_version_attrs[] = {
 	&boot_params_version_attr.attr,
 	NULL,
@@ -68,6 +97,8 @@ static const struct attribute_group boot_params_attr_group = {
 	.attrs = boot_params_version_attrs,
 	.bin_attrs = boot_params_data_attrs,
 };
+#define boot_params_bind_attrs() do {} while (0)
+#endif
 
 static int kobj_to_setup_data_nr(struct kobject *kobj, int *nr)
 {
@@ -301,9 +332,9 @@ out:
 	return ret;
 }
 
-static struct kobj_attribute type_attr = __ATTR_RO(type);
+__unsafe static struct kobj_attribute type_attr = __ATTR_RO(type);
 
-static struct bin_attribute data_attr __ro_after_init = {
+__unsafe static struct bin_attribute data_attr __ro_after_init = {
 	.attr = {
 		.name = "data",
 		.mode = S_IRUGO,
@@ -311,6 +342,69 @@ static struct bin_attribute data_attr __ro_after_init = {
 	.read = setup_data_data_read,
 };
 
+#ifdef __SAFE_C__
+static const struct {
+	struct attribute *_Unchecked attrs[2];
+} setup_data_type_attrs_box = {
+	{
+		&type_attr.attr,
+		NULL,
+	}
+};
+
+static const struct {
+	const struct bin_attribute *_Unchecked attrs[2];
+} setup_data_data_attrs_box = {
+	{
+		&data_attr,
+		NULL,
+	}
+};
+
+__unsafe static struct attribute_group setup_data_attr_group __ro_after_init;
+
+__unsafe static inline void setup_data_bind_attrs(void)
+{
+	setup_data_attr_group.attrs =
+		(struct attribute **)setup_data_type_attrs_box.attrs;
+	setup_data_attr_group.bin_attrs =
+		(const struct bin_attribute *const *)setup_data_data_attrs_box.attrs;
+}
+
+struct setup_data_kobj_slot {
+	struct kobject *_Unchecked __safec_nullable kobj;
+};
+
+__unsafe static inline void
+setup_data_slot_set(struct setup_data_kobj_slot *slot, struct kobject *kobj)
+{
+	slot->kobj = kobj;
+}
+
+__unsafe static inline struct kobject *
+setup_data_slot_get(const struct setup_data_kobj_slot *slot)
+{
+	return __unsafe_forge_single(struct kobject *, slot->kobj);
+}
+
+__unsafe static inline struct setup_data_kobj_slot *__safec_counted_by(nr) __safec_nullable
+setup_data_alloc_slots(int nr)
+{
+	struct setup_data_kobj_slot *slots = kmalloc_objs(struct setup_data_kobj_slot, nr);
+
+	if (!slots)
+		return NULL;
+	return __unsafe_forge_bidi_indexable(struct setup_data_kobj_slot *,
+					     slots,
+					     (size_t)nr * sizeof(struct setup_data_kobj_slot));
+}
+
+__unsafe static inline void
+setup_data_free_slots(struct setup_data_kobj_slot *__safec_counted_by(nr) slots, int nr)
+{
+	kfree(slots);
+}
+#else
 static struct attribute *setup_data_type_attrs[] = {
 	&type_attr.attr,
 	NULL,
@@ -325,9 +419,18 @@ static const struct attribute_group setup_data_attr_group = {
 	.attrs = setup_data_type_attrs,
 	.bin_attrs = setup_data_data_attrs,
 };
+#define setup_data_bind_attrs() do {} while (0)
+struct setup_data_kobj_slot {
+	struct kobject *kobj;
+};
+#define setup_data_slot_set(slot, k) ((slot)->kobj = (k))
+#define setup_data_slot_get(slot) ((slot)->kobj)
+#define setup_data_alloc_slots(nr) kmalloc_objs(struct setup_data_kobj_slot, nr)
+#define setup_data_free_slots(slots, nr) kfree(slots)
+#endif
 
 static int __init create_setup_data_node(struct kobject *parent,
-					 struct kobject **kobjp, int nr)
+					 struct setup_data_kobj_slot *slot, int nr)
 {
 	int ret = 0;
 	size_t size;
@@ -354,7 +457,7 @@ static int __init create_setup_data_node(struct kobject *parent,
 	ret = sysfs_create_group(kobj, &setup_data_attr_group);
 	if (ret)
 		goto out_kobj;
-	*kobjp = kobj;
+	setup_data_slot_set(slot, kobj);
 
 	return 0;
 out_kobj:
@@ -391,9 +494,10 @@ out:
 
 static int __init create_setup_data_nodes(struct kobject *parent)
 {
-	struct kobject *setup_data_kobj, **kobjp;
+	struct kobject *setup_data_kobj;
 	u64 pa_data;
-	int i, j, nr, ret = 0;
+	int i, j, count = 0, nr = 0, ret = 0;
+	struct setup_data_kobj_slot *__safec_counted_by(nr) __safec_nullable kobjp = NULL;
 
 	pa_data = boot_params.hdr.setup_data;
 	if (!pa_data)
@@ -405,33 +509,41 @@ static int __init create_setup_data_nodes(struct kobject *parent)
 		goto out;
 	}
 
-	ret = get_setup_data_total_num(pa_data, &nr);
+	ret = get_setup_data_total_num(pa_data, &count);
 	if (ret)
 		goto out_setup_data_kobj;
 
-	kobjp = kmalloc_objs(*kobjp, nr);
+	setup_data_bind_attrs();
+
+	__safec_set(kobjp, nr, setup_data_alloc_slots(count), count);
 	if (!kobjp) {
 		ret = -ENOMEM;
 		goto out_setup_data_kobj;
 	}
 
 	for (i = 0; i < nr; i++) {
-		ret = create_setup_data_node(setup_data_kobj, kobjp + i, i);
+		ret = create_setup_data_node(setup_data_kobj, &kobjp[i], i);
 		if (ret)
 			goto out_clean_nodes;
 	}
 
-	kfree(kobjp);
+	setup_data_free_slots(kobjp, nr);
 	return 0;
 
 out_clean_nodes:
 	for (j = i - 1; j >= 0; j--)
-		cleanup_setup_data_node(*(kobjp + j));
-	kfree(kobjp);
+		cleanup_setup_data_node(setup_data_slot_get(&kobjp[j]));
+	setup_data_free_slots(kobjp, nr);
 out_setup_data_kobj:
 	kobject_put(setup_data_kobj);
 out:
 	return ret;
+}
+
+__unsafe static inline struct kobject *__safec_nullable
+boot_params_create_root_kobj(const char *name)
+{
+	return kobject_create_and_add(name, kernel_kobj);
 }
 
 static int __init boot_params_ksysfs_init(void)
@@ -439,8 +551,9 @@ static int __init boot_params_ksysfs_init(void)
 	int ret;
 	struct kobject *boot_params_kobj;
 
-	boot_params_kobj = kobject_create_and_add("boot_params",
-						  kernel_kobj);
+	boot_params_bind_attrs();
+
+	boot_params_kobj = boot_params_create_root_kobj("boot_params");
 	if (!boot_params_kobj) {
 		ret = -ENOMEM;
 		goto out;

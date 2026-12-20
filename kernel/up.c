@@ -40,6 +40,11 @@ int smp_call_function_single_async(int cpu, call_single_data_t *csd)
 }
 EXPORT_SYMBOL(smp_call_function_single_async);
 
+__unsafe static __always_inline void up_preempt_enable(void)
+{
+	preempt_enable();
+}
+
 /*
  * Preemption is disabled here to make sure the cond_func is called under the
  * same conditions in UP and SMP.
@@ -63,7 +68,7 @@ void on_each_cpu_cond_mask(smp_cond_func_t __safec_nullable cond_func,
 		}
 		local_irq_restore(flags);
 	}
-	preempt_enable();
+	up_preempt_enable();
 }
 EXPORT_SYMBOL(on_each_cpu_cond_mask);
 

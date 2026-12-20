@@ -36,15 +36,33 @@ static unsigned long encoded_page_decode_order(unsigned long encoded_page)
 	return encoded_page & PAGE_FRAG_CACHE_ORDER_MASK;
 }
 
-static void *encoded_page_decode_virt(unsigned long encoded_page)
+__unsafe static __always_inline void *
+encoded_page_decode_virt_offset(struct page_frag_cache *nc,
+				unsigned long encoded_page, unsigned int offset)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, encoded_page & PAGE_MASK);
-	}
+	(void)nc;
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(void *, (encoded_page & PAGE_MASK) + offset);
+#else
+	return (void *)((encoded_page & PAGE_MASK) + offset);
+#endif
 }
 
-static struct page *encoded_page_decode_page(unsigned long encoded_page)
+__unsafe static __always_inline void *
+page_frag_null_result(struct page_frag_cache *nc)
 {
+	(void)nc;
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(void *, 0);
+#else
+	return NULL;
+#endif
+}
+
+__unsafe static __always_inline struct page *
+encoded_page_decode_page(struct page_frag_cache *nc, unsigned long encoded_page)
+{
+	(void)nc;
 	return virt_to_page((void *)encoded_page);
 }
 
@@ -77,7 +95,7 @@ void page_frag_cache_drain(struct page_frag_cache *nc)
 	if (!nc->encoded_page)
 		return;
 
-	__page_frag_cache_drain(encoded_page_decode_page(nc->encoded_page),
+	__page_frag_cache_drain(encoded_page_decode_page(nc, nc->encoded_page),
 				nc->pagecnt_bias);
 	nc->encoded_page = 0;
 }
@@ -103,13 +121,8 @@ void *__page_frag_alloc_align(struct page_frag_cache *nc,
 	if (unlikely(!encoded_page)) {
 refill:
 		page = __page_frag_cache_refill(nc, gfp_mask);
-		if (!page) {
-#ifdef __SAFE_C__
-			__unsafe { return __unsafe_forge_single(void *, 0); }
-#else
-			return NULL;
-#endif
-		}
+		if (!page)
+			return page_frag_null_result(nc);
 
 		encoded_page = nc->encoded_page;
 
@@ -141,14 +154,10 @@ refill:
 			 *
 			 * So in both cases we simply return NULL here.
 			 */
-#ifdef __SAFE_C__
-			__unsafe { return __unsafe_forge_single(void *, 0); }
-#else
-			return NULL;
-#endif
+			return page_frag_null_result(nc);
 		}
 
-		page = encoded_page_decode_page(encoded_page);
+		page = encoded_page_decode_page(nc, encoded_page);
 
 		if (!page_ref_sub_and_test(page, nc->pagecnt_bias))
 			goto refill;
@@ -170,14 +179,7 @@ refill:
 	nc->pagecnt_bias--;
 	nc->offset = offset + fragsz;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *,
-			(unsigned long)encoded_page_decode_virt(encoded_page) + offset);
-	}
-#else
-	return encoded_page_decode_virt(encoded_page) + offset;
-#endif
+	return encoded_page_decode_virt_offset(nc, encoded_page, offset);
 }
 EXPORT_SYMBOL(__page_frag_alloc_align);
 

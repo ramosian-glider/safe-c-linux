@@ -11,30 +11,8 @@
 #include <linux/list.h>
 #include <linux/klist.h>
 
+struct attribute_container;
 struct device;
-
-struct attribute_container {
-	struct list_head	node;
-	struct klist		containers;
-	struct class		*class;
-	const struct attribute_group *grp;
-	struct device_attribute **attrs;
-	int (*match)(struct attribute_container *, struct device *);
-#define	ATTRIBUTE_CONTAINER_NO_CLASSDEVS	0x01
-	unsigned long		flags;
-};
-
-static inline int
-attribute_container_no_classdevs(struct attribute_container *atc)
-{
-	return atc->flags & ATTRIBUTE_CONTAINER_NO_CLASSDEVS;
-}
-
-static inline void
-attribute_container_set_no_classdevs(struct attribute_container *atc)
-{
-	atc->flags |= ATTRIBUTE_CONTAINER_NO_CLASSDEVS;
-}
 
 void attribute_container_register(struct attribute_container *cont);
 int __must_check attribute_container_unregister(struct attribute_container *cont);
@@ -67,6 +45,34 @@ void attribute_container_remove_attrs(struct device *classdev);
 void attribute_container_class_device_del(struct device *classdev);
 struct attribute_container *attribute_container_classdev_to_container(struct device *);
 struct device *attribute_container_find_class_device(struct attribute_container *, struct device *);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct attribute_container {
+	struct list_head	node;
+	struct klist		containers;
+	struct class		*_Unchecked class;
+	const struct attribute_group *_Unchecked grp;
+	struct device_attribute **attrs;
+	int (*match)(struct attribute_container *, struct device *);
+#define	ATTRIBUTE_CONTAINER_NO_CLASSDEVS	0x01
+	unsigned long		flags;
+};
+
+static inline int
+attribute_container_no_classdevs(struct attribute_container *atc)
+{
+	return atc->flags & ATTRIBUTE_CONTAINER_NO_CLASSDEVS;
+}
+
+static inline void
+attribute_container_set_no_classdevs(struct attribute_container *atc)
+{
+	atc->flags |= ATTRIBUTE_CONTAINER_NO_CLASSDEVS;
+}
+
 struct device_attribute **attribute_container_classdev_to_attrs(const struct device *classdev);
 
 #endif

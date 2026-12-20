@@ -22,7 +22,7 @@ __scanf(2, 3) int sscanf(const char *, const char *, ...);
 __scanf(2, 0) int vsscanf(const char *, const char *, va_list);
 
 /* These are for specific cases, do not use without real need */
-extern bool no_hash_pointers;
+__unsafe extern bool no_hash_pointers;
 void hash_pointers_finalize(bool slub_debug);
 
 /* Used for Rust formatting ('%pA') */

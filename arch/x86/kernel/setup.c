@@ -813,7 +813,9 @@ static void __init trim_bios_range(void)
 	 */
 	e820__range_remove(BIOS_BEGIN, BIOS_END - BIOS_BEGIN, E820_TYPE_RAM);
 
-	e820__update_table(e820_table);
+	__unsafe {
+		e820__update_table(e820_table);
+	}
 }
 
 /* called before trim_bios_range() to spare extra sanitize */

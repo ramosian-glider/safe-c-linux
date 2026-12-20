@@ -18,8 +18,6 @@ enum cache_type {
 	CACHE_TYPE_UNIFIED = BIT(2),
 };
 
-extern unsigned int coherency_max_size;
-
 /**
  * struct cacheinfo - represent a cache leaf node
  * @id: This cache's id. It is unique among caches with the same (type, level).
@@ -67,13 +65,13 @@ struct cacheinfo {
 #define CACHE_ALLOCATE_POLICY_MASK	\
 	(CACHE_READ_ALLOCATE | CACHE_WRITE_ALLOCATE)
 #define CACHE_ID		BIT(4)
-	void *__safec_nullable fw_token;
+	void *_Unchecked __safec_nullable fw_token;
 	bool disable_sysfs;
-	void *__safec_nullable priv;
+	void *_Unchecked __safec_nullable priv;
 };
 
 struct cpu_cacheinfo {
-	struct cacheinfo *__safec_nullable info_list;
+	struct cacheinfo *_Unchecked __safec_nullable info_list;
 	unsigned int per_cpu_data_slice_size;
 	unsigned int num_levels;
 	unsigned int num_leaves;
@@ -122,16 +120,18 @@ const struct attribute_group *__safec_nullable cache_get_priv_group(struct cache
  */
 #ifdef __SAFE_C__
 __unsafe static inline struct cacheinfo *__counted_by(num_leaves)
-__safec_cacheinfo_list(struct cacheinfo *__safec_nullable info_list, unsigned int num_leaves)
+__safec_cacheinfo_list(struct cacheinfo *_Unchecked __safec_nullable info_list,
+		       unsigned int num_leaves)
 {
 	return __unsafe_forge_bidi_indexable(struct cacheinfo *, info_list,
 					     num_leaves * sizeof(struct cacheinfo));
 }
 
-static inline struct cacheinfo *__safec_nullable get_cpu_cacheinfo_level(int cpu, int level)
+__unsafe static inline struct cacheinfo *__safec_nullable
+get_cpu_cacheinfo_level(int cpu, int level)
 {
 	struct cpu_cacheinfo *ci = get_cpu_cacheinfo(cpu);
-	struct cacheinfo *__safec_nullable raw_list = ci->info_list;
+	struct cacheinfo *_Unchecked __safec_nullable raw_list = ci->info_list;
 	struct cacheinfo *info_list;
 	int i;
 
@@ -188,5 +188,11 @@ static inline struct cacheinfo *get_cpu_cacheinfo_level(int cpu, int level)
 #endif
 
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern unsigned int coherency_max_size;
 
 #endif /* _LINUX_CACHEINFO_H */

@@ -30,7 +30,7 @@
  * pointing to this anon_vma once its vma list is empty.
  */
 struct anon_vma {
-	struct anon_vma *root;		/* Root of this anon_vma tree */
+	struct anon_vma *_Unchecked root;		/* Root of this anon_vma tree */
 	struct rw_semaphore rwsem;	/* W: modification, R: walking the list */
 	/*
 	 * The refcount is taken on an anon_vma when there is no
@@ -52,7 +52,7 @@ struct anon_vma {
 	/* Count of VMAs whose ->anon_vma pointer points to this object. */
 	unsigned long num_active_vmas;
 
-	struct anon_vma *parent;	/* Parent of this anon_vma */
+	struct anon_vma *_Unchecked parent;	/* Parent of this anon_vma */
 
 	/*
 	 * NOTE: the LSB of the rb_root.rb_node is set by
@@ -81,8 +81,8 @@ struct anon_vma {
  * which link all the VMAs associated with this anon_vma.
  */
 struct anon_vma_chain {
-	struct vm_area_struct *vma;
-	struct anon_vma *anon_vma;
+	struct vm_area_struct *_Unchecked vma;
+	struct anon_vma *_Unchecked anon_vma;
 	struct list_head same_vma;   /* locked by mmap_lock & page_table_lock */
 	struct rb_node rb;			/* locked by anon_vma->rwsem */
 	unsigned long rb_subtree_last;
@@ -913,9 +913,6 @@ int folio_referenced(struct folio *, int is_locked,
 void try_to_migrate(struct folio *folio, enum ttu_flags flags);
 void try_to_unmap(struct folio *, enum ttu_flags flags);
 
-struct page *make_device_exclusive(struct mm_struct *mm, unsigned long addr,
-		void *owner, struct folio **foliop);
-
 /* Avoid racy checks */
 #define PVMW_SYNC		(1 << 0)
 /* Look for migration entries rather than present PTEs */
@@ -930,11 +927,11 @@ struct page_vma_mapped_walk {
 	unsigned long pfn;
 	unsigned long nr_pages;
 	pgoff_t pgoff;	/* Only meaningful if nr_pages > 1 and not a KSM walk */
-	struct vm_area_struct *vma;
+	struct vm_area_struct *_Unchecked vma;
 	unsigned long address;
-	pmd_t *__safec_nullable pmd;
-	pte_t *__safec_nullable pte;
-	spinlock_t *__safec_nullable ptl;
+	pmd_t *_Unchecked __safec_nullable pmd;
+	pte_t *_Unchecked __safec_nullable pte;
+	spinlock_t *_Unchecked __safec_nullable ptl;
 	unsigned int flags;
 	bool pgoff_is_anon : 1;
 };
@@ -952,11 +949,21 @@ struct page_vma_mapped_walk {
 
 static inline void page_vma_mapped_walk_done(struct page_vma_mapped_walk *pvmw)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		/* HugeTLB pte is set to the relevant page table entry without pte_mapped. */
+		if (pvmw->pte && !vma_is_hugetlb(pvmw->vma))
+			pte_unmap(pvmw->pte);
+		if (pvmw->ptl)
+			spin_unlock(pvmw->ptl);
+	}
+#else
 	/* HugeTLB pte is set to the relevant page table entry without pte_mapped. */
 	if (pvmw->pte && !vma_is_hugetlb(pvmw->vma))
 		pte_unmap(pvmw->pte);
 	if (pvmw->ptl)
 		spin_unlock(pvmw->ptl);
+#endif
 }
 
 /**
@@ -973,10 +980,19 @@ page_vma_mapped_walk_restart(struct page_vma_mapped_walk *pvmw)
 {
 	WARN_ON_ONCE(!pvmw->pmd && !pvmw->pte);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		if (likely(pvmw->ptl))
+			spin_unlock(pvmw->ptl);
+		else
+			WARN_ON_ONCE(1);
+	}
+#else
 	if (likely(pvmw->ptl))
 		spin_unlock(pvmw->ptl);
 	else
 		WARN_ON_ONCE(1);
+#endif
 
 	pvmw->ptl = NULL;
 	pvmw->pmd = NULL;
@@ -1016,7 +1032,7 @@ void remove_migration_ptes(struct folio *src, struct folio *dst,
  * invalid_vma: for skipping uninterested vma
  */
 struct rmap_walk_control {
-	void *arg;
+	void *_Unchecked arg;
 	bool try_lock;
 	bool contended;
 	/*
@@ -1057,5 +1073,13 @@ static inline int folio_mkclean(struct folio *folio)
 	return 0;
 }
 #endif	/* CONFIG_MMU */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+#ifdef CONFIG_MMU
+struct page *make_device_exclusive(struct mm_struct *mm, unsigned long addr,
+		void *owner, struct folio **foliop);
+#endif
 
 #endif	/* _LINUX_RMAP_H */

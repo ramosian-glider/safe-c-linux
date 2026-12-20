@@ -648,33 +648,7 @@ TRACE_EVENT_RCU(rcu_invoke_kvfree_callback,
 		  __entry->rcuname, __entry->rhp, __entry->offset)
 );
 
-/*
- * Tracepoint for the invocation of a single RCU callback of the special
- * kfree_bulk() form. The first argument is the RCU flavor, the second
- * argument is a number of elements in array to free, the third is an
- * address of the array holding nr_records entries.
- */
-TRACE_EVENT_RCU(rcu_invoke_kfree_bulk_callback,
-
-	TP_PROTO(const char *rcuname, unsigned long nr_records, void **p),
-
-	TP_ARGS(rcuname, nr_records, p),
-
-	TP_STRUCT__entry(
-		__field(const char *, rcuname)
-		__field(unsigned long, nr_records)
-		__field(void **, p)
-	),
-
-	TP_fast_assign(
-		__entry->rcuname = rcuname;
-		__entry->nr_records = nr_records;
-		__entry->p = p;
-	),
-
-	TP_printk("%s bulk=0x%p nr_records=%lu",
-		__entry->rcuname, __entry->p, __entry->nr_records)
-);
+/* rcu_invoke_kfree_bulk_callback moved below under safe_c legacy mode. */
 
 /*
  * Tracepoint for a normal synchronize_rcu() states. The first argument
@@ -825,6 +799,38 @@ TRACE_EVENT_RCU(rcu_barrier,
 	TP_printk("%s %s cpu %d remaining %d # %lu",
 		  __entry->rcuname, __entry->s, __entry->cpu, __entry->cnt,
 		  __entry->done)
+);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * Tracepoint for the invocation of a single RCU callback of the special
+ * kfree_bulk() form. The first argument is the RCU flavor, the second
+ * argument is a number of elements in array to free, the third is an
+ * address of the array holding nr_records entries.
+ */
+TRACE_EVENT_RCU(rcu_invoke_kfree_bulk_callback,
+
+	TP_PROTO(const char *rcuname, unsigned long nr_records, void **p),
+
+	TP_ARGS(rcuname, nr_records, p),
+
+	TP_STRUCT__entry(
+		__field(const char *, rcuname)
+		__field(unsigned long, nr_records)
+		__field(void **, p)
+	),
+
+	TP_fast_assign(
+		__entry->rcuname = rcuname;
+		__entry->nr_records = nr_records;
+		__entry->p = p;
+	),
+
+	TP_printk("%s bulk=0x%p nr_records=%lu",
+		__entry->rcuname, __entry->p, __entry->nr_records)
 );
 
 #endif /* _TRACE_RCU_H */

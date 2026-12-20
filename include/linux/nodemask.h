@@ -93,11 +93,11 @@
 #include <linux/nodemask_types.h>
 #include <linux/random.h>
 
-extern nodemask_t _unused_nodemask_arg_;
+extern nodemask_t _unused_nodemask_arg_ __unsafe;
 
 #if MAX_NUMNODES > 1
-extern unsigned int nr_node_ids;
-extern unsigned int nr_online_nodes;
+extern unsigned int nr_node_ids __unsafe;
+extern unsigned int nr_online_nodes __unsafe;
 #else
 #define nr_node_ids		1U
 #define nr_online_nodes		1U
@@ -409,7 +409,7 @@ enum node_states {
  * on them manage all possible and online nodes.
  */
 
-extern nodemask_t node_states[NR_NODE_STATES];
+extern nodemask_t node_states __unsafe [NR_NODE_STATES];
 
 #if MAX_NUMNODES > 1
 static __always_inline int node_state(int node, enum node_states state)

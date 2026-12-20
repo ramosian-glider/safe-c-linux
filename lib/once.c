@@ -7,31 +7,16 @@
 
 struct once_work {
 	struct work_struct work;
-	struct static_key_true *key;
-	struct module *__safec_nullable module;
+	struct static_key_true *_Unchecked key;
+	struct module *_Unchecked __safec_nullable module;
 };
 
-static void once_deferred(struct work_struct *w)
+static void once_deferred(struct work_struct *w);
+
+__unsafe static inline void once_work_schedule(struct once_work *_Owned w,
+					       struct static_key_true *key,
+					       struct module *__safec_nullable mod)
 {
-	struct once_work *work;
-
-	work = container_of(w, struct once_work, work);
-	BUG_ON(!static_key_enabled(work->key));
-	static_branch_disable(work->key);
-	if (work->module)
-		module_put(work->module);
-	kfree(work);
-}
-
-static void once_disable_jump(struct static_key_true *key,
-			      struct module *__safec_nullable mod)
-{
-	struct once_work *w;
-
-	w = kmalloc_obj(*w, GFP_ATOMIC);
-	if (!w)
-		return;
-
 	INIT_WORK(&w->work, once_deferred);
 	w->key = key;
 	w->module = mod;
@@ -40,7 +25,61 @@ static void once_disable_jump(struct static_key_true *key,
 	schedule_work(&w->work);
 }
 
-static DEFINE_SPINLOCK(once_lock);
+__unsafe static inline void once_work_finish(struct once_work *work)
+{
+	BUG_ON(!static_key_enabled(work->key));
+	static_branch_disable(work->key);
+	if (work->module)
+		module_put(work->module);
+}
+
+__unsafe static inline struct once_work *to_once_work(struct work_struct *w)
+{
+	return container_of(w, struct once_work, work);
+}
+
+__unsafe static inline void once_work_free(struct once_work *work)
+{
+	kfree(work);
+}
+
+static void once_deferred(struct work_struct *w)
+{
+	struct once_work *work;
+
+	__unsafe {
+		work = to_once_work(w);
+		once_work_finish(work);
+		once_work_free(work);
+	}
+}
+
+__unsafe static inline struct once_work *_Owned __safec_nullable once_work_alloc(void)
+{
+	return kzalloc(sizeof(struct once_work), GFP_ATOMIC);
+}
+
+static void once_disable_jump(struct static_key_true *key,
+			      struct module *__safec_nullable mod)
+{
+	struct once_work *_Owned __safec_nullable w;
+
+	__unsafe {
+		w = once_work_alloc();
+	}
+	if (!w)
+		return;
+
+	__unsafe {
+		once_work_schedule(w, key, mod);
+	}
+}
+
+#ifndef CONFIG_PREEMPT_RT
+__unsafe static spinlock_t once_lock = __SPIN_LOCK_INITIALIZER(once_lock);
+#else
+__unsafe static DEFINE_SPINLOCK(once_lock);
+#endif
 
 bool __do_once_start(bool *done, unsigned long *flags)
 	__acquires(once_lock)
@@ -70,7 +109,17 @@ void __do_once_done(bool *done, struct static_key_true *once_key,
 }
 EXPORT_SYMBOL(__do_once_done);
 
-static DEFINE_MUTEX(once_mutex);
+#ifndef CONFIG_PREEMPT_RT
+__unsafe static struct mutex once_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(once_mutex.wait_lock),
+	.first_waiter = NULL
+	__DEBUG_MUTEX_INITIALIZER(once_mutex)
+	__DEP_MAP_MUTEX_INITIALIZER(once_mutex)
+};
+#else
+__unsafe static DEFINE_MUTEX(once_mutex);
+#endif
 
 bool __do_once_sleepable_start(bool *done)
 	__acquires(once_mutex)

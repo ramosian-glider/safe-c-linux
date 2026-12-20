@@ -105,7 +105,7 @@ void subtract_range(struct range *__safec_counted_by(az) range, int az,
 				range[i].start = end;
 			} else {
 				pr_err("%s: run out of slot in ranges\n",
-					__func__);
+					(const char *__null_terminated)__func__);
 			}
 			range[j].end = start;
 			continue;
@@ -113,16 +113,18 @@ void subtract_range(struct range *__safec_counted_by(az) range, int az,
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline const struct range *range_from_void(const void *p)
+{
+	return p;
+}
+#endif
+
 static int cmp_range(const void *x1, const void *x2)
 {
 #ifdef __SAFE_C__
-	const struct range *__single r1;
-	const struct range *__single r2;
-
-	__unsafe {
-		r1 = x1;
-		r2 = x2;
-	}
+	const struct range *__single r1 = range_from_void(x1);
+	const struct range *__single r2 = range_from_void(x2);
 #else
 	const struct range *r1 = x1;
 	const struct range *r2 = x2;

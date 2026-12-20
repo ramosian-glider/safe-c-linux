@@ -13,8 +13,8 @@
  *   so they can only be relied on in narrow circumstances. )
  */
 
-extern unsigned long total_forks;
-extern int nr_threads;
+__unsafe extern unsigned long total_forks;
+__unsafe extern int nr_threads;
 DECLARE_PER_CPU(unsigned long, process_counts);
 extern int nr_processes(void);
 extern unsigned int nr_running(void);

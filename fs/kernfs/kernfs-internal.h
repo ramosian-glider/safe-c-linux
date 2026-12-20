@@ -32,7 +32,7 @@ struct kernfs_iattrs {
 
 struct kernfs_root {
 	/* published fields */
-	struct kernfs_node	*kn;
+	struct kernfs_node	*_Unchecked kn;
 	unsigned int		flags;	/* KERNFS_ROOT_* flags */
 
 	/* private fields, do not use outside kernfs proper */
@@ -40,7 +40,7 @@ struct kernfs_root {
 	spinlock_t		kernfs_idr_lock;	/* root->ino_idr */
 	u32			last_id_lowbits;
 	u32			id_highbits;
-	struct kernfs_syscall_ops *__safec_nullable syscall_ops;
+	struct kernfs_syscall_ops *_Unchecked __safec_nullable syscall_ops;
 
 	/* list of kernfs_super_info of this root, protected by kernfs_rwsem */
 	struct list_head	supers;
@@ -69,16 +69,19 @@ struct kernfs_root {
  *
  * Return: the kernfs_root @kn belongs to.
  */
-static inline struct kernfs_root *kernfs_root(const struct kernfs_node *kn)
+__unsafe static inline struct kernfs_root *kernfs_root(const struct kernfs_node *kn)
 {
 	const struct kernfs_node *knp;
 	/* if parent exists, it's always a dir; otherwise, @sd is a dir */
-	guard(rcu)();
+	rcu_read_lock();
 	knp = rcu_dereference(kn->__parent);
 	if (knp)
 		kn = knp;
-	__unsafe {
-		return kn->dir.root;
+	{
+		struct kernfs_root *root = kn->dir.root;
+
+		rcu_read_unlock();
+		return root;
 	}
 }
 
@@ -86,13 +89,13 @@ static inline struct kernfs_root *kernfs_root(const struct kernfs_node *kn)
  * mount.c
  */
 struct kernfs_super_info {
-	struct super_block	*sb;
+	struct super_block	*_Unchecked sb;
 
 	/*
 	 * The root associated with this super_block.  Each super_block is
 	 * identified by the root and ns it's associated with.
 	 */
-	struct kernfs_root	*root;
+	struct kernfs_root	*_Unchecked root;
 
 	/*
 	 * Each sb is associated with one namespace tag, currently the
@@ -100,7 +103,7 @@ struct kernfs_super_info {
 	 * instance.  If multiple tags become necessary, make the following
 	 * an array and compare kernfs_node tag against every entry.
 	 */
-	const struct ns_common	*__safec_nullable ns;
+	const struct ns_common	*_Unchecked __safec_nullable ns;
 
 	/* anchored at kernfs_root->supers, protected by kernfs_rwsem */
 	struct list_head	node;
@@ -114,7 +117,7 @@ __unsafe static inline struct kernfs_super_info *kernfs_info(const struct super_
 #define kernfs_info(SB) ((struct kernfs_super_info *)(SB->s_fs_info))
 #endif
 
-static inline bool kernfs_root_is_locked(const struct kernfs_node *kn)
+__unsafe static inline bool kernfs_root_is_locked(const struct kernfs_node *kn)
 {
 	return lockdep_is_held(&kernfs_root(kn)->kernfs_rwsem);
 }
@@ -124,7 +127,7 @@ static inline bool kernfs_rename_is_locked(const struct kernfs_node *kn)
 	return lockdep_is_held(&kernfs_root(kn)->kernfs_rename_lock);
 }
 
-static inline const char *kernfs_rcu_name(const struct kernfs_node *kn)
+__unsafe static inline const char *kernfs_rcu_name(const struct kernfs_node *kn)
 {
 	/*
 	 * Like kernfs_node::__parent below, the name is only replaced under
@@ -136,7 +139,7 @@ static inline const char *kernfs_rcu_name(const struct kernfs_node *kn)
 				     kernfs_rename_is_locked(kn));
 }
 
-static inline struct kernfs_node *kernfs_parent(const struct kernfs_node *kn)
+__unsafe static inline struct kernfs_node *kernfs_parent(const struct kernfs_node *kn)
 {
 	/*
 	 * The kernfs_node::__parent remains valid within a RCU section. The kn
@@ -153,14 +156,12 @@ static inline struct kernfs_node *kernfs_parent(const struct kernfs_node *kn)
 				     !atomic_read(&kn->count));
 }
 
-static inline struct kernfs_node *__safec_nullable kernfs_dentry_node(struct dentry *dentry)
+__unsafe static inline struct kernfs_node *__safec_nullable kernfs_dentry_node(struct dentry *dentry)
 {
 	if (d_really_is_negative(dentry))
 		return NULL;
-	__unsafe {
-		return __unsafe_forge_single(struct kernfs_node *__safec_nullable,
-					     d_inode(dentry)->i_private);
-	}
+	return __unsafe_forge_single(struct kernfs_node *__safec_nullable,
+				     d_inode(dentry)->i_private);
 }
 
 static inline void kernfs_set_rev(struct kernfs_node *parent,
@@ -188,7 +189,17 @@ static inline bool kernfs_dir_changed(struct kernfs_node *parent,
 }
 
 extern const struct super_operations kernfs_sops;
-extern struct kmem_cache *__safec_nullable kernfs_node_cache, *__safec_nullable kernfs_iattrs_cache;
+#ifdef __SAFE_C__
+struct kernfs_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe extern struct kernfs_cache_box __safec_kernfs_node_cache;
+__unsafe extern struct kernfs_cache_box __safec_kernfs_iattrs_cache;
+#define kernfs_node_cache (__safec_kernfs_node_cache.ptr)
+#define kernfs_iattrs_cache (__safec_kernfs_iattrs_cache.ptr)
+#else
+extern struct kmem_cache *kernfs_node_cache, *kernfs_iattrs_cache;
+#endif
 
 /*
  * inode.c
@@ -236,19 +247,27 @@ extern const struct inode_operations kernfs_symlink_iops;
 /*
  * kernfs locks
  */
-extern struct kernfs_global_locks *__safec_nullable kernfs_locks;
+#ifdef __SAFE_C__
+struct kernfs_locks_box {
+	struct kernfs_global_locks *_Unchecked __safec_nullable ptr;
+};
+__unsafe extern struct kernfs_locks_box __safec_kernfs_locks;
+#define kernfs_locks (__safec_kernfs_locks.ptr)
+#else
+extern struct kernfs_global_locks *kernfs_locks;
+#endif
 
 /* Hashed mutex helpers - protect per-node data structures */
-static inline struct mutex *kernfs_node_lock_ptr(struct kernfs_node *kn)
+__unsafe static inline struct mutex *
+kernfs_node_lock_ptr(struct kernfs_node *kn)
 {
 	int idx = hash_ptr(kn, NR_KERNFS_LOCK_BITS);
 
-	__unsafe {
-		return &kernfs_locks->node_mutex[idx];
-	}
+	return &kernfs_locks->node_mutex[idx];
 }
 
-static inline struct mutex *kernfs_node_lock(struct kernfs_node *kn)
+static inline struct mutex *
+kernfs_node_lock(struct kernfs_node *kn)
 {
 	struct mutex *lock = kernfs_node_lock_ptr(kn);
 
@@ -256,7 +275,31 @@ static inline struct mutex *kernfs_node_lock(struct kernfs_node *kn)
 	return lock;
 }
 
+static inline void kernfs_node_unlock(struct mutex *lock)
+{
+	mutex_unlock(lock);
+}
+
+#ifdef __SAFE_C__
+typedef struct mutex *class_kernfs_node_lock_t;
+typedef struct mutex *lock_kernfs_node_lock_t;
+__unsafe static __always_inline void class_kernfs_node_lock_cleanup(const void *p)
+	__no_context_analysis
+{
+	struct mutex *_T;
+	(void)(struct mutex *const *)p;
+	__safec_cleanup_load(&_T, p, sizeof(_T));
+	mutex_unlock(_T);
+}
+static __always_inline struct mutex *class_kernfs_node_lock_constructor(struct kernfs_node *kn)
+	__no_context_analysis
+{
+	struct mutex *t = kernfs_node_lock(kn);
+	return t;
+}
+#else
 DEFINE_CLASS(kernfs_node_lock, struct mutex *,
 	     mutex_unlock(_T), kernfs_node_lock(kn), struct kernfs_node *kn)
+#endif
 
 #endif	/* __KERNFS_INTERNAL_H */

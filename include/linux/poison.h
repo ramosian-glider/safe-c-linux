@@ -26,7 +26,7 @@
 
 /********** include/linux/timer.h **********/
 struct hlist_node;
-extern struct hlist_node __safec_timer_entry_static;
+__unsafe extern struct hlist_node __safec_timer_entry_static;
 #define TIMER_ENTRY_STATIC	(&__safec_timer_entry_static)
 
 /********** mm/page_poison.c **********/

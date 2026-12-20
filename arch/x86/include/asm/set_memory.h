@@ -57,9 +57,7 @@ int set_memory_np_noalias(unsigned long addr, int numpages);
 int set_memory_nonglobal(unsigned long addr, int numpages);
 int set_memory_global(unsigned long addr, int numpages);
 
-int set_pages_array_uc(struct page **pages, int addrinarray);
-int set_pages_array_wc(struct page **pages, int addrinarray);
-int set_pages_array_wb(struct page **pages, int addrinarray);
+/* set_pages_array_* moved below under safe_c legacy mode. */
 
 /*
  * For legacy compatibility with the old APIs, a few functions
@@ -90,6 +88,13 @@ int set_direct_map_invalid_noflush(struct page *page, unsigned int nr);
 int set_direct_map_default_noflush(struct page *page, unsigned int nr);
 bool kernel_page_present(struct page *page);
 
-extern int kernel_set_to_readonly;
+__unsafe extern int kernel_set_to_readonly;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+int set_pages_array_uc(struct page **pages, int addrinarray);
+int set_pages_array_wc(struct page **pages, int addrinarray);
+int set_pages_array_wb(struct page **pages, int addrinarray);
 
 #endif /* _ASM_X86_SET_MEMORY_H */

@@ -11,23 +11,30 @@
 #define for_each_user_frame(state) \
 	for (unwind_user_start(state); !(state)->done; unwind_user_next(state))
 
+__unsafe static __always_inline unsigned long __user *
+__safec_user_word_addr(unsigned long base, int off)
+{
+	return __unsafe_forge_single(unsigned long __user *,
+				     (void __user *)base + off);
+}
+
+#ifdef CONFIG_COMPAT
+__unsafe static __always_inline int
+__safec_get_user_u32(unsigned int *data, unsigned long __user *addr)
+{
+	return get_user(*data, (unsigned int __user *)addr);
+}
+#endif
+
 static inline int
 get_user_word(unsigned long *word, unsigned long base, int off, unsigned int ws)
 {
-#ifdef __SAFE_C__
-	unsigned long __user *addr;
-
-	__unsafe {
-		addr = __unsafe_forge_single(unsigned long __user *,
-					     (void __user *)base + off);
-	}
-#else
-	unsigned long __user *addr = (void __user *)base + off;
-#endif
+	unsigned long __user *addr = __safec_user_word_addr(base, off);
 #ifdef CONFIG_COMPAT
 	if (ws == sizeof(int)) {
 		unsigned int data;
-		int ret = get_user(data, (unsigned int __user *)addr);
+		int ret = __safec_get_user_u32(&data, addr);
+
 		*word = data;
 		return ret;
 	}
@@ -148,6 +155,15 @@ static int unwind_user_start(struct unwind_user_state *state)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline unsigned long *__bidi_indexable
+unwind_forge_entries(unsigned long *_Unchecked p, unsigned int max_entries)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *, p,
+					     max_entries * sizeof(*p));
+}
+#endif
+
 int unwind_user(struct unwind_stacktrace *trace, unsigned int max_entries)
 {
 	struct unwind_user_state state;
@@ -172,11 +188,7 @@ int unwind_user(struct unwind_stacktrace *trace, unsigned int max_entries)
 
 		if (!trace->entries)
 			return -EINVAL;
-		__unsafe {
-			entries = __unsafe_forge_bidi_indexable(unsigned long *,
-								trace->entries,
-								max_entries * sizeof(*entries));
-		}
+		entries = unwind_forge_entries(trace->entries, max_entries);
 		for_each_user_frame(&state) {
 			entries[nr++] = state.ip;
 			if (nr >= max_entries)

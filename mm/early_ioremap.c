@@ -20,11 +20,11 @@
 #include "internal.h"
 
 #ifdef CONFIG_MMU
-static int early_ioremap_debug __initdata;
+__unsafe static int early_ioremap_debug __initdata;
 
 static int __init early_ioremap_debug_setup(char *str)
 {
-	early_ioremap_debug = 1;
+	__unsafe { early_ioremap_debug = 1; }
 
 	return 0;
 }
@@ -32,13 +32,15 @@ early_param("early_ioremap_debug", early_ioremap_debug_setup);
 
 #define early_ioremap_dbg(fmt, args...)			\
 	do {						\
-		if (unlikely(early_ioremap_debug)) {	\
+		bool __dbg;				\
+		__unsafe { __dbg = early_ioremap_debug; } \
+		if (unlikely(__dbg)) {			\
 			pr_warn(fmt, ##args);		\
 			dump_stack();			\
 		}					\
 	} while (0)
 
-static int after_paging_init __initdata;
+__unsafe static int after_paging_init __initdata;
 
 #if !defined(__SAFE_C__) || !defined(CONFIG_AMD_MEM_ENCRYPT)
 pgprot_t __init
@@ -59,7 +61,7 @@ early_memremap_pgprot_adjust(resource_size_t phys_addr,
  */
 void __init early_ioremap_reset(void)
 {
-	after_paging_init = 1;
+	__unsafe { after_paging_init = 1; }
 }
 
 /*
@@ -82,17 +84,22 @@ static inline void __init __late_clear_fixmap(enum fixed_addresses idx)
 }
 #endif
 
-static void __iomem *__safec_nullable prev_map[FIX_BTMAPS_SLOTS] __initdata;
-static unsigned long prev_size[FIX_BTMAPS_SLOTS] __initdata;
-static unsigned long slot_virt[FIX_BTMAPS_SLOTS] __initdata;
+struct early_ioremap_slot {
+	void __iomem *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct early_ioremap_slot prev_map[FIX_BTMAPS_SLOTS] __initdata;
+__unsafe static unsigned long prev_size[FIX_BTMAPS_SLOTS] __initdata;
+__unsafe static unsigned long slot_virt[FIX_BTMAPS_SLOTS] __initdata;
 
 void __init early_ioremap_setup(void)
 {
 	int i;
 
 	for (i = 0; i < FIX_BTMAPS_SLOTS; i++) {
-		WARN_ON_ONCE(prev_map[i]);
-		slot_virt[i] = __fix_to_virt(FIX_BTMAP_BEGIN - NR_FIX_BTMAPS*i);
+		bool used;
+		__unsafe { used = !!prev_map[i].ptr; }
+		WARN_ON_ONCE(used);
+		__unsafe { slot_virt[i] = __fix_to_virt(FIX_BTMAP_BEGIN - NR_FIX_BTMAPS*i); }
 	}
 }
 
@@ -101,9 +108,12 @@ static int __init check_early_ioremap_leak(void)
 	int count = 0;
 	int i;
 
-	for (i = 0; i < FIX_BTMAPS_SLOTS; i++)
-		if (prev_map[i])
-			count++;
+	for (i = 0; i < FIX_BTMAPS_SLOTS; i++) {
+		__unsafe {
+			if (prev_map[i].ptr)
+				count++;
+		}
+	}
 
 	if (WARN(count, KERN_WARNING
 		 "Debug warning: early ioremap leak of %d areas detected.\n"
@@ -127,14 +137,16 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 
 	slot = -1;
 	for (i = 0; i < FIX_BTMAPS_SLOTS; i++) {
-		if (!prev_map[i]) {
+		bool empty;
+		__unsafe { empty = !prev_map[i].ptr; }
+		if (empty) {
 			slot = i;
 			break;
 		}
 	}
 
 	if (WARN(slot < 0, "%s(%pa, %08lx) not found slot\n",
-		 __func__, &phys_addr, size))
+		 (const char *__null_terminated)__func__, &phys_addr, size))
 		return NULL;
 
 	/* Don't allow wraparound or zero size */
@@ -142,7 +154,7 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 	if (WARN_ON(!size || last_addr < phys_addr))
 		return NULL;
 
-	prev_size[slot] = size;
+	__unsafe { prev_size[slot] = size; }
 	/*
 	 * Mappings have to be page-aligned
 	 */
@@ -157,15 +169,20 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 	if (WARN_ON(nrpages > NR_FIX_BTMAPS))
 		return NULL;
 
-	early_ioremap_dbg("%s(%pa, %08lx) [%d] => %08lx + %08lx\n",
-			  __func__, &phys_addr, size, slot, slot_virt[slot], offset);
+	__unsafe {
+		early_ioremap_dbg("%s(%pa, %08lx) [%d] => %08lx + %08lx\n",
+				  (const char *__null_terminated)__func__, &phys_addr,
+				  size, slot, slot_virt[slot], offset);
+	}
 
 	/*
 	 * Ok, go for it..
 	 */
 	idx = FIX_BTMAP_BEGIN - NR_FIX_BTMAPS*slot;
 	while (nrpages > 0) {
-		if (after_paging_init)
+		bool post_paging;
+		__unsafe { post_paging = after_paging_init; }
+		if (post_paging)
 			__late_set_fixmap(idx, phys_addr, prot);
 		else
 			__early_set_fixmap(idx, phys_addr, prot);
@@ -176,14 +193,14 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 
 #ifdef __SAFE_C__
 	__unsafe {
-		prev_map[slot] = __unsafe_forge_single(void __iomem *,
+		prev_map[slot].ptr = __unsafe_forge_single(void __iomem *,
 						       offset + slot_virt[slot]);
 		return __unsafe_forge_single(void __iomem *,
-					     (unsigned long)prev_map[slot]);
+					     (unsigned long)prev_map[slot].ptr);
 	}
 #else
-	prev_map[slot] = (void __iomem *)(offset + slot_virt[slot]);
-	return prev_map[slot];
+	prev_map[slot].ptr = (void __iomem *)(offset + slot_virt[slot]);
+	return prev_map[slot].ptr;
 #endif
 }
 
@@ -197,22 +214,31 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 
 	slot = -1;
 	for (i = 0; i < FIX_BTMAPS_SLOTS; i++) {
-		if (prev_map[i] == addr) {
+		bool match;
+		__unsafe { match = (prev_map[i].ptr == addr); }
+		if (match) {
 			slot = i;
 			break;
 		}
 	}
 
 	if (WARN(slot < 0, "%s(%p, %08lx) not found slot\n",
-		  __func__, addr, size))
+		  (const char *__null_terminated)__func__, addr, size))
 		return;
 
-	if (WARN(prev_size[slot] != size,
-		 "%s(%p, %08lx) [%d] size not consistent %08lx\n",
-		  __func__, addr, size, slot, prev_size[slot]))
-		return;
+	{
+		unsigned long psize;
+		__unsafe { psize = prev_size[slot]; }
+		if (WARN(psize != size,
+			 "%s(%p, %08lx) [%d] size not consistent %08lx\n",
+			  (const char *__null_terminated)__func__, addr, size, slot,
+			  psize))
+			return;
+	}
 
-	early_ioremap_dbg("%s(%p, %08lx) [%d]\n", __func__, addr, size, slot);
+	early_ioremap_dbg("%s(%p, %08lx) [%d]\n",
+			  (const char *__null_terminated)__func__, addr, size,
+			  slot);
 
 	virt_addr = (unsigned long)addr;
 	if (WARN_ON(virt_addr < fix_to_virt(FIX_BTMAP_BEGIN)))
@@ -223,14 +249,16 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 
 	idx = FIX_BTMAP_BEGIN - NR_FIX_BTMAPS*slot;
 	while (nrpages > 0) {
-		if (after_paging_init)
+		bool post_paging;
+		__unsafe { post_paging = after_paging_init; }
+		if (post_paging)
 			__late_clear_fixmap(idx);
 		else
 			__early_set_fixmap(idx, 0, FIXMAP_PAGE_CLEAR);
 		--idx;
 		--nrpages;
 	}
-	prev_map[slot] = NULL;
+	__unsafe { prev_map[slot].ptr = NULL; }
 }
 
 /* Remap an IO device */

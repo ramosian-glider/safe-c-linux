@@ -64,8 +64,8 @@
 #undef pr_fmt
 #define pr_fmt(fmt) "" fmt
 
-static bool __read_mostly pat_disabled = !IS_ENABLED(CONFIG_X86_PAT);
-static u64 __ro_after_init pat_msr_val;
+__unsafe static bool __read_mostly pat_disabled = !IS_ENABLED(CONFIG_X86_PAT);
+__unsafe static u64 __ro_after_init pat_msr_val;
 
 /*
  * PAT support is enabled by default, but can be disabled for
@@ -73,10 +73,12 @@ static u64 __ro_after_init pat_msr_val;
  */
 static void __init pat_disable(const char *msg_reason)
 {
-	if (pat_disabled)
-		return;
+	__unsafe {
+		if (pat_disabled)
+			return;
 
-	pat_disabled = true;
+		pat_disabled = true;
+	}
 	pr_info("x86/PAT: %s\n", msg_reason);
 
 	memory_caching_control &= ~CACHE_PAT;
@@ -91,15 +93,18 @@ early_param("nopat", nopat);
 
 bool pat_enabled(void)
 {
-	return !pat_disabled;
+	bool enabled;
+
+	__unsafe { enabled = !pat_disabled; }
+	return enabled;
 }
 EXPORT_SYMBOL_GPL(pat_enabled);
 
-int pat_debug_enable;
+__unsafe int pat_debug_enable;
 
 static int __init pat_debug_setup(char *str)
 {
-	pat_debug_enable = 1;
+	__unsafe { pat_debug_enable = 1; }
 	return 1;
 }
 __setup("debugpat", pat_debug_setup);
@@ -233,7 +238,7 @@ void pat_cpu_init(void)
 		panic("x86/PAT: PAT enabled, but not supported by secondary CPU\n");
 	}
 
-	wrmsrq(MSR_IA32_CR_PAT, pat_msr_val);
+	__unsafe { wrmsrq(MSR_IA32_CR_PAT, pat_msr_val); }
 
 	__flush_tlb_all();
 }
@@ -250,6 +255,8 @@ void pat_cpu_init(void)
 void __init pat_bp_init(void)
 {
 	struct cpuinfo_x86 *c = &boot_cpu_data;
+	u64 msr_val;
+	bool disabled;
 
 	if (!IS_ENABLED(CONFIG_X86_PAT))
 		pr_info_once("x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.\n");
@@ -257,9 +264,10 @@ void __init pat_bp_init(void)
 	if (!cpu_feature_enabled(X86_FEATURE_PAT))
 		pat_disable("PAT not supported by the CPU.");
 	else
-		rdmsrq(MSR_IA32_CR_PAT, pat_msr_val);
+		__unsafe { rdmsrq(MSR_IA32_CR_PAT, pat_msr_val); }
 
-	if (!pat_msr_val) {
+	__unsafe { msr_val = pat_msr_val; }
+	if (!msr_val) {
 		pat_disable("PAT support disabled by the firmware.");
 
 		/*
@@ -280,15 +288,17 @@ void __init pat_bp_init(void)
 		 * NOTE: When WC or WP is used, it is redirected to UC- per
 		 * the default setup in __cachemode2pte_tbl[].
 		 */
-		pat_msr_val = PAT_VALUE(WB, WT, UC_MINUS, UC, WB, WT, UC_MINUS, UC);
+		msr_val = PAT_VALUE(WB, WT, UC_MINUS, UC, WB, WT, UC_MINUS, UC);
+		__unsafe { pat_msr_val = msr_val; }
 	}
 
 	/*
 	 * Xen PV doesn't allow to set PAT MSR, but all cache modes are
 	 * supported.
 	 */
-	if (pat_disabled || cpu_feature_enabled(X86_FEATURE_XENPV)) {
-		init_cache_modes(pat_msr_val);
+	__unsafe { disabled = pat_disabled; }
+	if (disabled || cpu_feature_enabled(X86_FEATURE_XENPV)) {
+		init_cache_modes(msr_val);
 		return;
 	}
 
@@ -314,7 +324,7 @@ void __init pat_bp_init(void)
 		 * NOTE: When WT or WP is used, it is redirected to UC- per
 		 * the default setup in __cachemode2pte_tbl[].
 		 */
-		pat_msr_val = PAT_VALUE(WB, WC, UC_MINUS, UC, WB, WC, UC_MINUS, UC);
+		msr_val = PAT_VALUE(WB, WC, UC_MINUS, UC, WB, WC, UC_MINUS, UC);
 	} else {
 		/*
 		 * Full PAT support.  We put WT in slot 7 to improve
@@ -342,15 +352,20 @@ void __init pat_bp_init(void)
 		 * The reserved slots are unused, but mapped to their
 		 * corresponding types in the presence of PAT errata.
 		 */
-		pat_msr_val = PAT_VALUE(WB, WC, UC_MINUS, UC, WB, WP, UC_MINUS, WT);
+		msr_val = PAT_VALUE(WB, WC, UC_MINUS, UC, WB, WP, UC_MINUS, WT);
 	}
 
 	memory_caching_control |= CACHE_PAT;
 
-	init_cache_modes(pat_msr_val);
+	__unsafe { pat_msr_val = msr_val; }
+	init_cache_modes(msr_val);
 }
 
-static DEFINE_SPINLOCK(memtype_lock);	/* protects memtype accesses */
+#ifndef CONFIG_PREEMPT_RT
+__unsafe static spinlock_t memtype_lock = __SPIN_LOCK_INITIALIZER(memtype_lock);	/* protects memtype accesses */
+#else
+__unsafe static DEFINE_SPINLOCK(memtype_lock);	/* protects memtype accesses */
+#endif
 
 /*
  * Does intersection of PAT memory type and MTRR memory type and returns
@@ -539,7 +554,8 @@ int memtype_reserve(u64 start, u64 end, enum page_cache_mode req_type,
 	 */
 	end = sanitize_phys(end - 1) + 1;
 	if (start >= end) {
-		WARN(1, "%s failed: [mem %#010Lx-%#010Lx], req %s\n", __func__,
+		WARN(1, "%s failed: [mem %#010Lx-%#010Lx], req %s\n",
+				(const char *__null_terminated)__func__,
 				start, end - 1, cattr_name(req_type));
 		return -EINVAL;
 	}
@@ -587,7 +603,7 @@ int memtype_reserve(u64 start, u64 end, enum page_cache_mode req_type,
 	entry_new->end	 = end;
 	entry_new->type	 = actual_type;
 
-	spin_lock(&memtype_lock);
+	__unsafe { spin_lock(&memtype_lock); }
 
 	err = memtype_check_insert(entry_new, new_type);
 	if (err) {
@@ -595,16 +611,18 @@ int memtype_reserve(u64 start, u64 end, enum page_cache_mode req_type,
 			start, end - 1,
 			cattr_name(entry_new->type), cattr_name(req_type));
 		kfree(entry_new);
-		spin_unlock(&memtype_lock);
+		__unsafe { spin_unlock(&memtype_lock); }
 
 		return err;
 	}
 
-	spin_unlock(&memtype_lock);
+	__unsafe { spin_unlock(&memtype_lock); }
 
-	dprintk("memtype_reserve added [mem %#010Lx-%#010Lx], track %s, req %s, ret %s\n",
-		start, end - 1, cattr_name(entry_new->type), cattr_name(req_type),
-		new_type ? cattr_name(*new_type) : "-");
+	__unsafe {
+		dprintk("memtype_reserve added [mem %#010Lx-%#010Lx], track %s, req %s, ret %s\n",
+			start, end - 1, cattr_name(entry_new->type), cattr_name(req_type),
+			new_type ? cattr_name(*new_type) : "-");
+	}
 
 	return err;
 }
@@ -630,9 +648,9 @@ int memtype_free(u64 start, u64 end)
 	if (is_range_ram < 0)
 		return -EINVAL;
 
-	spin_lock(&memtype_lock);
+	__unsafe { spin_lock(&memtype_lock); }
 	entry_old = memtype_erase(start, end);
-	spin_unlock(&memtype_lock);
+	__unsafe { spin_unlock(&memtype_lock); }
 
 	if (IS_ERR(entry_old)) {
 		char comm[TASK_COMM_LEN];
@@ -646,7 +664,9 @@ int memtype_free(u64 start, u64 end)
 
 	kfree(entry_old);
 
-	dprintk("memtype_free request [mem %#010Lx-%#010Lx]\n", start, end - 1);
+	__unsafe {
+		dprintk("memtype_free request [mem %#010Lx-%#010Lx]\n", start, end - 1);
+	}
 
 	return 0;
 }
@@ -676,7 +696,7 @@ static enum page_cache_mode lookup_memtype(u64 paddr)
 		return get_page_memtype(page);
 	}
 
-	spin_lock(&memtype_lock);
+	__unsafe { spin_lock(&memtype_lock); }
 
 	entry = memtype_lookup(paddr);
 	if (entry != NULL)
@@ -684,7 +704,7 @@ static enum page_cache_mode lookup_memtype(u64 paddr)
 	else
 		rettype = _PAGE_CACHE_MODE_UC_MINUS;
 
-	spin_unlock(&memtype_lock);
+	__unsafe { spin_unlock(&memtype_lock); }
 
 	return rettype;
 }
@@ -816,8 +836,11 @@ int memtype_kernel_map_sync(u64 base, unsigned long size,
 			    enum page_cache_mode pcm)
 {
 	unsigned long id_sz;
+	void *__single __safec_nullable hi;
 
-	if (base > __pa((unsigned long)high_memory - 1))
+	__unsafe { hi = high_memory; }
+
+	if (base > __pa((unsigned long)hi - 1))
 		return 0;
 
 	/*
@@ -827,8 +850,8 @@ int memtype_kernel_map_sync(u64 base, unsigned long size,
 	if (!page_is_ram(base >> PAGE_SHIFT))
 		return 0;
 
-	id_sz = (__pa((unsigned long)high_memory - 1) <= base + size) ?
-				__pa(high_memory) - base : size;
+	id_sz = (__pa((unsigned long)hi - 1) <= base + size) ?
+				__pa(hi) - base : size;
 
 	if (ioremap_change_attr((unsigned long)__va(base), id_sz, pcm) < 0) {
 		char comm[TASK_COMM_LEN];
@@ -991,9 +1014,9 @@ static struct memtype *memtype_get_idx(loff_t pos)
 	if (!entry_print)
 		return NULL;
 
-	spin_lock(&memtype_lock);
+	__unsafe { spin_lock(&memtype_lock); }
 	ret = memtype_copy_nth_element(entry_print, pos);
-	spin_unlock(&memtype_lock);
+	__unsafe { spin_unlock(&memtype_lock); }
 
 	/* Free it on error: */
 	if (ret) {

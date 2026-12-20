@@ -203,9 +203,14 @@ static __always_inline unsigned long read_ti_thread_flags(struct thread_info *ti
 	clear_ti_thread_flag(task_thread_info(t), TIF_##fl)
 #endif /* !CONFIG_GENERIC_ENTRY */
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+
 #ifdef _ASM_GENERIC_BITOPS_INSTRUMENTED_NON_ATOMIC_H
 
-static __always_inline bool tif_test_bit(int bit)
+__unsafe static __always_inline bool tif_test_bit(int bit)
 {
 	return arch_test_bit(bit,
 			     (unsigned long *)(&current_thread_info()->flags));
@@ -213,13 +218,17 @@ static __always_inline bool tif_test_bit(int bit)
 
 #else
 
-static __always_inline bool tif_test_bit(int bit)
+__unsafe static __always_inline bool tif_test_bit(int bit)
 {
 	return test_bit(bit,
 			(unsigned long *)(&current_thread_info()->flags));
 }
 
 #endif /* _ASM_GENERIC_BITOPS_INSTRUMENTED_NON_ATOMIC_H */
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static __always_inline bool tif_need_resched(void)
 {

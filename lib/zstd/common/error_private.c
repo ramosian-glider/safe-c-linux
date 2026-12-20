@@ -13,7 +13,7 @@
 
 #include "error_private.h"
 
-const char* ERR_getErrorString(ERR_enum code)
+const char* _Static ERR_getErrorString(ERR_enum code)
 {
 #ifdef ZSTD_STRIP_ERROR_STRINGS
     (void)code;

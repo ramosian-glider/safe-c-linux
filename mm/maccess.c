@@ -28,6 +28,38 @@ bool __weak copy_from_kernel_nofault_allowed(const void *unsafe_src,
 		len -= sizeof(type);					\
 	}
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline u8 *__bidi_indexable
+__safec_maccess_u8_bidi(void *p, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, p, size);
+}
+
+__unsafe static __always_inline const u8 *__bidi_indexable
+__safec_maccess_const_u8_bidi(const void *p, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, p, size);
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+__safec_maccess_unconst_u8_bidi(const void *p, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, (void *)(unsigned long)p, size);
+}
+
+__unsafe static __always_inline char *__bidi_indexable
+__safec_maccess_char_bidi(char *p, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(char *, p, size);
+}
+
+__unsafe static __always_inline const char __user *__null_terminated
+__safec_maccess_user_cstr(const void __user *p)
+{
+	return __unsafe_forge_null_terminated(const char __user *, p);
+}
+#endif
+
 long copy_from_kernel_nofault(void *dst, const void *src, size_t size)
 {
 	unsigned long align = 0;
@@ -43,10 +75,8 @@ long copy_from_kernel_nofault(void *dst, const void *src, size_t size)
 		return -ERANGE;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		d = __unsafe_forge_bidi_indexable(u8 *, dst, size);
-		s = __unsafe_forge_bidi_indexable(const u8 *, src, size);
-	}
+	d = __safec_maccess_u8_bidi(dst, size);
+	s = __safec_maccess_const_u8_bidi(src, size);
 	pagefault_disable();
 	if (!(align & 7))
 		copy_from_kernel_nofault_loop(d, s, size, u64, Efault);
@@ -95,10 +125,8 @@ long copy_to_kernel_nofault(void *dst, const void *src, size_t size)
 		align = (unsigned long)dst | (unsigned long)src;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		d = __unsafe_forge_bidi_indexable(u8 *, dst, size);
-		s = __unsafe_forge_bidi_indexable(u8 *, (void *)(unsigned long)src, size);
-	}
+	d = __safec_maccess_u8_bidi(dst, size);
+	s = __safec_maccess_unconst_u8_bidi(src, size);
 	pagefault_disable();
 	if (!(align & 7))
 		copy_to_kernel_nofault_loop(d, s, size, u64, Efault);
@@ -141,10 +169,8 @@ long strncpy_from_kernel_nofault(char *dst, const void *unsafe_addr, long count)
 		return -ERANGE;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		src_start = __unsafe_forge_bidi_indexable(const u8 *, unsafe_addr, count);
-		d = __unsafe_forge_bidi_indexable(char *, dst, count);
-	}
+	src_start = __safec_maccess_const_u8_bidi(unsafe_addr, count);
+	d = __safec_maccess_char_bidi(dst, count);
 	src = src_start;
 	pagefault_disable();
 	do {
@@ -256,18 +282,13 @@ long strncpy_from_user_nofault(char *dst, const void __user *unsafe_addr,
 
 #ifdef __SAFE_C__
 	pagefault_disable();
-	__unsafe {
-		ret = strncpy_from_user(dst,
-			__unsafe_forge_null_terminated(const char __user *, unsafe_addr),
-			count);
-	}
+	ret = strncpy_from_user(dst, __safec_maccess_user_cstr(unsafe_addr), count);
 	pagefault_enable();
 
 	if (ret >= count) {
-		char *__bidi_indexable d;
+		char *__bidi_indexable d = __safec_maccess_char_bidi(dst, count);
 
 		ret = count;
-		__unsafe { d = __unsafe_forge_bidi_indexable(char *, dst, count); }
 		d[ret - 1] = '\0';
 	} else if (ret >= 0) {
 		ret++;
@@ -309,11 +330,11 @@ long strnlen_user_nofault(const void __user *unsafe_addr, long count)
 	int ret;
 
 	pagefault_disable();
-	__unsafe {
-		ret = strnlen_user(
-			__unsafe_forge_null_terminated(const char __user *, unsafe_addr),
-			count);
-	}
+#ifdef __SAFE_C__
+	ret = strnlen_user(__safec_maccess_user_cstr(unsafe_addr), count);
+#else
+	ret = strnlen_user(unsafe_addr, count);
+#endif
 	pagefault_enable();
 
 	return ret;

@@ -32,13 +32,79 @@
  * the location(s) of the arguments will be returned in the @args array.
  */
 #ifdef __SAFE_C__
-static int match_one(char *__null_terminated s, const char *__safec_nullable p,
-		     substring_t *__indexable __safec_nullable args)
+struct parser_endp {
+	char *_Unchecked __safec_nullable ptr;
+};
+
+__unsafe static __always_inline long
+parser_simple_strtol(const char *__bidi_indexable buf, int base,
+		     struct parser_endp *end)
+{
+	char *__single __safec_nullable endp = NULL;
+	long val = simple_strtol(__unsafe_forge_null_terminated(const char *, buf),
+				 &endp, base);
+	end->ptr = endp;
+	return val;
+}
+
+static __always_inline bool
+parser_endp_eq(const struct parser_endp *end, const char *__bidi_indexable buf)
+{
+	__unsafe {
+		return (const char *__unsafe_indexable)end->ptr ==
+		       (const char *__unsafe_indexable)buf;
+	}
+}
+
+__unsafe static __always_inline int
+parser_kstrtoull(const char *__bidi_indexable buf, int base, u64 *val)
+{
+	return kstrtoull(__unsafe_forge_null_terminated(const char *, buf),
+			 base, val);
+}
+
+__unsafe static __always_inline int
+parser_kstrtouint(const char *__bidi_indexable buf, unsigned int base,
+		  unsigned int *result)
+{
+	return kstrtouint(__unsafe_forge_null_terminated(const char *, buf),
+			  base, result);
+}
+
+static __always_inline size_t
+parser_substr_len(const substring_t *src)
+{
+	__unsafe {
+		return (const char *__unsafe_indexable)src->to -
+		       (const char *__unsafe_indexable)src->from;
+	}
+}
+
+__unsafe static __always_inline void
+parser_copy_from(char *__safec_sized_by(size) dest, size_t size,
+		 const substring_t *src, size_t len)
+{
+	(void)size;
+	memcpy(dest, __unsafe_forge_bidi_indexable(const void *, src->from, len), len);
+}
+
+__unsafe static __always_inline char *__safec_nullable
+parser_kmemdup_nul(const substring_t *s)
+{
+	size_t len = (const char *__unsafe_indexable)s->to -
+		     (const char *__unsafe_indexable)s->from;
+	return kmemdup_nul(__unsafe_forge_null_terminated(const char *, s->from),
+			   len, GFP_KERNEL);
+}
+
+__unsafe static int match_one(char *__null_terminated s,
+			      const char *_Static __safec_nullable p,
+			      substring_t *__indexable __safec_nullable args)
 {
 	if (!p)
 		return 1;
 
-	__unsafe {
+	{
 		char *__unsafe_indexable __s = (char *__unsafe_indexable)s;
 		const char *__unsafe_indexable __p = (const char *__unsafe_indexable)p;
 		const char *__unsafe_indexable meta;
@@ -88,19 +154,19 @@ static int match_one(char *__null_terminated s, const char *__safec_nullable p,
 			}
 			case 'd':
 				simple_strtol(__unsafe_forge_null_terminated(const char *, __s),
-					      &args[argc].to, 0);
+					      (char **)&args[argc].to, 0);
 				goto num;
 			case 'u':
 				simple_strtoul(__unsafe_forge_null_terminated(const char *, __s),
-					       &args[argc].to, 0);
+					       (char **)&args[argc].to, 0);
 				goto num;
 			case 'o':
 				simple_strtoul(__unsafe_forge_null_terminated(const char *, __s),
-					       &args[argc].to, 8);
+					       (char **)&args[argc].to, 8);
 				goto num;
 			case 'x':
 				simple_strtoul(__unsafe_forge_null_terminated(const char *, __s),
-					       &args[argc].to, 16);
+					       (char **)&args[argc].to, 16);
 			num:
 				if (args[argc].to == args[argc].from)
 					return 0;
@@ -227,6 +293,24 @@ EXPORT_SYMBOL(match_token);
  */
 static int match_number(substring_t *s, int *result, int base)
 {
+#ifdef __SAFE_C__
+	struct parser_endp endp;
+	char buf[NUMBER_BUF_LEN];
+	int ret;
+	long val;
+
+	if (match_strlcpy(buf, s, NUMBER_BUF_LEN) >= NUMBER_BUF_LEN)
+		return -ERANGE;
+	ret = 0;
+	val = parser_simple_strtol(buf, base, &endp);
+	if (parser_endp_eq(&endp, buf))
+		ret = -EINVAL;
+	else if (val < (long)INT_MIN || val > (long)INT_MAX)
+		ret = -ERANGE;
+	else
+		*result = (int) val;
+	return ret;
+#else
 	char *__single endp;
 	char buf[NUMBER_BUF_LEN];
 	int ret;
@@ -235,10 +319,7 @@ static int match_number(substring_t *s, int *result, int base)
 	if (match_strlcpy(buf, s, NUMBER_BUF_LEN) >= NUMBER_BUF_LEN)
 		return -ERANGE;
 	ret = 0;
-	__unsafe {
-		val = simple_strtol(__unsafe_forge_null_terminated(const char *, buf),
-				    &endp, base);
-	}
+	val = simple_strtol(buf, &endp, base);
 	if (endp == buf)
 		ret = -EINVAL;
 	else if (val < (long)INT_MIN || val > (long)INT_MAX)
@@ -246,6 +327,7 @@ static int match_number(substring_t *s, int *result, int base)
 	else
 		*result = (int) val;
 	return ret;
+#endif
 }
 
 /**
@@ -268,10 +350,11 @@ static int match_u64int(substring_t *s, u64 *result, int base)
 
 	if (match_strlcpy(buf, s, NUMBER_BUF_LEN) >= NUMBER_BUF_LEN)
 		return -ERANGE;
-	__unsafe {
-		ret = kstrtoull(__unsafe_forge_null_terminated(const char *, buf),
-				base, &val);
-	}
+#ifdef __SAFE_C__
+	ret = parser_kstrtoull(buf, base, &val);
+#else
+	ret = kstrtoull(buf, base, &val);
+#endif
 	if (!ret)
 		*result = val;
 	return ret;
@@ -310,10 +393,11 @@ int match_uint(substring_t *s, unsigned int *result)
 	if (match_strlcpy(buf, s, NUMBER_BUF_LEN) >= NUMBER_BUF_LEN)
 		return -ERANGE;
 
-	__unsafe {
-		return kstrtouint(__unsafe_forge_null_terminated(const char *, buf),
-				  10, result);
-	}
+#ifdef __SAFE_C__
+	return parser_kstrtouint(buf, 10, result);
+#else
+	return kstrtouint(buf, 10, result);
+#endif
 }
 EXPORT_SYMBOL(match_uint);
 
@@ -435,15 +519,11 @@ EXPORT_SYMBOL(match_wildcard);
 size_t match_strlcpy(char *__safec_sized_by(size) dest, const substring_t *src, size_t size)
 {
 #ifdef __SAFE_C__
-	size_t ret;
+	size_t ret = parser_substr_len(src);
 
-	ret = (const char *__unsafe_indexable)src->to -
-	      (const char *__unsafe_indexable)src->from;
 	if (size) {
 		size_t len = ret >= size ? size - 1 : ret;
-		__unsafe {
-			memcpy(dest, __unsafe_forge_bidi_indexable(const void *, src->from, len), len);
-		}
+		parser_copy_from(dest, size, src, len);
 		dest[len] = '\0';
 	}
 	return ret;
@@ -474,12 +554,7 @@ EXPORT_SYMBOL(match_strlcpy);
 char *__safec_nullable match_strdup(const substring_t *s)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		size_t len = (const char *__unsafe_indexable)s->to -
-			     (const char *__unsafe_indexable)s->from;
-		return kmemdup_nul(__unsafe_forge_null_terminated(const char *, s->from),
-				   len, GFP_KERNEL);
-	}
+	return parser_kmemdup_nul(s);
 #else
 	return kmemdup_nul(s->from, s->to - s->from, GFP_KERNEL);
 #endif

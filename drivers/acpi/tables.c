@@ -441,7 +441,7 @@ void __init acpi_table_upgrade(void)
 		return;
 
 	for (no = 0; no < NR_ACPI_INITRD_TABLES; no++) {
-		file = find_cpio_data(cpio_path, data, size, &offset);
+		find_cpio_data(cpio_path, data, size, &offset, &file);
 		if (!file.data)
 			break;
 

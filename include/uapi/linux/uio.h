@@ -14,11 +14,7 @@
 #include <linux/types.h>
 
 
-struct iovec
-{
-	void __user *iov_base;	/* BSD uses caddr_t (1003.1g requires void *) */
-	__kernel_size_t iov_len; /* Must be size_t (1003.1g) */
-};
+struct iovec;
 
 struct dmabuf_cmsg {
 	__u64 frag_offset;	/* offset into the dmabuf where the frag starts.
@@ -45,5 +41,14 @@ struct dmabuf_token {
 #define UIO_FASTIOV	8
 #define UIO_MAXIOV	1024
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct iovec
+{
+	void __user *iov_base;	/* BSD uses caddr_t (1003.1g requires void *) */
+	__kernel_size_t iov_len; /* Must be size_t (1003.1g) */
+};
 
 #endif /* _UAPI__LINUX_UIO_H */

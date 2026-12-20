@@ -17,7 +17,7 @@
 #include <uapi/linux/random.h>
 
 #ifndef __arch_get_vdso_u_rng_data
-static __always_inline const struct vdso_rng_data *__arch_get_vdso_u_rng_data(void)
+static __always_inline const struct vdso_rng_data *_Static __arch_get_vdso_u_rng_data(void)
 {
 	return &vdso_u_rng_data;
 }
@@ -33,16 +33,12 @@ static __always_inline const struct vdso_rng_data *__arch_get_vdso_u_rng_data(vo
 	}									\
 } while (0)
 
-static void memcpy_and_zero_src(void *dst, void *src, size_t len)
-{
 #ifdef __SAFE_C__
-	u8 *__bidi_indexable d;
-	u8 *__bidi_indexable s;
+__unsafe static void memcpy_and_zero_src(void *dst, void *src, size_t len)
+{
+	u8 *__bidi_indexable d = __unsafe_forge_bidi_indexable(u8 *, dst, len);
+	u8 *__bidi_indexable s = __unsafe_forge_bidi_indexable(u8 *, src, len);
 
-	__unsafe {
-		d = __unsafe_forge_bidi_indexable(u8 *, dst, len);
-		s = __unsafe_forge_bidi_indexable(u8 *, src, len);
-	}
 	if (IS_ENABLED(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)) {
 		if (IS_ENABLED(CONFIG_64BIT))
 			MEMCPY_AND_ZERO_SRC(u64, d, s, len);
@@ -50,7 +46,29 @@ static void memcpy_and_zero_src(void *dst, void *src, size_t len)
 		MEMCPY_AND_ZERO_SRC(u16, d, s, len);
 	}
 	MEMCPY_AND_ZERO_SRC(u8, d, s, len);
+}
+
+__unsafe static __always_inline struct vgetrandom_state *__single
+__vgr_state(void *opaque_state)
+{
+	return __unsafe_forge_single(struct vgetrandom_state *, opaque_state);
+}
+
+__unsafe static __always_inline struct vgetrandom_opaque_params *__single
+__vgr_params(void *opaque_state)
+{
+	return __unsafe_forge_single(struct vgetrandom_opaque_params *,
+				     opaque_state);
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+__vgr_buf(void *buffer, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, buffer, len);
+}
 #else
+static void memcpy_and_zero_src(void *dst, void *src, size_t len)
+{
 	if (IS_ENABLED(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)) {
 		if (IS_ENABLED(CONFIG_64BIT))
 			MEMCPY_AND_ZERO_SRC(u64, dst, src, len);
@@ -58,8 +76,8 @@ static void memcpy_and_zero_src(void *dst, void *src, size_t len)
 		MEMCPY_AND_ZERO_SRC(u16, dst, src, len);
 	}
 	MEMCPY_AND_ZERO_SRC(u8, dst, src, len);
-#endif
 }
+#endif
 
 /**
  * __cvdso_getrandom_data - Generic vDSO implementation of getrandom() syscall.
@@ -93,16 +111,9 @@ __cvdso_getrandom_data(const struct vdso_rng_data *rng_info, void *buffer, size_
 {
 	ssize_t ret = min_t(size_t, INT_MAX & PAGE_MASK /* = MAX_RW_COUNT */, len);
 #ifdef __SAFE_C__
-	struct vgetrandom_state *__single state;
-	u8 *__bidi_indexable buf;
-	u8 *__bidi_indexable orig_buf;
-
-	__unsafe {
-		state = __unsafe_forge_single(struct vgetrandom_state *,
-					      opaque_state);
-		buf = __unsafe_forge_bidi_indexable(u8 *, buffer, len);
-	}
-	orig_buf = buf;
+	struct vgetrandom_state *__single state = __vgr_state(opaque_state);
+	u8 *__bidi_indexable buf = __vgr_buf(buffer, len);
+	u8 *__bidi_indexable orig_buf = buf;
 #else
 	struct vgetrandom_state *state = opaque_state;
 	void *orig_buffer = buffer;
@@ -114,12 +125,7 @@ __cvdso_getrandom_data(const struct vdso_rng_data *rng_info, void *buffer, size_
 
 	if (unlikely(opaque_len == ~0UL && !buffer && !len && !flags)) {
 #ifdef __SAFE_C__
-		struct vgetrandom_opaque_params *__single params;
-
-		__unsafe {
-			params = __unsafe_forge_single(struct vgetrandom_opaque_params *,
-						       opaque_state);
-		}
+		struct vgetrandom_opaque_params *__single params = __vgr_params(opaque_state);
 #else
 		struct vgetrandom_opaque_params *params = opaque_state;
 #endif

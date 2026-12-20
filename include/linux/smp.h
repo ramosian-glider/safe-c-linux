@@ -48,7 +48,7 @@ do {						\
 extern void __smp_call_single_queue(int cpu, struct llist_node *node);
 
 /* total number of cpus in this system (may exceed NR_CPUS) */
-extern unsigned int total_cpus;
+extern unsigned int total_cpus __unsafe;
 
 int smp_call_function_single(int cpuid, smp_call_func_t func,
 			     void *__safec_nullable info, bool wait);
@@ -181,11 +181,11 @@ void generic_smp_call_function_single_interrupt(void);
 #define generic_smp_call_function_interrupt \
 	generic_smp_call_function_single_interrupt
 
-extern unsigned int setup_max_cpus;
+extern unsigned int setup_max_cpus __unsafe;
 extern void __init setup_nr_cpu_ids(void);
 extern void __init smp_init(void);
 
-extern int __boot_cpu_id;
+extern int __boot_cpu_id __unsafe;
 
 static inline int get_boot_cpu_id(void)
 {

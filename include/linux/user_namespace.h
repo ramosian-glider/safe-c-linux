@@ -23,15 +23,23 @@ struct uid_gid_extent {
 };
 
 struct uid_gid_map { /* 64 bytes -- 1 cache line */
+#ifdef __SAFE_C__
+	/*
+	 * Safe C forbids pointer-holding unions; keep members disjoint under
+	 * __SAFE_C__ while preserving field names.
+	 */
+	struct {
+#else
 	union {
+#endif
 		struct {
 			struct uid_gid_extent extent[UID_GID_MAP_MAX_BASE_EXTENTS];
 			u32 nr_extents;
 		};
 		struct {
 #ifdef __SAFE_C__
-			struct uid_gid_extent *forward;
-			struct uid_gid_extent *reverse;
+			struct uid_gid_extent *_Unchecked forward;
+			struct uid_gid_extent *_Unchecked reverse;
 #else
 			struct uid_gid_extent *forward __counted_by_ptr(nr_extents);
 			struct uid_gid_extent *reverse __counted_by_ptr(nr_extents);
@@ -85,7 +93,7 @@ struct user_namespace {
 	struct uid_gid_map	uid_map;
 	struct uid_gid_map	gid_map;
 	struct uid_gid_map	projid_map;
-	struct user_namespace	*parent;
+	struct user_namespace	*_Unchecked parent;
 	int			level;
 	kuid_t			owner;
 	kgid_t			group;
@@ -102,40 +110,37 @@ struct user_namespace {
 	 * accessed directly with READ_ONCE().
 	 */
 	struct list_head	keyring_name_list;
-	struct key		*user_keyring_register;
+	struct key		*_Unchecked user_keyring_register;
 	struct rw_semaphore	keyring_sem;
 #endif
 
 	/* Register of per-UID persistent keyrings for this namespace */
 #ifdef CONFIG_PERSISTENT_KEYRINGS
-	struct key		*persistent_keyring_register;
+	struct key		*_Unchecked persistent_keyring_register;
 #endif
 	struct work_struct	work;
 #ifdef CONFIG_SYSCTL
 	struct ctl_table_set	set;
-	struct ctl_table_header *sysctls;
+	struct ctl_table_header *_Unchecked sysctls;
 #endif
-	struct ucounts		*__safec_nullable ucounts;
+	struct ucounts		*_Unchecked __safec_nullable ucounts;
 	long ucount_max[UCOUNT_COUNTS];
 	long rlimit_max[UCOUNT_RLIMIT_COUNTS];
 
 #if IS_ENABLED(CONFIG_BINFMT_MISC)
-	struct binfmt_misc *binfmt_misc;
+	struct binfmt_misc *_Unchecked binfmt_misc;
 #endif
 } __randomize_layout;
 
 struct ucounts {
 	struct hlist_nulls_node node;
-	struct user_namespace *ns;
+	struct user_namespace *_Unchecked ns;
 	kuid_t uid;
 	struct rcu_head rcu;
 	rcuref_t count;
 	atomic_long_t ucount[UCOUNT_COUNTS];
 	atomic_long_t rlimit[UCOUNT_RLIMIT_COUNTS];
 };
-
-extern struct user_namespace init_user_ns;
-extern struct ucounts init_ucounts;
 
 bool setup_userns_sysctls(struct user_namespace *ns);
 void retire_userns_sysctls(struct user_namespace *ns);
@@ -174,7 +179,7 @@ static inline void set_userns_rlimit_max(struct user_namespace *ns,
 	ns->rlimit_max[type] = max <= LONG_MAX ? max : LONG_MAX;
 }
 
-static inline struct user_namespace *to_user_ns(struct ns_common *ns)
+__unsafe static inline struct user_namespace *to_user_ns(struct ns_common *ns)
 {
 	return container_of(ns, struct user_namespace, ns);
 }
@@ -189,7 +194,7 @@ static inline struct user_namespace *get_user_ns(struct user_namespace *ns)
 }
 
 extern int create_user_ns(struct cred *new);
-extern int unshare_userns(unsigned long unshare_flags, struct cred *__safec_nullable *new_cred);
+extern int unshare_userns(unsigned long unshare_flags, struct cred *_Unchecked __safec_nullable *new_cred);
 extern void __put_user_ns(struct user_namespace *ns);
 
 static inline void put_user_ns(struct user_namespace *ns)
@@ -223,7 +228,7 @@ extern int uid_gid_map_sort(struct uid_gid_map *map);
 
 static inline struct user_namespace *get_user_ns(struct user_namespace *ns)
 {
-	return &init_user_ns;
+	__unsafe { return &init_user_ns; }
 }
 
 static inline int create_user_ns(struct cred *new)
@@ -232,7 +237,7 @@ static inline int create_user_ns(struct cred *new)
 }
 
 static inline int unshare_userns(unsigned long unshare_flags,
-				 struct cred *__safec_nullable *new_cred)
+				 struct cred *_Unchecked __safec_nullable *new_cred)
 {
 	if (unshare_flags & CLONE_NEWUSER)
 		return -EINVAL;
@@ -271,5 +276,13 @@ static inline struct ns_common *ns_get_owner(struct ns_common *ns)
 }
 #endif
 #endif
+
+extern struct user_namespace init_user_ns __unsafe;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct ucounts init_ucounts;
 
 #endif /* _LINUX_USER_H */

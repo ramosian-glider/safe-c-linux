@@ -88,7 +88,7 @@ static __always_inline void *ucode_unconst(const void *p)
 }
 
 /* last level cache size per core */
-static unsigned int llc_size_per_core __ro_after_init;
+__unsafe static unsigned int llc_size_per_core __ro_after_init;
 
 /* microcode format is extended from prescott processors */
 struct extended_signature {
@@ -107,14 +107,12 @@ struct extended_sigtable {
 /**
  * struct staging_state - Track the current staging process state
  *
- * @mmio_base:		MMIO base address for staging
  * @ucode_len:		Total size of the microcode image
  * @chunk_size:		Size of each data piece
  * @bytes_sent:		Total bytes transmitted so far
  * @offset:		Current offset in the microcode image
  */
 struct staging_state {
-	void __iomem		*__safec_bidi_indexable mmio_base;
 	unsigned int		ucode_len;
 	unsigned int		chunk_size;
 	unsigned int		bytes_sent;
@@ -516,7 +514,9 @@ static void write_mbox_data(void __iomem *__safec_bidi_indexable mmio_base,
  * Prepare for a new microcode transfer: reset hardware and record the
  * image size.
  */
-static void init_stage(struct staging_state *ss, struct microcode_intel *patch)
+static void init_stage(struct staging_state *ss,
+		       void __iomem *__safec_bidi_indexable mmio_base,
+		       struct microcode_intel *patch)
 {
 	ss->ucode_len = get_totalsize(&patch->hdr);
 
@@ -525,7 +525,7 @@ static void init_stage(struct staging_state *ss, struct microcode_intel *patch)
 	 * Unlike regular mailbox data processing requests, this
 	 * operation does not require a status check.
 	 */
-	writel(MASK_MBOX_CTRL_ABORT, ss->mmio_base + MBOX_CONTROL_OFFSET);
+	writel(MASK_MBOX_CTRL_ABORT, mmio_base + MBOX_CONTROL_OFFSET);
 }
 
 /*
@@ -584,7 +584,7 @@ static inline bool staging_is_complete(struct staging_state *ss, int *err)
  * Wait for the hardware to complete a transaction.
  * Return 0 on success, or an error code on failure.
  */
-static int wait_for_transaction(struct staging_state *ss)
+static int wait_for_transaction(void __iomem *__safec_bidi_indexable mmio_base)
 {
 	u32 timeout, status = 0;
 
@@ -592,7 +592,7 @@ static int wait_for_transaction(struct staging_state *ss)
 	for (timeout = 0; timeout < MBOX_XACTION_TIMEOUT_MS; timeout++) {
 		msleep(1);
 
-		status = readl(ss->mmio_base + MBOX_STATUS_OFFSET);
+		status = readl(mmio_base + MBOX_STATUS_OFFSET);
 		/* Break out early if the hardware is ready: */
 		if (status & MASK_MBOX_STATUS_READY)
 			break;
@@ -616,7 +616,9 @@ static int wait_for_transaction(struct staging_state *ss)
  * Transmit a chunk of the microcode image to the hardware.
  * Return 0 on success, or an error code on failure.
  */
-static int send_data_chunk(struct staging_state *ss, struct microcode_intel *ucode)
+static int send_data_chunk(struct staging_state *ss,
+			   void __iomem *__safec_bidi_indexable mmio_base,
+			   struct microcode_intel *ucode)
 {
 	u32 *__safec_bidi_indexable src_chunk;
 	u16 mbox_size;
@@ -639,22 +641,23 @@ static int send_data_chunk(struct staging_state *ss, struct microcode_intel *uco
 	 * Thus, the mailbox size is two headers plus the chunk size.
 	 */
 	mbox_size = MBOX_HEADER_SIZE * 2 + ss->chunk_size;
-	write_mbox_header(ss->mmio_base, MBOX_HEADER(mbox_size));
-	write_mbox_header(ss->mmio_base, MBOX_CMD_LOAD);
-	write_mbox_data(ss->mmio_base, src_chunk, ss->chunk_size);
+	write_mbox_header(mmio_base, MBOX_HEADER(mbox_size));
+	write_mbox_header(mmio_base, MBOX_CMD_LOAD);
+	write_mbox_data(mmio_base, src_chunk, ss->chunk_size);
 	ss->bytes_sent += ss->chunk_size;
 
 	/* Notify the hardware that the mailbox is ready for processing. */
-	writel(MASK_MBOX_CTRL_GO, ss->mmio_base + MBOX_CONTROL_OFFSET);
+	writel(MASK_MBOX_CTRL_GO, mmio_base + MBOX_CONTROL_OFFSET);
 
-	return wait_for_transaction(ss);
+	return wait_for_transaction(mmio_base);
 }
 
 /*
  * Retrieve the next offset from the hardware response.
  * Return 0 on success, or an error code on failure.
  */
-static int fetch_next_offset(struct staging_state *ss)
+static int fetch_next_offset(struct staging_state *ss,
+			     void __iomem *__safec_bidi_indexable mmio_base)
 {
 	const u64 expected_header = MBOX_HEADER(MBOX_HEADER_SIZE + MBOX_RESPONSE_SIZE);
 	u32 offset, status;
@@ -666,9 +669,9 @@ static int fetch_next_offset(struct staging_state *ss)
 	 *  2. Next offset in the microcode image
 	 *  3. Status flags
 	 */
-	header = read_mbox_header(ss->mmio_base);
-	offset = read_mbox_dword(ss->mmio_base);
-	status = read_mbox_dword(ss->mmio_base);
+	header = read_mbox_header(mmio_base);
+	offset = read_mbox_dword(mmio_base);
+	status = read_mbox_dword(mmio_base);
 
 	/* All valid responses must start with the expected header. */
 	if (header != expected_header) {
@@ -699,9 +702,18 @@ static int fetch_next_offset(struct staging_state *ss)
  * microcode image is transferred in chunks until completion.
  * Return 0 on success or an error code on failure.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __iomem *__safec_bidi_indexable
+intel_staging_mmio(void __iomem *raw_base, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(void __iomem *, raw_base, size);
+}
+#endif
+
 static int do_stage(u64 mmio_pa, struct microcode_intel *patch)
 {
 	void __iomem *__single __safec_nullable raw_base;
+	void __iomem *__safec_bidi_indexable mmio_base;
 	struct staging_state ss = {};
 	int err;
 
@@ -711,23 +723,24 @@ static int do_stage(u64 mmio_pa, struct microcode_intel *patch)
 		return -EADDRNOTAVAIL;
 	}
 
-	__unsafe {
-		ss.mmio_base = __unsafe_forge_bidi_indexable(void __iomem *, raw_base,
-							     MBOX_REG_NUM * MBOX_REG_SIZE);
-	}
-	init_stage(&ss, patch);
+#ifdef __SAFE_C__
+	mmio_base = intel_staging_mmio(raw_base, MBOX_REG_NUM * MBOX_REG_SIZE);
+#else
+	mmio_base = raw_base;
+#endif
+	init_stage(&ss, mmio_base, patch);
 
 	/* Perform the staging process while within the retry limit */
 	while (!staging_is_complete(&ss, &err)) {
 		/* Send a chunk of microcode each time: */
-		err = send_data_chunk(&ss, patch);
+		err = send_data_chunk(&ss, mmio_base, patch);
 		if (err)
 			break;
 		/*
 		 * Then, ask the hardware which piece of the image it
 		 * needs next. The same piece may be sent more than once.
 		 */
-		err = fetch_next_offset(&ss);
+		err = fetch_next_offset(&ss, mmio_base);
 		if (err)
 			break;
 	}
@@ -856,8 +869,10 @@ static __init struct microcode_intel *__safec_nullable get_microcode_blob(struct
 
 	intel_collect_cpu_info(&uci->cpu_sig);
 
-	if (!load_builtin_intel_microcode(&cp))
-		cp = find_microcode_in_initrd(ucode_path);
+	__unsafe {
+		if (!load_builtin_intel_microcode(&cp))
+			cp = find_microcode_in_initrd(ucode_path);
+	}
 
 	if (!(cp.data && cp.size))
 		return NULL;
@@ -1135,7 +1150,7 @@ static void finalize_late_load(int result)
 	ucode_patch_late = NULL;
 }
 
-static struct microcode_ops microcode_intel_ops = {
+__unsafe static struct microcode_ops microcode_intel_ops = {
 	.request_microcode_fw	= request_microcode_fw,
 	.collect_cpu_info	= collect_cpu_info,
 	.apply_microcode	= apply_microcode_late,

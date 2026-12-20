@@ -51,24 +51,7 @@ struct iov_iter;		/* in uio.h */
 #define IOREMAP_MAX_ORDER	(7 + PAGE_SHIFT)	/* 128 pages */
 #endif
 
-struct vm_struct {
-	union {
-		struct vm_struct *next;	  /* Early registration of vm_areas. */
-		struct llist_node llnode; /* Asynchronous freeing on error paths. */
-	};
-
-	void			*addr;
-	unsigned long		size;
-	unsigned long		flags;
-	struct page		**pages;
-#ifdef CONFIG_HAVE_ARCH_HUGE_VMALLOC
-	unsigned int		page_order;
-#endif
-	unsigned long		nr_pages;
-	phys_addr_t		phys_addr;
-	const void		*caller;
-	unsigned long		requested_size;
-};
+struct vm_struct;
 
 struct vmap_area {
 	unsigned long va_start;
@@ -83,10 +66,21 @@ struct vmap_area {
 	 *    1) in "free" tree (root is free_vmap_area_root)
 	 *    2) or "busy" tree (root is vmap_area_root)
 	 */
+#ifdef __SAFE_C__
+	/*
+	 * Safe C forbids pointer-holding unions unless discriminated; keep
+	 * subtree_max_size and vm disjoint under __SAFE_C__.
+	 */
+	struct {
+		unsigned long subtree_max_size; /* in "free" tree */
+		struct vm_struct *_Unchecked __safec_nullable vm;           /* in "busy" tree */
+	};
+#else
 	union {
 		unsigned long subtree_max_size; /* in "free" tree */
 		struct vm_struct *__safec_nullable vm;           /* in "busy" tree */
 	};
+#endif
 	unsigned long flags; /* mark type of vm_map_ram area */
 };
 
@@ -146,7 +140,7 @@ static inline pgprot_t arch_vmap_pgprot_tagged(pgprot_t prot)
  *	Highlevel APIs for driver use
  */
 extern void vm_unmap_ram(const void *mem, unsigned int count);
-extern void *__safec_nullable vm_map_ram(struct page **pages, unsigned int count, int node);
+extern void *__safec_nullable vm_map_ram(struct page *_Unchecked *pages, unsigned int count, int node);
 extern void vm_unmap_aliases(void);
 
 extern void *__safec_nullable vmalloc_noprof(unsigned long size) __alloc_size(1);
@@ -186,11 +180,6 @@ void *__safec_nullable __vmalloc_node_noprof(unsigned long size, unsigned long a
 void *__safec_nullable vmalloc_huge_node_noprof(unsigned long size, gfp_t gfp_mask, int node) __alloc_size(1);
 #define vmalloc_huge_node(...)	alloc_hooks(vmalloc_huge_node_noprof(__VA_ARGS__))
 
-static inline void *__safec_nullable vmalloc_huge(unsigned long size, gfp_t gfp_mask)
-{
-	return vmalloc_huge_node(size, gfp_mask, NUMA_NO_NODE);
-}
-
 extern void *__safec_nullable __vmalloc_array_noprof(size_t n, size_t size, gfp_t flags) __alloc_size(1, 2);
 #define __vmalloc_array(...)	alloc_hooks(__vmalloc_array_noprof(__VA_ARGS__))
 
@@ -218,7 +207,7 @@ extern void vfree_atomic(const void *__safec_nullable addr);
 
 DEFINE_FREE(vfree, void *__safec_nullable, if (!IS_ERR_OR_NULL(_T)) vfree(_T))
 
-extern void *__safec_nullable vmap(struct page **pages, unsigned int count,
+extern void *__safec_nullable vmap(struct page *_Unchecked *pages, unsigned int count,
 			unsigned long flags, pgprot_t prot);
 void *__safec_nullable vmap_pfn(unsigned long *pfns, unsigned int count, pgprot_t prot);
 extern void vunmap(const void *addr);
@@ -231,21 +220,11 @@ extern int remap_vmalloc_range(struct vm_area_struct *vma, void *addr,
 							unsigned long pgoff);
 
 int vmap_pages_range(unsigned long addr, unsigned long end, pgprot_t prot,
-		     struct page **pages, unsigned int page_shift);
+		     struct page *_Unchecked *pages, unsigned int page_shift);
 
 /*
  *	Lowlevel-APIs (not for driver use!)
  */
-
-static inline size_t get_vm_area_size(const struct vm_struct *area)
-{
-	if (!(area->flags & VM_NO_GUARD))
-		/* return actual size without guard page */
-		return area->size - PAGE_SIZE;
-	else
-		return area->size;
-
-}
 
 extern struct vm_struct *__safec_nullable get_vm_area(unsigned long size, unsigned long flags);
 extern struct vm_struct *__safec_nullable get_vm_area_caller(unsigned long size,
@@ -258,6 +237,82 @@ void free_vm_area(struct vm_struct *area);
 extern struct vm_struct *__safec_nullable remove_vm_area(const void *addr);
 extern struct vm_struct *__safec_nullable find_vm_area(const void *addr);
 struct vmap_area *__safec_nullable find_vmap_area(unsigned long addr);
+
+/* for /proc/kcore */
+long vread_iter(struct iov_iter *iter, const char *addr, size_t count);
+
+/*
+ *	Internals.  Don't use..
+ */
+__init void vm_area_add_early(struct vm_struct *vm);
+__init void vm_area_register_early(struct vm_struct *vm, size_t align);
+
+int register_vmap_purge_notifier(struct notifier_block *nb);
+int unregister_vmap_purge_notifier(struct notifier_block *nb);
+
+#ifdef CONFIG_MMU
+#define VMALLOC_TOTAL (VMALLOC_END - VMALLOC_START)
+
+int vm_area_map_pages(struct vm_struct *area, unsigned long start,
+		      unsigned long end, struct page *_Unchecked *pages);
+void vm_area_unmap_pages(struct vm_struct *area, unsigned long start,
+			 unsigned long end);
+void vunmap_range(unsigned long addr, unsigned long end);
+#else  /* !CONFIG_MMU */
+#define VMALLOC_TOTAL 0UL
+#endif /* CONFIG_MMU */
+
+#if defined(CONFIG_MMU) && defined(CONFIG_PRINTK)
+bool vmalloc_dump_obj(void *object);
+#else
+static inline bool vmalloc_dump_obj(void *object) { return false; }
+#endif
+
+unsigned int memalloc_apply_gfp_scope(gfp_t gfp_mask);
+void memalloc_restore_scope(unsigned int flags);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+static inline void *__safec_nullable vmalloc_huge(unsigned long size, gfp_t gfp_mask)
+{
+	return vmalloc_huge_node(size, gfp_mask, NUMA_NO_NODE);
+}
+
+struct vm_struct {
+#ifdef __SAFE_C__
+	struct {
+		struct vm_struct *_Unchecked __safec_nullable next;	  /* Early registration of vm_areas. */
+		struct llist_node llnode; /* Asynchronous freeing on error paths. */
+	};
+#else
+	union {
+		struct vm_struct *next;	  /* Early registration of vm_areas. */
+		struct llist_node llnode; /* Asynchronous freeing on error paths. */
+	};
+#endif
+
+	void			*_Unchecked addr;
+	unsigned long		size;
+	unsigned long		flags;
+	struct page		*_Unchecked *_Unchecked pages;
+#ifdef CONFIG_HAVE_ARCH_HUGE_VMALLOC
+	unsigned int		page_order;
+#endif
+	unsigned long		nr_pages;
+	phys_addr_t		phys_addr;
+	const void		*_Unchecked caller;
+	unsigned long		requested_size;
+};
+
+static inline size_t get_vm_area_size(const struct vm_struct *area)
+{
+	if (!(area->flags & VM_NO_GUARD))
+		/* return actual size without guard page */
+		return area->size - PAGE_SIZE;
+	else
+		return area->size;
+}
 
 static inline bool is_vm_area_hugepages(const void *addr)
 {
@@ -277,27 +332,7 @@ static inline bool is_vm_area_hugepages(const void *addr)
 #endif
 }
 
-/* for /proc/kcore */
-long vread_iter(struct iov_iter *iter, const char *addr, size_t count);
-
-/*
- *	Internals.  Don't use..
- */
-__init void vm_area_add_early(struct vm_struct *vm);
-__init void vm_area_register_early(struct vm_struct *vm, size_t align);
-
-int register_vmap_purge_notifier(struct notifier_block *nb);
-int unregister_vmap_purge_notifier(struct notifier_block *nb);
-
 #ifdef CONFIG_MMU
-#define VMALLOC_TOTAL (VMALLOC_END - VMALLOC_START)
-
-int vm_area_map_pages(struct vm_struct *area, unsigned long start,
-		      unsigned long end, struct page **pages);
-void vm_area_unmap_pages(struct vm_struct *area, unsigned long start,
-			 unsigned long end);
-void vunmap_range(unsigned long addr, unsigned long end);
-
 static inline void set_vm_flush_reset_perms(void *addr)
 {
 	struct vm_struct *__safec_nullable vm = find_vm_area(addr);
@@ -305,11 +340,9 @@ static inline void set_vm_flush_reset_perms(void *addr)
 	if (vm)
 		vm->flags |= VM_FLUSH_RESET_PERMS;
 }
-#else  /* !CONFIG_MMU */
-#define VMALLOC_TOTAL 0UL
-
+#else
 static inline void set_vm_flush_reset_perms(void *addr) {}
-#endif /* CONFIG_MMU */
+#endif
 
 #if defined(CONFIG_MMU) && defined(CONFIG_SMP)
 struct vm_struct **__safec_nullable pcpu_get_vm_areas(const unsigned long *offsets,
@@ -328,13 +361,4 @@ pcpu_get_vm_areas(const unsigned long *offsets,
 
 static inline void pcpu_free_vm_areas(struct vm_struct **vms, int nr_vms) {}
 #endif
-
-#if defined(CONFIG_MMU) && defined(CONFIG_PRINTK)
-bool vmalloc_dump_obj(void *object);
-#else
-static inline bool vmalloc_dump_obj(void *object) { return false; }
-#endif
-
-unsigned int memalloc_apply_gfp_scope(gfp_t gfp_mask);
-void memalloc_restore_scope(unsigned int flags);
 #endif /* _LINUX_VMALLOC_H */

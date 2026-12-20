@@ -193,7 +193,7 @@ static void apic_update_irq_cfg(struct irq_data *irqd, unsigned int vector,
 	lockdep_assert_held(&vector_lock);
 
 	apicd->hw_irq_cfg.vector = vector;
-	apicd->hw_irq_cfg.dest_apicid = apic->calc_dest_apicid(cpu);
+	__unsafe { apicd->hw_irq_cfg.dest_apicid = apic->calc_dest_apicid(cpu); }
 
 	apic_update_vector(cpu, vector, true);
 

@@ -25,6 +25,50 @@ struct page;
  * All pages within a bio_vec starting from @bv_page are contiguous and
  * can simply be iterated (see bvec_advance()).
  */
+struct bio_vec;
+
+struct bvec_iter {
+	/*
+	 * Current device address in 512 byte sectors. Only updated by the bio
+	 * iter wrappers and not the bvec iterator helpers themselves.
+	 */
+	sector_t		bi_sector;
+
+	/*
+	 * Remaining size in bytes.
+	 */
+	unsigned int		bi_size;
+
+	/*
+	 * Current index into the bvec array. This indexes into `bi_io_vec` when
+	 * iterating a bvec array that is part of a `bio`.
+	 */
+	unsigned int		bi_idx;
+
+	/*
+	 * Current offset in the bvec entry pointed to by `bi_idx` or into
+	 * a dma-buf map.
+	 */
+	unsigned int		bi_offset;
+} __packed __aligned(4);
+
+struct bvec_iter_all;
+
+#define for_each_bvec(bvl, bio_vec, iter, start)			\
+	for (iter = (start);						\
+	     (iter).bi_size &&						\
+		((bvl = bvec_iter_bvec((bio_vec), (iter))), 1);	\
+	     bvec_iter_advance_single((bio_vec), &(iter), (bvl).bv_len))
+
+#define for_each_mp_bvec(bvl, bio_vec, iter, start)			\
+	for (iter = (start);						\
+	     (iter).bi_size &&						\
+		((bvl = mp_bvec_iter_bvec((bio_vec), (iter))), 1);	\
+	     bvec_iter_advance_single((bio_vec), &(iter), (bvl).bv_len))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 struct bio_vec {
 	struct page	*bv_page;
 	unsigned int	bv_len;
@@ -88,31 +132,6 @@ static inline struct folio *bvec_folio(const struct bio_vec *bv)
 {
 	return page_folio(bv->bv_page);
 }
-
-struct bvec_iter {
-	/*
-	 * Current device address in 512 byte sectors. Only updated by the bio
-	 * iter wrappers and not the bvec iterator helpers themselves.
-	 */
-	sector_t		bi_sector;
-
-	/*
-	 * Remaining size in bytes.
-	 */
-	unsigned int		bi_size;
-
-	/*
-	 * Current index into the bvec array. This indexes into `bi_io_vec` when
-	 * iterating a bvec array that is part of a `bio`.
-	 */
-	unsigned int		bi_idx;
-
-	/*
-	 * Current offset in the bvec entry pointed to by `bi_idx` or into
-	 * a dma-buf map.
-	 */
-	unsigned int		bi_offset;
-} __packed __aligned(4);
 
 struct bvec_iter_all {
 	struct bio_vec	bv;
@@ -274,18 +293,6 @@ static inline void bvec_iter_advance_single(const struct bio_vec *bv,
 	iter->bi_offset = done;
 	iter->bi_size -= bytes;
 }
-
-#define for_each_bvec(bvl, bio_vec, iter, start)			\
-	for (iter = (start);						\
-	     (iter).bi_size &&						\
-		((bvl = bvec_iter_bvec((bio_vec), (iter))), 1);	\
-	     bvec_iter_advance_single((bio_vec), &(iter), (bvl).bv_len))
-
-#define for_each_mp_bvec(bvl, bio_vec, iter, start)			\
-	for (iter = (start);						\
-	     (iter).bi_size &&						\
-		((bvl = mp_bvec_iter_bvec((bio_vec), (iter))), 1);	\
-	     bvec_iter_advance_single((bio_vec), &(iter), (bvl).bv_len))
 
 static inline struct bio_vec *bvec_init_iter_all(struct bvec_iter_all *iter_all)
 {

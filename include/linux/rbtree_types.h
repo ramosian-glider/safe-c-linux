@@ -5,19 +5,19 @@
 
 struct rb_node {
 	unsigned long  __rb_parent_color;
-	struct rb_node *__safec_nullable rb_right;
-	struct rb_node *__safec_nullable rb_left;
+	struct rb_node *_Unchecked __safec_nullable rb_right;
+	struct rb_node *_Unchecked __safec_nullable rb_left;
 } __attribute__((aligned(sizeof(long))));
 /* The alignment might seem pointless, but allegedly CRIS needs it */
 
 struct rb_node_linked {
 	struct rb_node		node;
-	struct rb_node_linked	*__safec_nullable prev;
-	struct rb_node_linked	*__safec_nullable next;
+	struct rb_node_linked	*_Unchecked __safec_nullable prev;
+	struct rb_node_linked	*_Unchecked __safec_nullable next;
 };
 
 struct rb_root {
-	struct rb_node *__safec_nullable rb_node;
+	struct rb_node *_Unchecked __safec_nullable rb_node;
 };
 
 /*
@@ -32,7 +32,7 @@ struct rb_root {
  */
 struct rb_root_cached {
 	struct rb_root rb_root;
-	struct rb_node *__safec_nullable rb_leftmost;
+	struct rb_node *_Unchecked __safec_nullable rb_leftmost;
 };
 
 /*
@@ -41,7 +41,7 @@ struct rb_root_cached {
  */
 struct rb_root_linked {
 	struct rb_root		rb_root;
-	struct rb_node_linked	*__safec_nullable rb_leftmost;
+	struct rb_node_linked	*_Unchecked __safec_nullable rb_leftmost;
 };
 
 

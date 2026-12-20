@@ -54,6 +54,36 @@ int hex_to_bin(unsigned char ch)
 }
 EXPORT_SYMBOL(hex_to_bin);
 
+__unsafe static __always_inline u8 *__bidi_indexable
+hex_dst_u8(u8 *dst, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, dst, count);
+}
+
+__unsafe static __always_inline char *__bidi_indexable
+hex_dst_char(char *dst, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(char *, dst, count);
+}
+
+__unsafe static __always_inline const unsigned char *__bidi_indexable
+hex_src_uchar(const void *src, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(const unsigned char *, src, count);
+}
+
+__unsafe static __always_inline char *
+hex_single_char(char *__bidi_indexable p)
+{
+	return __unsafe_forge_single(char *, p);
+}
+
+__unsafe static __always_inline const u8 *__bidi_indexable
+hex_src_u8(const void *buf, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, buf, len);
+}
+
 /**
  * hex2bin - convert an ascii hexadecimal string to its binary representation
  * @dst: binary result
@@ -64,11 +94,9 @@ EXPORT_SYMBOL(hex_to_bin);
  */
 int hex2bin(u8 *dst, const char *src, size_t count)
 {
-#ifdef __SAFE_C__
-	u8 *__bidi_indexable _dst;
+	u8 *__bidi_indexable _dst = hex_dst_u8(dst, count);
 	size_t i = 0;
 
-	__unsafe { _dst = __unsafe_forge_bidi_indexable(u8 *, dst, count); }
 	while (count--) {
 		int hi, lo;
 
@@ -86,21 +114,6 @@ int hex2bin(u8 *dst, const char *src, size_t count)
 		_dst[i++] = (hi << 4) | lo;
 	}
 	return 0;
-#else
-	while (count--) {
-		int hi, lo;
-
-		hi = hex_to_bin(*src++);
-		if (unlikely(hi < 0))
-			return -EINVAL;
-		lo = hex_to_bin(*src++);
-		if (unlikely(lo < 0))
-			return -EINVAL;
-
-		*dst++ = (hi << 4) | lo;
-	}
-	return 0;
-#endif
 }
 EXPORT_SYMBOL(hex2bin);
 
@@ -112,24 +125,17 @@ EXPORT_SYMBOL(hex2bin);
  */
 char *bin2hex(char *dst, const void *src, size_t count)
 {
-#ifdef __SAFE_C__
-	char *__bidi_indexable _dst;
-	const unsigned char *__bidi_indexable _src;
+	char *__bidi_indexable _dst = hex_dst_char(dst, count * 2);
+	const unsigned char *__bidi_indexable _src = hex_src_uchar(src, count);
 
-	__unsafe {
-		_dst = __unsafe_forge_bidi_indexable(char *, dst, count * 2);
-		_src = __unsafe_forge_bidi_indexable(const unsigned char *, src, count);
+	while (count--) {
+		u8 b = *_src++;
+
+		_dst[0] = hex_asc_hi(b);
+		_dst[1] = hex_asc_lo(b);
+		_dst += 2;
 	}
-	while (count--)
-		_dst = hex_byte_pack(_dst, *_src++);
-	__unsafe { return __unsafe_forge_single(char *, _dst); }
-#else
-	const unsigned char *_src = src;
-
-	while (count--)
-		dst = hex_byte_pack(dst, *_src++);
-	return dst;
-#endif
+	return hex_single_char(_dst);
 }
 EXPORT_SYMBOL(bin2hex);
 
@@ -166,25 +172,13 @@ EXPORT_SYMBOL(bin2hex);
 int hex_dump_to_buffer(const void *buf, size_t len, int rowsize, int groupsize,
 		       char *linebuf, size_t linebuflen, bool ascii)
 {
-#ifdef __SAFE_C__
-	const u8 *__bidi_indexable ptr;
-	char *__bidi_indexable lb;
-#else
-	const u8 *ptr = buf;
-	char *lb = linebuf;
-#endif
+	const u8 *__bidi_indexable ptr = hex_src_u8(buf, len);
+	char *__bidi_indexable lb = hex_dst_char(linebuf, linebuflen);
 	int ngroups;
 	u8 ch;
 	int j, lx = 0;
 	int ascii_column;
 	int ret;
-
-#ifdef __SAFE_C__
-	__unsafe {
-		ptr = __unsafe_forge_bidi_indexable(const u8 *, buf, len);
-		lb = __unsafe_forge_bidi_indexable(char *, linebuf, linebuflen);
-	}
-#endif
 
 	if (rowsize != 16 && rowsize != 32)
 		rowsize = 16;
@@ -317,15 +311,8 @@ void print_hex_dump(const char *level, const char *prefix_str, int prefix_type,
 		    int rowsize, int groupsize,
 		    const void *buf, size_t len, bool ascii)
 {
-#ifdef __SAFE_C__
-	const u8 *__bidi_indexable ptr;
+	const u8 *__bidi_indexable ptr = hex_src_u8(buf, len);
 	char linebuf[32 * 3 + 2 + 32 + 1];
-
-	__unsafe { ptr = __unsafe_forge_bidi_indexable(const u8 *, buf, len); }
-#else
-	const u8 *ptr = buf;
-	unsigned char linebuf[32 * 3 + 2 + 32 + 1];
-#endif
 	int i, linelen, remaining = len;
 
 	if (rowsize != 16 && rowsize != 32)

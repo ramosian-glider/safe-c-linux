@@ -23,7 +23,7 @@ struct sigqueue {
 	struct list_head list;
 	int flags;
 	kernel_siginfo_t info;
-	struct ucounts *__safec_nullable ucounts;
+	struct ucounts *_Unchecked __safec_nullable ucounts;
 };
 
 /* flags values. */

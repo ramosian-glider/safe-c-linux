@@ -41,6 +41,16 @@ void __weak arch_do_signal_or_restart(struct pt_regs *regs) { }
 #endif
 #define TIF_SLICE_EXT_DENY	(EXIT_TO_USER_MODE_WORK & ~TIF_SLICE_EXT_SCHED)
 
+__unsafe static __always_inline unsigned long __safec_read_thread_flags(void)
+{
+	return read_thread_flags();
+}
+
+__unsafe static __always_inline void __safec_klp_update_patch_state(void)
+{
+	klp_update_patch_state(current);
+}
+
 static __always_inline unsigned long __exit_to_user_mode_loop(struct pt_regs *regs,
 							      unsigned long ti_work)
 {
@@ -61,7 +71,7 @@ static __always_inline unsigned long __exit_to_user_mode_loop(struct pt_regs *re
 			uprobe_notify_resume(regs);
 
 		if (ti_work & _TIF_PATCH_PENDING)
-			klp_update_patch_state(current);
+			__safec_klp_update_patch_state();
 
 		if (ti_work & (_TIF_SIGPENDING | _TIF_NOTIFY_SIGNAL)) {
 			futex_fixup_robust_unlock(regs);
@@ -84,7 +94,7 @@ static __always_inline unsigned long __exit_to_user_mode_loop(struct pt_regs *re
 		/* Check if any of the above work has queued a deferred wakeup */
 		tick_nohz_user_enter_prepare();
 
-		ti_work = read_thread_flags();
+		ti_work = __safec_read_thread_flags();
 	}
 
 	/* Return the latest work state for arch_exit_to_user_mode() */
@@ -104,7 +114,7 @@ __always_inline unsigned long exit_to_user_mode_loop(struct pt_regs *regs,
 
 		if (likely(!rseq_exit_to_user_mode_restart(regs, ti_work)))
 			return ti_work;
-		ti_work = read_thread_flags();
+		ti_work = __safec_read_thread_flags();
 	}
 }
 
@@ -156,6 +166,21 @@ noinstr void irqentry_exit(struct pt_regs *regs, irqentry_state_t state)
 		irqentry_exit_to_kernel_mode(regs, state);
 }
 
+__unsafe static __always_inline void __safec_lockdep_hardirqs_off(void)
+{
+	lockdep_hardirqs_off(CALLER_ADDR0);
+}
+
+__unsafe static __always_inline void __safec_lockdep_hardirqs_on(void)
+{
+	lockdep_hardirqs_on(CALLER_ADDR0);
+}
+
+__unsafe static __always_inline void __safec_nmi_exit(void)
+{
+	__nmi_exit();
+}
+
 irqentry_state_t noinstr irqentry_nmi_enter(struct pt_regs *regs)
 {
 	irqentry_state_t irq_state;
@@ -163,7 +188,7 @@ irqentry_state_t noinstr irqentry_nmi_enter(struct pt_regs *regs)
 	irq_state.lockdep = lockdep_hardirqs_enabled();
 
 	__nmi_enter();
-	lockdep_hardirqs_off(CALLER_ADDR0);
+	__safec_lockdep_hardirqs_off();
 	lockdep_hardirq_enter();
 	ct_nmi_enter();
 
@@ -189,6 +214,6 @@ void noinstr irqentry_nmi_exit(struct pt_regs *regs, irqentry_state_t irq_state)
 	ct_nmi_exit();
 	lockdep_hardirq_exit();
 	if (irq_state.lockdep)
-		lockdep_hardirqs_on(CALLER_ADDR0);
-	__nmi_exit();
+		__safec_lockdep_hardirqs_on();
+	__safec_nmi_exit();
 }

@@ -8,6 +8,11 @@
 #include <uapi/linux/ipc.h>
 #include <linux/refcount.h>
 
+struct kern_ipc_perm;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 /* used by in-kernel data structures */
 struct kern_ipc_perm {
 	spinlock_t	lock;

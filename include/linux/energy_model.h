@@ -72,7 +72,7 @@ struct em_perf_table {
  * field is unused.
  */
 struct em_perf_domain {
-	struct em_perf_table __rcu *em_table;
+	struct em_perf_table __rcu *_Unchecked em_table;
 	struct list_head node;
 	int id;
 	int nr_perf_states;

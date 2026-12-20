@@ -21,7 +21,7 @@ struct shrinker_info_unit {
 struct shrinker_info {
 	struct rcu_head rcu;
 	int map_nr_max;
-	struct shrinker_info_unit *unit[];
+	struct shrinker_info_unit *_Unchecked unit[];
 };
 
 /*
@@ -52,7 +52,7 @@ struct shrink_control {
 	unsigned long nr_scanned;
 
 	/* current memcg being shrunk (for memcg aware shrinkers) */
-	struct mem_cgroup *memcg;
+	struct mem_cgroup *_Unchecked memcg;
 };
 
 #define SHRINK_STOP (~0UL)
@@ -100,7 +100,7 @@ struct shrinker {
 	struct completion done;	/* use to wait for refcount to reach 0 */
 	struct rcu_head rcu;
 
-	void *private_data;
+	void *_Unchecked private_data;
 
 	/* These are for internal use */
 	struct list_head list;
@@ -110,11 +110,11 @@ struct shrinker {
 #endif
 #ifdef CONFIG_SHRINKER_DEBUG
 	int debugfs_id;
-	const char *name;
-	struct dentry *debugfs_entry;
+	const char *_Unchecked name;
+	struct dentry *_Unchecked debugfs_entry;
 #endif
 	/* objs pending delete, per node */
-	atomic_long_t *nr_deferred;
+	atomic_long_t *_Unchecked nr_deferred;
 };
 #define DEFAULT_SEEKS 2 /* A good number if you don't know better. */
 

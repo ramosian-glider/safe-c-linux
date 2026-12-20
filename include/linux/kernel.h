@@ -137,9 +137,9 @@ extern int func_ptr_is_kernel_text(void *ptr);
 
 extern void bust_spinlocks(int yes);
 
-extern int root_mountflags;
+__unsafe extern int root_mountflags;
 
-extern bool early_boot_irqs_disabled;
+__unsafe extern bool early_boot_irqs_disabled;
 
 /**
  * enum system_states - Values used for system_state.
@@ -167,7 +167,7 @@ enum system_states {
 	SYSTEM_RESTART,
 	SYSTEM_SUSPEND,
 };
-extern enum system_states system_state;
+__unsafe extern enum system_states system_state;
 
 /* Rebuild everything on CONFIG_DYNAMIC_FTRACE */
 #ifdef CONFIG_DYNAMIC_FTRACE

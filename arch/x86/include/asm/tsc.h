@@ -19,22 +19,13 @@
  * CPU can and will speculatively execute that RDTSC, though, so the
  * results can be non-monotonic if compared on different CPUs.
  */
-static __always_inline u64 rdtsc(void)
+__unsafe static __always_inline u64 rdtsc(void)
 {
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
-#ifdef __SAFE_C__
-	u64 __ret;
-	__unsafe {
-		asm volatile("rdtsc" : EAX_EDX_RET(val, low, high));
-		__ret = EAX_EDX_VAL(val, low, high);
-	}
-	return __ret;
-#else
 	asm volatile("rdtsc" : EAX_EDX_RET(val, low, high));
 
 	return EAX_EDX_VAL(val, low, high);
-#endif
 }
 
 /**
@@ -45,7 +36,7 @@ static __always_inline u64 rdtsc(void)
  * be impossible to observe non-monotonic rdtsc_unordered() behavior
  * across multiple CPUs as long as the TSC is synced.
  */
-static __always_inline u64 rdtsc_ordered(void)
+__unsafe static __always_inline u64 rdtsc_ordered(void)
 {
 	EAX_EDX_DECLARE_ARGS(val, low, high);
 
@@ -63,19 +54,6 @@ static __always_inline u64 rdtsc_ordered(void)
 	 * Thus, use the preferred barrier on the respective CPU, aiming for
 	 * RDTSCP as the default.
 	 */
-#ifdef __SAFE_C__
-	u64 __ret;
-	__unsafe {
-		asm volatile(ALTERNATIVE_2("rdtsc",
-					   "lfence; rdtsc", X86_FEATURE_LFENCE_RDTSC,
-					   "rdtscp", X86_FEATURE_RDTSCP)
-				: EAX_EDX_RET(val, low, high)
-				/* RDTSCP clobbers ECX with MSR_TSC_AUX. */
-				:: "ecx");
-		__ret = EAX_EDX_VAL(val, low, high);
-	}
-	return __ret;
-#else
 	asm volatile(ALTERNATIVE_2("rdtsc",
 				   "lfence; rdtsc", X86_FEATURE_LFENCE_RDTSC,
 				   "rdtscp", X86_FEATURE_RDTSCP)
@@ -84,7 +62,6 @@ static __always_inline u64 rdtsc_ordered(void)
 			:: "ecx");
 
 	return EAX_EDX_VAL(val, low, high);
-#endif
 }
 
 /*
@@ -92,8 +69,8 @@ static __always_inline u64 rdtsc_ordered(void)
  */
 typedef unsigned long long cycles_t;
 
-extern unsigned int cpu_khz;
-extern unsigned int tsc_khz;
+extern unsigned int cpu_khz __unsafe;
+extern unsigned int tsc_khz __unsafe;
 
 extern void disable_TSC(void);
 
@@ -123,8 +100,8 @@ extern unsigned long native_calibrate_cpu_early(void);
 extern unsigned long native_calibrate_tsc(void);
 extern unsigned long long native_sched_clock_from_tsc(u64 tsc);
 
-extern int tsc_clocksource_reliable;
-extern bool tsc_async_resets;
+extern int tsc_clocksource_reliable __unsafe;
+extern bool tsc_async_resets __unsafe;
 
 /*
  * Boot-time check whether the TSCs are synchronized across

@@ -46,7 +46,7 @@ EXPORT_SYMBOL(__mmap_lock_do_trace_released);
 #endif /* CONFIG_TRACING */
 
 /* State shared across __vma_[start, end]_exclude_readers. */
-struct vma_exclude_readers_state {
+struct _View vma_exclude_readers_state {
 	/* Input parameters. */
 	struct vm_area_struct *vma;
 	int state; /* TASK_KILLABLE or TASK_UNINTERRUPTIBLE. */
@@ -72,9 +72,9 @@ static void __vma_end_exclude_readers(struct vma_exclude_readers_state *ves)
 	__vma_lockdep_release_exclusive(vma);
 }
 
-static unsigned int get_target_refcnt(struct vma_exclude_readers_state *ves)
+static unsigned int get_target_refcnt(bool detaching)
 {
-	const unsigned int tgt = ves->detaching ? 0 : 1;
+	const unsigned int tgt = detaching ? 0 : 1;
 
 	return tgt | VM_REFCNT_EXCLUDE_READERS_FLAG;
 }
@@ -104,10 +104,14 @@ static unsigned int get_target_refcnt(struct vma_exclude_readers_state *ves)
 static int __vma_start_exclude_readers(struct vma_exclude_readers_state *ves)
 {
 	struct vm_area_struct *vma = ves->vma;
-	unsigned int tgt_refcnt = get_target_refcnt(ves);
+	unsigned int tgt_refcnt = get_target_refcnt(ves->detaching);
 	int err = 0;
 
+#ifdef __SAFE_C__
+	mmap_assert_write_locked(__safec_vma_mm(vma));
+#else
 	mmap_assert_write_locked(vma->vm_mm);
+#endif
 
 	/*
 	 * If vma is detached then only vma_mark_attached() can raise the
@@ -122,9 +126,15 @@ static int __vma_start_exclude_readers(struct vma_exclude_readers_state *ves)
 	}
 
 	__vma_lockdep_acquire_exclusive(vma);
+#ifdef __SAFE_C__
+	err = rcuwait_wait_event(&__safec_vma_mm(vma)->vma_writer_wait,
+		   refcount_read(&vma->vm_refcnt) == tgt_refcnt,
+		   ves->state);
+#else
 	err = rcuwait_wait_event(&vma->vm_mm->vma_writer_wait,
 		   refcount_read(&vma->vm_refcnt) == tgt_refcnt,
 		   ves->state);
+#endif
 	if (err) {
 		__vma_end_exclude_readers(ves);
 		return err;
@@ -223,14 +233,164 @@ static bool vma_seqcount_is_write_locked(unsigned int vma_seq, unsigned int mm_s
  * IMPORTANT: RCU lock must be held upon entering the function, but upon error
  *            IT IS RELEASED. The caller must handle this correctly.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct vm_area_struct *
+__safec_null_vma_for(const struct mm_struct *mm)
+{
+	return __unsafe_forge_single(struct vm_area_struct *, 0);
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+__safec_err_vma_for(const struct mm_struct *mm, long err)
+{
+	return __unsafe_forge_single(struct vm_area_struct *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline bool
+__mmap_is_err_vma(const struct vm_area_struct *__safec_nullable vma)
+{
+	return IS_ERR(vma);
+}
+
+__unsafe static __always_inline long
+__mmap_ptr_err_vma(const struct vm_area_struct *vma)
+{
+	return PTR_ERR(vma);
+}
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mmap_vma_as_mm_borrow(struct mm_struct *mm,
+			struct vm_area_struct *__safec_nullable vma)
+{
+	return vma;
+}
+
+static __always_inline void
+__vma_start_read_unstable(struct vm_area_struct *vma)
+{
+	struct mm_struct *other_mm;
+
+	__unsafe {
+		other_mm = vma->vm_mm;
+		rcu_read_unlock();
+		mmgrab(other_mm);
+		vma_refcount_put(vma);
+		mmdrop(other_mm);
+	}
+}
+
+__unsafe static __always_inline bool
+__rvmi_range_is_empty(const struct vma_rcu_iter *rvmi,
+		      unsigned long from, unsigned long to)
+{
+	VMA_ITERATOR(vmi, rvmi->mm, from);
+
+	return !vma_iter_load(&vmi) && vma_iter_end(&vmi) - 1 >= to;
+}
+
+static __always_inline bool
+__rvmi_speculate_retry(const struct vma_rcu_iter *rvmi)
+{
+	bool r;
+
+	__unsafe {
+		r = mmap_lock_speculate_retry(rvmi->mm, rvmi->mm_wr_seq);
+	}
+	return r;
+}
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__safec_mas_walk_vma(struct ma_state *mas)
+{
+	return __unsafe_forge_single(struct vm_area_struct *, mas_walk(mas));
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+__vma_start_read_unlocked_slow(struct mm_struct *mm, unsigned long address)
+{
+	struct vm_area_struct *vma;
+
+	mmap_read_lock(mm);
+	vma = vma_lookup(mm, address);
+	if (vma && !vma_start_read_locked(vma))
+		vma = NULL;
+	mmap_read_unlock(mm);
+
+	return vma ? vma : __safec_null_vma_for(mm);
+}
+
+static __always_inline struct mm_struct *
+__rvmi_mm(struct vma_rcu_iter *rvmi)
+{
+	struct mm_struct *mm;
+
+	__unsafe { mm = rvmi->mm; }
+	return mm;
+}
+
+static __always_inline struct vma_iterator *
+__rvmi_vmi(struct vma_rcu_iter *rvmi)
+{
+	struct vma_iterator *vmi;
+
+	__unsafe { vmi = rvmi->vmi; }
+	return vmi;
+}
+
+static __always_inline void
+__rvmi_reset_and_speculate(struct vma_rcu_iter *rvmi, unsigned long from_addr)
+{
+	__unsafe {
+		vma_iter_set(rvmi->vmi, from_addr);
+		mmap_lock_speculate_try_begin(rvmi->mm, &rvmi->mm_wr_seq);
+	}
+}
+
+struct _View __rvmi_next_res {
+	struct vm_area_struct *__safec_nullable vma;
+	bool found;
+};
+
+static struct vm_area_struct *__safec_nullable
+vma_start_read(struct mm_struct *mm, struct vm_area_struct *vma);
+
+static __always_inline struct __rvmi_next_res
+__rvmi_next_start_read(struct vma_rcu_iter *rvmi)
+{
+	struct vm_area_struct *vma;
+	struct vm_area_struct *__safec_nullable locked;
+
+	__unsafe {
+		vma = vma_next(rvmi->vmi);
+	}
+	if (!vma)
+		return (struct __rvmi_next_res){ .vma = NULL, .found = false };
+	__unsafe {
+		locked = vma_start_read(rvmi->mm, vma);
+	}
+	return (struct __rvmi_next_res){
+		.vma = locked,
+		.found = true,
+	};
+}
+
+static __always_inline void
+__safec_vma_iter_init(struct vma_iterator *vmi, struct mm_struct *mm,
+		      unsigned long addr)
+{
+	__unsafe {
+		vmi->mas.tree = &mm->mm_mt;
+		vmi->mas.index = addr;
+		vmi->mas.node = NULL;
+		vmi->mas.status = ma_start;
+	}
+}
+#else
 static inline struct vm_area_struct *__safec_null_vma(void)
 {
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(struct vm_area_struct *, 0); }
-#else
 	return NULL;
-#endif
 }
+#endif
 
 static struct vm_area_struct *__safec_nullable
 vma_start_read(struct mm_struct *mm, struct vm_area_struct *vma)
@@ -251,8 +411,13 @@ vma_start_read(struct mm_struct *mm, struct vm_area_struct *vma)
 	vma_seq = READ_ONCE(vma->vm_lock_seq);
 	mm_seq = READ_ONCE(mm->mm_lock_seq.sequence);
 	if (vma_seqcount_is_write_locked(vma_seq, mm_seq)) {
+#ifdef __SAFE_C__
+		rcu_read_unlock();
+		return NULL;
+#else
 		vma = NULL;
 		goto err;
+#endif
 	}
 
 	/*
@@ -267,14 +432,12 @@ vma_start_read(struct mm_struct *mm, struct vm_area_struct *vma)
 							      VM_REFCNT_LIMIT))) {
 		/* return EAGAIN if vma got detached from under us */
 #ifdef __SAFE_C__
-		__unsafe {
-			vma = oldcnt ? 0 : __unsafe_forge_single(struct vm_area_struct *,
-								 ERR_PTR(-EAGAIN));
-		}
+		rcu_read_unlock();
+		return oldcnt ? NULL : __safec_err_vma_for(mm, -EAGAIN);
 #else
 		vma = oldcnt ? NULL : ERR_PTR(-EAGAIN);
-#endif
 		goto err;
+#endif
 	}
 
 	__vma_lockdep_acquire_read(vma);
@@ -304,15 +467,24 @@ vma_start_read(struct mm_struct *mm, struct vm_area_struct *vma)
 	mm_seq = raw_read_seqcount(&mm->mm_lock_seq);
 	if (unlikely(vma_seqcount_is_write_locked(vma_seq, mm_seq))) {
 		vma_refcount_put(vma);
+#ifdef __SAFE_C__
+		rcu_read_unlock();
+		return NULL;
+#else
 		vma = NULL;
 		goto err;
+#endif
 	}
 
+#ifdef __SAFE_C__
+	return __mmap_vma_as_mm_borrow(mm, vma);
+#else
 	return vma;
 err:
 	rcu_read_unlock();
 
 	return vma;
+#endif
 err_unstable:
 	/*
 	 * If vma got attached to another mm from under us, that mm is not
@@ -320,6 +492,9 @@ err_unstable:
 	 * is dropped and before rcuwait_wake_up(mm) is called. Grab it before
 	 * releasing vma->vm_refcnt.
 	 */
+#ifdef __SAFE_C__
+	__vma_start_read_unstable(vma);
+#else
 	other_mm = vma->vm_mm; /* use a copy as vma can be freed after we drop vm_refcnt */
 
 	/* __mmdrop() is a heavy operation, do it after dropping RCU lock. */
@@ -327,6 +502,7 @@ err_unstable:
 	mmgrab(other_mm);
 	vma_refcount_put(vma);
 	mmdrop(other_mm);
+#endif
 
 	return NULL;
 }
@@ -343,10 +519,18 @@ struct vm_area_struct *lock_vma_under_rcu(struct mm_struct *mm,
 	struct vm_area_struct *__single vma;
 
 	if (!IS_ENABLED(CONFIG_MMU))
+#ifdef __SAFE_C__
+		return __safec_null_vma_for(mm);
+#else
 		return __safec_null_vma();
+#endif
 retry:
 	rcu_read_lock();
-	__unsafe { vma = __unsafe_forge_single(struct vm_area_struct *, mas_walk(&mas)); }
+#ifdef __SAFE_C__
+	vma = __safec_mas_walk_vma(&mas);
+#else
+	vma = mas_walk(&mas);
+#endif
 	if (!vma) {
 		rcu_read_unlock();
 		goto inval;
@@ -355,9 +539,15 @@ retry:
 	vma = vma_start_read(mm, vma);
 	if (!vma)
 		goto inval;
+#ifdef __SAFE_C__
+	if (unlikely(__mmap_is_err_vma(vma))) {
+		/* Check if the VMA got isolated after we found it */
+		if (__mmap_ptr_err_vma(vma) == -EAGAIN) {
+#else
 	if (unlikely(IS_ERR(vma))) {
 		/* Check if the VMA got isolated after we found it */
 		if (PTR_ERR(vma) == -EAGAIN) {
+#endif
 			count_vm_vma_lock_event(VMA_LOCK_MISS);
 			/* The area was replaced with another one */
 			mas_set(&mas, address);
@@ -385,7 +575,11 @@ retry:
 
 inval:
 	count_vm_vma_lock_event(VMA_LOCK_ABORT);
+#ifdef __SAFE_C__
+	return __safec_null_vma_for(mm);
+#else
 	return __safec_null_vma();
+#endif
 }
 
 /**
@@ -414,6 +608,9 @@ struct vm_area_struct *vma_start_read_unlocked(struct mm_struct *mm,
 		return vma;
 
 	/* Slow path: preclude VMA writers by temporarily getting mmap read lock. */
+#ifdef __SAFE_C__
+	return __vma_start_read_unlocked_slow(mm, address);
+#else
 	mmap_read_lock(mm);
 	vma = vma_lookup(mm, address);
 	if (vma && !vma_start_read_locked(vma))
@@ -421,6 +618,7 @@ struct vm_area_struct *vma_start_read_unlocked(struct mm_struct *mm,
 	mmap_read_unlock(mm);
 
 	return vma ? vma : __safec_null_vma();
+#endif
 }
 
 static struct vm_area_struct *__safec_nullable
@@ -433,7 +631,11 @@ lock_next_vma_under_mmap_lock(struct mm_struct *mm,
 
 	ret = mmap_read_lock_killable(mm);
 	if (ret) {
-		__unsafe { return __unsafe_forge_single(struct vm_area_struct *, ERR_PTR(ret)); }
+#ifdef __SAFE_C__
+		return __safec_err_vma_for(mm, ret);
+#else
+		return ERR_PTR(ret);
+#endif
 	}
 
 	/* Lookup the vma at the last position again under mmap_read_lock */
@@ -442,23 +644,35 @@ lock_next_vma_under_mmap_lock(struct mm_struct *mm,
 	if (vma) {
 		/* Very unlikely vma->vm_refcnt overflow case */
 		if (unlikely(!vma_start_read_locked(vma))) {
-			__unsafe {
-				vma = __unsafe_forge_single(struct vm_area_struct *,
-							    ERR_PTR(-EAGAIN));
-			}
+			mmap_read_unlock(mm);
+#ifdef __SAFE_C__
+			return __safec_err_vma_for(mm, -EAGAIN);
+#else
+			return ERR_PTR(-EAGAIN);
+#endif
 		}
 	}
 
 	mmap_read_unlock(mm);
 
+#ifdef __SAFE_C__
+	return __mmap_vma_as_mm_borrow(mm, vma);
+#else
 	return vma;
+#endif
 }
 
 /* Is there no VMA in [start, last]? */
 static bool vma_range_is_empty(struct mm_struct *mm, unsigned long start,
 		unsigned long last)
 {
+#ifdef __SAFE_C__
+	struct vma_iterator vmi = { 0 };
+
+	__safec_vma_iter_init(&vmi, mm, start);
+#else
 	VMA_ITERATOR(vmi, mm, start);
+#endif
 
 	return !vma_iter_load(&vmi) && vma_iter_end(&vmi) - 1 >= last;
 }
@@ -467,7 +681,11 @@ static bool vma_range_is_empty(struct mm_struct *mm, unsigned long start,
 static bool vma_rcu_iter_maybe_changed(const struct vma_rcu_iter *rvmi)
 {
 	return (rvmi->mm_wr_seq & 1) || /* Odd implies write-lock. */
+#ifdef __SAFE_C__
+	       __rvmi_speculate_retry(rvmi);
+#else
 	       mmap_lock_speculate_retry(rvmi->mm, rvmi->mm_wr_seq);
+#endif
 }
 
 /* Could the VMA iterator have skipped a VMA due to the tree changing? */
@@ -475,23 +693,78 @@ static bool vma_rcu_iter_may_have_skipped(const struct vma_rcu_iter *rvmi,
 		unsigned long from, unsigned long to)
 {
 	return vma_rcu_iter_maybe_changed(rvmi) &&
+#ifdef __SAFE_C__
+	       !__rvmi_range_is_empty(rvmi, from, to);
+#else
 	       !vma_range_is_empty(rvmi->mm, from, to);
+#endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct vm_area_struct *
+__rvmi_lock_next_fallback(struct vma_rcu_iter *rvmi, unsigned long from_addr)
+{
+	struct vm_area_struct *vma;
+
+	vma = lock_next_vma_under_mmap_lock(rvmi->mm, rvmi->vmi, from_addr);
+	rcu_read_lock();
+	vma_iter_set(rvmi->vmi, (!vma || IS_ERR(vma)) ? from_addr : vma->vm_end);
+
+	return vma ? vma : __safec_null_vma_for(rvmi->mm);
+}
+#endif
 
 struct vm_area_struct *lock_next_vma(struct vma_rcu_iter *rvmi,
 				     unsigned long from_addr)
 {
+#ifdef __SAFE_C__
+	struct mm_struct *mm = __rvmi_mm(rvmi);
+	struct vma_iterator *vmi = __rvmi_vmi(rvmi);
+#else
 	struct mm_struct *mm = rvmi->mm;
 	struct vma_iterator *vmi = rvmi->vmi;
+#endif
 	struct vm_area_struct *vma;
 
 	RCU_LOCKDEP_WARN(!rcu_read_lock_held(), "no rcu read lock held");
 retry:
 	/* Only trust the iterator's position if the tree cannot have changed. */
 	if (vma_rcu_iter_maybe_changed(rvmi)) {
+#ifdef __SAFE_C__
+		__rvmi_reset_and_speculate(rvmi, from_addr);
+		vmi = __rvmi_vmi(rvmi);
+#else
 		vma_iter_set(vmi, from_addr);
 		mmap_lock_speculate_try_begin(mm, &rvmi->mm_wr_seq);
+#endif
 	}
+#ifdef __SAFE_C__
+	{
+		struct __rvmi_next_res nres = __rvmi_next_start_read(rvmi);
+
+		if (!nres.found) {
+			/* No reason to fallback if nothing left in range. */
+			if (!vma_rcu_iter_may_have_skipped(rvmi, from_addr, ULONG_MAX))
+				return __safec_null_vma_for(__rvmi_mm(rvmi));
+
+			rcu_read_unlock();
+			goto fallback;
+		}
+		vma = nres.vma;
+		if (!vma)
+			goto fallback;
+	}
+	if (unlikely(__mmap_is_err_vma(vma))) {
+		if (__mmap_ptr_err_vma(vma) == -EAGAIN) {
+			rcu_read_lock();
+			vma_iter_set(__rvmi_vmi(rvmi), from_addr);
+			mm = __rvmi_mm(rvmi);
+			vmi = __rvmi_vmi(rvmi);
+			goto retry;
+		}
+		goto fallback;
+	}
+#else
 	vma = vma_next(vmi);
 	if (!vma) {
 		/* No reason to fallback if nothing left in range. */
@@ -520,6 +793,7 @@ retry:
 
 		goto fallback;
 	}
+#endif
 
 	/* Verify the vma is not behind the last search position. */
 	if (unlikely(from_addr >= vma->vm_end))
@@ -541,12 +815,16 @@ fallback_unlock:
 	rcu_read_unlock();
 	vma_end_read(vma);
 fallback:
+#ifdef __SAFE_C__
+	return __rvmi_lock_next_fallback(rvmi, from_addr);
+#else
 	vma = lock_next_vma_under_mmap_lock(mm, vmi, from_addr);
 	rcu_read_lock();
 	/* Reinitialize the iterator after re-entering rcu read section */
 	vma_iter_set(vmi, (!vma || IS_ERR(vma)) ? from_addr : vma->vm_end);
 
 	return vma ? vma : __safec_null_vma();
+#endif
 }
 
 /*
@@ -561,7 +839,13 @@ fallback:
 void __mm_reset_vma_seqcounts(struct mm_struct *mm)
 {
 	struct vm_area_struct *vma;
+#ifdef __SAFE_C__
+	struct vma_iterator vmi = { 0 };
+
+	__safec_vma_iter_init(&vmi, mm, 0);
+#else
 	VMA_ITERATOR(vmi, mm, 0);
+#endif
 
 	mmap_assert_write_locked(mm);
 	VM_WARN_ON_ONCE(mm->mm_lock_seq.sequence);
@@ -589,6 +873,14 @@ EXPORT_SYMBOL(__mm_reset_vma_seqcounts);
 #ifdef CONFIG_LOCK_MM_AND_FIND_VMA
 #include <linux/extable.h>
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__mmap_has_exception_entry(unsigned long ip)
+{
+	return !!search_exception_tables(ip);
+}
+#endif
+
 static inline bool get_mmap_lock_carefully(struct mm_struct *mm, struct pt_regs *regs)
 {
 	if (likely(mmap_read_trylock(mm)))
@@ -596,14 +888,18 @@ static inline bool get_mmap_lock_carefully(struct mm_struct *mm, struct pt_regs 
 
 	if (regs && !user_mode(regs)) {
 		unsigned long ip = exception_ip(regs);
+#ifdef __SAFE_C__
+		if (!__mmap_has_exception_entry(ip))
+#else
 		if (!search_exception_tables(ip))
+#endif
 			return false;
 	}
 
 	return !mmap_read_lock_killable(mm);
 }
 
-static inline bool mmap_upgrade_trylock(struct mm_struct *mm)
+static inline bool mmap_upgrade_trylock(const struct mm_struct *mm)
 {
 	/*
 	 * We don't have this operation yet.
@@ -621,7 +917,11 @@ static inline bool upgrade_mmap_lock_carefully(struct mm_struct *mm, struct pt_r
 	mmap_read_unlock(mm);
 	if (regs && !user_mode(regs)) {
 		unsigned long ip = exception_ip(regs);
+#ifdef __SAFE_C__
+		if (!__mmap_has_exception_entry(ip))
+#else
 		if (!search_exception_tables(ip))
+#endif
 			return false;
 	}
 	return !mmap_write_lock_killable(mm);
@@ -652,7 +952,11 @@ struct vm_area_struct *lock_mm_and_find_vma(struct mm_struct *mm,
 	struct vm_area_struct *vma;
 
 	if (!get_mmap_lock_carefully(mm, regs))
+#ifdef __SAFE_C__
+		return __safec_null_vma_for(mm);
+#else
 		return __safec_null_vma();
+#endif
 
 	vma = find_vma(mm, addr);
 	if (likely(vma && (vma->vm_start <= addr)))
@@ -664,7 +968,11 @@ struct vm_area_struct *lock_mm_and_find_vma(struct mm_struct *mm,
 	 */
 	if (!vma || !(vma->vm_flags & VM_GROWSDOWN)) {
 		mmap_read_unlock(mm);
+#ifdef __SAFE_C__
+		return __safec_null_vma_for(mm);
+#else
 		return __safec_null_vma();
+#endif
 	}
 
 	/*
@@ -678,7 +986,11 @@ struct vm_area_struct *lock_mm_and_find_vma(struct mm_struct *mm,
 	 */
 	if (!mmap_upgrade_trylock(mm)) {
 		if (!upgrade_mmap_lock_carefully(mm, regs))
+#ifdef __SAFE_C__
+			return __safec_null_vma_for(mm);
+#else
 			return __safec_null_vma();
+#endif
 
 		vma = find_vma(mm, addr);
 		if (!vma)
@@ -694,10 +1006,21 @@ struct vm_area_struct *lock_mm_and_find_vma(struct mm_struct *mm,
 
 success:
 	mmap_write_downgrade(mm);
+#ifdef __SAFE_C__
+	vma = find_vma(mm, addr);
+	if (unlikely(!vma)) {
+		mmap_read_unlock(mm);
+		return __safec_null_vma_for(mm);
+	}
+#endif
 	return vma;
 
 fail:
 	mmap_write_unlock(mm);
+#ifdef __SAFE_C__
+	return __safec_null_vma_for(mm);
+#else
 	return __safec_null_vma();
+#endif
 }
 #endif /* CONFIG_LOCK_MM_AND_FIND_VMA */

@@ -286,26 +286,6 @@ struct xattr_name {
 	char name[XATTR_NAME_MAX + 1];
 };
 
-struct kernel_xattr_ctx {
-	/* Value of attribute */
-	union {
-		const void __user *cvalue;
-		void __user *value;
-	};
-	void *kvalue;
-	size_t size;
-	/* Attribute name */
-	struct xattr_name *kname;
-	unsigned int flags;
-};
-
-ssize_t file_getxattr(struct file *file, struct kernel_xattr_ctx *ctx);
-ssize_t filename_getxattr(int dfd, struct filename *filename,
-			  unsigned int lookup_flags, struct kernel_xattr_ctx *ctx);
-int file_setxattr(struct file *file, struct kernel_xattr_ctx *ctx);
-int filename_setxattr(int dfd, struct filename *filename,
-		      unsigned int lookup_flags, struct kernel_xattr_ctx *ctx);
-int setxattr_copy(const char __user *name, struct kernel_xattr_ctx *ctx);
 int import_xattr_name(struct xattr_name *kname, const char __user *name);
 
 int may_write_xattr(const struct mnt_idmap *idmap, struct inode *inode);
@@ -338,17 +318,7 @@ ssize_t __kernel_write_iter(struct file *file, struct iov_iter *from, loff_t *po
 struct mnt_idmap *alloc_mnt_idmap(struct user_namespace *mnt_userns);
 const struct mnt_idmap *mnt_idmap_get(const struct mnt_idmap *idmap);
 void mnt_idmap_put(const struct mnt_idmap *idmap);
-struct stashed_operations {
-	struct dentry *(*stash_dentry)(struct dentry **stashed,
-				       struct dentry *dentry);
-	void (*put_data)(void *data);
-	int (*init_inode)(struct inode *inode, void *data);
-};
-int path_from_stashed(struct dentry **stashed, struct vfsmount *mnt, void *data,
-		      struct path *path);
 void stashed_dentry_prune(struct dentry *dentry);
-struct dentry *stash_dentry(struct dentry **stashed, struct dentry *dentry);
-struct dentry *stashed_dentry_get(struct dentry **stashed);
 /**
  * path_mounted - check whether path is mounted
  * @path: path to check
@@ -363,6 +333,41 @@ static inline bool path_mounted(const struct path *path)
 
 	return mnt && mnt->mnt_root == path->dentry;
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct kernel_xattr_ctx {
+	/* Value of attribute */
+	union {
+		const void __user *cvalue;
+		void __user *value;
+	};
+	void *kvalue;
+	size_t size;
+	/* Attribute name */
+	struct xattr_name *kname;
+	unsigned int flags;
+};
+
+ssize_t file_getxattr(struct file *file, struct kernel_xattr_ctx *ctx);
+ssize_t filename_getxattr(int dfd, struct filename *filename,
+			  unsigned int lookup_flags, struct kernel_xattr_ctx *ctx);
+int file_setxattr(struct file *file, struct kernel_xattr_ctx *ctx);
+int filename_setxattr(int dfd, struct filename *filename,
+		      unsigned int lookup_flags, struct kernel_xattr_ctx *ctx);
+int setxattr_copy(const char __user *name, struct kernel_xattr_ctx *ctx);
+
+struct stashed_operations {
+	struct dentry *(*stash_dentry)(struct dentry **stashed,
+				       struct dentry *dentry);
+	void (*put_data)(void *data);
+	int (*init_inode)(struct inode *inode, void *data);
+};
+int path_from_stashed(struct dentry **stashed, struct vfsmount *mnt, void *data,
+		      struct path *path);
+struct dentry *stash_dentry(struct dentry **stashed, struct dentry *dentry);
+struct dentry *stashed_dentry_get(struct dentry **stashed);
 void file_f_owner_release(struct file *file);
 bool file_seek_cur_needs_f_lock(struct file *file);
 int statmount_mnt_idmap(const struct mnt_idmap *idmap, struct seq_file *seq, bool uid_map);

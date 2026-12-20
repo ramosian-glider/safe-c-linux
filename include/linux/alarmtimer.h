@@ -39,7 +39,7 @@ struct alarm {
 	void			(*function)(struct alarm *, ktime_t now);
 	enum alarmtimer_type	type;
 	int			state;
-	void			*data;
+	void			*_Unchecked __safec_nullable data;
 };
 
 static __always_inline ktime_t alarm_get_expires(struct alarm *alarm)

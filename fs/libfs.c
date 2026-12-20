@@ -1209,7 +1209,8 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 		/* warn if it tries to conflict with the root inode */
 		if (unlikely(i == 1))
 			printk(KERN_WARNING "%s: %s passed in a files array"
-				"with an index of 1!\n", __func__,
+				"with an index of 1!\n",
+				(const char *__null_terminated)__func__,
 				s->s_type->name);
 
 		dentry = d_alloc_name(s->s_root, f->name);
@@ -1235,7 +1236,8 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 		/* warn if it tries to conflict with the root inode */
 		if (unlikely(i == 1))
 			printk(KERN_WARNING "%s: %s passed in a files array"
-				"with an index of 1!\n", __func__,
+				"with an index of 1!\n",
+				(const char *__null_terminated)__func__,
 				s->s_type->name);
 
 		dentry = d_alloc_name(s->s_root, files->name);
@@ -1258,7 +1260,11 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 }
 EXPORT_SYMBOL(simple_fill_super);
 
-static DEFINE_SPINLOCK(pin_fs_lock);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static spinlock_t pin_fs_lock = __SPIN_LOCK_INITIALIZER(pin_fs_lock);
+#else
+__unsafe static DEFINE_SPINLOCK(pin_fs_lock);
+#endif
 
 int simple_pin_fs(struct file_system_type *type, struct vfsmount **mount, int *count)
 {
@@ -1566,8 +1572,8 @@ struct simple_attr {
 	int (*set)(void *, u64);
 	char get_buf[24];	/* enough to store a u64 and "\n\0" */
 	char set_buf[24];
-	void *data;
-	const char *fmt;	/* format for read operation */
+	void *_Unchecked data;
+	const char *_Unchecked fmt;	/* format for read operation */
 	struct mutex mutex;	/* protects access to these buffers */
 };
 
@@ -2618,8 +2624,10 @@ void stashed_dentry_prune(struct dentry *dentry)
 #ifdef __SAFE_C__
 	__unsafe { stashed = dentry->d_fsdata; }
 #endif
-	if (WARN_ON_ONCE(!stashed))
+	if (!stashed) {
+		WARN_ON_ONCE(1);
 		return;
+	}
 
 	if (!inode)
 		return;

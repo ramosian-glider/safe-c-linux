@@ -27,6 +27,10 @@ enum timekeeper_ids {
 	TIMEKEEPERS_MAX,
 };
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 /**
  * struct tk_read_base - base structure for timekeeping readout
  * @clock:	Current clocksource used for timekeeping.

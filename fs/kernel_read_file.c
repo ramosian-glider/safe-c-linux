@@ -5,6 +5,84 @@
 #include <linux/security.h>
 #include <linux/vmalloc.h>
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline umode_t __safec_file_imode(const struct file *f)
+{
+	return file_inode(f)->i_mode;
+}
+
+__unsafe static __always_inline loff_t __safec_file_isize(const struct file *f)
+{
+	return i_size_read(file_inode(f));
+}
+
+__unsafe static __always_inline ssize_t
+__safec_kernel_read_loop(struct file *file, void *_Unchecked buf,
+			 size_t buf_size, loff_t i_size, loff_t pos,
+			 enum kernel_read_file_id id, bool whole_file,
+			 bool allocated, void *_Unchecked __safec_nullable *bufp)
+{
+	char *__bidi_indexable cur = __unsafe_forge_bidi_indexable(char *, buf, buf_size);
+	ssize_t copied = 0;
+	int ret = 0;
+
+	while (copied < buf_size) {
+		ssize_t bytes;
+		size_t wanted = min_t(size_t, buf_size - copied, i_size - pos);
+
+		bytes = kernel_read(file, cur + copied, wanted, &pos);
+		if (bytes < 0) {
+			ret = bytes;
+			goto out_free;
+		}
+		if (bytes == 0)
+			break;
+		copied += bytes;
+	}
+
+	if (whole_file) {
+		if (pos != i_size) {
+			ret = -EIO;
+			goto out_free;
+		}
+
+		ret = security_kernel_post_read_file(file, buf, i_size, id);
+	}
+
+out_free:
+	if (ret < 0) {
+		if (allocated) {
+			vfree(buf);
+			*bufp = NULL;
+		}
+		return ret;
+	}
+	return copied;
+}
+
+__unsafe static __always_inline long __safec_file_err(const struct file *f)
+{
+	return IS_ERR(f) ? PTR_ERR(f) : 0;
+}
+
+__unsafe static __always_inline bool
+__safec_vmalloc_buf(void *_Unchecked __safec_nullable *buf, loff_t i_size)
+{
+	*buf = vmalloc(i_size);
+	return *buf != NULL;
+}
+
+__unsafe static __always_inline int __safec_deny_write_access(struct file *f)
+{
+	return deny_write_access(f);
+}
+
+__unsafe static __always_inline void __safec_allow_write_access(struct file *f)
+{
+	allow_write_access(f);
+}
+#endif
+
 /**
  * kernel_read_file() - read file contents into a kernel buffer
  *
@@ -32,27 +110,45 @@
  * than SSIZE_MAX), or negative on error.
  *
  */
-ssize_t kernel_read_file(struct file *file, loff_t offset, void **buf,
+ssize_t kernel_read_file(struct file *file, loff_t offset,
+			 void *_Unchecked __safec_nullable *buf,
 			 size_t buf_size, size_t *file_size,
 			 enum kernel_read_file_id id)
 {
 	loff_t i_size, pos;
 	ssize_t copied = 0;
+#ifdef __SAFE_C__
+	bool allocated = false;
+#else
 	void *allocated = NULL;
+#endif
 	bool whole_file;
 	int ret;
 
 	if (offset != 0 && (!*buf || !file_size))
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	if (!S_ISREG(__safec_file_imode(file)))
+		return -EINVAL;
+#else
 	if (!S_ISREG(file_inode(file)->i_mode))
 		return -EINVAL;
+#endif
 
+#ifdef __SAFE_C__
+	ret = __safec_deny_write_access(file);
+#else
 	ret = deny_write_access(file);
+#endif
 	if (ret)
 		return ret;
 
+#ifdef __SAFE_C__
+	i_size = __safec_file_isize(file);
+#else
 	i_size = i_size_read(file_inode(file));
+#endif
 	if (i_size <= 0) {
 		ret = -EINVAL;
 		goto out;
@@ -76,8 +172,13 @@ ssize_t kernel_read_file(struct file *file, loff_t offset, void **buf,
 	if (file_size)
 		*file_size = i_size;
 
+#ifdef __SAFE_C__
+	if (!*buf)
+		allocated = __safec_vmalloc_buf(buf, i_size);
+#else
 	if (!*buf)
 		*buf = allocated = vmalloc(i_size);
+#endif
 	if (!*buf) {
 		ret = -ENOMEM;
 		goto out;
@@ -86,47 +187,12 @@ ssize_t kernel_read_file(struct file *file, loff_t offset, void **buf,
 	pos = offset;
 	copied = 0;
 #ifdef __SAFE_C__
-	{
-		char *__bidi_indexable cur;
-
-		__unsafe {
-			cur = __unsafe_forge_bidi_indexable(char *, *buf, buf_size);
-		}
-		while (copied < buf_size) {
-			ssize_t bytes;
-			size_t wanted = min_t(size_t, buf_size - copied,
-						      i_size - pos);
-
-			bytes = kernel_read(file, cur + copied, wanted, &pos);
-			if (bytes < 0) {
-				ret = bytes;
-				goto out_free;
-			}
-
-			if (bytes == 0)
-				break;
-			copied += bytes;
-		}
-	}
-
-	if (whole_file) {
-		if (pos != i_size) {
-			ret = -EIO;
-			goto out_free;
-		}
-
-		__unsafe {
-			ret = security_kernel_post_read_file(file, *buf, i_size, id);
-		}
-	}
-
-out_free:
-	if (ret < 0) {
-		if (allocated) {
-			vfree(*buf);
-			__unsafe { *buf = 0; }
-		}
-	}
+	copied = __safec_kernel_read_loop(file, *buf, buf_size, i_size, pos,
+					  id, whole_file, allocated, buf);
+	if (copied < 0)
+		ret = copied;
+	else
+		ret = 0;
 #else
 	while (copied < buf_size) {
 		ssize_t bytes;
@@ -163,12 +229,17 @@ out_free:
 #endif
 
 out:
+#ifdef __SAFE_C__
+	__safec_allow_write_access(file);
+#else
 	allow_write_access(file);
+#endif
 	return ret == 0 ? copied : ret;
 }
 EXPORT_SYMBOL_GPL(kernel_read_file);
 
-ssize_t kernel_read_file_from_path(const char *path, loff_t offset, void **buf,
+ssize_t kernel_read_file_from_path(const char *path, loff_t offset,
+				   void *_Unchecked __safec_nullable *buf,
 				   size_t buf_size, size_t *file_size,
 				   enum kernel_read_file_id id)
 {
@@ -179,8 +250,13 @@ ssize_t kernel_read_file_from_path(const char *path, loff_t offset, void **buf,
 		return -EINVAL;
 
 	file = filp_open(path, O_RDONLY, 0);
+#ifdef __SAFE_C__
+	if (__safec_file_err(file))
+		return __safec_file_err(file);
+#else
 	if (IS_ERR(file))
 		return PTR_ERR(file);
+#endif
 
 	ret = kernel_read_file(file, offset, buf, buf_size, file_size, id);
 	fput(file);
@@ -188,8 +264,12 @@ ssize_t kernel_read_file_from_path(const char *path, loff_t offset, void **buf,
 }
 EXPORT_SYMBOL_GPL(kernel_read_file_from_path);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 ssize_t kernel_read_file_from_path_initns(const char *path, loff_t offset,
-					  void **buf, size_t buf_size,
+					  void *_Unchecked __safec_nullable *buf,
+					  size_t buf_size,
 					  size_t *file_size,
 					  enum kernel_read_file_id id)
 {
@@ -210,7 +290,11 @@ ssize_t kernel_read_file_from_path_initns(const char *path, loff_t offset,
 }
 EXPORT_SYMBOL_GPL(kernel_read_file_from_path_initns);
 
-ssize_t kernel_read_file_from_fd(int fd, loff_t offset, void **buf,
+#ifdef __SAFE_C__
+__unsafe
+#endif
+ssize_t kernel_read_file_from_fd(int fd, loff_t offset,
+				 void *_Unchecked __safec_nullable *buf,
 				 size_t buf_size, size_t *file_size,
 				 enum kernel_read_file_id id)
 {

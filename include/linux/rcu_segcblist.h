@@ -17,6 +17,10 @@
 #include <linux/types.h>
 #include <linux/atomic.h>
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 /* Simple unsegmented callback lists. */
 struct rcu_cblist {
 	struct rcu_head *head;

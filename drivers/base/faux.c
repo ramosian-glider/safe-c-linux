@@ -24,12 +24,47 @@
  */
 struct faux_object {
 	struct faux_device faux_dev;
-	const struct faux_device_ops *__safec_nullable faux_ops;
-	const struct attribute_group **__safec_nullable groups;
+	const struct faux_device_ops *_Unchecked __safec_nullable faux_ops;
+	const void *_Unchecked __safec_nullable groups;
 };
 #define to_faux_object(dev) container_of_const(dev, struct faux_object, faux_dev.dev)
 
+#ifdef __SAFE_C__
+__unsafe static inline int
+faux_add_obj_groups(struct device *dev, const struct faux_object *faux_obj)
+{
+	return device_add_groups(dev,
+		(const struct attribute_group *const *)faux_obj->groups);
+}
+
+__unsafe static inline void
+faux_remove_obj_groups(struct device *dev, const struct faux_object *faux_obj)
+{
+	device_remove_groups(dev,
+		(const struct attribute_group *const *)faux_obj->groups);
+}
+
+__unsafe static inline struct faux_device *__safec_nullable
+faux_create_no_groups(const char *name, struct device *__safec_nullable parent,
+		      const struct faux_device_ops *__safec_nullable faux_ops)
+{
+	return faux_device_create_with_groups(name, parent, faux_ops, NULL);
+}
+
+struct faux_root_box {
+	struct device *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct faux_root_box faux_bus_root_box;
+#define faux_bus_root (faux_bus_root_box.ptr)
+#else
+#define faux_add_obj_groups(dev, faux_obj) \
+	device_add_groups((dev), (faux_obj)->groups)
+#define faux_remove_obj_groups(dev, faux_obj) \
+	device_remove_groups((dev), (faux_obj)->groups)
+#define faux_create_no_groups(name, parent, ops) \
+	faux_device_create_with_groups((name), (parent), (ops), NULL)
 static struct device *__safec_nullable faux_bus_root;
+#endif
 
 static int faux_match(struct device *dev, const struct device_driver *drv)
 {
@@ -55,7 +90,7 @@ static int faux_probe(struct device *dev)
 	 * initialized correctly
 	 */
 	if (faux_obj->groups) {
-		ret = device_add_groups(dev, faux_obj->groups);
+		ret = faux_add_obj_groups(dev, faux_obj);
 		if (ret && faux_ops && faux_ops->remove)
 			faux_ops->remove(faux_dev);
 	}
@@ -70,7 +105,7 @@ static void faux_remove(struct device *dev)
 	const struct faux_device_ops *__safec_nullable faux_ops = faux_obj->faux_ops;
 
 	if (faux_obj->groups)
-		device_remove_groups(dev, faux_obj->groups);
+		faux_remove_obj_groups(dev, faux_obj);
 
 	if (faux_ops && faux_ops->remove)
 		faux_ops->remove(faux_dev);
@@ -83,7 +118,7 @@ static const struct bus_type faux_bus_type = {
 	.remove		= faux_remove,
 };
 
-static struct device_driver faux_driver = {
+__unsafe static struct device_driver faux_driver = {
 	.name		= "faux_driver",
 	.bus		= &faux_bus_type,
 	.probe_type	= PROBE_FORCE_SYNCHRONOUS,
@@ -129,7 +164,7 @@ static void faux_device_release(struct device *dev)
 struct faux_device *__safec_nullable faux_device_create_with_groups(const char *name,
 						   struct device *__safec_nullable parent,
 						   const struct faux_device_ops *__safec_nullable faux_ops,
-						   const struct attribute_group **__safec_nullable groups)
+						   const struct attribute_group *_Unchecked *__safec_nullable groups)
 {
 	struct faux_object *faux_obj;
 	struct faux_device *__safec_nullable faux_dev;
@@ -165,7 +200,7 @@ struct faux_device *__safec_nullable faux_device_create_with_groups(const char *
 	ret = device_add(dev);
 	if (ret) {
 		pr_err("%s: device_add for faux device '%s' failed with %d\n",
-		       __func__, name, ret);
+		       (const char *__null_terminated)__func__, name, ret);
 		put_device(dev);
 		return NULL;
 	}
@@ -212,7 +247,7 @@ struct faux_device *__safec_nullable faux_device_create(const char *name,
 				       struct device *__safec_nullable parent,
 				       const struct faux_device_ops *__safec_nullable faux_ops)
 {
-	return faux_device_create_with_groups(name, parent, faux_ops, NULL);
+	return faux_create_no_groups(name, parent, faux_ops);
 }
 EXPORT_SYMBOL_GPL(faux_device_create);
 

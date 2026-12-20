@@ -5,9 +5,13 @@
 #include <linux/compiler.h>
 #include <linux/types.h>
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 typedef union sigval {
 	int sival_int;
-	void __user *sival_ptr;
+	void __user *_Unchecked sival_ptr;
 } sigval_t;
 
 #define SI_MAX_SIZE	128
@@ -67,7 +71,7 @@ union __sifields {
 
 	/* SIGILL, SIGFPE, SIGSEGV, SIGBUS, SIGTRAP, SIGEMT */
 	struct {
-		void __user *_addr; /* faulting insn/memory ref. */
+		void __user *_Unchecked _addr; /* faulting insn/memory ref. */
 
 #define __ADDR_BND_PKEY_PAD  (__alignof__(void *) < sizeof(short) ? \
 			      sizeof(short) : __alignof__(void *))
@@ -82,8 +86,8 @@ union __sifields {
 			/* used when si_code=SEGV_BNDERR */
 			struct {
 				char _dummy_bnd[__ADDR_BND_PKEY_PAD];
-				void __user *_lower;
-				void __user *_upper;
+				void __user *_Unchecked _lower;
+				void __user *_Unchecked _upper;
 			} _addr_bnd;
 			/* used when si_code=SEGV_PKUERR */
 			struct {
@@ -107,7 +111,7 @@ union __sifields {
 
 	/* SIGSYS */
 	struct {
-		void __user *_call_addr; /* calling user insn */
+		void __user *_Unchecked _call_addr; /* calling user insn */
 		int _syscall;	/* triggering system call number */
 		unsigned int _arch;	/* AUDIT_ARCH_* of syscall */
 	} _sigsys;
@@ -343,7 +347,7 @@ typedef struct sigevent {
 
 		struct {
 			void (*_function)(sigval_t);
-			void *_attribute;	/* really pthread_attr_t */
+			void *_Unchecked _attribute;	/* really pthread_attr_t */
 		} _sigev_thread;
 	} _sigev_un;
 } sigevent_t;

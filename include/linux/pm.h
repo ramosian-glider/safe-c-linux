@@ -19,9 +19,12 @@
 #include <linux/workqueue_types.h>
 
 /*
- * Callbacks for platform drivers to implement.
+ * Callbacks for platform drivers to implement (declared at EOF under legacy
+ * mode for Safe C since pm_power_off is a mutable global function pointer).
  */
+#ifndef __SAFE_C__
 extern void (*__safec_nullable pm_power_off)(void);
+#endif
 
 struct device; /* we have a circular dep with device.h */
 #ifdef CONFIG_VT_CONSOLE_SLEEP
@@ -817,9 +820,9 @@ struct dev_pm_info {
 	u64			suspended_time;
 	u64			accounting_timestamp;
 #endif
-	struct pm_subsys_data	*subsys_data;  /* Owned by the subsystem. */
+	struct pm_subsys_data	*_Unchecked subsys_data;  /* Owned by the subsystem. */
 	void (*set_latency_tolerance)(struct device *, s32);
-	struct dev_pm_qos	*__safec_nullable qos;
+	struct dev_pm_qos	*_Unchecked __safec_nullable qos;
 	bool			detach_power_off:1;	/* Owned by the driver core */
 };
 
@@ -1002,5 +1005,14 @@ enum dpm_order {
 	DPM_ORDER_PARENT_BEFORE_DEV,
 	DPM_ORDER_DEV_LAST,
 };
+
+#ifdef __SAFE_C__
+/*
+ * pm_power_off is a mutable global function pointer defined in
+ * arch/x86/kernel/reboot.c and kernel/reboot.c.
+ */
+#pragma clang safe_c legacy
+extern void (*__safec_nullable pm_power_off)(void);
+#endif
 
 #endif /* _LINUX_PM_H */

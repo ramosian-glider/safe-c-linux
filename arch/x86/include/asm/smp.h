@@ -46,7 +46,7 @@ struct smp_ops {
 extern void set_cpu_sibling_map(int cpu);
 
 #ifdef CONFIG_SMP
-extern struct smp_ops smp_ops;
+extern struct smp_ops smp_ops __unsafe;
 
 static inline void smp_send_stop(void)
 {
@@ -79,11 +79,18 @@ static inline void __cpu_die(unsigned int cpu)
 		smp_ops.cpu_die(cpu);
 }
 
-static inline void __noreturn play_dead(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void __noreturn play_dead(void)
 {
 	smp_ops.play_dead();
 	BUG();
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static inline void arch_smp_send_reschedule(int cpu)
 {
@@ -170,21 +177,27 @@ static inline void wbnoinvd_on_cpus_mask(struct cpumask *cpus)
 	wbnoinvd();
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline struct cpumask *_Static cpu_llc_shared_mask(int cpu)
+{
+	return __unsafe_forge_single(struct cpumask *,
+				     (unsigned long)cpumask_of(0));
+}
+#else
 static inline struct cpumask *cpu_llc_shared_mask(int cpu)
 {
-#ifdef __SAFE_C__
-	struct cpumask *__ret;
-	__unsafe {
-		__ret = __unsafe_forge_single(struct cpumask *,
-					      (unsigned long)cpumask_of(0));
-	}
-	return __ret;
-#else
 	return (struct cpumask *)cpumask_of(0);
-#endif
 }
+#endif
 
-static inline void __noreturn mwait_play_dead(unsigned int eax_hint) { BUG(); }
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void __noreturn mwait_play_dead(unsigned int eax_hint) { BUG(); }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #endif /* CONFIG_SMP */
 
 #ifdef CONFIG_DEBUG_NMI_SELFTEST
@@ -193,8 +206,8 @@ extern void nmi_selftest(void);
 #define nmi_selftest() do { } while (0)
 #endif
 
-extern unsigned int smpboot_control;
-extern unsigned long apic_mmio_base;
+extern unsigned int smpboot_control __unsafe;
+extern unsigned long apic_mmio_base __unsafe;
 
 #endif /* !__ASSEMBLER__ */
 

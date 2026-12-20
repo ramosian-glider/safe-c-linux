@@ -83,8 +83,16 @@ static void truncate_folio_batch_exceptionals(struct address_space *mapping,
 		indices = __unsafe_forge_bidi_indexable(pgoff_t *, indices_in,
 			(size_t)(nr > 0 ? nr : 1) * sizeof(*indices_in));
 	}
-	xas = (struct xa_state){ .xa = &mapping->i_pages, .xa_index = indices[0] };
+	xas.xa = &mapping->i_pages;
+	xas.xa_index = indices[0];
+	xas.xa_shift = 0;
+	xas.xa_sibs = 0;
+	xas.xa_offset = 0;
+	xas.xa_pad = 0;
 	__unsafe { xas.xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART); }
+	xas.xa_alloc = NULL;
+	xas.xa_update = NULL;
+	xas.xa_lru = NULL;
 #else
 	pgoff_t *indices = indices_in;
 	XA_STATE(xas, &mapping->i_pages, indices[0]);

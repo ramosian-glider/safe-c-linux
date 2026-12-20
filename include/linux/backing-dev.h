@@ -41,10 +41,8 @@ void wb_workfn(struct work_struct *work);
 
 void wb_wait_for_completion(struct wb_completion *done);
 
-extern spinlock_t bdi_lock;
-extern struct list_head bdi_list;
-
-extern struct workqueue_struct *__safec_nullable bdi_wq;
+__unsafe extern spinlock_t bdi_lock;
+__unsafe extern struct list_head bdi_list;
 
 static inline bool wb_has_dirty_io(struct bdi_writeback *wb)
 {
@@ -111,7 +109,7 @@ int bdi_set_strict_limit(struct backing_dev_info *bdi, unsigned int strict_limit
 #define BDI_CAP_WRITEBACK		(1 << 0)
 #define BDI_CAP_STRICTLIMIT		(1 << 1)
 
-extern struct backing_dev_info noop_backing_dev_info;
+__unsafe extern struct backing_dev_info noop_backing_dev_info;
 
 int bdi_init(struct backing_dev_info *bdi);
 
@@ -129,7 +127,7 @@ static inline bool writeback_in_progress(struct bdi_writeback *wb)
 
 struct backing_dev_info *inode_to_bdi(struct inode *inode);
 
-static inline bool mapping_can_writeback(struct address_space *mapping)
+__unsafe static inline bool mapping_can_writeback(struct address_space *mapping)
 {
 	return inode_to_bdi(mapping->host)->capabilities & BDI_CAP_WRITEBACK;
 }
@@ -371,5 +369,11 @@ static inline void wb_blkcg_offline(struct cgroup_subsys_state *css)
 #endif	/* CONFIG_CGROUP_WRITEBACK */
 
 const char *bdi_dev_name(struct backing_dev_info *bdi);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct workqueue_struct *__safec_nullable bdi_wq;
 
 #endif	/* _LINUX_BACKING_DEV_H */

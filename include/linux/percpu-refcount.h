@@ -100,7 +100,7 @@ struct percpu_ref_data {
 	bool			force_atomic:1;
 	bool			allow_reinit:1;
 	struct rcu_head		rcu;
-	struct percpu_ref	*ref;
+	struct percpu_ref	*_Unchecked ref;
 };
 
 struct percpu_ref {
@@ -116,7 +116,7 @@ struct percpu_ref {
 	 * into 'percpu_ref_data', so we can reduce memory footprint in
 	 * fast path.
 	 */
-	struct percpu_ref_data  *data;
+	struct percpu_ref_data  *_Unchecked data;
 };
 
 int __must_check percpu_ref_init(struct percpu_ref *ref,
@@ -158,7 +158,7 @@ static inline void percpu_ref_kill(struct percpu_ref *ref)
  */
 __unsafe
 static inline bool __ref_is_percpu(struct percpu_ref *ref,
-					  unsigned long __percpu **percpu_countp)
+					  unsigned long __percpu *_Unchecked __safec_nullable *percpu_countp)
 {
 	unsigned long percpu_ptr;
 
@@ -188,6 +188,42 @@ static inline bool __ref_is_percpu(struct percpu_ref *ref,
 	return true;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline unsigned long __percpu *__safec_nullable
+__safec_ref_percpu_ptr(struct percpu_ref *ref)
+{
+	unsigned long __percpu *__single __safec_nullable percpu_count = NULL;
+
+	if (__ref_is_percpu(ref, &percpu_count))
+		return percpu_count;
+	return NULL;
+}
+
+__unsafe static inline void
+__safec_pcpu_add(unsigned long __percpu *percpu_count, unsigned long nr)
+{
+	this_cpu_add(*percpu_count, nr);
+}
+
+__unsafe static inline void
+__safec_pcpu_inc(unsigned long __percpu *percpu_count)
+{
+	this_cpu_inc(*percpu_count);
+}
+
+__unsafe static inline struct percpu_ref_data *
+__safec_ref_data(const struct percpu_ref *ref)
+{
+	return __unsafe_forge_single(struct percpu_ref_data *, ref->data);
+}
+
+__unsafe static inline void
+__safec_pcpu_sub(unsigned long __percpu *percpu_count, unsigned long nr)
+{
+	this_cpu_sub(*percpu_count, nr);
+}
+#endif
+
 /**
  * percpu_ref_get_many - increment a percpu refcount
  * @ref: percpu_ref to get
@@ -203,10 +239,17 @@ static inline void percpu_ref_get_many(struct percpu_ref *ref, unsigned long nr)
 
 	rcu_read_lock();
 
+#ifdef __SAFE_C__
+	if ((percpu_count = __safec_ref_percpu_ptr(ref)))
+		__safec_pcpu_add(percpu_count, nr);
+	else
+		atomic_long_add(nr, &__safec_ref_data(ref)->count);
+#else
 	if (__ref_is_percpu(ref, &percpu_count))
 		this_cpu_add(*percpu_count, nr);
 	else
 		atomic_long_add(nr, &ref->data->count);
+#endif
 
 	rcu_read_unlock();
 }
@@ -242,11 +285,22 @@ static inline bool percpu_ref_tryget_many(struct percpu_ref *ref,
 
 	rcu_read_lock();
 
+#ifdef __SAFE_C__
+	if ((percpu_count = __safec_ref_percpu_ptr(ref))) {
+		__safec_pcpu_add(percpu_count, nr);
+		ret = true;
+	} else {
+#else
 	if (__ref_is_percpu(ref, &percpu_count)) {
 		this_cpu_add(*percpu_count, nr);
 		ret = true;
 	} else {
+#endif
+#ifdef __SAFE_C__
+		ret = atomic_long_add_unless(&__safec_ref_data(ref)->count, nr, 0);
+#else
 		ret = atomic_long_add_unless(&ref->data->count, nr, 0);
+#endif
 	}
 
 	rcu_read_unlock();
@@ -282,11 +336,22 @@ static inline bool percpu_ref_tryget_live_rcu(struct percpu_ref *ref)
 
 	WARN_ON_ONCE(!rcu_read_lock_held());
 
+#ifdef __SAFE_C__
+	if (likely((percpu_count = __safec_ref_percpu_ptr(ref)))) {
+		__safec_pcpu_inc(percpu_count);
+		ret = true;
+	} else if (!(ref->percpu_count_ptr & __PERCPU_REF_DEAD)) {
+#else
 	if (likely(__ref_is_percpu(ref, &percpu_count))) {
 		this_cpu_inc(*percpu_count);
 		ret = true;
 	} else if (!(ref->percpu_count_ptr & __PERCPU_REF_DEAD)) {
+#endif
+#ifdef __SAFE_C__
+		ret = atomic_long_inc_not_zero(&__safec_ref_data(ref)->count);
+#else
 		ret = atomic_long_inc_not_zero(&ref->data->count);
+#endif
 	}
 	return ret;
 }
@@ -332,10 +397,17 @@ static inline void percpu_ref_put_many(struct percpu_ref *ref, unsigned long nr)
 
 	rcu_read_lock();
 
+#ifdef __SAFE_C__
+	if ((percpu_count = __safec_ref_percpu_ptr(ref)))
+		__safec_pcpu_sub(percpu_count, nr);
+	else if (unlikely(atomic_long_sub_and_test(nr, &__safec_ref_data(ref)->count)))
+		__safec_ref_data(ref)->release(ref);
+#else
 	if (__ref_is_percpu(ref, &percpu_count))
 		this_cpu_sub(*percpu_count, nr);
 	else if (unlikely(atomic_long_sub_and_test(nr, &ref->data->count)))
 		ref->data->release(ref);
+#endif
 
 	rcu_read_unlock();
 }

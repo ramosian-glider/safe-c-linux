@@ -141,7 +141,11 @@ struct futex_waitv {
  * changed.
  */
 struct robust_list {
+#ifdef __SAFE_C__
+	struct robust_list __user *_Unchecked next;
+#else
 	struct robust_list __user *next;
+#endif
 };
 
 /*
@@ -176,7 +180,11 @@ struct robust_list_head {
 	 * _might_ have taken. We check the owner TID in any case,
 	 * so only truly owned locks will be handled.
 	 */
+#ifdef __SAFE_C__
+	struct robust_list __user *_Unchecked list_op_pending;
+#else
 	struct robust_list __user *list_op_pending;
+#endif
 };
 
 /*

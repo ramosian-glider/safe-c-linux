@@ -55,17 +55,19 @@ struct list_lru;
  * Context: Any context.
  * Return: An entry suitable for storing in the XArray.
  */
+#ifdef __SAFE_C__
+__unsafe static inline void *_Static xa_mk_value(unsigned long v)
+{
+	WARN_ON((long)v < 0);
+	return __unsafe_forge_single(void *, (v << 1) | 1);
+}
+#else
 static inline void *xa_mk_value(unsigned long v)
 {
 	WARN_ON((long)v < 0);
-#ifdef __SAFE_C__
-	void *__single __ret;
-	__unsafe { __ret = __unsafe_forge_single(void *, (v << 1) | 1); }
-	return __ret;
-#else
 	return (void *)((v << 1) | 1);
-#endif
 }
+#endif
 
 /**
  * xa_to_value() - Get value stored in an XArray entry.
@@ -104,16 +106,17 @@ static inline bool xa_is_value(const void *__safec_nullable entry)
  * Context: Any context.
  * Return: An XArray entry.
  */
+#ifdef __SAFE_C__
+__unsafe static inline void *xa_tag_pointer(void *p, unsigned long tag)
+{
+	return __unsafe_forge_single(void *, (unsigned long)p | tag);
+}
+#else
 static inline void *xa_tag_pointer(void *p, unsigned long tag)
 {
-#ifdef __SAFE_C__
-	void *__single __ret;
-	__unsafe { __ret = __unsafe_forge_single(void *, (unsigned long)p | tag); }
-	return __ret;
-#else
 	return (void *)((unsigned long)p | tag);
-#endif
 }
+#endif
 
 /**
  * xa_untag_pointer() - Turn an XArray entry into a plain pointer.
@@ -125,16 +128,17 @@ static inline void *xa_tag_pointer(void *p, unsigned long tag)
  * Context: Any context.
  * Return: A pointer.
  */
+#ifdef __SAFE_C__
+__unsafe static inline void *xa_untag_pointer(void *entry)
+{
+	return __unsafe_forge_single(void *, (unsigned long)entry & ~3UL);
+}
+#else
 static inline void *xa_untag_pointer(void *entry)
 {
-#ifdef __SAFE_C__
-	void *__single __ret;
-	__unsafe { __ret = __unsafe_forge_single(void *, (unsigned long)entry & ~3UL); }
-	return __ret;
-#else
 	return (void *)((unsigned long)entry & ~3UL);
-#endif
 }
+#endif
 
 /**
  * xa_pointer_tag() - Get the tag stored in an XArray entry.
@@ -164,16 +168,17 @@ static inline unsigned int xa_pointer_tag(void *entry)
  * Context: Any context.
  * Return: An XArray internal entry corresponding to this value.
  */
+#ifdef __SAFE_C__
+__unsafe static inline void *_Static xa_mk_internal(unsigned long v)
+{
+	return __unsafe_forge_single(void *, (v << 2) | 2);
+}
+#else
 static inline void *xa_mk_internal(unsigned long v)
 {
-#ifdef __SAFE_C__
-	void *__single __ret;
-	__unsafe { __ret = __unsafe_forge_single(void *, (v << 2) | 2); }
-	return __ret;
-#else
 	return (void *)((v << 2) | 2);
-#endif
 }
+#endif
 
 /*
  * xa_to_internal() - Extract the value from an internal entry.
@@ -388,7 +393,7 @@ void *xa_find(struct xarray *xa, unsigned long *index,
 		unsigned long max, xa_mark_t) __attribute__((nonnull(2)));
 void *xa_find_after(struct xarray *xa, unsigned long *index,
 		unsigned long max, xa_mark_t) __attribute__((nonnull(2)));
-unsigned int xa_extract(struct xarray *, void **dst, unsigned long start,
+unsigned int xa_extract(struct xarray *, void *_Unchecked __safec_nullable *dst, unsigned long start,
 		unsigned long max, unsigned int n, xa_mark_t);
 void xa_destroy(struct xarray *);
 
@@ -1195,8 +1200,16 @@ struct xa_node {
 	unsigned char	count;		/* Total entry count */
 	unsigned char	nr_values;	/* Value entry count */
 	struct xa_node __rcu *_Unchecked __safec_nullable parent;	/* NULL at top of tree */
-	struct xarray	*array;		/* The array we belong to */
+	struct xarray	*_Unchecked array;		/* The array we belong to */
+#ifdef __SAFE_C__
+	/*
+	 * Safe C forbids pointer-holding unions unless discriminated; keep
+	 * private_list and rcu_head disjoint under __SAFE_C__.
+	 */
+	struct {
+#else
 	union {
+#endif
 		struct list_head private_list;	/* For tree user */
 		struct rcu_head	rcu_head;	/* Used when freeing node */
 	};
@@ -1229,21 +1242,21 @@ void xa_dump_node(const struct xa_node *);
 #endif
 
 /* Private */
-static inline void *__safec_nullable xa_head(const struct xarray *xa)
+__unsafe static inline void *__safec_nullable xa_head(const struct xarray *xa)
 {
 	return rcu_dereference_check(xa->xa_head,
 						lockdep_is_held(&xa->xa_lock));
 }
 
 /* Private */
-static inline void *__safec_nullable xa_head_locked(const struct xarray *xa)
+__unsafe static inline void *__safec_nullable xa_head_locked(const struct xarray *xa)
 {
 	return rcu_dereference_protected(xa->xa_head,
 						lockdep_is_held(&xa->xa_lock));
 }
 
 /* Private */
-static inline void *__safec_nullable xa_entry(const struct xarray *xa,
+__unsafe static inline void *__safec_nullable xa_entry(const struct xarray *xa,
 				const struct xa_node *node, unsigned int offset)
 {
 	XA_NODE_BUG_ON(node, offset >= XA_CHUNK_SIZE);
@@ -1252,7 +1265,7 @@ static inline void *__safec_nullable xa_entry(const struct xarray *xa,
 }
 
 /* Private */
-static inline void *__safec_nullable xa_entry_locked(const struct xarray *xa,
+__unsafe static inline void *__safec_nullable xa_entry_locked(const struct xarray *xa,
 				const struct xa_node *node, unsigned int offset)
 {
 	XA_NODE_BUG_ON(node, offset >= XA_CHUNK_SIZE);
@@ -1261,7 +1274,7 @@ static inline void *__safec_nullable xa_entry_locked(const struct xarray *xa,
 }
 
 /* Private */
-static inline struct xa_node *__safec_nullable xa_parent(const struct xarray *xa,
+__unsafe static inline struct xa_node *__safec_nullable xa_parent(const struct xarray *xa,
 					const struct xa_node *node)
 {
 	return rcu_dereference_check(node->parent,
@@ -1269,7 +1282,7 @@ static inline struct xa_node *__safec_nullable xa_parent(const struct xarray *xa
 }
 
 /* Private */
-static inline struct xa_node *__safec_nullable xa_parent_locked(const struct xarray *xa,
+__unsafe static inline struct xa_node *__safec_nullable xa_parent_locked(const struct xarray *xa,
 					const struct xa_node *node)
 {
 	return rcu_dereference_protected(node->parent,
@@ -1277,28 +1290,29 @@ static inline struct xa_node *__safec_nullable xa_parent_locked(const struct xar
 }
 
 /* Private */
+#ifdef __SAFE_C__
+__unsafe static inline void *xa_mk_node(const struct xa_node *node)
+{
+	return __unsafe_forge_single(void *, (unsigned long)node | 2);
+}
+
+/* Private */
+__unsafe static inline struct xa_node *xa_to_node(const void *entry)
+{
+	return __unsafe_forge_single(struct xa_node *, (unsigned long)entry - 2);
+}
+#else
 static inline void *xa_mk_node(const struct xa_node *node)
 {
-#ifdef __SAFE_C__
-	void *__single __ret;
-	__unsafe { __ret = __unsafe_forge_single(void *, (unsigned long)node | 2); }
-	return __ret;
-#else
 	return (void *)((unsigned long)node | 2);
-#endif
 }
 
 /* Private */
 static inline struct xa_node *xa_to_node(const void *entry)
 {
-#ifdef __SAFE_C__
-	struct xa_node *__ret;
-	__unsafe { __ret = __unsafe_forge_single(struct xa_node *, (unsigned long)entry - 2); }
-	return __ret;
-#else
 	return (struct xa_node *)((unsigned long)entry - 2);
-#endif
 }
+#endif
 
 /* Private */
 static inline bool xa_is_node(const void *__safec_nullable entry)
@@ -1307,7 +1321,7 @@ static inline bool xa_is_node(const void *__safec_nullable entry)
 }
 
 /* Private */
-static inline void *xa_mk_sibling(unsigned int offset)
+static inline void *_Static xa_mk_sibling(unsigned int offset)
 {
 	return xa_mk_internal(offset);
 }
@@ -1388,16 +1402,16 @@ void xa_delete_node(struct xa_node *, xa_update_node_t);
  * end of the allocated nodes, it is set to %XAS_BOUNDS.
  */
 struct xa_state {
-	struct xarray *xa;
+	struct xarray *_Unchecked xa;
 	unsigned long xa_index;
 	unsigned char xa_shift;
 	unsigned char xa_sibs;
 	unsigned char xa_offset;
 	unsigned char xa_pad;		/* Helps gcc generate better code */
-	struct xa_node *__safec_nullable xa_node;
-	struct xa_node *__safec_nullable xa_alloc;
+	struct xa_node *_Unchecked __safec_nullable xa_node;
+	struct xa_node *_Unchecked __safec_nullable xa_alloc;
 	xa_update_node_t __safec_nullable xa_update;
-	struct list_lru *__safec_nullable xa_lru;
+	struct list_lru *_Unchecked __safec_nullable xa_lru;
 };
 
 /*
@@ -1405,9 +1419,9 @@ struct xa_state {
  * drop the lock to fix it, and once we've done so the xa_state is invalid.
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct xa_node *__safec_xas_node(unsigned long val)
+__unsafe static inline struct xa_node *_Unchecked __safec_xas_node(unsigned long val)
 {
-	return __unsafe_forge_single(struct xa_node *, val);
+	return __unsafe_forge_single(struct xa_node *_Unchecked, val);
 }
 #define XA_ERROR(errno)	__safec_xas_node(((unsigned long)(errno) << 2) | 2UL)
 #define XAS_BOUNDS	__safec_xas_node(1UL)
@@ -1459,18 +1473,28 @@ __unsafe static inline struct xa_node *__safec_xas_node(unsigned long val)
 			order - (order % XA_CHUNK_SHIFT),	\
 			(1U << (order % XA_CHUNK_SHIFT)) - 1)
 
-#define xas_marked(xas, mark)	xa_marked((xas)->xa, (mark))
-#define xas_trylock(xas)	xa_trylock((xas)->xa)
-#define xas_lock(xas)		xa_lock((xas)->xa)
-#define xas_unlock(xas)		xa_unlock((xas)->xa)
-#define xas_lock_bh(xas)	xa_lock_bh((xas)->xa)
-#define xas_unlock_bh(xas)	xa_unlock_bh((xas)->xa)
-#define xas_lock_irq(xas)	xa_lock_irq((xas)->xa)
-#define xas_unlock_irq(xas)	xa_unlock_irq((xas)->xa)
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct xarray *
+__safec_xas_xa(const struct xa_state *xas)
+{
+	return __unsafe_forge_single(struct xarray *, xas->xa);
+}
+#else
+#define __safec_xas_xa(xas) ((xas)->xa)
+#endif
+
+#define xas_marked(xas, mark)	xa_marked(__safec_xas_xa(xas), (mark))
+#define xas_trylock(xas)	xa_trylock(__safec_xas_xa(xas))
+#define xas_lock(xas)		xa_lock(__safec_xas_xa(xas))
+#define xas_unlock(xas)		xa_unlock(__safec_xas_xa(xas))
+#define xas_lock_bh(xas)	xa_lock_bh(__safec_xas_xa(xas))
+#define xas_unlock_bh(xas)	xa_unlock_bh(__safec_xas_xa(xas))
+#define xas_lock_irq(xas)	xa_lock_irq(__safec_xas_xa(xas))
+#define xas_unlock_irq(xas)	xa_unlock_irq(__safec_xas_xa(xas))
 #define xas_lock_irqsave(xas, flags) \
-				xa_lock_irqsave((xas)->xa, flags)
+				xa_lock_irqsave(__safec_xas_xa(xas), flags)
 #define xas_unlock_irqrestore(xas, flags) \
-				xa_unlock_irqrestore((xas)->xa, flags)
+				xa_unlock_irqrestore(__safec_xas_xa(xas), flags)
 
 /**
  * xas_error() - Return an errno stored in the xa_state.
@@ -1478,15 +1502,9 @@ __unsafe static inline struct xa_node *__safec_xas_node(unsigned long val)
  *
  * Return: 0 if no error has been noted.  A negative errno if one has.
  */
-static inline int xas_error(const struct xa_state *xas)
+__unsafe static inline int xas_error(const struct xa_state *xas)
 {
-#ifdef __SAFE_C__
-	int __ret;
-	__unsafe { __ret = xa_err(xas->xa_node); }
-	return __ret;
-#else
 	return xa_err(xas->xa_node);
-#endif
 }
 
 /**
@@ -1498,13 +1516,11 @@ static inline int xas_error(const struct xa_state *xas)
  * will probably not behave the way you think they should.  If you want
  * to clear the error from an xa_state, use xas_reset().
  */
-static inline void xas_set_err(struct xa_state *xas, long err)
+__unsafe static inline void xas_set_err(struct xa_state *xas, long err)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		xas->xa_node = __unsafe_forge_single(struct xa_node *,
-			(__force unsigned long)XA_ERROR(err));
-	}
+	xas->xa_node = __unsafe_forge_single(struct xa_node *,
+		(__force unsigned long)XA_ERROR(err));
 #else
 	xas->xa_node = XA_ERROR(err);
 #endif
@@ -1558,13 +1574,7 @@ static inline bool xas_frozen(struct xa_node *__safec_nullable node)
 /* True if the node represents head-of-tree, RESTART or BOUNDS */
 static inline bool xas_top(struct xa_node *__safec_nullable node)
 {
-#ifdef __SAFE_C__
-	bool __ret;
-	__unsafe { __ret = node <= XAS_RESTART; }
-	return __ret;
-#else
 	return node <= XAS_RESTART;
-#endif
 }
 
 /**
@@ -1577,10 +1587,10 @@ static inline bool xas_top(struct xa_node *__safec_nullable node)
  *
  * Context: Any context.
  */
-static inline void xas_reset(struct xa_state *xas)
+__unsafe static inline void xas_reset(struct xa_state *xas)
 {
 #ifdef __SAFE_C__
-	__unsafe { xas->xa_node = __unsafe_forge_single(struct xa_node *, 3UL); }
+	xas->xa_node = __unsafe_forge_single(struct xa_node *, 3UL);
 #else
 	xas->xa_node = XAS_RESTART;
 #endif
@@ -1680,24 +1690,31 @@ static inline unsigned int xas_try_split_min_order(unsigned int order)
  *
  * Return: The entry at this location in the xarray.
  */
-static inline void *__safec_nullable xas_reload(struct xa_state *xas)
+__unsafe static inline void *__safec_nullable xas_reload(struct xa_state *xas)
 {
-	struct xa_node *__safec_nullable node = xas->xa_node;
+	struct xa_node *__safec_nullable node;
+	struct xarray *xa = __safec_xas_xa(xas);
 	void *__single __safec_nullable entry;
 	char offset;
 
+#ifdef __SAFE_C__
+	node = __unsafe_forge_single(struct xa_node *__safec_nullable,
+				     xas->xa_node);
+#else
+	node = xas->xa_node;
+#endif
 	if (!node)
-		return xa_head(xas->xa);
+		return xa_head(xa);
 	if (IS_ENABLED(CONFIG_XARRAY_MULTI)) {
 		offset = (xas->xa_index >> node->shift) & XA_CHUNK_MASK;
-		entry = xa_entry(xas->xa, node, offset);
+		entry = xa_entry(xa, node, offset);
 		if (!xa_is_sibling(entry))
 			return entry;
 		offset = xa_to_sibling(entry);
 	} else {
 		offset = xas->xa_offset;
 	}
-	return xa_entry(xas->xa, node, offset);
+	return xa_entry(xa, node, offset);
 }
 
 /**
@@ -1709,11 +1726,11 @@ static inline void *__safec_nullable xas_reload(struct xa_state *xas)
  * have the effect of starting a walk from the top; see xas_next()
  * to move to an adjacent index.
  */
-static inline void xas_set(struct xa_state *xas, unsigned long index)
+__unsafe static inline void xas_set(struct xa_state *xas, unsigned long index)
 {
 	xas->xa_index = index;
 #ifdef __SAFE_C__
-	__unsafe { xas->xa_node = __unsafe_forge_single(struct xa_node *, 3UL); }
+	xas->xa_node = __unsafe_forge_single(struct xa_node *, 3UL);
 #else
 	xas->xa_node = XAS_RESTART;
 #endif
@@ -1731,8 +1748,17 @@ static inline void xas_set(struct xa_state *xas, unsigned long index)
  */
 static inline void xas_advance(struct xa_state *xas, unsigned long index)
 {
-	unsigned char shift = (xas_is_node(xas) && xas->xa_node) ?
-				xas->xa_node->shift : 0;
+	unsigned char shift;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		shift = (xas_is_node(xas) && xas->xa_node) ?
+			xas->xa_node->shift : 0;
+	}
+#else
+	shift = (xas_is_node(xas) && xas->xa_node) ?
+		xas->xa_node->shift : 0;
+#endif
 
 	xas->xa_index = index;
 	xas->xa_offset = (index >> shift) & XA_CHUNK_MASK;
@@ -1744,14 +1770,18 @@ static inline void xas_advance(struct xa_state *xas, unsigned long index)
  * @index: Target of the operation.
  * @order: Entry occupies 2^@order indices.
  */
-static inline void xas_set_order(struct xa_state *xas, unsigned long index,
+__unsafe static inline void xas_set_order(struct xa_state *xas, unsigned long index,
 					unsigned int order)
 {
 #ifdef CONFIG_XARRAY_MULTI
 	xas->xa_index = order < BITS_PER_LONG ? (index >> order) << order : 0;
 	xas->xa_shift = order - (order % XA_CHUNK_SHIFT);
 	xas->xa_sibs = (1 << (order % XA_CHUNK_SHIFT)) - 1;
+#ifdef __SAFE_C__
+	xas->xa_node = __unsafe_forge_single(struct xa_node *, 3UL);
+#else
 	xas->xa_node = XAS_RESTART;
+#endif
 #else
 	BUG_ON(order > 0);
 	xas_set(xas, index);
@@ -1788,11 +1818,18 @@ static inline void xas_set_lru(struct xa_state *xas, struct list_lru *lru)
  *
  * Return: The next present entry after the one currently referred to by @xas.
  */
-static inline void *xas_next_entry(struct xa_state *xas, unsigned long max)
+__unsafe static inline void *xas_next_entry(struct xa_state *xas, unsigned long max)
 {
-	struct xa_node *__safec_nullable node = xas->xa_node;
+	struct xa_node *__safec_nullable node;
+	struct xarray *xa = __safec_xas_xa(xas);
 	void *__single __safec_nullable entry;
 
+#ifdef __SAFE_C__
+	node = __unsafe_forge_single(struct xa_node *__safec_nullable,
+				     xas->xa_node);
+#else
+	node = xas->xa_node;
+#endif
 	if (!node || unlikely(xas_not_node(node) || node->shift ||
 			xas->xa_offset != (xas->xa_index & XA_CHUNK_MASK)))
 		return xas_find(xas, max);
@@ -1802,24 +1839,34 @@ static inline void *xas_next_entry(struct xa_state *xas, unsigned long max)
 			return xas_find(xas, max);
 		if (unlikely(xas->xa_offset == XA_CHUNK_MASK))
 			return xas_find(xas, max);
-		entry = xa_entry(xas->xa, node, xas->xa_offset + 1);
+		entry = xa_entry(xa, node, xas->xa_offset + 1);
 		if (unlikely(xa_is_internal(entry)))
 			return xas_find(xas, max);
 		xas->xa_offset++;
 		xas->xa_index++;
 	} while (!entry);
 
-	__unsafe { return __unsafe_forge_single(void *, entry); }
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(void *, entry);
+#else
+	return entry;
+#endif
 }
 
 /* Private */
-static inline unsigned int xas_find_chunk(struct xa_state *xas, bool advance,
+__unsafe static inline unsigned int xas_find_chunk(struct xa_state *xas, bool advance,
 		xa_mark_t mark)
 {
-	struct xa_node *__safec_nullable node = xas->xa_node;
+	struct xa_node *__safec_nullable node;
 	unsigned long *addr;
 	unsigned int offset = xas->xa_offset;
 
+#ifdef __SAFE_C__
+	node = __unsafe_forge_single(struct xa_node *__safec_nullable,
+				     xas->xa_node);
+#else
+	node = xas->xa_node;
+#endif
 	if (!node)
 		return XA_CHUNK_SIZE;
 	addr = node->marks[(__force unsigned)mark];
@@ -1850,13 +1897,20 @@ static inline unsigned int xas_find_chunk(struct xa_state *xas, bool advance,
  *
  * Return: The next marked entry after the one currently referred to by @xas.
  */
-static inline void *__safec_nullable xas_next_marked(struct xa_state *xas, unsigned long max,
+__unsafe static inline void *__safec_nullable xas_next_marked(struct xa_state *xas, unsigned long max,
 								xa_mark_t mark)
 {
-	struct xa_node *__safec_nullable node = xas->xa_node;
+	struct xa_node *__safec_nullable node;
+	struct xarray *xa = __safec_xas_xa(xas);
 	void *__single __safec_nullable entry;
 	unsigned int offset;
 
+#ifdef __SAFE_C__
+	node = __unsafe_forge_single(struct xa_node *__safec_nullable,
+				     xas->xa_node);
+#else
+	node = xas->xa_node;
+#endif
 	if (!node)
 		return xas_find_marked(xas, max, mark);
 	if (unlikely(xas_not_node(node) || node->shift))
@@ -1868,7 +1922,7 @@ static inline void *__safec_nullable xas_next_marked(struct xa_state *xas, unsig
 		return NULL;
 	if (offset == XA_CHUNK_SIZE)
 		return xas_find_marked(xas, max, mark);
-	entry = xa_entry(xas->xa, node, offset);
+	entry = xa_entry(xa, node, offset);
 	if (!entry)
 		return xas_find_marked(xas, max, mark);
 	return entry;
@@ -1951,17 +2005,28 @@ void *__xas_prev(struct xa_state *);
  * Return: The entry at the new index.  This may be %NULL or an internal
  * entry.
  */
-static inline void *xas_prev(struct xa_state *xas)
+__unsafe static inline void *xas_prev(struct xa_state *xas)
 {
-	struct xa_node *__safec_nullable node = xas->xa_node;
+	struct xa_node *__safec_nullable node;
+	struct xarray *xa = __safec_xas_xa(xas);
 
+#ifdef __SAFE_C__
+	node = __unsafe_forge_single(struct xa_node *__safec_nullable,
+				     xas->xa_node);
+#else
+	node = xas->xa_node;
+#endif
 	if (!node || unlikely(xas_not_node(node) || node->shift ||
 				xas->xa_offset == 0))
 		return __xas_prev(xas);
 
 	xas->xa_index--;
 	xas->xa_offset--;
-	__unsafe { return __unsafe_forge_single(void *, xa_entry(xas->xa, node, xas->xa_offset)); }
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(void *, xa_entry(xa, node, xas->xa_offset));
+#else
+	return xa_entry(xa, node, xas->xa_offset);
+#endif
 }
 
 /**
@@ -1980,17 +2045,28 @@ static inline void *xas_prev(struct xa_state *xas)
  * Return: The entry at the new index.  This may be %NULL or an internal
  * entry.
  */
-static inline void *xas_next(struct xa_state *xas)
+__unsafe static inline void *xas_next(struct xa_state *xas)
 {
-	struct xa_node *__safec_nullable node = xas->xa_node;
+	struct xa_node *__safec_nullable node;
+	struct xarray *xa = __safec_xas_xa(xas);
 
+#ifdef __SAFE_C__
+	node = __unsafe_forge_single(struct xa_node *__safec_nullable,
+				     xas->xa_node);
+#else
+	node = xas->xa_node;
+#endif
 	if (!node || unlikely(xas_not_node(node) || node->shift ||
 				xas->xa_offset == XA_CHUNK_MASK))
 		return __xas_next(xas);
 
 	xas->xa_index++;
 	xas->xa_offset++;
-	__unsafe { return __unsafe_forge_single(void *, xa_entry(xas->xa, node, xas->xa_offset)); }
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(void *, xa_entry(xa, node, xas->xa_offset));
+#else
+	return xa_entry(xa, node, xas->xa_offset);
+#endif
 }
 
 #endif /* _LINUX_XARRAY_H */

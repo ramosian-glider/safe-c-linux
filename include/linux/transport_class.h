@@ -55,8 +55,8 @@ struct anon_transport_class cls = {				\
 
 struct transport_container {
 	struct attribute_container ac;
-	const struct attribute_group *statistics;
-	const struct attribute_group *encryption;
+	const struct attribute_group *_Unchecked statistics;
+	const struct attribute_group *_Unchecked encryption;
 };
 
 #define attribute_container_to_transport_container(x) \
@@ -93,7 +93,7 @@ static inline void transport_container_register(struct transport_container *tc)
 	attribute_container_register(&tc->ac);
 }
 
-static inline void transport_container_unregister(struct transport_container *tc)
+__unsafe static inline void transport_container_unregister(struct transport_container *tc)
 {
 	if (unlikely(attribute_container_unregister(&tc->ac)))
 		BUG();

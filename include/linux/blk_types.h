@@ -38,14 +38,7 @@ struct bio_crypt_ctx;
 #define PAGE_SECTORS		(1 << PAGE_SECTORS_SHIFT)
 #define SECTOR_MASK		(PAGE_SECTORS - 1)
 
-struct block_device {
-	sector_t		bd_start_sect;
-	sector_t		bd_nr_sectors;
-	struct gendisk *	bd_disk;
-	struct request_queue *	bd_queue;
-	struct disk_stats __percpu *bd_stats;
-	unsigned long		bd_stamp;
-	atomic_t		__bd_flags;	// partition number + flags
+struct block_device;
 #define BD_PARTNO		255	// lower 8 bits; assign-once
 #define BD_READ_ONLY		(1u<<8) // read-only policy
 #define BD_WRITE_HOLDER		(1u<<9)
@@ -54,32 +47,6 @@ struct block_device {
 #ifdef CONFIG_FAIL_MAKE_REQUEST
 #define BD_MAKE_IT_FAIL		(1u<<12)
 #endif
-	dev_t			bd_dev;
-	struct address_space	*bd_mapping;	/* page cache */
-
-	atomic_t		bd_openers;
-	spinlock_t		bd_size_lock; /* for bd_inode->i_size updates */
-	void *			bd_claiming;
-	void *			bd_holder;
-	const struct blk_holder_ops *bd_holder_ops;
-	struct mutex		bd_holder_lock;
-	int			bd_holders;
-	struct kobject		*bd_holder_dir;
-
-	atomic_t		bd_fsfreeze_count; /* >0 freeze requests, <0 freeze deniers */
-	struct mutex		bd_fsfreeze_mutex; /* serialize freeze/thaw */
-
-	struct partition_meta_info *bd_meta_info;
-	int			bd_writers;
-#ifdef CONFIG_SECURITY
-	void			*bd_security;
-#endif
-	/*
-	 * keep this out-of-line as it's both big and not needed in the fast
-	 * path
-	 */
-	struct device		bd_device;
-} __randomize_layout;
 
 #define bdev_whole(_bdev) \
 	((_bdev)->bd_disk->part0)
@@ -203,110 +170,9 @@ typedef __u32 __bitwise blk_opf_t;
 typedef unsigned int blk_qc_t;
 #define BLK_QC_T_NONE		-1U
 
-/*
- * main unit of I/O for the block layer and lower layers (ie drivers and
- * stacking drivers)
- */
-struct bio {
-	struct bio		*bi_next;	/* request queue link */
-	struct block_device	*bi_bdev;
-	blk_opf_t		bi_opf;		/* bottom bits REQ_OP, top bits
-						 * req_flags.
-						 */
-	unsigned short		bi_flags;	/* BIO_* below */
-	unsigned short		bi_ioprio;
-	enum rw_hint		bi_write_hint;
-	u8			bi_write_stream;
-	blk_status_t		bi_status;
-
-	/*
-	 * The bvec gap bit indicates the lowest set bit in any address offset
-	 * between all bi_io_vecs. This field is initialized only after the bio
-	 * is split to the hardware limits (see bio_split_io_at()). The value
-	 * may be used to consider DMA optimization when performing that
-	 * mapping. The value is compared to a power of two mask where the
-	 * result depends on any bit set within the mask, so saving the lowest
-	 * bit is sufficient to know if any segment gap collides with the mask.
-	 */
-	u8			bi_bvec_gap_bit;
-
-	atomic_t		__bi_remaining;
-
-	/* The actual vec list, preserved by bio_reset() */
-	union {
-		struct bio_vec		*bi_io_vec;
-		/* Driver specific dma map, valid IFF REQ_DMABUF is set */
-		struct dma_buf_io_map	*bi_dmabuf_map;
-	};
-
-	struct bvec_iter	bi_iter;
-
-	union {
-		/* for polled bios: */
-		blk_qc_t		bi_cookie;
-		/* for plugged zoned writes only: */
-		unsigned int		__bi_nr_segments;
-	};
-	bio_end_io_t		*bi_end_io;
-	void			*bi_private;
-#ifdef CONFIG_BLK_CGROUP
-	/*
-	 * Represents the association of the css and request_queue for the bio.
-	 * If a bio goes direct to device, it will not have a blkg as it will
-	 * not have a request_queue associated with it.  The reference is put
-	 * on release of the bio.
-	 */
-	struct blkcg_gq		*bi_blkg;
-	/* Time that this bio was issued. */
-	u64			issue_time_ns;
-#ifdef CONFIG_BLK_CGROUP_IOCOST
-	u64			bi_iocost_cost;
-#endif
-#endif
-
-#ifdef CONFIG_BLK_INLINE_ENCRYPTION
-	struct bio_crypt_ctx	*bi_crypt_context;
-#endif
-
-#if defined(CONFIG_BLK_DEV_INTEGRITY)
-	struct bio_integrity_payload *bi_integrity; /* data integrity */
-#endif
-
-	unsigned short		bi_vcnt;	/* how many bio_vec's */
-
-	/*
-	 * Everything starting with bi_max_vecs will be preserved by bio_reset()
-	 */
-
-	/*
-	 * Number of elements in `bi_io_vec` that were allocated for this bio.
-	 * Only used by the bio submitter to make `bio_add_page` fail once full
-	 * and to free the `bi_io_vec` allocation. Must not be used in drivers
-	 * and does not hold a useful value for cloned bios.
-	 */
-	unsigned short		bi_max_vecs;
-
-	atomic_t		__bi_cnt;	/* pin count */
-
-	struct bio_set		*bi_pool;
-};
-
 #define BIO_RESET_BYTES		offsetof(struct bio, bi_max_vecs)
 #define BIO_MAX_SIZE		UINT_MAX /* max value of bi_iter.bi_size */
 #define BIO_MAX_SECTORS		(BIO_MAX_SIZE >> SECTOR_SHIFT)
-
-#ifdef __SAFE_C__
-__unsafe static inline struct bio_vec *bio_inline_vecs(struct bio *bio)
-{
-	return __unsafe_forge_single(struct bio_vec *,
-				     (unsigned long)bio + sizeof(*bio));
-}
-#else
-static inline struct bio_vec *bio_inline_vecs(struct bio *bio)
-{
-	return (struct bio_vec *)(bio + 1);
-}
-#endif
 
 /*
  * bio flags
@@ -468,10 +334,7 @@ enum stat_group {
 	NR_STAT_GROUPS
 };
 
-static inline enum req_op bio_op(const struct bio *bio)
-{
-	return bio->bi_opf & REQ_OP_MASK;
-}
+/* bio_op moved below under safe_c legacy mode. */
 
 static inline bool op_is_write(blk_opf_t op)
 {
@@ -539,5 +402,118 @@ struct blk_rq_stat {
 	u32 nr_samples;
 	u64 batch;
 };
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct block_device {
+	sector_t		bd_start_sect;
+	sector_t		bd_nr_sectors;
+	struct gendisk *	bd_disk;
+	struct request_queue *	bd_queue;
+	struct disk_stats __percpu *bd_stats;
+	unsigned long		bd_stamp;
+	atomic_t		__bd_flags;	// partition number + flags
+	dev_t			bd_dev;
+	struct address_space	*bd_mapping;	/* page cache */
+
+	atomic_t		bd_openers;
+	spinlock_t		bd_size_lock; /* for bd_inode->i_size updates */
+	void *			bd_claiming;
+	void *			bd_holder;
+	const struct blk_holder_ops *bd_holder_ops;
+	struct mutex		bd_holder_lock;
+	int			bd_holders;
+	struct kobject		*bd_holder_dir;
+
+	atomic_t		bd_fsfreeze_count; /* >0 freeze requests, <0 freeze deniers */
+	struct mutex		bd_fsfreeze_mutex; /* serialize freeze/thaw */
+
+	struct partition_meta_info *bd_meta_info;
+	int			bd_writers;
+#ifdef CONFIG_SECURITY
+	void			*bd_security;
+#endif
+	/*
+	 * keep this out-of-line as it's both big and not needed in the fast
+	 * path
+	 */
+	struct device		bd_device;
+} __randomize_layout;
+
+struct bio {
+	struct bio		*bi_next;	/* request queue link */
+	struct block_device	*bi_bdev;
+	blk_opf_t		bi_opf;		/* bottom bits REQ_OP, top bits
+						 * req_flags.
+						 */
+	unsigned short		bi_flags;	/* BIO_* below */
+	unsigned short		bi_ioprio;
+	enum rw_hint		bi_write_hint;
+	u8			bi_write_stream;
+	blk_status_t		bi_status;
+
+	u8			bi_bvec_gap_bit;
+
+	atomic_t		__bi_remaining;
+
+	/* The actual vec list, preserved by bio_reset() */
+	union {
+		struct bio_vec		*bi_io_vec;
+		/* Driver specific dma map, valid IFF REQ_DMABUF is set */
+		struct dma_buf_io_map	*bi_dmabuf_map;
+	};
+
+	struct bvec_iter	bi_iter;
+
+	union {
+		/* for polled bios: */
+		blk_qc_t		bi_cookie;
+		/* for plugged zoned writes only: */
+		unsigned int		__bi_nr_segments;
+	};
+	bio_end_io_t		*bi_end_io;
+	void			*bi_private;
+#ifdef CONFIG_BLK_CGROUP
+	struct blkcg_gq		*bi_blkg;
+	u64			issue_time_ns;
+#ifdef CONFIG_BLK_CGROUP_IOCOST
+	u64			bi_iocost_cost;
+#endif
+#endif
+
+#ifdef CONFIG_BLK_INLINE_ENCRYPTION
+	struct bio_crypt_ctx	*bi_crypt_context;
+#endif
+
+#if defined(CONFIG_BLK_DEV_INTEGRITY)
+	struct bio_integrity_payload *bi_integrity; /* data integrity */
+#endif
+
+	unsigned short		bi_vcnt;	/* how many bio_vec's */
+	unsigned short		bi_max_vecs;
+
+	atomic_t		__bi_cnt;	/* pin count */
+
+	struct bio_set		*bi_pool;
+};
+
+#ifdef __SAFE_C__
+__unsafe static inline struct bio_vec *bio_inline_vecs(struct bio *bio)
+{
+	return __unsafe_forge_single(struct bio_vec *,
+				     (unsigned long)bio + sizeof(*bio));
+}
+#else
+static inline struct bio_vec *bio_inline_vecs(struct bio *bio)
+{
+	return (struct bio_vec *)(bio + 1);
+}
+#endif
+
+static inline enum req_op bio_op(const struct bio *bio)
+{
+	return bio->bi_opf & REQ_OP_MASK;
+}
 
 #endif /* __LINUX_BLK_TYPES_H */

@@ -35,52 +35,27 @@
  * Translation of compile time offsets to generic runtime pointers:
  */
 
-static inline struct cpuid_regs *cpuid_table_regs_p(const struct cpuid_table *t,
-						    unsigned long regs_offset)
+__unsafe static inline struct cpuid_regs *cpuid_table_regs_p(const struct cpuid_table *t,
+							     unsigned long regs_offset)
 {
 #ifdef __SAFE_C__
-	struct cpuid_regs *__single __ret;
-	__unsafe {
-		__ret = __unsafe_forge_single(struct cpuid_regs *,
-			(unsigned long)(&t->leaves) + regs_offset);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct cpuid_regs *,
+		(unsigned long)(&t->leaves) + regs_offset);
 #else
 	return (struct cpuid_regs *)((unsigned long)(&t->leaves) + regs_offset);
 #endif
 }
 
-static inline struct leaf_parse_info *cpuid_table_info_p(const struct cpuid_table *t,
-							 unsigned long info_offset)
+__unsafe static inline struct leaf_parse_info *cpuid_table_info_p(const struct cpuid_table *t,
+								  unsigned long info_offset)
 {
 #ifdef __SAFE_C__
-	struct leaf_parse_info *__single __ret;
-	__unsafe {
-		__ret = __unsafe_forge_single(struct leaf_parse_info *,
-			(unsigned long)(&t->leaves) + info_offset);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct leaf_parse_info *,
+		(unsigned long)(&t->leaves) + info_offset);
 #else
 	return (struct leaf_parse_info *)((unsigned long)(&t->leaves) + info_offset);
 #endif
 }
-
-/**
- * struct cpuid_output - Output of a CPUID operation
- * @regs:	Pointer to an array of CPUID results, where each array element covers the
- *		full EAX->EDX output range.
- * @info:	Pointer to query info; for saving the number of filled elements at @regs.
- *
- * A CPUID parser read function like cpuid_read_generic() or cpuid_read_0xN() uses this
- * structure to save the CPUID query outputs.  Actual storage for @regs and @info is
- * provided by the read function caller, and is typically within the CPU's CPUID table.
- *
- * See struct cpuid_parse_entry.read().
- */
-struct cpuid_output {
-	struct cpuid_regs	*regs;
-	struct leaf_parse_info	*info;
-};
 
 /**
  * struct cpuid_parse_entry - CPUID parse table entry
@@ -92,9 +67,9 @@ struct cpuid_output {
  *		passed to cpuid_table_info_p().
  * @maxcnt:	Maximum number of output storage entries available for the CPUID query.
  * @read:	Read function for this entry.  It must save the parsed CPUID output to the passed
- *		'struct cpuid_output'->regs array of size >= @maxcnt.  It must set
- *		'struct cpuid_output'->info.nr_entries to the number of CPUID output entries
- *		parsed and filled.  A generic implementation is provided at cpuid_read_generic().
+ *		@regs array of size >= @maxcnt.  It must set @info->nr_entries to the number of
+ *		CPUID output entries parsed and filled.  A generic implementation is provided at
+ *		cpuid_read_generic().
  */
 struct cpuid_parse_entry {
 	unsigned int	leaf;
@@ -102,7 +77,9 @@ struct cpuid_parse_entry {
 	unsigned int	regs_offs;
 	unsigned int	info_offs;
 	unsigned int	maxcnt;
-	void		(*read)(const struct cpuid_parse_entry *e, const struct cpuid_output *o);
+	void		(*read)(const struct cpuid_parse_entry *e,
+				struct cpuid_regs *regs,
+				struct leaf_parse_info *info);
 };
 
 #define __CPUID_PARSE_ENTRY(_leaf, _subleaf, _suffix, _reader_fn)		\

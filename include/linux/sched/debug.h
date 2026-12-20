@@ -45,7 +45,7 @@ extern void proc_sched_set_task(struct task_struct *p);
 
 /* Linker adds these: start and end of __sched functions */
 #ifdef __SAFE_C__
-extern char __sched_text_start[1], __sched_text_end[1];
+__unsafe extern char __sched_text_start[1], __sched_text_end[1];
 #else
 extern char __sched_text_start[], __sched_text_end[];
 #endif

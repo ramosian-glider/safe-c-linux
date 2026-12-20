@@ -4,7 +4,7 @@
 #include <linux/task_work.h>
 #include <linux/resume_user_mode.h>
 
-static struct callback_head work_exited; /* all we need is ->next == NULL */
+__unsafe static struct callback_head work_exited; /* all we need is ->next == NULL */
 
 #ifdef CONFIG_IRQ_WORK
 static void task_work_set_notify_irq(struct irq_work *entry)
@@ -93,28 +93,83 @@ __unsafe static __always_inline void *__safec_cb_to_data(struct callback_head *c
  * RETURNS:
  * 0 if succeeds or -ESRCH.
  */
-#ifdef __SAFE_C__
-__unsafe static __always_inline bool
-__safec_try_cmpxchg_cb(struct callback_head **ptr,
-		       struct callback_head *__safec_nullable __single *oldp,
-		       struct callback_head *__safec_nullable new)
+__unsafe static __always_inline int
+__safec_task_work_enqueue(struct task_struct *task, struct callback_head *work)
 {
-	struct callback_head *tmp = (struct callback_head *)*oldp;
-	bool ok = try_cmpxchg(ptr, &tmp, (struct callback_head *)new);
-	*oldp = tmp;
-	return ok;
+	struct callback_head *__safec_nullable __single head;
+
+	head = READ_ONCE(task->task_works);
+	do {
+		if (unlikely(head == &work_exited))
+			return -ESRCH;
+		work->next = head;
+	} while (!try_cmpxchg(&task->task_works, &head, work));
+
+	return 0;
 }
-#else
-#define __safec_try_cmpxchg_cb(ptr, oldp, new) try_cmpxchg(ptr, oldp, new)
+
+__unsafe static __always_inline struct callback_head *__safec_nullable
+__safec_task_work_cancel_loop(struct task_struct *task,
+			      bool (*match)(struct callback_head *, void *data),
+			      void *data)
+{
+	struct callback_head **pprev = &task->task_works;
+	struct callback_head *__safec_nullable __single work;
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&task->pi_lock, flags);
+	work = READ_ONCE(*pprev);
+	while (work) {
+		if (!match(work, data)) {
+			pprev = &work->next;
+			work = READ_ONCE(*pprev);
+		} else if (try_cmpxchg(pprev, &work, work->next))
+			break;
+	}
+	raw_spin_unlock_irqrestore(&task->pi_lock, flags);
+
+	return work;
+}
+
+__unsafe static __always_inline struct callback_head *__safec_nullable
+__safec_task_work_dequeue(struct task_struct *task)
+{
+	struct callback_head *__safec_nullable __single work;
+	struct callback_head *__safec_nullable __single head;
+
+	work = READ_ONCE(task->task_works);
+	do {
+		head = NULL;
+		if (!work) {
+			if (task->flags & PF_EXITING)
+				head = &work_exited;
+			else
+				break;
+		}
+	} while (!try_cmpxchg(&task->task_works, &work, head));
+
+	return work;
+}
+
+__unsafe static __always_inline bool
+__safec_is_current(const struct task_struct *task)
+{
+	return task == current;
+}
+
+#ifdef CONFIG_IRQ_WORK
+__unsafe static __always_inline void __safec_nmi_notify_current(void)
+{
+	set_tsk_thread_flag(current, TIF_NOTIFY_RESUME);
+	irq_work_queue(this_cpu_ptr(&irq_work_NMI_resume));
+}
 #endif
 
 int task_work_add(struct task_struct *task, struct callback_head *work,
 		  enum task_work_notify_mode notify)
 {
-	struct callback_head *__safec_nullable __single head;
-
 	if (notify == TWA_NMI_CURRENT) {
-		if (WARN_ON_ONCE(task != current))
+		if (WARN_ON_ONCE(!__safec_is_current(task)))
 			return -EINVAL;
 		if (!IS_ENABLED(CONFIG_IRQ_WORK))
 			return -EINVAL;
@@ -122,12 +177,8 @@ int task_work_add(struct task_struct *task, struct callback_head *work,
 		__safec_kasan_record_cb(work);
 	}
 
-	head = READ_ONCE(task->task_works);
-	do {
-		if (unlikely(head == &work_exited))
-			return -ESRCH;
-		work->next = head;
-	} while (!__safec_try_cmpxchg_cb(&task->task_works, &head, work));
+	if (__safec_task_work_enqueue(task, work))
+		return -ESRCH;
 
 	switch (notify) {
 	case TWA_NONE:
@@ -143,8 +194,7 @@ int task_work_add(struct task_struct *task, struct callback_head *work,
 		break;
 #ifdef CONFIG_IRQ_WORK
 	case TWA_NMI_CURRENT:
-		set_tsk_thread_flag(current, TIF_NOTIFY_RESUME);
-		irq_work_queue(this_cpu_ptr(&irq_work_NMI_resume));
+		__safec_nmi_notify_current();
 		break;
 #endif
 	default:
@@ -169,10 +219,6 @@ task_work_cancel_match(struct task_struct *task,
 		       bool (*match)(struct callback_head *, void *data),
 		       void *data)
 {
-	struct callback_head **pprev = &task->task_works;
-	struct callback_head *__safec_nullable __single work;
-	unsigned long flags;
-
 	if (likely(!task_work_pending(task)))
 		return NULL;
 	/*
@@ -181,18 +227,7 @@ task_work_cancel_match(struct task_struct *task,
 	 * new entry before this work, we will find it again. Or
 	 * we raced with task_work_run(), *pprev == NULL/exited.
 	 */
-	raw_spin_lock_irqsave(&task->pi_lock, flags);
-	work = READ_ONCE(*pprev);
-	while (work) {
-		if (!match(work, data)) {
-			pprev = &work->next;
-			work = READ_ONCE(*pprev);
-		} else if (__safec_try_cmpxchg_cb(pprev, &work, work->next))
-			break;
-	}
-	raw_spin_unlock_irqrestore(&task->pi_lock, flags);
-
-	return work;
+	return __safec_task_work_cancel_loop(task, match, data);
 }
 
 static bool task_work_func_match(struct callback_head *cb, void *data)
@@ -211,20 +246,16 @@ static bool task_work_func_match(struct callback_head *cb, void *data)
  * RETURNS:
  * The found work or NULL if not found.
  */
+__unsafe static __always_inline struct callback_head *
+__safec_task_work_cancel_func(struct task_struct *task, task_work_func_t func)
+{
+	return task_work_cancel_match(task, task_work_func_match, (void *)func);
+}
+
 struct callback_head *
 task_work_cancel_func(struct task_struct *task, task_work_func_t func)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct callback_head *,
-			(unsigned long)task_work_cancel_match(task,
-				task_work_func_match,
-				__safec_func_to_data(func)));
-	}
-#else
-	return task_work_cancel_match(task, task_work_func_match,
-				      __safec_func_to_data(func));
-#endif
+	return __safec_task_work_cancel_func(task, func);
 }
 
 static bool task_work_match(struct callback_head *cb, void *data)
@@ -260,45 +291,47 @@ bool task_work_cancel(struct task_struct *task, struct callback_head *cb)
  * it exits. In the latter case task_work_add() can no longer add the
  * new work after task_work_run() returns.
  */
-void task_work_run(void)
+__unsafe static __always_inline struct callback_head *__safec_nullable
+__safec_cb_next(struct callback_head *work)
+{
+	return work->next;
+}
+
+__unsafe static __always_inline struct callback_head *__safec_nullable _Unchecked
+__safec_task_work_run_next_batch(void)
 {
 	struct task_struct *task = current;
-#ifdef __SAFE_C__
 	struct callback_head *__safec_nullable __single work;
-	struct callback_head *__safec_nullable __single head;
+
+	/*
+	 * work->func() can do task_work_add(), do not set
+	 * work_exited unless the list is empty.
+	 */
+	work = __safec_task_work_dequeue(task);
+	if (!work)
+		return NULL;
+	/*
+	 * Synchronize with task_work_cancel_match(). It can not remove
+	 * the first entry == work, cmpxchg(task_works) must fail.
+	 * But it can remove another entry from the ->next list.
+	 */
+	raw_spin_lock_irq(&task->pi_lock);
+	raw_spin_unlock_irq(&task->pi_lock);
+	return work;
+}
+
+void task_work_run(void)
+{
+	struct callback_head *__safec_nullable __single work;
 	struct callback_head *__safec_nullable next;
-#else
-	struct callback_head *work, *head, *next;
-#endif
 
 	for (;;) {
-		/*
-		 * work->func() can do task_work_add(), do not set
-		 * work_exited unless the list is empty.
-		 */
-		work = READ_ONCE(task->task_works);
-		do {
-			head = NULL;
-			if (!work) {
-				if (task->flags & PF_EXITING)
-					head = &work_exited;
-				else
-					break;
-			}
-		} while (!__safec_try_cmpxchg_cb(&task->task_works, &work, head));
-
+		__unsafe { work = __safec_task_work_run_next_batch(); }
 		if (!work)
 			break;
-		/*
-		 * Synchronize with task_work_cancel_match(). It can not remove
-		 * the first entry == work, cmpxchg(task_works) must fail.
-		 * But it can remove another entry from the ->next list.
-		 */
-		raw_spin_lock_irq(&task->pi_lock);
-		raw_spin_unlock_irq(&task->pi_lock);
 
 		do {
-			next = work->next;
+			next = __safec_cb_next(work);
 			work->func(work);
 			work = next;
 			cond_resched();

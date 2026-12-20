@@ -15,7 +15,7 @@ int fflush(void *__safec_nullable stream)
 	return 0;
 }
 
-__attribute__((__format__(__printf__, 2, 3)))
+__unsafe __attribute__((__format__(__printf__, 2, 3)))
 int dprintf(int fd, const char *__null_terminated fmt, ...)
 {
 	va_list args;

@@ -254,8 +254,10 @@ static struct kobj_attribute warn_count_attr = __ATTR_RO(warn_count);
 
 static __init int kernel_panic_sysfs_init(void)
 {
-	if (kernel_kobj)
-		sysfs_add_file_to_group(kernel_kobj, &warn_count_attr.attr, NULL);
+	__unsafe {
+		if (kernel_kobj)
+			sysfs_add_file_to_group(kernel_kobj, &warn_count_attr.attr, NULL);
+	}
 	return 0;
 }
 late_initcall(kernel_panic_sysfs_init);
@@ -267,8 +269,13 @@ static long no_blink(int state)
 }
 
 /* Returns how long it waited in ms */
+#ifdef __SAFE_C__
+__unsafe struct safec_panic_blink_hook __safec_panic_blink;
+EXPORT_SYMBOL(__safec_panic_blink);
+#else
 long (*__safec_nullable panic_blink)(int state);
 EXPORT_SYMBOL(panic_blink);
+#endif
 
 /*
  * Stop ourself in panic -- architecture code may override this

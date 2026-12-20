@@ -9,6 +9,7 @@
 
 static __ro_after_init DEFINE_STATIC_KEY_FALSE(have_sha_ni);
 
+__unsafe extern struct static_call_key STATIC_CALL_KEY(sha256_blocks_x86);
 DEFINE_STATIC_CALL(sha256_blocks_x86, sha256_blocks_generic);
 
 #define __safec_sha256_data(nblocks) __safec_counted_by((nblocks) * SHA256_BLOCK_SIZE)
@@ -36,7 +37,7 @@ DEFINE_X86_SHA256_FN(sha256_blocks_avx2, sha256_transform_rorx);
 DEFINE_X86_SHA256_FN(sha256_blocks_ni, sha256_ni_transform);
 
 #define PHE_ALIGNMENT 16
-static void sha256_blocks_phe(struct sha256_block_state *state,
+__unsafe static void sha256_blocks_phe(struct sha256_block_state *state,
 			      const u8 *__safec_sha256_data(nblocks) data,
 			      size_t nblocks)
 {
@@ -78,11 +79,11 @@ static void sha256_blocks_phe(struct sha256_block_state *state,
 #endif
 }
 
-static void sha256_blocks(struct sha256_block_state *state,
+__unsafe static void sha256_blocks(struct sha256_block_state *state,
 			  const u8 *__safec_sha256_data(nblocks) data,
 			  size_t nblocks)
 {
-	__unsafe { static_call(sha256_blocks_x86)(state, data, nblocks); }
+	static_call(sha256_blocks_x86)(state, data, nblocks);
 }
 
 static_assert(offsetof(struct __sha256_ctx, state) == 0);
@@ -125,7 +126,7 @@ static bool sha256_finup_2x_is_optimized_arch(void)
 	do { __unsafe { static_call_update(sha256_blocks_x86, fn); } } while (0)
 
 #define sha256_mod_init_arch sha256_mod_init_arch
-static void sha256_mod_init_arch(void)
+__unsafe static void sha256_mod_init_arch(void)
 {
 	if (boot_cpu_has(X86_FEATURE_SHA_NI)) {
 		__safec_sha256_sc_update(sha256_blocks_ni);

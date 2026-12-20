@@ -122,7 +122,7 @@ union intel_x86_pebs_dse {
 #define SNOOP_NONE_MISS (P(SNOOP, NONE) | P(SNOOP, MISS))
 
 /* Version for Sandy Bridge and later */
-static u64 pebs_data_source[PERF_PEBS_DATA_SOURCE_MAX] = {
+__unsafe static u64 pebs_data_source[PERF_PEBS_DATA_SOURCE_MAX] = {
 	P(OP, LOAD) | P(LVL, MISS) | LEVEL(L3) | P(SNOOP, NA),/* 0x00:ukn L3 */
 	OP_LH | P(LVL, L1)  | LEVEL(L1) | P(SNOOP, NONE),  /* 0x01: L1 local */
 	OP_LH | P(LVL, LFB) | LEVEL(LFB) | P(SNOOP, NONE), /* 0x02: LFB hit */
@@ -144,9 +144,11 @@ static u64 pebs_data_source[PERF_PEBS_DATA_SOURCE_MAX] = {
 /* Patch up minor differences in the bits */
 void __init intel_pmu_pebs_data_source_nhm(void)
 {
-	pebs_data_source[0x05] = OP_LH | P(LVL, L3) | LEVEL(L3) | P(SNOOP, HIT);
-	pebs_data_source[0x06] = OP_LH | P(LVL, L3) | LEVEL(L3) | P(SNOOP, HITM);
-	pebs_data_source[0x07] = OP_LH | P(LVL, L3) | LEVEL(L3) | P(SNOOP, HITM);
+	__unsafe {
+		pebs_data_source[0x05] = OP_LH | P(LVL, L3) | LEVEL(L3) | P(SNOOP, HIT);
+		pebs_data_source[0x06] = OP_LH | P(LVL, L3) | LEVEL(L3) | P(SNOOP, HITM);
+		pebs_data_source[0x07] = OP_LH | P(LVL, L3) | LEVEL(L3) | P(SNOOP, HITM);
+	}
 }
 
 static void __init __intel_pmu_pebs_data_source_skl(bool pmem, u64 *__safec_counted_by(PERF_PEBS_DATA_SOURCE_MAX) data_source)
@@ -162,7 +164,7 @@ static void __init __intel_pmu_pebs_data_source_skl(bool pmem, u64 *__safec_coun
 
 void __init intel_pmu_pebs_data_source_skl(bool pmem)
 {
-	__intel_pmu_pebs_data_source_skl(pmem, pebs_data_source);
+	__unsafe { __intel_pmu_pebs_data_source_skl(pmem, pebs_data_source); }
 }
 
 static void __init __intel_pmu_pebs_data_source_grt(u64 *__safec_counted_by(PERF_PEBS_DATA_SOURCE_MAX) data_source)
@@ -174,7 +176,7 @@ static void __init __intel_pmu_pebs_data_source_grt(u64 *__safec_counted_by(PERF
 
 void __init intel_pmu_pebs_data_source_grt(void)
 {
-	__intel_pmu_pebs_data_source_grt(pebs_data_source);
+	__unsafe { __intel_pmu_pebs_data_source_grt(pebs_data_source); }
 }
 
 void __init intel_pmu_pebs_data_source_adl(void)
@@ -185,11 +187,11 @@ void __init intel_pmu_pebs_data_source_adl(void)
 		return;
 
 	data_source = x86_pmu.hybrid_pmu[X86_HYBRID_PMU_CORE_IDX].pebs_data_source;
-	memcpy(data_source, pebs_data_source, sizeof(pebs_data_source));
+	__unsafe { memcpy(data_source, pebs_data_source, sizeof(pebs_data_source)); }
 	__intel_pmu_pebs_data_source_skl(false, data_source);
 
 	data_source = x86_pmu.hybrid_pmu[X86_HYBRID_PMU_ATOM_IDX].pebs_data_source;
-	memcpy(data_source, pebs_data_source, sizeof(pebs_data_source));
+	__unsafe { memcpy(data_source, pebs_data_source, sizeof(pebs_data_source)); }
 	__intel_pmu_pebs_data_source_grt(data_source);
 }
 
@@ -211,11 +213,11 @@ void __init intel_pmu_pebs_data_source_mtl(void)
 		return;
 
 	data_source = x86_pmu.hybrid_pmu[X86_HYBRID_PMU_CORE_IDX].pebs_data_source;
-	memcpy(data_source, pebs_data_source, sizeof(pebs_data_source));
+	__unsafe { memcpy(data_source, pebs_data_source, sizeof(pebs_data_source)); }
 	__intel_pmu_pebs_data_source_skl(false, data_source);
 
 	data_source = x86_pmu.hybrid_pmu[X86_HYBRID_PMU_ATOM_IDX].pebs_data_source;
-	memcpy(data_source, pebs_data_source, sizeof(pebs_data_source));
+	__unsafe { memcpy(data_source, pebs_data_source, sizeof(pebs_data_source)); }
 	__intel_pmu_pebs_data_source_cmt(data_source);
 }
 
@@ -229,17 +231,17 @@ void __init intel_pmu_pebs_data_source_arl_h(void)
 	intel_pmu_pebs_data_source_lnl();
 
 	data_source = x86_pmu.hybrid_pmu[X86_HYBRID_PMU_TINY_IDX].pebs_data_source;
-	memcpy(data_source, pebs_data_source, sizeof(pebs_data_source));
+	__unsafe { memcpy(data_source, pebs_data_source, sizeof(pebs_data_source)); }
 	__intel_pmu_pebs_data_source_cmt(data_source);
 }
 
 void __init intel_pmu_pebs_data_source_cmt(void)
 {
-	__intel_pmu_pebs_data_source_cmt(pebs_data_source);
+	__unsafe { __intel_pmu_pebs_data_source_cmt(pebs_data_source); }
 }
 
 /* Version for Lion Cove and later */
-static u64 lnc_pebs_data_source[PERF_PEBS_DATA_SOURCE_MAX] = {
+static const u64 lnc_pebs_data_source[PERF_PEBS_DATA_SOURCE_MAX] = {
 	P(OP, LOAD) | P(LVL, MISS) | LEVEL(L3) | P(SNOOP, NA),	/* 0x00: ukn L3 */
 	OP_LH | P(LVL, L1)  | LEVEL(L1) | P(SNOOP, NONE),	/* 0x01: L1 hit */
 	OP_LH | P(LVL, L1)  | LEVEL(L1) | P(SNOOP, NONE),	/* 0x02: L1 hit */
@@ -271,7 +273,7 @@ void __init intel_pmu_pebs_data_source_lnl(void)
 	memcpy(data_source, lnc_pebs_data_source, sizeof(lnc_pebs_data_source));
 
 	data_source = x86_pmu.hybrid_pmu[X86_HYBRID_PMU_ATOM_IDX].pebs_data_source;
-	memcpy(data_source, pebs_data_source, sizeof(pebs_data_source));
+	__unsafe { memcpy(data_source, pebs_data_source, sizeof(pebs_data_source)); }
 	__intel_pmu_pebs_data_source_cmt(data_source);
 }
 
@@ -279,7 +281,7 @@ void __init intel_pmu_pebs_data_source_lnl(void)
 
 /* L2 hit */
 #define PNC_PEBS_DATA_SOURCE_MAX	16
-static u64 pnc_pebs_l2_hit_data_source[PNC_PEBS_DATA_SOURCE_MAX] = {
+static const u64 pnc_pebs_l2_hit_data_source[PNC_PEBS_DATA_SOURCE_MAX] = {
 	P(OP, LOAD) | P(LVL, NA) | LEVEL(NA) | P(SNOOP, NA),	/* 0x00: non-cache access */
 	OP_LH               | LEVEL(L0) | P(SNOOP, NONE),	/* 0x01: L0 hit */
 	OP_LH | P(LVL, L1)  | LEVEL(L1) | P(SNOOP, NONE),	/* 0x02: L1 hit */
@@ -302,7 +304,7 @@ static u64 pnc_pebs_l2_hit_data_source[PNC_PEBS_DATA_SOURCE_MAX] = {
 
 /* L2 hit */
 #define ARW_PEBS_DATA_SOURCE_MAX	16
-static u64 arw_pebs_l2_hit_data_source[ARW_PEBS_DATA_SOURCE_MAX] = {
+static const u64 arw_pebs_l2_hit_data_source[ARW_PEBS_DATA_SOURCE_MAX] = {
 	P(OP, LOAD) | P(LVL, NA) | LEVEL(NA) | P(SNOOP, NA),	/* 0x00: non-cache access */
 	OP_LH | P(LVL, L1)  | LEVEL(L1) | P(SNOOP, NONE),	/* 0x01: L1 hit */
 	OP_LH | P(LVL, LFB) | LEVEL(LFB) | P(SNOOP, NONE),	/* 0x02: WCB Hit */
@@ -323,7 +325,7 @@ static u64 arw_pebs_l2_hit_data_source[ARW_PEBS_DATA_SOURCE_MAX] = {
 
 /* L2 miss */
 #define OMR_DATA_SOURCE_MAX		16
-static u64 omr_data_source[OMR_DATA_SOURCE_MAX] = {
+static const u64 omr_data_source[OMR_DATA_SOURCE_MAX] = {
 	P(OP, LOAD) | P(LVL, NA) | LEVEL(NA) | P(SNOOP, NA),	/* 0x00: invalid */
 	0,							/* 0x01: Reserved */
 	OP_LH | P(LVL, L3) | LEVEL(L3) | P(REGION, L_SHARE),	/* 0x02: local CA shared cache */
@@ -825,7 +827,11 @@ void fini_debug_store_on_cpu(int cpu)
 	wrmsrq_on_cpu(cpu, MSR_IA32_DS_AREA, 0);
 }
 
-static DEFINE_PER_CPU(void *__single __safec_nullable, insn_buffer);
+struct safec_insn_buf_box {
+	void *_Unchecked __safec_nullable ptr;
+};
+
+static DEFINE_PER_CPU(struct safec_insn_buf_box, insn_buffer);
 
 static void ds_update_cea(void *cea, void *addr, size_t size, pgprot_t prot)
 {
@@ -921,7 +927,7 @@ static int alloc_pebs_buffer(int cpu)
 			dsfree_pages(buffer, bsiz);
 			return -ENOMEM;
 		}
-		per_cpu(insn_buffer, cpu) = insn_buff;
+		per_cpu(insn_buffer, cpu).ptr = insn_buff;
 	}
 	hwev->pebs_vaddr = buffer;
 	/* Update the cpu entry area mapping */
@@ -943,8 +949,8 @@ static void release_pebs_buffer(int cpu)
 		return;
 
 	if (x86_pmu.ds_pebs) {
-		kfree(per_cpu(insn_buffer, cpu));
-		per_cpu(insn_buffer, cpu) = NULL;
+		kfree(per_cpu(insn_buffer, cpu).ptr);
+		per_cpu(insn_buffer, cpu).ptr = NULL;
 
 		/* Clear the fixmap */
 		cea = &get_cpu_entry_area(cpu)->cpu_debug_buffers.pebs_buffer;
@@ -975,7 +981,8 @@ static int alloc_bts_buffer(int cpu)
 
 	buffer = dsalloc_pages(BTS_BUFFER_SIZE, GFP_KERNEL | __GFP_NOWARN, cpu);
 	if (unlikely(!buffer)) {
-		WARN_ONCE(1, "%s: BTS buffer allocation failure\n", __func__);
+		WARN_ONCE(1, "%s: BTS buffer allocation failure\n",
+			  (const char *__null_terminated)__func__);
 		return -ENOMEM;
 	}
 	hwev->ds_bts_vaddr = buffer;
@@ -1170,7 +1177,7 @@ inline void fini_arch_pebs_on_cpu(int cpu)
  * BTS
  */
 
-struct event_constraint bts_constraint =
+__unsafe struct event_constraint bts_constraint =
 	EVENT_CONSTRAINT(0, 1ULL << INTEL_PMC_IDX_FIXED_BTS, 0);
 
 void intel_pmu_enable_bts(u64 config)
@@ -1327,7 +1334,7 @@ void intel_pmu_drain_pebs_buffer(void)
 /*
  * PEBS
  */
-struct event_constraint intel_core2_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_core2_pebs_event_constraints[] = {
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x00c0, 0x1), /* INST_RETIRED.ANY */
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0xfec1, 0x1), /* X87_OPS_RETIRED.ANY */
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x00c5, 0x1), /* BR_INST_RETIRED.MISPRED */
@@ -1338,7 +1345,7 @@ struct event_constraint intel_core2_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_atom_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_atom_pebs_event_constraints[] = {
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x00c0, 0x1), /* INST_RETIRED.ANY */
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x00c5, 0x1), /* MISPREDICTED_BRANCH_RETIRED */
 	INTEL_FLAGS_EVENT_CONSTRAINT(0xcb, 0x1),    /* MEM_LOAD_RETIRED.* */
@@ -1349,7 +1356,7 @@ struct event_constraint intel_atom_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_slm_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_slm_pebs_event_constraints[] = {
 	/* INST_RETIRED.ANY_P, inv=1, cmask=16 (cycles:p). */
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x108000c0, 0x1),
 	/* Allow all events as PEBS with no flags */
@@ -1357,34 +1364,34 @@ struct event_constraint intel_slm_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_glm_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_glm_pebs_event_constraints[] = {
 	/* Allow all events as PEBS with no flags */
 	INTEL_ALL_EVENT_CONSTRAINT(0, 0x1),
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_grt_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_grt_pebs_event_constraints[] = {
 	/* Allow all events as PEBS with no flags */
 	INTEL_HYBRID_LDLAT_CONSTRAINT(0x5d0, 0x3),
 	INTEL_HYBRID_STLAT_CONSTRAINT(0x6d0, 0x3f),
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_cmt_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_cmt_pebs_event_constraints[] = {
 	/* Allow all events as PEBS with no flags */
 	INTEL_HYBRID_LDLAT_CONSTRAINT(0x5d0, 0x3),
 	INTEL_HYBRID_STLAT_CONSTRAINT(0x6d0, 0xff),
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_dkt_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_dkt_pebs_event_constraints[] = {
 	/* Allow all events as PEBS with no flags */
 	INTEL_HYBRID_LDLAT_CONSTRAINT(0x5d0, 0xff),
 	INTEL_HYBRID_STLAT_CONSTRAINT(0x6d0, 0xff),
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_nehalem_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_nehalem_pebs_event_constraints[] = {
 	INTEL_PLD_CONSTRAINT(0x100b, 0xf),      /* MEM_INST_RETIRED.* */
 	INTEL_FLAGS_EVENT_CONSTRAINT(0x0f, 0xf),    /* MEM_UNCORE_RETIRED.* */
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x010c, 0xf), /* MEM_STORE_RETIRED.DTLB_MISS */
@@ -1401,7 +1408,7 @@ struct event_constraint intel_nehalem_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_westmere_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_westmere_pebs_event_constraints[] = {
 	INTEL_PLD_CONSTRAINT(0x100b, 0xf),      /* MEM_INST_RETIRED.* */
 	INTEL_FLAGS_EVENT_CONSTRAINT(0x0f, 0xf),    /* MEM_UNCORE_RETIRED.* */
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x010c, 0xf), /* MEM_STORE_RETIRED.DTLB_MISS */
@@ -1418,7 +1425,7 @@ struct event_constraint intel_westmere_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_snb_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_snb_pebs_event_constraints[] = {
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x01c0, 0x2), /* INST_RETIRED.PRECDIST */
 	INTEL_PLD_CONSTRAINT(0x01cd, 0x8),    /* MEM_TRANS_RETIRED.LAT_ABOVE_THR */
 	INTEL_PST_CONSTRAINT(0x02cd, 0x8),    /* MEM_TRANS_RETIRED.PRECISE_STORES */
@@ -1433,7 +1440,7 @@ struct event_constraint intel_snb_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_ivb_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_ivb_pebs_event_constraints[] = {
         INTEL_FLAGS_UEVENT_CONSTRAINT(0x01c0, 0x2), /* INST_RETIRED.PRECDIST */
         INTEL_PLD_CONSTRAINT(0x01cd, 0x8),    /* MEM_TRANS_RETIRED.LAT_ABOVE_THR */
 	INTEL_PST_CONSTRAINT(0x02cd, 0x8),    /* MEM_TRANS_RETIRED.PRECISE_STORES */
@@ -1450,7 +1457,7 @@ struct event_constraint intel_ivb_pebs_event_constraints[] = {
         EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_hsw_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_hsw_pebs_event_constraints[] = {
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x01c0, 0x2), /* INST_RETIRED.PRECDIST */
 	INTEL_PLD_CONSTRAINT(0x01cd, 0xf),    /* MEM_TRANS_RETIRED.* */
 	/* UOPS_RETIRED.ALL, inv=1, cmask=16 (cycles:p). */
@@ -1473,7 +1480,7 @@ struct event_constraint intel_hsw_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_bdw_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_bdw_pebs_event_constraints[] = {
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x01c0, 0x2), /* INST_RETIRED.PRECDIST */
 	INTEL_PLD_CONSTRAINT(0x01cd, 0xf),    /* MEM_TRANS_RETIRED.* */
 	/* UOPS_RETIRED.ALL, inv=1, cmask=16 (cycles:p). */
@@ -1497,7 +1504,7 @@ struct event_constraint intel_bdw_pebs_event_constraints[] = {
 };
 
 
-struct event_constraint intel_skl_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_skl_pebs_event_constraints[] = {
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x1c0, 0x2),	/* INST_RETIRED.PREC_DIST */
 	/* INST_RETIRED.PREC_DIST, inv=1, cmask=16 (cycles:ppp). */
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x108001c0, 0x2),
@@ -1520,7 +1527,7 @@ struct event_constraint intel_skl_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_icl_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_icl_pebs_event_constraints[] = {
 	INTEL_PLD_CONSTRAINT(0x1cd, 0xff),			/* MEM_TRANS_RETIRED.LOAD_LATENCY */
 	INTEL_FLAGS_UEVENT_CONSTRAINT_DATALA_LD(0x11d0, 0xf),	/* MEM_INST_RETIRED.STLB_MISS_LOADS */
 	INTEL_FLAGS_UEVENT_CONSTRAINT_DATALA_ST(0x12d0, 0xf),	/* MEM_INST_RETIRED.STLB_MISS_STORES */
@@ -1542,7 +1549,7 @@ struct event_constraint intel_icl_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_glc_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_glc_pebs_event_constraints[] = {
 	INTEL_FLAGS_EVENT_CONSTRAINT(0xc0, 0xfe),
 	INTEL_PLD_CONSTRAINT(0x1cd, 0xfe),
 	INTEL_PSD_CONSTRAINT(0x2cd, 0x1),
@@ -1566,7 +1573,7 @@ struct event_constraint intel_glc_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_lnc_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_lnc_pebs_event_constraints[] = {
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x012a, 0x1),		/* OCR.* events */
 	INTEL_FLAGS_UEVENT_CONSTRAINT(0x012b, 0x1),		/* OCR.* events */
 
@@ -1581,7 +1588,7 @@ struct event_constraint intel_lnc_pebs_event_constraints[] = {
 	EVENT_CONSTRAINT_END
 };
 
-struct event_constraint intel_pnc_pebs_event_constraints[] = {
+__unsafe struct event_constraint intel_pnc_pebs_event_constraints[] = {
 	INTEL_HYBRID_LDLAT_CONSTRAINT(0x1cd, 0xfc),
 	INTEL_HYBRID_STLAT_CONSTRAINT(0x2cd, 0x3),
 
@@ -2111,7 +2118,7 @@ static int intel_pmu_pebs_fixup_ip(struct pt_regs *regs)
 	if (!kernel_ip(ip)) {
 		int bytes;
 #ifdef __SAFE_C__
-		u8 *__single buf = this_cpu_read(insn_buffer);
+		u8 *__single buf = this_cpu_ptr(&insn_buffer)->ptr;
 
 		if (!buf)
 			return 0;
@@ -2125,7 +2132,7 @@ static int intel_pmu_pebs_fixup_ip(struct pt_regs *regs)
 
 		__unsafe { kaddr = __unsafe_forge_bidi_indexable(void *, buf, size); }
 #else
-		u8 *buf = this_cpu_read(insn_buffer);
+		u8 *buf = this_cpu_ptr(&insn_buffer)->ptr;
 
 		/* 'size' must fit our buffer, see above */
 		bytes = copy_from_user_nmi(buf, (void __user *)to, size);
@@ -3091,7 +3098,12 @@ intel_pmu_save_and_restart_reload(struct perf_event *event, int count)
 typedef void (*setup_fn)(struct perf_event *, struct pt_regs *, void *__safec_nullable,
 			 struct perf_sample_data *, struct pt_regs *);
 
-static struct pt_regs dummy_iregs;
+__unsafe static struct pt_regs dummy_iregs;
+
+__unsafe static inline struct pt_regs *__safec_dummy_iregs(void)
+{
+	return &dummy_iregs;
+}
 
 static __always_inline void
 __intel_pmu_pebs_event(struct perf_event *event,
@@ -3125,7 +3137,7 @@ __intel_pmu_pebs_last_event(struct perf_event *event,
 		setup_sample(event, iregs, at, data, regs);
 	}
 
-	if (iregs == &dummy_iregs) {
+	if (iregs == __safec_dummy_iregs()) {
 		/*
 		 * The PEBS records may be drained in the non-overflow context,
 		 * e.g., large PEBS + context switch. Perf should treat the
@@ -3201,7 +3213,7 @@ __intel_pmu_pebs_events(struct perf_event *event,
 	x86_pmu_clear_perf_regs(regs);
 
 	if (!iregs)
-		iregs = &dummy_iregs;
+		iregs = __safec_dummy_iregs();
 
 	while (cnt > 1) {
 		__intel_pmu_pebs_event(event, iregs, regs, data,
@@ -3438,13 +3450,29 @@ static int intel_pmu_drain_pebs_nhm(struct pt_regs *__safec_nullable iregs, stru
 	return hweight64(events_bitmap);
 }
 
+struct safec_pebs_last {
+	void *_Unchecked __safec_nullable ptrs[INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS];
+};
+
+__unsafe static inline void *__single __safec_nullable
+pebs_last_get(const struct safec_pebs_last *last, int bit)
+{
+	return last->ptrs[bit];
+}
+
+__unsafe static inline void
+pebs_last_set(struct safec_pebs_last *last, int bit, void *at)
+{
+	last->ptrs[bit] = at;
+}
+
 static __always_inline void
 __intel_pmu_handle_pebs_record(struct pt_regs *iregs,
 			       struct pt_regs *regs,
 			       struct perf_sample_data *data,
 			       void *at, u64 pebs_status,
 			       short *__safec_counted_by(INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS) counts,
-			       void *__single __safec_nullable *__safec_counted_by(INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS) last,
+			       struct safec_pebs_last *last,
 			       setup_fn setup_sample)
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
@@ -3466,10 +3494,11 @@ __intel_pmu_handle_pebs_record(struct pt_regs *iregs,
 
 		if (counts[bit]++) {
 			__intel_pmu_pebs_event(event, iregs, regs, data,
-					       last[bit], setup_sample);
+					       pebs_last_get(last, bit),
+					       setup_sample);
 		}
 
-		last[bit] = at;
+		pebs_last_set(last, bit, at);
 	}
 }
 
@@ -3479,7 +3508,7 @@ __intel_pmu_handle_last_pebs_record(struct pt_regs *iregs,
 				    struct perf_sample_data *data,
 				    u64 mask,
 				    short *__safec_counted_by(INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS) counts,
-				    void *__single __safec_nullable *__safec_counted_by(INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS) last,
+				    struct safec_pebs_last *last,
 				    bool corrupted,
 				    setup_fn setup_sample)
 {
@@ -3499,7 +3528,8 @@ __intel_pmu_handle_last_pebs_record(struct pt_regs *iregs,
 		event = cpuc->events[bit];
 		if (!event)
 			continue;
-		__intel_pmu_pebs_last_event(event, iregs, regs, data, last[bit],
+		__intel_pmu_pebs_last_event(event, iregs, regs, data,
+					    pebs_last_get(last, bit),
 					    counts[bit], corrupted, setup_sample);
 	}
 
@@ -3511,7 +3541,7 @@ __intel_pmu_handle_last_pebs_record(struct pt_regs *iregs,
 static int intel_pmu_drain_pebs_icl(struct pt_regs *__safec_nullable iregs, struct perf_sample_data *data)
 {
 	short counts[INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS] = {};
-	void *__safec_nullable last[INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS] = {};
+	struct safec_pebs_last last = {};
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
 	struct debug_store *ds = cpuc->ds;
 	struct x86_perf_regs *perf_regs = this_cpu_ptr(&x86_pebs_regs);
@@ -3552,7 +3582,7 @@ static int intel_pmu_drain_pebs_icl(struct pt_regs *__safec_nullable iregs, stru
 #endif
 
 	if (!iregs)
-		iregs = &dummy_iregs;
+		iregs = __safec_dummy_iregs();
 
 	/* Process all but the last event for each counter. */
 	for (at = base; at < top; at += basic->format_size) {
@@ -3569,11 +3599,11 @@ static int intel_pmu_drain_pebs_icl(struct pt_regs *__safec_nullable iregs, stru
 		pebs_status = mask & basic->applicable_counters;
 		events_bitmap |= pebs_status;
 		__intel_pmu_handle_pebs_record(iregs, regs, data, at,
-					       pebs_status, counts, last,
+					       pebs_status, counts, &last,
 					       setup_pebs_adaptive_sample_data);
 	}
 
-	__intel_pmu_handle_last_pebs_record(iregs, regs, data, mask, counts, last,
+	__intel_pmu_handle_last_pebs_record(iregs, regs, data, mask, counts, &last,
 					    corrupted, setup_pebs_adaptive_sample_data);
 
 	return hweight64(events_bitmap);
@@ -3583,7 +3613,7 @@ static int intel_pmu_drain_arch_pebs(struct pt_regs *__safec_nullable iregs,
 				     struct perf_sample_data *data)
 {
 	short counts[INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS] = {};
-	void *__safec_nullable last[INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS] = {};
+	struct safec_pebs_last last = {};
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
 	union arch_pebs_index index;
 	struct x86_perf_regs *perf_regs = this_cpu_ptr(&x86_pebs_regs);
@@ -3624,7 +3654,7 @@ static int intel_pmu_drain_arch_pebs(struct pt_regs *__safec_nullable iregs,
 	mask = hybrid(cpuc->pmu, arch_pebs_cap).counters & cpuc->pebs_enabled;
 
 	if (!iregs)
-		iregs = &dummy_iregs;
+		iregs = __safec_dummy_iregs();
 
 	/* Process all but the last event for each counter. */
 	for (at = base; at < top;) {
@@ -3649,7 +3679,7 @@ static int intel_pmu_drain_arch_pebs(struct pt_regs *__safec_nullable iregs,
 		pebs_status = mask & basic->applicable_counters;
 		events_bitmap |= pebs_status;
 		__intel_pmu_handle_pebs_record(iregs, regs, data, at,
-					       pebs_status, counts, last,
+					       pebs_status, counts, &last,
 					       setup_arch_pebs_sample_data);
 
 		/* Skip non-last fragments */
@@ -3674,7 +3704,7 @@ static int intel_pmu_drain_arch_pebs(struct pt_regs *__safec_nullable iregs,
 
 done:
 	__intel_pmu_handle_last_pebs_record(iregs, regs, data, mask,
-					    counts, last, corrupted,
+					    counts, &last, corrupted,
 					    setup_arch_pebs_sample_data);
 
 	return hweight64(events_bitmap);

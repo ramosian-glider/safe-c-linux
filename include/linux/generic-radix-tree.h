@@ -72,46 +72,51 @@ static inline size_t genradix_depth_size(unsigned depth)
 	return 1UL << genradix_depth_shift(depth);
 }
 
-static inline unsigned genradix_root_to_depth(struct genradix_root *__safec_nullable r)
+static inline unsigned genradix_root_to_depth(struct genradix_root *_Unchecked __safec_nullable r)
 {
 	return (unsigned long) r & GENRADIX_DEPTH_MASK;
 }
 
-static inline struct genradix_node *__safec_nullable
-genradix_root_to_node(struct genradix_root *__safec_nullable r)
+__unsafe static inline struct genradix_node *_Unchecked __safec_nullable
+genradix_root_to_node(struct genradix_root *_Unchecked __safec_nullable r)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct genradix_node *__safec_nullable,
-					     (unsigned long) r & ~GENRADIX_DEPTH_MASK);
-	}
+	return __unsafe_forge_single(struct genradix_node *_Unchecked __safec_nullable,
+				     (unsigned long) r & ~GENRADIX_DEPTH_MASK);
 #else
 	return (void *) ((unsigned long) r & ~GENRADIX_DEPTH_MASK);
 #endif
 }
 
 struct __genradix {
-	struct genradix_root		*__safec_nullable root;
+	struct genradix_root		*_Unchecked __safec_nullable root;
 };
 
 struct genradix_node {
 	union {
 		/* Interior node: */
+#ifdef __SAFE_C__
+		uintptr_t		children[GENRADIX_ARY];
+#else
 		struct genradix_node	*children[GENRADIX_ARY];
+#endif
 
 		/* Leaf: */
 		u8			data[GENRADIX_NODE_SIZE];
 	};
 };
 
-static inline struct genradix_node *genradix_alloc_node(gfp_t gfp_mask)
+__unsafe static inline struct genradix_node *_Unchecked __safec_nullable
+genradix_alloc_node(gfp_t gfp_mask)
 {
-	return kzalloc(GENRADIX_NODE_SIZE, gfp_mask);
+	return (struct genradix_node *_Unchecked __safec_nullable)
+		kzalloc(GENRADIX_NODE_SIZE, gfp_mask);
 }
 
-static inline void genradix_free_node(struct genradix_node *node)
+__unsafe static inline void
+genradix_free_node(struct genradix_node *_Unchecked __safec_nullable node)
 {
-	kfree(node);
+	kfree((const void *)node);
 }
 
 /*
@@ -163,12 +168,17 @@ void __genradix_free(struct __genradix *);
  */
 #define genradix_free(_radix)	__genradix_free(&(_radix)->tree)
 
+__unsafe static __always_inline void __genradix_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
 static inline size_t __idx_to_offset(size_t idx, size_t obj_size)
 {
 	if (__builtin_constant_p(obj_size))
 		BUILD_BUG_ON(obj_size > GENRADIX_NODE_SIZE);
 	else
-		BUG_ON(obj_size > GENRADIX_NODE_SIZE);
+		__genradix_bug_on(obj_size > GENRADIX_NODE_SIZE);
 
 	if (!is_power_of_2(obj_size)) {
 		size_t objs_per_page = GENRADIX_NODE_SIZE / obj_size;
@@ -190,10 +200,11 @@ static inline size_t __idx_to_offset(size_t idx, size_t obj_size)
 #define __genradix_idx_to_offset(_radix, _idx)			\
 	__idx_to_offset(_idx, __genradix_obj_size(_radix))
 
-static inline void *__safec_nullable __genradix_ptr_inlined(struct __genradix *radix, size_t offset)
+__unsafe static inline void *__safec_nullable
+__genradix_ptr_inlined_walk(struct __genradix *radix, size_t offset)
 {
-	struct genradix_root *__safec_nullable r = READ_ONCE(radix->root);
-	struct genradix_node *__safec_nullable n = genradix_root_to_node(r);
+	struct genradix_root *_Unchecked __safec_nullable r = READ_ONCE(radix->root);
+	struct genradix_node *_Unchecked __safec_nullable n = genradix_root_to_node(r);
 	unsigned level		= genradix_root_to_depth(r);
 	unsigned shift		= genradix_depth_shift(level);
 
@@ -202,19 +213,25 @@ static inline void *__safec_nullable __genradix_ptr_inlined(struct __genradix *r
 
 	while (n && shift > GENRADIX_NODE_SHIFT) {
 		shift -= GENRADIX_ARY_SHIFT;
-		__unsafe {
-			n = n->children[offset >> shift];
-		}
+#ifdef __SAFE_C__
+		n = __unsafe_forge_single(struct genradix_node *_Unchecked __safec_nullable,
+					  n->children[offset >> shift]);
+#else
+		n = n->children[offset >> shift];
+#endif
 		offset &= (1UL << shift) - 1;
 	}
 
 #ifdef __SAFE_C__
-	__unsafe {
-		return n ? (void *)&n->data[offset] : NULL;
-	}
+	return n ? __unsafe_forge_single(void *, &n->data[offset]) : NULL;
 #else
 	return n ? &n->data[offset] : NULL;
 #endif
+}
+
+static inline void *__safec_nullable __genradix_ptr_inlined(struct __genradix *radix, size_t offset)
+{
+	return __genradix_ptr_inlined_walk(radix, offset);
 }
 
 #define genradix_ptr_inlined(_radix, _idx)			\
@@ -237,7 +254,8 @@ void *__safec_nullable __genradix_ptr(struct __genradix *, size_t);
 			__genradix_idx_to_offset(_radix, _idx)))
 
 void *__genradix_ptr_alloc(struct __genradix *, size_t,
-			   struct genradix_node **, gfp_t);
+			   struct genradix_node *_Unchecked __safec_nullable *__safec_nullable,
+			   gfp_t);
 
 #define genradix_ptr_alloc_inlined(_radix, _idx, _gfp)			\
 	(__genradix_cast(_radix)					\

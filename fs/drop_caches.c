@@ -14,9 +14,9 @@
 #include "internal.h"
 
 /* A global variable is a bit ugly, but it keeps the code simple */
-static int sysctl_drop_caches;
+__unsafe static int sysctl_drop_caches;
 
-static void drop_pagecache_sb(struct super_block *sb, void *unused)
+__unsafe static void drop_pagecache_sb(struct super_block *sb, void *unused)
 {
 	struct inode *inode, *toput_inode = NULL;
 
@@ -50,6 +50,14 @@ static void drop_pagecache_sb(struct super_block *sb, void *unused)
 		iput(toput_inode);
 }
 
+__unsafe static __always_inline void
+__safec_drop_caches_log(int val)
+{
+	pr_info("%s (%d): drop_caches: %d\n",
+		__unsafe_forge_null_terminated(const char *, current->comm),
+		task_pid_nr(current), val);
+}
+
 static int drop_caches_sysctl_handler(const struct ctl_table *table, int write,
 		void *buffer, size_t *length, loff_t *ppos)
 {
@@ -78,22 +86,17 @@ static int drop_caches_sysctl_handler(const struct ctl_table *table, int write,
 			drop_slab();
 			count_vm_event(DROP_SLAB);
 		}
-		if (!stfu) {
-			__unsafe {
-				pr_info("%s (%d): drop_caches: %d\n",
-					__unsafe_forge_null_terminated(const char *, current->comm),
-					task_pid_nr(current),
-					sysctl_drop_caches);
-			}
-		}
-		stfu |= sysctl_drop_caches & 4;
+		if (!stfu)
+			__safec_drop_caches_log(sysctl_drop_caches);
+		if (sysctl_drop_caches & 4)
+			stfu = 1;
 	}
 	return 0;
 }
 
 #ifdef __SAFE_C__
-static int drop_caches_sysctl_one = 1;
-static int drop_caches_sysctl_four = 4;
+__unsafe static int drop_caches_sysctl_one = 1;
+__unsafe static int drop_caches_sysctl_four = 4;
 #define DC_SYSCTL_ONE	(&drop_caches_sysctl_one)
 #define DC_SYSCTL_FOUR	(&drop_caches_sysctl_four)
 #else

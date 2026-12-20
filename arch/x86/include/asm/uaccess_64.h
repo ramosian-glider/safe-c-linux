@@ -18,7 +18,7 @@
 #else
   #include <asm/runtime-const.h>
 #endif
-extern unsigned long USER_PTR_MAX;
+__unsafe extern unsigned long USER_PTR_MAX;
 
 #ifdef CONFIG_ADDRESS_MASKING
 /*
@@ -78,11 +78,13 @@ static inline unsigned long __untagged_addr_remote(struct mm_struct *mm,
 #endif
 
 #ifdef __SAFE_C__
-#define valid_user_address(x) ({					\
-	unsigned long __safec_max;					\
-	__unsafe { __safec_max = runtime_const_ptr(USER_PTR_MAX); }	\
-	likely((__force unsigned long)(x) <= __safec_max);		\
-})
+__unsafe static __always_inline unsigned long __safec_user_ptr_max(void)
+{
+	return runtime_const_ptr(USER_PTR_MAX);
+}
+
+#define valid_user_address(x) \
+	likely((__force unsigned long)(x) <= __safec_user_ptr_max())
 #else
 #define valid_user_address(x) \
 	likely((__force unsigned long)(x) <= runtime_const_ptr(USER_PTR_MAX))
@@ -93,32 +95,18 @@ static inline unsigned long __untagged_addr_remote(struct mm_struct *mm,
  * user_access_begin that can avoid the fencing. This only works
  * for dense accesses starting at the address.
  */
-static inline void __user *mask_user_address(const void __user *ptr)
-{
 #ifdef __SAFE_C__
-	void __user *__single res;
-
-	__unsafe {
-		void __user *__unsafe_indexable ret =
-			(void __user *__unsafe_indexable)ptr;
-		asm("cmp %1,%0\n\t"
-		    "cmova %1,%0"
-			: "+r" (ret)
-			: "r" (runtime_const_ptr(USER_PTR_MAX)));
-		res = __unsafe_forge_single(void __user *, ret);
-	}
-	return res;
-#else
-	void __user *ret;
+__unsafe static inline void __user *mask_user_address(const void __user *ptr)
+{
+	void __user *__unsafe_indexable ret =
+		(void __user *__unsafe_indexable)ptr;
 	asm("cmp %1,%0\n\t"
 	    "cmova %1,%0"
-		:"=r" (ret)
-		:"r" (runtime_const_ptr(USER_PTR_MAX)),
-		 "0" (ptr));
-	return ret;
-#endif
+		: "+r" (ret)
+		: "r" (runtime_const_ptr(USER_PTR_MAX)));
+	return __unsafe_forge_single(void __user *, ret);
 }
-#ifdef __SAFE_C__
+
 #define masked_user_access_begin(x) ({					\
 	auto __masked_ptr = (x);					\
 	void __user *__single __safec_m =				\
@@ -131,6 +119,16 @@ static inline void __user *mask_user_address(const void __user *ptr)
 	}								\
 	__uaccess_begin(); __masked_ptr; })
 #else
+static inline void __user *mask_user_address(const void __user *ptr)
+{
+	void __user *ret;
+	asm("cmp %1,%0\n\t"
+	    "cmova %1,%0"
+		:"=r" (ret)
+		:"r" (runtime_const_ptr(USER_PTR_MAX)),
+		 "0" (ptr));
+	return ret;
+}
 #define masked_user_access_begin(x) ({				\
 	auto __masked_ptr = (x);				\
 	__masked_ptr = mask_user_address(__masked_ptr);		\
@@ -176,28 +174,47 @@ static inline bool __access_ok(const void __user *ptr, unsigned long size)
 __must_check unsigned long
 rep_movs_alternative(void *to, const void *from, unsigned len);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__safec_copy_user_asm(void *to, const void *from, unsigned long len)
+{
+	void *__unsafe_indexable __to = to;
+	const void *__unsafe_indexable __from = from;
+
+	/*
+	 * If CPU has FSRM feature, use 'rep movs'.
+	 * Otherwise, use rep_movs_alternative.
+	 */
+	asm volatile(
+		"1:\n\t"
+		ALTERNATIVE("rep movsb",
+			    "call rep_movs_alternative", ALT_NOT(X86_FEATURE_FSRM))
+		"2:\n"
+		_ASM_EXTABLE_UA(1b, 2b)
+		:"+c" (len), "+D" (__to), "+S" (__from)
+		: : "memory", "rax");
+	return len;
+}
+
+__unsafe static __always_inline const void *
+__safec_force_kern_const_ptr(const void __user *p)
+{
+	return (__force const void *)p;
+}
+
+__unsafe static __always_inline void *
+__safec_force_kern_ptr(void __user *p)
+{
+	return (__force void *)p;
+}
+#endif
+
 static __always_inline __must_check unsigned long
 copy_user_generic(void *to, const void *from, unsigned long len)
 {
 	stac();
 #ifdef __SAFE_C__
-	__unsafe {
-		void *__unsafe_indexable __to = to;
-		const void *__unsafe_indexable __from = from;
-
-		/*
-		 * If CPU has FSRM feature, use 'rep movs'.
-		 * Otherwise, use rep_movs_alternative.
-		 */
-		asm volatile(
-			"1:\n\t"
-			ALTERNATIVE("rep movsb",
-				    "call rep_movs_alternative", ALT_NOT(X86_FEATURE_FSRM))
-			"2:\n"
-			_ASM_EXTABLE_UA(1b, 2b)
-			:"+c" (len), "+D" (__to), "+S" (__from)
-			: : "memory", "rax");
-	}
+	len = __safec_copy_user_asm(to, from, len);
 #else
 	/*
 	 * If CPU has FSRM feature, use 'rep movs'.
@@ -220,7 +237,7 @@ static __always_inline __must_check unsigned long
 raw_copy_from_user(void *dst, const void __user *src, unsigned long size)
 {
 #ifdef __SAFE_C__
-	return copy_user_generic(dst, (__force const void *)src, size);
+	return copy_user_generic(dst, __safec_force_kern_const_ptr(src), size);
 #else
 	return copy_user_generic(dst, (__force void *)src, size);
 #endif
@@ -229,7 +246,11 @@ raw_copy_from_user(void *dst, const void __user *src, unsigned long size)
 static __always_inline __must_check unsigned long
 raw_copy_to_user(void __user *dst, const void *src, unsigned long size)
 {
+#ifdef __SAFE_C__
+	return copy_user_generic(__safec_force_kern_ptr(dst), src, size);
+#else
 	return copy_user_generic((__force void *)dst, src, size);
+#endif
 }
 
 #define copy_to_nontemporal copy_to_nontemporal
@@ -244,7 +265,11 @@ copy_from_user_inatomic_nontemporal(void *dst, const void __user *src,
 	kasan_check_write(dst, size);
 	src = mask_user_address(src);
 	stac();
+#ifdef __SAFE_C__
+	ret = copy_to_nontemporal(dst, __safec_force_kern_const_ptr(src), size);
+#else
 	ret = copy_to_nontemporal(dst, (__force const void *)src, size);
+#endif
 	clac();
 	return ret;
 }
@@ -263,28 +288,35 @@ copy_from_user_flushcache(void *dst, const void __user *src, size_t size)
 __must_check unsigned long
 rep_stos_alternative(void __user *addr, unsigned long len);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__safec_clear_user_asm(void __user *addr, unsigned long size)
+{
+	void __user *__unsafe_indexable __addr = addr;
+
+	/*
+	 * No memory constraint because it doesn't change any memory gcc
+	 * knows about.
+	 */
+	asm volatile(
+		"1:\n\t"
+		ALTERNATIVE("rep stosb",
+			    "call rep_stos_alternative", ALT_NOT(X86_FEATURE_FSRS))
+		"2:\n"
+	       _ASM_EXTABLE_UA(1b, 2b)
+	       : "+c" (size), "+D" (__addr)
+	       : "a" (0));
+	return size;
+}
+#endif
+
 static __always_inline __must_check unsigned long __clear_user(void __user *addr, unsigned long size)
 {
 	might_fault();
 	stac();
 
 #ifdef __SAFE_C__
-	__unsafe {
-		void __user *__unsafe_indexable __addr = addr;
-
-		/*
-		 * No memory constraint because it doesn't change any memory gcc
-		 * knows about.
-		 */
-		asm volatile(
-			"1:\n\t"
-			ALTERNATIVE("rep stosb",
-				    "call rep_stos_alternative", ALT_NOT(X86_FEATURE_FSRS))
-			"2:\n"
-		       _ASM_EXTABLE_UA(1b, 2b)
-		       : "+c" (size), "+D" (__addr)
-		       : "a" (0));
-	}
+	size = __safec_clear_user_asm(addr, size);
 #else
 	/*
 	 * No memory constraint because it doesn't change any memory gcc

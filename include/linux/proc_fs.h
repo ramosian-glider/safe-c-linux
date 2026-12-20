@@ -65,23 +65,17 @@ enum proc_pidonly {
 };
 
 struct proc_fs_info {
-	struct pid_namespace *pid_ns;
+	struct pid_namespace *_Unchecked pid_ns;
 	kgid_t pid_gid;
-	const struct cred *mounter_cred;
+	const struct cred *_Unchecked mounter_cred;
 	enum proc_hidepid hide_pid;
 	enum proc_pidonly pidonly;
 	struct rcu_head rcu;
 };
 
-static inline struct proc_fs_info *proc_sb_info(struct super_block *sb)
+__unsafe static inline struct proc_fs_info *proc_sb_info(struct super_block *sb)
 {
-#ifdef __SAFE_C__
-	struct proc_fs_info *__ret;
-	__unsafe { __ret = (struct proc_fs_info *)sb->s_fs_info; }
-	return __ret;
-#else
-	return sb->s_fs_info;
-#endif
+	return (struct proc_fs_info *)sb->s_fs_info;
 }
 
 #ifdef CONFIG_PROC_FS
@@ -127,7 +121,7 @@ extern void proc_set_user(struct proc_dir_entry *, kuid_t, kgid_t);
  * Obtain the private data passed by user through proc_create_data() or
  * related.
  */
-static inline void *pde_data(const struct inode *inode)
+__unsafe static inline void *pde_data(const struct inode *inode)
 {
 	return inode->i_private;
 }
@@ -237,16 +231,10 @@ static inline struct pid *tgid_pidfd_to_pid(const struct file *file)
 
 struct net;
 
-static inline struct proc_dir_entry *proc_net_mkdir(
+__unsafe static inline struct proc_dir_entry *proc_net_mkdir(
 	struct net *net, const char *name, struct proc_dir_entry *parent)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return _proc_mkdir(name, 0, parent, (void *)net, true);
-	}
-#else
 	return _proc_mkdir(name, 0, parent, net, true);
-#endif
 }
 
 struct ns_common;
@@ -256,7 +244,7 @@ int open_related_ns(struct ns_common *ns,
 /* get the associated pid namespace for a file in procfs */
 static inline struct pid_namespace *proc_pid_ns(struct super_block *sb)
 {
-	return proc_sb_info(sb)->pid_ns;
+	__unsafe { return proc_sb_info(sb)->pid_ns; }
 }
 
 bool proc_ns_file(const struct file *file);

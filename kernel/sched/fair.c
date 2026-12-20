@@ -15685,7 +15685,8 @@ repick:
 
 void init_cfs_rq(struct cfs_rq *cfs_rq)
 {
-	cfs_rq->tasks_timeline = RB_ROOT_CACHED;
+	cfs_rq->tasks_timeline.rb_root.rb_node = NULL;
+	cfs_rq->tasks_timeline.rb_leftmost = NULL;
 	cfs_rq->zero_vruntime = (u64)(-(1LL << 20));
 	raw_spin_lock_init(&cfs_rq->removed.lock);
 }

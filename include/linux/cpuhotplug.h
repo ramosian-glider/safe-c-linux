@@ -351,7 +351,7 @@ static inline int cpuhp_setup_state_nocalls_cpuslocked(enum cpuhp_state state,
  * invoked once an instance for this state are registered via
  * cpuhp_state_add_instance() or cpuhp_state_add_instance_nocalls()
  */
-static inline int cpuhp_setup_state_multi(enum cpuhp_state state,
+__unsafe static inline int cpuhp_setup_state_multi(enum cpuhp_state state,
 					  const char *name,
 					  int (*__safec_nullable startup)(unsigned int cpu,
 							 struct hlist_node *node),

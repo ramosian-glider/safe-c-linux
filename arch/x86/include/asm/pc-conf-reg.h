@@ -16,7 +16,7 @@
 
 #define PC_CONF_MPS_IMCR	0x70
 
-extern raw_spinlock_t pc_conf_lock;
+__unsafe extern raw_spinlock_t pc_conf_lock;
 
 static inline u8 pc_conf_get(u8 reg)
 {

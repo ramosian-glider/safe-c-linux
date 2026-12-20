@@ -11,6 +11,12 @@
 
 #include "cpu.h"
 
+__unsafe static __always_inline void
+scattered_set_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_cap(c, bit);
+}
+
 struct cpuid_bit {
 	u16 feature;
 	u8 reg;
@@ -94,6 +100,6 @@ void init_scattered_cpuid_features(struct cpuinfo_x86 *c)
 			    &regs[CPUID_EDX]);
 
 		if (regs[cb->reg] & (1 << cb->bit))
-			set_cpu_cap(c, cb->feature);
+			scattered_set_cpu_cap(c, cb->feature);
 	}
 }

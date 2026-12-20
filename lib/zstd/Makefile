@@ -42,3 +42,15 @@ zstd_common-y := \
 		common/error_private.o \
 		common/fse_decompress.o \
 		common/zstd_common.o \
+
+SAFEC_OWNERSHIP_zstd_common_module.o := y
+SAFEC_OWNERSHIP_zstd_decompress_module.o := y
+SAFEC_OWNERSHIP_common/debug.o := y
+SAFEC_OWNERSHIP_common/entropy_common.o := y
+SAFEC_OWNERSHIP_common/error_private.o := y
+SAFEC_OWNERSHIP_common/fse_decompress.o := y
+SAFEC_OWNERSHIP_common/zstd_common.o := y
+SAFEC_OWNERSHIP_decompress/huf_decompress.o := y
+SAFEC_OWNERSHIP_decompress/zstd_ddict.o := y
+SAFEC_OWNERSHIP_decompress/zstd_decompress.o := y
+SAFEC_OWNERSHIP_decompress/zstd_decompress_block.o := y

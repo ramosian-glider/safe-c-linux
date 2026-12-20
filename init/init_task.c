@@ -98,13 +98,16 @@ static struct cred init_cred = {
 	.user_ns		= &init_user_ns,
 #ifndef __SAFE_C__
 	.group_info		= &init_groups,
-#endif
 	.ucounts		= &init_ucounts,
+#endif
 };
 
 #ifdef __SAFE_C__
 void __init safec_init_cred_groups(void)
 {
+	__unsafe {
+		init_cred.ucounts = &init_ucounts;
+	}
 	init_cred.group_info = &init_groups;
 	for (int i = 0; i < PIDTYPE_MAX; i++)
 		init_signals.pids[i] = &init_struct_pid;

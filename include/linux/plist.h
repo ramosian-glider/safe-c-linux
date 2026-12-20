@@ -140,7 +140,9 @@ extern void plist_requeue(struct plist_node *node, struct plist_head *head);
  * @head:	the head for your list
  */
 #define plist_for_each(pos, head)	\
-	 list_for_each_entry(pos, &(head)->node_list, node_list)
+	for (pos = plist_first(head);	\
+	     !list_entry_is_head(pos, &(head)->node_list, node_list); \
+	     pos = plist_next(pos))
 
 /**
  * plist_for_each_continue - continue iteration over the plist
@@ -150,7 +152,9 @@ extern void plist_requeue(struct plist_node *node, struct plist_head *head);
  * Continue to iterate over plist, continuing after the current position.
  */
 #define plist_for_each_continue(pos, head)	\
-	 list_for_each_entry_continue(pos, &(head)->node_list, node_list)
+	for (pos = plist_next(pos);		\
+	     !list_entry_is_head(pos, &(head)->node_list, node_list); \
+	     pos = plist_next(pos))
 
 /**
  * plist_for_each_safe - iterate safely over a plist of given type
@@ -161,7 +165,9 @@ extern void plist_requeue(struct plist_node *node, struct plist_head *head);
  * Iterate over a plist of given type, safe against removal of list entry.
  */
 #define plist_for_each_safe(pos, n, head)	\
-	 list_for_each_entry_safe(pos, n, &(head)->node_list, node_list)
+	for (pos = plist_first(head), n = plist_next(pos); \
+	     !list_entry_is_head(pos, &(head)->node_list, node_list); \
+	     pos = n, n = plist_next(n))
 
 /**
  * plist_for_each_entry	- iterate over list of given type
@@ -251,26 +257,12 @@ static inline int plist_node_empty(const struct plist_node *node)
 #endif
 
 /**
- * plist_next - get the next entry in list
- * @pos:	the type * to cursor
- */
-#define plist_next(pos) \
-	list_next_entry(pos, node_list)
-
-/**
- * plist_prev - get the prev entry in list
- * @pos:	the type * to cursor
- */
-#define plist_prev(pos) \
-	list_prev_entry(pos, node_list)
-
-/**
  * plist_first - return the first node (and thus, highest priority)
  * @head:	the &struct plist_head pointer
  *
  * Assumes the plist is _not_ empty.
  */
-static inline struct plist_node *plist_first(const struct plist_head *head)
+__unsafe static inline struct plist_node *plist_first(const struct plist_head *head)
 {
 	return list_entry(head->node_list.next,
 			  struct plist_node, node_list);
@@ -282,10 +274,28 @@ static inline struct plist_node *plist_first(const struct plist_head *head)
  *
  * Assumes the plist is _not_ empty.
  */
-static inline struct plist_node *plist_last(const struct plist_head *head)
+__unsafe static inline struct plist_node *plist_last(const struct plist_head *head)
 {
 	return list_entry(head->node_list.prev,
 			  struct plist_node, node_list);
+}
+
+/**
+ * plist_next - get the next entry in list
+ * @pos:	the type * to cursor
+ */
+__unsafe static inline struct plist_node *plist_next(struct plist_node *pos)
+{
+	return list_next_entry(pos, node_list);
+}
+
+/**
+ * plist_prev - get the prev entry in list
+ * @pos:	the type * to cursor
+ */
+__unsafe static inline struct plist_node *plist_prev(struct plist_node *pos)
+{
+	return list_prev_entry(pos, node_list);
 }
 
 #endif

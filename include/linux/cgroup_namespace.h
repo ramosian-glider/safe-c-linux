@@ -6,16 +6,14 @@
 
 struct cgroup_namespace {
 	struct ns_common	ns;
-	struct user_namespace	*user_ns;
-	struct ucounts		*ucounts;
-	struct css_set          *root_cset;
+	struct user_namespace	*_Unchecked user_ns;
+	struct ucounts		*_Unchecked ucounts;
+	struct css_set          *_Unchecked root_cset;
 };
-
-extern struct cgroup_namespace init_cgroup_ns;
 
 #ifdef CONFIG_CGROUPS
 
-static inline struct cgroup_namespace *to_cg_ns(struct ns_common *ns)
+__unsafe static inline struct cgroup_namespace *to_cg_ns(struct ns_common *ns)
 {
 	return container_of(ns, struct cgroup_namespace, ns);
 }
@@ -54,5 +52,7 @@ static inline void get_cgroup_ns(struct cgroup_namespace *__safec_nullable ns) {
 static inline void put_cgroup_ns(struct cgroup_namespace *__safec_nullable ns) { }
 
 #endif /* !CONFIG_CGROUPS */
+
+extern struct cgroup_namespace init_cgroup_ns __unsafe;
 
 #endif /* _LINUX_CGROUP_NAMESPACE_H */

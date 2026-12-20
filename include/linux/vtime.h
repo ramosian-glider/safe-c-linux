@@ -133,12 +133,12 @@ static __always_inline void vtime_account_guest_exit(void)
 static inline bool vtime_accounting_enabled_this_cpu(void) { return false; }
 static inline void vtime_task_switch(struct task_struct *prev) { }
 
-static __always_inline void vtime_account_guest_enter(void)
+__unsafe static __always_inline void vtime_account_guest_enter(void)
 {
 	current->flags |= PF_VCPU;
 }
 
-static __always_inline void vtime_account_guest_exit(void)
+__unsafe static __always_inline void vtime_account_guest_exit(void)
 {
 	current->flags &= ~PF_VCPU;
 }

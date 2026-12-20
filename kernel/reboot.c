@@ -741,8 +741,10 @@ EXPORT_SYMBOL_GPL(unregister_platform_power_off);
 
 static int legacy_pm_power_off(struct sys_off_data *data)
 {
-	if (pm_power_off)
-		pm_power_off();
+	__unsafe {
+		if (pm_power_off)
+			pm_power_off();
+	}
 
 	return NOTIFY_DONE;
 }
@@ -771,10 +773,12 @@ void do_kernel_power_off(void)
 	 * TODO: Remove legacy handlers once all legacy PM users will be
 	 *       switched to the sys-off based APIs.
 	 */
-	if (pm_power_off)
-		sys_off = register_sys_off_handler(SYS_OFF_MODE_POWER_OFF,
-						   SYS_OFF_PRIO_DEFAULT,
-						   legacy_pm_power_off, NULL);
+	__unsafe {
+		if (pm_power_off)
+			sys_off = register_sys_off_handler(SYS_OFF_MODE_POWER_OFF,
+							   SYS_OFF_PRIO_DEFAULT,
+							   legacy_pm_power_off, NULL);
+	}
 
 	atomic_notifier_call_chain(&power_off_handler_list, 0, NULL);
 
@@ -789,8 +793,11 @@ void do_kernel_power_off(void)
  */
 bool kernel_can_power_off(void)
 {
+	bool legacy_registered;
+
+	__unsafe { legacy_registered = !!pm_power_off; }
 	return !atomic_notifier_call_chain_is_empty(&power_off_handler_list) ||
-		pm_power_off;
+		legacy_registered;
 }
 EXPORT_SYMBOL_GPL(kernel_can_power_off);
 
@@ -1622,7 +1629,7 @@ static int __init reboot_ksysfs_init(void)
 	struct kobject *reboot_kobj;
 	int ret;
 
-	reboot_kobj = kobject_create_and_add("reboot", kernel_kobj);
+	__unsafe { reboot_kobj = kobject_create_and_add("reboot", kernel_kobj); }
 	if (!reboot_kobj)
 		return -ENOMEM;
 

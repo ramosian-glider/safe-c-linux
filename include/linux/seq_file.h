@@ -12,21 +12,7 @@
 #include <linux/cred.h>
 
 struct seq_operations;
-
-struct seq_file {
-	char *buf;
-	size_t size;
-	size_t from;
-	size_t count;
-	size_t pad_until;
-	loff_t index;
-	loff_t read_pos;
-	struct mutex lock;
-	const struct seq_operations *op;
-	int poll_event;
-	const struct file *file;
-	void *private;
-};
+struct seq_file;
 
 struct seq_operations {
 	void * (*start) (struct seq_file *m, loff_t *pos);
@@ -47,10 +33,7 @@ struct seq_operations {
  *
  * Returns true if the buffer received more than it can hold.
  */
-static inline bool seq_has_overflowed(struct seq_file *m)
-{
-	return m->count == m->size;
-}
+static inline bool seq_has_overflowed(struct seq_file *m);
 
 /**
  * seq_get_buf - get buffer to write arbitrary data to
@@ -61,35 +44,10 @@ static inline bool seq_has_overflowed(struct seq_file *m)
  * there's no space.
  */
 #ifdef __SAFE_C__
-__unsafe static inline size_t __safec_seq_get_buf(struct seq_file *m,
-						  char *_Unchecked __safec_nullable *bufp)
-{
-	if (m->count < m->size)
-		*bufp = __unsafe_forge_single(char *,
-					      (unsigned long)m->buf + m->count);
-	else
-		*bufp = NULL;
-
-	return m->size - m->count;
-}
-
 static inline size_t seq_get_buf(struct seq_file *m,
-				   char *_Unchecked __safec_nullable *bufp)
-{
-	BUG_ON(m->count > m->size);
-	return __safec_seq_get_buf(m, bufp);
-}
+				   char *_Unchecked __safec_nullable *bufp);
 #else
-static inline size_t seq_get_buf(struct seq_file *m, char **bufp)
-{
-	BUG_ON(m->count > m->size);
-	if (m->count < m->size)
-		*bufp = m->buf + m->count;
-	else
-		*bufp = NULL;
-
-	return m->size - m->count;
-}
+static inline size_t seq_get_buf(struct seq_file *m, char **bufp);
 #endif
 
 /**
@@ -101,15 +59,7 @@ static inline size_t seq_get_buf(struct seq_file *m, char **bufp)
  * by seq_buf_get.  To signal an error condition, or that the data
  * didn't fit in the available space, pass a negative @num value.
  */
-static inline void seq_commit(struct seq_file *m, int num)
-{
-	if (num < 0) {
-		m->count = m->size;
-	} else {
-		BUG_ON(m->count + num > m->size);
-		m->count += num;
-	}
-}
+static inline void seq_commit(struct seq_file *m, int num);
 
 /**
  * seq_setwidth - set padding width
@@ -119,10 +69,7 @@ static inline void seq_commit(struct seq_file *m, int num)
  * Call seq_setwidth() for setting max width, then call seq_printf() etc. and
  * finally call seq_pad() to pad the remaining bytes.
  */
-static inline void seq_setwidth(struct seq_file *m, size_t size)
-{
-	m->pad_until = m->count + size;
-}
+static inline void seq_setwidth(struct seq_file *m, size_t size);
 void seq_pad(struct seq_file *m, char c);
 
 char *seq_mangle_path(char *s, const char *p, const char *esc);
@@ -288,15 +235,7 @@ static const struct proc_ops __name ## _proc_ops = {			\
 	.proc_release	= single_release,				\
 }
 
-static inline struct user_namespace *seq_user_ns(struct seq_file *seq)
-{
-#ifdef CONFIG_USER_NS
-	return seq->file->f_cred->user_ns;
-#else
-	extern struct user_namespace init_user_ns;
-	return &init_user_ns;
-#endif
-}
+static inline struct user_namespace *seq_user_ns(struct seq_file *seq);
 
 /**
  * seq_show_options - display mount options with appropriate escapes.
@@ -375,4 +314,86 @@ extern struct hlist_node *seq_hlist_start_percpu(struct hlist_head __percpu *hea
 extern struct hlist_node *seq_hlist_next_percpu(void *v, struct hlist_head __percpu *head, int *cpu, loff_t *pos);
 
 void seq_file_init(void);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct seq_file {
+	char *buf;
+	size_t size;
+	size_t from;
+	size_t count;
+	size_t pad_until;
+	loff_t index;
+	loff_t read_pos;
+	struct mutex lock;
+	const struct seq_operations *op;
+	int poll_event;
+	const struct file *file;
+	void *private;
+};
+
+static inline bool seq_has_overflowed(struct seq_file *m)
+{
+	return m->count == m->size;
+}
+
+#ifdef __SAFE_C__
+__unsafe static inline size_t __safec_seq_get_buf(struct seq_file *m,
+						  char *_Unchecked __safec_nullable *bufp)
+{
+	if (m->count < m->size)
+		*bufp = __unsafe_forge_single(char *,
+					      (unsigned long)m->buf + m->count);
+	else
+		*bufp = NULL;
+
+	return m->size - m->count;
+}
+
+static inline size_t seq_get_buf(struct seq_file *m,
+				   char *_Unchecked __safec_nullable *bufp)
+{
+	BUG_ON(m->count > m->size);
+	return __safec_seq_get_buf(m, bufp);
+}
+#else
+static inline size_t seq_get_buf(struct seq_file *m, char **bufp)
+{
+	BUG_ON(m->count > m->size);
+	if (m->count < m->size)
+		*bufp = m->buf + m->count;
+	else
+		*bufp = NULL;
+
+	return m->size - m->count;
+}
+#endif
+
+static inline void seq_commit(struct seq_file *m, int num)
+{
+	if (num < 0) {
+		m->count = m->size;
+	} else {
+		BUG_ON(m->count + num > m->size);
+		m->count += num;
+	}
+}
+
+static inline void seq_setwidth(struct seq_file *m, size_t size)
+{
+	m->pad_until = m->count + size;
+}
+
+static inline struct user_namespace *seq_user_ns(struct seq_file *seq)
+{
+#ifdef CONFIG_USER_NS
+	return seq->file->f_cred->user_ns;
+#else
+	extern struct user_namespace init_user_ns;
+	return &init_user_ns;
+#endif
+}
+
 #endif

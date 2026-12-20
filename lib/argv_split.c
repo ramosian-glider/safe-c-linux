@@ -32,7 +32,7 @@ static int count_argc(const char *str)
  *
  * Frees an argv and the strings it points to.
  */
-void argv_free(char **argv)
+void argv_free(char *_Unchecked __safec_nullable *argv)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -67,7 +67,8 @@ EXPORT_SYMBOL(argv_free);
  * userspace sysctl activity (at least).  The argv_split() implementation
  * attempts to handle this gracefully by taking a local copy to work on.
  */
-char **argv_split(gfp_t gfp, const char *str, int *argcp)
+char *_Unchecked __safec_nullable *__safec_nullable
+argv_split(gfp_t gfp, const char *str, int *argcp)
 {
 #ifdef __SAFE_C__
 	bool was_space;
@@ -78,24 +79,24 @@ char **argv_split(gfp_t gfp, const char *str, int *argcp)
 			__unsafe_forge_single(const char *, str),
 			KMALLOC_MAX_SIZE - 1, gfp);
 		char *__bidi_indexable argv_str;
-		char *__safec_nullable *__bidi_indexable argv;
-		char *__safec_nullable *__bidi_indexable argv_ret;
+		char *_Unchecked __safec_nullable *__bidi_indexable argv;
+		char *_Unchecked __safec_nullable *__bidi_indexable argv_ret;
 		size_t slen;
 
 		if (!raw)
-			return __unsafe_forge_single(char **, NULL);
+			return NULL;
 
 		slen = strlen(__unsafe_forge_null_terminated(const char *, raw));
 		argv_str = __unsafe_forge_bidi_indexable(char *, raw, slen + 1);
 		argc = count_argc(__unsafe_forge_null_terminated(const char *,
 								 argv_str));
 		argv = __unsafe_forge_bidi_indexable(
-			char *__safec_nullable *,
+			char *_Unchecked __safec_nullable *,
 			kmalloc_objs(char *, argc + 2, gfp),
 			(size_t)(argc + 2) * sizeof(char *));
 		if (!argv) {
 			kfree(raw);
-			return __unsafe_forge_single(char **, NULL);
+			return NULL;
 		}
 
 		*argv = argv_str;
@@ -114,7 +115,7 @@ char **argv_split(gfp_t gfp, const char *str, int *argcp)
 
 		if (argcp)
 			*argcp = argc;
-		return __unsafe_forge_single(char **, argv_ret);
+		return __unsafe_forge_single(char *_Unchecked __safec_nullable *, argv_ret);
 	}
 #else
 	char *argv_str;

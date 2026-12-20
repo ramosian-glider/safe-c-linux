@@ -27,7 +27,7 @@ static inline void rcuwait_init(struct rcuwait *w)
  * Note: this provides no serialization and, just as with waitqueues,
  * requires care to estimate as to whether or not the wait is active.
  */
-static inline int rcuwait_active(struct rcuwait *w)
+__unsafe static inline int rcuwait_active(struct rcuwait *w)
 {
 	return !!rcu_access_pointer(w->task);
 }
@@ -40,10 +40,27 @@ extern int rcuwait_wake_up(struct rcuwait *w);
  * properly serialized.
  */
 
-static inline void prepare_to_rcuwait(struct rcuwait *w)
+__unsafe static inline void prepare_to_rcuwait(struct rcuwait *w)
 {
 	rcu_assign_pointer(w->task, current);
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_rcuwait_set_current_state(unsigned int state)
+{
+	set_current_state(state);
+}
+
+__unsafe static __always_inline bool
+__safec_rcuwait_signal_pending_state(unsigned int state)
+{
+	return signal_pending_state(state, current);
+}
+#else
+#define __safec_rcuwait_set_current_state(state) set_current_state(state)
+#define __safec_rcuwait_signal_pending_state(state) signal_pending_state(state, current)
+#endif
 
 extern void finish_rcuwait(struct rcuwait *w);
 
@@ -56,11 +73,11 @@ extern void finish_rcuwait(struct rcuwait *w);
 		 * Implicit barrier (A) pairs with (B) in		\
 		 * rcuwait_wake_up().					\
 		 */							\
-		set_current_state(state);				\
+		__safec_rcuwait_set_current_state(state);		\
 		if (condition)						\
 			break;						\
 									\
-		if (signal_pending_state(state, current)) {		\
+		if (__safec_rcuwait_signal_pending_state(state)) {	\
 			__ret = -EINTR;					\
 			break;						\
 		}							\

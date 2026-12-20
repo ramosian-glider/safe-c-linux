@@ -18,10 +18,10 @@ struct _ddebug {
 	 * These fields are used to drive the user interface
 	 * for selecting and displaying debug callsites.
 	 */
-	const char *modname;
-	const char *function;
-	const char *filename;
-	const char *format;
+	const char *_Unchecked modname;
+	const char *_Unchecked function;
+	const char *_Unchecked filename;
+	const char *_Unchecked format;
 	unsigned int lineno:18;
 #define CLS_BITS 6
 	unsigned int class_id:CLS_BITS;
@@ -83,15 +83,7 @@ enum class_map_type {
 	 */
 };
 
-struct ddebug_class_map {
-	struct list_head link;
-	struct module *mod;
-	const char *mod_name;	/* needed for builtins */
-	const char **class_names;
-	const int length;
-	const int base;		/* index of 1st .class_id, allows split/shared space */
-	enum class_map_type map_type;
-};
+struct ddebug_class_map;
 
 /**
  * DECLARE_DYNDBG_CLASSMAP - declare classnames known by a module
@@ -116,19 +108,10 @@ struct ddebug_class_map {
 
 /* encapsulate linker provided built-in (or module) dyndbg data */
 struct _ddebug_info {
-	struct _ddebug *descs;
-	struct ddebug_class_map *classes;
+	struct _ddebug *_Unchecked descs;
+	struct ddebug_class_map *_Unchecked classes;
 	unsigned int num_descs;
 	unsigned int num_classes;
-};
-
-struct ddebug_class_param {
-	union {
-		unsigned long *bits;
-		unsigned int *lvl;
-	};
-	char flags[8];
-	const struct ddebug_class_map *map;
 };
 
 /*
@@ -339,14 +322,19 @@ int param_get_dyndbg_classes(char *buffer, const struct kernel_param *kp);
 
 #else
 
+#ifdef __SAFE_C__
+__unsafe static inline const char *__null_terminated
+__safec_dyndbg_cstr(char *param)
+{
+	return __unsafe_forge_null_terminated(const char *, param);
+}
+#endif
+
 static inline int ddebug_dyndbg_module_param_cb(char *param, char *val,
 						const char *modname)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated __param;
-
-	__unsafe { __param = __unsafe_forge_null_terminated(const char *, param); }
-	if (!strcmp(__param, "dyndbg")) {
+	if (!strcmp(__safec_dyndbg_cstr(param), "dyndbg")) {
 #else
 	if (!strcmp(param, "dyndbg")) {
 #endif
@@ -368,5 +356,28 @@ static inline int param_get_dyndbg_classes(char *buffer, const struct kernel_par
 
 
 extern const struct kernel_param_ops param_ops_dyndbg_classes;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct ddebug_class_map {
+	struct list_head link;
+	struct module *mod;
+	const char *mod_name;	/* needed for builtins */
+	const char **class_names;
+	const int length;
+	const int base;		/* index of 1st .class_id, allows split/shared space */
+	enum class_map_type map_type;
+};
+
+struct ddebug_class_param {
+	union {
+		unsigned long *bits;
+		unsigned int *lvl;
+	};
+	char flags[8];
+	const struct ddebug_class_map *map;
+};
 
 #endif /* _DYNAMIC_DEBUG_H */

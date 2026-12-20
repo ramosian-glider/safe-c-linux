@@ -214,6 +214,12 @@ static inline void arch_pick_mmap_layout(struct mm_struct *mm,
 					 const struct rlimit *rlim_stack) {}
 #endif
 
+__unsafe static __always_inline bool
+__safec_in_vfork_mm(struct task_struct *tsk)
+{
+	return rcu_dereference(tsk->real_parent)->mm == tsk->mm;
+}
+
 static inline bool in_vfork(struct task_struct *tsk)
 {
 	bool ret;
@@ -234,11 +240,25 @@ static inline bool in_vfork(struct task_struct *tsk)
 	 * another oom-unkillable task does this it should blame itself.
 	 */
 	rcu_read_lock();
-	ret = tsk->vfork_done &&
-			rcu_dereference(tsk->real_parent)->mm == tsk->mm;
+	ret = tsk->vfork_done && __safec_in_vfork_mm(tsk);
 	rcu_read_unlock();
 
 	return ret;
+}
+
+__unsafe static __always_inline unsigned int __safec_read_current_flags(void)
+{
+	return READ_ONCE(current->flags);
+}
+
+__unsafe static __always_inline unsigned int __safec_current_flags(void)
+{
+	return current->flags;
+}
+
+__unsafe static __always_inline void __safec_set_current_uninterruptible(void)
+{
+	__set_current_state(TASK_UNINTERRUPTIBLE);
 }
 
 /*
@@ -249,7 +269,7 @@ static inline bool in_vfork(struct task_struct *tsk)
  */
 static inline gfp_t current_gfp_context(gfp_t flags)
 {
-	unsigned int pflags = READ_ONCE(current->flags);
+	unsigned int pflags = __safec_read_current_flags();
 
 	if (unlikely(pflags & (PF_MEMALLOC_NOIO | PF_MEMALLOC_NOFS | PF_MEMALLOC_PIN))) {
 		/*
@@ -292,7 +312,7 @@ static inline void memalloc_retry_wait(gfp_t gfp_flags)
 	 * typically included waiting for dirty pages to be
 	 * written out, which requires IO.
 	 */
-	__set_current_state(TASK_UNINTERRUPTIBLE);
+	__safec_set_current_uninterruptible();
 	gfp_flags = current_gfp_context(gfp_flags);
 	if (gfpflags_allow_blocking(gfp_flags) &&
 	    !(gfp_flags & __GFP_NORETRY))
@@ -318,7 +338,7 @@ static inline void might_alloc(gfp_t gfp_mask)
 	fs_reclaim_acquire(gfp_mask);
 	fs_reclaim_release(gfp_mask);
 
-	if (current->flags & PF_MEMALLOC)
+	if (__safec_current_flags() & PF_MEMALLOC)
 		return;
 
 	might_sleep_if(gfpflags_allow_blocking(gfp_mask));
@@ -331,14 +351,14 @@ static inline void might_alloc(gfp_t gfp_mask)
  * This allows PF_* flags to be conveniently added, irrespective of current
  * value, and then the old version restored with memalloc_flags_restore().
  */
-static inline unsigned memalloc_flags_save(unsigned flags)
+__unsafe static inline unsigned memalloc_flags_save(unsigned flags)
 {
 	unsigned oldflags = ~current->flags & flags;
 	current->flags |= flags;
 	return oldflags;
 }
 
-static inline void memalloc_flags_restore(unsigned flags)
+__unsafe static inline void memalloc_flags_restore(unsigned flags)
 {
 	current->flags &= ~flags;
 }

@@ -18,14 +18,14 @@
 
 /* This is used purely for kernel/trace/trace_syscalls.c */
 typedef long (*sys_call_ptr_t)(const struct pt_regs *);
-extern const sys_call_ptr_t sys_call_table[];
 
 /*
  * Only the low 32 bits of orig_ax are meaningful, so we return int.
  * This importantly ignores the high bits on 64-bit, so comparisons
  * sign-extend the low 32 bits.
  */
-static inline int syscall_get_nr(struct task_struct *task, struct pt_regs *regs)
+static inline int syscall_get_nr(const struct task_struct *task,
+				  const struct pt_regs *regs)
 {
 	return regs->orig_ax;
 }
@@ -43,8 +43,8 @@ static inline void syscall_rollback(struct task_struct *task,
 	regs->ax = regs->orig_ax;
 }
 
-static inline long syscall_get_error(struct task_struct *task,
-				     struct pt_regs *regs)
+static inline long syscall_get_error(const struct task_struct *task,
+				     const struct pt_regs *regs)
 {
 	unsigned long error = regs->ax;
 #ifdef CONFIG_IA32_EMULATION
@@ -62,8 +62,8 @@ static inline long syscall_get_error(struct task_struct *task,
 	return IS_ERR_VALUE(error) ? error : 0;
 }
 
-static inline long syscall_get_return_value(struct task_struct *task,
-					    struct pt_regs *regs)
+static inline long syscall_get_return_value(const struct task_struct *task,
+					    const struct pt_regs *regs)
 {
 	return regs->ax;
 }
@@ -77,8 +77,8 @@ static inline void syscall_set_return_value(struct task_struct *task,
 
 #ifdef CONFIG_X86_32
 
-static inline void syscall_get_arguments(struct task_struct *task,
-					 struct pt_regs *regs,
+static inline void syscall_get_arguments(const struct task_struct *task,
+					 const struct pt_regs *regs,
 					 unsigned long *__safec_counted_by(6) args)
 {
 	args[0] = regs->bx;
@@ -101,15 +101,15 @@ static inline void syscall_set_arguments(struct task_struct *task,
 	regs->bp = args[5];
 }
 
-static inline int syscall_get_arch(struct task_struct *task)
+static inline int syscall_get_arch(const struct task_struct *task)
 {
 	return AUDIT_ARCH_I386;
 }
 
 #else	 /* CONFIG_X86_64 */
 
-static inline void syscall_get_arguments(struct task_struct *task,
-					 struct pt_regs *regs,
+static inline void syscall_get_arguments(const struct task_struct *task,
+					 const struct pt_regs *regs,
 					 unsigned long *__safec_counted_by(6) args)
 {
 # ifdef CONFIG_IA32_EMULATION
@@ -156,7 +156,7 @@ static inline void syscall_set_arguments(struct task_struct *task,
 	}
 }
 
-static inline int syscall_get_arch(struct task_struct *task)
+static inline int syscall_get_arch(const struct task_struct *task)
 {
 	/* x32 tasks should be considered AUDIT_ARCH_X86_64. */
 	return (IS_ENABLED(CONFIG_IA32_EMULATION) &&
@@ -172,5 +172,10 @@ void do_int80_emulation(struct pt_regs *regs);
 void do_int80_syscall_32(struct pt_regs *regs);
 bool do_fast_syscall_32(struct pt_regs *regs);
 bool do_SYSENTER_32(struct pt_regs *regs);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern const sys_call_ptr_t sys_call_table[];
 
 #endif	/* _ASM_X86_SYSCALL_H */

@@ -28,10 +28,7 @@ struct sock_filter {	/* Filter block */
 	__u32	k;      /* Generic multiuse field */
 };
 
-struct sock_fprog {	/* Required for SO_ATTACH_FILTER. */
-	unsigned short		len;	/* Number of filter blocks */
-	struct sock_filter __user *filter;
-};
+struct sock_fprog;
 
 /* ret - BPF_K and BPF_X also apply */
 #define BPF_RVAL(code)  ((code) & 0x18)
@@ -86,5 +83,14 @@ struct sock_fprog {	/* Required for SO_ATTACH_FILTER. */
 
 #define BPF_NET_OFF	SKF_NET_OFF
 #define BPF_LL_OFF	SKF_LL_OFF
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct sock_fprog {	/* Required for SO_ATTACH_FILTER. */
+	unsigned short		len;	/* Number of filter blocks */
+	struct sock_filter __user *filter;
+};
 
 #endif /* _UAPI__LINUX_FILTER_H__ */

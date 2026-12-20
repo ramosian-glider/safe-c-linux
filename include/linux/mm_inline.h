@@ -130,10 +130,17 @@ static inline bool lru_gen_enabled(void)
 }
 #endif
 
-static inline bool lru_gen_in_fault(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline bool lru_gen_in_fault(void)
 {
 	return current->in_lru_fault;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static inline int lru_gen_from_seq(unsigned long seq)
 {
@@ -432,6 +439,17 @@ static inline void folio_migrate_lru_refs(struct folio *new, const struct folio 
 }
 #endif /* CONFIG_LRU_GEN */
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct list_head *
+__safec_folio_lru(struct folio *folio)
+{
+	return &folio->lru;
+}
+#pragma clang diagnostic pop
+#endif
+
 static __always_inline
 void lruvec_add_folio(struct lruvec *lruvec, struct folio *folio)
 {
@@ -446,10 +464,7 @@ void lruvec_add_folio(struct lruvec *lruvec, struct folio *folio)
 			folio_nr_pages(folio));
 	if (lru != LRU_UNEVICTABLE) {
 #ifdef __SAFE_C__
-		struct list_head *folio_lru;
-
-		__unsafe { folio_lru = &folio->lru; }
-		list_add(folio_lru, &lruvec->lists[lru]);
+		list_add(__safec_folio_lru(folio), &lruvec->lists[lru]);
 #else
 		list_add(&folio->lru, &lruvec->lists[lru]);
 #endif
@@ -470,12 +485,7 @@ void lruvec_add_folio_tail(struct lruvec *lruvec, struct folio *folio)
 			folio_nr_pages(folio));
 	/* This is not expected to be used on LRU_UNEVICTABLE */
 #ifdef __SAFE_C__
-	{
-		struct list_head *folio_lru;
-
-		__unsafe { folio_lru = &folio->lru; }
-		list_add_tail(folio_lru, &lruvec->lists[lru]);
-	}
+	list_add_tail(__safec_folio_lru(folio), &lruvec->lists[lru]);
 #else
 	list_add_tail(&folio->lru, &lruvec->lists[lru]);
 #endif
@@ -493,10 +503,7 @@ void lruvec_del_folio(struct lruvec *lruvec, struct folio *folio)
 
 	if (lru != LRU_UNEVICTABLE) {
 #ifdef __SAFE_C__
-		struct list_head *folio_lru;
-
-		__unsafe { folio_lru = &folio->lru; }
-		list_del(folio_lru);
+		list_del(__safec_folio_lru(folio));
 #else
 		list_del(&folio->lru);
 #endif
@@ -708,7 +715,12 @@ static inline bool vma_has_recency(const struct vm_area_struct *vma)
  *
  * Returns the number of contiguous pages.
  */
-static inline size_t num_pages_contiguous(struct page **pages, size_t nr_pages)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline size_t num_pages_contiguous(struct page *_Unchecked *pages,
+						   size_t nr_pages)
 {
 #ifdef __SAFE_C__
 	struct page *__single *__bidi_indexable __pages;
@@ -719,11 +731,9 @@ static inline size_t num_pages_contiguous(struct page **pages, size_t nr_pages)
 
 	if (!nr_pages)
 		return 0;
-	__unsafe {
-		__pages = __unsafe_forge_bidi_indexable(
-			struct page *__single *, pages,
-			nr_pages * sizeof(struct page *));
-	}
+	__pages = __unsafe_forge_bidi_indexable(
+		struct page *__single *, pages,
+		nr_pages * sizeof(struct page *));
 	cur_page = __pages[0];
 	cur_addr = (unsigned long)cur_page;
 	section = memdesc_section(&cur_page->flags);
@@ -761,5 +771,8 @@ static inline size_t num_pages_contiguous(struct page **pages, size_t nr_pages)
 	return i;
 #endif
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 #endif

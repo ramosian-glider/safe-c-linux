@@ -6,7 +6,7 @@
 
 #include <asm/vdso/clocksource.h>
 
-extern unsigned int vclocks_used;
+__unsafe extern unsigned int vclocks_used;
 
 static inline bool vclock_was_used(int vclock)
 {

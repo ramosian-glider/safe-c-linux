@@ -33,7 +33,6 @@ extern void fixup_irqs(void);
 extern void kvm_set_posted_intr_wakeup_handler(void (*handler)(void));
 #endif
 
-extern void (*__safec_nullable x86_platform_ipi_callback)(void);
 extern void native_init_IRQ(void);
 
 extern void __handle_irq(struct irq_desc *desc, struct pt_regs *regs);
@@ -46,5 +45,11 @@ void arch_trigger_cpumask_backtrace(const struct cpumask *mask,
 
 #define arch_trigger_cpumask_backtrace arch_trigger_cpumask_backtrace
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern void (*__safec_nullable x86_platform_ipi_callback)(void);
 
 #endif /* _ASM_X86_IRQ_H */

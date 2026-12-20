@@ -4,7 +4,6 @@
 
 #include <linux/mm.h>
 
-extern unsigned int khugepaged_max_ptes_none __read_mostly;
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 extern struct attribute_group khugepaged_attr_group;
 
@@ -56,5 +55,10 @@ static inline bool current_is_khugepaged(void)
 	return false;
 }
 #endif /* CONFIG_TRANSPARENT_HUGEPAGE */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern unsigned int khugepaged_max_ptes_none __read_mostly;
 
 #endif /* _LINUX_KHUGEPAGED_H */

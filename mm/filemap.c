@@ -293,7 +293,7 @@ static void page_cache_delete(struct address_space *mapping,
 	XA_STATE(xas, &mapping->i_pages, __filemap_folio_index(folio));
 	long nr = 1;
 
-	mapping_set_update(&xas, mapping);
+	__unsafe { mapping_set_update(&xas, mapping); }
 
 	xas_set_order(&xas, __filemap_folio_index(folio), folio_order(folio));
 	nr = folio_nr_pages(folio);
@@ -440,7 +440,7 @@ static void page_cache_delete_batch(struct address_space *mapping,
 	struct folio *__fm_single folio;
 	void *__fm_single entry;
 
-	mapping_set_update(&xas, mapping);
+	__unsafe { mapping_set_update(&xas, mapping); }
 	xas_for_each(&xas, entry, ULONG_MAX) {
 		struct folio *__fm_single __safec_nullable f;
 
@@ -1034,7 +1034,7 @@ noinline int __filemap_add_folio(struct address_space *mapping,
 	VM_BUG_ON_FOLIO(folio_test_swapbacked(folio), folio);
 	VM_BUG_ON_FOLIO(folio_order(folio) < mapping_min_folio_order(mapping),
 			folio);
-	mapping_set_update(&xas, mapping);
+	__unsafe { mapping_set_update(&xas, mapping); }
 
 	VM_BUG_ON_FOLIO(index & (folio_nr_pages(folio) - 1), folio);
 	huge = folio_test_hugetlb(folio);

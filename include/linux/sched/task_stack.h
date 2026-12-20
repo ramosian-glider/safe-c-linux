@@ -34,20 +34,16 @@ static __always_inline void *task_stack_page(const struct task_struct *task)
 
 #define setup_thread_stack(new,old)	do { } while(0)
 
-static __always_inline unsigned long *end_of_stack(const struct task_struct *task)
+__unsafe static __always_inline unsigned long *end_of_stack(const struct task_struct *task)
 {
 #ifdef __SAFE_C__
-	unsigned long *__ret;
-	__unsafe {
 #ifdef CONFIG_STACK_GROWSUP
-		__ret = __unsafe_forge_single(unsigned long *,
-			(unsigned long)task->stack + THREAD_SIZE - sizeof(unsigned long));
+	return __unsafe_forge_single(unsigned long *,
+		(unsigned long)task->stack + THREAD_SIZE - sizeof(unsigned long));
 #else
-		__ret = __unsafe_forge_single(unsigned long *,
-			(unsigned long)task->stack);
+	return __unsafe_forge_single(unsigned long *,
+		(unsigned long)task->stack);
 #endif
-	}
-	return __ret;
 #else
 #ifdef CONFIG_STACK_GROWSUP
 	return (unsigned long *)((unsigned long)task->stack + THREAD_SIZE) - 1;
@@ -118,10 +114,17 @@ void exit_task_stack_account(struct task_struct *tsk);
 #define task_stack_end_corrupted(task) \
 		(*(end_of_stack(task)) != STACK_END_MAGIC)
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long __safec_current_stack_addr(void)
+{
+	return (unsigned long)task_stack_page(current);
+}
+#endif
+
 static inline int object_is_on_stack(const void *obj)
 {
 #ifdef __SAFE_C__
-	unsigned long stack = (unsigned long)task_stack_page(current);
+	unsigned long stack = __safec_current_stack_addr();
 	unsigned long addr;
 
 	__unsafe { addr = (unsigned long)kasan_reset_tag(obj); }

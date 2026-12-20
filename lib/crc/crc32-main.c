@@ -95,48 +95,27 @@ EXPORT_SYMBOL(crc32_optimizations);
 #define crc32c_arch crc32c_base
 #endif
 
+__unsafe static __always_inline const u8 *__bidi_indexable
+crc32_buf(const void *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, p, len);
+}
+
 u32 crc32_le(u32 crc, const void *p, size_t len)
 {
-#ifdef __SAFE_C__
-	const u8 *__bidi_indexable buf;
-
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(const u8 *, p, len);
-	}
-	return crc32_le_arch(crc, buf, len);
-#else
-	return crc32_le_arch(crc, p, len);
-#endif
+	return crc32_le_arch(crc, crc32_buf(p, len), len);
 }
 EXPORT_SYMBOL(crc32_le);
 
 u32 crc32_be(u32 crc, const void *p, size_t len)
 {
-#ifdef __SAFE_C__
-	const u8 *__bidi_indexable buf;
-
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(const u8 *, p, len);
-	}
-	return crc32_be_arch(crc, buf, len);
-#else
-	return crc32_be_arch(crc, p, len);
-#endif
+	return crc32_be_arch(crc, crc32_buf(p, len), len);
 }
 EXPORT_SYMBOL(crc32_be);
 
 u32 crc32c(u32 crc, const void *p, size_t len)
 {
-#ifdef __SAFE_C__
-	const u8 *__bidi_indexable buf;
-
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(const u8 *, p, len);
-	}
-	return crc32c_arch(crc, buf, len);
-#else
-	return crc32c_arch(crc, p, len);
-#endif
+	return crc32c_arch(crc, crc32_buf(p, len), len);
 }
 EXPORT_SYMBOL(crc32c);
 

@@ -87,8 +87,8 @@ struct dmi_header {
 struct dmi_device {
 	struct list_head list;
 	int type;
-	const char *name;
-	void *device_data;	/* Type specific data */
+	const char *_Unchecked name;
+	void *_Unchecked device_data;	/* Type specific data */
 };
 
 #define DMI_A_INFO_ENT_MIN_SIZE 0x6
@@ -116,7 +116,6 @@ struct dmi_dev_onboard {
 	int devfn;
 };
 
-extern struct kobject *dmi_kobj;
 extern int dmi_check_system(const struct dmi_system_id *list);
 const struct dmi_system_id *__safec_nullable dmi_first_match(const struct dmi_system_id *list);
 extern const char *__safec_nullable dmi_get_system_info(int field);
@@ -129,11 +128,9 @@ extern bool dmi_get_date(int field, int *__safec_nullable yearp,
 extern int dmi_get_bios_year(void);
 extern int dmi_name_in_vendors(const char *str);
 extern int dmi_name_in_serial(const char *str);
-extern int dmi_available;
 extern int dmi_walk(void (*decode)(const struct dmi_header *,
 	void *__safec_nullable), void *__safec_nullable private_data);
 extern bool dmi_match(enum dmi_field f, const char *__safec_nullable str);
-extern void dmi_memdev_name(u16 handle, const char **bank, const char **device);
 extern u64 dmi_memdev_size(u16 handle);
 extern u8 dmi_memdev_type(u16 handle);
 extern u16 dmi_memdev_handle(int slot);
@@ -166,8 +163,6 @@ static inline int dmi_walk(void (*decode)(const struct dmi_header *,
 	void *__safec_nullable), void *__safec_nullable private_data) { return -ENXIO; }
 static inline bool dmi_match(enum dmi_field f, const char *__safec_nullable str)
 	{ return false; }
-static inline void dmi_memdev_name(u16 handle, const char **bank,
-		const char **device) { }
 static inline u64 dmi_memdev_size(u16 handle) { return ~0ul; }
 static inline u8 dmi_memdev_type(u16 handle) { return 0x0; }
 static inline u16 dmi_memdev_handle(int slot) { return 0xffff; }
@@ -176,6 +171,19 @@ static inline const struct dmi_system_id *__safec_nullable
 static inline const char *
 	dmi_string_nosave(const struct dmi_header *dm, u8 s) { return ""; }
 
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_DMI
+extern struct kobject *dmi_kobj;
+extern int dmi_available;
+extern void dmi_memdev_name(u16 handle, const char **bank, const char **device);
+#else
+static inline void dmi_memdev_name(u16 handle, const char **bank,
+		const char **device) { }
 #endif
 
 #endif	/* __DMI_H__ */

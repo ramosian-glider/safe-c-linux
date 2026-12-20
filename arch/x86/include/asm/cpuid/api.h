@@ -23,11 +23,10 @@ static inline bool cpuid_feature(void)
 }
 #endif
 
-static inline void native_cpuid(u32 *eax, u32 *ebx,
-				u32 *ecx, u32 *edx)
+__unsafe static inline void native_cpuid(u32 *eax, u32 *ebx,
+					 u32 *ecx, u32 *edx)
 {
 	/* ecx is often an input as well as an output. */
-	__unsafe {
 	asm volatile("cpuid"
 	    : "=a" (*eax),
 	      "=b" (*ebx),
@@ -35,7 +34,6 @@ static inline void native_cpuid(u32 *eax, u32 *ebx,
 	      "=d" (*edx)
 	    : "0" (*eax), "2" (*ecx)
 	    : "memory");
-	}
 }
 
 #define NATIVE_CPUID_REG(reg)					\
@@ -244,7 +242,11 @@ static inline u32 cpuid_base_hypervisor(const char *__safec_sized_by(12) sig, u3
  * Use for_each_cpuid_0x2_desc() to iterate over the register output in
  * parsed form.
  */
-static inline void cpuid_leaf_0x2(union leaf_0x2_regs *regs)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void cpuid_leaf_0x2(union leaf_0x2_regs *regs)
 {
 	cpuid_read(0x2, regs);
 
@@ -267,6 +269,9 @@ static inline void cpuid_leaf_0x2(union leaf_0x2_regs *regs)
 			regs->regv[i] = 0;
 	}
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /**
  * for_each_cpuid_0x2_desc() - Iterator for parsed CPUID(0x2) descriptors

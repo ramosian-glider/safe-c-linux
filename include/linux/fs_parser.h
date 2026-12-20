@@ -13,7 +13,7 @@
 struct path;
 
 struct constant_table {
-	const char	*__safec_nullable name;
+	const char	*_Static __safec_nullable name;
 	int		value;
 };
 
@@ -38,14 +38,14 @@ fs_param_type fs_param_is_bool, fs_param_is_u32, fs_param_is_s32, fs_param_is_u6
  * should be used to generate elements of this type.
  */
 struct fs_parameter_spec {
-	const char		*__safec_nullable name;
+	const char		*_Static __safec_nullable name;
 	fs_param_type		*__safec_nullable type;	/* The desired parameter type */
 	u8			opt;	/* Option number (returned by fs_parse()) */
 	unsigned short		flags;
 #define fs_param_neg_with_no	0x0002	/* "noxxx" is negative param */
 #define fs_param_can_be_empty	0x0004	/* "xxx=" is allowed */
 #define fs_param_deprecated	0x0008	/* The param is deprecated */
-	const void *__safec_nullable __unsafe_indexable data;
+	const void *_Unchecked __safec_nullable __unsafe_indexable data;
 };
 
 /*

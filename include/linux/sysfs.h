@@ -24,15 +24,16 @@
 
 struct kobject;
 struct module;
+struct attribute_group;
 struct bin_attribute;
 enum kobj_ns_type;
 
 struct attribute {
-	const char		*name;
+	const char		*_Unchecked name;
 	umode_t			mode;
 #ifdef CONFIG_DEBUG_LOCK_ALLOC
 	bool			ignore_lockdep:1;
-	struct lock_class_key	*key;
+	struct lock_class_key	*_Unchecked key;
 	struct lock_class_key	skey;
 #endif
 };
@@ -63,64 +64,6 @@ do {							\
 #else
 #define __SYSFS_FUNCTION_ALTERNATIVE(MEMBERS...) union { MEMBERS }
 #endif
-
-/**
- * struct attribute_group - data structure used to declare an attribute group.
- * @name:	Optional: Attribute group name
- *		If specified, the attribute group will be created in a
- *		new subdirectory with this name. Additionally when a
- *		group is named, @is_visible and @is_bin_visible may
- *		return SYSFS_GROUP_INVISIBLE to control visibility of
- *		the directory itself.
- * @is_visible:	Optional: Function to return permissions associated with an
- *		attribute of the group. Will be called repeatedly for
- *		each non-binary attribute in the group. Only read/write
- *		permissions as well as SYSFS_PREALLOC are accepted. Must
- *		return 0 if an attribute is not visible. The returned
- *		value will replace static permissions defined in struct
- *		attribute. Use SYSFS_GROUP_VISIBLE() when assigning this
- *		callback to specify separate _group_visible() and
- *		_attr_visible() handlers.
- * @is_bin_visible:
- *		Optional: Function to return permissions associated with a
- *		binary attribute of the group. Will be called repeatedly
- *		for each binary attribute in the group. Only read/write
- *		permissions as well as SYSFS_PREALLOC (and the
- *		visibility flags for named groups) are accepted. Must
- *		return 0 if a binary attribute is not visible. The
- *		returned value will replace static permissions defined
- *		in struct bin_attribute. If @is_visible is not set, Use
- *		SYSFS_GROUP_VISIBLE() when assigning this callback to
- *		specify separate _group_visible() and _attr_visible()
- *		handlers.
- * @bin_size:
- *		Optional: Function to return the size of a binary attribute
- *		of the group. Will be called repeatedly for each binary
- *		attribute in the group. Overwrites the size field embedded
- *		inside the attribute itself.
- * @attrs:	Pointer to NULL terminated list of attributes.
- * @bin_attrs:	Pointer to NULL terminated list of binary attributes.
- *		Either attrs or bin_attrs or both must be provided.
- */
-struct attribute_group {
-	const char		*__safec_nullable name;
-	__SYSFS_FUNCTION_ALTERNATIVE(
-		umode_t			(*__safec_nullable is_visible)(struct kobject *,
-						      struct attribute *, int);
-		umode_t			(*__safec_nullable is_visible_const)(struct kobject *,
-							    const struct attribute *, int);
-	);
-	umode_t			(*__safec_nullable is_bin_visible)(struct kobject *,
-						  const struct bin_attribute *, int);
-	size_t			(*__safec_nullable bin_size)(struct kobject *,
-					    const struct bin_attribute *,
-					    int);
-	union {
-		struct attribute	**__safec_nullable attrs;
-		const struct attribute	*const *__safec_nullable attrs_const;
-	};
-	const struct bin_attribute	*const *__safec_nullable bin_attrs;
-};
 
 #define SYSFS_PREALLOC		010000
 #define SYSFS_GROUP_INVISIBLE	020000
@@ -311,7 +254,7 @@ struct address_space;
 struct bin_attribute {
 	struct attribute	attr;
 	size_t			size;
-	void			*__safec_nullable private;
+	void			*_Unchecked __safec_nullable private;
 	struct address_space *__safec_nullable (*__safec_nullable f_mapping)(void);
 	ssize_t (*__safec_nullable read)(struct file *, struct kobject *, const struct bin_attribute *,
 			char *, loff_t, size_t);
@@ -413,7 +356,7 @@ int __must_check sysfs_create_file_ns(struct kobject *kobj,
 				      const struct attribute *attr,
 				      const struct ns_common *__safec_nullable ns);
 int __must_check sysfs_create_files(struct kobject *kobj,
-				   const struct attribute * const *attr);
+				   const struct attribute *_Unchecked const *attr);
 int __must_check sysfs_chmod_file(struct kobject *kobj,
 				  const struct attribute *attr, umode_t mode);
 struct kernfs_node *__safec_nullable sysfs_break_active_protection(struct kobject *kobj,
@@ -422,7 +365,7 @@ void sysfs_unbreak_active_protection(struct kernfs_node *__safec_nullable kn);
 void sysfs_remove_file_ns(struct kobject *kobj, const struct attribute *attr,
 			  const struct ns_common *__safec_nullable ns);
 bool sysfs_remove_file_self(struct kobject *kobj, const struct attribute *attr);
-void sysfs_remove_files(struct kobject *kobj, const struct attribute * const *attr);
+void sysfs_remove_files(struct kobject *kobj, const struct attribute *_Unchecked const *attr);
 
 int __must_check sysfs_create_bin_file(struct kobject *kobj,
 				       const struct bin_attribute *attr);
@@ -446,15 +389,15 @@ void sysfs_delete_link(struct kobject *dir, struct kobject *targ,
 int __must_check sysfs_create_group(struct kobject *kobj,
 				    const struct attribute_group *grp);
 int __must_check sysfs_create_groups(struct kobject *kobj,
-				     const struct attribute_group *const *__safec_nullable groups);
+				     const struct attribute_group *_Unchecked const *__safec_nullable groups);
 int __must_check sysfs_update_groups(struct kobject *kobj,
-				     const struct attribute_group *const *__safec_nullable groups);
+				     const struct attribute_group *_Unchecked const *__safec_nullable groups);
 int sysfs_update_group(struct kobject *kobj,
 		       const struct attribute_group *grp);
 void sysfs_remove_group(struct kobject *kobj,
 			const struct attribute_group *grp);
 void sysfs_remove_groups(struct kobject *kobj,
-			 const struct attribute_group *const *__safec_nullable groups);
+			 const struct attribute_group *_Unchecked const *__safec_nullable groups);
 int sysfs_add_file_to_group(struct kobject *kobj,
 			const struct attribute *attr, const char *__safec_nullable group);
 void sysfs_remove_file_from_group(struct kobject *kobj,
@@ -487,7 +430,7 @@ int sysfs_change_owner(struct kobject *kobj, kuid_t kuid, kgid_t kgid);
 int sysfs_link_change_owner(struct kobject *kobj, struct kobject *targ,
 			    const char *name, kuid_t kuid, kgid_t kgid);
 int sysfs_groups_change_owner(struct kobject *kobj,
-			      const struct attribute_group *const *__safec_nullable groups,
+			      const struct attribute_group *_Unchecked const *__safec_nullable groups,
 			      kuid_t kuid, kgid_t kgid);
 int sysfs_group_change_owner(struct kobject *kobj,
 			     const struct attribute_group *groups, kuid_t kuid,
@@ -544,7 +487,7 @@ static inline int sysfs_create_file_ns(struct kobject *kobj,
 }
 
 static inline int sysfs_create_files(struct kobject *kobj,
-				    const struct attribute * const *attr)
+				    const struct attribute *_Unchecked const *attr)
 {
 	return 0;
 }
@@ -579,7 +522,7 @@ static inline bool sysfs_remove_file_self(struct kobject *kobj,
 }
 
 static inline void sysfs_remove_files(struct kobject *kobj,
-				     const struct attribute * const *attr)
+				     const struct attribute *_Unchecked const *attr)
 {
 }
 
@@ -631,13 +574,13 @@ static inline int sysfs_create_group(struct kobject *kobj,
 }
 
 static inline int sysfs_create_groups(struct kobject *kobj,
-				      const struct attribute_group *const *__safec_nullable groups)
+				      const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
 	return 0;
 }
 
 static inline int sysfs_update_groups(struct kobject *kobj,
-				      const struct attribute_group *const *__safec_nullable groups)
+				      const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
 	return 0;
 }
@@ -654,7 +597,7 @@ static inline void sysfs_remove_group(struct kobject *kobj,
 }
 
 static inline void sysfs_remove_groups(struct kobject *kobj,
-				       const struct attribute_group *const *__safec_nullable groups)
+				       const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
 }
 
@@ -735,7 +678,7 @@ static inline int sysfs_change_owner(struct kobject *kobj, kuid_t kuid, kgid_t k
 }
 
 static inline int sysfs_groups_change_owner(struct kobject *kobj,
-			  const struct attribute_group *const *__safec_nullable groups,
+			  const struct attribute_group *_Unchecked const *__safec_nullable groups,
 			  kuid_t kuid, kgid_t kgid)
 {
 	return 0;
@@ -825,5 +768,67 @@ static inline void sysfs_put(struct kernfs_node *__safec_nullable kn)
 	 BUILD_BUG_ON_ZERO((perms) & 2) +					\
 	 (perms))
 
+#ifdef __SAFE_C__
+/* struct attribute_group holds attribute pointer arrays/union incompatible with Safe C. */
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * struct attribute_group - data structure used to declare an attribute group.
+ * @name:	Optional: Attribute group name
+ *		If specified, the attribute group will be created in a
+ *		new subdirectory with this name. Additionally when a
+ *		group is named, @is_visible and @is_bin_visible may
+ *		return SYSFS_GROUP_INVISIBLE to control visibility of
+ *		the directory itself.
+ * @is_visible:	Optional: Function to return permissions associated with an
+ *		attribute of the group. Will be called repeatedly for
+ *		each non-binary attribute in the group. Only read/write
+ *		permissions as well as SYSFS_PREALLOC are accepted. Must
+ *		return 0 if an attribute is not visible. The returned
+ *		value will replace static permissions defined in struct
+ *		attribute. Use SYSFS_GROUP_VISIBLE() when assigning this
+ *		callback to specify separate _group_visible() and
+ *		_attr_visible() handlers.
+ * @is_bin_visible:
+ *		Optional: Function to return permissions associated with a
+ *		binary attribute of the group. Will be called repeatedly
+ *		for each binary attribute in the group. Only read/write
+ *		permissions as well as SYSFS_PREALLOC (and the
+ *		visibility flags for named groups) are accepted. Must
+ *		return 0 if a binary attribute is not visible. The
+ *		returned value will replace static permissions defined
+ *		in struct bin_attribute. If @is_visible is not set, Use
+ *		SYSFS_GROUP_VISIBLE() when assigning this callback to
+ *		specify separate _group_visible() and _attr_visible()
+ *		handlers.
+ * @bin_size:
+ *		Optional: Function to return the size of a binary attribute
+ *		of the group. Will be called repeatedly for each binary
+ *		attribute in the group. Overwrites the size field embedded
+ *		inside the attribute itself.
+ * @attrs:	Pointer to NULL terminated list of attributes.
+ * @bin_attrs:	Pointer to NULL terminated list of binary attributes.
+ *		Either attrs or bin_attrs or both must be provided.
+ */
+struct attribute_group {
+	const char		*__safec_nullable name;
+	__SYSFS_FUNCTION_ALTERNATIVE(
+		umode_t			(*__safec_nullable is_visible)(struct kobject *,
+						      struct attribute *, int);
+		umode_t			(*__safec_nullable is_visible_const)(struct kobject *,
+							    const struct attribute *, int);
+	);
+	umode_t			(*__safec_nullable is_bin_visible)(struct kobject *,
+						  const struct bin_attribute *, int);
+	size_t			(*__safec_nullable bin_size)(struct kobject *,
+					    const struct bin_attribute *,
+					    int);
+	union {
+		struct attribute	**__safec_nullable attrs;
+		const struct attribute	*const *__safec_nullable attrs_const;
+	};
+	const struct bin_attribute	*const *__safec_nullable bin_attrs;
+};
 
 #endif /* _SYSFS_H_ */

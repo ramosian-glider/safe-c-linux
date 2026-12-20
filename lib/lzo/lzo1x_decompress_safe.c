@@ -36,6 +36,18 @@
  */
 #define MAX_255_COUNT      ((((size_t)~0) / 255) - 2)
 
+__unsafe static __always_inline u16
+lzo_get_unaligned_le16(const unsigned char *__unsafe_indexable p)
+{
+	return get_unaligned_le16(__unsafe_forge_single(const void *, p));
+}
+
+__unsafe static __always_inline void
+lzo_zero_bytes(unsigned char *__unsafe_indexable op, size_t len)
+{
+	memset(__unsafe_forge_bidi_indexable(void *, op, len), 0, len);
+}
+
 int lzo1x_decompress_safe(const unsigned char *in, size_t in_len,
 			  unsigned char *out, size_t *out_len)
 {
@@ -178,13 +190,13 @@ copy_literal_run:
 				NEED_IP(2);
 			}
 			m_pos = op - 1;
-			next = get_unaligned_le16(__unsafe_forge_single(const void *, ip));
+			next = lzo_get_unaligned_le16(ip);
 			ip += 2;
 			m_pos -= next >> 2;
 			next &= 3;
 		} else {
 			NEED_IP(2);
-			next = get_unaligned_le16(__unsafe_forge_single(const void *, ip));
+			next = lzo_get_unaligned_le16(ip);
 			if (((next & 0xfffc) == 0xfffc) &&
 			    ((t & 0xf8) == 0x18) &&
 			    likely(bitstream_version)) {
@@ -193,7 +205,7 @@ copy_literal_run:
 				t |= ip[2] << 3;
 				t += MIN_ZERO_RUN_LENGTH;
 				NEED_OP(t);
-				memset(__unsafe_forge_bidi_indexable(void *, op, t), 0, t);
+				lzo_zero_bytes(op, t);
 				op += t;
 				next &= 3;
 				ip += 3;
@@ -217,7 +229,7 @@ copy_literal_run:
 					offset = (offset << 8) - offset;
 					t += offset + 7 + *ip++;
 					NEED_IP(2);
-					next = get_unaligned_le16(__unsafe_forge_single(const void *, ip));
+					next = lzo_get_unaligned_le16(ip);
 				}
 				ip += 2;
 				m_pos -= next >> 2;

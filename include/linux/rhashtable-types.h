@@ -17,12 +17,12 @@
 #include <linux/workqueue_types.h>
 
 struct rhash_head {
-	struct rhash_head __rcu		*next;
+	struct rhash_head __rcu		*_Unchecked next;
 };
 
 struct rhlist_head {
 	struct rhash_head		rhead;
-	struct rhlist_head __rcu	*next;
+	struct rhlist_head __rcu	*_Unchecked next;
 };
 
 struct bucket_table;
@@ -33,8 +33,8 @@ struct bucket_table;
  * @key: Key to compare against
  */
 struct rhashtable_compare_arg {
-	struct rhashtable *ht;
-	const void *key;
+	struct rhashtable *_Unchecked ht;
+	const void *_Unchecked key;
 };
 
 typedef u32 (*rht_hashfn_t)(const void *data, u32 len, u32 seed);
@@ -90,7 +90,7 @@ struct rhashtable_lockdep_keys {
  * @nelems: Number of elements in table
  */
 struct rhashtable {
-	struct bucket_table __rcu	*tbl;
+	struct bucket_table __rcu	*_Unchecked tbl;
 	unsigned int			key_len;
 	unsigned int			max_elems;
 	struct rhashtable_params	p;
@@ -101,10 +101,10 @@ struct rhashtable {
 	spinlock_t			lock;
 	atomic_t			nelems;
 #ifdef CONFIG_MEM_ALLOC_PROFILING
-	struct alloc_tag		*alloc_tag;
+	struct alloc_tag		*_Unchecked alloc_tag;
 #endif
 #ifdef CONFIG_LOCKDEP
-	struct lock_class_key		*lockdep_key;
+	struct lock_class_key		*_Unchecked lockdep_key;
 #endif
 };
 
@@ -123,7 +123,7 @@ struct rhltable {
  */
 struct rhashtable_walker {
 	struct list_head list;
-	struct bucket_table *__safec_nullable tbl;
+	struct bucket_table *_Unchecked __safec_nullable tbl;
 };
 
 /**
@@ -136,9 +136,9 @@ struct rhashtable_walker {
  * @skip: Number of entries to skip in slot
  */
 struct rhashtable_iter {
-	struct rhashtable *ht;
-	struct rhash_head *p;
-	struct rhlist_head *list;
+	struct rhashtable *_Unchecked ht;
+	struct rhash_head *_Unchecked p;
+	struct rhlist_head *_Unchecked list;
 	struct rhashtable_walker walker;
 	unsigned int slot;
 	unsigned int skip;

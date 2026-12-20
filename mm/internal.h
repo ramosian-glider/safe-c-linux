@@ -113,8 +113,8 @@ extern int sysctl_min_slab_ratio;
  * represents the length of the range being copied as specified by the user.
  */
 struct pagetable_move_control {
-	struct vm_area_struct *old; /* Source VMA. */
-	struct vm_area_struct *new; /* Destination VMA. */
+	struct vm_area_struct *_Unchecked old; /* Source VMA. */
+	struct vm_area_struct *_Unchecked new; /* Destination VMA. */
 	unsigned long old_addr; /* Address from which the move begins. */
 	unsigned long old_end; /* Exclusive address at which old range ends. */
 	unsigned long new_addr; /* Address to move page tables to. */
@@ -668,9 +668,6 @@ void folio_activate(struct folio *folio);
 
 void free_pgtables(struct mmu_gather *tlb, struct unmap_desc *desc);
 
-void pmd_install(struct mm_struct *mm, pmd_t *pmd,
-		 pgtable_t __safec_nullable *pte);
-
 /**
  * sync_with_folio_pmd_zap - sync with concurrent zapping of folios
  * @mm: The mm_struct.
@@ -804,8 +801,6 @@ static inline bool folio_needs_release(struct folio *folio)
 		(mapping && mapping_release_always(mapping));
 }
 
-extern unsigned long highest_memmap_pfn;
-
 /*
  * Maximum number of reclaim retries without progress before the OOM
  * killer is consider the only way forward.
@@ -837,9 +832,6 @@ void set_recommended_min_free_kbytes(void);
 #define K(x) ((x) << (PAGE_SHIFT-10))
 
 extern const char *__null_terminated const zone_names[MAX_NR_ZONES];
-
-extern int min_free_kbytes;
-extern int defrag_mode;
 
 void setup_per_zone_wmarks(void);
 void calculate_min_free_kbytes(void);
@@ -1378,7 +1370,6 @@ struct tlbflush_unmap_batch;
  * only for MM internal work items which do not depend on
  * any allocations or locks which might depend on allocations
  */
-extern struct workqueue_struct *__safec_nullable mm_percpu_wq;
 
 #ifdef CONFIG_ARCH_WANT_BATCHED_UNMAP_TLB_FLUSH
 void try_to_unmap_flush(void);
@@ -1404,7 +1395,7 @@ void setup_zone_pageset(struct zone *zone);
 
 struct migration_target_control {
 	int nid;		/* preferred node id */
-	nodemask_t *__safec_nullable nmask;
+	nodemask_t *_Unchecked __safec_nullable nmask;
 	gfp_t gfp_mask;
 	enum migrate_reason reason;
 };
@@ -1651,7 +1642,6 @@ static inline void shrinker_debugfs_remove(struct dentry *__safec_nullable debug
 
 /* Only track the nodes of mappings with shadow entries */
 void workingset_update_node(struct xa_node *node);
-extern struct list_lru shadow_nodes;
 #define mapping_set_update(xas, mapping) do {			\
 	if (!dax_mapping(mapping) && !shmem_mapping(mapping)) {	\
 		xas_set_update(xas, workingset_update_node);	\
@@ -1786,7 +1776,11 @@ static inline bool pmdp_test_and_clear_young_notify(struct vm_area_struct *vma,
 
 #endif /* CONFIG_MMU_NOTIFIER */
 
+#ifdef __SAFE_C__
+__unsafe extern int sysctl_max_map_count;
+#else
 extern int sysctl_max_map_count;
+#endif
 static inline int get_sysctl_max_map_count(void)
 {
 	return READ_ONCE(sysctl_max_map_count);
@@ -1830,5 +1824,17 @@ static inline bool can_spin_trylock(void)
 
 /* char-mem.c */
 bool file_is_dev_zero(const struct file *file);
+
+__unsafe extern unsigned long highest_memmap_pfn;
+__unsafe extern int min_free_kbytes;
+__unsafe extern int defrag_mode;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+void pmd_install(struct mm_struct *mm, pmd_t *pmd,
+		 pgtable_t __safec_nullable *pte);
+extern struct workqueue_struct *__safec_nullable mm_percpu_wq;
+extern struct list_lru shadow_nodes;
 
 #endif	/* __MM_INTERNAL_H */

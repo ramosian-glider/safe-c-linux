@@ -8,8 +8,8 @@
 #include <linux/sysctl.h>
 
 #ifdef __SAFE_C__
-static int fs_sysctl_zero = 0;
-static int fs_sysctl_maxolduid = 65535;
+__unsafe static int fs_sysctl_zero = 0;
+__unsafe static int fs_sysctl_maxolduid = 65535;
 #define FS_SYSCTL_ZERO		(&fs_sysctl_zero)
 #define FS_SYSCTL_MAXOLDUID	(&fs_sysctl_maxolduid)
 #else

@@ -45,8 +45,8 @@ struct pt_regs;
 void setup_bios_corruption_check(void);
 void early_platform_quirks(void);
 
-extern unsigned long saved_video_mode;
-extern unsigned long acpi_realmode_flags;
+__unsafe extern unsigned long saved_video_mode;
+__unsafe extern unsigned long acpi_realmode_flags;
 
 extern void reserve_standard_io_resources(void);
 extern void i386_reserve_resources(void);
@@ -77,8 +77,8 @@ static inline void x86_ce4100_early_setup(void) { }
 /*
  * This is set up by the setup-routine at boot-time
  */
-extern struct boot_params boot_params;
-extern char _text[];
+__unsafe extern struct boot_params boot_params;
+__unsafe extern char _text[];
 
 static inline bool kaslr_enabled(void)
 {
@@ -107,7 +107,7 @@ static inline unsigned long kaslr_offset(void)
 #define LOWMEMSIZE()	(0x9f000)
 
 /* exceedingly early brk-like allocator */
-extern unsigned long _brk_end;
+__unsafe extern unsigned long _brk_end;
 void *extend_brk(size_t size, size_t align);
 
 /*
@@ -139,7 +139,7 @@ asmlinkage void __init __noreturn x86_64_start_reservations(char *real_mode_data
 #endif /* _SETUP */
 
 #ifdef CONFIG_CMDLINE_BOOL
-extern bool builtin_cmdline_added __ro_after_init;
+__unsafe extern bool builtin_cmdline_added __ro_after_init;
 #else
 #define builtin_cmdline_added 0
 #endif

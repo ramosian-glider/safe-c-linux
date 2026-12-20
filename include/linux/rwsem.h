@@ -57,7 +57,7 @@ context_lock_struct(rw_semaphore) {
 	struct optimistic_spin_queue osq; /* spinner MCS lock */
 #endif
 	raw_spinlock_t wait_lock;
-	struct rwsem_waiter *__safec_nullable first_waiter __guarded_by(&wait_lock);
+	struct rwsem_waiter *_Unchecked __safec_nullable first_waiter __guarded_by(&wait_lock);
 #ifdef CONFIG_DEBUG_RWSEMS
 	void *magic;
 #endif
@@ -116,12 +116,21 @@ static inline void rwsem_assert_held_write_nolockdep(const struct rw_semaphore *
 extern void __init_rwsem(struct rw_semaphore *sem, const char *name,
 			 struct lock_class_key *key);
 
+#ifdef __SAFE_C__
+#define init_rwsem(sem)						\
+do {								\
+	__unsafe static struct lock_class_key __key;		\
+								\
+	__init_rwsem((sem), #sem, &__key);			\
+} while (0)
+#else
 #define init_rwsem(sem)						\
 do {								\
 	static struct lock_class_key __key;			\
 								\
 	__init_rwsem((sem), #sem, &__key);			\
 } while (0)
+#endif
 
 /*
  * This is the same regardless of which rwsem implementation that is being used.
@@ -169,12 +178,21 @@ context_lock_struct(rw_semaphore) {
 extern void  __init_rwsem(struct rw_semaphore *rwsem, const char *name,
 			  struct lock_class_key *key);
 
+#ifdef __SAFE_C__
+#define init_rwsem(sem)						\
+do {								\
+	__unsafe static struct lock_class_key __key;		\
+								\
+	__init_rwsem((sem), #sem, &__key);			\
+} while (0)
+#else
 #define init_rwsem(sem)						\
 do {								\
 	static struct lock_class_key __key;			\
 								\
 	__init_rwsem((sem), #sem, &__key);			\
 } while (0)
+#endif
 
 static __always_inline int rwsem_is_locked(const struct rw_semaphore *sem)
 {

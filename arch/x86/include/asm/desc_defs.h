@@ -128,7 +128,7 @@ struct idt_data {
 	unsigned int	vector;
 	unsigned int	segment;
 	struct idt_bits	bits;
-	const void	*addr;
+	const void	*_Unchecked __safec_nullable addr;
 };
 
 struct gate_struct {

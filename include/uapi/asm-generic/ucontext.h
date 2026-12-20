@@ -4,7 +4,11 @@
 
 struct ucontext {
 	unsigned long	  uc_flags;
+#ifdef __SAFE_C__
+	struct ucontext *_Unchecked uc_link;
+#else
 	struct ucontext  *uc_link;
+#endif
 	stack_t		  uc_stack;
 	struct sigcontext uc_mcontext;
 	sigset_t	  uc_sigmask;	/* mask last for extensibility */

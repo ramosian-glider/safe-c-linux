@@ -217,15 +217,60 @@ EXPORT_SYMBOL(down_timeout);
  * Release the semaphore.  Unlike mutexes, up() may be called from any
  * context and even by tasks which have never called down().
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_sem_wake_q_init(struct wake_q_head *wq)
+{
+	wake_q_init(wq);
+}
+
+__unsafe static __always_inline bool __safec_sem_has_waiter(const struct semaphore *sem)
+{
+	return sem->first_waiter != NULL;
+}
+
+__unsafe static __always_inline void __safec_sem_wake_q_up(struct wake_q_head *wq)
+{
+	if (!wake_q_empty(wq))
+		wake_up_q(wq);
+}
+
+__unsafe static __always_inline bool __safec_sem_wake_q_empty(struct wake_q_head *wq)
+{
+	return wake_q_empty(wq);
+}
+__unsafe static __always_inline void __safec_sem_trace_release(struct semaphore *sem)
+{
+	trace_call__contended_release(sem);
+}
+#endif
+
 void __sched up(struct semaphore *sem)
 {
 	unsigned long flags;
+#ifdef __SAFE_C__
+	struct wake_q_head wake_q;
+
+	__safec_sem_wake_q_init(&wake_q);
+#else
 	DEFINE_WAKE_Q(wake_q);
+#endif
 
 	raw_spin_lock_irqsave(&sem->lock, flags);
 
 	hung_task_sem_clear_if_holder(sem);
 
+#ifdef __SAFE_C__
+	if (likely(!__safec_sem_has_waiter(sem)))
+		sem->count++;
+	else
+		__up(sem, &wake_q);
+
+	if (trace_contended_release_enabled() && !__safec_sem_wake_q_empty(&wake_q))
+		__safec_sem_trace_release(sem);
+
+	raw_spin_unlock_irqrestore(&sem->lock, flags);
+	__safec_sem_wake_q_up(&wake_q);
+#else
 	if (likely(!sem->first_waiter))
 		sem->count++;
 	else
@@ -237,6 +282,7 @@ void __sched up(struct semaphore *sem)
 	raw_spin_unlock_irqrestore(&sem->lock, flags);
 	if (!wake_q_empty(&wake_q))
 		wake_up_q(&wake_q);
+#endif
 }
 EXPORT_SYMBOL(up);
 
@@ -244,7 +290,7 @@ EXPORT_SYMBOL(up);
 
 struct semaphore_waiter {
 	struct list_head list;
-	struct task_struct *task;
+	struct task_struct *_Unchecked task;
 	bool up;
 };
 
@@ -345,8 +391,8 @@ static noinline int __sched __down_timeout(struct semaphore *sem, long timeout)
 	return __down_common(sem, TASK_UNINTERRUPTIBLE, timeout);
 }
 
-static noinline void __sched __up(struct semaphore *sem,
-				  struct wake_q_head *wake_q)
+__unsafe static noinline void __sched __up(struct semaphore *sem,
+					   struct wake_q_head *wake_q)
 {
 	struct semaphore_waiter *waiter = sem->first_waiter;
 

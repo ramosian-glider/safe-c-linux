@@ -18,8 +18,8 @@ struct syscore_ops {
 
 struct syscore {
 	struct list_head node;
-	const struct syscore_ops *ops;
-	void *__safec_nullable data;
+	const struct syscore_ops *_Unchecked ops;
+	void *_Unchecked __safec_nullable data;
 };
 
 extern void register_syscore(struct syscore *syscore);

@@ -104,7 +104,7 @@ ZSTDLIB_API unsigned ZSTD_versionNumber(void);
 
 /*! ZSTD_versionString() :
  *  Return runtime library version, like "1.4.5". Requires v1.3.0+. */
-ZSTDLIB_API const char* ZSTD_versionString(void);
+ZSTDLIB_API const char* _Static ZSTD_versionString(void);
 
 /* *************************************
  *  Default constant
@@ -237,7 +237,7 @@ ZSTDLIB_API size_t ZSTD_compressBound(size_t srcSize); /*!< maximum compressed s
  */
 ZSTDLIB_API unsigned     ZSTD_isError(size_t result);      /*!< tells if a `size_t` function result is an error code */
 ZSTDLIB_API ZSTD_ErrorCode ZSTD_getErrorCode(size_t functionResult); /* convert a result into an error code, which can be compared to error enum list */
-ZSTDLIB_API const char*  ZSTD_getErrorName(size_t result); /*!< provides readable string from a function result */
+ZSTDLIB_API const char* _Static ZSTD_getErrorName(size_t result); /*!< provides readable string from a function result */
 ZSTDLIB_API int          ZSTD_minCLevel(void);             /*!< minimum negative compression level allowed, requires v1.4.0+ */
 ZSTDLIB_API int          ZSTD_maxCLevel(void);             /*!< maximum compression level available */
 ZSTDLIB_API int          ZSTD_defaultCLevel(void);         /*!< default compression level, specified by ZSTD_CLEVEL_DEFAULT, requires v1.5.0+ */
@@ -678,13 +678,13 @@ ZSTDLIB_API size_t ZSTD_DCtx_reset(ZSTD_DCtx* dctx, ZSTD_ResetDirective reset);
 ****************************/
 
 typedef struct ZSTD_inBuffer_s {
-  const void* src;    /*< start of input buffer */
+  const void* _Unchecked __safec_nullable src;    /*< start of input buffer */
   size_t size;        /*< size of input buffer */
   size_t pos;         /*< position where reading stopped. Will be updated. Necessarily 0 <= pos <= size */
 } ZSTD_inBuffer;
 
-typedef struct ZSTD_outBuffer_s {
-  void*  dst;         /*< start of output buffer */
+typedef struct _View ZSTD_outBuffer_s {
+  void* __safec_nullable dst;         /*< start of output buffer */
   size_t size;        /*< size of output buffer */
   size_t pos;         /*< position where writing stopped. Will be updated. Necessarily 0 <= pos <= size */
 } ZSTD_outBuffer;
@@ -1832,9 +1832,12 @@ ZSTDLIB_STATIC_API const ZSTD_DDict* ZSTD_initStaticDDict(
  *  ZSTD_customMem is provided at creation time, using ZSTD_create*_advanced() variants listed below.
  *  All allocation/free operations will be completed using these custom variants instead of regular <stdlib.h> ones.
  */
-typedef void* (*ZSTD_allocFunction) (void* opaque, size_t size);
-typedef void  (*ZSTD_freeFunction) (void* opaque, void* address);
-typedef struct { ZSTD_allocFunction customAlloc; ZSTD_freeFunction customFree; void* opaque; } ZSTD_customMem;
+typedef void* __safec_nullable (*ZSTD_allocFunction) (void* __safec_nullable opaque, size_t size);
+typedef void  (*ZSTD_freeFunction) (void* __safec_nullable opaque, void* __safec_nullable address);
+typedef struct _View { ZSTD_allocFunction __safec_nullable customAlloc; ZSTD_freeFunction __safec_nullable customFree; void* __safec_nullable opaque; } ZSTD_customMem;
+#ifdef __SAFE_C__
+#define ZSTD_defaultCMem ((ZSTD_customMem){ NULL, NULL, NULL })
+#else
 static
 __attribute__((__unused__))
 
@@ -1845,6 +1848,7 @@ __attribute__((__unused__))
 ZSTD_customMem const ZSTD_defaultCMem = { NULL, NULL, NULL };  /*< this constant defers to stdlib's functions */
 #if defined(__clang__) && __clang_major__ >= 5
 #pragma clang diagnostic pop
+#endif
 #endif
 
 ZSTDLIB_STATIC_API ZSTD_CCtx*    ZSTD_createCCtx_advanced(ZSTD_customMem customMem);

@@ -16,7 +16,6 @@
 #include <linux/highuid.h>
 
 struct user_namespace;
-extern struct user_namespace init_user_ns;
 struct uid_gid_map;
 
 #define KUIDT_INIT(value) (kuid_t){ value }
@@ -197,5 +196,7 @@ static inline u32 map_id_up(const struct uid_gid_map *map, u32 id)
 	return id;
 }
 #endif /* CONFIG_USER_NS */
+
+extern struct user_namespace init_user_ns __unsafe;
 
 #endif /* _LINUX_UIDGID_H */

@@ -82,18 +82,18 @@
 struct internal_state;
 
 typedef struct z_stream_s {
-    const Byte *next_in;   /* next input byte */
+    const Byte *_Unchecked __safec_nullable next_in;   /* next input byte */
 	uLong avail_in;  /* number of bytes available at next_in */
     uLong    total_in;  /* total nb of input bytes read so far */
 
-    Byte    *next_out;  /* next output byte should be put there */
+    Byte    *_Unchecked __safec_nullable next_out;  /* next output byte should be put there */
 	uLong avail_out; /* remaining free space at next_out */
     uLong    total_out; /* total nb of bytes output so far */
 
-    char     *msg;      /* last error message, NULL if no error */
-    struct internal_state *state; /* not visible by applications */
+    char     *_Unchecked __safec_nullable msg;      /* last error message, NULL if no error */
+    struct internal_state *_Unchecked __safec_nullable state; /* not visible by applications */
 
-    void     *workspace; /* memory allocated for this stream */
+    void     *_Unchecked __safec_nullable workspace; /* memory allocated for this stream */
 
     int     data_type;  /* best guess about the data type: ascii or binary */
     uLong   adler;      /* adler32 value of the uncompressed data */

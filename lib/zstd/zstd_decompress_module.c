@@ -79,15 +79,22 @@ size_t zstd_free_ddict(zstd_ddict *ddict)
 }
 EXPORT_SYMBOL(zstd_free_ddict);
 
+__unsafe static __always_inline zstd_dctx *_Static
+zstd_null_dctx(void)
+{
+	return __unsafe_forge_single(zstd_dctx *, 0);
+}
+
+__unsafe static __always_inline zstd_dstream *_Static
+zstd_null_dstream(void)
+{
+	return __unsafe_forge_single(zstd_dstream *, 0);
+}
+
 zstd_dctx *zstd_init_dctx(void *workspace, size_t workspace_size)
 {
-	if (workspace == NULL) {
-#ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(zstd_dctx *, 0); }
-#else
-		return NULL;
-#endif
-	}
+	if (workspace == NULL)
+		return zstd_null_dctx();
 	return ZSTD_initStaticDCtx(workspace, workspace_size);
 }
 EXPORT_SYMBOL(zstd_init_dctx);
@@ -117,13 +124,8 @@ EXPORT_SYMBOL(zstd_dstream_workspace_bound);
 zstd_dstream *zstd_init_dstream(size_t max_window_size, void *workspace,
 	size_t workspace_size)
 {
-	if (workspace == NULL) {
-#ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(zstd_dstream *, 0); }
-#else
-		return NULL;
-#endif
-	}
+	if (workspace == NULL)
+		return zstd_null_dstream();
 	(void)max_window_size;
 	return ZSTD_initStaticDStream(workspace, workspace_size);
 }

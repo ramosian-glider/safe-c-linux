@@ -1073,9 +1073,9 @@ static void __init do_populate_rootfs(void *unused, async_cookie_t cookie)
 		bin_attr_initrd.size = initrd_end - initrd_start;
 		__unsafe {
 			bin_attr_initrd.private = __unsafe_forge_single(void *, initrd_start);
+			if (firmware_kobj && sysfs_create_bin_file(firmware_kobj, &bin_attr_initrd))
+				pr_err("Failed to create initrd sysfs file");
 		}
-		if (firmware_kobj && sysfs_create_bin_file(firmware_kobj, &bin_attr_initrd))
-			pr_err("Failed to create initrd sysfs file");
 	}
 	initrd_start = 0;
 	initrd_end = 0;

@@ -34,7 +34,7 @@ union unwind_task_id {
 
 struct unwind_task_info {
 	atomic_long_t		unwind_mask;
-	struct unwind_cache	*__safec_nullable cache;
+	struct unwind_cache	*_Unchecked __safec_nullable cache;
 	struct callback_head	work;
 	union unwind_task_id	id;
 };

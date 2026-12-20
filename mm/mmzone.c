@@ -15,18 +15,49 @@ struct pglist_data *first_online_pgdat(void)
 	return NODE_DATA(first_online_node);
 }
 
+__unsafe static __always_inline struct pglist_data *
+mmzone_null_pgdat(struct pglist_data *pgdat)
+{
+	(void)pgdat;
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct pglist_data *, 0);
+#else
+	return NULL;
+#endif
+}
+
 struct pglist_data *next_online_pgdat(struct pglist_data *pgdat)
 {
 	int nid = next_online_node(pgdat->node_id);
 
-	if (nid == MAX_NUMNODES) {
+	if (nid == MAX_NUMNODES)
+		return mmzone_null_pgdat(pgdat);
+	return NODE_DATA(nid);
+}
+
+__unsafe static __always_inline struct zone *mmzone_next_zone(struct zone *zone)
+{
+	pg_data_t *pgdat = zone->zone_pgdat;
+
+	if (zone < pgdat->node_zones + MAX_NR_ZONES - 1)
 #ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(struct pglist_data *, 0); }
+		zone = __unsafe_forge_single(struct zone *,
+					     (unsigned long)zone + sizeof(*zone));
 #else
-		return NULL;
+		zone++;
+#endif
+	else {
+		pgdat = next_online_pgdat(pgdat);
+		if (pgdat)
+			zone = pgdat->node_zones;
+		else
+#ifdef __SAFE_C__
+			zone = __unsafe_forge_single(struct zone *, 0);
+#else
+			zone = NULL;
 #endif
 	}
-	return NODE_DATA(nid);
+	return zone;
 }
 
 /*
@@ -34,38 +65,11 @@ struct pglist_data *next_online_pgdat(struct pglist_data *pgdat)
  */
 struct zone *next_zone(struct zone *zone)
 {
-	pg_data_t *pgdat = zone->zone_pgdat;
-
-#ifdef __SAFE_C__
-	__unsafe {
-		if (zone < pgdat->node_zones + MAX_NR_ZONES - 1)
-			zone = __unsafe_forge_single(struct zone *,
-						     (unsigned long)zone + sizeof(*zone));
-		else {
-			pgdat = next_online_pgdat(pgdat);
-			if (pgdat)
-				zone = pgdat->node_zones;
-			else
-				zone = __unsafe_forge_single(struct zone *, 0);
-		}
-		return zone;
-	}
-#else
-	if (zone < pgdat->node_zones + MAX_NR_ZONES - 1)
-		zone++;
-	else {
-		pgdat = next_online_pgdat(pgdat);
-		if (pgdat)
-			zone = pgdat->node_zones;
-		else
-			zone = NULL;
-	}
-	return zone;
-#endif
+	return mmzone_next_zone(zone);
 }
 
 /* A NULL zone terminates the zonelist, so it ends the search. */
-static inline bool zone_in_nodemask(const struct zone *zone,
+static inline bool zone_in_nodemask(const struct zone *__safec_nullable zone,
 				    const nodemask_t *nodes)
 {
 #ifdef CONFIG_NUMA
@@ -85,19 +89,6 @@ __next_zones_zonelist(struct zoneref *__safec_bidi_indexable z,
 	 * Find the next suitable zone to use for the allocation.
 	 * Only filter based on nodemask if it's set
 	 */
-#ifdef __SAFE_C__
-	__unsafe {
-		if (unlikely(nodes == NULL))
-			while (zonelist_zone_idx(z) > highest_zoneidx)
-				z = __unsafe_forge_single(struct zoneref *,
-							  (unsigned long)z + sizeof(*z));
-		else
-			while (zonelist_zone_idx(z) > highest_zoneidx ||
-			       !zone_in_nodemask(zonelist_zone(z), nodes))
-				z = __unsafe_forge_single(struct zoneref *,
-							  (unsigned long)z + sizeof(*z));
-	}
-#else
 	if (unlikely(nodes == NULL))
 		while (zonelist_zone_idx(z) > highest_zoneidx)
 			z++;
@@ -105,16 +96,20 @@ __next_zones_zonelist(struct zoneref *__safec_bidi_indexable z,
 		while (zonelist_zone_idx(z) > highest_zoneidx ||
 		       !zone_in_nodemask(zonelist_zone(z), nodes))
 			z++;
-#endif
 
 	return z;
+}
+
+__unsafe static __always_inline void mmzone_zero_lruvec(struct lruvec *lruvec)
+{
+	memset(lruvec, 0, sizeof(struct lruvec));
 }
 
 void lruvec_init(struct lruvec *lruvec)
 {
 	enum lru_list lru;
 
-	memset(lruvec, 0, sizeof(struct lruvec));
+	mmzone_zero_lruvec(lruvec);
 	spin_lock_init(&lruvec->lru_lock);
 	spin_lock_init(&lruvec->cost_lock);
 	zswap_lruvec_state_init(lruvec);

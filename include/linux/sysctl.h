@@ -34,6 +34,7 @@ struct completion;
 struct ctl_table;
 struct nsproxy;
 struct ctl_table_root;
+struct ctl_table_set;
 struct ctl_table_header;
 struct ctl_dir;
 
@@ -54,7 +55,7 @@ struct ctl_dir;
 #define SYSCTL_NEG_ONE			((void *)&sysctl_vals[11])
 
 #ifdef __SAFE_C__
-extern int sysctl_vals[12];
+extern int sysctl_vals __unsafe [12];
 #else
 extern const int sysctl_vals[];
 #endif
@@ -77,7 +78,7 @@ extern const int sysctl_vals[];
 #define SYSCTL_KERN_TO_USER(dir) (!dir)
 
 #ifdef __SAFE_C__
-extern unsigned long sysctl_long_vals[3];
+extern unsigned long sysctl_long_vals __unsafe [3];
 #else
 extern const unsigned long sysctl_long_vals[];
 #endif
@@ -214,19 +215,20 @@ struct ctl_table_poll {
 	wait_queue_head_t wait;
 };
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void *proc_sys_poll_event(struct ctl_table_poll *poll)
+{
+	return __unsafe_forge_single(void *, (unsigned long)atomic_read(&poll->event));
+}
+#pragma clang diagnostic pop
+#else
 static inline void *proc_sys_poll_event(struct ctl_table_poll *poll)
 {
-#ifdef __SAFE_C__
-	void *__single __ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(void *, (unsigned long)atomic_read(&poll->event));
-	}
-	return __ret;
-#else
 	return (void *)(unsigned long)atomic_read(&poll->event);
-#endif
 }
+#endif
 
 #define __CTL_TABLE_POLL_INITIALIZER(name) {				\
 	.event = ATOMIC_INIT(0),					\
@@ -235,21 +237,11 @@ static inline void *proc_sys_poll_event(struct ctl_table_poll *poll)
 #define DEFINE_CTL_TABLE_POLL(name)					\
 	struct ctl_table_poll name = __CTL_TABLE_POLL_INITIALIZER(name)
 
-/* A sysctl table is an array of struct ctl_table: */
-struct ctl_table {
-	const char *procname;		/* Text ID for /proc/sys */
-	void *__safec_nullable data;
-	int maxlen;
-	umode_t mode;
-	proc_handler *__safec_nullable proc_handler;	/* Callback for text formatting */
-	struct ctl_table_poll *__safec_nullable poll;
-	void *__safec_nullable extra1;
-	void *__safec_nullable extra2;
-} __randomize_layout;
+/* A sysctl table is an array of struct ctl_table (defined at EOF under legacy mode). */
 
 struct ctl_node {
 	struct rb_node node;
-	struct ctl_table_header *header;
+	struct ctl_table_header *_Unchecked header;
 };
 
 /**
@@ -272,7 +264,7 @@ struct ctl_table_header {
 	union {
 		struct {
 #endif
-			const struct ctl_table *ctl_table;
+			const struct ctl_table *_Unchecked ctl_table;
 			int ctl_table_size;
 			int used;
 			int count;
@@ -284,12 +276,12 @@ struct ctl_table_header {
 #else
 		struct rcu_head rcu;
 #endif
-	struct completion *unregistering;
-	const struct ctl_table *ctl_table_arg;
-	struct ctl_table_root *root;
-	struct ctl_table_set *set;
-	struct ctl_dir *parent;
-	struct ctl_node *node;
+	struct completion *_Unchecked unregistering;
+	const struct ctl_table *_Unchecked ctl_table_arg;
+	struct ctl_table_root *_Unchecked root;
+	struct ctl_table_set *_Unchecked set;
+	struct ctl_dir *_Unchecked parent;
+	struct ctl_node *_Unchecked node;
 	struct hlist_head inodes; /* head for proc_inode->sysctl_inodes */
 	enum {
 		SYSCTL_TABLE_TYPE_DEFAULT,
@@ -349,8 +341,8 @@ extern struct ctl_table_header *register_sysctl_mount_point(const char *path);
 void do_sysctl_args(void);
 bool sysctl_is_alias(char *param);
 
-extern int unaligned_enabled;
-extern int no_unaligned_warning;
+extern int unaligned_enabled __unsafe;
+extern int no_unaligned_warning __unsafe;
 
 #else /* CONFIG_SYSCTL */
 
@@ -389,5 +381,21 @@ static inline bool sysctl_is_alias(char *param)
 	return false;
 }
 #endif /* CONFIG_SYSCTL */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/* A sysctl table is an array of struct ctl_table: */
+struct ctl_table {
+	const char *procname;		/* Text ID for /proc/sys */
+	void *__safec_nullable data;
+	int maxlen;
+	umode_t mode;
+	proc_handler *__safec_nullable proc_handler;	/* Callback for text formatting */
+	struct ctl_table_poll *__safec_nullable poll;
+	void *__safec_nullable extra1;
+	void *__safec_nullable extra2;
+} __randomize_layout;
 
 #endif /* _LINUX_SYSCTL_H */

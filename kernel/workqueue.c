@@ -4969,11 +4969,12 @@ reflush:
 	if (!started || pwqs_nr_started(wq) != started) {
 		if (unlikely(!wq))
 			pr_warn("workqueue %s() isn't complete after %u tries\n",
-				__func__, flush_cnt);
+				(const char *__null_terminated)__func__, flush_cnt);
 		else if (++flush_cnt == 10 ||
 			 (flush_cnt % 100 == 0 && flush_cnt <= 1000))
 			pr_warn("workqueue %s: %s() isn't complete after %u tries\n",
-				wq_name_str(wq), __func__, flush_cnt);
+				wq_name_str(wq),
+				(const char *__null_terminated)__func__, flush_cnt);
 
 		mutex_unlock(&wq->mutex);
 		goto reflush;
@@ -6962,7 +6963,8 @@ void destroy_workqueue(struct workqueue_struct *wq)
 		raw_spin_lock_irq(&pwq->pool->lock);
 		if (WARN_ON(pwq_busy(pwq))) {
 			pr_warn("%s: %s has the following busy pwq\n",
-				__func__, wq_name_str(wq));
+				(const char *__null_terminated)__func__,
+				wq_name_str(wq));
 			show_pwq(pwq);
 			raw_spin_unlock_irq(&pwq->pool->lock);
 			mutex_unlock(&wq->mutex);

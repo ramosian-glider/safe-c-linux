@@ -239,7 +239,7 @@ extern void mce_unregister_decode_chain(struct notifier_block *nb);
 #include <linux/percpu.h>
 #include <linux/atomic.h>
 
-extern int mce_p5_enabled;
+__unsafe extern int mce_p5_enabled;
 
 #ifdef CONFIG_ARCH_HAS_COPY_MC
 extern void enable_copy_mc_fragile(void);
@@ -270,7 +270,6 @@ static inline int apei_smca_report_x86_error(struct cper_ia_proc_ctx *ctx_info,
 
 void mce_prep_record(struct mce_hw_err *err);
 void mce_log(struct mce_hw_err *err);
-DECLARE_PER_CPU(struct device *, mce_device);
 
 /* Maximum number of MCA banks per CPU. */
 #define MAX_NR_BANKS 64
@@ -324,12 +323,9 @@ static inline void mce_save_apei_thr_limit(u32 thr_limit) { }
 void do_machine_check(struct pt_regs *pt_regs);
 
 /*
- * Threshold handler
+ * Threshold handler & deferred error interrupt handler moved below under
+ * safe_c legacy mode because they are global function pointers.
  */
-extern void (*mce_threshold_vector)(void);
-
-/* Deferred error interrupt handler */
-extern void (*deferred_error_int_vector)(void);
 
 /*
  * Used by APEI to report memory error via /dev/mcelog
@@ -412,5 +408,12 @@ static inline void mce_amd_feature_init(struct cpuinfo_x86 *c)		{ }
 #endif
 
 unsigned long copy_mc_fragile_handle_tail(char *to, char *from, unsigned len);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+DECLARE_PER_CPU(struct device *, mce_device);
+extern void (*mce_threshold_vector)(void);
+extern void (*deferred_error_int_vector)(void);
 
 #endif /* _ASM_X86_MCE_H */

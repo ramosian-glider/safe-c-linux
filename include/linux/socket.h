@@ -11,6 +11,7 @@
 #include <uapi/linux/socket.h>
 
 struct file;
+struct msghdr;
 struct pid;
 struct cred;
 struct socket;
@@ -68,38 +69,12 @@ struct linger {
  *	belong in an obscure libc emulation or the bin.
  */
 
-struct msghdr {
-	void		*msg_name;	/* ptr to socket address structure */
-	int		msg_namelen;	/* size of socket address structure */
-
-	int		msg_inq;	/* output, data left in socket */
-
-	struct iov_iter	msg_iter;	/* data */
-
-	/*
-	 * Ancillary data. msg_control_user is the user buffer used for the
-	 * recv* side when msg_control_is_user is set, msg_control is the kernel
-	 * buffer used for all other cases.
-	 */
-	union {
-		void		*msg_control;
-		void __user	*msg_control_user;
-	};
-	bool		msg_control_is_user : 1;
-	bool		msg_get_inq : 1;/* return INQ after receive */
-	unsigned int	msg_flags;	/* flags on received message */
-	__kernel_size_t	msg_controllen;	/* ancillary data buffer length */
-	struct ubuf_info *msg_ubuf;
-	int (*sg_from_iter)(struct sk_buff *skb,
-			    struct iov_iter *from, size_t length);
-};
-
 struct user_msghdr {
-	void		__user *msg_name;	/* ptr to socket address structure */
+	void		__user *_Unchecked msg_name;	/* ptr to socket address structure */
 	int		msg_namelen;		/* size of socket address structure */
-	struct iovec	__user *msg_iov;	/* scatter/gather array */
+	struct iovec	__user *_Unchecked msg_iov;	/* scatter/gather array */
 	__kernel_size_t	msg_iovlen;		/* # elements in msg_iov */
-	void		__user *msg_control;	/* ancillary data */
+	void		__user *_Unchecked msg_control;	/* ancillary data */
 	__kernel_size_t	msg_controllen;		/* ancillary data buffer length */
 	unsigned int	msg_flags;		/* flags on received message */
 };
@@ -151,61 +126,6 @@ struct cmsghdr {
 	for (cmsg = CMSG_FIRSTHDR(msg); \
 	     cmsg; \
 	     cmsg = CMSG_NXTHDR(msg, cmsg))
-
-/*
- *	Get the next cmsg header
- *
- *	PLEASE, do not touch this function. If you think, that it is
- *	incorrect, grep kernel sources and think about consequences
- *	before trying to improve it.
- *
- *	Now it always returns valid, not truncated ancillary object
- *	HEADER. But caller still MUST check, that cmsg->cmsg_len is
- *	inside range, given by msg->msg_controllen before using
- *	ancillary object DATA.				--ANK (980731)
- */
-
-#ifdef __SAFE_C__
-__unsafe static inline struct cmsghdr *__safec_nullable __cmsg_nxthdr(void *__ctl, __kernel_size_t __size,
-							      struct cmsghdr *__cmsg)
-{
-	struct cmsghdr *__ptr;
-
-	__ptr = __unsafe_forge_single(struct cmsghdr *,
-		(unsigned long)__cmsg + CMSG_ALIGN(__cmsg->cmsg_len));
-	if ((unsigned long)((char *)(__ptr + 1) - (char *)__ctl) > __size)
-		return (struct cmsghdr *__safec_nullable)0;
-
-	return __ptr;
-}
-
-static inline struct cmsghdr *__safec_nullable cmsg_nxthdr(struct msghdr *__msg, struct cmsghdr *__cmsg)
-{
-	return __cmsg_nxthdr(__msg->msg_control, __msg->msg_controllen, __cmsg);
-}
-#else
-static inline struct cmsghdr * __cmsg_nxthdr(void *__ctl, __kernel_size_t __size,
-					       struct cmsghdr *__cmsg)
-{
-	struct cmsghdr * __ptr;
-
-	__ptr = (struct cmsghdr*)(((unsigned char *) __cmsg) +  CMSG_ALIGN(__cmsg->cmsg_len));
-	if ((unsigned long)((char*)(__ptr+1) - (char *) __ctl) > __size)
-		return (struct cmsghdr *)0;
-
-	return __ptr;
-}
-
-static inline struct cmsghdr * cmsg_nxthdr (struct msghdr *__msg, struct cmsghdr *__cmsg)
-{
-	return __cmsg_nxthdr(__msg->msg_control, __msg->msg_controllen, __cmsg);
-}
-#endif
-
-static inline size_t msg_data_left(const struct msghdr *msg)
-{
-	return iov_iter_count(&msg->msg_iter);
-}
 
 /* "Socket"-level control message types: */
 
@@ -461,9 +381,6 @@ extern long __sys_recvmsg_sock(struct socket *sock, struct msghdr *msg,
 			       struct user_msghdr __user *umsg,
 			       struct sockaddr __user *uaddr,
 			       unsigned int flags);
-extern int __copy_msghdr(struct msghdr *kmsg,
-			 struct user_msghdr *umsg,
-			 struct sockaddr __user **save_addr);
 
 /* helpers which do the actual work for syscalls */
 extern int __sys_recvfrom(int fd, void __user *ubuf, size_t size,
@@ -498,4 +415,94 @@ extern int __sys_socketpair(int family, int type, int protocol,
 			    int __user *usockvec);
 extern int __sys_shutdown_sock(struct socket *sock, int how);
 extern int __sys_shutdown(int fd, int how);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct msghdr {
+	void		*msg_name;	/* ptr to socket address structure */
+	int		msg_namelen;	/* size of socket address structure */
+
+	int		msg_inq;	/* output, data left in socket */
+
+	struct iov_iter	msg_iter;	/* data */
+
+	/*
+	 * Ancillary data. msg_control_user is the user buffer used for the
+	 * recv* side when msg_control_is_user is set, msg_control is the kernel
+	 * buffer used for all other cases.
+	 */
+	union {
+		void		*msg_control;
+		void __user	*msg_control_user;
+	};
+	bool		msg_control_is_user : 1;
+	bool		msg_get_inq : 1;/* return INQ after receive */
+	unsigned int	msg_flags;	/* flags on received message */
+	__kernel_size_t	msg_controllen;	/* ancillary data buffer length */
+	struct ubuf_info *msg_ubuf;
+	int (*sg_from_iter)(struct sk_buff *skb,
+			    struct iov_iter *from, size_t length);
+};
+
+/*
+ *	Get the next cmsg header
+ *
+ *	PLEASE, do not touch this function. If you think, that it is
+ *	incorrect, grep kernel sources and think about consequences
+ *	before trying to improve it.
+ *
+ *	Now it always returns valid, not truncated ancillary object
+ *	HEADER. But caller still MUST check, that cmsg->cmsg_len is
+ *	inside range, given by msg->msg_controllen before using
+ *	ancillary object DATA.				--ANK (980731)
+ */
+
+#ifdef __SAFE_C__
+__unsafe static inline struct cmsghdr *__safec_nullable __cmsg_nxthdr(void *__ctl, __kernel_size_t __size,
+							      struct cmsghdr *__cmsg)
+{
+	struct cmsghdr *__ptr;
+
+	__ptr = __unsafe_forge_single(struct cmsghdr *,
+		(unsigned long)__cmsg + CMSG_ALIGN(__cmsg->cmsg_len));
+	if ((unsigned long)((char *)(__ptr + 1) - (char *)__ctl) > __size)
+		return (struct cmsghdr *__safec_nullable)0;
+
+	return __ptr;
+}
+
+static inline struct cmsghdr *__safec_nullable cmsg_nxthdr(struct msghdr *__msg, struct cmsghdr *__cmsg)
+{
+	return __cmsg_nxthdr(__msg->msg_control, __msg->msg_controllen, __cmsg);
+}
+#else
+static inline struct cmsghdr * __cmsg_nxthdr(void *__ctl, __kernel_size_t __size,
+					       struct cmsghdr *__cmsg)
+{
+	struct cmsghdr * __ptr;
+
+	__ptr = (struct cmsghdr*)(((unsigned char *) __cmsg) +  CMSG_ALIGN(__cmsg->cmsg_len));
+	if ((unsigned long)((char*)(__ptr+1) - (char *) __ctl) > __size)
+		return (struct cmsghdr *)0;
+
+	return __ptr;
+}
+
+static inline struct cmsghdr * cmsg_nxthdr (struct msghdr *__msg, struct cmsghdr *__cmsg)
+{
+	return __cmsg_nxthdr(__msg->msg_control, __msg->msg_controllen, __cmsg);
+}
+#endif
+
+static inline size_t msg_data_left(const struct msghdr *msg)
+{
+	return iov_iter_count(&msg->msg_iter);
+}
+
+extern int __copy_msghdr(struct msghdr *kmsg,
+			 struct user_msghdr *umsg,
+			 struct sockaddr __user **save_addr);
+
 #endif /* _LINUX_SOCKET_H */

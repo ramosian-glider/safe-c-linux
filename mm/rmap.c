@@ -712,7 +712,8 @@ static void anon_vma_ctor(void *data)
 	init_rwsem(&anon_vma->rwsem);
 #endif
 	atomic_set(&anon_vma->refcount, 0);
-	anon_vma->rb_root = RB_ROOT_CACHED;
+	anon_vma->rb_root.rb_root.rb_node = NULL;
+	anon_vma->rb_root.rb_leftmost = NULL;
 }
 
 void __init anon_vma_init(void)

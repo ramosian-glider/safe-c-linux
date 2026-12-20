@@ -35,6 +35,12 @@
  */
 #include <linux/flex_proportions.h>
 
+__unsafe static __always_inline void
+fprop_write_seqcount_end(seqcount_t *s)
+{
+	write_seqcount_end(s);
+}
+
 int fprop_global_init(struct fprop_global *p, gfp_t gfp)
 {
 	int err;
@@ -78,7 +84,7 @@ bool fprop_new_period(struct fprop_global *p, int periods)
 	/* Use addition to avoid losing events happening between sum and set */
 	percpu_counter_add(&p->events, -events);
 	p->period += periods;
-	write_seqcount_end(&p->sequence);
+	fprop_write_seqcount_end(&p->sequence);
 	local_irq_restore(flags);
 
 	return true;

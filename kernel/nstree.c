@@ -84,7 +84,7 @@ void ns_tree_node_init(struct ns_tree_node *node)
  */
 void ns_tree_root_init(struct ns_tree_root *root)
 {
-	root->ns_rb = RB_ROOT;
+	root->ns_rb.rb_node = NULL;
 	INIT_LIST_HEAD(&root->ns_list_head);
 }
 

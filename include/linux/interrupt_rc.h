@@ -21,17 +21,26 @@
 /* Per-CPU interrupt disabling state for local_interrupt_{disable,enable}(). */
 DECLARE_PER_CPU(unsigned long, local_interrupt_disable_state);
 
-static __always_inline void __local_interrupt_save_state(unsigned long flags)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+
+__unsafe static __always_inline void __local_interrupt_save_state(unsigned long flags)
 {
 	raw_cpu_write(local_interrupt_disable_state, flags);
 }
 
-static __always_inline void __local_interrupt_enable(void)
+__unsafe static __always_inline void __local_interrupt_enable(void)
 {
 	unsigned long flags = raw_cpu_read(local_interrupt_disable_state);
 
 	local_irq_restore(flags);
 }
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 #ifndef INSTANTIATE_EXPORTED_INTERRUPT_DISABLE
 static __always_inline void _local_interrupt_save_state(unsigned long flags)

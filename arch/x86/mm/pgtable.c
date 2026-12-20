@@ -18,10 +18,79 @@ pgtable_t __safec_nullable pte_alloc_one(struct mm_struct *mm)
 	return __pte_alloc_one(mm, GFP_PGTABLE_USER);
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct ptdesc *
+__safec_pgtable_page_ptdesc(struct page *page)
+{
+	return page_ptdesc(page);
+}
+
+__unsafe static __always_inline struct ptdesc *
+__safec_pgtable_pmd_ptdesc(pmd_t *pmdp)
+{
+	return page_ptdesc(pmd_page(*pmdp));
+}
+
+__unsafe static __always_inline pgd_t *__bidi_indexable
+__safec_pgd_array(pgd_t *pgd)
+{
+	return __unsafe_forge_bidi_indexable(pgd_t *, pgd,
+					     PTRS_PER_PGD * sizeof(pgd_t));
+}
+
+__unsafe static __always_inline pmd_t *
+__safec_pgd_page_pmd(pgd_t pgd)
+{
+	return __unsafe_forge_single(pmd_t *, pgd_page_vaddr(pgd));
+}
+
+__unsafe static __always_inline void
+__safec_copy_pmd_table(pmd_t *dst, pgd_t pgd)
+{
+	pmd_t *__bidi_indexable d =
+		__unsafe_forge_bidi_indexable(pmd_t *, dst, sizeof(pmd_t) * PTRS_PER_PMD);
+	pmd_t *__bidi_indexable s =
+		__unsafe_forge_bidi_indexable(pmd_t *, pgd_page_vaddr(pgd),
+					      sizeof(pmd_t) * PTRS_PER_PMD);
+	memcpy(d, s, sizeof(pmd_t) * PTRS_PER_PMD);
+}
+
+__unsafe static __always_inline bool
+__safec_ptep_test_and_clear_young(pte_t *ptep)
+{
+	return test_and_clear_bit(_PAGE_BIT_ACCESSED,
+				  (unsigned long *)&ptep->pte);
+}
+
+__unsafe static __always_inline void __safec_pgtable_bug(void)
+{
+	BUG();
+}
+
+__unsafe static __always_inline void
+__safec_set_pud_pte(pud_t *pud, pte_t pte)
+{
+	set_pte((pte_t *)pud, pte);
+}
+
+__unsafe static __always_inline void
+__safec_set_pmd_pte(pmd_t *pmd, pte_t pte)
+{
+	set_pte((pte_t *)pmd, pte);
+}
+#pragma clang diagnostic pop
+#endif
+
 void ___pte_free_tlb(struct mmu_gather *tlb, struct page *pte)
 {
 	paravirt_release_pte(page_to_pfn(pte));
+#ifdef __SAFE_C__
+	tlb_remove_ptdesc(tlb, __safec_pgtable_page_ptdesc(pte));
+#else
 	tlb_remove_ptdesc(tlb, page_ptdesc(pte));
+#endif
 }
 
 #if CONFIG_PGTABLE_LEVELS > 2
@@ -84,12 +153,7 @@ static void pgd_ctor(struct mm_struct *mm, pgd_t *pgd)
 	/* PAE preallocates all its PMDs.  No cloning needed. */
 	if (!IS_ENABLED(CONFIG_X86_PAE)) {
 #ifdef __SAFE_C__
-		pgd_t *__bidi_indexable p;
-
-		__unsafe {
-			p = __unsafe_forge_bidi_indexable(pgd_t *, pgd,
-							  PTRS_PER_PGD * sizeof(pgd_t));
-		}
+		pgd_t *__bidi_indexable p = __safec_pgd_array(pgd);
 		clone_pgd_range(p + KERNEL_PGD_BOUNDARY,
 				swapper_pg_dir + KERNEL_PGD_BOUNDARY,
 				KERNEL_PGD_PTRS);
@@ -160,15 +224,62 @@ void pud_populate(struct mm_struct *mm, pud_t *pudp, pmd_t *pmd)
 #define MAX_PREALLOCATED_USER_PMDS 0
 #endif	/* CONFIG_X86_PAE */
 
-static void free_pmds(struct mm_struct *mm,
-		      pmd_t *__safec_nullable *__safec_counted_by(count) pmds,
-		      int count)
+struct pgtable_pmd_vec {
+	unsigned long pmds_addr;
+	int count;
+};
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void
+__safec_init_pmd_vec(struct pgtable_pmd_vec *vec, void *_Unchecked pmds,
+		     int count)
+{
+	vec->pmds_addr = (unsigned long)pmds;
+	vec->count = count;
+}
+#pragma clang diagnostic pop
+#else
+static inline void
+__safec_init_pmd_vec(struct pgtable_pmd_vec *vec, void *pmds, int count)
+{
+	vec->pmds_addr = (unsigned long)pmds;
+	vec->count = count;
+}
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline pmd_t *__safec_nullable
+pgtable_vec_get(const struct pgtable_pmd_vec *vec, int i)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(pmd_t *,
+		((pmd_t *_Unchecked __safec_nullable *)(void *)vec->pmds_addr)[i]);
+#else
+	return ((pmd_t *__safec_nullable *)(void *)vec->pmds_addr)[i];
+#endif
+}
+
+__unsafe static inline void
+pgtable_vec_set(struct pgtable_pmd_vec *vec, int i, pmd_t *__safec_nullable pmd)
+{
+	((pmd_t *__safec_nullable *)(void *)vec->pmds_addr)[i] = pmd;
+}
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
+
+static void free_pmds(struct mm_struct *mm, struct pgtable_pmd_vec *vec)
 {
 	int i;
 	struct ptdesc *ptdesc;
 
-	for (i = 0; i < count; i++) {
-		pmd_t *__safec_nullable pmd = pmds[i];
+	for (i = 0; i < vec->count; i++) {
+		pmd_t *__safec_nullable pmd = pgtable_vec_get(vec, i);
 
 		if (pmd) {
 			ptdesc = virt_to_ptdesc(pmd);
@@ -185,9 +296,7 @@ __unsafe static inline pmd_t *ptdesc_pmd(struct ptdesc *ptdesc)
 	return ptdesc_address(ptdesc);
 }
 
-static int preallocate_pmds(struct mm_struct *mm,
-			    pmd_t *__safec_nullable *__safec_counted_by(count) pmds,
-			    int count)
+static int preallocate_pmds(struct mm_struct *mm, struct pgtable_pmd_vec *vec)
 {
 	int i;
 	bool failed = false;
@@ -197,7 +306,7 @@ static int preallocate_pmds(struct mm_struct *mm,
 		gfp &= ~__GFP_ACCOUNT;
 	gfp &= ~__GFP_HIGHMEM;
 
-	for (i = 0; i < count; i++) {
+	for (i = 0; i < vec->count; i++) {
 		pmd_t *__single __safec_nullable pmd = NULL;
 		struct ptdesc *ptdesc = pagetable_alloc(gfp, 0);
 
@@ -213,11 +322,11 @@ static int preallocate_pmds(struct mm_struct *mm,
 			pmd = ptdesc_pmd(ptdesc);
 		}
 
-		pmds[i] = pmd;
+		pgtable_vec_set(vec, i, pmd);
 	}
 
 	if (failed) {
-		free_pmds(mm, pmds, count);
+		free_pmds(mm, vec);
 		return -ENOMEM;
 	}
 
@@ -236,9 +345,7 @@ static void mop_up_one_pmd(struct mm_struct *mm, pgd_t *pgdp)
 
 	if (pgd_val(pgd) != 0) {
 #ifdef __SAFE_C__
-		pmd_t *__single pmd;
-
-		__unsafe { pmd = __unsafe_forge_single(pmd_t *, pgd_page_vaddr(pgd)); }
+		pmd_t *__single pmd = __safec_pgd_page_pmd(pgd);
 #else
 		pmd_t *pmd = (pmd_t *)pgd_page_vaddr(pgd);
 #endif
@@ -255,12 +362,7 @@ static void pgd_mop_up_pmds(struct mm_struct *mm, pgd_t *pgdp)
 {
 	int i;
 #ifdef __SAFE_C__
-	pgd_t *__bidi_indexable kpgdp;
-
-	__unsafe {
-		kpgdp = __unsafe_forge_bidi_indexable(pgd_t *, pgdp,
-						      PTRS_PER_PGD * sizeof(pgd_t));
-	}
+	pgd_t *__bidi_indexable kpgdp = __safec_pgd_array(pgdp);
 	for (i = 0; i < PREALLOCATED_PMDS; i++)
 		mop_up_one_pmd(mm, &kpgdp[i]);
 #else
@@ -281,7 +383,7 @@ static void pgd_mop_up_pmds(struct mm_struct *mm, pgd_t *pgdp)
 }
 
 static void pgd_prepopulate_pmd(struct mm_struct *mm, pgd_t *pgd,
-				pmd_t *__safec_nullable *__safec_counted_by(PREALLOCATED_PMDS) pmds)
+				struct pgtable_pmd_vec *vec)
 {
 	p4d_t *p4d;
 	pud_t *pud;
@@ -291,7 +393,7 @@ static void pgd_prepopulate_pmd(struct mm_struct *mm, pgd_t *pgd,
 	pud = pud_offset(p4d, 0);
 
 	for (i = 0; i < PREALLOCATED_PMDS; i++, pud++) {
-		pmd_t *__safec_nullable pmd = pmds[i];
+		pmd_t *__safec_nullable pmd = pgtable_vec_get(vec, i);
 
 		if (!pmd) {
 			WARN_ON_ONCE(1);
@@ -300,17 +402,7 @@ static void pgd_prepopulate_pmd(struct mm_struct *mm, pgd_t *pgd,
 
 		if (i >= KERNEL_PGD_BOUNDARY) {
 #ifdef __SAFE_C__
-			pmd_t *__bidi_indexable dst;
-			pmd_t *__bidi_indexable src;
-
-			__unsafe {
-				dst = __unsafe_forge_bidi_indexable(pmd_t *, pmd,
-								    sizeof(pmd_t) * PTRS_PER_PMD);
-				src = __unsafe_forge_bidi_indexable(pmd_t *,
-								    pgd_page_vaddr(swapper_pg_dir[i]),
-								    sizeof(pmd_t) * PTRS_PER_PMD);
-			}
-			memcpy(dst, src, sizeof(pmd_t) * PTRS_PER_PMD);
+			__safec_copy_pmd_table(pmd, swapper_pg_dir[i]);
 #else
 			memcpy(pmd, (pmd_t *)pgd_page_vaddr(swapper_pg_dir[i]),
 			       sizeof(pmd_t) * PTRS_PER_PMD);
@@ -323,7 +415,7 @@ static void pgd_prepopulate_pmd(struct mm_struct *mm, pgd_t *pgd,
 
 #ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION
 static void pgd_prepopulate_user_pmd(struct mm_struct *mm,
-				     pgd_t *k_pgd, pmd_t *pmds[])
+				     pgd_t *k_pgd, struct pgtable_pmd_vec *vec)
 {
 	pgd_t *s_pgd = kernel_to_user_pgdp(swapper_pg_dir);
 	pgd_t *u_pgd = kernel_to_user_pgdp(k_pgd);
@@ -338,7 +430,7 @@ static void pgd_prepopulate_user_pmd(struct mm_struct *mm,
 	u_pud += KERNEL_PGD_BOUNDARY;
 
 	for (i = 0; i < PREALLOCATED_USER_PMDS; i++, u_pud++, s_pgd++) {
-		pmd_t *pmd = pmds[i];
+		pmd_t *pmd = pgtable_vec_get(vec, i);
 
 		memcpy(pmd, (pmd_t *)pgd_page_vaddr(*s_pgd),
 		       sizeof(pmd_t) * PTRS_PER_PMD);
@@ -350,7 +442,7 @@ static void pgd_prepopulate_user_pmd(struct mm_struct *mm,
 #else
 static void pgd_prepopulate_user_pmd(struct mm_struct *mm,
 				     pgd_t *k_pgd,
-				     pmd_t *__safec_nullable *__safec_counted_by(PREALLOCATED_USER_PMDS) pmds)
+				     struct pgtable_pmd_vec *vec)
 {
 }
 #endif
@@ -371,11 +463,24 @@ static inline void _pgd_free(struct mm_struct *mm, pgd_t *pgd)
 	__pgd_free(mm, pgd);
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 pgd_t *__safec_nullable pgd_alloc(struct mm_struct *mm)
 {
 	pgd_t *pgd;
 	pmd_t *__safec_nullable u_pmds[MAX_PREALLOCATED_USER_PMDS];
 	pmd_t *__safec_nullable pmds[PREALLOCATED_PMDS];
+	struct pgtable_pmd_vec pmds_vec = { 0 };
+	struct pgtable_pmd_vec u_pmds_vec = { 0 };
+
+	if (sizeof(pmds) != 0)
+		__safec_init_pmd_vec(&pmds_vec, pmds, PREALLOCATED_PMDS);
+	if (sizeof(u_pmds) != 0)
+		__safec_init_pmd_vec(&u_pmds_vec, u_pmds,
+				     PREALLOCATED_USER_PMDS);
 
 	pgd = _pgd_alloc(mm);
 
@@ -385,11 +490,11 @@ pgd_t *__safec_nullable pgd_alloc(struct mm_struct *mm)
 	mm->pgd = pgd;
 
 	if (sizeof(pmds) != 0 &&
-			preallocate_pmds(mm, pmds, PREALLOCATED_PMDS) != 0)
+			preallocate_pmds(mm, &pmds_vec) != 0)
 		goto out_free_pgd;
 
 	if (sizeof(u_pmds) != 0 &&
-			preallocate_pmds(mm, u_pmds, PREALLOCATED_USER_PMDS) != 0)
+			preallocate_pmds(mm, &u_pmds_vec) != 0)
 		goto out_free_pmds;
 
 	if (paravirt_pgd_alloc(mm) != 0)
@@ -404,10 +509,10 @@ pgd_t *__safec_nullable pgd_alloc(struct mm_struct *mm)
 
 	pgd_ctor(mm, pgd);
 	if (sizeof(pmds) != 0)
-		pgd_prepopulate_pmd(mm, pgd, pmds);
+		pgd_prepopulate_pmd(mm, pgd, &pmds_vec);
 
 	if (sizeof(u_pmds) != 0)
-		pgd_prepopulate_user_pmd(mm, pgd, u_pmds);
+		pgd_prepopulate_user_pmd(mm, pgd, &u_pmds_vec);
 
 	spin_unlock(&pgd_lock);
 
@@ -415,15 +520,18 @@ pgd_t *__safec_nullable pgd_alloc(struct mm_struct *mm)
 
 out_free_user_pmds:
 	if (sizeof(u_pmds) != 0)
-		free_pmds(mm, u_pmds, PREALLOCATED_USER_PMDS);
+		free_pmds(mm, &u_pmds_vec);
 out_free_pmds:
 	if (sizeof(pmds) != 0)
-		free_pmds(mm, pmds, PREALLOCATED_PMDS);
+		free_pmds(mm, &pmds_vec);
 out_free_pgd:
 	_pgd_free(mm, pgd);
 out:
 	return NULL;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 void pgd_free(struct mm_struct *mm, pgd_t *pgd)
 {
@@ -500,22 +608,55 @@ bool ptep_test_and_clear_young(struct vm_area_struct *vma,
 {
 	bool ret = false;
 
-	if (pte_young(*ptep))
+	if (pte_young(*ptep)) {
+#ifdef __SAFE_C__
+		ret = __safec_ptep_test_and_clear_young(ptep);
+#else
 		ret = test_and_clear_bit(_PAGE_BIT_ACCESSED,
 					 (unsigned long *) &ptep->pte);
+#endif
+	}
 
 	return ret;
 }
 
 #if defined(CONFIG_TRANSPARENT_HUGEPAGE) || defined(CONFIG_ARCH_HAS_NONLEAF_PMD_YOUNG)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline bool
+__safec_pmdp_test_and_clear_young(pmd_t *pmdp)
+{
+	return test_and_clear_bit(_PAGE_BIT_ACCESSED, (unsigned long *)pmdp);
+}
+
+__unsafe static __always_inline bool
+__safec_pudp_test_and_clear_young(pud_t *pudp)
+{
+	return test_and_clear_bit(_PAGE_BIT_ACCESSED, (unsigned long *)pudp);
+}
+#pragma clang diagnostic pop
+#else
+static __always_inline bool
+__safec_pmdp_test_and_clear_young(pmd_t *pmdp)
+{
+	return test_and_clear_bit(_PAGE_BIT_ACCESSED, (unsigned long *)pmdp);
+}
+
+static __always_inline bool
+__safec_pudp_test_and_clear_young(pud_t *pudp)
+{
+	return test_and_clear_bit(_PAGE_BIT_ACCESSED, (unsigned long *)pudp);
+}
+#endif
+
 bool pmdp_test_and_clear_young(struct vm_area_struct *vma,
 		unsigned long addr, pmd_t *pmdp)
 {
 	bool ret = false;
 
 	if (pmd_young(*pmdp))
-		ret = test_and_clear_bit(_PAGE_BIT_ACCESSED,
-					 (unsigned long *)pmdp);
+		ret = __safec_pmdp_test_and_clear_young(pmdp);
 
 	return ret;
 }
@@ -528,8 +669,7 @@ bool pudp_test_and_clear_young(struct vm_area_struct *vma,
 	bool ret = false;
 
 	if (pud_young(*pudp))
-		ret = test_and_clear_bit(_PAGE_BIT_ACCESSED,
-					 (unsigned long *)pudp);
+		ret = __safec_pudp_test_and_clear_young(pudp);
 
 	return ret;
 }
@@ -627,7 +767,11 @@ void __native_set_fixmap(enum fixed_addresses idx, pte_t pte)
 #endif
 
 	if (idx >= __end_of_fixed_addresses) {
+#ifdef __SAFE_C__
+		__safec_pgtable_bug();
+#else
 		BUG();
+#endif
 		return;
 	}
 	set_pte_vaddr(address, pte);
@@ -696,9 +840,15 @@ int pud_set_huge(pud_t *pud, phys_addr_t addr, pgprot_t prot)
 	if (pud_present(*pud) && !pud_leaf(*pud))
 		return 0;
 
+#ifdef __SAFE_C__
+	__safec_set_pud_pte(pud, pfn_pte(
+		(u64)addr >> PAGE_SHIFT,
+		__pgprot(protval_4k_2_large(pgprot_val(prot)) | _PAGE_PSE)));
+#else
 	set_pte((pte_t *)pud, pfn_pte(
 		(u64)addr >> PAGE_SHIFT,
 		__pgprot(protval_4k_2_large(pgprot_val(prot)) | _PAGE_PSE)));
+#endif
 
 	return 1;
 }
@@ -720,7 +870,7 @@ int pmd_set_huge(pmd_t *pmd, phys_addr_t addr, pgprot_t prot)
 	mtrr_type_lookup(addr, addr + PMD_SIZE, &uniform);
 	if (!uniform) {
 		pr_warn_once("%s: Cannot satisfy [mem %#010llx-%#010llx] with a huge-page mapping due to MTRR override.\n",
-			     __func__, addr, addr + PMD_SIZE);
+			     (const char *__null_terminated)__func__, addr, addr + PMD_SIZE);
 		return 0;
 	}
 
@@ -728,9 +878,15 @@ int pmd_set_huge(pmd_t *pmd, phys_addr_t addr, pgprot_t prot)
 	if (pmd_present(*pmd) && !pmd_leaf(*pmd))
 		return 0;
 
+#ifdef __SAFE_C__
+	__safec_set_pmd_pte(pmd, pfn_pte(
+		(u64)addr >> PAGE_SHIFT,
+		__pgprot(protval_4k_2_large(pgprot_val(prot)) | _PAGE_PSE)));
+#else
 	set_pte((pte_t *)pmd, pfn_pte(
 		(u64)addr >> PAGE_SHIFT,
 		__pgprot(protval_4k_2_large(pgprot_val(prot)) | _PAGE_PSE)));
+#endif
 
 	return 1;
 }
@@ -794,7 +950,11 @@ int pud_free_pmd_page(pud_t *pud, unsigned long addr)
 
 	for (i = 0; i < PTRS_PER_PMD; i++) {
 		if (!pmd_none(pmd[i])) {
+#ifdef __SAFE_C__
+			pt = __safec_pgtable_pmd_ptdesc(&pmd[i]);
+#else
 			pt = page_ptdesc(pmd_page(pmd[i]));
+#endif
 			pagetable_dtor_free(pt);
 		}
 	}
@@ -816,7 +976,11 @@ int pmd_free_pte_page(pmd_t *pmd, unsigned long addr)
 {
 	struct ptdesc *pt;
 
+#ifdef __SAFE_C__
+	pt = __safec_pgtable_pmd_ptdesc(pmd);
+#else
 	pt = page_ptdesc(pmd_page(*pmd));
+#endif
 	pmd_clear(pmd);
 
 	/* INVLPG to clear all paging-structure caches */

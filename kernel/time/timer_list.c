@@ -98,7 +98,7 @@ next_one:
 	if (curr) {
 
 		timer = container_of(curr, struct hrtimer, node);
-		tmp = *timer;
+		__unsafe { tmp = *timer; }
 		raw_spin_unlock_irqrestore(&base->cpu_base->lock, flags);
 
 		print_timer(m, timer, &tmp, i, now);

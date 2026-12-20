@@ -127,23 +127,21 @@ void check_cpufeature_deps(struct cpuinfo_x86 *c);
  * it to manifest the address of boot_cpu_data in a register, fouling
  * the mainline (post-initialization) code.
  */
-static __always_inline bool __static_cpu_has(u16 bit)
+__unsafe static __always_inline bool __static_cpu_has(u16 bit)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		asm goto(ALTERNATIVE_TERNARY("jmp 6f", %c[feature], "", "jmp %l[t_no]")
-			".pushsection .altinstr_aux,\"ax\"\n"
-			"6:\n"
-			ANNOTATE_DATA_SPECIAL "\n"
-			" testb %[bitnum], %a[cap_byte]\n"
-			" jnz %l[t_yes]\n"
-			" jmp %l[t_no]\n"
-			".popsection\n"
-			 : : [feature]  "i" (bit),
-			     [bitnum]   "i" (1 << (bit & 7)),
-			     [cap_byte] "i" ((const char *__unsafe_indexable)boot_cpu_data.x86_capability + (bit >> 3))
-			 : : t_yes, t_no);
-	}
+	asm goto(ALTERNATIVE_TERNARY("jmp 6f", %c[feature], "", "jmp %l[t_no]")
+		".pushsection .altinstr_aux,\"ax\"\n"
+		"6:\n"
+		ANNOTATE_DATA_SPECIAL "\n"
+		" testb %[bitnum], %a[cap_byte]\n"
+		" jnz %l[t_yes]\n"
+		" jmp %l[t_no]\n"
+		".popsection\n"
+		 : : [feature]  "i" (bit),
+		     [bitnum]   "i" (1 << (bit & 7)),
+		     [cap_byte] "i" ((const char *__unsafe_indexable)boot_cpu_data.x86_capability + (bit >> 3))
+		 : : t_yes, t_no);
 #else
 	asm goto(ALTERNATIVE_TERNARY("jmp 6f", %c[feature], "", "jmp %l[t_no]")
 		".pushsection .altinstr_aux,\"ax\"\n"

@@ -4,7 +4,7 @@
 
 #include <asm/setup.h>
 
-extern char builtin_cmdline[COMMAND_LINE_SIZE];
+__unsafe extern char builtin_cmdline[COMMAND_LINE_SIZE];
 
 int cmdline_find_option_bool(const char *__safec_counted_by_or_null(COMMAND_LINE_SIZE) cmdline_ptr,
 			     const char *option);

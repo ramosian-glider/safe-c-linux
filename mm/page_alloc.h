@@ -64,43 +64,6 @@
 #define ALLOC_MASK_ATOMIC (ALLOC_NON_BLOCK|ALLOC_MIN_RESERVE)
 
 /*
- * Structure for holding the mostly immutable allocation parameters passed
- * between functions involved in allocations, including the alloc_pages*
- * family of functions.
- *
- * nodemask, migratetype and highest_zoneidx are initialized only once in
- * __alloc_pages() and then never change.
- *
- * zonelist, preferred_zone and highest_zoneidx are set first in
- * __alloc_pages() for the fast path, and might be later changed
- * in __alloc_pages_slowpath(). All other functions pass the whole structure
- * by a const pointer.
- */
-struct alloc_context {
-	struct zonelist *zonelist;
-	const nodemask_t *__safec_nullable nodemask;
-	struct zoneref *preferred_zoneref;
-	int migratetype;
-
-	/*
-	 * highest_zoneidx represents highest usable zone index of
-	 * the allocation request. Due to the nature of the zone,
-	 * memory on lower zone than the highest_zoneidx will be
-	 * protected by lowmem_reserve[highest_zoneidx].
-	 *
-	 * highest_zoneidx is also used by reclaim/compaction to limit
-	 * the target zone since higher zone than this index cannot be
-	 * usable for this allocation request.
-	 */
-	enum zone_type highest_zoneidx;
-	bool spread_dirty_pages;
-	/* Only flags that are global to the whole allocation go here. */
-	unsigned int alloc_flags;
-	/* Set by __alloc_pages_slowpath() before reclaim and compaction */
-	unsigned int reclaim_compact_order;
-};
-
-/*
  * This function returns the order of a free page in the buddy system. In
  * general, page_zone(page)->lock must be held by the caller to prevent the
  * page from being allocated in parallel and returning garbage as the order.
@@ -217,6 +180,24 @@ __find_buddy_pfn(unsigned long page_pfn, unsigned int order)
  *
  * Return: the found buddy page or NULL if not found.
  */
+__unsafe static inline struct page *__find_buddy_page(struct page *page,
+						     long pfn_diff)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct page *,
+				     (unsigned long)page + pfn_diff * sizeof(*page));
+#else
+	return page + pfn_diff;
+#endif
+}
+
+__unsafe static inline struct page *
+__pageblock_pfn_to_page_contig(struct zone *zone, unsigned long pfn)
+{
+	(void)zone;
+	return pfn_to_page(pfn);
+}
+
 static inline struct page *__safec_nullable find_buddy_page_pfn(struct page *page,
 			unsigned long pfn, unsigned int order,
 			unsigned long *__safec_nullable buddy_pfn)
@@ -224,20 +205,13 @@ static inline struct page *__safec_nullable find_buddy_page_pfn(struct page *pag
 	unsigned long __buddy_pfn = __find_buddy_pfn(pfn, order);
 	struct page *buddy;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		buddy = __unsafe_forge_single(struct page *,
-			(unsigned long)page + (__buddy_pfn - pfn) * sizeof(*page));
-	}
-#else
-	buddy = page + (__buddy_pfn - pfn);
-#endif
+	buddy = __find_buddy_page(page, (long)(__buddy_pfn - pfn));
 	if (buddy_pfn)
 		*buddy_pfn = __buddy_pfn;
 
 	if (page_is_buddy(page, buddy, order))
 		return buddy;
-	return 0;
+	return NULL;
 }
 
 extern struct page *__safec_nullable __pageblock_pfn_to_page(unsigned long start_pfn,
@@ -247,7 +221,7 @@ static inline struct page *__safec_nullable pageblock_pfn_to_page(unsigned long 
 				unsigned long end_pfn, struct zone *zone)
 {
 	if (zone_is_contiguous(zone))
-		return pfn_to_page(start_pfn);
+		return __pageblock_pfn_to_page_contig(zone, start_pfn);
 
 	return __pageblock_pfn_to_page(start_pfn, end_pfn, zone);
 }
@@ -259,7 +233,7 @@ void post_alloc_hook(struct page *page, unsigned int order, gfp_t gfp_flags,
 		     unsigned int alloc_flags);
 extern bool free_pages_prepare(struct page *page, unsigned int order);
 
-extern int user_min_free_kbytes;
+__unsafe extern int user_min_free_kbytes;
 
 struct page *__safec_nullable __alloc_frozen_pages_noprof(gfp_t gfp,
 		unsigned int order, int nid, nodemask_t *__safec_nullable nodemask,
@@ -298,7 +272,7 @@ extern void zone_pcp_disable(struct zone *zone);
 extern void zone_pcp_enable(struct zone *zone);
 extern void zone_pcp_init(struct zone *zone);
 
-extern seqlock_t zonelist_update_seq;
+__unsafe extern seqlock_t zonelist_update_seq;
 
 static inline unsigned int zonelist_iter_begin(void)
 {
@@ -361,5 +335,46 @@ void drain_all_pages(struct zone *__safec_nullable zone);
 
 void page_alloc_init_cpuhp(void);
 void page_alloc_sysctl_init(void);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * Structure for holding the mostly immutable allocation parameters passed
+ * between functions involved in allocations, including the alloc_pages*
+ * family of functions.
+ *
+ * nodemask, migratetype and highest_zoneidx are initialized only once in
+ * __alloc_pages() and then never change.
+ *
+ * zonelist, preferred_zone and highest_zoneidx are set first in
+ * __alloc_pages() for the fast path, and might be later changed
+ * in __alloc_pages_slowpath(). All other functions pass the whole structure
+ * by a const pointer.
+ */
+struct alloc_context {
+	struct zonelist *zonelist;
+	const nodemask_t *__safec_nullable nodemask;
+	struct zoneref *preferred_zoneref;
+	int migratetype;
+
+	/*
+	 * highest_zoneidx represents highest usable zone index of
+	 * the allocation request. Due to the nature of the zone,
+	 * memory on lower zone than the highest_zoneidx will be
+	 * protected by lowmem_reserve[highest_zoneidx].
+	 *
+	 * highest_zoneidx is also used by reclaim/compaction to limit
+	 * the target zone since higher zone than this index cannot be
+	 * usable for this allocation request.
+	 */
+	enum zone_type highest_zoneidx;
+	bool spread_dirty_pages;
+	/* Only flags that are global to the whole allocation go here. */
+	unsigned int alloc_flags;
+	/* Set by __alloc_pages_slowpath() before reclaim and compaction */
+	unsigned int reclaim_compact_order;
+};
 
 #endif /* __MM_PAGE_ALLOC_H */

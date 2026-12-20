@@ -80,6 +80,11 @@ extern qid_t from_kqid(struct user_namespace *to, struct kqid qid);
 extern qid_t from_kqid_munged(struct user_namespace *to, struct kqid qid);
 extern bool qid_valid(struct kqid qid);
 
+__unsafe static inline __noreturn void __safec_quota_bug(void)
+{
+	BUG();
+}
+
 /**
  *	make_kqid - Map a user-namespace, type, qid tuple into a kqid.
  *	@from: User namespace that the qid is in
@@ -111,7 +116,7 @@ static inline struct kqid make_kqid(struct user_namespace *from,
 		kqid.projid = make_kprojid(from, qid);
 		break;
 	default:
-		BUG();
+		__safec_quota_bug();
 	}
 	return kqid;
 }
@@ -138,7 +143,7 @@ static inline struct kqid make_kqid_invalid(enum quota_type type)
 		kqid.projid = INVALID_PROJID;
 		break;
 	default:
-		BUG();
+		__safec_quota_bug();
 	}
 	return kqid;
 }
@@ -190,7 +195,7 @@ static inline bool qid_has_mapping(struct user_namespace *ns, struct kqid qid)
 }
 
 
-extern spinlock_t dq_data_lock;
+__unsafe extern spinlock_t dq_data_lock;
 
 /* Maximal numbers of writes for quota operation (insert/delete/update)
  * (over VFS all formats) */
@@ -220,7 +225,7 @@ struct mem_dqblk {
 struct quota_format_type;
 
 struct mem_dqinfo {
-	struct quota_format_type *dqi_format;
+	struct quota_format_type *_Unchecked dqi_format;
 	int dqi_fmt_id;		/* Id of the dqi_format - used when turning
 				 * quotas on after remount RW */
 	struct list_head dqi_dirty_list;	/* List of dirty dquots [dq_list_lock] */
@@ -229,7 +234,7 @@ struct mem_dqinfo {
 	unsigned int dqi_igrace;	/* Inode grace time [dq_data_lock] */
 	qsize_t dqi_max_spc_limit;	/* Maximum space limit [static] */
 	qsize_t dqi_max_ino_limit;	/* Maximum inode limit [static] */
-	void *dqi_priv;
+	void *_Unchecked dqi_priv;
 };
 
 struct super_block;
@@ -267,7 +272,7 @@ struct dqstats {
 	struct percpu_counter counter[_DQST_DQSTAT_LAST];
 };
 
-extern struct dqstats dqstats;
+__unsafe extern struct dqstats dqstats;
 
 static inline void dqstats_inc(unsigned int type)
 {
@@ -301,7 +306,7 @@ struct dquot {
 	struct mutex dq_lock;		/* dquot IO lock */
 	spinlock_t dq_dqb_lock;		/* Lock protecting dq_dqb changes */
 	atomic_t dq_count;		/* Use count */
-	struct super_block *dq_sb;	/* superblock this applies to */
+	struct super_block *_Unchecked dq_sb;	/* superblock this applies to */
 	struct kqid dq_id;		/* ID this applies to (uid, gid, projid) */
 	loff_t dq_off;			/* Offset of dquot on disk [dq_lock, stable once set] */
 	unsigned long dq_flags;		/* See DQ_* */
@@ -444,9 +449,9 @@ struct quotactl_ops {
 
 struct quota_format_type {
 	int qf_fmt_id;	/* Quota format id */
-	const struct quota_format_ops *qf_ops;	/* Operations of format */
-	struct module *qf_owner;		/* Module implementing quota format */
-	struct quota_format_type *qf_next;
+	const struct quota_format_ops *_Unchecked qf_ops;	/* Operations of format */
+	struct module *_Unchecked qf_owner;		/* Module implementing quota format */
+	struct quota_format_type *_Unchecked qf_next;
 };
 
 /**
@@ -521,9 +526,9 @@ static inline void quota_send_warning(struct kqid qid, dev_t dev,
 struct quota_info {
 	unsigned int flags;			/* Flags for diskquotas on this device */
 	struct rw_semaphore dqio_sem;		/* Lock quota file while I/O in progress */
-	struct inode *files[MAXQUOTAS];		/* inodes of quotafiles */
+	struct inode *_Unchecked files[MAXQUOTAS];		/* inodes of quotafiles */
 	struct mem_dqinfo info[MAXQUOTAS];	/* Information for each quota type */
-	const struct quota_format_ops *ops[MAXQUOTAS];	/* Operations for each type */
+	const struct quota_format_ops *_Unchecked ops[MAXQUOTAS];	/* Operations for each type */
 };
 
 void register_quota_format(struct quota_format_type *fmt);
@@ -531,7 +536,7 @@ void unregister_quota_format(struct quota_format_type *fmt);
 
 struct quota_module_name {
 	int qm_fmt_id;
-	char *qm_mod_name;
+	char *_Unchecked __safec_nullable qm_mod_name;
 };
 
 #define INIT_QUOTA_MODULE_NAMES {\

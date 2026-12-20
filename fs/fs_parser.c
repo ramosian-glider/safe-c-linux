@@ -24,12 +24,12 @@ static const struct constant_table bool_names[] = {
 };
 
 #ifdef __SAFE_C__
-static const struct constant_table *__safec_nullable
+__unsafe static const struct constant_table *__safec_nullable
 __lookup_constant(const struct constant_table *__safec_nullable tbl, const char *name)
 {
 	if (!tbl)
 		return NULL;
-	__unsafe {
+	{
 		const struct constant_table *__unsafe_indexable t;
 
 		for (t = tbl; ; t++) {
@@ -80,7 +80,104 @@ fs_param_string(const struct fs_parameter *param)
 	return __unsafe_forge_null_terminated(const char *, param->string);
 }
 
-static const struct fs_parameter_spec *__safec_nullable fs_lookup_key(
+__unsafe static __always_inline const char *_Static __safec_nullable
+__safec_param_key(const struct fs_parameter *param)
+{
+	return param->key;
+}
+
+__unsafe static __always_inline struct filename *_Static
+__safec_param_filename(const struct fs_parameter *param)
+{
+	return __unsafe_forge_single(struct filename *, param->name);
+}
+
+__unsafe static __always_inline long
+__safec_filename_err(const struct filename *f)
+{
+	return IS_ERR(f) ? PTR_ERR(f) : 0;
+}
+
+__unsafe static __always_inline const struct constant_table *__safec_nullable
+__safec_spec_table(const struct fs_parameter_spec *p)
+{
+	return p->data ?
+		__unsafe_forge_single(const struct constant_table *, p->data) :
+		NULL;
+}
+
+__unsafe static __always_inline kuid_t
+__safec_make_current_kuid(u32 val)
+{
+	return make_kuid(current_user_ns(), val);
+}
+
+__unsafe static __always_inline kgid_t
+__safec_make_current_kgid(u32 val)
+{
+	return make_kgid(current_user_ns(), val);
+}
+
+__unsafe static __always_inline void
+__safec_plog_warn_deprecated(struct p_log *log, const char *__safec_nullable key)
+{
+	warn_plog(log, "Deprecated parameter '%s'", key);
+}
+
+__unsafe static __always_inline int
+__safec_plog_inval_unexpected(struct p_log *log, const char *__safec_nullable key)
+{
+	return inval_plog(log, "Unexpected value for '%s'", key);
+}
+
+__unsafe static __always_inline int
+__safec_plog_inval_bad_value(struct p_log *log, const char *__safec_nullable key)
+{
+	return inval_plog(log, "Bad value for '%s'", key);
+}
+
+__unsafe static __always_inline int
+__safec_plog_inval_uid(struct p_log *log, const char *__safec_nullable str)
+{
+	return inval_plog(log, "Invalid uid '%s'", str);
+}
+
+__unsafe static __always_inline int
+__safec_plog_inval_gid(struct p_log *log, const char *__safec_nullable str)
+{
+	return inval_plog(log, "Invalid gid '%s'", str);
+}
+
+__unsafe static __always_inline int
+__safec_invalf_not_path(struct fs_context *fc, const char *__safec_nullable key)
+{
+	return invalf(fc, "%s: not usable as path", key);
+}
+
+__unsafe static __always_inline void
+__safec_errorf_lookup_fail(struct fs_context *fc, const char *__safec_nullable key,
+			   const struct filename *f)
+{
+	errorf(fc, "%s: Lookup failure for '%s'", key, f->name);
+}
+
+__unsafe static __always_inline int
+__safec_path_is_blk(const struct path *_path, bool *has_dentry)
+{
+	struct dentry *__safec_nullable dentry = _path->dentry;
+
+	*has_dentry = (dentry != NULL);
+	return dentry && S_ISBLK(d_backing_inode(dentry)->i_mode);
+}
+
+__unsafe static __always_inline void
+__safec_errorf_non_blockdev(struct fs_context *fc, const char *__safec_nullable key,
+			    const struct filename *f)
+{
+	errorf(fc, "%s: Non-blockdev passed as '%s'", key, f->name);
+}
+
+__unsafe static const struct fs_parameter_spec *__safec_nullable fs_lookup_key(
 	const struct fs_parameter_spec *desc,
 	struct fs_parameter *param, bool *negated)
 {
@@ -92,46 +189,137 @@ static const struct fs_parameter_spec *__safec_nullable fs_lookup_key(
 	*negated = false;
 	if (!name)
 		return NULL;
-	__unsafe {
-		for (p = desc; ; p++) {
-			const struct fs_parameter_spec *sp =
-				__unsafe_forge_single(const struct fs_parameter_spec *, p);
-			const char *__safec_nullable sname = sp->name;
+	for (p = desc; ; p++) {
+		const struct fs_parameter_spec *sp =
+			__unsafe_forge_single(const struct fs_parameter_spec *, p);
+		const char *__safec_nullable sname = sp->name;
 
-			if (!sname)
-				break;
-			if (strcmp(sname, name) != 0)
-				continue;
-			if (likely(is_flag(sp) == want_flag))
-				return sp;
-			other = sp;
-		}
+		if (!sname)
+			break;
+		if (strcmp(sname, name) != 0)
+			continue;
+		if (likely(is_flag(sp) == want_flag))
+			return sp;
+		other = sp;
 	}
 	if (want_flag) {
 		const char *n = name;
 
 		if (*n == 'n' && *(++n) == 'o' && *(++n)) {
-			__unsafe {
-				for (p = desc; ; p++) {
-					const struct fs_parameter_spec *sp =
-						__unsafe_forge_single(const struct fs_parameter_spec *, p);
-					const char *__safec_nullable sname = sp->name;
+			for (p = desc; ; p++) {
+				const struct fs_parameter_spec *sp =
+					__unsafe_forge_single(const struct fs_parameter_spec *, p);
+				const char *__safec_nullable sname = sp->name;
 
-					if (!sname)
-						break;
-					if (strcmp(sname, n) != 0)
-						continue;
-					if (!(sp->flags & fs_param_neg_with_no))
-						continue;
-					*negated = true;
-					return sp;
-				}
+				if (!sname)
+					break;
+				if (strcmp(sname, n) != 0)
+					continue;
+				if (!(sp->flags & fs_param_neg_with_no))
+					continue;
+				*negated = true;
+				return sp;
 			}
 		}
 	}
 	return other;
 }
 #else
+__unsafe static __always_inline const char *
+__safec_param_key(const struct fs_parameter *param)
+{
+	return param->key;
+}
+
+__unsafe static __always_inline struct filename *
+__safec_param_filename(const struct fs_parameter *param)
+{
+	return param->name;
+}
+
+__unsafe static __always_inline long
+__safec_filename_err(const struct filename *f)
+{
+	return IS_ERR(f) ? PTR_ERR(f) : 0;
+}
+
+__unsafe static __always_inline const struct constant_table *
+__safec_spec_table(const struct fs_parameter_spec *p)
+{
+	return p->data;
+}
+
+__unsafe static __always_inline kuid_t
+__safec_make_current_kuid(u32 val)
+{
+	return make_kuid(current_user_ns(), val);
+}
+
+__unsafe static __always_inline kgid_t
+__safec_make_current_kgid(u32 val)
+{
+	return make_kgid(current_user_ns(), val);
+}
+
+__unsafe static __always_inline void
+__safec_plog_warn_deprecated(struct p_log *log, const char *__safec_nullable key)
+{
+	warn_plog(log, "Deprecated parameter '%s'", key);
+}
+
+__unsafe static __always_inline int
+__safec_plog_inval_unexpected(struct p_log *log, const char *__safec_nullable key)
+{
+	return inval_plog(log, "Unexpected value for '%s'", key);
+}
+
+__unsafe static __always_inline int
+__safec_plog_inval_bad_value(struct p_log *log, const char *__safec_nullable key)
+{
+	return inval_plog(log, "Bad value for '%s'", key);
+}
+
+__unsafe static __always_inline int
+__safec_plog_inval_uid(struct p_log *log, const char *__safec_nullable str)
+{
+	return inval_plog(log, "Invalid uid '%s'", str);
+}
+
+__unsafe static __always_inline int
+__safec_plog_inval_gid(struct p_log *log, const char *__safec_nullable str)
+{
+	return inval_plog(log, "Invalid gid '%s'", str);
+}
+
+__unsafe static __always_inline int
+__safec_invalf_not_path(struct fs_context *fc, const char *__safec_nullable key)
+{
+	return invalf(fc, "%s: not usable as path", key);
+}
+
+__unsafe static __always_inline void
+__safec_errorf_lookup_fail(struct fs_context *fc, const char *__safec_nullable key,
+			   const struct filename *f)
+{
+	errorf(fc, "%s: Lookup failure for '%s'", key, f->name);
+}
+
+__unsafe static __always_inline int
+__safec_path_is_blk(const struct path *_path, bool *has_dentry)
+{
+	struct dentry *__safec_nullable dentry = _path->dentry;
+
+	*has_dentry = (dentry != NULL);
+	return dentry && S_ISBLK(d_backing_inode(dentry)->i_mode);
+}
+
+__unsafe static __always_inline void
+__safec_errorf_non_blockdev(struct fs_context *fc, const char *__safec_nullable key,
+			    const struct filename *f)
+{
+	errorf(fc, "%s: Non-blockdev passed as '%s'", key, f->name);
+}
+
 static inline const char *fs_param_string(const struct fs_parameter *param)
 {
 	return param->string;
@@ -201,7 +389,7 @@ int __fs_parse(struct p_log *log,
 		return -ENOPARAM;
 
 	if (p->flags & fs_param_deprecated)
-		warn_plog(log, "Deprecated parameter '%s'", param->key);
+		__safec_plog_warn_deprecated(log, __safec_param_key(param));
 
 	/* Try to turn the type we were given into the type desired by the
 	 * parameter and give an error if we can't.
@@ -212,8 +400,8 @@ int __fs_parse(struct p_log *log,
 
 		if (!type) {
 			if (param->type != fs_value_is_flag)
-				return inval_plog(log, "Unexpected value for '%s'",
-					      param->key);
+				return __safec_plog_inval_unexpected(
+					log, __safec_param_key(param));
 			__unsafe { result->boolean = !result->negated; }
 		} else {
 			int ret = type(log, p, param, result);
@@ -224,8 +412,8 @@ int __fs_parse(struct p_log *log,
 #else
 	if (is_flag(p)) {
 		if (param->type != fs_value_is_flag)
-			return inval_plog(log, "Unexpected value for '%s'",
-				      param->key);
+			return __safec_plog_inval_unexpected(
+				log, __safec_param_key(param));
 		result->boolean = !result->negated;
 	} else  {
 		int ret = p->type(log, p, param, result);
@@ -256,31 +444,35 @@ int fs_lookup_param(struct fs_context *fc,
 	int ret;
 
 	switch (param->type) {
-	case fs_value_is_string:
+	case fs_value_is_string: {
+		long err;
+
 		f = getname_kernel(fs_param_string(param));
-		if (IS_ERR(f))
-			return PTR_ERR(f);
+		err = __safec_filename_err(f);
+		if (err)
+			return err;
 		param->dirfd = AT_FDCWD;
 		put_f = true;
 		break;
+	}
 	case fs_value_is_filename:
-		__unsafe { f = __unsafe_forge_single(struct filename *, param->name); }
+		f = __safec_param_filename(param);
 		put_f = false;
 		break;
 	default:
-		return invalf(fc, "%s: not usable as path", param->key);
+		return __safec_invalf_not_path(fc, __safec_param_key(param));
 	}
 
 	ret = filename_lookup(param->dirfd, f, flags, _path, NULL);
 	if (ret < 0) {
-		errorf(fc, "%s: Lookup failure for '%s'", param->key, f->name);
+		__safec_errorf_lookup_fail(fc, __safec_param_key(param), f);
 		goto out;
 	}
 
 	if (want_bdev) {
-		struct dentry *__safec_nullable dentry = _path->dentry;
+		bool has_dentry;
 
-		if (!dentry || !S_ISBLK(d_backing_inode(dentry)->i_mode)) {
+		if (!__safec_path_is_blk(_path, &has_dentry)) {
 			path_put(_path);
 #ifdef __SAFE_C__
 			__unsafe {
@@ -291,11 +483,12 @@ int fs_lookup_param(struct fs_context *fc,
 			_path->dentry = NULL;
 			_path->mnt = NULL;
 #endif
-			if (!dentry) {
+			if (!has_dentry) {
 				ret = -EINVAL;
 			} else {
-				errorf(fc, "%s: Non-blockdev passed as '%s'",
-				       param->key, f->name);
+				__safec_errorf_non_blockdev(fc,
+							    __safec_param_key(param),
+							    f);
 				ret = -ENOTBLK;
 			}
 		}
@@ -310,7 +503,7 @@ EXPORT_SYMBOL(fs_lookup_param);
 
 static int fs_param_bad_value(struct p_log *log, struct fs_parameter *param)
 {
-	return inval_plog(log, "Bad value for '%s'", param->key);
+	return __safec_plog_inval_bad_value(log, __safec_param_key(param));
 }
 
 int fs_param_is_bool(struct p_log *log, const struct fs_parameter_spec *p,
@@ -391,16 +584,7 @@ int fs_param_is_enum(struct p_log *log, const struct fs_parameter_spec *p,
 		const char *str = fs_param_string(param);
 		if (!*str && (p->flags & fs_param_can_be_empty))
 			return 0;
-#ifdef __SAFE_C__
-		__unsafe {
-			const struct constant_table *__safec_nullable tbl = p->data ?
-				__unsafe_forge_single(const struct constant_table *, p->data) :
-				NULL;
-			c = __lookup_constant(tbl, str);
-		}
-#else
-		c = __lookup_constant(p->data, str);
-#endif
+		c = __lookup_constant(__safec_spec_table(p), str);
 	}
 	if (!c)
 		return fs_param_bad_value(log, param);
@@ -473,9 +657,9 @@ int fs_param_is_uid(struct p_log *log, const struct fs_parameter_spec *p,
 	if (fs_param_is_u32(log, p, param, result) != 0)
 		return fs_param_bad_value(log, param);
 
-	uid = make_kuid(current_user_ns(), result->uint_32);
+	uid = __safec_make_current_kuid(result->uint_32);
 	if (!uid_valid(uid))
-		return inval_plog(log, "Invalid uid '%s'", fs_param_string(param));
+		return __safec_plog_inval_uid(log, fs_param_string(param));
 
 	result->uid = uid;
 	return 0;
@@ -490,9 +674,9 @@ int fs_param_is_gid(struct p_log *log, const struct fs_parameter_spec *p,
 	if (fs_param_is_u32(log, p, param, result) != 0)
 		return fs_param_bad_value(log, param);
 
-	gid = make_kgid(current_user_ns(), result->uint_32);
+	gid = __safec_make_current_kgid(result->uint_32);
 	if (!gid_valid(gid))
-		return inval_plog(log, "Invalid gid '%s'", fs_param_string(param));
+		return __safec_plog_inval_gid(log, fs_param_string(param));
 
 	result->gid = gid;
 	return 0;

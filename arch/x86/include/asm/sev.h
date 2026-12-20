@@ -46,12 +46,8 @@ struct es_fault_info {
 
 struct pt_regs;
 
-/* ES instruction emulation context */
-struct es_em_ctxt {
-	struct pt_regs *regs;
-	struct insn insn;
-	struct es_fault_info fi;
-};
+/* ES instruction emulation context (defined below under legacy mode) */
+struct es_em_ctxt;
 
 /*
  * AMD SEV Confidential computing blob structure. The structure is
@@ -239,22 +235,7 @@ struct snp_tsc_info_resp {
  */
 #define SNP_SCALE_TSC_FREQ(freq, factor) ((freq) - (freq) * (factor) / 100000)
 
-struct snp_guest_req {
-	void *req_buf;
-	size_t req_sz;
-
-	void *resp_buf;
-	size_t resp_sz;
-
-	u64 exit_code;
-	u64 exitinfo2;
-	unsigned int vmpck_id;
-	u8 msg_version;
-	u8 msg_type;
-
-	struct snp_req_data input;
-	void *certs_data;
-};
+struct snp_guest_req;
 
 /*
  * The secrets page contains 96-bytes of reserved field that can be used by
@@ -306,24 +287,7 @@ struct snp_secrets_page {
 	u8 rsvd4[3740];
 } __packed;
 
-struct snp_msg_desc {
-	/* request and response are in unencrypted memory */
-	struct snp_guest_msg *request, *response;
-
-	/*
-	 * Avoid information leakage by double-buffering shared messages
-	 * in fields that are in regular encrypted memory.
-	 */
-	struct snp_guest_msg secret_request, secret_response;
-
-	struct snp_secrets_page *secrets;
-
-	struct aes_gcm_key *gcm_key;
-
-	u32 *os_area_msg_seqno;
-	u8 *vmpck;
-	int vmpck_id;
-};
+struct snp_msg_desc;
 
 /*
  * The SVSM Calling Area (CA) related structures.
@@ -393,37 +357,12 @@ struct svsm_attest_call {
 };
 
 /* PTE descriptor used for the prepare_pte_enc() operations. */
-struct pte_enc_desc {
-	pte_t *kpte;
-	int pte_level;
-	bool encrypt;
-	/* pfn of the kpte above */
-	unsigned long pfn;
-	/* physical address of @pfn */
-	unsigned long pa;
-	/* virtual address of @pfn */
-	void *va;
-	/* memory covered by the pte */
-	unsigned long size;
-	pgprot_t new_pgprot;
-};
+struct pte_enc_desc;
 
 /*
  * SVSM protocol structure
  */
-struct svsm_call {
-	struct svsm_ca *caa;
-	u64 rax;
-	u64 rcx;
-	u64 rdx;
-	u64 r8;
-	u64 r9;
-	u64 rax_out;
-	u64 rcx_out;
-	u64 rdx_out;
-	u64 r8_out;
-	u64 r9_out;
-};
+struct svsm_call;
 
 #define SVSM_CORE_CALL(x)		((0ULL << 32) | (x))
 #define SVSM_CORE_REMAP_CA		0
@@ -578,15 +517,10 @@ enum es_result sev_es_ghcb_hv_call(struct ghcb *ghcb,
 bool sev_es_negotiate_protocol(void);
 bool sev_es_check_cpu_features(void);
 
-extern u16 ghcb_version;
-extern struct ghcb *boot_ghcb;
-extern bool sev_snp_needs_sfw;
+__unsafe extern u16 ghcb_version;
+__unsafe extern bool sev_snp_needs_sfw;
 
-struct psc_desc {
-	enum psc_op op;
-	struct svsm_ca *ca;
-	u64 caa_pa;
-};
+struct psc_desc;
 
 static inline void sev_evict_cache(void *va, int npages)
 {
@@ -704,6 +638,90 @@ static inline void snp_fixup_e820_tables(void) {}
 static inline int snp_prepare(void) { return -ENODEV; }
 static inline void snp_enable_rmpopt(void) {}
 static inline void snp_shutdown(void) {}
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct es_em_ctxt {
+	struct pt_regs *regs;
+	struct insn insn;
+	struct es_fault_info fi;
+};
+
+struct snp_guest_req {
+	void *req_buf;
+	size_t req_sz;
+
+	void *resp_buf;
+	size_t resp_sz;
+
+	u64 exit_code;
+	u64 exitinfo2;
+	unsigned int vmpck_id;
+	u8 msg_version;
+	u8 msg_type;
+
+	struct snp_req_data input;
+	void *certs_data;
+};
+
+struct snp_msg_desc {
+	/* request and response are in unencrypted memory */
+	struct snp_guest_msg *request, *response;
+
+	/*
+	 * Avoid information leakage by double-buffering shared messages
+	 * in fields that are in regular encrypted memory.
+	 */
+	struct snp_guest_msg secret_request, secret_response;
+
+	struct snp_secrets_page *secrets;
+
+	struct aes_gcm_key *gcm_key;
+
+	u32 *os_area_msg_seqno;
+	u8 *vmpck;
+	int vmpck_id;
+};
+
+struct pte_enc_desc {
+	pte_t *kpte;
+	int pte_level;
+	bool encrypt;
+	/* pfn of the kpte above */
+	unsigned long pfn;
+	/* physical address of @pfn */
+	unsigned long pa;
+	/* virtual address of @pfn */
+	void *va;
+	/* memory covered by the pte */
+	unsigned long size;
+	pgprot_t new_pgprot;
+};
+
+struct svsm_call {
+	struct svsm_ca *caa;
+	u64 rax;
+	u64 rcx;
+	u64 rdx;
+	u64 r8;
+	u64 r9;
+	u64 rax_out;
+	u64 rcx_out;
+	u64 rdx_out;
+	u64 r8_out;
+	u64 r9_out;
+};
+
+#ifdef CONFIG_AMD_MEM_ENCRYPT
+extern struct ghcb *boot_ghcb;
+
+struct psc_desc {
+	enum psc_op op;
+	struct svsm_ca *ca;
+	u64 caa_pa;
+};
 #endif
 
 #endif

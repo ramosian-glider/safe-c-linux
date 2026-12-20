@@ -207,28 +207,9 @@ struct kvm_msr_list {
 /* Maximum size of any access bitmap in bytes */
 #define KVM_MSR_FILTER_MAX_BITMAP_SIZE 0x600
 
-/* for KVM_X86_SET_MSR_FILTER */
-struct kvm_msr_filter_range {
-#define KVM_MSR_FILTER_READ  (1 << 0)
-#define KVM_MSR_FILTER_WRITE (1 << 1)
-#define KVM_MSR_FILTER_RANGE_VALID_MASK (KVM_MSR_FILTER_READ | \
-					 KVM_MSR_FILTER_WRITE)
-	__u32 flags;
-	__u32 nmsrs; /* number of msrs in bitmap */
-	__u32 base;  /* MSR index the bitmap starts at */
-	__u8 *bitmap; /* a 1 bit allows the operations in flags, 0 denies */
-};
-
-#define KVM_MSR_FILTER_MAX_RANGES 16
-struct kvm_msr_filter {
-#ifndef __KERNEL__
-#define KVM_MSR_FILTER_DEFAULT_ALLOW (0 << 0)
-#endif
-#define KVM_MSR_FILTER_DEFAULT_DENY  (1 << 0)
-#define KVM_MSR_FILTER_VALID_MASK (KVM_MSR_FILTER_DEFAULT_DENY)
-	__u32 flags;
-	struct kvm_msr_filter_range ranges[KVM_MSR_FILTER_MAX_RANGES];
-};
+/* for KVM_X86_SET_MSR_FILTER (defined below under safe_c legacy mode) */
+struct kvm_msr_filter_range;
+struct kvm_msr_filter;
 
 struct kvm_cpuid_entry {
 	__u32 function;
@@ -1046,6 +1027,31 @@ struct kvm_tdx_init_mem_region {
 	__u64 source_addr;
 	__u64 gpa;
 	__u64 nr_pages;
+};
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct kvm_msr_filter_range {
+#define KVM_MSR_FILTER_READ  (1 << 0)
+#define KVM_MSR_FILTER_WRITE (1 << 1)
+#define KVM_MSR_FILTER_RANGE_VALID_MASK (KVM_MSR_FILTER_READ | \
+					 KVM_MSR_FILTER_WRITE)
+	__u32 flags;
+	__u32 nmsrs; /* number of msrs in bitmap */
+	__u32 base;  /* MSR index the bitmap starts at */
+	__u8 *bitmap; /* a 1 bit allows the operations in flags, 0 denies */
+};
+
+#define KVM_MSR_FILTER_MAX_RANGES 16
+struct kvm_msr_filter {
+#ifndef __KERNEL__
+#define KVM_MSR_FILTER_DEFAULT_ALLOW (0 << 0)
+#endif
+#define KVM_MSR_FILTER_DEFAULT_DENY  (1 << 0)
+#define KVM_MSR_FILTER_VALID_MASK (KVM_MSR_FILTER_DEFAULT_DENY)
+	__u32 flags;
+	struct kvm_msr_filter_range ranges[KVM_MSR_FILTER_MAX_RANGES];
 };
 
 #endif /* _ASM_X86_KVM_H */

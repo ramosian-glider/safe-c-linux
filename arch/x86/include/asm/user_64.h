@@ -123,7 +123,7 @@ struct user {
   int pad1;
   unsigned long u_ar0;		/* Used by gdb to help find the values for */
 				/* the registers. */
-  struct user_i387_struct *u_fpstate;	/* Math Co-processor pointer. */
+  struct user_i387_struct *_Unchecked u_fpstate;	/* Math Co-processor pointer. */
   unsigned long magic;		/* To uniquely identify a core file */
   char u_comm[32];		/* User command that was responsible */
   unsigned long u_debugreg[8];

@@ -17,7 +17,11 @@
  * 0040-0043 : timer0, i8253 / i8254
  * 0061-0061 : NMI Control Register which contains two speaker control bits.
  */
+#ifdef __SAFE_C__
+__unsafe raw_spinlock_t i8253_lock = __RAW_SPIN_LOCK_INITIALIZER(i8253_lock);
+#else
 DEFINE_RAW_SPINLOCK(i8253_lock);
+#endif
 EXPORT_SYMBOL(i8253_lock);
 
 #ifdef CONFIG_CLKSRC_I8253
@@ -103,7 +107,9 @@ int __init clocksource_i8253_init(void)
 #ifdef CONFIG_CLKEVT_I8253
 void clockevent_i8253_disable(void)
 {
-	guard(raw_spinlock_irqsave)(&i8253_lock);
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&i8253_lock, flags);
 
 	/*
 	 * Writing the MODE register should stop the counter, according to
@@ -132,6 +138,7 @@ void clockevent_i8253_disable(void)
 	outb_p(0, PIT_CH0);
 
 	outb_p(0x30, PIT_MODE);
+	raw_spin_unlock_irqrestore(&i8253_lock, flags);
 }
 
 static int pit_shutdown(struct clock_event_device *evt)
@@ -191,6 +198,11 @@ struct clock_event_device i8253_clockevent = {
 	.set_next_event		= pit_next_event,
 };
 
+__unsafe static __always_inline void __safec_i8253_set_cpumask(void)
+{
+	i8253_clockevent.cpumask = cpumask_of(smp_processor_id());
+}
+
 /*
  * Initialize the conversion factor and the min/max deltas of the clock event
  * structure and register the clock event source with the framework.
@@ -205,7 +217,7 @@ void __init clockevent_i8253_init(bool oneshot)
 	 * Start pit with the boot cpu mask. x86 might make it global
 	 * when it is used as broadcast device later.
 	 */
-	i8253_clockevent.cpumask = cpumask_of(smp_processor_id());
+	__safec_i8253_set_cpumask();
 
 	clockevents_config_and_register(&i8253_clockevent, PIT_TICK_RATE,
 					0xF, 0x7FFF);

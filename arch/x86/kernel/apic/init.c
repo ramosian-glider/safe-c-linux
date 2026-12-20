@@ -40,7 +40,7 @@ struct apic_override __x86_apic_override __initdata;
 	if (__x86_apic_override.__cb)				\
 		apic->__cb = __x86_apic_override.__cb
 
-static __init void restore_override_callbacks(void)
+__unsafe static __init void restore_override_callbacks(void)
 {
 	apply_override(eoi);
 	apply_override(native_eoi);
@@ -61,7 +61,7 @@ static __init void restore_override_callbacks(void)
 #define update_call(__cb)					\
 	static_call_update(apic_call_##__cb, *apic->__cb)
 
-static __init void update_static_calls(void)
+__unsafe static __init void update_static_calls(void)
 {
 	update_call(eoi);
 	update_call(native_eoi);
@@ -80,7 +80,7 @@ static __init void update_static_calls(void)
 	update_call(wakeup_secondary_cpu_64);
 }
 
-void __init apic_setup_apic_calls(void)
+__unsafe void __init apic_setup_apic_calls(void)
 {
 	/* Ensure that the default APIC has native_eoi populated */
 	apic->native_eoi = apic->eoi;
@@ -88,10 +88,10 @@ void __init apic_setup_apic_calls(void)
 	pr_info("Static calls initialized\n");
 }
 
-void __init apic_install_driver(struct apic *driver)
+__unsafe static __init bool __safec_apic_install_driver(struct apic *driver)
 {
 	if (apic == driver)
-		return;
+		return false;
 
 	apic = driver;
 
@@ -105,6 +105,14 @@ void __init apic_install_driver(struct apic *driver)
 	/* Apply any already installed callback overrides */
 	restore_override_callbacks();
 	update_static_calls();
+
+	return true;
+}
+
+void __init apic_install_driver(struct apic *driver)
+{
+	if (!__safec_apic_install_driver(driver))
+		return;
 
 	pr_info("Switched APIC routing to: %s\n", driver->name);
 }

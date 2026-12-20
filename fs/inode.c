@@ -526,7 +526,8 @@ static void __address_space_init_once(struct address_space *mapping)
 		init_rwsem(&mapping->i_mmap_rwsem);
 	}
 	spin_lock_init(&mapping->i_private_lock);
-	mapping->i_mmap = RB_ROOT_CACHED;
+	mapping->i_mmap.rb_root.rb_node = NULL;
+	mapping->i_mmap.rb_leftmost = NULL;
 }
 
 void address_space_init_once(struct address_space *mapping)

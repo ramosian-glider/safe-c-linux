@@ -6,21 +6,17 @@
 
 #ifdef __SAFE_C__
 #define BUILDIO(bwl, bw, type)						\
-static __always_inline void __out##bwl(type value, u16 port)		\
+__unsafe static __always_inline void __out##bwl(type value, u16 port)	\
 {									\
-	__unsafe {							\
-		asm volatile("out" #bwl " %" #bw "0, %w1"		\
-			     : : "a"(value), "Nd"(port));		\
-	}								\
+	asm volatile("out" #bwl " %" #bw "0, %w1"			\
+		     : : "a"(value), "Nd"(port));			\
 }									\
 									\
-static __always_inline type __in##bwl(u16 port)				\
+__unsafe static __always_inline type __in##bwl(u16 port)		\
 {									\
 	type value = 0;							\
-	__unsafe {							\
-		asm volatile("in" #bwl " %w1, %" #bw "0"		\
-			     : "=a"(value) : "Nd"(port));		\
-	}								\
+	asm volatile("in" #bwl " %w1, %" #bw "0"			\
+		     : "=a"(value) : "Nd"(port));			\
 	return value;							\
 }
 #else

@@ -15,10 +15,10 @@ struct coredump_params;
 /* Interpreter selection staged by a bpf binfmt_misc handler. */
 struct binfmt_misc_bpf {
 	/* interpreters the matched entry bound, selectable by name */
-	const struct list_head *__safec_nullable bpf_interps;
-	const char *__safec_nullable bpf_interp;	/* interpreter selected by a bpf handler */
-	struct file *__safec_nullable bpf_interp_file;	/* the bound interpreter it selected */
-	const char *__safec_nullable bpf_interp_arg;	/* interpreter argument from a bpf handler */
+	const struct list_head *_Unchecked __safec_nullable bpf_interps;
+	const char *_Unchecked __safec_nullable bpf_interp;	/* interpreter selected by a bpf handler */
+	struct file *_Unchecked __safec_nullable bpf_interp_file;	/* the bound interpreter it selected */
+	const char *_Unchecked __safec_nullable bpf_interp_arg;	/* interpreter argument from a bpf handler */
 	u64 bpf_flags;			/* enum bpf_binprm_flags from a bpf handler */
 };
 
@@ -27,17 +27,17 @@ struct binfmt_misc_bpf {
  */
 struct linux_binprm {
 #ifdef CONFIG_MMU
-	struct vm_area_struct *vma;
+	struct vm_area_struct *_Unchecked vma;
 	unsigned long vma_pages;
 	unsigned long argmin; /* rlimit marker for copy_strings() */
 #else
 # define MAX_ARG_PAGES	32
-	struct page *page[MAX_ARG_PAGES];
+	struct page *_Unchecked page[MAX_ARG_PAGES];
 #endif
-	struct mm_struct *__safec_nullable mm;
-	struct mm_struct *__safec_nullable old_mm;	/* replaced address space, freed by setup_new_exec() */
+	struct mm_struct *_Unchecked __safec_nullable mm;
+	struct mm_struct *_Unchecked __safec_nullable old_mm;	/* replaced address space, freed by setup_new_exec() */
 	/* user_ns published to task->exec_state at execve, narrowed by would_dump(). */
-	struct user_namespace *__safec_nullable user_ns;
+	struct user_namespace *_Unchecked __safec_nullable user_ns;
 	unsigned long p; /* current top of mem */
 	unsigned int
 		/* Should an execfd be passed to userspace? */
@@ -63,19 +63,19 @@ struct linux_binprm {
 		 * caller's environment.
 		 */
 		is_check:1;
-	struct file *__safec_nullable executable; /* Executable to pass to the interpreter */
-	struct file *__safec_nullable interpreter;
-	struct file *__safec_nullable loader;
-	struct file *file;
-	struct cred *__safec_nullable cred;	/* new credentials */
+	struct file *_Unchecked __safec_nullable executable; /* Executable to pass to the interpreter */
+	struct file *_Unchecked __safec_nullable interpreter;
+	struct file *_Unchecked __safec_nullable loader;
+	struct file *_Unchecked file;
+	struct cred *_Unchecked __safec_nullable cred;	/* new credentials */
 	int unsafe;		/* how unsafe this exec is (mask of LSM_UNSAFE_*) */
 	unsigned int per_clear;	/* bits to clear in current->personality */
 	int argc, envc;
-	const char *filename;	/* Name of binary as seen by procps */
-	const char *__safec_nullable interp;	/* Name of the binary really executed. Most
+	const char *_Unchecked filename;	/* Name of binary as seen by procps */
+	const char *_Unchecked __safec_nullable interp;	/* Name of the binary really executed. Most
 				   of the time same as filename, but could be
 				   different for binfmt_{misc,script} */
-	const char *__safec_nullable fdpath;	/* generated filename for execveat */
+	const char *_Unchecked __safec_nullable fdpath;	/* generated filename for execveat */
 	struct binfmt_misc_bpf;	/* bpf handler interpreter selection */
 	unsigned interp_flags;
 	int execfd;		/* File descriptor of the executable */
@@ -125,7 +125,7 @@ static inline unsigned long bprm_at_flags(const struct linux_binprm *bprm)
  */
 struct linux_binfmt {
 	struct list_head lh;
-	struct module *__safec_nullable module;
+	struct module *_Unchecked __safec_nullable module;
 	int (*load_binary)(struct linux_binprm *);
 #ifdef CONFIG_COREDUMP
 	/* Returns true if the whole coredump was written. */
@@ -167,8 +167,6 @@ extern void would_dump(struct linux_binprm *, struct file *);
 struct file *bprm_open_interpreter(struct linux_binprm *bprm, const char *path);
 void bprm_drop_loader(struct linux_binprm *bprm);
 
-extern int suid_dumpable;
-
 /* Stack area protections */
 #define EXSTACK_DEFAULT   0	/* Whatever the arch defaults to */
 #define EXSTACK_DISABLE_X 1	/* Disable executable stacks */
@@ -183,7 +181,11 @@ extern int bprm_change_interp(const char *interp, struct linux_binprm *bprm);
 int copy_string_kernel(const char *arg, struct linux_binprm *bprm);
 extern void set_binfmt(struct linux_binfmt *__safec_nullable new);
 extern ssize_t read_code(struct file *, unsigned long, loff_t, size_t);
+__unsafe extern int suid_dumpable;
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 int kernel_execve(const char *filename,
 		  const char *__safec_nullable const *__indexable __safec_nullable argv,
 		  const char *__safec_nullable const *__indexable __safec_nullable envp);

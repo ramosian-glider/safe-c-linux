@@ -1252,17 +1252,19 @@ enum ss_state {
 struct ss_tmp {
 	enum ss_state	state;
 	unsigned long	data;
-	spinlock_t	*lock;
-	spinlock_t	*lock_irqsave;
+	spinlock_t	*_Unchecked __safec_nullable lock;
+	spinlock_t	*_Unchecked __safec_nullable lock_irqsave;
 };
 
 static __always_inline void __scoped_seqlock_cleanup(struct ss_tmp *sst)
 	__no_context_analysis
 {
-	if (sst->lock)
-		spin_unlock(sst->lock);
-	if (sst->lock_irqsave)
-		spin_unlock_irqrestore(sst->lock_irqsave, sst->data);
+	__unsafe {
+		if (sst->lock)
+			spin_unlock(sst->lock);
+		if (sst->lock_irqsave)
+			spin_unlock_irqrestore(sst->lock_irqsave, sst->data);
+	}
 }
 
 extern void __scoped_seqlock_invalid_target(void);
@@ -1313,17 +1315,23 @@ __scoped_seqlock_next(struct ss_tmp *sst, seqlock_t *lock, enum ss_state target)
 		__scoped_seqlock_invalid_target();
 		return;
 
-	case ss_lock:
-		sst->lock = &lock->lock;
-		spin_lock(sst->lock);
+	case ss_lock: {
+		spinlock_t *l = &lock->lock;
+
+		sst->lock = l;
+		spin_lock(l);
 		sst->state = ss_lock;
 		return;
+	}
 
-	case ss_lock_irqsave:
-		sst->lock_irqsave = &lock->lock;
-		spin_lock_irqsave(sst->lock_irqsave, sst->data);
+	case ss_lock_irqsave: {
+		spinlock_t *l = &lock->lock;
+
+		sst->lock_irqsave = l;
+		spin_lock_irqsave(l, sst->data);
 		sst->state = ss_lock_irqsave;
 		return;
+	}
 
 	case ss_lockless:
 		sst->data = read_seqbegin(lock);
@@ -1337,14 +1345,20 @@ __scoped_seqlock_next(struct ss_tmp *sst, seqlock_t *lock, enum ss_state target)
  * alias to @_seqlock passed to read_seqbegin(_seqlock) below.
  */
 #ifdef __SAFE_C__
-static __always_inline void __scoped_seqlock_cleanup_ctx(struct ss_tmp *__single *s)
+static __always_inline void __scoped_seqlock_cleanup_ctx(const void *s)
 	__releases_shared(*((seqlock_t **)s)) __no_context_analysis {}
+
+__unsafe static __always_inline struct ss_tmp *__single
+__scoped_seqlock_ctx_ptr(const seqlock_t *sl)
+{
+	return __unsafe_forge_single(struct ss_tmp *, sl);
+}
 
 #define __scoped_seqlock_read(_seqlock, _target, _s)			\
 	for (struct ss_tmp _s __cleanup(__scoped_seqlock_cleanup) =	\
 	     { .state = ss_lockless, .data = read_seqbegin(_seqlock) }, \
 	     *__single __UNIQUE_ID(ctx) __cleanup(__scoped_seqlock_cleanup_ctx) = \
-		({ struct ss_tmp *__single __p; __unsafe { __p = __unsafe_forge_single(struct ss_tmp *, _seqlock); } __p; }); \
+		__scoped_seqlock_ctx_ptr(_seqlock);			\
 	     _s.state != ss_done;					\
 	     __scoped_seqlock_next(&_s, _seqlock, _target))
 #else

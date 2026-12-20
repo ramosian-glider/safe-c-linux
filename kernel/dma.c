@@ -38,7 +38,11 @@
  */
 
 
-DEFINE_SPINLOCK(dma_spin_lock);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe spinlock_t dma_spin_lock = __SPIN_LOCK_INITIALIZER(dma_spin_lock);
+#else
+__unsafe DEFINE_SPINLOCK(dma_spin_lock);
+#endif
 
 /*
  *	If our port doesn't define this it has no PC like DMA
@@ -54,10 +58,10 @@ DEFINE_SPINLOCK(dma_spin_lock);
 
 struct dma_chan {
 	int  lock;
-	const char *device_id;
+	const char *_Unchecked device_id;
 };
 
-static struct dma_chan dma_chan_busy[MAX_DMA_CHANNELS] = {
+__unsafe static struct dma_chan dma_chan_busy[MAX_DMA_CHANNELS] = {
 	[4] = { 1, "cascade" },
 };
 
@@ -75,7 +79,7 @@ int request_dma(unsigned int dmanr, const char * device_id)
 	if (xchg(&dma_chan_busy[dmanr].lock, 1) != 0)
 		return -EBUSY;
 
-	dma_chan_busy[dmanr].device_id = device_id;
+	__unsafe { dma_chan_busy[dmanr].device_id = device_id; }
 
 	/* old flag was 0, now contains 1 to indicate busy */
 	return 0;
@@ -115,14 +119,26 @@ void free_dma(unsigned int dmanr)
 #ifdef CONFIG_PROC_FS
 
 #ifdef MAX_DMA_CHANNELS
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_dma_seq_printf(struct seq_file *m, int ch, const char *__null_terminated dev_id)
+{
+	seq_printf(m, "%2d: %s\n", ch, dev_id);
+}
+#else
+#define __safec_dma_seq_printf(m, ch, dev_id) seq_printf((m), "%2d: %s\n", (ch), (dev_id))
+#endif
+
 static int proc_dma_show(struct seq_file *m, void *v)
 {
 	int i;
 
 	for (i = 0 ; i < MAX_DMA_CHANNELS ; i++) {
 		if (dma_chan_busy[i].lock) {
-			seq_printf(m, "%2d: %s\n", i,
-				   dma_chan_busy[i].device_id);
+			const char *__null_terminated dev_id;
+
+			__unsafe { dev_id = dma_chan_busy[i].device_id; }
+			__safec_dma_seq_printf(m, i, dev_id);
 		}
 	}
 	return 0;

@@ -13,7 +13,7 @@ struct cpu_signature {
 
 struct ucode_cpu_info {
 	struct cpu_signature	cpu_sig;
-	void			*__safec_nullable mc;
+	void			*_Unchecked __safec_nullable mc;
 };
 
 #ifdef CONFIG_MICROCODE
@@ -28,7 +28,7 @@ static inline void microcode_bsp_resume(void) { }
 static inline bool __init microcode_loader_disabled(void) { return false; }
 #endif
 
-extern unsigned long initrd_start_early;
+__unsafe extern unsigned long initrd_start_early;
 
 #ifdef CONFIG_CPU_SUP_INTEL
 /* Intel specific microcode defines. Public for IFS */

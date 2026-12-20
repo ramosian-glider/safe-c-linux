@@ -66,26 +66,20 @@ static inline bool  hlist_bl_unhashed(const struct hlist_bl_node *h)
 }
 
 #ifdef __SAFE_C__
-static inline struct hlist_bl_node *__safec_nullable hlist_bl_first(struct hlist_bl_head *h)
+__unsafe static inline struct hlist_bl_node *__safec_nullable hlist_bl_first(struct hlist_bl_head *h)
 {
-	struct hlist_bl_node *__safec_nullable __ret;
-	__unsafe {
-		__ret = __unsafe_forge_single(struct hlist_bl_node *,
-			(unsigned long)h->first & ~LIST_BL_LOCKMASK);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct hlist_bl_node *,
+		(unsigned long)h->first & ~LIST_BL_LOCKMASK);
 }
 
-static inline void hlist_bl_set_first(struct hlist_bl_head *h,
+__unsafe static inline void hlist_bl_set_first(struct hlist_bl_head *h,
 					struct hlist_bl_node *__safec_nullable n)
 {
-	__unsafe {
-		LIST_BL_BUG_ON((unsigned long)n & LIST_BL_LOCKMASK);
-		LIST_BL_BUG_ON(((unsigned long)h->first & LIST_BL_LOCKMASK) !=
-								LIST_BL_LOCKMASK);
-		h->first = __unsafe_forge_single(struct hlist_bl_node *,
-			(unsigned long)n | LIST_BL_LOCKMASK);
-	}
+	LIST_BL_BUG_ON((unsigned long)n & LIST_BL_LOCKMASK);
+	LIST_BL_BUG_ON(((unsigned long)h->first & LIST_BL_LOCKMASK) !=
+							LIST_BL_LOCKMASK);
+	h->first = __unsafe_forge_single(struct hlist_bl_node *,
+		(unsigned long)n | LIST_BL_LOCKMASK);
 }
 #else
 static inline struct hlist_bl_node *hlist_bl_first(struct hlist_bl_head *h)
@@ -104,42 +98,118 @@ static inline void hlist_bl_set_first(struct hlist_bl_head *h,
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static inline bool hlist_bl_empty(const struct hlist_bl_head *h)
+#else
 static inline bool hlist_bl_empty(const struct hlist_bl_head *h)
+#endif
 {
 	return !((unsigned long)READ_ONCE(h->first) & ~LIST_BL_LOCKMASK);
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void hlist_bl_add_head(struct hlist_bl_node *n,
+					      struct hlist_bl_head *h)
+{
+	struct hlist_bl_node *__safec_nullable first = hlist_bl_first(h);
+
+	n->next = first;
+	if (first)
+		first->pprev = &n->next;
+	n->pprev = &h->first;
+	hlist_bl_set_first(h, n);
+}
+
+__unsafe static inline void hlist_bl_add_before(struct hlist_bl_node *n,
+						struct hlist_bl_node *next)
+{
+	struct hlist_bl_node *_Unchecked __safec_nullable *pprev =
+		(struct hlist_bl_node *_Unchecked __safec_nullable *)next->pprev;
+
+	n->pprev = pprev;
+	n->next = next;
+	next->pprev = &n->next;
+
+	WRITE_ONCE(*pprev,
+		   __unsafe_forge_single(struct hlist_bl_node *,
+			(uintptr_t)n | ((uintptr_t)*pprev & LIST_BL_LOCKMASK)));
+}
+
+__unsafe static inline void hlist_bl_add_behind(struct hlist_bl_node *n,
+						struct hlist_bl_node *prev)
+{
+	struct hlist_bl_node *__safec_nullable next = prev->next;
+	n->next = next;
+	n->pprev = &prev->next;
+	prev->next = n;
+
+	if (next)
+		next->pprev = &n->next;
+}
+
+__unsafe static inline void __hlist_bl_del(struct hlist_bl_node *n)
+{
+	struct hlist_bl_node *__safec_nullable next = n->next;
+	struct hlist_bl_node *_Unchecked __safec_nullable *pprev =
+		(struct hlist_bl_node *_Unchecked __safec_nullable *)n->pprev;
+
+	LIST_BL_BUG_ON((unsigned long)n & LIST_BL_LOCKMASK);
+
+	WRITE_ONCE(*pprev,
+		   __unsafe_forge_single(struct hlist_bl_node *,
+			(unsigned long)next |
+			((unsigned long)*pprev & LIST_BL_LOCKMASK)));
+	if (next)
+		next->pprev = pprev;
+}
+
+__unsafe static inline void hlist_bl_del(struct hlist_bl_node *n)
+{
+	__hlist_bl_del(n);
+	n->next = __unsafe_forge_single(struct hlist_bl_node *, LIST_POISON1);
+	n->pprev = __unsafe_forge_single(void *, LIST_POISON2);
+}
+
+static inline void hlist_bl_del_init(struct hlist_bl_node *n)
+{
+	if (!hlist_bl_unhashed(n)) {
+		__hlist_bl_del(n);
+		INIT_HLIST_BL_NODE(n);
+	}
+}
+
+__unsafe static inline void hlist_bl_lock(struct hlist_bl_head *b)
+	__acquires(__bitlock(0, b))
+{
+	bit_spin_lock(0, (unsigned long *)b);
+}
+
+__unsafe static inline void hlist_bl_unlock(struct hlist_bl_head *b)
+	__releases(__bitlock(0, b))
+{
+	__bit_spin_unlock(0, (unsigned long *)b);
+}
+
+__unsafe static inline bool hlist_bl_is_locked(struct hlist_bl_head *b)
+{
+	return bit_spin_is_locked(0, (unsigned long *)b);
+}
+#else
 static inline void hlist_bl_add_head(struct hlist_bl_node *n,
 					struct hlist_bl_head *h)
 {
-	__unsafe {
-		struct hlist_bl_node *__safec_nullable first = hlist_bl_first(h);
+	struct hlist_bl_node *first = hlist_bl_first(h);
 
-		n->next = first;
-		if (first)
-			first->pprev = &n->next;
-		n->pprev = &h->first;
-		hlist_bl_set_first(h, n);
-	}
+	n->next = first;
+	if (first)
+		first->pprev = &n->next;
+	n->pprev = &h->first;
+	hlist_bl_set_first(h, n);
 }
 
 static inline void hlist_bl_add_before(struct hlist_bl_node *n,
 				       struct hlist_bl_node *next)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		struct hlist_bl_node *_Unchecked __safec_nullable *pprev =
-			(struct hlist_bl_node *_Unchecked __safec_nullable *)next->pprev;
-
-		n->pprev = pprev;
-		n->next = next;
-		next->pprev = &n->next;
-
-		WRITE_ONCE(*pprev,
-			   __unsafe_forge_single(struct hlist_bl_node *,
-				(uintptr_t)n | ((uintptr_t)*pprev & LIST_BL_LOCKMASK)));
-	}
-#else
 	struct hlist_bl_node **pprev = next->pprev;
 
 	n->pprev = pprev;
@@ -150,50 +220,21 @@ static inline void hlist_bl_add_before(struct hlist_bl_node *n,
 	WRITE_ONCE(*pprev,
 		   (struct hlist_bl_node *)
 			((uintptr_t)n | ((uintptr_t)*pprev & LIST_BL_LOCKMASK)));
-#endif
 }
 
 static inline void hlist_bl_add_behind(struct hlist_bl_node *n,
 				       struct hlist_bl_node *prev)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		struct hlist_bl_node *__safec_nullable next = prev->next;
-		n->next = next;
-		n->pprev = &prev->next;
-		prev->next = n;
-
-		if (next)
-			next->pprev = &n->next;
-	}
-#else
 	n->next = prev->next;
 	n->pprev = &prev->next;
 	prev->next = n;
 
 	if (n->next)
 		n->next->pprev = &n->next;
-#endif
 }
 
 static inline void __hlist_bl_del(struct hlist_bl_node *n)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		struct hlist_bl_node *__safec_nullable next = n->next;
-		struct hlist_bl_node *_Unchecked __safec_nullable *pprev =
-			(struct hlist_bl_node *_Unchecked __safec_nullable *)n->pprev;
-
-		LIST_BL_BUG_ON((unsigned long)n & LIST_BL_LOCKMASK);
-
-		WRITE_ONCE(*pprev,
-			   __unsafe_forge_single(struct hlist_bl_node *,
-				(unsigned long)next |
-				((unsigned long)*pprev & LIST_BL_LOCKMASK)));
-		if (next)
-			next->pprev = pprev;
-	}
-#else
 	struct hlist_bl_node *next = n->next;
 	struct hlist_bl_node **pprev = n->pprev;
 
@@ -206,16 +247,13 @@ static inline void __hlist_bl_del(struct hlist_bl_node *n)
 			 ((unsigned long)*pprev & LIST_BL_LOCKMASK)));
 	if (next)
 		next->pprev = pprev;
-#endif
 }
 
 static inline void hlist_bl_del(struct hlist_bl_node *n)
 {
 	__hlist_bl_del(n);
-	__unsafe {
-		n->next = __unsafe_forge_single(struct hlist_bl_node *, LIST_POISON1);
-		n->pprev = __unsafe_forge_single(void *, LIST_POISON2);
-	}
+	n->next = LIST_POISON1;
+	n->pprev = LIST_POISON2;
 }
 
 static inline void hlist_bl_del_init(struct hlist_bl_node *n)
@@ -229,25 +267,20 @@ static inline void hlist_bl_del_init(struct hlist_bl_node *n)
 static inline void hlist_bl_lock(struct hlist_bl_head *b)
 	__acquires(__bitlock(0, b))
 {
-	__unsafe { bit_spin_lock(0, (unsigned long *)b); }
+	bit_spin_lock(0, (unsigned long *)b);
 }
 
 static inline void hlist_bl_unlock(struct hlist_bl_head *b)
 	__releases(__bitlock(0, b))
 {
-	__unsafe { __bit_spin_unlock(0, (unsigned long *)b); }
+	__bit_spin_unlock(0, (unsigned long *)b);
 }
 
 static inline bool hlist_bl_is_locked(struct hlist_bl_head *b)
 {
-#ifdef __SAFE_C__
-	bool __ret;
-	__unsafe { __ret = bit_spin_is_locked(0, (unsigned long *)b); }
-	return __ret;
-#else
 	return bit_spin_is_locked(0, (unsigned long *)b);
-#endif
 }
+#endif
 
 /**
  * hlist_bl_for_each_entry	- iterate over list of given type

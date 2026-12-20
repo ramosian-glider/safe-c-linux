@@ -32,29 +32,27 @@ struct pid_namespace {
 	int memfd_noexec_scope;
 #endif
 	struct ctl_table_set	set;
-	struct ctl_table_header *sysctls;
+	struct ctl_table_header *_Unchecked sysctls;
 #endif
-	struct task_struct *child_reaper;
-	struct kmem_cache *pid_cachep;
+	struct task_struct *_Unchecked child_reaper;
+	struct kmem_cache *_Unchecked pid_cachep;
 	unsigned int level;
 	int pid_max;
-	struct pid_namespace *__safec_nullable parent;
+	struct pid_namespace *_Unchecked __safec_nullable parent;
 #ifdef CONFIG_BSD_PROCESS_ACCT
-	struct fs_pin *bacct;
+	struct fs_pin *_Unchecked bacct;
 #endif
-	struct user_namespace *user_ns;
-	struct ucounts *ucounts;
+	struct user_namespace *_Unchecked user_ns;
+	struct ucounts *_Unchecked ucounts;
 	int reboot;	/* group exit code if this pidns was rebooted */
 	struct ns_common ns;
 	struct work_struct	work;
 } __randomize_layout;
 
-extern struct pid_namespace init_pid_ns;
-
 #define PIDNS_ADDING (1U << 31)
 
 #ifdef CONFIG_PID_NS
-static inline struct pid_namespace *to_pid_ns(struct ns_common *ns)
+__unsafe static inline struct pid_namespace *to_pid_ns(struct ns_common *ns)
 {
 	return container_of(ns, struct pid_namespace, ns);
 }
@@ -70,8 +68,10 @@ static inline int pidns_memfd_noexec_scope(struct pid_namespace *__safec_nullabl
 {
 	int scope = MEMFD_NOEXEC_SCOPE_EXEC;
 
-	for (; ns; ns = ns->parent)
+	for (; ns; ) {
 		scope = max(scope, READ_ONCE(ns->memfd_noexec_scope));
+		__unsafe { ns = ns->parent; }
+	}
 
 	return scope;
 }
@@ -143,6 +143,8 @@ void pidhash_init(void);
 void pid_idr_init(void);
 int register_pidns_sysctls(struct pid_namespace *pidns);
 void unregister_pidns_sysctls(struct pid_namespace *pidns);
+
+extern struct pid_namespace init_pid_ns __unsafe;
 
 static inline bool task_is_in_init_pid_ns(struct task_struct *tsk)
 {

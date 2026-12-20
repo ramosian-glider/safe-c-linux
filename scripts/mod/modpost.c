@@ -2113,9 +2113,8 @@ static void write_vmlinux_export_c_file(struct module *mod)
 	add_exported_symbols(&buf, mod);
 
 	buf_printf(&buf,
-		   "#include <linux/module.h>\n"
-		   "#undef __MODULE_INFO_PREFIX\n"
-		   "#define __MODULE_INFO_PREFIX\n");
+		   "#define __MODULE_INFO_PREFIX\n"
+		   "#include <linux/module.h>\n");
 
 	list_for_each_entry_safe(alias, next, &mod->aliases, node) {
 		buf_printf(&buf, "MODULE_INFO(%s.alias, \"%s\");\n",

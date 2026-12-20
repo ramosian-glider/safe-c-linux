@@ -256,6 +256,6 @@ struct sev_config {
 	      __reserved	: 61;
 };
 
-extern struct sev_config sev_cfg;
+__unsafe extern struct sev_config sev_cfg;
 
 #endif

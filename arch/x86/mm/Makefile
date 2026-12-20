@@ -59,3 +59,7 @@ obj-$(CONFIG_X86_MEM_ENCRYPT)	+= mem_encrypt.o
 obj-$(CONFIG_AMD_MEM_ENCRYPT)	+= mem_encrypt_amd.o
 
 obj-$(CONFIG_AMD_MEM_ENCRYPT)	+= mem_encrypt_boot.o
+
+SAFEC_OWNERSHIP_cpu_entry_area.o := y
+SAFEC_OWNERSHIP_maccess.o := y
+SAFEC_OWNERSHIP_pgprot.o := y

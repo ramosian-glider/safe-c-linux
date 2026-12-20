@@ -108,10 +108,10 @@ struct pglist_data __refdata contig_page_data;
 EXPORT_SYMBOL(contig_page_data);
 #endif
 
-unsigned long max_low_pfn;
-unsigned long min_low_pfn;
+__unsafe unsigned long max_low_pfn;
+__unsafe unsigned long min_low_pfn;
 unsigned long max_pfn;
-unsigned long long max_possible_pfn;
+__unsafe unsigned long long max_possible_pfn;
 
 #ifdef CONFIG_KEXEC_HANDOVER
 /* When set to true, only allocate from MEMBLOCK_KHO_NOPRSRV ranges */
@@ -120,8 +120,8 @@ static bool kho_noprsrv_only;
 #define kho_noprsrv_only false
 #endif
 
-static struct memblock_region memblock_memory_init_regions[INIT_MEMBLOCK_MEMORY_REGIONS] __initdata_memblock;
-static struct memblock_region memblock_reserved_init_regions[INIT_MEMBLOCK_RESERVED_REGIONS] __initdata_memblock;
+__unsafe static struct memblock_region memblock_memory_init_regions[INIT_MEMBLOCK_MEMORY_REGIONS] __initdata_memblock;
+__unsafe static struct memblock_region memblock_reserved_init_regions[INIT_MEMBLOCK_RESERVED_REGIONS] __initdata_memblock;
 #ifdef CONFIG_HAVE_MEMBLOCK_PHYS_MAP
 static struct memblock_region memblock_physmem_init_regions[INIT_PHYSMEM_REGIONS];
 #endif
@@ -153,32 +153,46 @@ struct memblock_type physmem = {
  *  For architectures that do not keep memblock data after init, this
  * pointer will be reset to NULL at memblock_discard()
  */
-static __refdata struct memblock_type *__safec_nullable memblock_memory = &memblock.memory;
+__unsafe static __refdata bool memblock_memory_active = true;
+
+__unsafe static __ref struct memblock_type *__safec_nullable
+__safec_memblock_memory(void)
+{
+	return memblock_memory_active ? &memblock.memory : NULL;
+}
 
 #define memblock_dbg(fmt, ...)						\
 	do {								\
-		if (memblock_debug)					\
+		bool __dbg;						\
+		__unsafe { __dbg = memblock_debug; }			\
+		if (__dbg)						\
 			pr_info(fmt, ##__VA_ARGS__);			\
 	} while (0)
 
-static int memblock_debug __initdata_memblock;
-static bool system_has_some_mirror __initdata_memblock;
-static int memblock_can_resize __initdata_memblock;
-static int memblock_memory_in_slab __initdata_memblock;
-static int memblock_reserved_in_slab __initdata_memblock;
+__unsafe static int memblock_debug __initdata_memblock;
+__unsafe static bool system_has_some_mirror __initdata_memblock;
+__unsafe static int memblock_can_resize __initdata_memblock;
+__unsafe static int memblock_memory_in_slab __initdata_memblock;
+__unsafe static int memblock_reserved_in_slab __initdata_memblock;
 
 bool __init_memblock memblock_has_mirror(void)
 {
-	return system_has_some_mirror;
+	bool mirror;
+
+	__unsafe { mirror = system_has_some_mirror; }
+	return mirror;
 }
 
 static enum memblock_flags __init_memblock choose_memblock_flags(void)
 {
+	bool mirror;
+
 	/* only use KHO_NOPRSRV memory for kho early boot allocations */
 	if (kho_noprsrv_only)
 		return MEMBLOCK_KHO_NOPRSRV;
 
-	return system_has_some_mirror ? MEMBLOCK_MIRROR : MEMBLOCK_NONE;
+	__unsafe { mirror = system_has_some_mirror; }
+	return mirror ? MEMBLOCK_MIRROR : MEMBLOCK_NONE;
 }
 
 /* adjust *@size so that (@base + *@size) doesn't overflow, return new size */
@@ -384,27 +398,29 @@ void __init memblock_discard(void)
 	phys_addr_t size;
 	void *addr;
 
-	if (memblock.reserved.regions != memblock_reserved_init_regions) {
-		addr = memblock.reserved.regions;
-		size = PAGE_ALIGN(sizeof(struct memblock_region) *
-				  memblock.reserved.max);
-		if (memblock_reserved_in_slab)
-			kfree(addr);
-		else
-			memblock_free(addr, size);
-	}
+	__unsafe {
+		if (memblock.reserved.regions != memblock_reserved_init_regions) {
+			addr = memblock.reserved.regions;
+			size = PAGE_ALIGN(sizeof(struct memblock_region) *
+					  memblock.reserved.max);
+			if (memblock_reserved_in_slab)
+				kfree(addr);
+			else
+				memblock_free(addr, size);
+		}
 
-	if (memblock.memory.regions != memblock_memory_init_regions) {
-		addr = memblock.memory.regions;
-		size = PAGE_ALIGN(sizeof(struct memblock_region) *
-				  memblock.memory.max);
-		if (memblock_memory_in_slab)
-			kfree(addr);
-		else
-			memblock_free(addr, size);
-	}
+		if (memblock.memory.regions != memblock_memory_init_regions) {
+			addr = memblock.memory.regions;
+			size = PAGE_ALIGN(sizeof(struct memblock_region) *
+					  memblock.memory.max);
+			if (memblock_memory_in_slab)
+				kfree(addr);
+			else
+				memblock_free(addr, size);
+		}
 
-	memblock_memory = NULL;
+		memblock_memory_active = false;
+	}
 }
 #endif
 
@@ -437,11 +453,13 @@ static int __init_memblock memblock_double_array(struct memblock_type *type,
 	phys_addr_t old_size, new_size, addr, new_end;
 	int use_slab = slab_is_available();
 	int *in_slab;
+	int can_resize;
 
 	/* We don't allow resizing until we know about the reserved regions
 	 * of memory that aren't suitable for allocation
 	 */
-	if (!memblock_can_resize)
+	__unsafe { can_resize = memblock_can_resize; }
+	if (!can_resize)
 		panic("memblock: cannot resize %s array\n", type->name);
 
 	/* Calculate new doubled size */
@@ -455,10 +473,12 @@ static int __init_memblock memblock_double_array(struct memblock_type *type,
 	new_alloc_size = PAGE_ALIGN(new_size);
 
 	/* Retrieve the slab flag */
-	if (type == &memblock.memory)
-		in_slab = &memblock_memory_in_slab;
-	else
-		in_slab = &memblock_reserved_in_slab;
+	__unsafe {
+		if (type == &memblock.memory)
+			in_slab = &memblock_memory_in_slab;
+		else
+			in_slab = &memblock_reserved_in_slab;
+	}
 
 	/* Try to find some space for it */
 	if (use_slab) {
@@ -525,9 +545,15 @@ static int __init_memblock memblock_double_array(struct memblock_type *type,
 	/* Free old array. We needn't free it if the array is the static one */
 	if (*in_slab)
 		kfree(old_array);
-	else if (old_array != memblock_memory_init_regions &&
-		 old_array != memblock_reserved_init_regions)
-		memblock_free(old_array, old_alloc_size);
+	else {
+		bool is_init_reg;
+		__unsafe {
+			is_init_reg = (old_array == memblock_memory_init_regions ||
+				       old_array == memblock_reserved_init_regions);
+		}
+		if (!is_init_reg)
+			memblock_free(old_array, old_alloc_size);
+	}
 
 	/*
 	 * Reserve the new array if that comes from the memblock.  Otherwise, we
@@ -771,7 +797,8 @@ int __init_memblock memblock_add_node(phys_addr_t base, phys_addr_t size,
 {
 	phys_addr_t end = base + size - 1;
 
-	memblock_dbg("%s: [%pa-%pa] nid=%d flags=%x %pS\n", __func__,
+	memblock_dbg("%s: [%pa-%pa] nid=%d flags=%x %pS\n",
+		     (const char *__null_terminated)__func__,
 		     &base, &end, nid, flags, (void *)_RET_IP_);
 
 	return memblock_add_range(&memblock.memory, base, size, nid, flags);
@@ -792,7 +819,8 @@ int __init_memblock memblock_add(phys_addr_t base, phys_addr_t size)
 {
 	phys_addr_t end = base + size - 1;
 
-	memblock_dbg("%s: [%pa-%pa] %pS\n", __func__,
+	memblock_dbg("%s: [%pa-%pa] %pS\n",
+		     (const char *__null_terminated)__func__,
 		     &base, &end, (void *)_RET_IP_);
 
 	return memblock_add_range(&memblock.memory, base, size, MAX_NUMNODES, 0);
@@ -927,7 +955,8 @@ int __init_memblock memblock_remove(phys_addr_t base, phys_addr_t size)
 {
 	phys_addr_t end = base + size - 1;
 
-	memblock_dbg("%s: [%pa-%pa] %pS\n", __func__,
+	memblock_dbg("%s: [%pa-%pa] %pS\n",
+		     (const char *__null_terminated)__func__,
 		     &base, &end, (void *)_RET_IP_);
 
 	return memblock_remove_range(&memblock.memory, base, size);
@@ -1044,7 +1073,8 @@ int __init_memblock memblock_phys_free(phys_addr_t base, phys_addr_t size)
 	phys_addr_t end = base + size - 1;
 	int ret = 0;
 
-	memblock_dbg("%s: [%pa-%pa] %pS\n", __func__,
+	memblock_dbg("%s: [%pa-%pa] %pS\n",
+		     (const char *__null_terminated)__func__,
 		     &base, &end, (void *)_RET_IP_);
 
 	kmemleak_free_part_phys(base, size);
@@ -1063,7 +1093,8 @@ int __init_memblock __memblock_reserve(phys_addr_t base, phys_addr_t size,
 {
 	phys_addr_t end = base + size - 1;
 
-	memblock_dbg("%s: [%pa-%pa] nid=%d flags=%x %pS\n", __func__,
+	memblock_dbg("%s: [%pa-%pa] nid=%d flags=%x %pS\n",
+		     (const char *__null_terminated)__func__,
 		     &base, &end, nid, flags, (void *)_RET_IP_);
 
 	return memblock_add_range(&memblock.reserved, base, size, nid, flags);
@@ -1151,7 +1182,7 @@ int __init_memblock memblock_mark_mirror(phys_addr_t base, phys_addr_t size)
 	if (!mirrored_kernelcore)
 		return 0;
 
-	system_has_some_mirror = true;
+	__unsafe { system_has_some_mirror = true; }
 
 	return memblock_setclr_flag(&memblock.memory, base, size, 1, MEMBLOCK_MIRROR);
 }
@@ -1265,7 +1296,7 @@ static bool should_skip_region(struct memblock_type *type,
 	int m_nid = memblock_get_region_node(m);
 
 	/* we never skip regions when iterating memblock.reserved or physmem */
-	if (type != memblock_memory)
+	if (type != __safec_memblock_memory())
 		return false;
 
 	/* only memory regions are associated with nodes, check it */
@@ -1684,7 +1715,8 @@ phys_addr_t __init memblock_phys_alloc_range(phys_addr_t size,
 					     phys_addr_t end)
 {
 	memblock_dbg("%s: %llu bytes align=0x%llx from=%pa max_addr=%pa %pS\n",
-		     __func__, (u64)size, (u64)align, &start, &end,
+		     (const char *__null_terminated)__func__,
+		     (u64)size, (u64)align, &start, &end,
 		     (void *)_RET_IP_);
 	return memblock_alloc_range_nid(size, align, start, end, NUMA_NO_NODE,
 					false);
@@ -1778,7 +1810,8 @@ void * __init memblock_alloc_try_nid_raw(
 			int nid)
 {
 	memblock_dbg("%s: %llu bytes align=0x%llx nid=%d from=%pa max_addr=%pa %pS\n",
-		     __func__, (u64)size, (u64)align, nid, &min_addr,
+		     (const char *__null_terminated)__func__,
+		     (u64)size, (u64)align, nid, &min_addr,
 		     &max_addr, (void *)_RET_IP_);
 
 	return memblock_alloc_internal(size, align, min_addr, max_addr, nid);
@@ -1803,7 +1836,8 @@ void * __init memblock_alloc_hugetlb(phys_addr_t size, int nid, bool exact_nid)
 	enum memblock_flags flags = choose_memblock_flags();
 	phys_addr_t addr, start = 0, end = MEMBLOCK_ALLOC_ACCESSIBLE;
 
-	memblock_dbg("%s: %llu bytes, nid=%d, exact_nid=%d %pS\n", __func__,
+	memblock_dbg("%s: %llu bytes, nid=%d, exact_nid=%d %pS\n",
+		     (const char *__null_terminated)__func__,
 		     (u64)size, nid, exact_nid, (void *)_RET_IP_);
 
 	/* Don't waste mirrored memory on HugeTLB pages. */
@@ -1880,7 +1914,8 @@ void * __init memblock_alloc_try_nid(
 	void *__single __safec_nullable ptr;
 
 	memblock_dbg("%s: %llu bytes align=0x%llx nid=%d from=%pa max_addr=%pa %pS\n",
-		     __func__, (u64)size, (u64)align, nid, &min_addr,
+		     (const char *__null_terminated)__func__,
+		     (u64)size, (u64)align, nid, &min_addr,
 		     &max_addr, (void *)_RET_IP_);
 	ptr = memblock_alloc_internal(size, align, min_addr, max_addr, nid);
 	if (ptr)
@@ -2050,10 +2085,11 @@ void __init memblock_cap_memory_range(phys_addr_t base, phys_addr_t size)
 	if (!size)
 		return;
 
-	struct memblock_type *__safec_nullable m = memblock_memory;
+	struct memblock_type *__safec_nullable m = __safec_memblock_memory();
 
 	if (!m || !m->total_size) {
-		pr_warn("%s: No memory registered yet\n", __func__);
+		pr_warn("%s: No memory registered yet\n",
+			(const char *__null_terminated)__func__);
 		return;
 	}
 
@@ -2250,13 +2286,16 @@ static void __init_memblock __memblock_dump_all(void)
 
 void __init_memblock memblock_dump_all(void)
 {
-	if (memblock_debug)
+	bool dbg;
+
+	__unsafe { dbg = memblock_debug; }
+	if (dbg)
 		__memblock_dump_all();
 }
 
 void __init memblock_allow_resize(void)
 {
-	memblock_can_resize = 1;
+	__unsafe { memblock_can_resize = 1; }
 }
 
 static int __init early_memblock(char *p)
@@ -2390,8 +2429,10 @@ static unsigned long __init __free_memory_core(phys_addr_t start,
 	unsigned long start_pfn = PFN_UP(start);
 	unsigned long end_pfn = PFN_DOWN(end);
 
-	if (!IS_ENABLED(CONFIG_HIGHMEM) && end_pfn > max_low_pfn)
-		end_pfn = max_low_pfn;
+	__unsafe {
+		if (!IS_ENABLED(CONFIG_HIGHMEM) && end_pfn > max_low_pfn)
+			end_pfn = max_low_pfn;
+	}
 
 	if (start_pfn >= end_pfn)
 		return 0;
@@ -2536,9 +2577,24 @@ struct reserve_mem_table {
 	phys_addr_t		start;
 	phys_addr_t		size;
 };
-static struct reserve_mem_table reserved_mem_table[RESERVE_MEM_MAX_ENTRIES];
-static int reserved_mem_count;
-static DEFINE_MUTEX(reserve_mem_lock);
+__unsafe static struct reserve_mem_table reserved_mem_table[RESERVE_MEM_MAX_ENTRIES];
+__unsafe static int reserved_mem_count;
+#ifndef CONFIG_PREEMPT_RT
+__unsafe static struct mutex reserve_mem_lock = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(reserve_mem_lock.wait_lock),
+	.first_waiter = NULL
+	__DEBUG_MUTEX_INITIALIZER(reserve_mem_lock)
+	__DEP_MAP_MUTEX_INITIALIZER(reserve_mem_lock)
+};
+#else
+__unsafe static DEFINE_MUTEX(reserve_mem_lock);
+#endif
+
+__unsafe static inline struct mutex *__safec_reserve_mem_lock(void)
+{
+	return &reserve_mem_lock;
+}
 
 /* Add wildcard region with a lookup name */
 static void __init reserved_mem_add(phys_addr_t start, phys_addr_t size,
@@ -2546,19 +2602,22 @@ static void __init reserved_mem_add(phys_addr_t start, phys_addr_t size,
 {
 	struct reserve_mem_table *map;
 
-	map = &reserved_mem_table[reserved_mem_count++];
-	map->start = start;
-	map->size = size;
-	strscpy(map->name, name);
+	__unsafe {
+		map = &reserved_mem_table[reserved_mem_count++];
+		map->start = start;
+		map->size = size;
+		strscpy(map->name, name);
+	}
 }
 
 static struct reserve_mem_table *__safec_nullable reserve_mem_find_by_name_nolock(const char *name)
 {
 	struct reserve_mem_table *map;
-	int i;
+	int i, count;
 
-	for (i = 0; i < reserved_mem_count; i++) {
-		map = &reserved_mem_table[i];
+	__unsafe { count = reserved_mem_count; }
+	for (i = 0; i < count; i++) {
+		__unsafe { map = &reserved_mem_table[i]; }
 		if (!map->size)
 			continue;
 		if (strcmp(name, map->name) == 0)
@@ -2581,7 +2640,7 @@ int reserve_mem_find_by_name(const char *name, phys_addr_t *start, phys_addr_t *
 {
 	struct reserve_mem_table *map;
 
-	guard(mutex)(&reserve_mem_lock);
+	guard(mutex)(__safec_reserve_mem_lock());
 	map = reserve_mem_find_by_name_nolock(name);
 	if (!map)
 		return 0;
@@ -2607,7 +2666,7 @@ int reserve_mem_release_by_name(const char *name)
 	struct reserve_mem_table *map;
 	void *__single start, *__single end;
 
-	guard(mutex)(&reserve_mem_lock);
+	guard(mutex)(__safec_reserve_mem_lock());
 	map = reserve_mem_find_by_name_nolock(name);
 	if (!map)
 		return 0;
@@ -2648,12 +2707,18 @@ __init void memblock_clear_kho_noprsrv_only(void)
 static int __init reserved_mem_preserve(void)
 {
 	unsigned int nr_preserved = 0;
+	unsigned int count;
 	int err;
 
-	for (unsigned int i = 0; i < reserved_mem_count; i++, nr_preserved++) {
-		struct reserve_mem_table *map = &reserved_mem_table[i];
-		struct page *page = phys_to_page(map->start);
-		unsigned int nr_pages = map->size >> PAGE_SHIFT;
+	__unsafe { count = reserved_mem_count; }
+	for (unsigned int i = 0; i < count; i++, nr_preserved++) {
+		struct reserve_mem_table *map;
+		struct page *page;
+		unsigned int nr_pages;
+
+		__unsafe { map = &reserved_mem_table[i]; }
+		page = phys_to_page(map->start);
+		nr_pages = map->size >> PAGE_SHIFT;
 
 		err = kho_preserve_pages(page, nr_pages);
 		if (err)
@@ -2664,9 +2729,13 @@ static int __init reserved_mem_preserve(void)
 
 err_unpreserve:
 	for (unsigned int i = 0; i < nr_preserved; i++) {
-		struct reserve_mem_table *map = &reserved_mem_table[i];
-		struct page *page = phys_to_page(map->start);
-		unsigned int nr_pages = map->size >> PAGE_SHIFT;
+		struct reserve_mem_table *map;
+		struct page *page;
+		unsigned int nr_pages;
+
+		__unsafe { map = &reserved_mem_table[i]; }
+		page = phys_to_page(map->start);
+		nr_pages = map->size >> PAGE_SHIFT;
 
 		kho_unpreserve_pages(page, nr_pages);
 	}
@@ -2678,6 +2747,7 @@ static int __init prepare_kho_fdt(void)
 {
 	struct page *fdt_page;
 	void *fdt;
+	unsigned int count;
 	int err;
 
 	fdt_page = alloc_page(GFP_KERNEL);
@@ -2696,8 +2766,11 @@ static int __init prepare_kho_fdt(void)
 	err |= fdt_begin_node(fdt, "");
 	err |= fdt_property_string(fdt, "compatible", MEMBLOCK_KHO_NODE_COMPATIBLE);
 
-	for (unsigned int i = 0; !err && i < reserved_mem_count; i++) {
-		struct reserve_mem_table *map = &reserved_mem_table[i];
+	__unsafe { count = reserved_mem_count; }
+	for (unsigned int i = 0; !err && i < count; i++) {
+		struct reserve_mem_table *map;
+
+		__unsafe { map = &reserved_mem_table[i]; }
 
 		err |= fdt_begin_node(fdt, map->name);
 		err |= fdt_property_string(fdt, "compatible", RESERVE_MEM_KHO_NODE_COMPATIBLE);
@@ -2735,7 +2808,10 @@ err_report:
 
 static int __init reserve_mem_init(void)
 {
-	if (!kho_is_enabled() || !reserved_mem_count)
+	int count;
+
+	__unsafe { count = reserved_mem_count; }
+	if (!kho_is_enabled() || !count)
 		return 0;
 
 	return prepare_kho_fdt();
@@ -2842,11 +2918,14 @@ static int __init reserve_mem(char *p)
 	size_t plen;
 	int len;
 
+	int count;
+
 	if (!p)
 		goto err_param;
 
 	/* Check if there's room for more reserved memory */
-	if (reserved_mem_count >= RESERVE_MEM_MAX_ENTRIES) {
+	__unsafe { count = reserved_mem_count; }
+	if (count >= RESERVE_MEM_MAX_ENTRIES) {
 		pr_err("reserve_mem: no more room for reserved memory\n");
 		return -EBUSY;
 	}
@@ -2914,11 +2993,14 @@ static int __init reserve_mem(char *p)
 	char *oldp;
 	int len;
 
+	int count;
+
 	if (!p)
 		goto err_param;
 
 	/* Check if there's room for more reserved memory */
-	if (reserved_mem_count >= RESERVE_MEM_MAX_ENTRIES) {
+	__unsafe { count = reserved_mem_count; }
+	if (count >= RESERVE_MEM_MAX_ENTRIES) {
 		pr_err("reserve_mem: no more room for reserved memory\n");
 		return -EBUSY;
 	}
@@ -3064,10 +3146,12 @@ static int memblock_reserve_mem_show(struct seq_file *m, void *private)
 {
 	struct reserve_mem_table *map;
 	char txtsz[16];
+	int count;
 
-	guard(mutex)(&reserve_mem_lock);
-	for (int i = 0; i < reserved_mem_count; i++) {
-		map = &reserved_mem_table[i];
+	guard(mutex)(__safec_reserve_mem_lock());
+	__unsafe { count = reserved_mem_count; }
+	for (int i = 0; i < count; i++) {
+		__unsafe { map = &reserved_mem_table[i]; }
 		if (!map->size)
 			continue;
 
@@ -3083,13 +3167,15 @@ DEFINE_SHOW_ATTRIBUTE(memblock_reserve_mem);
 static int __init memblock_init_debugfs(void)
 {
 	struct dentry *root;
+	int count;
 
-	if (!IS_ENABLED(CONFIG_ARCH_KEEP_MEMBLOCK) && !reserved_mem_count)
+	__unsafe { count = reserved_mem_count; }
+	if (!IS_ENABLED(CONFIG_ARCH_KEEP_MEMBLOCK) && !count)
 		return 0;
 
 	root = debugfs_create_dir("memblock", NULL);
 
-	if (reserved_mem_count)
+	if (count)
 		debugfs_create_file("reserve_mem_param", 0444, root, NULL,
 				    &memblock_reserve_mem_fops);
 

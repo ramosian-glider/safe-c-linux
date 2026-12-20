@@ -189,12 +189,12 @@ struct tty_operations;
 struct tty_struct {
 	struct kref kref;
 	int index;
-	struct device *dev;
-	struct tty_driver *driver;
-	struct tty_port *__safec_nullable port;
-	const struct tty_operations *ops;
+	struct device *_Unchecked dev;
+	struct tty_driver *_Unchecked driver;
+	struct tty_port *_Unchecked __safec_nullable port;
+	const struct tty_operations *_Unchecked ops;
 
-	struct tty_ldisc *ldisc;
+	struct tty_ldisc *_Unchecked ldisc;
 	struct ld_semaphore ldisc_sem;
 
 	struct mutex atomic_write_lock;
@@ -216,8 +216,8 @@ struct tty_struct {
 	} flow;
 
 	struct {
-		struct pid *__safec_nullable pgrp;
-		struct pid *__safec_nullable session;
+		struct pid *_Unchecked __safec_nullable pgrp;
+		struct pid *_Unchecked __safec_nullable session;
 		spinlock_t lock;
 		unsigned char pktstatus;
 		bool packet;
@@ -227,17 +227,17 @@ struct tty_struct {
 	bool closing;
 	int flow_change;
 
-	struct tty_struct *__safec_nullable link;
-	struct fasync_struct *__safec_nullable fasync;
+	struct tty_struct *_Unchecked __safec_nullable link;
+	struct fasync_struct *_Unchecked __safec_nullable fasync;
 	wait_queue_head_t write_wait;
 	wait_queue_head_t read_wait;
 	wait_queue_head_t break_wait;
 	struct work_struct hangup_work;
-	void *disc_data;
-	void *driver_data;
+	void *_Unchecked disc_data;
+	void *_Unchecked driver_data;
 	spinlock_t files_lock;
 	int write_cnt;
-	u8 *__safec_nullable write_buf;
+	u8 *_Unchecked __safec_nullable write_buf;
 
 	struct list_head tty_files;
 
@@ -246,8 +246,8 @@ struct tty_struct {
 
 /* Each of a tty's open files has private_data pointing to tty_file_private */
 struct tty_file_private {
-	struct tty_struct *tty;
-	struct file *file;
+	struct tty_struct *_Unchecked tty;
+	struct file *_Unchecked file;
 	struct list_head list;
 };
 
@@ -379,8 +379,6 @@ static inline int tty_dev_name_to_number(const char *name, dev_t *number)
 { return -ENOTSUPP; }
 #endif
 
-extern struct ktermios tty_std_termios;
-
 int vcs_init(void);
 
 extern const struct class tty_class;
@@ -468,8 +466,6 @@ void tty_save_termios(struct tty_struct *tty);
 int tty_standard_install(struct tty_driver *driver,
 		struct tty_struct *tty);
 
-extern struct mutex tty_mutex;
-
 /* n_tty.c */
 void n_tty_inherit_ops(struct tty_ldisc_ops *ops);
 #ifdef CONFIG_TTY
@@ -515,5 +511,11 @@ void tty_unlock(struct tty_struct *tty);
 void tty_lock_slave(struct tty_struct *__safec_nullable tty);
 void tty_unlock_slave(struct tty_struct *__safec_nullable tty);
 void tty_set_lock_subclass(struct tty_struct *tty);
+__unsafe extern struct ktermios tty_std_termios;
+__unsafe extern struct mutex tty_mutex;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 #endif

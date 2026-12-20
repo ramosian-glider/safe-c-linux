@@ -27,19 +27,27 @@ struct alloc_tag_counters {
  */
 struct alloc_tag {
 	struct codetag			ct;
-	struct alloc_tag_counters __percpu	*counters;
+	struct alloc_tag_counters __percpu	*_Unchecked counters;
 } __aligned(8);
 
 struct alloc_tag_kernel_section {
-	struct alloc_tag *first_tag;
+	struct alloc_tag *_Unchecked first_tag;
 	unsigned long count;
 };
 
 struct alloc_tag_module_section {
+#ifdef __SAFE_C__
+	/*
+	 * Safe C forbids pointer-holding unions; keep the ABI-identical
+	 * scalar start_addr here when compiling under -fsafe-c.
+	 */
+	unsigned long start_addr;
+#else
 	union {
 		unsigned long start_addr;
 		struct alloc_tag *first_tag;
 	};
+#endif
 	unsigned long end_addr;
 	/* used size */
 	unsigned long size;
@@ -77,7 +85,7 @@ static inline void set_codetag_empty(union codetag_ref *ref)
 #define ALLOC_TAG_SECTION_NAME	"alloc_tags"
 
 struct codetag_bytes {
-	struct codetag *ct;
+	struct codetag *_Unchecked ct;
 	s64 bytes;
 };
 

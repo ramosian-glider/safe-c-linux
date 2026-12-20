@@ -12,8 +12,13 @@
 #include <linux/mm.h>
 #include <asm/dma.h>
 
+#ifdef __SAFE_C__
+__unsafe extern unsigned long max_low_pfn;
+__unsafe extern unsigned long min_low_pfn;
+#else
 extern unsigned long max_low_pfn;
 extern unsigned long min_low_pfn;
+#endif
 
 /*
  * highest page
@@ -22,7 +27,11 @@ extern unsigned long max_pfn;
 /*
  * highest possible page
  */
+#ifdef __SAFE_C__
+__unsafe extern unsigned long long max_possible_pfn;
+#else
 extern unsigned long long max_possible_pfn;
+#endif
 
 /**
  * enum memblock_flags - definition of memory region attributes
@@ -94,8 +103,8 @@ struct memblock_type {
 	unsigned long max;
 	phys_addr_t total_size;
 #ifdef __SAFE_C__
-	struct memblock_region *__safec_counted_by(max) regions;
-	const char *__null_terminated name;
+	struct memblock_region *_Unchecked __safec_counted_by(max) regions;
+	const char *_Unchecked __null_terminated name;
 #else
 	struct memblock_region *regions;
 	char *name;
@@ -115,8 +124,6 @@ struct memblock {
 	struct memblock_type memory;
 	struct memblock_type reserved;
 };
-
-extern struct memblock memblock;
 
 #ifndef CONFIG_ARCH_KEEP_MEMBLOCK
 #define __init_memblock __meminit
@@ -469,24 +476,6 @@ static inline void *__safec_nullable memblock_alloc_node(phys_addr_t size,
 				      MEMBLOCK_ALLOC_ACCESSIBLE, nid);
 }
 
-/*
- * Set the allocation direction to bottom-up or top-down.
- */
-static inline __init_memblock void memblock_set_bottom_up(bool enable)
-{
-	memblock.bottom_up = enable;
-}
-
-/*
- * Check if the allocation direction is bottom-up or not.
- * if this is true, that said, memblock will allocate memory
- * in bottom-up direction.
- */
-static inline __init_memblock bool memblock_bottom_up(void)
-{
-	return memblock.bottom_up;
-}
-
 phys_addr_t memblock_phys_mem_size(void);
 phys_addr_t memblock_reserved_size(void);
 phys_addr_t memblock_reserved_kern_size(phys_addr_t limit, int nid);
@@ -624,5 +613,20 @@ void memblock_clear_kho_noprsrv_only(void);
 static inline void memblock_set_kho_noprsrv_only(void) { }
 static inline void memblock_clear_kho_noprsrv_only(void) { }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern struct memblock memblock;
+
+static inline __init_memblock void memblock_set_bottom_up(bool enable)
+{
+	memblock.bottom_up = enable;
+}
+
+static inline __init_memblock bool memblock_bottom_up(void)
+{
+	return memblock.bottom_up;
+}
 
 #endif /* _LINUX_MEMBLOCK_H */

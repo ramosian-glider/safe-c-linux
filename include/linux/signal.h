@@ -10,7 +10,7 @@
 struct task_struct;
 
 /* for sysctl */
-extern int print_fatal_signals;
+extern int print_fatal_signals __unsafe;
 
 static inline void copy_siginfo(kernel_siginfo_t *to,
 				const kernel_siginfo_t *from)
@@ -25,23 +25,28 @@ static inline void clear_siginfo(kernel_siginfo_t *info)
 
 #define SI_EXPANSION_SIZE (sizeof(struct siginfo) - sizeof(struct kernel_siginfo))
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void copy_siginfo_to_external(siginfo_t *to,
+						     const kernel_siginfo_t *from)
+{
+	char *dst = __unsafe_forge_bidi_indexable(char *, to, sizeof(*to));
+
+	memcpy(dst, from, sizeof(*from));
+	memset(dst + sizeof(struct kernel_siginfo), 0,
+	       SI_EXPANSION_SIZE);
+}
+#pragma clang diagnostic pop
+#else
 static inline void copy_siginfo_to_external(siginfo_t *to,
 					    const kernel_siginfo_t *from)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		char *dst = __unsafe_forge_bidi_indexable(char *, to, sizeof(*to));
-
-		memcpy(dst, from, sizeof(*from));
-		memset(dst + sizeof(struct kernel_siginfo), 0,
-		       SI_EXPANSION_SIZE);
-	}
-#else
 	memcpy(to, from, sizeof(*from));
 	memset(((char *)to) + sizeof(struct kernel_siginfo), 0,
 		SI_EXPANSION_SIZE);
-#endif
 }
+#endif
 
 int copy_siginfo_to_user(siginfo_t __user *to, const kernel_siginfo_t *from);
 int copy_siginfo_from_user(kernel_siginfo_t *to, const siginfo_t __user *from);
@@ -298,7 +303,7 @@ extern int send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable i
 extern int sigprocmask(int, sigset_t *, sigset_t *);
 extern void set_current_blocked(sigset_t *);
 extern void __set_current_blocked(const sigset_t *);
-extern int show_unhandled_signals;
+extern int show_unhandled_signals __unsafe;
 
 extern bool get_signal(struct ksignal *ksig);
 extern void signal_setup_done(int failed, struct ksignal *ksig, int stepping);
@@ -335,8 +340,6 @@ static inline void disallow_signal(int sig)
 {
 	kernel_sigaction(sig, __unsafe_forge_single(__sighandler_t, SIG_IGN));
 }
-
-extern struct kmem_cache *__safec_nullable sighand_cachep;
 
 extern bool unhandled_signal(struct task_struct *tsk, int sig);
 
@@ -516,5 +519,11 @@ static inline void __user *arch_untagged_si_addr(void __user *addr,
 	return addr;
 }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct kmem_cache *__safec_nullable sighand_cachep;
 
 #endif /* _LINUX_SIGNAL_H */

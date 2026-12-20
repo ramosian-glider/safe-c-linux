@@ -145,9 +145,7 @@ static inline int __must_check kstrtos32_from_user(const char __user *s, size_t 
  * Keep in mind above caveat.
  */
 
-unsigned long simple_strtoul(const char *cp, char **__safec_nullable endp, unsigned int base);
-long simple_strtol(const char *cp, char **__safec_nullable endp, unsigned int base);
-unsigned long long simple_strtoull(const char *cp, char **__safec_nullable endp, unsigned int base);
-long long simple_strtoll(const char *cp, char **__safec_nullable endp, unsigned int base);
+/* Obsolete simple_strto* declarations take char **; isolate their legacy signature. */
+#include <linux/kstrtox_legacy.h>
 
 #endif	/* _LINUX_KSTRTOX_H */

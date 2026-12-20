@@ -29,7 +29,7 @@ struct radix_tree_preload {
 	local_lock_t lock;
 	unsigned nr;
 	/* nodes->parent points to next preallocated node */
-	struct radix_tree_node *__safec_nullable nodes;
+	struct radix_tree_node *_Unchecked __safec_nullable nodes;
 };
 DECLARE_PER_CPU(struct radix_tree_preload, radix_tree_preloads);
 
@@ -107,7 +107,7 @@ struct radix_tree_iter {
 	unsigned long	index;
 	unsigned long	next_index;
 	unsigned long	tags;
-	struct radix_tree_node *node;
+	struct radix_tree_node *_Unchecked node;
 };
 
 /**
@@ -174,10 +174,18 @@ struct radix_tree_iter {
  *
  * Return: entry stored in that slot.
  */
-static inline void *radix_tree_deref_slot(void __rcu **slot)
+#ifdef __SAFE_C__
+__unsafe static inline void *__safec_nullable radix_tree_deref_slot(void __rcu *_Unchecked __safec_nullable *slot)
+{
+	return __unsafe_forge_single(void *__safec_nullable,
+				     rcu_dereference(*slot));
+}
+#else
+static inline void *__safec_nullable radix_tree_deref_slot(void __rcu *_Unchecked __safec_nullable *slot)
 {
 	return rcu_dereference(*slot);
 }
+#endif
 
 /**
  * radix_tree_deref_slot_protected - dereference a slot with tree lock held
@@ -189,11 +197,20 @@ static inline void *radix_tree_deref_slot(void __rcu **slot)
  *
  * Return: entry stored in that slot.
  */
-static inline void *radix_tree_deref_slot_protected(void __rcu **slot,
+#ifdef __SAFE_C__
+__unsafe static inline void *__safec_nullable radix_tree_deref_slot_protected(void __rcu *_Unchecked __safec_nullable *slot,
+							spinlock_t *treelock)
+{
+	return __unsafe_forge_single(void *__safec_nullable,
+				     rcu_dereference_protected(*slot, lockdep_is_held(treelock)));
+}
+#else
+static inline void *__safec_nullable radix_tree_deref_slot_protected(void __rcu *_Unchecked __safec_nullable *slot,
 							spinlock_t *treelock)
 {
 	return rcu_dereference_protected(*slot, lockdep_is_held(treelock));
 }
+#endif
 
 /**
  * radix_tree_deref_retry	- check radix_tree_deref_slot
@@ -219,24 +236,20 @@ static inline int radix_tree_exception(void *arg)
 
 int radix_tree_insert(struct radix_tree_root *, unsigned long index,
 			void *);
-void *__radix_tree_lookup(const struct radix_tree_root *, unsigned long index,
-			  struct radix_tree_node **nodep, void __rcu ***slotp);
 void *radix_tree_lookup(const struct radix_tree_root *, unsigned long);
-void __rcu **radix_tree_lookup_slot(const struct radix_tree_root *,
-					unsigned long index);
 void __radix_tree_replace(struct radix_tree_root *, struct radix_tree_node *,
-			  void __rcu **slot, void *__safec_nullable entry);
+			  void __rcu *_Unchecked __safec_nullable *slot, void *__safec_nullable entry);
 void radix_tree_iter_replace(struct radix_tree_root *,
-		const struct radix_tree_iter *, void __rcu **slot,
+		const struct radix_tree_iter *, void __rcu *_Unchecked __safec_nullable *slot,
 		void *__safec_nullable entry);
 void radix_tree_replace_slot(struct radix_tree_root *,
-			     void __rcu **slot, void *__safec_nullable entry);
+			     void __rcu *_Unchecked __safec_nullable *slot, void *__safec_nullable entry);
 void radix_tree_iter_delete(struct radix_tree_root *,
-			struct radix_tree_iter *iter, void __rcu **slot);
+			struct radix_tree_iter *iter, void __rcu *_Unchecked __safec_nullable *slot);
 void *radix_tree_delete_item(struct radix_tree_root *, unsigned long, void *);
 void *radix_tree_delete(struct radix_tree_root *, unsigned long);
 unsigned int radix_tree_gang_lookup(const struct radix_tree_root *,
-			void **results, unsigned long first_index,
+			void *_Unchecked __safec_nullable *results, unsigned long first_index,
 			unsigned int max_items);
 int radix_tree_preload(gfp_t gfp_mask);
 int radix_tree_maybe_preload(gfp_t gfp_mask);
@@ -250,10 +263,7 @@ int radix_tree_tag_get(const struct radix_tree_root *,
 void radix_tree_iter_tag_clear(struct radix_tree_root *,
 		const struct radix_tree_iter *iter, unsigned int tag);
 unsigned int radix_tree_gang_lookup_tag(const struct radix_tree_root *,
-		void **results, unsigned long first_index,
-		unsigned int max_items, unsigned int tag);
-unsigned int radix_tree_gang_lookup_tag_slot(const struct radix_tree_root *,
-		void __rcu ***results, unsigned long first_index,
+		void *_Unchecked __safec_nullable *results, unsigned long first_index,
 		unsigned int max_items, unsigned int tag);
 int radix_tree_tagged(const struct radix_tree_root *, unsigned int tag);
 
@@ -261,6 +271,22 @@ static inline void radix_tree_preload_end(void)
 {
 	local_unlock(&radix_tree_preloads.lock);
 }
+
+#ifdef __SAFE_C__
+/*
+ * The slot-returning and triple-pointer radix-tree APIs return void __rcu **
+ * or take void __rcu ***, which have no Safe C ownership rule.
+ */
+#pragma clang safe_c legacy
+#endif
+
+void *__radix_tree_lookup(const struct radix_tree_root *, unsigned long index,
+			  struct radix_tree_node **nodep, void __rcu ***slotp);
+void __rcu **radix_tree_lookup_slot(const struct radix_tree_root *,
+					unsigned long index);
+unsigned int radix_tree_gang_lookup_tag_slot(const struct radix_tree_root *,
+		void __rcu ***results, unsigned long first_index,
+		unsigned int max_items, unsigned int tag);
 
 void __rcu **idr_get_free(struct radix_tree_root *root,
 			      struct radix_tree_iter *iter, gfp_t gfp,

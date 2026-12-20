@@ -83,11 +83,7 @@ extern int kallsyms_lookup_size_offset(unsigned long addr,
 				  unsigned long *__safec_nullable offset);
 
 /* Lookup an address.  modname is set to NULL if it's in the kernel. */
-const char *__safec_nullable kallsyms_lookup(unsigned long addr,
-			    unsigned long *__safec_nullable symbolsize,
-			    unsigned long *__safec_nullable offset,
-			    char *__safec_nullable *__safec_nullable modname,
-			    char *namebuf);
+/* kallsyms_lookup() moved below under safe_c legacy mode. */
 
 /* Look up a kernel symbol and return it in a text buffer. */
 extern int sprint_symbol(char *buffer, unsigned long address);
@@ -111,15 +107,6 @@ static inline int kallsyms_lookup_size_offset(unsigned long addr,
 					      unsigned long *__safec_nullable offset)
 {
 	return 0;
-}
-
-static inline const char *__safec_nullable kallsyms_lookup(unsigned long addr,
-					  unsigned long *__safec_nullable symbolsize,
-					  unsigned long *__safec_nullable offset,
-					  char *__safec_nullable *__safec_nullable modname,
-					  char *namebuf)
-{
-	return NULL;
 }
 
 static inline int sprint_symbol(char *buffer, unsigned long addr)
@@ -171,9 +158,30 @@ static inline int kallsyms_on_each_match_symbol(int (*fn)(void *, unsigned long)
 }
 #endif /*CONFIG_KALLSYMS*/
 
-static inline void print_ip_sym(const char *loglvl, unsigned long ip)
+__unsafe static inline void print_ip_sym(const char *loglvl, unsigned long ip)
 {
 	printk("%s[<%px>] %pS\n", loglvl, (void *) ip, (void *) ip);
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_KALLSYMS
+const char *__safec_nullable kallsyms_lookup(unsigned long addr,
+			    unsigned long *__safec_nullable symbolsize,
+			    unsigned long *__safec_nullable offset,
+			    char *__safec_nullable *__safec_nullable modname,
+			    char *namebuf);
+#else /* !CONFIG_KALLSYMS */
+static inline const char *__safec_nullable kallsyms_lookup(unsigned long addr,
+					  unsigned long *__safec_nullable symbolsize,
+					  unsigned long *__safec_nullable offset,
+					  char *__safec_nullable *__safec_nullable modname,
+					  char *namebuf)
+{
+	return NULL;
+}
+#endif /*CONFIG_KALLSYMS*/
 
 #endif /*_LINUX_KALLSYMS_H*/

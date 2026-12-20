@@ -22,9 +22,6 @@ struct rcu_synchronize {
 };
 void wakeme_after_rcu(struct rcu_head *head);
 
-void __wait_rcu_gp(bool checktiny, unsigned int state, int n, call_rcu_func_t *crcu_array,
-		   struct rcu_synchronize *rs_array);
-
 #define _wait_rcu_gp(checktiny, state, ...) \
 do {												\
 	call_rcu_func_t __crcu_array[] = { __VA_ARGS__ };					\
@@ -78,5 +75,12 @@ static inline bool has_rcu_reader_blocked(void)
 	return false;
 #endif
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+void __wait_rcu_gp(bool checktiny, unsigned int state, int n, call_rcu_func_t *crcu_array,
+		   struct rcu_synchronize *rs_array);
 
 #endif /* _LINUX_SCHED_RCUPDATE_WAIT_H */

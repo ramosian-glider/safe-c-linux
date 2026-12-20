@@ -17,14 +17,14 @@ bool topology_parse_cpu_capacity(struct device_node *cpu_node, int cpu);
 
 DECLARE_PER_CPU(unsigned long, capacity_freq_ref);
 
-static inline unsigned long topology_get_freq_ref(int cpu)
+__unsafe static inline unsigned long topology_get_freq_ref(int cpu)
 {
 	return per_cpu(capacity_freq_ref, cpu);
 }
 
 DECLARE_PER_CPU(unsigned long, arch_freq_scale);
 
-static inline unsigned long topology_get_freq_scale(int cpu)
+__unsafe static inline unsigned long topology_get_freq_scale(int cpu)
 {
 	return per_cpu(arch_freq_scale, cpu);
 }
@@ -51,7 +51,7 @@ void topology_clear_scale_freq_source(enum scale_freq_source source, const struc
 
 DECLARE_PER_CPU(unsigned long, hw_pressure);
 
-static inline unsigned long topology_get_hw_pressure(int cpu)
+__unsafe static inline unsigned long topology_get_hw_pressure(int cpu)
 {
 	return per_cpu(hw_pressure, cpu);
 }

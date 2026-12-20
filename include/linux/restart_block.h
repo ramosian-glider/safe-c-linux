@@ -26,29 +26,41 @@ enum timespec_type {
 struct restart_block {
 	unsigned long arch_data;
 	long (*fn)(struct restart_block *);
+#ifdef __SAFE_C__
+	/*
+	 * Safe C forbids pointer-holding unions unless discriminated; keep the
+	 * sub-structs disjoint under __SAFE_C__ while preserving field names.
+	 */
+	struct {
+#else
 	union {
+#endif
 		/* For futex_wait() */
 		struct {
-			u32 __user *uaddr;
+			u32 __user *_Unchecked uaddr;
 			u32 val;
 			u32 flags;
 			u32 bitset;
 			ktime_t time;
-			u32 __user *uaddr2;
+			u32 __user *_Unchecked uaddr2;
 		} futex;
 		/* For nanosleep */
 		struct {
 			clockid_t clockid;
 			enum timespec_type type;
+#ifdef __SAFE_C__
+			struct {
+#else
 			union {
-				struct __kernel_timespec __user *rmtp;
-				struct old_timespec32 __user *compat_rmtp;
+#endif
+				struct __kernel_timespec __user *_Unchecked rmtp;
+				struct old_timespec32 __user *_Unchecked compat_rmtp;
 			};
 			ktime_t expires;
 		} nanosleep;
 		/* For poll */
 		struct {
-			struct pollfd __user *ufds;
+			struct pollfd __user *_Unchecked ufds;
 			int nfds;
 			int has_timeout;
 			struct timespec64 end_time;

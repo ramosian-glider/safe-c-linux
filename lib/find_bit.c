@@ -21,14 +21,12 @@
 #include <linux/random.h>
 
 #ifdef __SAFE_C__
-static __always_inline const unsigned long *__bidi_indexable
+__unsafe static __always_inline const unsigned long *__bidi_indexable
 fb_arr(const unsigned long *addr, unsigned long nbits)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(
-			const unsigned long *, addr,
-			BITS_TO_LONGS(nbits) * sizeof(unsigned long));
-	}
+	return __unsafe_forge_bidi_indexable(
+		const unsigned long *, addr,
+		BITS_TO_LONGS(nbits) * sizeof(unsigned long));
 }
 #else
 #define fb_arr(addr, nbits) (addr)

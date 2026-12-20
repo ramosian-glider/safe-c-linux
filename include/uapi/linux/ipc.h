@@ -55,10 +55,7 @@ struct ipc_perm
  *
  * See architecture code for ugly details..
  */
-struct ipc_kludge {
-	struct msgbuf __user *msgp;
-	long msgtyp;
-};
+struct ipc_kludge;
 
 #define SEMOP		 1
 #define SEMGET		 2
@@ -78,5 +75,12 @@ struct ipc_kludge {
 
 #define IPCCALL(version,op)	((version)<<16 | (op))
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct ipc_kludge {
+	struct msgbuf __user *msgp;
+	long msgtyp;
+};
 
 #endif /* _UAPI_LINUX_IPC_H */

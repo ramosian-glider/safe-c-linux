@@ -7,6 +7,15 @@
 struct task_struct;
 /* Cookie handed to the thread_fn*/
 struct smpboot_thread_data;
+struct smp_hotplug_thread;
+
+int smpboot_register_percpu_thread(struct smp_hotplug_thread *plug_thread);
+
+void smpboot_unregister_percpu_thread(struct smp_hotplug_thread *plug_thread);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 /**
  * struct smp_hotplug_thread - CPU hotplug related thread descriptor
@@ -41,9 +50,5 @@ struct smp_hotplug_thread {
 	bool				selfparking;
 	const char			*thread_comm;
 };
-
-int smpboot_register_percpu_thread(struct smp_hotplug_thread *plug_thread);
-
-void smpboot_unregister_percpu_thread(struct smp_hotplug_thread *plug_thread);
 
 #endif

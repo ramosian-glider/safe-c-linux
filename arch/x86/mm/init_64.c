@@ -903,7 +903,7 @@ kernel_physical_mapping_change(unsigned long paddr_start,
 #ifndef CONFIG_NUMA
 static __always_inline void x86_numa_init(void)
 {
-	memblock_set_node(0, PHYS_ADDR_MAX, &memblock.memory, 0);
+	__unsafe { memblock_set_node(0, PHYS_ADDR_MAX, &memblock.memory, 0); }
 }
 #endif
 
@@ -930,20 +930,22 @@ void __init paging_init(void)
  * The unused vmemmap range, which was not yet memset(PAGE_UNUSED), ranges
  * from unused_pmd_start to next PMD_SIZE boundary.
  */
-static unsigned long unused_pmd_start __meminitdata;
+__unsafe static unsigned long unused_pmd_start __meminitdata;
 
 static void __meminit vmemmap_flush_unused_pmd(void)
 {
 	unsigned long len;
+	unsigned long start;
 
-	if (!unused_pmd_start)
+	__unsafe { start = unused_pmd_start; }
+	if (!start)
 		return;
 	/*
 	 * Clears (unused_pmd_start, PMD_END]
 	 */
-	len = ALIGN(unused_pmd_start, PMD_SIZE) - unused_pmd_start;
-	memset(init64_vmem_buf(unused_pmd_start, len), PAGE_UNUSED, len);
-	unused_pmd_start = 0;
+	len = ALIGN(start, PMD_SIZE) - start;
+	memset(init64_vmem_buf(start, len), PAGE_UNUSED, len);
+	__unsafe { unused_pmd_start = 0; }
 }
 
 #ifdef CONFIG_MEMORY_HOTPLUG
@@ -981,12 +983,14 @@ static void __meminit vmemmap_use_sub_pmd(unsigned long start, unsigned long end
 	 * We only optimize if the new used range directly follows the
 	 * previously unused range (esp., when populating consecutive sections).
 	 */
-	if (unused_pmd_start == start) {
-		if (likely(IS_ALIGNED(end, PMD_SIZE)))
-			unused_pmd_start = 0;
-		else
-			unused_pmd_start = end;
-		return;
+	__unsafe {
+		if (unused_pmd_start == start) {
+			if (likely(IS_ALIGNED(end, PMD_SIZE)))
+				unused_pmd_start = 0;
+			else
+				unused_pmd_start = end;
+			return;
+		}
 	}
 
 	/*
@@ -1022,7 +1026,7 @@ static void __meminit vmemmap_use_new_sub_pmd(unsigned long start, unsigned long
 	 * unused range begins.
 	 */
 	if (!IS_ALIGNED(end, PMD_SIZE))
-		unused_pmd_start = end;
+		__unsafe { unused_pmd_start = end; }
 }
 
 /*
@@ -1368,7 +1372,7 @@ void __ref arch_remove_memory(u64 start, u64 size, struct vmem_altmap *altmap,
 }
 #endif /* CONFIG_MEMORY_HOTPLUG */
 
-static struct kcore_list kcore_vsyscall;
+__unsafe static struct kcore_list kcore_vsyscall;
 
 /*
  * Pre-allocates page-table pages for the vmalloc area in the kernel page-table.
@@ -1437,10 +1441,14 @@ void __init mem_init(void)
 #ifdef __SAFE_C__
 		void *__single vsyscall_addr;
 
-		__unsafe { vsyscall_addr = __unsafe_forge_single(void *, (void *)VSYSCALL_ADDR); }
-		kclist_add(&kcore_vsyscall, vsyscall_addr, PAGE_SIZE, KCORE_USER);
+		__unsafe {
+			vsyscall_addr = __unsafe_forge_single(void *, (void *)VSYSCALL_ADDR);
+			kclist_add(&kcore_vsyscall, vsyscall_addr, PAGE_SIZE, KCORE_USER);
+		}
 #else
-		kclist_add(&kcore_vsyscall, (void *)VSYSCALL_ADDR, PAGE_SIZE, KCORE_USER);
+		__unsafe {
+			kclist_add(&kcore_vsyscall, (void *)VSYSCALL_ADDR, PAGE_SIZE, KCORE_USER);
+		}
 #endif
 	}
 
@@ -1520,7 +1528,7 @@ void mark_rodata_ro(void)
 #define MEM_SIZE_FOR_LARGE_BLOCK (64UL << 30)
 
 /* Adjustable memory block size */
-static unsigned long set_memory_block_size;
+__unsafe static unsigned long set_memory_block_size;
 int __init set_memory_block_size_order(unsigned int order)
 {
 	unsigned long size = 1UL << order;
@@ -1528,7 +1536,7 @@ int __init set_memory_block_size_order(unsigned int order)
 	if (size > MEM_SIZE_FOR_LARGE_BLOCK || size < MIN_MEMORY_BLOCK_SIZE)
 		return -EINVAL;
 
-	set_memory_block_size = size;
+	__unsafe { set_memory_block_size = size; }
 	return 0;
 }
 
@@ -1538,7 +1546,7 @@ static unsigned long probe_memory_block_size(void)
 	unsigned long bz;
 
 	/* If memory block size has been set, then use it */
-	bz = set_memory_block_size;
+	__unsafe { bz = set_memory_block_size; }
 	if (bz)
 		goto done;
 
@@ -1573,21 +1581,26 @@ done:
 	return bz;
 }
 
-static unsigned long memory_block_size_probed;
+__unsafe static unsigned long memory_block_size_probed;
 unsigned long memory_block_size_bytes(void)
 {
-	if (!memory_block_size_probed)
-		memory_block_size_probed = probe_memory_block_size();
+	unsigned long probed;
 
-	return memory_block_size_probed;
+	__unsafe {
+		if (!memory_block_size_probed)
+			memory_block_size_probed = probe_memory_block_size();
+
+		probed = memory_block_size_probed;
+	}
+	return probed;
 }
 
 /*
  * Initialise the sparsemem vmemmap using huge-pages at the PMD level.
  */
-static long __meminitdata addr_start, addr_end;
-static unsigned long __meminitdata p_start, p_end;
-static int __meminitdata node_start;
+__unsafe static long __meminitdata addr_start, addr_end;
+__unsafe static unsigned long __meminitdata p_start, p_end;
+__unsafe static int __meminitdata node_start;
 
 void __meminit vmemmap_set_pmd(pmd_t *pmd, void *p, int node,
 			       unsigned long addr, unsigned long next)
@@ -1600,23 +1613,23 @@ void __meminit vmemmap_set_pmd(pmd_t *pmd, void *p, int node,
 	set_pmd(pmd, __pmd(pte_val(entry)));
 
 	/* check to see if we have contiguous blocks */
-	if (p_end != phys_p || node_start != node) {
-		if (p_start) {
-			__unsafe {
+	__unsafe {
+		if (p_end != phys_p || node_start != node) {
+			if (p_start) {
 				pr_debug(" [%lx-%lx] PMD -> [%p-%p] on node %d\n",
 					 addr_start, addr_end - 1,
 					 __unsafe_forge_single(void *, (void *)p_start),
 					 __unsafe_forge_single(void *, (void *)(p_end - 1)),
 					 node_start);
 			}
+			addr_start = addr;
+			node_start = node;
+			p_start = phys_p;
 		}
-		addr_start = addr;
-		node_start = node;
-		p_start = phys_p;
-	}
 
-	addr_end = addr + PMD_SIZE;
-	p_end = phys_p + PMD_SIZE;
+		addr_end = addr + PMD_SIZE;
+		p_end = phys_p + PMD_SIZE;
+	}
 
 	if (!IS_ALIGNED(addr, PMD_SIZE) ||
 		!IS_ALIGNED(next, PMD_SIZE))
@@ -1650,7 +1663,7 @@ int __meminit vmemmap_populate(unsigned long start, unsigned long end, int node,
 		err = vmemmap_populate_hugepages(start, end, node, altmap);
 	else if (altmap) {
 		pr_err_once("%s: no cpu support for altmap allocations\n",
-				__func__);
+				(const char *__null_terminated)__func__);
 		err = -ENOMEM;
 	} else
 		err = vmemmap_populate_basepages(start, end, node, NULL);
@@ -1661,16 +1674,16 @@ int __meminit vmemmap_populate(unsigned long start, unsigned long end, int node,
 
 void __meminit vmemmap_populate_print_last(void)
 {
-	if (p_start) {
-		__unsafe {
+	__unsafe {
+		if (p_start) {
 			pr_debug(" [%lx-%lx] PMD -> [%p-%p] on node %d\n",
 				 addr_start, addr_end - 1,
 				 __unsafe_forge_single(void *, (void *)p_start),
 				 __unsafe_forge_single(void *, (void *)(p_end - 1)),
 				 node_start);
+			p_start = 0;
+			p_end = 0;
+			node_start = 0;
 		}
-		p_start = 0;
-		p_end = 0;
-		node_start = 0;
 	}
 }

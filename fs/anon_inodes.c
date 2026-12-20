@@ -26,8 +26,21 @@
 
 #include "internal.h"
 
-static struct vfsmount *__safec_nullable anon_inode_mnt __ro_after_init;
-static struct inode *__safec_nullable anon_inode_inode __ro_after_init;
+#ifdef __SAFE_C__
+struct anon_inode_mnt_box {
+	struct vfsmount *_Unchecked __safec_nullable ptr;
+};
+struct anon_inode_inode_box {
+	struct inode *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct anon_inode_mnt_box __safec_anon_inode_mnt __ro_after_init;
+__unsafe static struct anon_inode_inode_box __safec_anon_inode_inode __ro_after_init;
+#define anon_inode_mnt (__safec_anon_inode_mnt.ptr)
+#define anon_inode_inode (__safec_anon_inode_inode.ptr)
+#else
+static struct vfsmount *anon_inode_mnt __ro_after_init;
+static struct inode *anon_inode_inode __ro_after_init;
+#endif
 
 /*
  * User space expects anonymous inodes to have no file type in st_mode.
@@ -46,18 +59,89 @@ static struct inode *__safec_nullable anon_inode_inode __ro_after_init;
  * Rather than mess with our internal sane inode data, just fix it
  * up here in getattr() by masking off the format bits.
  */
+__unsafe static __always_inline struct dentry *__safec_nullable
+__safec_anon_path_dentry(const struct path *path)
+{
+	return path->dentry;
+}
+
+__unsafe static __always_inline void
+__safec_anon_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
+{
+	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
+}
+
+__unsafe static __always_inline bool
+__safec_anon_inode_is_err(const struct inode *inode)
+{
+	return IS_ERR(inode);
+}
+
+__unsafe static __always_inline long
+__safec_anon_inode_err(const struct inode *inode)
+{
+	return IS_ERR(inode) ? PTR_ERR(inode) : 0;
+}
+
+__unsafe static __always_inline bool
+__safec_anon_file_is_err(const struct file *file)
+{
+	return IS_ERR(file);
+}
+
+__unsafe static __always_inline long
+__safec_anon_mnt_err(const struct vfsmount *mnt)
+{
+	return IS_ERR(mnt) ? PTR_ERR(mnt) : 0;
+}
+
+__unsafe static __always_inline int
+__safec_anon_init_security(struct inode *inode, const char *name,
+			   const struct inode *__safec_nullable context_inode)
+{
+#ifdef __SAFE_C__
+	struct qstr qname = {
+		.len = strlen(name),
+		.name = __unsafe_forge_single(const unsigned char *, name),
+	};
+
+	return security_inode_init_security_anon(inode, &qname, context_inode);
+#else
+	return security_inode_init_security_anon(inode, &QSTR(name),
+						 context_inode);
+#endif
+}
+
+static __always_inline void
+__safec_anon_file_set_fmode(struct file *file, fmode_t f_mode)
+{
+	file->f_mode |= f_mode;
+}
+
+__unsafe static __always_inline int
+__safec_anon_fd_add(int flags, struct file *file)
+{
+	return FD_ADD(flags, file);
+}
+
+__unsafe static __always_inline struct inode *
+__safec_anon_d_inode(const struct dentry *dentry)
+{
+	return d_inode(dentry);
+}
+
 int anon_inode_getattr(const struct mnt_idmap *idmap, const struct path *path,
 		       struct kstat *stat, u32 request_mask,
 		       unsigned int query_flags)
 {
-	struct dentry *__safec_nullable dentry = path->dentry;
+	struct dentry *__safec_nullable dentry = __safec_anon_path_dentry(path);
 	struct inode *inode;
 
 	if (!dentry)
 		return -ENOENT;
-	inode = d_inode(dentry);
+	inode = __safec_anon_d_inode(dentry);
 
-	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
+	__safec_anon_fillattr(request_mask, inode, stat);
 	stat->mode &= ~S_IFMT;
 	return 0;
 }
@@ -76,32 +160,49 @@ static const struct inode_operations anon_inode_operations = {
 /*
  * anon_inodefs_dname() is called from d_path().
  */
-static char *anon_inodefs_dname(struct dentry *dentry, char *buffer, int buflen)
+__unsafe static char *anon_inodefs_dname(struct dentry *dentry, char *buffer, int buflen)
 {
-	__unsafe {
-		return dynamic_dname(buffer, buflen, "anon_inode:%s",
-				     __unsafe_forge_null_terminated(const char *, dentry->d_name.name));
-	}
+	return dynamic_dname(buffer, buflen, "anon_inode:%s",
+			     __unsafe_forge_null_terminated(const char *, dentry->d_name.name));
 }
 
 static const struct dentry_operations anon_inodefs_dentry_operations = {
 	.d_dname	= anon_inodefs_dname,
 };
 
+__unsafe static __always_inline void
+__safec_anon_ctx_set_dops(struct pseudo_fs_context *ctx)
+{
+	ctx->dops = &anon_inodefs_dentry_operations;
+}
+
 static int anon_inodefs_init_fs_context(struct fs_context *fc)
 {
 	struct pseudo_fs_context *ctx = init_pseudo(fc, ANON_INODE_FS_MAGIC);
 	if (!ctx)
 		return -ENOMEM;
-	ctx->dops = &anon_inodefs_dentry_operations;
+	__safec_anon_ctx_set_dops(ctx);
 	return 0;
 }
 
-static struct file_system_type anon_inode_fs_type = {
+__unsafe static struct file_system_type anon_inode_fs_type = {
 	.name		= "anon_inodefs",
 	.init_fs_context = anon_inodefs_init_fs_context,
 	.kill_sb	= kill_anon_super,
 };
+
+__unsafe static __always_inline void
+__safec_anon_setup_secure_inode(struct inode *inode)
+{
+	inode->i_flags &= ~S_PRIVATE;
+	inode->i_op = &anon_inode_operations;
+}
+
+__unsafe static __always_inline struct inode *
+__safec_anon_inode_err_ptr(struct super_block *sb, int error)
+{
+	return ERR_PTR(error);
+}
 
 /**
  * anon_inode_make_secure_inode - allocate an anonymous inode with security context
@@ -116,68 +217,55 @@ static struct file_system_type anon_inode_fs_type = {
  * Return:	Pointer to new inode on success, ERR_PTR on failure.
  */
 struct inode *anon_inode_make_secure_inode(struct super_block *sb, const char *name,
-					   const struct inode *context_inode)
+					   const struct inode *__safec_nullable context_inode)
 {
 	struct inode *inode;
 	int error;
 
 	inode = alloc_anon_inode(sb);
-	if (IS_ERR(inode))
+	if (__safec_anon_inode_is_err(inode))
 		return inode;
-	inode->i_flags &= ~S_PRIVATE;
-	inode->i_op = &anon_inode_operations;
-#ifdef __SAFE_C__
-	{
-		struct qstr qname = { .len = strlen(name) };
-
-		__unsafe { qname.name = __unsafe_forge_single(const unsigned char *, name); }
-		error = security_inode_init_security_anon(inode, &qname,
-							  context_inode);
-	}
-#else
-	error =	security_inode_init_security_anon(inode, &QSTR(name),
-						  context_inode);
-#endif
+	__safec_anon_setup_secure_inode(inode);
+	error = __safec_anon_init_security(inode, name, context_inode);
 	if (error) {
 		iput(inode);
-		__unsafe { return ERR_PTR(error); }
+		return __safec_anon_inode_err_ptr(sb, error);
 	}
 	return inode;
 }
 EXPORT_SYMBOL_FOR_MODULES(anon_inode_make_secure_inode, "kvm");
 
-static struct file *__anon_inode_getfile(const char *name,
+__unsafe static struct file *__anon_inode_getfile(const char *name,
 					 const struct file_operations *fops,
-					 void *priv, int flags,
-					 const struct inode *context_inode,
+					 void *__safec_nullable priv, int flags,
+					 const struct inode *__safec_nullable context_inode,
 					 bool make_inode)
 {
 	struct inode *inode;
 	struct file *__single file;
 
-	if (fops->owner && !try_module_get(fops->owner)) {
-		__unsafe { return ERR_PTR(-ENOENT); }
-	}
+	if (fops->owner && !try_module_get(fops->owner))
+		return ERR_PTR(-ENOENT);
 
 	if (make_inode) {
 		if (!anon_inode_mnt) {
-			__unsafe { file = ERR_PTR(-ENODEV); }
+			file = ERR_PTR(-ENODEV);
 			goto err;
 		}
-		inode =	anon_inode_make_secure_inode(anon_inode_mnt->mnt_sb,
+		inode = anon_inode_make_secure_inode(anon_inode_mnt->mnt_sb,
 						     name, context_inode);
 		if (IS_ERR(inode)) {
-			__unsafe { file = ERR_CAST(inode); }
+			file = ERR_CAST(inode);
 			goto err;
 		}
 	} else {
 		if (!anon_inode_mnt || !anon_inode_inode) {
-			__unsafe { file = ERR_PTR(-ENODEV); }
+			file = ERR_PTR(-ENODEV);
 			goto err;
 		}
-		inode =	anon_inode_inode;
+		inode = anon_inode_inode;
 		if (IS_ERR(inode)) {
-			__unsafe { file = ERR_PTR(-ENODEV); }
+			file = ERR_PTR(-ENODEV);
 			goto err;
 		}
 		/*
@@ -262,8 +350,8 @@ struct file *anon_inode_getfile_fmode(const char *name,
 #else
 	file = __anon_inode_getfile(name, fops, priv, flags, NULL, false);
 #endif
-	if (!IS_ERR(file))
-		file->f_mode |= f_mode;
+	if (!__safec_anon_file_is_err(file))
+		__safec_anon_file_set_fmode(file, f_mode);
 
 	return file;
 }
@@ -312,8 +400,10 @@ static int __anon_inode_getfd(const char *name,
 			      const struct inode *context_inode,
 			      bool make_inode)
 {
-	return FD_ADD(flags, __anon_inode_getfile(name, fops, priv, flags,
-						  context_inode, make_inode));
+	return __safec_anon_fd_add(flags, __anon_inode_getfile(name, fops, priv,
+							       flags,
+							       context_inode,
+							       make_inode));
 }
 
 /**
@@ -378,31 +468,35 @@ int anon_inode_create_getfd(const char *name, const struct file_operations *fops
 }
 
 
-static int __init anon_inode_init(void)
+__unsafe static __always_inline struct super_block *_Static
+__safec_anon_init_set_mnt(struct vfsmount *_Static mnt)
 {
-#ifdef __SAFE_C__
-	struct vfsmount *mnt = kern_mount(&anon_inode_fs_type);
-	struct inode *inode;
-
-	if (IS_ERR(mnt))
-		panic("anon_inode_init() kernel mount failed (%ld)\n", PTR_ERR(mnt));
 	anon_inode_mnt = mnt;
+	return mnt->mnt_sb;
+}
 
-	inode = alloc_anon_inode(mnt->mnt_sb);
-	if (IS_ERR(inode))
-		panic("anon_inode_init() inode allocation failed (%ld)\n", PTR_ERR(inode));
+__unsafe static __always_inline void
+__safec_anon_init_set_inode(struct inode *_Static inode)
+{
 	inode->i_op = &anon_inode_operations;
 	anon_inode_inode = inode;
-#else
-	anon_inode_mnt = kern_mount(&anon_inode_fs_type);
-	if (IS_ERR(anon_inode_mnt))
-		panic("anon_inode_init() kernel mount failed (%ld)\n", PTR_ERR(anon_inode_mnt));
+}
 
-	anon_inode_inode = alloc_anon_inode(anon_inode_mnt->mnt_sb);
-	if (IS_ERR(anon_inode_inode))
-		panic("anon_inode_init() inode allocation failed (%ld)\n", PTR_ERR(anon_inode_inode));
-	anon_inode_inode->i_op = &anon_inode_operations;
-#endif
+static int __init anon_inode_init(void)
+{
+	struct vfsmount *mnt = kern_mount(&anon_inode_fs_type);
+	struct inode *inode;
+	long err;
+
+	err = __safec_anon_mnt_err(mnt);
+	if (err)
+		panic("anon_inode_init() kernel mount failed (%ld)\n", err);
+
+	inode = alloc_anon_inode(__safec_anon_init_set_mnt(mnt));
+	err = __safec_anon_inode_err(inode);
+	if (err)
+		panic("anon_inode_init() inode allocation failed (%ld)\n", err);
+	__safec_anon_init_set_inode(inode);
 
 	return 0;
 }

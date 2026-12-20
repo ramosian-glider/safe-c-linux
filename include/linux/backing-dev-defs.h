@@ -62,12 +62,7 @@ enum wb_reason {
 	WB_REASON_MAX,
 };
 
-struct wb_completion {
-	atomic_t		cnt;
-	wait_queue_head_t	*waitq;
-	unsigned long progress_stamp;	/* The jiffies when slow progress is detected */
-	unsigned long wait_start;	/* The jiffies when waiting for the writeback work to finish */
-};
+struct wb_completion;
 
 #define __WB_COMPLETION_INIT(_waitq)	\
 	(struct wb_completion){ .cnt = ATOMIC_INIT(1), .waitq = (_waitq) }
@@ -83,6 +78,24 @@ struct wb_completion {
 
 #define DEFINE_WB_COMPLETION(cmpl, bdi)	\
 	struct wb_completion cmpl = WB_COMPLETION_INIT(bdi)
+
+struct bdi_writeback;
+struct backing_dev_info;
+
+struct wb_lock_cookie {
+	bool locked;
+	unsigned long flags;
+};
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct wb_completion {
+	atomic_t		cnt;
+	wait_queue_head_t	*waitq;
+	unsigned long progress_stamp;	/* The jiffies when slow progress is detected */
+	unsigned long wait_start;	/* The jiffies when waiting for the writeback work to finish */
+};
 
 /*
  * Each wb (bdi_writeback) can perform writeback operations, is measured
@@ -209,11 +222,6 @@ struct backing_dev_info {
 #ifdef CONFIG_DEBUG_FS
 	struct dentry *debug_dir;
 #endif
-};
-
-struct wb_lock_cookie {
-	bool locked;
-	unsigned long flags;
 };
 
 #ifdef CONFIG_CGROUP_WRITEBACK

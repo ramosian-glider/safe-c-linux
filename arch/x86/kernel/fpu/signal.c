@@ -21,45 +21,35 @@
 #include "xstate.h"
 
 #ifdef __SAFE_C__
-static inline struct _fpstate_32 __user *__single
+__unsafe static inline struct _fpstate_32 __user *__single
 user_fpstate32_from_void(void __user *__single p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct _fpstate_32 __user *, p);
-	}
+	return __unsafe_forge_single(struct _fpstate_32 __user *, p);
 }
 
-static inline struct fregs_state __user *__single
+__unsafe static inline struct fregs_state __user *__single
 user_fregs_from_void(void __user *__single p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct fregs_state __user *, p);
-	}
+	return __unsafe_forge_single(struct fregs_state __user *, p);
 }
 
-static inline struct fxregs_state __user *__single
+__unsafe static inline struct fxregs_state __user *__single
 user_fxregs_from_void(void __user *__single p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct fxregs_state __user *, p);
-	}
+	return __unsafe_forge_single(struct fxregs_state __user *, p);
 }
 
-static inline struct xregs_state __user *__single
+__unsafe static inline struct xregs_state __user *__single
 user_xregs_from_void(void __user *__single p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct xregs_state __user *, p);
-	}
+	return __unsafe_forge_single(struct xregs_state __user *, p);
 }
 
-static inline void __user *__single
+__unsafe static inline void __user *__single
 user_ptr_add(const void __user *__single p, unsigned long offset)
 {
-	__unsafe {
-		return __unsafe_forge_single(void __user *,
-					     (unsigned long __force)p + offset);
-	}
+	return __unsafe_forge_single(void __user *,
+				     (unsigned long __force)p + offset);
 }
 #else
 static inline struct _fpstate_32 __user *user_fpstate32_from_void(void __user *p)
@@ -88,6 +78,63 @@ static inline void __user *user_ptr_add(const void __user *p, unsigned long offs
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_current_xstate_bounds(unsigned int *user_size, u64 *user_xfeatures)
+{
+	struct fpstate *fpstate = x86_task_fpu(current)->fpstate;
+
+	*user_size = fpstate->user_size;
+	*user_xfeatures = fpstate->user_xfeatures;
+}
+
+__unsafe static __always_inline void __safec_trace_xstate_failed(void)
+{
+	trace_x86_fpu_xstate_check_failed(x86_task_fpu(current));
+}
+
+__unsafe static __always_inline bool __safec_test_need_fpu_load(void)
+{
+	return test_thread_flag(TIF_NEED_FPU_LOAD);
+}
+
+__unsafe static __always_inline void __safec_set_need_fpu_load(void)
+{
+	set_thread_flag(TIF_NEED_FPU_LOAD);
+}
+
+__unsafe static __always_inline long
+__safec_fault_in_readable(const void __user *buf, size_t size)
+{
+	return fault_in_readable(
+		__unsafe_forge_null_terminated(const char __user *, buf), size);
+}
+#endif
+
+__unsafe static __always_inline int
+__safec_get_xstate_magic2(u32 *magic2, void __user *buf, u32 xstate_size)
+{
+	return get_user(*magic2, (__u32 __user *)user_ptr_add(buf, xstate_size));
+}
+
+static __always_inline struct fpstate *
+__safec_fpu_fpstate(struct fpu *fpu)
+{
+	struct fpstate *ret;
+
+	__unsafe { ret = fpu->fpstate; }
+	return ret;
+}
+
+static __always_inline struct fpstate *
+__safec_task_fpstate(struct task_struct *tsk)
+{
+	struct fpstate *ret;
+
+	__unsafe { ret = x86_task_fpu(tsk)->fpstate; }
+	return ret;
+}
+
 /*
  * Check for the presence of extended state information in the
  * user fpstate pointer in the sigcontext.
@@ -95,11 +142,21 @@ static inline void __user *user_ptr_add(const void __user *p, unsigned long offs
 static inline bool check_xstate_in_sigframe(struct fxregs_state __user *buf_fx,
 					    struct _fpx_sw_bytes *fx_sw)
 {
-	struct fpstate *fpstate = x86_task_fpu(current)->fpstate;
+	unsigned int user_size;
+	u64 user_xfeatures;
 	int min_xstate_size = sizeof(struct fxregs_state) +
 			      sizeof(struct xstate_header);
 	void __user *__single buf = buf_fx;
 	unsigned int magic2;
+
+#ifdef __SAFE_C__
+	__safec_current_xstate_bounds(&user_size, &user_xfeatures);
+#else
+	struct fpstate *fpstate = x86_task_fpu(current)->fpstate;
+
+	user_size = fpstate->user_size;
+	user_xfeatures = fpstate->user_xfeatures;
+#endif
 
 	if (__copy_from_user(fx_sw, &buf_fx->sw_reserved[0], sizeof(*fx_sw)))
 		return false;
@@ -107,7 +164,7 @@ static inline bool check_xstate_in_sigframe(struct fxregs_state __user *buf_fx,
 	/* Check for the first magic field and other error scenarios. */
 	if (fx_sw->magic1 != FP_XSTATE_MAGIC1 ||
 	    fx_sw->xstate_size < min_xstate_size ||
-	    fx_sw->xstate_size > fpstate->user_size ||
+	    fx_sw->xstate_size > user_size ||
 	    fx_sw->extended_size < fx_sw->xstate_size + FP_XSTATE_MAGIC2_SIZE)
 		goto err_setfx;
 
@@ -117,18 +174,18 @@ static inline bool check_xstate_in_sigframe(struct fxregs_state __user *buf_fx,
 	 * fpstate layout with out copying the extended state information
 	 * in the memory layout.
 	 */
-	if (get_user(magic2, (__u32 __user *)user_ptr_add(buf, fx_sw->xstate_size)))
+	if (__safec_get_xstate_magic2(&magic2, buf, fx_sw->xstate_size))
 		return false;
 	if (unlikely(magic2 != FP_XSTATE_MAGIC2))
 		goto err_setfx;
 
-	if (fx_sw->xstate_size != fpstate->user_size ||
-	    fx_sw->xfeatures != fpstate->user_xfeatures) {
+	if (fx_sw->xstate_size != user_size ||
+	    fx_sw->xfeatures != user_xfeatures) {
 		unsigned int xsize;
 		u64 xfeatures;
 
 		/* Calculate size of enabled features only. */
-		xfeatures = fx_sw->xfeatures & fpstate->user_xfeatures;
+		xfeatures = fx_sw->xfeatures & user_xfeatures;
 
 		xsize = xstate_calculate_size(xfeatures, false);
 		if (fx_sw->xstate_size < xsize)
@@ -147,7 +204,11 @@ err_setfx:
 	 * In all other cases, returning false (to trigger SIGSEGV) is
 	 * preferred to avoid silent user-space state corruption.
 	 */
+#ifdef __SAFE_C__
+	__safec_trace_xstate_failed();
+#else
 	trace_x86_fpu_xstate_check_failed(x86_task_fpu(current));
+#endif
 
 	/* Set the parameters for fx only state */
 	fx_sw->magic1 = 0;
@@ -156,44 +217,46 @@ err_setfx:
 	return true;
 }
 
+__unsafe static __always_inline bool
+__safec_save_fsave_fxsr(struct task_struct *tsk, void __user *buf)
+{
+	struct xregs_state *xsave = &x86_task_fpu(tsk)->fpstate->regs.xsave;
+	struct user_i387_ia32_struct env;
+	struct _fpstate_32 __user *__single fp = user_fpstate32_from_void(buf);
+
+	fpregs_lock();
+	if (!test_thread_flag(TIF_NEED_FPU_LOAD))
+		fxsave(&x86_task_fpu(tsk)->fpstate->regs.fxsave);
+	fpregs_unlock();
+
+	convert_from_fxsr(&env, tsk);
+
+	if (__copy_to_user(buf, &env, sizeof(env)) ||
+	    put_user(xsave->i387.swd, &fp->status) ||
+	    put_user(X86_FXSR_MAGIC, &fp->magic))
+		return false;
+	return true;
+}
+
+__unsafe static __always_inline bool __safec_save_fsave_legacy(void __user *buf)
+{
+	struct fregs_state __user *__single fp = user_fregs_from_void(buf);
+	u32 swd;
+
+	if (get_user(swd, &fp->swd) || put_user(swd, &fp->status))
+		return false;
+	return true;
+}
+
 /*
  * Signal frame handlers.
  */
 static inline bool save_fsave_header(struct task_struct *tsk, void __user *buf)
 {
-	if (use_fxsr()) {
-		struct xregs_state *xsave = &x86_task_fpu(tsk)->fpstate->regs.xsave;
-		struct user_i387_ia32_struct env;
-#ifdef __SAFE_C__
-		struct _fpstate_32 __user *__single fp = user_fpstate32_from_void(buf);
-#else
-		struct _fpstate_32 __user *fp = buf;
-#endif
-
-		fpregs_lock();
-		if (!test_thread_flag(TIF_NEED_FPU_LOAD))
-			fxsave(&x86_task_fpu(tsk)->fpstate->regs.fxsave);
-		fpregs_unlock();
-
-		convert_from_fxsr(&env, tsk);
-
-		if (__copy_to_user(buf, &env, sizeof(env)) ||
-		    put_user(xsave->i387.swd, &fp->status) ||
-		    put_user(X86_FXSR_MAGIC, &fp->magic))
-			return false;
-	} else {
-#ifdef __SAFE_C__
-		struct fregs_state __user *__single fp = user_fregs_from_void(buf);
-#else
-		struct fregs_state __user *fp = buf;
-#endif
-		u32 swd;
-
-		if (get_user(swd, &fp->swd) || put_user(swd, &fp->status))
-			return false;
-	}
-
-	return true;
+	if (use_fxsr())
+		return __safec_save_fsave_fxsr(tsk, buf);
+	else
+		return __safec_save_fsave_legacy(buf);
 }
 
 /*
@@ -215,6 +278,13 @@ static inline void save_sw_bytes(struct _fpx_sw_bytes *sw_bytes, bool ia32_frame
 		sw_bytes->extended_size += sizeof(struct fregs_state);
 }
 
+__unsafe static __always_inline int
+__safec_put_xstate_magic2(void __user *buf, unsigned int user_size)
+{
+	return put_user(FP_XSTATE_MAGIC2,
+			(__u32 __user *)user_ptr_add(buf, user_size));
+}
+
 static inline bool save_xstate_epilog(void __user *buf, int ia32_frame,
 				      struct fpstate *fpstate)
 {
@@ -233,8 +303,7 @@ static inline bool save_xstate_epilog(void __user *buf, int ia32_frame,
 	if (!use_xsave())
 		return !err;
 
-	err |= put_user(FP_XSTATE_MAGIC2,
-			(__u32 __user *)user_ptr_add(buf, fpstate->user_size));
+	err |= __safec_put_xstate_magic2(buf, fpstate->user_size);
 
 	/*
 	 * For legacy compatible, we always set FP/SSE bits in the bit
@@ -258,9 +327,9 @@ static inline int copy_fpregs_to_sigframe(struct xregs_state __user *buf, u32 pk
 		return xsave_to_user_sigframe(buf, pkru);
 
 	if (use_fxsr())
-		return fxsave_to_user_sigframe((struct fxregs_state __user *) buf);
+		return fxsave_to_user_sigframe(user_fxregs_from_void(buf));
 	else
-		return fnsave_to_user_sigframe((struct fregs_state __user *) buf);
+		return fnsave_to_user_sigframe(user_fregs_from_void(buf));
 }
 
 /*
@@ -282,10 +351,12 @@ static inline int copy_fpregs_to_sigframe(struct xregs_state __user *buf, u32 pk
  * For [f]xsave state, update the SW reserved fields in the [f]xsave frame
  * indicating the absence/presence of the extended state to the user.
  */
-bool copy_fpstate_to_sigframe(void __user *buf, void __user *buf_fx, int size, u32 pkru)
+static bool copy_fpstate_to_sigframe_tsk(struct task_struct *tsk,
+					 void __user *buf, void __user *buf_fx,
+					 int size, u32 pkru)
 {
-	struct task_struct *tsk = current;
-	struct fpstate *fpstate = x86_task_fpu(tsk)->fpstate;
+	struct fpstate *fpstate = __safec_task_fpstate(tsk);
+	unsigned int user_size = fpstate->user_size;
 	bool ia32_fxstate = (buf != buf_fx);
 	int ret;
 
@@ -317,7 +388,11 @@ retry:
 	 * resolve the fault in the user memory and try again.
 	 */
 	fpregs_lock();
+#ifdef __SAFE_C__
+	if (__safec_test_need_fpu_load())
+#else
 	if (test_thread_flag(TIF_NEED_FPU_LOAD))
+#endif
 		fpregs_restore_userregs();
 
 	pagefault_disable();
@@ -326,7 +401,7 @@ retry:
 	fpregs_unlock();
 
 	if (ret) {
-		if (!__clear_user(buf_fx, fpstate->user_size))
+		if (!__clear_user(buf_fx, user_size))
 			goto retry;
 		return false;
 	}
@@ -335,10 +410,17 @@ retry:
 	if ((ia32_fxstate || !use_fxsr()) && !save_fsave_header(tsk, buf))
 		return false;
 
-	if (use_fxsr() && !save_xstate_epilog(buf_fx, ia32_fxstate, fpstate))
+	if (use_fxsr() && !save_xstate_epilog(buf_fx, ia32_fxstate,
+					      __safec_task_fpstate(tsk)))
 		return false;
 
 	return true;
+}
+
+__unsafe bool copy_fpstate_to_sigframe(void __user *buf, void __user *buf_fx,
+				       int size, u32 pkru)
+{
+	return copy_fpstate_to_sigframe_tsk(current, buf, buf_fx, size, pkru);
 }
 
 static int __restore_fpregs_from_user(void __user *buf, u64 task_xfeatures,
@@ -371,18 +453,19 @@ static int __restore_fpregs_from_user(void __user *buf, u64 task_xfeatures,
  * Attempt to restore the FPU registers directly from user memory.
  * Pagefaults are handled and any errors returned are fatal.
  */
-static bool restore_fpregs_from_user(void __user *buf, u64 xrestore_mask,
-				     bool fx_only, size_t xstate_size)
+static bool restore_fpregs_from_user_fpu(struct fpu *fpu, void __user *buf,
+					 u64 xrestore_mask, bool fx_only,
+					 size_t xstate_size)
 {
-	struct fpu *fpu = x86_task_fpu(current);
+	struct fpstate *fpstate = __safec_fpu_fpstate(fpu);
 	int ret;
 
 retry:
 	fpregs_lock();
 	/* Ensure that XFD is up to date */
-	xfd_update_state(fpu->fpstate);
+	xfd_update_state(fpstate);
 	pagefault_disable();
-	ret = __restore_fpregs_from_user(buf, fpu->fpstate->user_xfeatures,
+	ret = __restore_fpregs_from_user(buf, fpstate->user_xfeatures,
 					 xrestore_mask, fx_only);
 	pagefault_enable();
 
@@ -398,7 +481,11 @@ retry:
 		 * might preempt current and return to user space with
 		 * corrupted FPU registers.
 		 */
+#ifdef __SAFE_C__
+		if (__safec_test_need_fpu_load())
+#else
 		if (test_thread_flag(TIF_NEED_FPU_LOAD))
+#endif
 			__cpu_invalidate_fpregs_state();
 		fpregs_unlock();
 
@@ -407,16 +494,8 @@ retry:
 			return false;
 
 #ifdef __SAFE_C__
-		{
-			const char __user *__null_terminated uaddr;
-
-			__unsafe {
-				uaddr = __unsafe_forge_null_terminated(
-					const char __user *, buf);
-			}
-			if (!fault_in_readable(uaddr, xstate_size))
-				goto retry;
-		}
+		if (!__safec_fault_in_readable(buf, xstate_size))
+			goto retry;
 #else
 		if (!fault_in_readable(buf, xstate_size))
 			goto retry;
@@ -433,12 +512,25 @@ retry:
 	 * this does not work because the rest of the FPU registers have
 	 * been restored from a user buffer directly.
 	 */
+#ifdef __SAFE_C__
+	if (__safec_test_need_fpu_load() && xfeatures_mask_supervisor())
+#else
 	if (test_thread_flag(TIF_NEED_FPU_LOAD) && xfeatures_mask_supervisor())
-		os_xrstor_supervisor(fpu->fpstate);
+#endif
+		os_xrstor_supervisor(fpstate);
 
 	fpregs_mark_activate();
 	fpregs_unlock();
 	return true;
+}
+
+__unsafe static inline bool
+restore_fpregs_from_user(void __user *buf, u64 xrestore_mask, bool fx_only,
+			 size_t xstate_size)
+{
+	return restore_fpregs_from_user_fpu(x86_task_fpu(current), buf,
+					    xrestore_mask, fx_only,
+					    xstate_size);
 }
 
 /*
@@ -450,10 +542,11 @@ retry:
  * treated as the source of truth, and its state is folded into the
  * FX/XSAVE state before restoring the registers.
  */
-static bool restore_from_ia32_fxstate(void __user *buf_f, void __user *buf_fx,
-				      u64 xrestore_mask, bool fx_only)
+static bool restore_from_ia32_fxstate_tsk(struct task_struct *tsk,
+					  void __user *buf_f,
+					  void __user *buf_fx,
+					  u64 xrestore_mask, bool fx_only)
 {
-	struct task_struct *tsk = current;
 	struct fpu *fpu = x86_task_fpu(tsk);
 	struct user_i387_ia32_struct env;
 	union fpregs_state *fpregs;
@@ -477,6 +570,13 @@ static bool restore_from_ia32_fxstate(void __user *buf_f, void __user *buf_fx,
 	 * the optimisation).
 	 */
 	fpregs_lock();
+#ifdef __SAFE_C__
+	if (!__safec_test_need_fpu_load()) {
+		if (xfeatures_mask_supervisor())
+			os_xsave(fpu->fpstate);
+		__safec_set_need_fpu_load();
+	}
+#else
 	if (!test_thread_flag(TIF_NEED_FPU_LOAD)) {
 		/*
 		 * If supervisor states are available then save the
@@ -490,6 +590,7 @@ static bool restore_from_ia32_fxstate(void __user *buf_f, void __user *buf_fx,
 			os_xsave(fpu->fpstate);
 		set_thread_flag(TIF_NEED_FPU_LOAD);
 	}
+#endif
 	__fpu_invalidate_fpregs_state(fpu);
 	__cpu_invalidate_fpregs_state();
 	fpregs_unlock();
@@ -547,6 +648,14 @@ static bool restore_from_ia32_fxstate(void __user *buf_f, void __user *buf_fx,
 	return success;
 }
 
+__unsafe static inline bool
+restore_from_ia32_fxstate(void __user *buf_f, void __user *buf_fx,
+			  u64 xrestore_mask, bool fx_only)
+{
+	return restore_from_ia32_fxstate_tsk(current, buf_f, buf_fx,
+					     xrestore_mask, fx_only);
+}
+
 static inline unsigned int xstate_sigframe_size(struct fpstate *fpstate)
 {
 	unsigned int size = fpstate->user_size;
@@ -557,9 +666,11 @@ static inline unsigned int xstate_sigframe_size(struct fpstate *fpstate)
 /*
  * Restore FPU state from a sigframe:
  */
-bool fpu__restore_sig(void __user *__safec_nullable buf, int ia32_frame)
+static bool fpu__restore_sig_fpu(struct fpu *fpu,
+				 void __user *__safec_nullable buf,
+				 int ia32_frame)
 {
-	struct fpu *fpu = x86_task_fpu(current);
+	struct fpstate *fpstate = __safec_fpu_fpstate(fpu);
 	bool success = false, fx_only = false;
 	bool ia32_fxstate = false;
 	void __user *__single buf_fx;
@@ -572,7 +683,7 @@ bool fpu__restore_sig(void __user *__safec_nullable buf, int ia32_frame)
 	}
 
 	buf_fx = buf;
-	size = xstate_sigframe_size(fpu->fpstate);
+	size = xstate_sigframe_size(fpstate);
 
 	ia32_frame &= (IS_ENABLED(CONFIG_X86_32) ||
 		       IS_ENABLED(CONFIG_IA32_EMULATION));
@@ -602,7 +713,7 @@ bool fpu__restore_sig(void __user *__safec_nullable buf, int ia32_frame)
 		size = fx_sw_user.xstate_size;
 	} else {
 		xrestore_mask = XFEATURE_MASK_FPSSE;
-		size = fpu->fpstate->user_size;
+		size = fpstate->user_size;
 	}
 
 	if (ia32_fxstate)
@@ -615,11 +726,26 @@ out:
 	return success;
 }
 
+__unsafe bool fpu__restore_sig(void __user *__safec_nullable buf, int ia32_frame)
+{
+	return fpu__restore_sig_fpu(x86_task_fpu(current), buf, ia32_frame);
+}
+
+__unsafe static __always_inline unsigned long
+__safec_current_xstate_sigframe_size(void)
+{
+	return xstate_sigframe_size(x86_task_fpu(current)->fpstate);
+}
+
 unsigned long
 fpu__alloc_mathframe(unsigned long sp, int ia32_frame,
 		     unsigned long *buf_fx, unsigned long *size)
 {
+#ifdef __SAFE_C__
+	unsigned long frame_size = __safec_current_xstate_sigframe_size();
+#else
 	unsigned long frame_size = xstate_sigframe_size(x86_task_fpu(current)->fpstate);
+#endif
 
 	*buf_fx = sp = round_down(sp - frame_size, 64);
 	if (ia32_frame && use_fxsr()) {

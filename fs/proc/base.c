@@ -2664,7 +2664,7 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 	int ret;
 	struct vma_iterator vmi;
 
-	genradix_init(&fa);
+	__unsafe { genradix_init(&fa); }
 
 	ret = -ENOENT;
 	task = get_proc_task(file_inode(file));

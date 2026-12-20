@@ -118,8 +118,10 @@ static struct kobj_attribute oops_count_attr = __ATTR_RO(oops_count);
 
 static __init int kernel_exit_sysfs_init(void)
 {
-	if (kernel_kobj)
-		sysfs_add_file_to_group(kernel_kobj, &oops_count_attr.attr, NULL);
+	__unsafe {
+		if (kernel_kobj)
+			sysfs_add_file_to_group(kernel_kobj, &oops_count_attr.attr, NULL);
+	}
 	return 0;
 }
 late_initcall(kernel_exit_sysfs_init);

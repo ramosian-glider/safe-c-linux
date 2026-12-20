@@ -21,7 +21,15 @@
 #include "base.h"
 
 /* /sys/class */
+#ifdef __SAFE_C__
+struct class_kset_box {
+	struct kset *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct class_kset_box class_kset_box;
+#define class_kset (class_kset_box.ptr)
+#else
 static struct kset *__safec_nullable class_kset;
+#endif
 
 #define to_class_attr(_attr) container_of(_attr, struct class_attribute, attr)
 
@@ -194,24 +202,24 @@ int class_register(const struct class *cls)
 
 		if (ns_type && !ns_fn) {
 			pr_err("%s: class '%s' does not have namespace\n",
-			       __func__, cls->name);
+			       (const char *__null_terminated)__func__, cls->name);
 			return -EINVAL;
 		}
 		if (!ns_type && ns_fn) {
 			pr_err("%s: class '%s' does not have ns_type\n",
-			       __func__, cls->name);
+			       (const char *__null_terminated)__func__, cls->name);
 			return -EINVAL;
 		}
 	}
 #else
 	if (cls->ns_type && !cls->namespace) {
 		pr_err("%s: class '%s' does not have namespace\n",
-		       __func__, cls->name);
+		       (const char *__null_terminated)__func__, cls->name);
 		return -EINVAL;
 	}
 	if (!cls->ns_type && cls->namespace) {
 		pr_err("%s: class '%s' does not have ns_type\n",
-		       __func__, cls->name);
+		       (const char *__null_terminated)__func__, cls->name);
 		return -EINVAL;
 	}
 #endif
@@ -298,7 +306,7 @@ EXPORT_SYMBOL_GPL(class_unregister);
 
 static void class_create_release(const struct class *cls)
 {
-	pr_debug("%s called for %s\n", __func__, cls->name);
+	pr_debug("%s called for %s\n", (const char *__null_terminated)__func__, cls->name);
 	kfree(cls);
 }
 
@@ -380,7 +388,7 @@ void class_dev_iter_init(struct class_dev_iter *iter, const struct class *class,
 	memset(iter, 0, sizeof(*iter));
 	if (!sp) {
 		pr_crit("%s: class %p was not registered yet\n",
-			__func__, class);
+			(const char *__null_terminated)__func__, class);
 		return;
 	}
 
@@ -468,7 +476,7 @@ int class_for_each_device(const struct class *class,
 		return -EINVAL;
 	if (!sp) {
 		WARN(1, "%s called for class '%s' before it was registered",
-		     __func__, class->name);
+		     (const char *__null_terminated)__func__, class->name);
 		return -EINVAL;
 	}
 
@@ -528,7 +536,7 @@ class_find_device(const struct class *class,
 		return NULL;
 	if (!sp) {
 		WARN(1, "%s called for class '%s' before it was registered",
-		     __func__, class->name);
+		     (const char *__null_terminated)__func__, class->name);
 		return NULL;
 	}
 
@@ -637,8 +645,18 @@ ssize_t show_class_attr_string(const struct class *class,
 EXPORT_SYMBOL_GPL(show_class_attr_string);
 
 struct class_compat {
-	struct kobject *kobj;
+	struct kobject *_Unchecked kobj;
 };
+
+#ifdef __SAFE_C__
+__unsafe static inline struct kobject *
+class_compat_kobj(struct class_compat *cls)
+{
+	return cls->kobj;
+}
+#else
+#define class_compat_kobj(cls) ((cls)->kobj)
+#endif
 
 /**
  * class_compat_register - register a compatibility class
@@ -650,7 +668,9 @@ struct class_compat {
 struct class_compat *class_compat_register(const char *name)
 {
 	struct class_compat *cls;
-	struct kset *__safec_nullable ks = class_kset;
+	struct kset *__safec_nullable ks;
+
+	__unsafe { ks = class_kset; }
 
 	if (!ks) {
 #ifdef __SAFE_C__
@@ -702,7 +722,7 @@ EXPORT_SYMBOL_GPL(class_compat_register);
  */
 void class_compat_unregister(struct class_compat *cls)
 {
-	kobject_put(cls->kobj);
+	kobject_put(class_compat_kobj(cls));
 	kfree(cls);
 }
 EXPORT_SYMBOL_GPL(class_compat_unregister);
@@ -715,7 +735,8 @@ EXPORT_SYMBOL_GPL(class_compat_unregister);
  */
 int class_compat_create_link(struct class_compat *cls, struct device *dev)
 {
-	return sysfs_create_link(cls->kobj, &dev->kobj, dev_name(dev));
+	return sysfs_create_link(class_compat_kobj(cls), &dev->kobj,
+				 dev_name(dev));
 }
 EXPORT_SYMBOL_GPL(class_compat_create_link);
 
@@ -727,7 +748,7 @@ EXPORT_SYMBOL_GPL(class_compat_create_link);
  */
 void class_compat_remove_link(struct class_compat *cls, struct device *dev)
 {
-	sysfs_remove_link(cls->kobj, dev_name(dev));
+	sysfs_remove_link(class_compat_kobj(cls), dev_name(dev));
 }
 EXPORT_SYMBOL_GPL(class_compat_remove_link);
 

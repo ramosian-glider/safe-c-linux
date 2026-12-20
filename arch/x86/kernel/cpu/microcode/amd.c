@@ -51,7 +51,7 @@ struct ucode_patch {
 	u16 equiv_cpu;
 };
 
-static LIST_HEAD(microcode_cache);
+__unsafe static LIST_HEAD(microcode_cache);
 
 #define UCODE_MAGIC			0x00414d44
 #define UCODE_EQUIV_CPU_TABLE_TYPE	0x00000000
@@ -147,9 +147,9 @@ static const char ucode_path[] = "kernel/x86/microcode/AuthenticAMD.bin";
  *    already contains the f/m/s for which the microcode is destined
  *    for.
  */
-static u32 bsp_cpuid_1_eax __ro_after_init;
+__unsafe static u32 bsp_cpuid_1_eax __ro_after_init;
 
-static bool sha_check = true;
+__unsafe static bool sha_check = true;
 
 struct patch_digest {
 	u32 patch_id;
@@ -518,7 +518,8 @@ static bool __verify_patch_size(u32 sh_psize, size_t buf_size)
 		max_size = F14H_MPB_MAX_SIZE;
 		break;
 	default:
-		WARN(1, "%s: WTF family: 0x%x\n", __func__, family);
+		WARN(1, "%s: WTF family: 0x%x\n",
+		     (const char *__null_terminated)__func__, family);
 		return false;
 	}
 
@@ -825,12 +826,14 @@ static bool __init find_blobs_in_containers(struct cpio_data *ret)
 	struct cpio_data cp;
 	bool found;
 
-	if (!get_builtin_microcode(&cp))
-		cp = find_microcode_in_initrd(ucode_path);
+	__unsafe {
+		if (!get_builtin_microcode(&cp))
+			cp = find_microcode_in_initrd(ucode_path);
 
-	found = cp.data && cp.size;
-	if (found)
-		*ret = cp;
+		found = cp.data && cp.size;
+		if (found)
+			*ret = cp;
+	}
 
 	return found;
 }
@@ -868,7 +871,7 @@ void __init load_ucode_amd_bsp(struct early_load_data *ed, unsigned int cpuid_1_
 	/* Needed in load_microcode_amd() */
 	ucode_cpu_info[0].cpu_sig.sig = cpuid_1_eax;
 
-	if (!find_blobs_in_containers(&cp))
+	if (!find_blobs_in_containers(&cp) || !cp.data)
 		return;
 
 	scan_containers(amd_cpio_bytes(cp.data, cp.size), cp.size, &desc);
@@ -1191,7 +1194,8 @@ static int verify_and_add_patch(u8 family, const u8 *__safec_counted_by(leftover
 	patch->equiv_cpu = proc_id;
 
 	ucode_dbg("%s: Adding patch_id: 0x%08x, proc_id: 0x%04x\n",
-		 __func__, patch->patch_id, proc_id);
+		  (const char *__null_terminated)__func__,
+		  patch->patch_id, proc_id);
 
 	/* ... and add to cache. */
 	update_cache(patch);
@@ -1301,7 +1305,7 @@ static int __init save_microcode_in_initrd(void)
 
 	cpuid_1_eax = native_cpuid_eax(1);
 
-	if (!find_blobs_in_containers(&cp))
+	if (!find_blobs_in_containers(&cp) || !cp.data)
 		return -EINVAL;
 
 	scan_containers(amd_cpio_bytes(cp.data, cp.size), cp.size, &desc);
@@ -1380,7 +1384,7 @@ static void finalize_late_load_amd(int result)
 		cleanup();
 }
 
-static struct microcode_ops microcode_amd_ops = {
+__unsafe static struct microcode_ops microcode_amd_ops = {
 	.request_microcode_fw	= request_microcode_amd,
 	.collect_cpu_info	= collect_cpu_info_amd,
 	.apply_microcode	= apply_microcode_amd,

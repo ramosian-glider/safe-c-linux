@@ -415,13 +415,15 @@ static int find_next_res(struct resource *parent, resource_size_t start,
 
 	if (p) {
 		/* copy data */
-		*res = (struct resource) {
-			.start = max(start, p->start),
-			.end = min(end, p->end),
-			.flags = p->flags,
-			.desc = p->desc,
-			.parent = p->parent,
-		};
+		__unsafe {
+			*res = (struct resource) {
+				.start = max(start, p->start),
+				.end = min(end, p->end),
+				.flags = p->flags,
+				.desc = p->desc,
+				.parent = p->parent,
+			};
+		}
 	}
 
 	read_unlock(&resource_lock);
@@ -553,7 +555,7 @@ int walk_system_ram_res_rev(u64 start, u64 end, void *__safec_nullable arg,
 			rams_size += 16;
 		}
 
-		rams[i++] = res;
+		__unsafe { rams[i++] = res; }
 		start = res.end + 1;
 	}
 
@@ -640,7 +642,7 @@ static int __region_intersects(struct resource *parent, resource_size_t start,
 	struct resource res, o;
 	bool covered;
 
-	res = DEFINE_RES(start, size, 0);
+	__unsafe { res = DEFINE_RES(start, size, 0); }
 
 	for (p = parent->child; p ; p = p->sibling) {
 		if (!resource_intersection(p, &res, &o))
@@ -767,8 +769,10 @@ static int __find_resource_space(struct resource *root,
 				 struct resource_constraint *constraint)
 {
 	struct resource *this = root->child;
-	struct resource full_avail = *new, avail, alloc;
+	struct resource full_avail, avail, alloc;
 	resource_alignf alignf = constraint->alignf;
+
+	__unsafe { full_avail = *new; }
 
 	full_avail.start = root->start;
 	/*
@@ -862,8 +866,10 @@ static int reallocate_resource(struct resource *root, struct resource *old,
 			       struct resource_constraint *constraint)
 {
 	int err=0;
-	struct resource new = *old;
+	struct resource new;
 	struct resource *conflict;
+
+	__unsafe { new = *old; }
 
 	write_lock(&resource_lock);
 
@@ -886,7 +892,7 @@ static int reallocate_resource(struct resource *root, struct resource *old,
 		old->end = new.end;
 	} else {
 		__release_resource(old, true);
-		*old = new;
+		__unsafe { *old = new; }
 		conflict = __request_resource(root, old);
 		BUG_ON(conflict);
 	}
@@ -1928,10 +1934,10 @@ static int __init reserve_setup(char *str)
 			 * I/O port space; otherwise assume it's memory.
 			 */
 			if (io_start < 0x10000) {
-				*res = DEFINE_RES_IO_NAMED(io_start, io_num, "reserved");
+				__unsafe { *res = DEFINE_RES_IO_NAMED(io_start, io_num, "reserved"); }
 				parent = &ioport_resource;
 			} else {
-				*res = DEFINE_RES_MEM_NAMED(io_start, io_num, "reserved");
+				__unsafe { *res = DEFINE_RES_MEM_NAMED(io_start, io_num, "reserved"); }
 				parent = &iomem_resource;
 			}
 			res->flags |= IORESOURCE_BUSY;
@@ -1949,9 +1955,11 @@ __setup("reserve=", reserve_setup);
  */
 int iomem_map_sanity_check(resource_size_t addr, unsigned long size)
 {
-	struct resource mem = DEFINE_RES_MEM(addr, size);
+	struct resource mem;
 	struct resource *__safec_nullable p;
 	int err = 0;
+
+	__unsafe { mem = DEFINE_RES_MEM(addr, size); }
 
 	read_lock(&resource_lock);
 	for_each_resource(&iomem_resource, p, false) {

@@ -17,19 +17,202 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct perf_buffer *
+__safec_handle_rb(const struct perf_output_handle *handle)
+{
+	return handle->rb;
+}
+
+__unsafe static __always_inline struct perf_event *__safec_nullable
+__safec_handle_event(const struct perf_output_handle *handle)
+{
+	return handle->event;
+}
+
+__unsafe static __always_inline struct perf_buffer *__safec_nullable
+__safec_event_rb(const struct perf_event *event)
+{
+	return rcu_dereference(event->rb);
+}
+
+static __always_inline unsigned long
+__safec_rb_user_data_tail(const struct perf_buffer *rb)
+{
+	__unsafe { return READ_ONCE(rb->user_page->data_tail); }
+}
+
+static __always_inline unsigned long
+__safec_rb_user_aux_tail(const struct perf_buffer *rb)
+{
+	__unsafe { return READ_ONCE(rb->user_page->aux_tail); }
+}
+
+__unsafe static __always_inline void
+__safec_rb_set_data_head(const struct perf_buffer *rb, unsigned long head)
+{
+	WRITE_ONCE(rb->user_page->data_head, head);
+}
+
+__unsafe static __always_inline void
+__safec_rb_set_aux_head(const struct perf_buffer *rb, unsigned long head)
+{
+	WRITE_ONCE(rb->user_page->aux_head, head);
+}
+
+static __always_inline void *__safec_nullable
+__safec_rb_aux_priv(const struct perf_buffer *rb)
+{
+	__unsafe { return rb->aux_priv; }
+}
+
+__unsafe static __always_inline void
+__safec_perf_wakeup_kill(struct perf_event *event)
+{
+	if (*perf_event_fasync(event) && !event->pending_kill)
+		event->pending_kill = POLL_IN;
+}
+
+__unsafe static __always_inline struct perf_event *
+__safec_event_parent(struct perf_event *event)
+{
+	return event->parent ? event->parent : event;
+}
+
+__unsafe static __always_inline void
+__safec_perf_aux_output_end_finish(struct perf_output_handle *handle)
+{
+	struct perf_buffer *rb = handle->rb;
+
+	handle->event = NULL;
+	WRITE_ONCE(rb->aux_nest, 0);
+	/* can't be last */
+	rb_free_aux(rb);
+	ring_buffer_put(rb);
+}
+
+__unsafe static __always_inline void
+__safec_kfree_rb(struct perf_buffer *rb)
+{
+	kfree(rb);
+}
+
+__unsafe static __always_inline void __safec_rb_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+__unsafe static __always_inline void
+__safec_handle_init(struct perf_output_handle *handle,
+		    const struct perf_buffer *rb,
+		    const struct perf_event *event)
+{
+	handle->rb = (struct perf_buffer *)rb;
+	handle->event = (struct perf_event *)event;
+}
+
+static __always_inline void
+__safec_rb_free_aux_priv(struct perf_buffer *rb)
+{
+	__unsafe {
+		if (rb->free_aux)
+			rb->free_aux(rb->aux_priv);
+	}
+}
+
+__unsafe static __always_inline void
+__safec_handle_set_addr_page(struct perf_output_handle *handle,
+			     const struct perf_buffer *rb,
+			     unsigned long offset)
+{
+	handle->addr = __unsafe_forge_single(void *,
+		(unsigned long)rb->data_pages[handle->page] + offset);
+}
+
+__unsafe static __always_inline bool
+__safec_is_write_backward(const struct perf_event *event)
+{
+	return is_write_backward(event);
+}
+
+__unsafe static __always_inline void
+__safec_rb_init_user(struct perf_buffer *rb)
+{
+	mutex_init(&rb->aux_mutex);
+	rb->mmap_user = get_current_user();
+}
+
+__unsafe static __always_inline void *
+__safec_rb_aux_page_addr(const struct perf_buffer *rb, unsigned long from)
+{
+	perf_page_ptr_t *__unsafe_indexable pages =
+		(perf_page_ptr_t *__unsafe_indexable)rb->aux_pages;
+
+	return __unsafe_forge_single(void *,
+		(unsigned long)pages[from >> PAGE_SHIFT] +
+		offset_in_page(from));
+}
+
+__unsafe static __always_inline struct page *
+__safec_rb_user_page(const struct perf_buffer *rb)
+{
+	return virt_to_page(rb->user_page);
+}
+
+__unsafe static __always_inline struct page *
+__safec_rb_data_page(const struct perf_buffer *rb, unsigned long idx)
+{
+	return virt_to_page(rb->data_pages[idx]);
+}
+
+__unsafe static __always_inline struct page *__safec_nullable
+__safec_rb_aux_page_nospec(const struct perf_buffer *rb, unsigned long pgoff)
+{
+	int aux_pgoff = array_index_nospec(pgoff - rb->aux_pgoff, rb->aux_nr_pages);
+	perf_page_ptr_t *__unsafe_indexable pages;
+
+	if (!rb->aux_pages)
+		return NULL;
+	pages = (perf_page_ptr_t *__unsafe_indexable)rb->aux_pages;
+	return virt_to_page(pages[aux_pgoff]);
+}
+
+__unsafe static __always_inline void
+__safec_rb_free_user_page(struct perf_buffer *rb)
+{
+	__free_page(virt_to_page(rb->user_page));
+}
+
+__unsafe static __always_inline void
+__safec_rb_free_data_page(struct perf_buffer *rb, int i)
+{
+	__free_page(virt_to_page(rb->data_pages[i]));
+}
+#endif
+
 static void perf_output_wakeup(struct perf_output_handle *handle)
 {
+#ifdef __SAFE_C__
+	struct perf_event *__safec_nullable event = __safec_handle_event(handle);
+
+	atomic_set(&__safec_handle_rb(handle)->poll, EPOLLIN | EPOLLRDNORM);
+#else
 	struct perf_event *event = handle->event;
 
 	atomic_set(&handle->rb->poll, EPOLLIN | EPOLLRDNORM);
+#endif
 
 	if (!event)
 		return;
 
 	event->pending_wakeup = 1;
 
+#ifdef __SAFE_C__
+	__safec_perf_wakeup_kill(event);
+#else
 	if (*perf_event_fasync(event) && !event->pending_kill)
 		event->pending_kill = POLL_IN;
+#endif
 
 	irq_work_queue(&event->pending_irq);
 }
@@ -44,7 +227,11 @@ static void perf_output_wakeup(struct perf_output_handle *handle)
  */
 static void perf_output_get_handle(struct perf_output_handle *handle)
 {
+#ifdef __SAFE_C__
+	struct perf_buffer *rb = __safec_handle_rb(handle);
+#else
 	struct perf_buffer *rb = handle->rb;
+#endif
 
 	preempt_disable();
 
@@ -58,7 +245,11 @@ static void perf_output_get_handle(struct perf_output_handle *handle)
 
 static void perf_output_put_handle(struct perf_output_handle *handle)
 {
+#ifdef __SAFE_C__
+	struct perf_buffer *rb = __safec_handle_rb(handle);
+#else
 	struct perf_buffer *rb = handle->rb;
+#endif
 	unsigned long head;
 	unsigned int nest;
 
@@ -116,7 +307,11 @@ again:
 	 * See perf_output_begin().
 	 */
 	smp_wmb(); /* B, matches C */
+#ifdef __SAFE_C__
+	__safec_rb_set_data_head(rb, head);
+#else
 	WRITE_ONCE(rb->user_page->data_head, head);
+#endif
 
 	/*
 	 * We must publish the head before decrementing the nest count,
@@ -140,7 +335,11 @@ again:
 		perf_output_wakeup(handle);
 
 out:
+#ifdef __SAFE_C__
+	__safec_rb_preempt_enable();
+#else
 	preempt_enable();
+#endif
 }
 
 static __always_inline bool
@@ -173,10 +372,18 @@ __perf_output_begin(struct perf_output_handle *handle,
 	/*
 	 * For inherited events we send all the output towards the parent.
 	 */
+#ifdef __SAFE_C__
+	event = __safec_event_parent(event);
+#else
 	if (event->parent)
 		event = event->parent;
+#endif
 
+#ifdef __SAFE_C__
+	rb = __safec_event_rb(event);
+#else
 	rb = rcu_dereference(event->rb);
+#endif
 	if (unlikely(!rb))
 		goto out;
 
@@ -188,8 +395,12 @@ __perf_output_begin(struct perf_output_handle *handle,
 		goto out;
 	}
 
+#ifdef __SAFE_C__
+	__safec_handle_init(handle, rb, event);
+#else
 	handle->rb    = rb;
 	handle->event = event;
+#endif
 	handle->flags = 0;
 
 	have_lost = local_read(&rb->lost);
@@ -204,7 +415,11 @@ __perf_output_begin(struct perf_output_handle *handle,
 	offset = local_read(&rb->head);
 	do {
 		head = offset;
-		tail = READ_ONCE(rb->user_page->data_tail);
+#ifdef __SAFE_C__
+		tail = __safec_rb_user_data_tail(rb);
+#else
+		__unsafe { tail = READ_ONCE(rb->user_page->data_tail); }
+#endif
 		if (!rb->overwrite) {
 			if (unlikely(!ring_buffer_has_space(head, tail,
 							    perf_data_size(rb),
@@ -248,10 +463,7 @@ __perf_output_begin(struct perf_output_handle *handle,
 	handle->page = (offset >> page_shift) & (rb->nr_pages - 1);
 	offset &= (1UL << page_shift) - 1;
 #ifdef __SAFE_C__
-	__unsafe {
-		handle->addr = __unsafe_forge_single(void *,
-			(unsigned long)rb->data_pages[handle->page] + offset);
-	}
+	__safec_handle_set_addr_page(handle, rb, offset);
 #else
 	handle->addr = rb->data_pages[handle->page] + offset;
 #endif
@@ -300,8 +512,13 @@ int perf_output_begin(struct perf_output_handle *handle,
 		      struct perf_event *event, unsigned int size)
 {
 
+#ifdef __SAFE_C__
+	return __perf_output_begin(handle, data, event, size,
+				   unlikely(__safec_is_write_backward(event)));
+#else
 	return __perf_output_begin(handle, data, event, size,
 				   unlikely(is_write_backward(event)));
+#endif
 }
 
 unsigned int perf_output_copy(struct perf_output_handle *handle,
@@ -350,10 +567,12 @@ ring_buffer_init(struct perf_buffer *rb, long watermark, int flags)
 	if (!rb->nr_pages)
 		rb->paused = 1;
 
-	__unsafe {
-		mutex_init(&rb->aux_mutex);
-	}
+#ifdef __SAFE_C__
+	__safec_rb_init_user(rb);
+#else
+	mutex_init(&rb->aux_mutex);
 	rb->mmap_user = get_current_user();
+#endif
 	refcount_set(&rb->mmap_count, 1);
 }
 
@@ -392,8 +611,12 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 	struct perf_buffer *rb;
 	unsigned int nest;
 
+#ifdef __SAFE_C__
+	output_event = __safec_event_parent(event);
+#else
 	if (output_event->parent)
 		output_event = output_event->parent;
+#endif
 
 	/*
 	 * Since this will typically be open across pmu::add/pmu::del, we
@@ -433,8 +656,12 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 
 	aux_head = rb->aux_head;
 
+#ifdef __SAFE_C__
+	__safec_handle_init(handle, rb, event);
+#else
 	handle->rb = rb;
 	handle->event = event;
+#endif
 	handle->head = aux_head;
 	handle->size = 0;
 	handle->aux_flags = 0;
@@ -445,7 +672,11 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 	 * (B) <-> (C) ordering is still observed by the pmu driver.
 	 */
 	if (!rb->aux_overwrite) {
+#ifdef __SAFE_C__
+		aux_tail = __safec_rb_user_aux_tail(rb);
+#else
 		aux_tail = READ_ONCE(rb->user_page->aux_tail);
+#endif
 		handle->wakeup = rb->aux_wakeup + rb->aux_watermark;
 		if (aux_head - aux_tail < perf_aux_size(rb))
 			handle->size = CIRC_SPACE(aux_head, aux_tail, perf_aux_size(rb));
@@ -456,17 +687,28 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 		 * store that will be enabled on successful return
 		 */
 		if (!handle->size) { /* A, matches D */
+#ifdef __SAFE_C__
+			struct perf_event *ev = __safec_handle_event(handle);
+
+			if (ev)
+				perf_event_disable_inatomic(ev);
+#else
 			struct perf_event *event = handle->event;
 
 			if (event)
 				perf_event_disable_inatomic(event);
+#endif
 			perf_output_wakeup(handle);
 			WRITE_ONCE(rb->aux_nest, 0);
 			goto err_put;
 		}
 	}
 
+#ifdef __SAFE_C__
+	return __safec_rb_aux_priv(__safec_handle_rb(handle));
+#else
 	return handle->rb->aux_priv;
+#endif
 
 err_put:
 	/* can't be last */
@@ -506,7 +748,11 @@ static __always_inline bool rb_need_aux_wakeup(struct perf_buffer *rb)
 void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 {
 	bool wakeup = !!(handle->aux_flags & PERF_AUX_FLAG_TRUNCATED);
+#ifdef __SAFE_C__
+	struct perf_buffer *rb = __safec_handle_rb(handle);
+#else
 	struct perf_buffer *rb = handle->rb;
+#endif
 	unsigned long aux_head;
 
 	/* in overwrite mode, driver provides aux_head via handle */
@@ -540,33 +786,56 @@ void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 	if (size ||
 	    (handle->aux_flags & ~(u64)(PERF_AUX_FLAG_PMU_FORMAT_TYPE_MASK |
 					PERF_AUX_FLAG_OVERWRITE))) {
+#ifdef __SAFE_C__
+		struct perf_event *__safec_nullable ev = __safec_handle_event(handle);
+
+		if (ev)
+			perf_event_aux_event(ev, aux_head, size,
+					     handle->aux_flags);
+#else
 		struct perf_event *event = handle->event;
 
 		if (event)
 			perf_event_aux_event(event, aux_head, size,
 					     handle->aux_flags);
+#endif
 	}
 
+#ifdef __SAFE_C__
+	__safec_rb_set_aux_head(rb, rb->aux_head);
+#else
 	WRITE_ONCE(rb->user_page->aux_head, rb->aux_head);
+#endif
 	if (rb_need_aux_wakeup(rb))
 		wakeup = true;
 
 	if (wakeup) {
 		if (handle->aux_flags & PERF_AUX_FLAG_TRUNCATED) {
+#ifdef __SAFE_C__
+			struct perf_event *__safec_nullable ev = __safec_handle_event(handle);
+
+			if (ev)
+				perf_event_disable_inatomic(ev);
+#else
 			struct perf_event *event = handle->event;
 
 			if (event)
 				perf_event_disable_inatomic(event);
+#endif
 		}
 		perf_output_wakeup(handle);
 	}
 
+#ifdef __SAFE_C__
+	__safec_perf_aux_output_end_finish(handle);
+#else
 	handle->event = NULL;
 
 	WRITE_ONCE(rb->aux_nest, 0);
 	/* can't be last */
 	rb_free_aux(rb);
 	ring_buffer_put(rb);
+#endif
 }
 EXPORT_SYMBOL_GPL(perf_aux_output_end);
 
@@ -576,14 +845,22 @@ EXPORT_SYMBOL_GPL(perf_aux_output_end);
  */
 int perf_aux_output_skip(struct perf_output_handle *handle, unsigned long size)
 {
+#ifdef __SAFE_C__
+	struct perf_buffer *rb = __safec_handle_rb(handle);
+#else
 	struct perf_buffer *rb = handle->rb;
+#endif
 
 	if (size > handle->size)
 		return -ENOSPC;
 
 	rb->aux_head += size;
 
+#ifdef __SAFE_C__
+	__safec_rb_set_aux_head(rb, rb->aux_head);
+#else
 	WRITE_ONCE(rb->user_page->aux_head, rb->aux_head);
+#endif
 	if (rb_need_aux_wakeup(rb)) {
 		perf_output_wakeup(handle);
 		handle->wakeup = rb->aux_wakeup + rb->aux_watermark;
@@ -596,13 +873,20 @@ int perf_aux_output_skip(struct perf_output_handle *handle, unsigned long size)
 }
 EXPORT_SYMBOL_GPL(perf_aux_output_skip);
 
-void *perf_get_aux(struct perf_output_handle *handle)
+void *__safec_nullable perf_get_aux(struct perf_output_handle *handle)
 {
 	/* this is only valid between perf_aux_output_begin and *_end */
+#ifdef __SAFE_C__
+	if (!__safec_handle_event(handle))
+		return NULL;
+
+	return __safec_rb_aux_priv(__safec_handle_rb(handle));
+#else
 	if (!handle->event)
 		return NULL;
 
 	return handle->rb->aux_priv;
+#endif
 }
 EXPORT_SYMBOL_GPL(perf_get_aux);
 
@@ -613,7 +897,11 @@ long perf_output_copy_aux(struct perf_output_handle *aux_handle,
 			  struct perf_output_handle *handle,
 			  unsigned long from, unsigned long to)
 {
+#ifdef __SAFE_C__
+	struct perf_buffer *rb = __safec_handle_rb(aux_handle);
+#else
 	struct perf_buffer *rb = aux_handle->rb;
+#endif
 	unsigned long tocopy, remainder, len = 0;
 	void *__single addr;
 
@@ -627,13 +915,10 @@ long perf_output_copy_aux(struct perf_output_handle *aux_handle,
 		if (!tocopy || !rb->aux_pages)
 			break;
 
-		addr = rb->aux_pages[from >> PAGE_SHIFT];
 #ifdef __SAFE_C__
-		__unsafe {
-			addr = __unsafe_forge_single(void *,
-				(unsigned long)addr + offset_in_page(from));
-		}
+		addr = __safec_rb_aux_page_addr(rb, from);
 #else
+		addr = rb->aux_pages[from >> PAGE_SHIFT];
 		addr += offset_in_page(from);
 #endif
 
@@ -658,7 +943,11 @@ static inline unsigned long rb_page_order(struct page *page)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static struct page *__safec_nullable rb_alloc_aux_page(int node, int order)
+#else
 static struct page *__safec_nullable rb_alloc_aux_page(int node, int order)
+#endif
 {
 	struct page *page;
 
@@ -683,6 +972,58 @@ static struct page *__safec_nullable rb_alloc_aux_page(int node, int order)
 	return page;
 }
 
+#ifdef __SAFE_C__
+__unsafe static void rb_free_aux_page(struct perf_buffer *rb, int idx)
+{
+	struct page *page;
+	perf_page_ptr_t *__unsafe_indexable pages;
+
+	if (!rb->aux_pages)
+		return;
+	pages = (perf_page_ptr_t *__unsafe_indexable)rb->aux_pages;
+	page = virt_to_page(pages[idx]);
+
+	set_page_private(page, 0);
+	__free_page(page);
+}
+
+static void __rb_free_aux(struct perf_buffer *rb)
+{
+	int pg;
+
+	WARN_ON_ONCE(in_atomic());
+
+	if (rb->aux_priv) {
+#ifdef __SAFE_C__
+		__safec_rb_free_aux_priv(rb);
+#else
+		if (rb->free_aux)
+			rb->free_aux(rb->aux_priv);
+#endif
+		rb->free_aux = NULL;
+		rb->aux_priv = NULL;
+	}
+
+	if (rb->aux_nr_pages) {
+		void *__single aux_pages;
+
+		for (pg = 0; pg < rb->aux_nr_pages; pg++)
+			rb_free_aux_page(rb, pg);
+
+#ifdef __SAFE_C__
+		__unsafe { aux_pages = rb->aux_pages; }
+#else
+		aux_pages = rb->aux_pages;
+#endif
+		rb->aux_pages = NULL;
+		rb->aux_nr_pages = 0;
+		kfree(aux_pages);
+	}
+}
+
+__unsafe int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
+			  pgoff_t pgoff, int nr_pages, long watermark, int flags)
+#else
 static void rb_free_aux_page(struct perf_buffer *rb, int idx)
 {
 	struct page *page;
@@ -708,8 +1049,12 @@ static void __rb_free_aux(struct perf_buffer *rb)
 	WARN_ON_ONCE(in_atomic());
 
 	if (rb->aux_priv) {
+#ifdef __SAFE_C__
+		__safec_rb_free_aux_priv(rb);
+#else
 		if (rb->free_aux)
 			rb->free_aux(rb->aux_priv);
+#endif
 		rb->free_aux = NULL;
 		rb->aux_priv = NULL;
 	}
@@ -720,9 +1065,11 @@ static void __rb_free_aux(struct perf_buffer *rb)
 		for (pg = 0; pg < rb->aux_nr_pages; pg++)
 			rb_free_aux_page(rb, pg);
 
-		__unsafe {
-			aux_pages = rb->aux_pages;
-		}
+#ifdef __SAFE_C__
+		__unsafe { aux_pages = rb->aux_pages; }
+#else
+		aux_pages = rb->aux_pages;
+#endif
 		rb->aux_pages = NULL;
 		rb->aux_nr_pages = 0;
 		kfree(aux_pages);
@@ -731,6 +1078,7 @@ static void __rb_free_aux(struct perf_buffer *rb)
 
 int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
 		 pgoff_t pgoff, int nr_pages, long watermark, int flags)
+#endif
 {
 	bool overwrite = !(flags & RING_BUFFER_WRITABLE);
 	int node = (event->cpu == -1) ? -1 : cpu_to_node(event->cpu);
@@ -766,7 +1114,7 @@ int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
 		watermark = 0;
 	}
 
-	perf_page_ptr_t *
+	perf_page_ptr_t *__safec_nullable
 	__bidi_indexable
 	aux_pages;
 	int filled = 0;
@@ -799,7 +1147,7 @@ int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
 		order = min(max_order, ilog2(nr_pages - filled));
 		page = rb_alloc_aux_page(node, order);
 		if (!page) {
-			rb->aux_pages = aux_pages;
+			__unsafe { rb->aux_pages = aux_pages; }
 			rb->aux_nr_pages = filled;
 			goto out;
 		}
@@ -820,7 +1168,7 @@ int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
 #endif
 		}
 	}
-	rb->aux_pages = aux_pages;
+	__unsafe { rb->aux_pages = aux_pages; }
 	rb->aux_nr_pages = filled;
 
 	/*
@@ -831,7 +1179,13 @@ int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
 	 */
 	if ((event->pmu->capabilities & PERF_PMU_CAP_AUX_NO_SG) &&
 	    overwrite) {
-		struct page *page = virt_to_page(rb->aux_pages[0]);
+		struct page *page;
+
+		__unsafe {
+			perf_page_ptr_t *__unsafe_indexable pages =
+				(perf_page_ptr_t *__unsafe_indexable)rb->aux_pages;
+			page = virt_to_page(pages[0]);
+		}
 
 		if (rb_page_order(page) != max_order)
 			goto out;
@@ -840,8 +1194,10 @@ int rb_alloc_aux(struct perf_buffer *rb, struct perf_event *event,
 	if (!event->pmu->setup_aux)
 		goto out;
 
-	rb->aux_priv = event->pmu->setup_aux(event, rb->aux_pages, nr_pages,
-					     overwrite);
+	__unsafe {
+		rb->aux_priv = event->pmu->setup_aux(event, rb->aux_pages,
+						     nr_pages, overwrite);
+	}
 	if (!rb->aux_priv)
 		goto out;
 
@@ -886,11 +1242,20 @@ __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 		return NULL;
 
 	if (pgoff == 0)
+#ifdef __SAFE_C__
+		return __safec_rb_user_page(rb);
+
+	return __safec_rb_data_page(rb, pgoff - 1);
+#else
 		return virt_to_page(rb->user_page);
 
 	return virt_to_page(rb->data_pages[pgoff - 1]);
+#endif
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void *__safec_nullable perf_mmap_alloc_page(int cpu)
 {
 	struct page *page;
@@ -904,6 +1269,9 @@ static void *__safec_nullable perf_mmap_alloc_page(int cpu)
 	return page_address(page);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void perf_mmap_free_page(void *addr)
 {
 	struct page *page = virt_to_page(addr);
@@ -911,6 +1279,9 @@ static void perf_mmap_free_page(void *addr)
 	__free_page(page);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct perf_buffer *__safec_nullable
 rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 {
@@ -933,9 +1304,7 @@ rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 	page_addr = perf_mmap_alloc_page(cpu);
 	if (!page_addr)
 		goto fail_user_page;
-	__unsafe {
-		rb->user_page = page_addr;
-	}
+	rb->user_page = page_addr;
 
 	rb->nr_pages = nr_pages;
 	for (i = 0; i < nr_pages; i++) {
@@ -966,10 +1335,17 @@ void rb_free(struct perf_buffer *rb)
 {
 	int i;
 
+#ifdef __SAFE_C__
+	__safec_rb_free_user_page(rb);
+	for (i = 0; i < rb->nr_pages; i++)
+		__safec_rb_free_data_page(rb, i);
+	__safec_kfree_rb(rb);
+#else
 	perf_mmap_free_page(rb->user_page);
 	for (i = 0; i < rb->nr_pages; i++)
 		perf_mmap_free_page(rb->data_pages[i]);
 	kfree(rb);
+#endif
 }
 
 #else
@@ -980,7 +1356,9 @@ __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 	if (pgoff > data_page_nr(rb))
 		return NULL;
 
-	return vmalloc_to_page((void *)rb->user_page + pgoff * PAGE_SIZE);
+	__unsafe {
+		return vmalloc_to_page((void *)rb->user_page + pgoff * PAGE_SIZE);
+	}
 }
 
 static void rb_free_work(struct work_struct *work)
@@ -989,7 +1367,7 @@ static void rb_free_work(struct work_struct *work)
 
 	rb = container_of(work, struct perf_buffer, work);
 
-	vfree(rb->user_page);
+	__unsafe { vfree(rb->user_page); }
 	kfree(rb);
 }
 
@@ -1023,7 +1401,7 @@ rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 	rb->user_page = all_buf;
 	if (nr_pages) {
 		rb->nr_pages = 1;
-		rb->data_pages[0] = all_buf + PAGE_SIZE;
+		__unsafe { rb->data_pages[0] = all_buf + PAGE_SIZE; }
 		rb->page_order = ilog2(nr_pages);
 	}
 
@@ -1050,10 +1428,14 @@ perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 
 		/* AUX space */
 		if (pgoff >= rb->aux_pgoff) {
+#ifdef __SAFE_C__
+			return __safec_rb_aux_page_nospec(rb, pgoff);
+#else
 			int aux_pgoff = array_index_nospec(pgoff - rb->aux_pgoff, rb->aux_nr_pages);
 			if (!rb->aux_pages)
 				return NULL;
 			return virt_to_page(rb->aux_pages[aux_pgoff]);
+#endif
 		}
 	}
 

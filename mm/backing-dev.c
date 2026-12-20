@@ -29,7 +29,7 @@ static const char *bdi_unknown_name = "(unknown)";
  */
 DEFINE_SPINLOCK(bdi_lock);
 static u64 bdi_id_cursor;
-static struct rb_root bdi_tree = RB_ROOT;
+static struct rb_root bdi_tree = { NULL };
 LIST_HEAD(bdi_list);
 
 /* bdi_wq serves all asynchronous writeback tasks */

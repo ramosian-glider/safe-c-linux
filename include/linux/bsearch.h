@@ -9,24 +9,20 @@
 #include <linux/types.h>
 
 #ifdef __SAFE_C__
-static __always_inline
+__unsafe static __always_inline
 void *__safec_nullable __inline_bsearch(const void *key, const void *__sized_by(num * size) base, size_t num, size_t size, cmp_func_t cmp)
 {
-	const char *cur;
+	const char *cur = (const char *)base;
 	size_t n = num;
 	const char *pivot;
 	int result;
 
-	__unsafe { cur = (const char *)base; }
 	while (n > 0) {
 		pivot = cur + (n >> 1) * size;
 		result = cmp(key, pivot);
 
-		if (result == 0) {
-			void *ret;
-			__unsafe { ret = (void *)pivot; }
-			return ret;
-		}
+		if (result == 0)
+			return (void *)pivot;
 
 		if (result > 0) {
 			cur = pivot + size;

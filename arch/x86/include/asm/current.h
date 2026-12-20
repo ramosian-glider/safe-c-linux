@@ -12,6 +12,17 @@
 
 struct task_struct;
 
+#ifdef __SAFE_C__
+#include <asm/current_ptr_legacy.h>
+
+__unsafe static __always_inline struct task_struct *get_current(void)
+{
+	if (IS_ENABLED(CONFIG_USE_X86_SEG_SUPPORT))
+		return this_cpu_read_const(const_current_task);
+
+	return this_cpu_read_stable(current_task);
+}
+#else
 DECLARE_PER_CPU_CACHE_HOT(struct task_struct *, current_task);
 /* const-qualified alias provided by the linker. */
 DECLARE_PER_CPU_CACHE_HOT(struct task_struct * const __percpu_seg_override,
@@ -24,6 +35,7 @@ static __always_inline struct task_struct *get_current(void)
 
 	return this_cpu_read_stable(current_task);
 }
+#endif
 
 #define current get_current()
 

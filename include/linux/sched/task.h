@@ -22,10 +22,10 @@ struct css_set;
 
 struct kernel_clone_args {
 	u64 flags;
-	int __user *__safec_nullable pidfd;
-	int __user *__safec_nullable child_tid;
-	int __user *__safec_nullable parent_tid;
-	const char *__safec_nullable name;
+	int __user *_Unchecked __safec_nullable pidfd;
+	int __user *_Unchecked __safec_nullable child_tid;
+	int __user *_Unchecked __safec_nullable parent_tid;
+	const char *_Unchecked __safec_nullable name;
 	int exit_signal;
 	u32 kthread:1;
 	u32 io_thread:1;
@@ -35,15 +35,15 @@ struct kernel_clone_args {
 	unsigned long stack;
 	unsigned long stack_size;
 	unsigned long tls;
-	pid_t *__safec_counted_by_or_null(set_tid_size) __safec_nullable set_tid;
+	pid_t *_Unchecked __safec_counted_by_or_null(set_tid_size) __safec_nullable set_tid;
 	/* Number of elements in *set_tid */
 	size_t set_tid_size;
 	int cgroup;
 	int idle;
 	int (*__safec_nullable fn)(void *);
 	void *_Unchecked __safec_nullable fn_arg;
-	struct cgroup *__safec_nullable cgrp;
-	struct css_set *__safec_nullable cset;
+	struct cgroup *_Unchecked __safec_nullable cgrp;
+	struct css_set *_Unchecked __safec_nullable cset;
 	unsigned int kill_seq;
 };
 
@@ -53,11 +53,11 @@ struct kernel_clone_args {
  * _adding_ to the beginning of the run-queue has
  * a separate lock).
  */
-extern rwlock_t tasklist_lock;
-extern spinlock_t mmlist_lock;
+extern rwlock_t tasklist_lock __unsafe;
+extern spinlock_t mmlist_lock __unsafe;
 
-extern union thread_union init_thread_union;
-extern struct task_struct init_task;
+extern union thread_union init_thread_union __unsafe;
+extern struct task_struct init_task __unsafe;
 
 extern int lockdep_tasklist_lock_is_held(void);
 
@@ -183,7 +183,7 @@ void put_task_struct_rcu_user(struct task_struct *task);
 void release_thread(struct task_struct *dead_task);
 
 #ifdef CONFIG_ARCH_WANTS_DYNAMIC_TASK_STRUCT
-extern int arch_task_struct_size __read_mostly;
+extern int arch_task_struct_size __unsafe __read_mostly;
 #else
 # define arch_task_struct_size (sizeof(struct task_struct))
 #endif
@@ -203,10 +203,21 @@ static inline void arch_thread_struct_whitelist(unsigned long *offset,
 #endif
 
 #ifdef CONFIG_VMAP_STACK
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline struct vm_struct *__safec_nullable task_stack_vm_area(const struct task_struct *t)
+{
+	return __unsafe_forge_single(struct vm_struct *__safec_nullable,
+				     t->stack_vm_area);
+}
+#pragma clang diagnostic pop
+#else
 static inline struct vm_struct *__safec_nullable task_stack_vm_area(const struct task_struct *t)
 {
 	return t->stack_vm_area;
 }
+#endif
 #else
 static inline struct vm_struct *__safec_nullable task_stack_vm_area(const struct task_struct *t)
 {

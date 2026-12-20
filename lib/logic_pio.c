@@ -17,8 +17,102 @@
 #include <linux/slab.h>
 
 /* The unique hardware address list */
-static LIST_HEAD(io_range_list);
-static DEFINE_MUTEX(io_range_mutex);
+__unsafe static LIST_HEAD(io_range_list);
+#ifndef CONFIG_PREEMPT_RT
+__unsafe static struct mutex io_range_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(io_range_mutex.wait_lock),
+	.first_waiter = NULL
+	__DEBUG_MUTEX_INITIALIZER(io_range_mutex)
+	__DEP_MAP_MUTEX_INITIALIZER(io_range_mutex)
+};
+#else
+__unsafe static DEFINE_MUTEX(io_range_mutex);
+#endif
+
+__unsafe static int
+__safec_register_io_range_locked(struct logic_pio_hwaddr *new_range)
+{
+	struct logic_pio_hwaddr *range;
+	resource_size_t start = new_range->hw_start;
+	resource_size_t end = new_range->hw_start + new_range->size;
+	resource_size_t mmio_end = 0;
+	resource_size_t iio_sz = MMIO_UPPER_LIMIT;
+
+	list_for_each_entry(range, &io_range_list, list) {
+		if (range->fwnode == new_range->fwnode)
+			return -EEXIST;
+		if (range->flags == LOGIC_PIO_CPU_MMIO &&
+		    new_range->flags == LOGIC_PIO_CPU_MMIO) {
+			if (start >= range->hw_start + range->size ||
+			    end < range->hw_start)
+				mmio_end = range->io_start + range->size;
+			else
+				return -EFAULT;
+		} else if (range->flags == LOGIC_PIO_INDIRECT &&
+			   new_range->flags == LOGIC_PIO_INDIRECT) {
+			iio_sz += range->size;
+		}
+	}
+
+	if (new_range->flags == LOGIC_PIO_CPU_MMIO) {
+		if (mmio_end + new_range->size - 1 > MMIO_UPPER_LIMIT) {
+			if (mmio_end + SZ_64K - 1 > MMIO_UPPER_LIMIT)
+				return -E2BIG;
+			new_range->size = SZ_64K;
+			pr_warn("Requested IO range too big, new size set to 64K\n");
+		}
+		new_range->io_start = mmio_end;
+	} else if (new_range->flags == LOGIC_PIO_INDIRECT) {
+		if (iio_sz + new_range->size - 1 > IO_SPACE_LIMIT)
+			return -E2BIG;
+		new_range->io_start = iio_sz;
+	} else {
+		return -EINVAL;
+	}
+
+	list_add_tail_rcu(&new_range->list, &io_range_list);
+	return 0;
+}
+
+__unsafe static struct logic_pio_hwaddr *__safec_nullable
+__safec_find_io_range_by_fwnode(const struct fwnode_handle *fwnode)
+{
+	struct logic_pio_hwaddr *range;
+
+	list_for_each_entry_rcu(range, &io_range_list, list) {
+		if (range->fwnode == fwnode)
+			return range;
+	}
+	return NULL;
+}
+
+__unsafe static struct logic_pio_hwaddr *_Unchecked __safec_nullable
+__safec_find_io_range_by_pio(unsigned long pio)
+{
+	struct logic_pio_hwaddr *range;
+
+	list_for_each_entry_rcu(range, &io_range_list, list) {
+		if (in_range(pio, range->io_start, range->size))
+			return range;
+	}
+	return NULL;
+}
+
+__unsafe static unsigned long
+__safec_find_cpuaddr_rcu(resource_size_t addr)
+{
+	struct logic_pio_hwaddr *range;
+
+	list_for_each_entry_rcu(range, &io_range_list, list) {
+		if (range->flags != LOGIC_PIO_CPU_MMIO)
+			continue;
+		if (in_range(addr, range->hw_start, range->size))
+			return addr - range->hw_start + range->io_start;
+	}
+	pr_err("addr %pa not registered in io_range_list\n", &addr);
+	return ~0UL;
+}
 
 /**
  * logic_pio_register_range - register logical PIO range for a host
@@ -32,70 +126,14 @@ static DEFINE_MUTEX(io_range_mutex);
  */
 int logic_pio_register_range(struct logic_pio_hwaddr *new_range)
 {
-	struct logic_pio_hwaddr *range;
-	resource_size_t start;
-	resource_size_t end;
-	resource_size_t mmio_end = 0;
-	resource_size_t iio_sz = MMIO_UPPER_LIMIT;
-	int ret = 0;
+	int ret;
 
 	if (!new_range || !new_range->fwnode || !new_range->size ||
 	    (new_range->flags == LOGIC_PIO_INDIRECT && !new_range->ops))
 		return -EINVAL;
 
-	start = new_range->hw_start;
-	end = new_range->hw_start + new_range->size;
-
 	mutex_lock(&io_range_mutex);
-	list_for_each_entry(range, &io_range_list, list) {
-		if (range->fwnode == new_range->fwnode) {
-			/* range already there */
-			ret = -EEXIST;
-			goto end_register;
-		}
-		if (range->flags == LOGIC_PIO_CPU_MMIO &&
-		    new_range->flags == LOGIC_PIO_CPU_MMIO) {
-			/* for MMIO ranges we need to check for overlap */
-			if (start >= range->hw_start + range->size ||
-			    end < range->hw_start) {
-				mmio_end = range->io_start + range->size;
-			} else {
-				ret = -EFAULT;
-				goto end_register;
-			}
-		} else if (range->flags == LOGIC_PIO_INDIRECT &&
-			   new_range->flags == LOGIC_PIO_INDIRECT) {
-			iio_sz += range->size;
-		}
-	}
-
-	/* range not registered yet, check for available space */
-	if (new_range->flags == LOGIC_PIO_CPU_MMIO) {
-		if (mmio_end + new_range->size - 1 > MMIO_UPPER_LIMIT) {
-			/* if it's too big check if 64K space can be reserved */
-			if (mmio_end + SZ_64K - 1 > MMIO_UPPER_LIMIT) {
-				ret = -E2BIG;
-				goto end_register;
-			}
-			new_range->size = SZ_64K;
-			pr_warn("Requested IO range too big, new size set to 64K\n");
-		}
-		new_range->io_start = mmio_end;
-	} else if (new_range->flags == LOGIC_PIO_INDIRECT) {
-		if (iio_sz + new_range->size - 1 > IO_SPACE_LIMIT) {
-			ret = -E2BIG;
-			goto end_register;
-		}
-		new_range->io_start = iio_sz;
-	} else {
-		/* invalid flag */
-		ret = -EINVAL;
-		goto end_register;
-	}
-
-	list_add_tail_rcu(&new_range->list, &io_range_list);
-
-end_register:
+	ret = __safec_register_io_range_locked(new_range);
 	mutex_unlock(&io_range_mutex);
 	return ret;
 }
@@ -124,32 +162,23 @@ void logic_pio_unregister_range(struct logic_pio_hwaddr *range)
  */
 struct logic_pio_hwaddr *find_io_range_by_fwnode(const struct fwnode_handle *fwnode)
 {
-	struct logic_pio_hwaddr *range, *found_range = NULL;
+	struct logic_pio_hwaddr *__safec_nullable found_range;
 
 	rcu_read_lock();
-	list_for_each_entry_rcu(range, &io_range_list, list) {
-		if (range->fwnode == fwnode) {
-			found_range = range;
-			break;
-		}
-	}
+	found_range = __safec_find_io_range_by_fwnode(fwnode);
 	rcu_read_unlock();
 
 	return found_range;
 }
 
 /* Return a registered range given an input PIO token */
-static struct logic_pio_hwaddr *__safec_nullable find_io_range(unsigned long pio)
+static struct logic_pio_hwaddr *_Unchecked __safec_nullable
+find_io_range(unsigned long pio)
 {
-	struct logic_pio_hwaddr *range, *found_range = NULL;
+	struct logic_pio_hwaddr *_Unchecked __safec_nullable found_range;
 
 	rcu_read_lock();
-	list_for_each_entry_rcu(range, &io_range_list, list) {
-		if (in_range(pio, range->io_start, range->size)) {
-			found_range = range;
-			break;
-		}
-	}
+	found_range = __safec_find_io_range_by_pio(pio);
 	rcu_read_unlock();
 
 	if (!found_range)
@@ -169,11 +198,13 @@ static struct logic_pio_hwaddr *__safec_nullable find_io_range(unsigned long pio
  */
 resource_size_t logic_pio_to_hwaddr(unsigned long pio)
 {
-	struct logic_pio_hwaddr *range;
+	struct logic_pio_hwaddr *_Unchecked __safec_nullable range;
 
 	range = find_io_range(pio);
 	if (range)
-		return range->hw_start + pio - range->io_start;
+		__unsafe {
+			return range->hw_start + pio - range->io_start;
+		}
 
 	return (resource_size_t)~0;
 }
@@ -206,26 +237,13 @@ unsigned long logic_pio_trans_hwaddr(const struct fwnode_handle *fwnode,
 
 unsigned long logic_pio_trans_cpuaddr(resource_size_t addr)
 {
-	struct logic_pio_hwaddr *range;
+	unsigned long cpuaddr;
 
 	rcu_read_lock();
-	list_for_each_entry_rcu(range, &io_range_list, list) {
-		if (range->flags != LOGIC_PIO_CPU_MMIO)
-			continue;
-		if (in_range(addr, range->hw_start, range->size)) {
-			unsigned long cpuaddr;
-
-			cpuaddr = addr - range->hw_start + range->io_start;
-
-			rcu_read_unlock();
-			return cpuaddr;
-		}
-	}
+	cpuaddr = __safec_find_cpuaddr_rcu(addr);
 	rcu_read_unlock();
 
-	pr_err("addr %pa not registered in io_range_list\n", &addr);
-
-	return ~0UL;
+	return cpuaddr;
 }
 
 #if defined(CONFIG_INDIRECT_PIO) && defined(PCI_IOBASE)

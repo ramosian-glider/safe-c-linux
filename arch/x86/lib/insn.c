@@ -13,7 +13,9 @@
 #endif
 #include <asm/inat.h> /*__ignore_sync_check__ */
 #include <asm/insn.h> /* __ignore_sync_check__ */
+#ifndef __SAFE_C__
 #include <linux/unaligned.h> /* __ignore_sync_check__ */
+#endif
 
 #include <linux/errno.h>
 #include <linux/kconfig.h>
@@ -40,6 +42,7 @@ __unsafe static inline void __insn_set_range(struct insn *insn,
 	const insn_byte_t *__unsafe_indexable __k =
 		(const insn_byte_t *__unsafe_indexable)kaddr;
 
+	memset(insn, 0, sizeof(*insn));
 	insn->kaddr = __unsafe_forge_single(const insn_byte_t *, __k);
 	insn->end_kaddr = __unsafe_forge_single(const insn_byte_t *, __k + buf_len);
 	insn->next_byte = insn->kaddr;
@@ -48,8 +51,10 @@ __unsafe static inline void __insn_set_range(struct insn *insn,
 static inline bool __insn_validate_next(const struct insn *insn,
 					size_t size, size_t n)
 {
-	return (const insn_byte_t *__unsafe_indexable)insn->next_byte + size + n <=
-	       (const insn_byte_t *__unsafe_indexable)insn->end_kaddr;
+	unsigned long next = (unsigned long)insn->next_byte;
+	unsigned long end = (unsigned long)insn->end_kaddr;
+
+	return next <= end && size <= end - next && n <= end - next - size;
 }
 
 __unsafe static inline void __insn_advance(struct insn *insn, size_t len)
@@ -58,24 +63,53 @@ __unsafe static inline void __insn_advance(struct insn *insn, size_t len)
 		(const insn_byte_t *__unsafe_indexable)insn->next_byte + len);
 }
 
-__unsafe static inline const void *__bidi_indexable
-__insn_peek_buf(const struct insn *insn, size_t byte_off, size_t size)
+__unsafe static __always_inline u32
+__insn_peek_le(const struct insn *insn, size_t byte_off, size_t size)
 {
-	return __unsafe_forge_bidi_indexable(const void *,
+	const void *__bidi_indexable buf = __unsafe_forge_bidi_indexable(
+		const void *,
 		(const insn_byte_t *__unsafe_indexable)insn->next_byte + byte_off,
 		size);
+
+	switch (size) {
+	case 1: {
+		u8 v;
+
+		__builtin_memcpy(&v, buf, sizeof(v));
+		return v;
+	}
+	case 2: {
+		__le16 v;
+
+		__builtin_memcpy(&v, buf, sizeof(v));
+		return le16_to_cpu(v);
+	}
+	case 4: {
+		__le32 v;
+
+		__builtin_memcpy(&v, buf, sizeof(v));
+		return le32_to_cpu(v);
+	}
+	default:
+		BUILD_BUG();
+		return 0;
+	}
 }
 
 #define validate_next(t, insn, n)	\
 	__insn_validate_next((insn), sizeof(t), (n))
 
-#define __get_next(t, insn)	\
-	({ t r = __get_unaligned_t(const t, __insn_peek_buf((insn), 0, sizeof(t))); __insn_advance((insn), sizeof(t)); leXX_to_cpu(t, r); })
+#define __get_next(t, insn)	({					\
+	t __r = (t)__insn_peek_le((insn), 0, sizeof(t));		\
+	__insn_advance((insn), sizeof(t));				\
+	__r;								\
+})
 
 #define __peek_nbyte_next(t, insn, n)	\
-	({ t r = __get_unaligned_t(const t, __insn_peek_buf((insn), (n) * sizeof(t), sizeof(t))); leXX_to_cpu(t, r); })
+	((t)__insn_peek_le((insn), (n) * sizeof(t), sizeof(t)))
 #else
 #define __insn_set_range(insn, kaddr, buf_len) do { \
+	memset((insn), 0, sizeof(*(insn))); \
 	(insn)->kaddr = (kaddr); \
 	(insn)->end_kaddr = (kaddr) + (buf_len); \
 	(insn)->next_byte = (kaddr); \
@@ -117,7 +151,6 @@ void insn_init(struct insn *insn, const void *kaddr, int buf_len, int x86_64)
 	if (buf_len > MAX_INSN_SIZE)
 		buf_len = MAX_INSN_SIZE;
 
-	memset(insn, 0, sizeof(*insn));
 	__insn_set_range(insn, kaddr, buf_len);
 	insn->x86_64 = x86_64;
 	insn->opnd_bytes = 4;
@@ -172,12 +205,11 @@ static void insn_get_emulate_prefix(struct insn *insn)
  */
 int insn_get_prefixes(struct insn *insn)
 {
-	struct insn_field *prefixes = &insn->prefixes;
 	insn_attr_t attr;
 	insn_byte_t b, lb;
 	int i, nb;
 
-	if (prefixes->got)
+	if (insn->prefixes.got)
 		return 0;
 
 	insn_get_emulate_prefix(insn);
@@ -189,12 +221,12 @@ int insn_get_prefixes(struct insn *insn)
 	while (inat_is_legacy_prefix(attr)) {
 		/* Skip if same prefix */
 		for (i = 0; i < nb; i++)
-			if (prefixes->bytes[i] == b)
+			if (insn->prefixes.bytes[i] == b)
 				goto found;
 		if (nb == 4)
 			/* Invalid instruction */
 			break;
-		prefixes->bytes[nb++] = b;
+		insn->prefixes.bytes[nb++] = b;
 		if (inat_is_address_size_prefix(attr)) {
 			/* address size switches 2/4 or 4/8 */
 			if (insn->x86_64)
@@ -206,7 +238,7 @@ int insn_get_prefixes(struct insn *insn)
 			insn->opnd_bytes ^= 6;
 		}
 found:
-		prefixes->nbytes++;
+		insn->prefixes.nbytes++;
 		__insn_advance(insn, 1);
 		lb = b;
 		b = peek_next(insn_byte_t, insn);
@@ -218,8 +250,8 @@ found:
 			/* Swap the last prefix */
 			b = insn->prefixes.bytes[3];
 			for (i = 0; i < nb; i++)
-				if (prefixes->bytes[i] == lb)
-					insn_set_byte(prefixes, i, b);
+				if (insn->prefixes.bytes[i] == lb)
+					insn_set_byte(&insn->prefixes, i, b);
 		}
 		insn_set_byte(&insn->prefixes, 3, lb);
 	}
@@ -300,7 +332,7 @@ found:
 vex_end:
 	insn->vex_prefix.got = 1;
 
-	prefixes->got = 1;
+	insn->prefixes.got = 1;
 
 	return 0;
 
@@ -324,11 +356,10 @@ err_out:
  */
 int insn_get_opcode(struct insn *insn)
 {
-	struct insn_field *opcode = &insn->opcode;
 	int pfx_id, ret;
 	insn_byte_t op;
 
-	if (opcode->got)
+	if (insn->opcode.got)
 		return 0;
 
 	ret = insn_get_prefixes(insn);
@@ -337,8 +368,8 @@ int insn_get_opcode(struct insn *insn)
 
 	/* Get first opcode */
 	op = get_next(insn_byte_t, insn);
-	insn_set_byte(opcode, 0, op);
-	opcode->nbytes = 1;
+	insn_set_byte(&insn->opcode, 0, op);
+	insn->opcode.nbytes = 1;
 
 	/* Check if there is VEX/XOP prefix or not */
 	if (insn_is_avx_or_xop(insn)) {
@@ -397,7 +428,7 @@ int insn_get_opcode(struct insn *insn)
 	while (inat_is_escape(insn->attr)) {
 		/* Get escaped opcode */
 		op = get_next(insn_byte_t, insn);
-		opcode->bytes[opcode->nbytes++] = op;
+		insn->opcode.bytes[insn->opcode.nbytes++] = op;
 		pfx_id = insn_last_prefix_id(insn);
 		insn->attr = inat_get_escape_attribute(op, pfx_id, insn->attr);
 	}
@@ -409,7 +440,7 @@ int insn_get_opcode(struct insn *insn)
 	}
 
 end:
-	opcode->got = 1;
+	insn->opcode.got = 1;
 	return 0;
 
 err_out:
@@ -430,11 +461,10 @@ err_out:
  */
 int insn_get_modrm(struct insn *insn)
 {
-	struct insn_field *modrm = &insn->modrm;
 	insn_byte_t pfx_id, mod;
 	int ret;
 
-	if (modrm->got)
+	if (insn->modrm.got)
 		return 0;
 
 	ret = insn_get_opcode(insn);
@@ -443,7 +473,7 @@ int insn_get_modrm(struct insn *insn)
 
 	if (inat_has_modrm(insn->attr)) {
 		mod = get_next(insn_byte_t, insn);
-		insn_field_set(modrm, mod, 1);
+		insn_field_set(&insn->modrm, mod, 1);
 		if (inat_is_group(insn->attr)) {
 			pfx_id = insn_last_prefix_id(insn);
 			insn->attr = inat_get_group_attribute(mod, pfx_id,
@@ -460,7 +490,7 @@ int insn_get_modrm(struct insn *insn)
 	if (insn->x86_64 && inat_is_force64(insn->attr))
 		insn->opnd_bytes = 8;
 
-	modrm->got = 1;
+	insn->modrm.got = 1;
 	return 0;
 
 err_out:
@@ -477,7 +507,6 @@ err_out:
  */
 int insn_rip_relative(struct insn *insn)
 {
-	struct insn_field *modrm = &insn->modrm;
 	int ret;
 
 	if (!insn->x86_64)
@@ -490,7 +519,7 @@ int insn_rip_relative(struct insn *insn)
 	 * For rip-relative instructions, the mod field (top 2 bits)
 	 * is zero and the r/m field (bottom 3 bits) is 0x5.
 	 */
-	return (modrm->nbytes && (modrm->bytes[0] & 0xc7) == 0x5);
+	return (insn->modrm.nbytes && (insn->modrm.bytes[0] & 0xc7) == 0x5);
 }
 
 /**
@@ -520,8 +549,9 @@ int insn_get_sib(struct insn *insn)
 		modrm = insn->modrm.bytes[0];
 		if (insn->addr_bytes != 2 &&
 		    X86_MODRM_MOD(modrm) != 3 && X86_MODRM_RM(modrm) == 4) {
-			insn_field_set(&insn->sib,
-				       get_next(insn_byte_t, insn), 1);
+			insn_byte_t sib = get_next(insn_byte_t, insn);
+
+			insn_field_set(&insn->sib, sib, 1);
 		}
 	}
 	insn->sib.got = 1;
@@ -581,18 +611,21 @@ int insn_get_displacement(struct insn *insn)
 		if (mod == 3)
 			goto out;
 		if (mod == 1) {
-			insn_field_set(&insn->displacement,
-				       get_next(signed char, insn), 1);
+			signed char disp = get_next(signed char, insn);
+
+			insn_field_set(&insn->displacement, disp, 1);
 		} else if (insn->addr_bytes == 2) {
 			if ((mod == 0 && rm == 6) || mod == 2) {
-				insn_field_set(&insn->displacement,
-					       get_next(short, insn), 2);
+				short disp = get_next(short, insn);
+
+				insn_field_set(&insn->displacement, disp, 2);
 			}
 		} else {
 			if ((mod == 0 && rm == 5) || mod == 2 ||
 			    (mod == 0 && base == 5)) {
-				insn_field_set(&insn->displacement,
-					       get_next(int, insn), 4);
+				int disp = get_next(int, insn);
+
+				insn_field_set(&insn->displacement, disp, 4);
 			}
 		}
 	}
@@ -608,16 +641,26 @@ err_out:
 static int __get_moffset(struct insn *insn)
 {
 	switch (insn->addr_bytes) {
-	case 2:
-		insn_field_set(&insn->moffset1, get_next(short, insn), 2);
+	case 2: {
+		short moff = get_next(short, insn);
+
+		insn_field_set(&insn->moffset1, moff, 2);
 		break;
-	case 4:
-		insn_field_set(&insn->moffset1, get_next(int, insn), 4);
+	}
+	case 4: {
+		int moff = get_next(int, insn);
+
+		insn_field_set(&insn->moffset1, moff, 4);
 		break;
-	case 8:
-		insn_field_set(&insn->moffset1, get_next(int, insn), 4);
-		insn_field_set(&insn->moffset2, get_next(int, insn), 4);
+	}
+	case 8: {
+		int moff1 = get_next(int, insn);
+		int moff2 = get_next(int, insn);
+
+		insn_field_set(&insn->moffset1, moff1, 4);
+		insn_field_set(&insn->moffset2, moff2, 4);
 		break;
+	}
 	default:	/* opnd_bytes must be modified manually */
 		goto err_out;
 	}
@@ -633,13 +676,19 @@ err_out:
 static int __get_immv32(struct insn *insn)
 {
 	switch (insn->opnd_bytes) {
-	case 2:
-		insn_field_set(&insn->immediate, get_next(short, insn), 2);
+	case 2: {
+		short imm = get_next(short, insn);
+
+		insn_field_set(&insn->immediate, imm, 2);
 		break;
+	}
 	case 4:
-	case 8:
-		insn_field_set(&insn->immediate, get_next(int, insn), 4);
+	case 8: {
+		int imm = get_next(int, insn);
+
+		insn_field_set(&insn->immediate, imm, 4);
 		break;
+	}
 	default:	/* opnd_bytes must be modified manually */
 		goto err_out;
 	}
@@ -654,17 +703,27 @@ err_out:
 static int __get_immv(struct insn *insn)
 {
 	switch (insn->opnd_bytes) {
-	case 2:
-		insn_field_set(&insn->immediate1, get_next(short, insn), 2);
+	case 2: {
+		short imm = get_next(short, insn);
+
+		insn_field_set(&insn->immediate1, imm, 2);
 		break;
-	case 4:
-		insn_field_set(&insn->immediate1, get_next(int, insn), 4);
+	}
+	case 4: {
+		int imm = get_next(int, insn);
+
+		insn_field_set(&insn->immediate1, imm, 4);
 		insn->immediate1.nbytes = 4;
 		break;
-	case 8:
-		insn_field_set(&insn->immediate1, get_next(int, insn), 4);
-		insn_field_set(&insn->immediate2, get_next(int, insn), 4);
+	}
+	case 8: {
+		int imm1 = get_next(int, insn);
+		int imm2 = get_next(int, insn);
+
+		insn_field_set(&insn->immediate1, imm1, 4);
+		insn_field_set(&insn->immediate2, imm2, 4);
 		break;
+	}
 	default:	/* opnd_bytes must be modified manually */
 		goto err_out;
 	}
@@ -678,20 +737,29 @@ err_out:
 /* Decode ptr16:16/32(Ap) */
 static int __get_immptr(struct insn *insn)
 {
+	unsigned short seg;
+
 	switch (insn->opnd_bytes) {
-	case 2:
-		insn_field_set(&insn->immediate1, get_next(short, insn), 2);
+	case 2: {
+		short imm = get_next(short, insn);
+
+		insn_field_set(&insn->immediate1, imm, 2);
 		break;
-	case 4:
-		insn_field_set(&insn->immediate1, get_next(int, insn), 4);
+	}
+	case 4: {
+		int imm = get_next(int, insn);
+
+		insn_field_set(&insn->immediate1, imm, 4);
 		break;
+	}
 	case 8:
 		/* ptr16:64 is not exist (no segment) */
 		return 0;
 	default:	/* opnd_bytes must be modified manually */
 		goto err_out;
 	}
-	insn_field_set(&insn->immediate2, get_next(unsigned short, insn), 2);
+	seg = get_next(unsigned short, insn);
+	insn_field_set(&insn->immediate2, seg, 2);
 	insn->immediate1.got = insn->immediate2.got = 1;
 
 	return 1;
@@ -733,19 +801,32 @@ int insn_get_immediate(struct insn *insn)
 		goto done;
 
 	switch (inat_immediate_size(insn->attr)) {
-	case INAT_IMM_BYTE:
-		insn_field_set(&insn->immediate, get_next(signed char, insn), 1);
+	case INAT_IMM_BYTE: {
+		signed char imm = get_next(signed char, insn);
+
+		insn_field_set(&insn->immediate, imm, 1);
 		break;
-	case INAT_IMM_WORD:
-		insn_field_set(&insn->immediate, get_next(short, insn), 2);
+	}
+	case INAT_IMM_WORD: {
+		short imm = get_next(short, insn);
+
+		insn_field_set(&insn->immediate, imm, 2);
 		break;
-	case INAT_IMM_DWORD:
-		insn_field_set(&insn->immediate, get_next(int, insn), 4);
+	}
+	case INAT_IMM_DWORD: {
+		int imm = get_next(int, insn);
+
+		insn_field_set(&insn->immediate, imm, 4);
 		break;
-	case INAT_IMM_QWORD:
-		insn_field_set(&insn->immediate1, get_next(int, insn), 4);
-		insn_field_set(&insn->immediate2, get_next(int, insn), 4);
+	}
+	case INAT_IMM_QWORD: {
+		int imm1 = get_next(int, insn);
+		int imm2 = get_next(int, insn);
+
+		insn_field_set(&insn->immediate1, imm1, 4);
+		insn_field_set(&insn->immediate2, imm2, 4);
 		break;
+	}
 	case INAT_IMM_PTR:
 		if (!__get_immptr(insn))
 			goto err_out;
@@ -763,7 +844,9 @@ int insn_get_immediate(struct insn *insn)
 		goto err_out;
 	}
 	if (inat_has_second_immediate(insn->attr)) {
-		insn_field_set(&insn->immediate2, get_next(signed char, insn), 1);
+		signed char imm = get_next(signed char, insn);
+
+		insn_field_set(&insn->immediate2, imm, 1);
 	}
 done:
 	insn->immediate.got = 1;

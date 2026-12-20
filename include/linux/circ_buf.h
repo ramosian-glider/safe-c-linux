@@ -7,7 +7,7 @@
 #define _LINUX_CIRC_BUF_H 1
 
 struct circ_buf {
-	char *buf;
+	char *_Unchecked buf;
 	int head;
 	int tail;
 };

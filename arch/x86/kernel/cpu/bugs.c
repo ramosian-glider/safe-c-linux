@@ -100,7 +100,13 @@ bugs_mut_cmdline_str(char *__safec_nullable str)
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe struct safec_x86_return_thunk_hook __safec_x86_return_thunk __ro_after_init = {
+	.fn = __x86_return_thunk,
+};
+#else
 void (*x86_return_thunk)(void) __ro_after_init = __x86_return_thunk;
+#endif
 
 static void __init set_return_thunk(void *thunk)
 {

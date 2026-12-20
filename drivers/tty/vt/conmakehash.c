@@ -249,7 +249,7 @@ int main(int argc, char *argv[])
 \n\
 #include <linux/types.h>\n\
 \n\
-u8 dfont_unicount[%d] = \n\
+u8 dfont_unicount __unsafe [%d] = \n\
 {\n\t", fontlen);
 
   for ( i = 0 ; i < fontlen ; i++ )
@@ -263,7 +263,7 @@ u8 dfont_unicount[%d] = \n\
         printf(", ");
     }
 
-  printf("\nu16 dfont_unitable[%d] = \n{\n\t", nuni);
+  printf("\nu16 dfont_unitable __unsafe [%d] = \n{\n\t", nuni);
 
   fp0 = 0;
   nent = 0;

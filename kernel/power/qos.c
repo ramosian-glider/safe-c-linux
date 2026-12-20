@@ -68,7 +68,8 @@ static int pm_qos_get_value(struct pm_qos_constraints *c)
 		return plist_last(&c->list)->prio;
 
 	default:
-		WARN(1, "Unknown PM QoS type in %s\n", __func__);
+		WARN(1, "Unknown PM QoS type in %s\n",
+		     (const char *__safec_null_terminated)__func__);
 		return PM_QOS_DEFAULT_VALUE;
 	}
 }
@@ -272,7 +273,8 @@ void cpu_latency_qos_add_request(struct pm_qos_request *req, s32 value)
 		return;
 
 	if (cpu_latency_qos_request_active(req)) {
-		WARN(1, KERN_ERR "%s called for already added request\n", __func__);
+		WARN(1, KERN_ERR "%s called for already added request\n",
+		     (const char *__safec_null_terminated)__func__);
 		return;
 	}
 
@@ -297,10 +299,10 @@ void cpu_latency_qos_update_request(struct pm_qos_request *req, s32 new_value)
 	if (!req || cpu_latency_qos_value_invalid(new_value))
 		return;
 
-	if (!cpu_latency_qos_request_active(req)) {
-		WARN(1, KERN_ERR "%s called for unknown object\n", __func__);
+	if (WARN(!cpu_latency_qos_request_active(req),
+		 KERN_ERR "%s called for unknown object\n",
+		 (const char *__safec_null_terminated)__func__))
 		return;
-	}
 
 	trace_pm_qos_update_request(new_value);
 
@@ -323,8 +325,9 @@ void cpu_latency_qos_remove_request(struct pm_qos_request *req)
 	if (!req)
 		return;
 
-	if (!cpu_latency_qos_request_active(req)) {
-		WARN(1, KERN_ERR "%s called for unknown object\n", __func__);
+	if (WARN(!cpu_latency_qos_request_active(req),
+		 KERN_ERR "%s called for unknown object\n",
+		 (const char *__safec_null_terminated)__func__))
 		return;
 	}
 
@@ -520,7 +523,8 @@ static int __init cpu_latency_qos_init(void)
 
 	ret = misc_register(&cpu_latency_qos_miscdev);
 	if (ret < 0) {
-		pr_err("%s: %s setup failed\n", __func__,
+		pr_err("%s: %s setup failed\n",
+		       (const char *__safec_null_terminated)__func__,
 		       cpu_latency_qos_miscdev.name);
 		return ret;
 	}
@@ -528,7 +532,8 @@ static int __init cpu_latency_qos_init(void)
 #ifdef CONFIG_PM_QOS_CPU_SYSTEM_WAKEUP
 	ret = misc_register(&cpu_wakeup_latency_qos_miscdev);
 	if (ret < 0) {
-		pr_err("%s: %s setup failed\n", __func__,
+		pr_err("%s: %s setup failed\n",
+		       (const char *__safec_null_terminated)__func__,
 		       cpu_wakeup_latency_qos_miscdev.name);
 		misc_deregister(&cpu_latency_qos_miscdev);
 		return ret;
@@ -663,7 +668,8 @@ int freq_qos_add_request(struct freq_constraints *qos,
 		return -EINVAL;
 
 	if (WARN(freq_qos_request_active(req),
-		 "%s() called for active request\n", __func__))
+		 "%s() called for active request\n",
+		 (const char *__safec_null_terminated)__func__))
 		return -EINVAL;
 
 	req->qos = qos;
@@ -695,7 +701,8 @@ int freq_qos_update_request(struct freq_qos_request *req, s32 new_value)
 		return -EINVAL;
 
 	if (WARN(!freq_qos_request_active(req),
-		 "%s() called for unknown object\n", __func__))
+		 "%s() called for unknown object\n",
+		 (const char *__safec_null_terminated)__func__))
 		return -EINVAL;
 
 	if (req->pnode.prio == new_value)
@@ -723,7 +730,8 @@ int freq_qos_remove_request(struct freq_qos_request *req)
 		return -EINVAL;
 
 	if (WARN(!freq_qos_request_active(req),
-		 "%s() called for unknown object\n", __func__))
+		 "%s() called for unknown object\n",
+		 (const char *__safec_null_terminated)__func__))
 		return -EINVAL;
 
 	ret = freq_qos_apply(req, PM_QOS_REMOVE_REQ, PM_QOS_DEFAULT_VALUE);

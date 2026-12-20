@@ -16,28 +16,58 @@ union uu {
 };
 
 /* Endian independent version */
-static inline unsigned short
-#ifdef __SAFE_C__
+__unsafe static inline unsigned short
 get_unaligned16(const void *__unsafe_indexable p)
-#else
-get_unaligned16(const unsigned short *p)
-#endif
 {
 	union uu  mm;
-#ifdef __SAFE_C__
-	__unsafe {
-		const unsigned char *__unsafe_indexable b =
-			(const unsigned char *__unsafe_indexable)p;
-		mm.b[0] = b[0];
-		mm.b[1] = b[1];
-	}
-#else
-	unsigned char *b = (unsigned char *)p;
-
+	const unsigned char *__unsafe_indexable b =
+		(const unsigned char *__unsafe_indexable)p;
 	mm.b[0] = b[0];
 	mm.b[1] = b[1];
-#endif
 	return mm.us;
+}
+
+__unsafe static __always_inline struct inflate_state *
+inffast_state_from_strm(z_streamp strm)
+{
+	return __unsafe_forge_single(struct inflate_state *, strm->state);
+}
+
+__unsafe static __always_inline void
+inffast_set_msg(z_streamp strm, const char *msg)
+{
+	strm->msg = __unsafe_forge_single(char *, msg);
+}
+
+__unsafe static __always_inline unsigned char *__unsafe_indexable
+inffast_forge_out(const z_stream *strm)
+{
+	return (unsigned char *__unsafe_indexable)
+		__unsafe_forge_single(unsigned char *, strm->next_out);
+}
+
+__unsafe static __always_inline void
+inffast_write_u16(unsigned char *__unsafe_indexable dst, unsigned short val)
+{
+	memcpy(__unsafe_forge_bidi_indexable(void *, dst, sizeof(val)),
+	       &val, sizeof(val));
+}
+
+__unsafe static __always_inline void
+inffast_save_ptrs(z_streamp strm, ptrdiff_t in_delta, ptrdiff_t out_delta,
+		  unsigned long hold, unsigned bits)
+{
+	struct inflate_state *state =
+		__unsafe_forge_single(struct inflate_state *, strm->state);
+
+	state->hold = hold;
+	state->bits = bits;
+	if (in_delta)
+		strm->next_in = __unsafe_forge_single(const unsigned char *,
+			((const unsigned char *__unsafe_indexable)strm->next_in) + in_delta);
+	if (out_delta)
+		strm->next_out = __unsafe_forge_single(unsigned char *,
+			((unsigned char *__unsafe_indexable)strm->next_out) + out_delta);
 }
 
 /*
@@ -80,8 +110,10 @@ get_unaligned16(const unsigned short *p)
 void inflate_fast(z_streamp strm, unsigned start)
 {
     struct inflate_state *state;
+    const unsigned char *__unsafe_indexable in0;    /* initial strm->next_in */
     const unsigned char *__unsafe_indexable in;    /* local strm->next_in */
     const unsigned char *__unsafe_indexable last;  /* while in < last, enough input available */
+    unsigned char *__unsafe_indexable out0;        /* initial strm->next_out */
     unsigned char *__unsafe_indexable out;         /* local strm->next_out */
     unsigned char *__unsafe_indexable beg;         /* inflate()'s initial strm->next_out */
     unsigned char *__unsafe_indexable end;         /* while out < end, enough space available */
@@ -104,13 +136,14 @@ void inflate_fast(z_streamp strm, unsigned start)
     unsigned len;               /* match length, unused bytes */
     unsigned dist;              /* match distance */
     unsigned char *__unsafe_indexable from;        /* where to copy match from */
+    const char *__safec_nullable err_msg = NULL;
 
     /* copy state to local variables */
+    state = inffast_state_from_strm(strm);
     __unsafe {
-    state = __unsafe_forge_single(struct inflate_state *, strm->state);
-    in = strm->next_in;
+    out0 = out = inffast_forge_out(strm);
+    in0 = in = strm->next_in;
     last = in + (strm->avail_in - 5);
-    out = strm->next_out;
     beg = out - (start - strm->avail_out);
     end = out + (strm->avail_out - 257);
 #ifdef INFLATE_STRICT
@@ -183,8 +216,8 @@ void inflate_fast(z_streamp strm, unsigned start)
                 dist += (unsigned)hold & ((1U << op) - 1);
 #ifdef INFLATE_STRICT
                 if (dist > dmax) {
-                    strm->msg = __unsafe_forge_single(char *, "invalid distance too far back");
                     state->mode = BAD;
+                    err_msg = "invalid distance too far back";
                     break;
                 }
 #endif
@@ -194,8 +227,8 @@ void inflate_fast(z_streamp strm, unsigned start)
                 if (dist > op) {                /* see if copy from window */
                     op = dist - op;             /* distance back in window */
                     if (op > whave) {
-                        strm->msg = __unsafe_forge_single(char *, "invalid distance too far back");
                         state->mode = BAD;
+                        err_msg = "invalid distance too far back";
                         break;
                     }
                     from = window;
@@ -269,7 +302,7 @@ void inflate_fast(z_streamp strm, unsigned start)
 			loops = len >> 1;
 			do {
 			    unsigned short v = get_unaligned16(sfrom);
-			    memcpy(__unsafe_forge_bidi_indexable(void *, sout, sizeof(v)), &v, sizeof(v));
+			    inffast_write_u16(sout, v);
 			    sout += 2;
 			    sfrom += 2;
 			} while (--loops);
@@ -286,7 +319,7 @@ void inflate_fast(z_streamp strm, unsigned start)
 			}
 			loops = len >> 1;
 			do {
-			    memcpy(__unsafe_forge_bidi_indexable(void *, sout, sizeof(pat16)), &pat16, sizeof(pat16));
+			    inffast_write_u16(sout, pat16);
 			    sout += 2;
 			} while (--loops);
 			out = sout;
@@ -345,8 +378,8 @@ void inflate_fast(z_streamp strm, unsigned start)
                 goto dodist;
             }
             else {
-                strm->msg = __unsafe_forge_single(char *, "invalid distance code");
                 state->mode = BAD;
+                err_msg = "invalid distance code";
                 break;
             }
         }
@@ -359,8 +392,8 @@ void inflate_fast(z_streamp strm, unsigned start)
             break;
         }
         else {
-            strm->msg = __unsafe_forge_single(char *, "invalid literal/length code");
             state->mode = BAD;
+            err_msg = "invalid literal/length code";
             break;
         }
     } while (in < last && out < end);
@@ -372,13 +405,12 @@ void inflate_fast(z_streamp strm, unsigned start)
     hold &= (1U << bits) - 1;
 
     /* update state and return */
-    strm->next_in = __unsafe_forge_single(const unsigned char *, in);
-    strm->next_out = __unsafe_forge_single(unsigned char *, out);
     strm->avail_in = (unsigned)(in < last ? 5 + (last - in) : 5 - (in - last));
     strm->avail_out = (unsigned)(out < end ?
                                  257 + (end - out) : 257 - (out - end));
-    state->hold = hold;
-    state->bits = bits;
+    inffast_save_ptrs(strm, in - in0, out - out0, hold, bits);
+    if (err_msg)
+        inffast_set_msg(strm, err_msg);
     }
     return;
 }

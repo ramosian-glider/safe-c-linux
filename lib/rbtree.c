@@ -17,13 +17,11 @@
 #define rb_parent(r) __rb_parent((r)->__rb_parent_color)
 #define __rb_null __safec_nullable
 
-static inline struct rb_node *__safec_nullable
+__unsafe static inline struct rb_node *__safec_nullable
 rb_unconst(const struct rb_node *__safec_nullable n)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct rb_node *__safec_nullable,
-					     (unsigned long)n);
-	}
+	return __unsafe_forge_single(struct rb_node *__safec_nullable,
+				     (unsigned long)n);
 }
 #else
 #define __rb_null
@@ -82,13 +80,11 @@ static inline void rb_set_black(struct rb_node *rb)
 	rb->__rb_parent_color += RB_BLACK;
 }
 
-static inline struct rb_node *__rb_null
+__unsafe static inline struct rb_node *__rb_null
 rb_red_parent(struct rb_node *red)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct rb_node *__safec_nullable,
-					     red->__rb_parent_color);
-	}
+	return __unsafe_forge_single(struct rb_node *__safec_nullable,
+				     red->__rb_parent_color);
 }
 
 /*
@@ -96,7 +92,7 @@ rb_red_parent(struct rb_node *red)
  * - old's parent and color get assigned to new
  * - old gets assigned new as a parent and 'color' as a color.
  */
-static inline void
+__unsafe static inline void
 __rb_rotate_set_parents(struct rb_node *old, struct rb_node *new,
 			struct rb_root *root, int color)
 {
@@ -106,7 +102,7 @@ __rb_rotate_set_parents(struct rb_node *old, struct rb_node *new,
 	__rb_change_child(old, new, parent, root);
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 __rb_insert(struct rb_node *node, struct rb_root *root,
 	    void (*augment_rotate)(struct rb_node *old, struct rb_node *new))
 {
@@ -255,7 +251,7 @@ __rb_insert(struct rb_node *node, struct rb_root *root,
  * Inline version for rb_erase() use - we want to be able to inline
  * and eliminate the dummy_rotate callback there
  */
-static __always_inline void
+__unsafe static __always_inline void
 ____rb_erase_color(struct rb_node *parent, struct rb_root *root,
 	void (*augment_rotate)(struct rb_node *old, struct rb_node *new))
 {
@@ -503,13 +499,15 @@ EXPORT_SYMBOL(rb_erase);
 
 bool rb_erase_linked(struct rb_node_linked *node, struct rb_root_linked *root)
 {
-	if (node->prev)
-		node->prev->next = node->next;
-	else
-		root->rb_leftmost = node->next;
+	__unsafe {
+		if (node->prev)
+			node->prev->next = node->next;
+		else
+			root->rb_leftmost = node->next;
 
-	if (node->next)
-		node->next->prev = node->prev;
+		if (node->next)
+			node->next->prev = node->prev;
+	}
 
 	rb_erase(&node->node, &root->rb_root);
 	RB_CLEAR_LINKED_NODE(node);
@@ -532,7 +530,7 @@ void __rb_insert_augmented(struct rb_node *node, struct rb_root *root,
 }
 EXPORT_SYMBOL(__rb_insert_augmented);
 
-struct rb_node *__rb_null rb_next(const struct rb_node *node)
+__unsafe struct rb_node *__rb_null rb_next(const struct rb_node *node)
 {
 	struct rb_node *__rb_null parent;
 
@@ -564,7 +562,7 @@ struct rb_node *__rb_null rb_next(const struct rb_node *node)
 }
 EXPORT_SYMBOL(rb_next);
 
-struct rb_node *__rb_null rb_prev(const struct rb_node *node)
+__unsafe struct rb_node *__rb_null rb_prev(const struct rb_node *node)
 {
 	struct rb_node *__rb_null parent;
 
@@ -593,7 +591,7 @@ struct rb_node *__rb_null rb_prev(const struct rb_node *node)
 }
 EXPORT_SYMBOL(rb_prev);
 
-void rb_replace_node(struct rb_node *victim, struct rb_node *new,
+__unsafe void rb_replace_node(struct rb_node *victim, struct rb_node *new,
 		     struct rb_root *root)
 {
 	struct rb_node *__rb_null parent = rb_parent(victim);
@@ -610,7 +608,7 @@ void rb_replace_node(struct rb_node *victim, struct rb_node *new,
 }
 EXPORT_SYMBOL(rb_replace_node);
 
-void rb_replace_node_rcu(struct rb_node *victim, struct rb_node *new,
+__unsafe void rb_replace_node_rcu(struct rb_node *victim, struct rb_node *new,
 			 struct rb_root *root)
 {
 	struct rb_node *__rb_null parent = rb_parent(victim);
@@ -635,17 +633,19 @@ EXPORT_SYMBOL(rb_replace_node_rcu);
 static struct rb_node *__rb_null
 rb_left_deepest_node(const struct rb_node *node)
 {
-	for (;;) {
-		if (node->rb_left)
-			node = node->rb_left;
-		else if (node->rb_right)
-			node = node->rb_right;
-		else
-			return rb_unconst(node);
+	__unsafe {
+		for (;;) {
+			if (node->rb_left)
+				node = node->rb_left;
+			else if (node->rb_right)
+				node = node->rb_right;
+			else
+				return rb_unconst(node);
+		}
 	}
 }
 
-struct rb_node *__rb_null
+__unsafe struct rb_node *__rb_null
 rb_next_postorder(const struct rb_node *__rb_null node)
 {
 	const struct rb_node *__rb_null parent;
@@ -668,9 +668,11 @@ EXPORT_SYMBOL(rb_next_postorder);
 struct rb_node *__rb_null
 rb_first_postorder(const struct rb_root *root)
 {
-	if (!root->rb_node)
-		return NULL;
+	__unsafe {
+		if (!root->rb_node)
+			return NULL;
 
-	return rb_left_deepest_node(root->rb_node);
+		return rb_left_deepest_node(root->rb_node);
+	}
 }
 EXPORT_SYMBOL(rb_first_postorder);

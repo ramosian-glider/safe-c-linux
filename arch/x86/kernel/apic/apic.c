@@ -1196,8 +1196,10 @@ void disable_local_APIC(void)
 	if (!apic_accessible())
 		return;
 
-	if (apic->teardown)
-		apic->teardown();
+	__unsafe {
+		if (apic->teardown)
+			apic->teardown();
+	}
 
 	apic_soft_disable();
 
@@ -1418,15 +1420,17 @@ static void lapic_setup_esr(void)
 		return;
 	}
 
-	if (apic->disable_esr) {
-		/*
-		 * Something untraceable is creating bad interrupts on
-		 * secondary quads ... for the moment, just leave the
-		 * ESR disabled - we can't do anything useful with the
-		 * errors anyway - mbligh
-		 */
-		pr_info("Leaving ESR disabled.\n");
-		return;
+	__unsafe {
+		if (apic->disable_esr) {
+			/*
+			 * Something untraceable is creating bad interrupts on
+			 * secondary quads ... for the moment, just leave the
+			 * ESR disabled - we can't do anything useful with the
+			 * errors anyway - mbligh
+			 */
+			pr_info("Leaving ESR disabled.\n");
+			return;
+		}
 	}
 
 	maxlvt = lapic_get_maxlvt();
@@ -1532,8 +1536,10 @@ static void setup_local_APIC(void)
 		return;
 	}
 
-	if (apic->setup)
-		apic->setup();
+	__unsafe {
+		if (apic->setup)
+			apic->setup();
+	}
 
 	/*
 	 * If this comes from kexec/kcrash the APIC might be enabled in
@@ -1559,8 +1565,10 @@ static void setup_local_APIC(void)
 	 *
 	 * Except for APICs which operate in physical destination mode.
 	 */
-	if (apic->init_apic_ldr)
-		apic->init_apic_ldr();
+	__unsafe {
+		if (apic->init_apic_ldr)
+			apic->init_apic_ldr();
+	}
 
 	/*
 	 * Set Task Priority to 'accept all except vectors 0-31'.  An APIC
@@ -2312,7 +2320,7 @@ void __irq_msi_compose_msg(struct irq_cfg *cfg, struct msi_msg *msg,
 	memset(msg, 0, sizeof(*msg));
 
 	msg->arch_addr_lo.base_address = X86_MSI_BASE_ADDRESS_LOW;
-	msg->arch_addr_lo.dest_mode_logical = apic->dest_mode_logical;
+	__unsafe { msg->arch_addr_lo.dest_mode_logical = apic->dest_mode_logical; }
 	msg->arch_addr_lo.destid_0_7 = cfg->dest_apicid & 0xFF;
 
 	msg->arch_data.delivery_mode = APIC_DELIVERY_MODE_FIXED;

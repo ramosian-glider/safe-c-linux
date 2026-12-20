@@ -352,7 +352,7 @@ enum rwsem_waiter_type {
 
 struct rwsem_waiter {
 	struct list_head list;
-	struct task_struct *__safec_nullable task;
+	struct task_struct *_Unchecked __safec_nullable task;
 	enum rwsem_waiter_type type;
 	unsigned long timeout;
 	bool handoff_set;

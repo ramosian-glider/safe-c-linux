@@ -404,8 +404,8 @@ enum uclamp_id {
 	UCLAMP_CNT
 };
 
-extern struct root_domain def_root_domain;
-extern struct mutex sched_domains_mutex;
+extern struct root_domain def_root_domain __unsafe;
+extern struct mutex sched_domains_mutex __unsafe;
 extern void sched_domains_mutex_lock(void);
 extern void sched_domains_mutex_unlock(void);
 
@@ -627,7 +627,7 @@ struct sched_rt_entity {
 	unsigned short			on_rq;
 	unsigned short			on_list;
 
-	struct sched_rt_entity		*__safec_nullable back;
+	struct sched_rt_entity		*_Unchecked __safec_nullable back;
 #ifdef CONFIG_RT_GROUP_SCHED
 	struct sched_rt_entity		*parent;
 	/* rq on which this entity is (to be) queued: */
@@ -740,7 +740,7 @@ struct sched_dl_entity {
 	 *
 	 * @rq the runqueue this server is for
 	 */
-	struct rq			*rq;
+	struct rq			*_Unchecked rq;
 	dl_server_pick_f		server_pick_task;
 
 #ifdef CONFIG_RT_MUTEXES
@@ -812,7 +812,7 @@ enum perf_event_task_context {
 #define PERF_NR_CONTEXTS	4
 
 struct wake_q_node {
-	struct wake_q_node *__safec_nullable next;
+	struct wake_q_node *_Unchecked __safec_nullable next;
 };
 
 struct kmap_ctrl {
@@ -852,14 +852,14 @@ struct task_struct {
 	 */
 	randomized_struct_fields_start
 
-	void				*stack;
+	void				*_Unchecked stack;
 	refcount_t			usage;
 	/* Per task flags (PF_*), defined further below: */
 	unsigned int			flags;
 	unsigned int			ptrace;
 
 #ifdef CONFIG_MEM_ALLOC_PROFILING
-	struct alloc_tag		*alloc_tag;
+	struct alloc_tag		*_Unchecked alloc_tag;
 #endif
 
 	u8				on_cpu;
@@ -870,7 +870,7 @@ struct task_struct {
 	struct __call_single_node	wake_entry;
 	unsigned int			wakee_flips;
 	unsigned long			wakee_flip_decay_ts;
-	struct task_struct		*last_wakee;
+	struct task_struct		*_Unchecked last_wakee;
 
 	/*
 	 * recent_used_cpu is initially set as the last CPU used by a task
@@ -892,11 +892,11 @@ struct task_struct {
 	struct sched_entity		se;
 	struct sched_rt_entity		rt;
 	struct sched_dl_entity		dl;
-	struct sched_dl_entity		*dl_server;
+	struct sched_dl_entity		*_Unchecked dl_server;
 #ifdef CONFIG_SCHED_CLASS_EXT
 	struct sched_ext_entity		scx;
 #endif
-	const struct sched_class	*sched_class;
+	const struct sched_class	*_Unchecked sched_class;
 
 #ifdef CONFIG_SCHED_CORE
 	struct rb_node			core_node;
@@ -941,10 +941,10 @@ struct task_struct {
 	unsigned int			policy;
 	unsigned long			max_allowed_capacity;
 	int				nr_cpus_allowed;
-	const cpumask_t			*cpus_ptr;
-	cpumask_t			*__safec_nullable user_cpus_ptr;
+	const cpumask_t			*_Unchecked cpus_ptr;
+	cpumask_t			*_Unchecked __safec_nullable user_cpus_ptr;
 	cpumask_t			cpus_mask;
-	void				*__safec_nullable migration_pending;
+	void				*_Unchecked __safec_nullable migration_pending;
 	unsigned short			migration_disabled;
 	unsigned short			migration_flags;
 
@@ -980,10 +980,10 @@ struct task_struct {
 	struct plist_node		pushable_tasks;
 	struct rb_node			pushable_dl_tasks;
 
-	struct mm_struct		*__safec_nullable mm;
-	struct mm_struct		*__safec_nullable active_mm;
+	struct mm_struct		*_Unchecked __safec_nullable mm;
+	struct mm_struct		*_Unchecked __safec_nullable active_mm;
 
-	struct task_exec_state __rcu	*__safec_nullable exec_state;
+	struct task_exec_state __rcu	*_Unchecked __safec_nullable exec_state;
 
 	int				exit_state;
 	int				exit_code;
@@ -1094,17 +1094,17 @@ struct task_struct {
 	 */
 
 	/* Real parent process: */
-	struct task_struct __rcu	*real_parent;
+	struct task_struct __rcu	*_Unchecked real_parent;
 
 	/* Recipient of SIGCHLD, wait4() reports: */
-	struct task_struct __rcu	*parent;
+	struct task_struct __rcu	*_Unchecked parent;
 
 	/*
 	 * Children/sibling form the list of natural children:
 	 */
 	struct list_head		children;
 	struct list_head		sibling;
-	struct task_struct		*group_leader;
+	struct task_struct		*_Unchecked group_leader;
 
 	/*
 	 * 'ptraced' is the list of tasks this task is using ptrace() on.
@@ -1116,20 +1116,20 @@ struct task_struct {
 	struct list_head		ptrace_entry;
 
 	/* PID/PID hash table linkage. */
-	struct pid			*thread_pid;
+	struct pid			*_Unchecked thread_pid;
 	struct hlist_node		pid_links[PIDTYPE_MAX];
 	struct list_head		thread_node;
 
-	struct completion		*__safec_nullable vfork_done;
+	struct completion		*_Unchecked __safec_nullable vfork_done;
 
 	/* CLONE_CHILD_SETTID: */
-	int __user			*__safec_nullable set_child_tid;
+	int __user			*_Unchecked __safec_nullable set_child_tid;
 
 	/* CLONE_CHILD_CLEARTID: */
-	int __user			*__safec_nullable clear_child_tid;
+	int __user			*_Unchecked __safec_nullable clear_child_tid;
 
 	/* PF_KTHREAD | PF_IO_WORKER */
-	void				*__safec_nullable worker_private;
+	void				*_Unchecked __safec_nullable worker_private;
 
 	u64				utime;
 	u64				stime;
@@ -1170,17 +1170,17 @@ struct task_struct {
 	/* Process credentials: */
 
 	/* Tracer's credentials at attach: */
-	const struct cred __rcu		*__safec_nullable ptracer_cred;
+	const struct cred __rcu		*_Unchecked __safec_nullable ptracer_cred;
 
 	/* Objective and real subjective task credentials (COW): */
-	const struct cred __rcu		*real_cred;
+	const struct cred __rcu		*_Unchecked real_cred;
 
 	/*
 	 * Effective (overridable) subjective task credentials (COW).
 	 * Only accessible for the current task and during task creation/freeing.
 	 * This pointer is not managed by RCU!
 	 */
-	const struct cred		*cred;
+	const struct cred		*_Unchecked cred;
 
 #ifdef CONFIG_KEYS
 	/* Cached requested key. */
@@ -1196,7 +1196,7 @@ struct task_struct {
 	 */
 	char				comm[TASK_COMM_LEN];
 
-	struct nameidata		*__safec_nullable nameidata;
+	struct nameidata		*_Unchecked __safec_nullable nameidata;
 
 #ifdef CONFIG_SYSVIPC
 	struct sysv_sem			sysvsem;
@@ -1207,11 +1207,11 @@ struct task_struct {
 	unsigned long			last_switch_time;
 #endif
 	/* Filesystem information: */
-	struct fs_struct		*real_fs;
-	struct fs_struct		*fs;
+	struct fs_struct		*_Unchecked real_fs;
+	struct fs_struct		*_Unchecked fs;
 
 	/* Open file information: */
-	struct files_struct		*files;
+	struct files_struct		*_Unchecked files;
 
 #ifdef CONFIG_IO_URING
 	struct io_uring_task		*io_uring;
@@ -1219,11 +1219,11 @@ struct task_struct {
 #endif
 
 	/* Namespaces: */
-	struct nsproxy			*nsproxy;
+	struct nsproxy			*_Unchecked nsproxy;
 
 	/* Signal handlers: */
-	struct signal_struct		*signal;
-	struct sighand_struct __rcu		*sighand;
+	struct signal_struct		*_Unchecked signal;
+	struct sighand_struct __rcu		*_Unchecked sighand;
 	sigset_t			blocked;
 	sigset_t			real_blocked;
 	/* Restored if set_restore_sigmask() was used: */
@@ -1233,7 +1233,7 @@ struct task_struct {
 	size_t				sas_ss_size;
 	unsigned int			sas_ss_flags;
 
-	struct callback_head		*__safec_nullable task_works;
+	struct callback_head		*_Unchecked __safec_nullable task_works;
 
 #ifdef CONFIG_AUDIT
 #ifdef CONFIG_AUDITSYSCALL
@@ -1266,7 +1266,7 @@ struct task_struct {
 	struct rt_mutex_waiter		*pi_blocked_on;
 #endif
 
-	struct mutex			*__safec_nullable blocked_on;	/* lock we're blocked on */
+	struct mutex			*_Unchecked __safec_nullable blocked_on;	/* lock we're blocked on */
 	raw_spinlock_t			blocked_lock;
 
 	/*
@@ -1274,7 +1274,7 @@ struct task_struct {
 	 * donor stack. Set in schedule() -> find_proxy_task() and only stable
 	 * under preempt_disable().
 	 */
-	struct task_struct		*__safec_nullable blocked_donor;
+	struct task_struct		*_Unchecked __safec_nullable blocked_donor;
 
 #ifdef CONFIG_DETECT_HUNG_TASK_BLOCKER
 	/*
@@ -1314,25 +1314,25 @@ struct task_struct {
 #endif
 
 	/* Journalling filesystem info: */
-	void				*journal_info;
+	void				*_Unchecked journal_info;
 
 	/* Stacked block device info: */
-	struct bio_list			*bio_list;
+	struct bio_list			*_Unchecked bio_list;
 
 	/* Stack plugging: */
-	struct blk_plug			*__safec_nullable plug;
+	struct blk_plug			*_Unchecked __safec_nullable plug;
 
 	/* VM state: */
-	struct reclaim_state		*__safec_nullable reclaim_state;
+	struct reclaim_state		*_Unchecked __safec_nullable reclaim_state;
 
-	struct io_context		*__safec_nullable io_context;
+	struct io_context		*_Unchecked __safec_nullable io_context;
 
 #ifdef CONFIG_COMPACTION
 	struct capture_control		*capture_control;
 #endif
 	/* Ptrace state: */
 	unsigned long			ptrace_message;
-	kernel_siginfo_t		*last_siginfo;
+	kernel_siginfo_t		*_Unchecked last_siginfo;
 
 	struct task_io_accounting	ioac;
 #ifdef CONFIG_PSI
@@ -1372,10 +1372,10 @@ struct task_struct {
 
 #ifdef CONFIG_PERF_EVENTS
 	u8				perf_recursion[PERF_NR_CONTEXTS];
-	struct perf_event_context	*__safec_nullable perf_event_ctxp;
+	struct perf_event_context	*_Unchecked __safec_nullable perf_event_ctxp;
 	struct mutex			perf_event_mutex;
 	struct list_head		perf_event_list;
-	struct perf_ctx_data __rcu	*__safec_nullable perf_ctx_data;
+	struct perf_ctx_data __rcu	*_Unchecked __safec_nullable perf_ctx_data;
 #endif
 	struct task_ipi_mask		__private ipi_mask;
 #ifdef CONFIG_DEBUG_PREEMPT
@@ -1452,7 +1452,7 @@ struct task_struct {
 	struct tlbflush_unmap_batch	tlb_ubc;
 
 	/* Cache last used pipe for splice(): */
-	struct pipe_inode_info		*__safec_nullable splice_pipe;
+	struct pipe_inode_info		*_Unchecked __safec_nullable splice_pipe;
 
 	struct page_frag		task_frag;
 
@@ -1610,11 +1610,11 @@ struct task_struct {
 	refcount_t			rcu_users;
 	int				pagefault_disabled;
 #ifdef CONFIG_MMU
-	struct task_struct		*__safec_nullable oom_reaper_list;
+	struct task_struct		*_Unchecked __safec_nullable oom_reaper_list;
 	struct timer_list		oom_reaper_timer;
 #endif
 #ifdef CONFIG_VMAP_STACK
-	struct vm_struct		*__safec_nullable stack_vm_area;
+	struct vm_struct		*_Unchecked __safec_nullable stack_vm_area;
 #endif
 #ifdef CONFIG_THREAD_INFO_IN_TASK
 	/* A live task holds one reference: */
@@ -1634,7 +1634,7 @@ struct task_struct {
 	struct bpf_run_ctx		*bpf_ctx;
 #endif
 	/* Used by BPF for per-TASK xdp storage */
-	struct bpf_net_context		*bpf_net_context;
+	struct bpf_net_context		*_Unchecked bpf_net_context;
 
 #ifdef CONFIG_KSTACK_ERASE
 	unsigned long			lowest_stack;
@@ -1795,7 +1795,11 @@ static inline bool is_lazy_mmu_mode_active(void)
 }
 #endif
 
+#ifdef __SAFE_C__
+#include <linux/sched_legacy.h>
+#else
 extern struct pid __rcu *__safec_nullable cad_pid;
+#endif
 
 /*
  * Per process flags
@@ -1863,11 +1867,18 @@ extern struct pid __rcu *__safec_nullable cad_pid;
 #define tsk_used_math(p)			((p)->flags & PF_USED_MATH)
 #define used_math()				tsk_used_math(current)
 
-static __always_inline bool is_percpu_thread(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline bool is_percpu_thread(void)
 {
 	return (current->flags & PF_NO_SETAFFINITY) &&
 		(current->nr_cpus_allowed  == 1);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static __always_inline bool is_user_task(struct task_struct *task)
 {
@@ -1920,12 +1931,19 @@ TASK_PFA_CLEAR(SPEC_IB_DISABLE, spec_ib_disable)
 TASK_PFA_TEST(SPEC_IB_FORCE_DISABLE, spec_ib_force_disable)
 TASK_PFA_SET(SPEC_IB_FORCE_DISABLE, spec_ib_force_disable)
 
-static inline void
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void
 current_restore_flags(unsigned long orig_flags, unsigned long flags)
 {
 	current->flags &= ~flags;
 	current->flags |= orig_flags & flags;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 extern int cpuset_cpumask_can_shrink(const struct cpumask *cur, const struct cpumask *trial);
 extern int task_can_attach(struct task_struct *p);
@@ -1993,6 +2011,7 @@ extern void ia64_set_curr_task(int cpu, struct task_struct *p);
 
 void yield(void);
 
+#ifndef __SAFE_C__
 union thread_union {
 	struct task_struct task;
 #ifndef CONFIG_THREAD_INFO_IN_TASK
@@ -2000,12 +2019,13 @@ union thread_union {
 #endif
 	unsigned long stack[THREAD_SIZE/sizeof(long)];
 };
+#endif
 
 #ifndef CONFIG_THREAD_INFO_IN_TASK
 extern struct thread_info init_thread_info;
 #endif
 
-extern unsigned long init_stack[THREAD_SIZE / sizeof(unsigned long)];
+extern unsigned long init_stack __unsafe [THREAD_SIZE / sizeof(unsigned long)];
 
 #ifdef CONFIG_THREAD_INFO_IN_TASK
 # define task_thread_info(task)	(&(task)->thread_info)
@@ -2117,7 +2137,11 @@ static inline void set_tsk_need_resched(struct task_struct *tsk)
 		__trace_set_need_resched(tsk, TIF_NEED_RESCHED);
 }
 
-static inline void clear_tsk_need_resched(struct task_struct *tsk)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void clear_tsk_need_resched(struct task_struct *tsk)
 {
 	atomic_long_andnot(_TIF_NEED_RESCHED | _TIF_NEED_RESCHED_LAZY,
 			   (atomic_long_t *)&task_thread_info(tsk)->flags);
@@ -2128,12 +2152,15 @@ static inline int test_tsk_need_resched(struct task_struct *tsk)
 	return unlikely(test_tsk_thread_flag(tsk,TIF_NEED_RESCHED));
 }
 
-static inline void set_need_resched_current(void)
+__unsafe static inline void set_need_resched_current(void)
 {
 	lockdep_assert_irqs_disabled();
 	set_tsk_need_resched(current);
 	set_preempt_need_resched();
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /*
  * cond_resched() and cond_resched_lock(): latency reduction via
@@ -2200,13 +2227,17 @@ extern int __cond_resched_rwlock_write(rwlock_t *lock) __must_hold(lock);
 
 #ifndef CONFIG_PREEMPT_RT
 
-static inline struct mutex *__safec_nullable __get_task_blocked_on(struct task_struct *p)
+__unsafe static inline struct mutex *__safec_nullable __get_task_blocked_on(struct task_struct *p)
 {
 	lockdep_assert_held_once(&p->blocked_lock);
-	return p->blocked_on;
+	return __unsafe_forge_single(struct mutex *__safec_nullable, p->blocked_on);
 }
 
-static inline void __set_task_blocked_on(struct task_struct *p, struct mutex *m)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void __set_task_blocked_on(struct task_struct *p, struct mutex *m)
 {
 	WARN_ON_ONCE(!m);
 	/* The task should only be setting itself as blocked */
@@ -2235,11 +2266,14 @@ static inline void __clear_task_blocked_on(struct task_struct *p, struct mutex *
 	p->blocked_on = NULL;
 }
 
-static inline void clear_task_blocked_on(struct task_struct *p, struct mutex *__safec_nullable m)
+__unsafe static inline void clear_task_blocked_on(struct task_struct *p, struct mutex *__safec_nullable m)
 {
 	guard(raw_spinlock_irqsave)(&p->blocked_lock);
 	__clear_task_blocked_on(p, m);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #else
 static inline void __clear_task_blocked_on(struct task_struct *p, struct rt_mutex *m)
 {
@@ -2452,7 +2486,11 @@ DECLARE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
 #define this_rq_pinned() (*(unsigned int *)((void *)this_rq_raw() + RQ_nr_pinned))
 #endif
 
-static inline void __migrate_enable(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void __migrate_enable(void)
 {
 	struct task_struct *p = current;
 
@@ -2487,7 +2525,7 @@ static inline void __migrate_enable(void)
 	this_rq_pinned()--;
 }
 
-static inline void __migrate_disable(void)
+__unsafe static inline void __migrate_disable(void)
 {
 	struct task_struct *p = current;
 
@@ -2506,6 +2544,9 @@ static inline void __migrate_disable(void)
 	this_rq_pinned()++;
 	p->migration_disabled = 1;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #else /* !COMPILE_OFFSETS */
 static inline void __migrate_disable(void) { }
 static inline void __migrate_enable(void) { }
@@ -2540,12 +2581,14 @@ extern void migrate_enable(void);
 DEFINE_LOCK_GUARD_0(migrate, migrate_disable(), migrate_enable())
 
 #ifdef __SAFE_C__
-static __always_inline struct mm_struct *
-__safec_require_mm(struct mm_struct *__safec_nullable mm)
+__unsafe static __always_inline struct mm_struct *
+__safec_require_mm(struct mm_struct *_Unchecked __safec_nullable mm)
 {
-	if (unlikely(!mm))
+	struct mm_struct *__safec_nullable _mm =
+		__unsafe_forge_single(struct mm_struct *, mm);
+	if (unlikely(!_mm))
 		__builtin_trap();
-	return mm;
+	return _mm;
 }
 #define __safec_current_mm()	__safec_require_mm(current->mm)
 #else

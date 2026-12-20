@@ -43,15 +43,10 @@ struct fd {
 #define FDPUT_POS_UNLOCK 2
 
 #ifdef __SAFE_C__
-static __always_inline struct file *__safec_fd_file(struct fd f)
+__unsafe static __always_inline struct file *__safec_fd_file(struct fd f)
 {
-	struct file *__f;
-
-	__unsafe {
-		__f = __unsafe_forge_single(struct file *,
-					    f.word & ~(FDPUT_FPUT | FDPUT_POS_UNLOCK));
-	}
-	return __f;
+	return __unsafe_forge_single(struct file *,
+				     f.word & ~(FDPUT_FPUT | FDPUT_POS_UNLOCK));
 }
 #define fd_file(f) __safec_fd_file(f)
 #else
@@ -72,7 +67,11 @@ static inline struct fd CLONED_FD(struct file *f)
 	return (struct fd){(unsigned long)f | FDPUT_FPUT};
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void fdput(struct fd fd)
+#else
 static inline void fdput(struct fd fd)
+#endif
 {
 	if (unlikely(fd.word & FDPUT_FPUT))
 		fput(fd_file(fd));
@@ -88,16 +87,36 @@ struct fd fdget(unsigned int fd);
 struct fd fdget_raw(unsigned int fd);
 struct fd fdget_pos(unsigned int fd);
 
+#ifdef __SAFE_C__
+__unsafe static inline void fdput_pos(struct fd f)
+#else
 static inline void fdput_pos(struct fd f)
+#endif
 {
 	if (f.word & FDPUT_POS_UNLOCK)
 		__f_unlock_pos(fd_file(f));
 	fdput(f);
 }
 
+#ifdef __SAFE_C__
+#define __FILE_DEFINE_CLASS(_name, _type, _exit, _init, _init_args...)	\
+typedef _type class_##_name##_t;					\
+typedef _type lock_##_name##_t;						\
+__unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
+	__no_context_analysis						\
+{ _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
+static __always_inline _type class_##_name##_constructor(_init_args)	\
+	__no_context_analysis						\
+{ _type t = _init; return t; }
+
+__FILE_DEFINE_CLASS(fd, struct fd, fdput(_T), fdget(fd), int fd)
+__FILE_DEFINE_CLASS(fd_raw, struct fd, fdput(_T), fdget_raw(fd), int fd)
+__FILE_DEFINE_CLASS(fd_pos, struct fd, fdput_pos(_T), fdget_pos(fd), int fd)
+#else
 DEFINE_CLASS(fd, struct fd, fdput(_T), fdget(fd), int fd)
 DEFINE_CLASS(fd_raw, struct fd, fdput(_T), fdget_raw(fd), int fd)
 DEFINE_CLASS(fd_pos, struct fd, fdput_pos(_T), fdget_pos(fd), int fd)
+#endif
 
 extern int f_dupfd(unsigned int from, struct file *file, unsigned flags);
 extern int replace_fd(unsigned fd, struct file *file, unsigned flags);
@@ -107,8 +126,13 @@ extern int __get_unused_fd_flags(unsigned flags, unsigned long nofile);
 extern int get_unused_fd_flags(unsigned flags);
 extern void put_unused_fd(unsigned int fd);
 
+#ifdef __SAFE_C__
+__FILE_DEFINE_CLASS(get_unused_fd, int, if (_T >= 0) put_unused_fd(_T),
+		    get_unused_fd_flags(flags), unsigned flags)
+#else
 DEFINE_CLASS(get_unused_fd, int, if (_T >= 0) put_unused_fd(_T),
 	     get_unused_fd_flags(flags), unsigned flags)
+#endif
 DEFINE_FREE(fput, struct file *, if (!IS_ERR_OR_NULL(_T)) fput(_T))
 
 /*
@@ -140,7 +164,11 @@ int receive_fd_replace(int new_fd, struct file *file, unsigned int o_flags);
 extern void flush_delayed_fput(void);
 extern void __fput_sync(struct file *);
 
-extern unsigned int sysctl_nr_open_min, sysctl_nr_open_max;
+__unsafe extern unsigned int sysctl_nr_open_min, sysctl_nr_open_max;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 /*
  * fd_prepare: Combined fd + file allocation cleanup class.

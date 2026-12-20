@@ -59,11 +59,203 @@ void tty_buffer_lock_exclusive(struct tty_port *port)
 }
 EXPORT_SYMBOL_GPL(tty_buffer_lock_exclusive);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct tty_buffer *
+tty_buf_head(struct tty_bufhead *buf)
+{
+	return buf->head;
+}
+
+__unsafe static __always_inline void
+tty_buf_set_head(struct tty_bufhead *buf, struct tty_buffer *p)
+{
+	buf->head = p;
+}
+
+__unsafe static __always_inline struct tty_buffer *
+tty_buf_tail(struct tty_bufhead *buf)
+{
+	return buf->tail;
+}
+
+__unsafe static __always_inline void
+tty_buf_set_tail(struct tty_bufhead *buf, struct tty_buffer *p)
+{
+	buf->tail = p;
+}
+
+__unsafe static __always_inline struct tty_buffer *__safec_nullable
+tty_buf_load_next(struct tty_buffer *b)
+{
+	return smp_load_acquire(&b->next);
+}
+
+__unsafe static __always_inline void
+tty_buf_store_next(struct tty_buffer *b, struct tty_buffer *n)
+{
+	smp_store_release(&b->next, n);
+}
+
+__unsafe static __always_inline void
+tty_buf_kfree(struct tty_buffer *p)
+{
+	kfree(p);
+}
+
+__unsafe static __always_inline bool
+tty_buf_queue_work_raw(struct tty_bufhead *buf)
+{
+	struct workqueue_struct *flip_wq = READ_ONCE(buf->flip_wq);
+
+	return queue_work(flip_wq ?: __safec_wq_nonnull(system_dfl_wq), &buf->work);
+}
+
+__unsafe static __always_inline unsigned int
+tty_buf_free_all_raw(struct tty_bufhead *buf)
+{
+	struct tty_buffer *p, *next;
+	struct llist_node *llist;
+	unsigned int freed = 0;
+
+	while ((p = buf->head) != NULL) {
+		buf->head = p->next;
+		freed += p->size;
+		if (p->size > 0)
+			kfree(p);
+	}
+	llist = llist_del_all(&buf->free);
+	llist_for_each_entry_safe(p, next, llist, free)
+		kfree(p);
+	return freed;
+}
+
+__unsafe static __always_inline struct tty_buffer *__safec_nullable
+tty_buf_alloc_raw(struct tty_port *port, size_t size)
+{
+	struct llist_node *free;
+	struct tty_buffer *p;
+
+	if (size <= MIN_TTYB_SIZE) {
+		free = llist_del_first(&port->buf.free);
+		if (free)
+			return llist_entry(free, struct tty_buffer, free);
+	}
+
+	if (atomic_read(&port->buf.mem_used) > port->buf.mem_limit)
+		return NULL;
+
+	p = kmalloc(size_add(sizeof(*p), size_mul(2, size)),
+		    GFP_ATOMIC | __GFP_NOWARN);
+	return p;
+}
+
+static __always_inline void
+tty_buf_llist_add(struct tty_buffer *b, struct tty_bufhead *buf)
+{
+	__unsafe { llist_add(&b->free, &buf->free); }
+}
+
+static __always_inline struct tty_port *__safec_nullable
+tty_buf_port(struct tty_struct *tty)
+{
+	__unsafe { return tty->port; }
+}
+
+__unsafe static __always_inline void
+tty_buf_ldisc_flush(const struct tty_ldisc *ld, struct tty_struct *tty)
+{
+	if (ld->ops->flush_buffer)
+		ld->ops->flush_buffer(tty);
+}
+
+__unsafe static __always_inline const u8 *__bidi_indexable
+tty_buf_forge_u8(const u8 *p, size_t n)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, p, n);
+}
+
+__unsafe static __always_inline void
+tty_buf_write_chars(struct tty_buffer *tb, unsigned int ofs,
+		    const u8 *__bidi_indexable src, size_t len)
+{
+	memcpy(char_buf_ptr(tb, ofs), src, len);
+}
+
+__unsafe static __always_inline void
+tty_buf_write_flags(struct tty_buffer *tb, unsigned int ofs,
+		    const u8 *__bidi_indexable src, size_t len)
+{
+	memcpy(flag_buf_ptr(tb, ofs), src, len);
+}
+
+__unsafe static __always_inline void
+tty_buf_fill_flags(struct tty_buffer *tb, unsigned int ofs, u8 val, size_t len)
+{
+	memset(flag_buf_ptr(tb, ofs), val, len);
+}
+
+__unsafe static __always_inline void
+tty_buf_prepare_chars(struct tty_buffer *tb, u8 *_Unchecked *chars, size_t space)
+{
+	*chars = char_buf_ptr(tb, tb->used);
+	if (tb->flags)
+		memset(flag_buf_ptr(tb, tb->used), TTY_NORMAL, space);
+	tb->used += space;
+}
+
+__unsafe static __always_inline size_t
+tty_buf_ldisc_recv(struct tty_ldisc *ld, const u8 *p, const u8 *__safec_nullable f,
+		   size_t count)
+{
+	if (ld->ops->receive_buf2)
+		return ld->ops->receive_buf2(ld->tty, p, f, count);
+	count = min_t(size_t, count, ld->tty->receive_room);
+	if (count && ld->ops->receive_buf)
+		ld->ops->receive_buf(ld->tty, p, f, count);
+	return count;
+}
+
+__unsafe static __always_inline void
+tty_buf_lookahead_cb(struct tty_port *port, struct tty_buffer *cur,
+		     unsigned int count)
+{
+	if (port->client_ops->lookahead_buf) {
+		u8 *p = char_buf_ptr(cur, cur->lookahead);
+		u8 *f = cur->flags ? flag_buf_ptr(cur, cur->lookahead) : NULL;
+
+		port->client_ops->lookahead_buf(port, p, f, count);
+	}
+}
+
+__unsafe static __always_inline size_t
+tty_buf_receive_cb(struct tty_port *port, struct tty_buffer *head, size_t count)
+{
+	u8 *p = char_buf_ptr(head, head->read);
+	const u8 *f = head->flags ? flag_buf_ptr(head, head->read) : NULL;
+	size_t n;
+
+	n = port->client_ops->receive_buf(port, p, f, count);
+	if (n > 0)
+		memset(p, 0, n);
+	return n;
+}
+
+__unsafe static __always_inline struct tty_port *
+tty_buf_from_work(struct work_struct *work)
+{
+	return container_of(work, struct tty_port, buf.work);
+}
+#endif
+
 static bool tty_buffer_queue_work(struct tty_bufhead *buf)
 {
+#ifdef __SAFE_C__
+	return tty_buf_queue_work_raw(buf);
+#else
 	struct workqueue_struct *__safec_nullable flip_wq = READ_ONCE(buf->flip_wq);
 
 	return queue_work(flip_wq ?: __safec_wq_nonnull(system_dfl_wq), &buf->work);
+#endif
 }
 
 /**
@@ -77,7 +269,12 @@ static bool tty_buffer_queue_work(struct tty_bufhead *buf)
 void tty_buffer_unlock_exclusive(struct tty_port *port)
 {
 	struct tty_bufhead *buf = &port->buf;
+#ifdef __SAFE_C__
+	struct tty_buffer *head = tty_buf_head(buf);
+	bool restart = head->commit != head->read;
+#else
 	bool restart = buf->head->commit != buf->head->read;
+#endif
 
 	atomic_dec(&buf->priority);
 	mutex_unlock(&buf->lock);
@@ -127,26 +324,32 @@ static void tty_buffer_reset(struct tty_buffer *p, size_t size)
 void tty_buffer_free_all(struct tty_port *port)
 {
 	struct tty_bufhead *buf = &port->buf;
-	struct tty_buffer *__safec_nullable p, *__safec_nullable next;
-	struct llist_node *__safec_nullable llist;
 	unsigned int freed = 0;
 	int still_used;
 
-	__unsafe {
-		while ((p = buf->head) != NULL) {
-			buf->head = p->next;
-			freed += p->size;
-			if (p->size > 0)
-				kfree(p);
-		}
-		llist = llist_del_all(&buf->free);
-		llist_for_each_entry_safe(p, next, llist, free)
+#ifdef __SAFE_C__
+	freed = tty_buf_free_all_raw(buf);
+	tty_buffer_reset(&buf->sentinel, 0);
+	tty_buf_set_head(buf, &buf->sentinel);
+	tty_buf_set_tail(buf, &buf->sentinel);
+#else
+	struct tty_buffer *p, *next;
+	struct llist_node *llist;
+
+	while ((p = buf->head) != NULL) {
+		buf->head = p->next;
+		freed += p->size;
+		if (p->size > 0)
 			kfree(p);
 	}
+	llist = llist_del_all(&buf->free);
+	llist_for_each_entry_safe(p, next, llist, free)
+		kfree(p);
 
 	tty_buffer_reset(&buf->sentinel, 0);
 	buf->head = &buf->sentinel;
 	buf->tail = &buf->sentinel;
+#endif
 
 	still_used = atomic_xchg(&buf->mem_used, 0);
 	WARN(still_used != freed, "we still have not freed %d bytes!",
@@ -168,13 +371,16 @@ void tty_buffer_free_all(struct tty_port *port)
 static struct tty_buffer *__safec_nullable tty_buffer_alloc(struct tty_port *port, size_t size)
 {
 #ifdef __SAFE_C__
-	struct llist_node *__safec_nullable free;
-	void *__single __safec_nullable mem;
-	struct tty_buffer *__single p;
+	struct tty_buffer *__safec_nullable p;
+
+	/* Round the buffer size out */
+	size = __ALIGN_MASK(size, TTYB_ALIGN_MASK);
+	p = tty_buf_alloc_raw(port, size);
+	if (p == NULL)
+		return NULL;
 #else
 	struct llist_node *free;
 	struct tty_buffer *p;
-#endif
 
 	/* Round the buffer size out */
 	size = __ALIGN_MASK(size, TTYB_ALIGN_MASK);
@@ -182,7 +388,7 @@ static struct tty_buffer *__safec_nullable tty_buffer_alloc(struct tty_port *por
 	if (size <= MIN_TTYB_SIZE) {
 		free = llist_del_first(&port->buf.free);
 		if (free) {
-			__unsafe { p = llist_entry(free, struct tty_buffer, free); }
+			p = llist_entry(free, struct tty_buffer, free);
 			goto found;
 		}
 	}
@@ -192,19 +398,12 @@ static struct tty_buffer *__safec_nullable tty_buffer_alloc(struct tty_port *por
 	 */
 	if (atomic_read(&port->buf.mem_used) > port->buf.mem_limit)
 		return NULL;
-#ifdef __SAFE_C__
-	mem = kmalloc(size_add(sizeof(*p), size_mul(2, size)),
-		      GFP_ATOMIC | __GFP_NOWARN);
-	if (mem == NULL)
-		return NULL;
-	__unsafe { p = mem; }
-#else
 	p = kmalloc_flex(*p, data, 2 * size, GFP_ATOMIC | __GFP_NOWARN);
 	if (p == NULL)
 		return NULL;
-#endif
 
 found:
+#endif
 	tty_buffer_reset(p, size);
 	atomic_add(size, &port->buf.mem_used);
 	return p;
@@ -226,9 +425,17 @@ static void tty_buffer_free(struct tty_port *port, struct tty_buffer *b)
 	WARN_ON(atomic_sub_return(b->size, &buf->mem_used) < 0);
 
 	if (b->size > MIN_TTYB_SIZE)
+#ifdef __SAFE_C__
+		tty_buf_kfree(b);
+#else
 		kfree(b);
+#endif
 	else if (b->size > 0)
-		__unsafe { llist_add(&b->free, &buf->free); }
+#ifdef __SAFE_C__
+		tty_buf_llist_add(b, buf);
+#else
+		llist_add(&b->free, &buf->free);
+#endif
 }
 
 /**
@@ -241,12 +448,13 @@ static void tty_buffer_free(struct tty_port *port, struct tty_buffer *b)
  *
  * Locking: takes buffer lock to ensure single-threaded flip buffer 'consumer'.
  */
-void tty_buffer_flush(struct tty_struct *tty, struct tty_ldisc *ld)
+void tty_buffer_flush(struct tty_struct *tty, const struct tty_ldisc *__safec_nullable ld)
 {
 #ifdef __SAFE_C__
-	struct tty_port *__safec_nullable port = tty->port;
+	struct tty_port *__safec_nullable port = tty_buf_port(tty);
 	struct tty_bufhead *buf;
 	struct tty_buffer *__safec_nullable next;
+	struct tty_buffer *head;
 
 	if (!port)
 		return;
@@ -265,23 +473,37 @@ void tty_buffer_flush(struct tty_struct *tty, struct tty_ldisc *ld)
 	 */
 #ifdef __SAFE_C__
 	while (1) {
-		__unsafe { next = smp_load_acquire(&buf->head->next); }
+		head = tty_buf_head(buf);
+		next = tty_buf_load_next(head);
 		if (!next)
 			break;
-		tty_buffer_free(port, buf->head);
-		buf->head = next;
+		tty_buffer_free(port, head);
+		tty_buf_set_head(buf, next);
 	}
+	head = tty_buf_head(buf);
+	head->read = head->commit;
+	head->lookahead = head->read;
 #else
 	while ((next = smp_load_acquire(&buf->head->next)) != NULL) {
 		tty_buffer_free(port, buf->head);
 		buf->head = next;
 	}
-#endif
 	buf->head->read = buf->head->commit;
 	buf->head->lookahead = buf->head->read;
+#endif
 
-	if (ld && ld->ops->flush_buffer)
-		ld->ops->flush_buffer(tty);
+	if (ld) {
+#ifdef __SAFE_C__
+		tty_buf_ldisc_flush(ld, tty);
+		port = tty_buf_port(tty);
+		if (!port)
+			return;
+		buf = &port->buf;
+#else
+		if (ld->ops->flush_buffer)
+			ld->ops->flush_buffer(tty);
+#endif
+	}
 
 	atomic_dec(&buf->priority);
 	mutex_unlock(&buf->lock);
@@ -307,7 +529,7 @@ static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 	struct tty_bufhead *buf = &port->buf;
 #ifdef __SAFE_C__
 	struct tty_buffer *__safec_nullable n;
-	struct tty_buffer *b = buf->tail;
+	struct tty_buffer *b = tty_buf_tail(buf);
 #else
 	struct tty_buffer *n, *b = buf->tail;
 #endif
@@ -323,6 +545,11 @@ static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 		return change ? 0 : left;
 
 	n->flags = flags;
+#ifdef __SAFE_C__
+	tty_buf_set_tail(buf, n);
+	smp_store_release(&b->commit, b->used);
+	tty_buf_store_next(b, n);
+#else
 	buf->tail = n;
 	/*
 	 * Paired w/ acquire in flush_to_ldisc() and lookahead_bufs()
@@ -334,7 +561,8 @@ static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 	 * ensures the latest commit value can be read before the head
 	 * is advanced to the next buffer.
 	 */
-	__unsafe { smp_store_release(&b->next, n); }
+	smp_store_release(&b->next, n);
+#endif
 
 	return size;
 }
@@ -350,17 +578,11 @@ size_t __tty_insert_flip_string_flags(struct tty_port *port, const u8 *chars_in,
 				      size_t size)
 {
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable chars;
-	const u8 *__bidi_indexable flags;
-	bool need_flags;
+	const u8 *__bidi_indexable chars = tty_buf_forge_u8(chars_in, size);
+	const u8 *__bidi_indexable flags =
+		tty_buf_forge_u8(flags_in, mutable_flags ? size : 1);
+	bool need_flags = mutable_flags || flags[0] != TTY_NORMAL;
 	size_t copied = 0;
-
-	__unsafe {
-		chars = __unsafe_forge_bidi_indexable(const u8 *, chars_in, size);
-		flags = __unsafe_forge_bidi_indexable(const u8 *, flags_in,
-						      mutable_flags ? size : 1);
-	}
-	need_flags = mutable_flags || flags[0] != TTY_NORMAL;
 #else
 	const u8 *chars = chars_in;
 	const u8 *flags = flags_in;
@@ -371,11 +593,27 @@ size_t __tty_insert_flip_string_flags(struct tty_port *port, const u8 *chars_in,
 	do {
 		size_t goal = min_t(size_t, size - copied, TTY_BUFFER_PAGE);
 		size_t space = __tty_buffer_request_room(port, goal, need_flags);
+#ifdef __SAFE_C__
+		struct tty_buffer *tb = tty_buf_tail(&port->buf);
+#else
 		struct tty_buffer *tb = port->buf.tail;
+#endif
 
 		if (unlikely(space == 0))
 			break;
 
+#ifdef __SAFE_C__
+		tty_buf_write_chars(tb, tb->used, chars, space);
+		if (mutable_flags) {
+			tty_buf_write_flags(tb, tb->used, flags, space);
+			flags += space;
+		} else if (tb->flags) {
+			tty_buf_fill_flags(tb, tb->used, flags[0], space);
+		} else {
+			/* tb->flags should be available once requested */
+			WARN_ON_ONCE(need_flags);
+		}
+#else
 		memcpy(char_buf_ptr(tb, tb->used), chars, space);
 
 		if (mutable_flags) {
@@ -387,6 +625,7 @@ size_t __tty_insert_flip_string_flags(struct tty_port *port, const u8 *chars_in,
 			/* tb->flags should be available once requested */
 			WARN_ON_ONCE(need_flags);
 		}
+#endif
 
 		tb->used += space;
 		copied += space;
@@ -415,17 +654,23 @@ EXPORT_SYMBOL(__tty_insert_flip_string_flags);
  * Returns: the length available and buffer pointer (@chars) to the space which
  * is now allocated and accounted for as ready for normal characters.
  */
-size_t tty_prepare_flip_string(struct tty_port *port, u8 **chars, size_t size)
+size_t tty_prepare_flip_string(struct tty_port *port, u8 *_Unchecked *chars, size_t size)
 {
 	size_t space = __tty_buffer_request_room(port, size, false);
 
 	if (likely(space)) {
+#ifdef __SAFE_C__
+		struct tty_buffer *tb = tty_buf_tail(&port->buf);
+
+		tty_buf_prepare_chars(tb, chars, space);
+#else
 		struct tty_buffer *tb = port->buf.tail;
 
 		*chars = char_buf_ptr(tb, tb->used);
 		if (tb->flags)
 			memset(flag_buf_ptr(tb, tb->used), TTY_NORMAL, space);
 		tb->used += space;
+#endif
 	}
 
 	return space;
@@ -447,6 +692,9 @@ EXPORT_SYMBOL_GPL(tty_prepare_flip_string);
 size_t tty_ldisc_receive_buf(struct tty_ldisc *ld, const u8 *p, const u8 *f,
 			     size_t count)
 {
+#ifdef __SAFE_C__
+	return tty_buf_ldisc_recv(ld, p, f, count);
+#else
 	if (ld->ops->receive_buf2)
 		count = ld->ops->receive_buf2(ld->tty, p, f, count);
 	else {
@@ -455,6 +703,7 @@ size_t tty_ldisc_receive_buf(struct tty_ldisc *ld, const u8 *p, const u8 *f,
 			ld->ops->receive_buf(ld->tty, p, f, count);
 	}
 	return count;
+#endif
 }
 EXPORT_SYMBOL_GPL(tty_ldisc_receive_buf);
 
@@ -475,7 +724,11 @@ static void lookahead_bufs(struct tty_port *port, struct tty_buffer *head_in)
 		 * ensures commit value read is not stale if the head
 		 * is advancing to the next buffer.
 		 */
-		__unsafe { next = smp_load_acquire(&cur->next); }
+#ifdef __SAFE_C__
+		next = tty_buf_load_next(cur);
+#else
+		next = smp_load_acquire(&cur->next);
+#endif
 		/*
 		 * Paired w/ release in __tty_buffer_request_room() or in
 		 * tty_buffer_flush(); ensures we see the committed buffer data.
@@ -486,6 +739,9 @@ static void lookahead_bufs(struct tty_port *port, struct tty_buffer *head_in)
 			continue;
 		}
 
+#ifdef __SAFE_C__
+		tty_buf_lookahead_cb(port, cur, count);
+#else
 		if (port->client_ops->lookahead_buf) {
 			u8 *p, *f = NULL;
 
@@ -493,8 +749,9 @@ static void lookahead_bufs(struct tty_port *port, struct tty_buffer *head_in)
 			if (cur->flags)
 				f = flag_buf_ptr(cur, cur->lookahead);
 
-			__unsafe { port->client_ops->lookahead_buf(port, p, f, count); }
+			port->client_ops->lookahead_buf(port, p, f, count);
 		}
+#endif
 
 		cur->lookahead += count;
 	}
@@ -503,6 +760,9 @@ static void lookahead_bufs(struct tty_port *port, struct tty_buffer *head_in)
 static size_t
 receive_buf(struct tty_port *port, struct tty_buffer *head, size_t count)
 {
+#ifdef __SAFE_C__
+	return tty_buf_receive_cb(port, head, count);
+#else
 	u8 *p = char_buf_ptr(head, head->read);
 	const u8 *f = NULL;
 	size_t n;
@@ -510,10 +770,11 @@ receive_buf(struct tty_port *port, struct tty_buffer *head, size_t count)
 	if (head->flags)
 		f = flag_buf_ptr(head, head->read);
 
-	__unsafe { n = port->client_ops->receive_buf(port, p, f, count); }
+	n = port->client_ops->receive_buf(port, p, f, count);
 	if (n > 0)
 		memset(p, 0, n);
 	return n;
+#endif
 }
 
 /**
@@ -529,14 +790,37 @@ receive_buf(struct tty_port *port, struct tty_buffer *head, size_t count)
  */
 static void flush_to_ldisc(struct work_struct *work)
 {
+#ifdef __SAFE_C__
+	struct tty_port *port = tty_buf_from_work(work);
+#else
 	struct tty_port *port = container_of(work, struct tty_port, buf.work);
+#endif
 	struct tty_bufhead *buf = &port->buf;
 
 	mutex_lock(&buf->lock);
 
 	while (1) {
-		struct tty_buffer *head = buf->head;
+#ifdef __SAFE_C__
+		struct tty_buffer *head = tty_buf_head(buf);
 		struct tty_buffer *__safec_nullable next;
+		size_t count, rcvd;
+
+		/* Ldisc or user is trying to gain exclusive access */
+		if (atomic_read(&buf->priority))
+			break;
+
+		next = tty_buf_load_next(head);
+		count = smp_load_acquire(&head->commit) - head->read;
+		if (!count) {
+			if (next == NULL)
+				break;
+			tty_buf_set_head(buf, next);
+			tty_buffer_free(port, head);
+			continue;
+		}
+#else
+		struct tty_buffer *head = buf->head;
+		struct tty_buffer *next;
 		size_t count, rcvd;
 
 		/* Ldisc or user is trying to gain exclusive access */
@@ -547,7 +831,7 @@ static void flush_to_ldisc(struct work_struct *work)
 		 * ensures commit value read is not stale if the head
 		 * is advancing to the next buffer
 		 */
-		__unsafe { next = smp_load_acquire(&head->next); }
+		next = smp_load_acquire(&head->next);
 		/* paired w/ release in __tty_buffer_request_room() or in
 		 * tty_buffer_flush(); ensures we see the committed buffer data
 		 */
@@ -559,6 +843,7 @@ static void flush_to_ldisc(struct work_struct *work)
 			tty_buffer_free(port, head);
 			continue;
 		}
+#endif
 
 		rcvd = receive_buf(port, head, count);
 		head->read += rcvd;
@@ -596,8 +881,13 @@ static inline void tty_flip_buffer_commit(struct tty_buffer *tail)
 void tty_flip_buffer_push(struct tty_port *port)
 {
 	struct tty_bufhead *buf = &port->buf;
+#ifdef __SAFE_C__
+	struct tty_buffer *tail = tty_buf_tail(buf);
 
+	tty_flip_buffer_commit(tail);
+#else
 	tty_flip_buffer_commit(buf->tail);
+#endif
 	tty_buffer_queue_work(buf);
 }
 EXPORT_SYMBOL(tty_flip_buffer_push);
@@ -624,8 +914,15 @@ int tty_insert_flip_string_and_push_buffer(struct tty_port *port,
 
 	spin_lock_irqsave(&port->lock, flags);
 	size = tty_insert_flip_string(port, chars, size);
-	if (size)
+	if (size) {
+#ifdef __SAFE_C__
+		struct tty_buffer *tail = tty_buf_tail(buf);
+
+		tty_flip_buffer_commit(tail);
+#else
 		tty_flip_buffer_commit(buf->tail);
+#endif
+	}
 	spin_unlock_irqrestore(&port->lock, flags);
 
 	tty_buffer_queue_work(buf);
@@ -646,8 +943,13 @@ void tty_buffer_init(struct tty_port *port)
 
 	__unsafe { mutex_init(&buf->lock); }
 	tty_buffer_reset(&buf->sentinel, 0);
+#ifdef __SAFE_C__
+	tty_buf_set_head(buf, &buf->sentinel);
+	tty_buf_set_tail(buf, &buf->sentinel);
+#else
 	buf->head = &buf->sentinel;
 	buf->tail = &buf->sentinel;
+#endif
 	init_llist_head(&buf->free);
 	atomic_set(&buf->mem_used, 0);
 	atomic_set(&buf->priority, 0);

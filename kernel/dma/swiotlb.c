@@ -79,14 +79,14 @@ struct io_tlb_slot {
 	unsigned short pad_slots;
 };
 
-static bool swiotlb_force_bounce;
-static bool swiotlb_force_disable;
+static bool swiotlb_force_bounce __unsafe;
+static bool swiotlb_force_disable __unsafe;
 
 #ifdef CONFIG_SWIOTLB_DYNAMIC
 
 static void swiotlb_dyn_alloc(struct work_struct *work);
 
-static struct io_tlb_mem io_tlb_default_mem = {
+static struct io_tlb_mem io_tlb_default_mem __unsafe = {
 	.lock = __SPIN_LOCK_UNLOCKED(io_tlb_default_mem.lock),
 	.pools = LIST_HEAD_INIT(io_tlb_default_mem.pools),
 	.dyn_alloc = __WORK_INITIALIZER(io_tlb_default_mem.dyn_alloc,
@@ -95,13 +95,13 @@ static struct io_tlb_mem io_tlb_default_mem = {
 
 #else  /* !CONFIG_SWIOTLB_DYNAMIC */
 
-static struct io_tlb_mem io_tlb_default_mem;
+static struct io_tlb_mem io_tlb_default_mem __unsafe;
 
 #endif	/* CONFIG_SWIOTLB_DYNAMIC */
 
-static unsigned long default_nslabs = IO_TLB_DEFAULT_SIZE >> IO_TLB_SHIFT;
-static unsigned long default_nareas;
-static bool swiotlb_cmdline_size_set __initdata;
+static unsigned long default_nslabs __unsafe = IO_TLB_DEFAULT_SIZE >> IO_TLB_SHIFT;
+static unsigned long default_nareas __unsafe;
+static bool swiotlb_cmdline_size_set __unsafe __initdata;
 
 /**
  * struct io_tlb_area - IO TLB memory area descriptor
@@ -518,13 +518,14 @@ swiotlb_memblock_alloc(unsigned long nslabs, unsigned int flags,
 
 	if (!tlb) {
 		pr_warn("%s: Failed to allocate %zu bytes tlb structure\n",
-			__func__, bytes);
+			(const char *__safec_null_terminated)__func__, bytes);
 		return NULL;
 	}
 
 	if (remap && remap(tlb, nslabs) < 0) {
 		memblock_free(tlb, PAGE_ALIGN(bytes));
-		pr_warn("%s: Failed to remap %zu bytes\n", __func__, bytes);
+		pr_warn("%s: Failed to remap %zu bytes\n",
+			(const char *__safec_null_terminated)__func__, bytes);
 		return NULL;
 	}
 
@@ -592,7 +593,8 @@ void __init swiotlb_init_remap(bool addressing_limit, unsigned int flags,
 		}
 		if (!slots) {
 			pr_warn("%s: Failed to allocate %zu bytes align=0x%lx\n",
-				__func__, alloc_size, PAGE_SIZE);
+				(const char *__safec_null_terminated)__func__,
+				alloc_size, PAGE_SIZE);
 			return;
 		}
 
@@ -605,7 +607,8 @@ void __init swiotlb_init_remap(bool addressing_limit, unsigned int flags,
 				array_size(sizeof(struct io_tlb_area), nareas));
 		}
 		if (!areas) {
-			pr_warn("%s: Failed to allocate mem->areas.\n", __func__);
+			pr_warn("%s: Failed to allocate mem->areas.\n",
+				(const char *__safec_null_terminated)__func__);
 			return;
 		}
 
@@ -1474,9 +1477,13 @@ found:
  *
  * Return: Index of the first allocated slot, or -1 on error.
  */
+struct swiotlb_slot_pool {
+	struct io_tlb_pool *_Unchecked __safec_nullable pool;
+};
+
 static int swiotlb_search_area(struct device *dev, int start_cpu,
 		int cpu_offset, phys_addr_t orig_addr, size_t alloc_size,
-		unsigned int alloc_align_mask, struct io_tlb_pool **retpool)
+		unsigned int alloc_align_mask, struct swiotlb_slot_pool *retpool)
 {
 	struct io_tlb_mem *mem = dev->dma_io_tlb_mem;
 	struct io_tlb_pool *pool;
@@ -1499,7 +1506,7 @@ static int swiotlb_search_area(struct device *dev, int start_cpu,
 						 orig_addr, tbl_dma_addr,
 						 alloc_size, alloc_align_mask);
 		if (index >= 0) {
-			*retpool = pool;
+			__unsafe { retpool->pool = pool; }
 			break;
 		}
 	}
@@ -1523,7 +1530,7 @@ static int swiotlb_search_area(struct device *dev, int start_cpu,
  */
 static int swiotlb_find_slots(struct device *dev, phys_addr_t orig_addr,
 		size_t alloc_size, unsigned int alloc_align_mask,
-		struct io_tlb_pool **retpool)
+		struct swiotlb_slot_pool *retpool)
 {
 	struct io_tlb_mem *mem = dev->dma_io_tlb_mem;
 	struct io_tlb_pool *pool;
@@ -1540,9 +1547,9 @@ static int swiotlb_find_slots(struct device *dev, phys_addr_t orig_addr,
 	cpu = raw_smp_processor_id();
 	for (i = 0; i < default_nareas; ++i) {
 		index = swiotlb_search_area(dev, cpu, i, orig_addr, alloc_size,
-					    alloc_align_mask, &pool);
+					    alloc_align_mask, retpool);
 		if (index >= 0)
-			goto found;
+			return index;
 	}
 
 	if (!mem->can_grow)
@@ -1575,7 +1582,6 @@ static int swiotlb_find_slots(struct device *dev, phys_addr_t orig_addr,
 	spin_unlock_irqrestore(&dev->dma_io_tlb_lock, flags);
 	inc_transient_used(mem, pool->nslabs);
 
-found:
 	WRITE_ONCE(dev->dma_uses_io_tlb, true);
 
 	/*
@@ -1597,15 +1603,19 @@ found:
 	 */
 	smp_mb();
 
-	*retpool = pool;
+	__unsafe { retpool->pool = pool; }
 	return index;
 }
 
 #else  /* !CONFIG_SWIOTLB_DYNAMIC */
 
+struct swiotlb_slot_pool {
+	struct io_tlb_pool *_Unchecked __safec_nullable pool;
+};
+
 static int swiotlb_find_slots(struct device *dev, phys_addr_t orig_addr,
 		size_t alloc_size, unsigned int alloc_align_mask,
-		struct io_tlb_pool **retpool)
+		struct swiotlb_slot_pool *retpool)
 {
 	struct io_tlb_mem *mem = dev->dma_io_tlb_mem;
 	struct io_tlb_pool *pool;
@@ -1613,7 +1623,8 @@ static int swiotlb_find_slots(struct device *dev, phys_addr_t orig_addr,
 	int start, i;
 	int index;
 
-	*retpool = pool = &mem->defpool;
+	pool = &mem->defpool;
+	__unsafe { retpool->pool = pool; }
 	if (mem->cc_shared)
 		tbl_dma_addr = phys_to_dma_unencrypted(dev, pool->start);
 	else
@@ -1782,9 +1793,12 @@ phys_addr_t swiotlb_tbl_map_single(struct device *dev, phys_addr_t orig_addr,
 	dev_WARN_ONCE(dev, alloc_align_mask > ~PAGE_MASK,
 		"Alloc alignment may prevent fulfilling requests with max mapping_size\n");
 
+	struct swiotlb_slot_pool slot_pool = { .pool = NULL };
+
 	offset = swiotlb_align_offset(dev, alloc_align_mask, orig_addr);
 	size = ALIGN(mapping_size + offset, alloc_align_mask + 1);
-	index = swiotlb_find_slots(dev, orig_addr, size, alloc_align_mask, &pool);
+	index = swiotlb_find_slots(dev, orig_addr, size, alloc_align_mask,
+				   &slot_pool);
 	if (index == -1) {
 		if (!(*attrs & DMA_ATTR_NO_WARN)) {
 			__unsafe {
@@ -1795,6 +1809,9 @@ phys_addr_t swiotlb_tbl_map_single(struct device *dev, phys_addr_t orig_addr,
 		}
 		return (phys_addr_t)DMA_MAPPING_ERROR;
 	}
+	__unsafe { pool = slot_pool.pool; }
+	if (!pool)
+		return (phys_addr_t)DMA_MAPPING_ERROR;
 
 	/*
 	 * If dma_skip_sync was set, reset it on first SWIOTLB buffer
@@ -2165,6 +2182,8 @@ struct page *swiotlb_alloc(struct device *dev, size_t size, unsigned long attrs)
 	unsigned int align;
 	int index;
 
+	struct swiotlb_slot_pool slot_pool = { .pool = NULL };
+
 	if (!mem)
 		return NULL;
 
@@ -2172,8 +2191,11 @@ struct page *swiotlb_alloc(struct device *dev, size_t size, unsigned long attrs)
 		return NULL;
 
 	align = (1 << (get_order(size) + PAGE_SHIFT)) - 1;
-	index = swiotlb_find_slots(dev, 0, size, align, &pool);
+	index = swiotlb_find_slots(dev, 0, size, align, &slot_pool);
 	if (index == -1)
+		return NULL;
+	__unsafe { pool = slot_pool.pool; }
+	if (!pool)
 		return NULL;
 
 	tlb_addr = slot_addr(pool->start, index);

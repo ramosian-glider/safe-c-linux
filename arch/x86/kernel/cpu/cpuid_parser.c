@@ -10,27 +10,46 @@
 
 #include "cpuid_parser.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct cpuid_regs *__bidi_indexable
+cpuid_regs_arr(struct cpuid_regs *regs, unsigned int maxcnt)
+{
+	return __unsafe_forge_bidi_indexable(struct cpuid_regs *,
+					     regs, sizeof(*regs) * maxcnt);
+}
+
+__unsafe static __always_inline void
+cpuid_read_subleaf_safe(u32 leaf, u32 subleaf, struct cpuid_regs *regs)
+{
+	cpuid_read_subleaf(leaf, subleaf, regs);
+}
+
+__unsafe static __always_inline unsigned int
+cpuid_max_std_leaf_safe(const struct cpuid_table *t)
+{
+	const struct leaf_0x0_0 *l0 = __cpuid_table_subleaf(t, 0x0, 0);
+
+	return l0 ? l0->max_std_leaf : 0;
+}
+#endif
+
 /* Clear a single CPUID table entry */
-static void cpuid_clear(const struct cpuid_parse_entry *e, const struct cpuid_output *out)
+static void cpuid_clear(const struct cpuid_parse_entry *e,
+			struct cpuid_regs *regs,
+			struct leaf_parse_info *info)
 {
 #ifdef __SAFE_C__
-	struct cpuid_regs *__bidi_indexable regs;
+	struct cpuid_regs *__bidi_indexable regs_arr =
+		cpuid_regs_arr(regs, e->maxcnt);
 
-	__unsafe {
-		regs = __unsafe_forge_bidi_indexable(struct cpuid_regs *,
-						     out->regs,
-						     sizeof(*regs) * e->maxcnt);
-	}
 	for (int i = 0; i < e->maxcnt; i++)
-		memset(&regs[i], 0, sizeof(regs[i]));
+		memset(&regs_arr[i], 0, sizeof(regs_arr[i]));
 #else
-	struct cpuid_regs *regs = out->regs;
-
 	for (int i = 0; i < e->maxcnt; i++, regs++)
 		memset(regs, 0, sizeof(*regs));
 #endif
 
-	memset(out->info, 0, sizeof(*out->info));
+	memset(info, 0, sizeof(*info));
 }
 
 /*
@@ -41,22 +60,18 @@ static void cpuid_clear(const struct cpuid_parse_entry *e, const struct cpuid_ou
  * Default CPUID read function
  * Satisfies the requirements stated at 'struct cpuid_parse_entry'->read().
  */
-static void cpuid_read_generic(const struct cpuid_parse_entry *e, const struct cpuid_output *out)
+static void cpuid_read_generic(const struct cpuid_parse_entry *e,
+			       struct cpuid_regs *regs,
+			       struct leaf_parse_info *info)
 {
 #ifdef __SAFE_C__
-	struct cpuid_regs *__bidi_indexable regs;
+	struct cpuid_regs *__bidi_indexable regs_arr =
+		cpuid_regs_arr(regs, e->maxcnt);
 
-	__unsafe {
-		regs = __unsafe_forge_bidi_indexable(struct cpuid_regs *,
-						     out->regs,
-						     sizeof(*regs) * e->maxcnt);
-	}
-	for (int i = 0; i < e->maxcnt; i++, out->info->nr_entries++)
-		cpuid_read_subleaf(e->leaf, e->subleaf + i, &regs[i]);
+	for (int i = 0; i < e->maxcnt; i++, info->nr_entries++)
+		cpuid_read_subleaf_safe(e->leaf, e->subleaf + i, &regs_arr[i]);
 #else
-	struct cpuid_regs *regs = out->regs;
-
-	for (int i = 0; i < e->maxcnt; i++, regs++, out->info->nr_entries++)
+	for (int i = 0; i < e->maxcnt; i++, regs++, info->nr_entries++)
 		cpuid_read_subleaf(e->leaf, e->subleaf + i, regs);
 #endif
 }
@@ -75,12 +90,19 @@ static const struct cpuid_parse_entry cpuid_parse_entries[] = {
 
 static unsigned int cpuid_range_max_leaf(const struct cpuid_table *t, unsigned int range)
 {
+#ifdef __SAFE_C__
+	switch (range) {
+	case CPUID_BASE_START:	return cpuid_max_std_leaf_safe(t);
+	default:		return 0;
+	}
+#else
 	const struct leaf_0x0_0 *l0 = __cpuid_table_subleaf(t, 0x0, 0);
 
 	switch (range) {
 	case CPUID_BASE_START:	return l0  ?  l0->max_std_leaf : 0;
 	default:		return 0;
 	}
+#endif
 }
 
 static void __cpuid_reset_table(struct cpuid_table *t,
@@ -91,22 +113,20 @@ static void __cpuid_reset_table(struct cpuid_table *t,
 
 	for (unsigned int i = 0; i < nr_entries; i++) {
 		const struct cpuid_parse_entry *entry = &entries[i];
-		struct cpuid_output out = {
-			.regs = cpuid_table_regs_p(t, entry->regs_offs),
-			.info = cpuid_table_info_p(t, entry->info_offs),
-		};
+		struct cpuid_regs *regs = cpuid_table_regs_p(t, entry->regs_offs);
+		struct leaf_parse_info *info = cpuid_table_info_p(t, entry->info_offs);
 
 		if (entry->leaf < start || entry->leaf > end)
 			continue;
 
-		cpuid_clear(entry, &out);
+		cpuid_clear(entry, regs, info);
 
 		/*
 		 * Read the range's anchor leaf unconditionally so that the cached
 		 * maximum valid leaf value is available for the remaining entries.
 		 */
 		if (fill && (entry->leaf == range || entry->leaf <= cpuid_range_max_leaf(t, range)))
-			entry->read(entry, &out);
+			entry->read(entry, regs, info);
 	}
 }
 

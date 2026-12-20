@@ -264,7 +264,11 @@ BTF_SOCK_TYPE_xxx
 MAX_BTF_SOCK_TYPE,
 };
 
+#ifdef __SAFE_C__
+extern u32 btf_sock_ids __unsafe [];
+#else
 extern u32 btf_sock_ids[];
+#endif
 #endif
 
 #define BTF_TRACING_TYPE_xxx	\
@@ -279,11 +283,20 @@ BTF_TRACING_TYPE_xxx
 MAX_BTF_TRACING_TYPE,
 };
 
+#ifdef __SAFE_C__
+extern u32 btf_tracing_ids __unsafe [];
+extern u32 bpf_cgroup_btf_id __unsafe [];
+extern u32 bpf_local_storage_map_btf_id __unsafe [];
+extern u32 btf_bpf_map_id __unsafe [];
+extern u32 bpf_kmem_cache_btf_id __unsafe [];
+extern u32 bpf_multi_func_btf_id __unsafe [];
+#else
 extern u32 btf_tracing_ids[];
 extern u32 bpf_cgroup_btf_id[];
 extern u32 bpf_local_storage_map_btf_id[];
 extern u32 btf_bpf_map_id[];
 extern u32 bpf_kmem_cache_btf_id[];
 extern u32 bpf_multi_func_btf_id[];
+#endif
 
 #endif

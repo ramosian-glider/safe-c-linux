@@ -15,18 +15,126 @@
 #include "inffast.h"
 #include "infutil.h"
 
-static inline struct inflate_state *inflate_state_from_strm(z_streamp strm)
+__unsafe static __always_inline struct inflate_state *
+inflate_state_from_strm(z_streamp strm)
 {
-    __unsafe {
-        return __unsafe_forge_single(struct inflate_state *, strm->state);
-    }
+    return __unsafe_forge_single(struct inflate_state *, strm->state);
 }
 
-static inline void inflate_set_msg(z_streamp strm, const char *__safec_nullable msg)
+__unsafe static __always_inline void
+inflate_set_msg(z_streamp strm, const char *__safec_nullable msg)
 {
-    __unsafe {
-        strm->msg = __unsafe_forge_single(char *, msg);
-    }
+    strm->msg = __unsafe_forge_single(char *, msg);
+}
+
+__unsafe static __always_inline code
+inflate_lencode_at(const struct inflate_state *state, unsigned idx)
+{
+    return ((const code *__unsafe_indexable)state->lencode)[idx];
+}
+
+__unsafe static __always_inline code
+inflate_distcode_at(const struct inflate_state *state, unsigned idx)
+{
+    return ((const code *__unsafe_indexable)state->distcode)[idx];
+}
+
+__unsafe static __always_inline struct inflate_state *
+inflate_init_state(z_streamp strm)
+{
+    struct inflate_workspace *ws =
+        __unsafe_forge_single(struct inflate_workspace *, strm->workspace);
+    struct inflate_state *state =
+        __unsafe_forge_single(struct inflate_state *, &ws->inflate_state);
+
+    strm->state = __unsafe_forge_single(struct internal_state *, state);
+    return state;
+}
+
+__unsafe static __always_inline void
+inflate_init_window(z_streamp strm)
+{
+    struct inflate_workspace *ws =
+        __unsafe_forge_single(struct inflate_workspace *, strm->workspace);
+#ifdef CONFIG_ZLIB_DFLTCC
+    ws->inflate_state.window = PTR_ALIGN(&ws->working_window[0], PAGE_SIZE);
+#else
+    ws->inflate_state.window = __unsafe_forge_single(unsigned char *,
+                                                     &ws->working_window[0]);
+#endif
+}
+
+__unsafe static __always_inline unsigned char *__unsafe_indexable
+inflate_forge_out(const z_stream *strm)
+{
+    return (unsigned char *__unsafe_indexable)
+        __unsafe_forge_single(unsigned char *, strm->next_out);
+}
+
+__unsafe static __always_inline void
+inflate_memcpy_unsafe(void *__unsafe_indexable dst,
+                      const void *__unsafe_indexable src, size_t n)
+{
+    memcpy(__unsafe_forge_bidi_indexable(void *, dst, n),
+           __unsafe_forge_bidi_indexable(const void *, src, n), n);
+}
+
+__unsafe static __always_inline void
+inflate_restore_ptrs(z_streamp strm, ptrdiff_t out_delta, ptrdiff_t in_delta)
+{
+    if (out_delta)
+        strm->next_out = __unsafe_forge_single(unsigned char *,
+            ((unsigned char *__unsafe_indexable)strm->next_out) + out_delta);
+    if (in_delta)
+        strm->next_in = __unsafe_forge_single(const unsigned char *,
+            ((const unsigned char *__unsafe_indexable)strm->next_in) + in_delta);
+}
+
+__unsafe static __always_inline uLong
+inflate_adler32_init(void)
+{
+    return zlib_adler32(0L, __unsafe_forge_single(const Byte *, 0), 0);
+}
+
+__unsafe static __always_inline uLong
+inflate_update_adler(uLong check, const unsigned char *__unsafe_indexable buf,
+                     unsigned len)
+{
+    return zlib_adler32(check, __unsafe_forge_bidi_indexable(const Byte *, buf, len),
+                        len);
+}
+
+__unsafe static __always_inline void
+inflate_incomp_setup(z_stream *z)
+{
+    z->next_out = __unsafe_forge_single(unsigned char *,
+        ((const unsigned char *__unsafe_indexable)z->next_in) + z->avail_in);
+}
+
+__unsafe static __always_inline void
+inflate_incomp_restore(z_stream *z,
+                       unsigned char *__unsafe_indexable __safec_nullable saved_no)
+{
+    z->next_out = __unsafe_forge_single(Byte *, saved_no);
+}
+
+__unsafe static __always_inline void
+inflate_incomp_finish(z_stream *z)
+{
+    struct inflate_state *state =
+        __unsafe_forge_single(struct inflate_state *, z->state);
+
+    z->adler = state->check =
+        zlib_adler32(state->check,
+                     __unsafe_forge_bidi_indexable(const Byte *, z->next_in,
+                                                   z->avail_in),
+                     z->avail_in);
+    z->next_in = __unsafe_forge_single(const Byte *,
+        ((const unsigned char *__unsafe_indexable)z->next_in) + z->avail_in);
+    z->total_out += z->avail_in;
+    z->total_in += z->avail_in;
+    state->total += z->avail_in;
+    z->avail_in = 0;
 }
 
 /* architecture-specific bits */
@@ -49,9 +157,9 @@ int zlib_inflateReset(z_streamp strm)
     struct inflate_state *state;
 
     if (strm == NULL || strm->state == NULL) return Z_STREAM_ERROR;
+    inflate_set_msg(strm, NULL);
     state = inflate_state_from_strm(strm);
     strm->total_in = strm->total_out = state->total = 0;
-    inflate_set_msg(strm, NULL);
     strm->adler = 1;        /* to support ill-conceived Java test suite */
     state->mode = HEAD;
     state->last = 0;
@@ -77,17 +185,7 @@ int zlib_inflateInit2(z_streamp strm, int windowBits)
     if (strm == NULL) return Z_STREAM_ERROR;
     inflate_set_msg(strm, NULL);        /* in case we return an error */
 
-#ifdef __SAFE_C__
-    __unsafe {
-        struct inflate_workspace *ws =
-            __unsafe_forge_single(struct inflate_workspace *, strm->workspace);
-        state = __unsafe_forge_single(struct inflate_state *, &ws->inflate_state);
-        strm->state = __unsafe_forge_single(struct internal_state *, state);
-    }
-#else
-    state = &WS(strm)->inflate_state;
-    strm->state = (struct internal_state *)state;
-#endif
+    state = inflate_init_state(strm);
 
     if (windowBits < 0) {
         state->wrap = 0;
@@ -100,40 +198,10 @@ int zlib_inflateInit2(z_streamp strm, int windowBits)
         return Z_STREAM_ERROR;
     }
     state->wbits = (unsigned)windowBits;
-#ifdef CONFIG_ZLIB_DFLTCC
-    /*
-     * DFLTCC requires the window to be page aligned.
-     * Thus, we overallocate and take the aligned portion of the buffer.
-     */
-    state->window = PTR_ALIGN(&WS(strm)->working_window[0], PAGE_SIZE);
-#else
-#ifdef __SAFE_C__
-    __unsafe {
-        struct inflate_workspace *ws =
-            __unsafe_forge_single(struct inflate_workspace *, strm->workspace);
-        state->window = __unsafe_forge_single(unsigned char *, &ws->working_window[0]);
-    }
-#else
-    state->window = &WS(strm)->working_window[0];
-#endif
-#endif
+    inflate_init_window(strm);
 
     return zlib_inflateReset(strm);
 }
-
-/*
-   Return state with length and distance decoding tables and index sizes set to
-   fixed code decoding.  This returns fixed tables from inffixed.h.
- */
-static void zlib_fixedtables(struct inflate_state *state)
-{
-#   include "inffixed.h"
-    state->lencode = lenfix;
-    state->lenbits = 9;
-    state->distcode = distfix;
-    state->distbits = 5;
-}
-
 
 /*
    Update the window with the last wsize (normally 32K) bytes written before
@@ -157,28 +225,21 @@ static void zlib_updatewindow(z_streamp strm, unsigned out)
 
     /* copy state->wsize or less output bytes into the circular window */
     copy = out - strm->avail_out;
-#ifdef __SAFE_C__
     __unsafe {
     unsigned char *__unsafe_indexable win = state->window;
     unsigned char *__unsafe_indexable nxt = strm->next_out;
     if (copy >= state->wsize) {
-        memcpy(__unsafe_forge_bidi_indexable(void *, win, state->wsize),
-               __unsafe_forge_bidi_indexable(const void *, nxt - state->wsize, state->wsize),
-               state->wsize);
+        inflate_memcpy_unsafe(win, nxt - state->wsize, state->wsize);
         state->write = 0;
         state->whave = state->wsize;
     }
     else {
         dist = state->wsize - state->write;
         if (dist > copy) dist = copy;
-        memcpy(__unsafe_forge_bidi_indexable(void *, win + state->write, dist),
-               __unsafe_forge_bidi_indexable(const void *, nxt - copy, dist),
-               dist);
+        inflate_memcpy_unsafe(win + state->write, nxt - copy, dist);
         copy -= dist;
         if (copy) {
-            memcpy(__unsafe_forge_bidi_indexable(void *, win, copy),
-                   __unsafe_forge_bidi_indexable(const void *, nxt - copy, copy),
-                   copy);
+            inflate_memcpy_unsafe(win, nxt - copy, copy);
             state->write = copy;
             state->whave = state->wsize;
         }
@@ -189,29 +250,6 @@ static void zlib_updatewindow(z_streamp strm, unsigned out)
         }
     }
     }
-#else
-    if (copy >= state->wsize) {
-        memcpy(state->window, strm->next_out - state->wsize, state->wsize);
-        state->write = 0;
-        state->whave = state->wsize;
-    }
-    else {
-        dist = state->wsize - state->write;
-        if (dist > copy) dist = copy;
-        memcpy(state->window + state->write, strm->next_out - copy, dist);
-        copy -= dist;
-        if (copy) {
-            memcpy(state->window, strm->next_out - copy, copy);
-            state->write = copy;
-            state->whave = state->wsize;
-        }
-        else {
-            state->write += dist;
-            if (state->write == state->wsize) state->write = 0;
-            if (state->whave < state->wsize) state->whave += dist;
-        }
-    }
-#endif
 }
 
 
@@ -249,36 +287,23 @@ static int zlib_inflateSyncPacket(z_streamp strm)
 /* Load registers with state in inflate() for speed */
 #define LOAD() \
     do { \
-        put = strm->next_out; \
+        put0 = put = inflate_forge_out(strm); \
         left = strm->avail_out; \
-        next = strm->next_in; \
+        next0 = next = strm->next_in; \
         have = strm->avail_in; \
         hold = state->hold; \
         bits = state->bits; \
     } while (0)
 
 /* Restore state from registers in inflate() */
-#ifdef __SAFE_C__
 #define RESTORE() \
     do { \
-        strm->next_out = __unsafe_forge_single(unsigned char *, put); \
         strm->avail_out = left; \
-        strm->next_in = __unsafe_forge_single(const unsigned char *, next); \
         strm->avail_in = have; \
         state->hold = hold; \
         state->bits = bits; \
+        inflate_restore_ptrs(strm, put - put0, next - next0); \
     } while (0)
-#else
-#define RESTORE() \
-    do { \
-        strm->next_out = put; \
-        strm->avail_out = left; \
-        strm->next_in = next; \
-        strm->avail_in = have; \
-        state->hold = hold; \
-        state->bits = bits; \
-    } while (0)
-#endif
 
 /* Clear the input bit accumulator */
 #define INITBITS() \
@@ -408,7 +433,9 @@ static int zlib_inflateSyncPacket(z_streamp strm)
 int zlib_inflate(z_streamp strm, int flush)
 {
     struct inflate_state *state;
+    const unsigned char *__unsafe_indexable next0;
     const unsigned char *__unsafe_indexable next;  /* next input */
+    unsigned char *__unsafe_indexable put0;
     unsigned char *__unsafe_indexable put;         /* next output */
     unsigned have, left;        /* available input and output */
     unsigned long hold;         /* bit buffer */
@@ -420,6 +447,7 @@ int zlib_inflate(z_streamp strm, int flush)
     code last;                  /* parent table entry */
     unsigned len;               /* length to copy for repeats, bits to drop */
     int ret;                    /* return code */
+    const char *__safec_nullable err_msg = NULL;
     static const unsigned short order[19] = /* permutation of code lengths */
         {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
 
@@ -450,29 +478,24 @@ int zlib_inflate(z_streamp strm, int flush)
             NEEDBITS(16);
             if (
                 ((BITS(8) << 8) + (hold >> 8)) % 31) {
-                inflate_set_msg(strm, "incorrect header check");
+                err_msg = "incorrect header check";
                 state->mode = BAD;
                 break;
             }
             if (BITS(4) != Z_DEFLATED) {
-                inflate_set_msg(strm, "unknown compression method");
+                err_msg = "unknown compression method";
                 state->mode = BAD;
                 break;
             }
             DROPBITS(4);
             len = BITS(4) + 8;
             if (len > state->wbits) {
-                inflate_set_msg(strm, "invalid window size");
+                err_msg = "invalid window size";
                 state->mode = BAD;
                 break;
             }
             state->dmax = 1U << len;
-#ifdef __SAFE_C__
-            strm->adler = state->check =
-                zlib_adler32(0L, __unsafe_forge_single(const Byte *, 0), 0);
-#else
-            strm->adler = state->check = zlib_adler32(0L, NULL, 0);
-#endif
+            strm->adler = state->check = inflate_adler32_init();
             state->mode = hold & 0x200 ? DICTID : TYPE;
             INITBITS();
             break;
@@ -487,12 +510,7 @@ int zlib_inflate(z_streamp strm, int flush)
                 RESTORE();
                 return Z_NEED_DICT;
             }
-#ifdef __SAFE_C__
-            strm->adler = state->check =
-                zlib_adler32(0L, __unsafe_forge_single(const Byte *, 0), 0);
-#else
-            strm->adler = state->check = zlib_adler32(0L, NULL, 0);
-#endif
+            strm->adler = state->check = inflate_adler32_init();
             state->mode = TYPE;
 	    fallthrough;
         case TYPE:
@@ -512,15 +530,20 @@ int zlib_inflate(z_streamp strm, int flush)
             case 0:                             /* stored block */
                 state->mode = STORED;
                 break;
-            case 1:                             /* fixed block */
-                zlib_fixedtables(state);
+            case 1: {                           /* fixed block */
+#               include "inffixed.h"
+                state->lencode = lenfix;
+                state->lenbits = 9;
+                state->distcode = distfix;
+                state->distbits = 5;
                 state->mode = LEN;              /* decode codes */
                 break;
+            }
             case 2:                             /* dynamic block */
                 state->mode = TABLE;
                 break;
             case 3:
-                inflate_set_msg(strm, "invalid block type");
+                err_msg = "invalid block type";
                 state->mode = BAD;
             }
             DROPBITS(2);
@@ -529,7 +552,7 @@ int zlib_inflate(z_streamp strm, int flush)
             BYTEBITS();                         /* go to byte boundary */
             NEEDBITS(32);
             if ((hold & 0xffff) != ((hold >> 16) ^ 0xffff)) {
-                inflate_set_msg(strm, "invalid stored block lengths");
+                err_msg = "invalid stored block lengths";
                 state->mode = BAD;
                 break;
             }
@@ -543,9 +566,7 @@ int zlib_inflate(z_streamp strm, int flush)
                 if (copy > have) copy = have;
                 if (copy > left) copy = left;
                 if (copy == 0) goto inf_leave;
-                memcpy(__unsafe_forge_bidi_indexable(void *, put, copy),
-                       __unsafe_forge_bidi_indexable(const void *, next, copy),
-                       copy);
+                inflate_memcpy_unsafe(put, next, copy);
                 have -= copy;
                 next += copy;
                 left -= copy;
@@ -565,7 +586,7 @@ int zlib_inflate(z_streamp strm, int flush)
             DROPBITS(4);
 #ifndef PKZIP_BUG_WORKAROUND
             if (state->nlen > 286 || state->ndist > 30) {
-                inflate_set_msg(strm, "too many length or distance symbols");
+                err_msg = "too many length or distance symbols";
                 state->mode = BAD;
                 break;
             }
@@ -582,12 +603,17 @@ int zlib_inflate(z_streamp strm, int flush)
             while (state->have < 19)
                 state->lens[order[state->have++]] = 0;
             state->next = state->codes;
-            state->lencode = (code const *)(state->next);
+            state->lencode = state->next;
             state->lenbits = 7;
-            ret = zlib_inflate_table(CODES, state->lens, 19, &(state->next),
-                                &(state->lenbits), state->work);
+            {
+                z_code_ptr tbl = { state->next, ENOUGH };
+
+                ret = zlib_inflate_table(CODES, state->lens, 19, &tbl,
+                                         &(state->lenbits), state->work);
+                state->next = tbl.next;
+            }
             if (ret) {
-                inflate_set_msg(strm, "invalid code lengths set");
+                err_msg = "invalid code lengths set";
                 state->mode = BAD;
                 break;
             }
@@ -597,11 +623,7 @@ int zlib_inflate(z_streamp strm, int flush)
         case CODELENS:
             while (state->have < state->nlen + state->ndist) {
                 for (;;) {
-#ifdef __SAFE_C__
-                    this = ((const code *__unsafe_indexable)state->lencode)[BITS(state->lenbits)];
-#else
-                    this = state->lencode[BITS(state->lenbits)];
-#endif
+                    this = inflate_lencode_at(state, BITS(state->lenbits));
                     if ((unsigned)(this.bits) <= bits) break;
                     PULLBYTE();
                 }
@@ -615,7 +637,7 @@ int zlib_inflate(z_streamp strm, int flush)
                         NEEDBITS(this.bits + 2);
                         DROPBITS(this.bits);
                         if (state->have == 0) {
-                            inflate_set_msg(strm, "invalid bit length repeat");
+                            err_msg = "invalid bit length repeat";
                             state->mode = BAD;
                             break;
                         }
@@ -638,7 +660,7 @@ int zlib_inflate(z_streamp strm, int flush)
                         DROPBITS(7);
                     }
                     if (state->have + copy > state->nlen + state->ndist) {
-                        inflate_set_msg(strm, "invalid bit length repeat");
+                        err_msg = "invalid bit length repeat";
                         state->mode = BAD;
                         break;
                     }
@@ -652,21 +674,28 @@ int zlib_inflate(z_streamp strm, int flush)
 
             /* build code tables */
             state->next = state->codes;
-            state->lencode = (code const *)(state->next);
+            state->lencode = state->next;
             state->lenbits = 9;
-            ret = zlib_inflate_table(LENS, state->lens, state->nlen, &(state->next),
-                                &(state->lenbits), state->work);
-            if (ret) {
-                inflate_set_msg(strm, "invalid literal/lengths set");
-                state->mode = BAD;
-                break;
+            {
+                z_code_ptr tbl = { state->next, ENOUGH };
+
+                ret = zlib_inflate_table(LENS, state->lens, state->nlen, &tbl,
+                                         &(state->lenbits), state->work);
+                state->next = tbl.next;
+                if (ret) {
+                    err_msg = "invalid literal/lengths set";
+                    state->mode = BAD;
+                    break;
+                }
+                state->distcode = state->next;
+                state->distbits = 6;
+                ret = zlib_inflate_table(DISTS, state->lens + state->nlen,
+                                         state->ndist, &tbl,
+                                         &(state->distbits), state->work);
+                state->next = tbl.next;
             }
-            state->distcode = (code const *)(state->next);
-            state->distbits = 6;
-            ret = zlib_inflate_table(DISTS, state->lens + state->nlen, state->ndist,
-                            &(state->next), &(state->distbits), state->work);
             if (ret) {
-                inflate_set_msg(strm, "invalid distances set");
+                err_msg = "invalid distances set";
                 state->mode = BAD;
                 break;
             }
@@ -676,28 +705,20 @@ int zlib_inflate(z_streamp strm, int flush)
             if (have >= 6 && left >= 258) {
                 RESTORE();
                 inflate_fast(strm, out);
+                state = inflate_state_from_strm(strm);
                 LOAD();
                 break;
             }
             for (;;) {
-#ifdef __SAFE_C__
-                this = ((const code *__unsafe_indexable)state->lencode)[BITS(state->lenbits)];
-#else
-                this = state->lencode[BITS(state->lenbits)];
-#endif
+                this = inflate_lencode_at(state, BITS(state->lenbits));
                 if ((unsigned)(this.bits) <= bits) break;
                 PULLBYTE();
             }
             if (this.op && (this.op & 0xf0) == 0) {
                 last = this;
                 for (;;) {
-#ifdef __SAFE_C__
-                    this = ((const code *__unsafe_indexable)state->lencode)[last.val +
-                            (BITS(last.bits + last.op) >> last.bits)];
-#else
-                    this = state->lencode[last.val +
-                            (BITS(last.bits + last.op) >> last.bits)];
-#endif
+                    this = inflate_lencode_at(state, last.val +
+                            (BITS(last.bits + last.op) >> last.bits));
                     if ((unsigned)(last.bits + this.bits) <= bits) break;
                     PULLBYTE();
                 }
@@ -714,7 +735,7 @@ int zlib_inflate(z_streamp strm, int flush)
                 break;
             }
             if (this.op & 64) {
-                inflate_set_msg(strm, "invalid literal/length code");
+                err_msg = "invalid literal/length code";
                 state->mode = BAD;
                 break;
             }
@@ -731,24 +752,15 @@ int zlib_inflate(z_streamp strm, int flush)
 	    fallthrough;
         case DIST:
             for (;;) {
-#ifdef __SAFE_C__
-                this = ((const code *__unsafe_indexable)state->distcode)[BITS(state->distbits)];
-#else
-                this = state->distcode[BITS(state->distbits)];
-#endif
+                this = inflate_distcode_at(state, BITS(state->distbits));
                 if ((unsigned)(this.bits) <= bits) break;
                 PULLBYTE();
             }
             if ((this.op & 0xf0) == 0) {
                 last = this;
                 for (;;) {
-#ifdef __SAFE_C__
-                    this = ((const code *__unsafe_indexable)state->distcode)[last.val +
-                            (BITS(last.bits + last.op) >> last.bits)];
-#else
-                    this = state->distcode[last.val +
-                            (BITS(last.bits + last.op) >> last.bits)];
-#endif
+                    this = inflate_distcode_at(state, last.val +
+                            (BITS(last.bits + last.op) >> last.bits));
                     if ((unsigned)(last.bits + this.bits) <= bits) break;
                     PULLBYTE();
                 }
@@ -756,7 +768,7 @@ int zlib_inflate(z_streamp strm, int flush)
             }
             DROPBITS(this.bits);
             if (this.op & 64) {
-                inflate_set_msg(strm, "invalid distance code");
+                err_msg = "invalid distance code";
                 state->mode = BAD;
                 break;
             }
@@ -772,13 +784,13 @@ int zlib_inflate(z_streamp strm, int flush)
             }
 #ifdef INFLATE_STRICT
             if (state->offset > state->dmax) {
-                inflate_set_msg(strm, "invalid distance too far back");
+                err_msg = "invalid distance too far back";
                 state->mode = BAD;
                 break;
             }
 #endif
             if (state->offset > state->whave + out - left) {
-                inflate_set_msg(strm, "invalid distance too far back");
+                err_msg = "invalid distance too far back";
                 state->mode = BAD;
                 break;
             }
@@ -791,18 +803,10 @@ int zlib_inflate(z_streamp strm, int flush)
                 copy = state->offset - copy;
                 if (copy > state->write) {
                     copy -= state->write;
-#ifdef __SAFE_C__
                     from = ((unsigned char *__unsafe_indexable)state->window) + (state->wsize - copy);
-#else
-                    from = state->window + (state->wsize - copy);
-#endif
                 }
                 else
-#ifdef __SAFE_C__
                     from = ((unsigned char *__unsafe_indexable)state->window) + (state->write - copy);
-#else
-                    from = state->window + (state->write - copy);
-#endif
                 if (copy > state->length) copy = state->length;
             }
             else {                              /* copy from output */
@@ -831,11 +835,11 @@ int zlib_inflate(z_streamp strm, int flush)
                 state->total += out;
                 if (INFLATE_NEED_CHECKSUM(strm) && out)
                     strm->adler = state->check =
-                        UPDATE(state->check, __unsafe_forge_bidi_indexable(const Byte *, put - out, out), out);
+                        inflate_update_adler(state->check, put - out, out);
                 out = left;
                 if ((
                      REVERSE(hold)) != state->check) {
-                    inflate_set_msg(strm, "incorrect data check");
+                    err_msg = "incorrect data check";
                     state->mode = BAD;
                     break;
                 }
@@ -863,9 +867,14 @@ int zlib_inflate(z_streamp strm, int flush)
      */
   inf_leave:
     RESTORE();
+    if (err_msg)
+        inflate_set_msg(strm, err_msg);
+    state = inflate_state_from_strm(strm);
     if (INFLATE_NEED_UPDATEWINDOW(strm) &&
-            (state->wsize || (state->mode < CHECK && out != strm->avail_out)))
+            (state->wsize || (state->mode < CHECK && out != strm->avail_out))) {
         zlib_updatewindow(strm, out);
+        state = inflate_state_from_strm(strm);
+    }
 
     in -= strm->avail_in;
     out -= strm->avail_out;
@@ -873,16 +882,10 @@ int zlib_inflate(z_streamp strm, int flush)
     strm->total_out += out;
     state->total += out;
     if (INFLATE_NEED_CHECKSUM(strm) && state->wrap && out)
-#ifdef __SAFE_C__
         strm->adler = state->check =
-            UPDATE(state->check,
-                   __unsafe_forge_bidi_indexable(const Byte *,
-                       ((unsigned char *__unsafe_indexable)strm->next_out) - out, out),
-                   out);
-#else
-        strm->adler = state->check =
-            UPDATE(state->check, strm->next_out - out, out);
-#endif
+            inflate_update_adler(state->check,
+                                 ((unsigned char *__unsafe_indexable)strm->next_out) - out,
+                                 out);
 
     strm->data_type = state->bits + (state->last ? 64 : 0) +
                       (state->mode == TYPE ? 128 : 0);
@@ -918,48 +921,27 @@ int zlib_inflateEnd(z_streamp strm)
 int zlib_inflateIncomp(z_stream *z)
 {
     struct inflate_state *state = inflate_state_from_strm(z);
-    Byte *saved_no = z->next_out;
+    unsigned char *__unsafe_indexable saved_no;
     uInt saved_ao = z->avail_out;
 
     if (state->mode != TYPE && state->mode != HEAD)
 	return Z_DATA_ERROR;
 
+    __unsafe {
+        saved_no = z->next_out;
+    }
+
     /* Setup some variables to allow misuse of updateWindow */
     z->avail_out = 0;
-#ifdef __SAFE_C__
-    __unsafe {
-        z->next_out = __unsafe_forge_single(unsigned char *,
-            ((const unsigned char *__unsafe_indexable)z->next_in) + z->avail_in);
-    }
-#else
-    z->next_out = (unsigned char*)z->next_in + z->avail_in;
-#endif
+    inflate_incomp_setup(z);
 
     zlib_updatewindow(z, z->avail_in);
 
     /* Restore saved variables */
     z->avail_out = saved_ao;
-    z->next_out = saved_no;
+    inflate_incomp_restore(z, saved_no);
 
-#ifdef __SAFE_C__
-    __unsafe {
-        z->adler = state->check =
-            UPDATE(state->check,
-                   __unsafe_forge_bidi_indexable(const Byte *, z->next_in, z->avail_in),
-                   z->avail_in);
-        z->next_in = __unsafe_forge_single(const Byte *,
-            ((const unsigned char *__unsafe_indexable)z->next_in) + z->avail_in);
-    }
-#else
-    z->adler = state->check =
-        UPDATE(state->check, z->next_in, z->avail_in);
-    z->next_in += z->avail_in;
-#endif
-
-    z->total_out += z->avail_in;
-    z->total_in += z->avail_in;
-    state->total += z->avail_in;
-    z->avail_in = 0;
+    inflate_incomp_finish(z);
 
     return Z_OK;
 }

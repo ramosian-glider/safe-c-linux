@@ -15,27 +15,8 @@ struct kmem_cache;
 typedef void * (mempool_alloc_t)(gfp_t gfp_mask, void *pool_data);
 typedef void (mempool_free_t)(void *element, void *pool_data);
 
-typedef struct mempool {
-	spinlock_t lock;
-	int min_nr;		/* nr of elements at *elements */
-	int curr_nr;		/* Current nr of elements at *elements */
-	void *__safec_nullable *__safec_nullable elements;
-
-	void *pool_data;
-	mempool_alloc_t *alloc;
-	mempool_free_t *free;
-	wait_queue_head_t wait;
-} mempool_t;
-
-static inline bool mempool_initialized(struct mempool *pool)
-{
-	return pool->elements != NULL;
-}
-
-static inline bool mempool_is_saturated(struct mempool *pool)
-{
-	return READ_ONCE(pool->curr_nr) >= pool->min_nr;
-}
+struct mempool;
+typedef struct mempool mempool_t;
 
 void mempool_exit(struct mempool *pool);
 int mempool_init_node(struct mempool *pool, int min_nr,
@@ -65,10 +46,6 @@ void mempool_destroy(struct mempool *pool);
 void *mempool_alloc_noprof(struct mempool *pool, gfp_t gfp_mask) __malloc;
 #define mempool_alloc(...)						\
 	alloc_hooks(mempool_alloc_noprof(__VA_ARGS__))
-int mempool_alloc_bulk_noprof(struct mempool *pool, void **elem,
-		unsigned int count);
-#define mempool_alloc_bulk(...)						\
-	alloc_hooks(mempool_alloc_bulk_noprof(__VA_ARGS__))
 
 /*
  * Allocate a new element without dipping into the pool's reserves or
@@ -79,8 +56,6 @@ int mempool_alloc_bulk_noprof(struct mempool *pool, void **elem,
 
 void *mempool_alloc_preallocated(struct mempool *pool) __malloc;
 void mempool_free(void *element, struct mempool *pool);
-unsigned int mempool_free_bulk(struct mempool *pool, void **elem,
-		unsigned int count);
 
 /*
  * A mempool_alloc_t and mempool_free_t that get the memory from
@@ -122,5 +97,39 @@ void mempool_free_pages(void *element, void *pool_data);
 #define mempool_create_page_pool(_min_nr, _order)			\
 	mempool_create((_min_nr), mempool_alloc_pages,			\
 		       mempool_free_pages, (void *)(long)(_order))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct mempool {
+	spinlock_t lock;
+	int min_nr;		/* nr of elements at *elements */
+	int curr_nr;		/* Current nr of elements at *elements */
+	void *__safec_nullable *__safec_nullable elements;
+
+	void *pool_data;
+	mempool_alloc_t *alloc;
+	mempool_free_t *free;
+	wait_queue_head_t wait;
+};
+
+static inline bool mempool_initialized(struct mempool *pool)
+{
+	return pool->elements != NULL;
+}
+
+static inline bool mempool_is_saturated(struct mempool *pool)
+{
+	return READ_ONCE(pool->curr_nr) >= pool->min_nr;
+}
+
+int mempool_alloc_bulk_noprof(struct mempool *pool, void **elem,
+		unsigned int count);
+#define mempool_alloc_bulk(...)						\
+	alloc_hooks(mempool_alloc_bulk_noprof(__VA_ARGS__))
+
+unsigned int mempool_free_bulk(struct mempool *pool, void **elem,
+		unsigned int count);
 
 #endif /* _LINUX_MEMPOOL_H */

@@ -19,23 +19,282 @@
 
 #include "sysfs.h"
 
-static struct kobject *sysfs_file_kobj(struct kernfs_node *kn)
+__unsafe static __always_inline struct kobject *
+__safec_kn_parent_priv(const struct kernfs_node *kn)
 {
-	guard(rcu)();
-	return rcu_dereference(kn->__parent)->priv;
+	struct kernfs_node *p = rcu_dereference(kn->__parent);
+
+	return p->priv;
+}
+
+static __always_inline struct kernfs_node *__safec_nullable
+__safec_kobj_sd(const struct kobject *kobj)
+{
+	__unsafe { return kobj->sd; }
+}
+
+__unsafe static __always_inline struct kernfs_open_file *
+__safec_sf_private(const struct seq_file *sf)
+{
+	return sf->private;
+}
+
+__unsafe static __always_inline const struct bin_attribute *
+__safec_kn_battr(const struct kernfs_node *kn)
+{
+	return kn->priv;
+}
+
+static __always_inline bool
+__safec_ops_has_show(const struct sysfs_ops *ops)
+{
+	return ops->show != NULL;
+}
+
+static __always_inline bool
+__safec_ops_has_store(const struct sysfs_ops *ops)
+{
+	return ops->store != NULL;
+}
+
+static __always_inline struct file *
+__safec_of_file(const struct kernfs_open_file *of)
+{
+	__unsafe { return of->file; }
+}
+
+__unsafe static __always_inline loff_t
+__safec_of_isize(const struct kernfs_open_file *of)
+{
+	return file_inode(of->file)->i_size;
+}
+
+__unsafe static __always_inline ssize_t
+__safec_sysfs_kf_seq_show_run(struct seq_file *sf, bool *bad_count,
+			      bool *overflow)
+{
+	struct kernfs_open_file *__single of = sf->private;
+	struct kernfs_node *kn = of->kn;
+	struct kobject *__single kobj = rcu_dereference(kn->__parent)->priv;
+	const struct sysfs_ops *ops = kobj->ktype->sysfs_ops;
+	char *_Unchecked __safec_nullable __single buf = NULL;
+	ssize_t count = seq_get_buf(sf, &buf);
+	char *__bidi_indexable b;
+
+	if (count < PAGE_SIZE) {
+		seq_commit(sf, -1);
+		*overflow = true;
+		return 0;
+	}
+	b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE);
+	memset(b, 0, PAGE_SIZE);
+	count = ops->show(kobj, kn->priv, b);
+	if (count >= PAGE_SIZE) {
+		WARN(1, "OOB write or bad count %zd at %pS\n", count, ops->show);
+		count = PAGE_SIZE - 1;
+	}
+	if (count >= 0)
+		seq_commit(sf, count);
+	return count;
+}
+
+__unsafe static __always_inline ssize_t
+__safec_sysfs_kf_read_call(struct kernfs_open_file *of, char *buf,
+			   bool *bad_count)
+{
+	struct kernfs_node *kn = of->kn;
+	struct kobject *__single kobj = rcu_dereference(kn->__parent)->priv;
+	const struct sysfs_ops *ops = kobj->ktype->sysfs_ops;
+	ssize_t len = ops->show(kobj, kn->priv, buf);
+
+	if (len >= (ssize_t)PAGE_SIZE) {
+		printk("fill_read_buffer: %pS returned bad count\n", ops->show);
+		*bad_count = true;
+	}
+	return len;
+}
+
+__unsafe static __always_inline void
+__safec_sysfs_kf_read_shift(char *buf, ssize_t len, loff_t pos)
+{
+	char *__unsafe_indexable b = buf;
+
+	memmove(__unsafe_forge_bidi_indexable(char *, b, len),
+		__unsafe_forge_bidi_indexable(char *, b + pos, len),
+		len);
+}
+
+__unsafe static __always_inline ssize_t
+__safec_sysfs_kf_write_call(struct kernfs_open_file *of, char *buf,
+			    size_t count)
+{
+	struct kernfs_node *kn = of->kn;
+	struct kobject *__single kobj = rcu_dereference(kn->__parent)->priv;
+	const struct sysfs_ops *ops = kobj->ktype->sysfs_ops;
+	const char *__null_terminated s =
+		__unsafe_forge_null_terminated(const char *, buf);
+
+	return ops->store(kobj, kn->priv, s, count);
+}
+
+__unsafe static __always_inline ssize_t
+__safec_sysfs_kf_bin_read_call(struct kernfs_open_file *of, char *buf,
+			       size_t count, loff_t pos)
+{
+	struct kernfs_node *kn = of->kn;
+	const struct bin_attribute *__single battr = kn->priv;
+	struct kobject *__single kobj = rcu_dereference(kn->__parent)->priv;
+
+	return battr->read(of->file, kobj, battr, buf, pos, count);
+}
+
+__unsafe static __always_inline ssize_t
+__safec_sysfs_kf_bin_write_call(struct kernfs_open_file *of, char *buf,
+				size_t count, loff_t pos)
+{
+	struct kernfs_node *kn = of->kn;
+	const struct bin_attribute *__single battr = kn->priv;
+	struct kobject *__single kobj = rcu_dereference(kn->__parent)->priv;
+
+	return battr->write(of->file, kobj, battr, buf, pos, count);
+}
+
+__unsafe static __always_inline int
+__safec_sysfs_kf_bin_mmap_call(struct kernfs_open_file *of,
+			       struct vm_area_struct *vma)
+{
+	struct kernfs_node *kn = of->kn;
+	const struct bin_attribute *__single battr = kn->priv;
+	struct kobject *__single kobj = rcu_dereference(kn->__parent)->priv;
+
+	return battr->mmap(of->file, kobj, battr, vma);
+}
+
+__unsafe static __always_inline loff_t
+__safec_sysfs_kf_bin_llseek_call(struct kernfs_open_file *of, loff_t offset,
+				 int whence)
+{
+	struct kernfs_node *kn = of->kn;
+	const struct bin_attribute *__single battr = kn->priv;
+	struct kobject *__single kobj = rcu_dereference(kn->__parent)->priv;
+
+	return battr->llseek(of->file, kobj, battr, offset, whence);
+}
+
+__unsafe static __always_inline void
+__safec_bin_open_mapping(struct file *file, const struct bin_attribute *battr)
+{
+	if (battr->f_mapping) {
+		struct address_space *__safec_nullable mapping = battr->f_mapping();
+
+		if (mapping)
+			file->f_mapping = mapping;
+	}
+}
+
+__unsafe static __always_inline struct kobject *
+__safec_kn_to_kobj(struct kernfs_node *kn)
+{
+	return kn->priv;
+}
+
+__unsafe static __always_inline struct kernfs_node *
+__safec_sysfs_create_file(struct kernfs_node *parent,
+			  const struct attribute *attr, umode_t mode,
+			  kuid_t uid, kgid_t gid, size_t size,
+			  const struct kernfs_ops *ops,
+			  const struct ns_common *__safec_nullable ns)
+{
+	struct lock_class_key *__safec_nullable key = NULL;
+
+#ifdef CONFIG_DEBUG_LOCK_ALLOC
+	if (!attr->ignore_lockdep)
+		key = attr->key ?: (struct lock_class_key *)&attr->skey;
+#endif
+	return __kernfs_create_file(parent, attr->name, mode & 0777, uid, gid,
+				    size, ops, (void *)attr, ns, key);
+}
+
+__unsafe static __always_inline const struct sysfs_ops *__safec_nullable
+__safec_ktype_sysfs_ops(const struct kobj_type *ktype)
+{
+	return ktype->sysfs_ops;
+}
+
+__unsafe static __always_inline const struct sysfs_ops *__safec_nullable
+__safec_kobj_sysfs_ops(const struct kobject *kobj)
+{
+	return kobj->ktype ? kobj->ktype->sysfs_ops : NULL;
+}
+
+static __always_inline struct kernfs_node *
+__safec_of_kn(const struct kernfs_open_file *of)
+{
+	__unsafe { return of->kn; }
+}
+
+__unsafe static __always_inline int
+__safec_sysfs_change_default_groups_owner(struct kobject *kobj,
+					  kuid_t uid, kgid_t gid)
+{
+	const struct kobj_type *__safec_nullable ktype = get_ktype(kobj);
+
+	if (!ktype)
+		return 0;
+	return sysfs_groups_change_owner(kobj, ktype->default_groups, uid, gid);
+}
+
+static __always_inline const char *__safec_attr_name(const struct attribute *attr)
+{
+	__unsafe { return attr->name; }
+}
+
+static __always_inline const struct ns_common *__safec_nullable
+__safec_kn_ns(const struct kernfs_node *kn)
+{
+	__unsafe { return kn->ns; }
+}
+
+__unsafe static __always_inline long
+__safec_kn_err(const struct kernfs_node *kn)
+{
+	return IS_ERR(kn) ? PTR_ERR(kn) : 0;
+}
+
+__unsafe static __always_inline struct kernfs_node *__safec_nullable
+__safec_kernfs_swap_child(struct kernfs_node *kn, const char *attr)
+{
+	struct kernfs_node *__safec_nullable tmp = kernfs_find_and_get(kn, attr);
+
+	kernfs_put(kn);
+	return tmp;
+}
+
+static struct kobject *sysfs_file_kobj(const struct kernfs_node *kn)
+{
+	struct kobject *kobj;
+
+	rcu_read_lock();
+	kobj = __safec_kn_parent_priv(kn);
+	rcu_read_unlock();
+	return kobj;
 }
 
 /*
  * Determine ktype->sysfs_ops for the given kernfs_node.  This function
  * must be called while holding an active reference.
  */
-static const struct sysfs_ops *__safec_nullable sysfs_file_ops(struct kernfs_node *kn)
+static const struct sysfs_ops *__safec_nullable sysfs_file_ops(const struct kernfs_node *kn)
 {
 	struct kobject *kobj = sysfs_file_kobj(kn);
 
 	if (kn->flags & KERNFS_LOCKDEP)
 		lockdep_assert_held(kn);
+#ifdef __SAFE_C__
+	return __safec_kobj_sysfs_ops(kobj);
+#else
 	return kobj->ktype ? kobj->ktype->sysfs_ops : NULL;
+#endif
 }
 
 /*
@@ -46,18 +305,31 @@ static const struct sysfs_ops *__safec_nullable sysfs_file_ops(struct kernfs_nod
 static int sysfs_kf_seq_show(struct seq_file *sf, void *v)
 {
 #ifdef __SAFE_C__
-	struct kernfs_open_file *__single of;
-	char *_Unchecked __safec_nullable __single buf;
-	__unsafe {
-		of = (struct kernfs_open_file *)sf->private;
+	struct kernfs_open_file *__single of = __safec_sf_private(sf);
+	struct kernfs_node *kn = __safec_of_kn(of);
+	const struct sysfs_ops *__safec_nullable ops = sysfs_file_ops(kn);
+	ssize_t count;
+	bool bad_count = false;
+	bool overflow = false;
+
+	if (!ops || !__safec_ops_has_show(ops)) {
+		WARN_ON_ONCE(1);
+		return -EINVAL;
 	}
+
+	/* acquire buffer and ensure that it's >= PAGE_SIZE and clear */
+	count = __safec_sysfs_kf_seq_show_run(sf, &bad_count, &overflow);
+	if (overflow)
+		return 0;
+	if (count < 0)
+		return count;
+	return 0;
 #else
 	struct kernfs_open_file *of = sf->private;
 	char *buf;
-#endif
 	struct kobject *kobj = sysfs_file_kobj(of->kn);
-	const struct sysfs_ops *__safec_nullable ops = sysfs_file_ops(of->kn);
-	ssize_t (*__safec_nullable show_fn)(struct kobject *, struct attribute *, char *);
+	const struct sysfs_ops *ops = sysfs_file_ops(of->kn);
+	ssize_t (*show_fn)(struct kobject *, struct attribute *, char *);
 	ssize_t count;
 
 	show_fn = ops ? ops->show : NULL;
@@ -72,17 +344,9 @@ static int sysfs_kf_seq_show(struct seq_file *sf, void *v)
 		seq_commit(sf, -1);
 		return 0;
 	}
-#ifdef __SAFE_C__
-	__unsafe {
-		char *__bidi_indexable b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE);
-		memset(b, 0, PAGE_SIZE);
-		count = show_fn(kobj, of->kn->priv, b);
-	}
-#else
 	memset(buf, 0, PAGE_SIZE);
 
 	count = show_fn(kobj, of->kn->priv, buf);
-#endif
 	if (count < 0)
 		return count;
 
@@ -97,22 +361,28 @@ static int sysfs_kf_seq_show(struct seq_file *sf, void *v)
 	}
 	seq_commit(sf, count);
 	return 0;
+#endif
 }
 
 static ssize_t sysfs_kf_bin_read(struct kernfs_open_file *of, char *buf,
 				 size_t count, loff_t pos)
 {
 #ifdef __SAFE_C__
-	const struct bin_attribute *__single battr;
-	__unsafe { battr = (const struct bin_attribute *)of->kn->priv; }
+	struct kernfs_node *kn = __safec_of_kn(of);
+	const struct bin_attribute *__single battr = __safec_kn_battr(kn);
 #else
 	const struct bin_attribute *battr = of->kn->priv;
-#endif
 	struct kobject *kobj = sysfs_file_kobj(of->kn);
+	struct file *file = of->file;
+#endif
 	ssize_t (*__safec_nullable read_fn)(struct file *, struct kobject *,
 					    const struct bin_attribute *,
 					    char *, loff_t, size_t) = battr->read;
-	loff_t size = file_inode(of->file)->i_size;
+#ifdef __SAFE_C__
+	loff_t size = __safec_of_isize(of);
+#else
+	loff_t size = file_inode(file)->i_size;
+#endif
 
 	if (!count)
 		return 0;
@@ -127,15 +397,48 @@ static ssize_t sysfs_kf_bin_read(struct kernfs_open_file *of, char *buf,
 	if (!read_fn)
 		return -EIO;
 
-	return read_fn(of->file, kobj, battr, buf, pos, count);
+#ifdef __SAFE_C__
+	return __safec_sysfs_kf_bin_read_call(of, buf, count, pos);
+#else
+	return read_fn(file, kobj, battr, buf, pos, count);
+#endif
 }
 
 /* kernfs read callback for regular sysfs files with pre-alloc */
 static ssize_t sysfs_kf_read(struct kernfs_open_file *of, char *buf,
 			     size_t count, loff_t pos)
 {
-	const struct sysfs_ops *__safec_nullable ops = sysfs_file_ops(of->kn);
-	ssize_t (*__safec_nullable show_fn)(struct kobject *, struct attribute *, char *);
+#ifdef __SAFE_C__
+	struct kernfs_node *kn = __safec_of_kn(of);
+	const struct sysfs_ops *__safec_nullable ops = sysfs_file_ops(kn);
+	ssize_t len;
+	bool bad_count = false;
+
+	/*
+	 * If buf != of->prealloc_buf, we don't know how
+	 * large it is, so cannot safely pass it to ->show
+	 */
+	if (WARN_ON_ONCE(buf != of->prealloc_buf))
+		return 0;
+	if (!ops || !__safec_ops_has_show(ops)) {
+		WARN_ON_ONCE(1);
+		return -EINVAL;
+	}
+	len = __safec_sysfs_kf_read_call(of, buf, &bad_count);
+	if (len < 0)
+		return len;
+	if (bad_count)
+		len = PAGE_SIZE - 1;
+	if (pos) {
+		if (len <= pos)
+			return 0;
+		len -= pos;
+		__safec_sysfs_kf_read_shift(buf, len, pos);
+	}
+	return min_t(ssize_t, count, len);
+#else
+	const struct sysfs_ops *ops = sysfs_file_ops(of->kn);
+	ssize_t (*show_fn)(struct kobject *, struct attribute *, char *);
 	struct kobject *kobj = sysfs_file_kobj(of->kn);
 	ssize_t len;
 
@@ -146,21 +449,11 @@ static ssize_t sysfs_kf_read(struct kernfs_open_file *of, char *buf,
 	if (WARN_ON_ONCE(buf != of->prealloc_buf))
 		return 0;
 	show_fn = ops ? ops->show : NULL;
-#ifdef __SAFE_C__
-	if (!show_fn) {
-		WARN_ON_ONCE(1);
-		return -EINVAL;
-	}
-	__unsafe {
-		len = show_fn(kobj, (struct attribute *)of->kn->priv, buf);
-	}
-#else
 	if (!show_fn) {
 		WARN_ON_ONCE(1);
 		return -EINVAL;
 	}
 	len = show_fn(kobj, of->kn->priv, buf);
-#endif
 	if (len < 0)
 		return len;
 	if (len >= (ssize_t)PAGE_SIZE) {
@@ -171,27 +464,32 @@ static ssize_t sysfs_kf_read(struct kernfs_open_file *of, char *buf,
 		if (len <= pos)
 			return 0;
 		len -= pos;
-#ifdef __SAFE_C__
-		__unsafe {
-			char *__unsafe_indexable b = buf;
-			memmove(__unsafe_forge_bidi_indexable(char *, b, len),
-				__unsafe_forge_bidi_indexable(char *, b + pos, len),
-				len);
-		}
-#else
 		memmove(buf, buf + pos, len);
-#endif
 	}
 	return min_t(ssize_t, count, len);
+#endif
 }
 
 /* kernfs write callback for regular sysfs files */
 static ssize_t sysfs_kf_write(struct kernfs_open_file *of, char *buf,
 			      size_t count, loff_t pos)
 {
-	const struct sysfs_ops *__safec_nullable ops = sysfs_file_ops(of->kn);
-	ssize_t (*__safec_nullable store_fn)(struct kobject *, struct attribute *,
-					     const char *, size_t);
+#ifdef __SAFE_C__
+	struct kernfs_node *kn = __safec_of_kn(of);
+	const struct sysfs_ops *__safec_nullable ops = sysfs_file_ops(kn);
+
+	if (!count)
+		return 0;
+
+	if (!ops || !__safec_ops_has_store(ops)) {
+		WARN_ON_ONCE(1);
+		return -EINVAL;
+	}
+	return __safec_sysfs_kf_write_call(of, buf, count);
+#else
+	const struct sysfs_ops *ops = sysfs_file_ops(of->kn);
+	ssize_t (*store_fn)(struct kobject *, struct attribute *,
+			    const char *, size_t);
 	struct kobject *kobj = sysfs_file_kobj(of->kn);
 
 	if (!count)
@@ -202,13 +500,6 @@ static ssize_t sysfs_kf_write(struct kernfs_open_file *of, char *buf,
 		WARN_ON_ONCE(1);
 		return -EINVAL;
 	}
-#ifdef __SAFE_C__
-	__unsafe {
-		const char *__null_terminated s =
-			__unsafe_forge_null_terminated(const char *, buf);
-		return store_fn(kobj, (struct attribute *)of->kn->priv, s, count);
-	}
-#else
 	return store_fn(kobj, of->kn->priv, buf, count);
 #endif
 }
@@ -218,16 +509,21 @@ static ssize_t sysfs_kf_bin_write(struct kernfs_open_file *of, char *buf,
 				  size_t count, loff_t pos)
 {
 #ifdef __SAFE_C__
-	const struct bin_attribute *__single battr;
-	__unsafe { battr = (const struct bin_attribute *)of->kn->priv; }
+	struct kernfs_node *kn = __safec_of_kn(of);
+	const struct bin_attribute *__single battr = __safec_kn_battr(kn);
 #else
 	const struct bin_attribute *battr = of->kn->priv;
-#endif
 	struct kobject *kobj = sysfs_file_kobj(of->kn);
+	struct file *file = of->file;
+#endif
 	ssize_t (*__safec_nullable write_fn)(struct file *, struct kobject *,
 					     const struct bin_attribute *,
 					     char *, loff_t, size_t) = battr->write;
-	loff_t size = file_inode(of->file)->i_size;
+#ifdef __SAFE_C__
+	loff_t size = __safec_of_isize(of);
+#else
+	loff_t size = file_inode(file)->i_size;
+#endif
 
 	if (size) {
 		if (size <= pos)
@@ -240,19 +536,24 @@ static ssize_t sysfs_kf_bin_write(struct kernfs_open_file *of, char *buf,
 	if (!write_fn)
 		return -EIO;
 
-	return write_fn(of->file, kobj, battr, buf, pos, count);
+#ifdef __SAFE_C__
+	return __safec_sysfs_kf_bin_write_call(of, buf, count, pos);
+#else
+	return write_fn(file, kobj, battr, buf, pos, count);
+#endif
 }
 
 static int sysfs_kf_bin_mmap(struct kernfs_open_file *of,
 			     struct vm_area_struct *vma)
 {
 #ifdef __SAFE_C__
-	const struct bin_attribute *__single battr;
-	__unsafe { battr = (const struct bin_attribute *)of->kn->priv; }
+	struct kernfs_node *kn = __safec_of_kn(of);
+	const struct bin_attribute *__single battr = __safec_kn_battr(kn);
 #else
 	const struct bin_attribute *battr = of->kn->priv;
-#endif
 	struct kobject *kobj = sysfs_file_kobj(of->kn);
+	struct file *file = of->file;
+#endif
 	int (*__safec_nullable mmap_fn)(struct file *, struct kobject *,
 					const struct bin_attribute *attr,
 					struct vm_area_struct *vma) = battr->mmap;
@@ -260,64 +561,76 @@ static int sysfs_kf_bin_mmap(struct kernfs_open_file *of,
 	if (!mmap_fn)
 		return -ENODEV;
 
-	return mmap_fn(of->file, kobj, battr, vma);
+#ifdef __SAFE_C__
+	return __safec_sysfs_kf_bin_mmap_call(of, vma);
+#else
+	return mmap_fn(file, kobj, battr, vma);
+#endif
 }
 
 static loff_t sysfs_kf_bin_llseek(struct kernfs_open_file *of, loff_t offset,
 				  int whence)
 {
 #ifdef __SAFE_C__
-	const struct bin_attribute *__single battr;
-	__unsafe { battr = (const struct bin_attribute *)of->kn->priv; }
+	struct kernfs_node *kn = __safec_of_kn(of);
+	const struct bin_attribute *__single battr = __safec_kn_battr(kn);
 #else
 	const struct bin_attribute *battr = of->kn->priv;
-#endif
 	struct kobject *kobj = sysfs_file_kobj(of->kn);
+	struct file *file = of->file;
+#endif
 	loff_t (*__safec_nullable llseek_fn)(struct file *, struct kobject *,
 					     const struct bin_attribute *,
 					     loff_t, int) = battr->llseek;
 
 	if (llseek_fn)
-		return llseek_fn(of->file, kobj, battr, offset, whence);
+#ifdef __SAFE_C__
+		return __safec_sysfs_kf_bin_llseek_call(of, offset, whence);
+#else
+		return llseek_fn(file, kobj, battr, offset, whence);
+#endif
 	else
-		return generic_file_llseek(of->file, offset, whence);
+#ifdef __SAFE_C__
+		return generic_file_llseek(__safec_of_file(of), offset, whence);
+#else
+		return generic_file_llseek(file, offset, whence);
+#endif
 }
 
 static int sysfs_kf_bin_open(struct kernfs_open_file *of)
 {
 #ifdef __SAFE_C__
-	const struct bin_attribute *__single battr;
-	__unsafe { battr = (const struct bin_attribute *)of->kn->priv; }
+	struct kernfs_node *kn = __safec_of_kn(of);
+	const struct bin_attribute *__single battr = __safec_kn_battr(kn);
+
+	__safec_bin_open_mapping(__safec_of_file(of), battr);
+	return 0;
 #else
 	const struct bin_attribute *battr = of->kn->priv;
-#endif
-	struct address_space *__safec_nullable (*__safec_nullable f_mapping_fn)(void) =
-		battr->f_mapping;
+	struct address_space *(*f_mapping_fn)(void) = battr->f_mapping;
 
 	if (f_mapping_fn) {
-		struct address_space *__safec_nullable mapping = f_mapping_fn();
+		struct address_space *mapping = f_mapping_fn();
 
 		if (mapping)
 			of->file->f_mapping = mapping;
 	}
 
 	return 0;
+#endif
 }
 
 void sysfs_notify(struct kobject *kobj, const char *dir, const char *attr)
 {
-	struct kernfs_node *__safec_nullable kn = kobj->sd, *__safec_nullable tmp;
+	struct kernfs_node *__safec_nullable kn = __safec_kobj_sd(kobj);
 
 	if (kn && dir)
 		kn = kernfs_find_and_get(kn, dir);
 	else if (kn)
 		kernfs_get(kn);
 
-	if (kn && attr) {
-		tmp = kernfs_find_and_get(kn, attr);
-		kernfs_put(kn);
-		kn = tmp;
-	}
+	if (kn && attr)
+		kn = __safec_kernfs_swap_child(kn, attr);
 
 	if (kn) {
 		kernfs_notify(kn);
@@ -383,15 +696,10 @@ int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 		const struct attribute *attr, umode_t mode, kuid_t uid,
 		kgid_t gid, const struct ns_common *__safec_nullable ns)
 {
-#ifdef __SAFE_C__
-	struct kobject *__single kobj;
-	__unsafe { kobj = (struct kobject *)parent->priv; }
-#else
-	struct kobject *kobj = parent->priv;
-#endif
+	struct kobject *__single kobj = __safec_kn_to_kobj(parent);
 	const struct kobj_type *__safec_nullable ktype = get_ktype(kobj);
-	const struct sysfs_ops *__safec_nullable sysfs_ops = ktype ? ktype->sysfs_ops : NULL;
-	struct lock_class_key *__safec_nullable key = NULL;
+	const struct sysfs_ops *__safec_nullable sysfs_ops =
+		ktype ? __safec_ktype_sysfs_ops(ktype) : NULL;
 	const struct kernfs_ops *ops = NULL;
 	struct kernfs_node *kn;
 
@@ -422,19 +730,14 @@ int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 	if (!ops)
 		ops = &sysfs_file_kfops_empty;
 
-#ifdef CONFIG_DEBUG_LOCK_ALLOC
-	if (!attr->ignore_lockdep)
-		key = attr->key ?: (struct lock_class_key *)&attr->skey;
-#endif
+	kn = __safec_sysfs_create_file(parent, attr, mode, uid, gid, PAGE_SIZE,
+				       ops, ns);
+	if (__safec_kn_err(kn)) {
+		long err = __safec_kn_err(kn);
 
-	__unsafe {
-		kn = __kernfs_create_file(parent, attr->name, mode & 0777, uid, gid,
-					  PAGE_SIZE, ops, (void *)attr, ns, key);
-	}
-	if (IS_ERR(kn)) {
-		if (PTR_ERR(kn) == -EEXIST)
-			sysfs_warn_dup(parent, attr->name);
-		return PTR_ERR(kn);
+		if (err == -EEXIST)
+			sysfs_warn_dup(parent, __safec_attr_name(attr));
+		return err;
 	}
 	return 0;
 }
@@ -445,7 +748,6 @@ int sysfs_add_bin_file_mode_ns(struct kernfs_node *parent,
 		const struct ns_common *__safec_nullable ns)
 {
 	const struct attribute *attr = &battr->attr;
-	struct lock_class_key *__safec_nullable key = NULL;
 	const struct kernfs_ops *ops;
 	struct kernfs_node *kn;
 
@@ -460,19 +762,14 @@ int sysfs_add_bin_file_mode_ns(struct kernfs_node *parent,
 	else
 		ops = &sysfs_file_kfops_empty;
 
-#ifdef CONFIG_DEBUG_LOCK_ALLOC
-	if (!attr->ignore_lockdep)
-		key = attr->key ?: (struct lock_class_key *)&attr->skey;
-#endif
+	kn = __safec_sysfs_create_file(parent, attr, mode, uid, gid, size,
+				       ops, ns);
+	if (__safec_kn_err(kn)) {
+		long err = __safec_kn_err(kn);
 
-	__unsafe {
-		kn = __kernfs_create_file(parent, attr->name, mode & 0777, uid, gid,
-					  size, ops, (void *)attr, ns, key);
-	}
-	if (IS_ERR(kn)) {
-		if (PTR_ERR(kn) == -EEXIST)
-			sysfs_warn_dup(parent, attr->name);
-		return PTR_ERR(kn);
+		if (err == -EEXIST)
+			sysfs_warn_dup(parent, __safec_attr_name(attr));
+		return err;
 	}
 	return 0;
 }
@@ -494,7 +791,7 @@ int sysfs_create_file_ns(struct kobject *kobj, const struct attribute *attr,
 		WARN_ON(1);
 		return -EINVAL;
 	}
-	sd = kobj->sd;
+	sd = __safec_kobj_sd(kobj);
 	if (!sd) {
 		WARN_ON(1);
 		return -EINVAL;
@@ -505,21 +802,20 @@ int sysfs_create_file_ns(struct kobject *kobj, const struct attribute *attr,
 }
 EXPORT_SYMBOL_GPL(sysfs_create_file_ns);
 
-int sysfs_create_files(struct kobject *kobj, const struct attribute * const *ptr)
+__unsafe static __always_inline int
+__safec_sysfs_create_files(struct kobject *kobj,
+			   const struct attribute *_Unchecked const *ptr)
 {
 	int err = 0;
 	int i;
-
 #ifdef __SAFE_C__
-	__unsafe {
-		const struct attribute * const *__unsafe_indexable p = ptr;
+	const struct attribute * const *__unsafe_indexable p = ptr;
 
-		for (i = 0; p[i] && !err; i++)
-			err = sysfs_create_file(kobj, p[i]);
-		if (err)
-			while (--i >= 0)
-				sysfs_remove_file(kobj, p[i]);
-	}
+	for (i = 0; p[i] && !err; i++)
+		err = sysfs_create_file(kobj, p[i]);
+	if (err)
+		while (--i >= 0)
+			sysfs_remove_file(kobj, p[i]);
 #else
 	for (i = 0; ptr[i] && !err; i++)
 		err = sysfs_create_file(kobj, ptr[i]);
@@ -528,6 +824,11 @@ int sysfs_create_files(struct kobject *kobj, const struct attribute * const *ptr
 			sysfs_remove_file(kobj, ptr[i]);
 #endif
 	return err;
+}
+
+int sysfs_create_files(struct kobject *kobj, const struct attribute *_Unchecked const *ptr)
+{
+	return __safec_sysfs_create_files(kobj, ptr);
 }
 EXPORT_SYMBOL_GPL(sysfs_create_files);
 
@@ -540,7 +841,7 @@ EXPORT_SYMBOL_GPL(sysfs_create_files);
 int sysfs_add_file_to_group(struct kobject *kobj,
 		const struct attribute *attr, const char *group)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_kobj_sd(kobj);
 	struct kernfs_node *__safec_nullable parent;
 	kuid_t uid;
 	kgid_t gid;
@@ -578,14 +879,14 @@ EXPORT_SYMBOL_GPL(sysfs_add_file_to_group);
 int sysfs_chmod_file(struct kobject *kobj, const struct attribute *attr,
 		     umode_t mode)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_kobj_sd(kobj);
 	struct kernfs_node *kn;
 	struct iattr newattrs;
 	int rc;
 
 	if (!sd)
 		return -ENOENT;
-	kn = kernfs_find_and_get(sd, attr->name);
+	kn = kernfs_find_and_get(sd, __safec_attr_name(attr));
 	if (!kn)
 		return -ENOENT;
 
@@ -612,15 +913,17 @@ EXPORT_SYMBOL_GPL(sysfs_chmod_file);
 struct kernfs_node *__safec_nullable sysfs_break_active_protection(struct kobject *kobj,
 								   const struct attribute *attr)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd;
 	struct kernfs_node *__safec_nullable kn;
 
 	kobject_get(kobj);
-	kn = sd ? kernfs_find_and_get(sd, attr->name) : NULL;
-	if (kn)
-		kernfs_break_active_protection(kn);
-	else
+	sd = __safec_kobj_sd(kobj);
+	kn = sd ? kernfs_find_and_get(sd, __safec_attr_name(attr)) : NULL;
+	if (!kn) {
 		kobject_put(kobj);
+		return NULL;
+	}
+	kernfs_break_active_protection(kn);
 	return kn;
 }
 EXPORT_SYMBOL_GPL(sysfs_break_active_protection);
@@ -636,17 +939,21 @@ EXPORT_SYMBOL_GPL(sysfs_break_active_protection);
  * sysfs_unbreak_active_protection() calls, it is not safe to access @kn after
  * this function has returned.
  */
-void sysfs_unbreak_active_protection(struct kernfs_node *__safec_nullable kn)
+__unsafe static __always_inline void
+__safec_sysfs_unbreak_and_put(struct kernfs_node *kn)
 {
-	struct kobject *kobj;
-
-	if (!kn)
-		return;
-	kobj = sysfs_file_kobj(kn);
+	struct kobject *kobj = sysfs_file_kobj(kn);
 
 	kernfs_unbreak_active_protection(kn);
 	kernfs_put(kn);
 	kobject_put(kobj);
+}
+
+void sysfs_unbreak_active_protection(struct kernfs_node *__safec_nullable kn)
+{
+	if (!kn)
+		return;
+	__safec_sysfs_unbreak_and_put(kn);
 }
 EXPORT_SYMBOL_GPL(sysfs_unbreak_active_protection);
 
@@ -661,10 +968,10 @@ EXPORT_SYMBOL_GPL(sysfs_unbreak_active_protection);
 void sysfs_remove_file_ns(struct kobject *kobj, const struct attribute *attr,
 			  const struct ns_common *__safec_nullable ns)
 {
-	struct kernfs_node *__safec_nullable parent = kobj->sd;
+	struct kernfs_node *__safec_nullable parent = __safec_kobj_sd(kobj);
 
 	if (parent)
-		kernfs_remove_by_name_ns(parent, attr->name, ns);
+		kernfs_remove_by_name_ns(parent, __safec_attr_name(attr), ns);
 }
 EXPORT_SYMBOL_GPL(sysfs_remove_file_ns);
 
@@ -677,13 +984,13 @@ EXPORT_SYMBOL_GPL(sysfs_remove_file_ns);
  */
 bool sysfs_remove_file_self(struct kobject *kobj, const struct attribute *attr)
 {
-	struct kernfs_node *__safec_nullable parent = kobj->sd;
+	struct kernfs_node *__safec_nullable parent = __safec_kobj_sd(kobj);
 	struct kernfs_node *kn;
 	bool ret;
 
 	if (!parent)
 		return false;
-	kn = kernfs_find_and_get(parent, attr->name);
+	kn = kernfs_find_and_get(parent, __safec_attr_name(attr));
 	if (WARN_ON_ONCE(!kn))
 		return false;
 
@@ -694,21 +1001,25 @@ bool sysfs_remove_file_self(struct kobject *kobj, const struct attribute *attr)
 }
 EXPORT_SYMBOL_GPL(sysfs_remove_file_self);
 
-void sysfs_remove_files(struct kobject *kobj, const struct attribute * const *ptr)
+__unsafe static __always_inline void
+__safec_sysfs_remove_files(struct kobject *kobj,
+			   const struct attribute *_Unchecked const *ptr)
 {
 	int i;
-
 #ifdef __SAFE_C__
-	__unsafe {
-		const struct attribute * const *__unsafe_indexable p = ptr;
+	const struct attribute * const *__unsafe_indexable p = ptr;
 
-		for (i = 0; p[i]; i++)
-			sysfs_remove_file(kobj, p[i]);
-	}
+	for (i = 0; p[i]; i++)
+		sysfs_remove_file(kobj, p[i]);
 #else
 	for (i = 0; ptr[i]; i++)
 		sysfs_remove_file(kobj, ptr[i]);
 #endif
+}
+
+void sysfs_remove_files(struct kobject *kobj, const struct attribute *_Unchecked const *ptr)
+{
+	__safec_sysfs_remove_files(kobj, ptr);
 }
 EXPORT_SYMBOL_GPL(sysfs_remove_files);
 
@@ -721,7 +1032,7 @@ EXPORT_SYMBOL_GPL(sysfs_remove_files);
 void sysfs_remove_file_from_group(struct kobject *kobj,
 		const struct attribute *attr, const char *group)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_kobj_sd(kobj);
 	struct kernfs_node *__safec_nullable parent;
 
 	if (!sd)
@@ -734,7 +1045,7 @@ void sysfs_remove_file_from_group(struct kobject *kobj,
 	}
 
 	if (parent) {
-		kernfs_remove_by_name(parent, attr->name);
+		kernfs_remove_by_name(parent, __safec_attr_name(attr));
 		kernfs_put(parent);
 	}
 }
@@ -756,7 +1067,7 @@ int sysfs_create_bin_file(struct kobject *kobj,
 		WARN_ON(1);
 		return -EINVAL;
 	}
-	sd = kobj->sd;
+	sd = __safec_kobj_sd(kobj);
 	if (!sd) {
 		WARN_ON(1);
 		return -EINVAL;
@@ -776,15 +1087,15 @@ EXPORT_SYMBOL_GPL(sysfs_create_bin_file);
 void sysfs_remove_bin_file(struct kobject *kobj,
 			   const struct bin_attribute *attr)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_kobj_sd(kobj);
 
 	if (sd)
-		kernfs_remove_by_name(sd, attr->attr.name);
+		kernfs_remove_by_name(sd, __safec_attr_name(&attr->attr));
 }
 EXPORT_SYMBOL_GPL(sysfs_remove_bin_file);
 
-static int internal_change_owner(struct kernfs_node *kn, kuid_t kuid,
-				 kgid_t kgid)
+__unsafe static __always_inline int
+__safec_kernfs_setattr_owner(struct kernfs_node *kn, kuid_t kuid, kgid_t kgid)
 {
 	struct iattr newattrs = {
 		.ia_valid = ATTR_UID | ATTR_GID,
@@ -794,20 +1105,19 @@ static int internal_change_owner(struct kernfs_node *kn, kuid_t kuid,
 	return kernfs_setattr(kn, &newattrs);
 }
 
-/**
- *	sysfs_link_change_owner - change owner of a sysfs file.
- *	@kobj:	object of the kernfs_node the symlink is located in.
- *	@targ:	object of the kernfs_node the symlink points to.
- *	@name:	name of the link.
- *	@kuid:	new owner's kuid
- *	@kgid:	new owner's kgid
- *
- * This function looks up the sysfs symlink entry @name under @kobj and changes
- * the ownership to @kuid/@kgid. The symlink is looked up in the namespace of
- * @targ.
- *
- * Returns 0 on success or error code on failure.
- */
+static int internal_change_owner(struct kernfs_node *kn, kuid_t kuid,
+				 kgid_t kgid)
+{
+	return __safec_kernfs_setattr_owner(kn, kuid, kgid);
+}
+
+__unsafe static __always_inline bool
+__safec_kn_symlink_targ_eq(const struct kernfs_node *kn,
+			   const struct kobject *targ)
+{
+	return kn->symlink.target_kn->priv == targ;
+}
+
 int sysfs_link_change_owner(struct kobject *kobj, struct kobject *targ,
 			    const char *name, kuid_t kuid, kgid_t kgid)
 {
@@ -819,23 +1129,21 @@ int sysfs_link_change_owner(struct kobject *kobj, struct kobject *targ,
 	if (!name || !kobj->state_in_sysfs || !targ->state_in_sysfs)
 		return -EINVAL;
 
-	sd = kobj->sd;
-	tsd = targ->sd;
+	sd = __safec_kobj_sd(kobj);
+	tsd = __safec_kobj_sd(targ);
 	if (!sd || !tsd)
 		return -ENOENT;
 
 	error = -ENOENT;
-	kn = kernfs_find_and_get_ns(sd, name, tsd->ns);
+	kn = kernfs_find_and_get_ns(sd, name, __safec_kn_ns(tsd));
 	if (!kn)
 		goto out;
 
 	error = -EINVAL;
 	if (kernfs_type(kn) != KERNFS_LINK)
 		goto out;
-	__unsafe {
-		if (kn->symlink.target_kn->priv != targ)
-			goto out;
-	}
+	if (!__safec_kn_symlink_targ_eq(kn, targ))
+		goto out;
 
 	error = internal_change_owner(kn, kuid, kgid);
 
@@ -859,7 +1167,7 @@ out:
 int sysfs_file_change_owner(struct kobject *kobj, const char *name, kuid_t kuid,
 			    kgid_t kgid)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_kobj_sd(kobj);
 	struct kernfs_node *kn;
 	int error;
 
@@ -900,9 +1208,8 @@ int sysfs_file_change_owner(struct kobject *kobj, const char *name, kuid_t kuid,
  */
 int sysfs_change_owner(struct kobject *kobj, kuid_t kuid, kgid_t kgid)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_kobj_sd(kobj);
 	int error;
-	const struct kobj_type *__safec_nullable ktype;
 
 	if (!kobj->state_in_sysfs || !sd)
 		return -EINVAL;
@@ -912,19 +1219,11 @@ int sysfs_change_owner(struct kobject *kobj, kuid_t kuid, kgid_t kgid)
 	if (error)
 		return error;
 
-	ktype = get_ktype(kobj);
-	if (ktype) {
-		/*
-		 * Change owner of the default groups associated with the
-		 * ktype of @kobj.
-		 */
-		error = sysfs_groups_change_owner(kobj, ktype->default_groups,
-						  kuid, kgid);
-		if (error)
-			return error;
-	}
-
-	return 0;
+	/*
+	 * Change owner of the default groups associated with the
+	 * ktype of @kobj.
+	 */
+	return __safec_sysfs_change_default_groups_owner(kobj, kuid, kgid);
 }
 
 /**
@@ -936,7 +1235,7 @@ int sysfs_change_owner(struct kobject *kobj, kuid_t kuid, kgid_t kgid)
  *
  * Returns number of characters written to @buf.
  */
-int sysfs_emit(char *buf, const char *fmt, ...)
+__unsafe int sysfs_emit(char *buf, const char *fmt, ...)
 {
 	va_list args;
 	int len;
@@ -964,7 +1263,7 @@ EXPORT_SYMBOL_GPL(sysfs_emit);
  *
  * Returns number of characters written starting at &@buf[@at].
  */
-int sysfs_emit_at(char *buf, int at, const char *fmt, ...)
+__unsafe int sysfs_emit_at(char *buf, int at, const char *fmt, ...)
 {
 	va_list args;
 	int len;
@@ -975,7 +1274,7 @@ int sysfs_emit_at(char *buf, int at, const char *fmt, ...)
 
 	va_start(args, fmt);
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 		char *__unsafe_indexable p = buf;
 		len = vscnprintf(__unsafe_forge_bidi_indexable(char *, p + at, PAGE_SIZE - at),
 				 PAGE_SIZE - at, fmt, args);
@@ -989,39 +1288,26 @@ int sysfs_emit_at(char *buf, int at, const char *fmt, ...)
 }
 EXPORT_SYMBOL_GPL(sysfs_emit_at);
 
-/**
- *	sysfs_bin_attr_simple_read - read callback to simply copy from memory.
- *	@file:	attribute file which is being read.
- *	@kobj:	object to which the attribute belongs.
- *	@attr:	attribute descriptor.
- *	@buf:	destination buffer.
- *	@off:	offset in bytes from which to read.
- *	@count:	maximum number of bytes to read.
- *
- * Simple ->read() callback for bin_attributes backed by a buffer in memory.
- * The @private and @size members in struct bin_attribute must be set to the
- * buffer's location and size before the bin_attribute is created in sysfs.
- *
- * Bounds check for @off and @count is done in sysfs_kf_bin_read().
- * Negative value check for @off is done in vfs_setpos() and default_llseek().
- *
- * Returns number of bytes written to @buf.
- */
+__unsafe static __always_inline void
+__safec_sysfs_bin_simple_copy(char *buf, const struct bin_attribute *attr,
+			      loff_t off, size_t count)
+{
+#ifdef __SAFE_C__
+	const char *__unsafe_indexable p = attr->private;
+
+	memcpy(__unsafe_forge_bidi_indexable(char *, buf, count),
+	       __unsafe_forge_bidi_indexable(const char *, p + off, count),
+	       count);
+#else
+	memcpy(buf, attr->private + off, count);
+#endif
+}
+
 ssize_t sysfs_bin_attr_simple_read(struct file *file, struct kobject *kobj,
 				   const struct bin_attribute *attr, char *buf,
 				   loff_t off, size_t count)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		const char *__unsafe_indexable p = attr->private;
-
-		memcpy(__unsafe_forge_bidi_indexable(char *, buf, count),
-		       __unsafe_forge_bidi_indexable(const char *, p + off, count),
-		       count);
-	}
-#else
-	memcpy(buf, attr->private + off, count);
-#endif
+	__safec_sysfs_bin_simple_copy(buf, attr, off, count);
 	return count;
 }
 EXPORT_SYMBOL_GPL(sysfs_bin_attr_simple_read);

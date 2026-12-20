@@ -16,13 +16,22 @@ static DEFINE_PER_CPU_PAGE_ALIGNED(struct entry_stack_page, entry_stack_storage)
 
 #ifdef CONFIG_X86_64
 static DEFINE_PER_CPU_PAGE_ALIGNED(struct exception_stacks, exception_stacks);
+#ifdef __SAFE_C__
+DEFINE_PER_CPU(unsigned long, cea_exception_stacks);
+#else
 DEFINE_PER_CPU(struct cea_exception_stacks *__safec_nullable, cea_exception_stacks);
+#endif
 
 static DEFINE_PER_CPU_READ_MOSTLY(unsigned long, _cea_offset);
 
-static __always_inline unsigned int cea_offset(unsigned int cpu)
+__unsafe static __always_inline unsigned int cea_offset(unsigned int cpu)
 {
 	return per_cpu(_cea_offset, cpu);
+}
+
+__unsafe static inline void __init set_cea_offset(unsigned int cpu, unsigned long val)
+{
+	per_cpu(_cea_offset, cpu) = val;
 }
 
 static __init void init_cea_offsets(void)
@@ -32,7 +41,7 @@ static __init void init_cea_offsets(void)
 
 	if (!kaslr_enabled()) {
 		for_each_possible_cpu(i)
-			per_cpu(_cea_offset, i) = i;
+			set_cea_offset(i, i);
 		return;
 	}
 
@@ -53,7 +62,7 @@ again:
 				break;
 		}
 
-		per_cpu(_cea_offset, i) = cea;
+		set_cea_offset(i, cea);
 	}
 }
 #else /* !X86_64 */
@@ -67,14 +76,12 @@ static inline void init_cea_offsets(void) { }
 #endif
 
 /* Is called from entry code, so must be noinstr */
-noinstr struct cpu_entry_area *get_cpu_entry_area(int cpu)
+__unsafe noinstr struct cpu_entry_area *_Static get_cpu_entry_area(int cpu)
 {
 	unsigned long va = CPU_ENTRY_AREA_PER_CPU + cea_offset(cpu) * CPU_ENTRY_AREA_SIZE;
 	BUILD_BUG_ON(sizeof(struct cpu_entry_area) % PAGE_SIZE != 0);
 
-	__unsafe {
-		return __unsafe_forge_single(struct cpu_entry_area *, va);
-	}
+	return __unsafe_forge_single(struct cpu_entry_area *, va);
 }
 EXPORT_SYMBOL(get_cpu_entry_area);
 
@@ -97,31 +104,34 @@ void cea_set_pte(void *cea_vaddr, phys_addr_t pa, pgprot_t flags)
 	set_pte_vaddr(va, pte);
 }
 
-static void __init
+__unsafe static void __init
 cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable dst;
-	char *__bidi_indexable src;
+	char *__bidi_indexable dst =
+		__unsafe_forge_bidi_indexable(char *, cea_vaddr,
+					      (size_t)pages * PAGE_SIZE);
+	char *__bidi_indexable src =
+		__unsafe_forge_bidi_indexable(char *, ptr,
+					      (size_t)pages * PAGE_SIZE);
 	int i;
 
-	__unsafe {
-		dst = __unsafe_forge_bidi_indexable(char *, cea_vaddr,
-						    (size_t)pages * PAGE_SIZE);
-		src = __unsafe_forge_bidi_indexable(char *, ptr,
-						    (size_t)pages * PAGE_SIZE);
-	}
 	for (i = 0; i < pages; i++, dst += PAGE_SIZE, src += PAGE_SIZE)
-		__unsafe {
-			cea_set_pte(__unsafe_forge_single(void *, dst),
-				    per_cpu_ptr_to_phys(__unsafe_forge_single(void *, src)),
-				    prot);
-		}
+		cea_set_pte(__unsafe_forge_single(void *, dst),
+			    per_cpu_ptr_to_phys(__unsafe_forge_single(void *, src)),
+			    prot);
 #else
 	for ( ; pages; pages--, cea_vaddr+= PAGE_SIZE, ptr += PAGE_SIZE)
 		cea_set_pte(cea_vaddr, per_cpu_ptr_to_phys(ptr), prot);
 #endif
 }
+
+#ifdef CONFIG_CPU_SUP_INTEL
+__unsafe static inline struct debug_store *_Static cpu_debug_store_ptr(unsigned int cpu)
+{
+	return &per_cpu(cpu_debug_store, cpu);
+}
+#endif
 
 static void __init percpu_setup_debug_store(unsigned int cpu)
 {
@@ -135,7 +145,7 @@ static void __init percpu_setup_debug_store(unsigned int cpu)
 	cea = &get_cpu_entry_area(cpu)->cpu_debug_store;
 	npages = sizeof(struct debug_store) / PAGE_SIZE;
 	BUILD_BUG_ON(sizeof(struct debug_store) % PAGE_SIZE != 0);
-	cea_map_percpu_pages(cea, &per_cpu(cpu_debug_store, cpu), npages,
+	cea_map_percpu_pages(cea, cpu_debug_store_ptr(cpu), npages,
 			     PAGE_KERNEL);
 
 	cea = &get_cpu_entry_area(cpu)->cpu_debug_buffers;
@@ -157,15 +167,30 @@ static void __init percpu_setup_debug_store(unsigned int cpu)
 			estacks->name## _stack, npages, PAGE_KERNEL);	\
 	} while (0)
 
+__unsafe static inline struct exception_stacks *_Static exception_stacks_ptr(unsigned int cpu)
+{
+	return per_cpu_ptr(&exception_stacks, cpu);
+}
+
+__unsafe static inline void set_cea_exception_stacks(unsigned int cpu,
+						     struct cea_exception_stacks *estacks)
+{
+#ifdef __SAFE_C__
+	per_cpu(cea_exception_stacks, cpu) = (unsigned long)estacks;
+#else
+	per_cpu(cea_exception_stacks, cpu) = estacks;
+#endif
+}
+
 static void __init percpu_setup_exception_stacks(unsigned int cpu)
 {
-	struct exception_stacks *estacks = per_cpu_ptr(&exception_stacks, cpu);
+	struct exception_stacks *estacks = exception_stacks_ptr(cpu);
 	struct cpu_entry_area *cea = get_cpu_entry_area(cpu);
 	unsigned int npages;
 
 	BUILD_BUG_ON(sizeof(exception_stacks) % PAGE_SIZE != 0);
 
-	per_cpu(cea_exception_stacks, cpu) = &cea->estacks;
+	set_cea_exception_stacks(cpu, &cea->estacks);
 
 	/*
 	 * The exceptions stack mappings in the per cpu area are protected
@@ -194,6 +219,16 @@ static void __init percpu_setup_exception_stacks(unsigned int cpu)
 }
 #endif
 
+__unsafe static inline struct entry_stack_page *_Static entry_stack_storage_ptr(unsigned int cpu)
+{
+	return per_cpu_ptr(&entry_stack_storage, cpu);
+}
+
+__unsafe static inline struct tss_struct *_Static cpu_tss_rw_ptr(unsigned int cpu)
+{
+	return &per_cpu(cpu_tss_rw, cpu);
+}
+
 /* Setup the fixmap mappings only once per-processor */
 static void __init setup_cpu_entry_area(unsigned int cpu)
 {
@@ -220,7 +255,7 @@ static void __init setup_cpu_entry_area(unsigned int cpu)
 	cea_set_pte(&cea->gdt, get_cpu_gdt_paddr(cpu), gdt_prot);
 
 	cea_map_percpu_pages(&cea->entry_stack_page,
-			     per_cpu_ptr(&entry_stack_storage, cpu), 1,
+			     entry_stack_storage_ptr(cpu), 1,
 			     PAGE_KERNEL);
 
 	/*
@@ -251,7 +286,7 @@ static void __init setup_cpu_entry_area(unsigned int cpu)
 	BUILD_BUG_ON(offsetof(struct tss_struct, x86_tss) != 0);
 	BUILD_BUG_ON(sizeof(struct x86_hw_tss) != 0x68);
 
-	cea_map_percpu_pages(&cea->tss, &per_cpu(cpu_tss_rw, cpu),
+	cea_map_percpu_pages(&cea->tss, cpu_tss_rw_ptr(cpu),
 			     sizeof(struct tss_struct) / PAGE_SIZE, tss_prot);
 
 #ifdef CONFIG_X86_32

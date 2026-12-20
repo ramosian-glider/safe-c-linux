@@ -740,7 +740,7 @@ static struct hrtimer sync_hrtimer;
 
 static enum hrtimer_restart sync_timer_callback(struct hrtimer *timer)
 {
-	queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work);
+	__unsafe { queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work); }
 
 	return HRTIMER_NORESTART;
 }
@@ -926,7 +926,7 @@ void ntp_notify_cmos_timer(bool offset_set)
 	 * just a pointless work scheduled.
 	 */
 	if (ntp_synced() && !hrtimer_is_queued(&sync_hrtimer))
-		queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work);
+		__unsafe { queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work); }
 }
 
 static void __init ntp_init_cmos_sync(void)

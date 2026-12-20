@@ -77,7 +77,7 @@
 #include <linux/compiler.h>
 #include <linux/cleanup.h>
 
-extern bool static_key_initialized;
+__unsafe extern bool static_key_initialized;
 
 #ifdef __SAFE_C__
 #define STATIC_KEY_CHECK_USE(key) ({						\
@@ -365,35 +365,37 @@ struct static_key_false {
 	struct static_key key;
 };
 
-#define STATIC_KEY_TRUE_INIT  (struct static_key_true) { .key = STATIC_KEY_INIT_TRUE,  }
-#define STATIC_KEY_FALSE_INIT (struct static_key_false){ .key = STATIC_KEY_INIT_FALSE, }
+#define __STATIC_KEY_TRUE_INIT  { .key = STATIC_KEY_INIT_TRUE,  }
+#define __STATIC_KEY_FALSE_INIT { .key = STATIC_KEY_INIT_FALSE, }
+#define STATIC_KEY_TRUE_INIT  (struct static_key_true) __STATIC_KEY_TRUE_INIT
+#define STATIC_KEY_FALSE_INIT (struct static_key_false) __STATIC_KEY_FALSE_INIT
 
 #define DEFINE_STATIC_KEY_TRUE(name)	\
-	struct static_key_true name = STATIC_KEY_TRUE_INIT
+	struct static_key_true name __unsafe = __STATIC_KEY_TRUE_INIT
 
 #define DEFINE_STATIC_KEY_TRUE_RO(name)	\
-	struct static_key_true name __ro_after_init = STATIC_KEY_TRUE_INIT
+	struct static_key_true name __unsafe __ro_after_init = __STATIC_KEY_TRUE_INIT
 
 #define DECLARE_STATIC_KEY_TRUE(name)	\
-	extern struct static_key_true name
+	extern struct static_key_true name __unsafe
 
 #define DEFINE_STATIC_KEY_FALSE(name)	\
-	struct static_key_false name = STATIC_KEY_FALSE_INIT
+	struct static_key_false name __unsafe = __STATIC_KEY_FALSE_INIT
 
 #define DEFINE_STATIC_KEY_FALSE_RO(name)	\
-	struct static_key_false name __ro_after_init = STATIC_KEY_FALSE_INIT
+	struct static_key_false name __unsafe __ro_after_init = __STATIC_KEY_FALSE_INIT
 
 #define DECLARE_STATIC_KEY_FALSE(name)	\
-	extern struct static_key_false name
+	extern struct static_key_false name __unsafe
 
 #define DEFINE_STATIC_KEY_ARRAY_TRUE(name, count)		\
-	struct static_key_true name[count] = {			\
-		[0 ... (count) - 1] = STATIC_KEY_TRUE_INIT,	\
+	struct static_key_true name __unsafe [count] = {	\
+		[0 ... (count) - 1] = __STATIC_KEY_TRUE_INIT,	\
 	}
 
 #define DEFINE_STATIC_KEY_ARRAY_FALSE(name, count)		\
-	struct static_key_false name[count] = {			\
-		[0 ... (count) - 1] = STATIC_KEY_FALSE_INIT,	\
+	struct static_key_false name __unsafe [count] = {	\
+		[0 ... (count) - 1] = __STATIC_KEY_FALSE_INIT,	\
 	}
 
 #define _DEFINE_STATIC_KEY_1(name)	DEFINE_STATIC_KEY_TRUE(name)
@@ -413,13 +415,31 @@ struct static_key_false {
 
 extern bool ____wrong_branch_error(void);
 
+static __always_inline struct static_key *__safec_sk_from_key(struct static_key *k)
+{
+	return k;
+}
+
+static __always_inline struct static_key *__safec_sk_from_true(struct static_key_true *k)
+{
+	return &k->key;
+}
+
+static __always_inline struct static_key *__safec_sk_from_false(struct static_key_false *k)
+{
+	return &k->key;
+}
+
 #define static_key_enabled(x)							\
 ({										\
 	if (!__builtin_types_compatible_p(typeof(*x), struct static_key) &&	\
 	    !__builtin_types_compatible_p(typeof(*x), struct static_key_true) &&\
 	    !__builtin_types_compatible_p(typeof(*x), struct static_key_false))	\
 		____wrong_branch_error();					\
-	static_key_count((struct static_key *)x) > 0;				\
+	static_key_count(_Generic(*(x),						\
+		struct static_key: __safec_sk_from_key,			\
+		struct static_key_true: __safec_sk_from_true,		\
+		struct static_key_false: __safec_sk_from_false)(x)) > 0;\
 })
 
 #ifdef CONFIG_JUMP_LABEL

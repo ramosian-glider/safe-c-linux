@@ -512,26 +512,26 @@ static bool pages_are_mergeable(struct page *a, struct page *b)
  *
  *   In the fist call, sgt_append must by initialized.
  */
+__unsafe static __always_inline struct page *
+sg_page_at(struct page *_Unchecked *pages, unsigned int n_pages, unsigned int idx)
+{
+	struct page *_Unchecked *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct page *_Unchecked *, pages,
+					      (size_t)n_pages * sizeof(*pages));
+
+	return __unsafe_forge_single(struct page *, arr[idx]);
+}
+
 int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
-		struct page **pages, unsigned int n_pages, unsigned int offset,
+		struct page *_Unchecked *pages, unsigned int n_pages, unsigned int offset,
 		unsigned long size, unsigned int max_segment,
 		unsigned int left_pages, gfp_t gfp_mask)
 {
 	unsigned int chunks, cur_page, seg_len, i, prv_len = 0;
+	unsigned int total_pages = n_pages, base = 0;
 	unsigned int added_nents = 0;
 	struct scatterlist *s = sgt_append->prv;
 	struct page *last_pg;
-#ifdef __SAFE_C__
-	struct page *__single *__bidi_indexable pages_arr;
-
-	__unsafe {
-		pages_arr = __unsafe_forge_bidi_indexable(
-			struct page *__single *, pages,
-			(size_t)n_pages * sizeof(*pages));
-	}
-#else
-	struct page **pages_arr = pages;
-#endif
 
 	/*
 	 * The algorithm below requires max_segment to be aligned to PAGE_SIZE
@@ -553,14 +553,16 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 		/* Merge contiguous pages into the last SG */
 		prv_len = sgt_append->prv->length;
 		next_pfn = (sg_phys(sgt_append->prv) + prv_len) / PAGE_SIZE;
-		if (page_to_pfn(pages_arr[0]) == next_pfn) {
+		if (page_to_pfn(sg_page_at(pages, total_pages, base)) == next_pfn) {
 			last_pg = pfn_to_page(next_pfn - 1);
-			while (n_pages && pages_are_mergeable(pages_arr[0], last_pg)) {
+			while (n_pages &&
+			       pages_are_mergeable(sg_page_at(pages, total_pages, base),
+						   last_pg)) {
 				if (sgt_append->prv->length + PAGE_SIZE > max_segment)
 					break;
 				sgt_append->prv->length += PAGE_SIZE;
-				last_pg = pages_arr[0];
-				pages_arr++;
+				last_pg = sg_page_at(pages, total_pages, base);
+				base++;
 				n_pages--;
 			}
 			if (!n_pages)
@@ -574,7 +576,8 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 	for (i = 1; i < n_pages; i++) {
 		seg_len += PAGE_SIZE;
 		if (seg_len >= max_segment ||
-		    !pages_are_mergeable(pages_arr[i], pages_arr[i - 1])) {
+		    !pages_are_mergeable(sg_page_at(pages, total_pages, base + i),
+					 sg_page_at(pages, total_pages, base + i - 1))) {
 			chunks++;
 			seg_len = 0;
 		}
@@ -590,7 +593,8 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 		for (j = cur_page + 1; j < n_pages; j++) {
 			seg_len += PAGE_SIZE;
 			if (seg_len >= max_segment ||
-			    !pages_are_mergeable(pages_arr[j], pages_arr[j - 1]))
+			    !pages_are_mergeable(sg_page_at(pages, total_pages, base + j),
+						 sg_page_at(pages, total_pages, base + j - 1)))
 				break;
 		}
 
@@ -607,7 +611,7 @@ int sg_alloc_append_table_from_pages(struct sg_append_table *sgt_append,
 			return PTR_ERR(s);
 		}
 		chunk_size = ((j - cur_page) << PAGE_SHIFT) - offset;
-		sg_set_page(s, pages_arr[cur_page],
+		sg_set_page(s, sg_page_at(pages, total_pages, base + cur_page),
 			    min_t(unsigned long, size, chunk_size), offset);
 		added_nents++;
 		size -= chunk_size;
@@ -647,7 +651,7 @@ EXPORT_SYMBOL(sg_alloc_append_table_from_pages);
  *  Returns:
  *   0 on success, negative error on failure
  */
-int sg_alloc_table_from_pages_segment(struct sg_table *sgt, struct page **pages,
+int sg_alloc_table_from_pages_segment(struct sg_table *sgt, struct page *_Unchecked *pages,
 				unsigned int n_pages, unsigned int offset,
 				unsigned long size, unsigned int max_segment,
 				gfp_t gfp_mask)
@@ -1541,12 +1545,19 @@ static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
 	ssize_t ret = 0;
 	size_t offset = iter->iov_offset;
 
-	BUG_ON(!folioq);
+	if (!folioq) {
+		BUG();
+		return 0;
+	}
 
 	if (slot >= folioq_nr_slots(folioq)) {
-		folioq = folioq->next;
-		if (WARN_ON_ONCE(!folioq))
+		const struct folio_queue *__safec_nullable next = folioq->next;
+
+		if (!next) {
+			WARN_ON_ONCE(1);
 			return 0;
+		}
+		folioq = next;
 		slot = 0;
 	}
 
@@ -1569,11 +1580,14 @@ static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
 			offset = 0;
 			slot++;
 			if (slot >= folioq_nr_slots(folioq)) {
-				if (!folioq->next) {
+				const struct folio_queue *__safec_nullable next =
+					folioq->next;
+
+				if (!next) {
 					WARN_ON_ONCE(ret < iter_count);
 					break;
 				}
-				folioq = folioq->next;
+				folioq = next;
 				slot = 0;
 			}
 		}
@@ -1720,7 +1734,9 @@ ssize_t extract_iter_to_sg(struct iov_iter *iter, size_t maxsize,
 		return extract_xarray_to_sg(iter, maxsize, sgtable, sg_max,
 					    extraction_flags);
 	default:
-		pr_err("%s(%u) unsupported\n", __func__, iov_iter_type(iter));
+		pr_err("%s(%u) unsupported\n",
+		       (const char *__null_terminated)__func__,
+		       iov_iter_type(iter));
 		WARN_ON_ONCE(1);
 		return -EIO;
 	}

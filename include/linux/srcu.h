@@ -104,9 +104,53 @@ int init_srcu_struct_atomic(struct srcu_struct *ssp);
 						// Flavors requiring synchronize_rcu()
 						// instead of smp_mb().
 void __srcu_read_unlock(struct srcu_struct *ssp, int idx) __releases_shared(ssp);
+void synchronize_srcu(struct srcu_struct *ssp);
 
 #ifdef CONFIG_TINY_SRCU
 #include <linux/srcutiny.h>
+#ifdef __SAFE_C__
+__unsafe static __always_inline int __safec_tiny_srcu_read_lock(struct srcu_struct *ssp)
+	__acquires_shared(ssp)
+{
+	return __srcu_read_lock(ssp);
+}
+
+__unsafe static __always_inline struct srcu_ctr __percpu *
+__safec_tiny_srcu_read_lock_fast(struct srcu_struct *ssp)
+	__acquires_shared(ssp)
+{
+	return __srcu_read_lock_fast(ssp);
+}
+
+__unsafe static __always_inline void
+__safec_tiny_srcu_read_unlock_fast(struct srcu_struct *ssp,
+				   struct srcu_ctr __percpu *scp)
+	__releases_shared(ssp)
+{
+	__srcu_read_unlock_fast(ssp, scp);
+}
+
+__unsafe static __always_inline struct srcu_ctr __percpu *
+__safec_tiny_srcu_read_lock_fast_updown(struct srcu_struct *ssp)
+	__acquires_shared(ssp)
+{
+	return __srcu_read_lock_fast_updown(ssp);
+}
+
+__unsafe static __always_inline void
+__safec_tiny_srcu_read_unlock_fast_updown(struct srcu_struct *ssp,
+					  struct srcu_ctr __percpu *scp)
+	__releases_shared(ssp)
+{
+	__srcu_read_unlock_fast_updown(ssp, scp);
+}
+
+#define __srcu_read_lock(ssp) __safec_tiny_srcu_read_lock(ssp)
+#define __srcu_read_lock_fast(ssp) __safec_tiny_srcu_read_lock_fast(ssp)
+#define __srcu_read_unlock_fast(ssp, scp) __safec_tiny_srcu_read_unlock_fast(ssp, scp)
+#define __srcu_read_lock_fast_updown(ssp) __safec_tiny_srcu_read_lock_fast_updown(ssp)
+#define __srcu_read_unlock_fast_updown(ssp, scp) __safec_tiny_srcu_read_unlock_fast_updown(ssp, scp)
+#endif /* __SAFE_C__ */
 #elif defined(CONFIG_TREE_SRCU)
 #include <linux/srcutree.h>
 #else
@@ -116,7 +160,6 @@ void __srcu_read_unlock(struct srcu_struct *ssp, int idx) __releases_shared(ssp)
 void call_srcu(struct srcu_struct *ssp, struct rcu_head *head,
 		void (*func)(struct rcu_head *head));
 void cleanup_srcu_struct(struct srcu_struct *ssp);
-void synchronize_srcu(struct srcu_struct *ssp);
 void synchronize_srcu_atomic(struct srcu_struct *ssp);
 
 /**
@@ -132,7 +175,7 @@ void synchronize_srcu_atomic(struct srcu_struct *ssp);
  * Note that this function blocks, and that the caller must prevent any
  * other updates to @list.
  */
-static inline void list_splice_init_srcu(struct list_head *list,
+__unsafe static inline void list_splice_init_srcu(struct list_head *list,
 					 struct list_head *head,
 					 struct srcu_struct *ssp)
 {
@@ -611,7 +654,11 @@ static inline void srcu_read_unlock_atomic(struct srcu_struct *ssp, int idx)
 	__srcu_read_unlock(ssp, idx);
 	if (in_task())
 		non_block_end();
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 }
 
 /**
@@ -751,6 +798,67 @@ DEFINE_LOCK_GUARD_1(srcu, struct srcu_struct,
 DECLARE_LOCK_GUARD_1_ATTRS(srcu, __acquires_shared(_T), __releases_shared(*(struct srcu_struct **)_T))
 #define class_srcu_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(srcu, _T)
 
+#ifdef __SAFE_C__
+static __always_inline unsigned long
+__safec_srcu_read_lock_fast(struct srcu_struct *ssp)
+{
+	return (unsigned long)(__force uintptr_t)srcu_read_lock_fast(ssp);
+}
+
+__unsafe static __always_inline void
+__safec_srcu_read_unlock_fast(struct srcu_struct *ssp, unsigned long scp)
+{
+	srcu_read_unlock_fast(ssp,
+		__unsafe_forge_single(struct srcu_ctr __percpu *, scp));
+}
+
+static __always_inline unsigned long
+__safec_srcu_read_lock_fast_notrace(struct srcu_struct *ssp)
+{
+	return (unsigned long)(__force uintptr_t)srcu_read_lock_fast_notrace(ssp);
+}
+
+__unsafe static __always_inline void
+__safec_srcu_read_unlock_fast_notrace(struct srcu_struct *ssp, unsigned long scp)
+{
+	srcu_read_unlock_fast_notrace(ssp,
+		__unsafe_forge_single(struct srcu_ctr __percpu *, scp));
+}
+
+static __always_inline unsigned long
+__safec_srcu_read_lock_fast_updown(struct srcu_struct *ssp)
+{
+	return (unsigned long)(__force uintptr_t)srcu_read_lock_fast_updown(ssp);
+}
+
+__unsafe static __always_inline void
+__safec_srcu_read_unlock_fast_updown(struct srcu_struct *ssp, unsigned long scp)
+{
+	srcu_read_unlock_fast_updown(ssp,
+		__unsafe_forge_single(struct srcu_ctr __percpu *, scp));
+}
+
+DEFINE_LOCK_GUARD_1(srcu_fast, struct srcu_struct,
+		    _T->scp = __safec_srcu_read_lock_fast(_T->lock),
+		    __safec_srcu_read_unlock_fast(_T->lock, _T->scp),
+		    unsigned long scp)
+DECLARE_LOCK_GUARD_1_ATTRS(srcu_fast, __acquires_shared(_T), __releases_shared(*(struct srcu_struct **)_T))
+#define class_srcu_fast_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(srcu_fast, _T)
+
+DEFINE_LOCK_GUARD_1(srcu_fast_notrace, struct srcu_struct,
+		    _T->scp = __safec_srcu_read_lock_fast_notrace(_T->lock),
+		    __safec_srcu_read_unlock_fast_notrace(_T->lock, _T->scp),
+		    unsigned long scp)
+DECLARE_LOCK_GUARD_1_ATTRS(srcu_fast_notrace, __acquires_shared(_T), __releases_shared(*(struct srcu_struct **)_T))
+#define class_srcu_fast_notrace_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(srcu_fast_notrace, _T)
+
+DEFINE_LOCK_GUARD_1(srcu_fast_updown, struct srcu_struct,
+		    _T->scp = __safec_srcu_read_lock_fast_updown(_T->lock),
+		    __safec_srcu_read_unlock_fast_updown(_T->lock, _T->scp),
+		    unsigned long scp)
+DECLARE_LOCK_GUARD_1_ATTRS(srcu_fast_updown, __acquires_shared(_T), __releases_shared(*(struct srcu_struct **)_T))
+#define class_srcu_fast_updown_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(srcu_fast_updown, _T)
+#else
 DEFINE_LOCK_GUARD_1(srcu_fast, struct srcu_struct,
 		    _T->scp = srcu_read_lock_fast(_T->lock),
 		    srcu_read_unlock_fast(_T->lock, _T->scp),
@@ -771,5 +879,6 @@ DEFINE_LOCK_GUARD_1(srcu_fast_updown, struct srcu_struct,
 		    struct srcu_ctr __percpu *scp)
 DECLARE_LOCK_GUARD_1_ATTRS(srcu_fast_updown, __acquires_shared(_T), __releases_shared(*(struct srcu_struct **)_T))
 #define class_srcu_fast_updown_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(srcu_fast_updown, _T)
+#endif
 
 #endif

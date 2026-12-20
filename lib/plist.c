@@ -70,7 +70,7 @@ static void plist_check_head(struct plist_head *head)
  * @node:	&struct plist_node pointer
  * @head:	&struct plist_head pointer
  */
-void plist_add(struct plist_node *node, struct plist_head *head)
+__unsafe void plist_add(struct plist_node *node, struct plist_head *head)
 {
 	struct plist_node *first, *iter, *prev = NULL, *last, *reverse_iter;
 	struct list_head *node_next = &head->node_list;
@@ -119,7 +119,7 @@ ins_node:
  * @node:	&struct plist_node pointer - entry to be removed
  * @head:	&struct plist_head pointer - list head
  */
-void plist_del(struct plist_node *node, struct plist_head *head)
+__unsafe void plist_del(struct plist_node *node, struct plist_head *head)
 {
 	plist_check_head(head);
 
@@ -152,7 +152,7 @@ void plist_del(struct plist_node *node, struct plist_head *head)
  * @node:	&struct plist_node pointer - entry to be moved
  * @head:	&struct plist_head pointer - list head
  */
-void plist_requeue(struct plist_node *node, struct plist_head *head)
+__unsafe void plist_requeue(struct plist_node *node, struct plist_head *head)
 {
 	struct plist_node *iter;
 	struct list_head *node_next = &head->node_list;

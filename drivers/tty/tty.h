@@ -74,7 +74,7 @@ void tty_open_proc_set_tty(struct file *filp, struct tty_struct *tty);
 int tty_signal_session_leader(struct tty_struct *tty, int exit_session);
 void session_clear_tty(struct pid *session);
 void tty_buffer_free_all(struct tty_port *port);
-void tty_buffer_flush(struct tty_struct *tty, struct tty_ldisc *ld);
+void tty_buffer_flush(struct tty_struct *tty, const struct tty_ldisc *__safec_nullable ld);
 void tty_buffer_init(struct tty_port *port);
 void tty_buffer_set_lock_subclass(struct tty_port *port);
 bool tty_buffer_restart_work(struct tty_port *port);
@@ -101,7 +101,7 @@ void tty_ldisc_release(struct tty_struct *tty);
 int __must_check tty_ldisc_init(struct tty_struct *tty);
 void tty_ldisc_deinit(struct tty_struct *tty);
 
-extern int tty_ldisc_autoload;
+__unsafe extern int tty_ldisc_autoload;
 
 /* tty_audit.c */
 #ifdef CONFIG_AUDIT

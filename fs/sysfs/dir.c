@@ -16,11 +16,42 @@
 #include <linux/slab.h>
 #include "sysfs.h"
 
+#ifdef __SAFE_C__
+__unsafe spinlock_t sysfs_symlink_target_lock = __SPIN_LOCK_INITIALIZER(sysfs_symlink_target_lock);
+#else
 DEFINE_SPINLOCK(sysfs_symlink_target_lock);
+#endif
+
+__unsafe static __always_inline void
+__safec_sysfs_free_buf(char *_Owned __safec_nullable buf)
+{
+	kfree((const void *)buf);
+}
+
+__unsafe static __always_inline struct kernfs_node *_Unchecked
+__safec_sysfs_root_kn(void)
+{
+	return sysfs_root_kn;
+}
+
+__unsafe static __always_inline long
+__safec_kn_err(const struct kernfs_node *kn)
+{
+	return IS_ERR(kn) ? PTR_ERR(kn) : 0;
+}
+
+__unsafe static __always_inline struct kernfs_node *
+__safec_sysfs_create_dir_ns(struct kernfs_node *parent, struct kobject *kobj,
+			    kuid_t uid, kgid_t gid,
+			    const struct ns_common *__safec_nullable ns)
+{
+	return kernfs_create_dir_ns(parent, kobject_name(kobj), 0755, uid, gid,
+				    kobj, ns);
+}
 
 void sysfs_warn_dup(struct kernfs_node *parent, const char *name)
 {
-	char *buf;
+	char *_Owned __safec_nullable buf;
 
 	buf = kzalloc(PATH_MAX, GFP_KERNEL);
 	if (buf)
@@ -29,7 +60,7 @@ void sysfs_warn_dup(struct kernfs_node *parent, const char *name)
 	pr_warn("cannot create duplicate filename '%s/%s'\n", buf, name);
 	dump_stack();
 
-	kfree(buf);
+	__safec_sysfs_free_buf(buf);
 }
 
 /**
@@ -47,27 +78,27 @@ int sysfs_create_dir_ns(struct kobject *kobj,
 	if (WARN_ON(!kobj))
 		return -EINVAL;
 
-	if (kobj->parent)
-		parent = kobj->parent->sd;
-	else
-		parent = sysfs_root_kn;
+	if (kobj->parent) {
+		__unsafe { parent = kobj->parent->sd; }
+	} else {
+		__unsafe { parent = __safec_sysfs_root_kn(); }
+	}
 
 	if (!parent)
 		return -ENOENT;
 
 	kobject_get_ownership(kobj, &uid, &gid);
 
-	__unsafe {
-		kn = kernfs_create_dir_ns(parent, kobject_name(kobj), 0755, uid, gid,
-					  kobj, ns);
-	}
-	if (IS_ERR(kn)) {
-		if (PTR_ERR(kn) == -EEXIST) {
+	kn = __safec_sysfs_create_dir_ns(parent, kobj, uid, gid, ns);
+	if (__safec_kn_err(kn)) {
+		long err = __safec_kn_err(kn);
+
+		if (err == -EEXIST) {
 			const char *__safec_null_terminated __safec_nullable kname = kobject_name(kobj);
 
 			sysfs_warn_dup(parent, kname ? kname : "<NULL>");
 		}
-		return PTR_ERR(kn);
+		return err;
 	}
 
 	kobj->sd = kn;
@@ -84,7 +115,9 @@ int sysfs_create_dir_ns(struct kobject *kobj,
  */
 void sysfs_remove_dir(struct kobject *kobj)
 {
-	struct kernfs_node *kn = kobj->sd;
+	struct kernfs_node *__safec_nullable kn;
+
+	__unsafe { kn = kobj->sd; }
 
 	/*
 	 * In general, kobject owner is responsible for ensuring removal
@@ -113,10 +146,11 @@ void sysfs_remove_dir(struct kobject *kobj)
 int sysfs_rename_dir_ns(struct kobject *kobj, const char *new_name,
 			const struct ns_common *__safec_nullable new_ns)
 {
-	struct kernfs_node *__safec_nullable kn = kobj->sd;
+	struct kernfs_node *__safec_nullable kn;
 	struct kernfs_node *parent;
 	int ret;
 
+	__unsafe { kn = kobj->sd; }
 	if (!kn)
 		return -ENOENT;
 	parent = kernfs_get_parent(kn);
@@ -129,16 +163,16 @@ int sysfs_move_dir_ns(struct kobject *kobj,
 		      struct kobject *__safec_nullable new_parent_kobj,
 		      const struct ns_common *__safec_nullable new_ns)
 {
-	struct kernfs_node *__safec_nullable kn = kobj->sd;
+	struct kernfs_node *__safec_nullable kn;
 	struct kernfs_node *__safec_nullable new_parent_sd;
 	struct kernfs_node *new_parent;
 
+	__unsafe { kn = kobj->sd; }
 	if (!kn)
 		return -ENOENT;
-	new_parent_sd = new_parent_kobj ? new_parent_kobj->sd : NULL;
-	new_parent = new_parent_sd ? : sysfs_root_kn;
-
 	__unsafe {
+		new_parent_sd = new_parent_kobj ? new_parent_kobj->sd : NULL;
+		new_parent = new_parent_sd ? : __safec_sysfs_root_kn();
 		return kernfs_rename_ns(kn, new_parent, NULL, new_ns);
 	}
 }
@@ -151,15 +185,18 @@ int sysfs_move_dir_ns(struct kobject *kobj,
 int sysfs_create_mount_point(struct kobject *parent_kobj, const char *name)
 {
 	struct kernfs_node *kn;
-	struct kernfs_node *__safec_nullable parent = parent_kobj->sd;
+	struct kernfs_node *__safec_nullable parent;
 
+	__unsafe { parent = parent_kobj->sd; }
 	if (!parent)
 		return -ENOENT;
 	kn = kernfs_create_empty_dir(parent, name);
-	if (IS_ERR(kn)) {
-		if (PTR_ERR(kn) == -EEXIST)
+	if (__safec_kn_err(kn)) {
+		long err = __safec_kn_err(kn);
+
+		if (err == -EEXIST)
 			sysfs_warn_dup(parent, name);
-		return PTR_ERR(kn);
+		return err;
 	}
 
 	return 0;
@@ -174,8 +211,9 @@ EXPORT_SYMBOL_GPL(sysfs_create_mount_point);
  */
 void sysfs_remove_mount_point(struct kobject *parent_kobj, const char *name)
 {
-	struct kernfs_node *__safec_nullable parent = parent_kobj->sd;
+	struct kernfs_node *__safec_nullable parent;
 
+	__unsafe { parent = parent_kobj->sd; }
 	if (parent)
 		kernfs_remove_by_name_ns(parent, name, NULL);
 }

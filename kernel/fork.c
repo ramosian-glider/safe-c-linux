@@ -753,7 +753,8 @@ void dup_mm_exe_file(struct mm_struct *mm, struct mm_struct *oldmm)
 	 * exe_file already.
 	 */
 	if (exe_file && exe_file_deny_write_access(exe_file))
-		pr_warn_once("exe_file_deny_write_access() failed in %s\n", __func__);
+		pr_warn_once("exe_file_deny_write_access() failed in %s\n",
+			     (const char *__null_terminated)__func__);
 }
 
 #ifdef CONFIG_MMU
@@ -1076,13 +1077,15 @@ void __init fork_init(void)
 	init_task.signal->rlim[RLIMIT_SIGPENDING] =
 		init_task.signal->rlim[RLIMIT_NPROC];
 
-	for (i = 0; i < UCOUNT_COUNTS; i++)
-		init_user_ns.ucount_max[i] = max_threads/2;
+	__unsafe {
+		for (i = 0; i < UCOUNT_COUNTS; i++)
+			init_user_ns.ucount_max[i] = max_threads/2;
 
-	set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_NPROC,      RLIM_INFINITY);
-	set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_MSGQUEUE,   RLIM_INFINITY);
-	set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_SIGPENDING, RLIM_INFINITY);
-	set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_MEMLOCK,    RLIM_INFINITY);
+		set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_NPROC,      RLIM_INFINITY);
+		set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_MSGQUEUE,   RLIM_INFINITY);
+		set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_SIGPENDING, RLIM_INFINITY);
+		set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_MEMLOCK,    RLIM_INFINITY);
+	}
 
 #ifdef CONFIG_VMAP_STACK
 	cpuhp_setup_state(CPUHP_BP_PREPARE_DYN, "fork:vm_stack_cache",
@@ -1866,17 +1869,19 @@ static int copy_fs(u64 clone_flags, struct task_struct *tsk,
 	 * filesystem state, or be started from a non-initial mount
 	 * namespace.
 	 */
-	if (flags & COPY_FS_UMH) {
-		if (clone_flags & (CLONE_NEWNS | CLONE_FS))
-			return -EINVAL;
-		if (current->nsproxy->mnt_ns != &init_mnt_ns)
-			return -EINVAL;
-		fs = userspace_init_fs;
-	} else if (flags & COPY_FS_IDLE) {
-		fs = &init_fs;
-	} else {
-		fs = current->fs;
-		VFS_WARN_ON_ONCE(current->fs != current->real_fs);
+	__unsafe {
+		if (flags & COPY_FS_UMH) {
+			if (clone_flags & (CLONE_NEWNS | CLONE_FS))
+				return -EINVAL;
+			if (current->nsproxy->mnt_ns != &init_mnt_ns)
+				return -EINVAL;
+			fs = userspace_init_fs;
+		} else if (flags & COPY_FS_IDLE) {
+			fs = &init_fs;
+		} else {
+			fs = current->fs;
+			VFS_WARN_ON_ONCE(current->fs != current->real_fs);
+		}
 	}
 
 	if (unlikely(!fs))

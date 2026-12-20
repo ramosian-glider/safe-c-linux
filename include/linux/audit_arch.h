@@ -24,10 +24,10 @@ enum auditsc_class_t {
 extern int audit_classify_compat_syscall(int abi, unsigned int syscall);
 
 /* only for compat system calls */
-extern unsigned int compat_write_class[];
-extern unsigned int compat_read_class[];
-extern unsigned int compat_dir_class[];
-extern unsigned int compat_chattr_class[];
-extern unsigned int compat_signal_class[];
+__unsafe extern unsigned int compat_write_class[];
+__unsafe extern unsigned int compat_read_class[];
+__unsafe extern unsigned int compat_dir_class[];
+__unsafe extern unsigned int compat_chattr_class[];
+__unsafe extern unsigned int compat_signal_class[];
 
 #endif

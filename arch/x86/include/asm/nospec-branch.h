@@ -412,10 +412,10 @@
 
 typedef u8 retpoline_thunk_t[RETPOLINE_THUNK_SIZE];
 typedef u8 its_thunk_t[ITS_THUNK_SIZE];
-extern retpoline_thunk_t __x86_indirect_thunk_array[];
-extern retpoline_thunk_t __x86_indirect_call_thunk_array[];
-extern retpoline_thunk_t __x86_indirect_jump_thunk_array[];
-extern its_thunk_t	 __x86_indirect_its_thunk_array[];
+__unsafe extern retpoline_thunk_t __x86_indirect_thunk_array[];
+__unsafe extern retpoline_thunk_t __x86_indirect_call_thunk_array[];
+__unsafe extern retpoline_thunk_t __x86_indirect_jump_thunk_array[];
+__unsafe extern its_thunk_t	 __x86_indirect_its_thunk_array[];
 
 #ifdef CONFIG_MITIGATION_RETHUNK
 extern void __x86_return_thunk(void);
@@ -460,7 +460,15 @@ extern void bpf_arch_ibpb(void);
 extern void clear_bhb_loop(void);
 #endif
 
+#ifdef __SAFE_C__
+struct safec_x86_return_thunk_hook {
+	void (*fn)(void);
+};
+__unsafe extern struct safec_x86_return_thunk_hook __safec_x86_return_thunk;
+#define x86_return_thunk (__safec_x86_return_thunk.fn)
+#else
 extern void (*x86_return_thunk)(void);
+#endif
 
 extern void __warn_thunk(void);
 
@@ -590,28 +598,24 @@ enum ssb_mitigation {
 	SPEC_STORE_BYPASS_SECCOMP,
 };
 
-static __always_inline
+__unsafe static __always_inline
 void alternative_msr_write(unsigned int msr, u64 val, unsigned int feature)
 {
-	__unsafe {
-		asm volatile(ALTERNATIVE("", "wrmsr", %c[feature])
-			: : "c" (msr),
-			    "a" ((u32)val),
-			    "d" ((u32)(val >> 32)),
-			    [feature] "i" (feature)
-			: "memory");
-	}
+	asm volatile(ALTERNATIVE("", "wrmsr", %c[feature])
+		: : "c" (msr),
+		    "a" ((u32)val),
+		    "d" ((u32)(val >> 32)),
+		    [feature] "i" (feature)
+		: "memory");
 }
 
 DECLARE_PER_CPU(bool, x86_ibpb_exit_to_user);
 
-static inline void indirect_branch_prediction_barrier(void)
+__unsafe static inline void indirect_branch_prediction_barrier(void)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		asm_inline volatile(ALTERNATIVE("", "call write_ibpb", X86_FEATURE_IBPB)
-				    : : : "rax", "rcx", "rdx", "memory");
-	}
+	asm_inline volatile(ALTERNATIVE("", "call write_ibpb", X86_FEATURE_IBPB)
+			    : : : "rax", "rcx", "rdx", "memory");
 #else
 	asm_inline volatile(ALTERNATIVE("", "call write_ibpb", X86_FEATURE_IBPB)
 			    : ASM_CALL_CONSTRAINT
@@ -620,7 +624,7 @@ static inline void indirect_branch_prediction_barrier(void)
 }
 
 /* The Intel SPEC CTRL MSR base value cache */
-extern u64 x86_spec_ctrl_base;
+__unsafe extern u64 x86_spec_ctrl_base;
 DECLARE_PER_CPU(u64, x86_spec_ctrl_current);
 extern void update_spec_ctrl_cond(u64 val);
 extern u64 spec_ctrl_current(void);
@@ -659,7 +663,7 @@ DECLARE_STATIC_KEY_FALSE(cpu_buf_idle_clear);
 
 DECLARE_STATIC_KEY_FALSE(switch_mm_cond_l1d_flush);
 
-extern u16 x86_verw_sel;
+__unsafe extern u16 x86_verw_sel;
 
 #include <asm/segment.h>
 
@@ -670,7 +674,7 @@ extern u16 x86_verw_sel;
  * combination with microcode which triggers a CPU buffer flush when the
  * instruction is executed.
  */
-static __always_inline void x86_clear_cpu_buffers(void)
+__unsafe static __always_inline void x86_clear_cpu_buffers(void)
 {
 	static const u16 ds = __KERNEL_DS;
 
@@ -683,7 +687,7 @@ static __always_inline void x86_clear_cpu_buffers(void)
 	 *
 	 * "cc" clobber is required because VERW modifies ZF.
 	 */
-	__unsafe { asm volatile("verw %[ds]" : : [ds] "m" (ds) : "cc"); }
+	asm volatile("verw %[ds]" : : [ds] "m" (ds) : "cc");
 }
 
 /**

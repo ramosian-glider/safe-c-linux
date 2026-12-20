@@ -27,18 +27,23 @@ static void resource_clip(struct resource *res, resource_size_t start,
 
 static void remove_e820_regions(struct resource *avail)
 {
-	int i;
+	int i, nr_entries;
 	struct e820_entry *entry;
 	u64 e820_start, e820_end;
-	struct resource orig = *avail;
+	struct resource orig;
+
+	__unsafe { orig = *avail; }
 
 	if (!pci_use_e820)
 		return;
 
-	for (i = 0; i < e820_table->nr_entries; i++) {
-		entry = &e820_table->entries[i];
-		e820_start = entry->addr;
-		e820_end = entry->addr + entry->size - 1;
+	__unsafe { nr_entries = e820_table->nr_entries; }
+	for (i = 0; i < nr_entries; i++) {
+		__unsafe {
+			entry = &e820_table->entries[i];
+			e820_start = entry->addr;
+			e820_end = entry->addr + entry->size - 1;
+		}
 
 		resource_clip(avail, e820_start, e820_end);
 		if (orig.start != avail->start || orig.end != avail->end) {
@@ -52,7 +57,7 @@ static void remove_e820_regions(struct resource *avail)
 				 */
 				pr_info("resource: remaining [mem %pa-%pa] available\n",
 					&avail->start, &avail->end);
-			orig = *avail;
+			__unsafe { orig = *avail; }
 		}
 	}
 }

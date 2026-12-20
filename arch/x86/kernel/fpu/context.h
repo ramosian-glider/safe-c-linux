@@ -25,7 +25,7 @@
  */
 static inline void __cpu_invalidate_fpregs_state(void)
 {
-	__this_cpu_write(fpu_fpregs_owner_ctx, NULL);
+	__unsafe { __this_cpu_write(fpu_fpregs_owner_ctx, NULL); }
 }
 
 static inline void __fpu_invalidate_fpregs_state(struct fpu *fpu)
@@ -35,18 +35,21 @@ static inline void __fpu_invalidate_fpregs_state(struct fpu *fpu)
 
 static inline int fpregs_state_valid(struct fpu *fpu, unsigned int cpu)
 {
-	return fpu == this_cpu_read(fpu_fpregs_owner_ctx) && cpu == fpu->last_cpu;
+	bool eq;
+
+	__unsafe { eq = fpu == this_cpu_read(fpu_fpregs_owner_ctx); }
+	return eq && cpu == fpu->last_cpu;
 }
 
 static inline void fpregs_deactivate(struct fpu *fpu)
 {
-	__this_cpu_write(fpu_fpregs_owner_ctx, NULL);
+	__unsafe { __this_cpu_write(fpu_fpregs_owner_ctx, NULL); }
 	trace_x86_fpu_regs_deactivated(fpu);
 }
 
 static inline void fpregs_activate(struct fpu *fpu)
 {
-	__this_cpu_write(fpu_fpregs_owner_ctx, fpu);
+	__unsafe { __this_cpu_write(fpu_fpregs_owner_ctx, fpu); }
 	trace_x86_fpu_regs_activated(fpu);
 }
 

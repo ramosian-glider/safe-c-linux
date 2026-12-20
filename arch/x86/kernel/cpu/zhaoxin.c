@@ -19,6 +19,19 @@
 #define RNG_ENABLED	(1 << 3)
 #define RNG_ENABLE	(1 << 8)	/* MSR_ZHAOXIN_RNG */
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline void
+zhaoxin_set_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_cap(c, bit);
+}
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
+
 static void init_zhaoxin_cap(struct cpuinfo_x86 *c)
 {
 	u64 msr;
@@ -51,17 +64,17 @@ static void init_zhaoxin_cap(struct cpuinfo_x86 *c)
 	}
 
 	if (c->x86 >= 0x6)
-		set_cpu_cap(c, X86_FEATURE_REP_GOOD);
+		zhaoxin_set_cpu_cap(c, X86_FEATURE_REP_GOOD);
 }
 
 static void early_init_zhaoxin(struct cpuinfo_x86 *c)
 {
 	if (c->x86 >= 0x6)
-		set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
+		zhaoxin_set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
 
 	if (c->x86_power & (1 << 8)) {
-		set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
-		set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC);
+		zhaoxin_set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
+		zhaoxin_set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC);
 	}
 }
 
@@ -79,13 +92,13 @@ static void init_zhaoxin(struct cpuinfo_x86 *c)
 		 * Counters(eax[15:8]) should be greater than 1;
 		 */
 		if ((eax & 0xff) && (((eax >> 8) & 0xff) > 1))
-			set_cpu_cap(c, X86_FEATURE_ARCH_PERFMON);
+			zhaoxin_set_cpu_cap(c, X86_FEATURE_ARCH_PERFMON);
 	}
 
 	if (c->x86 >= 0x6)
 		init_zhaoxin_cap(c);
 #ifdef CONFIG_X86_64
-	set_cpu_cap(c, X86_FEATURE_LFENCE_RDTSC);
+	zhaoxin_set_cpu_cap(c, X86_FEATURE_LFENCE_RDTSC);
 #endif
 
 	init_ia32_feat_ctl(c);
@@ -110,4 +123,12 @@ static const struct cpu_dev zhaoxin_cpu_dev = {
 	.c_x86_vendor	= X86_VENDOR_ZHAOXIN,
 };
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct cpu_dev *_Unchecked dev;
+} __cpu_dev_zhaoxin_cpu_dev __used __section(".x86_cpu_dev.init") = {
+	&zhaoxin_cpu_dev,
+};
+#else
 cpu_dev_register(zhaoxin_cpu_dev);
+#endif

@@ -112,7 +112,7 @@ static int is_setting_trap_flag(struct task_struct *child, struct pt_regs *regs)
  */
 static int enable_single_step(struct task_struct *child)
 {
-	struct pt_regs *regs = task_pt_regs(child);
+	struct pt_regs *regs;
 	unsigned long oflags;
 
 	/*
@@ -126,7 +126,7 @@ static int enable_single_step(struct task_struct *child)
 	 * already set and our bookkeeping is fine.
 	 */
 	if (unlikely(test_tsk_thread_flag(child, TIF_SINGLESTEP)))
-		regs->flags |= X86_EFLAGS_TF;
+		task_pt_regs(child)->flags |= X86_EFLAGS_TF;
 
 	/*
 	 * Always set TIF_SINGLESTEP.  This will also
@@ -140,6 +140,7 @@ static int enable_single_step(struct task_struct *child)
 	 */
 	set_task_syscall_work(child, SYSCALL_EXIT_TRAP);
 
+	regs = task_pt_regs(child);
 	oflags = regs->flags;
 
 	/* Set TF on the kernel stack.. */
@@ -171,6 +172,11 @@ static int enable_single_step(struct task_struct *child)
 	return 1;
 }
 
+__unsafe static inline bool __safec_is_current(const struct task_struct *task)
+{
+	return task == current;
+}
+
 void set_task_blockstep(struct task_struct *task, bool on)
 {
 	unsigned long debugctl;
@@ -193,7 +199,7 @@ void set_task_blockstep(struct task_struct *task, bool on)
 		debugctl &= ~DEBUGCTLMSR_BTF;
 		clear_tsk_thread_flag(task, TIF_BLOCKSTEP);
 	}
-	if (task == current)
+	if (__safec_is_current(task))
 		update_debugctlmsr(debugctl);
 	local_irq_enable();
 }

@@ -79,10 +79,17 @@ static inline int __get_task_ioprio(struct task_struct *p)
 }
 #endif /* CONFIG_BLOCK */
 
+#ifdef __SAFE_C__
+__unsafe static inline int get_current_ioprio(void)
+{
+	return __get_task_ioprio(current);
+}
+#else
 static inline int get_current_ioprio(void)
 {
 	return __get_task_ioprio(current);
 }
+#endif
 
 extern int set_task_ioprio(struct task_struct *task, int ioprio);
 

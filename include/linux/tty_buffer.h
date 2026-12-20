@@ -7,6 +7,20 @@
 #include <linux/mutex.h>
 #include <linux/workqueue.h>
 
+/*
+ * When a break, frame error, or parity error happens, these codes are
+ * stuffed into the flags buffer.
+ */
+#define TTY_NORMAL	0
+#define TTY_BREAK	1
+#define TTY_FRAME	2
+#define TTY_PARITY	3
+#define TTY_OVERRUN	4
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct tty_buffer {
 	union {
 		struct tty_buffer *next;
@@ -72,15 +86,5 @@ struct tty_bufhead {
 	int		   mem_limit;
 	struct tty_buffer *tail;	/* Active buffer */
 };
-
-/*
- * When a break, frame error, or parity error happens, these codes are
- * stuffed into the flags buffer.
- */
-#define TTY_NORMAL	0
-#define TTY_BREAK	1
-#define TTY_FRAME	2
-#define TTY_PARITY	3
-#define TTY_OVERRUN	4
 
 #endif

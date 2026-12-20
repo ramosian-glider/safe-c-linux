@@ -306,15 +306,7 @@ static inline void mpol_rebind_mm(struct mm_struct *mm, nodemask_t *new)
 {
 }
 
-static inline int huge_node(struct vm_area_struct *vma,
-				unsigned long addr, gfp_t gfp_flags,
-				struct mempolicy *__safec_nullable *mpol,
-				nodemask_t *__safec_nullable *nodemask)
-{
-	*mpol = NULL;
-	*nodemask = NULL;
-	return 0;
-}
+/* huge_node moved below under safe_c legacy mode. */
 
 static inline bool init_nodemask_of_mempolicy(nodemask_t *m)
 {
@@ -331,12 +323,7 @@ static inline void check_highest_zone(int k)
 {
 }
 
-#ifdef CONFIG_TMPFS
-static inline int mpol_parse_str(char *str, struct mempolicy **mpol)
-{
-	return 1;	/* error */
-}
-#endif
+/* mpol_parse_str moved below under safe_c legacy mode. */
 
 static inline int mpol_misplaced(struct folio *folio,
 				 struct vm_fault *vmf,
@@ -355,4 +342,26 @@ static inline bool mpol_is_preferred_many(struct mempolicy *pol)
 }
 
 #endif /* CONFIG_NUMA */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+#ifndef CONFIG_NUMA
+static inline int huge_node(struct vm_area_struct *vma,
+				unsigned long addr, gfp_t gfp_flags,
+				struct mempolicy *__safec_nullable *mpol,
+				nodemask_t *__safec_nullable *nodemask)
+{
+	*mpol = NULL;
+	*nodemask = NULL;
+	return 0;
+}
+
+#ifdef CONFIG_TMPFS
+static inline int mpol_parse_str(char *str, struct mempolicy **mpol)
+{
+	return 1;	/* error */
+}
+#endif
+#endif /* !CONFIG_NUMA */
 #endif

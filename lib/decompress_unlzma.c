@@ -41,11 +41,9 @@
 #define	MIN(a, b) (((a) < (b)) ? (a) : (b))
 #endif
 
-static void INIT _lzma_error(void (*error)(char *x), const char *msg)
+__unsafe static void INIT _lzma_error(void (*error)(char *x), const char *msg)
 {
-	__unsafe {
-		error(__unsafe_forge_single(char *, msg));
-	}
+	error(__unsafe_forge_single(char *, msg));
 }
 
 static long long INIT read_int(unsigned char *ptr, int size)
@@ -83,9 +81,9 @@ static long long INIT read_int(unsigned char *ptr, int size)
 
 struct rc {
 	long (*fill)(void*, unsigned long);
-	uint8_t *__unsafe_indexable ptr;
-	uint8_t *__unsafe_indexable buffer;
-	uint8_t *__unsafe_indexable buffer_end;
+	uint8_t *_Unchecked __unsafe_indexable __safec_nullable ptr;
+	uint8_t *_Unchecked __unsafe_indexable __safec_nullable buffer;
+	uint8_t *_Unchecked __unsafe_indexable __safec_nullable buffer_end;
 	long buffer_size;
 	uint32_t code;
 	uint32_t range;
@@ -105,24 +103,14 @@ static long INIT nofill(void *buffer, unsigned long len)
 }
 
 /* Called twice: once at startup and once in rc_normalize() */
-static void INIT rc_read(struct rc *rc)
+__unsafe static void INIT rc_read(struct rc *rc)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		rc->buffer_size = rc->fill(__unsafe_forge_single(char *, rc->buffer),
-					   LZMA_IOBUF_SIZE);
-		if (rc->buffer_size <= 0)
-			_lzma_error(rc->error, "unexpected EOF");
-		rc->ptr = rc->buffer;
-		rc->buffer_end = rc->buffer + rc->buffer_size;
-	}
-#else
-	rc->buffer_size = rc->fill((char *)rc->buffer, LZMA_IOBUF_SIZE);
+	rc->buffer_size = rc->fill(__unsafe_forge_single(char *, rc->buffer),
+				   LZMA_IOBUF_SIZE);
 	if (rc->buffer_size <= 0)
-		rc->error("unexpected EOF");
+		_lzma_error(rc->error, "unexpected EOF");
 	rc->ptr = rc->buffer;
 	rc->buffer_end = rc->buffer + rc->buffer_size;
-#endif
 }
 
 /* Called once */
@@ -338,13 +326,13 @@ struct lzma_header {
 
 
 struct writer {
-	uint8_t *__unsafe_indexable buffer;
+	uint8_t *_Unchecked __unsafe_indexable __safec_nullable buffer;
 	uint8_t previous_byte;
 	size_t buffer_pos;
 	int bufsize;
 	size_t global_pos;
 	long (*flush)(void*, unsigned long);
-	struct lzma_header *header;
+	struct lzma_header *_Unchecked __safec_nullable header;
 };
 
 struct cstate {
@@ -378,9 +366,8 @@ static inline uint8_t INIT peek_old_byte(struct writer *wr,
 
 }
 
-static inline int INIT write_byte(struct writer *wr, uint8_t byte)
+__unsafe static inline int INIT __safec_lzma_write_byte(struct writer *wr, uint8_t byte)
 {
-	__unsafe {
 	wr->buffer[wr->buffer_pos++] = wr->previous_byte = byte;
 	if (wr->flush && wr->buffer_pos == wr->header->dict_size) {
 		wr->buffer_pos = 0;
@@ -390,8 +377,12 @@ static inline int INIT write_byte(struct writer *wr, uint8_t byte)
 				!= wr->header->dict_size)
 			return -1;
 	}
-	}
 	return 0;
+}
+
+static inline int INIT write_byte(struct writer *wr, uint8_t byte)
+{
+	return __safec_lzma_write_byte(wr, byte);
 }
 
 
@@ -403,11 +394,16 @@ static inline int INIT copy_byte(struct writer *wr, uint32_t offs)
 static inline int INIT copy_bytes(struct writer *wr,
 					 uint32_t rep0, int len)
 {
+	size_t dst_size;
+
+	__unsafe {
+		dst_size = wr->header->dst_size;
+	}
 	do {
 		if (copy_byte(wr, rep0))
 			return -1;
 		len--;
-	} while (len != 0 && wr->buffer_pos < wr->header->dst_size);
+	} while (len != 0 && wr->buffer_pos < dst_size);
 
 	return len;
 }
@@ -611,6 +607,97 @@ static inline int INIT process_bit1(struct writer *wr, struct rc *rc,
 
 
 
+#ifdef __SAFE_C__
+__unsafe static inline void __safec_unlzma_read_header(struct rc *rc,
+						       struct lzma_header *header)
+{
+	int i;
+
+	for (i = 0; i < sizeof(*header); i++) {
+		if (rc->ptr >= rc->buffer_end)
+			rc_read(rc);
+		((unsigned char *__unsafe_indexable)header)[i] = *rc->ptr++;
+	}
+}
+
+static inline void __safec_unlzma_set_outbuf(struct writer *wr,
+					     unsigned char *output)
+{
+	wr->buffer = output;
+}
+
+__unsafe static inline void __safec_unlzma_alloc_outbuf(struct writer *wr)
+{
+	wr->buffer = large_malloc(wr->bufsize);
+}
+
+__unsafe static inline uint16_t *_Unchecked __unsafe_indexable __safec_nullable
+__safec_unlzma_alloc_probs(int num_probs)
+{
+	return (uint16_t *)large_malloc(num_probs * sizeof(uint16_t));
+}
+
+__unsafe static inline void
+__safec_unlzma_init_probs(uint16_t *_Unchecked __unsafe_indexable p, int num_probs)
+{
+	int i;
+
+	for (i = 0; i < num_probs; i++)
+		p[i] = (1 << RC_MODEL_TOTAL_BITS) >> 1;
+}
+
+static inline int INIT
+__safec_unlzma_decode_step(struct writer *wr, struct rc *rc,
+			   struct cstate *cst,
+			   uint16_t *_Unchecked __unsafe_indexable p,
+			   int pos_state, int lc, uint32_t literal_pos_mask)
+{
+	__unsafe {
+		uint16_t *__unsafe_indexable prob =
+			p + LZMA_IS_MATCH + (cst->state << LZMA_NUM_POS_BITS_MAX) + pos_state;
+
+		if (rc_is_bit_0(rc, prob)) {
+			if (process_bit0(wr, rc, cst, p, pos_state, prob,
+					 lc, literal_pos_mask))
+				return -1;
+		} else {
+			if (process_bit1(wr, rc, cst, p, pos_state, prob))
+				return -1;
+			if (cst->rep0 == 0)
+				return 1;
+		}
+	}
+	return 0;
+}
+
+__unsafe static inline int __safec_unlzma_finish(struct writer *wr, struct rc *rc, long *__safec_nullable posp)
+{
+	if (posp)
+		*posp = rc->ptr - rc->buffer;
+	if (!wr->flush || wr->flush(__unsafe_forge_single(void *, wr->buffer),
+				    wr->buffer_pos) == wr->buffer_pos)
+		return 0;
+	return -1;
+}
+
+__unsafe static inline void __safec_unlzma_free_probs(uint16_t *_Unchecked __unsafe_indexable p)
+{
+	large_free(__unsafe_forge_single(void *, p));
+}
+
+__unsafe static inline void __safec_unlzma_free_outbuf(struct writer *wr)
+{
+	large_free(__unsafe_forge_single(void *, wr->buffer));
+}
+
+__unsafe static inline void
+__safec_unlzma_free_inbuf(unsigned char *__safec_nullable _Owned p)
+{
+	if (p)
+		free(p);
+}
+#endif
+
 STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 			      long (*fill)(void*, unsigned long),
 			      long (*flush)(void*, unsigned long),
@@ -623,25 +710,16 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	int lc, pb, lp;
 	uint32_t pos_state_mask;
 	uint32_t literal_pos_mask;
-	uint16_t *p;
+	uint16_t *_Unchecked __unsafe_indexable __safec_nullable p;
 	int num_probs;
 	struct rc rc;
 	int i, mi;
 	struct writer wr;
 	struct cstate cst;
-	unsigned char *inbuf;
+	unsigned char *__safec_nullable _Owned alloc_inbuf = NULL;
 	int ret = -1;
 
 	rc.error = error;
-
-	if (buf)
-		inbuf = buf;
-	else
-		inbuf = malloc(LZMA_IOBUF_SIZE);
-	if (!inbuf) {
-		_lzma_error(error, "Could not allocate input buffer");
-		goto exit_0;
-	}
 
 	cst.state = 0;
 	cst.rep0 = cst.rep1 = cst.rep2 = cst.rep3 = 1;
@@ -652,15 +730,26 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	wr.previous_byte = 0;
 	wr.buffer_pos = 0;
 
-	rc_init(&rc, fill, inbuf, in_len);
-
-	for (i = 0; i < sizeof(header); i++) {
-		__unsafe {
-			if (rc.ptr >= rc.buffer_end)
-				rc_read(&rc);
-			((unsigned char *)&header)[i] = *rc.ptr++;
+	if (buf) {
+		rc_init(&rc, fill, buf, in_len);
+	} else {
+		alloc_inbuf = malloc(LZMA_IOBUF_SIZE);
+		if (!alloc_inbuf) {
+			_lzma_error(error, "Could not allocate input buffer");
+			goto exit_0;
 		}
+		rc_init(&rc, fill, alloc_inbuf, in_len);
 	}
+
+#ifdef __SAFE_C__
+	__safec_unlzma_read_header(&rc, &header);
+#else
+	for (i = 0; i < sizeof(header); i++) {
+		if (rc.ptr >= rc.buffer_end)
+			rc_read(&rc);
+		((unsigned char *)&header)[i] = *rc.ptr++;
+	}
+#endif
 
 	if (header.pos >= (9 * 5 * 5)) {
 		_lzma_error(error, "bad header");
@@ -688,37 +777,57 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	if (header.dict_size == 0)
 		header.dict_size = 1;
 
-	__unsafe {
+#ifdef __SAFE_C__
+	if (output)
+		__safec_unlzma_set_outbuf(&wr, output);
+	else {
+		wr.bufsize = MIN(header.dst_size, header.dict_size);
+		__safec_unlzma_alloc_outbuf(&wr);
+	}
+#else
 	if (output)
 		wr.buffer = output;
 	else {
 		wr.bufsize = MIN(header.dst_size, header.dict_size);
 		wr.buffer = large_malloc(wr.bufsize);
 	}
-	}
+#endif
 	if (wr.buffer == NULL)
 		goto exit_1;
 
 	num_probs = LZMA_BASE_SIZE + (LZMA_LIT_SIZE << (lc + lp));
+#ifdef __SAFE_C__
+	p = __safec_unlzma_alloc_probs(num_probs);
+#else
 	p = (uint16_t *) large_malloc(num_probs * sizeof(*p));
+#endif
 	if (p == NULL)
 		goto exit_2;
 	num_probs = LZMA_LITERAL + (LZMA_LIT_SIZE << (lc + lp));
+#ifdef __SAFE_C__
+	__safec_unlzma_init_probs(p, num_probs);
+#else
 	for (i = 0; i < num_probs; i++)
 		p[i] = (1 << RC_MODEL_TOTAL_BITS) >> 1;
+#endif
 
 	rc_init_code(&rc);
 
 	while (get_pos(&wr) < header.dst_size) {
 		int pos_state =	get_pos(&wr) & pos_state_mask;
 #ifdef __SAFE_C__
-		__unsafe {
-		uint16_t *__unsafe_indexable prob = p + LZMA_IS_MATCH +
-			(cst.state << LZMA_NUM_POS_BITS_MAX) + pos_state;
+		int step = __safec_unlzma_decode_step(&wr, &rc, &cst, p,
+						      pos_state, lc,
+						      literal_pos_mask);
+		if (step < 0) {
+			_lzma_error(error, "LZMA data is corrupt");
+			goto exit_3;
+		}
+		if (step > 0)
+			break;
 #else
 		uint16_t *prob = p + LZMA_IS_MATCH +
 			(cst.state << LZMA_NUM_POS_BITS_MAX) + pos_state;
-#endif
 		if (rc_is_bit_0(&rc, prob)) {
 			if (process_bit0(&wr, &rc, &cst, p, pos_state, prob,
 					lc, literal_pos_mask)) {
@@ -733,30 +842,39 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 			if (cst.rep0 == 0)
 				break;
 		}
-#ifdef __SAFE_C__
-		}
 #endif
 		if (rc.buffer_size <= 0)
 			goto exit_3;
 	}
 
-	__unsafe {
+#ifdef __SAFE_C__
+	ret = __safec_unlzma_finish(&wr, &rc, posp);
+#else
 	if (posp)
 		*posp = rc.ptr-rc.buffer;
-	if (!wr.flush || wr.flush(__unsafe_forge_single(void *, wr.buffer),
-				  wr.buffer_pos) == wr.buffer_pos)
+	if (!wr.flush || wr.flush(wr.buffer, wr.buffer_pos) == wr.buffer_pos)
 		ret = 0;
-	}
+#endif
 exit_3:
+#ifdef __SAFE_C__
+	__safec_unlzma_free_probs(p);
+#else
 	large_free(p);
+#endif
 exit_2:
 	if (!output)
-		__unsafe {
-			large_free(__unsafe_forge_single(void *, wr.buffer));
-		}
+#ifdef __SAFE_C__
+		__safec_unlzma_free_outbuf(&wr);
+#else
+		large_free(wr.buffer);
+#endif
 exit_1:
-	if (!buf)
-		free(inbuf);
+#ifdef __SAFE_C__
+	__safec_unlzma_free_inbuf(alloc_inbuf);
+#else
+	if (alloc_inbuf)
+		free(alloc_inbuf);
+#endif
 exit_0:
 	return ret;
 }

@@ -9,7 +9,7 @@
 static inline int kallsyms_for_perf(void)
 {
 #ifdef CONFIG_PERF_EVENTS
-	extern int sysctl_perf_event_paranoid;
+	__unsafe extern int sysctl_perf_event_paranoid;
 
 	if (sysctl_perf_event_paranoid <= 1)
 		return 1;

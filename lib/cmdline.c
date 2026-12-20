@@ -21,45 +21,162 @@
  *	the values[M, M+1, ..., N] into the ints array in get_options.
  */
 
-#ifdef __SAFE_C__
+struct cmdline_endp {
+	char *_Unchecked __safec_nullable ptr;
+};
+
+__unsafe static __always_inline char *__null_terminated
+cmdline_read_str(char *_Unchecked *str)
+{
+	return __unsafe_forge_null_terminated(char *, *str);
+}
+
+__unsafe static __always_inline const char *__null_terminated __safec_nullable
+cmdline_read_cstr_nullable(char *_Unchecked *str)
+{
+	return __unsafe_forge_null_terminated(const char *__safec_nullable, *str);
+}
+
+__unsafe static __always_inline void
+cmdline_write_nt(char *_Unchecked *str, const char *__null_terminated p)
+{
+	*str = __unsafe_forge_single(char *, p);
+}
+
+__unsafe static __always_inline void
+cmdline_write_nt_next(char *_Unchecked *str, char *__null_terminated p)
+{
+	*str = __unsafe_forge_single(char *, (char *__unsafe_indexable)p + 1);
+}
+
+__unsafe static __always_inline void
+cmdline_write_bidi(char *_Unchecked *str, char *__bidi_indexable p)
+{
+	*str = __unsafe_forge_single(char *, p);
+}
+
+__unsafe static __always_inline void
+cmdline_write_str_null(char *_Unchecked *str)
+{
+	*str = __unsafe_forge_single(char *, 0);
+}
+
+__unsafe static __always_inline void
+cmdline_inc_str(char *_Unchecked *str)
+{
+	char *__null_terminated s =
+		__unsafe_forge_null_terminated(char *, *str);
+
+	*str = __unsafe_forge_single(char *, (char *__unsafe_indexable)s + 1);
+}
+
+__unsafe static __always_inline int *__bidi_indexable
+cmdline_forge_int_arr(int *pint, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(int *, pint, count * sizeof(int));
+}
+
+__unsafe static __always_inline long
+cmdline_simple_strtol(const char *__null_terminated s)
+{
+	return simple_strtol(s, NULL, 0);
+}
+
+__unsafe static __always_inline unsigned long long
+cmdline_simple_strtoull(const char *__null_terminated p,
+			struct cmdline_endp *end)
+{
+	char *__single endp = NULL;
+	unsigned long long ret = simple_strtoull(p, &endp, 0);
+
+	end->ptr = endp;
+	return ret;
+}
+
+__unsafe static __always_inline char *__null_terminated
+cmdline_endp_get(const struct cmdline_endp *end)
+{
+	return __unsafe_forge_null_terminated(char *, end->ptr);
+}
+
+__unsafe static __always_inline char *__null_terminated
+cmdline_nt_next(char *__null_terminated p)
+{
+	return __unsafe_forge_null_terminated(char *,
+					      (char *__unsafe_indexable)p + 1);
+}
+
+__unsafe static __always_inline int *
+cmdline_pint_at(int *__safec_counted_by(nints) ints, int nints, int i,
+		bool validate)
+{
+	return validate ? __unsafe_forge_single(int *, ints) : &ints[i];
+}
+
+__unsafe static __always_inline char *__single _Unchecked
+cmdline_to_unchecked(const char *str)
+{
+	return __unsafe_forge_single(char *, str);
+}
+
+__unsafe static __always_inline const char *__null_terminated
+cmdline_from_unchecked(const char *orig, char *__single _Unchecked s)
+{
+	(void)orig;
+	return __unsafe_forge_null_terminated(const char *, s);
+}
+
+__unsafe static __always_inline void
+cmdline_set_int0(int *__safec_counted_by(nints) ints, int nints, int val)
+{
+	int *__single i0 = __unsafe_forge_single(int *, ints);
+
+	(void)nints;
+	*i0 = val;
+}
+
+__unsafe static __always_inline char *
+cmdline_ret_char(const char *str)
+{
+	return __unsafe_forge_single(char *, str);
+}
+
+__unsafe static __always_inline char *__bidi_indexable
+cmdline_arg_bidi(char *args)
+{
+	size_t arglen = strlen(__unsafe_forge_null_terminated(const char *,
+							      args)) + 1;
+	(void)arglen;
+	return __unsafe_forge_bidi_indexable(char *, args, arglen);
+}
+
+__unsafe static __always_inline char *
+cmdline_skip_spaces(const char *__bidi_indexable p)
+{
+	return __unsafe_forge_single(
+		char *,
+		skip_spaces(__unsafe_forge_null_terminated(const char *, p)));
+}
+
 static int get_range(char *_Unchecked *str, int *pint, int n)
 {
-	__unsafe {
-		char *__null_terminated s =
-			__unsafe_forge_null_terminated(char *, *str);
-		int *__bidi_indexable p =
-			__unsafe_forge_bidi_indexable(int *, pint,
-						      (n > 0 ? (size_t)n : 1) * sizeof(int));
-		int x, inc_counter, upper_range;
-
-		if (!*s)
-			return -EINVAL;
-		s++;
-		upper_range = simple_strtol(s, NULL, 0);
-		*str = __unsafe_forge_single(char *, s);
-		/* Keep the sign of the result when the difference doesn't fit */
-		if (check_sub_overflow(upper_range, *p, &inc_counter))
-			inc_counter = upper_range < *p ? -1 : INT_MAX;
-		for (x = *p; n && x < upper_range; x++, n--)
-			*p++ = x;
-		return inc_counter;
-	}
-}
-#else
-static int get_range(char **str, int *pint, int n)
-{
+	char *__null_terminated s = cmdline_read_str(str);
+	int *__bidi_indexable p =
+		cmdline_forge_int_arr(pint, n > 0 ? (size_t)n : 1);
 	int x, inc_counter, upper_range;
 
-	(*str)++;
-	upper_range = simple_strtol((*str), NULL, 0);
+	if (!*s)
+		return -EINVAL;
+	s++;
+	upper_range = cmdline_simple_strtol(s);
+	cmdline_inc_str(str);
 	/* Keep the sign of the result when the difference doesn't fit */
-	if (check_sub_overflow(upper_range, *pint, &inc_counter))
-		inc_counter = upper_range < *pint ? -1 : INT_MAX;
-	for (x = *pint; n && x < upper_range; x++, n--)
-		*pint++ = x;
+	if (check_sub_overflow(upper_range, *p, &inc_counter))
+		inc_counter = upper_range < *p ? -1 : INT_MAX;
+	for (x = *p; n && x < upper_range; x++, n--)
+		*p++ = x;
 	return inc_counter;
 }
-#endif
 
 /**
  *	get_option - Parse integer from an option string
@@ -82,38 +199,35 @@ static int get_range(char **str, int *pint, int n)
  *	for the sake of simplification.
  */
 
-#ifdef __SAFE_C__
 int get_option(char *_Unchecked *str, int *pint)
 {
 	const char *__null_terminated __safec_nullable cur;
-	char *__single endp;
+	struct cmdline_endp end = { NULL };
+	char *__null_terminated endp;
 	int value;
 
-	__unsafe {
-		cur = __unsafe_forge_null_terminated(const char *, *str);
-	}
+	bool unchanged;
+
+	cur = cmdline_read_cstr_nullable(str);
 	if (!cur || !(*cur))
 		return 0;
 	{
 		const char *__null_terminated p = cur;
 
 		if (*p == '-')
-			value = -simple_strtoull(++p, &endp, 0);
+			value = -cmdline_simple_strtoull(++p, &end);
 		else
-			value = simple_strtoull(p, &endp, 0);
+			value = cmdline_simple_strtoull(p, &end);
 	}
-	__unsafe {
-		*str = endp;
-	}
+	endp = cmdline_endp_get(&end);
+	unchanged = (cur == endp);
+	cmdline_write_nt(str, endp);
 	if (pint)
 		*pint = value;
-	if (cur == endp)
+	if (unchanged)
 		return 0;
 	if (*endp == ',') {
-		__unsafe {
-			*str = __unsafe_forge_single(
-				char *, (char *__unsafe_indexable)endp + 1);
-		}
+		cmdline_write_nt_next(str, endp);
 		return 2;
 	}
 	if (*endp == '-')
@@ -121,32 +235,6 @@ int get_option(char *_Unchecked *str, int *pint)
 
 	return 1;
 }
-#else
-int get_option(char **str, int *pint)
-{
-	char *cur = *str;
-	int value;
-
-	if (!cur || !(*cur))
-		return 0;
-	if (*cur == '-')
-		value = -simple_strtoull(++cur, str, 0);
-	else
-		value = simple_strtoull(cur, str, 0);
-	if (pint)
-		*pint = value;
-	if (cur == *str)
-		return 0;
-	if (**str == ',') {
-		(*str)++;
-		return 2;
-	}
-	if (**str == '-')
-		return 3;
-
-	return 1;
-}
-#endif
 EXPORT_SYMBOL(get_option);
 
 /**
@@ -180,44 +268,20 @@ char *get_options(const char *str, int nints, int *__safec_counted_by(nints) int
 	int res, i = 1;
 
 	while (i < nints || validate) {
-#ifdef __SAFE_C__
-		int *pint;
-		char *__single _Unchecked s;
+		int *pint = cmdline_pint_at(ints, nints, i, validate);
+		char *__single _Unchecked s = cmdline_to_unchecked(str);
 
-		__unsafe {
-			pint = validate ? __unsafe_forge_single(int *, ints)
-					: &ints[i];
-			s = __unsafe_forge_single(char *, str);
-		}
 		res = get_option(&s, pint);
-		__unsafe {
-			str = __unsafe_forge_null_terminated(const char *, s);
-		}
+		str = cmdline_from_unchecked(str, s);
 		if (res == 0)
 			break;
 		if (res == 3) {
 			int n = validate ? 0 : nints - i;
 			int range_nums;
 
-			__unsafe {
-				s = __unsafe_forge_single(char *, str);
-			}
+			s = cmdline_to_unchecked(str);
 			range_nums = get_range(&s, pint, n);
-			__unsafe {
-				str = __unsafe_forge_null_terminated(const char *, s);
-			}
-#else
-		int *pint = validate ? ints : ints + i;
-
-		res = get_option((char **)&str, pint);
-		if (res == 0)
-			break;
-		if (res == 3) {
-			int n = validate ? 0 : nints - i;
-			int range_nums;
-
-			range_nums = get_range((char **)&str, pint, n);
-#endif
+			str = cmdline_from_unchecked(str, s);
 			if (range_nums < 0)
 				break;
 			/* The range didn't fit, so the array is full */
@@ -239,16 +303,8 @@ char *get_options(const char *str, int nints, int *__safec_counted_by(nints) int
 		if (res == 1)
 			break;
 	}
-#ifdef __SAFE_C__
-	__unsafe {
-		int *__single i0 = __unsafe_forge_single(int *, ints);
-		*i0 = i - 1;
-		return __unsafe_forge_single(char *, str);
-	}
-#else
-	ints[0] = i - 1;
-	return (char *)str;
-#endif
+	cmdline_set_int0(ints, nints, i - 1);
+	return cmdline_ret_char(str);
 }
 EXPORT_SYMBOL(get_options);
 
@@ -266,10 +322,12 @@ EXPORT_SYMBOL(get_options);
 
 unsigned long long memparse(const char *ptr, char *_Unchecked *__safec_nullable retptr)
 {
-	char *__single endptr;	/* local pointer to end of parsed string */
-	unsigned long long ret = simple_strtoull(ptr, &endptr, 0);
+	struct cmdline_endp end = { NULL };
+	char *__null_terminated endptr;	/* local pointer to end of parsed string */
+	unsigned long long ret = cmdline_simple_strtoull(ptr, &end);
 	unsigned int shl = 0;
 
+	endptr = cmdline_endp_get(&end);
 	/* Consume valid suffix even in case of overflow. */
 	switch (*endptr) {
 	case 'E':
@@ -304,21 +362,11 @@ unsigned long long memparse(const char *ptr, char *_Unchecked *__safec_nullable 
 		/* Have valid suffix with preceding number. */
 		if (unlikely(check_shl_overflow(ret, shl, &ret)))
 			ret = ULLONG_MAX;
-#ifdef __SAFE_C__
-		__unsafe {
-			endptr = __unsafe_forge_single(
-				char *, (char *__unsafe_indexable)endptr + 1);
-		}
-#else
-		endptr++;
-#endif
+		endptr = cmdline_nt_next(endptr);
 	}
 
-	if (retptr) {
-		__unsafe {
-			*retptr = endptr;
-		}
-	}
+	if (retptr)
+		cmdline_write_nt(retptr, endptr);
 
 	return ret;
 }
@@ -363,19 +411,11 @@ bool parse_option_str(const char *str, const char *option)
  * You can use " around spaces, but can't escape ".
  * Hyphens and underscores equivalent in parameter names.
  */
-#ifdef __SAFE_C__
 char *next_arg(char *args, char *_Unchecked *param, char *_Unchecked *val)
 {
-	size_t arglen;
-	char *__bidi_indexable p;
+	char *__bidi_indexable p = cmdline_arg_bidi(args);
 	unsigned int i, equals = 0;
 	int in_quote = 0, quoted = 0;
-
-	__unsafe {
-		arglen = strlen(__unsafe_forge_null_terminated(const char *,
-							       args)) + 1;
-		p = __unsafe_forge_bidi_indexable(char *, args, arglen);
-	}
 
 	if (*p == '"') {
 		p++;
@@ -394,23 +434,21 @@ char *next_arg(char *args, char *_Unchecked *param, char *_Unchecked *val)
 			in_quote = !in_quote;
 	}
 
-	__unsafe {
-		*param = __unsafe_forge_single(char *, p);
-		if (!equals) {
-			*val = NULL;
-		} else {
-			char *__bidi_indexable v;
+	cmdline_write_bidi(param, p);
+	if (!equals) {
+		cmdline_write_str_null(val);
+	} else {
+		char *__bidi_indexable v;
 
-			p[equals] = '\0';
-			v = p + equals + 1;
-			/* Don't include quotes in value. */
-			if (*v == '"') {
-				v++;
-				if (p[i - 1] == '"')
-					p[i - 1] = '\0';
-			}
-			*val = __unsafe_forge_single(char *, v);
+		p[equals] = '\0';
+		v = p + equals + 1;
+		/* Don't include quotes in value. */
+		if (*v == '"') {
+			v++;
+			if (p[i - 1] == '"')
+				p[i - 1] = '\0';
 		}
+		cmdline_write_bidi(val, v);
 	}
 	if (quoted && i > 0 && p[i - 1] == '"')
 		p[i - 1] = '\0';
@@ -423,60 +461,6 @@ char *next_arg(char *args, char *_Unchecked *param, char *_Unchecked *val)
 	}
 
 	/* Chew up trailing spaces. */
-	__unsafe {
-		return __unsafe_forge_single(
-			char *,
-			skip_spaces(__unsafe_forge_null_terminated(const char *, p)));
-	}
+	return cmdline_skip_spaces(p);
 }
-#else
-char *next_arg(char *args, char **param, char **val)
-{
-	unsigned int i, equals = 0;
-	int in_quote = 0, quoted = 0;
-
-	if (*args == '"') {
-		args++;
-		in_quote = 1;
-		quoted = 1;
-	}
-
-	for (i = 0; args[i]; i++) {
-		if (isspace(args[i]) && !in_quote)
-			break;
-		if (equals == 0) {
-			if (args[i] == '=')
-				equals = i;
-		}
-		if (args[i] == '"')
-			in_quote = !in_quote;
-	}
-
-	*param = args;
-	if (!equals)
-		*val = NULL;
-	else {
-		args[equals] = '\0';
-		*val = args + equals + 1;
-
-		/* Don't include quotes in value. */
-		if (**val == '"') {
-			(*val)++;
-			if (args[i-1] == '"')
-				args[i-1] = '\0';
-		}
-	}
-	if (quoted && i > 0 && args[i-1] == '"')
-		args[i-1] = '\0';
-
-	if (args[i]) {
-		args[i] = '\0';
-		args += i + 1;
-	} else
-		args += i;
-
-	/* Chew up trailing spaces. */
-	return skip_spaces(args);
-}
-#endif
 EXPORT_SYMBOL(next_arg);

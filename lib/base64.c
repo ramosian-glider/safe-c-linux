@@ -72,6 +72,30 @@ __diag_pop();
 #undef INIT_4
 #undef INIT_2
 #undef INIT_1
+__unsafe static __always_inline const u8 *__bidi_indexable
+base64_src_u8(const u8 *src, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, src, len);
+}
+
+__unsafe static __always_inline const u8 *__bidi_indexable
+base64_src_char(const char *src, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, src, len);
+}
+
+__unsafe static __always_inline char *__bidi_indexable
+base64_dst_char(char *dst, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(char *, dst, len);
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+base64_dst_u8(u8 *dst, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, dst, len);
+}
+
 /**
  * base64_encode() - Base64-encode some binary data
  * @src: the binary data to encode
@@ -87,26 +111,12 @@ __diag_pop();
 int base64_encode(const u8 *src, int srclen, char *dst, bool padding, enum base64_variant variant)
 {
 	u32 ac = 0;
-#ifdef __SAFE_C__
 	size_t slen = srclen > 0 ? (size_t)srclen : 0;
-	const u8 *__bidi_indexable s;
-	char *__bidi_indexable dst_start;
-	char *__bidi_indexable cp;
-#else
-	const u8 *s = src;
-	char *dst_start = dst;
-	char *cp = dst;
-#endif
+	const u8 *__bidi_indexable s = base64_src_u8(src, slen);
+	char *__bidi_indexable dst_start =
+		base64_dst_char(dst, DIV_ROUND_UP(slen, 3) * 4);
+	char *__bidi_indexable cp = dst_start;
 	const char *base64_table = base64_tables[variant];
-
-#ifdef __SAFE_C__
-	__unsafe {
-		s = __unsafe_forge_bidi_indexable(const u8 *, src, slen);
-		dst_start = __unsafe_forge_bidi_indexable(
-			char *, dst, DIV_ROUND_UP(slen, 3) * 4);
-	}
-	cp = dst_start;
-#endif
 
 	while (srclen >= 3) {
 		ac = s[0] << 16 | s[1] << 8 | s[2];
@@ -159,26 +169,12 @@ int base64_decode(const char *src, int srclen, u8 *dst, bool padding, enum base6
 {
 	s8 input[4];
 	s32 val;
-#ifdef __SAFE_C__
 	size_t slen = srclen > 0 ? (size_t)srclen : 0;
-	u8 *__bidi_indexable dst_start;
-	u8 *__bidi_indexable bp;
-	const u8 *__bidi_indexable s;
-#else
-	u8 *dst_start = dst;
-	u8 *bp = dst;
-	const u8 *s = (const u8 *)src;
-#endif
+	const u8 *__bidi_indexable s = base64_src_char(src, slen);
+	u8 *__bidi_indexable dst_start =
+		base64_dst_u8(dst, DIV_ROUND_UP(slen, 4) * 3);
+	u8 *__bidi_indexable bp = dst_start;
 	const s8 *base64_rev_tables = base64_rev_maps[variant];
-
-#ifdef __SAFE_C__
-	__unsafe {
-		s = __unsafe_forge_bidi_indexable(const u8 *, src, slen);
-		dst_start = __unsafe_forge_bidi_indexable(
-			u8 *, dst, DIV_ROUND_UP(slen, 4) * 3);
-	}
-	bp = dst_start;
-#endif
 
 	while (srclen >= 4) {
 		input[0] = base64_rev_tables[s[0]];

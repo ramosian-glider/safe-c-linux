@@ -17,39 +17,99 @@
 #include "sysfs.h"
 
 
-static void remove_files(struct kernfs_node *parent,
-			 const struct attribute_group *grp)
+static __always_inline struct kernfs_node *__safec_nullable
+__safec_group_kobj_sd(const struct kobject *kobj)
 {
-	__unsafe {
-		struct attribute *const *__unsafe_indexable attr;
-		const struct bin_attribute *const *__unsafe_indexable bin_attr;
-
-		if (grp->attrs)
-			for (attr = grp->attrs; *attr; attr++)
-				kernfs_remove_by_name(parent, (*attr)->name);
-		if (grp->bin_attrs)
-			for (bin_attr = grp->bin_attrs; *bin_attr; bin_attr++)
-				kernfs_remove_by_name(parent, (*bin_attr)->attr.name);
-	}
+	__unsafe { return kobj->sd; }
 }
 
-static umode_t __first_visible(const struct attribute_group *grp, struct kobject *kobj)
+__unsafe static __always_inline const char *__safec_nullable
+__safec_group_name(const struct attribute_group *grp)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		struct attribute *const *__unsafe_indexable attrs = grp->attrs;
-		const struct bin_attribute *const *__unsafe_indexable bin_attrs = grp->bin_attrs;
+	return grp->name;
+}
 
-		if (attrs && attrs[0] && grp->is_visible)
-			return grp->is_visible(kobj, attrs[0], 0);
+__unsafe static __always_inline bool
+__safec_group_has_attrs(const struct attribute_group *grp)
+{
+	return grp->attrs || grp->bin_attrs;
+}
 
-		if (attrs && attrs[0] && grp->is_visible_const)
-			return grp->is_visible_const(kobj, attrs[0], 0);
+__unsafe static int sysfs_group_attrs_change_owner(struct kobject *kobj,
+						   struct kernfs_node *grp_kn,
+						   const struct attribute_group *grp,
+						   struct iattr *newattrs);
 
-		if (bin_attrs && bin_attrs[0] && grp->is_bin_visible)
-			return grp->is_bin_visible(kobj, bin_attrs[0], 0);
+__unsafe static __always_inline int
+__safec_group_change_owner_work(struct kobject *kobj,
+				const struct attribute_group *grp,
+				const char *__safec_nullable gname,
+				kuid_t kuid, kgid_t kgid)
+{
+	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable grp_kn;
+	struct iattr newattrs = {
+		.ia_valid = ATTR_UID | ATTR_GID,
+		.ia_uid = kuid,
+		.ia_gid = kgid,
+	};
+	int error;
+
+	if (!sd)
+		return -EINVAL;
+
+	if (gname) {
+		grp_kn = kernfs_find_and_get(sd, gname);
+	} else {
+		kernfs_get(sd);
+		grp_kn = sd;
 	}
-#else
+	if (!grp_kn)
+		return -ENOENT;
+
+	error = kernfs_setattr(grp_kn, &newattrs);
+	if (!error)
+		error = sysfs_group_attrs_change_owner(kobj, grp_kn, grp, &newattrs);
+
+	kernfs_put(grp_kn);
+	return error;
+}
+
+__unsafe static __always_inline struct kernfs_node *
+__safec_group_create_dir(struct kobject *kobj, const char *name,
+			 umode_t mode, kuid_t uid, kgid_t gid)
+{
+	struct kernfs_node *kn = kernfs_create_dir_ns(kobj->sd, name, mode,
+						      uid, gid, kobj, NULL);
+
+	if (IS_ERR(kn) && PTR_ERR(kn) == -EEXIST)
+		sysfs_warn_dup(kobj->sd, name);
+	return kn;
+}
+
+__unsafe static __always_inline long
+__safec_group_kn_err(const struct kernfs_node *__safec_nullable kn)
+{
+	return IS_ERR(kn) ? PTR_ERR(kn) : 0;
+}
+
+__unsafe static void remove_files(struct kernfs_node *parent,
+				  const struct attribute_group *grp)
+{
+	struct attribute *const *__unsafe_indexable attr;
+	const struct bin_attribute *const *__unsafe_indexable bin_attr;
+
+	if (grp->attrs)
+		for (attr = grp->attrs; *attr; attr++)
+			kernfs_remove_by_name(parent, (*attr)->name);
+	if (grp->bin_attrs)
+		for (bin_attr = grp->bin_attrs; *bin_attr; bin_attr++)
+			kernfs_remove_by_name(parent, (*bin_attr)->attr.name);
+}
+
+__unsafe static umode_t __first_visible(const struct attribute_group *grp,
+					struct kobject *kobj)
+{
 	if (grp->attrs && grp->attrs[0] && grp->is_visible)
 		return grp->is_visible(kobj, grp->attrs[0], 0);
 
@@ -58,84 +118,81 @@ static umode_t __first_visible(const struct attribute_group *grp, struct kobject
 
 	if (grp->bin_attrs && grp->bin_attrs[0] && grp->is_bin_visible)
 		return grp->is_bin_visible(kobj, grp->bin_attrs[0], 0);
-#endif
 
 	return 0;
 }
 
-static int create_files(struct kernfs_node *parent, struct kobject *kobj,
-			kuid_t uid, kgid_t gid,
-			const struct attribute_group *grp, int update)
+__unsafe static int create_files(struct kernfs_node *parent,
+				 kuid_t uid, kgid_t gid,
+				 const struct attribute_group *grp, int update)
 {
+	struct kobject *__single kobj = parent->priv;
 	int error = 0, i;
+	struct attribute *const *__unsafe_indexable attr;
+	const struct bin_attribute *const *__unsafe_indexable bin_attr;
 
-	__unsafe {
-		struct attribute *const *__unsafe_indexable attr;
-		const struct bin_attribute *const *__unsafe_indexable bin_attr;
+	if (grp->attrs) {
+		for (i = 0, attr = grp->attrs; *attr && !error; i++, attr++) {
+			umode_t mode = (*attr)->mode;
 
-		if (grp->attrs) {
-			for (i = 0, attr = grp->attrs; *attr && !error; i++, attr++) {
-				umode_t mode = (*attr)->mode;
-
-				if (update)
-					kernfs_remove_by_name(parent, (*attr)->name);
-				if (grp->is_visible || grp->is_visible_const) {
-					if (grp->is_visible)
-						mode = grp->is_visible(kobj, *attr, i);
-					else
-						mode = grp->is_visible_const(kobj, *attr, i);
-					mode &= ~SYSFS_GROUP_INVISIBLE;
-					if (!mode)
-						continue;
-				}
-
-				WARN(mode & ~(SYSFS_PREALLOC | 0664),
-				     "Attribute %s: Invalid permissions 0%o\n",
-				     (*attr)->name, mode);
-
-				mode &= SYSFS_PREALLOC | 0664;
-				error = sysfs_add_file_mode_ns(parent, *attr, mode, uid,
-							       gid, NULL);
-				if (unlikely(error))
-					break;
+			if (update)
+				kernfs_remove_by_name(parent, (*attr)->name);
+			if (grp->is_visible || grp->is_visible_const) {
+				if (grp->is_visible)
+					mode = grp->is_visible(kobj, *attr, i);
+				else
+					mode = grp->is_visible_const(kobj, *attr, i);
+				mode &= ~SYSFS_GROUP_INVISIBLE;
+				if (!mode)
+					continue;
 			}
-			if (error) {
-				remove_files(parent, grp);
-				goto exit;
-			}
+
+			WARN(mode & ~(SYSFS_PREALLOC | 0664),
+			     "Attribute %s: Invalid permissions 0%o\n",
+			     (*attr)->name, mode);
+
+			mode &= SYSFS_PREALLOC | 0664;
+			error = sysfs_add_file_mode_ns(parent, *attr, mode, uid,
+						       gid, NULL);
+			if (unlikely(error))
+				break;
 		}
+		if (error) {
+			remove_files(parent, grp);
+			goto exit;
+		}
+	}
 
-		if (grp->bin_attrs) {
-			for (i = 0, bin_attr = grp->bin_attrs; *bin_attr; i++, bin_attr++) {
-				umode_t mode = (*bin_attr)->attr.mode;
-				size_t size = (*bin_attr)->size;
+	if (grp->bin_attrs) {
+		for (i = 0, bin_attr = grp->bin_attrs; *bin_attr; i++, bin_attr++) {
+			umode_t mode = (*bin_attr)->attr.mode;
+			size_t size = (*bin_attr)->size;
 
-				if (update)
-					kernfs_remove_by_name(parent,
-							(*bin_attr)->attr.name);
-				if (grp->is_bin_visible) {
-					mode = grp->is_bin_visible(kobj, *bin_attr, i);
-					mode &= ~SYSFS_GROUP_INVISIBLE;
-					if (!mode)
-						continue;
-				}
-				if (grp->bin_size)
-					size = grp->bin_size(kobj, *bin_attr, i);
-
-				WARN(mode & ~(SYSFS_PREALLOC | 0664),
-				     "Attribute %s: Invalid permissions 0%o\n",
-				     (*bin_attr)->attr.name, mode);
-
-				mode &= SYSFS_PREALLOC | 0664;
-				error = sysfs_add_bin_file_mode_ns(parent, *bin_attr,
-								   mode, size, uid, gid,
-								   NULL);
-				if (error)
-					break;
+			if (update)
+				kernfs_remove_by_name(parent,
+						(*bin_attr)->attr.name);
+			if (grp->is_bin_visible) {
+				mode = grp->is_bin_visible(kobj, *bin_attr, i);
+				mode &= ~SYSFS_GROUP_INVISIBLE;
+				if (!mode)
+					continue;
 			}
+			if (grp->bin_size)
+				size = grp->bin_size(kobj, *bin_attr, i);
+
+			WARN(mode & ~(SYSFS_PREALLOC | 0664),
+			     "Attribute %s: Invalid permissions 0%o\n",
+			     (*bin_attr)->attr.name, mode);
+
+			mode &= SYSFS_PREALLOC | 0664;
+			error = sysfs_add_bin_file_mode_ns(parent, *bin_attr,
+							   mode, size, uid, gid,
+							   NULL);
 			if (error)
-				remove_files(parent, grp);
+				break;
 		}
+		if (error)
+			remove_files(parent, grp);
 	}
 exit:
 	return error;
@@ -152,7 +209,7 @@ static int internal_create_group(struct kobject *kobj, int update,
 	int error;
 	bool has_attrs;
 
-	sd = kobj ? kobj->sd : NULL;
+	sd = kobj ? __safec_group_kobj_sd(kobj) : NULL;
 	if (WARN_ON(!kobj || (!update && !sd)))
 		return -EINVAL;
 
@@ -160,65 +217,84 @@ static int internal_create_group(struct kobject *kobj, int update,
 	if (unlikely(!sd))
 		return -EINVAL;
 
-	__unsafe { has_attrs = grp->attrs || grp->bin_attrs; }
+	has_attrs = __safec_group_has_attrs(grp);
 	if (!has_attrs) {
+		const char *__safec_nullable gname = __safec_group_name(grp);
+
 		pr_debug("sysfs: (bin_)attrs not set by subsystem for group: %s/%s, skipping\n",
-			 kobj->name ? : "<NULL>", grp->name ?: "");
+			 kobj->name ? : "<NULL>", gname ?: "");
 		return 0;
 	}
 
 	kobject_get_ownership(kobj, &uid, &gid);
-	if (grp->name) {
-		umode_t mode = __first_visible(grp, kobj);
+	{
+		const char *__safec_nullable gname = __safec_group_name(grp);
 
-		if (mode & SYSFS_GROUP_INVISIBLE)
-			mode = 0;
-		else
-			mode = S_IRWXU | S_IRUGO | S_IXUGO;
+		if (gname) {
+			umode_t mode = __first_visible(grp, kobj);
+			struct kernfs_node *__safec_nullable cur_sd = __safec_group_kobj_sd(kobj);
 
-		if (update) {
-			kn = kernfs_find_and_get(sd, grp->name);
-			if (!kn) {
-				pr_debug("attr grp %s/%s not created yet\n",
-					 kobj->name ? : "<NULL>", grp->name);
-				/* may have been invisible prior to this update */
-				update = 0;
-			} else if (!mode) {
-				sysfs_remove_group(kobj, grp);
-				kernfs_put(kn);
-				return 0;
+			if (!cur_sd)
+				return -EINVAL;
+
+			if (mode & SYSFS_GROUP_INVISIBLE)
+				mode = 0;
+			else
+				mode = S_IRWXU | S_IRUGO | S_IXUGO;
+
+			if (update) {
+				kn = kernfs_find_and_get(cur_sd, gname);
+				if (!kn) {
+					pr_debug("attr grp %s/%s not created yet\n",
+						 kobj->name ? : "<NULL>", gname);
+					/* may have been invisible prior to this update */
+					update = 0;
+				} else if (!mode) {
+					kernfs_put(kn);
+					sysfs_remove_group(kobj, grp);
+					return 0;
+				}
 			}
-		}
 
-		if (!update) {
-			if (!mode)
-				return 0;
-			__unsafe {
-				kn = kernfs_create_dir_ns(sd, grp->name, mode,
+			if (!update) {
+				long err;
+
+				if (!mode)
+					return 0;
+#ifdef __SAFE_C__
+				kn = __safec_group_create_dir(kobj, gname, mode,
+							      uid, gid);
+				err = __safec_group_kn_err(kn);
+				if (err)
+					return err;
+#else
+				kn = kernfs_create_dir_ns(cur_sd, gname, mode,
 							  uid, gid, kobj, NULL);
+				err = __safec_group_kn_err(kn);
+				if (err) {
+					if (err == -EEXIST)
+						sysfs_warn_dup(cur_sd, gname);
+					return err;
+				}
+#endif
 			}
-			if (IS_ERR(kn)) {
-				if (PTR_ERR(kn) == -EEXIST)
-					sysfs_warn_dup(sd, grp->name);
-				return PTR_ERR(kn);
-			}
+		} else {
+			kn = sd;
 		}
-	} else {
-		kn = sd;
 	}
 
 	if (!kn)
 		return -ENOENT;
 
 	kernfs_get(kn);
-	error = create_files(kn, kobj, uid, gid, grp, update);
+	error = create_files(kn, uid, gid, grp, update);
 	if (error) {
-		if (grp->name && !update)
+		if (__safec_group_name(grp) && !update)
 			kernfs_remove(kn);
 	}
 	kernfs_put(kn);
 
-	if (grp->name && update)
+	if (__safec_group_name(grp) && update)
 		kernfs_put(kn);
 
 	return error;
@@ -241,8 +317,8 @@ int sysfs_create_group(struct kobject *kobj,
 }
 EXPORT_SYMBOL_GPL(sysfs_create_group);
 
-static int internal_create_groups(struct kobject *kobj, int update,
-				  const struct attribute_group *const *__safec_nullable groups)
+__unsafe static int internal_create_groups(struct kobject *kobj, int update,
+					   const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
 	int error = 0;
 	int i;
@@ -251,8 +327,9 @@ static int internal_create_groups(struct kobject *kobj, int update,
 		return 0;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		const struct attribute_group *const *__unsafe_indexable g = groups;
+	{
+		const struct attribute_group *const *__unsafe_indexable g =
+			(const struct attribute_group *const *__unsafe_indexable)groups;
 
 		for (i = 0; g[i]; i++) {
 			error = internal_create_group(kobj, update, g[i]);
@@ -290,7 +367,7 @@ static int internal_create_groups(struct kobject *kobj, int update,
  * Returns 0 on success or error code from sysfs_create_group on failure.
  */
 int sysfs_create_groups(struct kobject *kobj,
-			const struct attribute_group *const *__safec_nullable groups)
+			const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
 	return internal_create_groups(kobj, 0, groups);
 }
@@ -308,7 +385,7 @@ EXPORT_SYMBOL_GPL(sysfs_create_groups);
  * Returns 0 on success or error code from sysfs_update_group on failure.
  */
 int sysfs_update_groups(struct kobject *kobj,
-			const struct attribute_group *const *__safec_nullable groups)
+			const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
 	return internal_create_groups(kobj, 1, groups);
 }
@@ -350,17 +427,19 @@ EXPORT_SYMBOL_GPL(sysfs_update_group);
 void sysfs_remove_group(struct kobject *kobj,
 			const struct attribute_group *grp)
 {
-	struct kernfs_node *__safec_nullable parent = kobj->sd;
+	struct kernfs_node *__safec_nullable parent = __safec_group_kobj_sd(kobj);
 	struct kernfs_node *__safec_nullable kn;
+
+	const char *__safec_nullable gname = __safec_group_name(grp);
 
 	if (!parent)
 		return;
 
-	if (grp->name) {
-		kn = kernfs_find_and_get(parent, grp->name);
+	if (gname) {
+		kn = kernfs_find_and_get(parent, gname);
 		if (!kn) {
 			pr_debug("sysfs group '%s' not found for kobject '%s'\n",
-				 grp->name, kobject_name(kobj) ? : "<NULL>");
+				 gname, kobject_name(kobj) ? : "<NULL>");
 			return;
 		}
 	} else {
@@ -369,7 +448,7 @@ void sysfs_remove_group(struct kobject *kobj,
 	}
 
 	remove_files(kn, grp);
-	if (grp->name)
+	if (gname)
 		kernfs_remove(kn);
 
 	kernfs_put(kn);
@@ -384,22 +463,27 @@ EXPORT_SYMBOL_GPL(sysfs_remove_group);
  *
  * If groups is not NULL, remove the specified groups from the kobject.
  */
-void sysfs_remove_groups(struct kobject *kobj,
-			 const struct attribute_group *const *__safec_nullable groups)
+__unsafe static __always_inline void
+__safec_sysfs_remove_groups(struct kobject *kobj,
+			    const struct attribute_group *_Unchecked const *groups)
 {
+	const struct attribute_group *const *__unsafe_indexable g =
+		(const struct attribute_group *const *__unsafe_indexable)groups;
 	int i;
 
+	for (i = 0; g[i]; i++)
+		sysfs_remove_group(kobj, g[i]);
+}
+
+void sysfs_remove_groups(struct kobject *kobj,
+			 const struct attribute_group *_Unchecked const *__safec_nullable groups)
+{
 	if (!groups)
 		return;
 #ifdef __SAFE_C__
-	__unsafe {
-		const struct attribute_group *const *__unsafe_indexable g = groups;
-
-		for (i = 0; g[i]; i++)
-			sysfs_remove_group(kobj, g[i]);
-	}
+	__safec_sysfs_remove_groups(kobj, groups);
 #else
-	for (i = 0; groups[i]; i++)
+	for (int i = 0; groups[i]; i++)
 		sysfs_remove_group(kobj, groups[i]);
 #endif
 }
@@ -415,6 +499,26 @@ EXPORT_SYMBOL_GPL(sysfs_remove_groups);
  * the new files are created.
  */
 int sysfs_merge_group(struct kobject *kobj,
+		       const struct attribute_group *grp);
+__unsafe static __always_inline int
+__safec_sysfs_merge_group_attrs(struct kernfs_node *parent,
+				const struct attribute_group *grp,
+				kuid_t uid, kgid_t gid)
+{
+	struct attribute *const *__unsafe_indexable attr;
+	int error = 0, i;
+
+	for ((i = 0, attr = grp->attrs); *attr && !error; (++i, ++attr))
+		error = sysfs_add_file_mode_ns(parent, *attr, (*attr)->mode,
+					       uid, gid, NULL);
+	if (error) {
+		while (--i >= 0)
+			kernfs_remove_by_name(parent, (*--attr)->name);
+	}
+	return error;
+}
+
+int sysfs_merge_group(struct kobject *kobj,
 		       const struct attribute_group *grp)
 {
 	struct kernfs_node *__safec_nullable sd;
@@ -422,31 +526,23 @@ int sysfs_merge_group(struct kobject *kobj,
 	kuid_t uid;
 	kgid_t gid;
 	int error = 0;
-	struct attribute *const *attr;
-	int i;
 
-	if (!grp->name)
+	const char *__safec_nullable gname = __safec_group_name(grp);
+
+	if (!gname)
 		return -ENOENT;
 
-	sd = kobj->sd;
+	sd = __safec_group_kobj_sd(kobj);
 	if (!sd)
 		return -ENOENT;
 
-	parent = kernfs_find_and_get(sd, grp->name);
+	parent = kernfs_find_and_get(sd, gname);
 	if (!parent)
 		return -ENOENT;
 
 	kobject_get_ownership(kobj, &uid, &gid);
 
-	__unsafe {
-		for ((i = 0, attr = grp->attrs); *attr && !error; (++i, ++attr))
-			error = sysfs_add_file_mode_ns(parent, *attr, (*attr)->mode,
-						       uid, gid, NULL);
-		if (error) {
-			while (--i >= 0)
-				kernfs_remove_by_name(parent, (*--attr)->name);
-		}
-	}
+	error = __safec_sysfs_merge_group_attrs(parent, grp, uid, gid);
 	kernfs_put(parent);
 
 	return error;
@@ -458,33 +554,34 @@ EXPORT_SYMBOL_GPL(sysfs_merge_group);
  * @kobj:	The kobject containing the group.
  * @grp:	The files to remove and the attribute group they belong to.
  */
+__unsafe static __always_inline void
+__safec_sysfs_unmerge_group_attrs(struct kernfs_node *parent,
+				  const struct attribute_group *grp)
+{
+	struct attribute *const *__unsafe_indexable a;
+
+	for (a = grp->attrs; *a; ++a)
+		kernfs_remove_by_name(parent, (*a)->name);
+}
+
 void sysfs_unmerge_group(struct kobject *kobj,
 		       const struct attribute_group *grp)
 {
 	struct kernfs_node *__safec_nullable sd;
 	struct kernfs_node *__safec_nullable parent;
-	struct attribute *const *attr;
 
-	if (!grp->name)
+	const char *__safec_nullable gname = __safec_group_name(grp);
+
+	if (!gname)
 		return;
 
-	sd = kobj->sd;
+	sd = __safec_group_kobj_sd(kobj);
 	if (!sd)
 		return;
 
-	parent = kernfs_find_and_get(sd, grp->name);
+	parent = kernfs_find_and_get(sd, gname);
 	if (parent) {
-#ifdef __SAFE_C__
-		__unsafe {
-			struct attribute *const *__unsafe_indexable a;
-
-			for (a = grp->attrs; *a; ++a)
-				kernfs_remove_by_name(parent, (*a)->name);
-		}
-#else
-		for (attr = grp->attrs; *attr; ++attr)
-			kernfs_remove_by_name(parent, (*attr)->name);
-#endif
+		__safec_sysfs_unmerge_group_attrs(parent, grp);
 		kernfs_put(parent);
 	}
 }
@@ -500,7 +597,7 @@ EXPORT_SYMBOL_GPL(sysfs_unmerge_group);
 int sysfs_add_link_to_group(struct kobject *kobj, const char *group_name,
 			    struct kobject *target, const char *link_name)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_group_kobj_sd(kobj);
 	struct kernfs_node *__safec_nullable parent;
 	int error = 0;
 
@@ -527,7 +624,7 @@ EXPORT_SYMBOL_GPL(sysfs_add_link_to_group);
 void sysfs_remove_link_from_group(struct kobject *kobj, const char *group_name,
 				  const char *link_name)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_group_kobj_sd(kobj);
 	struct kernfs_node *__safec_nullable parent;
 
 	if (!sd)
@@ -555,10 +652,11 @@ int compat_only_sysfs_link_entry_to_kobj(struct kobject *kobj,
 					 const char *target_name,
 					 const char *symlink_name)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
+	struct kernfs_node *__safec_nullable sd = __safec_group_kobj_sd(kobj);
 	struct kernfs_node *__safec_nullable target;
 	struct kernfs_node *entry;
 	struct kernfs_node *link;
+	long err;
 
 	if (!sd)
 		return -ENOENT;
@@ -569,7 +667,7 @@ int compat_only_sysfs_link_entry_to_kobj(struct kobject *kobj,
 	 * for details.
 	 */
 	spin_lock(&sysfs_symlink_target_lock);
-	target = target_kobj->sd;
+	target = __safec_group_kobj_sd(target_kobj);
 	if (target)
 		kernfs_get(target);
 	spin_unlock(&sysfs_symlink_target_lock);
@@ -582,74 +680,77 @@ int compat_only_sysfs_link_entry_to_kobj(struct kobject *kobj,
 		return -ENOENT;
 	}
 
-	if (!symlink_name)
-		symlink_name = target_name;
-
-	link = kernfs_create_link(sd, symlink_name, entry);
-	if (PTR_ERR(link) == -EEXIST)
-		sysfs_warn_dup(sd, symlink_name);
+	if (symlink_name) {
+		link = kernfs_create_link(sd, symlink_name, entry);
+		err = __safec_group_kn_err(link);
+		if (err == -EEXIST)
+			sysfs_warn_dup(sd, symlink_name);
+	} else {
+		link = kernfs_create_link(sd, target_name, entry);
+		err = __safec_group_kn_err(link);
+		if (err == -EEXIST)
+			sysfs_warn_dup(sd, target_name);
+	}
 
 	kernfs_put(entry);
 	kernfs_put(target);
-	return PTR_ERR_OR_ZERO(link);
+	return err;
 }
 EXPORT_SYMBOL_GPL(compat_only_sysfs_link_entry_to_kobj);
 
-static int sysfs_group_attrs_change_owner(struct kobject *kobj,
-					  struct kernfs_node *grp_kn,
-					  const struct attribute_group *grp,
-					  struct iattr *newattrs)
+__unsafe static int sysfs_group_attrs_change_owner(struct kobject *kobj,
+						   struct kernfs_node *grp_kn,
+						   const struct attribute_group *grp,
+						   struct iattr *newattrs)
 {
 	struct kernfs_node *kn;
 	int error, i;
 	umode_t mode;
 
-	__unsafe {
-		if (grp->attrs) {
-			struct attribute *const *__unsafe_indexable attr;
+	if (grp->attrs) {
+		struct attribute *const *__unsafe_indexable attr;
 
-			for (i = 0, attr = grp->attrs; *attr; i++, attr++) {
-				if (grp->is_visible || grp->is_visible_const) {
-					if (grp->is_visible)
-						mode = grp->is_visible(kobj, *attr, i);
-					else
-						mode = grp->is_visible_const(kobj, *attr, i);
-					if (mode & SYSFS_GROUP_INVISIBLE)
-						break;
-					if (!mode)
-						continue;
-				}
-				kn = kernfs_find_and_get(grp_kn, (*attr)->name);
-				if (!kn)
-					return -ENOENT;
-
-				error = kernfs_setattr(kn, newattrs);
-				kernfs_put(kn);
-				if (error)
-					return error;
+		for (i = 0, attr = grp->attrs; *attr; i++, attr++) {
+			if (grp->is_visible || grp->is_visible_const) {
+				if (grp->is_visible)
+					mode = grp->is_visible(kobj, *attr, i);
+				else
+					mode = grp->is_visible_const(kobj, *attr, i);
+				if (mode & SYSFS_GROUP_INVISIBLE)
+					break;
+				if (!mode)
+					continue;
 			}
+			kn = kernfs_find_and_get(grp_kn, (*attr)->name);
+			if (!kn)
+				return -ENOENT;
+
+			error = kernfs_setattr(kn, newattrs);
+			kernfs_put(kn);
+			if (error)
+				return error;
 		}
+	}
 
-		if (grp->bin_attrs) {
-			const struct bin_attribute *const *__unsafe_indexable bin_attr;
+	if (grp->bin_attrs) {
+		const struct bin_attribute *const *__unsafe_indexable bin_attr;
 
-			for (i = 0, bin_attr = grp->bin_attrs; *bin_attr; i++, bin_attr++) {
-				if (grp->is_bin_visible) {
-					mode = grp->is_bin_visible(kobj, *bin_attr, i);
-					if (mode & SYSFS_GROUP_INVISIBLE)
-						break;
-					if (!mode)
-						continue;
-				}
-				kn = kernfs_find_and_get(grp_kn, (*bin_attr)->attr.name);
-				if (!kn)
-					return -ENOENT;
-
-				error = kernfs_setattr(kn, newattrs);
-				kernfs_put(kn);
-				if (error)
-					return error;
+		for (i = 0, bin_attr = grp->bin_attrs; *bin_attr; i++, bin_attr++) {
+			if (grp->is_bin_visible) {
+				mode = grp->is_bin_visible(kobj, *bin_attr, i);
+				if (mode & SYSFS_GROUP_INVISIBLE)
+					break;
+				if (!mode)
+					continue;
 			}
+			kn = kernfs_find_and_get(grp_kn, (*bin_attr)->attr.name);
+			if (!kn)
+				return -ENOENT;
+
+			error = kernfs_setattr(kn, newattrs);
+			kernfs_put(kn);
+			if (error)
+				return error;
 		}
 	}
 
@@ -669,8 +770,16 @@ int sysfs_group_change_owner(struct kobject *kobj,
 			     const struct attribute_group *grp, kuid_t kuid,
 			     kgid_t kgid)
 {
-	struct kernfs_node *__safec_nullable sd = kobj->sd;
-	struct kernfs_node *__safec_nullable grp_kn;
+#ifdef __SAFE_C__
+	const char *__safec_nullable gname = __safec_group_name(grp);
+
+	if (!kobj->state_in_sysfs)
+		return -EINVAL;
+
+	return __safec_group_change_owner_work(kobj, grp, gname, kuid, kgid);
+#else
+	struct kernfs_node *sd = kobj->sd;
+	struct kernfs_node *grp_kn;
 	int error;
 	struct iattr newattrs = {
 		.ia_valid = ATTR_UID | ATTR_GID,
@@ -697,6 +806,7 @@ int sysfs_group_change_owner(struct kobject *kobj,
 	kernfs_put(grp_kn);
 
 	return error;
+#endif
 }
 EXPORT_SYMBOL_GPL(sysfs_group_change_owner);
 
@@ -709,11 +819,28 @@ EXPORT_SYMBOL_GPL(sysfs_group_change_owner);
  *
  * Returns 0 on success or error code on failure.
  */
+__unsafe static __always_inline int
+__safec_sysfs_groups_change_owner(struct kobject *kobj,
+				  const struct attribute_group *_Unchecked const *groups,
+				  kuid_t kuid, kgid_t kgid)
+{
+	const struct attribute_group *const *__unsafe_indexable g =
+		(const struct attribute_group *const *__unsafe_indexable)groups;
+	int error = 0, i;
+
+	for (i = 0; g[i]; i++) {
+		error = sysfs_group_change_owner(kobj, g[i], kuid, kgid);
+		if (error)
+			break;
+	}
+	return error;
+}
+
 int sysfs_groups_change_owner(struct kobject *kobj,
-			      const struct attribute_group *const *__safec_nullable groups,
+			      const struct attribute_group *_Unchecked const *__safec_nullable groups,
 			      kuid_t kuid, kgid_t kgid)
 {
-	int error = 0, i;
+	int error = 0;
 
 	if (!kobj->state_in_sysfs)
 		return -EINVAL;
@@ -722,17 +849,9 @@ int sysfs_groups_change_owner(struct kobject *kobj,
 		return 0;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		const struct attribute_group *const *__unsafe_indexable g = groups;
-
-		for (i = 0; g[i]; i++) {
-			error = sysfs_group_change_owner(kobj, g[i], kuid, kgid);
-			if (error)
-				break;
-		}
-	}
+	error = __safec_sysfs_groups_change_owner(kobj, groups, kuid, kgid);
 #else
-	for (i = 0; groups[i]; i++) {
+	for (int i = 0; groups[i]; i++) {
 		error = sysfs_group_change_owner(kobj, groups[i], kuid, kgid);
 		if (error)
 			break;

@@ -4,10 +4,7 @@
 
 #include <linux/sched/task_stack.h>
 
-struct perf_regs {
-	__u64		abi;
-	struct pt_regs	*__safec_nullable regs;
-};
+struct perf_regs;
 
 u64 perf_reg_value(struct pt_regs *regs, int idx);
 int perf_reg_validate(u64 mask, bool simd_enabled);
@@ -31,4 +28,13 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 #define PERF_REG_EXTENDED_MASK	0
 
 #endif /* CONFIG_HAVE_PERF_REGS */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct perf_regs {
+	__u64		abi;
+	struct pt_regs	*__safec_nullable regs;
+};
+
 #endif /* _LINUX_PERF_REGS_H */

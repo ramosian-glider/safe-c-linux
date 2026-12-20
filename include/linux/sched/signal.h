@@ -75,14 +75,14 @@ struct multiprocess_signals {
 };
 
 struct core_thread {
-	struct task_struct *__safec_nullable task;
-	struct core_thread *__safec_nullable next;
+	struct task_struct *_Unchecked __safec_nullable task;
+	struct core_thread *_Unchecked __safec_nullable next;
 };
 
 struct core_state {
 	/* Threads the dumper still waits for. */
 	atomic_t threads_remaining;
-	struct core_thread *__safec_nullable tasks;
+	struct core_thread *_Unchecked __safec_nullable tasks;
 };
 
 /*
@@ -102,7 +102,7 @@ struct signal_struct {
 	wait_queue_head_t	wait_chldexit;	/* for wait4() */
 
 	/* current thread group signal load-balancing target: */
-	struct task_struct	*curr_target;
+	struct task_struct	*_Unchecked curr_target;
 
 	/* shared signal handling: */
 	struct sigpending	shared_pending;
@@ -114,13 +114,13 @@ struct signal_struct {
 	int			group_exit_code;
 	/* notify group_exec_task when notify_count is less or equal to 0 */
 	int			notify_count;
-	struct task_struct	*__safec_nullable group_exec_task;
+	struct task_struct	*_Unchecked __safec_nullable group_exec_task;
 
 	/* thread group stop support, overloads group_exit_code too */
 	int			group_stop_count;
 	unsigned int		flags; /* see SIGNAL_* flags below */
 
-	struct core_state *__safec_nullable core_state; /* coredumping support */
+	struct core_state *_Unchecked __safec_nullable core_state; /* coredumping support */
 
 	/*
 	 * PR_SET_CHILD_SUBREAPER marks a process, like a service
@@ -165,21 +165,21 @@ struct signal_struct {
 	struct posix_cputimers posix_cputimers;
 
 	/* PID/PID hash table linkage. */
-	struct pid *pids[PIDTYPE_MAX];
+	struct pid *_Unchecked __safec_nullable pids[PIDTYPE_MAX];
 
 #ifdef CONFIG_NO_HZ_FULL
 	atomic_t tick_dep_mask;
 #endif
 
-	struct pid *tty_old_pgrp;
+	struct pid *_Unchecked tty_old_pgrp;
 
 	/* boolean value for session group leader */
 	int leader;
 
-	struct tty_struct *__safec_nullable tty; /* NULL if no tty */
+	struct tty_struct *_Unchecked __safec_nullable tty; /* NULL if no tty */
 
 #ifdef CONFIG_SCHED_AUTOGROUP
-	struct autogroup *autogroup;
+	struct autogroup *_Unchecked autogroup;
 #endif
 	/*
 	 * Cumulative resource counters for dead threads in the group,
@@ -221,11 +221,11 @@ struct signal_struct {
 	struct pacct_struct pacct;	/* per-process accounting information */
 #endif
 #ifdef CONFIG_TASKSTATS
-	struct taskstats *stats;
+	struct taskstats *_Unchecked stats;
 #endif
 #ifdef CONFIG_AUDIT
 	unsigned audit_tty;
-	struct tty_audit_buf *tty_audit_buf;
+	struct tty_audit_buf *_Unchecked tty_audit_buf;
 #endif
 
 #ifdef CONFIG_CGROUPS
@@ -240,7 +240,7 @@ struct signal_struct {
 	short oom_score_adj;		/* OOM kill score adjustment */
 	short oom_score_adj_min;	/* OOM kill score adjustment min value.
 					 * Only settable by CAP_SYS_RESOURCE. */
-	struct mm_struct *__safec_nullable oom_mm;	/* recorded mm when the thread group got
+	struct mm_struct *_Unchecked __safec_nullable oom_mm;	/* recorded mm when the thread group got
 					 * killed by the oom killer */
 
 	struct mutex cred_guard_mutex;	/* guard against foreign influences on
@@ -286,6 +286,11 @@ extern void ignore_signals(struct task_struct *);
 extern void flush_signal_handlers(struct task_struct *, int force_default);
 extern int dequeue_signal(sigset_t *mask, kernel_siginfo_t *info, enum pid_type *type);
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 static inline int kernel_dequeue_signal(void)
 {
 	struct task_struct *task = current;
@@ -300,6 +305,9 @@ static inline int kernel_dequeue_signal(void)
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void kernel_signal_stop(void)
 {
 	spin_lock_irq(&current->sighand->siglock);
@@ -311,6 +319,9 @@ static inline void kernel_signal_stop(void)
 
 	schedule();
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 int force_sig_fault_to_task(int sig, int code, void __user *__safec_nullable addr,
 			    struct task_struct *t);
@@ -348,6 +359,11 @@ extern int send_sig(int, struct task_struct *, int);
 extern int zap_other_threads(struct task_struct *p);
 extern int do_sigaction(int, struct k_sigaction *, struct k_sigaction *);
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 static inline void clear_notify_signal(void)
 {
 	clear_thread_flag(TIF_NOTIFY_SIGNAL);
@@ -374,6 +390,9 @@ static inline void set_notify_signal(struct task_struct *task)
 		kick_process(task);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline int restart_syscall(void)
 {
 	set_tsk_thread_flag(current, TIF_SIGPENDING);
@@ -386,6 +405,9 @@ static inline int task_sigpending(struct task_struct *p)
 }
 
 /* Prevent TIF_NOTIFY_SIGNAL from interrupting this task. */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline unsigned int no_notify_signal_save(void)
 {
 	unsigned int flags = current->flags;
@@ -393,6 +415,9 @@ static inline unsigned int no_notify_signal_save(void)
 	current->flags |= PF_NO_NOTIFY_SIGNAL;
 	return flags;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /* Restore the previous PF_NO_NOTIFY_SIGNAL state. */
 static inline void no_notify_signal_restore(unsigned int flags)
@@ -445,6 +470,11 @@ static inline int signal_pending_state(unsigned int state, struct task_struct *p
  * instead, especially with the case where we've got interrupted with
  * a VM_FAULT_RETRY.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 static inline bool fault_signal_pending(vm_fault_t fault_flags,
 					struct pt_regs *regs)
 {
@@ -452,6 +482,9 @@ static inline bool fault_signal_pending(vm_fault_t fault_flags,
 			(fatal_signal_pending(current) ||
 			 (user_mode(regs) && signal_pending(current))));
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /*
  * Reevaluate whether the task has signals pending delivery.
@@ -532,6 +565,11 @@ static inline bool test_and_clear_restore_sigmask(void)
 #else	/* TIF_RESTORE_SIGMASK */
 
 /* Higher-quality implementation, used if TIF_RESTORE_SIGMASK doesn't exist. */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 static inline void set_restore_sigmask(void)
 {
 	current->restore_sigmask = true;
@@ -540,10 +578,16 @@ static inline void clear_tsk_restore_sigmask(struct task_struct *task)
 {
 	task->restore_sigmask = false;
 }
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void clear_restore_sigmask(void)
 {
 	current->restore_sigmask = false;
 }
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline bool test_restore_sigmask(void)
 {
 	return current->restore_sigmask;
@@ -552,6 +596,9 @@ static inline bool test_tsk_restore_sigmask(struct task_struct *task)
 {
 	return task->restore_sigmask;
 }
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline bool test_and_clear_restore_sigmask(void)
 {
 	if (!current->restore_sigmask)
@@ -559,8 +606,16 @@ static inline bool test_and_clear_restore_sigmask(void)
 	current->restore_sigmask = false;
 	return true;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #endif
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 static inline void restore_saved_sigmask(void)
 {
 	if (test_and_clear_restore_sigmask())
@@ -569,6 +624,9 @@ static inline void restore_saved_sigmask(void)
 
 extern int set_user_sigmask(const sigset_t __user *umask, size_t sigsetsize);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void restore_saved_sigmask_unless(bool interrupted)
 {
 	if (interrupted)
@@ -577,6 +635,9 @@ static inline void restore_saved_sigmask_unless(bool interrupted)
 		restore_saved_sigmask();
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline sigset_t *sigmask_to_save(void)
 {
 	sigset_t *res = &current->blocked;
@@ -591,6 +652,9 @@ int kill_cad_pid(int sig, int priv);
 #define SEND_SIG_NOINFO ((struct kernel_siginfo *) 0)
 #define SEND_SIG_PRIV	((struct kernel_siginfo *) 1)
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline int __on_sig_stack(unsigned long sp)
 {
 #ifdef CONFIG_STACK_GROWSUP
@@ -605,6 +669,9 @@ static inline int __on_sig_stack(unsigned long sp)
 /*
  * True if we are on the alternate signal stack.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline int on_sig_stack(unsigned long sp)
 {
 	/*
@@ -622,6 +689,9 @@ static inline int on_sig_stack(unsigned long sp)
 	return __on_sig_stack(sp);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline int sas_ss_flags(unsigned long sp)
 {
 	if (!current->sas_ss_size)
@@ -637,6 +707,9 @@ static inline void sas_ss_reset(struct task_struct *p)
 	p->sas_ss_flags = SS_DISABLE;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline unsigned long sigsp(unsigned long sp, struct ksignal *ksig)
 {
 	if (unlikely((ksig->ka.sa.sa_flags & SA_ONSTACK)) && ! sas_ss_flags(sp))
@@ -647,6 +720,9 @@ static inline unsigned long sigsp(unsigned long sp, struct ksignal *ksig)
 #endif
 	return sp;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 extern void __cleanup_sighand(struct sighand_struct *);
 extern void flush_itimer_signals(void);
@@ -687,31 +763,31 @@ typedef int (*proc_visitor)(struct task_struct *p, void *data);
 void walk_process_tree(struct task_struct *top, proc_visitor, void *);
 
 #ifdef __SAFE_C__
-static inline
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline
 struct pid *__safec_nullable task_pid_type(struct task_struct *task, enum pid_type type)
 {
-	struct pid *__safec_nullable pid;
+	struct pid *_Unchecked __safec_nullable pid;
 	if (type == PIDTYPE_PID)
 		pid = task_pid(task);
 	else
 		pid = task->signal->pids[type];
-	return pid;
+	return __unsafe_forge_single(struct pid *__safec_nullable, pid);
 }
 
-static inline void __task_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
-			       enum pid_type last, struct task_struct *task)
+__unsafe static inline void __task_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
+					enum pid_type last, struct task_struct *task)
 {
-	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
-		__unsafe { pids[type] = task_pid_type(task, type); }
-	}
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++)
+		pids[type] = task_pid_type(task, type);
 }
 
-static inline void __get_task_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
-				   enum pid_type last, struct task_struct *task)
+__unsafe static inline void __get_task_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
+					    enum pid_type last, struct task_struct *task)
 {
-	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
-		__unsafe { pids[type] = get_pid(task_pid_type(task, type)); }
-	}
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++)
+		pids[type] = get_pid(task_pid_type(task, type));
 }
 
 #define task_pids(pids, task) do {					\
@@ -729,20 +805,24 @@ static inline void __get_task_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
 	}								\
 } while (0)
 
-static inline struct pid *__safec_nullable task_tgid(struct task_struct *task)
+__unsafe static inline struct pid *__safec_nullable task_tgid(struct task_struct *task)
 {
-	return task->signal->pids[PIDTYPE_TGID];
+	return __unsafe_forge_single(struct pid *__safec_nullable,
+				     task->signal->pids[PIDTYPE_TGID]);
 }
 
-static inline struct pid *__safec_nullable task_pgrp(struct task_struct *task)
+__unsafe static inline struct pid *__safec_nullable task_pgrp(struct task_struct *task)
 {
-	return task->signal->pids[PIDTYPE_PGID];
+	return __unsafe_forge_single(struct pid *__safec_nullable,
+				     task->signal->pids[PIDTYPE_PGID]);
 }
 
-static inline struct pid *__safec_nullable task_session(struct task_struct *task)
+__unsafe static inline struct pid *__safec_nullable task_session(struct task_struct *task)
 {
-	return task->signal->pids[PIDTYPE_SID];
+	return __unsafe_forge_single(struct pid *__safec_nullable,
+				     task->signal->pids[PIDTYPE_SID]);
 }
+#pragma clang diagnostic pop
 #else
 static inline
 struct pid *task_pid_type(struct task_struct *task, enum pid_type type)
@@ -796,7 +876,10 @@ static inline struct pid *task_session(struct task_struct *task)
 
 static inline int get_nr_threads(struct task_struct *task)
 {
-	return task->signal->nr_threads;
+	int nr;
+
+	__unsafe { nr = task->signal->nr_threads; }
+	return nr;
 }
 
 static inline bool thread_group_leader(struct task_struct *p)
@@ -813,6 +896,11 @@ bool same_thread_group(struct task_struct *p1, struct task_struct *p2)
 /*
  * returns NULL if p is the last thread in the thread group
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 static inline struct task_struct *__next_thread(struct task_struct *p)
 {
 	return list_next_or_null_rcu(&p->signal->thread_head,
@@ -821,15 +909,28 @@ static inline struct task_struct *__next_thread(struct task_struct *p)
 					thread_node);
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline struct task_struct *next_thread(struct task_struct *p)
+{
+	struct task_struct *__safec_nullable n = __next_thread(p);
+
+	return n ?: __unsafe_forge_single(struct task_struct *, p->group_leader);
+}
+#else
 static inline struct task_struct *next_thread(struct task_struct *p)
 {
 	return __next_thread(p) ?: p->group_leader;
 }
+#endif
 
 static inline int thread_group_empty(struct task_struct *p)
 {
-	return thread_group_leader(p) &&
-	       list_is_last(&p->thread_node, &p->signal->thread_head);
+	bool is_last;
+
+	if (!thread_group_leader(p))
+		return 0;
+	__unsafe { is_last = list_is_last(&p->thread_node, &p->signal->thread_head); }
+	return is_last;
 }
 
 #define delay_group_leader(p) \
@@ -843,7 +944,7 @@ static inline void unlock_task_sighand(struct task_struct *task,
 						unsigned long *flags)
 	__releases(&task->sighand->siglock)
 {
-	spin_unlock_irqrestore(&task->sighand->siglock, *flags);
+	__unsafe { spin_unlock_irqrestore(&task->sighand->siglock, *flags); }
 }
 
 #ifdef CONFIG_LOCKDEP
@@ -855,23 +956,38 @@ static inline void lockdep_assert_task_sighand_held(struct task_struct *task) { 
 static inline unsigned long task_rlimit(const struct task_struct *task,
 		unsigned int limit)
 {
-	return READ_ONCE(task->signal->rlim[limit].rlim_cur);
+	unsigned long val;
+
+	__unsafe { val = READ_ONCE(task->signal->rlim[limit].rlim_cur); }
+	return val;
 }
 
 static inline unsigned long task_rlimit_max(const struct task_struct *task,
 		unsigned int limit)
 {
-	return READ_ONCE(task->signal->rlim[limit].rlim_max);
+	unsigned long val;
+
+	__unsafe { val = READ_ONCE(task->signal->rlim[limit].rlim_max); }
+	return val;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline unsigned long rlimit(unsigned int limit)
 {
 	return task_rlimit(current, limit);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline unsigned long rlimit_max(unsigned int limit)
 {
 	return task_rlimit_max(current, limit);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 #endif /* _LINUX_SCHED_SIGNAL_H */

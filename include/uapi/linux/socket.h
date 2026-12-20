@@ -9,6 +9,19 @@
 
 typedef unsigned short __kernel_sa_family_t;
 
+#define SOCK_SNDBUF_LOCK	1
+#define SOCK_RCVBUF_LOCK	2
+
+#define SOCK_BUF_LOCK_MASK (SOCK_SNDBUF_LOCK | SOCK_RCVBUF_LOCK)
+
+#define SOCK_TXREHASH_DEFAULT	255
+#define SOCK_TXREHASH_DISABLED	0
+#define SOCK_TXREHASH_ENABLED	1
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 /*
  * The definition uses anonymous union and struct in order to control the
  * default alignment.
@@ -25,14 +38,5 @@ struct __kernel_sockaddr_storage {
 		void *__align; /* implementation specific desired alignment */
 	};
 };
-
-#define SOCK_SNDBUF_LOCK	1
-#define SOCK_RCVBUF_LOCK	2
-
-#define SOCK_BUF_LOCK_MASK (SOCK_SNDBUF_LOCK | SOCK_RCVBUF_LOCK)
-
-#define SOCK_TXREHASH_DEFAULT	255
-#define SOCK_TXREHASH_DISABLED	0
-#define SOCK_TXREHASH_ENABLED	1
 
 #endif /* _UAPI_LINUX_SOCKET_H */

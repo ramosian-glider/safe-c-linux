@@ -13,7 +13,7 @@
 #include <linux/sched.h>
 #include <linux/jiffies.h>
 
-extern unsigned long loops_per_jiffy;
+extern unsigned long loops_per_jiffy __unsafe;
 
 #include <asm/delay.h>
 
@@ -56,7 +56,7 @@ static inline void ndelay(unsigned long x)
 #define ndelay(x) ndelay(x)
 #endif
 
-extern unsigned long lpj_fine;
+extern unsigned long lpj_fine __unsafe;
 void calibrate_delay(void);
 unsigned long calibrate_delay_is_known(void);
 #ifdef __SAFE_C__

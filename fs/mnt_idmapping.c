@@ -242,7 +242,7 @@ static int copy_mnt_idmap(struct uid_gid_map *map_from,
 	 */
 
 	if (nr_extents <= UID_GID_MAP_MAX_BASE_EXTENTS) {
-		*map_to = *map_from;
+		__unsafe { *map_to = *map_from; }
 		return 0;
 	}
 

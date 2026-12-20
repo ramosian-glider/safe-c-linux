@@ -535,6 +535,33 @@ struct tty_operations {
  * The fields required to be set before calling tty_register_driver() include
  * @driver_name, @name, @type, @subtype, @init_termios, and @ops.
  */
+struct tty_driver *__tty_alloc_driver(unsigned int lines,
+		struct module *__safec_nullable owner,
+		unsigned long flags);
+struct tty_driver *tty_find_polling_driver(char *name, int *line);
+
+void tty_driver_kref_put(struct tty_driver *driver);
+
+#define tty_alloc_driver(lines, flags) \
+		__tty_alloc_driver(lines, THIS_MODULE, flags)
+
+int tty_register_driver(struct tty_driver *driver);
+void tty_unregister_driver(struct tty_driver *driver);
+struct device *tty_register_device(struct tty_driver *driver, unsigned index,
+		struct device *dev);
+void tty_unregister_device(struct tty_driver *driver, unsigned index);
+
+#ifdef CONFIG_PROC_FS
+void proc_tty_register_driver(struct tty_driver *);
+void proc_tty_unregister_driver(struct tty_driver *);
+#else
+static inline void proc_tty_register_driver(struct tty_driver *d) {}
+static inline void proc_tty_unregister_driver(struct tty_driver *d) {}
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 struct tty_driver {
 	struct kref kref;
 	struct cdev **cdevs;
@@ -571,23 +598,6 @@ struct tty_driver {
 
 extern struct list_head tty_drivers;
 
-struct tty_driver *__tty_alloc_driver(unsigned int lines,
-		struct module *__safec_nullable owner,
-		unsigned long flags);
-struct tty_driver *tty_find_polling_driver(char *name, int *line);
-
-void tty_driver_kref_put(struct tty_driver *driver);
-
-/**
- * tty_alloc_driver - allocate tty driver
- * @lines: count of lines this driver can handle at most
- * @flags: some of enum tty_driver_flag, will be set in driver->flags
- *
- * Returns: struct tty_driver or a PTR-encoded error (use IS_ERR() and friends).
- */
-#define tty_alloc_driver(lines, flags) \
-		__tty_alloc_driver(lines, THIS_MODULE, flags)
-
 static inline struct tty_driver *tty_driver_kref_get(struct tty_driver *d)
 {
 	kref_get(&d->kref);
@@ -600,21 +610,8 @@ static inline void tty_set_operations(struct tty_driver *driver,
 	driver->ops = op;
 }
 
-int tty_register_driver(struct tty_driver *driver);
-void tty_unregister_driver(struct tty_driver *driver);
-struct device *tty_register_device(struct tty_driver *driver, unsigned index,
-		struct device *dev);
 struct device *tty_register_device_attr(struct tty_driver *driver,
 		unsigned index, struct device *device, void *drvdata,
 		const struct attribute_group **attr_grp);
-void tty_unregister_device(struct tty_driver *driver, unsigned index);
-
-#ifdef CONFIG_PROC_FS
-void proc_tty_register_driver(struct tty_driver *);
-void proc_tty_unregister_driver(struct tty_driver *);
-#else
-static inline void proc_tty_register_driver(struct tty_driver *d) {}
-static inline void proc_tty_unregister_driver(struct tty_driver *d) {}
-#endif
 
 #endif /* #ifdef _LINUX_TTY_DRIVER_H */

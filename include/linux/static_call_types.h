@@ -62,12 +62,20 @@ struct static_call_site {
 
 struct static_call_key {
 	void *_Unchecked __safec_nullable func;
+#ifdef __SAFE_C__
+	/*
+	 * Safe C forbids pointer-holding unions unless discriminated; keep the
+	 * ABI-identical scalar word here and cast via static_call helpers.
+	 */
+	unsigned long type;
+#else
 	union {
 		/* bit 0: 0 = mods, 1 = sites */
 		unsigned long type;
 		struct static_call_mod *mods;
 		struct static_call_site *sites;
 	};
+#endif
 };
 
 #else /* !CONFIG_HAVE_STATIC_CALL_INLINE */

@@ -43,7 +43,7 @@ typedef struct {
 
 #ifdef CONFIG_MODIFY_LDT_SYSCALL
 	struct rw_semaphore	ldt_usr_sem;
-	struct ldt_struct	*ldt;
+	struct ldt_struct	*_Unchecked ldt;
 #endif
 
 	unsigned long flags;
@@ -57,8 +57,8 @@ typedef struct {
 #endif
 
 	struct mutex lock;
-	void __user *vdso;			/* vdso base address */
-	const struct vdso_image *vdso_image;	/* vdso image in use */
+	void __user *_Unchecked vdso;			/* vdso base address */
+	const struct vdso_image *_Unchecked vdso_image;	/* vdso image in use */
 
 	atomic_t perf_rdpmc_allowed;	/* nonzero if rdpmc is allowed */
 #ifdef CONFIG_X86_INTEL_MEMORY_PROTECTION_KEYS

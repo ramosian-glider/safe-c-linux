@@ -55,7 +55,7 @@ struct pidfs_attr;
 
 struct upid {
 	int nr;
-	struct pid_namespace *ns;
+	struct pid_namespace *_Unchecked ns;
 };
 
 struct pid {
@@ -65,8 +65,8 @@ struct pid {
 	struct {
 		u64 ino;
 		struct rhash_head pidfs_hash;
-		struct dentry *stashed;
-		struct pidfs_attr *__safec_nullable attr;
+		struct dentry *_Unchecked stashed;
+		struct pidfs_attr *_Unchecked __safec_nullable attr;
 	};
 	/* lists of tasks that use this pid */
 	struct hlist_head tasks[PIDTYPE_MAX];
@@ -77,14 +77,13 @@ struct pid {
 	struct upid numbers[] __safec_counted_by(level + 1);
 };
 
-extern struct pid init_struct_pid;
+extern struct pid init_struct_pid __unsafe;
 
 struct file;
 
 struct pid *pidfd_pid(const struct file *file);
 struct pid *pidfd_get_pid(unsigned int fd, unsigned int *flags);
 struct task_struct *pidfd_get_task(int pidfd, unsigned int *flags);
-int pidfd_prepare(struct pid *pid, unsigned int flags, struct file **ret_file);
 void do_notify_pidfd(struct task_struct *task);
 
 static inline struct pid *__safec_nullable get_pid(struct pid *__safec_nullable pid)
@@ -102,33 +101,31 @@ extern void put_pid(struct pid *__safec_nullable pid);
  * was declared with and the helpers take that bound from the array.
  */
 #ifdef __SAFE_C__
-static inline void __get_pids(safec_pid_ptr_t *__counted_by(last + 1) dst,
-			      const safec_pid_ptr_t *__counted_by(last + 1) src,
-			      enum pid_type last)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void __get_pids(safec_pid_ptr_t *__counted_by(last + 1) dst,
+				       const safec_pid_ptr_t *__counted_by(last + 1) src,
+				       enum pid_type last)
 {
-	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
-		__unsafe { dst[type] = get_pid(src[type]); }
-	}
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++)
+		dst[type] = get_pid(src[type]);
 }
 
 static inline void __put_pids(safec_pid_ptr_t *__counted_by(last + 1) pids,
 			      enum pid_type last)
 {
 	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
-		__unsafe {
-			put_pid(pids[type]);
-			pids[type] = NULL;
-		}
+		put_pid(pids[type]);
+		pids[type] = NULL;
 	}
 }
 
-static inline void __swap_pids(safec_pid_ptr_t *__counted_by(last + 1) a,
-			       safec_pid_ptr_t *__counted_by(last + 1) b,
-			       enum pid_type last)
+__unsafe static inline void __swap_pids(safec_pid_ptr_t *__counted_by(last + 1) a,
+					safec_pid_ptr_t *__counted_by(last + 1) b,
+					enum pid_type last)
 {
-	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
-		__unsafe { swap(a[type], b[type]); }
-	}
+	for (enum pid_type type = PIDTYPE_PID; type <= last; type++)
+		swap(a[type], b[type]);
 }
 
 static inline bool __pids_equal(const safec_pid_ptr_t *__counted_by(last + 1) a,
@@ -136,13 +133,12 @@ static inline bool __pids_equal(const safec_pid_ptr_t *__counted_by(last + 1) a,
 				enum pid_type last)
 {
 	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
-		bool eq;
-		__unsafe { eq = (a[type] == b[type]); }
-		if (!eq)
+		if (a[type] != b[type])
 			return false;
 	}
 	return true;
 }
+#pragma clang diagnostic pop
 #else
 static inline void __get_pids(struct pid **dst, struct pid *const *src,
 			      enum pid_type last)
@@ -238,9 +234,6 @@ extern struct pid *__safec_nullable get_task_pid(struct task_struct *task, enum 
  * these helpers must be called with the tasklist_lock write-held.
  */
 extern void attach_pid(struct task_struct *task, enum pid_type);
-void detach_pid(struct pid **pids, struct task_struct *task, enum pid_type);
-void change_pid(struct pid **pids, struct task_struct *task, enum pid_type,
-		struct pid *pid);
 extern void exchange_tids(struct task_struct *task, struct task_struct *old);
 extern void transfer_pid(struct task_struct *old, struct task_struct *new,
 			 enum pid_type);
@@ -267,7 +260,6 @@ extern struct pid *alloc_pid(struct pid_namespace *ns,
 			     pid_t *__safec_counted_by_or_null(set_tid_size) __safec_nullable set_tid,
 			     size_t set_tid_size);
 extern void free_pid(struct pid *pid);
-void free_pids(struct pid **pids);
 extern void disable_pid_allocation(struct pid_namespace *ns);
 
 /*
@@ -281,19 +273,21 @@ extern void disable_pid_allocation(struct pid_namespace *ns);
  * 	the resulting NULL pid-ns.
  */
 #ifdef __SAFE_C__
-static inline struct pid_namespace *__safec_nullable ns_of_pid(struct pid *__safec_nullable pid)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline struct pid_namespace *__safec_nullable ns_of_pid(struct pid *__safec_nullable pid)
 {
 	struct pid_namespace *__safec_nullable ns = NULL;
 	if (pid) {
-		const struct upid *__nums;
-		__unsafe {
-			__nums = __unsafe_forge_bidi_indexable(const struct upid *,
-				pid->numbers, (pid->level + 1) * sizeof(struct upid));
-		}
-		ns = __nums[pid->level].ns;
+		const struct upid *__nums = __unsafe_forge_bidi_indexable(
+			const struct upid *, pid->numbers,
+			(pid->level + 1) * sizeof(struct upid));
+		ns = __unsafe_forge_single(struct pid_namespace *__safec_nullable,
+					   __nums[pid->level].ns);
 	}
 	return ns;
 }
+#pragma clang diagnostic pop
 #else
 static inline struct pid_namespace *ns_of_pid(struct pid *pid)
 {
@@ -310,19 +304,23 @@ static inline struct pid_namespace *ns_of_pid(struct pid *pid)
  * pid_ns->child_reaper is assigned in copy_process, we check
  * with the pid number.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline bool is_child_reaper(struct pid *pid)
+{
+	const struct upid *__nums = __unsafe_forge_bidi_indexable(
+		const struct upid *, pid->numbers,
+		(pid->level + 1) * sizeof(struct upid));
+	return __nums[pid->level].nr == 1;
+}
+#pragma clang diagnostic pop
+#else
 static inline bool is_child_reaper(struct pid *pid)
 {
-#ifdef __SAFE_C__
-	const struct upid *__nums;
-	__unsafe {
-		__nums = __unsafe_forge_bidi_indexable(const struct upid *,
-			pid->numbers, (pid->level + 1) * sizeof(struct upid));
-	}
-	return __nums[pid->level].nr == 1;
-#else
 	return pid->numbers[pid->level].nr == 1;
-#endif
 }
+#endif
 
 /*
  * the helpers to get the pid's id seen from different namespaces
@@ -336,19 +334,20 @@ static inline bool is_child_reaper(struct pid *pid)
  */
 
 #ifdef __SAFE_C__
-static inline pid_t pid_nr(struct pid *__safec_nullable pid)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline pid_t pid_nr(struct pid *__safec_nullable pid)
 {
 	pid_t nr = 0;
 	if (pid) {
-		const struct upid *__nums;
-		__unsafe {
-			__nums = __unsafe_forge_bidi_indexable(const struct upid *,
-				pid->numbers, (pid->level + 1) * sizeof(struct upid));
-		}
+		const struct upid *__nums = __unsafe_forge_bidi_indexable(
+			const struct upid *, pid->numbers,
+			(pid->level + 1) * sizeof(struct upid));
 		nr = __nums[0].nr;
 	}
 	return nr;
 }
+#pragma clang diagnostic pop
 #else
 static inline pid_t pid_nr(struct pid *pid)
 {
@@ -397,10 +396,20 @@ pid_t pid_vnr(struct pid *pid);
 		task = tg___;						\
 	} while_each_pid_task(pid, type, task)
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline struct pid *task_pid(struct task_struct *task)
+{
+	return __unsafe_forge_single(struct pid *, task->thread_pid);
+}
+#pragma clang diagnostic pop
+#else
 static inline struct pid *task_pid(struct task_struct *task)
 {
 	return task->thread_pid;
 }
+#endif
 
 /*
  * the helpers to get the task's different pids as they are seen
@@ -446,10 +455,20 @@ static inline pid_t task_tgid_nr(struct task_struct *tsk)
  *
  * Return: 1 if the process is alive. 0 otherwise.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline int pid_alive(const struct task_struct *p)
+{
+	return READ_ONCE(p->thread_pid) != NULL;
+}
+#pragma clang diagnostic pop
+#else
 static inline int pid_alive(const struct task_struct *p)
 {
 	return READ_ONCE(p->thread_pid) != NULL;
 }
+#endif
 
 static inline pid_t task_pgrp_nr_ns(struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
@@ -482,6 +501,39 @@ static inline pid_t task_tgid_vnr(struct task_struct *tsk)
 	return __task_pid_nr_ns(tsk, PIDTYPE_TGID, NULL);
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
+{
+	pid_t pid = 0;
+
+	rcu_read_lock();
+	if (pid_alive(tsk))
+		pid = task_tgid_nr_ns(__unsafe_forge_single(struct task_struct *,
+							    rcu_dereference(tsk->real_parent)), ns);
+	rcu_read_unlock();
+
+	return pid;
+}
+
+static inline pid_t task_ppid_vnr(const struct task_struct *tsk)
+{
+	return task_ppid_nr_ns(tsk, NULL);
+}
+
+__unsafe static inline pid_t task_ppid_nr(const struct task_struct *tsk)
+{
+	return task_ppid_nr_ns(tsk, &init_pid_ns);
+}
+
+/* Obsolete, do not use: */
+__unsafe static inline pid_t task_pgrp_nr(struct task_struct *tsk)
+{
+	return task_pgrp_nr_ns(tsk, &init_pid_ns);
+}
+#pragma clang diagnostic pop
+#else
 static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
 	pid_t pid = 0;
@@ -509,6 +561,7 @@ static inline pid_t task_pgrp_nr(struct task_struct *tsk)
 {
 	return task_pgrp_nr_ns(tsk, &init_pid_ns);
 }
+#endif
 
 /**
  * is_global_init - check if a task structure is init. Since init
@@ -523,5 +576,15 @@ static inline int is_global_init(struct task_struct *tsk)
 {
 	return task_tgid_nr(tsk) == 1;
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+int pidfd_prepare(struct pid *pid, unsigned int flags, struct file **ret_file);
+void detach_pid(struct pid **pids, struct task_struct *task, enum pid_type);
+void change_pid(struct pid **pids, struct task_struct *task, enum pid_type,
+		struct pid *pid);
+void free_pids(struct pid **pids);
 
 #endif /* _LINUX_PID_H */

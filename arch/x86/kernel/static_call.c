@@ -72,29 +72,110 @@ asm (".global __static_call_return\n\t"
      "ret; int3\n\t"
      ".size __static_call_return, . - __static_call_return \n\t");
 
+__unsafe static __always_inline const u8 *__safec_bidi_indexable
+static_call_insn_bytes(const void *insn)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_bidi_indexable(const u8 *, insn, 6);
+#else
+	return insn;
+#endif
+}
+
+static __always_inline const u8 *__safec_counted_by(8)
+static_call_insn8(const void *insn)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(const u8 *, insn, 8);
+	}
+#else
+	return insn;
+#endif
+}
+
+__unsafe static __always_inline const u8 *_Static __safec_bidi_indexable
+static_call_gen_insn(u8 op, const void *insn, const void *__safec_nullable func)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_bidi_indexable(const u8 *,
+					     text_gen_insn(op, insn, func),
+					     op == CALL_INSN_OPCODE ? CALL_INSN_SIZE : JMP32_INSN_SIZE);
+#else
+	return text_gen_insn(op, insn, func);
+#endif
+}
+
+__unsafe static __always_inline void
+static_call_gen_jcc_tail(u8 *__safec_bidi_indexable buf, u8 op,
+			 const u8 *__safec_bidi_indexable insn_bytes,
+			 const void *__safec_nullable func)
+{
+	__text_gen_insn(buf + 1, op, insn_bytes + 1, (void *)func, 5);
+}
+
+__unsafe static __always_inline const u8 *_Static __safec_bidi_indexable
+static_call_nop5(void)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_bidi_indexable(const u8 *, x86_nops[5], 5);
+#else
+	return x86_nops[5];
+#endif
+}
+
+__unsafe static __always_inline bool
+static_call_is_return0(const void *__safec_nullable func)
+{
+	return func == &__static_call_return0;
+}
+
+__unsafe static __always_inline bool
+static_call_is_warn_trap(const void *__safec_nullable func)
+{
+	return func == &__WARN_trap;
+}
+
+#ifdef CONFIG_PARAVIRT_SPINLOCKS
+__unsafe static __always_inline bool
+static_call_is_unlock(const void *__safec_nullable func)
+{
+	return func == &__raw_callee_save___native_queued_spin_unlock;
+}
+#endif
+
+__unsafe static __always_inline void *_Static static_call_return_fn(void)
+{
+	return __static_call_return;
+}
+
+__unsafe static __always_inline void *_Static static_call_rethunk_fn(void)
+{
+	return x86_return_thunk;
+}
+
+__unsafe static __always_inline void __noreturn static_call_bug(void)
+{
+	BUG();
+}
+
+__unsafe static __always_inline void static_call_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
 static void __ref __static_call_transform(void *insn, enum insn_type type,
 					  void *__safec_nullable func, bool modinit)
 {
 	const void *__safec_nullable emulate = NULL;
 	int size = CALL_INSN_SIZE;
-#ifdef __SAFE_C__
-	const u8 *__bidi_indexable code;
-	const u8 *__bidi_indexable insn_bytes;
-#else
-	const void *code;
-#endif
-	u8 op, buf[6];
+	const u8 *__safec_bidi_indexable code = NULL;
+	const u8 *__safec_bidi_indexable insn_bytes;
+	u8 op = 0, buf[6];
 
-#ifdef __SAFE_C__
-	__unsafe {
-		insn_bytes = __unsafe_forge_bidi_indexable(const u8 *, insn, 6);
-	}
+	insn_bytes = static_call_insn_bytes(insn);
 	if ((type == JMP || type == RET) && (op = __is_Jcc(insn_bytes)))
 		type = JCC;
-#else
-	if ((type == JMP || type == RET) && (op = __is_Jcc(insn)))
-		type = JCC;
-#endif
 
 	switch (type) {
 	case CALL:
@@ -103,21 +184,17 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
 			return;
 		}
 		func = callthunks_translate_call_dest(func);
-		__unsafe {
-			code = __unsafe_forge_bidi_indexable(const u8 *,
-				text_gen_insn(CALL_INSN_OPCODE, insn, func),
-				CALL_INSN_SIZE);
-		}
-		if (func == &__static_call_return0) {
+		code = static_call_gen_insn(CALL_INSN_OPCODE, insn, func);
+		if (static_call_is_return0(func)) {
 			emulate = code;
 			code = xor5rax;
 		}
-		if (func == &__WARN_trap) {
+		if (static_call_is_warn_trap(func)) {
 			emulate = code;
 			code = warninsn;
 		}
 #ifdef CONFIG_PARAVIRT_SPINLOCKS
-		if (func == &__raw_callee_save___native_queued_spin_unlock) {
+		if (static_call_is_unlock(func)) {
 			emulate = code;
 			code = unlockinsn;
 		}
@@ -125,9 +202,7 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
 		break;
 
 	case NOP:
-		__unsafe {
-			code = __unsafe_forge_bidi_indexable(const u8 *, x86_nops[5], 5);
-		}
+		code = static_call_nop5();
 		break;
 
 	case JMP:
@@ -135,47 +210,32 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
 			WARN_ON_ONCE(1);
 			return;
 		}
-		__unsafe {
-			code = __unsafe_forge_bidi_indexable(const u8 *,
-				text_gen_insn(JMP32_INSN_OPCODE, insn, func),
-				JMP32_INSN_SIZE);
-		}
+		code = static_call_gen_insn(JMP32_INSN_OPCODE, insn, func);
 		break;
 
 	case RET:
-		if (cpu_wants_rethunk_at(insn)) {
-			__unsafe {
-				code = __unsafe_forge_bidi_indexable(const u8 *,
-					text_gen_insn(JMP32_INSN_OPCODE, insn, x86_return_thunk),
-					JMP32_INSN_SIZE);
-			}
-		} else {
+		if (cpu_wants_rethunk_at(insn))
+			code = static_call_gen_insn(JMP32_INSN_OPCODE, insn,
+						    static_call_rethunk_fn());
+		else
 			code = retinsn;
-		}
 		break;
 
 	case JCC:
 		if (!func) {
-			func = __static_call_return;
+			func = static_call_return_fn();
 			if (cpu_wants_rethunk())
-				func = x86_return_thunk;
+				func = static_call_rethunk_fn();
 		}
 
 		buf[0] = 0x0f;
-#ifdef __SAFE_C__
-		__unsafe {
-			__text_gen_insn(buf + 1, op, insn_bytes + 1, func, 5);
-		}
-#else
-		__text_gen_insn(buf+1, op, insn+1, func, 5);
-#endif
+		static_call_gen_jcc_tail(buf, op, insn_bytes, func);
 		code = buf;
 		size = 6;
 
 		break;
 	}
 
-#ifdef __SAFE_C__
 	if (memcmp(insn_bytes, code, size) == 0)
 		return;
 
@@ -183,15 +243,6 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
 		return text_poke_early(insn, code, size);
 
 	smp_text_poke_single(insn, code, size, emulate);
-#else
-	if (memcmp(insn, code, size) == 0)
-		return;
-
-	if (system_state == SYSTEM_BOOTING || modinit)
-		return text_poke_early(insn, code, size);
-
-	smp_text_poke_single(insn, code, size, emulate);
-#endif
 }
 
 static void __static_call_validate(const u8 *__safec_counted_by(8) insn, bool tail, bool tramp)
@@ -200,7 +251,7 @@ static void __static_call_validate(const u8 *__safec_counted_by(8) insn, bool ta
 
 	if (tramp && memcmp(insn+5, tramp_ud, 3)) {
 		pr_err("trampoline signature fail");
-		BUG();
+		static_call_bug();
 	}
 
 	if (tail) {
@@ -209,26 +260,11 @@ static void __static_call_validate(const u8 *__safec_counted_by(8) insn, bool ta
 		    __is_Jcc(insn))
 			return;
 	} else {
-#ifdef __SAFE_C__
-		bool is_nop5;
-
-		__unsafe {
-			is_nop5 = !memcmp(insn,
-				__unsafe_forge_bidi_indexable(const void *, x86_nops[5], 5),
-				5);
-		}
 		if (opcode == CALL_INSN_OPCODE ||
-		    is_nop5 ||
+		    !memcmp(insn, static_call_nop5(), 5) ||
 		    !memcmp(insn, xor5rax, 5) ||
 		    !memcmp(insn, warninsn, 5))
 			return;
-#else
-		if (opcode == CALL_INSN_OPCODE ||
-		    !memcmp(insn, x86_nops[5], 5) ||
-		    !memcmp(insn, xor5rax, 5) ||
-		    !memcmp(insn, warninsn, 5))
-			return;
-#endif
 #ifdef CONFIG_PARAVIRT_SPINLOCKS
 		if (!memcmp(insn, unlockinsn, 5))
 			return;
@@ -239,7 +275,7 @@ static void __static_call_validate(const u8 *__safec_counted_by(8) insn, bool ta
 	 * If we ever trigger this, our text is corrupt, we'll probably not live long.
 	 */
 	pr_err("unexpected static_call insn opcode 0x%x at %pS\n", opcode, insn);
-	BUG();
+	static_call_bug();
 }
 
 static inline enum insn_type __sc_insn(bool null, bool tail)
@@ -262,18 +298,12 @@ void arch_static_call_transform(void *__safec_nullable site, void *__safec_nulla
 	mutex_lock(&text_mutex);
 
 	if (tramp && !site) {
-		__unsafe {
-			__static_call_validate(__unsafe_forge_bidi_indexable(const u8 *, tramp, 8),
-					       true, true);
-		}
+		__static_call_validate(static_call_insn8(tramp), true, true);
 		__static_call_transform(tramp, __sc_insn(!func, true), func, false);
 	}
 
 	if (IS_ENABLED(CONFIG_HAVE_STATIC_CALL_INLINE) && site) {
-		__unsafe {
-			__static_call_validate(__unsafe_forge_bidi_indexable(const u8 *, site, 8),
-					       tail, false);
-		}
+		__static_call_validate(static_call_insn8(site), tail, false);
 		__static_call_transform(site, __sc_insn(!func, tail), func, false);
 	}
 
@@ -283,8 +313,8 @@ EXPORT_SYMBOL_GPL(arch_static_call_transform);
 
 noinstr void __static_call_update_early(void *tramp, void *func)
 {
-	BUG_ON(system_state != SYSTEM_BOOTING);
-	BUG_ON(static_call_initialized);
+	static_call_bug_on(system_state != SYSTEM_BOOTING);
+	static_call_bug_on(static_call_initialized);
 	__text_gen_insn(tramp, JMP32_INSN_OPCODE, tramp, func, JMP32_INSN_SIZE);
 	sync_core();
 }

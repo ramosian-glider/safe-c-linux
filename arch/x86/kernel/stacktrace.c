@@ -80,11 +80,11 @@ int arch_stack_walk_reliable(stack_trace_consume_fn consume_entry,
 /* Userspace stacktrace - based on kernel/trace/trace_sysprof.c */
 
 struct stack_frame_user {
-	const void __user	*__safec_nullable next_fp;
+	const void __user	*_Unchecked __safec_nullable next_fp;
 	unsigned long		ret_addr;
 };
 
-static int
+__unsafe static int
 copy_stack_frame(const struct stack_frame_user __user *fp,
 		 struct stack_frame_user *frame)
 {
@@ -92,7 +92,13 @@ copy_stack_frame(const struct stack_frame_user __user *fp,
 
 	pagefault_disable();
 	scoped_user_read_access(fp, out) {
+#ifdef __SAFE_C__
+		const void __user *__single __safec_nullable nfp;
+		unsafe_get_user(nfp, &fp->next_fp, out);
+		frame->next_fp = nfp;
+#else
 		unsafe_get_user(frame->next_fp, &fp->next_fp, out);
+#endif
 		unsafe_get_user(frame->ret_addr, &fp->ret_addr, out);
 	}
 	ret = 1;
@@ -102,15 +108,26 @@ out:
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline const void __user *__single __safec_nullable
+__stack_user_first_fp(const struct pt_regs *regs)
+{
+	return __unsafe_forge_single(const void __user *, regs->bp);
+}
+
+__unsafe static __always_inline int
+__stack_user_copy_frame(const void __user *fp, struct stack_frame_user *frame)
+{
+	return copy_stack_frame(__unsafe_forge_single(const struct stack_frame_user __user *, fp),
+				frame);
+}
+#endif
+
 void arch_stack_walk_user(stack_trace_consume_fn consume_entry, void *cookie,
 			  const struct pt_regs *regs)
 {
 #ifdef __SAFE_C__
-	const void __user *__single __safec_nullable fp;
-
-	__unsafe {
-		fp = __unsafe_forge_single(const void __user *, regs->bp);
-	}
+	const void __user *__single __safec_nullable fp = __stack_user_first_fp(regs);
 #else
 	const void __user *fp = (const void __user *)regs->bp;
 #endif
@@ -127,11 +144,7 @@ void arch_stack_walk_user(stack_trace_consume_fn consume_entry, void *cookie,
 #ifdef __SAFE_C__
 		if (!fp)
 			break;
-		__unsafe {
-			ok = copy_stack_frame(
-				__unsafe_forge_single(const struct stack_frame_user __user *, fp),
-				&frame);
-		}
+		ok = __stack_user_copy_frame(fp, &frame);
 #else
 		ok = copy_stack_frame(fp, &frame);
 #endif
@@ -143,7 +156,11 @@ void arch_stack_walk_user(stack_trace_consume_fn consume_entry, void *cookie,
 			break;
 		if (!consume_entry(cookie, frame.ret_addr))
 			break;
+#ifdef __SAFE_C__
+		__unsafe { fp = frame.next_fp; }
+#else
 		fp = frame.next_fp;
+#endif
 	}
 }
 

@@ -29,33 +29,7 @@ struct task_struct;
 #define FUT_OFF_INODE    1 /* We set bit 0 if shared key identifies an inode */
 #define FUT_OFF_MMSHARED 2 /* We set bit 1 if shared key identifies an mm */
 
-union futex_key {
-	/* For FUT_OFF_INODE */
-	struct {
-		u64 i_seq;
-		unsigned long pgoff;
-		unsigned int offset;
-		/* unsigned int node; */
-	} shared;
-
-	/* For FUT_OFF_MMSHARED or private */
-	struct {
-		union {
-			struct mm_struct *mm; /* for private */
-			u64 mm_seq; /* for FUT_OFF_MMSHARED */
-		};
-		unsigned long address;
-		unsigned int offset;
-		/* unsigned int node; */
-	} private;
-
-	struct {
-		u64 ptr;
-		unsigned long word;
-		unsigned int offset;
-		unsigned int node;	/* NOT hashed! */
-	} both;
-};
+union futex_key;
 
 #define FUTEX_KEY_INIT (union futex_key) { .both = { .ptr = 0ULL } }
 
@@ -161,5 +135,37 @@ void futex_mm_init(struct mm_struct *mm);
 #else
 static inline void futex_mm_init(struct mm_struct *mm) { }
 #endif /* !CONFIG_FUTEX */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+union futex_key {
+	/* For FUT_OFF_INODE */
+	struct {
+		u64 i_seq;
+		unsigned long pgoff;
+		unsigned int offset;
+		/* unsigned int node; */
+	} shared;
+
+	/* For FUT_OFF_MMSHARED or private */
+	struct {
+		union {
+			struct mm_struct *mm; /* for private */
+			u64 mm_seq; /* for FUT_OFF_MMSHARED */
+		};
+		unsigned long address;
+		unsigned int offset;
+		/* unsigned int node; */
+	} private;
+
+	struct {
+		u64 ptr;
+		unsigned long word;
+		unsigned int offset;
+		unsigned int node;	/* NOT hashed! */
+	} both;
+};
 
 #endif /* _LINUX_FUTEX_H */

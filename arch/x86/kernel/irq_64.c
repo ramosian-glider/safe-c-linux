@@ -88,7 +88,9 @@ static int map_irq_stack(unsigned int cpu)
 
 int irq_init_percpu_irqstack(unsigned int cpu)
 {
-	if (per_cpu(hardirq_stack_ptr, cpu))
-		return 0;
+	__unsafe {
+		if (per_cpu(hardirq_stack_ptr, cpu))
+			return 0;
+	}
 	return map_irq_stack(cpu);
 }

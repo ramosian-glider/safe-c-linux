@@ -8,7 +8,7 @@
 #include <linux/wait.h>
 
 struct wait_bit_key {
-	unsigned long		*flags;
+	unsigned long		*_Unchecked flags;
 	int			bit_nr;
 	unsigned long		timeout;
 };

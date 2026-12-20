@@ -35,37 +35,9 @@
 
 #include <linux/sched.h>
 
-struct wake_q_head {
-	struct wake_q_node *first;
-	struct wake_q_node **lastp;
-};
+struct wake_q_head;
 
-#ifdef __SAFE_C__
-__unsafe static inline struct wake_q_node *__safec_wake_q_tail(void)
-{
-	return __unsafe_forge_single(struct wake_q_node *, 0x01);
-}
-#define WAKE_Q_TAIL __safec_wake_q_tail()
-#else
-#define WAKE_Q_TAIL ((struct wake_q_node *) 0x01)
-#endif
-
-#define WAKE_Q_HEAD_INITIALIZER(name)				\
-	{ WAKE_Q_TAIL, &name.first }
-
-#define DEFINE_WAKE_Q(name)					\
-	struct wake_q_head name = WAKE_Q_HEAD_INITIALIZER(name)
-
-static inline void wake_q_init(struct wake_q_head *head)
-{
-	head->first = WAKE_Q_TAIL;
-	head->lastp = &head->first;
-}
-
-static inline bool wake_q_empty(struct wake_q_head *head)
-{
-	return head->first == WAKE_Q_TAIL;
-}
+static inline void wake_q_init(struct wake_q_head *head);
 
 extern void wake_q_add(struct wake_q_head *head, struct task_struct *task);
 extern void wake_q_add_safe(struct wake_q_head *head, struct task_struct *task);
@@ -109,5 +81,39 @@ void raw_spin_unlock_irqrestore_wake(raw_spinlock_t *lock, unsigned long flags,
 		wake_up_q(wake_q);
 		wake_q_init(wake_q);
 	}
+}
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+__unsafe static __always_inline struct wake_q_node *_Unchecked
+__safec_wake_q_tail(void)
+{
+	return __unsafe_forge_single(struct wake_q_node *_Unchecked, 0x01);
+}
+#define WAKE_Q_TAIL __safec_wake_q_tail()
+#else
+#define WAKE_Q_TAIL ((struct wake_q_node *) 0x01)
+#endif
+
+struct wake_q_head {
+	struct wake_q_node *first;
+	struct wake_q_node **lastp;
+};
+
+#define WAKE_Q_HEAD_INITIALIZER(name)				\
+	{ WAKE_Q_TAIL, &name.first }
+
+#define DEFINE_WAKE_Q(name)					\
+	struct wake_q_head name = WAKE_Q_HEAD_INITIALIZER(name)
+
+static inline void wake_q_init(struct wake_q_head *head)
+{
+	head->first = WAKE_Q_TAIL;
+	head->lastp = &head->first;
+}
+
+static inline bool wake_q_empty(struct wake_q_head *head)
+{
+	return head->first == WAKE_Q_TAIL;
 }
 #endif /* _LINUX_SCHED_WAKE_Q_H */

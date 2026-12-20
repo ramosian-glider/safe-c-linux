@@ -13,7 +13,7 @@ int tty_buffer_request_room(struct tty_port *port, size_t size);
 size_t __tty_insert_flip_string_flags(struct tty_port *port, const u8 *chars,
 				      const u8 *flags, bool mutable_flags,
 				      size_t size);
-size_t tty_prepare_flip_string(struct tty_port *port, u8 **chars, size_t size);
+size_t tty_prepare_flip_string(struct tty_port *port, u8 *_Unchecked *chars, size_t size);
 void tty_flip_buffer_push(struct tty_port *port);
 
 /**
@@ -62,7 +62,9 @@ static inline size_t tty_insert_flip_string_flags(struct tty_port *port,
  *
  * Queue a single byte @ch to the tty buffering, with an optional flag.
  */
-static inline size_t tty_insert_flip_char(struct tty_port *port, u8 ch, u8 flag)
+#ifdef __SAFE_C__
+__unsafe static __always_inline size_t
+__safec_tty_insert_flip_char(struct tty_port *port, u8 ch, u8 flag)
 {
 	struct tty_buffer *tb = port->buf.tail;
 	int change;
@@ -74,6 +76,27 @@ static inline size_t tty_insert_flip_char(struct tty_port *port, u8 ch, u8 flag)
 		*char_buf_ptr(tb, tb->used++) = ch;
 		return 1;
 	}
+	return 0;
+}
+#endif
+
+static inline size_t tty_insert_flip_char(struct tty_port *port, u8 ch, u8 flag)
+{
+#ifdef __SAFE_C__
+	if (__safec_tty_insert_flip_char(port, ch, flag))
+		return 1;
+#else
+	struct tty_buffer *tb = port->buf.tail;
+	int change;
+
+	change = !tb->flags && (flag != TTY_NORMAL);
+	if (!change && tb->used < tb->size) {
+		if (tb->flags)
+			*flag_buf_ptr(tb, tb->used) = flag;
+		*char_buf_ptr(tb, tb->used++) = ch;
+		return 1;
+	}
+#endif
 	return __tty_insert_flip_string_flags(port, &ch, &flag, false, 1);
 }
 

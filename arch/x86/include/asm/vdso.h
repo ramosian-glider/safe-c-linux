@@ -18,12 +18,12 @@
 #include <linux/mm_types.h>
 
 struct vdso_image {
-	void *__safec_sized_by(size) data;
+	void *_Unchecked __safec_bidi_indexable data;
 	unsigned long size;   /* Always a multiple of PAGE_SIZE */
 
 	unsigned long alt, alt_len;
 	unsigned long extable_base, extable_len;
-	const void *__safec_sized_by_or_null(extable_len) extable;
+	const void *_Unchecked __safec_nullable extable;
 
 	long sym___kernel_sigreturn;
 	long sym___kernel_rt_sigreturn;
@@ -37,9 +37,9 @@ struct vdso_image {
 	long sym___futex_list32_try_unlock_cs_end;
 };
 
-extern const struct vdso_image vdso64_image;
-extern const struct vdso_image vdsox32_image;
-extern const struct vdso_image vdso32_image;
+__unsafe extern const struct vdso_image vdso64_image;
+__unsafe extern const struct vdso_image vdsox32_image;
+__unsafe extern const struct vdso_image vdso32_image;
 
 extern int __init init_vdso_image(const struct vdso_image *image);
 

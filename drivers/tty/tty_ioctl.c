@@ -38,6 +38,157 @@
 #define TERMIOS_TERMIO	BIT(2)
 #define TERMIOS_OLD	BIT(3)
 
+#ifdef __SAFE_C__
+static __always_inline unsigned int
+tty_ioctl_ops_chars_in_buffer(struct tty_struct *tty)
+{
+	__unsafe {
+		if (tty->ops->chars_in_buffer)
+			return tty->ops->chars_in_buffer(tty);
+	}
+	return 0;
+}
+
+static __always_inline unsigned int
+tty_ioctl_ops_write_room(struct tty_struct *tty)
+{
+	__unsafe {
+		if (tty->ops->write_room)
+			return tty->ops->write_room(tty);
+	}
+	return 2048;
+}
+
+static __always_inline void
+tty_ioctl_ops_flush_buffer(struct tty_struct *tty)
+{
+	__unsafe {
+		if (tty->ops->flush_buffer)
+			tty->ops->flush_buffer(tty);
+	}
+}
+
+static __always_inline void
+tty_ioctl_ops_throttle(struct tty_struct *tty)
+{
+	__unsafe {
+		if (tty->ops->throttle)
+			tty->ops->throttle(tty);
+	}
+}
+
+static __always_inline void
+tty_ioctl_ops_unthrottle(struct tty_struct *tty)
+{
+	__unsafe {
+		if (tty->ops->unthrottle)
+			tty->ops->unthrottle(tty);
+	}
+}
+
+static __always_inline void
+tty_ioctl_ops_wait_until_sent(struct tty_struct *tty, long timeout)
+{
+	__unsafe {
+		if (tty->ops->wait_until_sent)
+			tty->ops->wait_until_sent(tty, timeout);
+	}
+}
+
+static __always_inline void
+tty_ioctl_warn_master_pty(struct tty_struct *tty)
+{
+	__unsafe {
+		WARN_ON(tty->driver->type == TTY_DRIVER_TYPE_PTY &&
+			tty->driver->subtype == PTY_TYPE_MASTER);
+	}
+}
+
+static __always_inline bool
+tty_ioctl_ops_set_termios(struct tty_struct *tty, const struct ktermios *old)
+{
+	__unsafe {
+		if (tty->ops->set_termios) {
+			tty->ops->set_termios(tty, old);
+			return true;
+		}
+	}
+	return false;
+}
+
+__unsafe static __always_inline void
+tty_ioctl_ldisc_set_termios(struct tty_ldisc *ld,
+			    const struct ktermios *old)
+{
+	if (ld->ops->set_termios)
+		ld->ops->set_termios(ld->tty, old);
+}
+
+__unsafe static __always_inline void
+tty_ioctl_ldisc_flush_buffer(struct tty_ldisc *ld)
+{
+	if (ld->ops->flush_buffer)
+		ld->ops->flush_buffer(ld->tty);
+}
+
+static __always_inline bool
+tty_ioctl_is_master_pty(struct tty_struct *tty)
+{
+	__unsafe {
+		return tty->driver->type == TTY_DRIVER_TYPE_PTY &&
+		       tty->driver->subtype == PTY_TYPE_MASTER && tty->link;
+	}
+}
+
+static __always_inline struct tty_struct *
+tty_ioctl_link(struct tty_struct *tty)
+{
+	__unsafe { return tty->link; }
+}
+
+static __always_inline struct tty_ldisc *__safec_nullable
+tty_ioctl_ldisc(struct tty_struct *tty)
+{
+	__unsafe { return tty->ldisc; }
+}
+
+__unsafe static __always_inline int
+tty_ioctl_termio_to_user(unsigned long arg, struct ktermios *kterm)
+{
+	return kernel_termios_to_user_termio(
+		__unsafe_forge_single(struct termio __user *, arg), kterm);
+}
+
+__unsafe static __always_inline bool
+tty_ioctl_can_lcktrmios(void)
+{
+	return checkpoint_restore_ns_capable(&init_user_ns);
+}
+
+__unsafe static __always_inline bool
+tty_ioctl_signal_pending(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static __always_inline int
+tty_ioctl_put_int(int val, unsigned long arg)
+{
+	return put_user(val, (int __user *)arg);
+}
+
+__unsafe static __always_inline int
+tty_ioctl_get_uint(unsigned long *val, unsigned long arg)
+{
+	unsigned int v;
+	int ret = get_user(v, (unsigned int __user *)arg);
+
+	if (!ret)
+		*val = v;
+	return ret;
+}
+#endif
+
 /**
  * tty_chars_in_buffer - characters pending
  * @tty: terminal
@@ -47,9 +198,13 @@
  */
 unsigned int tty_chars_in_buffer(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	return tty_ioctl_ops_chars_in_buffer(tty);
+#else
 	if (tty->ops->chars_in_buffer)
 		return tty->ops->chars_in_buffer(tty);
 	return 0;
+#endif
 }
 EXPORT_SYMBOL(tty_chars_in_buffer);
 
@@ -65,9 +220,13 @@ EXPORT_SYMBOL(tty_chars_in_buffer);
  */
 unsigned int tty_write_room(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	return tty_ioctl_ops_write_room(tty);
+#else
 	if (tty->ops->write_room)
 		return tty->ops->write_room(tty);
 	return 2048;
+#endif
 }
 EXPORT_SYMBOL(tty_write_room);
 
@@ -81,8 +240,12 @@ EXPORT_SYMBOL(tty_write_room);
  */
 void tty_driver_flush_buffer(struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	tty_ioctl_ops_flush_buffer(tty);
+#else
 	if (tty->ops->flush_buffer)
 		tty->ops->flush_buffer(tty);
+#endif
 }
 EXPORT_SYMBOL(tty_driver_flush_buffer);
 
@@ -101,9 +264,13 @@ EXPORT_SYMBOL(tty_driver_flush_buffer);
 void tty_unthrottle(struct tty_struct *tty)
 {
 	down_write(&tty->termios_rwsem);
-	if (test_and_clear_bit(TTY_THROTTLED, &tty->flags) &&
-	    tty->ops->unthrottle)
-		tty->ops->unthrottle(tty);
+	if (test_and_clear_bit(TTY_THROTTLED, &tty->flags))
+#ifdef __SAFE_C__
+		tty_ioctl_ops_unthrottle(tty);
+#else
+		if (tty->ops->unthrottle)
+			tty->ops->unthrottle(tty);
+#endif
 	tty->flow_change = TTY_FLOW_NO_CHANGE;
 	up_write(&tty->termios_rwsem);
 }
@@ -122,19 +289,29 @@ EXPORT_SYMBOL(tty_unthrottle);
  */
 bool tty_throttle_safe(struct tty_struct *tty)
 {
-	guard(mutex)(&tty->throttle_mutex);
+	bool ret = true;
+
+	mutex_lock(&tty->throttle_mutex);
 
 	if (tty_throttled(tty))
-		return true;
+		goto out;
 
-	if (tty->flow_change != TTY_THROTTLE_SAFE)
-		return false;
+	if (tty->flow_change != TTY_THROTTLE_SAFE) {
+		ret = false;
+		goto out;
+	}
 
 	set_bit(TTY_THROTTLED, &tty->flags);
+#ifdef __SAFE_C__
+	tty_ioctl_ops_throttle(tty);
+#else
 	if (tty->ops->throttle)
 		tty->ops->throttle(tty);
+#endif
 
-	return true;
+out:
+	mutex_unlock(&tty->throttle_mutex);
+	return ret;
 }
 
 /**
@@ -150,19 +327,29 @@ bool tty_throttle_safe(struct tty_struct *tty)
  */
 bool tty_unthrottle_safe(struct tty_struct *tty)
 {
-	guard(mutex)(&tty->throttle_mutex);
+	bool ret = true;
+
+	mutex_lock(&tty->throttle_mutex);
 
 	if (!tty_throttled(tty))
-		return true;
+		goto out;
 
-	if (tty->flow_change != TTY_UNTHROTTLE_SAFE)
-		return false;
+	if (tty->flow_change != TTY_UNTHROTTLE_SAFE) {
+		ret = false;
+		goto out;
+	}
 
 	clear_bit(TTY_THROTTLED, &tty->flags);
+#ifdef __SAFE_C__
+	tty_ioctl_ops_unthrottle(tty);
+#else
 	if (tty->ops->unthrottle)
 		tty->ops->unthrottle(tty);
+#endif
 
-	return true;
+out:
+	mutex_unlock(&tty->throttle_mutex);
+	return ret;
 }
 
 /**
@@ -189,8 +376,12 @@ void tty_wait_until_sent(struct tty_struct *tty, long timeout)
 	if (timeout == MAX_SCHEDULE_TIMEOUT)
 		timeout = 0;
 
+#ifdef __SAFE_C__
+	tty_ioctl_ops_wait_until_sent(tty, timeout);
+#else
 	if (tty->ops->wait_until_sent)
 		tty->ops->wait_until_sent(tty, timeout);
+#endif
 }
 EXPORT_SYMBOL(tty_wait_until_sent);
 
@@ -321,8 +512,12 @@ int tty_set_termios(struct tty_struct *tty, struct ktermios *new_termios)
 	struct ktermios old_termios;
 	struct tty_ldisc *ld;
 
+#ifdef __SAFE_C__
+	tty_ioctl_warn_master_pty(tty);
+#else
 	WARN_ON(tty->driver->type == TTY_DRIVER_TYPE_PTY &&
 		tty->driver->subtype == PTY_TYPE_MASTER);
+#endif
 	/*
 	 *	Perform the actual termios internal changes under lock.
 	 */
@@ -337,6 +532,16 @@ int tty_set_termios(struct tty_struct *tty, struct ktermios *new_termios)
 	/* Reset any ADDRB changes, ADDRB is changed through ->rs485_config() */
 	tty->termios.c_cflag ^= (tty->termios.c_cflag ^ old_termios.c_cflag) & ADDRB;
 
+#ifdef __SAFE_C__
+	if (!tty_ioctl_ops_set_termios(tty, &old_termios))
+		tty_termios_copy_hw(&tty->termios, &old_termios);
+
+	ld = tty_ldisc_ref(tty);
+	if (ld != NULL) {
+		tty_ioctl_ldisc_set_termios(ld, &old_termios);
+		tty_ldisc_deref(ld);
+	}
+#else
 	if (tty->ops->set_termios)
 		tty->ops->set_termios(tty, &old_termios);
 	else
@@ -348,6 +553,7 @@ int tty_set_termios(struct tty_struct *tty, struct ktermios *new_termios)
 			ld->ops->set_termios(tty, &old_termios);
 		tty_ldisc_deref(ld);
 	}
+#endif
 	up_write(&tty->termios_rwsem);
 	return 0;
 }
@@ -447,7 +653,54 @@ __tty_weak int kernel_termios_to_user_termios(struct termios __user *u,
  *
  * Returns: 0 on success, an error otherwise
  */
-static int set_termios(struct tty_struct *tty, void __user *__single arg, int opt)
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+tty_user_to_ktermios_arg(struct ktermios *kterm, unsigned long arg, int opt)
+{
+	if (opt & TERMIOS_TERMIO)
+		return user_termio_to_kernel_termios(
+			kterm, __unsafe_forge_single(struct termio __user *, arg));
+#ifdef TCGETS2
+	if (opt & TERMIOS_OLD)
+		return user_termios_to_kernel_termios_1(
+			kterm, __unsafe_forge_single(struct termios __user *, arg));
+	return user_termios_to_kernel_termios(
+		kterm, __unsafe_forge_single(struct termios2 __user *, arg));
+#else
+	return user_termios_to_kernel_termios(
+		kterm, __unsafe_forge_single(struct termios __user *, arg));
+#endif
+}
+
+__unsafe static __always_inline int
+tty_ktermios_to_user_arg(unsigned long arg, struct ktermios *kterm, bool old_1)
+{
+#ifdef TCGETS2
+	if (old_1)
+		return kernel_termios_to_user_termios_1(
+			__unsafe_forge_single(struct termios __user *, arg), kterm);
+	return kernel_termios_to_user_termios(
+		__unsafe_forge_single(struct termios2 __user *, arg), kterm);
+#else
+	return kernel_termios_to_user_termios(
+		__unsafe_forge_single(struct termios __user *, arg), kterm);
+#endif
+}
+
+__unsafe static __always_inline int
+tty_user_to_ktermios_locked_arg(struct ktermios *kterm, unsigned long arg)
+{
+#ifdef TCGETS2
+	return user_termios_to_kernel_termios_1(
+		kterm, __unsafe_forge_single(struct termios __user *, arg));
+#else
+	return user_termios_to_kernel_termios(
+		kterm, __unsafe_forge_single(struct termios __user *, arg));
+#endif
+}
+#endif
+
+static int set_termios(struct tty_struct *tty, unsigned long arg, int opt)
 {
 	struct ktermios tmp_termios;
 	struct tty_ldisc *ld;
@@ -460,34 +713,31 @@ static int set_termios(struct tty_struct *tty, void __user *__single arg, int op
 	tmp_termios = tty->termios;
 	up_read(&tty->termios_rwsem);
 
+#ifdef __SAFE_C__
+	if (tty_user_to_ktermios_arg(&tmp_termios, arg, opt))
+		return -EFAULT;
+#else
 	if (opt & TERMIOS_TERMIO) {
-		__unsafe {
-			if (user_termio_to_kernel_termios(&tmp_termios,
-							(struct termio __user *)arg))
-				return -EFAULT;
-		}
+		if (user_termio_to_kernel_termios(&tmp_termios,
+						(struct termio __user *)arg))
+			return -EFAULT;
 #ifdef TCGETS2
 	} else if (opt & TERMIOS_OLD) {
-		__unsafe {
-			if (user_termios_to_kernel_termios_1(&tmp_termios,
-							(struct termios __user *)arg))
-				return -EFAULT;
-		}
+		if (user_termios_to_kernel_termios_1(&tmp_termios,
+						(struct termios __user *)arg))
+			return -EFAULT;
 	} else {
-		__unsafe {
-			if (user_termios_to_kernel_termios(&tmp_termios,
-							(struct termios2 __user *)arg))
-				return -EFAULT;
-		}
+		if (user_termios_to_kernel_termios(&tmp_termios,
+						(struct termios2 __user *)arg))
+			return -EFAULT;
 	}
 #else
 	} else {
-		__unsafe {
-			if (user_termios_to_kernel_termios(&tmp_termios,
-							(struct termios __user *)arg))
-				return -EFAULT;
-		}
+		if (user_termios_to_kernel_termios(&tmp_termios,
+						(struct termios __user *)arg))
+			return -EFAULT;
 	}
+#endif
 #endif
 
 	/* If old style Bfoo values are used then load c_ispeed/c_ospeed
@@ -512,14 +762,25 @@ retry_write_wait:
 
 		ld = tty_ldisc_ref(tty);
 		if (ld != NULL) {
-			if ((opt & TERMIOS_FLUSH) && ld->ops->flush_buffer)
-				ld->ops->flush_buffer(tty);
+			if (opt & TERMIOS_FLUSH)
+#ifdef __SAFE_C__
+				tty_ioctl_ldisc_flush_buffer(ld);
+#else
+				if (ld->ops->flush_buffer)
+					ld->ops->flush_buffer(tty);
+#endif
 			tty_ldisc_deref(ld);
 		}
 
-		if ((opt & TERMIOS_WAIT) && tty->ops->wait_until_sent) {
-			tty->ops->wait_until_sent(tty, 0);
+		if (opt & TERMIOS_WAIT) {
+#ifdef __SAFE_C__
+			tty_ioctl_ops_wait_until_sent(tty, 0);
+			if (tty_ioctl_signal_pending()) {
+#else
+			if (tty->ops->wait_until_sent)
+				tty->ops->wait_until_sent(tty, 0);
 			if (signal_pending(current)) {
+#endif
 				tty_write_unlock(tty);
 				return -ERESTARTSYS;
 			}
@@ -553,12 +814,17 @@ static void copy_termios_locked(struct tty_struct *tty, struct ktermios *kterm)
 	up_read(&tty->termios_rwsem);
 }
 
-static int get_termio(struct tty_struct *tty, struct termio __user *termio)
+static int get_termio(struct tty_struct *tty, unsigned long arg)
 {
 	struct ktermios kterm;
 	copy_termios(tty, &kterm);
-	if (kernel_termios_to_user_termio(termio, &kterm))
+#ifdef __SAFE_C__
+	if (tty_ioctl_termio_to_user(arg, &kterm))
 		return -EFAULT;
+#else
+	if (kernel_termios_to_user_termio((struct termio __user *)arg, &kterm))
+		return -EFAULT;
+#endif
 	return 0;
 }
 
@@ -760,8 +1026,12 @@ static int tty_change_softcar(struct tty_struct *tty, bool enable)
 	old = tty->termios;
 	tty->termios.c_cflag &= ~CLOCAL;
 	tty->termios.c_cflag |= bit;
+#ifdef __SAFE_C__
+	tty_ioctl_ops_set_termios(tty, &old);
+#else
 	if (tty->ops->set_termios)
 		tty->ops->set_termios(tty, &old);
+#endif
 	if (C_CLOCAL(tty) != bit)
 		ret = -EINVAL;
 	up_write(&tty->termios_rwsem);
@@ -781,21 +1051,21 @@ static int tty_change_softcar(struct tty_struct *tty, bool enable)
 int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 {
 	struct tty_struct *real_tty;
-#ifdef __SAFE_C__
-	void __user *__single p;
-
-	__unsafe { p = __unsafe_forge_single(void __user *, arg); }
-#else
-	void __user *p = (void __user *)arg;
-#endif
 	int ret = 0;
 	struct ktermios kterm;
 
+#ifdef __SAFE_C__
+	if (tty_ioctl_is_master_pty(tty))
+		real_tty = tty_ioctl_link(tty);
+	else
+		real_tty = tty;
+#else
 	if (tty->driver->type == TTY_DRIVER_TYPE_PTY &&
 	    tty->driver->subtype == PTY_TYPE_MASTER && tty->link)
 		real_tty = tty->link;
 	else
 		real_tty = tty;
+#endif
 
 	switch (cmd) {
 #ifdef TIOCGETP
@@ -807,81 +1077,99 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 #endif
 #ifdef TIOCGETC
 	case TIOCGETC:
-		return get_tchars(real_tty, p);
+		return get_tchars(real_tty, (struct tchars __user *) arg);
 	case TIOCSETC:
-		return set_tchars(real_tty, p);
+		return set_tchars(real_tty, (struct tchars __user *) arg);
 #endif
 #ifdef TIOCGLTC
 	case TIOCGLTC:
-		return get_ltchars(real_tty, p);
+		return get_ltchars(real_tty, (struct ltchars __user *) arg);
 	case TIOCSLTC:
-		return set_ltchars(real_tty, p);
+		return set_ltchars(real_tty, (struct ltchars __user *) arg);
 #endif
 	case TCSETSF:
-		return set_termios(real_tty, p,  TERMIOS_FLUSH | TERMIOS_WAIT | TERMIOS_OLD);
+		return set_termios(real_tty, arg, TERMIOS_FLUSH | TERMIOS_WAIT | TERMIOS_OLD);
 	case TCSETSW:
-		return set_termios(real_tty, p, TERMIOS_WAIT | TERMIOS_OLD);
+		return set_termios(real_tty, arg, TERMIOS_WAIT | TERMIOS_OLD);
 	case TCSETS:
-		return set_termios(real_tty, p, TERMIOS_OLD);
+		return set_termios(real_tty, arg, TERMIOS_OLD);
 #ifndef TCGETS2
 	case TCGETS:
 		copy_termios(real_tty, &kterm);
-		__unsafe {
-			if (kernel_termios_to_user_termios(
-				__unsafe_forge_single(struct termios __user *, arg), &kterm))
-				ret = -EFAULT;
-		}
+#ifdef __SAFE_C__
+		if (tty_ktermios_to_user_arg(arg, &kterm, true))
+			ret = -EFAULT;
+#else
+		if (kernel_termios_to_user_termios(
+				(struct termios __user *)arg, &kterm))
+			ret = -EFAULT;
+#endif
 		return ret;
 #else
 	case TCGETS:
 		copy_termios(real_tty, &kterm);
-		__unsafe {
-			if (kernel_termios_to_user_termios_1(
-				__unsafe_forge_single(struct termios __user *, arg), &kterm))
-				ret = -EFAULT;
-		}
+#ifdef __SAFE_C__
+		if (tty_ktermios_to_user_arg(arg, &kterm, true))
+			ret = -EFAULT;
+#else
+		if (kernel_termios_to_user_termios_1(
+				(struct termios __user *)arg, &kterm))
+			ret = -EFAULT;
+#endif
 		return ret;
 	case TCGETS2:
 		copy_termios(real_tty, &kterm);
-		__unsafe {
-			if (kernel_termios_to_user_termios(
-				__unsafe_forge_single(struct termios2 __user *, arg), &kterm))
-				ret = -EFAULT;
-		}
+#ifdef __SAFE_C__
+		if (tty_ktermios_to_user_arg(arg, &kterm, false))
+			ret = -EFAULT;
+#else
+		if (kernel_termios_to_user_termios(
+				(struct termios2 __user *)arg, &kterm))
+			ret = -EFAULT;
+#endif
 		return ret;
 	case TCSETSF2:
-		return set_termios(real_tty, p,  TERMIOS_FLUSH | TERMIOS_WAIT);
+		return set_termios(real_tty, arg, TERMIOS_FLUSH | TERMIOS_WAIT);
 	case TCSETSW2:
-		return set_termios(real_tty, p, TERMIOS_WAIT);
+		return set_termios(real_tty, arg, TERMIOS_WAIT);
 	case TCSETS2:
-		return set_termios(real_tty, p, 0);
+		return set_termios(real_tty, arg, 0);
 #endif
 	case TCGETA:
-		__unsafe { return get_termio(real_tty, p); }
+		return get_termio(real_tty, arg);
 	case TCSETAF:
-		return set_termios(real_tty, p, TERMIOS_FLUSH | TERMIOS_WAIT | TERMIOS_TERMIO);
+		return set_termios(real_tty, arg, TERMIOS_FLUSH | TERMIOS_WAIT | TERMIOS_TERMIO);
 	case TCSETAW:
-		return set_termios(real_tty, p, TERMIOS_WAIT | TERMIOS_TERMIO);
+		return set_termios(real_tty, arg, TERMIOS_WAIT | TERMIOS_TERMIO);
 	case TCSETA:
-		return set_termios(real_tty, p, TERMIOS_TERMIO);
+		return set_termios(real_tty, arg, TERMIOS_TERMIO);
 #ifndef TCGETS2
 	case TIOCGLCKTRMIOS:
 		copy_termios_locked(real_tty, &kterm);
-		__unsafe {
-			if (kernel_termios_to_user_termios(
-				__unsafe_forge_single(struct termios __user *, arg), &kterm))
-				ret = -EFAULT;
-		}
+#ifdef __SAFE_C__
+		if (tty_ktermios_to_user_arg(arg, &kterm, true))
+			ret = -EFAULT;
+#else
+		if (kernel_termios_to_user_termios(
+				(struct termios __user *)arg, &kterm))
+			ret = -EFAULT;
+#endif
 		return ret;
 	case TIOCSLCKTRMIOS:
+#ifdef __SAFE_C__
+		if (!tty_ioctl_can_lcktrmios())
+			return -EPERM;
+		copy_termios_locked(real_tty, &kterm);
+		if (tty_user_to_ktermios_locked_arg(&kterm, arg))
+			return -EFAULT;
+#else
 		if (!checkpoint_restore_ns_capable(&init_user_ns))
 			return -EPERM;
 		copy_termios_locked(real_tty, &kterm);
-		__unsafe {
-			if (user_termios_to_kernel_termios(&kterm,
-				__unsafe_forge_single(struct termios __user *, arg)))
-				return -EFAULT;
-		}
+		if (user_termios_to_kernel_termios(&kterm,
+				(struct termios __user *)arg))
+			return -EFAULT;
+#endif
 		down_write(&real_tty->termios_rwsem);
 		real_tty->termios_locked = kterm;
 		up_write(&real_tty->termios_rwsem);
@@ -889,21 +1177,30 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 #else
 	case TIOCGLCKTRMIOS:
 		copy_termios_locked(real_tty, &kterm);
-		__unsafe {
-			if (kernel_termios_to_user_termios_1(
-				__unsafe_forge_single(struct termios __user *, arg), &kterm))
-				ret = -EFAULT;
-		}
+#ifdef __SAFE_C__
+		if (tty_ktermios_to_user_arg(arg, &kterm, true))
+			ret = -EFAULT;
+#else
+		if (kernel_termios_to_user_termios_1(
+				(struct termios __user *)arg, &kterm))
+			ret = -EFAULT;
+#endif
 		return ret;
 	case TIOCSLCKTRMIOS:
+#ifdef __SAFE_C__
+		if (!tty_ioctl_can_lcktrmios())
+			return -EPERM;
+		copy_termios_locked(real_tty, &kterm);
+		if (tty_user_to_ktermios_locked_arg(&kterm, arg))
+			return -EFAULT;
+#else
 		if (!checkpoint_restore_ns_capable(&init_user_ns))
 			return -EPERM;
 		copy_termios_locked(real_tty, &kterm);
-		__unsafe {
-			if (user_termios_to_kernel_termios_1(&kterm,
-				__unsafe_forge_single(struct termios __user *, arg)))
-				return -EFAULT;
-		}
+		if (user_termios_to_kernel_termios_1(&kterm,
+				(struct termios __user *)arg))
+			return -EFAULT;
+#endif
 		down_write(&real_tty->termios_rwsem);
 		real_tty->termios_locked = kterm;
 		up_write(&real_tty->termios_rwsem);
@@ -919,12 +1216,7 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 	case TIOCGSOFTCAR:
 		copy_termios(real_tty, &kterm);
 #ifdef __SAFE_C__
-		{
-			int __user *__single uarg;
-
-			__unsafe { uarg = __unsafe_forge_single(int __user *, arg); }
-			ret = put_user((kterm.c_cflag & CLOCAL) ? 1 : 0, uarg);
-		}
+		ret = tty_ioctl_put_int((kterm.c_cflag & CLOCAL) ? 1 : 0, arg);
 #else
 		ret = put_user((kterm.c_cflag & CLOCAL) ? 1 : 0,
 						(int __user *)arg);
@@ -932,13 +1224,8 @@ int tty_mode_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 		return ret;
 	case TIOCSSOFTCAR:
 #ifdef __SAFE_C__
-		{
-			unsigned int __user *__single uarg;
-
-			__unsafe { uarg = __unsafe_forge_single(unsigned int __user *, arg); }
-			if (get_user(arg, uarg))
-				return -EFAULT;
-		}
+		if (tty_ioctl_get_uint(&arg, arg))
+			return -EFAULT;
 #else
 		if (get_user(arg, (unsigned int __user *) arg))
 			return -EFAULT;
@@ -954,18 +1241,32 @@ EXPORT_SYMBOL_GPL(tty_mode_ioctl);
 /* Caller guarantees ldisc reference is held */
 static int __tty_perform_flush(struct tty_struct *tty, unsigned long arg)
 {
+#ifdef __SAFE_C__
+	struct tty_ldisc *__safec_nullable ld = tty_ioctl_ldisc(tty);
+#else
 	struct tty_ldisc *ld = tty->ldisc;
+#endif
 
 	switch (arg) {
 	case TCIFLUSH:
-		if (ld && ld->ops->flush_buffer) {
-			ld->ops->flush_buffer(tty);
+		if (ld) {
+#ifdef __SAFE_C__
+			tty_ioctl_ldisc_flush_buffer(ld);
+#else
+			if (ld->ops->flush_buffer)
+				ld->ops->flush_buffer(tty);
+#endif
 			tty_unthrottle(tty);
 		}
 		break;
 	case TCIOFLUSH:
-		if (ld && ld->ops->flush_buffer) {
-			ld->ops->flush_buffer(tty);
+		if (ld) {
+#ifdef __SAFE_C__
+			tty_ioctl_ldisc_flush_buffer(ld);
+#else
+			if (ld->ops->flush_buffer)
+				ld->ops->flush_buffer(tty);
+#endif
 			tty_unthrottle(tty);
 		}
 		fallthrough;
@@ -978,18 +1279,37 @@ static int __tty_perform_flush(struct tty_struct *tty, unsigned long arg)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+tty_perform_flush_locked(struct tty_struct *tty, unsigned long arg)
+{
+	struct tty_ldisc *ld = tty_ldisc_ref_wait(tty);
+	int retval = __tty_perform_flush(tty, arg);
+
+	if (ld)
+		tty_ldisc_deref(ld);
+	return retval;
+}
+#endif
+
 int tty_perform_flush(struct tty_struct *tty, unsigned long arg)
 {
-	struct tty_ldisc *ld;
 	int retval = tty_check_change(tty);
 	if (retval)
 		return retval;
 
-	ld = tty_ldisc_ref_wait(tty);
-	retval = __tty_perform_flush(tty, arg);
-	if (ld)
-		tty_ldisc_deref(ld);
-	return retval;
+#ifdef __SAFE_C__
+	return tty_perform_flush_locked(tty, arg);
+#else
+	{
+		struct tty_ldisc *ld = tty_ldisc_ref_wait(tty);
+
+		retval = __tty_perform_flush(tty, arg);
+		if (ld)
+			tty_ldisc_deref(ld);
+		return retval;
+	}
+#endif
 }
 EXPORT_SYMBOL_GPL(tty_perform_flush);
 

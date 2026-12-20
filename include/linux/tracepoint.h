@@ -27,8 +27,8 @@ struct tracepoint;
 struct notifier_block;
 
 struct trace_eval_map {
-	const char		*system;
-	const char		*eval_string;
+	const char		*_Static system;
+	const char		*_Static eval_string;
 	unsigned long		eval_value;
 };
 
@@ -165,12 +165,10 @@ extern void syscall_unregfunc(void);
 #define TRACE_DEFINE_SIZEOF(x)
 
 #ifdef CONFIG_HAVE_ARCH_PREL32_RELOCATIONS
-static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
+__unsafe static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct tracepoint *,
-					     offset_to_ptr(p));
-	}
+	return __unsafe_forge_single(struct tracepoint *,
+				     offset_to_ptr(p));
 }
 
 #define __TRACEPOINT_ENTRY(name)					\

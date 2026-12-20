@@ -148,7 +148,7 @@
 
 
 #ifdef CONFIG_ISA_DMA_API
-extern spinlock_t  dma_spin_lock;
+__unsafe extern spinlock_t  dma_spin_lock;
 
 static inline unsigned long claim_dma_lock(void)
 {

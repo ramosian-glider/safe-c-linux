@@ -348,12 +348,7 @@ static inline void kmsan_kfree_large(const void *ptr)
 {
 }
 
-static inline int __must_check kmsan_vmap_pages_range_noflush(
-	unsigned long start, unsigned long end, pgprot_t prot,
-	struct page **pages, unsigned int page_shift, gfp_t gfp_mask)
-{
-	return 0;
-}
+/* kmsan_vmap_pages_range_noflush moved below under safe_c legacy mode. */
 
 static inline void kmsan_vunmap_range_noflush(unsigned long start,
 					      unsigned long end)
@@ -407,6 +402,18 @@ static inline void *memset_no_sanitize_memory(void *__safec_sized_by(n) s, int c
 
 #define KMSAN_WARN_ON WARN_ON
 
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+#ifndef CONFIG_KMSAN
+static inline int __must_check kmsan_vmap_pages_range_noflush(
+	unsigned long start, unsigned long end, pgprot_t prot,
+	struct page **pages, unsigned int page_shift, gfp_t gfp_mask)
+{
+	return 0;
+}
 #endif
 
 #endif /* _LINUX_KMSAN_H */

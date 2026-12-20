@@ -423,10 +423,12 @@ out_unlock:
 	if (err) {
 		if (flags & SLAB_PANIC)
 			panic("%s: Failed to create slab '%s'. Error %d\n",
-				__func__, name, err);
+				(const char *__null_terminated)__func__,
+				name, err);
 		else {
 			pr_warn("%s(%s) failed with error %d\n",
-				__func__, name, err);
+				(const char *__null_terminated)__func__,
+				name, err);
 			dump_stack();
 		}
 #ifdef __SAFE_C__
@@ -481,7 +483,12 @@ kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
 	kmem_buckets *b;
 #endif
 
-	BUILD_BUG_ON(ARRAY_SIZE(kmalloc_caches[KMALLOC_NORMAL]) > BITS_PER_LONG);
+	unsigned long nr_caches;
+
+	__unsafe {
+		nr_caches = ARRAY_SIZE(kmalloc_caches[KMALLOC_NORMAL]);
+		BUILD_BUG_ON(ARRAY_SIZE(kmalloc_caches[KMALLOC_NORMAL]) > BITS_PER_LONG);
+	}
 
 	/*
 	 * When the separate buckets API is not built in, just return
@@ -514,12 +521,14 @@ kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
 
 	flags |= SLAB_NO_MERGE;
 
-	for (idx = 0; idx < ARRAY_SIZE(kmalloc_caches[KMALLOC_NORMAL]); idx++) {
+	for (idx = 0; idx < nr_caches; idx++) {
 #ifdef __SAFE_C__
-		struct kmem_cache *__safec_nullable kc = kmalloc_caches[KMALLOC_NORMAL][idx];
+		struct kmem_cache *__safec_nullable kc;
 		const char *__null_terminated __safec_nullable short_size;
 		char *__single __safec_nullable raw_name;
 		char *__null_terminated cache_name;
+
+		__unsafe { kc = kmalloc_caches[KMALLOC_NORMAL][idx]; }
 #else
 		char *short_size, *cache_name;
 #endif
@@ -587,7 +596,7 @@ kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
 	return b;
 
 fail:
-	for_each_set_bit(idx, &mask, ARRAY_SIZE(kmalloc_caches[KMALLOC_NORMAL])) {
+	for_each_set_bit(idx, &mask, nr_caches) {
 		struct kmem_cache *__safec_nullable s = (*b)[idx];
 
 		if (s)
@@ -678,7 +687,8 @@ void kmem_cache_destroy(struct kmem_cache *s)
 	err = __kmem_cache_shutdown(s);
 	if (!slab_in_kunit_test())
 		WARN(err, "%s %s: Slab cache still has objects when called from %pS",
-		     __func__, s->name, (void *)_RET_IP_);
+		     (const char *__null_terminated)__func__, s->name,
+		     (void *)_RET_IP_);
 
 	list_del(&s->list);
 

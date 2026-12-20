@@ -33,11 +33,19 @@
 				   member of a struct __sysctl_args to have? */
 
 struct __sysctl_args {
+#ifdef __SAFE_C__
+	int __user *_Unchecked name;
+	int nlen;
+	void __user *_Unchecked oldval;
+	size_t __user *_Unchecked oldlenp;
+	void __user *_Unchecked newval;
+#else
 	int __user *name;
 	int nlen;
 	void __user *oldval;
 	size_t __user *oldlenp;
 	void __user *newval;
+#endif
 	size_t newlen;
 	unsigned long __unused[4];
 };

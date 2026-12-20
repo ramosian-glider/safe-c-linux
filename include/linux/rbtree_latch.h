@@ -66,13 +66,16 @@ struct latch_tree_ops {
 	int  (*comp)(void *key,                 struct latch_tree_node *b);
 };
 
-static __always_inline struct latch_tree_node *
+__unsafe static __always_inline struct latch_tree_node *
 __lt_from_rb(struct rb_node *node, int idx)
 {
-	return container_of(node, struct latch_tree_node, node[idx]);
+	return __unsafe_forge_single(struct latch_tree_node *,
+		(unsigned long)node -
+		(unsigned long)idx * sizeof(*node) -
+		offsetof(struct latch_tree_node, node));
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 __lt_insert(struct latch_tree_node *ltn, struct latch_tree_root *ltr, int idx,
 	    bool (*less)(struct latch_tree_node *a, struct latch_tree_node *b))
 {
@@ -102,7 +105,7 @@ __lt_erase(struct latch_tree_node *ltn, struct latch_tree_root *ltr, int idx)
 	rb_erase(&ltn->node[idx], &ltr->tree[idx]);
 }
 
-static __always_inline struct latch_tree_node *__safec_nullable
+__unsafe static __always_inline struct latch_tree_node *__safec_nullable
 __lt_find(void *key, struct latch_tree_root *ltr, int idx,
 	  int (*comp)(void *key, struct latch_tree_node *node))
 {

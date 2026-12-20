@@ -607,7 +607,8 @@ static int shmem_reserve_inode(struct super_block *sb, ino_t *inop)
 				 */
 				if (IS_ENABLED(CONFIG_64BIT))
 					pr_warn("%s: inode number overflow on device %d, consider using inode64 mount option\n",
-						__func__, MINOR(sb->s_dev));
+						(const char *__null_terminated)__func__,
+						MINOR(sb->s_dev));
 				sbinfo->next_ino = 1;
 				ino = sbinfo->next_ino++;
 			}
@@ -1972,7 +1973,8 @@ static void shmem_evict_inode(struct inode *inode)
 	shmem_free_inode(inode->i_sb, freed);
 	if (inode->i_blocks)
 		pr_warn("%s: ino=%llu i_blocks=%llu alloced=%lu swapped=%lu nrpages=%lu\n",
-			__func__, inode->i_ino, inode->i_blocks,
+			(const char *__null_terminated)__func__,
+			inode->i_ino, inode->i_blocks,
 			info->alloced, info->swapped, inode->i_mapping->nrpages);
 	clear_inode(inode);
 #ifdef CONFIG_TMPFS_QUOTA
@@ -5552,7 +5554,7 @@ static char *shmem_next_opt(char **s)
 
 static int shmem_parse_monolithic(struct fs_context *fc, void *data)
 {
-	return vfs_parse_monolithic_sep(fc, data, shmem_next_opt);
+	__unsafe { return vfs_parse_monolithic_sep(fc, data, shmem_next_opt); }
 }
 
 /*
@@ -6261,7 +6263,9 @@ static int __init tmpfs_sysfs_init(void)
 {
 	int ret;
 
-	tmpfs_kobj = kobject_create_and_add("tmpfs", fs_kobj);
+	__unsafe {
+		tmpfs_kobj = kobject_create_and_add("tmpfs", fs_kobj);
+	}
 	if (!tmpfs_kobj)
 		return -ENOMEM;
 

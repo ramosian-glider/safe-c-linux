@@ -13,6 +13,7 @@ struct mmu_notifier_subscriptions;
 struct mmu_notifier;
 struct mmu_notifier_range;
 struct mmu_interval_notifier;
+struct mmu_interval_notifier_ops;
 
 /**
  * enum mmu_notifier_event - reason for the mmu notifier callback
@@ -227,8 +228,8 @@ struct mmu_notifier_ops {
  */
 struct mmu_notifier {
 	struct hlist_node hlist;
-	const struct mmu_notifier_ops *ops;
-	struct mm_struct *mm;
+	const struct mmu_notifier_ops *_Unchecked ops;
+	struct mm_struct *_Unchecked mm;
 	struct rcu_head rcu;
 	unsigned int users;
 };
@@ -255,42 +256,13 @@ struct mmu_notifier {
  */
 struct mmu_interval_notifier_finish {
 	struct llist_node link;
-	struct mmu_interval_notifier *notifier;
-};
-
-/**
- * struct mmu_interval_notifier_ops - callback for range notification
- * @invalidate: Upon return the caller must stop using any SPTEs within this
- *              range. This function can sleep. Return false only if sleeping
- *              was required but mmu_notifier_range_blockable(range) is false.
- * @invalidate_start: Similar to @invalidate, but intended for two-pass notifier
- *                    callbacks where the call to @invalidate_start is the first
- *                    pass and any struct mmu_interval_notifier_finish pointer
- *                    returned in the @finish parameter describes the finish pass.
- *                    If *@finish is %NULL on return, then no final pass will be
- *                    called, and @invalidate_start needs to implement the full
- *                    notifier, behaving like @invalidate. The value of *@finish
- *                    is guaranteed to be %NULL at function entry.
- * @invalidate_finish: Called as the second pass for any notifier that returned
- *                     a non-NULL *@finish from @invalidate_start. The @finish
- *                     pointer passed here is the same one returned by
- *                     @invalidate_start.
- */
-struct mmu_interval_notifier_ops {
-	bool (*invalidate)(struct mmu_interval_notifier *interval_sub,
-			   const struct mmu_notifier_range *range,
-			   unsigned long cur_seq);
-	bool (*invalidate_start)(struct mmu_interval_notifier *interval_sub,
-				 const struct mmu_notifier_range *range,
-				 unsigned long cur_seq,
-				 struct mmu_interval_notifier_finish **finish);
-	void (*invalidate_finish)(struct mmu_interval_notifier_finish *finish);
+	struct mmu_interval_notifier *_Unchecked notifier;
 };
 
 struct mmu_interval_notifier {
 	struct interval_tree_node interval_tree;
-	const struct mmu_interval_notifier_ops *ops;
-	struct mm_struct *mm;
+	const struct mmu_interval_notifier_ops *_Unchecked ops;
+	struct mm_struct *_Unchecked mm;
 	struct hlist_node deferred_item;
 	unsigned long invalidate_seq;
 };
@@ -645,5 +617,43 @@ static inline void mmu_notifier_synchronize(void)
 }
 
 #endif /* CONFIG_MMU_NOTIFIER */
+
+#ifdef __SAFE_C__
+/*
+ * mmu_interval_notifier_ops::invalidate_start takes a double pointer
+ * (**finish), which is unsupported in checked function-pointer types; isolate
+ * struct mmu_interval_notifier_ops at EOF under legacy mode.
+ */
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * struct mmu_interval_notifier_ops - callback for range notification
+ * @invalidate: Upon return the caller must stop using any SPTEs within this
+ *              range. This function can sleep. Return false only if sleeping
+ *              was required but mmu_notifier_range_blockable(range) is false.
+ * @invalidate_start: Similar to @invalidate, but intended for two-pass notifier
+ *                    callbacks where the call to @invalidate_start is the first
+ *                    pass and any struct mmu_interval_notifier_finish pointer
+ *                    returned in the @finish parameter describes the finish pass.
+ *                    If *@finish is %NULL on return, then no final pass will be
+ *                    called, and @invalidate_start needs to implement the full
+ *                    notifier, behaving like @invalidate. The value of *@finish
+ *                    is guaranteed to be %NULL at function entry.
+ * @invalidate_finish: Called as the second pass for any notifier that returned
+ *                     a non-NULL *@finish from @invalidate_start. The @finish
+ *                     pointer passed here is the same one returned by
+ *                     @invalidate_start.
+ */
+struct mmu_interval_notifier_ops {
+	bool (*invalidate)(struct mmu_interval_notifier *interval_sub,
+			   const struct mmu_notifier_range *range,
+			   unsigned long cur_seq);
+	bool (*invalidate_start)(struct mmu_interval_notifier *interval_sub,
+				 const struct mmu_notifier_range *range,
+				 unsigned long cur_seq,
+				 struct mmu_interval_notifier_finish **finish);
+	void (*invalidate_finish)(struct mmu_interval_notifier_finish *finish);
+};
 
 #endif /* _LINUX_MMU_NOTIFIER_H */

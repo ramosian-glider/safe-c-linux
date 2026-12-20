@@ -18,3 +18,9 @@ obj-$(CONFIG_ZLIB_INFLATE) += zlib_inflate.o
 
 zlib_inflate-objs := inffast.o inflate.o infutil.o \
 		     inftrees.o inflate_syms.o
+
+SAFEC_OWNERSHIP_inffast.o := y
+SAFEC_OWNERSHIP_inflate.o := y
+SAFEC_OWNERSHIP_inflate_syms.o := y
+SAFEC_OWNERSHIP_inftrees.o := y
+SAFEC_OWNERSHIP_infutil.o := y

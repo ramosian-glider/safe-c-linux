@@ -52,7 +52,7 @@
  * Leave one empty page between vmalloc'ed areas and
  * the start of the fixmap.
  */
-extern unsigned long __FIXADDR_TOP;
+extern unsigned long __FIXADDR_TOP __unsafe;
 #define FIXADDR_TOP	((unsigned long)__FIXADDR_TOP)
 #else
 #define FIXADDR_TOP	(round_up(VSYSCALL_ADDR + PAGE_SIZE, 1<<PMD_SHIFT) - \
@@ -152,9 +152,7 @@ extern void reserve_top_address(unsigned long reserve);
 #define FIXADDR_TOT_SIZE	(__end_of_fixed_addresses << PAGE_SHIFT)
 #define FIXADDR_TOT_START	(FIXADDR_TOP - FIXADDR_TOT_SIZE)
 
-extern int fixmaps_set;
-
-extern pte_t *pkmap_page_table;
+extern int fixmaps_set __unsafe;
 
 void __native_set_fixmap(enum fixed_addresses idx, pte_t pte);
 void native_set_fixmap(unsigned /* enum fixed_addresses */ idx,
@@ -195,6 +193,11 @@ void __init *early_memremap_decrypted_wp(resource_size_t phys_addr,
 
 void __early_set_fixmap(enum fixed_addresses idx,
 			phys_addr_t phys, pgprot_t flags);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern pte_t *pkmap_page_table;
 
 #endif /* !__ASSEMBLER__ */
 #endif /* _ASM_X86_FIXMAP_H */

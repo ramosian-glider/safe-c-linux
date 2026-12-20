@@ -8,7 +8,7 @@
  * calling convention.  See PV_CALL_SAVE_REGS_THUNK below.
  */
 struct paravirt_callee_save {
-	void *func;
+	void *_Unchecked func;
 };
 
 struct pv_info {
@@ -17,11 +17,11 @@ struct pv_info {
 #endif
 	bool io_delay;
 
-	const char *name;
+	const char *_Static name;
 };
 
 void default_banner(void);
-extern struct pv_info pv_info;
+extern struct pv_info pv_info __unsafe;
 unsigned long paravirt_ret0(void);
 #ifdef CONFIG_PARAVIRT_XXL
 u64 _paravirt_ident_64(u64);

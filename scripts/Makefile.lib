@@ -115,6 +115,14 @@ _c_flags += $(if $(patsubst n%,, \
 		$(CFLAGS_CONTEXT_ANALYSIS))
 endif
 
+ifneq ($(filter -fsafe-c,$(KCFLAGS) $(KBUILD_CFLAGS)),)
+ifneq ($(SAFEC_OWNERSHIP),n)
+_c_flags += $(if $(patsubst n%,, \
+		$(SAFEC_OWNERSHIP_$(target-stem).o)$(SAFEC_OWNERSHIP)), \
+		-fno-ms-extensions -fms-anonymous-structs -mllvm -safe-c-ownership=true)
+endif
+endif
+
 #
 # Enable AutoFDO build flags except some files or directories we don't want to
 # enable (depends on variables AUTOFDO_PROFILE_obj.o and AUTOFDO_PROFILE).

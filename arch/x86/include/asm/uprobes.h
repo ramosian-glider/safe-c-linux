@@ -33,7 +33,7 @@ struct arch_uprobe {
 		u8			ixol[MAX_UINSN_BYTES];
 	};
 
-	const struct uprobe_xol_ops	*ops;
+	const struct uprobe_xol_ops	*_Static ops;
 
 	union {
 		struct {

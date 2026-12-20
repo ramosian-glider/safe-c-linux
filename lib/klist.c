@@ -45,12 +45,10 @@
 #define KNODE_DEAD		1LU
 #define KNODE_KLIST_MASK	~KNODE_DEAD
 
-static struct klist *knode_klist(struct klist_node *knode)
+__unsafe static struct klist *knode_klist(struct klist_node *knode)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct klist *,
-			(unsigned long)knode->n_klist & KNODE_KLIST_MASK);
-	}
+	return __unsafe_forge_single(struct klist *,
+		(unsigned long)knode->n_klist & KNODE_KLIST_MASK);
 }
 
 static bool knode_dead(struct klist_node *knode)
@@ -59,11 +57,23 @@ static bool knode_dead(struct klist_node *knode)
 }
 
 #ifdef __SAFE_C__
+__unsafe static inline void knode_write_klist(struct klist_node *knode,
+					      struct klist *__safec_nullable klist)
+{
+	knode->n_klist = klist ? __unsafe_forge_single(void *, klist) : NULL;
+}
+
+__unsafe static inline void knode_mark_dead(struct klist_node *knode)
+{
+	knode->n_klist = __unsafe_forge_single(
+		void *, (unsigned long)knode->n_klist | KNODE_DEAD);
+}
+
 static void knode_set_klist(struct klist_node *knode,
 			    struct klist *__safec_nullable klist)
 {
 	__unsafe {
-		knode->n_klist = klist ? __unsafe_forge_single(void *, klist) : NULL;
+		knode_write_klist(knode, klist);
 	}
 #else
 static void knode_set_klist(struct klist_node *knode, struct klist *klist)
@@ -80,8 +90,7 @@ static void knode_kill(struct klist_node *knode)
 	WARN_ON(knode_dead(knode));
 #ifdef __SAFE_C__
 	__unsafe {
-		knode->n_klist = __unsafe_forge_single(void *,
-			(unsigned long)knode->n_klist | KNODE_DEAD);
+		knode_mark_dead(knode);
 	}
 #else
 	*(unsigned long *)&knode->n_klist |= KNODE_DEAD;
@@ -172,14 +181,132 @@ EXPORT_SYMBOL_GPL(klist_add_tail);
  * @n: node we're adding.
  * @pos: node to put @n after
  */
+static inline void klist_unlock_unchecked(struct klist *_Unchecked k)
+{
+	__unsafe {
+		spin_unlock(&k->k_lock);
+	}
+}
+
+static inline void
+klist_unlock_irqrestore_unchecked(struct klist *_Unchecked k, unsigned long flags)
+{
+	__unsafe {
+		spin_unlock_irqrestore(&k->k_lock, flags);
+	}
+}
+
+static inline struct klist *_Unchecked
+klist_iter_klist(const struct klist_iter *i)
+{
+	__unsafe {
+		return i->i_klist;
+	}
+}
+
+static inline struct klist_node *__safec_nullable
+klist_iter_cur(const struct klist_iter *i)
+{
+	__unsafe {
+		return i->i_cur;
+	}
+}
+
+__unsafe static struct klist_node *to_klist_node(const struct list_head *n)
+{
+	return container_of(n, struct klist_node, n_node);
+}
+
+static inline struct klist_node *_Unchecked
+klist_node_prev(const struct klist_node *_Unchecked n)
+{
+	__unsafe {
+		return to_klist_node(n->n_node.prev);
+	}
+}
+
+static inline struct klist_node *_Unchecked
+klist_node_next(const struct klist_node *_Unchecked n)
+{
+	__unsafe {
+		return to_klist_node(n->n_node.next);
+	}
+}
+
+static inline struct klist_node *_Unchecked
+klist_head_prev(const struct klist *_Unchecked k)
+{
+	__unsafe {
+		return to_klist_node(k->k_list.prev);
+	}
+}
+
+static inline struct klist_node *_Unchecked
+klist_head_next(const struct klist *_Unchecked k)
+{
+	__unsafe {
+		return to_klist_node(k->k_list.next);
+	}
+}
+
+static inline bool
+klist_node_is_head(const struct klist_node *_Unchecked n,
+		   const struct klist *_Unchecked k)
+{
+	__unsafe {
+		return &n->n_node == &k->k_list;
+	}
+}
+
+static inline bool
+klist_node_try_get(struct klist_node *_Unchecked n)
+{
+	__unsafe {
+		if (likely(!knode_dead(n))) {
+			kref_get(&n->n_ref);
+			return true;
+		}
+	}
+	return false;
+}
+
+static inline void klist_call_put(const struct klist *_Unchecked k,
+				  struct klist_node *n)
+{
+	__unsafe {
+		if (k->put)
+			k->put(n);
+	}
+}
+
+static inline unsigned long
+klist_lock_irqsave_unchecked(struct klist *_Unchecked k)
+{
+	unsigned long flags;
+
+	__unsafe {
+		spin_lock_irqsave(&k->k_lock, flags);
+	}
+	return flags;
+}
+
+static inline struct list_head *
+klist_head_unchecked(struct klist *_Unchecked k)
+{
+	__unsafe {
+		return &k->k_list;
+	}
+}
+
 void klist_add_behind(struct klist_node *n, struct klist_node *pos)
 {
 	struct klist *k = knode_klist(pos);
+	struct klist *_Unchecked uk = k;
 
 	klist_node_init(k, n);
 	spin_lock(&k->k_lock);
 	list_add(&n->n_node, &pos->n_node);
-	spin_unlock(&k->k_lock);
+	klist_unlock_unchecked(uk);
 }
 EXPORT_SYMBOL_GPL(klist_add_behind);
 
@@ -191,49 +318,114 @@ EXPORT_SYMBOL_GPL(klist_add_behind);
 void klist_add_before(struct klist_node *n, struct klist_node *pos)
 {
 	struct klist *k = knode_klist(pos);
+	struct klist *_Unchecked uk = k;
 
 	klist_node_init(k, n);
 	spin_lock(&k->k_lock);
 	list_add_tail(&n->n_node, &pos->n_node);
-	spin_unlock(&k->k_lock);
+	klist_unlock_unchecked(uk);
 }
 EXPORT_SYMBOL_GPL(klist_add_before);
 
 struct klist_waiter {
 	struct list_head list;
-	struct klist_node *node;
-	struct task_struct *process;
+	struct klist_node *_Unchecked node;
+	struct task_struct *_Unchecked process;
 	int woken;
 };
 
-static DEFINE_SPINLOCK(klist_remove_lock);
-static LIST_HEAD(klist_remove_waiters);
+#ifndef CONFIG_PREEMPT_RT
+__unsafe static spinlock_t klist_remove_lock = __SPIN_LOCK_INITIALIZER(klist_remove_lock);
+#else
+__unsafe static DEFINE_SPINLOCK(klist_remove_lock);
+#endif
+__unsafe static LIST_HEAD(klist_remove_waiters);
 
-static void klist_release(struct kref *kref)
+static inline bool klist_waiter_match(const struct klist_waiter *w,
+				      const struct klist_node *n)
+{
+	__unsafe {
+		return w->node == n;
+	}
+}
+
+static inline struct task_struct *_Unchecked
+klist_waiter_grab_task(struct klist_waiter *w)
+{
+	__unsafe {
+		struct task_struct *p = w->process;
+
+		get_task_struct(p);
+		return p;
+	}
+}
+
+static inline void klist_waiter_wake_and_put(struct task_struct *_Unchecked p)
+{
+	__unsafe {
+		wake_up_process(p);
+		put_task_struct(p);
+	}
+}
+
+__unsafe static inline void klist_waiter_init(struct klist_waiter *w,
+					      struct klist_node *n)
+{
+	w->node = n;
+	w->process = current;
+	w->woken = 0;
+}
+
+__unsafe static inline void klist_set_current_uninterruptible(void)
+{
+	set_current_state(TASK_UNINTERRUPTIBLE);
+}
+
+__unsafe static inline void klist_set_current_running(void)
+{
+	__set_current_state(TASK_RUNNING);
+}
+
+__unsafe static struct klist_node *kref_to_klist_node(struct kref *kref)
+{
+	return container_of(kref, struct klist_node, n_ref);
+}
+
+__unsafe static void klist_release_waiters(struct klist_node *n)
 {
 	struct klist_waiter *waiter, *tmp;
-	struct klist_node *n = container_of(kref, struct klist_node, n_ref);
 
-	WARN_ON(!knode_dead(n));
-	list_del(&n->n_node);
-	knode_set_klist(n, NULL);
 	spin_lock(&klist_remove_lock);
 	list_for_each_entry_safe(waiter, tmp, &klist_remove_waiters, list) {
-		struct task_struct *p;
+		struct task_struct *_Unchecked p;
 
-		if (waiter->node != n)
+		if (!klist_waiter_match(waiter, n))
 			continue;
 
-		p = waiter->process;
-		get_task_struct(p);
+		p = klist_waiter_grab_task(waiter);
 		list_del(&waiter->list);
 		/* Publish only after the final waiter and n accesses */
 		smp_store_release(&waiter->woken, 1);
 		mb();
-		wake_up_process(p);
-		put_task_struct(p);
+		klist_waiter_wake_and_put(p);
 	}
 	spin_unlock(&klist_remove_lock);
+}
+
+static void klist_release(struct kref *kref)
+{
+	struct klist_node *n;
+
+	__unsafe {
+		n = kref_to_klist_node(kref);
+	}
+
+	WARN_ON(!knode_dead(n));
+	list_del(&n->n_node);
+	knode_set_klist(n, NULL);
+	__unsafe {
+		klist_release_waiters(n);
+	}
 }
 
 static int klist_dec_and_del(struct klist_node *n)
@@ -244,6 +436,7 @@ static int klist_dec_and_del(struct klist_node *n)
 static void klist_put(struct klist_node *n, bool kill)
 {
 	struct klist *k = knode_klist(n);
+	struct klist *_Unchecked uk = k;
 	void (*__safec_nullable put)(struct klist_node *) = k->put;
 
 	spin_lock(&k->k_lock);
@@ -251,7 +444,7 @@ static void klist_put(struct klist_node *n, bool kill)
 		knode_kill(n);
 	if (!klist_dec_and_del(n))
 		put = NULL;
-	spin_unlock(&k->k_lock);
+	klist_unlock_unchecked(uk);
 	if (put)
 		put(n);
 }
@@ -274,9 +467,7 @@ void klist_remove(struct klist_node *n)
 {
 	struct klist_waiter waiter;
 
-	waiter.node = n;
-	waiter.process = current;
-	waiter.woken = 0;
+	klist_waiter_init(&waiter, n);
 	spin_lock(&klist_remove_lock);
 	list_add(&waiter.list, &klist_remove_waiters);
 	spin_unlock(&klist_remove_lock);
@@ -284,13 +475,13 @@ void klist_remove(struct klist_node *n)
 	klist_del(n);
 
 	for (;;) {
-		set_current_state(TASK_UNINTERRUPTIBLE);
+		klist_set_current_uninterruptible();
 		/* Pairs with the release store in klist_release() */
 		if (smp_load_acquire(&waiter.woken))
 			break;
 		schedule();
 	}
-	__set_current_state(TASK_RUNNING);
+	klist_set_current_running();
 }
 EXPORT_SYMBOL_GPL(klist_remove);
 
@@ -347,7 +538,7 @@ EXPORT_SYMBOL_GPL(klist_iter_init);
 void klist_iter_exit(struct klist_iter *i)
 {
 #ifdef __SAFE_C__
-	struct klist_node *__safec_nullable cur = i->i_cur;
+	struct klist_node *__safec_nullable cur = klist_iter_cur(i);
 
 	if (cur) {
 		klist_put(cur, false);
@@ -362,11 +553,6 @@ void klist_iter_exit(struct klist_iter *i)
 }
 EXPORT_SYMBOL_GPL(klist_iter_exit);
 
-static struct klist_node *to_klist_node(struct list_head *n)
-{
-	return container_of(n, struct klist_node, n_node);
-}
-
 /**
  * klist_prev - Ante up prev node in list.
  * @i: Iterator structure.
@@ -377,35 +563,35 @@ static struct klist_node *to_klist_node(struct list_head *n)
  */
 struct klist_node *__safec_nullable klist_prev(struct klist_iter *i)
 {
-	void (*__safec_nullable put)(struct klist_node *) = i->i_klist->put;
-	struct klist_node *__safec_nullable last = i->i_cur;
-	struct klist_node *prev;
+	struct klist *_Unchecked k = klist_iter_klist(i);
+	struct klist_node *__safec_nullable last = klist_iter_cur(i);
+	struct klist_node *_Unchecked prev;
 	unsigned long flags;
+	bool put = true;
 
-	spin_lock_irqsave(&i->i_klist->k_lock, flags);
+	flags = klist_lock_irqsave_unchecked(k);
 
 	if (last) {
-		prev = to_klist_node(last->n_node.prev);
+		prev = klist_node_prev(last);
 		if (!klist_dec_and_del(last))
-			put = NULL;
+			put = false;
 	} else
-		prev = to_klist_node(i->i_klist->k_list.prev);
+		prev = klist_head_prev(k);
 
 	i->i_cur = NULL;
-	while (prev != to_klist_node(&i->i_klist->k_list)) {
-		if (likely(!knode_dead(prev))) {
-			kref_get(&prev->n_ref);
+	while (!klist_node_is_head(prev, k)) {
+		if (klist_node_try_get(prev)) {
 			i->i_cur = prev;
 			break;
 		}
-		prev = to_klist_node(prev->n_node.prev);
+		prev = klist_node_prev(prev);
 	}
 
-	spin_unlock_irqrestore(&i->i_klist->k_lock, flags);
+	klist_unlock_irqrestore_unchecked(k, flags);
 
 	if (put && last)
-		put(last);
-	return i->i_cur;
+		klist_call_put(k, last);
+	return klist_iter_cur(i);
 }
 EXPORT_SYMBOL_GPL(klist_prev);
 
@@ -419,34 +605,34 @@ EXPORT_SYMBOL_GPL(klist_prev);
  */
 struct klist_node *__safec_nullable klist_next(struct klist_iter *i)
 {
-	void (*__safec_nullable put)(struct klist_node *) = i->i_klist->put;
-	struct klist_node *__safec_nullable last = i->i_cur;
-	struct klist_node *next;
+	struct klist *_Unchecked k = klist_iter_klist(i);
+	struct klist_node *__safec_nullable last = klist_iter_cur(i);
+	struct klist_node *_Unchecked next;
 	unsigned long flags;
+	bool put = true;
 
-	spin_lock_irqsave(&i->i_klist->k_lock, flags);
+	flags = klist_lock_irqsave_unchecked(k);
 
 	if (last) {
-		next = to_klist_node(last->n_node.next);
+		next = klist_node_next(last);
 		if (!klist_dec_and_del(last))
-			put = NULL;
+			put = false;
 	} else
-		next = to_klist_node(i->i_klist->k_list.next);
+		next = klist_head_next(k);
 
 	i->i_cur = NULL;
-	while (next != to_klist_node(&i->i_klist->k_list)) {
-		if (likely(!knode_dead(next))) {
-			kref_get(&next->n_ref);
+	while (!klist_node_is_head(next, k)) {
+		if (klist_node_try_get(next)) {
 			i->i_cur = next;
 			break;
 		}
-		next = to_klist_node(next->n_node.next);
+		next = klist_node_next(next);
 	}
 
-	spin_unlock_irqrestore(&i->i_klist->k_lock, flags);
+	klist_unlock_irqrestore_unchecked(k, flags);
 
 	if (put && last)
-		put(last);
-	return i->i_cur;
+		klist_call_put(k, last);
+	return klist_iter_cur(i);
 }
 EXPORT_SYMBOL_GPL(klist_next);

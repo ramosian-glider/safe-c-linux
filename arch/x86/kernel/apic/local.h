@@ -19,7 +19,7 @@ u32 x2apic_get_apic_id(u32 id);
 void x2apic_send_IPI_all(int vector);
 void x2apic_send_IPI_allbutself(int vector);
 void x2apic_send_IPI_self(int vector);
-extern u32 x2apic_max_apicid;
+__unsafe extern u32 x2apic_max_apicid;
 
 /* IPI */
 

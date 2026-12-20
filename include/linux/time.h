@@ -6,7 +6,7 @@
 # include <linux/math64.h>
 # include <linux/time64.h>
 
-extern struct timezone sys_tz;
+extern struct timezone sys_tz __unsafe;
 
 int get_timespec64(struct timespec64 *ts,
 		const struct __kernel_timespec __user *uts);

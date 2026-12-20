@@ -5,7 +5,7 @@
 
 struct perf_msr {
 	u64			msr;
-	struct attribute_group	*grp;
+	struct attribute_group	*_Static __safec_nullable grp;
 	bool			(*__safec_nullable test)(int idx, void *__safec_nullable data);
 	bool			no_check;
 	u64			mask;

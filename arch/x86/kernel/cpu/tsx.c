@@ -27,9 +27,39 @@ enum tsx_ctrl_states {
 	TSX_CTRL_NOT_SUPPORTED,
 };
 
-static enum tsx_ctrl_states tsx_ctrl_state __ro_after_init =
+__unsafe static enum tsx_ctrl_states tsx_ctrl_state __ro_after_init =
 	IS_ENABLED(CONFIG_X86_INTEL_TSX_MODE_AUTO) ? TSX_CTRL_AUTO   :
 	IS_ENABLED(CONFIG_X86_INTEL_TSX_MODE_OFF) ? TSX_CTRL_DISABLE : TSX_CTRL_ENABLE;
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline const char *__null_terminated
+__safec_tsx_str(char *str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+
+static __always_inline enum tsx_ctrl_states
+__safec_get_tsx_state(void)
+{
+	__unsafe { return tsx_ctrl_state; }
+}
+
+static __always_inline void
+__safec_set_tsx_state(enum tsx_ctrl_states st)
+{
+	__unsafe { tsx_ctrl_state = st; }
+}
+#else
+static __always_inline enum tsx_ctrl_states __safec_get_tsx_state(void)
+{
+	return tsx_ctrl_state;
+}
+
+static __always_inline void __safec_set_tsx_state(enum tsx_ctrl_states st)
+{
+	tsx_ctrl_state = st;
+}
+#endif
 
 static void tsx_disable(void)
 {
@@ -147,7 +177,11 @@ static void tsx_clear_cpuid(void)
  * execution attack may not be effective on these processors when Intel TSX is
  * enabled with updated microcode.
  */
-static void tsx_dev_mode_disable(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static void tsx_dev_mode_disable(void)
 {
 	u64 mcu_opt_ctrl;
 
@@ -178,16 +212,16 @@ static int __init tsx_parse_cmdline(char *str)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+	s = __safec_tsx_str(str);
 #endif
 	if (!strcmp(s, "on")) {
-		tsx_ctrl_state = TSX_CTRL_ENABLE;
+		__safec_set_tsx_state(TSX_CTRL_ENABLE);
 	} else if (!strcmp(s, "off")) {
-		tsx_ctrl_state = TSX_CTRL_DISABLE;
+		__safec_set_tsx_state(TSX_CTRL_DISABLE);
 	} else if (!strcmp(s, "auto")) {
-		tsx_ctrl_state = TSX_CTRL_AUTO;
+		__safec_set_tsx_state(TSX_CTRL_AUTO);
 	} else {
-		tsx_ctrl_state = TSX_CTRL_DISABLE;
+		__safec_set_tsx_state(TSX_CTRL_DISABLE);
 		pr_err("invalid option, defaulting to off\n");
 	}
 
@@ -195,8 +229,10 @@ static int __init tsx_parse_cmdline(char *str)
 }
 early_param("tsx", tsx_parse_cmdline);
 
-void __init tsx_init(void)
+__unsafe void __init tsx_init(void)
 {
+	enum tsx_ctrl_states st;
+
 	tsx_dev_mode_disable();
 
 	/*
@@ -205,7 +241,7 @@ void __init tsx_init(void)
 	 * CPUID.RTM and CPUID.HLE bits. Clear them here.
 	 */
 	if (boot_cpu_has(X86_FEATURE_RTM_ALWAYS_ABORT)) {
-		tsx_ctrl_state = TSX_CTRL_RTM_ALWAYS_ABORT;
+		__safec_set_tsx_state(TSX_CTRL_RTM_ALWAYS_ABORT);
 		tsx_clear_cpuid();
 		setup_clear_cpu_cap(X86_FEATURE_RTM);
 		setup_clear_cpu_cap(X86_FEATURE_HLE);
@@ -226,14 +262,17 @@ void __init tsx_init(void)
 	if (x86_read_arch_cap_msr() & ARCH_CAP_TSX_CTRL_MSR) {
 		setup_force_cpu_cap(X86_FEATURE_MSR_TSX_CTRL);
 	} else {
-		tsx_ctrl_state = TSX_CTRL_NOT_SUPPORTED;
+		__safec_set_tsx_state(TSX_CTRL_NOT_SUPPORTED);
 		return;
 	}
 
-	if (tsx_ctrl_state == TSX_CTRL_AUTO)
-		tsx_ctrl_state = x86_get_tsx_auto_mode();
+	st = __safec_get_tsx_state();
+	if (st == TSX_CTRL_AUTO) {
+		st = x86_get_tsx_auto_mode();
+		__safec_set_tsx_state(st);
+	}
 
-	if (tsx_ctrl_state == TSX_CTRL_DISABLE) {
+	if (st == TSX_CTRL_DISABLE) {
 		tsx_disable();
 
 		/*
@@ -243,7 +282,7 @@ void __init tsx_init(void)
 		 */
 		setup_clear_cpu_cap(X86_FEATURE_RTM);
 		setup_clear_cpu_cap(X86_FEATURE_HLE);
-	} else if (tsx_ctrl_state == TSX_CTRL_ENABLE) {
+	} else if (st == TSX_CTRL_ENABLE) {
 
 		/*
 		 * HW defaults TSX to be enabled at bootup.
@@ -264,13 +303,18 @@ void __init tsx_init(void)
 
 void tsx_ap_init(void)
 {
+	enum tsx_ctrl_states st = __safec_get_tsx_state();
+
 	tsx_dev_mode_disable();
 
-	if (tsx_ctrl_state == TSX_CTRL_ENABLE)
+	if (st == TSX_CTRL_ENABLE)
 		tsx_enable();
-	else if (tsx_ctrl_state == TSX_CTRL_DISABLE)
+	else if (st == TSX_CTRL_DISABLE)
 		tsx_disable();
-	else if (tsx_ctrl_state == TSX_CTRL_RTM_ALWAYS_ABORT)
+	else if (st == TSX_CTRL_RTM_ALWAYS_ABORT)
 		/* See comment over that function for more details. */
 		tsx_clear_cpuid();
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif

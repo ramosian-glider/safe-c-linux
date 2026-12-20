@@ -20,13 +20,259 @@
 #include <linux/serdev.h>
 #include "tty.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct tty_struct *__safec_nullable
+tty_port_get_itty(struct tty_port *port)
+{
+	return READ_ONCE(port->itty);
+}
+
+__unsafe static __always_inline void
+tty_port_ldisc_lookahead(const struct tty_ldisc *ld, const u8 *p, const u8 *f,
+			 size_t count)
+{
+	if (ld->ops->lookahead_buf)
+		ld->ops->lookahead_buf(ld->tty, p, f, count);
+}
+
+__unsafe static __always_inline void
+tty_port_init_fields(struct tty_port *port)
+{
+	memset(port, 0, sizeof(*port));
+	mutex_init(&port->mutex);
+	mutex_init(&port->buf_mutex);
+	spin_lock_init(&port->lock);
+	port->close_delay = (50 * HZ) / 100;
+	port->closing_wait = (3000 * HZ) / 100;
+	port->client_ops = &tty_port_default_client_ops;
+	kref_init(&port->kref);
+}
+
+__unsafe static __always_inline void
+tty_port_set_flip_wq(struct tty_port *port,
+		     struct workqueue_struct *__safec_nullable flip_wq)
+{
+	WRITE_ONCE(port->buf.flip_wq, flip_wq);
+}
+
+__unsafe static __always_inline void
+tty_port_store_driver_port(struct tty_driver *driver, unsigned int index,
+			   struct tty_port *port)
+{
+	struct tty_port **__bidi_indexable ports =
+		__unsafe_forge_bidi_indexable(struct tty_port **, driver->ports,
+					      driver->num * sizeof(*driver->ports));
+
+	ports[index] = port;
+}
+
+__unsafe static __always_inline void
+tty_port_link_driver_wq_raw(struct tty_port *port, struct tty_driver *driver)
+{
+	tty_port_link_driver_wq(port, driver);
+}
+
+__unsafe static __always_inline int
+tty_port_alloc_xmit_buf_locked(struct tty_port *port)
+{
+	if (port->xmit_buf)
+		return 0;
+
+	port->xmit_buf = kzalloc(PAGE_SIZE, GFP_KERNEL);
+	if (port->xmit_buf == NULL)
+		return -ENOMEM;
+
+	kfifo_init(&port->xmit_fifo, port->xmit_buf, PAGE_SIZE);
+	return 0;
+}
+
+__unsafe static __always_inline void
+tty_port_free_xmit_buf_locked(struct tty_port *port)
+{
+	kfree(port->xmit_buf);
+	port->xmit_buf = NULL;
+	INIT_KFIFO(port->xmit_fifo);
+}
+
+__unsafe static __always_inline struct tty_port *
+tty_port_from_kref(struct kref *kref)
+{
+	return container_of(kref, struct tty_port, kref);
+}
+
+__unsafe static __always_inline void
+tty_port_destruct_raw(struct tty_port *port)
+{
+	kfree(port->xmit_buf);
+	tty_port_destroy(port);
+	if (port->ops && port->ops->destruct)
+		port->ops->destruct(port);
+	else
+		kfree(port);
+}
+
+__unsafe static __always_inline struct tty_struct *__safec_nullable
+tty_port_take_tty_ref(struct tty_port *port)
+{
+	unsigned long flags;
+	struct tty_struct *__safec_nullable tty;
+
+	spin_lock_irqsave(&port->lock, flags);
+	tty = tty_kref_get_nullable(port->tty);
+	spin_unlock_irqrestore(&port->lock, flags);
+	return tty;
+}
+
+__unsafe static __always_inline void
+tty_port_set_tty_ref(struct tty_port *port,
+		     struct tty_struct *__safec_nullable tty)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&port->lock, flags);
+	tty_kref_put(port->tty);
+	port->tty = tty_kref_get_nullable(tty);
+	spin_unlock_irqrestore(&port->lock, flags);
+}
+
+__unsafe static __always_inline bool
+tty_port_initialized_raw(struct tty_port *port)
+{
+	return tty_port_initialized(port);
+}
+
+__unsafe static __always_inline void
+tty_port_set_initialized_raw(struct tty_port *port, bool val)
+{
+	tty_port_set_initialized(port, val);
+}
+
+__unsafe static __always_inline void
+tty_port_set_active_raw(struct tty_port *port, bool val)
+{
+	tty_port_set_active(port, val);
+}
+
+__unsafe static __always_inline void
+tty_port_ops_shutdown_raw(struct tty_port *port)
+{
+	if (port->ops && port->ops->shutdown)
+		port->ops->shutdown(port);
+}
+
+__unsafe static __always_inline struct tty_struct *__safec_nullable
+tty_port_hangup_detach_tty(struct tty_port *port)
+{
+	struct tty_struct *__safec_nullable tty;
+	unsigned long flags;
+
+	spin_lock_irqsave(&port->lock, flags);
+	port->count = 0;
+	tty = port->tty;
+	if (tty)
+		set_bit(TTY_IO_ERROR, &tty->flags);
+	port->tty = NULL;
+	spin_unlock_irqrestore(&port->lock, flags);
+	return tty;
+}
+
+__unsafe static __always_inline void
+tty_port_hangup_raw(struct tty_port *port)
+{
+	struct tty_struct *__safec_nullable tty;
+	unsigned long flags;
+
+	mutex_lock(&port->mutex);
+	spin_lock_irqsave(&port->lock, flags);
+	port->count = 0;
+	tty = port->tty;
+	if (tty)
+		set_bit(TTY_IO_ERROR, &tty->flags);
+	port->tty = NULL;
+	spin_unlock_irqrestore(&port->lock, flags);
+
+	tty_port_set_active(port, false);
+	if (!port->console && tty_port_initialized(port)) {
+		tty_port_set_initialized(port, false);
+		if (tty && C_HUPCL(tty))
+			tty_port_lower_dtr_rts(port);
+		if (port->ops && port->ops->shutdown)
+			port->ops->shutdown(port);
+	}
+	mutex_unlock(&port->mutex);
+	tty_kref_put(tty);
+}
+
+__unsafe static __always_inline struct tty_struct *__safec_nullable
+tty_port_get_tty_under_mutex(struct tty_port *port)
+{
+	struct tty_struct *__safec_nullable tty;
+
+	mutex_lock(&port->mutex);
+	tty = tty_port_tty_get(port);
+	mutex_unlock(&port->mutex);
+	return tty;
+}
+
+__unsafe static __always_inline void
+tty_port_client_wakeup_raw(struct tty_port *port)
+{
+	port->client_ops->write_wakeup(port);
+}
+
+__unsafe static __always_inline bool
+tty_port_ops_carrier_raised_raw(struct tty_port *port)
+{
+	if (!port->ops || port->ops->carrier_raised == NULL)
+		return true;
+	return port->ops->carrier_raised(port);
+}
+
+__unsafe static __always_inline void
+tty_port_ops_dtr_rts_raw(struct tty_port *port, bool active)
+{
+	if (port->ops && port->ops->dtr_rts)
+		port->ops->dtr_rts(port, active);
+}
+
+__unsafe static __always_inline bool
+tty_port_signal_pending_raw(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static __always_inline void
+tty_port_init_wait_raw(struct wait_queue_entry *wait)
+{
+	init_wait(wait);
+}
+
+__unsafe static __always_inline int
+tty_port_ops_activate_raw(struct tty_port *port, struct tty_struct *tty)
+{
+	if (port->ops && port->ops->activate)
+		return port->ops->activate(port, tty);
+	return 0;
+}
+#endif
+
+__unsafe static __always_inline bool
+tty_port_warn_if_itty(struct tty_port *port)
+{
+	return WARN_ON(port->itty);
+}
+
 static size_t tty_port_default_receive_buf(struct tty_port *port, const u8 *p,
 					   const u8 *f, size_t count)
 {
-	struct tty_struct *tty;
-	struct tty_ldisc *ld;
+	struct tty_struct *__safec_nullable tty;
+	struct tty_ldisc *__safec_nullable ld;
 
+#ifdef __SAFE_C__
+	tty = tty_port_get_itty(port);
+#else
 	tty = READ_ONCE(port->itty);
+#endif
 	if (!tty)
 		return 0;
 
@@ -44,10 +290,14 @@ static size_t tty_port_default_receive_buf(struct tty_port *port, const u8 *p,
 static void tty_port_default_lookahead_buf(struct tty_port *port, const u8 *p,
 					   const u8 *f, size_t count)
 {
-	struct tty_struct *tty;
-	struct tty_ldisc *ld;
+	struct tty_struct *__safec_nullable tty;
+	struct tty_ldisc *__safec_nullable ld;
 
+#ifdef __SAFE_C__
+	tty = tty_port_get_itty(port);
+#else
 	tty = READ_ONCE(port->itty);
+#endif
 	if (!tty)
 		return;
 
@@ -55,8 +305,12 @@ static void tty_port_default_lookahead_buf(struct tty_port *port, const u8 *p,
 	if (!ld)
 		return;
 
+#ifdef __SAFE_C__
+	tty_port_ldisc_lookahead(ld, p, f, count);
+#else
 	if (ld->ops->lookahead_buf)
 		ld->ops->lookahead_buf(ld->tty, p, f, count);
+#endif
 
 	tty_ldisc_deref(ld);
 }
@@ -94,19 +348,24 @@ EXPORT_SYMBOL_GPL(tty_port_default_client_ops);
  */
 void tty_port_init(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	tty_port_init_fields(port);
+	tty_buffer_init(port);
+	init_waitqueue_head(&port->open_wait);
+	init_waitqueue_head(&port->delta_msr_wait);
+#else
 	memset(port, 0, sizeof(*port));
 	tty_buffer_init(port);
 	init_waitqueue_head(&port->open_wait);
 	init_waitqueue_head(&port->delta_msr_wait);
-	__unsafe {
-		mutex_init(&port->mutex);
-		mutex_init(&port->buf_mutex);
-	}
+	mutex_init(&port->mutex);
+	mutex_init(&port->buf_mutex);
 	spin_lock_init(&port->lock);
 	port->close_delay = (50 * HZ) / 100;
 	port->closing_wait = (3000 * HZ) / 100;
 	port->client_ops = &tty_port_default_client_ops;
 	kref_init(&port->kref);
+#endif
 }
 EXPORT_SYMBOL(tty_port_init);
 
@@ -124,7 +383,11 @@ EXPORT_SYMBOL(tty_port_init);
 void tty_port_link_wq(struct tty_port *port,
 		      struct workqueue_struct *__safec_nullable flip_wq)
 {
+#ifdef __SAFE_C__
+	tty_port_set_flip_wq(port, flip_wq);
+#else
 	port->buf.flip_wq = flip_wq;
+#endif
 }
 EXPORT_SYMBOL_GPL(tty_port_link_wq);
 
@@ -145,16 +408,7 @@ void tty_port_link_device(struct tty_port *port,
 	if (WARN_ON(index >= driver->num))
 		return;
 #ifdef __SAFE_C__
-	{
-		struct tty_port **__bidi_indexable ports;
-
-		__unsafe {
-			ports = __unsafe_forge_bidi_indexable(struct tty_port **,
-							      driver->ports,
-							      driver->num * sizeof(*driver->ports));
-		}
-		ports[index] = port;
-	}
+	tty_port_store_driver_port(driver, index, port);
 #else
 	driver->ports[index] = port;
 #endif
@@ -193,15 +447,53 @@ EXPORT_SYMBOL_GPL(tty_port_register_device);
  * linked to a concrete tty specified by @index. Use this or tty_port_install()
  * (or both). Call tty_port_link_device() as a last resort.
  */
+#ifdef __SAFE_C__
+__unsafe static inline struct device *
+tty_port_reg_dev_attr_call(struct tty_port *port, struct tty_driver *driver,
+			   unsigned int index,
+			   struct device *__safec_nullable device,
+			   void *__safec_nullable drvdata,
+			   const struct attribute_group *_Unchecked *__safec_nullable attr_grp)
+{
+	return tty_register_device_attr(driver, index, device, drvdata,
+					(const struct attribute_group **)attr_grp);
+}
+
+__unsafe static inline struct device *
+tty_port_reg_serdev_raw(struct tty_port *port, struct tty_driver *driver,
+			unsigned int index, struct device *host,
+			struct device *__safec_nullable parent,
+			void *__safec_nullable drvdata,
+			const struct attribute_group *_Unchecked *__safec_nullable attr_grp)
+{
+	struct device *dev = serdev_tty_port_register(port, host, parent,
+						     driver, index);
+	if (PTR_ERR(dev) != -ENODEV)
+		return dev;
+
+	return tty_register_device_attr(driver, index, parent, drvdata,
+					(const struct attribute_group **)attr_grp);
+}
+#else
+#define tty_port_reg_dev_attr_call(port, driver, index, device, drvdata, attr_grp) \
+	tty_register_device_attr(driver, index, device, drvdata, attr_grp)
+#endif
+
 struct device *tty_port_register_device_attr(struct tty_port *port,
 		struct tty_driver *driver, unsigned index,
 		struct device *device, void *drvdata,
-		const struct attribute_group **attr_grp)
+		const struct attribute_group *_Unchecked *attr_grp)
 {
 	tty_port_link_device(port, driver, index);
+#ifdef __SAFE_C__
+	tty_port_link_driver_wq_raw(port, driver);
+	return tty_port_reg_dev_attr_call(port, driver, index, device, drvdata,
+					  attr_grp);
+#else
 	tty_port_link_driver_wq(port, driver);
 	return tty_register_device_attr(driver, index, device, drvdata,
-			attr_grp);
+					attr_grp);
+#endif
 }
 EXPORT_SYMBOL_GPL(tty_port_register_device_attr);
 
@@ -221,11 +513,16 @@ EXPORT_SYMBOL_GPL(tty_port_register_device_attr);
 struct device *tty_port_register_device_attr_serdev(struct tty_port *port,
 		struct tty_driver *driver, unsigned index,
 		struct device *host, struct device *parent, void *drvdata,
-		const struct attribute_group **attr_grp)
+		const struct attribute_group *_Unchecked *attr_grp)
 {
+	tty_port_link_device(port, driver, index);
+#ifdef __SAFE_C__
+	tty_port_link_driver_wq_raw(port, driver);
+	return tty_port_reg_serdev_raw(port, driver, index, host, parent,
+				       drvdata, attr_grp);
+#else
 	struct device *dev;
 
-	tty_port_link_device(port, driver, index);
 	tty_port_link_driver_wq(port, driver);
 
 	dev = serdev_tty_port_register(port, host, parent, driver, index);
@@ -235,7 +532,8 @@ struct device *tty_port_register_device_attr_serdev(struct tty_port *port,
 	}
 
 	return tty_register_device_attr(driver, index, parent, drvdata,
-			attr_grp);
+					attr_grp);
+#endif
 }
 EXPORT_SYMBOL_GPL(tty_port_register_device_attr_serdev);
 
@@ -254,7 +552,11 @@ void tty_port_unregister_device(struct tty_port *port,
 {
 	int ret;
 
+#ifdef __SAFE_C__
+	tty_port_set_flip_wq(port, NULL);
+#else
 	WRITE_ONCE(port->buf.flip_wq, NULL);
+#endif
 	ret = serdev_tty_port_unregister(port);
 	if (ret == 0)
 		return;
@@ -265,6 +567,15 @@ EXPORT_SYMBOL_GPL(tty_port_unregister_device);
 
 int tty_port_alloc_xmit_buf(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	int ret;
+
+	/* We may sleep in kzalloc() */
+	mutex_lock(&port->buf_mutex);
+	ret = tty_port_alloc_xmit_buf_locked(port);
+	mutex_unlock(&port->buf_mutex);
+	return ret;
+#else
 	/* We may sleep in kzalloc() */
 	guard(mutex)(&port->buf_mutex);
 
@@ -278,15 +589,22 @@ int tty_port_alloc_xmit_buf(struct tty_port *port)
 	kfifo_init(&port->xmit_fifo, port->xmit_buf, PAGE_SIZE);
 
 	return 0;
+#endif
 }
 EXPORT_SYMBOL(tty_port_alloc_xmit_buf);
 
 void tty_port_free_xmit_buf(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	mutex_lock(&port->buf_mutex);
+	tty_port_free_xmit_buf_locked(port);
+	mutex_unlock(&port->buf_mutex);
+#else
 	guard(mutex)(&port->buf_mutex);
 	kfree(port->xmit_buf);
-	__unsafe { port->xmit_buf = NULL; }
+	port->xmit_buf = NULL;
 	INIT_KFIFO(port->xmit_fifo);
+#endif
 }
 EXPORT_SYMBOL(tty_port_free_xmit_buf);
 
@@ -302,12 +620,24 @@ void tty_port_destroy(struct tty_port *port)
 {
 	tty_buffer_cancel_work(port);
 	tty_buffer_free_all(port);
+#ifdef __SAFE_C__
+	tty_port_set_flip_wq(port, NULL);
+#else
 	WRITE_ONCE(port->buf.flip_wq, NULL);
+#endif
 }
 EXPORT_SYMBOL(tty_port_destroy);
 
 static void tty_port_destructor(struct kref *kref)
 {
+#ifdef __SAFE_C__
+	struct tty_port *port = tty_port_from_kref(kref);
+
+	/* check if last port ref was dropped before tty release */
+	if (tty_port_warn_if_itty(port))
+		return;
+	tty_port_destruct_raw(port);
+#else
 	struct tty_port *port = container_of(kref, struct tty_port, kref);
 
 	/* check if last port ref was dropped before tty release */
@@ -319,6 +649,7 @@ static void tty_port_destructor(struct kref *kref)
 		port->ops->destruct(port);
 	else
 		kfree(port);
+#endif
 }
 
 /**
@@ -344,8 +675,12 @@ EXPORT_SYMBOL(tty_port_put);
  */
 struct tty_struct *__safec_nullable tty_port_tty_get(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	return tty_port_take_tty_ref(port);
+#else
 	guard(spinlock_irqsave)(&port->lock);
 	return tty_kref_get_nullable(port->tty);
+#endif
 }
 EXPORT_SYMBOL(tty_port_tty_get);
 
@@ -360,23 +695,35 @@ EXPORT_SYMBOL(tty_port_tty_get);
 void tty_port_tty_set(struct tty_port *port,
 		      struct tty_struct *__safec_nullable tty)
 {
+#ifdef __SAFE_C__
+	tty_port_set_tty_ref(port, tty);
+#else
 	guard(spinlock_irqsave)(&port->lock);
 	tty_kref_put(port->tty);
 	port->tty = tty_kref_get_nullable(tty);
+#endif
 }
 EXPORT_SYMBOL(tty_port_tty_set);
 
-static void tty_port_shutdown_locked(struct tty_port *port, struct tty_struct *tty)
+static void tty_port_shutdown_locked(struct tty_port *port,
+				     const struct tty_struct *__safec_nullable tty)
 {
 	lockdep_assert_held(&port->mutex);
 
 	if (port->console)
 		return;
 
+#ifdef __SAFE_C__
+	if (!tty_port_initialized_raw(port))
+		return;
+
+	tty_port_set_initialized_raw(port, false);
+#else
 	if (!tty_port_initialized(port))
 		return;
 
 	tty_port_set_initialized(port, false);
+#endif
 	/*
 	 * Drop DTR/RTS if HUPCL is set. This causes any attached
 	 * modem to hang up the line.
@@ -384,8 +731,12 @@ static void tty_port_shutdown_locked(struct tty_port *port, struct tty_struct *t
 	if (tty && C_HUPCL(tty))
 		tty_port_lower_dtr_rts(port);
 
+#ifdef __SAFE_C__
+	tty_port_ops_shutdown_raw(port);
+#else
 	if (port->ops && port->ops->shutdown)
 		port->ops->shutdown(port);
+#endif
 }
 
 /**
@@ -400,9 +751,15 @@ static void tty_port_shutdown_locked(struct tty_port *port, struct tty_struct *t
  */
 static void tty_port_shutdown(struct tty_port *port, struct tty_struct *tty)
 {
+#ifdef __SAFE_C__
+	mutex_lock(&port->mutex);
+	tty_port_shutdown_locked(port, tty);
+	mutex_unlock(&port->mutex);
+#else
 	guard(mutex)(&port->mutex);
 
 	tty_port_shutdown_locked(port, tty);
+#endif
 }
 
 /**
@@ -416,6 +773,9 @@ static void tty_port_shutdown(struct tty_port *port, struct tty_struct *tty)
  */
 void tty_port_hangup(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	tty_port_hangup_raw(port);
+#else
 	struct tty_struct *__safec_nullable tty;
 
 	scoped_guard(mutex, &port->mutex) {
@@ -431,6 +791,7 @@ void tty_port_hangup(struct tty_port *port)
 		tty_port_shutdown_locked(port, tty);
 	}
 	tty_kref_put(tty);
+#endif
 	wake_up_interruptible(&port->open_wait);
 	wake_up_interruptible(&port->delta_msr_wait);
 }
@@ -470,9 +831,13 @@ void tty_port_tty_vhangup(struct tty_port *port)
 {
 	struct tty_struct *__safec_nullable tty;
 
+#ifdef __SAFE_C__
+	tty = tty_port_get_tty_under_mutex(port);
+#else
 	mutex_lock(&port->mutex);
 	tty = tty_port_tty_get(port);
 	mutex_unlock(&port->mutex);
+#endif
 
 	if (tty) {
 		tty_vhangup(tty);
@@ -487,7 +852,11 @@ EXPORT_SYMBOL_GPL(tty_port_tty_vhangup);
  */
 void tty_port_tty_wakeup(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	tty_port_client_wakeup_raw(port);
+#else
 	port->client_ops->write_wakeup(port);
+#endif
 }
 EXPORT_SYMBOL_GPL(tty_port_tty_wakeup);
 
@@ -501,9 +870,13 @@ EXPORT_SYMBOL_GPL(tty_port_tty_wakeup);
  */
 bool tty_port_carrier_raised(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	return tty_port_ops_carrier_raised_raw(port);
+#else
 	if (!port->ops || port->ops->carrier_raised == NULL)
 		return true;
 	return port->ops->carrier_raised(port);
+#endif
 }
 EXPORT_SYMBOL(tty_port_carrier_raised);
 
@@ -517,8 +890,12 @@ EXPORT_SYMBOL(tty_port_carrier_raised);
  */
 void tty_port_raise_dtr_rts(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	tty_port_ops_dtr_rts_raw(port, true);
+#else
 	if (port->ops && port->ops->dtr_rts)
 		port->ops->dtr_rts(port, true);
+#endif
 }
 EXPORT_SYMBOL(tty_port_raise_dtr_rts);
 
@@ -532,8 +909,12 @@ EXPORT_SYMBOL(tty_port_raise_dtr_rts);
  */
 void tty_port_lower_dtr_rts(struct tty_port *port)
 {
+#ifdef __SAFE_C__
+	tty_port_ops_dtr_rts_raw(port, false);
+#else
 	if (port->ops && port->ops->dtr_rts)
 		port->ops->dtr_rts(port, false);
+#endif
 }
 EXPORT_SYMBOL(tty_port_lower_dtr_rts);
 
@@ -568,8 +949,9 @@ int tty_port_block_til_ready(struct tty_port *port,
 	int do_clocal = 0, retval;
 #ifdef __SAFE_C__
 	struct wait_queue_entry wait;
+	unsigned long flags;
 
-	__unsafe { init_wait(&wait); }
+	tty_port_init_wait_raw(&wait);
 #else
 	DEFINE_WAIT(wait);
 #endif
@@ -578,14 +960,22 @@ int tty_port_block_til_ready(struct tty_port *port,
 	 * the port has just hung up or is in another error state.
 	 */
 	if (tty_io_error(tty)) {
+#ifdef __SAFE_C__
+		tty_port_set_active_raw(port, true);
+#else
 		tty_port_set_active(port, true);
+#endif
 		return 0;
 	}
 	if (filp == NULL || (filp->f_flags & O_NONBLOCK)) {
 		/* Indicate we are open */
 		if (C_BAUD(tty))
 			tty_port_raise_dtr_rts(port);
+#ifdef __SAFE_C__
+		tty_port_set_active_raw(port, true);
+#else
 		tty_port_set_active(port, true);
+#endif
 		return 0;
 	}
 
@@ -600,21 +990,37 @@ int tty_port_block_til_ready(struct tty_port *port,
 	retval = 0;
 
 	/* The port lock protects the port counts */
+#ifdef __SAFE_C__
+	spin_lock_irqsave(&port->lock, flags);
+	port->count--;
+	port->blocked_open++;
+	spin_unlock_irqrestore(&port->lock, flags);
+#else
 	scoped_guard(spinlock_irqsave, &port->lock) {
 		port->count--;
 		port->blocked_open++;
 	}
+#endif
 
 	while (1) {
 		/* Indicate we are open */
+#ifdef __SAFE_C__
+		if (C_BAUD(tty) && tty_port_initialized_raw(port))
+			tty_port_raise_dtr_rts(port);
+#else
 		if (C_BAUD(tty) && tty_port_initialized(port))
 			tty_port_raise_dtr_rts(port);
+#endif
 
 		prepare_to_wait(&port->open_wait, &wait, TASK_INTERRUPTIBLE);
 		/* Check for a hangup or uninitialised port.
 		 * Return accordingly.
 		 */
+#ifdef __SAFE_C__
+		if (tty_hung_up_p(filp) || !tty_port_initialized_raw(port)) {
+#else
 		if (tty_hung_up_p(filp) || !tty_port_initialized(port)) {
+#endif
 			if (port->flags & ASYNC_HUP_NOTIFY)
 				retval = -EAGAIN;
 			else
@@ -629,7 +1035,11 @@ int tty_port_block_til_ready(struct tty_port *port,
 		 */
 		if (do_clocal || tty_port_carrier_raised(port))
 			break;
+#ifdef __SAFE_C__
+		if (tty_port_signal_pending_raw()) {
+#else
 		if (signal_pending(current)) {
+#endif
 			retval = -ERESTARTSYS;
 			break;
 		}
@@ -642,6 +1052,15 @@ int tty_port_block_til_ready(struct tty_port *port,
 	/* Update counts. A parallel hangup will have set count to zero and
 	 * we must not mess that up further.
 	 */
+#ifdef __SAFE_C__
+	spin_lock_irqsave(&port->lock, flags);
+	if (!tty_hung_up_p(filp))
+		port->count++;
+	port->blocked_open--;
+	spin_unlock_irqrestore(&port->lock, flags);
+	if (retval == 0)
+		tty_port_set_active_raw(port, true);
+#else
 	scoped_guard(spinlock_irqsave, &port->lock) {
 		if (!tty_hung_up_p(filp))
 			port->count++;
@@ -649,6 +1068,7 @@ int tty_port_block_til_ready(struct tty_port *port,
 	}
 	if (retval == 0)
 		tty_port_set_active(port, true);
+#endif
 	return retval;
 }
 EXPORT_SYMBOL(tty_port_block_til_ready);
@@ -688,14 +1108,53 @@ int tty_port_close_start(struct tty_port *port,
 	if (tty_hung_up_p(filp))
 		return 0;
 
-	scoped_guard(spinlock_irqsave, &port->lock) {
+#ifdef __SAFE_C__
+	{
+		unsigned long flags;
+
+		spin_lock_irqsave(&port->lock, flags);
 		if (tty->count == 1 && port->count != 1) {
-			tty_warn(tty, "%s: tty->count = 1 port count = %d\n", __func__,
+			tty_warn(tty, "%s: tty->count = 1 port count = %d\n",
+				 (const char *__null_terminated)__func__,
 				 port->count);
 			port->count = 1;
 		}
 		if (--port->count < 0) {
-			tty_warn(tty, "%s: bad port count (%d)\n", __func__,
+			tty_warn(tty, "%s: bad port count (%d)\n",
+				 (const char *__null_terminated)__func__,
+				 port->count);
+			port->count = 0;
+		}
+
+		if (port->count) {
+			spin_unlock_irqrestore(&port->lock, flags);
+			return 0;
+		}
+		spin_unlock_irqrestore(&port->lock, flags);
+	}
+
+	tty->closing = 1;
+
+	if (tty_port_initialized_raw(port)) {
+		/* Don't block on a stalled port, just pull the chain */
+		if (tty->flow.tco_stopped)
+			tty_driver_flush_buffer(tty);
+		if (port->closing_wait != ASYNC_CLOSING_WAIT_NONE)
+			tty_wait_until_sent(tty, port->closing_wait);
+		if (port->drain_delay)
+			tty_port_drain_delay(port, tty);
+	}
+#else
+	scoped_guard(spinlock_irqsave, &port->lock) {
+		if (tty->count == 1 && port->count != 1) {
+			tty_warn(tty, "%s: tty->count = 1 port count = %d\n",
+				 (const char *__null_terminated)__func__,
+				 port->count);
+			port->count = 1;
+		}
+		if (--port->count < 0) {
+			tty_warn(tty, "%s: bad port count (%d)\n",
+				 (const char *__null_terminated)__func__,
 				 port->count);
 			port->count = 0;
 		}
@@ -715,6 +1174,7 @@ int tty_port_close_start(struct tty_port *port,
 		if (port->drain_delay)
 			tty_port_drain_delay(port, tty);
 	}
+#endif
 	/* Flush the ldisc buffering */
 	tty_ldisc_flush(tty);
 
@@ -751,7 +1211,11 @@ void tty_port_close_end(struct tty_port *port, struct tty_struct *tty)
 		wake_up_interruptible(&port->open_wait);
 	}
 	spin_unlock_irqrestore(&port->lock, flags);
+#ifdef __SAFE_C__
+	tty_port_set_active_raw(port, false);
+#else
 	tty_port_set_active(port, false);
+#endif
 }
 EXPORT_SYMBOL(tty_port_close_end);
 
@@ -795,7 +1259,11 @@ int tty_port_install(struct tty_port *port, struct tty_driver *driver,
 		struct tty_struct *tty)
 {
 	tty->port = port;
+#ifdef __SAFE_C__
+	tty_port_link_driver_wq_raw(port, driver);
+#else
 	tty_port_link_driver_wq(port, driver);
+#endif
 	return tty_standard_install(driver, tty);
 }
 EXPORT_SYMBOL_GPL(tty_port_install);
@@ -822,6 +1290,33 @@ EXPORT_SYMBOL_GPL(tty_port_install);
 int tty_port_open(struct tty_port *port, struct tty_struct *tty,
 							struct file *filp)
 {
+#ifdef __SAFE_C__
+	spin_lock_irq(&port->lock);
+	++port->count;
+	spin_unlock_irq(&port->lock);
+	tty_port_tty_set(port, tty);
+
+	/*
+	 * Do the device-specific open only if the hardware isn't
+	 * already initialized. Serialize open and shutdown using the
+	 * port mutex.
+	 */
+
+	mutex_lock(&port->mutex);
+	if (!tty_port_initialized_raw(port)) {
+		int retval;
+
+		clear_bit(TTY_IO_ERROR, &tty->flags);
+		retval = tty_port_ops_activate_raw(port, tty);
+		if (retval) {
+			set_bit(TTY_IO_ERROR, &tty->flags);
+			mutex_unlock(&port->mutex);
+			return retval;
+		}
+		tty_port_set_initialized_raw(port, true);
+	}
+	mutex_unlock(&port->mutex);
+#else
 	scoped_guard(spinlock_irq, &port->lock)
 		++port->count;
 	tty_port_tty_set(port, tty);
@@ -845,6 +1340,7 @@ int tty_port_open(struct tty_port *port, struct tty_struct *tty,
 		}
 		tty_port_set_initialized(port, true);
 	}
+#endif
 	return tty_port_block_til_ready(port, tty, filp);
 }
 EXPORT_SYMBOL(tty_port_open);

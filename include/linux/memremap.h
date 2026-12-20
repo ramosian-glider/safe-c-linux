@@ -130,6 +130,134 @@ struct dev_pagemap_ops {
  * @range: range to be mapped when nr_range == 1
  * @ranges: array of ranges to be mapped when nr_range > 1
  */
+struct dev_pagemap;
+
+static inline bool folio_is_device_private(const struct folio *folio);
+
+static inline bool is_device_private_page(const struct page *page)
+{
+	return IS_ENABLED(CONFIG_DEVICE_PRIVATE) &&
+		folio_is_device_private(page_folio(page));
+}
+
+static inline bool folio_is_pci_p2pdma(const struct folio *folio);
+
+static inline void *folio_zone_device_data(const struct folio *folio)
+{
+	VM_WARN_ON_FOLIO(!folio_is_device_private(folio), folio);
+#ifdef __SAFE_C__
+	void *__single __ret;
+	__unsafe { __ret = folio->page.zone_device_data; }
+	return __ret;
+#else
+	return folio->page.zone_device_data;
+#endif
+}
+
+static inline void folio_set_zone_device_data(struct folio *folio, void *data)
+{
+	VM_WARN_ON_FOLIO(!folio_is_device_private(folio), folio);
+	__unsafe { folio->page.zone_device_data = data; }
+}
+
+static inline bool is_pci_p2pdma_page(const struct page *page)
+{
+	return IS_ENABLED(CONFIG_PCI_P2PDMA) &&
+		folio_is_pci_p2pdma(page_folio(page));
+}
+
+static inline bool folio_is_device_coherent(const struct folio *folio);
+
+__unsafe static inline bool is_device_coherent_page(const struct page *page)
+{
+	return folio_is_device_coherent(page_folio(page));
+}
+
+static inline bool folio_is_fsdax(const struct folio *folio);
+
+__unsafe static inline bool is_fsdax_page(const struct page *page)
+{
+	return folio_is_fsdax(page_folio(page));
+}
+
+#ifdef CONFIG_ZONE_DEVICE
+void zone_device_page_init(struct page *page, struct dev_pagemap *pgmap,
+			   unsigned int order);
+void *memremap_pages(struct dev_pagemap *pgmap, int nid);
+void memunmap_pages(struct dev_pagemap *pgmap);
+void *devm_memremap_pages(struct device *dev, struct dev_pagemap *pgmap);
+void devm_memunmap_pages(struct device *dev, struct dev_pagemap *pgmap);
+struct dev_pagemap *get_dev_pagemap(unsigned long pfn);
+bool pgmap_pfn_valid(struct dev_pagemap *pgmap, unsigned long pfn);
+
+unsigned long memremap_compat_align(void);
+
+static inline void zone_device_folio_init(struct folio *folio,
+					  struct dev_pagemap *pgmap,
+					  unsigned int order)
+{
+	zone_device_page_init(&folio->page, pgmap, order);
+	if (order)
+		folio_set_large_rmappable(folio);
+}
+
+static inline void zone_device_private_split_cb(struct folio *original_folio,
+						struct folio *new_folio);
+
+#else
+#ifdef __SAFE_C__
+__unsafe static __always_inline void *_Static __safec_memremap_err_ptr(long err)
+{
+	return ERR_PTR(err);
+}
+#endif
+
+static inline void *devm_memremap_pages(struct device *dev,
+		struct dev_pagemap *pgmap)
+{
+	/*
+	 * Fail attempts to call devm_memremap_pages() without
+	 * ZONE_DEVICE support enabled, this requires callers to fall
+	 * back to plain devm_memremap() based on config
+	 */
+	WARN_ON_ONCE(1);
+#ifdef __SAFE_C__
+	return __safec_memremap_err_ptr(-ENXIO);
+#else
+	return ERR_PTR(-ENXIO);
+#endif
+}
+
+static inline void devm_memunmap_pages(struct device *dev,
+		struct dev_pagemap *pgmap)
+{
+}
+
+static inline struct dev_pagemap *__safec_nullable get_dev_pagemap(unsigned long pfn)
+{
+	return NULL;
+}
+
+static inline bool pgmap_pfn_valid(struct dev_pagemap *pgmap, unsigned long pfn)
+{
+	return false;
+}
+
+/* when memremap_pages() is disabled all archs can remap a single page */
+static inline unsigned long memremap_compat_align(void)
+{
+	return PAGE_SIZE;
+}
+
+static inline void zone_device_private_split_cb(struct folio *original_folio,
+						struct folio *new_folio)
+{
+}
+#endif /* CONFIG_ZONE_DEVICE */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 struct dev_pagemap {
 	struct vmem_altmap altmap;
 	struct percpu_ref ref;
@@ -163,6 +291,12 @@ static inline unsigned long pgmap_vmemmap_nr(struct dev_pagemap *pgmap)
 	return 1 << pgmap->vmemmap_shift;
 }
 
+static inline void put_dev_pagemap(struct dev_pagemap *pgmap)
+{
+	if (pgmap)
+		percpu_ref_put(&pgmap->ref);
+}
+
 static inline bool folio_is_device_private(const struct folio *folio)
 {
 #ifdef __SAFE_C__
@@ -175,12 +309,6 @@ static inline bool folio_is_device_private(const struct folio *folio)
 		folio_is_zone_device(folio) &&
 		folio->pgmap->type == MEMORY_DEVICE_PRIVATE;
 #endif
-}
-
-static inline bool is_device_private_page(const struct page *page)
-{
-	return IS_ENABLED(CONFIG_DEVICE_PRIVATE) &&
-		folio_is_device_private(page_folio(page));
 }
 
 static inline bool folio_is_pci_p2pdma(const struct folio *folio)
@@ -197,30 +325,6 @@ static inline bool folio_is_pci_p2pdma(const struct folio *folio)
 #endif
 }
 
-static inline void *folio_zone_device_data(const struct folio *folio)
-{
-	VM_WARN_ON_FOLIO(!folio_is_device_private(folio), folio);
-#ifdef __SAFE_C__
-	void *__single __ret;
-	__unsafe { __ret = folio->page.zone_device_data; }
-	return __ret;
-#else
-	return folio->page.zone_device_data;
-#endif
-}
-
-static inline void folio_set_zone_device_data(struct folio *folio, void *data)
-{
-	VM_WARN_ON_FOLIO(!folio_is_device_private(folio), folio);
-	__unsafe { folio->page.zone_device_data = data; }
-}
-
-static inline bool is_pci_p2pdma_page(const struct page *page)
-{
-	return IS_ENABLED(CONFIG_PCI_P2PDMA) &&
-		folio_is_pci_p2pdma(page_folio(page));
-}
-
 static inline bool folio_is_device_coherent(const struct folio *folio)
 {
 #ifdef __SAFE_C__
@@ -232,11 +336,6 @@ static inline bool folio_is_device_coherent(const struct folio *folio)
 	return folio_is_zone_device(folio) &&
 		folio->pgmap->type == MEMORY_DEVICE_COHERENT;
 #endif
-}
-
-static inline bool is_device_coherent_page(const struct page *page)
-{
-	return folio_is_device_coherent(page_folio(page));
 }
 
 static inline bool folio_is_fsdax(const struct folio *folio)
@@ -252,32 +351,7 @@ static inline bool folio_is_fsdax(const struct folio *folio)
 #endif
 }
 
-static inline bool is_fsdax_page(const struct page *page)
-{
-	return folio_is_fsdax(page_folio(page));
-}
-
 #ifdef CONFIG_ZONE_DEVICE
-void zone_device_page_init(struct page *page, struct dev_pagemap *pgmap,
-			   unsigned int order);
-void *memremap_pages(struct dev_pagemap *pgmap, int nid);
-void memunmap_pages(struct dev_pagemap *pgmap);
-void *devm_memremap_pages(struct device *dev, struct dev_pagemap *pgmap);
-void devm_memunmap_pages(struct device *dev, struct dev_pagemap *pgmap);
-struct dev_pagemap *get_dev_pagemap(unsigned long pfn);
-bool pgmap_pfn_valid(struct dev_pagemap *pgmap, unsigned long pfn);
-
-unsigned long memremap_compat_align(void);
-
-static inline void zone_device_folio_init(struct folio *folio,
-					  struct dev_pagemap *pgmap,
-					  unsigned int order)
-{
-	zone_device_page_init(&folio->page, pgmap, order);
-	if (order)
-		folio_set_large_rmappable(folio);
-}
-
 static inline void zone_device_private_split_cb(struct folio *original_folio,
 						struct folio *new_folio)
 {
@@ -294,51 +368,6 @@ static inline void zone_device_private_split_cb(struct folio *original_folio,
 		}
 	}
 }
-
-#else
-static inline void *devm_memremap_pages(struct device *dev,
-		struct dev_pagemap *pgmap)
-{
-	/*
-	 * Fail attempts to call devm_memremap_pages() without
-	 * ZONE_DEVICE support enabled, this requires callers to fall
-	 * back to plain devm_memremap() based on config
-	 */
-	WARN_ON_ONCE(1);
-	return ERR_PTR(-ENXIO);
-}
-
-static inline void devm_memunmap_pages(struct device *dev,
-		struct dev_pagemap *pgmap)
-{
-}
-
-static inline struct dev_pagemap *__safec_nullable get_dev_pagemap(unsigned long pfn)
-{
-	return NULL;
-}
-
-static inline bool pgmap_pfn_valid(struct dev_pagemap *pgmap, unsigned long pfn)
-{
-	return false;
-}
-
-/* when memremap_pages() is disabled all archs can remap a single page */
-static inline unsigned long memremap_compat_align(void)
-{
-	return PAGE_SIZE;
-}
-
-static inline void zone_device_private_split_cb(struct folio *original_folio,
-						struct folio *new_folio)
-{
-}
 #endif /* CONFIG_ZONE_DEVICE */
-
-static inline void put_dev_pagemap(struct dev_pagemap *pgmap)
-{
-	if (pgmap)
-		percpu_ref_put(&pgmap->ref);
-}
 
 #endif /* _LINUX_MEMREMAP_H_ */

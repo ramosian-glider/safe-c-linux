@@ -52,23 +52,33 @@
  * The deferred_probe_mutex must be held any time the deferred_probe_*_list
  * of the (struct device*)->p->deferred_probe pointers are manipulated
  */
-static DEFINE_MUTEX(deferred_probe_mutex);
-static LIST_HEAD(deferred_probe_pending_list);
-static LIST_HEAD(deferred_probe_active_list);
-static atomic_t deferred_trigger_count = ATOMIC_INIT(0);
-static bool initcalls_done;
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex deferred_probe_mutex = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(deferred_probe_mutex.wait_lock),
+	.first_waiter = NULL,
+	__DEBUG_MUTEX_INITIALIZER(deferred_probe_mutex)
+	__DEP_MAP_MUTEX_INITIALIZER(deferred_probe_mutex)
+};
+#else
+__unsafe static DEFINE_MUTEX(deferred_probe_mutex);
+#endif
+__unsafe static LIST_HEAD(deferred_probe_pending_list);
+__unsafe static LIST_HEAD(deferred_probe_active_list);
+__unsafe static atomic_t deferred_trigger_count = ATOMIC_INIT(0);
+__unsafe static bool initcalls_done;
 
 /* Save the async probe drivers' name from kernel cmdline */
 #define ASYNC_DRV_NAMES_MAX_LEN	256
-static char async_probe_drv_names[ASYNC_DRV_NAMES_MAX_LEN];
-static bool async_probe_default;
+__unsafe static char async_probe_drv_names[ASYNC_DRV_NAMES_MAX_LEN];
+__unsafe static bool async_probe_default;
 
 /*
  * In some cases, like suspend to RAM or hibernation, It might be reasonable
  * to prohibit probing of devices as it could be unsafe.
  * Once defer_all_probes is true all drivers probes will be forcibly deferred.
  */
-static bool defer_all_probes;
+__unsafe static bool defer_all_probes;
 
 #ifdef __SAFE_C__
 static void __device_set_deferred_probe_reason(const struct device *dev,
@@ -141,7 +151,7 @@ static void deferred_probe_work_func(struct work_struct *work)
 	}
 	mutex_unlock(&deferred_probe_mutex);
 }
-static DECLARE_WORK(deferred_probe_work, deferred_probe_work_func);
+__unsafe static DECLARE_WORK(deferred_probe_work, deferred_probe_work_func);
 
 void driver_deferred_probe_add(struct device *dev)
 {
@@ -171,7 +181,7 @@ void driver_deferred_probe_del(struct device *dev)
 	mutex_unlock(&deferred_probe_mutex);
 }
 
-static bool driver_deferred_probe_enable;
+__unsafe static bool driver_deferred_probe_enable;
 /**
  * driver_deferred_probe_trigger() - Kick off re-probing deferred devices
  *
@@ -210,7 +220,7 @@ void driver_deferred_probe_trigger(void)
 	 * Kick the re-probe thread.  It may already be scheduled, but it is
 	 * safe to kick it again.
 	 */
-	queue_work(__safec_wq_nonnull(system_dfl_wq), &deferred_probe_work);
+	__unsafe { queue_work(__safec_wq_nonnull(system_dfl_wq), &deferred_probe_work); }
 }
 
 /**
@@ -288,7 +298,7 @@ static int deferred_devs_show(struct seq_file *s, void *data)
 }
 DEFINE_SHOW_ATTRIBUTE(deferred_devs);
 
-static int driver_deferred_probe_timeout = CONFIG_DRIVER_DEFERRED_PROBE_TIMEOUT;
+__unsafe static int driver_deferred_probe_timeout = CONFIG_DRIVER_DEFERRED_PROBE_TIMEOUT;
 
 static int __init deferred_probe_timeout_setup(char *str)
 {
@@ -350,7 +360,7 @@ static void deferred_probe_timeout_work_func(struct work_struct *work)
 	fw_devlink_probing_done();
 }
 #ifdef __SAFE_C__
-static struct delayed_work deferred_probe_timeout_work;
+__unsafe static struct delayed_work deferred_probe_timeout_work;
 #else
 static DECLARE_DELAYED_WORK(deferred_probe_timeout_work, deferred_probe_timeout_work_func);
 #endif
@@ -361,12 +371,14 @@ void deferred_probe_extend_timeout(void)
 	 * If the work hasn't been queued yet or if the work expired, don't
 	 * start a new one.
 	 */
-	if (delayed_work_pending(&deferred_probe_timeout_work) &&
-	    mod_delayed_work(__safec_wq_nonnull(system_percpu_wq),
-			     &deferred_probe_timeout_work,
-			     secs_to_jiffies(driver_deferred_probe_timeout)))
-		pr_debug("Extended deferred probe timeout by %d secs\n",
-					driver_deferred_probe_timeout);
+	__unsafe {
+		if (delayed_work_pending(&deferred_probe_timeout_work) &&
+		    mod_delayed_work(__safec_wq_nonnull(system_percpu_wq),
+				     &deferred_probe_timeout_work,
+				     secs_to_jiffies(driver_deferred_probe_timeout)))
+			pr_debug("Extended deferred probe timeout by %d secs\n",
+						driver_deferred_probe_timeout);
+	}
 }
 
 /**
@@ -423,7 +435,13 @@ static void __exit deferred_probe_exit(void)
 		debugfs_lookup_and_remove("devices_deferred", NULL);
 	}
 }
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_deferred_probe_exit __exit_call = { deferred_probe_exit };
+#else
 __exitcall(deferred_probe_exit);
+#endif
 
 int __device_set_driver_override(struct device *dev, const char *s, size_t len)
 {
@@ -531,12 +549,13 @@ static void driver_bound(struct device *dev)
 		return;
 
 	if (device_is_bound(dev)) {
-		dev_warn(dev, "%s: device already bound\n", __func__);
+		dev_warn(dev, "%s: device already bound\n",
+			 (const char *__null_terminated)__func__);
 		return;
 	}
 
 	dev_dbg(dev, "driver: '%s': %s: bound to device\n", drv->name,
-		__func__);
+		(const char *__null_terminated)__func__);
 
 	klist_add_tail(&device_priv(dev)->knode_driver, &drv->p->klist_devices);
 	device_links_driver_bound(dev);
@@ -564,7 +583,7 @@ static ssize_t coredump_store(struct device *dev, struct device_attribute *attr,
 
 	return count;
 }
-static DEVICE_ATTR_WO(coredump);
+__unsafe static DEVICE_ATTR_WO(coredump);
 
 static int driver_sysfs_add(struct device *dev)
 {
@@ -652,8 +671,15 @@ int device_bind_driver(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(device_bind_driver);
 
-static atomic_t probe_count = ATOMIC_INIT(0);
-static DECLARE_WAIT_QUEUE_HEAD(probe_waitqueue);
+__unsafe static atomic_t probe_count = ATOMIC_INIT(0);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct wait_queue_head probe_waitqueue = {
+	.lock = __SPIN_LOCK_INITIALIZER(probe_waitqueue.lock),
+	.head = LIST_HEAD_INIT(probe_waitqueue.head),
+};
+#else
+__unsafe static DECLARE_WAIT_QUEUE_HEAD(probe_waitqueue);
+#endif
 
 static ssize_t state_synced_store(struct device *dev,
 				  struct device_attribute *attr,
@@ -685,7 +711,7 @@ static ssize_t state_synced_show(struct device *dev,
 
 	return sysfs_emit(buf, "%u\n", val);
 }
-static DEVICE_ATTR_RW(state_synced);
+__unsafe static DEVICE_ATTR_RW(state_synced);
 
 static void device_unbind_cleanup(struct device *dev)
 {
@@ -772,7 +798,7 @@ static int really_probe(struct device *dev, const struct device_driver *drv)
 		return link_ret;
 
 	dev_dbg(dev, "bus: '%s': %s: probing driver %s with device\n",
-		drv->bus->name, __func__, drv->name);
+		drv->bus->name, (const char *__null_terminated)__func__, drv->name);
 	if (!list_empty(&dev->devres_head)) {
 		dev_crit(dev, "Resources present before probing\n");
 		ret = -EBUSY;
@@ -795,7 +821,8 @@ re_probe:
 
 	ret = driver_sysfs_add(dev);
 	if (ret) {
-		dev_err(dev, "%s: driver_sysfs_add failed\n", __func__);
+		dev_err(dev, "%s: driver_sysfs_add failed\n",
+			(const char *__null_terminated)__func__);
 		goto sysfs_failed;
 	}
 
@@ -857,7 +884,7 @@ re_probe:
 
 	driver_bound(dev);
 	dev_dbg(dev, "bus: '%s': %s: bound device to driver %s\n",
-		drv->bus->name, __func__, drv->name);
+		drv->bus->name, (const char *__null_terminated)__func__, drv->name);
 	goto done;
 
 dev_sysfs_state_synced_failed:
@@ -907,7 +934,8 @@ bool __init driver_probe_done(void)
 {
 	int local_probe_count = atomic_read(&probe_count);
 
-	pr_debug("%s: probe_count = %d\n", __func__, local_probe_count);
+	pr_debug("%s: probe_count = %d\n", (const char *__null_terminated)__func__,
+		 local_probe_count);
 	return !local_probe_count;
 }
 
@@ -957,7 +985,7 @@ static int __driver_probe_device(const struct device_driver *drv, struct device 
 	 */
 	dev_set_can_match(dev);
 	dev_dbg(dev, "bus: '%s': %s: matched device with driver %s\n",
-		drv->bus->name, __func__, drv->name);
+		drv->bus->name, (const char *__null_terminated)__func__, drv->name);
 
 	pm_runtime_get_suppliers(dev);
 	if (dev->parent)
@@ -1077,7 +1105,7 @@ static bool driver_allows_async_probing(const struct device_driver *drv)
 }
 
 struct device_attach_data {
-	struct device *dev;
+	struct device *_Unchecked dev;
 
 	/*
 	 * Indicates whether we are considering asynchronous probing or
@@ -1113,11 +1141,15 @@ static int __device_attach_driver(struct device_driver *drv, void *_data)
 {
 #ifdef __SAFE_C__
 	struct device_attach_data *__single data;
-	__unsafe { data = _data; }
+	struct device *dev;
+	__unsafe {
+		data = _data;
+		dev = data->dev;
+	}
 #else
 	struct device_attach_data *data = _data;
-#endif
 	struct device *dev = data->dev;
+#endif
 	bool async_allowed;
 	int ret;
 

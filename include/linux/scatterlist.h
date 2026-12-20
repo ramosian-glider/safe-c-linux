@@ -37,14 +37,14 @@ struct scatterlist {
 #endif
 
 struct sg_table {
-	struct scatterlist *sgl;	/* the list */
+	struct scatterlist *_Unchecked sgl;	/* the list */
 	unsigned int nents;		/* number of mapped entries */
 	unsigned int orig_nents;	/* original size of list */
 };
 
 struct sg_append_table {
 	struct sg_table sgt;		/* The scatter list table */
-	struct scatterlist *prv;	/* last populated sge in the table */
+	struct scatterlist *_Unchecked prv;	/* last populated sge in the table */
 	unsigned int total_nents;	/* Total entries in the table */
 };
 
@@ -79,16 +79,11 @@ static inline unsigned int __sg_flags(struct scatterlist *sg)
 	return sg->page_link & SG_PAGE_LINK_MASK;
 }
 
-static inline struct scatterlist *sg_chain_ptr(struct scatterlist *sg)
+__unsafe static inline struct scatterlist *sg_chain_ptr(struct scatterlist *sg)
 {
 #ifdef __SAFE_C__
-	struct scatterlist *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct scatterlist *,
-					      sg->page_link & ~SG_PAGE_LINK_MASK);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct scatterlist *,
+				     sg->page_link & ~SG_PAGE_LINK_MASK);
 #else
 	return (struct scatterlist *)(sg->page_link & ~SG_PAGE_LINK_MASK);
 #endif
@@ -115,15 +110,13 @@ static inline bool sg_is_last(struct scatterlist *sg)
  *
  **/
 #ifdef __SAFE_C__
-static inline struct scatterlist *__safec_nullable sg_next(struct scatterlist *sg)
+__unsafe static inline struct scatterlist *__safec_nullable sg_next(struct scatterlist *sg)
 {
 	if (sg_is_last(sg))
 		return NULL;
 
-	__unsafe {
-		sg = __unsafe_forge_single(struct scatterlist *,
-					     (unsigned long)sg + sizeof(*sg));
-	}
+	sg = __unsafe_forge_single(struct scatterlist *,
+				   (unsigned long)sg + sizeof(*sg));
 	if (unlikely(sg_is_chain(sg)))
 		sg = sg_chain_ptr(sg);
 
@@ -153,7 +146,7 @@ static inline struct scatterlist *sg_next(struct scatterlist *sg)
  *   variant.
  *
  **/
-static inline void sg_assign_page(struct scatterlist *sg, struct page *page)
+__unsafe static inline void sg_assign_page(struct scatterlist *sg, struct page *page)
 {
 	unsigned long page_link = sg->page_link & (SG_CHAIN | SG_END);
 
@@ -215,21 +208,14 @@ static inline void sg_set_folio(struct scatterlist *sg, struct folio *folio,
 	sg->length = len;
 }
 
-static inline struct page *sg_page(struct scatterlist *sg)
+__unsafe static inline struct page *sg_page(struct scatterlist *sg)
 {
 #ifdef CONFIG_DEBUG_SG
 	BUG_ON(sg_is_chain(sg));
 #endif
 #ifdef __SAFE_C__
-	{
-		struct page *__ret;
-
-		__unsafe {
-			__ret = __unsafe_forge_single(struct page *,
-				(sg)->page_link & ~SG_PAGE_LINK_MASK);
-		}
-		return __ret;
-	}
+	return __unsafe_forge_single(struct page *,
+		(sg)->page_link & ~SG_PAGE_LINK_MASK);
 #else
 	return (struct page *)((sg)->page_link & ~SG_PAGE_LINK_MASK);
 #endif
@@ -242,7 +228,7 @@ static inline struct page *sg_page(struct scatterlist *sg)
  * @buflen:	 Data length
  *
  **/
-static inline void sg_set_buf(struct scatterlist *sg, const void *buf,
+__unsafe static inline void sg_set_buf(struct scatterlist *sg, const void *buf,
 			      unsigned int buflen)
 {
 #ifdef CONFIG_DEBUG_SG
@@ -297,16 +283,13 @@ static inline void __sg_chain(struct scatterlist *chain_sg,
  *   Links @prv and @sgl together, to form a longer scatterlist.
  *
  **/
-static inline void sg_chain(struct scatterlist *prv, unsigned int prv_nents,
+__unsafe static inline void sg_chain(struct scatterlist *prv, unsigned int prv_nents,
 			    struct scatterlist *sgl)
 {
 #ifdef __SAFE_C__
-	struct scatterlist *__last;
-
-	__unsafe {
-		__last = __unsafe_forge_single(struct scatterlist *,
+	struct scatterlist *__last =
+		__unsafe_forge_single(struct scatterlist *,
 			(unsigned long)prv + (unsigned long)(prv_nents - 1) * sizeof(*prv));
-	}
 	__sg_chain(__last, sgl);
 #else
 	__sg_chain(&prv[prv_nents - 1], sgl);
@@ -471,16 +454,11 @@ static inline dma_addr_t sg_phys(struct scatterlist *sg)
  *   mapping.
  *
  **/
-static inline void *sg_virt(struct scatterlist *sg)
+__unsafe static inline void *sg_virt(struct scatterlist *sg)
 {
 #ifdef __SAFE_C__
-	void *__single __ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(void *,
-			(unsigned long)page_address(sg_page(sg)) + sg->offset);
-	}
-	return __ret;
+	return __unsafe_forge_single(void *,
+		(unsigned long)page_address(sg_page(sg)) + sg->offset);
 #else
 	return page_address(sg_page(sg)) + sg->offset;
 #endif
@@ -492,16 +470,13 @@ static inline void *sg_virt(struct scatterlist *sg)
  * @nents:	   Number of entries in table
  *
  **/
-static inline void sg_init_marker(struct scatterlist *sgl,
+__unsafe static inline void sg_init_marker(struct scatterlist *sgl,
 				  unsigned int nents)
 {
 #ifdef __SAFE_C__
-	struct scatterlist *__last;
-
-	__unsafe {
-		__last = __unsafe_forge_single(struct scatterlist *,
+	struct scatterlist *__last =
+		__unsafe_forge_single(struct scatterlist *,
 			(unsigned long)sgl + (unsigned long)(nents - 1) * sizeof(*sgl));
-	}
 	sg_mark_end(__last);
 #else
 	sg_mark_end(&sgl[nents - 1]);
@@ -515,11 +490,6 @@ int sg_nents_for_dma(struct scatterlist *sgl, unsigned int sglen, size_t len);
 struct scatterlist *sg_last(struct scatterlist *s, unsigned int);
 void sg_init_table(struct scatterlist *, unsigned int);
 void sg_init_one(struct scatterlist *, const void *, unsigned int);
-int sg_split(struct scatterlist *in, const int in_mapped_nents,
-	     const off_t skip, const int nb_splits,
-	     const size_t *split_sizes,
-	     struct scatterlist **out, int *out_mapped_nents,
-	     gfp_t gfp_mask);
 
 typedef struct scatterlist *(sg_alloc_fn)(unsigned int, gfp_t);
 typedef void (sg_free_fn)(struct scatterlist *, unsigned int);
@@ -531,45 +501,6 @@ void sg_free_append_table(struct sg_append_table *sgt);
 int __sg_alloc_table(struct sg_table *, unsigned int, unsigned int,
 		     struct scatterlist *, unsigned int, gfp_t, sg_alloc_fn *);
 int sg_alloc_table(struct sg_table *, unsigned int, gfp_t);
-int sg_alloc_append_table_from_pages(struct sg_append_table *sgt,
-				     struct page **pages, unsigned int n_pages,
-				     unsigned int offset, unsigned long size,
-				     unsigned int max_segment,
-				     unsigned int left_pages, gfp_t gfp_mask);
-int sg_alloc_table_from_pages_segment(struct sg_table *sgt, struct page **pages,
-				      unsigned int n_pages, unsigned int offset,
-				      unsigned long size,
-				      unsigned int max_segment, gfp_t gfp_mask);
-
-/**
- * sg_alloc_table_from_pages - Allocate and initialize an sg table from
- *			       an array of pages
- * @sgt:	 The sg table header to use
- * @pages:	 Pointer to an array of page pointers
- * @n_pages:	 Number of pages in the pages array
- * @offset:      Offset from start of the first page to the start of a buffer
- * @size:        Number of valid bytes in the buffer (after offset)
- * @gfp_mask:	 GFP allocation mask
- *
- *  Description:
- *    Allocate and initialize an sg table from a list of pages. Contiguous
- *    ranges of the pages are squashed into a single scatterlist node. A user
- *    may provide an offset at a start and a size of valid data in a buffer
- *    specified by the page array. The returned sg table is released by
- *    sg_free_table.
- *
- * Returns:
- *   0 on success, negative error on failure
- */
-static inline int sg_alloc_table_from_pages(struct sg_table *sgt,
-					    struct page **pages,
-					    unsigned int n_pages,
-					    unsigned int offset,
-					    unsigned long size, gfp_t gfp_mask)
-{
-	return sg_alloc_table_from_pages_segment(sgt, pages, n_pages, offset,
-						 size, UINT_MAX, gfp_mask);
-}
 
 #ifdef CONFIG_SGL_ALLOC
 struct scatterlist *sgl_alloc_order(unsigned long long length,
@@ -641,7 +572,7 @@ int sg_alloc_table_chained(struct sg_table *table, int nents,
  * (sg_last(sg) == true) was reached.
  */
 struct sg_page_iter {
-	struct scatterlist	*__safec_nullable sg;		/* sg holding the page */
+	struct scatterlist	*_Unchecked __safec_nullable sg;		/* sg holding the page */
 	unsigned int		sg_pgoffset;	/* page offset within the sg */
 
 	/* these are internal states, keep away */
@@ -670,17 +601,12 @@ void __sg_page_iter_start(struct sg_page_iter *piter,
  * sg_page_iter_page - get the current page held by the page iterator
  * @piter:	page iterator holding the page
  */
-static inline struct page *sg_page_iter_page(struct sg_page_iter *piter)
+__unsafe static inline struct page *sg_page_iter_page(struct sg_page_iter *piter)
 {
 #ifdef __SAFE_C__
-	struct page *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct page *,
-			(unsigned long)sg_page(piter->sg) +
-			(unsigned long)piter->sg_pgoffset * sizeof(struct page));
-	}
-	return __ret;
+	return __unsafe_forge_single(struct page *,
+		(unsigned long)sg_page(piter->sg) +
+		(unsigned long)piter->sg_pgoffset * sizeof(struct page));
 #else
 	return sg_page(piter->sg) + piter->sg_pgoffset;
 #endif
@@ -691,16 +617,13 @@ static inline struct page *sg_page_iter_page(struct sg_page_iter *piter)
  * the page iterator.
  * @dma_iter:	page iterator holding the page
  */
-static inline dma_addr_t
+__unsafe static inline dma_addr_t
 sg_page_iter_dma_address(struct sg_dma_page_iter *dma_iter)
 {
 #ifdef __SAFE_C__
-	struct scatterlist *sg;
-
-	__unsafe {
-		sg = __unsafe_forge_single(struct scatterlist *,
-					   dma_iter->base.sg);
-	}
+	struct scatterlist *sg =
+		__unsafe_forge_single(struct scatterlist *,
+				      dma_iter->base.sg);
 	return sg_dma_address(sg) +
 	       (dma_iter->base.sg_pgoffset << PAGE_SHIFT);
 #else
@@ -790,8 +713,8 @@ sg_page_iter_dma_address(struct sg_dma_page_iter *dma_iter)
 
 struct sg_mapping_iter {
 	/* the following three fields can be accessed directly */
-	struct page		*page;		/* currently mapped page */
-	void			*addr;		/* pointer to the mapped area */
+	struct page		*_Unchecked page;		/* currently mapped page */
+	void			*_Unchecked addr;		/* pointer to the mapped area */
 	size_t			length;		/* length of the mapped area */
 	size_t			consumed;	/* number of consumed bytes */
 	struct sg_page_iter	piter;		/* page iterator */
@@ -807,5 +730,54 @@ void sg_miter_start(struct sg_mapping_iter *miter, struct scatterlist *sgl,
 bool sg_miter_skip(struct sg_mapping_iter *miter, off_t offset);
 bool sg_miter_next(struct sg_mapping_iter *miter);
 void sg_miter_stop(struct sg_mapping_iter *miter);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+int sg_split(struct scatterlist *in, const int in_mapped_nents,
+	     const off_t skip, const int nb_splits,
+	     const size_t *split_sizes,
+	     struct scatterlist **out, int *out_mapped_nents,
+	     gfp_t gfp_mask);
+int sg_alloc_append_table_from_pages(struct sg_append_table *sgt,
+				     struct page **pages, unsigned int n_pages,
+				     unsigned int offset, unsigned long size,
+				     unsigned int max_segment,
+				     unsigned int left_pages, gfp_t gfp_mask);
+int sg_alloc_table_from_pages_segment(struct sg_table *sgt, struct page **pages,
+				      unsigned int n_pages, unsigned int offset,
+				      unsigned long size,
+				      unsigned int max_segment, gfp_t gfp_mask);
+
+/**
+ * sg_alloc_table_from_pages - Allocate and initialize an sg table from
+ *			       an array of pages
+ * @sgt:	 The sg table header to use
+ * @pages:	 Pointer to an array of page pointers
+ * @n_pages:	 Number of pages in the pages array
+ * @offset:      Offset from start of the first page to the start of a buffer
+ * @size:        Number of valid bytes in the buffer (after offset)
+ * @gfp_mask:	 GFP allocation mask
+ *
+ *  Description:
+ *    Allocate and initialize an sg table from a list of pages. Contiguous
+ *    ranges of the pages are squashed into a single scatterlist node. A user
+ *    may provide an offset at a start and a size of valid data in a buffer
+ *    specified by the page array. The returned sg table is released by
+ *    sg_free_table.
+ *
+ * Returns:
+ *   0 on success, negative error on failure
+ */
+static inline int sg_alloc_table_from_pages(struct sg_table *sgt,
+					    struct page **pages,
+					    unsigned int n_pages,
+					    unsigned int offset,
+					    unsigned long size, gfp_t gfp_mask)
+{
+	return sg_alloc_table_from_pages_segment(sgt, pages, n_pages, offset,
+						 size, UINT_MAX, gfp_mask);
+}
 
 #endif /* _LINUX_SCATTERLIST_H */

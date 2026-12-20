@@ -11,6 +11,10 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 typedef struct {
 	union {
 		void		*__safec_nullable kernel;

@@ -85,11 +85,6 @@ extern ssize_t cpu_show_indirect_target_selection(struct device *dev,
 extern ssize_t cpu_show_tsa(struct device *dev, struct device_attribute *attr, char *buf);
 extern ssize_t cpu_show_vmscape(struct device *dev, struct device_attribute *attr, char *buf);
 
-extern __printf(4, 5)
-struct device *cpu_device_create(struct device *__safec_nullable parent,
-				 void *__safec_nullable drvdata,
-				 const struct attribute_group *__safec_nullable *__safec_nullable groups,
-				 const char *fmt, ...);
 extern bool arch_cpu_is_hotpluggable(int cpu);
 extern int arch_register_cpu(int cpu);
 extern void arch_unregister_cpu(int cpu);
@@ -97,10 +92,6 @@ extern void arch_unregister_cpu(int cpu);
 extern void unregister_cpu(struct cpu *cpu);
 extern ssize_t arch_cpu_probe(const char *, size_t);
 extern ssize_t arch_cpu_release(const char *, size_t);
-#endif
-
-#ifdef CONFIG_GENERIC_CPU_DEVICES
-DECLARE_PER_CPU(struct cpu, cpu_devices);
 #endif
 
 /*
@@ -115,7 +106,6 @@ DECLARE_PER_CPU(struct cpu, cpu_devices);
 #define CPU_BROKEN		0x000B /* CPU did not die properly */
 
 #ifdef CONFIG_SMP
-extern bool cpuhp_tasks_frozen;
 int add_cpu(unsigned int cpu);
 int cpu_device_up(struct device *dev);
 void notify_cpu_starting(unsigned int cpu);
@@ -141,7 +131,6 @@ static inline int add_cpu(unsigned int cpu) { return 0;}
 static inline int arch_cpu_rescan_dead_smt_siblings(void) { return 0; }
 
 #endif /* CONFIG_SMP */
-extern const struct bus_type cpu_subsys;
 
 #ifdef CONFIG_PM_SLEEP_SMP
 extern int freeze_secondary_cpus(int primary);
@@ -213,7 +202,6 @@ enum smt_mitigations {
 extern bool cpu_mitigations_off(void);
 extern bool cpu_mitigations_auto_nosmt(void);
 extern bool cpu_attack_vector_mitigated(enum cpu_attack_vectors v);
-extern enum smt_mitigations smt_mitigations;
 #else
 static inline bool cpu_mitigations_off(void)
 {
@@ -233,5 +221,29 @@ static inline bool cpu_attack_vector_mitigated(enum cpu_attack_vectors v)
 int arch_prctl_get_branch_landing_pad_state(struct task_struct *t, unsigned long __user *state);
 int arch_prctl_set_branch_landing_pad_state(struct task_struct *t, unsigned long state);
 int arch_prctl_lock_branch_landing_pad_state(struct task_struct *t);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern __printf(4, 5)
+struct device *cpu_device_create(struct device *__safec_nullable parent,
+				 void *__safec_nullable drvdata,
+				 const struct attribute_group *__safec_nullable *__safec_nullable groups,
+				 const char *fmt, ...);
+
+#ifdef CONFIG_GENERIC_CPU_DEVICES
+DECLARE_PER_CPU(struct cpu, cpu_devices);
+#endif
+
+#ifdef CONFIG_SMP
+extern bool cpuhp_tasks_frozen;
+#endif
+
+extern const struct bus_type cpu_subsys;
+
+#ifdef CONFIG_CPU_MITIGATIONS
+extern enum smt_mitigations smt_mitigations;
+#endif
 
 #endif /* _LINUX_CPU_H_ */

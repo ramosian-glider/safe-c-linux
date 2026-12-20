@@ -37,14 +37,14 @@
  * Note: a barrier is implicit in alternative().
  */
 
-static __always_inline void clac(void)
+__unsafe static __always_inline void clac(void)
 {
-	__unsafe { alternative("", "clac", X86_FEATURE_SMAP); }
+	alternative("", "clac", X86_FEATURE_SMAP);
 }
 
-static __always_inline void stac(void)
+__unsafe static __always_inline void stac(void)
 {
-	__unsafe { alternative("", "stac", X86_FEATURE_SMAP); }
+	alternative("", "stac", X86_FEATURE_SMAP);
 }
 
 /*
@@ -62,49 +62,39 @@ static __always_inline void stac(void)
  * Note: a barrier is implicit in alternative().
  */
 
-static __always_inline void lass_clac(void)
+__unsafe static __always_inline void lass_clac(void)
 {
-	__unsafe { alternative("", "clac", X86_FEATURE_LASS); }
+	alternative("", "clac", X86_FEATURE_LASS);
 }
 
-static __always_inline void lass_stac(void)
+__unsafe static __always_inline void lass_stac(void)
 {
-	__unsafe { alternative("", "stac", X86_FEATURE_LASS); }
+	alternative("", "stac", X86_FEATURE_LASS);
 }
 
-static __always_inline unsigned long smap_save(void)
+__unsafe static __always_inline unsigned long smap_save(void)
 {
 	unsigned long flags;
 
 #ifdef __SAFE_C__
 	flags = 0;
-	__unsafe {
-		asm volatile ("# smap_save\n\t"
-			      ALTERNATIVE(ANNOTATE_IGNORE_ALTERNATIVE "\n\t"
-					  "", "pushf; pop %0; clac",
-					  X86_FEATURE_SMAP)
-			      : "=rm" (flags) : : "memory", "cc");
-	}
-#else
+#endif
 	asm volatile ("# smap_save\n\t"
 		      ALTERNATIVE(ANNOTATE_IGNORE_ALTERNATIVE "\n\t"
 				  "", "pushf; pop %0; clac",
 				  X86_FEATURE_SMAP)
 		      : "=rm" (flags) : : "memory", "cc");
-#endif
 
 	return flags;
 }
 
-static __always_inline void smap_restore(unsigned long flags)
+__unsafe static __always_inline void smap_restore(unsigned long flags)
 {
-	__unsafe {
-		asm volatile ("# smap_restore\n\t"
-			      ALTERNATIVE(ANNOTATE_IGNORE_ALTERNATIVE "\n\t"
-					  "", "push %0; popf",
-					  X86_FEATURE_SMAP)
-			      : : "g" (flags) : "memory", "cc");
-	}
+	asm volatile ("# smap_restore\n\t"
+		      ALTERNATIVE(ANNOTATE_IGNORE_ALTERNATIVE "\n\t"
+				  "", "push %0; popf",
+				  X86_FEATURE_SMAP)
+		      : : "g" (flags) : "memory", "cc");
 }
 
 /* These macros can be used in asm() statements */

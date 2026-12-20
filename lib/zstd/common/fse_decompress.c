@@ -56,7 +56,7 @@
 #define FSE_FUNCTION_NAME(X,Y) FSE_CAT(X,Y)
 #define FSE_TYPE_NAME(X,Y) FSE_CAT(X,Y)
 
-static size_t FSE_buildDTable_internal(FSE_DTable* dt, const short* normalizedCounter, unsigned maxSymbolValue, unsigned tableLog, void* workSpace, size_t wkspSize)
+__unsafe static size_t FSE_buildDTable_internal(FSE_DTable* dt, const short* normalizedCounter, unsigned maxSymbolValue, unsigned tableLog, void* workSpace, size_t wkspSize)
 {
 #ifdef __SAFE_C__
     __unsafe {
@@ -262,7 +262,7 @@ size_t FSE_buildDTable_wksp(FSE_DTable* dt, const short* normalizedCounter, unsi
 *  Decompression (Byte symbols)
 *********************************************************/
 
-FORCE_INLINE_TEMPLATE size_t FSE_decompress_usingDTable_generic(
+__unsafe FORCE_INLINE_TEMPLATE size_t FSE_decompress_usingDTable_generic(
           void* dst, size_t maxDstSize,
     const void* cSrc, size_t cSrcSize,
     const FSE_DTable* dt, const unsigned fast)
@@ -391,7 +391,7 @@ typedef struct {
 } FSE_DecompressWksp;
 
 
-FORCE_INLINE_TEMPLATE size_t FSE_decompress_wksp_body(
+__unsafe FORCE_INLINE_TEMPLATE size_t FSE_decompress_wksp_body(
         void* dst, size_t dstCapacity,
         const void* cSrc, size_t cSrcSize,
         unsigned maxLog, void* workSpace, size_t wkspSize,

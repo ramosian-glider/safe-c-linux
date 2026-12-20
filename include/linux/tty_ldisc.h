@@ -227,6 +227,31 @@ int ldsem_down_write_nested(struct ld_semaphore *sem, int subclass,
  * Hooks marked [TTY] are invoked from the TTY core, the [DRV] ones from the
  * tty_driver side.
  */
+struct tty_ldisc_ops;
+
+struct tty_ldisc {
+	const struct tty_ldisc_ops *_Unchecked ops;
+	struct tty_struct *_Unchecked tty;
+};
+
+#define MODULE_ALIAS_LDISC(ldisc) \
+	MODULE_ALIAS("tty-ldisc-" __stringify(ldisc))
+
+extern const struct seq_operations tty_ldiscs_seq_ops;
+
+struct tty_ldisc *tty_ldisc_ref(struct tty_struct *);
+void tty_ldisc_deref(struct tty_ldisc *);
+struct tty_ldisc *tty_ldisc_ref_wait(struct tty_struct *);
+
+void tty_ldisc_flush(struct tty_struct *tty);
+
+int tty_register_ldisc(const struct tty_ldisc_ops *new_ldisc);
+void tty_unregister_ldisc(const struct tty_ldisc_ops *ldisc);
+int tty_set_ldisc(struct tty_struct *tty, int disc);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 struct tty_ldisc_ops {
 	char	*name;
 	int	num;
@@ -264,25 +289,5 @@ struct tty_ldisc_ops {
 
 	struct  module *__safec_nullable owner;
 };
-
-struct tty_ldisc {
-	const struct tty_ldisc_ops *ops;
-	struct tty_struct *tty;
-};
-
-#define MODULE_ALIAS_LDISC(ldisc) \
-	MODULE_ALIAS("tty-ldisc-" __stringify(ldisc))
-
-extern const struct seq_operations tty_ldiscs_seq_ops;
-
-struct tty_ldisc *tty_ldisc_ref(struct tty_struct *);
-void tty_ldisc_deref(struct tty_ldisc *);
-struct tty_ldisc *tty_ldisc_ref_wait(struct tty_struct *);
-
-void tty_ldisc_flush(struct tty_struct *tty);
-
-int tty_register_ldisc(const struct tty_ldisc_ops *new_ldisc);
-void tty_unregister_ldisc(const struct tty_ldisc_ops *ldisc);
-int tty_set_ldisc(struct tty_struct *tty, int disc);
 
 #endif /* _LINUX_TTY_LDISC_H */

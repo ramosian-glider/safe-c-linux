@@ -36,6 +36,8 @@
 struct device;
 struct device_private;
 struct device_driver;
+struct device_type;
+struct device_link;
 struct driver_private;
 struct module;
 struct subsys_private;
@@ -60,8 +62,8 @@ struct msi_device_data;
  * a specific functionality of a subsystem/class of devices.
  */
 struct subsys_interface {
-	const char *name;
-	const struct bus_type *subsys;
+	const char *_Unchecked name;
+	const struct bus_type *_Unchecked subsys;
 	struct list_head node;
 	int (*__safec_nullable add_dev)(struct device *dev, struct subsys_interface *sif);
 	void (*__safec_nullable remove_dev)(struct device *dev, struct subsys_interface *sif);
@@ -69,36 +71,6 @@ struct subsys_interface {
 
 int subsys_interface_register(struct subsys_interface *sif);
 void subsys_interface_unregister(struct subsys_interface *sif);
-
-int subsys_system_register(const struct bus_type *subsys,
-			   const struct attribute_group **groups);
-int subsys_virtual_register(const struct bus_type *subsys,
-			    const struct attribute_group **groups);
-
-/*
- * The type of device, "struct device" is embedded in. A class
- * or bus can contain devices of different types
- * like "partitions" and "disks", "mouse" and "event".
- * This identifies the device type and carries type-specific
- * information, equivalent to the kobj_type of a kobject.
- * If "name" is specified, the uevent will contain it in
- * the DEVTYPE variable.
- *
- * @need_parent_lock:	When probing or removing a device of this type,
- *			driver core should lock the device's parent. Note that
- *			the device must hold a reference to its parent.
- */
-struct device_type {
-	const char *__safec_nullable name;
-	const struct attribute_group **__safec_nullable groups;
-	int (*__safec_nullable uevent)(const struct device *dev, struct kobj_uevent_env *env);
-	char *__safec_nullable (*__safec_nullable devnode)(const struct device *dev, umode_t *mode,
-			 kuid_t *uid, kgid_t *gid);
-	void (*__safec_nullable release)(struct device *dev);
-
-	const struct dev_pm_ops *__safec_nullable pm;
-	bool need_parent_lock;
-};
 
 /**
  * struct device_attribute - Interface for exporting device attributes.
@@ -131,7 +103,7 @@ struct device_attribute {
  */
 struct dev_ext_attribute {
 	struct device_attribute attr;
-	void *var;
+	void *_Unchecked var;
 };
 
 ssize_t device_show_ulong(struct device *dev, const struct device_attribute *attr,
@@ -501,8 +473,8 @@ struct dev_links_info {
  */
 struct dev_msi_info {
 #ifdef CONFIG_GENERIC_MSI_IRQ
-	struct irq_domain	*domain;
-	struct msi_device_data	*data;
+	struct irq_domain	*_Unchecked domain;
+	struct msi_device_data	*_Unchecked data;
 #endif
 };
 
@@ -620,6 +592,246 @@ enum struct_device_flags {
 
 	DEV_FLAG_COUNT
 };
+
+int __device_set_driver_override(struct device *dev, const char *s, size_t len);
+
+__printf(2, 3) int dev_set_name(struct device *dev, const char *name, ...);
+
+static inline const char *__safec_null_terminated dev_name(const struct device *dev);
+static inline const char *__safec_null_terminated dev_bus_name(const struct device *dev);
+
+/*
+ * High level routines for use by the bus drivers
+ */
+int __must_check device_register(struct device *dev);
+void device_unregister(struct device *dev);
+void device_initialize(struct device *dev);
+int __must_check device_add(struct device *dev);
+void device_del(struct device *dev);
+
+DEFINE_FREE(device_del, struct device *, if (_T) device_del(_T))
+
+int device_for_each_child(struct device *parent, void *data,
+			  device_iter_t fn);
+int device_for_each_child_reverse(struct device *parent, void *data,
+				  device_iter_t fn);
+int device_for_each_child_reverse_from(struct device *parent,
+				       struct device *from, void *data,
+				       device_iter_t fn);
+struct device *__safec_nullable device_find_child(struct device *parent, const void *__safec_nullable data,
+					   device_match_t match);
+/**
+ * device_find_child_by_name - device iterator for locating a child device.
+ * @parent: parent struct device
+ * @name: name of the child device
+ *
+ * This is similar to the device_find_child() function above, but it
+ * returns a reference to a device that has the name @name.
+ *
+ * NOTE: you will need to drop the reference with put_device() after use.
+ */
+#ifdef __SAFE_C__
+static inline struct device *__safec_nullable device_find_child_by_name(struct device *parent,
+								  const char *name)
+{
+	return device_find_child(parent, __unsafe_null_terminated_to_indexable(name), device_match_name);
+}
+#else
+static inline struct device *device_find_child_by_name(struct device *parent,
+						       const char *name)
+{
+	return device_find_child(parent, name, device_match_name);
+}
+#endif
+
+/**
+ * device_find_any_child - device iterator for locating a child device, if any.
+ * @parent: parent struct device
+ *
+ * This is similar to the device_find_child() function above, but it
+ * returns a reference to a child device, if any.
+ *
+ * NOTE: you will need to drop the reference with put_device() after use.
+ */
+static inline struct device *__safec_nullable device_find_any_child(struct device *parent)
+{
+	return device_find_child(parent, NULL, device_match_any);
+}
+
+int device_rename(struct device *dev, const char *new_name);
+int device_move(struct device *dev, struct device *new_parent,
+		enum dpm_order dpm_order);
+int device_change_owner(struct device *dev, kuid_t kuid, kgid_t kgid);
+
+#define __device_lock_set_class(dev, name, key)                        \
+do {                                                                   \
+	struct device *__d2 __maybe_unused = dev;                      \
+	lock_set_class(&__d2->mutex.dep_map, name, key, 0, _THIS_IP_); \
+} while (0)
+
+/**
+ * device_lock_set_class - Specify a temporary lock class while a device
+ *			   is attached to a driver
+ * @dev: device to modify
+ * @key: lock class key data
+ *
+ * This must be called with the device_lock() already held, for example
+ * from driver ->probe(). Take care to only override the default
+ * lockdep_no_validate class.
+ */
+#ifdef CONFIG_LOCKDEP
+#define device_lock_set_class(dev, key)                                    \
+do {                                                                       \
+	struct device *__d = dev;                                          \
+	dev_WARN_ONCE(__d, !lockdep_match_class(&__d->mutex,               \
+						&__lockdep_no_validate__), \
+		 "overriding existing custom lock class\n");               \
+	__device_lock_set_class(__d, #key, key);                           \
+} while (0)
+#else
+#define device_lock_set_class(dev, key) __device_lock_set_class(dev, #key, key)
+#endif
+
+/**
+ * device_lock_reset_class - Return a device to the default lockdep novalidate state
+ * @dev: device to modify
+ *
+ * This must be called with the device_lock() already held, for example
+ * from driver ->remove().
+ */
+#define device_lock_reset_class(dev) \
+do { \
+	struct device *__d __maybe_unused = dev;                       \
+	lock_set_novalidate_class(&__d->mutex.dep_map, "&dev->mutex",  \
+				  _THIS_IP_);                          \
+} while (0)
+
+void lock_device_hotplug(void);
+void unlock_device_hotplug(void);
+int lock_device_hotplug_sysfs(void);
+int device_offline(struct device *dev);
+int device_online(struct device *dev);
+
+void set_primary_fwnode(struct device *dev, struct fwnode_handle *fwnode);
+void set_secondary_fwnode(struct device *dev, struct fwnode_handle *fwnode);
+void device_set_node(struct device *dev, struct fwnode_handle *fwnode);
+int device_add_of_node(struct device *dev, struct device_node *of_node);
+void device_remove_of_node(struct device *dev);
+void device_set_of_node_from_dev(struct device *dev, const struct device *dev2);
+struct device *get_dev_from_fwnode(struct fwnode_handle *fwnode);
+
+/*
+ * Root device objects for grouping under /sys/devices
+ */
+struct device *__root_device_register(const char *name,
+				      struct module *__safec_nullable owner);
+
+/* This is a macro to avoid include problems with THIS_MODULE */
+#define root_device_register(name) \
+	__root_device_register(name, THIS_MODULE)
+
+void root_device_unregister(struct device *root);
+
+/*
+ * Manual binding of a device to driver. See drivers/base/bus.c
+ * for information on use.
+ */
+int __must_check device_driver_attach(const struct device_driver *drv,
+				      struct device *dev);
+int __must_check device_bind_driver(struct device *dev);
+void device_release_driver(struct device *dev);
+int  __must_check device_attach(struct device *dev);
+int __must_check driver_attach(const struct device_driver *drv);
+void device_initial_probe(struct device *dev);
+int __must_check device_reprobe(struct device *dev);
+
+bool device_is_bound(struct device *dev);
+
+/*
+ * Easy functions for dynamically creating devices on the fly
+ */
+__printf(5, 6) struct device *
+device_create(const struct class *cls, struct device *parent, dev_t devt,
+	      void *drvdata, const char *fmt, ...);
+void device_destroy(const struct class *cls, dev_t devt);
+
+int __must_check devm_device_add_group(struct device *dev,
+				       const struct attribute_group *grp);
+
+/*
+ * get_device - atomically increment the reference count for the device.
+ *
+ */
+struct device *get_device(struct device *dev);
+void put_device(struct device *dev);
+
+DEFINE_FREE(put_device, struct device *, if (_T) put_device(_T))
+
+bool kill_device(struct device *dev);
+
+#ifdef CONFIG_DEVTMPFS
+int devtmpfs_mount(void);
+#else
+static inline int devtmpfs_mount(void) { return 0; }
+#endif
+
+/* drivers/base/power/shutdown.c */
+void device_shutdown(void);
+
+/* debugging and troubleshooting/diagnostic helpers. */
+const char *dev_driver_string(const struct device *dev);
+
+/* Device links interface. */
+struct device_link *device_link_add(struct device *consumer,
+				    struct device *supplier, u32 flags);
+void device_link_del(struct device_link *link);
+void device_link_remove(void *consumer, struct device *supplier);
+void device_links_supplier_sync_state_pause(void);
+void device_links_supplier_sync_state_resume(void);
+void device_link_wait_removal(void);
+
+/* Create alias, so I can be autoloaded. */
+#define MODULE_ALIAS_CHARDEV(major,minor) \
+	MODULE_ALIAS("char-major-" __stringify(major) "-" __stringify(minor))
+#define MODULE_ALIAS_CHARDEV_MAJOR(major) \
+	MODULE_ALIAS("char-major-" __stringify(major) "-*")
+
+
+#ifdef __SAFE_C__
+/*
+ * struct device_type and struct device hold pointer-to-pointer attribute_group
+ * fields; isolate them, struct device_link (which embeds struct device),
+ * struct device inline accessors, pm_wakeup.h, and ** attribute_group APIs
+ * under legacy mode while keeping all public device prototypes checked above.
+ */
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * The type of device, "struct device" is embedded in. A class
+ * or bus can contain devices of different types
+ * like "partitions" and "disks", "mouse" and "event".
+ * This identifies the device type and carries type-specific
+ * information, equivalent to the kobj_type of a kobject.
+ * If "name" is specified, the uevent will contain it in
+ * the DEVTYPE variable.
+ *
+ * @need_parent_lock:	When probing or removing a device of this type,
+ *			driver core should lock the device's parent. Note that
+ *			the device must hold a reference to its parent.
+ */
+struct device_type {
+	const char * __safec_nullable name;
+	const struct attribute_group * * __safec_nullable groups;
+	int (*__safec_nullable uevent)(const struct device *dev, struct kobj_uevent_env *env);
+	char *__safec_nullable (*__safec_nullable devnode)(const struct device *dev, umode_t *mode,
+			 kuid_t *uid, kgid_t *gid);
+	void (*__safec_nullable release)(struct device *dev);
+
+	const struct dev_pm_ops * __safec_nullable pm;
+	bool need_parent_lock;
+};
+
 
 /**
  * struct device - The basic device structure
@@ -867,7 +1079,6 @@ struct device_link {
 
 #define kobj_to_dev(__kobj)	container_of_const(__kobj, struct device, kobj)
 
-int __device_set_driver_override(struct device *dev, const char *s, size_t len);
 
 /**
  * device_set_driver_override() - Helper to set or clear driver override.
@@ -933,7 +1144,7 @@ static inline bool device_iommu_mapped(struct device *dev)
  * @dev: Device with name to get.
  * Return: The kobject name of the device, or its initial name if unavailable.
  */
-static inline const char *dev_name(const struct device *dev)
+static inline const char *__safec_null_terminated dev_name(const struct device *dev)
 {
 	const char *__safec_null_terminated __safec_nullable name;
 
@@ -952,12 +1163,11 @@ static inline const char *dev_name(const struct device *dev)
  * Will return the name of the bus/class the device is attached to.  If it is
  * not attached to a bus/class, an empty string will be returned.
  */
-static inline const char *dev_bus_name(const struct device *dev)
+static inline const char *__safec_null_terminated dev_bus_name(const struct device *dev)
 {
 	return dev->bus ? dev->bus->name : (dev->class ? dev->class->name : "");
 }
 
-__printf(2, 3) int dev_set_name(struct device *dev, const char *name, ...);
 
 #ifdef CONFIG_NUMA
 static inline int dev_to_node(struct device *dev)
@@ -1164,130 +1374,12 @@ static inline bool dev_removable_is_valid(struct device *dev)
 	return dev->removable != DEVICE_REMOVABLE_NOT_SUPPORTED;
 }
 
-/*
- * High level routines for use by the bus drivers
- */
-int __must_check device_register(struct device *dev);
-void device_unregister(struct device *dev);
-void device_initialize(struct device *dev);
-int __must_check device_add(struct device *dev);
-void device_del(struct device *dev);
-
-DEFINE_FREE(device_del, struct device *, if (_T) device_del(_T))
-
-int device_for_each_child(struct device *parent, void *data,
-			  device_iter_t fn);
-int device_for_each_child_reverse(struct device *parent, void *data,
-				  device_iter_t fn);
-int device_for_each_child_reverse_from(struct device *parent,
-				       struct device *from, void *data,
-				       device_iter_t fn);
-struct device *__safec_nullable device_find_child(struct device *parent, const void *__safec_nullable data,
-					   device_match_t match);
-/**
- * device_find_child_by_name - device iterator for locating a child device.
- * @parent: parent struct device
- * @name: name of the child device
- *
- * This is similar to the device_find_child() function above, but it
- * returns a reference to a device that has the name @name.
- *
- * NOTE: you will need to drop the reference with put_device() after use.
- */
-#ifdef __SAFE_C__
-static inline struct device *__safec_nullable device_find_child_by_name(struct device *parent,
-								  const char *name)
-{
-	return device_find_child(parent, __unsafe_null_terminated_to_indexable(name), device_match_name);
-}
-#else
-static inline struct device *device_find_child_by_name(struct device *parent,
-						       const char *name)
-{
-	return device_find_child(parent, name, device_match_name);
-}
-#endif
-
-/**
- * device_find_any_child - device iterator for locating a child device, if any.
- * @parent: parent struct device
- *
- * This is similar to the device_find_child() function above, but it
- * returns a reference to a child device, if any.
- *
- * NOTE: you will need to drop the reference with put_device() after use.
- */
-static inline struct device *__safec_nullable device_find_any_child(struct device *parent)
-{
-	return device_find_child(parent, NULL, device_match_any);
-}
-
-int device_rename(struct device *dev, const char *new_name);
-int device_move(struct device *dev, struct device *new_parent,
-		enum dpm_order dpm_order);
-int device_change_owner(struct device *dev, kuid_t kuid, kgid_t kgid);
 
 static inline bool device_supports_offline(struct device *dev)
 {
 	return dev->bus && dev->bus->offline && dev->bus->online;
 }
 
-#define __device_lock_set_class(dev, name, key)                        \
-do {                                                                   \
-	struct device *__d2 __maybe_unused = dev;                      \
-	lock_set_class(&__d2->mutex.dep_map, name, key, 0, _THIS_IP_); \
-} while (0)
-
-/**
- * device_lock_set_class - Specify a temporary lock class while a device
- *			   is attached to a driver
- * @dev: device to modify
- * @key: lock class key data
- *
- * This must be called with the device_lock() already held, for example
- * from driver ->probe(). Take care to only override the default
- * lockdep_no_validate class.
- */
-#ifdef CONFIG_LOCKDEP
-#define device_lock_set_class(dev, key)                                    \
-do {                                                                       \
-	struct device *__d = dev;                                          \
-	dev_WARN_ONCE(__d, !lockdep_match_class(&__d->mutex,               \
-						&__lockdep_no_validate__), \
-		 "overriding existing custom lock class\n");               \
-	__device_lock_set_class(__d, #key, key);                           \
-} while (0)
-#else
-#define device_lock_set_class(dev, key) __device_lock_set_class(dev, #key, key)
-#endif
-
-/**
- * device_lock_reset_class - Return a device to the default lockdep novalidate state
- * @dev: device to modify
- *
- * This must be called with the device_lock() already held, for example
- * from driver ->remove().
- */
-#define device_lock_reset_class(dev) \
-do { \
-	struct device *__d __maybe_unused = dev;                       \
-	lock_set_novalidate_class(&__d->mutex.dep_map, "&dev->mutex",  \
-				  _THIS_IP_);                          \
-} while (0)
-
-void lock_device_hotplug(void);
-void unlock_device_hotplug(void);
-int lock_device_hotplug_sysfs(void);
-int device_offline(struct device *dev);
-int device_online(struct device *dev);
-
-void set_primary_fwnode(struct device *dev, struct fwnode_handle *fwnode);
-void set_secondary_fwnode(struct device *dev, struct fwnode_handle *fwnode);
-void device_set_node(struct device *dev, struct fwnode_handle *fwnode);
-int device_add_of_node(struct device *dev, struct device_node *of_node);
-void device_remove_of_node(struct device *dev);
-void device_set_of_node_from_dev(struct device *dev, const struct device *dev2);
-struct device *get_dev_from_fwnode(struct fwnode_handle *fwnode);
 
 static inline struct device_node *__safec_nullable dev_of_node(struct device *__safec_nullable dev)
 {
@@ -1303,49 +1395,28 @@ static inline int dev_num_vf(struct device *dev)
 	return 0;
 }
 
-/*
- * Root device objects for grouping under /sys/devices
- */
-struct device *__root_device_register(const char *name,
-				      struct module *__safec_nullable owner);
-
-/* This is a macro to avoid include problems with THIS_MODULE */
-#define root_device_register(name) \
-	__root_device_register(name, THIS_MODULE)
-
-void root_device_unregister(struct device *root);
 
 static inline void *__safec_nullable dev_get_platdata(const struct device *dev)
 {
 	return dev->platform_data;
 }
 
-/*
- * Manual binding of a device to driver. See drivers/base/bus.c
- * for information on use.
- */
-int __must_check device_driver_attach(const struct device_driver *drv,
-				      struct device *dev);
-int __must_check device_bind_driver(struct device *dev);
-void device_release_driver(struct device *dev);
-int  __must_check device_attach(struct device *dev);
-int __must_check driver_attach(const struct device_driver *drv);
-void device_initial_probe(struct device *dev);
-int __must_check device_reprobe(struct device *dev);
 
-bool device_is_bound(struct device *dev);
+static inline bool device_link_test(const struct device_link *link, u32 flags)
+{
+	return !!(link->flags & flags);
+}
 
-/*
- * Easy functions for dynamically creating devices on the fly
- */
-__printf(5, 6) struct device *
-device_create(const struct class *cls, struct device *parent, dev_t devt,
-	      void *drvdata, const char *fmt, ...);
+
+int subsys_system_register(const struct bus_type *subsys,
+			   const struct attribute_group **groups);
+int subsys_virtual_register(const struct bus_type *subsys,
+			    const struct attribute_group **groups);
+
 __printf(6, 7) struct device *
 device_create_with_groups(const struct class *cls, struct device *parent, dev_t devt,
 			  void *drvdata, const struct attribute_group **groups,
 			  const char *fmt, ...);
-void device_destroy(const struct class *cls, dev_t devt);
 
 int __must_check device_add_groups(struct device *dev,
 				   const struct attribute_group *const *__safec_nullable groups);
@@ -1367,51 +1438,5 @@ static inline void device_remove_group(struct device *dev,
 
 	device_remove_groups(dev, groups);
 }
-
-int __must_check devm_device_add_group(struct device *dev,
-				       const struct attribute_group *grp);
-
-/*
- * get_device - atomically increment the reference count for the device.
- *
- */
-struct device *get_device(struct device *dev);
-void put_device(struct device *dev);
-
-DEFINE_FREE(put_device, struct device *, if (_T) put_device(_T))
-
-bool kill_device(struct device *dev);
-
-#ifdef CONFIG_DEVTMPFS
-int devtmpfs_mount(void);
-#else
-static inline int devtmpfs_mount(void) { return 0; }
-#endif
-
-/* drivers/base/power/shutdown.c */
-void device_shutdown(void);
-
-/* debugging and troubleshooting/diagnostic helpers. */
-const char *dev_driver_string(const struct device *dev);
-
-/* Device links interface. */
-struct device_link *device_link_add(struct device *consumer,
-				    struct device *supplier, u32 flags);
-void device_link_del(struct device_link *link);
-void device_link_remove(void *consumer, struct device *supplier);
-void device_links_supplier_sync_state_pause(void);
-void device_links_supplier_sync_state_resume(void);
-void device_link_wait_removal(void);
-
-static inline bool device_link_test(const struct device_link *link, u32 flags)
-{
-	return !!(link->flags & flags);
-}
-
-/* Create alias, so I can be autoloaded. */
-#define MODULE_ALIAS_CHARDEV(major,minor) \
-	MODULE_ALIAS("char-major-" __stringify(major) "-" __stringify(minor))
-#define MODULE_ALIAS_CHARDEV_MAJOR(major) \
-	MODULE_ALIAS("char-major-" __stringify(major) "-*")
 
 #endif /* _DEVICE_H_ */

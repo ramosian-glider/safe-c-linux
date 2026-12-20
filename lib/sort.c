@@ -53,19 +53,17 @@ static bool is_aligned(const void *base, size_t size, unsigned char align)
  * subtract (since the intervening mov instructions don't alter the flags).
  * Gcc 8.1.0 doesn't have that problem.
  */
-static void swap_words_32(void *a, void *b, size_t n)
+__unsafe static void swap_words_32(void *a, void *b, size_t n)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		u8 *__bidi_indexable pa = __unsafe_forge_bidi_indexable(u8 *, a, n);
-		u8 *__bidi_indexable pb = __unsafe_forge_bidi_indexable(u8 *, b, n);
+	u8 *__bidi_indexable pa = __unsafe_forge_bidi_indexable(u8 *, a, n);
+	u8 *__bidi_indexable pb = __unsafe_forge_bidi_indexable(u8 *, b, n);
 
-		do {
-			u32 t = *(u32 *)(pa + (n -= 4));
-			*(u32 *)(pa + n) = *(u32 *)(pb + n);
-			*(u32 *)(pb + n) = t;
-		} while (n);
-	}
+	do {
+		u32 t = *(u32 *)(pa + (n -= 4));
+		*(u32 *)(pa + n) = *(u32 *)(pb + n);
+		*(u32 *)(pb + n) = t;
+	} while (n);
 #else
 	do {
 		u32 t = *(u32 *)(a + (n -= 4));
@@ -91,30 +89,28 @@ static void swap_words_32(void *a, void *b, size_t n)
  * but it's possible to have 64-bit loads without 64-bit pointers (e.g.
  * x32 ABI).  Are there any cases the kernel needs to worry about?
  */
-static void swap_words_64(void *a, void *b, size_t n)
+__unsafe static void swap_words_64(void *a, void *b, size_t n)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		u8 *__bidi_indexable pa = __unsafe_forge_bidi_indexable(u8 *, a, n);
-		u8 *__bidi_indexable pb = __unsafe_forge_bidi_indexable(u8 *, b, n);
+	u8 *__bidi_indexable pa = __unsafe_forge_bidi_indexable(u8 *, a, n);
+	u8 *__bidi_indexable pb = __unsafe_forge_bidi_indexable(u8 *, b, n);
 
-		do {
+	do {
 #ifdef CONFIG_64BIT
-			u64 t = *(u64 *)(pa + (n -= 8));
-			*(u64 *)(pa + n) = *(u64 *)(pb + n);
-			*(u64 *)(pb + n) = t;
+		u64 t = *(u64 *)(pa + (n -= 8));
+		*(u64 *)(pa + n) = *(u64 *)(pb + n);
+		*(u64 *)(pb + n) = t;
 #else
-			/* Use two 32-bit transfers to avoid base+index+4 addressing */
-			u32 t = *(u32 *)(pa + (n -= 4));
-			*(u32 *)(pa + n) = *(u32 *)(pb + n);
-			*(u32 *)(pb + n) = t;
+		/* Use two 32-bit transfers to avoid base+index+4 addressing */
+		u32 t = *(u32 *)(pa + (n -= 4));
+		*(u32 *)(pa + n) = *(u32 *)(pb + n);
+		*(u32 *)(pb + n) = t;
 
-			t = *(u32 *)(pa + (n -= 4));
-			*(u32 *)(pa + n) = *(u32 *)(pb + n);
-			*(u32 *)(pb + n) = t;
+		t = *(u32 *)(pa + (n -= 4));
+		*(u32 *)(pa + n) = *(u32 *)(pb + n);
+		*(u32 *)(pb + n) = t;
 #endif
-		} while (n);
-	}
+	} while (n);
 #else
 	do {
 #ifdef CONFIG_64BIT
@@ -143,16 +139,12 @@ static void swap_words_64(void *a, void *b, size_t n)
  *
  * This is the fallback if alignment doesn't allow using larger chunks.
  */
-static void swap_bytes(void *a, void *b, size_t n)
+__unsafe static void swap_bytes(void *a, void *b, size_t n)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable pa;
-	char *__bidi_indexable pb;
+	char *__bidi_indexable pa = __unsafe_forge_bidi_indexable(char *, a, n);
+	char *__bidi_indexable pb = __unsafe_forge_bidi_indexable(char *, b, n);
 
-	__unsafe {
-		pa = __unsafe_forge_bidi_indexable(char *, a, n);
-		pb = __unsafe_forge_bidi_indexable(char *, b, n);
-	}
 	do {
 		char t = pa[--n];
 		pa[n] = pb[n];
@@ -167,128 +159,71 @@ static void swap_bytes(void *a, void *b, size_t n)
 #endif
 }
 
-/*
- * The values are arbitrary as long as they can't be confused with
- * a pointer, but small integers make for the smallest compare
- * instructions.
- */
-#ifdef __SAFE_C__
-static __always_inline swap_r_func_t __sort_swap_sentinel(unsigned long v)
-{
-	__unsafe {
-		return __unsafe_forge_single(swap_r_func_t, (void *)v);
-	}
-}
-
-static __always_inline cmp_r_func_t __sort_cmp_sentinel(unsigned long v)
-{
-	__unsafe {
-		return __unsafe_forge_single(cmp_r_func_t, (void *)v);
-	}
-}
-
-#define SWAP_WORDS_64 __sort_swap_sentinel(0)
-#define SWAP_WORDS_32 __sort_swap_sentinel(1)
-#define SWAP_BYTES    __sort_swap_sentinel(2)
-#define SWAP_WRAPPER  __sort_swap_sentinel(3)
-#else
-#define SWAP_WORDS_64 (swap_r_func_t)0
-#define SWAP_WORDS_32 (swap_r_func_t)1
-#define SWAP_BYTES    (swap_r_func_t)2
-#define SWAP_WRAPPER  (swap_r_func_t)3
-#endif
-
-#ifdef __SAFE_C__
-static __always_inline const struct wrapper *sort_wrapper(const void *__safec_nullable priv)
-{
-	__unsafe {
-		return __unsafe_forge_single(const struct wrapper *, priv);
-	}
-}
+enum sort_swap_mode {
+	SORT_SWAP_WORDS_64,
+	SORT_SWAP_WORDS_32,
+	SORT_SWAP_BYTES,
+	SORT_SWAP_CUSTOM,
+	SORT_SWAP_WRAPPER,
+};
 
 struct wrapper {
 	cmp_func_t cmp;
 	swap_func_t __safec_nullable swap;
 };
-#else
-struct wrapper {
-	cmp_func_t cmp;
-	swap_func_t swap;
-};
-#endif
+
+__unsafe static inline u8 *__bidi_indexable sort_base_bytes(void *base, size_t n)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, base, n);
+}
+
+__unsafe static inline const void *sort_forge_const_void(const void *__safec_nullable priv)
+{
+	return __unsafe_forge_single(const void *, priv);
+}
 
 /*
  * The function pointer is last to make tail calls most efficient if the
  * compiler decides not to inline this function.
  */
-#ifdef __SAFE_C__
 static void do_swap(void *a, void *b, size_t size,
+		    enum sort_swap_mode swap_mode,
 		    swap_r_func_t __safec_nullable swap_func,
-		    const void *__safec_nullable priv)
+		    const void *__safec_nullable priv,
+		    const struct wrapper *__safec_nullable w)
 {
-	if (swap_func == SWAP_WRAPPER) {
-		sort_wrapper(priv)->swap(a, b, (int)size);
+	switch (swap_mode) {
+	case SORT_SWAP_WRAPPER:
+		if (w && w->swap)
+			w->swap(a, b, (int)size);
+		return;
+	case SORT_SWAP_WORDS_64:
+		swap_words_64(a, b, size);
+		return;
+	case SORT_SWAP_WORDS_32:
+		swap_words_32(a, b, size);
+		return;
+	case SORT_SWAP_BYTES:
+		swap_bytes(a, b, size);
+		return;
+	case SORT_SWAP_CUSTOM:
+		if (swap_func)
+			swap_func(a, b, (int)size, sort_forge_const_void(priv));
 		return;
 	}
-
-	if (swap_func == SWAP_WORDS_64)
-		swap_words_64(a, b, size);
-	else if (swap_func == SWAP_WORDS_32)
-		swap_words_32(a, b, size);
-	else if (swap_func == SWAP_BYTES)
-		swap_bytes(a, b, size);
-	else if (swap_func) {
-		const void *__single p;
-
-		__unsafe { p = __unsafe_forge_single(const void *, priv); }
-		swap_func(a, b, (int)size, p);
-	}
 }
-#else
-static void do_swap(void *a, void *b, size_t size, swap_r_func_t swap_func, const void *priv)
+
+static int do_cmp(const void *a, const void *b,
+		  cmp_r_func_t __safec_nullable cmp,
+		  const void *__safec_nullable priv,
+		  const struct wrapper *__safec_nullable w)
 {
-	if (swap_func == SWAP_WRAPPER) {
-		((const struct wrapper *)priv)->swap(a, b, (int)size);
-		return;
-	}
-
-	if (swap_func == SWAP_WORDS_64)
-		swap_words_64(a, b, size);
-	else if (swap_func == SWAP_WORDS_32)
-		swap_words_32(a, b, size);
-	else if (swap_func == SWAP_BYTES)
-		swap_bytes(a, b, size);
-	else
-		swap_func(a, b, (int)size, priv);
+	if (w)
+		return w->cmp(a, b);
+	if (!cmp)
+		return 0;
+	return cmp(a, b, sort_forge_const_void(priv));
 }
-#endif
-
-#ifdef __SAFE_C__
-#define _CMP_WRAPPER __sort_cmp_sentinel(0)
-#else
-#define _CMP_WRAPPER ((cmp_r_func_t)0L)
-#endif
-
-#ifdef __SAFE_C__
-static int do_cmp(const void *a, const void *b, cmp_r_func_t cmp,
-		  const void *__safec_nullable priv)
-{
-	const void *__single p;
-
-	if (cmp == _CMP_WRAPPER)
-		return sort_wrapper(priv)->cmp(a, b);
-	__unsafe { p = __unsafe_forge_single(const void *, priv); }
-	return cmp(a, b, p);
-}
-#else
-static int do_cmp(const void *a, const void *b, cmp_r_func_t cmp, const void *priv)
-{
-	if (cmp == _CMP_WRAPPER) {
-		return ((const struct wrapper *)priv)->cmp(a, b);
-	}
-	return cmp(a, b, priv);
-}
-#endif
 
 /**
  * parent - given the offset of the child, find the offset of the parent.
@@ -319,15 +254,17 @@ static size_t parent(size_t i, unsigned int lsbit, size_t size)
 #include <linux/sched.h>
 
 static void __sort_r(void *base, size_t num, size_t size,
-		     cmp_r_func_t cmp_func,
+		     cmp_r_func_t __safec_nullable cmp_func,
 		     swap_r_func_t __safec_nullable swap_func,
 		     const void *__safec_nullable priv,
+		     const struct wrapper *__safec_nullable w,
 		     bool may_schedule)
 {
 	/* pre-scale counters for performance */
 	size_t n = num * size, a = (num/2) * size;
 	const unsigned int lsbit = size & -size;  /* Used to find parent */
 	size_t shift = 0;
+	enum sort_swap_mode swap_mode;
 #ifdef __SAFE_C__
 	u8 *__bidi_indexable base_p;
 #else
@@ -338,30 +275,20 @@ static void __sort_r(void *base, size_t num, size_t size,
 		return;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		base_p = __unsafe_forge_bidi_indexable(u8 *, base, n);
-	}
+	base_p = sort_base_bytes(base, n);
 #endif
 
-	/* called from 'sort' without swap function, let's pick the default */
-#ifdef __SAFE_C__
-	if (swap_func == SWAP_WRAPPER && !sort_wrapper(priv)->swap) {
-		__unsafe {
-			swap_func = __unsafe_forge_single(swap_r_func_t, NULL);
-		}
-	}
-#else
-	if (swap_func == SWAP_WRAPPER && !((struct wrapper *)priv)->swap)
-		swap_func = NULL;
-#endif
-
-	if (!swap_func) {
+	if (w && w->swap) {
+		swap_mode = SORT_SWAP_WRAPPER;
+	} else if (!w && swap_func) {
+		swap_mode = SORT_SWAP_CUSTOM;
+	} else {
 		if (is_aligned(base_p, size, 8))
-			swap_func = SWAP_WORDS_64;
+			swap_mode = SORT_SWAP_WORDS_64;
 		else if (is_aligned(base_p, size, 4))
-			swap_func = SWAP_WORDS_32;
+			swap_mode = SORT_SWAP_WORDS_32;
 		else
-			swap_func = SWAP_BYTES;
+			swap_mode = SORT_SWAP_BYTES;
 	}
 
 	/*
@@ -378,11 +305,11 @@ static void __sort_r(void *base, size_t num, size_t size,
 			a -= size << shift;
 		else if (n > 3 * size) { /* Sorting: Extract two largest elements */
 			n -= size;
-			do_swap(base_p, base_p + n, size, swap_func, priv);
-			shift = do_cmp(base_p + size, base_p + 2 * size, cmp_func, priv) <= 0;
+			do_swap(base_p, base_p + n, size, swap_mode, swap_func, priv, w);
+			shift = do_cmp(base_p + size, base_p + 2 * size, cmp_func, priv, w) <= 0;
 			a = size << shift;
 			n -= size;
-			do_swap(base_p + a, base_p + n, size, swap_func, priv);
+			do_swap(base_p + a, base_p + n, size, swap_mode, swap_func, priv, w);
 		} else {		/* Sort complete */
 			break;
 		}
@@ -400,17 +327,17 @@ static void __sort_r(void *base, size_t num, size_t size,
 		 * average, 3/4 worst-case.)
 		 */
 		for (b = a; c = 2*b + size, (d = c + size) < n;)
-			b = do_cmp(base_p + c, base_p + d, cmp_func, priv) > 0 ? c : d;
+			b = do_cmp(base_p + c, base_p + d, cmp_func, priv, w) > 0 ? c : d;
 		if (d == n)	/* Special case last leaf with no sibling */
 			b = c;
 
 		/* Now backtrack from "b" to the correct location for "a" */
-		while (b != a && do_cmp(base_p + a, base_p + b, cmp_func, priv) >= 0)
+		while (b != a && do_cmp(base_p + a, base_p + b, cmp_func, priv, w) >= 0)
 			b = parent(b, lsbit, size);
 		c = b;			/* Where "a" belongs */
 		while (b != a) {	/* Shift it into place */
 			b = parent(b, lsbit, size);
-			do_swap(base_p + b, base_p + c, size, swap_func, priv);
+			do_swap(base_p + b, base_p + c, size, swap_mode, swap_func, priv, w);
 		}
 
 		if (may_schedule)
@@ -418,9 +345,9 @@ static void __sort_r(void *base, size_t num, size_t size,
 	}
 
 	n -= size;
-	do_swap(base_p, base_p + n, size, swap_func, priv);
-	if (n == size * 2 && do_cmp(base_p, base_p + size, cmp_func, priv) > 0)
-		do_swap(base_p, base_p + size, size, swap_func, priv);
+	do_swap(base_p, base_p + n, size, swap_mode, swap_func, priv, w);
+	if (n == size * 2 && do_cmp(base_p, base_p + size, cmp_func, priv, w) > 0)
+		do_swap(base_p, base_p + size, size, swap_mode, swap_func, priv, w);
 }
 
 /**
@@ -454,7 +381,7 @@ void sort_r(void *base, size_t num, size_t size,
 	    swap_r_func_t __safec_nullable swap_func,
 	    const void *__safec_nullable priv)
 {
-	__sort_r(base, num, size, cmp_func, swap_func, priv, false);
+	__sort_r(base, num, size, cmp_func, swap_func, priv, NULL, false);
 }
 EXPORT_SYMBOL(sort_r);
 
@@ -475,7 +402,7 @@ void sort_r_nonatomic(void *base, size_t num, size_t size,
 		      swap_r_func_t __safec_nullable swap_func,
 		      const void *__safec_nullable priv)
 {
-	__sort_r(base, num, size, cmp_func, swap_func, priv, true);
+	__sort_r(base, num, size, cmp_func, swap_func, priv, NULL, true);
 }
 EXPORT_SYMBOL(sort_r_nonatomic);
 
@@ -488,7 +415,7 @@ void sort(void *base, size_t num, size_t size,
 		.swap = swap_func,
 	};
 
-	return __sort_r(base, num, size, _CMP_WRAPPER, SWAP_WRAPPER, &w, false);
+	return __sort_r(base, num, size, NULL, NULL, NULL, &w, false);
 }
 EXPORT_SYMBOL(sort);
 
@@ -501,6 +428,6 @@ void sort_nonatomic(void *base, size_t num, size_t size,
 		.swap = swap_func,
 	};
 
-	return __sort_r(base, num, size, _CMP_WRAPPER, SWAP_WRAPPER, &w, true);
+	return __sort_r(base, num, size, NULL, NULL, NULL, &w, true);
 }
 EXPORT_SYMBOL(sort_nonatomic);

@@ -58,12 +58,12 @@ static inline bool clockid_is_aux_clock(clockid_t id)
  */
 struct cpu_timer {
 	struct timerqueue_node		node;
-	struct timerqueue_head		*head;
-	struct pid			*pid;
+	struct timerqueue_head		*_Unchecked head;
+	struct pid			*_Unchecked pid;
 	struct list_head		elist;
 	bool				firing;
 	bool				nanosleep;
-	struct task_struct __rcu	*handling;
+	struct task_struct __rcu	*_Unchecked handling;
 };
 
 static inline void posix_cputimers_init(struct posix_cputimers *pct)
@@ -123,6 +123,26 @@ void posix_cputimers_init_work(void);
 #else
 static inline void clear_posix_cputimers_work(struct task_struct *p) { }
 static inline void posix_cputimers_init_work(void) { }
+#endif
+
+void run_posix_cpu_timers(void);
+void set_process_cpu_timer(struct task_struct *task, unsigned int clock_idx,
+			   u64 *newval, u64 *oldval);
+
+int update_rlimit_cpu(struct task_struct *task, unsigned long rlim_new);
+
+#ifdef CONFIG_POSIX_TIMERS
+void posixtimer_exec(void);
+void posixtimer_exit(bool group_dead);
+#else  /* CONFIG_POSIX_TIMERS */
+static inline void posixtimer_exec(void) { }
+static inline void posixtimer_exit(bool group_dead) { }
+static inline void posixtimer_sigqueue_getref(struct sigqueue *q) { }
+static inline void posixtimer_sigqueue_putref(struct sigqueue *q) { }
+#endif /* !CONFIG_POSIX_TIMERS */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
 #endif
 
 /**
@@ -191,16 +211,7 @@ struct k_itimer {
 	struct rcu_head		rcu;
 } ____cacheline_aligned_in_smp;
 
-void run_posix_cpu_timers(void);
-void set_process_cpu_timer(struct task_struct *task, unsigned int clock_idx,
-			   u64 *newval, u64 *oldval);
-
-int update_rlimit_cpu(struct task_struct *task, unsigned long rlim_new);
-
 #ifdef CONFIG_POSIX_TIMERS
-void posixtimer_exec(void);
-void posixtimer_exit(bool group_dead);
-
 static inline void posixtimer_putref(struct k_itimer *tmr)
 {
 	if (rcuref_put(&tmr->rcuref))
@@ -227,11 +238,6 @@ static inline bool posixtimer_valid(const struct k_itimer *timer)
 
 	return !(val & 0x1UL);
 }
-#else  /* CONFIG_POSIX_TIMERS */
-static inline void posixtimer_exec(void) { }
-static inline void posixtimer_exit(bool group_dead) { }
-static inline void posixtimer_sigqueue_getref(struct sigqueue *q) { }
-static inline void posixtimer_sigqueue_putref(struct sigqueue *q) { }
-#endif /* !CONFIG_POSIX_TIMERS */
+#endif /* CONFIG_POSIX_TIMERS */
 
 #endif

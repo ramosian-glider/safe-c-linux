@@ -212,3 +212,16 @@ $(obj)/kheaders.md5: $(obj)/kheaders-srclist FORCE
 	$(call filechk,kheaders_md5sum)
 
 clean-files := kheaders.md5 kheaders-srclist kheaders-objlist
+
+SAFEC_OWNERSHIP_dma.o := y
+SAFEC_OWNERSHIP_exec_state.o := y
+SAFEC_OWNERSHIP_iomem.o := y
+SAFEC_OWNERSHIP_irq_work.o := y
+SAFEC_OWNERSHIP_range.o := y
+SAFEC_OWNERSHIP_regset.o := y
+SAFEC_OWNERSHIP_smpboot.o := y
+SAFEC_OWNERSHIP_static_call.o := y
+SAFEC_OWNERSHIP_static_call_inline.o := y
+SAFEC_OWNERSHIP_sys_ni.o := y
+SAFEC_OWNERSHIP_ucount.o := y
+SAFEC_OWNERSHIP_up.o := y

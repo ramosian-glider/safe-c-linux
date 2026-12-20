@@ -119,17 +119,26 @@ static inline void blake2s_set_lastblock(struct blake2s_ctx *ctx)
 	ctx->f[0] = -1;
 }
 
+__unsafe static __always_inline const u8 *__bidi_indexable
+blake2s_in_buf(const u8 *in, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, in, len);
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+blake2s_out_buf(u8 *out, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, out, len);
+}
+
 void blake2s_update(struct blake2s_ctx *ctx, const u8 *in, size_t inlen)
 {
 	const size_t fill = BLAKE2S_BLOCK_SIZE - ctx->buflen;
-#ifdef __SAFE_C__
 	const u8 *__bidi_indexable p;
 
 	if (unlikely(!inlen))
 		return;
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(const u8 *, in, inlen);
-	}
+	p = blake2s_in_buf(in, inlen);
 	if (inlen > fill) {
 		memcpy(ctx->buf + ctx->buflen, p, fill);
 		blake2s_compress(ctx, ctx->buf, 1, BLAKE2S_BLOCK_SIZE);
@@ -146,50 +155,20 @@ void blake2s_update(struct blake2s_ctx *ctx, const u8 *in, size_t inlen)
 	}
 	memcpy(ctx->buf + ctx->buflen, p, inlen);
 	ctx->buflen += inlen;
-#else
-	if (unlikely(!inlen))
-		return;
-	if (inlen > fill) {
-		memcpy(ctx->buf + ctx->buflen, in, fill);
-		blake2s_compress(ctx, ctx->buf, 1, BLAKE2S_BLOCK_SIZE);
-		ctx->buflen = 0;
-		in += fill;
-		inlen -= fill;
-	}
-	if (inlen > BLAKE2S_BLOCK_SIZE) {
-		const size_t nblocks = DIV_ROUND_UP(inlen, BLAKE2S_BLOCK_SIZE);
-
-		blake2s_compress(ctx, in, nblocks - 1, BLAKE2S_BLOCK_SIZE);
-		in += BLAKE2S_BLOCK_SIZE * (nblocks - 1);
-		inlen -= BLAKE2S_BLOCK_SIZE * (nblocks - 1);
-	}
-	memcpy(ctx->buf + ctx->buflen, in, inlen);
-	ctx->buflen += inlen;
-#endif
 }
 EXPORT_SYMBOL(blake2s_update);
 
 void blake2s_final(struct blake2s_ctx *ctx, u8 *out)
 {
+	u8 *__bidi_indexable dst = blake2s_out_buf(out, ctx->outlen);
+
 	WARN_ON(IS_ENABLED(DEBUG) && !out);
 	blake2s_set_lastblock(ctx);
 	memset(ctx->buf + ctx->buflen, 0,
 	       BLAKE2S_BLOCK_SIZE - ctx->buflen); /* Padding */
 	blake2s_compress(ctx, ctx->buf, 1, ctx->buflen);
 	cpu_to_le32_array(ctx->h, ARRAY_SIZE(ctx->h));
-#ifdef __SAFE_C__
-	{
-		u8 *__bidi_indexable dst;
-
-		__unsafe {
-			dst = __unsafe_forge_bidi_indexable(u8 *, out,
-							    ctx->outlen);
-		}
-		memcpy(dst, ctx->h, ctx->outlen);
-	}
-#else
-	memcpy(out, ctx->h, ctx->outlen);
-#endif
+	memcpy(dst, ctx->h, ctx->outlen);
 	blake2s_zeroize_ctx(ctx);
 }
 EXPORT_SYMBOL(blake2s_final);

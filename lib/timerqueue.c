@@ -14,23 +14,34 @@
 #include <linux/rbtree.h>
 #include <linux/export.h>
 
-static inline struct timerqueue_node *timerqueue_null_node(void)
+__unsafe static inline struct timerqueue_node *
+timerqueue_null_node(const struct timerqueue_node *__safec_nullable base)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct timerqueue_node *, 0);
-	}
-#else
-	return NULL;
-#endif
+	(void)base;
+	return __unsafe_forge_single(struct timerqueue_node *, 0);
 }
 
-#define __node_2_tq(_n) \
-	rb_entry((_n), struct timerqueue_node, node)
+__unsafe static __always_inline struct timerqueue_node *
+tq_node(struct rb_node *n)
+{
+	return rb_entry(n, struct timerqueue_node, node);
+}
+
+__unsafe static __always_inline const struct timerqueue_node *
+tq_node_const(const struct rb_node *n)
+{
+	return rb_entry(n, struct timerqueue_node, node);
+}
+
+__unsafe static __always_inline bool
+timerqueue_root_empty(const struct timerqueue_head *head)
+{
+	return RB_EMPTY_ROOT(&head->rb_root.rb_root);
+}
 
 static inline bool __timerqueue_less(struct rb_node *a, const struct rb_node *b)
 {
-	return __node_2_tq(a)->expires < __node_2_tq(b)->expires;
+	return tq_node(a)->expires < tq_node_const(b)->expires;
 }
 
 /**
@@ -68,7 +79,7 @@ bool timerqueue_del(struct timerqueue_head *head, struct timerqueue_node *node)
 	rb_erase_cached(&node->node, &head->rb_root);
 	RB_CLEAR_NODE(&node->node);
 
-	return !RB_EMPTY_ROOT(&head->rb_root.rb_root);
+	return !timerqueue_root_empty(head);
 }
 EXPORT_SYMBOL_GPL(timerqueue_del);
 
@@ -83,23 +94,34 @@ EXPORT_SYMBOL_GPL(timerqueue_del);
  */
 struct timerqueue_node *timerqueue_iterate_next(struct timerqueue_node *node)
 {
-	struct rb_node *next;
+	struct rb_node *__safec_nullable next;
 
 	if (!node)
-		return timerqueue_null_node();
+		return timerqueue_null_node(node);
 	next = rb_next(&node->node);
 	if (!next)
-		return timerqueue_null_node();
-	return container_of(next, struct timerqueue_node, node);
+		return timerqueue_null_node(node);
+	return tq_node(next);
 }
 EXPORT_SYMBOL_GPL(timerqueue_iterate_next);
 
-#define __node_2_tq_linked(_n) \
-	container_of(rb_entry((_n), struct rb_node_linked, node), struct timerqueue_linked_node, node)
+__unsafe static __always_inline struct timerqueue_linked_node *
+tq_linked_node(struct rb_node *n)
+{
+	return container_of(rb_entry(n, struct rb_node_linked, node),
+			    struct timerqueue_linked_node, node);
+}
+
+__unsafe static __always_inline const struct timerqueue_linked_node *
+tq_linked_node_const(const struct rb_node *n)
+{
+	return container_of(rb_entry(n, struct rb_node_linked, node),
+			    struct timerqueue_linked_node, node);
+}
 
 static __always_inline bool __tq_linked_less(struct rb_node *a, const struct rb_node *b)
 {
-	return __node_2_tq_linked(a)->expires < __node_2_tq_linked(b)->expires;
+	return tq_linked_node(a)->expires < tq_linked_node_const(b)->expires;
 }
 
 bool timerqueue_linked_add(struct timerqueue_linked_head *head, struct timerqueue_linked_node *node)

@@ -432,17 +432,14 @@ static inline void writeq_relaxed(u64 value, volatile void __iomem *addr)
  */
 #ifndef readsb
 #define readsb readsb
-static inline void readsb(const volatile void __iomem *addr, void *buffer,
-			  unsigned int count)
+__unsafe static inline void readsb(const volatile void __iomem *addr, void *buffer,
+				   unsigned int count)
 {
 	if (count) {
 #ifdef __SAFE_C__
-		u8 *__bidi_indexable buf;
-
-		__unsafe {
-			buf = __unsafe_forge_bidi_indexable(u8 *, buffer,
+		u8 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(u8 *, buffer,
 					(size_t)count * sizeof(*buf));
-		}
 #else
 		u8 *buf = buffer;
 #endif
@@ -457,17 +454,14 @@ static inline void readsb(const volatile void __iomem *addr, void *buffer,
 
 #ifndef readsw
 #define readsw readsw
-static inline void readsw(const volatile void __iomem *addr, void *buffer,
-			  unsigned int count)
+__unsafe static inline void readsw(const volatile void __iomem *addr, void *buffer,
+				   unsigned int count)
 {
 	if (count) {
 #ifdef __SAFE_C__
-		u16 *__bidi_indexable buf;
-
-		__unsafe {
-			buf = __unsafe_forge_bidi_indexable(u16 *, buffer,
+		u16 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(u16 *, buffer,
 					(size_t)count * sizeof(*buf));
-		}
 #else
 		u16 *buf = buffer;
 #endif
@@ -482,17 +476,14 @@ static inline void readsw(const volatile void __iomem *addr, void *buffer,
 
 #ifndef readsl
 #define readsl readsl
-static inline void readsl(const volatile void __iomem *addr, void *buffer,
-			  unsigned int count)
+__unsafe static inline void readsl(const volatile void __iomem *addr, void *buffer,
+				   unsigned int count)
 {
 	if (count) {
 #ifdef __SAFE_C__
-		u32 *__bidi_indexable buf;
-
-		__unsafe {
-			buf = __unsafe_forge_bidi_indexable(u32 *, buffer,
+		u32 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(u32 *, buffer,
 					(size_t)count * sizeof(*buf));
-		}
 #else
 		u32 *buf = buffer;
 #endif
@@ -508,17 +499,14 @@ static inline void readsl(const volatile void __iomem *addr, void *buffer,
 #ifdef CONFIG_64BIT
 #ifndef readsq
 #define readsq readsq
-static inline void readsq(const volatile void __iomem *addr, void *buffer,
-			  unsigned int count)
+__unsafe static inline void readsq(const volatile void __iomem *addr, void *buffer,
+				   unsigned int count)
 {
 	if (count) {
 #ifdef __SAFE_C__
-		u64 *__bidi_indexable buf;
-
-		__unsafe {
-			buf = __unsafe_forge_bidi_indexable(u64 *, buffer,
+		u64 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(u64 *, buffer,
 					(size_t)count * sizeof(*buf));
-		}
 #else
 		u64 *buf = buffer;
 #endif
@@ -534,17 +522,14 @@ static inline void readsq(const volatile void __iomem *addr, void *buffer,
 
 #ifndef writesb
 #define writesb writesb
-static inline void writesb(volatile void __iomem *addr, const void *buffer,
-			   unsigned int count)
+__unsafe static inline void writesb(volatile void __iomem *addr, const void *buffer,
+				    unsigned int count)
 {
 	if (count) {
 #ifdef __SAFE_C__
-		const u8 *__bidi_indexable buf;
-
-		__unsafe {
-			buf = __unsafe_forge_bidi_indexable(const u8 *, buffer,
+		const u8 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(const u8 *, buffer,
 					(size_t)count * sizeof(*buf));
-		}
 #else
 		const u8 *buf = buffer;
 #endif
@@ -558,17 +543,14 @@ static inline void writesb(volatile void __iomem *addr, const void *buffer,
 
 #ifndef writesw
 #define writesw writesw
-static inline void writesw(volatile void __iomem *addr, const void *buffer,
-			   unsigned int count)
+__unsafe static inline void writesw(volatile void __iomem *addr, const void *buffer,
+				    unsigned int count)
 {
 	if (count) {
 #ifdef __SAFE_C__
-		const u16 *__bidi_indexable buf;
-
-		__unsafe {
-			buf = __unsafe_forge_bidi_indexable(const u16 *, buffer,
+		const u16 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(const u16 *, buffer,
 					(size_t)count * sizeof(*buf));
-		}
 #else
 		const u16 *buf = buffer;
 #endif
@@ -582,17 +564,14 @@ static inline void writesw(volatile void __iomem *addr, const void *buffer,
 
 #ifndef writesl
 #define writesl writesl
-static inline void writesl(volatile void __iomem *addr, const void *buffer,
-			   unsigned int count)
+__unsafe static inline void writesl(volatile void __iomem *addr, const void *buffer,
+				    unsigned int count)
 {
 	if (count) {
 #ifdef __SAFE_C__
-		const u32 *__bidi_indexable buf;
-
-		__unsafe {
-			buf = __unsafe_forge_bidi_indexable(const u32 *, buffer,
+		const u32 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(const u32 *, buffer,
 					(size_t)count * sizeof(*buf));
-		}
 #else
 		const u32 *buf = buffer;
 #endif
@@ -607,17 +586,14 @@ static inline void writesl(volatile void __iomem *addr, const void *buffer,
 #ifdef CONFIG_64BIT
 #ifndef writesq
 #define writesq writesq
-static inline void writesq(volatile void __iomem *addr, const void *buffer,
-			   unsigned int count)
+__unsafe static inline void writesq(volatile void __iomem *addr, const void *buffer,
+				    unsigned int count)
 {
 	if (count) {
 #ifdef __SAFE_C__
-		const u64 *__bidi_indexable buf;
-
-		__unsafe {
-			buf = __unsafe_forge_bidi_indexable(const u64 *, buffer,
+		const u64 *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(const u64 *, buffer,
 					(size_t)count * sizeof(*buf));
-		}
 #else
 		const u64 *buf = buffer;
 #endif

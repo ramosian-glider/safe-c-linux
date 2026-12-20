@@ -70,7 +70,7 @@ static int sysfs_do_create_link(struct kobject *kobj, struct kobject *target,
 	struct kernfs_node *parent = NULL;
 
 	if (!kobj)
-		parent = sysfs_root_kn;
+		__unsafe { parent = sysfs_root_kn; }
 	else
 		parent = kobj->sd;
 
@@ -149,7 +149,7 @@ void sysfs_remove_link(struct kobject *kobj, const char *name)
 	struct kernfs_node *parent = NULL;
 
 	if (!kobj)
-		parent = sysfs_root_kn;
+		__unsafe { parent = sysfs_root_kn; }
 	else
 		parent = kobj->sd;
 
@@ -179,7 +179,7 @@ int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *targ,
 	int result;
 
 	if (!kobj)
-		parent = sysfs_root_kn;
+		__unsafe { parent = sysfs_root_kn; }
 	else
 		parent = kobj->sd;
 

@@ -37,6 +37,10 @@
 #define SYSLOG_FROM_PROC             1
 
 int do_syslog(int type, char __user *buf, int count, int source);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 extern wait_queue_head_t log_wait;
 
 #endif /* _LINUX_SYSLOG_H */

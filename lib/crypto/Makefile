@@ -399,3 +399,7 @@ obj-$(CONFIG_CRYPTO_SELFTESTS_FULL)		+= simd.o
 # clean-files must be defined unconditionally
 clean-files += arm/sha256-core.S arm/sha512-core.S
 clean-files += arm64/sha256-core.S arm64/sha512-core.S
+
+SAFEC_OWNERSHIP_blake2s.o := y
+SAFEC_OWNERSHIP_chacha-block-generic.o := y
+SAFEC_OWNERSHIP_sha256.o := y

@@ -127,10 +127,10 @@ struct xz_dec {
 		uint8_t buf[1024];
 	} temp;
 
-	struct xz_dec_lzma2 *lzma2;
+	struct xz_dec_lzma2 *_Unchecked lzma2;
 
 #ifdef XZ_DEC_BCJ
-	struct xz_dec_bcj *bcj;
+	struct xz_dec_bcj *_Unchecked bcj;
 	bool bcj_active;
 #endif
 };
@@ -147,6 +147,45 @@ static const uint8_t check_sizes[16] = {
 };
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static inline void xz_fill_temp_copy(struct xz_dec *s,
+					      const struct xz_buf *b,
+					      size_t copy_size)
+{
+	memcpy(s->temp.buf + s->temp.pos,
+	       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
+	       copy_size);
+}
+
+__unsafe static inline uint32_t xz_crc32_in(const struct xz_buf *b,
+					    size_t start, size_t len,
+					    uint32_t crc)
+{
+	return xz_crc32(
+		__unsafe_forge_bidi_indexable(const uint8_t *,
+			((const uint8_t *__unsafe_indexable)b->in) + start,
+			len),
+		len, crc);
+}
+#else
+static inline void xz_fill_temp_copy(struct xz_dec *s, const struct xz_buf *b,
+				     size_t copy_size)
+{
+	memcpy(s->temp.buf + s->temp.pos, b->in + b->in_pos, copy_size);
+}
+
+static inline uint32_t xz_crc32_in(const struct xz_buf *b, size_t start,
+				   size_t len, uint32_t crc)
+{
+	return xz_crc32(b->in + start, len, crc);
+}
+#endif
+
+__unsafe static inline uint32_t xz_crc32_hash(const struct xz_dec_hash *h)
+{
+	return xz_crc32((const uint8_t *)h, sizeof(*h), h->crc32);
+}
+
 /*
  * Fill s->temp by copying data starting from b->in[b->in_pos]. Caller
  * must have set s->temp.pos to indicate how much data we are supposed
@@ -158,15 +197,7 @@ static bool fill_temp(struct xz_dec *s, struct xz_buf *b)
 	size_t copy_size = min(b->in_size - b->in_pos,
 			       s->temp.size - s->temp.pos);
 
-#ifdef __SAFE_C__
-	__unsafe {
-		memcpy(s->temp.buf + s->temp.pos,
-		       __unsafe_forge_bidi_indexable(const void *, ((const uint8_t *__unsafe_indexable)b->in) + b->in_pos, copy_size),
-		       copy_size);
-	}
-#else
-	memcpy(s->temp.buf + s->temp.pos, b->in + b->in_pos, copy_size);
-#endif
+	xz_fill_temp_copy(s, b, copy_size);
 	b->in_pos += copy_size;
 	s->temp.pos += copy_size;
 
@@ -228,7 +259,7 @@ static enum xz_ret dec_vli(struct xz_dec *s, const uint8_t *in,
  * the sizes possibly stored in the Block Header. Update the hash and
  * Block count, which are later used to validate the Index field.
  */
-static enum xz_ret dec_block(struct xz_dec *s, struct xz_buf *b)
+__unsafe static enum xz_ret dec_block(struct xz_dec *s, struct xz_buf *b)
 {
 	enum xz_ret ret;
 
@@ -305,17 +336,15 @@ static void index_update(struct xz_dec *s, const struct xz_buf *b)
 {
 	size_t in_used = b->in_pos - s->in_start;
 	s->index.size += in_used;
-#ifdef __SAFE_C__
+	s->crc32 = xz_crc32_in(b, s->in_start, in_used, s->crc32);
+}
+
+static inline enum xz_ret xz_dec_vli_buf(struct xz_dec *s,
+					 struct xz_buf *b)
+{
 	__unsafe {
-		s->crc32 = xz_crc32(
-			__unsafe_forge_bidi_indexable(const uint8_t *,
-				((const uint8_t *__unsafe_indexable)b->in) + s->in_start,
-				in_used),
-			in_used, s->crc32);
+		return dec_vli(s, b->in, &b->in_pos, b->in_size);
 	}
-#else
-	s->crc32 = xz_crc32(b->in + s->in_start, in_used, s->crc32);
-#endif
 }
 
 /*
@@ -331,7 +360,7 @@ static enum xz_ret dec_index(struct xz_dec *s, struct xz_buf *b)
 	enum xz_ret ret;
 
 	do {
-		ret = dec_vli(s, b->in, &b->in_pos, b->in_size);
+		ret = xz_dec_vli_buf(s, b);
 		if (ret != XZ_STREAM_END) {
 			index_update(s, b);
 			return ret;
@@ -359,10 +388,7 @@ static enum xz_ret dec_index(struct xz_dec *s, struct xz_buf *b)
 
 		case SEQ_INDEX_UNCOMPRESSED:
 			s->index.hash.uncompressed += s->vli;
-			s->index.hash.crc32 = xz_crc32(
-					(const uint8_t *)&s->index.hash,
-					sizeof(s->index.hash),
-					s->index.hash.crc32);
+			s->index.hash.crc32 = xz_crc32_hash(&s->index.hash);
 			--s->index.count;
 			s->index.sequence = SEQ_INDEX_UNPADDED;
 			break;
@@ -487,7 +513,7 @@ static enum xz_ret dec_stream_footer(struct xz_dec *s)
 }
 
 /* Decode the Block Header and initialize the filter chain. */
-static enum xz_ret dec_block_header(struct xz_dec *s)
+__unsafe static enum xz_ret dec_block_header(struct xz_dec *s)
 {
 	enum xz_ret ret;
 
@@ -851,18 +877,16 @@ enum xz_ret xz_dec_run(struct xz_dec *s, struct xz_buf *b)
 	return ret;
 }
 
-static inline struct xz_dec *xz_null_dec(void)
+__unsafe static inline struct xz_dec *xz_null_dec(void)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct xz_dec *, 0);
-	}
+	return __unsafe_forge_single(struct xz_dec *, 0);
 #else
 	return NULL;
 #endif
 }
 
-struct xz_dec *xz_dec_init(enum xz_mode mode, uint32_t dict_max)
+__unsafe struct xz_dec *xz_dec_init(enum xz_mode mode, uint32_t dict_max)
 {
 #ifdef __SAFE_C__
 	struct xz_dec_lzma2 *__safec_nullable lzma2;
@@ -918,7 +942,7 @@ void xz_dec_reset(struct xz_dec *s)
 	s->temp.size = STREAM_HEADER_SIZE;
 }
 
-void xz_dec_end(struct xz_dec *s)
+__unsafe void xz_dec_end(struct xz_dec *s)
 {
 	if (s != NULL) {
 		xz_dec_lzma2_end(s->lzma2);

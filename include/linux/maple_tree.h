@@ -72,7 +72,7 @@
  * This metadata is used to optimize the gap updating code and in reverse
  * searching for gaps or any other code that needs to find the end of the data.
  */
-typedef void __rcu *__safec_nullable mt_slot_t;
+typedef void __rcu *_Unchecked __safec_nullable mt_slot_t;
 
 struct maple_metadata {
 	unsigned char end;	/* end of data */
@@ -100,17 +100,7 @@ struct maple_metadata {
  * the same index.
  */
 
-struct maple_range_64 {
-	struct maple_pnode *parent;
-	unsigned long pivot[MAPLE_RANGE64_SLOTS - 1];
-	union {
-		mt_slot_t slot[MAPLE_RANGE64_SLOTS];
-		struct {
-			mt_slot_t pad[MAPLE_RANGE64_SLOTS - 1];
-			struct maple_metadata meta;
-		};
-	};
-};
+struct maple_node;
 
 /*
  * At tree creation time, the user can specify that they're willing to trade off
@@ -122,7 +112,7 @@ struct maple_range_64 {
  * range.
  */
 struct maple_arange_64 {
-	struct maple_pnode *parent;
+	struct maple_pnode *_Unchecked parent;
 	unsigned long pivot[MAPLE_ARANGE64_SLOTS - 1];
 	mt_slot_t slot[MAPLE_ARANGE64_SLOTS];
 	unsigned long gap[MAPLE_ARANGE64_SLOTS];
@@ -130,8 +120,8 @@ struct maple_arange_64 {
 };
 
 struct maple_topiary {
-	struct maple_pnode *parent;
-	struct maple_enode *__safec_nullable next; /* Overlaps the pivot */
+	struct maple_pnode *_Unchecked parent;
+	struct maple_enode *_Unchecked __safec_nullable next; /* Overlaps the pivot */
 };
 
 enum maple_type {
@@ -163,12 +153,12 @@ struct maple_copy {
 	 */
 
 	struct {
-		struct maple_node *node;
+		struct maple_node *_Unchecked node;
 		unsigned long max;
 		enum maple_type mt;
 	} dst[3];
 	struct {
-		struct maple_node *node;
+		struct maple_node *_Unchecked node;
 		unsigned long max;
 		unsigned char start;
 		unsigned char end;
@@ -181,7 +171,7 @@ struct maple_copy {
 	union {
 		unsigned long pivot[3];
 		struct {
-			void *_pad[2];
+			unsigned long _pad[2];
 			unsigned long max;
 		};
 	};
@@ -261,12 +251,19 @@ struct maple_copy {
  * re-allocating and RCU freeing nodes when there is a single user.
  */
 struct maple_tree {
+#if defined(__SAFE_C__) && defined(CONFIG_LOCKDEP)
+	struct {
+		spinlock_t		ma_lock;
+		struct lockdep_map	*_Unchecked ma_external_lock;
+	};
+#else
 	union {
 		spinlock_t		ma_lock;
 #ifdef CONFIG_LOCKDEP
-		struct lockdep_map	*ma_external_lock;
+		struct lockdep_map	*_Unchecked ma_external_lock;
 #endif
 	};
+#endif
 	unsigned int	ma_flags;
 	mt_slot_t       ma_root;
 };
@@ -324,38 +321,10 @@ struct maple_tree {
  *    pivots, and a parent pointer.
  */
 
-struct maple_node {
-	union {
-		struct {
-			struct maple_pnode *parent;
-			mt_slot_t slot[MAPLE_NODE_SLOTS];
-		};
-		struct {
-			void *pad;
-			struct rcu_head rcu;
-			struct maple_enode *piv_parent;
-			unsigned char parent_slot;
-			enum maple_type type;
-			unsigned char slot_len;
-			unsigned int ma_flags;
-		};
-		struct maple_range_64 mr64;
-		struct maple_arange_64 ma64;
-		struct maple_copy cp;
-	};
-};
-
-/*
- * More complicated stores can cause two nodes to become one or three and
- * potentially alter the height of the tree.  Either half of the tree may need
- * to be rebalanced against the other.  The ma_topiary struct is used to track
- * which nodes have been 'cut' from the tree so that the change can be done
- * safely at a later date.  This is done to support RCU.
- */
 struct ma_topiary {
-	struct maple_enode *__safec_nullable head;
-	struct maple_enode *__safec_nullable tail;
-	struct maple_tree *mtree;
+	struct maple_enode *_Unchecked __safec_nullable head;
+	struct maple_enode *_Unchecked __safec_nullable tail;
+	struct maple_tree *_Unchecked mtree;
 };
 
 void *__safec_nullable mtree_load(struct maple_tree *mt, unsigned long index);
@@ -471,14 +440,14 @@ enum maple_status {
  *
  */
 struct ma_state {
-	struct maple_tree *tree;	/* The tree we're operating in */
+	struct maple_tree *_Unchecked tree;	/* The tree we're operating in */
 	unsigned long index;		/* The index we're operating on - range start */
 	unsigned long last;		/* The last index we're operating on - range end */
-	struct maple_enode *__safec_nullable node;	/* The node containing this entry */
+	struct maple_enode *_Unchecked __safec_nullable node;	/* The node containing this entry */
 	unsigned long min;		/* The minimum index of this node - implied pivot min */
 	unsigned long max;		/* The maximum index of this node - implied pivot max */
-	struct slab_sheaf *__safec_nullable sheaf;	/* Allocated nodes for this operation */
-	struct maple_node *__safec_nullable alloc;	/* A single allocated node for fast path writes */
+	struct slab_sheaf *_Unchecked __safec_nullable sheaf;	/* Allocated nodes for this operation */
+	struct maple_node *_Unchecked __safec_nullable alloc;	/* A single allocated node for fast path writes */
 	unsigned long node_request;	/* The number of nodes to allocate for this operation */
 	enum maple_status status;	/* The status of the state (active, start, none, etc) */
 	unsigned char depth;		/* depth of tree descent during write */
@@ -494,30 +463,26 @@ struct ma_state {
 #endif /* CONFIG_LOCKDEP */
 };
 
-struct ma_wr_state {
-	struct ma_state *mas;
-	struct maple_node *node;	/* Decoded mas->node */
-	unsigned long r_min;		/* range min */
-	unsigned long r_max;		/* range max */
-	enum maple_type type;		/* mas->node type */
-	unsigned char offset_end;	/* The offset where the write ends */
-	unsigned long *pivots;		/* mas->node->pivots pointer */
-	unsigned long end_piv;		/* The pivot at the offset end */
-	mt_slot_t *slots;		/* mas->node->slots pointer */
-	void *__safec_nullable entry;		/* The entry to write */
-	void *__safec_nullable content;		/* The existing entry that is being overwritten */
-	unsigned char vacant_height;	/* Height of lowest node with free space */
-	unsigned char sufficient_height;/* Height of lowest node with min sufficiency + 1 nodes */
-};
+struct ma_wr_state;
 
-#define mas_lock(mas)           spin_lock(&((mas)->tree->ma_lock))
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct maple_tree *
+__safec_mas_tree(const struct ma_state *mas)
+{
+	return __unsafe_forge_single(struct maple_tree *, mas->tree);
+}
+#else
+#define __safec_mas_tree(mas) ((mas)->tree)
+#endif
+
+#define mas_lock(mas)           spin_lock(&(__safec_mas_tree(mas)->ma_lock))
 #define mas_lock_irqsave(mas, flags) \
-		spin_lock_irqsave(&((mas)->tree->ma_lock), flags)
+		spin_lock_irqsave(&(__safec_mas_tree(mas)->ma_lock), flags)
 #define mas_lock_nested(mas, subclass) \
-		spin_lock_nested(&((mas)->tree->ma_lock), subclass)
-#define mas_unlock(mas)         spin_unlock(&((mas)->tree->ma_lock))
+		spin_lock_nested(&(__safec_mas_tree(mas)->ma_lock), subclass)
+#define mas_unlock(mas)         spin_unlock(&(__safec_mas_tree(mas)->ma_lock))
 #define mas_unlock_irqrestore(mas, flags) \
-		spin_unlock_irqrestore(&((mas)->tree->ma_lock), flags)
+		spin_unlock_irqrestore(&(__safec_mas_tree(mas)->ma_lock), flags)
 
 /*
  * Special values for ma_state.node.
@@ -598,7 +563,7 @@ int mas_empty_area(struct ma_state *mas, unsigned long min, unsigned long max,
 int mas_empty_area_rev(struct ma_state *mas, unsigned long min,
 		       unsigned long max, unsigned long size);
 
-static inline void mas_init(struct ma_state *mas, struct maple_tree *tree,
+__unsafe static inline void mas_init(struct ma_state *mas, struct maple_tree *tree,
 			    unsigned long addr)
 {
 	memset(mas, 0, sizeof(struct ma_state));
@@ -854,7 +819,7 @@ static inline bool mt_external_lock(const struct maple_tree *mt)
  *
  * Context: Any context.
  */
-static inline void mt_init_flags(struct maple_tree *mt, unsigned int flags)
+__unsafe static inline void mt_init_flags(struct maple_tree *mt, unsigned int flags)
 {
 	mt->ma_flags = flags;
 	if (!mt_external_lock(mt))
@@ -942,5 +907,65 @@ void *mt_next(struct maple_tree *mt, unsigned long index, unsigned long max);
 #define mt_for_each(__tree, __entry, __index, __max) \
 	for (__entry = mt_find(__tree, &(__index), __max); \
 		__entry; __entry = mt_find_after(__tree, &(__index), __max))
+
+#ifdef __SAFE_C__
+/*
+ * Fixed-256-byte maple_node / maple_range_64 overlay unions contain pointers and
+ * rcu_head and cannot be unpacked without breaking the 256-byte node ABI;
+ * ma_wr_state stores a pointer-to-pointer (mt_slot_t *slots).
+ * Isolate them at the end under legacy mode while keeping all other types,
+ * APIs, and inline helpers checked above.
+ */
+#pragma clang safe_c legacy
+#endif
+
+struct ma_wr_state {
+	struct ma_state *_Unchecked mas;
+	struct maple_node *_Unchecked node;	/* Decoded mas->node */
+	unsigned long r_min;		/* range min */
+	unsigned long r_max;		/* range max */
+	enum maple_type type;		/* mas->node type */
+	unsigned char offset_end;	/* The offset where the write ends */
+	unsigned long *_Unchecked pivots;		/* mas->node->pivots pointer */
+	unsigned long end_piv;		/* The pivot at the offset end */
+	mt_slot_t *_Unchecked slots;		/* mas->node->slots pointer */
+	void *_Unchecked __safec_nullable entry;		/* The entry to write */
+	void *_Unchecked __safec_nullable content;		/* The existing entry that is being overwritten */
+	unsigned char vacant_height;	/* Height of lowest node with free space */
+	unsigned char sufficient_height;/* Height of lowest node with min sufficiency + 1 nodes */
+};
+
+struct maple_range_64 {
+	struct maple_pnode *_Unchecked parent;
+	unsigned long pivot[MAPLE_RANGE64_SLOTS - 1];
+	union {
+		mt_slot_t slot[MAPLE_RANGE64_SLOTS];
+		struct {
+			mt_slot_t pad[MAPLE_RANGE64_SLOTS - 1];
+			struct maple_metadata meta;
+		};
+	};
+};
+
+struct maple_node {
+	union {
+		struct {
+			struct maple_pnode *_Unchecked parent;
+			mt_slot_t slot[MAPLE_NODE_SLOTS];
+		};
+		struct {
+			void *_Unchecked pad;
+			struct rcu_head rcu;
+			struct maple_enode *_Unchecked piv_parent;
+			unsigned char parent_slot;
+			enum maple_type type;
+			unsigned char slot_len;
+			unsigned int ma_flags;
+		};
+		struct maple_range_64 mr64;
+		struct maple_arange_64 ma64;
+		struct maple_copy cp;
+	};
+};
 
 #endif /*_LINUX_MAPLE_TREE_H */

@@ -16,15 +16,15 @@
  * @flags:	Zero or more GRND_* flags.
  * Returns:	The number of random bytes written to @buffer, or a negative value indicating an error.
  */
-static __always_inline ssize_t getrandom_syscall(void *buffer, size_t len, unsigned int flags)
+__unsafe static __always_inline ssize_t getrandom_syscall(void *__safec_sized_by(len) __safec_nullable buffer, size_t len, unsigned int flags)
 {
+	unsigned long buf = (unsigned long)buffer;
+	size_t n = len;
 	long ret;
 
-	__unsafe {
-		asm ("syscall" : "=a" (ret) :
-		     "0" (__NR_getrandom), "D" (buffer), "S" (len), "d" (flags) :
-		     "rcx", "r11", "memory");
-	}
+	asm ("syscall" : "=a" (ret) :
+	     "0" (__NR_getrandom), "D" (buf), "S" (n), "d" (flags) :
+	     "rcx", "r11", "memory");
 
 	return ret;
 }

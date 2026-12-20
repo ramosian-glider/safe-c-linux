@@ -171,17 +171,13 @@ extern void arch_static_call_transform(void *__safec_nullable site, void *__safe
 
 #ifdef CONFIG_HAVE_STATIC_CALL_INLINE
 
-extern int static_call_initialized;
+extern int static_call_initialized __unsafe;
 
 extern int __init static_call_init(void);
 
 extern void static_call_force_reinit(void);
 
-struct static_call_mod {
-	struct static_call_mod *__safec_nullable next;
-	struct module *__safec_nullable mod; /* for vmlinux, mod == NULL */
-	struct static_call_site *__safec_nullable sites;
-};
+struct static_call_mod;
 
 /* For finding the key associated with a trampoline */
 struct static_call_tramp_key {
@@ -359,5 +355,17 @@ static inline int static_call_text_reserved(void *start, void *end)
 #define EXPORT_STATIC_CALL_GPL(name)	EXPORT_SYMBOL_GPL(STATIC_CALL_KEY(name))
 
 #endif /* CONFIG_HAVE_STATIC_CALL */
+
+#ifdef CONFIG_HAVE_STATIC_CALL_INLINE
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct static_call_mod {
+	struct static_call_mod *__safec_nullable next;
+	struct module *__safec_nullable mod; /* for vmlinux, mod == NULL */
+	struct static_call_site *__safec_nullable sites;
+};
+#endif /* CONFIG_HAVE_STATIC_CALL_INLINE */
 
 #endif /* _LINUX_STATIC_CALL_H */

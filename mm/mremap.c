@@ -56,12 +56,12 @@ struct vma_remap_struct {
 	unsigned long new_addr;	/* Optionally, desired new address. */
 
 	/* uffd state. */
-	struct vm_userfaultfd_ctx *uf;
-	struct list_head *uf_unmap_early;
-	struct list_head *uf_unmap;
+	struct vm_userfaultfd_ctx *_Unchecked uf;
+	struct list_head *_Unchecked uf_unmap_early;
+	struct list_head *_Unchecked uf_unmap;
 
 	/* VMA state, determined in do_mremap(). */
-	struct vm_area_struct *__safec_nullable vma;
+	struct vm_area_struct *_Unchecked __safec_nullable vma;
 
 	/* Internal state, determined in do_mremap(). */
 	unsigned long delta;		/* Absolute delta of old_len,new_len. */
@@ -72,7 +72,12 @@ struct vma_remap_struct {
 	bool vmi_needs_invalidate;	/* Is the VMA iterator invalidated? */
 };
 
+#ifdef __SAFE_C__
+static __always_inline pud_t *_Static __safec_nullable
+get_old_pud(struct mm_struct *mm, unsigned long addr)
+#else
 static pud_t *__safec_nullable get_old_pud(struct mm_struct *mm, unsigned long addr)
+#endif
 {
 	pgd_t *pgd;
 	p4d_t *p4d;
@@ -93,7 +98,12 @@ static pud_t *__safec_nullable get_old_pud(struct mm_struct *mm, unsigned long a
 	return pud;
 }
 
+#ifdef __SAFE_C__
+static __always_inline pmd_t *_Static __safec_nullable
+get_old_pmd(struct mm_struct *mm, unsigned long addr)
+#else
 static pmd_t *__safec_nullable get_old_pmd(struct mm_struct *mm, unsigned long addr)
+#endif
 {
 	pud_t *pud;
 	pmd_t *pmd;
@@ -109,6 +119,23 @@ static pmd_t *__safec_nullable get_old_pmd(struct mm_struct *mm, unsigned long a
 	return pmd;
 }
 
+#ifdef __SAFE_C__
+static __always_inline pud_t *_Static __safec_nullable
+alloc_new_pud(struct mm_struct *mm, unsigned long addr)
+{
+	pgd_t *pgd;
+	p4d_t *p4d;
+
+	pgd = pgd_offset(mm, addr);
+	p4d = p4d_alloc(mm, pgd, addr);
+	if (!p4d)
+		return NULL;
+
+	return pud_alloc(mm, p4d, addr);
+}
+
+static pmd_t *_Static __safec_nullable alloc_new_pmd(struct mm_struct *mm, unsigned long addr)
+#else
 static pud_t *__safec_nullable alloc_new_pud(struct mm_struct *mm, unsigned long addr)
 {
 	pgd_t *pgd;
@@ -123,6 +150,7 @@ static pud_t *__safec_nullable alloc_new_pud(struct mm_struct *mm, unsigned long
 }
 
 static pmd_t *__safec_nullable alloc_new_pmd(struct mm_struct *mm, unsigned long addr)
+#endif
 {
 	pud_t *pud;
 	pmd_t *pmd;
@@ -140,6 +168,9 @@ static pmd_t *__safec_nullable alloc_new_pmd(struct mm_struct *mm, unsigned long
 	return pmd;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void take_rmap_locks(struct vm_area_struct *vma)
 {
 	if (vma->vm_file)
@@ -148,6 +179,9 @@ static void take_rmap_locks(struct vm_area_struct *vma)
 		anon_vma_lock_write(vma->anon_vma);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void drop_rmap_locks(struct vm_area_struct *vma)
 {
 	if (vma_has_anon_rmap(vma) && vma->anon_vma)
@@ -175,6 +209,20 @@ static pte_t move_soft_dirty_pte(pte_t pte)
 	return pte;
 }
 
+#ifdef __SAFE_C__
+static __always_inline int
+__mremap_folio_pte_batch(struct folio *folio, pte_t *ptep, pte_t pte, int max_nr)
+{
+	int res;
+
+	__unsafe {
+		res = folio_pte_batch_flags(folio, NULL, ptep, &pte, max_nr,
+					    FPB_RESPECT_WRITE);
+	}
+	return res;
+}
+#endif
+
 static int mremap_folio_pte_batch(struct vm_area_struct *vma, unsigned long addr,
 		pte_t *ptep, pte_t pte, int max_nr)
 {
@@ -192,32 +240,302 @@ static int mremap_folio_pte_batch(struct vm_area_struct *vma, unsigned long addr
 		return 1;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		return folio_pte_batch_flags(folio, 0, ptep, &pte, max_nr,
-					     FPB_RESPECT_WRITE);
-	}
+	return __mremap_folio_pte_batch(folio, ptep, pte, max_nr);
 #else
 	return folio_pte_batch_flags(folio, NULL, ptep, &pte, max_nr, FPB_RESPECT_WRITE);
 #endif
 }
 
 #ifdef __SAFE_C__
-static inline pte_t *__single __mremap_pt_add(pte_t *__single ptep, int nr)
+__unsafe static inline pte_t *__single __mremap_pt_add(pte_t *__single ptep, int nr)
+{
+	return __unsafe_forge_single(pte_t *,
+				     (unsigned long)ptep +
+				     (long)nr * (long)sizeof(*ptep));
+}
+#endif
+
+#ifdef __SAFE_C__
+static __always_inline struct vm_area_struct *
+__mremap_pmc_old(const struct pagetable_move_control *pmc)
+{
+	struct vm_area_struct *vma;
+
+	__unsafe { vma = pmc->old; }
+	return vma;
+}
+
+static __always_inline struct vm_area_struct *
+__mremap_pmc_new(const struct pagetable_move_control *pmc)
+{
+	struct vm_area_struct *vma;
+
+	__unsafe { vma = pmc->new; }
+	return vma;
+}
+
+static __always_inline struct vm_area_struct *__safec_nullable
+__mremap_vrm_vma(const struct vma_remap_struct *vrm)
+{
+	struct vm_area_struct *__safec_nullable vma;
+
+	__unsafe { vma = vrm->vma; }
+	return vma;
+}
+
+static __always_inline void
+__mremap_vrm_set_vma(struct vma_remap_struct *vrm,
+		     struct vm_area_struct *__safec_nullable vma)
+{
+	__unsafe { vrm->vma = vma; }
+}
+
+struct __mremap_vma_box {
+	struct vm_area_struct *__single _Unchecked __safec_nullable vma;
+};
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mremap_copy_vma(struct mm_struct *mm, struct vm_area_struct *_Unchecked vma,
+		  unsigned long addr, unsigned long len, pgoff_t pgoff,
+		  pgoff_t anon_pgoff, bool *need_rmap_locks, bool dontunmap,
+		  struct __mremap_vma_box *out_box)
+{
+	struct vm_area_struct *__safec_nullable new_vma;
+
+	(void)mm;
+	new_vma = copy_vma(&vma, addr, len, pgoff, anon_pgoff,
+			   need_rmap_locks, dontunmap);
+	out_box->vma = vma;
+	return new_vma;
+}
+
+static __always_inline struct vm_area_struct *__safec_nullable
+__mremap_box_vma(const struct __mremap_vma_box *box)
+{
+	struct vm_area_struct *__safec_nullable vma;
+
+	__unsafe { vma = box->vma; }
+	return vma;
+}
+
+__unsafe static __always_inline unsigned long __mremap_task_size(void)
+{
+	return TASK_SIZE;
+}
+
+static __always_inline void
+__mremap_vma_iter_init(struct vma_iterator *vmi, struct mm_struct *mm,
+		       unsigned long addr)
 {
 	__unsafe {
-		return __unsafe_forge_single(pte_t *,
-					     (unsigned long)ptep +
-					     (long)nr * (long)sizeof(*ptep));
+		vmi->mas.tree = &mm->mm_mt;
+		vmi->mas.index = addr;
+		vmi->mas.node = NULL;
+		vmi->mas.status = ma_start;
 	}
+}
+
+static __always_inline struct file *__safec_nullable
+__mremap_vma_file(const struct vm_area_struct *vma)
+{
+	struct file *__safec_nullable file;
+
+	__unsafe { file = vma->vm_file; }
+	return file;
+}
+
+__unsafe static __always_inline bool
+__mremap_file_unmapped_area_ok(struct vm_area_struct *vma)
+{
+	struct file *file = vma->vm_file;
+
+	if (!file || !file->f_op->get_unmapped_area)
+		return true;
+	return file->f_op->get_unmapped_area == thp_get_unmapped_area;
+}
+
+__unsafe static __always_inline void
+__mremap_warn_dup_private(void)
+{
+	pr_warn_once("%s (%d): attempted to duplicate a private mapping with mremap.  This is not supported.\n",
+		     current->comm, current->pid);
+}
+
+__unsafe static __always_inline void
+__mremap_pmd_populate(struct mm_struct *mm, pmd_t *new_pmd, pmd_t pmd)
+{
+	pmd_populate(mm, new_pmd, pmd_pgtable(pmd));
+}
+
+static __always_inline void
+__mremap_pud_populate(struct mm_struct *mm, pud_t *new_pud, pud_t pud)
+{
+	__unsafe { pud_populate(mm, new_pud, pud_pgtable(pud)); }
+}
+
+__unsafe static __always_inline int
+__mremap_vm_ops_mremap(const struct vm_area_struct *vma,
+		       struct vm_area_struct *new_vma)
+{
+	if (vma->vm_ops && vma->vm_ops->mremap)
+		return vma->vm_ops->mremap(new_vma);
+	return 0;
+}
+
+__unsafe static __always_inline int
+__mremap_vm_ops_may_split(struct vm_area_struct *vma, bool split_before,
+			  bool split_after, unsigned long old_addr,
+			  unsigned long old_len)
+{
+	int err = 0;
+
+	if (vma->vm_ops && vma->vm_ops->may_split) {
+		if (split_before)
+			err = vma->vm_ops->may_split(vma, old_addr);
+		if (!err && split_after)
+			err = vma->vm_ops->may_split(vma, old_addr + old_len);
+	}
+	return err;
+}
+
+static __always_inline int
+__mremap_do_vmi_munmap(struct vma_iterator *vmi, struct mm_struct *mm,
+		       unsigned long addr, unsigned long len,
+		       struct vma_remap_struct *vrm, bool unlock)
+{
+	int err;
+
+	__unsafe { err = do_vmi_munmap(vmi, mm, addr, len, vrm->uf_unmap, unlock); }
+	return err;
+}
+
+static __always_inline unsigned long
+__mremap_do_munmap(struct mm_struct *mm, unsigned long addr,
+		   unsigned long len, struct vma_remap_struct *vrm)
+{
+	unsigned long err;
+
+	__unsafe { err = do_munmap(mm, addr, len, vrm->uf_unmap_early); }
+	return err;
+}
+
+static __always_inline void
+__mremap_uffd_prep(struct vm_area_struct *new_vma, struct vma_remap_struct *vrm)
+{
+	__unsafe { mremap_userfaultfd_prep(new_vma, vrm->uf); }
+}
+
+static __always_inline void
+__mremap_notify_uffd(struct vma_remap_struct *vrm, struct mm_struct *mm,
+		     bool failed)
+{
+	__unsafe {
+		userfaultfd_unmap_complete(mm, vrm->uf_unmap_early);
+		if (failed)
+			mremap_userfaultfd_fail(vrm->uf);
+		else
+			mremap_userfaultfd_complete(vrm->uf, vrm->addr,
+				vrm->new_addr, vrm->old_len);
+		userfaultfd_unmap_complete(mm, vrm->uf_unmap);
+	}
+}
+
+static __always_inline bool
+__mremap_no_vma_intersection(const struct vm_area_struct *vma,
+			     unsigned long start, unsigned long end)
+{
+	bool empty;
+
+	__unsafe { empty = find_vma_intersection(vma->vm_mm, start, end) == NULL; }
+	return empty;
+}
+
+static __always_inline bool
+__mremap_same_vma(struct vm_area_struct *_Unchecked a,
+		  const struct vm_area_struct *b)
+{
+	bool same;
+
+	__unsafe { same = a == b; }
+	return same;
+}
+#endif
+
+#ifdef __SAFE_C__
+struct __mremap_ptl_box {
+	spinlock_t *__single _Unchecked __safec_nullable ptl;
+};
+
+__unsafe static __always_inline void
+__mremap_pmd_lock(struct mm_struct *mm, pmd_t *old_pmd, pmd_t *new_pmd,
+		  struct __mremap_ptl_box *old_box,
+		  struct __mremap_ptl_box *new_box)
+{
+	spinlock_t *old_ptl = pmd_lockptr(mm, old_pmd);
+	spinlock_t *new_ptl = pmd_lockptr(mm, new_pmd);
+
+	old_box->ptl = old_ptl;
+	new_box->ptl = new_ptl;
+	double_pt_lock(old_ptl, new_ptl);
+}
+
+__unsafe static __always_inline void
+__mremap_pud_lock(struct mm_struct *mm, pud_t *old_pud, pud_t *new_pud,
+		  struct __mremap_ptl_box *old_box,
+		  struct __mremap_ptl_box *new_box)
+{
+	spinlock_t *old_ptl = pud_lockptr(mm, old_pud);
+	spinlock_t *new_ptl = pud_lockptr(mm, new_pud);
+
+	old_box->ptl = old_ptl;
+	new_box->ptl = new_ptl;
+	double_pt_lock(old_ptl, new_ptl);
+}
+
+__unsafe static __always_inline pte_t *__safec_nullable
+__mremap_pte_map_rw(pmd_t *pmd, struct mm_struct *mm, unsigned long addr,
+		    pmd_t *pmdvalp, struct __mremap_ptl_box *box)
+{
+	spinlock_t *__single ptl = NULL;
+	pte_t *__single __safec_nullable pte;
+
+	pte = pte_offset_map_rw_nolock(mm, pmd, addr, pmdvalp, &ptl);
+	box->ptl = ptl;
+	return pte;
+}
+
+static __always_inline void
+__mremap_double_pt_lock(struct __mremap_ptl_box *old_box,
+			struct __mremap_ptl_box *new_box)
+{
+	__unsafe { double_pt_lock(old_box->ptl, new_box->ptl); }
+}
+
+static __always_inline void
+__mremap_double_pt_unlock(struct __mremap_ptl_box *old_box,
+			  struct __mremap_ptl_box *new_box)
+{
+	__unsafe { double_pt_unlock(old_box->ptl, new_box->ptl); }
+}
+
+__unsafe static __always_inline void
+__mremap_flush_tlb_range(struct vm_area_struct *vma, unsigned long start,
+			 unsigned long end)
+{
+	flush_tlb_range(vma, start, end);
 }
 #endif
 
 static int move_ptes(struct pagetable_move_control *pmc,
 		unsigned long extent, pmd_t *old_pmd, pmd_t *new_pmd)
 {
+#ifdef __SAFE_C__
+	struct vm_area_struct *vma = __mremap_pmc_old(pmc);
+#else
 	struct vm_area_struct *vma = pmc->old;
+#endif
 	bool need_clear_uffd_wp = vma_has_uffd_without_event_remap(vma);
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm;
 #ifdef __SAFE_C__
 	pte_t *__single old_ptep;
 	pte_t *__single new_ptep;
@@ -227,8 +545,8 @@ static int move_ptes(struct pagetable_move_control *pmc,
 	pte_t old_pte, pte;
 	pmd_t old_pmdval, new_pmdval;
 #ifdef __SAFE_C__
-	spinlock_t *__single old_ptl;
-	spinlock_t *__single new_ptl;
+	struct __mremap_ptl_box old_ptl_box = { 0 };
+	struct __mremap_ptl_box new_ptl_box = { 0 };
 #else
 	spinlock_t *old_ptl, *new_ptl;
 #endif
@@ -261,7 +579,37 @@ static int move_ptes(struct pagetable_move_control *pmc,
 	 */
 	if (pmc->need_rmap_locks)
 		take_rmap_locks(vma);
+#ifdef __SAFE_C__
+	mm = __safec_vma_mm(vma);
+#else
+	mm = vma->vm_mm;
+#endif
 
+#ifdef __SAFE_C__
+	old_ptep = __mremap_pte_map_rw(old_pmd, mm, old_addr, &old_pmdval,
+				       &old_ptl_box);
+	if (!old_ptep) {
+		err = -EAGAIN;
+		goto out;
+	}
+	new_ptep = __mremap_pte_map_rw(new_pmd, mm, new_addr, &new_pmdval,
+				       &new_ptl_box);
+	if (!new_ptep) {
+		pte_unmap(old_ptep);
+		err = -EAGAIN;
+		goto out;
+	}
+
+	__mremap_double_pt_lock(&old_ptl_box, &new_ptl_box);
+	if (unlikely(!pmd_same(old_pmdval, pmdp_get_lockless(old_pmd)) ||
+		     !pmd_same(new_pmdval, pmdp_get_lockless(new_pmd)))) {
+		__mremap_double_pt_unlock(&old_ptl_box, &new_ptl_box);
+		pte_unmap(new_ptep);
+		pte_unmap(old_ptep);
+		err = -EAGAIN;
+		goto out;
+	}
+#else
 	old_ptep = pte_offset_map_rw_nolock(mm, old_pmd, old_addr, &old_pmdval,
 					    &old_ptl);
 	if (!old_ptep) {
@@ -285,8 +633,13 @@ static int move_ptes(struct pagetable_move_control *pmc,
 		err = -EAGAIN;
 		goto out;
 	}
+#endif
 
+#ifdef __SAFE_C__
+	flush_tlb_batched_pending(mm);
+#else
 	flush_tlb_batched_pending(vma->vm_mm);
+#endif
 	lazy_mmu_mode_enable();
 
 #ifdef __SAFE_C__
@@ -322,13 +675,16 @@ static int move_ptes(struct pagetable_move_control *pmc,
 							 old_pte, max_nr_ptes);
 			force_flush = true;
 		}
+#ifdef __SAFE_C__
+		mm = __safec_vma_mm(vma);
+#endif
 		pte = get_and_clear_ptes(mm, old_addr, old_ptep, nr_ptes);
 		pte = move_pte(pte, old_addr, new_addr);
 		pte = move_soft_dirty_pte(pte);
 
-		if (need_clear_uffd_wp && pte_is_uffd_wp_marker(pte))
+		if (need_clear_uffd_wp && pte_is_uffd_wp_marker(pte)) {
 			pte_clear(mm, new_addr, new_ptep);
-		else {
+		} else {
 			if (need_clear_uffd_wp) {
 				if (pte_present(pte)) {
 					/*
@@ -337,25 +693,37 @@ static int move_ptes(struct pagetable_move_control *pmc,
 					 * accessible instead of taking a
 					 * numa-hinting fault on first access.
 					 */
-					if (userfaultfd_rwp(vma) && pte_uffd(pte))
+					if (userfaultfd_rwp(vma) && pte_uffd(pte)) {
 						pte = pte_modify(pte, vma->vm_page_prot);
+#ifdef __SAFE_C__
+						mm = __safec_vma_mm(vma);
+#endif
+					}
 					pte = pte_clear_uffd(pte);
 				} else {
 					pte = pte_swp_clear_uffd(pte);
 				}
 			}
+#ifdef __SAFE_C__
+			mm = __safec_vma_mm(vma);
+#endif
 			set_ptes(mm, new_addr, new_ptep, pte, nr_ptes);
 		}
 	}
 
 	lazy_mmu_mode_disable();
 	if (force_flush)
-		flush_tlb_range(vma, old_end - len, old_end);
-	double_pt_unlock(old_ptl, new_ptl);
 #ifdef __SAFE_C__
+		__mremap_flush_tlb_range(vma, old_end - len, old_end);
+#else
+		flush_tlb_range(vma, old_end - len, old_end);
+#endif
+#ifdef __SAFE_C__
+	__mremap_double_pt_unlock(&old_ptl_box, &new_ptl_box);
 	pte_unmap(__mremap_pt_add(new_ptep, -1));
 	pte_unmap(__mremap_pt_add(old_ptep, -1));
 #else
+	double_pt_unlock(old_ptl, new_ptl);
 	pte_unmap(new_ptep - 1);
 	pte_unmap(old_ptep - 1);
 #endif
@@ -389,8 +757,13 @@ static inline bool uffd_supports_page_table_move(struct pagetable_move_control *
 	 * move but not during the recovery move will cause trouble, because we
 	 * run into already-existing page tables. So check both VMAs.
 	 */
+#ifdef __SAFE_C__
+	return !vma_has_uffd_without_event_remap(__mremap_pmc_old(pmc)) &&
+	       !vma_has_uffd_without_event_remap(__mremap_pmc_new(pmc));
+#else
 	return !vma_has_uffd_without_event_remap(pmc->old) &&
 	       !vma_has_uffd_without_event_remap(pmc->new);
+#endif
 }
 
 #ifdef CONFIG_HAVE_MOVE_PMD
@@ -398,13 +771,15 @@ static bool move_normal_pmd(struct pagetable_move_control *pmc,
 			pmd_t *old_pmd, pmd_t *new_pmd)
 {
 #ifdef __SAFE_C__
-	spinlock_t *__single old_ptl;
-	spinlock_t *__single new_ptl;
+	struct __mremap_ptl_box old_ptl_box = { 0 };
+	struct __mremap_ptl_box new_ptl_box = { 0 };
+	struct vm_area_struct *vma;
+	struct mm_struct *mm;
 #else
 	spinlock_t *old_ptl, *new_ptl;
-#endif
 	struct vm_area_struct *vma = pmc->old;
 	struct mm_struct *mm = vma->vm_mm;
+#endif
 	bool res = false;
 	pmd_t pmd;
 
@@ -412,6 +787,10 @@ static bool move_normal_pmd(struct pagetable_move_control *pmc,
 		return false;
 	if (!uffd_supports_page_table_move(pmc))
 		return false;
+#ifdef __SAFE_C__
+	vma = __mremap_pmc_old(pmc);
+	mm = __safec_vma_mm(vma);
+#endif
 	/*
 	 * The destination pmd shouldn't be established, free_pgtables()
 	 * should have released it.
@@ -438,9 +817,13 @@ static bool move_normal_pmd(struct pagetable_move_control *pmc,
 	if (WARN_ON_ONCE(!pmd_none(*new_pmd)))
 		return false;
 
+#ifdef __SAFE_C__
+	__mremap_pmd_lock(mm, old_pmd, new_pmd, &old_ptl_box, &new_ptl_box);
+#else
 	old_ptl = pmd_lockptr(mm, old_pmd);
 	new_ptl = pmd_lockptr(mm, new_pmd);
 	double_pt_lock(old_ptl, new_ptl);
+#endif
 
 	pmd = *old_pmd;
 
@@ -453,10 +836,19 @@ static bool move_normal_pmd(struct pagetable_move_control *pmc,
 
 	VM_BUG_ON(!pmd_none(*new_pmd));
 
+#ifdef __SAFE_C__
+	__mremap_pmd_populate(mm, new_pmd, pmd);
+	__mremap_flush_tlb_range(vma, pmc->old_addr, pmc->old_addr + PMD_SIZE);
+#else
 	pmd_populate(mm, new_pmd, pmd_pgtable(pmd));
 	flush_tlb_range(vma, pmc->old_addr, pmc->old_addr + PMD_SIZE);
+#endif
 out_unlock:
+#ifdef __SAFE_C__
+	__mremap_double_pt_unlock(&old_ptl_box, &new_ptl_box);
+#else
 	double_pt_unlock(old_ptl, new_ptl);
+#endif
 
 	return res;
 }
@@ -473,19 +865,25 @@ static bool move_normal_pud(struct pagetable_move_control *pmc,
 		pud_t *old_pud, pud_t *new_pud)
 {
 #ifdef __SAFE_C__
-	spinlock_t *__single old_ptl;
-	spinlock_t *__single new_ptl;
+	struct __mremap_ptl_box old_ptl_box = { 0 };
+	struct __mremap_ptl_box new_ptl_box = { 0 };
+	struct vm_area_struct *vma;
+	struct mm_struct *mm;
 #else
 	spinlock_t *old_ptl, *new_ptl;
-#endif
 	struct vm_area_struct *vma = pmc->old;
 	struct mm_struct *mm = vma->vm_mm;
+#endif
 	pud_t pud;
 
 	if (!arch_supports_page_table_move())
 		return false;
 	if (!uffd_supports_page_table_move(pmc))
 		return false;
+#ifdef __SAFE_C__
+	vma = __mremap_pmc_old(pmc);
+	mm = __safec_vma_mm(vma);
+#endif
 	/*
 	 * The destination pud shouldn't be established, free_pgtables()
 	 * should have released it.
@@ -493,10 +891,14 @@ static bool move_normal_pud(struct pagetable_move_control *pmc,
 	if (WARN_ON_ONCE(!pud_none(*new_pud)))
 		return false;
 
+#ifdef __SAFE_C__
+	__mremap_pud_lock(mm, old_pud, new_pud, &old_ptl_box, &new_ptl_box);
+#else
 	old_ptl = pud_lockptr(mm, old_pud);
 	new_ptl = pud_lockptr(mm, new_pud);
 
 	double_pt_lock(old_ptl, new_ptl);
+#endif
 
 	pud = *old_pud;
 	if (unlikely(pud_none(pud)))
@@ -507,10 +909,19 @@ static bool move_normal_pud(struct pagetable_move_control *pmc,
 
 	VM_BUG_ON(!pud_none(*new_pud));
 
+#ifdef __SAFE_C__
+	__mremap_pud_populate(mm, new_pud, pud);
+	__mremap_flush_tlb_range(vma, pmc->old_addr, pmc->old_addr + PUD_SIZE);
+#else
 	pud_populate(mm, new_pud, pud_pgtable(pud));
 	flush_tlb_range(vma, pmc->old_addr, pmc->old_addr + PUD_SIZE);
+#endif
 out_unlock:
+#ifdef __SAFE_C__
+	__mremap_double_pt_unlock(&old_ptl_box, &new_ptl_box);
+#else
 	double_pt_unlock(old_ptl, new_ptl);
+#endif
 
 	return true;
 }
@@ -529,11 +940,13 @@ static bool move_huge_pud(struct pagetable_move_control *pmc,
 #ifdef __SAFE_C__
 	spinlock_t *__single old_ptl;
 	spinlock_t *__single new_ptl;
+	struct vm_area_struct *vma = __mremap_pmc_old(pmc);
+	struct mm_struct *mm = __safec_vma_mm(vma);
 #else
 	spinlock_t *old_ptl, *new_ptl;
-#endif
 	struct vm_area_struct *vma = pmc->old;
 	struct mm_struct *mm = vma->vm_mm;
+#endif
 	pud_t pud;
 
 	/*
@@ -643,6 +1056,18 @@ static bool should_take_rmap_locks(struct pagetable_move_control *pmc,
  * Attempts to speedup the move by moving entry at the level corresponding to
  * pgt_entry. Returns true if the move was successful, else false.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline pmd_t *__mremap_to_pmd(void *p)
+{
+	return __unsafe_forge_single(pmd_t *, p);
+}
+
+__unsafe static __always_inline pud_t *__mremap_to_pud(void *p)
+{
+	return __unsafe_forge_single(pud_t *, p);
+}
+#endif
+
 static bool move_pgt_entry(struct pagetable_move_control *pmc,
 			   enum pgt_entry entry, void *old_entry, void *new_entry)
 {
@@ -651,38 +1076,53 @@ static bool move_pgt_entry(struct pagetable_move_control *pmc,
 
 	/* See comment in move_ptes() */
 	if (need_rmap_locks)
+#ifdef __SAFE_C__
+		take_rmap_locks(__mremap_pmc_old(pmc));
+#else
 		take_rmap_locks(pmc->old);
+#endif
 
 	switch (entry) {
 	case NORMAL_PMD:
-		__unsafe {
-			moved = move_normal_pmd(pmc,
-						__unsafe_forge_single(pmd_t *, old_entry),
-						__unsafe_forge_single(pmd_t *, new_entry));
-		}
+#ifdef __SAFE_C__
+		moved = move_normal_pmd(pmc,
+					__mremap_to_pmd(old_entry),
+					__mremap_to_pmd(new_entry));
+#else
+		moved = move_normal_pmd(pmc, old_entry, new_entry);
+#endif
 		break;
 	case NORMAL_PUD:
-		__unsafe {
-			moved = move_normal_pud(pmc,
-						__unsafe_forge_single(pud_t *, old_entry),
-						__unsafe_forge_single(pud_t *, new_entry));
-		}
+#ifdef __SAFE_C__
+		moved = move_normal_pud(pmc,
+					__mremap_to_pud(old_entry),
+					__mremap_to_pud(new_entry));
+#else
+		moved = move_normal_pud(pmc, old_entry, new_entry);
+#endif
 		break;
 	case HPAGE_PMD:
-		__unsafe {
-			moved = IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE) &&
-				move_huge_pmd(pmc->old, pmc->old_addr, pmc->new_addr,
-					      __unsafe_forge_single(pmd_t *, old_entry),
-					      __unsafe_forge_single(pmd_t *, new_entry));
-		}
+#ifdef __SAFE_C__
+		moved = IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE) &&
+			move_huge_pmd(__mremap_pmc_old(pmc), pmc->old_addr, pmc->new_addr,
+				      __mremap_to_pmd(old_entry),
+				      __mremap_to_pmd(new_entry));
+#else
+		moved = IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE) &&
+			move_huge_pmd(pmc->old, pmc->old_addr, pmc->new_addr,
+				      old_entry, new_entry);
+#endif
 		break;
 	case HPAGE_PUD:
-		__unsafe {
-			moved = IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE) &&
-				move_huge_pud(pmc,
-					      __unsafe_forge_single(pud_t *, old_entry),
-					      __unsafe_forge_single(pud_t *, new_entry));
-		}
+#ifdef __SAFE_C__
+		moved = IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE) &&
+			move_huge_pud(pmc,
+				      __mremap_to_pud(old_entry),
+				      __mremap_to_pud(new_entry));
+#else
+		moved = IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE) &&
+			move_huge_pud(pmc, old_entry, new_entry);
+#endif
 		break;
 
 	default:
@@ -691,7 +1131,11 @@ static bool move_pgt_entry(struct pagetable_move_control *pmc,
 	}
 
 	if (need_rmap_locks)
+#ifdef __SAFE_C__
+		drop_rmap_locks(__mremap_pmc_old(pmc));
+#else
 		drop_rmap_locks(pmc->old);
+#endif
 
 	return moved;
 }
@@ -702,8 +1146,9 @@ static bool move_pgt_entry(struct pagetable_move_control *pmc,
  * the VMA that is created to span the source and destination of the move,
  * so we make an exception for it.
  */
-static bool can_align_down(struct pagetable_move_control *pmc,
-			   struct vm_area_struct *vma, unsigned long addr_to_align,
+static bool can_align_down(const struct pagetable_move_control *pmc,
+			   const struct vm_area_struct *vma,
+			   unsigned long addr_to_align,
 			   unsigned long mask)
 {
 	unsigned long addr_masked = addr_to_align & mask;
@@ -724,7 +1169,11 @@ static bool can_align_down(struct pagetable_move_control *pmc,
 	 * Make sure the realignment doesn't cause the address to fall on an
 	 * existing mapping.
 	 */
+#ifdef __SAFE_C__
+	return __mremap_no_vma_intersection(vma, addr_masked, vma->vm_start);
+#else
 	return find_vma_intersection(vma->vm_mm, addr_masked, vma->vm_start) == NULL;
+#endif
 }
 
 /*
@@ -772,8 +1221,13 @@ static bool can_realign_addr(struct pagetable_move_control *pmc,
 		return false;
 
 	/* Ensure realignment doesn't cause overlap with existing mappings. */
+#ifdef __SAFE_C__
+	if (!can_align_down(pmc, __mremap_pmc_old(pmc), pmc->old_addr, pagetable_mask) ||
+	    !can_align_down(pmc, __mremap_pmc_new(pmc), pmc->new_addr, pagetable_mask))
+#else
 	if (!can_align_down(pmc, pmc->old, pmc->old_addr, pagetable_mask) ||
 	    !can_align_down(pmc, pmc->new, pmc->new_addr, pagetable_mask))
+#endif
 		return false;
 
 	return true;
@@ -857,20 +1311,43 @@ static unsigned long pmc_progress(struct pagetable_move_control *pmc)
 	return old_addr < orig_old_addr ? 0 : old_addr - orig_old_addr;
 }
 
+#ifdef __SAFE_C__
+static __always_inline unsigned long
+__mremap_move_hugetlb(struct pagetable_move_control *pmc)
+{
+	unsigned long moved;
+
+	__unsafe {
+		moved = move_hugetlb_page_tables(pmc->old, pmc->new, pmc->old_addr,
+						 pmc->new_addr, pmc->len_in);
+	}
+	return moved;
+}
+#endif
+
 unsigned long move_page_tables(struct pagetable_move_control *pmc)
 {
 	unsigned long extent;
 	struct mmu_notifier_range range;
 	pmd_t *old_pmd, *new_pmd;
 	pud_t *old_pud, *new_pud;
+#ifdef __SAFE_C__
+	struct mm_struct *mm = __safec_vma_mm(__mremap_pmc_old(pmc));
+#else
 	struct mm_struct *mm = pmc->old->vm_mm;
+#endif
 
 	if (!pmc->len_in)
 		return 0;
 
+#ifdef __SAFE_C__
+	if (vma_is_hugetlb(__mremap_pmc_old(pmc)))
+		return __mremap_move_hugetlb(pmc);
+#else
 	if (vma_is_hugetlb(pmc->old))
 		return move_hugetlb_page_tables(pmc->old, pmc->new, pmc->old_addr,
 						pmc->new_addr, pmc->len_in);
+#endif
 
 	/*
 	 * If possible, realign addresses to PMD boundary for faster copy.
@@ -878,7 +1355,11 @@ unsigned long move_page_tables(struct pagetable_move_control *pmc)
 	 */
 	try_realign_addr(pmc, PMD_MASK);
 
+#ifdef __SAFE_C__
+	flush_cache_range(__mremap_pmc_old(pmc), pmc->old_addr, pmc->old_end);
+#else
 	flush_cache_range(pmc->old, pmc->old_addr, pmc->old_end);
+#endif
 	mmu_notifier_range_init(&range, MMU_NOTIFY_UNMAP, 0, mm,
 				pmc->old_addr, pmc->old_end);
 	mmu_notifier_invalidate_range_start(&range);
@@ -891,35 +1372,59 @@ unsigned long move_page_tables(struct pagetable_move_control *pmc)
 		 */
 		extent = get_extent(NORMAL_PUD, pmc);
 
+#ifdef __SAFE_C__
+		mm = __safec_vma_mm(__mremap_pmc_old(pmc));
+#endif
 		old_pud = get_old_pud(mm, pmc->old_addr);
 		if (!old_pud)
 			continue;
 		new_pud = alloc_new_pud(mm, pmc->new_addr);
 		if (!new_pud)
 			break;
+#ifdef __SAFE_C__
+		old_pud = get_old_pud(mm, pmc->old_addr);
+		if (!old_pud)
+			continue;
+#endif
 		if (pud_trans_huge(*old_pud)) {
 			if (extent == HPAGE_PUD_SIZE &&
 			    move_pgt_entry(pmc, HPAGE_PUD, old_pud, new_pud))
 				continue;
+#ifdef __SAFE_C__
+			split_huge_pud(__mremap_pmc_old(pmc), old_pud, pmc->old_addr);
+#else
 			split_huge_pud(pmc->old, old_pud, pmc->old_addr);
+#endif
 		} else if (IS_ENABLED(CONFIG_HAVE_MOVE_PUD) && extent == PUD_SIZE) {
 			if (move_pgt_entry(pmc, NORMAL_PUD, old_pud, new_pud))
 				continue;
 		}
 
 		extent = get_extent(NORMAL_PMD, pmc);
+#ifdef __SAFE_C__
+		mm = __safec_vma_mm(__mremap_pmc_old(pmc));
+#endif
 		old_pmd = get_old_pmd(mm, pmc->old_addr);
 		if (!old_pmd)
 			continue;
 		new_pmd = alloc_new_pmd(mm, pmc->new_addr);
 		if (!new_pmd)
 			break;
+#ifdef __SAFE_C__
+		old_pmd = get_old_pmd(mm, pmc->old_addr);
+		if (!old_pmd)
+			continue;
+#endif
 again:
 		if (pmd_is_huge(*old_pmd)) {
 			if (extent == HPAGE_PMD_SIZE &&
 			    move_pgt_entry(pmc, HPAGE_PMD, old_pmd, new_pmd))
 				continue;
+#ifdef __SAFE_C__
+			split_huge_pmd(__mremap_pmc_old(pmc), old_pmd, pmc->old_addr);
+#else
 			split_huge_pmd(pmc->old, old_pmd, pmc->old_addr);
+#endif
 		} else if (IS_ENABLED(CONFIG_HAVE_MOVE_PMD) &&
 			   extent == PMD_SIZE) {
 			/*
@@ -931,7 +1436,11 @@ again:
 		}
 		if (pmd_none(*old_pmd))
 			continue;
+#ifdef __SAFE_C__
+		if (pte_alloc(__safec_vma_mm(__mremap_pmc_new(pmc)), new_pmd))
+#else
 		if (pte_alloc(pmc->new->vm_mm, new_pmd))
+#endif
 			break;
 		if (move_ptes(pmc, extent, old_pmd, new_pmd) < 0)
 			goto again;
@@ -993,7 +1502,7 @@ static bool vrm_overlaps(struct vma_remap_struct *vrm)
  * it via MREMAP_FIXED, or if MREMAP_DONTUNMAP is used, indicating we will
  * always determine a target address.
  */
-static bool vrm_implies_new_addr(struct vma_remap_struct *vrm)
+static bool vrm_implies_new_addr(const struct vma_remap_struct *vrm)
 {
 	return vrm->flags & (MREMAP_FIXED | MREMAP_DONTUNMAP);
 }
@@ -1010,7 +1519,11 @@ static bool vrm_implies_new_addr(struct vma_remap_struct *vrm)
  */
 static unsigned long vrm_set_new_addr(struct vma_remap_struct *vrm)
 {
+#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 	unsigned long map_flags = 0;
 	pgoff_t pgoff;
 	unsigned long new_addr = vrm_implies_new_addr(vrm) ? vrm->new_addr : 0;
@@ -1025,8 +1538,13 @@ static unsigned long vrm_set_new_addr(struct vma_remap_struct *vrm)
 	if (vma_test(vma, VMA_MAYSHARE_BIT))
 		map_flags |= MAP_SHARED;
 
+#ifdef __SAFE_C__
+	res = get_unmapped_area(__mremap_vma_file(vma), new_addr, vrm->new_len,
+				pgoff, map_flags);
+#else
 	res = get_unmapped_area(vma->vm_file, new_addr, vrm->new_len, pgoff,
 				map_flags);
+#endif
 	if (IS_ERR_VALUE(res))
 		return res;
 
@@ -1040,9 +1558,17 @@ static unsigned long vrm_set_new_addr(struct vma_remap_struct *vrm)
  *
  * Returns true on success, false if insufficient memory to charge.
  */
+#ifdef __SAFE_C__
+static bool vrm_calc_charge(struct vma_remap_struct *vrm, struct mm_struct *mm)
+#else
 static bool vrm_calc_charge(struct vma_remap_struct *vrm)
+#endif
 {
+#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 	unsigned long charged;
 
 	if (!vma || !vma_test(vma, VMA_ACCOUNT_BIT))
@@ -1059,7 +1585,11 @@ static bool vrm_calc_charge(struct vma_remap_struct *vrm)
 
 
 	/* This accounts 'charged' pages of memory. */
+#ifdef __SAFE_C__
+	if (security_vm_enough_memory_mm(mm, charged))
+#else
 	if (security_vm_enough_memory_mm(__safec_current_mm(), charged))
+#endif
 		return false;
 
 	vrm->charged = charged;
@@ -1072,7 +1602,11 @@ static bool vrm_calc_charge(struct vma_remap_struct *vrm)
  */
 static void vrm_uncharge(struct vma_remap_struct *vrm)
 {
+#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 
 	if (!vma || !vma_test(vma, VMA_ACCOUNT_BIT))
 		return;
@@ -1086,12 +1620,20 @@ static void vrm_uncharge(struct vma_remap_struct *vrm)
  * account for 'bytes' memory used, and if locked, indicate this in the VRM so
  * we can handle this correctly later.
  */
+#ifdef __SAFE_C__
+static void vrm_stat_account(struct vma_remap_struct *vrm,
+			     struct mm_struct *mm, unsigned long bytes)
+{
+	unsigned long pages = bytes >> PAGE_SHIFT;
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 static void vrm_stat_account(struct vma_remap_struct *vrm,
 			     unsigned long bytes)
 {
 	unsigned long pages = bytes >> PAGE_SHIFT;
 	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 
 	if (!vma)
 		return;
@@ -1163,9 +1705,13 @@ static bool __check_map_count_against_split(struct mm_struct *mm,
 	return map_count <= sys_map_count;
 }
 
-static bool needs_pre_split(struct vma_remap_struct *vrm)
+static bool needs_pre_split(const struct vma_remap_struct *vrm)
 {
+#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 
 	/*
 	 * An MREMAP_DONTUNMAP of a mlock()'d VMA needs to unlock the
@@ -1176,6 +1722,22 @@ static bool needs_pre_split(struct vma_remap_struct *vrm)
 }
 
 /* Do we violate the map count limit if we split VMAs when moving the VMA? */
+#ifdef __SAFE_C__
+static bool check_map_count_against_split(const struct vma_remap_struct *vrm,
+					  struct mm_struct *mm)
+{
+	return __check_map_count_against_split(mm,
+		needs_pre_split(vrm), /*before_unmaps=*/false);
+}
+
+/* Do we violate the map count limit if we split VMAs prior to early unmaps? */
+static bool check_map_count_against_split_early(const struct vma_remap_struct *vrm,
+						struct mm_struct *mm)
+{
+	return __check_map_count_against_split(mm,
+		vrm->flags & MREMAP_DONTUNMAP, /*before_unmaps=*/true);
+}
+#else
 static bool check_map_count_against_split(struct vma_remap_struct *vrm)
 {
 	return __check_map_count_against_split(__safec_current_mm(),
@@ -1188,15 +1750,25 @@ static bool check_map_count_against_split_early(struct vma_remap_struct *vrm)
 	return __check_map_count_against_split(__safec_current_mm(),
 		vrm->flags & MREMAP_DONTUNMAP, /*before_unmaps=*/true);
 }
+#endif
 
 /*
  * Perform checks and preparation before attempting to write a VMA prior to it
  * being moved.
  */
+#ifdef __SAFE_C__
+static unsigned long prep_move_vma(struct vma_remap_struct *vrm,
+				   struct mm_struct *mm)
+#else
 static unsigned long prep_move_vma(struct vma_remap_struct *vrm)
+#endif
 {
 	unsigned long err = 0;
+#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 	unsigned long old_addr = vrm->addr;
 	unsigned long old_len = vrm->old_len;
 	vm_flags_t dummy;
@@ -1210,9 +1782,19 @@ static unsigned long prep_move_vma(struct vma_remap_struct *vrm)
 	split_after = vma->vm_end != old_addr + old_len;
 
 	/* Avoid failure later on. */
+#ifdef __SAFE_C__
+	if (!check_map_count_against_split(vrm, mm))
+#else
 	if (!check_map_count_against_split(vrm))
+#endif
 		return -ENOMEM;
 
+#ifdef __SAFE_C__
+	err = __mremap_vm_ops_may_split(vma, split_before, split_after,
+					old_addr, old_len);
+	if (err)
+		return err;
+#else
 	if (vma->vm_ops && vma->vm_ops->may_split) {
 		if (split_before)
 			err = vma->vm_ops->may_split(vma, old_addr);
@@ -1221,6 +1803,7 @@ static unsigned long prep_move_vma(struct vma_remap_struct *vrm)
 		if (err)
 			return err;
 	}
+#endif
 
 	/*
 	 * Advise KSM to break any KSM pages in the area to be moved:
@@ -1239,7 +1822,13 @@ static unsigned long prep_move_vma(struct vma_remap_struct *vrm)
 	 * case perform any split ahead of time for an mlock()'d VMA.
 	 */
 	if (needs_pre_split(vrm)) {
+#ifdef __SAFE_C__
+		struct vma_iterator vmi;
+
+		__mremap_vma_iter_init(&vmi, __safec_vma_mm(vma), old_addr);
+#else
 		VMA_ITERATOR(vmi, vma->vm_mm, old_addr);
+#endif
 
 		if (split_before)
 			err = split_vma(&vmi, vma, old_addr, 1);
@@ -1260,6 +1849,17 @@ static unsigned long prep_move_vma(struct vma_remap_struct *vrm)
  * This is best effort, if we fail to unmap then we simply try to correct
  * accounting and exit.
  */
+#ifdef __SAFE_C__
+static void unmap_source_vma(struct vma_remap_struct *vrm,
+			     struct mm_struct *mm)
+{
+	unsigned long addr = vrm->addr;
+	unsigned long len = vrm->old_len;
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+	struct vma_iterator vmi;
+
+	__mremap_vma_iter_init(&vmi, mm, addr);
+#else
 static void unmap_source_vma(struct vma_remap_struct *vrm)
 {
 	struct mm_struct *mm = __safec_current_mm();
@@ -1267,6 +1867,7 @@ static void unmap_source_vma(struct vma_remap_struct *vrm)
 	unsigned long len = vrm->old_len;
 	struct vm_area_struct *vma = vrm->vma;
 	VMA_ITERATOR(vmi, mm, addr);
+#endif
 	int err;
 	unsigned long vm_start = 0;
 	unsigned long vm_end = 0;
@@ -1308,8 +1909,13 @@ static void unmap_source_vma(struct vma_remap_struct *vrm)
 		vm_end = vma->vm_end;
 	}
 
+#ifdef __SAFE_C__
+	err = __mremap_do_vmi_munmap(&vmi, mm, addr, len, vrm, /* unlock= */false);
+	__mremap_vrm_set_vma(vrm, NULL); /* Invalidated. */
+#else
 	err = do_vmi_munmap(&vmi, mm, addr, len, vrm->uf_unmap, /* unlock= */false);
 	vrm->vma = NULL; /* Invalidated. */
+#endif
 	vrm->vmi_needs_invalidate = true;
 	if (err) {
 		/* OOM: unable to split vma, just get accounts right */
@@ -1373,10 +1979,25 @@ static void unmap_source_vma(struct vma_remap_struct *vrm)
  * Outputs the newly installed VMA to new_vma_ptr. Returns 0 on success or an
  * error code.
  */
-static int copy_vma_and_data(struct vma_remap_struct *vrm,
-			     struct vm_area_struct *__safec_nullable *new_vma_ptr)
+struct _View copy_vma_res {
+	struct vm_area_struct *__safec_nullable new_vma;
+	int err;
+};
+
+#ifdef __SAFE_C__
+static struct copy_vma_res copy_vma_and_data(struct mm_struct *mm,
+					     struct vma_remap_struct *vrm)
+#else
+static struct copy_vma_res copy_vma_and_data(struct vma_remap_struct *vrm)
+#endif
 {
+#ifdef __SAFE_C__
+	struct vm_area_struct *__single __safec_nullable vma0 = __mremap_vrm_vma(vrm);
+	struct vm_area_struct *__single vma;
+	struct __mremap_vma_box out_box = { 0 };
+#else
 	struct vm_area_struct *__single vma = vrm->vma;
+#endif
 	struct vm_area_struct *__single __safec_nullable new_vma;
 	pgoff_t new_pgoff;
 	pgoff_t new_anon_pgoff;
@@ -1384,32 +2005,69 @@ static int copy_vma_and_data(struct vma_remap_struct *vrm,
 	int err = 0;
 	PAGETABLE_MOVE(pmc, NULL, NULL, vrm->addr, vrm->new_addr, vrm->old_len);
 
+#ifdef __SAFE_C__
+	if (!vma0)
+		return (struct copy_vma_res){ .new_vma = NULL, .err = -EFAULT };
+	vma = vma0;
+#else
 	if (!vma)
-		return -EFAULT;
+		return (struct copy_vma_res){ .new_vma = NULL, .err = -EFAULT };
+#endif
 	new_pgoff = linear_page_index(vma, vrm->addr);
 	new_anon_pgoff = __linear_anon_page_index(vma, vrm->addr);
 
+#ifdef __SAFE_C__
+	{
+		struct vm_area_struct *__safec_nullable updated_vma;
+
+		new_vma = __mremap_copy_vma(mm, vma, vrm->new_addr, vrm->new_len,
+					    new_pgoff, new_anon_pgoff,
+					    &pmc.need_rmap_locks,
+					    vrm->flags & MREMAP_DONTUNMAP,
+					    &out_box);
+		if (!new_vma) {
+			vrm_uncharge(vrm);
+			return (struct copy_vma_res){ .new_vma = NULL, .err = -ENOMEM };
+		}
+		updated_vma = __mremap_box_vma(&out_box);
+		if (!updated_vma)
+			return (struct copy_vma_res){ .new_vma = NULL, .err = -EFAULT };
+		vma = updated_vma;
+	}
+#else
 	new_vma = copy_vma(&vma, vrm->new_addr, vrm->new_len, new_pgoff,
 			   new_anon_pgoff, &pmc.need_rmap_locks,
 			   vrm->flags & MREMAP_DONTUNMAP);
 	if (!new_vma) {
 		vrm_uncharge(vrm);
-		*new_vma_ptr = NULL;
-		return -ENOMEM;
+		return (struct copy_vma_res){ .new_vma = NULL, .err = -ENOMEM };
 	}
+#endif
 	/* By merging, we may have invalidated any iterator in use. */
+#ifdef __SAFE_C__
+	if (vma != __mremap_vrm_vma(vrm))
+		vrm->vmi_needs_invalidate = true;
+
+	__mremap_vrm_set_vma(vrm, vma);
+#else
 	if (vma != vrm->vma)
 		vrm->vmi_needs_invalidate = true;
 
 	vrm->vma = vma;
+#endif
 	pmc.old = vma;
 	pmc.new = new_vma;
 
 	moved_len = move_page_tables(&pmc);
 	if (moved_len < vrm->old_len)
 		err = -ENOMEM;
+#ifdef __SAFE_C__
+	else
+		err = __mremap_vm_ops_mremap(vma, new_vma);
+#else
 	else if (vma->vm_ops && vma->vm_ops->mremap)
 		err = vma->vm_ops->mremap(new_vma);
+#endif
 
 	if (unlikely(err)) {
 		PAGETABLE_MOVE(pmc_revert, new_vma, vma, vrm->new_addr,
@@ -1437,17 +2095,24 @@ static int copy_vma_and_data(struct vma_remap_struct *vrm,
 		if (!(vrm->flags & MREMAP_DONTUNMAP))
 			vrm_uncharge(vrm);
 
-		vrm->vma = vma = new_vma;
+#ifdef __SAFE_C__
+		__mremap_vrm_set_vma(vrm, new_vma);
+#else
+		vrm->vma = new_vma;
+#endif
 		vrm->old_len = vrm->new_len;
 		vrm->addr = vrm->new_addr;
+		fixup_hugetlb_reservations(new_vma);
 	} else {
+#ifdef __SAFE_C__
+		__mremap_uffd_prep(new_vma, vrm);
+#else
 		mremap_userfaultfd_prep(new_vma, vrm->uf);
+#endif
+		fixup_hugetlb_reservations(vma);
 	}
 
-	fixup_hugetlb_reservations(vma);
-
-	*new_vma_ptr = new_vma;
-	return err;
+	return (struct copy_vma_res){ .new_vma = new_vma, .err = err };
 }
 
 /*
@@ -1456,12 +2121,21 @@ static int copy_vma_and_data(struct vma_remap_struct *vrm,
  * range are no longer mapped), and removing anon_vma_chain links from it if the
  * entire VMA was copied over.
  */
+#ifdef __SAFE_C__
+static void dontunmap_complete(struct vma_remap_struct *vrm,
+			       struct vm_area_struct *_Unchecked new_vma)
+#else
 static void dontunmap_complete(struct vma_remap_struct *vrm,
 			       struct vm_area_struct *new_vma)
+#endif
 {
 	unsigned long start = vrm->addr;
 	unsigned long end = vrm->addr + vrm->old_len;
+#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 	unsigned long old_start;
 	unsigned long old_end;
 
@@ -1471,14 +2145,18 @@ static void dontunmap_complete(struct vma_remap_struct *vrm,
 	old_end = vma->vm_end;
 
 	/* Self-merge is disallowed. */
+#ifdef __SAFE_C__
+	VM_WARN_ON_ONCE(__mremap_same_vma(new_vma, vma));
+#else
 	VM_WARN_ON_ONCE(new_vma == vma);
+#endif
 
 	/* We always clear VMA_LOCKED[ONFAULT]_BIT on the old VMA. */
 	vma_clear_flags_mask(vma, VMA_LOCKED_MASK);
 
 	/*
-	 * The anon rmap links of the old vma are no longer needed after its
-	 * page table has been moved.
+	 * If the entire VMA has been migrated over to the new location then the
+	 * old VMA is no longer mapped anywhere - no pages remain mapped there.
 	 */
 	if (start == old_start && end == old_end) {
 		const pgoff_t pgoff_unfaulted = vma->vm_start >> PAGE_SHIFT;
@@ -1490,21 +2168,36 @@ static void dontunmap_complete(struct vma_remap_struct *vrm,
 		 * vma->vm_start >> PAGE_SHIFT.
 		 */
 		vma_set_anon_pgoff(vma, pgoff_unfaulted);
+#ifdef __SAFE_C__
+		if (vma_is_anonymous(vma) && !__mremap_vma_file(vma))
+#else
 		if (vma_is_anonymous(vma) && !vma->vm_file)
+#endif
 			vma_set_pgoff(vma, pgoff_unfaulted);
 	}
 }
 
+#ifdef __SAFE_C__
+static unsigned long move_vma(struct vma_remap_struct *vrm,
+			      struct mm_struct *mm)
+{
+	const bool is_dontunmap = vrm->flags & MREMAP_DONTUNMAP;
+#else
 static unsigned long move_vma(struct vma_remap_struct *vrm)
 {
 	const bool is_dontunmap = vrm->flags & MREMAP_DONTUNMAP;
 	struct mm_struct *mm = __safec_current_mm();
+#endif
 	struct vm_area_struct *__single __safec_nullable new_vma;
 	struct vm_area_struct *vma;
 	unsigned long hiwater_vm;
 	int err;
 
+#ifdef __SAFE_C__
+	err = prep_move_vma(vrm, mm);
+#else
 	err = prep_move_vma(vrm);
+#endif
 	if (err)
 		return err;
 
@@ -1512,17 +2205,38 @@ static unsigned long move_vma(struct vma_remap_struct *vrm)
 	 * If accounted, determine the number of bytes the operation will
 	 * charge.
 	 */
+#ifdef __SAFE_C__
+	if (!vrm_calc_charge(vrm, mm))
+		return -ENOMEM;
+	vma = __mremap_vrm_vma(vrm);
+	if (!vma)
+		return -ENOMEM;
+#else
 	if (!vrm_calc_charge(vrm))
 		return -ENOMEM;
+#endif
 
+#ifdef __SAFE_C__
+	vma = __mremap_vrm_vma(vrm);
+#else
 	vma = vrm->vma;
+#endif
 	if (!vma)
 		return -EFAULT;
 	/* We don't want racing faults. */
 	vma_start_write(vma);
 
 	/* Perform copy step. */
-	err = copy_vma_and_data(vrm, &new_vma);
+	{
+#ifdef __SAFE_C__
+		struct copy_vma_res cres = copy_vma_and_data(mm, vrm);
+#else
+		struct copy_vma_res cres = copy_vma_and_data(vrm);
+#endif
+
+		new_vma = cres.new_vma;
+		err = cres.err;
+	}
 	/*
 	 * If we established the copied-to VMA, we attempt to recover from the
 	 * error by setting the destination VMA to the source VMA and unmapping
@@ -1544,9 +2258,15 @@ static unsigned long move_vma(struct vma_remap_struct *vrm)
 
 	if (unlikely(is_dontunmap && !err) && new_vma)
 		dontunmap_complete(vrm, new_vma);
+#ifdef __SAFE_C__
+	vrm_stat_account(vrm, mm, vrm->new_len);
+	if (!is_dontunmap || err)
+		unmap_source_vma(vrm, mm);
+#else
 	vrm_stat_account(vrm, vrm->new_len);
 	if (!is_dontunmap || err)
 		unmap_source_vma(vrm);
+#endif
 
 	mm->hiwater_vm = hiwater_vm;
 
@@ -1560,6 +2280,17 @@ static unsigned long move_vma(struct vma_remap_struct *vrm)
  * In both cases this invalidates the VMA, however if we don't drop the lock,
  * then load the correct VMA into vrm->vma afterwards.
  */
+#ifdef __SAFE_C__
+static unsigned long shrink_vma(struct vma_remap_struct *vrm,
+				struct mm_struct *mm, bool drop_lock)
+{
+	unsigned long unmap_start = vrm->addr + vrm->new_len;
+	unsigned long unmap_bytes = vrm->delta;
+	unsigned long res;
+	struct vma_iterator vmi;
+
+	__mremap_vma_iter_init(&vmi, mm, unmap_start);
+#else
 static unsigned long shrink_vma(struct vma_remap_struct *vrm,
 				bool drop_lock)
 {
@@ -1568,12 +2299,19 @@ static unsigned long shrink_vma(struct vma_remap_struct *vrm,
 	unsigned long unmap_bytes = vrm->delta;
 	unsigned long res;
 	VMA_ITERATOR(vmi, mm, unmap_start);
+#endif
 
 	VM_BUG_ON(vrm->remap_type != MREMAP_SHRINK);
 
+#ifdef __SAFE_C__
+	res = __mremap_do_vmi_munmap(&vmi, mm, unmap_start, unmap_bytes,
+				     vrm, drop_lock);
+	__mremap_vrm_set_vma(vrm, NULL); /* Invalidated. */
+#else
 	res = do_vmi_munmap(&vmi, mm, unmap_start, unmap_bytes,
 			    vrm->uf_unmap, drop_lock);
 	vrm->vma = NULL; /* Invalidated. */
+#endif
 	if (res)
 		return res;
 
@@ -1585,8 +2323,15 @@ static unsigned long shrink_vma(struct vma_remap_struct *vrm,
 	if (drop_lock) {
 		vrm->mmap_locked = false;
 	} else {
+#ifdef __SAFE_C__
+		struct vm_area_struct *__safec_nullable vma = vma_lookup(mm, vrm->addr);
+
+		__mremap_vrm_set_vma(vrm, vma);
+		if (!vma)
+#else
 		vrm->vma = vma_lookup(mm, vrm->addr);
 		if (!vrm->vma)
+#endif
 			return -EFAULT;
 	}
 
@@ -1597,9 +2342,15 @@ static unsigned long shrink_vma(struct vma_remap_struct *vrm,
  * mremap_to() - remap a vma to a new location.
  * Returns: The new address of the vma or an error.
  */
+#ifdef __SAFE_C__
+static unsigned long mremap_to(struct vma_remap_struct *vrm,
+			       struct mm_struct *mm)
+{
+#else
 static unsigned long mremap_to(struct vma_remap_struct *vrm)
 {
 	struct mm_struct *mm = __safec_current_mm();
+#endif
 	unsigned long err;
 
 	if (vrm->flags & MREMAP_FIXED) {
@@ -1608,9 +2359,14 @@ static unsigned long mremap_to(struct vma_remap_struct *vrm)
 		 * VMA is moved to dst address, and munmap dst first.
 		 * do_munmap will check if dst is sealed.
 		 */
+#ifdef __SAFE_C__
+		err = __mremap_do_munmap(mm, vrm->new_addr, vrm->new_len, vrm);
+		__mremap_vrm_set_vma(vrm, NULL); /* Invalidated. */
+#else
 		err = do_munmap(mm, vrm->new_addr, vrm->new_len,
 				vrm->uf_unmap_early);
 		vrm->vma = NULL; /* Invalidated. */
+#endif
 		vrm->vmi_needs_invalidate = true;
 		if (err)
 			return err;
@@ -1619,13 +2375,27 @@ static unsigned long mremap_to(struct vma_remap_struct *vrm)
 		 * If we remap a portion of a VMA elsewhere in the same VMA,
 		 * this can invalidate the old VMA. Reset.
 		 */
+#ifdef __SAFE_C__
+		{
+			struct vm_area_struct *__safec_nullable vma = vma_lookup(mm, vrm->addr);
+
+			__mremap_vrm_set_vma(vrm, vma);
+			if (!vma)
+				return -EFAULT;
+		}
+#else
 		vrm->vma = vma_lookup(mm, vrm->addr);
 		if (!vrm->vma)
 			return -EFAULT;
+#endif
 	}
 
 	if (vrm->remap_type == MREMAP_SHRINK) {
+#ifdef __SAFE_C__
+		err = shrink_vma(vrm, mm, /* drop_lock= */false);
+#else
 		err = shrink_vma(vrm, /* drop_lock= */false);
+#endif
 		if (err)
 			return err;
 
@@ -1636,7 +2406,11 @@ static unsigned long mremap_to(struct vma_remap_struct *vrm)
 
 	/* MREMAP_DONTUNMAP expands by old_len since old_len == new_len */
 	if (vrm->flags & MREMAP_DONTUNMAP) {
+#ifdef __SAFE_C__
+		struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 		struct vm_area_struct *vma = vrm->vma;
+#endif
 		vma_flags_t vma_flags;
 		unsigned long pages = vrm->old_len >> PAGE_SHIFT;
 
@@ -1651,7 +2425,11 @@ static unsigned long mremap_to(struct vma_remap_struct *vrm)
 	if (err)
 		return err;
 
+#ifdef __SAFE_C__
+	return move_vma(vrm, mm);
+#else
 	return move_vma(vrm);
+#endif
 }
 
 static int vma_expandable(struct vm_area_struct *vma, unsigned long delta)
@@ -1660,7 +2438,11 @@ static int vma_expandable(struct vm_area_struct *vma, unsigned long delta)
 
 	if (end < vma->vm_end) /* overflow */
 		return 0;
+#ifdef __SAFE_C__
+	if (find_vma_intersection(__safec_vma_mm(vma), vma->vm_end, end))
+#else
 	if (find_vma_intersection(vma->vm_mm, vma->vm_end, end))
+#endif
 		return 0;
 #ifdef __SAFE_C__
 	{
@@ -1684,7 +2466,11 @@ static int vma_expandable(struct vm_area_struct *vma, unsigned long delta)
 /* Determine whether we are actually able to execute an in-place expansion. */
 static bool vrm_can_expand_in_place(struct vma_remap_struct *vrm)
 {
+#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 	unsigned long suffix_bytes;
 
 	if (!vma)
@@ -1709,17 +2495,35 @@ static bool vrm_can_expand_in_place(struct vma_remap_struct *vrm)
  * If we discover the VMA is locked, update mm_struct statistics accordingly and
  * indicate so to the caller.
  */
+#ifdef __SAFE_C__
+static unsigned long expand_vma_in_place(struct vma_remap_struct *vrm,
+					 struct mm_struct *mm)
+{
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+	struct vma_iterator vmi;
+
+	__mremap_vma_iter_init(&vmi, mm, vma ? vma->vm_end : 0);
+#else
 static unsigned long expand_vma_in_place(struct vma_remap_struct *vrm)
 {
 	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma = vrm->vma;
 	VMA_ITERATOR(vmi, mm, vma ? vma->vm_end : 0);
+#endif
 
 	if (!vma)
 		return -ENOMEM;
 
+#ifdef __SAFE_C__
+	if (!vrm_calc_charge(vrm, mm))
+		return -ENOMEM;
+	vma = __mremap_vrm_vma(vrm);
+	if (!vma)
+		return -ENOMEM;
+#else
 	if (!vrm_calc_charge(vrm))
 		return -ENOMEM;
+#endif
 
 	/*
 	 * Function vma_merge_extend() is called on the
@@ -1735,16 +2539,24 @@ static unsigned long expand_vma_in_place(struct vma_remap_struct *vrm)
 		vrm_uncharge(vrm);
 		return -ENOMEM;
 	}
+#ifdef __SAFE_C__
+	__mremap_vrm_set_vma(vrm, vma);
+	vrm_stat_account(vrm, mm, vrm->delta);
+#else
 	vrm->vma = vma;
-
 	vrm_stat_account(vrm, vrm->delta);
+#endif
 
 	return 0;
 }
 
 static bool align_hugetlb(struct vma_remap_struct *vrm)
 {
+#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 	struct vm_area_struct *vma = vrm->vma;
+#endif
 	struct hstate *h __maybe_unused;
 
 	if (!vma)
@@ -1777,7 +2589,12 @@ static bool align_hugetlb(struct vma_remap_struct *vrm)
  * Try to do so in-place, if this fails, then move the VMA to a new location to
  * action the change.
  */
+#ifdef __SAFE_C__
+static unsigned long expand_vma(struct vma_remap_struct *vrm,
+				struct mm_struct *mm)
+#else
 static unsigned long expand_vma(struct vma_remap_struct *vrm)
+#endif
 {
 	unsigned long err;
 
@@ -1786,7 +2603,11 @@ static unsigned long expand_vma(struct vma_remap_struct *vrm)
 	 * expand it in-place.
 	 */
 	if (vrm_can_expand_in_place(vrm)) {
+#ifdef __SAFE_C__
+		err = expand_vma_in_place(vrm, mm);
+#else
 		err = expand_vma_in_place(vrm);
+#endif
 		if (err)
 			return err;
 
@@ -1808,14 +2629,23 @@ static unsigned long expand_vma(struct vma_remap_struct *vrm)
 	if (err)
 		return err;
 
+#ifdef __SAFE_C__
+	return move_vma(vrm, mm);
+#else
 	return move_vma(vrm);
+#endif
 }
 
 /*
  * Attempt to resize the VMA in-place, if we cannot, then move the VMA to the
  * first available address to perform the operation.
  */
+#ifdef __SAFE_C__
+static unsigned long mremap_at(struct vma_remap_struct *vrm,
+			       struct mm_struct *mm)
+#else
 static unsigned long mremap_at(struct vma_remap_struct *vrm)
+#endif
 {
 	unsigned long res;
 
@@ -1833,13 +2663,21 @@ static unsigned long mremap_at(struct vma_remap_struct *vrm)
 		 * the needed commit accounting, and we indicate that the mmap
 		 * lock should be dropped.
 		 */
+#ifdef __SAFE_C__
+		res = shrink_vma(vrm, mm, /* drop_lock= */true);
+#else
 		res = shrink_vma(vrm, /* drop_lock= */true);
+#endif
 		if (res)
 			return res;
 
 		return vrm->addr;
 	case MREMAP_EXPAND:
+#ifdef __SAFE_C__
+		return expand_vma(vrm, mm);
+#else
 		return expand_vma(vrm);
+#endif
 	}
 
 	/* Should not be possible. */
@@ -1851,7 +2689,7 @@ static unsigned long mremap_at(struct vma_remap_struct *vrm)
  * Will this operation result in the VMA being expanded or moved and thus need
  * to map a new portion of virtual address space?
  */
-static bool vrm_will_map_new(struct vma_remap_struct *vrm)
+static bool vrm_will_map_new(const struct vma_remap_struct *vrm)
 {
 	if (vrm->remap_type == MREMAP_EXPAND)
 		return true;
@@ -1874,10 +2712,19 @@ static bool vrm_move_only(struct vma_remap_struct *vrm)
 	return true;
 }
 
+#ifdef __SAFE_C__
+static void notify_uffd(struct vma_remap_struct *vrm,
+			struct mm_struct *mm, bool failed)
+{
+#else
 static void notify_uffd(struct vma_remap_struct *vrm, bool failed)
 {
 	struct mm_struct *mm = __safec_current_mm();
+#endif
 
+#ifdef __SAFE_C__
+	__mremap_notify_uffd(vrm, mm, failed);
+#else
 	/* Regardless of success/failure, we always notify of any unmaps. */
 	userfaultfd_unmap_complete(mm, vrm->uf_unmap_early);
 	if (failed)
@@ -1886,12 +2733,11 @@ static void notify_uffd(struct vma_remap_struct *vrm, bool failed)
 		mremap_userfaultfd_complete(vrm->uf, vrm->addr,
 			vrm->new_addr, vrm->old_len);
 	userfaultfd_unmap_complete(mm, vrm->uf_unmap);
+#endif
 }
 
 static bool vma_multi_allowed(struct vm_area_struct *vma)
 {
-	struct file *file = vma->vm_file;
-
 	/*
 	 * We can't support moving multiple uffd VMAs as notify requires
 	 * mmap lock to be dropped.
@@ -1899,27 +2745,37 @@ static bool vma_multi_allowed(struct vm_area_struct *vma)
 	if (userfaultfd_armed(vma))
 		return false;
 
-	/*
-	 * Custom get unmapped area might result in MREMAP_FIXED not
-	 * being obeyed.
-	 */
-	if (!file || !file->f_op->get_unmapped_area)
-		return true;
 	/* Known good. */
 	if (vma_is_shmem(vma))
 		return true;
 	if (vma_is_hugetlb(vma))
 		return true;
-	if (file->f_op->get_unmapped_area == thp_get_unmapped_area)
+#ifdef __SAFE_C__
+	return __mremap_file_unmapped_area_ok(vma);
+#else
+	/*
+	 * Custom get unmapped area might result in MREMAP_FIXED not
+	 * being obeyed.
+	 */
+	if (!vma->vm_file || !vma->vm_file->f_op->get_unmapped_area)
+		return true;
+	if (vma->vm_file->f_op->get_unmapped_area == thp_get_unmapped_area)
 		return true;
 
 	return false;
+#endif
 }
 
+#ifdef __SAFE_C__
+static int check_prep_vma(struct vma_remap_struct *vrm, struct mm_struct *mm)
+{
+	struct vm_area_struct *__safec_nullable vma = __mremap_vrm_vma(vrm);
+#else
 static int check_prep_vma(struct vma_remap_struct *vrm)
 {
 	struct vm_area_struct *vma = vrm->vma;
 	struct mm_struct *mm = __safec_current_mm();
+#endif
 	unsigned long addr = vrm->addr;
 	unsigned long old_len, new_len, pgoff;
 
@@ -1935,6 +2791,11 @@ static int check_prep_vma(struct vma_remap_struct *vrm)
 		return -EINVAL;
 
 	vrm_populate_calculated(vrm);
+#ifdef __SAFE_C__
+	vma = __mremap_vrm_vma(vrm);
+	if (!vma)
+		return -EFAULT;
+#endif
 	/* For convenience, we set new_addr even if VMA won't move. */
 	if (!vrm_implies_new_addr(vrm))
 		vrm->new_addr = addr;
@@ -1956,11 +2817,7 @@ static int check_prep_vma(struct vma_remap_struct *vrm)
 	 */
 	if (!old_len && !vma_test_any(vma, VMA_SHARED_BIT, VMA_MAYSHARE_BIT)) {
 #ifdef __SAFE_C__
-		const char *__null_terminated comm;
-
-		__unsafe { comm = __unsafe_forge_null_terminated(const char *, current->comm); }
-		pr_warn_once("%s (%d): attempted to duplicate a private mapping with mremap.  This is not supported.\n",
-			     comm, current->pid);
+		__mremap_warn_dup_private();
 #else
 		pr_warn_once("%s (%d): attempted to duplicate a private mapping with mremap.  This is not supported.\n",
 			     current->comm, current->pid);
@@ -2045,7 +2902,11 @@ static unsigned long check_mremap_params(struct vma_remap_struct *vrm)
 		return -EINVAL;
 
 	/* Is the new length silly? */
+#ifdef __SAFE_C__
+	if (vrm->new_len > __mremap_task_size())
+#else
 	if (vrm->new_len > TASK_SIZE)
+#endif
 		return -EINVAL;
 
 	/* Remainder of checks are for cases with specific new_addr. */
@@ -2053,7 +2914,11 @@ static unsigned long check_mremap_params(struct vma_remap_struct *vrm)
 		return 0;
 
 	/* Is the new address silly? */
+#ifdef __SAFE_C__
+	if (vrm->new_addr > __mremap_task_size() - vrm->new_len)
+#else
 	if (vrm->new_addr > TASK_SIZE - vrm->new_len)
+#endif
 		return -EINVAL;
 
 	/* The new address must be page-aligned. */
@@ -2075,7 +2940,12 @@ static unsigned long check_mremap_params(struct vma_remap_struct *vrm)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+static unsigned long remap_move(struct vma_remap_struct *vrm,
+				struct mm_struct *mm)
+#else
 static unsigned long remap_move(struct vma_remap_struct *vrm)
+#endif
 {
 	struct vm_area_struct *vma;
 	unsigned long start = vrm->addr;
@@ -2086,7 +2956,13 @@ static unsigned long remap_move(struct vma_remap_struct *vrm)
 	unsigned long last_end = 0;
 	bool seen_vma = false;
 
+#ifdef __SAFE_C__
+	struct vma_iterator vmi;
+
+	__mremap_vma_iter_init(&vmi, mm, start);
+#else
 	VMA_ITERATOR(vmi, __safec_current_mm(), start);
+#endif
 
 	/*
 	 * When moving VMAs we allow for batched moves across multiple VMAs,
@@ -2122,7 +2998,11 @@ static unsigned long remap_move(struct vma_remap_struct *vrm)
 		offset = seen_vma ? vma->vm_start - last_end : 0;
 		last_end = vma->vm_end;
 
+#ifdef __SAFE_C__
+		__mremap_vrm_set_vma(vrm, vma);
+#else
 		vrm->vma = vma;
+#endif
 		vrm->addr = addr;
 		vrm->new_addr = target_addr + offset;
 		vrm->old_len = vrm->new_len = len;
@@ -2137,9 +3017,15 @@ static unsigned long remap_move(struct vma_remap_struct *vrm)
 				return -EFAULT;
 		}
 
+#ifdef __SAFE_C__
+		res_vma = check_prep_vma(vrm, mm);
+		if (!res_vma)
+			res_vma = mremap_to(vrm, mm);
+#else
 		res_vma = check_prep_vma(vrm);
 		if (!res_vma)
 			res_vma = mremap_to(vrm);
+#endif
 		if (IS_ERR_VALUE(res_vma))
 			return res_vma;
 
@@ -2164,9 +3050,15 @@ static unsigned long remap_move(struct vma_remap_struct *vrm)
 	return res;
 }
 
+#ifdef __SAFE_C__
+static unsigned long do_mremap(struct vma_remap_struct *vrm,
+			       struct mm_struct *mm)
+{
+#else
 static unsigned long do_mremap(struct vma_remap_struct *vrm)
 {
 	struct mm_struct *mm = __safec_current_mm();
+#endif
 	unsigned long res;
 	bool failed;
 
@@ -2181,21 +3073,38 @@ static unsigned long do_mremap(struct vma_remap_struct *vrm)
 		return -EINTR;
 	vrm->mmap_locked = true;
 
+#ifdef __SAFE_C__
+	if (!check_map_count_against_split_early(vrm, mm)) {
+#else
 	if (!check_map_count_against_split_early(vrm)) {
+#endif
 		mmap_write_unlock(mm);
 		return -ENOMEM;
 	}
 
 	if (vrm_move_only(vrm)) {
+#ifdef __SAFE_C__
+		res = remap_move(vrm, mm);
+#else
 		res = remap_move(vrm);
+#endif
 	} else {
+#ifdef __SAFE_C__
+		__mremap_vrm_set_vma(vrm, vma_lookup(mm, vrm->addr));
+		res = check_prep_vma(vrm, mm);
+#else
 		vrm->vma = vma_lookup(mm, vrm->addr);
 		res = check_prep_vma(vrm);
+#endif
 		if (res)
 			goto out;
 
 		/* Actually execute mremap. */
+#ifdef __SAFE_C__
+		res = vrm_implies_new_addr(vrm) ? mremap_to(vrm, mm) : mremap_at(vrm, mm);
+#else
 		res = vrm_implies_new_addr(vrm) ? mremap_to(vrm) : mremap_at(vrm);
+#endif
 	}
 
 out:
@@ -2208,9 +3117,21 @@ out:
 	if (!failed && vrm->populate_expand)
 		mm_populate(vrm->new_addr + vrm->old_len, vrm->delta);
 
+#ifdef __SAFE_C__
+	notify_uffd(vrm, mm, failed);
+#else
 	notify_uffd(vrm, failed);
+#endif
 	return res;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__mremap_enter(struct vma_remap_struct *vrm)
+{
+	return do_mremap(vrm, __safec_current_mm());
+}
+#endif
 
 /*
  * Expand (or shrink) an existing mapping, potentially moving it at the
@@ -2251,5 +3172,9 @@ SYSCALL_DEFINE5(mremap, unsigned long, addr, unsigned long, old_len,
 		.remap_type = MREMAP_INVALID, /* We set later. */
 	};
 
+#ifdef __SAFE_C__
+	return __mremap_enter(&vrm);
+#else
 	return do_mremap(&vrm);
+#endif
 }

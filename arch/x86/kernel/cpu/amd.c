@@ -41,7 +41,8 @@ static inline int rdmsrq_amd_safe(unsigned msr, u64 *p)
 	int err;
 
 	WARN_ONCE((boot_cpu_data.x86 != 0xf),
-		  "%s should only be used on K8!\n", __func__);
+		  "%s should only be used on K8!\n",
+		  (const char *__null_terminated)__func__);
 
 	gprs[1] = msr;
 	gprs[7] = 0x9c5a203a;
@@ -58,7 +59,8 @@ static inline int wrmsrq_amd_safe(unsigned msr, u64 val)
 	u32 gprs[8] = { 0 };
 
 	WARN_ONCE((boot_cpu_data.x86 != 0xf),
-		  "%s should only be used on K8!\n", __func__);
+		  "%s should only be used on K8!\n",
+		  (const char *__null_terminated)__func__);
 
 	gprs[0] = (u32)val;
 	gprs[1] = msr;
@@ -414,7 +416,8 @@ static void tsa_init(struct cpuinfo_x86 *c)
 		if (x86_match_min_microcode_rev(amd_tsa_microcode))
 			setup_force_cpu_cap(X86_FEATURE_VERW_CLEAR);
 		else
-			pr_debug("%s: current revision: 0x%x\n", __func__, c->microcode);
+			pr_debug("%s: current revision: 0x%x\n",
+				 (const char *__null_terminated)__func__, c->microcode);
 	} else {
 		if (!cpu_has(c, X86_FEATURE_ZEN5)) {
 			setup_force_cpu_cap(X86_FEATURE_TSA_SQ_NO);
@@ -802,7 +805,13 @@ static void init_amd_ln(struct cpuinfo_x86 *c)
 	msr_set_bit(MSR_AMD64_DE_CFG, 31);
 }
 
-static bool rdrand_force;
+__unsafe static bool rdrand_force;
+
+__unsafe static inline const char *__null_terminated
+__safec_rdrand_str(char *str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
 
 static int __init rdrand_cmdline(char *str)
 {
@@ -811,13 +820,10 @@ static int __init rdrand_cmdline(char *str)
 
 #ifdef __SAFE_C__
 	{
-		const char *__null_terminated s;
+		const char *__null_terminated s = __safec_rdrand_str(str);
 
-		__unsafe {
-			s = __unsafe_forge_null_terminated(const char *, str);
-		}
 		if (!strcmp(s, "force"))
-			rdrand_force = true;
+			__unsafe { rdrand_force = true; }
 		else
 			return -EINVAL;
 	}
@@ -830,6 +836,7 @@ static int __init rdrand_cmdline(char *str)
 
 	return 0;
 }
+
 early_param("rdrand", rdrand_cmdline);
 
 static void clear_rdrand_cpuid_bit(struct cpuinfo_x86 *c)
@@ -846,8 +853,13 @@ static void clear_rdrand_cpuid_bit(struct cpuinfo_x86 *c)
 	 * The self-test can clear X86_FEATURE_RDRAND, so check for
 	 * RDRAND support using the CPUID function directly.
 	 */
-	if (!(cpuid_ecx(1) & BIT(30)) || rdrand_force)
-		return;
+	{
+		bool force;
+
+		__unsafe { force = rdrand_force; }
+		if (!(cpuid_ecx(1) & BIT(30)) || force)
+			return;
+	}
 
 	msr_clear_bit(MSR_AMD64_CPUID_FN_1, 62);
 
@@ -1300,7 +1312,7 @@ cpu_dev_register(amd_cpu_dev);
 
 static DEFINE_PER_CPU_READ_MOSTLY(unsigned long[4], amd_dr_addr_mask);
 
-static unsigned int amd_msr_dr_addr_masks[] = {
+static const unsigned int amd_msr_dr_addr_masks[] = {
 	MSR_F16H_DR0_ADDR_MASK,
 	MSR_F16H_DR1_ADDR_MASK,
 	MSR_F16H_DR1_ADDR_MASK + 1,

@@ -2,7 +2,7 @@
 #ifndef __X86_KERNEL_FPU_INTERNAL_H
 #define __X86_KERNEL_FPU_INTERNAL_H
 
-extern struct fpstate init_fpstate;
+__unsafe extern struct fpstate init_fpstate;
 
 /* CPU feature check wrappers */
 static __always_inline

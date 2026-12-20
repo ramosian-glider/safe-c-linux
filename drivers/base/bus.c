@@ -23,10 +23,20 @@
 #include "power/power.h"
 
 /* /sys/devices/system */
+#ifdef __SAFE_C__
+struct bus_kset_box {
+	struct kset *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct bus_kset_box bus_system_kset_box;
+__unsafe static struct bus_kset_box bus_kset_box;
+#define system_kset (bus_system_kset_box.ptr)
+#define bus_kset (bus_kset_box.ptr)
+#else
 static struct kset *__safec_nullable system_kset;
 
 /* /sys/bus */
 static struct kset *__safec_nullable bus_kset;
+#endif
 
 #define to_bus_attr(_attr) container_of(_attr, struct bus_attribute, attr)
 
@@ -60,8 +70,10 @@ static int __must_check bus_rescan_devices_helper(struct device *dev,
 struct subsys_private *__safec_nullable bus_to_subsys(const struct bus_type *__safec_nullable bus)
 {
 	struct subsys_private *__safec_nullable sp = NULL;
-	struct kset *__safec_nullable bk = bus_kset;
+	struct kset *__safec_nullable bk;
 	struct kobject *kobj;
+
+	__unsafe { bk = bus_kset; }
 
 	if (!bus || !bk)
 		return NULL;
@@ -139,7 +151,8 @@ static void driver_release(struct kobject *kobj)
 {
 	struct driver_private *drv_priv = to_driver(kobj);
 
-	pr_debug("driver: '%s': %s\n", kobject_name(kobj), __func__);
+	pr_debug("driver: '%s': %s\n", kobject_name(kobj),
+		 (const char *__null_terminated)__func__);
 	kfree(drv_priv);
 }
 
@@ -259,7 +272,7 @@ static ssize_t unbind_store(struct device_driver *drv, const char *buf,
 	}
 	return err;
 }
-static DRIVER_ATTR_IGNORE_LOCKDEP(unbind, 0200, NULL, unbind_store);
+__unsafe static DRIVER_ATTR_IGNORE_LOCKDEP(unbind, 0200, NULL, unbind_store);
 
 /*
  * Manually attach a device to a driver.
@@ -292,7 +305,7 @@ static ssize_t bind_store(struct device_driver *drv, const char *buf,
 	}
 	return err;
 }
-static DRIVER_ATTR_IGNORE_LOCKDEP(bind, 0200, NULL, bind_store);
+__unsafe static DRIVER_ATTR_IGNORE_LOCKDEP(bind, 0200, NULL, bind_store);
 
 static ssize_t drivers_autoprobe_show(const struct bus_type *bus, char *buf)
 {
@@ -616,8 +629,26 @@ static ssize_t driver_override_show(struct device *dev,
 	guard(spinlock)(&dev->driver_override.lock);
 	return sysfs_emit(buf, "%s\n", dev->driver_override.name);
 }
-static DEVICE_ATTR_RW(driver_override);
+__unsafe static DEVICE_ATTR_RW(driver_override);
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} driver_override_dev_attrs_box = {
+	{
+		&dev_attr_driver_override.attr,
+		NULL
+	}
+};
+
+__unsafe static struct attribute_group driver_override_dev_group;
+
+__unsafe static inline void driver_override_bind_attrs(void)
+{
+	driver_override_dev_group.attrs_const =
+		(const struct attribute *const *)driver_override_dev_attrs_box.attrs;
+}
+#else
 static struct attribute *driver_override_dev_attrs[] = {
 	&dev_attr_driver_override.attr,
 	NULL,
@@ -626,6 +657,8 @@ static struct attribute *driver_override_dev_attrs[] = {
 static const struct attribute_group driver_override_dev_group = {
 	.attrs = driver_override_dev_attrs,
 };
+#define driver_override_bind_attrs() do {} while (0)
+#endif
 
 /**
  * bus_add_device - add device to bus
@@ -652,7 +685,8 @@ int bus_add_device(struct device *dev)
 	sp = bus_to_subsys(dev->bus);
 	if (!sp) {
 		pr_err("%s: cannot add device '%s' to unregistered bus '%s'\n",
-		       __func__, dev_name(dev), dev->bus->name);
+		       (const char *__null_terminated)__func__, dev_name(dev),
+		       dev->bus->name);
 		return -EINVAL;
 	}
 
@@ -798,8 +832,8 @@ static void remove_bind_files(struct device_driver *drv)
 	driver_remove_file(drv, &driver_attr_unbind);
 }
 
-static BUS_ATTR_WO(drivers_probe);
-static BUS_ATTR_RW(drivers_autoprobe);
+__unsafe static BUS_ATTR_WO(drivers_probe);
+__unsafe static BUS_ATTR_RW(drivers_autoprobe);
 
 static int add_probe_files(const struct bus_type *bus)
 {
@@ -830,7 +864,7 @@ static ssize_t uevent_store(struct device_driver *drv, const char *buf,
 	rc = kobject_synth_uevent(&drv->p->kobj, buf, count);
 	return rc ? rc : count;
 }
-static DRIVER_ATTR_WO(uevent);
+__unsafe static DRIVER_ATTR_WO(uevent);
 
 /**
  * bus_add_driver - Add a driver to the bus.
@@ -883,21 +917,21 @@ int bus_add_driver(struct device_driver *drv)
 	error = module_add_driver(drv->owner, drv);
 	if (error) {
 		printk(KERN_ERR "%s: failed to create module links for %s\n",
-			__func__, drv->name);
+			(const char *__null_terminated)__func__, drv->name);
 		goto out_detach;
 	}
 
 	error = driver_create_file(drv, &driver_attr_uevent);
 	if (error) {
 		printk(KERN_ERR "%s: uevent attr (%s) failed\n",
-			__func__, drv->name);
+			(const char *__null_terminated)__func__, drv->name);
 	}
 	if (sp->bus->drv_groups) {
 		error = driver_add_groups(drv, sp->bus->drv_groups);
 		if (error) {
 			/* How the hell do we get out of this pickle? Give up */
 			printk(KERN_ERR "%s: driver_add_groups(%s) failed\n",
-				__func__, drv->name);
+				(const char *__null_terminated)__func__, drv->name);
 		}
 	}
 
@@ -906,7 +940,7 @@ int bus_add_driver(struct device_driver *drv)
 		if (error) {
 			/* Ditto */
 			printk(KERN_ERR "%s: add_bind_files(%s) failed\n",
-				__func__, drv->name);
+				(const char *__null_terminated)__func__, drv->name);
 		}
 	}
 
@@ -1050,8 +1084,8 @@ static ssize_t bus_uevent_store(const struct bus_type *bus,
  * DEVICE_ATTR_WO(uevent), which would cause a clash with the with the store
  * function name.
  */
-static struct bus_attribute bus_attr_uevent = __ATTR(uevent, 0200, NULL,
-						     bus_uevent_store);
+__unsafe static struct bus_attribute bus_attr_uevent = __ATTR(uevent, 0200, NULL,
+							    bus_uevent_store);
 
 static int bus_register_internal(const struct bus_type *bus, bool use_drivers)
 {
@@ -1079,8 +1113,9 @@ static int bus_register_internal(const struct bus_type *bus, bool use_drivers)
 		goto out;
 
 	{
-		struct kset *__safec_nullable bk = bus_kset;
+		struct kset *__safec_nullable bk;
 
+		__unsafe { bk = bus_kset; }
 		if (bk)
 			bus_kobj->kset = bk;
 	}
@@ -1342,7 +1377,7 @@ EXPORT_SYMBOL_GPL(bus_sort_breadthfirst);
 
 struct subsys_dev_iter {
 	struct klist_iter		ki;
-	const struct device_type	*type;
+	const struct device_type	*_Unchecked type;
 };
 
 /**
@@ -1486,7 +1521,7 @@ static void system_root_device_release(struct device *dev)
 }
 
 static int subsys_register(const struct bus_type *subsys,
-			   const struct attribute_group **groups,
+			   const struct attribute_group *_Unchecked *__safec_nullable groups,
 			   struct kobject *parent_of_root)
 {
 	struct subsys_private *__safec_nullable sp;
@@ -1514,7 +1549,9 @@ static int subsys_register(const struct bus_type *subsys,
 		goto err_name;
 
 	dev->kobj.parent = parent_of_root;
-	dev->groups = groups;
+	__unsafe {
+		dev->groups = (const struct attribute_group **)groups;
+	}
 	dev->release = system_root_device_release;
 
 	err = device_register(dev);
@@ -1557,10 +1594,11 @@ err_sp:
  * /sys/devices/system/<name>.
  */
 int subsys_system_register(const struct bus_type *subsys,
-			   const struct attribute_group **groups)
+			   const struct attribute_group *_Unchecked *__safec_nullable groups)
 {
-	struct kset *__safec_nullable sk = system_kset;
+	struct kset *__safec_nullable sk;
 
+	__unsafe { sk = system_kset; }
 	if (!sk)
 		return -ENODEV;
 	return subsys_register(subsys, groups, &sk->kobj);
@@ -1579,7 +1617,7 @@ EXPORT_SYMBOL_GPL(subsys_system_register);
  * constructs which need sysfs interface.
  */
 int subsys_virtual_register(const struct bus_type *subsys,
-			    const struct attribute_group **groups)
+			    const struct attribute_group *_Unchecked *__safec_nullable groups)
 {
 	struct kobject *__safec_nullable virtual_dir;
 
@@ -1699,12 +1737,14 @@ int __init buses_init(void)
 	struct kset *__safec_nullable bk;
 	struct kset *__safec_nullable sk;
 
+	driver_override_bind_attrs();
+
 	__unsafe {
 		bk = kset_create_and_add("bus", &bus_uevent_ops, NULL);
 	}
 	if (!bk)
 		return -ENOMEM;
-	bus_kset = bk;
+	__unsafe { bus_kset = bk; }
 
 	__unsafe {
 		sk = kset_create_and_add("system", NULL, &devices_kset->kobj);
@@ -1712,11 +1752,12 @@ int __init buses_init(void)
 	if (!sk) {
 		/* Do error handling here as devices_init() do */
 		kset_unregister(bk);
-		bus_kset = NULL;
-		pr_err("%s: failed to create and add kset 'bus'\n", __func__);
+		__unsafe { bus_kset = NULL; }
+		pr_err("%s: failed to create and add kset 'bus'\n",
+		       (const char *__null_terminated)__func__);
 		return -ENOMEM;
 	}
-	system_kset = sk;
+	__unsafe { system_kset = sk; }
 
 	return 0;
 }

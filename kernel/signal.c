@@ -65,20 +65,44 @@
  * SLAB caches for signal bits.
  */
 
+#ifdef __SAFE_C__
+struct safec_sigqueue_cache {
+	struct kmem_cache *_Unchecked __safec_nullable cache;
+};
+__unsafe static struct safec_sigqueue_cache sigqueue_cache;
+
+struct safec_timer_sigq {
+	struct sigqueue *_Unchecked __safec_nullable q;
+};
+
+__unsafe static __always_inline struct sigqueue *__safec_nullable
+__safec_get_timer_sigq(struct safec_timer_sigq *tsq)
+{
+	return (struct sigqueue *__safec_nullable)tsq->q;
+}
+
+static __always_inline void
+__safec_set_timer_sigq(struct safec_timer_sigq *tsq,
+		       struct sigqueue *__safec_nullable q)
+{
+	__unsafe { tsq->q = q; }
+}
+#else
 static struct kmem_cache *__safec_nullable sigqueue_cachep;
+#endif
 
 #ifdef __SAFE_C__
-__unsafe static inline bool sig_is_dfl(const void __user *__safec_nullable h)
+static inline bool sig_is_dfl(const void __user *__safec_nullable h)
 {
 	return (unsigned long)h == 0;
 }
 
-__unsafe static inline bool sig_is_ign(const void __user *__safec_nullable h)
+static inline bool sig_is_ign(const void __user *__safec_nullable h)
 {
 	return (unsigned long)h == 1;
 }
 
-__unsafe static inline bool sig_is_kthread_kernel(const void __user *__safec_nullable h)
+static inline bool sig_is_kthread_kernel(const void __user *__safec_nullable h)
 {
 	return (unsigned long)h == 3;
 }
@@ -107,6 +131,27 @@ sig_kmem_cache_alloc_sigqueue(struct kmem_cache *c, gfp_t gfp)
 __unsafe static inline void sig_kmem_cache_free_sigqueue(struct kmem_cache *c, struct sigqueue *q)
 {
 	kmem_cache_free(c, q);
+}
+
+__unsafe static __always_inline struct sigqueue *__safec_nullable
+__safec_alloc_sigqueue(struct ucounts *anchor, gfp_t gfp)
+{
+	if (!sigqueue_cache.cache)
+		return NULL;
+	return sig_kmem_cache_alloc_sigqueue(
+		(struct kmem_cache *)sigqueue_cache.cache, gfp);
+}
+
+__unsafe static __always_inline void __safec_free_sigqueue(struct sigqueue *q)
+{
+	if (sigqueue_cache.cache)
+		sig_kmem_cache_free_sigqueue(
+			(struct kmem_cache *)sigqueue_cache.cache, q);
+}
+
+__unsafe static __always_inline void __safec_init_sigqueue_cache(void)
+{
+	sigqueue_cache.cache = KMEM_CACHE(sigqueue, SLAB_PANIC | SLAB_ACCOUNT);
 }
 
 __unsafe static inline void sig_memcpy_sigval(kernel_siginfo_t *info, sigval_t addr)
@@ -165,6 +210,12 @@ sig_copy_sigaction_from_user(struct sigaction *to, const struct sigaction __user
 #define sig_copy_stack_from_user(to, from) copy_from_user((to), (from), sizeof(stack_t))
 #define sig_copy_sigaction_to_user(to, from) copy_to_user((to), (from), sizeof(struct sigaction))
 #define sig_copy_sigaction_from_user(to, from) copy_from_user((to), (from), sizeof(struct sigaction))
+#define __safec_alloc_sigqueue(anchor, gfp) \
+	(sigqueue_cachep ? sig_kmem_cache_alloc_sigqueue(sigqueue_cachep, (gfp)) : NULL)
+#define __safec_free_sigqueue(q) \
+	do { if (sigqueue_cachep) sig_kmem_cache_free_sigqueue(sigqueue_cachep, (q)); } while (0)
+#define __safec_init_sigqueue_cache() \
+	(sigqueue_cachep = KMEM_CACHE(sigqueue, SLAB_PANIC | SLAB_ACCOUNT))
 #endif
 
 int print_fatal_signals __read_mostly;
@@ -532,10 +583,10 @@ static struct sigqueue *__safec_nullable sigqueue_alloc(int sig, struct task_str
 	struct ucounts *ucounts = sig_get_ucounts(t, sig, override_rlimit);
 	struct sigqueue *__safec_nullable q;
 
-	if (!ucounts || !sigqueue_cachep)
+	if (!ucounts)
 		return NULL;
 
-	q = sig_kmem_cache_alloc_sigqueue(sigqueue_cachep, gfp_flags);
+	q = __safec_alloc_sigqueue(ucounts, gfp_flags);
 	if (!q) {
 		dec_rlimit_put_ucounts(ucounts, UCOUNT_RLIMIT_SIGPENDING);
 		return NULL;
@@ -555,8 +606,7 @@ static void __sigqueue_free(struct sigqueue *q)
 		dec_rlimit_put_ucounts(q->ucounts, UCOUNT_RLIMIT_SIGPENDING);
 		q->ucounts = NULL;
 	}
-	if (sigqueue_cachep)
-		sig_kmem_cache_free_sigqueue(sigqueue_cachep, q);
+	__safec_free_sigqueue(q);
 }
 
 /*
@@ -658,8 +708,13 @@ bool unhandled_signal(struct task_struct *tsk, int sig)
 	return !tsk->ptrace;
 }
 
+#ifdef __SAFE_C__
+static void collect_signal(int sig, struct sigpending *list, kernel_siginfo_t *info,
+			   struct safec_timer_sigq *timer_sigq)
+#else
 static void collect_signal(int sig, struct sigpending *list, kernel_siginfo_t *info,
 			   struct sigqueue *__single __safec_nullable *__single timer_sigq)
+#endif
 {
 	struct sigqueue *q, *first = NULL;
 
@@ -690,7 +745,11 @@ still_pending:
 		 * ignoring preallocated signals.
 		 */
 		if (unlikely((first->flags & SIGQUEUE_PREALLOC) && (info->si_code == SI_TIMER)))
+#ifdef __SAFE_C__
+			__safec_set_timer_sigq(timer_sigq, first);
+#else
 			*timer_sigq = first;
+#endif
 		else
 			__sigqueue_free(first);
 	} else {
@@ -708,9 +767,15 @@ still_pending:
 	}
 }
 
+#ifdef __SAFE_C__
+static int __dequeue_signal(struct sigpending *pending, sigset_t *mask,
+			    kernel_siginfo_t *info,
+			    struct safec_timer_sigq *timer_sigq)
+#else
 static int __dequeue_signal(struct sigpending *pending, sigset_t *mask,
 			    kernel_siginfo_t *info,
 			    struct sigqueue *__single __safec_nullable *__single timer_sigq)
+#endif
 {
 	int sig = next_signal(pending, mask);
 
@@ -727,14 +792,23 @@ static int __dequeue_signal(struct sigpending *pending, sigset_t *mask,
 int dequeue_signal(sigset_t *mask, kernel_siginfo_t *info, enum pid_type *type)
 {
 	struct task_struct *tsk = current;
+#ifdef __SAFE_C__
+	struct safec_timer_sigq timer_sigq;
+	struct sigqueue *__single __safec_nullable sq;
+#else
 	struct sigqueue *__single __safec_nullable timer_sigq;
+#endif
 	int signr;
 
 	lockdep_assert_held(&tsk->sighand->siglock);
 
 again:
 	*type = PIDTYPE_PID;
+#ifdef __SAFE_C__
+	__safec_set_timer_sigq(&timer_sigq, NULL);
+#else
 	timer_sigq = NULL;
+#endif
 	signr = __dequeue_signal(&tsk->pending, mask, info, &timer_sigq);
 	if (!signr) {
 		*type = PIDTYPE_TGID;
@@ -765,10 +839,18 @@ again:
 		current->jobctl |= JOBCTL_STOP_DEQUEUED;
 	}
 
+#ifdef __SAFE_C__
+	sq = __safec_get_timer_sigq(&timer_sigq);
+	if (IS_ENABLED(CONFIG_POSIX_TIMERS) && unlikely(sq)) {
+		if (!posixtimer_deliver_signal(info, sq))
+			goto again;
+	}
+#else
 	if (IS_ENABLED(CONFIG_POSIX_TIMERS) && unlikely(timer_sigq)) {
 		if (!posixtimer_deliver_signal(info, timer_sigq))
 			goto again;
 	}
+#endif
 
 	return signr;
 }
@@ -2076,7 +2158,7 @@ int kill_cad_pid(int sig, int priv)
 	int ret;
 
 	rcu_read_lock();
-	ret = kill_pid(rcu_dereference(cad_pid), sig, priv);
+	__unsafe { ret = kill_pid(rcu_dereference(cad_pid), sig, priv); }
 	rcu_read_unlock();
 
 	return ret;
@@ -5154,7 +5236,6 @@ const char *arch_vma_name(struct vm_area_struct *vma)
 	return NULL;
 }
 
-__unsafe
 static inline void siginfo_buildtime_checks(void)
 {
 	BUILD_BUG_ON(sizeof(struct siginfo) != SI_MAX_SIZE);
@@ -5205,27 +5286,29 @@ static inline void siginfo_buildtime_checks(void)
 	CHECK_OFFSET(si_arch);
 #undef CHECK_OFFSET
 
-	/* usb asyncio */
-	BUILD_BUG_ON(offsetof(struct siginfo, si_pid) !=
-		     offsetof(struct siginfo, si_addr));
-	if (sizeof(int) == sizeof(void __user *)) {
-		BUILD_BUG_ON(sizeof_field(struct siginfo, si_pid) !=
-			     sizeof(void __user *));
-	} else {
-		BUILD_BUG_ON((sizeof_field(struct siginfo, si_pid) +
-			      sizeof_field(struct siginfo, si_uid)) !=
-			     sizeof(void __user *));
-		BUILD_BUG_ON(offsetofend(struct siginfo, si_pid) !=
-			     offsetof(struct siginfo, si_uid));
-	}
+	__unsafe {
+		/* usb asyncio */
+		BUILD_BUG_ON(offsetof(struct siginfo, si_pid) !=
+			     offsetof(struct siginfo, si_addr));
+		if (sizeof(int) == sizeof(void __user *)) {
+			BUILD_BUG_ON(sizeof_field(struct siginfo, si_pid) !=
+				     sizeof(void __user *));
+		} else {
+			BUILD_BUG_ON((sizeof_field(struct siginfo, si_pid) +
+				      sizeof_field(struct siginfo, si_uid)) !=
+				     sizeof(void __user *));
+			BUILD_BUG_ON(offsetofend(struct siginfo, si_pid) !=
+				     offsetof(struct siginfo, si_uid));
+		}
 #ifdef CONFIG_COMPAT
-	BUILD_BUG_ON(offsetof(struct compat_siginfo, si_pid) !=
-		     offsetof(struct compat_siginfo, si_addr));
-	BUILD_BUG_ON(sizeof_field(struct compat_siginfo, si_pid) !=
-		     sizeof(compat_uptr_t));
-	BUILD_BUG_ON(sizeof_field(struct compat_siginfo, si_pid) !=
-		     sizeof_field(struct siginfo, si_pid));
+		BUILD_BUG_ON(offsetof(struct compat_siginfo, si_pid) !=
+			     offsetof(struct compat_siginfo, si_addr));
+		BUILD_BUG_ON(sizeof_field(struct compat_siginfo, si_pid) !=
+			     sizeof(compat_uptr_t));
+		BUILD_BUG_ON(sizeof_field(struct compat_siginfo, si_pid) !=
+			     sizeof_field(struct siginfo, si_pid));
 #endif
+	}
 }
 
 #if defined(CONFIG_SYSCTL)
@@ -5264,7 +5347,7 @@ void __init signals_init(void)
 {
 	siginfo_buildtime_checks();
 
-	sigqueue_cachep = KMEM_CACHE(sigqueue, SLAB_PANIC | SLAB_ACCOUNT);
+	__safec_init_sigqueue_cache();
 }
 
 #ifdef CONFIG_KGDB_KDB

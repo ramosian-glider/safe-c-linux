@@ -8,6 +8,10 @@
 
 typedef sockptr_t bpfptr_t;
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 static inline bool bpfptr_is_kernel(bpfptr_t bpfptr)
 {
 	return bpfptr.is_kernel;

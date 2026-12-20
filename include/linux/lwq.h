@@ -22,7 +22,7 @@ struct lwq_node {
 
 struct lwq {
 	spinlock_t		lock;
-	struct llist_node	*__safec_nullable ready;		/* entries to be dequeued */
+	struct llist_node	*_Unchecked __safec_nullable ready;		/* entries to be dequeued */
 	struct llist_head	new;		/* entries being enqueued */
 };
 
@@ -37,6 +37,11 @@ static inline void lwq_init(struct lwq *q)
 	init_llist_head(&q->new);
 }
 
+__unsafe static __always_inline bool lwq_ready_is_null(const struct lwq *q)
+{
+	return smp_load_acquire(&q->ready) == NULL;
+}
+
 /**
  * lwq_empty - test if lwq contains any entry
  * @q:	the lwq object
@@ -48,7 +53,7 @@ static inline void lwq_init(struct lwq *q)
 static inline bool lwq_empty(struct lwq *q)
 {
 	/* acquire ensures ordering wrt lwq_enqueue() */
-	return smp_load_acquire(&q->ready) == NULL && llist_empty(&q->new);
+	return lwq_ready_is_null(q) && llist_empty(&q->new);
 }
 
 struct llist_node *__safec_nullable __lwq_dequeue(struct lwq *q);
@@ -100,8 +105,15 @@ struct llist_node *__safec_nullable lwq_dequeue_all(struct lwq *q);
 static inline bool lwq_enqueue(struct lwq_node *n, struct lwq *q)
 {
 	/* acquire enqures ordering wrt lwq_dequeue */
-	return llist_add(&n->node, &q->new) &&
-		smp_load_acquire(&q->ready) == NULL;
+	return llist_add(&n->node, &q->new) && lwq_ready_is_null(q);
+}
+
+__unsafe static __always_inline bool
+__lwq_enqueue_batch_llist(struct llist_node *n, struct lwq *q)
+{
+	struct llist_node *e = n;
+
+	return llist_add_batch(llist_reverse_order(n), e, &q->new);
 }
 
 /**
@@ -115,10 +127,7 @@ static inline bool lwq_enqueue(struct lwq_node *n, struct lwq *q)
  */
 static inline bool lwq_enqueue_batch(struct llist_node *n, struct lwq *q)
 {
-	struct llist_node *e = n;
-
 	/* acquire enqures ordering wrt lwq_dequeue */
-	return llist_add_batch(llist_reverse_order(n), e, &q->new) &&
-		smp_load_acquire(&q->ready) == NULL;
+	return __lwq_enqueue_batch_llist(n, q) && lwq_ready_is_null(q);
 }
 #endif /* LWQ_H */

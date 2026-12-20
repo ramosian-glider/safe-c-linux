@@ -54,17 +54,56 @@ static void check_memory_type_self_snoop_errata(struct cpuinfo_x86 *c)
 	}
 }
 
-static bool ring3mwait_disabled __read_mostly;
+__unsafe static bool ring3mwait_disabled __read_mostly;
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline void
+intel_set_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_cap(c, bit);
+}
+
+__unsafe static __always_inline void
+intel_set_cpu_bug(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_bug(c, bit);
+}
+
+__unsafe static __always_inline void
+intel_write_misc_features_shadow(u64 val)
+{
+	this_cpu_write(msr_misc_features_shadow, val);
+}
+
+__unsafe static __always_inline u64
+intel_read_misc_features_shadow(void)
+{
+	return this_cpu_read(msr_misc_features_shadow);
+}
+
+__unsafe static __always_inline void
+intel_or_misc_features_shadow(unsigned long val)
+{
+	this_cpu_or(msr_misc_features_shadow, val);
+}
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static int __init ring3mwait_disable(char *__unused)
 {
-	ring3mwait_disabled = true;
+	__unsafe { ring3mwait_disabled = true; }
 	return 1;
 }
 __setup("ring3mwait=disable", ring3mwait_disable);
 
 static void probe_xeon_phi_r3mwait(struct cpuinfo_x86 *c)
 {
+	bool disabled;
+
 	/*
 	 * Ring 3 MONITOR/MWAIT feature cannot be detected without
 	 * cpu model and family comparison.
@@ -79,11 +118,12 @@ static void probe_xeon_phi_r3mwait(struct cpuinfo_x86 *c)
 		return;
 	}
 
-	if (ring3mwait_disabled)
+	__unsafe { disabled = ring3mwait_disabled; }
+	if (disabled)
 		return;
 
-	set_cpu_cap(c, X86_FEATURE_RING3MWAIT);
-	this_cpu_or(msr_misc_features_shadow,
+	intel_set_cpu_cap(c, X86_FEATURE_RING3MWAIT);
+	intel_or_misc_features_shadow(
 		    1UL << MSR_MISC_FEATURES_ENABLES_RING3MWAIT_BIT);
 
 	if (c == &boot_cpu_data)
@@ -294,11 +334,11 @@ static void early_init_intel(struct cpuinfo_x86 *c)
 	 * TSC but may not report it architecturally via 8000_0007.
 	 */
 	if (c->x86_power & (1 << 8)) {
-		set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
-		set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC);
+		intel_set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
+		intel_set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC);
 	} else if ((c->x86_vfm >= INTEL_P4_PRESCOTT && c->x86_vfm <= INTEL_P4_CEDARMILL) ||
 		   (c->x86_vfm >= INTEL_CORE_YONAH  && c->x86_vfm <= INTEL_IVYBRIDGE)) {
-		set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
+		intel_set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
 	}
 
 	/* Penwell and Cloverview have the TSC which doesn't sleep on S3 */
@@ -307,7 +347,7 @@ static void early_init_intel(struct cpuinfo_x86 *c)
 	case INTEL_ATOM_SALTWELL_TABLET:
 	case INTEL_ATOM_SILVERMONT_MID:
 	case INTEL_ATOM_AIRMONT_NP:
-		set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC_S3);
+		intel_set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC_S3);
 		break;
 	}
 
@@ -338,7 +378,7 @@ static void early_init_intel(struct cpuinfo_x86 *c)
 		rdmsrq(MSR_IA32_MISC_ENABLE, misc_enable);
 		if (misc_enable & MSR_IA32_MISC_ENABLE_FAST_STRING) {
 			/* X86_FEATURE_ERMS is set based on CPUID */
-			set_cpu_cap(c, X86_FEATURE_REP_GOOD);
+			intel_set_cpu_cap(c, X86_FEATURE_REP_GOOD);
 		} else {
 			pr_info("Disabled fast string operations\n");
 			setup_clear_cpu_cap(X86_FEATURE_REP_GOOD);
@@ -448,7 +488,7 @@ static void intel_workarounds(struct cpuinfo_x86 *c)
 	 */
 	if (forcepae) {
 		pr_warn("PAE forced!\n");
-		set_cpu_cap(c, X86_FEATURE_PAE);
+		intel_set_cpu_cap(c, X86_FEATURE_PAE);
 		add_taint(TAINT_CPU_OUT_OF_SPEC, LOCKDEP_NOW_UNRELIABLE);
 	}
 
@@ -472,7 +512,7 @@ static void intel_workarounds(struct cpuinfo_x86 *c)
 	 */
 	if (boot_cpu_has(X86_FEATURE_APIC) && c->x86_vfm == INTEL_PENTIUM_75 &&
 	    (c->x86_stepping < 0x6 || c->x86_stepping == 0xb))
-		set_cpu_bug(c, X86_BUG_11AP);
+		intel_set_cpu_bug(c, X86_BUG_11AP);
 
 #ifdef CONFIG_X86_INTEL_USERCOPY
 	/*
@@ -517,7 +557,7 @@ static void init_cpuid_fault(struct cpuinfo_x86 *c)
 
 	if (!rdmsrq_safe(MSR_PLATFORM_INFO, &msr)) {
 		if (msr & MSR_PLATFORM_INFO_CPUID_FAULT)
-			set_cpu_cap(c, X86_FEATURE_CPUID_FAULT);
+			intel_set_cpu_cap(c, X86_FEATURE_CPUID_FAULT);
 	}
 }
 
@@ -529,13 +569,13 @@ static void init_intel_misc_features(struct cpuinfo_x86 *c)
 		return;
 
 	/* Clear all MISC features */
-	this_cpu_write(msr_misc_features_shadow, 0);
+	intel_write_misc_features_shadow(0);
 
 	/* Check features and update capabilities and shadow control bits */
 	init_cpuid_fault(c);
 	probe_xeon_phi_r3mwait(c);
 
-	msr = this_cpu_read(msr_misc_features_shadow);
+	msr = intel_read_misc_features_shadow();
 	wrmsrq(MSR_MISC_FEATURES_ENABLES, msr);
 }
 
@@ -570,32 +610,32 @@ static void init_intel(struct cpuinfo_x86 *c)
 		unsigned eax = cpuid_eax(10);
 		/* Check for version and the number of counters */
 		if ((eax & 0xff) && (((eax>>8) & 0xff) > 1))
-			set_cpu_cap(c, X86_FEATURE_ARCH_PERFMON);
+			intel_set_cpu_cap(c, X86_FEATURE_ARCH_PERFMON);
 	}
 
 	if (cpu_has(c, X86_FEATURE_XMM2))
-		set_cpu_cap(c, X86_FEATURE_LFENCE_RDTSC);
+		intel_set_cpu_cap(c, X86_FEATURE_LFENCE_RDTSC);
 
 	if (boot_cpu_has(X86_FEATURE_DS)) {
 		u64 l;
 
 		rdmsrq(MSR_IA32_MISC_ENABLE, l);
 		if (!(l & MSR_IA32_MISC_ENABLE_BTS_UNAVAIL))
-			set_cpu_cap(c, X86_FEATURE_BTS);
+			intel_set_cpu_cap(c, X86_FEATURE_BTS);
 		if (!(l & MSR_IA32_MISC_ENABLE_PEBS_UNAVAIL))
-			set_cpu_cap(c, X86_FEATURE_PEBS);
+			intel_set_cpu_cap(c, X86_FEATURE_PEBS);
 	}
 
 	if (boot_cpu_has(X86_FEATURE_CLFLUSH) &&
 	    (c->x86_vfm == INTEL_CORE2_DUNNINGTON ||
 	     c->x86_vfm == INTEL_NEHALEM_EX ||
 	     c->x86_vfm == INTEL_WESTMERE_EX))
-		set_cpu_bug(c, X86_BUG_CLFLUSH_MONITOR);
+		intel_set_cpu_bug(c, X86_BUG_CLFLUSH_MONITOR);
 
 	if (boot_cpu_has(X86_FEATURE_MWAIT) &&
 	    (c->x86_vfm == INTEL_ATOM_GOLDMONT ||
 	     c->x86_vfm == INTEL_LUNARLAKE_M))
-		set_cpu_bug(c, X86_BUG_MONITOR);
+		intel_set_cpu_bug(c, X86_BUG_MONITOR);
 
 #ifdef CONFIG_X86_64
 	if (c->x86 == 15)
@@ -637,7 +677,7 @@ static void init_intel(struct cpuinfo_x86 *c)
 #endif
 
 	if (x86_match_cpu(zmm_exclusion_list))
-		set_cpu_cap(c, X86_FEATURE_PREFER_YMM);
+		intel_set_cpu_cap(c, X86_FEATURE_PREFER_YMM);
 
 	/* Work around errata */
 	srat_detect_node(c);
@@ -734,7 +774,7 @@ static void intel_tlb_lookup(const struct leaf_0x2_table *desc)
 
 static void intel_detect_tlb(struct cpuinfo_x86 *c)
 {
-	const struct leaf_0x2_table *desc;
+	const struct leaf_0x2_table *desc = NULL;
 	union leaf_0x2_regs regs;
 	u8 *ptr;
 
@@ -809,4 +849,12 @@ static const struct cpu_dev intel_cpu_dev = {
 	.c_x86_vendor	= X86_VENDOR_INTEL,
 };
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct cpu_dev *_Unchecked dev;
+} __cpu_dev_intel_cpu_dev __used __section(".x86_cpu_dev.init") = {
+	&intel_cpu_dev,
+};
+#else
 cpu_dev_register(intel_cpu_dev);
+#endif

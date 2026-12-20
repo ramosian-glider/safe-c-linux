@@ -201,7 +201,7 @@ static const struct ctl_table root_table[] = {
 		.mode = S_IFDIR|S_IRUGO|S_IXUGO,
 	},
 };
-static struct ctl_table_root sysctl_table_root = {
+__unsafe static struct ctl_table_root sysctl_table_root = {
 	.default_set.dir.header = {
 #ifdef __SAFE_C__
 		.count = 1,
@@ -218,7 +218,11 @@ static struct ctl_table_root sysctl_table_root = {
 	},
 };
 
-static DEFINE_SPINLOCK(sysctl_lock);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static spinlock_t sysctl_lock = __SPIN_LOCK_INITIALIZER(sysctl_lock);
+#else
+__unsafe static DEFINE_SPINLOCK(sysctl_lock);
+#endif
 
 static void drop_sysctl_table(struct ctl_table_header *header);
 static int sysctl_follow_link(struct ctl_table_header **phead,
@@ -2267,8 +2271,8 @@ int __init proc_sys_init(void)
 }
 
 struct sysctl_alias {
-	const char *__safec_nullable kernel_param;
-	const char *__safec_nullable sysctl_param;
+	const char *const _Static __safec_nullable kernel_param;
+	const char *const _Static __safec_nullable sysctl_param;
 };
 
 /*
@@ -2398,7 +2402,8 @@ static int process_sysctl_arg(char *param,
 				kasprintf(GFP_KERNEL, "sys/%s", p));
 	}
 	if (!path)
-		panic("%s: Failed to allocate path for %s\n", __func__, p);
+		panic("%s: Failed to allocate path for %s\n",
+		      (const char *__null_terminated)__func__, p);
 	__unsafe {
 		strreplace(__unsafe_forge_single(char *, path), '.', '/');
 	}
@@ -2546,7 +2551,8 @@ void do_sysctl_args(void)
 	command_line = saved_command_line ?
 		kstrdup(saved_command_line, GFP_KERNEL) : 0;
 	if (!command_line)
-		panic("%s: Failed to allocate copy of command line\n", __func__);
+		panic("%s: Failed to allocate copy of command line\n",
+		      (const char *__null_terminated)__func__);
 
 	__unsafe { proc_mnt_arg = (void *)&proc_mnt; }
 	parse_args("Setting sysctl args", command_line,
@@ -2557,7 +2563,8 @@ void do_sysctl_args(void)
 
 	command_line = kstrdup(saved_command_line, GFP_KERNEL);
 	if (!command_line)
-		panic("%s: Failed to allocate copy of command line\n", __func__);
+		panic("%s: Failed to allocate copy of command line\n",
+		      (const char *__null_terminated)__func__);
 
 	parse_args("Setting sysctl args", command_line,
 		   NULL, 0, -1, -1, &proc_mnt, process_sysctl_arg);

@@ -21,6 +21,7 @@ struct file_system_type;
 struct fs_context;
 struct file;
 struct path;
+struct vfsmount;
 
 enum mount_flags {
 	MNT_NOSUID	= 0x01,
@@ -54,19 +55,6 @@ enum mount_flags {
 	MNT_INTERNAL_FLAGS = MNT_INTERNAL | MNT_DOOMED |
 			     MNT_SYNC_UMOUNT | MNT_LOCKED | MNT_UMOUNT
 };
-
-struct vfsmount {
-	struct dentry *mnt_root;	/* root of the mounted tree */
-	struct super_block *mnt_sb;	/* pointer to superblock */
-	int mnt_flags;
-	const struct mnt_idmap *mnt_idmap;
-} __randomize_layout;
-
-static inline const struct mnt_idmap *mnt_idmap(const struct vfsmount *mnt)
-{
-	/* Pairs with smp_store_release() in do_idmap_mount(). */
-	return READ_ONCE(mnt->mnt_idmap);
-}
 
 extern int mnt_want_write(struct vfsmount *mnt);
 extern int mnt_want_write_file(struct file *file);
@@ -110,6 +98,23 @@ extern void kern_unmount_array(struct vfsmount *_Unchecked *__counted_by_or_null
 #else
 extern void kern_unmount_array(struct vfsmount *mnt[], unsigned int num);
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct vfsmount {
+	struct dentry *mnt_root;	/* root of the mounted tree */
+	struct super_block *mnt_sb;	/* pointer to superblock */
+	int mnt_flags;
+	const struct mnt_idmap *mnt_idmap;
+} __randomize_layout;
+
+static inline const struct mnt_idmap *mnt_idmap(const struct vfsmount *mnt)
+{
+	/* Pairs with smp_store_release() in do_idmap_mount(). */
+	return READ_ONCE(mnt->mnt_idmap);
+}
 
 extern int cifs_root_data(char **dev, char **opts);
 

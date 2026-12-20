@@ -84,21 +84,7 @@ struct module;
 struct ftrace_hash;
 struct ftrace_func_entry;
 
-#if defined(CONFIG_FUNCTION_TRACER) && defined(CONFIG_MODULES) && \
-	defined(CONFIG_DYNAMIC_FTRACE)
-int
-ftrace_mod_address_lookup(unsigned long addr, unsigned long *size,
-			  unsigned long *off, char **modname,
-			  const unsigned char **modbuildid, char *sym);
-#else
-static inline int
-ftrace_mod_address_lookup(unsigned long addr, unsigned long *size,
-			  unsigned long *off, char **modname,
-			  const unsigned char **modbuildid, char *sym)
-{
-	return 0;
-}
-#endif
+/* ftrace_mod_address_lookup() moved below under safe_c legacy mode. */
 
 #if defined(CONFIG_FUNCTION_TRACER) && defined(CONFIG_DYNAMIC_FTRACE)
 int ftrace_mod_get_kallsym(unsigned int symnum, unsigned long *value,
@@ -516,8 +502,7 @@ int unregister_ftrace_function(struct ftrace_ops *ops);
 extern void ftrace_stub(unsigned long a0, unsigned long a1,
 			struct ftrace_ops *op, struct ftrace_regs *fregs);
 
-
-int ftrace_lookup_symbols(const char **sorted_syms, size_t cnt, unsigned long *addrs);
+/* ftrace_lookup_symbols() moved below under safe_c legacy mode. */
 #else /* !CONFIG_FUNCTION_TRACER */
 /*
  * (un)register_ftrace_function must be a macro since the ops parameter
@@ -528,10 +513,6 @@ int ftrace_lookup_symbols(const char **sorted_syms, size_t cnt, unsigned long *a
 static inline void ftrace_kill(void) { }
 static inline void ftrace_free_init_mem(void) { }
 static inline void ftrace_free_mem(struct module *mod, void *start, void *end) { }
-static inline int ftrace_lookup_symbols(const char **sorted_syms, size_t cnt, unsigned long *addrs)
-{
-	return -EOPNOTSUPP;
-}
 #endif /* CONFIG_FUNCTION_TRACER */
 
 struct ftrace_func_entry {
@@ -1400,5 +1381,34 @@ static inline void  disable_trace_on_warning(void) { }
 unsigned long arch_syscall_addr(int nr);
 
 #endif /* CONFIG_FTRACE_SYSCALLS */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#if defined(CONFIG_FUNCTION_TRACER) && defined(CONFIG_MODULES) && \
+	defined(CONFIG_DYNAMIC_FTRACE)
+int
+ftrace_mod_address_lookup(unsigned long addr, unsigned long *size,
+			  unsigned long *off, char **modname,
+			  const unsigned char **modbuildid, char *sym);
+#else
+static inline int
+ftrace_mod_address_lookup(unsigned long addr, unsigned long *size,
+			  unsigned long *off, char **modname,
+			  const unsigned char **modbuildid, char *sym)
+{
+	return 0;
+}
+#endif
+
+#ifdef CONFIG_FUNCTION_TRACER
+int ftrace_lookup_symbols(const char **sorted_syms, size_t cnt, unsigned long *addrs);
+#else
+static inline int ftrace_lookup_symbols(const char **sorted_syms, size_t cnt, unsigned long *addrs)
+{
+	return -EOPNOTSUPP;
+}
+#endif
 
 #endif /* _LINUX_FTRACE_H */

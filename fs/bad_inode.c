@@ -34,10 +34,25 @@ static int bad_inode_create(const struct mnt_idmap *idmap,
 	return -EIO;
 }
 
+__unsafe static __always_inline struct dentry *_Static __safec_bad_dentry_eio(void)
+{
+	return ERR_PTR(-EIO);
+}
+
+__unsafe static __always_inline const char *_Static __safec_bad_link_eio(void)
+{
+	return __unsafe_forge_null_terminated(const char *, ERR_PTR(-EIO));
+}
+
+__unsafe static __always_inline struct posix_acl *_Static __safec_bad_acl_eio(void)
+{
+	return ERR_PTR(-EIO);
+}
+
 static struct dentry *bad_inode_lookup(struct inode *dir,
 			struct dentry *dentry, unsigned int flags)
 {
-	__unsafe { return ERR_PTR(-EIO); }
+	return __safec_bad_dentry_eio();
 }
 
 static int bad_inode_link (struct dentry *old_dentry, struct inode *dir,
@@ -61,7 +76,7 @@ static int bad_inode_symlink(const struct mnt_idmap *idmap,
 static struct dentry *bad_inode_mkdir(const struct mnt_idmap *idmap, struct inode *dir,
 				      struct dentry *dentry, umode_t mode)
 {
-	__unsafe { return ERR_PTR(-EIO); }
+	return __safec_bad_dentry_eio();
 }
 
 static int bad_inode_rmdir (struct inode *dir, struct dentry *dentry)
@@ -118,14 +133,12 @@ static const char *bad_inode_get_link(struct dentry *dentry,
 				      struct inode *inode,
 				      struct delayed_call *done)
 {
-	__unsafe {
-		return __unsafe_forge_null_terminated(const char *, ERR_PTR(-EIO));
-	}
+	return __safec_bad_link_eio();
 }
 
 static struct posix_acl *bad_inode_get_acl(struct inode *inode, int type, bool rcu)
 {
-	__unsafe { return ERR_PTR(-EIO); }
+	return __safec_bad_acl_eio();
 }
 
 static int bad_inode_fiemap(struct inode *inode,
@@ -206,15 +219,37 @@ static const struct inode_operations bad_inode_ops =
  *	on it to fail from this point on.
  */
  
-void make_bad_inode(struct inode *inode)
+__unsafe static __always_inline void __safec_bad_remove_inode_hash(struct inode *inode)
 {
 	remove_inode_hash(inode);
+}
+
+__unsafe static __always_inline bool __safec_is_bad_inode(const struct inode *inode)
+{
+	return inode->i_op == &bad_inode_ops;
+}
+
+__unsafe static __always_inline void __safec_bad_set_i_op(struct inode *inode,
+						      const struct inode_operations *ops)
+{
+	inode->i_op = ops;
+}
+
+__unsafe static __always_inline void __safec_bad_set_i_fop(struct inode *inode,
+						       const struct file_operations *fops)
+{
+	inode->i_fop = fops;
+}
+
+void make_bad_inode(struct inode *inode)
+{
+	__safec_bad_remove_inode_hash(inode);
 
 	inode->i_mode = S_IFREG;
 	simple_inode_init_ts(inode);
-	inode->i_op = &bad_inode_ops;	
+	__safec_bad_set_i_op(inode, &bad_inode_ops);
 	inode->i_opflags &= ~IOP_XATTR;
-	__unsafe { inode->i_fop = &bad_file_ops; }
+	__safec_bad_set_i_fop(inode, &bad_file_ops);
 }
 EXPORT_SYMBOL(make_bad_inode);
 
@@ -233,7 +268,7 @@ EXPORT_SYMBOL(make_bad_inode);
  
 bool is_bad_inode(struct inode *inode)
 {
-	return (inode->i_op == &bad_inode_ops);	
+	return __safec_is_bad_inode(inode);
 }
 
 EXPORT_SYMBOL(is_bad_inode);

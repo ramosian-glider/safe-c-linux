@@ -38,7 +38,7 @@ void entry_SYSRETL_compat_end(void);
 
 void x86_configure_nx(void);
 
-extern int reboot_force;
+__unsafe extern int reboot_force;
 
 long do_arch_prctl_64(struct task_struct *task, int option, unsigned long arg2);
 
