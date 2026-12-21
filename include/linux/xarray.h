@@ -334,7 +334,7 @@ struct xarray {
 };
 
 #define XARRAY_INIT(name, flags) {				\
-	.xa_lock = __SPIN_LOCK_UNLOCKED(name.xa_lock),		\
+	.xa_lock = __SPIN_LOCK_INITIALIZER(name.xa_lock),	\
 	.xa_flags = flags,					\
 	.xa_head = NULL,					\
 }

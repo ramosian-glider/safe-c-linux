@@ -41,7 +41,7 @@ typedef struct spinlock spinlock_t;
 #define __SPIN_LOCK_UNLOCKED(lockname) \
 	(spinlock_t) __SPIN_LOCK_INITIALIZER(lockname)
 
-#define DEFINE_SPINLOCK(x)	spinlock_t x = __SPIN_LOCK_UNLOCKED(x)
+#define DEFINE_SPINLOCK(x)	spinlock_t x = __SPIN_LOCK_INITIALIZER(x)
 
 #else /* !CONFIG_PREEMPT_RT */
 
@@ -68,8 +68,10 @@ typedef struct spinlock spinlock_t;
 		LOCAL_SPIN_DEP_MAP_INIT(name)			\
 	}
 
+#define __SPIN_LOCK_INITIALIZER(name) __SPIN_LOCK_UNLOCKED(name)
+
 #define DEFINE_SPINLOCK(name)					\
-	spinlock_t name = __SPIN_LOCK_UNLOCKED(name)
+	spinlock_t name = __SPIN_LOCK_INITIALIZER(name)
 
 #endif /* CONFIG_PREEMPT_RT */
 

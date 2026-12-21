@@ -275,7 +275,7 @@ struct maple_tree {
  *
  */
 #define MTREE_INIT(name, __flags) {					\
-	.ma_lock = __SPIN_LOCK_UNLOCKED((name).ma_lock),		\
+	.ma_lock = __SPIN_LOCK_INITIALIZER((name).ma_lock),		\
 	.ma_flags = __flags,						\
 	.ma_root = NULL,						\
 }

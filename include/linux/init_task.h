@@ -37,7 +37,7 @@ extern void __init safec_init_cred_groups(void);
 
 #ifndef CONFIG_VIRT_CPU_ACCOUNTING_NATIVE
 #define INIT_PREV_CPUTIME(x)	.prev_cputime = {			\
-	.lock = __RAW_SPIN_LOCK_UNLOCKED(x.prev_cputime.lock),		\
+	.lock = __RAW_SPIN_LOCK_INITIALIZER(x.prev_cputime.lock),	\
 },
 #else
 #define INIT_PREV_CPUTIME(x)

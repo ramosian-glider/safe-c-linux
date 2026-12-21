@@ -814,7 +814,7 @@ static __always_inline void write_seqcount_latch_end(seqcount_latch_t *s)
 #define __SEQLOCK_UNLOCKED(lockname)					\
 	{								\
 		.seqcount = SEQCNT_SPINLOCK_ZERO(lockname, &(lockname).lock), \
-		.lock =	__SPIN_LOCK_UNLOCKED(lockname)			\
+		.lock =	__SPIN_LOCK_INITIALIZER(lockname)		\
 	}
 
 /**

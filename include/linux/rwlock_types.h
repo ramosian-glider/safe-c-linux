@@ -37,19 +37,22 @@ typedef struct rwlock rwlock_t;
 #define RWLOCK_MAGIC		0xdeaf1eed
 
 #ifdef CONFIG_DEBUG_SPINLOCK
-#define __RW_LOCK_UNLOCKED(lockname)					\
-	(rwlock_t)	{	.raw_lock = __ARCH_RW_LOCK_UNLOCKED,	\
-				.magic = RWLOCK_MAGIC,			\
-				.owner = SPINLOCK_OWNER_INIT,		\
-				.owner_cpu = -1,			\
-				RW_DEP_MAP_INIT(lockname) }
+#define __RW_LOCK_INITIALIZER(lockname)					\
+	{	.raw_lock = __ARCH_RW_LOCK_UNLOCKED,			\
+		.magic = RWLOCK_MAGIC,					\
+		.owner = SPINLOCK_OWNER_INIT,				\
+		.owner_cpu = -1,					\
+		RW_DEP_MAP_INIT(lockname) }
 #else
-#define __RW_LOCK_UNLOCKED(lockname) \
-	(rwlock_t)	{	.raw_lock = __ARCH_RW_LOCK_UNLOCKED,	\
-				RW_DEP_MAP_INIT(lockname) }
+#define __RW_LOCK_INITIALIZER(lockname)					\
+	{	.raw_lock = __ARCH_RW_LOCK_UNLOCKED,			\
+		RW_DEP_MAP_INIT(lockname) }
 #endif
 
-#define DEFINE_RWLOCK(x)	rwlock_t x = __RW_LOCK_UNLOCKED(x)
+#define __RW_LOCK_UNLOCKED(lockname)					\
+	(rwlock_t) __RW_LOCK_INITIALIZER(lockname)
+
+#define DEFINE_RWLOCK(x)	rwlock_t x = __RW_LOCK_INITIALIZER(x)
 
 #else /* !CONFIG_PREEMPT_RT */
 
@@ -70,10 +73,11 @@ typedef struct rwlock rwlock_t;
 	RW_DEP_MAP_INIT(name)						\
 }
 
+#define __RW_LOCK_INITIALIZER(name) __RWLOCK_RT_INITIALIZER(name)
 #define __RW_LOCK_UNLOCKED(name) __RWLOCK_RT_INITIALIZER(name)
 
 #define DEFINE_RWLOCK(name)						\
-	rwlock_t name = __RW_LOCK_UNLOCKED(name)
+	rwlock_t name = __RW_LOCK_INITIALIZER(name)
 
 #endif /* CONFIG_PREEMPT_RT */
 

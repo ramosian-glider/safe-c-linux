@@ -54,7 +54,7 @@ struct task_struct;
 	struct wait_queue_entry name = __WAITQUEUE_INITIALIZER(name, tsk)
 
 #define __WAIT_QUEUE_HEAD_INITIALIZER(name) {					\
-	.lock		= __SPIN_LOCK_UNLOCKED(name.lock),			\
+	.lock		= __SPIN_LOCK_INITIALIZER(name.lock),			\
 	.head		= LIST_HEAD_INIT(name.head) }
 
 #define DECLARE_WAIT_QUEUE_HEAD(name) \

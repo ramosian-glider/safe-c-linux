@@ -22,11 +22,7 @@ volatile unsigned long cmos_lock;
 EXPORT_SYMBOL(cmos_lock);
 #endif /* CONFIG_X86_32 */
 
-#ifndef CONFIG_PREEMPT_RT
-__unsafe spinlock_t rtc_lock = __SPIN_LOCK_INITIALIZER(rtc_lock);
-#else
 __unsafe DEFINE_SPINLOCK(rtc_lock);
-#endif
 EXPORT_SYMBOL(rtc_lock);
 
 /*

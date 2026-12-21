@@ -31,7 +31,7 @@ struct semaphore {
 
 #define __SEMAPHORE_INITIALIZER(name, n)				\
 {									\
-	.lock		= __RAW_SPIN_LOCK_UNLOCKED((name).lock),	\
+	.lock		= __RAW_SPIN_LOCK_INITIALIZER((name).lock),	\
 	.count		= n,						\
 	.first_waiter	= NULL						\
 	__LAST_HOLDER_SEMAPHORE_INITIALIZER				\

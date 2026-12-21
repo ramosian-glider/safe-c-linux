@@ -38,11 +38,7 @@
  */
 
 
-#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
-__unsafe spinlock_t dma_spin_lock = __SPIN_LOCK_INITIALIZER(dma_spin_lock);
-#else
 __unsafe DEFINE_SPINLOCK(dma_spin_lock);
-#endif
 
 /*
  *	If our port doesn't define this it has no PC like DMA

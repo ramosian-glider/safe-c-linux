@@ -73,6 +73,6 @@ typedef struct raw_spinlock raw_spinlock_t;
 #define __RAW_SPIN_LOCK_UNLOCKED(lockname)	\
 	(raw_spinlock_t) __RAW_SPIN_LOCK_INITIALIZER(lockname)
 
-#define DEFINE_RAW_SPINLOCK(x)  raw_spinlock_t x = __RAW_SPIN_LOCK_UNLOCKED(x)
+#define DEFINE_RAW_SPINLOCK(x)  raw_spinlock_t x = __RAW_SPIN_LOCK_INITIALIZER(x)
 
 #endif /* __LINUX_SPINLOCK_TYPES_RAW_H */

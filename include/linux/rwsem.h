@@ -105,7 +105,7 @@ static inline void rwsem_assert_held_write_nolockdep(const struct rw_semaphore *
 	{ __RWSEM_COUNT_INIT(name),				\
 	  .owner = ATOMIC_LONG_INIT(0),				\
 	  __RWSEM_OPT_INIT(name)				\
-	  .wait_lock = __RAW_SPIN_LOCK_UNLOCKED(name.wait_lock),\
+	  .wait_lock = __RAW_SPIN_LOCK_INITIALIZER(name.wait_lock),\
 	  .first_waiter = NULL,					\
 	  __RWSEM_DEBUG_INIT(name)				\
 	  __RWSEM_DEP_MAP_INIT(name) }

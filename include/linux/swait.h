@@ -59,7 +59,7 @@ struct swait_queue {
 	struct swait_queue name = __SWAITQUEUE_INITIALIZER(name)
 
 #define __SWAIT_QUEUE_HEAD_INITIALIZER(name) {				\
-	.lock		= __RAW_SPIN_LOCK_UNLOCKED(name.lock),		\
+	.lock		= __RAW_SPIN_LOCK_INITIALIZER(name.lock),		\
 	.task_list	= LIST_HEAD_INIT((name).task_list),		\
 }
 

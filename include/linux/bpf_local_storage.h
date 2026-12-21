@@ -139,7 +139,7 @@ struct bpf_local_storage_cache {
 
 #define DEFINE_BPF_STORAGE_CACHE(name)				\
 static struct bpf_local_storage_cache name = {			\
-	.idx_lock = __SPIN_LOCK_UNLOCKED(name.idx_lock),	\
+	.idx_lock = __SPIN_LOCK_INITIALIZER(name.idx_lock),	\
 }
 
 /* Helper functions for bpf_local_storage */
