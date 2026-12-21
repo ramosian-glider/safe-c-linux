@@ -33,22 +33,91 @@ static int check_effect_access(struct ff_device *ff, int effect_id,
 	return 0;
 }
 
-#ifdef __SAFE_C__
-static inline struct ff_effect *__bidi_indexable
+__unsafe static inline struct ff_effect *__bidi_indexable
 ff_effects_arr(struct ff_device *ff)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct ff_effect *,
-			ff->effects,
-			(size_t)ff->max_effects * sizeof(*ff->effects));
-	}
+	return __unsafe_forge_bidi_indexable(struct ff_effect *,
+		ff->effects,
+		(size_t)ff->max_effects * sizeof(*ff->effects));
 }
-#else
-static inline struct ff_effect *ff_effects_arr(struct ff_device *ff)
+
+static __always_inline struct ff_device *__safec_nullable
+ff_dev(struct input_dev *dev)
 {
-	return ff->effects;
+	__unsafe { return dev->ff; }
 }
-#endif
+
+__unsafe static __always_inline struct ff_device *__single _Owned __safec_nullable
+ff_alloc_dev(unsigned int max_effects)
+{
+	size_t sz = struct_size((struct ff_device *)NULL, effect_owners, max_effects);
+	void *__single raw = kcalloc(1, sz, GFP_KERNEL);
+	struct ff_device *__bidi_indexable ff;
+
+	if (!raw)
+		return NULL;
+
+	ff = __unsafe_forge_bidi_indexable(struct ff_device *, raw, sz);
+	ff->max_effects = max_effects;
+	return ff;
+}
+
+__unsafe static __always_inline int
+ff_alloc_effects(struct ff_device *ff, unsigned int max_effects)
+{
+	ff->effects = kcalloc(max_effects, sizeof(*ff->effects), GFP_KERNEL);
+	return ff->effects ? 0 : -ENOMEM;
+}
+
+__unsafe static __always_inline void
+ff_attach_dev(struct input_dev *dev, struct ff_device *__single _Owned ff)
+{
+	dev->ff = ff;
+}
+
+__unsafe static __always_inline int
+ff_do_upload(struct input_dev *dev, struct ff_effect *effect, int old_id)
+{
+	struct ff_device *ff = ff_dev(dev);
+	struct ff_effect *__safec_nullable old;
+
+	if (!ff)
+		return -ENOSYS;
+
+	old = old_id >= 0 ? &ff_effects_arr(ff)[old_id] : NULL;
+	return ff->upload(dev, effect, old);
+}
+
+static __always_inline void
+ff_do_playback(struct input_dev *dev, int effect_id, int value)
+{
+	struct ff_device *ff = ff_dev(dev);
+
+	if (ff)
+		ff->playback(dev, effect_id, value);
+}
+
+static __always_inline int
+ff_do_erase(struct input_dev *dev, int effect_id)
+{
+	struct ff_device *ff = ff_dev(dev);
+
+	return ff ? ff->erase(dev, effect_id) : -ENOSYS;
+}
+
+__unsafe static __always_inline void
+ff_free_raw(struct ff_device *_Owned ff)
+{
+	kfree(ff);
+}
+
+__unsafe static __always_inline void
+ff_free_dev(struct ff_device *ff)
+{
+	kfree(ff->private);
+	kfree(ff->effects);
+	kfree(ff);
+}
 
 /*
  * Checks whether 2 effects can be combined together
@@ -112,8 +181,9 @@ static int compat_effect(struct ff_device *ff, struct ff_effect *effect)
 int input_ff_upload(struct input_dev *dev, struct ff_effect *effect,
 		    struct file *file)
 {
-	struct ff_device *ff = dev->ff;
-	struct ff_effect *old;
+	struct ff_device *ff = ff_dev(dev);
+	struct ff_effect *__safec_nullable old;
+	int old_id = -1;
 	int error;
 	int id;
 
@@ -158,15 +228,17 @@ int input_ff_upload(struct input_dev *dev, struct ff_effect *effect,
 			return error;
 	}
 
-	guard(mutex)(&ff->mutex);
+	mutex_lock(&ff->mutex);
 
 	if (effect->id == -1) {
 		for (id = 0; id < ff->max_effects; id++)
 			if (!ff->effect_owners[id])
 				break;
 
-		if (id >= ff->max_effects)
-			return -ENOSPC;
+		if (id >= ff->max_effects) {
+			error = -ENOSPC;
+			goto out_unlock;
+		}
 
 		effect->id = id;
 		old = NULL;
@@ -176,24 +248,37 @@ int input_ff_upload(struct input_dev *dev, struct ff_effect *effect,
 
 		error = check_effect_access(ff, id, file);
 		if (error)
-			return error;
+			goto out_unlock;
 
 		old = &ff_effects_arr(ff)[id];
 
-		if (!check_effects_compatible(effect, old))
-			return -EINVAL;
+		if (!check_effects_compatible(effect, old)) {
+			error = -EINVAL;
+			goto out_unlock;
+		}
+		old_id = id;
 	}
 
-	__unsafe { error = ff->upload(dev, effect, old); }
+	error = ff_do_upload(dev, effect, old_id);
 	if (error)
-		return error;
+		goto out_unlock;
 
-	scoped_guard(spinlock_irq, &dev->event_lock) {
-		ff_effects_arr(ff)[id] = *effect;
-		ff->effect_owners[id] = file;
+	ff = ff_dev(dev);
+	if (!ff) {
+		error = -ENODEV;
+		goto out_unlock;
 	}
 
-	return 0;
+	spin_lock_irq(&dev->event_lock);
+	__unsafe { ff_effects_arr(ff)[id] = *effect; }
+	ff->effect_owners[id] = file;
+	spin_unlock_irq(&dev->event_lock);
+
+out_unlock:
+	ff = ff_dev(dev);
+	if (ff)
+		mutex_unlock(&ff->mutex);
+	return error;
 }
 EXPORT_SYMBOL_GPL(input_ff_upload);
 
@@ -204,7 +289,7 @@ EXPORT_SYMBOL_GPL(input_ff_upload);
 static int erase_effect(struct input_dev *dev, int effect_id,
 			struct file *file)
 {
-	struct ff_device *ff = dev->ff;
+	struct ff_device *ff = ff_dev(dev);
 	int error;
 
 	if (!ff)
@@ -214,16 +299,25 @@ static int erase_effect(struct input_dev *dev, int effect_id,
 	if (error)
 		return error;
 
-	scoped_guard(spinlock_irq, &dev->event_lock) {
-		ff->playback(dev, effect_id, 0);
+	spin_lock_irq(&dev->event_lock);
+	ff_do_playback(dev, effect_id, 0);
+	ff = ff_dev(dev);
+	if (ff)
 		__unsafe { ff->effect_owners[effect_id] = NULL; }
-	}
+	spin_unlock_irq(&dev->event_lock);
+
+	ff = ff_dev(dev);
+	if (!ff)
+		return -ENODEV;
 
 	if (ff->erase) {
-		error = ff->erase(dev, effect_id);
+		error = ff_do_erase(dev, effect_id);
 		if (error) {
-			scoped_guard(spinlock_irq, &dev->event_lock)
+			spin_lock_irq(&dev->event_lock);
+			ff = ff_dev(dev);
+			if (ff)
 				ff->effect_owners[effect_id] = file;
+			spin_unlock_irq(&dev->event_lock);
 
 			return error;
 		}
@@ -244,7 +338,8 @@ static int erase_effect(struct input_dev *dev, int effect_id,
  */
 int input_ff_erase(struct input_dev *dev, int effect_id, struct file *file)
 {
-	struct ff_device *ff = dev->ff;
+	struct ff_device *ff = ff_dev(dev);
+	int error;
 
 	if (!test_bit(EV_FF, dev->evbit))
 		return -ENOSYS;
@@ -252,8 +347,13 @@ int input_ff_erase(struct input_dev *dev, int effect_id, struct file *file)
 	if (!ff)
 		return -ENODEV;
 
-	guard(mutex)(&ff->mutex);
-	return erase_effect(dev, effect_id, file);
+	mutex_lock(&ff->mutex);
+	error = erase_effect(dev, effect_id, file);
+	ff = ff_dev(dev);
+	if (ff)
+		mutex_unlock(&ff->mutex);
+
+	return error;
 }
 EXPORT_SYMBOL_GPL(input_ff_erase);
 
@@ -268,7 +368,7 @@ EXPORT_SYMBOL_GPL(input_ff_erase);
  */
 int input_ff_flush(struct input_dev *dev, struct file *file)
 {
-	struct ff_device *ff = dev->ff;
+	struct ff_device *ff = ff_dev(dev);
 	int i;
 
 	if (!ff)
@@ -276,10 +376,18 @@ int input_ff_flush(struct input_dev *dev, struct file *file)
 
 	dev_dbg(&dev->dev, "flushing now\n");
 
-	guard(mutex)(&ff->mutex);
+	mutex_lock(&ff->mutex);
 
-	for (i = 0; i < ff->max_effects; i++)
+	for (i = 0; ; i++) {
+		ff = ff_dev(dev);
+		if (!ff || i >= ff->max_effects)
+			break;
 		erase_effect(dev, i, file);
+	}
+
+	ff = ff_dev(dev);
+	if (ff)
+		mutex_unlock(&ff->mutex);
 
 	return 0;
 }
@@ -295,7 +403,7 @@ EXPORT_SYMBOL_GPL(input_ff_flush);
 int input_ff_event(struct input_dev *dev, unsigned int type,
 		   unsigned int code, int value)
 {
-	struct ff_device *ff = dev->ff;
+	struct ff_device *ff = ff_dev(dev);
 
 	if (type != EV_FF || !ff)
 		return 0;
@@ -338,6 +446,7 @@ EXPORT_SYMBOL_GPL(input_ff_event);
  */
 int input_ff_create(struct input_dev *dev, unsigned int max_effects)
 {
+	struct ff_device *__single _Owned ff;
 	int i;
 
 	if (!max_effects) {
@@ -350,16 +459,15 @@ int input_ff_create(struct input_dev *dev, unsigned int max_effects)
 		return -EINVAL;
 	}
 
-	struct ff_device *ff __free(kfree) =
-		kzalloc_flex(*ff, effect_owners, max_effects);
+	ff = ff_alloc_dev(max_effects);
 	if (!ff)
 		return -ENOMEM;
 
-	ff->effects = kzalloc_objs(*ff->effects, max_effects);
-	if (!ff->effects)
+	if (ff_alloc_effects(ff, max_effects)) {
+		ff_free_raw(ff);
 		return -ENOMEM;
+	}
 
-	ff->max_effects = max_effects;
 	__unsafe { mutex_init(&ff->mutex); }
 
 	dev->flush = input_ff_flush;
@@ -374,7 +482,7 @@ int input_ff_create(struct input_dev *dev, unsigned int max_effects)
 	if (test_bit(FF_PERIODIC, ff->ffbit))
 		__set_bit(FF_RUMBLE, dev->ffbit);
 
-	dev->ff = no_free_ptr(ff);
+	ff_attach_dev(dev, ff);
 
 	return 0;
 }
@@ -390,15 +498,13 @@ EXPORT_SYMBOL_GPL(input_ff_create);
  */
 void input_ff_destroy(struct input_dev *dev)
 {
-	struct ff_device *ff = dev->ff;
+	struct ff_device *ff = ff_dev(dev);
 
 	__clear_bit(EV_FF, dev->evbit);
 	if (ff) {
 		if (ff->destroy)
 			ff->destroy(ff);
-		kfree(ff->private);
-		kfree(ff->effects);
-		kfree(ff);
+		ff_free_dev(ff);
 		__unsafe { dev->ff = NULL; }
 	}
 }

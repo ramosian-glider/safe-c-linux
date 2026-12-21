@@ -15,22 +15,7 @@
 #define PIPE_PREALLOC_MAX	8	/* max pages in prealloc pool */
 #define PIPE_PREALLOC_KEEP	2	/* keep at least this many after trim */
 
-/**
- *	struct pipe_buffer - a linux kernel pipe buffer
- *	@page: the page containing the data for the pipe buffer
- *	@offset: offset of data inside the @page
- *	@len: length of data inside the @page
- *	@ops: operations associated with this buffer. See @pipe_buf_operations.
- *	@flags: pipe buffer flags. See above.
- *	@private: private data owned by the ops.
- **/
-struct pipe_buffer {
-	struct page *page;
-	unsigned int offset, len;
-	const struct pipe_buf_operations *__safec_nullable ops;
-	unsigned int flags;
-	unsigned long private;
-};
+struct pipe_buffer;
 
 /*
  * Really only alpha needs 32-bit fields, but
@@ -69,7 +54,7 @@ union pipe_index {
  * and trimmed down to PIPE_PREALLOC_KEEP after a write completes.
  */
 struct anon_pipe_prealloc {
-	struct page *pages[PIPE_PREALLOC_MAX];
+	struct page *_Unchecked pages[PIPE_PREALLOC_MAX];
 
 	unsigned int __data_racy count;
 };
@@ -116,12 +101,12 @@ struct pipe_inode_info {
 	bool note_loss;
 #endif
 	struct anon_pipe_prealloc prealloc;
-	struct fasync_struct *fasync_readers;
-	struct fasync_struct *fasync_writers;
-	struct pipe_buffer *bufs;
-	struct user_struct *user;
+	struct fasync_struct *_Unchecked fasync_readers;
+	struct fasync_struct *_Unchecked fasync_writers;
+	struct pipe_buffer *_Unchecked bufs;
+	struct user_struct *_Unchecked user;
 #ifdef CONFIG_WATCH_QUEUE
-	struct watch_queue *__safec_nullable watch_queue;
+	struct watch_queue *_Unchecked __safec_nullable watch_queue;
 #endif
 };
 
@@ -222,6 +207,61 @@ static inline unsigned int pipe_buf_usage(const struct pipe_inode_info *pipe)
 	return pipe_occupancy(pipe->head, pipe->tail);
 }
 
+/* Differs from PIPE_BUF in that PIPE_SIZE is the length of the actual
+   memory allocation, whereas PIPE_BUF makes atomicity guarantees.  */
+#define PIPE_SIZE		PAGE_SIZE
+
+/* Pipe lock and unlock operations */
+void pipe_lock(struct pipe_inode_info *);
+void pipe_unlock(struct pipe_inode_info *);
+void pipe_double_lock(struct pipe_inode_info *, struct pipe_inode_info *);
+
+/* Wait for a pipe to be readable/writable while dropping the pipe lock */
+void pipe_wait_readable(struct pipe_inode_info *);
+void pipe_wait_writable(struct pipe_inode_info *);
+
+struct pipe_inode_info *_Owned __safec_nullable alloc_pipe_info(void);
+void free_pipe_info(struct pipe_inode_info *);
+
+/* Generic pipe buffer ops functions */
+bool generic_pipe_buf_get(struct pipe_inode_info *, struct pipe_buffer *);
+void generic_pipe_buf_release(struct pipe_inode_info *, struct pipe_buffer *);
+
+unsigned long account_pipe_buffers(struct user_struct *user,
+				   unsigned long old, unsigned long new);
+bool too_many_pipe_buffers_soft(unsigned long user_bufs);
+bool too_many_pipe_buffers_hard(unsigned long user_bufs);
+bool pipe_is_unprivileged_user(void);
+
+/* for F_SETPIPE_SZ and F_GETPIPE_SZ */
+int pipe_resize_ring(struct pipe_inode_info *pipe, unsigned int nr_slots);
+long pipe_fcntl(struct file *, unsigned int, unsigned int arg);
+struct pipe_inode_info *__safec_nullable get_pipe_info(struct file *file, bool for_splice);
+
+unsigned int round_pipe_size(unsigned int size);
+int create_pipe_files(struct file *_Unchecked *__safec_counted_by(2), int);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ *	struct pipe_buffer - a linux kernel pipe buffer
+ *	@page: the page containing the data for the pipe buffer
+ *	@offset: offset of data inside the @page
+ *	@len: length of data inside the @page
+ *	@ops: operations associated with this buffer. See @pipe_buf_operations.
+ *	@flags: pipe buffer flags. See above.
+ *	@private: private data owned by the ops.
+ **/
+struct pipe_buffer {
+	struct page *page;
+	unsigned int offset, len;
+	const struct pipe_buf_operations *__safec_nullable ops;
+	unsigned int flags;
+	unsigned long private;
+};
+
 /**
  * pipe_buf - Return the pipe buffer for the specified slot in the pipe ring
  * @pipe: The pipe to access
@@ -299,39 +339,5 @@ static inline int pipe_buf_confirm(struct pipe_inode_info *pipe,
 		return 0;
 	return ops->confirm(pipe, buf);
 }
-
-/* Differs from PIPE_BUF in that PIPE_SIZE is the length of the actual
-   memory allocation, whereas PIPE_BUF makes atomicity guarantees.  */
-#define PIPE_SIZE		PAGE_SIZE
-
-/* Pipe lock and unlock operations */
-void pipe_lock(struct pipe_inode_info *);
-void pipe_unlock(struct pipe_inode_info *);
-void pipe_double_lock(struct pipe_inode_info *, struct pipe_inode_info *);
-
-/* Wait for a pipe to be readable/writable while dropping the pipe lock */
-void pipe_wait_readable(struct pipe_inode_info *);
-void pipe_wait_writable(struct pipe_inode_info *);
-
-struct pipe_inode_info *__safec_nullable alloc_pipe_info(void);
-void free_pipe_info(struct pipe_inode_info *);
-
-/* Generic pipe buffer ops functions */
-bool generic_pipe_buf_get(struct pipe_inode_info *, struct pipe_buffer *);
-void generic_pipe_buf_release(struct pipe_inode_info *, struct pipe_buffer *);
-
-unsigned long account_pipe_buffers(struct user_struct *user,
-				   unsigned long old, unsigned long new);
-bool too_many_pipe_buffers_soft(unsigned long user_bufs);
-bool too_many_pipe_buffers_hard(unsigned long user_bufs);
-bool pipe_is_unprivileged_user(void);
-
-/* for F_SETPIPE_SZ and F_GETPIPE_SZ */
-int pipe_resize_ring(struct pipe_inode_info *pipe, unsigned int nr_slots);
-long pipe_fcntl(struct file *, unsigned int, unsigned int arg);
-struct pipe_inode_info *__safec_nullable get_pipe_info(struct file *file, bool for_splice);
-
-int create_pipe_files(struct file **, int);
-unsigned int round_pipe_size(unsigned int size);
 
 #endif

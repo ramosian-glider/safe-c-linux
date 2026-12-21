@@ -26,17 +26,29 @@
 
 #undef CYTP_DEBUG_VERBOSE  /* define this and DEBUG for more verbose dump */
 
-#ifdef __SAFE_C__
-static inline struct cytp_data *__single cytp_priv(struct psmouse *psmouse)
-{
-	__unsafe { return psmouse->private; }
-}
-#else
-static inline struct cytp_data *cytp_priv(struct psmouse *psmouse)
+__unsafe static inline struct cytp_data *cytp_priv(struct psmouse *psmouse)
 {
 	return psmouse->private;
 }
-#endif
+
+static inline struct input_dev *cypress_dev(struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->dev; }
+}
+
+static inline void cypress_free_priv(struct psmouse *psmouse)
+{
+	__unsafe {
+		kfree(psmouse->private);
+		psmouse->private = NULL;
+	}
+}
+
+__unsafe static __always_inline void
+cypress_take_priv(struct psmouse *psmouse, struct cytp_data *_Owned cytp)
+{
+	psmouse->private = cytp;
+}
 
 static void cypress_set_packet_size(struct psmouse *psmouse, unsigned int n)
 {
@@ -69,11 +81,10 @@ static int cypress_ps2_sendbyte(struct psmouse *psmouse, u8 cmd)
 
 static int cypress_ps2_ext_cmd(struct psmouse *psmouse, u8 prefix, u8 nibble)
 {
-	struct ps2dev *ps2dev = &psmouse->ps2dev;
 	int tries = CYTP_PS2_CMD_TRIES;
 	int rc;
 
-	ps2_begin_command(ps2dev);
+	ps2_begin_command(&psmouse->ps2dev);
 
 	do {
 		/*
@@ -98,9 +109,15 @@ static int cypress_ps2_ext_cmd(struct psmouse *psmouse, u8 prefix, u8 nibble)
 		}
 	} while (--tries > 0);
 
-	ps2_end_command(ps2dev);
+	ps2_end_command(&psmouse->ps2dev);
 
 	return rc;
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+cypress_cmd_param(u8 *param)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, param, 3);
 }
 
 static bool cypress_verify_cmd_state(struct psmouse *psmouse, u8 cmd, u8 *param_in)
@@ -108,13 +125,7 @@ static bool cypress_verify_cmd_state(struct psmouse *psmouse, u8 cmd, u8 *param_
 	bool rate_match = false;
 	bool resolution_match = false;
 	int i;
-#ifdef __SAFE_C__
-	u8 *__bidi_indexable param;
-
-	__unsafe { param = __unsafe_forge_bidi_indexable(u8 *, param_in, 3); }
-#else
-	u8 *param = param_in;
-#endif
+	u8 *__bidi_indexable param = cypress_cmd_param(param_in);
 
 	/* callers will do further checking. */
 	if (cmd == CYTP_CMD_READ_CYPRESS_ID ||
@@ -196,7 +207,7 @@ int cypress_detect(struct psmouse *psmouse, bool set_properties)
 
 static int cypress_read_fw_version(struct psmouse *psmouse)
 {
-	struct cytp_data *cytp = cytp_priv(psmouse);
+	struct cytp_data *cytp;
 	u8 param[3];
 
 	if (cypress_send_ext_cmd(psmouse, CYTP_CMD_READ_CYPRESS_ID, param))
@@ -206,6 +217,7 @@ static int cypress_read_fw_version(struct psmouse *psmouse)
 	if (param[0] != 0x33 || param[1] != 0xCC)
 		return -ENODEV;
 
+	cytp = cytp_priv(psmouse);
 	cytp->fw_version = param[2] & FW_VERSION_MASX;
 	cytp->tp_metrics_supported = (param[2] & TP_METRICS_MASK) ? 1 : 0;
 
@@ -243,11 +255,14 @@ static int cypress_read_tp_metrics(struct psmouse *psmouse)
 
 	memset(param, 0, sizeof(param));
 	if (cypress_send_ext_cmd(psmouse, CYTP_CMD_READ_TP_METRICS, param) == 0) {
+		cytp = cytp_priv(psmouse);
 		/* Update trackpad parameters. */
 		cytp->tp_max_abs_x = (param[1] << 8) | param[0];
 		cytp->tp_max_abs_y = (param[3] << 8) | param[2];
 		cytp->tp_min_pressure = param[4];
 		cytp->tp_max_pressure = param[5];
+	} else {
+		cytp = cytp_priv(psmouse);
 	}
 
 	if (!cytp->tp_max_pressure ||
@@ -313,7 +328,7 @@ static int cypress_query_hardware(struct psmouse *psmouse)
 
 static int cypress_set_absolute_mode(struct psmouse *psmouse)
 {
-	struct cytp_data *cytp = cytp_priv(psmouse);
+	struct cytp_data *cytp;
 	u8 param[3];
 	int error;
 
@@ -322,6 +337,7 @@ static int cypress_set_absolute_mode(struct psmouse *psmouse)
 	if (error)
 		return error;
 
+	cytp = cytp_priv(psmouse);
 	cytp->mode = (cytp->mode & ~CYTP_BIT_ABS_REL_MASK)
 			| CYTP_BIT_ABS_PRESSURE;
 	cypress_set_packet_size(psmouse, 5);
@@ -342,24 +358,30 @@ static void cypress_reset(struct psmouse *psmouse)
 	psmouse_reset(psmouse);
 }
 
-static int cypress_set_input_params(struct input_dev *input,
-				    struct cytp_data *cytp)
+static int cypress_set_input_params(struct psmouse *psmouse)
 {
+	struct cytp_data *cytp = cytp_priv(psmouse);
+	int res_x = cytp->tp_res_x;
+	int res_y = cytp->tp_res_y;
+	int max_x = cytp->tp_max_abs_x;
+	int max_y = cytp->tp_max_abs_y;
+	int min_p = cytp->tp_min_pressure;
+	int max_p = cytp->tp_max_pressure;
+	struct input_dev *input = cypress_dev(psmouse);
 	int error;
 
-	if (!cytp->tp_res_x || !cytp->tp_res_y)
+	if (!res_x || !res_y)
 		return -EINVAL;
 
 	__set_bit(EV_ABS, input->evbit);
-	input_set_abs_params(input, ABS_X, 0, cytp->tp_max_abs_x, 0, 0);
-	input_set_abs_params(input, ABS_Y, 0, cytp->tp_max_abs_y, 0, 0);
-	input_set_abs_params(input, ABS_PRESSURE,
-			     cytp->tp_min_pressure, cytp->tp_max_pressure, 0, 0);
+	input_set_abs_params(input, ABS_X, 0, max_x, 0, 0);
+	input_set_abs_params(input, ABS_Y, 0, max_y, 0, 0);
+	input_set_abs_params(input, ABS_PRESSURE, min_p, max_p, 0, 0);
 	input_set_abs_params(input, ABS_TOOL_WIDTH, 0, 255, 0, 0);
 
 	/* finger position */
-	input_set_abs_params(input, ABS_MT_POSITION_X, 0, cytp->tp_max_abs_x, 0, 0);
-	input_set_abs_params(input, ABS_MT_POSITION_Y, 0, cytp->tp_max_abs_y, 0, 0);
+	input_set_abs_params(input, ABS_MT_POSITION_X, 0, max_x, 0, 0);
+	input_set_abs_params(input, ABS_MT_POSITION_Y, 0, max_y, 0, 0);
 	input_set_abs_params(input, ABS_MT_PRESSURE, 0, 255, 0, 0);
 
 	error = input_mt_init_slots(input, CYTP_MAX_MT_SLOTS,
@@ -369,11 +391,11 @@ static int cypress_set_input_params(struct input_dev *input,
 
 	__set_bit(INPUT_PROP_SEMI_MT, input->propbit);
 
-	input_abs_set_res(input, ABS_X, cytp->tp_res_x);
-	input_abs_set_res(input, ABS_Y, cytp->tp_res_y);
+	input_abs_set_res(input, ABS_X, res_x);
+	input_abs_set_res(input, ABS_Y, res_y);
 
-	input_abs_set_res(input, ABS_MT_POSITION_X, cytp->tp_res_x);
-	input_abs_set_res(input, ABS_MT_POSITION_Y, cytp->tp_res_y);
+	input_abs_set_res(input, ABS_MT_POSITION_X, res_x);
+	input_abs_set_res(input, ABS_MT_POSITION_Y, res_y);
 
 	__set_bit(BTN_TOUCH, input->keybit);
 	__set_bit(BTN_TOOL_FINGER, input->keybit);
@@ -421,9 +443,9 @@ static int cypress_get_finger_count(u8 header_byte)
 
 
 static int cypress_parse_packet(struct psmouse *psmouse,
-				struct cytp_data *cytp,
 				struct cytp_report_data *report_data)
 {
+	struct cytp_data *cytp = cytp_priv(psmouse);
 	u8 *packet = psmouse->packet;
 	u8 header_byte = packet[0];
 
@@ -494,15 +516,14 @@ static int cypress_parse_packet(struct psmouse *psmouse,
 static void cypress_process_packet(struct psmouse *psmouse, bool zero_pkt)
 {
 	int i;
-	struct input_dev *input = psmouse->dev;
-	struct cytp_data *cytp = cytp_priv(psmouse);
+	struct input_dev *input;
 	struct cytp_report_data report_data;
 	struct cytp_contact *contact;
 	struct input_mt_pos pos[CYTP_MAX_MT_SLOTS];
 	int slots[CYTP_MAX_MT_SLOTS];
 	int n;
 
-	cypress_parse_packet(psmouse, cytp, &report_data);
+	cypress_parse_packet(psmouse, &report_data);
 
 	n = report_data.contact_cnt;
 	if (n > CYTP_MAX_MT_SLOTS)
@@ -514,6 +535,7 @@ static void cypress_process_packet(struct psmouse *psmouse, bool zero_pkt)
 		pos[i].y = contact->y;
 	}
 
+	input = cypress_dev(psmouse);
 	input_mt_assign_slots(input, slots, pos, n, 0);
 
 	for (i = 0; i < n; i++) {
@@ -540,8 +562,8 @@ static psmouse_ret_t cypress_validate_byte(struct psmouse *psmouse)
 {
 	int contact_cnt;
 	int index = psmouse->pktcnt - 1;
-	u8 *packet = psmouse->packet;
 	struct cytp_data *cytp = cytp_priv(psmouse);
+	u8 *packet = psmouse->packet;
 
 	if (index < 0 || index > cytp->pkt_size)
 		return PSMOUSE_BAD_DATA;
@@ -610,8 +632,7 @@ static void cypress_set_rate(struct psmouse *psmouse, unsigned int rate)
 static void cypress_disconnect(struct psmouse *psmouse)
 {
 	cypress_reset(psmouse);
-	kfree(psmouse->private);
-	__unsafe { psmouse->private = NULL; }
+	cypress_free_priv(psmouse);
 }
 
 static int cypress_reconnect(struct psmouse *psmouse)
@@ -625,13 +646,15 @@ static int cypress_reconnect(struct psmouse *psmouse)
 	} while (error && (--tries > 0));
 
 	if (error) {
-		psmouse_err(psmouse, "Reconnect: unable to detect trackpad.\n");
+		__unsafe { psmouse_err(psmouse, "Reconnect: unable to detect trackpad.\n"); }
 		return error;
 	}
 
 	error = cypress_set_absolute_mode(psmouse);
 	if (error) {
-		psmouse_err(psmouse, "Reconnect: Unable to initialize Cypress absolute mode.\n");
+		__unsafe {
+			psmouse_err(psmouse, "Reconnect: Unable to initialize Cypress absolute mode.\n");
+		}
 		return error;
 	}
 
@@ -640,33 +663,39 @@ static int cypress_reconnect(struct psmouse *psmouse)
 
 int cypress_init(struct psmouse *psmouse)
 {
-	struct cytp_data *cytp;
+	struct cytp_data *_Owned cytp;
 	int error;
 
-	cytp = kzalloc_obj(*cytp);
+	cytp = kzalloc(sizeof(*cytp), GFP_KERNEL);
 	if (!cytp)
 		return -ENOMEM;
 
-	psmouse->private = cytp;
+	cypress_take_priv(psmouse, cytp);
 	psmouse->pktsize = 8;
 
 	cypress_reset(psmouse);
 
 	error = cypress_query_hardware(psmouse);
 	if (error) {
-		psmouse_err(psmouse, "Unable to query Trackpad hardware.\n");
+		__unsafe {
+			psmouse_err(psmouse, "Unable to query Trackpad hardware.\n");
+		}
 		goto err_exit;
 	}
 
 	error = cypress_set_absolute_mode(psmouse);
 	if (error) {
-		psmouse_err(psmouse, "init: Unable to initialize Cypress absolute mode.\n");
+		__unsafe {
+			psmouse_err(psmouse, "init: Unable to initialize Cypress absolute mode.\n");
+		}
 		goto err_exit;
 	}
 
-	error = cypress_set_input_params(psmouse->dev, cytp);
+	error = cypress_set_input_params(psmouse);
 	if (error) {
-		psmouse_err(psmouse, "init: Unable to set input params.\n");
+		__unsafe {
+			psmouse_err(psmouse, "init: Unable to set input params.\n");
+		}
 		goto err_exit;
 	}
 
@@ -687,8 +716,7 @@ err_exit:
 	 */
 	cypress_reset(psmouse);
 
-	__unsafe { psmouse->private = NULL; }
-	kfree(cytp);
+	cypress_free_priv(psmouse);
 
 	return error;
 }

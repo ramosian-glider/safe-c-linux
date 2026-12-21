@@ -15,7 +15,7 @@
 #include <linux/utsname.h>
 #include <linux/stop_machine.h>
 
-static char dump_stack_arch_desc_str[128];
+__unsafe static char dump_stack_arch_desc_str[128];
 
 /**
  * dump_stack_set_arch_desc - set arch-specific str to show with task dumps
@@ -52,6 +52,62 @@ void __init dump_stack_set_arch_desc(const char *fmt, ...)
  * Arch-specific dump_stack() implementations can use this function to
  * print out the same debug information as the generic dump_stack().
  */
+__unsafe static __always_inline uid_t __safec_current_euid(void)
+{
+	return __kuid_val(current_real_cred()->euid);
+}
+
+__unsafe static __always_inline pid_t
+__safec_copy_current_comm_pid(char *__bidi_indexable comm_buf, size_t comm_sz)
+{
+	memcpy(comm_buf, current->comm, comm_sz - 1);
+	comm_buf[comm_sz - 1] = '\0';
+	return current->pid;
+}
+
+__unsafe static __always_inline void
+__safec_copy_uts_release_version(char *__bidi_indexable rel_buf, size_t rel_sz,
+				   char *__bidi_indexable ver_buf, size_t ver_sz)
+{
+	struct new_utsname *uts = init_utsname();
+
+	memcpy(rel_buf, uts->release, rel_sz - 1);
+	rel_buf[rel_sz - 1] = '\0';
+	memcpy(ver_buf, uts->version, ver_sz - 1);
+	ver_buf[ver_sz - 1] = '\0';
+}
+
+__unsafe static __always_inline void
+__safec_printk_dump_stack_info(const char *log_lvl, pid_t pid, uid_t euid,
+			       const char *__null_terminated comm_nt,
+			       const char *__null_terminated kdump_nt,
+			       const char *__null_terminated rel_nt,
+			       const char *__null_terminated ver_nt)
+{
+	const char *__null_terminated tainted_nt = print_tainted();
+	const char *__null_terminated preempt_nt = preempt_model_str();
+
+	printk("%sCPU: %d UID: %u PID: %d Comm: %.20s %s%s %s %.*s %s " BUILD_ID_FMT "\n",
+	       log_lvl, raw_smp_processor_id(), euid, pid, comm_nt,
+	       kdump_nt, tainted_nt, rel_nt,
+	       (int)strcspn(ver_nt, " "), ver_nt, preempt_nt, BUILD_ID_VAL);
+}
+
+__unsafe static __always_inline void
+__safec_print_tainted_verbose(const char *log_lvl)
+{
+	if (get_taint())
+		printk("%s%s\n", log_lvl, print_tainted_verbose());
+}
+
+__unsafe static __always_inline void
+__safec_print_current_info(const char *log_lvl)
+{
+	print_worker_info(log_lvl, current);
+	print_stop_info(log_lvl, current);
+	print_scx_info(log_lvl, current);
+}
+
 void dump_stack_print_info(const char *log_lvl)
 {
 #ifdef __SAFE_C__
@@ -62,29 +118,19 @@ void dump_stack_print_info(const char *log_lvl)
 	const char *__null_terminated rel_nt;
 	const char *__null_terminated ver_nt;
 	const char *__null_terminated kdump_nt;
-	struct new_utsname *uts = init_utsname();
+	pid_t pid;
 
-	memcpy(comm_buf, current->comm, sizeof(comm_buf) - 1);
-	comm_buf[sizeof(comm_buf) - 1] = '\0';
-	memcpy(rel_buf, uts->release, sizeof(rel_buf) - 1);
-	rel_buf[sizeof(rel_buf) - 1] = '\0';
-	memcpy(ver_buf, uts->version, sizeof(ver_buf) - 1);
-	ver_buf[sizeof(ver_buf) - 1] = '\0';
+	pid = __safec_copy_current_comm_pid(comm_buf, sizeof(comm_buf));
+	__safec_copy_uts_release_version(rel_buf, sizeof(rel_buf),
+					 ver_buf, sizeof(ver_buf));
 	__unsafe {
 		comm_nt = __unsafe_null_terminated_from_indexable(comm_buf);
 		rel_nt = __unsafe_null_terminated_from_indexable(rel_buf);
 		ver_nt = __unsafe_null_terminated_from_indexable(ver_buf);
 	}
 	kdump_nt = kexec_crash_loaded() ? "Kdump: loaded " : "";
-	printk("%sCPU: %d UID: %u PID: %d Comm: %.20s %s%s %s %.*s %s " BUILD_ID_FMT "\n",
-	       log_lvl, raw_smp_processor_id(),
-	       __kuid_val(current_real_cred()->euid),
-	       current->pid, comm_nt,
-	       kdump_nt,
-	       print_tainted(),
-	       rel_nt,
-	       (int)strcspn(ver_nt, " "),
-	       ver_nt, preempt_model_str(), BUILD_ID_VAL);
+	__safec_printk_dump_stack_info(log_lvl, pid, __safec_current_euid(),
+				       comm_nt, kdump_nt, rel_nt, ver_nt);
 #else
 	printk("%sCPU: %d UID: %u PID: %d Comm: %.20s %s%s %s %.*s %s " BUILD_ID_FMT "\n",
 	       log_lvl, raw_smp_processor_id(),
@@ -97,8 +143,7 @@ void dump_stack_print_info(const char *log_lvl)
 	       init_utsname()->version, preempt_model_str(), BUILD_ID_VAL);
 #endif
 
-	if (get_taint())
-		printk("%s%s\n", log_lvl, print_tainted_verbose());
+	__safec_print_tainted_verbose(log_lvl);
 
 	if (dump_stack_arch_desc_str[0] != '\0') {
 #ifdef __SAFE_C__
@@ -117,9 +162,7 @@ void dump_stack_print_info(const char *log_lvl)
 #endif
 	}
 
-	print_worker_info(log_lvl, current);
-	print_stop_info(log_lvl, current);
-	print_scx_info(log_lvl, current);
+	__safec_print_current_info(log_lvl);
 }
 
 /**

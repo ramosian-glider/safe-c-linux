@@ -123,7 +123,7 @@ static u64 knc_pmu_event_map(int hw_event)
 	return knc_perfmon_event_map[hw_event];
 }
 
-static struct event_constraint knc_event_constraints[] =
+__unsafe static struct event_constraint knc_event_constraints[] =
 {
 	INTEL_EVENT_CONSTRAINT(0xc3, 0x1),	/* HWP_L2HIT */
 	INTEL_EVENT_CONSTRAINT(0xc4, 0x1),	/* HWP_L2MISS */
@@ -214,12 +214,12 @@ static inline void knc_pmu_ack_status(u64 ack)
 static int knc_pmu_handle_irq(struct pt_regs *regs)
 {
 	struct perf_sample_data data;
-	struct cpu_hw_events *cpuc;
+	struct cpu_hw_events *_Unchecked cpuc;
 	int handled = 0;
 	int bit, loops;
 	u64 status;
 
-	cpuc = this_cpu_ptr(&cpu_hw_events);
+	cpuc = x86_this_cpu_hw_events();
 
 	knc_pmu_disable_all();
 
@@ -238,18 +238,20 @@ again:
 		goto done;
 	}
 
-	inc_perf_irq_stat();
+	x86_inc_perf_irq_stat();
 
 	for_each_set_bit(bit, (unsigned long *)&status, X86_PMC_IDX_MAX) {
 		struct perf_event *event;
 		u64 last_period;
+		bool active;
 
 		handled++;
 
-		if (!test_bit(bit, cpuc->active_mask))
+		__unsafe { active = test_bit(bit, cpuc->active_mask); }
+		if (!active)
 			continue;
 
-		event = cpuc->events[bit];
+		__unsafe { event = cpuc->events[bit]; }
 		if (!event)
 			continue;
 
@@ -257,7 +259,7 @@ again:
 		if (!intel_pmu_save_and_restart(event))
 			continue;
 
-		perf_sample_data_init(&data, 0, last_period);
+		x86_perf_sample_data_init(&data, 0, last_period);
 
 		perf_event_overflow(event, &data, regs);
 	}
@@ -271,8 +273,10 @@ again:
 
 done:
 	/* Only restore PMU state when it's active. See x86_pmu_disable(). */
-	if (cpuc->enabled)
-		knc_pmu_enable_all(0);
+	__unsafe {
+		if (cpuc->enabled)
+			knc_pmu_enable_all(0);
+	}
 
 	return handled;
 }
@@ -284,13 +288,17 @@ PMU_FORMAT_ATTR(edge,	"config:18"	);
 PMU_FORMAT_ATTR(inv,	"config:23"	);
 PMU_FORMAT_ATTR(cmask,	"config:24-31"	);
 
-static struct attribute *intel_knc_formats_attr[] = {
-	&format_attr_event.attr,
-	&format_attr_umask.attr,
-	&format_attr_edge.attr,
-	&format_attr_inv.attr,
-	&format_attr_cmask.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked attrs[6];
+} intel_knc_formats_attr = {
+	{
+		&format_attr_event.attr,
+		&format_attr_umask.attr,
+		&format_attr_edge.attr,
+		&format_attr_inv.attr,
+		&format_attr_cmask.attr,
+		NULL,
+	}
 };
 
 static const struct x86_pmu knc_pmu __initconst = {
@@ -314,15 +322,17 @@ static const struct x86_pmu knc_pmu __initconst = {
 	.cntval_mask		= (1ULL << 40) - 1,
 	.get_event_constraints	= x86_get_event_constraints,
 	.event_constraints	= knc_event_constraints,
-	.format_attrs		= intel_knc_formats_attr,
+	.format_attrs		= intel_knc_formats_attr.attrs,
 };
 
 __init int knc_pmu_init(void)
 {
-	x86_pmu = knc_pmu;
+	__unsafe {
+		x86_pmu = knc_pmu;
 
-	memcpy(hw_cache_event_ids, knc_hw_cache_event_ids, 
-		sizeof(hw_cache_event_ids));
+		memcpy(hw_cache_event_ids, knc_hw_cache_event_ids,
+			sizeof(hw_cache_event_ids));
+	}
 
 	return 0;
 }

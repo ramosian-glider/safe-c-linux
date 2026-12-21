@@ -133,10 +133,10 @@ struct iomap {
 	u64			length;	/* length of mapping, bytes */
 	u16			type;	/* type of mapping */
 	u16			flags;	/* flags for mapping */
-	struct block_device	*bdev;	/* block device for I/O */
-	struct dax_device	*dax_dev; /* dax_dev for dax operations */
-	void			*inline_data;
-	void			*private; /* filesystem private */
+	struct block_device	*_Unchecked bdev;	/* block device for I/O */
+	struct dax_device	*_Unchecked dax_dev; /* dax_dev for dax operations */
+	void			*_Unchecked inline_data;
+	void			*_Unchecked private; /* filesystem private */
 	u64			validity_cookie; /* used with .iomap_valid() */
 };
 
@@ -266,7 +266,7 @@ typedef int (*iomap_iter_next_fn)(const struct iomap_iter *iter,
  * @srcmap: Source map for COW operations
  */
 struct iomap_iter {
-	struct inode *inode;
+	struct inode *_Unchecked inode;
 	loff_t pos;
 	u64 len;
 	loff_t iter_start_pos;
@@ -274,8 +274,8 @@ struct iomap_iter {
 	unsigned flags;
 	struct iomap iomap;
 	struct iomap srcmap;
-	struct folio_batch *fbatch;
-	void *private;
+	struct folio_batch *_Unchecked fbatch;
+	void *_Unchecked private;
 };
 
 int iomap_iter(struct iomap_iter *iter, iomap_iter_next_fn next);
@@ -536,15 +536,15 @@ struct iomap_ioend {
 	struct list_head	io_list;	/* next ioend in chain */
 	u16			io_flags;	/* IOMAP_IOEND_* */
 	u32			io_bvec_offset;	/* offset into first bvec */
-	struct inode		*io_inode;	/* file being written to */
+	struct inode		*_Unchecked io_inode;	/* file being written to */
 	size_t			io_size;	/* size of the extent */
 	atomic_t		io_remaining;	/* completetion defer count */
 	int			io_error;	/* stashed away status */
-	struct iomap_ioend	*io_parent;	/* parent for completions */
+	struct iomap_ioend	*_Unchecked io_parent;	/* parent for completions */
 	loff_t			io_offset;	/* offset in the file */
 	sector_t		io_sector;	/* start sector of ioend */
-	void			*io_private;	/* file system private data */
-	struct fsverity_info	*io_vi;		/* fsverity info */
+	void			*_Unchecked io_private;	/* file system private data */
+	struct fsverity_info	*_Unchecked io_vi;		/* fsverity info */
 	struct bio		io_bio;		/* MUST BE LAST! */
 };
 
@@ -593,11 +593,11 @@ struct iomap_writeback_ops {
 
 struct iomap_writepage_ctx {
 	struct iomap		iomap;
-	struct inode		*inode;
-	struct writeback_control *wbc;
-	const struct iomap_writeback_ops *ops;
+	struct inode		*_Unchecked inode;
+	struct writeback_control *_Unchecked wbc;
+	const struct iomap_writeback_ops *_Unchecked ops;
 	u32			nr_folios;	/* folios added to the ioend */
-	void			*wb_ctx;	/* pending writeback context */
+	void			*_Unchecked wb_ctx;	/* pending writeback context */
 };
 
 struct iomap_ioend *iomap_init_ioend(struct inode *inode, struct bio *bio,
@@ -627,12 +627,12 @@ void iomap_bounce_read_end_io(struct iomap_ioend *ioend, struct bio *orig_bio,
 		int error);
 
 struct iomap_read_folio_ctx {
-	const struct iomap_read_ops *ops;
-	struct folio		*cur_folio;
-	struct readahead_control *rac;
-	void			*read_ctx;
+	const struct iomap_read_ops *_Unchecked ops;
+	struct folio		*_Unchecked cur_folio;
+	struct readahead_control *_Unchecked rac;
+	void			*_Unchecked read_ctx;
 	loff_t			read_ctx_file_offset;
-	struct fsverity_info	*vi;
+	struct fsverity_info	*_Unchecked vi;
 };
 
 struct iomap_read_ops {
@@ -659,7 +659,7 @@ struct iomap_read_ops {
 	 * Optional, allows filesystem to specify own bio_set, so new bio's
 	 * can be allocated from the provided bio_set.
 	 */
-	struct bio_set *bio_set;
+	struct bio_set *_Unchecked bio_set;
 };
 
 /*
@@ -682,7 +682,7 @@ struct iomap_dio_ops {
 	 * relevant post-processing of the bio and end with a call to
 	 * iomap_dio_bio_end_io.
 	 */
-	struct bio_set *bio_set;
+	struct bio_set *_Unchecked bio_set;
 };
 
 /*
@@ -808,7 +808,7 @@ int iomap_swapfile_activate(struct swap_info_struct *sis,
 # define iomap_swapfile_activate(sis, swapfile, pagespan, next) (-EIO)
 #endif /* CONFIG_SWAP */
 
-extern struct bio_set iomap_ioend_bioset;
+__unsafe extern struct bio_set iomap_ioend_bioset;
 
 #ifdef CONFIG_BLOCK
 int iomap_bio_read_folio_range(const struct iomap_iter *iter,

@@ -905,57 +905,14 @@ typedef u8 acpi_adr_space_type;
  * Note: Type == ACPI_TYPE_ANY (0) is used to indicate a NULL package
  * element or an unresolved named reference.
  */
-union acpi_object {
-	acpi_object_type type;	/* See definition of acpi_ns_type for values */
-	struct {
-		acpi_object_type type;	/* ACPI_TYPE_INTEGER */
-		u64 value;	/* The actual number */
-	} integer;
-
-	struct {
-		acpi_object_type type;	/* ACPI_TYPE_STRING */
-		u32 length;	/* # of bytes in string, excluding trailing null */
-		char *pointer;	/* points to the string value */
-	} string;
-
-	struct {
-		acpi_object_type type;	/* ACPI_TYPE_BUFFER */
-		u32 length;	/* # of bytes in buffer */
-		u8 *pointer;	/* points to the buffer */
-	} buffer;
-
-	struct {
-		acpi_object_type type;	/* ACPI_TYPE_PACKAGE */
-		u32 count;	/* # of elements in package */
-		union acpi_object *elements;	/* Pointer to an array of ACPI_OBJECTs */
-	} package;
-
-	struct {
-		acpi_object_type type;	/* ACPI_TYPE_LOCAL_REFERENCE */
-		acpi_object_type actual_type;	/* Type associated with the Handle */
-		acpi_handle handle;	/* object reference */
-	} reference;
-
-	struct {
-		acpi_object_type type;	/* ACPI_TYPE_PROCESSOR */
-		u32 proc_id;
-		acpi_io_address pblk_address;
-		u32 pblk_length;
-	} processor;
-
-	struct {
-		acpi_object_type type;	/* ACPI_TYPE_POWER */
-		u32 system_level;
-		u32 resource_order;
-	} power_resource;
-};
+union acpi_object;
 
 /*
  * List of objects, used as a parameter list for control method evaluation
  */
 struct acpi_object_list {
 	u32 count;
-	union acpi_object *pointer;
+	union acpi_object *_Unchecked pointer;
 };
 
 /*
@@ -977,7 +934,7 @@ struct acpi_object_list {
 
 struct acpi_buffer {
 	acpi_size length;	/* Length in bytes of the buffer */
-	void *pointer;		/* pointer to buffer */
+	void *_Unchecked pointer;		/* pointer to buffer */
 };
 
 /*
@@ -992,9 +949,9 @@ struct acpi_buffer {
  * Predefined Namespace items
  */
 struct acpi_predefined_names {
-	const char *name;
+	const char *_Static name;
 	u8 type;
-	char *val;
+	char *_Unchecked val;
 };
 
 /*
@@ -1102,7 +1059,7 @@ acpi_status (*acpi_adr_space_handler) (u32 function,
 /* Special Context data for generic_serial_bus/general_purpose_io (ACPI 5.0) */
 
 struct acpi_connection_info {
-	u8 *connection;
+	u8 *_Unchecked connection;
 	u16 length;
 	u8 access_length;
 };
@@ -1112,7 +1069,7 @@ struct acpi_connection_info {
 struct acpi_pcc_info {
 	u8 subspace_id;
 	u16 length;
-	u8 *internal_buffer;
+	u8 *_Unchecked internal_buffer;
 };
 
 /* Special Context data for FFH Opregion (ACPI 6.5) */
@@ -1122,19 +1079,8 @@ struct acpi_ffh_info {
 	u64 length;
 };
 
-typedef
-acpi_status (*acpi_adr_space_setup) (acpi_handle region_handle,
-				     u32 function,
-				     void *handler_context,
-				     void **region_context);
-
 #define ACPI_REGION_ACTIVATE    0
 #define ACPI_REGION_DEACTIVATE  1
-
-typedef
-acpi_status (*acpi_walk_callback) (acpi_handle object,
-				   u32 nesting_level,
-				   void *context, void **return_value);
 
 typedef
 u32 (*acpi_interface_handler) (acpi_string interface_name, u32 supported);
@@ -1164,7 +1110,7 @@ u32 (*acpi_interface_handler) (acpi_string interface_name, u32 supported);
 
 struct acpi_pnp_device_id {
 	u32 length;		/* Length of string + null */
-	char *string;
+	char *_Unchecked string;
 };
 
 struct acpi_pnp_device_id_list {
@@ -1227,28 +1173,28 @@ struct acpi_pci_id {
 
 struct acpi_mem_mapping {
 	acpi_physical_address physical_address;
-	u8 *logical_address;
+	u8 *_Unchecked logical_address;
 	acpi_size length;
-	struct acpi_mem_mapping *next_mm;
+	struct acpi_mem_mapping *_Unchecked next_mm;
 };
 
 struct acpi_mem_space_context {
 	u32 length;
 	acpi_physical_address address;
-	struct acpi_mem_mapping *cur_mm;
-	struct acpi_mem_mapping *first_mm;
+	struct acpi_mem_mapping *_Unchecked cur_mm;
+	struct acpi_mem_mapping *_Unchecked first_mm;
 };
 
 struct acpi_data_table_mapping {
-	void *pointer;
+	void *_Unchecked pointer;
 };
 
 /*
  * struct acpi_memory_list is used only if the ACPICA local cache is enabled
  */
 struct acpi_memory_list {
-	const char *list_name;
-	void *list_head;
+	const char *_Unchecked list_name;
+	void *_Unchecked list_head;
 	u16 object_size;
 	u16 max_depth;
 	u16 current_depth;
@@ -1330,5 +1276,65 @@ typedef enum {
 #ifndef ACPI_NONSTRING
 #define ACPI_NONSTRING		/* No terminating NUL character */
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+union acpi_object {
+	acpi_object_type type;	/* See definition of acpi_ns_type for values */
+	struct {
+		acpi_object_type type;	/* ACPI_TYPE_INTEGER */
+		u64 value;	/* The actual number */
+	} integer;
+
+	struct {
+		acpi_object_type type;	/* ACPI_TYPE_STRING */
+		u32 length;	/* # of bytes in string, excluding trailing null */
+		char *pointer;	/* points to the string value */
+	} string;
+
+	struct {
+		acpi_object_type type;	/* ACPI_TYPE_BUFFER */
+		u32 length;	/* # of bytes in buffer */
+		u8 *pointer;	/* points to the buffer */
+	} buffer;
+
+	struct {
+		acpi_object_type type;	/* ACPI_TYPE_PACKAGE */
+		u32 count;	/* # of elements in package */
+		union acpi_object *elements;	/* Pointer to an array of ACPI_OBJECTs */
+	} package;
+
+	struct {
+		acpi_object_type type;	/* ACPI_TYPE_LOCAL_REFERENCE */
+		acpi_object_type actual_type;	/* Type associated with the Handle */
+		acpi_handle handle;	/* object reference */
+	} reference;
+
+	struct {
+		acpi_object_type type;	/* ACPI_TYPE_PROCESSOR */
+		u32 proc_id;
+		acpi_io_address pblk_address;
+		u32 pblk_length;
+	} processor;
+
+	struct {
+		acpi_object_type type;	/* ACPI_TYPE_POWER */
+		u32 system_level;
+		u32 resource_order;
+	} power_resource;
+};
+
+typedef
+acpi_status (*acpi_adr_space_setup) (acpi_handle region_handle,
+				     u32 function,
+				     void *handler_context,
+				     void **region_context);
+
+typedef
+acpi_status (*acpi_walk_callback) (acpi_handle object,
+				   u32 nesting_level,
+				   void *context, void **return_value);
 
 #endif				/* __ACTYPES_H__ */

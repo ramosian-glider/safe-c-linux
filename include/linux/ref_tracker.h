@@ -19,7 +19,7 @@ struct ref_tracker_dir {
 	bool			dead;
 	struct list_head	list; /* List of active trackers */
 	struct list_head	quarantine; /* List of dead trackers */
-	const char		*class; /* object classname */
+	const char		*_Static class; /* object classname */
 #endif
 };
 
@@ -57,7 +57,7 @@ void ref_tracker_dir_symlink(struct ref_tracker_dir *dir, const char *fmt, ...)
  */
 static inline void ref_tracker_dir_init(struct ref_tracker_dir *dir,
 					unsigned int quarantine_count,
-					const char *class)
+					const char *_Static class)
 {
 	INIT_LIST_HEAD(&dir->list);
 	INIT_LIST_HEAD(&dir->quarantine);
@@ -81,17 +81,11 @@ void ref_tracker_dir_print(struct ref_tracker_dir *dir,
 
 int ref_tracker_dir_snprint(struct ref_tracker_dir *dir, char *buf, size_t size);
 
-int ref_tracker_alloc(struct ref_tracker_dir *dir,
-		      struct ref_tracker **trackerp, gfp_t gfp);
-
-int ref_tracker_free(struct ref_tracker_dir *dir,
-		     struct ref_tracker **trackerp);
-
 #else /* CONFIG_REF_TRACKER */
 
 static inline void ref_tracker_dir_init(struct ref_tracker_dir *dir,
 					unsigned int quarantine_count,
-					const char *class)
+					const char *_Static class)
 {
 }
 
@@ -124,6 +118,19 @@ static inline int ref_tracker_dir_snprint(struct ref_tracker_dir *dir,
 	return 0;
 }
 
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_REF_TRACKER
+int ref_tracker_alloc(struct ref_tracker_dir *dir,
+		      struct ref_tracker **trackerp, gfp_t gfp);
+
+int ref_tracker_free(struct ref_tracker_dir *dir,
+		     struct ref_tracker **trackerp);
+#else /* CONFIG_REF_TRACKER */
 static inline int ref_tracker_alloc(struct ref_tracker_dir *dir,
 				    struct ref_tracker **trackerp,
 				    gfp_t gfp)
@@ -136,7 +143,6 @@ static inline int ref_tracker_free(struct ref_tracker_dir *dir,
 {
 	return 0;
 }
-
 #endif
 
 #endif /* _LINUX_REF_TRACKER_H */

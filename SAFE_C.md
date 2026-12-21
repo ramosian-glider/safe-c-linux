@@ -44,8 +44,8 @@ From the root of this kernel checkout:
 
 ### Safe C build (`-fsafe-c`, selective `-mllvm -safe-c-ownership=true`)
 
-Per-directory Makefiles opt `319` C translation units (out of `623` in this
-configuration, `51.2%`) into full ownership checking (`-mllvm -safe-c-ownership=true` via
+Per-directory Makefiles opt `409` C translation units (out of `623` in this
+configuration, `65.7%`) into full ownership checking (`-mllvm -safe-c-ownership=true` via
 `SAFEC_OWNERSHIP_<unit>.o := y`), while remaining units compile with spatial
 bounds, nullability, and termination safety (`-mllvm -safe-c-ownership=false`):
 
@@ -159,7 +159,7 @@ reboot: machine restart
   rather than to work around a kernel or compiler bug.
 - **Header isolation & ownership opt-in (`scripts/Makefile.lib`, per-subdir `Makefile`s):**
   `SAFEC_OWNERSHIP_<unit>.o := y` / `SAFEC_OWNERSHIP := y` enables
-  `-mllvm -safe-c-ownership=true` incrementally (`319` C units enabled); shared
+  `-mllvm -safe-c-ownership=true` incrementally (`409` C units enabled); shared
   headers isolate irreducible C globals/structs/pointer-to-pointer declarations
   at EOF under `#pragma clang safe_c legacy` while keeping scalar `extern`
   declarations annotated with `__unsafe extern` above `legacy`.

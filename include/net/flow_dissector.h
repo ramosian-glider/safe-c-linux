@@ -422,8 +422,8 @@ struct flow_keys {
 __be32 flow_get_u32_src(const struct flow_keys *flow);
 __be32 flow_get_u32_dst(const struct flow_keys *flow);
 
-extern struct flow_dissector flow_keys_dissector;
-extern struct flow_dissector flow_keys_basic_dissector;
+__unsafe extern struct flow_dissector flow_keys_dissector;
+__unsafe extern struct flow_dissector flow_keys_basic_dissector;
 
 /* struct flow_keys_digest:
  *
@@ -474,10 +474,10 @@ static inline void *skb_flow_dissector_target(struct flow_dissector *flow_dissec
 }
 
 struct bpf_flow_dissector {
-	struct bpf_flow_keys	*flow_keys;
-	const struct sk_buff	*skb;
-	const void		*data;
-	const void		*data_end;
+	struct bpf_flow_keys	*_Unchecked flow_keys;
+	const struct sk_buff	*_Unchecked skb;
+	const void		*_Unchecked data;
+	const void		*_Unchecked data_end;
 };
 
 static inline void

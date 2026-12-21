@@ -263,13 +263,13 @@ union acpi_resource_attribute {
 
 struct acpi_resource_label {
 	u16 string_length;
-	char *string_ptr;
+	char *_Unchecked string_ptr;
 };
 
 struct acpi_resource_source {
 	u8 index;
 	u16 string_length;
-	char *string_ptr;
+	char *_Unchecked string_ptr;
 };
 
 /* Fields common to all address descriptors, 16/32/64 bit */
@@ -367,8 +367,8 @@ struct acpi_resource_gpio {
 	u16 pin_table_length;
 	u16 vendor_length;
 	struct acpi_resource_source resource_source;
-	u16 *pin_table;
-	u8 *vendor_data;
+	u16 *_Unchecked pin_table;
+	u8 *_Unchecked vendor_data;
 };
 
 /* Values for GPIO connection_type field above */
@@ -402,7 +402,7 @@ struct acpi_resource_gpio {
 	u16                                     type_data_length; \
 	u16                                     vendor_length; \
 	struct acpi_resource_source             resource_source; \
-	u8                                      *vendor_data;
+	u8                                      *_Unchecked vendor_data;
 
 struct acpi_resource_common_serialbus {
 ACPI_RESOURCE_SERIAL_COMMON};
@@ -529,8 +529,8 @@ struct acpi_resource_pin_function {
 	u16 pin_table_length;
 	u16 vendor_length;
 	struct acpi_resource_source resource_source;
-	u16 *pin_table;
-	u8 *vendor_data;
+	u16 *_Unchecked pin_table;
+	u8 *_Unchecked vendor_data;
 };
 
 struct acpi_resource_pin_config {
@@ -542,8 +542,8 @@ struct acpi_resource_pin_config {
 	u16 pin_table_length;
 	u16 vendor_length;
 	struct acpi_resource_source resource_source;
-	u16 *pin_table;
-	u8 *vendor_data;
+	u16 *_Unchecked pin_table;
+	u8 *_Unchecked vendor_data;
 };
 
 struct acpi_resource_clock_input {
@@ -577,9 +577,9 @@ struct acpi_resource_pin_group {
 	u8 producer_consumer;	/* For values, see Producer/Consumer above */
 	u16 pin_table_length;
 	u16 vendor_length;
-	u16 *pin_table;
+	u16 *_Unchecked pin_table;
 	struct acpi_resource_label resource_label;
-	u8 *vendor_data;
+	u8 *_Unchecked vendor_data;
 };
 
 struct acpi_resource_pin_group_function {
@@ -590,7 +590,7 @@ struct acpi_resource_pin_group_function {
 	u16 vendor_length;
 	struct acpi_resource_source resource_source;
 	struct acpi_resource_label resource_source_label;
-	u8 *vendor_data;
+	u8 *_Unchecked vendor_data;
 };
 
 struct acpi_resource_pin_group_config {
@@ -602,7 +602,7 @@ struct acpi_resource_pin_group_config {
 	u16 vendor_length;
 	struct acpi_resource_source resource_source;
 	struct acpi_resource_label resource_source_label;
-	u8 *vendor_data;
+	u8 *_Unchecked vendor_data;
 };
 
 /* ACPI_RESOURCE_TYPEs */
@@ -636,6 +636,10 @@ struct acpi_resource_pin_group_config {
 #define ACPI_RESOURCE_TYPE_MAX                  25
 
 /* Master union for resource descriptors */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 union acpi_resource_data {
 	struct acpi_resource_irq irq;

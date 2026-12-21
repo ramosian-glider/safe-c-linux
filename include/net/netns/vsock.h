@@ -10,7 +10,7 @@ enum vsock_net_mode {
 };
 
 struct netns_vsock {
-	struct ctl_table_header *sysctl_hdr;
+	struct ctl_table_header *_Unchecked sysctl_hdr;
 
 	/* protected by the vsock_table_lock in af_vsock.c */
 	u32 port;

@@ -27,6 +27,7 @@ endif
 # For 32bit, probe_32 need to be listed last
 obj-$(CONFIG_X86_LOCAL_APIC)	+= probe_$(BITS).o
 
+SAFEC_OWNERSHIP_apic_common.o := y
 SAFEC_OWNERSHIP_apic_noop.o := y
 SAFEC_OWNERSHIP_hw_nmi.o := y
 SAFEC_OWNERSHIP_init.o := y

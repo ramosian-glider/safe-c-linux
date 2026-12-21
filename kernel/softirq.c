@@ -58,9 +58,24 @@ DEFINE_PER_CPU_ALIGNED(irq_cpustat_t, irq_stat);
 EXPORT_PER_CPU_SYMBOL(irq_stat);
 #endif
 
-static struct softirq_action softirq_vec[NR_SOFTIRQS] __cacheline_aligned_in_smp;
+__unsafe static struct softirq_action softirq_vec[NR_SOFTIRQS] __cacheline_aligned_in_smp;
 
+#ifdef __SAFE_C__
+struct safec_percpu_task_box {
+	void *_Unchecked __safec_nullable ptr;
+};
+__unsafe DEFINE_PER_CPU(struct safec_percpu_task_box, __safec_ksoftirqd_box);
+__asm__(".globl ksoftirqd\n\t.set ksoftirqd, __safec_ksoftirqd_box");
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+__safec_ksoftirqd_read(void)
+{
+	return (struct task_struct *__safec_nullable)__this_cpu_read(__safec_ksoftirqd_box.ptr);
+}
+#else
 DEFINE_PER_CPU(struct task_struct *__safec_nullable, ksoftirqd);
+#define __safec_ksoftirqd_read() __this_cpu_read(ksoftirqd)
+#endif
 
 const char * const softirq_to_name[NR_SOFTIRQS] = {
 	"HI", "TIMER", "NET_TX", "NET_RX", "BLOCK", "IRQ_POLL",
@@ -73,10 +88,10 @@ const char * const softirq_to_name[NR_SOFTIRQS] = {
  * to the pending events, so lets the scheduler to balance
  * the softirq load for us.
  */
-static void wakeup_softirqd(void)
+__unsafe static void wakeup_softirqd(void)
 {
 	/* Interrupts are disabled: no need to stop preemption */
-	struct task_struct *tsk = __this_cpu_read(ksoftirqd);
+	struct task_struct *__safec_nullable tsk = __safec_ksoftirqd_read();
 
 	if (tsk)
 		wake_up_process(tsk);
@@ -236,7 +251,7 @@ void __local_bh_disable_ip(unsigned long ip, unsigned int cnt)
 }
 EXPORT_SYMBOL(__local_bh_disable_ip);
 
-static void __local_bh_enable(unsigned int cnt, bool unlock)
+__unsafe static void __local_bh_enable(unsigned int cnt, bool unlock)
 {
 	unsigned long flags;
 	bool sirq_en = false;
@@ -276,6 +291,61 @@ static void __local_bh_enable(unsigned int cnt, bool unlock)
 			WARN_ON_ONCE(current->softirq_disable_cnt < 0);
 		}
 	}
+}
+
+__unsafe static __always_inline void __safec_preempt_check_resched(void)
+{
+	preempt_check_resched();
+}
+
+__unsafe static __always_inline void __safec_set_softirq_pending(u32 val)
+{
+	set_softirq_pending(val);
+}
+
+__unsafe static __always_inline __u32 __safec_local_softirq_pending(void)
+{
+	return local_softirq_pending();
+}
+
+__unsafe static __always_inline void __safec_do_softirq_own_stack(void)
+{
+	do_softirq_own_stack();
+}
+
+__unsafe static __always_inline unsigned long __safec_softirq_current_flags(void)
+{
+	return current->flags;
+}
+
+__unsafe static __always_inline void __safec_current_clear_memalloc(void)
+{
+	current->flags &= ~PF_MEMALLOC;
+}
+
+__unsafe static __always_inline void __safec_account_softirq_enter(void)
+{
+	account_softirq_enter(current);
+}
+
+__unsafe static __always_inline void __safec_account_softirq_exit(void)
+{
+	account_softirq_exit(current);
+}
+
+__unsafe static __always_inline void __safec_account_hardirq_enter(void)
+{
+	account_hardirq_enter(current);
+}
+
+__unsafe static __always_inline void __safec_account_hardirq_exit(void)
+{
+	account_hardirq_exit(current);
+}
+
+__unsafe static __always_inline bool __safec_is_idle_current(void)
+{
+	return is_idle_task(current);
 }
 
 void __local_bh_enable_ip(unsigned long ip, unsigned int cnt)
@@ -351,14 +421,14 @@ static inline void ksoftirqd_run_end(void)
 }
 
 static inline bool softirq_handle_begin(void) { return false; }
-static inline void softirq_handle_end(bool from_irq_exit) { }
+__unsafe static inline void softirq_handle_end(bool from_irq_exit) { }
 
 static inline bool should_wake_ksoftirqd(void)
 {
 	return !this_cpu_read(softirq_ctrl.cnt);
 }
 
-static inline void invoke_softirq(void)
+__unsafe static inline void invoke_softirq(void)
 {
 	if (should_wake_ksoftirqd())
 		wakeup_softirqd();
@@ -423,7 +493,7 @@ void __local_bh_disable_ip(unsigned long ip, unsigned int cnt)
 EXPORT_SYMBOL(__local_bh_disable_ip);
 #endif /* CONFIG_TRACE_IRQFLAGS */
 
-static void __local_bh_enable(unsigned int cnt)
+__unsafe static void __local_bh_enable(unsigned int cnt)
 {
 	lockdep_assert_irqs_disabled();
 
@@ -447,6 +517,61 @@ void _local_bh_enable(void)
 }
 EXPORT_SYMBOL(_local_bh_enable);
 
+__unsafe static __always_inline void __safec_preempt_check_resched(void)
+{
+	preempt_check_resched();
+}
+
+__unsafe static __always_inline void __safec_set_softirq_pending(u32 val)
+{
+	set_softirq_pending(val);
+}
+
+__unsafe static __always_inline __u32 __safec_local_softirq_pending(void)
+{
+	return local_softirq_pending();
+}
+
+__unsafe static __always_inline void __safec_do_softirq_own_stack(void)
+{
+	do_softirq_own_stack();
+}
+
+__unsafe static __always_inline unsigned long __safec_softirq_current_flags(void)
+{
+	return current->flags;
+}
+
+__unsafe static __always_inline void __safec_current_clear_memalloc(void)
+{
+	current->flags &= ~PF_MEMALLOC;
+}
+
+__unsafe static __always_inline void __safec_account_softirq_enter(void)
+{
+	account_softirq_enter(current);
+}
+
+__unsafe static __always_inline void __safec_account_softirq_exit(void)
+{
+	account_softirq_exit(current);
+}
+
+__unsafe static __always_inline void __safec_account_hardirq_enter(void)
+{
+	account_hardirq_enter(current);
+}
+
+__unsafe static __always_inline void __safec_account_hardirq_exit(void)
+{
+	account_hardirq_exit(current);
+}
+
+__unsafe static __always_inline bool __safec_is_idle_current(void)
+{
+	return is_idle_task(current);
+}
+
 void __local_bh_enable_ip(unsigned long ip, unsigned int cnt)
 {
 	WARN_ON_ONCE(in_hardirq());
@@ -465,7 +590,7 @@ void __local_bh_enable_ip(unsigned long ip, unsigned int cnt)
 	 */
 	__preempt_count_sub(cnt - 1);
 
-	if (unlikely(!in_interrupt() && local_softirq_pending())) {
+	if (unlikely(!in_interrupt() && __safec_local_softirq_pending())) {
 		/*
 		 * Run softirq if any pending. And do it in its own stack
 		 * as we may be calling this deep in a task call stack already.
@@ -477,11 +602,11 @@ void __local_bh_enable_ip(unsigned long ip, unsigned int cnt)
 #ifdef CONFIG_TRACE_IRQFLAGS
 	local_irq_enable();
 #endif
-	preempt_check_resched();
+	__safec_preempt_check_resched();
 }
 EXPORT_SYMBOL(__local_bh_enable_ip);
 
-static inline bool softirq_handle_begin(void)
+__unsafe static inline bool softirq_handle_begin(void)
 {
 	if (!in_hardirq()) {
 		__local_bh_disable_ip(_RET_IP_, SOFTIRQ_OFFSET);
@@ -502,7 +627,7 @@ static inline bool softirq_handle_begin(void)
 	return true;
 }
 
-static inline void softirq_handle_end(bool from_irq_exit)
+__unsafe static inline void softirq_handle_end(bool from_irq_exit)
 {
 	if (!from_irq_exit) {
 		__local_bh_enable(SOFTIRQ_OFFSET);
@@ -530,9 +655,9 @@ static inline bool should_wake_ksoftirqd(void)
 	return true;
 }
 
-static inline void invoke_softirq(void)
+__unsafe static inline void invoke_softirq(void)
 {
-	if (!force_irqthreads() || !__this_cpu_read(ksoftirqd)) {
+	if (!force_irqthreads() || !__safec_ksoftirqd_read()) {
 #ifdef CONFIG_HAVE_IRQ_EXIT_ON_IRQ_STACK
 		/*
 		 * We can safely execute softirq on the current stack if
@@ -546,14 +671,14 @@ static inline void invoke_softirq(void)
 		 * be potentially deep already. So call softirq in its own stack
 		 * to prevent from any overrun.
 		 */
-		do_softirq_own_stack();
+		__safec_do_softirq_own_stack();
 #endif
 	} else {
 		wakeup_softirqd();
 	}
 }
 
-asmlinkage __visible void do_softirq(void)
+__unsafe asmlinkage __visible void do_softirq(void)
 {
 	__u32 pending;
 	unsigned long flags;
@@ -625,7 +750,7 @@ static inline void lockdep_softirq_end(bool in_hardirq) { }
 static void handle_softirqs(bool ksirqd)
 {
 	unsigned long end = jiffies + MAX_SOFTIRQ_TIME;
-	unsigned long old_flags = current->flags;
+	unsigned long old_flags = __safec_softirq_current_flags();
 	int max_restart = MAX_SOFTIRQ_RESTART;
 	struct softirq_action *h;
 	bool from_irq_exit;
@@ -638,17 +763,17 @@ static void handle_softirqs(bool ksirqd)
 	 * softirq. A softirq handled, such as network RX, might set PF_MEMALLOC
 	 * again if the socket is related to swapping.
 	 */
-	current->flags &= ~PF_MEMALLOC;
+	__safec_current_clear_memalloc();
 
-	pending = local_softirq_pending();
+	pending = __safec_local_softirq_pending();
 
 	from_irq_exit = softirq_handle_begin();
 	in_hardirq = lockdep_softirq_start();
-	account_softirq_enter(current);
+	__safec_account_softirq_enter();
 
 restart:
 	/* Reset the pending bitmask before enabling irqs */
-	set_softirq_pending(0);
+	__safec_set_softirq_pending(0);
 
 	local_irq_enable();
 
@@ -683,7 +808,7 @@ restart:
 
 	local_irq_disable();
 
-	pending = local_softirq_pending();
+	pending = __safec_local_softirq_pending();
 	if (pending) {
 		if (time_before(jiffies, end) && !need_resched() &&
 		    --max_restart)
@@ -692,7 +817,7 @@ restart:
 		wakeup_softirqd();
 	}
 
-	account_softirq_exit(current);
+	__safec_account_softirq_exit();
 	lockdep_softirq_end(in_hardirq);
 	softirq_handle_end(from_irq_exit);
 	current_restore_flags(old_flags, PF_MEMALLOC);
@@ -718,10 +843,10 @@ void irq_enter_rcu(void)
 	hrtimer_rearm_deferred();
 
 	if (tick_nohz_full_cpu(smp_processor_id()) ||
-	    (is_idle_task(current) && (irq_count() == HARDIRQ_OFFSET)))
+	    (__safec_is_idle_current() && (irq_count() == HARDIRQ_OFFSET)))
 		tick_irq_enter();
 
-	account_hardirq_enter(current);
+	__safec_account_hardirq_enter();
 }
 
 /**
@@ -747,12 +872,24 @@ static inline void tick_irq_exit(void)
 }
 
 #ifdef CONFIG_IRQ_FORCED_THREADING
-DEFINE_PER_CPU(struct task_struct *__safec_nullable, ktimerd);
-DEFINE_PER_CPU(unsigned long, pending_timer_softirq);
+#ifdef __SAFE_C__
+__unsafe DEFINE_PER_CPU(struct safec_percpu_task_box, __safec_ktimerd_box);
+__asm__(".globl ktimerd\n\t.set ktimerd, __safec_ktimerd_box");
 
-static void wake_timersd(void)
+__unsafe static __always_inline struct task_struct *__safec_nullable
+__safec_ktimerd_read(void)
 {
-	struct task_struct *tsk = __this_cpu_read(ktimerd);
+	return (struct task_struct *__safec_nullable)__this_cpu_read(__safec_ktimerd_box.ptr);
+}
+#else
+DEFINE_PER_CPU(struct task_struct *__safec_nullable, ktimerd);
+#define __safec_ktimerd_read() __this_cpu_read(ktimerd)
+#endif
+__unsafe DEFINE_PER_CPU(unsigned long, pending_timer_softirq);
+
+__unsafe static void wake_timersd(void)
+{
+	struct task_struct *__safec_nullable tsk = __safec_ktimerd_read();
 
 	if (tsk)
 		wake_up_process(tsk);
@@ -771,13 +908,13 @@ static inline void __irq_exit_rcu(void)
 #else
 	lockdep_assert_irqs_disabled();
 #endif
-	account_hardirq_exit(current);
+	__safec_account_hardirq_exit();
 
 	/*
 	 * HARDIRQ_OFFSET is still set. Only the outermost interrupt handles
 	 * softirqs, and only if it did not hit a softirq or BH disabled section.
 	 */
-	if (irq_count() == HARDIRQ_OFFSET && local_softirq_pending()) {
+	if (irq_count() == HARDIRQ_OFFSET && __safec_local_softirq_pending()) {
 		/*
 		 * If we left hrtimers unarmed, make sure to arm them now,
 		 * before enabling interrupts to run softirq.
@@ -853,7 +990,7 @@ void raise_softirq(unsigned int nr)
 	local_irq_restore(flags);
 }
 
-void __raise_softirq_irqoff(unsigned int nr)
+__unsafe void __raise_softirq_irqoff(unsigned int nr)
 {
 	lockdep_assert_irqs_disabled();
 	trace_softirq_raise(nr);
@@ -869,16 +1006,16 @@ void open_softirq(int nr, void (*action)(void))
  * Tasklets
  */
 struct tasklet_head {
-	struct tasklet_struct *__safec_nullable head;
-	struct tasklet_struct *__safec_nullable *tail;
+	struct tasklet_struct *_Unchecked __safec_nullable head;
+	void *_Unchecked tail;
 };
 
-static DEFINE_PER_CPU(struct tasklet_head, tasklet_vec);
-static DEFINE_PER_CPU(struct tasklet_head, tasklet_hi_vec);
+__unsafe static DEFINE_PER_CPU(struct tasklet_head, tasklet_vec);
+__unsafe static DEFINE_PER_CPU(struct tasklet_head, tasklet_hi_vec);
 
-static void __tasklet_schedule_common(struct tasklet_struct *t,
-				      struct tasklet_head __percpu *headp,
-				      unsigned int softirq_nr)
+__unsafe static void __tasklet_schedule_common(struct tasklet_struct *t,
+					       struct tasklet_head __percpu *headp,
+					       unsigned int softirq_nr)
 {
 	struct tasklet_head *head;
 	unsigned long flags;
@@ -886,7 +1023,7 @@ static void __tasklet_schedule_common(struct tasklet_struct *t,
 	local_irq_save(flags);
 	head = this_cpu_ptr(headp);
 	t->next = NULL;
-	*head->tail = t;
+	*(struct tasklet_struct *__safec_nullable *)head->tail = t;
 	head->tail = &(t->next);
 	raise_softirq_irqoff(softirq_nr);
 	local_irq_restore(flags);
@@ -906,7 +1043,7 @@ void __tasklet_hi_schedule(struct tasklet_struct *t)
 }
 EXPORT_SYMBOL(__tasklet_hi_schedule);
 
-static bool tasklet_clear_sched(struct tasklet_struct *t)
+__unsafe static bool tasklet_clear_sched(struct tasklet_struct *t)
 {
 	if (test_and_clear_wake_up_bit(TASKLET_STATE_SCHED, &t->state))
 		return true;
@@ -981,7 +1118,7 @@ static void tasklet_callback_cancel_wait_running(void) { }
 #endif
 #endif /* !CONFIG_PREEMPT_RT */
 
-static inline void tasklet_run_one(struct tasklet_struct *t)
+__unsafe static inline void tasklet_run_one(struct tasklet_struct *t)
 {
 	__unsafe {
 		if (t->use_callback) {
@@ -996,26 +1133,22 @@ static inline void tasklet_run_one(struct tasklet_struct *t)
 	}
 }
 
-static inline void tasklet_set_callback_ptr(
+__unsafe static inline void tasklet_set_callback_ptr(
 	struct tasklet_struct *t, void (*callback)(struct tasklet_struct *))
 {
-	__unsafe {
-		t->callback = callback;
-	}
+	t->callback = callback;
 }
 
-static inline void tasklet_set_func_ptr(
+__unsafe static inline void tasklet_set_func_ptr(
 	struct tasklet_struct *t, void (*func)(unsigned long))
 {
-	__unsafe {
-		t->func = func;
-	}
+	t->func = func;
 }
 
-static void tasklet_action_common(struct tasklet_head *tl_head,
-				  unsigned int softirq_nr)
+__unsafe static void tasklet_action_common(struct tasklet_head *tl_head,
+					  unsigned int softirq_nr)
 {
-	struct tasklet_struct *list;
+	struct tasklet_struct *__safec_nullable list;
 
 	local_irq_disable();
 	list = tl_head->head;
@@ -1042,7 +1175,7 @@ static void tasklet_action_common(struct tasklet_head *tl_head,
 
 		local_irq_disable();
 		t->next = NULL;
-		*tl_head->tail = t;
+		*(struct tasklet_struct *__safec_nullable *)tl_head->tail = t;
 		tl_head->tail = &t->next;
 		__raise_softirq_irqoff(softirq_nr);
 		local_irq_enable();
@@ -1050,13 +1183,13 @@ static void tasklet_action_common(struct tasklet_head *tl_head,
 	tasklet_unlock_callback();
 }
 
-static __latent_entropy void tasklet_action(void)
+__unsafe static __latent_entropy void tasklet_action(void)
 {
 	workqueue_softirq_action(false);
 	tasklet_action_common(this_cpu_ptr(&tasklet_vec), TASKLET_SOFTIRQ);
 }
 
-static __latent_entropy void tasklet_hi_action(void)
+__unsafe static __latent_entropy void tasklet_hi_action(void)
 {
 	workqueue_softirq_action(true);
 	tasklet_action_common(this_cpu_ptr(&tasklet_hi_vec), HI_SOFTIRQ);
@@ -1135,7 +1268,7 @@ void tasklet_unlock_wait(struct tasklet_struct *t)
 EXPORT_SYMBOL_GPL(tasklet_unlock_wait);
 #endif
 
-void __init softirq_init(void)
+__unsafe void __init softirq_init(void)
 {
 	int cpu;
 
@@ -1152,13 +1285,13 @@ void __init softirq_init(void)
 
 static int ksoftirqd_should_run(unsigned int cpu)
 {
-	return local_softirq_pending();
+	return __safec_local_softirq_pending();
 }
 
 static void run_ksoftirqd(unsigned int cpu)
 {
 	ksoftirqd_run_begin();
-	if (local_softirq_pending()) {
+	if (__safec_local_softirq_pending()) {
 		/*
 		 * We can safely run softirq on inline stack, as we are not deep
 		 * in the task stack here.
@@ -1203,15 +1336,17 @@ static int takeover_tasklets(unsigned int cpu)
 #define takeover_tasklets	NULL
 #endif /* CONFIG_HOTPLUG_CPU */
 
-static struct smp_hotplug_thread softirq_threads = {
+__unsafe static struct smp_hotplug_thread softirq_threads = {
+#ifndef __SAFE_C__
 	.store			= &ksoftirqd,
+#endif
 	.thread_should_run	= ksoftirqd_should_run,
 	.thread_fn		= run_ksoftirqd,
 	.thread_comm		= "ksoftirqd/%u",
 };
 
 #ifdef CONFIG_IRQ_FORCED_THREADING
-static void ktimerd_setup(unsigned int cpu)
+__unsafe static void ktimerd_setup(unsigned int cpu)
 {
 	/* Above SCHED_NORMAL to handle timers before regular tasks. */
 	sched_set_fifo_low(current);
@@ -1222,13 +1357,13 @@ static int ktimerd_should_run(unsigned int cpu)
 	return local_timers_pending_force_th();
 }
 
-void raise_ktimers_thread(unsigned int nr)
+__unsafe void raise_ktimers_thread(unsigned int nr)
 {
 	trace_softirq_raise(nr);
 	__this_cpu_or(pending_timer_softirq, BIT(nr));
 }
 
-static void run_ktimerd(unsigned int cpu)
+__unsafe static void run_ktimerd(unsigned int cpu)
 {
 	unsigned int timer_si;
 
@@ -1243,8 +1378,10 @@ static void run_ktimerd(unsigned int cpu)
 	ksoftirqd_run_end();
 }
 
-static struct smp_hotplug_thread timer_thread = {
+__unsafe static struct smp_hotplug_thread timer_thread = {
+#ifndef __SAFE_C__
 	.store			= &ktimerd,
+#endif
 	.setup			= ktimerd_setup,
 	.thread_should_run	= ktimerd_should_run,
 	.thread_fn		= run_ktimerd,
@@ -1252,14 +1389,21 @@ static struct smp_hotplug_thread timer_thread = {
 };
 #endif
 
-static __init int spawn_ksoftirqd(void)
+__unsafe static __init int spawn_ksoftirqd(void)
 {
+#ifdef __SAFE_C__
+	softirq_threads.store = (struct task_struct *__safec_nullable *__percpu)&__safec_ksoftirqd_box;
+#endif
 	cpuhp_setup_state_nocalls(CPUHP_SOFTIRQ_DEAD, "softirq:dead", NULL,
 				  takeover_tasklets);
 	BUG_ON(smpboot_register_percpu_thread(&softirq_threads));
 #ifdef CONFIG_IRQ_FORCED_THREADING
-	if (force_irqthreads())
+	if (force_irqthreads()) {
+#ifdef __SAFE_C__
+		timer_thread.store = (struct task_struct *__safec_nullable *__percpu)&__safec_ktimerd_box;
+#endif
 		BUG_ON(smpboot_register_percpu_thread(&timer_thread));
+	}
 #endif
 	return 0;
 }

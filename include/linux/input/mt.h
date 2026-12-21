@@ -47,7 +47,7 @@ struct input_mt {
 	int slot;
 	unsigned int flags;
 	unsigned int frame;
-	int *red;
+	int *_Unchecked __safec_nullable red;
 	struct input_mt_slot slots[] __counted_by(num_slots);
 };
 

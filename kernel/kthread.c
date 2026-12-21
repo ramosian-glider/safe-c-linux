@@ -31,24 +31,33 @@
 #include <trace/events/sched.h>
 
 
-static DEFINE_SPINLOCK(kthread_create_lock);
-static LIST_HEAD(kthread_create_list);
+__unsafe static DEFINE_SPINLOCK(kthread_create_lock);
+__unsafe static LIST_HEAD(kthread_create_list);
+#ifdef __SAFE_C__
+struct safec_kthreadd_task_box {
+	struct task_struct *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_kthreadd_task_box __safec_kthreadd_task_box;
+__asm__(".globl kthreadd_task\n\t.set kthreadd_task, __safec_kthreadd_task_box");
+#define kthreadd_task (__safec_kthreadd_task_box.ptr)
+#else
 struct task_struct *__safec_nullable kthreadd_task = 0;
+#endif
 
-static LIST_HEAD(kthread_affinity_list);
-static DEFINE_MUTEX(kthread_affinity_lock);
+__unsafe static LIST_HEAD(kthread_affinity_list);
+__unsafe static DEFINE_MUTEX(kthread_affinity_lock);
 
 struct kthread_create_info
 {
 	/* Information passed to kthread() from kthreadd. */
-	char *__safec_nullable __null_terminated full_name;
+	char *_Unchecked __safec_nullable __null_terminated full_name;
 	int (*threadfn)(void *data);
 	void *_Unchecked __safec_nullable data;
 	int node;
 
 	/* Result passed back to kthread_create() from kthreadd. */
-	struct task_struct *result;
-	struct completion *__safec_nullable done;
+	struct task_struct *_Unchecked result;
+	struct completion *_Unchecked __safec_nullable done;
 
 	struct list_head list;
 };
@@ -67,10 +76,10 @@ struct kthread {
 	struct cgroup_subsys_state *blkcg_css;
 #endif
 	/* To store the full name if task comm is truncated. */
-	char *__safec_nullable __null_terminated full_name;
-	struct task_struct *task;
+	char *_Unchecked __safec_nullable __null_terminated full_name;
+	struct task_struct *_Unchecked task;
 	struct list_head affinity_node;
-	struct cpumask *__safec_nullable preferred_affinity;
+	struct cpumask *_Unchecked __safec_nullable preferred_affinity;
 };
 
 enum KTHREAD_BITS {
@@ -79,68 +88,358 @@ enum KTHREAD_BITS {
 	KTHREAD_SHOULD_PARK,
 };
 
-static inline struct kthread *to_kthread(struct task_struct *k)
+__unsafe static inline struct kthread *to_kthread(struct task_struct *k)
 {
 	WARN_ON(!(READ_ONCE(k->flags) & PF_KTHREAD));
-	__unsafe {
-		return __unsafe_forge_single(struct kthread *, k->worker_private);
-	}
+	return __unsafe_forge_single(struct kthread *, k->worker_private);
 }
 
-static inline struct task_struct *kthread_err_task(long err)
+__unsafe static inline struct task_struct *_Unchecked
+kthread_err_task(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct task_struct *,
-					     ERR_PTR(err));
-	}
+	return __unsafe_forge_single(struct task_struct *, ERR_PTR(err));
 }
 
-static inline struct kthread_worker *kthread_err_worker(long err)
+__unsafe static inline struct kthread_worker *_Unchecked
+kthread_err_worker(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct kthread_worker *,
-					     ERR_PTR(err));
-	}
+	return __unsafe_forge_single(struct kthread_worker *, ERR_PTR(err));
 }
 
-static inline struct kthread_worker *kthread_err_cast_worker(const void *ptr)
+__unsafe static inline struct kthread_worker *_Unchecked
+kthread_err_cast_worker(const void *ptr)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct kthread_worker *,
-					     ERR_CAST(ptr));
-	}
+	return __unsafe_forge_single(struct kthread_worker *, ERR_CAST(ptr));
 }
 
 static inline void kthread_free_name(
-	char *__safec_nullable __null_terminated name
+	char *_Unchecked __safec_nullable __null_terminated name
 	)
 {
 	if (!name)
 		return;
-#ifdef __SAFE_C__
-	__unsafe {
-		kfree(__unsafe_null_terminated_to_indexable(name));
-	}
-#else
-	kfree(name);
-#endif
+	__unsafe { kfree(__unsafe_null_terminated_to_indexable(name)); }
 }
 
-void get_kthread_comm(char *buf, size_t buf_size, struct task_struct *tsk)
+__unsafe static __always_inline struct kthread *_Owned __safec_nullable
+__safec_alloc_kthread(void)
+{
+	return kzalloc_obj(struct kthread);
+}
+
+__unsafe static __always_inline void
+__safec_init_kthread_task(struct task_struct *p, struct kthread *_Owned kthread)
+{
+	p->vfork_done = &kthread->exited;
+	kthread->task = p;
+	kthread->node = tsk_fork_get_node(current);
+	p->worker_private = __unsafe_forge_single(void *, kthread);
+}
+
+__unsafe static __always_inline void
+__safec_kthread_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+__unsafe static __always_inline struct task_struct *
+__safec_err_task_ref(const char *ref, long err)
+{
+	return __unsafe_forge_single(struct task_struct *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline void
+__safec_free_create(struct kthread_create_info *_Owned create)
+{
+	kfree(create);
+}
+
+__unsafe static __always_inline void
+__safec_run_work_and_trace(struct kthread_work *work)
+{
+	kthread_work_func_t func = work->func;
+
+	trace_sched_kthread_work_execute_start(work);
+	func(work);
+	/*
+	 * Avoid dereferencing work after this point.  The trace
+	 * event only cares about the address.
+	 */
+	trace_sched_kthread_work_execute_end(work,
+		__unsafe_forge_single(const void *, func));
+}
+
+__unsafe static __always_inline void
+__safec_kfree_worker(struct kthread_worker *worker)
+{
+	kfree(worker);
+}
+
+__unsafe static __always_inline struct mm_struct *_Unchecked
+__safec_swap_active_mm(struct task_struct *tsk, struct mm_struct *mm)
+{
+	struct mm_struct *active_mm = __safec_require_mm(tsk->active_mm);
+
+	tsk->active_mm = mm;
+	tsk->mm = mm;
+	membarrier_update_current_mm(mm);
+	switch_mm_irqs_off(active_mm, mm, tsk);
+	return active_mm;
+}
+
+static __always_inline void
+__safec_mmdrop_lazy_tlb(struct mm_struct *_Unchecked active_mm)
+{
+	__unsafe { mmdrop_lazy_tlb(active_mm); }
+}
+
+__unsafe static __always_inline void
+__safec_free_kthread_struct(struct task_struct *k)
+{
+	struct kthread *kthread = to_kthread(k);
+
+	if (!kthread)
+		return;
+#ifdef CONFIG_BLK_CGROUP
+	WARN_ON_ONCE(kthread->blkcg_css);
+#endif
+	k->worker_private = NULL;
+	kthread_free_name(kthread->full_name);
+	kfree(kthread);
+}
+
+__unsafe static __always_inline bool
+__safec_try_freeze_current(void)
+{
+	if (unlikely(freezing(current)))
+		return __refrigerator(true);
+	return false;
+}
+
+__unsafe static __always_inline bool
+__safec_current_freezing(void)
+{
+	return freezing(current);
+}
+
+__unsafe static __always_inline bool
+__safec_current_is(const struct task_struct *k)
+{
+	return k == current;
+}
+
+__unsafe static __always_inline void
+__safec_set_special_state(long state)
+{
+	set_special_state(state);
+}
+
+__unsafe static __always_inline void
+__safec_set_current_state(long state)
+{
+	set_current_state(state);
+}
+
+__unsafe static __always_inline void
+__safec_set_current_running(void)
+{
+	__set_current_state(TASK_RUNNING);
+}
+
+static __always_inline void
+__safec_free_preferred_affinity(struct kthread *kthread)
+{
+	__unsafe {
+		kfree(kthread->preferred_affinity);
+		kthread->preferred_affinity = NULL;
+	}
+}
+
+__unsafe static __always_inline const struct cpumask *_Static
+__safec_hk_cpumask(void)
+{
+	return housekeeping_cpumask(HK_TYPE_DOMAIN);
+}
+
+__unsafe static __always_inline const struct cpumask *_Static
+__safec_cpumask_of(unsigned int cpu)
+{
+	return cpumask_of(cpu);
+}
+
+__unsafe static __always_inline struct kthread_create_info *_Owned __safec_nullable
+__safec_alloc_create_info(void)
+{
+	return kmalloc_obj(struct kthread_create_info);
+}
+
+__unsafe static __always_inline bool
+__safec_create_set_name(struct kthread_create_info *create,
+			const char *namefmt, va_list args)
+{
+#ifdef __SAFE_C__
+	char *__single __safec_nullable name =
+		kvasprintf(GFP_KERNEL, namefmt, args);
+
+	create->full_name = name ?
+		__unsafe_forge_null_terminated(char *, name) : 0;
+#else
+	create->full_name = kvasprintf(GFP_KERNEL, namefmt, args);
+#endif
+	return create->full_name != NULL;
+}
+
+static __always_inline void
+__safec_create_set_done(struct kthread_create_info *create,
+			struct completion *done)
+{
+	create->done = done;
+}
+
+__unsafe static __always_inline struct completion *__safec_nullable
+__safec_xchg_create_done(struct kthread_create_info *create)
+{
+	return xchg(&create->done, NULL);
+}
+
+__unsafe static __always_inline void
+__safec_release_create_info(struct kthread_create_info *_Owned create)
+{
+	(void)create;
+}
+
+static __always_inline void
+__safec_kthread_wake_kthreadd(void)
+{
+	__unsafe {
+		if (kthreadd_task)
+			wake_up_process(kthreadd_task);
+	}
+}
+
+__unsafe static __always_inline struct kthread_create_info *__safec_nullable
+__safec_pop_kthread_create(void)
+{
+	struct kthread_create_info *create;
+
+	if (list_empty(&kthread_create_list))
+		return NULL;
+	create = list_entry(kthread_create_list.next,
+			    struct kthread_create_info, list);
+	list_del_init(&create->list);
+	return create;
+}
+
+__unsafe static __always_inline bool
+__safec_alloc_preferred_affinity(struct kthread *kthread)
+{
+	kthread->preferred_affinity = kzalloc_obj(struct cpumask);
+	return kthread->preferred_affinity != NULL;
+}
+
+static __always_inline void
+__safec_copy_preferred_affinity(struct kthread *kthread,
+				const struct cpumask *mask)
+{
+	__unsafe { cpumask_copy(kthread->preferred_affinity, mask); }
+}
+
+__unsafe static __always_inline struct kthread *
+__safec_affinity_entry(struct list_head *pos)
+{
+	return list_entry(pos, struct kthread, affinity_node);
+}
+
+__unsafe static __always_inline struct kthread_worker *
+__safec_forge_worker(void *ptr)
+{
+	return __unsafe_forge_single(struct kthread_worker *, ptr);
+}
+
+__unsafe static __always_inline bool
+__safec_worker_attach_current(struct kthread_worker *worker)
+{
+	WARN_ON(worker->task && worker->task != current);
+	worker->task = current;
+	return true;
+}
+
+__unsafe static __always_inline struct kthread_work *__safec_nullable
+__safec_pop_worker_work(struct kthread_worker *worker)
+{
+	struct kthread_work *__safec_nullable work = NULL;
+
+	if (!list_empty(&worker->work_list)) {
+		work = list_first_entry(&worker->work_list,
+					struct kthread_work, node);
+		list_del_init(&work->node);
+	}
+	worker->current_work = work;
+	return work;
+}
+
+__unsafe static __always_inline struct kthread_delayed_work *
+__safec_timer_to_dwork(struct timer_list *t)
+{
+	return timer_container_of((struct kthread_delayed_work *)0, t, timer);
+}
+
+__unsafe static __always_inline struct kthread_delayed_work *
+__safec_work_to_dwork(struct kthread_work *work)
+{
+	return container_of(work, struct kthread_delayed_work, work);
+}
+
+__unsafe static __always_inline struct kthread_worker *__safec_nullable
+__safec_work_worker(struct kthread_work *work)
+{
+	return work->worker;
+}
+
+__unsafe static __always_inline void
+__safec_work_set_worker(struct kthread_work *work,
+			struct kthread_worker *worker)
+{
+	work->worker = worker;
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+__safec_worker_task(struct kthread_worker *worker)
+{
+	return worker->task;
+}
+
+__unsafe static __always_inline void
+__safec_worker_set_task(struct kthread_worker *worker,
+			struct task_struct *__safec_nullable task)
+{
+	worker->task = task;
+}
+
+__unsafe static __always_inline struct kthread_work *__safec_nullable
+__safec_worker_current_work(struct kthread_worker *worker)
+{
+	return worker->current_work;
+}
+
+__unsafe static __always_inline void
+__safec_worker_set_current_work(struct kthread_worker *worker,
+				struct kthread_work *__safec_nullable work)
+{
+	worker->current_work = work;
+}
+
+__unsafe void get_kthread_comm(char *buf, size_t buf_size, struct task_struct *tsk)
 {
 	struct kthread *kthread = to_kthread(tsk);
 
 	if (!kthread || !kthread->full_name) {
 #ifdef __SAFE_C__
-		__unsafe {
-			char *__bidi_indexable dst =
-				__unsafe_forge_bidi_indexable(char *, buf,
-							      buf_size);
-			const char *__null_terminated src =
-				__unsafe_forge_null_terminated(const char *,
-							       tsk->comm);
-			strscpy(dst, src, buf_size);
-		}
+		char *__bidi_indexable dst =
+			__unsafe_forge_bidi_indexable(char *, buf, buf_size);
+		const char *__null_terminated src =
+			__unsafe_forge_null_terminated(const char *, tsk->comm);
+		strscpy(dst, src, buf_size);
 #else
 		strscpy(buf, tsk->comm, buf_size);
 #endif
@@ -148,7 +447,7 @@ void get_kthread_comm(char *buf, size_t buf_size, struct task_struct *tsk)
 	}
 
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 		char *__bidi_indexable dst =
 			__unsafe_forge_bidi_indexable(char *, buf, buf_size);
 		ssize_t wrote = strscpy(dst, kthread->full_name, buf_size);
@@ -163,45 +462,25 @@ void get_kthread_comm(char *buf, size_t buf_size, struct task_struct *tsk)
 
 bool set_kthread_struct(struct task_struct *p)
 {
-	struct kthread *kthread;
+	struct kthread *_Owned kthread;
 
 	if (WARN_ON_ONCE(to_kthread(p)))
 		return false;
 
-	kthread = kzalloc_obj(*kthread);
+	kthread = __safec_alloc_kthread();
 	if (!kthread)
 		return false;
 
 	init_completion(&kthread->exited);
 	init_completion(&kthread->parked);
 	INIT_LIST_HEAD(&kthread->affinity_node);
-	p->vfork_done = &kthread->exited;
-
-	kthread->task = p;
-	kthread->node = tsk_fork_get_node(current);
-	__unsafe {
-		p->worker_private = __unsafe_forge_single(void *, kthread);
-	}
+	__safec_init_kthread_task(p, kthread);
 	return true;
 }
 
 void free_kthread_struct(struct task_struct *k)
 {
-	struct kthread *kthread;
-
-	/*
-	 * Can be NULL if kmalloc() in set_kthread_struct() failed.
-	 */
-	kthread = to_kthread(k);
-	if (!kthread)
-		return;
-
-#ifdef CONFIG_BLK_CGROUP
-	WARN_ON_ONCE(kthread->blkcg_css);
-#endif
-	k->worker_private = NULL;
-	kthread_free_name(kthread->full_name);
-	kfree(kthread);
+	__safec_free_kthread_struct(k);
 }
 
 /**
@@ -211,7 +490,7 @@ void free_kthread_struct(struct task_struct *k)
  * and this will return true.  You should then return, and your return
  * value will be passed through to kthread_stop().
  */
-bool kthread_should_stop(void)
+__unsafe bool kthread_should_stop(void)
 {
 	return test_bit(KTHREAD_SHOULD_STOP, &to_kthread(current)->flags);
 }
@@ -233,13 +512,13 @@ static bool __kthread_should_park(struct task_struct *k)
  * and in a park position. kthread_unpark() "restarts" the thread and
  * calls the thread function again.
  */
-bool kthread_should_park(void)
+__unsafe bool kthread_should_park(void)
 {
 	return __kthread_should_park(current);
 }
 EXPORT_SYMBOL_GPL(kthread_should_park);
 
-bool kthread_should_stop_or_park(void)
+__unsafe bool kthread_should_stop_or_park(void)
 {
 	struct kthread *kthread = tsk_is_kthread(current);
 
@@ -264,8 +543,8 @@ bool kthread_freezable_should_stop(bool *was_frozen)
 
 	might_sleep();
 
-	if (unlikely(freezing(current)))
-		frozen = __refrigerator(true);
+	if (__safec_try_freeze_current())
+		frozen = true;
 
 	if (was_frozen)
 		*was_frozen = frozen;
@@ -280,7 +559,7 @@ EXPORT_SYMBOL_GPL(kthread_freezable_should_stop);
  *
  * Returns NULL if the task is not a kthread.
  */
-void *kthread_func(struct task_struct *task)
+__unsafe void *kthread_func(struct task_struct *task)
 {
 	struct kthread *kthread = tsk_is_kthread(task);
 	if (kthread)
@@ -299,7 +578,9 @@ EXPORT_SYMBOL_GPL(kthread_func);
  */
 void *kthread_data(struct task_struct *task)
 {
-	return to_kthread(task)->data;
+	struct kthread *kthread = to_kthread(task);
+
+	__unsafe { return kthread->data; }
 }
 EXPORT_SYMBOL_GPL(kthread_data);
 
@@ -312,24 +593,13 @@ EXPORT_SYMBOL_GPL(kthread_data);
  * inaccessible for any reason, %NULL is returned.  This function requires
  * that @task itself is safe to dereference.
  */
-void *kthread_probe_data(struct task_struct *task)
+__unsafe void *__safec_nullable kthread_probe_data(struct task_struct *task)
 {
 	struct kthread *kthread = tsk_is_kthread(task);
-#ifdef __SAFE_C__
-	void *__single __safec_nullable data = 0;
-
-	if (kthread) {
-		__unsafe {
-			copy_from_kernel_nofault(&data, &kthread->data,
-						 sizeof(data));
-		}
-	}
-#else
-	void *data = NULL;
+	void *__single __safec_nullable data = NULL;
 
 	if (kthread)
 		copy_from_kernel_nofault(&data, &kthread->data, sizeof(data));
-#endif
 	return data;
 }
 
@@ -345,7 +615,7 @@ static void __kthread_parkme(struct kthread *self)
 		 * changin from TASK_PARKED and us failing the
 		 * wait_task_inactive() in kthread_park().
 		 */
-		set_special_state(TASK_PARKED);
+		__safec_set_special_state(TASK_PARKED);
 		if (!test_bit(KTHREAD_SHOULD_PARK, &self->flags))
 			break;
 
@@ -357,12 +627,12 @@ static void __kthread_parkme(struct kthread *self)
 		preempt_disable();
 		complete(&self->parked);
 		schedule_preempt_disabled();
-		preempt_enable();
+		__safec_kthread_preempt_enable();
 	}
-	__set_current_state(TASK_RUNNING);
+	__safec_set_current_running();
 }
 
-void kthread_parkme(void)
+__unsafe void kthread_parkme(void)
 {
 	__kthread_parkme(to_kthread(current));
 }
@@ -376,10 +646,8 @@ void kthread_do_exit(struct kthread *kthread, long result)
 		list_del(&kthread->affinity_node);
 		mutex_unlock(&kthread_affinity_lock);
 
-		if (kthread->preferred_affinity) {
-			kfree(kthread->preferred_affinity);
-			kthread->preferred_affinity = NULL;
-		}
+		if (kthread->preferred_affinity)
+			__safec_free_preferred_affinity(kthread);
 	}
 }
 
@@ -408,29 +676,32 @@ static void kthread_fetch_affinity(struct kthread *kthread, struct cpumask *cpum
 {
 	const struct cpumask *pref;
 
-	guard(rcu)();
+	rcu_read_lock();
 
 	if (kthread->preferred_affinity) {
-		pref = kthread->preferred_affinity;
+		__unsafe { pref = kthread->preferred_affinity; }
 	} else {
 		if (kthread->node == NUMA_NO_NODE)
-			pref = housekeeping_cpumask(HK_TYPE_DOMAIN);
+			pref = __safec_hk_cpumask();
 		else
 			pref = cpumask_of_node(kthread->node);
 	}
 
-	cpumask_and(cpumask, pref, housekeeping_cpumask(HK_TYPE_DOMAIN));
+	cpumask_and(cpumask, pref, __safec_hk_cpumask());
 	if (!cpumask_intersects(cpumask, cpu_online_mask))
-		cpumask_copy(cpumask, housekeeping_cpumask(HK_TYPE_DOMAIN));
+		cpumask_copy(cpumask, __safec_hk_cpumask());
+	rcu_read_unlock();
 }
 
-static void kthread_affine_node(void)
+static void kthread_affine_node_task(struct task_struct *tsk)
 {
-	struct kthread *kthread = to_kthread(current);
+	struct kthread *kthread;
 	cpumask_var_t affinity;
 
-	if (WARN_ON_ONCE(kthread_is_per_cpu(current)))
+	if (WARN_ON_ONCE(kthread_is_per_cpu(tsk)))
 		return;
+
+	kthread = to_kthread(tsk);
 
 	if (!zalloc_cpumask_var(&affinity, GFP_KERNEL)) {
 		WARN_ON_ONCE(1);
@@ -448,30 +719,25 @@ static void kthread_affine_node(void)
 	 * - a racing CPU going up will be handled by kthreads_online_cpu()
 	 */
 	kthread_fetch_affinity(kthread, affinity);
-	set_cpus_allowed_ptr(current, affinity);
+	set_cpus_allowed_ptr(tsk, affinity);
 	mutex_unlock(&kthread_affinity_lock);
 
 	free_cpumask_var(affinity);
 }
 
-static int kthread(void *_create)
+__unsafe static void kthread_affine_node(void)
+{
+	kthread_affine_node_task(current);
+}
+
+__unsafe static int kthread(void *_create)
 {
 	static const struct sched_param param = { .sched_priority = 0 };
 	/* Copy data: it's on kthread's stack */
-#ifdef __SAFE_C__
-	struct kthread_create_info *__single create;
+	struct kthread_create_info *__single create =
+		__unsafe_forge_single(struct kthread_create_info *, _create);
 	int (*threadfn)(void *data);
 	void *__single __safec_nullable data;
-
-	__unsafe {
-		create = __unsafe_forge_single(struct kthread_create_info *,
-					       _create);
-	}
-#else
-	struct kthread_create_info *create = _create;
-	int (*threadfn)(void *data);
-	void *data;
-#endif
 	struct completion *done;
 	struct kthread *self;
 	int ret;
@@ -524,9 +790,7 @@ static int kthread(void *_create)
 	if (!test_bit(KTHREAD_SHOULD_STOP, &self->flags)) {
 		cgroup_kthread_ready();
 		__kthread_parkme(self);
-		__unsafe {
-			ret = threadfn(__unsafe_forge_single(void *, data));
-		}
+		ret = threadfn(data);
 	}
 	kthread_exit(ret);
 }
@@ -541,7 +805,7 @@ int tsk_fork_get_node(struct task_struct *tsk)
 	return NUMA_NO_NODE;
 }
 
-static void create_kthread(struct kthread_create_info *create)
+__unsafe static void create_kthread(struct kthread_create_info *create)
 {
 	int pid;
 
@@ -549,11 +813,9 @@ static void create_kthread(struct kthread_create_info *create)
 	current->pref_node_fork = create->node;
 #endif
 	/* We want our own signal handler (we take no signals by default). */
-	__unsafe {
-		pid = kernel_thread(kthread, __unsafe_forge_single(void *, create),
-				    create->full_name,
-				    CLONE_FS | CLONE_FILES | SIGCHLD);
-	}
+	pid = kernel_thread(kthread, __unsafe_forge_single(void *, create),
+			    create->full_name,
+			    CLONE_FS | CLONE_FILES | SIGCHLD);
 	if (pid < 0) {
 		/* Release the structure when caller killed by a fatal signal. */
 		struct completion *done = xchg(&create->done, NULL);
@@ -582,30 +844,17 @@ struct task_struct *__kthread_create_on_node(int (*threadfn)(void *data),
 {
 	DECLARE_COMPLETION_ONSTACK(done);
 	struct task_struct *__single task;
-	struct kthread_create_info *create = kmalloc_obj(*create);
+	struct kthread_create_info *_Owned create = __safec_alloc_create_info();
 
 	if (!create)
-		return kthread_err_task(-ENOMEM);
+		return __safec_err_task_ref(namefmt, -ENOMEM);
 	create->threadfn = threadfn;
 	create->data = data;
 	create->node = node;
 	create->result = kthread_err_task(-ENOMEM);
-	__unsafe {
-		create->done = &done;
-	}
-#ifdef __SAFE_C__
-	__unsafe {
-		char *__single __safec_nullable name =
-			kvasprintf(GFP_KERNEL, namefmt, args);
-
-		create->full_name = name ?
-			__unsafe_forge_null_terminated(char *, name) : 0;
-	}
-#else
-	create->full_name = kvasprintf(GFP_KERNEL, namefmt, args);
-#endif
-	if (!create->full_name) {
-		task = kthread_err_task(-ENOMEM);
+	__safec_create_set_done(create, &done);
+	if (!__safec_create_set_name(create, namefmt, args)) {
+		task = __safec_err_task_ref(namefmt, -ENOMEM);
 		goto free_create;
 	}
 
@@ -613,8 +862,7 @@ struct task_struct *__kthread_create_on_node(int (*threadfn)(void *data),
 	list_add_tail(&create->list, &kthread_create_list);
 	spin_unlock(&kthread_create_lock);
 
-	if (kthreadd_task)
-		wake_up_process(kthreadd_task);
+	__safec_kthread_wake_kthreadd();
 	/*
 	 * Wait for completion in killable state, for I might be chosen by
 	 * the OOM killer while kthreadd is trying to allocate memory for
@@ -626,17 +874,19 @@ struct task_struct *__kthread_create_on_node(int (*threadfn)(void *data),
 		 * kernel thread) calls complete(), leave the cleanup of this
 		 * structure to that thread.
 		 */
-		if (xchg(&create->done, NULL))
-			return kthread_err_task(-EINTR);
+		if (__safec_xchg_create_done(create)) {
+			__safec_release_create_info(create);
+			return __safec_err_task_ref(namefmt, -EINTR);
+		}
 		/*
 		 * kthreadd (or new kernel thread) will call complete()
 		 * shortly.
 		 */
 		wait_for_completion(&done);
 	}
-	task = create->result;
+	__unsafe { task = create->result; }
 free_create:
-	kfree(create);
+	__safec_free_create(create);
 	return task;
 }
 
@@ -663,7 +913,7 @@ free_create:
  *
  * Returns a task_struct or ERR_PTR(-ENOMEM) or ERR_PTR(-EINTR).
  */
-struct task_struct *kthread_create_on_node(int (*threadfn)(void *data),
+__unsafe struct task_struct *kthread_create_on_node(int (*threadfn)(void *data),
 #ifdef __SAFE_C__
 					   void *_Unchecked __safec_nullable data,
 					   int node,
@@ -687,13 +937,16 @@ EXPORT_SYMBOL(kthread_create_on_node);
 
 static void __kthread_bind_mask(struct task_struct *p, const struct cpumask *mask, unsigned int state)
 {
+	unsigned long flags;
+
 	if (!wait_task_inactive(p, state)) {
 		WARN_ON(1);
 		return;
 	}
 
-	scoped_guard (raw_spinlock_irqsave, &p->pi_lock)
-		set_cpus_allowed_force(p, mask);
+	raw_spin_lock_irqsave(&p->pi_lock, flags);
+	set_cpus_allowed_force(p, mask);
+	raw_spin_unlock_irqrestore(&p->pi_lock, flags);
 
 	/* It's safe because the task is inactive. */
 	p->flags |= PF_NO_SETAFFINITY;
@@ -701,14 +954,13 @@ static void __kthread_bind_mask(struct task_struct *p, const struct cpumask *mas
 
 static void __kthread_bind(struct task_struct *p, unsigned int cpu, unsigned int state)
 {
-	__kthread_bind_mask(p, cpumask_of(cpu), state);
+	__kthread_bind_mask(p, __safec_cpumask_of(cpu), state);
 }
 
 void kthread_bind_mask(struct task_struct *p, const struct cpumask *mask)
 {
-	struct kthread *kthread = to_kthread(p);
 	__kthread_bind_mask(p, mask, TASK_UNINTERRUPTIBLE);
-	WARN_ON_ONCE(kthread->started);
+	WARN_ON_ONCE(to_kthread(p)->started);
 }
 
 /**
@@ -722,9 +974,8 @@ void kthread_bind_mask(struct task_struct *p, const struct cpumask *mask)
  */
 void kthread_bind(struct task_struct *p, unsigned int cpu)
 {
-	struct kthread *kthread = to_kthread(p);
 	__kthread_bind(p, cpu, TASK_UNINTERRUPTIBLE);
-	WARN_ON_ONCE(kthread->started);
+	WARN_ON_ONCE(to_kthread(p)->started);
 }
 EXPORT_SYMBOL(kthread_bind);
 
@@ -738,17 +989,15 @@ EXPORT_SYMBOL(kthread_bind);
  *
  * Description: This helper function creates and names a kernel thread
  */
-struct task_struct *kthread_create_on_cpu(int (*threadfn)(void *data),
+__unsafe struct task_struct *kthread_create_on_cpu(int (*threadfn)(void *data),
 					  void *_Unchecked __safec_nullable data,
 					  unsigned int cpu,
 					  const char *namefmt)
 {
 	struct task_struct *p;
 
-	__unsafe {
-		p = kthread_create_on_node(threadfn, data, cpu_to_node(cpu),
-					   namefmt, cpu);
-	}
+	p = kthread_create_on_node(threadfn, data, cpu_to_node(cpu),
+				   namefmt, cpu);
 	if (IS_ERR(p))
 		return p;
 	kthread_bind(p, cpu);
@@ -802,8 +1051,10 @@ void kthread_unpark(struct task_struct *k)
 	 * Newly created kthread was parked when the CPU was offline.
 	 * The binding was lost and we need to set it again.
 	 */
-	if (test_bit(KTHREAD_IS_PER_CPU, &kthread->flags))
+	if (test_bit(KTHREAD_IS_PER_CPU, &kthread->flags)) {
 		__kthread_bind(k, kthread->cpu, TASK_PARKED);
+		kthread = to_kthread(k);
+	}
 
 	clear_bit(KTHREAD_SHOULD_PARK, &kthread->flags);
 	/*
@@ -836,12 +1087,13 @@ int kthread_park(struct task_struct *k)
 		return -EBUSY;
 
 	set_bit(KTHREAD_SHOULD_PARK, &kthread->flags);
-	if (k != current) {
+	if (!__safec_current_is(k)) {
 		wake_up_process(k);
 		/*
 		 * Wait for __kthread_parkme() to complete(), this means we
 		 * _will_ have TASK_PARKED and are about to call schedule().
 		 */
+		kthread = to_kthread(k);
 		wait_for_completion(&kthread->parked);
 		/*
 		 * Now wait for that schedule() to complete and the task to
@@ -877,11 +1129,11 @@ int kthread_stop(struct task_struct *k)
 	trace_sched_kthread_stop(k);
 
 	get_task_struct(k);
-	kthread = to_kthread(k);
-	set_bit(KTHREAD_SHOULD_STOP, &kthread->flags);
+	set_bit(KTHREAD_SHOULD_STOP, &to_kthread(k)->flags);
 	kthread_unpark(k);
 	set_tsk_thread_flag(k, TIF_NOTIFY_SIGNAL);
 	wake_up_process(k);
+	kthread = to_kthread(k);
 	wait_for_completion(&kthread->exited);
 	ret = kthread->result;
 	put_task_struct(k);
@@ -909,7 +1161,7 @@ int kthread_stop_put(struct task_struct *k)
 }
 EXPORT_SYMBOL(kthread_stop_put);
 
-int kthreadd(void *unused)
+__unsafe int kthreadd(void *unused)
 {
 	static const char comm[TASK_COMM_LEN] = "kthreadd";
 	struct task_struct *tsk = current;
@@ -963,11 +1215,17 @@ int kthreadd(void *unused)
  */
 int kthread_affine_preferred(struct task_struct *p, const struct cpumask *mask)
 {
-	struct kthread *kthread = to_kthread(p);
+	struct kthread *kthread;
 	cpumask_var_t affinity;
 	int ret = 0;
 
-	if (!wait_task_inactive(p, TASK_UNINTERRUPTIBLE) || kthread->started) {
+	if (!wait_task_inactive(p, TASK_UNINTERRUPTIBLE)) {
+		WARN_ON(1);
+		return -EINVAL;
+	}
+
+	kthread = to_kthread(p);
+	if (kthread->started) {
 		WARN_ON(1);
 		return -EINVAL;
 	}
@@ -977,20 +1235,24 @@ int kthread_affine_preferred(struct task_struct *p, const struct cpumask *mask)
 	if (!zalloc_cpumask_var(&affinity, GFP_KERNEL))
 		return -ENOMEM;
 
-	kthread->preferred_affinity = kzalloc_obj(struct cpumask);
-	if (!kthread->preferred_affinity) {
+	if (!__safec_alloc_preferred_affinity(kthread)) {
 		ret = -ENOMEM;
 		goto out;
 	}
 
 	mutex_lock(&kthread_affinity_lock);
-	cpumask_copy(kthread->preferred_affinity, mask);
+	__safec_copy_preferred_affinity(kthread, mask);
 	WARN_ON_ONCE(!list_empty(&kthread->affinity_node));
 	list_add_tail(&kthread->affinity_node, &kthread_affinity_list);
 	kthread_fetch_affinity(kthread, affinity);
 
-	scoped_guard (raw_spinlock_irqsave, &p->pi_lock)
+	{
+		unsigned long flags;
+
+		raw_spin_lock_irqsave(&p->pi_lock, flags);
 		set_cpus_allowed_force(p, affinity);
+		raw_spin_unlock_irqrestore(&p->pi_lock, flags);
+	}
 
 	mutex_unlock(&kthread_affinity_lock);
 out:
@@ -1000,47 +1262,62 @@ out:
 }
 EXPORT_SYMBOL_GPL(kthread_affine_preferred);
 
-static int kthreads_update_affinity(bool force)
+static void kthread_update_one_affinity(struct kthread *k, cpumask_var_t affinity,
+					bool force, int *ret)
+{
+	bool invalid;
+
+	__unsafe {
+		invalid = (k->task->flags & PF_NO_SETAFFINITY) ||
+			  kthread_is_per_cpu(k->task);
+	}
+	if (WARN_ON_ONCE(invalid)) {
+		*ret = -EINVAL;
+		return;
+	}
+
+	/*
+	 * Unbound kthreads without preferred affinity are already affine
+	 * to housekeeping, whether those CPUs are online or not. So no need
+	 * to handle newly online CPUs for them. However housekeeping changes
+	 * have to be applied.
+	 *
+	 * But kthreads with a preferred affinity or node are different:
+	 * if none of their preferred CPUs are online and part of
+	 * housekeeping at the same time, they must be affine to housekeeping.
+	 * But as soon as one of their preferred CPU becomes online, they must
+	 * be affine to them.
+	 */
+	if (force || k->preferred_affinity || k->node != NUMA_NO_NODE) {
+		kthread_fetch_affinity(k, affinity);
+		__unsafe { set_cpus_allowed_ptr(k->task, affinity); }
+	}
+}
+
+__unsafe static int kthreads_update_affinity(bool force)
 {
 	cpumask_var_t affinity;
 	struct kthread *k;
 	int ret;
 
-	guard(mutex)(&kthread_affinity_lock);
+	mutex_lock(&kthread_affinity_lock);
 
-	if (list_empty(&kthread_affinity_list))
+	if (list_empty(&kthread_affinity_list)) {
+		mutex_unlock(&kthread_affinity_lock);
 		return 0;
+	}
 
-	if (!zalloc_cpumask_var(&affinity, GFP_KERNEL))
+	if (!zalloc_cpumask_var(&affinity, GFP_KERNEL)) {
+		mutex_unlock(&kthread_affinity_lock);
 		return -ENOMEM;
+	}
 
 	ret = 0;
 
-	list_for_each_entry(k, &kthread_affinity_list, affinity_node) {
-		if (WARN_ON_ONCE((k->task->flags & PF_NO_SETAFFINITY) ||
-				 kthread_is_per_cpu(k->task))) {
-			ret = -EINVAL;
-			continue;
-		}
+	list_for_each_entry(k, &kthread_affinity_list, affinity_node)
+		kthread_update_one_affinity(k, affinity, force, &ret);
 
-		/*
-		 * Unbound kthreads without preferred affinity are already affine
-		 * to housekeeping, whether those CPUs are online or not. So no need
-		 * to handle newly online CPUs for them. However housekeeping changes
-		 * have to be applied.
-		 *
-		 * But kthreads with a preferred affinity or node are different:
-		 * if none of their preferred CPUs are online and part of
-		 * housekeeping at the same time, they must be affine to housekeeping.
-		 * But as soon as one of their preferred CPU becomes online, they must
-		 * be affine to them.
-		 */
-		if (force || k->preferred_affinity || k->node != NUMA_NO_NODE) {
-			kthread_fetch_affinity(k, affinity);
-			set_cpus_allowed_ptr(k->task, affinity);
-		}
-	}
-
+	mutex_unlock(&kthread_affinity_lock);
 	free_cpumask_var(affinity);
 
 	return ret;
@@ -1080,7 +1357,7 @@ static int kthreads_init(void)
 }
 early_initcall(kthreads_init);
 
-void __kthread_init_worker(struct kthread_worker *worker,
+__unsafe void __kthread_init_worker(struct kthread_worker *worker,
 				const char *name,
 				struct lock_class_key *key)
 {
@@ -1109,61 +1386,36 @@ EXPORT_SYMBOL_GPL(__kthread_init_worker);
  */
 int kthread_worker_fn(void *worker_ptr)
 {
-#ifdef __SAFE_C__
-	struct kthread_worker *__single worker;
-	struct kthread_work *__single work;
-
-	__unsafe {
-		worker = __unsafe_forge_single(struct kthread_worker *,
-					       worker_ptr);
-	}
-#else
-	struct kthread_worker *worker = worker_ptr;
-	struct kthread_work *work;
-#endif
+	struct kthread_worker *worker = __safec_forge_worker(worker_ptr);
+	struct kthread_work *__safec_nullable work;
 
 	/*
 	 * FIXME: Update the check and remove the assignment when all kthread
 	 * worker users are created using kthread_create_worker*() functions.
 	 */
-	WARN_ON(worker->task && worker->task != current);
-	worker->task = current;
+	__safec_worker_attach_current(worker);
 
 	if (worker->flags & KTW_FREEZABLE)
 		set_freezable();
 
 repeat:
-	set_current_state(TASK_INTERRUPTIBLE);	/* mb paired w/ kthread_stop */
+	__safec_set_current_state(TASK_INTERRUPTIBLE);	/* mb paired w/ kthread_stop */
 
 	if (kthread_should_stop()) {
-		__set_current_state(TASK_RUNNING);
+		__safec_set_current_running();
 		raw_spin_lock_irq(&worker->lock);
-		worker->task = 0;
+		__safec_worker_set_task(worker, 0);
 		raw_spin_unlock_irq(&worker->lock);
 		return 0;
 	}
 
-	work = NULL;
 	raw_spin_lock_irq(&worker->lock);
-	if (!list_empty(&worker->work_list)) {
-		work = list_first_entry(&worker->work_list,
-					struct kthread_work, node);
-		list_del_init(&work->node);
-	}
-	worker->current_work = work;
+	work = __safec_pop_worker_work(worker);
 	raw_spin_unlock_irq(&worker->lock);
 
 	if (work) {
-		kthread_work_func_t func = work->func;
-		__set_current_state(TASK_RUNNING);
-		trace_sched_kthread_work_execute_start(work);
-		work->func(work);
-		/*
-		 * Avoid dereferencing work after this point.  The trace
-		 * event only cares about the address.
-		 */
-		trace_sched_kthread_work_execute_end(work, func);
-	} else if (!freezing(current)) {
+		__safec_run_work_and_trace(work);
+	} else if (!__safec_current_freezing()) {
 		schedule();
 	} else {
 		/*
@@ -1171,7 +1423,7 @@ repeat:
 		 * TASK_INTERRUPTIBLE. try_to_freeze() expects
 		 * the current to be TASK_RUNNING.
 		 */
-		__set_current_state(TASK_RUNNING);
+		__safec_set_current_running();
 	}
 
 	try_to_freeze();
@@ -1180,7 +1432,7 @@ repeat:
 }
 EXPORT_SYMBOL_GPL(kthread_worker_fn);
 
-static __printf(3, 0) struct kthread_worker *
+__unsafe static __printf(3, 0) struct kthread_worker *
 __kthread_create_worker_on_node(unsigned int flags, int node,
 #ifdef __SAFE_C__
 				const char *namefmt,
@@ -1196,12 +1448,10 @@ __kthread_create_worker_on_node(unsigned int flags, int node,
 	if (!worker)
 		return kthread_err_worker(-ENOMEM);
 
-	__unsafe {
-		kthread_init_worker(worker);
-		task = __kthread_create_on_node(kthread_worker_fn,
-						__unsafe_forge_single(void *, worker),
-						node, namefmt, args);
-	}
+	kthread_init_worker(worker);
+	task = __kthread_create_on_node(kthread_worker_fn,
+					__unsafe_forge_single(void *, worker),
+					node, namefmt, args);
 	if (IS_ERR(task))
 		goto fail_task;
 
@@ -1225,7 +1475,7 @@ fail_task:
  * when the needed structures could not get allocated, and ERR_PTR(-EINTR)
  * when the caller was killed by a fatal signal.
  */
-struct kthread_worker *
+__unsafe struct kthread_worker *
 kthread_create_worker_on_node(unsigned int flags, int node,
 #ifdef __SAFE_C__
 			      const char *namefmt,
@@ -1281,17 +1531,15 @@ EXPORT_SYMBOL(kthread_create_worker_on_node);
  * when the needed structures could not get allocated, and ERR_PTR(-EINTR)
  * when the caller was killed by a fatal signal.
  */
-struct kthread_worker *
+__unsafe struct kthread_worker *
 kthread_create_worker_on_cpu(int cpu, unsigned int flags,
 #ifdef __SAFE_C__
 			     const char *namefmt)
 {
 	struct kthread_worker *worker;
 
-	__unsafe {
-		worker = kthread_create_worker_on_node(flags, cpu_to_node(cpu),
-						       namefmt, cpu);
-	}
+	worker = kthread_create_worker_on_node(flags, cpu_to_node(cpu),
+					       namefmt, cpu);
 #else
 			     const char namefmt[])
 {
@@ -1322,25 +1570,73 @@ static inline bool queuing_blocked(struct kthread_worker *worker,
 static void kthread_insert_work_sanity_check(struct kthread_worker *worker,
 					     struct kthread_work *work)
 {
+	struct kthread_worker *cur = __safec_work_worker(work);
+
 	lockdep_assert_held(&worker->lock);
 	WARN_ON_ONCE(!list_empty(&work->node));
 	/* Do not use a work with >1 worker, see kthread_queue_work() */
-	WARN_ON_ONCE(work->worker && work->worker != worker);
+	WARN_ON_ONCE(cur && cur != worker);
 }
 
-/* insert @work before @pos in @worker */
-static void kthread_insert_work(struct kthread_worker *worker,
-				struct kthread_work *work,
-				struct list_head *pos)
+static __always_inline void
+__safec_add_work_tail(struct kthread_worker *worker, struct kthread_work *work)
+{
+	list_add_tail(&work->node, &worker->work_list);
+}
+
+static __always_inline void
+__safec_add_work_head(struct kthread_worker *worker, struct kthread_work *work)
+{
+	list_add(&work->node, &worker->work_list);
+}
+
+static __always_inline void
+__safec_add_work_after(struct kthread_work *work, struct kthread_work *prev)
+{
+	list_add(&work->node, &prev->node);
+}
+
+static void __kthread_insert_work_pre(struct kthread_worker *worker,
+				      struct kthread_work *work)
 {
 	kthread_insert_work_sanity_check(worker, work);
-
 	trace_sched_kthread_work_queue_work(worker, work);
+}
 
-	list_add_tail(&work->node, pos);
-	work->worker = worker;
-	if (!worker->current_work && likely(worker->task))
-		wake_up_process(worker->task);
+static void __kthread_insert_work_post(struct kthread_worker *worker,
+				       struct kthread_work *work)
+{
+	struct task_struct *task;
+
+	__safec_work_set_worker(work, worker);
+	task = __safec_worker_task(worker);
+	if (!__safec_worker_current_work(worker) && likely(task))
+		wake_up_process(task);
+}
+
+static void kthread_insert_work_tail(struct kthread_worker *worker,
+				     struct kthread_work *work)
+{
+	__kthread_insert_work_pre(worker, work);
+	__safec_add_work_tail(worker, work);
+	__kthread_insert_work_post(worker, work);
+}
+
+static void kthread_insert_work_head(struct kthread_worker *worker,
+				     struct kthread_work *work)
+{
+	__kthread_insert_work_pre(worker, work);
+	__safec_add_work_head(worker, work);
+	__kthread_insert_work_post(worker, work);
+}
+
+static void kthread_insert_work_after(struct kthread_worker *worker,
+				      struct kthread_work *work,
+				      struct kthread_work *prev)
+{
+	__kthread_insert_work_pre(worker, work);
+	__safec_add_work_after(work, prev);
+	__kthread_insert_work_post(worker, work);
 }
 
 /**
@@ -1363,7 +1659,7 @@ bool kthread_queue_work(struct kthread_worker *worker,
 
 	raw_spin_lock_irqsave(&worker->lock, flags);
 	if (!queuing_blocked(worker, work)) {
-		kthread_insert_work(worker, work, &worker->work_list);
+		kthread_insert_work_tail(worker, work);
 		ret = true;
 	}
 	raw_spin_unlock_irqrestore(&worker->lock, flags);
@@ -1381,30 +1677,34 @@ EXPORT_SYMBOL_GPL(kthread_queue_work);
  */
 void kthread_delayed_work_timer_fn(struct timer_list *t)
 {
-	struct kthread_delayed_work *dwork = timer_container_of(dwork, t,
-								timer);
+	struct kthread_delayed_work *dwork = __safec_timer_to_dwork(t);
 	struct kthread_work *work = &dwork->work;
-	struct kthread_worker *worker = work->worker;
+	struct kthread_worker *worker = __safec_work_worker(work);
 	unsigned long flags;
 
 	/*
 	 * This might happen when a pending work is reinitialized.
 	 * It means that it is used a wrong way.
 	 */
-	if (WARN_ON_ONCE(!worker))
+	if (!worker) {
+		WARN_ON_ONCE(1);
 		return;
+	}
 
 	raw_spin_lock_irqsave(&worker->lock, flags);
 	/* Work must not be used with >1 worker, see kthread_queue_work(). */
-	WARN_ON_ONCE(work->worker != worker);
+	WARN_ON_ONCE(__safec_work_worker(work) != worker);
 
 	/* Move the work from worker->delayed_work_list. */
 	WARN_ON_ONCE(list_empty(&work->node));
 	list_del_init(&work->node);
-	if (!work->canceling)
-		kthread_insert_work(worker, work, &worker->work_list);
+	worker = __safec_work_worker(work);
+	if (worker) {
+		if (!work->canceling)
+			kthread_insert_work_tail(worker, work);
 
-	raw_spin_unlock_irqrestore(&worker->lock, flags);
+		raw_spin_unlock_irqrestore(&worker->lock, flags);
+	}
 }
 EXPORT_SYMBOL(kthread_delayed_work_timer_fn);
 
@@ -1424,7 +1724,7 @@ static void __kthread_queue_delayed_work(struct kthread_worker *worker,
 	 * on that there's no such delay when @delay is 0.
 	 */
 	if (!delay) {
-		kthread_insert_work(worker, work, &worker->work_list);
+		kthread_insert_work_tail(worker, work);
 		return;
 	}
 
@@ -1432,7 +1732,7 @@ static void __kthread_queue_delayed_work(struct kthread_worker *worker,
 	kthread_insert_work_sanity_check(worker, work);
 
 	list_add(&work->node, &worker->delayed_work_list);
-	work->worker = worker;
+	__safec_work_set_worker(work, worker);
 	timer->expires = jiffies + delay;
 	add_timer(timer);
 }
@@ -1477,10 +1777,25 @@ struct kthread_flush_work {
 	struct completion	done;
 };
 
+__unsafe static __always_inline struct kthread_flush_work *
+__safec_work_to_flush(struct kthread_work *work)
+{
+	return container_of(work, struct kthread_flush_work, work);
+}
+
+__unsafe static __always_inline void
+__safec_init_flush_work(struct kthread_flush_work *fwork,
+			kthread_work_func_t fn)
+{
+	memset(&fwork->work, 0, sizeof(fwork->work));
+	INIT_LIST_HEAD(&fwork->work.node);
+	fwork->work.func = fn;
+	init_completion(&fwork->done);
+}
+
 static void kthread_flush_work_fn(struct kthread_work *work)
 {
-	struct kthread_flush_work *fwork =
-		container_of(work, struct kthread_flush_work, work);
+	struct kthread_flush_work *fwork = __safec_work_to_flush(work);
 	complete(&fwork->done);
 }
 
@@ -1492,26 +1807,23 @@ static void kthread_flush_work_fn(struct kthread_work *work)
  */
 void kthread_flush_work(struct kthread_work *work)
 {
-	struct kthread_flush_work fwork = {
-		KTHREAD_WORK_INIT(fwork.work, kthread_flush_work_fn),
-		COMPLETION_INITIALIZER_ONSTACK(fwork.done),
-	};
+	struct kthread_flush_work fwork;
 	struct kthread_worker *worker;
 	bool noop = false;
 
-	worker = work->worker;
+	__safec_init_flush_work(&fwork, kthread_flush_work_fn);
+	worker = __safec_work_worker(work);
 	if (!worker)
 		return;
 
 	raw_spin_lock_irq(&worker->lock);
 	/* Work must not be used with >1 worker, see kthread_queue_work(). */
-	WARN_ON_ONCE(work->worker != worker);
+	WARN_ON_ONCE(__safec_work_worker(work) != worker);
 
 	if (!list_empty(&work->node))
-		kthread_insert_work(worker, &fwork.work, work->node.next);
-	else if (worker->current_work == work)
-		kthread_insert_work(worker, &fwork.work,
-				    worker->work_list.next);
+		kthread_insert_work_after(worker, &fwork.work, work);
+	else if (__safec_worker_current_work(worker) == work)
+		kthread_insert_work_head(worker, &fwork.work);
 	else
 		noop = true;
 
@@ -1529,12 +1841,16 @@ EXPORT_SYMBOL_GPL(kthread_flush_work);
  * The function is called under worker->lock. The lock is temporary
  * released but the timer can't be set again in the meantime.
  */
-static void kthread_cancel_delayed_work_timer(struct kthread_work *work,
-					      unsigned long *flags)
+__unsafe static void kthread_cancel_delayed_work_timer(struct kthread_work *work,
+						       unsigned long *flags)
 {
-	struct kthread_delayed_work *dwork =
-		container_of(work, struct kthread_delayed_work, work);
-	struct kthread_worker *worker = work->worker;
+	struct kthread_delayed_work *dwork = __safec_work_to_dwork(work);
+	struct kthread_worker *worker = __safec_work_worker(work);
+
+	if (!worker) {
+		WARN_ON_ONCE(1);
+		return;
+	}
 
 	/*
 	 * timer_delete_sync() must be called to make sure that the timer
@@ -1610,13 +1926,13 @@ bool kthread_mod_delayed_work(struct kthread_worker *worker,
 	raw_spin_lock_irqsave(&worker->lock, flags);
 
 	/* Do not bother with canceling when never queued. */
-	if (!work->worker) {
+	if (!__safec_work_worker(work)) {
 		ret = false;
 		goto fast_queue;
 	}
 
 	/* Work must not be used with >1 worker, see kthread_queue_work() */
-	WARN_ON_ONCE(work->worker != worker);
+	WARN_ON_ONCE(__safec_work_worker(work) != worker);
 
 	/*
 	 * Temporary cancel the work but do not fight with another command
@@ -1648,7 +1964,7 @@ EXPORT_SYMBOL_GPL(kthread_mod_delayed_work);
 
 static bool __kthread_cancel_work_sync(struct kthread_work *work, bool is_dwork)
 {
-	struct kthread_worker *worker = work->worker;
+	struct kthread_worker *worker = __safec_work_worker(work);
 	unsigned long flags;
 	int ret = false;
 
@@ -1657,14 +1973,18 @@ static bool __kthread_cancel_work_sync(struct kthread_work *work, bool is_dwork)
 
 	raw_spin_lock_irqsave(&worker->lock, flags);
 	/* Work must not be used with >1 worker, see kthread_queue_work(). */
-	WARN_ON_ONCE(work->worker != worker);
+	WARN_ON_ONCE(__safec_work_worker(work) != worker);
 
-	if (is_dwork)
+	if (is_dwork) {
 		kthread_cancel_delayed_work_timer(work, &flags);
+		worker = __safec_work_worker(work);
+		if (!worker)
+			goto out;
+	}
 
 	ret = __kthread_cancel_work(work);
 
-	if (worker->current_work != work)
+	if (__safec_worker_current_work(worker) != work)
 		goto out_fast;
 
 	/*
@@ -1729,11 +2049,9 @@ EXPORT_SYMBOL_GPL(kthread_cancel_delayed_work_sync);
  */
 void kthread_flush_worker(struct kthread_worker *worker)
 {
-	struct kthread_flush_work fwork = {
-		KTHREAD_WORK_INIT(fwork.work, kthread_flush_work_fn),
-		COMPLETION_INITIALIZER_ONSTACK(fwork.done),
-	};
+	struct kthread_flush_work fwork;
 
+	__safec_init_flush_work(&fwork, kthread_flush_work_fn);
 	kthread_queue_work(worker, &fwork.work);
 	wait_for_completion(&fwork.done);
 }
@@ -1755,17 +2073,18 @@ void kthread_destroy_worker(struct kthread_worker *worker)
 {
 	struct task_struct *task;
 
-	task = worker->task;
-	if (!task) {
+	if (!__safec_worker_task(worker)) {
 		WARN_ON(1);
 		return;
 	}
 
 	kthread_flush_worker(worker);
-	kthread_stop(task);
+	task = __safec_worker_task(worker);
+	if (task)
+		kthread_stop(task);
 	WARN_ON(!list_empty(&worker->delayed_work_list));
 	WARN_ON(!list_empty(&worker->work_list));
-	kfree(worker);
+	__safec_kfree_worker(worker);
 }
 EXPORT_SYMBOL(kthread_destroy_worker);
 
@@ -1773,10 +2092,9 @@ EXPORT_SYMBOL(kthread_destroy_worker);
  * kthread_use_mm - make the calling kthread operate on an address space
  * @mm: address space to operate on
  */
-void kthread_use_mm(struct mm_struct *mm)
+static void __kthread_use_mm_task(struct mm_struct *mm, struct task_struct *tsk)
 {
-	struct mm_struct *active_mm;
-	struct task_struct *tsk = current;
+	struct mm_struct *_Unchecked active_mm;
 
 	WARN_ON_ONCE(!(tsk->flags & PF_KTHREAD));
 	WARN_ON_ONCE(tsk->mm);
@@ -1791,11 +2109,7 @@ void kthread_use_mm(struct mm_struct *mm)
 	task_lock(tsk);
 	/* Hold off tlb flush IPIs while switching mm's */
 	local_irq_disable();
-	active_mm = __safec_require_mm(tsk->active_mm);
-	tsk->active_mm = mm;
-	tsk->mm = mm;
-	membarrier_update_current_mm(mm);
-	switch_mm_irqs_off(active_mm, mm, tsk);
+	active_mm = __safec_swap_active_mm(tsk, mm);
 	local_irq_enable();
 	task_unlock(tsk);
 #ifdef finish_arch_post_lock_switch
@@ -1811,7 +2125,12 @@ void kthread_use_mm(struct mm_struct *mm)
 	 * {PRIVATE,GLOBAL}_EXPEDITED is implicitly provided by
 	 * mmdrop_lazy_tlb().
 	 */
-	mmdrop_lazy_tlb(active_mm);
+	__safec_mmdrop_lazy_tlb(active_mm);
+}
+
+__unsafe void kthread_use_mm(struct mm_struct *mm)
+{
+	__kthread_use_mm_task(mm, current);
 }
 EXPORT_SYMBOL_GPL(kthread_use_mm);
 
@@ -1819,10 +2138,9 @@ EXPORT_SYMBOL_GPL(kthread_use_mm);
  * kthread_unuse_mm - reverse the effect of kthread_use_mm()
  * @mm: address space to operate on
  */
-void kthread_unuse_mm(struct mm_struct *mm)
+static void __kthread_unuse_mm_task(struct mm_struct *mm,
+				    struct task_struct *tsk)
 {
-	struct task_struct *tsk = current;
-
 	WARN_ON_ONCE(!(tsk->flags & PF_KTHREAD));
 	WARN_ON_ONCE(!tsk->mm);
 
@@ -1846,6 +2164,11 @@ void kthread_unuse_mm(struct mm_struct *mm)
 
 	mmdrop(mm);
 }
+
+__unsafe void kthread_unuse_mm(struct mm_struct *mm)
+{
+	__kthread_unuse_mm_task(mm, current);
+}
 EXPORT_SYMBOL_GPL(kthread_unuse_mm);
 
 #ifdef CONFIG_BLK_CGROUP
@@ -1859,7 +2182,7 @@ EXPORT_SYMBOL_GPL(kthread_unuse_mm);
  * original thread's cgroup info in current kthread context for later
  * retrieval.
  */
-void kthread_associate_blkcg(struct cgroup_subsys_state *css)
+__unsafe void kthread_associate_blkcg(struct cgroup_subsys_state *css)
 {
 	struct kthread *kthread;
 
@@ -1885,7 +2208,7 @@ EXPORT_SYMBOL(kthread_associate_blkcg);
  *
  * Current thread must be a kthread.
  */
-struct cgroup_subsys_state *kthread_blkcg(void)
+__unsafe struct cgroup_subsys_state *kthread_blkcg(void)
 {
 	struct kthread *kthread;
 

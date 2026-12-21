@@ -457,16 +457,20 @@ static int hidinput_query_battery_capacity(struct hid_battery *bat)
 	int offset = 1 + bat->report_offset / 8;
 	int len = offset + 1;
 
-	u8 *buf __free(kfree) = kmalloc(max(len, 4), GFP_KERNEL);
+	u8 *buf = kmalloc(max(len, 4), GFP_KERNEL);
 	if (!buf)
 		return -ENOMEM;
 
 	ret = hid_hw_raw_request(bat->dev, bat->report_id, buf, max(len, 4),
 				 bat->report_type, HID_REQ_GET_REPORT);
-	if (ret < len)
+	if (ret < len) {
+		kfree(buf);
 		return -ENODATA;
+	}
 
-	return hidinput_scale_battery_capacity(bat, buf[offset]);
+	ret = hidinput_scale_battery_capacity(bat, buf[offset]);
+	kfree(buf);
+	return ret;
 }
 
 static int hidinput_get_battery_property(struct power_supply *psy,
@@ -1841,23 +1845,28 @@ void hidinput_report_event(struct hid_device *hid, struct hid_report *report)
 }
 EXPORT_SYMBOL_GPL(hidinput_report_event);
 
-static int hidinput_find_field(struct hid_device *hid, unsigned int type,
-			       unsigned int code, struct hid_field **field)
+static struct hid_field *__safec_nullable
+hidinput_find_field(struct hid_device *hid, unsigned int type,
+		    unsigned int code, int *usage_idx)
 {
 	struct hid_report *report;
 	int i, j;
 
 	list_for_each_entry(report, &hid->report_enum[HID_OUTPUT_REPORT].report_list, list) {
 		for (i = 0; i < report->maxfield; i++) {
-			*field = report->field[i];
-			for (j = 0; j < (*field)->maxusage; j++) {
-				struct hid_usage *u = &hid_field_usages(*field)[j];
-				if (u->type == type && u->code == code)
-					return j;
+			struct hid_field *field = report->field[i];
+
+			for (j = 0; j < field->maxusage; j++) {
+				struct hid_usage *u = &hid_field_usages(field)[j];
+
+				if (u->type == type && u->code == code) {
+					*usage_idx = j;
+					return field;
+				}
 			}
 		}
 	}
-	return -1;
+	return NULL;
 }
 
 struct hid_field *hidinput_get_led_field(struct hid_device *hid)
@@ -1936,7 +1945,7 @@ static void hidinput_led_worker(struct work_struct *work)
 
 	/* fall back to generic raw-output-report */
 	len = hid_report_len(report);
-	u8 *buf __free(kfree) = hid_alloc_report_buf(report, GFP_KERNEL);
+	u8 *buf = hid_alloc_report_buf(report, GFP_KERNEL);
 	if (!buf)
 		return;
 
@@ -1946,6 +1955,7 @@ static void hidinput_led_worker(struct work_struct *work)
 	if (ret == -ENOSYS)
 		hid_hw_raw_request(hid, report->id, buf, len, HID_OUTPUT_REPORT,
 				HID_REQ_SET_REPORT);
+	kfree(buf);
 }
 
 static int hidinput_input_event(struct input_dev *dev, unsigned int type,
@@ -1968,7 +1978,8 @@ static int hidinput_input_event(struct input_dev *dev, unsigned int type,
 	if (type != EV_LED)
 		return -1;
 
-	if ((offset = hidinput_find_field(hid, type, code, &field)) == -1) {
+	field = hidinput_find_field(hid, type, code, &offset);
+	if (!field) {
 		hid_warn(dev, "event field not found\n");
 		return -1;
 	}
@@ -2115,11 +2126,24 @@ static void report_features(struct hid_device *hid)
 		}
 }
 
+__unsafe static __always_inline void
+hidinput_bind_input(struct hid_input *hidinput, struct input_dev *_Owned input_dev)
+{
+	hidinput->input = input_dev;
+}
+
+__unsafe static __always_inline void
+hidinput_free_input(struct hid_input *hidinput)
+{
+	input_free_device(hidinput->input);
+	hidinput->input = NULL;
+}
+
 static struct hid_input *__safec_nullable hidinput_allocate(struct hid_device *hid,
 					   unsigned int application)
 {
 	struct hid_input *hidinput = kzalloc_obj(*hidinput);
-	struct input_dev *input_dev = input_allocate_device();
+	struct input_dev *_Owned __safec_nullable input_dev = input_allocate_device();
 	const char *__null_terminated __safec_nullable suffix = NULL;
 	size_t suffix_len, name_len;
 
@@ -2216,7 +2240,7 @@ static struct hid_input *__safec_nullable hidinput_allocate(struct hid_device *h
 	input_dev->id.version = hid->version;
 	input_dev->dev.parent = &hid->dev;
 
-	hidinput->input = input_dev;
+	hidinput_bind_input(hidinput, input_dev);
 	hidinput->application = application;
 	list_add_tail(&hidinput->list, &hid->inputs);
 
@@ -2273,7 +2297,7 @@ static void hidinput_cleanup_hidinput(struct hid_device *hid,
 	int i, k;
 
 	list_del(&hidinput->list);
-	input_free_device(hidinput->input);
+	hidinput_free_input(hidinput);
 #ifdef __SAFE_C__
 	if (hidinput->name)
 		kfree(__null_terminated_to_indexable(hidinput->name));
@@ -2534,7 +2558,7 @@ void hidinput_disconnect(struct hid_device *hid)
 		if (hidinput->registered)
 			input_unregister_device(hidinput->input);
 		else
-			input_free_device(hidinput->input);
+			hidinput_free_input(hidinput);
 #ifdef __SAFE_C__
 		if (hidinput->name)
 			kfree(__null_terminated_to_indexable(hidinput->name));

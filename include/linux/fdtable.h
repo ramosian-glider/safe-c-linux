@@ -23,12 +23,55 @@
  */
 #define NR_OPEN_DEFAULT BITS_PER_LONG
 
+struct fdtable;
+struct files_struct;
+struct file_operations;
+struct vfsmount;
+struct dentry;
+
+#define rcu_dereference_check_fdtable(files, fdtfd) \
+	rcu_dereference_check((fdtfd), lockdep_is_held(&(files)->file_lock))
+
+#define files_fdtable(files) \
+	rcu_dereference_check_fdtable((files), (files)->fdt)
+
+struct task_struct;
+
+void put_files_struct(struct files_struct *fs);
+void switch_files_struct(struct task_struct *tsk, struct files_struct *files);
+enum fd_range_flags {
+	/* Leave behind all descriptors outside of the specified range. */
+	FD_RANGE_EXCEPT		= (1U << 0),
+
+	/* Only select descriptors that have close-on-exec set. */
+	FD_RANGE_CLOEXEC_ONLY	= (1U << 1),
+};
+
+struct fd_range {
+	unsigned int from, to;
+	enum fd_range_flags flags;
+};
+struct files_struct *dup_fd(struct files_struct *, struct fd_range *__safec_nullable) __latent_entropy;
+void close_cloexec_files(struct files_struct *);
+int iterate_fd(struct files_struct *, unsigned,
+		int (*)(const void *, struct file *, unsigned),
+		const void *);
+
+extern int close_fd(unsigned int fd);
+extern struct file *__safec_nullable file_close_fd(unsigned int fd);
+
+extern struct kmem_cache *__safec_nullable files_cachep __unsafe;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct fdtable {
 	unsigned int max_fds;
-	struct file __rcu **fd __counted_by_ptr(max_fds);      /* current fd array */
-	unsigned long *close_on_exec;
-	unsigned long *open_fds;
-	unsigned long *full_fds_bits;
+	struct file __rcu *_Unchecked *fd __counted_by_ptr(max_fds); /* current fd array */
+	unsigned long *_Unchecked close_on_exec;
+	unsigned long *_Unchecked open_fds;
+	unsigned long *_Unchecked full_fds_bits;
 	struct rcu_head rcu;
 };
 
@@ -43,7 +86,7 @@ struct files_struct {
 	bool resize_in_progress;
 	wait_queue_head_t resize_wait;
 
-	struct fdtable __rcu *fdt;
+	struct fdtable __rcu *_Unchecked fdt;
 	struct fdtable fdtab;
   /*
    * written part on a separate cache line in SMP
@@ -53,18 +96,8 @@ struct files_struct {
 	unsigned long close_on_exec_init[1];
 	unsigned long open_fds_init[1];
 	unsigned long full_fds_bits_init[1];
-	struct file __rcu * fd_array[NR_OPEN_DEFAULT];
+	struct file __rcu *_Unchecked fd_array[NR_OPEN_DEFAULT];
 };
-
-struct file_operations;
-struct vfsmount;
-struct dentry;
-
-#define rcu_dereference_check_fdtable(files, fdtfd) \
-	rcu_dereference_check((fdtfd), lockdep_is_held(&(files)->file_lock))
-
-#define files_fdtable(files) \
-	rcu_dereference_check_fdtable((files), (files)->fdt)
 
 /*
  * The caller must ensure that fd table isn't shared or hold rcu or file lock
@@ -133,32 +166,6 @@ static inline bool close_on_exec(unsigned int fd, const struct files_struct *fil
 #endif
 }
 
-struct task_struct;
-
-void put_files_struct(struct files_struct *fs);
-void switch_files_struct(struct task_struct *tsk, struct files_struct *files);
 int unshare_fd(unsigned long unshare_flags, struct files_struct *__safec_nullable *new_fdp);
-enum fd_range_flags {
-	/* Leave behind all descriptors outside of the specified range. */
-	FD_RANGE_EXCEPT		= (1U << 0),
-
-	/* Only select descriptors that have close-on-exec set. */
-	FD_RANGE_CLOEXEC_ONLY	= (1U << 1),
-};
-
-struct fd_range {
-	unsigned int from, to;
-	enum fd_range_flags flags;
-};
-struct files_struct *dup_fd(struct files_struct *, struct fd_range *__safec_nullable) __latent_entropy;
-void close_cloexec_files(struct files_struct *);
-int iterate_fd(struct files_struct *, unsigned,
-		int (*)(const void *, struct file *, unsigned),
-		const void *);
-
-extern int close_fd(unsigned int fd);
-extern struct file *__safec_nullable file_close_fd(unsigned int fd);
-
-extern struct kmem_cache *__safec_nullable files_cachep;
 
 #endif /* __LINUX_FDTABLE_H */

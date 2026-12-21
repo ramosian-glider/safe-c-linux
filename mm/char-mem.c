@@ -36,6 +36,127 @@
 #define DEVMEM_MINOR	1
 #define DEVPORT_MINOR	4
 
+__unsafe static __always_inline bool cm_signal_pending(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static __always_inline void
+cm_kfree_owned(void *_Owned p)
+{
+	kfree(p);
+}
+
+__unsafe static __always_inline int
+cm_read_dev_mem(phys_addr_t p, char *bounce, size_t sz)
+{
+	void *__single __safec_nullable ptr = xlate_dev_mem_ptr(p);
+	int probe;
+
+	if (!ptr)
+		return -EFAULT;
+	probe = copy_from_kernel_nofault(bounce, ptr, sz);
+	unxlate_dev_mem_ptr(p, ptr);
+	return probe ? -EFAULT : 0;
+}
+
+__unsafe static __always_inline unsigned long
+cm_write_dev_mem(phys_addr_t p, const char __user *buf, size_t sz, int *errp)
+{
+	void *__single __safec_nullable ptr = xlate_dev_mem_ptr(p);
+	unsigned long copied;
+
+	if (!ptr) {
+		*errp = -EFAULT;
+		return sz;
+	}
+	copied = copy_from_user(ptr, (const void __user *)buf, sz);
+	unxlate_dev_mem_ptr(p, ptr);
+	*errp = 0;
+	return copied;
+}
+
+__unsafe static __always_inline char __user *
+cm_advance_user(char __user *buf, size_t n)
+{
+	return __unsafe_forge_single(char __user *, (unsigned long)buf + n);
+}
+
+__unsafe static __always_inline const char __user *
+cm_advance_cuser(const char __user *buf, size_t n)
+{
+	return __unsafe_forge_single(const char __user *, (unsigned long)buf + n);
+}
+
+__unsafe static __always_inline size_t
+cm_clear_user_off(char __user *buf, size_t off, size_t n)
+{
+	return clear_user(__unsafe_forge_single(char __user *,
+						(unsigned long)buf + off), n);
+}
+
+__unsafe static __always_inline struct file *
+cm_desc_file(const struct vm_area_desc *desc)
+{
+	return desc->file;
+}
+
+__unsafe static __always_inline void
+cm_desc_set_vm_ops(struct vm_area_desc *desc, const struct vm_operations_struct *ops)
+{
+	desc->vm_ops = ops;
+}
+
+__unsafe static __always_inline size_t
+cm_iov_iter_count(const struct iov_iter *i)
+{
+	return iov_iter_count(i);
+}
+
+__unsafe static __always_inline void
+cm_inode_lock_file(struct file *file)
+{
+	inode_lock(file_inode(file));
+}
+
+__unsafe static __always_inline void
+cm_inode_unlock_file(struct file *file)
+{
+	inode_unlock(file_inode(file));
+}
+
+__unsafe static __always_inline unsigned int
+cm_iminor(const struct inode *inode)
+{
+	return iminor(inode);
+}
+
+__unsafe static __always_inline void
+cm_set_iomem_mapping(struct file *filp)
+{
+	filp->f_mapping = iomem_get_mapping();
+}
+
+__unsafe static __always_inline bool
+cm_file_is_fops(const struct file *file, const struct file_operations *fops)
+{
+	return file->f_op == fops;
+}
+
+__unsafe static __always_inline int
+cm_set_fops_and_open(struct file *filp, struct inode *inode,
+		     const struct file_operations *fops)
+{
+	filp->f_op = fops;
+	return fops->open ? fops->open(inode, filp) : 0;
+}
+
+__unsafe static __always_inline void
+cm_device_create(const struct class *cls, dev_t devt, const char *name)
+{
+	device_create(cls, NULL, devt, NULL, "%s", name);
+}
+
 static inline unsigned long size_inside_page(unsigned long start,
 					     unsigned long size)
 {
@@ -74,7 +195,7 @@ static inline bool should_stop_iteration(void)
 {
 	if (need_resched())
 		cond_resched();
-	return signal_pending(current);
+	return cm_signal_pending();
 }
 
 /*
@@ -86,8 +207,7 @@ static ssize_t read_mem(struct file *file, char __user *buf,
 {
 	phys_addr_t p = *ppos;
 	ssize_t read, sz;
-	void *__single __safec_nullable ptr;
-	char *bounce;
+	char *_Owned __safec_nullable bounce;
 	int err;
 
 	if (p != *ppos)
@@ -136,13 +256,7 @@ static ssize_t read_mem(struct file *file, char __user *buf,
 			 * uncached, then it must also be accessed uncached
 			 * by the kernel or data corruption may occur.
 			 */
-			ptr = xlate_dev_mem_ptr(p);
-			if (!ptr)
-				goto failed;
-
-			probe = copy_from_kernel_nofault(bounce, ptr, sz);
-			unxlate_dev_mem_ptr(p, ptr);
-			if (probe)
+			if (cm_read_dev_mem(p, bounce, sz))
 				goto failed;
 
 			remaining = copy_to_user(buf, bounce, sz);
@@ -151,27 +265,20 @@ static ssize_t read_mem(struct file *file, char __user *buf,
 		if (remaining)
 			goto failed;
 
-#ifdef __SAFE_C__
-		__unsafe {
-			buf = __unsafe_forge_single(char __user *,
-						    (unsigned long)buf + sz);
-		}
-#else
-		buf += sz;
-#endif
+		buf = cm_advance_user(buf, sz);
 		p += sz;
 		count -= sz;
 		read += sz;
 		if (should_stop_iteration())
 			break;
 	}
-	kfree(bounce);
+	cm_kfree_owned(bounce);
 
 	*ppos += read;
 	return read;
 
 failed:
-	kfree(bounce);
+	cm_kfree_owned(bounce);
 	return err;
 }
 
@@ -181,7 +288,6 @@ static ssize_t write_mem(struct file *file, const char __user *buf,
 	phys_addr_t p = *ppos;
 	ssize_t written, sz;
 	unsigned long copied;
-	void *__single __safec_nullable ptr;
 
 	if (p != *ppos)
 		return -EFBIG;
@@ -212,30 +318,20 @@ static ssize_t write_mem(struct file *file, const char __user *buf,
 		if (!allowed)
 			return -EPERM;
 
-		/* Skip actual writing when a page is marked as restricted. */
 		if (allowed == 1) {
+			int werr;
+
 			/*
 			 * On ia64 if a page has been mapped somewhere as
 			 * uncached, then it must also be accessed uncached
 			 * by the kernel or data corruption may occur.
 			 */
-			ptr = xlate_dev_mem_ptr(p);
-			if (!ptr) {
+			copied = cm_write_dev_mem(p, buf, sz, &werr);
+			if (werr) {
 				if (written)
 					break;
-				return -EFAULT;
+				return werr;
 			}
-
-#ifdef __SAFE_C__
-			__unsafe {
-				copied = copy_from_user(ptr,
-							(const void __user *)buf,
-							sz);
-			}
-#else
-			copied = copy_from_user(ptr, buf, sz);
-#endif
-			unxlate_dev_mem_ptr(p, ptr);
 			if (copied) {
 				written += sz - copied;
 				if (written)
@@ -244,14 +340,7 @@ static ssize_t write_mem(struct file *file, const char __user *buf,
 			}
 		}
 
-#ifdef __SAFE_C__
-		__unsafe {
-			buf = __unsafe_forge_null_terminated(const char __user *,
-							     (unsigned long)buf + sz);
-		}
-#else
-		buf += sz;
-#endif
+		buf = cm_advance_cuser(buf, sz);
 		p += sz;
 		count -= sz;
 		written += sz;
@@ -354,7 +443,7 @@ static const struct vm_operations_struct mmap_mem_ops = {
 
 static int mmap_mem_prepare(struct vm_area_desc *desc)
 {
-	struct file *file = desc->file;
+	struct file *file = cm_desc_file(desc);
 	const size_t size = vma_desc_size(desc);
 	const phys_addr_t offset = (phys_addr_t)desc->pgoff << PAGE_SHIFT;
 
@@ -383,7 +472,7 @@ static int mmap_mem_prepare(struct vm_area_desc *desc)
 					       size,
 					       desc->page_prot);
 
-	desc->vm_ops = &mmap_mem_ops;
+	cm_desc_set_vm_ops(desc, &mmap_mem_ops);
 
 	/* Remap-pfn-range will mark the range with the I/O flag. */
 	mmap_action_remap_full(desc, desc->pgoff);
@@ -455,7 +544,7 @@ static ssize_t read_iter_null(struct kiocb *iocb, struct iov_iter *to)
 
 static ssize_t write_iter_null(struct kiocb *iocb, struct iov_iter *from)
 {
-	size_t count = iov_iter_count(from);
+	size_t count = cm_iov_iter_count(from);
 	iov_iter_advance(from, count);
 	return count;
 }
@@ -481,16 +570,16 @@ static ssize_t read_iter_zero(struct kiocb *iocb, struct iov_iter *iter)
 {
 	size_t written = 0;
 
-	while (iov_iter_count(iter)) {
-		size_t chunk = iov_iter_count(iter), n;
+	while (cm_iov_iter_count(iter)) {
+		size_t chunk = cm_iov_iter_count(iter), n;
 
 		if (chunk > PAGE_SIZE)
 			chunk = PAGE_SIZE;	/* Just for latency reasons */
 		n = iov_iter_zero(chunk, iter);
-		if (!n && iov_iter_count(iter))
+		if (!n && cm_iov_iter_count(iter))
 			return written ? written : -EFAULT;
 		written += n;
-		if (signal_pending(current))
+		if (cm_signal_pending())
 			return written ? written : -ERESTARTSYS;
 		if (!need_resched())
 			continue;
@@ -510,19 +599,7 @@ static ssize_t read_zero(struct file *file, char __user *buf,
 		size_t chunk = min_t(size_t, count, PAGE_SIZE);
 		size_t left;
 
-#ifdef __SAFE_C__
-		{
-			char __user *__single dst;
-
-			__unsafe {
-				dst = __unsafe_forge_single(char __user *,
-							    (unsigned long)buf + cleared);
-			}
-			left = clear_user(dst, chunk);
-		}
-#else
-		left = clear_user(buf + cleared, chunk);
-#endif
+		left = cm_clear_user_off(buf, cleared, chunk);
 		if (unlikely(left)) {
 			cleared += (chunk - left);
 			if (!cleared)
@@ -532,7 +609,7 @@ static ssize_t read_zero(struct file *file, char __user *buf,
 		cleared += chunk;
 		count -= chunk;
 
-		if (signal_pending(current))
+		if (cm_signal_pending())
 			break;
 		cond_resched();
 	}
@@ -618,7 +695,7 @@ static loff_t memory_lseek(struct file *file, loff_t offset, int orig)
 {
 	loff_t ret;
 
-	inode_lock(file_inode(file));
+	cm_inode_lock_file(file);
 	switch (orig) {
 	case SEEK_CUR:
 		offset += file->f_pos;
@@ -636,7 +713,7 @@ static loff_t memory_lseek(struct file *file, loff_t offset, int orig)
 	default:
 		ret = -EINVAL;
 	}
-	inode_unlock(file_inode(file));
+	cm_inode_unlock_file(file);
 	return ret;
 }
 
@@ -651,7 +728,7 @@ static int open_port(struct inode *inode, struct file *filp)
 	if (rc)
 		return rc;
 
-	if (iminor(inode) != DEVMEM_MINOR)
+	if (cm_iminor(inode) != DEVMEM_MINOR)
 		return 0;
 
 	/*
@@ -659,7 +736,7 @@ static int open_port(struct inode *inode, struct file *filp)
 	 * revocations when drivers want to take over a /dev/mem mapped
 	 * range.
 	 */
-	filp->f_mapping = iomem_get_mapping();
+	cm_set_iomem_mapping(filp);
 
 	return 0;
 }
@@ -726,8 +803,8 @@ static const struct file_operations full_fops = {
 };
 
 static const struct memdev {
-	const char *__safec_nullable name;
-	const struct file_operations *__safec_nullable fops;
+	const char *_Static __safec_nullable name;
+	const struct file_operations *_Static __safec_nullable fops;
 	fmode_t fmode;
 	umode_t mode;
 } devlist[] = {
@@ -755,7 +832,7 @@ static const struct memdev {
  */
 bool file_is_dev_zero(const struct file *file)
 {
-	return file && file->f_op == &zero_fops;
+	return file && cm_file_is_fops(file, &zero_fops);
 }
 
 static int memory_open(struct inode *inode, struct file *filp)
@@ -763,9 +840,8 @@ static int memory_open(struct inode *inode, struct file *filp)
 	int minor;
 	const struct memdev *dev;
 	const struct file_operations *__safec_nullable fops;
-	int (*__safec_nullable open_fn)(struct inode *, struct file *);
 
-	minor = iminor(inode);
+	minor = cm_iminor(inode);
 	if (minor >= ARRAY_SIZE(devlist))
 		return -ENXIO;
 
@@ -774,14 +850,9 @@ static int memory_open(struct inode *inode, struct file *filp)
 	if (!fops)
 		return -ENXIO;
 
-	filp->f_op = fops;
 	filp->f_mode |= dev->fmode;
 
-	open_fn = fops->open;
-	if (open_fn)
-		return open_fn(inode, filp);
-
-	return 0;
+	return cm_set_fops_and_open(filp, inode, fops);
 }
 
 static const struct file_operations memory_fops = {
@@ -825,10 +896,7 @@ static int __init chr_dev_init(void)
 		if ((minor == DEVPORT_MINOR) && !arch_has_dev_port())
 			continue;
 
-		__unsafe {
-			device_create(&mem_class, NULL, MKDEV(MEM_MAJOR, minor),
-				      NULL, "%s", name);
-		}
+		cm_device_create(&mem_class, MKDEV(MEM_MAJOR, minor), name);
 	}
 
 	return tty_init();

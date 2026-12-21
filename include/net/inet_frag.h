@@ -16,8 +16,8 @@ struct fqdir {
 	long			low_thresh;
 	int			timeout;
 	int			max_dist;
-	struct inet_frags	*f;
-	struct net		*net;
+	struct inet_frags	*_Unchecked f;
+	struct net		*_Unchecked net;
 	bool			dead;
 
 	struct rhashtable       rhashtable ____cacheline_aligned_in_smp;
@@ -93,8 +93,8 @@ struct inet_frag_queue {
 	spinlock_t		lock;
 	refcount_t		refcnt;
 	struct rb_root		rb_fragments;
-	struct sk_buff		*fragments_tail;
-	struct sk_buff		*last_run_head;
+	struct sk_buff		*_Unchecked fragments_tail;
+	struct sk_buff		*_Unchecked last_run_head;
 	ktime_t			stamp;
 	int			len;
 	int			meat;
@@ -102,7 +102,7 @@ struct inet_frag_queue {
 	__u8			flags;
 	u16			max_size;
 	unsigned int		truesize;
-	struct fqdir		*fqdir;
+	struct fqdir		*_Unchecked fqdir;
 	struct rcu_head		rcu;
 };
 
@@ -113,8 +113,8 @@ struct inet_frags {
 					       const void *arg);
 	void			(*destructor)(struct inet_frag_queue *);
 	void			(*frag_expire)(struct timer_list *t);
-	struct kmem_cache	*frags_cachep;
-	const char		*frags_cache_name;
+	struct kmem_cache	*_Unchecked frags_cachep;
+	const char		*_Static frags_cache_name;
 	struct rhashtable_params rhash_params;
 	refcount_t		refcnt;
 	struct completion	completion;
@@ -122,8 +122,6 @@ struct inet_frags {
 
 int inet_frags_init(struct inet_frags *);
 void inet_frags_fini(struct inet_frags *);
-
-int fqdir_init(struct fqdir **fqdirp, struct inet_frags *f, struct net *net);
 
 void fqdir_pre_exit(struct fqdir *fqdir);
 void fqdir_exit(struct fqdir *fqdir);
@@ -188,5 +186,11 @@ void *inet_frag_reasm_prepare(struct inet_frag_queue *q, struct sk_buff *skb,
 void inet_frag_reasm_finish(struct inet_frag_queue *q, struct sk_buff *head,
 			    void *reasm_data, bool try_coalesce);
 struct sk_buff *inet_frag_pull_head(struct inet_frag_queue *q);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+int fqdir_init(struct fqdir **fqdirp, struct inet_frags *f, struct net *net);
 
 #endif

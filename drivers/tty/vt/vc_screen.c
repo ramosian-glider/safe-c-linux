@@ -77,7 +77,7 @@ struct vcs_poll_data {
 	unsigned int cons_num;
 	int event;
 	wait_queue_head_t waitq;
-	struct fasync_struct *fasync;
+	struct fasync_struct *_Unchecked __safec_nullable fasync;
 };
 
 static inline struct vcs_poll_data *__safec_nullable
@@ -540,7 +540,7 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 }
 
 static u16 *vcs_write_buf_noattr(struct vc_data *vc, const u8 *con_buf,
-		unsigned int pos, unsigned int count, bool viewed, u16 **org0)
+		unsigned int pos, unsigned int count, bool viewed, u16 *_Unchecked *org0)
 {
 	unsigned int col, maxcol = vc->vc_cols;
 #ifdef __SAFE_C__
@@ -588,7 +588,7 @@ static inline u16 vc_compile_le16(u8 hi, u8 lo)
 }
 
 static u16 *__safec_nullable vcs_write_buf(struct vc_data *vc, const u8 *con_buf,
-		unsigned int pos, unsigned int count, bool viewed, u16 **org0)
+		unsigned int pos, unsigned int count, bool viewed, u16 *_Unchecked *org0)
 {
 	unsigned int col, maxcol = vc->vc_cols;
 	unsigned char c;
@@ -672,7 +672,7 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 	struct inode *inode = file_inode(file);
 	struct vc_data *vc;
 #ifdef __SAFE_C__
-	u16 *__single org0;
+	u16 *__single _Unchecked __safec_nullable org0 = NULL;
 	u16 *__single __safec_nullable org;
 	const u8 __user *__bidi_indexable ubuf;
 #else
@@ -786,7 +786,7 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 		written += this_round;
 		ubuf += this_round;
 		pos += this_round;
-		if (org)
+		if (org && org0)
 			update_region(vc, (unsigned long)(org0), org - org0);
 	}
 	*ppos += written;

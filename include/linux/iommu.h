@@ -134,9 +134,9 @@ struct iopf_group {
 	/* list node for iommu_fault_param::faults */
 	struct list_head pending_node;
 	struct work_struct work;
-	struct iommu_attach_handle *attach_handle;
+	struct iommu_attach_handle *_Unchecked attach_handle;
 	/* The device's fault data parameter. */
-	struct iommu_fault_param *fault_param;
+	struct iommu_fault_param *_Unchecked fault_param;
 	/* Used by handler provider to hook the group on its own lists. */
 	struct list_head node;
 	u32 cookie;
@@ -149,7 +149,7 @@ struct iopf_group {
  * @lock: protects the device list
  */
 struct iopf_queue {
-	struct workqueue_struct *wq;
+	struct workqueue_struct *_Unchecked wq;
 	struct list_head devices;
 	struct mutex lock;
 };
@@ -220,41 +220,8 @@ enum iommu_domain_cookie_type {
 #define IOMMU_DOMAIN_PLATFORM	(__IOMMU_DOMAIN_PLATFORM)
 #define IOMMU_DOMAIN_NESTED	(__IOMMU_DOMAIN_NESTED)
 
-struct iommu_domain {
-	unsigned type;
-	enum iommu_domain_cookie_type cookie_type;
-	bool is_iommupt;
-	const struct iommu_domain_ops *ops;
-	const struct iommu_dirty_ops *dirty_ops;
-	const struct iommu_ops *owner; /* Whose domain_alloc we came from */
-	unsigned long pgsize_bitmap;	/* Bitmap of page sizes in use */
-	struct iommu_domain_geometry geometry;
-	int (*iopf_handler)(struct iopf_group *group);
-
-	union { /* cookie */
-		struct iommu_dma_cookie *iova_cookie;
-		struct iommu_dma_msi_cookie *msi_cookie;
-		struct iommufd_hw_pagetable *iommufd_hwpt;
-		struct {
-			iommu_fault_handler_t handler;
-			void *handler_token;
-		};
-		struct {	/* IOMMU_DOMAIN_SVA */
-			struct mm_struct *mm;
-			int users;
-			/*
-			 * Next iommu_domain in mm->iommu_mm->sva-domains list
-			 * protected by iommu_sva_lock.
-			 */
-			struct list_head next;
-		};
-	};
-};
-
-static inline bool iommu_is_dma_domain(struct iommu_domain *domain)
-{
-	return domain->type & __IOMMU_DOMAIN_DMA_API;
-}
+/* struct iommu_domain and iommu_is_dma_domain moved below under safe_c legacy mode. */
+static inline bool iommu_is_dma_domain(struct iommu_domain *domain);
 
 enum iommu_cap {
 	IOMMU_CAP_CACHE_COHERENCY,	/* IOMMU_CACHE is supported */
@@ -316,7 +283,7 @@ struct iommu_iort_rmr_data {
 	struct iommu_resv_region rr;
 
 	/* Stream IDs associated with IORT RMR entry */
-	const u32 *sids;
+	const u32 *_Unchecked sids;
 	u32 num_sids;
 };
 
@@ -1275,33 +1242,6 @@ static inline bool device_iommu_capable(struct device *dev, enum iommu_cap cap)
 	return false;
 }
 
-static inline struct iommu_domain *iommu_paging_domain_alloc_flags(struct device *dev,
-						     unsigned int flags)
-{
-	__unsafe {
-		return __unsafe_forge_single(struct iommu_domain *,
-					     ERR_PTR(-ENODEV));
-	}
-}
-
-static inline struct iommu_domain *iommu_paging_domain_alloc(struct device *dev)
-{
-	__unsafe {
-		return __unsafe_forge_single(struct iommu_domain *,
-					     ERR_PTR(-ENODEV));
-	}
-}
-
-static inline void iommu_domain_free(struct iommu_domain *domain)
-{
-}
-
-static inline int iommu_attach_device(struct iommu_domain *domain,
-				      struct device *dev)
-{
-	return -ENODEV;
-}
-
 static inline void iommu_detach_device(struct iommu_domain *domain,
 				       struct device *dev)
 {
@@ -1395,14 +1335,6 @@ static inline int iommu_attach_group(struct iommu_domain *domain,
 static inline void iommu_detach_group(struct iommu_domain *domain,
 				      struct iommu_group *group)
 {
-}
-
-static inline struct iommu_group *iommu_group_alloc(void)
-{
-	__unsafe {
-		return __unsafe_forge_single(struct iommu_group *,
-					     ERR_PTR(-ENODEV));
-	}
 }
 
 static inline void *__safec_nullable iommu_group_get_iommudata(struct iommu_group *group)
@@ -1502,13 +1434,7 @@ static inline void iommu_device_unregister(struct iommu_device *iommu)
 {
 }
 
-static inline int  iommu_device_sysfs_add(struct iommu_device *iommu,
-					  struct device *parent,
-					  const struct attribute_group **groups,
-					  const char *fmt, ...)
-{
-	return -ENODEV;
-}
+/* iommu_device_sysfs_add moved below under safe_c legacy mode. */
 
 static inline void iommu_device_sysfs_remove(struct iommu_device *iommu)
 {
@@ -1635,8 +1561,10 @@ static inline void iommu_group_mutex_assert(struct device *dev)
 static inline ssize_t iommu_map_sgtable(struct iommu_domain *domain,
 			unsigned long iova, struct sg_table *sgt, int prot)
 {
-	return iommu_map_sg(domain, iova, sgt->sgl, sgt->orig_nents, prot,
-			    GFP_KERNEL);
+	__unsafe {
+		return iommu_map_sg(domain, iova, sgt->sgl, sgt->orig_nents,
+				    prot, GFP_KERNEL);
+	}
 }
 
 #ifdef CONFIG_IOMMU_DEBUGFS
@@ -1718,15 +1646,6 @@ void iommu_sva_unbind_device(struct iommu_sva *handle);
 u32 iommu_sva_get_pasid(struct iommu_sva *handle);
 void iommu_sva_invalidate_kva_range(unsigned long start, unsigned long end);
 #else
-static inline struct iommu_sva *
-iommu_sva_bind_device(struct device *dev, struct mm_struct *mm)
-{
-	__unsafe {
-		return __unsafe_forge_single(struct iommu_sva *,
-					     ERR_PTR(-ENODEV));
-	}
-}
-
 static inline void iommu_sva_unbind_device(struct iommu_sva *handle)
 {
 }
@@ -1809,4 +1728,89 @@ static inline void iopf_group_dequeue(struct iopf_group *group)
 {
 }
 #endif /* CONFIG_IOMMU_IOPF */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct iommu_domain {
+	unsigned type;
+	enum iommu_domain_cookie_type cookie_type;
+	bool is_iommupt;
+	const struct iommu_domain_ops *ops;
+	const struct iommu_dirty_ops *dirty_ops;
+	const struct iommu_ops *owner; /* Whose domain_alloc we came from */
+	unsigned long pgsize_bitmap;	/* Bitmap of page sizes in use */
+	struct iommu_domain_geometry geometry;
+	int (*iopf_handler)(struct iopf_group *group);
+
+	union { /* cookie */
+		struct iommu_dma_cookie *iova_cookie;
+		struct iommu_dma_msi_cookie *msi_cookie;
+		struct iommufd_hw_pagetable *iommufd_hwpt;
+		struct {
+			iommu_fault_handler_t handler;
+			void *handler_token;
+		};
+		struct {	/* IOMMU_DOMAIN_SVA */
+			struct mm_struct *mm;
+			int users;
+			/*
+			 * Next iommu_domain in mm->iommu_mm->sva-domains list
+			 * protected by iommu_sva_lock.
+			 */
+			struct list_head next;
+		};
+	};
+};
+
+static inline bool iommu_is_dma_domain(struct iommu_domain *domain)
+{
+	return domain->type & __IOMMU_DOMAIN_DMA_API;
+}
+
+#ifndef CONFIG_IOMMU_API
+static inline struct iommu_domain *iommu_paging_domain_alloc_flags(struct device *dev,
+						     unsigned int flags)
+{
+	return ERR_PTR(-ENODEV);
+}
+
+static inline struct iommu_domain *iommu_paging_domain_alloc(struct device *dev)
+{
+	return ERR_PTR(-ENODEV);
+}
+
+static inline void iommu_domain_free(struct iommu_domain *domain)
+{
+}
+
+static inline int iommu_attach_device(struct iommu_domain *domain,
+				      struct device *dev)
+{
+	return -ENODEV;
+}
+
+static inline struct iommu_group *iommu_group_alloc(void)
+{
+	return ERR_PTR(-ENODEV);
+}
+
+static inline int  iommu_device_sysfs_add(struct iommu_device *iommu,
+					  struct device *parent,
+					  const struct attribute_group **groups,
+					  const char *fmt, ...)
+{
+	return -ENODEV;
+}
+#endif
+
+#ifndef CONFIG_IOMMU_MM_DATA
+static inline struct iommu_sva *
+iommu_sva_bind_device(struct device *dev, struct mm_struct *mm)
+{
+	return ERR_PTR(-ENODEV);
+}
+#endif
+
 #endif /* __LINUX_IOMMU_H */

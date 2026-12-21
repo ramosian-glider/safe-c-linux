@@ -33,9 +33,14 @@ static inline int pidfs_register_pid(struct pid *pid)
 }
 
 void pidfs_free_pid(struct pid *pid);
-int __pidfs_register_pids(struct pid *const *pids, enum pid_type last);
 
 /* Register the pids of an array declared with DECLARE_PIDS(). */
 #define pidfs_register_pids(pids)	__pidfs_register_pids(pids, pids_last(pids))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+int __pidfs_register_pids(struct pid *const *pids, enum pid_type last);
 
 #endif /* _LINUX_PID_FS_H */

@@ -47,8 +47,8 @@ struct printk_info {
  * the char array pointed to by @text_buf will be filled with text data.
  */
 struct printk_record {
-	struct printk_info	*__safec_nullable info;
-	char			*__safec_nullable __safec_counted_by_or_null(text_buf_size) text_buf;
+	struct printk_info	*_Unchecked __safec_nullable info;
+	char			*_Unchecked __safec_nullable __safec_counted_by_or_null(text_buf_size) text_buf;
 	unsigned int		text_buf_size;
 };
 
@@ -71,7 +71,7 @@ struct prb_desc {
 /* A ringbuffer of "ID + data" elements. */
 struct prb_data_ring {
 	unsigned int	size_bits;
-	char		*data;
+	char		*_Unchecked data;
 	atomic_long_t	head_lpos;
 	atomic_long_t	tail_lpos;
 };
@@ -79,8 +79,8 @@ struct prb_data_ring {
 /* A ringbuffer of "struct prb_desc" elements. */
 struct prb_desc_ring {
 	unsigned int		count_bits;
-	struct prb_desc		*descs;
-	struct printk_info	*infos;
+	struct prb_desc		*_Unchecked descs;
+	struct printk_info	*_Unchecked infos;
 	atomic_long_t		head_id;
 	atomic_long_t		tail_id;
 	atomic_long_t		last_finalized_seq;
@@ -111,7 +111,7 @@ struct printk_ringbuffer {
  * to be used by the ringbuffer implementation.
  */
 struct prb_reserved_entry {
-	struct printk_ringbuffer	*rb;
+	struct printk_ringbuffer	*_Unchecked rb;
 	unsigned long			irqflags;
 	unsigned long			id;
 	unsigned int			text_space;

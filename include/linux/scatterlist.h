@@ -198,12 +198,17 @@ static inline void sg_set_page(struct scatterlist *sg, struct page *page,
  *   to an sg entry.
  *
  **/
+__unsafe static inline struct page *__sg_folio_page(struct folio *folio)
+{
+	return folio_page(folio, 0);
+}
+
 static inline void sg_set_folio(struct scatterlist *sg, struct folio *folio,
 			       size_t len, size_t offset)
 {
 	WARN_ON_ONCE(len > UINT_MAX);
 	WARN_ON_ONCE(offset > UINT_MAX);
-	sg_assign_page(sg, folio_page(folio, 0));
+	sg_assign_page(sg, __sg_folio_page(folio));
 	sg->offset = offset;
 	sg->length = len;
 }

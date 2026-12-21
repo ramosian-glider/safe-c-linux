@@ -36,8 +36,8 @@
 #define I8042_KBD_IRQ	i8042_kbd_irq
 #define I8042_AUX_IRQ	i8042_aux_irq
 
-static int i8042_kbd_irq;
-static int i8042_aux_irq;
+__unsafe static int i8042_kbd_irq;
+__unsafe static int i8042_aux_irq;
 
 /*
  * Register numbers.
@@ -47,8 +47,8 @@ static int i8042_aux_irq;
 #define I8042_STATUS_REG	i8042_command_reg
 #define I8042_DATA_REG		i8042_data_reg
 
-static int i8042_command_reg = 0x64;
-static int i8042_data_reg = 0x60;
+__unsafe static int i8042_command_reg = 0x64;
+__unsafe static int i8042_data_reg = 0x60;
 
 
 static inline int i8042_read_data(void)
@@ -75,15 +75,6 @@ static inline void i8042_write_command(int val)
 
 #include <linux/dmi.h>
 
-#ifdef __SAFE_C__
-struct i8042_quirk_data {
-	unsigned long val;
-};
-#define I8042_QUIRK_DATA(q)	(&(struct i8042_quirk_data){ (q) })
-#else
-#define I8042_QUIRK_DATA(q)	((void *)(q))
-#endif
-
 #define SERIO_QUIRK_NOKBD		BIT(0)
 #define SERIO_QUIRK_NOAUX		BIT(1)
 #define SERIO_QUIRK_NOMUX		BIT(2)
@@ -100,6 +91,433 @@ struct i8042_quirk_data {
 #define SERIO_QUIRK_DRITEK		BIT(13)
 #define SERIO_QUIRK_NOPNP		BIT(14)
 #define SERIO_QUIRK_FORCENORESTORE	BIT(15)
+
+#ifdef CONFIG_PNP
+static const struct dmi_system_id i8042_dmi_laptop_table[] __initconst = {
+	{
+		.matches = {
+			DMI_MATCH(DMI_CHASSIS_TYPE, "8"), /* Portable */
+		},
+	},
+	{
+		.matches = {
+			DMI_MATCH(DMI_CHASSIS_TYPE, "9"), /* Laptop */
+		},
+	},
+	{
+		.matches = {
+			DMI_MATCH(DMI_CHASSIS_TYPE, "10"), /* Notebook */
+		},
+	},
+	{
+		.matches = {
+			DMI_MATCH(DMI_CHASSIS_TYPE, "14"), /* Sub-Notebook */
+		},
+	},
+	{ }
+};
+#endif
+
+#endif /* CONFIG_X86 */
+
+#ifdef CONFIG_PNP
+#include <linux/pnp.h>
+
+__unsafe static bool i8042_pnp_kbd_registered;
+__unsafe static unsigned int i8042_pnp_kbd_devices;
+__unsafe static bool i8042_pnp_aux_registered;
+__unsafe static unsigned int i8042_pnp_aux_devices;
+
+__unsafe static int i8042_pnp_command_reg;
+__unsafe static int i8042_pnp_data_reg;
+__unsafe static int i8042_pnp_kbd_irq;
+__unsafe static int i8042_pnp_aux_irq;
+
+__unsafe static char i8042_pnp_kbd_name[32];
+__unsafe static char i8042_pnp_aux_name[32];
+
+static void i8042_pnp_id_to_string(struct pnp_id *id, char *dst, int dst_size)
+{
+	struct seq_buf sb;
+
+	seq_buf_init(&sb, dst, dst_size);
+	seq_buf_printf(&sb, "PNP:");
+
+	while (id) {
+		__unsafe {
+			seq_buf_printf(&sb, " %s",
+				       __unsafe_forge_null_terminated(const char *, id->id));
+		}
+		id = id->next;
+	}
+}
+
+static int i8042_pnp_kbd_probe(struct pnp_dev *dev, const struct pnp_device_id *did)
+{
+	const char *name = pnp_dev_name(dev);
+
+	if (pnp_port_valid(dev, 0) && pnp_port_len(dev, 0) == 1)
+		i8042_pnp_data_reg = pnp_port_start(dev,0);
+
+	if (pnp_port_valid(dev, 1) && pnp_port_len(dev, 1) == 1)
+		i8042_pnp_command_reg = pnp_port_start(dev, 1);
+
+	if (pnp_irq_valid(dev,0))
+		i8042_pnp_kbd_irq = pnp_irq(dev, 0);
+
+#ifdef __SAFE_C__
+	__unsafe {
+		scnprintf(i8042_pnp_kbd_name, sizeof(i8042_pnp_kbd_name), "%s%s%s",
+			  __unsafe_forge_null_terminated(const char *, did->id),
+			  strlen(name) ? __I8042_CSTR(":") : "", name);
+	}
+#else
+	scnprintf(i8042_pnp_kbd_name, sizeof(i8042_pnp_kbd_name), "%s%s%s",
+		  did->id, strlen(name) ? ":" : "", name);
+#endif
+	i8042_pnp_id_to_string(dev->id, i8042_kbd_firmware_id,
+			       sizeof(i8042_kbd_firmware_id));
+#ifdef __SAFE_C__
+	i8042_kbd_fwnode = dev_fwnode((struct device *__single)&dev->dev);
+#else
+	i8042_kbd_fwnode = dev_fwnode(&dev->dev);
+#endif
+
+	/* Keyboard ports are always supposed to be wakeup-enabled */
+	device_set_wakeup_enable(&dev->dev, true);
+
+	i8042_pnp_kbd_devices++;
+	return 0;
+}
+
+static int i8042_pnp_aux_probe(struct pnp_dev *dev, const struct pnp_device_id *did)
+{
+	const char *name = pnp_dev_name(dev);
+
+	if (pnp_port_valid(dev, 0) && pnp_port_len(dev, 0) == 1)
+		i8042_pnp_data_reg = pnp_port_start(dev,0);
+
+	if (pnp_port_valid(dev, 1) && pnp_port_len(dev, 1) == 1)
+		i8042_pnp_command_reg = pnp_port_start(dev, 1);
+
+	if (pnp_irq_valid(dev, 0))
+		i8042_pnp_aux_irq = pnp_irq(dev, 0);
+
+#ifdef __SAFE_C__
+	__unsafe {
+		scnprintf(i8042_pnp_aux_name, sizeof(i8042_pnp_aux_name), "%s%s%s",
+			  __unsafe_forge_null_terminated(const char *, did->id),
+			  strlen(name) ? __I8042_CSTR(":") : "", name);
+	}
+#else
+	scnprintf(i8042_pnp_aux_name, sizeof(i8042_pnp_aux_name), "%s%s%s",
+		  did->id, strlen(name) ? ":" : "", name);
+#endif
+	i8042_pnp_id_to_string(dev->id, i8042_aux_firmware_id,
+			       sizeof(i8042_aux_firmware_id));
+
+	i8042_pnp_aux_devices++;
+	return 0;
+}
+
+static const struct pnp_device_id pnp_kbd_devids[] = {
+	{ .id = "PNP0300" },
+	{ .id = "PNP0301" },
+	{ .id = "PNP0302" },
+	{ .id = "PNP0303" },
+	{ .id = "PNP0304" },
+	{ .id = "PNP0305" },
+	{ .id = "PNP0306" },
+	{ .id = "PNP0309" },
+	{ .id = "PNP030a" },
+	{ .id = "PNP030b" },
+	{ .id = "PNP0320" },
+	{ .id = "PNP0343" },
+	{ .id = "PNP0344" },
+	{ .id = "PNP0345" },
+	{ .id = "CPQA0D7" },
+	{ }
+};
+#ifndef __SAFE_C__
+MODULE_DEVICE_TABLE(pnp, pnp_kbd_devids);
+#endif
+
+__unsafe static struct pnp_driver i8042_pnp_kbd_driver = {
+	.name           = "i8042 kbd",
+	.id_table       = pnp_kbd_devids,
+	.probe          = i8042_pnp_kbd_probe,
+	.driver         = {
+		.probe_type = PROBE_FORCE_SYNCHRONOUS,
+		.suppress_bind_attrs = true,
+	},
+};
+
+static const struct pnp_device_id pnp_aux_devids[] = {
+	{ .id = "AUI0200" },
+	{ .id = "FJC6000" },
+	{ .id = "FJC6001" },
+	{ .id = "PNP0f03" },
+	{ .id = "PNP0f0b" },
+	{ .id = "PNP0f0e" },
+	{ .id = "PNP0f12" },
+	{ .id = "PNP0f13" },
+	{ .id = "PNP0f19" },
+	{ .id = "PNP0f1c" },
+	{ .id = "SYN0801" },
+	{ },
+};
+#ifndef __SAFE_C__
+MODULE_DEVICE_TABLE(pnp, pnp_aux_devids);
+#endif
+
+__unsafe static struct pnp_driver i8042_pnp_aux_driver = {
+	.name           = "i8042 aux",
+	.id_table       = pnp_aux_devids,
+	.probe          = i8042_pnp_aux_probe,
+	.driver         = {
+		.probe_type = PROBE_FORCE_SYNCHRONOUS,
+		.suppress_bind_attrs = true,
+	},
+};
+
+static void i8042_pnp_exit(void)
+{
+	if (i8042_pnp_kbd_registered) {
+		i8042_pnp_kbd_registered = false;
+		pnp_unregister_driver(&i8042_pnp_kbd_driver);
+	}
+
+	if (i8042_pnp_aux_registered) {
+		i8042_pnp_aux_registered = false;
+		pnp_unregister_driver(&i8042_pnp_aux_driver);
+	}
+}
+
+static int __init i8042_pnp_init(void)
+{
+	char kbd_irq_str[4] = { 0 }, aux_irq_str[4] = { 0 };
+	bool pnp_data_busted = false;
+	int err;
+
+	if (i8042_nopnp) {
+		pr_info("PNP detection disabled\n");
+		return 0;
+	}
+
+	err = pnp_register_driver(&i8042_pnp_kbd_driver);
+	if (!err)
+		i8042_pnp_kbd_registered = true;
+
+	err = pnp_register_driver(&i8042_pnp_aux_driver);
+	if (!err)
+		i8042_pnp_aux_registered = true;
+
+	if (!i8042_pnp_kbd_devices && !i8042_pnp_aux_devices) {
+		i8042_pnp_exit();
+#if defined(__ia64__)
+		return -ENODEV;
+#else
+		pr_info("PNP: No PS/2 controller found.\n");
+#if defined(__loongarch__)
+		if (acpi_disabled == 0)
+			return -ENODEV;
+#else
+		if (x86_platform.legacy.i8042 !=
+				X86_LEGACY_I8042_EXPECTED_PRESENT)
+			return -ENODEV;
+#endif
+		pr_info("Probing ports directly.\n");
+		return 0;
+#endif
+	}
+
+	if (i8042_pnp_kbd_devices)
+		snprintf(kbd_irq_str, sizeof(kbd_irq_str),
+			"%d", i8042_pnp_kbd_irq);
+	if (i8042_pnp_aux_devices)
+		snprintf(aux_irq_str, sizeof(aux_irq_str),
+			"%d", i8042_pnp_aux_irq);
+
+#ifdef __SAFE_C__
+	__unsafe {
+		pr_info("PNP: PS/2 Controller [%s%s%s] at %#x,%#x irq %s%s%s\n",
+			__unsafe_forge_null_terminated(const char *, i8042_pnp_kbd_name),
+			(i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? __I8042_CSTR(",") : "",
+			__unsafe_forge_null_terminated(const char *, i8042_pnp_aux_name),
+			i8042_pnp_data_reg, i8042_pnp_command_reg,
+			__unsafe_forge_null_terminated(const char *, kbd_irq_str),
+			(i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? __I8042_CSTR(",") : "",
+			__unsafe_forge_null_terminated(const char *, aux_irq_str));
+	}
+#else
+	pr_info("PNP: PS/2 Controller [%s%s%s] at %#x,%#x irq %s%s%s\n",
+		i8042_pnp_kbd_name, (i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? "," : "",
+		i8042_pnp_aux_name,
+		i8042_pnp_data_reg, i8042_pnp_command_reg,
+		kbd_irq_str, (i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? "," : "",
+		aux_irq_str);
+#endif
+
+#if defined(__ia64__)
+	if (!i8042_pnp_kbd_devices)
+		i8042_nokbd = true;
+	if (!i8042_pnp_aux_devices)
+		i8042_noaux = true;
+#endif
+
+	if (((i8042_pnp_data_reg & ~0xf) == (i8042_data_reg & ~0xf) &&
+	      i8042_pnp_data_reg != i8042_data_reg) ||
+	    !i8042_pnp_data_reg) {
+		pr_warn("PNP: PS/2 controller has invalid data port %#x; using default %#x\n",
+			i8042_pnp_data_reg, i8042_data_reg);
+		i8042_pnp_data_reg = i8042_data_reg;
+		pnp_data_busted = true;
+	}
+
+	if (((i8042_pnp_command_reg & ~0xf) == (i8042_command_reg & ~0xf) &&
+	      i8042_pnp_command_reg != i8042_command_reg) ||
+	    !i8042_pnp_command_reg) {
+		pr_warn("PNP: PS/2 controller has invalid command port %#x; using default %#x\n",
+			i8042_pnp_command_reg, i8042_command_reg);
+		i8042_pnp_command_reg = i8042_command_reg;
+		pnp_data_busted = true;
+	}
+
+	if (!i8042_nokbd && !i8042_pnp_kbd_irq) {
+		pr_warn("PNP: PS/2 controller doesn't have KBD irq; using default %d\n",
+			i8042_kbd_irq);
+		i8042_pnp_kbd_irq = i8042_kbd_irq;
+		pnp_data_busted = true;
+	}
+
+	if (!i8042_noaux && !i8042_pnp_aux_irq) {
+		if (!pnp_data_busted && i8042_pnp_kbd_irq) {
+			pr_warn("PNP: PS/2 appears to have AUX port disabled, "
+				"if this is incorrect please boot with i8042.nopnp\n");
+			i8042_noaux = true;
+		} else {
+			pr_warn("PNP: PS/2 controller doesn't have AUX irq; using default %d\n",
+				i8042_aux_irq);
+			i8042_pnp_aux_irq = i8042_aux_irq;
+		}
+	}
+
+	i8042_data_reg = i8042_pnp_data_reg;
+	i8042_command_reg = i8042_pnp_command_reg;
+	i8042_kbd_irq = i8042_pnp_kbd_irq;
+	i8042_aux_irq = i8042_pnp_aux_irq;
+
+#ifdef CONFIG_X86
+	i8042_bypass_aux_irq_test = !pnp_data_busted &&
+				    dmi_check_system(i8042_dmi_laptop_table);
+#endif
+
+	return 0;
+}
+
+#else  /* !CONFIG_PNP */
+static inline int i8042_pnp_init(void) { return 0; }
+static inline void i8042_pnp_exit(void) { }
+#endif /* CONFIG_PNP */
+
+
+#ifdef CONFIG_X86
+static void __init i8042_check_quirks(void);
+#else
+static inline void i8042_check_quirks(void) {}
+#endif
+static int __init i8042_platform_init(void)
+{
+	int retval;
+
+#ifdef CONFIG_X86
+	u8 a20_on = 0xdf;
+	/* Just return if platform does not have i8042 controller */
+	if (x86_platform.legacy.i8042 == X86_LEGACY_I8042_PLATFORM_ABSENT)
+		return -ENODEV;
+#endif
+
+/*
+ * On ix86 platforms touching the i8042 data register region can do really
+ * bad things. Because of this the region is always reserved on ix86 boxes.
+ *
+ *	if (!request_region(I8042_DATA_REG, 16, "i8042"))
+ *		return -EBUSY;
+ */
+
+	i8042_kbd_irq = I8042_MAP_IRQ(1);
+	i8042_aux_irq = I8042_MAP_IRQ(12);
+
+#if defined(__ia64__)
+	i8042_reset = I8042_RESET_ALWAYS;
+#endif
+
+	i8042_check_quirks();
+
+	pr_debug("Active quirks (empty means none):%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
+		i8042_nokbd ? __I8042_CSTR(" nokbd") : "",
+		i8042_noaux ? __I8042_CSTR(" noaux") : "",
+		i8042_nomux ? __I8042_CSTR(" nomux") : "",
+		i8042_unlock ? __I8042_CSTR(" unlock") : "",
+		i8042_probe_defer ? __I8042_CSTR("probe_defer") : "",
+		i8042_reset == I8042_RESET_DEFAULT ?
+			__I8042_CSTR("") : i8042_reset == I8042_RESET_ALWAYS ?
+				__I8042_CSTR(" reset_always") : __I8042_CSTR(" reset_never"),
+		i8042_direct ? __I8042_CSTR(" direct") : "",
+		i8042_dumbkbd ? __I8042_CSTR(" dumbkbd") : "",
+		i8042_noloop ? __I8042_CSTR(" noloop") : "",
+		i8042_notimeout ? __I8042_CSTR(" notimeout") : "",
+		i8042_kbdreset ? __I8042_CSTR(" kbdreset") : "",
+#ifdef CONFIG_X86
+		i8042_dritek ? __I8042_CSTR(" dritek") : "",
+#else
+		"",
+#endif
+#ifdef CONFIG_PNP
+		i8042_nopnp ? __I8042_CSTR(" nopnp") : "",
+#else
+		"",
+#endif
+		i8042_forcenorestore ? __I8042_CSTR(" forcenorestore") : "");
+
+	retval = i8042_pnp_init();
+	if (retval)
+		return retval;
+
+#ifdef CONFIG_X86
+	/*
+	 * A20 was already enabled during early kernel init. But some buggy
+	 * BIOSes (in MSI Laptops) require A20 to be enabled using 8042 to
+	 * resume from S3. So we do it here and hope that nothing breaks.
+	 */
+	i8042_command(&a20_on, 0x10d1);
+	__unsafe {
+		i8042_command(NULL, 0x00ff);	/* Null command for SMM firmware */
+	}
+#endif /* CONFIG_X86 */
+
+	return retval;
+}
+
+static inline void i8042_platform_exit(void)
+{
+	i8042_pnp_exit();
+}
+
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_X86
+#ifdef __SAFE_C__
+struct i8042_quirk_data {
+	unsigned long val;
+};
+#define I8042_QUIRK_DATA(q)	((void *)&(struct i8042_quirk_data){ (q) })
+#else
+#define I8042_QUIRK_DATA(q)	((void *)(q))
+#endif
 
 /* Quirk table for different mainboards. Options similar or identical to i8042
  * module parameters.
@@ -1465,336 +1883,6 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
 	{ }
 };
 
-#ifdef CONFIG_PNP
-static const struct dmi_system_id i8042_dmi_laptop_table[] __initconst = {
-	{
-		.matches = {
-			DMI_MATCH(DMI_CHASSIS_TYPE, "8"), /* Portable */
-		},
-	},
-	{
-		.matches = {
-			DMI_MATCH(DMI_CHASSIS_TYPE, "9"), /* Laptop */
-		},
-	},
-	{
-		.matches = {
-			DMI_MATCH(DMI_CHASSIS_TYPE, "10"), /* Notebook */
-		},
-	},
-	{
-		.matches = {
-			DMI_MATCH(DMI_CHASSIS_TYPE, "14"), /* Sub-Notebook */
-		},
-	},
-	{ }
-};
-#endif
-
-#endif /* CONFIG_X86 */
-
-#ifdef CONFIG_PNP
-#include <linux/pnp.h>
-
-static bool i8042_pnp_kbd_registered;
-static unsigned int i8042_pnp_kbd_devices;
-static bool i8042_pnp_aux_registered;
-static unsigned int i8042_pnp_aux_devices;
-
-static int i8042_pnp_command_reg;
-static int i8042_pnp_data_reg;
-static int i8042_pnp_kbd_irq;
-static int i8042_pnp_aux_irq;
-
-static char i8042_pnp_kbd_name[32];
-static char i8042_pnp_aux_name[32];
-
-static void i8042_pnp_id_to_string(struct pnp_id *id, char *dst, int dst_size)
-{
-	struct seq_buf sb;
-
-	seq_buf_init(&sb, dst, dst_size);
-	seq_buf_printf(&sb, "PNP:");
-
-	while (id) {
-		__unsafe {
-			seq_buf_printf(&sb, " %s",
-				       __unsafe_forge_null_terminated(const char *, id->id));
-		}
-		id = id->next;
-	}
-}
-
-static int i8042_pnp_kbd_probe(struct pnp_dev *dev, const struct pnp_device_id *did)
-{
-	const char *name = pnp_dev_name(dev);
-
-	if (pnp_port_valid(dev, 0) && pnp_port_len(dev, 0) == 1)
-		i8042_pnp_data_reg = pnp_port_start(dev,0);
-
-	if (pnp_port_valid(dev, 1) && pnp_port_len(dev, 1) == 1)
-		i8042_pnp_command_reg = pnp_port_start(dev, 1);
-
-	if (pnp_irq_valid(dev,0))
-		i8042_pnp_kbd_irq = pnp_irq(dev, 0);
-
-#ifdef __SAFE_C__
-	__unsafe {
-		scnprintf(i8042_pnp_kbd_name, sizeof(i8042_pnp_kbd_name), "%s%s%s",
-			  __unsafe_forge_null_terminated(const char *, did->id),
-			  strlen(name) ? __I8042_CSTR(":") : "", name);
-	}
-#else
-	scnprintf(i8042_pnp_kbd_name, sizeof(i8042_pnp_kbd_name), "%s%s%s",
-		  did->id, strlen(name) ? ":" : "", name);
-#endif
-	i8042_pnp_id_to_string(dev->id, i8042_kbd_firmware_id,
-			       sizeof(i8042_kbd_firmware_id));
-#ifdef __SAFE_C__
-	i8042_kbd_fwnode = dev_fwnode((struct device *__single)&dev->dev);
-#else
-	i8042_kbd_fwnode = dev_fwnode(&dev->dev);
-#endif
-
-	/* Keyboard ports are always supposed to be wakeup-enabled */
-	device_set_wakeup_enable(&dev->dev, true);
-
-	i8042_pnp_kbd_devices++;
-	return 0;
-}
-
-static int i8042_pnp_aux_probe(struct pnp_dev *dev, const struct pnp_device_id *did)
-{
-	const char *name = pnp_dev_name(dev);
-
-	if (pnp_port_valid(dev, 0) && pnp_port_len(dev, 0) == 1)
-		i8042_pnp_data_reg = pnp_port_start(dev,0);
-
-	if (pnp_port_valid(dev, 1) && pnp_port_len(dev, 1) == 1)
-		i8042_pnp_command_reg = pnp_port_start(dev, 1);
-
-	if (pnp_irq_valid(dev, 0))
-		i8042_pnp_aux_irq = pnp_irq(dev, 0);
-
-#ifdef __SAFE_C__
-	__unsafe {
-		scnprintf(i8042_pnp_aux_name, sizeof(i8042_pnp_aux_name), "%s%s%s",
-			  __unsafe_forge_null_terminated(const char *, did->id),
-			  strlen(name) ? __I8042_CSTR(":") : "", name);
-	}
-#else
-	scnprintf(i8042_pnp_aux_name, sizeof(i8042_pnp_aux_name), "%s%s%s",
-		  did->id, strlen(name) ? ":" : "", name);
-#endif
-	i8042_pnp_id_to_string(dev->id, i8042_aux_firmware_id,
-			       sizeof(i8042_aux_firmware_id));
-
-	i8042_pnp_aux_devices++;
-	return 0;
-}
-
-static const struct pnp_device_id pnp_kbd_devids[] = {
-	{ .id = "PNP0300" },
-	{ .id = "PNP0301" },
-	{ .id = "PNP0302" },
-	{ .id = "PNP0303" },
-	{ .id = "PNP0304" },
-	{ .id = "PNP0305" },
-	{ .id = "PNP0306" },
-	{ .id = "PNP0309" },
-	{ .id = "PNP030a" },
-	{ .id = "PNP030b" },
-	{ .id = "PNP0320" },
-	{ .id = "PNP0343" },
-	{ .id = "PNP0344" },
-	{ .id = "PNP0345" },
-	{ .id = "CPQA0D7" },
-	{ }
-};
-#ifndef __SAFE_C__
-MODULE_DEVICE_TABLE(pnp, pnp_kbd_devids);
-#endif
-
-static struct pnp_driver i8042_pnp_kbd_driver = {
-	.name           = "i8042 kbd",
-	.id_table       = pnp_kbd_devids,
-	.probe          = i8042_pnp_kbd_probe,
-	.driver         = {
-		.probe_type = PROBE_FORCE_SYNCHRONOUS,
-		.suppress_bind_attrs = true,
-	},
-};
-
-static const struct pnp_device_id pnp_aux_devids[] = {
-	{ .id = "AUI0200" },
-	{ .id = "FJC6000" },
-	{ .id = "FJC6001" },
-	{ .id = "PNP0f03" },
-	{ .id = "PNP0f0b" },
-	{ .id = "PNP0f0e" },
-	{ .id = "PNP0f12" },
-	{ .id = "PNP0f13" },
-	{ .id = "PNP0f19" },
-	{ .id = "PNP0f1c" },
-	{ .id = "SYN0801" },
-	{ },
-};
-#ifndef __SAFE_C__
-MODULE_DEVICE_TABLE(pnp, pnp_aux_devids);
-#endif
-
-static struct pnp_driver i8042_pnp_aux_driver = {
-	.name           = "i8042 aux",
-	.id_table       = pnp_aux_devids,
-	.probe          = i8042_pnp_aux_probe,
-	.driver         = {
-		.probe_type = PROBE_FORCE_SYNCHRONOUS,
-		.suppress_bind_attrs = true,
-	},
-};
-
-static void i8042_pnp_exit(void)
-{
-	if (i8042_pnp_kbd_registered) {
-		i8042_pnp_kbd_registered = false;
-		pnp_unregister_driver(&i8042_pnp_kbd_driver);
-	}
-
-	if (i8042_pnp_aux_registered) {
-		i8042_pnp_aux_registered = false;
-		pnp_unregister_driver(&i8042_pnp_aux_driver);
-	}
-}
-
-static int __init i8042_pnp_init(void)
-{
-	char kbd_irq_str[4] = { 0 }, aux_irq_str[4] = { 0 };
-	bool pnp_data_busted = false;
-	int err;
-
-	if (i8042_nopnp) {
-		pr_info("PNP detection disabled\n");
-		return 0;
-	}
-
-	err = pnp_register_driver(&i8042_pnp_kbd_driver);
-	if (!err)
-		i8042_pnp_kbd_registered = true;
-
-	err = pnp_register_driver(&i8042_pnp_aux_driver);
-	if (!err)
-		i8042_pnp_aux_registered = true;
-
-	if (!i8042_pnp_kbd_devices && !i8042_pnp_aux_devices) {
-		i8042_pnp_exit();
-#if defined(__ia64__)
-		return -ENODEV;
-#else
-		pr_info("PNP: No PS/2 controller found.\n");
-#if defined(__loongarch__)
-		if (acpi_disabled == 0)
-			return -ENODEV;
-#else
-		if (x86_platform.legacy.i8042 !=
-				X86_LEGACY_I8042_EXPECTED_PRESENT)
-			return -ENODEV;
-#endif
-		pr_info("Probing ports directly.\n");
-		return 0;
-#endif
-	}
-
-	if (i8042_pnp_kbd_devices)
-		snprintf(kbd_irq_str, sizeof(kbd_irq_str),
-			"%d", i8042_pnp_kbd_irq);
-	if (i8042_pnp_aux_devices)
-		snprintf(aux_irq_str, sizeof(aux_irq_str),
-			"%d", i8042_pnp_aux_irq);
-
-#ifdef __SAFE_C__
-	__unsafe {
-		pr_info("PNP: PS/2 Controller [%s%s%s] at %#x,%#x irq %s%s%s\n",
-			__unsafe_forge_null_terminated(const char *, i8042_pnp_kbd_name),
-			(i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? __I8042_CSTR(",") : "",
-			__unsafe_forge_null_terminated(const char *, i8042_pnp_aux_name),
-			i8042_pnp_data_reg, i8042_pnp_command_reg,
-			__unsafe_forge_null_terminated(const char *, kbd_irq_str),
-			(i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? __I8042_CSTR(",") : "",
-			__unsafe_forge_null_terminated(const char *, aux_irq_str));
-	}
-#else
-	pr_info("PNP: PS/2 Controller [%s%s%s] at %#x,%#x irq %s%s%s\n",
-		i8042_pnp_kbd_name, (i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? "," : "",
-		i8042_pnp_aux_name,
-		i8042_pnp_data_reg, i8042_pnp_command_reg,
-		kbd_irq_str, (i8042_pnp_kbd_devices && i8042_pnp_aux_devices) ? "," : "",
-		aux_irq_str);
-#endif
-
-#if defined(__ia64__)
-	if (!i8042_pnp_kbd_devices)
-		i8042_nokbd = true;
-	if (!i8042_pnp_aux_devices)
-		i8042_noaux = true;
-#endif
-
-	if (((i8042_pnp_data_reg & ~0xf) == (i8042_data_reg & ~0xf) &&
-	      i8042_pnp_data_reg != i8042_data_reg) ||
-	    !i8042_pnp_data_reg) {
-		pr_warn("PNP: PS/2 controller has invalid data port %#x; using default %#x\n",
-			i8042_pnp_data_reg, i8042_data_reg);
-		i8042_pnp_data_reg = i8042_data_reg;
-		pnp_data_busted = true;
-	}
-
-	if (((i8042_pnp_command_reg & ~0xf) == (i8042_command_reg & ~0xf) &&
-	      i8042_pnp_command_reg != i8042_command_reg) ||
-	    !i8042_pnp_command_reg) {
-		pr_warn("PNP: PS/2 controller has invalid command port %#x; using default %#x\n",
-			i8042_pnp_command_reg, i8042_command_reg);
-		i8042_pnp_command_reg = i8042_command_reg;
-		pnp_data_busted = true;
-	}
-
-	if (!i8042_nokbd && !i8042_pnp_kbd_irq) {
-		pr_warn("PNP: PS/2 controller doesn't have KBD irq; using default %d\n",
-			i8042_kbd_irq);
-		i8042_pnp_kbd_irq = i8042_kbd_irq;
-		pnp_data_busted = true;
-	}
-
-	if (!i8042_noaux && !i8042_pnp_aux_irq) {
-		if (!pnp_data_busted && i8042_pnp_kbd_irq) {
-			pr_warn("PNP: PS/2 appears to have AUX port disabled, "
-				"if this is incorrect please boot with i8042.nopnp\n");
-			i8042_noaux = true;
-		} else {
-			pr_warn("PNP: PS/2 controller doesn't have AUX irq; using default %d\n",
-				i8042_aux_irq);
-			i8042_pnp_aux_irq = i8042_aux_irq;
-		}
-	}
-
-	i8042_data_reg = i8042_pnp_data_reg;
-	i8042_command_reg = i8042_pnp_command_reg;
-	i8042_kbd_irq = i8042_pnp_kbd_irq;
-	i8042_aux_irq = i8042_pnp_aux_irq;
-
-#ifdef CONFIG_X86
-	i8042_bypass_aux_irq_test = !pnp_data_busted &&
-				    dmi_check_system(i8042_dmi_laptop_table);
-#endif
-
-	return 0;
-}
-
-#else  /* !CONFIG_PNP */
-static inline int i8042_pnp_init(void) { return 0; }
-static inline void i8042_pnp_exit(void) { }
-#endif /* CONFIG_PNP */
-
-
-#ifdef CONFIG_X86
 static void __init i8042_check_quirks(void)
 {
 	const struct dmi_system_id *device_quirk_info;
@@ -1807,9 +1895,7 @@ static void __init i8042_check_quirks(void)
 #ifdef __SAFE_C__
 	if (!device_quirk_info->driver_data)
 		return;
-	__unsafe {
-		quirks = ((const struct i8042_quirk_data *)device_quirk_info->driver_data)->val;
-	}
+	quirks = ((const struct i8042_quirk_data *)device_quirk_info->driver_data)->val;
 #else
 	quirks = (uintptr_t)device_quirk_info->driver_data;
 #endif
@@ -1852,86 +1938,6 @@ static void __init i8042_check_quirks(void)
 	if (quirks & SERIO_QUIRK_FORCENORESTORE)
 		i8042_forcenorestore = true;
 }
-#else
-static inline void i8042_check_quirks(void) {}
-#endif
-
-static int __init i8042_platform_init(void)
-{
-	int retval;
-
-#ifdef CONFIG_X86
-	u8 a20_on = 0xdf;
-	/* Just return if platform does not have i8042 controller */
-	if (x86_platform.legacy.i8042 == X86_LEGACY_I8042_PLATFORM_ABSENT)
-		return -ENODEV;
-#endif
-
-/*
- * On ix86 platforms touching the i8042 data register region can do really
- * bad things. Because of this the region is always reserved on ix86 boxes.
- *
- *	if (!request_region(I8042_DATA_REG, 16, "i8042"))
- *		return -EBUSY;
- */
-
-	i8042_kbd_irq = I8042_MAP_IRQ(1);
-	i8042_aux_irq = I8042_MAP_IRQ(12);
-
-#if defined(__ia64__)
-	i8042_reset = I8042_RESET_ALWAYS;
-#endif
-
-	i8042_check_quirks();
-
-	pr_debug("Active quirks (empty means none):%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
-		i8042_nokbd ? __I8042_CSTR(" nokbd") : "",
-		i8042_noaux ? __I8042_CSTR(" noaux") : "",
-		i8042_nomux ? __I8042_CSTR(" nomux") : "",
-		i8042_unlock ? __I8042_CSTR(" unlock") : "",
-		i8042_probe_defer ? __I8042_CSTR("probe_defer") : "",
-		i8042_reset == I8042_RESET_DEFAULT ?
-			__I8042_CSTR("") : i8042_reset == I8042_RESET_ALWAYS ?
-				__I8042_CSTR(" reset_always") : __I8042_CSTR(" reset_never"),
-		i8042_direct ? __I8042_CSTR(" direct") : "",
-		i8042_dumbkbd ? __I8042_CSTR(" dumbkbd") : "",
-		i8042_noloop ? __I8042_CSTR(" noloop") : "",
-		i8042_notimeout ? __I8042_CSTR(" notimeout") : "",
-		i8042_kbdreset ? __I8042_CSTR(" kbdreset") : "",
-#ifdef CONFIG_X86
-		i8042_dritek ? __I8042_CSTR(" dritek") : "",
-#else
-		"",
-#endif
-#ifdef CONFIG_PNP
-		i8042_nopnp ? __I8042_CSTR(" nopnp") : "",
-#else
-		"",
-#endif
-		i8042_forcenorestore ? __I8042_CSTR(" forcenorestore") : "");
-
-	retval = i8042_pnp_init();
-	if (retval)
-		return retval;
-
-#ifdef CONFIG_X86
-	/*
-	 * A20 was already enabled during early kernel init. But some buggy
-	 * BIOSes (in MSI Laptops) require A20 to be enabled using 8042 to
-	 * resume from S3. So we do it here and hope that nothing breaks.
-	 */
-	i8042_command(&a20_on, 0x10d1);
-	__unsafe {
-		i8042_command(NULL, 0x00ff);	/* Null command for SMM firmware */
-	}
 #endif /* CONFIG_X86 */
-
-	return retval;
-}
-
-static inline void i8042_platform_exit(void)
-{
-	i8042_pnp_exit();
-}
 
 #endif /* _I8042_ACPIPNPIO_H */

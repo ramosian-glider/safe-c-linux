@@ -33,9 +33,9 @@ struct worker {
 	};
 #endif
 
-	struct work_struct	*__safec_nullable current_work;	/* K: work being processed and its */
+	struct work_struct	*_Unchecked __safec_nullable current_work;	/* K: work being processed and its */
 	work_func_t		__safec_nullable current_func;	/* K: function */
-	struct pool_workqueue	*__safec_nullable current_pwq;	/* K: pwq */
+	struct pool_workqueue	*_Unchecked __safec_nullable current_pwq;	/* K: pwq */
 	u64			current_at;	/* K: runtime at start or last wakeup */
 	unsigned long		current_start;	/* K: start time of current work item */
 	unsigned int		current_color;	/* K: color */
@@ -47,8 +47,8 @@ struct worker {
 
 	struct list_head	scheduled;	/* L: scheduled works */
 
-	struct task_struct	*__safec_nullable task;	/* I: worker task */
-	struct worker_pool	*__safec_nullable pool;		/* A: the associated pool */
+	struct task_struct	*_Unchecked __safec_nullable task;	/* I: worker task */
+	struct worker_pool	*_Unchecked __safec_nullable pool;		/* A: the associated pool */
 						/* L: for rescuers */
 	struct list_head	node;		/* A: anchored at pool->workers */
 						/* A: runs through worker->node */
@@ -64,22 +64,18 @@ struct worker {
 	char			desc[WORKER_DESC_LEN];
 
 	/* used only by rescuers to point to the target workqueue */
-	struct workqueue_struct	*__safec_nullable rescue_wq;	/* I: the workqueue to rescue */
+	struct workqueue_struct	*_Unchecked __safec_nullable rescue_wq;	/* I: the workqueue to rescue */
 };
 
 /**
  * current_wq_worker - return struct worker if %current is a workqueue worker
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct worker *__safec_nullable __safec_void_to_worker(void *__safec_nullable p)
-{
-	return (struct worker *__safec_nullable)p;
-}
-
-static inline struct worker *__safec_nullable current_wq_worker(void)
+__unsafe static inline struct worker *_Unchecked __safec_nullable
+current_wq_worker(void)
 {
 	if (in_task() && (current->flags & PF_WQ_WORKER))
-		return __safec_void_to_worker(kthread_data(current));
+		return (struct worker *_Unchecked __safec_nullable)kthread_data(current);
 	return NULL;
 }
 #else

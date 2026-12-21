@@ -33,7 +33,7 @@ struct netns_mib {
 #if IS_ENABLED(CONFIG_IPV6)
 	DEFINE_SNMP_STAT(struct icmpv6_mib, icmpv6_statistics);
 	DEFINE_SNMP_STAT_ATOMIC(struct icmpv6msg_mib, icmpv6msg_statistics);
-	struct proc_dir_entry *proc_net_devsnmp6;
+	struct proc_dir_entry *_Unchecked proc_net_devsnmp6;
 #endif
 };
 

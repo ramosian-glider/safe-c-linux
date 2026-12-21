@@ -56,22 +56,26 @@
  *   inode->i_lock
  */
 
-static unsigned int i_hash_mask __ro_after_init;
-static unsigned int i_hash_shift __ro_after_init;
-#ifdef __SAFE_C__
-static struct hlist_head *__safec_nullable __single inode_hashtable __ro_after_init;
+__unsafe static unsigned int i_hash_mask __ro_after_init;
+__unsafe static unsigned int i_hash_shift __ro_after_init;
+struct __inode_hashtable_box {
+	struct hlist_head *_Unchecked __safec_nullable __single ptr;
+};
+__unsafe static struct __inode_hashtable_box __inode_hashtable_box __ro_after_init;
+#define inode_hashtable (__inode_hashtable_box.ptr)
 
-__unsafe static inline struct hlist_head *inode_hash_bucket(unsigned long h)
+__unsafe static inline struct hlist_head *_Unchecked inode_hash_bucket(unsigned long h)
 {
-	struct hlist_head *__unsafe_indexable ht = inode_hashtable;
+#ifdef __SAFE_C__
+	struct hlist_head *__unsafe_indexable ht =
+		(struct hlist_head *__unsafe_indexable)inode_hashtable;
 
 	return __unsafe_forge_single(struct hlist_head *, ht + h);
-}
 #else
-static struct hlist_head *inode_hashtable __ro_after_init;
-#define inode_hash_bucket(h) (inode_hashtable + (h))
+	return inode_hashtable + h;
 #endif
-static __cacheline_aligned_in_smp DEFINE_SPINLOCK(inode_hash_lock);
+}
+__unsafe static __cacheline_aligned_in_smp DEFINE_SPINLOCK(inode_hash_lock);
 
 /*
  * Empty aops. Can be used for the cases where the user does not
@@ -84,7 +88,11 @@ EXPORT_SYMBOL(empty_aops);
 static DEFINE_PER_CPU(unsigned long, nr_inodes);
 static DEFINE_PER_CPU(unsigned long, nr_unused);
 
-static struct kmem_cache *__safec_nullable __single inode_cachep __ro_after_init;
+struct __inode_cachep_box {
+	struct kmem_cache *_Unchecked __safec_nullable __single ptr;
+};
+__unsafe static struct __inode_cachep_box __inode_cachep_box __ro_after_init;
+#define inode_cachep (__inode_cachep_box.ptr)
 
 static long get_nr_inodes(void)
 {
@@ -182,7 +190,7 @@ late_initcall(mg_debugfs_init);
 /*
  * Statistics gathering..
  */
-static struct inodes_stat_t inodes_stat;
+__unsafe static struct inodes_stat_t inodes_stat;
 
 static int proc_nr_inodes(const struct ctl_table *table, int write, void *buffer,
 			  size_t *lenp, loff_t *ppos)
@@ -2731,7 +2739,7 @@ static void __wait_on_freeing_inode(struct inode *inode, bool hash_locked, bool 
 		rcu_read_lock();
 }
 
-static __initdata unsigned long ihash_entries;
+__unsafe static __initdata unsigned long ihash_entries;
 static int __init set_ihash_entries(char *str)
 {
 #ifdef __SAFE_C__

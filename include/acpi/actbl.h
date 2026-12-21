@@ -334,7 +334,7 @@ union acpi_name_union {
 
 struct acpi_table_desc {
 	acpi_physical_address address;
-	struct acpi_table_header *pointer;
+	struct acpi_table_header *_Unchecked pointer;
 	u32 length;		/* Length fixed at 32 bits (fixed in table header) */
 	union acpi_name_union signature;
 	acpi_owner_id owner_id;

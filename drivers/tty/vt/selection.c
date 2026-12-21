@@ -36,17 +36,28 @@
 #define is_space_on_vt(c)	((c) == ' ')
 
 /* FIXME: all this needs locking */
-static struct vc_selection {
+struct vc_selection {
 	struct mutex lock;
-	struct vc_data *__safec_nullable cons;	/* must not be deallocated */
-	char *__safec_nullable buffer;
+	struct vc_data *_Unchecked __safec_nullable cons;	/* must not be deallocated */
+	char *_Unchecked __safec_nullable buffer;
 	unsigned int buf_len;
 	volatile int start;			/* cleared by clear_selection */
 	int end;
-} vc_sel = {
+};
+__unsafe static struct vc_selection vc_sel = {
 	.lock = __MUTEX_INITIALIZER(vc_sel.lock),
 	.start = -1,
 };
+
+static __always_inline struct vc_data *__safec_nullable vc_sel_cons(void)
+{
+	__unsafe { return vc_sel.cons; }
+}
+
+static __always_inline bool vc_sel_has_buffer(void)
+{
+	__unsafe { return vc_sel.buffer != NULL; }
+}
 
 /* clear_selection, highlight and highlight_pointer can be called
    from interrupt (via scrollback/front) */
@@ -54,7 +65,7 @@ static struct vc_selection {
 /* set reverse video on characters s-e of console with selection. */
 static inline void highlight(const int s, const int e)
 {
-	struct vc_data *__safec_nullable cons = vc_sel.cons;
+	struct vc_data *__safec_nullable cons = vc_sel_cons();
 
 	if (cons)
 		invert_screen(cons, s, e-s+2, true);
@@ -63,7 +74,7 @@ static inline void highlight(const int s, const int e)
 /* use complementary color to show the pointer */
 static inline void highlight_pointer(const int where)
 {
-	struct vc_data *__safec_nullable cons = vc_sel.cons;
+	struct vc_data *__safec_nullable cons = vc_sel_cons();
 
 	if (cons)
 		complement_pos(cons, where);
@@ -72,7 +83,7 @@ static inline void highlight_pointer(const int where)
 static u32
 sel_pos(int n, bool unicode)
 {
-	struct vc_data *__safec_nullable cons = vc_sel.cons;
+	struct vc_data *__safec_nullable cons = vc_sel_cons();
 
 	if (!cons)
 		return 0;
@@ -102,14 +113,14 @@ EXPORT_SYMBOL_GPL(clear_selection);
 
 bool vc_is_sel(const struct vc_data *__safec_nullable vc)
 {
-	return vc == vc_sel.cons;
+	return vc == vc_sel_cons();
 }
 
 /*
  * User settable table: what characters are to be considered alphabetic?
  * 128 bits. Locked by the console lock.
  */
-static u32 inwordLut[]={
+__unsafe static u32 inwordLut[]={
   0x00000000, /* control chars     */
   0x03FFE000, /* digits and "-./"  */
   0x87FFFFFE, /* uppercase and '_' */
@@ -240,9 +251,11 @@ static int vc_selection_store_chars(struct vc_data *vc, bool unicode)
 		clear_selection();
 		return -ENOMEM;
 	}
-	__unsafe { buf = __unsafe_forge_bidi_indexable(char *, raw, nr * esz); }
-	kfree(vc_sel.buffer);
-	vc_sel.buffer = buf;
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(char *, raw, nr * esz);
+		kfree(vc_sel.buffer);
+		vc_sel.buffer = buf;
+	}
 	bp = buf;
 	obp = buf;
 #else
@@ -402,9 +415,9 @@ static int vc_selection(struct vc_data *vc, struct tiocl_selection *v,
 	if (ps > pe)	/* make vc_sel.start <= vc_sel.end */
 		swap(ps, pe);
 
-	if (vc_sel.cons != vc) {
+	if (vc_sel_cons() != vc) {
 		clear_selection();
-		vc_sel.cons = vc;
+		__unsafe { vc_sel.cons = vc; }
 	}
 
 	return vc_do_selection(vc, v->sel_mode, ps, pe);
@@ -473,7 +486,7 @@ int paste_selection(struct tty_struct *tty)
 
 	add_wait_queue(&vc->paste_wait, &wait);
 	mutex_lock(&vc_sel.lock);
-	while (vc_sel.buffer && (vc_sel.buf_len > pasted || bpe)) {
+	while (vc_sel_has_buffer() && (vc_sel.buf_len > pasted || bpe)) {
 		set_current_state(TASK_INTERRUPTIBLE);
 		if (signal_pending(current)) {
 			ret = -EINTR;

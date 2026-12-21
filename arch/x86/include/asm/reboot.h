@@ -15,8 +15,8 @@ struct machine_ops {
 	void (*emergency_restart)(void);
 };
 
-extern struct machine_ops machine_ops;
-extern int crashing_cpu;
+__unsafe extern struct machine_ops machine_ops;
+__unsafe extern int crashing_cpu;
 
 void native_machine_crash_shutdown(struct pt_regs *regs);
 void native_machine_shutdown(void);

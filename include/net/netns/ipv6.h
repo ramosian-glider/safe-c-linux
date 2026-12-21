@@ -14,11 +14,11 @@ struct ctl_table_header;
 
 struct netns_sysctl_ipv6 {
 #ifdef CONFIG_SYSCTL
-	struct ctl_table_header *hdr;
-	struct ctl_table_header *route_hdr;
-	struct ctl_table_header *icmp_hdr;
-	struct ctl_table_header *frags_hdr;
-	struct ctl_table_header *xfrm6_hdr;
+	struct ctl_table_header *_Unchecked hdr;
+	struct ctl_table_header *_Unchecked route_hdr;
+	struct ctl_table_header *_Unchecked icmp_hdr;
+	struct ctl_table_header *_Unchecked frags_hdr;
+	struct ctl_table_header *_Unchecked xfrm6_hdr;
 #endif
 	int flush_delay;
 	int ip6_rt_max_size;
@@ -42,7 +42,7 @@ struct netns_sysctl_ipv6 {
 	u8 icmpv6_echo_ignore_anycast;
 	int icmpv6_time;
 	DECLARE_BITMAP(icmpv6_ratemask, ICMPV6_MSG_MAX + 1);
-	unsigned long *icmpv6_ratemask_ptr;
+	unsigned long *_Unchecked icmpv6_ratemask_ptr;
 	u8 anycast_src_echo_reply;
 	u8 bindv6only;
 	u8 ip_nonlocal_bind;
@@ -68,17 +68,17 @@ struct netns_ipv6 {
 	struct dst_ops		ip6_dst_ops;
 
 	struct netns_sysctl_ipv6 sysctl;
-	struct ipv6_devconf	*devconf_all;
-	struct ipv6_devconf	*devconf_dflt;
-	struct inet_peer_base	*peers;
-	struct fqdir		*fqdir;
-	struct fib6_info	*fib6_null_entry;
-	struct rt6_info		*ip6_null_entry;
-	struct rt6_statistics   *rt6_stats;
+	struct ipv6_devconf	*_Unchecked devconf_all;
+	struct ipv6_devconf	*_Unchecked devconf_dflt;
+	struct inet_peer_base	*_Unchecked peers;
+	struct fqdir		*_Unchecked fqdir;
+	struct fib6_info	*_Unchecked fib6_null_entry;
+	struct rt6_info		*_Unchecked ip6_null_entry;
+	struct rt6_statistics   *_Unchecked rt6_stats;
 	struct timer_list       ip6_fib_timer;
-	struct hlist_head       *fib_table_hash;
+	struct hlist_head       *_Unchecked fib_table_hash;
 	spinlock_t		fib_table_hash_lock;
-	struct fib6_table       *fib6_main_tbl;
+	struct fib6_table       *_Unchecked fib6_main_tbl;
 	struct list_head	fib6_walkers;
 	rwlock_t		fib6_walker_lock;
 	spinlock_t		fib6_gc_lock;
@@ -91,47 +91,47 @@ struct netns_ipv6 {
 #ifdef CONFIG_IPV6_SUBTREES
 	unsigned int		fib6_routes_require_src;
 #endif
-	struct rt6_info         *ip6_prohibit_entry;
-	struct rt6_info         *ip6_blk_hole_entry;
-	struct fib6_table       *fib6_local_tbl;
-	struct fib_rules_ops    *fib6_rules_ops;
+	struct rt6_info         *_Unchecked ip6_prohibit_entry;
+	struct rt6_info         *_Unchecked ip6_blk_hole_entry;
+	struct fib6_table       *_Unchecked fib6_local_tbl;
+	struct fib_rules_ops    *_Unchecked fib6_rules_ops;
 #endif
-	struct sock             *ndisc_sk;
-	struct sock             *tcp_sk;
-	struct sock             *igmp_sk;
-	struct sock		*mc_autojoin_sk;
+	struct sock             *_Unchecked ndisc_sk;
+	struct sock             *_Unchecked tcp_sk;
+	struct sock             *_Unchecked igmp_sk;
+	struct sock		*_Unchecked mc_autojoin_sk;
 
-	struct hlist_head	*inet6_addr_lst;
+	struct hlist_head	*_Unchecked inet6_addr_lst;
 	spinlock_t		addrconf_hash_lock;
 	struct delayed_work	addr_chk_work;
 
 #ifdef CONFIG_IPV6_MROUTE
 #ifndef CONFIG_IPV6_MROUTE_MULTIPLE_TABLES
-	struct mr_table		*mrt6;
+	struct mr_table		*_Unchecked mrt6;
 #else
 	struct list_head	mr6_tables;
-	struct fib_rules_ops	*mr6_rules_ops;
+	struct fib_rules_ops	*_Unchecked mr6_rules_ops;
 #endif
-	struct fib_notifier_ops	*ip6mr_notifier_ops;
+	struct fib_notifier_ops	*_Unchecked ip6mr_notifier_ops;
 	atomic_t		ipmr_seq;
 	struct mutex		mfc_mutex;
 #endif
 	atomic_t		dev_addr_genid;
 	atomic_t		fib6_sernum;
-	struct seg6_pernet_data *seg6_data;
-	struct fib_notifier_ops	*notifier_ops;
+	struct seg6_pernet_data *_Unchecked seg6_data;
+	struct fib_notifier_ops	*_Unchecked notifier_ops;
 	int			flowlabel_count;
 	struct {
 		struct hlist_head head;
 		spinlock_t	lock;
 		u32		seq;
 	} ip6addrlbl_table;
-	struct ioam6_pernet_data *ioam6_data;
+	struct ioam6_pernet_data *_Unchecked ioam6_data;
 };
 
 #if IS_ENABLED(CONFIG_NF_DEFRAG_IPV6)
 struct netns_nf_frag {
-	struct fqdir	*fqdir;
+	struct fqdir	*_Unchecked fqdir;
 };
 #endif
 

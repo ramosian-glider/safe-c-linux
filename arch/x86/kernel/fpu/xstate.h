@@ -21,7 +21,7 @@ static inline void xstate_init_xcomp_bv(struct xregs_state *xsave, u64 mask)
 		xsave->header.xcomp_bv = mask | XCOMP_BV_COMPACTED_FORMAT;
 }
 
-static inline u64 xstate_get_group_perm(bool guest)
+__unsafe static inline u64 xstate_get_group_perm(bool guest)
 {
 	struct fpu *fpu = x86_task_fpu(current->group_leader);
 	struct fpu_state_perm *perm;
@@ -70,7 +70,7 @@ static inline u64 xfeatures_mask_independent(void)
 	return fpu_kernel_cfg.independent_features;
 }
 
-static inline int set_xfeature_in_sigframe(struct xregs_state __user *xbuf, u64 mask)
+__unsafe static inline int set_xfeature_in_sigframe(struct xregs_state __user *xbuf, u64 mask)
 {
 	u64 xfeatures;
 	int err;
@@ -86,7 +86,7 @@ static inline int set_xfeature_in_sigframe(struct xregs_state __user *xbuf, u64 
 /*
  * Update the value of PKRU register that was already pushed onto the signal frame.
  */
-static inline int update_pkru_in_sigframe(struct xregs_state __user *buf, u32 pkru)
+__unsafe static inline int update_pkru_in_sigframe(struct xregs_state __user *buf, u32 pkru)
 {
 	int err;
 
@@ -99,9 +99,7 @@ static inline int update_pkru_in_sigframe(struct xregs_state __user *buf, u32 pk
 		return err;
 
 	/* Update PKRU value in the userspace xsave buffer. */
-	__unsafe {
-		return put_user(pkru, (unsigned int __user *)get_xsave_addr_user(buf, XFEATURE_PKRU));
-	}
+	return put_user(pkru, (unsigned int __user *)get_xsave_addr_user(buf, XFEATURE_PKRU));
 }
 
 /* XSAVE/XRSTOR wrapper functions */
@@ -187,13 +185,13 @@ static inline void xfd_validate_state(struct fpstate *fpstate, u64 mask, bool rs
 #endif
 
 #ifdef CONFIG_X86_64
-static inline void xfd_set_state(u64 xfd)
+__unsafe static inline void xfd_set_state(u64 xfd)
 {
 	wrmsrq(MSR_IA32_XFD, xfd);
 	__this_cpu_write(xfd_state, xfd);
 }
 
-static inline void xfd_update_state(struct fpstate *fpstate)
+__unsafe static inline void xfd_update_state(struct fpstate *fpstate)
 {
 	if (fpu_state_size_dynamic()) {
 		u64 xfd = fpstate->xfd;
@@ -220,7 +218,7 @@ static inline int __xfd_enable_feature(u64 which, struct fpu_guest *guest_fpu) {
  * Uses either XSAVE or XSAVEOPT or XSAVES depending on the CPU features
  * and command line options. The choice is permanent until the next reboot.
  */
-static inline void os_xsave(struct fpstate *fpstate)
+__unsafe static inline void os_xsave(struct fpstate *fpstate)
 {
 	u64 mask = fpstate->xfeatures;
 	u32 lmask = mask;
@@ -241,7 +239,7 @@ static inline void os_xsave(struct fpstate *fpstate)
  *
  * Uses XRSTORS when XSAVES is used, XRSTOR otherwise.
  */
-static inline void os_xrstor(struct fpstate *fpstate, u64 mask)
+__unsafe static inline void os_xrstor(struct fpstate *fpstate, u64 mask)
 {
 	u32 lmask = mask;
 	u32 hmask = mask >> 32;
@@ -251,7 +249,7 @@ static inline void os_xrstor(struct fpstate *fpstate, u64 mask)
 }
 
 /* Restore of supervisor state. Does not require XFD */
-static inline void os_xrstor_supervisor(struct fpstate *fpstate)
+__unsafe static inline void os_xrstor_supervisor(struct fpstate *fpstate)
 {
 	u64 mask = xfeatures_mask_supervisor();
 	u32 lmask = mask;
@@ -299,7 +297,7 @@ static inline u64 xfeatures_need_sigframe_write(void)
  * The caller has to zero buf::header before calling this because XSAVE*
  * does not touch the reserved fields in the header.
  */
-static inline int xsave_to_user_sigframe(struct xregs_state __user *buf, u32 pkru)
+__unsafe static inline int xsave_to_user_sigframe(struct xregs_state __user *buf, u32 pkru)
 {
 	/*
 	 * Include the features which are not xsaved/rstored by the kernel
@@ -333,7 +331,7 @@ static inline int xsave_to_user_sigframe(struct xregs_state __user *buf, u32 pkr
 /*
  * Restore xstate from user space xsave area.
  */
-static inline int xrstor_from_user_sigframe(struct xregs_state __user *buf, u64 mask)
+__unsafe static inline int xrstor_from_user_sigframe(struct xregs_state __user *buf, u64 mask)
 {
 	struct xregs_state *xstate = ((__force struct xregs_state *)buf);
 	u32 lmask = mask;
@@ -353,7 +351,7 @@ static inline int xrstor_from_user_sigframe(struct xregs_state __user *buf, u64 
  * Restore xstate from kernel space xsave area, return an error code instead of
  * an exception.
  */
-static inline int os_xrstor_safe(struct fpstate *fpstate, u64 mask)
+__unsafe static inline int os_xrstor_safe(struct fpstate *fpstate, u64 mask)
 {
 	struct xregs_state *xstate = &fpstate->regs.xsave;
 	u32 lmask = mask;

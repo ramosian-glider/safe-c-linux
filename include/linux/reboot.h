@@ -22,8 +22,8 @@ enum reboot_mode {
 	REBOOT_SOFT,
 	REBOOT_GPIO,
 };
-extern enum reboot_mode reboot_mode;
-extern enum reboot_mode panic_reboot_mode;
+__unsafe extern enum reboot_mode reboot_mode;
+__unsafe extern enum reboot_mode panic_reboot_mode;
 
 enum reboot_type {
 	BOOT_TRIPLE	= 't',
@@ -34,11 +34,11 @@ enum reboot_type {
 	BOOT_CF9_FORCE	= 'p',
 	BOOT_CF9_SAFE	= 'q',
 };
-extern enum reboot_type reboot_type;
+__unsafe extern enum reboot_type reboot_type;
 
-extern int reboot_default;
-extern int reboot_cpu;
-extern int reboot_force;
+__unsafe extern int reboot_default;
+__unsafe extern int reboot_cpu;
+__unsafe extern int reboot_force;
 
 
 extern int register_reboot_notifier(struct notifier_block *);
@@ -134,9 +134,9 @@ enum sys_off_mode {
  */
 struct sys_off_data {
 	int mode;
-	void *__safec_nullable cb_data;
-	const char *__safec_nullable cmd;
-	struct device *__safec_nullable dev;
+	void *_Unchecked __safec_nullable cb_data;
+	const char *_Unchecked __safec_nullable cmd;
+	struct device *_Unchecked __safec_nullable dev;
 };
 
 struct sys_off_handler *

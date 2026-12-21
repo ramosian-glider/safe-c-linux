@@ -20,7 +20,7 @@
 
 #include "../perf_event.h"
 
-static u32 ibs_caps;
+__unsafe static u32 ibs_caps;
 
 #if defined(CONFIG_PERF_EVENTS) && defined(CONFIG_CPU_SUP_AMD)
 
@@ -90,7 +90,7 @@ enum ibs_states {
 };
 
 struct cpu_perf_ibs {
-	struct perf_event	*__safec_nullable event;
+	struct perf_event	*_Unchecked __safec_nullable event;
 	unsigned long		state[BITS_TO_LONGS(IBS_MAX_STATES)];
 };
 
@@ -109,7 +109,7 @@ struct perf_ibs {
 	int				offset_max;
 	unsigned int			fetch_count_reset_broken : 1;
 	unsigned int			fetch_ignore_if_zero_rip : 1;
-	struct cpu_perf_ibs __percpu	*__safec_nullable pcpu;
+	struct cpu_perf_ibs __percpu	*_Unchecked __safec_nullable pcpu;
 
 	u64				(*get_count)(u64 config);
 };
@@ -194,8 +194,62 @@ perf_event_try_update(struct perf_event *event, u64 new_raw_count, int width)
 	return 1;
 }
 
-static struct perf_ibs perf_ibs_fetch;
-static struct perf_ibs perf_ibs_op;
+__unsafe static struct perf_ibs perf_ibs_fetch;
+__unsafe static struct perf_ibs perf_ibs_op;
+
+__unsafe static __always_inline struct cpu_perf_ibs *
+ibs_this_cpu_pcpu(struct perf_ibs *perf_ibs)
+{
+	return this_cpu_ptr(perf_ibs->pcpu);
+}
+
+__unsafe static __always_inline struct perf_ibs *
+event_to_perf_ibs(struct perf_event *event)
+{
+	return container_of(event->pmu, struct perf_ibs, pmu);
+}
+
+static __always_inline struct perf_event *__safec_nullable
+ibs_pcpu_event(struct cpu_perf_ibs *pcpu)
+{
+	struct perf_event *__safec_nullable ret;
+
+	__unsafe { ret = pcpu->event; }
+	return ret;
+}
+
+__unsafe static __always_inline void
+ibs_pcpu_set_event(struct cpu_perf_ibs *pcpu, struct perf_event *__safec_nullable event)
+{
+	pcpu->event = event;
+}
+
+__unsafe static __always_inline bool ibs_data_has_user_regs(struct perf_sample_data *data)
+{
+	return !!data->regs_user.regs;
+}
+
+__unsafe static __always_inline bool ibs_data_has_intr_regs(struct perf_sample_data *data)
+{
+	return !!data->regs_intr.regs;
+}
+
+__unsafe static __always_inline int ibs_group_conflict(struct perf_event *event)
+{
+	struct perf_event *sibling;
+
+	if (event->group_leader == event)
+		return 0;
+
+	if (event->group_leader->pmu == event->pmu)
+		return -EINVAL;
+
+	for_each_sibling_event(sibling, event->group_leader) {
+		if (sibling->pmu == event->pmu)
+			return -EINVAL;
+	}
+	return 0;
+}
 
 static struct perf_ibs *__safec_nullable get_ibs_pmu(int type)
 {
@@ -270,19 +324,7 @@ int forward_event_to_ibs(struct perf_event *event)
  */
 static int validate_group(struct perf_event *event)
 {
-	struct perf_event *sibling;
-
-	if (event->group_leader == event)
-		return 0;
-
-	if (event->group_leader->pmu == event->pmu)
-		return -EINVAL;
-
-	for_each_sibling_event(sibling, event->group_leader) {
-		if (sibling->pmu == event->pmu)
-			return -EINVAL;
-	}
-	return 0;
+	return ibs_group_conflict(event);
 }
 
 static bool perf_ibs_ldlat_event(struct perf_ibs *perf_ibs,
@@ -324,13 +366,13 @@ static int perf_ibs_init(struct perf_event *event)
 	hwc->extra_reg.config = 0;
 	hwc->extra_reg.reg = 0;
 
-	if (event->pmu != &perf_ibs->pmu)
+	if (x86_event_pmu(event) != &perf_ibs->pmu)
 		return -ENOENT;
 
 	if (config & ~perf_ibs->config_mask)
 		return -EINVAL;
 
-	if (has_branch_stack(event))
+	if (x86_has_branch_stack(event))
 		return -EOPNOTSUPP;
 
 	/* handle exclude_{user,kernel} in the IRQ handler */
@@ -561,8 +603,8 @@ static inline void perf_ibs_disable_event(struct perf_ibs *perf_ibs,
 static void perf_ibs_start(struct perf_event *event, int flags)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct perf_ibs *perf_ibs = container_of(event->pmu, struct perf_ibs, pmu);
-	struct cpu_perf_ibs *pcpu = this_cpu_ptr(perf_ibs->pcpu);
+	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
+	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
 	unsigned int delay = 50;
 	u64 period, config = 0;
 	u64 ctl;
@@ -627,8 +669,8 @@ static void perf_ibs_start(struct perf_event *event, int flags)
 static void perf_ibs_stop_dis(struct perf_event *event, int flags)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct perf_ibs *perf_ibs = container_of(event->pmu, struct perf_ibs, pmu);
-	struct cpu_perf_ibs *pcpu = this_cpu_ptr(perf_ibs->pcpu);
+	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
+	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
 	u64 config;
 	u64 ctl2;
 
@@ -669,8 +711,8 @@ reset_state:
 static void perf_ibs_stop(struct perf_event *event, int flags)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct perf_ibs *perf_ibs = container_of(event->pmu, struct perf_ibs, pmu);
-	struct cpu_perf_ibs *pcpu = this_cpu_ptr(perf_ibs->pcpu);
+	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
+	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
 	u64 config;
 	int stopping;
 
@@ -725,15 +767,15 @@ static void perf_ibs_stop(struct perf_event *event, int flags)
 
 static int perf_ibs_add(struct perf_event *event, int flags)
 {
-	struct perf_ibs *perf_ibs = container_of(event->pmu, struct perf_ibs, pmu);
-	struct cpu_perf_ibs *pcpu = this_cpu_ptr(perf_ibs->pcpu);
+	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
+	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
 
 	if (test_and_set_bit(IBS_ENABLED, pcpu->state))
 		return -ENOSPC;
 
 	event->hw.state = PERF_HES_UPTODATE | PERF_HES_STOPPED;
 
-	pcpu->event = event;
+	ibs_pcpu_set_event(pcpu, event);
 
 	if (flags & PERF_EF_START)
 		perf_ibs_start(event, PERF_EF_RELOAD);
@@ -743,15 +785,15 @@ static int perf_ibs_add(struct perf_event *event, int flags)
 
 static void perf_ibs_del(struct perf_event *event, int flags)
 {
-	struct perf_ibs *perf_ibs = container_of(event->pmu, struct perf_ibs, pmu);
-	struct cpu_perf_ibs *pcpu = this_cpu_ptr(perf_ibs->pcpu);
+	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
+	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
 
 	if (!test_and_clear_bit(IBS_ENABLED, pcpu->state))
 		return;
 
 	perf_ibs_stop(event, PERF_EF_UPDATE);
 
-	pcpu->event = NULL;
+	ibs_pcpu_set_event(pcpu, NULL);
 
 	perf_event_update_userpage(event);
 }
@@ -784,29 +826,38 @@ static int perf_ibs_check_period(struct perf_event *event, u64 value)
  * We need to initialize with empty group if all attributes in the
  * group are dynamic.
  */
-static struct attribute *attrs_empty[] = {
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[1];
+} attrs_empty = {
+	.attrs = { NULL },
 };
 
-static struct attribute_group empty_caps_group = {
+__unsafe static struct attribute_group empty_caps_group = {
 	.name = "caps",
-	.attrs = attrs_empty,
+	.attrs = attrs_empty.attrs,
 };
 
 PMU_FORMAT_ATTR(rand_en,	"config:57");
 PMU_FORMAT_ATTR(cnt_ctl,	"config:19");
 PMU_FORMAT_ATTR(swfilt,		"config2:0");
-PMU_EVENT_ATTR_STRING(l3missonly, fetch_l3missonly, "config:59");
-PMU_EVENT_ATTR_STRING(l3missonly, op_l3missonly, "config:16");
-PMU_EVENT_ATTR_STRING(ldlat, ibs_op_ldlat_format, "config1:0-11");
-PMU_EVENT_ATTR_STRING(zen4_ibs_extensions, zen4_ibs_extensions, "1");
-PMU_EVENT_ATTR_STRING(ldlat, ibs_op_ldlat_cap, "1");
-PMU_EVENT_ATTR_STRING(dtlb_pgsize, ibs_op_dtlb_pgsize_cap, "1");
-PMU_EVENT_ATTR_STRING(fetchlat, ibs_fetch_lat_format, "config1:0-10");
-PMU_EVENT_ATTR_STRING(fetchlat, ibs_fetch_lat_cap, "1");
-PMU_EVENT_ATTR_STRING(strmst, ibs_op_strmst_format, "config1:12");
-PMU_EVENT_ATTR_STRING(strmst, ibs_op_strmst_cap, "1");
-PMU_EVENT_ATTR_STRING(rmtsocket, ibs_op_rmtsocket_cap, "1");
+#define IBS_EVENT_ATTR_STRING(_name, _var, _str)			\
+__unsafe static struct perf_pmu_events_attr _var = {			\
+	.attr		= __ATTR(_name, 0444, perf_event_sysfs_show, NULL), \
+	.id		= 0,						\
+	.event_str	= _str,						\
+}
+
+IBS_EVENT_ATTR_STRING(l3missonly, fetch_l3missonly, "config:59");
+IBS_EVENT_ATTR_STRING(l3missonly, op_l3missonly, "config:16");
+IBS_EVENT_ATTR_STRING(ldlat, ibs_op_ldlat_format, "config1:0-11");
+IBS_EVENT_ATTR_STRING(zen4_ibs_extensions, zen4_ibs_extensions, "1");
+IBS_EVENT_ATTR_STRING(ldlat, ibs_op_ldlat_cap, "1");
+IBS_EVENT_ATTR_STRING(dtlb_pgsize, ibs_op_dtlb_pgsize_cap, "1");
+IBS_EVENT_ATTR_STRING(fetchlat, ibs_fetch_lat_format, "config1:0-10");
+IBS_EVENT_ATTR_STRING(fetchlat, ibs_fetch_lat_cap, "1");
+IBS_EVENT_ATTR_STRING(strmst, ibs_op_strmst_format, "config1:12");
+IBS_EVENT_ATTR_STRING(strmst, ibs_op_strmst_cap, "1");
+IBS_EVENT_ATTR_STRING(rmtsocket, ibs_op_rmtsocket_cap, "1");
 
 static umode_t
 zen4_ibs_extensions_is_visible(struct kobject *kobj, struct attribute *attr, int i)
@@ -844,117 +895,161 @@ ibs_op_dtlb_pgsize_is_visible(struct kobject *kobj, struct attribute *attr, int 
 	return ibs_caps & IBS_CAPS_OPDTLBPGSIZE ? attr->mode : 0;
 }
 
-static struct attribute *fetch_attrs[] = {
-	&format_attr_rand_en.attr,
-	&format_attr_swfilt.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[3];
+} fetch_attrs = {
+	.attrs = {
+		&format_attr_rand_en.attr,
+		&format_attr_swfilt.attr,
+		NULL,
+	},
 };
 
-static struct attribute *fetch_l3missonly_attrs[] = {
-	&fetch_l3missonly.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} fetch_l3missonly_attrs = {
+	.attrs = {
+		&fetch_l3missonly.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute *zen4_ibs_extensions_attrs[] = {
-	&zen4_ibs_extensions.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} zen4_ibs_extensions_attrs = {
+	.attrs = {
+		&zen4_ibs_extensions.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute *ibs_fetch_lat_format_attrs[] = {
-	&ibs_fetch_lat_format.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} ibs_fetch_lat_format_attrs = {
+	.attrs = {
+		&ibs_fetch_lat_format.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute *ibs_fetch_lat_cap_attrs[] = {
-	&ibs_fetch_lat_cap.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} ibs_fetch_lat_cap_attrs = {
+	.attrs = {
+		&ibs_fetch_lat_cap.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute *ibs_op_ldlat_cap_attrs[] = {
-	&ibs_op_ldlat_cap.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} ibs_op_ldlat_cap_attrs = {
+	.attrs = {
+		&ibs_op_ldlat_cap.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute *ibs_op_dtlb_pgsize_cap_attrs[] = {
-	&ibs_op_dtlb_pgsize_cap.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} ibs_op_dtlb_pgsize_cap_attrs = {
+	.attrs = {
+		&ibs_op_dtlb_pgsize_cap.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute *ibs_op_strmst_cap_attrs[] = {
-	&ibs_op_strmst_cap.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} ibs_op_strmst_cap_attrs = {
+	.attrs = {
+		&ibs_op_strmst_cap.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute *ibs_op_rmtsocket_cap_attrs[] = {
-	&ibs_op_rmtsocket_cap.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} ibs_op_rmtsocket_cap_attrs = {
+	.attrs = {
+		&ibs_op_rmtsocket_cap.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute_group group_fetch_formats = {
+__unsafe static struct attribute_group group_fetch_formats = {
 	.name = "format",
-	.attrs = fetch_attrs,
+	.attrs = fetch_attrs.attrs,
 };
 
-static struct attribute_group group_fetch_l3missonly = {
+__unsafe static struct attribute_group group_fetch_l3missonly = {
 	.name = "format",
-	.attrs = fetch_l3missonly_attrs,
+	.attrs = fetch_l3missonly_attrs.attrs,
 	.is_visible = zen4_ibs_extensions_is_visible,
 };
 
-static struct attribute_group group_zen4_ibs_extensions = {
+__unsafe static struct attribute_group group_zen4_ibs_extensions = {
 	.name = "caps",
-	.attrs = zen4_ibs_extensions_attrs,
+	.attrs = zen4_ibs_extensions_attrs.attrs,
 	.is_visible = zen4_ibs_extensions_is_visible,
 };
 
-static struct attribute_group group_ibs_fetch_lat_cap = {
+__unsafe static struct attribute_group group_ibs_fetch_lat_cap = {
 	.name = "caps",
-	.attrs = ibs_fetch_lat_cap_attrs,
+	.attrs = ibs_fetch_lat_cap_attrs.attrs,
 	.is_visible = ibs_fetch_lat_is_visible,
 };
 
-static struct attribute_group group_ibs_fetch_lat_format = {
+__unsafe static struct attribute_group group_ibs_fetch_lat_format = {
 	.name = "format",
-	.attrs = ibs_fetch_lat_format_attrs,
+	.attrs = ibs_fetch_lat_format_attrs.attrs,
 	.is_visible = ibs_fetch_lat_is_visible,
 };
 
-static struct attribute_group group_ibs_op_ldlat_cap = {
+__unsafe static struct attribute_group group_ibs_op_ldlat_cap = {
 	.name = "caps",
-	.attrs = ibs_op_ldlat_cap_attrs,
+	.attrs = ibs_op_ldlat_cap_attrs.attrs,
 	.is_visible = ibs_op_ldlat_is_visible,
 };
 
-static struct attribute_group group_ibs_op_dtlb_pgsize_cap = {
+__unsafe static struct attribute_group group_ibs_op_dtlb_pgsize_cap = {
 	.name = "caps",
-	.attrs = ibs_op_dtlb_pgsize_cap_attrs,
+	.attrs = ibs_op_dtlb_pgsize_cap_attrs.attrs,
 	.is_visible = ibs_op_dtlb_pgsize_is_visible,
 };
 
-static struct attribute_group group_ibs_op_strmst_cap = {
+__unsafe static struct attribute_group group_ibs_op_strmst_cap = {
 	.name = "caps",
-	.attrs = ibs_op_strmst_cap_attrs,
+	.attrs = ibs_op_strmst_cap_attrs.attrs,
 	.is_visible = ibs_op_strmst_is_visible,
 };
 
-static struct attribute_group group_ibs_op_rmtsocket_cap = {
+__unsafe static struct attribute_group group_ibs_op_rmtsocket_cap = {
 	.name = "caps",
-	.attrs = ibs_op_rmtsocket_cap_attrs,
+	.attrs = ibs_op_rmtsocket_cap_attrs.attrs,
 	.is_visible = ibs_op_rmtsocket_is_visible,
 };
 
-static const struct attribute_group *fetch_attr_groups[] = {
-	&group_fetch_formats,
-	&empty_caps_group,
-	NULL,
+__unsafe static struct {
+	const struct attribute_group *_Unchecked __safec_nullable groups[3];
+} fetch_attr_groups = {
+	.groups = {
+		&group_fetch_formats,
+		&empty_caps_group,
+		NULL,
+	},
 };
 
-static const struct attribute_group *fetch_attr_update[] = {
-	&group_fetch_l3missonly,
-	&group_zen4_ibs_extensions,
-	&group_ibs_fetch_lat_cap,
-	&group_ibs_fetch_lat_format,
-	NULL,
+__unsafe static struct {
+	const struct attribute_group *_Unchecked __safec_nullable groups[5];
+} fetch_attr_update = {
+	.groups = {
+		&group_fetch_l3missonly,
+		&group_zen4_ibs_extensions,
+		&group_ibs_fetch_lat_cap,
+		&group_ibs_fetch_lat_format,
+		NULL,
+	},
 };
 
 static umode_t
@@ -963,80 +1058,108 @@ cnt_ctl_is_visible(struct kobject *kobj, struct attribute *attr, int i)
 	return ibs_caps & IBS_CAPS_OPCNT ? attr->mode : 0;
 }
 
-static struct attribute *op_attrs[] = {
-	&format_attr_swfilt.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} op_attrs = {
+	.attrs = {
+		&format_attr_swfilt.attr,
+		NULL,
+	},
 };
 
-static struct attribute *cnt_ctl_attrs[] = {
-	&format_attr_cnt_ctl.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} cnt_ctl_attrs = {
+	.attrs = {
+		&format_attr_cnt_ctl.attr,
+		NULL,
+	},
 };
 
-static struct attribute *op_l3missonly_attrs[] = {
-	&op_l3missonly.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} op_l3missonly_attrs = {
+	.attrs = {
+		&op_l3missonly.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute_group group_op_formats = {
+__unsafe static struct attribute_group group_op_formats = {
 	.name = "format",
-	.attrs = op_attrs,
+	.attrs = op_attrs.attrs,
 };
 
-static struct attribute *ibs_op_ldlat_format_attrs[] = {
-	&ibs_op_ldlat_format.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} ibs_op_ldlat_format_attrs = {
+	.attrs = {
+		&ibs_op_ldlat_format.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute *ibs_op_strmst_format_attrs[] = {
-	&ibs_op_strmst_format.attr.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} ibs_op_strmst_format_attrs = {
+	.attrs = {
+		&ibs_op_strmst_format.attr.attr,
+		NULL,
+	},
 };
 
-static struct attribute_group group_cnt_ctl = {
+__unsafe static struct attribute_group group_cnt_ctl = {
 	.name = "format",
-	.attrs = cnt_ctl_attrs,
+	.attrs = cnt_ctl_attrs.attrs,
 	.is_visible = cnt_ctl_is_visible,
 };
 
-static struct attribute_group group_op_l3missonly = {
+__unsafe static struct attribute_group group_op_l3missonly = {
 	.name = "format",
-	.attrs = op_l3missonly_attrs,
+	.attrs = op_l3missonly_attrs.attrs,
 	.is_visible = zen4_ibs_extensions_is_visible,
 };
 
-static const struct attribute_group *op_attr_groups[] = {
-	&group_op_formats,
-	&empty_caps_group,
-	NULL,
+__unsafe static struct {
+	const struct attribute_group *_Unchecked __safec_nullable groups[3];
+} op_attr_groups = {
+	.groups = {
+		&group_op_formats,
+		&empty_caps_group,
+		NULL,
+	},
 };
 
-static struct attribute_group group_ibs_op_ldlat_format = {
+__unsafe static struct attribute_group group_ibs_op_ldlat_format = {
 	.name = "format",
-	.attrs = ibs_op_ldlat_format_attrs,
+	.attrs = ibs_op_ldlat_format_attrs.attrs,
 	.is_visible = ibs_op_ldlat_is_visible,
 };
 
-static struct attribute_group group_ibs_op_strmst_format = {
+__unsafe static struct attribute_group group_ibs_op_strmst_format = {
 	.name = "format",
-	.attrs = ibs_op_strmst_format_attrs,
+	.attrs = ibs_op_strmst_format_attrs.attrs,
 	.is_visible = ibs_op_strmst_is_visible,
 };
 
-static const struct attribute_group *op_attr_update[] = {
-	&group_cnt_ctl,
-	&group_op_l3missonly,
-	&group_zen4_ibs_extensions,
-	&group_ibs_op_ldlat_cap,
-	&group_ibs_op_ldlat_format,
-	&group_ibs_op_dtlb_pgsize_cap,
-	&group_ibs_op_strmst_cap,
-	&group_ibs_op_strmst_format,
-	&group_ibs_op_rmtsocket_cap,
-	NULL,
+__unsafe static struct {
+	const struct attribute_group *_Unchecked __safec_nullable groups[10];
+} op_attr_update = {
+	.groups = {
+		&group_cnt_ctl,
+		&group_op_l3missonly,
+		&group_zen4_ibs_extensions,
+		&group_ibs_op_ldlat_cap,
+		&group_ibs_op_ldlat_format,
+		&group_ibs_op_dtlb_pgsize_cap,
+		&group_ibs_op_strmst_cap,
+		&group_ibs_op_strmst_format,
+		&group_ibs_op_rmtsocket_cap,
+		NULL,
+	},
 };
 
-static struct perf_ibs perf_ibs_fetch = {
+__unsafe static struct perf_ibs perf_ibs_fetch = {
 	.pmu = {
 		.task_ctx_nr	= perf_hw_context,
 
@@ -1062,7 +1185,7 @@ static struct perf_ibs perf_ibs_fetch = {
 	.get_count		= get_ibs_fetch_count,
 };
 
-static struct perf_ibs perf_ibs_op = {
+__unsafe static struct perf_ibs perf_ibs_op = {
 	.pmu = {
 		.task_ctx_nr	= perf_hw_context,
 
@@ -1119,7 +1242,7 @@ static u8 perf_ibs_data_src(union ibs_op_data2 *op_data2)
 #define	REM		PERF_MEM_S(REMOTE, REMOTE)
 #define	HOPS(x)		PERF_MEM_S(HOPS, x)
 
-static u64 g_data_src[8] = {
+static const u64 g_data_src[8] = {
 	[IBS_DATA_SRC_LOC_CACHE]	  = L(L3) | L(REM_CCE1) | LN(ANY_CACHE) | HOPS(0),
 	[IBS_DATA_SRC_DRAM]		  = L(LOC_RAM) | LN(RAM),
 	[IBS_DATA_SRC_REM_CACHE]	  = L(REM_CCE2) | LN(ANY_CACHE) | REM | HOPS(1),
@@ -1129,7 +1252,7 @@ static u64 g_data_src[8] = {
 #define RMT_NODE_BITS			(1 << IBS_DATA_SRC_DRAM)
 #define RMT_NODE_APPLICABLE(x)		(RMT_NODE_BITS & (1 << x))
 
-static u64 g_zen4_data_src[32] = {
+static const u64 g_zen4_data_src[32] = {
 	[IBS_DATA_SRC_EXT_LOC_CACHE]	  = L(L3) | LN(L3),
 	[IBS_DATA_SRC_EXT_NEAR_CCX_CACHE] = L(REM_CCE1) | LN(ANY_CACHE) | REM | HOPS(0),
 	[IBS_DATA_SRC_EXT_DRAM]		  = L(LOC_RAM) | LN(RAM),
@@ -1227,12 +1350,11 @@ check_mab:
 	return PERF_MEM_S(LVL, NA) | LN(NA);
 }
 
+/* 0: Uninitialized, 1: Valid, -1: Invalid */
+__unsafe static int cache_hit_st_valid;
+
 static bool perf_ibs_cache_hit_st_valid(void)
 {
-	/* 0: Uninitialized, 1: Valid, -1: Invalid */
-	__unsafe
-	static int cache_hit_st_valid;
-
 	if (unlikely(!cache_hit_st_valid)) {
 		if (boot_cpu_data.x86 == 0x19 &&
 		    (boot_cpu_data.x86_model <= 0xF ||
@@ -1481,8 +1603,8 @@ static void perf_ibs_phyaddr_clear(struct perf_ibs *perf_ibs,
 
 static int perf_ibs_handle_irq(struct perf_ibs *perf_ibs, struct pt_regs *iregs)
 {
-	struct cpu_perf_ibs *pcpu = this_cpu_ptr(perf_ibs->pcpu);
-	struct perf_event *event = pcpu->event;
+	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
+	struct perf_event *__safec_nullable event = ibs_pcpu_event(pcpu);
 	struct hw_perf_event *hwc;
 	struct perf_sample_data data;
 	struct perf_raw_record raw;
@@ -1545,7 +1667,7 @@ fail:
 
 	config = &ibs_data.regs[0];
 	perf_ibs_event_update(perf_ibs, event, config);
-	perf_sample_data_init(&data, 0, hwc->last_period);
+	x86_perf_sample_data_init(&data, 0, hwc->last_period);
 	if (!perf_ibs_set_period(perf_ibs, hwc, &period))
 		goto out;	/* no sw counter overflow */
 
@@ -1654,7 +1776,7 @@ fail:
 			/* regs dump ABI info */
 			int size = sizeof(u64);
 
-			if (data.regs_user.regs) {
+			if (ibs_data_has_user_regs(&data)) {
 				u64 mask = event->attr.sample_regs_user;
 				size += hweight64(mask) * sizeof(u64);
 			}
@@ -1676,7 +1798,7 @@ fail:
 		perf_sample_regs_intr(&data.regs_intr, iregs,
 				      event->attr.exclude_kernel);
 
-		if (data.regs_intr.regs) {
+		if (ibs_data_has_intr_regs(&data)) {
 			u64 mask = event->attr.sample_regs_intr;
 			size += hweight64(mask) * sizeof(u64);
 		}
@@ -1753,7 +1875,7 @@ perf_ibs_nmi_handler(unsigned int cmd, struct pt_regs *regs)
 	handled += perf_ibs_handle_irq(&perf_ibs_op, regs);
 
 	if (handled)
-		inc_perf_irq_stat();
+		x86_inc_perf_irq_stat();
 
 	perf_sample_event_took(sched_clock() - stamp);
 
@@ -1761,7 +1883,13 @@ perf_ibs_nmi_handler(unsigned int cmd, struct pt_regs *regs)
 }
 NOKPROBE_SYMBOL(perf_ibs_nmi_handler);
 
-static __init int perf_ibs_pmu_init(struct perf_ibs *perf_ibs, const char *name)
+__unsafe static __always_inline void ibs_free_pcpu(struct perf_ibs *perf_ibs)
+{
+	free_percpu(perf_ibs->pcpu);
+	perf_ibs->pcpu = NULL;
+}
+
+__unsafe static __init int perf_ibs_pmu_init(struct perf_ibs *perf_ibs, const char *_Static name)
 {
 	struct cpu_perf_ibs __percpu *pcpu;
 	int ret;
@@ -1775,10 +1903,22 @@ static __init int perf_ibs_pmu_init(struct perf_ibs *perf_ibs, const char *name)
 	ret = perf_pmu_register(&perf_ibs->pmu, name, -1);
 	if (ret) {
 		perf_ibs->pcpu = NULL;
-		__unsafe { free_percpu(pcpu); }
+		free_percpu(pcpu);
 	}
 
 	return ret;
+}
+
+__unsafe static __always_inline void ibs_fetch_set_attrs(void)
+{
+	perf_ibs_fetch.pmu.attr_groups = fetch_attr_groups.groups;
+	perf_ibs_fetch.pmu.attr_update = fetch_attr_update.groups;
+}
+
+__unsafe static __always_inline void ibs_op_set_attrs(void)
+{
+	perf_ibs_op.pmu.attr_groups = op_attr_groups.groups;
+	perf_ibs_op.pmu.attr_update = op_attr_update.groups;
 }
 
 static __init int perf_ibs_fetch_init(void)
@@ -1799,8 +1939,7 @@ static __init int perf_ibs_fetch_init(void)
 	if (ibs_caps & IBS_CAPS_DIS)
 		perf_ibs_fetch.disable_mask = IBS_FETCH_2_DIS;
 
-	perf_ibs_fetch.pmu.attr_groups = fetch_attr_groups;
-	perf_ibs_fetch.pmu.attr_update = fetch_attr_update;
+	ibs_fetch_set_attrs();
 
 	return perf_ibs_pmu_init(&perf_ibs_fetch, "ibs_fetch");
 }
@@ -1823,8 +1962,7 @@ static __init int perf_ibs_op_init(void)
 	if (ibs_caps & IBS_CAPS_DIS)
 		perf_ibs_op.disable_mask = IBS_OP_2_DIS;
 
-	perf_ibs_op.pmu.attr_groups = op_attr_groups;
-	perf_ibs_op.pmu.attr_update = op_attr_update;
+	ibs_op_set_attrs();
 
 	return perf_ibs_pmu_init(&perf_ibs_op, "ibs_op");
 }
@@ -1850,12 +1988,10 @@ static __init int perf_event_ibs_init(void)
 
 err_nmi:
 	perf_pmu_unregister(&perf_ibs_op.pmu);
-	__unsafe { free_percpu(perf_ibs_op.pcpu); }
-	perf_ibs_op.pcpu = NULL;
+	ibs_free_pcpu(&perf_ibs_op);
 err_op:
 	perf_pmu_unregister(&perf_ibs_fetch.pmu);
-	__unsafe { free_percpu(perf_ibs_fetch.pcpu); }
-	perf_ibs_fetch.pcpu = NULL;
+	ibs_free_pcpu(&perf_ibs_fetch);
 
 	return ret;
 }
@@ -2108,13 +2244,13 @@ static const struct syscore_ops perf_ibs_syscore_ops = {
 	.suspend	= perf_ibs_suspend,
 };
 
-static struct syscore perf_ibs_syscore = {
+__unsafe static struct syscore perf_ibs_syscore = {
 	.ops = &perf_ibs_syscore_ops,
 };
 
 static void perf_ibs_pm_init(void)
 {
-	register_syscore(&perf_ibs_syscore);
+	__unsafe { register_syscore(&perf_ibs_syscore); }
 }
 
 #else

@@ -284,15 +284,15 @@ struct alps_fields {
  * @timer: Timer for flushing out the final report packet in the stream.
  */
 struct alps_data {
-	struct psmouse *psmouse;
-	struct input_dev *dev2;
-	struct input_dev *dev3;
+	struct psmouse *_Unchecked psmouse;
+	struct input_dev *_Unchecked dev2;
+	struct input_dev *_Unchecked __safec_nullable dev3;
 	char phys2[32];
 	char phys3[32];
 	struct work_struct dev3_register_work;
 
 	/* these are autodetected when the device is identified */
-	const struct alps_nibble_commands *nibble_commands;
+	const struct alps_nibble_commands *_Unchecked __safec_nullable nibble_commands;
 	int addr_command;
 	u16 proto_version;
 	u8 byte0, mask0;

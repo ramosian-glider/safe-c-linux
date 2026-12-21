@@ -53,7 +53,7 @@ struct tk_data {
 	raw_spinlock_t		lock;
 } ____cacheline_aligned;
 
-static struct tk_data timekeeper_data[TIMEKEEPERS_MAX];
+__unsafe static struct tk_data timekeeper_data[TIMEKEEPERS_MAX];
 
 /* The core timekeeper */
 #define tk_core		(timekeeper_data[TIMEKEEPER_CORE])
@@ -68,7 +68,7 @@ static inline bool tk_is_aux(const struct timekeeper *tk)
 {
 	return tk->id >= TIMEKEEPER_AUX_FIRST && tk->id <= TIMEKEEPER_AUX_LAST;
 }
-static inline struct tk_data *__safec_nullable aux_get_tk_data(clockid_t id);
+static inline struct tk_data *_Static __safec_nullable aux_get_tk_data(clockid_t id);
 #else
 static inline bool tk_get_aux_ts64(unsigned int tkid, struct timespec64 *ts)
 {
@@ -80,7 +80,7 @@ static inline bool tk_is_aux(const struct timekeeper *tk)
 	return false;
 }
 #ifdef __SAFE_C__
-static inline struct tk_data *__safec_nullable aux_get_tk_data(clockid_t id)
+static inline struct tk_data *_Static __safec_nullable aux_get_tk_data(clockid_t id)
 {
 	return 0;
 }
@@ -116,7 +116,7 @@ struct tk_fast {
 };
 
 /* Suspend-time cycles value for halted fast timekeeper. */
-static u64 cycles_at_suspend;
+__unsafe static u64 cycles_at_suspend;
 
 static u64 dummy_clock_read(struct clocksource *cs)
 {
@@ -125,7 +125,7 @@ static u64 dummy_clock_read(struct clocksource *cs)
 	return local_clock();
 }
 
-static struct clocksource dummy_clock = {
+__unsafe static struct clocksource dummy_clock = {
 	.read = dummy_clock_read,
 };
 
@@ -144,13 +144,13 @@ static struct clocksource dummy_clock = {
 		.shift		= 0,				\
 	}
 
-static struct tk_fast tk_fast_mono ____cacheline_aligned = {
+__unsafe static struct tk_fast tk_fast_mono ____cacheline_aligned = {
 	.seq     = SEQCNT_LATCH_ZERO(tk_fast_mono.seq),
 	.base[0] = FAST_TK_INIT,
 	.base[1] = FAST_TK_INIT,
 };
 
-static struct tk_fast tk_fast_raw  ____cacheline_aligned = {
+__unsafe static struct tk_fast tk_fast_raw  ____cacheline_aligned = {
 	.seq     = SEQCNT_LATCH_ZERO(tk_fast_raw.seq),
 	.base[0] = FAST_TK_INIT,
 	.base[1] = FAST_TK_INIT,
@@ -194,7 +194,7 @@ void timekeeper_unlock_irqrestore(unsigned long flags)
  * The exception to this rule is when there is a backward realtime clock jump. If
  * such an event occurs, a timestamp can appear to be earlier than a previous one.
  */
-static __cacheline_aligned_in_smp atomic64_t mg_floor;
+__unsafe static __cacheline_aligned_in_smp atomic64_t mg_floor;
 
 static inline void tk_normalize_xtime(struct timekeeper *tk)
 {
@@ -700,7 +700,7 @@ static void halt_fast_timekeeper(const struct timekeeper *tk)
 	update_fast_timekeeper(&tkr_dummy, &tk_fast_raw);
 }
 
-static RAW_NOTIFIER_HEAD(pvclock_gtod_chain);
+__unsafe static RAW_NOTIFIER_HEAD(pvclock_gtod_chain);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void *__safec_tk_to_arg(struct timekeeper *tk)
@@ -2119,10 +2119,10 @@ static __init void tkd_basic_setup(struct tk_data *tkd, enum timekeeper_ids tk_i
  * If a suspend fails before reaching timekeeping_resume() then the flag
  * stays false and prevents erroneous sleeptime injection.
  */
-static bool suspend_timing_needed;
+__unsafe static bool suspend_timing_needed;
 
 /* Flag for if there is a persistent clock on this platform */
-static bool persistent_clock_exists;
+__unsafe static bool persistent_clock_exists;
 
 /*
  * timekeeping_init - Initializes the clocksource and common timekeeping values
@@ -2178,7 +2178,7 @@ void __init timekeeping_init(void)
 }
 
 /* time in seconds when suspend began for persistent clock */
-static struct timespec64 timekeeping_suspend_time;
+__unsafe static struct timespec64 timekeeping_suspend_time;
 
 /**
  * __timekeeping_inject_sleeptime - Internal function to add sleep interval
@@ -2413,7 +2413,7 @@ static const struct syscore_ops timekeeping_syscore_ops = {
 	.suspend	= timekeeping_syscore_suspend,
 };
 
-static struct syscore timekeeping_syscore = {
+__unsafe static struct syscore timekeeping_syscore = {
 	.ops = &timekeeping_syscore_ops,
 };
 
@@ -3197,7 +3197,7 @@ EXPORT_SYMBOL(hardpps);
  * the state of the corresponding timekeeper has to be re-checked under
  * timekeeper::lock.
  */
-static unsigned long aux_timekeepers;
+__unsafe static unsigned long aux_timekeepers;
 
 static inline unsigned int clockid_to_tkid(unsigned int id)
 {
@@ -3205,7 +3205,7 @@ static inline unsigned int clockid_to_tkid(unsigned int id)
 }
 
 #ifdef __SAFE_C__
-static inline struct tk_data *__safec_nullable aux_get_tk_data(clockid_t id)
+static inline struct tk_data *_Static __safec_nullable aux_get_tk_data(clockid_t id)
 {
 	if (!clockid_is_aux_clock(id))
 		return 0;

@@ -49,7 +49,7 @@ struct p4_pebs_bind {
  * written into MSR_IA32_PEBS_ENABLE and MSR_P4_PEBS_MATRIX_VERT
  * registers
  */
-static struct p4_pebs_bind p4_pebs_bind_map[] = {
+static const struct p4_pebs_bind p4_pebs_bind_map[] = {
 	P4_GEN_PEBS_BIND(1stl_cache_load_miss_retired,	0x0000001, 0x0000001),
 	P4_GEN_PEBS_BIND(2ndl_cache_load_miss_retired,	0x0000002, 0x0000001),
 	P4_GEN_PEBS_BIND(dtlb_load_miss_retired,	0x0000004, 0x0000001),
@@ -70,7 +70,7 @@ static struct p4_pebs_bind p4_pebs_bind_map[] = {
  * event may borrow, it doesn't contain EventMask,
  * Tags and friends -- they are left to a caller
  */
-static struct p4_event_bind p4_event_bind_map[] = {
+static const struct p4_event_bind p4_event_bind_map[] = {
 	[P4_EVENT_TC_DELIVER_MODE] = {
 		.opcode		= P4_OPCODE(P4_EVENT_TC_DELIVER_MODE),
 		.escr_msr	= { MSR_P4_TC_ESCR0, MSR_P4_TC_ESCR1 },
@@ -589,7 +589,7 @@ static __initconst const u64 p4_hw_cache_event_ids
  * P4_CONFIG_ALIASABLE or bits for P4_PEBS_METRIC, they are
  * either up to date automatically or not applicable at all.
  */
-static struct p4_event_alias {
+static const struct p4_event_alias {
 	u64 original;
 	u64 alternative;
 } p4_event_aliases[] = {
@@ -650,7 +650,7 @@ static u64 p4_get_alias_event(u64 config)
 	return config_match | (config & P4_CONFIG_EVENT_ALIAS_IMMUTABLE_BITS);
 }
 
-static u64 p4_general_events[PERF_COUNT_HW_MAX] = {
+static const u64 p4_general_events[PERF_COUNT_HW_MAX] = {
   /* non-halted CPU clocks */
   [PERF_COUNT_HW_CPU_CYCLES] =
 	p4_config_pack_escr(P4_ESCR_EVENT(P4_EVENT_GLOBAL_POWER_EVENTS)		|
@@ -704,10 +704,10 @@ static u64 p4_general_events[PERF_COUNT_HW_MAX] = {
 	p4_config_pack_cccr(P4_CCCR_EDGE | P4_CCCR_COMPARE),
 };
 
-static struct p4_event_bind *__safec_nullable p4_config_get_bind(u64 config)
+static const struct p4_event_bind *_Static __safec_nullable p4_config_get_bind(u64 config)
 {
 	unsigned int evnt = p4_config_unpack_event(config);
-	struct p4_event_bind *bind = NULL;
+	const struct p4_event_bind *_Static bind = NULL;
 
 	if (evnt < ARRAY_SIZE(p4_event_bind_map))
 		bind = &p4_event_bind_map[evnt];
@@ -717,7 +717,7 @@ static struct p4_event_bind *__safec_nullable p4_config_get_bind(u64 config)
 
 static u64 p4_pmu_event_map(int hw_event)
 {
-	struct p4_event_bind *bind;
+	const struct p4_event_bind *bind;
 	unsigned int esel;
 	u64 config;
 
@@ -803,6 +803,11 @@ static int p4_validate_raw_event(struct perf_event *event)
 	return 0;
 }
 
+__unsafe static __always_inline void p4_put_cpu(void)
+{
+	put_cpu();
+}
+
 static int p4_hw_config(struct perf_event *event)
 {
 	int cpu = get_cpu();
@@ -825,7 +830,7 @@ static int p4_hw_config(struct perf_event *event)
 		event->hw.config = p4_set_ht_bit(event->hw.config);
 
 	if (event->attr.type == PERF_TYPE_RAW) {
-		struct p4_event_bind *bind;
+		const struct p4_event_bind *bind;
 		unsigned int esel;
 		/*
 		 * Clear bits we reserve to be managed by kernel itself
@@ -853,7 +858,7 @@ static int p4_hw_config(struct perf_event *event)
 
 	rc = x86_setup_perfctr(event);
 out:
-	put_cpu();
+	p4_put_cpu();
 	return rc;
 }
 
@@ -920,18 +925,20 @@ static inline void p4_pmu_disable_event(struct perf_event *event)
 
 static void p4_pmu_disable_all(void)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	int idx;
 
-	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct perf_event *event;
+	__unsafe {
+		for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+			struct perf_event *event;
 
-		if (!test_bit(idx, cpuc->active_mask))
-			continue;
-		event = cpuc->events[idx];
-		if (!event)
-			continue;
-		p4_pmu_disable_event(event);
+			if (!test_bit(idx, cpuc->active_mask))
+				continue;
+			event = cpuc->events[idx];
+			if (!event)
+				continue;
+			p4_pmu_disable_event(event);
+		}
 	}
 
 	p4_pmu_disable_pebs();
@@ -940,7 +947,7 @@ static void p4_pmu_disable_all(void)
 /* configuration must be valid */
 static void p4_pmu_enable_pebs(u64 config)
 {
-	struct p4_pebs_bind *bind;
+	const struct p4_pebs_bind *bind;
 	unsigned int idx;
 
 	BUILD_BUG_ON(P4_PEBS_METRIC__max > P4_PEBS_CONFIG_METRIC_MASK);
@@ -961,7 +968,7 @@ static void __p4_pmu_enable_event(struct perf_event *event)
 	int thread = p4_ht_config_thread(hwc->config);
 	u64 escr_conf = p4_config_unpack_escr(p4_clear_ht_bit(hwc->config));
 	unsigned int idx = p4_config_unpack_event(hwc->config);
-	struct p4_event_bind *bind;
+	const struct p4_event_bind *bind;
 	u64 escr_addr, cccr;
 
 	bind = &p4_event_bind_map[idx];
@@ -993,40 +1000,58 @@ static void __p4_pmu_enable_event(struct perf_event *event)
 
 static DEFINE_PER_CPU(unsigned long [BITS_TO_LONGS(X86_PMC_IDX_MAX)], p4_running);
 
+__unsafe static __always_inline void p4_set_running(int idx)
+{
+	__set_bit(idx, per_cpu(p4_running, smp_processor_id()));
+}
+
+__unsafe static __always_inline bool p4_test_and_clear_running(int idx)
+{
+	return __test_and_clear_bit(idx, per_cpu(p4_running, smp_processor_id()));
+}
+
+__unsafe static __always_inline s64 p4_read_prev_left(int idx)
+{
+	return this_cpu_read(pmc_prev_left[idx]);
+}
+
 static void p4_pmu_enable_event(struct perf_event *event)
 {
 	int idx = event->hw.idx;
 
-	__set_bit(idx, per_cpu(p4_running, smp_processor_id()));
+	p4_set_running(idx);
 	__p4_pmu_enable_event(event);
 }
 
 static void p4_pmu_enable_all(int added)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	int idx;
 
-	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct perf_event *event;
+	__unsafe {
+		for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+			struct perf_event *event;
 
-		if (!test_bit(idx, cpuc->active_mask))
-			continue;
-		event = cpuc->events[idx];
-		if (!event)
-			continue;
-		__p4_pmu_enable_event(event);
+			if (!test_bit(idx, cpuc->active_mask))
+				continue;
+			event = cpuc->events[idx];
+			if (!event)
+				continue;
+			__p4_pmu_enable_event(event);
+		}
 	}
 }
 
 static int p4_pmu_set_period(struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	s64 left = this_cpu_read(pmc_prev_left[hwc->idx]);
+	s64 left = p4_read_prev_left(hwc->idx);
 	int ret;
 
 	ret = x86_perf_event_set_period(event);
 
 	if (hwc->event_base) {
+		u64 cntval_mask;
 		/*
 		 * This handles erratum N15 in intel doc 249199-029,
 		 * the counter may not be updated correctly on write
@@ -1035,7 +1060,8 @@ static int p4_pmu_set_period(struct perf_event *event)
 		 *
 		 * the former idea is taken from OProfile code
 		 */
-		wrmsrq(hwc->event_base, (u64)(-left) & x86_pmu.cntval_mask);
+		cntval_mask = x86_pmu.cntval_mask;
+		wrmsrq(hwc->event_base, (u64)(-left) & cntval_mask);
 	}
 
 	return ret;
@@ -1044,52 +1070,54 @@ static int p4_pmu_set_period(struct perf_event *event)
 static int p4_pmu_handle_irq(struct pt_regs *regs)
 {
 	struct perf_sample_data data;
-	struct cpu_hw_events *cpuc;
+	struct cpu_hw_events *_Unchecked cpuc;
 	struct perf_event *event;
 	struct hw_perf_event *hwc;
-	int idx, handled = 0;
+	int idx, handled = 0, cntval_bits;
 	u64 val;
 
-	cpuc = this_cpu_ptr(&cpu_hw_events);
+	cpuc = x86_this_cpu_hw_events();
+	cntval_bits = x86_pmu.cntval_bits;
 
-	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		int overflow;
+	__unsafe {
+		for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+			int overflow;
 
-		if (!test_bit(idx, cpuc->active_mask)) {
-			/* catch in-flight IRQs */
-			if (__test_and_clear_bit(idx, per_cpu(p4_running, smp_processor_id())))
-				handled++;
-			continue;
+			if (!test_bit(idx, cpuc->active_mask)) {
+				/* catch in-flight IRQs */
+				if (p4_test_and_clear_running(idx))
+					handled++;
+				continue;
+			}
+
+			event = cpuc->events[idx];
+			if (!event)
+				continue;
+			hwc = &event->hw;
+
+			WARN_ON_ONCE(hwc->idx != idx);
+
+			/* it might be unflagged overflow */
+			overflow = p4_pmu_clear_cccr_ovf(hwc);
+
+			val = x86_perf_event_update(event);
+			if (!overflow && (val & (1ULL << (cntval_bits - 1))))
+				continue;
+
+			handled += overflow;
+
+			/* event overflow for sure */
+			x86_perf_sample_data_init(&data, 0, hwc->last_period);
+
+			if (!x86_call_pmu_set_period(event))
+				continue;
+
+			perf_event_overflow(event, &data, regs);
 		}
-
-		event = cpuc->events[idx];
-		if (!event)
-			continue;
-		hwc = &event->hw;
-
-		WARN_ON_ONCE(hwc->idx != idx);
-
-		/* it might be unflagged overflow */
-		overflow = p4_pmu_clear_cccr_ovf(hwc);
-
-		val = x86_perf_event_update(event);
-		if (!overflow && (val & (1ULL << (x86_pmu.cntval_bits - 1))))
-			continue;
-
-		handled += overflow;
-
-		/* event overflow for sure */
-		perf_sample_data_init(&data, 0, hwc->last_period);
-
-		if (!static_call(x86_pmu_set_period)(event))
-			continue;
-
-
-		perf_event_overflow(event, &data, regs);
 	}
 
 	if (handled)
-		inc_perf_irq_stat();
+		x86_inc_perf_irq_stat();
 
 	/*
 	 * When dealing with the unmasking of the LVTPC on P4 perf hw, it has
@@ -1237,7 +1265,7 @@ static int p4_get_escr_idx(unsigned int addr)
 }
 
 static int p4_next_cntr(int thread, unsigned long *used_mask,
-			struct p4_event_bind *bind)
+			const struct p4_event_bind *bind)
 {
 	int i, j;
 
@@ -1250,13 +1278,25 @@ static int p4_next_cntr(int thread, unsigned long *used_mask,
 	return -1;
 }
 
+static __always_inline void
+p4_set_hwc_config_alias(struct hw_perf_event *hwc, u64 config_alias)
+{
+	hwc->config = config_alias;
+}
+
+static __always_inline void
+p4_reset_hwc_idx(struct hw_perf_event *hwc)
+{
+	hwc->idx = -1;
+}
+
 static int p4_pmu_schedule_events(struct cpu_hw_events *cpuc, int n, int *__safec_counted_by_or_null(n) __safec_nullable assign)
 {
 	unsigned long used_mask[BITS_TO_LONGS(X86_PMC_IDX_MAX)];
 	unsigned long escr_mask[BITS_TO_LONGS(P4_ESCR_MSR_TABLE_SIZE)];
 	int cpu = smp_processor_id();
 	struct hw_perf_event *hwc;
-	struct p4_event_bind *bind;
+	const struct p4_event_bind *bind;
 	unsigned int i, thread, num;
 	int cntr_idx, escr_idx;
 	u64 config_alias;
@@ -1267,7 +1307,7 @@ static int p4_pmu_schedule_events(struct cpu_hw_events *cpuc, int n, int *__safe
 
 	for (i = 0, num = n; i < n; i++, num--) {
 
-		hwc = &cpuc->event_list[i]->hw;
+		__unsafe { hwc = &cpuc->event_list[i]->hw; }
 		thread = p4_ht_thread(cpu);
 		pass = 0;
 
@@ -1302,7 +1342,7 @@ again:
 			config_alias = p4_get_alias_event(hwc->config);
 			if (!config_alias)
 				goto done;
-			hwc->config = config_alias;
+			p4_set_hwc_config_alias(hwc, config_alias);
 			pass++;
 			goto again;
 		}
@@ -1323,7 +1363,7 @@ again:
 		 * perf wants to work, but P4 is special. :-(
 		 */
 		if (p4_should_swap_ts(hwc->config, cpu))
-			hwc->idx = -1;
+			p4_reset_hwc_idx(hwc);
 		p4_pmu_swap_config_ts(hwc, cpu);
 		if (assign)
 			assign[i] = cntr_idx;
@@ -1340,11 +1380,15 @@ PMU_FORMAT_ATTR(cccr, "config:0-31" );
 PMU_FORMAT_ATTR(escr, "config:32-62");
 PMU_FORMAT_ATTR(ht,   "config:63"   );
 
-static struct attribute *intel_p4_formats_attr[] = {
-	&format_attr_cccr.attr,
-	&format_attr_escr.attr,
-	&format_attr_ht.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked attrs[4];
+} intel_p4_formats_attr = {
+	{
+		&format_attr_cccr.attr,
+		&format_attr_escr.attr,
+		&format_attr_ht.attr,
+		NULL,
+	}
 };
 
 static __initconst const struct x86_pmu p4_pmu = {
@@ -1376,7 +1420,7 @@ static __initconst const struct x86_pmu p4_pmu = {
 	.hw_config		= p4_hw_config,
 	.schedule_events	= p4_pmu_schedule_events,
 
-	.format_attrs		= intel_p4_formats_attr,
+	.format_attrs		= intel_p4_formats_attr.attrs,
 };
 
 __init int p4_pmu_init(void)
@@ -1394,25 +1438,27 @@ __init int p4_pmu_init(void)
 		return -ENODEV;
 	}
 
-	memcpy(hw_cache_event_ids, p4_hw_cache_event_ids,
-		sizeof(hw_cache_event_ids));
+	__unsafe {
+		memcpy(hw_cache_event_ids, p4_hw_cache_event_ids,
+			sizeof(hw_cache_event_ids));
 
-	pr_cont("Netburst events, ");
+		pr_cont("Netburst events, ");
 
-	x86_pmu = p4_pmu;
+		x86_pmu = p4_pmu;
 
-	/*
-	 * Even though the counters are configured to interrupt a particular
-	 * logical processor when an overflow happens, testing has shown that
-	 * on kdump kernels (which uses a single cpu), thread1's counter
-	 * continues to run and will report an NMI on thread0.  Due to the
-	 * overflow bug, this leads to a stream of unknown NMIs.
-	 *
-	 * Solve this by zero'ing out the registers to mimic a reset.
-	 */
-	for_each_set_bit(i, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		reg = x86_pmu_config_addr(i);
-		wrmsrq_safe(reg, 0ULL);
+		/*
+		 * Even though the counters are configured to interrupt a particular
+		 * logical processor when an overflow happens, testing has shown that
+		 * on kdump kernels (which uses a single cpu), thread1's counter
+		 * continues to run and will report an NMI on thread0.  Due to the
+		 * overflow bug, this leads to a stream of unknown NMIs.
+		 *
+		 * Solve this by zero'ing out the registers to mimic a reset.
+		 */
+		for_each_set_bit(i, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+			reg = x86_pmu_config_addr(i);
+			wrmsrq_safe(reg, 0ULL);
+		}
 	}
 
 	return 0;

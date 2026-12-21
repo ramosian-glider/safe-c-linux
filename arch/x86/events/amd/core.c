@@ -18,14 +18,30 @@
 #include "../perf_event.h"
 
 static DEFINE_PER_CPU(unsigned long, perf_nmi_tstamp);
-static unsigned long perf_nmi_window;
+__unsafe static unsigned long perf_nmi_window;
 
 /* AMD Event 0xFFF: Merge.  Used with Large Increment per Cycle events */
 #define AMD_MERGE_EVENT ((0xFULL << 32) | 0xFFULL)
 #define AMD_MERGE_EVENT_ENABLE (AMD_MERGE_EVENT | ARCH_PERFMON_EVENTSEL_ENABLE)
 
 /* PMC Enable and Overflow bits for PerfCntrGlobal* registers */
-static u64 amd_pmu_global_cntr_mask __read_mostly;
+__unsafe static u64 amd_pmu_global_cntr_mask __read_mostly;
+
+__unsafe static __always_inline struct amd_nb *_Unchecked __safec_nullable
+amd_cpu_nb(int cpu)
+{
+	return per_cpu(cpu_hw_events, cpu).amd_nb;
+}
+
+__unsafe static __always_inline void amd_w_nmi_tstamp(unsigned long val)
+{
+	this_cpu_write(perf_nmi_tstamp, val);
+}
+
+__unsafe static __always_inline unsigned long amd_r_nmi_tstamp(void)
+{
+	return this_cpu_read(perf_nmi_tstamp);
+}
 
 static __initconst const u64 amd_hw_cache_event_ids
 				[PERF_COUNT_HW_CACHE_MAX]
@@ -306,8 +322,8 @@ static u64 amd_pmu_event_map(int hw_event)
 /*
  * Previously calculated offsets
  */
-static unsigned int event_offsets[X86_PMC_IDX_MAX] __read_mostly;
-static unsigned int count_offsets[X86_PMC_IDX_MAX] __read_mostly;
+__unsafe static unsigned int event_offsets[X86_PMC_IDX_MAX] __read_mostly;
+__unsafe static unsigned int count_offsets[X86_PMC_IDX_MAX] __read_mostly;
 
 /*
  * Legacy CPUs:
@@ -363,7 +379,13 @@ static inline bool amd_is_pair_event_code(struct hw_perf_event *hwc)
 	}
 }
 
+__unsafe extern struct static_call_key STATIC_CALL_KEY(amd_pmu_branch_hw_config);
 DEFINE_STATIC_CALL_RET0(amd_pmu_branch_hw_config, *x86_pmu.hw_config);
+
+__unsafe static __always_inline int amd_call_branch_hw_config(struct perf_event *event)
+{
+	return static_call(amd_pmu_branch_hw_config)(event);
+}
 
 static int amd_core_hw_config(struct perf_event *event)
 {
@@ -383,8 +405,8 @@ static int amd_core_hw_config(struct perf_event *event)
 	if ((x86_pmu.flags & PMU_FL_PAIR) && amd_is_pair_event_code(&event->hw))
 		event->hw.flags |= PERF_X86_EVENT_PAIR;
 
-	if (has_branch_stack(event))
-		return static_call(amd_pmu_branch_hw_config)(event);
+	if (x86_has_branch_stack(event))
+		return amd_call_branch_hw_config(event);
 
 	return 0;
 }
@@ -394,11 +416,49 @@ static inline int amd_is_nb_event(struct hw_perf_event *hwc)
 	return (hwc->config & 0xe0) == 0xe0;
 }
 
-static inline int amd_has_nb(struct cpu_hw_events *cpuc)
+static __always_inline struct amd_nb *_Unchecked __safec_nullable
+amd_cpuc_nb(struct cpu_hw_events *_Unchecked cpuc)
 {
-	struct amd_nb *nb = cpuc->amd_nb;
+	__unsafe { return cpuc->amd_nb; }
+}
 
-	return nb && nb->nb_id != -1;
+__unsafe static __always_inline bool
+amd_nb_release_slot(struct amd_nb *_Unchecked nb, int idx, struct perf_event *event)
+{
+	struct perf_event *__single __safec_nullable tmp = event;
+
+	return try_cmpxchg(nb->owners + idx, &tmp, NULL);
+}
+
+__unsafe static __always_inline int
+amd_nb_acquire_slot(struct amd_nb *_Unchecked nb, int idx, bool prefer,
+		    struct perf_event *event)
+{
+	struct perf_event *_Unchecked old;
+
+	if (prefer)
+		old = cmpxchg(nb->owners + idx, NULL, event);
+	else if (nb->owners[idx] == event)
+		old = event;
+	else
+		return -1;
+
+	if (old == event)
+		return 1;
+	return old ? -1 : 0;
+}
+
+__unsafe static __always_inline void
+amd_nb_clear_slot(struct amd_nb *_Unchecked nb, int slot, struct perf_event *event)
+{
+	cmpxchg(nb->owners + slot, event, NULL);
+}
+
+static inline int amd_has_nb(struct cpu_hw_events *_Unchecked cpuc)
+{
+	struct amd_nb *_Unchecked __safec_nullable nb = amd_cpuc_nb(cpuc);
+
+	__unsafe { return nb && nb->nb_id != -1; }
 }
 
 static int amd_pmu_hw_config(struct perf_event *event)
@@ -409,7 +469,7 @@ static int amd_pmu_hw_config(struct perf_event *event)
 	if (event->attr.precise_ip && get_ibs_caps())
 		return forward_event_to_ibs(event);
 
-	if (has_branch_stack(event) && !x86_pmu.lbr_nr)
+	if (x86_has_branch_stack(event) && !x86_pmu.lbr_nr)
 		return -EOPNOTSUPP;
 
 	ret = x86_pmu_hw_config(event);
@@ -422,16 +482,14 @@ static int amd_pmu_hw_config(struct perf_event *event)
 	return amd_core_hw_config(event);
 }
 
-static void __amd_put_nb_event_constraints(struct cpu_hw_events *cpuc,
+static void __amd_put_nb_event_constraints(struct cpu_hw_events *_Unchecked cpuc,
 					   struct perf_event *event)
 {
-	struct amd_nb *nb = cpuc->amd_nb;
+	struct amd_nb *_Unchecked __safec_nullable nb = amd_cpuc_nb(cpuc);
 	int i;
 
-#ifdef __SAFE_C__
 	if (!nb)
 		return;
-#endif
 
 	/*
 	 * need to scan whole list because event may not have
@@ -442,9 +500,7 @@ static void __amd_put_nb_event_constraints(struct cpu_hw_events *cpuc,
 	 * when we come here
 	 */
 	for_each_set_bit(i, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		struct perf_event *__single __safec_nullable tmp = event;
-
-		if (try_cmpxchg(nb->owners + i, &tmp, NULL))
+		if (amd_nb_release_slot(nb, i, event))
 			break;
 	}
 }
@@ -486,24 +542,24 @@ static void __amd_put_nb_event_constraints(struct cpu_hw_events *cpuc,
   * Non NB events are not impacted by this restriction.
   */
 static struct event_constraint *
-__amd_get_nb_event_constraints(struct cpu_hw_events *cpuc, struct perf_event *event,
-			       struct event_constraint *c)
+__amd_get_nb_event_constraints(struct event_constraint *__safec_nullable c,
+			       struct cpu_hw_events *_Unchecked cpuc,
+			       struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct amd_nb *nb = cpuc->amd_nb;
-	struct perf_event *old;
+	struct amd_nb *_Unchecked __safec_nullable nb = amd_cpuc_nb(cpuc);
+	bool fake;
 	int idx, new = -1;
 
 	if (!c)
 		c = &unconstrained;
 
-	if (cpuc->is_fake)
+	__unsafe { fake = cpuc->is_fake; }
+	if (fake)
 		return c;
 
-#ifdef __SAFE_C__
 	if (!nb)
 		return &emptyconstraint;
-#endif
 
 	/*
 	 * detect if already present, if so reuse
@@ -516,37 +572,31 @@ __amd_get_nb_event_constraints(struct cpu_hw_events *cpuc, struct perf_event *ev
 	 * hw_perf_group_sched_in() without hw_perf_enable()
 	 */
 	for_each_set_bit(idx, c->idxmsk, x86_pmu_max_num_counters(NULL)) {
-		if (new == -1 || hwc->idx == idx)
-			/* assign free slot, prefer hwc->idx */
-			old = cmpxchg(nb->owners + idx, NULL, event);
-		else if (nb->owners[idx] == event)
-			/* event already present */
-			old = event;
-		else
-			continue;
+		int rc = amd_nb_acquire_slot(nb, idx,
+					     new == -1 || hwc->idx == idx, event);
 
-		if (old && old != event)
+		if (rc < 0)
 			continue;
 
 		/* reassign to this slot */
 		if (new != -1)
-			cmpxchg(nb->owners + new, event, NULL);
+			amd_nb_clear_slot(nb, new, event);
 		new = idx;
 
 		/* already present, reuse */
-		if (old == event)
+		if (rc > 0)
 			break;
 	}
 
 	if (new == -1)
 		return &emptyconstraint;
 
-	return &nb->event_constraints[new];
+	__unsafe { return &nb->event_constraints[new]; }
 }
 
-static struct amd_nb *__safec_nullable amd_alloc_nb(int cpu)
+__unsafe static struct amd_nb *_Owned __safec_nullable amd_alloc_nb(int cpu)
 {
-	struct amd_nb *nb;
+	struct amd_nb *__safec_nullable nb;
 	int i;
 
 	nb = kzalloc_node(sizeof(struct amd_nb), GFP_KERNEL, cpu_to_node(cpu));
@@ -566,12 +616,18 @@ static struct amd_nb *__safec_nullable amd_alloc_nb(int cpu)
 }
 
 typedef void (amd_pmu_branch_reset_t)(void);
+__unsafe extern struct static_call_key STATIC_CALL_KEY(amd_pmu_branch_reset);
 DEFINE_STATIC_CALL_NULL(amd_pmu_branch_reset, amd_pmu_branch_reset_t);
+
+__unsafe static __always_inline void amd_call_branch_reset(void)
+{
+	static_call(amd_pmu_branch_reset)();
+}
 
 static void amd_pmu_cpu_reset(int cpu)
 {
 	if (x86_pmu.lbr_nr)
-		static_call(amd_pmu_branch_reset)();
+		amd_call_branch_reset();
 
 	if (x86_pmu.version < 2)
 		return;
@@ -587,9 +643,9 @@ static void amd_pmu_cpu_reset(int cpu)
 	       GLOBAL_STATUS_LBRS_FROZEN | amd_pmu_global_cntr_mask);
 }
 
-static int amd_pmu_cpu_prepare(int cpu)
+__unsafe static int amd_pmu_cpu_prepare(int cpu)
 {
-	struct cpu_hw_events *cpuc = &per_cpu(cpu_hw_events, cpu);
+	struct cpu_hw_events *_Unchecked cpuc = x86_per_cpu_hw_events(cpu);
 
 	cpuc->lbr_sel = kzalloc_node(sizeof(struct er_account), GFP_KERNEL,
 				     cpu_to_node(cpu));
@@ -611,11 +667,11 @@ static int amd_pmu_cpu_prepare(int cpu)
 	return -ENOMEM;
 }
 
-static void amd_pmu_cpu_starting(int cpu)
+__unsafe static void amd_pmu_cpu_starting(int cpu)
 {
-	struct cpu_hw_events *cpuc = &per_cpu(cpu_hw_events, cpu);
+	struct cpu_hw_events *_Unchecked cpuc = x86_per_cpu_hw_events(cpu);
 	void *_Unchecked __safec_nullable *onln = &cpuc->kfree_on_online[X86_PERF_KFREE_SHARED];
-	struct amd_nb *nb;
+	struct amd_nb *_Unchecked nb;
 	int i, nb_id;
 
 	cpuc->perf_ctr_virt_mask = AMD64_EVENTSEL_HOSTONLY;
@@ -628,14 +684,14 @@ static void amd_pmu_cpu_starting(int cpu)
 	WARN_ON_ONCE(nb_id == BAD_APICID);
 
 	for_each_online_cpu(i) {
-		nb = per_cpu(cpu_hw_events, i).amd_nb;
+		nb = amd_cpu_nb(i);
 		if (!nb) {
 			WARN_ON_ONCE(1);
 			continue;
 		}
 
 		if (nb->nb_id == nb_id) {
-			__unsafe { *onln = cpuc->amd_nb; }
+			*onln = cpuc->amd_nb;
 			cpuc->amd_nb = nb;
 			break;
 		}
@@ -647,9 +703,9 @@ static void amd_pmu_cpu_starting(int cpu)
 	}
 }
 
-static void amd_pmu_cpu_dead(int cpu)
+__unsafe static void amd_pmu_cpu_dead(int cpu)
 {
-	struct cpu_hw_events *cpuhw = &per_cpu(cpu_hw_events, cpu);
+	struct cpu_hw_events *_Unchecked cpuhw = x86_per_cpu_hw_events(cpu);
 
 	kfree(cpuhw->lbr_sel);
 	cpuhw->lbr_sel = NULL;
@@ -707,7 +763,13 @@ static bool amd_pmu_test_overflow_status(int idx)
 	return amd_pmu_get_global_status() & BIT_ULL(idx);
 }
 
+__unsafe extern struct static_call_key STATIC_CALL_KEY(amd_pmu_test_overflow);
 DEFINE_STATIC_CALL(amd_pmu_test_overflow, amd_pmu_test_overflow_topbit);
+
+__unsafe static __always_inline bool amd_call_test_overflow(int idx)
+{
+	return static_call(amd_pmu_test_overflow)(idx);
+}
 
 /*
  * When a PMC counter overflows, an NMI is used to process the event and
@@ -728,7 +790,7 @@ static void amd_pmu_wait_on_overflow(int idx)
 	 * forever...
 	 */
 	for (i = 0; i < OVERFLOW_WAIT_COUNT; i++) {
-		if (!static_call(amd_pmu_test_overflow)(idx))
+		if (!amd_call_test_overflow(idx))
 			break;
 
 		/* Might be in IRQ context, so can't sleep */
@@ -736,9 +798,52 @@ static void amd_pmu_wait_on_overflow(int idx)
 	}
 }
 
-static void amd_pmu_check_overflow(void)
+static __always_inline bool
+amd_cpuc_test_active(struct cpu_hw_events *_Unchecked cpuc, int idx)
+{
+	__unsafe { return test_bit(idx, cpuc->active_mask); }
+}
+
+__unsafe static __always_inline bool
+amd_cpuc_set_enabled(struct cpu_hw_events *_Unchecked cpuc, bool enabled)
+{
+	bool prev = cpuc->enabled;
+
+	cpuc->enabled = enabled;
+	return prev;
+}
+
+static __always_inline int
+amd_cpuc_lbr_users(struct cpu_hw_events *_Unchecked cpuc)
+{
+	__unsafe { return cpuc->lbr_users; }
+}
+
+__unsafe static __always_inline void
+amd_copy_lbr_snapshot(struct perf_branch_entry *entries, unsigned int cnt)
 {
 	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+#ifdef __SAFE_C__
+	size_t bytes = sizeof(struct perf_branch_entry) * cnt;
+
+	memcpy(__unsafe_forge_bidi_indexable(struct perf_branch_entry *,
+					     entries, bytes),
+	       cpuc->lbr_entries, bytes);
+#else
+	memcpy(entries, cpuc->lbr_entries, sizeof(struct perf_branch_entry) * cnt);
+#endif
+}
+
+__unsafe static __always_inline void
+amd_save_brstack(struct perf_sample_data *data, struct perf_event *event,
+		 struct cpu_hw_events *_Unchecked cpuc)
+{
+	perf_sample_save_brstack(data, event, &cpuc->lbr_stack, NULL);
+}
+
+static void amd_pmu_check_overflow(void)
+{
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	int idx;
 
 	/*
@@ -756,7 +861,7 @@ static void amd_pmu_check_overflow(void)
 	 * ARCH_PERFMON_EVENTSEL_INT is always set.
 	 */
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		if (!test_bit(idx, cpuc->active_mask))
+		if (!amd_cpuc_test_active(cpuc, idx))
 			continue;
 
 		amd_pmu_wait_on_overflow(idx);
@@ -770,15 +875,17 @@ static void amd_pmu_enable_event(struct perf_event *event)
 
 static void __amd_pmu_enable_all(void)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	int idx;
 
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+		struct perf_event *event;
+
 		/* only activate events which are marked as active */
-		if (!test_bit(idx, cpuc->active_mask))
+		if (!amd_cpuc_test_active(cpuc, idx))
 			continue;
 
-		struct perf_event *event = cpuc->events[idx];
+		__unsafe { event = cpuc->events[idx]; }
 
 		/*
 		 * FIXME: cpuc->events[idx] can become NULL in a subtle race
@@ -857,20 +964,32 @@ static void amd_pmu_v2_disable_all(void)
 	amd_pmu_check_overflow();
 }
 
+__unsafe extern struct static_call_key STATIC_CALL_KEY(amd_pmu_branch_add);
 DEFINE_STATIC_CALL_NULL(amd_pmu_branch_add, *x86_pmu.add);
+
+__unsafe static __always_inline void amd_call_branch_add(struct perf_event *event)
+{
+	static_call(amd_pmu_branch_add)(event);
+}
 
 static void amd_pmu_add_event(struct perf_event *event)
 {
-	if (needs_branch_stack(event))
-		static_call(amd_pmu_branch_add)(event);
+	if (x86_needs_branch_stack(event))
+		amd_call_branch_add(event);
 }
 
+__unsafe extern struct static_call_key STATIC_CALL_KEY(amd_pmu_branch_del);
 DEFINE_STATIC_CALL_NULL(amd_pmu_branch_del, *x86_pmu.del);
+
+__unsafe static __always_inline void amd_call_branch_del(struct perf_event *event)
+{
+	static_call(amd_pmu_branch_del)(event);
+}
 
 static void amd_pmu_del_event(struct perf_event *event)
 {
-	if (needs_branch_stack(event))
-		static_call(amd_pmu_branch_del)(event);
+	if (x86_needs_branch_stack(event))
+		amd_call_branch_del(event);
 }
 
 /*
@@ -898,12 +1017,12 @@ static inline int amd_pmu_adjust_nmi_window(int handled)
 	 * NMIs will be claimed if arriving within that window.
 	 */
 	if (handled) {
-		this_cpu_write(perf_nmi_tstamp, jiffies + perf_nmi_window);
+		amd_w_nmi_tstamp(jiffies + perf_nmi_window);
 
 		return handled;
 	}
 
-	if (time_after(jiffies, this_cpu_read(perf_nmi_tstamp)))
+	if (time_after(jiffies, amd_r_nmi_tstamp()))
 		return NMI_DONE;
 
 	return NMI_HANDLED;
@@ -911,7 +1030,7 @@ static inline int amd_pmu_adjust_nmi_window(int handled)
 
 static int amd_pmu_handle_irq(struct pt_regs *regs)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	int handled;
 	int pmu_enabled;
 
@@ -919,19 +1038,18 @@ static int amd_pmu_handle_irq(struct pt_regs *regs)
 	 * Save the PMU state.
 	 * It needs to be restored when leaving the handler.
 	 */
-	pmu_enabled = cpuc->enabled;
-	cpuc->enabled = 0;
+	pmu_enabled = amd_cpuc_set_enabled(cpuc, false);
 
 	amd_brs_disable_all();
 
 	/* Drain BRS is in use (could be inactive) */
-	if (cpuc->lbr_users)
+	if (amd_cpuc_lbr_users(cpuc))
 		amd_brs_drain();
 
 	/* Process any counter overflows */
 	handled = x86_pmu_handle_irq(regs);
 
-	cpuc->enabled = pmu_enabled;
+	amd_cpuc_set_enabled(cpuc, pmu_enabled);
 	if (pmu_enabled)
 		amd_brs_enable_all();
 
@@ -946,7 +1064,6 @@ static int amd_pmu_handle_irq(struct pt_regs *regs)
  */
 static int amd_pmu_v2_snapshot_branch_stack(struct perf_branch_entry *entries, unsigned int cnt)
 {
-	struct cpu_hw_events *cpuc;
 	unsigned long flags;
 
 	/*
@@ -957,21 +1074,9 @@ static int amd_pmu_v2_snapshot_branch_stack(struct perf_branch_entry *entries, u
 	amd_pmu_core_disable_all();
 	__amd_pmu_lbr_disable();
 
-	cpuc = this_cpu_ptr(&cpu_hw_events);
-
 	amd_pmu_lbr_read();
 	cnt = min(cnt, x86_pmu.lbr_nr);
-#ifdef __SAFE_C__
-	__unsafe {
-		size_t bytes = sizeof(struct perf_branch_entry) * cnt;
-
-		memcpy(__unsafe_forge_bidi_indexable(struct perf_branch_entry *,
-						     entries, bytes),
-		       cpuc->lbr_entries, bytes);
-	}
-#else
-	memcpy(entries, cpuc->lbr_entries, sizeof(struct perf_branch_entry) * cnt);
-#endif
+	amd_copy_lbr_snapshot(entries, cnt);
 
 	amd_pmu_v2_enable_all(0);
 	local_irq_restore(flags);
@@ -979,11 +1084,11 @@ static int amd_pmu_v2_snapshot_branch_stack(struct perf_branch_entry *entries, u
 	return cnt;
 }
 
+__unsafe static atomic64_t status_warned = ATOMIC64_INIT(0);
+
 static int amd_pmu_v2_handle_irq(struct pt_regs *regs)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
-	__unsafe
-	static atomic64_t status_warned = ATOMIC64_INIT(0);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	u64 reserved, status, mask, new_bits, prev_bits;
 	struct perf_sample_data data;
 	struct hw_perf_event *hwc;
@@ -995,8 +1100,7 @@ static int amd_pmu_v2_handle_irq(struct pt_regs *regs)
 	 * Save the PMU state as it needs to be restored when leaving the
 	 * handler
 	 */
-	pmu_enabled = cpuc->enabled;
-	cpuc->enabled = 0;
+	pmu_enabled = amd_cpuc_set_enabled(cpuc, false);
 
 	/* Stop counting but do not disable LBR */
 	amd_pmu_core_disable_all();
@@ -1022,10 +1126,10 @@ static int amd_pmu_v2_handle_irq(struct pt_regs *regs)
 	status &= amd_pmu_global_cntr_mask;
 
 	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
-		if (!test_bit(idx, cpuc->active_mask))
+		if (!amd_cpuc_test_active(cpuc, idx))
 			continue;
 
-		event = cpuc->events[idx];
+		__unsafe { event = cpuc->events[idx]; }
 		if (!event)
 			continue;
 		hwc = &event->hw;
@@ -1038,12 +1142,12 @@ static int amd_pmu_v2_handle_irq(struct pt_regs *regs)
 		/* Event overflow */
 		handled++;
 		status &= ~mask;
-		perf_sample_data_init(&data, 0, hwc->last_period);
+		x86_perf_sample_data_init(&data, 0, hwc->last_period);
 
 		if (!x86_perf_event_set_period(event))
 			continue;
 
-		perf_sample_save_brstack(&data, event, &cpuc->lbr_stack, NULL);
+		amd_save_brstack(&data, event, cpuc);
 
 		perf_event_overflow(event, &data, regs);
 	}
@@ -1067,10 +1171,10 @@ static int amd_pmu_v2_handle_irq(struct pt_regs *regs)
 	 * Unmasking the LVTPC is not required as the Mask (M) bit of the LVT
 	 * PMI entry is not set by the local APIC when a PMC overflow occurs
 	 */
-	inc_perf_irq_stat();
+	x86_inc_perf_irq_stat();
 
 done:
-	cpuc->enabled = pmu_enabled;
+	amd_cpuc_set_enabled(cpuc, pmu_enabled);
 
 	/* Resume counting only if PMU is active */
 	if (pmu_enabled)
@@ -1089,7 +1193,7 @@ amd_get_event_constraints(struct cpu_hw_events *cpuc, int idx,
 	if (!(amd_has_nb(cpuc) && amd_is_nb_event(&event->hw)))
 		return &unconstrained;
 
-	return __amd_get_nb_event_constraints(cpuc, event, NULL);
+	return __amd_get_nb_event_constraints(NULL, cpuc, event);
 }
 
 static void amd_put_event_constraints(struct cpu_hw_events *cpuc,
@@ -1105,13 +1209,17 @@ PMU_FORMAT_ATTR(edge,	"config:18"	);
 PMU_FORMAT_ATTR(inv,	"config:23"	);
 PMU_FORMAT_ATTR(cmask,	"config:24-31"	);
 
-static struct attribute *amd_format_attr[] = {
-	&format_attr_event.attr,
-	&format_attr_umask.attr,
-	&format_attr_edge.attr,
-	&format_attr_inv.attr,
-	&format_attr_cmask.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked attrs[6];
+} amd_format_attr = {
+	{
+		&format_attr_event.attr,
+		&format_attr_umask.attr,
+		&format_attr_edge.attr,
+		&format_attr_inv.attr,
+		&format_attr_cmask.attr,
+		NULL,
+	}
 };
 
 /* AMD Family 15h */
@@ -1181,12 +1289,12 @@ static struct attribute *amd_format_attr[] = {
  * (**) only one unitmask enabled at a time
  */
 
-static struct event_constraint amd_f15_PMC0  = EVENT_CONSTRAINT(0, 0x01, 0);
-static struct event_constraint amd_f15_PMC20 = EVENT_CONSTRAINT(0, 0x07, 0);
-static struct event_constraint amd_f15_PMC3  = EVENT_CONSTRAINT(0, 0x08, 0);
-static struct event_constraint amd_f15_PMC30 = EVENT_CONSTRAINT_OVERLAP(0, 0x09, 0);
-static struct event_constraint amd_f15_PMC50 = EVENT_CONSTRAINT(0, 0x3F, 0);
-static struct event_constraint amd_f15_PMC53 = EVENT_CONSTRAINT(0, 0x38, 0);
+__unsafe static struct event_constraint amd_f15_PMC0  = EVENT_CONSTRAINT(0, 0x01, 0);
+__unsafe static struct event_constraint amd_f15_PMC20 = EVENT_CONSTRAINT(0, 0x07, 0);
+__unsafe static struct event_constraint amd_f15_PMC3  = EVENT_CONSTRAINT(0, 0x08, 0);
+__unsafe static struct event_constraint amd_f15_PMC30 = EVENT_CONSTRAINT_OVERLAP(0, 0x09, 0);
+__unsafe static struct event_constraint amd_f15_PMC50 = EVENT_CONSTRAINT(0, 0x3F, 0);
+__unsafe static struct event_constraint amd_f15_PMC53 = EVENT_CONSTRAINT(0, 0x38, 0);
 
 static struct event_constraint *
 amd_get_event_constraints_f15h(struct cpu_hw_events *cpuc, int idx,
@@ -1261,7 +1369,7 @@ amd_get_event_constraints_f15h(struct cpu_hw_events *cpuc, int idx,
 	}
 }
 
-static struct event_constraint pair_constraint;
+__unsafe static struct event_constraint pair_constraint;
 
 static struct event_constraint *
 amd_get_event_constraints_f17h(struct cpu_hw_events *cpuc, int idx,
@@ -1298,10 +1406,10 @@ static void amd_put_event_constraints_f17h(struct cpu_hw_events *cpuc,
  * The BRS counter could be any counter, but there is no constraint on Fam19h,
  * therefore all counters are equal and thus we pick the first one: PMC0
  */
-static struct event_constraint amd_fam19h_brs_cntr0_constraint =
+__unsafe static struct event_constraint amd_fam19h_brs_cntr0_constraint =
 	EVENT_CONSTRAINT(0, 0x1, AMD64_RAW_EVENT_MASK);
 
-static struct event_constraint amd_fam19h_brs_pair_cntr0_constraint =
+__unsafe static struct event_constraint amd_fam19h_brs_pair_cntr0_constraint =
 	__EVENT_CONSTRAINT(0, 0x1, AMD64_RAW_EVENT_MASK, 1, 0, PERF_X86_EVENT_PAIR);
 
 static struct event_constraint *
@@ -1343,7 +1451,7 @@ static void amd_pmu_limit_period(struct perf_event *event, s64 *left)
 	 * Decrease period by the depth of the BRS feature to get the last N
 	 * taken branches and approximate the desired period
 	 */
-	if (has_branch_stack(event) && *left > x86_pmu.lbr_nr)
+	if (x86_has_branch_stack(event) && *left > x86_pmu.lbr_nr)
 		*left -= x86_pmu.lbr_nr;
 }
 
@@ -1372,7 +1480,7 @@ static __initconst const struct x86_pmu amd_pmu = {
 	.get_event_constraints	= amd_get_event_constraints,
 	.put_event_constraints	= amd_put_event_constraints,
 
-	.format_attrs		= amd_format_attr,
+	.format_attrs		= amd_format_attr.attrs,
 	.events_sysfs_show	= amd_event_sysfs_show,
 
 	.cpu_prepare		= amd_pmu_cpu_prepare,
@@ -1389,11 +1497,15 @@ static ssize_t branches_show(struct device *cdev,
 	return snprintf(buf, PAGE_SIZE, "%d\n", x86_pmu.lbr_nr);
 }
 
-static DEVICE_ATTR_RO(branches);
+__unsafe static DEVICE_ATTR_RO(branches);
 
-static struct attribute *amd_pmu_branches_attrs[] = {
-	&dev_attr_branches.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked attrs[2];
+} amd_pmu_branches_attrs = {
+	{
+		&dev_attr_branches.attr,
+		NULL,
+	}
 };
 
 static umode_t
@@ -1402,9 +1514,9 @@ amd_branches_is_visible(struct kobject *kobj, struct attribute *attr, int i)
 	return x86_pmu.lbr_nr ? attr->mode : 0;
 }
 
-static struct attribute_group group_caps_amd_branches = {
+__unsafe static struct attribute_group group_caps_amd_branches = {
 	.name  = "caps",
-	.attrs = amd_pmu_branches_attrs,
+	.attrs = amd_pmu_branches_attrs.attrs,
 	.is_visible = amd_branches_is_visible,
 };
 
@@ -1413,9 +1525,13 @@ static struct attribute_group group_caps_amd_branches = {
 EVENT_ATTR_STR(branch-brs, amd_branch_brs,
 	       "event=" __stringify(AMD_FAM19H_BRS_EVENT)"\n");
 
-static struct attribute *amd_brs_events_attrs[] = {
-	EVENT_PTR(amd_branch_brs),
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked attrs[2];
+} amd_brs_events_attrs = {
+	{
+		EVENT_PTR(amd_branch_brs),
+		NULL,
+	}
 };
 
 static umode_t
@@ -1425,21 +1541,69 @@ amd_brs_is_visible(struct kobject *kobj, struct attribute *attr, int i)
 	       attr->mode : 0;
 }
 
-static struct attribute_group group_events_amd_brs = {
+__unsafe static struct attribute_group group_events_amd_brs = {
 	.name       = "events",
-	.attrs      = amd_brs_events_attrs,
+	.attrs      = amd_brs_events_attrs.attrs,
 	.is_visible = amd_brs_is_visible,
 };
 
 #endif	/* CONFIG_PERF_EVENTS_AMD_BRS */
 
-static const struct attribute_group *amd_attr_update[] = {
-	&group_caps_amd_branches,
+__unsafe static struct {
+	const struct attribute_group *_Unchecked groups[3];
+} amd_attr_update = {
+	{
+		&group_caps_amd_branches,
 #ifdef CONFIG_PERF_EVENTS_AMD_BRS
-	&group_events_amd_brs,
+		&group_events_amd_brs,
 #endif
-	NULL,
+		NULL,
+	}
 };
+
+__unsafe static __always_inline void amd_set_v2_ops(void)
+{
+	x86_get_pmu(smp_processor_id())->capabilities |= PERF_PMU_CAP_MEDIATED_VPMU;
+
+	/* Update PMC handling functions */
+	x86_pmu.enable_all = amd_pmu_v2_enable_all;
+	x86_pmu.disable_all = amd_pmu_v2_disable_all;
+	x86_pmu.enable = amd_pmu_v2_enable_event;
+	x86_pmu.handle_irq = amd_pmu_v2_handle_irq;
+	static_call_update(amd_pmu_test_overflow, amd_pmu_test_overflow_status);
+}
+
+__unsafe static __always_inline void amd_set_lbr_ops(void)
+{
+	/* LBR requires flushing on context switch */
+	x86_pmu.sched_task = amd_pmu_lbr_sched_task;
+	static_call_update(amd_pmu_branch_hw_config, amd_pmu_lbr_hw_config);
+	static_call_update(amd_pmu_branch_reset, amd_pmu_lbr_reset);
+	static_call_update(amd_pmu_branch_add, amd_pmu_lbr_add);
+	static_call_update(amd_pmu_branch_del, amd_pmu_lbr_del);
+
+	/* Only support branch_stack snapshot on perfmon v2 */
+	if (x86_pmu.handle_irq == amd_pmu_v2_handle_irq)
+		static_call_update(perf_snapshot_branch_stack, amd_pmu_v2_snapshot_branch_stack);
+}
+
+__unsafe static __always_inline void amd_set_brs_calls(void)
+{
+	static_call_update(amd_pmu_branch_hw_config, amd_brs_hw_config);
+	static_call_update(amd_pmu_branch_reset, amd_brs_reset);
+	static_call_update(amd_pmu_branch_add, amd_pmu_brs_add);
+	static_call_update(amd_pmu_branch_del, amd_pmu_brs_del);
+}
+
+__unsafe static __always_inline void amd_set_attr_update(void)
+{
+	x86_pmu.attr_update = amd_attr_update.groups;
+}
+
+__unsafe static __always_inline void amd_core_set_static_calls(void)
+{
+	static_call_update(amd_pmu_test_overflow, amd_pmu_test_overflow_status);
+}
 
 static int __init amd_core_pmu_init(void)
 {
@@ -1474,14 +1638,7 @@ static int __init amd_core_pmu_init(void)
 
 		amd_pmu_global_cntr_mask = x86_pmu.cntr_mask64;
 
-		x86_get_pmu(smp_processor_id())->capabilities |= PERF_PMU_CAP_MEDIATED_VPMU;
-
-		/* Update PMC handling functions */
-		x86_pmu.enable_all = amd_pmu_v2_enable_all;
-		x86_pmu.disable_all = amd_pmu_v2_disable_all;
-		x86_pmu.enable = amd_pmu_v2_enable_event;
-		x86_pmu.handle_irq = amd_pmu_v2_handle_irq;
-		static_call_update(amd_pmu_test_overflow, amd_pmu_test_overflow_status);
+		amd_set_v2_ops();
 	}
 
 	/*
@@ -1518,16 +1675,7 @@ static int __init amd_core_pmu_init(void)
 
 	/* LBR and BRS are mutually exclusive features */
 	if (!amd_pmu_lbr_init()) {
-		/* LBR requires flushing on context switch */
-		x86_pmu.sched_task = amd_pmu_lbr_sched_task;
-		static_call_update(amd_pmu_branch_hw_config, amd_pmu_lbr_hw_config);
-		static_call_update(amd_pmu_branch_reset, amd_pmu_lbr_reset);
-		static_call_update(amd_pmu_branch_add, amd_pmu_lbr_add);
-		static_call_update(amd_pmu_branch_del, amd_pmu_lbr_del);
-
-		/* Only support branch_stack snapshot on perfmon v2 */
-		if (x86_pmu.handle_irq == amd_pmu_v2_handle_irq)
-			static_call_update(perf_snapshot_branch_stack, amd_pmu_v2_snapshot_branch_stack);
+		amd_set_lbr_ops();
 	} else if (!amd_brs_init()) {
 		/*
 		 * BRS requires special event constraints and flushing on ctxsw.
@@ -1536,10 +1684,7 @@ static int __init amd_core_pmu_init(void)
 		x86_pmu.sched_task = amd_pmu_brs_sched_task;
 		x86_pmu.limit_period = amd_pmu_limit_period;
 
-		static_call_update(amd_pmu_branch_hw_config, amd_brs_hw_config);
-		static_call_update(amd_pmu_branch_reset, amd_brs_reset);
-		static_call_update(amd_pmu_branch_add, amd_pmu_brs_add);
-		static_call_update(amd_pmu_branch_del, amd_pmu_brs_del);
+		amd_set_brs_calls();
 
 		/*
 		 * put_event_constraints callback same as Fam17h, set above
@@ -1549,7 +1694,7 @@ static int __init amd_core_pmu_init(void)
 		amd_brs_lopwr_init();
 	}
 
-	x86_pmu.attr_update = amd_attr_update;
+	amd_set_attr_update();
 
 	pr_cont("core perfctr, ");
 	return 0;
@@ -1563,7 +1708,7 @@ __init int amd_pmu_init(void)
 	if (boot_cpu_data.x86 < 6)
 		return -ENODEV;
 
-	x86_pmu = amd_pmu;
+	__unsafe { x86_pmu = amd_pmu; }
 
 	ret = amd_core_pmu_init();
 	if (ret)
@@ -1603,11 +1748,14 @@ static inline void amd_pmu_reload_virt(void)
 	amd_pmu_enable_all(0);
 }
 
+__unsafe static __always_inline void amd_set_virt_mask(u64 mask)
+{
+	this_cpu_ptr(&cpu_hw_events)->perf_ctr_virt_mask = mask;
+}
+
 void amd_pmu_enable_virt(void)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
-
-	cpuc->perf_ctr_virt_mask = 0;
+	amd_set_virt_mask(0);
 
 	/* Reload all events */
 	amd_pmu_reload_virt();
@@ -1616,15 +1764,13 @@ EXPORT_SYMBOL_FOR_KVM(amd_pmu_enable_virt);
 
 void amd_pmu_disable_virt(void)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
-
 	/*
 	 * We only mask out the Host-only bit so that host-only counting works
 	 * when SVM is disabled. If someone sets up a guest-only counter when
 	 * SVM is disabled the Guest-only bits still gets set and the counter
 	 * will not count anything.
 	 */
-	cpuc->perf_ctr_virt_mask = AMD64_EVENTSEL_HOSTONLY;
+	amd_set_virt_mask(AMD64_EVENTSEL_HOSTONLY);
 
 	/* Reload all events */
 	amd_pmu_reload_virt();

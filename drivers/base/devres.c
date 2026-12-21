@@ -31,26 +31,76 @@ struct devres {
 
 struct devres_group {
 	struct devres_node		node[2];
-	void				*id;
+	void *_Unchecked		id;
 	int				color;
 	/* -- 8 pointers */
 };
 
+__unsafe static __always_inline void *__single dr_data_ptr(struct devres *dr)
+{
 #ifdef __SAFE_C__
-static inline void *__single dr_data_ptr(struct devres *dr)
-{
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     (unsigned long)dr +
-					     offsetof(struct devres, data));
-	}
-}
+	return __unsafe_forge_single(void *,
+				     (unsigned long)dr +
+				     offsetof(struct devres, data));
 #else
-static inline void *dr_data_ptr(struct devres *dr)
-{
 	return dr->data;
-}
 #endif
+}
+
+__unsafe static __always_inline void *devres_null_ptr(struct device *dev)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(void *, 0);
+#else
+	return NULL;
+#endif
+}
+
+__unsafe static __always_inline char *devres_cstr_null_ptr(struct device *dev)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(char *, 0);
+#else
+	return NULL;
+#endif
+}
+
+__unsafe static __always_inline void *__safec_sized_by(size)
+devres_zero_ptr(struct device *dev, size_t size)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_bidi_indexable(void *, ZERO_SIZE_PTR, size);
+#else
+	return ZERO_SIZE_PTR;
+#endif
+}
+
+static __always_inline void *__safec_sized_by(size)
+devres_ptr_slice(void *ptr, size_t size)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *, ptr, size);
+	}
+#else
+	return ptr;
+#endif
+}
+
+__unsafe static __always_inline void devres_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline void devres_bug(void)
+{
+	BUG();
+}
+
+__unsafe static __always_inline struct devres *res_to_dr(void *res)
+{
+	return container_of(res, struct devres, data);
+}
 
 void devres_node_init(struct devres_node *node,
 		      dr_node_release_t release,
@@ -88,12 +138,10 @@ static void devres_dbg(struct device *dev, struct devres_node *node,
 #define devres_dbg(dev, node, op)	do {} while (0)
 #endif /* CONFIG_DEBUG_DEVRES */
 
-static void devres_log(struct device *dev, struct devres_node *node,
-		       const char *op)
+__unsafe static void devres_log(struct device *dev, const struct devres_node *node,
+				const char *op)
 {
-	__unsafe {
-		trace_devres_log(dev, op, node, node->name, node->size);
-	}
+	trace_devres_log(dev, op, (void *)node, node->name, node->size);
 	devres_dbg(dev, node, op);
 }
 
@@ -111,7 +159,7 @@ static void group_close_release(struct device *dev, struct devres_node *node)
 	/* noop */
 }
 
-static struct devres_group *__safec_nullable node_to_group(struct devres_node *node)
+__unsafe static struct devres_group *__safec_nullable node_to_group(struct devres_node *node)
 {
 	if (node->release == &group_open_release)
 		return container_of(node, struct devres_group, node[0]);
@@ -135,21 +183,21 @@ static bool check_dr_size(size_t size, size_t *tot_size)
 	return true;
 }
 
-static void dr_node_release(struct device *dev, struct devres_node *node)
+__unsafe static void dr_node_release(struct device *dev, struct devres_node *node)
 {
 	struct devres *dr = container_of(node, struct devres, node);
 
 	dr->release(dev, dr_data_ptr(dr));
 }
 
-static void dr_node_free(struct devres_node *node)
+__unsafe static void dr_node_free(struct devres_node *node)
 {
 	struct devres *dr = container_of(node, struct devres, node);
 
 	kfree(dr);
 }
 
-static __always_inline struct devres *__safec_nullable alloc_dr(
+__unsafe static __always_inline struct devres *__safec_nullable alloc_dr(
 					       dr_release_t release,
 					       size_t size, gfp_t gfp, int nid)
 {
@@ -175,7 +223,7 @@ static __always_inline struct devres *__safec_nullable alloc_dr(
 static void add_dr(struct device *dev, struct devres_node *node)
 {
 	devres_log(dev, node, "ADD");
-	BUG_ON(!list_empty(&node->entry));
+	devres_bug_on(!list_empty(&node->entry));
 	list_add_tail(&node->entry, &dev->devres_head);
 }
 
@@ -183,7 +231,7 @@ static void replace_dr(struct device *dev,
 		       struct devres_node *old, struct devres_node *new)
 {
 	devres_log(dev, old, "REPLACE");
-	BUG_ON(!list_empty(&new->entry));
+	devres_bug_on(!list_empty(&new->entry));
 	list_replace(&old->entry, &new->entry);
 }
 
@@ -202,17 +250,15 @@ static void replace_dr(struct device *dev,
  * RETURNS:
  * Pointer to allocated devres on success, NULL on failure.
  */
-void *__devres_alloc_node(dr_release_t release, size_t size, gfp_t gfp, int nid,
-			  const char *name)
+__unsafe void *__devres_alloc_node(dr_release_t release, size_t size, gfp_t gfp, int nid,
+				   const char *name)
 {
 	struct devres *__safec_nullable dr;
 
 	dr = alloc_dr(release, size, gfp | __GFP_ZERO, nid);
 	if (unlikely(!dr))
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
+		return __unsafe_forge_single(void *, 0);
 #else
 		return NULL;
 #endif
@@ -220,6 +266,29 @@ void *__devres_alloc_node(dr_release_t release, size_t size, gfp_t gfp, int nid,
 	return dr_data_ptr(dr);
 }
 EXPORT_SYMBOL_GPL(__devres_alloc_node);
+
+__unsafe static __always_inline void
+devres_for_each_res_walk(struct device *dev, dr_release_t release,
+			 dr_match_t match, void *match_data,
+			 void (*fn)(struct device *, void *, void *),
+			 void *data)
+{
+	struct devres_node *node;
+	struct devres_node *tmp;
+
+	list_for_each_entry_safe_reverse(node, tmp,
+			&dev->devres_head, entry) {
+		struct devres *dr = container_of(node, struct devres, node);
+
+		if (node->release != dr_node_release)
+			continue;
+		if (dr->release != release)
+			continue;
+		if (match && !match(dev, dr_data_ptr(dr), match_data))
+			continue;
+		fn(dev, dr_data_ptr(dr), data);
+	}
+}
 
 /**
  * devres_for_each_res - Resource iterator
@@ -241,25 +310,14 @@ void devres_for_each_res(struct device *dev, dr_release_t release,
 			void (*fn)(struct device *, void *, void *),
 			void *data)
 {
-	struct devres_node *node;
-	struct devres_node *tmp;
+	unsigned long flags;
 
 	if (!fn)
 		return;
 
-	guard(spinlock_irqsave)(&dev->devres_lock);
-	list_for_each_entry_safe_reverse(node, tmp,
-			&dev->devres_head, entry) {
-		struct devres *dr = container_of(node, struct devres, node);
-
-		if (node->release != dr_node_release)
-			continue;
-		if (dr->release != release)
-			continue;
-		if (match && !match(dev, dr_data_ptr(dr), match_data))
-			continue;
-		fn(dev, dr_data_ptr(dr), data);
-	}
+	spin_lock_irqsave(&dev->devres_lock, flags);
+	devres_for_each_res_walk(dev, release, match, match_data, fn, data);
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
 }
 EXPORT_SYMBOL_GPL(devres_for_each_res);
 
@@ -277,9 +335,9 @@ static inline void free_dr(struct devres *dr)
 void devres_free(void *res)
 {
 	if (res) {
-		struct devres *dr = container_of(res, struct devres, data);
+		struct devres *dr = res_to_dr(res);
 
-		BUG_ON(!list_empty(&dr->node.entry));
+		devres_bug_on(!list_empty(&dr->node.entry));
 		free_dr(dr);
 	}
 }
@@ -287,9 +345,11 @@ EXPORT_SYMBOL_GPL(devres_free);
 
 void devres_node_add(struct device *dev, struct devres_node *node)
 {
-	guard(spinlock_irqsave)(&dev->devres_lock);
+	unsigned long flags;
 
+	spin_lock_irqsave(&dev->devres_lock, flags);
 	add_dr(dev, node);
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
 }
 
 /**
@@ -303,14 +363,16 @@ void devres_node_add(struct device *dev, struct devres_node *node)
  */
 void devres_add(struct device *dev, void *res)
 {
-	struct devres *dr = container_of(res, struct devres, data);
+	struct devres *dr = res_to_dr(res);
 
 	devres_node_add(dev, &dr->node);
 }
 EXPORT_SYMBOL_GPL(devres_add);
 
-static struct devres *__safec_nullable find_dr(struct device *dev, dr_release_t release,
-			      dr_match_t match, void *match_data)
+__unsafe static struct devres *__safec_nullable find_dr(struct device *dev,
+							 dr_release_t release,
+							 dr_match_t match,
+							 void *match_data)
 {
 	struct devres_node *node;
 
@@ -347,21 +409,37 @@ void *devres_find(struct device *dev, dr_release_t release,
 		  dr_match_t match, void *match_data)
 {
 	struct devres *__safec_nullable dr;
+	unsigned long flags;
+	void *__single res;
 
-	guard(spinlock_irqsave)(&dev->devres_lock);
+	spin_lock_irqsave(&dev->devres_lock, flags);
 	dr = find_dr(dev, release, match, match_data);
-	if (dr)
-		return dr_data_ptr(dr);
+	res = dr ? dr_data_ptr(dr) : devres_null_ptr(dev);
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
 
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *, 0);
-	}
-#else
-	return NULL;
-#endif
+	return res;
 }
 EXPORT_SYMBOL_GPL(devres_find);
+
+__unsafe static __always_inline void *
+devres_get_locked(struct device *dev, void *new_res,
+		  dr_match_t match, void *match_data, bool *added)
+{
+	struct devres *new_dr = res_to_dr(new_res);
+	struct devres *__safec_nullable dr;
+	struct devres *res_dr;
+
+	dr = find_dr(dev, new_dr->release, match, match_data);
+	if (!dr) {
+		add_dr(dev, &new_dr->node);
+		res_dr = new_dr;
+		*added = true;
+	} else {
+		res_dr = dr;
+		*added = false;
+	}
+	return dr_data_ptr(res_dr);
+}
 
 /**
  * devres_get - Find devres, if non-existent, add one atomically
@@ -380,34 +458,25 @@ EXPORT_SYMBOL_GPL(devres_find);
 void *devres_get(struct device *dev, void *new_res,
 		 dr_match_t match, void *match_data)
 {
-	struct devres *new_dr = container_of(new_res, struct devres, data);
-	struct devres *__safec_nullable dr;
-	struct devres *res_dr;
-	void *__single __safec_nullable to_free = NULL;
 	unsigned long flags;
+	void *__single res;
+	bool added;
 
 	spin_lock_irqsave(&dev->devres_lock, flags);
-	dr = find_dr(dev, new_dr->release, match, match_data);
-	if (!dr) {
-		add_dr(dev, &new_dr->node);
-		res_dr = new_dr;
-	} else {
-		res_dr = dr;
-		to_free = new_res;
-	}
+	res = devres_get_locked(dev, new_res, match, match_data, &added);
 	spin_unlock_irqrestore(&dev->devres_lock, flags);
-	if (to_free)
-		devres_free(to_free);
+	if (!added)
+		devres_free(new_res);
 
-	return dr_data_ptr(res_dr);
+	return res;
 }
 EXPORT_SYMBOL_GPL(devres_get);
 
-bool devres_node_remove(struct device *dev, struct devres_node *node)
+__unsafe static __always_inline bool
+devres_node_remove_locked(struct device *dev, struct devres_node *node)
 {
 	struct devres_node *__node;
 
-	guard(spinlock_irqsave)(&dev->devres_lock);
 	list_for_each_entry_reverse(__node, &dev->devres_head, entry) {
 		if (__node == node) {
 			list_del_init(&node->entry);
@@ -417,6 +486,34 @@ bool devres_node_remove(struct device *dev, struct devres_node *node)
 	}
 
 	return false;
+}
+
+bool devres_node_remove(struct device *dev, struct devres_node *node)
+{
+	unsigned long flags;
+	bool removed;
+
+	spin_lock_irqsave(&dev->devres_lock, flags);
+	removed = devres_node_remove_locked(dev, node);
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
+
+	return removed;
+}
+
+static __always_inline void *
+devres_remove_locked(struct device *dev, dr_release_t release,
+		     dr_match_t match, void *match_data)
+{
+	struct devres *__safec_nullable dr;
+
+	dr = find_dr(dev, release, match, match_data);
+	if (dr) {
+		list_del_init(&dr->node.entry);
+		devres_log(dev, &dr->node, "REM");
+		return dr_data_ptr(dr);
+	}
+
+	return devres_null_ptr(dev);
 }
 
 /**
@@ -437,23 +534,14 @@ bool devres_node_remove(struct device *dev, struct devres_node *node)
 void *devres_remove(struct device *dev, dr_release_t release,
 		    dr_match_t match, void *match_data)
 {
-	struct devres *__safec_nullable dr;
+	unsigned long flags;
+	void *__single res;
 
-	guard(spinlock_irqsave)(&dev->devres_lock);
-	dr = find_dr(dev, release, match, match_data);
-	if (dr) {
-		list_del_init(&dr->node.entry);
-		devres_log(dev, &dr->node, "REM");
-		return dr_data_ptr(dr);
-	}
+	spin_lock_irqsave(&dev->devres_lock, flags);
+	res = devres_remove_locked(dev, release, match, match_data);
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
 
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *, 0);
-	}
-#else
-	return NULL;
-#endif
+	return res;
 }
 EXPORT_SYMBOL_GPL(devres_remove);
 
@@ -520,9 +608,9 @@ int devres_release(struct device *dev, dr_release_t release,
 }
 EXPORT_SYMBOL_GPL(devres_release);
 
-static int remove_nodes(struct device *dev,
-			struct list_head *first, struct list_head *end,
-			struct list_head *todo)
+__unsafe static int remove_nodes(struct device *dev,
+				struct list_head *first, struct list_head *end,
+				struct list_head *todo)
 {
 	struct devres_node *node, *n;
 	int cnt = 0, nr_groups = 0;
@@ -563,16 +651,16 @@ static int remove_nodes(struct device *dev,
 
 		grp = node_to_group(node);
 		if (unlikely(!grp)) {
-			BUG();
+			devres_bug();
 			continue;
 		}
-		BUG_ON(list_empty(&grp->node[0].entry));
+		devres_bug_on(list_empty(&grp->node[0].entry));
 
 		grp->color++;
 		if (list_empty(&grp->node[1].entry))
 			grp->color++;
 
-		BUG_ON(grp->color <= 0 || grp->color > 2);
+		devres_bug_on(grp->color <= 0 || grp->color > 2);
 		if (grp->color == 2) {
 			/* No need to update current node or end. The removed
 			 * nodes are always before both.
@@ -585,7 +673,7 @@ static int remove_nodes(struct device *dev,
 	return cnt;
 }
 
-static void release_nodes(struct device *dev, struct list_head *todo)
+__unsafe static void release_nodes(struct device *dev, struct list_head *todo)
 {
 	struct devres_node *node, *tmp;
 
@@ -594,6 +682,12 @@ static void release_nodes(struct device *dev, struct list_head *todo)
 		node->release(dev, node);
 		free_node(node);
 	}
+}
+
+__unsafe static __always_inline int
+devres_remove_all_nodes(struct device *dev, struct list_head *todo)
+{
+	return remove_nodes(dev, dev->devres_head.next, &dev->devres_head, todo);
 }
 
 /**
@@ -618,18 +712,57 @@ int devres_release_all(struct device *dev)
 		return 0;
 
 	spin_lock_irqsave(&dev->devres_lock, flags);
-	cnt = remove_nodes(dev, dev->devres_head.next, &dev->devres_head, &todo);
+	cnt = devres_remove_all_nodes(dev, &todo);
 	spin_unlock_irqrestore(&dev->devres_lock, flags);
 
 	release_nodes(dev, &todo);
 	return cnt;
 }
 
-static void devres_group_free(struct devres_node *node)
+__unsafe static void devres_group_free(struct devres_node *node)
 {
 	struct devres_group *grp = container_of(node, struct devres_group, node[0]);
 
 	kfree(grp);
+}
+
+__unsafe static __always_inline void
+devres_init_group_close_node(struct devres_group *grp)
+{
+#ifdef __SAFE_C__
+	devres_node_init(&grp->node[1], &group_close_release,
+			 __unsafe_forge_single(dr_node_free_t, 0));
+#else
+	devres_node_init(&grp->node[1], &group_close_release, NULL);
+#endif
+}
+
+__unsafe static __always_inline struct devres_group *__safec_nullable
+devres_alloc_group(gfp_t gfp)
+{
+	return kmalloc_obj(struct devres_group, gfp);
+}
+
+__unsafe static __always_inline void *
+devres_open_group_impl(struct device *dev, void *id, gfp_t gfp)
+{
+	struct devres_group *__safec_nullable grp;
+	void *gid;
+
+	grp = devres_alloc_group(gfp);
+	if (unlikely(!grp))
+		return devres_null_ptr(dev);
+
+	devres_node_init(&grp->node[0], &group_open_release, devres_group_free);
+	devres_init_group_close_node(grp);
+	devres_set_node_dbginfo(&grp->node[0], "grp<", 0);
+	devres_set_node_dbginfo(&grp->node[1], "grp>", 0);
+	gid = id ? id : grp;
+	grp->id = gid;
+	grp->color = 0;
+
+	devres_node_add(dev, &grp->node[0]);
+	return gid;
 }
 
 /**
@@ -647,38 +780,7 @@ static void devres_group_free(struct devres_node *node)
  */
 void *devres_open_group(struct device *dev, void *id, gfp_t gfp)
 {
-	struct devres_group *__safec_nullable grp;
-
-	grp = kmalloc_obj(*grp, gfp);
-	if (unlikely(!grp))
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
-#else
-		return NULL;
-#endif
-
-	devres_node_init(&grp->node[0], &group_open_release, devres_group_free);
-#ifdef __SAFE_C__
-	__unsafe {
-		devres_node_init(&grp->node[1], &group_close_release,
-				 __unsafe_forge_single(dr_node_free_t, 0));
-	}
-#else
-	devres_node_init(&grp->node[1], &group_close_release, NULL);
-#endif
-	devres_set_node_dbginfo(&grp->node[0], "grp<", 0);
-	devres_set_node_dbginfo(&grp->node[1], "grp>", 0);
-	__unsafe {
-		grp->id = grp;
-	}
-	if (id)
-		grp->id = id;
-	grp->color = 0;
-
-	devres_node_add(dev, &grp->node[0]);
-	return grp->id;
+	return devres_open_group_impl(dev, id, gfp);
 }
 EXPORT_SYMBOL_GPL(devres_open_group);
 
@@ -686,7 +788,7 @@ EXPORT_SYMBOL_GPL(devres_open_group);
  * Find devres group with ID @id.  If @id is NULL, look for the latest open
  * group.
  */
-static struct devres_group *__safec_nullable find_group(struct device *dev, void *id)
+__unsafe static struct devres_group *__safec_nullable find_group(struct device *dev, void *id)
 {
 	struct devres_node *node;
 
@@ -708,6 +810,17 @@ static struct devres_group *__safec_nullable find_group(struct device *dev, void
 	return NULL;
 }
 
+__unsafe static __always_inline bool
+devres_close_group_locked(struct device *dev, void *id)
+{
+	struct devres_group *__safec_nullable grp = find_group(dev, id);
+
+	if (!grp)
+		return false;
+	add_dr(dev, &grp->node[1]);
+	return true;
+}
+
 /**
  * devres_close_group - Close a devres group
  * @dev: Device to close devres group for
@@ -718,27 +831,18 @@ static struct devres_group *__safec_nullable find_group(struct device *dev, void
  */
 void devres_close_group(struct device *dev, void *id)
 {
-	struct devres_group *__safec_nullable grp;
+	unsigned long flags;
+	bool closed;
 
-	guard(spinlock_irqsave)(&dev->devres_lock);
-	grp = find_group(dev, id);
-	if (grp)
-		add_dr(dev, &grp->node[1]);
-	else
-		WARN_ON(1);
+	spin_lock_irqsave(&dev->devres_lock, flags);
+	closed = devres_close_group_locked(dev, id);
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
+	WARN_ON(!closed);
 }
 EXPORT_SYMBOL_GPL(devres_close_group);
 
-/**
- * devres_remove_group - Remove a devres group
- * @dev: Device to remove group for
- * @id: ID of target group, can be NULL
- *
- * Remove the group identified by @id.  If @id is NULL, the latest
- * open group is selected.  Note that removing a group doesn't affect
- * any other resources.
- */
-void devres_remove_group(struct device *dev, void *id)
+__unsafe static __always_inline void
+__devres_remove_group(struct device *dev, void *id)
 {
 	struct devres_group *__safec_nullable grp;
 	unsigned long flags;
@@ -755,10 +859,43 @@ void devres_remove_group(struct device *dev, void *id)
 
 	spin_unlock_irqrestore(&dev->devres_lock, flags);
 
-	if (grp)
-		kfree(grp);
+	kfree(grp);
+}
+
+/**
+ * devres_remove_group - Remove a devres group
+ * @dev: Device to remove group for
+ * @id: ID of target group, can be NULL
+ *
+ * Remove the group identified by @id.  If @id is NULL, the latest
+ * open group is selected.  Note that removing a group doesn't affect
+ * any other resources.
+ */
+void devres_remove_group(struct device *dev, void *id)
+{
+	__devres_remove_group(dev, id);
 }
 EXPORT_SYMBOL_GPL(devres_remove_group);
+
+__unsafe static __always_inline int
+devres_remove_group_nodes(struct device *dev, void *id, struct list_head *todo)
+{
+	struct devres_group *__safec_nullable grp;
+
+	grp = find_group(dev, id);
+	if (grp) {
+		struct list_head *first = &grp->node[0].entry;
+		struct list_head *end = &dev->devres_head;
+
+		if (!list_empty(&grp->node[1].entry))
+			end = grp->node[1].entry.next;
+
+		return remove_nodes(dev, first, end, todo);
+	}
+	if (!list_empty(&dev->devres_head))
+		WARN_ON(1);
+	return 0;
+}
 
 /**
  * devres_release_group - Release resources in a devres group
@@ -774,30 +911,12 @@ EXPORT_SYMBOL_GPL(devres_remove_group);
  */
 int devres_release_group(struct device *dev, void *id)
 {
-	struct devres_group *__safec_nullable grp;
 	unsigned long flags;
 	LIST_HEAD(todo);
-	int cnt = 0;
+	int cnt;
 
 	spin_lock_irqsave(&dev->devres_lock, flags);
-	grp = find_group(dev, id);
-	if (grp) {
-		struct list_head *first = &grp->node[0].entry;
-		struct list_head *end = &dev->devres_head;
-
-		if (!list_empty(&grp->node[1].entry))
-			end = grp->node[1].entry.next;
-
-		cnt = remove_nodes(dev, first, end, &todo);
-	} else if (list_empty(&dev->devres_head)) {
-		/*
-		 * dev is probably dying via devres_release_all(): groups
-		 * have already been removed and are on the process of
-		 * being released - don't touch and don't warn.
-		 */
-	} else {
-		WARN_ON(1);
-	}
+	cnt = devres_remove_group_nodes(dev, id, &todo);
 	spin_unlock_irqrestore(&dev->devres_lock, flags);
 
 	release_nodes(dev, &todo);
@@ -812,7 +931,7 @@ EXPORT_SYMBOL_GPL(devres_release_group);
  */
 
 struct action_devres {
-	void *data;
+	void *_Unchecked data;
 	void (*action)(void *);
 };
 
@@ -827,31 +946,22 @@ static int devm_action_match(struct devres_action *devres, struct action_devres 
 	       devres->action.data == target->data;
 }
 
-static void devm_action_release(struct device *dev, struct devres_node *node)
+__unsafe static void devm_action_release(struct device *dev, struct devres_node *node)
 {
 	struct devres_action *devres = container_of(node, struct devres_action, node);
 
 	devres->action.action(devres->action.data);
 }
 
-static void devm_action_free(struct devres_node *node)
+__unsafe static void devm_action_free(struct devres_node *node)
 {
 	struct devres_action *action = container_of(node, struct devres_action, node);
 
 	kfree(action);
 }
 
-/**
- * __devm_add_action() - add a custom action to list of managed resources
- * @dev: Device that owns the action
- * @action: Function that should be called
- * @data: Pointer to data passed to @action implementation
- * @name: Name of the resource (for debugging purposes)
- *
- * This adds a custom action to the list of managed resources so that
- * it gets executed as part of standard resource unwinding.
- */
-int __devm_add_action(struct device *dev, void (*action)(void *), void *data, const char *name)
+__unsafe static __always_inline int
+__devm_add_action_impl(struct device *dev, void (*action)(void *), void *data, const char *name)
 {
 	struct devres_action *devres;
 
@@ -868,11 +978,25 @@ int __devm_add_action(struct device *dev, void (*action)(void *), void *data, co
 	devres_node_add(dev, &devres->node);
 	return 0;
 }
+
+/**
+ * __devm_add_action() - add a custom action to list of managed resources
+ * @dev: Device that owns the action
+ * @action: Function that should be called
+ * @data: Pointer to data passed to @action implementation
+ * @name: Name of the resource (for debugging purposes)
+ *
+ * This adds a custom action to the list of managed resources so that
+ * it gets executed as part of standard resource unwinding.
+ */
+int __devm_add_action(struct device *dev, void (*action)(void *), void *data, const char *name)
+{
+	return __devm_add_action_impl(dev, action, data, name);
+}
 EXPORT_SYMBOL_GPL(__devm_add_action);
 
-static struct devres_action *__safec_nullable devres_action_find(struct device *dev,
-						void (*action)(void *),
-						void *data)
+__unsafe static struct devres_action *__safec_nullable
+devres_action_find(struct device *dev, void (*action)(void *), void *data)
 {
 	struct devres_node *node;
 	struct action_devres target = {
@@ -894,31 +1018,42 @@ static struct devres_action *__safec_nullable devres_action_find(struct device *
 
 bool devm_is_action_added(struct device *dev, void (*action)(void *), void *data)
 {
-	guard(spinlock_irqsave)(&dev->devres_lock);
+	unsigned long flags;
+	bool found;
 
-	return !!devres_action_find(dev, action, data);
+	spin_lock_irqsave(&dev->devres_lock, flags);
+	found = !!devres_action_find(dev, action, data);
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
+
+	return found;
 }
 EXPORT_SYMBOL_GPL(devm_is_action_added);
 
-static struct devres_action *remove_action(struct device *dev,
-					   void (*action)(void *),
-					   void *data)
+__unsafe static __always_inline int
+__devm_remove_action(struct device *dev, void (*action)(void *), void *data,
+		     bool release, bool warn)
 {
 	struct devres_action *__safec_nullable dr;
+	unsigned long flags;
 
-	guard(spinlock_irqsave)(&dev->devres_lock);
-
+	spin_lock_irqsave(&dev->devres_lock, flags);
 	dr = devres_action_find(dev, action, data);
-	if (!dr)
-		__unsafe {
-			return __unsafe_forge_single(struct devres_action *,
-						     ERR_PTR(-ENOENT));
-		}
+	if (dr) {
+		list_del_init(&dr->node.entry);
+		devres_log(dev, &dr->node, "REM");
+	}
+	spin_unlock_irqrestore(&dev->devres_lock, flags);
 
-	list_del_init(&dr->node.entry);
-	devres_log(dev, &dr->node, "REM");
+	if (!dr) {
+		WARN_ON(warn);
+		return -ENOENT;
+	}
 
-	return dr;
+	if (release)
+		dr->action.action(dr->action.data);
+	kfree(dr);
+
+	return 0;
 }
 
 /**
@@ -945,15 +1080,7 @@ int devm_remove_action_nowarn(struct device *dev,
 			      void (*action)(void *),
 			      void *data)
 {
-	struct devres_action *dr;
-
-	dr = remove_action(dev, action, data);
-	if (IS_ERR(dr))
-		return PTR_ERR(dr);
-
-	kfree(dr);
-
-	return 0;
+	return __devm_remove_action(dev, action, data, false, false);
 }
 EXPORT_SYMBOL_GPL(devm_remove_action_nowarn);
 
@@ -969,15 +1096,7 @@ EXPORT_SYMBOL_GPL(devm_remove_action_nowarn);
  */
 void devm_release_action(struct device *dev, void (*action)(void *), void *data)
 {
-	struct devres_action *dr;
-
-	dr = remove_action(dev, action, data);
-	if (WARN_ON(IS_ERR(dr)))
-		return;
-
-	dr->action.action(dr->action.data);
-
-	kfree(dr);
+	__devm_remove_action(dev, action, data, true, true);
 }
 EXPORT_SYMBOL_GPL(devm_release_action);
 
@@ -1007,27 +1126,17 @@ static int devm_kmalloc_match(struct device *dev, void *res, void *data)
  * RETURNS:
  * Pointer to allocated memory on success, NULL on failure.
  */
-void *devm_kmalloc(struct device *dev, size_t size, gfp_t gfp)
+__unsafe void *devm_kmalloc(struct device *dev, size_t size, gfp_t gfp)
 {
 	struct devres *__safec_nullable dr;
 
 	if (unlikely(!size))
-		__unsafe {
-			return __unsafe_forge_bidi_indexable(void *,
-							     ZERO_SIZE_PTR,
-							     size);
-		}
+		return devres_zero_ptr(dev, size);
 
 	/* use raw alloc_dr for kmalloc caller tracing */
 	dr = alloc_dr(devm_kmalloc_release, size, gfp, dev_to_node(dev));
 	if (unlikely(!dr))
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
-#else
-		return NULL;
-#endif
+		return devres_null_ptr(dev);
 
 	/*
 	 * This is named devm_kzalloc_release for historical reasons
@@ -1035,14 +1144,7 @@ void *devm_kmalloc(struct device *dev, size_t size, gfp_t gfp)
 	 */
 	devres_set_node_dbginfo(&dr->node, "devm_kzalloc_release", size);
 	devres_add(dev, dr_data_ptr(dr));
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *, dr_data_ptr(dr),
-						     size);
-	}
-#else
-	return dr->data;
-#endif
+	return devres_ptr_slice(dr_data_ptr(dr), size);
 }
 EXPORT_SYMBOL_GPL(devm_kmalloc);
 
@@ -1062,7 +1164,7 @@ EXPORT_SYMBOL_GPL(devm_kmalloc);
  * resources when new_size is zero). The contents of the memory are preserved
  * up to the lesser of new and old sizes.
  */
-void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
+__unsafe void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
 {
 	size_t total_new_size, total_old_size;
 	struct devres *__safec_nullable old_dr, *__safec_nullable new_dr;
@@ -1070,11 +1172,7 @@ void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
 
 	if (unlikely(!new_size)) {
 		devm_kfree(dev, ptr);
-		__unsafe {
-			return __unsafe_forge_bidi_indexable(void *,
-							     ZERO_SIZE_PTR,
-							     new_size);
-		}
+		return devres_zero_ptr(dev, new_size);
 	}
 
 	if (unlikely(ZERO_OR_NULL_PTR(ptr)))
@@ -1085,33 +1183,15 @@ void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
 		 * We cannot reliably realloc a const string returned by
 		 * devm_kstrdup_const().
 		 */
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
-#else
-		return NULL;
-#endif
+		return devres_null_ptr(dev);
 
 	if (!check_dr_size(new_size, &total_new_size))
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
-#else
-		return NULL;
-#endif
+		return devres_null_ptr(dev);
 
-	total_old_size = ksize(container_of(ptr, struct devres, data));
+	total_old_size = ksize(res_to_dr(ptr));
 	if (total_old_size == 0) {
 		WARN(1, "Pointer doesn't point to dynamically allocated memory.");
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
-#else
-		return NULL;
-#endif
+		return devres_null_ptr(dev);
 	}
 
 	/*
@@ -1119,10 +1199,7 @@ void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
 	 * allocated previously - just return the same pointer.
 	 */
 	if (total_new_size <= total_old_size)
-		__unsafe {
-			return __unsafe_forge_bidi_indexable(void *, ptr,
-							     new_size);
-		}
+		return devres_ptr_slice(ptr, new_size);
 
 	/*
 	 * Otherwise: allocate new, larger chunk. We need to allocate before
@@ -1134,13 +1211,7 @@ void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
 	new_dr = alloc_dr(devm_kmalloc_release,
 			  new_size, gfp, dev_to_node(dev));
 	if (!new_dr)
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
-#else
-		return NULL;
-#endif
+		return devres_null_ptr(dev);
 
 	devres_set_node_dbginfo(&new_dr->node, "devm_krealloc_release", new_size);
 
@@ -1155,13 +1226,7 @@ void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
 		spin_unlock_irqrestore(&dev->devres_lock, flags);
 		free_dr(new_dr);
 		WARN(1, "Memory chunk not managed or managed by a different device.");
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
-#else
-		return NULL;
-#endif
+		return devres_null_ptr(dev);
 	}
 
 	replace_dr(dev, &old_dr->node, &new_dr->node);
@@ -1172,24 +1237,13 @@ void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
 	 * We can copy the memory contents after releasing the lock as we're
 	 * no longer modifying the list links.
 	 */
-#ifdef __SAFE_C__
 	{
 		size_t copy_len = total_old_size - offsetof(struct devres, data);
 
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *,
-							     dr_data_ptr(new_dr),
-							     copy_len),
-			       __unsafe_forge_bidi_indexable(const void *,
-							     dr_data_ptr(old_dr),
-							     copy_len),
-			       copy_len);
-		}
+		memcpy(devres_ptr_slice(dr_data_ptr(new_dr), copy_len),
+		       devres_ptr_slice(dr_data_ptr(old_dr), copy_len),
+		       copy_len);
 	}
-#else
-	memcpy(new_dr->data, old_dr->data,
-	       total_old_size - offsetof(struct devres, data));
-#endif
 	/*
 	 * Same for releasing the old devres - it's now been removed from the
 	 * list. This is also the reason why we must not use devm_kfree() - the
@@ -1197,15 +1251,7 @@ void *devm_krealloc(struct device *dev, void *ptr, size_t new_size, gfp_t gfp)
 	 */
 	free_dr(old_dr);
 
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *,
-						     dr_data_ptr(new_dr),
-						     new_size);
-	}
-#else
-	return new_dr->data;
-#endif
+	return devres_ptr_slice(dr_data_ptr(new_dr), new_size);
 }
 EXPORT_SYMBOL_GPL(devm_krealloc);
 
@@ -1219,31 +1265,25 @@ EXPORT_SYMBOL_GPL(devm_krealloc);
  * RETURNS:
  * Pointer to allocated string on success, NULL on failure.
  */
+static __always_inline char *
+devm_kstrdup_impl(struct device *dev, const char *s, gfp_t gfp)
+{
+	size_t len;
+
+	if (!s)
+		return devres_cstr_null_ptr(dev);
+
+	len = strlen(s) + 1;
+	__unsafe {
+		return devm_kmemdup(dev,
+				    devres_ptr_slice((void *)s, len),
+				    len, gfp);
+	}
+}
+
 char *devm_kstrdup(struct device *dev, const char *s, gfp_t gfp)
 {
-	if (!s)
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(char *, 0);
-		}
-#else
-		return NULL;
-#endif
-
-#ifdef __SAFE_C__
-	{
-		size_t len = strlen(s) + 1;
-
-		__unsafe {
-			return devm_kmemdup(dev,
-					    __unsafe_forge_bidi_indexable(const void *,
-									  s, len),
-					    len, gfp);
-		}
-	}
-#else
-	return devm_kmemdup(dev, s, strlen(s) + 1, gfp);
-#endif
+	return devm_kstrdup_impl(dev, s, gfp);
 }
 EXPORT_SYMBOL_GPL(devm_kstrdup);
 
@@ -1260,15 +1300,22 @@ EXPORT_SYMBOL_GPL(devm_kstrdup);
  * Source string if it is in .rodata section otherwise it falls back to
  * devm_kstrdup.
  */
-const char *devm_kstrdup_const(struct device *dev, const char *s, gfp_t gfp)
+__unsafe static __always_inline const char *
+devm_forge_cstr(char *p)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_null_terminated(const char *, p);
+#else
+	return p;
+#endif
+}
+
+__unsafe const char *devm_kstrdup_const(struct device *dev, const char *s, gfp_t gfp)
 {
 	if (is_kernel_rodata((unsigned long)s))
 		return s;
 
-	__unsafe {
-		return __unsafe_forge_null_terminated(const char *,
-						      devm_kstrdup(dev, s, gfp));
-	}
+	return devm_forge_cstr(devm_kstrdup(dev, s, gfp));
 }
 EXPORT_SYMBOL_GPL(devm_kstrdup_const);
 
@@ -1283,34 +1330,30 @@ EXPORT_SYMBOL_GPL(devm_kstrdup_const);
  * RETURNS:
  * Pointer to allocated string on success, NULL on failure.
  */
-char *devm_kvasprintf(struct device *dev, gfp_t gfp, const char *fmt,
-		      va_list ap)
+__unsafe static __always_inline char *
+devm_kvasprintf_impl(struct device *dev, gfp_t gfp, const char *fmt, va_list ap)
 {
 	unsigned int len;
 	char *p;
 	va_list aq;
 
 	va_copy(aq, ap);
-	__unsafe {
-		len = vsnprintf(NULL, 0, fmt, aq);
-	}
+	len = vsnprintf(NULL, 0, fmt, aq);
 	va_end(aq);
 
-	p = devm_kmalloc(dev, len+1, gfp);
+	p = devm_kmalloc(dev, len + 1, gfp);
 	if (!p)
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(char *, 0);
-		}
-#else
-		return NULL;
-#endif
+		return devres_null_ptr(dev);
 
-	vsnprintf(p, len+1, fmt, ap);
+	vsnprintf(p, len + 1, fmt, ap);
 
-	__unsafe {
-		return __unsafe_forge_single(char *, p);
-	}
+	return p;
+}
+
+char *devm_kvasprintf(struct device *dev, gfp_t gfp, const char *fmt,
+		      va_list ap)
+{
+	return devm_kvasprintf_impl(dev, gfp, fmt, ap);
 }
 EXPORT_SYMBOL(devm_kvasprintf);
 
@@ -1325,7 +1368,7 @@ EXPORT_SYMBOL(devm_kvasprintf);
  * RETURNS:
  * Pointer to allocated string on success, NULL on failure.
  */
-char *devm_kasprintf(struct device *dev, gfp_t gfp, const char *fmt, ...)
+__unsafe char *devm_kasprintf(struct device *dev, gfp_t gfp, const char *fmt, ...)
 {
 	va_list ap;
 	char *__single p;
@@ -1345,7 +1388,8 @@ EXPORT_SYMBOL_GPL(devm_kasprintf);
  *
  * Free memory allocated with devm_kmalloc().
  */
-void devm_kfree(struct device *dev, const void *p)
+__unsafe static __always_inline void
+devm_kfree_impl(struct device *dev, const void *p)
 {
 	int rc;
 
@@ -1356,11 +1400,14 @@ void devm_kfree(struct device *dev, const void *p)
 	if (unlikely(is_kernel_rodata((unsigned long)p) || ZERO_OR_NULL_PTR(p)))
 		return;
 
-	__unsafe {
-		rc = devres_destroy(dev, devm_kmalloc_release,
-				    devm_kmalloc_match, (void *)p);
-	}
+	rc = devres_destroy(dev, devm_kmalloc_release,
+			    devm_kmalloc_match, (void *)p);
 	WARN_ON(rc);
+}
+
+void devm_kfree(struct device *dev, const void *p)
+{
+	devm_kfree_impl(dev, p);
 }
 EXPORT_SYMBOL_GPL(devm_kfree);
 
@@ -1373,22 +1420,17 @@ EXPORT_SYMBOL_GPL(devm_kfree);
  *
  * Duplicate region of a memory using resource managed kmalloc
  */
-void *devm_kmemdup(struct device *dev, const void *src, size_t len, gfp_t gfp)
+__unsafe void *devm_kmemdup(struct device *dev, const void *src, size_t len, gfp_t gfp)
 {
 	void *p;
 
 	p = devm_kmalloc(dev, len, gfp);
 	if (p)
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *, p, len),
-			       __unsafe_forge_bidi_indexable(const void *, src,
-							     len),
-			       len);
-		}
+		memcpy(devres_ptr_slice(p, len),
+		       devres_ptr_slice((void *)src, len),
+		       len);
 
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *, p, len);
-	}
+	return devres_ptr_slice(p, len);
 }
 EXPORT_SYMBOL_GPL(devm_kmemdup);
 
@@ -1403,7 +1445,7 @@ EXPORT_SYMBOL_GPL(devm_kmemdup);
  * Return: source address if it is in .rodata or the return value of kmemdup()
  * to which the function falls back otherwise.
  */
-const void *
+__unsafe const void *
 devm_kmemdup_const(struct device *dev, const void *src, size_t len, gfp_t gfp)
 {
 	if (is_kernel_rodata((unsigned long)src))
@@ -1418,37 +1460,44 @@ struct pages_devres {
 	unsigned int order;
 };
 
-static int devm_pages_match(struct device *dev, void *res, void *p)
+__unsafe static int devm_pages_match(struct device *dev, void *res, void *p)
 {
-#ifdef __SAFE_C__
-	struct pages_devres *__single devres;
-	struct pages_devres *__single target;
-
-	__unsafe {
-		devres = res;
-		target = p;
-	}
-#else
-	struct pages_devres *devres = res;
-	struct pages_devres *target = p;
-#endif
+	struct pages_devres *__single devres = res;
+	struct pages_devres *__single target = p;
 
 	return devres->addr == target->addr;
 }
 
-static void devm_pages_release(struct device *dev, void *res)
+__unsafe static void devm_pages_release(struct device *dev, void *res)
 {
-#ifdef __SAFE_C__
-	struct pages_devres *__single devres;
-
-	__unsafe {
-		devres = res;
-	}
-#else
-	struct pages_devres *devres = res;
-#endif
+	struct pages_devres *__single devres = res;
 
 	free_pages(devres->addr, devres->order);
+}
+
+__unsafe static __always_inline unsigned long
+devm_get_free_pages_impl(struct device *dev, gfp_t gfp_mask, unsigned int order)
+{
+	struct pages_devres *__single __safec_nullable devres;
+	unsigned long addr;
+
+	addr = __get_free_pages(gfp_mask, order);
+
+	if (unlikely(!addr))
+		return 0;
+
+	devres = devres_alloc(devm_pages_release,
+			      sizeof(struct pages_devres), GFP_KERNEL);
+	if (unlikely(!devres)) {
+		free_pages(addr, order);
+		return 0;
+	}
+
+	devres->addr = addr;
+	devres->order = order;
+
+	devres_add(dev, devres);
+	return addr;
 }
 
 /**
@@ -1467,28 +1516,7 @@ static void devm_pages_release(struct device *dev, void *res)
 unsigned long devm_get_free_pages(struct device *dev,
 				  gfp_t gfp_mask, unsigned int order)
 {
-	struct pages_devres *__single __safec_nullable devres;
-	unsigned long addr;
-
-	addr = __get_free_pages(gfp_mask, order);
-
-	if (unlikely(!addr))
-		return 0;
-
-	__unsafe {
-		devres = devres_alloc(devm_pages_release,
-				      sizeof(struct pages_devres), GFP_KERNEL);
-	}
-	if (unlikely(!devres)) {
-		free_pages(addr, order);
-		return 0;
-	}
-
-	devres->addr = addr;
-	devres->order = order;
-
-	devres_add(dev, devres);
-	return addr;
+	return devm_get_free_pages_impl(dev, gfp_mask, order);
 }
 EXPORT_SYMBOL_GPL(devm_get_free_pages);
 
@@ -1509,20 +1537,43 @@ void devm_free_pages(struct device *dev, unsigned long addr)
 }
 EXPORT_SYMBOL_GPL(devm_free_pages);
 
-static void devm_percpu_release(struct device *dev, void *pdata)
+__unsafe static void devm_percpu_release(struct device *dev, void *pdata)
+{
+	void __percpu *__single p = *(void __percpu *__single *__single)pdata;
+
+	free_percpu(p);
+}
+
+__unsafe static __always_inline void __percpu *
+devm_percpu_null(struct device *dev)
 {
 #ifdef __SAFE_C__
-	void __percpu *__single p;
-
-	__unsafe {
-		p = *(void __percpu *__single *__single)pdata;
-	}
+	return __unsafe_forge_single(void __percpu *, 0);
 #else
-	void __percpu *p;
-
-	p = *(void __percpu **)pdata;
+	return NULL;
 #endif
-	free_percpu(p);
+}
+
+__unsafe static __always_inline void __percpu *
+devm_alloc_percpu_impl(struct device *dev, size_t size, size_t align)
+{
+	void *__single __safec_nullable p;
+	void __percpu *__single __safec_nullable pcpu;
+
+	pcpu = __alloc_percpu(size, align);
+	if (!pcpu)
+		return devm_percpu_null(dev);
+
+	p = devres_alloc(devm_percpu_release, sizeof(void *), GFP_KERNEL);
+	if (!p) {
+		free_percpu(pcpu);
+		return devm_percpu_null(dev);
+	}
+
+	*(void __percpu *__single *__single)p = pcpu;
+	devres_add(dev, p);
+
+	return pcpu;
 }
 
 /**
@@ -1540,36 +1591,6 @@ static void devm_percpu_release(struct device *dev, void *pdata)
 void __percpu *__devm_alloc_percpu(struct device *dev, size_t size,
 		size_t align)
 {
-	void *__single __safec_nullable p;
-	void __percpu *__single __safec_nullable pcpu;
-
-	pcpu = __alloc_percpu(size, align);
-	if (!pcpu)
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void __percpu *, 0);
-		}
-#else
-		return NULL;
-#endif
-
-	p = devres_alloc(devm_percpu_release, sizeof(void *), GFP_KERNEL);
-	if (!p) {
-		free_percpu(pcpu);
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void __percpu *, 0);
-		}
-#else
-		return NULL;
-#endif
-	}
-
-	__unsafe {
-		*(void __percpu *__single *__single)p = pcpu;
-		devres_add(dev, p);
-	}
-
-	return pcpu;
+	return devm_alloc_percpu_impl(dev, size, align);
 }
 EXPORT_SYMBOL_GPL(__devm_alloc_percpu);

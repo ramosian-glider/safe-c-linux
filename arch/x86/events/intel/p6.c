@@ -127,7 +127,7 @@ static u64 p6_pmu_event_map(int hw_event)
  */
 #define P6_NOP_EVENT			0x0000002EULL
 
-static struct event_constraint p6_event_constraints[] =
+__unsafe static struct event_constraint p6_event_constraints[] =
 {
 	INTEL_EVENT_CONSTRAINT(0xc1, 0x1),	/* FLOPS */
 	INTEL_EVENT_CONSTRAINT(0x10, 0x1),	/* FP_COMP_OPS_EXE */
@@ -191,14 +191,18 @@ PMU_FORMAT_ATTR(pc,	"config:19"	);
 PMU_FORMAT_ATTR(inv,	"config:23"	);
 PMU_FORMAT_ATTR(cmask,	"config:24-31"	);
 
-static struct attribute *intel_p6_formats_attr[] = {
-	&format_attr_event.attr,
-	&format_attr_umask.attr,
-	&format_attr_edge.attr,
-	&format_attr_pc.attr,
-	&format_attr_inv.attr,
-	&format_attr_cmask.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked attrs[7];
+} intel_p6_formats_attr = {
+	{
+		&format_attr_event.attr,
+		&format_attr_umask.attr,
+		&format_attr_edge.attr,
+		&format_attr_pc.attr,
+		&format_attr_inv.attr,
+		&format_attr_cmask.attr,
+		NULL,
+	}
 };
 
 static __initconst const struct x86_pmu p6_pmu = {
@@ -230,7 +234,7 @@ static __initconst const struct x86_pmu p6_pmu = {
 	.get_event_constraints	= x86_get_event_constraints,
 	.event_constraints	= p6_event_constraints,
 
-	.format_attrs		= intel_p6_formats_attr,
+	.format_attrs		= intel_p6_formats_attr.attrs,
 	.events_sysfs_show	= intel_event_sysfs_show,
 
 };
@@ -249,7 +253,7 @@ static __init void p6_pmu_rdpmc_quirk(void)
 
 __init int p6_pmu_init(void)
 {
-	x86_pmu = p6_pmu;
+	__unsafe { x86_pmu = p6_pmu; }
 
 	if (boot_cpu_data.x86_vfm == INTEL_PENTIUM_PRO)
 		x86_add_quirk(p6_pmu_rdpmc_quirk);

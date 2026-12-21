@@ -31,10 +31,10 @@
 #endif
 
 #define KERNEL_ATTR_RO(_name) \
-static struct kobj_attribute _name##_attr = __ATTR_RO(_name)
+__unsafe static struct kobj_attribute _name##_attr = __ATTR_RO(_name)
 
 #define KERNEL_ATTR_RW(_name) \
-static struct kobj_attribute _name##_attr = __ATTR_RW(_name)
+__unsafe static struct kobj_attribute _name##_attr = __ATTR_RW(_name)
 
 /* current uevent sequence number */
 static ssize_t uevent_seqnum_show(struct kobject *kobj,
@@ -184,40 +184,49 @@ extern const void __start_notes;
 extern const void __stop_notes;
 #define	notes_size (&__stop_notes - &__start_notes)
 
-static __ro_after_init BIN_ATTR_SIMPLE_RO(notes);
+__unsafe static __ro_after_init BIN_ATTR_SIMPLE_RO(notes);
 
 struct kobject *__safec_nullable kernel_kobj;
 EXPORT_SYMBOL_GPL(kernel_kobj);
 
-static struct attribute * kernel_attrs[] = {
-	&fscaps_attr.attr,
-	&uevent_seqnum_attr.attr,
-	&cpu_byteorder_attr.attr,
-	&address_bits_attr.attr,
+static const struct {
+	struct attribute *_Unchecked attrs[10];
+} kernel_attrs_box = {
+	{
+		&fscaps_attr.attr,
+		&uevent_seqnum_attr.attr,
+		&cpu_byteorder_attr.attr,
+		&address_bits_attr.attr,
 #ifdef CONFIG_UEVENT_HELPER
-	&uevent_helper_attr.attr,
+		&uevent_helper_attr.attr,
 #endif
 #ifdef CONFIG_PROFILING
-	&profiling_attr.attr,
+		&profiling_attr.attr,
 #endif
 #ifdef CONFIG_VMCORE_INFO
-	&vmcoreinfo_attr.attr,
+		&vmcoreinfo_attr.attr,
 #endif
 #ifndef CONFIG_TINY_RCU
-	&rcu_expedited_attr.attr,
-	&rcu_normal_attr.attr,
+		&rcu_expedited_attr.attr,
+		&rcu_normal_attr.attr,
 #endif
-	NULL
+		NULL
+	}
 };
 
-static const struct attribute_group kernel_attr_group = {
-	.attrs = kernel_attrs,
-};
+__unsafe static struct attribute_group kernel_attr_group __ro_after_init;
+
+__unsafe static inline void kernel_bind_attrs(void)
+{
+	kernel_attr_group.attrs =
+		(struct attribute **)kernel_attrs_box.attrs;
+}
 
 void __init ksysfs_init(void)
 {
 	int error;
 
+	kernel_bind_attrs();
 	kernel_kobj = kobject_create_and_add("kernel", NULL);
 	if (!kernel_kobj) {
 		error = -ENOMEM;

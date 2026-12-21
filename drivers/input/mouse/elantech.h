@@ -167,7 +167,7 @@ struct elantech_device_info {
 };
 
 struct elantech_data {
-	struct input_dev *tp_dev;	/* Relative device for trackpoint */
+	struct input_dev *_Unchecked __safec_nullable tp_dev;	/* Relative device for trackpoint */
 	char tp_phys[32];
 	unsigned char reg_07;
 	unsigned char reg_10;

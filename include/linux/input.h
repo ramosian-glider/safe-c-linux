@@ -139,9 +139,9 @@ enum input_clock_type {
  *	input core.
  */
 struct input_dev {
-	const char *__safec_nullable name;
-	const char *__safec_nullable phys;
-	const char *__safec_nullable uniq;
+	const char *_Unchecked __safec_nullable name;
+	const char *_Unchecked __safec_nullable phys;
+	const char *_Unchecked __safec_nullable uniq;
 	struct input_id id;
 
 	unsigned long propbit[BITS_TO_LONGS(INPUT_PROP_CNT)];
@@ -160,7 +160,7 @@ struct input_dev {
 
 	unsigned int keycodemax;
 	unsigned int keycodesize;
-	void *__safec_nullable keycode;
+	void *_Unchecked __safec_nullable keycode;
 
 	int (*__safec_nullable setkeycode)(struct input_dev *dev,
 			  const struct input_keymap_entry *ke,
@@ -168,18 +168,18 @@ struct input_dev {
 	int (*__safec_nullable getkeycode)(struct input_dev *dev,
 			  struct input_keymap_entry *ke);
 
-	struct ff_device *__safec_nullable ff;
+	struct ff_device *_Unchecked __safec_nullable ff;
 
-	struct input_dev_poller *__safec_nullable poller;
+	struct input_dev_poller *_Unchecked __safec_nullable poller;
 
 	unsigned int repeat_key;
 	struct timer_list timer;
 
 	int rep[REP_CNT];
 
-	struct input_mt *__safec_nullable mt;
+	struct input_mt *_Unchecked __safec_nullable mt;
 
-	struct input_absinfo *__safec_counted_by_or_null(ABS_CNT) __safec_nullable absinfo;
+	struct input_absinfo *_Unchecked __safec_counted_by_or_null(ABS_CNT) __safec_nullable absinfo;
 
 	unsigned long key[BITS_TO_LONGS(KEY_CNT)];
 	unsigned long led[BITS_TO_LONGS(LED_CNT)];
@@ -191,7 +191,7 @@ struct input_dev {
 	int (*__safec_nullable flush)(struct input_dev *dev, struct file *file);
 	int (*__safec_nullable event)(struct input_dev *dev, unsigned int type, unsigned int code, int value);
 
-	struct input_handle __rcu *grab;
+	struct input_handle __rcu *_Unchecked __safec_nullable grab;
 
 	spinlock_t event_lock;
 	struct mutex mutex;
@@ -206,7 +206,7 @@ struct input_dev {
 
 	unsigned int num_vals;
 	unsigned int max_vals;
-	struct input_value *__safec_nullable vals;
+	struct input_value *_Unchecked __safec_nullable vals;
 
 	bool devres_managed;
 
@@ -320,7 +320,7 @@ struct input_handle;
  */
 struct input_handler {
 
-	void *__safec_nullable private;
+	void *_Unchecked __safec_nullable private;
 
 	void (*__safec_nullable event)(struct input_handle *handle, unsigned int type, unsigned int code, int value);
 	unsigned int (*__safec_nullable events)(struct input_handle *handle,
@@ -334,9 +334,9 @@ struct input_handler {
 	bool passive_observer;
 	bool legacy_minors;
 	int minor;
-	const char *name;
+	const char *_Unchecked name;
 
-	const struct input_device_id *__safec_nullable id_table;
+	const struct input_device_id *_Unchecked __safec_nullable id_table;
 
 	struct list_head	h_list;
 	struct list_head	node;
@@ -360,13 +360,13 @@ struct input_handler {
  *	it gets events
  */
 struct input_handle {
-	void *__safec_nullable private;
+	void *_Unchecked __safec_nullable private;
 
 	int open;
-	const char *name;
+	const char *_Unchecked name;
 
-	struct input_dev *dev;
-	struct input_handler *handler;
+	struct input_dev *_Unchecked dev;
+	struct input_handler *_Unchecked handler;
 
 	unsigned int (*handle_events)(struct input_handle *handle,
 				      struct input_value *vals,
@@ -376,11 +376,11 @@ struct input_handle {
 	struct list_head	h_node;
 };
 
-struct input_dev *__safec_nullable __must_check input_allocate_device(void);
+struct input_dev *_Owned __safec_nullable __must_check input_allocate_device(void);
 struct input_dev *__safec_nullable __must_check devm_input_allocate_device(struct device *);
-void input_free_device(struct input_dev *__safec_nullable dev);
+void input_free_device(struct input_dev *_Owned __safec_nullable dev);
 
-static inline struct input_dev *__safec_nullable input_get_device(struct input_dev *__safec_nullable dev)
+__unsafe static inline struct input_dev *__safec_nullable input_get_device(struct input_dev *__safec_nullable dev)
 {
 	return dev ? to_input_dev(get_device(&dev->dev)) : NULL;
 }
@@ -391,12 +391,12 @@ static inline void input_put_device(struct input_dev *__safec_nullable dev)
 		put_device(&dev->dev);
 }
 
-static inline void *input_get_drvdata(struct input_dev *dev)
+__unsafe static inline void *input_get_drvdata(struct input_dev *dev)
 {
 	return dev_get_drvdata(&dev->dev);
 }
 
-static inline void input_set_drvdata(struct input_dev *dev, void *data)
+__unsafe static inline void input_set_drvdata(struct input_dev *dev, void *data)
 {
 	dev_set_drvdata(&dev->dev, data);
 }
@@ -502,10 +502,16 @@ void input_copy_abs(struct input_dev *dst, unsigned int dst_axis,
 static inline int input_abs_get_##_suffix(struct input_dev *dev,	\
 					  unsigned int axis)		\
 {									\
-	return dev->absinfo ? dev->absinfo[axis]._item : 0;		\
+	int ret = 0;							\
+									\
+	__unsafe {							\
+		if (dev->absinfo)					\
+			ret = dev->absinfo[axis]._item;			\
+	}								\
+	return ret;							\
 }									\
 									\
-static inline void input_abs_set_##_suffix(struct input_dev *dev,	\
+__unsafe static inline void input_abs_set_##_suffix(struct input_dev *dev,	\
 					   unsigned int axis, int val)	\
 {									\
 	input_alloc_absinfo(dev);					\
@@ -569,7 +575,7 @@ extern const struct class input_class;
  */
 struct ff_device {
 	int (*upload)(struct input_dev *dev, struct ff_effect *effect,
-		      struct ff_effect *old);
+		      struct ff_effect *__safec_nullable old);
 	int (*erase)(struct input_dev *dev, int effect_id);
 
 	int (*playback)(struct input_dev *dev, int effect_id, int value);
@@ -578,15 +584,15 @@ struct ff_device {
 
 	void (*destroy)(struct ff_device *);
 
-	void *private;
+	void *_Unchecked __safec_nullable private;
 
 	unsigned long ffbit[BITS_TO_LONGS(FF_CNT)];
 
 	struct mutex mutex;
 
 	int max_effects;
-	struct ff_effect *effects;
-	struct file *effect_owners[] __counted_by(max_effects);
+	struct ff_effect *_Unchecked __safec_nullable effects;
+	struct file *_Unchecked __safec_nullable effect_owners[] __counted_by(max_effects);
 };
 
 int input_ff_create(struct input_dev *dev, unsigned int max_effects);

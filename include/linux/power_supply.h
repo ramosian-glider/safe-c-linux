@@ -240,38 +240,22 @@ enum power_supply_notifier_events {
 	PSY_EVENT_PROP_CHANGED,
 };
 
-union power_supply_propval {
-	int intval;
-	const char *strval;
-};
+union power_supply_propval;
 
 struct device_node;
 struct power_supply;
+struct power_supply_config;
 
-/* Run-time specific power supply configuration */
-struct power_supply_config {
-	struct fwnode_handle *fwnode;
-
-	/* Driver private data */
-	void *drv_data;
-
-	/* Device specific sysfs attributes */
-	const struct attribute_group **attr_grp;
-
-	char **supplied_to;
-	size_t num_supplicants;
-
-	bool no_wakeup_source;
-};
+/* struct power_supply_config moved below under safe_c legacy */
 
 /* Description of power supply */
 struct power_supply_desc {
-	const char *name;
+	const char *_Unchecked name;
 	enum power_supply_type type;
 	u32 charge_types;
 	u32 usb_types;
 	u32 load_switches;
-	const enum power_supply_property *properties;
+	const enum power_supply_property *_Unchecked __safec_nullable properties;
 	size_t num_properties;
 
 	/*
@@ -318,10 +302,10 @@ struct power_supply_desc {
 };
 
 struct power_supply_ext {
-	const char *const name;
+	const char *_Unchecked const name;
 	u8 charge_behaviours;
 	u32 charge_types;
-	const enum power_supply_property *properties;
+	const enum power_supply_property *_Unchecked __safec_nullable properties;
 	size_t num_properties;
 
 	int (*get_property)(struct power_supply *psy,
@@ -340,55 +324,7 @@ struct power_supply_ext {
 				     enum power_supply_property psp);
 };
 
-struct power_supply {
-	const struct power_supply_desc *desc;
-
-	char **supplied_to;
-	size_t num_supplicants;
-
-	char **supplied_from;
-	size_t num_supplies;
-
-	/* Driver private data */
-	void *drv_data;
-
-	/* private */
-	struct device dev;
-	struct work_struct changed_work;
-	struct delayed_work deferred_register_work;
-	spinlock_t changed_lock;
-	bool changed;
-	bool update_groups;
-	bool initialized;
-	bool removing;
-	atomic_t use_cnt;
-	struct power_supply_battery_info *battery_info;
-	/*
-	 * Held for read while ->external_power_changed() runs, and for write by
-	 * power_supply_unregister() when it publishes @removing, so that it
-	 * waits for an in-flight callback to finish. Without this a driver's
-	 * data, typically devm-allocated on its own device, can be freed while
-	 * the callback is still using it.
-	 * Must not be shared with extensions_sem: callbacks may read their own
-	 * properties, which takes that one for read.
-	 */
-	struct rw_semaphore epc_sem;
-	struct rw_semaphore extensions_sem; /* protects "extensions" */
-	struct list_head extensions;
-#ifdef CONFIG_THERMAL
-	struct thermal_zone_device *tzd;
-	struct thermal_cooling_device *tcd;
-#endif
-
-#ifdef CONFIG_LEDS_TRIGGERS
-	struct led_trigger *charging_or_full_trig;
-	struct led_trigger *online_trig;
-	struct led_trigger *charging_trig;
-	struct led_trigger *full_trig;
-	struct led_trigger *charging_blink_full_solid_trig;
-	struct led_trigger *charging_orange_full_green_trig;
-#endif
-};
+/* struct power_supply moved below under safe_c legacy */
 
 #define dev_to_psy(__dev)	container_of_const(__dev, struct power_supply, dev)
 
@@ -400,7 +336,7 @@ struct power_supply {
  */
 
 struct power_supply_info {
-	const char *name;
+	const char *_Unchecked name;
 	int technology;
 	int voltage_max_design;
 	int voltage_min_design;
@@ -811,7 +747,7 @@ struct power_supply_battery_info {
 	int overvoltage_limit_uv;
 	int constant_charge_current_max_ua;
 	int constant_charge_voltage_max_uv;
-	const struct power_supply_maintenance_charge_table *maintenance_charge;
+	const struct power_supply_maintenance_charge_table *_Unchecked __safec_nullable maintenance_charge;
 	int maintenance_charge_size;
 	int alert_low_temp_charge_current_ua;
 	int alert_low_temp_charge_voltage_uv;
@@ -826,13 +762,13 @@ struct power_supply_battery_info {
 	int temp_alert_max;
 	int temp_min;
 	int temp_max;
-	const struct power_supply_battery_ocv_table *ocv_table[POWER_SUPPLY_OCV_TEMP_MAX];
+	const struct power_supply_battery_ocv_table *_Unchecked __safec_nullable ocv_table[POWER_SUPPLY_OCV_TEMP_MAX];
 	int ocv_table_size[POWER_SUPPLY_OCV_TEMP_MAX];
-	const struct power_supply_resistance_temp_table *resist_table;
+	const struct power_supply_resistance_temp_table *_Unchecked __safec_nullable resist_table;
 	int resist_table_size;
-	const struct power_supply_vbat_ri_table *vbat2ri_discharging;
+	const struct power_supply_vbat_ri_table *_Unchecked __safec_nullable vbat2ri_discharging;
 	int vbat2ri_discharging_size;
-	const struct power_supply_vbat_ri_table *vbat2ri_charging;
+	const struct power_supply_vbat_ri_table *_Unchecked __safec_nullable vbat2ri_charging;
 	int vbat2ri_charging_size;
 	int bti_resistance_ohm;
 	int bti_resistance_tolerance;
@@ -842,9 +778,6 @@ struct power_supply_battery_info {
 extern int power_supply_reg_notifier(struct notifier_block *nb);
 extern void power_supply_unreg_notifier(struct notifier_block *nb);
 extern struct power_supply *__safec_nullable power_supply_get_by_name(const char *name);
-extern int __must_check power_supply_get_system_batteries(struct device *dev,
-							  struct power_supply **__safec_nullable *psys);
-extern void power_supply_put_system_batteries(struct power_supply **psys, int count);
 extern void power_supply_put(struct power_supply *psy);
 #else
 static inline int power_supply_reg_notifier(struct notifier_block *nb)
@@ -853,18 +786,6 @@ static inline void power_supply_unreg_notifier(struct notifier_block *nb) {}
 static inline void power_supply_put(struct power_supply *psy) {}
 static inline struct power_supply *__safec_nullable power_supply_get_by_name(const char *name)
 { return NULL; }
-static inline int __must_check power_supply_get_system_batteries(struct device *dev,
-								 struct power_supply **__safec_nullable *psys)
-{
-	if (psys)
-		*psys = NULL;
-	return 0;
-}
-
-static inline void power_supply_put_system_batteries(struct power_supply **psys,
-						     int count)
-{
-}
 #endif
 extern struct power_supply *power_supply_get_by_reference(struct fwnode_handle *fwnode,
 							  const char *property);
@@ -873,8 +794,6 @@ extern struct power_supply *devm_power_supply_get_by_reference(
 
 extern const enum power_supply_property power_supply_battery_info_properties[];
 extern const size_t power_supply_battery_info_properties_size;
-extern int power_supply_get_battery_info(struct power_supply *psy,
-					 struct power_supply_battery_info **info_out);
 extern void power_supply_put_battery_info(struct power_supply *psy,
 					  struct power_supply_battery_info *info);
 extern bool power_supply_battery_info_has_prop(struct power_supply_battery_info *info,
@@ -1077,5 +996,92 @@ static inline int power_supply_charge_types_parse(unsigned int available_types, 
 	return -EOPNOTSUPP;
 }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/* Run-time specific power supply configuration */
+struct power_supply_config {
+	struct fwnode_handle *fwnode;
+
+	/* Driver private data */
+	void *drv_data;
+
+	/* Device specific sysfs attributes */
+	const struct attribute_group **attr_grp;
+
+	char **supplied_to;
+	size_t num_supplicants;
+
+	bool no_wakeup_source;
+};
+
+struct power_supply {
+	const struct power_supply_desc *desc;
+
+	char **supplied_to;
+	size_t num_supplicants;
+
+	char **supplied_from;
+	size_t num_supplies;
+
+	/* Driver private data */
+	void *drv_data;
+
+	/* private */
+	struct device dev;
+	struct work_struct changed_work;
+	struct delayed_work deferred_register_work;
+	spinlock_t changed_lock;
+	bool changed;
+	bool update_groups;
+	bool initialized;
+	bool removing;
+	atomic_t use_cnt;
+	struct power_supply_battery_info *battery_info;
+	struct rw_semaphore epc_sem;
+	struct rw_semaphore extensions_sem; /* protects "extensions" */
+	struct list_head extensions;
+#ifdef CONFIG_THERMAL
+	struct thermal_zone_device *tzd;
+	struct thermal_cooling_device *tcd;
+#endif
+
+#ifdef CONFIG_LEDS_TRIGGERS
+	struct led_trigger *charging_or_full_trig;
+	struct led_trigger *online_trig;
+	struct led_trigger *charging_trig;
+	struct led_trigger *full_trig;
+	struct led_trigger *charging_blink_full_solid_trig;
+	struct led_trigger *charging_orange_full_green_trig;
+#endif
+};
+
+union power_supply_propval {
+	int intval;
+	const char *strval;
+};
+
+#if IS_ENABLED(CONFIG_POWER_SUPPLY)
+extern int __must_check power_supply_get_system_batteries(struct device *dev,
+							  struct power_supply **__safec_nullable *psys);
+extern void power_supply_put_system_batteries(struct power_supply **psys, int count);
+#else
+static inline int __must_check power_supply_get_system_batteries(struct device *dev,
+								 struct power_supply **__safec_nullable *psys)
+{
+	if (psys)
+		*psys = NULL;
+	return 0;
+}
+
+static inline void power_supply_put_system_batteries(struct power_supply **psys,
+						     int count)
+{
+}
+#endif
+extern int power_supply_get_battery_info(struct power_supply *psy,
+					 struct power_supply_battery_info **info_out);
 
 #endif /* __LINUX_POWER_SUPPLY_H__ */

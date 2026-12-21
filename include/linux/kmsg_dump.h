@@ -47,7 +47,7 @@ struct kmsg_dump_iter {
 
 struct kmsg_dump_detail {
 	enum kmsg_dump_reason reason;
-	const char *description;
+	const char *_Unchecked __safec_nullable description;
 };
 
 /**

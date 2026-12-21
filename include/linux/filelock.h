@@ -40,6 +40,7 @@
 
 struct file_lock;
 struct file_lease;
+struct lease_manager_operations;
 
 struct file_lock_operations {
 	void (*fl_copy_lock)(struct file_lock *, struct file_lock *);
@@ -47,22 +48,13 @@ struct file_lock_operations {
 };
 
 struct lock_manager_operations {
-	void *lm_mod_owner;
+	void *_Unchecked lm_mod_owner;
 	fl_owner_t (*lm_get_owner)(fl_owner_t);
 	void (*lm_put_owner)(fl_owner_t);
 	void (*lm_notify)(struct file_lock *);	/* unblock callback */
 	int (*lm_grant)(struct file_lock *, int);
 	bool (*lm_lock_expirable)(struct file_lock *cfl);
 	void (*lm_expire_lock)(void);
-};
-
-struct lease_manager_operations {
-	bool (*lm_break)(struct file_lease *);
-	int (*lm_change)(struct file_lease *, int, struct list_head *);
-	void (*lm_setup)(struct file_lease *, void **);
-	bool (*lm_breaker_owns_lease)(struct file_lease *);
-	int (*lm_open_conflict)(struct file *, int);
-	bool (*lm_breaker_timedout)(struct file_lease *fl);
 };
 
 struct lock_manager {
@@ -79,12 +71,6 @@ void locks_start_grace(struct net *, struct lock_manager *);
 void locks_end_grace(struct lock_manager *);
 bool locks_in_grace(struct net *);
 bool opens_in_grace(struct net *);
-
-/*
- * struct file_lock has a union that some filesystems use to track
- * their own private info. The NFS side of things is defined here:
- */
-#include <linux/nfs_fs_i.h>
 
 /*
  * struct file_lock represents a generic "file lock". It's used to represent
@@ -105,7 +91,7 @@ bool opens_in_grace(struct net *);
  */
 
 struct file_lock_core {
-	struct file_lock_core *flc_blocker;	/* The lock that is blocking us */
+	struct file_lock_core *_Unchecked flc_blocker;	/* The lock that is blocking us */
 	struct list_head flc_list;	/* link into file_lock_context */
 	struct hlist_node flc_link;	/* node in global lists */
 	struct list_head flc_blocked_requests;	/* list of requests with
@@ -114,43 +100,22 @@ struct file_lock_core {
 	struct list_head flc_blocked_member;	/* node in
 						 * ->fl_blocker->fl_blocked_requests
 						 */
-	fl_owner_t flc_owner;
+	fl_owner_t _Unchecked flc_owner;
 	unsigned int flc_flags;
 	unsigned char flc_type;
 	pid_t flc_pid;
 	int flc_link_cpu;		/* what cpu's list is this on? */
 	wait_queue_head_t flc_wait;
-	struct file *flc_file;
+	struct file *_Unchecked flc_file;
 };
-
-struct file_lock {
-	struct file_lock_core c;
-	loff_t fl_start;
-	loff_t fl_end;
-
-	const struct file_lock_operations *fl_ops;	/* Callbacks for filesystems */
-	const struct lock_manager_operations *fl_lmops;	/* Callbacks for lockmanagers */
-	union {
-		struct nfs_lock_info	nfs_fl;
-		struct nfs4_lock_info	nfs4_fl;
-		struct {
-			struct list_head link;	/* link in AFS vnode's pending_locks list */
-			int state;		/* state of grant or error if -ve */
-			unsigned int	debug_id;
-		} afs;
-		struct {
-			struct inode *inode;
-		} ceph;
-	} fl_u;
-} __randomize_layout;
 
 struct file_lease {
 	struct file_lock_core c;
-	struct fasync_struct *	fl_fasync; /* for lease break notifications */
+	struct fasync_struct *_Unchecked fl_fasync; /* for lease break notifications */
 	/* for lease breaks: */
 	unsigned long fl_break_time;
 	unsigned long fl_downgrade_time;
-	const struct lease_manager_operations *fl_lmops; /* Callbacks for lease managers */
+	const struct lease_manager_operations *_Unchecked fl_lmops; /* Callbacks for lease managers */
 } __randomize_layout;
 
 struct file_lock_context {
@@ -176,29 +141,9 @@ int fcntl_getlease(struct file *filp);
 int fcntl_setdeleg(unsigned int fd, struct file *filp, struct delegation *deleg);
 int fcntl_getdeleg(struct file *filp, struct delegation *deleg);
 
-static inline bool lock_is_unlock(struct file_lock *fl)
-{
-	return fl->c.flc_type == F_UNLCK;
-}
-
-static inline bool lock_is_read(struct file_lock *fl)
-{
-	return fl->c.flc_type == F_RDLCK;
-}
-
-static inline bool lock_is_write(struct file_lock *fl)
-{
-	return fl->c.flc_type == F_WRLCK;
-}
-
 static inline void locks_wake_up_waiter(struct file_lock_core *flc)
 {
 	__unsafe { wake_up(&flc->flc_wait); }
-}
-
-static inline void locks_wake_up(struct file_lock *fl)
-{
-	locks_wake_up_waiter(&fl->c);
 }
 
 static inline bool locks_can_async_lock(const struct file_operations *fops)
@@ -230,9 +175,6 @@ void locks_free_lease(struct file_lease *fl);
 struct file_lease *locks_alloc_lease(void);
 int __break_lease(struct inode *inode, unsigned int flags);
 void lease_get_mtime(struct inode *, struct timespec64 *time);
-int generic_setlease(struct file *, int, struct file_lease **, void **priv);
-int kernel_setlease(struct file *, int, struct file_lease **, void **);
-int vfs_setlease(struct file *, int, struct file_lease **, void **);
 int lease_modify(struct file_lease *, int, struct list_head *);
 u32 inode_lease_ignore_mask(struct inode *inode);
 
@@ -413,19 +355,7 @@ static inline void lease_get_mtime(struct inode *inode,
 }
 
 static inline int generic_setlease(struct file *filp, int arg,
-				    struct file_lease **flp, void **priv)
-{
-	return -EINVAL;
-}
-
-static inline int kernel_setlease(struct file *filp, int arg,
-			       struct file_lease **lease, void **priv)
-{
-	return -EINVAL;
-}
-
-static inline int vfs_setlease(struct file *filp, int arg,
-			       struct file_lease **lease, void **priv)
+				   struct file_lease **flp, void **priv)
 {
 	return -EINVAL;
 }
@@ -456,9 +386,15 @@ locks_inode_context(const struct inode *inode)
 /* for walking lists of file_locks linked by fl_list */
 #define for_each_file_lock(_fl, _head)	list_for_each_entry(_fl, _head, c.flc_list)
 
-static inline int locks_lock_file_wait(struct file *filp, struct file_lock *fl)
+__unsafe static inline int __safec_locks_lock_file_wait(struct file *filp,
+							struct file_lock *fl)
 {
 	return locks_lock_inode_wait(file_inode(filp), fl);
+}
+
+static inline int locks_lock_file_wait(struct file *filp, struct file_lock *fl)
+{
+	return __safec_locks_lock_file_wait(filp, fl);
 }
 
 #ifdef CONFIG_FILE_LOCKING
@@ -514,7 +450,7 @@ static inline int break_deleg(struct inode *inode, unsigned int flags)
 }
 
 struct delegated_inode {
-	struct inode *__safec_nullable di_inode;
+	struct inode *_Unchecked __safec_nullable di_inode;
 };
 
 static inline bool is_delegated(struct delegated_inode *di)
@@ -612,9 +548,14 @@ static inline int try_break_deleg(struct inode *inode, unsigned int flags,
 	return 0;
 }
 
-static inline int break_deleg_wait(struct delegated_inode *delegated_inode)
+__unsafe static inline void __safec_filelock_bug(void)
 {
 	BUG();
+}
+
+static inline int break_deleg_wait(struct delegated_inode *delegated_inode)
+{
+	__safec_filelock_bug();
 	return 0;
 }
 
@@ -624,5 +565,83 @@ static inline int break_layout(struct inode *inode, bool wait)
 }
 
 #endif /* CONFIG_FILE_LOCKING */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * struct file_lock has a union that some filesystems use to track
+ * their own private info. The NFS side of things is defined here:
+ */
+#include <linux/nfs_fs_i.h>
+
+struct lease_manager_operations {
+	bool (*lm_break)(struct file_lease *);
+	int (*lm_change)(struct file_lease *, int, struct list_head *);
+	void (*lm_setup)(struct file_lease *, void **);
+	bool (*lm_breaker_owns_lease)(struct file_lease *);
+	int (*lm_open_conflict)(struct file *, int);
+	bool (*lm_breaker_timedout)(struct file_lease *fl);
+};
+
+struct file_lock {
+	struct file_lock_core c;
+	loff_t fl_start;
+	loff_t fl_end;
+
+	const struct file_lock_operations *fl_ops;	/* Callbacks for filesystems */
+	const struct lock_manager_operations *fl_lmops;	/* Callbacks for lockmanagers */
+	union {
+		struct nfs_lock_info	nfs_fl;
+		struct nfs4_lock_info	nfs4_fl;
+		struct {
+			struct list_head link;	/* link in AFS vnode's pending_locks list */
+			int state;		/* state of grant or error if -ve */
+			unsigned int	debug_id;
+		} afs;
+		struct {
+			struct inode *inode;
+		} ceph;
+	} fl_u;
+} __randomize_layout;
+
+#ifdef CONFIG_FILE_LOCKING
+static inline bool lock_is_unlock(struct file_lock *fl)
+{
+	return fl->c.flc_type == F_UNLCK;
+}
+
+static inline bool lock_is_read(struct file_lock *fl)
+{
+	return fl->c.flc_type == F_RDLCK;
+}
+
+static inline bool lock_is_write(struct file_lock *fl)
+{
+	return fl->c.flc_type == F_WRLCK;
+}
+
+static inline void locks_wake_up(struct file_lock *fl)
+{
+	locks_wake_up_waiter(&fl->c);
+}
+
+int generic_setlease(struct file *, int, struct file_lease **, void **priv);
+int kernel_setlease(struct file *, int, struct file_lease **, void **);
+int vfs_setlease(struct file *, int, struct file_lease **, void **);
+#else
+static inline int kernel_setlease(struct file *filp, int arg,
+			       struct file_lease **lease, void **priv)
+{
+	return -EINVAL;
+}
+
+static inline int vfs_setlease(struct file *filp, int arg,
+			       struct file_lease **lease, void **priv)
+{
+	return -EINVAL;
+}
+#endif
 
 #endif /* _LINUX_FILELOCK_H */

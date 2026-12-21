@@ -45,7 +45,7 @@ static inline bool fsnotify_sb_has_watchers(struct super_block *sb)
  * FS_EVENT_ON_CHILD mask on the parent inode and will not be reported if only
  * the child is interested and not the parent.
  */
-static inline int fsnotify_name(__u32 mask, const void *data, int data_type,
+__unsafe static inline int fsnotify_name(__u32 mask, const void *data, int data_type,
 				struct inode *dir, const struct qstr *name,
 				u32 cookie)
 {
@@ -60,14 +60,14 @@ static inline const struct qstr *__fsnotify_dentry_name(const struct dentry *den
 	__unsafe { return &dentry->d_name; }
 }
 
-static inline void fsnotify_dirent(struct inode *dir, struct dentry *dentry,
+__unsafe static inline void fsnotify_dirent(struct inode *dir, struct dentry *dentry,
 				   __u32 mask)
 {
 	fsnotify_name(mask, dentry, FSNOTIFY_EVENT_DENTRY, dir,
 		      __fsnotify_dentry_name(dentry), 0);
 }
 
-static inline void fsnotify_inode(struct inode *inode, __u32 mask)
+__unsafe static inline void fsnotify_inode(struct inode *inode, __u32 mask)
 {
 	if (!fsnotify_sb_has_watchers(inode->i_sb))
 		return;
@@ -79,7 +79,7 @@ static inline void fsnotify_inode(struct inode *inode, __u32 mask)
 }
 
 /* Notify this dentry's parent about a child's events. */
-static inline int fsnotify_parent(struct dentry *dentry, __u32 mask,
+__unsafe static inline int fsnotify_parent(struct dentry *dentry, __u32 mask,
 				  const void *data, int data_type)
 {
 	struct inode *inode = d_inode(dentry);
@@ -109,12 +109,12 @@ notify_child:
  * Simple wrappers to consolidate calls to fsnotify_parent() when an event
  * is on a file/dentry.
  */
-static inline void fsnotify_dentry(struct dentry *dentry, __u32 mask)
+__unsafe static inline void fsnotify_dentry(struct dentry *dentry, __u32 mask)
 {
 	fsnotify_parent(dentry, mask, dentry, FSNOTIFY_EVENT_DENTRY);
 }
 
-static inline int fsnotify_path(const struct path *path, __u32 mask)
+__unsafe static inline int fsnotify_path(const struct path *path, __u32 mask)
 {
 	struct dentry *__safec_nullable dentry = path->dentry;
 
@@ -256,7 +256,7 @@ static inline void fsnotify_link_count(struct inode *inode)
 /*
  * fsnotify_move - file old_name at old_dir was moved to new_name at new_dir
  */
-static inline void fsnotify_move(struct inode *old_dir, struct inode *new_dir,
+__unsafe static inline void fsnotify_move(struct inode *old_dir, struct inode *new_dir,
 				 const struct qstr *old_name,
 				 int isdir, struct inode *target,
 				 struct dentry *moved)
@@ -344,7 +344,7 @@ static inline void fsnotify_create(struct inode *dir, struct dentry *dentry)
  * Note: We have to pass also the linked inode ptr as some filesystems leave
  *   new_dentry->d_inode NULL and instantiate inode pointer later
  */
-static inline void fsnotify_link(struct inode *dir, struct inode *inode,
+__unsafe static inline void fsnotify_link(struct inode *dir, struct inode *inode,
 				 struct dentry *new_dentry)
 {
 	fsnotify_link_count(inode);
@@ -362,7 +362,7 @@ static inline void fsnotify_link(struct inode *dir, struct inode *inode,
  * Note: unlike fsnotify_unlink(), we have to pass also the unlinked inode
  * as this may be called after d_delete() and old_dentry may be negative.
  */
-static inline void fsnotify_delete(struct inode *dir, struct inode *inode,
+__unsafe static inline void fsnotify_delete(struct inode *dir, struct inode *inode,
 				   struct dentry *dentry)
 {
 	__u32 mask = FS_DELETE;
@@ -381,7 +381,7 @@ static inline void fsnotify_delete(struct inode *dir, struct inode *inode,
  * This helper is used to guaranty that the unlinked inode cannot be found
  * by lookup of this name after fsnotify_delete() event has been delivered.
  */
-static inline void d_delete_notify(struct inode *dir, struct dentry *dentry)
+__unsafe static inline void d_delete_notify(struct inode *dir, struct dentry *dentry)
 {
 	struct inode *inode = d_inode(dentry);
 
@@ -396,7 +396,7 @@ static inline void d_delete_notify(struct inode *dir, struct dentry *dentry)
  *
  * Caller must make sure that dentry->d_name is stable.
  */
-static inline void fsnotify_unlink(struct inode *dir, struct dentry *dentry)
+__unsafe static inline void fsnotify_unlink(struct inode *dir, struct dentry *dentry)
 {
 	if (WARN_ON_ONCE(d_is_negative(dentry)))
 		return;
@@ -423,7 +423,7 @@ static inline void fsnotify_mkdir(struct inode *dir, struct dentry *dentry)
  *
  * Caller must make sure that dentry->d_name is stable.
  */
-static inline void fsnotify_rmdir(struct inode *dir, struct dentry *dentry)
+__unsafe static inline void fsnotify_rmdir(struct inode *dir, struct dentry *dentry)
 {
 	if (WARN_ON_ONCE(d_is_negative(dentry)))
 		return;

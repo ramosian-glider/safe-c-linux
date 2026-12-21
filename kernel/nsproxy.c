@@ -30,7 +30,25 @@
 #include <linux/nstree.h>
 
 #ifdef __SAFE_C__
-static struct kmem_cache *__safec_nullable nsproxy_cachep;
+struct __nsproxy_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+
+__unsafe static struct __nsproxy_cache_box __nsproxy_cachep_box;
+
+__unsafe static __always_inline void
+__nsproxy_cachep_set(struct kmem_cache *__safec_nullable s)
+{
+	__nsproxy_cachep_box.ptr = __unsafe_forge_single(
+		struct kmem_cache *_Unchecked __safec_nullable, s);
+}
+
+__unsafe static __always_inline struct kmem_cache *_Static __safec_nullable
+__nsproxy_cachep_get(void)
+{
+	return __unsafe_forge_single(struct kmem_cache *__safec_nullable,
+				     __nsproxy_cachep_box.ptr);
+}
 
 __unsafe static __always_inline struct nsproxy *__safec_nullable
 __safec_kmem_cache_alloc_nsproxy(struct kmem_cache *s, gfp_t flags)
@@ -55,13 +73,15 @@ __unsafe static __always_inline struct ns_common *__safec_get_proc_ns(struct ino
 }
 #else
 static struct kmem_cache *nsproxy_cachep;
+#define __nsproxy_cachep_set(s) (nsproxy_cachep = (s))
+#define __nsproxy_cachep_get() (nsproxy_cachep)
 #define __safec_kmem_cache_alloc_nsproxy(s, flags) kmem_cache_alloc(s, flags)
 #define __safec_kmem_cache_free_nsproxy(s, p) kmem_cache_free(s, p)
 #define __safec_err_nsproxy(err) ERR_PTR(err)
 #define __safec_get_proc_ns(inode) get_proc_ns(inode)
 #endif
 
-struct nsproxy init_nsproxy = {
+__unsafe struct nsproxy init_nsproxy = {
 	.count			= REFCOUNT_INIT(1),
 	.uts_ns			= &init_uts_ns,
 #if defined(CONFIG_POSIX_MQUEUE) || defined(CONFIG_SYSVIPC)
@@ -83,11 +103,12 @@ struct nsproxy init_nsproxy = {
 
 static inline struct nsproxy *create_nsproxy(void)
 {
+	struct kmem_cache *__safec_nullable cachep = __nsproxy_cachep_get();
 	struct nsproxy *__safec_nullable __single nsproxy;
 
-	if (unlikely(!nsproxy_cachep))
+	if (unlikely(!cachep))
 		return __safec_err_nsproxy(-ENOMEM);
-	nsproxy = __safec_kmem_cache_alloc_nsproxy(nsproxy_cachep, GFP_KERNEL);
+	nsproxy = __safec_kmem_cache_alloc_nsproxy(cachep, GFP_KERNEL);
 	if (nsproxy) {
 		refcount_set(&nsproxy->count, 1);
 		return nsproxy;
@@ -97,6 +118,8 @@ static inline struct nsproxy *create_nsproxy(void)
 
 void nsproxy_free(struct nsproxy *ns)
 {
+	struct kmem_cache *__safec_nullable cachep = __nsproxy_cachep_get();
+
 	put_mnt_ns(ns->mnt_ns);
 	put_uts_ns(ns->uts_ns);
 	put_ipc_ns(ns->ipc_ns);
@@ -105,8 +128,8 @@ void nsproxy_free(struct nsproxy *ns)
 	put_time_ns(ns->time_ns_for_children);
 	put_cgroup_ns(ns->cgroup_ns);
 	put_net(ns->net_ns);
-	if (likely(nsproxy_cachep))
-		__safec_kmem_cache_free_nsproxy(nsproxy_cachep, ns);
+	if (likely(cachep))
+		__safec_kmem_cache_free_nsproxy(cachep, ns);
 }
 
 void deactivate_nsproxy(struct nsproxy *ns)
@@ -200,8 +223,12 @@ out_ipc:
 out_uts:
 	put_mnt_ns(new_nsp->mnt_ns);
 out_ns:
-	if (likely(nsproxy_cachep))
-		__safec_kmem_cache_free_nsproxy(nsproxy_cachep, new_nsp);
+	{
+		struct kmem_cache *__safec_nullable cachep = __nsproxy_cachep_get();
+
+		if (likely(cachep))
+			__safec_kmem_cache_free_nsproxy(cachep, new_nsp);
+	}
 	return __safec_err_nsproxy(err);
 }
 
@@ -252,7 +279,9 @@ int copy_namespaces(u64 flags, struct task_struct *tsk)
  * On success, returns the new nsproxy.
  */
 int unshare_nsproxy_namespaces(unsigned long unshare_flags,
-	struct nsproxy **new_nsp, struct cred *new_cred, struct fs_struct *new_fs)
+	struct nsproxy *_Unchecked __safec_nullable *new_nsp,
+	struct cred *__safec_nullable new_cred,
+	struct fs_struct *__safec_nullable new_fs)
 {
 	struct user_namespace *user_ns;
 	u64 flags = unshare_flags;
@@ -274,11 +303,16 @@ int unshare_nsproxy_namespaces(unsigned long unshare_flags,
 		flags |= CLONE_EMPTY_MNTNS;
 	}
 
-	*new_nsp = create_new_namespaces(flags, current, user_ns,
-					 new_fs ? new_fs : current->fs);
-	if (IS_ERR(*new_nsp)) {
-		err = PTR_ERR(*new_nsp);
-		goto out;
+	__unsafe {
+		struct nsproxy *nsp;
+
+		nsp = create_new_namespaces(flags, current, user_ns,
+					    new_fs ? new_fs : current->fs);
+		*new_nsp = __unsafe_forge_single(struct nsproxy *_Unchecked __safec_nullable, nsp);
+		if (IS_ERR(nsp)) {
+			err = PTR_ERR(nsp);
+			goto out;
+		}
 	}
 
 out:
@@ -689,6 +723,6 @@ out:
 
 int __init nsproxy_cache_init(void)
 {
-	nsproxy_cachep = KMEM_CACHE(nsproxy, SLAB_PANIC|SLAB_ACCOUNT);
+	__nsproxy_cachep_set(KMEM_CACHE(nsproxy, SLAB_PANIC|SLAB_ACCOUNT));
 	return 0;
 }

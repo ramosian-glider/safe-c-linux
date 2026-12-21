@@ -10,7 +10,7 @@ struct cpumask;
 
 struct netns_core {
 	/* core sysctls */
-	struct ctl_table_header	*sysctl_hdr;
+	struct ctl_table_header	*_Unchecked sysctl_hdr;
 
 	int	sysctl_somaxconn;
 	int	sysctl_txq_reselection;
@@ -20,11 +20,11 @@ struct netns_core {
 	u8	sysctl_bypass_prot_mem;
 
 #ifdef CONFIG_PROC_FS
-	struct prot_inuse __percpu *prot_inuse;
+	struct prot_inuse __percpu *_Unchecked prot_inuse;
 #endif
 
 #if IS_ENABLED(CONFIG_RPS) && IS_ENABLED(CONFIG_SYSCTL)
-	struct cpumask *rps_default_mask;
+	struct cpumask *_Unchecked rps_default_mask;
 #endif
 };
 

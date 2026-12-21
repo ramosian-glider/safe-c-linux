@@ -13,7 +13,7 @@
 #include "internal.h"
 
 /* Context where printk messages are never suppressed */
-static atomic_t force_con;
+__unsafe static atomic_t force_con;
 
 void printk_force_console_enter(void)
 {
@@ -32,16 +32,31 @@ bool is_printk_force_console(void)
 
 static DEFINE_PER_CPU(int, printk_context);
 
+__unsafe static __always_inline void printk_context_inc(void)
+{
+	this_cpu_inc(printk_context);
+}
+
+__unsafe static __always_inline void printk_context_dec(void)
+{
+	this_cpu_dec(printk_context);
+}
+
+__unsafe static __always_inline int printk_context_read(void)
+{
+	return this_cpu_read(printk_context);
+}
+
 /* Can be preempted by NMI. */
 void __printk_safe_enter(void)
 {
-	this_cpu_inc(printk_context);
+	printk_context_inc();
 }
 
 /* Can be preempted by NMI. */
 void __printk_safe_exit(void)
 {
-	this_cpu_dec(printk_context);
+	printk_context_dec();
 }
 
 void __printk_deferred_enter(void)
@@ -67,7 +82,7 @@ bool is_printk_legacy_deferred(void)
 	 * or the port lock.
 	 */
 	return (force_legacy_kthread() ||
-		this_cpu_read(printk_context) ||
+		printk_context_read() ||
 		in_nmi() ||
 		is_printk_cpu_sync_owner());
 }

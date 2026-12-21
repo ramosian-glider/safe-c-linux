@@ -27,9 +27,12 @@ struct faux_object {
 	const struct faux_device_ops *_Unchecked __safec_nullable faux_ops;
 	const void *_Unchecked __safec_nullable groups;
 };
-#define to_faux_object(dev) container_of_const(dev, struct faux_object, faux_dev.dev)
+__unsafe static __always_inline struct faux_object *
+to_faux_object(struct device *dev)
+{
+	return container_of(dev, struct faux_object, faux_dev.dev);
+}
 
-#ifdef __SAFE_C__
 __unsafe static inline int
 faux_add_obj_groups(struct device *dev, const struct faux_object *faux_obj)
 {
@@ -44,27 +47,11 @@ faux_remove_obj_groups(struct device *dev, const struct faux_object *faux_obj)
 		(const struct attribute_group *const *)faux_obj->groups);
 }
 
-__unsafe static inline struct faux_device *__safec_nullable
-faux_create_no_groups(const char *name, struct device *__safec_nullable parent,
-		      const struct faux_device_ops *__safec_nullable faux_ops)
-{
-	return faux_device_create_with_groups(name, parent, faux_ops, NULL);
-}
-
 struct faux_root_box {
 	struct device *_Unchecked __safec_nullable ptr;
 };
 __unsafe static struct faux_root_box faux_bus_root_box;
 #define faux_bus_root (faux_bus_root_box.ptr)
-#else
-#define faux_add_obj_groups(dev, faux_obj) \
-	device_add_groups((dev), (faux_obj)->groups)
-#define faux_remove_obj_groups(dev, faux_obj) \
-	device_remove_groups((dev), (faux_obj)->groups)
-#define faux_create_no_groups(name, parent, ops) \
-	faux_device_create_with_groups((name), (parent), (ops), NULL)
-static struct device *__safec_nullable faux_bus_root;
-#endif
 
 static int faux_match(struct device *dev, const struct device_driver *drv)
 {
@@ -76,9 +63,12 @@ static int faux_probe(struct device *dev)
 {
 	struct faux_object *faux_obj = to_faux_object(dev);
 	struct faux_device *faux_dev = &faux_obj->faux_dev;
-	const struct faux_device_ops *__safec_nullable faux_ops = faux_obj->faux_ops;
+	const struct faux_device_ops *__safec_nullable faux_ops;
 	int ret = 0;
 
+	__unsafe {
+		faux_ops = faux_obj->faux_ops;
+	}
 	if (faux_ops && faux_ops->probe) {
 		ret = faux_ops->probe(faux_dev);
 		if (ret)
@@ -102,8 +92,11 @@ static void faux_remove(struct device *dev)
 {
 	struct faux_object *faux_obj = to_faux_object(dev);
 	struct faux_device *faux_dev = &faux_obj->faux_dev;
-	const struct faux_device_ops *__safec_nullable faux_ops = faux_obj->faux_ops;
+	const struct faux_device_ops *__safec_nullable faux_ops;
 
+	__unsafe {
+		faux_ops = faux_obj->faux_ops;
+	}
 	if (faux_obj->groups)
 		faux_remove_obj_groups(dev, faux_obj);
 
@@ -125,11 +118,16 @@ __unsafe static struct device_driver faux_driver = {
 	.suppress_bind_attrs = true,
 };
 
+__unsafe static __always_inline void faux_free_obj(struct faux_object *obj)
+{
+	kfree(obj);
+}
+
 static void faux_device_release(struct device *dev)
 {
 	struct faux_object *faux_obj = to_faux_object(dev);
 
-	kfree(faux_obj);
+	faux_free_obj(faux_obj);
 }
 
 /**
@@ -161,6 +159,36 @@ static void faux_device_release(struct device *dev)
  * * NULL if an error happened with creating the device
  * * pointer to a valid struct faux_device that is registered with sysfs
  */
+__unsafe static __always_inline void
+faux_set_groups(struct faux_object *obj,
+		const struct attribute_group *_Unchecked *__safec_nullable groups)
+{
+	obj->groups = groups;
+}
+
+__unsafe static __always_inline void
+faux_init_dev(struct device *dev, struct device *__safec_nullable parent,
+	      struct device *root, const char *name)
+{
+	device_initialize(dev);
+	dev->release = faux_device_release;
+	dev->parent = parent ? parent : root;
+	dev->bus = &faux_bus_type;
+	dev_set_name(dev, "%s", name);
+	device_set_pm_not_required(dev);
+}
+
+__unsafe static __always_inline struct faux_object *__safec_nullable
+faux_alloc_obj(struct device *root)
+{
+	return kzalloc(sizeof(struct faux_object), GFP_KERNEL);
+}
+
+__unsafe static __always_inline bool faux_dev_bound(struct device *dev)
+{
+	return dev->driver != NULL;
+}
+
 struct faux_device *__safec_nullable faux_device_create_with_groups(const char *name,
 						   struct device *__safec_nullable parent,
 						   const struct faux_device_ops *__safec_nullable faux_ops,
@@ -169,33 +197,28 @@ struct faux_device *__safec_nullable faux_device_create_with_groups(const char *
 	struct faux_object *faux_obj;
 	struct faux_device *__safec_nullable faux_dev;
 	struct device *dev;
-	struct device *__safec_nullable root = faux_bus_root;
+	struct device *__safec_nullable root;
 	int ret;
 
+	__unsafe {
+		root = faux_bus_root;
+	}
 	if (!root)
 		return NULL;
 
-	faux_obj = kzalloc_obj(*faux_obj);
+	faux_obj = faux_alloc_obj(root);
 	if (!faux_obj)
 		return NULL;
 
 	/* Save off the callbacks and groups so we can use them in the future */
 	faux_obj->faux_ops = faux_ops;
-	faux_obj->groups = groups;
+	faux_set_groups(faux_obj, groups);
 
 	/* Initialize the device portion and register it with the driver core */
 	faux_dev = &faux_obj->faux_dev;
 	dev = &faux_dev->dev;
 
-	device_initialize(dev);
-	dev->release = faux_device_release;
-	if (parent)
-		dev->parent = parent;
-	else
-		dev->parent = root;
-	dev->bus = &faux_bus_type;
-	dev_set_name(dev, "%s", name);
-	device_set_pm_not_required(dev);
+	faux_init_dev(dev, parent, root, name);
 
 	ret = device_add(dev);
 	if (ret) {
@@ -210,7 +233,7 @@ struct faux_device *__safec_nullable faux_device_create_with_groups(const char *
 	 * if not, let's fail the creation as trying to guess if probe was
 	 * successful is almost impossible to determine by the caller.
 	 */
-	if (!dev->driver) {
+	if (!faux_dev_bound(dev)) {
 		dev_dbg(dev, "probe did not succeed, tearing down the device\n");
 		faux_device_destroy(faux_dev);
 		faux_dev = NULL;
@@ -247,7 +270,7 @@ struct faux_device *__safec_nullable faux_device_create(const char *name,
 				       struct device *__safec_nullable parent,
 				       const struct faux_device_ops *__safec_nullable faux_ops)
 {
-	return faux_create_no_groups(name, parent, faux_ops);
+	return faux_device_create_with_groups(name, parent, faux_ops, NULL);
 }
 EXPORT_SYMBOL_GPL(faux_device_create);
 
@@ -272,16 +295,23 @@ void faux_device_destroy(struct faux_device *faux_dev)
 }
 EXPORT_SYMBOL_GPL(faux_device_destroy);
 
+__unsafe static inline struct device *__safec_nullable
+faux_register_root(int *err)
+{
+	struct device *root = root_device_register("faux");
+
+	*err = PTR_ERR_OR_ZERO(root);
+	return *err ? NULL : root;
+}
+
 int __init faux_bus_init(void)
 {
-	struct device *root;
+	struct device *__safec_nullable root;
 	int ret;
 
-	__unsafe {
-		root = root_device_register("faux");
-	}
-	if (IS_ERR(root))
-		return PTR_ERR(root);
+	root = faux_register_root(&ret);
+	if (!root)
+		return ret;
 
 	ret = bus_register(&faux_bus_type);
 	if (ret)

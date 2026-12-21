@@ -12,10 +12,10 @@
 #define ELFCORE_ADDR_MAX	(-1ULL)
 #define ELFCORE_ADDR_ERR	(-2ULL)
 
-extern unsigned long long elfcorehdr_addr;
-extern unsigned long long elfcorehdr_size;
+__unsafe extern unsigned long long elfcorehdr_addr;
+__unsafe extern unsigned long long elfcorehdr_size;
 
-extern unsigned long long dm_crypt_keys_addr;
+__unsafe extern unsigned long long dm_crypt_keys_addr;
 
 #ifdef CONFIG_CRASH_DUMP
 extern int elfcorehdr_alloc(unsigned long long *addr, unsigned long long *size);

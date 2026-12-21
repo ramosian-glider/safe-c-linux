@@ -19,7 +19,7 @@
 void kd_mksound(unsigned int hz, unsigned int ticks);
 int kbd_rate(struct kbd_repeat *rep);
 
-extern int fg_console, last_console, want_console;
+__unsafe extern int fg_console, last_console, want_console;
 
 /* console.c */
 
@@ -127,23 +127,23 @@ int do_unbind_con_driver(const struct consw *csw, int first, int last,
 			 int deflt);
 int vty_init(const struct file_operations *console_fops);
 
-extern bool vt_dont_switch;
-extern int default_utf8;
-extern int global_cursor_default;
+__unsafe extern bool vt_dont_switch;
+__unsafe extern int default_utf8;
+__unsafe extern int global_cursor_default;
 
 struct vt_spawn_console {
 	spinlock_t lock;
-	struct pid *pid;
+	struct pid *_Unchecked __safec_nullable pid;
 	int sig;
 };
-extern struct vt_spawn_console vt_spawn_con;
+__unsafe extern struct vt_spawn_console vt_spawn_con;
 
 int vt_move_to_console(unsigned int vt, int alloc);
 
 /* Interfaces for VC notification of character events (for accessibility etc) */
 
 struct vt_notifier_param {
-	struct vc_data *vc;	/* VC on which the update happened */
+	struct vc_data *_Unchecked vc;	/* VC on which the update happened */
 	unsigned int c;		/* Printed char */
 };
 
@@ -172,6 +172,23 @@ int vt_get_kbd_mode_bit(unsigned int console, int bit);
 void vt_set_kbd_mode_bit(unsigned int console, int bit);
 void vt_clr_kbd_mode_bit(unsigned int console, int bit);
 void vt_set_led_state(unsigned int console, int leds);
+struct vt_console_driver_state {
+	struct tty_driver *_Unchecked __safec_nullable drv;
+};
+__unsafe extern struct vt_console_driver_state vt_console_driver_ref;
+
+static __always_inline struct tty_driver *__safec_nullable
+vt_get_console_driver(void)
+{
+	__unsafe { return vt_console_driver_ref.drv; }
+}
+
+static __always_inline void
+vt_set_console_driver(struct tty_driver *__safec_nullable drv)
+{
+	__unsafe { vt_console_driver_ref.drv = drv; }
+}
+
 void vt_kbd_con_start(unsigned int console);
 void vt_kbd_con_stop(unsigned int console);
 

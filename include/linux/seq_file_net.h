@@ -6,14 +6,18 @@
 #include <net/net_trackers.h>
 
 struct net;
-extern struct net init_net;
+__unsafe extern struct net init_net;
 
 struct seq_net_private {
 #ifdef CONFIG_NET_NS
-	struct net	*net;
+	struct net	*_Unchecked net;
 	netns_tracker	ns_tracker;
 #endif
 };
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 static inline struct net *seq_file_net(struct seq_file *seq)
 {

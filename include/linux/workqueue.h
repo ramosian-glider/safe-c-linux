@@ -489,7 +489,7 @@ __safec_wq_nonnull(struct workqueue_struct *__safec_nullable wq)
 	return wq;
 }
 
-__unsafe static __always_inline struct workqueue_struct *_Static
+__unsafe static __always_inline struct workqueue_struct *_Unchecked
 __safec_wq_nonnull_system_percpu(void)
 {
 	struct workqueue_struct *__safec_nullable wq = system_percpu_wq;
@@ -779,7 +779,10 @@ static inline bool mod_delayed_work(struct workqueue_struct *wq,
  */
 static inline bool schedule_work_on(int cpu, struct work_struct *work)
 {
-	return queue_work_on(cpu, __safec_wq_nonnull_system_percpu(), work);
+	bool ret;
+
+	__unsafe { ret = queue_work_on(cpu, __safec_wq_nonnull_system_percpu(), work); }
+	return ret;
 }
 
 /**
@@ -798,7 +801,10 @@ static inline bool schedule_work_on(int cpu, struct work_struct *work)
  */
 static inline bool schedule_work(struct work_struct *work)
 {
-	return queue_work(__safec_wq_nonnull_system_percpu(), work);
+	bool ret;
+
+	__unsafe { ret = queue_work(__safec_wq_nonnull_system_percpu(), work); }
+	return ret;
 }
 
 /**
@@ -840,12 +846,21 @@ extern void __warn_flushing_systemwide_wq(void)
 #endif
 	;
 
+#ifdef __SAFE_C__
+static __always_inline void __safec_flush_scheduled_work(void)
+{
+	__warn_flushing_systemwide_wq();
+	__unsafe { __flush_workqueue(__safec_wq_nonnull_system_percpu()); }
+}
+#define flush_scheduled_work() __safec_flush_scheduled_work()
+#else
 /* Please stop using this function, for this function will be removed in near future. */
 #define flush_scheduled_work()						\
 ({									\
 	__warn_flushing_systemwide_wq();				\
 	__flush_workqueue(__safec_wq_nonnull_system_percpu());		\
 })
+#endif
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
@@ -915,7 +930,13 @@ __safec_is_systemwide_wq(const struct workqueue_struct *__safec_nullable _wq)
 static inline bool schedule_delayed_work_on(int cpu, struct delayed_work *dwork,
 					    unsigned long delay)
 {
-	return queue_delayed_work_on(cpu, __safec_wq_nonnull_system_percpu(), dwork, delay);
+	bool ret;
+
+	__unsafe {
+		ret = queue_delayed_work_on(cpu, __safec_wq_nonnull_system_percpu(),
+					    dwork, delay);
+	}
+	return ret;
 }
 
 /**
@@ -929,7 +950,13 @@ static inline bool schedule_delayed_work_on(int cpu, struct delayed_work *dwork,
 static inline bool schedule_delayed_work(struct delayed_work *dwork,
 					 unsigned long delay)
 {
-	return queue_delayed_work(__safec_wq_nonnull_system_percpu(), dwork, delay);
+	bool ret;
+
+	__unsafe {
+		ret = queue_delayed_work(__safec_wq_nonnull_system_percpu(),
+					 dwork, delay);
+	}
+	return ret;
 }
 
 #ifndef CONFIG_SMP

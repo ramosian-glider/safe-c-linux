@@ -11,6 +11,10 @@
 struct mpls_route;
 struct ctl_table_header;
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct netns_mpls {
 	int ip_ttl_propagate;
 	int default_ttl;

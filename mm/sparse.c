@@ -26,14 +26,22 @@
  */
 #ifdef CONFIG_SPARSEMEM_EXTREME
 #ifdef __SAFE_C__
-__unsafe
-#endif
+struct safec_mem_section_box {
+	void *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_mem_section_box __safec_mem_section_box;
+__asm__(".globl mem_section\n\t.set mem_section, __safec_mem_section_box");
+__ADDRESSABLE(__safec_mem_section_box)
+asm(__stringify(___EXPORT_SYMBOL(mem_section, "", "")));
+#else
 struct mem_section *__safec_nullable *__safec_nullable mem_section;
+EXPORT_SYMBOL(mem_section);
+#endif
 #else
 struct mem_section mem_section[NR_SECTION_ROOTS][SECTIONS_PER_ROOT]
 	____cacheline_internodealigned_in_smp;
-#endif
 EXPORT_SYMBOL(mem_section);
+#endif
 
 #ifdef NODE_NOT_IN_PAGE_FLAGS
 /*
@@ -95,7 +103,8 @@ __unsafe static __always_inline bool __sparse_has_section_root(unsigned long roo
 {
 	struct mem_section *__safec_nullable *__bidi_indexable roots =
 		__unsafe_forge_bidi_indexable(
-			struct mem_section *__safec_nullable *, mem_section,
+			struct mem_section *__safec_nullable *,
+			__safec_mem_section_box.ptr,
 			NR_SECTION_ROOTS * sizeof(struct mem_section *));
 
 	return !!roots[root];
@@ -105,7 +114,8 @@ __unsafe static __always_inline int __sparse_init_section_root(unsigned long roo
 {
 	struct mem_section *__safec_nullable *__bidi_indexable roots =
 		__unsafe_forge_bidi_indexable(
-			struct mem_section *__safec_nullable *, mem_section,
+			struct mem_section *__safec_nullable *,
+			__safec_mem_section_box.ptr,
 			NR_SECTION_ROOTS * sizeof(struct mem_section *));
 	struct mem_section *__safec_nullable section;
 
@@ -120,7 +130,8 @@ __unsafe static __always_inline int __sparse_init_section_root(unsigned long roo
 
 __unsafe static __always_inline void __sparse_alloc_mem_section_roots(unsigned long size)
 {
-	mem_section = __unsafe_forge_single(struct mem_section **,
+	__safec_mem_section_box.ptr = __unsafe_forge_single(
+		struct mem_section *__safec_nullable *_Unchecked __safec_nullable,
 		memblock_alloc_or_panic(size, INTERNODE_CACHE_BYTES));
 }
 #endif
@@ -332,7 +343,7 @@ void __meminit vmemmap_populate_print_last(void)
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline unsigned long
+static __always_inline unsigned long
 __sparse_alloc_usage(unsigned long nr_sections, int nid)
 {
 	void *__single raw_usage = memblock_alloc_node(nr_sections * mem_section_usage_size(),
@@ -400,15 +411,10 @@ static void __init sparse_metadata_init_nid(int nid,
 		mem_map = __populate_section_memmap(pfn, PAGES_PER_SECTION, nid,
 						    NULL, NULL);
 		if (!mem_map) {
-#ifdef __SAFE_C__
-			__unsafe {
-				panic("Failed to allocate memmap for section %lu\n",
-				      section_nr);
-			}
-			return;
-#else
 			panic("Failed to allocate memmap for section %lu\n",
 			      section_nr);
+#ifdef __SAFE_C__
+			return;
 #endif
 		}
 		memmap_boot_pages_add(section_nr_vmemmap_pages(pfn, PAGES_PER_SECTION));

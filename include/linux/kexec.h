@@ -21,15 +21,13 @@
 #include <linux/range.h>
 
 #include <uapi/linux/kexec.h>
-#include <linux/verification.h>
-
-extern note_buf_t __percpu *crash_notes;
 
 #ifdef CONFIG_CRASH_DUMP
 #include <linux/prandom.h>
 #endif
 
 #ifdef CONFIG_KEXEC_CORE
+#include <linux/verification.h>
 #include <linux/list.h>
 #include <linux/compat.h>
 #include <linux/ioport.h>
@@ -540,5 +538,10 @@ static inline void set_kexec_sig_enforced(void) {}
 #endif
 
 #endif /* !defined(__ASSEBMLY__) */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern note_buf_t __percpu *crash_notes;
 
 #endif /* LINUX_KEXEC_H */

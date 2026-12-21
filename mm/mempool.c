@@ -20,8 +20,8 @@
 #include <linux/init.h>
 #include "slab.h"
 
-static DECLARE_FAULT_ATTR(fail_mempool_alloc);
-static DECLARE_FAULT_ATTR(fail_mempool_alloc_bulk);
+__unsafe static DECLARE_FAULT_ATTR(fail_mempool_alloc);
+__unsafe static DECLARE_FAULT_ATTR(fail_mempool_alloc_bulk);
 
 /*
  * Debugging support for mempool using static key.
@@ -281,15 +281,25 @@ static void kasan_unpoison_element(struct mempool *pool, void *element)
 	}
 }
 
-#ifdef __SAFE_C__
-static inline void *__single *__bidi_indexable __mempool_elems(struct mempool *pool)
+__unsafe static __always_inline void
+__safec_mempool_set_elem(struct mempool *pool, int idx, void *elem)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *__single *,
-			pool->elements, max(1, pool->min_nr) * sizeof(void *));
-	}
+	void *__single *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(void *__single *, pool->elements,
+					      max(1, pool->min_nr) * sizeof(void *));
+
+	arr[idx] = elem;
 }
-#endif
+
+__unsafe static __always_inline void *__single
+__safec_mempool_get_elem(struct mempool *pool, int idx)
+{
+	void *__single *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(void *__single *, pool->elements,
+					      max(1, pool->min_nr) * sizeof(void *));
+
+	return arr[idx];
+}
 
 static __always_inline void add_element(struct mempool *pool, void *element)
 {
@@ -298,25 +308,13 @@ static __always_inline void add_element(struct mempool *pool, void *element)
 	if (static_branch_unlikely(&mempool_debug_enabled))
 		poison_element(pool, element);
 
-	if (kasan_poison_element(pool, element)) {
-#ifdef __SAFE_C__
-		void *__single *__bidi_indexable arr = __mempool_elems(pool);
-
-		arr[pool->curr_nr++] = element;
-#else
-		pool->elements[pool->curr_nr++] = element;
-#endif
-	}
+	if (kasan_poison_element(pool, element))
+		__safec_mempool_set_elem(pool, pool->curr_nr++, element);
 }
 
 static void *remove_element(struct mempool *pool)
 {
-#ifdef __SAFE_C__
-	void *__single *__bidi_indexable arr = __mempool_elems(pool);
-	void *__single element = arr[--pool->curr_nr];
-#else
-	void *element = pool->elements[--pool->curr_nr];
-#endif
+	void *__single element = __safec_mempool_get_elem(pool, --pool->curr_nr);
 
 	BUG_ON(pool->curr_nr < 0);
 	kasan_unpoison_element(pool, element);
@@ -569,7 +567,7 @@ out:
 EXPORT_SYMBOL(mempool_resize);
 
 static unsigned int mempool_alloc_from_pool(struct mempool *pool,
-		void *__safec_nullable *elems,
+		void *_Unchecked __safec_nullable *elems,
 		unsigned int count, unsigned int allocated,
 		gfp_t gfp_mask)
 {
@@ -673,7 +671,7 @@ static inline gfp_t mempool_adjust_gfp(gfp_t *gfp_mask)
  *
  * Return: Always 0.  If it wasn't for %$#^$ alloc tags, it would return void.
  */
-int mempool_alloc_bulk_noprof(struct mempool *pool, void **elems,
+int mempool_alloc_bulk_noprof(struct mempool *pool, void *_Unchecked *elems,
 		unsigned int count)
 {
 	gfp_t gfp_mask = GFP_KERNEL;
@@ -831,7 +829,7 @@ EXPORT_SYMBOL(mempool_alloc_preallocated);
  * transferred from the beginning of @elem, so the return value can be used as
  * an offset into @elem for the freeing the remaining elements in the caller.
  */
-unsigned int mempool_free_bulk(struct mempool *pool, void **elems,
+unsigned int mempool_free_bulk(struct mempool *pool, void *_Unchecked *elems,
 		unsigned int count)
 {
 	unsigned long flags;

@@ -8,7 +8,7 @@
 #include <linux/syscalls.h>
 #include <linux/user_namespace.h>
 
-static __cacheline_aligned_in_smp DEFINE_SEQLOCK(ns_tree_lock);
+__unsafe static __cacheline_aligned_in_smp DEFINE_SEQLOCK(ns_tree_lock);
 
 DEFINE_LOCK_GUARD_0(ns_tree_writer,
 		    write_seqlock(&ns_tree_lock),
@@ -18,49 +18,49 @@ DEFINE_LOCK_GUARD_0(ns_tree_locked_reader,
 		    read_seqlock_excl(&ns_tree_lock),
 		    read_sequnlock_excl(&ns_tree_lock))
 
-static struct ns_tree_root ns_unified_root = { /* protected by ns_tree_lock */
-	.ns_rb = RB_ROOT,
+__unsafe static struct ns_tree_root ns_unified_root = { /* protected by ns_tree_lock */
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(ns_unified_root.ns_list_head),
 };
 
 struct ns_tree_root mnt_ns_tree = {
-	.ns_rb = RB_ROOT,
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(mnt_ns_tree.ns_list_head),
 };
 
 struct ns_tree_root net_ns_tree = {
-	.ns_rb = RB_ROOT,
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(net_ns_tree.ns_list_head),
 };
 EXPORT_SYMBOL_GPL(net_ns_tree);
 
 struct ns_tree_root uts_ns_tree = {
-	.ns_rb = RB_ROOT,
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(uts_ns_tree.ns_list_head),
 };
 
 struct ns_tree_root user_ns_tree = {
-	.ns_rb = RB_ROOT,
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(user_ns_tree.ns_list_head),
 };
 
 struct ns_tree_root ipc_ns_tree = {
-	.ns_rb = RB_ROOT,
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(ipc_ns_tree.ns_list_head),
 };
 
 struct ns_tree_root pid_ns_tree = {
-	.ns_rb = RB_ROOT,
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(pid_ns_tree.ns_list_head),
 };
 
 struct ns_tree_root cgroup_ns_tree = {
-	.ns_rb = RB_ROOT,
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(cgroup_ns_tree.ns_list_head),
 };
 
 struct ns_tree_root time_ns_tree = {
-	.ns_rb = RB_ROOT,
+	.ns_rb = { NULL, },
 	.ns_list_head = LIST_HEAD_INIT(time_ns_tree.ns_list_head),
 };
 
@@ -111,9 +111,27 @@ bool ns_tree_node_empty(const struct ns_tree_node *node)
  *
  * Returns: NULL if insertion succeeded, existing node if duplicate found
  */
-struct rb_node *ns_tree_node_add(struct ns_tree_node *node,
-				  struct ns_tree_root *root,
-				  int (*cmp)(struct rb_node *, const struct rb_node *))
+__unsafe static __always_inline struct ns_tree_node *
+__ns_tree_node_from_rb(struct rb_node *node)
+{
+	return rb_entry(node, struct ns_tree_node, ns_node);
+}
+
+__unsafe static __always_inline struct user_namespace *__safec_nullable
+__ns_ops_owner(const struct proc_ns_operations *ops, struct ns_common *ns)
+{
+	return ops->owner(ns);
+}
+
+__unsafe static __always_inline void
+__ns_ops_put(const struct proc_ns_operations *ops, struct ns_common *ns)
+{
+	ops->put(ns);
+}
+
+__unsafe struct rb_node *ns_tree_node_add(struct ns_tree_node *node,
+					   struct ns_tree_root *root,
+					   int (*cmp)(struct rb_node *, const struct rb_node *))
 {
 	struct rb_node *ret, *prev;
 
@@ -127,8 +145,8 @@ struct rb_node *ns_tree_node_add(struct ns_tree_node *node,
 		list_add_rcu(&node->ns_list_entry, &root->ns_list_head);
 	} else {
 		/* Add after previous node */
-		struct ns_tree_node *prev_node;
-		prev_node = rb_entry(prev, struct ns_tree_node, ns_node);
+		struct ns_tree_node *prev_node = __ns_tree_node_from_rb(prev);
+
 		list_add_rcu(&node->ns_list_entry, &prev_node->ns_list_entry);
 	}
 
@@ -149,7 +167,7 @@ void ns_tree_node_del(struct ns_tree_node *node, struct ns_tree_root *root)
 	list_bidir_del_rcu(&node->ns_list_entry);
 }
 
-static inline struct ns_common *__safec_nullable
+__unsafe static inline struct ns_common *__safec_nullable
 node_to_ns(const struct rb_node *__safec_nullable node)
 {
 	if (!node)
@@ -157,7 +175,7 @@ node_to_ns(const struct rb_node *__safec_nullable node)
 	return rb_entry(node, struct ns_common, ns_tree_node.ns_node);
 }
 
-static inline struct ns_common *__safec_nullable
+__unsafe static inline struct ns_common *__safec_nullable
 node_to_ns_unified(const struct rb_node *__safec_nullable node)
 {
 	if (!node)
@@ -165,7 +183,7 @@ node_to_ns_unified(const struct rb_node *__safec_nullable node)
 	return rb_entry(node, struct ns_common, ns_unified_node.ns_node);
 }
 
-static inline struct ns_common *__safec_nullable
+__unsafe static inline struct ns_common *__safec_nullable
 node_to_ns_owner(const struct rb_node *__safec_nullable node)
 {
 	if (!node)
@@ -182,19 +200,19 @@ static int ns_id_cmp(u64 id_a, u64 id_b)
 	return 0;
 }
 
-static int ns_cmp(struct rb_node *a, const struct rb_node *b)
+__unsafe static int ns_cmp(struct rb_node *a, const struct rb_node *b)
 {
 	return ns_id_cmp(rb_entry(a, struct ns_common, ns_tree_node.ns_node)->ns_id,
 			 rb_entry(b, struct ns_common, ns_tree_node.ns_node)->ns_id);
 }
 
-static int ns_cmp_unified(struct rb_node *a, const struct rb_node *b)
+__unsafe static int ns_cmp_unified(struct rb_node *a, const struct rb_node *b)
 {
 	return ns_id_cmp(rb_entry(a, struct ns_common, ns_unified_node.ns_node)->ns_id,
 			 rb_entry(b, struct ns_common, ns_unified_node.ns_node)->ns_id);
 }
 
-static int ns_cmp_owner(struct rb_node *a, const struct rb_node *b)
+__unsafe static int ns_cmp_owner(struct rb_node *a, const struct rb_node *b)
 {
 	return ns_id_cmp(rb_entry(a, struct ns_common, ns_owner_node.ns_node)->ns_id,
 			 rb_entry(b, struct ns_common, ns_owner_node.ns_node)->ns_id);
@@ -203,11 +221,13 @@ static int ns_cmp_owner(struct rb_node *a, const struct rb_node *b)
 void __ns_tree_add(struct ns_common *ns, struct ns_tree_root *ns_tree)
 {
 	struct rb_node *node;
-	const struct proc_ns_operations *ops = ns->ops;
+	const struct proc_ns_operations *ops;
+
+	__unsafe { ops = ns->ops; }
 
 	VFS_WARN_ON_ONCE(!ns->ns_id);
 
-	guard(ns_tree_writer)();
+	write_seqlock(&ns_tree_lock);
 
 	/* Add to per-type tree and list */
 	node = ns_tree_node_add(&ns->ns_tree_node, ns_tree, ns_cmp);
@@ -220,7 +240,7 @@ void __ns_tree_add(struct ns_common *ns, struct ns_tree_root *ns_tree)
 		struct user_namespace *user_ns;
 
 		VFS_WARN_ON_ONCE(!ops->owner);
-		user_ns = ops->owner(ns);
+		user_ns = __ns_ops_owner(ops, ns);
 		if (user_ns) {
 			struct ns_common *owner = &user_ns->ns;
 			VFS_WARN_ON_ONCE(owner->ns_type != CLONE_NEWUSER);
@@ -234,12 +254,15 @@ void __ns_tree_add(struct ns_common *ns, struct ns_tree_root *ns_tree)
 	}
 
 	VFS_WARN_ON_ONCE(node);
+	write_sequnlock(&ns_tree_lock);
 }
 
 void __ns_tree_remove(struct ns_common *ns, struct ns_tree_root *ns_tree)
 {
-	const struct proc_ns_operations *ops = ns->ops;
+	const struct proc_ns_operations *ops;
 	struct user_namespace *user_ns;
+
+	__unsafe { ops = ns->ops; }
 
 	VFS_WARN_ON_ONCE(ns_tree_node_empty(&ns->ns_tree_node));
 	VFS_WARN_ON_ONCE(list_empty(&ns->ns_tree_node.ns_list_entry));
@@ -254,7 +277,7 @@ void __ns_tree_remove(struct ns_common *ns, struct ns_tree_root *ns_tree)
 
 	/* Remove from owner's tree if applicable */
 	if (ops) {
-		user_ns = ops->owner(ns);
+		user_ns = __ns_ops_owner(ops, ns);
 		if (user_ns) {
 			struct ns_common *owner = &user_ns->ns;
 			ns_tree_node_del(&ns->ns_owner_node, &owner->ns_owner_root);
@@ -265,14 +288,12 @@ void __ns_tree_remove(struct ns_common *ns, struct ns_tree_root *ns_tree)
 }
 EXPORT_SYMBOL_GPL(__ns_tree_remove);
 
-static inline u64 nstree_key_id(const void *key)
+__unsafe static inline u64 nstree_key_id(const void *key)
 {
-	__unsafe {
-		return *__unsafe_forge_single(const u64 *, key);
-	}
+	return *__unsafe_forge_single(const u64 *, key);
 }
 
-static int ns_find(const void *key, const struct rb_node *node)
+__unsafe static int ns_find(const void *key, const struct rb_node *node)
 {
 	const u64 ns_id = nstree_key_id(key);
 	const struct ns_common *ns =
@@ -285,7 +306,7 @@ static int ns_find(const void *key, const struct rb_node *node)
 	return 0;
 }
 
-static int ns_find_unified(const void *key, const struct rb_node *node)
+__unsafe static int ns_find_unified(const void *key, const struct rb_node *node)
 {
 	const u64 ns_id = nstree_key_id(key);
 	const struct ns_common *ns =
@@ -298,7 +319,7 @@ static int ns_find_unified(const void *key, const struct rb_node *node)
 	return 0;
 }
 
-static struct ns_tree_root *__safec_nullable ns_tree_from_type(int ns_type)
+static struct ns_tree_root *_Unchecked __safec_nullable ns_tree_from_type(int ns_type)
 {
 	switch (ns_type) {
 	case CLONE_NEWCGROUP:
@@ -322,7 +343,7 @@ static struct ns_tree_root *__safec_nullable ns_tree_from_type(int ns_type)
 	return NULL;
 }
 
-static struct ns_common *__safec_nullable __ns_unified_tree_lookup_rcu(u64 ns_id)
+__unsafe static struct ns_common *__safec_nullable __ns_unified_tree_lookup_rcu(u64 ns_id)
 {
 	struct rb_node *__safec_nullable node;
 	unsigned int seq;
@@ -337,9 +358,9 @@ static struct ns_common *__safec_nullable __ns_unified_tree_lookup_rcu(u64 ns_id
 	return node_to_ns_unified(node);
 }
 
-static struct ns_common *__safec_nullable __ns_tree_lookup_rcu(u64 ns_id, int ns_type)
+__unsafe static struct ns_common *__safec_nullable __ns_tree_lookup_rcu(u64 ns_id, int ns_type)
 {
-	struct ns_tree_root *__safec_nullable ns_tree;
+	struct ns_tree_root *_Unchecked __safec_nullable ns_tree;
 	struct rb_node *__safec_nullable node;
 	unsigned int seq;
 
@@ -357,7 +378,7 @@ static struct ns_common *__safec_nullable __ns_tree_lookup_rcu(u64 ns_id, int ns
 	return node_to_ns(node);
 }
 
-struct ns_common *ns_tree_lookup_rcu(u64 ns_id, int ns_type)
+__unsafe struct ns_common *ns_tree_lookup_rcu(u64 ns_id, int ns_type)
 {
 	RCU_LOCKDEP_WARN(!rcu_read_lock_held(), "suspicious ns_tree_lookup_rcu() usage");
 
@@ -377,8 +398,8 @@ struct ns_common *ns_tree_lookup_rcu(u64 ns_id, int ns_type)
  * Find the next or previous namespace in the same tree as @ns. If
  * there is no next/previous namespace, -ENOENT is returned.
  */
-struct ns_common *__ns_tree_adjoined_rcu(struct ns_common *ns,
-					 struct ns_tree_root *ns_tree, bool previous)
+__unsafe struct ns_common *__ns_tree_adjoined_rcu(struct ns_common *ns,
+						struct ns_tree_root *ns_tree, bool previous)
 {
 	struct list_head *__single list;
 
@@ -388,12 +409,8 @@ struct ns_common *__ns_tree_adjoined_rcu(struct ns_common *ns,
 		list = rcu_dereference(list_bidir_prev_rcu(&ns->ns_tree_node.ns_list_entry));
 	else
 		list = rcu_dereference(list_next_rcu(&ns->ns_tree_node.ns_list_entry));
-	if (list_is_head(list, &ns_tree->ns_list_head)) {
-		__unsafe {
-			return __unsafe_forge_single(struct ns_common *,
-						     ERR_PTR(-ENOENT));
-		}
-	}
+	if (list_is_head(list, &ns_tree->ns_list_head))
+		return __unsafe_forge_single(struct ns_common *, ERR_PTR(-ENOENT));
 
 	return list_entry_rcu(list, struct ns_common, ns_tree_node.ns_list_entry);
 }
@@ -421,25 +438,26 @@ u64 __ns_tree_gen_id(struct ns_common *ns, u64 id)
 }
 
 struct klistns {
-	u64 __user *__safec_counted_by_or_null(nr_ns_ids) __safec_nullable uns_ids;
+	u64 __user *_Unchecked __safec_counted_by_or_null(nr_ns_ids) __safec_nullable uns_ids;
 	u32 nr_ns_ids;
 	u64 last_ns_id;
 	u64 user_ns_id;
 	u32 ns_type;
-	struct user_namespace *user_ns;
+	struct user_namespace *_Unchecked user_ns;
 	bool userns_capable;
 };
 
 static void __free_klistns_free(const struct klistns *kls)
 {
-	if (kls->user_ns_id != LISTNS_CURRENT_USER)
-		put_user_ns(kls->user_ns);
+	if (kls->user_ns_id != LISTNS_CURRENT_USER) {
+		__unsafe { put_user_ns(kls->user_ns); }
+	}
 }
 
 #define NS_ALL (PID_NS | USER_NS | MNT_NS | UTS_NS | IPC_NS | NET_NS | CGROUP_NS | TIME_NS)
 
-static int copy_ns_id_req(const struct ns_id_req __user *req,
-			  struct ns_id_req *kreq)
+__unsafe static int copy_ns_id_req(const struct ns_id_req __user *req,
+				   struct ns_id_req *kreq)
 {
 	int ret;
 	size_t usize;
@@ -464,17 +482,15 @@ static int copy_ns_id_req(const struct ns_id_req __user *req,
 	return 0;
 }
 
-static inline int prepare_klistns(struct klistns *kls, struct ns_id_req *kreq,
-				  u64 __user *ns_ids, size_t nr_ns_ids)
+__unsafe static inline int prepare_klistns(struct klistns *kls, struct ns_id_req *kreq,
+					   u64 __user *ns_ids, size_t nr_ns_ids)
 {
 	kls->last_ns_id = kreq->ns_id;
 	kls->user_ns_id = kreq->user_ns_id;
 	kls->nr_ns_ids	= nr_ns_ids;
 	kls->ns_type	= kreq->ns_type;
-	__unsafe {
-		kls->uns_ids = __unsafe_forge_bidi_indexable(
-			u64 __user *, ns_ids, nr_ns_ids * sizeof(*ns_ids));
-	}
+	kls->uns_ids = __unsafe_forge_bidi_indexable(
+		u64 __user *, ns_ids, nr_ns_ids * sizeof(*ns_ids));
 	return 0;
 }
 
@@ -485,7 +501,7 @@ static inline int prepare_klistns(struct klistns *kls, struct ns_id_req *kreq,
  * No reference is taken. The caller must hold rcu_read_lock() and may only
  * use the result as the starting point of an RCU list walk.
  */
-static struct ns_common *__safec_nullable
+__unsafe static struct ns_common *__safec_nullable
 lookup_ns_owner_after(u64 ns_id, struct ns_common *owner)
 {
 	struct ns_common *__safec_nullable ret = NULL;
@@ -493,7 +509,7 @@ lookup_ns_owner_after(u64 ns_id, struct ns_common *owner)
 
 	VFS_WARN_ON_ONCE(owner->ns_type != CLONE_NEWUSER);
 
-	guard(ns_tree_locked_reader)();
+	read_seqlock_excl(&ns_tree_lock);
 
 	node = owner->ns_owner_root.ns_rb.rb_node;
 	while (node) {
@@ -508,20 +524,19 @@ lookup_ns_owner_after(u64 ns_id, struct ns_common *owner)
 		}
 	}
 
+	read_sequnlock_excl(&ns_tree_lock);
 	return ret;
 }
 
-static struct ns_common *__safec_nullable lookup_ns_id(u64 mnt_ns_id, int ns_type)
+__unsafe static struct ns_common *__safec_nullable lookup_ns_id(u64 mnt_ns_id, int ns_type)
 {
 	struct ns_common *__safec_nullable ns;
 
-	guard(rcu)();
+	rcu_read_lock();
 	ns = __ns_tree_lookup_rcu(mnt_ns_id, ns_type);
-	if (!ns)
-		return NULL;
-
-	if (!ns_get_unless_inactive(ns))
-		return NULL;
+	if (ns && !ns_get_unless_inactive(ns))
+		ns = NULL;
+	rcu_read_unlock();
 
 	return ns;
 }
@@ -542,16 +557,21 @@ static inline bool __must_check may_list_ns(const struct klistns *kls,
 	return may_see_all_namespaces();
 }
 
-static inline void ns_put(struct ns_common *ns)
+static inline void ns_put(struct ns_common *__safec_nullable ns)
 {
-	if (ns && ns->ops)
-		ns->ops->put(ns);
+	if (ns) {
+		const struct proc_ns_operations *ops;
+
+		__unsafe { ops = ns->ops; }
+		if (ops)
+			__ns_ops_put(ops, ns);
+	}
 }
 
 DEFINE_FREE(ns_put, struct ns_common *, if (!IS_ERR_OR_NULL(_T)) ns_put(_T))
 
 static inline struct ns_common *__safec_nullable __must_check
-legitimize_ns(const struct klistns *kls, struct ns_common *candidate)
+legitimize_ns(struct ns_common *candidate, const struct klistns *kls)
 {
 	if (!ns_requested(kls, candidate))
 		return NULL;
@@ -562,7 +582,7 @@ legitimize_ns(const struct klistns *kls, struct ns_common *candidate)
 	return ns_get_unless_inactive(candidate);
 }
 
-static ssize_t do_listns_userns(struct klistns *kls)
+__unsafe static ssize_t do_listns_userns(struct klistns *kls)
 {
 	u64 __user *__safec_nullable ns_ids = kls->uns_ids;
 	size_t nr_ns_ids = kls->nr_ns_ids;
@@ -610,7 +630,7 @@ static ssize_t do_listns_userns(struct klistns *kls)
 		if (!nr_ns_ids)
 			break;
 
-		valid = legitimize_ns(kls, ns);
+		valid = legitimize_ns(ns, kls);
 		if (!valid)
 			continue;
 
@@ -642,11 +662,11 @@ static ssize_t do_listns_userns(struct klistns *kls)
  * No reference is taken. The caller must hold rcu_read_lock() and may only
  * use the result as the starting point of an RCU list walk.
  */
-static struct ns_common *__safec_nullable
+__unsafe static struct ns_common *__safec_nullable
 lookup_ns_id_after(u64 ns_id, int ns_type)
 {
 	struct ns_common *__safec_nullable ret = NULL;
-	struct ns_tree_root *__safec_nullable ns_tree = NULL;
+	struct ns_tree_root *_Unchecked __safec_nullable ns_tree = NULL;
 	struct rb_node *__safec_nullable node;
 
 	if (ns_type) {
@@ -655,7 +675,7 @@ lookup_ns_id_after(u64 ns_id, int ns_type)
 			return NULL;
 	}
 
-	guard(ns_tree_locked_reader)();
+	read_seqlock_excl(&ns_tree_lock);
 
 	if (ns_tree)
 		node = ns_tree->ns_rb.rb_node;
@@ -678,19 +698,20 @@ lookup_ns_id_after(u64 ns_id, int ns_type)
 		}
 	}
 
+	read_sequnlock_excl(&ns_tree_lock);
 	return ret;
 }
 
-static inline struct ns_common *first_ns_common(const struct list_head *head,
-						struct ns_tree_root *ns_tree)
+__unsafe static inline struct ns_common *first_ns_common(const struct list_head *head,
+							struct ns_tree_root *_Unchecked __safec_nullable ns_tree)
 {
 	if (ns_tree)
 		return list_entry_rcu(head->next, struct ns_common, ns_tree_node.ns_list_entry);
 	return list_entry_rcu(head->next, struct ns_common, ns_unified_node.ns_list_entry);
 }
 
-static inline struct ns_common *next_ns_common(struct ns_common *ns,
-					       struct ns_tree_root *ns_tree)
+__unsafe static inline struct ns_common *next_ns_common(struct ns_common *ns,
+						       struct ns_tree_root *_Unchecked __safec_nullable ns_tree)
 {
 	if (ns_tree)
 		return list_entry_rcu(ns->ns_tree_node.ns_list_entry.next, struct ns_common, ns_tree_node.ns_list_entry);
@@ -699,19 +720,19 @@ static inline struct ns_common *next_ns_common(struct ns_common *ns,
 
 static inline bool ns_common_is_head(struct ns_common *ns,
 				     const struct list_head *head,
-				     struct ns_tree_root *ns_tree)
+				     struct ns_tree_root *_Unchecked __safec_nullable ns_tree)
 {
 	if (ns_tree)
 		return &ns->ns_tree_node.ns_list_entry == head;
 	return &ns->ns_unified_node.ns_list_entry == head;
 }
 
-static ssize_t do_listns(struct klistns *kls)
+__unsafe static ssize_t do_listns(struct klistns *kls)
 {
 	u64 __user *__safec_nullable ns_ids = kls->uns_ids;
 	size_t nr_ns_ids = kls->nr_ns_ids;
 	struct ns_common *ns, *first_ns, *__safec_nullable prev = NULL;
-	struct ns_tree_root *__safec_nullable ns_tree = NULL;
+	struct ns_tree_root *_Unchecked __safec_nullable ns_tree = NULL;
 	const struct list_head *head;
 	u32 ns_type;
 	ssize_t ret;
@@ -752,7 +773,7 @@ static ssize_t do_listns(struct klistns *kls)
 	     ns = next_ns_common(ns, ns_tree)) {
 		struct ns_common *__safec_nullable valid;
 
-		valid = legitimize_ns(kls, ns);
+		valid = legitimize_ns(ns, kls);
 		if (!valid)
 			continue;
 
@@ -780,7 +801,7 @@ static ssize_t do_listns(struct klistns *kls)
 SYSCALL_DEFINE4(listns, const struct ns_id_req __user *, req,
 		u64 __user *, ns_ids, size_t, nr_ns_ids, unsigned int, flags)
 {
-	struct klistns klns __free(klistns_free) = {};
+	struct klistns klns = {};
 	const size_t maxcount = 1000000;
 	struct ns_id_req kreq;
 	ssize_t ret;
@@ -800,10 +821,13 @@ SYSCALL_DEFINE4(listns, const struct ns_id_req __user *, req,
 
 	ret = prepare_klistns(&klns, &kreq, ns_ids, nr_ns_ids);
 	if (ret)
-		return ret;
+		goto out;
 
 	if (kreq.user_ns_id)
-		return do_listns_userns(&klns);
-
-	return do_listns(&klns);
+		ret = do_listns_userns(&klns);
+	else
+		ret = do_listns(&klns);
+out:
+	__free_klistns_free(&klns);
+	return ret;
 }

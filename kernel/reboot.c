@@ -26,7 +26,7 @@
  * this indicates whether you can reboot with ctrl-alt-del: the default is yes
  */
 
-static int C_A_D = 1;
+__unsafe static int C_A_D = 1;
 struct pid __rcu *__safec_nullable cad_pid;
 
 #if defined(CONFIG_ARM)
@@ -38,7 +38,7 @@ enum reboot_mode reboot_mode DEFAULT_REBOOT_MODE;
 EXPORT_SYMBOL_GPL(reboot_mode);
 enum reboot_mode panic_reboot_mode = REBOOT_UNDEFINED;
 
-static enum hw_protection_action hw_protection_action = HWPROT_ACT_SHUTDOWN;
+__unsafe static enum hw_protection_action hw_protection_action = HWPROT_ACT_SHUTDOWN;
 
 /*
  * This variable is used privately to keep track of whether or not
@@ -69,7 +69,7 @@ struct sys_off_handler {
  * the system cannot be powered off. This allowes kernel_halt() to notify users
  * of that.
  */
-static bool poweroff_fallback_to_halt;
+__unsafe static bool poweroff_fallback_to_halt;
 
 /*
  * Temporary stub that prevents linkage failure while we're in process
@@ -84,7 +84,7 @@ void __weak (*__safec_nullable pm_power_off)(void);
  *	at shutdown. This is used to stop any idling DMA operations
  *	and the like.
  */
-static BLOCKING_NOTIFIER_HEAD(reboot_notifier_list);
+__unsafe static BLOCKING_NOTIFIER_HEAD(reboot_notifier_list);
 
 /**
  *	emergency_restart - reboot the system
@@ -195,7 +195,7 @@ EXPORT_SYMBOL(devm_register_reboot_notifier);
  *	Notifier list for kernel code which wants to be called
  *	to restart the system.
  */
-static ATOMIC_NOTIFIER_HEAD(restart_handler_list);
+__unsafe static ATOMIC_NOTIFIER_HEAD(restart_handler_list);
 
 /**
  *	register_restart_handler - Register function to be called to reset
@@ -297,7 +297,7 @@ void migrate_to_reboot_cpu(void)
  *	Notifier list for kernel code which wants to be called
  *	to prepare system for restart.
  */
-static BLOCKING_NOTIFIER_HEAD(restart_prep_handler_list);
+__unsafe static BLOCKING_NOTIFIER_HEAD(restart_prep_handler_list);
 
 static void do_kernel_restart_prepare(void)
 {
@@ -368,13 +368,13 @@ EXPORT_SYMBOL_GPL(kernel_halt);
  *	Notifier list for kernel code which wants to be called
  *	to prepare system for power off.
  */
-static BLOCKING_NOTIFIER_HEAD(power_off_prep_handler_list);
+__unsafe static BLOCKING_NOTIFIER_HEAD(power_off_prep_handler_list);
 
 /*
  *	Notifier list for kernel code which wants to be called
  *	to power off system.
  */
-static ATOMIC_NOTIFIER_HEAD(power_off_handler_list);
+__unsafe static ATOMIC_NOTIFIER_HEAD(power_off_handler_list);
 
 static inline struct sys_off_handler *sys_off_err(long err)
 {
@@ -658,7 +658,9 @@ int devm_register_restart_handler(struct device *dev,
 }
 EXPORT_SYMBOL_GPL(devm_register_restart_handler);
 
-static struct sys_off_handler *__safec_nullable platform_power_off_handler;
+__unsafe static struct {
+	struct sys_off_handler *_Unchecked __safec_nullable handler;
+} platform_power_off_handler_box;
 
 static int platform_power_off_notify(struct sys_off_data *data)
 {
@@ -705,7 +707,7 @@ int register_platform_power_off(void (*power_off)(void))
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
 
-	platform_power_off_handler = handler;
+	platform_power_off_handler_box.handler = handler;
 
 	return 0;
 }
@@ -719,7 +721,7 @@ EXPORT_SYMBOL_GPL(register_platform_power_off);
  */
 void unregister_platform_power_off(void (*power_off)(void))
 {
-	struct sys_off_handler *handler = platform_power_off_handler;
+	struct sys_off_handler *handler = platform_power_off_handler_box.handler;
 
 	if (handler) {
 		bool match;
@@ -733,7 +735,7 @@ void unregister_platform_power_off(void (*power_off)(void))
 #endif
 		if (match) {
 			unregister_sys_off_handler(handler);
-			platform_power_off_handler = NULL;
+			platform_power_off_handler_box.handler = NULL;
 		}
 	}
 }
@@ -944,7 +946,7 @@ void ctrl_alt_del(void)
 }
 
 #define POWEROFF_CMD_PATH_LEN  256
-static char poweroff_cmd[POWEROFF_CMD_PATH_LEN] = "/sbin/poweroff";
+__unsafe static char poweroff_cmd[POWEROFF_CMD_PATH_LEN] = "/sbin/poweroff";
 static const char reboot_cmd[] = "/sbin/reboot";
 
 static int run_cmd(const char *cmd)
@@ -1030,14 +1032,14 @@ static int __orderly_poweroff(bool force)
 	return ret;
 }
 
-static bool poweroff_force;
+__unsafe static bool poweroff_force;
 
 static void poweroff_work_func(struct work_struct *work)
 {
 	__orderly_poweroff(poweroff_force);
 }
 
-static DECLARE_WORK(poweroff_work, poweroff_work_func);
+__unsafe static DECLARE_WORK(poweroff_work, poweroff_work_func);
 
 /**
  * orderly_poweroff - Trigger an orderly system poweroff
@@ -1059,7 +1061,7 @@ static void reboot_work_func(struct work_struct *work)
 	__orderly_reboot();
 }
 
-static DECLARE_WORK(reboot_work, reboot_work_func);
+__unsafe static DECLARE_WORK(reboot_work, reboot_work_func);
 
 /**
  * orderly_reboot - Trigger an orderly system reboot
@@ -1085,7 +1087,7 @@ static const char *hw_protection_action_str(enum hw_protection_action action)
 	}
 }
 
-static enum hw_protection_action hw_failure_emergency_action;
+__unsafe static enum hw_protection_action hw_failure_emergency_action;
 
 /**
  * hw_failure_emergency_action_func - emergency action work after a known delay
@@ -1236,7 +1238,7 @@ static ssize_t hw_protection_store(struct kobject *kobj,
 
 	return count;
 }
-static struct kobj_attribute hw_protection_attr = __ATTR_RW(hw_protection);
+__unsafe static struct kobj_attribute hw_protection_attr = __ATTR_RW(hw_protection);
 #endif
 
 static inline const char *
@@ -1430,7 +1432,7 @@ static ssize_t mode_store(struct kobject *kobj, struct kobj_attribute *attr,
 
 	return count;
 }
-static struct kobj_attribute reboot_mode_attr = __ATTR_RW(mode);
+__unsafe static struct kobj_attribute reboot_mode_attr = __ATTR_RW(mode);
 
 #ifdef CONFIG_X86
 static ssize_t force_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
@@ -1453,7 +1455,7 @@ static ssize_t force_store(struct kobject *kobj, struct kobj_attribute *attr,
 
 	return count;
 }
-static struct kobj_attribute reboot_force_attr = __ATTR_RW(force);
+__unsafe static struct kobj_attribute reboot_force_attr = __ATTR_RW(force);
 
 static ssize_t type_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
@@ -1509,7 +1511,7 @@ static ssize_t type_store(struct kobject *kobj, struct kobj_attribute *attr,
 
 	return count;
 }
-static struct kobj_attribute reboot_type_attr = __ATTR_RW(type);
+__unsafe static struct kobj_attribute reboot_type_attr = __ATTR_RW(type);
 #endif
 
 #ifdef CONFIG_SMP
@@ -1539,20 +1541,24 @@ static ssize_t cpu_store(struct kobject *kobj, struct kobj_attribute *attr,
 
 	return count;
 }
-static struct kobj_attribute reboot_cpu_attr = __ATTR_RW(cpu);
+__unsafe static struct kobj_attribute reboot_cpu_attr = __ATTR_RW(cpu);
 #endif
 
-static struct attribute *reboot_attrs[] = {
-	&hw_protection_attr.attr,
-	&reboot_mode_attr.attr,
+static const struct {
+	struct attribute *_Unchecked attrs[6];
+} reboot_attrs_box = {
+	{
+		&hw_protection_attr.attr,
+		&reboot_mode_attr.attr,
 #ifdef CONFIG_X86
-	&reboot_force_attr.attr,
-	&reboot_type_attr.attr,
+		&reboot_force_attr.attr,
+		&reboot_type_attr.attr,
 #endif
 #ifdef CONFIG_SMP
-	&reboot_cpu_attr.attr,
+		&reboot_cpu_attr.attr,
 #endif
-	NULL,
+		NULL,
+	}
 };
 
 #ifdef CONFIG_SYSCTL
@@ -1620,15 +1626,19 @@ static void __init kernel_reboot_sysctls_init(void)
 #define kernel_reboot_sysctls_init() do { } while (0)
 #endif /* CONFIG_SYSCTL */
 
-static const struct attribute_group reboot_attr_group = {
-	.attrs = reboot_attrs,
-};
+__unsafe static struct attribute_group reboot_attr_group __ro_after_init;
+
+__unsafe static inline void reboot_bind_attrs(void)
+{
+	reboot_attr_group.attrs = (struct attribute **)reboot_attrs_box.attrs;
+}
 
 static int __init reboot_ksysfs_init(void)
 {
 	struct kobject *reboot_kobj;
 	int ret;
 
+	reboot_bind_attrs();
 	__unsafe { reboot_kobj = kobject_create_and_add("reboot", kernel_kobj); }
 	if (!reboot_kobj)
 		return -ENOMEM;

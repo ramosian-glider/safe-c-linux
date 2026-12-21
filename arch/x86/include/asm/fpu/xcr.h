@@ -5,20 +5,20 @@
 #define XCR_XFEATURE_ENABLED_MASK	0x00000000
 #define XCR_XFEATURE_IN_USE_MASK	0x00000001
 
-static __always_inline u64 xgetbv(u32 index)
+__unsafe static __always_inline u64 xgetbv(u32 index)
 {
 	u32 eax, edx;
 
-	__unsafe { asm volatile("xgetbv" : "=a" (eax), "=d" (edx) : "c" (index)); }
+	asm volatile("xgetbv" : "=a" (eax), "=d" (edx) : "c" (index));
 	return eax + ((u64)edx << 32);
 }
 
-static inline void xsetbv(u32 index, u64 value)
+__unsafe static inline void xsetbv(u32 index, u64 value)
 {
 	u32 eax = value;
 	u32 edx = value >> 32;
 
-	__unsafe { asm volatile("xsetbv" :: "a" (eax), "d" (edx), "c" (index)); }
+	asm volatile("xsetbv" :: "a" (eax), "d" (edx), "c" (index));
 }
 
 /*

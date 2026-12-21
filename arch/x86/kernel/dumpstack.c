@@ -23,35 +23,73 @@
 #include <asm/stacktrace.h>
 #include <asm/unwind.h>
 
-static int die_counter;
+__unsafe static int die_counter;
 
-static struct pt_regs exec_summary_regs;
+__unsafe static struct pt_regs exec_summary_regs;
+
+__unsafe static __always_inline void
+__safec_fill_task_stack_info(struct stack_info *info, unsigned long begin,
+			     unsigned long end)
+{
+	info->type	= STACK_TYPE_TASK;
+	info->begin	= __unsafe_forge_single(unsigned long *, begin);
+	info->end	= __unsafe_forge_single(unsigned long *, end);
+	info->next_sp	= NULL;
+}
+
+__unsafe static __always_inline void
+__safec_fill_entry_stack_info(struct stack_info *info, unsigned long begin,
+			      unsigned long end)
+{
+	info->type	= STACK_TYPE_ENTRY;
+	info->begin	= __unsafe_forge_single(unsigned long *, begin);
+	info->end	= __unsafe_forge_single(unsigned long *, end);
+	info->next_sp	= NULL;
+}
+
+__unsafe static __always_inline void
+__safec_printk_stack_addr(const char *log_lvl,
+			  const char *__null_terminated marker,
+			  unsigned long address)
+{
+	printk("%s %s%pBb\n", log_lvl, marker, (void *)address);
+}
+
+__unsafe static __always_inline int
+__safec_copy_from_kernel_nofault_addr(u8 *buf, unsigned long src,
+				      unsigned int nbytes)
+{
+	return copy_from_kernel_nofault(buf,
+					__unsafe_forge_single(const void *, src),
+					nbytes);
+}
+
+__unsafe static __always_inline bool
+__safec_is_current_pt_regs(const struct pt_regs *regs)
+{
+	return regs == task_pt_regs(current);
+}
+
+__unsafe static __always_inline int
+__safec_copy_from_user_nmi_addr(u8 *buf, unsigned long src,
+				  unsigned int nbytes)
+{
+	return copy_from_user_nmi(buf,
+				  __unsafe_forge_single(const void __user *, src),
+				  nbytes);
+}
 
 bool noinstr in_task_stack(unsigned long *stack, struct task_struct *task,
 			   struct stack_info *info)
 {
-	unsigned long *begin;
-	unsigned long *end;
+	unsigned long begin = (unsigned long)task_stack_page(task);
+	unsigned long end = begin + THREAD_SIZE;
+	unsigned long stk = (unsigned long)stack;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		void *page = task_stack_page(task);
-
-		begin = __unsafe_forge_single(unsigned long *, (unsigned long)page);
-		end = __unsafe_forge_single(unsigned long *, (unsigned long)page + THREAD_SIZE);
-	}
-#else
-	begin = task_stack_page(task);
-	end   = task_stack_page(task) + THREAD_SIZE;
-#endif
-
-	if (stack < begin || stack >= end)
+	if (stk < begin || stk >= end)
 		return false;
 
-	info->type	= STACK_TYPE_TASK;
-	info->begin	= begin;
-	info->end	= end;
-	info->next_sp	= NULL;
+	__safec_fill_task_stack_info(info, begin, end);
 
 	return true;
 }
@@ -59,27 +97,14 @@ bool noinstr in_task_stack(unsigned long *stack, struct task_struct *task,
 /* Called from get_stack_info_noinstr - so must be noinstr too */
 bool noinstr in_entry_stack(unsigned long *stack, struct stack_info *info)
 {
-	struct entry_stack *ss = cpu_entry_stack(smp_processor_id());
-	unsigned long *begin;
-	unsigned long *end;
+	unsigned long begin = (unsigned long)cpu_entry_stack(smp_processor_id());
+	unsigned long end = begin + sizeof(struct entry_stack);
+	unsigned long stk = (unsigned long)stack;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		begin = __unsafe_forge_single(unsigned long *, (unsigned long)ss);
-		end = __unsafe_forge_single(unsigned long *, (unsigned long)ss + sizeof(*ss));
-	}
-#else
-	begin = (unsigned long *)ss;
-	end = (unsigned long *)(ss + 1);
-#endif
-
-	if (stack < begin || stack >= end)
+	if (stk < begin || stk >= end)
 		return false;
 
-	info->type	= STACK_TYPE_ENTRY;
-	info->begin	= begin;
-	info->end	= end;
-	info->next_sp	= NULL;
+	__safec_fill_entry_stack_info(info, begin, end);
 
 	return true;
 }
@@ -90,25 +115,17 @@ static void printk_stack_address(unsigned long address, int reliable,
 	const char *__null_terminated marker = reliable ? "" : "? ";
 
 	touch_nmi_watchdog();
-	printk("%s %s%pBb\n", log_lvl, marker, (void *)address);
+	__safec_printk_stack_addr(log_lvl, marker, address);
 }
 
 static int copy_code(struct pt_regs *regs, u8 *buf, unsigned long src,
 		     unsigned int nbytes)
 {
-	if (!user_mode(regs)) {
-#ifdef __SAFE_C__
-		__unsafe {
-			return copy_from_kernel_nofault(buf,
-					__unsafe_forge_single(const void *, src), nbytes);
-		}
-#else
-		return copy_from_kernel_nofault(buf, (u8 *)src, nbytes);
-#endif
-	}
+	if (!user_mode(regs))
+		return __safec_copy_from_kernel_nofault_addr(buf, src, nbytes);
 
 	/* The user space code from other tasks cannot be accessed. */
-	if (regs != task_pt_regs(current))
+	if (!__safec_is_current_pt_regs(regs))
 		return -EPERM;
 
 	/*
@@ -117,14 +134,7 @@ static int copy_code(struct pt_regs *regs, u8 *buf, unsigned long src,
 	 * the correct thing to do here as this code can be called from any
 	 * context.
 	 */
-#ifdef __SAFE_C__
-	__unsafe {
-		return copy_from_user_nmi(buf,
-				__unsafe_forge_single(const void __user *, src), nbytes);
-	}
-#else
-	return copy_from_user_nmi(buf, (void __user *)src, nbytes);
-#endif
+	return __safec_copy_from_user_nmi_addr(buf, src, nbytes);
 }
 
 /*
@@ -170,13 +180,90 @@ void show_opcodes(struct pt_regs *regs, const char *loglvl)
 	}
 }
 
-void show_ip(struct pt_regs *regs, const char *loglvl)
+__unsafe static __always_inline void
+__safec_printk_ip(struct pt_regs *regs, const char *loglvl)
 {
 #ifdef CONFIG_X86_32
 	printk("%sEIP: %pS\n", loglvl, (void *)regs->ip);
 #else
 	printk("%sRIP: %04x:%pS\n", loglvl, (int)regs->cs, (void *)regs->ip);
 #endif
+}
+
+__unsafe static __always_inline bool
+__safec_regs_on_stack(struct stack_info *info, struct pt_regs *regs)
+{
+	return on_stack(info, regs, sizeof(*regs));
+}
+
+__unsafe static __always_inline bool
+__safec_iret_on_stack(struct stack_info *info, struct pt_regs *regs)
+{
+	return on_stack(info,
+			__unsafe_forge_single(void *, (unsigned long)regs + IRET_FRAME_OFFSET),
+			IRET_FRAME_SIZE);
+}
+
+__unsafe static __always_inline unsigned long
+__safec_init_stack_addr(struct task_struct *task,
+			struct pt_regs *__safec_nullable regs,
+			unsigned long *__safec_nullable stack)
+{
+	return (unsigned long)(stack ?: get_stack_pointer(task, regs));
+}
+
+__unsafe static __always_inline int
+__safec_get_stack_info(unsigned long stack_addr, struct task_struct *task,
+		       struct stack_info *info, unsigned long *visit_mask)
+{
+	return get_stack_info(__unsafe_forge_single(unsigned long *, stack_addr),
+			      task, info, visit_mask);
+}
+
+__unsafe static __always_inline unsigned long
+__safec_read_stack_word(unsigned long addr)
+{
+	return READ_ONCE_NOCHECK(*__unsafe_forge_single(unsigned long *, addr));
+}
+
+__unsafe static __always_inline unsigned long
+__safec_ftrace_graph_ret_addr(struct task_struct *task, int *graph_idx,
+			      unsigned long addr, unsigned long scan_addr)
+{
+	return ftrace_graph_ret_addr(task, graph_idx, addr,
+				     __unsafe_forge_single(unsigned long *, scan_addr));
+}
+
+__unsafe static __always_inline void
+__safec_print_stack_tag(const char *log_lvl, enum stack_type type, bool close)
+{
+	const char *__null_terminated stack_name = stack_type_name(type);
+
+	if (stack_name)
+		printk("%s <%s%s>\n", log_lvl, close ? "/" : "", stack_name);
+}
+
+__unsafe static __always_inline unsigned long
+__safec_stack_info_next_addr(const struct stack_info *info)
+{
+	return (unsigned long)info->next_sp;
+}
+
+__unsafe static __always_inline unsigned long
+__safec_stack_info_end_addr(const struct stack_info *info)
+{
+	return (unsigned long)info->end;
+}
+
+static __always_inline unsigned long
+__safec_unwind_entry_regs_addr(struct unwind_state *state, bool *partial)
+{
+	return (unsigned long)unwind_get_entry_regs(state, partial);
+}
+
+void show_ip(struct pt_regs *regs, const char *loglvl)
+{
+	__safec_printk_ip(regs, loglvl);
 	show_opcodes(regs, loglvl);
 }
 
@@ -199,29 +286,26 @@ static void show_regs_if_on_stack(struct stack_info *info, struct pt_regs *regs,
 	 * next stack, this function will be called again with the same regs so
 	 * they can be printed in the right context.
 	 */
-	if (!partial && on_stack(info, regs, sizeof(*regs))) {
+	if (!partial && __safec_regs_on_stack(info, regs)) {
 		__show_regs(regs, SHOW_REGS_SHORT, log_lvl);
 
 	} else if (partial) {
-		bool iret_on_stack;
-#ifdef __SAFE_C__
-		__unsafe {
-			iret_on_stack = on_stack(info,
-					__unsafe_forge_single(void *, (unsigned long)regs + IRET_FRAME_OFFSET),
-					IRET_FRAME_SIZE);
-		}
-#else
-		iret_on_stack = on_stack(info, (void *)regs + IRET_FRAME_OFFSET,
-					 IRET_FRAME_SIZE);
-#endif
 		/*
 		 * When an interrupt or exception occurs in entry code, the
 		 * full pt_regs might not have been saved yet.  In that case
 		 * just print the iret frame.
 		 */
-		if (iret_on_stack)
+		if (__safec_iret_on_stack(info, regs))
 			show_iret_regs(regs, log_lvl);
 	}
+}
+
+__unsafe static __always_inline void
+__safec_show_regs_if_on_stack(struct stack_info *info, unsigned long regs_addr,
+			      bool partial, const char *log_lvl)
+{
+	show_regs_if_on_stack(info, __unsafe_forge_single(struct pt_regs *, regs_addr),
+			      partial, log_lvl);
 }
 
 /*
@@ -237,16 +321,17 @@ static void __show_trace_log_lvl(struct task_struct *task,
 {
 	struct unwind_state state;
 	struct stack_info stack_info = {0};
-	unsigned long *__safec_nullable stack = stack_arg;
+	unsigned long entry_regs_addr;
+	unsigned long stack_addr;
 	unsigned long visit_mask = 0;
 	int graph_idx = 0;
 	bool partial = false;
 
 	printk("%sCall Trace:\n", log_lvl);
 
-	unwind_start(&state, task, regs, stack);
-	stack = stack ?: get_stack_pointer(task, regs);
-	regs = unwind_get_entry_regs(&state, &partial);
+	unwind_start(&state, task, regs, stack_arg);
+	stack_addr = __safec_init_stack_addr(task, regs, stack_arg);
+	entry_regs_addr = __safec_unwind_entry_regs_addr(&state, &partial);
 
 	/*
 	 * Iterate through the stacks, starting with the current stack pointer.
@@ -264,41 +349,29 @@ static void __show_trace_log_lvl(struct task_struct *task,
 	 * - hardirq stack
 	 * - entry stack
 	 */
-	for (; stack; stack = stack_info.next_sp) {
-		const char *__null_terminated stack_name;
-		unsigned long *__safec_bidi_indexable scan = NULL;
-		unsigned long *__safec_bidi_indexable scan_end = NULL;
+	for (; stack_addr; stack_addr = __safec_stack_info_next_addr(&stack_info)) {
+		unsigned long scan_addr;
+		unsigned long end_addr;
 
-#ifdef __SAFE_C__
-		__unsafe {
-			stack = __unsafe_forge_single(unsigned long *,
-					ALIGN((unsigned long)stack, sizeof(long)));
-		}
-#else
-		stack = PTR_ALIGN(stack, sizeof(long));
-#endif
+		stack_addr = ALIGN(stack_addr, sizeof(long));
 
-		if (get_stack_info(stack, task, &stack_info, &visit_mask)) {
+		if (__safec_get_stack_info(stack_addr, task, &stack_info, &visit_mask)) {
 			/*
 			 * We weren't on a valid stack.  It's possible that
 			 * we overflowed a valid stack into a guard page.
 			 * See if the next page up is valid so that we can
 			 * generate some kind of backtrace if this happens.
 			 */
-			__unsafe {
-				stack = __unsafe_forge_single(unsigned long *,
-						PAGE_ALIGN((unsigned long)stack));
-			}
-			if (get_stack_info(stack, task, &stack_info, &visit_mask))
+			stack_addr = PAGE_ALIGN(stack_addr);
+			if (__safec_get_stack_info(stack_addr, task, &stack_info, &visit_mask))
 				break;
 		}
 
-		stack_name = stack_type_name(stack_info.type);
-		if (stack_name)
-			printk("%s <%s>\n", log_lvl, stack_name);
+		__safec_print_stack_tag(log_lvl, stack_info.type, false);
 
-		if (regs)
-			show_regs_if_on_stack(&stack_info, regs, partial, log_lvl);
+		if (entry_regs_addr)
+			__safec_show_regs_if_on_stack(&stack_info, entry_regs_addr,
+						      partial, log_lvl);
 
 		/*
 		 * Scan the stack, printing any text addresses we find.  At the
@@ -310,24 +383,12 @@ static void __show_trace_log_lvl(struct task_struct *task,
 		 * This also serves as a failsafe option in case the unwinder
 		 * goes off in the weeds.
 		 */
-#ifdef __SAFE_C__
-		if ((uintptr_t)stack_info.end > (uintptr_t)stack) {
-			size_t scan_bytes = (uintptr_t)stack_info.end - (uintptr_t)stack;
-
-			__unsafe {
-				scan = __unsafe_forge_bidi_indexable(unsigned long *,
-								     stack, scan_bytes);
-			}
-			scan_end = scan + scan_bytes / sizeof(unsigned long);
-		}
-#else
-		scan = stack;
-		scan_end = stack_info.end;
-#endif
-		for (; scan && scan < scan_end; scan++) {
+		scan_addr = stack_addr;
+		end_addr = __safec_stack_info_end_addr(&stack_info);
+		for (; scan_addr < end_addr; scan_addr += sizeof(unsigned long)) {
 			unsigned long real_addr;
 			int reliable = 0;
-			unsigned long addr = READ_ONCE_NOCHECK(*scan);
+			unsigned long addr = __safec_read_stack_word(scan_addr);
 			unsigned long *__safec_nullable ret_addr_p =
 				unwind_get_return_address_ptr(&state);
 
@@ -338,10 +399,11 @@ static void __show_trace_log_lvl(struct task_struct *task,
 			 * Don't print regs->ip again if it was already printed
 			 * by show_regs_if_on_stack().
 			 */
-			if (regs && (uintptr_t)scan == (uintptr_t)&regs->ip)
+			if (entry_regs_addr &&
+			    scan_addr == entry_regs_addr + offsetof(struct pt_regs, ip))
 				goto next;
 
-			if ((uintptr_t)scan == (uintptr_t)ret_addr_p)
+			if (scan_addr == (unsigned long)ret_addr_p)
 				reliable = 1;
 
 			/*
@@ -353,8 +415,8 @@ static void __show_trace_log_lvl(struct task_struct *task,
 			 * address as an "unreliable" hint that function graph
 			 * tracing was involved.
 			 */
-			real_addr = ftrace_graph_ret_addr(task, &graph_idx,
-							  addr, scan);
+			real_addr = __safec_ftrace_graph_ret_addr(task, &graph_idx,
+								  addr, scan_addr);
 			if (real_addr != addr)
 				printk_stack_address(addr, 0, log_lvl);
 			printk_stack_address(real_addr, reliable, log_lvl);
@@ -371,14 +433,38 @@ next:
 			unwind_next_frame(&state);
 
 			/* if the frame has entry regs, print them */
-			regs = unwind_get_entry_regs(&state, &partial);
-			if (regs)
-				show_regs_if_on_stack(&stack_info, regs, partial, log_lvl);
+			entry_regs_addr = __safec_unwind_entry_regs_addr(&state, &partial);
+			if (entry_regs_addr)
+				__safec_show_regs_if_on_stack(&stack_info, entry_regs_addr,
+							      partial, log_lvl);
 		}
 
-		if (stack_name)
-			printk("%s </%s>\n", log_lvl, stack_name);
+		__safec_print_stack_tag(log_lvl, stack_info.type, true);
 	}
+}
+
+__unsafe static __always_inline bool
+__safec_is_current_task(const struct task_struct *task)
+{
+	return task == current;
+}
+
+__unsafe static __always_inline bool
+__safec_kexec_should_crash_current(void)
+{
+	return kexec_should_crash(current);
+}
+
+__unsafe static __always_inline void
+__safec_kasan_unpoison_current_task_stack(void)
+{
+	kasan_unpoison_task_stack(current);
+}
+
+__unsafe static __always_inline unsigned long
+__safec_current_trap_nr(void)
+{
+	return current->thread.trap_nr;
 }
 
 static void show_trace_log_lvl(struct task_struct *task,
@@ -391,7 +477,7 @@ static void show_trace_log_lvl(struct task_struct *task,
 	 * task's stacks, as values on these stacks may change concurrently
 	 * with task execution.
 	 */
-	bool disable_kasan = task && task != current;
+	bool disable_kasan = task && !__safec_is_current_task(task);
 
 	if (disable_kasan)
 		kasan_disable_current();
@@ -402,29 +488,50 @@ static void show_trace_log_lvl(struct task_struct *task,
 		kasan_enable_current();
 }
 
+__unsafe static __always_inline void
+__safec_show_current_stack(unsigned long *__safec_nullable sp,
+			   const char *loglvl)
+{
+	struct task_struct *curr = current;
+
+	if (!sp)
+		sp = get_stack_pointer(curr, NULL);
+
+	show_trace_log_lvl(curr, NULL, sp, loglvl);
+}
+
+__unsafe static __always_inline void
+__safec_show_current_stack_regs(struct pt_regs *regs)
+{
+	show_trace_log_lvl(current, regs, NULL, KERN_DEFAULT);
+}
+
 void show_stack(struct task_struct *task, unsigned long *sp,
 		       const char *loglvl)
 {
-	task = task ? : current;
+	if (!task) {
+		__safec_show_current_stack(sp, loglvl);
+		return;
+	}
 
 	/*
 	 * Stack frames below this one aren't interesting.  Don't show them
 	 * if we're printing for %current.
 	 */
-	if (!sp && task == current)
-		sp = get_stack_pointer(current, NULL);
-
-	show_trace_log_lvl(task, NULL, sp, loglvl);
+	if (!sp && __safec_is_current_task(task))
+		__safec_show_current_stack(NULL, loglvl);
+	else
+		show_trace_log_lvl(task, NULL, sp, loglvl);
 }
 
 void show_stack_regs(struct pt_regs *regs)
 {
-	show_trace_log_lvl(current, regs, NULL, KERN_DEFAULT);
+	__safec_show_current_stack_regs(regs);
 }
 
-static arch_spinlock_t die_lock = __ARCH_SPIN_LOCK_UNLOCKED;
-static int die_owner = -1;
-static unsigned int die_nest_count;
+__unsafe static arch_spinlock_t die_lock = __ARCH_SPIN_LOCK_UNLOCKED;
+__unsafe static int die_owner = -1;
+__unsafe static unsigned int die_nest_count;
 
 unsigned long oops_begin(void)
 {
@@ -454,7 +561,7 @@ void __noreturn rewind_stack_and_make_dead(int signr);
 
 void oops_end(unsigned long flags, struct pt_regs *regs, int signr)
 {
-	if (regs && kexec_should_crash(current))
+	if (regs && __safec_kexec_should_crash_current())
 		crash_kexec(regs);
 
 	bust_spinlocks(0);
@@ -484,7 +591,7 @@ void oops_end(unsigned long flags, struct pt_regs *regs, int signr)
 	 * Before we rewind the stack, we have to tell KASAN that we're going to
 	 * reuse the task stack and that existing poisons are invalid.
 	 */
-	kasan_unpoison_task_stack(current);
+	__safec_kasan_unpoison_current_task_stack();
 	rewind_stack_and_make_dead(signr);
 }
 NOKPROBE_SYMBOL(oops_end);
@@ -516,7 +623,7 @@ static int __die_body(const char *str, struct pt_regs *regs, long err)
 	print_modules();
 
 	if (notify_die(DIE_OOPS, str, regs, err,
-			current->thread.trap_nr, SIGSEGV) == NOTIFY_STOP)
+			__safec_current_trap_nr(), SIGSEGV) == NOTIFY_STOP)
 		return 1;
 
 	return 0;
@@ -570,5 +677,5 @@ void show_regs(struct pt_regs *regs)
 	 * When in-kernel, we also print out the stack at the time of the fault..
 	 */
 	if (!user_mode(regs))
-		show_trace_log_lvl(current, regs, NULL, KERN_DEFAULT);
+		__safec_show_current_stack_regs(regs);
 }

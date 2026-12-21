@@ -187,7 +187,7 @@ struct synaptics_data {
 	bool absolute_mode;			/* run in Absolute mode */
 	bool disable_gesture;			/* disable gestures */
 
-	struct serio *pt_port;			/* Pass-through serio port */
+	struct serio *_Unchecked pt_port;			/* Pass-through serio port */
 	bool pt_port_open;
 
 	/*

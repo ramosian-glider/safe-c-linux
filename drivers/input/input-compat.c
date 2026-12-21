@@ -121,15 +121,27 @@ int input_bits_to_string(char *buf, int buf_size, unsigned long bits,
 
 #else
 
+__unsafe static __always_inline unsigned long
+input_compat_copy_event(struct input_event *to, const char __user *from)
+{
+	return copy_from_user(to,
+			      __unsafe_forge_single(const void __user *, from),
+			      sizeof(struct input_event));
+}
+
+__unsafe static __always_inline unsigned long
+input_compat_copy_ff_effect(struct ff_effect *to, const char __user *from)
+{
+	return copy_from_user(to,
+			      __unsafe_forge_single(const void __user *, from),
+			      sizeof(struct ff_effect));
+}
+
 int input_event_from_user(const char __user *buffer,
 			 struct input_event *event)
 {
-	__unsafe {
-		if (copy_from_user(event,
-				   __unsafe_forge_single(const void __user *, buffer),
-				   sizeof(struct input_event)))
-			return -EFAULT;
-	}
+	if (input_compat_copy_event(event, buffer))
+		return -EFAULT;
 
 	return 0;
 }
@@ -149,12 +161,8 @@ int input_ff_effect_from_user(const char __user *buffer, size_t size,
 	if (size != sizeof(struct ff_effect))
 		return -EINVAL;
 
-	__unsafe {
-		if (copy_from_user(effect,
-				   __unsafe_forge_single(const void __user *, buffer),
-				   sizeof(struct ff_effect)))
-			return -EFAULT;
-	}
+	if (input_compat_copy_ff_effect(effect, buffer))
+		return -EFAULT;
 
 	return 0;
 }

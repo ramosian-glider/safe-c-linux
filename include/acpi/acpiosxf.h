@@ -59,18 +59,6 @@ acpi_status acpi_os_terminate(void);
 acpi_physical_address acpi_os_get_root_pointer(void);
 #endif
 
-#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_predefined_override
-acpi_status
-acpi_os_predefined_override(const struct acpi_predefined_names *init_val,
-			    acpi_string *new_val);
-#endif
-
-#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_table_override
-acpi_status
-acpi_os_table_override(struct acpi_table_header *existing_table,
-		       struct acpi_table_header **new_table);
-#endif
-
 #ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_physical_table_override
 acpi_status
 acpi_os_physical_table_override(struct acpi_table_header *existing_table,
@@ -121,12 +109,6 @@ void acpi_os_release_lock(acpi_spinlock handle, acpi_cpu_flags flags);
 /*
  * Semaphore primitives
  */
-#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_create_semaphore
-acpi_status
-acpi_os_create_semaphore(u32 max_units,
-			 u32 initial_units, acpi_semaphore * out_handle);
-#endif
-
 #ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_delete_semaphore
 acpi_status acpi_os_delete_semaphore(acpi_semaphore handle);
 #endif
@@ -196,13 +178,6 @@ acpi_os_get_physical_address(void *logical_address,
 /*
  * Memory/Object Cache
  */
-#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_create_cache
-acpi_status
-acpi_os_create_cache(char *cache_name,
-		     u16 object_size,
-		     u16 max_depth, acpi_cache_t ** return_cache);
-#endif
-
 #ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_delete_cache
 acpi_status acpi_os_delete_cache(acpi_cache_t * cache);
 #endif
@@ -372,8 +347,55 @@ acpi_os_trace_point(acpi_trace_event_type type,
 #endif
 
 /*
- * Obtain ACPI table(s)
+ * Directory manipulation
  */
+#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_open_directory
+void *acpi_os_open_directory(char *pathname,
+			     char *wildcard_spec, char requested_file_type);
+#endif
+
+/* requeste_file_type values */
+
+#define REQUEST_FILE_ONLY                   0
+#define REQUEST_DIR_ONLY                    1
+
+#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_get_next_filename
+char *acpi_os_get_next_filename(void *dir_handle);
+#endif
+
+#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_close_directory
+void acpi_os_close_directory(void *dir_handle);
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_predefined_override
+acpi_status
+acpi_os_predefined_override(const struct acpi_predefined_names *init_val,
+			    acpi_string *new_val);
+#endif
+
+#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_table_override
+acpi_status
+acpi_os_table_override(struct acpi_table_header *existing_table,
+		       struct acpi_table_header **new_table);
+#endif
+
+#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_create_semaphore
+acpi_status
+acpi_os_create_semaphore(u32 max_units,
+			 u32 initial_units, acpi_semaphore * out_handle);
+#endif
+
+#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_create_cache
+acpi_status
+acpi_os_create_cache(char *cache_name,
+		     u16 object_size,
+		     u16 max_depth, acpi_cache_t ** return_cache);
+#endif
+
 #ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_get_table_by_name
 acpi_status
 acpi_os_get_table_by_name(char *signature,
@@ -393,27 +415,6 @@ acpi_os_get_table_by_index(u32 index,
 acpi_status
 acpi_os_get_table_by_address(acpi_physical_address address,
 			     struct acpi_table_header **table);
-#endif
-
-/*
- * Directory manipulation
- */
-#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_open_directory
-void *acpi_os_open_directory(char *pathname,
-			     char *wildcard_spec, char requested_file_type);
-#endif
-
-/* requeste_file_type values */
-
-#define REQUEST_FILE_ONLY                   0
-#define REQUEST_DIR_ONLY                    1
-
-#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_get_next_filename
-char *acpi_os_get_next_filename(void *dir_handle);
-#endif
-
-#ifndef ACPI_USE_ALTERNATE_PROTOTYPE_acpi_os_close_directory
-void acpi_os_close_directory(void *dir_handle);
 #endif
 
 #endif				/* __ACPIOSXF_H__ */

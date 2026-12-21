@@ -440,77 +440,231 @@ enum uart_iotype {
 	UPIO_BUS	= SERIAL_IO_BUS,	/* Serial bus I/O access (ex: SPI, I2C) */
 };
 
-struct uart_port {
-	spinlock_t		lock;			/* port lock */
-	unsigned long		iobase;			/* in/out[bwl] */
-	unsigned char __iomem	*__safec_nullable membase;		/* read/write[bwl] */
-	u32			(*serial_in)(struct uart_port *, unsigned int offset);
-	void			(*serial_out)(struct uart_port *, unsigned int offset, u32 val);
-	void			(*__safec_nullable set_termios)(struct uart_port *,
-				               struct ktermios *new,
-				               const struct ktermios *old);
-	void			(*__safec_nullable set_ldisc)(struct uart_port *,
-					     struct ktermios *);
-	unsigned int		(*__safec_nullable get_mctrl)(struct uart_port *);
-	void			(*__safec_nullable set_mctrl)(struct uart_port *, unsigned int);
-	unsigned int		(*__safec_nullable get_divisor)(struct uart_port *,
-					       unsigned int baud,
-					       unsigned int *frac);
-	void			(*__safec_nullable set_divisor)(struct uart_port *,
-					       unsigned int baud,
-					       unsigned int quot,
-					       unsigned int quot_frac);
-	int			(*__safec_nullable get_rxtrig)(struct uart_port *port);
-	int			(*__safec_nullable set_rxtrig)(struct uart_port *port, unsigned char bytes);
-	int			(*__safec_nullable startup)(struct uart_port *port);
-	void			(*__safec_nullable shutdown)(struct uart_port *port);
-	void			(*__safec_nullable throttle)(struct uart_port *port);
-	void			(*__safec_nullable unthrottle)(struct uart_port *port);
-	void			(*__safec_nullable break_ctl)(struct uart_port *port, int break_state);
-	int			(*__safec_nullable handle_irq)(struct uart_port *);
-	void			(*__safec_nullable pm)(struct uart_port *, unsigned int state,
-				      unsigned int old);
-	void			(*__safec_nullable handle_break)(struct uart_port *);
-	int			(*__safec_nullable rs485_config)(struct uart_port *,
-						struct ktermios *termios,
-						struct serial_rs485 *rs485);
-	int			(*__safec_nullable iso7816_config)(struct uart_port *,
-						  struct serial_iso7816 *iso7816);
-	unsigned int		ctrl_id;		/* optional serial core controller id */
-	unsigned int		port_id;		/* optional serial core port id */
-	unsigned int		irq;			/* irq number */
-	unsigned long		irqflags;		/* irq flags  */
-	unsigned int		uartclk;		/* base uart clock */
-	unsigned int		fifosize;		/* tx fifo size */
-	unsigned char		x_char;			/* xon/xoff char */
-	unsigned char		regshift;		/* reg offset shift */
+/**
+ * enum uart_pm_state - power states for UARTs
+ * @UART_PM_STATE_ON: UART is powered, up and operational
+ * @UART_PM_STATE_OFF: UART is powered off
+ * @UART_PM_STATE_UNDEFINED: sentinel
+ */
+enum uart_pm_state {
+	UART_PM_STATE_ON = 0,
+	UART_PM_STATE_OFF = 3, /* number taken from ACPI */
+	UART_PM_STATE_UNDEFINED,
+};
 
-	unsigned char		quirks;			/* internal quirks */
+/*
+ * This is the state information which is persistent across opens.
+ */
+struct uart_state {
+	struct tty_port		port;
 
-	/* internal quirks must be updated while holding port mutex */
-#define UPQ_NO_TXEN_TEST	BIT(0)
+	enum uart_pm_state	pm_state;
 
-	enum uart_iotype	iotype;			/* io access style */
+	atomic_t		refcount;
+	wait_queue_head_t	remove_wait;
+	struct uart_port	*_Unchecked __safec_nullable uart_port;
+};
 
-	unsigned int		read_status_mask;	/* driver specific */
-	unsigned int		ignore_status_mask;	/* driver specific */
-	struct uart_state	*state;			/* pointer to parent state */
-	struct uart_icount	icount;			/* statistics */
+#define UART_XMIT_SIZE	PAGE_SIZE
 
-	struct console		*__safec_nullable cons;		/* struct console, if any */
-	/* flags must be updated while holding port mutex */
-	upf_t			flags;
+
+/* number of characters left in xmit buffer before we ask for more */
+#define WAKEUP_CHARS		256
+
+struct module;
+struct tty_driver;
+
+struct uart_driver {
+	struct module		*_Unchecked __safec_nullable owner;
+	const char		*_Static driver_name;
+	const char		*_Static dev_name;
+	int			 major;
+	int			 minor;
+	int			 nr;
+	struct console		*_Unchecked __safec_nullable cons;
 
 	/*
-	 * These flags must be equivalent to the flags defined in
-	 * include/uapi/linux/tty_flags.h which are the userspace definitions
-	 * assigned from the serial_struct flags in uart_set_info()
-	 * [for bit definitions in the UPF_CHANGE_MASK]
-	 *
-	 * Bits [0..ASYNCB_LAST_USER] are userspace defined/visible/changeable
-	 * The remaining bits are serial-core specific and not modifiable by
-	 * userspace.
+	 * these are private; the low level driver should not
+	 * touch these; they should be initialised to NULL
 	 */
+	struct uart_state	*_Unchecked __safec_nullable state;
+	struct tty_driver	*_Unchecked __safec_nullable tty_driver;
+};
+
+void uart_write_wakeup(struct uart_port *port);
+
+/**
+ * enum UART_TX_FLAGS -- flags for uart_port_tx_flags()
+ *
+ * @UART_TX_NOSTOP: don't call port->ops->stop_tx() on empty buffer
+ */
+enum UART_TX_FLAGS {
+	UART_TX_NOSTOP = BIT(0),
+};
+
+#define __uart_port_tx(uport, ch, flags, tx_ready, put_char, tx_done,	      \
+		       for_test, for_post)				      \
+({									      \
+	struct uart_port *__port = (uport);				      \
+	struct tty_port *__tport = &__port->state->port;		      \
+	unsigned int pending;						      \
+									      \
+	for (; (for_test) && (tx_ready); (for_post), __port->icount.tx++) {   \
+		if (__port->x_char) {					      \
+			(ch) = __port->x_char;				      \
+			(put_char);					      \
+			__port->x_char = 0;				      \
+			continue;					      \
+		}							      \
+									      \
+		if (uart_tx_stopped(__port))				      \
+			break;						      \
+									      \
+		if (!kfifo_get(&__tport->xmit_fifo, &(ch)))		      \
+			break;						      \
+									      \
+		(put_char);						      \
+	}								      \
+									      \
+	(tx_done);							      \
+									      \
+	pending = kfifo_len(&__tport->xmit_fifo);			      \
+	if (pending < WAKEUP_CHARS) {					      \
+		uart_write_wakeup(__port);				      \
+									      \
+		if (!((flags) & UART_TX_NOSTOP) && pending == 0)	      \
+			__port->ops->stop_tx(__port);			      \
+	}								      \
+									      \
+	pending;							      \
+})
+
+#define uart_port_tx_limited(port, ch, count, tx_ready, put_char, tx_done) ({ \
+	unsigned int __count = (count);					      \
+	__uart_port_tx(port, ch, 0, tx_ready, put_char, tx_done, __count,     \
+			__count--);					      \
+})
+
+#define uart_port_tx_limited_flags(port, ch, flags, count, tx_ready, put_char, tx_done) ({ \
+	unsigned int __count = (count);							   \
+	__uart_port_tx(port, ch, flags, tx_ready, put_char, tx_done, __count,		   \
+			__count--);							   \
+})
+
+#define uart_port_tx(port, ch, tx_ready, put_char)			\
+	__uart_port_tx(port, ch, 0, tx_ready, put_char, ({}), true, ({}))
+
+#define uart_port_tx_flags(port, ch, flags, tx_ready, put_char)		\
+	__uart_port_tx(port, ch, flags, tx_ready, put_char, ({}), true, ({}))
+/*
+ * Baud rate helpers.
+ */
+void uart_update_timeout(struct uart_port *port, unsigned int cflag,
+			 unsigned int baud);
+unsigned int uart_get_baud_rate(struct uart_port *port, struct ktermios *termios,
+				const struct ktermios *old, unsigned int min,
+				unsigned int max);
+unsigned int uart_get_divisor(struct uart_port *port, unsigned int baud);
+
+struct earlycon_device;
+
+struct earlycon_id {
+	char	name[15];
+	char	name_term;	/* In case compiler didn't '\0' term name */
+	char	compatible[128];
+	int	(*__safec_nullable setup)(struct earlycon_device *, const char *options);
+};
+
+extern const struct earlycon_id __earlycon_table[];
+extern const struct earlycon_id __earlycon_table_end[];
+
+#if defined(CONFIG_SERIAL_EARLYCON) && !defined(MODULE)
+#define EARLYCON_USED_OR_UNUSED	__used
+#else
+#define EARLYCON_USED_OR_UNUSED	__maybe_unused
+#endif
+
+#define OF_EARLYCON_DECLARE(_name, compat, fn)				\
+	static const struct earlycon_id __UNIQUE_ID(__earlycon_##_name) \
+		EARLYCON_USED_OR_UNUSED  __section("__earlycon_table")  \
+		__aligned(__alignof__(struct earlycon_id))		\
+		= { .name = __stringify(_name),				\
+		    .compatible = compat,				\
+		    .setup = fn }
+
+#define EARLYCON_DECLARE(_name, fn)	OF_EARLYCON_DECLARE(_name, "", fn)
+
+int of_setup_earlycon(const struct earlycon_id *match, unsigned long node,
+		      const char *options);
+
+#ifdef CONFIG_SERIAL_EARLYCON
+__unsafe extern bool earlycon_acpi_spcr_enable __initdata;
+int setup_earlycon(char *buf);
+#else
+static const bool earlycon_acpi_spcr_enable EARLYCON_USED_OR_UNUSED;
+static inline int setup_earlycon(char *buf) { return 0; }
+#endif
+
+void uart_parse_options(const char *options, int *baud, int *parity, int *bits,
+			int *flow);
+int uart_set_options(struct uart_port *port, struct console *__safec_nullable co,
+		     int baud, int parity, int bits, int flow);
+struct tty_driver *__safec_nullable uart_console_device(struct console *co, int *index);
+void uart_console_write(struct uart_port *port, const char *s,
+			unsigned int count,
+			void (*putchar)(struct uart_port *, unsigned char));
+
+/*
+ * Port/driver registration/removal
+ */
+int uart_register_driver(struct uart_driver *uart);
+void uart_unregister_driver(struct uart_driver *uart);
+int uart_add_one_port(struct uart_driver *reg, struct uart_port *port);
+void uart_remove_one_port(struct uart_driver *reg, struct uart_port *port);
+int uart_read_port_properties(struct uart_port *port);
+int uart_read_and_validate_port_properties(struct uart_port *port);
+
+/*
+ * Power Management
+ */
+int uart_suspend_port(struct uart_driver *reg, struct uart_port *port);
+int uart_resume_port(struct uart_driver *reg, struct uart_port *port);
+
+/*
+ * The following are helper functions for the low level drivers.
+ */
+
+void uart_handle_dcd_change(struct uart_port *uport, bool active);
+void uart_handle_cts_change(struct uart_port *uport, bool active);
+
+void uart_insert_char(struct uart_port *port, unsigned int status,
+		      unsigned int overrun, u8 ch, u8 flag);
+
+void uart_xchar_out(struct uart_port *uport, int offset);
+
+#ifdef CONFIG_MAGIC_SYSRQ_SERIAL
+#define SYSRQ_TIMEOUT	(HZ * 5)
+
+bool uart_try_toggle_sysrq(struct uart_port *port, u8 ch);
+#endif
+
+/*
+ *	UART_ENABLE_MS - determine if port should enable modem status irqs
+ */
+#define UART_ENABLE_MS(port,cflag)	((port)->flags & UPF_HARDPPS_CD || \
+					 (cflag) & CRTSCTS || \
+					 !((cflag) & CLOCAL))
+
+int uart_get_rs485_mode(struct uart_port *port);
+
+void uart_get_ioinfos(struct uart_port *port, char *buf, size_t size);
+bool uart_iotype_mmio(enum uart_iotype iotype);
+bool uart_iotype_io(enum uart_iotype iotype);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 #ifdef CONFIG_HAS_IOPORT
 #define UPF_FOURPORT		((__force upf_t) ASYNC_FOURPORT       /* 1  */ )
 #else
@@ -558,12 +712,6 @@ struct uart_port {
 #error Change mask not equivalent to userspace-visible bit defines
 #endif
 
-	/*
-	 * Must hold termios_rwsem, port mutex and port lock to change;
-	 * can hold any one lock to read.
-	 */
-	upstat_t		status;
-
 #define UPSTAT_CTS_ENABLE	((__force upstat_t) (1 << 0))
 #define UPSTAT_DCD_ENABLE	((__force upstat_t) (1 << 1))
 #define UPSTAT_AUTORTS		((__force upstat_t) (1 << 2))
@@ -571,19 +719,86 @@ struct uart_port {
 #define UPSTAT_AUTOXOFF		((__force upstat_t) (1 << 4))
 #define UPSTAT_SYNC_FIFO	((__force upstat_t) (1 << 5))
 
+/* internal quirks must be updated while holding port mutex */
+#define UPQ_NO_TXEN_TEST	BIT(0)
+
+struct uart_port {
+	spinlock_t		lock;			/* port lock */
+	unsigned long		iobase;			/* in/out[bwl] */
+	unsigned char __iomem	*_Unchecked __safec_nullable membase;		/* read/write[bwl] */
+	u32			(*serial_in)(struct uart_port *, unsigned int offset);
+	void			(*serial_out)(struct uart_port *, unsigned int offset, u32 val);
+	void			(*__safec_nullable set_termios)(struct uart_port *,
+				               struct ktermios *new,
+				               const struct ktermios *old);
+	void			(*__safec_nullable set_ldisc)(struct uart_port *,
+					     struct ktermios *);
+	unsigned int		(*__safec_nullable get_mctrl)(struct uart_port *);
+	void			(*__safec_nullable set_mctrl)(struct uart_port *, unsigned int);
+	unsigned int		(*__safec_nullable get_divisor)(struct uart_port *,
+					       unsigned int baud,
+					       unsigned int *frac);
+	void			(*__safec_nullable set_divisor)(struct uart_port *,
+					       unsigned int baud,
+					       unsigned int quot,
+					       unsigned int quot_frac);
+	int			(*__safec_nullable get_rxtrig)(struct uart_port *port);
+	int			(*__safec_nullable set_rxtrig)(struct uart_port *port, unsigned char bytes);
+	int			(*__safec_nullable startup)(struct uart_port *port);
+	void			(*__safec_nullable shutdown)(struct uart_port *port);
+	void			(*__safec_nullable throttle)(struct uart_port *port);
+	void			(*__safec_nullable unthrottle)(struct uart_port *port);
+	void			(*__safec_nullable break_ctl)(struct uart_port *port, int break_state);
+	int			(*__safec_nullable handle_irq)(struct uart_port *);
+	void			(*__safec_nullable pm)(struct uart_port *, unsigned int state,
+				      unsigned int old);
+	void			(*__safec_nullable handle_break)(struct uart_port *);
+	int			(*__safec_nullable rs485_config)(struct uart_port *,
+						struct ktermios *termios,
+						struct serial_rs485 *rs485);
+	int			(*__safec_nullable iso7816_config)(struct uart_port *,
+						  struct serial_iso7816 *iso7816);
+	unsigned int		ctrl_id;		/* optional serial core controller id */
+	unsigned int		port_id;		/* optional serial core port id */
+	unsigned int		irq;			/* irq number */
+	unsigned long		irqflags;		/* irq flags  */
+	unsigned int		uartclk;		/* base uart clock */
+	unsigned int		fifosize;		/* tx fifo size */
+	unsigned char		x_char;			/* xon/xoff char */
+	unsigned char		regshift;		/* reg offset shift */
+
+	unsigned char		quirks;			/* internal quirks */
+
+	enum uart_iotype	iotype;			/* io access style */
+
+	unsigned int		read_status_mask;	/* driver specific */
+	unsigned int		ignore_status_mask;	/* driver specific */
+	struct uart_state	*_Unchecked state;			/* pointer to parent state */
+	struct uart_icount	icount;			/* statistics */
+
+	struct console		*_Unchecked __safec_nullable cons;		/* struct console, if any */
+	/* flags must be updated while holding port mutex */
+	upf_t			flags;
+
+	/*
+	 * Must hold termios_rwsem, port mutex and port lock to change;
+	 * can hold any one lock to read.
+	 */
+	upstat_t		status;
+
 	bool			hw_stopped;		/* sw-assisted CTS flow state */
 	bool			cons_flow;		/* user specified console flow control */
 	unsigned int		mctrl;			/* current modem ctrl settings */
 	unsigned int		frame_time;		/* frame timing in ns */
 	unsigned int		type;			/* port type */
-	const struct uart_ops	*ops;
+	const struct uart_ops	*_Unchecked ops;
 	unsigned int		custom_divisor;
 	unsigned int		line;			/* port index */
 	unsigned int		minor;
 	resource_size_t		mapbase;		/* for ioremap */
 	resource_size_t		mapsize;
-	struct device		*__safec_nullable dev;		/* serial port physical parent device */
-	struct serial_port_device *__safec_nullable port_dev;	/* serial core port device */
+	struct device		*_Unchecked __safec_nullable dev;		/* serial port physical parent device */
+	struct serial_port_device *_Unchecked __safec_nullable port_dev;	/* serial core port device */
 
 	unsigned long		sysrq;			/* sysrq timeout */
 	u8			sysrq_ch;		/* char for sysrq */
@@ -593,15 +808,22 @@ struct uart_port {
 	unsigned char		hub6;			/* this should be in the 8250 driver */
 	unsigned char		suspended;
 	unsigned char		console_reinit;
-	const char		*__safec_nullable name;			/* port name */
-	struct attribute_group	*__safec_nullable attr_group;		/* port specific attributes */
+	const char		*_Unchecked __safec_nullable name;			/* port name */
+	struct attribute_group	*_Unchecked __safec_nullable attr_group;		/* port specific attributes */
 	const struct attribute_group **__safec_nullable tty_groups;	/* all attributes (serial core use only) */
 	struct serial_rs485     rs485;
 	struct serial_rs485	rs485_supported;	/* Supported mask for serial_rs485 */
-	struct gpio_desc	*__safec_nullable rs485_term_gpio;	/* enable RS485 bus termination */
-	struct gpio_desc	*__safec_nullable rs485_rx_during_tx_gpio; /* Output GPIO that sets the state of RS485 RX during TX */
+	struct gpio_desc	*_Unchecked __safec_nullable rs485_term_gpio;	/* enable RS485 bus termination */
+	struct gpio_desc	*_Unchecked __safec_nullable rs485_rx_during_tx_gpio; /* Output GPIO that sets the state of RS485 RX during TX */
 	struct serial_iso7816   iso7816;
-	void			*__safec_nullable private_data;		/* generic platform data pointer */
+	void			*_Unchecked __safec_nullable private_data;		/* generic platform data pointer */
+};
+
+struct earlycon_device {
+	struct console *_Unchecked con;
+	struct uart_port port;
+	char options[32];		/* e.g., 115200n8 */
+	unsigned int baud;
 };
 
 /*
@@ -824,37 +1046,6 @@ static inline void serial_port_out(struct uart_port *up, int offset, int value)
 }
 
 /**
- * enum uart_pm_state - power states for UARTs
- * @UART_PM_STATE_ON: UART is powered, up and operational
- * @UART_PM_STATE_OFF: UART is powered off
- * @UART_PM_STATE_UNDEFINED: sentinel
- */
-enum uart_pm_state {
-	UART_PM_STATE_ON = 0,
-	UART_PM_STATE_OFF = 3, /* number taken from ACPI */
-	UART_PM_STATE_UNDEFINED,
-};
-
-/*
- * This is the state information which is persistent across opens.
- */
-struct uart_state {
-	struct tty_port		port;
-
-	enum uart_pm_state	pm_state;
-
-	atomic_t		refcount;
-	wait_queue_head_t	remove_wait;
-	struct uart_port	*__safec_nullable uart_port;
-};
-
-#define UART_XMIT_SIZE	PAGE_SIZE
-
-
-/* number of characters left in xmit buffer before we ask for more */
-#define WAKEUP_CHARS		256
-
-/**
  * uart_xmit_advance - Advance xmit buffer and account Tx'ed chars
  * @up: uart_port structure describing the port
  * @chars: number of characters sent
@@ -894,159 +1085,6 @@ static inline unsigned int uart_fifo_get(struct uart_port *up,
 	return chars;
 }
 
-struct module;
-struct tty_driver;
-
-struct uart_driver {
-	struct module		*owner;
-	const char		*driver_name;
-	const char		*dev_name;
-	int			 major;
-	int			 minor;
-	int			 nr;
-	struct console		*__safec_nullable cons;
-
-	/*
-	 * these are private; the low level driver should not
-	 * touch these; they should be initialised to NULL
-	 */
-	struct uart_state	*__safec_nullable state;
-	struct tty_driver	*tty_driver;
-};
-
-void uart_write_wakeup(struct uart_port *port);
-
-/**
- * enum UART_TX_FLAGS -- flags for uart_port_tx_flags()
- *
- * @UART_TX_NOSTOP: don't call port->ops->stop_tx() on empty buffer
- */
-enum UART_TX_FLAGS {
-	UART_TX_NOSTOP = BIT(0),
-};
-
-#define __uart_port_tx(uport, ch, flags, tx_ready, put_char, tx_done,	      \
-		       for_test, for_post)				      \
-({									      \
-	struct uart_port *__port = (uport);				      \
-	struct tty_port *__tport = &__port->state->port;		      \
-	unsigned int pending;						      \
-									      \
-	for (; (for_test) && (tx_ready); (for_post), __port->icount.tx++) {   \
-		if (__port->x_char) {					      \
-			(ch) = __port->x_char;				      \
-			(put_char);					      \
-			__port->x_char = 0;				      \
-			continue;					      \
-		}							      \
-									      \
-		if (uart_tx_stopped(__port))				      \
-			break;						      \
-									      \
-		if (!kfifo_get(&__tport->xmit_fifo, &(ch)))		      \
-			break;						      \
-									      \
-		(put_char);						      \
-	}								      \
-									      \
-	(tx_done);							      \
-									      \
-	pending = kfifo_len(&__tport->xmit_fifo);			      \
-	if (pending < WAKEUP_CHARS) {					      \
-		uart_write_wakeup(__port);				      \
-									      \
-		if (!((flags) & UART_TX_NOSTOP) && pending == 0)	      \
-			__port->ops->stop_tx(__port);			      \
-	}								      \
-									      \
-	pending;							      \
-})
-
-/**
- * uart_port_tx_limited -- transmit helper for uart_port with count limiting
- * @port: uart port
- * @ch: variable to store a character to be written to the HW
- * @count: a limit of characters to send
- * @tx_ready: can HW accept more data function
- * @put_char: function to write a character
- * @tx_done: function to call after the loop is done
- *
- * This helper transmits characters from the xmit buffer to the hardware using
- * @put_char(). It does so until @count characters are sent and while @tx_ready
- * evaluates to true.
- *
- * Returns: the number of characters in the xmit buffer when done.
- *
- * The expression in macro parameters shall be designed as follows:
- *  * **tx_ready:** should evaluate to true if the HW can accept more data to
- *    be sent. This parameter can be %true, which means the HW is always ready.
- *  * **put_char:** shall write @ch to the device of @port.
- *  * **tx_done:** when the write loop is done, this can perform arbitrary
- *    action before potential invocation of ops->stop_tx() happens. If the
- *    driver does not need to do anything, use e.g. ({}).
- *
- * For all of them, @port->lock is held, interrupts are locally disabled and
- * the expressions must not sleep.
- */
-#define uart_port_tx_limited(port, ch, count, tx_ready, put_char, tx_done) ({ \
-	unsigned int __count = (count);					      \
-	__uart_port_tx(port, ch, 0, tx_ready, put_char, tx_done, __count,     \
-			__count--);					      \
-})
-
-/**
- * uart_port_tx_limited_flags -- transmit helper for uart_port with count limiting with flags
- * @port: uart port
- * @ch: variable to store a character to be written to the HW
- * @flags: %UART_TX_NOSTOP or similar
- * @count: a limit of characters to send
- * @tx_ready: can HW accept more data function
- * @put_char: function to write a character
- * @tx_done: function to call after the loop is done
- *
- * See uart_port_tx_limited() for more details.
- */
-#define uart_port_tx_limited_flags(port, ch, flags, count, tx_ready, put_char, tx_done) ({ \
-	unsigned int __count = (count);							   \
-	__uart_port_tx(port, ch, flags, tx_ready, put_char, tx_done, __count,		   \
-			__count--);							   \
-})
-
-/**
- * uart_port_tx -- transmit helper for uart_port
- * @port: uart port
- * @ch: variable to store a character to be written to the HW
- * @tx_ready: can HW accept more data function
- * @put_char: function to write a character
- *
- * See uart_port_tx_limited() for more details.
- */
-#define uart_port_tx(port, ch, tx_ready, put_char)			\
-	__uart_port_tx(port, ch, 0, tx_ready, put_char, ({}), true, ({}))
-
-
-/**
- * uart_port_tx_flags -- transmit helper for uart_port with flags
- * @port: uart port
- * @ch: variable to store a character to be written to the HW
- * @flags: %UART_TX_NOSTOP or similar
- * @tx_ready: can HW accept more data function
- * @put_char: function to write a character
- *
- * See uart_port_tx_limited() for more details.
- */
-#define uart_port_tx_flags(port, ch, flags, tx_ready, put_char)		\
-	__uart_port_tx(port, ch, flags, tx_ready, put_char, ({}), true, ({}))
-/*
- * Baud rate helpers.
- */
-void uart_update_timeout(struct uart_port *port, unsigned int cflag,
-			 unsigned int baud);
-unsigned int uart_get_baud_rate(struct uart_port *port, struct ktermios *termios,
-				const struct ktermios *old, unsigned int min,
-				unsigned int max);
-unsigned int uart_get_divisor(struct uart_port *port, unsigned int baud);
-
 /*
  * Calculates FIFO drain time.
  */
@@ -1068,53 +1106,6 @@ static inline unsigned long uart_poll_timeout(struct uart_port *port)
 	return timeout > 6 ? (timeout / 2 - 2) : 1;
 }
 
-/*
- * Console helpers.
- */
-struct earlycon_device {
-	struct console *con;
-	struct uart_port port;
-	char options[32];		/* e.g., 115200n8 */
-	unsigned int baud;
-};
-
-struct earlycon_id {
-	char	name[15];
-	char	name_term;	/* In case compiler didn't '\0' term name */
-	char	compatible[128];
-	int	(*__safec_nullable setup)(struct earlycon_device *, const char *options);
-};
-
-extern const struct earlycon_id __earlycon_table[];
-extern const struct earlycon_id __earlycon_table_end[];
-
-#if defined(CONFIG_SERIAL_EARLYCON) && !defined(MODULE)
-#define EARLYCON_USED_OR_UNUSED	__used
-#else
-#define EARLYCON_USED_OR_UNUSED	__maybe_unused
-#endif
-
-#define OF_EARLYCON_DECLARE(_name, compat, fn)				\
-	static const struct earlycon_id __UNIQUE_ID(__earlycon_##_name) \
-		EARLYCON_USED_OR_UNUSED  __section("__earlycon_table")  \
-		__aligned(__alignof__(struct earlycon_id))		\
-		= { .name = __stringify(_name),				\
-		    .compatible = compat,				\
-		    .setup = fn }
-
-#define EARLYCON_DECLARE(_name, fn)	OF_EARLYCON_DECLARE(_name, "", fn)
-
-int of_setup_earlycon(const struct earlycon_id *match, unsigned long node,
-		      const char *options);
-
-#ifdef CONFIG_SERIAL_EARLYCON
-extern bool earlycon_acpi_spcr_enable __initdata;
-int setup_earlycon(char *buf);
-#else
-static const bool earlycon_acpi_spcr_enable EARLYCON_USED_OR_UNUSED;
-static inline int setup_earlycon(char *buf) { return 0; }
-#endif
-
 /* Variant of uart_console_registered() when the console_list_lock is held. */
 static inline bool uart_console_registered_locked(struct uart_port *port)
 {
@@ -1125,33 +1116,6 @@ static inline bool uart_console_registered(struct uart_port *port)
 {
 	return uart_console(port) && console_is_registered(port->cons);
 }
-
-int uart_parse_earlycon(char *p, enum uart_iotype *iotype,
-			resource_size_t *addr, char **options);
-void uart_parse_options(const char *options, int *baud, int *parity, int *bits,
-			int *flow);
-int uart_set_options(struct uart_port *port, struct console *__safec_nullable co,
-		     int baud, int parity, int bits, int flow);
-struct tty_driver *__safec_nullable uart_console_device(struct console *co, int *index);
-void uart_console_write(struct uart_port *port, const char *s,
-			unsigned int count,
-			void (*putchar)(struct uart_port *, unsigned char));
-
-/*
- * Port/driver registration/removal
- */
-int uart_register_driver(struct uart_driver *uart);
-void uart_unregister_driver(struct uart_driver *uart);
-int uart_add_one_port(struct uart_driver *reg, struct uart_port *port);
-void uart_remove_one_port(struct uart_driver *reg, struct uart_port *port);
-int uart_read_port_properties(struct uart_port *port);
-int uart_read_and_validate_port_properties(struct uart_port *port);
-
-/*
- * Power Management
- */
-int uart_suspend_port(struct uart_driver *reg, struct uart_port *port);
-int uart_resume_port(struct uart_driver *reg, struct uart_port *port);
 
 static inline int uart_tx_stopped(struct uart_port *port)
 {
@@ -1191,23 +1155,7 @@ static inline bool uart_console_hwflow_active(struct uart_port *uport)
 	       uart_cts_enabled(uport);
 }
 
-/*
- * The following are helper functions for the low level drivers.
- */
-
-void uart_handle_dcd_change(struct uart_port *uport, bool active);
-void uart_handle_cts_change(struct uart_port *uport, bool active);
-
-void uart_insert_char(struct uart_port *port, unsigned int status,
-		      unsigned int overrun, u8 ch, u8 flag);
-
-void uart_xchar_out(struct uart_port *uport, int offset);
-
 #ifdef CONFIG_MAGIC_SYSRQ_SERIAL
-#define SYSRQ_TIMEOUT	(HZ * 5)
-
-bool uart_try_toggle_sysrq(struct uart_port *port, u8 ch);
-
 static inline int uart_handle_sysrq_char(struct uart_port *port, u8 ch)
 {
 	if (!port->sysrq)
@@ -1342,17 +1290,7 @@ static inline int uart_handle_break(struct uart_port *port)
 	return 0;
 }
 
-/*
- *	UART_ENABLE_MS - determine if port should enable modem status irqs
- */
-#define UART_ENABLE_MS(port,cflag)	((port)->flags & UPF_HARDPPS_CD || \
-					 (cflag) & CRTSCTS || \
-					 !((cflag) & CLOCAL))
-
-int uart_get_rs485_mode(struct uart_port *port);
-
-void uart_get_ioinfos(struct uart_port *port, char *buf, size_t size);
-bool uart_iotype_mmio(enum uart_iotype iotype);
-bool uart_iotype_io(enum uart_iotype iotype);
+int uart_parse_earlycon(char *p, enum uart_iotype *iotype,
+			resource_size_t *addr, char *_Unchecked *options);
 
 #endif /* LINUX_SERIAL_CORE_H */

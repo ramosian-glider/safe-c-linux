@@ -38,13 +38,13 @@
 /*
  * This is used to lock changes in serial line configuration.
  */
-static DEFINE_MUTEX(port_mutex);
+__unsafe static DEFINE_MUTEX(port_mutex);
 
 /*
  * lockdep: port->lock is initialized in two places, but we
  *          want only one lock-class:
  */
-static struct lock_class_key port_lock_key;
+__unsafe static struct lock_class_key port_lock_key;
 
 #define HIGH_BITS_OFFSET	((sizeof(long)-sizeof(int))*8)
 
@@ -2358,7 +2358,7 @@ EXPORT_SYMBOL_GPL(uart_console_write);
  * Returns: 0 on success or -%EINVAL on failure
  */
 int uart_parse_earlycon(char *p, enum uart_iotype *iotype,
-			resource_size_t *addr, char **options)
+			resource_size_t *addr, char *_Unchecked *options)
 {
 	if (!p)
 		return -EINVAL;
@@ -2584,22 +2584,33 @@ static void uart_change_pm(struct uart_state *state,
 }
 
 struct uart_match {
-	struct uart_port *port;
-	struct uart_driver *driver;
+	struct uart_port *_Unchecked port;
+	struct uart_driver *_Unchecked driver;
 };
 
 static int serial_match_port(struct device *dev, const void *data)
 {
 #ifdef __SAFE_C__
 	const struct uart_match *__single match;
+	struct tty_driver *__safec_nullable tty_drv;
+	unsigned int line;
 
-	__unsafe { match = data; }
+	__unsafe {
+		match = data;
+		tty_drv = match->driver->tty_driver;
+		line = match->port->line;
+	}
 #else
 	const struct uart_match *match = data;
+	struct tty_driver *__safec_nullable tty_drv = match->driver->tty_driver;
+	unsigned int line = match->port->line;
 #endif
-	struct tty_driver *tty_drv = match->driver->tty_driver;
-	dev_t devt = MKDEV(tty_drv->major, tty_drv->minor_start) +
-		match->port->line;
+	dev_t devt;
+
+	if (!tty_drv)
+		return 0;
+
+	devt = MKDEV(tty_drv->major, tty_drv->minor_start) + line;
 
 	return dev->devt == devt; /* Actually, only one tty per port */
 }
@@ -2610,7 +2621,12 @@ int uart_suspend_port(struct uart_driver *drv, struct uart_port *uport)
 	struct tty_port *port = &state->port;
 	struct serial_port_device *__safec_nullable port_dev = uport->port_dev;
 	struct device *__safec_nullable tty_dev;
-	struct uart_match match = {uport, drv};
+	struct uart_match match;
+
+	__unsafe {
+		match.port = uport;
+		match.driver = drv;
+	}
 
 	guard(mutex)(&port->mutex);
 
@@ -2690,8 +2706,13 @@ int uart_resume_port(struct uart_driver *drv, struct uart_port *uport)
 	struct tty_port *port = &state->port;
 	struct serial_port_device *__safec_nullable port_dev = uport->port_dev;
 	struct device *__safec_nullable tty_dev;
-	struct uart_match match = {uport, drv};
+	struct uart_match match;
 	struct ktermios termios;
+
+	__unsafe {
+		match.port = uport;
+		match.driver = drv;
+	}
 
 	guard(mutex)(&port->mutex);
 
@@ -3158,11 +3179,13 @@ EXPORT_SYMBOL(uart_register_driver);
  */
 void uart_unregister_driver(struct uart_driver *drv)
 {
-	struct tty_driver *p = drv->tty_driver;
+	struct tty_driver *__safec_nullable p = drv->tty_driver;
 	unsigned int i;
 
-	tty_unregister_driver(p);
-	tty_driver_kref_put(p);
+	if (p) {
+		tty_unregister_driver(p);
+		tty_driver_kref_put(p);
+	}
 	for (i = 0; i < drv->nr; i++)
 		tty_port_destroy(&uart_drv_state(drv, i)->port);
 	kfree(drv->state);
@@ -3380,41 +3403,45 @@ static ssize_t console_store(struct device *dev,
 	return count;
 }
 
-static DEVICE_ATTR_RO(uartclk);
-static DEVICE_ATTR_RO(type);
-static DEVICE_ATTR_RO(line);
-static DEVICE_ATTR_RO(port);
-static DEVICE_ATTR_RO(irq);
-static DEVICE_ATTR_RO(flags);
-static DEVICE_ATTR_RO(xmit_fifo_size);
-static DEVICE_ATTR_RO(close_delay);
-static DEVICE_ATTR_RO(closing_wait);
-static DEVICE_ATTR_RO(custom_divisor);
-static DEVICE_ATTR_RO(io_type);
-static DEVICE_ATTR_RO(iomem_base);
-static DEVICE_ATTR_RO(iomem_reg_shift);
-static DEVICE_ATTR_RW(console);
+__unsafe static DEVICE_ATTR_RO(uartclk);
+__unsafe static DEVICE_ATTR_RO(type);
+__unsafe static DEVICE_ATTR_RO(line);
+__unsafe static DEVICE_ATTR_RO(port);
+__unsafe static DEVICE_ATTR_RO(irq);
+__unsafe static DEVICE_ATTR_RO(flags);
+__unsafe static DEVICE_ATTR_RO(xmit_fifo_size);
+__unsafe static DEVICE_ATTR_RO(close_delay);
+__unsafe static DEVICE_ATTR_RO(closing_wait);
+__unsafe static DEVICE_ATTR_RO(custom_divisor);
+__unsafe static DEVICE_ATTR_RO(io_type);
+__unsafe static DEVICE_ATTR_RO(iomem_base);
+__unsafe static DEVICE_ATTR_RO(iomem_reg_shift);
+__unsafe static DEVICE_ATTR_RW(console);
 
-static struct attribute *tty_dev_attrs[] = {
-	&dev_attr_uartclk.attr,
-	&dev_attr_type.attr,
-	&dev_attr_line.attr,
-	&dev_attr_port.attr,
-	&dev_attr_irq.attr,
-	&dev_attr_flags.attr,
-	&dev_attr_xmit_fifo_size.attr,
-	&dev_attr_close_delay.attr,
-	&dev_attr_closing_wait.attr,
-	&dev_attr_custom_divisor.attr,
-	&dev_attr_io_type.attr,
-	&dev_attr_iomem_base.attr,
-	&dev_attr_iomem_reg_shift.attr,
-	&dev_attr_console.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[15];
+} tty_dev_attrs_box = {
+	.attrs = {
+		&dev_attr_uartclk.attr,
+		&dev_attr_type.attr,
+		&dev_attr_line.attr,
+		&dev_attr_port.attr,
+		&dev_attr_irq.attr,
+		&dev_attr_flags.attr,
+		&dev_attr_xmit_fifo_size.attr,
+		&dev_attr_close_delay.attr,
+		&dev_attr_closing_wait.attr,
+		&dev_attr_custom_divisor.attr,
+		&dev_attr_io_type.attr,
+		&dev_attr_iomem_base.attr,
+		&dev_attr_iomem_reg_shift.attr,
+		&dev_attr_console.attr,
+		NULL
+	}
 };
 
 static const struct attribute_group tty_dev_attr_group = {
-	.attrs = tty_dev_attrs,
+	.attrs_const = tty_dev_attrs_box.attrs,
 };
 
 /**
@@ -3431,11 +3458,12 @@ static const struct attribute_group tty_dev_attr_group = {
  */
 static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *uport)
 {
+	struct tty_driver *__safec_nullable tty_drv = drv->tty_driver;
 	struct uart_state *state;
 	struct tty_port *port;
 	struct device *tty_dev;
 
-	if (uport->line >= drv->nr)
+	if (uport->line >= drv->nr || !tty_drv)
 		return -EINVAL;
 
 	state = uart_drv_state(drv, uport->line);
@@ -3448,7 +3476,7 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 	__unsafe {
 		uport->name = __unsafe_forge_null_terminated(const char *,
 			kasprintf(GFP_KERNEL, "%s%u", drv->dev_name,
-				  drv->tty_driver->name_base + uport->line));
+				  tty_drv->name_base + uport->line));
 	}
 	if (!uport->name)
 		return -ENOMEM;
@@ -3495,7 +3523,7 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 	state->pm_state = UART_PM_STATE_UNDEFINED;
 	if (drv->cons)
 		uart_port_set_cons(uport, drv->cons);
-	uport->minor = drv->tty_driver->minor_start + uport->line;
+	uport->minor = tty_drv->minor_start + uport->line;
 
 	if (uport->cons && uport->dev)
 #ifdef __SAFE_C__
@@ -3513,7 +3541,7 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 	 * in uart_configure_port(), because user-space could open the console
 	 * immediately after.
 	 */
-	tty_port_link_device(port, drv->tty_driver, uport->line);
+	tty_port_link_device(port, tty_drv, uport->line);
 	uart_configure_port(drv, state, uport);
 
 	port->console = uart_console(uport);
@@ -3538,7 +3566,7 @@ static int serial_core_add_one_port(struct uart_driver *drv, struct uart_port *u
 	 * setserial to be used to alter this port's parameters.
 	 */
 	__unsafe {
-		tty_dev = tty_port_register_device_attr_serdev(port, drv->tty_driver,
+		tty_dev = tty_port_register_device_attr_serdev(port, tty_drv,
 				uport->line, uport->dev, &uport->port_dev->dev, port,
 				uport->tty_groups);
 	}
@@ -3584,7 +3612,8 @@ static void serial_core_remove_one_port(struct uart_driver *drv,
 	/*
 	 * Remove the devices from the tty layer
 	 */
-	tty_port_unregister_device(port, drv->tty_driver, uport->line);
+	if (drv->tty_driver)
+		tty_port_unregister_device(port, drv->tty_driver, uport->line);
 
 	tty_port_tty_vhangup(port);
 

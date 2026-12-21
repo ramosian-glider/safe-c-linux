@@ -11,6 +11,7 @@ vdsos-$(CONFIG_X86_X32_ABI)	+= x32
 vobjs-y					:= note.o vclock_gettime.o vgetcpu.o
 vobjs-y					+= vgetrandom.o vgetrandom-chacha.o
 
+SAFEC_OWNERSHIP_vclock_gettime.o := y
 SAFEC_OWNERSHIP_vgetcpu.o := y
 SAFEC_OWNERSHIP_vgetrandom.o := y
 SAFEC_OWNERSHIP_vdso64-image.o := y

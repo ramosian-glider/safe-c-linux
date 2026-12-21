@@ -32,7 +32,7 @@
 struct netmem_desc {
 	unsigned long _flags;
 	unsigned long pp_magic;
-	struct page_pool *pp;
+	struct page_pool *_Unchecked pp;
 	unsigned long _pp_mapping_pad;
 	unsigned long dma_addr;
 	atomic_long_t pp_ref_count;
@@ -97,12 +97,12 @@ enum net_iov_type {
 struct net_iov {
 	struct netmem_desc desc;
 	enum net_iov_type type;
-	struct net_iov_area *owner;
+	struct net_iov_area *_Unchecked owner;
 };
 
 struct net_iov_area {
 	/* Array of net_iovs for this area. */
-	struct net_iov *niovs;
+	struct net_iov *_Unchecked niovs;
 	size_t num_niovs;
 };
 

@@ -14,13 +14,13 @@
 
 #include "internals.h"
 
-static int irqfixup __read_mostly;
+__unsafe static int irqfixup __read_mostly;
 
 #define POLL_SPURIOUS_IRQ_INTERVAL (HZ/10)
-static void poll_spurious_irqs(struct timer_list *unused);
-static DEFINE_TIMER(poll_spurious_irq_timer, poll_spurious_irqs);
+__unsafe static void poll_spurious_irqs(struct timer_list *unused);
+__unsafe static DEFINE_TIMER(poll_spurious_irq_timer, poll_spurious_irqs);
 int irq_poll_cpu;
-static atomic_t irq_poll_active;
+__unsafe static atomic_t irq_poll_active;
 
 /*
  * Recovery handler for misrouted interrupts.
@@ -30,7 +30,7 @@ static bool try_one_irq(struct irq_desc *desc, bool force)
 	struct irqaction *action;
 	bool ret = false;
 
-	guard(raw_spinlock)(&desc->lock);
+	raw_spin_lock(&desc->lock);
 
 	/*
 	 * PER_CPU, nested thread interrupts and interrupts explicitly
@@ -38,22 +38,24 @@ static bool try_one_irq(struct irq_desc *desc, bool force)
 	 */
 	if (irq_settings_is_per_cpu(desc) || irq_settings_is_nested_thread(desc) ||
 	    irq_settings_is_polled(desc))
-		return false;
+		goto out_unlock;
 
 	/*
 	 * Do not poll disabled interrupts unless the spurious
 	 * disabled poller asks explicitly.
 	 */
 	if (irqd_irq_disabled(&desc->irq_data) && !force)
-		return false;
+		goto out_unlock;
 
 	/*
 	 * All handlers must agree on IRQF_SHARED, so we test just the
 	 * first.
 	 */
-	action = desc->action;
+	__unsafe {
+		action = desc->action;
+	}
 	if (!action || !(action->flags & IRQF_SHARED) || (action->flags & __IRQF_TIMER))
-		return false;
+		goto out_unlock;
 
 	/* Already running on another processor */
 	if (irqd_irq_inprogress(&desc->irq_data)) {
@@ -62,7 +64,7 @@ static bool try_one_irq(struct irq_desc *desc, bool force)
 		 * CPU to go looking for our mystery interrupt too
 		 */
 		desc->istate |= IRQS_PENDING;
-		return false;
+		goto out_unlock;
 	}
 
 	/* Mark it poll in progress */
@@ -71,13 +73,18 @@ static bool try_one_irq(struct irq_desc *desc, bool force)
 		if (handle_irq_event(desc) == IRQ_HANDLED)
 			ret = true;
 		/* Make sure that there is still a valid action */
-		action = desc->action;
+		__unsafe {
+			action = desc->action;
+		}
 	} while ((desc->istate & IRQS_PENDING) && action);
 	desc->istate &= ~IRQS_POLL_INPROGRESS;
+
+out_unlock:
+	raw_spin_unlock(&desc->lock);
 	return ret;
 }
 
-static int misrouted_irq(int irq)
+__unsafe static int misrouted_irq(int irq)
 {
 	struct irq_desc *desc;
 	int i, ok = 0;
@@ -103,7 +110,7 @@ out:
 	return ok;
 }
 
-static void poll_spurious_irqs(struct timer_list *unused)
+__unsafe static void poll_spurious_irqs(struct timer_list *unused)
 {
 	struct irq_desc *desc;
 	int i;
@@ -141,6 +148,14 @@ static inline int bad_action_ret(irqreturn_t action_ret)
 	return 1;
 }
 
+__unsafe static __always_inline void print_bad_irq_action(const struct irqaction *action)
+{
+	pr_err("[<%p>] %ps", action->handler, action->handler);
+	if (action->thread_fn)
+		pr_cont(" threaded [<%p>] %ps", action->thread_fn, action->thread_fn);
+	pr_cont("\n");
+}
+
 /*
  * If 99,900 of the previous 100,000 interrupts have not been handled
  * then assume that the IRQ is stuck in some manner. Drop a diagnostic
@@ -153,6 +168,7 @@ static void __report_bad_irq(struct irq_desc *desc, irqreturn_t action_ret)
 {
 	unsigned int irq = irq_desc_get_irq(desc);
 	struct irqaction *action;
+	unsigned long flags;
 
 	if (bad_action_ret(action_ret))
 		pr_err("irq event %d: bogus return value %x\n", irq, action_ret);
@@ -167,18 +183,15 @@ static void __report_bad_irq(struct irq_desc *desc, irqreturn_t action_ret)
 	 * with something else removing an action. It's ok to take
 	 * desc->lock here. See synchronize_irq().
 	 */
-	guard(raw_spinlock_irqsave)(&desc->lock);
-	for_each_action_of_desc(desc, action) {
-		pr_err("[<%p>] %ps", action->handler, action->handler);
-		if (action->thread_fn)
-			pr_cont(" threaded [<%p>] %ps", action->thread_fn, action->thread_fn);
-		pr_cont("\n");
-	}
+	raw_spin_lock_irqsave(&desc->lock, flags);
+	for_each_action_of_desc(desc, action)
+		print_bad_irq_action(action);
+	raw_spin_unlock_irqrestore(&desc->lock, flags);
 }
 
 static void report_bad_irq(struct irq_desc *desc, irqreturn_t action_ret)
 {
-	__unsafe static int count = 100;
+	static _Atomic int count = 100;
 
 	if (count > 0) {
 		count--;
@@ -186,8 +199,8 @@ static void report_bad_irq(struct irq_desc *desc, irqreturn_t action_ret)
 	}
 }
 
-static inline bool try_misrouted_irq(unsigned int irq, struct irq_desc *desc,
-				     irqreturn_t action_ret)
+__unsafe static inline bool try_misrouted_irq(unsigned int irq, struct irq_desc *desc,
+						irqreturn_t action_ret)
 {
 	struct irqaction *action;
 

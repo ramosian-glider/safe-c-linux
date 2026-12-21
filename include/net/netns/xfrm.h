@@ -12,7 +12,7 @@
 struct ctl_table_header;
 
 struct xfrm_policy_hash {
-	struct hlist_head	__rcu *table;
+	struct hlist_head	__rcu *_Unchecked table;
 	unsigned int		hmask;
 	u8			dbits4;
 	u8			sbits4;
@@ -39,17 +39,17 @@ struct netns_xfrm {
 	 * mode. Also, it can be used by ah/esp icmp error handler to find
 	 * offending SA.
 	 */
-	struct hlist_head	__rcu *state_bydst;
-	struct hlist_head	__rcu *state_bysrc;
-	struct hlist_head	__rcu *state_byspi;
-	struct hlist_head	__rcu *state_byseq;
-	struct hlist_head	 __percpu *state_cache_input;
+	struct hlist_head	__rcu *_Unchecked state_bydst;
+	struct hlist_head	__rcu *_Unchecked state_bysrc;
+	struct hlist_head	__rcu *_Unchecked state_byspi;
+	struct hlist_head	__rcu *_Unchecked state_byseq;
+	struct hlist_head	 __percpu *_Unchecked state_cache_input;
 	unsigned int		state_hmask;
 	unsigned int		state_num;
 	struct work_struct	state_hash_work;
 
 	struct list_head	policy_all;
-	struct hlist_head	*policy_byidx;
+	struct hlist_head	*_Unchecked policy_byidx;
 	unsigned int		policy_idx_hmask;
 	unsigned int		idx_generator;
 	struct xfrm_policy_hash	policy_bydst[XFRM_POLICY_MAX];
@@ -59,8 +59,8 @@ struct netns_xfrm {
 	struct list_head	inexact_bins;
 
 
-	struct sock		__rcu *nlsk;
-	struct sock		*nlsk_stash;
+	struct sock		__rcu *_Unchecked nlsk;
+	struct sock		*_Unchecked nlsk_stash;
 
 	u32			sysctl_aevent_etime;
 	u32			sysctl_aevent_rseqth;
@@ -70,7 +70,7 @@ struct netns_xfrm {
 	u8			policy_default[XFRM_POLICY_MAX];
 
 #ifdef CONFIG_SYSCTL
-	struct ctl_table_header	*sysctl_hdr;
+	struct ctl_table_header	*_Unchecked sysctl_hdr;
 #endif
 
 	struct dst_ops		xfrm4_dst_ops;

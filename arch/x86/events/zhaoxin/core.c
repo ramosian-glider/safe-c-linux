@@ -23,7 +23,7 @@
 /*
  * Zhaoxin PerfMon, used on zxc and later.
  */
-static u64 zx_pmon_event_map[PERF_COUNT_HW_MAX] __read_mostly = {
+__unsafe static u64 zx_pmon_event_map[PERF_COUNT_HW_MAX] __read_mostly = {
 
 	[PERF_COUNT_HW_CPU_CYCLES]        = 0x0082,
 	[PERF_COUNT_HW_INSTRUCTIONS]      = 0x00c0,
@@ -32,13 +32,13 @@ static u64 zx_pmon_event_map[PERF_COUNT_HW_MAX] __read_mostly = {
 	[PERF_COUNT_HW_BUS_CYCLES]        = 0x0083,
 };
 
-static struct event_constraint zxc_event_constraints[] __read_mostly = {
+__unsafe static struct event_constraint zxc_event_constraints[] __read_mostly = {
 
 	FIXED_EVENT_CONSTRAINT(0x0082, 1), /* unhalted core clock cycles */
 	EVENT_CONSTRAINT_END
 };
 
-static struct event_constraint zxd_event_constraints[] __read_mostly = {
+__unsafe static struct event_constraint zxd_event_constraints[] __read_mostly = {
 
 	FIXED_EVENT_CONSTRAINT(0x00c0, 0), /* retired instructions */
 	FIXED_EVENT_CONSTRAINT(0x0082, 1), /* unhalted core clock cycles */
@@ -356,12 +356,12 @@ static void zhaoxin_pmu_enable_event(struct perf_event *event)
 static int zhaoxin_pmu_handle_irq(struct pt_regs *regs)
 {
 	struct perf_sample_data data;
-	struct cpu_hw_events *cpuc;
+	struct cpu_hw_events *_Unchecked cpuc;
 	int handled = 0;
 	u64 status;
 	int bit;
 
-	cpuc = this_cpu_ptr(&cpu_hw_events);
+	cpuc = x86_this_cpu_hw_events();
 	apic_write(APIC_LVTPC, APIC_DM_NMI);
 	zhaoxin_pmu_disable_all();
 	status = zhaoxin_pmu_get_status();
@@ -374,7 +374,7 @@ again:
 	else
 		zhaoxin_pmu_ack_status(status);
 
-	inc_perf_irq_stat();
+	x86_inc_perf_irq_stat();
 
 	/*
 	 * CondChgd bit 63 doesn't mean any overflow status. Ignore
@@ -387,18 +387,20 @@ again:
 
 	for_each_set_bit(bit, (unsigned long *)&status, X86_PMC_IDX_MAX) {
 		struct perf_event *event;
+		bool active;
 
 		handled++;
 
-		if (!test_bit(bit, cpuc->active_mask))
+		__unsafe { active = test_bit(bit, cpuc->active_mask); }
+		if (!active)
 			continue;
 
-		event = cpuc->events[bit];
+		__unsafe { event = cpuc->events[bit]; }
 		if (!event)
 			continue;
 
 		x86_perf_event_update(event);
-		perf_sample_data_init(&data, 0, event->hw.last_period);
+		x86_perf_sample_data_init(&data, 0, event->hw.last_period);
 
 		if (!x86_perf_event_set_period(event))
 			continue;
@@ -429,10 +431,12 @@ zhaoxin_get_event_constraints(struct cpu_hw_events *cpuc, int idx,
 {
 	struct event_constraint *c;
 
-	if (x86_pmu.event_constraints) {
-		for_each_event_constraint(c, x86_pmu.event_constraints) {
-			if ((event->hw.config & c->cmask) == c->code)
-				return c;
+	__unsafe {
+		if (x86_pmu.event_constraints) {
+			for_each_event_constraint(c, x86_pmu.event_constraints) {
+				if ((event->hw.config & c->cmask) == c->code)
+					return c;
+			}
 		}
 	}
 
@@ -445,13 +449,17 @@ PMU_FORMAT_ATTR(edge,	"config:18");
 PMU_FORMAT_ATTR(inv,	"config:23");
 PMU_FORMAT_ATTR(cmask,	"config:24-31");
 
-static struct attribute *zx_arch_formats_attr[] = {
-	&format_attr_event.attr,
-	&format_attr_umask.attr,
-	&format_attr_edge.attr,
-	&format_attr_inv.attr,
-	&format_attr_cmask.attr,
-	NULL,
+__unsafe static struct {
+	struct attribute *_Unchecked attrs[6];
+} zx_arch_formats_attr = {
+	{
+		&format_attr_event.attr,
+		&format_attr_umask.attr,
+		&format_attr_edge.attr,
+		&format_attr_inv.attr,
+		&format_attr_cmask.attr,
+		NULL,
+	}
 };
 
 static ssize_t zhaoxin_event_sysfs_show(char *page, u64 config)
@@ -481,11 +489,11 @@ static const struct x86_pmu zhaoxin_pmu __initconst = {
 	.max_period		= (1ULL << 47) - 1,
 	.get_event_constraints	= zhaoxin_get_event_constraints,
 
-	.format_attrs		= zx_arch_formats_attr,
+	.format_attrs		= zx_arch_formats_attr.attrs,
 	.events_sysfs_show	= zhaoxin_event_sysfs_show,
 };
 
-static const struct { int id; const char *name; } zx_arch_events_map[] __initconst = {
+static const struct { int id; const char *_Static name; } zx_arch_events_map[] __initconst = {
 	{ PERF_COUNT_HW_CPU_CYCLES, "cpu cycles" },
 	{ PERF_COUNT_HW_INSTRUCTIONS, "instructions" },
 	{ PERF_COUNT_HW_BUS_CYCLES, "bus cycles" },
@@ -507,12 +515,23 @@ static __init void zhaoxin_arch_events_quirk(void)
 	}
 }
 
+__unsafe static __init void zhaoxin_init_event_constraints(void)
+{
+	struct event_constraint *c;
+
+	if (x86_pmu.event_constraints) {
+		for_each_event_constraint(c, x86_pmu.event_constraints) {
+			c->idxmsk64 |= x86_pmu.cntr_mask64;
+			c->weight += x86_pmu_num_counters(NULL);
+		}
+	}
+}
+
 __init int zhaoxin_pmu_init(void)
 {
 	union cpuid10_edx edx;
 	union cpuid10_eax eax;
 	union cpuid10_ebx ebx;
-	struct event_constraint *c;
 	unsigned int unused;
 	int version;
 
@@ -531,93 +550,89 @@ __init int zhaoxin_pmu_init(void)
 	if (version != 2)
 		return -ENODEV;
 
-	x86_pmu = zhaoxin_pmu;
-	pr_info("Version check pass!\n");
+	__unsafe {
+		x86_pmu = zhaoxin_pmu;
+		pr_info("Version check pass!\n");
 
-	x86_pmu.version			= version;
-	x86_pmu.cntr_mask64		= GENMASK_ULL(eax.split.num_counters - 1, 0);
-	x86_pmu.cntval_bits		= eax.split.bit_width;
-	x86_pmu.cntval_mask		= (1ULL << eax.split.bit_width) - 1;
-	x86_pmu.events_maskl		= ebx.full;
-	x86_pmu.events_mask_len		= eax.split.mask_length;
+		x86_pmu.version			= version;
+		x86_pmu.cntr_mask64		= GENMASK_ULL(eax.split.num_counters - 1, 0);
+		x86_pmu.cntval_bits		= eax.split.bit_width;
+		x86_pmu.cntval_mask		= (1ULL << eax.split.bit_width) - 1;
+		x86_pmu.events_maskl		= ebx.full;
+		x86_pmu.events_mask_len		= eax.split.mask_length;
 
-	x86_pmu.fixed_cntr_mask64	= GENMASK_ULL(edx.split.num_counters_fixed - 1, 0);
-	x86_add_quirk(zhaoxin_arch_events_quirk);
+		x86_pmu.fixed_cntr_mask64	= GENMASK_ULL(edx.split.num_counters_fixed - 1, 0);
+		x86_add_quirk(zhaoxin_arch_events_quirk);
 
-	switch (boot_cpu_data.x86) {
-	case 0x06:
-		/*
-		 * Support Zhaoxin CPU from ZXC series, exclude Nano series through FMS.
-		 * Nano FMS: Family=6, Model=F, Stepping=[0-A][C-D]
-		 * ZXC FMS: Family=6, Model=F, Stepping=E-F OR Family=6, Model=0x19, Stepping=0-3
-		 */
-		if ((boot_cpu_data.x86_model == 0x0f && boot_cpu_data.x86_stepping >= 0x0e) ||
-			boot_cpu_data.x86_model == 0x19) {
+		switch (boot_cpu_data.x86) {
+		case 0x06:
+			/*
+			 * Support Zhaoxin CPU from ZXC series, exclude Nano series through FMS.
+			 * Nano FMS: Family=6, Model=F, Stepping=[0-A][C-D]
+			 * ZXC FMS: Family=6, Model=F, Stepping=E-F OR Family=6, Model=0x19, Stepping=0-3
+			 */
+			if ((boot_cpu_data.x86_model == 0x0f && boot_cpu_data.x86_stepping >= 0x0e) ||
+				boot_cpu_data.x86_model == 0x19) {
 
-			x86_pmu.max_period = x86_pmu.cntval_mask >> 1;
+				x86_pmu.max_period = x86_pmu.cntval_mask >> 1;
 
-			/* Clearing status works only if the global control is enable on zxc. */
-			x86_pmu.enabled_ack = 1;
+				/* Clearing status works only if the global control is enable on zxc. */
+				x86_pmu.enabled_ack = 1;
 
-			x86_pmu.event_constraints = zxc_event_constraints;
-			zx_pmon_event_map[PERF_COUNT_HW_INSTRUCTIONS] = 0;
-			zx_pmon_event_map[PERF_COUNT_HW_CACHE_REFERENCES] = 0;
-			zx_pmon_event_map[PERF_COUNT_HW_CACHE_MISSES] = 0;
-			zx_pmon_event_map[PERF_COUNT_HW_BUS_CYCLES] = 0;
+				x86_pmu.event_constraints = zxc_event_constraints;
+				zx_pmon_event_map[PERF_COUNT_HW_INSTRUCTIONS] = 0;
+				zx_pmon_event_map[PERF_COUNT_HW_CACHE_REFERENCES] = 0;
+				zx_pmon_event_map[PERF_COUNT_HW_CACHE_MISSES] = 0;
+				zx_pmon_event_map[PERF_COUNT_HW_BUS_CYCLES] = 0;
 
-			pr_cont("ZXC events, ");
+				pr_cont("ZXC events, ");
+				break;
+			}
+			return -ENODEV;
+
+		case 0x07:
+			zx_pmon_event_map[PERF_COUNT_HW_STALLED_CYCLES_FRONTEND] =
+				X86_CONFIG(.event = 0x01, .umask = 0x01, .inv = 0x01, .cmask = 0x01);
+
+			zx_pmon_event_map[PERF_COUNT_HW_STALLED_CYCLES_BACKEND] =
+				X86_CONFIG(.event = 0x0f, .umask = 0x04, .inv = 0, .cmask = 0);
+
+			switch (boot_cpu_data.x86_model) {
+			case 0x1b:
+				memcpy(hw_cache_event_ids, zxd_hw_cache_event_ids,
+				       sizeof(hw_cache_event_ids));
+
+				x86_pmu.event_constraints = zxd_event_constraints;
+
+				zx_pmon_event_map[PERF_COUNT_HW_BRANCH_INSTRUCTIONS] = 0x0700;
+				zx_pmon_event_map[PERF_COUNT_HW_BRANCH_MISSES] = 0x0709;
+
+				pr_cont("ZXD events, ");
+				break;
+			case 0x3b:
+				memcpy(hw_cache_event_ids, zxe_hw_cache_event_ids,
+				       sizeof(hw_cache_event_ids));
+
+				x86_pmu.event_constraints = zxd_event_constraints;
+
+				zx_pmon_event_map[PERF_COUNT_HW_BRANCH_INSTRUCTIONS] = 0x0028;
+				zx_pmon_event_map[PERF_COUNT_HW_BRANCH_MISSES] = 0x0029;
+
+				pr_cont("ZXE events, ");
+				break;
+			default:
+				return -ENODEV;
+			}
 			break;
-		}
-		return -ENODEV;
 
-	case 0x07:
-		zx_pmon_event_map[PERF_COUNT_HW_STALLED_CYCLES_FRONTEND] =
-			X86_CONFIG(.event = 0x01, .umask = 0x01, .inv = 0x01, .cmask = 0x01);
-
-		zx_pmon_event_map[PERF_COUNT_HW_STALLED_CYCLES_BACKEND] =
-			X86_CONFIG(.event = 0x0f, .umask = 0x04, .inv = 0, .cmask = 0);
-
-		switch (boot_cpu_data.x86_model) {
-		case 0x1b:
-			memcpy(hw_cache_event_ids, zxd_hw_cache_event_ids,
-			       sizeof(hw_cache_event_ids));
-
-			x86_pmu.event_constraints = zxd_event_constraints;
-
-			zx_pmon_event_map[PERF_COUNT_HW_BRANCH_INSTRUCTIONS] = 0x0700;
-			zx_pmon_event_map[PERF_COUNT_HW_BRANCH_MISSES] = 0x0709;
-
-			pr_cont("ZXD events, ");
-			break;
-		case 0x3b:
-			memcpy(hw_cache_event_ids, zxe_hw_cache_event_ids,
-			       sizeof(hw_cache_event_ids));
-
-			x86_pmu.event_constraints = zxd_event_constraints;
-
-			zx_pmon_event_map[PERF_COUNT_HW_BRANCH_INSTRUCTIONS] = 0x0028;
-			zx_pmon_event_map[PERF_COUNT_HW_BRANCH_MISSES] = 0x0029;
-
-			pr_cont("ZXE events, ");
-			break;
 		default:
 			return -ENODEV;
 		}
-		break;
 
-	default:
-		return -ENODEV;
+		x86_pmu.intel_ctrl = x86_pmu.cntr_mask64;
+		x86_pmu.intel_ctrl |= x86_pmu.fixed_cntr_mask64 << INTEL_PMC_IDX_FIXED;
 	}
-
-	x86_pmu.intel_ctrl = x86_pmu.cntr_mask64;
-	x86_pmu.intel_ctrl |= x86_pmu.fixed_cntr_mask64 << INTEL_PMC_IDX_FIXED;
-
-	if (x86_pmu.event_constraints) {
-		for_each_event_constraint(c, x86_pmu.event_constraints) {
-			c->idxmsk64 |= x86_pmu.cntr_mask64;
-			c->weight += x86_pmu_num_counters(NULL);
-		}
-	}
+	zhaoxin_init_event_constraints();
 
 	return 0;
 }

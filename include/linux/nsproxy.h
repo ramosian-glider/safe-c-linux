@@ -148,7 +148,7 @@ static inline struct cred *nsset_cred(struct nsset *set)
 }
 #endif
 
-int unshare_nsproxy_namespaces(unsigned long, struct nsproxy *__safec_nullable *,
+int unshare_nsproxy_namespaces(unsigned long, struct nsproxy *_Unchecked __safec_nullable *,
 	struct cred *__safec_nullable, struct fs_struct *__safec_nullable);
 
 static inline void put_nsproxy(struct nsproxy *ns)

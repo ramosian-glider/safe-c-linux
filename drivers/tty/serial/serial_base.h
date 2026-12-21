@@ -21,7 +21,7 @@ struct serial_ctrl_device {
 
 struct serial_port_device {
 	struct device dev;
-	struct uart_port *port;
+	struct uart_port *_Unchecked port;
 	unsigned int tx_enabled:1;
 };
 

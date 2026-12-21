@@ -37,20 +37,22 @@ __unsafe static struct earlycon_device early_console_dev = {
 	.con = &early_con,
 };
 
-static void __iomem *__safec_nullable __init earlycon_map(resource_size_t paddr, size_t size)
+#ifdef CONFIG_FIX_EARLYCON_MEM
+__unsafe static __always_inline unsigned char __iomem *_Unchecked
+earlycon_fixmap_ptr(resource_size_t paddr)
 {
-	void __iomem *__single __safec_nullable base;
+	return __unsafe_forge_single(unsigned char __iomem *,
+		__fix_to_virt(FIX_EARLYCON_MEM_BASE) + (paddr & ~PAGE_MASK));
+}
+#endif
+
+static unsigned char __iomem *_Unchecked __safec_nullable __init
+earlycon_map(resource_size_t paddr, size_t size)
+{
+	unsigned char __iomem *__single _Unchecked __safec_nullable base;
 #ifdef CONFIG_FIX_EARLYCON_MEM
 	set_fixmap_io(FIX_EARLYCON_MEM_BASE, paddr & PAGE_MASK);
-#ifdef __SAFE_C__
-	__unsafe {
-		base = __unsafe_forge_single(void __iomem *,
-			__fix_to_virt(FIX_EARLYCON_MEM_BASE) + (paddr & ~PAGE_MASK));
-	}
-#else
-	base = (void __iomem *)__fix_to_virt(FIX_EARLYCON_MEM_BASE);
-	base += paddr & ~PAGE_MASK;
-#endif
+	base = earlycon_fixmap_ptr(paddr);
 #else
 	base = ioremap(paddr, size);
 #endif
@@ -60,88 +62,97 @@ static void __iomem *__safec_nullable __init earlycon_map(resource_size_t paddr,
 	return base;
 }
 
-static void __init earlycon_init(struct earlycon_device *device,
-				 const char *__null_terminated name_in)
+__unsafe static __always_inline void __init
+earlycon_init_from_name(struct console *earlycon,
+			const char *__null_terminated name_in)
 {
-	struct console *earlycon = device->con;
-#ifdef __SAFE_C__
 	size_t orig_len = strlen(name_in);
-	const char *__bidi_indexable name;
-	const char *__bidi_indexable s;
-#else
-	const char *name = name_in;
-	const char *s;
-#endif
+	const char *__bidi_indexable name =
+		__unsafe_forge_bidi_indexable(const char *, name_in, orig_len + 1);
+	const char *__bidi_indexable s = name + orig_len;
 	size_t len;
 
 	/* Scan backwards to split the trailing index from the console name. */
-#ifdef __SAFE_C__
-	__unsafe {
-		name = __unsafe_forge_bidi_indexable(const char *, name_in,
-						     orig_len + 1);
-	}
-	s = name + orig_len;
 	while (s > name && isdigit(s[-1]))
 		s--;
 	if (*s)
-		__unsafe {
-			earlycon->index = simple_strtoul(
-				__unsafe_forge_null_terminated(const char *, s),
-				NULL, 10);
-		}
+		earlycon->index = simple_strtoul(
+			__unsafe_forge_null_terminated(const char *, s),
+			NULL, 10);
 	len = s - name;
-	__unsafe {
-		strscpy(earlycon->name, name_in, min(len + 1, sizeof(earlycon->name)));
-	}
-#else
-	s = name + strlen(name);
-	while (s > name && isdigit(s[-1]))
-		s--;
-	if (*s)
-		earlycon->index = simple_strtoul(s, NULL, 10);
-	len = s - name;
-	strscpy(earlycon->name, name, min(len + 1, sizeof(earlycon->name)));
-#endif
-	__unsafe { earlycon->data = &early_console_dev; }
+	strscpy(earlycon->name, name_in, min(len + 1, sizeof(earlycon->name)));
+	earlycon->data = &early_console_dev;
 }
 
-static void __init earlycon_print_info(struct earlycon_device *device)
+static void __init earlycon_init(struct earlycon_device *device,
+				 const char *__null_terminated name_in)
 {
-	struct console *earlycon = device->con;
-	struct uart_port *port = &device->port;
-	char ioinfos[64];
+	struct console *earlycon;
 
-	uart_get_ioinfos(port, ioinfos, sizeof(ioinfos));
+	__unsafe { earlycon = device->con; }
+	earlycon_init_from_name(earlycon, name_in);
+}
 
-#ifdef __SAFE_C__
+static __always_inline void __init
+earlycon_log_info(struct earlycon_device *device, const char *_Noescape ioinfos)
+{
 	__unsafe {
+		struct console *earlycon = device->con;
+
 		pr_info("%s%d%s (options '%s')\n",
 			__unsafe_null_terminated_from_indexable(earlycon->name),
 			earlycon->index,
 			__unsafe_null_terminated_from_indexable(ioinfos),
 			__unsafe_null_terminated_from_indexable(device->options));
 	}
-#else
-	pr_info("%s%d%s (options '%s')\n", earlycon->name, earlycon->index,
-		ioinfos, device->options);
-#endif
+}
+
+static void __init earlycon_print_info(struct earlycon_device *device)
+{
+	struct uart_port *port = &device->port;
+	char ioinfos[64];
+
+	uart_get_ioinfos(port, ioinfos, sizeof(ioinfos));
+	earlycon_log_info(device, ioinfos);
+}
+
+__unsafe static __always_inline int __init
+earlycon_parse_addr(char *options, enum uart_iotype *iotype,
+		    resource_size_t *addr,
+		    char *__single _Unchecked __safec_nullable *opt_out)
+{
+	char *__single _Unchecked __safec_nullable opt = options;
+	int ret = uart_parse_earlycon(options, iotype, addr, &opt);
+
+	*opt_out = opt;
+	return ret;
+}
+
+__unsafe static __always_inline void __init
+earlycon_parse_baud_clk(struct earlycon_device *device, char *options)
+{
+	struct uart_port *port = &device->port;
+	char *__null_terminated opt = __unsafe_forge_null_terminated(char *, options);
+	char *__null_terminated __safec_nullable uartclk;
+	int length;
+
+	device->baud = simple_strtoul(opt, NULL, 0);
+	uartclk = strchr(opt, ',');
+	if (uartclk && kstrtouint(uartclk + 1, 0, &port->uartclk) < 0)
+		pr_warn("[%s] unsupported earlycon uart clkrate option\n", opt);
+	length = min(strcspn(opt, " ") + 1, (size_t)(sizeof(device->options)));
+	strscpy(device->options, opt, length);
 }
 
 static int __init parse_options(struct earlycon_device *device, char *options)
 {
 	struct uart_port *port = &device->port;
-	int length;
 	resource_size_t addr;
-#ifdef __SAFE_C__
-	char *__single opt_out = options;
+	char *__single _Unchecked __safec_nullable opt_out = options;
 
-	if (uart_parse_earlycon(options, &port->iotype, &addr, &opt_out))
+	if (earlycon_parse_addr(options, &port->iotype, &addr, &opt_out))
 		return -EINVAL;
-	options = opt_out;
-#else
-	if (uart_parse_earlycon(options, &port->iotype, &addr, &options))
-		return -EINVAL;
-#endif
+	__unsafe { options = opt_out; }
 
 	switch (port->iotype) {
 	case UPIO_MEM:
@@ -163,72 +174,82 @@ static int __init parse_options(struct earlycon_device *device, char *options)
 		return -EINVAL;
 	}
 
-	if (options) {
-#ifdef __SAFE_C__
-		char *__null_terminated opt;
-		char *__null_terminated __safec_nullable uartclk;
-
-		__unsafe {
-			opt = __unsafe_forge_null_terminated(char *, options);
-			device->baud = simple_strtoul(opt, NULL, 0);
-			uartclk = strchr(opt, ',');
-			if (uartclk && kstrtouint(uartclk + 1, 0, &port->uartclk) < 0)
-				pr_warn("[%s] unsupported earlycon uart clkrate option\n",
-					opt);
-			length = min(strcspn(opt, " ") + 1,
-				     (size_t)(sizeof(device->options)));
-			strscpy(device->options, opt, length);
-		}
-#else
-		char *uartclk;
-
-		device->baud = simple_strtoul(options, NULL, 0);
-		uartclk = strchr(options, ',');
-		if (uartclk && kstrtouint(uartclk + 1, 0, &port->uartclk) < 0)
-			pr_warn("[%s] unsupported earlycon uart clkrate option\n",
-				options);
-		length = min(strcspn(options, " ") + 1,
-			     (size_t)(sizeof(device->options)));
-		strscpy(device->options, options, length);
-#endif
-	}
+	if (options)
+		earlycon_parse_baud_clk(device, options);
 
 	return 0;
+}
+
+static __always_inline int __init
+earlycon_call_setup(const struct earlycon_id *match,
+		    struct earlycon_device *device, char *__safec_nullable buf)
+{
+	__unsafe {
+		earlycon_init(device,
+			      __unsafe_null_terminated_from_indexable(match->name));
+		return match->setup ? match->setup(device, buf) : -ENODEV;
+	}
 }
 
 static int __init register_earlycon(char *__safec_nullable buf, const struct earlycon_id *match)
 {
 	int err;
-	struct uart_port *port = &early_console_dev.port;
+	bool has_write;
 
 	/* On parsing error, pass the options buf to the setup function */
 	if (buf && !parse_options(&early_console_dev, buf))
 		buf = NULL;
 
-	spin_lock_init(&port->lock);
-	if (!port->uartclk)
-		port->uartclk = BASE_BAUD * 16;
-	if (port->mapbase)
-		__unsafe { port->membase = earlycon_map(port->mapbase, 64); }
+	spin_lock_init(&early_console_dev.port.lock);
+	if (!early_console_dev.port.uartclk)
+		early_console_dev.port.uartclk = BASE_BAUD * 16;
+	if (early_console_dev.port.mapbase)
+		early_console_dev.port.membase =
+			earlycon_map(early_console_dev.port.mapbase, 64);
 
-#ifdef __SAFE_C__
-	__unsafe {
-		earlycon_init(&early_console_dev,
-			      __unsafe_null_terminated_from_indexable(match->name));
-		err = match->setup(&early_console_dev, buf);
-	}
-#else
-	earlycon_init(&early_console_dev, match->name);
-	err = match->setup(&early_console_dev, buf);
-#endif
+	err = earlycon_call_setup(match, &early_console_dev, buf);
 	earlycon_print_info(&early_console_dev);
 	if (err < 0)
 		return err;
-	if (!early_console_dev.con->write)
+	__unsafe { has_write = early_console_dev.con->write != NULL; }
+	if (!has_write)
 		return -ENODEV;
 
-	register_console(early_console_dev.con);
+	__unsafe { register_console(early_console_dev.con); }
 	return 0;
+}
+
+__unsafe static __always_inline const struct earlycon_id *__bidi_indexable
+earlycon_table_entries(size_t *nr_entries)
+{
+	size_t tbl_bytes = (unsigned long)__earlycon_table_end -
+			   (unsigned long)__earlycon_table;
+
+	*nr_entries = tbl_bytes / sizeof(struct earlycon_id);
+	return __unsafe_forge_bidi_indexable(const struct earlycon_id *,
+					     __earlycon_table, tbl_bytes);
+}
+
+__unsafe static __always_inline char *__bidi_indexable
+earlycon_forge_buf(char *buf_in)
+{
+	size_t buf_len = strlen(__unsafe_forge_null_terminated(const char *, buf_in)) + 1;
+
+	return __unsafe_forge_bidi_indexable(char *, buf_in, buf_len);
+}
+
+static __always_inline bool
+earlycon_match_name(const char *__bidi_indexable buf,
+		    const struct earlycon_id *match, size_t *len_out)
+{
+	__unsafe {
+		const char *__null_terminated mname =
+			__unsafe_null_terminated_from_indexable(match->name);
+		size_t len = strlen(mname);
+
+		*len_out = len;
+		return !strncmp(__unsafe_null_terminated_from_indexable(buf), mname, len);
+	}
 }
 
 /**
@@ -251,12 +272,9 @@ static int __init register_earlycon(char *__safec_nullable buf, const struct ear
  */
 int __init setup_earlycon(char *buf_in)
 {
-#ifdef __SAFE_C__
-	const struct earlycon_id *__bidi_indexable match;
 	const struct earlycon_id *__bidi_indexable table_start;
-	const struct earlycon_id *__bidi_indexable table_end;
+	size_t nr_entries, i;
 	char *__bidi_indexable buf;
-	size_t buf_len;
 	bool empty_compatible = true;
 
 	if (!buf_in || !buf_in[0])
@@ -265,27 +283,16 @@ int __init setup_earlycon(char *buf_in)
 	if (console_is_registered(&early_con))
 		return -EALREADY;
 
-	__unsafe {
-		size_t tbl_bytes = (unsigned long)__earlycon_table_end -
-				   (unsigned long)__earlycon_table;
-
-		buf_len = strlen(__unsafe_forge_null_terminated(const char *, buf_in)) + 1;
-		buf = __unsafe_forge_bidi_indexable(char *, buf_in, buf_len);
-		table_start = __unsafe_forge_bidi_indexable(
-			const struct earlycon_id *, __earlycon_table, tbl_bytes);
-		table_end = table_start + tbl_bytes / sizeof(*table_start);
-	}
+	buf = earlycon_forge_buf(buf_in);
+	table_start = earlycon_table_entries(&nr_entries);
 
 again:
-	for (match = table_start; match < table_end; match++) {
+	for (i = 0; i < nr_entries; i++) {
+		const struct earlycon_id *match = &table_start[i];
 		size_t len;
 
-		__unsafe {
-			len = strlen(__unsafe_null_terminated_from_indexable(match->name));
-			if (strncmp(__unsafe_null_terminated_from_indexable(buf),
-				    __unsafe_null_terminated_from_indexable(match->name), len))
-				continue;
-		}
+		if (!earlycon_match_name(buf, match, &len))
+			continue;
 
 		/* prefer entries with empty compatible */
 		if (empty_compatible && *match->compatible)
@@ -306,45 +313,6 @@ again:
 	}
 
 	return -ENOENT;
-#else
-	const struct earlycon_id *match;
-	bool empty_compatible = true;
-	char *buf = buf_in;
-
-	if (!buf || !buf[0])
-		return -EINVAL;
-
-	if (console_is_registered(&early_con))
-		return -EALREADY;
-
-again:
-	for (match = __earlycon_table; match < __earlycon_table_end; match++) {
-		size_t len = strlen(match->name);
-
-		if (strncmp(buf, match->name, len))
-			continue;
-
-		/* prefer entries with empty compatible */
-		if (empty_compatible && *match->compatible)
-			continue;
-
-		if (buf[len]) {
-			if (buf[len] != ',')
-				continue;
-			buf += len + 1;
-		} else
-			buf = NULL;
-
-		return register_earlycon(buf, match);
-	}
-
-	if (empty_compatible) {
-		empty_compatible = false;
-		goto again;
-	}
-
-	return -ENOENT;
-#endif
 }
 
 /*

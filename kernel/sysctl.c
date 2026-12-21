@@ -83,12 +83,12 @@ __unsafe static inline u8 *__single sysctl_to_u8(void *p)
 #ifdef CONFIG_SYSCTL
 
 /* Constants used for minimum and maximum */
-static
+__unsafe static
 #ifndef __SAFE_C__
 const
 #endif
 int ngroups_max = NGROUPS_MAX;
-static
+__unsafe static
 #ifndef __SAFE_C__
 const
 #endif
@@ -120,7 +120,7 @@ enum sysctl_writes_mode {
 	SYSCTL_WRITES_STRICT		= 1,
 };
 
-static enum sysctl_writes_mode sysctl_writes_strict = SYSCTL_WRITES_STRICT;
+__unsafe static enum sysctl_writes_mode sysctl_writes_strict = SYSCTL_WRITES_STRICT;
 
 static int _proc_do_string(
 		char *__bidi_indexable data, int maxlen, int dir,
@@ -393,6 +393,16 @@ static int strtoul_lenient(const char *cp, char **endp, unsigned int base,
  * * %-EINVAL on failure.
  */
 #ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_strtoul_off(const char *__bidi_indexable tmp, size_t off,
+		    size_t *parsed_off, unsigned long *val)
+{
+	const char *__null_terminated p_str =
+		__unsafe_forge_null_terminated(const char *, &tmp[off]);
+
+	return strtoul_lenient(p_str, parsed_off, 0, val);
+}
+
 static int proc_get_long(const char *__bidi_indexable buf, size_t *size,
 			  unsigned long *val, bool *neg,
 			  const char *__safec_sized_by(perm_tr_len) perm_tr,
@@ -420,15 +430,8 @@ static int proc_get_long(const char *__bidi_indexable buf, size_t *size,
 	if (!isdigit(tmp[off]))
 		return -EINVAL;
 
-	{
-		const char *__null_terminated p_str;
-
-		__unsafe {
-			p_str = __unsafe_forge_null_terminated(const char *, &tmp[off]);
-		}
-		if (strtoul_lenient(p_str, &parsed_off, 0, val))
-			return -EINVAL;
-	}
+	if (__safec_strtoul_off(tmp, off, &parsed_off, val))
+		return -EINVAL;
 
 	len = off + parsed_off;
 
@@ -509,6 +512,15 @@ static int proc_get_long(char **buf, size_t *size,
  * In case of success @buf and @size are updated with the amount of bytes
  * written.
  */
+__unsafe static __always_inline int
+__safec_fmt_long(char *__bidi_indexable tmp, size_t size,
+		 bool neg, unsigned long val)
+{
+	if (neg)
+		return scnprintf(tmp, size, "-%lu", val);
+	return scnprintf(tmp, size, "%lu", val);
+}
+
 #ifdef __SAFE_C__
 static char *__bidi_indexable proc_put_long(char *__bidi_indexable buf,
 					    size_t *size, unsigned long val,
@@ -517,10 +529,7 @@ static char *__bidi_indexable proc_put_long(char *__bidi_indexable buf,
 	int len;
 	char tmp[TMPBUFLEN];
 
-	if (neg)
-		len = scnprintf(tmp, sizeof(tmp), "-%lu", val);
-	else
-		len = scnprintf(tmp, sizeof(tmp), "%lu", val);
+	len = __safec_fmt_long(tmp, sizeof(tmp), neg, val);
 	if (len > *size)
 		len = *size;
 	if (len)
@@ -847,27 +856,27 @@ union proc_vec_conv {
 
 #ifdef __SAFE_C__
 __unsafe static int proc_vec_conv_idx(enum proc_vec_type type,
-				      struct proc_vec_conv conv,
+				      const struct proc_vec_conv *conv,
 				      bool *negp, ulong *u_ptr, void *base,
 				      size_t idx, int dir,
 				      const struct ctl_table *table)
 {
 	switch (type) {
 	case PROC_VEC_INT:
-		return conv.int_conv(negp, u_ptr,
-				     __unsafe_forge_single(int *,
-							   (unsigned long)base + idx * sizeof(int)),
-				     dir, table);
-	case PROC_VEC_UINT:
-		return conv.uint_conv(negp, u_ptr,
-				      __unsafe_forge_single(uint *,
-							    (unsigned long)base + idx * sizeof(uint)),
+		return conv->int_conv(negp, u_ptr,
+				      __unsafe_forge_single(int *,
+							    (unsigned long)base + idx * sizeof(int)),
 				      dir, table);
-	case PROC_VEC_ULONG:
-		return conv.ulong_conv(negp, u_ptr,
-				       __unsafe_forge_single(ulong *,
-							     (unsigned long)base + idx * sizeof(ulong)),
+	case PROC_VEC_UINT:
+		return conv->uint_conv(negp, u_ptr,
+				       __unsafe_forge_single(uint *,
+							     (unsigned long)base + idx * sizeof(uint)),
 				       dir, table);
+	case PROC_VEC_ULONG:
+		return conv->ulong_conv(negp, u_ptr,
+					__unsafe_forge_single(ulong *,
+							      (unsigned long)base + idx * sizeof(ulong)),
+					dir, table);
 	}
 	return -EINVAL;
 }
@@ -901,17 +910,17 @@ __unsafe static int commit_conv_vec(const enum proc_vec_type data_type, void *ds
  * Dispatch to the converter member selected by @type. @k_ptr walks
  * table->data as raw bytes and is cast back to the element type here.
  */
-static int proc_vec_conv(enum proc_vec_type type, union proc_vec_conv conv,
+static int proc_vec_conv(enum proc_vec_type type, const union proc_vec_conv *conv,
 			 bool *negp, ulong *u_ptr, char *k_ptr, int dir,
 			 const struct ctl_table *table)
 {
 	switch (type) {
 	case PROC_VEC_INT:
-		return conv.int_conv(negp, u_ptr, (int *)k_ptr, dir, table);
+		return conv->int_conv(negp, u_ptr, (int *)k_ptr, dir, table);
 	case PROC_VEC_UINT:
-		return conv.uint_conv(negp, u_ptr, (uint *)k_ptr, dir, table);
+		return conv->uint_conv(negp, u_ptr, (uint *)k_ptr, dir, table);
 	case PROC_VEC_ULONG:
-		return conv.ulong_conv(negp, u_ptr, (ulong *)k_ptr, dir, table);
+		return conv->ulong_conv(negp, u_ptr, (ulong *)k_ptr, dir, table);
 	}
 	return -EINVAL;
 }
@@ -957,7 +966,7 @@ static int commit_conv_vec(const enum proc_vec_type data_type, void *dst,
  * Returns: %0 on success. Non-zero on error.
  */
 #ifdef __SAFE_C__
-static int apply_conv_on_vec(const struct proc_vec_conv conv,
+static int apply_conv_on_vec(const struct proc_vec_conv *conv,
 			     const struct ctl_table *table,
 			     const enum proc_vec_type data_type,
 			     const size_t data_size, const int conv_dir,
@@ -1057,7 +1066,7 @@ out_free:
 	return err;
 }
 #else
-static int apply_conv_on_vec(const union proc_vec_conv conv,
+static int apply_conv_on_vec(const union proc_vec_conv *conv,
 			     const struct ctl_table *table,
 			     const enum proc_vec_type data_type,
 			     const size_t data_size, const int conv_dir,
@@ -1145,9 +1154,9 @@ out:
 static int proc_vec(const struct ctl_table *table, int dir, void *buffer,
 		    size_t *lenp, loff_t *ppos, enum proc_vec_type type,
 #ifdef __SAFE_C__
-		    struct proc_vec_conv conv)
+		    const struct proc_vec_conv *conv)
 #else
-		    union proc_vec_conv conv)
+		    const union proc_vec_conv *conv)
 #endif
 {
 	int err = 0;
@@ -1227,9 +1236,9 @@ int proc_douintvec_conv(const struct ctl_table *table, int dir, void *buffer,
 
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_UINT,
 #ifdef __SAFE_C__
-			(struct proc_vec_conv){ .uint_conv = conv });
+			&(struct proc_vec_conv){ .uint_conv = conv });
 #else
-			(union proc_vec_conv){ .uint_conv = conv });
+			&(union proc_vec_conv){ .uint_conv = conv });
 #endif
 }
 
@@ -1301,9 +1310,9 @@ int proc_dointvec(const struct ctl_table *table, int dir, void *buffer,
 {
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_INT,
 #ifdef __SAFE_C__
-			(struct proc_vec_conv){ .int_conv = do_proc_int_conv });
+			&(struct proc_vec_conv){ .int_conv = do_proc_int_conv });
 #else
-			(union proc_vec_conv){ .int_conv = do_proc_int_conv });
+			&(union proc_vec_conv){ .int_conv = do_proc_int_conv });
 #endif
 }
 
@@ -1348,9 +1357,9 @@ int proc_dointvec_minmax(const struct ctl_table *table, int dir,
 {
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_INT,
 #ifdef __SAFE_C__
-			(struct proc_vec_conv){ .int_conv = do_proc_int_conv_minmax });
+			&(struct proc_vec_conv){ .int_conv = do_proc_int_conv_minmax });
 #else
-			(union proc_vec_conv){ .int_conv = do_proc_int_conv_minmax });
+			&(union proc_vec_conv){ .int_conv = do_proc_int_conv_minmax });
 #endif
 }
 
@@ -1568,9 +1577,9 @@ int proc_doulongvec_conv(const struct ctl_table *table, int dir,
 {
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_ULONG,
 #ifdef __SAFE_C__
-			(struct proc_vec_conv){ .ulong_conv = conv });
+			&(struct proc_vec_conv){ .ulong_conv = conv });
 #else
-			(union proc_vec_conv){ .ulong_conv = conv });
+			&(union proc_vec_conv){ .ulong_conv = conv });
 #endif
 }
 
@@ -1595,9 +1604,9 @@ int proc_doulongvec_minmax(const struct ctl_table *table, int dir,
 {
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_ULONG,
 #ifdef __SAFE_C__
-			(struct proc_vec_conv){ .ulong_conv = do_proc_ulong_conv });
+			&(struct proc_vec_conv){ .ulong_conv = do_proc_ulong_conv });
 #else
-			(union proc_vec_conv){ .ulong_conv = do_proc_ulong_conv });
+			&(union proc_vec_conv){ .ulong_conv = do_proc_ulong_conv });
 #endif
 }
 
@@ -1624,9 +1633,9 @@ int proc_dointvec_conv(const struct ctl_table *table, int dir, void *buffer,
 		conv = do_proc_int_conv;
 	return proc_vec(table, dir, buffer, lenp, ppos, PROC_VEC_INT,
 #ifdef __SAFE_C__
-			(struct proc_vec_conv){ .int_conv = conv });
+			&(struct proc_vec_conv){ .int_conv = conv });
 #else
-			(union proc_vec_conv){ .int_conv = conv });
+			&(union proc_vec_conv){ .int_conv = conv });
 #endif
 }
 
@@ -1647,6 +1656,15 @@ int proc_dointvec_conv(const struct ctl_table *table, int dir, void *buffer,
  *
  * Returns: %0 on success.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long *__bidi_indexable
+__safec_forge_bitmap(unsigned long *__single raw, unsigned long bitmap_len)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *, raw,
+					     BITS_TO_LONGS(bitmap_len) * sizeof(unsigned long));
+}
+#endif
+
 int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 			 void *buffer, size_t *lenp, loff_t *ppos)
 {
@@ -1669,11 +1687,7 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 		*lenp = 0;
 		return 0;
 	}
-	__unsafe {
-		bitmap = __unsafe_forge_bidi_indexable(unsigned long *,
-			bitmap_raw,
-			BITS_TO_LONGS(bitmap_len) * sizeof(unsigned long));
-	}
+	bitmap = __safec_forge_bitmap(bitmap_raw, bitmap_len);
 #else
 	if (!bitmap || !bitmap_len || !left || (*ppos && SYSCTL_KERN_TO_USER(dir))) {
 		*lenp = 0;

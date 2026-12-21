@@ -27,7 +27,7 @@
  *  - name of entries.
  */
 struct snmp_mib {
-	const char *name;
+	const char *_Static name;
 	int entry;
 };
 
@@ -113,9 +113,9 @@ struct linux_tls_mib {
 };
 
 #define DEFINE_SNMP_STAT(type, name)	\
-	__typeof__(type) __percpu *name
+	__typeof__(type) __percpu *_Unchecked name
 #define DEFINE_SNMP_STAT_ATOMIC(type, name)	\
-	__typeof__(type) *name
+	__typeof__(type) *_Unchecked name
 #define DECLARE_SNMP_STAT(type, name)	\
 	extern __typeof__(type) __percpu *name
 

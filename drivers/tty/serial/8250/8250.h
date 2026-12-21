@@ -23,14 +23,14 @@ struct uart_8250_dma {
 	/* Filter function */
 	dma_filter_fn		fn;
 	/* Parameter to the filter function */
-	void			*rx_param;
-	void			*tx_param;
+	void			*_Unchecked __safec_nullable rx_param;
+	void			*_Unchecked __safec_nullable tx_param;
 
 	struct dma_slave_config	rxconf;
 	struct dma_slave_config	txconf;
 
-	struct dma_chan		*rxchan;
-	struct dma_chan		*txchan;
+	struct dma_chan		*_Unchecked __safec_nullable rxchan;
+	struct dma_chan		*_Unchecked __safec_nullable txchan;
 
 	/* Device address base for DMA operations */
 	phys_addr_t		rx_dma_addr;
@@ -43,7 +43,7 @@ struct uart_8250_dma {
 	dma_cookie_t		rx_cookie;
 	dma_cookie_t		tx_cookie;
 
-	void			*rx_buf;
+	void			*_Unchecked __safec_nullable rx_buf;
 
 	size_t			rx_size;
 	size_t			tx_size;
@@ -60,12 +60,12 @@ struct old_serial_port {
 	unsigned int irq;
 	upf_t        flags;
 	unsigned char io_type;
-	unsigned char __iomem *__safec_nullable iomem_base;
+	unsigned char __iomem *_Unchecked __safec_nullable iomem_base;
 	unsigned short iomem_reg_shift;
 };
 
 struct serial8250_config {
-	const char	*name;
+	const char	*_Static name;
 	unsigned short	fifo_size;
 	unsigned short	tx_loadsz;
 	unsigned char	fcr;
@@ -102,7 +102,7 @@ enum uart_port_type {
 /* Module parameters */
 #define UART_NR	CONFIG_SERIAL_8250_NR_UARTS
 
-extern unsigned int nr_uarts;
+__unsafe extern unsigned int nr_uarts;
 
 #define SERIAL8250_PORT_FLAGS(_base, _irq, _flags)		\
 	{							\
@@ -115,19 +115,28 @@ extern unsigned int nr_uarts;
 
 #define SERIAL8250_PORT(_base, _irq) SERIAL8250_PORT_FLAGS(_base, _irq, 0)
 
-extern struct uart_driver serial8250_reg;
+__unsafe extern struct uart_driver serial8250_reg;
 void serial8250_register_ports(struct uart_driver *drv, struct device *dev);
 
 /* Legacy ISA bus related APIs */
 typedef void (*serial8250_isa_config_fn)(int, struct uart_port *, u32 *);
-extern void (*__safec_nullable serial8250_isa_config)(int, struct uart_port *, u32 *);
+
+struct serial8250_isa_state {
+	void (*__safec_nullable config)(int, struct uart_port *, u32 *);
+	struct platform_device *_Unchecked __safec_nullable devs;
+};
+
+__unsafe extern struct serial8250_isa_state serial8250_isa;
+
+struct univ8250_ops_state {
+	const struct uart_ops *_Unchecked __safec_nullable base_ops;
+};
+
+__unsafe extern struct univ8250_ops_state univ8250_base;
 
 void serial8250_isa_init_ports(void);
 
-extern struct platform_device *__safec_nullable serial8250_isa_devs;
-
-extern const struct uart_ops *__safec_nullable univ8250_port_base_ops;
-extern struct uart_ops univ8250_port_ops;
+__unsafe extern struct uart_ops univ8250_port_ops;
 
 static inline int serial_in(struct uart_8250_port *up, int offset)
 {
@@ -235,7 +244,7 @@ int serial8250_em485_config(struct uart_port *port, struct ktermios *termios,
 void serial8250_em485_start_tx(struct uart_8250_port *p, bool toggle_ier);
 void serial8250_em485_stop_tx(struct uart_8250_port *p, bool toggle_ier);
 void serial8250_em485_destroy(struct uart_8250_port *p);
-extern struct serial_rs485 serial8250_em485_supported;
+__unsafe extern struct serial_rs485 serial8250_em485_supported;
 
 /* MCR <-> TIOCM conversion */
 static inline int serial8250_TIOCM_to_MCR(int tiocm)
@@ -493,3 +502,7 @@ static inline int serial_index(struct uart_port *port)
 {
 	return port->minor - 64;
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif

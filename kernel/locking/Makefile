@@ -39,4 +39,7 @@ obj-$(CONFIG_LOCK_TORTURE_TEST) += locktorture.o
 obj-$(CONFIG_WW_MUTEX_SELFTEST) += test-ww_mutex.o
 obj-$(CONFIG_LOCK_EVENT_COUNTS) += lock_events.o
 
+SAFEC_OWNERSHIP_mutex.o := y
 SAFEC_OWNERSHIP_percpu-rwsem.o := y
+SAFEC_OWNERSHIP_rwsem.o := y
+SAFEC_OWNERSHIP_semaphore.o := y

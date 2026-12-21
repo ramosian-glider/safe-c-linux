@@ -936,10 +936,7 @@ static inline struct fdt_property *fdt_get_property_w(void *fdt, int nodeoffset,
  *		-FDT_ERR_BADSTRUCTURE,
  *		-FDT_ERR_TRUNCATED, standard meanings
  */
-#ifndef SWIG /* This function is not useful in Python */
-const void *fdt_getprop_by_offset(const void *fdt, int offset,
-				  const char **namep, int *lenp);
-#endif
+/* fdt_getprop_by_offset moved below under safe_c legacy mode. */
 
 /**
  * fdt_getprop_namelen - get property value based on substring
@@ -1821,7 +1818,7 @@ static inline int fdt_property_cell(void *fdt, const char *name, uint32_t val)
  *	-FDT_ERR_BADMAGIC,
  *	-FDT_ERR_NOSPACE, standard meanings
  */
-int fdt_property_placeholder(void *fdt, const char *name, int len, void **valp);
+/* fdt_property_placeholder moved below under safe_c legacy mode. */
 
 #define fdt_property_string(fdt, name, str) \
 	fdt_property(fdt, name, str, strlen(str)+1)
@@ -2086,8 +2083,7 @@ static inline int fdt_setprop(void *fdt, int nodeoffset, const char *name,
  *	-FDT_ERR_BADLAYOUT,
  *	-FDT_ERR_TRUNCATED, standard meanings
  */
-int fdt_setprop_placeholder_namelen(void *fdt, int nodeoffset, const char *name,
-				    int namelen, int len, void **prop_data);
+/* fdt_setprop_placeholder_namelen moved below under safe_c legacy mode. */
 
 /**
  * fdt_setprop_placeholder - allocate space for a property
@@ -2117,13 +2113,7 @@ int fdt_setprop_placeholder_namelen(void *fdt, int nodeoffset, const char *name,
  *	-FDT_ERR_BADLAYOUT,
  *	-FDT_ERR_TRUNCATED, standard meanings
  */
-static inline int fdt_setprop_placeholder(void *fdt, int nodeoffset,
-					  const char *name, int len,
-					  void **prop_data)
-{
-	return fdt_setprop_placeholder_namelen(fdt, nodeoffset, name,
-					       strlen(name), len, prop_data);
-}
+/* fdt_setprop_placeholder moved below under safe_c legacy mode. */
 
 /**
  * fdt_setprop_u32 - set a property to a 32-bit integer
@@ -2634,8 +2624,7 @@ int fdt_overlay_apply(void *fdt, void *fdto);
  *      the targeted node offset in the base device tree
  *      Negative error code on error
  */
-int fdt_overlay_target_offset(const void *fdt, const void *fdto,
-			      int fragment_offset, char const **pathp);
+/* fdt_overlay_target_offset moved below under safe_c legacy mode. */
 
 /**********************************************************************/
 /* Debugging / informational functions                                */
@@ -2652,6 +2641,31 @@ int fdt_overlay_target_offset(const void *fdt, const void *fdto,
  *	pointer to a string describing the error code
  */
 const char *fdt_strerror(int errval);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifndef SWIG /* This function is not useful in Python */
+const void *fdt_getprop_by_offset(const void *fdt, int offset,
+				  const char **namep, int *lenp);
+#endif
+
+int fdt_property_placeholder(void *fdt, const char *name, int len, void **valp);
+
+int fdt_setprop_placeholder_namelen(void *fdt, int nodeoffset, const char *name,
+				    int namelen, int len, void **prop_data);
+
+static inline int fdt_setprop_placeholder(void *fdt, int nodeoffset,
+					  const char *name, int len,
+					  void **prop_data)
+{
+	return fdt_setprop_placeholder_namelen(fdt, nodeoffset, name,
+					       strlen(name), len, prop_data);
+}
+
+int fdt_overlay_target_offset(const void *fdt, const void *fdto,
+			      int fragment_offset, char const **pathp);
 
 #ifdef __cplusplus
 }

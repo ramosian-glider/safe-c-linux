@@ -92,10 +92,10 @@ struct net {
 	struct list_head ptype_specific;
 
 #ifdef CONFIG_KEYS
-	struct key_tag		*key_domain;	/* Key domain of operation tag */
+	struct key_tag		*_Unchecked key_domain;	/* Key domain of operation tag */
 #endif
-	struct user_namespace   *user_ns;	/* Owning user namespace */
-	struct ucounts		*ucounts;
+	struct user_namespace   *_Unchecked user_ns;	/* Owning user namespace */
+	struct ucounts		*_Unchecked ucounts;
 	struct idr		netns_ids;
 
 	struct ns_common	ns;
@@ -104,22 +104,22 @@ struct net {
 						    * refcounted against netns
 						    */
 	struct list_head 	dev_base_head;
-	struct proc_dir_entry 	*proc_net;
-	struct proc_dir_entry 	*proc_net_stat;
+	struct proc_dir_entry 	*_Unchecked proc_net;
+	struct proc_dir_entry 	*_Unchecked proc_net_stat;
 
-	struct neigh_table	*neigh_tables[NEIGH_NR_TABLES];
+	struct neigh_table	*_Unchecked neigh_tables[NEIGH_NR_TABLES];
 
 #ifdef CONFIG_SYSCTL
 	struct ctl_table_set	sysctls;
 #endif
 
-	struct sock 		*rtnl;			/* rtnetlink socket */
-	struct sock		*genl_sock;
+	struct sock 		*_Unchecked rtnl;			/* rtnetlink socket */
+	struct sock		*_Unchecked genl_sock;
 
-	struct uevent_sock	*uevent_sock;		/* uevent socket */
+	struct uevent_sock	*_Unchecked uevent_sock;		/* uevent socket */
 
-	struct hlist_head 	*dev_name_head;
-	struct hlist_head	*dev_index_head;
+	struct hlist_head 	*_Unchecked dev_name_head;
+	struct hlist_head	*_Unchecked dev_index_head;
 	struct xarray		dev_by_index;
 	struct raw_notifier_head	netdev_chain;
 
@@ -129,7 +129,7 @@ struct net {
 	u32			hash_mix;
 	bool			is_dying;
 
-	struct net_device       *loopback_dev;          /* The loopback */
+	struct net_device       *_Unchecked loopback_dev;          /* The loopback */
 
 	/* core fib_rules */
 	struct list_head	rules_ops;
@@ -166,7 +166,7 @@ struct net {
 #ifdef CONFIG_WEXT_CORE
 	struct sk_buff_head	wext_nlevents;
 #endif
-	struct net_generic __rcu	*gen;
+	struct net_generic __rcu	*_Unchecked gen;
 
 	/* Used to store attached BPF programs */
 	struct netns_bpf	bpf;
@@ -179,7 +179,7 @@ struct net {
 	u64			net_cookie; /* written once */
 
 #if IS_ENABLED(CONFIG_IP_VS)
-	struct netns_ipvs	*ipvs;
+	struct netns_ipvs	*_Unchecked ipvs;
 #endif
 #if IS_ENABLED(CONFIG_MPLS)
 	struct netns_mpls	mpls;
@@ -194,9 +194,9 @@ struct net {
 	struct netns_mctp	mctp;
 #endif
 #if IS_ENABLED(CONFIG_CRYPTO_USER)
-	struct sock		*crypto_nlsk;
+	struct sock		*_Unchecked crypto_nlsk;
 #endif
-	struct sock		*diag_nlsk;
+	struct sock		*_Unchecked diag_nlsk;
 #if IS_ENABLED(CONFIG_SMC)
 	struct netns_smc	smc;
 #endif
@@ -215,7 +215,7 @@ struct net {
 #include <linux/seq_file_net.h>
 
 /* Init's network namespace */
-extern struct net init_net;
+__unsafe extern struct net init_net;
 
 #ifdef CONFIG_NET_NS
 struct net *copy_net_ns(u64 flags, struct user_namespace *user_ns,
@@ -227,7 +227,6 @@ void net_ns_barrier(void);
 
 struct ns_common *get_net_ns(struct ns_common *ns);
 struct net *get_net_ns_by_fd(int fd);
-extern struct task_struct *cleanup_net_task;
 
 #else /* CONFIG_NET_NS */
 #include <linux/sched.h>
@@ -296,7 +295,7 @@ static inline struct net *get_net_ns_by_fd(int fd)
 #endif /* CONFIG_NET_NS */
 
 
-extern struct list_head net_namespace_list;
+__unsafe extern struct list_head net_namespace_list;
 
 struct net *get_net_ns_by_pid(pid_t pid);
 
@@ -324,6 +323,16 @@ static inline struct net *get_net(struct net *net)
 }
 
 static inline struct net *__safec_nullable maybe_get_net(struct net *net)
+{
+	/* Used when we know struct net exists but we
+	 * aren't guaranteed a previous reference count
+	 * exists.  If the reference count is zero this
+	 * function fails and returns NULL.
+	 */
+	if (!ns_ref_get(net))
+		return NULL;
+	return net;
+}
 
 /* Try using put_net_track() instead */
 static inline void put_net(struct net *net)
@@ -412,75 +421,29 @@ static inline bool net_initialized(const struct net *net)
 static inline void __netns_tracker_alloc(struct net *net,
 					 netns_tracker *tracker,
 					 bool refcounted,
-					 gfp_t gfp)
-{
-#ifdef CONFIG_NET_NS_REFCNT_TRACKER
-	ref_tracker_alloc(refcounted ? &net->refcnt_tracker :
-				       &net->notrefcnt_tracker,
-			  tracker, gfp);
-#endif
-}
+					 gfp_t gfp);
 
 static inline void netns_tracker_alloc(struct net *net, netns_tracker *tracker,
-				       gfp_t gfp)
-{
-	__netns_tracker_alloc(net, tracker, true, gfp);
-}
+				       gfp_t gfp);
 
 static inline void __netns_tracker_free(struct net *net,
 					netns_tracker *tracker,
-					bool refcounted)
-{
-#ifdef CONFIG_NET_NS_REFCNT_TRACKER
-       ref_tracker_free(refcounted ? &net->refcnt_tracker :
-				     &net->notrefcnt_tracker, tracker);
-#endif
-}
+					bool refcounted);
 
 static inline struct net *get_net_track(struct net *net,
-					netns_tracker *tracker, gfp_t gfp)
-{
-	get_net(net);
-	netns_tracker_alloc(net, tracker, gfp);
-	return net;
-}
+					netns_tracker *tracker, gfp_t gfp);
 
-static inline void put_net_track(struct net *net, netns_tracker *tracker)
-{
-	__netns_tracker_free(net, tracker, true);
-	put_net(net);
-}
+static inline void put_net_track(struct net *net, netns_tracker *tracker);
 
 typedef struct {
 #ifdef CONFIG_NET_NS
-	struct net __rcu *net;
+	struct net __rcu *_Unchecked net;
 #endif
 } possible_net_t;
 
-static inline void write_pnet(possible_net_t *pnet, struct net *net)
-{
-#ifdef CONFIG_NET_NS
-	rcu_assign_pointer(pnet->net, net);
-#endif
-}
-
-static inline struct net *read_pnet(const possible_net_t *pnet)
-{
-#ifdef CONFIG_NET_NS
-	return rcu_dereference_protected(pnet->net, true);
-#else
-	return &init_net;
-#endif
-}
-
-static inline struct net *read_pnet_rcu(const possible_net_t *pnet)
-{
-#ifdef CONFIG_NET_NS
-	return rcu_dereference(pnet->net);
-#else
-	return &init_net;
-#endif
-}
+static inline void write_pnet(possible_net_t *pnet, struct net *net);
+static inline struct net *read_pnet(const possible_net_t *pnet);
+static inline struct net *read_pnet_rcu(const possible_net_t *pnet);
 
 /* Protected by net_rwsem */
 #define for_each_net(VAR)				\
@@ -538,7 +501,7 @@ struct pernet_operations {
 	/* Following method is called with RTNL held. */
 	void (*exit_rtnl)(struct net *net,
 			  struct list_head *dev_kill_list);
-	unsigned int * const id;
+	unsigned int *_Unchecked const id;
 	const size_t size;
 };
 
@@ -605,12 +568,7 @@ static inline void rt_genid_bump_ipv4(struct net *net)
 	atomic_inc(&net->ipv4.rt_genid);
 }
 
-extern void (*__fib6_flush_trees)(struct net *net);
-static inline void rt_genid_bump_ipv6(struct net *net)
-{
-	if (__fib6_flush_trees)
-		__fib6_flush_trees(net);
-}
+static inline void rt_genid_bump_ipv6(struct net *net);
 
 #if IS_ENABLED(CONFIG_IEEE802154_6LOWPAN)
 static inline struct netns_ieee802154_lowpan *
@@ -642,5 +600,87 @@ void net_ns_init(void);
 #else
 static inline void net_ns_init(void) {}
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_NET_NS
+extern struct task_struct *cleanup_net_task;
+#endif
+
+static inline void write_pnet(possible_net_t *pnet, struct net *net)
+{
+#ifdef CONFIG_NET_NS
+	rcu_assign_pointer(pnet->net, net);
+#endif
+}
+
+static inline struct net *read_pnet(const possible_net_t *pnet)
+{
+#ifdef CONFIG_NET_NS
+	return rcu_dereference_protected(pnet->net, true);
+#else
+	return &init_net;
+#endif
+}
+
+static inline struct net *read_pnet_rcu(const possible_net_t *pnet)
+{
+#ifdef CONFIG_NET_NS
+	return rcu_dereference(pnet->net);
+#else
+	return &init_net;
+#endif
+}
+
+static inline void __netns_tracker_alloc(struct net *net,
+					 netns_tracker *tracker,
+					 bool refcounted,
+					 gfp_t gfp)
+{
+#ifdef CONFIG_NET_NS_REFCNT_TRACKER
+	ref_tracker_alloc(refcounted ? &net->refcnt_tracker :
+				       &net->notrefcnt_tracker,
+			  tracker, gfp);
+#endif
+}
+
+static inline void netns_tracker_alloc(struct net *net, netns_tracker *tracker,
+				       gfp_t gfp)
+{
+	__netns_tracker_alloc(net, tracker, true, gfp);
+}
+
+static inline void __netns_tracker_free(struct net *net,
+					netns_tracker *tracker,
+					bool refcounted)
+{
+#ifdef CONFIG_NET_NS_REFCNT_TRACKER
+	ref_tracker_free(refcounted ? &net->refcnt_tracker :
+				     &net->notrefcnt_tracker, tracker);
+#endif
+}
+
+static inline struct net *get_net_track(struct net *net,
+					netns_tracker *tracker, gfp_t gfp)
+{
+	get_net(net);
+	netns_tracker_alloc(net, tracker, gfp);
+	return net;
+}
+
+static inline void put_net_track(struct net *net, netns_tracker *tracker)
+{
+	__netns_tracker_free(net, tracker, true);
+	put_net(net);
+}
+
+extern void (*__fib6_flush_trees)(struct net *net);
+static inline void rt_genid_bump_ipv6(struct net *net)
+{
+	if (__fib6_flush_trees)
+		__fib6_flush_trees(net);
+}
 
 #endif /* __NET_NET_NAMESPACE_H */

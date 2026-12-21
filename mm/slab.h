@@ -45,11 +45,11 @@ static inline bool free_flags_allow_spinning(const unsigned int free_flags)
 	return !(free_flags & SLAB_FREE_NOLOCK);
 }
 
-void *__safec_nullable __kmalloc_flags_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t flags,
+void *_Owned __safec_nullable __kmalloc_flags_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t flags,
 				  unsigned int alloc_flags, int node)
 				  __assume_kmalloc_alignment __alloc_size(1);
 
-static __always_inline __alloc_size(1) void *__safec_nullable _kmalloc_flags_noprof(size_t size,
+static __always_inline __alloc_size(1) void *_Owned __safec_nullable _kmalloc_flags_noprof(size_t size,
 		gfp_t flags, unsigned int alloc_flags, int node, kmalloc_token_t token)
 {
 	return __kmalloc_flags_noprof(PASS_TOKEN_PARAMS(size, token), flags, alloc_flags, node);
@@ -75,171 +75,10 @@ typedef u64 freelist_full_t;
 #undef system_has_freelist_aba
 #endif
 
-/*
- * Freelist pointer and counter to cmpxchg together, avoids the typical ABA
- * problems with cmpxchg of just a pointer.
- */
-struct freelist_counters {
-	union {
-		struct {
-			void *__safec_nullable freelist;
-			union {
-				unsigned long counters;
-				struct {
-					unsigned inuse:16;
-					unsigned objects:15;
-					/*
-					 * If slab debugging is enabled then the
-					 * frozen bit can be reused to indicate
-					 * that the slab was corrupted
-					 */
-					unsigned frozen:1;
-#ifdef CONFIG_64BIT
-					/*
-					 * Some optimizations use free bits in 'counters' field
-					 * to save memory or CPU. If these free bits are not
-					 * available, such optimizations are disabled.
-					 */
-					unsigned obj_exts_in_object:1;
-					unsigned obj_exts_needs_objcg:1;
-#endif
-				};
-			};
-		};
-#ifdef system_has_freelist_aba
-		freelist_full_t freelist_counters;
-#endif
-	};
-};
+struct slab;
+struct kmem_obj_info;
 
-/* Reuses the bits in struct page */
-struct slab {
-	memdesc_flags_t flags;
-
-	struct kmem_cache *slab_cache;
-	union {
-		struct {
-			struct list_head slab_list;
-			/* Double-word boundary */
-			struct freelist_counters;
-		};
-		struct rcu_head rcu_head;
-	};
-
-	unsigned int __page_type;
-	atomic_t __page_refcount;
-#ifdef CONFIG_SLAB_OBJ_EXT
-	unsigned long obj_exts;
-#endif
-};
-
-#define SLAB_MATCH(pg, sl)						\
-	static_assert(offsetof(struct page, pg) == offsetof(struct slab, sl))
-SLAB_MATCH(flags, flags);
-SLAB_MATCH(compound_info, slab_cache);	/* Ensure bit 0 is clear */
-SLAB_MATCH(_refcount, __page_refcount);
-#ifdef CONFIG_MEMCG
-SLAB_MATCH(memcg_data, obj_exts);
-#elif defined(CONFIG_SLAB_OBJ_EXT)
-SLAB_MATCH(_unused_slab_obj_exts, obj_exts);
-#endif
-#undef SLAB_MATCH
-static_assert(sizeof(struct slab) <= sizeof(struct page));
-#if defined(system_has_freelist_aba)
-static_assert(IS_ALIGNED(offsetof(struct slab, freelist), sizeof(struct freelist_counters)));
-#endif
-
-/**
- * page_slab - Converts from struct page to its slab.
- * @page: A page which may or may not belong to a slab.
- *
- * Return: The slab which contains this page or NULL if the page does
- * not belong to a slab.  This includes pages returned from large kmalloc.
- */
-static inline struct slab *__safec_nullable page_slab(const struct page *page)
-{
-	page = compound_head(page);
-	if (data_race(page->page_type >> 24) != PGTY_slab)
-		return 0;
-
-#ifdef __SAFE_C__
-	{
-		struct slab *__single __ret;
-
-		__unsafe {
-			__ret = __unsafe_forge_single(struct slab *,
-						      (unsigned long)page);
-		}
-		return __ret;
-	}
-#else
-	return (struct slab *)page;
-#endif
-}
-
-/**
- * slab_page - The first struct page allocated for a slab
- * @s: The slab.
- *
- * A convenience wrapper for returning the first page allocated to this slab.
- * This is for the benefit of code not yet converted to struct slab.
- */
-#ifdef __SAFE_C__
-#define slab_page(s) ({							\
-	const typeof(s) __safec_s = (s);				\
-	_Generic((typeof(*(__safec_s)) *)0,				\
-		const struct slab *: ({					\
-			const struct page *__safec_p;			\
-			__unsafe {					\
-				__safec_p = __unsafe_forge_single(const struct page *, \
-					(unsigned long)__safec_s);	\
-			}						\
-			__safec_p;					\
-		}),							\
-		struct slab *: ({					\
-			struct page *__safec_p;				\
-			__unsafe {					\
-				__safec_p = __unsafe_forge_single(struct page *, \
-					(unsigned long)__safec_s);	\
-			}						\
-			__safec_p;					\
-		}));							\
-})
-#else
-#define slab_page(s) 		(_Generic((s),				\
-	const struct slab *:	(const struct page *)s,			\
-	struct slab *:		(struct page *)s))
-#endif
-
-static inline void *slab_address(const struct slab *slab)
-{
-	return page_address(slab_page(slab));
-}
-
-static inline int slab_nid(const struct slab *slab)
-{
-	return memdesc_nid(&slab->flags);
-}
-
-static inline pg_data_t *slab_pgdat(const struct slab *slab)
-{
-	return NODE_DATA(slab_nid(slab));
-}
-
-static inline struct slab *__safec_nullable virt_to_slab(const void *addr)
-{
-	return page_slab(virt_to_page(addr));
-}
-
-static inline int slab_order(const struct slab *slab)
-{
-	return compound_order(slab_page(slab));
-}
-
-static inline size_t slab_size(const struct slab *slab)
-{
-	return PAGE_SIZE << slab_order(slab);
-}
+/* struct freelist_counters, struct slab, and their inline helpers moved below under safe_c legacy mode. */
 
 /*
  * Word size structure that can be atomically updated or read and that
@@ -251,15 +90,15 @@ struct kmem_cache_order_objects {
 };
 
 struct kmem_cache_per_node_ptrs {
-	struct node_barn *__safec_nullable barn;
-	struct kmem_cache_node *node;
+	struct node_barn *_Unchecked __safec_nullable barn;
+	struct kmem_cache_node *_Unchecked node;
 };
 
 /*
  * Slab cache management.
  */
 struct kmem_cache {
-	struct slub_percpu_sheaves __percpu *cpu_sheaves;
+	struct slub_percpu_sheaves __percpu *_Unchecked cpu_sheaves;
 	/* Used for retrieving partial slabs, etc. */
 	slab_flags_t flags;
 	unsigned long min_partial;
@@ -278,7 +117,7 @@ struct kmem_cache {
 	unsigned int inuse;		/* Offset to metadata */
 	unsigned int align;		/* Alignment */
 	unsigned int red_left_pad;	/* Left redzone padding size */
-	const char *name;		/* Name (only for display!) */
+	const char *_Static name;	/* Name (only for display!) */
 	struct list_head list;		/* List of slab caches */
 #ifdef CONFIG_SYSFS
 	struct kobject kobj;		/* For sysfs */
@@ -295,7 +134,7 @@ struct kmem_cache {
 #endif
 
 #ifdef CONFIG_SLAB_FREELIST_RANDOM
-	unsigned int *random_seq;
+	unsigned int *_Unchecked random_seq;
 #endif
 
 #ifdef CONFIG_KASAN_GENERIC
@@ -308,7 +147,7 @@ struct kmem_cache {
 #endif
 
 #ifdef CONFIG_SLUB_STATS
-	struct kmem_cache_stats __percpu *cpu_stats;
+	struct kmem_cache_stats __percpu *_Unchecked cpu_stats;
 #endif
 
 	struct kmem_cache_per_node_ptrs per_node[MAX_NUMNODES];
@@ -340,101 +179,7 @@ static inline int sysfs_slab_alias(struct kmem_cache *s, const char *name)
 
 void *fixup_red_left(struct kmem_cache *s, void *p);
 
-static inline void *nearest_obj(struct kmem_cache *cache,
-				const struct slab *slab, void *x)
-{
-#ifdef __SAFE_C__
-	void *__single result;
-
-	__unsafe {
-		unsigned long addr = (unsigned long)x;
-		unsigned long start = (unsigned long)slab_address(slab);
-		unsigned long obj = addr - (addr - start) % cache->size;
-		unsigned long last = start + (slab->objects - 1) * cache->size;
-
-		result = __unsafe_forge_single(void *,
-					       unlikely(obj > last) ? last : obj);
-	}
-	result = fixup_red_left(cache, result);
-	return result;
-#else
-	void *object = x - (x - slab_address(slab)) % cache->size;
-	void *last_object = slab_address(slab) +
-		(slab->objects - 1) * cache->size;
-	void *result = (unlikely(object > last_object)) ? last_object : object;
-
-	result = fixup_red_left(cache, result);
-	return result;
-#endif
-}
-
-/* Determine object index from a given position */
-static inline unsigned int __obj_to_index(const struct kmem_cache *cache,
-					  void *addr, const void *obj)
-{
-	return reciprocal_divide(kasan_reset_tag(obj) - addr,
-				 cache->reciprocal_size);
-}
-
-static inline unsigned int obj_to_index(const struct kmem_cache *cache,
-					const struct slab *slab, const void *obj)
-{
-	if (is_kfence_address(obj))
-		return 0;
-	return __obj_to_index(cache, slab_address(slab), obj);
-}
-
-/*
- * kvfree_rcu_head offset can be only less than page size.
- * Calculate the start address while preserving the KASAN tag.
- */
-static inline void *kvmalloc_obj_start_addr(void *head)
-{
-	unsigned long offset;
-
-	if (unlikely(is_vmalloc_addr(head))) {
-		offset = offset_in_page(head);
-	} else {
-		struct slab *slab = virt_to_slab(head);
-
-		if (!slab) {
-			offset = offset_in_page(head);
-		} else if (is_kfence_address(head)) {
-			offset = head - kfence_object_start(head);
-		} else {
-			struct kmem_cache *s = slab->slab_cache;
-			unsigned int idx = __obj_to_index(s, slab_address(slab), head);
-#ifdef __SAFE_C__
-			void *__single obj;
-
-			__unsafe {
-				obj = __unsafe_forge_single(void *,
-					(unsigned long)slab_address(slab) + s->size * idx);
-			}
-#else
-			void *obj = slab_address(slab) + s->size * idx;
-#endif
-
-			obj = fixup_red_left(s, obj);
-			obj = kasan_reset_tag(obj);
-			offset = kasan_reset_tag(head) - obj;
-		}
-	}
-
-#ifdef __SAFE_C__
-	{
-		void *__single __ret;
-
-		__unsafe {
-			__ret = __unsafe_forge_single(void *,
-						      (unsigned long)head - offset);
-		}
-		return __ret;
-	}
-#else
-	return head - offset;
-#endif
-}
+/* nearest_obj, __obj_to_index, obj_to_index, kvmalloc_obj_start_addr moved below under safe_c legacy mode. */
 
 /*
  * State of the slab allocator.
@@ -451,28 +196,49 @@ enum slab_state {
 	FULL			/* Everything is working */
 };
 
-extern enum slab_state slab_state;
+__unsafe extern enum slab_state slab_state;
 
 /* The slab cache mutex protects the management structures during changes */
-extern struct mutex slab_mutex;
+__unsafe extern struct mutex slab_mutex;
 
 /* The list of all slab caches on the system */
-extern struct list_head slab_caches;
+__unsafe extern struct list_head slab_caches;
 
-/* The slab cache that manages slab cache information */
-extern struct kmem_cache *__safec_nullable kmem_cache;
-
-/* A table of kmalloc cache names and sizes */
-extern const struct kmalloc_info_struct {
-	const char *name[NR_KMALLOC_TYPES];
-	unsigned int size;
-} kmalloc_info[];
+/* kmem_cache and kmalloc_info moved below under safe_c legacy mode. */
 
 /* Kmalloc array related functions */
 void setup_kmalloc_cache_index_table(void);
 void create_kmalloc_caches(void);
 
-extern u8 kmalloc_size_index[24];
+__unsafe extern u8 kmalloc_size_index[24];
+
+#ifdef __SAFE_C__
+static inline struct slab *__safec_nullable __safec_virt_to_slab_legacy(const void *addr);
+__unsafe static inline struct slab *__safec_nullable virt_to_slab(const void *addr)
+{
+	return __safec_virt_to_slab_legacy(addr);
+}
+static inline void *__safec_slab_address_legacy(const struct slab *slab);
+__unsafe static inline void *slab_address(const struct slab *slab)
+{
+	return __safec_slab_address_legacy(slab);
+}
+static inline struct slab *__safec_nullable __safec_page_slab_legacy(const struct page *page);
+__unsafe static inline struct slab *__safec_nullable page_slab(const struct page *page)
+{
+	return __safec_page_slab_legacy(page);
+}
+static inline size_t __safec_slab_size_legacy(const struct slab *slab);
+__unsafe static inline size_t slab_size(const struct slab *slab)
+{
+	return __safec_slab_size_legacy(slab);
+}
+static inline void *__safec_kvmalloc_obj_start_addr_legacy(void *head);
+__unsafe static inline void *kvmalloc_obj_start_addr(void *head)
+{
+	return __safec_kvmalloc_obj_start_addr_legacy(head);
+}
+#endif /* __SAFE_C__ */
 
 static inline unsigned int size_index_elem(unsigned int bytes)
 {
@@ -690,270 +456,7 @@ static inline bool slab_obj_ext_has_codetag(void)
 }
 #endif
 
-#ifdef CONFIG_MEMCG
-static inline bool cache_needs_objcg(struct kmem_cache *cache)
-{
-	return (cache->flags & SLAB_MAY_ACCOUNT);
-}
-
-static inline bool slab_needs_objcg(struct slab *slab)
-{
-#ifdef CONFIG_64BIT
-#ifdef __SAFE_C__
-	bool __ret;
-
-	__unsafe { __ret = slab->obj_exts_needs_objcg; }
-	return __ret;
-#else
-	return slab->obj_exts_needs_objcg;
-#endif
-#else
-	return cache_needs_objcg(slab->slab_cache);
-#endif
-}
-#else
-static inline bool cache_needs_objcg(struct kmem_cache *cache)
-{
-	return false;
-}
-
-static inline bool slab_needs_objcg(struct slab *slab)
-{
-	return false;
-}
-#endif
-
-static inline size_t cache_obj_ext_size(struct kmem_cache *s)
-{
-	size_t sz = 0;
-
-	if (cache_needs_objcg(s))
-		sz += 1;
-
-	if (slab_obj_ext_has_codetag())
-		sz += 1;
-
-	return sizeof(struct slabobj_ext) * sz;
-}
-
-static inline size_t slab_obj_ext_size(struct slab *slab)
-{
-	size_t sz = 0;
-
-	if (slab_needs_objcg(slab))
-		sz += 1;
-
-	if (slab_obj_ext_has_codetag())
-		sz += 1;
-
-	return sizeof(struct slabobj_ext) * sz;
-}
-
-#ifdef CONFIG_SLAB_OBJ_EXT
-
-/*
- * slab_obj_exts - get the pointer to the slab object extension vector
- * associated with a slab.
- * @slab: a pointer to the slab struct
- *
- * Returns the address of the object extension vector associated with the slab,
- * or zero if no such vector has been associated yet.
- * Do not dereference the return value directly; use get/put_slab_obj_exts()
- * pair and slab_obj_ext() to access individual elements.
- *
- * Example usage:
- *
- * obj_exts = slab_obj_exts(slab);
- * if (obj_exts) {
- *         get_slab_obj_exts(obj_exts);
- *         obj_ext = slab_obj_ext(s, slab, obj_exts, obj);
- *         // do something with obj_ext
- *         put_slab_obj_exts(obj_exts);
- * }
- *
- * Note that the get/put semantics does not involve reference counting.
- * Instead, it updates kasan/kmsan depth so that accesses to slabobj_ext
- * won't be reported as access violations.
- */
-static inline unsigned long slab_obj_exts(struct slab *slab)
-{
-	unsigned long obj_exts = READ_ONCE(slab->obj_exts);
-
-#ifdef CONFIG_MEMCG
-	/*
-	 * obj_exts should be either NULL, a valid pointer with
-	 * MEMCG_DATA_OBJEXTS bit set or be equal to OBJEXTS_ALLOC_FAIL.
-	 */
-	VM_BUG_ON_PAGE(obj_exts && !(obj_exts & MEMCG_DATA_OBJEXTS) &&
-		       obj_exts != OBJEXTS_ALLOC_FAIL, slab_page(slab));
-	VM_BUG_ON_PAGE(obj_exts & MEMCG_DATA_KMEM, slab_page(slab));
-#endif
-
-	return obj_exts & ~OBJEXTS_FLAGS_MASK;
-}
-
-static inline void get_slab_obj_exts(unsigned long obj_exts)
-{
-	VM_WARN_ON_ONCE(!obj_exts);
-	metadata_access_enable();
-}
-
-static inline void put_slab_obj_exts(unsigned long obj_exts)
-{
-	metadata_access_disable();
-}
-
-#ifdef CONFIG_64BIT
-static inline bool obj_exts_in_object(struct slab *slab)
-{
-	/*
-	 * Note we cannot rely on the SLAB_OBJ_EXT_IN_OBJ flag here and need to
-	 * check the per-slab bit. A cache can have SLAB_OBJ_EXT_IN_OBJ set, but
-	 * allocations within_slab_leftover are preferred. And those may be
-	 * possible or not depending on the particular slab's size.
-	 */
-#ifdef __SAFE_C__
-	bool __ret;
-
-	__unsafe { __ret = slab->obj_exts_in_object; }
-	return __ret;
-#else
-	return slab->obj_exts_in_object;
-#endif
-}
-#else
-static inline bool obj_exts_in_object(struct slab *slab)
-{
-	return false;
-}
-#endif
-
-/*
- * slab_obj_ext - get the pointer to the slab object extension metadata
- * associated with an object in a slab.
- * @s: cache that the slab belongs to
- * @slab: a pointer to the slab struct
- * @obj_exts: a pointer to the object extension vector
- * @obj: a pointer to the object
- *
- * Returns a pointer to the object extension associated with the object.
- * Must be called within a section covered by get/put_slab_obj_exts().
- */
-static inline struct slabobj_ext *__safec_nullable
-slab_obj_ext(struct kmem_cache *s, struct slab *slab, unsigned long obj_exts,
-	     const void *obj)
-{
-	struct slabobj_ext *obj_ext;
-	unsigned int index;
-	unsigned int stride;
-
-	VM_WARN_ON_ONCE(obj_exts != slab_obj_exts(slab));
-
-	/*
-	 * KFENCE objects have NULL obj_exts and thus can't reach this
-	 * and we don't need obj_to_index()
-	 */
-	index = __obj_to_index(s, slab_address(slab), obj);
-
-	if (!obj_exts_in_object(slab))
-		stride = slab_obj_ext_size(slab);
-	else
-		stride = s->size;
-
-#ifdef __SAFE_C__
-	__unsafe {
-		obj_ext = __unsafe_forge_single(struct slabobj_ext *,
-			(unsigned long)kasan_reset_tag(__unsafe_forge_single(struct slabobj_ext *,
-				obj_exts + index * stride)));
-	}
-	return obj_ext;
-#else
-	obj_ext = (struct slabobj_ext *)(obj_exts + index * stride);
-
-	return kasan_reset_tag(obj_ext);
-#endif
-}
-
-#ifdef CONFIG_MEMCG
-static inline struct obj_cgroup *
-slab_obj_ext_objcg(struct slab *slab, struct slabobj_ext *obj_ext)
-{
-	VM_WARN_ON_ONCE(!slab_needs_objcg(slab));
-
-	/* if objcg exists, it comes first, so we don't need to do anything */
-#ifdef __SAFE_C__
-	{
-		struct obj_cgroup *__ret;
-
-		__unsafe { __ret = obj_ext->_objcg; }
-		return __ret;
-	}
-#else
-	return obj_ext->_objcg;
-#endif
-}
-
-static inline void
-slab_obj_ext_set_objcg(struct slab *slab, struct slabobj_ext *obj_ext,
-		       struct obj_cgroup *objcg)
-{
-	VM_WARN_ON_ONCE(!slab_needs_objcg(slab));
-
-	/* if objcg exists, it comes first, so we don't need to do anything */
-	__unsafe { obj_ext->_objcg = objcg; }
-}
-#endif
-
-#ifdef CONFIG_MEM_ALLOC_PROFILING
-static inline union codetag_ref *
-slab_obj_ext_codetag_ref(struct slab *slab, struct slabobj_ext *obj_ext)
-{
-	VM_WARN_ON_ONCE(!slab_obj_ext_has_codetag());
-
-#ifdef __SAFE_C__
-	{
-		union codetag_ref *__ret;
-
-		__unsafe {
-			if (slab_needs_objcg(slab))
-				obj_ext = __unsafe_forge_single(struct slabobj_ext *,
-					(unsigned long)obj_ext + sizeof(*obj_ext));
-			__ret = &obj_ext->_ctref;
-		}
-		return __ret;
-	}
-#else
-	if (slab_needs_objcg(slab))
-		obj_ext += 1;
-
-	return &obj_ext->_ctref;
-#endif
-}
-#endif
-
-int alloc_slab_obj_exts(struct slab *slab, struct kmem_cache *s,
-			gfp_t gfp, unsigned int alloc_flags);
-
-#else /* CONFIG_SLAB_OBJ_EXT */
-
-static inline unsigned long slab_obj_exts(struct slab *slab)
-{
-	return 0;
-}
-
-static inline struct slabobj_ext *__safec_nullable
-slab_obj_ext(struct kmem_cache *s, struct slab *slab, unsigned long obj_exts,
-	     const void *obj)
-{
-	return NULL;
-}
-
-static inline bool obj_exts_in_object(struct slab *slab)
-{
-	return false;
-}
-
-#endif /* CONFIG_SLAB_OBJ_EXT */
+/* slab_needs_objcg, slab_obj_ext_size, and CONFIG_SLAB_OBJ_EXT helpers moved below under safe_c legacy mode. */
 
 static inline enum node_stat_item cache_vmstat_idx(struct kmem_cache *s)
 {
@@ -971,15 +474,12 @@ void __memcg_slab_free_hook(struct kmem_cache *s, struct slab *slab,
 
 void kvfree_rcu_cb(struct rcu_head *head);
 
-static inline unsigned int large_kmalloc_order(const struct page *page)
+__unsafe static inline unsigned int large_kmalloc_order(const struct page *page)
 {
 #ifdef __SAFE_C__
-	const struct page *__bidi_indexable __p;
-
-	__unsafe {
-		__p = __unsafe_forge_bidi_indexable(const struct page *, page,
-						    2 * sizeof(struct page));
-	}
+	const struct page *__bidi_indexable __p =
+		__unsafe_forge_bidi_indexable(const struct page *, page,
+					      2 * sizeof(struct page));
 	return __p[1].flags.f & 0xff;
 #else
 	return page[1].flags.f & 0xff;
@@ -1045,14 +545,14 @@ static inline void debugfs_slab_release(struct kmem_cache *s) { }
 #ifdef CONFIG_PRINTK
 #define KS_ADDRS_COUNT 16
 struct kmem_obj_info {
-	void *kp_ptr;
-	struct slab *kp_slab;
-	void *kp_objp;
+	void *_Unchecked __safec_nullable kp_ptr;
+	struct slab *_Unchecked __safec_nullable kp_slab;
+	void *_Unchecked __safec_nullable kp_objp;
 	unsigned long kp_data_offset;
-	struct kmem_cache *kp_slab_cache;
-	void *kp_ret;
-	void *kp_stack[KS_ADDRS_COUNT];
-	void *kp_free_stack[KS_ADDRS_COUNT];
+	struct kmem_cache *_Unchecked __safec_nullable kp_slab_cache;
+	void *_Unchecked __safec_nullable kp_ret;
+	void *_Unchecked __safec_nullable kp_stack[KS_ADDRS_COUNT];
+	void *_Unchecked __safec_nullable kp_free_stack[KS_ADDRS_COUNT];
 };
 void __kmem_obj_info(struct kmem_obj_info *kpp, void *object, struct slab *slab);
 #endif
@@ -1072,5 +572,491 @@ static inline bool slub_debug_orig_size(struct kmem_cache *s)
 #ifdef CONFIG_SLUB_DEBUG
 void skip_orig_size_check(struct kmem_cache *s, const void *object);
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct kmem_cache *__safec_nullable kmem_cache;
+
+extern const struct kmalloc_info_struct {
+	const char *name[NR_KMALLOC_TYPES];
+	unsigned int size;
+} kmalloc_info[];
+
+struct freelist_counters {
+	union {
+		struct {
+			void *__safec_nullable freelist;
+			union {
+				unsigned long counters;
+				struct {
+					unsigned inuse:16;
+					unsigned objects:15;
+					unsigned frozen:1;
+#ifdef CONFIG_64BIT
+					unsigned obj_exts_in_object:1;
+					unsigned obj_exts_needs_objcg:1;
+#endif
+				};
+			};
+		};
+#ifdef system_has_freelist_aba
+		freelist_full_t freelist_counters;
+#endif
+	};
+};
+
+struct slab {
+	memdesc_flags_t flags;
+
+	struct kmem_cache *slab_cache;
+	union {
+		struct {
+			struct list_head slab_list;
+			struct freelist_counters;
+		};
+		struct rcu_head rcu_head;
+	};
+
+	unsigned int __page_type;
+	atomic_t __page_refcount;
+#ifdef CONFIG_SLAB_OBJ_EXT
+	unsigned long obj_exts;
+#endif
+};
+
+#define SLAB_MATCH(pg, sl)						\
+	static_assert(offsetof(struct page, pg) == offsetof(struct slab, sl))
+SLAB_MATCH(flags, flags);
+SLAB_MATCH(compound_info, slab_cache);
+SLAB_MATCH(_refcount, __page_refcount);
+#ifdef CONFIG_MEMCG
+SLAB_MATCH(memcg_data, obj_exts);
+#elif defined(CONFIG_SLAB_OBJ_EXT)
+SLAB_MATCH(_unused_slab_obj_exts, obj_exts);
+#endif
+#undef SLAB_MATCH
+static_assert(sizeof(struct slab) <= sizeof(struct page));
+#if defined(system_has_freelist_aba)
+static_assert(IS_ALIGNED(offsetof(struct slab, freelist), sizeof(struct freelist_counters)));
+#endif
+
+static inline struct slab *__safec_nullable __safec_page_slab_legacy(const struct page *page)
+{
+	page = compound_head(page);
+	if (data_race(page->page_type >> 24) != PGTY_slab)
+		return 0;
+
+#ifdef __SAFE_C__
+	{
+		struct slab *__single __ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(struct slab *,
+						      (unsigned long)page);
+		}
+		return __ret;
+	}
+#else
+	return (struct slab *)page;
+#endif
+}
+
+#ifndef __SAFE_C__
+static inline struct slab *__safec_nullable page_slab(const struct page *page)
+{
+	return __safec_page_slab_legacy(page);
+}
+#endif
+
+#ifdef __SAFE_C__
+#define slab_page(s) ({							\
+	const typeof(s) __safec_s = (s);				\
+	_Generic((typeof(*(__safec_s)) *)0,				\
+		const struct slab *: ({					\
+			const struct page *__safec_p;			\
+			__unsafe {					\
+				__safec_p = __unsafe_forge_single(const struct page *, \
+					(unsigned long)__safec_s);	\
+			}						\
+			__safec_p;					\
+		}),							\
+		struct slab *: ({					\
+			struct page *__safec_p;				\
+			__unsafe {					\
+				__safec_p = __unsafe_forge_single(struct page *, \
+					(unsigned long)__safec_s);	\
+			}						\
+			__safec_p;					\
+		}));							\
+})
+#else
+#define slab_page(s) 		(_Generic((s),				\
+	const struct slab *:	(const struct page *)s,			\
+	struct slab *:		(struct page *)s))
+#endif
+
+static inline void *__safec_slab_address_legacy(const struct slab *slab)
+{
+	return page_address(slab_page(slab));
+}
+
+#ifndef __SAFE_C__
+static inline void *slab_address(const struct slab *slab)
+{
+	return __safec_slab_address_legacy(slab);
+}
+#endif
+
+static inline int slab_nid(const struct slab *slab)
+{
+	return memdesc_nid(&slab->flags);
+}
+
+static inline pg_data_t *slab_pgdat(const struct slab *slab)
+{
+	return NODE_DATA(slab_nid(slab));
+}
+
+static inline struct slab *__safec_nullable __safec_virt_to_slab_legacy(const void *addr)
+{
+	return page_slab(virt_to_page(addr));
+}
+
+#ifndef __SAFE_C__
+static inline struct slab *__safec_nullable virt_to_slab(const void *addr)
+{
+	return __safec_virt_to_slab_legacy(addr);
+}
+#endif
+
+static inline int slab_order(const struct slab *slab)
+{
+	return compound_order(slab_page(slab));
+}
+
+static inline size_t __safec_slab_size_legacy(const struct slab *slab)
+{
+	return PAGE_SIZE << slab_order(slab);
+}
+
+#ifndef __SAFE_C__
+static inline size_t slab_size(const struct slab *slab)
+{
+	return __safec_slab_size_legacy(slab);
+}
+#endif
+
+static inline void *nearest_obj(struct kmem_cache *cache,
+				const struct slab *slab, void *x)
+{
+#ifdef __SAFE_C__
+	void *__single result;
+
+	__unsafe {
+		unsigned long addr = (unsigned long)x;
+		unsigned long start = (unsigned long)slab_address(slab);
+		unsigned long obj = addr - (addr - start) % cache->size;
+		unsigned long last = start + (slab->objects - 1) * cache->size;
+
+		result = __unsafe_forge_single(void *,
+					       unlikely(obj > last) ? last : obj);
+	}
+	result = fixup_red_left(cache, result);
+	return result;
+#else
+	void *object = x - (x - slab_address(slab)) % cache->size;
+	void *last_object = slab_address(slab) +
+		(slab->objects - 1) * cache->size;
+	void *result = (unlikely(object > last_object)) ? last_object : object;
+
+	result = fixup_red_left(cache, result);
+	return result;
+#endif
+}
+
+static inline unsigned int __obj_to_index(const struct kmem_cache *cache,
+					  void *addr, const void *obj)
+{
+	return reciprocal_divide(kasan_reset_tag(obj) - addr,
+				 cache->reciprocal_size);
+}
+
+static inline unsigned int obj_to_index(const struct kmem_cache *cache,
+					const struct slab *slab, const void *obj)
+{
+	if (is_kfence_address(obj))
+		return 0;
+	return __obj_to_index(cache, slab_address(slab), obj);
+}
+
+static inline void *__safec_kvmalloc_obj_start_addr_legacy(void *head)
+{
+	unsigned long offset;
+
+	if (unlikely(is_vmalloc_addr(head))) {
+		offset = offset_in_page(head);
+	} else {
+		struct slab *slab = virt_to_slab(head);
+
+		if (!slab) {
+			offset = offset_in_page(head);
+		} else if (is_kfence_address(head)) {
+			offset = head - kfence_object_start(head);
+		} else {
+			struct kmem_cache *s = slab->slab_cache;
+			unsigned int idx = __obj_to_index(s, slab_address(slab), head);
+#ifdef __SAFE_C__
+			void *__single obj;
+
+			__unsafe {
+				obj = __unsafe_forge_single(void *,
+					(unsigned long)slab_address(slab) + s->size * idx);
+			}
+#else
+			void *obj = slab_address(slab) + s->size * idx;
+#endif
+
+			obj = fixup_red_left(s, obj);
+			obj = kasan_reset_tag(obj);
+			offset = kasan_reset_tag(head) - obj;
+		}
+	}
+
+#ifdef __SAFE_C__
+	{
+		void *__single __ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(void *,
+						      (unsigned long)head - offset);
+		}
+		return __ret;
+	}
+#else
+	return head - offset;
+#endif
+}
+
+#ifndef __SAFE_C__
+static inline void *kvmalloc_obj_start_addr(void *head)
+{
+	return __safec_kvmalloc_obj_start_addr_legacy(head);
+}
+#endif
+
+#ifdef CONFIG_MEMCG
+static inline bool cache_needs_objcg(struct kmem_cache *cache)
+{
+	return (cache->flags & SLAB_MAY_ACCOUNT);
+}
+
+static inline bool slab_needs_objcg(struct slab *slab)
+{
+#ifdef CONFIG_64BIT
+#ifdef __SAFE_C__
+	bool __ret;
+
+	__unsafe { __ret = slab->obj_exts_needs_objcg; }
+	return __ret;
+#else
+	return slab->obj_exts_needs_objcg;
+#endif
+#else
+	return cache_needs_objcg(slab->slab_cache);
+#endif
+}
+#else
+static inline bool cache_needs_objcg(struct kmem_cache *cache)
+{
+	return false;
+}
+
+static inline bool slab_needs_objcg(struct slab *slab)
+{
+	return false;
+}
+#endif
+
+static inline size_t cache_obj_ext_size(struct kmem_cache *s)
+{
+	size_t sz = 0;
+
+	if (cache_needs_objcg(s))
+		sz += 1;
+
+	if (slab_obj_ext_has_codetag())
+		sz += 1;
+
+	return sizeof(struct slabobj_ext) * sz;
+}
+
+static inline size_t slab_obj_ext_size(struct slab *slab)
+{
+	size_t sz = 0;
+
+	if (slab_needs_objcg(slab))
+		sz += 1;
+
+	if (slab_obj_ext_has_codetag())
+		sz += 1;
+
+	return sizeof(struct slabobj_ext) * sz;
+}
+
+#ifdef CONFIG_SLAB_OBJ_EXT
+static inline unsigned long slab_obj_exts(struct slab *slab)
+{
+	unsigned long obj_exts = READ_ONCE(slab->obj_exts);
+
+#ifdef CONFIG_MEMCG
+	VM_BUG_ON_PAGE(obj_exts && !(obj_exts & MEMCG_DATA_OBJEXTS) &&
+		       obj_exts != OBJEXTS_ALLOC_FAIL, slab_page(slab));
+	VM_BUG_ON_PAGE(obj_exts & MEMCG_DATA_KMEM, slab_page(slab));
+#endif
+
+	return obj_exts & ~OBJEXTS_FLAGS_MASK;
+}
+
+static inline void get_slab_obj_exts(unsigned long obj_exts)
+{
+	VM_WARN_ON_ONCE(!obj_exts);
+	metadata_access_enable();
+}
+
+static inline void put_slab_obj_exts(unsigned long obj_exts)
+{
+	metadata_access_disable();
+}
+
+#ifdef CONFIG_64BIT
+static inline bool obj_exts_in_object(struct slab *slab)
+{
+#ifdef __SAFE_C__
+	bool __ret;
+
+	__unsafe { __ret = slab->obj_exts_in_object; }
+	return __ret;
+#else
+	return slab->obj_exts_in_object;
+#endif
+}
+#else
+static inline bool obj_exts_in_object(struct slab *slab)
+{
+	return false;
+}
+#endif
+
+static inline struct slabobj_ext *__safec_nullable
+slab_obj_ext(struct kmem_cache *s, struct slab *slab, unsigned long obj_exts,
+	     const void *obj)
+{
+	struct slabobj_ext *obj_ext;
+	unsigned int index;
+	unsigned int stride;
+
+	VM_WARN_ON_ONCE(obj_exts != slab_obj_exts(slab));
+
+	index = __obj_to_index(s, slab_address(slab), obj);
+
+	if (!obj_exts_in_object(slab))
+		stride = slab_obj_ext_size(slab);
+	else
+		stride = s->size;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		obj_ext = __unsafe_forge_single(struct slabobj_ext *,
+			(unsigned long)kasan_reset_tag(__unsafe_forge_single(struct slabobj_ext *,
+				obj_exts + index * stride)));
+	}
+	return obj_ext;
+#else
+	obj_ext = (struct slabobj_ext *)(obj_exts + index * stride);
+
+	return kasan_reset_tag(obj_ext);
+#endif
+}
+
+#ifdef CONFIG_MEMCG
+static inline struct obj_cgroup *
+slab_obj_ext_objcg(struct slab *slab, struct slabobj_ext *obj_ext)
+{
+	VM_WARN_ON_ONCE(!slab_needs_objcg(slab));
+
+#ifdef __SAFE_C__
+	{
+		struct obj_cgroup *__ret;
+
+		__unsafe { __ret = obj_ext->_objcg; }
+		return __ret;
+	}
+#else
+	return obj_ext->_objcg;
+#endif
+}
+
+static inline void
+slab_obj_ext_set_objcg(struct slab *slab, struct slabobj_ext *obj_ext,
+		       struct obj_cgroup *objcg)
+{
+	VM_WARN_ON_ONCE(!slab_needs_objcg(slab));
+
+	__unsafe { obj_ext->_objcg = objcg; }
+}
+#endif
+
+#ifdef CONFIG_MEM_ALLOC_PROFILING
+static inline union codetag_ref *
+slab_obj_ext_codetag_ref(struct slab *slab, struct slabobj_ext *obj_ext)
+{
+	VM_WARN_ON_ONCE(!slab_obj_ext_has_codetag());
+
+#ifdef __SAFE_C__
+	{
+		union codetag_ref *__ret;
+
+		__unsafe {
+			if (slab_needs_objcg(slab))
+				obj_ext = __unsafe_forge_single(struct slabobj_ext *,
+					(unsigned long)obj_ext + sizeof(*obj_ext));
+			__ret = &obj_ext->_ctref;
+		}
+		return __ret;
+	}
+#else
+	if (slab_needs_objcg(slab))
+		obj_ext += 1;
+
+	return &obj_ext->_ctref;
+#endif
+}
+#endif
+
+int alloc_slab_obj_exts(struct slab *slab, struct kmem_cache *s,
+			gfp_t gfp, unsigned int alloc_flags);
+
+#else /* CONFIG_SLAB_OBJ_EXT */
+
+static inline unsigned long slab_obj_exts(struct slab *slab)
+{
+	return 0;
+}
+
+static inline struct slabobj_ext *__safec_nullable
+slab_obj_ext(struct kmem_cache *s, struct slab *slab, unsigned long obj_exts,
+	     const void *obj)
+{
+	return NULL;
+}
+
+static inline bool obj_exts_in_object(struct slab *slab)
+{
+	return false;
+}
+
+#endif /* CONFIG_SLAB_OBJ_EXT */
 
 #endif /* MM_SLAB_H */

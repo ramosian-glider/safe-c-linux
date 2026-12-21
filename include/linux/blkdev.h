@@ -156,11 +156,11 @@ struct gendisk {
 	unsigned short event_flags;	/* flags related to event processing */
 
 	struct xarray part_tbl;
-	struct block_device *part0;
+	struct block_device *_Unchecked part0;
 
-	const struct block_device_operations *fops;
-	struct request_queue *queue;
-	void *private_data;
+	const struct block_device_operations *_Unchecked fops;
+	struct request_queue *_Unchecked queue;
+	void *_Unchecked private_data;
 
 	struct bio_set bio_split;
 
@@ -179,14 +179,14 @@ struct gendisk {
 	struct mutex open_mutex;	/* open/close mutex */
 	unsigned open_partitions;	/* number of open partitions */
 
-	struct backing_dev_info	*bdi;
+	struct backing_dev_info	*_Unchecked bdi;
 	struct kobject queue_kobj;	/* the queue/ directory */
-	struct kobject *slave_dir;
+	struct kobject *_Unchecked slave_dir;
 #ifdef CONFIG_BLOCK_HOLDER_DEPRECATED
 	struct list_head slave_bdevs;
 #endif
-	struct timer_rand_state *random;
-	struct disk_events *ev;
+	struct timer_rand_state *_Unchecked random;
+	struct disk_events *_Unchecked ev;
 
 #ifdef CONFIG_BLK_DEV_ZONED
 	/*
@@ -201,24 +201,24 @@ struct gendisk {
 	unsigned int		nr_zones;
 	unsigned int		zone_capacity;
 	unsigned int		last_zone_capacity;
-	u8 __rcu		*zones_state;
+	u8 __rcu		*_Unchecked zones_state;
 	unsigned int		zone_wplugs_hash_bits;
 	atomic_t		nr_zone_wplugs;
 	spinlock_t		zone_wplugs_hash_lock;
-	struct mempool		*zone_wplugs_pool;
-	struct hlist_head	*zone_wplugs_hash;
-	struct workqueue_struct *zone_wplugs_wq;
+	struct mempool		*_Unchecked zone_wplugs_pool;
+	struct hlist_head	*_Unchecked zone_wplugs_hash;
+	struct workqueue_struct *_Unchecked zone_wplugs_wq;
 	spinlock_t		zone_wplugs_list_lock;
 	struct list_head	zone_wplugs_list;
-	struct task_struct	*zone_wplugs_worker;
+	struct task_struct	*_Unchecked zone_wplugs_worker;
 	struct completion	zone_wplugs_worker_bio_done;
 #endif /* CONFIG_BLK_DEV_ZONED */
 
 #if IS_ENABLED(CONFIG_CDROM)
-	struct cdrom_device_info *cdi;
+	struct cdrom_device_info *_Unchecked cdi;
 #endif
 	int node_id;
-	struct badblocks *bb;
+	struct badblocks *_Unchecked bb;
 	struct lockdep_map lockdep_map;
 	u64 diskseq;
 	blk_mode_t open_mode;
@@ -227,7 +227,7 @@ struct gendisk {
 	 * Independent sector access ranges. This is always NULL for
 	 * devices that do not have multiple independent access ranges.
 	 */
-	struct blk_independent_access_ranges *ia_ranges;
+	struct blk_independent_access_ranges *_Unchecked ia_ranges;
 
 #ifdef CONFIG_BLK_ERROR_INJECTION
 	struct mutex		error_injection_lock;
@@ -249,7 +249,7 @@ struct gendisk {
  */
 static inline unsigned int disk_openers(struct gendisk *disk)
 {
-	return atomic_read(&disk->part0->bd_openers);
+	__unsafe { return atomic_read(&disk->part0->bd_openers); }
 }
 
 /**
@@ -488,179 +488,7 @@ struct blk_independent_access_ranges {
 	struct blk_independent_access_range	ia_range[];
 };
 
-struct request_queue {
-	/*
-	 * The queue owner gets to use this for whatever they like.
-	 * ll_rw_blk doesn't touch it.
-	 */
-	void			*queuedata;
-
-	struct elevator_queue	*elevator;
-
-	const struct blk_mq_ops	*mq_ops;
-
-	/* sw queues */
-	struct blk_mq_ctx __percpu	*queue_ctx;
-
-	/*
-	 * various queue flags, see QUEUE_* below
-	 */
-	unsigned long		queue_flags;
-
-	unsigned int __data_racy rq_timeout;
-
-	unsigned int		queue_depth;
-
-	refcount_t		refs;
-
-	/* hw dispatch queues */
-	unsigned int		nr_hw_queues;
-	struct blk_mq_hw_ctx * __rcu *queue_hw_ctx __counted_by_ptr(nr_hw_queues);
-
-	struct percpu_ref	q_usage_counter;
-	struct lock_class_key	io_lock_cls_key;
-	struct lockdep_map	io_lockdep_map;
-
-	struct lock_class_key	q_lock_cls_key;
-	struct lockdep_map	q_lockdep_map;
-
-	struct request		*last_merge;
-
-	spinlock_t		queue_lock;
-
-	int			quiesce_depth;
-
-	struct gendisk		*disk;
-
-	/*
-	 * mq queue kobject
-	 */
-	struct kobject *mq_kobj;
-
-	struct queue_limits	limits;
-
-#ifdef CONFIG_PM
-	struct device		*dev;
-	enum rpm_status		rpm_status;
-#endif
-
-	/*
-	 * Number of contexts that have called blk_set_pm_only(). If this
-	 * counter is above zero then only RQF_PM requests are processed.
-	 */
-	atomic_t		pm_only;
-
-	struct blk_queue_stats	*stats;
-	struct rq_qos		*rq_qos;
-	struct mutex		rq_qos_mutex;
-
-	/*
-	 * ida allocated id for this queue.  Used to index queues from
-	 * ioctx.
-	 */
-	int			id;
-
-	/*
-	 * queue settings
-	 */
-	unsigned int		nr_requests;	/* Max # of requests */
-	unsigned int		async_depth;	/* Max # of async requests */
-
-#ifdef CONFIG_BLK_INLINE_ENCRYPTION
-	struct blk_crypto_profile *crypto_profile;
-	struct kobject *crypto_kobject;
-#endif
-
-	struct timer_list	timeout;
-	struct work_struct	timeout_work;
-
-	atomic_t		nr_active_requests_shared_tags;
-
-	struct blk_mq_tags	*sched_shared_tags;
-
-	struct list_head	icq_list;
-#ifdef CONFIG_BLK_CGROUP
-	DECLARE_BITMAP		(blkcg_pols, BLKCG_MAX_POLS);
-	struct blkcg_gq		*root_blkg;
-	struct list_head	blkg_list;
-	struct mutex		blkcg_mutex;
-#endif
-
-	int			node;
-
-	spinlock_t		requeue_lock;
-	struct list_head	requeue_list;
-	struct delayed_work	requeue_work;
-
-#ifdef CONFIG_BLK_DEV_IO_TRACE
-	struct blk_trace __rcu	*blk_trace;
-#endif
-	/*
-	 * for flush operations
-	 */
-	struct blk_flush_queue	*fq;
-	struct list_head	flush_list;
-
-	/*
-	 * Protects against I/O scheduler switching, particularly when updating
-	 * q->elevator. Since the elevator update code path may also modify q->
-	 * nr_requests and wbt latency, this lock also protects the sysfs attrs
-	 * nr_requests and wbt_lat_usec. Additionally the nr_hw_queues update
-	 * may modify hctx tags, reserved-tags and cpumask, so this lock also
-	 * helps protect the hctx sysfs/debugfs attrs. To ensure proper locking
-	 * order during an elevator or nr_hw_queue update, first freeze the
-	 * queue, then acquire ->elevator_lock.
-	 */
-	struct mutex		elevator_lock;
-
-	struct mutex		sysfs_lock;
-	/*
-	 * Protects queue limits and also sysfs attribute read_ahead_kb.
-	 */
-	struct mutex		limits_lock;
-
-	/*
-	 * for reusing dead hctx instance in case of updating
-	 * nr_hw_queues
-	 */
-	struct list_head	unused_hctx_list;
-	spinlock_t		unused_hctx_lock;
-
-	int			mq_freeze_depth;
-
-#ifdef CONFIG_BLK_DEV_THROTTLING
-	/* Throttle data */
-	struct throtl_data *td;
-#endif
-	struct rcu_head		rcu_head;
-#ifdef CONFIG_LOCKDEP
-	struct task_struct	*mq_freeze_owner;
-	int			mq_freeze_owner_depth;
-	/*
-	 * Records disk & queue state in current context, used in unfreeze
-	 * queue
-	 */
-	bool			mq_freeze_disk_dead;
-	bool			mq_freeze_queue_dying;
-#endif
-	wait_queue_head_t	mq_freeze_wq;
-	/*
-	 * Protect concurrent access to q_usage_counter by
-	 * percpu_ref_kill() and percpu_ref_reinit().
-	 */
-	struct mutex		mq_freeze_lock;
-
-	struct blk_mq_tag_set	*tag_set;
-	struct list_head	tag_set_list;
-
-	struct dentry		*debugfs_dir;
-	struct dentry		*sched_debugfs_dir;
-	struct dentry		*rqos_debugfs_dir;
-	/*
-	 * Serializes all debugfs metadata operations using the above dentries.
-	 */
-	struct mutex		debugfs_mutex;
-};
+struct request_queue;
 
 /* Keep blk_queue_flag_name[] in sync with the definitions below */
 enum {
@@ -731,53 +559,11 @@ extern void blk_clear_pm_only(struct request_queue *q);
 	dma_map_page_attrs(dev, (bv)->bv_page, (bv)->bv_offset, (bv)->bv_len, \
 	(dir), (attrs))
 
-static inline bool queue_is_mq(struct request_queue *q)
-{
-	return q->mq_ops;
-}
-
-#ifdef CONFIG_PM
-static inline enum rpm_status queue_rpm_status(struct request_queue *q)
-{
-	return q->rpm_status;
-}
-#else
-static inline enum rpm_status queue_rpm_status(struct request_queue *q)
-{
-	return RPM_ACTIVE;
-}
-#endif
-
-static inline bool blk_queue_is_zoned(struct request_queue *q)
-{
-	return IS_ENABLED(CONFIG_BLK_DEV_ZONED) &&
-		(q->limits.features & BLK_FEAT_ZONED);
-}
-
-static inline unsigned int disk_zone_no(struct gendisk *disk, sector_t sector)
-{
-	if (!blk_queue_is_zoned(disk->queue))
-		return 0;
-	return sector >> ilog2(disk->queue->limits.chunk_sectors);
-}
-
-static inline unsigned int bdev_max_open_zones(struct block_device *bdev)
-{
-	return bdev->bd_disk->queue->limits.max_open_zones;
-}
-
-static inline unsigned int bdev_max_active_zones(struct block_device *bdev)
-{
-	return bdev->bd_disk->queue->limits.max_active_zones;
-}
-
-static inline unsigned int blk_queue_depth(struct request_queue *q)
-{
-	if (q->queue_depth)
-		return q->queue_depth;
-
-	return q->nr_requests;
-}
+static inline bool blk_queue_is_zoned(struct request_queue *q);
+static inline unsigned int disk_zone_no(struct gendisk *disk, sector_t sector);
+static inline unsigned int bdev_max_open_zones(struct block_device *bdev);
+static inline unsigned int bdev_max_active_zones(struct block_device *bdev);
+static inline unsigned int blk_queue_depth(struct request_queue *q);
 
 /*
  * default timeout for SG_IO if none specified
@@ -789,17 +575,6 @@ static inline unsigned int blk_queue_depth(struct request_queue *q)
 #define for_each_bio(_bio)		\
 	for (; _bio; _bio = _bio->bi_next)
 
-int __must_check add_disk_fwnode(struct device *__safec_nullable parent,
-				 struct gendisk *disk,
-				 const struct attribute_group **__safec_nullable groups,
-				 struct fwnode_handle *__safec_nullable fwnode);
-int __must_check device_add_disk(struct device *__safec_nullable parent,
-				 struct gendisk *disk,
-				 const struct attribute_group **__safec_nullable groups);
-static inline int __must_check add_disk(struct gendisk *disk)
-{
-	return device_add_disk(NULL, disk, NULL);
-}
 void del_gendisk(struct gendisk *gp);
 void invalidate_disk(struct gendisk *disk);
 void set_disk_ro(struct gendisk *disk, bool read_only);
@@ -827,13 +602,22 @@ static inline void bdev_clear_flag(struct block_device *bdev, unsigned flag)
 
 static inline bool get_disk_ro(struct gendisk *disk)
 {
-	return bdev_test_flag(disk->part0, BD_READ_ONLY) ||
-		test_bit(GD_READ_ONLY, &disk->state);
+	__unsafe {
+		return bdev_test_flag(disk->part0, BD_READ_ONLY) ||
+			test_bit(GD_READ_ONLY, &disk->state);
+	}
+}
+
+__unsafe static __always_inline struct gendisk *
+__blkdev_bdev_disk(const struct block_device *bdev)
+{
+	return bdev->bd_disk;
 }
 
 static inline bool bdev_read_only(struct block_device *bdev)
 {
-	return bdev_test_flag(bdev, BD_READ_ONLY) || get_disk_ro(bdev->bd_disk);
+	return bdev_test_flag(bdev, BD_READ_ONLY) ||
+		get_disk_ro(__blkdev_bdev_disk(bdev));
 }
 
 bool set_capacity_and_notify(struct gendisk *disk, sector_t size);
@@ -860,13 +644,20 @@ static inline loff_t bdev_nr_bytes(struct block_device *bdev)
 
 static inline sector_t get_capacity(struct gendisk *disk)
 {
-	return bdev_nr_sectors(disk->part0);
+	__unsafe { return bdev_nr_sectors(disk->part0); }
+}
+
+__unsafe static __always_inline struct block_device *
+__blkdev_sb_bdev(struct super_block *sb)
+{
+	return sb->s_bdev;
 }
 
 static inline u64 sb_bdev_nr_blocks(struct super_block *sb)
 {
-	return bdev_nr_sectors(sb->s_bdev) >>
-		(sb->s_blocksize_bits - SECTOR_SHIFT);
+	unsigned int shift = sb->s_blocksize_bits - SECTOR_SHIFT;
+
+	return bdev_nr_sectors(__blkdev_sb_bdev(sb)) >> shift;
 }
 
 #ifdef CONFIG_BLK_DEV_ZONED
@@ -934,14 +725,7 @@ bool blk_zone_plug_bio(struct bio *bio, unsigned int nr_segs);
  * sector in the zone.
  */
 static inline unsigned int disk_zone_capacity(struct gendisk *disk,
-					      sector_t sector)
-{
-	sector_t zone_sectors = disk->queue->limits.chunk_sectors;
-
-	if (sector + zone_sectors >= get_capacity(disk))
-		return disk->last_zone_capacity;
-	return disk->zone_capacity;
-}
+					      sector_t sector);
 static inline unsigned int bdev_zone_capacity(struct block_device *bdev,
 					      sector_t pos)
 {
@@ -974,7 +758,7 @@ static inline bool blk_zone_plug_bio(struct bio *bio, unsigned int nr_segs)
 
 static inline unsigned int bdev_nr_zones(struct block_device *bdev)
 {
-	return disk_nr_zones(bdev->bd_disk);
+	return disk_nr_zones(__blkdev_bdev_disk(bdev));
 }
 
 int bdev_disk_changed(struct gendisk *disk, bool invalidate);
@@ -1054,24 +838,44 @@ int bio_poll(struct bio *bio, struct io_comp_batch *iob, unsigned int flags);
 int iocb_bio_iopoll(struct kiocb *kiocb, struct io_comp_batch *iob,
 			unsigned int flags);
 
+__unsafe static __always_inline struct request_queue *
+__blkdev_bdev_queue(struct block_device *bdev)
+{
+	return bdev->bd_queue;
+}
+
 static inline struct request_queue *bdev_get_queue(struct block_device *bdev)
 {
-	return bdev->bd_queue;	/* this is never NULL */
+	return __blkdev_bdev_queue(bdev);	/* this is never NULL */
 }
 
 /* Convert a zone condition BLK_ZONE_COND_name into the string "name" */
 const char *blk_zone_cond_str(enum blk_zone_cond zone_cond);
 
+__unsafe static __always_inline struct block_device *
+__blkdev_bio_bdev(const struct bio *bio)
+{
+	return bio->bi_bdev;
+}
+
+__unsafe static __always_inline unsigned int
+__blkdev_disk_zone_no(struct gendisk *disk, sector_t sector)
+{
+	return disk_zone_no(disk, sector);
+}
+
 static inline unsigned int bio_zone_no(struct bio *bio)
 {
-	return disk_zone_no(bio->bi_bdev->bd_disk, bio->bi_iter.bi_sector);
+	return __blkdev_disk_zone_no(__blkdev_bdev_disk(__blkdev_bio_bdev(bio)),
+				     bio->bi_iter.bi_sector);
 }
 
 static inline bool bio_straddles_zones(struct bio *bio)
 {
 	return bio_sectors(bio) &&
 		bio_zone_no(bio) !=
-		disk_zone_no(bio->bi_bdev->bd_disk, bio_end_sector(bio) - 1);
+		__blkdev_disk_zone_no(__blkdev_bdev_disk(__blkdev_bio_bdev(bio)),
+				      bio_end_sector(bio) - 1);
 }
 
 /*
@@ -1099,11 +903,7 @@ static inline unsigned int blk_boundary_sectors_left(sector_t offset,
  */
 static inline struct queue_limits
 queue_limits_start_update(struct request_queue *q)
-	__acquires(&q->limits_lock)
-{
-	mutex_lock(&q->limits_lock);
-	return q->limits;
-}
+	__acquires(&q->limits_lock);
 int queue_limits_commit_update_frozen(struct request_queue *q,
 		struct queue_limits *lim) __releases(&q->limits_lock);
 int queue_limits_commit_update(struct request_queue *q,
@@ -1121,10 +921,7 @@ int blk_validate_limits(struct queue_limits *lim);
  * starting update.
  */
 static inline void queue_limits_cancel_update(struct request_queue *q)
-	__releases(&q->limits_lock)
-{
-	mutex_unlock(&q->limits_lock);
-}
+	__releases(&q->limits_lock);
 
 /*
  * These helpers are for drivers that have sloppy feature negotiation and might
@@ -1133,21 +930,9 @@ static inline void queue_limits_cancel_update(struct request_queue *q)
  * feature is not actually supported.  They are racy and the driver needs to
  * cope with that.  Try to avoid this scheme if you can.
  */
-static inline void blk_queue_disable_discard(struct request_queue *q)
-{
-	q->limits.max_discard_sectors = 0;
-}
-
-static inline void blk_queue_disable_secure_erase(struct request_queue *q)
-{
-	q->limits.max_secure_erase_sectors = 0;
-}
-
-static inline void blk_queue_disable_write_zeroes(struct request_queue *q)
-{
-	q->limits.max_write_zeroes_sectors = 0;
-	q->limits.max_wzeroes_unmap_sectors = 0;
-}
+static inline void blk_queue_disable_discard(struct request_queue *q);
+static inline void blk_queue_disable_secure_erase(struct request_queue *q);
+static inline void blk_queue_disable_write_zeroes(struct request_queue *q);
 
 /*
  * Access functions for manipulating queue properties
@@ -1189,8 +974,6 @@ extern void blk_io_schedule(void);
 
 int blkdev_issue_discard(struct block_device *bdev, sector_t sector,
 		sector_t nr_sects, gfp_t gfp_mask);
-void __blkdev_issue_discard(struct block_device *bdev, sector_t sector,
-		sector_t nr_sects, gfp_t gfp_mask, struct bio **biop);
 int blkdev_issue_secure_erase(struct block_device *bdev, sector_t sector,
 		sector_t nr_sects, gfp_t gfp);
 
@@ -1198,31 +981,24 @@ int blkdev_issue_secure_erase(struct block_device *bdev, sector_t sector,
 #define BLKDEV_ZERO_NOFALLBACK	(1 << 1)  /* don't write explicit zeroes */
 #define BLKDEV_ZERO_KILLABLE	(1 << 2)  /* interruptible by fatal signals */
 
-extern int __blkdev_issue_zeroout(struct block_device *bdev, sector_t sector,
-		sector_t nr_sects, gfp_t gfp_mask, struct bio **biop,
-		unsigned flags);
 extern int blkdev_issue_zeroout(struct block_device *bdev, sector_t sector,
 		sector_t nr_sects, gfp_t gfp_mask, unsigned flags);
 
 static inline int sb_issue_discard(struct super_block *sb, sector_t block,
 		sector_t nr_blocks, gfp_t gfp_mask, unsigned long flags)
 {
-	return blkdev_issue_discard(sb->s_bdev,
-				    block << (sb->s_blocksize_bits -
-					      SECTOR_SHIFT),
-				    nr_blocks << (sb->s_blocksize_bits -
-						  SECTOR_SHIFT),
-				    gfp_mask);
+	unsigned int shift = sb->s_blocksize_bits - SECTOR_SHIFT;
+
+	return blkdev_issue_discard(__blkdev_sb_bdev(sb), block << shift,
+				    nr_blocks << shift, gfp_mask);
 }
 static inline int sb_issue_zeroout(struct super_block *sb, sector_t block,
 		sector_t nr_blocks, gfp_t gfp_mask)
 {
-	return blkdev_issue_zeroout(sb->s_bdev,
-				    block << (sb->s_blocksize_bits -
-					      SECTOR_SHIFT),
-				    nr_blocks << (sb->s_blocksize_bits -
-						  SECTOR_SHIFT),
-				    gfp_mask, 0);
+	unsigned int shift = sb->s_blocksize_bits - SECTOR_SHIFT;
+
+	return blkdev_issue_zeroout(__blkdev_sb_bdev(sb), block << shift,
+				    nr_blocks << shift, gfp_mask, 0);
 }
 
 static inline bool bdev_is_partition(struct block_device *bdev)
@@ -1236,6 +1012,630 @@ enum blk_default_limits {
 	BLK_MAX_SEGMENT_SIZE	= 65536,
 	BLK_SEG_BOUNDARY_MASK	= 0xFFFFFFFFUL,
 };
+
+static inline struct queue_limits *bdev_limits(struct block_device *bdev);
+static inline unsigned long queue_segment_boundary(const struct request_queue *q);
+static inline unsigned long queue_virt_boundary(const struct request_queue *q);
+static inline unsigned int queue_max_sectors(const struct request_queue *q);
+static inline unsigned int queue_max_bytes(struct request_queue *q);
+static inline unsigned int queue_max_hw_sectors(const struct request_queue *q);
+static inline unsigned short queue_max_segments(const struct request_queue *q);
+static inline unsigned short queue_max_discard_segments(const struct request_queue *q);
+static inline unsigned int queue_max_segment_size(const struct request_queue *q);
+static inline bool queue_emulates_zone_append(struct request_queue *q);
+static inline bool bdev_emulates_zone_append(struct block_device *bdev);
+static inline unsigned int bdev_max_zone_append_sectors(struct block_device *bdev);
+static inline unsigned int bdev_max_segments(struct block_device *bdev);
+static inline unsigned short bdev_max_write_streams(struct block_device *bdev);
+static inline unsigned queue_logical_block_size(const struct request_queue *q);
+static inline unsigned int bdev_logical_block_size(struct block_device *bdev);
+static inline unsigned int queue_physical_block_size(const struct request_queue *q);
+static inline unsigned int bdev_physical_block_size(struct block_device *bdev);
+static inline unsigned int queue_io_min(const struct request_queue *q);
+static inline unsigned int bdev_io_min(struct block_device *bdev);
+static inline unsigned int queue_io_opt(const struct request_queue *q);
+static inline unsigned int bdev_io_opt(struct block_device *bdev);
+static inline unsigned int queue_zone_write_granularity(const struct request_queue *q);
+static inline unsigned int bdev_zone_write_granularity(struct block_device *bdev);
+
+int bdev_alignment_offset(struct block_device *bdev);
+unsigned int bdev_discard_alignment(struct block_device *bdev);
+
+static inline unsigned int bdev_max_discard_sectors(struct block_device *bdev);
+static inline unsigned int bdev_discard_granularity(struct block_device *bdev);
+static inline unsigned int bdev_max_secure_erase_sectors(struct block_device *bdev);
+static inline unsigned int bdev_write_zeroes_sectors(struct block_device *bdev);
+static inline unsigned int bdev_write_zeroes_unmap_sectors(struct block_device *bdev);
+
+static inline bool bdev_rot(struct block_device *bdev);
+
+static inline bool bdev_synchronous(struct block_device *bdev);
+static inline bool bdev_has_integrity_csum(struct block_device *bdev);
+static inline bool bdev_stable_writes(struct block_device *bdev);
+static inline bool blk_queue_write_cache(struct request_queue *q);
+
+__unsafe static __always_inline bool
+__blkdev_queue_write_cache(struct request_queue *q)
+{
+	return blk_queue_write_cache(q);
+}
+
+static inline bool bdev_write_cache(struct block_device *bdev)
+{
+	return __blkdev_queue_write_cache(bdev_get_queue(bdev));
+}
+
+static inline bool bdev_fua(struct block_device *bdev);
+static inline bool bdev_nowait(struct block_device *bdev);
+static inline bool bdev_is_zoned(struct block_device *bdev);
+
+static inline unsigned int bdev_zone_no(struct block_device *bdev, sector_t sec)
+{
+	return __blkdev_disk_zone_no(__blkdev_bdev_disk(bdev), sec);
+}
+
+static inline sector_t bdev_zone_sectors(struct block_device *bdev);
+
+__unsafe static __always_inline sector_t
+__blkdev_zone_sectors(struct block_device *bdev)
+{
+	return bdev_zone_sectors(bdev);
+}
+
+static inline sector_t bdev_zone_start(struct block_device *bdev,
+				       sector_t sector)
+{
+	return sector & ~(__blkdev_zone_sectors(bdev) - 1);
+}
+
+static inline sector_t bdev_offset_from_zone_start(struct block_device *bdev,
+						   sector_t sector)
+{
+	return sector & (__blkdev_zone_sectors(bdev) - 1);
+}
+
+static inline sector_t bio_offset_from_zone_start(struct bio *bio)
+{
+	return bdev_offset_from_zone_start(__blkdev_bio_bdev(bio),
+					   bio->bi_iter.bi_sector);
+}
+
+static inline bool bdev_is_zone_start(struct block_device *bdev,
+				      sector_t sector)
+{
+	return bdev_offset_from_zone_start(bdev, sector) == 0;
+}
+
+/* Check whether @sector is a multiple of the zone size. */
+static inline bool bdev_is_zone_aligned(struct block_device *bdev,
+					sector_t sector)
+{
+	return bdev_is_zone_start(bdev, sector);
+}
+
+int blk_zone_issue_zeroout(struct block_device *bdev, sector_t sector,
+			   sector_t nr_sects, gfp_t gfp_mask);
+
+static inline unsigned int queue_dma_alignment(const struct request_queue *q);
+static inline unsigned int queue_atomic_write_unit_max_bytes(const struct request_queue *q);
+static inline unsigned int queue_atomic_write_unit_min_bytes(const struct request_queue *q);
+static inline unsigned int queue_atomic_write_boundary_bytes(const struct request_queue *q);
+static inline unsigned int queue_atomic_write_max_bytes(const struct request_queue *q);
+
+__unsafe static __always_inline unsigned int
+__blkdev_queue_dma_alignment(const struct request_queue *q)
+{
+	return queue_dma_alignment(q);
+}
+
+static inline unsigned int bdev_dma_alignment(struct block_device *bdev)
+{
+	return __blkdev_queue_dma_alignment(bdev_get_queue(bdev));
+}
+
+static inline unsigned int
+blk_lim_dma_alignment_and_pad(struct queue_limits *lim)
+{
+	return lim->dma_alignment | lim->dma_pad_mask;
+}
+
+static inline bool blk_rq_aligned(struct request_queue *q, unsigned long addr,
+				 unsigned int len);
+
+/* assumes size > 256 */
+static inline unsigned int blksize_bits(unsigned int size)
+{
+	return order_base_2(size >> SECTOR_SHIFT) + SECTOR_SHIFT;
+}
+
+int kblockd_schedule_work(struct work_struct *work);
+int kblockd_mod_delayed_work_on(int cpu, struct delayed_work *dwork, unsigned long delay);
+
+#define MODULE_ALIAS_BLOCKDEV(major,minor) \
+	MODULE_ALIAS("block-major-" __stringify(major) "-" __stringify(minor))
+#define MODULE_ALIAS_BLOCKDEV_MAJOR(major) \
+	MODULE_ALIAS("block-major-" __stringify(major) "-*")
+
+#ifdef CONFIG_BLK_INLINE_ENCRYPTION
+
+bool blk_crypto_register(struct blk_crypto_profile *profile,
+			 struct request_queue *q);
+
+#else /* CONFIG_BLK_INLINE_ENCRYPTION */
+
+static inline bool blk_crypto_register(struct blk_crypto_profile *profile,
+				       struct request_queue *q)
+{
+	return true;
+}
+
+#endif /* CONFIG_BLK_INLINE_ENCRYPTION */
+
+enum blk_unique_id {
+	/* these match the Designator Types specified in SPC */
+	BLK_UID_T10	= 1,
+	BLK_UID_EUI64	= 2,
+	BLK_UID_NAA	= 3,
+};
+
+struct block_device_operations {
+	void (*submit_bio)(struct bio *bio);
+	int (*poll_bio)(struct bio *bio, struct io_comp_batch *iob,
+			unsigned int flags);
+	int (*open)(struct gendisk *disk, blk_mode_t mode);
+	void (*release)(struct gendisk *disk);
+	int (*ioctl)(struct block_device *bdev, blk_mode_t mode,
+			unsigned cmd, unsigned long arg);
+	int (*compat_ioctl)(struct block_device *bdev, blk_mode_t mode,
+			unsigned cmd, unsigned long arg);
+	unsigned int (*check_events) (struct gendisk *disk,
+				      unsigned int clearing);
+	void (*unlock_native_capacity) (struct gendisk *);
+	int (*getgeo)(struct gendisk *, struct hd_geometry *);
+	int (*set_read_only)(struct block_device *bdev, bool ro);
+	void (*free_disk)(struct gendisk *disk);
+	/* this callback is with swap_lock and sometimes page table lock held */
+	void (*swap_slot_free_notify) (struct block_device *, unsigned long);
+	int (*report_zones)(struct gendisk *, sector_t sector,
+			    unsigned int nr_zones,
+			    struct blk_report_zones_args *args);
+	char *(*devnode)(struct gendisk *disk, umode_t *mode);
+	/* returns the length of the identifier or a negative errno: */
+	int (*get_unique_id)(struct gendisk *disk, u8 id[16],
+			enum blk_unique_id id_type);
+	int (*init_dma_buf_io_ctx)(struct block_device *,
+				   struct dma_buf_io_ctx *);
+	struct module *_Unchecked owner;
+	const struct pr_ops *_Unchecked pr_ops;
+
+	/*
+	 * Special callback for probing GPT entry at a given sector.
+	 * Needed by Android devices, used by GPT scanner and MMC blk
+	 * driver.
+	 */
+	int (*alternative_gpt_sector)(struct gendisk *disk, sector_t *sector);
+};
+
+#ifdef CONFIG_COMPAT
+extern int blkdev_compat_ptr_ioctl(struct block_device *, blk_mode_t,
+				      unsigned int, unsigned long);
+#else
+#define blkdev_compat_ptr_ioctl NULL
+#endif
+
+__unsafe static __always_inline bool
+__blkdev_try_mark_running(const struct task_struct *waiter)
+{
+	if (waiter != current)
+		return false;
+	__set_current_state(TASK_RUNNING);
+	return true;
+}
+
+static inline void blk_wake_io_task(struct task_struct *waiter)
+{
+	/*
+	 * If we're polling, the task itself is doing the completions. For
+	 * that case, we don't need to signal a wakeup, it's enough to just
+	 * mark us as RUNNING.
+	 */
+	if (!__blkdev_try_mark_running(waiter))
+		wake_up_process(waiter);
+}
+
+unsigned long bdev_start_io_acct(struct block_device *bdev, enum req_op op,
+				 unsigned long start_time);
+void bdev_end_io_acct(struct block_device *bdev, enum req_op op,
+		      unsigned int sectors, unsigned long start_time);
+
+unsigned long bio_start_io_acct(struct bio *bio);
+void bio_end_io_acct_remapped(struct bio *bio, unsigned long start_time,
+		struct block_device *orig_bdev);
+
+/**
+ * bio_end_io_acct - end I/O accounting for bio based drivers
+ * @bio:	bio to end account for
+ * @start_time:	start time returned by bio_start_io_acct()
+ */
+__unsafe static __always_inline void
+__blkdev_bio_end_io_acct(struct bio *bio, unsigned long start_time)
+{
+	bio_end_io_acct_remapped(bio, start_time, bio->bi_bdev);
+}
+
+static inline void bio_end_io_acct(struct bio *bio, unsigned long start_time)
+{
+	__blkdev_bio_end_io_acct(bio, start_time);
+}
+
+int bdev_validate_blocksize(struct block_device *bdev, int block_size);
+int set_blocksize(struct file *file, int size);
+
+int lookup_bdev(const char *pathname, dev_t *dev);
+
+void blkdev_show(struct seq_file *seqf, off_t offset);
+
+#define BDEVNAME_SIZE	32	/* Largest string for a blockdev identifier */
+#define BDEVT_SIZE	10	/* Largest string for MAJ:MIN for blkdev */
+#ifdef CONFIG_BLOCK
+#define BLKDEV_MAJOR_MAX	512
+#else
+#define BLKDEV_MAJOR_MAX	0
+#endif
+
+struct blk_holder_ops {
+	void (*mark_dead)(struct block_device *bdev, bool surprise)
+		__releases(&bdev->bd_holder_lock);
+
+	/*
+	 * Sync the file system mounted on the block device.
+	 */
+	void (*sync)(struct block_device *bdev)
+		__releases(&bdev->bd_holder_lock);
+
+	/*
+	 * Freeze the file system mounted on the block device.
+	 */
+	int (*freeze)(struct block_device *bdev)
+		__releases(&bdev->bd_holder_lock);
+
+	/*
+	 * Thaw the file system mounted on the block device.
+	 */
+	int (*thaw)(struct block_device *bdev)
+		__releases(&bdev->bd_holder_lock);
+};
+
+/*
+ * Return the correct open flags for blkdev_get_by_* for super block flags
+ * as stored in sb->s_flags.
+ */
+#define sb_open_mode(flags) \
+	(BLK_OPEN_READ | BLK_OPEN_RESTRICT_WRITES | \
+	 (((flags) & SB_RDONLY) ? 0 : BLK_OPEN_WRITE))
+
+struct file *bdev_file_open_by_dev(dev_t dev, blk_mode_t mode,
+		void *__safec_nullable holder,
+		const struct blk_holder_ops *__safec_nullable hops);
+struct file *bdev_file_open_by_path(const char *path, blk_mode_t mode,
+		void *__safec_nullable holder,
+		const struct blk_holder_ops *__safec_nullable hops);
+int bd_prepare_to_claim(struct block_device *bdev, void *holder,
+		const struct blk_holder_ops *__safec_nullable hops);
+void bd_abort_claiming(struct block_device *bdev, void *holder);
+
+struct block_device *I_BDEV(struct inode *inode);
+struct block_device *file_bdev(struct file *bdev_file);
+bool disk_live(struct gendisk *disk);
+unsigned int block_size(struct block_device *bdev);
+
+#ifdef CONFIG_BLOCK
+void invalidate_bdev(struct block_device *bdev);
+int sync_blockdev(struct block_device *bdev);
+int sync_blockdev_range(struct block_device *bdev, loff_t lstart, loff_t lend);
+int sync_blockdev_nowait(struct block_device *bdev);
+void sync_bdevs(bool wait);
+void bdev_statx(const struct path *path, struct kstat *stat, u32 request_mask);
+void printk_all_partitions(void);
+int __init early_lookup_bdev(const char *pathname, dev_t *dev);
+#else
+static inline void invalidate_bdev(struct block_device *bdev)
+{
+}
+static inline int sync_blockdev(struct block_device *bdev)
+{
+	return 0;
+}
+static inline int sync_blockdev_nowait(struct block_device *bdev)
+{
+	return 0;
+}
+static inline void sync_bdevs(bool wait)
+{
+}
+static inline void bdev_statx(const struct path *path, struct kstat *stat,
+		u32 request_mask)
+{
+}
+static inline void printk_all_partitions(void)
+{
+}
+static inline int early_lookup_bdev(const char *pathname, dev_t *dev)
+{
+	return -EINVAL;
+}
+#endif /* CONFIG_BLOCK */
+
+int bdev_freeze(struct block_device *bdev);
+int bdev_thaw(struct block_device *bdev);
+int bdev_deny_freeze(struct block_device *bdev);
+void bdev_allow_freeze(struct block_device *bdev);
+void bdev_fput(struct file *bdev_file);
+void bdev_yield_claim(struct file *bdev_file);
+
+struct io_comp_batch {
+	struct rq_list req_list;
+	bool need_ts;
+	void (*complete)(struct io_comp_batch *);
+	void *_Unchecked poll_ctx;
+};
+
+static inline bool blk_atomic_write_start_sect_aligned(sector_t sector,
+						struct queue_limits *limits)
+{
+	unsigned int alignment = max(limits->atomic_write_hw_unit_min,
+				limits->atomic_write_hw_boundary);
+
+	return IS_ALIGNED(sector, alignment >> SECTOR_SHIFT);
+}
+
+static inline bool bdev_can_atomic_write(struct block_device *bdev);
+
+__unsafe static __always_inline bool
+__blkdev_can_atomic_write(struct block_device *bdev)
+{
+	return bdev_can_atomic_write(bdev);
+}
+
+__unsafe static __always_inline unsigned int
+__blkdev_queue_atomic_write_unit_min_bytes(const struct request_queue *q)
+{
+	return queue_atomic_write_unit_min_bytes(q);
+}
+
+__unsafe static __always_inline unsigned int
+__blkdev_queue_atomic_write_unit_max_bytes(const struct request_queue *q)
+{
+	return queue_atomic_write_unit_max_bytes(q);
+}
+
+static inline unsigned int
+bdev_atomic_write_unit_min_bytes(struct block_device *bdev)
+{
+	if (!__blkdev_can_atomic_write(bdev))
+		return 0;
+	return __blkdev_queue_atomic_write_unit_min_bytes(bdev_get_queue(bdev));
+}
+
+static inline unsigned int
+bdev_atomic_write_unit_max_bytes(struct block_device *bdev)
+{
+	if (!__blkdev_can_atomic_write(bdev))
+		return 0;
+	return __blkdev_queue_atomic_write_unit_max_bytes(bdev_get_queue(bdev));
+}
+
+static inline int bio_split_rw_at(struct bio *bio,
+		const struct queue_limits *lim,
+		unsigned *segs, unsigned max_bytes)
+{
+	return bio_split_io_at(bio, lim, segs, max_bytes, lim->dma_alignment);
+}
+
+/*
+ * Maximum contiguous integrity buffer allocation.
+ */
+#define BLK_INTEGRITY_MAX_SIZE		SZ_2M
+
+/*
+ * Maximum size of I/O that needs a block layer integrity buffer.  Limited
+ * by the number of intervals for which we can fit the integrity buffer into
+ * the buffer size.  Because the buffer is a single segment it is also limited
+ * by the maximum segment size.
+ */
+static inline unsigned int max_integrity_io_size(struct queue_limits *lim)
+{
+	unsigned int buf_size = min_t(unsigned int, lim->max_segment_size,
+				      BLK_INTEGRITY_MAX_SIZE);
+
+	return min_t(u64, UINT_MAX,
+		(u64)(buf_size / lim->integrity.metadata_size) <<
+			lim->integrity.interval_exp);
+}
+
+#define DEFINE_IO_COMP_BATCH(name)	struct io_comp_batch name = { }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct request_queue {
+	void			*queuedata;
+	struct elevator_queue	*elevator;
+	const struct blk_mq_ops	*mq_ops;
+	struct blk_mq_ctx __percpu	*queue_ctx;
+	unsigned long		queue_flags;
+	unsigned int __data_racy rq_timeout;
+	unsigned int		queue_depth;
+	refcount_t		refs;
+	unsigned int		nr_hw_queues;
+	struct blk_mq_hw_ctx * __rcu *queue_hw_ctx __counted_by_ptr(nr_hw_queues);
+	struct percpu_ref	q_usage_counter;
+	struct lock_class_key	io_lock_cls_key;
+	struct lockdep_map	io_lockdep_map;
+	struct lock_class_key	q_lock_cls_key;
+	struct lockdep_map	q_lockdep_map;
+	struct request		*last_merge;
+	spinlock_t		queue_lock;
+	int			quiesce_depth;
+	struct gendisk		*disk;
+	struct kobject *mq_kobj;
+	struct queue_limits	limits;
+#ifdef CONFIG_PM
+	struct device		*dev;
+	enum rpm_status		rpm_status;
+#endif
+	atomic_t		pm_only;
+	struct blk_queue_stats	*stats;
+	struct rq_qos		*rq_qos;
+	struct mutex		rq_qos_mutex;
+	int			id;
+	unsigned int		nr_requests;
+	unsigned int		async_depth;
+#ifdef CONFIG_BLK_INLINE_ENCRYPTION
+	struct blk_crypto_profile *crypto_profile;
+	struct kobject *crypto_kobject;
+#endif
+	struct timer_list	timeout;
+	struct work_struct	timeout_work;
+	atomic_t		nr_active_requests_shared_tags;
+	struct blk_mq_tags	*sched_shared_tags;
+	struct list_head	icq_list;
+#ifdef CONFIG_BLK_CGROUP
+	DECLARE_BITMAP		(blkcg_pols, BLKCG_MAX_POLS);
+	struct blkcg_gq		*root_blkg;
+	struct list_head	blkg_list;
+	struct mutex		blkcg_mutex;
+#endif
+	int			node;
+	spinlock_t		requeue_lock;
+	struct list_head	requeue_list;
+	struct delayed_work	requeue_work;
+#ifdef CONFIG_BLK_DEV_IO_TRACE
+	struct blk_trace __rcu	*blk_trace;
+#endif
+	struct blk_flush_queue	*fq;
+	struct list_head	flush_list;
+	struct mutex		elevator_lock;
+	struct mutex		sysfs_lock;
+	struct mutex		limits_lock;
+	struct list_head	unused_hctx_list;
+	spinlock_t		unused_hctx_lock;
+	int			mq_freeze_depth;
+#ifdef CONFIG_BLK_DEV_THROTTLING
+	struct throtl_data *td;
+#endif
+	struct rcu_head		rcu_head;
+#ifdef CONFIG_LOCKDEP
+	struct task_struct	*mq_freeze_owner;
+	int			mq_freeze_owner_depth;
+	bool			mq_freeze_disk_dead;
+	bool			mq_freeze_queue_dying;
+#endif
+	wait_queue_head_t	mq_freeze_wq;
+	struct mutex		mq_freeze_lock;
+	struct blk_mq_tag_set	*tag_set;
+	struct list_head	tag_set_list;
+	struct dentry		*debugfs_dir;
+	struct dentry		*sched_debugfs_dir;
+	struct dentry		*rqos_debugfs_dir;
+	struct mutex		debugfs_mutex;
+};
+
+static inline bool queue_is_mq(struct request_queue *q)
+{
+	return q->mq_ops;
+}
+
+#ifdef CONFIG_PM
+static inline enum rpm_status queue_rpm_status(struct request_queue *q)
+{
+	return q->rpm_status;
+}
+#else
+static inline enum rpm_status queue_rpm_status(struct request_queue *q)
+{
+	return RPM_ACTIVE;
+}
+#endif
+
+static inline bool blk_queue_is_zoned(struct request_queue *q)
+{
+	return IS_ENABLED(CONFIG_BLK_DEV_ZONED) &&
+		(q->limits.features & BLK_FEAT_ZONED);
+}
+
+static inline unsigned int disk_zone_no(struct gendisk *disk, sector_t sector)
+{
+	if (!blk_queue_is_zoned(disk->queue))
+		return 0;
+	return sector >> ilog2(disk->queue->limits.chunk_sectors);
+}
+
+static inline struct queue_limits
+queue_limits_start_update(struct request_queue *q)
+	__acquires(&q->limits_lock)
+{
+	mutex_lock(&q->limits_lock);
+	return q->limits;
+}
+
+static inline void queue_limits_cancel_update(struct request_queue *q)
+	__releases(&q->limits_lock)
+{
+	mutex_unlock(&q->limits_lock);
+}
+
+static inline void blk_queue_disable_discard(struct request_queue *q)
+{
+	q->limits.max_discard_sectors = 0;
+}
+
+static inline void blk_queue_disable_secure_erase(struct request_queue *q)
+{
+	q->limits.max_secure_erase_sectors = 0;
+}
+
+static inline void blk_queue_disable_write_zeroes(struct request_queue *q)
+{
+	q->limits.max_write_zeroes_sectors = 0;
+	q->limits.max_wzeroes_unmap_sectors = 0;
+}
+
+static inline bool bdev_rot(struct block_device *bdev)
+{
+	return blk_queue_rot(bdev_get_queue(bdev));
+}
+
+static inline unsigned int bdev_max_open_zones(struct block_device *bdev)
+{
+	return bdev->bd_disk->queue->limits.max_open_zones;
+}
+
+static inline unsigned int bdev_max_active_zones(struct block_device *bdev)
+{
+	return bdev->bd_disk->queue->limits.max_active_zones;
+}
+
+static inline unsigned int blk_queue_depth(struct request_queue *q)
+{
+	if (q->queue_depth)
+		return q->queue_depth;
+
+	return q->nr_requests;
+}
+
+#ifdef CONFIG_BLK_DEV_ZONED
+static inline unsigned int disk_zone_capacity(struct gendisk *disk,
+					      sector_t sector)
+{
+	sector_t zone_sectors = disk->queue->limits.chunk_sectors;
+
+	if (sector + zone_sectors >= get_capacity(disk))
+		return disk->last_zone_capacity;
+	return disk->zone_capacity;
+}
+#endif
 
 static inline struct queue_limits *bdev_limits(struct block_device *bdev)
 {
@@ -1362,9 +1762,6 @@ bdev_zone_write_granularity(struct block_device *bdev)
 	return queue_zone_write_granularity(bdev_get_queue(bdev));
 }
 
-int bdev_alignment_offset(struct block_device *bdev);
-unsigned int bdev_discard_alignment(struct block_device *bdev);
-
 static inline unsigned int bdev_max_discard_sectors(struct block_device *bdev)
 {
 	return bdev_limits(bdev)->max_discard_sectors;
@@ -1392,11 +1789,6 @@ bdev_write_zeroes_unmap_sectors(struct block_device *bdev)
 	return bdev_limits(bdev)->max_wzeroes_unmap_sectors;
 }
 
-static inline bool bdev_rot(struct block_device *bdev)
-{
-	return blk_queue_rot(bdev_get_queue(bdev));
-}
-
 static inline bool bdev_synchronous(struct block_device *bdev)
 {
 	return bdev->bd_disk->queue->limits.features & BLK_FEAT_SYNCHRONOUS;
@@ -1422,11 +1814,6 @@ static inline bool blk_queue_write_cache(struct request_queue *q)
 		!(q->limits.flags & BLK_FLAG_WRITE_CACHE_DISABLED);
 }
 
-static inline bool bdev_write_cache(struct block_device *bdev)
-{
-	return blk_queue_write_cache(bdev_get_queue(bdev));
-}
-
 static inline bool bdev_fua(struct block_device *bdev)
 {
 	return bdev_limits(bdev)->features & BLK_FEAT_FUA;
@@ -1442,11 +1829,6 @@ static inline bool bdev_is_zoned(struct block_device *bdev)
 	return blk_queue_is_zoned(bdev_get_queue(bdev));
 }
 
-static inline unsigned int bdev_zone_no(struct block_device *bdev, sector_t sec)
-{
-	return disk_zone_no(bdev->bd_disk, sec);
-}
-
 static inline sector_t bdev_zone_sectors(struct block_device *bdev)
 {
 	struct request_queue *q = bdev_get_queue(bdev);
@@ -1455,40 +1837,6 @@ static inline sector_t bdev_zone_sectors(struct block_device *bdev)
 		return 0;
 	return q->limits.chunk_sectors;
 }
-
-static inline sector_t bdev_zone_start(struct block_device *bdev,
-				       sector_t sector)
-{
-	return sector & ~(bdev_zone_sectors(bdev) - 1);
-}
-
-static inline sector_t bdev_offset_from_zone_start(struct block_device *bdev,
-						   sector_t sector)
-{
-	return sector & (bdev_zone_sectors(bdev) - 1);
-}
-
-static inline sector_t bio_offset_from_zone_start(struct bio *bio)
-{
-	return bdev_offset_from_zone_start(bio->bi_bdev,
-					   bio->bi_iter.bi_sector);
-}
-
-static inline bool bdev_is_zone_start(struct block_device *bdev,
-				      sector_t sector)
-{
-	return bdev_offset_from_zone_start(bdev, sector) == 0;
-}
-
-/* Check whether @sector is a multiple of the zone size. */
-static inline bool bdev_is_zone_aligned(struct block_device *bdev,
-					sector_t sector)
-{
-	return bdev_is_zone_start(bdev, sector);
-}
-
-int blk_zone_issue_zeroout(struct block_device *bdev, sector_t sector,
-			   sector_t nr_sects, gfp_t gfp_mask);
 
 static inline unsigned int queue_dma_alignment(const struct request_queue *q)
 {
@@ -1519,257 +1867,12 @@ queue_atomic_write_max_bytes(const struct request_queue *q)
 	return q->limits.atomic_write_max_sectors << SECTOR_SHIFT;
 }
 
-static inline unsigned int bdev_dma_alignment(struct block_device *bdev)
-{
-	return queue_dma_alignment(bdev_get_queue(bdev));
-}
-
-static inline unsigned int
-blk_lim_dma_alignment_and_pad(struct queue_limits *lim)
-{
-	return lim->dma_alignment | lim->dma_pad_mask;
-}
-
 static inline bool blk_rq_aligned(struct request_queue *q, unsigned long addr,
 				 unsigned int len)
 {
 	unsigned int alignment = blk_lim_dma_alignment_and_pad(&q->limits);
 
 	return !(addr & alignment) && !(len & alignment);
-}
-
-/* assumes size > 256 */
-static inline unsigned int blksize_bits(unsigned int size)
-{
-	return order_base_2(size >> SECTOR_SHIFT) + SECTOR_SHIFT;
-}
-
-int kblockd_schedule_work(struct work_struct *work);
-int kblockd_mod_delayed_work_on(int cpu, struct delayed_work *dwork, unsigned long delay);
-
-#define MODULE_ALIAS_BLOCKDEV(major,minor) \
-	MODULE_ALIAS("block-major-" __stringify(major) "-" __stringify(minor))
-#define MODULE_ALIAS_BLOCKDEV_MAJOR(major) \
-	MODULE_ALIAS("block-major-" __stringify(major) "-*")
-
-#ifdef CONFIG_BLK_INLINE_ENCRYPTION
-
-bool blk_crypto_register(struct blk_crypto_profile *profile,
-			 struct request_queue *q);
-
-#else /* CONFIG_BLK_INLINE_ENCRYPTION */
-
-static inline bool blk_crypto_register(struct blk_crypto_profile *profile,
-				       struct request_queue *q)
-{
-	return true;
-}
-
-#endif /* CONFIG_BLK_INLINE_ENCRYPTION */
-
-enum blk_unique_id {
-	/* these match the Designator Types specified in SPC */
-	BLK_UID_T10	= 1,
-	BLK_UID_EUI64	= 2,
-	BLK_UID_NAA	= 3,
-};
-
-struct block_device_operations {
-	void (*submit_bio)(struct bio *bio);
-	int (*poll_bio)(struct bio *bio, struct io_comp_batch *iob,
-			unsigned int flags);
-	int (*open)(struct gendisk *disk, blk_mode_t mode);
-	void (*release)(struct gendisk *disk);
-	int (*ioctl)(struct block_device *bdev, blk_mode_t mode,
-			unsigned cmd, unsigned long arg);
-	int (*compat_ioctl)(struct block_device *bdev, blk_mode_t mode,
-			unsigned cmd, unsigned long arg);
-	unsigned int (*check_events) (struct gendisk *disk,
-				      unsigned int clearing);
-	void (*unlock_native_capacity) (struct gendisk *);
-	int (*getgeo)(struct gendisk *, struct hd_geometry *);
-	int (*set_read_only)(struct block_device *bdev, bool ro);
-	void (*free_disk)(struct gendisk *disk);
-	/* this callback is with swap_lock and sometimes page table lock held */
-	void (*swap_slot_free_notify) (struct block_device *, unsigned long);
-	int (*report_zones)(struct gendisk *, sector_t sector,
-			    unsigned int nr_zones,
-			    struct blk_report_zones_args *args);
-	char *(*devnode)(struct gendisk *disk, umode_t *mode);
-	/* returns the length of the identifier or a negative errno: */
-	int (*get_unique_id)(struct gendisk *disk, u8 id[16],
-			enum blk_unique_id id_type);
-	int (*init_dma_buf_io_ctx)(struct block_device *,
-				   struct dma_buf_io_ctx *);
-	struct module *owner;
-	const struct pr_ops *pr_ops;
-
-	/*
-	 * Special callback for probing GPT entry at a given sector.
-	 * Needed by Android devices, used by GPT scanner and MMC blk
-	 * driver.
-	 */
-	int (*alternative_gpt_sector)(struct gendisk *disk, sector_t *sector);
-};
-
-#ifdef CONFIG_COMPAT
-extern int blkdev_compat_ptr_ioctl(struct block_device *, blk_mode_t,
-				      unsigned int, unsigned long);
-#else
-#define blkdev_compat_ptr_ioctl NULL
-#endif
-
-static inline void blk_wake_io_task(struct task_struct *waiter)
-{
-	/*
-	 * If we're polling, the task itself is doing the completions. For
-	 * that case, we don't need to signal a wakeup, it's enough to just
-	 * mark us as RUNNING.
-	 */
-	if (waiter == current)
-		__set_current_state(TASK_RUNNING);
-	else
-		wake_up_process(waiter);
-}
-
-unsigned long bdev_start_io_acct(struct block_device *bdev, enum req_op op,
-				 unsigned long start_time);
-void bdev_end_io_acct(struct block_device *bdev, enum req_op op,
-		      unsigned int sectors, unsigned long start_time);
-
-unsigned long bio_start_io_acct(struct bio *bio);
-void bio_end_io_acct_remapped(struct bio *bio, unsigned long start_time,
-		struct block_device *orig_bdev);
-
-/**
- * bio_end_io_acct - end I/O accounting for bio based drivers
- * @bio:	bio to end account for
- * @start_time:	start time returned by bio_start_io_acct()
- */
-static inline void bio_end_io_acct(struct bio *bio, unsigned long start_time)
-{
-	return bio_end_io_acct_remapped(bio, start_time, bio->bi_bdev);
-}
-
-int bdev_validate_blocksize(struct block_device *bdev, int block_size);
-int set_blocksize(struct file *file, int size);
-
-int lookup_bdev(const char *pathname, dev_t *dev);
-
-void blkdev_show(struct seq_file *seqf, off_t offset);
-
-#define BDEVNAME_SIZE	32	/* Largest string for a blockdev identifier */
-#define BDEVT_SIZE	10	/* Largest string for MAJ:MIN for blkdev */
-#ifdef CONFIG_BLOCK
-#define BLKDEV_MAJOR_MAX	512
-#else
-#define BLKDEV_MAJOR_MAX	0
-#endif
-
-struct blk_holder_ops {
-	void (*mark_dead)(struct block_device *bdev, bool surprise)
-		__releases(&bdev->bd_holder_lock);
-
-	/*
-	 * Sync the file system mounted on the block device.
-	 */
-	void (*sync)(struct block_device *bdev)
-		__releases(&bdev->bd_holder_lock);
-
-	/*
-	 * Freeze the file system mounted on the block device.
-	 */
-	int (*freeze)(struct block_device *bdev)
-		__releases(&bdev->bd_holder_lock);
-
-	/*
-	 * Thaw the file system mounted on the block device.
-	 */
-	int (*thaw)(struct block_device *bdev)
-		__releases(&bdev->bd_holder_lock);
-};
-
-/*
- * Return the correct open flags for blkdev_get_by_* for super block flags
- * as stored in sb->s_flags.
- */
-#define sb_open_mode(flags) \
-	(BLK_OPEN_READ | BLK_OPEN_RESTRICT_WRITES | \
-	 (((flags) & SB_RDONLY) ? 0 : BLK_OPEN_WRITE))
-
-struct file *bdev_file_open_by_dev(dev_t dev, blk_mode_t mode,
-		void *__safec_nullable holder,
-		const struct blk_holder_ops *__safec_nullable hops);
-struct file *bdev_file_open_by_path(const char *path, blk_mode_t mode,
-		void *__safec_nullable holder,
-		const struct blk_holder_ops *__safec_nullable hops);
-int bd_prepare_to_claim(struct block_device *bdev, void *holder,
-		const struct blk_holder_ops *__safec_nullable hops);
-void bd_abort_claiming(struct block_device *bdev, void *holder);
-
-struct block_device *I_BDEV(struct inode *inode);
-struct block_device *file_bdev(struct file *bdev_file);
-bool disk_live(struct gendisk *disk);
-unsigned int block_size(struct block_device *bdev);
-
-#ifdef CONFIG_BLOCK
-void invalidate_bdev(struct block_device *bdev);
-int sync_blockdev(struct block_device *bdev);
-int sync_blockdev_range(struct block_device *bdev, loff_t lstart, loff_t lend);
-int sync_blockdev_nowait(struct block_device *bdev);
-void sync_bdevs(bool wait);
-void bdev_statx(const struct path *path, struct kstat *stat, u32 request_mask);
-void printk_all_partitions(void);
-int __init early_lookup_bdev(const char *pathname, dev_t *dev);
-#else
-static inline void invalidate_bdev(struct block_device *bdev)
-{
-}
-static inline int sync_blockdev(struct block_device *bdev)
-{
-	return 0;
-}
-static inline int sync_blockdev_nowait(struct block_device *bdev)
-{
-	return 0;
-}
-static inline void sync_bdevs(bool wait)
-{
-}
-static inline void bdev_statx(const struct path *path, struct kstat *stat,
-		u32 request_mask)
-{
-}
-static inline void printk_all_partitions(void)
-{
-}
-static inline int early_lookup_bdev(const char *pathname, dev_t *dev)
-{
-	return -EINVAL;
-}
-#endif /* CONFIG_BLOCK */
-
-int bdev_freeze(struct block_device *bdev);
-int bdev_thaw(struct block_device *bdev);
-int bdev_deny_freeze(struct block_device *bdev);
-void bdev_allow_freeze(struct block_device *bdev);
-void bdev_fput(struct file *bdev_file);
-void bdev_yield_claim(struct file *bdev_file);
-
-struct io_comp_batch {
-	struct rq_list req_list;
-	bool need_ts;
-	void (*complete)(struct io_comp_batch *);
-	void *poll_ctx;
-};
-
-static inline bool blk_atomic_write_start_sect_aligned(sector_t sector,
-						struct queue_limits *limits)
-{
-	unsigned int alignment = max(limits->atomic_write_hw_unit_min,
-				limits->atomic_write_hw_boundary);
-
-	return IS_ALIGNED(sector, alignment >> SECTOR_SHIFT);
 }
 
 static inline bool bdev_can_atomic_write(struct block_device *bdev)
@@ -1787,50 +1890,22 @@ static inline bool bdev_can_atomic_write(struct block_device *bdev)
 	return true;
 }
 
-static inline unsigned int
-bdev_atomic_write_unit_min_bytes(struct block_device *bdev)
+int __must_check add_disk_fwnode(struct device *__safec_nullable parent,
+				 struct gendisk *disk,
+				 const struct attribute_group **__safec_nullable groups,
+				 struct fwnode_handle *__safec_nullable fwnode);
+int __must_check device_add_disk(struct device *__safec_nullable parent,
+				 struct gendisk *disk,
+				 const struct attribute_group **__safec_nullable groups);
+static inline int __must_check add_disk(struct gendisk *disk)
 {
-	if (!bdev_can_atomic_write(bdev))
-		return 0;
-	return queue_atomic_write_unit_min_bytes(bdev_get_queue(bdev));
+	return device_add_disk(NULL, disk, NULL);
 }
 
-static inline unsigned int
-bdev_atomic_write_unit_max_bytes(struct block_device *bdev)
-{
-	if (!bdev_can_atomic_write(bdev))
-		return 0;
-	return queue_atomic_write_unit_max_bytes(bdev_get_queue(bdev));
-}
-
-static inline int bio_split_rw_at(struct bio *bio,
-		const struct queue_limits *lim,
-		unsigned *segs, unsigned max_bytes)
-{
-	return bio_split_io_at(bio, lim, segs, max_bytes, lim->dma_alignment);
-}
-
-/*
- * Maximum contiguous integrity buffer allocation.
- */
-#define BLK_INTEGRITY_MAX_SIZE		SZ_2M
-
-/*
- * Maximum size of I/O that needs a block layer integrity buffer.  Limited
- * by the number of intervals for which we can fit the integrity buffer into
- * the buffer size.  Because the buffer is a single segment it is also limited
- * by the maximum segment size.
- */
-static inline unsigned int max_integrity_io_size(struct queue_limits *lim)
-{
-	unsigned int buf_size = min_t(unsigned int, lim->max_segment_size,
-				      BLK_INTEGRITY_MAX_SIZE);
-
-	return min_t(u64, UINT_MAX,
-		(u64)(buf_size / lim->integrity.metadata_size) <<
-			lim->integrity.interval_exp);
-}
-
-#define DEFINE_IO_COMP_BATCH(name)	struct io_comp_batch name = { }
+void __blkdev_issue_discard(struct block_device *bdev, sector_t sector,
+		sector_t nr_sects, gfp_t gfp_mask, struct bio **biop);
+extern int __blkdev_issue_zeroout(struct block_device *bdev, sector_t sector,
+		sector_t nr_sects, gfp_t gfp_mask, struct bio **biop,
+		unsigned flags);
 
 #endif /* _LINUX_BLKDEV_H */

@@ -22,7 +22,7 @@
 /*
  * lockdep: we want to handle all irq_desc locks as a single lock-class:
  */
-static struct lock_class_key irq_desc_lock_class;
+__unsafe static struct lock_class_key irq_desc_lock_class;
 
 #if defined(CONFIG_SMP)
 static int __init irq_affinity_setup(char *str)
@@ -86,9 +86,15 @@ static int alloc_masks(struct irq_desc *desc, int node)
 	return 0;
 }
 
+__unsafe static __always_inline struct irq_desc *
+redirect_work_to_irq_desc(struct irq_work *work)
+{
+	return container_of(work, struct irq_desc, redirect.work);
+}
+
 static void irq_redirect_work(struct irq_work *work)
 {
-	handle_irq_desc(container_of(work, struct irq_desc, redirect.work));
+	handle_irq_desc(redirect_work_to_irq_desc(work));
 }
 
 static void desc_smp_init(struct irq_desc *desc, int node,
@@ -176,8 +182,8 @@ unsigned int __init irq_set_nr_irqs(unsigned int nr)
 	return nr;
 }
 
-static DEFINE_MUTEX(sparse_irq_lock);
-static struct maple_tree sparse_irqs = MTREE_INIT_EXT(sparse_irqs,
+__unsafe static DEFINE_MUTEX(sparse_irq_lock);
+__unsafe static struct maple_tree sparse_irqs = MTREE_INIT_EXT(sparse_irqs,
 					MT_FLAGS_ALLOC_RANGE |
 					MT_FLAGS_LOCK_EXTERN |
 					MT_FLAGS_USE_RCU,
@@ -192,22 +198,20 @@ static int irq_find_free_area(unsigned int from, unsigned int cnt)
 	return mas.index;
 }
 
-struct irq_desc *__safec_nullable irq_find_desc_at_or_after(unsigned int offset)
+__unsafe struct irq_desc *__safec_nullable irq_find_desc_at_or_after(unsigned int offset)
 {
 	unsigned long index = offset;
 
 	lockdep_assert_in_rcu_read_lock();
-	__unsafe {
-		return __unsafe_forge_single(struct irq_desc *__safec_nullable,
-					     mt_find(&sparse_irqs, &index, total_nr_irqs));
-	}
+	return __unsafe_forge_single(struct irq_desc *__safec_nullable,
+				     mt_find(&sparse_irqs, &index, total_nr_irqs));
 }
 
-static void irq_insert_desc(unsigned int irq,
-			    struct irq_desc *__safec_nullable desc)
+__unsafe static void irq_insert_desc(unsigned int irq,
+				     struct irq_desc *__safec_nullable desc)
 {
 	MA_STATE(mas, &sparse_irqs, irq, irq);
-	__unsafe { WARN_ON(mas_store_gfp(&mas, desc, GFP_KERNEL) != 0); }
+	WARN_ON(mas_store_gfp(&mas, desc, GFP_KERNEL) != 0);
 }
 
 static void delete_irq_desc(unsigned int irq)
@@ -220,17 +224,29 @@ static void delete_irq_desc(unsigned int irq)
 static const struct kobj_type irq_kobj_type;
 #endif
 
+__unsafe static __always_inline int irq_desc_alloc_kstat(struct irq_desc *desc)
+{
+	desc->kstat_irqs = alloc_percpu(struct irqstat);
+	return desc->kstat_irqs ? 0 : -ENOMEM;
+}
+
+static __always_inline void irq_desc_free_kstat(struct irq_desc *desc)
+{
+	__unsafe {
+		free_percpu(desc->kstat_irqs);
+	}
+}
+
 static int init_desc(struct irq_desc *desc, int irq, int node,
 		     unsigned int flags,
 		     const struct cpumask *__safec_nullable affinity,
 		     struct module *__safec_nullable owner)
 {
-	desc->kstat_irqs = alloc_percpu(struct irqstat);
-	if (!desc->kstat_irqs)
+	if (irq_desc_alloc_kstat(desc))
 		return -ENOMEM;
 
 	if (alloc_masks(desc, node)) {
-		free_percpu(desc->kstat_irqs);
+		irq_desc_free_kstat(desc);
 		return -ENOMEM;
 	}
 
@@ -253,17 +269,27 @@ static int init_desc(struct irq_desc *desc, int irq, int node,
 
 #ifdef CONFIG_SPARSE_IRQ
 
-static void irq_kobj_release(struct kobject *kobj);
+__unsafe static void irq_kobj_release(struct kobject *kobj);
 
 #ifdef CONFIG_SYSFS
-static struct kobject *__safec_nullable irq_kobj_base;
+struct irq_kobj_base_box {
+	struct kobject *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct irq_kobj_base_box irq_kobj_base_box;
+#define irq_kobj_base (irq_kobj_base_box.ptr)
+
+__unsafe static __always_inline struct irq_desc *
+kobj_to_irq_desc(struct kobject *kobj)
+{
+	return container_of(kobj, struct irq_desc, kobj);
+}
 
 #define IRQ_ATTR_RO(_name) \
-static struct kobj_attribute _name##_attr = __ATTR_RO(_name)
+__unsafe static struct kobj_attribute _name##_attr = __ATTR_RO(_name)
 
-static ssize_t per_cpu_count_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t per_cpu_count_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
+	struct irq_desc *desc = kobj_to_irq_desc(kobj);
 	ssize_t ret = 0;
 	const char *__null_terminated p = "";
 	int cpu;
@@ -280,73 +306,85 @@ static ssize_t per_cpu_count_show(struct kobject *kobj, struct kobj_attribute *a
 }
 IRQ_ATTR_RO(per_cpu_count);
 
-static ssize_t chip_name_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t chip_name_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
+	struct irq_desc *desc = kobj_to_irq_desc(kobj);
+	ssize_t ret = 0;
 
-	guard(raw_spinlock_irq)(&desc->lock);
+	raw_spin_lock_irq(&desc->lock);
 	if (desc->irq_data.chip && desc->irq_data.chip->name)
-		return sysfs_emit(buf, "%s\n", desc->irq_data.chip->name);
-	return 0;
+		ret = sysfs_emit(buf, "%s\n", desc->irq_data.chip->name);
+	raw_spin_unlock_irq(&desc->lock);
+	return ret;
 }
 IRQ_ATTR_RO(chip_name);
 
-static ssize_t hwirq_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t hwirq_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
+	struct irq_desc *desc = kobj_to_irq_desc(kobj);
+	ssize_t ret = 0;
 
-	guard(raw_spinlock_irq)(&desc->lock);
+	raw_spin_lock_irq(&desc->lock);
 	if (desc->irq_data.domain)
-		return sysfs_emit(buf, "%lu\n", desc->irq_data.hwirq);
-	return 0;
+		ret = sysfs_emit(buf, "%lu\n", desc->irq_data.hwirq);
+	raw_spin_unlock_irq(&desc->lock);
+	return ret;
 }
 IRQ_ATTR_RO(hwirq);
 
 static ssize_t type_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
+	struct irq_desc *desc = kobj_to_irq_desc(kobj);
+	ssize_t ret;
 
-	guard(raw_spinlock_irq)(&desc->lock);
+	raw_spin_lock_irq(&desc->lock);
 	if (irqd_is_level_type(&desc->irq_data))
-		return sysfs_emit(buf, "level\n");
-	return sysfs_emit(buf, "edge\n");
-
+		ret = sysfs_emit(buf, "level\n");
+	else
+		ret = sysfs_emit(buf, "edge\n");
+	raw_spin_unlock_irq(&desc->lock);
+	return ret;
 }
 IRQ_ATTR_RO(type);
 
-static ssize_t wakeup_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t wakeup_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
+	struct irq_desc *desc = kobj_to_irq_desc(kobj);
+	ssize_t ret;
 
-	guard(raw_spinlock_irq)(&desc->lock);
-	return sysfs_emit(buf, "%s\n", str_enabled_disabled(irqd_is_wakeup_set(&desc->irq_data)));
+	raw_spin_lock_irq(&desc->lock);
+	ret = sysfs_emit(buf, "%s\n", str_enabled_disabled(irqd_is_wakeup_set(&desc->irq_data)));
+	raw_spin_unlock_irq(&desc->lock);
+	return ret;
 }
 IRQ_ATTR_RO(wakeup);
 
-static ssize_t name_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t name_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
+	struct irq_desc *desc = kobj_to_irq_desc(kobj);
+	ssize_t ret = 0;
 
-	guard(raw_spinlock_irq)(&desc->lock);
+	raw_spin_lock_irq(&desc->lock);
 	if (desc->name)
-		return sysfs_emit(buf, "%s\n", desc->name);
-	return 0;
+		ret = sysfs_emit(buf, "%s\n", desc->name);
+	raw_spin_unlock_irq(&desc->lock);
+	return ret;
 }
 IRQ_ATTR_RO(name);
 
-static ssize_t actions_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t actions_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
+	struct irq_desc *desc = kobj_to_irq_desc(kobj);
 	struct irqaction *action;
 	ssize_t ret = 0;
 	const char *__null_terminated p = "";
 
-	scoped_guard(raw_spinlock_irq, &desc->lock) {
-		for_each_action_of_desc(desc, action) {
-			ret += sysfs_emit_at(buf, ret, "%s%s", p, action->name);
-			p = ",";
-		}
+	raw_spin_lock_irq(&desc->lock);
+	for_each_action_of_desc(desc, action) {
+		ret += sysfs_emit_at(buf, ret, "%s%s", p, action->name);
+		p = ",";
 	}
+	raw_spin_unlock_irq(&desc->lock);
 
 	if (ret)
 		ret += sysfs_emit_at(buf, ret, "\n");
@@ -354,32 +392,40 @@ static ssize_t actions_show(struct kobject *kobj, struct kobj_attribute *attr, c
 }
 IRQ_ATTR_RO(actions);
 
-static struct attribute *irq_attrs[] = {
-	&per_cpu_count_attr.attr,
-	&chip_name_attr.attr,
-	&hwirq_attr.attr,
-	&type_attr.attr,
-	&wakeup_attr.attr,
-	&name_attr.attr,
-	&actions_attr.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[8];
+} irq_attrs_box = {
+	.attrs = {
+		&per_cpu_count_attr.attr,
+		&chip_name_attr.attr,
+		&hwirq_attr.attr,
+		&type_attr.attr,
+		&wakeup_attr.attr,
+		&name_attr.attr,
+		&actions_attr.attr,
+		NULL,
+	},
 };
-#ifdef __SAFE_C__
 static const struct attribute_group irq_group = {
-	.attrs = irq_attrs,
+	.attrs_const = irq_attrs_box.attrs,
 };
-__ATTRIBUTE_GROUPS(irq);
-#else
-ATTRIBUTE_GROUPS(irq);
-#endif
+struct irq_groups_box {
+	const struct attribute_group *_Unchecked groups[2];
+};
+__unsafe static struct irq_groups_box irq_groups_box __ro_after_init = {
+	.groups = {
+		&irq_group,
+		NULL,
+	},
+};
 
 static const struct kobj_type irq_kobj_type = {
 	.release	= irq_kobj_release,
 	.sysfs_ops	= &kobj_sysfs_ops,
-	.default_groups = irq_groups,
+	.default_groups = irq_groups_box.groups,
 };
 
-static void irq_sysfs_add(int irq, struct irq_desc *desc)
+__unsafe static void irq_sysfs_add(int irq, struct irq_desc *desc)
 {
 	if (irq_kobj_base) {
 		/*
@@ -406,20 +452,38 @@ static void irq_sysfs_del(struct irq_desc *desc)
 		kobject_del(&desc->kobj);
 }
 
+__unsafe static inline void irq_sysfs_add_num(int irq)
+{
+	struct irq_desc *__safec_nullable desc = irq_to_desc(irq);
+
+	if (desc)
+		irq_sysfs_add(irq, desc);
+}
+
+__unsafe static inline bool irq_sysfs_create_base(void)
+{
+	irq_kobj_base = kobject_create_and_add("irq", kernel_kobj);
+	return irq_kobj_base != NULL;
+}
+
 static int __init irq_sysfs_init(void)
 {
-	struct irq_desc *desc;
-	int irq;
+	int irq, nr_irqs;
+	bool added;
 
 	/* Prevent concurrent irq alloc/free */
-	guard(mutex)(&sparse_irq_lock);
-	__unsafe { irq_kobj_base = kobject_create_and_add("irq", kernel_kobj); }
-	if (!irq_kobj_base)
+	mutex_lock(&sparse_irq_lock);
+	added = irq_sysfs_create_base();
+	if (!added) {
+		mutex_unlock(&sparse_irq_lock);
 		return -ENOMEM;
+	}
 
 	/* Add the already allocated interrupts */
-	for_each_irq_desc(irq, desc)
-		irq_sysfs_add(irq, desc);
+	nr_irqs = irq_get_nr_irqs();
+	for (irq = 0; irq < nr_irqs; irq++)
+		irq_sysfs_add_num(irq);
+	mutex_unlock(&sparse_irq_lock);
 	return 0;
 }
 postcore_initcall(irq_sysfs_init);
@@ -435,12 +499,10 @@ static void irq_sysfs_del(struct irq_desc *desc) {}
 
 #endif /* CONFIG_SYSFS */
 
-struct irq_desc *irq_to_desc(unsigned int irq)
+__unsafe struct irq_desc *irq_to_desc(unsigned int irq)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct irq_desc *__safec_nullable,
-					     mtree_load(&sparse_irqs, irq));
-	}
+	return __unsafe_forge_single(struct irq_desc *__safec_nullable,
+				     mtree_load(&sparse_irqs, irq));
 }
 #ifdef CONFIG_KVM_BOOK3S_64_HV_MODULE
 EXPORT_SYMBOL_GPL(irq_to_desc);
@@ -456,7 +518,13 @@ void irq_unlock_sparse(void)
 	mutex_unlock(&sparse_irq_lock);
 }
 
-static struct irq_desc *__safec_nullable
+__unsafe static __always_inline struct irq_desc *_Owned __safec_nullable
+alloc_desc_node(int node)
+{
+	return kzalloc_node(sizeof(struct irq_desc), GFP_KERNEL, node);
+}
+
+__unsafe static struct irq_desc *__safec_nullable
 alloc_desc(int irq, int node, unsigned int flags,
 	   const struct cpumask *__safec_nullable affinity,
 	   struct module *__safec_nullable owner)
@@ -464,7 +532,7 @@ alloc_desc(int irq, int node, unsigned int flags,
 	struct irq_desc *desc;
 	int ret;
 
-	desc = kzalloc_node(sizeof(*desc), GFP_KERNEL, node);
+	desc = alloc_desc_node(node);
 	if (!desc)
 		return NULL;
 
@@ -477,18 +545,24 @@ alloc_desc(int irq, int node, unsigned int flags,
 	return desc;
 }
 
-static void irq_kobj_release(struct kobject *kobj)
+__unsafe static void irq_kobj_release(struct kobject *kobj)
 {
-	struct irq_desc *desc = container_of(kobj, struct irq_desc, kobj);
+	struct irq_desc *desc = kobj_to_irq_desc(kobj);
 
 	free_masks(desc);
-	free_percpu(desc->kstat_irqs);
+	irq_desc_free_kstat(desc);
 	kfree(desc);
+}
+
+__unsafe static __always_inline struct irq_desc *
+rcu_to_irq_desc(struct rcu_head *rhp)
+{
+	return container_of(rhp, struct irq_desc, rcu);
 }
 
 static void delayed_free_desc(struct rcu_head *rhp)
 {
-	struct irq_desc *desc = container_of(rhp, struct irq_desc, rcu);
+	struct irq_desc *desc = rcu_to_irq_desc(rhp);
 
 	kobject_put(&desc->kobj);
 }
@@ -504,7 +578,7 @@ void irq_desc_free_rcu(struct irq_desc *desc)
 	call_rcu(&desc->rcu, delayed_free_desc);
 }
 
-static void free_desc(unsigned int irq)
+__unsafe static void free_desc(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
 
@@ -525,11 +599,25 @@ static void free_desc(unsigned int irq)
 	irq_desc_put_ref(desc);
 }
 
+__unsafe static __always_inline bool
+alloc_and_register_desc(int irq, int node, unsigned int flags,
+			const struct cpumask *__safec_nullable affinity,
+			struct module *__safec_nullable owner)
+{
+	struct irq_desc *desc = alloc_desc(irq, node, flags, affinity, owner);
+
+	if (!desc)
+		return false;
+	irq_insert_desc(irq, desc);
+	irq_sysfs_add(irq, desc);
+	irq_add_debugfs_entry(irq, desc);
+	return true;
+}
+
 static int alloc_descs(unsigned int start, unsigned int cnt, int node,
 		       const struct irq_affinity_desc *__safec_counted_by_or_null(cnt) __safec_nullable affinity,
 		       struct module *__safec_nullable owner)
 {
-	struct irq_desc *desc;
 	int i;
 
 	/* Validate affinity mask(s) */
@@ -554,12 +642,8 @@ static int alloc_descs(unsigned int start, unsigned int cnt, int node,
 			node = cpu_to_node(cpumask_first(mask));
 		}
 
-		desc = alloc_desc(start + i, node, flags, mask, owner);
-		if (!desc)
+		if (!alloc_and_register_desc(start + i, node, flags, mask, owner))
 			goto err;
-		irq_insert_desc(start + i, desc);
-		irq_sysfs_add(start + i, desc);
-		irq_add_debugfs_entry(start + i, desc);
 	}
 	return start;
 
@@ -640,7 +724,7 @@ int __init early_irq_init(void)
 __free_desc_res:
 	while (--i >= 0) {
 		free_masks(irq_desc + i);
-		free_percpu(irq_desc[i].kstat_irqs);
+		irq_desc_free_kstat(irq_desc + i);
 	}
 
 	return ret;
@@ -652,13 +736,15 @@ struct irq_desc *irq_to_desc(unsigned int irq)
 }
 EXPORT_SYMBOL(irq_to_desc);
 
-static void free_desc(unsigned int irq)
+__unsafe static void free_desc(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
+	unsigned long flags;
 	int cpu;
 
-	scoped_guard(raw_spinlock_irqsave, &desc->lock)
-		desc_set_defaults(irq, desc, irq_desc_get_node(desc), NULL, NULL);
+	raw_spin_lock_irqsave(&desc->lock, flags);
+	desc_set_defaults(irq, desc, irq_desc_get_node(desc), NULL, NULL);
+	raw_spin_unlock_irqrestore(&desc->lock, flags);
 
 	for_each_possible_cpu(cpu)
 		*per_cpu_ptr(desc->kstat_irqs, cpu) = (struct irqstat) { };
@@ -688,8 +774,9 @@ static inline bool irq_expand_nr_irqs(unsigned int nr)
 
 void irq_mark_irq(unsigned int irq)
 {
-	guard(mutex)(&sparse_irq_lock);
+	mutex_lock(&sparse_irq_lock);
 	irq_insert_desc(irq, irq_desc + irq);
+	mutex_unlock(&sparse_irq_lock);
 }
 
 #endif /* !CONFIG_SPARSE_IRQ */
@@ -718,9 +805,14 @@ int handle_irq_desc(struct irq_desc *desc)
  * 		This function must be called from an IRQ context with irq regs
  * 		initialized.
   */
-int generic_handle_irq(unsigned int irq)
+__unsafe static __always_inline int __generic_handle_irq(unsigned int irq)
 {
 	return handle_irq_desc(irq_to_desc(irq));
+}
+
+int generic_handle_irq(unsigned int irq)
+{
+	return __generic_handle_irq(irq);
 }
 EXPORT_SYMBOL_GPL(generic_handle_irq);
 
@@ -741,7 +833,7 @@ int generic_handle_irq_safe(unsigned int irq)
 	int ret;
 
 	local_irq_save(flags);
-	ret = handle_irq_desc(irq_to_desc(irq));
+	ret = __generic_handle_irq(irq);
 	local_irq_restore(flags);
 	return ret;
 }
@@ -807,21 +899,40 @@ int generic_handle_domain_nmi(struct irq_domain *domain, irq_hw_number_t hwirq)
 }
 
 #ifdef CONFIG_SMP
+__unsafe static __always_inline void
+irq_desc_pre_redirect(struct irq_desc *desc)
+{
+	if (desc->irq_data.chip && desc->irq_data.chip->irq_pre_redirect)
+		desc->irq_data.chip->irq_pre_redirect(&desc->irq_data);
+}
+
+__unsafe static __always_inline bool irq_desc_has_redirect_action(struct irq_desc *desc)
+{
+	return desc->action != NULL;
+}
+
 static bool demux_redirect_remote(struct irq_desc *desc)
 {
-	guard(raw_spinlock)(&desc->lock);
-	const struct cpumask *m = irq_data_get_effective_affinity_mask(&desc->irq_data);
-	unsigned int target_cpu = READ_ONCE(desc->redirect.target_cpu);
+	const struct cpumask *m;
+	unsigned int target_cpu;
+	bool ret = true;
 
-	if (desc->irq_data.chip->irq_pre_redirect)
-		desc->irq_data.chip->irq_pre_redirect(&desc->irq_data);
+	raw_spin_lock(&desc->lock);
+	__unsafe {
+		target_cpu = READ_ONCE(desc->redirect.target_cpu);
+	}
+	irq_desc_pre_redirect(desc);
+
+	m = irq_data_get_effective_affinity_mask(&desc->irq_data);
 
 	/*
 	 * If the interrupt handler is already running on a CPU that's included
 	 * in the interrupt's affinity mask, redirection is not necessary.
 	 */
-	if (cpumask_test_cpu(smp_processor_id(), m))
-		return false;
+	if (cpumask_test_cpu(smp_processor_id(), m)) {
+		ret = false;
+		goto out_unlock;
+	}
 
 	/*
 	 * The desc->action check protects against IRQ shutdown: __free_irq() sets
@@ -848,10 +959,12 @@ static bool demux_redirect_remote(struct irq_desc *desc)
 	 *     calls irq_do_set_affinity() during IRQ migration. So, target_cpu
 	 *     no longer points to the dying CPU in this case.
 	 */
-	if (desc->action)
+	if (irq_desc_has_redirect_action(desc))
 		irq_work_queue_on(&desc->redirect.work, target_cpu);
 
-	return true;
+out_unlock:
+	raw_spin_unlock(&desc->lock);
+	return ret;
 }
 #else /* CONFIG_SMP */
 static bool demux_redirect_remote(struct irq_desc *desc)
@@ -898,9 +1011,10 @@ void irq_free_descs(unsigned int from, unsigned int cnt)
 	if (from >= total_nr_irqs || (from + cnt) > total_nr_irqs)
 		return;
 
-	guard(mutex)(&sparse_irq_lock);
+	mutex_lock(&sparse_irq_lock);
 	for (i = 0; i < cnt; i++)
 		free_desc(from + i);
+	mutex_unlock(&sparse_irq_lock);
 }
 EXPORT_SYMBOL_GPL(irq_free_descs);
 
@@ -917,6 +1031,24 @@ EXPORT_SYMBOL_GPL(irq_free_descs);
  *
  * Returns the first irq number or error code
  */
+__unsafe static __always_inline int
+irq_alloc_descs_at(int start, unsigned int cnt, int node,
+		   const struct irq_affinity_desc *__safec_nullable affinity,
+		   struct module *__safec_nullable owner)
+{
+#ifdef __SAFE_C__
+	const struct irq_affinity_desc *__bidi_indexable __safec_nullable aff = NULL;
+
+	if (affinity)
+		aff = __unsafe_forge_bidi_indexable(
+			const struct irq_affinity_desc *, affinity,
+			(size_t)cnt * sizeof(*affinity));
+	return alloc_descs(start, cnt, node, aff, owner);
+#else
+	return alloc_descs(start, cnt, node, affinity, owner);
+#endif
+}
+
 int __ref __irq_alloc_descs(int irq, unsigned int from, unsigned int cnt, int node,
 			    struct module *owner, const struct irq_affinity_desc *affinity)
 {
@@ -938,35 +1070,34 @@ int __ref __irq_alloc_descs(int irq, unsigned int from, unsigned int cnt, int no
 		from = arch_dynirq_lower_bound(from);
 	}
 
-	guard(mutex)(&sparse_irq_lock);
+	mutex_lock(&sparse_irq_lock);
 
 	start = irq_find_free_area(from, cnt);
-	if (irq >=0 && start != irq)
-		return -EEXIST;
+	if (irq >= 0 && start != irq) {
+		start = -EEXIST;
+		goto out_unlock;
+	}
 
 	if (start + cnt > total_nr_irqs) {
-		if (!irq_expand_nr_irqs(start + cnt))
-			return -ENOMEM;
-	}
-#ifdef __SAFE_C__
-	{
-		const struct irq_affinity_desc *__bidi_indexable __safec_nullable aff = NULL;
-
-		if (affinity) {
-			__unsafe {
-				aff = __unsafe_forge_bidi_indexable(
-					const struct irq_affinity_desc *,
-					affinity,
-					(size_t)cnt * sizeof(*affinity));
-			}
+		if (!irq_expand_nr_irqs(start + cnt)) {
+			start = -ENOMEM;
+			goto out_unlock;
 		}
-		return alloc_descs(start, cnt, node, aff, owner);
 	}
-#else
-	return alloc_descs(start, cnt, node, affinity, owner);
-#endif
+
+	start = irq_alloc_descs_at(start, cnt, node, affinity, owner);
+out_unlock:
+	mutex_unlock(&sparse_irq_lock);
+	return start;
 }
 EXPORT_SYMBOL_GPL(__irq_alloc_descs);
+
+__unsafe static __always_inline unsigned int __irq_get_next_irq_rcu(unsigned int offset)
+{
+	struct irq_desc *desc = irq_find_desc_at_or_after(offset);
+
+	return desc ? irq_desc_get_irq(desc) : total_nr_irqs;
+}
 
 /**
  * irq_get_next_irq - get next allocated irq number
@@ -976,14 +1107,15 @@ EXPORT_SYMBOL_GPL(__irq_alloc_descs);
  */
 unsigned int irq_get_next_irq(unsigned int offset)
 {
-	struct irq_desc *desc;
+	unsigned int next;
 
-	guard(rcu)();
-	desc = irq_find_desc_at_or_after(offset);
-	return desc ? irq_desc_get_irq(desc) : total_nr_irqs;
+	rcu_read_lock();
+	next = __irq_get_next_irq_rcu(offset);
+	rcu_read_unlock();
+	return next;
 }
 
-struct irq_desc *__safec_nullable
+__unsafe struct irq_desc *__safec_nullable
 __irq_get_desc_lock(unsigned int irq, unsigned long *flags, bool bus,
 		    unsigned int check)
 {
@@ -1016,25 +1148,43 @@ void __irq_put_desc_unlock(struct irq_desc *desc, unsigned long flags, bool bus)
 		chip_bus_sync_unlock(desc);
 }
 
-int irq_set_percpu_devid(unsigned int irq)
+__unsafe static __always_inline int __irq_set_percpu_devid(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
+	typeof(desc->percpu_enabled) enabled;
 
 	if (!desc || desc->percpu_enabled)
 		return -EINVAL;
 
-	desc->percpu_enabled = kzalloc_obj(*desc->percpu_enabled);
-
-	if (!desc->percpu_enabled)
+	enabled = kzalloc_obj(*desc->percpu_enabled);
+	if (!enabled)
 		return -ENOMEM;
+	desc->percpu_enabled = enabled;
 
 	irq_set_percpu_devid_flags(irq);
 	return 0;
 }
 
-void kstat_incr_irq_this_cpu(unsigned int irq)
+int irq_set_percpu_devid(unsigned int irq)
+{
+	return __irq_set_percpu_devid(irq);
+}
+
+__unsafe static __always_inline void __kstat_incr_irq_this_cpu(unsigned int irq)
 {
 	kstat_incr_irqs_this_cpu(irq_to_desc(irq));
+}
+
+void kstat_incr_irq_this_cpu(unsigned int irq)
+{
+	__kstat_incr_irq_this_cpu(irq);
+}
+
+__unsafe static __always_inline unsigned int __kstat_irqs_cpu(unsigned int irq, int cpu)
+{
+	struct irq_desc *desc = irq_to_desc(irq);
+
+	return desc ? irq_desc_kstat_cpu(desc, cpu) : 0;
 }
 
 /**
@@ -1048,9 +1198,13 @@ void kstat_incr_irq_this_cpu(unsigned int irq)
  */
 unsigned int kstat_irqs_cpu(unsigned int irq, int cpu)
 {
-	struct irq_desc *desc = irq_to_desc(irq);
+	return __kstat_irqs_cpu(irq, cpu);
+}
 
-	return desc ? irq_desc_kstat_cpu(desc, cpu) : 0;
+__unsafe static __always_inline unsigned int
+kstat_irqs_desc_cnt(struct irq_desc *desc, int cpu)
+{
+	return data_race(per_cpu(desc->kstat_irqs->cnt, cpu));
 }
 
 static unsigned int kstat_irqs_desc(struct irq_desc *desc, const struct cpumask *cpumask)
@@ -1065,12 +1219,12 @@ static unsigned int kstat_irqs_desc(struct irq_desc *desc, const struct cpumask 
 
 	if (desc->kstat_irqs) {
 		for_each_cpu(cpu, cpumask)
-			sum += data_race(per_cpu(desc->kstat_irqs->cnt, cpu));
+			sum += kstat_irqs_desc_cnt(desc, cpu);
 	}
 	return sum;
 }
 
-static unsigned int kstat_irqs(unsigned int irq)
+__unsafe static __always_inline unsigned int __kstat_irqs(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
 
@@ -1079,24 +1233,41 @@ static unsigned int kstat_irqs(unsigned int irq)
 	return kstat_irqs_desc(desc, cpu_possible_mask);
 }
 
+static unsigned int kstat_irqs(unsigned int irq)
+{
+	return __kstat_irqs(irq);
+}
+
 #ifdef CONFIG_GENERIC_IRQ_STAT_SNAPSHOT
 
-void kstat_snapshot_irqs(void)
+__unsafe static __always_inline void kstat_snapshot_irq(unsigned int irq)
 {
-	struct irq_desc *desc;
-	unsigned int irq;
+	struct irq_desc *desc = irq_to_desc(irq);
 
-	for_each_irq_desc(irq, desc)
+	if (desc)
 		this_cpu_write(desc->kstat_irqs->ref, this_cpu_read(desc->kstat_irqs->cnt));
 }
 
-unsigned int kstat_get_irq_since_snapshot(unsigned int irq)
+void kstat_snapshot_irqs(void)
+{
+	unsigned int irq, nr_irqs = irq_get_nr_irqs();
+
+	for (irq = 0; irq < nr_irqs; irq++)
+		kstat_snapshot_irq(irq);
+}
+
+__unsafe static __always_inline unsigned int __kstat_get_irq_since_snapshot(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
 
 	if (!desc)
 		return 0;
 	return this_cpu_read(desc->kstat_irqs->cnt) - this_cpu_read(desc->kstat_irqs->ref);
+}
+
+unsigned int kstat_get_irq_since_snapshot(unsigned int irq)
+{
+	return __kstat_get_irq_since_snapshot(irq);
 }
 
 #endif
@@ -1122,8 +1293,9 @@ unsigned int kstat_irqs_usr(unsigned int irq)
 }
 
 #ifdef CONFIG_LOCKDEP
-void __irq_set_lockdep_class(unsigned int irq, struct lock_class_key *lock_class,
-			     struct lock_class_key *request_class)
+__unsafe static __always_inline void
+____irq_set_lockdep_class(unsigned int irq, struct lock_class_key *lock_class,
+			  struct lock_class_key *request_class)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
 
@@ -1131,6 +1303,12 @@ void __irq_set_lockdep_class(unsigned int irq, struct lock_class_key *lock_class
 		lockdep_set_class(&desc->lock, lock_class);
 		lockdep_set_class(&desc->request_mutex, request_class);
 	}
+}
+
+void __irq_set_lockdep_class(unsigned int irq, struct lock_class_key *lock_class,
+			     struct lock_class_key *request_class)
+{
+	____irq_set_lockdep_class(irq, lock_class, request_class);
 }
 EXPORT_SYMBOL_GPL(__irq_set_lockdep_class);
 #endif

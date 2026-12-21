@@ -1263,22 +1263,32 @@ out:
 	return retval;
 }
 
-static void set_special_pids(struct pid **pids, struct pid *pid)
+struct pids_box {
+	struct pid *_Unchecked entries[PIDTYPE_MAX];
+};
+
+static void set_special_pids(struct pids_box *pids, struct pid *pid)
 {
 	struct task_struct *curr = current->group_leader;
 
-	if (task_session(curr) != pid)
-		change_pid(pids, curr, PIDTYPE_SID, pid);
+	if (task_session(curr) != pid) {
+		__unsafe {
+			change_pid(pids->entries, curr, PIDTYPE_SID, pid);
+		}
+	}
 
-	if (task_pgrp(curr) != pid)
-		change_pid(pids, curr, PIDTYPE_PGID, pid);
+	if (task_pgrp(curr) != pid) {
+		__unsafe {
+			change_pid(pids->entries, curr, PIDTYPE_PGID, pid);
+		}
+	}
 }
 
 int ksys_setsid(void)
 {
 	struct task_struct *group_leader = current->group_leader;
 	struct pid *sid = task_pid(group_leader);
-	struct pid *pids[PIDTYPE_MAX] = { 0 };
+	struct pids_box pids = { 0 };
 	pid_t session = pid_vnr(sid);
 	int err = -EPERM;
 
@@ -1294,14 +1304,16 @@ int ksys_setsid(void)
 		goto out;
 
 	group_leader->signal->leader = 1;
-	set_special_pids(pids, sid);
+	set_special_pids(&pids, sid);
 
 	proc_clear_tty(group_leader);
 
 	err = session;
 out:
 	write_unlock_irq(&tasklist_lock);
-	free_pids(pids);
+	__unsafe {
+		free_pids(pids.entries);
+	}
 	if (err > 0) {
 		proc_sid_connector(group_leader);
 		sched_autogroup_create_attach(group_leader);
@@ -2222,11 +2234,6 @@ __unsafe static inline int __user *sys_uint_ptr(unsigned long addr)
 	return __unsafe_forge_single(int __user *, addr);
 }
 
-__unsafe static inline int __user * __user *sys_uint_pptr(unsigned long addr)
-{
-	return __unsafe_forge_single(int __user * __user *, addr);
-}
-
 __unsafe static inline unsigned long __user *sys_uulong_ptr(unsigned long addr)
 {
 	return __unsafe_forge_single(unsigned long __user *, addr);
@@ -2430,12 +2437,15 @@ out:
 }
 
 #ifdef CONFIG_CHECKPOINT_RESTORE
-static int prctl_get_tid_address(struct task_struct *me, int __user * __user *tid_addr)
+__unsafe static int prctl_get_tid_address(struct task_struct *me, unsigned long addr)
 {
+	int __user * __user *tid_addr =
+		__unsafe_forge_single(int __user * __user *, addr);
+
 	return put_user(me->clear_child_tid, tid_addr);
 }
 #else
-static int prctl_get_tid_address(struct task_struct *me, int __user * __user *tid_addr)
+static int prctl_get_tid_address(struct task_struct *me, unsigned long addr)
 {
 	return -EINVAL;
 }
@@ -2835,7 +2845,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		error = prctl_set_mm(arg2, arg3, arg4, arg5);
 		break;
 	case PR_GET_TID_ADDRESS:
-		error = prctl_get_tid_address(me, sys_uint_pptr(arg2));
+		error = prctl_get_tid_address(me, arg2);
 		break;
 	case PR_SET_CHILD_SUBREAPER:
 		me->signal->is_child_subreaper = !!arg2;

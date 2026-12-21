@@ -17,9 +17,9 @@ struct cpumap {
 	bool			online;
 	unsigned int		map_longs;
 	unsigned int		alloc_longs;
-	unsigned long		*__safec_counted_by(map_longs) managed_map;
+	unsigned long		*_Unchecked __safec_counted_by(map_longs) managed_map;
 #ifdef __SAFE_C__
-	unsigned long		*__safec_counted_by(alloc_longs) alloc_map;
+	unsigned long		*_Unchecked __safec_counted_by(alloc_longs) alloc_map;
 #else
 	unsigned long		alloc_map[] __counted_by(alloc_longs);
 #endif
@@ -35,28 +35,150 @@ struct irq_matrix {
 	unsigned int		systembits_inalloc;
 	unsigned int		total_allocated;
 	unsigned int		online_maps;
-	struct cpumap __percpu	*maps;
+	struct cpumap __percpu	*_Unchecked maps;
 	unsigned int		map_longs;
 	unsigned int		scratch_longs;
-	unsigned long		*__safec_counted_by(map_longs) system_map;
+	unsigned long		*_Unchecked __safec_counted_by(map_longs) system_map;
 	unsigned long		scratch_map[] __counted_by(scratch_longs);
 };
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/irq_matrix.h>
 
-/**
- * irq_alloc_matrix - Allocate a irq_matrix structure and initialize it
- * @matrix_bits:	Number of matrix bits
- * @alloc_start:	From which bit the allocation search starts
- * @alloc_end:		At which bit the allocation search ends, i.e first
- *			invalid bit
- */
-__init struct irq_matrix *irq_alloc_matrix(unsigned int matrix_bits,
-					   unsigned int alloc_start,
-					   unsigned int alloc_end)
+__unsafe static __always_inline struct cpumap *
+matrix_cpumap(struct irq_matrix *m, unsigned int cpu)
 {
-	unsigned int cpu, matrix_size = BITS_TO_LONGS(matrix_bits);
+	return per_cpu_ptr(m->maps, cpu);
+}
+
+__unsafe static __always_inline struct cpumap *
+matrix_this_cpumap(struct irq_matrix *m)
+{
+	return this_cpu_ptr(m->maps);
+}
+
+__unsafe static __always_inline void matrix_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+static __always_inline unsigned int
+matrix_find_area(struct irq_matrix *m, unsigned int cpu, unsigned int num,
+		 bool managed)
+{
+	struct cpumap *cm = matrix_cpumap(m, cpu);
+	unsigned int area, start = m->alloc_start;
+	unsigned int end = m->alloc_end;
+
+	__unsafe {
+		bitmap_or(m->scratch_map, cm->managed_map, m->system_map, end);
+		bitmap_or(m->scratch_map, m->scratch_map, cm->alloc_map, end);
+		area = bitmap_find_next_zero_area(m->scratch_map, end, start, num, 0);
+		if (area >= end)
+			return area;
+		if (managed)
+			bitmap_set(cm->managed_map, area, num);
+		else
+			bitmap_set(cm->alloc_map, area, num);
+	}
+	return area;
+}
+
+static __always_inline unsigned int
+matrix_find_managed_bit(struct irq_matrix *m, unsigned int cpu,
+			unsigned int end)
+{
+	struct cpumap *cm = matrix_cpumap(m, cpu);
+
+	__unsafe {
+		bitmap_andnot(m->scratch_map, cm->managed_map, cm->alloc_map, end);
+		return find_first_bit(m->scratch_map, end);
+	}
+}
+
+static __always_inline void matrix_set_sys_bit(struct irq_matrix *m,
+					       unsigned int bit)
+{
+	__unsafe {
+		set_bit(bit, m->system_map);
+	}
+}
+
+static __always_inline void matrix_clear_managed_bit(struct cpumap *cm,
+						     unsigned int bit)
+{
+	__unsafe {
+		clear_bit(bit, cm->managed_map);
+	}
+}
+
+static __always_inline bool matrix_test_set_alloc(struct cpumap *cm,
+						  unsigned int bit)
+{
+	__unsafe {
+		return test_and_set_bit(bit, cm->alloc_map);
+	}
+}
+
+static __always_inline bool matrix_test_clr_alloc(struct cpumap *cm,
+						  unsigned int bit)
+{
+	__unsafe {
+		return test_and_clear_bit(bit, cm->alloc_map);
+	}
+}
+
+__unsafe static __always_inline void
+matrix_trace_reserve_managed(unsigned int bit, unsigned int cpu,
+			     const struct irq_matrix *m, const struct cpumap *cm)
+{
+	trace_irq_matrix_reserve_managed(bit, cpu, (struct irq_matrix *)m,
+					 (struct cpumap *)cm);
+}
+
+__unsafe static __always_inline void
+matrix_trace_remove_managed(unsigned int bit, unsigned int cpu,
+			    const struct irq_matrix *m, const struct cpumap *cm)
+{
+	trace_irq_matrix_remove_managed(bit, cpu, (struct irq_matrix *)m,
+					(struct cpumap *)cm);
+}
+
+__unsafe static __always_inline void
+matrix_trace_alloc_managed(unsigned int bit, unsigned int cpu,
+			   const struct irq_matrix *m, const struct cpumap *cm)
+{
+	trace_irq_matrix_alloc_managed(bit, cpu, (struct irq_matrix *)m,
+				       (struct cpumap *)cm);
+}
+
+__unsafe static __always_inline void
+matrix_trace_assign(unsigned int bit, unsigned int cpu,
+		    const struct irq_matrix *m, const struct cpumap *cm)
+{
+	trace_irq_matrix_assign(bit, cpu, (struct irq_matrix *)m,
+				(struct cpumap *)cm);
+}
+
+__unsafe static __always_inline void
+matrix_trace_alloc(unsigned int bit, unsigned int cpu,
+		   const struct irq_matrix *m, const struct cpumap *cm)
+{
+	trace_irq_matrix_alloc(bit, cpu, (struct irq_matrix *)m,
+			       (struct cpumap *)cm);
+}
+
+__unsafe static __always_inline void
+matrix_trace_free(unsigned int bit, unsigned int cpu,
+		  const struct irq_matrix *m, const struct cpumap *cm)
+{
+	trace_irq_matrix_free(bit, cpu, (struct irq_matrix *)m,
+			      (struct cpumap *)cm);
+}
+
+__unsafe static __always_inline struct irq_matrix *__safec_nullable
+matrix_alloc_mem(unsigned int matrix_size)
+{
 	struct irq_matrix *m;
 
 	m = kzalloc_flex(*m, scratch_map, matrix_size * 2);
@@ -68,56 +190,69 @@ __init struct irq_matrix *irq_alloc_matrix(unsigned int matrix_bits,
 #endif
 	m->map_longs = matrix_size;
 	m->system_map = &m->scratch_map[matrix_size];
-
-	m->matrix_bits = matrix_bits;
-	m->alloc_start = alloc_start;
-	m->alloc_end = alloc_end;
-	m->alloc_size = alloc_end - alloc_start;
 #ifdef __SAFE_C__
-	{
-		struct cpumap __percpu *__safec_nullable maps =
-			__alloc_percpu(ALIGN(sizeof(*m->maps), sizeof(unsigned long)) +
-				       (size_t)(matrix_size * 2) * sizeof(unsigned long),
-				       __alignof__(*m->maps));
-
-		if (!maps) {
-			kfree(m);
-			return NULL;
-		}
-		m->maps = maps;
-	}
+	m->maps = __alloc_percpu(ALIGN(sizeof(*m->maps), sizeof(unsigned long)) +
+				 (size_t)(matrix_size * 2) * sizeof(unsigned long),
+				 __alignof__(*m->maps));
 #else
 	m->maps = __alloc_percpu(struct_size(m->maps, alloc_map, matrix_size * 2),
 				 __alignof__(*m->maps));
+#endif
 	if (!m->maps) {
 		kfree(m);
 		return NULL;
 	}
-#endif
+	return m;
+}
+
+__unsafe static __always_inline void matrix_init_cpumaps(struct irq_matrix *m,
+							 unsigned int matrix_size)
+{
+	unsigned int cpu;
 
 	for_each_possible_cpu(cpu) {
 		struct cpumap *cm = per_cpu_ptr(m->maps, cpu);
-
 #ifdef __SAFE_C__
-		__unsafe {
-			unsigned long *__bidi_indexable base =
-				__unsafe_forge_bidi_indexable(
-					unsigned long *,
-					(unsigned long)cm +
-					ALIGN(sizeof(*cm), sizeof(unsigned long)),
-					(size_t)(matrix_size * 2) * sizeof(unsigned long));
+		unsigned long *__bidi_indexable base =
+			__unsafe_forge_bidi_indexable(
+				unsigned long *,
+				(unsigned long)cm +
+				ALIGN(sizeof(*cm), sizeof(unsigned long)),
+				(size_t)(matrix_size * 2) * sizeof(unsigned long));
 
-			__safec_set(cm->alloc_map, cm->alloc_longs,
-				    base, matrix_size);
-			__safec_set(cm->managed_map, cm->map_longs,
-				    base + matrix_size, matrix_size);
-		}
+		__safec_set(cm->alloc_map, cm->alloc_longs, base, matrix_size);
+		__safec_set(cm->managed_map, cm->map_longs,
+			    base + matrix_size, matrix_size);
 #else
 		cm->alloc_longs = matrix_size * 2;
 		cm->map_longs = matrix_size;
 		cm->managed_map = &cm->alloc_map[matrix_size];
 #endif
 	}
+}
+
+/**
+ * irq_alloc_matrix - Allocate a irq_matrix structure and initialize it
+ * @matrix_bits:	Number of matrix bits
+ * @alloc_start:	From which bit the allocation search starts
+ * @alloc_end:		At which bit the allocation search ends, i.e first
+ *			invalid bit
+ */
+__unsafe __init struct irq_matrix *__safec_nullable
+irq_alloc_matrix(unsigned int matrix_bits, unsigned int alloc_start,
+		 unsigned int alloc_end)
+{
+	unsigned int matrix_size = BITS_TO_LONGS(matrix_bits);
+	struct irq_matrix *m = matrix_alloc_mem(matrix_size);
+
+	if (!m)
+		return NULL;
+
+	m->matrix_bits = matrix_bits;
+	m->alloc_start = alloc_start;
+	m->alloc_end = alloc_end;
+	m->alloc_size = alloc_end - alloc_start;
+	matrix_init_cpumaps(m, matrix_size);
 
 	return m;
 }
@@ -128,9 +263,9 @@ __init struct irq_matrix *irq_alloc_matrix(unsigned int matrix_bits,
  */
 void irq_matrix_online(struct irq_matrix *m)
 {
-	struct cpumap *cm = this_cpu_ptr(m->maps);
+	struct cpumap *cm = matrix_this_cpumap(m);
 
-	BUG_ON(cm->online);
+	matrix_bug_on(cm->online);
 
 	if (!cm->initialized) {
 		cm->available = m->alloc_size;
@@ -149,7 +284,7 @@ void irq_matrix_online(struct irq_matrix *m)
  */
 void irq_matrix_offline(struct irq_matrix *m)
 {
-	struct cpumap *cm = this_cpu_ptr(m->maps);
+	struct cpumap *cm = matrix_this_cpumap(m);
 
 	/* Update the global available size */
 	m->global_available -= cm->available;
@@ -158,22 +293,16 @@ void irq_matrix_offline(struct irq_matrix *m)
 	trace_irq_matrix_offline(m);
 }
 
-static unsigned int matrix_alloc_area(struct irq_matrix *m, struct cpumap *cm,
+__unsafe static __always_inline void
+matrix_remove_managed_cpu(struct irq_matrix *m, unsigned int cpu)
+{
+	irq_matrix_remove_managed(m, cpumask_of(cpu));
+}
+
+static unsigned int matrix_alloc_area(struct irq_matrix *m, unsigned int cpu,
 				      unsigned int num, bool managed)
 {
-	unsigned int area, start = m->alloc_start;
-	unsigned int end = m->alloc_end;
-
-	bitmap_or(m->scratch_map, cm->managed_map, m->system_map, end);
-	bitmap_or(m->scratch_map, m->scratch_map, cm->alloc_map, end);
-	area = bitmap_find_next_zero_area(m->scratch_map, end, start, num, 0);
-	if (area >= end)
-		return area;
-	if (managed)
-		bitmap_set(cm->managed_map, area, num);
-	else
-		bitmap_set(cm->alloc_map, area, num);
-	return area;
+	return matrix_find_area(m, cpu, num, managed);
 }
 
 /* Find the best CPU which has the lowest vector allocation count */
@@ -186,7 +315,7 @@ static unsigned int matrix_find_best_cpu(struct irq_matrix *m,
 	best_cpu = UINT_MAX;
 
 	for_each_cpu(cpu, msk) {
-		cm = per_cpu_ptr(m->maps, cpu);
+		cm = matrix_cpumap(m, cpu);
 
 		if (!cm->online || cm->available <= maxavl)
 			continue;
@@ -207,7 +336,7 @@ static unsigned int matrix_find_best_cpu_managed(struct irq_matrix *m,
 	best_cpu = UINT_MAX;
 
 	for_each_cpu(cpu, msk) {
-		cm = per_cpu_ptr(m->maps, cpu);
+		cm = matrix_cpumap(m, cpu);
 
 		if (!cm->online || cm->managed_allocated > allocated)
 			continue;
@@ -232,14 +361,15 @@ static unsigned int matrix_find_best_cpu_managed(struct irq_matrix *m,
 void irq_matrix_assign_system(struct irq_matrix *m, unsigned int bit,
 			      bool replace)
 {
-	struct cpumap *cm = this_cpu_ptr(m->maps);
+	struct cpumap *cm;
 
-	BUG_ON(bit > m->matrix_bits);
-	BUG_ON(m->online_maps > 1 || (m->online_maps && !replace));
+	matrix_bug_on(bit > m->matrix_bits);
+	matrix_bug_on(m->online_maps > 1 || (m->online_maps && !replace));
 
-	set_bit(bit, m->system_map);
+	matrix_set_sys_bit(m, bit);
+	cm = matrix_this_cpumap(m);
 	if (replace) {
-		BUG_ON(!test_and_clear_bit(bit, cm->alloc_map));
+		matrix_bug_on(!matrix_test_clr_alloc(cm, bit));
 		cm->allocated--;
 		m->total_allocated--;
 	}
@@ -263,18 +393,19 @@ int irq_matrix_reserve_managed(struct irq_matrix *m, const struct cpumask *msk)
 	unsigned int cpu, failed_cpu;
 
 	for_each_cpu(cpu, msk) {
-		struct cpumap *cm = per_cpu_ptr(m->maps, cpu);
+		struct cpumap *cm;
 		unsigned int bit;
 
-		bit = matrix_alloc_area(m, cm, 1, true);
+		bit = matrix_alloc_area(m, cpu, 1, true);
 		if (bit >= m->alloc_end)
 			goto cleanup;
+		cm = matrix_cpumap(m, cpu);
 		cm->managed++;
 		if (cm->online) {
 			cm->available--;
 			m->global_available--;
 		}
-		trace_irq_matrix_reserve_managed(bit, cpu, m, cm);
+		matrix_trace_reserve_managed(bit, cpu, m, cm);
 	}
 	return 0;
 cleanup:
@@ -282,7 +413,7 @@ cleanup:
 	for_each_cpu(cpu, msk) {
 		if (cpu == failed_cpu)
 			break;
-		irq_matrix_remove_managed(m, cpumask_of(cpu));
+		matrix_remove_managed_cpu(m, cpu);
 	}
 	return -ENOSPC;
 }
@@ -304,27 +435,25 @@ void irq_matrix_remove_managed(struct irq_matrix *m, const struct cpumask *msk)
 	unsigned int cpu;
 
 	for_each_cpu(cpu, msk) {
-		struct cpumap *cm = per_cpu_ptr(m->maps, cpu);
+		struct cpumap *cm = matrix_cpumap(m, cpu);
 		unsigned int bit, end = m->alloc_end;
 
 		if (WARN_ON_ONCE(!cm->managed))
 			continue;
 
-		/* Get managed bit which are not allocated */
-		bitmap_andnot(m->scratch_map, cm->managed_map, cm->alloc_map, end);
-
-		bit = find_first_bit(m->scratch_map, end);
+		bit = matrix_find_managed_bit(m, cpu, end);
 		if (WARN_ON_ONCE(bit >= end))
 			continue;
 
-		clear_bit(bit, cm->managed_map);
+		cm = matrix_cpumap(m, cpu);
+		matrix_clear_managed_bit(cm, bit);
 
 		cm->managed--;
 		if (cm->online) {
 			cm->available++;
 			m->global_available++;
 		}
-		trace_irq_matrix_remove_managed(bit, cpu, m, cm);
+		matrix_trace_remove_managed(bit, cpu, m, cm);
 	}
 }
 
@@ -347,19 +476,18 @@ int irq_matrix_alloc_managed(struct irq_matrix *m, const struct cpumask *msk,
 	if (cpu == UINT_MAX)
 		return -ENOSPC;
 
-	cm = per_cpu_ptr(m->maps, cpu);
 	end = m->alloc_end;
 	/* Get managed bit which are not allocated */
-	bitmap_andnot(m->scratch_map, cm->managed_map, cm->alloc_map, end);
-	bit = find_first_bit(m->scratch_map, end);
+	bit = matrix_find_managed_bit(m, cpu, end);
 	if (bit >= end)
 		return -ENOSPC;
-	set_bit(bit, cm->alloc_map);
+	cm = matrix_cpumap(m, cpu);
+	matrix_test_set_alloc(cm, bit);
 	cm->allocated++;
 	cm->managed_allocated++;
 	m->total_allocated++;
 	*mapped_cpu = cpu;
-	trace_irq_matrix_alloc_managed(bit, cpu, m, cm);
+	matrix_trace_alloc_managed(bit, cpu, m, cm);
 	return bit;
 }
 
@@ -372,17 +500,17 @@ int irq_matrix_alloc_managed(struct irq_matrix *m, const struct cpumask *msk,
  */
 void irq_matrix_assign(struct irq_matrix *m, unsigned int bit)
 {
-	struct cpumap *cm = this_cpu_ptr(m->maps);
+	struct cpumap *cm = matrix_this_cpumap(m);
 
 	if (WARN_ON_ONCE(bit < m->alloc_start || bit >= m->alloc_end))
 		return;
-	if (WARN_ON_ONCE(test_and_set_bit(bit, cm->alloc_map)))
+	if (WARN_ON_ONCE(matrix_test_set_alloc(cm, bit)))
 		return;
 	cm->allocated++;
 	m->total_allocated++;
 	cm->available--;
 	m->global_available--;
-	trace_irq_matrix_assign(bit, smp_processor_id(), m, cm);
+	matrix_trace_assign(bit, smp_processor_id(), m, cm);
 }
 
 /**
@@ -442,10 +570,10 @@ int irq_matrix_alloc(struct irq_matrix *m, const struct cpumask *msk,
 	if (cpu == UINT_MAX)
 		return -ENOSPC;
 
-	cm = per_cpu_ptr(m->maps, cpu);
-	bit = matrix_alloc_area(m, cm, 1, false);
+	bit = matrix_alloc_area(m, cpu, 1, false);
 	if (bit >= m->alloc_end)
 		return -ENOSPC;
+	cm = matrix_cpumap(m, cpu);
 	cm->allocated++;
 	cm->available--;
 	m->total_allocated++;
@@ -453,7 +581,7 @@ int irq_matrix_alloc(struct irq_matrix *m, const struct cpumask *msk,
 	if (reserved)
 		m->global_reserved--;
 	*mapped_cpu = cpu;
-	trace_irq_matrix_alloc(bit, cpu, m, cm);
+	matrix_trace_alloc(bit, cpu, m, cm);
 	return bit;
 
 }
@@ -469,12 +597,12 @@ int irq_matrix_alloc(struct irq_matrix *m, const struct cpumask *msk,
 void irq_matrix_free(struct irq_matrix *m, unsigned int cpu,
 		     unsigned int bit, bool managed)
 {
-	struct cpumap *cm = per_cpu_ptr(m->maps, cpu);
+	struct cpumap *cm = matrix_cpumap(m, cpu);
 
 	if (WARN_ON_ONCE(bit < m->alloc_start || bit >= m->alloc_end))
 		return;
 
-	if (WARN_ON_ONCE(!test_and_clear_bit(bit, cm->alloc_map)))
+	if (WARN_ON_ONCE(!matrix_test_clr_alloc(cm, bit)))
 		return;
 
 	cm->allocated--;
@@ -489,7 +617,7 @@ void irq_matrix_free(struct irq_matrix *m, unsigned int cpu,
 		if (cm->online)
 			m->global_available++;
 	}
-	trace_irq_matrix_free(bit, cpu, m, cm);
+	matrix_trace_free(bit, cpu, m, cm);
 }
 
 /**
@@ -500,7 +628,7 @@ void irq_matrix_free(struct irq_matrix *m, unsigned int cpu,
  */
 unsigned int irq_matrix_available(struct irq_matrix *m, bool cpudown)
 {
-	struct cpumap *cm = this_cpu_ptr(m->maps);
+	struct cpumap *cm = matrix_this_cpumap(m);
 
 	if (!cpudown)
 		return m->global_available;
@@ -524,21 +652,14 @@ unsigned int irq_matrix_reserved(struct irq_matrix *m)
  */
 unsigned int irq_matrix_allocated(struct irq_matrix *m)
 {
-	struct cpumap *cm = this_cpu_ptr(m->maps);
+	struct cpumap *cm = matrix_this_cpumap(m);
 
 	return cm->allocated - cm->managed_allocated;
 }
 
 #ifdef CONFIG_GENERIC_IRQ_DEBUGFS
-/**
- * irq_matrix_debug_show - Show detailed allocation information
- * @sf:		Pointer to the seq_file to print to
- * @m:		Pointer to the matrix allocator
- * @ind:	Indentation for the print format
- *
- * Note, this is a lockless snapshot.
- */
-void irq_matrix_debug_show(struct seq_file *sf, struct irq_matrix *m, int ind)
+__unsafe static __always_inline void
+matrix_seq_debug(struct seq_file *sf, struct irq_matrix *m, int ind)
 {
 	unsigned int nsys = bitmap_weight(m->system_map, m->matrix_bits);
 	int cpu;
@@ -552,7 +673,7 @@ void irq_matrix_debug_show(struct seq_file *sf, struct irq_matrix *m, int ind)
 	seq_printf(sf, "%*s| CPU | avl | man | mac | act | vectors\n", ind, " ");
 	cpus_read_lock();
 	for_each_online_cpu(cpu) {
-		struct cpumap *cm = per_cpu_ptr(m->maps, cpu);
+		struct cpumap *cm = matrix_cpumap(m, cpu);
 
 		seq_printf(sf, "%*s %4d  %4u  %4u  %4u %4u  %*pbl\n", ind, " ",
 			   cpu, cm->available, cm->managed,
@@ -560,5 +681,18 @@ void irq_matrix_debug_show(struct seq_file *sf, struct irq_matrix *m, int ind)
 			   m->matrix_bits, cm->alloc_map);
 	}
 	cpus_read_unlock();
+}
+
+/**
+ * irq_matrix_debug_show - Show detailed allocation information
+ * @sf:		Pointer to the seq_file to print to
+ * @m:		Pointer to the matrix allocator
+ * @ind:	Indentation for the print format
+ *
+ * Note, this is a lockless snapshot.
+ */
+void irq_matrix_debug_show(struct seq_file *sf, struct irq_matrix *m, int ind)
+{
+	matrix_seq_debug(sf, m, ind);
 }
 #endif

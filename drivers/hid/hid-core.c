@@ -60,7 +60,7 @@ static inline unsigned int *hid_parser_stack(const struct hid_parser *parser)
 
 #define DRIVER_DESC "HID core driver"
 
-static int hid_ignore_special_drivers = 0;
+__unsafe static int hid_ignore_special_drivers = 0;
 module_param_named(ignore_special_drivers, hid_ignore_special_drivers, int, 0600);
 MODULE_PARM_DESC(ignore_special_drivers, "Ignore any special drivers and handle all devices by generic driver");
 
@@ -112,8 +112,12 @@ struct hid_report *hid_register_report(struct hid_device *device,
 
 	if (id >= HID_MAX_IDS)
 		__unsafe { return NULL; }
-	if (report_enum->report_id_hash[id])
-		return report_enum->report_id_hash[id];
+	{
+		struct hid_report *__safec_nullable existing =
+			report_enum->report_id_hash[id];
+		if (existing)
+			return existing;
+	}
 
 	report = kzalloc_obj(struct hid_report);
 	if (!report)
@@ -1024,7 +1028,7 @@ static int hid_scan_report(struct hid_device *hid)
 		hid_parser_reserved
 	};
 
-	struct hid_parser *parser __free(vfree) = vzalloc(sizeof(*parser));
+	struct hid_parser *parser = vzalloc(sizeof(*parser));
 	if (!parser)
 		return -ENOMEM;
 
@@ -1081,6 +1085,7 @@ static int hid_scan_report(struct hid_device *hid)
 	}
 
 	kfree(parser->collection_stack);
+	vfree(parser);
 	return 0;
 }
 
@@ -1357,7 +1362,7 @@ static int hid_parse_collections(struct hid_device *device)
 		hid_parser_reserved
 	};
 
-	struct hid_parser *parser __free(vfree) = vzalloc(sizeof(*parser));
+	struct hid_parser *parser = vzalloc(sizeof(*parser));
 	if (!parser)
 		return -ENOMEM;
 
@@ -1365,8 +1370,10 @@ static int hid_parse_collections(struct hid_device *device)
 
 	device->collection = kzalloc_objs(*device->collection,
 					  HID_DEFAULT_NUM_COLLECTIONS);
-	if (!device->collection)
+	if (!device->collection) {
+		vfree(parser);
 		return -ENOMEM;
+	}
 
 	device->collection_size = HID_DEFAULT_NUM_COLLECTIONS;
 	{
@@ -1431,6 +1438,7 @@ static int hid_parse_collections(struct hid_device *device)
 
 out:
 	kfree(parser->collection_stack);
+	vfree(parser);
 	return ret;
 }
 
@@ -1468,7 +1476,7 @@ int hid_open_report(struct hid_device *device)
 		 * on a copy of our report descriptor so it can
 		 * change it.
 		 */
-		u8 *buf __free(kfree) = kmemdup(start, size, GFP_KERNEL);
+		u8 *buf = kmemdup(start, size, GFP_KERNEL);
 
 		if (!buf)
 			return -ENOMEM;
@@ -1481,6 +1489,7 @@ int hid_open_report(struct hid_device *device)
 		 * needs to be cleaned up or not at the end.
 		 */
 		start = kmemdup(start, size, GFP_KERNEL);
+		kfree(buf);
 		if (!start)
 			return -ENOMEM;
 	}
@@ -2171,7 +2180,7 @@ struct hid_field *hid_find_field(struct hid_device *hdev, unsigned int report_ty
 }
 EXPORT_SYMBOL_GPL(hid_find_field);
 
-static struct hid_report *hid_get_report(struct hid_report_enum *report_enum,
+static struct hid_report *__safec_nullable hid_get_report(struct hid_report_enum *report_enum,
 		const u8 *data)
 {
 	struct hid_report *report;
@@ -2199,7 +2208,7 @@ int __hid_request(struct hid_device *hid, struct hid_report *report,
 	int ret;
 	u32 len;
 
-	u8 *buf __free(kfree) = hid_alloc_report_buf(report, GFP_KERNEL);
+	u8 *buf = hid_alloc_report_buf(report, GFP_KERNEL);
 	if (!buf)
 		return -ENOMEM;
 
@@ -2218,12 +2227,14 @@ int __hid_request(struct hid_device *hid, struct hid_report *report,
 	ret = hid_hw_raw_request(hid, report->id, buf, len, report->type, reqtype);
 	if (ret < 0) {
 		dbg_hid("unable to complete request: %d\n", ret);
+		kfree(buf);
 		return ret;
 	}
 
 	if (reqtype == HID_REQ_GET_REPORT)
 		hid_input_report(hid, report->type, buf, ret, 0);
 
+	kfree(buf);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(__hid_request);
@@ -2479,10 +2490,12 @@ report_descriptor_read(struct file *filp, struct kobject *kobj,
 	struct device *dev = kobj_to_dev(kobj);
 	struct hid_device *hdev = to_hid_device(dev);
 
-	guard(device)(dev);
+	device_lock(dev);
 
-	if (off >= hdev->rsize)
+	if (off >= hdev->rsize) {
+		device_unlock(dev);
 		return 0;
+	}
 
 	if (off + count > hdev->rsize)
 		count = hdev->rsize - off;
@@ -2492,6 +2505,7 @@ report_descriptor_read(struct file *filp, struct kobject *kobj,
 		       hid_rdesc_bytes(hdev->rdesc, hdev->rsize) + off, count);
 	}
 
+	device_unlock(dev);
 	return count;
 }
 
@@ -2922,20 +2936,23 @@ static ssize_t new_id_store(struct device_driver *drv, const char *buf,
 
 	return ret ? : count;
 }
-static DRIVER_ATTR_WO(new_id);
+__unsafe static DRIVER_ATTR_WO(new_id);
 
-static struct attribute *hid_drv_attrs[] = {
-	&driver_attr_new_id.attr,
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} hid_drv_attrs_box = {
+	.attrs = {
+		&driver_attr_new_id.attr,
+		NULL,
+	}
+};
+static const struct attribute_group hid_drv_group = {
+	.attrs_const = hid_drv_attrs_box.attrs,
+};
+static const struct attribute_group *const hid_drv_groups[] = {
+	&hid_drv_group,
 	NULL,
 };
-#ifdef __SAFE_C__
-static const struct attribute_group hid_drv_group = {
-	.attrs = hid_drv_attrs,
-};
-__ATTRIBUTE_GROUPS(hid_drv);
-#else
-ATTRIBUTE_GROUPS(hid_drv);
-#endif
 
 static void hid_free_dynids(struct hid_driver *hdrv)
 {
@@ -3000,16 +3017,17 @@ bool hid_compare_device_paths(struct hid_device *hdev_a,
 }
 EXPORT_SYMBOL_GPL(hid_compare_device_paths);
 
-static bool hid_check_device_match(struct hid_device *hdev,
-				   struct hid_driver *hdrv,
-				   const struct hid_device_id *__safec_nullable *id)
+static const struct hid_device_id *__safec_nullable
+hid_check_device_match(struct hid_device *hdev, struct hid_driver *hdrv)
 {
-	*id = hid_match_device(hdev, hdrv);
-	if (!*id)
-		return false;
+	const struct hid_device_id *__safec_nullable id;
+
+	id = hid_match_device(hdev, hdrv);
+	if (!id)
+		return NULL;
 
 	if (hdrv->match)
-		return hdrv->match(hdev, hid_ignore_special_drivers);
+		return hdrv->match(hdev, hid_ignore_special_drivers) ? id : NULL;
 
 	/*
 	 * hid-generic implements .match(), so we must be dealing with a
@@ -3017,7 +3035,8 @@ static bool hid_check_device_match(struct hid_device *hdev,
 	 * hid_ignore_special_drivers or HID_QUIRK_IGNORE_SPECIAL_DRIVER
 	 * are set or not.
 	 */
-	return !hid_ignore_special_drivers && !(hdev->quirks & HID_QUIRK_IGNORE_SPECIAL_DRIVER);
+	return !hid_ignore_special_drivers &&
+		!(hdev->quirks & HID_QUIRK_IGNORE_SPECIAL_DRIVER) ? id : NULL;
 }
 
 static void hid_set_group(struct hid_device *hdev)
@@ -3036,11 +3055,7 @@ static void hid_set_group(struct hid_device *hdev)
 
 static int __hid_device_probe(struct hid_device *hdev, struct hid_driver *hdrv)
 {
-#ifdef __SAFE_C__
-	const struct hid_device_id *__single __safec_nullable id = NULL;
-#else
-	const struct hid_device_id *id;
-#endif
+	const struct hid_device_id *__safec_nullable id;
 	int ret;
 
 	if (!hdev->bpf_rsize) {
@@ -3070,7 +3085,8 @@ static int __hid_device_probe(struct hid_device *hdev, struct hid_driver *hdrv)
 		}
 	}
 
-	if (!hid_check_device_match(hdev, hdrv, &id) || !id)
+	id = hid_check_device_match(hdev, hdrv);
+	if (!id)
 		return -ENODEV;
 
 	__unsafe {
@@ -3166,7 +3182,7 @@ static ssize_t modalias_show(struct device *dev, struct device_attribute *a,
 	return sysfs_emit(buf, "hid:b%04Xg%04Xv%08Xp%08X\n",
 			 hdev->bus, hdev->group, hdev->vendor, hdev->product);
 }
-static DEVICE_ATTR_RO(modalias);
+__unsafe static DEVICE_ATTR_RO(modalias);
 
 /*
  * Expose this as bustype instead of bus as
@@ -3179,7 +3195,7 @@ static ssize_t bustype_show(struct device *dev, struct device_attribute *a,
 
 	return sysfs_emit(buf, "%04x\n", hdev->bus);
 }
-static DEVICE_ATTR_RO(bustype);
+__unsafe static DEVICE_ATTR_RO(bustype);
 
 #define HID_DEV_ID_ATTR(name)				\
 static ssize_t name##_show(struct device *dev,		\
@@ -3190,36 +3206,48 @@ static ssize_t name##_show(struct device *dev,		\
 							\
 	return sysfs_emit(buf, "%04x\n", hdev->name);	\
 }							\
-static DEVICE_ATTR_RO(name)
+__unsafe static DEVICE_ATTR_RO(name)
 
 HID_DEV_ID_ATTR(vendor);
 HID_DEV_ID_ATTR(product);
 HID_DEV_ID_ATTR(version);
 
-static struct attribute *hid_dev_id_attrs[] = {
-	&dev_attr_bustype.attr,
-	&dev_attr_vendor.attr,
-	&dev_attr_product.attr,
-	&dev_attr_version.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[5];
+} hid_dev_id_attrs_box = {
+	.attrs = {
+		&dev_attr_bustype.attr,
+		&dev_attr_vendor.attr,
+		&dev_attr_product.attr,
+		&dev_attr_version.attr,
+		NULL
+	}
 };
 static const struct attribute_group hid_dev_id_attr_group = {
 	.name	= "id",
-	.attrs	= hid_dev_id_attrs,
+	.attrs_const = hid_dev_id_attrs_box.attrs,
 };
-static struct attribute *hid_dev_attrs[] = {
-	&dev_attr_modalias.attr,
-	NULL,
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} hid_dev_attrs_box = {
+	.attrs = {
+		&dev_attr_modalias.attr,
+		NULL,
+	}
 };
-static const struct bin_attribute *hid_dev_bin_attrs[] = {
-	&bin_attr_report_descriptor,
-	NULL
+static const struct {
+	const struct bin_attribute *_Unchecked attrs[2];
+} hid_dev_bin_attrs_box = {
+	.attrs = {
+		&bin_attr_report_descriptor,
+		NULL
+	}
 };
 static const struct attribute_group hid_dev_group = {
-	.attrs = hid_dev_attrs,
-	.bin_attrs = hid_dev_bin_attrs,
+	.attrs_const = hid_dev_attrs_box.attrs,
+	.bin_attrs = hid_dev_bin_attrs_box.attrs,
 };
-static const struct attribute_group *hid_dev_groups[] = {
+static const struct attribute_group *const hid_dev_groups[] = {
 	&hid_dev_group,
 	&hid_dev_id_attr_group,
 	NULL
@@ -3520,7 +3548,7 @@ static int __init hid_init(void)
 	}
 
 #ifdef CONFIG_HID_BPF
-	hid_ops = &__hid_ops;
+	__unsafe { hid_ops = &__hid_ops; }
 #endif
 
 	ret = hidraw_init();
@@ -3539,7 +3567,7 @@ err:
 static void __exit hid_exit(void)
 {
 #ifdef CONFIG_HID_BPF
-	hid_ops = NULL;
+	__unsafe { hid_ops = NULL; }
 #endif
 	hid_debug_exit();
 	hidraw_exit();
@@ -3548,7 +3576,13 @@ static void __exit hid_exit(void)
 }
 
 module_init(hid_init);
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_hid_exit __exit_call = { hid_exit };
+#else
 module_exit(hid_exit);
+#endif
 
 MODULE_AUTHOR("Andreas Gal");
 MODULE_AUTHOR("Vojtech Pavlik");

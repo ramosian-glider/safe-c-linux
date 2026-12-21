@@ -1046,8 +1046,34 @@ int send_sigurg(struct file *file)
 	return ret;
 }
 
-static DEFINE_SPINLOCK(fasync_lock);
-static struct kmem_cache *__safec_nullable fasync_cache __ro_after_init;
+__unsafe static DEFINE_SPINLOCK(fasync_lock);
+struct __fasync_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct __fasync_cache_box __fasync_cache_box __ro_after_init;
+#define fasync_cache (__fasync_cache_box.ptr)
+
+__unsafe static __always_inline void
+fcntl_free_fa(struct fasync_struct *fa)
+{
+	fa->fa_file = NULL;
+	kfree_rcu(fa, fa_rcu);
+}
+
+__unsafe static __always_inline struct fasync_struct *
+fcntl_alloc_fa(void)
+{
+	if (!fasync_cache)
+		return NULL;
+	return kmem_cache_alloc(fasync_cache, GFP_KERNEL);
+}
+
+__unsafe static __always_inline void
+fcntl_kmem_free_fa(struct fasync_struct *fa)
+{
+	if (fasync_cache)
+		kmem_cache_free(fasync_cache, fa);
+}
 
 /*
  * Remove a fasync entry. If successfully removed, return
@@ -1070,15 +1096,10 @@ int fasync_remove_entry(struct file *filp, struct fasync_struct **fapp)
 			continue;
 
 		write_lock_irq(&fa->fa_lock);
-#ifdef __SAFE_C__
-		__unsafe { fa->fa_file = 0; }
-#else
-		fa->fa_file = NULL;
-#endif
+		*fp = fa->fa_next;
+		fcntl_free_fa(fa);
 		write_unlock_irq(&fa->fa_lock);
 
-		*fp = fa->fa_next;
-		__unsafe { kfree_rcu(fa, fa_rcu); }
 		filp->f_flags &= ~FASYNC;
 		result = 1;
 		break;
@@ -1090,15 +1111,7 @@ int fasync_remove_entry(struct file *filp, struct fasync_struct **fapp)
 
 struct fasync_struct *fasync_alloc(void)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		if (!fasync_cache)
-			return 0;
-		return kmem_cache_alloc(fasync_cache, GFP_KERNEL);
-	}
-#else
-	return kmem_cache_alloc(fasync_cache, GFP_KERNEL);
-#endif
+	return fcntl_alloc_fa();
 }
 
 /*
@@ -1108,14 +1121,7 @@ struct fasync_struct *fasync_alloc(void)
  */
 void fasync_free(struct fasync_struct *new)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		if (fasync_cache)
-			kmem_cache_free(fasync_cache, new);
-	}
-#else
-	kmem_cache_free(fasync_cache, new);
-#endif
+	fcntl_kmem_free_fa(new);
 }
 
 /*
@@ -1253,17 +1259,11 @@ static int __init fcntl_init(void)
 			(VALID_OPEN_FLAGS & ~(O_NONBLOCK | O_NDELAY)) |
 			__FMODE_EXEC | __O_REGULAR));
 
-#ifdef __SAFE_C__
 	__unsafe {
 		fasync_cache = kmem_cache_create("fasync_cache",
 						 sizeof(struct fasync_struct), 0,
-						 SLAB_PANIC | SLAB_ACCOUNT, 0);
+						 SLAB_PANIC | SLAB_ACCOUNT, NULL);
 	}
-#else
-	fasync_cache = kmem_cache_create("fasync_cache",
-					 sizeof(struct fasync_struct), 0,
-					 SLAB_PANIC | SLAB_ACCOUNT, NULL);
-#endif
 	return 0;
 }
 

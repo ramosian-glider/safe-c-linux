@@ -49,7 +49,7 @@ irqreturn_t no_action(int cpl, void *dev_id)
 }
 EXPORT_SYMBOL_GPL(no_action);
 
-static void warn_no_thread(unsigned int irq, struct irqaction *action)
+__unsafe static void warn_no_thread(unsigned int irq, struct irqaction *action)
 {
 	if (test_and_set_bit(IRQTF_WARNED, &action->thread_flags))
 		return;
@@ -58,9 +58,15 @@ static void warn_no_thread(unsigned int irq, struct irqaction *action)
 	       "but no thread function available.", irq, action->name);
 }
 
+__unsafe static __always_inline struct task_struct *__safec_nullable
+irqaction_thread(struct irqaction *action)
+{
+	return action->thread;
+}
+
 void __irq_wake_thread(struct irq_desc *desc, struct irqaction *action)
 {
-	struct task_struct *thread = action->thread;
+	struct task_struct *thread = irqaction_thread(action);
 
 	/*
 	 * In case the thread crashed and was killed we just pretend that
@@ -147,25 +153,23 @@ void __irq_wake_thread(struct irq_desc *desc, struct irqaction *action)
 }
 
 static DEFINE_STATIC_KEY_FALSE(irqhandler_duration_check_enabled);
-static u64 irqhandler_duration_threshold_ns __ro_after_init;
+__unsafe static u64 irqhandler_duration_threshold_ns __ro_after_init;
+
+__unsafe static __always_inline int parse_duration_us(char *arg, unsigned long *val)
+{
+#ifdef __SAFE_C__
+	return kstrtoul(__unsafe_forge_null_terminated(const char *, arg), 0, val);
+#else
+	return kstrtoul(arg, 0, val);
+#endif
+}
 
 static int __init irqhandler_duration_check_setup(char *arg)
 {
 	unsigned long val;
 	int ret;
 
-#ifdef __SAFE_C__
-	{
-		const char *__null_terminated s;
-
-		__unsafe {
-			s = __unsafe_forge_null_terminated(const char *, arg);
-		}
-		ret = kstrtoul(s, 0, &val);
-	}
-#else
-	ret = kstrtoul(arg, 0, &val);
-#endif
+	ret = parse_duration_us(arg, &val);
 	if (ret) {
 		pr_err("Unable to parse irqhandler.duration_warn_us setting: ret=%d\n", ret);
 		return 0;
@@ -183,18 +187,59 @@ static int __init irqhandler_duration_check_setup(char *arg)
 }
 __setup("irqhandler.duration_warn_us=", irqhandler_duration_check_setup);
 
-static inline void irqhandler_duration_check(u64 ts_start, unsigned int irq,
-					     const struct irqaction *action)
+__unsafe static inline void irqhandler_duration_check(u64 ts_start, unsigned int irq,
+						    const struct irqaction *action)
 {
 	u64 delta_ns = local_clock() - ts_start;
 
 	if (unlikely(delta_ns > irqhandler_duration_threshold_ns)) {
-		__unsafe {
-			pr_warn_ratelimited("[CPU%u] long duration of IRQ[%u:%ps], took: %llu us\n",
-					    smp_processor_id(), irq, action->handler,
-					    div_u64(delta_ns, NSEC_PER_USEC));
-		}
+		pr_warn_ratelimited("[CPU%u] long duration of IRQ[%u:%ps], took: %llu us\n",
+				    smp_processor_id(), irq, action->handler,
+				    div_u64(delta_ns, NSEC_PER_USEC));
 	}
+}
+
+static __always_inline unsigned long handle_action_addr(const struct irqaction *__safec_nullable action)
+{
+	return (unsigned long)action;
+}
+
+__unsafe static __always_inline void
+handle_wake_irq_thread(struct irq_desc *desc, unsigned long action_addr)
+{
+#ifdef __SAFE_C__
+	__irq_wake_thread(desc, __unsafe_forge_single(struct irqaction *, action_addr));
+#else
+	__irq_wake_thread(desc, (struct irqaction *)action_addr);
+#endif
+}
+
+__unsafe static __always_inline struct irqaction *__safec_nullable
+handle_next_action(struct irq_desc *desc, unsigned long action_addr)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct irqaction *, action_addr)->next;
+#else
+	return ((struct irqaction *)action_addr)->next;
+#endif
+}
+
+__unsafe static __always_inline bool
+irqaction_has_thread_fn(const struct irqaction *action)
+{
+	return action->thread_fn != NULL;
+}
+
+__unsafe static __always_inline irqreturn_t
+handle_call_action(unsigned int irq, struct irqaction *action)
+{
+	return __safec_irq_call(action->handler, irq, action->dev_id);
+}
+
+__unsafe static __always_inline bool
+handle_irq_settings_can_thread(const struct irq_desc *desc)
+{
+	return irq_settings_can_thread((struct irq_desc *)desc);
 }
 
 irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc)
@@ -203,13 +248,14 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc)
 	unsigned int irq = desc->irq_data.irq;
 	struct irqaction *action;
 
-	for_each_action_of_desc(desc, action) {
+	for (action = irq_desc_first_action(desc); action;
+	     action = handle_next_action(desc, handle_action_addr(action))) {
 		irqreturn_t res;
 
 		/*
 		 * If this IRQ would be threaded under force_irqthreads, mark it so.
 		 */
-		if (irq_settings_can_thread(desc) &&
+		if (handle_irq_settings_can_thread(desc) &&
 		    !(action->flags & (IRQF_NO_THREAD | IRQF_PERCPU | IRQF_ONESHOT)))
 			lockdep_hardirq_threaded();
 
@@ -218,10 +264,10 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc)
 		if (static_branch_unlikely(&irqhandler_duration_check_enabled)) {
 			u64 ts_start = local_clock();
 
-			res = __safec_irq_call(action->handler, irq, action->dev_id);
+			res = handle_call_action(irq, action);
 			irqhandler_duration_check(ts_start, irq, action);
 		} else {
-			res = __safec_irq_call(action->handler, irq, action->dev_id);
+			res = handle_call_action(irq, action);
 		}
 
 		trace_irq_handler_exit(irq, action, res);
@@ -236,12 +282,21 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc)
 			 * Catch drivers which return WAKE_THREAD but
 			 * did not set up a thread function
 			 */
-			if (unlikely(!action->thread_fn)) {
+			if (unlikely(!irqaction_has_thread_fn(action))) {
 				warn_no_thread(irq, action);
 				break;
 			}
 
-			__irq_wake_thread(desc, action);
+			{
+				unsigned long addr = handle_action_addr(action);
+
+				handle_wake_irq_thread(desc, addr);
+				retval |= res;
+				action = handle_next_action(desc, addr);
+				if (!action)
+					break;
+				continue;
+			}
 			break;
 
 		default:

@@ -43,10 +43,9 @@ int regset_xregset_fpregs_active(struct task_struct *target, const struct user_r
  *   - ptrace to dump fpstate of a stopped task, in which case the registers
  *     have already been saved to fpstate on context switch.
  */
-static void sync_fpstate(struct fpu *fpu)
+__unsafe static __always_inline bool __safec_is_current_fpu(const struct fpu *fpu)
 {
-	if (fpu == x86_task_fpu(current))
-		fpu_sync_fpstate(fpu);
+	return fpu == x86_task_fpu(current);
 }
 
 /*
@@ -63,9 +62,85 @@ static void fpu_force_restore(struct fpu *fpu)
 	 * Only stopped child tasks can be used to modify the FPU
 	 * state in the fpstate buffer:
 	 */
-	WARN_ON_FPU(fpu == x86_task_fpu(current));
+	WARN_ON_FPU(__safec_is_current_fpu(fpu));
 
 	__fpu_invalidate_fpregs_state(fpu);
+}
+
+static __always_inline int
+__safec_membuf_write_fxsave(struct membuf *to, struct fpu *fpu)
+{
+	__unsafe {
+		return membuf_write(to, &fpu->fpstate->regs.fxsave,
+				    sizeof(fpu->fpstate->regs.fxsave));
+	}
+}
+
+__unsafe static __always_inline int
+__safec_xfpregs_copyin(unsigned int *pos, unsigned int *count,
+		       const void *__safec_nullable kbuf,
+		       const void __user *__safec_nullable ubuf,
+		       struct fxregs_state *newstate)
+{
+	return user_regset_copyin(pos, count, &kbuf, &ubuf, newstate, 0, -1);
+}
+
+__unsafe static __always_inline void
+__safec_xfpregs_apply(struct fpu *fpu, const struct fxregs_state *newstate)
+{
+	/* Copy the state  */
+	memcpy(&fpu->fpstate->regs.fxsave, newstate, sizeof(*newstate));
+
+	/* Clear xmm8..15 for 32-bit callers */
+	BUILD_BUG_ON(sizeof(fpu->__fpstate.regs.fxsave.xmm_space) != 16 * 16);
+	if (in_ia32_syscall())
+		memset(&fpu->fpstate->regs.fxsave.xmm_space[8*4], 0, 8 * 16);
+
+	/* Mark FP and SSE as in use when XSAVE is enabled */
+	if (use_xsave())
+		fpu->fpstate->regs.xsave.header.xfeatures |= XFEATURE_MASK_FPSSE;
+}
+
+static __always_inline int
+__safec_xstateregs_set_kern(struct task_struct *target, struct fpu *fpu,
+			    const void *kbuf)
+{
+	__unsafe {
+		return copy_uabi_from_kernel_to_xstate(fpu->fpstate, kbuf,
+						       &target->thread.pkru);
+	}
+}
+
+__unsafe static int
+__safec_xstateregs_set_user(struct task_struct *target,
+			    const void __user *ubuf, unsigned int count)
+{
+	struct fpu *fpu = x86_task_fpu(target);
+	void *alloc;
+	int ret;
+
+	alloc = vmalloc(count);
+	if (!alloc)
+		return -ENOMEM;
+
+	if (copy_from_user(alloc, ubuf, count)) {
+		ret = -EFAULT;
+		goto out;
+	}
+
+	fpu_force_restore(fpu);
+	ret = copy_uabi_from_kernel_to_xstate(fpu->fpstate, alloc,
+						&target->thread.pkru);
+
+out:
+	vfree(alloc);
+	return ret;
+}
+
+static void sync_fpstate(struct fpu *fpu)
+{
+	if (__safec_is_current_fpu(fpu))
+		fpu_sync_fpstate(fpu);
 }
 
 int xfpregs_get(struct task_struct *target, const struct user_regset *regset,
@@ -78,10 +153,8 @@ int xfpregs_get(struct task_struct *target, const struct user_regset *regset,
 
 	sync_fpstate(fpu);
 
-	if (!use_xsave()) {
-		return membuf_write(&to, &fpu->fpstate->regs.fxsave,
-				    sizeof(fpu->fpstate->regs.fxsave));
-	}
+	if (!use_xsave())
+		return __safec_membuf_write_fxsave(&to, fpu);
 
 	copy_xstate_to_uabi_buf(to, target, XSTATE_COPY_FX);
 	return 0;
@@ -102,7 +175,7 @@ int xfpregs_set(struct task_struct *target, const struct user_regset *regset,
 	if (pos != 0 || count != sizeof(newstate))
 		return -EINVAL;
 
-	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf, &newstate, 0, -1);
+	ret = __safec_xfpregs_copyin(&pos, &count, kbuf, ubuf, &newstate);
 	if (ret)
 		return ret;
 
@@ -111,18 +184,7 @@ int xfpregs_set(struct task_struct *target, const struct user_regset *regset,
 		return -EINVAL;
 
 	fpu_force_restore(fpu);
-
-	/* Copy the state  */
-	memcpy(&fpu->fpstate->regs.fxsave, &newstate, sizeof(newstate));
-
-	/* Clear xmm8..15 for 32-bit callers */
-	BUILD_BUG_ON(sizeof(fpu->__fpstate.regs.fxsave.xmm_space) != 16 * 16);
-	if (in_ia32_syscall())
-		memset(&fpu->fpstate->regs.fxsave.xmm_space[8*4], 0, 8 * 16);
-
-	/* Mark FP and SSE as in use when XSAVE is enabled */
-	if (use_xsave())
-		fpu->fpstate->regs.xsave.header.xfeatures |= XFEATURE_MASK_FPSSE;
+	__safec_xfpregs_apply(fpu, &newstate);
 
 	return 0;
 }
@@ -145,9 +207,6 @@ int xstateregs_set(struct task_struct *target, const struct user_regset *regset,
 		  const void __user *__safec_nullable ubuf)
 {
 	struct fpu *fpu = x86_task_fpu(target);
-	void *__safec_nullable tmpbuf = NULL;
-	const void *__single kptr;
-	int ret;
 
 	if (!cpu_feature_enabled(X86_FEATURE_XSAVE))
 		return -ENODEV;
@@ -159,31 +218,17 @@ int xstateregs_set(struct task_struct *target, const struct user_regset *regset,
 		return -EFAULT;
 
 	if (kbuf) {
-		kptr = kbuf;
-	} else {
-		void *__safec_nullable alloc;
-
-		if (!ubuf)
-			return -EFAULT;
-
-		alloc = vmalloc(count);
-		if (!alloc)
-			return -ENOMEM;
-		tmpbuf = alloc;
-
-		if (copy_from_user(alloc, ubuf, count)) {
-			ret = -EFAULT;
-			goto out;
+		fpu_force_restore(fpu);
+		__unsafe {
+			return copy_uabi_from_kernel_to_xstate(fpu->fpstate, kbuf,
+							       &target->thread.pkru);
 		}
-		kptr = alloc;
 	}
 
-	fpu_force_restore(fpu);
-	ret = copy_uabi_from_kernel_to_xstate(fpu->fpstate, kptr, &target->thread.pkru);
+	if (!ubuf)
+		return -EFAULT;
 
-out:
-	vfree(tmpbuf);
-	return ret;
+	return __safec_xstateregs_set_user(target, ubuf, count);
 }
 
 #ifdef CONFIG_X86_USER_SHADOW_STACK

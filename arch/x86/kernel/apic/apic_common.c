@@ -9,9 +9,14 @@
 
 #include "local.h"
 
-u32 apic_default_calc_apicid(unsigned int cpu)
+__unsafe static __always_inline u32 read_cpu_to_apicid(unsigned int cpu)
 {
 	return per_cpu(x86_cpu_to_apicid, cpu);
+}
+
+u32 apic_default_calc_apicid(unsigned int cpu)
+{
+	return read_cpu_to_apicid(cpu);
 }
 
 u32 apic_flat_calc_apicid(unsigned int cpu)
@@ -22,7 +27,7 @@ u32 apic_flat_calc_apicid(unsigned int cpu)
 u32 default_cpu_present_to_apicid(int mps_cpu)
 {
 	if (mps_cpu < nr_cpu_ids && cpu_present(mps_cpu))
-		return (int)per_cpu(x86_cpu_to_apicid, mps_cpu);
+		return (int)read_cpu_to_apicid(mps_cpu);
 	else
 		return BAD_APICID;
 }

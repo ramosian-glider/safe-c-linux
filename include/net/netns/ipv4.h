@@ -34,7 +34,7 @@ struct inet_timewait_death_row {
 	refcount_t		tw_refcount;
 
 	/* Padding to avoid false sharing, tw_refcount can be often written */
-	struct inet_hashinfo 	*hashinfo ____cacheline_aligned_in_smp;
+	struct inet_hashinfo 	*_Unchecked hashinfo ____cacheline_aligned_in_smp;
 	int			sysctl_max_tw_buckets;
 };
 
@@ -48,7 +48,7 @@ struct sysctl_fib_multipath_hash_seed {
 #endif
 
 struct udp_tunnel_gro {
-	struct sock __rcu *sk;
+	struct sock __rcu *_Unchecked sk;
 	struct hlist_head list;
 };
 
@@ -96,7 +96,7 @@ struct netns_ipv4 {
 	__cacheline_group_end_aligned(icmp);
 
 	struct inet_timewait_death_row tcp_death_row;
-	struct udp_table *udp_table;
+	struct udp_table *_Unchecked udp_table;
 
 #if IS_ENABLED(CONFIG_NET_UDP_TUNNEL)
 	/* Not in a pernet subsys because need to be available at GRO stage */
@@ -104,20 +104,20 @@ struct netns_ipv4 {
 #endif
 
 #ifdef CONFIG_SYSCTL
-	struct ctl_table_header	*forw_hdr;
-	struct ctl_table_header	*frags_hdr;
-	struct ctl_table_header	*ipv4_hdr;
-	struct ctl_table_header *route_hdr;
-	struct ctl_table_header *xfrm4_hdr;
+	struct ctl_table_header	*_Unchecked forw_hdr;
+	struct ctl_table_header	*_Unchecked frags_hdr;
+	struct ctl_table_header	*_Unchecked ipv4_hdr;
+	struct ctl_table_header *_Unchecked route_hdr;
+	struct ctl_table_header *_Unchecked xfrm4_hdr;
 #endif
-	struct ipv4_devconf	*devconf_all;
-	struct ipv4_devconf	*devconf_dflt;
-	struct ip_ra_chain __rcu *ra_chain;
+	struct ipv4_devconf	*_Unchecked devconf_all;
+	struct ipv4_devconf	*_Unchecked devconf_dflt;
+	struct ip_ra_chain __rcu *_Unchecked ra_chain;
 	struct mutex		ra_mutex;
 #ifdef CONFIG_IP_MULTIPLE_TABLES
-	struct fib_rules_ops	*rules_ops;
-	struct fib_table __rcu	*fib_main;
-	struct fib_table __rcu	*fib_default;
+	struct fib_rules_ops	*_Unchecked rules_ops;
+	struct fib_table __rcu	*_Unchecked fib_main;
+	struct fib_table __rcu	*_Unchecked fib_default;
 	spinlock_t		fib_table_hash_lock;
 	unsigned int		fib_rules_require_fldissect;
 	bool			fib_has_custom_rules;
@@ -127,16 +127,16 @@ struct netns_ipv4 {
 #ifdef CONFIG_IP_ROUTE_CLASSID
 	atomic_t		fib_num_tclassid_users;
 #endif
-	struct hlist_head	*fib_table_hash;
-	struct sock		*fibnl;
-	struct hlist_head	*fib_info_hash;
+	struct hlist_head	*_Unchecked fib_table_hash;
+	struct sock		*_Unchecked fibnl;
+	struct hlist_head	*_Unchecked fib_info_hash;
 	unsigned int		fib_info_hash_bits;
 	unsigned int		fib_info_cnt;
 
-	struct sock		*mc_autojoin_sk;
+	struct sock		*_Unchecked mc_autojoin_sk;
 
-	struct inet_peer_base	*peers;
-	struct fqdir		*fqdir;
+	struct inet_peer_base	*_Unchecked peers;
+	struct fqdir		*_Unchecked fqdir;
 
 	u8 sysctl_icmp_echo_ignore_all;
 	u8 sysctl_icmp_echo_enable_probe;
@@ -234,8 +234,8 @@ struct netns_ipv4 {
 	unsigned long sysctl_tcp_comp_sack_slack_ns;
 	int sysctl_max_syn_backlog;
 	int sysctl_tcp_fastopen;
-	const struct tcp_congestion_ops __rcu  *tcp_congestion_control;
-	struct tcp_fastopen_context __rcu *tcp_fastopen_ctx;
+	const struct tcp_congestion_ops __rcu *_Unchecked tcp_congestion_control;
+	struct tcp_fastopen_context __rcu *_Unchecked tcp_fastopen_ctx;
 	unsigned int sysctl_tcp_fastopen_blackhole_timeout;
 	atomic_t tfo_active_disable_times;
 	unsigned long tfo_active_disable_stamp;
@@ -270,18 +270,18 @@ struct netns_ipv4 {
 	unsigned int sysctl_udp_child_hash_entries;
 
 #ifdef CONFIG_SYSCTL
-	unsigned long *sysctl_local_reserved_ports;
+	unsigned long *_Unchecked sysctl_local_reserved_ports;
 	int sysctl_ip_prot_sock;
 #endif
 
 #ifdef CONFIG_IP_MROUTE
 #ifndef CONFIG_IP_MROUTE_MULTIPLE_TABLES
-	struct mr_table __rcu	*mrt;
+	struct mr_table __rcu	*_Unchecked mrt;
 #else
 	struct list_head	mr_tables;
-	struct fib_rules_ops	*mr_rules_ops;
+	struct fib_rules_ops	*_Unchecked mr_rules_ops;
 #endif
-	struct fib_notifier_ops	*ipmr_notifier_ops;
+	struct fib_notifier_ops	*_Unchecked ipmr_notifier_ops;
 	atomic_t		ipmr_seq;
 	struct mutex		mfc_mutex;
 #endif
@@ -292,12 +292,12 @@ struct netns_ipv4 {
 	u8 sysctl_fib_multipath_hash_policy;
 #endif
 
-	struct fib_notifier_ops	*notifier_ops;
+	struct fib_notifier_ops	*_Unchecked notifier_ops;
 	unsigned int	fib_seq;	/* writes protected by rtnl_mutex */
 
 	atomic_t	rt_genid;
 	siphash_key_t	ip_id_key;
-	struct hlist_head	*inet_addr_lst;
+	struct hlist_head	*_Unchecked inet_addr_lst;
 	struct delayed_work	addr_chk_work;
 };
 

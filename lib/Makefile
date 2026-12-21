@@ -423,5 +423,7 @@ SAFEC_OWNERSHIP_timerqueue.o := y
 SAFEC_OWNERSHIP_usercopy.o := y
 SAFEC_OWNERSHIP_uuid.o := y
 SAFEC_OWNERSHIP_win_minmax.o := y
+SAFEC_OWNERSHIP_bust_spinlocks.o := y
+SAFEC_OWNERSHIP_dump_stack.o := y
 SAFEC_OWNERSHIP_xarray.o := y
 SAFEC_OWNERSHIP_xxhash.o := y

@@ -39,3 +39,11 @@ psmouse-$(CONFIG_MOUSE_PS2_SMBUS)	+= psmouse-smbus.o
 elan_i2c-objs := elan_i2c_core.o
 elan_i2c-$(CONFIG_MOUSE_ELAN_I2C_I2C)	+= elan_i2c_i2c.o
 elan_i2c-$(CONFIG_MOUSE_ELAN_I2C_SMBUS)	+= elan_i2c_smbus.o
+
+SAFEC_OWNERSHIP_alps.o := y
+SAFEC_OWNERSHIP_byd.o := y
+SAFEC_OWNERSHIP_cypress_ps2.o := y
+SAFEC_OWNERSHIP_focaltech.o := y
+SAFEC_OWNERSHIP_logips2pp.o := y
+SAFEC_OWNERSHIP_psmouse-base.o := y
+SAFEC_OWNERSHIP_trackpoint.o := y

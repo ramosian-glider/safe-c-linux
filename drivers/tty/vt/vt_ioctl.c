@@ -95,9 +95,9 @@ struct vt_event_wait {
 	int done;
 };
 
-static LIST_HEAD(vt_events);
-static DEFINE_SPINLOCK(vt_event_lock);
-static DECLARE_WAIT_QUEUE_HEAD(vt_event_waitqueue);
+__unsafe static LIST_HEAD(vt_events);
+__unsafe static DEFINE_SPINLOCK(vt_event_lock);
+__unsafe static DECLARE_WAIT_QUEUE_HEAD(vt_event_waitqueue);
 
 /**
  *	vt_event_post
@@ -1386,7 +1386,7 @@ void change_console(struct vc_data *new_vc)
 
 /* Perform a kernel triggered VT switch for suspend/resume */
 
-static int disable_vt_switch;
+__unsafe static int disable_vt_switch;
 
 int vt_move_to_console(unsigned int vt, int alloc)
 {

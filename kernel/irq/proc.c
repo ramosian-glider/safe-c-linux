@@ -34,7 +34,30 @@
  * is no protection. So the lookup and the access to irqdesc
  * information must be protected by sparse_irq_lock.
  */
-static struct proc_dir_entry *__safec_nullable root_irq_dir;
+struct root_irq_dir_box {
+	struct proc_dir_entry *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct root_irq_dir_box root_irq_dir_box;
+#define root_irq_dir (root_irq_dir_box.ptr)
+
+static __always_inline bool has_root_irq_dir(void)
+{
+	return root_irq_dir != NULL;
+}
+
+static __always_inline struct proc_dir_entry *__safec_nullable
+get_root_irq_dir(void)
+{
+	__unsafe {
+		return root_irq_dir;
+	}
+}
+
+static __always_inline bool init_root_irq_dir(void)
+{
+	root_irq_dir = proc_mkdir("irq", NULL);
+	return root_irq_dir != NULL;
+}
 
 #ifdef CONFIG_SMP
 
@@ -45,12 +68,14 @@ enum {
 	EFFECTIVE_LIST,
 };
 
-static int show_irq_affinity(int type, struct seq_file *m)
+__unsafe static int show_irq_affinity(int type, struct seq_file *m)
 {
 	struct irq_desc *desc = irq_to_desc((long)m->private);
 	const struct cpumask *mask;
+	unsigned long flags;
+	int ret = 0;
 
-	guard(raw_spinlock_irq)(&desc->lock);
+	raw_spin_lock_irqsave(&desc->lock, flags);
 
 	switch (type) {
 	case AFFINITY:
@@ -66,7 +91,8 @@ static int show_irq_affinity(int type, struct seq_file *m)
 		break;
 #endif
 	default:
-		return -EINVAL;
+		ret = -EINVAL;
+		goto out_unlock;
 	}
 
 	switch (type) {
@@ -79,21 +105,24 @@ static int show_irq_affinity(int type, struct seq_file *m)
 		seq_printf(m, "%*pb\n", cpumask_pr_args(mask));
 		break;
 	}
-	return 0;
+out_unlock:
+	raw_spin_unlock_irqrestore(&desc->lock, flags);
+	return ret;
 }
 
-static int irq_affinity_hint_proc_show(struct seq_file *m, void *v)
+__unsafe static int irq_affinity_hint_proc_show(struct seq_file *m, void *v)
 {
 	struct irq_desc *desc = irq_to_desc((long)m->private);
 	cpumask_var_t mask;
+	unsigned long flags;
 
 	if (!zalloc_cpumask_var(&mask, GFP_KERNEL))
 		return -ENOMEM;
 
-	scoped_guard(raw_spinlock_irq, &desc->lock) {
-		if (desc->affinity_hint)
-			cpumask_copy(mask, desc->affinity_hint);
-	}
+	raw_spin_lock_irqsave(&desc->lock, flags);
+	if (desc->affinity_hint)
+		cpumask_copy(mask, desc->affinity_hint);
+	raw_spin_unlock_irqrestore(&desc->lock, flags);
 
 	seq_printf(m, "%*pb\n", cpumask_pr_args(mask));
 	free_cpumask_var(mask);
@@ -276,7 +305,7 @@ static const struct proc_ops default_affinity_proc_ops = {
 	.proc_write	= default_affinity_write,
 };
 
-static int irq_node_proc_show(struct seq_file *m, void *v)
+__unsafe static int irq_node_proc_show(struct seq_file *m, void *v)
 {
 	struct irq_desc *desc = irq_to_desc((long) m->private);
 
@@ -285,7 +314,7 @@ static int irq_node_proc_show(struct seq_file *m, void *v)
 }
 #endif
 
-static int irq_spurious_proc_show(struct seq_file *m, void *v)
+__unsafe static int irq_spurious_proc_show(struct seq_file *m, void *v)
 {
 	struct irq_desc *desc = irq_to_desc((long) m->private);
 
@@ -297,80 +326,79 @@ static int irq_spurious_proc_show(struct seq_file *m, void *v)
 
 #define MAX_NAMELEN 128
 
-static bool name_unique(unsigned int irq, struct irqaction *new_action)
+__unsafe static bool name_unique(struct irq_desc *desc,
+				 struct irqaction *new_action)
 {
-	struct irq_desc *desc = irq_to_desc(irq);
 	struct irqaction *action;
+	bool unique = true;
 
-	guard(raw_spinlock_irq)(&desc->lock);
+	raw_spin_lock_irq(&desc->lock);
 	for_each_action_of_desc(desc, action) {
 		if ((action != new_action) && action->name && new_action->name &&
-		    !strcmp(new_action->name, action->name))
-			return false;
+		    !strcmp(new_action->name, action->name)) {
+			unique = false;
+			break;
+		}
 	}
-	return true;
+	raw_spin_unlock_irq(&desc->lock);
+	return unique;
 }
 
-void register_handler_proc(unsigned int irq, struct irqaction *action)
+__unsafe static inline void register_handler_proc_dir(unsigned int irq,
+						      struct irqaction *action)
 {
 	char name[MAX_NAMELEN];
 	struct irq_desc *desc = irq_to_desc(irq);
 
-	if (!desc->dir || action->dir || !action->name || !name_unique(irq, action))
+	if (!desc->dir || action->dir || !action->name ||
+	    !name_unique(desc, action))
 		return;
 
 	strscpy(name, action->name);
 
 	/* create /proc/irq/1234/handler/ */
-	__unsafe {
-		action->dir = proc_mkdir(__unsafe_forge_null_terminated(const char *, name),
-					 desc->dir);
-	}
+	action->dir = proc_mkdir(name, desc->dir);
+}
+
+void register_handler_proc(unsigned int irq, struct irqaction *action)
+{
+	register_handler_proc_dir(irq, action);
 }
 
 #undef MAX_NAMELEN
 
 #define MAX_NAMELEN 11
 
-static __always_inline void *irq_to_proc_data(unsigned int irq)
+__unsafe static __always_inline void *irq_to_proc_data(unsigned int irq)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, (unsigned long)irq);
-	}
+	return __unsafe_forge_single(void *, (unsigned long)irq);
 }
 
-static DEFINE_MUTEX(register_lock);
+__unsafe static DEFINE_MUTEX(register_lock);
 
-void register_irq_proc(unsigned int irq, struct irq_desc *desc)
+__unsafe static inline bool
+irq_proc_mkdir_num(unsigned int irq, struct irq_desc *desc)
 {
-#ifdef __SAFE_C__
-	void *__single __maybe_unused irqp = irq_to_proc_data(irq);
-#else
-	void __maybe_unused *irqp = irq_to_proc_data(irq);
-#endif
-	char name [MAX_NAMELEN];
+	char name[MAX_NAMELEN];
 
-	if (!root_irq_dir || (desc->irq_data.chip == &no_irq_chip))
-		return;
-
-	/*
-	 * irq directories are registered only when a handler is
-	 * added, not when the descriptor is created, so multiple
-	 * tasks might try to register at the same time.
-	 */
-	guard(mutex)(&register_lock);
-
-	if (desc->dir)
-		return;
-
-	/* create /proc/irq/1234 */
 	snprintf(name, MAX_NAMELEN, "%u", irq);
-	__unsafe {
-		desc->dir = proc_mkdir(__unsafe_forge_null_terminated(const char *, name),
-				       root_irq_dir);
-	}
-	if (!desc->dir)
-		return;
+	desc->dir = proc_mkdir(name, get_root_irq_dir());
+	return desc->dir != NULL;
+}
+
+__unsafe static inline void
+irq_proc_rmdir_num(unsigned int irq)
+{
+	char name[MAX_NAMELEN];
+
+	snprintf(name, MAX_NAMELEN, "%u", irq);
+	remove_proc_entry(name, get_root_irq_dir());
+}
+
+__unsafe static inline void
+irq_proc_create_entries(unsigned int irq, struct irq_desc *desc)
+{
+	void *__single irqp = irq_to_proc_data(irq);
 
 #ifdef CONFIG_SMP
 	umode_t umode = S_IRUGO;
@@ -398,41 +426,72 @@ void register_irq_proc(unsigned int irq, struct irq_desc *desc)
 # endif
 #endif
 	proc_create_single_data("spurious", 0444, desc->dir,
-				irq_spurious_proc_show, irq_to_proc_data(irq));
+				irq_spurious_proc_show, irqp);
+}
 
+static inline void
+irq_proc_remove_entries(unsigned int irq, struct irq_desc *desc)
+{
+	__unsafe {
+#ifdef CONFIG_SMP
+		remove_proc_entry("smp_affinity", desc->dir);
+		remove_proc_entry("affinity_hint", desc->dir);
+		remove_proc_entry("smp_affinity_list", desc->dir);
+		remove_proc_entry("node", desc->dir);
+# ifdef CONFIG_GENERIC_IRQ_EFFECTIVE_AFF_MASK
+		remove_proc_entry("effective_affinity", desc->dir);
+		remove_proc_entry("effective_affinity_list", desc->dir);
+# endif
+#endif
+		remove_proc_entry("spurious", desc->dir);
+	}
+}
+
+__unsafe static inline void irq_proc_remove_handler(struct irqaction *action)
+{
+	if (action->dir)
+		proc_remove(action->dir);
+}
+
+void register_irq_proc(unsigned int irq, struct irq_desc *desc)
+{
+	if (!has_root_irq_dir() || (desc->irq_data.chip == &no_irq_chip))
+		return;
+
+	/*
+	 * irq directories are registered only when a handler is
+	 * added, not when the descriptor is created, so multiple
+	 * tasks might try to register at the same time.
+	 */
+	mutex_lock(&register_lock);
+
+	if (desc->dir)
+		goto out_unlock;
+
+	/* create /proc/irq/1234 */
+	if (!irq_proc_mkdir_num(irq, desc))
+		goto out_unlock;
+
+	irq_proc_create_entries(irq, desc);
+
+out_unlock:
+	mutex_unlock(&register_lock);
 }
 
 void unregister_irq_proc(unsigned int irq, struct irq_desc *desc)
 {
-	char name [MAX_NAMELEN];
-
-	if (!root_irq_dir || !desc->dir)
+	if (!has_root_irq_dir() || !desc->dir)
 		return;
-#ifdef CONFIG_SMP
-	remove_proc_entry("smp_affinity", desc->dir);
-	remove_proc_entry("affinity_hint", desc->dir);
-	remove_proc_entry("smp_affinity_list", desc->dir);
-	remove_proc_entry("node", desc->dir);
-# ifdef CONFIG_GENERIC_IRQ_EFFECTIVE_AFF_MASK
-	remove_proc_entry("effective_affinity", desc->dir);
-	remove_proc_entry("effective_affinity_list", desc->dir);
-# endif
-#endif
-	remove_proc_entry("spurious", desc->dir);
 
-	snprintf(name, MAX_NAMELEN, "%u", irq);
-	__unsafe {
-		remove_proc_entry(__unsafe_forge_null_terminated(const char *, name),
-				  root_irq_dir);
-	}
+	irq_proc_remove_entries(irq, desc);
+	irq_proc_rmdir_num(irq);
 }
 
 #undef MAX_NAMELEN
 
 void unregister_handler_proc(unsigned int irq, struct irqaction *action)
 {
-	if (action->dir)
-		proc_remove(action->dir);
+	irq_proc_remove_handler(action);
 }
 
 static void register_default_affinity_proc(void)
@@ -443,14 +502,20 @@ static void register_default_affinity_proc(void)
 #endif
 }
 
+__unsafe static inline void init_irq_proc_one(unsigned int irq)
+{
+	struct irq_desc *__safec_nullable desc = irq_to_desc(irq);
+
+	if (desc)
+		register_irq_proc(irq, desc);
+}
+
 void init_irq_proc(void)
 {
-	unsigned int irq;
-	struct irq_desc *desc;
+	unsigned int irq, nr_irqs;
 
 	/* create /proc/irq */
-	root_irq_dir = proc_mkdir("irq", NULL);
-	if (!root_irq_dir)
+	if (!init_root_irq_dir())
 		return;
 
 	register_default_affinity_proc();
@@ -458,8 +523,9 @@ void init_irq_proc(void)
 	/*
 	 * Create entries for all existing IRQs.
 	 */
-	for_each_irq_desc(irq, desc)
-		register_irq_proc(irq, desc);
+	nr_irqs = irq_get_nr_irqs();
+	for (irq = 0; irq < nr_irqs; irq++)
+		init_irq_proc_one(irq);
 }
 
 void irq_proc_update_valid(struct irq_desc *desc)
@@ -475,25 +541,19 @@ void irq_proc_update_valid(struct irq_desc *desc)
 #ifdef CONFIG_GENERIC_IRQ_SHOW
 
 #ifdef __SAFE_C__
-static __always_inline void *irq_proc_arch_irqdesc(void)
+__unsafe static __always_inline void *irq_proc_arch_irqdesc(void)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, 0x00001111);
-	}
+	return __unsafe_forge_single(void *, 0x00001111);
 }
 
-static __always_inline void *irq_desc_to_proc_v(struct irq_desc *desc)
+__unsafe static __always_inline void *irq_desc_to_proc_v(struct irq_desc *desc)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, desc);
-	}
+	return __unsafe_forge_single(void *, desc);
 }
 
-static __always_inline struct irq_desc *irq_desc_from_proc_v(void *v)
+__unsafe static __always_inline struct irq_desc *irq_desc_from_proc_v(void *v)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct irq_desc *, v);
-	}
+	return __unsafe_forge_single(struct irq_desc *, v);
 }
 #define ARCH_PROC_IRQDESC irq_proc_arch_irqdesc()
 #else
@@ -511,9 +571,9 @@ int __weak arch_show_interrupts(struct seq_file *p, int prec)
 int arch_show_interrupts(struct seq_file *p, int prec);
 #endif
 
-static DEFINE_RAW_SPINLOCK(irq_proc_constraints_lock);
+__unsafe static DEFINE_RAW_SPINLOCK(irq_proc_constraints_lock);
 
-static struct irq_proc_constraints {
+__unsafe static struct irq_proc_constraints {
 	loff_t		first_pos;
 	unsigned int	num_prec;
 	unsigned int	chip_width;
@@ -529,26 +589,33 @@ static struct irq_proc_constraints {
 void irq_proc_calc_prec(void)
 {
 	unsigned int prec, n;
+	unsigned long flags;
 
 	for (prec = 4, n = 10000; prec < 10 && n <= total_nr_irqs; ++prec)
 		n *= 10;
 
-	guard(raw_spinlock_irqsave)(&irq_proc_constraints_lock);
+	raw_spin_lock_irqsave(&irq_proc_constraints_lock, flags);
 	if (prec > irq_proc_constraints.num_prec)
 		WRITE_ONCE(irq_proc_constraints.num_prec, prec);
+	raw_spin_unlock_irqrestore(&irq_proc_constraints_lock, flags);
 }
 
 void irq_proc_update_chip(const struct irq_chip *chip)
 {
-	unsigned int len = chip && chip->name ? strlen(chip->name) : 0;
+	unsigned int len;
+	unsigned long flags;
 
+	__unsafe {
+		len = chip && chip->name ? strlen(chip->name) : 0;
+	}
 	if (!len || len <= READ_ONCE(irq_proc_constraints.chip_width))
 		return;
 
 	/* Can be invoked from interrupt disabled contexts */
-	guard(raw_spinlock_irqsave)(&irq_proc_constraints_lock);
+	raw_spin_lock_irqsave(&irq_proc_constraints_lock, flags);
 	if (len > irq_proc_constraints.chip_width)
 		WRITE_ONCE(irq_proc_constraints.chip_width, len);
+	raw_spin_unlock_irqrestore(&irq_proc_constraints_lock, flags);
 }
 
 /* Same as seq_put_decimal_ull_width(p, " ", cnt, 10) */
@@ -579,29 +646,34 @@ static inline unsigned int irq_proc_emit_count(struct seq_file *p, unsigned int 
 	return 0;
 }
 
+__unsafe static __always_inline unsigned int
+irq_proc_read_cpu_cnt(unsigned int __percpu *cnts, unsigned int cpu)
+{
+	return per_cpu(*cnts, cpu);
+}
+
 void irq_proc_emit_counts(struct seq_file *p, unsigned int __percpu *cnts)
 {
 	unsigned int cpu, zeros = 0;
 
 	for_each_online_cpu(cpu)
-		zeros = irq_proc_emit_count(p, per_cpu(*cnts, cpu), zeros);
+		zeros = irq_proc_emit_count(p, irq_proc_read_cpu_cnt(cnts, cpu), zeros);
 	irq_proc_emit_zero_counts(p, zeros);
 }
 
-static __always_inline struct irq_proc_constraints *
+__unsafe static __always_inline struct irq_proc_constraints *
 irq_proc_constraints_from_seq(const struct seq_file *m)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct irq_proc_constraints *,
-					     m->private);
-	}
+	return __unsafe_forge_single(struct irq_proc_constraints *,
+				     m->private);
 }
 
-static int irq_seq_show(struct seq_file *p, void *v)
+__unsafe static int irq_seq_show(struct seq_file *p, void *v)
 {
 	struct irq_proc_constraints *constr = irq_proc_constraints_from_seq(p);
 	struct irq_desc *desc;
 	struct irqaction *action;
+	unsigned long flags;
 
 	/* Print header for the first interrupt? */
 	if (p->index == constr->first_pos) {
@@ -635,7 +707,7 @@ static int irq_seq_show(struct seq_file *p, void *v)
 	/* Enforce a visual gap */
 	seq_write(p, "  ", 2);
 
-	guard(raw_spinlock_irq)(&desc->lock);
+	raw_spin_lock_irqsave(&desc->lock, flags);
 	if (desc->irq_data.chip) {
 		if (desc->irq_data.chip->irq_print_chip)
 			desc->irq_data.chip->irq_print_chip(&desc->irq_data, p);
@@ -663,30 +735,22 @@ static int irq_seq_show(struct seq_file *p, void *v)
 	if (desc->name)
 		seq_printf(p, "-%-8s", desc->name);
 
-	action = desc->action;
-	if (action) {
-		seq_printf(p, "  %s", action->name);
-		while ((action = action->next) != NULL)
-			seq_printf(p, ", %s", action->name);
+	for_each_action_of_desc(desc, action) {
+		seq_printf(p, "%s%s", action == irq_desc_first_action(desc) ? "  " : ", ",
+			   action->name);
 	}
+	raw_spin_unlock_irqrestore(&desc->lock, flags);
 
 	seq_putc(p, '\n');
 	return 0;
 }
 
-static void *irq_seq_next_desc(loff_t *pos)
+__unsafe static void *irq_seq_next_desc(loff_t *pos)
 {
-	if (*pos > total_nr_irqs) {
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
-#else
+	if (*pos > total_nr_irqs)
 		return NULL;
-#endif
-	}
 
-	guard(rcu)();
+	rcu_read_lock();
 	for (;;) {
 		struct irq_desc *desc = irq_find_desc_at_or_after((unsigned int) *pos);
 
@@ -697,17 +761,20 @@ static void *irq_seq_next_desc(loff_t *pos)
 			 * count on the descriptor so that it can't be freed
 			 * after dropping RCU read lock on return.
 			 */
-			if (irq_settings_proc_valid(desc) && irq_desc_get_ref(desc))
+			if (irq_settings_proc_valid(desc) && irq_desc_get_ref(desc)) {
+				rcu_read_unlock();
 				return irq_desc_to_proc_v(desc);
+			}
 			(*pos)++;
 		} else {
 			*pos = total_nr_irqs;
+			rcu_read_unlock();
 			return ARCH_PROC_IRQDESC;
 		}
 	}
 }
 
-static void *irq_seq_start(struct seq_file *f, loff_t *pos)
+__unsafe static void *irq_seq_start(struct seq_file *f, loff_t *pos)
 {
 	struct irq_proc_constraints *constr = irq_proc_constraints_from_seq(f);
 	void *__single ret;
@@ -730,7 +797,7 @@ static void *irq_seq_start(struct seq_file *f, loff_t *pos)
 	return ret;
 }
 
-static void *irq_seq_next(struct seq_file *f, void *v, loff_t *pos)
+__unsafe static void *irq_seq_next(struct seq_file *f, void *v, loff_t *pos)
 {
 	if (v && v != ARCH_PROC_IRQDESC)
 		irq_desc_put_ref(irq_desc_from_proc_v(v));
@@ -739,7 +806,7 @@ static void *irq_seq_next(struct seq_file *f, void *v, loff_t *pos)
 	return irq_seq_next_desc(pos);
 }
 
-static void irq_seq_stop(struct seq_file *f, void *v)
+__unsafe static void irq_seq_stop(struct seq_file *f, void *v)
 {
 	if (v && v != ARCH_PROC_IRQDESC)
 		irq_desc_put_ref(irq_desc_from_proc_v(v));

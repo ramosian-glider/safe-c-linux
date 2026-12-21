@@ -80,20 +80,20 @@ struct psmouse_protocol {
 	bool ignore_parity; /* Protocol should ignore parity errors from KBC */
 	bool try_passthru; /* Try protocol also on passthrough ports */
 	bool smbus_companion; /* "Protocol" is a stub, device is on SMBus */
-	const char *name;
-	const char *alias;
+	const char *_Unchecked name;
+	const char *_Unchecked alias;
 	int (*__safec_nullable detect)(struct psmouse *, bool);
 	int (*__safec_nullable init)(struct psmouse *);
 };
 
 struct psmouse {
-	void *private;
-	struct input_dev *dev;
+	void *_Unchecked __safec_nullable private;
+	struct input_dev *_Unchecked dev;
 	struct ps2dev ps2dev;
 	struct work_struct resync_work;
-	const char *__safec_nullable vendor;
-	const char *__safec_nullable name;
-	const struct psmouse_protocol *protocol;
+	const char *_Unchecked __safec_nullable vendor;
+	const char *_Unchecked __safec_nullable name;
+	const struct psmouse_protocol *_Unchecked protocol;
 	unsigned char packet[8];
 	unsigned char badbyte;
 	unsigned char pktcnt;
@@ -138,15 +138,14 @@ void psmouse_set_resolution(struct psmouse *psmouse, unsigned int resolution);
 psmouse_ret_t psmouse_process_byte(struct psmouse *psmouse);
 int psmouse_activate(struct psmouse *psmouse);
 int psmouse_deactivate(struct psmouse *psmouse);
-bool psmouse_matches_pnp_id(struct psmouse *psmouse, const char * const *ids);
 
 void psmouse_report_standard_buttons(struct input_dev *, u8 buttons);
-void psmouse_report_standard_motion(struct input_dev *, u8 *packet);
-void psmouse_report_standard_packet(struct input_dev *, u8 *packet);
+void psmouse_report_standard_motion(struct input_dev *, const u8 *packet);
+void psmouse_report_standard_packet(struct input_dev *, const u8 *packet);
 
 struct psmouse_attribute {
 	struct device_attribute dattr;
-	void *data;
+	void *_Unchecked data;
 	ssize_t (*show)(struct psmouse *psmouse, void *data, char *buf);
 	ssize_t (*set)(struct psmouse *psmouse, void *data,
 			const char *buf, size_t count);
@@ -160,7 +159,7 @@ ssize_t psmouse_attr_set_helper(struct device *dev, struct device_attribute *att
 				const char *buf, size_t count);
 
 #define __PSMOUSE_DEFINE_ATTR_VAR(_name, _mode, _data, _show, _set, _protect)	\
-static struct psmouse_attribute psmouse_attr_##_name = {			\
+__unsafe static struct psmouse_attribute psmouse_attr_##_name = {		\
 	.dattr	= {								\
 		.attr	= {							\
 			.name	= __stringify(_name),				\
@@ -245,5 +244,11 @@ static inline void psmouse_smbus_cleanup(struct psmouse *psmouse)
 }
 
 #endif /* CONFIG_MOUSE_PS2_SMBUS */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+bool psmouse_matches_pnp_id(struct psmouse *psmouse, const char * const *ids);
 
 #endif /* _PSMOUSE_H */

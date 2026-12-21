@@ -3240,15 +3240,19 @@ static ssize_t rx_trig_bytes_store(struct device *dev,
 	return count;
 }
 
-static DEVICE_ATTR_RW(rx_trig_bytes);
+__unsafe static DEVICE_ATTR_RW(rx_trig_bytes);
 
-static struct attribute *serial8250_dev_attrs[] = {
-	&dev_attr_rx_trig_bytes.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} serial8250_dev_attrs_box = {
+	.attrs = {
+		&dev_attr_rx_trig_bytes.attr,
+		NULL
+	}
 };
 
-static struct attribute_group serial8250_dev_attr_group = {
-	.attrs = serial8250_dev_attrs,
+__unsafe static struct attribute_group serial8250_dev_attr_group = {
+	.attrs_const = serial8250_dev_attrs_box.attrs,
 };
 
 static void register_dev_spec_attr_grp(struct uart_8250_port *up)

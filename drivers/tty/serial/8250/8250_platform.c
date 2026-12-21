@@ -32,9 +32,9 @@
  * share_irqs:     Whether we pass IRQF_SHARED to request_irq().
  *                 This option is unsafe when used on edge-triggered interrupts.
  */
-static bool share_irqs = IS_ENABLED(CONFIG_SERIAL_8250_SHARE_IRQ);
+__unsafe static bool share_irqs = IS_ENABLED(CONFIG_SERIAL_8250_SHARE_IRQ);
 
-unsigned int nr_uarts = CONFIG_SERIAL_8250_RUNTIME_UARTS;
+__unsafe unsigned int nr_uarts = CONFIG_SERIAL_8250_RUNTIME_UARTS;
 
 #include <asm/serial.h>
 
@@ -51,10 +51,10 @@ static const struct old_serial_port old_serial_port[] = {
 	SERIAL_PORT_DFNS /* defined in asm/serial.h */
 };
 
-void (*__safec_nullable serial8250_isa_config)(int, struct uart_port *, u32 *);
+__unsafe struct serial8250_isa_state serial8250_isa;
 void serial8250_set_isa_configurator(serial8250_isa_config_fn v)
 {
-	serial8250_isa_config = v;
+	__unsafe { serial8250_isa.config = v; }
 }
 EXPORT_SYMBOL(serial8250_set_isa_configurator);
 
@@ -74,11 +74,13 @@ static void __init __serial8250_isa_init_ports(void)
 		serial8250_setup_port(i);
 
 	/* chain base port ops to support Remote Supervisor Adapter */
-	if (univ8250_port_base_ops) {
-		const struct uart_ops *base_ops = univ8250_port_base_ops;
+	__unsafe {
+		if (univ8250_base.base_ops) {
+			const struct uart_ops *base_ops = univ8250_base.base_ops;
 
-		univ8250_port_ops = *base_ops;
-		univ8250_rsa_support(&univ8250_port_ops, base_ops);
+			univ8250_port_ops = *base_ops;
+			univ8250_rsa_support(&univ8250_port_ops, base_ops);
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(old_serial_port) && i < nr_uarts; i++) {
@@ -98,8 +100,9 @@ static void __init __serial8250_isa_init_ports(void)
 		if (share_irqs)
 			port->irqflags |= IRQF_SHARED;
 
-		{
-			serial8250_isa_config_fn isa_config = serial8250_isa_config;
+		__unsafe {
+			void (*__safec_nullable isa_config)(int, struct uart_port *, u32 *) =
+				serial8250_isa.config;
 
 			if (isa_config != NULL)
 				isa_config(i, &up->port, &up->capabilities);
@@ -299,7 +302,7 @@ static const struct acpi_device_id acpi_platform_serial_table[] = {
 MODULE_DEVICE_TABLE(acpi, acpi_platform_serial_table);
 #endif
 
-static struct platform_driver serial8250_isa_driver = {
+__unsafe static struct platform_driver serial8250_isa_driver = {
 	.probe		= serial8250_probe,
 	.remove		= serial8250_remove,
 	.suspend	= serial8250_suspend,
@@ -315,8 +318,6 @@ static struct platform_driver serial8250_isa_driver = {
  * This "device" covers _all_ ISA 8250-compatible serial devices listed
  * in the table in include/asm/serial.h.
  */
-struct platform_device *__safec_nullable serial8250_isa_devs;
-
 static int __init serial8250_init(void)
 {
 	struct platform_device *isa_dev;
@@ -352,7 +353,7 @@ static int __init serial8250_init(void)
 		ret = -ENOMEM;
 		goto unreg_hub6;
 	}
-	serial8250_isa_devs = isa_dev;
+	__unsafe { serial8250_isa.devs = isa_dev; }
 
 	ret = platform_device_add(isa_dev);
 	if (ret)
@@ -384,14 +385,17 @@ module_init(serial8250_init);
 
 static void __exit serial8250_exit(void)
 {
-	struct platform_device *isa_dev = serial8250_isa_devs;
+	struct platform_device *isa_dev;
 
 	/*
 	 * This tells serial8250_unregister_port() not to re-register
 	 * the ports (thereby making serial8250_isa_driver permanently
 	 * in use).
 	 */
-	serial8250_isa_devs = 0;
+	__unsafe {
+		isa_dev = serial8250_isa.devs;
+		serial8250_isa.devs = NULL;
+	}
 
 	platform_driver_unregister(&serial8250_isa_driver);
 	if (isa_dev)
@@ -406,7 +410,13 @@ static void __exit serial8250_exit(void)
 	uart_unregister_driver(&serial8250_reg);
 #endif
 }
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_serial8250_exit __exit_call = { serial8250_exit };
+#else
 module_exit(serial8250_exit);
+#endif
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Generic 8250/16x50 serial platform driver");

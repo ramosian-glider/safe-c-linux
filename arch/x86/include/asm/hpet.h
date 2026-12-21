@@ -62,12 +62,12 @@
 #define HPET_MIN_PERIOD		100000UL
 
 /* hpet memory map physical address */
-extern unsigned long hpet_address;
-extern unsigned long force_hpet_address;
-extern bool boot_hpet_disable;
-extern u8 hpet_blockid;
-extern bool hpet_force_user;
-extern bool hpet_msi_disable;
+__unsafe extern unsigned long hpet_address;
+__unsafe extern unsigned long force_hpet_address;
+__unsafe extern bool boot_hpet_disable;
+__unsafe extern u8 hpet_blockid;
+__unsafe extern bool hpet_force_user;
+__unsafe extern bool hpet_msi_disable;
 extern int is_hpet_enabled(void);
 extern int hpet_enable(void);
 extern void hpet_disable(void);

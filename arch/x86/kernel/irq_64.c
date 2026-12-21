@@ -33,7 +33,7 @@ DEFINE_PER_CPU_PAGE_ALIGNED(struct irq_stack, irq_stack_backing_store) __visible
 /*
  * VMAP the backing store with guard pages
  */
-static int map_irq_stack(unsigned int cpu)
+__unsafe static int map_irq_stack(unsigned int cpu)
 {
 	struct irq_stack *stack = per_cpu_ptr(&irq_stack_backing_store, cpu);
 	struct page *pages[IRQ_STACK_SIZE / PAGE_SIZE];
@@ -52,10 +52,8 @@ static int map_irq_stack(unsigned int cpu)
 
 	/* Store actual TOS to avoid adjustment in the hotpath */
 #ifdef __SAFE_C__
-	__unsafe {
-		per_cpu(hardirq_stack_ptr, cpu) = __unsafe_forge_single(
-			struct irq_stack *, (unsigned long)va + IRQ_STACK_SIZE - 8);
-	}
+	per_cpu(hardirq_stack_ptr, cpu) = __unsafe_forge_single(
+		struct irq_stack *, (unsigned long)va + IRQ_STACK_SIZE - 8);
 #else
 	per_cpu(hardirq_stack_ptr, cpu) = va + IRQ_STACK_SIZE - 8;
 #endif
@@ -66,16 +64,14 @@ static int map_irq_stack(unsigned int cpu)
  * If VMAP stacks are disabled due to KASAN, just use the per cpu
  * backing store without guard pages.
  */
-static int map_irq_stack(unsigned int cpu)
+__unsafe static int map_irq_stack(unsigned int cpu)
 {
 #ifdef __SAFE_C__
 	void *__single va = per_cpu_ptr(&irq_stack_backing_store, cpu);
 
 	/* Store actual TOS to avoid adjustment in the hotpath */
-	__unsafe {
-		per_cpu(hardirq_stack_ptr, cpu) = __unsafe_forge_single(
-			struct irq_stack *, (unsigned long)va + IRQ_STACK_SIZE - 8);
-	}
+	per_cpu(hardirq_stack_ptr, cpu) = __unsafe_forge_single(
+		struct irq_stack *, (unsigned long)va + IRQ_STACK_SIZE - 8);
 #else
 	void *va = per_cpu_ptr(&irq_stack_backing_store, cpu);
 
@@ -86,11 +82,14 @@ static int map_irq_stack(unsigned int cpu)
 }
 #endif
 
+__unsafe static inline bool hardirq_stack_present(unsigned int cpu)
+{
+	return per_cpu(hardirq_stack_ptr, cpu) != NULL;
+}
+
 int irq_init_percpu_irqstack(unsigned int cpu)
 {
-	__unsafe {
-		if (per_cpu(hardirq_stack_ptr, cpu))
-			return 0;
-	}
+	if (hardirq_stack_present(cpu))
+		return 0;
 	return map_irq_stack(cpu);
 }

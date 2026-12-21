@@ -22,15 +22,15 @@
 #ifdef CONFIG_HARDIRQS_SW_RESEND
 
 /* hlist_head to handle software resend of interrupts: */
-static HLIST_HEAD(irq_resend_list);
-static DEFINE_RAW_SPINLOCK(irq_resend_lock);
+__unsafe static HLIST_HEAD(irq_resend_list);
+__unsafe static DEFINE_RAW_SPINLOCK(irq_resend_lock);
 
 /*
  * Run software resends of IRQ's
  */
-static void resend_irqs(struct tasklet_struct *unused)
+__unsafe static void resend_irqs(struct tasklet_struct *unused)
 {
-	guard(raw_spinlock_irq)(&irq_resend_lock);
+	raw_spin_lock_irq(&irq_resend_lock);
 	while (!hlist_empty(&irq_resend_list)) {
 		struct irq_desc *desc;
 
@@ -41,12 +41,13 @@ static void resend_irqs(struct tasklet_struct *unused)
 		desc->handle_irq(desc);
 		raw_spin_lock(&irq_resend_lock);
 	}
+	raw_spin_unlock_irq(&irq_resend_lock);
 }
 
 /* Tasklet to handle resend: */
-static DECLARE_TASKLET(resend_tasklet, resend_irqs);
+__unsafe static DECLARE_TASKLET(resend_tasklet, resend_irqs);
 
-static int irq_sw_resend(struct irq_desc *desc)
+__unsafe static int irq_sw_resend(struct irq_desc *desc)
 {
 	/*
 	 * Validate whether this interrupt can be safely injected from
@@ -74,18 +75,19 @@ static int irq_sw_resend(struct irq_desc *desc)
 	}
 
 	/* Add to resend_list and activate the softirq: */
-	scoped_guard(raw_spinlock, &irq_resend_lock) {
-		if (hlist_unhashed(&desc->resend_node))
-			hlist_add_head(&desc->resend_node, &irq_resend_list);
-	}
+	raw_spin_lock(&irq_resend_lock);
+	if (hlist_unhashed(&desc->resend_node))
+		hlist_add_head(&desc->resend_node, &irq_resend_list);
+	raw_spin_unlock(&irq_resend_lock);
 	tasklet_schedule(&resend_tasklet);
 	return 0;
 }
 
 void clear_irq_resend(struct irq_desc *desc)
 {
-	guard(raw_spinlock)(&irq_resend_lock);
+	raw_spin_lock(&irq_resend_lock);
 	hlist_del_init(&desc->resend_node);
+	raw_spin_unlock(&irq_resend_lock);
 }
 
 void irq_resend_init(struct irq_desc *desc)
@@ -96,7 +98,7 @@ void irq_resend_init(struct irq_desc *desc)
 void clear_irq_resend(struct irq_desc *desc) {}
 void irq_resend_init(struct irq_desc *desc) {}
 
-static int irq_sw_resend(struct irq_desc *desc)
+__unsafe static int irq_sw_resend(struct irq_desc *desc)
 {
 	return -EINVAL;
 }
@@ -104,8 +106,11 @@ static int irq_sw_resend(struct irq_desc *desc)
 
 static int try_retrigger(struct irq_desc *desc)
 {
-	struct irq_chip *__safec_nullable chip = desc->irq_data.chip;
+	struct irq_chip *__safec_nullable chip;
 
+	__unsafe {
+		chip = desc->irq_data.chip;
+	}
 	if (chip && chip->irq_retrigger)
 		return chip->irq_retrigger(&desc->irq_data);
 
@@ -179,16 +184,21 @@ int irq_inject_interrupt(unsigned int irq)
 		return 0;
 
 	/* That failed, try via the resend mechanism */
-	scoped_irqdesc_get_and_buslock(irq, 0) {
-		struct irq_desc *desc = scoped_irqdesc;
+	{
+		unsigned long flags;
+		struct irq_desc *__safec_nullable desc;
 
-		/*
-		 * Only try to inject when the interrupt is:
-		 *  - not NMI type
-		 *  - activated
-		 */
-		if (!irq_is_nmi(desc) && irqd_is_activated(&desc->irq_data))
-			err = check_irq_resend(desc, true);
+		desc = __irq_get_desc_lock(irq, &flags, true, 0);
+		if (desc) {
+			/*
+			 * Only try to inject when the interrupt is:
+			 *  - not NMI type
+			 *  - activated
+			 */
+			if (!irq_is_nmi(desc) && irqd_is_activated(&desc->irq_data))
+				err = check_irq_resend(desc, true);
+			__irq_put_desc_unlock(desc, flags, true);
+		}
 	}
 	return err;
 }

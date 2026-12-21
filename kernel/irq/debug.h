@@ -8,7 +8,7 @@
 /* FIXME */
 #define ___PD(f) do { } while (0)
 
-static inline void print_irq_desc(unsigned int irq, struct irq_desc *desc)
+__unsafe static inline void print_irq_desc(unsigned int irq, struct irq_desc *desc)
 {
 	__unsafe static DEFINE_RATELIMIT_STATE(ratelimit, 5 * HZ, 5);
 

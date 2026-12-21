@@ -38,10 +38,10 @@
  * ACPICA help application (acpihelp).
  */
 struct acpi_exception_info {
-	char *name;
+	char *_Static __safec_nullable name;
 
 #if defined (ACPI_HELP_APP) || defined (ACPI_ASL_COMPILER)
-	char *description;
+	char *_Static __safec_nullable description;
 #endif
 };
 

@@ -21,7 +21,7 @@
 
 #include <linux/hid.h>
 
-static struct hid_driver hid_generic;
+__unsafe static struct hid_driver hid_generic;
 
 static int __check_hid_generic(struct device_driver *drv, void *data)
 {
@@ -94,7 +94,7 @@ static const struct hid_device_id hid_table[] = {
 MODULE_DEVICE_TABLE(hid, hid_table);
 #endif
 
-static struct hid_driver hid_generic = {
+__unsafe static struct hid_driver hid_generic = {
 	.name = "hid-generic",
 	.id_table = hid_table,
 	.match = hid_generic_match,
@@ -112,7 +112,13 @@ static void __exit hid_generic_exit(void)
 {
 	hid_unregister_driver(&hid_generic);
 }
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_hid_generic_exit __exit_call = { hid_generic_exit };
+#else
 module_exit(hid_generic_exit);
+#endif
 #else
 module_hid_driver(hid_generic);
 #endif

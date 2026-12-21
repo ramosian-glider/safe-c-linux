@@ -81,10 +81,9 @@ enum printk_info_flags {
 struct printk_ringbuffer;
 struct dev_printk_info;
 
-extern struct printk_ringbuffer *prb;
-extern bool printk_kthreads_running;
-extern bool printk_kthreads_ready;
-extern bool debug_non_panic_cpus;
+__unsafe extern bool printk_kthreads_running;
+__unsafe extern bool printk_kthreads_ready;
+__unsafe extern bool debug_non_panic_cpus;
 
 __printf(4, 0)
 int vprintk_store(int facility, int level,
@@ -184,10 +183,10 @@ static inline void nbcon_kthreads_wake(void) { }
 
 #endif /* CONFIG_PRINTK */
 
-extern bool have_boot_console;
-extern bool have_nbcon_console;
-extern bool have_legacy_console;
-extern bool legacy_allow_panic_sync;
+__unsafe extern bool have_boot_console;
+__unsafe extern bool have_nbcon_console;
+__unsafe extern bool have_legacy_console;
+__unsafe extern bool legacy_allow_panic_sync;
 
 /**
  * struct console_flush_type - Define available console flush methods
@@ -205,7 +204,7 @@ struct console_flush_type {
 	bool	legacy_offload;
 };
 
-extern bool console_irqwork_blocked;
+__unsafe extern bool console_irqwork_blocked;
 
 /*
  * Identify which console flushing methods should be used in the context of
@@ -281,7 +280,7 @@ static inline void printk_get_console_flush_type(struct console_flush_type *ft)
 	}
 }
 
-extern struct printk_buffers printk_shared_pbufs;
+__unsafe extern struct printk_buffers printk_shared_pbufs;
 
 /**
  * struct printk_buffers - Buffers to read/format/output printk messages.
@@ -306,7 +305,7 @@ struct printk_buffers {
  * @comm:	Name of the task that generated the message.
  */
 struct printk_message {
-	struct printk_buffers	*pbufs;
+	struct printk_buffers	*_Unchecked pbufs;
 	unsigned int		outbuf_len;
 	u64			seq;
 	unsigned long		dropped;
@@ -329,4 +328,11 @@ void console_prepend_replay(struct printk_message *pmsg);
 bool is_printk_cpu_sync_owner(void);
 #else
 static inline bool is_printk_cpu_sync_owner(void) { return false; }
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+#ifdef CONFIG_PRINTK
+extern struct printk_ringbuffer *prb;
 #endif

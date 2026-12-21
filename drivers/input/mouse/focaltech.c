@@ -32,9 +32,15 @@ static const char * const focaltech_pnp_ids[] = {
  * them in order to avoid further detection attempts confusing the touchpad.
  * This way it at least works in PS/2 mouse compatibility mode.
  */
+__unsafe static __always_inline bool
+focaltech_matches_pnp(struct psmouse *psmouse)
+{
+	return psmouse_matches_pnp_id(psmouse, focaltech_pnp_ids);
+}
+
 int focaltech_detect(struct psmouse *psmouse, bool set_properties)
 {
-	if (!psmouse_matches_pnp_id(psmouse, focaltech_pnp_ids))
+	if (!focaltech_matches_pnp(psmouse))
 		return -ENODEV;
 
 	if (set_properties) {
@@ -112,56 +118,98 @@ struct focaltech_data {
 	struct focaltech_hw_state state;
 };
 
-#ifdef __SAFE_C__
-static inline struct focaltech_data *__single
+__unsafe static inline struct focaltech_data *
 focaltech_priv(struct psmouse *psmouse)
-{
-	__unsafe { return psmouse->private; }
-}
-#else
-static inline struct focaltech_data *focaltech_priv(struct psmouse *psmouse)
 {
 	return psmouse->private;
 }
-#endif
+
+static inline struct input_dev *focaltech_dev(struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->dev; }
+}
+
+static inline void focaltech_free_priv(struct psmouse *psmouse)
+{
+	__unsafe {
+		kfree(psmouse->private);
+		psmouse->private = NULL;
+	}
+}
+
+__unsafe static __always_inline void
+focaltech_take_priv(struct psmouse *psmouse, struct focaltech_data *_Owned priv)
+{
+	psmouse->private = priv;
+}
+
+__unsafe static __always_inline void
+focaltech_err_packet(struct psmouse *psmouse, unsigned char pkt0)
+{
+	psmouse_err(psmouse, "Unknown packet type: %02x\n", pkt0);
+}
+
+__unsafe static __always_inline void
+focaltech_err_abs_finger(struct psmouse *psmouse, unsigned int finger)
+{
+	psmouse_err(psmouse, "Invalid finger in abs packet: %d\n", finger);
+}
+
+__unsafe static __always_inline void
+focaltech_err_rel_finger(struct psmouse *psmouse, unsigned int finger)
+{
+	psmouse_err(psmouse, "First finger in rel packet invalid: %d\n", finger);
+}
 
 static void focaltech_report_state(struct psmouse *psmouse)
 {
 	struct focaltech_data *priv = focaltech_priv(psmouse);
-	struct focaltech_hw_state *state = &priv->state;
-	struct input_dev *dev = psmouse->dev;
+	struct focaltech_hw_state state;
+	struct input_dev *dev;
+	int x_max = priv->x_max;
+	int y_max = priv->y_max;
 	int i;
 
 	for (i = 0; i < FOC_MAX_FINGERS; i++) {
-		struct focaltech_finger_state *finger = &state->fingers[i];
-		bool active = finger->active && finger->valid;
+		struct focaltech_finger_state *finger = &priv->state.fingers[i];
 
-		input_mt_slot(dev, i);
-		input_mt_report_slot_state(dev, MT_TOOL_FINGER, active);
-		if (active) {
+		if (finger->active && finger->valid) {
 			/*
 			 * The touchpad might report invalid data, so we clamp
 			 * the resulting values so that we do not confuse
 			 * userspace or accumulate coordinate wind-up.
 			 */
-			finger->x = clamp_t(int, finger->x, 0, priv->x_max);
-			finger->y = clamp_t(int, finger->y, 0, priv->y_max);
+			finger->x = clamp_t(int, finger->x, 0, x_max);
+			finger->y = clamp_t(int, finger->y, 0, y_max);
+		}
+	}
+
+	state = priv->state;
+	dev = focaltech_dev(psmouse);
+
+	for (i = 0; i < FOC_MAX_FINGERS; i++) {
+		struct focaltech_finger_state *finger = &state.fingers[i];
+		bool active = finger->active && finger->valid;
+
+		input_mt_slot(dev, i);
+		input_mt_report_slot_state(dev, MT_TOOL_FINGER, active);
+		if (active) {
 			input_report_abs(dev, ABS_MT_POSITION_X, finger->x);
 			input_report_abs(dev, ABS_MT_POSITION_Y,
-					 priv->y_max - finger->y);
-			input_report_abs(dev, ABS_TOOL_WIDTH, state->width);
+					 y_max - finger->y);
+			input_report_abs(dev, ABS_TOOL_WIDTH, state.width);
 		}
 	}
 	input_mt_report_pointer_emulation(dev, true);
 
-	input_report_key(dev, BTN_LEFT, state->pressed);
+	input_report_key(dev, BTN_LEFT, state.pressed);
 	input_sync(dev);
 }
 
-static void focaltech_process_touch_packet(struct psmouse *psmouse,
-					   unsigned char *__bidi_indexable packet)
+static void focaltech_process_touch_packet(struct psmouse *psmouse)
 {
 	struct focaltech_data *priv = focaltech_priv(psmouse);
+	unsigned char *packet = psmouse->packet;
 	struct focaltech_hw_state *state = &priv->state;
 	unsigned char fingers = packet[1];
 	int i;
@@ -182,17 +230,16 @@ static void focaltech_process_touch_packet(struct psmouse *psmouse,
 	}
 }
 
-static void focaltech_process_abs_packet(struct psmouse *psmouse,
-					 unsigned char *__bidi_indexable packet)
+static void focaltech_process_abs_packet(struct psmouse *psmouse)
 {
 	struct focaltech_data *priv = focaltech_priv(psmouse);
+	unsigned char *packet = psmouse->packet;
 	struct focaltech_hw_state *state = &priv->state;
 	unsigned int finger;
 
 	finger = (packet[1] >> 4) - 1;
 	if (finger >= FOC_MAX_FINGERS) {
-		psmouse_err(psmouse, "Invalid finger in abs packet: %d\n",
-			    finger);
+		focaltech_err_abs_finger(psmouse, finger);
 		return;
 	}
 
@@ -204,21 +251,26 @@ static void focaltech_process_abs_packet(struct psmouse *psmouse,
 	state->fingers[finger].valid = true;
 }
 
-static void focaltech_process_rel_packet(struct psmouse *psmouse,
-					 unsigned char *__bidi_indexable packet)
+static void focaltech_process_rel_packet(struct psmouse *psmouse)
 {
 	struct focaltech_data *priv = focaltech_priv(psmouse);
+	unsigned char *packet = psmouse->packet;
 	struct focaltech_hw_state *state = &priv->state;
 	unsigned int finger1, finger2;
+	s8 dx2, dy2;
 
 	state->pressed = packet[0] >> 7;
 	finger1 = ((packet[0] >> 4) & 0x7) - 1;
+	finger2 = ((packet[3] >> 4) & 0x7) - 1;
+	dx2 = (s8)packet[4];
+	dy2 = (s8)packet[5];
 	if (finger1 < FOC_MAX_FINGERS) {
 		state->fingers[finger1].x += (s8)packet[1];
 		state->fingers[finger1].y += (s8)packet[2];
 	} else {
-		psmouse_err(psmouse, "First finger in rel packet invalid: %d\n",
-			    finger1);
+		focaltech_err_rel_finger(psmouse, finger1);
+		priv = focaltech_priv(psmouse);
+		state = &priv->state;
 	}
 
 	/*
@@ -228,32 +280,29 @@ static void focaltech_process_rel_packet(struct psmouse *psmouse,
 	 * above to create array indices, so the finger will overflow
 	 * and be above FOC_MAX_FINGERS).
 	 */
-	finger2 = ((packet[3] >> 4) & 0x7) - 1;
 	if (finger2 < FOC_MAX_FINGERS) {
-		state->fingers[finger2].x += (s8)packet[4];
-		state->fingers[finger2].y += (s8)packet[5];
+		state->fingers[finger2].x += dx2;
+		state->fingers[finger2].y += dy2;
 	}
 }
 
 static void focaltech_process_packet(struct psmouse *psmouse)
 {
-	unsigned char *packet = psmouse->packet;
-
-	switch (packet[0] & 0xf) {
+	switch (psmouse->packet[0] & 0xf) {
 	case FOC_TOUCH:
-		focaltech_process_touch_packet(psmouse, packet);
+		focaltech_process_touch_packet(psmouse);
 		break;
 
 	case FOC_ABS:
-		focaltech_process_abs_packet(psmouse, packet);
+		focaltech_process_abs_packet(psmouse);
 		break;
 
 	case FOC_REL:
-		focaltech_process_rel_packet(psmouse, packet);
+		focaltech_process_rel_packet(psmouse);
 		break;
 
 	default:
-		psmouse_err(psmouse, "Unknown packet type: %02x\n", packet[0]);
+		focaltech_err_packet(psmouse, psmouse->packet[0]);
 		break;
 	}
 
@@ -311,8 +360,7 @@ static void focaltech_reset(struct psmouse *psmouse)
 static void focaltech_disconnect(struct psmouse *psmouse)
 {
 	focaltech_reset(psmouse);
-	kfree(psmouse->private);
-	__unsafe { psmouse->private = NULL; }
+	focaltech_free_priv(psmouse);
 }
 
 static int focaltech_reconnect(struct psmouse *psmouse)
@@ -323,7 +371,7 @@ static int focaltech_reconnect(struct psmouse *psmouse)
 
 	error = focaltech_switch_protocol(psmouse);
 	if (error) {
-		psmouse_err(psmouse, "Unable to initialize the device\n");
+		__unsafe { psmouse_err(psmouse, "Unable to initialize the device\n"); }
 		return error;
 	}
 
@@ -332,8 +380,10 @@ static int focaltech_reconnect(struct psmouse *psmouse)
 
 static void focaltech_set_input_params(struct psmouse *psmouse)
 {
-	struct input_dev *dev = psmouse->dev;
 	struct focaltech_data *priv = focaltech_priv(psmouse);
+	int x_max = priv->x_max;
+	int y_max = priv->y_max;
+	struct input_dev *dev = focaltech_dev(psmouse);
 
 	/*
 	 * Undo part of setup done for us by psmouse core since touchpad
@@ -349,8 +399,8 @@ static void focaltech_set_input_params(struct psmouse *psmouse)
 	 * Now set up our capabilities.
 	 */
 	__set_bit(EV_ABS, dev->evbit);
-	input_set_abs_params(dev, ABS_MT_POSITION_X, 0, priv->x_max, 0, 0);
-	input_set_abs_params(dev, ABS_MT_POSITION_Y, 0, priv->y_max, 0, 0);
+	input_set_abs_params(dev, ABS_MT_POSITION_X, 0, x_max, 0, 0);
+	input_set_abs_params(dev, ABS_MT_POSITION_Y, 0, y_max, 0, 0);
 	input_set_abs_params(dev, ABS_TOOL_WIDTH, 0, 15, 0, 0);
 	input_mt_init_slots(dev, 5, INPUT_MT_POINTER);
 	__set_bit(INPUT_PROP_BUTTONPAD, dev->propbit);
@@ -384,13 +434,13 @@ static int focaltech_read_register(struct ps2dev *ps2dev, int reg,
 
 static int focaltech_read_size(struct psmouse *psmouse)
 {
-	struct ps2dev *ps2dev = &psmouse->ps2dev;
-	struct focaltech_data *priv = focaltech_priv(psmouse);
+	struct focaltech_data *priv;
 	char param[3];
 
-	if (focaltech_read_register(ps2dev, 2, param))
+	if (focaltech_read_register(&psmouse->ps2dev, 2, param))
 		return -EIO;
 
+	priv = focaltech_priv(psmouse);
 	/* not sure whether this is 100% correct */
 	priv->x_max = (unsigned char)param[1] * 128;
 	priv->y_max = (unsigned char)param[2] * 128;
@@ -417,26 +467,28 @@ static void focaltech_set_scale(struct psmouse *psmouse,
 
 int focaltech_init(struct psmouse *psmouse)
 {
-	struct focaltech_data *priv;
+	struct focaltech_data *_Owned priv;
 	int error;
 
-	priv = kzalloc_obj(*priv);
+	priv = kzalloc(sizeof(*priv), GFP_KERNEL);
 	if (!priv)
 		return -ENOMEM;
-	__unsafe { psmouse->private = priv; }
+	focaltech_take_priv(psmouse, priv);
 
 	focaltech_reset(psmouse);
 
 	error = focaltech_read_size(psmouse);
 	if (error) {
-		psmouse_err(psmouse,
-			    "Unable to read the size of the touchpad\n");
+		__unsafe {
+			psmouse_err(psmouse,
+				    "Unable to read the size of the touchpad\n");
+		}
 		goto fail;
 	}
 
 	error = focaltech_switch_protocol(psmouse);
 	if (error) {
-		psmouse_err(psmouse, "Unable to initialize the device\n");
+		__unsafe { psmouse_err(psmouse, "Unable to initialize the device\n"); }
 		goto fail;
 	}
 
@@ -462,7 +514,7 @@ int focaltech_init(struct psmouse *psmouse)
 
 fail:
 	focaltech_reset(psmouse);
-	kfree(priv);
+	focaltech_free_priv(psmouse);
 	return error;
 }
 #endif /* CONFIG_MOUSE_PS2_FOCALTECH */

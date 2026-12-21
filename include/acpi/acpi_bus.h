@@ -67,8 +67,6 @@ bool acpi_dock_match(acpi_handle handle);
 bool acpi_check_dsm(acpi_handle handle, const guid_t *guid, u64 rev, u64 funcs);
 union acpi_object *acpi_evaluate_dsm(acpi_handle handle, const guid_t *guid,
 			u64 rev, u64 func, union acpi_object *argv4);
-bool
-acpi_get_physical_device_location(acpi_handle handle, struct acpi_pld_info **pld);
 
 static inline union acpi_object *
 acpi_evaluate_dsm_typed(acpi_handle handle, const guid_t *guid, u64 rev,
@@ -994,12 +992,6 @@ static inline char *__safec_nullable acpi_device_uid(struct acpi_device *device)
 	return NULL;
 }
 
-static inline bool
-acpi_get_physical_device_location(acpi_handle handle, struct acpi_pld_info **pld)
-{
-	return false;
-}
-
 #define for_each_acpi_consumer_dev(supplier, consumer)			\
 	for (consumer = NULL; false && (supplier);)
 
@@ -1007,5 +999,20 @@ acpi_get_physical_device_location(acpi_handle handle, struct acpi_pld_info **pld
 	for (adev = NULL; false && (hid) && (uid) && (hrv); )
 
 #endif				/* CONFIG_ACPI */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_ACPI
+bool
+acpi_get_physical_device_location(acpi_handle handle, struct acpi_pld_info **pld);
+#else
+static inline bool
+acpi_get_physical_device_location(acpi_handle handle, struct acpi_pld_info **pld)
+{
+	return false;
+}
+#endif
 
 #endif /*__ACPI_BUS_H__*/

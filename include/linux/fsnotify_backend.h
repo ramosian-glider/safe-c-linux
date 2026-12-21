@@ -211,7 +211,7 @@ enum fsnotify_group_prio {
  * everything will be cleaned up.
  */
 struct fsnotify_group {
-	const struct fsnotify_ops *ops;	/* how this group handles things */
+	const struct fsnotify_ops *_Unchecked ops;	/* how this group handles things */
 
 	/*
 	 * How the refcnt is used is up to each group.  When the refcnt hits 0
@@ -243,35 +243,35 @@ struct fsnotify_group {
 					 * response */
 	struct list_head marks_list;	/* all inode marks for this group */
 
-	struct fasync_struct *fsn_fa;    /* async notification */
+	struct fasync_struct *_Unchecked fsn_fa;    /* async notification */
 
-	struct fsnotify_event *overflow_event;	/* Event we queue when the
+	struct fsnotify_event *_Unchecked overflow_event;	/* Event we queue when the
 						 * notification list is too
 						 * full */
 
-	struct mem_cgroup *memcg;	/* memcg to charge allocations */
-	struct user_namespace *user_ns;	/* user ns where group was created */
+	struct mem_cgroup *_Unchecked memcg;	/* memcg to charge allocations */
+	struct user_namespace *_Unchecked user_ns;	/* user ns where group was created */
 
 	/* groups can define private fields here or use the void *private */
 	union {
-		void *private;
+		void *_Unchecked private;
 #ifdef CONFIG_INOTIFY_USER
 		struct inotify_group_private_data {
 			spinlock_t	idr_lock;
 			struct idr      idr;
-			struct ucounts *ucounts;
+			struct ucounts *_Unchecked ucounts;
 		} inotify_data;
 #endif
 #ifdef CONFIG_FANOTIFY
 		struct fanotify_group_private_data {
 			/* Hash table of events for merge */
-			struct hlist_head *merge_hash;
+			struct hlist_head *_Unchecked merge_hash;
 			/* allows a group to block waiting for a userspace response */
 			struct list_head access_list;
 			wait_queue_head_t access_waitq;
 			int flags;           /* flags from fanotify_init() */
 			int f_flags; /* event_f_flags from fanotify_init() */
-			struct ucounts *ucounts;
+			struct ucounts *_Unchecked ucounts;
 			mempool_t error_events_pool;
 			/* chained on perm_group_list */
 			struct list_head perm_grp_list;
@@ -296,7 +296,7 @@ static inline void fsnotify_group_unlock(struct fsnotify_group *group)
 	mutex_unlock(&group->mark_mutex);
 }
 
-static inline void fsnotify_group_assert_locked(struct fsnotify_group *group)
+__unsafe static inline void fsnotify_group_assert_locked(struct fsnotify_group *group)
 {
 	WARN_ON_ONCE(!mutex_is_locked(&group->mark_mutex));
 	WARN_ON_ONCE(!(current->flags & PF_MEMALLOC_NOFS));
@@ -316,165 +316,32 @@ enum fsnotify_data_type {
 
 struct fs_error_report {
 	int error;
-	struct inode *inode;
-	struct super_block *sb;
+	struct inode *_Unchecked inode;
+	struct super_block *_Unchecked sb;
 };
 
 struct file_range {
-	const struct path *path;
+	const struct path *_Unchecked path;
 	loff_t pos;
 	u64 count;
 };
 
 static inline const struct path *file_range_path(const struct file_range *range)
 {
-	return range->path;
+	__unsafe { return range->path; }
 }
 
 struct fsnotify_mnt {
-	const struct mnt_namespace *ns;
+	const struct mnt_namespace *_Unchecked ns;
 	u64 mnt_id;
 };
 
 struct fsnotify_rename_data {
-	struct dentry *moved;	/* the dentry that was renamed */
-	struct inode *target;	/* inode overwritten by rename, or NULL */
+	struct dentry *_Unchecked moved;	/* the dentry that was renamed */
+	struct inode *_Unchecked target;	/* inode overwritten by rename, or NULL */
 };
 
-#ifdef __SAFE_C__
-static inline struct inode *__safec_nullable fsnotify_data_inode(const void *data, int data_type)
-{
-	__unsafe {
-		switch (data_type) {
-		case FSNOTIFY_EVENT_INODE:
-			return (struct inode *)data;
-		case FSNOTIFY_EVENT_DENTRY:
-			return d_inode(data);
-		case FSNOTIFY_EVENT_PATH:
-			return d_inode(((const struct path *)data)->dentry);
-		case FSNOTIFY_EVENT_FILE_RANGE:
-			return d_inode(file_range_path(data)->dentry);
-		case FSNOTIFY_EVENT_ERROR:
-			return ((struct fs_error_report *)data)->inode;
-		case FSNOTIFY_EVENT_RENAME:
-			return d_inode(((const struct fsnotify_rename_data *)data)->moved);
-		}
-	}
-	return NULL;
-}
-
-static inline struct dentry *__safec_nullable fsnotify_data_dentry(const void *data, int data_type)
-{
-	__unsafe {
-		switch (data_type) {
-		case FSNOTIFY_EVENT_DENTRY:
-			/* Non const is needed for dget() */
-			return (struct dentry *)data;
-		case FSNOTIFY_EVENT_PATH:
-			return ((const struct path *)data)->dentry;
-		case FSNOTIFY_EVENT_FILE_RANGE:
-			return file_range_path(data)->dentry;
-		case FSNOTIFY_EVENT_RENAME:
-			return ((struct fsnotify_rename_data *)data)->moved;
-		}
-	}
-	return NULL;
-}
-
-static inline const struct path *__safec_nullable fsnotify_data_path(const void *data,
-						    int data_type)
-{
-	__unsafe {
-		switch (data_type) {
-		case FSNOTIFY_EVENT_PATH:
-			return data;
-		case FSNOTIFY_EVENT_FILE_RANGE:
-			return file_range_path(data);
-		}
-	}
-	return NULL;
-}
-
-static inline struct super_block *__safec_nullable fsnotify_data_sb(const void *data,
-						   int data_type)
-{
-	__unsafe {
-		switch (data_type) {
-		case FSNOTIFY_EVENT_INODE:
-			return ((struct inode *)data)->i_sb;
-		case FSNOTIFY_EVENT_DENTRY:
-			return ((struct dentry *)data)->d_sb;
-		case FSNOTIFY_EVENT_PATH:
-			return ((const struct path *)data)->dentry->d_sb;
-		case FSNOTIFY_EVENT_FILE_RANGE:
-			return file_range_path(data)->dentry->d_sb;
-		case FSNOTIFY_EVENT_ERROR:
-			return ((struct fs_error_report *)data)->sb;
-		case FSNOTIFY_EVENT_RENAME:
-			return ((const struct fsnotify_rename_data *)data)->moved->d_sb;
-		}
-	}
-	return NULL;
-}
-
-static inline const struct fsnotify_mnt *__safec_nullable fsnotify_data_mnt(const void *data,
-							   int data_type)
-{
-	__unsafe {
-		switch (data_type) {
-		case FSNOTIFY_EVENT_MNT:
-			return data;
-		}
-	}
-	return NULL;
-}
-
-static inline u64 fsnotify_data_mnt_id(const void *data, int data_type)
-{
-	const struct fsnotify_mnt *__safec_nullable mnt_data = fsnotify_data_mnt(data, data_type);
-
-	return mnt_data ? mnt_data->mnt_id : 0;
-}
-
-static inline struct fs_error_report *__safec_nullable fsnotify_data_error_report(
-							const void *data,
-							int data_type)
-{
-	__unsafe {
-		switch (data_type) {
-		case FSNOTIFY_EVENT_ERROR:
-			return (struct fs_error_report *)data;
-		}
-	}
-	return NULL;
-}
-
-static inline struct inode *__safec_nullable fsnotify_data_rename_target(const void *data,
-							int data_type)
-{
-	if (data_type == FSNOTIFY_EVENT_RENAME) {
-		const struct fsnotify_rename_data *__rdata;
-
-		__unsafe { __rdata = (const struct fsnotify_rename_data *)data; }
-		return __rdata->target;
-	}
-	return NULL;
-}
-
-static inline const struct file_range *__safec_nullable fsnotify_data_file_range(
-							const void *data,
-							int data_type)
-{
-	__unsafe {
-		switch (data_type) {
-		case FSNOTIFY_EVENT_FILE_RANGE:
-			return (struct file_range *)data;
-		}
-	}
-	return NULL;
-}
-#else
-static inline struct inode *fsnotify_data_inode(const void *data, int data_type)
+__unsafe static inline struct inode *__safec_nullable fsnotify_data_inode(const void *data, int data_type)
 {
 	switch (data_type) {
 	case FSNOTIFY_EVENT_INODE:
@@ -494,7 +361,7 @@ static inline struct inode *fsnotify_data_inode(const void *data, int data_type)
 	}
 }
 
-static inline struct dentry *fsnotify_data_dentry(const void *data, int data_type)
+__unsafe static inline struct dentry *__safec_nullable fsnotify_data_dentry(const void *data, int data_type)
 {
 	switch (data_type) {
 	case FSNOTIFY_EVENT_DENTRY:
@@ -511,7 +378,7 @@ static inline struct dentry *fsnotify_data_dentry(const void *data, int data_typ
 	}
 }
 
-static inline const struct path *fsnotify_data_path(const void *data,
+__unsafe static inline const struct path *__safec_nullable fsnotify_data_path(const void *data,
 						    int data_type)
 {
 	switch (data_type) {
@@ -524,7 +391,7 @@ static inline const struct path *fsnotify_data_path(const void *data,
 	}
 }
 
-static inline struct super_block *fsnotify_data_sb(const void *data,
+__unsafe static inline struct super_block *__safec_nullable fsnotify_data_sb(const void *data,
 						   int data_type)
 {
 	switch (data_type) {
@@ -537,7 +404,7 @@ static inline struct super_block *fsnotify_data_sb(const void *data,
 	case FSNOTIFY_EVENT_FILE_RANGE:
 		return file_range_path(data)->dentry->d_sb;
 	case FSNOTIFY_EVENT_ERROR:
-		return ((struct fs_error_report *) data)->sb;
+		return ((struct fs_error_report *)data)->sb;
 	case FSNOTIFY_EVENT_RENAME:
 		return ((const struct fsnotify_rename_data *)data)->moved->d_sb;
 	default:
@@ -545,7 +412,7 @@ static inline struct super_block *fsnotify_data_sb(const void *data,
 	}
 }
 
-static inline const struct fsnotify_mnt *fsnotify_data_mnt(const void *data,
+__unsafe static inline const struct fsnotify_mnt *__safec_nullable fsnotify_data_mnt(const void *data,
 							   int data_type)
 {
 	switch (data_type) {
@@ -558,24 +425,24 @@ static inline const struct fsnotify_mnt *fsnotify_data_mnt(const void *data,
 
 static inline u64 fsnotify_data_mnt_id(const void *data, int data_type)
 {
-	const struct fsnotify_mnt *mnt_data = fsnotify_data_mnt(data, data_type);
+	const struct fsnotify_mnt *__safec_nullable mnt_data = fsnotify_data_mnt(data, data_type);
 
 	return mnt_data ? mnt_data->mnt_id : 0;
 }
 
-static inline struct fs_error_report *fsnotify_data_error_report(
+__unsafe static inline struct fs_error_report *__safec_nullable fsnotify_data_error_report(
 							const void *data,
 							int data_type)
 {
 	switch (data_type) {
 	case FSNOTIFY_EVENT_ERROR:
-		return (struct fs_error_report *) data;
+		return (struct fs_error_report *)data;
 	default:
 		return NULL;
 	}
 }
 
-static inline struct inode *fsnotify_data_rename_target(const void *data,
+__unsafe static inline struct inode *__safec_nullable fsnotify_data_rename_target(const void *data,
 							int data_type)
 {
 	if (data_type == FSNOTIFY_EVENT_RENAME)
@@ -583,7 +450,7 @@ static inline struct inode *fsnotify_data_rename_target(const void *data,
 	return NULL;
 }
 
-static inline const struct file_range *fsnotify_data_file_range(
+__unsafe static inline const struct file_range *__safec_nullable fsnotify_data_file_range(
 							const void *data,
 							int data_type)
 {
@@ -594,7 +461,6 @@ static inline const struct file_range *fsnotify_data_file_range(
 		return NULL;
 	}
 }
-#endif
 
 /*
  * Index to merged marks iterator array that correlates to a type of watch.
@@ -630,8 +496,8 @@ static inline bool fsnotify_valid_obj_type(unsigned int obj_type)
 }
 
 struct fsnotify_iter_info {
-	struct fsnotify_mark *marks[FSNOTIFY_ITER_TYPE_COUNT];
-	struct fsnotify_group *current_group;
+	struct fsnotify_mark *_Unchecked marks[FSNOTIFY_ITER_TYPE_COUNT];
+	struct fsnotify_group *_Unchecked current_group;
 	unsigned int report_mask;
 	int srcu_idx;
 };
@@ -652,20 +518,8 @@ static inline struct fsnotify_mark *__safec_nullable fsnotify_iter_mark(
 		struct fsnotify_iter_info *iter_info, int iter_type)
 {
 	if (fsnotify_iter_should_report_type(iter_info, iter_type))
-		return iter_info->marks[iter_type];
+		__unsafe { return iter_info->marks[iter_type]; }
 	return NULL;
-}
-
-static inline int fsnotify_iter_step(struct fsnotify_iter_info *iter, int type,
-				     struct fsnotify_mark *__safec_nullable *markp)
-{
-	while (type < FSNOTIFY_ITER_TYPE_COUNT) {
-		*markp = fsnotify_iter_mark(iter, type);
-		if (*markp)
-			break;
-		type++;
-	}
-	return type;
 }
 
 #define FSNOTIFY_ITER_FUNCS(name, NAME) \
@@ -694,29 +548,14 @@ FSNOTIFY_ITER_FUNCS(sb, SB)
  * structure. We destroy this structure when there are no more marks attached
  * to it. The structure is protected by fsnotify_mark_srcu.
  */
-struct fsnotify_mark_connector {
-	spinlock_t lock;
-	unsigned char type;	/* Type of object [lock] */
-	unsigned char prio;	/* Highest priority group */
-#define FSNOTIFY_CONN_FLAG_IS_WATCHED	0x01
-#define FSNOTIFY_CONN_FLAG_HAS_IREF	0x02
-#define FSNOTIFY_CONN_FLAG_DESTROYING	0x04
-	unsigned short flags;	/* flags [lock] */
-	union {
-		/* Object pointer [lock] */
-		void *obj;
-		/* Used listing heads to free after srcu period expires */
-		struct fsnotify_mark_connector *destroy_next;
-	};
-	struct hlist_head list;	/* List of marks */
-};
+struct fsnotify_mark_connector;
 
 /*
  * Container for per-sb fsnotify state (sb marks and more).
  * Attached lazily on first marked object on the sb and freed when killing sb.
  */
 struct fsnotify_sb_info {
-	struct fsnotify_mark_connector __rcu *sb_marks;
+	struct fsnotify_mark_connector __rcu *_Unchecked sb_marks;
 	/* List of connectors for inode marks */
 	struct list_head inode_conn_list;
 	spinlock_t list_lock;	/* Lock protecting inode_conn_list */
@@ -769,7 +608,7 @@ struct fsnotify_mark {
 	refcount_t refcnt;
 	/* Group this mark is for. Set on mark creation, stable until last ref
 	 * is dropped */
-	struct fsnotify_group *group;
+	struct fsnotify_group *_Unchecked group;
 	/* List of marks by group->marks_list. Also reused for queueing
 	 * mark into destroy_list when it's waiting for the end of SRCU period
 	 * before it can be freed. [group->mark_mutex] */
@@ -779,7 +618,7 @@ struct fsnotify_mark {
 	/* List of marks for inode / vfsmount [connector->lock, mark ref] */
 	struct hlist_node obj_list;
 	/* Head of list of marks for an object [mark ref] */
-	struct fsnotify_mark_connector *connector;
+	struct fsnotify_mark_connector *_Unchecked connector;
 	/* Events types and flags to ignore [mark->lock, group->mark_mutex] */
 	__u32 ignore_mask;
 	/* General fsnotify mark flags */
@@ -1137,6 +976,39 @@ static inline void fsnotify_mnt(__u32 mask, struct mnt_namespace *ns, struct vfs
 {}
 
 #endif	/* CONFIG_FSNOTIFY */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct fsnotify_mark_connector {
+	spinlock_t lock;
+	unsigned char type;	/* Type of object [lock] */
+	unsigned char prio;	/* Highest priority group */
+#define FSNOTIFY_CONN_FLAG_IS_WATCHED	0x01
+#define FSNOTIFY_CONN_FLAG_HAS_IREF	0x02
+#define FSNOTIFY_CONN_FLAG_DESTROYING	0x04
+	unsigned short flags;	/* flags [lock] */
+	union {
+		/* Object pointer [lock] */
+		void *obj;
+		/* Used listing heads to free after srcu period expires */
+		struct fsnotify_mark_connector *destroy_next;
+	};
+	struct hlist_head list;	/* List of marks */
+};
+
+static inline int fsnotify_iter_step(struct fsnotify_iter_info *iter, int type,
+				     struct fsnotify_mark *__safec_nullable *markp)
+{
+	while (type < FSNOTIFY_ITER_TYPE_COUNT) {
+		*markp = fsnotify_iter_mark(iter, type);
+		if (*markp)
+			break;
+		type++;
+	}
+	return type;
+}
 
 #endif	/* __KERNEL __ */
 

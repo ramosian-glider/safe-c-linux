@@ -5,7 +5,7 @@
 #include <linux/delay.h>
 #include <asm/io.h>
 
-extern unsigned int cached_irq_mask;
+__unsafe extern unsigned int cached_irq_mask;
 
 #define __byte(x, y)		(((unsigned char *)&(y))[x])
 #define cached_master_mask	(__byte(0, cached_irq_mask))
@@ -28,7 +28,7 @@ extern unsigned int cached_irq_mask;
 #define SLAVE_ICW4_DEFAULT	0x01
 #define PIC_ICW4_AEOI		2
 
-extern raw_spinlock_t i8259A_lock;
+__unsafe extern raw_spinlock_t i8259A_lock;
 
 /* the PIC may need a careful delay on some platforms, hence specific calls */
 static inline unsigned char inb_pic(unsigned int port)
@@ -54,11 +54,11 @@ static inline void outb_pic(unsigned char value, unsigned int port)
 	udelay(2);
 }
 
-extern struct irq_chip i8259A_chip;
+__unsafe extern struct irq_chip i8259A_chip;
 
 struct legacy_pic {
 	int nr_legacy_irqs;
-	struct irq_chip *chip;
+	struct irq_chip *_Unchecked chip;
 	void (*mask)(unsigned int irq);
 	void (*unmask)(unsigned int irq);
 	void (*mask_all)(void);
@@ -72,7 +72,7 @@ struct legacy_pic {
 void legacy_pic_pcat_compat(void);
 
 extern struct legacy_pic *legacy_pic;
-extern struct legacy_pic null_legacy_pic;
+__unsafe extern struct legacy_pic null_legacy_pic;
 
 static inline bool has_legacy_pic(void)
 {

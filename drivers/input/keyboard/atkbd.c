@@ -30,35 +30,35 @@ MODULE_AUTHOR("Vojtech Pavlik <vojtech@suse.cz>");
 MODULE_DESCRIPTION(DRIVER_DESC);
 MODULE_LICENSE("GPL");
 
-static int atkbd_set = 2;
+__unsafe static int atkbd_set = 2;
 module_param_named(set, atkbd_set, int, 0);
 MODULE_PARM_DESC(set, "Select keyboard code set (2 = default, 3 = PS/2 native)");
 
 #if defined(__i386__) || defined(__x86_64__) || defined(__hppa__) || defined(__loongarch__)
-static bool atkbd_reset;
+__unsafe static bool atkbd_reset;
 #else
-static bool atkbd_reset = true;
+__unsafe static bool atkbd_reset = true;
 #endif
 module_param_named(reset, atkbd_reset, bool, 0);
 MODULE_PARM_DESC(reset, "Reset keyboard during initialization");
 
-static bool atkbd_softrepeat;
+__unsafe static bool atkbd_softrepeat;
 module_param_named(softrepeat, atkbd_softrepeat, bool, 0);
 MODULE_PARM_DESC(softrepeat, "Use software keyboard repeat");
 
-static bool atkbd_softraw = true;
+__unsafe static bool atkbd_softraw = true;
 module_param_named(softraw, atkbd_softraw, bool, 0);
 MODULE_PARM_DESC(softraw, "Use software generated rawmode");
 
-static bool atkbd_scroll;
+__unsafe static bool atkbd_scroll;
 module_param_named(scroll, atkbd_scroll, bool, 0);
 MODULE_PARM_DESC(scroll, "Enable scroll-wheel on MS Office and similar keyboards");
 
-static bool atkbd_extra;
+__unsafe static bool atkbd_extra;
 module_param_named(extra, atkbd_extra, bool, 0);
 MODULE_PARM_DESC(extra, "Enable extra LEDs and keys on IBM RapidAcces, EzKey and similar keyboards");
 
-static bool atkbd_terminal;
+__unsafe static bool atkbd_terminal;
 module_param_named(terminal, atkbd_terminal, bool, 0);
 MODULE_PARM_DESC(terminal, "Enable break codes on an IBM Terminal keyboard connected via AT/PS2");
 
@@ -188,7 +188,7 @@ static const struct {
 
 struct atkbd {
 	struct ps2dev ps2dev;
-	struct input_dev *dev;
+	struct input_dev *_Unchecked dev;
 
 	/* Written only during init */
 	char name[64];
@@ -228,15 +228,21 @@ struct atkbd {
 /*
  * System-specific keymap fixup routine
  */
-static void (*__safec_nullable atkbd_platform_fixup)(struct atkbd *, const void *data);
-static void *__safec_nullable atkbd_platform_fixup_data;
-static unsigned int (*__safec_nullable atkbd_platform_scancode_fixup)(struct atkbd *, unsigned int);
+struct atkbd_platform_state {
+	void (*__safec_nullable fixup)(struct atkbd *, const void *data);
+	void *_Unchecked __safec_nullable fixup_data;
+	unsigned int (*__safec_nullable scancode_fixup)(struct atkbd *, unsigned int);
+};
+__unsafe static struct atkbd_platform_state atkbd_platform;
+#define atkbd_platform_fixup		(atkbd_platform.fixup)
+#define atkbd_platform_fixup_data	(atkbd_platform.fixup_data)
+#define atkbd_platform_scancode_fixup	(atkbd_platform.scancode_fixup)
 
 /*
  * Certain keyboards to not like ATKBD_CMD_RESET_DIS and stop responding
  * to many commands until full reset (ATKBD_CMD_RESET_BAT) is performed.
  */
-static bool atkbd_skip_deactivate;
+__unsafe static bool atkbd_skip_deactivate;
 
 static ssize_t atkbd_attr_show_helper(struct device *dev, char *buf,
 				      ssize_t (*handler)(struct atkbd *, char *));
@@ -255,7 +261,7 @@ static ssize_t atkbd_do_set_##_name(struct device *d,				\
 {										\
 	return atkbd_attr_set_helper(d, b, s, atkbd_set_##_name);		\
 }										\
-static struct device_attribute atkbd_attr_##_name =				\
+__unsafe static struct device_attribute atkbd_attr_##_name =				\
 	__ATTR(_name, S_IWUSR | S_IRUGO, atkbd_do_show_##_name, atkbd_do_set_##_name)
 
 ATKBD_DEFINE_ATTR(extra);
@@ -272,22 +278,26 @@ static ssize_t atkbd_do_show_##_name(struct device *d,				\
 {										\
 	return atkbd_attr_show_helper(d, b, atkbd_show_##_name);		\
 }										\
-static struct device_attribute atkbd_attr_##_name =				\
+__unsafe static struct device_attribute atkbd_attr_##_name =				\
 	__ATTR(_name, S_IRUGO, atkbd_do_show_##_name, NULL)
 
 ATKBD_DEFINE_RO_ATTR(err_count);
 ATKBD_DEFINE_RO_ATTR(function_row_physmap);
 
-static struct attribute *atkbd_attributes[] = {
-	&atkbd_attr_extra.attr,
-	&atkbd_attr_force_release.attr,
-	&atkbd_attr_scroll.attr,
-	&atkbd_attr_set.attr,
-	&atkbd_attr_softrepeat.attr,
-	&atkbd_attr_softraw.attr,
-	&atkbd_attr_err_count.attr,
-	&atkbd_attr_function_row_physmap.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[9];
+} atkbd_attributes_box = {
+	.attrs = {
+		&atkbd_attr_extra.attr,
+		&atkbd_attr_force_release.attr,
+		&atkbd_attr_scroll.attr,
+		&atkbd_attr_set.attr,
+		&atkbd_attr_softrepeat.attr,
+		&atkbd_attr_softraw.attr,
+		&atkbd_attr_err_count.attr,
+		&atkbd_attr_function_row_physmap.attr,
+		NULL
+	},
 };
 
 static ssize_t atkbd_show_function_row_physmap(struct atkbd *atkbd, char *buf)
@@ -295,15 +305,146 @@ static ssize_t atkbd_show_function_row_physmap(struct atkbd *atkbd, char *buf)
 	return vivaldi_function_row_physmap_show(&atkbd->vdata, buf);
 }
 
-static struct atkbd *atkbd_from_serio(struct serio *serio)
+static __always_inline struct input_dev *
+atkbd_dev(const struct atkbd *atkbd)
 {
-#ifdef __SAFE_C__
-	struct ps2dev *__single ps2dev;
+	__unsafe { return atkbd->dev; }
+}
 
-	__unsafe { ps2dev = serio_get_drvdata(serio); }
-#else
-	struct ps2dev *ps2dev = serio_get_drvdata(serio);
-#endif
+static __always_inline struct serio *
+atkbd_serio(const struct atkbd *atkbd)
+{
+	__unsafe { return atkbd->ps2dev.serio; }
+}
+
+static __always_inline struct serio *
+atkbd_ps2_serio(const struct ps2dev *ps2dev)
+{
+	__unsafe { return ps2dev->serio; }
+}
+
+__unsafe static __always_inline struct serio *
+atkbd_serio_port(struct device *dev)
+{
+	return to_serio_port(dev);
+}
+
+__unsafe static __always_inline struct serio *
+atkbd_kobj_to_serio(struct kobject *kobj)
+{
+	return to_serio_port(kobj_to_dev(kobj));
+}
+
+__unsafe static __always_inline struct atkbd *
+atkbd_from_ps2dev(struct ps2dev *ps2dev)
+{
+	return container_of(ps2dev, struct atkbd, ps2dev);
+}
+
+__unsafe static __always_inline struct atkbd *
+atkbd_from_work(struct work_struct *work)
+{
+	return container_of(work, struct atkbd, event_work.work);
+}
+
+__unsafe static __always_inline struct atkbd *
+atkbd_from_input(struct input_dev *dev)
+{
+	return input_get_drvdata(dev);
+}
+
+static __always_inline struct serio_driver *__safec_nullable
+atkbd_serio_drv(const struct serio *serio)
+{
+	__unsafe { return serio->drv; }
+}
+
+__unsafe static __always_inline void
+atkbd_mb(void)
+{
+	mb();
+}
+
+__unsafe static __always_inline struct atkbd *__single _Owned __safec_nullable
+atkbd_alloc(void)
+{
+	struct atkbd *__single _Owned __safec_nullable atkbd;
+
+	atkbd = kzalloc_obj(*atkbd);
+	return atkbd;
+}
+
+__unsafe static __always_inline void
+atkbd_free(struct atkbd *__single _Owned __safec_nullable atkbd)
+{
+	kfree(atkbd);
+}
+
+__unsafe static __always_inline void
+atkbd_free_raw(struct atkbd *atkbd)
+{
+	kfree(atkbd);
+}
+
+static void atkbd_event_work(struct work_struct *work);
+
+__unsafe static __always_inline struct atkbd *
+atkbd_attach_serio(struct serio *serio,
+		   struct atkbd *__single _Owned atkbd,
+		   struct input_dev *_Owned dev,
+		   enum ps2_disposition (*pre_rx)(struct ps2dev *, u8, unsigned int),
+		   void (*rx)(struct ps2dev *, u8))
+{
+	atkbd->dev = dev;
+	ps2_init(&atkbd->ps2dev, serio, pre_rx, rx);
+	INIT_DELAYED_WORK(&atkbd->event_work, atkbd_event_work);
+	mutex_init(&atkbd->mutex);
+	serio_set_drvdata(serio, &atkbd->ps2dev);
+	return atkbd;
+}
+
+__unsafe static __always_inline void
+atkbd_free_on_serio(struct serio *serio)
+{
+	struct ps2dev *__single ps2dev = serio_get_drvdata(serio);
+	struct atkbd *atkbd = ps2dev ? container_of(ps2dev, struct atkbd, ps2dev) : NULL;
+
+	serio_set_drvdata(serio, NULL);
+	if (atkbd) {
+		if (atkbd->dev)
+			input_free_device(atkbd->dev);
+		kfree(atkbd);
+	}
+}
+
+__unsafe static __always_inline struct input_dev *_Owned
+atkbd_swap_dev(struct atkbd *atkbd, struct input_dev *_Owned new_dev)
+{
+	struct input_dev *_Owned old_dev = atkbd->dev;
+
+	atkbd->dev = new_dev;
+	return old_dev;
+}
+
+__unsafe static __always_inline void
+atkbd_abort_new_dev(struct atkbd *atkbd, struct input_dev *_Owned old_dev)
+{
+	struct input_dev *_Owned bad_dev = atkbd->dev;
+
+	atkbd->dev = old_dev;
+	input_free_device(bad_dev);
+}
+
+__unsafe static __always_inline void
+atkbd_unreg_owned_dev(struct input_dev *_Owned dev)
+{
+	input_unregister_device(dev);
+}
+
+__unsafe static __always_inline struct atkbd *
+atkbd_from_serio(struct serio *serio)
+{
+	struct ps2dev *__single ps2dev = serio_get_drvdata(serio);
 
 	return container_of(ps2dev, struct atkbd, ps2dev);
 }
@@ -311,8 +452,7 @@ static struct atkbd *atkbd_from_serio(struct serio *serio)
 static umode_t atkbd_attr_is_visible(struct kobject *kobj,
 				     struct attribute *attr, int i)
 {
-	struct device *dev = kobj_to_dev(kobj);
-	struct serio *serio = to_serio_port(dev);
+	struct serio *serio = atkbd_kobj_to_serio(kobj);
 	struct atkbd *atkbd = atkbd_from_serio(serio);
 
 	if (attr == &atkbd_attr_function_row_physmap.attr &&
@@ -323,11 +463,14 @@ static umode_t atkbd_attr_is_visible(struct kobject *kobj,
 }
 
 static const struct attribute_group atkbd_attribute_group = {
-	.attrs	= atkbd_attributes,
+	.attrs_const = atkbd_attributes_box.attrs,
 	.is_visible = atkbd_attr_is_visible,
 };
 
-__ATTRIBUTE_GROUPS(atkbd_attribute);
+static const struct attribute_group *const atkbd_attribute_groups[] = {
+	&atkbd_attribute_group,
+	NULL,
+};
 
 static const u8 xl_table[] = {
 	ATKBD_RET_BAT, ATKBD_RET_ERR, ATKBD_RET_ACK,
@@ -392,16 +535,94 @@ static unsigned int atkbd_compat_scancode(struct atkbd *atkbd, unsigned int code
  * to resend the last byte. This historically not done on x86 as controllers
  * there typically do not implement this command.
  */
+__unsafe static __always_inline void
+atkbd_warn_spurious(struct atkbd *atkbd, u8 data)
+{
+	struct serio *serio = atkbd->ps2dev.serio;
+
+	dev_warn_ratelimited(&serio->dev,
+			     "Spurious %s on %s. Some program might be trying to access hardware directly.\n",
+			     data == ATKBD_RET_ACK ? "ACK" : "NAK", serio->phys);
+}
+
+static __always_inline void
+atkbd_dbg_too_many_keys(struct atkbd *atkbd)
+{
+	struct serio *serio = atkbd_serio(atkbd);
+	char phys[sizeof(serio->phys)];
+
+	memcpy(phys, serio->phys, sizeof(phys));
+	phys[sizeof(phys) - 1] = '\0';
+	dev_dbg(&serio->dev, "Keyboard on %s reports too many keys pressed.\n",
+		phys);
+}
+
+__unsafe static __always_inline void
+atkbd_warn_frame_error(struct serio *serio, unsigned int flags)
+{
+	dev_warn(&serio->dev, "Frame/parity error: %02x\n", flags);
+}
+
+__unsafe static __always_inline void
+atkbd_wakeup(struct atkbd *atkbd)
+{
+	pm_wakeup_event(&atkbd->ps2dev.serio->dev, 0);
+}
+
+static __always_inline void
+atkbd_err_ncd(struct atkbd *atkbd)
+{
+	__unsafe {
+		dev_err(&atkbd->ps2dev.serio->dev,
+			"NCD terminal keyboards are only supported on non-translating controllers. Use i8042.direct=1 to disable translation.\n");
+	}
+}
+
+__unsafe static __always_inline void
+atkbd_detach_and_free(struct serio *serio)
+{
+	struct ps2dev *__single ps2dev = serio_get_drvdata(serio);
+	struct atkbd *atkbd = ps2dev ? container_of(ps2dev, struct atkbd, ps2dev) : NULL;
+
+	serio_set_drvdata(serio, NULL);
+	kfree(atkbd);
+}
+
+__unsafe static __always_inline void
+atkbd_warn_unknown_key(struct atkbd *atkbd, unsigned int code)
+{
+	struct serio *serio = atkbd->ps2dev.serio;
+
+	dev_warn(&serio->dev,
+		 "Unknown key %s (%s set %d, code %#x on %s).\n",
+		 atkbd->release ? "released" : "pressed",
+		 atkbd->translated ? "translated" : "raw",
+		 atkbd->set, code, serio->phys);
+	dev_warn(&serio->dev,
+		 "Use 'setkeycodes %s%02x <keycode>' to make it known.\n",
+		 code & 0x80 ? "e0" : "", code & 0x7f);
+}
+
+static __always_inline unsigned int
+atkbd_apply_scancode_fixup(struct atkbd *atkbd, unsigned int code)
+{
+	__unsafe {
+		return atkbd_platform_scancode_fixup ?
+			atkbd_platform_scancode_fixup(atkbd, code) : code;
+	}
+}
+
 static bool __maybe_unused atkbd_handle_frame_error(struct ps2dev *ps2dev,
 						    u8 data, unsigned int flags)
 {
-	struct atkbd *atkbd = container_of(ps2dev, struct atkbd, ps2dev);
-	struct serio *serio = ps2dev->serio;
+	struct atkbd *atkbd = atkbd_from_ps2dev(ps2dev);
 
 	if ((flags & (SERIO_FRAME | SERIO_PARITY)) &&
 	    (~flags & SERIO_TIMEOUT) &&
 	    !atkbd->resend && atkbd->write) {
-		dev_warn(&serio->dev, "Frame/parity error: %02x\n", flags);
+		struct serio *serio = atkbd_serio(atkbd);
+
+		atkbd_warn_frame_error(serio, flags);
 		serio_write(serio, ATKBD_CMD_RESEND);
 		atkbd->resend = true;
 		return true;
@@ -416,7 +637,7 @@ static bool __maybe_unused atkbd_handle_frame_error(struct ps2dev *ps2dev,
 static enum ps2_disposition atkbd_pre_receive_byte(struct ps2dev *ps2dev,
 						   u8 data, unsigned int flags)
 {
-	struct serio *serio = ps2dev->serio;
+	struct serio *serio = atkbd_ps2_serio(ps2dev);
 
 	dev_dbg(&serio->dev, "Received %02x flags %02x\n", data, flags);
 
@@ -430,23 +651,20 @@ static enum ps2_disposition atkbd_pre_receive_byte(struct ps2dev *ps2dev,
 
 static void atkbd_receive_byte(struct ps2dev *ps2dev, u8 data)
 {
-	struct serio *serio = ps2dev->serio;
-	struct atkbd *atkbd = container_of(ps2dev, struct atkbd, ps2dev);
-	struct input_dev *dev = atkbd->dev;
+	struct atkbd *atkbd = atkbd_from_ps2dev(ps2dev);
 	unsigned int code = data;
 	int scroll = 0, hscroll = 0, click = -1;
 	int value;
 	unsigned short keycode;
 
-	pm_wakeup_event(&serio->dev, 0);
+	atkbd_wakeup(atkbd);
 
 	if (!atkbd->enabled)
 		return;
 
-	input_event(dev, EV_MSC, MSC_RAW, code);
+	input_event(atkbd_dev(atkbd), EV_MSC, MSC_RAW, code);
 
-	if (atkbd_platform_scancode_fixup)
-		code = atkbd_platform_scancode_fixup(atkbd, code);
+	code = atkbd_apply_scancode_fixup(atkbd, code);
 
 	if (atkbd->translated) {
 		if (atkbd->emul || atkbd_need_xlate(atkbd->xl_bit, code)) {
@@ -461,7 +679,7 @@ static void atkbd_receive_byte(struct ps2dev *ps2dev, u8 data)
 	switch (code) {
 	case ATKBD_RET_BAT:
 		atkbd->enabled = false;
-		serio_reconnect(atkbd->ps2dev.serio);
+		serio_reconnect(atkbd_serio(atkbd));
 		return;
 	case ATKBD_RET_EMUL0:
 		atkbd->emul = 1;
@@ -474,32 +692,11 @@ static void atkbd_receive_byte(struct ps2dev *ps2dev, u8 data)
 		return;
 	case ATKBD_RET_ACK:
 	case ATKBD_RET_NAK:
-#ifdef __SAFE_C__
-		__unsafe {
-			dev_warn_ratelimited(&serio->dev,
-				     "Spurious %s on %s. Some program might be trying to access hardware directly.\n",
-				     data == ATKBD_RET_ACK ?
-				     (const char *__null_terminated)"ACK" : "NAK",
-				     __unsafe_null_terminated_from_indexable(serio->phys));
-		}
-#else
-		dev_warn_ratelimited(&serio->dev,
-				     "Spurious %s on %s. Some program might be trying to access hardware directly.\n",
-				     data == ATKBD_RET_ACK ? "ACK" : "NAK", serio->phys);
-#endif
+		atkbd_warn_spurious(atkbd, data);
 		return;
 	case ATKBD_RET_ERR:
 		atkbd->err_count++;
-#ifdef __SAFE_C__
-		__unsafe {
-			dev_dbg(&serio->dev,
-				"Keyboard on %s reports too many keys pressed.\n",
-				__unsafe_null_terminated_from_indexable(serio->phys));
-		}
-#else
-		dev_dbg(&serio->dev, "Keyboard on %s reports too many keys pressed.\n",
-			serio->phys);
-#endif
+		atkbd_dbg_too_many_keys(atkbd);
 		return;
 	}
 
@@ -512,37 +709,14 @@ static void atkbd_receive_byte(struct ps2dev *ps2dev, u8 data)
 
 	if (!(atkbd->release && test_bit(code, atkbd->force_release_mask)))
 		if (keycode != ATKBD_KEY_NULL)
-			input_event(dev, EV_MSC, MSC_SCAN, code);
+			input_event(atkbd_dev(atkbd), EV_MSC, MSC_SCAN, code);
 
 	switch (keycode) {
 	case ATKBD_KEY_NULL:
 		break;
 	case ATKBD_KEY_UNKNOWN:
-#ifdef __SAFE_C__
-		__unsafe {
-			const char *__null_terminated rel = atkbd->release ? "released" : "pressed";
-			const char *__null_terminated tr = atkbd->translated ? "translated" : "raw";
-			const char *__null_terminated e0 = code & 0x80 ? "e0" : "";
-
-			dev_warn(&serio->dev,
-				 "Unknown key %s (%s set %d, code %#x on %s).\n",
-				 rel, tr, atkbd->set, code,
-				 __unsafe_null_terminated_from_indexable(serio->phys));
-			dev_warn(&serio->dev,
-				 "Use 'setkeycodes %s%02x <keycode>' to make it known.\n",
-				 e0, code & 0x7f);
-		}
-#else
-		dev_warn(&serio->dev,
-			 "Unknown key %s (%s set %d, code %#x on %s).\n",
-			 atkbd->release ? "released" : "pressed",
-			 atkbd->translated ? "translated" : "raw",
-			 atkbd->set, code, serio->phys);
-		dev_warn(&serio->dev,
-			 "Use 'setkeycodes %s%02x <keycode>' to make it known.\n",
-			 code & 0x80 ? "e0" : "", code & 0x7f);
-#endif
-		input_sync(dev);
+		atkbd_warn_unknown_key(atkbd, code);
+		input_sync(atkbd_dev(atkbd));
 		break;
 	case ATKBD_SCR_1:
 		scroll = 1;
@@ -569,30 +743,41 @@ static void atkbd_receive_byte(struct ps2dev *ps2dev, u8 data)
 		if (atkbd->release) {
 			value = 0;
 			atkbd->last = 0;
-		} else if (!atkbd->softrepeat && test_bit(keycode, dev->key)) {
+		} else if (!atkbd->softrepeat &&
+			   test_bit(keycode, atkbd_dev(atkbd)->key)) {
 			/* Workaround Toshiba laptop multiple keypress */
-			value = time_before(jiffies, atkbd->time) && atkbd->last == code ? 1 : 2;
+			value = time_before(jiffies, atkbd->time) &&
+				atkbd->last == code ? 1 : 2;
 		} else {
+			unsigned int rep_delay = atkbd_dev(atkbd)->rep[REP_DELAY];
+
 			value = 1;
 			atkbd->last = code;
-			atkbd->time = jiffies + msecs_to_jiffies(dev->rep[REP_DELAY]) / 2;
+			atkbd->time = jiffies + msecs_to_jiffies(rep_delay) / 2;
 		}
 
-		input_event(dev, EV_KEY, keycode, value);
-		input_sync(dev);
+		{
+			bool force_rel = test_bit(code, atkbd->force_release_mask);
+			struct input_dev *dev = atkbd_dev(atkbd);
 
-		if (value && test_bit(code, atkbd->force_release_mask)) {
-			input_event(dev, EV_MSC, MSC_SCAN, code);
-			input_report_key(dev, keycode, 0);
+			input_event(dev, EV_KEY, keycode, value);
 			input_sync(dev);
+
+			if (value && force_rel) {
+				input_event(dev, EV_MSC, MSC_SCAN, code);
+				input_report_key(dev, keycode, 0);
+				input_sync(dev);
+			}
 		}
 	}
 
 	if (atkbd->scroll) {
+		bool rel = atkbd->release;
+		struct input_dev *dev = atkbd_dev(atkbd);
+
 		if (click != -1)
 			input_report_key(dev, BTN_MIDDLE, click);
-		input_report_rel(dev, REL_WHEEL,
-				 atkbd->release ? -scroll : scroll);
+		input_report_rel(dev, REL_WHEEL, rel ? -scroll : scroll);
 		input_report_rel(dev, REL_HWHEEL, hscroll);
 		input_sync(dev);
 	}
@@ -608,7 +793,7 @@ static int atkbd_set_repeat_rate(struct atkbd *atkbd)
 	};
 	const short delay[4] = { 250, 500, 750, 1000 };
 
-	struct input_dev *dev = atkbd->dev;
+	struct input_dev *dev = atkbd_dev(atkbd);
 	u8 param;
 	int i = 0, j = 0;
 
@@ -626,7 +811,7 @@ static int atkbd_set_repeat_rate(struct atkbd *atkbd)
 
 static int atkbd_set_leds(struct atkbd *atkbd)
 {
-	struct input_dev *dev = atkbd->dev;
+	struct input_dev *dev = atkbd_dev(atkbd);
 	u8 param[2];
 
 	param[0] = (test_bit(LED_SCROLLL, dev->led) ? 1 : 0)
@@ -636,6 +821,7 @@ static int atkbd_set_leds(struct atkbd *atkbd)
 		return -1;
 
 	if (atkbd->extra) {
+		dev = atkbd_dev(atkbd);
 		param[0] = 0;
 		param[1] = (test_bit(LED_COMPOSE, dev->led) ? 0x01 : 0)
 			 | (test_bit(LED_SLEEP,   dev->led) ? 0x02 : 0)
@@ -657,9 +843,9 @@ static int atkbd_set_leds(struct atkbd *atkbd)
 
 static void atkbd_event_work(struct work_struct *work)
 {
-	struct atkbd *atkbd = container_of(work, struct atkbd, event_work.work);
+	struct atkbd *atkbd = atkbd_from_work(work);
 
-	guard(mutex)(&atkbd->mutex);
+	mutex_lock(&atkbd->mutex);
 
 	if (!atkbd->enabled) {
 		/*
@@ -676,6 +862,8 @@ static void atkbd_event_work(struct work_struct *work)
 		if (test_and_clear_bit(ATKBD_REP_EVENT_BIT, &atkbd->event_mask))
 			atkbd_set_repeat_rate(atkbd);
 	}
+
+	mutex_unlock(&atkbd->mutex);
 }
 
 /*
@@ -691,7 +879,7 @@ static void atkbd_schedule_event_work(struct atkbd *atkbd, int event_bit)
 
 	atkbd->event_jiffies = jiffies;
 	set_bit(event_bit, &atkbd->event_mask);
-	__unsafe { mb(); }
+	atkbd_mb();
 	schedule_delayed_work(&atkbd->event_work, delay);
 }
 
@@ -704,13 +892,7 @@ static void atkbd_schedule_event_work(struct atkbd *atkbd, int event_bit)
 static int atkbd_event(struct input_dev *dev,
 		       unsigned int type, unsigned int code, int value)
 {
-#ifdef __SAFE_C__
-	struct atkbd *__single atkbd;
-
-	__unsafe { atkbd = input_get_drvdata(dev); }
-#else
-	struct atkbd *atkbd = input_get_drvdata(dev);
-#endif
+	struct atkbd *atkbd = atkbd_from_input(dev);
 
 	if (!atkbd->write)
 		return -1;
@@ -737,9 +919,11 @@ static int atkbd_event(struct input_dev *dev,
 
 static inline void atkbd_enable(struct atkbd *atkbd)
 {
-	guard(serio_pause_rx)(atkbd->ps2dev.serio);
+	struct serio *serio = atkbd_serio(atkbd);
 
+	serio_pause_rx(serio);
 	atkbd->enabled = true;
+	serio_continue_rx(serio);
 }
 
 /*
@@ -749,9 +933,32 @@ static inline void atkbd_enable(struct atkbd *atkbd)
 
 static inline void atkbd_disable(struct atkbd *atkbd)
 {
-	guard(serio_pause_rx)(atkbd->ps2dev.serio);
+	struct serio *serio = atkbd_serio(atkbd);
 
+	serio_pause_rx(serio);
 	atkbd->enabled = false;
+	serio_continue_rx(serio);
+}
+
+__unsafe static __always_inline void
+atkbd_err_enable(struct ps2dev *ps2dev)
+{
+	dev_err(&ps2dev->serio->dev,
+		"Failed to enable keyboard on %s\n", ps2dev->serio->phys);
+}
+
+__unsafe static __always_inline void
+atkbd_err_deactivate(struct ps2dev *ps2dev)
+{
+	dev_err(&ps2dev->serio->dev,
+		"Failed to deactivate keyboard on %s\n", ps2dev->serio->phys);
+}
+
+__unsafe static __always_inline void
+atkbd_warn_reset(struct ps2dev *ps2dev)
+{
+	dev_warn(&ps2dev->serio->dev,
+		 "keyboard reset failed on %s\n", ps2dev->serio->phys);
 }
 
 static int atkbd_activate(struct atkbd *atkbd)
@@ -762,25 +969,11 @@ static int atkbd_activate(struct atkbd *atkbd)
 /*
  * Enable the keyboard to receive keystrokes.
  */
-#ifdef __SAFE_C__
 	__unsafe { rc = ps2_command(ps2dev, NULL, ATKBD_CMD_ENABLE); }
 	if (rc) {
-		__unsafe {
-			dev_err(&ps2dev->serio->dev,
-				"Failed to enable keyboard on %s\n",
-				__unsafe_null_terminated_from_indexable(ps2dev->serio->phys));
-		}
+		atkbd_err_enable(ps2dev);
 		return -1;
 	}
-#else
-	rc = ps2_command(ps2dev, NULL, ATKBD_CMD_ENABLE);
-	if (rc) {
-		dev_err(&ps2dev->serio->dev,
-			"Failed to enable keyboard on %s\n",
-			ps2dev->serio->phys);
-		return -1;
-	}
-#endif
 
 	return 0;
 }
@@ -793,26 +986,11 @@ static int atkbd_activate(struct atkbd *atkbd)
 static void atkbd_deactivate(struct atkbd *atkbd)
 {
 	struct ps2dev *ps2dev = &atkbd->ps2dev;
+	int rc;
 
-#ifdef __SAFE_C__
-	{
-		int rc;
-
-		__unsafe { rc = ps2_command(ps2dev, NULL, ATKBD_CMD_RESET_DIS); }
-		if (rc) {
-			__unsafe {
-				dev_err(&ps2dev->serio->dev,
-					"Failed to deactivate keyboard on %s\n",
-					__unsafe_null_terminated_from_indexable(ps2dev->serio->phys));
-			}
-		}
-	}
-#else
-	if (ps2_command(ps2dev, NULL, ATKBD_CMD_RESET_DIS))
-		dev_err(&ps2dev->serio->dev,
-			"Failed to deactivate keyboard on %s\n",
-			ps2dev->serio->phys);
-#endif
+	__unsafe { rc = ps2_command(ps2dev, NULL, ATKBD_CMD_RESET_DIS); }
+	if (rc)
+		atkbd_err_deactivate(ps2dev);
 }
 
 #ifdef CONFIG_X86
@@ -859,7 +1037,6 @@ static inline bool atkbd_skip_getid(struct atkbd *atkbd) { return false; }
 
 static int atkbd_probe(struct atkbd *atkbd)
 {
-	struct ps2dev *ps2dev = &atkbd->ps2dev;
 	u8 param[2];
 
 /*
@@ -869,23 +1046,11 @@ static int atkbd_probe(struct atkbd *atkbd)
  */
 
 	if (atkbd_reset) {
-#ifdef __SAFE_C__
 		int rc;
 
-		__unsafe { rc = ps2_command(ps2dev, NULL, ATKBD_CMD_RESET_BAT); }
-		if (rc) {
-			__unsafe {
-				dev_warn(&ps2dev->serio->dev,
-					 "keyboard reset failed on %s\n",
-					 __unsafe_null_terminated_from_indexable(ps2dev->serio->phys));
-			}
-		}
-#else
-		if (ps2_command(ps2dev, NULL, ATKBD_CMD_RESET_BAT))
-			dev_warn(&ps2dev->serio->dev,
-				 "keyboard reset failed on %s\n",
-				 ps2dev->serio->phys);
-#endif
+		__unsafe { rc = ps2_command(&atkbd->ps2dev, NULL, ATKBD_CMD_RESET_BAT); }
+		if (rc)
+			atkbd_warn_reset(&atkbd->ps2dev);
 	}
 
 	if (atkbd_skip_getid(atkbd)) {
@@ -901,14 +1066,14 @@ static int atkbd_probe(struct atkbd *atkbd)
  */
 
 	param[0] = param[1] = 0xa5;	/* initialize with invalid values */
-	if (ps2_command(ps2dev, param, ATKBD_CMD_GETID)) {
+	if (ps2_command(&atkbd->ps2dev, param, ATKBD_CMD_GETID)) {
 /*
  * If the get ID command failed, we check if we can at least set
  * the LEDs on the keyboard. This should work on every keyboard out there.
  * It also turns the LEDs off, which we want anyway.
  */
 		param[0] = 0;
-		if (ps2_command(ps2dev, param, ATKBD_CMD_SETLEDS))
+		if (ps2_command(&atkbd->ps2dev, param, ATKBD_CMD_SETLEDS))
 			return -1;
 		atkbd->id = 0xabba;
 		return 0;
@@ -920,8 +1085,7 @@ static int atkbd_probe(struct atkbd *atkbd)
 	atkbd->id = (param[0] << 8) | param[1];
 
 	if (atkbd->id == 0xaca1 && atkbd->translated) {
-		dev_err(&ps2dev->serio->dev,
-			"NCD terminal keyboards are only supported on non-translating controllers. Use i8042.direct=1 to disable translation.\n");
+		atkbd_err_ncd(atkbd);
 		return -1;
 	}
 
@@ -1042,13 +1206,30 @@ static void atkbd_cleanup(struct serio *serio)
 /*
  * atkbd_disconnect() closes and frees.
  */
+__unsafe static __always_inline void
+atkbd_apply_keylist_unsafe(struct atkbd *atkbd, const void *data)
+{
+	if (atkbd->set == 2) {
+		for (size_t i = 0; ; i++) {
+			const unsigned int *__single kp =
+				__unsafe_forge_single(const unsigned int *,
+						      (unsigned long)data + i * sizeof(*kp));
+			unsigned int key = *kp;
+
+			if (key == -1U)
+				break;
+			__set_bit(key, atkbd->force_release_mask);
+		}
+	}
+}
+
 static void atkbd_disconnect(struct serio *serio)
 {
 	struct atkbd *atkbd = atkbd_from_serio(serio);
 
 	atkbd_disable(atkbd);
 
-	input_unregister_device(atkbd->dev);
+	input_unregister_device(atkbd_dev(atkbd));
 
 	/*
 	 * Make sure we don't have a command in flight.
@@ -1059,8 +1240,7 @@ static void atkbd_disconnect(struct serio *serio)
 	cancel_delayed_work_sync(&atkbd->event_work);
 
 	serio_close(serio);
-	__unsafe { serio_set_drvdata(serio, NULL); }
-	kfree(atkbd);
+	atkbd_detach_and_free(serio);
 }
 
 /*
@@ -1068,37 +1248,14 @@ static void atkbd_disconnect(struct serio *serio)
  */
 static void atkbd_apply_forced_release_keylist(struct atkbd *atkbd, const void *data)
 {
-#ifdef __SAFE_C__
-	if (atkbd->set == 2) {
-		for (size_t i = 0; ; i++) {
-			const unsigned int *kp;
-			unsigned int key;
-
-			__unsafe {
-				unsigned long addr = (unsigned long)data + i * sizeof(key);
-				kp = __unsafe_forge_single(const unsigned int *, addr);
-				key = *kp;
-			}
-			if (key == -1U)
-				break;
-			__set_bit(key, atkbd->force_release_mask);
-		}
-	}
-#else
-	const unsigned int *keys = data;
-	unsigned int i;
-
-	if (atkbd->set == 2)
-		for (i = 0; keys[i] != -1U; i++)
-			__set_bit(keys[i], atkbd->force_release_mask);
-#endif
+	atkbd_apply_keylist_unsafe(atkbd, data);
 }
 
 /*
  * Most special keys (Fn+F?) on Dell laptops do not generate release
  * events so we have to do it ourselves.
  */
-static unsigned int atkbd_dell_laptop_forced_release_keys[] = {
+__unsafe static unsigned int atkbd_dell_laptop_forced_release_keys[] = {
 	0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8f, 0x93, -1U
 };
 
@@ -1106,35 +1263,35 @@ static unsigned int atkbd_dell_laptop_forced_release_keys[] = {
  * Perform fixup for HP system that doesn't generate release
  * for its video switch
  */
-static unsigned int atkbd_hp_forced_release_keys[] = {
+__unsafe static unsigned int atkbd_hp_forced_release_keys[] = {
 	0x94, -1U
 };
 
 /*
  * Samsung NC10,NC20 with Fn+F? key release not working
  */
-static unsigned int atkbd_samsung_forced_release_keys[] = {
+__unsafe static unsigned int atkbd_samsung_forced_release_keys[] = {
 	0x82, 0x83, 0x84, 0x86, 0x88, 0x89, 0xb3, 0xf7, 0xf9, -1U
 };
 
 /*
  * Amilo Pi 3525 key release for Fn+Volume keys not working
  */
-static unsigned int atkbd_amilo_pi3525_forced_release_keys[] = {
+__unsafe static unsigned int atkbd_amilo_pi3525_forced_release_keys[] = {
 	0x20, 0xa0, 0x2e, 0xae, 0x30, 0xb0, -1U
 };
 
 /*
  * Amilo Xi 3650 key release for light touch bar not working
  */
-static unsigned int atkbd_amilo_xi3650_forced_release_keys[] = {
+__unsafe static unsigned int atkbd_amilo_xi3650_forced_release_keys[] = {
 	0x67, 0xed, 0x90, 0xa2, 0x99, 0xa4, 0xae, 0xb0, -1U
 };
 
 /*
  * Soltech TA12 system with broken key release on volume keys and mute key
  */
-static unsigned int atkdb_soltech_ta12_forced_release_keys[] = {
+__unsafe static unsigned int atkdb_soltech_ta12_forced_release_keys[] = {
 	0xa0, 0xae, 0xb0, -1U
 };
 
@@ -1142,7 +1299,7 @@ static unsigned int atkdb_soltech_ta12_forced_release_keys[] = {
  * Many notebooks don't send key release event for volume up/down
  * keys, with key list below common among them
  */
-static unsigned int atkbd_volume_forced_release_keys[] = {
+__unsafe static unsigned int atkbd_volume_forced_release_keys[] = {
 	0xae, 0xb0, -1U
 };
 
@@ -1162,10 +1319,33 @@ static unsigned int atkbd_oqo_01plus_scancode_fixup(struct atkbd *atkbd,
 	return code;
 }
 
+__unsafe static __always_inline u32 *__bidi_indexable _Owned __safec_nullable
+atkbd_alloc_u32(int n)
+{
+	void *__single raw = kcalloc(n, sizeof(u32), GFP_KERNEL);
+
+	return raw ? __unsafe_forge_bidi_indexable(u32 *, raw, (size_t)n * sizeof(u32)) : NULL;
+}
+
+__unsafe static __always_inline void
+atkbd_free_u32(u32 *__bidi_indexable _Owned __safec_nullable buf)
+{
+	kfree(buf);
+}
+
+__unsafe static __always_inline void
+atkbd_warn_fw_keymap(struct atkbd *atkbd, u16 scancode, int i)
+{
+	dev_warn(&atkbd->ps2dev.serio->dev,
+		 "invalid scancode %#x in FW keymap entry %d\n",
+		 scancode, i);
+}
+
 static int atkbd_get_keymap_from_fwnode(struct atkbd *atkbd)
 {
-	struct device *dev = &atkbd->ps2dev.serio->dev;
-	int i, n;
+	struct device *dev = &atkbd_serio(atkbd)->dev;
+	u32 *__bidi_indexable _Owned __safec_nullable arr;
+	int i, n, error = 0;
 	u16 scancode, keycode;
 
 	/* Parse "linux,keymap" property */
@@ -1173,28 +1353,33 @@ static int atkbd_get_keymap_from_fwnode(struct atkbd *atkbd)
 	if (n <= 0 || n > ATKBD_KEYMAP_SIZE)
 		return -ENXIO;
 
-	u32 *ptr __free(kfree) = kzalloc_objs(*ptr, n);
-	if (!ptr)
+	arr = atkbd_alloc_u32(n);
+	if (!arr)
 		return -ENOMEM;
 
-	if (device_property_read_u32_array(dev, "linux,keymap", ptr, n)) {
-		dev_err(dev, "problem parsing FW keymap property\n");
-		return -EINVAL;
+	error = device_property_read_u32_array(dev, "linux,keymap", arr, n);
+	if (error) {
+		dev_err(&atkbd_serio(atkbd)->dev,
+			"problem parsing FW keymap property\n");
+		error = -EINVAL;
+		goto out_free;
 	}
 
 	memset(atkbd->keycode, 0, sizeof(atkbd->keycode));
 	for (i = 0; i < n; i++) {
-		scancode = SCANCODE(ptr[i]);
-		keycode = KEYCODE(ptr[i]);
+		scancode = SCANCODE(arr[i]);
+		keycode = KEYCODE(arr[i]);
 		if (scancode >= ATKBD_KEYMAP_SIZE) {
-			dev_warn(dev, "invalid scancode %#x in FW keymap entry %d\n",
-				 scancode, i);
-			return -EINVAL;
+			atkbd_warn_fw_keymap(atkbd, scancode, i);
+			error = -EINVAL;
+			goto out_free;
 		}
 		atkbd->keycode[scancode] = keycode;
 	}
 
-	return 0;
+out_free:
+	atkbd_free_u32(arr);
+	return error;
 }
 
 /*
@@ -1202,9 +1387,17 @@ static int atkbd_get_keymap_from_fwnode(struct atkbd *atkbd)
  * according to the selected scancode set
  */
 
+static __always_inline void
+atkbd_apply_platform_fixup(struct atkbd *atkbd)
+{
+	__unsafe {
+		if (atkbd_platform_fixup)
+			atkbd_platform_fixup(atkbd, atkbd_platform_fixup_data);
+	}
+}
+
 static void atkbd_set_keycode_table(struct atkbd *atkbd)
 {
-	struct device *dev = &atkbd->ps2dev.serio->dev;
 	unsigned int scancode;
 	int i, j;
 
@@ -1212,7 +1405,7 @@ static void atkbd_set_keycode_table(struct atkbd *atkbd)
 	bitmap_zero(atkbd->force_release_mask, ATKBD_KEYMAP_SIZE);
 
 	if (!atkbd_get_keymap_from_fwnode(atkbd)) {
-		dev_dbg(dev, "Using FW keymap\n");
+		dev_dbg(&atkbd_serio(atkbd)->dev, "Using FW keymap\n");
 	} else if (atkbd->translated) {
 		for (i = 0; i < 128; i++) {
 			scancode = atkbd_unxlate_table[i];
@@ -1247,56 +1440,23 @@ static void atkbd_set_keycode_table(struct atkbd *atkbd)
 	atkbd->keycode[scancode] = KEY_HANJA;
 	__set_bit(scancode, atkbd->force_release_mask);
 
-/*
- * Perform additional fixups
- */
-	if (atkbd_platform_fixup) {
-		__unsafe {
-			atkbd_platform_fixup(atkbd, atkbd_platform_fixup_data);
-		}
-	}
+	atkbd_apply_platform_fixup(atkbd);
 }
 
 /*
  * atkbd_set_device_attrs() sets up keyboard's input device structure
  */
 
-static void atkbd_set_device_attrs(struct atkbd *atkbd)
+__unsafe static __always_inline void
+atkbd_bind_input_meta(struct atkbd *atkbd)
 {
 	struct input_dev *input_dev = atkbd->dev;
-	int i;
 
-	if (atkbd->extra)
-		snprintf(atkbd->name, sizeof(atkbd->name),
-			 "AT Set 2 Extra keyboard");
-	else {
-#ifdef __SAFE_C__
-		const char *__null_terminated tr = atkbd->translated ? "Translated" : "Raw";
-
-		snprintf(atkbd->name, sizeof(atkbd->name),
-			 "AT %s Set %d keyboard", tr, atkbd->set);
-#else
-		snprintf(atkbd->name, sizeof(atkbd->name),
-			 "AT %s Set %d keyboard",
-			 atkbd->translated ? "Translated" : "Raw", atkbd->set);
-#endif
-	}
-
-#ifdef __SAFE_C__
-	__unsafe {
-		scnprintf(atkbd->phys, sizeof(atkbd->phys),
-			  "%s/input0",
-			  __unsafe_null_terminated_from_indexable(atkbd->ps2dev.serio->phys));
-		input_dev->name = __unsafe_null_terminated_from_indexable(atkbd->name);
-		input_dev->phys = __unsafe_null_terminated_from_indexable(atkbd->phys);
-	}
-#else
 	scnprintf(atkbd->phys, sizeof(atkbd->phys),
 		  "%s/input0", atkbd->ps2dev.serio->phys);
 
-	input_dev->name = atkbd->name;
-	input_dev->phys = atkbd->phys;
-#endif
+	input_dev->name = __unsafe_null_terminated_from_indexable(atkbd->name);
+	input_dev->phys = __unsafe_null_terminated_from_indexable(atkbd->phys);
 	input_dev->id.bustype = BUS_I8042;
 	input_dev->id.vendor = 0x0001;
 	input_dev->id.product = atkbd->translated ? 1 : atkbd->set;
@@ -1304,7 +1464,30 @@ static void atkbd_set_device_attrs(struct atkbd *atkbd)
 	input_dev->event = atkbd_event;
 	input_dev->dev.parent = &atkbd->ps2dev.serio->dev;
 
-	__unsafe { input_set_drvdata(input_dev, atkbd); }
+	input_set_drvdata(input_dev, atkbd);
+
+	input_dev->keycode = atkbd->keycode;
+	input_dev->keycodesize = sizeof(atkbd->keycode[0]);
+	input_dev->keycodemax = ARRAY_SIZE(atkbd_set2_keycode);
+}
+
+static void atkbd_set_device_attrs(struct atkbd *atkbd)
+{
+	struct input_dev *input_dev;
+	int i;
+
+	if (atkbd->extra)
+		snprintf(atkbd->name, sizeof(atkbd->name),
+			 "AT Set 2 Extra keyboard");
+	else {
+		const char *__null_terminated tr = atkbd->translated ? "Translated" : "Raw";
+
+		snprintf(atkbd->name, sizeof(atkbd->name),
+			 "AT %s Set %d keyboard", tr, atkbd->set);
+	}
+
+	atkbd_bind_input_meta(atkbd);
+	input_dev = atkbd_dev(atkbd);
 
 	input_dev->evbit[0] = BIT_MASK(EV_KEY) | BIT_MASK(EV_REP) |
 		BIT_MASK(EV_MSC);
@@ -1334,10 +1517,6 @@ static void atkbd_set_device_attrs(struct atkbd *atkbd)
 			BIT_MASK(REL_HWHEEL);
 		__set_bit(BTN_MIDDLE, input_dev->keybit);
 	}
-
-	input_dev->keycode = atkbd->keycode;
-	input_dev->keycodesize = sizeof(atkbd->keycode[0]);
-	input_dev->keycodemax = ARRAY_SIZE(atkbd_set2_keycode);
 
 	for (i = 0; i < ATKBD_KEYMAP_SIZE; i++) {
 		if (atkbd->keycode[i] != KEY_RESERVED &&
@@ -1374,20 +1553,22 @@ static void atkbd_parse_fwnode_data(struct serio *serio)
 
 static int atkbd_connect(struct serio *serio, struct serio_driver *drv)
 {
+	struct atkbd *__single _Owned __safec_nullable owned_atkbd;
+	struct input_dev *_Owned __safec_nullable owned_dev;
 	struct atkbd *atkbd;
-	struct input_dev *dev;
+	bool can_write = serio->write != NULL;
 	int err = -ENOMEM;
 
-	atkbd = kzalloc_obj(*atkbd);
-	dev = input_allocate_device();
-	if (!atkbd || !dev)
-		goto fail1;
+	owned_atkbd = atkbd_alloc();
+	owned_dev = input_allocate_device();
+	if (!owned_atkbd || !owned_dev) {
+		input_free_device(owned_dev);
+		atkbd_free(owned_atkbd);
+		return err;
+	}
 
-	atkbd->dev = dev;
-	ps2_init(&atkbd->ps2dev, serio,
-		 atkbd_pre_receive_byte, atkbd_receive_byte);
-	INIT_DELAYED_WORK(&atkbd->event_work, atkbd_event_work);
-	__unsafe { mutex_init(&atkbd->mutex); }
+	atkbd = atkbd_attach_serio(serio, owned_atkbd, owned_dev,
+				   atkbd_pre_receive_byte, atkbd_receive_byte);
 
 	switch (serio->id.type) {
 	case SERIO_8042_XL:
@@ -1395,7 +1576,7 @@ static int atkbd_connect(struct serio *serio, struct serio_driver *drv)
 		fallthrough;
 
 	case SERIO_8042:
-		if (serio->write)
+		if (can_write)
 			atkbd->write = true;
 		break;
 	}
@@ -1407,12 +1588,11 @@ static int atkbd_connect(struct serio *serio, struct serio_driver *drv)
 	if (atkbd->softrepeat)
 		atkbd->softraw = true;
 
-	__unsafe { serio_set_drvdata(serio, atkbd); }
-
 	err = serio_open(serio, drv);
 	if (err)
 		goto fail2;
 
+	atkbd = atkbd_from_serio(serio);
 	if (atkbd->write) {
 		if (atkbd_probe(atkbd)) {
 			err = -ENODEV;
@@ -1429,24 +1609,24 @@ static int atkbd_connect(struct serio *serio, struct serio_driver *drv)
 
 	atkbd_parse_fwnode_data(serio);
 
+	atkbd = atkbd_from_serio(serio);
 	atkbd_set_keycode_table(atkbd);
 	atkbd_set_device_attrs(atkbd);
 
 	atkbd_enable(atkbd);
-	if (serio->write)
+	if (can_write)
 		atkbd_activate(atkbd);
 
-	err = input_register_device(atkbd->dev);
+	err = input_register_device(atkbd_dev(atkbd));
 	if (err)
 		goto fail3;
 
 	return 0;
 
- fail3:	serio_close(serio);
+ fail3:
+	serio_close(serio);
  fail2:
-	__unsafe { serio_set_drvdata(serio, NULL); }
- fail1:	input_free_device(dev);
-	kfree(atkbd);
+	atkbd_free_on_serio(serio);
 	return err;
 }
 
@@ -1457,7 +1637,7 @@ static int atkbd_connect(struct serio *serio, struct serio_driver *drv)
 static int atkbd_reconnect(struct serio *serio)
 {
 	struct atkbd *atkbd = atkbd_from_serio(serio);
-	struct serio_driver *drv = serio->drv;
+	struct serio_driver *drv = atkbd_serio_drv(serio);
 	int error;
 
 	if (!atkbd || !drv) {
@@ -1466,17 +1646,19 @@ static int atkbd_reconnect(struct serio *serio)
 		return -1;
 	}
 
-	guard(mutex)(&atkbd->mutex);
+	mutex_lock(&atkbd->mutex);
 
 	atkbd_disable(atkbd);
 
 	if (atkbd->write) {
 		error = atkbd_probe(atkbd);
 		if (error)
-			return error;
+			goto out_unlock;
 
-		if (atkbd->set != atkbd_select_set(atkbd, atkbd->set, atkbd->extra))
-			return -EIO;
+		if (atkbd->set != atkbd_select_set(atkbd, atkbd->set, atkbd->extra)) {
+			error = -EIO;
+			goto out_unlock;
+		}
 
 		/*
 		 * Restore LED state and repeat rate. While input core
@@ -1501,7 +1683,10 @@ static int atkbd_reconnect(struct serio *serio)
 	if (atkbd->write)
 		atkbd_activate(atkbd);
 
-	return 0;
+	error = 0;
+out_unlock:
+	mutex_unlock(&atkbd->mutex);
+	return error;
 }
 
 static const struct serio_device_id atkbd_serio_ids[] = {
@@ -1530,7 +1715,7 @@ static const struct serio_device_id atkbd_serio_ids[] = {
 MODULE_DEVICE_TABLE(serio, atkbd_serio_ids);
 #endif
 
-static struct serio_driver atkbd_drv = {
+__unsafe static struct serio_driver atkbd_drv = {
 	.driver		= {
 		.name		= "atkbd",
 		.dev_groups	= atkbd_attribute_groups,
@@ -1547,7 +1732,7 @@ static struct serio_driver atkbd_drv = {
 static ssize_t atkbd_attr_show_helper(struct device *dev, char *buf,
 				      ssize_t (*handler)(struct atkbd *, char *))
 {
-	struct serio *serio = to_serio_port(dev);
+	struct serio *serio = atkbd_serio_port(dev);
 	struct atkbd *atkbd = atkbd_from_serio(serio);
 
 	return handler(atkbd, buf);
@@ -1556,19 +1741,19 @@ static ssize_t atkbd_attr_show_helper(struct device *dev, char *buf,
 static ssize_t atkbd_attr_set_helper(struct device *dev, const char *buf, size_t count,
 				     ssize_t (*handler)(struct atkbd *, const char *, size_t))
 {
-	struct serio *serio = to_serio_port(dev);
+	struct serio *serio = atkbd_serio_port(dev);
 	struct atkbd *atkbd = atkbd_from_serio(serio);
 	int retval;
 
-	scoped_guard(mutex_intr, &atkbd->mutex) {
-		atkbd_disable(atkbd);
-		retval = handler(atkbd, buf, count);
-		atkbd_enable(atkbd);
+	if (mutex_lock_interruptible(&atkbd->mutex))
+		return -EINTR;
 
-		return retval;
-	}
+	atkbd_disable(atkbd);
+	retval = handler(atkbd, buf, count);
+	atkbd_enable(atkbd);
+	mutex_unlock(&atkbd->mutex);
 
-	return -EINTR;
+	return retval;
 }
 
 static ssize_t atkbd_show_extra(struct atkbd *atkbd, char *buf)
@@ -1578,7 +1763,8 @@ static ssize_t atkbd_show_extra(struct atkbd *atkbd, char *buf)
 
 static ssize_t atkbd_set_extra(struct atkbd *atkbd, const char *buf, size_t count)
 {
-	struct input_dev *old_dev, *new_dev;
+	struct input_dev *_Owned old_dev;
+	struct input_dev *_Owned __safec_nullable new_dev;
 	unsigned int value;
 	int err;
 	bool old_extra;
@@ -1600,7 +1786,6 @@ static ssize_t atkbd_set_extra(struct atkbd *atkbd, const char *buf, size_t coun
 		 * unregister old device. But allocate and register
 		 * new one first to make sure we have it.
 		 */
-		old_dev = atkbd->dev;
 		old_extra = atkbd->extra;
 		old_set = atkbd->set;
 
@@ -1608,49 +1793,43 @@ static ssize_t atkbd_set_extra(struct atkbd *atkbd, const char *buf, size_t coun
 		if (!new_dev)
 			return -ENOMEM;
 
-		atkbd->dev = new_dev;
+		old_dev = atkbd_swap_dev(atkbd, new_dev);
 		atkbd->set = atkbd_select_set(atkbd, atkbd->set, value);
 		atkbd_reset_state(atkbd);
 		atkbd_activate(atkbd);
 		atkbd_set_keycode_table(atkbd);
 		atkbd_set_device_attrs(atkbd);
 
-		err = input_register_device(atkbd->dev);
+		err = input_register_device(atkbd_dev(atkbd));
 		if (err) {
-			input_free_device(new_dev);
-
-			atkbd->dev = old_dev;
+			atkbd_abort_new_dev(atkbd, old_dev);
 			atkbd->set = atkbd_select_set(atkbd, old_set, old_extra);
 			atkbd_set_keycode_table(atkbd);
 			atkbd_set_device_attrs(atkbd);
 
 			return err;
 		}
-		input_unregister_device(old_dev);
+		atkbd_unreg_owned_dev(old_dev);
 	}
 
 	return count;
 }
 
-static ssize_t atkbd_show_force_release(struct atkbd *atkbd, char *buf)
+__unsafe static ssize_t
+atkbd_fmt_force_release(struct atkbd *atkbd, char *buf)
 {
-#ifdef __SAFE_C__
-	char *__bidi_indexable b;
+	char *__bidi_indexable b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE);
 	size_t len = scnprintf(buf, PAGE_SIZE - 1, "%*pbl",
 			       ATKBD_KEYMAP_SIZE, atkbd->force_release_mask);
 
-	__unsafe { b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE); }
 	b[len++] = '\n';
 	b[len] = '\0';
-#else
-	size_t len = scnprintf(buf, PAGE_SIZE - 1, "%*pbl",
-			       ATKBD_KEYMAP_SIZE, atkbd->force_release_mask);
-
-	buf[len++] = '\n';
-	buf[len] = '\0';
-#endif
-
 	return len;
+}
+
+static ssize_t atkbd_show_force_release(struct atkbd *atkbd, char *buf)
+{
+	return atkbd_fmt_force_release(atkbd, buf);
 }
 
 static ssize_t atkbd_set_force_release(struct atkbd *atkbd,
@@ -1675,7 +1854,8 @@ static ssize_t atkbd_show_scroll(struct atkbd *atkbd, char *buf)
 
 static ssize_t atkbd_set_scroll(struct atkbd *atkbd, const char *buf, size_t count)
 {
-	struct input_dev *old_dev, *new_dev;
+	struct input_dev *_Owned old_dev;
+	struct input_dev *_Owned __safec_nullable new_dev;
 	unsigned int value;
 	int err;
 	bool old_scroll;
@@ -1688,30 +1868,27 @@ static ssize_t atkbd_set_scroll(struct atkbd *atkbd, const char *buf, size_t cou
 		return -EINVAL;
 
 	if (atkbd->scroll != value) {
-		old_dev = atkbd->dev;
 		old_scroll = atkbd->scroll;
 
 		new_dev = input_allocate_device();
 		if (!new_dev)
 			return -ENOMEM;
 
-		atkbd->dev = new_dev;
+		old_dev = atkbd_swap_dev(atkbd, new_dev);
 		atkbd->scroll = value;
 		atkbd_set_keycode_table(atkbd);
 		atkbd_set_device_attrs(atkbd);
 
-		err = input_register_device(atkbd->dev);
+		err = input_register_device(atkbd_dev(atkbd));
 		if (err) {
-			input_free_device(new_dev);
-
+			atkbd_abort_new_dev(atkbd, old_dev);
 			atkbd->scroll = old_scroll;
-			atkbd->dev = old_dev;
 			atkbd_set_keycode_table(atkbd);
 			atkbd_set_device_attrs(atkbd);
 
 			return err;
 		}
-		input_unregister_device(old_dev);
+		atkbd_unreg_owned_dev(old_dev);
 	}
 	return count;
 }
@@ -1723,7 +1900,8 @@ static ssize_t atkbd_show_set(struct atkbd *atkbd, char *buf)
 
 static ssize_t atkbd_set_set(struct atkbd *atkbd, const char *buf, size_t count)
 {
-	struct input_dev *old_dev, *new_dev;
+	struct input_dev *_Owned old_dev;
+	struct input_dev *_Owned __safec_nullable new_dev;
 	unsigned int value;
 	int err;
 	u8 old_set;
@@ -1740,7 +1918,6 @@ static ssize_t atkbd_set_set(struct atkbd *atkbd, const char *buf, size_t count)
 		return -EINVAL;
 
 	if (atkbd->set != value) {
-		old_dev = atkbd->dev;
 		old_extra = atkbd->extra;
 		old_set = atkbd->set;
 
@@ -1748,25 +1925,23 @@ static ssize_t atkbd_set_set(struct atkbd *atkbd, const char *buf, size_t count)
 		if (!new_dev)
 			return -ENOMEM;
 
-		atkbd->dev = new_dev;
+		old_dev = atkbd_swap_dev(atkbd, new_dev);
 		atkbd->set = atkbd_select_set(atkbd, value, atkbd->extra);
 		atkbd_reset_state(atkbd);
 		atkbd_activate(atkbd);
 		atkbd_set_keycode_table(atkbd);
 		atkbd_set_device_attrs(atkbd);
 
-		err = input_register_device(atkbd->dev);
+		err = input_register_device(atkbd_dev(atkbd));
 		if (err) {
-			input_free_device(new_dev);
-
-			atkbd->dev = old_dev;
+			atkbd_abort_new_dev(atkbd, old_dev);
 			atkbd->set = atkbd_select_set(atkbd, old_set, old_extra);
 			atkbd_set_keycode_table(atkbd);
 			atkbd_set_device_attrs(atkbd);
 
 			return err;
 		}
-		input_unregister_device(old_dev);
+		atkbd_unreg_owned_dev(old_dev);
 	}
 	return count;
 }
@@ -1778,7 +1953,8 @@ static ssize_t atkbd_show_softrepeat(struct atkbd *atkbd, char *buf)
 
 static ssize_t atkbd_set_softrepeat(struct atkbd *atkbd, const char *buf, size_t count)
 {
-	struct input_dev *old_dev, *new_dev;
+	struct input_dev *_Owned old_dev;
+	struct input_dev *_Owned __safec_nullable new_dev;
 	unsigned int value;
 	int err;
 	bool old_softrepeat, old_softraw;
@@ -1794,7 +1970,6 @@ static ssize_t atkbd_set_softrepeat(struct atkbd *atkbd, const char *buf, size_t
 		return -EINVAL;
 
 	if (atkbd->softrepeat != value) {
-		old_dev = atkbd->dev;
 		old_softrepeat = atkbd->softrepeat;
 		old_softraw = atkbd->softraw;
 
@@ -1802,24 +1977,22 @@ static ssize_t atkbd_set_softrepeat(struct atkbd *atkbd, const char *buf, size_t
 		if (!new_dev)
 			return -ENOMEM;
 
-		atkbd->dev = new_dev;
+		old_dev = atkbd_swap_dev(atkbd, new_dev);
 		atkbd->softrepeat = value;
 		if (atkbd->softrepeat)
 			atkbd->softraw = true;
 		atkbd_set_device_attrs(atkbd);
 
-		err = input_register_device(atkbd->dev);
+		err = input_register_device(atkbd_dev(atkbd));
 		if (err) {
-			input_free_device(new_dev);
-
-			atkbd->dev = old_dev;
+			atkbd_abort_new_dev(atkbd, old_dev);
 			atkbd->softrepeat = old_softrepeat;
 			atkbd->softraw = old_softraw;
 			atkbd_set_device_attrs(atkbd);
 
 			return err;
 		}
-		input_unregister_device(old_dev);
+		atkbd_unreg_owned_dev(old_dev);
 	}
 	return count;
 }
@@ -1831,7 +2004,8 @@ static ssize_t atkbd_show_softraw(struct atkbd *atkbd, char *buf)
 
 static ssize_t atkbd_set_softraw(struct atkbd *atkbd, const char *buf, size_t count)
 {
-	struct input_dev *old_dev, *new_dev;
+	struct input_dev *_Owned old_dev;
+	struct input_dev *_Owned __safec_nullable new_dev;
 	unsigned int value;
 	int err;
 	bool old_softraw;
@@ -1844,28 +2018,25 @@ static ssize_t atkbd_set_softraw(struct atkbd *atkbd, const char *buf, size_t co
 		return -EINVAL;
 
 	if (atkbd->softraw != value) {
-		old_dev = atkbd->dev;
 		old_softraw = atkbd->softraw;
 
 		new_dev = input_allocate_device();
 		if (!new_dev)
 			return -ENOMEM;
 
-		atkbd->dev = new_dev;
+		old_dev = atkbd_swap_dev(atkbd, new_dev);
 		atkbd->softraw = value;
 		atkbd_set_device_attrs(atkbd);
 
-		err = input_register_device(atkbd->dev);
+		err = input_register_device(atkbd_dev(atkbd));
 		if (err) {
-			input_free_device(new_dev);
-
-			atkbd->dev = old_dev;
+			atkbd_abort_new_dev(atkbd, old_dev);
 			atkbd->softraw = old_softraw;
 			atkbd_set_device_attrs(atkbd);
 
 			return err;
 		}
-		input_unregister_device(old_dev);
+		atkbd_unreg_owned_dev(old_dev);
 	}
 	return count;
 }
@@ -1883,9 +2054,15 @@ static int __init atkbd_setup_forced_release(const struct dmi_system_id *id)
 	return 1;
 }
 
+__unsafe static __always_inline void
+atkbd_set_scancode_fixup(void *__safec_nullable fn)
+{
+	atkbd_platform_scancode_fixup = fn;
+}
+
 static int __init atkbd_setup_scancode_fixup(const struct dmi_system_id *id)
 {
-	__unsafe { atkbd_platform_scancode_fixup = id->driver_data; }
+	atkbd_set_scancode_fixup(id->driver_data);
 
 	return 1;
 }
@@ -2102,17 +2279,33 @@ static const struct dmi_system_id atkbd_dmi_quirk_table[] __initconst = {
 	{ }
 };
 
-static int __init atkbd_init(void)
+__unsafe static int __init atkbd_register_driver(void)
 {
-	dmi_check_system(atkbd_dmi_quirk_table);
-
-	__unsafe { return serio_register_driver(&atkbd_drv); }
+	return serio_register_driver(&atkbd_drv);
 }
 
-static void __exit atkbd_exit(void)
+__unsafe static void __exit atkbd_unregister_driver(void)
 {
 	serio_unregister_driver(&atkbd_drv);
 }
 
+static int __init atkbd_init(void)
+{
+	dmi_check_system(atkbd_dmi_quirk_table);
+
+	return atkbd_register_driver();
+}
+
+static void __exit atkbd_exit(void)
+{
+	atkbd_unregister_driver();
+}
+
 module_init(atkbd_init);
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_atkbd_exit __exit_call = { atkbd_exit };
+#else
 module_exit(atkbd_exit);
+#endif

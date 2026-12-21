@@ -16,7 +16,7 @@ struct real_mode_header *__safec_nullable real_mode_header;
 u32 *__safec_nullable trampoline_cr4_features;
 
 /* Hold the pgd entry used on booting additional CPUs */
-pgd_t trampoline_pgd_entry;
+__unsafe pgd_t trampoline_pgd_entry;
 
 void load_trampoline_pgtable(void)
 {
@@ -221,8 +221,10 @@ static void __init setup_real_mode(void)
 	__unsafe {
 		trampoline_header->start = (u64) secondary_startup_64;
 	}
-	trampoline_cr4_features = &trampoline_header->cr4;
-	*trampoline_cr4_features = mmu_cr4_features;
+	__unsafe {
+		trampoline_cr4_features = &trampoline_header->cr4;
+		*trampoline_cr4_features = mmu_cr4_features;
+	}
 
 	trampoline_header->flags = 0;
 

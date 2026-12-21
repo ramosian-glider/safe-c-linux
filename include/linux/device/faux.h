@@ -53,15 +53,15 @@ struct faux_device *__safec_nullable faux_device_create(const char *name,
 struct faux_device *__safec_nullable faux_device_create_with_groups(const char *name,
 						   struct device *__safec_nullable parent,
 						   const struct faux_device_ops *__safec_nullable faux_ops,
-						   const struct attribute_group **__safec_nullable groups);
+						   const struct attribute_group *_Unchecked *__safec_nullable groups);
 void faux_device_destroy(struct faux_device *faux_dev);
 
-static inline void *faux_device_get_drvdata(const struct faux_device *faux_dev)
+__unsafe static inline void *faux_device_get_drvdata(const struct faux_device *faux_dev)
 {
 	return dev_get_drvdata(&faux_dev->dev);
 }
 
-static inline void faux_device_set_drvdata(struct faux_device *faux_dev, void *data)
+__unsafe static inline void faux_device_set_drvdata(struct faux_device *faux_dev, void *data)
 {
 	dev_set_drvdata(&faux_dev->dev, data);
 }

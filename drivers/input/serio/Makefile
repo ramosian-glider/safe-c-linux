@@ -32,4 +32,6 @@ obj-$(CONFIG_SERIO_SUN4I_PS2)	+= sun4i-ps2.o
 obj-$(CONFIG_SERIO_GPIO_PS2)	+= ps2-gpio.o
 obj-$(CONFIG_USERIO)		+= userio.o
 
+SAFEC_OWNERSHIP_libps2.o := y
+SAFEC_OWNERSHIP_serio.o := y
 SAFEC_OWNERSHIP_serport.o := y

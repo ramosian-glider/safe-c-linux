@@ -44,7 +44,7 @@ struct hid_device;
  * ``hid`` and ``allocated_size`` are read-only, ``size`` and ``retval`` are read-write.
  */
 struct hid_bpf_ctx {
-	struct hid_device *hid;
+	struct hid_device *_Unchecked hid;
 	__u32 allocated_size;
 	union {
 		__s32 retval;
@@ -63,7 +63,7 @@ struct hid_bpf_ctx {
 struct hid_report_enum;
 
 struct hid_ops {
-	struct hid_report *(*hid_get_report)(struct hid_report_enum *report_enum, const u8 *data);
+	struct hid_report *__safec_nullable (*hid_get_report)(struct hid_report_enum *report_enum, const u8 *data);
 	int (*hid_hw_raw_request)(struct hid_device *hdev,
 				  unsigned char reportnum, __u8 *buf,
 				  size_t len, enum hid_report_type rtype,
@@ -74,11 +74,9 @@ struct hid_ops {
 	int (*hid_input_report)(struct hid_device *hid, enum hid_report_type type,
 				u8 *data, size_t bufsize, u32 size, int interrupt, u64 source,
 				bool from_bpf, bool lock_already_taken);
-	struct module *owner;
-	const struct bus_type *bus_type;
+	struct module *_Unchecked owner;
+	const struct bus_type *_Unchecked bus_type;
 };
-
-extern const struct hid_ops *hid_ops;
 
 /**
  * struct hid_bpf_ops - A BPF struct_ops of callbacks allowing to attach HID-BPF
@@ -180,19 +178,19 @@ struct hid_bpf_ops {
 
 
 	/* private: do not show up in the docs */
-	struct hid_device *hdev;
+	struct hid_device *_Unchecked hdev;
 };
 
 /* stored in each device */
 struct hid_bpf {
-	u8 *device_data;		/* allocated when a bpf program of type
+	u8 *_Unchecked __safec_nullable device_data;		/* allocated when a bpf program of type
 					 * SEC(f.../hid_bpf_device_event) has been attached
 					 * to this HID device
 					 */
 	u32 allocated_data;
 	bool destroyed;			/* prevents the assignment of any progs */
 
-	struct hid_bpf_ops *rdesc_ops;
+	struct hid_bpf_ops *_Unchecked __safec_nullable rdesc_ops;
 	struct list_head prog_list;
 	struct mutex prog_list_lock;	/* protects prog_list update */
 	struct srcu_struct srcu;	/* protects prog_list read-only access */
@@ -236,5 +234,11 @@ static inline const u8 *call_hid_bpf_rdesc_fixup(struct hid_device *hdev, const 
 						 unsigned int *size) { return rdesc; }
 
 #endif /* CONFIG_HID_BPF */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern const struct hid_ops *hid_ops;
 
 #endif /* __HID_BPF_H */

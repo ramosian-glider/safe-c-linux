@@ -79,11 +79,56 @@ struct vc_font {
 	unsigned int width;
 	unsigned int height;
 	unsigned int charcount;
-	const unsigned char *data;
+	const unsigned char *_Unchecked __safec_nullable data;
 };
 
 unsigned int vc_font_pitch(const struct vc_font *font);
 unsigned int vc_font_size(const struct vc_font *font);
+
+struct vc_data;
+
+struct vc {
+	struct vc_data *_Unchecked __safec_nullable d;
+	struct work_struct SAK_work;
+
+	/* might add  scrmem, kbd  at some time,
+	   to have everything in one place */
+};
+
+__unsafe extern struct vc vc_cons [MAX_NR_CONSOLES];
+extern void vc_SAK(struct work_struct *work);
+
+/*
+ * Cursors
+ */
+
+#define CUR_MAKE(size, change, set)	((size) | ((change) << 8) |	\
+		((set) << 16))
+#define CUR_SIZE(c)		 ((c) & 0x00000f)
+# define CUR_DEF			       0
+# define CUR_NONE			       1
+# define CUR_UNDERLINE			       2
+# define CUR_LOWER_THIRD		       3
+# define CUR_LOWER_HALF			       4
+# define CUR_TWO_THIRDS			       5
+# define CUR_BLOCK			       6
+#define CUR_SW				0x000010
+#define CUR_ALWAYS_BG			0x000020
+#define CUR_INVERT_FG_BG		0x000040
+#define CUR_FG				0x000700
+#define CUR_BG				0x007000
+#define CUR_CHANGE(c)		 ((c) & 0x00ff00)
+#define CUR_SET(c)		(((c) & 0xff0000) >> 8)
+
+unsigned int vc_cursor_valid_size(unsigned int cursor_size);
+unsigned int vc_cursor_start(unsigned int cell_height, unsigned int cursor_size);
+unsigned int vc_cursor_end(unsigned int cell_height, unsigned int cursor_size);
+
+bool con_is_visible(const struct vc_data *vc);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 /*
  * Example: vc_data of a console that was scrolled 3 lines down.
@@ -132,8 +177,8 @@ struct vc_data {
 	unsigned long	vc_scr_end;		/* [!] End of real screen */
 	unsigned long	vc_visible_origin;	/* [!] Top of visible window */
 	unsigned int	vc_top, vc_bottom;	/* Scrolling region */
-	const struct consw *__safec_nullable vc_sw;
-	unsigned short	*vc_screenbuf;		/* In-memory character/attribute buffer */
+	const struct consw *_Unchecked __safec_nullable vc_sw;
+	unsigned short	*_Unchecked vc_screenbuf;		/* In-memory character/attribute buffer */
 	unsigned int	vc_screenbuf_size;
 	unsigned char	vc_mode;		/* KD_TEXT, ... */
 	/* attributes for all characters on screen */
@@ -156,7 +201,7 @@ struct vc_data {
 	unsigned int	vc_npar,vc_par[NPAR];	/* Parameters of current escape sequence */
 	/* data for manual vt switching */
 	struct vt_mode	vt_mode;
-	struct pid 	*__safec_nullable vt_pid;
+	struct pid 	*_Unchecked __safec_nullable vt_pid;
 	int		vt_newvt;
 	wait_queue_head_t paste_wait;
 	/* mode flags */
@@ -178,59 +223,20 @@ struct vc_data {
 		 int	vc_utf_char;
 	DECLARE_BITMAP(vc_tab_stop, VC_TABSTOPS_COUNT);	/* Tab stops. 256 columns. */
 	unsigned char   vc_palette[16*3];       /* Colour palette for VGA+ */
-	unsigned short * vc_translate;
+	unsigned short *_Unchecked __safec_nullable vc_translate;
 	unsigned int	vc_bell_pitch;		/* Console bell pitch */
 	unsigned int	vc_bell_duration;	/* Console bell duration */
 	unsigned short	vc_cur_blink_ms;	/* Cursor blink duration */
 	struct vc_data *__safec_nullable *__safec_nullable vc_display_fg;		/* [!] Ptr to var holding fg console for this display */
-	struct uni_pagedict *__safec_nullable uni_pagedict;
+	struct uni_pagedict *_Unchecked __safec_nullable uni_pagedict;
 	struct uni_pagedict *__safec_nullable *__safec_nullable uni_pagedict_loc; /* [!] Location of uni_pagedict variable for this console */
 	u32		**__safec_nullable vc_uni_lines;	/* unicode screen content */
-	u16		*__safec_nullable vc_saved_screen;
+	u16		*_Unchecked __safec_nullable vc_saved_screen;
 	u32		**__safec_nullable vc_saved_uni_lines;
 	unsigned int	vc_saved_cols;
 	unsigned int	vc_saved_rows;
 	/* additional information is in vt_kern.h */
 };
-
-struct vc {
-	struct vc_data *__safec_nullable d;
-	struct work_struct SAK_work;
-
-	/* might add  scrmem, kbd  at some time,
-	   to have everything in one place */
-};
-
-extern struct vc vc_cons [MAX_NR_CONSOLES];
-extern void vc_SAK(struct work_struct *work);
-
-/*
- * Cursors
- */
-
-#define CUR_MAKE(size, change, set)	((size) | ((change) << 8) |	\
-		((set) << 16))
-#define CUR_SIZE(c)		 ((c) & 0x00000f)
-# define CUR_DEF			       0
-# define CUR_NONE			       1
-# define CUR_UNDERLINE			       2
-# define CUR_LOWER_THIRD		       3
-# define CUR_LOWER_HALF			       4
-# define CUR_TWO_THIRDS			       5
-# define CUR_BLOCK			       6
-#define CUR_SW				0x000010
-#define CUR_ALWAYS_BG			0x000020
-#define CUR_INVERT_FG_BG		0x000040
-#define CUR_FG				0x000700
-#define CUR_BG				0x007000
-#define CUR_CHANGE(c)		 ((c) & 0x00ff00)
-#define CUR_SET(c)		(((c) & 0xff0000) >> 8)
-
-unsigned int vc_cursor_valid_size(unsigned int cursor_size);
-unsigned int vc_cursor_start(unsigned int cell_height, unsigned int cursor_size);
-unsigned int vc_cursor_end(unsigned int cell_height, unsigned int cursor_size);
-
-bool con_is_visible(const struct vc_data *vc);
 
 static inline struct uni_pagedict *__safec_nullable
 vc_uni_pagedict(const struct vc_data *vc)

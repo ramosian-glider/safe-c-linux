@@ -52,7 +52,7 @@
  *   Index into __pte2cachemode_tbl[] are the caching attribute bits of the pte
  *   (_PAGE_PWT, _PAGE_PCD, _PAGE_PAT) at index bit positions 0, 1, 2.
  */
-static uint16_t __cachemode2pte_tbl[_PAGE_CACHE_MODE_NUM] = {
+__unsafe static uint16_t __cachemode2pte_tbl[_PAGE_CACHE_MODE_NUM] = {
 	[_PAGE_CACHE_MODE_WB      ]	= 0         | 0        ,
 	[_PAGE_CACHE_MODE_WC      ]	= 0         | _PAGE_PCD,
 	[_PAGE_CACHE_MODE_UC_MINUS]	= 0         | _PAGE_PCD,
@@ -69,7 +69,7 @@ unsigned long cachemode2protval(enum page_cache_mode pcm)
 }
 EXPORT_SYMBOL(cachemode2protval);
 
-static uint8_t __pte2cachemode_tbl[8] = {
+__unsafe static uint8_t __pte2cachemode_tbl[8] = {
 	[__pte2cm_idx( 0        | 0         | 0        )] = _PAGE_CACHE_MODE_WB,
 	[__pte2cm_idx(_PAGE_PWT | 0         | 0        )] = _PAGE_CACHE_MODE_UC_MINUS,
 	[__pte2cm_idx( 0        | _PAGE_PCD | 0        )] = _PAGE_CACHE_MODE_UC_MINUS,
@@ -106,13 +106,13 @@ enum page_cache_mode pgprot2cachemode(pgprot_t pgprot)
 	return __pte2cachemode_tbl[__pte2cm_idx(masked)];
 }
 
-static unsigned long __initdata pgt_buf_start;
-static unsigned long __initdata pgt_buf_end;
-static unsigned long __initdata pgt_buf_top;
+__unsafe static unsigned long __initdata pgt_buf_start;
+__unsafe static unsigned long __initdata pgt_buf_end;
+__unsafe static unsigned long __initdata pgt_buf_top;
 
-static unsigned long min_pfn_mapped;
+__unsafe static unsigned long min_pfn_mapped;
 
-static bool __initdata can_use_brk_pgt = true;
+__unsafe static bool __initdata can_use_brk_pgt = true;
 
 /*
  * Pages returned are already directly mapped.
@@ -123,7 +123,7 @@ static bool __initdata can_use_brk_pgt = true;
  *
  * for detailed information.
  */
-__ref void *alloc_low_pages(unsigned int num)
+__ref void *_Static alloc_low_pages(unsigned int num)
 {
 	unsigned long pfn;
 	int i;
@@ -182,7 +182,7 @@ __ref void *alloc_low_pages(unsigned int num)
 #endif
 
 #define INIT_PGT_BUF_SIZE	(INIT_PGD_PAGE_COUNT * PAGE_SIZE)
-RESERVE_BRK(early_pgt_alloc, INIT_PGT_BUF_SIZE);
+__unsafe RESERVE_BRK(early_pgt_alloc, INIT_PGT_BUF_SIZE);
 void  __init early_alloc_pgt_buf(void)
 {
 	unsigned long tables = INIT_PGT_BUF_SIZE;
@@ -205,7 +205,7 @@ struct map_range {
 	unsigned page_size_mask;
 };
 
-static int page_size_mask;
+__unsafe static int page_size_mask;
 
 /*
  * Save some of cr4 feature set we're using (e.g.  Pentium 4MB

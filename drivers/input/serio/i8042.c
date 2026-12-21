@@ -30,23 +30,23 @@ MODULE_AUTHOR("Vojtech Pavlik <vojtech@suse.cz>");
 MODULE_DESCRIPTION("i8042 keyboard and mouse controller driver");
 MODULE_LICENSE("GPL");
 
-static bool i8042_nokbd;
+__unsafe static bool i8042_nokbd;
 module_param_named(nokbd, i8042_nokbd, bool, 0);
 MODULE_PARM_DESC(nokbd, "Do not probe or use KBD port.");
 
-static bool i8042_noaux;
+__unsafe static bool i8042_noaux;
 module_param_named(noaux, i8042_noaux, bool, 0);
 MODULE_PARM_DESC(noaux, "Do not probe or use AUX (mouse) port.");
 
-static bool i8042_nomux;
+__unsafe static bool i8042_nomux;
 module_param_named(nomux, i8042_nomux, bool, 0);
 MODULE_PARM_DESC(nomux, "Do not check whether an active multiplexing controller is present.");
 
-static bool i8042_unlock;
+__unsafe static bool i8042_unlock;
 module_param_named(unlock, i8042_unlock, bool, 0);
 MODULE_PARM_DESC(unlock, "Ignore keyboard lock.");
 
-static bool i8042_probe_defer;
+__unsafe static bool i8042_probe_defer;
 module_param_named(probe_defer, i8042_probe_defer, bool, 0);
 MODULE_PARM_DESC(probe_defer, "Allow deferred probing.");
 
@@ -56,7 +56,7 @@ enum i8042_controller_reset_mode {
 	I8042_RESET_ON_S2RAM,
 #define I8042_RESET_DEFAULT	I8042_RESET_ON_S2RAM
 };
-static enum i8042_controller_reset_mode i8042_reset = I8042_RESET_DEFAULT;
+__unsafe static enum i8042_controller_reset_mode i8042_reset = I8042_RESET_DEFAULT;
 static int i8042_set_reset(const char *val, const struct kernel_param *kp)
 {
 	enum i8042_controller_reset_mode *__single arg;
@@ -92,58 +92,62 @@ static const struct kernel_param_ops param_ops_reset_param = {
 module_param_named(reset, i8042_reset, reset_param, 0);
 MODULE_PARM_DESC(reset, "Reset controller on resume, cleanup or both");
 
-static bool i8042_direct;
+__unsafe static bool i8042_direct;
 module_param_named(direct, i8042_direct, bool, 0);
 MODULE_PARM_DESC(direct, "Put keyboard port into non-translated mode.");
 
-static bool i8042_dumbkbd;
+__unsafe static bool i8042_dumbkbd;
 module_param_named(dumbkbd, i8042_dumbkbd, bool, 0);
 MODULE_PARM_DESC(dumbkbd, "Pretend that controller can only read data from keyboard");
 
-static bool i8042_noloop;
+__unsafe static bool i8042_noloop;
 module_param_named(noloop, i8042_noloop, bool, 0);
 MODULE_PARM_DESC(noloop, "Disable the AUX Loopback command while probing for the AUX port");
 
-static bool i8042_notimeout;
+__unsafe static bool i8042_notimeout;
 module_param_named(notimeout, i8042_notimeout, bool, 0);
 MODULE_PARM_DESC(notimeout, "Ignore timeouts signalled by i8042");
 
-static bool i8042_kbdreset;
+__unsafe static bool i8042_kbdreset;
 module_param_named(kbdreset, i8042_kbdreset, bool, 0);
 MODULE_PARM_DESC(kbdreset, "Reset device connected to KBD port");
 
 #ifdef CONFIG_X86
-static bool i8042_dritek;
+__unsafe static bool i8042_dritek;
 module_param_named(dritek, i8042_dritek, bool, 0);
 MODULE_PARM_DESC(dritek, "Force enable the Dritek keyboard extension");
 #endif
 
 #ifdef CONFIG_PNP
-static bool i8042_nopnp;
+__unsafe static bool i8042_nopnp;
 module_param_named(nopnp, i8042_nopnp, bool, 0);
 MODULE_PARM_DESC(nopnp, "Do not use PNP to detect controller settings");
 #endif
 
-static bool i8042_forcenorestore;
+__unsafe static bool i8042_forcenorestore;
 module_param_named(forcenorestore, i8042_forcenorestore, bool, 0);
 MODULE_PARM_DESC(forcenorestore, "Force no restore on s3 resume, copying s2idle behaviour");
 
 #define DEBUG
 #ifdef DEBUG
-static bool i8042_debug;
+__unsafe static bool i8042_debug;
 module_param_named(debug, i8042_debug, bool, 0600);
 MODULE_PARM_DESC(debug, "Turn i8042 debugging mode on and off");
 
-static bool i8042_unmask_kbd_data;
+__unsafe static bool i8042_unmask_kbd_data;
 module_param_named(unmask_kbd_data, i8042_unmask_kbd_data, bool, 0600);
 MODULE_PARM_DESC(unmask_kbd_data, "Unconditional enable (may reveal sensitive data) of normally sanitize-filtered kbd data traffic debug log [pre-condition: i8042.debug=1 enabled]");
 #endif
 
-static bool i8042_present;
-static bool i8042_bypass_aux_irq_test;
-static char i8042_kbd_firmware_id[128];
-static char i8042_aux_firmware_id[128];
-static struct fwnode_handle *__safec_nullable i8042_kbd_fwnode;
+__unsafe static bool i8042_present;
+__unsafe static bool i8042_bypass_aux_irq_test;
+__unsafe static char i8042_kbd_firmware_id[128];
+__unsafe static char i8042_aux_firmware_id[128];
+struct i8042_kbd_fwnode_box {
+	struct fwnode_handle *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct i8042_kbd_fwnode_box i8042_kbd_fwnode_box;
+#define i8042_kbd_fwnode (i8042_kbd_fwnode_box.ptr)
 
 #include "i8042.h"
 
@@ -151,7 +155,7 @@ static struct fwnode_handle *__safec_nullable i8042_kbd_fwnode;
  * i8042_lock protects serialization between i8042_command and
  * the interrupt handler.
  */
-static DEFINE_SPINLOCK(i8042_lock);
+__unsafe static DEFINE_SPINLOCK(i8042_lock);
 
 /*
  * Writers to AUX and KBD ports as well as users issuing i8042_command
@@ -161,10 +165,10 @@ static DEFINE_SPINLOCK(i8042_lock);
  * implementations write to one of the ports will immediately abort
  * command that is being processed by another port).
  */
-static DEFINE_MUTEX(i8042_mutex);
+__unsafe static DEFINE_MUTEX(i8042_mutex);
 
 struct i8042_port {
-	struct serio *__safec_nullable serio;
+	struct serio *_Unchecked __safec_nullable serio;
 	int irq;
 	bool exists;
 	bool driver_bound;
@@ -176,20 +180,30 @@ struct i8042_port {
 #define I8042_MUX_PORT_NO	2
 #define I8042_NUM_PORTS		(I8042_NUM_MUX_PORTS + 2)
 
-static struct i8042_port i8042_ports[I8042_NUM_PORTS];
+struct i8042_state {
+	struct i8042_port ports[I8042_NUM_PORTS];
+	struct platform_device *_Unchecked __safec_nullable platform_device;
+	struct platform_driver *_Unchecked __safec_nullable platform_driver;
+	i8042_filter_t __safec_nullable platform_filter;
+	void *_Unchecked __safec_nullable platform_filter_context;
+};
 
-static unsigned char i8042_initial_ctr;
-static unsigned char i8042_ctr;
-static bool i8042_mux_present;
-static bool i8042_kbd_irq_registered;
-static bool i8042_aux_irq_registered;
-static unsigned char i8042_suppress_kbd_ack;
-static struct platform_device *__safec_nullable i8042_platform_device;
-static struct notifier_block i8042_kbd_bind_notifier_block;
+__unsafe static struct i8042_state i8042_state;
+
+#define i8042_ports			(i8042_state.ports)
+#define i8042_platform_device		(i8042_state.platform_device)
+#define i8042_platform_filter		(i8042_state.platform_filter)
+#define i8042_platform_filter_context	(i8042_state.platform_filter_context)
+
+__unsafe static unsigned char i8042_initial_ctr;
+__unsafe static unsigned char i8042_ctr;
+__unsafe static bool i8042_mux_present;
+__unsafe static bool i8042_kbd_irq_registered;
+__unsafe static bool i8042_aux_irq_registered;
+__unsafe static unsigned char i8042_suppress_kbd_ack;
+__unsafe static struct notifier_block i8042_kbd_bind_notifier_block;
 
 static bool i8042_handle_data(int irq);
-static __safec_nullable i8042_filter_t i8042_platform_filter;
-static void *__safec_nullable i8042_platform_filter_context;
 
 void i8042_lock_chip(void)
 {
@@ -205,27 +219,41 @@ EXPORT_SYMBOL(i8042_unlock_chip);
 
 int i8042_install_filter(i8042_filter_t filter, void *context)
 {
-	guard(spinlock_irqsave)(&i8042_lock);
+	unsigned long flags;
+	int ret = 0;
 
-	if (i8042_platform_filter)
-		return -EBUSY;
+	spin_lock_irqsave(&i8042_lock, flags);
+
+	if (i8042_platform_filter) {
+		ret = -EBUSY;
+		goto out_unlock;
+	}
 
 	i8042_platform_filter = filter;
 	i8042_platform_filter_context = context;
-	return 0;
+out_unlock:
+	spin_unlock_irqrestore(&i8042_lock, flags);
+	return ret;
 }
 EXPORT_SYMBOL(i8042_install_filter);
 
 int i8042_remove_filter(i8042_filter_t filter)
 {
-	guard(spinlock_irqsave)(&i8042_lock);
+	unsigned long flags;
+	int ret = 0;
 
-	if (i8042_platform_filter != filter)
-		return -EINVAL;
+	spin_lock_irqsave(&i8042_lock, flags);
+
+	if (i8042_platform_filter != filter) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
 
 	i8042_platform_filter = NULL;
 	i8042_platform_filter_context = NULL;
-	return 0;
+out_unlock:
+	spin_unlock_irqrestore(&i8042_lock, flags);
+	return ret;
 }
 EXPORT_SYMBOL(i8042_remove_filter);
 
@@ -264,14 +292,18 @@ static int i8042_wait_write(void)
 
 static int i8042_flush(void)
 {
+	unsigned long flags;
 	unsigned char data, str;
 	int count = 0;
+	int ret = 0;
 
-	guard(spinlock_irqsave)(&i8042_lock);
+	spin_lock_irqsave(&i8042_lock, flags);
 
 	while ((str = i8042_read_status()) & I8042_STR_OBF) {
-		if (count++ >= I8042_BUFFER_SIZE)
-			return -EIO;
+		if (count++ >= I8042_BUFFER_SIZE) {
+			ret = -EIO;
+			break;
+		}
 
 		udelay(50);
 		data = i8042_read_data();
@@ -288,7 +320,8 @@ static int i8042_flush(void)
 #endif
 	}
 
-	return 0;
+	spin_unlock_irqrestore(&i8042_lock, flags);
+	return ret;
 }
 
 /*
@@ -364,12 +397,17 @@ static int __i8042_command(unsigned char *__safec_nullable param, int command)
 
 int i8042_command(unsigned char *param, int command)
 {
+	unsigned long flags;
+	int ret;
+
 	if (!i8042_present)
 		return -1;
 
-	guard(spinlock_irqsave)(&i8042_lock);
+	spin_lock_irqsave(&i8042_lock, flags);
+	ret = __i8042_command(param, command);
+	spin_unlock_irqrestore(&i8042_lock, flags);
 
-	return __i8042_command(param, command);
+	return ret;
 }
 EXPORT_SYMBOL(i8042_command);
 
@@ -379,18 +417,19 @@ EXPORT_SYMBOL(i8042_command);
 
 static int i8042_kbd_write(struct serio *__safec_nullable port, unsigned char c)
 {
+	unsigned long flags;
 	int error;
 
-	guard(spinlock_irqsave)(&i8042_lock);
+	spin_lock_irqsave(&i8042_lock, flags);
 
 	error = i8042_wait_write();
-	if (error)
-		return error;
+	if (!error) {
+		dbg("%02x -> i8042 (kbd-data)\n", c);
+		i8042_write_data(c);
+	}
 
-	dbg("%02x -> i8042 (kbd-data)\n", c);
-	i8042_write_data(c);
-
-	return 0;
+	spin_unlock_irqrestore(&i8042_lock, flags);
+	return error;
 }
 
 /*
@@ -481,8 +520,9 @@ static int i8042_start(struct serio *serio)
 		device_set_wakeup_enable(&serio->dev, true);
 	}
 
-	guard(spinlock_irq)(&i8042_lock);
+	spin_lock_irq(&i8042_lock);
 	port->exists = true;
+	spin_unlock_irq(&i8042_lock);
 
 	return 0;
 }
@@ -502,10 +542,10 @@ static void i8042_stop(struct serio *serio)
 	struct i8042_port *port = serio->port_data;
 #endif
 
-	scoped_guard(spinlock_irq, &i8042_lock) {
-		port->exists = false;
-		port->serio = NULL;
-	}
+	spin_lock_irq(&i8042_lock);
+	port->exists = false;
+	port->serio = NULL;
+	spin_unlock_irq(&i8042_lock);
 
 	/*
 	 * We need to make sure that interrupt handler finishes using
@@ -884,18 +924,21 @@ static int i8042_check_mux(void)
 /*
  * The following is used to test AUX IRQ delivery.
  */
-static struct completion i8042_aux_irq_delivered;
-static bool i8042_irq_being_tested;
+__unsafe static struct completion i8042_aux_irq_delivered;
+__unsafe static bool i8042_irq_being_tested;
 
 static irqreturn_t i8042_aux_test_irq(int irq, void *dev_id)
 {
+	unsigned long flags;
 	unsigned char str, data;
 
-	guard(spinlock_irqsave)(&i8042_lock);
+	spin_lock_irqsave(&i8042_lock, flags);
 
 	str = i8042_read_status();
-	if (!(str & I8042_STR_OBF))
+	if (!(str & I8042_STR_OBF)) {
+		spin_unlock_irqrestore(&i8042_lock, flags);
 		return IRQ_NONE;
+	}
 
 	data = i8042_read_data();
 #ifdef __SAFE_C__
@@ -913,6 +956,7 @@ static irqreturn_t i8042_aux_test_irq(int irq, void *dev_id)
 	if (i8042_irq_being_tested && data == 0xa5 && (str & I8042_STR_AUXDATA))
 		complete(&i8042_aux_irq_delivered);
 
+	spin_unlock_irqrestore(&i8042_lock, flags);
 	return IRQ_HANDLED;
 }
 
@@ -1051,12 +1095,16 @@ static int i8042_check_aux(void)
 	if (i8042_enable_aux_port())
 		goto out;
 
-	scoped_guard(spinlock_irqsave, &i8042_lock) {
+	{
+		unsigned long flags;
+
+		spin_lock_irqsave(&i8042_lock, flags);
 		init_completion(&i8042_aux_irq_delivered);
 		i8042_irq_being_tested = true;
 
 		param = 0xa5;
 		retval = __i8042_command(&param, I8042_CMD_AUX_LOOP & 0xf0ff);
+		spin_unlock_irqrestore(&i8042_lock, flags);
 		if (retval)
 			goto out;
 	}
@@ -1184,13 +1232,17 @@ static int i8042_controller_init(void)
  * Handle keylock.
  */
 
-	scoped_guard(spinlock_irqsave, &i8042_lock) {
+	{
+		unsigned long flags;
+
+		spin_lock_irqsave(&i8042_lock, flags);
 		if (~i8042_read_status() & I8042_STR_KEYLOCK) {
 			if (i8042_unlock)
 				i8042_ctr |= I8042_CTR_IGNKEYLOCK;
 			else
 				pr_warn("Warning: Keylock active\n");
 		}
+		spin_unlock_irqrestore(&i8042_lock, flags);
 	}
 
 /*
@@ -1825,19 +1877,46 @@ static void i8042_remove(struct platform_device *dev)
 	i8042_controller_reset(false);
 }
 
-static struct platform_driver i8042_driver = {
-	.driver		= {
-		.name	= "i8042",
-#ifdef CONFIG_PM
-		.pm	= &i8042_pm_ops,
-#endif
-	},
-	.probe		= i8042_probe,
-	.remove		= i8042_remove,
-	.shutdown	= i8042_shutdown,
-};
+__unsafe static int __init i8042_register_driver(void)
+{
+	struct platform_driver *drv;
+	int err;
 
-static struct notifier_block i8042_kbd_bind_notifier_block = {
+	drv = kzalloc(sizeof(*drv), GFP_KERNEL);
+	if (!drv)
+		return -ENOMEM;
+
+	drv->driver.name = "i8042";
+#ifdef CONFIG_PM
+	drv->driver.pm = &i8042_pm_ops;
+#endif
+	drv->probe = i8042_probe;
+	drv->remove = i8042_remove;
+	drv->shutdown = i8042_shutdown;
+
+	err = platform_driver_register(drv);
+	if (err) {
+		kfree(drv);
+		return err;
+	}
+
+	i8042_state.platform_driver = drv;
+	return 0;
+}
+
+__unsafe static void i8042_unregister_driver(void)
+{
+	struct platform_driver *drv = i8042_state.platform_driver;
+
+	if (!drv)
+		return;
+
+	i8042_state.platform_driver = NULL;
+	platform_driver_unregister(drv);
+	kfree(drv);
+}
+
+__unsafe static struct notifier_block i8042_kbd_bind_notifier_block = {
 	.notifier_call = i8042_kbd_bind_notifier,
 };
 
@@ -1861,7 +1940,7 @@ static int __init i8042_init(void)
 #ifdef __SAFE_C__
 	struct platform_device *pdev;
 
-	__unsafe { err = platform_driver_register(&i8042_driver); }
+	err = i8042_register_driver();
 	if (err)
 		goto err_platform_exit;
 
@@ -1885,7 +1964,7 @@ err_free_device:
 	platform_device_put(pdev);
 	i8042_platform_device = NULL;
 #else
-	err = platform_driver_register(&i8042_driver);
+	err = i8042_register_driver();
 	if (err)
 		goto err_platform_exit;
 
@@ -1908,7 +1987,7 @@ err_free_device:
 	platform_device_put(i8042_platform_device);
 #endif
 err_unregister_driver:
-	platform_driver_unregister(&i8042_driver);
+	i8042_unregister_driver();
  err_platform_exit:
 	i8042_platform_exit();
 	return err;
@@ -1921,7 +2000,7 @@ static void __exit i8042_exit(void)
 
 	if (i8042_platform_device)
 		platform_device_unregister(i8042_platform_device);
-	platform_driver_unregister(&i8042_driver);
+	i8042_unregister_driver();
 	i8042_platform_exit();
 
 	bus_unregister_notifier(&serio_bus, &i8042_kbd_bind_notifier_block);
@@ -1929,4 +2008,10 @@ static void __exit i8042_exit(void)
 }
 
 module_init(i8042_init);
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_i8042_exit __exit_call = { i8042_exit };
+#else
 module_exit(i8042_exit);
+#endif

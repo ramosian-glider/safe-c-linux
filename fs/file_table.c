@@ -35,24 +35,22 @@
 #include "internal.h"
 
 /* sysctl tunables... */
-static struct files_stat_struct files_stat = {
+__unsafe static struct files_stat_struct files_stat = {
 	.max_files = NR_FILE
 };
 
 /* SLAB cache for file structures */
-#ifdef __SAFE_C__
-static struct kmem_cache *__safec_nullable __single __filp_cache __ro_after_init;
+struct __filp_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable __single ptr;
+};
+__unsafe static struct __filp_cache_box __filp_cache_box __ro_after_init;
+#define __filp_cache (__filp_cache_box.ptr)
 #define filp_cache runtime_const_ptr(__filp_cache)
-static struct kmem_cache *__safec_nullable __single __bfilp_cache __ro_after_init;
+__unsafe static struct __filp_cache_box __bfilp_cache_box __ro_after_init;
+#define __bfilp_cache (__bfilp_cache_box.ptr)
 #define bfilp_cache runtime_const_ptr(__bfilp_cache)
-#else
-static struct kmem_cache *__filp_cache __ro_after_init;
-#define filp_cache runtime_const_ptr(__filp_cache)
-static struct kmem_cache *__bfilp_cache __ro_after_init;
-#define bfilp_cache runtime_const_ptr(__bfilp_cache)
-#endif
 
-static struct percpu_counter nr_files __cacheline_aligned_in_smp;
+__unsafe static struct percpu_counter nr_files __cacheline_aligned_in_smp;
 
 /* Container for backing file with optional user path */
 struct backing_file {
@@ -68,52 +66,77 @@ struct backing_file {
 
 #define backing_file(f) container_of(f, struct backing_file, file)
 
-#ifdef __SAFE_C__
-__unsafe static __always_inline struct file *__safec_nullable __single
-__safec_alloc_file(struct kmem_cache *__safec_nullable s, gfp_t flags)
+__unsafe static __always_inline struct file *_Static __safec_nullable __single
+__ft_alloc_file(gfp_t flags)
 {
+	struct kmem_cache *_Unchecked __safec_nullable s =
+		runtime_const_ptr(__filp_cache);
+
 	return kmem_cache_alloc(s, flags);
 }
 
-__unsafe static __always_inline void
-__safec_free_file(struct kmem_cache *__safec_nullable s, struct file *f)
+__unsafe static __always_inline void __ft_free_file(struct file *f)
 {
+	struct kmem_cache *_Unchecked __safec_nullable s =
+		runtime_const_ptr(__filp_cache);
+
 	kmem_cache_free(s, f);
 }
 
-__unsafe static __always_inline struct backing_file *__safec_nullable __single
-__safec_alloc_bfile(struct kmem_cache *__safec_nullable s, gfp_t flags)
+__unsafe static __always_inline struct backing_file *_Static __safec_nullable __single
+__ft_alloc_bfile(gfp_t flags)
 {
+	struct kmem_cache *_Unchecked __safec_nullable s =
+		runtime_const_ptr(__bfilp_cache);
+
 	return kmem_cache_alloc(s, flags);
 }
 
-__unsafe static __always_inline void
-__safec_free_bfile(struct kmem_cache *__safec_nullable s, struct backing_file *ff)
+__unsafe static __always_inline void __ft_free_bfile(struct backing_file *ff)
 {
+	struct kmem_cache *_Unchecked __safec_nullable s =
+		runtime_const_ptr(__bfilp_cache);
+
 	kmem_cache_free(s, ff);
 }
 
-__unsafe static __always_inline struct file *__safec_file_err(long err)
+__unsafe static __always_inline struct file *_Static __safec_file_err(long err)
 {
 	return ERR_PTR(err);
 }
-#else
-#define __safec_alloc_file(s, flags)		kmem_cache_alloc((s), (flags))
-#define __safec_free_file(s, f)			kmem_cache_free((s), (f))
-#define __safec_alloc_bfile(s, flags)		kmem_cache_alloc((s), (flags))
-#define __safec_free_bfile(s, ff)		kmem_cache_free((s), (ff))
-#define __safec_file_err(err)			ERR_PTR(err)
-#endif
+
+__unsafe static __always_inline bool __ft_file_is_err(const struct file *f)
+{
+	return IS_ERR(f);
+}
+
+__unsafe static __always_inline struct inode *
+__ft_d_inode(const struct dentry *dentry)
+{
+	return d_inode(dentry);
+}
+
+__unsafe static __always_inline const struct path *
+__ft_bfile_user_path(const struct file *f)
+{
+	return &backing_file(f)->user_path;
+}
+
+__unsafe static __always_inline void
+__ft_bfile_set_user_path(struct file *f, const struct path *path)
+{
+	backing_file(f)->user_path = *path;
+}
 
 const struct path *backing_file_user_path(const struct file *f)
 {
-	__unsafe { return &backing_file(f)->user_path; }
+	return __ft_bfile_user_path(f);
 }
 EXPORT_SYMBOL_GPL(backing_file_user_path);
 
 void backing_file_set_user_path(struct file *f, const struct path *path)
 {
-	__unsafe { backing_file(f)->user_path = *path; }
+	__ft_bfile_set_user_path(f, path);
 }
 EXPORT_SYMBOL_GPL(backing_file_set_user_path);
 
@@ -133,7 +156,7 @@ static inline void backing_file_free(struct backing_file *ff)
 {
 	security_backing_file_free(&ff->file);
 	__unsafe { path_put(&ff->user_path); }
-	__safec_free_bfile(bfilp_cache, ff);
+	__ft_free_bfile(ff);
 }
 
 static inline void file_free(struct file *f)
@@ -145,7 +168,7 @@ static inline void file_free(struct file *f)
 	if (unlikely(f->f_mode & FMODE_BACKING)) {
 		backing_file_free(backing_file(f));
 	} else {
-		__safec_free_file(filp_cache, f);
+		__ft_free_file(f);
 	}
 }
 
@@ -179,8 +202,8 @@ static int proc_nr_files(const struct ctl_table *table, int write, void *buffer,
 }
 
 #ifdef __SAFE_C__
-static unsigned long ft_sysctl_long_zero = 0;
-static unsigned long ft_sysctl_long_max = LONG_MAX;
+__unsafe static unsigned long ft_sysctl_long_zero = 0;
+__unsafe static unsigned long ft_sysctl_long_max = LONG_MAX;
 #define FT_SYSCTL_LONG_ZERO	(&ft_sysctl_long_zero)
 #define FT_SYSCTL_LONG_MAX	(&ft_sysctl_long_max)
 #else
@@ -230,11 +253,17 @@ static int __init init_fs_stat_sysctls(void)
 fs_initcall(init_fs_stat_sysctls);
 #endif
 
+__unsafe static __always_inline void
+__ft_init_cred(struct file *f, const struct cred *cred)
+{
+	f->f_cred = get_cred(cred);
+}
+
 static int init_file(struct file *f, int flags, const struct cred *cred)
 {
 	int error;
 
-	f->f_cred = get_cred(cred);
+	__ft_init_cred(f, cred);
 	error = security_file_alloc(f);
 	if (unlikely(error)) {
 		put_cred(f->f_cred);
@@ -326,13 +355,13 @@ struct file *alloc_empty_file(int flags, const struct cred *cred)
 			goto over;
 	}
 
-	f = __safec_alloc_file(filp_cache, GFP_KERNEL);
+	f = __ft_alloc_file(GFP_KERNEL);
 	if (unlikely(!f))
 		return __safec_file_err(-ENOMEM);
 
 	error = init_file(f, flags, cred);
 	if (unlikely(error)) {
-		__safec_free_file(filp_cache, f);
+		__ft_free_file(f);
 		return __safec_file_err(error);
 	}
 
@@ -360,13 +389,13 @@ struct file *alloc_empty_file_noaccount(int flags, const struct cred *cred)
 	struct file *__safec_nullable __single f;
 	int error;
 
-	f = __safec_alloc_file(filp_cache, GFP_KERNEL);
+	f = __ft_alloc_file(GFP_KERNEL);
 	if (unlikely(!f))
 		return __safec_file_err(-ENOMEM);
 
 	error = init_file(f, flags, cred);
 	if (unlikely(error)) {
-		__safec_free_file(filp_cache, f);
+		__ft_free_file(f);
 		return __safec_file_err(error);
 	}
 
@@ -375,14 +404,18 @@ struct file *alloc_empty_file_noaccount(int flags, const struct cred *cred)
 	return f;
 }
 
+__unsafe static __always_inline int
+__ft_init_backing_file(struct backing_file *ff, const struct file *user_file)
+{
+	memset(&ff->user_path, 0, sizeof(ff->user_path));
+	backing_file_set_security(&ff->file, NULL);
+	return security_backing_file_alloc(&ff->file, user_file);
+}
+
 static int init_backing_file(struct backing_file *ff,
 			     const struct file *user_file)
 {
-	__unsafe {
-		memset(&ff->user_path, 0, sizeof(ff->user_path));
-		backing_file_set_security(&ff->file, NULL);
-	}
-	return security_backing_file_alloc(&ff->file, user_file);
+	return __ft_init_backing_file(ff, user_file);
 }
 
 /*
@@ -398,13 +431,13 @@ struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 	struct backing_file *__safec_nullable __single ff;
 	int error;
 
-	ff = __safec_alloc_bfile(bfilp_cache, GFP_KERNEL);
+	ff = __ft_alloc_bfile(GFP_KERNEL);
 	if (unlikely(!ff))
 		return __safec_file_err(-ENOMEM);
 
 	error = init_file(&ff->file, flags, cred);
 	if (unlikely(error)) {
-		__safec_free_bfile(bfilp_cache, ff);
+		__ft_free_bfile(ff);
 		return __safec_file_err(error);
 	}
 
@@ -420,6 +453,12 @@ struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 }
 EXPORT_SYMBOL_GPL(alloc_empty_backing_file);
 
+__unsafe static __always_inline struct dentry *__safec_nullable
+__ft_path_dentry(const struct path *path)
+{
+	return path->dentry;
+}
+
 /**
  * file_init_path - initialize a 'struct file' based on path
  *
@@ -430,14 +469,14 @@ EXPORT_SYMBOL_GPL(alloc_empty_backing_file);
 static int file_init_path(struct file *file, const struct path *path,
 			  const struct file_operations *fop)
 {
-	struct dentry *__safec_nullable dentry = path->dentry;
+	struct dentry *__safec_nullable dentry = __ft_path_dentry(path);
 
 	if (!dentry)
 		return -ENOENT;
 
 	file->__f_path = *path;
-	file->f_inode = d_inode(dentry);
-	file->f_mapping = d_inode(dentry)->i_mapping;
+	file->f_inode = __ft_d_inode(dentry);
+	file->f_mapping = __ft_d_inode(dentry)->i_mapping;
 	file->f_wb_err = filemap_sample_wb_err(file->f_mapping);
 	file->f_sb_err = file_sample_sb_err(file);
 	if (fop->llseek)
@@ -452,7 +491,7 @@ static int file_init_path(struct file *file, const struct path *path,
 	file->f_mode |= FMODE_OPENED;
 	file->f_op = fop;
 	if ((file->f_mode & (FMODE_READ | FMODE_WRITE)) == FMODE_READ)
-		i_readcount_inc(d_inode(dentry));
+		i_readcount_inc(__ft_d_inode(dentry));
 	return 0;
 }
 
@@ -463,14 +502,26 @@ static int file_init_path(struct file *file, const struct path *path,
  * @flags: O_... flags with which the new file will be opened
  * @fop: the 'struct file_operations' for the new file
  */
+__unsafe static __always_inline struct file *
+__ft_alloc_empty_file_cur(int flags)
+{
+	return alloc_empty_file(flags, current_cred());
+}
+
+__unsafe static __always_inline struct file *
+__ft_alloc_empty_file_noaccount_cur(int flags)
+{
+	return alloc_empty_file_noaccount(flags, current_cred());
+}
+
 static struct file *alloc_file(const struct path *path, int flags,
 		const struct file_operations *fop)
 {
 	struct file *file;
 	int ret;
 
-	file = alloc_empty_file(flags, current_cred());
-	if (!IS_ERR(file)) {
+	file = __ft_alloc_empty_file_cur(flags);
+	if (!__ft_file_is_err(file)) {
 		ret = file_init_path(file, path, fop);
 		if (ret) {
 			fput(file);
@@ -480,18 +531,15 @@ static struct file *alloc_file(const struct path *path, int flags,
 	return file;
 }
 
-static inline int alloc_path_pseudo(const char *name, struct inode *inode,
-				    struct vfsmount *mnt, struct path *path)
+__unsafe static __always_inline int
+__ft_alloc_path_pseudo(const char *name, struct inode *inode,
+		       struct vfsmount *mnt, struct path *path)
 {
-	if (WARN_ON_ONCE(S_ISDIR(inode->i_mode)))
-		return -EINVAL;
 #ifdef __SAFE_C__
-	{
-		struct qstr qname = { .len = strlen(name) };
+	struct qstr qname = { .len = strlen(name) };
 
-		__unsafe { qname.name = __unsafe_forge_single(const unsigned char *, name); }
-		path->dentry = d_alloc_pseudo(mnt->mnt_sb, &qname);
-	}
+	qname.name = __unsafe_forge_single(const unsigned char *, name);
+	path->dentry = d_alloc_pseudo(mnt->mnt_sb, &qname);
 #else
 	path->dentry = d_alloc_pseudo(mnt->mnt_sb, &QSTR(name));
 #endif
@@ -500,6 +548,14 @@ static inline int alloc_path_pseudo(const char *name, struct inode *inode,
 	path->mnt = mntget(mnt);
 	d_instantiate(path->dentry, inode);
 	return 0;
+}
+
+static inline int alloc_path_pseudo(const char *name, struct inode *inode,
+				    struct vfsmount *mnt, struct path *path)
+{
+	if (WARN_ON_ONCE(S_ISDIR(inode->i_mode)))
+		return -EINVAL;
+	return __ft_alloc_path_pseudo(name, inode, mnt, path);
 }
 
 struct file *alloc_file_pseudo(struct inode *inode, struct vfsmount *mnt,
@@ -515,7 +571,7 @@ struct file *alloc_file_pseudo(struct inode *inode, struct vfsmount *mnt,
 		return __safec_file_err(ret);
 
 	file = alloc_file(&path, flags, fops);
-	if (IS_ERR(file)) {
+	if (__ft_file_is_err(file)) {
 		ihold(inode);
 		path_put(&path);
 		return file;
@@ -542,8 +598,8 @@ struct file *alloc_file_pseudo_noaccount(struct inode *inode,
 	if (ret)
 		return __safec_file_err(ret);
 
-	file = alloc_empty_file_noaccount(flags, current_cred());
-	if (IS_ERR(file)) {
+	file = __ft_alloc_empty_file_noaccount_cur(flags);
+	if (__ft_file_is_err(file)) {
 		ihold(inode);
 		path_put(&path);
 		return file;
@@ -563,25 +619,44 @@ struct file *alloc_file_pseudo_noaccount(struct inode *inode,
 }
 EXPORT_SYMBOL_GPL(alloc_file_pseudo_noaccount);
 
+__unsafe static __always_inline struct file *
+__ft_alloc_file_clone(struct file *base, int flags,
+		      const struct file_operations *fops)
+{
+	return alloc_file(&base->f_path, flags, fops);
+}
+
 struct file *alloc_file_clone(struct file *base, int flags,
 				const struct file_operations *fops)
 {
 	struct file *f;
 
-	f = alloc_file(&base->f_path, flags, fops);
-	if (!IS_ERR(f)) {
+	f = __ft_alloc_file_clone(base, flags, fops);
+	if (!__ft_file_is_err(f)) {
 		path_get(&f->f_path);
 		f->f_mapping = base->f_mapping;
 	}
 	return f;
 }
 
+__unsafe static __always_inline struct dentry *__safec_nullable
+__ft_file_dentry(const struct file *file)
+{
+	return file->f_path.dentry;
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+__ft_file_mnt(const struct file *file)
+{
+	return file->f_path.mnt;
+}
+
 /* the real guts of fput() - releasing the last reference to file
  */
 static void __fput(struct file *file)
 {
-	struct dentry *__safec_nullable dentry = file->f_path.dentry;
-	struct vfsmount *__safec_nullable mnt = file->f_path.mnt;
+	struct dentry *__safec_nullable dentry = __ft_file_dentry(file);
+	struct vfsmount *__safec_nullable mnt = __ft_file_mnt(file);
 	struct inode *inode = file->f_inode;
 	fmode_t mode = file->f_mode;
 
@@ -633,44 +708,34 @@ out:
 	file_free(file);
 }
 
-static LLIST_HEAD(delayed_fput_list);
-#ifdef __SAFE_C__
-static void delayed_fput(struct work_struct *__safec_nullable unused)
+__unsafe static LLIST_HEAD(delayed_fput_list);
+__unsafe static __always_inline void __ft_run_delayed_fput_list(void)
 {
 	struct llist_node *__safec_nullable node = llist_del_all(&delayed_fput_list);
 	struct file *__safec_nullable f;
 	struct file *__safec_nullable t;
 
-	__unsafe {
-		llist_for_each_entry_safe(f, t, node, f_llist)
-			__fput(f);
-	}
-}
-#else
-static void delayed_fput(struct work_struct *unused)
-{
-	struct llist_node *node = llist_del_all(&delayed_fput_list);
-	struct file *f, *t;
-
 	llist_for_each_entry_safe(f, t, node, f_llist)
 		__fput(f);
 }
-#endif
+
+static void delayed_fput(struct work_struct *__safec_nullable unused)
+{
+	__ft_run_delayed_fput_list();
+}
+
+__unsafe static __always_inline void __ft_rcu_fput_work(struct callback_head *work)
+{
+	__fput(container_of(work, struct file, f_task_work));
+}
 
 static void ____fput(struct callback_head *work)
 {
-#ifdef __SAFE_C__
-	struct file *f;
-
-	__unsafe { f = container_of(work, struct file, f_task_work); }
-	__fput(f);
-#else
-	__fput(container_of(work, struct file, f_task_work));
-#endif
+	__ft_rcu_fput_work(work);
 }
 
 #ifdef __SAFE_C__
-static struct delayed_work delayed_fput_work;
+__unsafe static struct delayed_work delayed_fput_work;
 #else
 static DECLARE_DELAYED_WORK(delayed_fput_work, delayed_fput);
 #endif
@@ -692,30 +757,14 @@ void flush_delayed_fput(void)
 }
 EXPORT_SYMBOL_GPL(flush_delayed_fput);
 
-static void __fput_deferred(struct file *file)
+__unsafe static __always_inline void __ft_queue_fput(struct file *file)
 {
 	struct task_struct *task = current;
 
-	if (unlikely(!(file->f_mode & (FMODE_BACKING | FMODE_OPENED)))) {
-		file_free(file);
-		return;
-	}
-
 	if (likely(!in_interrupt() && !(task->flags & PF_KTHREAD))) {
-#ifdef __SAFE_C__
-		int added;
-
-		__unsafe {
-			init_task_work(&file->f_task_work, ____fput);
-			added = !task_work_add(task, &file->f_task_work, TWA_RESUME);
-		}
-		if (added)
-			return;
-#else
 		init_task_work(&file->f_task_work, ____fput);
 		if (!task_work_add(task, &file->f_task_work, TWA_RESUME))
 			return;
-#endif
 		/*
 		 * After this task has run exit_task_work(),
 		 * task_work_add() will fail.  Fall through to delayed
@@ -723,18 +772,18 @@ static void __fput_deferred(struct file *file)
 		 */
 	}
 
-#ifdef __SAFE_C__
-	{
-		bool queued;
-
-		__unsafe { queued = llist_add(&file->f_llist, &delayed_fput_list); }
-		if (queued)
-			schedule_delayed_work(&delayed_fput_work, 1);
-	}
-#else
 	if (llist_add(&file->f_llist, &delayed_fput_list))
 		schedule_delayed_work(&delayed_fput_work, 1);
-#endif
+}
+
+static void __fput_deferred(struct file *file)
+{
+	if (unlikely(!(file->f_mode & (FMODE_BACKING | FMODE_OPENED)))) {
+		file_free(file);
+		return;
+	}
+
+	__ft_queue_fput(file);
 }
 
 void fput(struct file *file)

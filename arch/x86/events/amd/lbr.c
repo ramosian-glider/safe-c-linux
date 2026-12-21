@@ -97,50 +97,29 @@ static __always_inline u64 sign_ext_branch_ip(u64 ip)
 	return (u64)(((s64)ip << shift) >> shift);
 }
 
-static void amd_pmu_lbr_filter(void)
+__unsafe static __always_inline void
+amd_lbr_set_entry_from_offset(struct cpu_hw_events *_Unchecked cpuc, int i, int offset)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
-	int br_sel = cpuc->br_sel, offset, type, i, j;
-	bool compress = false;
-	bool fused_only = false;
-	u64 from, to;
+	cpuc->lbr_entries[i].from += offset;
+}
 
-	/* If sampling all branches, there is nothing to filter */
-	if (((br_sel & X86_BR_ALL) == X86_BR_ALL) &&
-	    ((br_sel & X86_BR_TYPE_SAVE) != X86_BR_TYPE_SAVE))
-		fused_only = true;
+__unsafe static __always_inline void
+amd_lbr_clear_entry(struct cpu_hw_events *_Unchecked cpuc, int i)
+{
+	cpuc->lbr_entries[i].from = 0;
+}
 
-	for (i = 0; i < cpuc->lbr_stack.nr; i++) {
-		from = cpuc->lbr_entries[i].from;
-		to = cpuc->lbr_entries[i].to;
-		type = branch_type_fused(from, to, 0, &offset);
+static __always_inline void
+amd_lbr_set_entry_type(struct cpu_hw_events *_Unchecked cpuc, int i, int type)
+{
+	__unsafe { cpuc->lbr_entries[i].type = type; }
+}
 
-		/*
-		 * Adjust the branch from address in case of instruction
-		 * fusion where it points to an instruction preceding the
-		 * actual branch
-		 */
-		if (offset) {
-			cpuc->lbr_entries[i].from += offset;
-			if (fused_only)
-				continue;
-		}
+__unsafe static __always_inline void
+amd_lbr_compact_entries(struct cpu_hw_events *_Unchecked cpuc)
+{
+	int i, j;
 
-		/* If type does not correspond, then discard */
-		if (type == X86_BR_NONE || (br_sel & type) != type ||
-		    (!(br_sel & X86_BR_KERNEL) && kernel_ip(cpuc->lbr_entries[i].from))) {
-			cpuc->lbr_entries[i].from = 0;	/* mark invalid */
-			compress = true;
-		}
-
-		if ((br_sel & X86_BR_TYPE_SAVE) == X86_BR_TYPE_SAVE)
-			cpuc->lbr_entries[i].type = common_branch_type(type);
-	}
-
-	if (!compress)
-		return;
-
-	/* Remove all invalid entries */
 	for (i = 0; i < cpuc->lbr_stack.nr; ) {
 		if (!cpuc->lbr_entries[i].from) {
 			j = i;
@@ -154,6 +133,61 @@ static void amd_pmu_lbr_filter(void)
 	}
 }
 
+static void amd_pmu_lbr_filter(void)
+{
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
+	int br_sel, offset, type, i, nr;
+	bool compress = false;
+	bool fused_only = false;
+	u64 from, to;
+
+	__unsafe {
+		br_sel = cpuc->br_sel;
+		nr = cpuc->lbr_stack.nr;
+	}
+
+	/* If sampling all branches, there is nothing to filter */
+	if (((br_sel & X86_BR_ALL) == X86_BR_ALL) &&
+	    ((br_sel & X86_BR_TYPE_SAVE) != X86_BR_TYPE_SAVE))
+		fused_only = true;
+
+	for (i = 0; i < nr; i++) {
+		__unsafe {
+			from = cpuc->lbr_entries[i].from;
+			to = cpuc->lbr_entries[i].to;
+		}
+		type = branch_type_fused(from, to, 0, &offset);
+
+		/*
+		 * Adjust the branch from address in case of instruction
+		 * fusion where it points to an instruction preceding the
+		 * actual branch
+		 */
+		if (offset) {
+			amd_lbr_set_entry_from_offset(cpuc, i, offset);
+			if (fused_only)
+				continue;
+		}
+
+		/* If type does not correspond, then discard */
+		__unsafe { from = cpuc->lbr_entries[i].from; }
+		if (type == X86_BR_NONE || (br_sel & type) != type ||
+		    (!(br_sel & X86_BR_KERNEL) && kernel_ip(from))) {
+			amd_lbr_clear_entry(cpuc, i);	/* mark invalid */
+			compress = true;
+		}
+
+		if ((br_sel & X86_BR_TYPE_SAVE) == X86_BR_TYPE_SAVE)
+			amd_lbr_set_entry_type(cpuc, i, common_branch_type(type));
+	}
+
+	if (!compress)
+		return;
+
+	/* Remove all invalid entries */
+	amd_lbr_compact_entries(cpuc);
+}
+
 static const int lbr_spec_map[PERF_BR_SPEC_MAX] = {
 	PERF_BR_SPEC_NA,
 	PERF_BR_SPEC_WRONG_PATH,
@@ -161,17 +195,35 @@ static const int lbr_spec_map[PERF_BR_SPEC_MAX] = {
 	PERF_BR_SPEC_CORRECT_PATH,
 };
 
+static __always_inline void
+amd_lbr_store_entry(struct cpu_hw_events *_Unchecked cpuc, int out,
+		    const struct perf_branch_entry *e)
+{
+	__unsafe { cpuc->lbr_entries[out] = *e; }
+}
+
+__unsafe static __always_inline void
+amd_lbr_set_stack(struct cpu_hw_events *_Unchecked cpuc, int nr, u64 hw_idx)
+{
+	cpuc->lbr_stack.nr = nr;
+	cpuc->lbr_stack.hw_idx = hw_idx;
+}
+
 void amd_pmu_lbr_read(void)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
-	struct perf_branch_entry *br = cpuc->lbr_entries;
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	struct branch_entry entry;
-	int out = 0, idx, i;
+	int out = 0, idx, i, lbr_nr;
 
-	if (!cpuc->lbr_users)
-		return;
+	__unsafe {
+		if (!cpuc->lbr_users)
+			return;
+		lbr_nr = x86_pmu.lbr_nr;
+	}
 
-	for (i = 0; i < x86_pmu.lbr_nr; i++) {
+	for (i = 0; i < lbr_nr; i++) {
+		struct perf_branch_entry pe;
+
 		entry.from.full	= amd_pmu_lbr_get_from(i);
 		entry.to.full	= amd_pmu_lbr_get_to(i);
 
@@ -202,23 +254,22 @@ void amd_pmu_lbr_read(void)
 		 */
 		idx = (entry.to.split.valid << 1) | entry.to.split.spec;
 
-		br[out] = (struct perf_branch_entry){
+		pe = (struct perf_branch_entry){
 			.from		= sign_ext_branch_ip(entry.from.split.ip),
 			.to		= sign_ext_branch_ip(entry.to.split.ip),
 			.mispred	= entry.from.split.mispredict,
 			.predicted	= !entry.from.split.mispredict,
 			.spec		= lbr_spec_map[idx],
 		};
+		amd_lbr_store_entry(cpuc, out, &pe);
 		out++;
 	}
-
-	cpuc->lbr_stack.nr = out;
 
 	/*
 	 * Internal register renaming always ensures that LBR From[0] and
 	 * LBR To[0] always represent the TOS
 	 */
-	cpuc->lbr_stack.hw_idx = 0;
+	amd_lbr_set_stack(cpuc, out, 0);
 
 	/* Perform further software filtering */
 	amd_pmu_lbr_filter();
@@ -253,8 +304,11 @@ static int amd_pmu_lbr_setup_filter(struct perf_event *event)
 	u64 mask = 0, v;
 	int i;
 
+	int lbr_nr;
+
 	/* No LBR support */
-	if (!x86_pmu.lbr_nr)
+	lbr_nr = x86_pmu.lbr_nr;
+	if (!lbr_nr)
 		return -EOPNOTSUPP;
 
 	if (br_type & PERF_SAMPLE_BRANCH_USER)
@@ -321,86 +375,113 @@ int amd_pmu_lbr_hw_config(struct perf_event *event)
 	return ret;
 }
 
+__unsafe static __always_inline void
+amd_lbr_reset_ctx(struct cpu_hw_events *_Unchecked cpuc)
+{
+	cpuc->last_task_ctx = NULL;
+	cpuc->last_log_id = 0;
+}
+
 void amd_pmu_lbr_reset(void)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
-	int i;
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
+	int i, lbr_nr;
 
-	if (!x86_pmu.lbr_nr)
+	lbr_nr = x86_pmu.lbr_nr;
+	if (!lbr_nr)
 		return;
 
 	/* Reset all branch records individually */
-	for (i = 0; i < x86_pmu.lbr_nr; i++) {
+	for (i = 0; i < lbr_nr; i++) {
 		amd_pmu_lbr_set_from(i, 0);
 		amd_pmu_lbr_set_to(i, 0);
 	}
 
-	cpuc->last_task_ctx = NULL;
-	cpuc->last_log_id = 0;
+	amd_lbr_reset_ctx(cpuc);
 	wrmsrq(MSR_AMD64_LBR_SELECT, 0);
 }
 
-void amd_pmu_lbr_add(struct perf_event *event)
+__unsafe static __always_inline bool
+amd_lbr_add_ctx(struct cpu_hw_events *_Unchecked cpuc, struct perf_event *event)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
 	struct hw_perf_event_extra *reg = &event->hw.branch_reg;
-
-	if (!x86_pmu.lbr_nr)
-		return;
 
 	if (has_branch_stack(event) && cpuc->lbr_sel) {
 		cpuc->lbr_select = 1;
 		cpuc->lbr_sel->config = reg->config;
 		cpuc->br_sel = reg->reg;
 	}
+	return !cpuc->lbr_users++ && !event->total_time_running;
+}
 
-	perf_sched_cb_inc(event->pmu);
+void amd_pmu_lbr_add(struct perf_event *event)
+{
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
+	int lbr_nr;
 
-	if (!cpuc->lbr_users++ && !event->total_time_running)
+	lbr_nr = x86_pmu.lbr_nr;
+	if (!lbr_nr)
+		return;
+
+	x86_perf_sched_cb_inc(event);
+
+	if (amd_lbr_add_ctx(cpuc, event))
 		amd_pmu_lbr_reset();
+}
+
+__unsafe static __always_inline int
+amd_lbr_del_ctx(struct cpu_hw_events *_Unchecked cpuc, struct perf_event *event)
+{
+	if (has_branch_stack(event))
+		cpuc->lbr_select = 0;
+
+	return --cpuc->lbr_users;
 }
 
 void amd_pmu_lbr_del(struct perf_event *event)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
+	int lbr_nr, lbr_users;
 
-	if (!x86_pmu.lbr_nr)
+	lbr_nr = x86_pmu.lbr_nr;
+	if (!lbr_nr)
 		return;
 
-	if (has_branch_stack(event))
-		cpuc->lbr_select = 0;
-
-	cpuc->lbr_users--;
-	WARN_ON_ONCE(cpuc->lbr_users < 0);
-	perf_sched_cb_dec(event->pmu);
+	lbr_users = amd_lbr_del_ctx(cpuc, event);
+	WARN_ON_ONCE(lbr_users < 0);
+	x86_perf_sched_cb_dec(event);
 }
 
 void amd_pmu_lbr_sched_task(struct perf_event_pmu_context *pmu_ctx,
 			    struct task_struct *task, bool sched_in)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
+	int lbr_users;
 
 	/*
 	 * A context switch can flip the address space and LBR entries are
 	 * not tagged with an identifier. Hence, branches cannot be resolved
 	 * from the old address space and the LBR records should be wiped.
 	 */
-	if (cpuc->lbr_users && sched_in)
+	__unsafe { lbr_users = cpuc->lbr_users; }
+	if (lbr_users && sched_in)
 		amd_pmu_lbr_reset();
 }
 
 void amd_pmu_lbr_enable_all(void)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	u64 lbr_select, dbg_ctl, dbg_extn_cfg;
 
-	if (!cpuc->lbr_users || !x86_pmu.lbr_nr)
-		return;
+	__unsafe {
+		if (!cpuc->lbr_users || !x86_pmu.lbr_nr)
+			return;
 
-	/* Set hardware branch filter */
-	if (cpuc->lbr_select && cpuc->lbr_sel) {
-		lbr_select = cpuc->lbr_sel->config & LBR_SELECT_MASK;
-		wrmsrq(MSR_AMD64_LBR_SELECT, lbr_select);
+		/* Set hardware branch filter */
+		if (cpuc->lbr_select && cpuc->lbr_sel) {
+			lbr_select = cpuc->lbr_sel->config & LBR_SELECT_MASK;
+			wrmsrq(MSR_AMD64_LBR_SELECT, lbr_select);
+		}
 	}
 
 	if (cpu_feature_enabled(X86_FEATURE_AMD_LBR_PMC_FREEZE)) {
@@ -414,10 +495,12 @@ void amd_pmu_lbr_enable_all(void)
 
 void amd_pmu_lbr_disable_all(void)
 {
-	struct cpu_hw_events *cpuc = this_cpu_ptr(&cpu_hw_events);
+	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 
-	if (!cpuc->lbr_users || !x86_pmu.lbr_nr)
-		return;
+	__unsafe {
+		if (!cpuc->lbr_users || !x86_pmu.lbr_nr)
+			return;
+	}
 
 	__amd_pmu_lbr_disable();
 }
@@ -425,6 +508,7 @@ void amd_pmu_lbr_disable_all(void)
 __init int amd_pmu_lbr_init(void)
 {
 	union cpuid_0x80000022_ebx ebx;
+	int lbr_nr;
 
 	if (x86_pmu.version < 2 || !boot_cpu_has(X86_FEATURE_AMD_LBR_V2))
 		return -EOPNOTSUPP;
@@ -432,8 +516,9 @@ __init int amd_pmu_lbr_init(void)
 	/* Set number of entries */
 	ebx.full = cpuid_ebx(EXT_PERFMON_DEBUG_FEATURES);
 	x86_pmu.lbr_nr = ebx.split.lbr_v2_stack_sz;
+	lbr_nr = x86_pmu.lbr_nr;
 
-	pr_cont("%d-deep LBR, ", x86_pmu.lbr_nr);
+	pr_cont("%d-deep LBR, ", lbr_nr);
 
 	return 0;
 }

@@ -51,11 +51,11 @@ struct nmi_desc {
 };
 
 #define NMI_DESC_INIT(type) { \
-	.lock = __RAW_SPIN_LOCK_UNLOCKED(&nmi_desc[type].lock), \
+	.lock = __RAW_SPIN_LOCK_INITIALIZER(nmi_desc[type].lock), \
 	.head = LIST_HEAD_INIT(nmi_desc[type].head), \
 }
 
-static struct nmi_desc nmi_desc[NMI_MAX] = {
+__unsafe static struct nmi_desc nmi_desc[NMI_MAX] = {
 	NMI_DESC_INIT(NMI_LOCAL),
 	NMI_DESC_INIT(NMI_UNKNOWN),
 	NMI_DESC_INIT(NMI_SERR),
@@ -82,7 +82,7 @@ struct nmi_stats {
 
 static DEFINE_PER_CPU(struct nmi_stats, nmi_stats);
 
-static int ignore_nmis __read_mostly;
+__unsafe static int ignore_nmis __read_mostly;
 
 int unknown_nmi_panic;
 int panic_on_unrecovered_nmi;
@@ -92,7 +92,7 @@ int panic_on_io_nmi;
  * Prevent NMI reason port (0x61) being accessed simultaneously, can
  * only be used in NMI handler.
  */
-static DEFINE_RAW_SPINLOCK(nmi_reason_lock);
+__unsafe static DEFINE_RAW_SPINLOCK(nmi_reason_lock);
 
 static int __init setup_unknown_nmi_panic(char *str)
 {
@@ -101,17 +101,35 @@ static int __init setup_unknown_nmi_panic(char *str)
 }
 __setup("unknown_nmi_panic", setup_unknown_nmi_panic);
 
-static u64 nmi_longest_ns = 1 * NSEC_PER_MSEC;
+__unsafe static u64 nmi_longest_ns = 1 * NSEC_PER_MSEC;
+
+__unsafe static void __safec_debugfs_create_nmi_longest_ns(void)
+{
+	debugfs_create_u64("nmi_longest_ns", 0644,
+			   arch_debugfs_dir, &nmi_longest_ns);
+}
 
 static int __init nmi_warning_debugfs(void)
 {
-	__unsafe {
-		debugfs_create_u64("nmi_longest_ns", 0644,
-				arch_debugfs_dir, &nmi_longest_ns);
-	}
+	__safec_debugfs_create_nmi_longest_ns();
 	return 0;
 }
 fs_initcall(nmi_warning_debugfs);
+
+__unsafe static __always_inline void
+__safec_pr_warn_clock_backwards(nmi_handler_t handler, u64 duration)
+{
+	pr_warn_once("NMI handler (%ps): sched_clock() went backwards by %lld ns on CPU%d\n",
+		     handler, -(s64)duration, smp_processor_id());
+}
+
+__unsafe static __always_inline void
+__safec_pr_info_nmi_duration(nmi_handler_t handler, u64 duration,
+			     int decimal_msecs)
+{
+	pr_info_ratelimited("INFO: NMI handler (%ps) took too long to run: %lld.%03d msecs\n",
+			    handler, duration, decimal_msecs);
+}
 
 static void nmi_check_duration(struct nmiaction *action, u64 duration)
 {
@@ -119,9 +137,7 @@ static void nmi_check_duration(struct nmiaction *action, u64 duration)
 
 	/* sched_clock() went backwards? */
 	if ((s64)duration < 0) {
-		pr_warn_once("NMI handler (%ps): sched_clock() went backwards by %lld ns on CPU%d\n",
-			     action->handler, -(s64)duration,
-			     smp_processor_id());
+		__safec_pr_warn_clock_backwards(action->handler, duration);
 		return;
 	}
 
@@ -134,16 +150,38 @@ static void nmi_check_duration(struct nmiaction *action, u64 duration)
 	remainder_ns = do_div(duration, NSEC_PER_MSEC);
 	decimal_msecs = remainder_ns / NSEC_PER_USEC;
 
-	pr_info_ratelimited("INFO: NMI handler (%ps) took too long to run: %lld.%03d msecs\n",
-			    action->handler, duration, decimal_msecs);
+	__safec_pr_info_nmi_duration(action->handler, duration, decimal_msecs);
 }
+
+__unsafe static int __safec_run_nmi_handlers(struct nmi_desc *desc,
+					   unsigned int type,
+					   struct pt_regs *regs)
+{
+	struct nmiaction *a;
+	int handled = 0;
+
+	list_for_each_entry_rcu(a, &desc->head, list) {
+		int thishandled;
+		u64 delta;
+
+		delta = sched_clock();
+		thishandled = a->handler(type, regs);
+		handled += thishandled;
+		delta = sched_clock() - delta;
+		trace_nmi_handler((void *)a->handler, (int)delta, thishandled);
+
+		nmi_check_duration(a, delta);
+	}
+
+	return handled;
+}
+NOKPROBE_SYMBOL(__safec_run_nmi_handlers);
 
 static int nmi_handle(unsigned int type, struct pt_regs *regs)
 {
 	struct nmi_desc *desc = nmi_to_desc(type);
 	nmi_handler_t ehandler;
-	struct nmiaction *a;
-	int handled=0;
+	int handled;
 
 	/*
 	 * Call the emergency handler, if set
@@ -165,26 +203,7 @@ static int nmi_handle(unsigned int type, struct pt_regs *regs)
 	 * can be latched at any given time.  Walk the whole list
 	 * to handle those situations.
 	 */
-	list_for_each_entry_rcu(a, &desc->head, list) {
-		int thishandled;
-		u64 delta;
-
-		delta = sched_clock();
-		thishandled = a->handler(type, regs);
-		handled += thishandled;
-		delta = sched_clock() - delta;
-#ifdef __SAFE_C__
-		{
-			void *__single __safec_h;
-			__unsafe { __safec_h = (void *)a->handler; }
-			trace_nmi_handler(__safec_h, (int)delta, thishandled);
-		}
-#else
-		trace_nmi_handler(a->handler, (int)delta, thishandled);
-#endif
-
-		nmi_check_duration(a, delta);
-	}
+	handled = __safec_run_nmi_handlers(desc, type, regs);
 
 	rcu_read_unlock();
 
@@ -224,13 +243,10 @@ int __register_nmi_handler(unsigned int type, struct nmiaction *action)
 }
 EXPORT_SYMBOL(__register_nmi_handler);
 
-void unregister_nmi_handler(unsigned int type, const char *name)
+__unsafe static struct nmiaction *__safec_del_nmi_handler(struct nmi_desc *desc,
+								  const char *name)
 {
-	struct nmi_desc *desc = nmi_to_desc(type);
-	struct nmiaction *n, *found = NULL;
-	unsigned long flags;
-
-	raw_spin_lock_irqsave(&desc->lock, flags);
+	struct nmiaction *n;
 
 	list_for_each_entry_rcu(n, &desc->head, list) {
 		/*
@@ -241,11 +257,21 @@ void unregister_nmi_handler(unsigned int type, const char *name)
 			WARN(in_nmi(),
 				"Trying to free NMI (%s) from NMI context!\n", n->name);
 			list_del_rcu(&n->list);
-			found = n;
-			break;
+			return n;
 		}
 	}
 
+	return NULL;
+}
+
+void unregister_nmi_handler(unsigned int type, const char *name)
+{
+	struct nmi_desc *desc = nmi_to_desc(type);
+	struct nmiaction *__safec_nullable found;
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&desc->lock, flags);
+	found = __safec_del_nmi_handler(desc, name);
 	raw_spin_unlock_irqrestore(&desc->lock, flags);
 	if (found) {
 		synchronize_rcu();
@@ -340,6 +366,50 @@ io_check_error(unsigned char reason, struct pt_regs *regs)
 }
 NOKPROBE_SYMBOL(io_check_error);
 
+static DEFINE_PER_CPU(bool, swallow_nmi);
+static DEFINE_PER_CPU(unsigned long, last_nmi_rip);
+
+__unsafe static __always_inline void __safec_nmi_stat_add_unknown(int v)
+{
+	__this_cpu_add(nmi_stats.unknown, v);
+}
+
+__unsafe static __always_inline void __safec_nmi_stat_add_normal(int v)
+{
+	__this_cpu_add(nmi_stats.normal, v);
+}
+
+__unsafe static __always_inline void __safec_nmi_stat_add_external(int v)
+{
+	__this_cpu_add(nmi_stats.external, v);
+}
+
+__unsafe static __always_inline void __safec_nmi_stat_add_swallow(int v)
+{
+	__this_cpu_add(nmi_stats.swallow, v);
+}
+
+__unsafe static __always_inline unsigned long __safec_read_last_nmi_rip(void)
+{
+	return __this_cpu_read(last_nmi_rip);
+}
+
+__unsafe static __always_inline void
+__safec_write_last_nmi_rip(unsigned long ip)
+{
+	__this_cpu_write(last_nmi_rip, ip);
+}
+
+__unsafe static __always_inline bool __safec_read_swallow_nmi(void)
+{
+	return __this_cpu_read(swallow_nmi);
+}
+
+__unsafe static __always_inline void __safec_write_swallow_nmi(bool v)
+{
+	__this_cpu_write(swallow_nmi, v);
+}
+
 static void
 unknown_nmi_error(unsigned char reason, struct pt_regs *regs)
 {
@@ -352,11 +422,11 @@ unknown_nmi_error(unsigned char reason, struct pt_regs *regs)
 	 */
 	handled = nmi_handle(NMI_UNKNOWN, regs);
 	if (handled) {
-		__this_cpu_add(nmi_stats.unknown, handled);
+		__safec_nmi_stat_add_unknown(handled);
 		return;
 	}
 
-	__this_cpu_add(nmi_stats.unknown, 1);
+	__safec_nmi_stat_add_unknown(1);
 
 	pr_emerg_ratelimited("Uhhuh. NMI received for unknown reason %02x on CPU %d.\n",
 			     reason, smp_processor_id());
@@ -367,9 +437,6 @@ unknown_nmi_error(unsigned char reason, struct pt_regs *regs)
 	pr_emerg_ratelimited("Dazed and confused, but trying to continue\n");
 }
 NOKPROBE_SYMBOL(unknown_nmi_error);
-
-static DEFINE_PER_CPU(bool, swallow_nmi);
-static DEFINE_PER_CPU(unsigned long, last_nmi_rip);
 
 static noinstr void default_do_nmi(struct pt_regs *regs)
 {
@@ -391,12 +458,12 @@ static noinstr void default_do_nmi(struct pt_regs *regs)
 	 * and process more handlers. Otherwise, reset the 'swallow' NMI
 	 * behavior.
 	 */
-	if (regs->ip == __this_cpu_read(last_nmi_rip))
+	if (regs->ip == __safec_read_last_nmi_rip())
 		b2b = true;
 	else
-		__this_cpu_write(swallow_nmi, false);
+		__safec_write_swallow_nmi(false);
 
-	__this_cpu_write(last_nmi_rip, regs->ip);
+	__safec_write_last_nmi_rip(regs->ip);
 
 	instrumentation_begin();
 
@@ -409,7 +476,7 @@ static noinstr void default_do_nmi(struct pt_regs *regs)
 	 * NMI can not be detected/processed on other CPUs.
 	 */
 	handled = nmi_handle(NMI_LOCAL, regs);
-	__this_cpu_add(nmi_stats.normal, handled);
+	__safec_nmi_stat_add_normal(handled);
 	if (handled) {
 		/*
 		 * There are cases when a NMI handler handles multiple
@@ -420,7 +487,7 @@ static noinstr void default_do_nmi(struct pt_regs *regs)
 		 * swallow.
 		 */
 		if (handled > 1)
-			__this_cpu_write(swallow_nmi, true);
+			__safec_write_swallow_nmi(true);
 		goto out;
 	}
 
@@ -452,7 +519,7 @@ static noinstr void default_do_nmi(struct pt_regs *regs)
 		if (IS_ENABLED(CONFIG_X86_32))
 			reassert_nmi();
 
-		__this_cpu_add(nmi_stats.external, 1);
+		__safec_nmi_stat_add_external(1);
 		raw_spin_unlock(&nmi_reason_lock);
 		goto out;
 	}
@@ -488,8 +555,8 @@ static noinstr void default_do_nmi(struct pt_regs *regs)
 	 * 'real' unknown NMI.  But this is the best we can do
 	 * for now.
 	 */
-	if (b2b && __this_cpu_read(swallow_nmi))
-		__this_cpu_add(nmi_stats.swallow, 1);
+	if (b2b && __safec_read_swallow_nmi())
+		__safec_nmi_stat_add_swallow(1);
 	else
 		unknown_nmi_error(reason, regs);
 
@@ -551,10 +618,98 @@ static DEFINE_PER_CPU(enum nmi_states, nmi_state);
 static DEFINE_PER_CPU(unsigned long, nmi_cr2);
 static DEFINE_PER_CPU(unsigned long, nmi_dr7);
 
+__unsafe static __always_inline void __safec_nmi_stat_idt_call(void)
+{
+	struct nmi_stats *nsp = this_cpu_ptr(&nmi_stats);
+
+	raw_atomic_long_inc(&nsp->idt_calls);
+}
+
+__unsafe static __always_inline void __safec_nmi_stat_enter(void)
+{
+	struct nmi_stats *nsp = this_cpu_ptr(&nmi_stats);
+
+	WRITE_ONCE(nsp->idt_seq, nsp->idt_seq + 1);
+	WARN_ON_ONCE(!(nsp->idt_seq & 0x1));
+	WRITE_ONCE(nsp->recv_jiffies, jiffies);
+}
+
+__unsafe static __always_inline void __safec_nmi_stat_ignored(void)
+{
+	struct nmi_stats *nsp = this_cpu_ptr(&nmi_stats);
+
+	WRITE_ONCE(nsp->idt_ignored, nsp->idt_ignored + 1);
+}
+
+__unsafe static __always_inline void __safec_nmi_stat_nmi_begin(void)
+{
+	struct nmi_stats *nsp = this_cpu_ptr(&nmi_stats);
+
+	WRITE_ONCE(nsp->idt_nmi_seq, nsp->idt_nmi_seq + 1);
+	WARN_ON_ONCE(!(nsp->idt_nmi_seq & 0x1));
+}
+
+__unsafe static __always_inline void __safec_nmi_stat_nmi_end(void)
+{
+	struct nmi_stats *nsp = this_cpu_ptr(&nmi_stats);
+
+	WRITE_ONCE(nsp->idt_nmi_seq, nsp->idt_nmi_seq + 1);
+	WARN_ON_ONCE(nsp->idt_nmi_seq & 0x1);
+}
+
+__unsafe static __always_inline void __safec_nmi_stat_exit(void)
+{
+	struct nmi_stats *nsp = this_cpu_ptr(&nmi_stats);
+
+	WRITE_ONCE(nsp->idt_seq, nsp->idt_seq + 1);
+	WARN_ON_ONCE(nsp->idt_seq & 0x1);
+	WRITE_ONCE(nsp->recv_jiffies, jiffies);
+}
+
+__unsafe static __always_inline enum nmi_states __safec_read_nmi_state(void)
+{
+	return this_cpu_read(nmi_state);
+}
+
+__unsafe static __always_inline void
+__safec_write_nmi_state(enum nmi_states s)
+{
+	this_cpu_write(nmi_state, s);
+}
+
+__unsafe static __always_inline int __safec_dec_return_nmi_state(void)
+{
+	return this_cpu_dec_return(nmi_state);
+}
+
+__unsafe static __always_inline unsigned long __safec_read_nmi_cr2(void)
+{
+	return this_cpu_read(nmi_cr2);
+}
+
+__unsafe static __always_inline void __safec_write_nmi_cr2(unsigned long v)
+{
+	this_cpu_write(nmi_cr2, v);
+}
+
+__unsafe static __always_inline unsigned long __safec_read_nmi_dr7(void)
+{
+	return this_cpu_read(nmi_dr7);
+}
+
+__unsafe static __always_inline void __safec_write_nmi_dr7(unsigned long v)
+{
+	this_cpu_write(nmi_dr7, v);
+}
+
+__unsafe static __always_inline void __safec_inc_nmi_irq_stat(void)
+{
+	inc_irq_stat(NMI);
+}
+
 DEFINE_IDTENTRY_RAW(exc_nmi)
 {
 	irqentry_state_t irq_state;
-	struct nmi_stats *nsp = this_cpu_ptr(&nmi_stats);
 
 	/*
 	 * Re-enable NMIs right here when running as an SEV-ES guest. This might
@@ -562,7 +717,7 @@ DEFINE_IDTENTRY_RAW(exc_nmi)
 	 */
 	sev_es_nmi_complete();
 	if (IS_ENABLED(CONFIG_NMI_CHECK_CPU))
-		raw_atomic_long_inc(&nsp->idt_calls);
+		__safec_nmi_stat_idt_call();
 
 	if (arch_cpu_is_offline(smp_processor_id())) {
 		if (microcode_nmi_handler_enabled())
@@ -570,19 +725,16 @@ DEFINE_IDTENTRY_RAW(exc_nmi)
 		return;
 	}
 
-	if (this_cpu_read(nmi_state) != NMI_NOT_RUNNING) {
-		this_cpu_write(nmi_state, NMI_LATCHED);
+	if (__safec_read_nmi_state() != NMI_NOT_RUNNING) {
+		__safec_write_nmi_state(NMI_LATCHED);
 		return;
 	}
-	this_cpu_write(nmi_state, NMI_EXECUTING);
-	this_cpu_write(nmi_cr2, read_cr2());
+	__safec_write_nmi_state(NMI_EXECUTING);
+	__safec_write_nmi_cr2(read_cr2());
 
 nmi_restart:
-	if (IS_ENABLED(CONFIG_NMI_CHECK_CPU)) {
-		WRITE_ONCE(nsp->idt_seq, nsp->idt_seq + 1);
-		WARN_ON_ONCE(!(nsp->idt_seq & 0x1));
-		WRITE_ONCE(nsp->recv_jiffies, jiffies);
-	}
+	if (IS_ENABLED(CONFIG_NMI_CHECK_CPU))
+		__safec_nmi_stat_enter();
 
 	/*
 	 * Needs to happen before DR7 is accessed, because the hypervisor can
@@ -590,40 +742,33 @@ nmi_restart:
 	 */
 	sev_es_ist_enter(regs);
 
-	this_cpu_write(nmi_dr7, local_db_save());
+	__safec_write_nmi_dr7(local_db_save());
 
 	irq_state = irqentry_nmi_enter(regs);
 
-	inc_irq_stat(NMI);
+	__safec_inc_nmi_irq_stat();
 
 	if (IS_ENABLED(CONFIG_NMI_CHECK_CPU) && ignore_nmis) {
-		WRITE_ONCE(nsp->idt_ignored, nsp->idt_ignored + 1);
+		__safec_nmi_stat_ignored();
 	} else if (!ignore_nmis) {
-		if (IS_ENABLED(CONFIG_NMI_CHECK_CPU)) {
-			WRITE_ONCE(nsp->idt_nmi_seq, nsp->idt_nmi_seq + 1);
-			WARN_ON_ONCE(!(nsp->idt_nmi_seq & 0x1));
-		}
+		if (IS_ENABLED(CONFIG_NMI_CHECK_CPU))
+			__safec_nmi_stat_nmi_begin();
 		default_do_nmi(regs);
-		if (IS_ENABLED(CONFIG_NMI_CHECK_CPU)) {
-			WRITE_ONCE(nsp->idt_nmi_seq, nsp->idt_nmi_seq + 1);
-			WARN_ON_ONCE(nsp->idt_nmi_seq & 0x1);
-		}
+		if (IS_ENABLED(CONFIG_NMI_CHECK_CPU))
+			__safec_nmi_stat_nmi_end();
 	}
 
 	irqentry_nmi_exit(regs, irq_state);
 
-	local_db_restore(this_cpu_read(nmi_dr7));
+	local_db_restore(__safec_read_nmi_dr7());
 
 	sev_es_ist_exit();
 
-	if (unlikely(this_cpu_read(nmi_cr2) != read_cr2()))
-		write_cr2(this_cpu_read(nmi_cr2));
-	if (IS_ENABLED(CONFIG_NMI_CHECK_CPU)) {
-		WRITE_ONCE(nsp->idt_seq, nsp->idt_seq + 1);
-		WARN_ON_ONCE(nsp->idt_seq & 0x1);
-		WRITE_ONCE(nsp->recv_jiffies, jiffies);
-	}
-	if (this_cpu_dec_return(nmi_state))
+	if (unlikely(__safec_read_nmi_cr2() != read_cr2()))
+		write_cr2(__safec_read_nmi_cr2());
+	if (IS_ENABLED(CONFIG_NMI_CHECK_CPU))
+		__safec_nmi_stat_exit();
+	if (__safec_dec_return_nmi_state())
 		goto nmi_restart;
 }
 
@@ -765,5 +910,5 @@ void restart_nmi(void)
 /* reset the back-to-back NMI logic */
 void local_touch_nmi(void)
 {
-	__this_cpu_write(last_nmi_rip, 0);
+	__safec_write_last_nmi_rip(0);
 }

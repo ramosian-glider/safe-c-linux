@@ -19,7 +19,7 @@ struct container_dev {
 	int (*offline)(struct container_dev *cdev);
 };
 
-static inline struct container_dev *to_container_dev(struct device *dev)
+__unsafe static inline struct container_dev *to_container_dev(struct device *dev)
 {
 	return container_of(dev, struct container_dev, dev);
 }

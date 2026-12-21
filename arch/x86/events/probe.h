@@ -14,17 +14,33 @@ struct perf_msr {
 unsigned long
 perf_msr_probe(struct perf_msr *__safec_counted_by(cnt) msr, int cnt, bool no_zero, void *_Unchecked __safec_nullable data);
 
-#define __PMU_EVENT_GROUP(_name)			\
-static struct attribute *attrs_##_name[] = {		\
-	&attr_##_name.attr.attr,			\
-	NULL,						\
+#ifdef __SAFE_C__
+#define __PMU_EVENT_GROUP(_name)				\
+static const struct {						\
+	const struct attribute *_Unchecked attrs[2];		\
+} __attrs_##_name = {						\
+	{ &attr_##_name.attr.attr, NULL },			\
 }
 
-#define PMU_EVENT_GROUP(_grp, _name)			\
-__PMU_EVENT_GROUP(_name);				\
-static struct attribute_group group_##_name = {		\
-	.name  = #_grp,					\
-	.attrs = attrs_##_name,				\
+#define PMU_EVENT_GROUP(_grp, _name)				\
+__PMU_EVENT_GROUP(_name);					\
+__unsafe static struct attribute_group group_##_name = {	\
+	.name  = #_grp,						\
+	.attrs_const = __attrs_##_name.attrs,			\
 }
+#else
+#define __PMU_EVENT_GROUP(_name)				\
+static struct attribute *attrs_##_name[] = {			\
+	&attr_##_name.attr.attr,				\
+	NULL,							\
+}
+
+#define PMU_EVENT_GROUP(_grp, _name)				\
+__PMU_EVENT_GROUP(_name);					\
+static struct attribute_group group_##_name = {		\
+	.name  = #_grp,						\
+	.attrs = attrs_##_name,					\
+}
+#endif
 
 #endif /* __ARCH_X86_EVENTS_PROBE_H__ */

@@ -125,7 +125,7 @@ static void __init fpu__init_system_mxcsr(void)
 		if (mask == 0)
 			mask = 0x0000ffbf;
 	}
-	__unsafe { mxcsr_feature_mask &= mask; }
+	mxcsr_feature_mask &= mask;
 }
 
 /*

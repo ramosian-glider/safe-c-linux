@@ -37,14 +37,37 @@
 
 struct wake_q_head;
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct wake_q_node *_Unchecked
+__safec_wake_q_tail(void)
+{
+	return __unsafe_forge_single(struct wake_q_node *_Unchecked, 0x01);
+}
+#define WAKE_Q_TAIL __safec_wake_q_tail()
+
+__unsafe static inline void __safec_wake_q_init_legacy(struct wake_q_head *head);
+__unsafe static inline bool __safec_wake_q_empty_legacy(struct wake_q_head *head);
+
+__unsafe static inline void wake_q_init(struct wake_q_head *head)
+{
+	__safec_wake_q_init_legacy(head);
+}
+
+__unsafe static inline bool wake_q_empty(struct wake_q_head *head)
+{
+	return __safec_wake_q_empty_legacy(head);
+}
+#else
+#define WAKE_Q_TAIL ((struct wake_q_node *) 0x01)
 static inline void wake_q_init(struct wake_q_head *head);
+#endif
 
 extern void wake_q_add(struct wake_q_head *head, struct task_struct *task);
 extern void wake_q_add_safe(struct wake_q_head *head, struct task_struct *task);
 extern void wake_up_q(struct wake_q_head *head);
 
 /* Spin unlock helpers to unlock and call wake_up_q with preempt disabled */
-static inline
+__unsafe static inline
 void raw_spin_unlock_wake(raw_spinlock_t *lock,
 			  struct wake_q_head *__safec_nullable wake_q)
 	__releases(lock)
@@ -57,7 +80,7 @@ void raw_spin_unlock_wake(raw_spinlock_t *lock,
 	}
 }
 
-static inline
+__unsafe static inline
 void raw_spin_unlock_irq_wake(raw_spinlock_t *lock,
 			      struct wake_q_head *__safec_nullable wake_q)
 	__releases(lock)
@@ -70,7 +93,7 @@ void raw_spin_unlock_irq_wake(raw_spinlock_t *lock,
 	}
 }
 
-static inline
+__unsafe static inline
 void raw_spin_unlock_irqrestore_wake(raw_spinlock_t *lock, unsigned long flags,
 				     struct wake_q_head *__safec_nullable wake_q)
 	__releases(lock)
@@ -85,14 +108,6 @@ void raw_spin_unlock_irqrestore_wake(raw_spinlock_t *lock, unsigned long flags,
 
 #ifdef __SAFE_C__
 #pragma clang safe_c legacy
-__unsafe static __always_inline struct wake_q_node *_Unchecked
-__safec_wake_q_tail(void)
-{
-	return __unsafe_forge_single(struct wake_q_node *_Unchecked, 0x01);
-}
-#define WAKE_Q_TAIL __safec_wake_q_tail()
-#else
-#define WAKE_Q_TAIL ((struct wake_q_node *) 0x01)
 #endif
 
 struct wake_q_head {
@@ -103,9 +118,27 @@ struct wake_q_head {
 #define WAKE_Q_HEAD_INITIALIZER(name)				\
 	{ WAKE_Q_TAIL, &name.first }
 
+#ifdef __SAFE_C__
+#define DEFINE_WAKE_Q(name)					\
+	struct wake_q_head name;				\
+	wake_q_init(&name)
+#else
 #define DEFINE_WAKE_Q(name)					\
 	struct wake_q_head name = WAKE_Q_HEAD_INITIALIZER(name)
+#endif
 
+#ifdef __SAFE_C__
+__unsafe static inline void __safec_wake_q_init_legacy(struct wake_q_head *head)
+{
+	head->first = WAKE_Q_TAIL;
+	head->lastp = &head->first;
+}
+
+__unsafe static inline bool __safec_wake_q_empty_legacy(struct wake_q_head *head)
+{
+	return head->first == WAKE_Q_TAIL;
+}
+#else
 static inline void wake_q_init(struct wake_q_head *head)
 {
 	head->first = WAKE_Q_TAIL;
@@ -116,4 +149,5 @@ static inline bool wake_q_empty(struct wake_q_head *head)
 {
 	return head->first == WAKE_Q_TAIL;
 }
+#endif
 #endif /* _LINUX_SCHED_WAKE_Q_H */

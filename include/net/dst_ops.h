@@ -38,7 +38,7 @@ struct dst_ops {
 	void			(*confirm_neigh)(const struct dst_entry *dst,
 						 const void *daddr);
 
-	struct kmem_cache	*kmem_cachep;
+	struct kmem_cache	*_Unchecked kmem_cachep;
 
 	struct percpu_counter	pcpuc_entries ____cacheline_aligned_in_smp;
 };

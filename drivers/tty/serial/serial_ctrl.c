@@ -46,7 +46,7 @@ void serial_ctrl_unregister_port(struct uart_driver *drv, struct uart_port *port
 	serial_core_unregister_port(drv, port);
 }
 
-static struct device_driver serial_ctrl_driver = {
+__unsafe static struct device_driver serial_ctrl_driver = {
 	.name = "ctrl",
 	.suppress_bind_attrs = true,
 	.probe = serial_ctrl_probe,

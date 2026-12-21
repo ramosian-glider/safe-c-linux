@@ -467,22 +467,18 @@ static int synaptics_query_hardware(struct psmouse *psmouse,
 
 #ifdef CONFIG_MOUSE_PS2_SYNAPTICS
 
-static bool cr48_profile_sensor;
+__unsafe static bool cr48_profile_sensor;
 
 #define ANY_BOARD_ID 0
 struct min_max_quirk {
-	const char * const *pnp_ids;
+	const char *__null_terminated _Unchecked pnp_ids[7];
 	struct {
 		u32 min, max;
 	} board_id;
 	u32 x_min, x_max, y_min, y_max;
 };
 
-#ifdef __SAFE_C__
-#define SYN_PNP_IDS(...) (const char *__null_terminated const []){ __VA_ARGS__ }
-#else
-#define SYN_PNP_IDS(...) (const char * const []){ __VA_ARGS__ }
-#endif
+#define SYN_PNP_IDS(...) { __VA_ARGS__ }
 
 static const struct min_max_quirk min_max_pnpid_table[] = {
 	{
@@ -547,7 +543,7 @@ static void synaptics_apply_quirks(struct psmouse *psmouse,
 {
 	int i;
 
-	for (i = 0; min_max_pnpid_table[i].pnp_ids; i++) {
+	for (i = 0; min_max_pnpid_table[i].pnp_ids[0]; i++) {
 		if (!psmouse_matches_pnp_id(psmouse,
 					    min_max_pnpid_table[i].pnp_ids))
 			continue;
@@ -696,8 +692,9 @@ static int synaptics_pt_start(struct serio *serio)
 	parent = psmouse_from_serio(parent_serio);
 	priv = synaptics_priv(parent);
 
-	guard(serio_pause_rx)(parent->ps2dev.serio);
+	serio_pause_rx(parent->ps2dev.serio);
 	priv->pt_port = serio;
+	serio_continue_rx(parent->ps2dev.serio);
 
 	return 0;
 }
@@ -714,8 +711,9 @@ static void synaptics_pt_stop(struct serio *serio)
 	parent = psmouse_from_serio(parent_serio);
 	priv = synaptics_priv(parent);
 
-	guard(serio_pause_rx)(parent->ps2dev.serio);
+	serio_pause_rx(parent->ps2dev.serio);
 	__unsafe { priv->pt_port = NULL; }
+	serio_continue_rx(parent->ps2dev.serio);
 }
 
 static int synaptics_pt_open(struct serio *serio)
@@ -730,8 +728,9 @@ static int synaptics_pt_open(struct serio *serio)
 	parent = psmouse_from_serio(parent_serio);
 	priv = synaptics_priv(parent);
 
-	guard(serio_pause_rx)(parent->ps2dev.serio);
+	serio_pause_rx(parent->ps2dev.serio);
 	priv->pt_port_open = true;
+	serio_continue_rx(parent->ps2dev.serio);
 
 	return 0;
 }
@@ -748,8 +747,9 @@ static void synaptics_pt_close(struct serio *serio)
 	parent = psmouse_from_serio(parent_serio);
 	priv = synaptics_priv(parent);
 
-	guard(serio_pause_rx)(parent->ps2dev.serio);
+	serio_pause_rx(parent->ps2dev.serio);
 	priv->pt_port_open = false;
+	serio_continue_rx(parent->ps2dev.serio);
 }
 
 static int synaptics_is_pt_packet(u8 *__bidi_indexable buf)
@@ -1520,9 +1520,9 @@ static ssize_t synaptics_set_disable_gesture(struct psmouse *psmouse,
 	return len;
 }
 
-PSMOUSE_DEFINE_ATTR(disable_gesture, S_IWUSR | S_IRUGO, NULL,
-		    synaptics_show_disable_gesture,
-		    synaptics_set_disable_gesture);
+__unsafe PSMOUSE_DEFINE_ATTR(disable_gesture, S_IWUSR | S_IRUGO, NULL,
+			     synaptics_show_disable_gesture,
+			     synaptics_set_disable_gesture);
 
 static void synaptics_disconnect(struct psmouse *psmouse)
 {
@@ -1602,7 +1602,7 @@ static int synaptics_reconnect(struct psmouse *psmouse)
 	return 0;
 }
 
-static bool impaired_toshiba_kbc;
+__unsafe static bool impaired_toshiba_kbc;
 
 static const struct dmi_system_id toshiba_dmi_table[] __initconst = {
 #if defined(CONFIG_DMI) && defined(CONFIG_X86)
@@ -1641,7 +1641,7 @@ static const struct dmi_system_id toshiba_dmi_table[] __initconst = {
 	{ }
 };
 
-static bool broken_olpc_ec;
+__unsafe static bool broken_olpc_ec;
 
 static const struct dmi_system_id olpc_dmi_table[] __initconst = {
 #if defined(CONFIG_DMI) && defined(CONFIG_OLPC)

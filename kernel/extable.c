@@ -35,7 +35,7 @@ extern struct exception_table_entry __stop___ex_table[];
 #endif
 
 /* Cleared by build time tools if the table is already sorted. */
-u32 __initdata __visible main_extable_sort_needed = 1;
+__unsafe u32 __initdata __visible main_extable_sort_needed = 1;
 
 /* Sort the kernel's built-in exception table */
 void __init sort_main_extable(void)

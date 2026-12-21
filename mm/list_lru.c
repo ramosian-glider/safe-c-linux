@@ -15,20 +15,119 @@
 #include "slab.h"
 #include "internal.h"
 
-static inline struct list_lru_node *
+struct safec_memcg_slot {
+	struct mem_cgroup *_Unchecked p;
+};
+
+__unsafe static inline struct list_lru_node *
 __list_lru_node(struct list_lru *lru, int nid)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		struct list_lru_node *__bidi_indexable nodes;
+	struct list_lru_node *__bidi_indexable nodes;
 
-		nodes = __unsafe_forge_bidi_indexable(struct list_lru_node *,
-			lru->node, (size_t)nr_node_ids * sizeof(*lru->node));
-		return &nodes[nid];
+	nodes = __unsafe_forge_bidi_indexable(struct list_lru_node *,
+		lru->node, (size_t)nr_node_ids * sizeof(*lru->node));
+	return &nodes[nid];
+}
+
+__unsafe static inline int __safec_virt_to_nid(struct list_head *p)
+{
+	return page_to_nid(virt_to_page(p));
+}
+
+__unsafe static inline void __safec_bug(void)
+{
+	BUG();
+}
+
+__unsafe static inline bool
+__safec_list_lru_add_virt(struct list_lru *lru, struct list_head *item, int nid)
+{
+	return list_lru_add(lru, item, nid, mem_cgroup_from_virt(item));
+}
+
+__unsafe static inline bool
+__safec_list_lru_del_virt(struct list_lru *lru, struct list_head *item, int nid)
+{
+	return list_lru_del(lru, item, nid, mem_cgroup_from_virt(item));
+}
+
+struct safec_lru_one_box {
+	struct list_lru_one *_Unchecked __safec_nullable l;
+};
+
+static inline void
+__safec_lru_box_set(struct safec_lru_one_box *box, struct list_lru_one *l)
+{
+	box->l = l;
+}
+
+static inline bool
+__safec_list_lru_add_box(struct list_lru *lru, struct safec_lru_one_box *box,
+			 struct list_head *item, int nid,
+			 struct mem_cgroup *memcg)
+{
+	__unsafe { return __list_lru_add(lru, box->l, item, nid, memcg); }
+}
+
+static inline bool
+__safec_list_lru_del_box(struct list_lru *lru, struct safec_lru_one_box *box,
+			 struct list_head *item, int nid)
+{
+	__unsafe { return __list_lru_del(lru, box->l, item, nid); }
+}
+
+static inline void
+__safec_list_lru_unlock_box(struct safec_lru_one_box *box, bool irq)
+{
+	__unsafe {
+		if (irq)
+			list_lru_unlock_irq(box->l);
+		else
+			list_lru_unlock(box->l);
 	}
-#else
-	return &lru->node[nid];
-#endif
+}
+
+struct safec_lru_walk_iter {
+	struct list_head *_Unchecked head;
+	struct list_head *_Unchecked cur;
+	struct list_head *_Unchecked next;
+};
+
+static inline struct list_head *__safec_nullable
+__safec_walk_start(struct safec_lru_walk_iter *it, struct list_lru_one *l)
+{
+	__unsafe {
+		it->head = &l->list;
+		it->cur = l->list.next;
+		it->next = it->cur->next;
+		if (it->cur == it->head)
+			return NULL;
+		return it->cur;
+	}
+}
+
+static inline struct list_head *__safec_nullable
+__safec_walk_next(struct safec_lru_walk_iter *it)
+{
+	__unsafe {
+		it->cur = it->next;
+		it->next = it->cur->next;
+		if (it->cur == it->head)
+			return NULL;
+		return it->cur;
+	}
+}
+
+static inline struct list_lru_node *_Unchecked
+__safec_lru_node_unchecked(struct list_lru *lru, int nid)
+{
+	return __list_lru_node(lru, nid);
+}
+
+static inline void
+__safec_lru_move_tail(struct list_head *item, struct list_lru_one *l)
+{
+	list_move_tail(item, &l->list);
 }
 
 static inline void lock_list_lru(struct list_lru_one *l, bool irq,
@@ -102,15 +201,17 @@ list_lru_from_memcg(struct list_lru *lru, int nid, struct mem_cgroup *memcg)
 }
 
 static inline struct list_lru_one *
-lock_list_lru_of_memcg(struct list_lru *lru, int nid,
-		       struct mem_cgroup **memcg, bool irq,
-		       unsigned long *irq_flags, bool skip_empty)
+lock_list_lru_of_memcg_slot(struct list_lru *lru, int nid,
+			    struct safec_memcg_slot *slot, bool irq,
+			    unsigned long *irq_flags, bool skip_empty)
 {
 	struct list_lru_one *l;
+	struct mem_cgroup *memcg;
 
 	rcu_read_lock();
 again:
-	l = list_lru_from_memcg(lru, nid, *memcg);
+	__unsafe { memcg = slot->p; }
+	l = list_lru_from_memcg(lru, nid, memcg);
 	if (likely(l)) {
 		lock_list_lru(l, irq, irq_flags);
 		if (likely(READ_ONCE(l->nr_items) != LONG_MIN)) {
@@ -127,9 +228,23 @@ again:
 		rcu_read_unlock();
 		return NULL;
 	}
-	VM_WARN_ON(!css_is_dying(&(*memcg)->css));
-	*memcg = parent_mem_cgroup(*memcg);
+	VM_WARN_ON(!css_is_dying(&memcg->css));
+	__unsafe { slot->p = parent_mem_cgroup(memcg); }
 	goto again;
+}
+
+static inline struct list_lru_one *
+lock_list_lru_of_memcg(struct list_lru *lru, int nid,
+		       struct mem_cgroup *_Unchecked *memcg, bool irq,
+		       unsigned long *irq_flags, bool skip_empty)
+{
+	struct safec_memcg_slot slot;
+	struct list_lru_one *l;
+
+	__unsafe { slot.p = *memcg; }
+	l = lock_list_lru_of_memcg_slot(lru, nid, &slot, irq, irq_flags, skip_empty);
+	__unsafe { *memcg = slot.p; }
+	return l;
 }
 #else
 static void list_lru_register(struct list_lru *lru)
@@ -157,8 +272,21 @@ list_lru_from_memcg(struct list_lru *lru, int nid, struct mem_cgroup *memcg)
 }
 
 static inline struct list_lru_one *
+lock_list_lru_of_memcg_slot(struct list_lru *lru, int nid,
+			    struct safec_memcg_slot *slot, bool irq,
+			    unsigned long *__safec_nullable irq_flags,
+			    bool skip_empty)
+{
+	struct list_lru_one *l = &__list_lru_node(lru, nid)->lru;
+
+	lock_list_lru(l, irq, irq_flags);
+
+	return l;
+}
+
+static inline struct list_lru_one *
 lock_list_lru_of_memcg(struct list_lru *lru, int nid,
-		       struct mem_cgroup **memcg, bool irq,
+		       struct mem_cgroup *_Unchecked *memcg, bool irq,
 		       unsigned long *__safec_nullable irq_flags,
 		       bool skip_empty)
 {
@@ -171,7 +299,7 @@ lock_list_lru_of_memcg(struct list_lru *lru, int nid,
 #endif /* CONFIG_MEMCG */
 
 struct list_lru_one *list_lru_lock(struct list_lru *lru, int nid,
-				   struct mem_cgroup **memcg)
+				   struct mem_cgroup *_Unchecked *memcg)
 {
 	return lock_list_lru_of_memcg(lru, nid, memcg, /*irq=*/false,
 				      /*irq_flags=*/NULL, /*skip_empty=*/false);
@@ -183,7 +311,7 @@ void list_lru_unlock(struct list_lru_one *l)
 }
 
 struct list_lru_one *list_lru_lock_irq(struct list_lru *lru, int nid,
-				       struct mem_cgroup **memcg)
+				       struct mem_cgroup *_Unchecked *memcg)
 {
 	return lock_list_lru_of_memcg(lru, nid, memcg, /*irq=*/true,
 				      /*irq_flags=*/NULL, /*skip_empty=*/false);
@@ -195,7 +323,7 @@ void list_lru_unlock_irq(struct list_lru_one *l)
 }
 
 struct list_lru_one *list_lru_lock_irqsave(struct list_lru *lru, int nid,
-					   struct mem_cgroup **memcg,
+					   struct mem_cgroup *_Unchecked *memcg,
 					   unsigned long *flags)
 {
 	return lock_list_lru_of_memcg(lru, nid, memcg, /*irq=*/true,
@@ -243,37 +371,43 @@ bool __list_lru_del(struct list_lru *lru, struct list_lru_one *l,
 bool list_lru_add(struct list_lru *lru, struct list_head *item, int nid,
 		  struct mem_cgroup *memcg)
 {
-	struct list_lru_one *l;
+	struct safec_memcg_slot slot = { .p = memcg };
+	struct safec_lru_one_box box = {};
 	bool ret;
 
-	l = list_lru_lock(lru, nid, &memcg);
-	ret = __list_lru_add(lru, l, item, nid, memcg);
-	list_lru_unlock(l);
+	__safec_lru_box_set(&box, lock_list_lru_of_memcg_slot(lru, nid, &slot,
+				/*irq=*/false, /*irq_flags=*/NULL,
+				/*skip_empty=*/false));
+	__unsafe { memcg = slot.p; }
+	ret = __safec_list_lru_add_box(lru, &box, item, nid, memcg);
+	__safec_list_lru_unlock_box(&box, false);
 	return ret;
 }
 
 bool list_lru_add_irq(struct list_lru *lru, struct list_head *item,
 		      int nid, struct mem_cgroup *memcg)
 {
-	struct list_lru_one *l;
+	struct safec_memcg_slot slot = { .p = memcg };
+	struct safec_lru_one_box box = {};
 	bool ret;
 
-	l = list_lru_lock_irq(lru, nid, &memcg);
-	ret = __list_lru_add(lru, l, item, nid, memcg);
-	list_lru_unlock_irq(l);
+	__safec_lru_box_set(&box, lock_list_lru_of_memcg_slot(lru, nid, &slot,
+				/*irq=*/true, /*irq_flags=*/NULL,
+				/*skip_empty=*/false));
+	__unsafe { memcg = slot.p; }
+	ret = __safec_list_lru_add_box(lru, &box, item, nid, memcg);
+	__safec_list_lru_unlock_box(&box, true);
 	return ret;
 }
 
 bool list_lru_add_obj(struct list_lru *lru, struct list_head *item)
 {
 	bool ret;
-	int nid = page_to_nid(virt_to_page(item));
+	int nid = __safec_virt_to_nid(item);
 
 	if (list_lru_memcg_aware(lru)) {
 		rcu_read_lock();
-		__unsafe {
-			ret = list_lru_add(lru, item, nid, mem_cgroup_from_virt(item));
-		}
+		ret = __safec_list_lru_add_virt(lru, item, nid);
 		rcu_read_unlock();
 	} else {
 #ifdef __SAFE_C__
@@ -291,25 +425,26 @@ EXPORT_SYMBOL_GPL(list_lru_add_obj);
 bool list_lru_del(struct list_lru *lru, struct list_head *item, int nid,
 		  struct mem_cgroup *memcg)
 {
-	struct list_lru_one *l;
+	struct safec_memcg_slot slot = { .p = memcg };
+	struct safec_lru_one_box box = {};
 	bool ret;
 
-	l = list_lru_lock(lru, nid, &memcg);
-	ret = __list_lru_del(lru, l, item, nid);
-	list_lru_unlock(l);
+	__safec_lru_box_set(&box, lock_list_lru_of_memcg_slot(lru, nid, &slot,
+				/*irq=*/false, /*irq_flags=*/NULL,
+				/*skip_empty=*/false));
+	ret = __safec_list_lru_del_box(lru, &box, item, nid);
+	__safec_list_lru_unlock_box(&box, false);
 	return ret;
 }
 
 bool list_lru_del_obj(struct list_lru *lru, struct list_head *item)
 {
 	bool ret;
-	int nid = page_to_nid(virt_to_page(item));
+	int nid = __safec_virt_to_nid(item);
 
 	if (list_lru_memcg_aware(lru)) {
 		rcu_read_lock();
-		__unsafe {
-			ret = list_lru_del(lru, item, nid, mem_cgroup_from_virt(item));
-		}
+		ret = __safec_list_lru_del_virt(lru, item, nid);
 		rcu_read_unlock();
 	} else {
 #ifdef __SAFE_C__
@@ -370,17 +505,20 @@ __list_lru_walk_one(struct list_lru *lru, int nid, struct mem_cgroup *memcg,
 		    list_lru_walk_cb isolate, void *cb_arg,
 		    unsigned long *nr_to_walk, bool irq_off)
 {
-	struct list_lru_node *nlru = __list_lru_node(lru, nid);
+	struct list_lru_node *_Unchecked nlru = __safec_lru_node_unchecked(lru, nid);
+	struct safec_memcg_slot slot = { .p = memcg };
+	struct safec_lru_walk_iter walk;
 	struct list_lru_one *l = NULL;
-	struct list_head *item, *n;
+	struct list_head *item;
 	unsigned long isolated = 0;
 
 restart:
-	l = lock_list_lru_of_memcg(lru, nid, &memcg, /*irq=*/irq_off,
-				   /*irq_flags=*/NULL, /*skip_empty=*/true);
+	l = lock_list_lru_of_memcg_slot(lru, nid, &slot, /*irq=*/irq_off,
+					/*irq_flags=*/NULL, /*skip_empty=*/true);
 	if (!l)
 		return isolated;
-	list_for_each_safe(item, n, &l->list) {
+	for (item = __safec_walk_start(&walk, l); item;
+	     item = __safec_walk_next(&walk)) {
 		enum lru_status ret;
 
 		/*
@@ -403,19 +541,19 @@ restart:
 			fallthrough;
 		case LRU_REMOVED:
 			isolated++;
-			atomic_long_dec(&nlru->nr_items);
+			__unsafe { atomic_long_dec(&nlru->nr_items); }
 			if (ret == LRU_REMOVED_RETRY)
 				goto restart;
 			break;
 		case LRU_ROTATE:
-			list_move_tail(item, &l->list);
+			__safec_lru_move_tail(item, l);
 			break;
 		case LRU_SKIP:
 			break;
 		case LRU_STOP:
 			goto out;
 		default:
-			BUG();
+			__safec_bug();
 		}
 	}
 	unlock_list_lru(l, irq_off, NULL);
@@ -487,20 +625,32 @@ unsigned long list_lru_walk_node(struct list_lru *lru, int nid,
 }
 EXPORT_SYMBOL_GPL(list_lru_walk_node);
 
-static void init_one_lru(struct list_lru *lru, struct list_lru_one *l)
+static inline struct lock_class_key *_Unchecked __safec_nullable
+__safec_lru_key(struct list_lru *lru)
+{
+#ifdef CONFIG_LOCKDEP
+	__unsafe { return lru->key; }
+#else
+	return NULL;
+#endif
+}
+
+static void init_one_lru(struct lock_class_key *_Unchecked __safec_nullable key,
+			 struct list_lru_one *l)
 {
 	INIT_LIST_HEAD(&l->list);
 	spin_lock_init(&l->lock);
 	l->nr_items = 0;
 #ifdef CONFIG_LOCKDEP
-	if (lru->key)
-		lockdep_set_class(&l->lock, lru->key);
+	if (key)
+		__unsafe { lockdep_set_class(&l->lock, key); }
 #endif
 }
 
 #ifdef CONFIG_MEMCG
 static struct list_lru_memcg *memcg_init_list_lru_one(struct list_lru *lru, gfp_t gfp)
 {
+	struct lock_class_key *_Unchecked __safec_nullable key = __safec_lru_key(lru);
 	int nid;
 	struct list_lru_memcg *mlru;
 
@@ -509,7 +659,7 @@ static struct list_lru_memcg *memcg_init_list_lru_one(struct list_lru *lru, gfp_
 		return NULL;
 
 	for_each_node(nid)
-		init_one_lru(lru, &mlru->node[nid]);
+		init_one_lru(key, &mlru->node[nid]);
 
 	return mlru;
 }
@@ -718,6 +868,18 @@ static void memcg_destroy_list_lru(struct list_lru *lru)
 }
 #endif /* CONFIG_MEMCG */
 
+__unsafe static inline int __safec_list_lru_alloc_nodes(struct list_lru *lru)
+{
+	lru->node = kzalloc_objs(*lru->node, nr_node_ids);
+	return lru->node ? 0 : -ENOMEM;
+}
+
+__unsafe static inline void __safec_list_lru_free_nodes(struct list_lru *lru)
+{
+	kfree(lru->node);
+	lru->node = NULL;
+}
+
 int __list_lru_init(struct list_lru *lru, bool memcg_aware, struct shrinker *shrinker)
 {
 	int i;
@@ -737,12 +899,15 @@ int __list_lru_init(struct list_lru *lru, bool memcg_aware, struct shrinker *shr
 		memcg_aware = false;
 #endif
 
-	lru->node = kzalloc_objs(*lru->node, nr_node_ids);
-	if (!lru->node)
+	if (__safec_list_lru_alloc_nodes(lru))
 		return -ENOMEM;
 
-	for_each_node(i)
-		init_one_lru(lru, &__list_lru_node(lru, i)->lru);
+	{
+		struct lock_class_key *_Unchecked __safec_nullable key = __safec_lru_key(lru);
+
+		for_each_node(i)
+			init_one_lru(key, &__list_lru_node(lru, i)->lru);
+	}
 
 	memcg_init_list_lru(lru, memcg_aware);
 	list_lru_register(lru);
@@ -760,12 +925,7 @@ void list_lru_destroy(struct list_lru *lru)
 	list_lru_unregister(lru);
 
 	memcg_destroy_list_lru(lru);
-	kfree(lru->node);
-#ifdef __SAFE_C__
-	__unsafe { lru->node = __unsafe_forge_single(struct list_lru_node *, 0); }
-#else
-	lru->node = NULL;
-#endif
+	__safec_list_lru_free_nodes(lru);
 
 #ifdef CONFIG_MEMCG
 	lru->shrinker_id = -1;

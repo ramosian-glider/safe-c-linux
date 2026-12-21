@@ -999,7 +999,7 @@ void *_Owned __kmalloc_large_noprof(size_t size, gfp_t flags)
 void *_Owned __kmalloc_large_node_noprof(size_t size, gfp_t flags, int node)
 				__assume_page_alignment __alloc_size(1);
 
-static __always_inline struct kmem_cache *_Static
+static __always_inline struct kmem_cache *_Unchecked
 __safec_kmalloc_cache(enum kmalloc_cache_type type, unsigned int index);
 
 __unsafe static __always_inline __alloc_size(4) void *_Owned
@@ -1536,7 +1536,7 @@ __kmalloc_cache_nonnull(struct kmem_cache *__safec_nullable s)
 #define __kmalloc_cache_nonnull(s) (s)
 #endif
 
-static __always_inline struct kmem_cache *_Static
+static __always_inline struct kmem_cache *_Unchecked
 __safec_kmalloc_cache(enum kmalloc_cache_type type, unsigned int index)
 {
 	return __kmalloc_cache_nonnull(kmalloc_caches[type][index]);

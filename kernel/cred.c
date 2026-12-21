@@ -33,7 +33,31 @@ do {									\
 } while (0)
 #endif
 
-static struct kmem_cache *__safec_nullable cred_jar;
+#ifdef __SAFE_C__
+struct __cred_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+
+__unsafe static struct __cred_cache_box __cred_jar_box;
+
+__unsafe static __always_inline void
+__cred_jar_set(struct kmem_cache *__safec_nullable s)
+{
+	__cred_jar_box.ptr = __unsafe_forge_single(
+		struct kmem_cache *_Unchecked __safec_nullable, s);
+}
+
+__unsafe static __always_inline struct kmem_cache *_Static __safec_nullable
+__cred_jar_get(void)
+{
+	return __unsafe_forge_single(struct kmem_cache *__safec_nullable,
+				     __cred_jar_box.ptr);
+}
+#else
+static struct kmem_cache *cred_jar;
+#define __cred_jar_set(s) (cred_jar = (s))
+#define __cred_jar_get() (cred_jar)
+#endif
 
 static inline struct cred *cred_from_rcu(struct rcu_head *rcu)
 {
@@ -46,8 +70,10 @@ static inline void cred_free_slab(struct cred *cred)
 {
 #ifdef __SAFE_C__
 	__unsafe {
-		if (cred_jar)
-			kmem_cache_free(cred_jar, cred);
+		struct kmem_cache *__safec_nullable jar = __cred_jar_get();
+
+		if (jar)
+			kmem_cache_free(jar, cred);
 	}
 #else
 	kmem_cache_free(cred_jar, cred);
@@ -58,12 +84,13 @@ static inline struct cred *__safec_nullable cred_alloc_slab(gfp_t gfp, bool zero
 {
 #ifdef __SAFE_C__
 	__unsafe {
+		struct kmem_cache *__safec_nullable jar = __cred_jar_get();
 		void *__single __safec_nullable p;
 
-		if (!cred_jar)
+		if (!jar)
 			return NULL;
-		p = zero ? kmem_cache_zalloc(cred_jar, gfp) :
-			   kmem_cache_alloc(cred_jar, gfp);
+		p = zero ? kmem_cache_zalloc(jar, gfp) :
+			   kmem_cache_alloc(jar, gfp);
 		return __unsafe_forge_single(struct cred *__safec_nullable, p);
 	}
 #else
@@ -608,9 +635,9 @@ int set_cred_ucounts(struct cred *new)
 void __init cred_init(void)
 {
 	/* allocate a slab in which we can store credentials */
-	cred_jar = KMEM_CACHE(cred,
+	__cred_jar_set(KMEM_CACHE(cred,
 			      SLAB_HWCACHE_ALIGN | SLAB_PANIC | SLAB_ACCOUNT |
-			      SLAB_NO_MERGE);
+			      SLAB_NO_MERGE));
 }
 
 /**

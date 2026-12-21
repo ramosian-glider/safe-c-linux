@@ -7,4 +7,7 @@ obj-$(CONFIG_CPU_SUP_INTEL)		+= intel/
 obj-$(CONFIG_CPU_SUP_CENTAUR)		+= zhaoxin/
 obj-$(CONFIG_CPU_SUP_ZHAOXIN)		+= zhaoxin/
 
+SAFEC_OWNERSHIP_core.o := y
+SAFEC_OWNERSHIP_msr.o := y
 SAFEC_OWNERSHIP_probe.o := y
+SAFEC_OWNERSHIP_utils.o := y

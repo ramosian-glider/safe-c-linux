@@ -26,8 +26,8 @@ struct cpu_stop_work {
 	struct list_head	list;		/* cpu_stopper->works */
 	cpu_stop_fn_t		fn;
 	unsigned long		caller;
-	void			*__safec_nullable arg;
-	struct cpu_stop_done	*done;
+	void			*_Unchecked __safec_nullable arg;
+	struct cpu_stop_done	*_Unchecked done;
 };
 
 int stop_one_cpu(unsigned int cpu, cpu_stop_fn_t fn, void *__safec_nullable arg);
@@ -47,10 +47,10 @@ extern void print_stop_info(const char *log_lvl, struct task_struct *task);
 struct cpu_stop_work {
 	struct work_struct	work;
 	cpu_stop_fn_t		fn;
-	void			*__safec_nullable arg;
+	void			*_Unchecked __safec_nullable arg;
 };
 
-static inline int stop_one_cpu(unsigned int cpu, cpu_stop_fn_t fn, void *__safec_nullable arg)
+__unsafe static inline int stop_one_cpu(unsigned int cpu, cpu_stop_fn_t fn, void *__safec_nullable arg)
 {
 	int ret = -ENOENT;
 	preempt_disable();
@@ -60,7 +60,7 @@ static inline int stop_one_cpu(unsigned int cpu, cpu_stop_fn_t fn, void *__safec
 	return ret;
 }
 
-static void stop_one_cpu_nowait_workfn(struct work_struct *work)
+__unsafe static void stop_one_cpu_nowait_workfn(struct work_struct *work)
 {
 	struct cpu_stop_work *stwork =
 		container_of(work, struct cpu_stop_work, work);
@@ -70,7 +70,7 @@ static void stop_one_cpu_nowait_workfn(struct work_struct *work)
 }
 
 static inline void stop_one_cpu_nowait(unsigned int cpu,
-				       cpu_stop_fn_t fn, void *arg,
+				       cpu_stop_fn_t fn, void *__safec_nullable arg,
 				       struct cpu_stop_work *work_buf)
 {
 	if (WARN_ON_ONCE(cpu != smp_processor_id()))
@@ -78,7 +78,7 @@ static inline void stop_one_cpu_nowait(unsigned int cpu,
 
 	INIT_WORK(&work_buf->work, stop_one_cpu_nowait_workfn);
 	work_buf->fn = fn;
-	work_buf->arg = arg;
+	__unsafe { work_buf->arg = arg; }
 	schedule_work(&work_buf->work);
 }
 
@@ -126,7 +126,7 @@ static inline void print_stop_info(const char *log_lvl, struct task_struct *task
  * value returned by an arbitrarily chosen member of the set of calls to
  * @fn that returned non-zero.
  */
-int stop_machine(cpu_stop_fn_t fn, void *data,
+int stop_machine(cpu_stop_fn_t fn, void *__safec_nullable data,
 		 const struct cpumask *__safec_nullable cpus);
 
 /**
@@ -139,7 +139,8 @@ int stop_machine(cpu_stop_fn_t fn, void *data,
  *
  * Context: Must be called from within a cpus_read_lock() protected region.
  */
-int stop_machine_cpuslocked(cpu_stop_fn_t fn, void *__safec_nullable data, const struct cpumask *cpus);
+int stop_machine_cpuslocked(cpu_stop_fn_t fn, void *__safec_nullable data,
+			    const struct cpumask *__safec_nullable cpus);
 
 /**
  * stop_core_cpuslocked: - stop all threads on just one core

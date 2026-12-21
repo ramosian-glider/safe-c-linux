@@ -6327,7 +6327,7 @@ EXPORT_SYMBOL(__kmalloc_cache_node_noprof);
  * determine on its own whether to handle the allocation via kmalloc_nolock() or
  * normally
  */
-void *__safec_nullable
+void *_Owned __safec_nullable
 __kmalloc_flags_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t flags,
 		       unsigned int alloc_flags, int node)
 {
@@ -9538,11 +9538,13 @@ static int slab_memory_callback(struct notifier_block *self,
 
 static struct kmem_cache * __init bootstrap(struct kmem_cache *static_cache)
 {
-	struct kmem_cache *kc = kmem_cache;
+	struct kmem_cache *kc;
 	int node;
 	struct kmem_cache *__slub_single __safec_nullable s_alloc;
 	struct kmem_cache *__slub_single s;
 	struct kmem_cache_node *n;
+
+	__unsafe { kc = kmem_cache; }
 
 	if (unlikely(!kc))
 		BUG();
@@ -9681,7 +9683,7 @@ void __init kmem_cache_init(void)
 	hash_pointers_finalize(__slub_debug_enabled());
 
 	kmem_cache_node = boot_kcn;
-	kmem_cache = boot_kc;
+	__unsafe { kmem_cache = boot_kc; }
 
 	/*
 	 * Initialize the nodemask for which we will allocate per node
@@ -9709,7 +9711,11 @@ void __init kmem_cache_init(void)
 			SLAB_HWCACHE_ALIGN | SLAB_NO_SHEAVES | SLAB_NO_OBJ_EXT,
 			0, 0);
 
-	kmem_cache = bootstrap(boot_kc);
+	{
+		struct kmem_cache *__kc = bootstrap(boot_kc);
+
+		__unsafe { kmem_cache = __kc; }
+	}
 	kmem_cache_node = bootstrap(boot_kcn);
 
 	/* Now we can use the kmem_cache to allocate kmalloc slabs */

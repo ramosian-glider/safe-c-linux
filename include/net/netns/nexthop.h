@@ -11,7 +11,7 @@
 
 struct netns_nexthop {
 	struct rb_root		rb_root;	/* tree of nexthops by id */
-	struct hlist_head	*devhash;	/* nexthops by device */
+	struct hlist_head	*_Unchecked devhash;	/* nexthops by device */
 
 	unsigned int		seq;		/* protected by rtnl_mutex */
 	u32			last_id_allocated;

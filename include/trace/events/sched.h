@@ -120,7 +120,7 @@ TRACE_EVENT(sched_kthread_work_execute_start,
  */
 TRACE_EVENT(sched_kthread_work_execute_end,
 
-	TP_PROTO(struct kthread_work *work, kthread_work_func_t function),
+	TP_PROTO(struct kthread_work *work, const void *function),
 
 	TP_ARGS(work, function),
 

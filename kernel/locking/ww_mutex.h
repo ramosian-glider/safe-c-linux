@@ -23,7 +23,10 @@ static inline struct mutex_waiter *__safec_nullable
 __ww_waiter_first(struct mutex *lock)
 	__must_hold(&lock->wait_lock)
 {
-	return lock->first_waiter;
+	struct mutex_waiter *__safec_nullable first;
+
+	__unsafe { first = lock->first_waiter; }
+	return first;
 }
 
 /*
@@ -31,7 +34,7 @@ __ww_waiter_first(struct mutex *lock)
  *
  * Should iterate like: W1, W2, W3
  */
-static inline struct mutex_waiter *__safec_nullable
+__unsafe static inline struct mutex_waiter *__safec_nullable
 __ww_waiter_next(struct mutex *lock, struct mutex_waiter *w)
 	__must_hold(&lock->wait_lock)
 {
@@ -51,7 +54,7 @@ __ww_waiter_next(struct mutex *lock, struct mutex_waiter *w)
  *
  * Should iterate like: W3, W2, W1
  */
-static inline struct mutex_waiter *__safec_nullable
+__unsafe static inline struct mutex_waiter *__safec_nullable
 __ww_waiter_prev(struct mutex *lock, struct mutex_waiter *w)
 	__must_hold(&lock->wait_lock)
 {
@@ -65,7 +68,7 @@ __ww_waiter_prev(struct mutex *lock, struct mutex_waiter *w)
 	return list_prev_entry(w, list);
 }
 
-static inline struct mutex_waiter *__safec_nullable
+__unsafe static inline struct mutex_waiter *__safec_nullable
 __ww_waiter_last(struct mutex *lock)
 	__must_hold(&lock->wait_lock)
 {
@@ -312,10 +315,13 @@ static bool
 __ww_mutex_die(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
 	       struct ww_acquire_ctx *ww_ctx, struct wake_q_head *wake_q)
 {
-	if (!ww_ctx->is_wait_die || !waiter->ww_ctx)
+	struct ww_acquire_ctx *__safec_nullable wctx;
+
+	__unsafe { wctx = waiter->ww_ctx; }
+	if (!ww_ctx->is_wait_die || !wctx)
 		return false;
 
-	if (waiter->ww_ctx->acquired > 0 && __ww_ctx_less(waiter->ww_ctx, ww_ctx)) {
+	if (wctx->acquired > 0 && __ww_ctx_less(wctx, ww_ctx)) {
 #ifndef WW_RT
 		debug_mutex_wake_waiter(lock, waiter);
 #endif
@@ -324,8 +330,10 @@ __ww_mutex_die(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
 		 * blocked_on to PROXY_WAKING. Otherwise we can see
 		 * circular blocked_on relationships that can't resolve.
 		 */
-		clear_task_blocked_on(waiter->task, lock);
-		wake_q_add(wake_q, waiter->task);
+		__unsafe {
+			clear_task_blocked_on(waiter->task, lock);
+			wake_q_add(wake_q, waiter->task);
+		}
 	}
 
 	return true;
@@ -338,13 +346,18 @@ __ww_mutex_die(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
  * than the lock holders. Even if multiple waiters may wound the lock holder,
  * it's sufficient that only one does.
  */
+__unsafe static inline bool __ww_is_current(const struct task_struct *t)
+{
+	return t == current;
+}
+
 static bool __ww_mutex_wound(struct MUTEX *lock,
 			     struct ww_acquire_ctx *ww_ctx,
 			     struct ww_acquire_ctx *__safec_nullable hold_ctx,
 			     struct wake_q_head *wake_q)
 	__must_hold(&lock->WAIT_LOCK)
 {
-	struct task_struct *owner = __ww_mutex_owner(lock);
+	struct task_struct *owner;
 
 	lockdep_assert_wait_lock_held(lock);
 
@@ -355,6 +368,8 @@ static bool __ww_mutex_wound(struct MUTEX *lock,
 	 */
 	if (!hold_ctx)
 		return false;
+
+	owner = __ww_mutex_owner(lock);
 
 	/*
 	 * Can have !owner because of __mutex_unlock_slowpath(), but if owner,
@@ -373,7 +388,7 @@ static bool __ww_mutex_wound(struct MUTEX *lock,
 		 * it's wounded in __ww_mutex_check_kill() or has a
 		 * wakeup pending to re-read the wounded state.
 		 */
-		if (owner != current) {
+		if (!__ww_is_current(owner)) {
 			/*
 			 * When waking up the task to wound, be sure to set the
 			 * blocked_on to PROXY_WAKING. Otherwise we can see
@@ -404,7 +419,7 @@ static bool __ww_mutex_wound(struct MUTEX *lock,
  *
  * The current task must not be on the wait list.
  */
-static void
+__unsafe static void
 __ww_mutex_check_waiters(struct MUTEX *lock, struct ww_acquire_ctx *ww_ctx,
 			 struct wake_q_head *wake_q)
 	__must_hold(&lock->WAIT_LOCK)
@@ -469,7 +484,11 @@ ww_mutex_set_context_fastpath(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
 	preempt_disable();
 	unlock_wait_lock(&lock->base, &flags);
 	wake_up_q(&wake_q);
+#ifdef __SAFE_C__
+	__safec_preempt_enable();
+#else
 	preempt_enable();
+#endif
 }
 
 static __always_inline int
@@ -500,7 +519,7 @@ __ww_mutex_kill(struct MUTEX *lock, struct ww_acquire_ctx *ww_ctx)
  * Since __ww_mutex_add_waiter() orders the wait-list on stamp, we only have to
  * look at waiters before us in the wait-list.
  */
-static inline int
+__unsafe static inline int
 __ww_mutex_check_kill(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
 		      struct ww_acquire_ctx *ctx)
 	__must_hold(&lock->WAIT_LOCK)
@@ -549,7 +568,23 @@ __ww_mutex_check_kill(struct MUTEX *lock, struct MUTEX_WAITER *waiter,
  * older contexts already waiting) to avoid unnecessary waiting and for
  * Wound-Wait ensure we wound the owning context when it is younger.
  */
-static inline int
+__unsafe static inline void
+__ww_mutex_wound_waiter_ctx(struct MUTEX *lock, struct ww_acquire_ctx *ww_ctx,
+			    struct wake_q_head *wake_q)
+	__must_hold(&lock->WAIT_LOCK)
+{
+	struct ww_mutex *ww = container_of(lock, struct ww_mutex, base);
+
+	/*
+	 * See ww_mutex_set_context_fastpath(). Orders setting
+	 * MUTEX_FLAG_WAITERS vs the ww->ctx load,
+	 * such that either we or the fastpath will wound @ww->ctx.
+	 */
+	smp_mb();
+	__ww_mutex_wound(lock, ww_ctx, ww->ctx, wake_q);
+}
+
+__unsafe static inline int
 __ww_mutex_add_waiter(struct MUTEX_WAITER *waiter,
 		      struct MUTEX *lock,
 		      struct ww_acquire_ctx *__safec_nullable ww_ctx,
@@ -575,11 +610,13 @@ __ww_mutex_add_waiter(struct MUTEX_WAITER *waiter,
 	 */
 	for (cur = __ww_waiter_last(lock); cur;
 	     cur = __ww_waiter_prev(lock, cur)) {
+		struct ww_acquire_ctx *__safec_nullable cur_ctx;
 
-		if (!cur->ww_ctx)
+		__unsafe { cur_ctx = cur->ww_ctx; }
+		if (!cur_ctx)
 			continue;
 
-		if (__ww_ctx_less(ww_ctx, cur->ww_ctx)) {
+		if (__ww_ctx_less(ww_ctx, cur_ctx)) {
 			/*
 			 * Wait-Die: if we find an older context waiting, there
 			 * is no point in queueing behind it, as we'd have to
@@ -607,22 +644,13 @@ __ww_mutex_add_waiter(struct MUTEX_WAITER *waiter,
 	 * Wound-Wait: if we're blocking on a mutex owned by a younger context,
 	 * wound that such that we might proceed.
 	 */
-	if (!is_wait_die) {
-		struct ww_mutex *ww = container_of(lock, struct ww_mutex, base);
-
-		/*
-		 * See ww_mutex_set_context_fastpath(). Orders setting
-		 * MUTEX_FLAG_WAITERS vs the ww->ctx load,
-		 * such that either we or the fastpath will wound @ww->ctx.
-		 */
-		smp_mb();
-		__ww_mutex_wound(lock, ww_ctx, ww->ctx, wake_q);
-	}
+	if (!is_wait_die)
+		__ww_mutex_wound_waiter_ctx(lock, ww_ctx, wake_q);
 
 	return 0;
 }
 
-static inline void __ww_mutex_unlock(struct ww_mutex *lock)
+__unsafe static inline void __ww_mutex_unlock(struct ww_mutex *lock)
 {
 	struct ww_acquire_ctx *__safec_nullable ctx = lock->ctx;
 

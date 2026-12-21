@@ -18,152 +18,11 @@
 struct ctl_table_header;
 struct mempolicy;
 
-/*
- * This is not completely implemented yet. The idea is to
- * create an in-memory tree (like the actual /proc filesystem
- * tree) of these proc_dir_entries, so that we can dynamically
- * add new files to /proc.
- *
- * parent/subdir are used for the directory structure (every /proc file has a
- * parent, but "subdir" is empty for all non-directory entries).
- * subdir_node is used to build the rb tree "subdir" of the parent.
- */
-struct proc_dir_entry {
-	/*
-	 * number of callers into module in progress;
-	 * negative -> it's going away RSN
-	 */
-	atomic_t in_use;
-	refcount_t refcnt;
-	struct list_head pde_openers;	/* who did ->open, but not ->release */
-	/* protects ->pde_openers and all struct pde_opener instances */
-	spinlock_t pde_unload_lock;
-	struct completion *__safec_nullable pde_unload_completion;
-	const struct inode_operations *__safec_nullable proc_iops;
-	union {
-		const struct proc_ops *__safec_nullable proc_ops;
-		const struct file_operations *__safec_nullable proc_dir_ops;
-	};
-	union {
-		const struct seq_operations *__safec_nullable seq_ops;
-		int (*__safec_nullable single_show)(struct seq_file *, void *);
-	};
-	proc_write_t __safec_nullable write;
-	void *__safec_nullable data;
-	unsigned int state_size;
-	unsigned int low_ino;
-	nlink_t nlink;
-	kuid_t uid;
-	kgid_t gid;
-	loff_t size;
-	struct proc_dir_entry *__safec_nullable parent;
-	struct rb_root subdir;
-	struct rb_node subdir_node;
-	char *name;
-	umode_t mode;
-	u8 flags;
-	u8 namelen;
-	char inline_name[];
-} __randomize_layout;
+struct proc_dir_entry;
+union proc_op;
+struct proc_inode;
 
-#define SIZEOF_PDE	(				\
-	sizeof(struct proc_dir_entry) < 128 ? 128 :	\
-	sizeof(struct proc_dir_entry) < 192 ? 192 :	\
-	sizeof(struct proc_dir_entry) < 256 ? 256 :	\
-	sizeof(struct proc_dir_entry) < 512 ? 512 :	\
-	0)
-#define SIZEOF_PDE_INLINE_NAME (SIZEOF_PDE - sizeof(struct proc_dir_entry))
-
-static inline char *__safec_bidi_indexable pde_inline_name_buf(struct proc_dir_entry *pde)
-{
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(char *,
-			(unsigned long)pde + offsetof(struct proc_dir_entry, inline_name),
-			SIZEOF_PDE_INLINE_NAME);
-	}
-#else
-	return pde->inline_name;
-#endif
-}
-
-static inline bool pde_is_permanent(const struct proc_dir_entry *pde)
-{
-	return pde->flags & PROC_ENTRY_PERMANENT;
-}
-
-/* This is for builtin code, not even for modules which are compiled in. */
-static inline void pde_make_permanent(struct proc_dir_entry *pde)
-{
-	/* Ensure magic flag does something. */
-	static_assert(PROC_ENTRY_PERMANENT != 0);
-	pde->flags |= PROC_ENTRY_PERMANENT;
-}
-
-static inline bool pde_has_proc_read_iter(const struct proc_dir_entry *pde)
-{
-	return pde->flags & PROC_ENTRY_proc_read_iter;
-}
-
-static inline bool pde_has_proc_compat_ioctl(const struct proc_dir_entry *pde)
-{
-#ifdef CONFIG_COMPAT
-	return pde->flags & PROC_ENTRY_proc_compat_ioctl;
-#else
-	return false;
-#endif
-}
-
-static inline bool pde_has_proc_lseek(const struct proc_dir_entry *pde)
-{
-	return pde->flags & PROC_ENTRY_proc_lseek;
-}
-
-extern struct kmem_cache *__safec_nullable proc_dir_entry_cache;
 void pde_free(struct proc_dir_entry *pde);
-
-union proc_op {
-	int (*proc_get_link)(struct dentry *, struct path *, struct task_struct *);
-	int (*proc_show)(struct seq_file *m,
-		struct pid_namespace *ns, struct pid *pid,
-		struct task_struct *task);
-	int lsmid;
-};
-
-struct proc_inode {
-	struct pid *__safec_nullable pid;
-	unsigned int fd;
-	union proc_op op;
-	struct proc_dir_entry *__safec_nullable pde;
-	struct ctl_table_header *__safec_nullable sysctl;
-	const struct ctl_table *__safec_nullable sysctl_entry;
-	struct hlist_node sibling_inodes;
-	const struct proc_ns_operations *__safec_nullable ns_ops;
-	struct inode vfs_inode;
-} __randomize_layout;
-
-/*
- * General functions
- */
-static inline struct proc_inode *PROC_I(const struct inode *inode)
-{
-	return container_of(inode, struct proc_inode, vfs_inode);
-}
-
-static inline struct proc_dir_entry *PDE(const struct inode *inode)
-{
-	__unsafe { return PROC_I(inode)->pde; }
-}
-
-static inline struct pid *proc_pid(const struct inode *inode)
-{
-	__unsafe { return PROC_I(inode)->pid; }
-}
-
-static inline struct task_struct *get_proc_task(const struct inode *inode)
-{
-	return get_pid_task(proc_pid(inode), PIDTYPE_PID);
-}
 
 void task_dump_owner(struct task_struct *task, umode_t mode,
 		     kuid_t *ruid, kgid_t *rgid);
@@ -295,8 +154,6 @@ bool proc_fill_cache(struct file *, struct dir_context *, const char *, unsigned
 /*
  * generic.c
  */
-struct proc_dir_entry *__safec_nullable proc_create_reg(const char *name, umode_t mode,
-		struct proc_dir_entry *__safec_nullable *parent, void *__safec_nullable data);
 struct proc_dir_entry *proc_register(struct proc_dir_entry *dir,
 		struct proc_dir_entry *dp);
 extern struct dentry *proc_lookup(struct inode *, struct dentry *, unsigned int);
@@ -304,16 +161,8 @@ struct dentry *proc_lookup_de(struct inode *, struct dentry *, struct proc_dir_e
 extern int proc_readdir(struct file *, struct dir_context *);
 int proc_readdir_de(struct file *, struct dir_context *, struct proc_dir_entry *);
 
-static inline void pde_get(struct proc_dir_entry *pde)
-{
-	refcount_inc(&pde->refcnt);
-}
 extern void pde_put(struct proc_dir_entry *);
 
-static inline bool is_empty_pde(const struct proc_dir_entry *pde)
-{
-	return S_ISDIR(pde->mode) && !pde->proc_iops;
-}
 extern ssize_t proc_simple_write(struct file *, const char __user *, size_t, loff_t *);
 
 /*
@@ -321,9 +170,9 @@ extern ssize_t proc_simple_write(struct file *, const char __user *, size_t, lof
  */
 struct pde_opener {
 	struct list_head lh;
-	struct file *file;
+	struct file *_Unchecked file;
 	bool closing;
-	struct completion *__safec_nullable c;
+	struct completion *_Unchecked __safec_nullable c;
 } __randomize_layout;
 extern const struct inode_operations proc_link_inode_operations;
 extern const struct inode_operations proc_pid_link_inode_operations;
@@ -389,10 +238,10 @@ static inline void proc_tty_init(void) {}
 /*
  * root.c
  */
-extern struct proc_dir_entry proc_root;
+extern struct proc_dir_entry proc_root __unsafe;
 
 extern void proc_self_init(void);
-extern unsigned self_inum, thread_self_inum;
+__unsafe extern unsigned self_inum, thread_self_inum;
 
 /*
  * task_[no]mmu.c
@@ -400,20 +249,20 @@ extern unsigned self_inum, thread_self_inum;
 struct mem_size_stats;
 
 struct proc_maps_locking_ctx {
-	struct mm_struct *mm;
+	struct mm_struct *_Unchecked mm;
 	bool mmap_locked;
-	struct vm_area_struct *locked_vma;
+	struct vm_area_struct *_Unchecked locked_vma;
 };
 
 struct proc_maps_private {
-	struct inode *inode;
-	struct task_struct *task;
+	struct inode *_Unchecked inode;
+	struct task_struct *_Unchecked task;
 	struct vma_iterator iter;
 	struct vma_rcu_iter rvmi;
 	loff_t last_pos;
 	struct proc_maps_locking_ctx lock_ctx;
 #ifdef CONFIG_NUMA
-	struct mempolicy *task_mempolicy;
+	struct mempolicy *_Unchecked task_mempolicy;
 #endif
 } __randomize_layout;
 
@@ -433,11 +282,10 @@ extern unsigned long task_statm(struct mm_struct *,
 extern void task_mem(struct seq_file *, struct mm_struct *);
 
 extern const struct dentry_operations proc_net_dentry_ops;
-static inline void pde_force_lookup(struct proc_dir_entry *pde)
-{
-	/* /proc/net/ entries can be changed under us by setns(CLONE_NEWNET) */
-	pde->flags |= PROC_ENTRY_FORCE_LOOKUP;
-}
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 /*
  * Add a new procfs dentry that can't serve as a mountpoint. That should
@@ -449,4 +297,165 @@ static inline struct dentry *proc_splice_unmountable(struct inode *inode,
 {
 	dont_mount(dentry);
 	return d_splice_alias_ops(inode, dentry, d_ops);
+}
+
+struct proc_dir_entry {
+	/*
+	 * number of callers into module in progress;
+	 * negative -> it's going away RSN
+	 */
+	atomic_t in_use;
+	refcount_t refcnt;
+	struct list_head pde_openers;	/* who did ->open, but not ->release */
+	/* protects ->pde_openers and all struct pde_opener instances */
+	spinlock_t pde_unload_lock;
+	struct completion *_Unchecked __safec_nullable pde_unload_completion;
+	const struct inode_operations *__safec_nullable proc_iops;
+	union {
+		const struct proc_ops *__safec_nullable proc_ops;
+		const struct file_operations *__safec_nullable proc_dir_ops;
+	};
+	union {
+		const struct seq_operations *__safec_nullable seq_ops;
+		int (*__safec_nullable single_show)(struct seq_file *, void *);
+	};
+	proc_write_t __safec_nullable write;
+	void *__safec_nullable data;
+	unsigned int state_size;
+	unsigned int low_ino;
+	nlink_t nlink;
+	kuid_t uid;
+	kgid_t gid;
+	loff_t size;
+	struct proc_dir_entry *__safec_nullable parent;
+	struct rb_root subdir;
+	struct rb_node subdir_node;
+	char *name;
+	umode_t mode;
+	u8 flags;
+	u8 namelen;
+	char inline_name[];
+} __randomize_layout;
+
+#define SIZEOF_PDE	(				\
+	sizeof(struct proc_dir_entry) < 128 ? 128 :	\
+	sizeof(struct proc_dir_entry) < 192 ? 192 :	\
+	sizeof(struct proc_dir_entry) < 256 ? 256 :	\
+	sizeof(struct proc_dir_entry) < 512 ? 512 :	\
+	0)
+#define SIZEOF_PDE_INLINE_NAME (SIZEOF_PDE - sizeof(struct proc_dir_entry))
+
+static inline char *__safec_bidi_indexable pde_inline_name_buf(struct proc_dir_entry *pde)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(char *,
+			(unsigned long)pde + offsetof(struct proc_dir_entry, inline_name),
+			SIZEOF_PDE_INLINE_NAME);
+	}
+#else
+	return pde->inline_name;
+#endif
+}
+
+static inline bool pde_is_permanent(const struct proc_dir_entry *pde)
+{
+	return pde->flags & PROC_ENTRY_PERMANENT;
+}
+
+/* This is for builtin code, not even for modules which are compiled in. */
+static inline void pde_make_permanent(struct proc_dir_entry *pde)
+{
+	/* Ensure magic flag does something. */
+	static_assert(PROC_ENTRY_PERMANENT != 0);
+	pde->flags |= PROC_ENTRY_PERMANENT;
+}
+
+static inline bool pde_has_proc_read_iter(const struct proc_dir_entry *pde)
+{
+	return pde->flags & PROC_ENTRY_proc_read_iter;
+}
+
+static inline bool pde_has_proc_compat_ioctl(const struct proc_dir_entry *pde)
+{
+#ifdef CONFIG_COMPAT
+	return pde->flags & PROC_ENTRY_proc_compat_ioctl;
+#else
+	return false;
+#endif
+}
+
+static inline bool pde_has_proc_lseek(const struct proc_dir_entry *pde)
+{
+	return pde->flags & PROC_ENTRY_proc_lseek;
+}
+
+#ifdef __SAFE_C__
+struct proc_dir_entry_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe extern struct proc_dir_entry_cache_box __safec_proc_dir_entry_cache;
+#define proc_dir_entry_cache (__safec_proc_dir_entry_cache.ptr)
+#else
+extern struct kmem_cache *__safec_nullable proc_dir_entry_cache;
+#endif
+
+union proc_op {
+	int (*proc_get_link)(struct dentry *, struct path *, struct task_struct *);
+	int (*proc_show)(struct seq_file *m,
+		struct pid_namespace *ns, struct pid *pid,
+		struct task_struct *task);
+	int lsmid;
+};
+
+struct proc_inode {
+	struct pid *__safec_nullable pid;
+	unsigned int fd;
+	union proc_op op;
+	struct proc_dir_entry *__safec_nullable pde;
+	struct ctl_table_header *__safec_nullable sysctl;
+	const struct ctl_table *__safec_nullable sysctl_entry;
+	struct hlist_node sibling_inodes;
+	const struct proc_ns_operations *__safec_nullable ns_ops;
+	struct inode vfs_inode;
+} __randomize_layout;
+
+static inline struct proc_inode *PROC_I(const struct inode *inode)
+{
+	return container_of(inode, struct proc_inode, vfs_inode);
+}
+
+static inline struct proc_dir_entry *PDE(const struct inode *inode)
+{
+	__unsafe { return PROC_I(inode)->pde; }
+}
+
+static inline struct pid *proc_pid(const struct inode *inode)
+{
+	__unsafe { return PROC_I(inode)->pid; }
+}
+
+static inline struct task_struct *get_proc_task(const struct inode *inode)
+{
+	return get_pid_task(proc_pid(inode), PIDTYPE_PID);
+}
+
+struct proc_dir_entry *__safec_nullable proc_create_reg(const char *name, umode_t mode,
+		struct proc_dir_entry *_Unchecked __safec_nullable *parent,
+		void *__safec_nullable data);
+
+static inline void pde_get(struct proc_dir_entry *pde)
+{
+	refcount_inc(&pde->refcnt);
+}
+
+static inline bool is_empty_pde(const struct proc_dir_entry *pde)
+{
+	return S_ISDIR(pde->mode) && !pde->proc_iops;
+}
+
+static inline void pde_force_lookup(struct proc_dir_entry *pde)
+{
+	/* /proc/net/ entries can be changed under us by setns(CLONE_NEWNET) */
+	pde->flags |= PROC_ENTRY_FORCE_LOOKUP;
 }

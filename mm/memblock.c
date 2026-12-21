@@ -126,14 +126,17 @@ __unsafe static struct memblock_region memblock_reserved_init_regions[INIT_MEMBL
 static struct memblock_region memblock_physmem_init_regions[INIT_PHYSMEM_REGIONS];
 #endif
 
-struct memblock memblock __initdata_memblock = {
-	.memory.regions		= memblock_memory_init_regions,
-	.memory.max		= INIT_MEMBLOCK_MEMORY_REGIONS,
-	.memory.name		= "memory",
-
-	.reserved.regions	= memblock_reserved_init_regions,
-	.reserved.max		= INIT_MEMBLOCK_RESERVED_REGIONS,
-	.reserved.name		= "reserved",
+__unsafe struct memblock memblock __initdata_memblock = {
+	.memory = {
+		.regions	= memblock_memory_init_regions,
+		.max		= INIT_MEMBLOCK_MEMORY_REGIONS,
+		.name		= "memory",
+	},
+	.reserved = {
+		.regions	= memblock_reserved_init_regions,
+		.max		= INIT_MEMBLOCK_RESERVED_REGIONS,
+		.name		= "reserved",
+	},
 
 	.bottom_up		= false,
 	.current_limit		= MEMBLOCK_ALLOC_ANYWHERE,

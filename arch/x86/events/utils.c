@@ -85,6 +85,28 @@ static int decode_branch_type(struct insn *insn)
  * MAX_INSN_SIZE bytes and if found, provide the offset between the
  * reported "from" address and the actual branch instruction address.
  */
+__unsafe static __always_inline bool utils_current_has_mm(void)
+{
+	return !!current->mm;
+}
+
+__unsafe static __always_inline unsigned long
+utils_copy_from_user_nmi(void *to, unsigned long from, unsigned long n)
+{
+	return copy_from_user_nmi(to, __unsafe_forge_single(const void __user *, from), n);
+}
+
+__unsafe static __always_inline void *_Static __bidi_indexable
+utils_forge_kernel_insn(unsigned long from)
+{
+	return __unsafe_forge_bidi_indexable(void *, from, MAX_INSN_SIZE);
+}
+
+__unsafe static __always_inline bool utils_current_64bit_mode(void)
+{
+	return any_64bit_mode(current_pt_regs());
+}
+
 static int get_branch_type(unsigned long from, unsigned long to, int abort,
 			   bool fused, int *offset)
 {
@@ -118,19 +140,11 @@ static int get_branch_type(unsigned long from, unsigned long to, int abort,
 		 * can happen if measuring at the user level only
 		 * and we interrupt in a kernel thread, e.g., idle.
 		 */
-		if (!current->mm)
+		if (!utils_current_has_mm())
 			return X86_BR_NONE;
 
 		/* may fail if text not present */
-#ifdef __SAFE_C__
-		__unsafe {
-			bytes_left = copy_from_user_nmi(buf, __unsafe_forge_single(const void __user *, from),
-							MAX_INSN_SIZE);
-		}
-#else
-		bytes_left = copy_from_user_nmi(buf, (void __user *)from,
-						MAX_INSN_SIZE);
-#endif
+		bytes_left = utils_copy_from_user_nmi(buf, from, MAX_INSN_SIZE);
 		bytes_read = MAX_INSN_SIZE - bytes_left;
 		if (!bytes_read)
 			return X86_BR_NONE;
@@ -144,7 +158,7 @@ static int get_branch_type(unsigned long from, unsigned long to, int abort,
 		 * a known text address and not a vsyscall address.
 		 */
 		if (kernel_text_address(from) && !in_gate_area_no_mm(from)) {
-			__unsafe { addr = __unsafe_forge_bidi_indexable(void *, from, MAX_INSN_SIZE); }
+			addr = utils_forge_kernel_insn(from);
 			/*
 			 * Assume we can get the maximum possible size
 			 * when grabbing kernel data.  This is not
@@ -163,7 +177,7 @@ static int get_branch_type(unsigned long from, unsigned long to, int abort,
 	 * on 64-bit systems running 32-bit apps
 	 */
 #ifdef CONFIG_X86_64
-	is64 = kernel_ip((unsigned long)addr) || any_64bit_mode(current_pt_regs());
+	is64 = kernel_ip((unsigned long)addr) || utils_current_64bit_mode();
 #endif
 	insn_init(&insn, addr, bytes_read, is64);
 	ret = decode_branch_type(&insn);
@@ -225,7 +239,7 @@ int branch_type_fused(unsigned long from, unsigned long to, int abort,
 
 #define X86_BR_TYPE_MAP_MAX	16
 
-static int branch_map[X86_BR_TYPE_MAP_MAX] = {
+static const int branch_map[X86_BR_TYPE_MAP_MAX] = {
 	PERF_BR_CALL,		/* X86_BR_CALL */
 	PERF_BR_RET,		/* X86_BR_RET */
 	PERF_BR_SYSCALL,	/* X86_BR_SYSCALL */

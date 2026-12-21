@@ -116,20 +116,20 @@
 #define CON_DRIVER_FLAG_ZOMBIE 8
 
 struct con_driver {
-	const struct consw *__safec_nullable con;
-	const char *__null_terminated __safec_nullable desc;
-	struct device *__safec_nullable dev;
+	const struct consw *_Unchecked __safec_nullable con;
+	const char *_Unchecked __null_terminated __safec_nullable desc;
+	struct device *_Unchecked __safec_nullable dev;
 	int node;
 	int first;
 	int last;
 	int flag;
 };
 
-static struct con_driver registered_con_driver[MAX_NR_CON_DRIVER];
+__unsafe static struct con_driver registered_con_driver[MAX_NR_CON_DRIVER];
 #ifdef __SAFE_C__
-const struct consw *conswitchp = &dummy_con;
+__unsafe const struct consw *conswitchp = &dummy_con;
 #else
-const struct consw *conswitchp;
+__unsafe const struct consw *conswitchp;
 #endif
 
 /*
@@ -142,7 +142,9 @@ const struct consw *conswitchp;
 struct vc vc_cons [MAX_NR_CONSOLES];
 EXPORT_SYMBOL(vc_cons);
 
-static const struct consw *__safec_nullable con_driver_map[MAX_NR_CONSOLES];
+__unsafe static struct {
+	const struct consw *_Unchecked __safec_nullable map[MAX_NR_CONSOLES];
+} vt_con_driver_map;
 
 static int con_open(struct tty_struct *, struct file *);
 static void vc_init(struct vc_data *vc, int do_clear);
@@ -168,26 +170,26 @@ int global_cursor_default = -1;
 module_param(global_cursor_default, int, S_IRUGO | S_IWUSR);
 EXPORT_SYMBOL(global_cursor_default);
 
-static int cur_default = CUR_UNDERLINE;
+__unsafe static int cur_default = CUR_UNDERLINE;
 module_param(cur_default, int, S_IRUGO | S_IWUSR);
 
 /*
  * ignore_poke: don't unblank the screen when things are typed.  This is
  * mainly for the privacy of braille terminal users.
  */
-static int ignore_poke;
+__unsafe static int ignore_poke;
 
 int do_poke_blanked_console;
 int console_blanked;
 EXPORT_SYMBOL(console_blanked);
 
-static enum vesa_blank_mode vesa_blank_mode;
-static int vesa_off_interval;
-static int blankinterval;
+__unsafe static enum vesa_blank_mode vesa_blank_mode;
+__unsafe static int vesa_off_interval;
+__unsafe static int blankinterval;
 core_param(consoleblank, blankinterval, int, 0444);
 
-static DECLARE_WORK(console_work, console_callback);
-static DECLARE_WORK(con_driver_unregister_work, con_driver_unregister_callback);
+__unsafe static DECLARE_WORK(console_work, console_callback);
+__unsafe static DECLARE_WORK(con_driver_unregister_work, con_driver_unregister_callback);
 
 /*
  * fg_console is the current virtual console,
@@ -205,7 +207,9 @@ int want_console = -1;
  * appropriately. Unless the low-level driver supplies its own display_fg
  * variable, we use this one for the "master display".
  */
-static struct vc_data *__safec_nullable master_display_fg;
+__unsafe static struct {
+	struct vc_data *_Unchecked __safec_nullable vc;
+} vt_master_display_fg;
 
 /*
  * Unfortunately, we need to delay tty echo when we're currently writing to the
@@ -217,7 +221,7 @@ static struct vc_data *__safec_nullable master_display_fg;
 /*
  * For the same reason, we defer scrollback to the console callback.
  */
-static int scrollback_delta;
+__unsafe static int scrollback_delta;
 
 /*
  * Hook so that the power management routines can (un)blank
@@ -229,18 +233,18 @@ static int vt_blank_hook_noop(int blank)
 	return 0;
 }
 
-int (*console_blank_hook)(int) = vt_blank_hook_noop;
+__unsafe int (*console_blank_hook)(int) = vt_blank_hook_noop;
 EXPORT_SYMBOL(console_blank_hook);
 
-static struct timer_list console_timer;
+__unsafe static struct timer_list console_timer;
 #else
-int (*console_blank_hook)(int);
+__unsafe int (*console_blank_hook)(int);
 EXPORT_SYMBOL(console_blank_hook);
 
-static DEFINE_TIMER(console_timer, blank_screen_t);
+__unsafe static DEFINE_TIMER(console_timer, blank_screen_t);
 #endif
-static int blank_state;
-static int blank_timer_expired;
+__unsafe static int blank_state;
+__unsafe static int blank_timer_expired;
 enum {
 	blank_off = 0,
 	blank_normal_wait,
@@ -400,12 +404,14 @@ EXPORT_SYMBOL_GPL(vc_cursor_end);
  * the attribute 'active' contains the name of the current vc
  * console and it supports poll() to detect vc switches
  */
-static struct device *__safec_nullable tty0dev;
+__unsafe static struct {
+	struct device *_Unchecked __safec_nullable dev;
+} vt_tty0dev;
 
 /*
  * Notifier list for console events.
  */
-static ATOMIC_NOTIFIER_HEAD(vt_notifier_list);
+__unsafe static ATOMIC_NOTIFIER_HEAD(vt_notifier_list);
 
 int register_vt_notifier(struct notifier_block *nb)
 {
@@ -532,141 +538,87 @@ void schedule_console_callback(void)
  * scrolling only implies some pointer shuffling.
  */
 
-#ifdef __SAFE_C__
-static inline u32 *__single *__bidi_indexable
-vt_uniscr_rows(u32 *__single *__safec_nullable uni_lines, unsigned int rows)
-{
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(u32 *__single *, uni_lines,
-						     rows * sizeof(u32 *));
-	}
-}
-
 static inline u32 *__bidi_indexable
-vt_uniscr_row(u32 *__single line, unsigned int cols)
+vt_uniscr_row(void *_Unchecked uni_lines, unsigned int y, unsigned int cols)
 {
 	__unsafe {
-		return __unsafe_forge_bidi_indexable(u32 *, line,
+		u32 *__single *__bidi_indexable rows =
+			__unsafe_forge_bidi_indexable(u32 *__single *,
+						      uni_lines,
+						      (size_t)(y + 1) * sizeof(u32 *));
+
+		return __unsafe_forge_bidi_indexable(u32 *, rows[y],
 						     cols * sizeof(u32));
 	}
 }
 
-static u32 *__single *__safec_nullable vc_uniscr_alloc(unsigned int cols,
-						       unsigned int rows)
+static void *_Unchecked __safec_nullable vc_uniscr_alloc(unsigned int cols,
+							   unsigned int rows)
 {
 	void *__single __safec_nullable mem;
 	u32 *__single *__bidi_indexable rows_ptr;
-	u32 *__single *__safec_nullable uni_lines;
 	unsigned long base;
-	unsigned int memsize, i, col_size = cols * sizeof(**uni_lines);
+	unsigned int memsize, i, col_size = cols * sizeof(u32);
 
 	/* allocate everything in one go */
 	memsize = col_size * rows;
-	memsize += rows * sizeof(*uni_lines);
+	memsize += rows * sizeof(u32 *);
 	mem = vzalloc(memsize);
 	if (!mem)
 		return NULL;
 
 	/* initial line pointers */
 	__unsafe {
-		base = (unsigned long)mem + rows * sizeof(*uni_lines);
+		base = (unsigned long)mem + rows * sizeof(u32 *);
 		rows_ptr = __unsafe_forge_bidi_indexable(u32 *__single *, mem,
-							 rows * sizeof(*uni_lines));
+							 rows * sizeof(u32 *));
 		for (i = 0; i < rows; i++) {
 			rows_ptr[i] = __unsafe_forge_single(u32 *, base);
 			base += col_size;
 		}
-		uni_lines = __unsafe_forge_single(u32 *__single *, mem);
+		return mem;
 	}
-
-	return uni_lines;
 }
 
-static void vc_uniscr_free(u32 *__single *__safec_nullable uni_lines)
+static void vc_uniscr_free(void *_Unchecked __safec_nullable uni_lines)
 {
-	if (uni_lines)
-		vfree(uni_lines);
+	__unsafe {
+		if (uni_lines)
+			vfree(uni_lines);
+	}
 }
 
 static void vc_uniscr_set(struct vc_data *vc,
-			  u32 *__single *__safec_nullable new_uni_lines)
+			  void *_Unchecked __safec_nullable new_uni_lines)
 {
-	vc_uniscr_free(vc->vc_uni_lines);
-	vc->vc_uni_lines = new_uni_lines;
-}
-#else
-static inline u32 **vt_uniscr_rows(u32 **uni_lines, unsigned int rows)
-{
-	return uni_lines;
-}
-
-static inline u32 *vt_uniscr_row(u32 *line, unsigned int cols)
-{
-	return line;
-}
-
-static u32 **vc_uniscr_alloc(unsigned int cols, unsigned int rows)
-{
-	u32 **uni_lines;
-	void *p;
-	unsigned int memsize, i, col_size = cols * sizeof(**uni_lines);
-
-	/* allocate everything in one go */
-	memsize = col_size * rows;
-	memsize += rows * sizeof(*uni_lines);
-	uni_lines = vzalloc(memsize);
-	if (!uni_lines)
-		return NULL;
-
-	/* initial line pointers */
-	p = uni_lines + rows;
-	for (i = 0; i < rows; i++) {
-		uni_lines[i] = p;
-		p += col_size;
+	__unsafe {
+		vc_uniscr_free(vc->vc_uni_lines);
+		vc->vc_uni_lines = new_uni_lines;
 	}
-
-	return uni_lines;
 }
-
-static void vc_uniscr_free(u32 **uni_lines)
-{
-	vfree(uni_lines);
-}
-
-static void vc_uniscr_set(struct vc_data *vc, u32 **new_uni_lines)
-{
-	vc_uniscr_free(vc->vc_uni_lines);
-	vc->vc_uni_lines = new_uni_lines;
-}
-#endif
 
 static void vc_uniscr_putc(struct vc_data *vc, u32 uc)
 {
-	if (vc->vc_uni_lines) {
-#ifdef __SAFE_C__
-		u32 *__single *__bidi_indexable rows =
-			vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
+	void *__single _Unchecked __safec_nullable uni;
+
+	__unsafe { uni = vc->vc_uni_lines; }
+	if (uni) {
 		u32 *__bidi_indexable ln =
-			vt_uniscr_row(rows[vc->state.y], vc->vc_cols);
+			vt_uniscr_row(uni, vc->state.y, vc->vc_cols);
 
 		ln[vc->state.x] = uc;
-#else
-		vc->vc_uni_lines[vc->state.y][vc->state.x] = uc;
-#endif
 	}
 }
 
 static void vc_uniscr_insert(struct vc_data *vc, unsigned int nr)
 {
-	if (vc->vc_uni_lines) {
+	void *__single _Unchecked __safec_nullable uni;
+
+	__unsafe { uni = vc->vc_uni_lines; }
+	if (uni) {
 		unsigned int x = vc->state.x, cols = vc->vc_cols;
-#ifdef __SAFE_C__
-		u32 *__single *__bidi_indexable rows =
-			vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
-		u32 *__bidi_indexable ln = vt_uniscr_row(rows[vc->state.y], cols);
-#else
-		u32 *ln = vc->vc_uni_lines[vc->state.y];
-#endif
+		u32 *__bidi_indexable ln =
+			vt_uniscr_row(uni, vc->state.y, cols);
 
 		memmove(&ln[x + nr], &ln[x], (cols - x - nr) * sizeof(*ln));
 		memset32(&ln[x], ' ', nr);
@@ -675,15 +627,13 @@ static void vc_uniscr_insert(struct vc_data *vc, unsigned int nr)
 
 static void vc_uniscr_delete(struct vc_data *vc, unsigned int nr)
 {
-	if (vc->vc_uni_lines) {
+	void *__single _Unchecked __safec_nullable uni;
+
+	__unsafe { uni = vc->vc_uni_lines; }
+	if (uni) {
 		unsigned int x = vc->state.x, cols = vc->vc_cols;
-#ifdef __SAFE_C__
-		u32 *__single *__bidi_indexable rows =
-			vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
-		u32 *__bidi_indexable ln = vt_uniscr_row(rows[vc->state.y], cols);
-#else
-		u32 *ln = vc->vc_uni_lines[vc->state.y];
-#endif
+		u32 *__bidi_indexable ln =
+			vt_uniscr_row(uni, vc->state.y, cols);
 
 		memmove(&ln[x], &ln[x + nr], (cols - x - nr) * sizeof(*ln));
 		memset32(&ln[cols - nr], ' ', nr);
@@ -693,62 +643,56 @@ static void vc_uniscr_delete(struct vc_data *vc, unsigned int nr)
 static void vc_uniscr_clear_line(struct vc_data *vc, unsigned int x,
 				 unsigned int nr)
 {
-	if (vc->vc_uni_lines) {
-#ifdef __SAFE_C__
-		u32 *__single *__bidi_indexable rows =
-			vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
+	void *__single _Unchecked __safec_nullable uni;
+
+	__unsafe { uni = vc->vc_uni_lines; }
+	if (uni) {
 		u32 *__bidi_indexable ln =
-			vt_uniscr_row(rows[vc->state.y], vc->vc_cols);
+			vt_uniscr_row(uni, vc->state.y, vc->vc_cols);
 
 		memset32(&ln[x], ' ', nr);
-#else
-		memset32(&vc->vc_uni_lines[vc->state.y][x], ' ', nr);
-#endif
 	}
 }
 
 static void vc_uniscr_clear_lines(struct vc_data *vc, unsigned int y,
 				  unsigned int nr)
 {
-	if (vc->vc_uni_lines) {
-#ifdef __SAFE_C__
-		u32 *__single *__bidi_indexable rows =
-			vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
+	void *__single _Unchecked __safec_nullable uni;
 
+	__unsafe { uni = vc->vc_uni_lines; }
+	if (uni) {
 		while (nr--)
-			memset32(vt_uniscr_row(rows[y++], vc->vc_cols), ' ',
+			memset32(vt_uniscr_row(uni, y++, vc->vc_cols), ' ',
 				 vc->vc_cols);
-#else
-		while (nr--)
-			memset32(vc->vc_uni_lines[y++], ' ', vc->vc_cols);
-#endif
 	}
 }
 
 /* juggling array rotation algorithm (complexity O(N), size complexity O(1)) */
-static void juggle_array(u32 **array, unsigned int size, unsigned int nr)
+static void juggle_array(void *_Unchecked uni_lines, unsigned int top,
+			 unsigned int size, unsigned int nr)
 {
-#ifdef __SAFE_C__
-	u32 *__single *__bidi_indexable arr = vt_uniscr_rows(array, size);
-#else
-	u32 **arr = array;
-#endif
-	unsigned int gcd_idx;
+	__unsafe {
+		u32 *__single *__bidi_indexable base =
+			__unsafe_forge_bidi_indexable(u32 *__single *, uni_lines,
+						      (top + size) * sizeof(u32 *));
+		u32 *__single *__bidi_indexable arr = &base[top];
+		unsigned int gcd_idx;
 
-	for (gcd_idx = 0; gcd_idx < gcd(nr, size); gcd_idx++) {
-		u32 *gcd_idx_val = arr[gcd_idx];
-		unsigned int dst_idx = gcd_idx;
+		for (gcd_idx = 0; gcd_idx < gcd(nr, size); gcd_idx++) {
+			u32 *gcd_idx_val = arr[gcd_idx];
+			unsigned int dst_idx = gcd_idx;
 
-		while (1) {
-			unsigned int src_idx = (dst_idx + nr) % size;
-			if (src_idx == gcd_idx)
-				break;
+			while (1) {
+				unsigned int src_idx = (dst_idx + nr) % size;
+				if (src_idx == gcd_idx)
+					break;
 
-			arr[dst_idx] = arr[src_idx];
-			dst_idx = src_idx;
+				arr[dst_idx] = arr[src_idx];
+				dst_idx = src_idx;
+			}
+
+			arr[dst_idx] = gcd_idx_val;
 		}
-
-		arr[dst_idx] = gcd_idx_val;
 	}
 }
 
@@ -756,25 +700,18 @@ static void vc_uniscr_scroll(struct vc_data *vc, unsigned int top,
 			     unsigned int bottom, enum con_scroll dir,
 			     unsigned int nr)
 {
-#ifdef __SAFE_C__
-	u32 *__single *__bidi_indexable uni_lines;
-#else
-	u32 **uni_lines = vc->vc_uni_lines;
-#endif
+	void *__single _Unchecked __safec_nullable uni_lines;
 	unsigned int size = bottom - top;
 
-	if (!vc->vc_uni_lines)
+	__unsafe { uni_lines = vc->vc_uni_lines; }
+	if (!uni_lines)
 		return;
 
-#ifdef __SAFE_C__
-	uni_lines = vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
-#endif
-
 	if (dir == SM_DOWN) {
-		juggle_array(&uni_lines[top], size, size - nr);
+		juggle_array(uni_lines, top, size, size - nr);
 		vc_uniscr_clear_lines(vc, top, nr);
 	} else {
-		juggle_array(&uni_lines[top], size, nr);
+		juggle_array(uni_lines, top, size, nr);
 		vc_uniscr_clear_lines(vc, bottom - nr, nr);
 	}
 }
@@ -782,53 +719,32 @@ static void vc_uniscr_scroll(struct vc_data *vc, unsigned int top,
 static u32 vc_uniscr_getc(struct vc_data *vc, int relative_pos)
 {
 	int pos = vc->state.x + vc->vc_need_wrap + relative_pos;
+	void *__single _Unchecked __safec_nullable uni;
 
-	if (vc->vc_uni_lines && in_range(pos, 0, vc->vc_cols)) {
-#ifdef __SAFE_C__
-		u32 *__single *__bidi_indexable rows =
-			vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
-
-		return vt_uniscr_row(rows[vc->state.y], vc->vc_cols)[pos];
-#else
-		return vc->vc_uni_lines[vc->state.y][pos];
-#endif
-	}
+	__unsafe { uni = vc->vc_uni_lines; }
+	if (uni && in_range(pos, 0, vc->vc_cols))
+		return vt_uniscr_row(uni, vc->state.y, vc->vc_cols)[pos];
 	return 0;
 }
 
-static void vc_uniscr_copy_area(u32 *__single *__safec_nullable dst_lines,
+static void vc_uniscr_copy_area(void *_Unchecked __safec_nullable dst_lines,
 				unsigned int dst_cols,
 				unsigned int dst_rows,
-				u32 *__single *__safec_nullable src_lines,
+				void *_Unchecked __safec_nullable src_lines,
 				unsigned int src_cols,
 				unsigned int src_top_row,
 				unsigned int src_bot_row)
 {
 	unsigned int dst_row = 0;
-#ifdef __SAFE_C__
-	u32 *__single *__bidi_indexable dst;
-	u32 *__single *__bidi_indexable src;
 
 	if (!dst_lines || !src_lines)
 		return;
-	dst = vt_uniscr_rows(dst_lines, dst_rows);
-	src = vt_uniscr_rows(src_lines, src_bot_row);
-#else
-	u32 **dst = dst_lines;
-	u32 **src = src_lines;
-
-	if (!dst_lines)
-		return;
-#endif
 
 	while (src_top_row < src_bot_row) {
-#ifdef __SAFE_C__
-		u32 *__bidi_indexable src_line = vt_uniscr_row(src[src_top_row], src_cols);
-		u32 *__bidi_indexable dst_line = vt_uniscr_row(dst[dst_row], dst_cols);
-#else
-		u32 *src_line = src[src_top_row];
-		u32 *dst_line = dst[dst_row];
-#endif
+		u32 *__bidi_indexable src_line =
+			vt_uniscr_row(src_lines, src_top_row, src_cols);
+		u32 *__bidi_indexable dst_line =
+			vt_uniscr_row(dst_lines, dst_row, dst_cols);
 
 		memcpy(dst_line, src_line, src_cols * sizeof(*src_line));
 		if (dst_cols - src_cols)
@@ -837,11 +753,8 @@ static void vc_uniscr_copy_area(u32 *__single *__safec_nullable dst_lines,
 		dst_row++;
 	}
 	while (dst_row < dst_rows) {
-#ifdef __SAFE_C__
-		u32 *__bidi_indexable dst_line = vt_uniscr_row(dst[dst_row], dst_cols);
-#else
-		u32 *dst_line = dst[dst_row];
-#endif
+		u32 *__bidi_indexable dst_line =
+			vt_uniscr_row(dst_lines, dst_row, dst_cols);
 
 		memset32(dst_line, ' ', dst_cols);
 		dst_row++;
@@ -856,12 +769,10 @@ static void vc_uniscr_copy_area(u32 *__single *__safec_nullable dst_lines,
  */
 int vc_uniscr_check(struct vc_data *vc)
 {
+	void *__single _Unchecked __safec_nullable uni_lines;
 #ifdef __SAFE_C__
-	u32 *__single *__safec_nullable uni_lines_nl;
-	u32 *__single *__bidi_indexable uni_lines;
 	unsigned short *__bidi_indexable p;
 #else
-	u32 **uni_lines;
 	unsigned short *p;
 #endif
 	int x, y, mask;
@@ -871,19 +782,16 @@ int vc_uniscr_check(struct vc_data *vc)
 	if (!vc->vc_utf)
 		return -ENODATA;
 
-	if (vc->vc_uni_lines)
+	__unsafe { uni_lines = vc->vc_uni_lines; }
+	if (uni_lines)
 		return 0;
 
-#ifdef __SAFE_C__
-	uni_lines_nl = vc_uniscr_alloc(vc->vc_cols, vc->vc_rows);
-	if (!uni_lines_nl)
-		return -ENOMEM;
-	uni_lines = vt_uniscr_rows(uni_lines_nl, vc->vc_rows);
-	p = vt_u16_ptr(vc->vc_origin, (size_t)vc->vc_rows * vc->vc_cols);
-#else
 	uni_lines = vc_uniscr_alloc(vc->vc_cols, vc->vc_rows);
 	if (!uni_lines)
 		return -ENOMEM;
+#ifdef __SAFE_C__
+	p = vt_u16_ptr(vc->vc_origin, (size_t)vc->vc_rows * vc->vc_cols);
+#else
 	p = (unsigned short *)vc->vc_origin;
 #endif
 
@@ -895,22 +803,15 @@ int vc_uniscr_check(struct vc_data *vc)
 	 */
 	mask = vc->vc_hi_font_mask | 0xff;
 	for (y = 0; y < vc->vc_rows; y++) {
-#ifdef __SAFE_C__
-		u32 *__bidi_indexable line = vt_uniscr_row(uni_lines[y], vc->vc_cols);
-#else
-		u32 *line = uni_lines[y];
-#endif
+		u32 *__bidi_indexable line =
+			vt_uniscr_row(uni_lines, y, vc->vc_cols);
 		for (x = 0; x < vc->vc_cols; x++) {
 			u16 glyph = scr_readw(p++) & mask;
 			line[x] = inverse_translate(vc, glyph, true);
 		}
 	}
 
-#ifdef __SAFE_C__
-	vc->vc_uni_lines = uni_lines_nl;
-#else
-	vc->vc_uni_lines = uni_lines;
-#endif
+	__unsafe { vc->vc_uni_lines = uni_lines; }
 
 	return 0;
 }
@@ -923,24 +824,20 @@ int vc_uniscr_check(struct vc_data *vc)
 void vc_uniscr_copy_line(const struct vc_data *vc, void *dest, bool viewed,
 			 unsigned int row, unsigned int col, unsigned int nr)
 {
-#ifdef __SAFE_C__
-	u32 *__single *__bidi_indexable uni_lines;
+	void *__single _Unchecked __safec_nullable uni_lines;
 	u32 *__bidi_indexable dst;
-#else
-	u32 **uni_lines = vc->vc_uni_lines;
-#endif
 	int offset = row * vc->vc_size_row + col * 2;
 	unsigned long pos;
 
-	if (WARN_ON_ONCE(!vc->vc_uni_lines))
+	__unsafe { uni_lines = vc->vc_uni_lines; }
+	if (unlikely(!uni_lines)) {
+		WARN_ON_ONCE(1);
 		return;
+	}
 
-#ifdef __SAFE_C__
-	uni_lines = vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
 	__unsafe {
 		dst = __unsafe_forge_bidi_indexable(u32 *, dest, nr * sizeof(u32));
 	}
-#endif
 
 	pos = (unsigned long)screenpos(vc, offset, viewed);
 	if (pos >= vc->vc_origin && pos < vc->vc_scr_end) {
@@ -951,12 +848,8 @@ void vc_uniscr_copy_line(const struct vc_data *vc, void *dest, bool viewed,
 		 */
 		row = (pos - vc->vc_origin) / vc->vc_size_row;
 		col = ((pos - vc->vc_origin) % vc->vc_size_row) / 2;
-#ifdef __SAFE_C__
-		memcpy(dst, &vt_uniscr_row(uni_lines[row], vc->vc_cols)[col],
+		memcpy(dst, &vt_uniscr_row(uni_lines, row, vc->vc_cols)[col],
 		       nr * sizeof(u32));
-#else
-		memcpy(dest, &uni_lines[row][col], nr * sizeof(u32));
-#endif
 	} else {
 		/*
 		 * Scrollback is active. For now let's simply backtranslate
@@ -1242,7 +1135,7 @@ static void delete_char(struct vc_data *vc, unsigned int nr)
 			vc->vc_cols - vc->state.x);
 }
 
-static int softcursor_original = -1;
+__unsafe static int softcursor_original = -1;
 
 static void add_softcursor(struct vc_data *vc)
 {
@@ -1403,10 +1296,9 @@ void redraw_screen(struct vc_data *vc, int is_switch)
 				set_origin(old_vc);
 			}
 		}
-		if (tty0dev) {
-			__unsafe {
-				sysfs_notify(&tty0dev->kobj, NULL, "active");
-			}
+		__unsafe {
+			if (vt_tty0dev.dev)
+				sysfs_notify(&vt_tty0dev.dev->kobj, NULL, "active");
 		}
 	} else {
 		hide_cursor(vc);
@@ -1460,7 +1352,7 @@ static void visual_init(struct vc_data *vc, int num, bool init)
 	sw = vc->vc_sw;
 	if (sw && sw->owner)
 		module_put(sw->owner);
-	sw = con_driver_map[num];
+	__unsafe { sw = vt_con_driver_map.map[num]; }
 	if (!sw)
 		sw = conswitchp;
 	vc->vc_sw = sw;
@@ -1468,7 +1360,10 @@ static void visual_init(struct vc_data *vc, int num, bool init)
 	if (sw->owner)
 		__module_get(sw->owner);
 	vc->vc_num = num;
-	vc->vc_display_fg = &master_display_fg;
+	__unsafe {
+		vc->vc_display_fg =
+			(struct vc_data *__safec_nullable *)&vt_master_display_fg.vc;
+	}
 	if (vc->uni_pagedict_loc)
 		con_free_unimap(vc);
 	vc->uni_pagedict_loc = &vc->uni_pagedict;
@@ -1616,7 +1511,7 @@ static int vc_do_resize(struct tty_struct *tty, struct vc_data *vc,
 	unsigned int old_rows, old_row_size, first_copied_row;
 	unsigned int new_cols, new_rows, new_row_size, new_screen_size;
 	unsigned short *oldscreen, *newscreen;
-	u32 *__single *__safec_nullable new_uniscr = NULL;
+	void *__single _Unchecked __safec_nullable new_uniscr = NULL;
 
 	WARN_CONSOLE_UNLOCKED();
 
@@ -1654,11 +1549,13 @@ static int vc_do_resize(struct tty_struct *tty, struct vc_data *vc,
 	if (!newscreen)
 		return -ENOMEM;
 
-	if (vc->vc_uni_lines) {
-		new_uniscr = vc_uniscr_alloc(new_cols, new_rows);
-		if (!new_uniscr) {
-			kfree(newscreen);
-			return -ENOMEM;
+	__unsafe {
+		if (vc->vc_uni_lines) {
+			new_uniscr = vc_uniscr_alloc(new_cols, new_rows);
+			if (!new_uniscr) {
+				kfree(newscreen);
+				return -ENOMEM;
+			}
 		}
 	}
 
@@ -1705,9 +1602,11 @@ static int vc_do_resize(struct tty_struct *tty, struct vc_data *vc,
 		first_copied_row = 0;
 	end = old_origin + old_row_size * min(old_rows, new_rows);
 
-	vc_uniscr_copy_area(new_uniscr, new_cols, new_rows,
-			    vc->vc_uni_lines, rlth/2, first_copied_row,
-			    min(old_rows, new_rows));
+	__unsafe {
+		vc_uniscr_copy_area(new_uniscr, new_cols, new_rows,
+				    vc->vc_uni_lines, rlth/2, first_copied_row,
+				    min(old_rows, new_rows));
+	}
 	vc_uniscr_set(vc, new_uniscr);
 
 	update_attr(vc);
@@ -1816,8 +1715,10 @@ struct vc_data *vc_deallocate(unsigned int currcons)
 				kfree(vc->vc_saved_screen);
 				vc->vc_saved_screen = NULL;
 			}
-			vc_uniscr_free(vc->vc_saved_uni_lines);
-			vc->vc_saved_uni_lines = NULL;
+			__unsafe {
+				vc_uniscr_free(vc->vc_saved_uni_lines);
+				vc->vc_saved_uni_lines = NULL;
+			}
 			return vc;
 		}
 	}
@@ -2452,20 +2353,24 @@ static void leave_alt_screen(struct vc_data *vc)
 	 * buffer to be freed and vc_uni_lines to be lazily rebuilt
 	 * via vc_uniscr_check() when next needed.
 	 */
-	if (vc->vc_saved_uni_lines &&
-	    (vc->vc_saved_rows != vc->vc_rows ||
-	     vc->vc_saved_cols != vc->vc_cols)) {
-		u32 *__single *__safec_nullable new_uniscr =
-			vc_uniscr_alloc(vc->vc_cols, vc->vc_rows);
+	__unsafe {
+		if (vc->vc_saved_uni_lines &&
+		    (vc->vc_saved_rows != vc->vc_rows ||
+		     vc->vc_saved_cols != vc->vc_cols)) {
+			void *__single _Unchecked __safec_nullable new_uniscr =
+				vc_uniscr_alloc(vc->vc_cols, vc->vc_rows);
 
-		if (new_uniscr)
-			vc_uniscr_copy_area(new_uniscr, vc->vc_cols, vc->vc_rows,
-					    vc->vc_saved_uni_lines, cols, 0, rows);
-		vc_uniscr_free(vc->vc_saved_uni_lines);
-		vc->vc_saved_uni_lines = new_uniscr;
+			if (new_uniscr)
+				vc_uniscr_copy_area(new_uniscr, vc->vc_cols,
+						    vc->vc_rows,
+						    vc->vc_saved_uni_lines,
+						    cols, 0, rows);
+			vc_uniscr_free(vc->vc_saved_uni_lines);
+			vc->vc_saved_uni_lines = new_uniscr;
+		}
+		vc_uniscr_set(vc, vc->vc_saved_uni_lines);
+		vc->vc_saved_uni_lines = NULL;
 	}
-	vc_uniscr_set(vc, vc->vc_saved_uni_lines);
-	vc->vc_saved_uni_lines = NULL;
 	restore_cur(vc);
 	/* Update the entire screen */
 	if (con_should_update(vc))
@@ -2790,8 +2695,10 @@ static void reset_terminal(struct vc_data *vc, int do_clear)
 	if (vc->vc_saved_screen != NULL) {
 		kfree(vc->vc_saved_screen);
 		vc->vc_saved_screen = NULL;
-		vc_uniscr_free(vc->vc_saved_uni_lines);
-		vc->vc_saved_uni_lines = NULL;
+		__unsafe {
+			vc_uniscr_free(vc->vc_saved_uni_lines);
+			vc->vc_saved_uni_lines = NULL;
+		}
 		vc->vc_saved_rows = 0;
 		vc->vc_saved_cols = 0;
 	}
@@ -3960,7 +3867,7 @@ int set_console(int nr)
 	return 0;
 }
 
-struct tty_driver *__safec_nullable console_driver;
+__unsafe struct vt_console_driver_state vt_console_driver_ref;
 
 #ifdef CONFIG_VT_CONSOLE
 
@@ -4080,7 +3987,7 @@ quit:
 static struct tty_driver *__safec_nullable vt_console_device(struct console *c, int *index)
 {
 	*index = c->index ? c->index-1 : fg_console;
-	return console_driver;
+	return vt_get_console_driver();
 }
 
 static int vt_console_setup(struct console *co, char *__safec_nullable options)
@@ -4088,7 +3995,7 @@ static int vt_console_setup(struct console *co, char *__safec_nullable options)
 	return co->index >= MAX_NR_CONSOLES ? -EINVAL : 0;
 }
 
-static struct console vt_console_driver = {
+__unsafe static struct console vt_console_driver = {
 	.name		= "tty",
 	.setup		= vt_console_setup,
 	.write		= vt_console_print,
@@ -4411,9 +4318,9 @@ static int con_ldisc_ok(struct tty_struct *tty, int ldisc)
 	return ldisc == N_TTY ? 0 : -EINVAL;
 }
 
-static int default_color           = 7; /* white */
-static int default_italic_color    = 2; // green (ASCII)
-static int default_underline_color = 3; // cyan (ASCII)
+__unsafe static int default_color           = 7; /* white */
+__unsafe static int default_italic_color    = 2; // green (ASCII)
+__unsafe static int default_underline_color = 3; // cyan (ASCII)
 module_param_named(color, default_color, int, S_IRUGO | S_IWUSR);
 module_param_named(italic, default_italic_color, int, S_IRUGO | S_IWUSR);
 module_param_named(underline, default_underline_color, int, S_IRUGO | S_IWUSR);
@@ -4469,18 +4376,20 @@ static int __init con_init(void)
 	for (i = 0; i < MAX_NR_CON_DRIVER; i++) {
 		struct con_driver *con_driver = &registered_con_driver[i];
 
-		if (con_driver->con == NULL) {
-			con_driver->con = conswitchp;
-			con_driver->desc = display_desc;
-			con_driver->flag = CON_DRIVER_FLAG_INIT;
-			con_driver->first = 0;
-			con_driver->last = MAX_NR_CONSOLES - 1;
-			break;
+		__unsafe {
+			if (con_driver->con == NULL) {
+				con_driver->con = conswitchp;
+				con_driver->desc = display_desc;
+				con_driver->flag = CON_DRIVER_FLAG_INIT;
+				con_driver->first = 0;
+				con_driver->last = MAX_NR_CONSOLES - 1;
+				break;
+			}
 		}
 	}
 
 	for (i = 0; i < MAX_NR_CONSOLES; i++)
-		con_driver_map[i] = conswitchp;
+		__unsafe { vt_con_driver_map.map[i] = conswitchp; }
 
 	if (blankinterval) {
 		blank_state = blank_normal_wait;
@@ -4501,7 +4410,7 @@ static int __init con_init(void)
 	{
 		struct vc_data *__safec_nullable fg_vc = vc_cons[currcons].d;
 
-		master_display_fg = fg_vc;
+		__unsafe { vt_master_display_fg.vc = fg_vc; }
 		if (!fg_vc) {
 			console_unlock();
 			return -ENXIO;
@@ -4561,28 +4470,30 @@ static const struct tty_operations con_ops = {
 	.ldisc_ok = con_ldisc_ok,
 };
 
-static struct cdev vc0_cdev;
+__unsafe static struct cdev vc0_cdev;
 
 static ssize_t show_tty_active(struct device *dev,
 				struct device_attribute *attr, char *buf)
 {
 	return sprintf(buf, "tty%d\n", fg_console + 1);
 }
-static DEVICE_ATTR(active, S_IRUGO, show_tty_active, NULL);
+__unsafe static DEVICE_ATTR(active, S_IRUGO, show_tty_active, NULL);
 
-static struct attribute *vt_dev_attrs[] = {
-	&dev_attr_active.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} vt_dev_attrs_box = {
+	.attrs = { &dev_attr_active.attr, NULL },
 };
 
-#ifdef __SAFE_C__
 static const struct attribute_group vt_dev_group = {
-	.attrs = vt_dev_attrs,
+	.attrs_const = vt_dev_attrs_box.attrs,
 };
-__ATTRIBUTE_GROUPS(vt_dev);
-#else
-ATTRIBUTE_GROUPS(vt_dev);
-#endif
+
+__unsafe static struct {
+	const struct attribute_group *_Unchecked groups[2];
+} vt_dev_groups_box = {
+	.groups = { &vt_dev_group, NULL },
+};
 
 int __init vty_init(const struct file_operations *console_fops)
 {
@@ -4590,30 +4501,22 @@ int __init vty_init(const struct file_operations *console_fops)
 	if (cdev_add(&vc0_cdev, MKDEV(TTY_MAJOR, 0), 1) ||
 	    register_chrdev_region(MKDEV(TTY_MAJOR, 0), 1, "/dev/vc/0") < 0)
 		panic("Couldn't register /dev/tty0 driver\n");
-#ifdef __SAFE_C__
 	{
 		struct device *__safec_nullable dev;
 
 		__unsafe {
 			dev = device_create_with_groups(&tty_class, NULL,
 							MKDEV(TTY_MAJOR, 0), NULL,
-							vt_dev_groups, "tty0");
+							vt_dev_groups_box.groups,
+							"tty0");
+			if (IS_ERR(dev))
+				dev = NULL;
+			vt_tty0dev.dev = dev;
 		}
-		if (IS_ERR(dev))
-			dev = NULL;
-		tty0dev = dev;
 	}
-#else
-	tty0dev = device_create_with_groups(&tty_class, NULL,
-					    MKDEV(TTY_MAJOR, 0), NULL,
-					    vt_dev_groups, "tty0");
-	if (IS_ERR(tty0dev))
-		tty0dev = NULL;
-#endif
 
 	vcs_init();
 
-#ifdef __SAFE_C__
 	{
 		struct tty_driver *drv;
 
@@ -4636,26 +4539,8 @@ int __init vty_init(const struct file_operations *console_fops)
 		tty_set_operations(drv, &con_ops);
 		if (tty_register_driver(drv))
 			panic("Couldn't register console driver\n");
-		console_driver = drv;
+		vt_set_console_driver(drv);
 	}
-#else
-	console_driver = tty_alloc_driver(MAX_NR_CONSOLES, TTY_DRIVER_REAL_RAW |
-			TTY_DRIVER_RESET_TERMIOS);
-	if (IS_ERR(console_driver))
-		panic("Couldn't allocate console driver\n");
-
-	console_driver->name = "tty";
-	console_driver->name_base = 1;
-	console_driver->major = TTY_MAJOR;
-	console_driver->minor_start = 1;
-	console_driver->type = TTY_DRIVER_TYPE_CONSOLE;
-	console_driver->init_termios = tty_std_termios;
-	if (default_utf8)
-		console_driver->init_termios.c_iflag |= IUTF8;
-	tty_set_operations(console_driver, &con_ops);
-	if (tty_register_driver(console_driver))
-		panic("Couldn't register console driver\n");
-#endif
 	kbd_init();
 	console_map_init();
 	return 0;
@@ -4712,14 +4597,15 @@ static int do_bind_con_driver(const struct consw *csw, int first, int last,
 	for (i = first; i <= last; i++) {
 		int old_was_color;
 		struct vc_data *__safec_nullable vc = vc_cons[i].d;
-		const struct consw *old = con_driver_map[i];
+		const struct consw *__safec_nullable old;
 		const struct consw *vc_sw;
 
+		__unsafe { old = vt_con_driver_map.map[i]; }
 		if (old && old->owner)
 			module_put(old->owner);
 		if (owner)
 			__module_get(owner);
-		con_driver_map[i] = csw;
+		__unsafe { vt_con_driver_map.map[i] = csw; }
 
 		vc_sw = vc ? vc->vc_sw : NULL;
 		if (!vc || !vc_sw)
@@ -4859,10 +4745,13 @@ int do_unbind_con_driver(const struct consw *csw, int first, int last, int deflt
 	last = min(last, con_driver->last);
 
 	for (i = first; i <= last; i++) {
-		if (con_driver_map[i] == csw) {
+		bool match;
+
+		__unsafe { match = vt_con_driver_map.map[i] == csw; }
+		if (match) {
 			if (owner)
 				module_put(owner);
-			con_driver_map[i] = NULL;
+			__unsafe { vt_con_driver_map.map[i] = NULL; }
 		}
 	}
 
@@ -4922,7 +4811,10 @@ static int vt_bind(struct con_driver *con)
 		more = 0;
 
 		for (i = con->first; i <= con->last; i++) {
-			if (con_driver_map[i] == defcsw) {
+			bool match;
+
+			__unsafe { match = vt_con_driver_map.map[i] == defcsw; }
+			if (match) {
 				if (first == -1)
 					first = i;
 				last = i;
@@ -4963,7 +4855,10 @@ static int vt_unbind(struct con_driver *con)
 		more = 0;
 
 		for (i = con->first; i <= con->last; i++) {
-			if (con_driver_map[i] == csw) {
+			bool match;
+
+			__unsafe { match = vt_con_driver_map.map[i] == csw; }
+			if (match) {
 				if (first == -1)
 					first = i;
 				last = i;
@@ -5068,23 +4963,24 @@ static ssize_t show_name(struct device *dev, struct device_attribute *attr,
 
 }
 
-static DEVICE_ATTR(bind, S_IRUGO|S_IWUSR, show_bind, store_bind);
-static DEVICE_ATTR(name, S_IRUGO, show_name, NULL);
+__unsafe static DEVICE_ATTR(bind, S_IRUGO|S_IWUSR, show_bind, store_bind);
+__unsafe static DEVICE_ATTR(name, S_IRUGO, show_name, NULL);
 
-static struct attribute *con_dev_attrs[] = {
-	&dev_attr_bind.attr,
-	&dev_attr_name.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[3];
+} con_dev_attrs_box = {
+	.attrs = { &dev_attr_bind.attr, &dev_attr_name.attr, NULL },
 };
 
-#ifdef __SAFE_C__
 static const struct attribute_group con_dev_group = {
-	.attrs = con_dev_attrs,
+	.attrs_const = con_dev_attrs_box.attrs,
 };
-__ATTRIBUTE_GROUPS(con_dev);
-#else
-ATTRIBUTE_GROUPS(con_dev);
-#endif
+
+__unsafe static struct {
+	const struct attribute_group *_Unchecked groups[2];
+} con_dev_groups_box = {
+	.groups = { &con_dev_group, NULL },
+};
 
 static int vtconsole_init_device(struct con_driver *con)
 {
@@ -5113,7 +5009,10 @@ int con_is_bound(const struct consw *csw)
 	WARN_CONSOLE_UNLOCKED();
 
 	for (i = 0; i < MAX_NR_CONSOLES; i++) {
-		if (con_driver_map[i] == csw) {
+		bool match;
+
+		__unsafe { match = vt_con_driver_map.map[i] == csw; }
+		if (match) {
 			bound = 1;
 			break;
 		}
@@ -5241,32 +5140,25 @@ static int do_register_con_driver(const struct consw *csw, int first, int last)
 	if (retval || !con_driver)
 		goto err;
 
-#ifdef __SAFE_C__
 	{
 		struct device *__safec_nullable dev;
 
 		__unsafe {
 			dev = device_create_with_groups(&vtconsole_class, NULL,
 							MKDEV(0, con_driver->node),
-							con_driver, con_dev_groups,
+							con_driver,
+							con_dev_groups_box.groups,
 							"vtcon%i", con_driver->node);
+			if (IS_ERR(dev)) {
+				pr_warn("Unable to create device for %s; errno = %ld\n",
+					con_driver->desc ? con_driver->desc : "",
+					PTR_ERR(dev));
+				con_driver->dev = NULL;
+			} else {
+				con_driver->dev = dev;
+				vtconsole_init_device(con_driver);
+			}
 		}
-		con_driver->dev = dev;
-	}
-#else
-	con_driver->dev =
-		device_create_with_groups(&vtconsole_class, NULL,
-					  MKDEV(0, con_driver->node),
-					  con_driver, con_dev_groups,
-					  "vtcon%i", con_driver->node);
-#endif
-	if (IS_ERR(con_driver->dev)) {
-		pr_warn("Unable to create device for %s; errno = %ld\n",
-			con_driver->desc ? con_driver->desc : "",
-			PTR_ERR(con_driver->dev));
-		con_driver->dev = NULL;
-	} else {
-		vtconsole_init_device(con_driver);
 	}
 
 err:
@@ -5406,34 +5298,24 @@ static int __init vtconsole_class_init(void)
 		struct con_driver *con = &registered_con_driver[i];
 
 		if (con->con && !con->dev) {
-#ifdef __SAFE_C__
-			{
-				struct device *__safec_nullable dev;
+			struct device *__safec_nullable dev;
 
-				__unsafe {
-					dev = device_create_with_groups(&vtconsole_class,
-									NULL,
-									MKDEV(0, con->node),
-									con, con_dev_groups,
-									"vtcon%i", con->node);
+			__unsafe {
+				dev = device_create_with_groups(&vtconsole_class,
+								NULL,
+								MKDEV(0, con->node),
+								con,
+								con_dev_groups_box.groups,
+								"vtcon%i", con->node);
+				if (IS_ERR(dev)) {
+					pr_warn("Unable to create device for %s; errno = %ld\n",
+						con->desc ? con->desc : "",
+						PTR_ERR(dev));
+					con->dev = NULL;
+				} else {
+					con->dev = dev;
+					vtconsole_init_device(con);
 				}
-				con->dev = dev;
-			}
-#else
-			con->dev =
-				device_create_with_groups(&vtconsole_class, NULL,
-							  MKDEV(0, con->node),
-							  con, con_dev_groups,
-							  "vtcon%i", con->node);
-#endif
-
-			if (IS_ERR(con->dev)) {
-				pr_warn("Unable to create device for %s; errno = %ld\n",
-					con->desc ? con->desc : "",
-					PTR_ERR(con->dev));
-				con->dev = NULL;
-			} else {
-				vtconsole_init_device(con);
 			}
 		}
 	}
@@ -5944,17 +5826,12 @@ EXPORT_SYMBOL_GPL(screen_glyph);
 
 u32 screen_glyph_unicode(const struct vc_data *vc, int n)
 {
-	if (vc->vc_uni_lines) {
-#ifdef __SAFE_C__
-		u32 *__single *__bidi_indexable uni_lines =
-			vt_uniscr_rows(vc->vc_uni_lines, vc->vc_rows);
+	void *__single _Unchecked __safec_nullable uni;
 
-		return vt_uniscr_row(uni_lines[n / vc->vc_cols],
+	__unsafe { uni = vc->vc_uni_lines; }
+	if (uni)
+		return vt_uniscr_row(uni, n / vc->vc_cols,
 				     vc->vc_cols)[n % vc->vc_cols];
-#else
-		return vc->vc_uni_lines[n / vc->vc_cols][n % vc->vc_cols];
-#endif
-	}
 
 	return inverse_translate(vc, screen_glyph(vc, n * 2), true);
 }

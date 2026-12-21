@@ -33,23 +33,25 @@
 #define SENTINEL_VMA_GATE	-2
 
 #ifdef __SAFE_C__
-static inline struct page *__tm_page_next(struct page *page)
+__unsafe static inline struct page *__tm_page_next(struct page *page)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct page *,
-			(unsigned long)page + sizeof(*page));
-	}
+	return __unsafe_forge_single(struct page *,
+		(unsigned long)page + sizeof(*page));
 }
 
-static inline pte_t *__tm_pte_next(pte_t *pte)
+__unsafe static inline pte_t *__tm_pte_next(pte_t *pte)
 {
-	__unsafe {
-		return __unsafe_forge_single(pte_t *,
-			(unsigned long)pte + sizeof(*pte));
-	}
+	return __unsafe_forge_single(pte_t *,
+		(unsigned long)pte + sizeof(*pte));
 }
 
-__unsafe static inline void __user *__tm_u64_to_user_ptr(u64 addr)
+__unsafe static inline pte_t *__tm_pte_prev(pte_t *pte)
+{
+	return __unsafe_forge_single(pte_t *,
+		(unsigned long)pte - sizeof(*pte));
+}
+
+__unsafe static inline void __user *_Static __tm_u64_to_user_ptr(u64 addr)
 {
 	return __unsafe_forge_single(void __user *, u64_to_user_ptr(addr));
 }
@@ -64,8 +66,449 @@ static inline pte_t *__tm_pte_next(pte_t *pte)
 	return pte + 1;
 }
 
+static inline pte_t *__tm_pte_prev(pte_t *pte)
+{
+	return pte - 1;
+}
+
 #define __tm_u64_to_user_ptr(addr) u64_to_user_ptr(addr)
 #endif
+
+static __always_inline struct mm_struct *__safec_nullable
+tm_ctx_mm(const struct proc_maps_locking_ctx *ctx)
+{
+	__unsafe { return ctx->mm; }
+}
+
+static __always_inline void
+tm_set_ctx_vma(struct proc_maps_locking_ctx *ctx,
+	       struct vm_area_struct *__safec_nullable vma)
+{
+	__unsafe { ctx->locked_vma = vma; }
+}
+
+static __always_inline void
+tm_unlock_ctx_vma(struct proc_maps_locking_ctx *ctx)
+{
+	__unsafe {
+		if (ctx->locked_vma) {
+			vma_end_read(ctx->locked_vma);
+			ctx->locked_vma = NULL;
+		}
+	}
+}
+
+static __always_inline void
+tm_reset_lock_ctx(struct proc_maps_locking_ctx *ctx)
+{
+	__unsafe {
+		ctx->locked_vma = NULL;
+		ctx->mmap_locked = false;
+	}
+}
+
+static __always_inline void
+tm_reacquire_rcu_iter(struct proc_maps_private *priv)
+{
+	__unsafe {
+		rcu_read_lock();
+		vma_iter_set(&priv->iter, priv->lock_ctx.locked_vma->vm_end);
+	}
+}
+
+__unsafe static __always_inline struct proc_maps_private *
+tm_seq_priv(const struct seq_file *m)
+{
+	return m->private;
+}
+
+__unsafe static __always_inline struct proc_maps_private *
+tm_file_seq_priv(const struct file *file)
+{
+	struct seq_file *__single seq = file->private_data;
+
+	return seq->private;
+}
+
+__unsafe static __always_inline struct proc_maps_private *__safec_nullable
+tm_seq_open_priv(struct file *file, const struct seq_operations *ops, int psize)
+{
+	return __seq_open_private(file, ops, psize);
+}
+
+__unsafe static __always_inline struct mm_struct *__safec_nullable
+tm_file_mm(const struct file *file)
+{
+	return file->private_data;
+}
+
+__unsafe static __always_inline void
+tm_set_file_mm(struct file *file, struct mm_struct *mm)
+{
+	file->private_data = mm;
+}
+
+__unsafe static __always_inline struct inode *
+tm_file_inode(const struct file *file)
+{
+	return file_inode(file);
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+tm_priv_get_task(struct proc_maps_private *priv)
+{
+	struct task_struct *t = get_proc_task(priv->inode);
+
+	priv->task = t;
+	return t;
+}
+
+static __always_inline struct task_struct *__safec_nullable
+tm_priv_task(const struct proc_maps_private *priv)
+{
+	__unsafe { return priv->task; }
+}
+
+static __always_inline void
+tm_priv_put_task(struct proc_maps_private *priv)
+{
+	__unsafe {
+		if (priv->task) {
+			put_task_struct(priv->task);
+			priv->task = NULL;
+		}
+	}
+}
+
+__unsafe static __always_inline struct proc_maps_private *_Owned __safec_nullable
+tm_alloc_maps_priv(void)
+{
+	return kzalloc_obj(struct proc_maps_private, GFP_KERNEL_ACCOUNT);
+}
+
+__unsafe static __always_inline void
+tm_free_maps_priv(struct proc_maps_private *_Owned __safec_nullable priv)
+{
+	kfree(priv);
+}
+
+__unsafe static __always_inline void
+tm_handoff_maps_priv(struct proc_maps_private *_Owned priv)
+{
+}
+
+__unsafe static __always_inline void
+tm_free_maps_priv_borrow(struct proc_maps_private *priv)
+{
+	kfree(priv);
+}
+
+__unsafe static __always_inline int
+tm_single_open_priv(struct file *file, int (*show)(struct seq_file *, void *),
+		    struct proc_maps_private *priv)
+{
+	return single_open(file, show, priv);
+}
+
+static __always_inline struct mm_struct *__safec_nullable
+tm_proc_mem_open(struct inode *inode, unsigned int mode)
+{
+	__unsafe { return proc_mem_open(inode, mode); }
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+tm_get_proc_task(struct inode *inode)
+{
+	return get_proc_task(inode);
+}
+
+__unsafe static __always_inline bool
+tm_vma_is_err(const struct vm_area_struct *__safec_nullable vma)
+{
+	return IS_ERR(vma);
+}
+
+__unsafe static __always_inline long
+tm_vma_err(const struct vm_area_struct *__safec_nullable vma)
+{
+	return PTR_ERR(vma);
+}
+
+__unsafe static __always_inline bool
+tm_mm_is_err(const struct mm_struct *__safec_nullable mm)
+{
+	return IS_ERR(mm);
+}
+
+__unsafe static __always_inline long
+tm_mm_err(const struct mm_struct *__safec_nullable mm)
+{
+	return PTR_ERR(mm);
+}
+
+struct tm_ptl_box {
+	spinlock_t *_Unchecked __safec_nullable ptl;
+};
+
+__unsafe static __always_inline pte_t *__single __safec_nullable
+tm_pte_offset_map_lock(pmd_t *pmd, struct mm_struct *mm, unsigned long addr,
+		       struct tm_ptl_box *box)
+{
+	spinlock_t *__single ptl = NULL;
+	pte_t *__single __safec_nullable pte = pte_offset_map_lock(mm, pmd, addr, &ptl);
+
+	if (pte)
+		box->ptl = ptl;
+	return pte;
+}
+
+static __always_inline void
+tm_pte_unmap_unlock(pte_t *pte, struct tm_ptl_box *box)
+{
+	__unsafe { pte_unmap_unlock(pte, box->ptl); }
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+tm_err_vma(const struct proc_maps_locking_ctx *anchor, long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline void *_Static
+tm_err_void(long err)
+{
+	return ERR_PTR(err);
+}
+
+static __always_inline void *_Static tm_null_void(void)
+{
+	__unsafe { return NULL; }
+}
+
+__unsafe static __always_inline void *_Static
+tm_gate_vma_void(struct mm_struct *mm)
+{
+	return get_gate_vma(mm);
+}
+
+__unsafe static __always_inline void *_Static
+tm_vma_to_void(struct vm_area_struct *vma)
+{
+	return vma;
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+tm_vma_from_void(void *v)
+{
+	return v;
+}
+
+static __always_inline struct mm_struct *__safec_nullable
+tm_vma_mm(const struct vm_area_struct *vma)
+{
+	__unsafe { return vma->vm_mm; }
+}
+
+static __always_inline struct file *__safec_nullable
+tm_vma_file(const struct vm_area_struct *vma)
+{
+	__unsafe { return vma->vm_file; }
+}
+
+__unsafe static __always_inline bool
+tm_vma_shmem_mapping(const struct vm_area_struct *vma)
+{
+	return vma->vm_file && shmem_mapping(vma->vm_file->f_mapping);
+}
+
+__unsafe static __always_inline const struct path *
+tm_vma_user_path(const struct vm_area_struct *vma)
+{
+	return file_user_path(vma->vm_file);
+}
+
+__unsafe static __always_inline struct file *_Owned __safec_nullable
+tm_vma_get_file(const struct vm_area_struct *vma)
+{
+	return vma->vm_file ? get_file(vma->vm_file) : NULL;
+}
+
+__unsafe static __always_inline void
+tm_put_file(struct file *_Owned __safec_nullable f)
+{
+	if (f)
+		fput(f);
+}
+
+__unsafe static __always_inline const struct inode *
+tm_vma_user_inode(const struct vm_area_struct *vma)
+{
+	return file_user_inode(vma->vm_file);
+}
+
+__unsafe static __always_inline dev_t tm_inode_sdev(const struct inode *inode)
+{
+	return inode->i_sb->s_dev;
+}
+
+__unsafe static __always_inline unsigned long
+tm_vma_kernel_pagesize(struct vm_area_struct *vma)
+{
+	return vma_kernel_pagesize(vma);
+}
+
+static __always_inline unsigned long
+tm_vma_mmu_pagesize(struct vm_area_struct *vma)
+{
+	__unsafe { return vma_mmu_pagesize(vma); }
+}
+
+__unsafe static __always_inline void
+tm_seq_print_smap_tail(struct seq_file *m, struct vm_area_struct *vma)
+{
+	seq_printf(m, "THPeligible:    %8u\n",
+		   !!thp_vma_allowable_orders(vma, vma->vm_flags, TVA_SMAPS,
+					      THP_ORDERS_ALL));
+
+	if (arch_pkeys_enabled())
+		seq_printf(m, "ProtectionKey:  %8u\n", vma_pkey(vma));
+}
+
+static __always_inline struct mm_struct *__safec_nullable
+tm_walk_mm(const struct mm_walk *walk)
+{
+	__unsafe { return walk->mm; }
+}
+
+static __always_inline struct vm_area_struct *__safec_nullable
+tm_walk_vma(const struct mm_walk *walk)
+{
+	__unsafe { return walk->vma; }
+}
+
+__unsafe static __always_inline struct mem_size_stats *
+tm_walk_mss(const struct mm_walk *walk)
+{
+	return walk->private;
+}
+
+__unsafe static __always_inline struct clear_refs_private *
+tm_walk_cp(const struct mm_walk *walk)
+{
+	return walk->private;
+}
+
+__unsafe static __always_inline struct pagemapread *
+tm_walk_pm(const struct mm_walk *walk)
+{
+	return walk->private;
+}
+
+__unsafe static __always_inline struct pagemap_scan_private *
+tm_walk_ps(const struct mm_walk *walk)
+{
+	return walk->private;
+}
+
+static __always_inline bool
+tm_walk_has_pte_hole(const struct mm_walk *walk)
+{
+	__unsafe { return !!walk->ops->pte_hole; }
+}
+
+static __always_inline struct anon_vma_name *__safec_nullable
+tm_anon_vma_name(struct vm_area_struct *vma)
+{
+	__unsafe { return vma->vm_mm ? anon_vma_name(vma) : NULL; }
+}
+
+__unsafe static __always_inline const struct path *
+tm_file_user_path(struct file *f)
+{
+	return file_user_path(f);
+}
+
+__unsafe static __always_inline const struct inode *
+tm_file_user_inode(struct file *f)
+{
+	return file_user_inode(f);
+}
+
+__unsafe static __always_inline void
+tm_seq_setwidth(struct seq_file *m, unsigned int width)
+{
+	seq_setwidth(m, width);
+}
+
+static __always_inline void
+tm_seq_put_hex_ll0(struct seq_file *m, unsigned long long val)
+{
+	__unsafe { seq_put_hex_ll(m, NULL, val, 8); }
+}
+
+__unsafe static __always_inline void
+tm_seq_printf_flag(struct seq_file *m, char c0, char c1)
+{
+	char flag[3] = { c0, c1, '\0' };
+
+	seq_printf(m, "%s ", flag);
+}
+
+__unsafe static __always_inline bool tm_fatal_signal_pending(void)
+{
+	return fatal_signal_pending(current);
+}
+
+__unsafe static __always_inline bool
+tm_access_ok_u(unsigned long addr, unsigned long len)
+{
+#ifdef __SAFE_C__
+	return access_ok(__unsafe_forge_single(const void __user *, addr), len);
+#else
+	return access_ok((const void __user *)addr, len);
+#endif
+}
+
+static __always_inline unsigned long
+tm_copy_from_user_u(void *dst, const void __user *src, unsigned long len)
+{
+	__unsafe { return copy_from_user(dst, src, len); }
+}
+
+__unsafe static __always_inline int
+tm_copy_pm_scan_arg(struct pm_scan_arg *arg, unsigned long uarg)
+{
+#ifdef __SAFE_C__
+	if (copy_from_user(arg,
+			   __unsafe_forge_single(const void __user *, uarg),
+			   sizeof(*arg)))
+		return -EFAULT;
+#else
+	if (copy_from_user(arg, (const void __user *)uarg, sizeof(*arg)))
+		return -EFAULT;
+#endif
+	return 0;
+}
+
+__unsafe static __always_inline int
+tm_parse_clear_refs_arg(const char __user *ubuf, size_t count, int *itype)
+{
+	char buffer[PROC_NUMBUF] = {};
+
+#ifdef __SAFE_C__
+	if (copy_from_user(buffer,
+			   __unsafe_forge_single(const void __user *, ubuf),
+			   count))
+		return -EFAULT;
+	return kstrtoint(__unsafe_forge_null_terminated(const char *,
+							strstrip(buffer)),
+			 10, itype);
+#else
+	if (copy_from_user(buffer, ubuf, count))
+		return -EFAULT;
+	return kstrtoint(strstrip(buffer), 10, itype);
+#endif
+}
 
 #define SEQ_PUT_DEC(str, val) \
 		seq_put_decimal_ull_width(m, str, (val) << (PAGE_SHIFT-10), 8)
@@ -167,30 +610,21 @@ static void release_task_mempolicy(struct proc_maps_private *priv)
 
 static void unlock_ctx_mm(struct proc_maps_locking_ctx *lock_ctx)
 {
-	mmap_read_unlock(lock_ctx->mm);
+	struct mm_struct *__safec_nullable mm = tm_ctx_mm(lock_ctx);
+
+	if (mm)
+		mmap_read_unlock(mm);
 	lock_ctx->mmap_locked = false;
 }
 
 static void unlock_ctx_vma(struct proc_maps_locking_ctx *lock_ctx)
 {
-	if (lock_ctx->locked_vma) {
-		vma_end_read(lock_ctx->locked_vma);
-#ifdef __SAFE_C__
-		__unsafe { lock_ctx->locked_vma = 0; }
-#else
-		lock_ctx->locked_vma = NULL;
-#endif
-	}
+	tm_unlock_ctx_vma(lock_ctx);
 }
 
 static void reset_lock_ctx(struct proc_maps_locking_ctx *lock_ctx)
 {
-#ifdef __SAFE_C__
-	__unsafe { lock_ctx->locked_vma = 0; }
-#else
-	lock_ctx->locked_vma = NULL;
-#endif
-	lock_ctx->mmap_locked = false;
+	tm_reset_lock_ctx(lock_ctx);
 }
 
 static struct vm_area_struct *__safec_nullable get_next_vma(struct proc_maps_private *priv,
@@ -204,8 +638,8 @@ static struct vm_area_struct *__safec_nullable get_next_vma(struct proc_maps_pri
 
 	unlock_ctx_vma(lock_ctx);
 	vma = lock_next_vma(&priv->rvmi, last_pos);
-	if (vma && !IS_ERR(vma))
-		lock_ctx->locked_vma = vma;
+	if (vma && !tm_vma_is_err(vma))
+		tm_set_ctx_vma(lock_ctx, vma);
 
 	return vma;
 }
@@ -214,12 +648,15 @@ static bool fallback_to_mmap_lock(struct proc_maps_private *priv,
 		loff_t pos)
 {
 	struct proc_maps_locking_ctx *lock_ctx = &priv->lock_ctx;
+	struct mm_struct *__safec_nullable mm;
 
 	if (lock_ctx->mmap_locked)
 		return false;
 
 	rcu_read_unlock();
-	mmap_read_lock(lock_ctx->mm);
+	mm = tm_ctx_mm(lock_ctx);
+	if (mm)
+		mmap_read_lock(mm);
 	/* Reinitialize the iterator after taking mmap_lock */
 	vma_iter_set(&priv->iter, pos);
 	lock_ctx->mmap_locked = true;
@@ -241,32 +678,25 @@ static void reacquire_rcu(struct proc_maps_private *priv)
 	if (priv->lock_ctx.mmap_locked)
 		return;
 
-	rcu_read_lock();
-	/* Reinitialize the iterator. */
-	vma_iter_set(&priv->iter, priv->lock_ctx.locked_vma->vm_end);
+	tm_reacquire_rcu_iter(priv);
 }
 #endif
 
 static struct vm_area_struct *__safec_nullable proc_get_vma(struct seq_file *m, loff_t *ppos)
 {
-#ifdef __SAFE_C__
-	struct proc_maps_private *__single priv;
+	struct proc_maps_private *priv = tm_seq_priv(m);
 	struct vm_area_struct *__safec_nullable vma;
-
-	__unsafe { priv = m->private; }
-#else
-	struct proc_maps_private *priv = m->private;
-	struct vm_area_struct *vma;
-#endif
 
 retry:
 	vma = get_next_vma(priv, *ppos);
 	/* EINTR of EAGAIN is possible */
-	if (IS_ERR(vma)) {
-		if (PTR_ERR(vma) == -EAGAIN && fallback_to_mmap_lock(priv, *ppos))
+	if (tm_vma_is_err(vma)) {
+		long err = tm_vma_err(vma);
+
+		if (err == -EAGAIN && fallback_to_mmap_lock(priv, *ppos))
 			goto retry;
 
-		return vma;
+		return tm_err_vma(&priv->lock_ctx, err);
 	}
 
 	/* Store previous position to be able to restart if needed */
@@ -285,45 +715,31 @@ retry:
 
 static void *m_start(struct seq_file *m, loff_t *ppos)
 {
-#ifdef __SAFE_C__
-	struct proc_maps_private *__single priv;
+	struct proc_maps_private *priv = tm_seq_priv(m);
 	struct vm_area_struct *__safec_nullable vma;
-
-	__unsafe { priv = m->private; }
-#else
-	struct proc_maps_private *priv = m->private;
-	struct vm_area_struct *vma;
-#endif
 	struct proc_maps_locking_ctx *lock_ctx;
 	loff_t last_addr = *ppos;
-	struct mm_struct *mm;
+	struct mm_struct *__safec_nullable mm;
 
 	/* See m_next(). Zero at the start or after lseek. */
-	if (last_addr == SENTINEL_VMA_END) {
-		__unsafe { return NULL; }
-	}
+	if (last_addr == SENTINEL_VMA_END)
+		return tm_null_void();
 
-	priv->task = get_proc_task(priv->inode);
-	if (!priv->task)
-		return ERR_PTR(-ESRCH);
+	if (!tm_priv_get_task(priv))
+		return tm_err_void(-ESRCH);
 
 	lock_ctx = &priv->lock_ctx;
-	mm = lock_ctx->mm;
+	mm = tm_ctx_mm(lock_ctx);
 	if (!mm || !mmget_not_zero(mm)) {
-		put_task_struct(priv->task);
-#ifdef __SAFE_C__
-		__unsafe {
-			priv->task = 0;
-			return NULL;
-		}
-#else
-		priv->task = NULL;
-		return NULL;
-#endif
+		tm_priv_put_task(priv);
+		return tm_null_void();
 	}
 
 	rcu_read_lock();
 	reset_lock_ctx(lock_ctx);
+	mm = tm_ctx_mm(lock_ctx);
+	if (!mm)
+		return tm_null_void();
 	/*
 	 * Reset current position if last_addr was set before
 	 * and it's not a sentinel.
@@ -337,58 +753,50 @@ static void *m_start(struct seq_file *m, loff_t *ppos)
 	 * position to SENTINEL_VMA_GATE, m_start() will get that sentinel and
 	 * should return gate_vma without calling proc_get_vma().
 	 */
-	if (last_addr == SENTINEL_VMA_GATE) {
-		__unsafe { return get_gate_vma(mm); }
-	}
+	lock_ctx = &priv->lock_ctx;
+	mm = tm_ctx_mm(lock_ctx);
+	if (!mm)
+		return tm_null_void();
+	if (last_addr == SENTINEL_VMA_GATE)
+		return tm_gate_vma_void(mm);
 
 	vma = proc_get_vma(m, ppos);
-	if (vma) {
-		__unsafe { return vma; }
-	}
+	if (vma)
+		return tm_vma_to_void(vma);
 
 	/* Return gate VMA at the end */
 	*ppos = SENTINEL_VMA_GATE;
-	__unsafe { return get_gate_vma(mm); }
+	priv = tm_seq_priv(m);
+	mm = tm_ctx_mm(&priv->lock_ctx);
+	return mm ? tm_gate_vma_void(mm) : tm_null_void();
 }
 
 static void *m_next(struct seq_file *m, void *v, loff_t *ppos)
 {
-#ifdef __SAFE_C__
-	struct proc_maps_private *__single priv;
+	struct proc_maps_private *priv = tm_seq_priv(m);
 	struct vm_area_struct *__safec_nullable vma;
-
-	__unsafe { priv = m->private; }
-#else
-	struct proc_maps_private *priv = m->private;
-	struct vm_area_struct *vma;
-#endif
+	struct mm_struct *__safec_nullable mm;
 
 	if (*ppos == SENTINEL_VMA_GATE) {
 		*ppos = SENTINEL_VMA_END;
-		__unsafe { return NULL; }
+		return tm_null_void();
 	}
 	vma = proc_get_vma(m, ppos);
-	if (vma) {
-		__unsafe { return vma; }
-	}
+	if (vma)
+		return tm_vma_to_void(vma);
 
 	/* Return gate VMA at the end */
 	*ppos = SENTINEL_VMA_GATE;
-	__unsafe { return get_gate_vma(priv->lock_ctx.mm); }
+	mm = tm_ctx_mm(&priv->lock_ctx);
+	return mm ? tm_gate_vma_void(mm) : tm_null_void();
 }
 
 static void m_stop(struct seq_file *m, void *v)
 {
-#ifdef __SAFE_C__
-	struct proc_maps_private *__single priv;
+	struct proc_maps_private *priv = tm_seq_priv(m);
+	struct mm_struct *__safec_nullable mm;
 
-	__unsafe { priv = m->private; }
-#else
-	struct proc_maps_private *priv = m->private;
-#endif
-	struct mm_struct *mm = priv->lock_ctx.mm;
-
-	if (!priv->task)
+	if (!tm_priv_task(priv))
 		return;
 
 	release_task_mempolicy(priv);
@@ -398,34 +806,36 @@ static void m_stop(struct seq_file *m, void *v)
 		unlock_ctx_vma(&priv->lock_ctx);
 		rcu_read_unlock();
 	}
-	mmput(mm);
-	put_task_struct(priv->task);
-#ifdef __SAFE_C__
-	__unsafe { priv->task = 0; }
-#else
-	priv->task = NULL;
-#endif
+	mm = tm_ctx_mm(&priv->lock_ctx);
+	if (mm)
+		mmput(mm);
+	tm_priv_put_task(priv);
+}
+
+__unsafe static __always_inline int
+tm_open_ctx_mm(struct proc_maps_private *priv, struct inode *inode)
+{
+	struct mm_struct *mm = proc_mem_open(inode, PTRACE_MODE_READ);
+
+	priv->inode = inode;
+	priv->lock_ctx.mm = mm;
+	if (IS_ERR(mm))
+		return PTR_ERR(mm);
+	return 0;
 }
 
 static int proc_maps_open(struct inode *inode, struct file *file,
 			const struct seq_operations *ops, int psize)
 {
-#ifdef __SAFE_C__
-	struct proc_maps_private *__single priv;
+	struct proc_maps_private *__safec_nullable priv;
+	int err;
 
-	__unsafe { priv = __seq_open_private(file, ops, psize); }
-#else
-	struct proc_maps_private *priv = __seq_open_private(file, ops, psize);
-#endif
-
+	priv = tm_seq_open_priv(file, ops, psize);
 	if (!priv)
 		return -ENOMEM;
 
-	priv->inode = inode;
-	priv->lock_ctx.mm = proc_mem_open(inode, PTRACE_MODE_READ);
-	if (IS_ERR(priv->lock_ctx.mm)) {
-		int err = PTR_ERR(priv->lock_ctx.mm);
-
+	err = tm_open_ctx_mm(priv, inode);
+	if (err) {
 		seq_release_private(inode, file);
 		return err;
 	}
@@ -435,21 +845,11 @@ static int proc_maps_open(struct inode *inode, struct file *file,
 
 static int proc_map_release(struct inode *inode, struct file *file)
 {
-#ifdef __SAFE_C__
-	struct seq_file *__single seq;
-	struct proc_maps_private *__single priv;
+	struct proc_maps_private *priv = tm_file_seq_priv(file);
+	struct mm_struct *__safec_nullable mm = tm_ctx_mm(&priv->lock_ctx);
 
-	__unsafe {
-		seq = file->private_data;
-		priv = seq->private;
-	}
-#else
-	struct seq_file *seq = file->private_data;
-	struct proc_maps_private *priv = seq->private;
-#endif
-
-	if (priv->lock_ctx.mm)
-		mmdrop(priv->lock_ctx.mm);
+	if (mm)
+		mmdrop(mm);
 
 	return seq_release_private(inode, file);
 }
@@ -461,30 +861,123 @@ static int do_maps_open(struct inode *inode, struct file *file,
 				sizeof(struct proc_maps_private));
 }
 
+struct vma_name_out {
+	const struct path *_Unchecked __safec_nullable path;
+	const char *__null_terminated _Unchecked __safec_nullable name;
+	const char *__null_terminated _Unchecked __safec_nullable name_fmt;
+};
+
+static __always_inline char *_Owned __safec_nullable
+tm_alloc_name_buf(size_t sz)
+{
+	return kmalloc(sz, GFP_KERNEL);
+}
+
+__unsafe static __always_inline void
+tm_free_name_buf(char *_Owned __safec_nullable buf)
+{
+	kfree(buf);
+}
+
+static __always_inline int
+tm_format_vma_name(const struct vma_name_out *vn, char *name_buf,
+		   size_t name_buf_sz, size_t *name_off, size_t *name_sz)
+{
+	__unsafe {
+		if (vn->path) {
+			char *dname = d_path(vn->path, name_buf, name_buf_sz);
+
+			if (IS_ERR(dname))
+				return PTR_ERR(dname);
+			*name_off = (unsigned long)dname - (unsigned long)name_buf;
+			*name_sz = (unsigned long)name_buf + name_buf_sz -
+				   (unsigned long)dname;
+			return 0;
+		}
+		*name_off = 0;
+		*name_sz = 1 + snprintf(name_buf, name_buf_sz,
+					vn->name_fmt ?: "%s", vn->name);
+		return 0;
+	}
+}
+
+__unsafe static __always_inline bool
+tm_copy_vma_name_to_user(__u64 addr, const char *__safec_noescape buf,
+			 size_t off, size_t sz)
+{
 #ifdef __SAFE_C__
-static void get_vma_name(struct vm_area_struct *vma,
-			 const struct path *__single __safec_nullable *path,
-			 const char *__null_terminated __safec_nullable *name,
-			 const char *__null_terminated __safec_nullable *name_fmt)
-{
-	struct anon_vma_name *__safec_nullable anon_name =
-		vma->vm_mm ? anon_vma_name(vma) : 0;
-
-	*name = NULL;
-	*path = NULL;
-	*name_fmt = NULL;
+	return copy_to_user(__tm_u64_to_user_ptr(addr),
+			    __unsafe_forge_single(const void *,
+						  (unsigned long)buf + off),
+			    sz) != 0;
 #else
-static void get_vma_name(struct vm_area_struct *vma,
-			 const struct path **path,
-			 const char **name,
-			 const char **name_fmt)
-{
-	struct anon_vma_name *anon_name = vma->vm_mm ? anon_vma_name(vma) : NULL;
-
-	*name = NULL;
-	*path = NULL;
-	*name_fmt = NULL;
+	return copy_to_user(__tm_u64_to_user_ptr(addr), buf + off, sz) != 0;
 #endif
+}
+
+__unsafe static __always_inline bool
+tm_copy_build_id_to_user(__u64 addr, const char *__safec_noescape buf,
+			 size_t sz)
+{
+#ifdef __SAFE_C__
+	return copy_to_user(__tm_u64_to_user_ptr(addr),
+			    __unsafe_forge_single(const void *, buf),
+			    sz) != 0;
+#else
+	return copy_to_user(__tm_u64_to_user_ptr(addr), buf, sz) != 0;
+#endif
+}
+
+static __always_inline bool
+tm_copy_karg_to_user(void __user *uarg, const struct procmap_query *karg,
+		     size_t sz)
+{
+	__unsafe { return copy_to_user(uarg, karg, sz) != 0; }
+}
+
+static __always_inline void
+tm_set_anon_vma_name(struct vma_name_out *out, const char *fmt,
+		     struct anon_vma_name *anon_name)
+{
+	__unsafe {
+		out->name_fmt = fmt;
+		out->name = anon_name->name;
+	}
+}
+
+__unsafe static __always_inline void
+tm_print_vma_name(struct seq_file *m, const struct vma_name_out *vn)
+{
+	if (vn->path) {
+		seq_pad(m, ' ');
+		seq_path(m, vn->path, "\n");
+	} else if (vn->name_fmt) {
+		seq_pad(m, ' ');
+		seq_printf(m, vn->name_fmt, vn->name);
+	} else if (vn->name) {
+		seq_pad(m, ' ');
+		seq_puts(m, vn->name);
+	}
+}
+
+__unsafe static __always_inline bool
+tm_set_vma_ops_name(struct vm_area_struct *vma, struct vma_name_out *out)
+{
+	if (vma->vm_ops && vma->vm_ops->name) {
+		out->name = vma->vm_ops->name(vma);
+		if (out->name)
+			return true;
+	}
+	return false;
+}
+
+static void get_vma_name(struct vm_area_struct *vma, struct vma_name_out *out)
+{
+	struct anon_vma_name *__safec_nullable anon_name = tm_anon_vma_name(vma);
+
+	out->name = NULL;
+	out->path = NULL;
+	out->name_fmt = NULL;
 
 	/*
 	 * Print the dentry name for named mappings, and a
@@ -495,49 +988,38 @@ static void get_vma_name(struct vm_area_struct *vma,
 		 * If user named this anon shared memory via
 		 * prctl(PR_SET_VMA ..., use the provided name.
 		 */
-		if (anon_name) {
-			*name_fmt = "[anon_shmem:%s]";
-			__unsafe {
-				*name = __unsafe_forge_null_terminated(const char *,
-								       anon_name->name);
-			}
-		} else {
-			*path = file_user_path(vma->vm_file);
-		}
+		if (anon_name)
+			tm_set_anon_vma_name(out, "[anon_shmem:%s]", anon_name);
+		else
+			out->path = tm_vma_user_path(vma);
 		return;
 	}
 
-	if (vma->vm_ops && vma->vm_ops->name) {
-		*name = vma->vm_ops->name(vma);
-		if (*name)
-			return;
-	}
-
-	*name = arch_vma_name(vma);
-	if (*name)
+	if (tm_set_vma_ops_name(vma, out))
 		return;
 
-	if (!vma->vm_mm) {
-		*name = "[vdso]";
+	out->name = arch_vma_name(vma);
+	if (out->name)
+		return;
+
+	if (!tm_vma_mm(vma)) {
+		out->name = "[vdso]";
 		return;
 	}
 
 	if (vma_is_initial_heap(vma)) {
-		*name = "[heap]";
+		out->name = "[heap]";
 		return;
 	}
 
 	if (vma_is_initial_stack(vma)) {
-		*name = "[stack]";
+		out->name = "[stack]";
 		return;
 	}
 
+	anon_name = tm_anon_vma_name(vma);
 	if (anon_name) {
-		*name_fmt = "[anon:%s]";
-		__unsafe {
-			*name = __unsafe_forge_null_terminated(const char *,
-							       anon_name->name);
-		}
+		tm_set_anon_vma_name(out, "[anon:%s]", anon_name);
 		return;
 	}
 }
@@ -547,8 +1029,8 @@ static void show_vma_header_prefix(struct seq_file *m,
 				   vm_flags_t flags, unsigned long long pgoff,
 				   dev_t dev, u64 ino)
 {
-	seq_setwidth(m, 25 + sizeof(void *) * 6 - 1);
-	__unsafe { seq_put_hex_ll(m, NULL, start, 8); }
+	tm_seq_setwidth(m, 25 + sizeof(void *) * 6 - 1);
+	tm_seq_put_hex_ll0(m, start);
 	seq_put_hex_ll(m, "-", end, 8);
 	seq_putc(m, ' ');
 	seq_putc(m, flags & VM_READ ? 'r' : '-');
@@ -565,14 +1047,7 @@ static void show_vma_header_prefix(struct seq_file *m,
 static void
 show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 {
-#ifdef __SAFE_C__
-	const struct path *__single __safec_nullable path;
-	const char *__null_terminated __safec_nullable name_fmt;
-	const char *__null_terminated __safec_nullable name;
-#else
-	const struct path *path;
-	const char *name_fmt, *name;
-#endif
+	struct vma_name_out vma_name;
 	vm_flags_t flags = vma->vm_flags;
 	u64 ino = 0;
 	unsigned long long pgoff = 0;
@@ -580,9 +1055,9 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 	dev_t dev = 0;
 
 	if (vma->vm_file) {
-		const struct inode *inode = file_user_inode(vma->vm_file);
+		const struct inode *inode = tm_vma_user_inode(vma);
 
-		dev = inode->i_sb->s_dev;
+		dev = tm_inode_sdev(inode);
 		ino = inode->i_ino;
 		pgoff = ((loff_t)vma->vm_pgoff) << PAGE_SHIFT;
 	}
@@ -591,30 +1066,14 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 	end = vma->vm_end;
 	show_vma_header_prefix(m, start, end, flags, pgoff, dev, ino);
 
-	get_vma_name(vma, &path, &name, &name_fmt);
-	if (path) {
-		seq_pad(m, ' ');
-		seq_path(m, path, "\n");
-	} else if (name_fmt) {
-		seq_pad(m, ' ');
-		__unsafe { seq_printf(m, name_fmt, name); }
-	} else if (name) {
-		seq_pad(m, ' ');
-		seq_puts(m, name);
-	}
+	get_vma_name(vma, &vma_name);
+	tm_print_vma_name(m, &vma_name);
 	seq_putc(m, '\n');
 }
 
 static int show_map(struct seq_file *m, void *v)
 {
-#ifdef __SAFE_C__
-	struct vm_area_struct *__single vma;
-
-	__unsafe { vma = v; }
-	show_map_vma(m, vma);
-#else
-	show_map_vma(m, v);
-#endif
+	show_map_vma(m, tm_vma_from_void(v));
 	return 0;
 }
 
@@ -643,45 +1102,51 @@ static int pid_maps_open(struct inode *inode, struct file *file)
 		PROCMAP_QUERY_VMA_FLAGS				\
 )
 
-static struct vm_area_struct *__safec_nullable query_vma_find_by_addr(struct proc_maps_locking_ctx *lock_ctx,
-								      unsigned long addr)
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+tm_lock_next_vma(struct proc_maps_locking_ctx *lock_ctx, unsigned long addr)
 {
-	struct mm_struct *mm = lock_ctx->mm;
-	struct vm_area_struct *__safec_nullable vma;
+	struct mm_struct *__safec_nullable mm = lock_ctx->mm;
 	struct vma_iterator vmi;
 	struct vma_rcu_iter rvmi;
+	struct vm_area_struct *__safec_nullable vma;
 
-	if (lock_ctx->mmap_locked)
-		return find_vma(mm, addr);
+	if (!mm)
+		return ERR_PTR(-ESRCH);
 
-	/* Unlock previously locked VMA and find the next one under RCU */
-	unlock_ctx_vma(lock_ctx);
 	rcu_read_lock();
 	vma_rcu_iter_init(&rvmi, mm, &vmi, addr);
 	vma = lock_next_vma(&rvmi, addr);
 	rcu_read_unlock();
 
-	if (!vma) {
-#ifdef __SAFE_C__
-		return 0;
-#else
+	if (!vma)
 		return NULL;
-#endif
-	}
-
 	if (!IS_ERR(vma)) {
 		lock_ctx->locked_vma = vma;
 		return vma;
 	}
-
 	if (PTR_ERR(vma) == -EAGAIN) {
 		/* Fallback to mmap_lock on vma->vm_refcnt overflow */
 		mmap_read_lock(mm);
 		vma = find_vma(mm, addr);
 		lock_ctx->mmap_locked = true;
 	}
-
 	return vma;
+}
+
+static struct vm_area_struct *__safec_nullable query_vma_find_by_addr(struct proc_maps_locking_ctx *lock_ctx,
+								      unsigned long addr)
+{
+	struct mm_struct *__safec_nullable mm = tm_ctx_mm(lock_ctx);
+
+	if (!mm)
+		return tm_err_vma(lock_ctx, -ESRCH);
+
+	if (lock_ctx->mmap_locked)
+		return find_vma(mm, addr);
+
+	/* Unlock previously locked VMA and find the next one under RCU */
+	unlock_ctx_vma(lock_ctx);
+	return tm_lock_next_vma(lock_ctx, addr);
 }
 
 static struct vm_area_struct *query_matching_vma(struct proc_maps_locking_ctx *lock_ctx,
@@ -694,7 +1159,7 @@ next_vma:
 	if (!vma)
 		goto no_vma;
 
-	if (IS_ERR(vma))
+	if (tm_vma_is_err(vma))
 		return vma;
 
 	/* user requested only file-backed VMA, keep iterating */
@@ -731,10 +1196,7 @@ skip_vma:
 		goto next_vma;
 
 no_vma:
-	__unsafe {
-		return __unsafe_forge_single(struct vm_area_struct *,
-					     ERR_PTR(-ENOENT));
-	}
+	return tm_err_vma(lock_ctx, -ENOENT);
 }
 
 static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
@@ -742,19 +1204,15 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 	struct proc_maps_locking_ctx lock_ctx = { .mm = mm };
 	struct procmap_query karg;
 	struct vm_area_struct *vma;
-#ifdef __SAFE_C__
-	struct file *__safec_nullable vm_file = 0;
-	const char *__safec_nullable name = NULL;
-	char build_id_buf[BUILD_ID_SIZE_MAX], *__safec_nullable name_buf = NULL;
-#else
-	struct file *vm_file = NULL;
-	const char *name = NULL;
-	char build_id_buf[BUILD_ID_SIZE_MAX], *name_buf = NULL;
-#endif
+	struct file *_Owned __safec_nullable vm_file = NULL;
+	char build_id_buf[BUILD_ID_SIZE_MAX];
+	char *_Owned __safec_nullable name_buf = NULL;
+	size_t name_off = 0;
+	bool has_name = false;
 	__u64 usize;
 	int err;
 
-	if (copy_from_user(&usize, (void __user *)uarg, sizeof(usize)))
+	if (tm_copy_from_user_u(&usize, uarg, sizeof(usize)))
 		return -EFAULT;
 	/* argument struct can never be that large, reject abuse */
 	if (usize > PAGE_SIZE)
@@ -780,13 +1238,8 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 
 	reset_lock_ctx(&lock_ctx);
 	vma = query_matching_vma(&lock_ctx, karg.query_addr, karg.query_flags);
-	if (IS_ERR(vma)) {
-		err = PTR_ERR(vma);
-#ifdef __SAFE_C__
-		vma = 0;
-#else
-		vma = NULL;
-#endif
+	if (tm_vma_is_err(vma)) {
+		err = tm_vma_err(vma);
 		goto out;
 	}
 
@@ -803,14 +1256,15 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 	if (vma->vm_flags & VM_MAYSHARE)
 		karg.vma_flags |= PROCMAP_QUERY_VMA_SHARED;
 
-	karg.vma_page_size = vma_kernel_pagesize(vma);
+	karg.vma_page_size = tm_vma_kernel_pagesize(vma);
 
 	if (vma->vm_file) {
-		const struct inode *inode = file_user_inode(vma->vm_file);
+		const struct inode *inode = tm_vma_user_inode(vma);
+		dev_t sdev = tm_inode_sdev(inode);
 
 		karg.vma_offset = ((__u64)vma->vm_pgoff) << PAGE_SHIFT;
-		karg.dev_major = MAJOR(inode->i_sb->s_dev);
-		karg.dev_minor = MINOR(inode->i_sb->s_dev);
+		karg.dev_major = MAJOR(sdev);
+		karg.dev_minor = MINOR(sdev);
 		karg.inode = inode->i_ino;
 	} else {
 		karg.vma_offset = 0;
@@ -821,36 +1275,23 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 
 	if (karg.vma_name_size) {
 		size_t name_buf_sz = min_t(size_t, PATH_MAX, karg.vma_name_size);
-		const struct path *__single __safec_nullable path;
-		const char *__null_terminated __safec_nullable vma_name;
-		const char *__null_terminated __safec_nullable name_fmt;
+		struct vma_name_out vma_name;
 		size_t name_sz = 0;
 
-		get_vma_name(vma, &path, &vma_name, &name_fmt);
+		get_vma_name(vma, &vma_name);
 
-		if (path || name_fmt || vma_name) {
-			name_buf = kmalloc(name_buf_sz, GFP_KERNEL);
+		if (vma_name.path || vma_name.name_fmt || vma_name.name) {
+			name_buf = tm_alloc_name_buf(name_buf_sz);
 			if (!name_buf) {
 				err = -ENOMEM;
 				goto out;
 			}
-			if (path) {
-				char *dname;
-
-				dname = d_path(path, name_buf, name_buf_sz);
-				if (IS_ERR(dname)) {
-					err = PTR_ERR(dname);
-					goto out;
-				}
-				name_sz = name_buf + name_buf_sz - dname;
-				name = dname;
-			} else {
-				__unsafe {
-					name_sz = 1 + snprintf(name_buf, name_buf_sz,
-							       name_fmt ?: "%s", vma_name);
-				}
-				name = name_buf;
-			}
+			err = tm_format_vma_name(&vma_name, name_buf,
+						 name_buf_sz, &name_off,
+						 &name_sz);
+			if (err)
+				goto out;
+			has_name = true;
 		}
 		if (name_sz > name_buf_sz) {
 			err = -ENAMETOOLONG;
@@ -859,8 +1300,8 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 		karg.vma_name_size = name_sz;
 	}
 
-	if (karg.build_id_size && vma->vm_file)
-		vm_file = get_file(vma->vm_file);
+	if (karg.build_id_size)
+		vm_file = tm_vma_get_file(vma);
 
 	/* unlock vma or mmap_lock, and put mm_struct before copying data to user */
 	if (lock_ctx.mmap_locked)
@@ -887,25 +1328,22 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 		}
 	}
 
-	if (vm_file)
-		fput(vm_file);
+	tm_put_file(vm_file);
 
-	if (karg.vma_name_size && name &&
-	    copy_to_user(__tm_u64_to_user_ptr(karg.vma_name_addr),
-			 name, karg.vma_name_size)) {
-		if (name_buf)
-			kfree(name_buf);
+	if (karg.vma_name_size && has_name && name_buf &&
+	    tm_copy_vma_name_to_user(karg.vma_name_addr, name_buf, name_off,
+				     karg.vma_name_size)) {
+		tm_free_name_buf(name_buf);
 		return -EFAULT;
 	}
-	if (name_buf)
-		kfree(name_buf);
+	tm_free_name_buf(name_buf);
 
 	if (karg.build_id_size &&
-	    copy_to_user(__tm_u64_to_user_ptr(karg.build_id_addr),
-			 build_id_buf, karg.build_id_size))
+	    tm_copy_build_id_to_user(karg.build_id_addr, build_id_buf,
+				     karg.build_id_size))
 		return -EFAULT;
 
-	if (copy_to_user(uarg, &karg, min_t(size_t, sizeof(karg), usize)))
+	if (tm_copy_karg_to_user(uarg, &karg, min_t(size_t, sizeof(karg), usize)))
 		return -EFAULT;
 
 	return 0;
@@ -917,35 +1355,22 @@ out:
 		unlock_ctx_vma(&lock_ctx);
 	mmput(mm);
 out_file:
-	if (vm_file)
-		fput(vm_file);
-	if (name_buf)
-		kfree(name_buf);
+	tm_put_file(vm_file);
+	tm_free_name_buf(name_buf);
 	return err;
 }
 
 static long procfs_procmap_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
-#ifdef __SAFE_C__
-	struct seq_file *__single seq;
-	struct proc_maps_private *__single priv;
-
-	__unsafe {
-		seq = file->private_data;
-		priv = seq->private;
-	}
-#else
-	struct seq_file *seq = file->private_data;
-	struct proc_maps_private *priv = seq->private;
-#endif
+	struct proc_maps_private *priv = tm_file_seq_priv(file);
+	struct mm_struct *__safec_nullable mm = tm_ctx_mm(&priv->lock_ctx);
 
 	switch (cmd) {
 	case PROCMAP_QUERY:
+		if (!mm)
+			return -ESRCH;
 		/* priv->lock_ctx.mm is set during file open operation */
-		__unsafe {
-			return do_procmap_query(priv->lock_ctx.mm,
-						__unsafe_forge_single(void __user *, arg));
-		}
+		return do_procmap_query(mm, __tm_u64_to_user_ptr(arg));
 	default:
 		return -ENOIOCTLCMD;
 	}
@@ -1111,24 +1536,52 @@ static void smaps_account(struct mem_size_stats *mss, struct page *page,
 	}
 }
 
+__unsafe static __always_inline void
+tm_smaps_account_present(struct mm_walk *walk, unsigned long addr,
+			 pte_t ptent, bool locked)
+{
+	struct vm_area_struct *__safec_nullable vma = walk->vma;
+	struct page *__safec_nullable page;
+
+	if (!vma)
+		return;
+	page = vm_normal_page(vma, addr, ptent);
+	if (!page)
+		return;
+	smaps_account(walk->private, page, false, pte_young(ptent),
+		      pte_dirty(ptent), locked, true);
+}
+
+__unsafe static __always_inline void
+tm_smaps_account_walk(struct mm_walk *walk, const struct page *page,
+		      bool young, bool dirty, bool locked, bool present)
+{
+	smaps_account(walk->private, (struct page *)page, false, young, dirty,
+		      locked, present);
+}
+
 #ifdef CONFIG_SHMEM
+__unsafe static __always_inline unsigned long
+tm_shmem_partial_swap_usage(struct vm_area_struct *vma,
+			    unsigned long addr, unsigned long end)
+{
+	if (!vma->vm_file)
+		return 0;
+	return shmem_partial_swap_usage(vma->vm_file->f_mapping,
+					linear_page_index(vma, addr),
+					linear_page_index(vma, end));
+}
+
 static int smaps_pte_hole(unsigned long addr, unsigned long end,
 			  __always_unused int depth, struct mm_walk *walk)
 {
-#ifdef __SAFE_C__
-	struct mem_size_stats *__single mss;
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
+	unsigned long swap;
 
-	__unsafe { mss = walk->private; }
-#else
-	struct mem_size_stats *mss = walk->private;
-#endif
-	struct vm_area_struct *vma = walk->vma;
-	struct file *__safec_nullable file = vma->vm_file;
-
-	if (file)
-		mss->swap += shmem_partial_swap_usage(file->f_mapping,
-						      linear_page_index(vma, addr),
-						      linear_page_index(vma, end));
+	if (vma) {
+		swap = tm_shmem_partial_swap_usage(vma, addr, end);
+		tm_walk_mss(walk)->swap += swap;
+	}
 
 	return 0;
 }
@@ -1139,40 +1592,36 @@ static int smaps_pte_hole(unsigned long addr, unsigned long end,
 static void smaps_pte_hole_lookup(unsigned long addr, struct mm_walk *walk)
 {
 #ifdef CONFIG_SHMEM
-	if (walk->ops->pte_hole) {
+	if (tm_walk_has_pte_hole(walk)) {
 		/* depth is not used */
 		smaps_pte_hole(addr, addr + PAGE_SIZE, 0, walk);
 	}
 #endif
 }
 
-static void smaps_pte_entry(pte_t *pte, unsigned long addr,
+static void smaps_pte_entry(pte_t ptent, unsigned long addr,
 		struct mm_walk *walk)
 {
-#ifdef __SAFE_C__
-	struct mem_size_stats *__single mss;
-
-	__unsafe { mss = walk->private; }
-#else
-	struct mem_size_stats *mss = walk->private;
-#endif
-	struct vm_area_struct *vma = walk->vma;
-	bool locked = !!(vma->vm_flags & VM_LOCKED);
-	struct page *page = NULL;
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
+	bool locked;
+	struct page *__safec_nullable page = NULL;
 	bool present = false, young = false, dirty = false;
-	pte_t ptent = ptep_get(pte);
+
+	if (!vma)
+		return;
+	locked = !!(vma->vm_flags & VM_LOCKED);
 
 	if (pte_present(ptent)) {
-		page = vm_normal_page(vma, addr, ptent);
-		young = pte_young(ptent);
-		dirty = pte_dirty(ptent);
-		present = true;
+		tm_smaps_account_present(walk, addr, ptent, locked);
+		return;
 	} else if (pte_none(ptent)) {
 		smaps_pte_hole_lookup(addr, walk);
+		return;
 	} else {
 		const softleaf_t entry = softleaf_from_pte(ptent);
 
 		if (softleaf_is_swap(entry)) {
+			struct mem_size_stats *mss = tm_walk_mss(walk);
 			int mapcount;
 
 			mss->swap += PAGE_SIZE;
@@ -1195,7 +1644,7 @@ static void smaps_pte_entry(pte_t *pte, unsigned long addr,
 	if (!page)
 		return;
 
-	smaps_account(mss, page, false, young, dirty, locked, present);
+	tm_smaps_account_walk(walk, page, young, dirty, locked, present);
 }
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
@@ -1245,47 +1694,36 @@ static void smaps_pmd_entry(pmd_t *pmd, unsigned long addr,
 static int smaps_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 			   struct mm_walk *walk)
 {
-	struct vm_area_struct *vma = walk->vma;
-#ifdef __SAFE_C__
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
+	struct mm_struct *__safec_nullable mm;
+	pte_t *__single __safec_nullable opt_pte;
 	pte_t *__single pte;
-	spinlock_t *__single ptl;
 	spinlock_t *__single thp_ptl;
+	struct tm_ptl_box ptl_box = {};
 
+	if (!vma)
+		return 0;
 	thp_ptl = pmd_trans_huge_lock(pmd, vma);
 	if (thp_ptl) {
 		smaps_pmd_entry(pmd, addr, walk);
 		spin_unlock(thp_ptl);
 		goto out;
 	}
-#else
-	pte_t *pte;
-	spinlock_t *ptl;
 
-	ptl = pmd_trans_huge_lock(pmd, vma);
-	if (ptl) {
-		smaps_pmd_entry(pmd, addr, walk);
-		spin_unlock(ptl);
-		goto out;
-	}
-#endif
-
-	pte = pte_offset_map_lock(vma->vm_mm, pmd, addr, &ptl);
-	if (!pte) {
+	mm = tm_vma_mm(vma);
+	if (!mm)
+		return 0;
+	opt_pte = tm_pte_offset_map_lock(pmd, mm, addr, &ptl_box);
+	if (!opt_pte || !ptl_box.ptl) {
 		walk->action = ACTION_AGAIN;
 		return 0;
 	}
+	pte = opt_pte;
 	for (; addr != end; addr += PAGE_SIZE) {
-		smaps_pte_entry(pte, addr, walk);
+		smaps_pte_entry(ptep_get(pte), addr, walk);
 		pte = __tm_pte_next(pte);
 	}
-#ifdef __SAFE_C__
-	__unsafe {
-		pte_unmap_unlock(__unsafe_forge_single(pte_t *,
-				 (unsigned long)pte - sizeof(*pte)), ptl);
-	}
-#else
-	pte_unmap_unlock(pte - 1, ptl);
-#endif
+	tm_pte_unmap_unlock(__tm_pte_prev(pte), &ptl_box);
 out:
 	cond_resched();
 	return 0;
@@ -1384,17 +1822,8 @@ static void show_smap_vma_flags(struct seq_file *m, struct vm_area_struct *vma)
 	for (i = 0; i < BITS_PER_LONG; i++) {
 		if (!mnemonics[i][0])
 			continue;
-		if (vma->vm_flags & (1UL << i)) {
-#ifdef __SAFE_C__
-			char flag[sizeof(mnemonics[i])];
-
-			memcpy(flag, mnemonics[i], sizeof(flag));
-			flag[sizeof(flag) - 1] = '\0';
-			seq_printf(m, "%s ", flag);
-#else
-			seq_printf(m, "%s ", mnemonics[i]);
-#endif
-		}
+		if (vma->vm_flags & (1UL << i))
+			tm_seq_printf_flag(m, mnemonics[i][0], mnemonics[i][1]);
 	}
 	seq_putc(m, '\n');
 }
@@ -1490,25 +1919,37 @@ get_smaps_shmem_walk_ops(struct proc_maps_private *priv)
  * This gathers stats for the portion of the VMA starting at the @start
  * address.
  */
-static void smap_gather_stats_range(struct proc_maps_private *priv,
+static __always_inline bool tm_vma_is_gate(struct vm_area_struct *vma)
+{
+	__unsafe { return !vma->vm_mm || vma == get_gate_vma(vma->vm_mm); }
+}
+
+static __always_inline void tm_rcu_read_unlock(void)
+{
+	__unsafe { rcu_read_unlock(); }
+}
+
+static bool smap_gather_stats_vma(bool mmap_locked,
 		struct vm_area_struct *vma,
 		struct mem_size_stats *mss,
 		unsigned long start)
 {
-	const struct mm_walk_ops *ops = get_smaps_walk_ops(priv);
+	const struct mm_walk_ops *ops;
 	const bool is_partial = start > vma->vm_start;
+	bool use_shmem_ops = false;
 
 	/* Invalid start */
 	if (start < vma->vm_start || start >= vma->vm_end)
-		return;
+		return false;
 
-	if (vma == get_gate_vma(priv->lock_ctx.mm))
-		return;
+	if (tm_vma_is_gate(vma))
+		return false;
 
 	/* Might sleep. Drop RCU read lock but keep the VMA locked. */
-	drop_rcu(priv);
+	if (!mmap_locked)
+		tm_rcu_read_unlock();
 
-	if (vma->vm_file && shmem_mapping(vma->vm_file->f_mapping)) {
+	if (tm_vma_shmem_mapping(vma)) {
 		/*
 		 * CoW mappings might map anon folios that do not belong to
 		 * shmem. Perform a less efficient page table walk in this
@@ -1519,14 +1960,26 @@ static void smap_gather_stats_range(struct proc_maps_private *priv,
 		const bool is_cow = vma_is_cow_mapping(vma);
 
 		if (is_partial || (shmem_swapped && is_cow))
-			ops = get_smaps_shmem_walk_ops(priv);
+			use_shmem_ops = true;
 		else
 			mss->swap += shmem_swapped;
 	}
 
+	ops = mmap_locked
+		? (use_shmem_ops ? &smaps_shmem_walk_ops : &smaps_walk_ops)
+		: (use_shmem_ops ? &smaps_shmem_walk_vma_lock_ops
+				 : &smaps_walk_vma_lock_ops);
 	walk_page_range_vma(vma, start, vma->vm_end, ops, mss);
+	return true;
+}
 
-	reacquire_rcu(priv);
+static void smap_gather_stats_range(struct proc_maps_private *priv,
+		struct vm_area_struct *vma,
+		struct mem_size_stats *mss,
+		unsigned long start)
+{
+	if (smap_gather_stats_vma(priv->lock_ctx.mmap_locked, vma, mss, start))
+		reacquire_rcu(priv);
 }
 
 /**
@@ -1589,18 +2042,8 @@ static void __show_smap(struct seq_file *m, const struct mem_size_stats *mss,
 
 static int show_smap(struct seq_file *m, void *v)
 {
-#ifdef __SAFE_C__
-	struct proc_maps_private *__single priv;
-	struct vm_area_struct *__single vma;
-
-	__unsafe {
-		priv = m->private;
-		vma = v;
-	}
-#else
-	struct proc_maps_private *priv = m->private;
-	struct vm_area_struct *vma = v;
-#endif
+	struct proc_maps_private *priv = tm_seq_priv(m);
+	struct vm_area_struct *vma = tm_vma_from_void(v);
 	struct mem_size_stats mss = {};
 
 	smap_gather_stats(priv, vma, &mss);
@@ -1608,18 +2051,13 @@ static int show_smap(struct seq_file *m, void *v)
 	show_map_vma(m, vma);
 
 	SEQ_PUT_DEC("Size:           ", vma->vm_end - vma->vm_start);
-	SEQ_PUT_DEC(" kB\nKernelPageSize: ", vma_kernel_pagesize(vma));
-	SEQ_PUT_DEC(" kB\nMMUPageSize:    ", vma_mmu_pagesize(vma));
+	SEQ_PUT_DEC(" kB\nKernelPageSize: ", tm_vma_kernel_pagesize(vma));
+	SEQ_PUT_DEC(" kB\nMMUPageSize:    ", tm_vma_mmu_pagesize(vma));
 	seq_puts(m, " kB\n");
 
 	__show_smap(m, &mss, false);
 
-	seq_printf(m, "THPeligible:    %8u\n",
-		   !!thp_vma_allowable_orders(vma, vma->vm_flags, TVA_SMAPS,
-					      THP_ORDERS_ALL));
-
-	if (arch_pkeys_enabled())
-		seq_printf(m, "ProtectionKey:  %8u\n", vma_pkey(vma));
+	tm_seq_print_smap_tail(m, vma);
 	show_smap_vma_flags(m, vma);
 
 	return 0;
@@ -1627,27 +2065,21 @@ static int show_smap(struct seq_file *m, void *v)
 
 static int show_smaps_rollup(struct seq_file *m, void *v)
 {
-#ifdef __SAFE_C__
-	struct proc_maps_private *__single priv;
+	struct proc_maps_private *priv = tm_seq_priv(m);
 	struct vm_area_struct *__safec_nullable vma;
-
-	__unsafe { priv = m->private; }
-#else
-	struct proc_maps_private *priv = m->private;
-	struct vm_area_struct *vma;
-#endif
-	struct proc_maps_locking_ctx *lock_ctx = &priv->lock_ctx;
-	struct mm_struct *mm = lock_ctx->mm;
+	struct proc_maps_locking_ctx *lock_ctx;
+	struct mm_struct *__safec_nullable mm;
 	struct mem_size_stats mss = {};
 	unsigned long last_vma_end = 0;
 	unsigned long vma_start = 0;
 	loff_t pos = 0;
 	int ret = 0;
 
-	priv->task = get_proc_task(priv->inode);
-	if (!priv->task)
+	if (!tm_priv_get_task(priv))
 		return -ESRCH;
 
+	lock_ctx = &priv->lock_ctx;
+	mm = tm_ctx_mm(lock_ctx);
 	if (!mm || !mmget_not_zero(mm)) {
 		ret = -ESRCH;
 		goto out_put_task;
@@ -1655,35 +2087,43 @@ static int show_smaps_rollup(struct seq_file *m, void *v)
 
 	hold_task_mempolicy(priv);
 	rcu_read_lock();
+	lock_ctx = &priv->lock_ctx;
 	reset_lock_ctx(lock_ctx);
 
+	mm = tm_ctx_mm(lock_ctx);
+	if (!mm) {
+		ret = -ESRCH;
+		goto out_unlock;
+	}
 	vma_rcu_iter_init(&priv->rvmi, mm, &priv->iter, 0);
 	vma = proc_get_vma(m, &pos);
 	if (unlikely(!vma))
 		goto empty_set;
 
-	if (!IS_ERR(vma))
+	if (!tm_vma_is_err(vma))
 		vma_start = vma->vm_start;
 
 	while (vma) {
-		if (IS_ERR(vma)) {
-			ret = PTR_ERR(vma);
+		struct mm_struct *__safec_nullable cont_mm;
+
+		if (tm_vma_is_err(vma)) {
+			ret = tm_vma_err(vma);
 			goto out_unlock;
 		}
 
-		if (vma->vm_start < last_vma_end) {
-			/*
-			 * After retaking the lock, already reported VMA grew
-			 * or got merged with the next one and we found it
-			 * again. Gather stats for the remaining portion by
-			 * starting at last_vma_end.
-			 */
-			smap_gather_stats_range(priv, vma, &mss, last_vma_end);
-		} else {
-			/* Found next unreported VMA, start from its beginning */
-			smap_gather_stats(priv, vma, &mss);
+		{
+			unsigned long start = vma->vm_start < last_vma_end
+					      ? last_vma_end : vma->vm_start;
+			bool mmap_locked = lock_ctx->mmap_locked;
+
+			last_vma_end = vma->vm_end;
+			if (smap_gather_stats_vma(mmap_locked, vma, &mss, start)) {
+				priv = tm_seq_priv(m);
+				reacquire_rcu(priv);
+			}
 		}
-		last_vma_end = vma->vm_end;
+		priv = tm_seq_priv(m);
+		lock_ctx = &priv->lock_ctx;
 
 		/*
 		 * If the VMA lock is not taken, we hold the often contended
@@ -1693,8 +2133,9 @@ static int show_smaps_rollup(struct seq_file *m, void *v)
 		 * To relieve pressure, check if it is indeed contended, then
 		 * temporarily release it.
 		 */
-		if (lock_ctx->mmap_locked &&
-		    mmap_lock_is_contended(lock_ctx->mm)) {
+		cont_mm = tm_ctx_mm(lock_ctx);
+		if (lock_ctx->mmap_locked && cont_mm &&
+		    mmap_lock_is_contended(cont_mm)) {
 			unlock_ctx_mm(lock_ctx);
 			/*
 			 * Even though we previously fell back to mmap lock,
@@ -1706,6 +2147,11 @@ static int show_smaps_rollup(struct seq_file *m, void *v)
 			reset_lock_ctx(lock_ctx);
 			/* Resume from the last position. */
 			pos = last_vma_end;
+			mm = tm_ctx_mm(lock_ctx);
+			if (!mm) {
+				ret = -ESRCH;
+				goto out_unlock;
+			}
 			vma_rcu_iter_init(&priv->rvmi, mm, &priv->iter, pos);
 		}
 		vma = proc_get_vma(m, &pos);
@@ -1719,6 +2165,8 @@ empty_set:
 	__show_smap(m, &mss, true);
 
 out_unlock:
+	priv = tm_seq_priv(m);
+	lock_ctx = &priv->lock_ctx;
 	if (lock_ctx->mmap_locked) {
 		unlock_ctx_mm(lock_ctx);
 	} else {
@@ -1726,14 +2174,12 @@ out_unlock:
 		rcu_read_unlock();
 	}
 	release_task_mempolicy(priv);
-	mmput(mm);
+	priv = tm_seq_priv(m);
+	mm = tm_ctx_mm(&priv->lock_ctx);
+	if (mm)
+		mmput(mm);
 out_put_task:
-	put_task_struct(priv->task);
-#ifdef __SAFE_C__
-	__unsafe { priv->task = 0; }
-#else
-	priv->task = NULL;
-#endif
+	tm_priv_put_task(priv);
 
 	return ret;
 }
@@ -1754,51 +2200,44 @@ static int pid_smaps_open(struct inode *inode, struct file *file)
 static int smaps_rollup_open(struct inode *inode, struct file *file)
 {
 	int ret;
-	struct proc_maps_private *__single __safec_nullable priv;
+	struct proc_maps_private *_Owned __safec_nullable priv;
 
-	priv = kzalloc_obj(*priv, GFP_KERNEL_ACCOUNT);
+	priv = tm_alloc_maps_priv();
 	if (!priv)
 		return -ENOMEM;
 
-	__unsafe { ret = single_open(file, show_smaps_rollup, priv); }
+	ret = tm_single_open_priv(file, show_smaps_rollup, priv);
 	if (ret)
 		goto out_free;
 
-	priv->inode = inode;
-	priv->lock_ctx.mm = proc_mem_open(inode, PTRACE_MODE_READ);
-	if (IS_ERR_OR_NULL(priv->lock_ctx.mm)) {
-		ret = priv->lock_ctx.mm ? PTR_ERR(priv->lock_ctx.mm) : -ESRCH;
-
+	ret = tm_open_ctx_mm(priv, inode);
+	if (ret) {
+		single_release(inode, file);
+		goto out_free;
+	}
+	if (!tm_ctx_mm(&priv->lock_ctx)) {
+		ret = -ESRCH;
 		single_release(inode, file);
 		goto out_free;
 	}
 
+	tm_handoff_maps_priv(priv);
 	return 0;
 
 out_free:
-	kfree(priv);
+	tm_free_maps_priv(priv);
 	return ret;
 }
 
 static int smaps_rollup_release(struct inode *inode, struct file *file)
 {
-#ifdef __SAFE_C__
-	struct seq_file *__single seq;
-	struct proc_maps_private *__single priv;
+	struct proc_maps_private *priv = tm_file_seq_priv(file);
+	struct mm_struct *__safec_nullable mm = tm_ctx_mm(&priv->lock_ctx);
 
-	__unsafe {
-		seq = file->private_data;
-		priv = seq->private;
-	}
-#else
-	struct seq_file *seq = file->private_data;
-	struct proc_maps_private *priv = seq->private;
-#endif
+	if (mm)
+		mmdrop(mm);
 
-	if (priv->lock_ctx.mm)
-		mmdrop(priv->lock_ctx.mm);
-
-	kfree(priv);
+	tm_free_maps_priv_borrow(priv);
 	return single_release(inode, file);
 }
 
@@ -1833,11 +2272,13 @@ static bool pte_is_pinned(struct vm_area_struct *vma, unsigned long addr, pte_t 
 {
 	struct folio *folio;
 
+	struct mm_struct *__safec_nullable mm = tm_vma_mm(vma);
+
 	if (!pte_write(pte))
 		return false;
 	if (!vma_is_cow_mapping(vma))
 		return false;
-	if (likely(!mm_flags_test(MMF_HAS_PINNED, vma->vm_mm)))
+	if (!mm || likely(!mm_flags_test(MMF_HAS_PINNED, mm)))
 		return false;
 	folio = vm_normal_folio(vma, addr, pte);
 	if (!folio)
@@ -1910,27 +2351,52 @@ static void clear_soft_dirty_pmd(struct vm_area_struct *vma,
 #endif
 
 static int clear_refs_pte_range(pmd_t *pmd, unsigned long addr,
+				unsigned long end, struct mm_walk *walk);
+
+__unsafe static __always_inline void
+tm_clear_pmd_young(struct vm_area_struct *vma, unsigned long addr, pmd_t *pmd)
+{
+	struct folio *__safec_nullable folio = vm_normal_folio_pmd(vma, addr, *pmd);
+
+	if (!folio)
+		return;
+	/* Clear accessed and referenced bits. */
+	pmdp_test_and_clear_young(vma, addr, pmd);
+	folio_test_clear_young(folio);
+	folio_clear_referenced(folio);
+}
+
+__unsafe static __always_inline void
+tm_clear_pte_young(struct vm_area_struct *vma, unsigned long addr,
+		   pte_t *pte, pte_t ptent)
+{
+	struct folio *__safec_nullable folio = vm_normal_folio(vma, addr, ptent);
+
+	if (!folio)
+		return;
+	/* Clear accessed and referenced bits. */
+	ptep_test_and_clear_young(vma, addr, pte);
+	folio_test_clear_young(folio);
+	folio_clear_referenced(folio);
+}
+
+static int clear_refs_pte_range(pmd_t *pmd, unsigned long addr,
 				unsigned long end, struct mm_walk *walk)
 {
-#ifdef __SAFE_C__
-	struct clear_refs_private *__single cp;
+	struct clear_refs_private *cp;
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
+	struct mm_struct *__safec_nullable mm;
+	pte_t *__single __safec_nullable opt_pte;
 	pte_t *__single pte;
 	pte_t ptent;
-	spinlock_t *__single ptl;
 	spinlock_t *__single thp_ptl;
+	struct tm_ptl_box ptl_box = {};
 
-	__unsafe { cp = walk->private; }
-#else
-	struct clear_refs_private *cp = walk->private;
-	pte_t *pte, ptent;
-	spinlock_t *ptl;
-#endif
-	struct vm_area_struct *vma = walk->vma;
-	struct folio *folio;
-
-#ifdef __SAFE_C__
+	if (!vma)
+		return 0;
 	thp_ptl = pmd_trans_huge_lock(pmd, vma);
 	if (thp_ptl) {
+		cp = tm_walk_cp(walk);
 		if (cp->type == CLEAR_REFS_SOFT_DIRTY) {
 			clear_soft_dirty_pmd(vma, addr, pmd);
 			goto out;
@@ -1939,72 +2405,35 @@ static int clear_refs_pte_range(pmd_t *pmd, unsigned long addr,
 		if (!pmd_present(*pmd))
 			goto out;
 
-		folio = vm_normal_folio_pmd(vma, addr, *pmd);
-		if (!folio)
-			goto out;
-
-		/* Clear accessed and referenced bits. */
-		pmdp_test_and_clear_young(vma, addr, pmd);
-		folio_test_clear_young(folio);
-		folio_clear_referenced(folio);
+		tm_clear_pmd_young(vma, addr, pmd);
 out:
 		spin_unlock(thp_ptl);
 		return 0;
 	}
-#else
-	ptl = pmd_trans_huge_lock(pmd, vma);
-	if (ptl) {
-		if (cp->type == CLEAR_REFS_SOFT_DIRTY) {
-			clear_soft_dirty_pmd(vma, addr, pmd);
-			goto out;
-		}
 
-		if (!pmd_present(*pmd))
-			goto out;
-
-		folio = vm_normal_folio_pmd(vma, addr, *pmd);
-		if (!folio)
-			goto out;
-
-		/* Clear accessed and referenced bits. */
-		pmdp_test_and_clear_young(vma, addr, pmd);
-		folio_test_clear_young(folio);
-		folio_clear_referenced(folio);
-out:
-		spin_unlock(ptl);
+	mm = tm_vma_mm(vma);
+	if (!mm)
 		return 0;
-	}
-#endif
-
-	pte = pte_offset_map_lock(vma->vm_mm, pmd, addr, &ptl);
-	if (!pte) {
+	opt_pte = tm_pte_offset_map_lock(pmd, mm, addr, &ptl_box);
+	if (!opt_pte || !ptl_box.ptl) {
 		walk->action = ACTION_AGAIN;
 		return 0;
 	}
-	for (; addr != end; addr += PAGE_SIZE) {
-		ptent = ptep_get(pte);
+	{
+		enum clear_refs_types type = tm_walk_cp(walk)->type;
 
-		if (cp->type == CLEAR_REFS_SOFT_DIRTY) {
-			clear_soft_dirty(vma, addr, pte);
-		} else if (pte_present(ptent)) {
-			folio = vm_normal_folio(vma, addr, ptent);
-			if (folio) {
-				/* Clear accessed and referenced bits. */
-				ptep_test_and_clear_young(vma, addr, pte);
-				folio_test_clear_young(folio);
-				folio_clear_referenced(folio);
-			}
+		pte = opt_pte;
+		for (; addr != end; addr += PAGE_SIZE) {
+			ptent = ptep_get(pte);
+
+			if (type == CLEAR_REFS_SOFT_DIRTY)
+				clear_soft_dirty(vma, addr, pte);
+			else if (pte_present(ptent))
+				tm_clear_pte_young(vma, addr, pte, ptent);
+			pte = __tm_pte_next(pte);
 		}
-		pte = __tm_pte_next(pte);
 	}
-#ifdef __SAFE_C__
-	__unsafe {
-		pte_unmap_unlock(__unsafe_forge_single(pte_t *,
-				 (unsigned long)pte - sizeof(*pte)), ptl);
-	}
-#else
-	pte_unmap_unlock(pte - 1, ptl);
-#endif
+	tm_pte_unmap_unlock(__tm_pte_prev(pte), &ptl_box);
 	cond_resched();
 	return 0;
 }
@@ -2012,16 +2441,10 @@ out:
 static int clear_refs_test_walk(unsigned long start, unsigned long end,
 				struct mm_walk *walk)
 {
-#ifdef __SAFE_C__
-	struct clear_refs_private *__single cp;
+	struct clear_refs_private *cp = tm_walk_cp(walk);
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
 
-	__unsafe { cp = walk->private; }
-#else
-	struct clear_refs_private *cp = walk->private;
-#endif
-	struct vm_area_struct *vma = walk->vma;
-
-	if (vma->vm_flags & VM_PFNMAP)
+	if (!vma || (vma->vm_flags & VM_PFNMAP))
 		return 1;
 
 	/*
@@ -2043,53 +2466,42 @@ static const struct mm_walk_ops clear_refs_walk_ops = {
 	.walk_lock		= PGWALK_WRLOCK,
 };
 
+__unsafe static __always_inline void tm_clear_soft_dirty_vmas(struct mm_struct *mm)
+{
+	VMA_ITERATOR(vmi, mm, 0);
+	struct vm_area_struct *vma;
+
+	for_each_vma(vmi, vma) {
+		if (!(vma->vm_flags & VM_SOFTDIRTY))
+			continue;
+		vm_flags_clear(vma, VM_SOFTDIRTY);
+		vma_set_page_prot(vma);
+	}
+}
+
 static ssize_t clear_refs_write(struct file *file, const char __user *buf,
 				size_t count, loff_t *ppos)
 {
-	struct task_struct *task;
-	char buffer[PROC_NUMBUF] = {};
-	struct mm_struct *mm;
-	struct vm_area_struct *vma;
+	struct task_struct *__safec_nullable task;
+	struct mm_struct *__safec_nullable mm;
 	enum clear_refs_types type;
 	int itype;
 	int rv;
 
-	if (count > sizeof(buffer) - 1)
-		count = sizeof(buffer) - 1;
-#ifdef __SAFE_C__
-	{
-		unsigned long not_copied;
-
-		__unsafe {
-			not_copied = copy_from_user(buffer,
-						    __unsafe_forge_single(const void __user *, buf),
-						    count);
-		}
-		if (not_copied)
-			return -EFAULT;
-		__unsafe {
-			rv = kstrtoint(__unsafe_forge_null_terminated(const char *,
-								      strstrip(buffer)),
-				       10, &itype);
-		}
-	}
-#else
-	if (copy_from_user(buffer, buf, count))
-		return -EFAULT;
-	rv = kstrtoint(strstrip(buffer), 10, &itype);
-#endif
+	if (count > PROC_NUMBUF - 1)
+		count = PROC_NUMBUF - 1;
+	rv = tm_parse_clear_refs_arg(buf, count, &itype);
 	if (rv < 0)
 		return rv;
 	type = (enum clear_refs_types)itype;
 	if (type < CLEAR_REFS_ALL || type >= CLEAR_REFS_LAST)
 		return -EINVAL;
 
-	task = get_proc_task(file_inode(file));
+	task = tm_get_proc_task(tm_file_inode(file));
 	if (!task)
 		return -ESRCH;
 	mm = get_task_mm(task);
 	if (mm) {
-		VMA_ITERATOR(vmi, mm, 0);
 		struct mmu_notifier_range range;
 		struct clear_refs_private cp = {
 			.type = type,
@@ -2109,12 +2521,7 @@ static ssize_t clear_refs_write(struct file *file, const char __user *buf,
 		}
 
 		if (type == CLEAR_REFS_SOFT_DIRTY) {
-			for_each_vma(vmi, vma) {
-				if (!(vma->vm_flags & VM_SOFTDIRTY))
-					continue;
-				vm_flags_clear(vma, VM_SOFTDIRTY);
-				vma_set_page_prot(vma);
-			}
+			tm_clear_soft_dirty_vmas(mm);
 
 			inc_tlb_flush_pending(mm);
 			mmu_notifier_range_init(&range, MMU_NOTIFY_SOFT_DIRTY,
@@ -2148,7 +2555,7 @@ typedef struct {
 
 struct pagemapread {
 	int pos, len;		/* units: PM_ENTRY_BYTES, not bytes */
-	pagemap_entry_t *__safec_counted_by(len) buffer;
+	pagemap_entry_t *_Owned __safec_counted_by(len) buffer;
 	bool show_pfn;
 };
 
@@ -2191,21 +2598,25 @@ static bool __folio_page_mapped_exclusively(struct folio *folio, struct page *pa
 static int pagemap_pte_hole(unsigned long start, unsigned long end,
 			    __always_unused int depth, struct mm_walk *walk)
 {
-#ifdef __SAFE_C__
-	struct pagemapread *__single pm;
-
-	__unsafe { pm = walk->private; }
-#else
-	struct pagemapread *pm = walk->private;
-#endif
 	unsigned long addr = start;
 	int err = 0;
 
 	while (addr < end) {
-		struct vm_area_struct *vma = find_vma(walk->mm, addr);
+		struct mm_struct *__safec_nullable mm = tm_walk_mm(walk);
+		struct vm_area_struct *__safec_nullable vma;
 		pagemap_entry_t pme = make_pme(0, 0);
 		/* End of address space hole, which we mark as non-present. */
 		unsigned long hole_end;
+		bool has_vma;
+		unsigned long vma_end;
+		unsigned long vm_flags;
+
+		if (!mm)
+			return 0;
+		vma = find_vma(mm, addr);
+		has_vma = !!vma;
+		vma_end = vma ? vma->vm_end : 0;
+		vm_flags = vma ? vma->vm_flags : 0;
 
 		if (vma)
 			hole_end = min(end, vma->vm_start);
@@ -2213,19 +2624,19 @@ static int pagemap_pte_hole(unsigned long start, unsigned long end,
 			hole_end = end;
 
 		for (; addr < hole_end; addr += PAGE_SIZE) {
-			err = add_to_pagemap(&pme, pm);
+			err = add_to_pagemap(&pme, tm_walk_pm(walk));
 			if (err)
 				goto out;
 		}
 
-		if (!vma)
+		if (!has_vma)
 			break;
 
 		/* Addresses in the VMA. */
-		if (vma->vm_flags & VM_SOFTDIRTY)
+		if (vm_flags & VM_SOFTDIRTY)
 			pme = make_pme(0, PM_SOFT_DIRTY);
-		for (; addr < min(end, vma->vm_end); addr += PAGE_SIZE) {
-			err = add_to_pagemap(&pme, pm);
+		for (; addr < min(end, vma_end); addr += PAGE_SIZE) {
+			err = add_to_pagemap(&pme, tm_walk_pm(walk));
 			if (err)
 				goto out;
 		}
@@ -2234,7 +2645,7 @@ out:
 	return err;
 }
 
-static pagemap_entry_t pte_to_pagemap_entry(struct pagemapread *pm,
+static pagemap_entry_t pte_to_pagemap_entry(bool show_pfn,
 		struct vm_area_struct *vma, unsigned long addr, pte_t pte)
 {
 	u64 frame = 0, flags = 0;
@@ -2245,7 +2656,7 @@ static pagemap_entry_t pte_to_pagemap_entry(struct pagemapread *pm,
 		goto out;
 
 	if (pte_present(pte)) {
-		if (pm->show_pfn)
+		if (show_pfn)
 			frame = pte_pfn(pte);
 		flags |= PM_PRESENT;
 		page = vm_normal_page(vma, addr, pte);
@@ -2261,7 +2672,7 @@ static pagemap_entry_t pte_to_pagemap_entry(struct pagemapread *pm,
 		if (pte_swp_uffd(pte))
 			flags |= PM_UFFD_WP;
 		entry = softleaf_from_pte(pte);
-		if (pm->show_pfn) {
+		if (show_pfn) {
 			pgoff_t offset;
 
 			/*
@@ -2382,60 +2793,59 @@ populate_pagemap:
 static int pagemap_pmd_range(pmd_t *pmdp, unsigned long addr, unsigned long end,
 			     struct mm_walk *walk)
 {
-	struct vm_area_struct *vma = walk->vma;
-#ifdef __SAFE_C__
-	struct pagemapread *__single pm;
-	spinlock_t *__single ptl;
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
+	struct pagemapread *pm;
+	struct mm_struct *__safec_nullable mm;
+	spinlock_t *__single thp_ptl;
+	struct tm_ptl_box ptl_box = {};
+	pte_t *__single __safec_nullable opt_pte;
 	pte_t *__single pte, *__single orig_pte;
-
-	__unsafe { pm = walk->private; }
-#else
-	struct pagemapread *pm = walk->private;
-	spinlock_t *ptl;
-	pte_t *pte, *orig_pte;
-#endif
 	int err = 0;
 
-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
-#ifdef __SAFE_C__
-	{
-		spinlock_t *__single thp_ptl = pmd_trans_huge_lock(pmdp, vma);
+	if (!vma)
+		return 0;
 
-		if (thp_ptl) {
-			err = pagemap_pmd_range_thp(pmdp, addr, end, vma, pm);
-			spin_unlock(thp_ptl);
-			return err;
-		}
-	}
-#else
-	ptl = pmd_trans_huge_lock(pmdp, vma);
-	if (ptl) {
-		err = pagemap_pmd_range_thp(pmdp, addr, end, vma, pm);
-		spin_unlock(ptl);
+#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+	thp_ptl = pmd_trans_huge_lock(pmdp, vma);
+	if (thp_ptl) {
+		err = pagemap_pmd_range_thp(pmdp, addr, end, vma,
+					    tm_walk_pm(walk));
+		spin_unlock(thp_ptl);
 		return err;
 	}
-#endif
 #endif
 
 	/*
 	 * We can assume that @vma always points to a valid one and @end never
 	 * goes beyond vma->vm_end.
 	 */
-	orig_pte = pte = pte_offset_map_lock(walk->mm, pmdp, addr, &ptl);
-	if (!pte) {
+	mm = tm_walk_mm(walk);
+	if (!mm)
+		return 0;
+	opt_pte = tm_pte_offset_map_lock(pmdp, mm, addr, &ptl_box);
+	if (!opt_pte || !ptl_box.ptl) {
 		walk->action = ACTION_AGAIN;
 		return err;
 	}
-	for (; addr < end; addr += PAGE_SIZE) {
-		pagemap_entry_t pme;
+	{
+		bool show_pfn = tm_walk_pm(walk)->show_pfn;
 
-		pme = pte_to_pagemap_entry(pm, vma, addr, ptep_get(pte));
-		err = add_to_pagemap(&pme, pm);
-		if (err)
-			break;
-		pte = __tm_pte_next(pte);
+		orig_pte = pte = opt_pte;
+		for (; addr < end; addr += PAGE_SIZE) {
+			pagemap_entry_t pme;
+
+			vma = tm_walk_vma(walk);
+			if (!vma)
+				break;
+			pme = pte_to_pagemap_entry(show_pfn, vma, addr,
+						   ptep_get(pte));
+			err = add_to_pagemap(&pme, tm_walk_pm(walk));
+			if (err)
+				break;
+			pte = __tm_pte_next(pte);
+		}
 	}
-	pte_unmap_unlock(orig_pte, ptl);
+	tm_pte_unmap_unlock(orig_pte, &ptl_box);
 
 	cond_resched();
 
@@ -2535,19 +2945,61 @@ static const struct mm_walk_ops pagemap_ops = {
  * determine which areas of memory are actually mapped and llseek to
  * skip over unmapped regions.
  */
+__unsafe static __always_inline bool
+tm_pagemap_alloc_buf(struct pagemapread *pm)
+{
+	size_t buflen = PAGEMAP_WALK_SIZE >> PAGE_SHIFT;
+	pagemap_entry_t *__single raw = kmalloc_array(buflen, PM_ENTRY_BYTES,
+						      GFP_KERNEL);
+
+	if (!raw)
+		return false;
+#ifdef __SAFE_C__
+	__safec_set(pm->buffer, pm->len,
+		    __unsafe_forge_bidi_indexable(pagemap_entry_t *, raw,
+						  buflen * sizeof(*raw)),
+		    buflen);
+#else
+	pm->len = buflen;
+	pm->buffer = raw;
+#endif
+	return true;
+}
+
+__unsafe static __always_inline void
+tm_pagemap_free_buf(struct pagemapread *_Empties pm)
+{
+	kfree(pm->buffer);
+	pm->buffer = NULL;
+	pm->len = 0;
+}
+
+__unsafe static __always_inline int
+tm_pagemap_walk(struct mm_struct *mm, unsigned long start, unsigned long end,
+		struct pagemapread *pm)
+{
+	return walk_page_range(mm, start, end, &pagemap_ops, pm);
+}
+
+__unsafe static __always_inline bool
+tm_pagemap_copy_out(char __user *buf, int offset,
+		    const struct pagemapread *pm, int len)
+{
+#ifdef __SAFE_C__
+	void __user *__single dst = __unsafe_forge_single(void __user *,
+		(unsigned long)buf + offset);
+
+	return copy_to_user(dst, pm->buffer, len) != 0;
+#else
+	return copy_to_user(buf + offset, pm->buffer, len) != 0;
+#endif
+}
+
 static ssize_t pagemap_read(struct file *file, char __user *buf,
 			    size_t count, loff_t *ppos)
 {
-#ifdef __SAFE_C__
-	struct mm_struct *__single __safec_nullable mm;
-	char __user *__bidi_indexable cur_buf;
-
-	__unsafe { mm = file->private_data; }
-#else
-	struct mm_struct *mm = file->private_data;
-	char __user *cur_buf = buf;
-#endif
-	struct pagemapread pm;
+	struct mm_struct *__safec_nullable mm = tm_file_mm(file);
+	struct pagemapread pm = { 0 };
 	unsigned long src;
 	unsigned long svpfn;
 	unsigned long start_vaddr;
@@ -2569,32 +3021,10 @@ static ssize_t pagemap_read(struct file *file, char __user *buf,
 	/* do not disclose physical addresses: attack vector */
 	pm.show_pfn = file_ns_capable(file, &init_user_ns, CAP_SYS_ADMIN);
 
-#ifdef __SAFE_C__
-	{
-		int buflen = (PAGEMAP_WALK_SIZE >> PAGE_SHIFT);
-		void *__single __safec_nullable raw;
-
-		raw = kmalloc_array(buflen, PM_ENTRY_BYTES, GFP_KERNEL);
+	if (!tm_pagemap_alloc_buf(&pm)) {
 		ret = -ENOMEM;
-		if (!raw)
-			goto out_mm;
-		__unsafe {
-			__safec_set(pm.buffer, pm.len,
-				    __unsafe_forge_bidi_indexable(pagemap_entry_t *,
-								  raw,
-								  (size_t)buflen * sizeof(pagemap_entry_t)),
-				    buflen);
-			cur_buf = __unsafe_forge_bidi_indexable(char __user *,
-								buf, count);
-		}
-	}
-#else
-	pm.len = (PAGEMAP_WALK_SIZE >> PAGE_SHIFT);
-	pm.buffer = kmalloc_array(pm.len, PM_ENTRY_BYTES, GFP_KERNEL);
-	ret = -ENOMEM;
-	if (!pm.buffer)
 		goto out_mm;
-#endif
+	}
 
 	src = *ppos;
 	svpfn = src / PM_ENTRY_BYTES;
@@ -2607,7 +3037,7 @@ static ssize_t pagemap_read(struct file *file, char __user *buf,
 
 		ret = mmap_read_lock_killable(mm);
 		if (ret)
-			goto out_free;
+			goto out_mm;
 		start_vaddr = untagged_addr_remote(mm, svpfn << PAGE_SHIFT);
 		mmap_read_unlock(mm);
 
@@ -2632,30 +3062,25 @@ static ssize_t pagemap_read(struct file *file, char __user *buf,
 			end = end_vaddr;
 		ret = mmap_read_lock_killable(mm);
 		if (ret)
-			goto out_free;
-		__unsafe {
-			ret = walk_page_range(mm, start_vaddr, end,
-					      &pagemap_ops, &pm);
-		}
+			goto out_mm;
+		ret = tm_pagemap_walk(mm, start_vaddr, end, &pm);
 		mmap_read_unlock(mm);
 		start_vaddr = end;
 
 		len = min(count, PM_ENTRY_BYTES * pm.pos);
-		if (copy_to_user(cur_buf, pm.buffer, len)) {
+		if (tm_pagemap_copy_out(buf, copied, &pm, len)) {
 			ret = -EFAULT;
-			goto out_free;
+			goto out_mm;
 		}
 		copied += len;
-		cur_buf += len;
 		count -= len;
 	}
 	*ppos += copied;
 	if (!ret || ret == PM_END_OF_BUFFER)
 		ret = copied;
 
-out_free:
-	kfree(pm.buffer);
 out_mm:
+	tm_pagemap_free_buf(&pm);
 	mmput(mm);
 out:
 	return ret;
@@ -2663,24 +3088,20 @@ out:
 
 static int pagemap_open(struct inode *inode, struct file *file)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__safec_nullable mm;
 
-	mm = proc_mem_open(inode, PTRACE_MODE_READ);
-	if (IS_ERR_OR_NULL(mm))
-		return mm ? PTR_ERR(mm) : -ESRCH;
-	__unsafe { file->private_data = mm; }
+	mm = tm_proc_mem_open(inode, PTRACE_MODE_READ);
+	if (!mm)
+		return -ESRCH;
+	if (tm_mm_is_err(mm))
+		return tm_mm_err(mm);
+	tm_set_file_mm(file, mm);
 	return 0;
 }
 
 static int pagemap_release(struct inode *inode, struct file *file)
 {
-#ifdef __SAFE_C__
-	struct mm_struct *__single __safec_nullable mm;
-
-	__unsafe { mm = file->private_data; }
-#else
-	struct mm_struct *mm = file->private_data;
-#endif
+	struct mm_struct *__safec_nullable mm = tm_file_mm(file);
 
 	if (mm)
 		mmdrop(mm);
@@ -2697,12 +3118,12 @@ static int pagemap_release(struct inode *inode, struct file *file)
 struct pagemap_scan_private {
 	struct pm_scan_arg arg;
 	unsigned long masks_of_interest, cur_vma_category;
-	struct page_region *__safec_counted_by_or_null(vec_buf_len) vec_buf;
+	struct page_region *_Owned __safec_nullable __safec_counted_by_or_null(vec_buf_len) vec_buf;
 	unsigned long vec_buf_len, vec_buf_index, found_pages;
-	struct page_region __user *__safec_nullable vec_out;
+	struct page_region __user *_Unchecked __safec_nullable vec_out;
 };
 
-static unsigned long pagemap_page_category(struct pagemap_scan_private *p,
+static unsigned long pagemap_page_category(unsigned long masks_of_interest,
 					   struct vm_area_struct *vma,
 					   unsigned long addr, pte_t pte)
 {
@@ -2735,7 +3156,7 @@ static unsigned long pagemap_page_category(struct pagemap_scan_private *p,
 				categories |= PAGE_IS_ACCESSED;
 		}
 
-		if (p->masks_of_interest & PAGE_IS_FILE) {
+		if (masks_of_interest & PAGE_IS_FILE) {
 			page = vm_normal_page(vma, addr, pte);
 			if (page && !PageAnon(page))
 				categories |= PAGE_IS_FILE;
@@ -2760,7 +3181,7 @@ static unsigned long pagemap_page_category(struct pagemap_scan_private *p,
 		entry = softleaf_from_pte(pte);
 		if (softleaf_is_guard_marker(entry))
 			categories |= PAGE_IS_GUARD;
-		else if ((p->masks_of_interest & PAGE_IS_FILE) &&
+		else if ((masks_of_interest & PAGE_IS_FILE) &&
 			 softleaf_has_pfn(entry) &&
 			 !folio_test_anon(softleaf_to_folio(entry)))
 			categories |= PAGE_IS_FILE;
@@ -2775,6 +3196,8 @@ static unsigned long pagemap_page_category(struct pagemap_scan_private *p,
 static void make_uffd_wp_pte(struct vm_area_struct *vma,
 			     unsigned long addr, pte_t *pte, pte_t ptent)
 {
+	struct mm_struct *__safec_nullable mm = tm_vma_mm(vma);
+
 	if (pte_present(ptent)) {
 		pte_t old_pte;
 
@@ -2782,11 +3205,12 @@ static void make_uffd_wp_pte(struct vm_area_struct *vma,
 		ptent = pte_mkuffd(old_pte);
 		ptep_modify_prot_commit(vma, addr, pte, old_pte, ptent);
 	} else if (pte_none(ptent)) {
-		set_pte_at(vma->vm_mm, addr, pte,
-			   make_pte_marker(PTE_MARKER_UFFD_WP));
-	} else {
+		if (mm)
+			set_pte_at(mm, addr, pte,
+				   make_pte_marker(PTE_MARKER_UFFD_WP));
+	} else if (mm) {
 		ptent = pte_swp_mkuffd(ptent);
-		set_pte_at(vma->vm_mm, addr, pte, ptent);
+		set_pte_at(mm, addr, pte, ptent);
 	}
 }
 
@@ -2811,7 +3235,7 @@ static unsigned long pagemap_thp_category(struct pagemap_scan_private *p,
 				categories |= PAGE_IS_ACCESSED;
 		}
 
-		if (p->masks_of_interest & PAGE_IS_FILE) {
+		if (masks_of_interest & PAGE_IS_FILE) {
 			page = vm_normal_page_pmd(vma, addr, pmd);
 			if (page && !PageAnon(page))
 				categories |= PAGE_IS_FILE;
@@ -2832,7 +3256,7 @@ static unsigned long pagemap_thp_category(struct pagemap_scan_private *p,
 		if (pmd_swp_soft_dirty(pmd))
 			categories |= PAGE_IS_SOFT_DIRTY;
 
-		if (p->masks_of_interest & PAGE_IS_FILE) {
+		if (masks_of_interest & PAGE_IS_FILE) {
 			const softleaf_t entry = softleaf_from_pmd(pmd);
 
 			if (softleaf_has_pfn(entry) &&
@@ -2980,17 +3404,15 @@ static bool pagemap_scan_is_interesting_vma(unsigned long categories,
 static int pagemap_scan_test_walk(unsigned long start, unsigned long end,
 				  struct mm_walk *walk)
 {
-#ifdef __SAFE_C__
-	struct pagemap_scan_private *__single p;
-
-	__unsafe { p = walk->private; }
-#else
-	struct pagemap_scan_private *p = walk->private;
-#endif
-	struct vm_area_struct *vma = walk->vma;
+	struct pagemap_scan_private *p;
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
 	unsigned long vma_category = 0;
-	bool wp_allowed = userfaultfd_wp_async(vma) &&
-	    userfaultfd_wp_use_markers(vma);
+	bool wp_allowed;
+
+	if (!vma)
+		return 1;
+	wp_allowed = userfaultfd_wp_async(vma) && userfaultfd_wp_use_markers(vma);
+	p = tm_walk_ps(walk);
 
 	if (!wp_allowed) {
 		/* User requested explicit failure over wp-async capability */
@@ -3145,38 +3567,56 @@ out_unlock:
 #endif
 }
 
+__unsafe static __always_inline void
+tm_flush_tlb_range(struct vm_area_struct *vma, unsigned long start,
+		   unsigned long end)
+{
+	flush_tlb_range(vma, start, end);
+}
+
 static int pagemap_scan_pmd_entry(pmd_t *pmd, unsigned long start,
 				  unsigned long end, struct mm_walk *walk)
 {
-#ifdef __SAFE_C__
-	struct pagemap_scan_private *__single p;
+	struct pagemap_scan_private *p;
+	pte_t *__single __safec_nullable opt_pte;
 	pte_t *__single pte, *__single start_pte;
-	spinlock_t *__single ptl;
-
-	__unsafe { p = walk->private; }
-#else
-	struct pagemap_scan_private *p = walk->private;
-	pte_t *pte, *start_pte;
-	spinlock_t *ptl;
-#endif
-	struct vm_area_struct *vma = walk->vma;
+	struct tm_ptl_box ptl_box = {};
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
+	struct mm_struct *__safec_nullable mm;
 	unsigned long addr, flush_end = 0;
 	int ret;
+
+	unsigned long cur_cat, masks;
+	bool wp_matching;
+
+	if (!vma)
+		return 0;
 
 	ret = pagemap_scan_thp_entry(pmd, start, end, walk);
 	if (ret != -ENOENT)
 		return ret;
 
+	vma = tm_walk_vma(walk);
+	if (!vma)
+		return 0;
+	mm = tm_vma_mm(vma);
+	if (!mm)
+		return 0;
 	ret = 0;
-	start_pte = pte = pte_offset_map_lock(vma->vm_mm, pmd, start, &ptl);
-	if (!pte) {
+	opt_pte = tm_pte_offset_map_lock(pmd, mm, start, &ptl_box);
+	if (!opt_pte || !ptl_box.ptl) {
 		walk->action = ACTION_AGAIN;
 		return 0;
 	}
+	p = tm_walk_ps(walk);
+	cur_cat = p->cur_vma_category;
+	masks = p->masks_of_interest;
+	wp_matching = p->arg.flags & PM_SCAN_WP_MATCHING;
+	start_pte = pte = opt_pte;
 
 	lazy_mmu_mode_enable();
 
-	if ((p->arg.flags & PM_SCAN_WP_MATCHING) && !p->vec_out) {
+	if (wp_matching && !p->vec_out) {
 		/* Fast path for performing exclusive WP */
 		for (addr = start; addr != end; addr += PAGE_SIZE) {
 			pte_t ptent = ptep_get(pte);
@@ -3193,45 +3633,57 @@ static int pagemap_scan_pmd_entry(pmd_t *pmd, unsigned long start,
 		goto flush_and_return;
 	}
 
-	if (userfaultfd_wp(vma) && !p->arg.category_anyof_mask &&
-	    !p->arg.category_inverted &&
-	    p->arg.category_mask == PAGE_IS_WRITTEN &&
-	    p->arg.return_mask == PAGE_IS_WRITTEN) {
-		for (addr = start; addr < end; addr += PAGE_SIZE) {
-			unsigned long next = addr + PAGE_SIZE;
-			pte_t ptent = ptep_get(pte);
+	if (userfaultfd_wp(vma)) {
+		p = tm_walk_ps(walk);
+		if (!p->arg.category_anyof_mask &&
+		    !p->arg.category_inverted &&
+		    p->arg.category_mask == PAGE_IS_WRITTEN &&
+		    p->arg.return_mask == PAGE_IS_WRITTEN) {
+			for (addr = start; addr < end; addr += PAGE_SIZE) {
+				unsigned long next = addr + PAGE_SIZE;
+				pte_t ptent = ptep_get(pte);
 
-			if (!((pte_present(ptent) && pte_uffd(ptent)) ||
-			      pte_swp_uffd_any(ptent))) {
-				ret = pagemap_scan_output(p->cur_vma_category | PAGE_IS_WRITTEN,
-							  p, addr, &next);
-				if (next == addr)
-					break;
-				if (p->arg.flags & PM_SCAN_WP_MATCHING) {
-					make_uffd_wp_pte(vma, addr, pte, ptent);
-					if (!flush_end)
-						start = addr;
-					flush_end = next;
+				if (!((pte_present(ptent) && pte_uffd(ptent)) ||
+				      pte_swp_uffd_any(ptent))) {
+					ret = pagemap_scan_output(cur_cat | PAGE_IS_WRITTEN,
+								  tm_walk_ps(walk), addr, &next);
+					if (next == addr)
+						break;
+					if (wp_matching) {
+						vma = tm_walk_vma(walk);
+						if (!vma)
+							break;
+						make_uffd_wp_pte(vma, addr, pte, ptent);
+						if (!flush_end)
+							start = addr;
+						flush_end = next;
+					}
 				}
+				pte = __tm_pte_next(pte);
 			}
-			pte = __tm_pte_next(pte);
+			goto flush_and_return;
 		}
-		goto flush_and_return;
 	}
 
 	for (addr = start; addr != end; addr += PAGE_SIZE) {
 		pte_t ptent = ptep_get(pte);
-		unsigned long categories = p->cur_vma_category |
-					   pagemap_page_category(p, vma, addr, ptent);
+		unsigned long categories;
 		unsigned long next = addr + PAGE_SIZE;
 
-		if (pagemap_scan_is_interesting_page(categories, p)) {
-			ret = pagemap_scan_output(categories, p, addr, &next);
+		vma = tm_walk_vma(walk);
+		if (!vma)
+			break;
+		categories = cur_cat | pagemap_page_category(masks, vma, addr, ptent);
+
+		if (pagemap_scan_is_interesting_page(categories, tm_walk_ps(walk))) {
+			ret = pagemap_scan_output(categories, tm_walk_ps(walk), addr, &next);
 			if (next == addr)
 				break;
 
-			if ((p->arg.flags & PM_SCAN_WP_MATCHING) &&
-			    (categories & PAGE_IS_WRITTEN)) {
+			if (wp_matching && (categories & PAGE_IS_WRITTEN)) {
+				vma = tm_walk_vma(walk);
+				if (!vma)
+					break;
 				make_uffd_wp_pte(vma, addr, pte, ptent);
 				if (!flush_end)
 					start = addr;
@@ -3242,11 +3694,14 @@ static int pagemap_scan_pmd_entry(pmd_t *pmd, unsigned long start,
 	}
 
 flush_and_return:
-	if (flush_end)
-		flush_tlb_range(vma, start, addr);
+	if (flush_end) {
+		vma = tm_walk_vma(walk);
+		if (vma)
+			tm_flush_tlb_range(vma, start, addr);
+	}
 
 	lazy_mmu_mode_disable();
-	pte_unmap_unlock(start_pte, ptl);
+	tm_pte_unmap_unlock(start_pte, &ptl_box);
 
 	cond_resched();
 	return ret;
@@ -3371,19 +3826,17 @@ static int pagemap_scan_hugetlb_hole_wp(struct vm_area_struct *vma,
 static int pagemap_scan_pte_hole(unsigned long addr, unsigned long end,
 				 int depth, struct mm_walk *walk)
 {
-#ifdef __SAFE_C__
-	struct pagemap_scan_private *__single p;
-
-	__unsafe { p = walk->private; }
-#else
-	struct pagemap_scan_private *p = walk->private;
-#endif
-	struct vm_area_struct *vma = walk->vma;
+	struct pagemap_scan_private *p;
+	struct vm_area_struct *__safec_nullable vma = tm_walk_vma(walk);
 	unsigned long categories;
+	bool has_wp;
 	int ret, err;
 
 	if (!vma)
 		return 0;
+
+	has_wp = userfaultfd_wp(vma) && !vma_is_hugetlb(vma);
+	p = tm_walk_ps(walk);
 
 	/*
 	 * In a uffd-wp VMA an unpopulated range is treated as written:
@@ -3394,7 +3847,7 @@ static int pagemap_scan_pte_hole(unsigned long addr, unsigned long end,
 	 * hugetlb differs, see pagemap_hugetlb_category().
 	 */
 	categories = p->cur_vma_category;
-	if (userfaultfd_wp(vma) && !vma_is_hugetlb(vma))
+	if (has_wp)
 		categories |= PAGE_IS_WRITTEN;
 
 	if (!pagemap_scan_is_interesting_page(categories, p))
@@ -3407,6 +3860,9 @@ static int pagemap_scan_pte_hole(unsigned long addr, unsigned long end,
 	if (~p->arg.flags & PM_SCAN_WP_MATCHING)
 		return ret;
 
+	vma = tm_walk_vma(walk);
+	if (!vma)
+		return ret;
 	if (vma_is_hugetlb(vma))
 		err = pagemap_scan_hugetlb_hole_wp(vma, addr, end);
 	else
@@ -3427,22 +3883,8 @@ static const struct mm_walk_ops pagemap_scan_ops = {
 static int pagemap_scan_get_args(struct pm_scan_arg *arg,
 				 unsigned long uarg)
 {
-#ifdef __SAFE_C__
-	{
-		unsigned long not_copied;
-
-		__unsafe {
-			not_copied = copy_from_user(arg,
-						    __unsafe_forge_single(const void __user *, uarg),
-						    sizeof(*arg));
-		}
-		if (not_copied)
-			return -EFAULT;
-	}
-#else
-	if (copy_from_user(arg, (void __user *)uarg, sizeof(*arg)))
+	if (tm_copy_pm_scan_arg(arg, uarg))
 		return -EFAULT;
-#endif
 
 	if (arg->size != sizeof(struct pm_scan_arg))
 		return -EINVAL;
@@ -3461,43 +3903,16 @@ static int pagemap_scan_get_args(struct pm_scan_arg *arg,
 	/* Validate memory pointers */
 	if (!IS_ALIGNED(arg->start, PAGE_SIZE))
 		return -EINVAL;
-#ifdef __SAFE_C__
-	{
-		bool ok;
-
-		__unsafe {
-			ok = access_ok(__unsafe_forge_single(const void __user *,
-							     (long)arg->start),
-				       arg->end - arg->start);
-		}
-		if (!ok)
-			return -EFAULT;
-	}
-#else
-	if (!access_ok((void __user *)(long)arg->start, arg->end - arg->start))
+	if (!tm_access_ok_u((long)arg->start, arg->end - arg->start))
 		return -EFAULT;
-#endif
 	if (!arg->vec && arg->vec_len)
 		return -EINVAL;
 	if (UINT_MAX == SIZE_MAX && arg->vec_len > SIZE_MAX)
 		return -EINVAL;
-#ifdef __SAFE_C__
-	if (arg->vec) {
-		bool ok;
-
-		__unsafe {
-			ok = access_ok(__unsafe_forge_single(const void __user *,
-							     (long)arg->vec),
-				       size_mul(arg->vec_len, sizeof(struct page_region)));
-		}
-		if (!ok)
-			return -EFAULT;
-	}
-#else
-	if (arg->vec && !access_ok((void __user *)(long)arg->vec,
-				   size_mul(arg->vec_len, sizeof(struct page_region))))
+	if (arg->vec &&
+	    !tm_access_ok_u((long)arg->vec,
+			    size_mul(arg->vec_len, sizeof(struct page_region))))
 		return -EFAULT;
-#endif
 
 	/* Fixup default values */
 	arg->end = ALIGN(arg->end, PAGE_SIZE);
@@ -3508,58 +3923,107 @@ static int pagemap_scan_get_args(struct pm_scan_arg *arg,
 	return 0;
 }
 
+__unsafe static __always_inline int
+tm_writeback_walk_end(unsigned long uargl, __u64 walk_end)
+{
+#ifdef __SAFE_C__
+	struct pm_scan_arg __user *__single uarg =
+		__unsafe_forge_single(struct pm_scan_arg __user *, uargl);
+#else
+	struct pm_scan_arg __user *uarg = (struct pm_scan_arg __user *)uargl;
+#endif
+
+	if (copy_to_user(&uarg->walk_end, &walk_end, sizeof(walk_end)))
+		return -EFAULT;
+	return 0;
+}
+
 static int pagemap_scan_writeback_args(struct pm_scan_arg *arg,
 				       unsigned long uargl)
 {
+	return tm_writeback_walk_end(uargl, arg->walk_end);
+}
+
+__unsafe static __always_inline int
+tm_scan_init_bounce_buffer(struct pagemap_scan_private *p, unsigned long len)
+{
+	struct page_region *vec_buf = kmalloc_objs(struct page_region, len);
+
+	if (!vec_buf)
+		return -ENOMEM;
 #ifdef __SAFE_C__
-	struct pm_scan_arg __user *__single uarg;
-
-	__unsafe {
-		uarg = __unsafe_forge_single(struct pm_scan_arg __user *, uargl);
-	}
+	__safec_set(p->vec_buf, p->vec_buf_len,
+		    __unsafe_forge_bidi_indexable(struct page_region *, vec_buf,
+						  len * sizeof(*vec_buf)),
+		    len);
+	p->vec_out = __unsafe_forge_single(struct page_region __user *,
+					   (long)p->arg.vec);
 #else
-	struct pm_scan_arg __user *uarg	= (void __user *)uargl;
+	p->vec_buf_len = len;
+	p->vec_buf = vec_buf;
+	p->vec_out = (struct page_region __user *)(long)p->arg.vec;
 #endif
-
-	if (copy_to_user(&uarg->walk_end, &arg->walk_end, sizeof(arg->walk_end)))
-		return -EFAULT;
-
 	return 0;
 }
 
 static int pagemap_scan_init_bounce_buffer(struct pagemap_scan_private *p)
 {
 	unsigned long len;
-	struct page_region *__safec_nullable vec_buf;
+	int err;
 
 	if (!p->arg.vec_len)
 		return 0;
 
 	len = min_t(size_t, PAGEMAP_WALK_SIZE >> PAGE_SHIFT,
 		    p->arg.vec_len);
-	vec_buf = kmalloc_objs(*p->vec_buf, len);
-	if (!vec_buf)
-		return -ENOMEM;
+	err = tm_scan_init_bounce_buffer(p, len);
+	if (err)
+		return err;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		__safec_set(p->vec_buf, p->vec_buf_len,
-			    __unsafe_forge_bidi_indexable(struct page_region *,
-							  vec_buf,
-							  (size_t)len * sizeof(struct page_region)),
-			    len);
-		p->vec_out = __unsafe_forge_single(struct page_region __user *,
-						   (long)p->arg.vec);
-	}
-#else
-	p->vec_buf_len = len;
-	p->vec_buf = vec_buf;
-	p->vec_out = (struct page_region __user *)(long)p->arg.vec;
-#endif
 	if (p->vec_buf)
 		p->vec_buf->start = p->vec_buf->end = 0;
 
 	return 0;
+}
+
+__unsafe static __always_inline bool
+tm_scan_copy_vec_out(struct pagemap_scan_private *p, long n)
+{
+	if (copy_to_user(p->vec_out, p->vec_buf, n * sizeof(*p->vec_buf)))
+		return false;
+#ifdef __SAFE_C__
+	p->vec_out = __unsafe_forge_single(struct page_region __user *,
+		(unsigned long)p->vec_out + n * sizeof(*p->vec_out));
+#else
+	p->vec_out += n;
+#endif
+	return true;
+}
+
+__unsafe static __always_inline void
+tm_scan_free_vec_buf(struct pagemap_scan_private *_Empties p)
+{
+	if (p->vec_buf) {
+		kfree(p->vec_buf);
+		p->vec_buf = NULL;
+		p->vec_buf_len = 0;
+	}
+}
+
+__unsafe static __always_inline int
+tm_scan_walk_range(struct mm_struct *mm, unsigned long start,
+		   unsigned long end, struct pagemap_scan_private *p)
+{
+	return walk_page_range(mm, start, end, &pagemap_scan_ops, p);
+}
+
+__unsafe static __always_inline void
+tm_scan_trim_vec_len(struct pagemap_scan_private *p, unsigned long new_len)
+{
+#ifdef __SAFE_C__
+	p->vec_buf = p->vec_buf;
+#endif
+	p->vec_buf_len = new_len;
 }
 
 static long pagemap_scan_flush_buffer(struct pagemap_scan_private *p)
@@ -3567,7 +4031,7 @@ static long pagemap_scan_flush_buffer(struct pagemap_scan_private *p)
 	const struct page_region *__bidi_indexable buf = p->vec_buf;
 	long n = p->vec_buf_index;
 
-	if (!p->vec_buf || !p->vec_out || !buf)
+	if (!p->vec_buf || !buf)
 		return 0;
 
 	if (buf[n].end != buf[n].start)
@@ -3576,32 +4040,14 @@ static long pagemap_scan_flush_buffer(struct pagemap_scan_private *p)
 	if (!n)
 		return 0;
 
-	if (copy_to_user(p->vec_out, buf, n * sizeof(*buf)))
+	if (!tm_scan_copy_vec_out(p, n))
 		return -EFAULT;
 
 	p->arg.vec_len -= n;
-#ifdef __SAFE_C__
-	__unsafe {
-		p->vec_out = __unsafe_forge_single(struct page_region __user *,
-			(unsigned long)p->vec_out + n * sizeof(*p->vec_out));
-	}
-#else
-	p->vec_out += n;
-#endif
-
 	p->vec_buf_index = 0;
 	p->vec_buf->start = p->vec_buf->end = 0;
-#ifdef __SAFE_C__
-	{
-		unsigned long new_len = min_t(size_t, p->vec_buf_len,
-					      p->arg.vec_len);
-
-		p->vec_buf = p->vec_buf;
-		p->vec_buf_len = new_len;
-	}
-#else
-	p->vec_buf_len = min_t(size_t, p->vec_buf_len, p->arg.vec_len);
-#endif
+	tm_scan_trim_vec_len(p, min_t(size_t, p->vec_buf_len,
+				      p->arg.vec_len));
 
 	return n;
 }
@@ -3631,7 +4077,7 @@ static long do_pagemap_scan(struct mm_struct *mm, unsigned long uarg)
 		struct mmu_notifier_range range;
 		long n_out;
 
-		if (fatal_signal_pending(current)) {
+		if (tm_fatal_signal_pending()) {
 			ret = -EINTR;
 			break;
 		}
@@ -3647,10 +4093,7 @@ static long do_pagemap_scan(struct mm_struct *mm, unsigned long uarg)
 			mmu_notifier_invalidate_range_start(&range);
 		}
 
-		__unsafe {
-			ret = walk_page_range(mm, walk_start, p.arg.end,
-					      &pagemap_scan_ops, &p);
-		}
+		ret = tm_scan_walk_range(mm, walk_start, p.arg.end, &p);
 
 		if (p.arg.flags & PM_SCAN_WP_MATCHING)
 			mmu_notifier_invalidate_range_end(&range);
@@ -3680,9 +4123,8 @@ static long do_pagemap_scan(struct mm_struct *mm, unsigned long uarg)
 	if (pagemap_scan_writeback_args(&p.arg, uarg))
 		ret = -EFAULT;
 
-	if (p.vec_buf)
-		kfree(p.vec_buf);
 out_mmput:
+	tm_scan_free_vec_buf(&p);
 	mmput(mm);
 	return ret;
 }
@@ -3690,16 +4132,12 @@ out_mmput:
 static long do_pagemap_cmd(struct file *file, unsigned int cmd,
 			   unsigned long arg)
 {
-#ifdef __SAFE_C__
-	struct mm_struct *__single mm;
-
-	__unsafe { mm = file->private_data; }
-#else
-	struct mm_struct *mm = file->private_data;
-#endif
+	struct mm_struct *__safec_nullable mm = tm_file_mm(file);
 
 	switch (cmd) {
 	case PAGEMAP_SCAN:
+		if (!mm)
+			return -ESRCH;
 		return do_pagemap_scan(mm, arg);
 
 	default:

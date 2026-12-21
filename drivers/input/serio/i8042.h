@@ -58,7 +58,7 @@
  */
 
 #ifdef DEBUG
-static unsigned long i8042_start_time;
+__unsafe static unsigned long i8042_start_time;
 #define dbg_init() do { i8042_start_time = jiffies; } while (0)
 #define dbg(format, arg...)							\
 	do {									\

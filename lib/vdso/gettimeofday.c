@@ -91,7 +91,7 @@ static inline bool vdso_cycles_ok(u64 cycles)
 #endif
 
 #ifndef __arch_get_vdso_u_time_data
-static __always_inline const struct vdso_time_data *__arch_get_vdso_u_time_data(void)
+static __always_inline const struct vdso_time_data *_Static __arch_get_vdso_u_time_data(void)
 {
 	return &vdso_u_time_data;
 }
@@ -133,30 +133,18 @@ bool vdso_get_timestamp(const struct vdso_time_data *vd, const struct vdso_clock
 	return true;
 }
 
-static __always_inline
+__unsafe static __always_inline
 const struct vdso_time_data *vdso_timens_data(const struct vdso_time_data *vd)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(const struct vdso_time_data *,
-					     (unsigned long)vd + PAGE_SIZE);
-	}
-#else
-	return (void *)vd + PAGE_SIZE;
-#endif
+	return __unsafe_forge_single(const struct vdso_time_data *,
+				     (unsigned long)vd + PAGE_SIZE);
 }
 
-static __always_inline
+__unsafe static __always_inline
 const struct vdso_clock *vdso_timens_clock(const struct vdso_clock *vc)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(const struct vdso_clock *,
-					     (unsigned long)vc + PAGE_SIZE);
-	}
-#else
-	return (void *)vc + PAGE_SIZE;
-#endif
+	return __unsafe_forge_single(const struct vdso_clock *,
+				     (unsigned long)vc + PAGE_SIZE);
 }
 
 static __always_inline

@@ -26,24 +26,7 @@
 /*
  * Passed to the actors
  */
-struct splice_desc {
-	size_t total_len;		/* remaining length */
-	unsigned int len;		/* current length */
-	unsigned int flags;		/* splice flags */
-	/*
-	 * actor() private data
-	 */
-	union {
-		void __user *userptr;	/* memory to write to */
-		struct file *file;	/* file to read/write */
-		void *data;		/* cookie */
-	} u;
-	void (*splice_eof)(struct splice_desc *sd); /* Unexpected EOF handler */
-	loff_t pos;			/* file position */
-	loff_t *opos;			/* sendfile: output position */
-	size_t num_spliced;		/* number of bytes already spliced */
-	bool need_wakeup;		/* need to wake up writer */
-};
+struct splice_desc;
 
 struct partial_page {
 	unsigned int offset;
@@ -54,14 +37,7 @@ struct partial_page {
 /*
  * Passed to splice_to_pipe
  */
-struct splice_pipe_desc {
-	struct page **pages;		/* page map */
-	struct partial_page *partial;	/* pages[] may not be contig */
-	int nr_pages;			/* number of populated pages in map */
-	unsigned int nr_pages_max;	/* pages[] & partial[] arrays size */
-	const struct pipe_buf_operations *ops;/* ops associated with output pipe */
-	void (*spd_release)(struct splice_pipe_desc *, unsigned int);
-};
+struct splice_pipe_desc;
 
 typedef int (splice_actor)(struct pipe_inode_info *, struct pipe_buffer *,
 			   struct splice_desc *);
@@ -108,4 +84,37 @@ extern void splice_shrink_spd(struct splice_pipe_desc *);
 
 extern const struct pipe_buf_operations page_cache_pipe_buf_ops;
 extern const struct pipe_buf_operations default_pipe_buf_ops;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct splice_desc {
+	size_t total_len;		/* remaining length */
+	unsigned int len;		/* current length */
+	unsigned int flags;		/* splice flags */
+	/*
+	 * actor() private data
+	 */
+	union {
+		void __user *userptr;	/* memory to write to */
+		struct file *file;	/* file to read/write */
+		void *data;		/* cookie */
+	} u;
+	void (*splice_eof)(struct splice_desc *sd); /* Unexpected EOF handler */
+	loff_t pos;			/* file position */
+	loff_t *opos;			/* sendfile: output position */
+	size_t num_spliced;		/* number of bytes already spliced */
+	bool need_wakeup;		/* need to wake up writer */
+};
+
+struct splice_pipe_desc {
+	struct page **pages;		/* page map */
+	struct partial_page *partial;	/* pages[] may not be contig */
+	int nr_pages;			/* number of populated pages in map */
+	unsigned int nr_pages_max;	/* pages[] & partial[] arrays size */
+	const struct pipe_buf_operations *ops;/* ops associated with output pipe */
+	void (*spd_release)(struct splice_pipe_desc *, unsigned int);
+};
+
 #endif

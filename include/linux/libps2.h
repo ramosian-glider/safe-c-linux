@@ -46,7 +46,7 @@ typedef void (*ps2_receive_handler_t)(struct ps2dev *, u8);
  *   or mouse protocol
  */
 struct ps2dev {
-	struct serio *serio;
+	struct serio *_Unchecked serio;
 	struct mutex cmd_mutex;
 	wait_queue_head_t wait;
 	unsigned long flags;

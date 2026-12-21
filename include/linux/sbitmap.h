@@ -73,7 +73,7 @@ struct sbitmap {
 	/**
 	 * @map: Allocated bitmap.
 	 */
-	struct sbitmap_word *__safec_counted_by_or_null(map_nr) __safec_nullable map;
+	struct sbitmap_word *_Unchecked __safec_counted_by_or_null(map_nr) __safec_nullable map;
 
 	/**
 	 * @alloc_hint: Cache of last successfully allocated or freed bit.
@@ -81,7 +81,7 @@ struct sbitmap {
 	 * This is per-cpu, which allows multiple users to stick to different
 	 * cachelines until the map is exhausted.
 	 */
-	unsigned int __percpu *alloc_hint;
+	unsigned int __percpu *_Unchecked alloc_hint;
 };
 
 #define SBQ_WAIT_QUEUES 8
@@ -126,7 +126,7 @@ struct sbitmap_queue {
 	/**
 	 * @ws: Wait queues.
 	 */
-	struct sbq_wait_state *__safec_counted_by_or_null(SBQ_WAIT_QUEUES) __safec_nullable ws;
+	struct sbq_wait_state *_Unchecked __safec_counted_by_or_null(SBQ_WAIT_QUEUES) __safec_nullable ws;
 
 	/**
 	 * @ws_active: count of currently active ws waitqueues
@@ -184,10 +184,12 @@ static inline unsigned int __map_depth(const struct sbitmap *sb, int index)
  */
 static inline void sbitmap_free(struct sbitmap *sb)
 {
-	free_percpu(sb->alloc_hint);
-	if (sb->map) {
-		kvfree(sb->map);
-		__safec_set(sb->map, sb->map_nr, NULL, 0);
+	__unsafe {
+		free_percpu(sb->alloc_hint);
+		if (sb->map) {
+			kvfree(sb->map);
+			__safec_set(sb->map, sb->map_nr, NULL, 0);
+		}
 	}
 }
 
@@ -224,6 +226,12 @@ bool sbitmap_any_bit_set(const struct sbitmap *sb);
 
 typedef bool (*sb_for_each_fn)(struct sbitmap *, unsigned int, void *);
 
+static inline unsigned long
+__sbitmap_pending_word(const struct sbitmap *sb, unsigned int index)
+{
+	__unsafe { return sb->map[index].word & ~sb->map[index].cleared; }
+}
+
 /**
  * __sbitmap_for_each_set() - Iterate over each set bit in a &struct sbitmap.
  * @start: Where to start the iteration.
@@ -257,7 +265,7 @@ static inline void __sbitmap_for_each_set(struct sbitmap *sb,
 					   sb->depth - scanned);
 
 		scanned += depth;
-		word = sb->map[index].word & ~sb->map[index].cleared;
+		word = __sbitmap_pending_word(sb, index);
 		if (!word)
 			goto next;
 
@@ -332,6 +340,13 @@ static inline void sbitmap_deferred_clear_bit(struct sbitmap *sb, unsigned int b
 	set_bit(SB_NR_TO_BIT(sb, bitnr), addr);
 }
 
+__unsafe static inline void __sbitmap_set_alloc_hint(struct sbitmap *sb,
+						       unsigned int bitnr)
+{
+	if (likely(sb->alloc_hint && !sb->round_robin && bitnr < sb->depth))
+		*raw_cpu_ptr(sb->alloc_hint) = bitnr;
+}
+
 /*
  * Pair of sbitmap_get, and this one applies both cleared bit and
  * allocation hint.
@@ -339,9 +354,7 @@ static inline void sbitmap_deferred_clear_bit(struct sbitmap *sb, unsigned int b
 static inline void sbitmap_put(struct sbitmap *sb, unsigned int bitnr)
 {
 	sbitmap_deferred_clear_bit(sb, bitnr);
-
-	if (likely(sb->alloc_hint && !sb->round_robin && bitnr < sb->depth))
-		*raw_cpu_ptr(sb->alloc_hint) = bitnr;
+	__sbitmap_set_alloc_hint(sb, bitnr);
 }
 
 static inline int sbitmap_test_bit(struct sbitmap *sb, unsigned int bitnr)
@@ -412,6 +425,14 @@ void sbitmap_bitmap_show(struct sbitmap *sb, struct seq_file *m);
 int sbitmap_queue_init_node(struct sbitmap_queue *sbq, unsigned int depth,
 			    int shift, bool round_robin, gfp_t flags, int node);
 
+__unsafe static inline void __sbitmap_queue_free_ws(struct sbitmap_queue *sbq)
+{
+	if (sbq->ws) {
+		kfree(sbq->ws);
+		sbq->ws = NULL;
+	}
+}
+
 /**
  * sbitmap_queue_free() - Free memory used by a &struct sbitmap_queue.
  *
@@ -419,10 +440,7 @@ int sbitmap_queue_init_node(struct sbitmap_queue *sbq, unsigned int depth,
  */
 static inline void sbitmap_queue_free(struct sbitmap_queue *sbq)
 {
-	if (sbq->ws) {
-		kfree(sbq->ws);
-		sbq->ws = NULL;
-	}
+	__sbitmap_queue_free_ws(sbq);
 	sbitmap_free(&sbq->sb);
 }
 
@@ -495,6 +513,11 @@ int sbitmap_queue_get_shallow(struct sbitmap_queue *sbq,
  *
  * Return: Non-negative allocated bit number if successful, -1 otherwise.
  */
+__unsafe static __always_inline void __sbitmap_put_cpu(void)
+{
+	put_cpu();
+}
+
 static inline int sbitmap_queue_get(struct sbitmap_queue *sbq,
 				    unsigned int *cpu)
 {
@@ -502,7 +525,7 @@ static inline int sbitmap_queue_get(struct sbitmap_queue *sbq,
 
 	*cpu = get_cpu();
 	nr = __sbitmap_queue_get(sbq);
-	put_cpu();
+	__sbitmap_put_cpu();
 	return nr;
 }
 
@@ -600,7 +623,7 @@ void sbitmap_queue_wake_up(struct sbitmap_queue *sbq, int nr);
 void sbitmap_queue_show(struct sbitmap_queue *sbq, struct seq_file *m);
 
 struct sbq_wait {
-	struct sbitmap_queue *sbq;	/* if set, sbq_wait is accounted */
+	struct sbitmap_queue *_Unchecked sbq;	/* if set, sbq_wait is accounted */
 	struct wait_queue_entry wait;
 };
 

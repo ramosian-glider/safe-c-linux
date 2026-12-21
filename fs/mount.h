@@ -5,27 +5,26 @@
 #include <linux/ns_common.h>
 #include <linux/fs_pin.h>
 
-extern struct file_system_type nullfs_fs_type;
+__unsafe extern struct file_system_type nullfs_fs_type;
 extern struct dentry *nullfs_new_file(struct super_block *sb);
-extern struct vfsmount *knullfs;
-extern struct list_head notify_list;
+__unsafe extern struct list_head notify_list;
 
 struct mnt_namespace {
 	struct ns_common	ns;
-	struct mount *	root;
+	struct mount *_Unchecked root;
 	struct {
 		struct rb_root	mounts;		 /* Protected by namespace_sem */
-		struct rb_node	*__safec_nullable mnt_last_node;	 /* last (rightmost) mount in the rbtree */
-		struct rb_node	*__safec_nullable mnt_first_node; /* first (leftmost) mount in the rbtree */
+		struct rb_node	*_Unchecked __safec_nullable mnt_last_node;	 /* last (rightmost) mount in the rbtree */
+		struct rb_node	*_Unchecked __safec_nullable mnt_first_node; /* first (leftmost) mount in the rbtree */
 	};
-	struct user_namespace	*user_ns;
-	struct ucounts		*ucounts;
+	struct user_namespace	*_Unchecked user_ns;
+	struct ucounts		*_Unchecked ucounts;
 	wait_queue_head_t	poll;
 	u64			seq_origin; /* Sequence number of origin mount namespace */
 	u64 event;
 #ifdef CONFIG_FSNOTIFY
 	__u32			n_fsnotify_mask;
-	struct fsnotify_mark_connector __rcu *n_fsnotify_marks;
+	struct fsnotify_mark_connector __rcu *_Unchecked n_fsnotify_marks;
 #endif
 	struct hlist_head	mnt_visible_mounts; /* SB_I_USERNS_VISIBLE mounts */
 	unsigned int		nr_mounts; /* # of mounts in the namespace */
@@ -42,12 +41,117 @@ struct mnt_pcp {
 
 struct mountpoint {
 	struct hlist_node m_hash;
-	struct dentry *m_dentry;
+	struct dentry *_Unchecked m_dentry;
 	struct hlist_head m_list;	/* mounts on it and pins */
 	struct hlist_head m_covers;	/* covers of unmounted parents */
 };
 
 struct mnt_cover;
+struct mount;
+
+enum {
+	T_SHARED		= 1, /* mount is shared */
+	T_UNBINDABLE		= 2, /* mount is unbindable */
+	T_MARKED		= 4, /* internal mark for propagate_... */
+	T_UMOUNT_CANDIDATE	= 8, /* for propagate_umount */
+
+	/*
+	 * T_SHARED_MASK is the set of flags that should be cleared when a
+	 * mount becomes shared.  Currently, this is only the flag that says a
+	 * mount cannot be bind mounted, since this is how we create a mount
+	 * that shares events with another mount.  If you add a new T_*
+	 * flag, consider how it interacts with shared mounts.
+	 */
+	T_SHARED_MASK	= T_UNBINDABLE,
+};
+
+#define MNT_NS_INTERNAL ERR_PTR(-EINVAL) /* distinct from any mnt_namespace */
+
+extern struct mount *__lookup_mnt(struct vfsmount *, struct dentry *);
+
+extern int __legitimize_mnt(struct vfsmount *, unsigned);
+
+extern void __detach_mounts(struct dentry *dentry);
+
+__unsafe static __always_inline bool __mnt_d_mountpoint(const struct dentry *dentry)
+{
+	return d_mountpoint(dentry);
+}
+
+static inline void detach_mounts(struct dentry *dentry)
+{
+	if (!__mnt_d_mountpoint(dentry))
+		return;
+	__detach_mounts(dentry);
+}
+
+static inline void get_mnt_ns(struct mnt_namespace *ns)
+{
+	ns_ref_inc(ns);
+}
+
+__unsafe extern seqlock_t mount_lock;
+
+DEFINE_LOCK_GUARD_0(mount_writer, write_seqlock(&mount_lock),
+		    write_sequnlock(&mount_lock))
+DEFINE_LOCK_GUARD_0(mount_locked_reader, read_seqlock_excl(&mount_lock),
+		    read_sequnlock_excl(&mount_lock))
+
+struct proc_mounts {
+	struct mnt_namespace *_Unchecked ns;
+	struct path root;
+	int (*show)(struct seq_file *, struct vfsmount *);
+};
+
+extern const struct seq_operations mounts_op;
+
+extern bool __is_local_mountpoint(const struct dentry *dentry);
+static inline bool is_local_mountpoint(const struct dentry *dentry)
+{
+	if (!__mnt_d_mountpoint(dentry))
+		return false;
+
+	return __is_local_mountpoint(dentry);
+}
+
+static inline bool is_anon_ns(struct mnt_namespace *ns)
+{
+	return ns->is_anon;
+}
+
+__unsafe static __always_inline bool
+__mnt_ns_empty(const struct mnt_namespace *ns)
+{
+	return RB_EMPTY_ROOT(&ns->mounts);
+}
+
+static inline bool mnt_ns_empty(const struct mnt_namespace *ns)
+{
+	return __mnt_ns_empty(ns);
+}
+
+bool has_locked_children(struct mount *mnt, struct dentry *dentry);
+struct mnt_namespace *get_sequential_mnt_ns(struct mnt_namespace *mnt_ns,
+					    bool previous);
+
+__unsafe static __always_inline struct mnt_namespace *
+__mnt_to_mnt_ns(struct ns_common *ns)
+{
+	return container_of(ns, struct mnt_namespace, ns);
+}
+
+static inline struct mnt_namespace *to_mnt_ns(struct ns_common *ns)
+{
+	return __mnt_to_mnt_ns(ns);
+}
+
+struct mnt_namespace *mnt_ns_from_dentry(struct dentry *dentry);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct vfsmount *knullfs;
 
 struct mount {
 	struct hlist_node mnt_hash;
@@ -82,14 +186,6 @@ struct mount {
 	struct hlist_head mnt_slave_list;/* list of slave mounts */
 	struct hlist_node mnt_slave;	/* slave list entry */
 	struct mount *__safec_nullable mnt_master;	/* slave is on master->mnt_slave_list */
-	/*
-	 * Containing namespace (active or deactivating, non-refcounted).
-	 * Normally protected by namespace_sem.
-	 * Can also be accessed locklessly under RCU. RCU readers can't rely on
-	 * the namespace still being active, but implicitly hold a passive
-	 * reference (because an RCU delay happens between a namespace being
-	 * deactivated and the corresponding passive refcount drop).
-	 */
 	struct mnt_namespace *__safec_nullable mnt_ns;
 	struct mountpoint *mnt_mp;	/* where is it mounted */
 #ifndef __SAFE_C__
@@ -118,24 +214,6 @@ struct mount {
 	struct mount *__safec_nullable overmount;	/* mounted on ->mnt_root */
 } __randomize_layout;
 
-enum {
-	T_SHARED		= 1, /* mount is shared */
-	T_UNBINDABLE		= 2, /* mount is unbindable */
-	T_MARKED		= 4, /* internal mark for propagate_... */
-	T_UMOUNT_CANDIDATE	= 8, /* for propagate_umount */
-
-	/*
-	 * T_SHARED_MASK is the set of flags that should be cleared when a
-	 * mount becomes shared.  Currently, this is only the flag that says a
-	 * mount cannot be bind mounted, since this is how we create a mount
-	 * that shares events with another mount.  If you add a new T_*
-	 * flag, consider how it interacts with shared mounts.
-	 */
-	T_SHARED_MASK	= T_UNBINDABLE,
-};
-
-#define MNT_NS_INTERNAL ERR_PTR(-EINVAL) /* distinct from any mnt_namespace */
-
 static inline struct mount *real_mount(struct vfsmount *mnt)
 {
 	return container_of(mnt, struct mount, mnt);
@@ -152,10 +230,6 @@ static inline int is_mounted(struct vfsmount *mnt)
 	return !IS_ERR_OR_NULL(real_mount(mnt)->mnt_ns);
 }
 
-extern struct mount *__lookup_mnt(struct vfsmount *, struct dentry *);
-
-extern int __legitimize_mnt(struct vfsmount *, unsigned);
-
 static inline bool __path_is_mountpoint(const struct path *path)
 {
 	struct vfsmount *__safec_nullable mnt = path->mnt;
@@ -166,49 +240,6 @@ static inline bool __path_is_mountpoint(const struct path *path)
 		return false;
 	m = __lookup_mnt(mnt, dentry);
 	return m && likely(!(m->mnt.mnt_flags & MNT_SYNC_UMOUNT));
-}
-
-extern void __detach_mounts(struct dentry *dentry);
-
-static inline void detach_mounts(struct dentry *dentry)
-{
-	if (!d_mountpoint(dentry))
-		return;
-	__detach_mounts(dentry);
-}
-
-static inline void get_mnt_ns(struct mnt_namespace *ns)
-{
-	ns_ref_inc(ns);
-}
-
-extern seqlock_t mount_lock;
-
-DEFINE_LOCK_GUARD_0(mount_writer, write_seqlock(&mount_lock),
-		    write_sequnlock(&mount_lock))
-DEFINE_LOCK_GUARD_0(mount_locked_reader, read_seqlock_excl(&mount_lock),
-		    read_sequnlock_excl(&mount_lock))
-
-struct proc_mounts {
-	struct mnt_namespace *ns;
-	struct path root;
-	int (*show)(struct seq_file *, struct vfsmount *);
-};
-
-extern const struct seq_operations mounts_op;
-
-extern bool __is_local_mountpoint(const struct dentry *dentry);
-static inline bool is_local_mountpoint(const struct dentry *dentry)
-{
-	if (!d_mountpoint(dentry))
-		return false;
-
-	return __is_local_mountpoint(dentry);
-}
-
-static inline bool is_anon_ns(struct mnt_namespace *ns)
-{
-	return ns->is_anon;
 }
 
 static inline bool anon_ns_root(const struct mount *m)
@@ -229,11 +260,6 @@ static inline bool anon_ns_root(const struct mount *m)
 static inline bool mnt_ns_attached(const struct mount *mnt)
 {
 	return !RB_EMPTY_NODE(&mnt->mnt_node);
-}
-
-static inline bool mnt_ns_empty(const struct mnt_namespace *ns)
-{
-	return RB_EMPTY_ROOT(&ns->mounts);
 }
 
 static inline void move_from_ns(struct mount *mnt)
@@ -257,15 +283,6 @@ static inline void move_from_ns(struct mount *mnt)
 	RB_CLEAR_NODE(&mnt->mnt_node);
 	if (!hlist_unhashed(&mnt->mnt_ns_visible))
 		hlist_del_init(&mnt->mnt_ns_visible);
-}
-
-bool has_locked_children(struct mount *mnt, struct dentry *dentry);
-struct mnt_namespace *get_sequential_mnt_ns(struct mnt_namespace *mnt_ns,
-					    bool previous);
-
-static inline struct mnt_namespace *to_mnt_ns(struct ns_common *ns)
-{
-	return container_of(ns, struct mnt_namespace, ns);
 }
 
 #ifdef CONFIG_FSNOTIFY
@@ -345,5 +362,3 @@ static inline void clear_write_hold(struct mount *m)
 				       & ~WRITE_HOLD);
 #endif
 }
-
-struct mnt_namespace *mnt_ns_from_dentry(struct dentry *dentry);

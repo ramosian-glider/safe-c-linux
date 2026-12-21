@@ -18,7 +18,103 @@
  * comes in on to an unassigned handler will get stuck with
  * "IRQS_WAITING" cleared and the interrupt disabled.
  */
-static DEFINE_MUTEX(probing_active);
+__unsafe static DEFINE_MUTEX(probing_active);
+
+__unsafe static inline void probe_irq_quiesce_one(int irq)
+{
+	struct irq_desc *__safec_nullable desc = irq_to_desc(irq);
+
+	if (!desc)
+		return;
+
+	raw_spin_lock_irq(&desc->lock);
+	if (!desc->action && irq_settings_can_probe(desc)) {
+		struct irq_chip *__safec_nullable chip = desc->irq_data.chip;
+
+		/*
+		 * Some chips need to know about probing in progress:
+		 */
+		if (chip && chip->irq_set_type)
+			chip->irq_set_type(&desc->irq_data, IRQ_TYPE_PROBE);
+		irq_activate_and_startup(desc, IRQ_NORESEND);
+	}
+	raw_spin_unlock_irq(&desc->lock);
+}
+
+__unsafe static inline void probe_irq_arm_one(int irq)
+{
+	struct irq_desc *__safec_nullable desc = irq_to_desc(irq);
+
+	if (!desc)
+		return;
+
+	raw_spin_lock_irq(&desc->lock);
+	if (!desc->action && irq_settings_can_probe(desc)) {
+		desc->istate |= IRQS_AUTODETECT | IRQS_WAITING;
+		if (irq_activate_and_startup(desc, IRQ_NORESEND))
+			desc->istate |= IRQS_PENDING;
+	}
+	raw_spin_unlock_irq(&desc->lock);
+}
+
+__unsafe static inline void probe_irq_collect_one(int irq, unsigned long *mask)
+{
+	struct irq_desc *__safec_nullable desc = irq_to_desc(irq);
+
+	if (!desc)
+		return;
+
+	raw_spin_lock_irq(&desc->lock);
+	if (desc->istate & IRQS_AUTODETECT) {
+		/* It triggered already - consider it spurious. */
+		if (!(desc->istate & IRQS_WAITING)) {
+			desc->istate &= ~IRQS_AUTODETECT;
+			irq_shutdown_and_deactivate(desc);
+		} else if (irq < 32) {
+			*mask |= 1 << irq;
+		}
+	}
+	raw_spin_unlock_irq(&desc->lock);
+}
+
+__unsafe static inline void probe_irq_mask_one(int irq, unsigned int *mask)
+{
+	struct irq_desc *__safec_nullable desc = irq_to_desc(irq);
+
+	if (!desc)
+		return;
+
+	raw_spin_lock_irq(&desc->lock);
+	if (desc->istate & IRQS_AUTODETECT) {
+		if (irq < 16 && !(desc->istate & IRQS_WAITING))
+			*mask |= 1 << irq;
+
+		desc->istate &= ~IRQS_AUTODETECT;
+		irq_shutdown_and_deactivate(desc);
+	}
+	raw_spin_unlock_irq(&desc->lock);
+}
+
+__unsafe static inline void probe_irq_off_one(int irq, int *irq_found,
+					      int *nr_of_irqs)
+{
+	struct irq_desc *__safec_nullable desc = irq_to_desc(irq);
+
+	if (!desc)
+		return;
+
+	raw_spin_lock_irq(&desc->lock);
+	if (desc->istate & IRQS_AUTODETECT) {
+		if (!(desc->istate & IRQS_WAITING)) {
+			if (!*nr_of_irqs)
+				*irq_found = irq;
+			(*nr_of_irqs)++;
+		}
+		desc->istate &= ~IRQS_AUTODETECT;
+		irq_shutdown_and_deactivate(desc);
+	}
+	raw_spin_unlock_irq(&desc->lock);
+}
 
 /**
  *	probe_irq_on	- begin an interrupt autodetect
@@ -29,9 +125,8 @@ static DEFINE_MUTEX(probing_active);
  */
 unsigned long probe_irq_on(void)
 {
-	struct irq_desc *desc;
 	unsigned long mask = 0;
-	int i;
+	int i, nr_irqs = irq_get_nr_irqs();
 
 	/*
 	 * quiesce the kernel, or at least the asynchronous portion
@@ -42,20 +137,8 @@ unsigned long probe_irq_on(void)
 	 * something may have generated an irq long ago and we want to
 	 * flush such a longstanding irq before considering it as spurious.
 	 */
-	for_each_irq_desc_reverse(i, desc) {
-		guard(raw_spinlock_irq)(&desc->lock);
-		if (!desc->action && irq_settings_can_probe(desc)) {
-			struct irq_chip *__safec_nullable chip = desc->irq_data.chip;
-
-			/*
-			 * Some chips need to know about probing in
-			 * progress:
-			 */
-			if (chip && chip->irq_set_type)
-				chip->irq_set_type(&desc->irq_data, IRQ_TYPE_PROBE);
-			irq_activate_and_startup(desc, IRQ_NORESEND);
-		}
-	}
+	for (i = nr_irqs - 1; i >= 0; i--)
+		probe_irq_quiesce_one(i);
 
 	/* Wait for longstanding interrupts to trigger. */
 	msleep(20);
@@ -65,14 +148,8 @@ unsigned long probe_irq_on(void)
 	 * (we must startup again here because if a longstanding irq
 	 * happened in the previous stage, it may have masked itself)
 	 */
-	for_each_irq_desc_reverse(i, desc) {
-		guard(raw_spinlock_irq)(&desc->lock);
-		if (!desc->action && irq_settings_can_probe(desc)) {
-			desc->istate |= IRQS_AUTODETECT | IRQS_WAITING;
-			if (irq_activate_and_startup(desc, IRQ_NORESEND))
-				desc->istate |= IRQS_PENDING;
-		}
-	}
+	for (i = irq_get_nr_irqs() - 1; i >= 0; i--)
+		probe_irq_arm_one(i);
 
 	/*
 	 * Wait for spurious interrupts to trigger
@@ -82,18 +159,9 @@ unsigned long probe_irq_on(void)
 	/*
 	 * Now filter out any obviously spurious interrupts
 	 */
-	for_each_irq_desc(i, desc) {
-		guard(raw_spinlock_irq)(&desc->lock);
-		if (desc->istate & IRQS_AUTODETECT) {
-			/* It triggered already - consider it spurious. */
-			if (!(desc->istate & IRQS_WAITING)) {
-				desc->istate &= ~IRQS_AUTODETECT;
-				irq_shutdown_and_deactivate(desc);
-			} else if (i < 32) {
-				mask |= 1 << i;
-			}
-		}
-	}
+	nr_irqs = irq_get_nr_irqs();
+	for (i = 0; i < nr_irqs; i++)
+		probe_irq_collect_one(i, &mask);
 
 	return mask;
 }
@@ -114,19 +182,10 @@ EXPORT_SYMBOL(probe_irq_on);
 unsigned int probe_irq_mask(unsigned long val)
 {
 	unsigned int mask = 0;
-	struct irq_desc *desc;
-	int i;
+	unsigned int i, nr_irqs = irq_get_nr_irqs();
 
-	for_each_irq_desc(i, desc) {
-		guard(raw_spinlock_irq)(&desc->lock);
-		if (desc->istate & IRQS_AUTODETECT) {
-			if (i < 16 && !(desc->istate & IRQS_WAITING))
-				mask |= 1 << i;
-
-			desc->istate &= ~IRQS_AUTODETECT;
-			irq_shutdown_and_deactivate(desc);
-		}
-	}
+	for (i = 0; i < nr_irqs; i++)
+		probe_irq_mask_one(i, &mask);
 	mutex_unlock(&probing_active);
 
 	return mask & val;
@@ -152,21 +211,11 @@ EXPORT_SYMBOL(probe_irq_mask);
  */
 int probe_irq_off(unsigned long val)
 {
-	int i, irq_found = 0, nr_of_irqs = 0;
-	struct irq_desc *desc;
+	int irq_found = 0, nr_of_irqs = 0;
+	unsigned int i, nr_irqs = irq_get_nr_irqs();
 
-	for_each_irq_desc(i, desc) {
-		guard(raw_spinlock_irq)(&desc->lock);
-		if (desc->istate & IRQS_AUTODETECT) {
-			if (!(desc->istate & IRQS_WAITING)) {
-				if (!nr_of_irqs)
-					irq_found = i;
-				nr_of_irqs++;
-			}
-			desc->istate &= ~IRQS_AUTODETECT;
-			irq_shutdown_and_deactivate(desc);
-		}
-	}
+	for (i = 0; i < nr_irqs; i++)
+		probe_irq_off_one(i, &irq_found, &nr_of_irqs);
 	mutex_unlock(&probing_active);
 
 	if (nr_of_irqs > 1)

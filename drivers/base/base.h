@@ -43,21 +43,21 @@
  */
 struct subsys_private {
 	struct kset subsys;
-	struct kset *devices_kset;
+	struct kset *_Unchecked devices_kset;
 	struct list_head interfaces;
 	struct mutex mutex;
 
-	struct kset *drivers_kset;
+	struct kset *_Unchecked drivers_kset;
 	struct klist klist_devices;
 	struct klist klist_drivers;
 	struct blocking_notifier_head bus_notifier;
 	unsigned int drivers_autoprobe:1;
 	unsigned int no_drivers:1;
-	const struct bus_type *bus;
-	struct device *__safec_nullable dev_root;
+	const struct bus_type *_Unchecked bus;
+	struct device *_Unchecked __safec_nullable dev_root;
 
 	struct kset glue_dirs;
-	const struct class *class;
+	const struct class *_Unchecked class;
 
 	struct lock_class_key lock_key;
 };
@@ -99,8 +99,8 @@ struct driver_private {
 	struct kobject kobj;
 	struct klist klist_devices;
 	struct klist_node knode_bus;
-	struct module_kobject *mkobj;
-	struct device_driver *driver;
+	struct module_kobject *_Unchecked mkobj;
+	struct device_driver *_Unchecked driver;
 };
 #define to_driver(obj) container_of(obj, struct driver_private, kobj)
 
@@ -134,31 +134,42 @@ struct device_private {
 	struct klist_node knode_bus;
 	struct klist_node knode_class;
 	struct list_head deferred_probe;
-	const struct device_driver *__safec_nullable async_driver;
-	char *__null_terminated __safec_nullable deferred_probe_reason;
-	struct device *device;
+	const struct device_driver *_Unchecked __safec_nullable async_driver;
+	char *__null_terminated _Unchecked __safec_nullable deferred_probe_reason;
+	struct device *_Unchecked device;
 	u8 dead:1;
 };
-#define to_device_private_parent(obj)	\
-	container_of(obj, struct device_private, knode_parent)
-#define to_device_private_driver(obj)	\
-	container_of(obj, struct device_private, knode_driver)
-#define to_device_private_bus(obj)	\
-	container_of(obj, struct device_private, knode_bus)
-#define to_device_private_class(obj)	\
-	container_of(obj, struct device_private, knode_class)
-
-static inline struct device_private *device_priv(const struct device *dev)
+__unsafe static __always_inline struct device_private *
+to_device_private_parent(struct klist_node *obj)
 {
-#ifdef __SAFE_C__
+	return container_of(obj, struct device_private, knode_parent);
+}
+
+__unsafe static __always_inline struct device_private *
+to_device_private_driver(struct klist_node *obj)
+{
+	return container_of(obj, struct device_private, knode_driver);
+}
+
+__unsafe static __always_inline struct device_private *
+to_device_private_bus(struct klist_node *obj)
+{
+	return container_of(obj, struct device_private, knode_bus);
+}
+
+__unsafe static __always_inline struct device_private *
+to_device_private_class(struct klist_node *obj)
+{
+	return container_of(obj, struct device_private, knode_class);
+}
+
+__unsafe static inline struct device_private *device_priv(const struct device *dev)
+{
 	struct device_private *__safec_nullable p = dev->p;
 
 	if (unlikely(!p))
 		BUG();
 	return p;
-#else
-	return dev->p;
-#endif
 }
 
 /* initialisation functions */
@@ -199,13 +210,13 @@ void device_release_driver_internal(struct device *dev,
 void driver_detach(const struct device_driver *drv);
 void driver_deferred_probe_del(struct device *dev);
 void device_set_deferred_probe_reason(const struct device *dev, struct va_format *vaf);
-static inline int driver_match_device(const struct device_driver *drv,
-				      struct device *dev)
+__unsafe static inline int driver_match_device(const struct device_driver *drv,
+					       struct device *dev)
 {
 	return drv->bus->match ? drv->bus->match(dev, drv) : 1;
 }
 
-static inline bool dev_has_sync_state(struct device *dev)
+__unsafe static inline bool dev_has_sync_state(struct device *dev)
 {
 	struct device_driver *drv;
 
@@ -219,7 +230,7 @@ static inline bool dev_has_sync_state(struct device *dev)
 	return false;
 }
 
-static inline void dev_sync_state(struct device *dev)
+__unsafe static inline void dev_sync_state(struct device *dev)
 {
 	if (dev->bus && dev->bus->sync_state)
 		dev->bus->sync_state(dev);
@@ -228,13 +239,13 @@ static inline void dev_sync_state(struct device *dev)
 }
 
 int driver_add_groups(const struct device_driver *drv,
-		      const struct attribute_group *const *groups);
+		      const struct attribute_group *_Unchecked const *groups);
 void driver_remove_groups(const struct device_driver *drv,
-			  const struct attribute_group *const *groups);
+			  const struct attribute_group *_Unchecked const *groups);
 void device_driver_detach(struct device *dev);
 
-static inline void device_set_driver(struct device *dev,
-				     const struct device_driver *__safec_nullable drv)
+__unsafe static inline void device_set_driver(struct device *dev,
+					      const struct device_driver *__safec_nullable drv)
 {
 	/*
 	 * Majority (all?) read accesses to dev->driver happens either
@@ -247,9 +258,7 @@ static inline void device_set_driver(struct device *dev,
 	 * tearing so that READ_ONCE() can safely be used in uevent code.
 	 */
 	// FIXME - this cast should not be needed "soon"
-	__unsafe {
-		WRITE_ONCE(dev->driver, (struct device_driver *)drv);
-	}
+	WRITE_ONCE(dev->driver, (struct device_driver *)drv);
 }
 
 struct devres_node;
@@ -260,7 +269,7 @@ struct devres_node {
 	struct list_head		entry;
 	dr_node_release_t		release;
 	dr_node_free_t			free_node;
-	const char			*name;
+	const char			*_Unchecked name;
 	size_t				size;
 };
 
@@ -283,10 +292,9 @@ const char *__safec_nullable device_get_devnode(const struct device *dev,
 			       umode_t *__safec_nullable mode,
 			       kuid_t *__safec_nullable uid,
 			       kgid_t *__safec_nullable gid,
-			       const char *__null_terminated __safec_nullable *tmp);
+			       const char *__null_terminated _Unchecked __safec_nullable *tmp);
 
 /* /sys/devices directory */
-extern struct kset *__safec_nullable devices_kset;
 void devices_kset_move_last(struct device *dev);
 
 #if defined(CONFIG_MODULES) && defined(CONFIG_SYSFS)
@@ -364,3 +372,8 @@ static inline int pinctrl_bind_pins(struct device *dev)
 	return 0;
 }
 #endif /* CONFIG_PINCTRL */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern struct kset *__safec_nullable devices_kset;

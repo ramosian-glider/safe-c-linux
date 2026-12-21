@@ -14,7 +14,11 @@
 struct consolefontdesc {
 	unsigned short charcount;	/* characters in font (256 or 512) */
 	unsigned short charheight;	/* scan lines per character (1-32) */
+#ifdef __SAFE_C__
+	char __user *_Unchecked chardata;	/* font data in expanded form */
+#else
 	char __user *chardata;		/* font data in expanded form */
+#endif
 };
 
 #define PIO_FONTRESET   0x4B6D	/* reset to default font */
@@ -65,7 +69,11 @@ struct unipair {
 };
 struct unimapdesc {
 	unsigned short entry_ct;
+#ifdef __SAFE_C__
+	struct unipair __user *_Unchecked entries;
+#else
 	struct unipair __user *entries;
+#endif
 };
 #define PIO_UNIMAP	0x4B67	/* put unicode-to-font mapping in kernel */
 #define PIO_UNIMAPCLR	0x4B68	/* clear table, possibly advise hash algorithm */
@@ -161,17 +169,29 @@ struct console_font_op {
 	unsigned int flags;	/* KD_FONT_FLAG_* */
 	unsigned int width, height;	/* font size */
 	unsigned int charcount;
+#ifdef __SAFE_C__
+	unsigned char __user *_Unchecked data;	/* font data with vpitch fixed to 32 for
+						 * KD_FONT_OP_SET/GET
+						 */
+#else
 	unsigned char __user *data;	/* font data with vpitch fixed to 32 for
 					 * KD_FONT_OP_SET/GET
 					 */
+#endif
 };
 
 struct console_font {
 	unsigned int width, height;	/* font size */
 	unsigned int charcount;
+#ifdef __SAFE_C__
+	unsigned char *_Unchecked data;	/* font data with vpitch fixed to 32 for
+					 * KD_FONT_OP_SET/GET
+					 */
+#else
 	unsigned char *data;	/* font data with vpitch fixed to 32 for
 				 * KD_FONT_OP_SET/GET
 				 */
+#endif
 };
 
 #define KD_FONT_OP_SET		0	/* Set font */

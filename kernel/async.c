@@ -56,15 +56,23 @@ asynchronous and synchronous parts of the kernel.
 
 #include "workqueue_internal.h"
 
-static async_cookie_t next_cookie = 1;
+__unsafe static async_cookie_t next_cookie = 1;
 
 #define MAX_WORK		32768
 #define ASYNC_COOKIE_MAX	ULLONG_MAX	/* infinity cookie */
 
-static LIST_HEAD(async_global_pending);	/* pending from all registered doms */
-static ASYNC_DOMAIN(async_dfl_domain);
-static DEFINE_SPINLOCK(async_lock);
+__unsafe static LIST_HEAD(async_global_pending);	/* pending from all registered doms */
+__unsafe static ASYNC_DOMAIN(async_dfl_domain);
+__unsafe static DEFINE_SPINLOCK(async_lock);
+#ifdef __SAFE_C__
+struct safec_async_wq_box {
+	struct workqueue_struct *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_async_wq_box __safec_async_wq_box;
+#define async_wq (__safec_async_wq_box.ptr)
+#else
 static struct workqueue_struct *__safec_nullable async_wq;
+#endif
 
 struct async_entry {
 	struct list_head	domain_list;
@@ -72,13 +80,13 @@ struct async_entry {
 	struct work_struct	work;
 	async_cookie_t		cookie;
 	async_func_t		func;
-	void			*__safec_nullable data;
-	struct async_domain	*domain;
+	void			*_Unchecked __safec_nullable data;
+	struct async_domain	*_Unchecked domain;
 };
 
-static DECLARE_WAIT_QUEUE_HEAD(async_done);
+__unsafe static DECLARE_WAIT_QUEUE_HEAD(async_done);
 
-static atomic_t entry_count;
+__unsafe static atomic_t entry_count;
 
 static long long microseconds_since(ktime_t start)
 {
@@ -86,7 +94,7 @@ static long long microseconds_since(ktime_t start)
 	return ktime_to_ns(ktime_sub(now, start)) >> 10;
 }
 
-static async_cookie_t lowest_in_progress(struct async_domain *domain)
+__unsafe static async_cookie_t lowest_in_progress(struct async_domain *domain)
 {
 	struct async_entry *first = NULL;
 	async_cookie_t ret = ASYNC_COOKIE_MAX;
@@ -114,7 +122,7 @@ static async_cookie_t lowest_in_progress(struct async_domain *domain)
 /*
  * pick the first pending entry and run it
  */
-static void async_run_entry_fn(struct work_struct *work)
+__unsafe static void async_run_entry_fn(struct work_struct *work)
 {
 	struct async_entry *entry =
 		container_of(work, struct async_entry, work);
@@ -147,11 +155,17 @@ static void async_run_entry_fn(struct work_struct *work)
 	wake_up(&async_done);
 }
 
+__unsafe static __always_inline void
+__safec_async_commit_entry(struct async_entry *_Owned entry)
+{
+	(void)entry;
+}
+
 static async_cookie_t __async_schedule_node_domain(async_func_t func,
 						   void *__safec_nullable data,
 						   int node,
 						   struct async_domain *domain,
-						   struct async_entry *entry)
+						   struct async_entry *_Owned entry)
 {
 	async_cookie_t newcookie;
 	unsigned long flags;
@@ -177,7 +191,8 @@ static async_cookie_t __async_schedule_node_domain(async_func_t func,
 
 	/* schedule for execution */
 	if (likely(async_wq))
-		queue_work_node(node, async_wq, &entry->work);
+		__unsafe { queue_work_node(node, async_wq, &entry->work); }
+	__safec_async_commit_entry(entry);
 
 	return newcookie;
 }
@@ -199,23 +214,35 @@ static async_cookie_t __async_schedule_node_domain(async_func_t func,
  * has no CPUs associated with it then the work is distributed among all
  * available CPUs.
  */
+__unsafe static __always_inline void
+__safec_async_free_entry(struct async_entry *_Owned __safec_nullable entry)
+{
+	kfree(entry);
+}
+
+__unsafe static __always_inline struct async_entry *_Owned __safec_nullable
+__safec_alloc_async_entry(gfp_t gfp)
+{
+	return kzalloc_obj(struct async_entry, gfp);
+}
+
 async_cookie_t async_schedule_node_domain(async_func_t func,
 					  void *__safec_nullable data,
 					  int node, struct async_domain *domain)
 {
-	struct async_entry *entry;
+	struct async_entry *_Owned __safec_nullable entry;
 	unsigned long flags;
 	async_cookie_t newcookie;
 
 	/* allow irq-off callers */
-	entry = kzalloc_obj(struct async_entry, GFP_ATOMIC);
+	entry = __safec_alloc_async_entry(GFP_ATOMIC);
 
 	/*
 	 * If we're out of memory or if there's too much work
 	 * pending already, we execute synchronously.
 	 */
 	if (!entry || atomic_read(&entry_count) > MAX_WORK) {
-		kfree(entry);
+		__safec_async_free_entry(entry);
 		spin_lock_irqsave(&async_lock, flags);
 		newcookie = next_cookie++;
 		spin_unlock_irqrestore(&async_lock, flags);
@@ -262,18 +289,19 @@ EXPORT_SYMBOL_GPL(async_schedule_node);
  */
 bool async_schedule_dev_nocall(async_func_t func, struct device *dev)
 {
-	struct async_entry *entry;
+	struct async_entry *_Owned __safec_nullable entry;
 
-	entry = kzalloc_obj(struct async_entry);
+	entry = __safec_alloc_async_entry(GFP_KERNEL);
 
 	/* Give up if there is no memory or too much work. */
 	if (!entry || atomic_read(&entry_count) > MAX_WORK) {
-		kfree(entry);
+		__safec_async_free_entry(entry);
 		return false;
 	}
 
 	__async_schedule_node_domain(func, __safec_async_dev_to_data(dev),
-				     dev_to_node(dev), &async_dfl_domain, entry);
+				     __safec_async_dev_to_node(dev),
+				     &async_dfl_domain, entry);
 	return true;
 }
 
@@ -344,13 +372,15 @@ EXPORT_SYMBOL_GPL(async_synchronize_cookie);
  */
 bool current_is_async(void)
 {
-	struct worker *worker = current_wq_worker();
+	struct worker *_Unchecked __safec_nullable worker = current_wq_worker();
+	bool ret;
 
-	return worker && worker->current_func == async_run_entry_fn;
+	__unsafe { ret = worker && worker->current_func == async_run_entry_fn; }
+	return ret;
 }
 EXPORT_SYMBOL_GPL(current_is_async);
 
-void __init async_init(void)
+__unsafe void __init async_init(void)
 {
 	/*
 	 * Async can schedule a number of interdependent work items. However,

@@ -6,8 +6,6 @@
 #include <linux/interrupt.h>
 #include <linux/keyboard.h>
 
-extern char *func_table[MAX_NR_FUNC];
-
 /*
  * kbd->xxx contains the VC-local things (flag settings etc..)
  *
@@ -62,9 +60,7 @@ extern int kbd_init(void);
 
 extern void setledstate(struct kbd_struct *kbd, unsigned int led);
 
-extern int do_poke_blanked_console;
-
-extern void (*kbd_ledfunc)(unsigned int led);
+__unsafe extern int do_poke_blanked_console;
 
 extern int set_console(int nr);
 extern void schedule_console_callback(void);
@@ -131,6 +127,13 @@ void vt_set_leds_compute_shiftstate(void);
 
 /* defkeymap.c */
 
-extern unsigned int keymap_count;
+__unsafe extern unsigned int keymap_count;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern char *func_table[MAX_NR_FUNC];
+extern void (*__safec_nullable kbd_ledfunc)(unsigned int led);
 
 #endif

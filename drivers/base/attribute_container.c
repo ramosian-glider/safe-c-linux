@@ -24,21 +24,31 @@
  * container .. it should never be visible outside this file */
 struct internal_container {
 	struct klist_node node;
-	struct attribute_container *cont;
+	struct attribute_container *_Unchecked cont;
 	struct device classdev;
 };
 
+__unsafe static __always_inline struct internal_container *
+to_ic_node(struct klist_node *n)
+{
+	return container_of(n, struct internal_container, node);
+}
+
+__unsafe static __always_inline struct internal_container *
+to_ic_dev(struct device *dev)
+{
+	return container_of(dev, struct internal_container, classdev);
+}
+
 static void internal_container_klist_get(struct klist_node *n)
 {
-	struct internal_container *ic =
-		container_of(n, struct internal_container, node);
+	struct internal_container *ic = to_ic_node(n);
 	get_device(&ic->classdev);
 }
 
 static void internal_container_klist_put(struct klist_node *n)
 {
-	struct internal_container *ic =
-		container_of(n, struct internal_container, node);
+	struct internal_container *ic = to_ic_node(n);
 	put_device(&ic->classdev);
 }
 
@@ -53,15 +63,160 @@ static void internal_container_klist_put(struct klist_node *n)
 struct attribute_container *
 attribute_container_classdev_to_container(struct device *classdev)
 {
-	struct internal_container *ic =
-		container_of(classdev, struct internal_container, classdev);
-	return ic->cont;
+	struct internal_container *ic = to_ic_dev(classdev);
+
+	__unsafe {
+		return ic->cont;
+	}
 }
 EXPORT_SYMBOL_GPL(attribute_container_classdev_to_container);
 
-static LIST_HEAD(attribute_container_list);
+__unsafe static LIST_HEAD(attribute_container_list);
 
-static DEFINE_MUTEX(attribute_container_mutex);
+__unsafe static DEFINE_MUTEX(attribute_container_mutex);
+
+__unsafe static __always_inline struct attribute_container *__safec_nullable
+ac_next(struct attribute_container *__safec_nullable cur)
+{
+	struct list_head *next = cur ? cur->node.next : attribute_container_list.next;
+
+	if (list_is_head(next, &attribute_container_list))
+		return NULL;
+	return list_entry(next, struct attribute_container, node);
+}
+
+static __always_inline struct internal_container *__safec_nullable
+ic_next(struct klist_iter *iter)
+{
+	struct klist_node *__safec_nullable n = klist_next(iter);
+
+	if (n)
+		return to_ic_node(n);
+	klist_iter_exit(iter);
+	return NULL;
+}
+
+__unsafe static __always_inline int ac_no_classdevs(struct attribute_container *cont)
+{
+	return attribute_container_no_classdevs(cont);
+}
+
+__unsafe static __always_inline struct device *__safec_nullable
+dev_parent(struct device *dev)
+{
+	return dev->parent;
+}
+
+__unsafe static __always_inline int ac_match(struct attribute_container *cont,
+					     struct device *dev)
+{
+	return cont->match(cont, dev);
+}
+
+static __always_inline int ac_call_trigger(
+	int (*fn)(struct attribute_container *, struct device *, struct device *),
+	struct attribute_container *cont, struct device *dev,
+	struct device *__safec_nullable cdev)
+{
+	__unsafe {
+		return fn(cont, dev, cdev);
+	}
+}
+
+__unsafe static __always_inline struct internal_container *__safec_nullable
+alloc_internal_container(struct attribute_container *cont)
+{
+	return kzalloc_obj(struct internal_container);
+}
+
+static __always_inline unsigned long ac_ic_addr(const struct internal_container *ic)
+{
+	return (unsigned long)ic;
+}
+
+__unsafe static __always_inline void ac_release_ic_and_parent(struct device *classdev)
+{
+	struct internal_container *ic = to_ic_dev(classdev);
+	struct device *__safec_nullable dev = dev_parent(classdev);
+
+	kfree(ic);
+	if (dev)
+		put_device(dev);
+}
+
+static void attribute_container_release(struct device *classdev);
+
+__unsafe static __always_inline void ac_attach_ic_dev(struct internal_container *ic,
+						       struct device *dev,
+						       struct attribute_container *cont)
+{
+	ic->classdev.parent = get_device(dev);
+	ic->classdev.class = cont->class;
+	cont->class->dev_release = attribute_container_release;
+	dev_set_name(&ic->classdev, "%s", dev_name(dev));
+}
+
+__unsafe static __always_inline struct device *
+ac_find_ic_dev(struct attribute_container *cont, struct device *dev)
+{
+	struct device *__safec_nullable cdev = NULL;
+	struct internal_container *__safec_nullable ic;
+	struct klist_iter iter;
+
+	for (klist_iter_init(&cont->containers, &iter); (ic = ic_next(&iter)); ) {
+		if (dev_parent(&ic->classdev) == dev) {
+			cdev = &ic->classdev;
+			klist_iter_exit(&iter);
+			break;
+		}
+	}
+
+	if (!cdev)
+		return __unsafe_forge_single(struct device *, 0);
+	return cdev;
+}
+
+__unsafe static __always_inline int ac_add_dev_attrs(struct device *classdev,
+						     struct attribute_container *cont)
+{
+	struct device_attribute *_Unchecked *attrs = cont->attrs;
+	int i, error;
+
+	BUG_ON(attrs && cont->grp);
+
+	if (!attrs && !cont->grp)
+		return 0;
+
+	if (cont->grp)
+		return sysfs_create_group(&classdev->kobj, cont->grp);
+
+	for (i = 0; attrs[i]; i++) {
+		sysfs_attr_init(&attrs[i]->attr);
+		error = device_create_file(classdev, attrs[i]);
+		if (error)
+			return error;
+	}
+
+	return 0;
+}
+
+__unsafe static __always_inline void ac_remove_dev_attrs(struct device *classdev,
+							 struct attribute_container *cont)
+{
+	struct device_attribute *_Unchecked *attrs = cont->attrs;
+	int i;
+
+	if (!attrs && !cont->grp)
+		return;
+
+	if (cont->grp) {
+		sysfs_remove_group(&classdev->kobj, cont->grp);
+		return;
+	}
+
+	for (i = 0; attrs[i]; i++)
+		device_remove_file(classdev, attrs[i]);
+}
 
 /**
  * attribute_container_register - register an attribute container
@@ -109,13 +264,7 @@ EXPORT_SYMBOL_GPL(attribute_container_unregister);
 /* private function used as class release */
 static void attribute_container_release(struct device *classdev)
 {
-	struct internal_container *ic
-		= container_of(classdev, struct internal_container, classdev);
-	struct device *dev = classdev->parent;
-
-	kfree(ic);
-	if (dev)
-		put_device(dev);
+	ac_release_ic_and_parent(classdev);
 }
 
 /**
@@ -142,19 +291,19 @@ attribute_container_add_device(struct device *dev,
 					 struct device *,
 					 struct device *))
 {
-	struct attribute_container *cont;
+	struct attribute_container *__safec_nullable cont;
 
 	mutex_lock(&attribute_container_mutex);
-	list_for_each_entry(cont, &attribute_container_list, node) {
+	for (cont = ac_next(NULL); cont; cont = ac_next(cont)) {
 		struct internal_container *ic;
 
-		if (attribute_container_no_classdevs(cont))
+		if (ac_no_classdevs(cont))
 			continue;
 
-		if (!cont->match(cont, dev))
+		if (!ac_match(cont, dev))
 			continue;
 
-		ic = kzalloc_obj(*ic);
+		ic = alloc_internal_container(cont);
 		if (!ic) {
 			dev_err(dev, "failed to allocate class container\n");
 			continue;
@@ -162,10 +311,7 @@ attribute_container_add_device(struct device *dev,
 
 		ic->cont = cont;
 		device_initialize(&ic->classdev);
-		ic->classdev.parent = get_device(dev);
-		ic->classdev.class = cont->class;
-		cont->class->dev_release = attribute_container_release;
-		dev_set_name(&ic->classdev, "%s", dev_name(dev));
+		ac_attach_ic_dev(ic, dev, cont);
 		if (fn)
 			fn(cont, dev, &ic->classdev);
 		else
@@ -174,25 +320,6 @@ attribute_container_add_device(struct device *dev,
 	}
 	mutex_unlock(&attribute_container_mutex);
 }
-
-/* FIXME: can't break out of this unless klist_iter_exit is also
- * called before doing the break
- */
-#ifdef __SAFE_C__
-#define klist_for_each_entry(pos, head, member, iter) \
-	for (klist_iter_init(head, iter); (pos = ({ \
-		struct klist_node *__safec_nullable n = klist_next(iter); \
-		n ? container_of(n, typeof(*pos), member) : \
-			({ klist_iter_exit(iter) ; (typeof(*pos) *__single __safec_nullable)0; }); \
-	})) != 0;)
-#else
-#define klist_for_each_entry(pos, head, member, iter) \
-	for (klist_iter_init(head, iter); (pos = ({ \
-		struct klist_node *n = klist_next(iter); \
-		n ? container_of(n, typeof(*pos), member) : \
-			({ klist_iter_exit(iter) ; NULL; }); \
-	})) != NULL;)
-#endif
 
 
 /**
@@ -216,21 +343,21 @@ attribute_container_remove_device(struct device *dev,
 					     struct device *,
 					     struct device *))
 {
-	struct attribute_container *cont;
+	struct attribute_container *__safec_nullable cont;
 
 	mutex_lock(&attribute_container_mutex);
-	list_for_each_entry(cont, &attribute_container_list, node) {
-		struct internal_container *__single __safec_nullable ic;
+	for (cont = ac_next(NULL); cont; cont = ac_next(cont)) {
+		struct internal_container *__safec_nullable ic;
 		struct klist_iter iter;
 
-		if (attribute_container_no_classdevs(cont))
+		if (ac_no_classdevs(cont))
 			continue;
 
-		if (!cont->match(cont, dev))
+		if (!ac_match(cont, dev))
 			continue;
 
-		klist_for_each_entry(ic, &cont->containers, node, &iter) {
-			if (dev != ic->classdev.parent)
+		for (klist_iter_init(&cont->containers, &iter); (ic = ic_next(&iter)); ) {
+			if (dev != dev_parent(&ic->classdev))
 				continue;
 			klist_del(&ic->node);
 			if (fn)
@@ -253,25 +380,18 @@ do_attribute_container_device_trigger_safe(struct device *dev,
 						       struct device *, struct device *))
 {
 	int ret;
-#ifdef __SAFE_C__
-	struct internal_container *__single __safec_nullable ic;
-	struct internal_container *__single __safec_nullable failed;
-#else
-	struct internal_container *ic, *failed;
-#endif
+	struct internal_container *__safec_nullable ic;
+	unsigned long failed_addr = 0;
 	struct klist_iter iter;
 
-	if (attribute_container_no_classdevs(cont)) {
-		__unsafe {
-			return fn(cont, dev, NULL);
-		}
-	}
+	if (ac_no_classdevs(cont))
+		return ac_call_trigger(fn, cont, dev, NULL);
 
-	klist_for_each_entry(ic, &cont->containers, node, &iter) {
-		if (dev == ic->classdev.parent) {
+	for (klist_iter_init(&cont->containers, &iter); (ic = ic_next(&iter)); ) {
+		if (dev == dev_parent(&ic->classdev)) {
 			ret = fn(cont, dev, &ic->classdev);
 			if (ret) {
-				failed = ic;
+				failed_addr = ac_ic_addr(ic);
 				klist_iter_exit(&iter);
 				goto fail;
 			}
@@ -284,12 +404,12 @@ fail:
 		return ret;
 
 	/* Attempt to undo the work partially done. */
-	klist_for_each_entry(ic, &cont->containers, node, &iter) {
-		if (ic == failed) {
+	for (klist_iter_init(&cont->containers, &iter); (ic = ic_next(&iter)); ) {
+		if (ac_ic_addr(ic) == failed_addr) {
 			klist_iter_exit(&iter);
 			break;
 		}
-		if (dev == ic->classdev.parent)
+		if (dev == dev_parent(&ic->classdev))
 			undo(cont, dev, &ic->classdev);
 	}
 	return ret;
@@ -318,14 +438,14 @@ attribute_container_device_trigger_safe(struct device *dev,
 						    struct device *,
 						    struct device *))
 {
-	struct attribute_container *cont, *failed = NULL;
+	struct attribute_container *__safec_nullable cont, *__safec_nullable failed = NULL;
 	int ret = 0;
 
 	mutex_lock(&attribute_container_mutex);
 
-	list_for_each_entry(cont, &attribute_container_list, node) {
+	for (cont = ac_next(NULL); cont; cont = ac_next(cont)) {
 
-		if (!cont->match(cont, dev))
+		if (!ac_match(cont, dev))
 			continue;
 
 		ret = do_attribute_container_device_trigger_safe(dev, cont,
@@ -337,12 +457,12 @@ attribute_container_device_trigger_safe(struct device *dev,
 	}
 
 	if (ret && !WARN_ON(!undo)) {
-		list_for_each_entry(cont, &attribute_container_list, node) {
+		for (cont = ac_next(NULL); cont; cont = ac_next(cont)) {
 
 			if (failed == cont)
 				break;
 
-			if (!cont->match(cont, dev))
+			if (!ac_match(cont, dev))
 				continue;
 
 			do_attribute_container_device_trigger_safe(dev, cont,
@@ -370,25 +490,23 @@ attribute_container_device_trigger(struct device *dev,
 					     struct device *,
 					     struct device *))
 {
-	struct attribute_container *cont;
+	struct attribute_container *__safec_nullable cont;
 
 	mutex_lock(&attribute_container_mutex);
-	list_for_each_entry(cont, &attribute_container_list, node) {
-		struct internal_container *__single __safec_nullable ic;
+	for (cont = ac_next(NULL); cont; cont = ac_next(cont)) {
+		struct internal_container *__safec_nullable ic;
 		struct klist_iter iter;
 
-		if (!cont->match(cont, dev))
+		if (!ac_match(cont, dev))
 			continue;
 
-		if (attribute_container_no_classdevs(cont)) {
-			__unsafe {
-				fn(cont, dev, NULL);
-			}
+		if (ac_no_classdevs(cont)) {
+			ac_call_trigger(fn, cont, dev, NULL);
 			continue;
 		}
 
-		klist_for_each_entry(ic, &cont->containers, node, &iter) {
-			if (dev == ic->classdev.parent)
+		for (klist_iter_init(&cont->containers, &iter); (ic = ic_next(&iter)); ) {
+			if (dev == dev_parent(&ic->classdev))
 				fn(cont, dev, &ic->classdev);
 		}
 	}
@@ -408,27 +526,8 @@ attribute_container_add_attrs(struct device *classdev)
 {
 	struct attribute_container *cont =
 		attribute_container_classdev_to_container(classdev);
-	struct device_attribute **attrs = cont->attrs;
-	int i, error;
 
-	BUG_ON(attrs && cont->grp);
-
-	if (!attrs && !cont->grp)
-		return 0;
-
-	if (cont->grp)
-		return sysfs_create_group(&classdev->kobj, cont->grp);
-
-	__unsafe {
-		for (i = 0; attrs[i]; i++) {
-			sysfs_attr_init(&attrs[i]->attr);
-			error = device_create_file(classdev, attrs[i]);
-			if (error)
-				return error;
-		}
-	}
-
-	return 0;
+	return ac_add_dev_attrs(classdev, cont);
 }
 
 /**
@@ -466,21 +565,8 @@ attribute_container_remove_attrs(struct device *classdev)
 {
 	struct attribute_container *cont =
 		attribute_container_classdev_to_container(classdev);
-	struct device_attribute **attrs = cont->attrs;
-	int i;
 
-	if (!attrs && !cont->grp)
-		return;
-
-	if (cont->grp) {
-		sysfs_remove_group(&classdev->kobj, cont->grp);
-		return ;
-	}
-
-	__unsafe {
-		for (i = 0; attrs[i]; i++)
-			device_remove_file(classdev, attrs[i]);
-	}
+	ac_remove_dev_attrs(classdev, cont);
 }
 
 /**
@@ -498,46 +584,10 @@ attribute_container_class_device_del(struct device *classdev)
 	device_del(classdev);
 }
 
-/**
- * attribute_container_find_class_device - find the corresponding class_device
- *
- * @cont:	the container
- * @dev:	the generic device
- *
- * Looks up the device in the container's list of class devices and returns
- * the corresponding class_device.
- */
 struct device *
 attribute_container_find_class_device(struct attribute_container *cont,
 				      struct device *dev)
 {
-#ifdef __SAFE_C__
-	struct device *__safec_nullable cdev = 0;
-	struct internal_container *__single __safec_nullable ic;
-#else
-	struct device *cdev = NULL;
-	struct internal_container *ic;
-#endif
-	struct klist_iter iter;
-
-	klist_for_each_entry(ic, &cont->containers, node, &iter) {
-		if (ic->classdev.parent == dev) {
-			cdev = &ic->classdev;
-			/* FIXME: must exit iterator then break */
-			klist_iter_exit(&iter);
-			break;
-		}
-	}
-
-	if (!cdev) {
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct device *, 0);
-		}
-#else
-		return NULL;
-#endif
-	}
-	return cdev;
+	return ac_find_ic_dev(cont, dev);
 }
 EXPORT_SYMBOL_GPL(attribute_container_find_class_device);

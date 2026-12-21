@@ -218,26 +218,6 @@ EXPORT_SYMBOL(down_timeout);
  * context and even by tasks which have never called down().
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_sem_wake_q_init(struct wake_q_head *wq)
-{
-	wake_q_init(wq);
-}
-
-__unsafe static __always_inline bool __safec_sem_has_waiter(const struct semaphore *sem)
-{
-	return sem->first_waiter != NULL;
-}
-
-__unsafe static __always_inline void __safec_sem_wake_q_up(struct wake_q_head *wq)
-{
-	if (!wake_q_empty(wq))
-		wake_up_q(wq);
-}
-
-__unsafe static __always_inline bool __safec_sem_wake_q_empty(struct wake_q_head *wq)
-{
-	return wake_q_empty(wq);
-}
 __unsafe static __always_inline void __safec_sem_trace_release(struct semaphore *sem)
 {
 	trace_call__contended_release(sem);
@@ -247,42 +227,28 @@ __unsafe static __always_inline void __safec_sem_trace_release(struct semaphore 
 void __sched up(struct semaphore *sem)
 {
 	unsigned long flags;
-#ifdef __SAFE_C__
-	struct wake_q_head wake_q;
-
-	__safec_sem_wake_q_init(&wake_q);
-#else
 	DEFINE_WAKE_Q(wake_q);
-#endif
 
 	raw_spin_lock_irqsave(&sem->lock, flags);
 
 	hung_task_sem_clear_if_holder(sem);
 
-#ifdef __SAFE_C__
-	if (likely(!__safec_sem_has_waiter(sem)))
-		sem->count++;
-	else
-		__up(sem, &wake_q);
-
-	if (trace_contended_release_enabled() && !__safec_sem_wake_q_empty(&wake_q))
-		__safec_sem_trace_release(sem);
-
-	raw_spin_unlock_irqrestore(&sem->lock, flags);
-	__safec_sem_wake_q_up(&wake_q);
-#else
 	if (likely(!sem->first_waiter))
 		sem->count++;
 	else
 		__up(sem, &wake_q);
 
+#ifdef __SAFE_C__
+	if (trace_contended_release_enabled() && !wake_q_empty(&wake_q))
+		__safec_sem_trace_release(sem);
+#else
 	if (trace_contended_release_enabled() && !wake_q_empty(&wake_q))
 		trace_call__contended_release(sem);
+#endif
 
 	raw_spin_unlock_irqrestore(&sem->lock, flags);
 	if (!wake_q_empty(&wake_q))
 		wake_up_q(&wake_q);
-#endif
 }
 EXPORT_SYMBOL(up);
 
@@ -294,7 +260,7 @@ struct semaphore_waiter {
 	bool up;
 };
 
-static inline
+__unsafe static inline
 void sem_del_waiter(struct semaphore *sem, struct semaphore_waiter *waiter)
 {
 	if (list_empty(&waiter->list)) {
@@ -302,12 +268,49 @@ void sem_del_waiter(struct semaphore *sem, struct semaphore_waiter *waiter)
 		return;
 	}
 
-	if (sem->first_waiter == waiter) {
+	if (sem->first_waiter == waiter)
 		sem->first_waiter = list_first_entry(&waiter->list,
 						     struct semaphore_waiter, list);
-	}
 	list_del(&waiter->list);
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_sem_set_waiter_task(struct semaphore_waiter *waiter)
+{
+	waiter->task = current;
+}
+
+__unsafe static __always_inline bool
+__safec_sem_signal_pending(long state)
+{
+	return signal_pending_state(state, current);
+}
+
+__unsafe static __always_inline void
+__safec_sem_set_state(long state)
+{
+	__set_current_state(state);
+}
+
+__unsafe static __always_inline void
+__safec_sem_set_blocker(struct semaphore *sem)
+{
+	hung_task_set_blocker(sem, BLOCKER_TYPE_SEM);
+}
+
+__unsafe static __always_inline void
+__safec_sem_trace_begin(struct semaphore *sem)
+{
+	trace_contention_begin(sem, 0);
+}
+
+__unsafe static __always_inline void
+__safec_sem_trace_end(struct semaphore *sem, int ret)
+{
+	trace_contention_end(sem, ret);
+}
+#endif
 
 /*
  * Because this function is inlined, the 'state' parameter will be
@@ -319,7 +322,7 @@ static inline int __sched ___down_common(struct semaphore *sem, long state,
 {
 	struct semaphore_waiter waiter, *first;
 
-	first = sem->first_waiter;
+	__unsafe { first = sem->first_waiter; }
 	if (first) {
 		list_add_tail(&waiter.list, &first->list);
 	} else {
@@ -328,15 +331,28 @@ static inline int __sched ___down_common(struct semaphore *sem, long state,
 			sem->first_waiter = &waiter;
 		}
 	}
+#ifdef __SAFE_C__
+	__safec_sem_set_waiter_task(&waiter);
+#else
 	waiter.task = current;
+#endif
 	waiter.up = false;
 
 	for (;;) {
+#ifdef __SAFE_C__
+		if (__safec_sem_signal_pending(state))
+			goto interrupted;
+#else
 		if (signal_pending_state(state, current))
 			goto interrupted;
+#endif
 		if (unlikely(timeout <= 0))
 			goto timed_out;
+#ifdef __SAFE_C__
+		__safec_sem_set_state(state);
+#else
 		__set_current_state(state);
+#endif
 		raw_spin_unlock_irq(&sem->lock);
 		timeout = schedule_timeout(timeout);
 		raw_spin_lock_irq(&sem->lock);
@@ -360,11 +376,20 @@ static inline int __sched __down_common(struct semaphore *sem, long state,
 {
 	int ret;
 
+#ifdef __SAFE_C__
+	__safec_sem_set_blocker(sem);
+	__safec_sem_trace_begin(sem);
+#else
 	hung_task_set_blocker(sem, BLOCKER_TYPE_SEM);
 
 	trace_contention_begin(sem, 0);
+#endif
 	ret = ___down_common(sem, state, timeout);
+#ifdef __SAFE_C__
+	__safec_sem_trace_end(sem, ret);
+#else
 	trace_contention_end(sem, ret);
+#endif
 
 	hung_task_clear_blocker();
 

@@ -39,7 +39,7 @@ struct msi_parent_ops;
  * pass a device-specific description of an interrupt.
  */
 struct irq_fwspec {
-	struct fwnode_handle	*__safec_nullable fwnode;
+	struct fwnode_handle	*_Unchecked __safec_nullable fwnode;
 	int			param_count;
 	u32			param[IRQ_DOMAIN_IRQ_SPEC_PARAMS];
 };
@@ -56,7 +56,7 @@ struct irq_fwspec {
  */
 struct irq_fwspec_info {
 	unsigned long		flags;
-	const struct cpumask	*affinity;
+	const struct cpumask	*_Unchecked affinity;
 };
 
 #define IRQ_FWSPEC_INFO_AFFINITY_VALID	BIT(0)
@@ -168,25 +168,25 @@ struct irq_domain_chip_generic;
  */
 struct irq_domain {
 	struct list_head		link;
-	const char			*name;
-	const struct irq_domain_ops	*ops;
-	void				*__safec_nullable host_data;
+	const char			*_Unchecked name;
+	const struct irq_domain_ops	*_Unchecked ops;
+	void				*_Unchecked __safec_nullable host_data;
 	unsigned int			flags;
 	unsigned int			mapcount;
 	struct mutex			mutex;
-	struct irq_domain		*root;
+	struct irq_domain		*_Unchecked root;
 
 	/* Optional data */
-	struct fwnode_handle		*__safec_nullable fwnode;
+	struct fwnode_handle		*_Unchecked __safec_nullable fwnode;
 	enum irq_domain_bus_token	bus_token;
-	struct irq_domain_chip_generic	*__safec_nullable gc;
-	struct device			*__safec_nullable dev;
-	struct device			*__safec_nullable pm_dev;
+	struct irq_domain_chip_generic	*_Unchecked __safec_nullable gc;
+	struct device			*_Unchecked __safec_nullable dev;
+	struct device			*_Unchecked __safec_nullable pm_dev;
 #ifdef	CONFIG_IRQ_DOMAIN_HIERARCHY
-	struct irq_domain		*__safec_nullable parent;
+	struct irq_domain		*_Unchecked __safec_nullable parent;
 #endif
 #ifdef CONFIG_GENERIC_MSI_IRQ
-	const struct msi_parent_ops	*__safec_nullable msi_parent_ops;
+	const struct msi_parent_ops	*_Unchecked __safec_nullable msi_parent_ops;
 #endif
 	void				(*__safec_nullable exit)(struct irq_domain *d);
 
@@ -194,7 +194,7 @@ struct irq_domain {
 	irq_hw_number_t			hwirq_max;
 	unsigned int			revmap_size;
 	struct radix_tree_root		revmap_tree;
-	struct irq_data __rcu		*revmap[] __counted_by(revmap_size);
+	struct irq_data __rcu		*_Unchecked revmap[] __counted_by(revmap_size);
 };
 
 /* Irq domain flags */
@@ -247,7 +247,9 @@ enum {
 
 static inline struct device_node *__safec_nullable irq_domain_get_of_node(struct irq_domain *d)
 {
-	return d->fwnode ? to_of_node(d->fwnode) : NULL;
+	__unsafe {
+		return d->fwnode ? to_of_node(d->fwnode) : NULL;
+	}
 }
 
 static inline void irq_domain_set_pm_device(struct irq_domain *d, struct device *dev)
@@ -336,7 +338,7 @@ struct irq_domain_chip_generic_info;
  *			Allow to do some additional cleanup operation.
  */
 struct irq_domain_info {
-	struct fwnode_handle			*__safec_nullable fwnode;
+	struct fwnode_handle			*_Unchecked __safec_nullable fwnode;
 	unsigned int				domain_flags;
 	unsigned int				size;
 	irq_hw_number_t				hwirq_max;
@@ -344,17 +346,17 @@ struct irq_domain_info {
 	unsigned int				hwirq_base;
 	unsigned int				virq_base;
 	enum irq_domain_bus_token		bus_token;
-	const char				*__safec_nullable name_suffix;
-	const struct irq_domain_ops		*ops;
-	void					*__safec_nullable host_data;
-	struct device				*__safec_nullable dev;
+	const char				*_Unchecked __safec_nullable name_suffix;
+	const struct irq_domain_ops		*_Unchecked ops;
+	void					*_Unchecked __safec_nullable host_data;
+	struct device				*_Unchecked __safec_nullable dev;
 #ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
 	/**
 	 * @parent: Pointer to the parent irq domain used in a hierarchy domain
 	 */
-	struct irq_domain			*__safec_nullable parent;
+	struct irq_domain			*_Unchecked __safec_nullable parent;
 #endif
-	struct irq_domain_chip_generic_info	*__safec_nullable dgc_info;
+	struct irq_domain_chip_generic_info	*_Unchecked __safec_nullable dgc_info;
 	int					(*__safec_nullable init)(struct irq_domain *d);
 	void					(*__safec_nullable exit)(struct irq_domain *d);
 };
@@ -363,17 +365,17 @@ struct irq_domain *irq_domain_instantiate(const struct irq_domain_info *info);
 struct irq_domain *devm_irq_domain_instantiate(struct device *dev,
 					       const struct irq_domain_info *info);
 
-struct irq_domain *irq_domain_create_simple(struct fwnode_handle *__safec_nullable fwnode,
+struct irq_domain *__safec_nullable irq_domain_create_simple(struct fwnode_handle *__safec_nullable fwnode,
 					    unsigned int size,
 					    unsigned int first_irq,
 					    const struct irq_domain_ops *ops,
 					    void *__safec_nullable host_data);
-struct irq_domain *irq_domain_create_legacy(struct fwnode_handle *__safec_nullable fwnode,
+struct irq_domain *__safec_nullable irq_domain_create_legacy(struct fwnode_handle *__safec_nullable fwnode,
 					    unsigned int size,
 					    unsigned int first_irq, irq_hw_number_t first_hwirq,
 					    const struct irq_domain_ops *ops,
 					    void *__safec_nullable host_data);
-struct irq_domain *irq_find_matching_fwspec(struct irq_fwspec *fwspec,
+struct irq_domain *__safec_nullable irq_find_matching_fwspec(struct irq_fwspec *fwspec,
 					    enum irq_domain_bus_token bus_token);
 void irq_set_default_domain(struct irq_domain *__safec_nullable domain);
 struct irq_domain *__safec_nullable irq_get_default_domain(void);
@@ -389,7 +391,7 @@ static inline bool is_fwnode_irqchip(const struct fwnode_handle *__safec_nullabl
 
 void irq_domain_update_bus_token(struct irq_domain *domain, enum irq_domain_bus_token bus_token);
 
-static inline struct irq_domain *__safec_nullable irq_find_matching_fwnode(struct fwnode_handle *__safec_nullable fwnode,
+__unsafe static inline struct irq_domain *__safec_nullable irq_find_matching_fwnode(struct fwnode_handle *__safec_nullable fwnode,
 							  enum irq_domain_bus_token bus_token)
 {
 	struct irq_fwspec fwspec = {
@@ -417,7 +419,7 @@ static inline struct irq_domain *__safec_nullable irq_find_host(struct device_no
 }
 
 #ifdef CONFIG_IRQ_DOMAIN_NOMAP
-static inline struct irq_domain *irq_domain_create_nomap(struct fwnode_handle *__safec_nullable fwnode,
+__unsafe static inline struct irq_domain *irq_domain_create_nomap(struct fwnode_handle *__safec_nullable fwnode,
 							 unsigned int max_irq,
 							 const struct irq_domain_ops *ops,
 							 void *__safec_nullable host_data)
@@ -446,7 +448,7 @@ unsigned int irq_create_direct_mapping(struct irq_domain *domain);
  *
  * Returns: Newly created irq_domain
  */
-static inline struct irq_domain *__safec_nullable irq_domain_create_linear(struct fwnode_handle *__safec_nullable fwnode,
+__unsafe static inline struct irq_domain *__safec_nullable irq_domain_create_linear(struct fwnode_handle *__safec_nullable fwnode,
 							  unsigned int size,
 							  const struct irq_domain_ops *ops,
 							  void *__safec_nullable host_data)
@@ -463,7 +465,7 @@ static inline struct irq_domain *__safec_nullable irq_domain_create_linear(struc
 	return IS_ERR(d) ? NULL : d;
 }
 
-static inline struct irq_domain *__safec_nullable irq_domain_create_tree(struct fwnode_handle *__safec_nullable fwnode,
+__unsafe static inline struct irq_domain *__safec_nullable irq_domain_create_tree(struct fwnode_handle *__safec_nullable fwnode,
 							const struct irq_domain_ops *ops,
 							void *__safec_nullable host_data)
 {
@@ -594,7 +596,7 @@ void irq_domain_reset_irq_data(struct irq_data *irq_data);
  *
  * Returns: A pointer to IRQ domain, or %NULL on failure.
  */
-static inline struct irq_domain *irq_domain_create_hierarchy(struct irq_domain *__safec_nullable parent,
+__unsafe static inline struct irq_domain *irq_domain_create_hierarchy(struct irq_domain *__safec_nullable parent,
 							     unsigned int flags, unsigned int size,
 							     struct fwnode_handle *__safec_nullable fwnode,
 							     const struct irq_domain_ops *ops,
@@ -763,7 +765,7 @@ static inline void msi_device_domain_free_wired(struct irq_domain *domain, unsig
 
 #else /* CONFIG_IRQ_DOMAIN */
 static inline void irq_dispose_mapping(unsigned int virq) { }
-static inline struct irq_domain *__safec_nullable irq_find_matching_fwnode(struct fwnode_handle *__safec_nullable fwnode,
+__unsafe static inline struct irq_domain *__safec_nullable irq_find_matching_fwnode(struct fwnode_handle *__safec_nullable fwnode,
 							  enum irq_domain_bus_token bus_token)
 {
 	return NULL;

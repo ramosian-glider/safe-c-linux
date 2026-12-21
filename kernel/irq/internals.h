@@ -23,11 +23,11 @@
 
 #define istate core_internal_state__do_not_mess_with_it
 
-extern bool noirqdebug;
-extern int irq_poll_cpu;
-extern unsigned int total_nr_irqs;
+__unsafe extern bool noirqdebug;
+__unsafe extern int irq_poll_cpu;
+__unsafe extern unsigned int total_nr_irqs;
 
-extern struct irqaction chained_action;
+__unsafe extern struct irqaction chained_action;
 
 /*
  * Bits used by threaded handlers:
@@ -169,8 +169,22 @@ extern int irq_setup_affinity(struct irq_desc *desc);
 static inline int irq_setup_affinity(struct irq_desc *desc) { return 0; }
 #endif
 
+static __always_inline struct irqaction *__safec_nullable
+irq_desc_first_action(struct irq_desc *desc)
+{
+	__unsafe {
+		return desc->action;
+	}
+}
+
+__unsafe static __always_inline struct irqaction *__safec_nullable
+irq_action_next(struct irqaction *act)
+{
+	return act->next;
+}
+
 #define for_each_action_of_desc(desc, act)			\
-	for (act = desc->action; act; act = act->next)
+	for (act = irq_desc_first_action(desc); act; act = irq_action_next(act))
 
 /* Inline functions for support of irq chips on slow busses */
 static inline void chip_bus_lock(struct irq_desc *desc)
@@ -201,6 +215,43 @@ __irq_get_desc_lock(unsigned int irq, unsigned long *flags, bool bus,
 void __irq_put_desc_unlock(struct irq_desc *desc, unsigned long flags, bool bus);
 
 __DEFINE_CLASS_IS_CONDITIONAL(irqdesc_lock, true);
+#ifdef __SAFE_C__
+typedef struct irq_desc lock_irqdesc_lock_t;
+typedef struct {
+	unsigned long lock;
+	unsigned long flags;
+	bool bus;
+} class_irqdesc_lock_t;
+
+__unsafe static __always_inline void class_irqdesc_lock_destructor(class_irqdesc_lock_t *_T)
+{
+	struct irq_desc *__safec_nullable desc =
+		__unsafe_forge_single(struct irq_desc *, _T->lock);
+
+	if (desc)
+		__irq_put_desc_unlock(desc, _T->flags, _T->bus);
+}
+
+__unsafe static __always_inline void class_irqdesc_lock_cleanup(const void *p)
+{
+	class_irqdesc_lock_t _val;
+
+	(void)(const class_irqdesc_lock_t *)p;
+	__safec_cleanup_load(&_val, p, sizeof(_val));
+	class_irqdesc_lock_destructor(&_val);
+}
+
+__DEFINE_GUARD_LOCK_PTR(irqdesc_lock, &_T->lock)
+
+static inline class_irqdesc_lock_t class_irqdesc_lock_constructor(unsigned int irq, bool bus,
+								  unsigned int check)
+{
+	class_irqdesc_lock_t _t = { .bus = bus, };
+
+	_t.lock = (unsigned long)__irq_get_desc_lock(irq, &_t.flags, bus, check);
+	return _t;
+}
+#else
 __DEFINE_UNLOCK_GUARD(irqdesc_lock, struct irq_desc,
 		      if (_T->lock) __irq_put_desc_unlock(_T->lock, _T->flags, _T->bus),
 		      unsigned long flags; bool bus);
@@ -210,11 +261,10 @@ static inline class_irqdesc_lock_t class_irqdesc_lock_constructor(unsigned int i
 {
 	class_irqdesc_lock_t _t = { .bus = bus, };
 
-	__unsafe {
-		_t.lock = __irq_get_desc_lock(irq, &_t.flags, bus, check);
-		return _t;
-	}
+	_t.lock = __irq_get_desc_lock(irq, &_t.flags, bus, check);
+	return _t;
 }
+#endif
 
 #define scoped_irqdesc_get_and_lock(_irq, _check)		\
 	scoped_guard(irqdesc_lock, _irq, false, _check)
@@ -223,11 +273,9 @@ static inline class_irqdesc_lock_t class_irqdesc_lock_constructor(unsigned int i
 	scoped_guard(irqdesc_lock, _irq, true, _check)
 
 #ifdef __SAFE_C__
-static __always_inline struct irq_desc *__scoped_irqdesc_get(class_irqdesc_lock_t *s)
+__unsafe static __always_inline struct irq_desc *__scoped_irqdesc_get(const class_irqdesc_lock_t *s)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct irq_desc *, s->lock);
-	}
+	return __unsafe_forge_single(struct irq_desc *, s->lock);
 }
 #define scoped_irqdesc		(__scoped_irqdesc_get(&scope))
 #else
@@ -238,45 +286,45 @@ static __always_inline struct irq_desc *__scoped_irqdesc_get(class_irqdesc_lock_
 
 static inline unsigned int irqd_get(struct irq_data *d)
 {
-	return __irqd_to_state(d);
+	__unsafe { return __irqd_to_state(d); }
 }
 
 /*
  * Manipulation functions for irq_data.state
  */
-static inline void irqd_set_move_pending(struct irq_data *d)
+__unsafe static inline void irqd_set_move_pending(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_SETAFFINITY_PENDING;
 }
 
-static inline void irqd_clr_move_pending(struct irq_data *d)
+__unsafe static inline void irqd_clr_move_pending(struct irq_data *d)
 {
 	__irqd_to_state(d) &= ~IRQD_SETAFFINITY_PENDING;
 }
 
-static inline void irqd_set_managed_shutdown(struct irq_data *d)
+__unsafe static inline void irqd_set_managed_shutdown(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_MANAGED_SHUTDOWN;
 }
 
-static inline void irqd_clr_managed_shutdown(struct irq_data *d)
+__unsafe static inline void irqd_clr_managed_shutdown(struct irq_data *d)
 {
 	__irqd_to_state(d) &= ~IRQD_MANAGED_SHUTDOWN;
 }
 
-static inline void irqd_clear(struct irq_data *d, unsigned int mask)
+__unsafe static inline void irqd_clear(struct irq_data *d, unsigned int mask)
 {
 	__irqd_to_state(d) &= ~mask;
 }
 
-static inline void irqd_set(struct irq_data *d, unsigned int mask)
+__unsafe static inline void irqd_set(struct irq_data *d, unsigned int mask)
 {
 	__irqd_to_state(d) |= mask;
 }
 
 static inline bool irqd_has_set(struct irq_data *d, unsigned int mask)
 {
-	return __irqd_to_state(d) & mask;
+	__unsafe { return __irqd_to_state(d) & mask; }
 }
 
 static inline void irq_state_set_disabled(struct irq_desc *desc)
@@ -291,7 +339,7 @@ static inline void irq_state_set_masked(struct irq_desc *desc)
 
 #undef __irqd_to_state
 
-static inline void __kstat_incr_irqs_this_cpu(struct irq_desc *desc)
+__unsafe static inline void __kstat_incr_irqs_this_cpu(struct irq_desc *desc)
 {
 	if (desc->kstat_irqs)
 		__this_cpu_inc(desc->kstat_irqs->cnt);
@@ -384,13 +432,11 @@ static inline void
 irq_get_pending(struct cpumask *mask, struct irq_desc *desc)
 {
 }
-static inline struct cpumask *irq_desc_get_pending_mask(struct irq_desc *desc)
+__unsafe static inline struct cpumask *irq_desc_get_pending_mask(struct irq_desc *desc)
 {
 #ifdef __SAFE_C__
 	/* Unreachable when CONFIG_GENERIC_PENDING_IRQ is disabled. */
-	__unsafe {
-		return __unsafe_forge_single(struct cpumask *, 0);
-	}
+	return __unsafe_forge_single(struct cpumask *, 0);
 #else
 	return NULL;
 #endif
@@ -414,16 +460,16 @@ static inline void irq_domain_deactivate_irq(struct irq_data *data)
 }
 #endif
 
-__unsafe static inline irqreturn_t __safec_irq_call(irq_handler_t fn, int irq,
-						    void *__safec_nullable dev_id)
+static inline irqreturn_t __safec_irq_call(irq_handler_t fn, int irq,
+					   void *__safec_nullable dev_id)
 {
-	return fn(irq, dev_id);
+	__unsafe { return fn(irq, dev_id); }
 }
 
 static inline struct irq_data *__safec_nullable irqd_get_parent_data(struct irq_data *irqd)
 {
 #ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
-	return irqd->parent_data;
+	__unsafe { return irqd->parent_data; }
 #else
 	return NULL;
 #endif

@@ -40,11 +40,11 @@
  * sysctl support for setting limits on the number of Unix98 ptys allocated.
  * Otherwise one can eat up all kernel memory by opening /dev/ptmx repeatedly.
  */
-static int pty_limit = NR_UNIX98_PTY_DEFAULT;
-static int pty_reserve = NR_UNIX98_PTY_RESERVE;
-static int pty_limit_min;
-static int pty_limit_max = INT_MAX;
-static atomic_t pty_count = ATOMIC_INIT(0);
+__unsafe static int pty_limit = NR_UNIX98_PTY_DEFAULT;
+__unsafe static int pty_reserve = NR_UNIX98_PTY_RESERVE;
+__unsafe static int pty_limit_min;
+__unsafe static int pty_limit_max = INT_MAX;
+__unsafe static atomic_t pty_count = ATOMIC_INIT(0);
 
 static const struct ctl_table pty_table[] = {
 	{
@@ -89,22 +89,27 @@ enum {
 };
 
 #ifdef __SAFE_C__
-static int devpts_param_is_u32oct(struct p_log *log,
-				  const struct fs_parameter_spec *p,
-				  struct fs_parameter *param,
-				  struct fs_parse_result *result)
+__unsafe static __always_inline int
+pts_param_is_u32oct(struct p_log *log, const struct fs_parameter_spec *p,
+		    struct fs_parameter *param, struct fs_parse_result *result)
 {
 	struct fs_parameter_spec oct_p = {
 		.name = p->name,
 		.type = p->type,
 		.opt = p->opt,
 		.flags = p->flags,
+		.data = __unsafe_forge_single(const void *, 8),
 	};
 
-	__unsafe {
-		oct_p.data = __unsafe_forge_single(const void *, 8);
-	}
 	return fs_param_is_u32(log, &oct_p, param, result);
+}
+
+static int devpts_param_is_u32oct(struct p_log *log,
+				  const struct fs_parameter_spec *p,
+				  struct fs_parameter *param,
+				  struct fs_parse_result *result)
+{
+	return pts_param_is_u32oct(log, p, param, result);
 }
 
 static const struct fs_parameter_spec devpts_param_specs[] = {
@@ -131,15 +136,202 @@ static const struct fs_parameter_spec devpts_param_specs[] = {
 struct pts_fs_info {
 	struct ida allocated_ptys;
 	struct pts_mount_opts mount_opts;
-	struct super_block *sb;
-	struct inode *ptmx_inode; // borrowed
+	struct super_block *_Unchecked sb;
+	struct inode *_Unchecked ptmx_inode; // borrowed
 };
 
-static inline struct pts_fs_info *DEVPTS_SB(struct super_block *sb)
+__unsafe static inline struct pts_fs_info *DEVPTS_SB(struct super_block *sb)
 {
+	return sb->s_fs_info;
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+pts_path_mnt(const struct path *path)
+{
+	return path->mnt;
+}
+
+__unsafe static __always_inline struct super_block *
+pts_mnt_sb(const struct vfsmount *mnt)
+{
+	return mnt->mnt_sb;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+pts_sb_root(const struct super_block *sb)
+{
+	return sb->s_root;
+}
+
+static __always_inline struct super_block *
+pts_dentry_sb(const struct dentry *dentry)
+{
+	__unsafe { return dentry->d_sb; }
+}
+
+__unsafe static __always_inline bool
+pts_mnt_is_root(const struct vfsmount *mnt, const struct path *path)
+{
+	return mnt->mnt_root == path->dentry;
+}
+
+__unsafe static __always_inline bool
+pts_mnt_root_is_sb_root(const struct vfsmount *mnt,
+			const struct super_block *sb)
+{
+	return mnt->mnt_root != sb->s_root;
+}
+
+__unsafe static __always_inline struct vfsmount *
+pts_err_mnt(const struct file *anchor, long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline struct pts_fs_info *
+pts_err_fsi(const struct file *anchor, long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline void pts_dput_path_dentry(struct path *path)
+{
+	dput(path->dentry);
+}
+
+__unsafe static __always_inline struct pts_fs_info *__safec_nullable
+pts_fc_fsi(const struct fs_context *fc)
+{
+	return fc->s_fs_info;
+}
+
+static __always_inline struct dentry *__safec_nullable
+pts_fc_root(const struct fs_context *fc)
+{
+	__unsafe { return fc->root; }
+}
+
+__unsafe static __always_inline void
+pts_sb_set_ops(struct super_block *s, const struct super_operations *ops)
+{
+	s->s_op = ops;
+}
+
+static __always_inline struct super_block *
+pts_fsi_sb(const struct pts_fs_info *fsi)
+{
+	__unsafe { return fsi->sb; }
+}
+
+__unsafe static __always_inline struct dentry *
+pts_err_dentry(const struct pts_fs_info *anchor, long err)
+{
+	return ERR_PTR(err);
+}
+
+static __always_inline struct dentry *__safec_nullable
+pts_d_alloc_pty_name(struct dentry *root, int index)
+{
+	char s[12];
+
 	__unsafe {
-		return sb->s_fs_info;
+		sprintf(s, "%d", index);
+		return d_alloc_name(root, s);
 	}
+}
+
+__unsafe static __always_inline struct inode *
+pts_d_inode(const struct dentry *dentry)
+{
+	return d_inode(dentry);
+}
+
+__unsafe static __always_inline struct inode *
+pts_d_parent_inode(const struct dentry *dentry)
+{
+	return d_inode(dentry->d_parent);
+}
+
+__unsafe static __always_inline void
+pts_set_inode_ids(struct inode *inode, const struct pts_mount_opts *opts)
+{
+	inode->i_uid = (opts && opts->setuid) ? opts->uid : current_fsuid();
+	inode->i_gid = (opts && opts->setgid) ? opts->gid : current_fsgid();
+}
+
+__unsafe static __always_inline void
+pts_set_ptmx_mode(struct pts_fs_info *fsi, umode_t mode)
+{
+	fsi->ptmx_inode->i_mode = mode;
+}
+
+__unsafe static __always_inline void
+pts_show_opts_seq(struct seq_file *seq, const struct pts_mount_opts *opts)
+{
+	if (opts->setuid)
+		seq_printf(seq, ",uid=%u",
+			   from_kuid_munged(&init_user_ns, opts->uid));
+	if (opts->setgid)
+		seq_printf(seq, ",gid=%u",
+			   from_kgid_munged(&init_user_ns, opts->gid));
+	seq_printf(seq, ",mode=%03o", opts->mode);
+	seq_printf(seq, ",ptmxmode=%03o", opts->ptmxmode);
+	if (opts->max < NR_UNIX98_PTY_MAX)
+		seq_printf(seq, ",max=%d", opts->max);
+}
+
+__unsafe static __always_inline void
+pts_set_dir_inode_ops(struct inode *inode,
+		      const struct inode_operations *i_op,
+		      const struct file_operations *i_fop)
+{
+	inode->i_op = i_op;
+	inode->i_fop = i_fop;
+}
+
+__unsafe static __always_inline struct pts_fs_info *_Owned __safec_nullable
+pts_alloc_fsi(void)
+{
+	return kzalloc_obj(struct pts_fs_info);
+}
+
+static __always_inline void *__safec_nullable
+pts_dentry_fsdata(const struct dentry *dentry)
+{
+	__unsafe { return dentry->d_fsdata; }
+}
+
+static __always_inline void
+pts_set_dentry_fsdata(struct dentry *dentry, void *__safec_nullable priv)
+{
+	__unsafe { dentry->d_fsdata = priv; }
+}
+
+__unsafe static __always_inline int
+pts_inval_max(struct fs_context *fc, const char *msg)
+{
+	return invalf(fc, "%s", msg);
+}
+
+__unsafe static __always_inline bool pts_dentry_is_err(const struct dentry *d)
+{
+	return IS_ERR(d);
+}
+
+__unsafe static __always_inline long pts_dentry_err(const struct dentry *d)
+{
+	return PTR_ERR(d);
+}
+
+__unsafe static __always_inline int
+pts_make_sb_root(struct super_block *s, struct inode *inode)
+{
+	s->s_root = d_make_root(inode);
+	if (!s->s_root) {
+		pr_err("get root dentry failed\n");
+		return -ENOMEM;
+	}
+	return 0;
 }
 
 static int devpts_ptmx_path(struct path *path)
@@ -153,14 +345,14 @@ static int devpts_ptmx_path(struct path *path)
 	if (err)
 		return err;
 
-	mnt = path->mnt;
+	mnt = pts_path_mnt(path);
 	if (!mnt)
 		return -ENODEV;
 
 	/* Is the path the root of a devpts filesystem? */
-	sb = mnt->mnt_sb;
+	sb = pts_mnt_sb(mnt);
 	if ((sb->s_magic != DEVPTS_SUPER_MAGIC) ||
-	    (mnt->mnt_root != sb->s_root))
+	    pts_mnt_root_is_sb_root(mnt, sb))
 		return -ENODEV;
 
 	return 0;
@@ -184,13 +376,13 @@ static int devpts_ptmx_path(struct path *path)
  *   If no suitable pts subdirectory can be found this function will fail.
  *   This is e.g. the case when bind-mounting /dev/pts/ptmx to /ptmx.
  */
-struct vfsmount *devpts_mntget(struct file *filp, struct pts_fs_info *fsi)
+__unsafe static __always_inline struct vfsmount *
+pts_find_mnt(struct file *filp, struct pts_fs_info *fsi)
 {
-	struct path path;
+	struct path path = filp->f_path;
 	struct vfsmount *__safec_nullable mnt;
 	int err = 0;
 
-	path = filp->f_path;
 	path_get(&path);
 
 	/* Walk upward while the start point is a bind mount of
@@ -210,44 +402,44 @@ struct vfsmount *devpts_mntget(struct file *filp, struct pts_fs_info *fsi)
 		mnt = path.mnt;
 	}
 	dput(path.dentry);
-	if (!err) {
-		if (mnt && DEVPTS_SB(mnt->mnt_sb) == fsi)
-			return mnt;
-
-		err = -ENODEV;
-	}
+	if (!err && mnt && DEVPTS_SB(mnt->mnt_sb) == fsi)
+		return mnt;
 
 	mntput(mnt);
-	__unsafe {
-		return __unsafe_forge_single(struct vfsmount *, ERR_PTR(err));
-	}
+	return ERR_PTR(err ? err : -ENODEV);
 }
 
-struct pts_fs_info *devpts_acquire(struct file *filp)
+struct vfsmount *devpts_mntget(struct file *filp, struct pts_fs_info *fsi)
 {
-	struct pts_fs_info *__single result;
-	struct path path;
+	return pts_find_mnt(filp, fsi);
+}
+
+__unsafe static __always_inline struct pts_fs_info *
+pts_acquire_fsi(struct file *filp)
+{
+	struct path path = filp->f_path;
 	struct vfsmount *__safec_nullable mnt;
 	struct super_block *sb;
 	int err;
 
-	path = filp->f_path;
 	path_get(&path);
 
 	/* Has the devpts filesystem already been found? */
 	mnt = path.mnt;
 	if (!mnt) {
-		err = -ENODEV;
-		goto out_err;
+		path_put(&path);
+		return ERR_PTR(-ENODEV);
 	}
 	if (mnt->mnt_sb->s_magic != DEVPTS_SUPER_MAGIC) {
 		err = devpts_ptmx_path(&path);
-		if (err)
-			goto out_err;
+		if (err) {
+			path_put(&path);
+			return ERR_PTR(err);
+		}
 		mnt = path.mnt;
 		if (!mnt) {
-			err = -ENODEV;
-			goto out_err;
+			path_put(&path);
+			return ERR_PTR(-ENODEV);
 		}
 	}
 
@@ -256,23 +448,18 @@ struct pts_fs_info *devpts_acquire(struct file *filp)
 	 */
 	sb = mnt->mnt_sb;
 	atomic_inc(&sb->s_active);
-	result = DEVPTS_SB(sb);
-
-out:
 	path_put(&path);
-	return result;
+	return DEVPTS_SB(sb);
+}
 
-out_err:
-	__unsafe {
-		result = __unsafe_forge_single(struct pts_fs_info *,
-					       ERR_PTR(err));
-	}
-	goto out;
+struct pts_fs_info *devpts_acquire(struct file *filp)
+{
+	return pts_acquire_fsi(filp);
 }
 
 void devpts_release(struct pts_fs_info *fsi)
 {
-	deactivate_super(fsi->sb);
+	__unsafe { deactivate_super(fsi->sb); }
 }
 
 /*
@@ -280,30 +467,23 @@ void devpts_release(struct pts_fs_info *fsi)
  */
 static int devpts_parse_param(struct fs_context *fc, struct fs_parameter *param)
 {
-#ifdef __SAFE_C__
-	struct pts_fs_info *__safec_nullable __single fsi;
-	struct pts_mount_opts *opts;
-
-	__unsafe {
-		fsi = fc->s_fs_info;
-	}
-	if (!fsi)
-		return -EINVAL;
-	opts = &fsi->mount_opts;
-#else
-	struct pts_fs_info *fsi = fc->s_fs_info;
+	struct pts_fs_info *__safec_nullable __single fsi = pts_fc_fsi(fc);
 	struct pts_mount_opts *opts;
 
 	if (!fsi)
 		return -EINVAL;
 	opts = &fsi->mount_opts;
-#endif
 	struct fs_parse_result result;
 	int opt;
 
 	opt = fs_parse(fc, devpts_param_specs, param, &result);
 	if (opt < 0)
 		return opt;
+
+	fsi = pts_fc_fsi(fc);
+	if (!fsi)
+		return -EINVAL;
+	opts = &fsi->mount_opts;
 
 	switch (opt) {
 	case Opt_uid:
@@ -324,9 +504,9 @@ static int devpts_parse_param(struct fs_context *fc, struct fs_parameter *param)
 		break;
 	case Opt_max:
 		if (result.uint_32 > NR_UNIX98_PTY_MAX)
-			return invalf(fc, "max out of range");
+			return pts_inval_max(fc, "max out of range");
 		if (result.uint_32 == 0)
-			return invalf(fc, "max must be greater than 0");
+			return pts_inval_max(fc, "max must be greater than 0");
 		opts->max = result.uint_32;
 		break;
 	}
@@ -339,18 +519,16 @@ static int mknod_ptmx(struct super_block *sb, struct fs_context *fc)
 	int mode;
 	struct dentry *dentry;
 	struct inode *inode;
-	struct dentry *__safec_nullable root = sb->s_root;
+	struct dentry *__safec_nullable root = pts_sb_root(sb);
 	struct pts_fs_info *fsi = DEVPTS_SB(sb);
 	struct pts_mount_opts *opts = &fsi->mount_opts;
-	kuid_t ptmx_uid = current_fsuid();
-	kgid_t ptmx_gid = current_fsgid();
 
 	if (!root)
 		return -EINVAL;
 	dentry = simple_start_creating(root, "ptmx");
-	if (IS_ERR(dentry)) {
+	if (pts_dentry_is_err(dentry)) {
 		pr_err("Unable to alloc dentry for ptmx node\n");
-		return PTR_ERR(dentry);
+		return pts_dentry_err(dentry);
 	}
 
 	/*
@@ -368,8 +546,7 @@ static int mknod_ptmx(struct super_block *sb, struct fs_context *fc)
 
 	mode = S_IFCHR|opts->ptmxmode;
 	init_special_inode(inode, mode, MKDEV(TTYAUX_MAJOR, 2));
-	inode->i_uid = ptmx_uid;
-	inode->i_gid = ptmx_gid;
+	pts_set_inode_ids(inode, NULL);
 	fsi->ptmx_inode = inode;
 
 	d_make_persistent(dentry, inode);
@@ -381,25 +558,18 @@ static int mknod_ptmx(struct super_block *sb, struct fs_context *fc)
 
 static void update_ptmx_mode(struct pts_fs_info *fsi)
 {
-	fsi->ptmx_inode->i_mode = S_IFCHR|fsi->mount_opts.ptmxmode;
+	pts_set_ptmx_mode(fsi, S_IFCHR | fsi->mount_opts.ptmxmode);
 }
 
 static int devpts_reconfigure(struct fs_context *fc)
 {
-	struct dentry *__safec_nullable root = fc->root;
+	struct dentry *__safec_nullable root = pts_fc_root(fc);
 	struct pts_fs_info *fsi;
-#ifdef __SAFE_C__
-	struct pts_fs_info *__safec_nullable __single new;
+	struct pts_fs_info *__safec_nullable __single new = pts_fc_fsi(fc);
 
-	__unsafe {
-		new = fc->s_fs_info;
-	}
-#else
-	struct pts_fs_info *new = fc->s_fs_info;
-#endif
 	if (!root || !new)
 		return -EINVAL;
-	fsi = DEVPTS_SB(root->d_sb);
+	fsi = DEVPTS_SB(pts_dentry_sb(root));
 
 	/* Apply the revised options.  We don't want to change ->reserve.
 	 * Ideally, we'd update each option conditionally on it having been
@@ -427,20 +597,9 @@ static int devpts_reconfigure(struct fs_context *fc)
 
 static int devpts_show_options(struct seq_file *seq, struct dentry *root)
 {
-	struct pts_fs_info *fsi = DEVPTS_SB(root->d_sb);
-	struct pts_mount_opts *opts = &fsi->mount_opts;
+	struct pts_fs_info *fsi = DEVPTS_SB(pts_dentry_sb(root));
 
-	if (opts->setuid)
-		seq_printf(seq, ",uid=%u",
-			   from_kuid_munged(&init_user_ns, opts->uid));
-	if (opts->setgid)
-		seq_printf(seq, ",gid=%u",
-			   from_kgid_munged(&init_user_ns, opts->gid));
-	seq_printf(seq, ",mode=%03o", opts->mode);
-	seq_printf(seq, ",ptmxmode=%03o", opts->ptmxmode);
-	if (opts->max < NR_UNIX98_PTY_MAX)
-		seq_printf(seq, ",max=%d", opts->max);
-
+	pts_show_opts_seq(seq, &fsi->mount_opts);
 	return 0;
 }
 
@@ -458,7 +617,7 @@ static int devpts_fill_super(struct super_block *s, struct fs_context *fc)
 	s->s_blocksize = 1024;
 	s->s_blocksize_bits = 10;
 	s->s_magic = DEVPTS_SUPER_MAGIC;
-	s->s_op = &devpts_sops;
+	pts_sb_set_ops(s, &devpts_sops);
 	s->s_d_flags = DCACHE_DONTCACHE;
 	s->s_time_gran = 1;
 	fsi->sb = s;
@@ -469,17 +628,12 @@ static int devpts_fill_super(struct super_block *s, struct fs_context *fc)
 	inode->i_ino = 1;
 	simple_inode_init_ts(inode);
 	inode->i_mode = S_IFDIR | S_IRUGO | S_IXUGO | S_IWUSR;
-	inode->i_op = &simple_dir_inode_operations;
-	__unsafe {
-		inode->i_fop = &simple_dir_operations;
-	}
+	pts_set_dir_inode_ops(inode, &simple_dir_inode_operations,
+			      &simple_dir_operations);
 	set_nlink(inode, 2);
 
-	s->s_root = d_make_root(inode);
-	if (!s->s_root) {
-		pr_err("get root dentry failed\n");
+	if (pts_make_sb_root(s, inode))
 		return -ENOMEM;
-	}
 
 	return mknod_ptmx(s, fc);
 }
@@ -495,9 +649,14 @@ static int devpts_get_tree(struct fs_context *fc)
 	return get_tree_nodev(fc, devpts_fill_super);
 }
 
+static __always_inline void pts_free_fc_fsi(struct fs_context *fc)
+{
+	__unsafe { kfree(fc->s_fs_info); }
+}
+
 static void devpts_free_fc(struct fs_context *fc)
 {
-	kfree(fc->s_fs_info);
+	pts_free_fc_fsi(fc);
 }
 
 static const struct fs_context_operations devpts_context_ops = {
@@ -507,14 +666,27 @@ static const struct fs_context_operations devpts_context_ops = {
 	.reconfigure	= devpts_reconfigure,
 };
 
+__unsafe static __always_inline bool pts_in_init_mnt_ns(void)
+{
+	return current->nsproxy->mnt_ns == init_task.nsproxy->mnt_ns;
+}
+
+__unsafe static __always_inline void
+pts_attach_fc_fsi(struct fs_context *fc, struct pts_fs_info *_Owned fsi,
+		  const struct fs_context_operations *ops)
+{
+	fc->s_fs_info = fsi;
+	fc->ops = ops;
+}
+
 /*
  * Set up the filesystem mount context.
  */
 static int devpts_init_fs_context(struct fs_context *fc)
 {
-	struct pts_fs_info *fsi;
+	struct pts_fs_info *_Owned __safec_nullable fsi;
 
-	fsi = kzalloc_obj(struct pts_fs_info);
+	fsi = pts_alloc_fsi();
 	if (!fsi)
 		return -ENOMEM;
 
@@ -525,15 +697,16 @@ static int devpts_init_fs_context(struct fs_context *fc)
 	fsi->mount_opts.ptmxmode = DEVPTS_DEFAULT_PTMX_MODE;
 	fsi->mount_opts.max     = NR_UNIX98_PTY_MAX;
 
-	if (fc->purpose == FS_CONTEXT_FOR_MOUNT &&
-	    current->nsproxy->mnt_ns == init_task.nsproxy->mnt_ns)
+	if (fc->purpose == FS_CONTEXT_FOR_MOUNT && pts_in_init_mnt_ns())
 		fsi->mount_opts.reserve = true;
 
-	__unsafe {
-		fc->s_fs_info = fsi;
-	}
-	fc->ops = &devpts_context_ops;
+	pts_attach_fc_fsi(fc, fsi, &devpts_context_ops);
 	return 0;
+}
+
+__unsafe static __always_inline void pts_free_fsi(struct pts_fs_info *fsi)
+{
+	kfree(fsi);
 }
 
 static void devpts_kill_sb(struct super_block *sb)
@@ -542,11 +715,11 @@ static void devpts_kill_sb(struct super_block *sb)
 
 	if (fsi)
 		ida_destroy(&fsi->allocated_ptys);
-	kfree(fsi);
+	pts_free_fsi(fsi);
 	kill_anon_super(sb);
 }
 
-static struct file_system_type devpts_fs_type = {
+__unsafe static struct file_system_type devpts_fs_type = {
 	.name		= "devpts",
 	.init_fs_context = devpts_init_fs_context,
 	.parameters	= devpts_param_specs,
@@ -593,52 +766,34 @@ void devpts_kill_index(struct pts_fs_info *fsi, int idx)
  */
 struct dentry *devpts_pty_new(struct pts_fs_info *fsi, int index, void *priv)
 {
-	struct dentry *dentry;
-	struct super_block *sb = fsi->sb;
+	struct dentry *__safec_nullable dentry;
+	struct super_block *sb = pts_fsi_sb(fsi);
 	struct inode *inode;
 	struct dentry *__safec_nullable root;
 	struct pts_mount_opts *opts;
-	char s[12];
 
-	root = sb->s_root;
-	if (!root) {
-		__unsafe {
-			return __unsafe_forge_single(struct dentry *,
-						     ERR_PTR(-EINVAL));
-		}
-	}
+	root = pts_sb_root(sb);
+	if (!root)
+		return pts_err_dentry(fsi, -EINVAL);
 	opts = &fsi->mount_opts;
 
 	inode = new_inode(sb);
-	if (!inode) {
-		__unsafe {
-			return __unsafe_forge_single(struct dentry *,
-						     ERR_PTR(-ENOMEM));
-		}
-	}
+	if (!inode)
+		return pts_err_dentry(fsi, -ENOMEM);
 
 	inode->i_ino = index + 3;
-	inode->i_uid = opts->setuid ? opts->uid : current_fsuid();
-	inode->i_gid = opts->setgid ? opts->gid : current_fsgid();
+	pts_set_inode_ids(inode, opts);
 	simple_inode_init_ts(inode);
 	init_special_inode(inode, S_IFCHR|opts->mode, MKDEV(UNIX98_PTY_SLAVE_MAJOR, index));
 
-	sprintf(s, "%d", index);
-
-	__unsafe {
-		dentry = d_alloc_name(root,
-				      __unsafe_forge_null_terminated(const char *, s));
-	}
+	dentry = pts_d_alloc_pty_name(root, index);
 	if (!dentry) {
 		iput(inode);
-		__unsafe {
-			return __unsafe_forge_single(struct dentry *,
-						     ERR_PTR(-ENOMEM));
-		}
+		return pts_err_dentry(fsi, -ENOMEM);
 	}
-	dentry->d_fsdata = priv;
+	pts_set_dentry_fsdata(dentry, priv);
 	d_make_persistent(dentry, inode);
-	fsnotify_create(d_inode(root), dentry);
+	fsnotify_create(pts_d_inode(root), dentry);
 	dput(dentry);
 	return dentry; // borrowed
 }
@@ -651,9 +806,9 @@ struct dentry *devpts_pty_new(struct pts_fs_info *fsi, int index, void *priv)
  */
 void *__safec_nullable devpts_get_priv(struct dentry *dentry)
 {
-	if (dentry->d_sb->s_magic != DEVPTS_SUPER_MAGIC)
+	if (pts_dentry_sb(dentry)->s_magic != DEVPTS_SUPER_MAGIC)
 		return NULL;
-	return dentry->d_fsdata;
+	return pts_dentry_fsdata(dentry);
 }
 
 /**
@@ -664,12 +819,12 @@ void *__safec_nullable devpts_get_priv(struct dentry *dentry)
  */
 void devpts_pty_kill(struct dentry *dentry)
 {
-	WARN_ON_ONCE(dentry->d_sb->s_magic != DEVPTS_SUPER_MAGIC);
+	WARN_ON_ONCE(pts_dentry_sb(dentry)->s_magic != DEVPTS_SUPER_MAGIC);
 
-	dentry->d_fsdata = NULL;
-	drop_nlink(d_inode(dentry));
+	pts_set_dentry_fsdata(dentry, NULL);
+	drop_nlink(pts_d_inode(dentry));
 	d_drop(dentry);
-	fsnotify_unlink(d_inode(dentry->d_parent), dentry);
+	fsnotify_unlink(pts_d_parent_inode(dentry), dentry);
 	d_make_discardable(dentry);
 }
 

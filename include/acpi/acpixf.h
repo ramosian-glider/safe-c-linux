@@ -450,11 +450,6 @@ ACPI_EXTERNAL_RETURN_UINT32(u32
 						     acpi_physical_address
 						     address, acpi_size length,
 						     u8 warn))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			     acpi_decode_pld_buffer(u8 *in_buffer,
-						    acpi_size length,
-						    struct acpi_pld_info
-						    **return_buffer))
 
 /*
  * ACPI table load/unload interfaces
@@ -492,16 +487,8 @@ ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 						   u32 instance,
 						   struct acpi_table_header
 						   *out_table_header))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			     acpi_get_table(acpi_string signature, u32 instance,
-					    struct acpi_table_header
-					    **out_table))
 ACPI_EXTERNAL_RETURN_VOID(void acpi_put_table(struct acpi_table_header *table))
 
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			    acpi_get_table_by_index(u32 table_index,
-						    struct acpi_table_header
-						    **out_table))
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			     acpi_install_table_handler(acpi_table_handler
 							handler, void *context))
@@ -513,27 +500,8 @@ ACPI_EXTERNAL_RETURN_STATUS(acpi_status
  * Namespace and name interfaces
  */
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			    acpi_walk_namespace(acpi_object_type type,
-						acpi_handle start_object,
-						u32 max_depth,
-						acpi_walk_callback
-						descending_callback,
-						acpi_walk_callback
-						ascending_callback,
-						void *context,
-						void **return_value))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			     acpi_get_devices(const char *HID,
-					      acpi_walk_callback user_function,
-					      void *context,
-					      void **return_value))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			     acpi_get_name(acpi_handle object, u32 name_type,
 					   struct acpi_buffer *ret_path_ptr))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			     acpi_get_handle(acpi_handle parent,
-					     const char *pathname,
-					     acpi_handle *ret_handle))
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			     acpi_attach_data(acpi_handle object,
 					      acpi_object_handler handler,
@@ -541,10 +509,6 @@ ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			     acpi_detach_data(acpi_handle object,
 					      acpi_object_handler handler))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			     acpi_get_data(acpi_handle object,
-					   acpi_object_handler handler,
-					   void **data))
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			     acpi_debug_trace(const char *name, u32 debug_level,
 					      u32 debug_layer, u32 flags))
@@ -568,25 +532,11 @@ ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 							*return_buffer,
 							acpi_object_type
 							return_type))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			     acpi_get_object_info(acpi_handle object,
-						  struct acpi_device_info
-						  **return_buffer))
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status acpi_install_method(u8 *buffer))
-
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			    acpi_get_next_object(acpi_object_type type,
-						 acpi_handle parent,
-						 acpi_handle child,
-						 acpi_handle *out_handle))
 
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			    acpi_get_type(acpi_handle object,
 					  acpi_object_type *out_type))
-
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			    acpi_get_parent(acpi_handle object,
-					    acpi_handle *out_handle))
 
 /*
  * Handler interfaces
@@ -648,22 +598,6 @@ ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 						       u32 handler_type,
 						       acpi_notify_handler
 						       handler))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			    acpi_install_address_space_handler(acpi_handle
-							       device,
-							       acpi_adr_space_type
-							       space_id,
-							       acpi_adr_space_handler
-							       handler,
-							       acpi_adr_space_setup
-							       setup,
-							       void *context))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			    acpi_install_address_space_handler_no_reg
-			    (acpi_handle device, acpi_adr_space_type space_id,
-			     acpi_adr_space_handler handler,
-			     acpi_adr_space_setup setup,
-			     void *context))
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			    acpi_execute_reg_methods(acpi_handle device,
 						     u32 nax_depth,
@@ -782,10 +716,6 @@ ACPI_HW_DEPENDENT_RETURN_UINT32(u32 acpi_any_gpe_status_set(u32 gpe_skip_number)
 ACPI_HW_DEPENDENT_RETURN_UINT32(u32 acpi_any_fixed_event_status_set(void))
 
 ACPI_HW_DEPENDENT_RETURN_STATUS(acpi_status
-				acpi_get_gpe_device(u32 gpe_index,
-						    acpi_handle *gpe_device))
-
-ACPI_HW_DEPENDENT_RETURN_STATUS(acpi_status
 				acpi_install_gpe_block(acpi_handle gpe_device,
 						       struct
 						       acpi_generic_address
@@ -845,11 +775,6 @@ ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 							struct
 							acpi_resource_address64
 							*out))
-ACPI_EXTERNAL_RETURN_STATUS(acpi_status
-			     acpi_buffer_to_resource(u8 *aml_buffer,
-						     u16 aml_buffer_length,
-						     struct acpi_resource
-						     **resource_ptr))
 
 /*
  * Hardware (ACPI device) interfaces
@@ -974,15 +899,88 @@ acpi_status acpi_initialize_debugger(void);
 
 void acpi_terminate_debugger(void);
 
-/*
- * Divergences
- */
+void acpi_set_debugger_thread_id(acpi_thread_id thread_id);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			     acpi_decode_pld_buffer(u8 *in_buffer,
+						    acpi_size length,
+						    struct acpi_pld_info
+						    **return_buffer))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			     acpi_get_table(acpi_string signature, u32 instance,
+					    struct acpi_table_header
+					    **out_table))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			    acpi_get_table_by_index(u32 table_index,
+						    struct acpi_table_header
+						    **out_table))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			    acpi_walk_namespace(acpi_object_type type,
+						acpi_handle start_object,
+						u32 max_depth,
+						acpi_walk_callback
+						descending_callback,
+						acpi_walk_callback
+						ascending_callback,
+						void *context,
+						void **return_value))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			     acpi_get_devices(const char *HID,
+					      acpi_walk_callback user_function,
+					      void *context,
+					      void **return_value))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			     acpi_get_handle(acpi_handle parent,
+					     const char *pathname,
+					     acpi_handle *ret_handle))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			     acpi_get_data(acpi_handle object,
+					   acpi_object_handler handler,
+					   void **data))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			     acpi_get_object_info(acpi_handle object,
+						  struct acpi_device_info
+						  **return_buffer))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			    acpi_get_next_object(acpi_object_type type,
+						 acpi_handle parent,
+						 acpi_handle child,
+						 acpi_handle *out_handle))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			    acpi_get_parent(acpi_handle object,
+					    acpi_handle *out_handle))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			    acpi_install_address_space_handler(acpi_handle
+							       device,
+							       acpi_adr_space_type
+							       space_id,
+							       acpi_adr_space_handler
+							       handler,
+							       acpi_adr_space_setup
+							       setup,
+							       void *context))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			    acpi_install_address_space_handler_no_reg
+			    (acpi_handle device, acpi_adr_space_type space_id,
+			     acpi_adr_space_handler handler,
+			     acpi_adr_space_setup setup,
+			     void *context))
+ACPI_HW_DEPENDENT_RETURN_STATUS(acpi_status
+				acpi_get_gpe_device(u32 gpe_index,
+						    acpi_handle *gpe_device))
+ACPI_EXTERNAL_RETURN_STATUS(acpi_status
+			     acpi_buffer_to_resource(u8 *aml_buffer,
+						     u16 aml_buffer_length,
+						     struct acpi_resource
+						     **resource_ptr))
 ACPI_EXTERNAL_RETURN_STATUS(acpi_status
 			    acpi_get_data_full(acpi_handle object,
 					       acpi_object_handler handler,
 					       void **data,
 					       void (*callback)(void *)))
-
-void acpi_set_debugger_thread_id(acpi_thread_id thread_id);
 
 #endif				/* __ACXFACE_H__ */

@@ -34,21 +34,7 @@
  * into the data area.
  */
 
-struct hid_item {
-	unsigned  format;
-	__u8      size;
-	__u8      type;
-	__u8      tag;
-	union {
-	    __u8   u8;
-	    __s8   s8;
-	    __u16  u16;
-	    __s16  s16;
-	    __u32  u32;
-	    __s32  s32;
-	    const __u8  *longdata;
-	} data;
-};
+struct hid_item;
 
 /*
  * HID report item format
@@ -524,16 +510,16 @@ struct hid_field {
 	unsigned  physical;		/* physical usage for this field */
 	unsigned  logical;		/* logical usage for this field */
 	unsigned  application;		/* application usage for this field */
-	struct hid_usage *usage;	/* usage table for this function */
+	struct hid_usage *_Unchecked usage;	/* usage table for this function */
 	unsigned  maxusage;		/* maximum usage index */
 	unsigned  flags;		/* main-item flags (i.e. volatile,array,constant) */
 	unsigned  report_offset;	/* bit offset in the report */
 	unsigned  report_size;		/* size of this field in the report */
 	unsigned  report_count;		/* number of this field in the report */
 	unsigned  report_type;		/* (input,output,feature) */
-	__s32    *value;		/* last known value(s) */
-	__s32    *new_value;		/* newly read value(s) */
-	__s32    *usages_priorities;	/* priority of each usage when reading the report
+	__s32    *_Unchecked value;		/* last known value(s) */
+	__s32    *_Unchecked new_value;		/* newly read value(s) */
+	__s32    *_Unchecked usages_priorities;	/* priority of each usage when reading the report
 					 * bits 8-16 are reserved for hid-input usage
 					 */
 	__s32     logical_minimum;
@@ -543,10 +529,10 @@ struct hid_field {
 	__s32     unit_exponent;
 	unsigned  unit;
 	bool      ignored;		/* this field is ignored in this event */
-	struct hid_report *report;	/* associated report */
+	struct hid_report *_Unchecked report;	/* associated report */
 	unsigned index;			/* index into report->field[] */
 	/* hidinput data */
-	struct hid_input *hidinput;	/* associated input structure */
+	struct hid_input *_Unchecked __safec_nullable hidinput;	/* associated input structure */
 	__u16 dpad;			/* dpad input code */
 	unsigned int slot_idx;		/* slot index in a report */
 };
@@ -555,7 +541,7 @@ struct hid_field {
 
 struct hid_field_entry {
 	struct list_head list;
-	struct hid_field *field;
+	struct hid_field *_Unchecked field;
 	unsigned int index;
 	__s32 priority;
 };
@@ -567,11 +553,11 @@ struct hid_report {
 	unsigned int id;				/* id of this report */
 	enum hid_report_type type;			/* report type */
 	unsigned int application;			/* application usage for this report */
-	struct hid_field *field[HID_MAX_FIELDS];	/* fields of the report */
-	struct hid_field_entry *field_entries;		/* allocated memory of input field_entry */
+	struct hid_field *_Unchecked field[HID_MAX_FIELDS];	/* fields of the report */
+	struct hid_field_entry *_Unchecked __safec_nullable field_entries;		/* allocated memory of input field_entry */
 	unsigned maxfield;				/* maximum valid field index */
 	unsigned size;					/* size of the report (bits) */
-	struct hid_device *device;			/* associated device */
+	struct hid_device *_Unchecked device;			/* associated device */
 
 	/* tool related state */
 	bool tool_active;				/* whether the current tool is active */
@@ -583,7 +569,7 @@ struct hid_report {
 struct hid_report_enum {
 	unsigned numbered;
 	struct list_head report_list;
-	struct hid_report *report_id_hash[HID_MAX_IDS];
+	struct hid_report *_Unchecked __safec_nullable report_id_hash[HID_MAX_IDS];
 };
 
 #define HID_MIN_BUFFER_SIZE	64		/* make sure there is at least a packet size of space */
@@ -593,13 +579,13 @@ struct hid_report_enum {
 
 struct hid_control_fifo {
 	unsigned char dir;
-	struct hid_report *report;
-	char *raw_report;
+	struct hid_report *_Unchecked report;
+	char *_Unchecked raw_report;
 };
 
 struct hid_output_fifo {
-	struct hid_report *report;
-	char *raw_report;
+	struct hid_report *_Unchecked report;
+	char *_Unchecked raw_report;
 };
 
 #define HID_CLAIMED_INPUT	BIT(0)
@@ -614,9 +600,9 @@ struct hid_output_fifo {
 
 struct hid_input {
 	struct list_head list;
-	struct hid_report *report;
-	struct input_dev *input;
-	const char *name;
+	struct hid_report *_Unchecked report;
+	struct input_dev *_Unchecked input;
+	const char *_Unchecked __safec_nullable name;
 	struct list_head reports;	/* the list of reports */
 	unsigned int application;	/* application usage for this input */
 	bool registered;
@@ -652,8 +638,8 @@ enum hid_battery_status {
  * @list: list node for linking into hid_device's battery list
  */
 struct hid_battery {
-	struct hid_device *dev;
-	struct power_supply *ps;
+	struct hid_device *_Unchecked dev;
+	struct power_supply *_Unchecked ps;
 	__s32 min;
 	__s32 max;
 	__s32 report_type;
@@ -672,14 +658,14 @@ struct hid_driver;
 struct hid_ll_driver;
 
 struct hid_device {
-	const __u8 *__safec_nullable dev_rdesc;						/* device report descriptor */
-	const __u8 *__safec_nullable bpf_rdesc;						/* bpf modified report descriptor, if any */
-	const __u8 *rdesc;						/* currently used report descriptor */
+	const __u8 *_Unchecked __safec_nullable dev_rdesc;						/* device report descriptor */
+	const __u8 *_Unchecked __safec_nullable bpf_rdesc;						/* bpf modified report descriptor, if any */
+	const __u8 *_Unchecked rdesc;						/* currently used report descriptor */
 	unsigned int dev_rsize;
 	unsigned int bpf_rsize;
 	unsigned int rsize;
 	unsigned int collection_size;					/* Number of allocated hid_collections */
-	struct hid_collection *collection;				/* List of HID collections */
+	struct hid_collection *_Unchecked collection;				/* List of HID collections */
 	unsigned int maxcollection;						/* Number of parsed collections */
 	unsigned int maxapplication;					/* Number of applications */
 	__u16 bus;							/* BUS ID */
@@ -694,10 +680,10 @@ struct hid_device {
 
 	struct semaphore driver_input_lock;				/* protects the current driver */
 	struct device dev;						/* device */
-	struct hid_driver *__safec_nullable driver;
-	void *__safec_nullable devres_group_id;						/* ID of probe devres group	*/
+	struct hid_driver *_Unchecked __safec_nullable driver;
+	void *_Unchecked __safec_nullable devres_group_id;						/* ID of probe devres group	*/
 
-	const struct hid_ll_driver *ll_driver;
+	const struct hid_ll_driver *_Unchecked ll_driver;
 	struct mutex ll_open_lock;
 	unsigned int ll_open_count;
 
@@ -717,15 +703,15 @@ struct hid_device {
 	bool io_started;						/* If IO has started */
 
 	struct list_head inputs;					/* The list of inputs */
-	void *__safec_nullable hiddev;							/* The hiddev structure */
-	void *__safec_nullable hidraw;
+	void *_Unchecked __safec_nullable hiddev;							/* The hiddev structure */
+	void *_Unchecked __safec_nullable hidraw;
 
 	char name[128];							/* Device name */
 	char phys[64];							/* Device physical location */
 	char uniq[64];							/* Device unique identifier (serial #) */
 	u64 firmware_version;						/* Firmware version */
 
-	void *__safec_nullable driver_data;
+	void *_Unchecked __safec_nullable driver_data;
 
 	/* temporary hid_ff handling (until moved to the drivers) */
 	int (*__safec_nullable ff_init)(struct hid_device *);
@@ -739,9 +725,9 @@ struct hid_device {
 
 	/* debugging support via debugfs */
 	unsigned short debug;
-	struct dentry *__safec_nullable debug_dir;
-	struct dentry *__safec_nullable debug_rdesc;
-	struct dentry *__safec_nullable debug_events;
+	struct dentry *_Unchecked __safec_nullable debug_dir;
+	struct dentry *_Unchecked __safec_nullable debug_rdesc;
+	struct dentry *_Unchecked __safec_nullable debug_events;
 	struct list_head debug_list;
 	spinlock_t  debug_list_lock;
 	wait_queue_head_t debug_wait;
@@ -759,12 +745,12 @@ void hiddev_free(struct kref *ref);
 #define to_hid_device(pdev) \
 	container_of(pdev, struct hid_device, dev)
 
-static inline void *hid_get_drvdata(struct hid_device *hdev)
+__unsafe static inline void *hid_get_drvdata(struct hid_device *hdev)
 {
 	return dev_get_drvdata(&hdev->dev);
 }
 
-static inline void hid_set_drvdata(struct hid_device *hdev, void *data)
+__unsafe static inline void hid_set_drvdata(struct hid_device *hdev, void *data)
 {
 	dev_set_drvdata(&hdev->dev, data);
 }
@@ -790,10 +776,10 @@ struct hid_parser {
 	struct hid_global     global_stack[HID_GLOBAL_STACK_SIZE];
 	unsigned int          global_stack_ptr;
 	struct hid_local      local;
-	unsigned int         *collection_stack;
+	unsigned int         *_Unchecked collection_stack;
 	unsigned int          collection_stack_ptr;
 	unsigned int          collection_stack_size;
-	struct hid_device    *device;
+	struct hid_device    *_Unchecked device;
 	unsigned int          scan_flags;
 };
 
@@ -887,49 +873,7 @@ struct hid_usage_id {
  * Both these functions may be NULL which means the same behavior as returning
  * zero from them.
  */
-struct hid_driver {
-	const char *name;
-	const struct hid_device_id *id_table;
-
-	struct list_head dyn_list;
-	spinlock_t dyn_lock;
-
-	bool (*__safec_nullable match)(struct hid_device *dev, bool ignore_special_driver);
-	int (*__safec_nullable probe)(struct hid_device *dev, const struct hid_device_id *id);
-	void (*__safec_nullable remove)(struct hid_device *dev);
-
-	const struct hid_report_id *__safec_nullable report_table;
-	int (*__safec_nullable raw_event)(struct hid_device *hdev, struct hid_report *report,
-			u8 *data, int size);
-	const struct hid_usage_id *__safec_nullable usage_table;
-	int (*__safec_nullable event)(struct hid_device *hdev, struct hid_field *field,
-			struct hid_usage *usage, __s32 value);
-	void (*__safec_nullable report)(struct hid_device *hdev, struct hid_report *report);
-
-	const __u8 *(*__safec_nullable report_fixup)(struct hid_device *hdev, __u8 *buf,
-			unsigned int *size);
-
-	int (*__safec_nullable input_mapping)(struct hid_device *hdev,
-			struct hid_input *hidinput, struct hid_field *field,
-			struct hid_usage *usage, unsigned long **bit, int *max);
-	int (*__safec_nullable input_mapped)(struct hid_device *hdev,
-			struct hid_input *hidinput, struct hid_field *field,
-			struct hid_usage *usage, unsigned long **bit, int *max);
-	int (*__safec_nullable input_configured)(struct hid_device *hdev,
-				struct hid_input *hidinput);
-	void (*__safec_nullable feature_mapping)(struct hid_device *hdev,
-			struct hid_field *field,
-			struct hid_usage *usage);
-
-	int (*__safec_nullable suspend)(struct hid_device *hdev, pm_message_t message);
-	int (*__safec_nullable resume)(struct hid_device *hdev);
-	int (*__safec_nullable reset_resume)(struct hid_device *hdev);
-	void (*__safec_nullable on_hid_hw_open)(struct hid_device *hdev);
-	void (*__safec_nullable on_hid_hw_close)(struct hid_device *hdev);
-
-/* private: */
-	struct device_driver driver;
-};
+/* struct hid_driver is defined below under safe_c legacy due to double-pointer callbacks */
 
 #define to_hid_driver(pdrv) \
 	container_of(pdrv, struct hid_driver, driver)
@@ -1115,99 +1059,6 @@ static inline void hid_device_io_stop(struct hid_device *hid) {
 }
 
 /**
- * hid_map_usage - map usage input bits
- *
- * @hidinput: hidinput which we are interested in
- * @usage: usage to fill in
- * @bit: pointer to input->{}bit (out parameter)
- * @max: maximal valid usage->code to consider later (out parameter)
- * @type: input event type (EV_KEY, EV_REL, ...)
- * @c: code which corresponds to this usage and type
- *
- * The value pointed to by @bit will be set to NULL if either @type is
- * an unhandled event type, or if @c is out of range for @type. This
- * can be used as an error condition.
- */
-static inline void hid_map_usage(struct hid_input *hidinput,
-		struct hid_usage *usage, unsigned long *__safec_nullable *bit,
-		int *max, __u8 type, unsigned int c)
-{
-	struct input_dev *input = hidinput->input;
-	unsigned long *__safec_nullable bmap = NULL;
-	unsigned int limit = 0;
-
-	switch (type) {
-	case EV_ABS:
-		bmap = input->absbit;
-		limit = ABS_MAX;
-		break;
-	case EV_REL:
-		bmap = input->relbit;
-		limit = REL_MAX;
-		break;
-	case EV_KEY:
-		bmap = input->keybit;
-		limit = KEY_MAX;
-		break;
-	case EV_LED:
-		bmap = input->ledbit;
-		limit = LED_MAX;
-		break;
-	case EV_MSC:
-		bmap = input->mscbit;
-		limit = MSC_MAX;
-		break;
-	}
-
-	if (unlikely(c > limit || !bmap)) {
-		__unsafe {
-			pr_warn_ratelimited("%s: Invalid code %d type %d\n",
-					    input->name, c, type);
-		}
-		*bit = NULL;
-		return;
-	}
-
-	usage->type = type;
-	usage->code = c;
-	*max = limit;
-	*bit = bmap;
-}
-
-/**
- * hid_map_usage_clear - map usage input bits and clear the input bit
- *
- * @hidinput: hidinput which we are interested in
- * @usage: usage to fill in
- * @bit: pointer to input->{}bit (out parameter)
- * @max: maximal valid usage->code to consider later (out parameter)
- * @type: input event type (EV_KEY, EV_REL, ...)
- * @c: code which corresponds to this usage and type
- *
- * The same as hid_map_usage, except the @c bit is also cleared in supported
- * bits (@bit).
- */
-static inline void hid_map_usage_clear(struct hid_input *hidinput,
-		struct hid_usage *usage, unsigned long *__safec_nullable *bit,
-		int *max, __u8 type, __u16 c)
-{
-	hid_map_usage(hidinput, usage, bit, max, type, c);
-	if (*bit) {
-#ifdef __SAFE_C__
-		unsigned long *__bidi_indexable bm;
-
-		__unsafe {
-			bm = __unsafe_forge_bidi_indexable(unsigned long *, *bit,
-				BITS_TO_LONGS(*max + 1) * sizeof(unsigned long));
-		}
-		clear_bit(usage->code, bm);
-#else
-		clear_bit(usage->code, *bit);
-#endif
-	}
-}
-
-/**
  * hid_parse - parse HW reports
  *
  * @hdev: hid device
@@ -1320,7 +1171,6 @@ int hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *
 
 /* HID quirks API */
 unsigned long hid_lookup_quirk(const struct hid_device *hdev);
-int hid_quirks_init(char **quirks_param, __u16 bus, int count);
 void hid_quirks_exit(__u16 bus);
 
 #define dbg_hid(fmt, ...) pr_debug("%s: " fmt, __FILE__, ##__VA_ARGS__)
@@ -1357,5 +1207,164 @@ void hid_quirks_exit(__u16 bus);
 	dev_info_ratelimited(&(hid)->dev, fmt, ##__VA_ARGS__)
 #define hid_dbg_ratelimited(hid, fmt, ...)			\
 	dev_dbg_ratelimited(&(hid)->dev, fmt, ##__VA_ARGS__)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct hid_item {
+	unsigned  format;
+	__u8      size;
+	__u8      type;
+	__u8      tag;
+	union {
+	    __u8   u8;
+	    __s8   s8;
+	    __u16  u16;
+	    __s16  s16;
+	    __u32  u32;
+	    __s32  s32;
+	    const __u8  *_Unchecked longdata;
+	} data;
+};
+
+struct hid_driver {
+	const char *_Unchecked name;
+	const struct hid_device_id *_Unchecked id_table;
+
+	struct list_head dyn_list;
+	spinlock_t dyn_lock;
+
+	bool (*__safec_nullable match)(struct hid_device *dev, bool ignore_special_driver);
+	int (*__safec_nullable probe)(struct hid_device *dev, const struct hid_device_id *id);
+	void (*__safec_nullable remove)(struct hid_device *dev);
+
+	const struct hid_report_id *_Unchecked __safec_nullable report_table;
+	int (*__safec_nullable raw_event)(struct hid_device *hdev, struct hid_report *report,
+			u8 *data, int size);
+	const struct hid_usage_id *_Unchecked __safec_nullable usage_table;
+	int (*__safec_nullable event)(struct hid_device *hdev, struct hid_field *field,
+			struct hid_usage *usage, __s32 value);
+	void (*__safec_nullable report)(struct hid_device *hdev, struct hid_report *report);
+
+	const __u8 *(*__safec_nullable report_fixup)(struct hid_device *hdev, __u8 *buf,
+			unsigned int *size);
+
+	int (*__safec_nullable input_mapping)(struct hid_device *hdev,
+			struct hid_input *hidinput, struct hid_field *field,
+			struct hid_usage *usage, unsigned long **bit, int *max);
+	int (*__safec_nullable input_mapped)(struct hid_device *hdev,
+			struct hid_input *hidinput, struct hid_field *field,
+			struct hid_usage *usage, unsigned long **bit, int *max);
+	int (*__safec_nullable input_configured)(struct hid_device *hdev,
+				struct hid_input *hidinput);
+	void (*__safec_nullable feature_mapping)(struct hid_device *hdev,
+			struct hid_field *field,
+			struct hid_usage *usage);
+
+	int (*__safec_nullable suspend)(struct hid_device *hdev, pm_message_t message);
+	int (*__safec_nullable resume)(struct hid_device *hdev);
+	int (*__safec_nullable reset_resume)(struct hid_device *hdev);
+	void (*__safec_nullable on_hid_hw_open)(struct hid_device *hdev);
+	void (*__safec_nullable on_hid_hw_close)(struct hid_device *hdev);
+
+/* private: */
+	struct device_driver driver;
+};
+
+int hid_quirks_init(char **quirks_param, __u16 bus, int count);
+
+/**
+ * hid_map_usage - map usage input bits
+ *
+ * @hidinput: hidinput which we are interested in
+ * @usage: usage to fill in
+ * @bit: pointer to input->{}bit (out parameter)
+ * @max: maximal valid usage->code to consider later (out parameter)
+ * @type: input event type (EV_KEY, EV_REL, ...)
+ * @c: code which corresponds to this usage and type
+ *
+ * The value pointed to by @bit will be set to NULL if either @type is
+ * an unhandled event type, or if @c is out of range for @type. This
+ * can be used as an error condition.
+ */
+static inline void hid_map_usage(struct hid_input *hidinput,
+		struct hid_usage *usage, unsigned long *__safec_nullable *bit,
+		int *max, __u8 type, unsigned int c)
+{
+	struct input_dev *input = hidinput->input;
+	unsigned long *__safec_nullable bmap = NULL;
+	unsigned int limit = 0;
+
+	switch (type) {
+	case EV_ABS:
+		bmap = input->absbit;
+		limit = ABS_MAX;
+		break;
+	case EV_REL:
+		bmap = input->relbit;
+		limit = REL_MAX;
+		break;
+	case EV_KEY:
+		bmap = input->keybit;
+		limit = KEY_MAX;
+		break;
+	case EV_LED:
+		bmap = input->ledbit;
+		limit = LED_MAX;
+		break;
+	case EV_MSC:
+		bmap = input->mscbit;
+		limit = MSC_MAX;
+		break;
+	}
+
+	if (unlikely(c > limit || !bmap)) {
+		__unsafe {
+			pr_warn_ratelimited("%s: Invalid code %d type %d\n",
+					    input->name, c, type);
+		}
+		*bit = NULL;
+		return;
+	}
+
+	usage->type = type;
+	usage->code = c;
+	*max = limit;
+	*bit = bmap;
+}
+
+/**
+ * hid_map_usage_clear - map usage input bits and clear the input bit
+ *
+ * @hidinput: hidinput which we are interested in
+ * @usage: usage to fill in
+ * @bit: pointer to input->{}bit (out parameter)
+ * @max: maximal valid usage->code to consider later (out parameter)
+ * @type: input event type (EV_KEY, EV_REL, ...)
+ * @c: code which corresponds to this usage and type
+ *
+ * The same as hid_map_usage, except the @c bit is also cleared in supported
+ * bits (@bit).
+ */
+static inline void hid_map_usage_clear(struct hid_input *hidinput,
+		struct hid_usage *usage, unsigned long *__safec_nullable *bit,
+		int *max, __u8 type, __u16 c)
+{
+	hid_map_usage(hidinput, usage, bit, max, type, c);
+	if (*bit) {
+#ifdef __SAFE_C__
+		unsigned long *__bidi_indexable bm;
+
+		__unsafe {
+			bm = __unsafe_forge_bidi_indexable(unsigned long *, *bit,
+				BITS_TO_LONGS(*max + 1) * sizeof(unsigned long));
+		}
+		clear_bit(usage->code, bm);
+#else
+		clear_bit(usage->code, *bit);
+#endif
+	}
+}
 
 #endif

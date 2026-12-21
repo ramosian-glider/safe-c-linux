@@ -139,7 +139,7 @@ EXPORT_SYMBOL(tty_std_termios);
  * into this file.
  */
 
-LIST_HEAD(tty_drivers);			/* linked list of tty drivers */
+__unsafe LIST_HEAD(tty_drivers);			/* linked list of tty drivers */
 
 /* Mutex to protect creating and releasing a tty */
 DEFINE_MUTEX(tty_mutex);
@@ -171,58 +171,99 @@ static inline struct tty_file_private *tty_file_priv(struct file *file)
 	__unsafe { return __unsafe_forge_single(struct tty_file_private *, file->private_data); }
 }
 
-static inline struct tty_struct *__safec_nullable *
-__bidi_indexable
-tty_drv_ttys(struct tty_driver *driver)
+static __always_inline struct tty_struct *__safec_nullable
+tty_drv_tty_get(struct tty_driver *driver, int idx)
 {
 	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct tty_struct *__safec_nullable *,
-						     driver->ttys,
-						     (size_t)driver->num *
-						     sizeof(*driver->ttys));
+		struct tty_struct *__safec_nullable *__bidi_indexable ttys =
+			__unsafe_forge_bidi_indexable(struct tty_struct *__safec_nullable *,
+						      driver->ttys,
+						      (size_t)driver->num *
+						      sizeof(*driver->ttys));
+		return ttys[idx];
 	}
 }
 
-static inline struct ktermios *__safec_nullable *
-__bidi_indexable
-tty_drv_termios(struct tty_driver *driver)
+static __always_inline void
+tty_drv_tty_set(struct tty_driver *driver, int idx, struct tty_struct *__safec_nullable tty)
 {
 	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct ktermios *__safec_nullable *,
-						     driver->termios,
-						     (size_t)driver->num *
-						     sizeof(*driver->termios));
+		struct tty_struct *__safec_nullable *__bidi_indexable ttys =
+			__unsafe_forge_bidi_indexable(struct tty_struct *__safec_nullable *,
+						      driver->ttys,
+						      (size_t)driver->num *
+						      sizeof(*driver->ttys));
+		ttys[idx] = tty;
 	}
 }
 
-static inline struct tty_port *__safec_nullable *
-__bidi_indexable
-tty_drv_ports(struct tty_driver *driver)
+static __always_inline struct ktermios *__safec_nullable
+tty_drv_termios_get(struct tty_driver *driver, int idx)
 {
 	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct tty_port *__safec_nullable *,
-						     driver->ports,
-						     (size_t)driver->num *
-						     sizeof(*driver->ports));
+		struct ktermios *__safec_nullable *__bidi_indexable termios =
+			__unsafe_forge_bidi_indexable(struct ktermios *__safec_nullable *,
+						      driver->termios,
+						      (size_t)driver->num *
+						      sizeof(*driver->termios));
+		return termios[idx];
 	}
 }
 
-static inline struct cdev *__safec_nullable *
-__bidi_indexable
-tty_drv_cdevs(struct tty_driver *driver)
+static __always_inline void
+tty_drv_termios_set(struct tty_driver *driver, int idx, struct ktermios *__safec_nullable tp)
 {
-#ifdef __SAFE_C__
+	__unsafe {
+		struct ktermios *__safec_nullable *__bidi_indexable termios =
+			__unsafe_forge_bidi_indexable(struct ktermios *__safec_nullable *,
+						      driver->termios,
+						      (size_t)driver->num *
+						      sizeof(*driver->termios));
+		termios[idx] = tp;
+	}
+}
+
+static __always_inline struct tty_port *__safec_nullable
+tty_drv_port_get(struct tty_driver *driver, int idx)
+{
+	__unsafe {
+		struct tty_port *__safec_nullable *__bidi_indexable ports =
+			__unsafe_forge_bidi_indexable(struct tty_port *__safec_nullable *,
+						      driver->ports,
+						      (size_t)driver->num *
+						      sizeof(*driver->ports));
+		return ports[idx];
+	}
+}
+
+static __always_inline struct cdev *__safec_nullable
+tty_drv_cdev_get(struct tty_driver *driver, unsigned int idx)
+{
 	unsigned int n = (driver->flags & TTY_DRIVER_DYNAMIC_ALLOC) ? 1 : driver->num;
 
 	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct cdev *__safec_nullable *,
-						     driver->cdevs,
-						     (size_t)n *
-						     sizeof(*driver->cdevs));
+		struct cdev *__safec_nullable *__bidi_indexable cdevs =
+			__unsafe_forge_bidi_indexable(struct cdev *__safec_nullable *,
+						      driver->cdevs,
+						      (size_t)n *
+						      sizeof(*driver->cdevs));
+		return cdevs[idx];
 	}
-#else
-	return driver->cdevs;
-#endif
+}
+
+static __always_inline void
+tty_drv_cdev_set(struct tty_driver *driver, unsigned int idx, struct cdev *__safec_nullable cdev)
+{
+	unsigned int n = (driver->flags & TTY_DRIVER_DYNAMIC_ALLOC) ? 1 : driver->num;
+
+	__unsafe {
+		struct cdev *__safec_nullable *__bidi_indexable cdevs =
+			__unsafe_forge_bidi_indexable(struct cdev *__safec_nullable *,
+						      driver->cdevs,
+						      (size_t)n *
+						      sizeof(*driver->cdevs));
+		cdevs[idx] = cdev;
+	}
 }
 
 static inline void tty_wake_poll_int(struct wait_queue_head *wq, __poll_t key)
@@ -584,8 +625,11 @@ static const struct file_operations hung_up_tty_fops = {
 	.fasync		= hung_up_tty_fasync,
 };
 
-static DEFINE_SPINLOCK(redirect_lock);
-static struct file *__safec_nullable redirect;
+struct tty_redirect_state {
+	struct file *_Unchecked __safec_nullable file;
+};
+__unsafe static DEFINE_SPINLOCK(redirect_lock);
+__unsafe static struct tty_redirect_state tty_redirect;
 
 /**
  * tty_wakeup - request more data
@@ -624,9 +668,9 @@ static struct file *__safec_nullable tty_release_redirect(struct tty_struct *tty
 
 	guard(spinlock)(&redirect_lock);
 
-	f = redirect;
+	__unsafe { f = tty_redirect.file; }
 	if (f && file_tty(f) == tty) {
-		redirect = NULL;
+		__unsafe { tty_redirect.file = NULL; }
 		return f;
 	}
 
@@ -1198,11 +1242,13 @@ ssize_t redirected_tty_write(struct kiocb *iocb, struct iov_iter *iter)
 	struct file *p = NULL;
 
 	spin_lock(&redirect_lock);
-	if (redirect) {
-		struct file *__single __safec_nullable r = redirect;
+	__unsafe {
+		if (tty_redirect.file) {
+			struct file *__single __safec_nullable r = tty_redirect.file;
 
-		if (r)
-			p = get_file(r);
+			if (r)
+				p = get_file(r);
+		}
 	}
 	spin_unlock(&redirect_lock);
 
@@ -1320,7 +1366,7 @@ static struct tty_struct *__safec_nullable tty_driver_lookup_tty(struct tty_driv
 	} else {
 		if (idx >= driver->num)
 			__unsafe { return ERR_PTR(-EINVAL); }
-		tty = tty_drv_ttys(driver)[idx];
+		tty = tty_drv_tty_get(driver, idx);
 	}
 	if (tty && !IS_ERR(tty))
 		tty_kref_get(tty);
@@ -1343,7 +1389,7 @@ void tty_init_termios(struct tty_struct *tty)
 		tty->termios = tty->driver->init_termios;
 	else {
 		/* Check for lazy saved data */
-		tp = tty_drv_termios(tty->driver)[idx];
+		tp = tty_drv_termios_get(tty->driver, idx);
 		if (tp != NULL) {
 			tty->termios = *tp;
 			tty->termios.c_line  = tty->driver->init_termios.c_line;
@@ -1369,7 +1415,7 @@ int tty_standard_install(struct tty_driver *driver, struct tty_struct *tty)
 	tty_init_termios(tty);
 	tty_driver_kref_get(driver);
 	tty->count++;
-	tty_drv_ttys(driver)[tty->index] = tty;
+	tty_drv_tty_set(driver, tty->index, tty);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(tty_standard_install);
@@ -1407,7 +1453,7 @@ static void tty_driver_remove_tty(struct tty_driver *driver, struct tty_struct *
 	if (driver->ops->remove)
 		driver->ops->remove(driver, tty);
 	else
-		tty_drv_ttys(driver)[tty->index] = NULL;
+		tty_drv_tty_set(driver, tty->index, NULL);
 }
 
 /**
@@ -1507,14 +1553,10 @@ struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 	struct tty_port *__safec_nullable port;
 
 	if (!tty->port) {
-#ifdef __SAFE_C__
-		struct tty_port *__single __safec_nullable p = tty_drv_ports(driver)[idx];
+		struct tty_port *__single __safec_nullable p = tty_drv_port_get(driver, idx);
 
 		if (p)
 			tty->port = p;
-#else
-		tty->port = driver->ports[idx];
-#endif
 	}
 
 	port = tty->port;
@@ -1579,12 +1621,12 @@ void tty_save_termios(struct tty_struct *tty)
 		return;
 
 	/* Stash the termios data */
-	tp = tty_drv_termios(tty->driver)[idx];
+	tp = tty_drv_termios_get(tty->driver, idx);
 	if (tp == NULL) {
 		tp = kmalloc_obj(*tp);
 		if (tp == NULL)
 			return;
-		tty_drv_termios(tty->driver)[idx] = tp;
+		tty_drv_termios_set(tty->driver, idx, tp);
 	}
 	*tp = tty->termios;
 }
@@ -1732,17 +1774,17 @@ static int tty_release_checks(struct tty_struct *tty, int idx)
 	if (tty->driver->flags & TTY_DRIVER_DEVPTS_MEM)
 		return 0;
 
-	if (tty != tty_drv_ttys(tty->driver)[idx]) {
+	if (tty != tty_drv_tty_get(tty->driver, idx)) {
 		tty_debug(tty, "bad driver table[%d] = %p\n",
-			  idx, tty_drv_ttys(tty->driver)[idx]);
+			  idx, tty_drv_tty_get(tty->driver, idx));
 		return -1;
 	}
 	if (tty->driver->other) {
 		struct tty_struct *__safec_nullable o_tty = tty->link;
 
-		if (o_tty != tty_drv_ttys(tty->driver->other)[idx]) {
+		if (o_tty != tty_drv_tty_get(tty->driver->other, idx)) {
 			tty_debug(tty, "bad other table[%d] = %p\n",
-				  idx, tty_drv_ttys(tty->driver->other)[idx]);
+				  idx, tty_drv_tty_get(tty->driver->other, idx));
 			return -1;
 		}
 		if (!o_tty || o_tty->link != tty) {
@@ -2049,15 +2091,9 @@ static struct tty_driver *tty_lookup_driver(dev_t device, struct file *__safec_n
 	switch (device) {
 #ifdef CONFIG_VT
 	case MKDEV(TTY_MAJOR, 0): {
-#ifdef __SAFE_C__
-		extern struct tty_driver *__safec_nullable console_driver;
+		struct tty_driver *__safec_nullable con_drv = vt_get_console_driver();
 
-		driver = console_driver ? tty_driver_kref_get(console_driver) : NULL;
-#else
-		extern struct tty_driver *console_driver;
-
-		driver = tty_driver_kref_get(console_driver);
-#endif
+		driver = con_drv ? tty_driver_kref_get(con_drv) : NULL;
 		*index = fg_console;
 		break;
 	}
@@ -2431,7 +2467,7 @@ static int tty_fasync(int fd, struct file *filp, int on)
 	return retval;
 }
 
-static bool tty_legacy_tiocsti __read_mostly = IS_ENABLED(CONFIG_LEGACY_TIOCSTI);
+__unsafe static bool tty_legacy_tiocsti __read_mostly = IS_ENABLED(CONFIG_LEGACY_TIOCSTI);
 /**
  * tiocsti - fake input character
  * @tty: tty to fake input into
@@ -2570,8 +2606,10 @@ static int tioccons(struct file *file)
 		struct file *f;
 
 		spin_lock(&redirect_lock);
-		f = redirect;
-		redirect = NULL;
+		__unsafe {
+			f = tty_redirect.file;
+			tty_redirect.file = NULL;
+		}
 		spin_unlock(&redirect_lock);
 		if (f)
 			fput(f);
@@ -2586,10 +2624,12 @@ static int tioccons(struct file *file)
 
 	guard(spinlock)(&redirect_lock);
 
-	if (redirect)
-		return -EBUSY;
+	__unsafe {
+		if (tty_redirect.file)
+			return -EBUSY;
 
-	redirect = get_file(file);
+		tty_redirect.file = get_file(file);
+	}
 
 	return 0;
 }
@@ -3427,9 +3467,9 @@ static int tty_cdev_add(struct tty_driver *driver, dev_t dev,
 	err = cdev_add(cdev, dev, count);
 	if (err) {
 		kobject_put(&cdev->kobj);
-		tty_drv_cdevs(driver)[index] = NULL;
+		tty_drv_cdev_set(driver, index, NULL);
 	} else {
-		tty_drv_cdevs(driver)[index] = cdev;
+		tty_drv_cdev_set(driver, index, cdev);
 	}
 	return err;
 }
@@ -3530,9 +3570,9 @@ struct device *tty_register_device_attr(struct tty_driver *driver,
 			 * Free any saved termios data so that the termios
 			 * state is reset when reusing a minor number.
 			 */
-			tp = tty_drv_termios(driver)[index];
+			tp = tty_drv_termios_get(driver, index);
 			if (tp) {
-				tty_drv_termios(driver)[index] = NULL;
+				tty_drv_termios_set(driver, index, NULL);
 				kfree(tp);
 			}
 		}
@@ -3570,11 +3610,11 @@ void tty_unregister_device(struct tty_driver *driver, unsigned index)
 {
 	device_destroy(&tty_class, MKDEV(driver->major, driver->minor_start) + index);
 	if (!(driver->flags & TTY_DRIVER_DYNAMIC_ALLOC)) {
-		struct cdev *__single __safec_nullable cdev = tty_drv_cdevs(driver)[index];
+		struct cdev *__single __safec_nullable cdev = tty_drv_cdev_get(driver, index);
 
 		if (cdev) {
 			cdev_del(cdev);
-			tty_drv_cdevs(driver)[index] = NULL;
+			tty_drv_cdev_set(driver, index, NULL);
 		}
 	}
 }
@@ -3654,17 +3694,21 @@ static void destruct_tty_driver(struct kref *kref)
 
 	if (driver->flags & TTY_DRIVER_INSTALLED) {
 		for (i = 0; i < driver->num; i++) {
-			tp = tty_drv_termios(driver)[i];
+			tp = tty_drv_termios_get(driver, i);
 			if (tp) {
-				tty_drv_termios(driver)[i] = NULL;
+				tty_drv_termios_set(driver, i, NULL);
 				kfree(tp);
 			}
 			if (!(driver->flags & TTY_DRIVER_DYNAMIC_DEV))
 				tty_unregister_device(driver, i);
 		}
 		proc_tty_unregister_driver(driver);
-		if (driver->flags & TTY_DRIVER_DYNAMIC_ALLOC)
-			cdev_del(driver->cdevs[0]);
+		if (driver->flags & TTY_DRIVER_DYNAMIC_ALLOC) {
+			struct cdev *__single __safec_nullable cdev0 = tty_drv_cdev_get(driver, 0);
+
+			if (cdev0)
+				cdev_del(cdev0);
+		}
 	}
 	kfree(driver->cdevs);
 	kfree(driver->ports);
@@ -3727,7 +3771,7 @@ int tty_register_driver(struct tty_driver *driver)
 		}
 		driver->flip_wq = wq;
 		for (i = 0; i < driver->num; i++) {
-			struct tty_port *__single __safec_nullable port = tty_drv_ports(driver)[i];
+			struct tty_port *__single __safec_nullable port = tty_drv_port_get(driver, i);
 
 			if (port)
 				tty_port_link_driver_wq(port, driver);
@@ -3838,7 +3882,7 @@ static int __init tty_class_init(void)
 postcore_initcall(tty_class_init);
 
 /* 3/2004 jmc: why do these devices exist? */
-static struct cdev tty_cdev, console_cdev;
+__unsafe static struct cdev tty_cdev, console_cdev;
 
 static ssize_t show_cons_active(struct device *dev,
 				struct device_attribute *attr, char *buf)
@@ -3908,28 +3952,40 @@ static ssize_t show_cons_active(struct device *dev,
 
 	return count;
 }
-static DEVICE_ATTR(active, S_IRUGO, show_cons_active, NULL);
+__unsafe static DEVICE_ATTR(active, S_IRUGO, show_cons_active, NULL);
 
-static struct attribute *cons_dev_attrs[] = {
-	&dev_attr_active.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} cons_dev_attrs_box = {
+	.attrs = {
+		&dev_attr_active.attr,
+		NULL
+	}
 };
 
-#ifdef __SAFE_C__
 static const struct attribute_group cons_dev_group = {
-	.attrs = cons_dev_attrs,
+	.attrs_const = cons_dev_attrs_box.attrs,
 };
-__ATTRIBUTE_GROUPS(cons_dev);
-#else
-ATTRIBUTE_GROUPS(cons_dev);
-#endif
 
-static struct device *__safec_nullable consdev;
+__unsafe static struct {
+	const struct attribute_group *_Unchecked groups[2];
+} cons_dev_groups_box = {
+	.groups = {
+		&cons_dev_group,
+		NULL
+	}
+};
+
+struct tty_consdev_state {
+	struct device *_Unchecked __safec_nullable dev;
+};
+__unsafe static struct tty_consdev_state tty_consdev;
 
 void console_sysfs_notify(void)
 {
-	if (consdev) {
-		__unsafe { sysfs_notify(&consdev->kobj, NULL, "active"); }
+	__unsafe {
+		if (tty_consdev.dev)
+			sysfs_notify(&tty_consdev.dev->kobj, NULL, "active");
 	}
 }
 
@@ -4002,17 +4058,21 @@ int __init tty_init(void)
 		panic("Couldn't register /dev/console driver\n");
 #ifdef __SAFE_C__
 	__unsafe {
-		consdev = device_create_with_groups(&tty_class, 0,
+		tty_consdev.dev = device_create_with_groups(&tty_class, 0,
 						    MKDEV(TTYAUX_MAJOR, 1), NULL,
-						    cons_dev_groups, "console");
+						    cons_dev_groups_box.groups,
+						    "console");
 	}
 #else
-	consdev = device_create_with_groups(&tty_class, NULL,
+	tty_consdev.dev = device_create_with_groups(&tty_class, NULL,
 					    MKDEV(TTYAUX_MAJOR, 1), NULL,
-					    cons_dev_groups, "console");
+					    cons_dev_groups_box.groups,
+					    "console");
 #endif
-	if (IS_ERR(consdev))
-		consdev = NULL;
+	__unsafe {
+		if (IS_ERR(tty_consdev.dev))
+			tty_consdev.dev = NULL;
+	}
 
 #ifdef CONFIG_VT
 	vty_init(&console_fops);

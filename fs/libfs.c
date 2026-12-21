@@ -134,22 +134,20 @@ EXPORT_SYMBOL(dcache_dir_close);
  * found, dentry is grabbed and returned to caller.
  * If no such element exists, NULL is returned.
  */
-#ifdef __SAFE_C__
-static struct dentry *__safec_nullable scan_positives(struct dentry *cursor,
-					struct hlist_node **p,
-					loff_t count,
-					struct dentry *__safec_nullable last)
+static struct dentry *__safec_nullable
+scan_positives(struct dentry *cursor, bool from_cursor, loff_t count,
+	       struct dentry *__safec_nullable prev)
 {
 	struct dentry *dentry = cursor->d_parent;
 	struct dentry *__safec_nullable found = NULL;
-#else
-static struct dentry *scan_positives(struct dentry *cursor,
-					struct hlist_node **p,
-					loff_t count,
-					struct dentry *last)
-{
-	struct dentry *dentry = cursor->d_parent, *found = NULL;
-#endif
+	struct hlist_node *_Unchecked *p;
+
+	if (prev)
+		p = &prev->d_sib.next;
+	else if (from_cursor)
+		p = &cursor->d_sib.next;
+	else
+		p = &dentry->d_children.first;
 
 	spin_lock(&dentry->d_lock);
 	while (*p) {
@@ -178,8 +176,6 @@ static struct dentry *scan_positives(struct dentry *cursor,
 		}
 	}
 	spin_unlock(&dentry->d_lock);
-	if (last)
-		dput(last);
 	return found;
 }
 
@@ -214,8 +210,7 @@ loff_t dcache_dir_lseek(struct file *file, loff_t offset, int whence)
 		inode_lock_shared(d_inode(dentry));
 
 		if (offset > 2)
-			to = scan_positives(cursor, &dentry->d_children.first,
-					    offset - 2, NULL);
+			to = scan_positives(cursor, false, offset - 2, NULL);
 		spin_lock(&dentry->d_lock);
 		hlist_del_init(&cursor->d_sib);
 		if (to)
@@ -241,32 +236,22 @@ EXPORT_SYMBOL(dcache_dir_lseek);
 int dcache_readdir(struct file *file, struct dir_context *ctx)
 {
 	struct dentry *__safec_nullable dentry = file->f_path.dentry;
-#ifdef __SAFE_C__
 	struct dentry *__single cursor;
 	struct dentry *__safec_nullable next = NULL;
+	struct dentry *__safec_nullable prev = NULL;
 
 	if (!dentry)
 		return -ENOENT;
 
 	__unsafe { cursor = file->private_data; }
-#else
-	struct dentry *cursor = file->private_data;
-	struct dentry *next = NULL;
-
-	if (!dentry)
-		return -ENOENT;
-#endif
-	struct hlist_node **p;
 
 	if (!dir_emit_dots(file, ctx))
 		return 0;
 
-	if (ctx->pos == 2)
-		p = &dentry->d_children.first;
-	else
-		p = &cursor->d_sib.next;
-
-	while ((next = scan_positives(cursor, p, 1, next)) != NULL) {
+	while ((next = scan_positives(cursor, ctx->pos != 2, 1, prev)) != NULL) {
+		if (prev)
+			dput(prev);
+		prev = next;
 #ifdef __SAFE_C__
 		{
 			bool ok;
@@ -288,8 +273,9 @@ int dcache_readdir(struct file *file, struct dir_context *ctx)
 			break;
 #endif
 		ctx->pos++;
-		p = &next->d_sib.next;
 	}
+	if (!next && prev)
+		dput(prev);
 	spin_lock(&dentry->d_lock);
 	hlist_del_init(&cursor->d_sib);
 	if (next)

@@ -40,8 +40,13 @@ struct mm_struct init_mm = {
 	.mm_count	= ATOMIC_INIT(1),
 	.write_protect_seq = SEQCNT_ZERO(init_mm.write_protect_seq),
 	MMAP_LOCK_INITIALIZER(init_mm)
+#ifdef __SPIN_LOCK_INITIALIZER
+	.page_table_lock =  __SPIN_LOCK_INITIALIZER(init_mm.page_table_lock),
+	.arg_lock	=  __SPIN_LOCK_INITIALIZER(init_mm.arg_lock),
+#else
 	.page_table_lock =  __SPIN_LOCK_UNLOCKED(init_mm.page_table_lock),
 	.arg_lock	=  __SPIN_LOCK_UNLOCKED(init_mm.arg_lock),
+#endif
 	.mmlist		= LIST_HEAD_INIT(init_mm.mmlist),
 	.vma_writer_wait = __RCUWAIT_INITIALIZER(init_mm.vma_writer_wait),
 	.mm_lock_seq	= SEQCNT_ZERO(init_mm.mm_lock_seq),

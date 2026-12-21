@@ -413,7 +413,11 @@ struct ff_periodic_effect {
 	struct ff_envelope envelope;
 
 	__u32 custom_len;
+#ifdef __SAFE_C__
+	__s16 __user *_Unchecked custom_data;
+#else
 	__s16 __user *custom_data;
+#endif
 };
 
 /**
@@ -470,22 +474,7 @@ struct ff_haptic_effect {
  *	180 deg -> 0x8000 (up)
  *	270 deg -> 0xC000 (right)
  */
-struct ff_effect {
-	__u16 type;
-	__s16 id;
-	__u16 direction;
-	struct ff_trigger trigger;
-	struct ff_replay replay;
-
-	union {
-		struct ff_constant_effect constant;
-		struct ff_ramp_effect ramp;
-		struct ff_periodic_effect periodic;
-		struct ff_condition_effect condition[2]; /* One for each axis */
-		struct ff_rumble_effect rumble;
-		struct ff_haptic_effect haptic;
-	} u;
-};
+struct ff_effect;
 
 /*
  * Force feedback effect types
@@ -535,5 +524,26 @@ struct ff_effect {
 
 #define FF_MAX		0x7f
 #define FF_CNT		(FF_MAX+1)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct ff_effect {
+	__u16 type;
+	__s16 id;
+	__u16 direction;
+	struct ff_trigger trigger;
+	struct ff_replay replay;
+
+	union {
+		struct ff_constant_effect constant;
+		struct ff_ramp_effect ramp;
+		struct ff_periodic_effect periodic;
+		struct ff_condition_effect condition[2]; /* One for each axis */
+		struct ff_rumble_effect rumble;
+		struct ff_haptic_effect haptic;
+	} u;
+};
 
 #endif /* _UAPI_INPUT_H */

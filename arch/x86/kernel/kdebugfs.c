@@ -167,7 +167,9 @@ static int __init boot_params_kdebugfs_init(void)
 	struct dentry *dbp;
 	int error;
 
-	dbp = debugfs_create_dir("boot_params", arch_debugfs_dir);
+	__unsafe {
+		dbp = debugfs_create_dir("boot_params", arch_debugfs_dir);
+	}
 
 	debugfs_create_x16("version", S_IRUGO, dbp, &boot_params.hdr.version);
 	debugfs_create_blob("data", S_IRUGO, dbp, &boot_params_blob);
@@ -184,7 +186,9 @@ static int __init arch_kdebugfs_init(void)
 {
 	int error = 0;
 
-	arch_debugfs_dir = debugfs_create_dir("x86", NULL);
+	__unsafe {
+		arch_debugfs_dir = debugfs_create_dir("x86", NULL);
+	}
 
 #ifdef CONFIG_DEBUG_BOOT_PARAMS
 	error = boot_params_kdebugfs_init();

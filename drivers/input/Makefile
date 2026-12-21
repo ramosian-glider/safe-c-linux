@@ -31,4 +31,11 @@ obj-$(CONFIG_INPUT_APMPOWER)	+= apm-power.o
 
 obj-$(CONFIG_RMI4_CORE)		+= rmi4/
 
+SAFEC_OWNERSHIP_ff-core.o := y
+SAFEC_OWNERSHIP_input.o := y
+SAFEC_OWNERSHIP_input-compat.o := y
+SAFEC_OWNERSHIP_input-mt.o := y
+SAFEC_OWNERSHIP_input-poller.o := y
+SAFEC_OWNERSHIP_touch-overlay.o := y
+SAFEC_OWNERSHIP_touchscreen.o := y
 SAFEC_OWNERSHIP_vivaldi-fmap.o := y

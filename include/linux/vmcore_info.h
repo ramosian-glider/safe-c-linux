@@ -28,8 +28,6 @@
 				     VMCOREINFO_BYTES)
 
 typedef u32 note_buf_t[CRASH_CORE_NOTE_BYTES/4];
-/* Per cpu memory for storing cpu states in case of system crash. */
-extern note_buf_t __percpu *crash_notes;
 
 void crash_update_vmcoreinfo_safecopy(void *ptr);
 void crash_save_vmcoreinfo(void);
@@ -71,9 +69,7 @@ phys_addr_t paddr_vmcoreinfo_note(void);
 #define VMCOREINFO_CONFIG(name) \
 	vmcoreinfo_append_str("CONFIG_%s=y\n", #name)
 
-extern unsigned char *vmcoreinfo_data;
-extern size_t vmcoreinfo_size;
-extern u32 *vmcoreinfo_note;
+__unsafe extern size_t vmcoreinfo_size;
 
 Elf_Word *append_elf_note(Elf_Word *buf, char *name, unsigned int type,
 			  void *data, size_t data_len);
@@ -84,5 +80,13 @@ void hwerr_log_error_type(enum hwerr_error_type src);
 #else
 static inline void hwerr_log_error_type(enum hwerr_error_type src) {};
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+/* Per cpu memory for storing cpu states in case of system crash. */
+extern note_buf_t __percpu *crash_notes;
+extern unsigned char *vmcoreinfo_data;
+extern u32 *vmcoreinfo_note;
 
 #endif /* LINUX_VMCORE_INFO_H */

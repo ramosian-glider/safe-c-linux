@@ -91,16 +91,32 @@ struct estack_pages estack_pages[CEA_ESTACK_PAGES] ____cacheline_aligned = {
 	EPAGERANGE(VC2),
 };
 
+__unsafe static __always_inline unsigned long __safec_cea_exception_stacks_begin(void)
+{
+	return (unsigned long)__this_cpu_read(cea_exception_stacks);
+}
+
+__unsafe static __always_inline void
+__safec_fill_estack_info(struct stack_info *info, u16 type,
+			 unsigned long begin, unsigned long end)
+{
+	struct pt_regs *regs = __unsafe_forge_single(struct pt_regs *,
+						     end - sizeof(*regs));
+	info->type	= type;
+	info->begin	= __unsafe_forge_single(unsigned long *, begin);
+	info->end	= __unsafe_forge_single(unsigned long *, end);
+	info->next_sp	= __unsafe_forge_single(unsigned long *, regs->sp);
+}
+
 static __always_inline bool in_exception_stack(unsigned long *stack, struct stack_info *info)
 {
 	unsigned long begin, end, stk = (unsigned long)stack;
 	const struct estack_pages *ep;
-	struct pt_regs *regs;
 	unsigned int k;
 
 	BUILD_BUG_ON(N_EXCEPTION_STACKS != 6);
 
-	begin = (unsigned long)__this_cpu_read(cea_exception_stacks);
+	begin = __safec_cea_exception_stacks_begin();
 	/*
 	 * Handle the case where stack trace is collected _before_
 	 * cea_exception_stacks had been initialized.
@@ -123,75 +139,56 @@ static __always_inline bool in_exception_stack(unsigned long *stack, struct stac
 
 	begin += (unsigned long)ep->offs;
 	end = begin + (unsigned long)ep->size;
-#ifdef __SAFE_C__
-	__unsafe {
-		regs = __unsafe_forge_single(struct pt_regs *, end - sizeof(*regs));
-		info->type	= ep->type;
-		info->begin	= __unsafe_forge_single(unsigned long *, begin);
-		info->end	= __unsafe_forge_single(unsigned long *, end);
-		info->next_sp	= __unsafe_forge_single(unsigned long *, regs->sp);
-	}
-#else
-	regs = (struct pt_regs *)end - 1;
-
-	info->type	= ep->type;
-	info->begin	= (unsigned long *)begin;
-	info->end	= (unsigned long *)end;
-	info->next_sp	= (unsigned long *)regs->sp;
-#endif
+	__safec_fill_estack_info(info, ep->type, begin, end);
 	return true;
+}
+
+__unsafe static __always_inline unsigned long
+__safec_read_hardirq_stack_ptr(void)
+{
+	return (unsigned long)this_cpu_read(hardirq_stack_ptr);
+}
+
+__unsafe static __always_inline void
+__safec_fill_irq_stack_info(struct stack_info *info, unsigned long begin,
+			     unsigned long end, unsigned long raw_end)
+{
+	info->type	= STACK_TYPE_IRQ;
+	info->begin	= __unsafe_forge_single(unsigned long *, begin);
+	info->end	= __unsafe_forge_single(unsigned long *, end);
+	info->next_sp	= __unsafe_forge_single(unsigned long *__safec_nullable,
+						*__unsafe_forge_single(unsigned long *, raw_end));
+}
+
+__unsafe static __always_inline bool
+__safec_is_current(const struct task_struct *task)
+{
+	return task == current;
+}
+
+__unsafe static __always_inline struct task_struct *
+__safec_task_or_current(struct task_struct *__safec_nullable task)
+{
+	return task ? : current;
 }
 
 static __always_inline bool in_irq_stack(unsigned long *stack, struct stack_info *info)
 {
-#ifdef __SAFE_C__
-	struct irq_stack *__safec_nullable raw_end;
-	unsigned long *__single end_s;
-	unsigned long *__single begin_s;
+	unsigned long raw_end;
+	unsigned long begin;
+	unsigned long end;
+	unsigned long stk = (unsigned long)stack;
 
-	__unsafe { raw_end = this_cpu_read(hardirq_stack_ptr); }
-
+	raw_end = __safec_read_hardirq_stack_ptr();
 	if (!raw_end)
 		return false;
 
-	__unsafe {
-		begin_s = __unsafe_forge_single(unsigned long *,
-						(unsigned long)raw_end + sizeof(long) - IRQ_STACK_SIZE);
-		end_s = __unsafe_forge_single(unsigned long *,
-					      (unsigned long)raw_end + sizeof(long));
-	}
-	if (stack < begin_s || stack >= end_s)
+	end = raw_end + sizeof(long);
+	begin = end - IRQ_STACK_SIZE;
+	if (stk < begin || stk >= end)
 		return false;
 
-	info->type	= STACK_TYPE_IRQ;
-	info->begin	= begin_s;
-	info->end	= end_s;
-
-	__unsafe {
-		info->next_sp = __unsafe_forge_single(unsigned long *,
-						      *__unsafe_forge_single(unsigned long *, raw_end));
-	}
-#else
-	unsigned long *end = (unsigned long *)this_cpu_read(hardirq_stack_ptr);
-	unsigned long *begin;
-
-	end++;
-	begin = end - (IRQ_STACK_SIZE / sizeof(long));
-
-	if (stack < begin || stack >= end)
-		return false;
-
-	info->type	= STACK_TYPE_IRQ;
-	info->begin	= begin;
-	info->end	= end;
-
-	/*
-	 * The next stack pointer is stored at the top of the irq stack
-	 * before switching to the irq stack. Actual stack entries are all
-	 * below that.
-	 */
-	info->next_sp = (unsigned long *)*(end - 1);
-#endif
+	__safec_fill_irq_stack_info(info, begin, end, raw_end);
 
 	return true;
 }
@@ -202,7 +199,7 @@ bool noinstr get_stack_info_noinstr(unsigned long *stack, struct task_struct *ta
 	if (in_task_stack(stack, task, info))
 		return true;
 
-	if (task != current)
+	if (!__safec_is_current(task))
 		return false;
 
 	if (in_exception_stack(stack, info))
@@ -220,7 +217,7 @@ bool noinstr get_stack_info_noinstr(unsigned long *stack, struct task_struct *ta
 int get_stack_info(unsigned long *__safec_nullable stack, struct task_struct *task,
 		   struct stack_info *info, unsigned long *visit_mask)
 {
-	task = task ? : current;
+	task = __safec_task_or_current(task);
 
 	if (!stack)
 		goto unknown;
@@ -235,7 +232,7 @@ int get_stack_info(unsigned long *__safec_nullable stack, struct task_struct *ta
 	 */
 	if (visit_mask) {
 		if (*visit_mask & (1UL << info->type)) {
-			if (task == current)
+			if (__safec_is_current(task))
 				printk_deferred_once(KERN_WARNING "WARNING: stack recursion on stack type %d\n", info->type);
 			goto unknown;
 		}

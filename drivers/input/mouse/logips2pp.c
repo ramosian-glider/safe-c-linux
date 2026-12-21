@@ -34,14 +34,50 @@ struct ps2pp_info {
 	u16 features;
 };
 
+static __always_inline struct input_dev *ps2pp_dev(struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->dev; }
+}
+
+static __always_inline struct device *ps2pp_serio_dev(struct psmouse *psmouse)
+{
+	__unsafe { return &psmouse->ps2dev.serio->dev; }
+}
+
+static __always_inline void
+ps2pp_dbg_pkt(struct psmouse *psmouse, u8 p0, u8 p1)
+{
+	__unsafe {
+		psmouse_dbg(psmouse,
+			    "Received PS2++ packet #%x, but don't know how to handle.\n",
+			    (p1 >> 4) | (p0 & 0x30));
+	}
+}
+
+__unsafe static __always_inline void
+ps2pp_err_sysfs(struct psmouse *psmouse, int error)
+{
+	psmouse_err(psmouse,
+		    "failed to create smartscroll sysfs attribute, error: %d\n",
+		    error);
+}
+
+__unsafe static __always_inline void
+ps2pp_warn_model(struct psmouse *psmouse, u8 model)
+{
+	psmouse_warn(psmouse, "Detected unknown Logitech mouse model %d\n",
+		     model);
+}
+
 /*
  * Process a PS2++ or PS2T++ packet.
  */
 
 static psmouse_ret_t ps2pp_process_byte(struct psmouse *psmouse)
 {
-	struct input_dev *dev = psmouse->dev;
 	u8 *packet = psmouse->packet;
+	u8 p0 = packet[0], p1 = packet[1], p2 = packet[2];
+	struct input_dev *dev;
 
 	if (psmouse->pktcnt < 3)
 		return PSMOUSE_GOOD_DATA;
@@ -50,51 +86,54 @@ static psmouse_ret_t ps2pp_process_byte(struct psmouse *psmouse)
  * Full packet accumulated, process it
  */
 
-	if ((packet[0] & 0x48) == 0x48 && (packet[1] & 0x02) == 0x02) {
+	if ((p0 & 0x48) == 0x48 && (p1 & 0x02) == 0x02) {
+		dev = ps2pp_dev(psmouse);
 
 		/* Logitech extended packet */
-		switch ((packet[1] >> 4) | (packet[0] & 0x30)) {
+		switch ((p1 >> 4) | (p0 & 0x30)) {
 
 		case 0x0d: /* Mouse extra info */
 
 			input_report_rel(dev,
-				packet[2] & 0x80 ? REL_HWHEEL : REL_WHEEL,
-				-sign_extend32(packet[2], 3));
-			input_report_key(dev, BTN_SIDE,  packet[2] & BIT(4));
-			input_report_key(dev, BTN_EXTRA, packet[2] & BIT(5));
+				p2 & 0x80 ? REL_HWHEEL : REL_WHEEL,
+				-sign_extend32(p2, 3));
+			input_report_key(dev, BTN_SIDE,  p2 & BIT(4));
+			input_report_key(dev, BTN_EXTRA, p2 & BIT(5));
 
 			break;
 
 		case 0x0e: /* buttons 4, 5, 6, 7, 8, 9, 10 info */
 
-			input_report_key(dev, BTN_SIDE,    packet[2] & BIT(0));
-			input_report_key(dev, BTN_EXTRA,   packet[2] & BIT(1));
-			input_report_key(dev, BTN_TASK,    packet[2] & BIT(2));
-			input_report_key(dev, BTN_BACK,    packet[2] & BIT(3));
-			input_report_key(dev, BTN_FORWARD, packet[2] & BIT(4));
+			input_report_key(dev, BTN_SIDE,    p2 & BIT(0));
+			input_report_key(dev, BTN_EXTRA,   p2 & BIT(1));
+			input_report_key(dev, BTN_TASK,    p2 & BIT(2));
+			input_report_key(dev, BTN_BACK,    p2 & BIT(3));
+			input_report_key(dev, BTN_FORWARD, p2 & BIT(4));
 
 			break;
 
 		case 0x0f: /* TouchPad extra info */
 
 			input_report_rel(dev,
-				packet[2] & 0x08 ? REL_HWHEEL : REL_WHEEL,
-				-sign_extend32(packet[2] >> 4, 3));
-			packet[0] = packet[2] | BIT(3);
+				p2 & 0x08 ? REL_HWHEEL : REL_WHEEL,
+				-sign_extend32(p2 >> 4, 3));
+			p0 = p2 | BIT(3);
 			break;
 
 		default:
-			psmouse_dbg(psmouse,
-				    "Received PS2++ packet #%x, but don't know how to handle.\n",
-				    (packet[1] >> 4) | (packet[0] & 0x30));
+			ps2pp_dbg_pkt(psmouse, p0, p1);
+			dev = ps2pp_dev(psmouse);
 			break;
 		}
 
-		psmouse_report_standard_buttons(dev, packet[0]);
+		psmouse_report_standard_buttons(dev, p0);
 
 	} else {
+		u8 pkt[3] = { p0, p1, p2 };
+
+		dev = ps2pp_dev(psmouse);
 		/* Standard PS/2 motion data */
-		psmouse_report_standard_packet(dev, packet);
+		psmouse_report_standard_packet(dev, pkt);
 	}
 
 	input_sync(dev);
@@ -135,11 +174,12 @@ static int ps2pp_cmd(struct psmouse *psmouse, u8 *param, u8 command)
 
 static void ps2pp_set_smartscroll(struct psmouse *psmouse, bool smartscroll)
 {
-	struct ps2dev *ps2dev = &psmouse->ps2dev;
+	struct ps2dev *ps2dev;
 	u8 param[4];
 
 	ps2pp_cmd(psmouse, param, 0x32);
 
+	ps2dev = &psmouse->ps2dev;
 	param[0] = 0;
 	ps2_command(ps2dev, param, PSMOUSE_CMD_SETRES);
 	ps2_command(ps2dev, param, PSMOUSE_CMD_SETRES);
@@ -202,11 +242,11 @@ static void ps2pp_set_resolution(struct psmouse *psmouse,
 
 static void ps2pp_disconnect(struct psmouse *psmouse)
 {
-	device_remove_file(&psmouse->ps2dev.serio->dev,
+	device_remove_file(ps2pp_serio_dev(psmouse),
 			   &psmouse_attr_smartscroll.dattr);
 }
 
-static const struct ps2pp_info *__safec_nullable
+static const struct ps2pp_info *_Static __safec_nullable
 get_model_info(unsigned char model)
 {
 	static const struct ps2pp_info ps2pp_list[] = {
@@ -274,7 +314,7 @@ static void ps2pp_set_model_properties(struct psmouse *psmouse,
 				       const struct ps2pp_info *model_info,
 				       bool using_ps2pp)
 {
-	struct input_dev *input_dev = psmouse->dev;
+	struct input_dev *input_dev = ps2pp_dev(psmouse);
 
 	if (model_info->features & PS2PP_SIDE_BTN)
 		input_set_capability(input_dev, EV_KEY, BTN_SIDE);
@@ -338,12 +378,10 @@ static int ps2pp_setup_protocol(struct psmouse *psmouse,
 		psmouse->set_resolution = ps2pp_set_resolution;
 		psmouse->disconnect = ps2pp_disconnect;
 
-		error = device_create_file(&psmouse->ps2dev.serio->dev,
+		error = device_create_file(ps2pp_serio_dev(psmouse),
 					   &psmouse_attr_smartscroll.dattr);
 		if (error) {
-			psmouse_err(psmouse,
-				    "failed to create smartscroll sysfs attribute, error: %d\n",
-				    error);
+			ps2pp_err_sysfs(psmouse, error);
 			return error;
 		}
 	}
@@ -422,9 +460,7 @@ int ps2pp_detect(struct psmouse *psmouse, bool set_properties)
 		}
 
 	} else {
-		psmouse_warn(psmouse,
-			     "Detected unknown Logitech mouse model %d\n",
-			     model);
+		ps2pp_warn_model(psmouse, model);
 	}
 
 	if (set_properties) {
@@ -438,7 +474,8 @@ int ps2pp_detect(struct psmouse *psmouse, bool set_properties)
 		}
 
 		if (buttons >= 3)
-			input_set_capability(psmouse->dev, EV_KEY, BTN_MIDDLE);
+			input_set_capability(ps2pp_dev(psmouse), EV_KEY,
+					     BTN_MIDDLE);
 
 		if (model_info)
 			ps2pp_set_model_properties(psmouse, model_info, use_ps2pp);

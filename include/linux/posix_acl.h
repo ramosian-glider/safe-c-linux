@@ -86,9 +86,6 @@ extern void posix_acl_init(struct posix_acl *, int);
 extern struct posix_acl *posix_acl_alloc(unsigned int count, gfp_t flags);
 extern struct posix_acl *posix_acl_from_mode(umode_t, gfp_t);
 extern int posix_acl_equiv_mode(const struct posix_acl *, umode_t *);
-extern int __posix_acl_create(struct posix_acl **, gfp_t, umode_t *);
-extern int __posix_acl_chmod(struct posix_acl **, gfp_t, umode_t);
-
 extern struct posix_acl *get_posix_acl(struct inode *, int);
 int set_posix_acl(const struct mnt_idmap *, struct dentry *, int,
 		  struct posix_acl *);
@@ -98,11 +95,6 @@ struct posix_acl *posix_acl_clone(const struct posix_acl *acl, gfp_t flags);
 
 #ifdef CONFIG_FS_POSIX_ACL
 int posix_acl_chmod(const struct mnt_idmap *, struct dentry *, umode_t);
-extern int posix_acl_create(struct inode *, umode_t *,
-		struct posix_acl *__safec_nullable *,
-		struct posix_acl *__safec_nullable *);
-int posix_acl_update_mode(const struct mnt_idmap *, struct inode *, umode_t *,
-			  struct posix_acl *__safec_nullable *);
 
 int simple_set_acl(const struct mnt_idmap *, struct dentry *,
 		   struct posix_acl *, int);
@@ -130,8 +122,6 @@ struct posix_acl *vfs_get_acl(const struct mnt_idmap *idmap,
 			      struct dentry *dentry, const char *acl_name);
 int vfs_remove_acl(const struct mnt_idmap *idmap, struct dentry *dentry,
 		   const char *acl_name);
-int posix_acl_listxattr(struct inode *inode, char **buffer,
-			ssize_t *remaining_size);
 #else
 static inline int posix_acl_chmod(const struct mnt_idmap *idmap,
 				  struct dentry *dentry, umode_t mode)
@@ -147,14 +137,6 @@ static inline int simple_acl_create(struct inode *dir, struct inode *inode)
 }
 static inline void cache_no_acl(struct inode *inode)
 {
-}
-
-static inline int posix_acl_create(struct inode *inode, umode_t *mode,
-		struct posix_acl *__safec_nullable *default_acl,
-		struct posix_acl *__safec_nullable *acl)
-{
-	*default_acl = *acl = NULL;
-	return 0;
 }
 
 static inline void forget_all_cached_acls(struct inode *inode)
@@ -183,13 +165,38 @@ static inline int vfs_remove_acl(const struct mnt_idmap *idmap,
 {
 	return -EOPNOTSUPP;
 }
+#endif /* CONFIG_FS_POSIX_ACL */
+
+struct posix_acl *get_inode_acl(struct inode *inode, int type);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern int __posix_acl_create(struct posix_acl **, gfp_t, umode_t *);
+extern int __posix_acl_chmod(struct posix_acl **, gfp_t, umode_t);
+
+#ifdef CONFIG_FS_POSIX_ACL
+extern int posix_acl_create(struct inode *, umode_t *,
+		struct posix_acl *__safec_nullable *,
+		struct posix_acl *__safec_nullable *);
+int posix_acl_update_mode(const struct mnt_idmap *, struct inode *, umode_t *,
+			  struct posix_acl *__safec_nullable *);
+int posix_acl_listxattr(struct inode *inode, char **buffer,
+			ssize_t *remaining_size);
+#else
+static inline int posix_acl_create(struct inode *inode, umode_t *mode,
+		struct posix_acl *__safec_nullable *default_acl,
+		struct posix_acl *__safec_nullable *acl)
+{
+	*default_acl = *acl = NULL;
+	return 0;
+}
 static inline int posix_acl_listxattr(struct inode *inode, char **buffer,
 				      ssize_t *remaining_size)
 {
 	return 0;
 }
 #endif /* CONFIG_FS_POSIX_ACL */
-
-struct posix_acl *get_inode_acl(struct inode *inode, int type);
 
 #endif  /* __LINUX_POSIX_ACL_H */

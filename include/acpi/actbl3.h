@@ -754,7 +754,7 @@ struct acpi_table_wpbt {
 };
 
 struct acpi_wpbt_unicode {
-	u16 *unicode_string;
+	u16 *_Unchecked unicode_string;
 };
 
 /*******************************************************************************

@@ -10,29 +10,12 @@
 typedef unsigned long dax_entry_t;
 
 struct dax_device;
+struct dax_operations;
 struct gendisk;
 
 enum dax_access_mode {
 	DAX_ACCESS,
 	DAX_RECOVERY_WRITE,
-};
-
-struct dax_operations {
-	/*
-	 * direct_access: translate a device-relative
-	 * logical-page-offset into an absolute physical pfn. Return the
-	 * number of pages available for DAX at that pfn.
-	 */
-	long (*direct_access)(struct dax_device *, pgoff_t, long,
-			enum dax_access_mode, void **, unsigned long *);
-	/* zero_page_range: required operation. Zero page range   */
-	int (*zero_page_range)(struct dax_device *, pgoff_t, size_t);
-	/*
-	 * recovery_write: recover a poisoned range by DAX device driver
-	 * capable of clearing poison.
-	 */
-	size_t (*recovery_write)(struct dax_device *dax_dev, pgoff_t pgoff,
-			void *addr, size_t bytes, struct iov_iter *iter);
 };
 
 struct dax_holder_operations {
@@ -157,8 +140,6 @@ int dax_folio_reset_order(struct folio *folio);
 
 dax_entry_t dax_lock_folio(struct folio *folio);
 void dax_unlock_folio(struct folio *folio, dax_entry_t cookie);
-dax_entry_t dax_lock_mapping_entry(struct address_space *mapping,
-		unsigned long index, struct page **page);
 void dax_unlock_mapping_entry(struct address_space *mapping,
 		unsigned long index, dax_entry_t cookie);
 #else
@@ -194,12 +175,6 @@ static inline dax_entry_t dax_lock_folio(struct folio *folio)
 
 static inline void dax_unlock_folio(struct folio *folio, dax_entry_t cookie)
 {
-}
-
-static inline dax_entry_t dax_lock_mapping_entry(struct address_space *mapping,
-		unsigned long index, struct page **page)
-{
-	return 0;
 }
 
 static inline void dax_unlock_mapping_entry(struct address_space *mapping,
@@ -249,8 +224,6 @@ static inline void dax_break_layout_final(struct inode *inode)
 bool dax_alive(struct dax_device *dax_dev);
 void *dax_get_private(struct dax_device *dax_dev);
 int dax_set_ops(struct dax_device *dax_dev, const struct dax_operations *ops);
-long dax_direct_access(struct dax_device *dax_dev, pgoff_t pgoff, long nr_pages,
-		enum dax_access_mode mode, void **kaddr, unsigned long *pfn);
 size_t dax_copy_from_iter(struct dax_device *dax_dev, pgoff_t pgoff, void *addr,
 		size_t bytes, struct iov_iter *i);
 size_t dax_copy_to_iter(struct dax_device *dax_dev, pgoff_t pgoff, void *addr,
@@ -318,6 +291,43 @@ static inline void hmem_register_resource(int target_nid, struct resource *r)
 typedef int (*walk_hmem_fn)(struct device *dev, int target_nid,
 			    const struct resource *res);
 int walk_hmem_resources(struct device *dev, walk_hmem_fn fn);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct dax_operations {
+	/*
+	 * direct_access: translate a device-relative
+	 * logical-page-offset into an absolute physical pfn. Return the
+	 * number of pages available for DAX at that pfn.
+	 */
+	long (*direct_access)(struct dax_device *, pgoff_t, long,
+			enum dax_access_mode, void **, unsigned long *);
+	/* zero_page_range: required operation. Zero page range   */
+	int (*zero_page_range)(struct dax_device *, pgoff_t, size_t);
+	/*
+	 * recovery_write: recover a poisoned range by DAX device driver
+	 * capable of clearing poison.
+	 */
+	size_t (*recovery_write)(struct dax_device *dax_dev, pgoff_t pgoff,
+			void *addr, size_t bytes, struct iov_iter *iter);
+};
+
+#if IS_ENABLED(CONFIG_FS_DAX)
+dax_entry_t dax_lock_mapping_entry(struct address_space *mapping,
+		unsigned long index, struct page **page);
+#else
+static inline dax_entry_t dax_lock_mapping_entry(struct address_space *mapping,
+		unsigned long index, struct page **page)
+{
+	return 0;
+}
+#endif
+
+long dax_direct_access(struct dax_device *dax_dev, pgoff_t pgoff, long nr_pages,
+		enum dax_access_mode mode, void **kaddr, unsigned long *pfn);
+
 #endif
 
 struct dax_device *fsdev_dax_from_file(struct file *file);

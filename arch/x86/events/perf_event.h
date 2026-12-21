@@ -122,17 +122,17 @@ static inline bool check_leader_group(struct perf_event *leader, int flags)
 	return is_x86_event(leader) ? !!(leader->hw.flags & flags) : false;
 }
 
-static inline bool is_branch_counters_group(struct perf_event *event)
+__unsafe static inline bool is_branch_counters_group(struct perf_event *event)
 {
 	return check_leader_group(event->group_leader, PERF_X86_EVENT_BRANCH_COUNTERS);
 }
 
-static inline bool is_pebs_counter_event_group(struct perf_event *event)
+__unsafe static inline bool is_pebs_counter_event_group(struct perf_event *event)
 {
 	return check_leader_group(event->group_leader, PERF_X86_EVENT_PEBS_CNTR);
 }
 
-static inline bool is_acr_event_group(struct perf_event *event)
+__unsafe static inline bool is_acr_event_group(struct perf_event *event)
 {
 	return check_leader_group(event->group_leader, PERF_X86_EVENT_ACR);
 }
@@ -343,7 +343,7 @@ static inline bool event_needs_ssp(struct perf_event *event)
 struct amd_nb {
 	int nb_id;  /* NorthBridge id */
 	int refcnt; /* reference count */
-	struct perf_event *__safec_nullable owners[X86_PMC_IDX_MAX];
+	struct perf_event *_Unchecked __safec_nullable owners[X86_PMC_IDX_MAX];
 	struct event_constraint event_constraints[X86_PMC_IDX_MAX];
 };
 
@@ -469,7 +469,7 @@ struct cpu_hw_events {
 	/*
 	 * Generic x86 PMC bits
 	 */
-	struct perf_event	*__safec_nullable events[X86_PMC_IDX_MAX]; /* in counter order */
+	struct perf_event	*_Unchecked __safec_nullable events[X86_PMC_IDX_MAX]; /* in counter order */
 	unsigned long		active_mask[BITS_TO_LONGS(X86_PMC_IDX_MAX)];
 	unsigned long		dirty[BITS_TO_LONGS(X86_PMC_IDX_MAX)];
 	int			enabled;
@@ -484,8 +484,8 @@ struct cpu_hw_events {
 	int			assign[X86_PMC_IDX_MAX]; /* event to counter assignment */
 	u64			tags[X86_PMC_IDX_MAX];
 
-	struct perf_event	*event_list[X86_PMC_IDX_MAX]; /* in enabled order */
-	struct event_constraint	*__safec_nullable event_constraint[X86_PMC_IDX_MAX];
+	struct perf_event	*_Unchecked event_list[X86_PMC_IDX_MAX]; /* in enabled order */
+	struct event_constraint	*_Unchecked __safec_nullable event_constraint[X86_PMC_IDX_MAX];
 
 	int			n_excl; /* the number of exclusive events */
 	int			n_late_setup; /* the num of events needs late setup */
@@ -496,7 +496,7 @@ struct cpu_hw_events {
 	/*
 	 * Intel DebugStore bits
 	 */
-	struct debug_store	*__safec_nullable ds;
+	struct debug_store	*_Unchecked __safec_nullable ds;
 	void			*_Unchecked __safec_nullable ds_bts_vaddr;
 	/* DS based PEBS or arch-PEBS buffer address */
 	void			*_Unchecked __safec_nullable pebs_vaddr;
@@ -527,10 +527,14 @@ struct cpu_hw_events {
 	struct perf_branch_stack	lbr_stack;
 	struct perf_branch_entry	lbr_entries[MAX_LBR_ENTRIES];
 	u64				lbr_counters[MAX_LBR_ENTRIES]; /* branch stack extra */
+#ifdef __SAFE_C__
+	struct er_account		*_Unchecked __safec_nullable lbr_sel;
+#else
 	union {
 		struct er_account		*__safec_nullable lbr_sel;
 		struct er_account		*__safec_nullable lbr_ctl;
 	};
+#endif
 	u64				br_sel;
 	void				*_Unchecked __safec_nullable last_task_ctx;
 	int				last_log_id;
@@ -553,12 +557,12 @@ struct cpu_hw_events {
 	 * manage shared (per-core, per-cpu) registers
 	 * used on Intel NHM/WSM/SNB
 	 */
-	struct intel_shared_regs	*__safec_nullable shared_regs;
+	struct intel_shared_regs	*_Unchecked __safec_nullable shared_regs;
 	/*
 	 * manage exclusive counter access between hyperthread
 	 */
-	struct event_constraint *__safec_nullable constraint_list; /* in enable order */
-	struct intel_excl_cntrs		*__safec_nullable excl_cntrs;
+	struct event_constraint *_Unchecked __safec_nullable constraint_list; /* in enable order */
+	struct intel_excl_cntrs		*_Unchecked __safec_nullable excl_cntrs;
 	int excl_thread_id; /* 0 or 1 */
 
 	/*
@@ -575,7 +579,7 @@ struct cpu_hw_events {
 	/*
 	 * AMD specific bits
 	 */
-	struct amd_nb			*__safec_nullable amd_nb;
+	struct amd_nb			*_Unchecked __safec_nullable amd_nb;
 	int				brs_active; /* BRS is enabled */
 
 	/* Inverted mask of bits to clear in the perf_ctr ctrl registers */
@@ -584,7 +588,7 @@ struct cpu_hw_events {
 
 	void				*_Unchecked __safec_nullable kfree_on_online[X86_PERF_KFREE_MAX];
 
-	struct pmu			*__safec_nullable pmu;
+	struct pmu			*_Unchecked __safec_nullable pmu;
 };
 
 #define __EVENT_CONSTRAINT_RANGE(c, e, n, m, w, o, f) {	\
@@ -877,7 +881,7 @@ union perf_capabilities {
 };
 
 struct x86_pmu_quirk {
-	struct x86_pmu_quirk *__safec_nullable next;
+	struct x86_pmu_quirk *_Unchecked __safec_nullable next;
 	void (*func)(void);
 };
 
@@ -940,7 +944,7 @@ struct arch_pebs_cap {
 
 struct x86_hybrid_pmu {
 	struct pmu			pmu;
-	const char			*name;
+	const char			*_Static name;
 	enum hybrid_pmu_type		pmu_type;
 	cpumask_t			supported_cpus;
 	union perf_capabilities		intel_cap;
@@ -974,9 +978,9 @@ struct x86_hybrid_pmu {
 					[PERF_COUNT_HW_CACHE_MAX]
 					[PERF_COUNT_HW_CACHE_OP_MAX]
 					[PERF_COUNT_HW_CACHE_RESULT_MAX];
-	struct event_constraint		*__safec_nullable event_constraints;
-	struct event_constraint		*__safec_nullable pebs_constraints;
-	struct extra_reg		*__safec_nullable extra_regs;
+	struct event_constraint		*_Unchecked __safec_nullable event_constraints;
+	struct event_constraint		*_Unchecked __safec_nullable pebs_constraints;
+	struct extra_reg		*_Unchecked __safec_nullable extra_regs;
 
 	unsigned int			late_ack	:1,
 					mid_ack		:1,
@@ -987,28 +991,54 @@ struct x86_hybrid_pmu {
 	u64				pebs_data_source[PERF_PEBS_DATA_SOURCE_MAX];
 };
 
-static __always_inline struct x86_hybrid_pmu *hybrid_pmu(struct pmu *pmu)
+__unsafe static __always_inline struct x86_hybrid_pmu *_Unchecked
+hybrid_pmu(struct pmu *_Unchecked __safec_nullable pmu)
 {
 	return container_of(pmu, struct x86_hybrid_pmu, pmu);
 }
 
-extern struct static_key_false perf_is_hybrid;
+__unsafe static __always_inline struct x86_hybrid_pmu *_Unchecked
+x86_dev_hybrid_pmu(struct device *dev)
+{
+	return container_of(dev_get_drvdata(dev), struct x86_hybrid_pmu, pmu);
+}
+
+DECLARE_STATIC_KEY_FALSE(perf_is_hybrid);
 #define is_hybrid()		static_branch_unlikely(&perf_is_hybrid)
 
 #define hybrid(_pmu, _field)				\
 (*({							\
-	typeof(&x86_pmu._field) __Fp = &x86_pmu._field;	\
+	typeof(&x86_pmu._field) __Fp;			\
 							\
+	__unsafe { __Fp = &x86_pmu._field; }		\
 	if (is_hybrid() && (_pmu))			\
 		__Fp = &hybrid_pmu(_pmu)->_field;	\
 							\
 	__Fp;						\
 }))
 
+#ifdef __SAFE_C__
+#define hybrid_val(_pmu, _field)					\
+({									\
+	typeof(x86_pmu._field) __Fv;					\
+									\
+	if (is_hybrid() && (_pmu)) {					\
+		struct x86_hybrid_pmu *_Unchecked __Hp = hybrid_pmu(_pmu); \
+		__unsafe { __Fv = __Hp->_field; }			\
+	} else {							\
+		__unsafe { __Fv = x86_pmu._field; }			\
+	}								\
+	__Fv;								\
+})
+#else
+#define hybrid_val(_pmu, _field) hybrid(_pmu, _field)
+#endif
+
 #define hybrid_var(_pmu, _var)				\
 (*({							\
-	typeof(&_var) __Fp = &_var;			\
+	typeof(&_var) __Fp;				\
 							\
+	__unsafe { __Fp = &_var; }			\
 	if (is_hybrid() && (_pmu))			\
 		__Fp = &hybrid_pmu(_pmu)->_var;		\
 							\
@@ -1017,10 +1047,13 @@ extern struct static_key_false perf_is_hybrid;
 
 #define hybrid_bit(_pmu, _field)			\
 ({							\
-	bool __Fp = x86_pmu._field;			\
+	bool __Fp;					\
 							\
-	if (is_hybrid() && (_pmu))			\
-		__Fp = hybrid_pmu(_pmu)->_field;	\
+	__unsafe {					\
+		__Fp = x86_pmu._field;			\
+		if (is_hybrid() && (_pmu))		\
+			__Fp = hybrid_pmu(_pmu)->_field;\
+	}						\
 							\
 	__Fp;						\
 })
@@ -1032,7 +1065,7 @@ struct x86_pmu {
 	/*
 	 * Generic x86 PMC bits
 	 */
-	const char	*name;
+	const char	*_Static name;
 	int		version;
 	int		(*__safec_nullable handle_irq)(struct pt_regs *);
 	void		(*disable_all)(void);
@@ -1099,8 +1132,8 @@ struct x86_pmu {
 
 	void		(*__safec_nullable stop_scheduling)(struct cpu_hw_events *cpuc);
 
-	struct event_constraint *__safec_nullable event_constraints;
-	struct x86_pmu_quirk *__safec_nullable quirks;
+	struct event_constraint *_Unchecked __safec_nullable event_constraints;
+	struct x86_pmu_quirk *_Unchecked __safec_nullable quirks;
 	void		(*__safec_nullable limit_period)(struct perf_event *event, s64 *l);
 
 	/* PMI handler bits */
@@ -1112,10 +1145,18 @@ struct x86_pmu {
 	 */
 	int		attr_rdpmc_broken;
 	int		attr_rdpmc;
+#ifdef __SAFE_C__
+	const void *_Unchecked __safec_nullable format_attrs;
+#else
 	struct attribute **format_attrs;
+#endif
 
 	ssize_t		(*__safec_nullable events_sysfs_show)(char *page, u64 config);
+#ifdef __SAFE_C__
+	const void *_Unchecked __safec_nullable attr_update;
+#else
 	const struct attribute_group **__safec_nullable attr_update;
+#endif
 
 	unsigned long	attr_freeze_on_smi;
 
@@ -1155,7 +1196,7 @@ struct x86_pmu {
 	int		pebs_buffer_size;
 	u64		pebs_events_mask;
 	int		(*__safec_nullable drain_pebs)(struct pt_regs *__safec_nullable regs, struct perf_sample_data *data);
-	struct event_constraint *__safec_nullable pebs_constraints;
+	struct event_constraint *_Unchecked __safec_nullable pebs_constraints;
 	void		(*__safec_nullable pebs_aliases)(struct perf_event *event);
 	u64		(*__safec_nullable pebs_latency_data)(struct perf_event *event, u64 status);
 	unsigned long	large_pebs_flags;
@@ -1177,8 +1218,8 @@ struct x86_pmu {
 		u64	lbr_ctl_mask;		   /* LBR_CTL valid bits */
 	};
 #ifdef __SAFE_C__
-	const int	*__safec_nullable lbr_sel_map;	   /* lbr_select mappings */
-	int		*__safec_nullable lbr_ctl_map;	   /* LBR_CTL mappings */
+	const int	*_Unchecked __safec_nullable lbr_sel_map;	   /* lbr_select mappings */
+	int		*_Unchecked __safec_nullable lbr_ctl_map;	   /* LBR_CTL mappings */
 #else
 	union {
 		const int	*lbr_sel_map;	   /* lbr_select mappings */
@@ -1232,7 +1273,7 @@ struct x86_pmu {
 	/*
 	 * Extra registers for events
 	 */
-	struct extra_reg *__safec_nullable extra_regs;
+	struct extra_reg *_Unchecked __safec_nullable extra_regs;
 	unsigned int flags;
 
 	/*
@@ -1265,7 +1306,7 @@ struct x86_pmu {
 	 */
 	int				num_hybrid_pmus;
 #ifdef __SAFE_C__
-	struct x86_hybrid_pmu		*__safec_counted_by_or_null(num_hybrid_pmus) __safec_nullable hybrid_pmu;
+	struct x86_hybrid_pmu		*_Unchecked __safec_counted_by_or_null(num_hybrid_pmus) __safec_nullable hybrid_pmu;
 #else
 	struct x86_hybrid_pmu		*hybrid_pmu __counted_by_ptr(num_hybrid_pmus);
 #endif
@@ -1341,22 +1382,30 @@ do {									\
 #define EVENT_VAR(_id)  event_attr_##_id
 #define EVENT_PTR(_id) &event_attr_##_id.attr.attr
 
+#ifdef __SAFE_C__
+#undef PMU_FORMAT_ATTR
+#define PMU_FORMAT_ATTR(_name, _format)					\
+	PMU_FORMAT_ATTR_SHOW(_name, _format)				\
+									\
+__unsafe static struct device_attribute format_attr_##_name = __ATTR_RO(_name)
+#endif
+
 #define EVENT_ATTR(_name, _id)						\
-static struct perf_pmu_events_attr EVENT_VAR(_id) = {			\
+__unsafe static struct perf_pmu_events_attr EVENT_VAR(_id) = {		\
 	.attr		= __ATTR(_name, 0444, events_sysfs_show, NULL),	\
 	.id		= PERF_COUNT_HW_##_id,				\
 	.event_str	= NULL,						\
 };
 
 #define EVENT_ATTR_STR(_name, v, str)					\
-static struct perf_pmu_events_attr event_attr_##v = {			\
+__unsafe static struct perf_pmu_events_attr event_attr_##v = {		\
 	.attr		= __ATTR(_name, 0444, events_sysfs_show, NULL),	\
 	.id		= 0,						\
 	.event_str	= str,						\
 };
 
 #define EVENT_ATTR_STR_HT(_name, v, noht, ht)				\
-static struct perf_pmu_events_ht_attr event_attr_##v = {		\
+__unsafe static struct perf_pmu_events_ht_attr event_attr_##v = {	\
 	.attr		= __ATTR(_name, 0444, events_ht_sysfs_show, NULL),\
 	.id		= 0,						\
 	.event_str_noht	= noht,						\
@@ -1364,7 +1413,7 @@ static struct perf_pmu_events_ht_attr event_attr_##v = {		\
 }
 
 #define EVENT_ATTR_STR_HYBRID(_name, v, str, _pmu)			\
-static struct perf_pmu_events_hybrid_attr event_attr_##v = {		\
+__unsafe static struct perf_pmu_events_hybrid_attr event_attr_##v = {	\
 	.attr		= __ATTR(_name, 0444, events_hybrid_sysfs_show, NULL),\
 	.id		= 0,						\
 	.event_str	= str,						\
@@ -1374,42 +1423,30 @@ static struct perf_pmu_events_hybrid_attr event_attr_##v = {		\
 #define FORMAT_HYBRID_PTR(_id) (&format_attr_hybrid_##_id.attr.attr)
 
 #define FORMAT_ATTR_HYBRID(_name, _pmu)					\
-static struct perf_pmu_format_hybrid_attr format_attr_hybrid_##_name = {\
+__unsafe static struct perf_pmu_format_hybrid_attr format_attr_hybrid_##_name = {\
 	.attr		= __ATTR_RO(_name),				\
 	.pmu_type	= _pmu,						\
 }
 
-struct pmu *x86_get_static_pmu(void);
-struct pmu *x86_get_pmu(unsigned int cpu);
-extern struct x86_pmu x86_pmu __read_mostly;
+struct pmu *_Static x86_get_static_pmu(void);
+struct pmu *_Static x86_get_pmu(unsigned int cpu);
+__unsafe extern struct x86_pmu x86_pmu __read_mostly;
 
-DECLARE_STATIC_CALL(x86_pmu_set_period, *x86_pmu.set_period);
-DECLARE_STATIC_CALL(x86_pmu_update,     *x86_pmu.update);
-DECLARE_STATIC_CALL(x86_pmu_drain_pebs,	*x86_pmu.drain_pebs);
-DECLARE_STATIC_CALL(x86_pmu_late_setup,	*x86_pmu.late_setup);
-DECLARE_STATIC_CALL(x86_pmu_pebs_enable, *x86_pmu.pebs_enable);
-DECLARE_STATIC_CALL(x86_pmu_pebs_disable, *x86_pmu.pebs_disable);
-DECLARE_STATIC_CALL(x86_pmu_pebs_enable_all, *x86_pmu.pebs_enable_all);
-DECLARE_STATIC_CALL(x86_pmu_pebs_disable_all, *x86_pmu.pebs_disable_all);
+__unsafe DECLARE_STATIC_CALL(x86_pmu_set_period, *x86_pmu.set_period);
+__unsafe DECLARE_STATIC_CALL(x86_pmu_update,     *x86_pmu.update);
+__unsafe DECLARE_STATIC_CALL(x86_pmu_drain_pebs,	*x86_pmu.drain_pebs);
+__unsafe DECLARE_STATIC_CALL(x86_pmu_late_setup,	*x86_pmu.late_setup);
+__unsafe DECLARE_STATIC_CALL(x86_pmu_pebs_enable, *x86_pmu.pebs_enable);
+__unsafe DECLARE_STATIC_CALL(x86_pmu_pebs_disable, *x86_pmu.pebs_disable);
+__unsafe DECLARE_STATIC_CALL(x86_pmu_pebs_enable_all, *x86_pmu.pebs_enable_all);
+__unsafe DECLARE_STATIC_CALL(x86_pmu_pebs_disable_all, *x86_pmu.pebs_disable_all);
 
-static __always_inline struct x86_perf_task_context_opt *task_context_opt(void *ctx)
+__unsafe static __always_inline struct x86_perf_task_context_opt *task_context_opt(void *ctx)
 {
-#ifdef __SAFE_C__
-	struct x86_perf_task_context_opt *ret;
-
-	__unsafe {
-		if (cpu_feature_enabled(X86_FEATURE_ARCH_LBR))
-			ret = &((struct x86_perf_task_context_arch_lbr *)ctx)->opt;
-		else
-			ret = &((struct x86_perf_task_context *)ctx)->opt;
-	}
-	return ret;
-#else
 	if (cpu_feature_enabled(X86_FEATURE_ARCH_LBR))
 		return &((struct x86_perf_task_context_arch_lbr *)ctx)->opt;
 
 	return &((struct x86_perf_task_context *)ctx)->opt;
-#endif
 }
 
 static inline bool x86_pmu_has_lbr_callstack(void)
@@ -1430,6 +1467,119 @@ static inline bool x86_pmu_has_lbr_callstack(void)
 }
 
 DECLARE_PER_CPU(struct cpu_hw_events, cpu_hw_events);
+
+__unsafe static __always_inline struct cpu_hw_events *_Unchecked
+x86_this_cpu_hw_events(void)
+{
+	return this_cpu_ptr(&cpu_hw_events);
+}
+
+__unsafe static __always_inline struct cpu_hw_events *_Unchecked
+x86_per_cpu_hw_events(int cpu)
+{
+	return per_cpu_ptr(&cpu_hw_events, cpu);
+}
+
+__unsafe static __always_inline void x86_inc_perf_irq_stat(void)
+{
+	inc_perf_irq_stat();
+}
+
+__unsafe static __always_inline void
+x86_perf_sample_data_init(struct perf_sample_data *data, u64 addr, u64 period)
+{
+	perf_sample_data_init(data, addr, period);
+}
+
+__unsafe static __always_inline bool
+x86_has_branch_stack(struct perf_event *event)
+{
+	return has_branch_stack(event);
+}
+
+__unsafe static __always_inline bool
+x86_needs_branch_stack(struct perf_event *event)
+{
+	return needs_branch_stack(event);
+}
+
+__unsafe static __always_inline bool
+x86_is_sampling_event(struct perf_event *event)
+{
+	return is_sampling_event(event);
+}
+
+__unsafe static __always_inline struct pmu *_Unchecked
+x86_event_pmu(const struct perf_event *event)
+{
+	return event->pmu;
+}
+
+__unsafe static __always_inline int
+x86_event_pmu_type(const struct perf_event *event)
+{
+	return event->pmu->type;
+}
+
+__unsafe static __always_inline int
+x86_event_pmu_caps(const struct perf_event *event)
+{
+	return event->pmu->capabilities;
+}
+
+static __always_inline struct extra_reg *_Unchecked __safec_nullable
+x86_pmu_extra_regs_ptr(struct pmu *_Unchecked __safec_nullable pmu)
+{
+	struct extra_reg *_Unchecked __safec_nullable ret;
+
+	__unsafe { ret = is_hybrid() && pmu ? hybrid_pmu(pmu)->extra_regs : x86_pmu.extra_regs; }
+	return ret;
+}
+
+static __always_inline struct event_constraint *_Unchecked __safec_nullable
+x86_pmu_pebs_constraints(struct pmu *_Unchecked __safec_nullable pmu)
+{
+	struct event_constraint *_Unchecked __safec_nullable ret;
+
+	__unsafe { ret = is_hybrid() && pmu ? hybrid_pmu(pmu)->pebs_constraints : x86_pmu.pebs_constraints; }
+	return ret;
+}
+
+static __always_inline unsigned long *_Unchecked
+x86_pmu_cntr_mask(struct pmu *_Unchecked __safec_nullable pmu)
+{
+	unsigned long *_Unchecked ret;
+
+	__unsafe { ret = is_hybrid() && pmu ? hybrid_pmu(pmu)->cntr_mask : x86_pmu.cntr_mask; }
+	return ret;
+}
+
+static __always_inline unsigned long *_Unchecked
+x86_pmu_fixed_cntr_mask(struct pmu *_Unchecked __safec_nullable pmu)
+{
+	unsigned long *_Unchecked ret;
+
+	__unsafe { ret = is_hybrid() && pmu ? hybrid_pmu(pmu)->fixed_cntr_mask : x86_pmu.fixed_cntr_mask; }
+	return ret;
+}
+
+__unsafe static __always_inline void
+x86_perf_sched_cb_inc(struct perf_event *event)
+{
+	perf_sched_cb_inc(event->pmu);
+}
+
+__unsafe static __always_inline void
+x86_perf_sched_cb_dec(struct perf_event *event)
+{
+	perf_sched_cb_dec(event->pmu);
+}
+
+__unsafe static __always_inline int
+x86_call_pmu_set_period(struct perf_event *event)
+{
+	return static_call(x86_pmu_set_period)(event);
+}
 DECLARE_PER_CPU(u64 [X86_PMC_IDX_MAX], pmc_prev_left);
 
 int x86_perf_event_set_period(struct perf_event *event);
@@ -1444,14 +1594,40 @@ int x86_perf_event_set_period(struct perf_event *event);
 
 #define C(x) PERF_COUNT_HW_CACHE_##x
 
-extern u64 __read_mostly hw_cache_event_ids
+__unsafe extern u64 __read_mostly hw_cache_event_ids
 				[PERF_COUNT_HW_CACHE_MAX]
 				[PERF_COUNT_HW_CACHE_OP_MAX]
 				[PERF_COUNT_HW_CACHE_RESULT_MAX];
-extern u64 __read_mostly hw_cache_extra_regs
+__unsafe extern u64 __read_mostly hw_cache_extra_regs
 				[PERF_COUNT_HW_CACHE_MAX]
 				[PERF_COUNT_HW_CACHE_OP_MAX]
 				[PERF_COUNT_HW_CACHE_RESULT_MAX];
+
+static __always_inline u64
+x86_hw_cache_event_id(struct pmu *_Unchecked __safec_nullable pmu, int type, int op, int res)
+{
+	u64 ret;
+
+	__unsafe {
+		ret = (is_hybrid() && pmu ?
+		       hybrid_pmu(pmu)->hw_cache_event_ids :
+		       hw_cache_event_ids)[type][op][res];
+	}
+	return ret;
+}
+
+static __always_inline u64
+x86_hw_cache_extra_reg(struct pmu *_Unchecked __safec_nullable pmu, int type, int op, int res)
+{
+	u64 ret;
+
+	__unsafe {
+		ret = (is_hybrid() && pmu ?
+		       hybrid_pmu(pmu)->hw_cache_extra_regs :
+		       hw_cache_extra_regs)[type][op][res];
+	}
+	return ret;
+}
 
 u64 x86_perf_event_update(struct perf_event *event);
 
@@ -1460,29 +1636,37 @@ static inline u64 intel_pmu_topdown_event_update(struct perf_event *__safec_null
 {
 	return event ? x86_perf_event_update(event) : 0;
 }
-DECLARE_STATIC_CALL(intel_pmu_update_topdown_event, intel_pmu_topdown_event_update);
+__unsafe DECLARE_STATIC_CALL(intel_pmu_update_topdown_event, intel_pmu_topdown_event_update);
 
 static inline unsigned int x86_pmu_config_addr(int index)
 {
-	return x86_pmu.eventsel + (x86_pmu.addr_offset ?
-				   x86_pmu.addr_offset(index, true) : index);
+	unsigned int eventsel = x86_pmu.eventsel;
+	int (*__safec_nullable addr_offset)(int index, bool eventsel) = x86_pmu.addr_offset;
+
+	return eventsel + (addr_offset ? addr_offset(index, true) : index);
 }
 
 static inline unsigned int x86_pmu_event_addr(int index)
 {
-	return x86_pmu.perfctr + (x86_pmu.addr_offset ?
-				  x86_pmu.addr_offset(index, false) : index);
+	unsigned int perfctr = x86_pmu.perfctr;
+	int (*__safec_nullable addr_offset)(int index, bool eventsel) = x86_pmu.addr_offset;
+
+	return perfctr + (addr_offset ? addr_offset(index, false) : index);
 }
 
 static inline unsigned int x86_pmu_fixed_ctr_addr(int index)
 {
-	return x86_pmu.fixedctr + (x86_pmu.addr_offset ?
-				   x86_pmu.addr_offset(index, false) : index);
+	unsigned int fixedctr = x86_pmu.fixedctr;
+	int (*__safec_nullable addr_offset)(int index, bool eventsel) = x86_pmu.addr_offset;
+
+	return fixedctr + (addr_offset ? addr_offset(index, false) : index);
 }
 
 static inline int x86_pmu_rdpmc_index(int index)
 {
-	return x86_pmu.rdpmc_index ? x86_pmu.rdpmc_index(index) : index;
+	int (*__safec_nullable rdpmc_index)(int index) = x86_pmu.rdpmc_index;
+
+	return rdpmc_index ? rdpmc_index(index) : index;
 }
 
 bool check_hw_exists(unsigned long *cntr_mask,
@@ -1500,6 +1684,20 @@ int x86_pmu_max_precise(struct pmu *pmu);
 
 void hw_perf_lbr_event_destroy(struct perf_event *event);
 
+__unsafe static __always_inline void
+x86_set_lbr_event_destroy(struct perf_event *event)
+{
+	event->destroy = hw_perf_lbr_event_destroy;
+}
+
+__unsafe static __always_inline void
+x86_cleanup_event_destroy(struct perf_event *event)
+{
+	if (event->destroy)
+		event->destroy(event);
+	event->destroy = NULL;
+}
+
 int x86_setup_perfctr(struct perf_event *event);
 
 int x86_pmu_hw_config(struct perf_event *event);
@@ -1516,10 +1714,15 @@ static inline bool is_counter_pair(struct hw_perf_event *hwc)
 	return hwc->flags & PERF_X86_EVENT_PAIR;
 }
 
+__unsafe static __always_inline u64 x86_pmu_virt_mask(void)
+{
+	return __this_cpu_read(cpu_hw_events.perf_ctr_virt_mask);
+}
+
 static inline void __x86_pmu_enable_event(struct hw_perf_event *hwc,
 					  u64 enable_mask)
 {
-	u64 disable_mask = __this_cpu_read(cpu_hw_events.perf_ctr_virt_mask);
+	u64 disable_mask = x86_pmu_virt_mask();
 
 	if (hwc->extra_reg.reg)
 		wrmsrq(hwc->extra_reg.reg, hwc->extra_reg.config);
@@ -1528,15 +1731,18 @@ static inline void __x86_pmu_enable_event(struct hw_perf_event *hwc,
 	 * Add enabled Merge event on next counter
 	 * if large increment event being enabled on this counter
 	 */
-	if (is_counter_pair(hwc))
-		wrmsrq(x86_pmu_config_addr(hwc->idx + 1), x86_pmu.perf_ctr_pair_en);
+	if (is_counter_pair(hwc)) {
+		u64 pair_en = x86_pmu.perf_ctr_pair_en;
+
+		wrmsrq(x86_pmu_config_addr(hwc->idx + 1), pair_en);
+	}
 
 	wrmsrq(hwc->config_base, (hwc->config | enable_mask) & ~disable_mask);
 }
 
 void x86_pmu_enable_all(int added);
 
-int perf_assign_events(struct event_constraint **__safec_counted_by(n) constraints, int n,
+int perf_assign_events(struct event_constraint *_Unchecked *constraints, int n,
 			int wmin, int wmax, int gpmax,
 			int *__safec_counted_by_or_null(n) __safec_nullable assign);
 int x86_schedule_events(struct cpu_hw_events *cpuc, int n, int *__safec_counted_by_or_null(n) __safec_nullable assign);
@@ -1545,7 +1751,7 @@ void x86_pmu_stop(struct perf_event *event, int flags);
 
 static inline void x86_pmu_disable_event(struct perf_event *event)
 {
-	u64 disable_mask = __this_cpu_read(cpu_hw_events.perf_ctr_virt_mask);
+	u64 disable_mask = x86_pmu_virt_mask();
 	struct hw_perf_event *hwc = &event->hw;
 
 	wrmsrq(hwc->config_base, hwc->config & ~disable_mask);
@@ -1569,38 +1775,42 @@ void x86_pmu_show_pmu_cap(struct pmu *pmu);
 
 static inline int x86_pmu_num_counters(struct pmu *pmu)
 {
-	return hweight64(hybrid(pmu, cntr_mask64));
+	u64 mask = hybrid_val(pmu, cntr_mask64);
+
+	return hweight64(mask);
 }
 
 static inline int x86_pmu_max_num_counters(struct pmu *pmu)
 {
-	return fls64(hybrid(pmu, cntr_mask64));
+	return fls64(hybrid_val(pmu, cntr_mask64));
 }
 
 static inline int x86_pmu_num_counters_fixed(struct pmu *pmu)
 {
-	return hweight64(hybrid(pmu, fixed_cntr_mask64));
+	u64 mask = hybrid_val(pmu, fixed_cntr_mask64);
+
+	return hweight64(mask);
 }
 
 static inline int x86_pmu_max_num_counters_fixed(struct pmu *pmu)
 {
-	return fls64(hybrid(pmu, fixed_cntr_mask64));
+	return fls64(hybrid_val(pmu, fixed_cntr_mask64));
 }
 
-static inline u64 x86_pmu_get_event_config(struct perf_event *event)
+__unsafe static inline u64 x86_pmu_get_event_config(struct perf_event *event)
 {
-	return event->attr.config & hybrid(event->pmu, config_mask);
+	return event->attr.config & hybrid_val(event->pmu, config_mask);
 }
 
-static inline bool x86_pmu_has_rdpmc_user_disable(struct pmu *pmu)
+static inline bool x86_pmu_has_rdpmc_user_disable(struct pmu *_Unchecked __safec_nullable pmu)
 {
-	return !!(hybrid(pmu, config_mask) &
+	return !!(hybrid_val(pmu, config_mask) &
 		  ARCH_PERFMON_EVENTSEL_RDPMC_USER_DISABLE);
 }
 
-extern struct event_constraint emptyconstraint;
+__unsafe extern struct event_constraint emptyconstraint;
 
-extern struct event_constraint unconstrained;
+__unsafe extern struct event_constraint unconstrained;
 
 static inline bool kernel_ip(unsigned long ip)
 {
@@ -1922,8 +2132,8 @@ void release_lbr_buffers(void);
 
 void reserve_lbr_buffers(void);
 
-extern struct event_constraint bts_constraint;
-extern struct event_constraint vlbr_constraint;
+__unsafe extern struct event_constraint bts_constraint;
+__unsafe extern struct event_constraint vlbr_constraint;
 
 void intel_pmu_enable_bts(u64 config);
 
@@ -1946,43 +2156,43 @@ u64 pnc_latency_data(struct perf_event *event, u64 status);
 u64 nvl_latency_data(struct perf_event *event, u64 status);
 
 #ifdef __SAFE_C__
-extern struct event_constraint intel_core2_pebs_event_constraints[6];
+__unsafe extern struct event_constraint intel_core2_pebs_event_constraints[6];
 
-extern struct event_constraint intel_atom_pebs_event_constraints[5];
+__unsafe extern struct event_constraint intel_atom_pebs_event_constraints[5];
 
-extern struct event_constraint intel_slm_pebs_event_constraints[2];
+__unsafe extern struct event_constraint intel_slm_pebs_event_constraints[2];
 
-extern struct event_constraint intel_glm_pebs_event_constraints[1];
+__unsafe extern struct event_constraint intel_glm_pebs_event_constraints[1];
 
-extern struct event_constraint intel_glp_pebs_event_constraints[];
+__unsafe extern struct event_constraint intel_glp_pebs_event_constraints[];
 
-extern struct event_constraint intel_grt_pebs_event_constraints[2];
+__unsafe extern struct event_constraint intel_grt_pebs_event_constraints[2];
 
-extern struct event_constraint intel_cmt_pebs_event_constraints[2];
+__unsafe extern struct event_constraint intel_cmt_pebs_event_constraints[2];
 
-extern struct event_constraint intel_dkt_pebs_event_constraints[2];
+__unsafe extern struct event_constraint intel_dkt_pebs_event_constraints[2];
 
-extern struct event_constraint intel_nehalem_pebs_event_constraints[12];
+__unsafe extern struct event_constraint intel_nehalem_pebs_event_constraints[12];
 
-extern struct event_constraint intel_westmere_pebs_event_constraints[12];
+__unsafe extern struct event_constraint intel_westmere_pebs_event_constraints[12];
 
-extern struct event_constraint intel_snb_pebs_event_constraints[9];
+__unsafe extern struct event_constraint intel_snb_pebs_event_constraints[9];
 
-extern struct event_constraint intel_ivb_pebs_event_constraints[10];
+__unsafe extern struct event_constraint intel_ivb_pebs_event_constraints[10];
 
-extern struct event_constraint intel_hsw_pebs_event_constraints[16];
+__unsafe extern struct event_constraint intel_hsw_pebs_event_constraints[16];
 
-extern struct event_constraint intel_bdw_pebs_event_constraints[16];
+__unsafe extern struct event_constraint intel_bdw_pebs_event_constraints[16];
 
-extern struct event_constraint intel_skl_pebs_event_constraints[16];
+__unsafe extern struct event_constraint intel_skl_pebs_event_constraints[16];
 
-extern struct event_constraint intel_icl_pebs_event_constraints[10];
+__unsafe extern struct event_constraint intel_icl_pebs_event_constraints[10];
 
-extern struct event_constraint intel_glc_pebs_event_constraints[12];
+__unsafe extern struct event_constraint intel_glc_pebs_event_constraints[12];
 
-extern struct event_constraint intel_lnc_pebs_event_constraints[4];
+__unsafe extern struct event_constraint intel_lnc_pebs_event_constraints[4];
 
-extern struct event_constraint intel_pnc_pebs_event_constraints[2];
+__unsafe extern struct event_constraint intel_pnc_pebs_event_constraints[2];
 #else
 extern struct event_constraint intel_core2_pebs_event_constraints[];
 
@@ -2023,7 +2233,7 @@ extern struct event_constraint intel_lnc_pebs_event_constraints[];
 extern struct event_constraint intel_pnc_pebs_event_constraints[];
 #endif
 
-struct event_constraint *__safec_nullable intel_pebs_constraints(struct perf_event *event);
+struct event_constraint *_Static __safec_nullable intel_pebs_constraints(struct perf_event *event);
 
 void intel_pmu_pebs_add(struct perf_event *event);
 
@@ -2136,7 +2346,9 @@ int knc_pmu_init(void);
 
 static inline int is_ht_workaround_enabled(void)
 {
-	return !!(x86_pmu.flags & PMU_FL_EXCL_ENABLED);
+	unsigned int flags = x86_pmu.flags;
+
+	return !!(flags & PMU_FL_EXCL_ENABLED);
 }
 
 static inline u64 intel_pmu_pebs_mask(u64 cntr_mask)
@@ -2147,7 +2359,7 @@ static inline u64 intel_pmu_pebs_mask(u64 cntr_mask)
 static inline int intel_pmu_max_num_pebs(struct pmu *pmu)
 {
 	static_assert(MAX_PEBS_EVENTS == 32);
-	return fls((u32)hybrid(pmu, pebs_events_mask));
+	return fls((u32)hybrid_val(pmu, pebs_events_mask));
 }
 
 static inline bool intel_pmu_has_pebs(void)

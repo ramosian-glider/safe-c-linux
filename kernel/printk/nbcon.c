@@ -120,7 +120,7 @@
  */
 
 /* Counter of active nbcon emergency contexts. */
-static atomic_t nbcon_cpu_emergency_cnt = ATOMIC_INIT(0);
+__unsafe static atomic_t nbcon_cpu_emergency_cnt = ATOMIC_INIT(0);
 
 /**
  * nbcon_state_set - Helper function to set the console state
@@ -159,6 +159,120 @@ static inline bool nbcon_state_try_cmpxchg(struct console *con, struct nbcon_sta
 	return atomic_try_cmpxchg(&ACCESS_PRIVATE(con, nbcon_state), &cur->atom, new->atom);
 }
 
+__unsafe static __always_inline u64 nbcon_prb_first_valid_seq(void)
+{
+	return prb_first_valid_seq(prb);
+}
+
+__unsafe static __always_inline u64 nbcon_prb_next_reserve_seq(void)
+{
+	return prb_next_reserve_seq(prb);
+}
+
+__unsafe static __always_inline bool nbcon_prb_read_valid(u64 seq)
+{
+	return prb_read_valid(prb, seq, NULL);
+}
+
+static __always_inline void
+nbcon_wctxt_clear_buf(struct nbcon_write_context *wctxt)
+{
+	__unsafe {
+		nbcon_write_context_set_buf(wctxt, NULL, 0);
+	}
+}
+
+static __always_inline void
+nbcon_ctxt_clear_pbufs(struct nbcon_context *ctxt)
+{
+	__unsafe {
+		ctxt->pbufs = NULL;
+	}
+}
+
+static __always_inline void
+nbcon_con_clear_pbufs(struct console *con)
+{
+	con->pbufs = NULL;
+}
+
+static __always_inline void
+nbcon_stop_kthread_clear(struct console *con)
+{
+	__unsafe {
+		kthread_stop(con->kthread);
+		con->kthread = NULL;
+	}
+}
+
+__unsafe static __always_inline struct nbcon_context *
+nbcon_dev_ctxt_init(struct console *con)
+{
+	struct nbcon_context *ctxt = &ACCESS_PRIVATE(con, nbcon_device_ctxt);
+
+	memset(ctxt, 0, sizeof(*ctxt));
+	ctxt->console = con;
+	/* Keep in sync with nbcon_braille_try_acquire(). */
+	ctxt->prio = NBCON_PRIO_NORMAL;
+	return ctxt;
+}
+
+__unsafe static __always_inline void
+nbcon_ctxt_init(struct nbcon_context *ctxt, struct console *con,
+		enum nbcon_prio prio)
+{
+	memset(ctxt, 0, sizeof(*ctxt));
+	ctxt->console = con;
+	ctxt->prio = prio;
+}
+
+static __always_inline void
+nbcon_pmsg_set_pbufs(struct printk_message *pmsg,
+		     const struct nbcon_context *ctxt)
+{
+	pmsg->pbufs = ctxt->pbufs;
+}
+
+__unsafe static __always_inline void nbcon_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+static __always_inline void nbcon_free_pbufs(struct console *con)
+{
+	__unsafe {
+		kfree(con->pbufs);
+		con->pbufs = NULL;
+	}
+}
+
+static __always_inline struct console *
+nbcon_ctxt_console(struct nbcon_context *ctxt)
+{
+	__unsafe {
+		return ctxt->console;
+	}
+}
+
+static __always_inline void
+nbcon_ctxt_set_console(struct nbcon_context *ctxt, struct console *con)
+{
+	ctxt->console = con;
+}
+
+__unsafe static __always_inline void
+nbcon_driver_write(struct nbcon_write_context *wctxt, bool use_atomic)
+{
+	struct console *con = nbcon_ctxt_console(&ACCESS_PRIVATE(wctxt, ctxt));
+
+	if (use_atomic) {
+		if (con->write_atomic)
+			con->write_atomic(con, wctxt);
+	} else if (con->write_thread) {
+		con->write_thread(con, wctxt);
+	}
+}
+
 /**
  * nbcon_seq_read - Read the current console sequence
  * @con:	Console to read the sequence of
@@ -188,7 +302,7 @@ void nbcon_seq_force(struct console *con, u64 seq)
 	 * the lower 32 bits of the sequence number are stored. The upper 32 bits
 	 * are derived from the sequence numbers available in the ringbuffer.
 	 */
-	u64 valid_seq = max_t(u64, seq, prb_first_valid_seq(prb));
+	u64 valid_seq = max_t(u64, seq, nbcon_prb_first_valid_seq());
 
 	atomic_long_set(&ACCESS_PRIVATE(con, nbcon_seq), __u64seq_to_ulseq(valid_seq));
 }
@@ -207,7 +321,7 @@ void nbcon_seq_force(struct console *con, u64 seq)
 static void nbcon_seq_try_update(struct nbcon_context *ctxt, u64 new_seq)
 {
 	unsigned long nbcon_seq = __u64seq_to_ulseq(ctxt->seq);
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 
 	if (atomic_long_try_cmpxchg(&ACCESS_PRIVATE(con, nbcon_seq), &nbcon_seq,
 				    __u64seq_to_ulseq(new_seq))) {
@@ -244,7 +358,7 @@ static int nbcon_context_try_acquire_direct(struct nbcon_context *ctxt,
 					    struct nbcon_state *cur, bool is_reacquire)
 {
 	unsigned int cpu = smp_processor_id();
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state new;
 
 	do {
@@ -352,7 +466,7 @@ static int nbcon_context_try_acquire_requested(struct nbcon_context *ctxt,
 					       struct nbcon_state *cur)
 {
 	unsigned int cpu = smp_processor_id();
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state new;
 
 	/* Note that the caller must still remove the request! */
@@ -435,7 +549,7 @@ static int nbcon_context_try_acquire_handover(struct nbcon_context *ctxt,
 					      struct nbcon_state *cur)
 {
 	unsigned int cpu = smp_processor_id();
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state new;
 	int timeout;
 	int request_err = -EBUSY;
@@ -500,7 +614,7 @@ static int nbcon_context_try_acquire_handover(struct nbcon_context *ctxt,
 		udelay(1);
 
 		/* Re-read the state because some time has passed. */
-		nbcon_state_read(con, cur);
+		nbcon_state_read(nbcon_ctxt_console(ctxt), cur);
 	}
 
 	/* Timed out or aborted. Carefully remove handover request. */
@@ -516,7 +630,7 @@ static int nbcon_context_try_acquire_handover(struct nbcon_context *ctxt,
 		/* Unset request for handover. */
 		new.atom = cur->atom;
 		new.req_prio = NBCON_PRIO_NONE;
-		if (nbcon_state_try_cmpxchg(con, cur, &new)) {
+		if (nbcon_state_try_cmpxchg(nbcon_ctxt_console(ctxt), cur, &new)) {
 			/*
 			 * Request successfully unset. Report failure of
 			 * acquiring via handover.
@@ -551,7 +665,7 @@ static int nbcon_context_try_acquire_hostile(struct nbcon_context *ctxt,
 					     struct nbcon_state *cur)
 {
 	unsigned int cpu = smp_processor_id();
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state new;
 
 	if (!ctxt->allow_unsafe_takeover)
@@ -580,7 +694,7 @@ static int nbcon_context_try_acquire_hostile(struct nbcon_context *ctxt,
 	return 0;
 }
 
-static struct printk_buffers panic_nbcon_pbufs;
+__unsafe static struct printk_buffers panic_nbcon_pbufs;
 
 /**
  * nbcon_context_try_acquire - Try to acquire nbcon console
@@ -599,7 +713,7 @@ static void nbcon_context_release(struct nbcon_context *ctxt);
 
 static bool nbcon_context_try_acquire(struct nbcon_context *ctxt, bool is_reacquire)
 {
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state cur;
 	int err;
 
@@ -621,6 +735,7 @@ out:
 		return false;
 
 	/* Acquire succeeded. */
+	con = nbcon_ctxt_console(ctxt);
 
 	/* Assign the appropriate buffer for this context. */
 	if (panic_on_this_cpu())
@@ -633,7 +748,7 @@ out:
 	}
 
 	/* Set the record sequence for this context to print. */
-	ctxt->seq = nbcon_seq_read(ctxt->console);
+	ctxt->seq = nbcon_seq_read(nbcon_ctxt_console(ctxt));
 
 	return true;
 }
@@ -683,7 +798,7 @@ static bool nbcon_owner_matches(struct nbcon_state *cur, int expected_cpu,
 static void nbcon_context_release(struct nbcon_context *ctxt)
 {
 	unsigned int cpu = smp_processor_id();
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state cur;
 	struct nbcon_state new;
 
@@ -704,13 +819,7 @@ static void nbcon_context_release(struct nbcon_context *ctxt)
 
 	} while (!nbcon_state_try_cmpxchg(con, &cur, &new));
 
-#ifdef __SAFE_C__
-	__unsafe {
-		ctxt->pbufs = __unsafe_forge_single(struct printk_buffers *, 0);
-	}
-#else
-	ctxt->pbufs = NULL;
-#endif
+	nbcon_ctxt_clear_pbufs(ctxt);
 }
 
 /**
@@ -810,7 +919,7 @@ static bool nbcon_context_can_proceed(struct nbcon_context *ctxt, struct nbcon_s
 bool nbcon_can_proceed(struct nbcon_write_context *wctxt)
 {
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state cur;
 
 	nbcon_state_read(con, &cur);
@@ -843,7 +952,7 @@ EXPORT_SYMBOL_GPL(nbcon_can_proceed);
  */
 static bool __nbcon_context_update_unsafe(struct nbcon_context *ctxt, bool unsafe)
 {
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state cur;
 	struct nbcon_state new;
 
@@ -862,7 +971,7 @@ static bool __nbcon_context_update_unsafe(struct nbcon_context *ctxt, bool unsaf
 
 		new.atom = cur.atom;
 		new.unsafe = unsafe;
-	} while (!nbcon_state_try_cmpxchg(con, &cur, &new));
+	} while (!nbcon_state_try_cmpxchg(nbcon_ctxt_console(ctxt), &cur, &new));
 
 	cur.atom = new.atom;
 out:
@@ -873,7 +982,7 @@ void nbcon_write_context_set_buf(struct nbcon_write_context *wctxt,
 				 char *buf, unsigned int len)
 {
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	struct nbcon_state cur;
 
 	wctxt->outbuf = buf;
@@ -900,16 +1009,8 @@ bool nbcon_enter_unsafe(struct nbcon_write_context *wctxt)
 	bool is_owner;
 
 	is_owner = nbcon_context_enter_unsafe(ctxt);
-	if (!is_owner) {
-#ifdef __SAFE_C__
-		__unsafe {
-			nbcon_write_context_set_buf(wctxt,
-				__unsafe_forge_single(char *, 0), 0);
-		}
-#else
-		nbcon_write_context_set_buf(wctxt, NULL, 0);
-#endif
-	}
+	if (!is_owner)
+		nbcon_wctxt_clear_buf(wctxt);
 	return is_owner;
 }
 EXPORT_SYMBOL_GPL(nbcon_enter_unsafe);
@@ -932,16 +1033,8 @@ bool nbcon_exit_unsafe(struct nbcon_write_context *wctxt)
 	bool ret;
 
 	ret = nbcon_context_exit_unsafe(ctxt);
-	if (!ret) {
-#ifdef __SAFE_C__
-		__unsafe {
-			nbcon_write_context_set_buf(wctxt,
-				__unsafe_forge_single(char *, 0), 0);
-		}
-#else
-		nbcon_write_context_set_buf(wctxt, NULL, 0);
-#endif
-	}
+	if (!ret)
+		nbcon_wctxt_clear_buf(wctxt);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(nbcon_exit_unsafe);
@@ -970,14 +1063,7 @@ void nbcon_reacquire_nobuf(struct nbcon_write_context *wctxt)
 	while (!nbcon_context_try_acquire(ctxt, true))
 		cpu_relax();
 
-#ifdef __SAFE_C__
-	__unsafe {
-		nbcon_write_context_set_buf(wctxt,
-			__unsafe_forge_single(char *, 0), 0);
-	}
-#else
-	nbcon_write_context_set_buf(wctxt, NULL, 0);
-#endif
+	nbcon_wctxt_clear_buf(wctxt);
 }
 EXPORT_SYMBOL_GPL(nbcon_reacquire_nobuf);
 
@@ -1015,15 +1101,15 @@ static void wctxt_load_execution_ctx(struct nbcon_write_context *wctxt,
 static bool nbcon_emit_next_record(struct nbcon_write_context *wctxt, bool use_atomic)
 {
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	bool is_extended = console_srcu_read_flags(con) & CON_EXTENDED;
-	struct printk_message pmsg = {
-		.pbufs = ctxt->pbufs,
-	};
+	struct printk_message pmsg = { };
 	unsigned long con_dropped;
 	struct nbcon_state cur;
 	unsigned long dropped;
 	unsigned long ulseq;
+
+	nbcon_pmsg_set_pbufs(&pmsg, ctxt);
 
 	/*
 	 * This function should never be called for consoles that have not
@@ -1049,6 +1135,7 @@ static bool nbcon_emit_next_record(struct nbcon_write_context *wctxt, bool use_a
 	if (!nbcon_context_enter_unsafe(ctxt))
 		return false;
 
+	con = nbcon_ctxt_console(ctxt);
 	ctxt->backlog = printk_get_next_message(&pmsg, ctxt->seq, is_extended, true);
 	if (!ctxt->backlog)
 		return nbcon_context_exit_unsafe(ctxt);
@@ -1073,7 +1160,7 @@ static bool nbcon_emit_next_record(struct nbcon_write_context *wctxt, bool use_a
 	if (__ulseq_to_u64seq(prb, ulseq) == pmsg.seq) {
 		console_prepend_replay(&pmsg);
 	} else {
-		/*
+			/*
 		 * Ensure this context is still the owner before trying to
 		 * update @nbcon_prev_seq. Otherwise the value in @ulseq may
 		 * not be from the previous owner and instead be some later
@@ -1083,6 +1170,7 @@ static bool nbcon_emit_next_record(struct nbcon_write_context *wctxt, bool use_a
 		if (!nbcon_context_can_proceed(ctxt, &cur))
 			return false;
 
+		con = nbcon_ctxt_console(ctxt);
 		atomic_long_try_cmpxchg(&ACCESS_PRIVATE(con, nbcon_prev_seq), &ulseq,
 					__u64seq_to_ulseq(pmsg.seq));
 	}
@@ -1090,22 +1178,22 @@ static bool nbcon_emit_next_record(struct nbcon_write_context *wctxt, bool use_a
 	if (!nbcon_context_exit_unsafe(ctxt))
 		return false;
 
+	con = nbcon_ctxt_console(ctxt);
+
 	/* For skipped records just update seq/dropped in @con. */
 	if (pmsg.outbuf_len == 0)
 		goto update_con;
 
 	/* Initialize the write context for driver callbacks. */
-	nbcon_write_context_set_buf(wctxt, &pmsg.pbufs->outbuf[0], pmsg.outbuf_len);
+	__unsafe {
+		nbcon_write_context_set_buf(wctxt, &pmsg.pbufs->outbuf[0], pmsg.outbuf_len);
+	}
 
 	wctxt_load_execution_ctx(wctxt, &pmsg);
 
-	if (use_atomic) {
-		if (con->write_atomic)
-			con->write_atomic(con, wctxt);
-	} else if (con->write_thread) {
-		con->write_thread(con, wctxt);
-	}
+	nbcon_driver_write(wctxt, use_atomic);
 
+	ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
 	if (!wctxt->outbuf) {
 		/*
 		 * Ownership was lost and reacquired by the driver. Handle it
@@ -1132,11 +1220,12 @@ update_con:
 	 * unsafe section. This limits update races to the panic context and
 	 * allows the panic context to win.
 	 */
-
+	ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
 	if (!nbcon_context_enter_unsafe(ctxt))
 		return false;
 
 	if (dropped != con_dropped) {
+		con = nbcon_ctxt_console(ctxt);
 		/* Counterpart to the READ_ONCE() above. */
 		WRITE_ONCE(con->dropped, dropped);
 	}
@@ -1166,7 +1255,7 @@ update_con:
 static bool nbcon_emit_one(struct nbcon_write_context *wctxt, bool use_atomic)
 {
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 	unsigned long flags = 0;
 	bool ret = false;
 
@@ -1194,10 +1283,11 @@ static bool nbcon_emit_one(struct nbcon_write_context *wctxt, bool use_atomic)
 	if (!nbcon_emit_next_record(wctxt, use_atomic))
 		goto out;
 
-	nbcon_context_release(ctxt);
+	nbcon_context_release(&ACCESS_PRIVATE(wctxt, ctxt));
 
-	ret = ctxt->backlog;
+	ret = ACCESS_PRIVATE(wctxt, ctxt).backlog;
 out:
+	con = nbcon_ctxt_console(&ACCESS_PRIVATE(wctxt, ctxt));
 	if (!use_atomic && con->device_unlock)
 		con->device_unlock(con, flags);
 	return ret;
@@ -1241,7 +1331,7 @@ static bool nbcon_kthread_should_wakeup(struct console *con, struct nbcon_contex
 		/* Bring the sequence in @ctxt up to date */
 		ctxt->seq = nbcon_seq_read(con);
 
-		ret = prb_read_valid(prb, ctxt->seq, NULL);
+		ret = nbcon_prb_read_valid(ctxt->seq);
 	}
 
 	console_srcu_read_unlock(cookie);
@@ -1269,13 +1359,14 @@ static int nbcon_kthread_func(void *__console)
 	struct console *con = __console;
 #endif
 	struct nbcon_write_context wctxt = {
-		.ctxt.console	= con,
 		.ctxt.prio	= NBCON_PRIO_NORMAL,
 	};
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(&wctxt, ctxt);
 	short con_flags;
 	bool backlog;
 	int cookie;
+
+	nbcon_ctxt_set_console(ctxt, con);
 
 wait_for_event:
 	/*
@@ -1289,7 +1380,7 @@ wait_for_event:
 	 * This pairs with rcuwait_has_sleeper:A and nbcon_kthread_wake:A.
 	 */
 	rcuwait_wait_event(&con->rcuwait,
-			   nbcon_kthread_should_wakeup(con, ctxt),
+			   nbcon_kthread_should_wakeup(con, &ACCESS_PRIVATE(&wctxt, ctxt)),
 			   TASK_INTERRUPTIBLE); /* LMM(nbcon_kthread_func:A) */
 
 	do {
@@ -1331,7 +1422,7 @@ wait_for_event:
  * nbcon_irq_work - irq work to wake console printer thread
  * @irq_work:	The irq work to operate on
  */
-static void nbcon_irq_work(struct irq_work *irq_work)
+__unsafe static void nbcon_irq_work(struct irq_work *irq_work)
 {
 	struct console *con = container_of(irq_work, struct console, irq_work);
 
@@ -1355,12 +1446,29 @@ static inline bool rcuwait_has_sleeper(struct rcuwait *w)
 	return rcuwait_active(w);
 }
 
+__unsafe static void nbcon_kthreads_wake_all_srcu(void)
+{
+	struct console *con;
+
+	for_each_console_srcu(con) {
+		if (!(console_srcu_read_flags(con) & CON_NBCON))
+			continue;
+
+		/*
+		 * Only schedule irq_work if the printing thread is
+		 * actively waiting. If not waiting, the thread will
+		 * notice by itself that it has work to do.
+		 */
+		if (rcuwait_has_sleeper(&con->rcuwait))
+			irq_work_queue(&con->irq_work);
+	}
+}
+
 /**
  * nbcon_kthreads_wake - Wake up printing threads using irq_work
  */
 void nbcon_kthreads_wake(void)
 {
-	struct console *con;
 	int cookie;
 
 	if (!printk_kthreads_running)
@@ -1374,18 +1482,7 @@ void nbcon_kthreads_wake(void)
 		return;
 
 	cookie = console_srcu_read_lock();
-	for_each_console_srcu(con) {
-		if (!(console_srcu_read_flags(con) & CON_NBCON))
-			continue;
-
-		/*
-		 * Only schedule irq_work if the printing thread is
-		 * actively waiting. If not waiting, the thread will
-		 * notice by itself that it has work to do.
-		 */
-		if (rcuwait_has_sleeper(&con->rcuwait))
-			irq_work_queue(&con->irq_work);
-	}
+	nbcon_kthreads_wake_all_srcu();
 	console_srcu_read_unlock(cookie);
 }
 
@@ -1400,68 +1497,16 @@ void nbcon_kthread_stop(struct console *con)
 	if (!con->kthread)
 		return;
 
-	kthread_stop(con->kthread);
-#ifdef __SAFE_C__
-	__unsafe {
-		con->kthread = __unsafe_forge_single(struct task_struct *, 0);
-	}
-#else
-	con->kthread = NULL;
-#endif
+	nbcon_stop_kthread_clear(con);
 }
 
-#ifdef __SAFE_C__
-__unsafe static inline void *__safec_console_to_void(struct console *con)
-{
-	return con;
-}
-#endif
-
-/**
- * nbcon_kthread_create - Create a console printer thread
- * @con:	Console to operate on
- *
- * Return:	True if the kthread was started or already exists.
- *		Otherwise false and @con must not be registered.
- *
- * This function is called when it will be expected that nbcon consoles are
- * flushed using the kthread. The messages printed with NBCON_PRIO_NORMAL
- * will be no longer flushed by the legacy loop. This is why failure must
- * be fatal for console registration.
- *
- * If @con was already registered and this function fails, @con must be
- * unregistered before the global state variable @printk_kthreads_running
- * can be set.
- */
-bool nbcon_kthread_create(struct console *con)
+__unsafe static __always_inline bool nbcon_spawn_kthread(struct console *con)
 {
 	struct task_struct *kt;
 
-	lockdep_assert_console_list_lock_held();
-
-	if (con->kthread)
-		return true;
-
-#ifdef __SAFE_C__
-	{
-		char name[sizeof(con->name)];
-		const char *__null_terminated __name;
-
-		memcpy(name, con->name, sizeof(name));
-		name[sizeof(name) - 1] = '\0';
-		__unsafe {
-			__name = __unsafe_forge_null_terminated(const char *, name);
-		}
-		kt = kthread_run(nbcon_kthread_func, __safec_console_to_void(con),
-				 "pr/%s%d", __name, con->index);
-	}
-#else
 	kt = kthread_run(nbcon_kthread_func, con, "pr/%s%d", con->name, con->index);
-#endif
 	if (IS_ERR(kt)) {
-		__unsafe {
-			con_printk(KERN_ERR, con, "failed to start printing thread\n");
-		}
+		con_printk(KERN_ERR, con, "failed to start printing thread\n");
 		return false;
 	}
 
@@ -1476,33 +1521,46 @@ bool nbcon_kthread_create(struct console *con)
 	return true;
 }
 
-/* Track the nbcon emergency nesting per CPU. */
-static DEFINE_PER_CPU(unsigned int, nbcon_pcpu_emergency_nesting);
-static unsigned int early_nbcon_pcpu_emergency_nesting __initdata;
-
-/**
- * nbcon_get_cpu_emergency_nesting - Get the per CPU emergency nesting pointer
- *
- * Context:	For reading, any context. For writing, any context which could
- *		not be migrated to another CPU.
- * Return:	Either a pointer to the per CPU emergency nesting counter of
- *		the current CPU or to the init data during early boot.
- *
- * The function is safe for reading per-CPU variables in any context because
- * preemption is disabled if the current CPU is in the emergency state. See
- * also nbcon_cpu_emergency_enter().
- */
-static __ref unsigned int *nbcon_get_cpu_emergency_nesting(void)
+bool nbcon_kthread_create(struct console *con)
 {
-	/*
-	 * The value of __printk_percpu_data_ready gets set in normal
-	 * context and before SMP initialization. As a result it could
-	 * never change while inside an nbcon emergency section.
-	 */
-	if (!printk_percpu_data_ready())
-		return &early_nbcon_pcpu_emergency_nesting;
+	lockdep_assert_console_list_lock_held();
 
-	return raw_cpu_ptr(&nbcon_pcpu_emergency_nesting);
+	if (con->kthread)
+		return true;
+
+	return nbcon_spawn_kthread(con);
+}
+
+/* Track the nbcon emergency nesting per CPU. */
+__unsafe static DEFINE_PER_CPU(unsigned int, nbcon_pcpu_emergency_nesting);
+__unsafe static unsigned int early_nbcon_pcpu_emergency_nesting __initdata;
+
+__unsafe static noinline __ref bool nbcon_cpu_emergency_active(void)
+{
+	unsigned int *cnt = printk_percpu_data_ready() ?
+		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
+		&early_nbcon_pcpu_emergency_nesting;
+
+	return *cnt != 0;
+}
+
+__unsafe static noinline __ref void nbcon_cpu_emergency_inc(void)
+{
+	unsigned int *cnt = printk_percpu_data_ready() ?
+		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
+		&early_nbcon_pcpu_emergency_nesting;
+
+	(*cnt)++;
+}
+
+__unsafe static noinline __ref void nbcon_cpu_emergency_dec(void)
+{
+	unsigned int *cnt = printk_percpu_data_ready() ?
+		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
+		&early_nbcon_pcpu_emergency_nesting;
+
+	if (!WARN_ON_ONCE(*cnt == 0))
+		(*cnt)--;
 }
 
 /**
@@ -1519,13 +1577,10 @@ static __ref unsigned int *nbcon_get_cpu_emergency_nesting(void)
  */
 enum nbcon_prio nbcon_get_default_prio(void)
 {
-	unsigned int *cpu_emergency_nesting;
-
 	if (panic_on_this_cpu())
 		return NBCON_PRIO_PANIC;
 
-	cpu_emergency_nesting = nbcon_get_cpu_emergency_nesting();
-	if (*cpu_emergency_nesting)
+	if (nbcon_cpu_emergency_active())
 		return NBCON_PRIO_EMERGENCY;
 
 	return NBCON_PRIO_NORMAL;
@@ -1536,7 +1591,7 @@ enum nbcon_prio nbcon_get_default_prio(void)
  * ownership. When true, console drivers might perform unsafe actions while
  * printing. It is externally available via nbcon_allow_unsafe_takeover().
  */
-static bool panic_nbcon_allow_unsafe_takeover;
+__unsafe static bool panic_nbcon_allow_unsafe_takeover;
 
 /**
  * nbcon_allow_unsafe_takeover - Check if unsafe console takeovers are allowed
@@ -1651,6 +1706,8 @@ static int __nbcon_atomic_flush_pending_con(struct console *con, u64 stop_seq)
 	ctxt->allow_unsafe_takeover	= nbcon_allow_unsafe_takeover();
 
 	while (nbcon_seq_read(con) < stop_seq) {
+		unsigned long flags;
+
 		/*
 		 * Atomic flushing does not use console driver synchronization
 		 * (i.e. it does not hold the port lock for uart consoles).
@@ -1658,22 +1715,26 @@ static int __nbcon_atomic_flush_pending_con(struct console *con, u64 stop_seq)
 		 * and then calling into a driver that will deadlock trying
 		 * to acquire console ownership.
 		 */
-		scoped_guard(irqsave) {
-			if (!nbcon_context_try_acquire(ctxt, false))
-				return -EPERM;
-
-			/*
-			 * nbcon_emit_next_record() returns false when
-			 * the console was handed over or taken over.
-			 * In both cases the context is no longer valid.
-			 */
-			if (!nbcon_emit_next_record(&wctxt, true))
-				return -EAGAIN;
-
-			nbcon_context_release(ctxt);
+		local_irq_save(flags);
+		if (!nbcon_context_try_acquire(&ACCESS_PRIVATE(&wctxt, ctxt), false)) {
+			local_irq_restore(flags);
+			return -EPERM;
 		}
 
-		if (!ctxt->backlog) {
+		/*
+		 * nbcon_emit_next_record() returns false when
+		 * the console was handed over or taken over.
+		 * In both cases the context is no longer valid.
+		 */
+		if (!nbcon_emit_next_record(&wctxt, true)) {
+			local_irq_restore(flags);
+			return -EAGAIN;
+		}
+
+		nbcon_context_release(&ACCESS_PRIVATE(&wctxt, ctxt));
+		local_irq_restore(flags);
+
+		if (!ACCESS_PRIVATE(&wctxt, ctxt).backlog) {
 			/* Are there reserved but not yet finalized records? */
 			if (nbcon_seq_read(con) < stop_seq)
 				err = -ENOENT;
@@ -1721,8 +1782,8 @@ again:
 	 */
 	printk_get_console_flush_type(&ft);
 	if (!ft.nbcon_offload &&
-	    prb_read_valid(prb, nbcon_seq_read(con), NULL)) {
-		stop_seq = prb_next_reserve_seq(prb);
+	    nbcon_prb_read_valid(nbcon_seq_read(con))) {
+		stop_seq = nbcon_prb_next_reserve_seq();
 		goto again;
 	}
 }
@@ -1732,7 +1793,7 @@ again:
  *					write_atomic() callback
  * @stop_seq:			Flush up until this record
  */
-static void __nbcon_atomic_flush_pending(u64 stop_seq)
+__unsafe static void __nbcon_atomic_flush_pending(u64 stop_seq)
 {
 	struct console *con;
 	int cookie;
@@ -1766,7 +1827,7 @@ static void __nbcon_atomic_flush_pending(u64 stop_seq)
  */
 void nbcon_atomic_flush_pending(void)
 {
-	__nbcon_atomic_flush_pending(prb_next_reserve_seq(prb));
+	__nbcon_atomic_flush_pending(nbcon_prb_next_reserve_seq());
 }
 
 /**
@@ -1779,7 +1840,7 @@ void nbcon_atomic_flush_pending(void)
 void nbcon_atomic_flush_unsafe(void)
 {
 	panic_nbcon_allow_unsafe_takeover = true;
-	__nbcon_atomic_flush_pending(prb_next_reserve_seq(prb));
+	__nbcon_atomic_flush_pending(nbcon_prb_next_reserve_seq());
 	panic_nbcon_allow_unsafe_takeover = false;
 }
 
@@ -1794,14 +1855,11 @@ void nbcon_atomic_flush_unsafe(void)
  */
 void nbcon_cpu_emergency_enter(void)
 {
-	unsigned int *cpu_emergency_nesting;
-
 	preempt_disable();
 
 	atomic_inc(&nbcon_cpu_emergency_cnt);
 
-	cpu_emergency_nesting = nbcon_get_cpu_emergency_nesting();
-	(*cpu_emergency_nesting)++;
+	nbcon_cpu_emergency_inc();
 }
 
 /**
@@ -1811,11 +1869,7 @@ void nbcon_cpu_emergency_enter(void)
  */
 void nbcon_cpu_emergency_exit(void)
 {
-	unsigned int *cpu_emergency_nesting;
-
-	cpu_emergency_nesting = nbcon_get_cpu_emergency_nesting();
-	if (!WARN_ON_ONCE(*cpu_emergency_nesting == 0))
-		(*cpu_emergency_nesting)--;
+	nbcon_cpu_emergency_dec();
 
 	/*
 	 * Wake up kthreads because there might be some pending messages
@@ -1832,7 +1886,17 @@ void nbcon_cpu_emergency_exit(void)
 		}
 	}
 
-	preempt_enable();
+	nbcon_preempt_enable();
+}
+
+__unsafe static __always_inline bool nbcon_alloc_pbufs(struct console *con)
+{
+	con->pbufs = kmalloc_obj(*con->pbufs);
+	if (!con->pbufs) {
+		con_printk(KERN_ERR, con, "failed to allocate printing buffer\n");
+		return false;
+	}
+	return true;
 }
 
 /**
@@ -1884,24 +1948,12 @@ bool nbcon_alloc(struct console *con)
 		 */
 		con->pbufs = &printk_shared_pbufs;
 	} else {
-		con->pbufs = kmalloc_obj(*con->pbufs);
-		if (!con->pbufs) {
-			__unsafe {
-				con_printk(KERN_ERR, con, "failed to allocate printing buffer\n");
-			}
+		if (!nbcon_alloc_pbufs(con))
 			return false;
-		}
 
 		if (printk_kthreads_ready && !have_boot_console) {
 			if (!nbcon_kthread_create(con)) {
-				kfree(con->pbufs);
-#ifdef __SAFE_C__
-				__unsafe {
-					con->pbufs = __unsafe_forge_single(struct printk_buffers *, 0);
-				}
-#else
-				con->pbufs = NULL;
-#endif
+				nbcon_free_pbufs(con);
 				return false;
 			}
 
@@ -1946,15 +1998,9 @@ void nbcon_free(struct console *con)
 
 	/* Boot consoles share global printk buffers. */
 	if (!(con->flags & CON_BOOT))
-		kfree(con->pbufs);
-
-#ifdef __SAFE_C__
-	__unsafe {
-		con->pbufs = __unsafe_forge_single(struct printk_buffers *, 0);
-	}
-#else
-	con->pbufs = NULL;
-#endif
+		nbcon_free_pbufs(con);
+	else
+		nbcon_con_clear_pbufs(con);
 }
 
 /**
@@ -1978,14 +2024,11 @@ void nbcon_free(struct console *con)
  */
 bool nbcon_device_try_acquire(struct console *con)
 {
-	struct nbcon_context *ctxt = &ACCESS_PRIVATE(con, nbcon_device_ctxt);
+	struct nbcon_context *ctxt;
 
 	cant_migrate();
 
-	memset(ctxt, 0, sizeof(*ctxt));
-	ctxt->console	= con;
-	/* Keep in sync with nbcon_braille_try_acquire(). */
-	ctxt->prio	= NBCON_PRIO_NORMAL;
+	ctxt = nbcon_dev_ctxt_init(con);
 
 	if (!nbcon_context_try_acquire(ctxt, false))
 		return false;
@@ -2022,13 +2065,13 @@ void nbcon_device_release(struct console *con)
 	printk_get_console_flush_type(&ft);
 	if (console_is_usable(con, console_srcu_read_flags(con), true) &&
 	    !ft.nbcon_offload &&
-	    prb_read_valid(prb, nbcon_seq_read(con), NULL)) {
+	    nbcon_prb_read_valid(nbcon_seq_read(con))) {
 		/*
 		 * If nbcon_atomic flushing is not available, fallback to
 		 * using the legacy loop.
 		 */
 		if (ft.nbcon_atomic) {
-			__nbcon_atomic_flush_pending_con(con, prb_next_reserve_seq(prb));
+			__nbcon_atomic_flush_pending_con(con, nbcon_prb_next_reserve_seq());
 		} else if (ft.legacy_direct) {
 			if (console_trylock())
 				console_unlock();
@@ -2064,9 +2107,7 @@ bool nbcon_kdb_try_acquire(struct console *con,
 {
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
 
-	memset(ctxt, 0, sizeof(*ctxt));
-	ctxt->console = con;
-	ctxt->prio    = NBCON_PRIO_EMERGENCY;
+	nbcon_ctxt_init(ctxt, con, NBCON_PRIO_EMERGENCY);
 
 	if (!nbcon_context_try_acquire(ctxt, false))
 		return false;
@@ -2098,7 +2139,7 @@ void nbcon_kdb_release(struct nbcon_write_context *wctxt)
 	 * The console was locked only when the write_atomic() callback
 	 * was usable.
 	 */
-	__nbcon_atomic_flush_pending_con(ctxt->console, prb_next_reserve_seq(prb));
+	__nbcon_atomic_flush_pending_con(nbcon_ctxt_console(ctxt), nbcon_prb_next_reserve_seq());
 }
 
 /**
@@ -2116,7 +2157,7 @@ void nbcon_kdb_release(struct nbcon_write_context *wctxt)
 bool nbcon_write_context_is_braille(struct nbcon_write_context *wctxt)
 {
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
-	struct console *con = ctxt->console;
+	struct console *con = nbcon_ctxt_console(ctxt);
 
 	return con && con->flags & CON_BRL;
 }
@@ -2146,13 +2187,9 @@ bool nbcon_braille_try_acquire(struct console *con,
 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(wctxt, ctxt);
 	bool success;
 
-	memset(ctxt, 0, sizeof(*ctxt));
-	ctxt->console = con;
 	/* Keep in sync with nbcon_device_try_acquire(). */
-	if (panic_on_this_cpu())
-		ctxt->prio = NBCON_PRIO_PANIC;
-	else
-		ctxt->prio = NBCON_PRIO_NORMAL;
+	nbcon_ctxt_init(ctxt, con,
+			panic_on_this_cpu() ? NBCON_PRIO_PANIC : NBCON_PRIO_NORMAL);
 
 	success = nbcon_context_try_acquire(ctxt, false);
 	/*

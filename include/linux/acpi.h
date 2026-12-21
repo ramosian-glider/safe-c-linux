@@ -1075,11 +1075,6 @@ static inline enum dev_dma_attr acpi_get_dma_attr(struct acpi_device *adev)
 	return DEV_DMA_NOT_SUPPORTED;
 }
 
-static inline int acpi_dma_get_range(struct device *dev, const struct bus_dma_region **map)
-{
-	return -ENODEV;
-}
-
 static inline int acpi_dma_configure(struct device *dev,
 				     enum dev_dma_attr attr)
 {
@@ -1339,23 +1334,9 @@ void __acpi_handle_debug(struct _ddebug *descriptor, acpi_handle handle, const c
 #endif
 
 #if defined(CONFIG_ACPI) && defined(CONFIG_GPIOLIB)
-bool acpi_gpio_get_irq_resource(struct acpi_resource *ares,
-				struct acpi_resource_gpio **agpio);
-bool acpi_gpio_get_io_resource(struct acpi_resource *ares,
-			       struct acpi_resource_gpio **agpio);
 int acpi_dev_gpio_irq_wake_get_by(struct acpi_device *adev, const char *__safec_nullable con_id, int index,
 				  bool *__safec_nullable wake_capable);
 #else
-static inline bool acpi_gpio_get_irq_resource(struct acpi_resource *ares,
-					      struct acpi_resource_gpio **agpio)
-{
-	return false;
-}
-static inline bool acpi_gpio_get_io_resource(struct acpi_resource *ares,
-					     struct acpi_resource_gpio **agpio)
-{
-	return false;
-}
 static inline int acpi_dev_gpio_irq_wake_get_by(struct acpi_device *adev, const char *__safec_nullable con_id,
 						int index, bool *__safec_nullable wake_capable)
 {
@@ -1383,8 +1364,6 @@ static inline int acpi_dev_gpio_irq_get(struct acpi_device *adev, int index)
 /* Device properties */
 
 #ifdef CONFIG_ACPI
-int acpi_dev_get_property(const struct acpi_device *adev, const char *name,
-			  acpi_object_type type, const union acpi_object **obj);
 int __acpi_node_get_property_reference(const struct fwnode_handle *fwnode,
 				const char *name, size_t index, size_t num_args,
 				struct fwnode_reference_args *args);
@@ -1406,9 +1385,6 @@ static inline bool acpi_dev_has_props(const struct acpi_device *adev)
 struct acpi_device_properties *
 acpi_data_add_props(struct acpi_device_data *data, const guid_t *guid,
 		    union acpi_object *properties);
-
-int acpi_node_prop_get(const struct fwnode_handle *fwnode, const char *propname,
-		       void **valptr);
 
 struct acpi_probe_entry;
 typedef bool (*acpi_probe_entry_validate_subtbl)(struct acpi_subtable_header *,
@@ -1478,13 +1454,6 @@ int __acpi_probe_device_table(struct acpi_probe_entry *start, int nr);
 					   &ACPI_PROBE_TABLE(t)));	\
 	})
 #else
-static inline int acpi_dev_get_property(struct acpi_device *adev,
-					const char *name, acpi_object_type type,
-					const union acpi_object **obj)
-{
-	return -ENXIO;
-}
-
 static inline int
 __acpi_node_get_property_reference(const struct fwnode_handle *fwnode,
 				const char *name, size_t index, size_t num_args,
@@ -1501,27 +1470,11 @@ acpi_node_get_property_reference(const struct fwnode_handle *fwnode,
 	return -ENXIO;
 }
 
-static inline int acpi_node_prop_get(const struct fwnode_handle *fwnode,
-				     const char *propname,
-				     void **valptr)
-{
-	return -ENXIO;
-}
-
 static inline struct fwnode_handle *
 acpi_graph_get_next_endpoint(const struct fwnode_handle *fwnode,
 			     struct fwnode_handle *prev)
 {
 	__unsafe { return ERR_PTR(-ENXIO); }
-}
-
-static inline int
-acpi_graph_get_remote_endpoint(const struct fwnode_handle *fwnode,
-			       struct fwnode_handle **remote,
-			       struct fwnode_handle **port,
-			       struct fwnode_handle **endpoint)
-{
-	return -ENXIO;
 }
 
 #define ACPI_DECLARE_PROBE_ENTRY(table, name, table_id, subtable, valid, data, fn) \
@@ -1674,6 +1627,63 @@ bool acpi_node_backed_by_real_pxm(int nid);
 static inline bool acpi_node_backed_by_real_pxm(int nid)
 {
 	return false;
+}
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifndef CONFIG_ACPI
+static inline int acpi_dma_get_range(struct device *dev, const struct bus_dma_region **map)
+{
+	return -ENODEV;
+}
+#endif
+
+#if defined(CONFIG_ACPI) && defined(CONFIG_GPIOLIB)
+bool acpi_gpio_get_irq_resource(struct acpi_resource *ares,
+				struct acpi_resource_gpio **agpio);
+bool acpi_gpio_get_io_resource(struct acpi_resource *ares,
+			       struct acpi_resource_gpio **agpio);
+#else
+static inline bool acpi_gpio_get_irq_resource(struct acpi_resource *ares,
+					      struct acpi_resource_gpio **agpio)
+{
+	return false;
+}
+static inline bool acpi_gpio_get_io_resource(struct acpi_resource *ares,
+					     struct acpi_resource_gpio **agpio)
+{
+	return false;
+}
+#endif
+
+#ifdef CONFIG_ACPI
+int acpi_dev_get_property(const struct acpi_device *adev, const char *name,
+			  acpi_object_type type, const union acpi_object **obj);
+int acpi_node_prop_get(const struct fwnode_handle *fwnode, const char *propname,
+		       void **valptr);
+#else
+static inline int acpi_dev_get_property(struct acpi_device *adev,
+					const char *name, acpi_object_type type,
+					const union acpi_object **obj)
+{
+	return -ENXIO;
+}
+static inline int acpi_node_prop_get(const struct fwnode_handle *fwnode,
+				     const char *propname,
+				     void **valptr)
+{
+	return -ENXIO;
+}
+static inline int
+acpi_graph_get_remote_endpoint(const struct fwnode_handle *fwnode,
+			       struct fwnode_handle **remote,
+			       struct fwnode_handle **port,
+			       struct fwnode_handle **endpoint)
+{
+	return -ENXIO;
 }
 #endif
 

@@ -31,8 +31,8 @@
 
 struct sysrq_key_op {
 	void (* const handler)(u8);
-	const char * const help_msg;
-	const char * const action_msg;
+	const char *_Static const help_msg;
+	const char *_Static const action_msg;
 	const int enable_mask;
 };
 
@@ -47,7 +47,6 @@ void handle_sysrq(u8 key);
 void __handle_sysrq(u8 key, bool check_mask);
 int register_sysrq_key(u8 key, const struct sysrq_key_op *op);
 int unregister_sysrq_key(u8 key, const struct sysrq_key_op *op);
-extern const struct sysrq_key_op *__sysrq_reboot_op;
 
 int sysrq_toggle_support(int enable_mask);
 int sysrq_mask(void);
@@ -78,6 +77,14 @@ static inline int sysrq_mask(void)
 	return 0;
 }
 
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_MAGIC_SYSRQ
+extern const struct sysrq_key_op *__sysrq_reboot_op;
 #endif
 
 #endif /* _LINUX_SYSRQ_H */

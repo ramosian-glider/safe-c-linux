@@ -11,15 +11,13 @@
 
 /* Location of a reserved region to hold the crash kernel.
  */
-extern struct resource crashk_res;
-extern struct resource crashk_low_res;
-extern struct range crashk_cma_ranges[];
+__unsafe extern struct range crashk_cma_ranges[];
 
 #define CRASHK_CMA_RANGES_MAX 4
 #if defined(CONFIG_CMA) && defined(CONFIG_ARCH_HAS_GENERIC_CRASHKERNEL_RESERVATION)
 #define CRASHKERNEL_CMA
 #define CRASHKERNEL_CMA_RANGES_MAX (CRASHK_CMA_RANGES_MAX)
-extern int crashk_cma_cnt;
+__unsafe extern int crashk_cma_cnt;
 #else
 #define crashk_cma_cnt 0
 #define CRASHKERNEL_CMA_RANGES_MAX 0
@@ -65,4 +63,12 @@ static inline void __init reserve_crashkernel_generic(
 		bool high)
 {}
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+/* Location of a reserved region to hold the crash kernel. */
+extern struct resource crashk_res;
+extern struct resource crashk_low_res;
+
 #endif /* LINUX_CRASH_RESERVE_H */

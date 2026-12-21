@@ -141,6 +141,7 @@ SAFEC_OWNERSHIP_init.o := y
 SAFEC_OWNERSHIP_ioctl.o := y
 SAFEC_OWNERSHIP_kernel_read_file.o := y
 SAFEC_OWNERSHIP_mnt_idmapping.o := y
+SAFEC_OWNERSHIP_pipe.o := y
 SAFEC_OWNERSHIP_seq_file.o := y
 SAFEC_OWNERSHIP_statfs.o := y
 SAFEC_OWNERSHIP_stack.o := y

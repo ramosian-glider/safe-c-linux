@@ -1171,8 +1171,8 @@ struct quirks_list_struct {
 	struct list_head node;
 };
 
-static LIST_HEAD(dquirks_list);
-static DEFINE_MUTEX(dquirks_lock);
+__unsafe static LIST_HEAD(dquirks_list);
+__unsafe static DEFINE_MUTEX(dquirks_lock);
 
 /* Runtime ("dynamic") quirks manipulation functions */
 
@@ -1293,44 +1293,40 @@ static void hid_remove_all_dquirks(__u16 bus)
 
 }
 
+__unsafe static __always_inline const char *__null_terminated __safec_nullable
+hid_quirk_param(char *_Unchecked *quirks_param, int n, int count)
+{
+	char *_Unchecked *__bidi_indexable params =
+		__unsafe_forge_bidi_indexable(char *_Unchecked *, quirks_param,
+					     (size_t)count * sizeof(*quirks_param));
+
+	return params[n] ? __unsafe_forge_null_terminated(const char *, params[n]) : NULL;
+}
+
 /**
  * hid_quirks_init - apply HID quirks specified at module load time
  * @quirks_param: array of quirks strings (vendor:product:quirks)
  * @bus: bus type
  * @count: number of quirks to check
  */
-int hid_quirks_init(char **quirks_param, __u16 bus, int count)
+int hid_quirks_init(char *_Unchecked *quirks_param, __u16 bus, int count)
 {
 	struct hid_device_id id = { 0 };
 	int n = 0, m;
 	unsigned short int vendor, product;
 	u32 quirks;
-#ifdef __SAFE_C__
-	char **__bidi_indexable params;
 
 	if (count <= 0)
 		return 0;
-	__unsafe {
-		params = __unsafe_forge_bidi_indexable(char **, quirks_param,
-						       (size_t)count * sizeof(*quirks_param));
-	}
-#else
-	char **params = quirks_param;
-#endif
 
 	id.bus = bus;
 
-	for (; n < count && params[n]; n++) {
-#ifdef __SAFE_C__
-		const char *__null_terminated param;
+	for (; n < count; n++) {
+		const char *__null_terminated __safec_nullable param =
+			hid_quirk_param(quirks_param, n, count);
 
-		__unsafe {
-			param = __unsafe_forge_null_terminated(const char *,
-							       params[n]);
-		}
-#else
-		const char *param = params[n];
-#endif
+		if (!param)
+			break;
 
 		m = sscanf(param, "0x%hx:0x%hx:0x%x",
 			   &vendor, &product, &quirks);

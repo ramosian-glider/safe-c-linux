@@ -70,7 +70,7 @@ struct pt_pmu {
  */
 struct pt_buffer {
 	struct list_head	tables;
-	struct topa		*first, *last, *cur;
+	struct topa		*_Unchecked first, *_Unchecked last, *_Unchecked cur;
 	unsigned int		cur_idx;
 	size_t			output_off;
 	unsigned long		nr_pages;
@@ -80,8 +80,12 @@ struct pt_buffer {
 	bool			single;
 	bool			wrapped;
 	long			stop_pos, intr_pos;
-	struct topa_entry	*__safec_nullable stop_te, *__safec_nullable intr_te;
+	struct topa_entry	*_Unchecked __safec_nullable stop_te, *_Unchecked __safec_nullable intr_te;
+#ifdef __SAFE_C__
+	const void		*_Unchecked __safec_nullable data_pages;
+#else
 	void			**__unsafe_indexable data_pages;
+#endif
 };
 
 #define PT_FILTERS_NUM	4

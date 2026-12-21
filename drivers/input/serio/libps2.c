@@ -41,6 +41,29 @@
 #define PS2_FLAG_NAK		BIT(4)	/* Last transmission was NAKed */
 #define PS2_FLAG_PASS_NOACK	BIT(5)	/* Pass non-ACK byte to receive handler */
 
+static __always_inline struct serio *ps2_serio(struct ps2dev *ps2dev)
+{
+	__unsafe { return ps2dev->serio; }
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+ps2_cmd_param(u8 *param, unsigned int n)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, param, n);
+}
+
+__unsafe static __always_inline void
+ps2_set_serio_drvdata(struct serio *serio, struct ps2dev *ps2dev)
+{
+	serio_set_drvdata(serio, ps2dev);
+}
+
+__unsafe static __always_inline struct ps2dev *
+ps2_get_serio_drvdata(struct serio *serio)
+{
+	return serio_get_drvdata(serio);
+}
+
 static int ps2_do_sendbyte(struct ps2dev *ps2dev, u8 byte,
 			   unsigned int timeout, unsigned int max_attempts)
 	__releases(&ps2dev->serio->lock) __acquires(&ps2dev->serio->lock)
@@ -48,24 +71,24 @@ static int ps2_do_sendbyte(struct ps2dev *ps2dev, u8 byte,
 	int attempt = 0;
 	int error;
 
-	lockdep_assert_held(&ps2dev->serio->lock);
+	lockdep_assert_held(&ps2_serio(ps2dev)->lock);
 
 	do {
 		ps2dev->nak = 1;
 		ps2dev->flags |= PS2_FLAG_ACK;
 
-		serio_continue_rx(ps2dev->serio);
+		serio_continue_rx(ps2_serio(ps2dev));
 
-		error = serio_write(ps2dev->serio, byte);
+		error = serio_write(ps2_serio(ps2dev), byte);
 		if (error)
-			dev_dbg(&ps2dev->serio->dev,
+			dev_dbg(&ps2_serio(ps2dev)->dev,
 				"failed to write %#02x: %d\n", byte, error);
 		else
 			wait_event_timeout(ps2dev->wait,
 					   !(ps2dev->flags & PS2_FLAG_ACK),
 					   msecs_to_jiffies(timeout));
 
-		serio_pause_rx(ps2dev->serio);
+		serio_pause_rx(ps2_serio(ps2dev));
 	} while (ps2dev->nak == PS2_RET_NAK && ++attempt < max_attempts);
 
 	ps2dev->flags &= ~PS2_FLAG_ACK;
@@ -87,7 +110,7 @@ static int ps2_do_sendbyte(struct ps2dev *ps2dev, u8 byte,
 	}
 
 	if (error || attempt > 1)
-		dev_dbg(&ps2dev->serio->dev,
+		dev_dbg(&ps2_serio(ps2dev)->dev,
 			"%02x - %d (%x), attempt %d\n",
 			byte, error, ps2dev->nak, attempt);
 
@@ -107,12 +130,14 @@ static int ps2_do_sendbyte(struct ps2dev *ps2dev, u8 byte,
  */
 int ps2_sendbyte(struct ps2dev *ps2dev, u8 byte, unsigned int timeout)
 {
+	struct serio *serio = ps2_serio(ps2dev);
 	int retval;
 
-	guard(serio_pause_rx)(ps2dev->serio);
-
+	serio_pause_rx(serio);
 	retval = ps2_do_sendbyte(ps2dev, byte, timeout, 1);
-	dev_dbg(&ps2dev->serio->dev, "%02x - %x\n", byte, ps2dev->nak);
+	serio = ps2_serio(ps2dev);
+	dev_dbg(&serio->dev, "%02x - %x\n", byte, ps2dev->nak);
+	serio_continue_rx(serio);
 
 	return retval;
 }
@@ -127,7 +152,11 @@ EXPORT_SYMBOL(ps2_sendbyte);
  */
 void ps2_begin_command(struct ps2dev *ps2dev)
 {
-	struct mutex *m = ps2dev->serio->ps2_cmd_mutex ?: &ps2dev->cmd_mutex;
+	struct mutex *m;
+
+	__unsafe { m = ps2dev->serio->ps2_cmd_mutex; }
+	if (!m)
+		m = &ps2dev->cmd_mutex;
 
 	mutex_lock(m);
 }
@@ -139,7 +168,11 @@ EXPORT_SYMBOL(ps2_begin_command);
  */
 void ps2_end_command(struct ps2dev *ps2dev)
 {
-	struct mutex *m = ps2dev->serio->ps2_cmd_mutex ?: &ps2dev->cmd_mutex;
+	struct mutex *m;
+
+	__unsafe { m = ps2dev->serio->ps2_cmd_mutex; }
+	if (!m)
+		m = &ps2dev->cmd_mutex;
 
 	mutex_unlock(m);
 }
@@ -159,17 +192,10 @@ void ps2_drain(struct ps2dev *ps2dev, size_t maxbytes, unsigned int timeout)
 
 	ps2_begin_command(ps2dev);
 
-#ifdef __SAFE_C__
-	serio_pause_rx(ps2dev->serio);
+	serio_pause_rx(ps2_serio(ps2dev));
 	ps2dev->flags = PS2_FLAG_CMD;
 	ps2dev->cmdcnt = maxbytes;
-	serio_continue_rx(ps2dev->serio);
-#else
-	scoped_guard(serio_pause_rx, ps2dev->serio) {
-		ps2dev->flags = PS2_FLAG_CMD;
-		ps2dev->cmdcnt = maxbytes;
-	}
-#endif
+	serio_continue_rx(ps2_serio(ps2dev));
 
 	wait_event_timeout(ps2dev->wait,
 			   !(ps2dev->flags & PS2_FLAG_CMD),
@@ -228,14 +254,9 @@ static int ps2_adjust_timeout(struct ps2dev *ps2dev,
 		 * use alternative probe to detect it.
 		 */
 		if (ps2dev->cmdbuf[1] == 0xaa) {
-#ifdef __SAFE_C__
-			serio_pause_rx(ps2dev->serio);
+			serio_pause_rx(ps2_serio(ps2dev));
 			ps2dev->flags = 0;
-			serio_continue_rx(ps2dev->serio);
-#else
-			scoped_guard(serio_pause_rx, ps2dev->serio)
-				ps2dev->flags = 0;
-#endif
+			serio_continue_rx(ps2_serio(ps2dev));
 
 			timeout = 0;
 		}
@@ -245,14 +266,9 @@ static int ps2_adjust_timeout(struct ps2dev *ps2dev,
 		 * won't be 2nd byte of ID response.
 		 */
 		if (!ps2_is_keyboard_id(ps2dev->cmdbuf[1])) {
-#ifdef __SAFE_C__
-			serio_pause_rx(ps2dev->serio);
+			serio_pause_rx(ps2_serio(ps2dev));
 			ps2dev->flags = ps2dev->cmdcnt = 0;
-			serio_continue_rx(ps2dev->serio);
-#else
-			scoped_guard(serio_pause_rx, ps2dev->serio)
-				ps2dev->flags = ps2dev->cmdcnt = 0;
-#endif
+			serio_continue_rx(ps2_serio(ps2dev));
 
 			timeout = 0;
 		}
@@ -286,18 +302,10 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 	int rc;
 	int i;
 	u8 send_param[16];
-#ifdef __SAFE_C__
 	u8 *__bidi_indexable p_arr = NULL;
 
-	if (param && max(send, receive) > 0) {
-		__unsafe {
-			p_arr = __unsafe_forge_bidi_indexable(u8 *, param,
-							      max(send, receive));
-		}
-	}
-#else
-	u8 *p_arr = param;
-#endif
+	if (param && max(send, receive) > 0)
+		p_arr = ps2_cmd_param(param, max(send, receive));
 
 	if (WARN_ON(receive > sizeof(ps2dev->cmdbuf)))
 		return -EINVAL;
@@ -305,19 +313,14 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 	if (WARN_ON(send && !param))
 		return -EINVAL;
 
-	if (send && p_arr) {
-#ifdef __SAFE_C__
+	if (send && p_arr)
 		memcpy(send_param, p_arr, send);
-#else
-		memcpy(send_param, param, send);
-#endif
-	}
 
 	/*
 	 * Not using guard notation because we need to break critical
 	 * section below while waiting for the response.
 	 */
-	serio_pause_rx(ps2dev->serio);
+	serio_pause_rx(ps2_serio(ps2dev));
 
 	ps2dev->cmdcnt = receive;
 
@@ -367,7 +370,7 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 			goto out_reset_flags;
 	}
 
-	serio_continue_rx(ps2dev->serio);
+	serio_continue_rx(ps2_serio(ps2dev));
 
 	/*
 	 * The reset command takes a long time to execute.
@@ -384,7 +387,7 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 				   !(ps2dev->flags & PS2_FLAG_CMD), timeout);
 	}
 
-	serio_pause_rx(ps2dev->serio);
+	serio_pause_rx(ps2_serio(ps2dev));
 
 	if (p_arr) {
 		for (i = 0; i < receive; i++)
@@ -402,7 +405,7 @@ int __ps2_command(struct ps2dev *ps2dev, u8 *param, unsigned int command)
 
  out_reset_flags:
 	ps2dev->flags = 0;
-	serio_continue_rx(ps2dev->serio);
+	serio_continue_rx(ps2_serio(ps2dev));
 
 	dev_dbg(&ps2dev->serio->dev,
 		"%02x [%*ph] - %x/%08lx [%*ph]\n",
@@ -500,8 +503,8 @@ void ps2_init(struct ps2dev *ps2dev, struct serio *serio,
 		lockdep_set_subclass(&ps2dev->cmd_mutex, serio->depth);
 	}
 	init_waitqueue_head(&ps2dev->wait);
-	ps2dev->serio = serio;
-	__unsafe { serio_set_drvdata(serio, ps2dev); }
+	__unsafe { ps2dev->serio = serio; }
+	ps2_set_serio_drvdata(serio, ps2dev);
 }
 EXPORT_SYMBOL(ps2_init);
 
@@ -580,7 +583,7 @@ static void ps2_handle_ack(struct ps2dev *ps2dev, u8 data)
 		 * on the 1st byte; if device spews data we really want to see
 		 * a real ACK from it.
 		 */
-		dev_dbg(&ps2dev->serio->dev, "unexpected %#02x\n", data);
+		dev_dbg(&ps2_serio(ps2dev)->dev, "unexpected %#02x\n", data);
 		if (ps2dev->flags & PS2_FLAG_PASS_NOACK)
 			ps2dev->receive_handler(ps2dev, data);
 		ps2dev->flags &= ~(PS2_FLAG_WAITID | PS2_FLAG_PASS_NOACK);
@@ -628,13 +631,7 @@ static void ps2_cleanup(struct ps2dev *ps2dev)
  * to the main protocol handler for future processing.
  */
 irqreturn_t ps2_interrupt(struct serio *serio, u8 data, unsigned int flags) {
-#ifdef __SAFE_C__
-	struct ps2dev *__single ps2dev;
-
-	__unsafe { ps2dev = serio_get_drvdata(serio); }
-#else
-	struct ps2dev *ps2dev = serio_get_drvdata(serio);
-#endif
+	struct ps2dev *ps2dev = ps2_get_serio_drvdata(serio);
 	enum ps2_disposition rc;
 
 	rc = ps2dev->pre_receive_handler(ps2dev, data, flags);

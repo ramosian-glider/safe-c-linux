@@ -309,7 +309,7 @@ int uart_read_and_validate_port_properties(struct uart_port *port)
 }
 EXPORT_SYMBOL_GPL(uart_read_and_validate_port_properties);
 
-static struct device_driver serial_port_driver = {
+__unsafe static struct device_driver serial_port_driver = {
 	.name = "port",
 	.suppress_bind_attrs = true,
 	.probe = serial_port_probe,

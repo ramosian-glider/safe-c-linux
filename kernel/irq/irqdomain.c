@@ -22,57 +22,42 @@
 
 #include "proc.h"
 
-static LIST_HEAD(irq_domain_list);
-static DEFINE_MUTEX(irq_domain_mutex);
+__unsafe static LIST_HEAD(irq_domain_list);
+__unsafe static DEFINE_MUTEX(irq_domain_mutex);
 
-static struct irq_domain *__safec_nullable irq_default_domain;
+struct irq_default_domain_box {
+	struct irq_domain *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct irq_default_domain_box irq_default_domain_box;
+#define irq_default_domain (irq_default_domain_box.ptr)
 
-static __always_inline const char *irq_domain_to_nt(char *s)
+__unsafe static __always_inline const char *irq_domain_to_nt(char *s)
 {
-	__unsafe {
-		return __unsafe_forge_null_terminated(const char *, s);
-	}
+	return __unsafe_forge_null_terminated(const char *, s);
 }
 
-static __always_inline struct irq_data *__safec_nullable
+__unsafe static __always_inline struct irq_data *__safec_nullable
 irq_domain_revmap_lookup(struct irq_domain *domain, irq_hw_number_t hwirq)
 {
-	__unsafe {
-		return __unsafe_forge_single(
-			struct irq_data *__safec_nullable,
-			radix_tree_lookup(&domain->revmap_tree, hwirq));
-	}
+	return __unsafe_forge_single(
+		struct irq_data *__safec_nullable,
+		radix_tree_lookup(&domain->revmap_tree, hwirq));
 }
 
 static __always_inline void irq_domain_kfree_nt(const char *__safec_nullable s)
 {
-#ifdef __SAFE_C__
 	if (s)
 		kfree(__null_terminated_to_indexable(s));
-#else
-	kfree(s);
-#endif
 }
 
-static __always_inline struct irq_domain *irq_domain_err_ptr(long err)
+__unsafe static __always_inline void irq_data_set_err_chip(struct irq_data *irqd, long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct irq_domain *, ERR_PTR(err));
-	}
+	irqd->chip = ERR_PTR(err);
 }
 
-static __always_inline struct irq_chip *irq_chip_err_ptr(long err)
+__unsafe static __always_inline struct irq_chip *irq_chip_unconst(const struct irq_chip *chip)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct irq_chip *, ERR_PTR(err));
-	}
-}
-
-static __always_inline struct irq_chip *irq_chip_unconst(const struct irq_chip *chip)
-{
-	__unsafe {
-		return (struct irq_chip *)chip;
-	}
+	return (struct irq_chip *)chip;
 }
 
 static int irq_domain_alloc_irqs_locked(struct irq_domain *domain, int irq_base,
@@ -84,10 +69,10 @@ static void irq_domain_free_one_irq(struct irq_domain *domain, unsigned int virq
 
 struct irqchip_fwid {
 	struct fwnode_handle	fwnode;
-	struct fwnode_handle	*__safec_nullable parent;
+	struct fwnode_handle	*_Unchecked __safec_nullable parent;
 	unsigned int		type;
-	const char		*name;
-	phys_addr_t		*__safec_nullable pa;
+	const char		*_Unchecked name;
+	phys_addr_t		*_Unchecked __safec_nullable pa;
 };
 
 #ifdef CONFIG_GENERIC_IRQ_DEBUGFS
@@ -98,25 +83,19 @@ static inline void debugfs_add_domain_dir(struct irq_domain *d) { }
 static inline void debugfs_remove_domain_dir(struct irq_domain *d) { }
 #endif
 
-static const char *irqchip_fwnode_get_name(const struct fwnode_handle *fwnode)
+__unsafe static const char *irqchip_fwnode_get_name(const struct fwnode_handle *fwnode)
 {
 	struct irqchip_fwid *fwid = container_of(fwnode, struct irqchip_fwid, fwnode);
 
 	return fwid->name;
 }
 
-static struct fwnode_handle *irqchip_fwnode_get_parent(const struct fwnode_handle *fwnode)
+__unsafe static struct fwnode_handle *__safec_nullable
+irqchip_fwnode_get_parent(const struct fwnode_handle *fwnode)
 {
 	struct irqchip_fwid *fwid = container_of(fwnode, struct irqchip_fwid, fwnode);
 
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *,
-					     (unsigned long)fwid->parent);
-	}
-#else
 	return fwid->parent;
-#endif
 }
 
 const struct fwnode_operations irqchip_fwnode_ops = {
@@ -142,11 +121,11 @@ EXPORT_SYMBOL_GPL(irqchip_fwnode_ops);
  * node is not stored. For other types the pointer is kept in the irq
  * domain struct.
  */
-struct fwnode_handle *__safec_nullable
-__irq_domain_alloc_fwnode(unsigned int type, int id,
-			  const char *__safec_nullable name,
-			  phys_addr_t *__safec_nullable pa,
-			  struct fwnode_handle *__safec_nullable parent)
+__unsafe static __always_inline struct fwnode_handle *__safec_nullable
+__irq_domain_alloc_fwnode_impl(unsigned int type, int id,
+			       const char *__safec_nullable name,
+			       phys_addr_t *__safec_nullable pa,
+			       struct fwnode_handle *__safec_nullable parent)
 {
 	struct irqchip_fwid *fwid;
 	char *n;
@@ -178,6 +157,15 @@ __irq_domain_alloc_fwnode(unsigned int type, int id,
 	fwnode_init(&fwid->fwnode, &irqchip_fwnode_ops);
 	return &fwid->fwnode;
 }
+
+struct fwnode_handle *__safec_nullable
+__irq_domain_alloc_fwnode(unsigned int type, int id,
+			  const char *__safec_nullable name,
+			  phys_addr_t *__safec_nullable pa,
+			  struct fwnode_handle *__safec_nullable parent)
+{
+	return __irq_domain_alloc_fwnode_impl(type, id, name, pa, parent);
+}
 EXPORT_SYMBOL_GPL(__irq_domain_alloc_fwnode);
 
 /**
@@ -186,21 +174,30 @@ EXPORT_SYMBOL_GPL(__irq_domain_alloc_fwnode);
  *
  * Free a fwnode_handle allocated with irq_domain_alloc_fwnode.
  */
-void irq_domain_free_fwnode(struct fwnode_handle *__safec_nullable fwnode)
+__unsafe static __always_inline void
+__irq_domain_free_fwnode_impl(struct fwnode_handle *fwnode)
 {
 	struct irqchip_fwid *fwid;
 
-	if (!fwnode || WARN_ON(!is_fwnode_irqchip(fwnode)))
+	if (WARN_ON(!is_fwnode_irqchip(fwnode)))
 		return;
 
 	fwid = container_of(fwnode, struct irqchip_fwid, fwnode);
 	irq_domain_kfree_nt(fwid->name);
 	kfree(fwid);
 }
+
+void irq_domain_free_fwnode(struct fwnode_handle *__safec_nullable fwnode)
+{
+	if (!fwnode)
+		return;
+
+	__irq_domain_free_fwnode_impl(fwnode);
+}
 EXPORT_SYMBOL_GPL(irq_domain_free_fwnode);
 
-static int alloc_name(struct irq_domain *domain, const char *base,
-		      enum irq_domain_bus_token bus_token)
+__unsafe static int alloc_name(struct irq_domain *domain, const char *base,
+			       enum irq_domain_bus_token bus_token)
 {
 	char *name;
 
@@ -216,17 +213,13 @@ static int alloc_name(struct irq_domain *domain, const char *base,
 	return 0;
 }
 
-static int alloc_fwnode_name(struct irq_domain *domain, const struct fwnode_handle *fwnode,
-			     enum irq_domain_bus_token bus_token,
-			     const char *__safec_nullable suffix)
+__unsafe static int alloc_fwnode_name(struct irq_domain *domain,
+				      const struct fwnode_handle *fwnode,
+				      enum irq_domain_bus_token bus_token,
+				      const char *__safec_nullable suffix)
 {
-#ifdef __SAFE_C__
-	const char *__null_terminated sep = suffix ? "-" : "";
-	const char *__null_terminated suf = suffix ? suffix : "";
-#else
-	const char *sep = suffix ? "-" : "";
-	const char *suf = suffix ? : "";
-#endif
+	const char *__safec_null_terminated sep = suffix ? "-" : "";
+	const char *__safec_null_terminated suf = suffix ? suffix : "";
 	char *name;
 
 	if (bus_token == DOMAIN_BUS_ANY)
@@ -247,9 +240,10 @@ static int alloc_fwnode_name(struct irq_domain *domain, const struct fwnode_hand
 	return 0;
 }
 
-static atomic_t unknown_domains;
+__unsafe static atomic_t unknown_domains;
 
-static int alloc_unknown_name(struct irq_domain *domain, enum irq_domain_bus_token bus_token)
+__unsafe static int alloc_unknown_name(struct irq_domain *domain,
+				       enum irq_domain_bus_token bus_token)
 {
 	int id = atomic_inc_return(&unknown_domains);
 	char *name;
@@ -266,7 +260,8 @@ static int alloc_unknown_name(struct irq_domain *domain, enum irq_domain_bus_tok
 	return 0;
 }
 
-static int irq_domain_set_name(struct irq_domain *domain, const struct irq_domain_info *info)
+__unsafe static int irq_domain_set_name(struct irq_domain *domain,
+					const struct irq_domain_info *info)
 {
 	enum irq_domain_bus_token bus_token = info->bus_token;
 	const struct fwnode_handle *__safec_nullable fwnode = info->fwnode;
@@ -306,7 +301,7 @@ static int irq_domain_set_name(struct irq_domain *domain, const struct irq_domai
 	return alloc_unknown_name(domain, bus_token);
 }
 
-static struct irq_domain *__irq_domain_create(const struct irq_domain_info *info)
+__unsafe static struct irq_domain *__irq_domain_create(const struct irq_domain_info *info)
 {
 	struct irq_domain *domain;
 	int err;
@@ -314,17 +309,17 @@ static struct irq_domain *__irq_domain_create(const struct irq_domain_info *info
 	if (WARN_ON((info->size && info->direct_max) ||
 		    (!IS_ENABLED(CONFIG_IRQ_DOMAIN_NOMAP) && info->direct_max) ||
 		    (info->direct_max && info->direct_max != info->hwirq_max)))
-		return irq_domain_err_ptr(-EINVAL);
+		return ERR_PTR(-EINVAL);
 
 	domain = kzalloc_node(struct_size(domain, revmap, info->size),
 			      GFP_KERNEL, of_node_to_nid(to_of_node(info->fwnode)));
 	if (!domain)
-		return irq_domain_err_ptr(-ENOMEM);
+		return ERR_PTR(-ENOMEM);
 
 	err = irq_domain_set_name(domain, info);
 	if (err) {
 		kfree(domain);
-		return irq_domain_err_ptr(err);
+		return ERR_PTR(err);
 	}
 
 	domain->fwnode = info->fwnode ? fwnode_handle_get(info->fwnode) : NULL;
@@ -334,9 +329,7 @@ static struct irq_domain *__irq_domain_create(const struct irq_domain_info *info
 	/* Fill structure */
 	INIT_RADIX_TREE(&domain->revmap_tree, GFP_KERNEL);
 	domain->ops = info->ops;
-	__unsafe {
-		domain->host_data = info->host_data;
-	}
+	domain->host_data = info->host_data;
 	domain->bus_token = info->bus_token;
 	domain->hwirq_max = info->hwirq_max;
 
@@ -353,9 +346,7 @@ static struct irq_domain *__irq_domain_create(const struct irq_domain_info *info
 	 * pointer is set to the domain itself so that &domain->root->mutex
 	 * always points to the right lock.
 	 */
-	__unsafe {
-		mutex_init(&domain->mutex);
-	}
+	mutex_init(&domain->mutex);
 	domain->root = domain;
 
 	irq_domain_check_hierarchy(domain);
@@ -373,7 +364,7 @@ static void __irq_domain_publish(struct irq_domain *domain)
 	pr_debug("Added domain %s\n", domain->name);
 }
 
-static void irq_domain_free(struct irq_domain *domain)
+__unsafe static void irq_domain_free(struct irq_domain *domain)
 {
 	if (domain->fwnode) {
 		fwnode_dev_initialized(domain->fwnode, false);
@@ -389,15 +380,18 @@ static void irq_domain_instantiate_descs(const struct irq_domain_info *info)
 	if (!IS_ENABLED(CONFIG_SPARSE_IRQ))
 		return;
 
-	if (irq_alloc_descs(info->virq_base, info->virq_base, info->size,
-			    of_node_to_nid(to_of_node(info->fwnode))) < 0) {
-		pr_info("Cannot allocate irq_descs @ IRQ%d, assuming pre-allocated\n",
-			info->virq_base);
+	__unsafe {
+		if (irq_alloc_descs(info->virq_base, info->virq_base, info->size,
+				    of_node_to_nid(to_of_node(info->fwnode))) < 0) {
+			pr_info("Cannot allocate irq_descs @ IRQ%d, assuming pre-allocated\n",
+				info->virq_base);
+		}
 	}
 }
 
-static struct irq_domain *__irq_domain_instantiate(const struct irq_domain_info *info,
-						   bool cond_alloc_descs, bool force_associate)
+__unsafe static struct irq_domain *__irq_domain_instantiate(const struct irq_domain_info *info,
+							   bool cond_alloc_descs,
+							   bool force_associate)
 {
 	struct irq_domain *domain;
 	int err;
@@ -452,7 +446,7 @@ err_domain_gc_remove:
 		irq_domain_remove_generic_chips(domain);
 err_domain_free:
 	irq_domain_free(domain);
-	return irq_domain_err_ptr(err);
+	return ERR_PTR(err);
 }
 
 /**
@@ -475,7 +469,7 @@ EXPORT_SYMBOL_GPL(irq_domain_instantiate);
  * that all mappings within the domain have been disposed of prior to
  * use, depending on the revmap type.
  */
-void irq_domain_remove(struct irq_domain *domain)
+__unsafe static __always_inline void __irq_domain_remove_impl(struct irq_domain *domain)
 {
 	if (domain->exit)
 		domain->exit(domain);
@@ -490,7 +484,7 @@ void irq_domain_remove(struct irq_domain *domain)
 	/*
 	 * If the going away domain is the default one, reset it.
 	 */
-	if (unlikely(irq_default_domain == domain))
+	if (unlikely(irq_get_default_domain() == domain))
 		irq_set_default_domain(NULL);
 
 	mutex_unlock(&irq_domain_mutex);
@@ -501,10 +495,16 @@ void irq_domain_remove(struct irq_domain *domain)
 	pr_debug("Removed domain %s\n", domain->name);
 	irq_domain_free(domain);
 }
+
+void irq_domain_remove(struct irq_domain *domain)
+{
+	__irq_domain_remove_impl(domain);
+}
 EXPORT_SYMBOL_GPL(irq_domain_remove);
 
-void irq_domain_update_bus_token(struct irq_domain *domain,
-				 enum irq_domain_bus_token bus_token)
+__unsafe static __always_inline void
+__irq_domain_update_bus_token_impl(struct irq_domain *domain,
+				   enum irq_domain_bus_token bus_token)
 {
 	char *name;
 
@@ -533,7 +533,40 @@ void irq_domain_update_bus_token(struct irq_domain *domain,
 
 	mutex_unlock(&irq_domain_mutex);
 }
+
+void irq_domain_update_bus_token(struct irq_domain *domain,
+				 enum irq_domain_bus_token bus_token)
+{
+	__irq_domain_update_bus_token_impl(domain, bus_token);
+}
 EXPORT_SYMBOL_GPL(irq_domain_update_bus_token);
+
+__unsafe static __always_inline struct irq_domain *__safec_nullable
+__irq_domain_create_simple_legacy_impl(struct fwnode_handle *__safec_nullable fwnode,
+				       unsigned int size,
+				       unsigned int first_irq,
+				       irq_hw_number_t first_hwirq,
+				       const struct irq_domain_ops *ops,
+				       void *__safec_nullable host_data,
+				       bool cond_alloc_descs,
+				       bool force_associate)
+{
+	struct irq_domain_info info = {
+		.fwnode		= fwnode,
+		.size		= first_hwirq + size,
+		.hwirq_max	= first_hwirq + size,
+		.hwirq_base	= first_hwirq,
+		.virq_base	= first_irq,
+		.ops		= ops,
+		.host_data	= host_data,
+	};
+	struct irq_domain *domain = __irq_domain_instantiate(&info, cond_alloc_descs,
+							     force_associate);
+
+	if (IS_ERR(domain))
+		return NULL;
+	return domain;
+}
 
 /**
  * irq_domain_create_simple() - Register an irq_domain and optionally map a range of irqs
@@ -553,55 +586,35 @@ EXPORT_SYMBOL_GPL(irq_domain_update_bus_token);
  * irqs get mapped dynamically on the fly. However, if the controller requires
  * static virq assignments (non-DT boot) then it will set that up correctly.
  */
-struct irq_domain *irq_domain_create_simple(struct fwnode_handle *__safec_nullable fwnode,
-					    unsigned int size,
-					    unsigned int first_irq,
-					    const struct irq_domain_ops *ops,
-					    void *__safec_nullable host_data)
+struct irq_domain *__safec_nullable
+irq_domain_create_simple(struct fwnode_handle *__safec_nullable fwnode,
+			 unsigned int size,
+			 unsigned int first_irq,
+			 const struct irq_domain_ops *ops,
+			 void *__safec_nullable host_data)
 {
-	struct irq_domain_info info = {
-		.fwnode		= fwnode,
-		.size		= size,
-		.hwirq_max	= size,
-		.virq_base	= first_irq,
-		.ops		= ops,
-		.host_data	= host_data,
-	};
-	struct irq_domain *domain = __irq_domain_instantiate(&info, true, false);
-
-	return IS_ERR(domain) ? NULL : domain;
+	return __irq_domain_create_simple_legacy_impl(fwnode, size, first_irq, 0,
+						      ops, host_data, true, false);
 }
 EXPORT_SYMBOL_GPL(irq_domain_create_simple);
 
-struct irq_domain *irq_domain_create_legacy(struct fwnode_handle *__safec_nullable fwnode,
-					 unsigned int size,
-					 unsigned int first_irq,
-					 irq_hw_number_t first_hwirq,
-					 const struct irq_domain_ops *ops,
-					 void *__safec_nullable host_data)
+struct irq_domain *__safec_nullable
+irq_domain_create_legacy(struct fwnode_handle *__safec_nullable fwnode,
+			 unsigned int size,
+			 unsigned int first_irq,
+			 irq_hw_number_t first_hwirq,
+			 const struct irq_domain_ops *ops,
+			 void *__safec_nullable host_data)
 {
-	struct irq_domain_info info = {
-		.fwnode		= fwnode,
-		.size		= first_hwirq + size,
-		.hwirq_max	= first_hwirq + size,
-		.hwirq_base	= first_hwirq,
-		.virq_base	= first_irq,
-		.ops		= ops,
-		.host_data	= host_data,
-	};
-	struct irq_domain *domain = __irq_domain_instantiate(&info, false, true);
-
-	return IS_ERR(domain) ? NULL : domain;
+	return __irq_domain_create_simple_legacy_impl(fwnode, size, first_irq,
+						      first_hwirq, ops, host_data,
+						      false, true);
 }
 EXPORT_SYMBOL_GPL(irq_domain_create_legacy);
 
-/**
- * irq_find_matching_fwspec() - Locates a domain for a given fwspec
- * @fwspec: FW specifier for an interrupt
- * @bus_token: domain-specific data
- */
-struct irq_domain *irq_find_matching_fwspec(struct irq_fwspec *fwspec,
-					    enum irq_domain_bus_token bus_token)
+__unsafe static __always_inline struct irq_domain *__safec_nullable
+__irq_find_matching_fwspec_impl(struct irq_fwspec *fwspec,
+				enum irq_domain_bus_token bus_token)
 {
 	struct irq_domain *h, *found = NULL;
 	struct fwnode_handle *fwnode = fwspec->fwnode;
@@ -636,6 +649,18 @@ struct irq_domain *irq_find_matching_fwspec(struct irq_fwspec *fwspec,
 	mutex_unlock(&irq_domain_mutex);
 	return found;
 }
+
+/**
+ * irq_find_matching_fwspec() - Locates a domain for a given fwspec
+ * @fwspec: FW specifier for an interrupt
+ * @bus_token: domain-specific data
+ */
+struct irq_domain *__safec_nullable
+irq_find_matching_fwspec(struct irq_fwspec *fwspec,
+			 enum irq_domain_bus_token bus_token)
+{
+	return __irq_find_matching_fwspec_impl(fwspec, bus_token);
+}
 EXPORT_SYMBOL_GPL(irq_find_matching_fwspec);
 
 /**
@@ -647,7 +672,7 @@ EXPORT_SYMBOL_GPL(irq_find_matching_fwspec);
  * platforms that want to manipulate a few hard coded interrupt numbers that
  * aren't properly represented in the device-tree.
  */
-void irq_set_default_domain(struct irq_domain *domain)
+void irq_set_default_domain(struct irq_domain *__safec_nullable domain)
 {
 	pr_debug("Default domain set to @0x%p\n", domain);
 
@@ -664,9 +689,11 @@ EXPORT_SYMBOL_GPL(irq_set_default_domain);
  * systems that cannot implement a firmware->fwnode mapping (which
  * both DT and ACPI provide).
  */
-struct irq_domain *irq_get_default_domain(void)
+struct irq_domain *__safec_nullable irq_get_default_domain(void)
 {
-	return irq_default_domain;
+	__unsafe {
+		return irq_default_domain;
+	}
 }
 EXPORT_SYMBOL_GPL(irq_get_default_domain);
 
@@ -676,8 +703,8 @@ static bool irq_domain_is_nomap(struct irq_domain *domain)
 	       (domain->flags & IRQ_DOMAIN_FLAG_NO_MAP);
 }
 
-static void irq_domain_clear_mapping(struct irq_domain *domain,
-				     irq_hw_number_t hwirq)
+__unsafe static void irq_domain_clear_mapping(struct irq_domain *domain,
+					      irq_hw_number_t hwirq)
 {
 	lockdep_assert_held(&domain->root->mutex);
 
@@ -690,9 +717,9 @@ static void irq_domain_clear_mapping(struct irq_domain *domain,
 		radix_tree_delete(&domain->revmap_tree, hwirq);
 }
 
-static void irq_domain_set_mapping(struct irq_domain *domain,
-				   irq_hw_number_t hwirq,
-				   struct irq_data *irq_data)
+__unsafe static void irq_domain_set_mapping(struct irq_domain *domain,
+					    irq_hw_number_t hwirq,
+					    struct irq_data *irq_data)
 {
 	/*
 	 * This also makes sure that all domains point to the same root when
@@ -706,12 +733,11 @@ static void irq_domain_set_mapping(struct irq_domain *domain,
 	if (hwirq < domain->revmap_size)
 		rcu_assign_pointer(domain->revmap[hwirq], irq_data);
 	else
-		__unsafe {
-			radix_tree_insert(&domain->revmap_tree, hwirq, irq_data);
-		}
+		radix_tree_insert(&domain->revmap_tree, hwirq, irq_data);
 }
 
-static void irq_domain_disassociate(struct irq_domain *domain, unsigned int irq)
+__unsafe static void irq_domain_disassociate(struct irq_domain *domain,
+					     unsigned int irq)
 {
 	struct irq_data *irq_data = irq_get_irq_data(irq);
 	irq_hw_number_t hwirq;
@@ -748,8 +774,9 @@ static void irq_domain_disassociate(struct irq_domain *domain, unsigned int irq)
 	mutex_unlock(&domain->root->mutex);
 }
 
-static int irq_domain_associate_locked(struct irq_domain *domain, unsigned int virq,
-				       irq_hw_number_t hwirq)
+__unsafe static int irq_domain_associate_locked(struct irq_domain *domain,
+						unsigned int virq,
+						irq_hw_number_t hwirq)
 {
 	struct irq_data *irq_data = irq_get_irq_data(virq);
 	int ret;
@@ -797,9 +824,13 @@ int irq_domain_associate(struct irq_domain *domain, unsigned int virq,
 {
 	int ret;
 
-	mutex_lock(&domain->root->mutex);
+	__unsafe {
+		mutex_lock(&domain->root->mutex);
+	}
 	ret = irq_domain_associate_locked(domain, virq, hwirq);
-	mutex_unlock(&domain->root->mutex);
+	__unsafe {
+		mutex_unlock(&domain->root->mutex);
+	}
 
 	return ret;
 }
@@ -840,13 +871,14 @@ EXPORT_SYMBOL_GPL(irq_domain_associate_many);
  * or radix tree to store the mapping, but the irq controller can optimize
  * the revmap path by using the hwirq directly.
  */
-unsigned int irq_create_direct_mapping(struct irq_domain *domain)
+__unsafe static __always_inline unsigned int
+__irq_create_direct_mapping_impl(struct irq_domain *domain)
 {
 	struct device_node *of_node;
 	unsigned int virq;
 
 	if (domain == NULL)
-		domain = irq_default_domain;
+		domain = irq_get_default_domain();
 
 	of_node = irq_domain_get_of_node(domain);
 	virq = irq_alloc_desc_from(1, of_node_to_nid(of_node));
@@ -868,6 +900,11 @@ unsigned int irq_create_direct_mapping(struct irq_domain *domain)
 	}
 
 	return virq;
+}
+
+unsigned int irq_create_direct_mapping(struct irq_domain *domain)
+{
+	return __irq_create_direct_mapping_impl(domain);
 }
 EXPORT_SYMBOL_GPL(irq_create_direct_mapping);
 #endif
@@ -911,15 +948,16 @@ static unsigned int irq_create_mapping_affinity_locked(struct irq_domain *domain
  * If the sense/trigger is to be specified, set_irq_type() should be called
  * on the number returned from that call.
  */
-unsigned int irq_create_mapping_affinity(struct irq_domain *domain,
-					 irq_hw_number_t hwirq,
-					 const struct irq_affinity_desc *affinity)
+__unsafe static __always_inline unsigned int
+__irq_create_mapping_affinity_impl(struct irq_domain *domain,
+				   irq_hw_number_t hwirq,
+				   const struct irq_affinity_desc *__safec_nullable affinity)
 {
 	int virq;
 
 	/* Look for default domain if necessary */
 	if (domain == NULL)
-		domain = irq_default_domain;
+		domain = irq_get_default_domain();
 	if (domain == NULL) {
 		WARN(1, "%s(, %lx) called with NULL domain\n",
 		     (const char *__safec_null_terminated)__func__, hwirq);
@@ -941,6 +979,13 @@ out:
 
 	return virq;
 }
+
+unsigned int irq_create_mapping_affinity(struct irq_domain *domain,
+					 irq_hw_number_t hwirq,
+					 const struct irq_affinity_desc *__safec_nullable affinity)
+{
+	return __irq_create_mapping_affinity_impl(domain, hwirq, affinity);
+}
 EXPORT_SYMBOL_GPL(irq_create_mapping_affinity);
 
 static int irq_domain_translate(struct irq_domain *d,
@@ -948,15 +993,16 @@ static int irq_domain_translate(struct irq_domain *d,
 				irq_hw_number_t *hwirq, unsigned int *type)
 {
 #ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
-	if (d->ops->translate)
-		return d->ops->translate(d, fwspec, hwirq, type);
+	__unsafe {
+		if (d->ops->translate)
+			return d->ops->translate(d, fwspec, hwirq, type);
+	}
 #endif
-	if (d->ops->xlate) {
-		__unsafe {
+	__unsafe {
+		if (d->ops->xlate)
 			return d->ops->xlate(d, to_of_node(fwspec->fwnode),
 					     fwspec->param, fwspec->param_count,
 					     hwirq, type);
-		}
 	}
 
 	/* If domain has no translation, then we assume interrupt line */
@@ -978,7 +1024,8 @@ void of_phandle_args_to_fwspec(struct device_node *__safec_nullable np,
 }
 EXPORT_SYMBOL_GPL(of_phandle_args_to_fwspec);
 
-static struct irq_domain *fwspec_to_domain(struct irq_fwspec *fwspec)
+__unsafe static struct irq_domain *__safec_nullable
+fwspec_to_domain(struct irq_fwspec *fwspec)
 {
 	struct irq_domain *domain;
 
@@ -987,14 +1034,15 @@ static struct irq_domain *fwspec_to_domain(struct irq_fwspec *fwspec)
 		if (!domain)
 			domain = irq_find_matching_fwspec(fwspec, DOMAIN_BUS_ANY);
 	} else {
-		domain = irq_default_domain;
+		domain = irq_get_default_domain();
 	}
 
 	return domain;
 }
 
-#ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
-int irq_populate_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info)
+__unsafe static __always_inline int
+__irq_populate_fwspec_info_impl(struct irq_fwspec *fwspec,
+				struct irq_fwspec_info *info)
 {
 	struct irq_domain *domain = fwspec_to_domain(fwspec);
 
@@ -1005,9 +1053,16 @@ int irq_populate_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *
 
 	return domain->ops->get_fwspec_info(fwspec, info);
 }
+
+#ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
+int irq_populate_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info)
+{
+	return __irq_populate_fwspec_info_impl(fwspec, info);
+}
 #endif
 
-unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
+__unsafe static __always_inline unsigned int
+__irq_create_fwspec_mapping_impl(struct irq_fwspec *fwspec)
 {
 	unsigned int type = IRQ_TYPE_NONE;
 	struct irq_domain *domain;
@@ -1075,10 +1130,8 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 			virq = msi_device_domain_alloc_wired(domain, hwirq, type);
 			mutex_lock(&domain->root->mutex);
 		} else {
-			__unsafe {
-				virq = irq_domain_alloc_irqs_locked(domain, -1, 1, NUMA_NO_NODE,
-								    fwspec, false, NULL);
-			}
+			virq = irq_domain_alloc_irqs_locked(domain, -1, 1, NUMA_NO_NODE,
+							    fwspec, false, NULL);
 		}
 		if (virq <= 0) {
 			virq = 0;
@@ -1105,24 +1158,27 @@ out:
 
 	return virq;
 }
+
+unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
+{
+	return __irq_create_fwspec_mapping_impl(fwspec);
+}
 EXPORT_SYMBOL_GPL(irq_create_fwspec_mapping);
 
 unsigned int irq_create_of_mapping(struct of_phandle_args *irq_data)
 {
 	struct irq_fwspec fwspec;
 
-	of_phandle_args_to_fwspec(irq_data->np, irq_data->args,
-				  irq_data->args_count, &fwspec);
+	__unsafe {
+		of_phandle_args_to_fwspec(irq_data->np, irq_data->args,
+					  irq_data->args_count, &fwspec);
+	}
 
 	return irq_create_fwspec_mapping(&fwspec);
 }
 EXPORT_SYMBOL_GPL(irq_create_of_mapping);
 
-/**
- * irq_dispose_mapping() - Unmap an interrupt
- * @virq: linux irq number of the interrupt to unmap
- */
-void irq_dispose_mapping(unsigned int virq)
+__unsafe static __always_inline void __irq_dispose_mapping_impl(unsigned int virq)
 {
 	struct irq_data *irq_data;
 	struct irq_domain *domain;
@@ -1142,27 +1198,28 @@ void irq_dispose_mapping(unsigned int virq)
 		irq_free_desc(virq);
 	}
 }
-EXPORT_SYMBOL_GPL(irq_dispose_mapping);
 
 /**
- * __irq_resolve_mapping() - Find a linux irq from a hw irq number.
- * @domain: domain owning this hardware interrupt
- * @hwirq: hardware irq number in that domain space
- * @irq: optional pointer to return the Linux irq if required
- *
- * Returns the interrupt descriptor.
+ * irq_dispose_mapping() - Unmap an interrupt
+ * @virq: linux irq number of the interrupt to unmap
  */
-struct irq_desc *__safec_nullable
-__irq_resolve_mapping(struct irq_domain *domain,
-		      irq_hw_number_t hwirq,
-		      unsigned int *__safec_nullable irq)
+void irq_dispose_mapping(unsigned int virq)
+{
+	__irq_dispose_mapping_impl(virq);
+}
+EXPORT_SYMBOL_GPL(irq_dispose_mapping);
+
+__unsafe static __always_inline struct irq_desc *__safec_nullable
+__irq_resolve_mapping_impl(struct irq_domain *domain,
+			   irq_hw_number_t hwirq,
+			   unsigned int *__safec_nullable irq)
 {
 	struct irq_desc *__safec_nullable desc = NULL;
 	struct irq_data *__single __safec_nullable data;
 
 	/* Look for default domain if necessary */
 	if (domain == NULL)
-		domain = irq_default_domain;
+		domain = irq_get_default_domain();
 	if (domain == NULL)
 		return desc;
 
@@ -1193,6 +1250,22 @@ __irq_resolve_mapping(struct irq_domain *domain,
 
 	rcu_read_unlock();
 	return desc;
+}
+
+/**
+ * __irq_resolve_mapping() - Find a linux irq from a hw irq number.
+ * @domain: domain owning this hardware interrupt
+ * @hwirq: hardware irq number in that domain space
+ * @irq: optional pointer to return the Linux irq if required
+ *
+ * Returns the interrupt descriptor.
+ */
+struct irq_desc *__safec_nullable
+__irq_resolve_mapping(struct irq_domain *domain,
+		      irq_hw_number_t hwirq,
+		      unsigned int *__safec_nullable irq)
+{
+	return __irq_resolve_mapping_impl(domain, hwirq, irq);
 }
 EXPORT_SYMBOL_GPL(__irq_resolve_mapping);
 
@@ -1233,19 +1306,30 @@ EXPORT_SYMBOL_GPL(irq_domain_xlate_onecell);
  * bindings where the cell values map directly to the hwirq number
  * and linux irq flags.
  */
+__unsafe static __always_inline int
+__irq_domain_xlate_fwspec(struct irq_domain *d, struct device_node *ctrlr,
+			  const u32 *intspec, unsigned int intsize,
+			  irq_hw_number_t *out_hwirq, unsigned int *out_type,
+			  bool three)
+{
+	struct irq_fwspec fwspec;
+
+	of_phandle_args_to_fwspec(ctrlr,
+		__unsafe_forge_bidi_indexable(const u32 *, intspec,
+					      (size_t)intsize * sizeof(*intspec)),
+		intsize, &fwspec);
+
+	if (three)
+		return irq_domain_translate_twothreecell(d, &fwspec, out_hwirq, out_type);
+	return irq_domain_translate_twocell(d, &fwspec, out_hwirq, out_type);
+}
+
 int irq_domain_xlate_twocell(struct irq_domain *d, struct device_node *ctrlr,
 			const u32 *intspec, unsigned int intsize,
 			irq_hw_number_t *out_hwirq, unsigned int *out_type)
 {
-	struct irq_fwspec fwspec;
-
-	__unsafe {
-		of_phandle_args_to_fwspec(ctrlr,
-			__unsafe_forge_bidi_indexable(const u32 *, intspec,
-						      (size_t)intsize * sizeof(*intspec)),
-			intsize, &fwspec);
-	}
-	return irq_domain_translate_twocell(d, &fwspec, out_hwirq, out_type);
+	return __irq_domain_xlate_fwspec(d, ctrlr, intspec, intsize,
+					 out_hwirq, out_type, false);
 }
 EXPORT_SYMBOL_GPL(irq_domain_xlate_twocell);
 
@@ -1266,18 +1350,20 @@ int irq_domain_xlate_twothreecell(struct irq_domain *d, struct device_node *ctrl
 				  const u32 *intspec, unsigned int intsize,
 				  irq_hw_number_t *out_hwirq, unsigned int *out_type)
 {
-	struct irq_fwspec fwspec;
-
-	__unsafe {
-		of_phandle_args_to_fwspec(ctrlr,
-			__unsafe_forge_bidi_indexable(const u32 *, intspec,
-						      (size_t)intsize * sizeof(*intspec)),
-			intsize, &fwspec);
-	}
-
-	return irq_domain_translate_twothreecell(d, &fwspec, out_hwirq, out_type);
+	return __irq_domain_xlate_fwspec(d, ctrlr, intspec, intsize,
+					 out_hwirq, out_type, true);
 }
 EXPORT_SYMBOL_GPL(irq_domain_xlate_twothreecell);
+
+__unsafe static __always_inline unsigned int
+__irq_domain_intspec_sense(const u32 *intspec, unsigned int intsize)
+{
+	const u32 *__safec_bidi_indexable spec =
+		__unsafe_forge_bidi_indexable(const u32 *, intspec,
+					      intsize * sizeof(u32));
+
+	return spec[1] & IRQ_TYPE_SENSE_MASK;
+}
 
 /**
  * irq_domain_xlate_onetwocell() - Generic xlate for one or two cell bindings
@@ -1304,21 +1390,10 @@ int irq_domain_xlate_onetwocell(struct irq_domain *d,
 	if (WARN_ON(intsize < 1))
 		return -EINVAL;
 	*out_hwirq = intspec[0];
-	if (intsize > 1) {
-#ifdef __SAFE_C__
-		__unsafe {
-			const u32 *__bidi_indexable spec =
-				__unsafe_forge_bidi_indexable(const u32 *,
-					intspec, intsize * sizeof(u32));
-
-			*out_type = spec[1] & IRQ_TYPE_SENSE_MASK;
-		}
-#else
-		*out_type = intspec[1] & IRQ_TYPE_SENSE_MASK;
-#endif
-	} else {
+	if (intsize > 1)
+		*out_type = __irq_domain_intspec_sense(intspec, intsize);
+	else
 		*out_type = IRQ_TYPE_NONE;
-	}
 	return 0;
 }
 EXPORT_SYMBOL_GPL(irq_domain_xlate_onetwocell);
@@ -1441,7 +1516,7 @@ void irq_domain_reset_irq_data(struct irq_data *irq_data)
 EXPORT_SYMBOL_GPL(irq_domain_reset_irq_data);
 
 #ifdef	CONFIG_IRQ_DOMAIN_HIERARCHY
-static void irq_domain_insert_irq(int virq)
+__unsafe static void irq_domain_insert_irq(int virq)
 {
 	struct irq_data *data;
 
@@ -1457,7 +1532,7 @@ static void irq_domain_insert_irq(int virq)
 	irq_clear_status_flags(virq, IRQ_NOREQUEST);
 }
 
-static void irq_domain_remove_irq(int virq)
+__unsafe static void irq_domain_remove_irq(int virq)
 {
 	struct irq_data *data;
 
@@ -1477,8 +1552,8 @@ static void irq_domain_remove_irq(int virq)
 	}
 }
 
-static struct irq_data *irq_domain_insert_irq_data(struct irq_domain *domain,
-						   struct irq_data *child)
+__unsafe static struct irq_data *irq_domain_insert_irq_data(struct irq_domain *domain,
+							    struct irq_data *child)
 {
 	struct irq_data *irq_data;
 
@@ -1494,7 +1569,7 @@ static struct irq_data *irq_domain_insert_irq_data(struct irq_domain *domain,
 	return irq_data;
 }
 
-static void __irq_domain_free_hierarchy(struct irq_data *irq_data)
+__unsafe static void __irq_domain_free_hierarchy(struct irq_data *irq_data)
 {
 	struct irq_data *tmp;
 
@@ -1505,7 +1580,7 @@ static void __irq_domain_free_hierarchy(struct irq_data *irq_data)
 	}
 }
 
-static void irq_domain_free_irq_data(unsigned int virq, unsigned int nr_irqs)
+__unsafe static void irq_domain_free_irq_data(unsigned int virq, unsigned int nr_irqs)
 {
 	struct irq_data *irq_data, *tmp;
 	int i;
@@ -1544,12 +1619,12 @@ int irq_domain_disconnect_hierarchy(struct irq_domain *domain,
 	if (!irqd)
 		return -EINVAL;
 
-	irqd->chip = irq_chip_err_ptr(-ENOTCONN);
+	irq_data_set_err_chip(irqd, -ENOTCONN);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(irq_domain_disconnect_hierarchy);
 
-static int irq_domain_trim_hierarchy(unsigned int virq)
+__unsafe static int irq_domain_trim_hierarchy(unsigned int virq)
 {
 	struct irq_data *tail, *irqd, *irq_data;
 
@@ -1599,8 +1674,9 @@ static int irq_domain_trim_hierarchy(unsigned int virq)
 	return 0;
 }
 
-static int irq_domain_alloc_irq_data(struct irq_domain *domain,
-				     unsigned int virq, unsigned int nr_irqs)
+__unsafe static int irq_domain_alloc_irq_data(struct irq_domain *domain,
+					      unsigned int virq,
+					      unsigned int nr_irqs)
 {
 	struct irq_data *irq_data;
 	struct irq_domain *parent;
@@ -1627,13 +1703,8 @@ static int irq_domain_alloc_irq_data(struct irq_domain *domain,
 	return 0;
 }
 
-/**
- * irq_domain_get_irq_data - Get irq_data associated with @virq and @domain
- * @domain:	domain to match
- * @virq:	IRQ number to get irq_data
- */
-struct irq_data *irq_domain_get_irq_data(struct irq_domain *domain,
-					 unsigned int virq)
+__unsafe static __always_inline struct irq_data *__safec_nullable
+__irq_domain_get_irq_data_impl(struct irq_domain *domain, unsigned int virq)
 {
 	struct irq_data *irq_data;
 
@@ -1643,6 +1714,17 @@ struct irq_data *irq_domain_get_irq_data(struct irq_domain *domain,
 			return irq_data;
 
 	return NULL;
+}
+
+/**
+ * irq_domain_get_irq_data - Get irq_data associated with @virq and @domain
+ * @domain:	domain to match
+ * @virq:	IRQ number to get irq_data
+ */
+struct irq_data *__safec_nullable
+irq_domain_get_irq_data(struct irq_domain *domain, unsigned int virq)
+{
+	return __irq_domain_get_irq_data_impl(domain, virq);
 }
 EXPORT_SYMBOL_GPL(irq_domain_get_irq_data);
 
@@ -1657,7 +1739,7 @@ EXPORT_SYMBOL_GPL(irq_domain_get_irq_data);
 int irq_domain_set_hwirq_and_chip(struct irq_domain *domain, unsigned int virq,
 				  irq_hw_number_t hwirq,
 				  const struct irq_chip *chip,
-				  void *chip_data)
+				  void *__safec_nullable chip_data)
 {
 	struct irq_data *irq_data = irq_domain_get_irq_data(domain, virq);
 
@@ -1686,8 +1768,9 @@ EXPORT_SYMBOL_GPL(irq_domain_set_hwirq_and_chip);
  */
 void irq_domain_set_info(struct irq_domain *domain, unsigned int virq,
 			 irq_hw_number_t hwirq, const struct irq_chip *chip,
-			 void *chip_data, irq_flow_handler_t handler,
-			 void *handler_data, const char *handler_name)
+			 void *__safec_nullable chip_data, irq_flow_handler_t handler,
+			 void *__safec_nullable handler_data,
+			 const char *__safec_nullable handler_name)
 {
 	irq_domain_set_hwirq_and_chip(domain, virq, hwirq, chip, chip_data);
 	__irq_set_handler(virq, handler, 0, handler_name);
@@ -1741,24 +1824,31 @@ static void irq_domain_free_irqs_hierarchy(struct irq_domain *domain,
 {
 	unsigned int i;
 
-	if (!domain->ops->free)
-		return;
+	__unsafe {
+		if (!domain->ops->free)
+			return;
+	}
 
 	for (i = 0; i < nr_irqs; i++) {
 		if (irq_domain_get_irq_data(domain, irq_base + i))
-			domain->ops->free(domain, irq_base + i, 1);
+			__unsafe {
+				domain->ops->free(domain, irq_base + i, 1);
+			}
 	}
 }
 
-static int irq_domain_alloc_irqs_hierarchy(struct irq_domain *domain, unsigned int irq_base,
+static int irq_domain_alloc_irqs_hierarchy(struct irq_domain *domain,
+					   unsigned int irq_base,
 					   unsigned int nr_irqs, void *arg)
 {
-	if (!domain->ops->alloc) {
-		pr_debug("domain->ops->alloc() is NULL\n");
-		return -ENOSYS;
-	}
+	__unsafe {
+		if (!domain->ops->alloc) {
+			pr_debug("domain->ops->alloc() is NULL\n");
+			return -ENOSYS;
+		}
 
-	return domain->ops->alloc(domain, irq_base, nr_irqs, arg);
+		return domain->ops->alloc(domain, irq_base, nr_irqs, arg);
+	}
 }
 
 static int irq_domain_alloc_irqs_locked(struct irq_domain *domain, int irq_base,
@@ -1832,15 +1922,16 @@ out_free_desc:
  * resources. In this way, it's easier to rollback when failing to
  * allocate resources.
  */
-int __irq_domain_alloc_irqs(struct irq_domain *domain, int irq_base,
-			    unsigned int nr_irqs, int node, void *arg,
-			    bool realloc,
-			    const struct irq_affinity_desc *__safec_nullable affinity)
+__unsafe static __always_inline int
+__irq_domain_alloc_irqs_impl(struct irq_domain *domain, int irq_base,
+			     unsigned int nr_irqs, int node, void *arg,
+			     bool realloc,
+			     const struct irq_affinity_desc *__safec_nullable affinity)
 {
 	int ret;
 
 	if (domain == NULL) {
-		domain = irq_default_domain;
+		domain = irq_get_default_domain();
 		if (!domain) {
 			WARN(1, "domain is NULL; cannot allocate IRQ\n");
 			return -EINVAL;
@@ -1854,10 +1945,19 @@ int __irq_domain_alloc_irqs(struct irq_domain *domain, int irq_base,
 
 	return ret;
 }
+
+int __irq_domain_alloc_irqs(struct irq_domain *domain, int irq_base,
+			    unsigned int nr_irqs, int node, void *arg,
+			    bool realloc,
+			    const struct irq_affinity_desc *__safec_nullable affinity)
+{
+	return __irq_domain_alloc_irqs_impl(domain, irq_base, nr_irqs, node,
+					    arg, realloc, affinity);
+}
 EXPORT_SYMBOL_GPL(__irq_domain_alloc_irqs);
 
 /* The irq_data was moved, fix the revmap to refer to the new location */
-static void irq_domain_fix_revmap(struct irq_data *d)
+__unsafe static void irq_domain_fix_revmap(struct irq_data *d)
 {
 	struct irq_domain *domain = d->domain;
 	void __rcu **slot;
@@ -1877,9 +1977,7 @@ static void irq_domain_fix_revmap(struct irq_data *d)
 	} else {
 		slot = radix_tree_lookup_slot(&domain->revmap_tree, d->hwirq);
 		if (slot)
-			__unsafe {
-				radix_tree_replace_slot(&domain->revmap_tree, slot, d);
-			}
+			radix_tree_replace_slot(&domain->revmap_tree, slot, d);
 	}
 }
 
@@ -1894,7 +1992,8 @@ static void irq_domain_fix_revmap(struct irq_data *d)
  * head of the processing chain.  Must be called before request_irq()
  * has been called.
  */
-int irq_domain_push_irq(struct irq_domain *domain, int virq, void *arg)
+__unsafe static __always_inline int
+__irq_domain_push_irq_impl(struct irq_domain *domain, int virq, void *arg)
 {
 	struct irq_data *irq_data = irq_get_irq_data(virq);
 	struct irq_data *parent_irq_data;
@@ -1936,9 +2035,7 @@ int irq_domain_push_irq(struct irq_domain *domain, int virq, void *arg)
 	mutex_lock(&domain->root->mutex);
 
 	/* Copy the original irq_data. */
-	__unsafe {
-		*parent_irq_data = *irq_data;
-	}
+	*parent_irq_data = *irq_data;
 
 	/*
 	 * Overwrite the irq_data, which is embedded in struct irq_desc, with
@@ -1955,9 +2052,7 @@ int irq_domain_push_irq(struct irq_domain *domain, int virq, void *arg)
 	rv = irq_domain_alloc_irqs_hierarchy(domain, virq, 1, arg);
 	if (rv) {
 		/* Restore the original irq_data. */
-		__unsafe {
-			*irq_data = *parent_irq_data;
-		}
+		*irq_data = *parent_irq_data;
 		kfree(parent_irq_data);
 		goto error;
 	}
@@ -1969,6 +2064,11 @@ error:
 
 	return rv;
 }
+
+int irq_domain_push_irq(struct irq_domain *domain, int virq, void *arg)
+{
+	return __irq_domain_push_irq_impl(domain, virq, arg);
+}
 EXPORT_SYMBOL_GPL(irq_domain_push_irq);
 
 /**
@@ -1979,7 +2079,8 @@ EXPORT_SYMBOL_GPL(irq_domain_push_irq);
  * Undo the effects of a call to irq_domain_push_irq().  Must be
  * called either before request_irq() or after free_irq().
  */
-int irq_domain_pop_irq(struct irq_domain *domain, int virq)
+__unsafe static __always_inline int
+__irq_domain_pop_irq_impl(struct irq_domain *domain, int virq)
 {
 	struct irq_data *irq_data = irq_get_irq_data(virq);
 	struct irq_data *parent_irq_data;
@@ -2030,9 +2131,7 @@ int irq_domain_pop_irq(struct irq_domain *domain, int virq)
 	irq_domain_free_irqs_hierarchy(domain, virq, 1);
 
 	/* Restore the original irq_data. */
-	__unsafe {
-		*irq_data = *parent_irq_data;
-	}
+	*irq_data = *parent_irq_data;
 
 	irq_domain_fix_revmap(irq_data);
 
@@ -2042,6 +2141,11 @@ int irq_domain_pop_irq(struct irq_domain *domain, int virq)
 
 	return 0;
 }
+
+int irq_domain_pop_irq(struct irq_domain *domain, int virq)
+{
+	return __irq_domain_pop_irq_impl(domain, virq);
+}
 EXPORT_SYMBOL_GPL(irq_domain_pop_irq);
 
 /**
@@ -2049,7 +2153,8 @@ EXPORT_SYMBOL_GPL(irq_domain_pop_irq);
  * @virq:	base IRQ number
  * @nr_irqs:	number of IRQs to free
  */
-void irq_domain_free_irqs(unsigned int virq, unsigned int nr_irqs)
+__unsafe static __always_inline void
+__irq_domain_free_irqs_impl(unsigned int virq, unsigned int nr_irqs)
 {
 	struct irq_data *data = irq_get_irq_data(virq);
 	struct irq_domain *domain;
@@ -2073,6 +2178,11 @@ void irq_domain_free_irqs(unsigned int virq, unsigned int nr_irqs)
 	irq_domain_free_irq_data(virq, nr_irqs);
 	irq_free_descs(virq, nr_irqs);
 }
+
+void irq_domain_free_irqs(unsigned int virq, unsigned int nr_irqs)
+{
+	__irq_domain_free_irqs_impl(virq, nr_irqs);
+}
 EXPORT_SYMBOL_GPL(irq_domain_free_irqs);
 
 static void irq_domain_free_one_irq(struct irq_domain *domain, unsigned int virq)
@@ -2094,11 +2204,15 @@ int irq_domain_alloc_irqs_parent(struct irq_domain *domain,
 				 unsigned int irq_base, unsigned int nr_irqs,
 				 void *arg)
 {
-	if (!domain->parent)
+	struct irq_domain *parent;
+
+	__unsafe {
+		parent = domain->parent;
+	}
+	if (!parent)
 		return -ENOSYS;
 
-	return irq_domain_alloc_irqs_hierarchy(domain->parent, irq_base,
-					       nr_irqs, arg);
+	return irq_domain_alloc_irqs_hierarchy(parent, irq_base, nr_irqs, arg);
 }
 EXPORT_SYMBOL_GPL(irq_domain_alloc_irqs_parent);
 
@@ -2111,22 +2225,29 @@ EXPORT_SYMBOL_GPL(irq_domain_alloc_irqs_parent);
 void irq_domain_free_irqs_parent(struct irq_domain *domain,
 				 unsigned int irq_base, unsigned int nr_irqs)
 {
-	if (!domain->parent)
+	struct irq_domain *parent;
+
+	__unsafe {
+		parent = domain->parent;
+	}
+	if (!parent)
 		return;
 
-	irq_domain_free_irqs_hierarchy(domain->parent, irq_base, nr_irqs);
+	irq_domain_free_irqs_hierarchy(parent, irq_base, nr_irqs);
 }
 EXPORT_SYMBOL_GPL(irq_domain_free_irqs_parent);
 
 static void __irq_domain_deactivate_irq(struct irq_data *irq_data)
 {
 	if (irq_data->domain) {
-		struct irq_domain *domain = irq_data->domain;
+		__unsafe {
+			struct irq_domain *domain = irq_data->domain;
 
-		if (domain->ops->deactivate)
-			domain->ops->deactivate(domain, irq_data);
-		if (irq_data->parent_data)
-			__irq_domain_deactivate_irq(irq_data->parent_data);
+			if (domain->ops->deactivate)
+				domain->ops->deactivate(domain, irq_data);
+			if (irq_data->parent_data)
+				__irq_domain_deactivate_irq(irq_data->parent_data);
+		}
 	}
 }
 
@@ -2135,16 +2256,18 @@ static int __irq_domain_activate_irq(struct irq_data *irqd, bool reserve)
 	int ret = 0;
 
 	if (irqd->domain) {
-		struct irq_domain *domain = irqd->domain;
+		__unsafe {
+			struct irq_domain *domain = irqd->domain;
 
-		if (irqd->parent_data)
-			ret = __irq_domain_activate_irq(irqd->parent_data,
-							reserve);
-		if (!ret && domain->ops->activate) {
-			ret = domain->ops->activate(domain, irqd, reserve);
-			/* Rollback in case of error */
-			if (ret && irqd->parent_data)
-				__irq_domain_deactivate_irq(irqd->parent_data);
+			if (irqd->parent_data)
+				ret = __irq_domain_activate_irq(irqd->parent_data,
+								reserve);
+			if (!ret && domain->ops->activate) {
+				ret = domain->ops->activate(domain, irqd, reserve);
+				/* Rollback in case of error */
+				if (ret && irqd->parent_data)
+					__irq_domain_deactivate_irq(irqd->parent_data);
+			}
 		}
 	}
 	return ret;
@@ -2189,21 +2312,30 @@ void irq_domain_deactivate_irq(struct irq_data *irq_data)
 static void irq_domain_check_hierarchy(struct irq_domain *domain)
 {
 	/* Hierarchy irq_domains must implement callback alloc() */
-	if (domain->ops->alloc)
-		domain->flags |= IRQ_DOMAIN_FLAG_HIERARCHY;
+	__unsafe {
+		if (domain->ops->alloc)
+			domain->flags |= IRQ_DOMAIN_FLAG_HIERARCHY;
+	}
 }
 #else	/* CONFIG_IRQ_DOMAIN_HIERARCHY */
+__unsafe static __always_inline struct irq_data *__safec_nullable
+__irq_domain_get_irq_data_else_impl(struct irq_domain *domain,
+				    unsigned int virq)
+{
+	struct irq_data *irq_data = irq_get_irq_data(virq);
+
+	return (irq_data && irq_data->domain == domain) ? irq_data : NULL;
+}
+
 /*
  * irq_domain_get_irq_data - Get irq_data associated with @virq and @domain
  * @domain:	domain to match
  * @virq:	IRQ number to get irq_data
  */
-struct irq_data *irq_domain_get_irq_data(struct irq_domain *domain,
-					 unsigned int virq)
+struct irq_data *__safec_nullable
+irq_domain_get_irq_data(struct irq_domain *domain, unsigned int virq)
 {
-	struct irq_data *irq_data = irq_get_irq_data(virq);
-
-	return (irq_data && irq_data->domain == domain) ? irq_data : NULL;
+	return __irq_domain_get_irq_data_else_impl(domain, virq);
 }
 EXPORT_SYMBOL_GPL(irq_domain_get_irq_data);
 
@@ -2220,8 +2352,10 @@ EXPORT_SYMBOL_GPL(irq_domain_get_irq_data);
  */
 void irq_domain_set_info(struct irq_domain *domain, unsigned int virq,
 			 irq_hw_number_t hwirq, const struct irq_chip *chip,
-			 void *chip_data, irq_flow_handler_t handler,
-			 void *handler_data, const char *handler_name)
+			 void *__safec_nullable chip_data,
+			 irq_flow_handler_t handler,
+			 void *__safec_nullable handler_data,
+			 const char *__safec_nullable handler_name)
 {
 	irq_set_chip_and_handler_name(virq, chip, handler, handler_name);
 	irq_set_chip_data(virq, chip_data);

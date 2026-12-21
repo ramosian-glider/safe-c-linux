@@ -6,3 +6,12 @@ obj-$(CONFIG_PERF_EVENTS_INTEL_UNCORE)	+= intel-uncore.o
 intel-uncore-objs			:= uncore.o uncore_nhmex.o uncore_snb.o uncore_snbep.o uncore_discovery.o
 obj-$(CONFIG_PERF_EVENTS_INTEL_CSTATE)	+= intel-cstate.o
 intel-cstate-objs			:= cstate.o
+
+SAFEC_OWNERSHIP_bts.o := y
+SAFEC_OWNERSHIP_core.o := y
+SAFEC_OWNERSHIP_ds.o := y
+SAFEC_OWNERSHIP_knc.o := y
+SAFEC_OWNERSHIP_lbr.o := y
+SAFEC_OWNERSHIP_p4.o := y
+SAFEC_OWNERSHIP_p6.o := y
+SAFEC_OWNERSHIP_pt.o := y

@@ -14,20 +14,20 @@ struct netns_sctp {
 	DEFINE_SNMP_STAT(struct sctp_mib, sctp_statistics);
 
 #ifdef CONFIG_PROC_FS
-	struct proc_dir_entry *proc_net_sctp;
+	struct proc_dir_entry *_Unchecked proc_net_sctp;
 #endif
 #ifdef CONFIG_SYSCTL
-	struct ctl_table_header *sysctl_header;
+	struct ctl_table_header *_Unchecked sysctl_header;
 #endif
 	/* This is the global socket data structure used for responding to
 	 * the Out-of-the-blue (OOTB) packets.  A control sock will be created
 	 * for this socket at the initialization time.
 	 */
-	struct sock *ctl_sock;
+	struct sock *_Unchecked ctl_sock;
 
 	/* UDP tunneling listening sock. */
-	struct sock *udp4_sock;
-	struct sock *udp6_sock;
+	struct sock *_Unchecked udp4_sock;
+	struct sock *_Unchecked udp6_sock;
 	/* UDP tunneling listening port. */
 	int udp_port;
 	/* UDP tunneling remote encap port. */

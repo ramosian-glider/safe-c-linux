@@ -30,7 +30,7 @@ EXPORT_SYMBOL_GPL(alternatives_patched);
 #define DA_ENDBR	0x08
 #define DA_SMP		0x10
 
-static unsigned int debug_alternative;
+__unsafe static unsigned int debug_alternative;
 
 static int __init debug_alt(char *__safec_nullable str)
 {
@@ -711,8 +711,8 @@ static inline u8 * repl_va(struct alt_instr *alt)
 }
 
 struct patch_site {
-	u8 *instr;
-	struct alt_instr *__safec_nullable alt;
+	u8 *_Unchecked instr;
+	struct alt_instr *_Unchecked __safec_nullable alt;
 	u8 buff[MAX_PATCH_LEN];
 	u8 len;
 };
@@ -722,7 +722,11 @@ analyze_patch_site(struct patch_site *ps,
 		   struct alt_instr *__safec_counted_by(nr) table,
 		   size_t idx, size_t nr)
 {
-	ps->instr = instr_va(&table[idx]);
+	u8 *instr = instr_va(&table[idx]);
+
+	__unsafe {
+		ps->instr = instr;
+	}
 
 	/*
 	 * In case of nested ALTERNATIVE()s the outer alternative might add
@@ -731,7 +735,7 @@ analyze_patch_site(struct patch_site *ps,
 	 * consecutive entries).
 	 * Find the last alt_instr eligible for patching at the site.
 	 */
-	for (; idx < nr && instr_va(&table[idx]) == ps->instr; idx++) {
+	for (; idx < nr && instr_va(&table[idx]) == instr; idx++) {
 		struct alt_instr *alt = &table[idx];
 
 		ps->len = max(ps->len, alt->instrlen);
@@ -743,8 +747,11 @@ analyze_patch_site(struct patch_site *ps,
 		 * - feature not present but ALT_FLAG_NOT is set to mean,
 		 *   patch if feature is *NOT* present.
 		 */
-		if (!boot_cpu_has(alt->cpuid) != !(alt->flags & ALT_FLAG_NOT))
-			ps->alt = alt;
+		if (!boot_cpu_has(alt->cpuid) != !(alt->flags & ALT_FLAG_NOT)) {
+			__unsafe {
+				ps->alt = alt;
+			}
+		}
 	}
 
 	BUG_ON(ps->len > sizeof(ps->buff));
@@ -754,9 +761,15 @@ analyze_patch_site(struct patch_site *ps,
 
 static void __init_or_module prep_patch_site(struct patch_site *ps)
 {
-	struct alt_instr *__safec_nullable alt = ps->alt;
+	struct alt_instr *__safec_nullable alt;
+	u8 *instr;
 	u8 buff_sz;
 	u8 *repl;
+
+	__unsafe {
+		alt = ps->alt;
+		instr = ps->instr;
+	}
 
 	if (!alt) {
 		/* Nothing to patch, use original instruction. */
@@ -766,12 +779,12 @@ static void __init_or_module prep_patch_site(struct patch_site *ps)
 
 			__unsafe {
 				instr_bytes = __unsafe_forge_bidi_indexable(const u8 *,
-									    ps->instr,
+									    instr,
 									    ps->len);
 			}
 			memcpy(ps->buff, instr_bytes, ps->len);
 #else
-			memcpy(ps->buff, ps->instr, ps->len);
+			memcpy(ps->buff, instr, ps->len);
 #endif
 		}
 		return;
@@ -780,7 +793,7 @@ static void __init_or_module prep_patch_site(struct patch_site *ps)
 	repl = repl_va(alt);
 	DPRINTK(ALT, "feat: %d*32+%d, old: (%pS (%px) len: %d), repl: (%px, len: %d) flags: 0x%x",
 		alt->cpuid >> 5, alt->cpuid & 0x1f,
-		ps->instr, ps->instr, ps->len,
+		instr, instr, ps->len,
 		repl, alt->replacementlen, alt->flags);
 
 	if (alt->replacementlen) {
@@ -800,22 +813,27 @@ static void __init_or_module prep_patch_site(struct patch_site *ps)
 	buff_sz = alt->replacementlen;
 
 	if (alt->flags & ALT_FLAG_DIRECT_CALL)
-		buff_sz = alt_replace_call(ps->instr, ps->buff, alt);
+		buff_sz = alt_replace_call(instr, ps->buff, alt);
 
 	for (; buff_sz < ps->len; buff_sz++)
 		ps->buff[buff_sz] = 0x90;
 
-	__apply_relocation(ps->buff, ps->instr, ps->len, repl, alt->replacementlen);
+	__apply_relocation(ps->buff, instr, ps->len, repl, alt->replacementlen);
 
-	DUMP_BYTES(ALT, ps->instr, ps->len, "%px:   old_insn: ", ps->instr);
+	DUMP_BYTES(ALT, instr, ps->len, "%px:   old_insn: ", instr);
 	DUMP_BYTES(ALT, repl, alt->replacementlen, "%px:   rpl_insn: ", repl);
-	DUMP_BYTES(ALT, ps->buff, ps->len, "%px: final_insn: ", ps->instr);
+	DUMP_BYTES(ALT, ps->buff, ps->len, "%px: final_insn: ", instr);
 }
 
 static void __init_or_module patch_site(struct patch_site *ps)
 {
-	optimize_nops(ps->instr, ps->buff, ps->len);
-	text_poke_early(ps->instr, ps->buff, ps->len);
+	u8 *instr;
+
+	__unsafe {
+		instr = ps->instr;
+	}
+	optimize_nops(instr, ps->buff, ps->len);
+	text_poke_early(instr, ps->buff, ps->len);
 }
 
 /*
@@ -1384,7 +1402,7 @@ void __init_or_module apply_seal_endbr(s32 *__safec_nullable __safec_bidi_indexa
 #endif
 
 enum cfi_mode cfi_mode __ro_after_init = __CFI_DEFAULT;
-static bool cfi_debug __ro_after_init;
+__unsafe static bool cfi_debug __ro_after_init;
 
 #ifdef CONFIG_FINEIBT_BHI
 bool cfi_bhi __ro_after_init = false;
@@ -2423,7 +2441,7 @@ static noinline void __init int3_selftest(void)
 	unregister_die_notifier(&int3_exception_nb);
 }
 
-static __initdata int __alt_reloc_selftest_addr;
+__unsafe static __initdata int __alt_reloc_selftest_addr;
 
 extern void __init __alt_reloc_selftest(void *arg);
 __visible noinline void __init __alt_reloc_selftest(void *arg)
@@ -2645,15 +2663,21 @@ static void text_poke_memset(void *dst, const void *src, size_t len)
 
 typedef void text_poke_f(void *dst, const void *src, size_t len);
 
-static void __poke_vmalloc_pages(struct page *__safec_nullable *__safec_counted_by(2) pages,
+struct vmalloc_poke_pages {
+	struct page *_Unchecked __safec_nullable entries[2];
+};
+
+static void __poke_vmalloc_pages(struct vmalloc_poke_pages *pages,
 				 void *addr, bool cross_page_boundary)
 {
-	pages[0] = vmalloc_to_page(addr);
-	if (cross_page_boundary)
-		pages[1] = vmalloc_to_page(alt_ptr_add(addr, PAGE_SIZE));
+	__unsafe {
+		pages->entries[0] = vmalloc_to_page(addr);
+		if (cross_page_boundary)
+			pages->entries[1] = vmalloc_to_page(alt_ptr_add(addr, PAGE_SIZE));
+	}
 }
 
-static void poke_vmalloc_pages(struct page *__safec_nullable *__safec_counted_by(2) pages,
+static void poke_vmalloc_pages(struct vmalloc_poke_pages *pages,
 			       void *addr, bool cross_page_boundary)
 {
 	if (in_dbg_master()) {
@@ -2680,7 +2704,7 @@ static void poke_vmalloc_pages(struct page *__safec_nullable *__safec_counted_by
 static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t len)
 {
 	bool cross_page_boundary = offset_in_page(addr) + len > PAGE_SIZE;
-	struct page *__safec_nullable pages[2] = {NULL};
+	struct vmalloc_poke_pages pages = {0};
 	struct page *__safec_nullable n0;
 	struct page *__safec_nullable n1;
 	struct page *p0;
@@ -2706,25 +2730,31 @@ static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t l
 	BUG_ON(!after_bootmem);
 
 	if (!core_kernel_text((unsigned long)addr)) {
-		poke_vmalloc_pages(pages, addr, cross_page_boundary);
+		poke_vmalloc_pages(&pages, addr, cross_page_boundary);
 	} else {
 		struct page *page = virt_to_page(addr);
 
 		WARN_ON(!PageReserved(page));
-		pages[0] = page;
-		if (cross_page_boundary)
-			pages[1] = virt_to_page(alt_ptr_add(addr, PAGE_SIZE));
+		__unsafe {
+			pages.entries[0] = page;
+			if (cross_page_boundary)
+				pages.entries[1] = virt_to_page(alt_ptr_add(addr, PAGE_SIZE));
+		}
 	}
 	/*
 	 * If something went wrong, crash and burn since recovery paths are not
 	 * implemented.
 	 */
-	n0 = pages[0];
+	__unsafe {
+		n0 = pages.entries[0];
+	}
 	if (!n0)
 		BUG();
 	p0 = n0;
 	if (cross_page_boundary) {
-		n1 = pages[1];
+		__unsafe {
+			n1 = pages.entries[1];
+		}
 		if (!n1)
 			BUG();
 		p1 = n1;
@@ -2971,7 +3001,7 @@ struct smp_text_poke_loc {
 
 #define TEXT_POKE_ARRAY_MAX (PAGE_SIZE / sizeof(struct smp_text_poke_loc))
 
-static struct smp_text_poke_array {
+__unsafe static struct smp_text_poke_array {
 	struct smp_text_poke_loc vec[TEXT_POKE_ARRAY_MAX];
 	int nr_entries;
 } text_poke_array;

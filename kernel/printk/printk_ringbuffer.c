@@ -357,17 +357,15 @@ struct prb_data_block {
  * Return the descriptor associated with @n. @n can be either a
  * descriptor ID or a sequence number.
  */
-static struct prb_desc *to_desc(struct prb_desc_ring *desc_ring, u64 n)
+__unsafe static struct prb_desc *to_desc(struct prb_desc_ring *desc_ring, u64 n)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		struct prb_desc *__bidi_indexable descs =
-			__unsafe_forge_bidi_indexable(struct prb_desc *,
-				desc_ring->descs,
-				DESCS_COUNT(desc_ring) * sizeof(*descs));
-		return __unsafe_forge_single(struct prb_desc *,
-					     &descs[DESC_INDEX(desc_ring, n)]);
-	}
+	struct prb_desc *__bidi_indexable descs =
+		__unsafe_forge_bidi_indexable(struct prb_desc *,
+			desc_ring->descs,
+			DESCS_COUNT(desc_ring) * sizeof(*descs));
+	return __unsafe_forge_single(struct prb_desc *,
+				     &descs[DESC_INDEX(desc_ring, n)]);
 #else
 	return &desc_ring->descs[DESC_INDEX(desc_ring, n)];
 #endif
@@ -377,33 +375,29 @@ static struct prb_desc *to_desc(struct prb_desc_ring *desc_ring, u64 n)
  * Return the printk_info associated with @n. @n can be either a
  * descriptor ID or a sequence number.
  */
-static struct printk_info *to_info(struct prb_desc_ring *desc_ring, u64 n)
+__unsafe static struct printk_info *to_info(struct prb_desc_ring *desc_ring, u64 n)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		struct printk_info *__bidi_indexable infos =
-			__unsafe_forge_bidi_indexable(struct printk_info *,
-				desc_ring->infos,
-				DESCS_COUNT(desc_ring) * sizeof(*infos));
-		return __unsafe_forge_single(struct printk_info *,
-					     &infos[DESC_INDEX(desc_ring, n)]);
-	}
+	struct printk_info *__bidi_indexable infos =
+		__unsafe_forge_bidi_indexable(struct printk_info *,
+			desc_ring->infos,
+			DESCS_COUNT(desc_ring) * sizeof(*infos));
+	return __unsafe_forge_single(struct printk_info *,
+				     &infos[DESC_INDEX(desc_ring, n)]);
 #else
 	return &desc_ring->infos[DESC_INDEX(desc_ring, n)];
 #endif
 }
 
-static struct prb_data_block *to_block(struct prb_data_ring *data_ring,
-				       unsigned long begin_lpos)
+__unsafe static struct prb_data_block *to_block(struct prb_data_ring *data_ring,
+						unsigned long begin_lpos)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		char *__bidi_indexable data =
-			__unsafe_forge_bidi_indexable(char *, data_ring->data,
-						      DATA_SIZE(data_ring));
-		return __unsafe_forge_single(struct prb_data_block *,
-			&data[DATA_INDEX(data_ring, begin_lpos)]);
-	}
+	char *__bidi_indexable data =
+		__unsafe_forge_bidi_indexable(char *, data_ring->data,
+					      DATA_SIZE(data_ring));
+	return __unsafe_forge_single(struct prb_data_block *,
+		&data[DATA_INDEX(data_ring, begin_lpos)]);
 #else
 	return (void *)&data_ring->data[DATA_INDEX(data_ring, begin_lpos)];
 #endif
@@ -482,14 +476,12 @@ static enum desc_state desc_read(struct prb_desc_ring *desc_ring,
 				 unsigned long id, struct prb_desc *desc_out,
 				 u64 *seq_out, u32 *caller_id_out)
 {
-	struct printk_info *info = to_info(desc_ring, id);
 	struct prb_desc *desc = to_desc(desc_ring, id);
-	atomic_long_t *state_var = &desc->state_var;
 	enum desc_state d_state;
 	unsigned long state_val;
 
 	/* Check the descriptor state. */
-	state_val = atomic_long_read(state_var); /* LMM(desc_read:A) */
+	state_val = atomic_long_read(&desc->state_var); /* LMM(desc_read:A) */
 	d_state = get_desc_state(id, state_val);
 	if (d_state == desc_miss || d_state == desc_reserved) {
 		/*
@@ -527,10 +519,14 @@ static enum desc_state desc_read(struct prb_desc_ring *desc_ring,
 		memcpy(&desc_out->text_blk_lpos, &desc->text_blk_lpos,
 		       sizeof(desc_out->text_blk_lpos)); /* LMM(desc_read:C) */
 	}
-	if (seq_out)
-		*seq_out = info->seq; /* also part of desc_read:C */
-	if (caller_id_out)
-		*caller_id_out = info->caller_id; /* also part of desc_read:C */
+	if (seq_out || caller_id_out) {
+		struct printk_info *info = to_info(desc_ring, id);
+
+		if (seq_out)
+			*seq_out = info->seq; /* also part of desc_read:C */
+		if (caller_id_out)
+			*caller_id_out = info->caller_id; /* also part of desc_read:C */
+	}
 
 	/*
 	 * 1. Guarantee the descriptor content is loaded before re-checking
@@ -576,7 +572,7 @@ static enum desc_state desc_read(struct prb_desc_ring *desc_ring,
 	 * The data has been copied. Return the current descriptor state,
 	 * which may have changed since the load above.
 	 */
-	state_val = atomic_long_read(state_var); /* LMM(desc_read:E) */
+	state_val = atomic_long_read(&to_desc(desc_ring, id)->state_var); /* LMM(desc_read:E) */
 	d_state = get_desc_state(id, state_val);
 out:
 	if (desc_out)
@@ -680,7 +676,6 @@ static bool data_make_reusable(struct printk_ringbuffer *rb,
  */
 static bool data_push_tail(struct printk_ringbuffer *rb, unsigned long lpos)
 {
-	struct prb_data_ring *data_ring = &rb->text_data_ring;
 	unsigned long tail_lpos_new;
 	unsigned long tail_lpos;
 	unsigned long next_lpos;
@@ -707,7 +702,7 @@ static bool data_push_tail(struct printk_ringbuffer *rb, unsigned long lpos)
 	 *    thus
 	 * READFROM from desc_make_reusable:A to this CPU
 	 */
-	tail_lpos = atomic_long_read(&data_ring->tail_lpos); /* LMM(data_push_tail:A) */
+	tail_lpos = atomic_long_read(&rb->text_data_ring.tail_lpos); /* LMM(data_push_tail:A) */
 
 	/*
 	 * Loop until the tail lpos is at or beyond @lpos. This condition
@@ -716,7 +711,7 @@ static bool data_push_tail(struct printk_ringbuffer *rb, unsigned long lpos)
 	 * sees the new tail lpos, any descriptor states that transitioned to
 	 * the reusable state must already be visible.
 	 */
-	while (need_more_space(data_ring, tail_lpos, lpos)) {
+	while (need_more_space(&rb->text_data_ring, tail_lpos, lpos)) {
 		/*
 		 * Make all descriptors reusable that are associated with
 		 * data blocks before @lpos.
@@ -779,7 +774,7 @@ static bool data_push_tail(struct printk_ringbuffer *rb, unsigned long lpos)
 			 */
 			smp_rmb(); /* LMM(data_push_tail:B) */
 
-			tail_lpos_new = atomic_long_read(&data_ring->tail_lpos
+			tail_lpos_new = atomic_long_read(&rb->text_data_ring.tail_lpos
 							); /* LMM(data_push_tail:C) */
 			if (tail_lpos_new == tail_lpos)
 				return false;
@@ -796,7 +791,7 @@ static bool data_push_tail(struct printk_ringbuffer *rb, unsigned long lpos)
 		 * the descriptor states reusable. This pairs with
 		 * data_push_tail:A.
 		 */
-		if (atomic_long_try_cmpxchg(&data_ring->tail_lpos, &tail_lpos,
+		if (atomic_long_try_cmpxchg(&rb->text_data_ring.tail_lpos, &tail_lpos,
 					    next_lpos)) { /* LMM(data_push_tail:D) */
 			break;
 		}
@@ -816,11 +811,10 @@ static bool data_push_tail(struct printk_ringbuffer *rb, unsigned long lpos)
 static bool desc_push_tail(struct printk_ringbuffer *rb,
 			   unsigned long tail_id)
 {
-	struct prb_desc_ring *desc_ring = &rb->desc_ring;
 	enum desc_state d_state;
 	struct prb_desc desc;
 
-	d_state = desc_read(desc_ring, tail_id, &desc, NULL, NULL);
+	d_state = desc_read(&rb->desc_ring, tail_id, &desc, NULL, NULL);
 
 	switch (d_state) {
 	case desc_miss:
@@ -830,7 +824,7 @@ static bool desc_push_tail(struct printk_ringbuffer *rb,
 		 * must be considered reserved.
 		 */
 		if (DESC_ID(atomic_long_read(&desc.state_var)) ==
-		    DESC_ID_PREV_WRAP(desc_ring, tail_id)) {
+		    DESC_ID_PREV_WRAP(&rb->desc_ring, tail_id)) {
 			return false;
 		}
 
@@ -845,7 +839,7 @@ static bool desc_push_tail(struct printk_ringbuffer *rb,
 	case desc_committed:
 		return false;
 	case desc_finalized:
-		desc_make_reusable(desc_ring, tail_id);
+		desc_make_reusable(&rb->desc_ring, tail_id);
 		break;
 	case desc_reusable:
 		break;
@@ -870,7 +864,7 @@ static bool desc_push_tail(struct printk_ringbuffer *rb,
 	 * equal to @head_id so there is no risk of pushing the tail past the
 	 * head.
 	 */
-	d_state = desc_read(desc_ring, DESC_ID(tail_id + 1), &desc,
+	d_state = desc_read(&rb->desc_ring, DESC_ID(tail_id + 1), &desc,
 			    NULL, NULL); /* LMM(desc_push_tail:A) */
 
 	if (d_state == desc_finalized || d_state == desc_reusable) {
@@ -881,7 +875,7 @@ static bool desc_push_tail(struct printk_ringbuffer *rb,
 		 * barrier is needed since other CPUs may have made the
 		 * descriptor states reusable. This pairs with desc_reserve:D.
 		 */
-		atomic_long_cmpxchg(&desc_ring->tail_id, tail_id,
+		atomic_long_cmpxchg(&rb->desc_ring.tail_id, tail_id,
 				    DESC_ID(tail_id + 1)); /* LMM(desc_push_tail:B) */
 	} else {
 		/*
@@ -913,7 +907,7 @@ static bool desc_push_tail(struct printk_ringbuffer *rb,
 		 * not in an allowed tail state. But if the tail has since
 		 * been moved by another CPU, then it does not matter.
 		 */
-		if (atomic_long_read(&desc_ring->tail_id) == tail_id) /* LMM(desc_push_tail:D) */
+		if (atomic_long_read(&rb->desc_ring.tail_id) == tail_id) /* LMM(desc_push_tail:D) */
 			return false;
 	}
 
@@ -923,18 +917,17 @@ static bool desc_push_tail(struct printk_ringbuffer *rb,
 /* Reserve a new descriptor, invalidating the oldest if necessary. */
 static bool desc_reserve(struct printk_ringbuffer *rb, unsigned long *id_out)
 {
-	struct prb_desc_ring *desc_ring = &rb->desc_ring;
 	unsigned long prev_state_val;
 	unsigned long id_prev_wrap;
 	struct prb_desc *desc;
 	unsigned long head_id;
 	unsigned long id;
 
-	head_id = atomic_long_read(&desc_ring->head_id); /* LMM(desc_reserve:A) */
+	head_id = atomic_long_read(&rb->desc_ring.head_id); /* LMM(desc_reserve:A) */
 
 	do {
 		id = DESC_ID(head_id + 1);
-		id_prev_wrap = DESC_ID_PREV_WRAP(desc_ring, id);
+		id_prev_wrap = DESC_ID_PREV_WRAP(&rb->desc_ring, id);
 
 		/*
 		 * Guarantee the head ID is read before reading the tail ID.
@@ -960,7 +953,7 @@ static bool desc_reserve(struct printk_ringbuffer *rb, unsigned long *id_out)
 		 */
 		smp_rmb(); /* LMM(desc_reserve:B) */
 
-		if (id_prev_wrap == atomic_long_read(&desc_ring->tail_id
+		if (id_prev_wrap == atomic_long_read(&rb->desc_ring.tail_id
 						    )) { /* LMM(desc_reserve:C) */
 			/*
 			 * Make space for the new descriptor by
@@ -1011,10 +1004,10 @@ static bool desc_reserve(struct printk_ringbuffer *rb, unsigned long *id_out)
 		 *    finalize the previous descriptor. This pairs with
 		 *    _prb_commit:B.
 		 */
-	} while (!atomic_long_try_cmpxchg(&desc_ring->head_id, &head_id,
+	} while (!atomic_long_try_cmpxchg(&rb->desc_ring.head_id, &head_id,
 					  id)); /* LMM(desc_reserve:D) */
 
-	desc = to_desc(desc_ring, id);
+	desc = to_desc(&rb->desc_ring, id);
 
 	/*
 	 * If the descriptor has been recycled, verify the old state val.
@@ -1081,17 +1074,49 @@ static unsigned long get_next_lpos(struct prb_data_ring *data_ring,
  * if necessary. This function also associates the data block with
  * a specified descriptor.
  */
-static char *__safec_nullable __safec_counted_by_or_null(size)
-data_alloc(struct printk_ringbuffer *rb, unsigned int size,
-	   struct prb_data_blk_lpos *blk_lpos, unsigned long id)
+__unsafe static __always_inline char *__safec_counted_by(size)
+prb_blk_data(struct prb_data_block *blk, unsigned int size)
 {
-	struct prb_data_ring *data_ring = &rb->text_data_ring;
+#ifdef __SAFE_C__
+	return __unsafe_forge_bidi_indexable(char *,
+		(unsigned long)blk + offsetof(struct prb_data_block, data),
+		size);
+#else
+	return &blk->data[0];
+#endif
+}
+
+__unsafe static __always_inline void
+prb_copy_wrapped_data(struct prb_data_ring *data_ring,
+		      unsigned long old_begin, size_t copy_len)
+{
+	struct prb_data_block *old_blk = to_block(data_ring, old_begin);
+	struct prb_data_block *blk = to_block(data_ring, 0);
+#ifdef __SAFE_C__
+	char *__bidi_indexable dst = __unsafe_forge_bidi_indexable(char *,
+		(unsigned long)blk + offsetof(struct prb_data_block, data),
+		copy_len);
+	const char *__bidi_indexable src = __unsafe_forge_bidi_indexable(const char *,
+		(unsigned long)old_blk + offsetof(struct prb_data_block, data),
+		copy_len);
+	memcpy(dst, src, copy_len);
+#else
+	memcpy(&blk->data[0], &old_blk->data[0], copy_len);
+#endif
+}
+
+static char *__safec_nullable __safec_counted_by_or_null(size)
+data_alloc(struct printk_ringbuffer *rb, unsigned int size, unsigned long id)
+{
+	struct prb_data_blk_lpos *blk_lpos;
 	struct prb_data_block *blk;
 	unsigned long begin_lpos;
 	unsigned long next_lpos;
 	unsigned int blk_size;
+	bool wrapped;
 
 	if (size == 0) {
+		blk_lpos = &to_desc(&rb->desc_ring, id)->text_blk_lpos;
 		/*
 		 * Data blocks are not created for empty lines. Instead, the
 		 * reader will recognize these special lpos values and handle
@@ -1104,10 +1129,10 @@ data_alloc(struct printk_ringbuffer *rb, unsigned int size,
 
 	blk_size = to_blk_size(size);
 
-	begin_lpos = atomic_long_read(&data_ring->head_lpos);
+	begin_lpos = atomic_long_read(&rb->text_data_ring.head_lpos);
 
 	do {
-		next_lpos = get_next_lpos(data_ring, begin_lpos, blk_size);
+		next_lpos = get_next_lpos(&rb->text_data_ring, begin_lpos, blk_size);
 
 		/*
 		 * data_check_size() prevents data block allocation that could
@@ -1118,8 +1143,9 @@ data_alloc(struct printk_ringbuffer *rb, unsigned int size,
 		 * Specify a data-less block when the check or the allocation
 		 * fails.
 		 */
-		if (WARN_ON_ONCE(next_lpos - begin_lpos > DATA_SIZE(data_ring)) ||
-		    !data_push_tail(rb, next_lpos - DATA_SIZE(data_ring))) {
+		if (WARN_ON_ONCE(next_lpos - begin_lpos > DATA_SIZE(&rb->text_data_ring)) ||
+		    !data_push_tail(rb, next_lpos - DATA_SIZE(&rb->text_data_ring))) {
+			blk_lpos = &to_desc(&rb->desc_ring, id)->text_blk_lpos;
 			blk_lpos->begin = FAILED_LPOS;
 			blk_lpos->next = FAILED_LPOS;
 			return NULL;
@@ -1142,15 +1168,16 @@ data_alloc(struct printk_ringbuffer *rb, unsigned int size,
 		 *    since other CPUs may have updated the tail lpos. This
 		 *    pairs with data_push_tail:B.
 		 */
-	} while (!atomic_long_try_cmpxchg(&data_ring->head_lpos, &begin_lpos,
+	} while (!atomic_long_try_cmpxchg(&rb->text_data_ring.head_lpos, &begin_lpos,
 					  next_lpos)); /* LMM(data_alloc:A) */
 
-	blk = to_block(data_ring, begin_lpos);
+	wrapped = is_blk_wrapped(&rb->text_data_ring, begin_lpos, next_lpos);
+	blk = to_block(&rb->text_data_ring, begin_lpos);
 	blk->id = id; /* LMM(data_alloc:B) */
 
-	if (is_blk_wrapped(data_ring, begin_lpos, next_lpos)) {
+	if (wrapped) {
 		/* Wrapping data blocks store their data at the beginning. */
-		blk = to_block(data_ring, 0);
+		blk = to_block(&rb->text_data_ring, 0);
 
 		/*
 		 * Store the ID on the wrapped block for consistency.
@@ -1159,18 +1186,11 @@ data_alloc(struct printk_ringbuffer *rb, unsigned int size,
 		blk->id = id;
 	}
 
+	blk_lpos = &to_desc(&rb->desc_ring, id)->text_blk_lpos;
 	blk_lpos->begin = begin_lpos;
 	blk_lpos->next = next_lpos;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(char *,
-			(unsigned long)blk + offsetof(struct prb_data_block, data),
-			size);
-	}
-#else
-	return &blk->data[0];
-#endif
+	return prb_blk_data(blk, size);
 }
 
 /*
@@ -1186,10 +1206,9 @@ data_alloc(struct printk_ringbuffer *rb, unsigned int size,
  * failure.
  */
 static char *__safec_nullable __safec_counted_by_or_null(size)
-data_realloc(struct printk_ringbuffer *rb, unsigned int size,
-	     struct prb_data_blk_lpos *blk_lpos, unsigned long id)
+data_realloc(struct printk_ringbuffer *rb, unsigned int size, unsigned long id)
 {
-	struct prb_data_ring *data_ring = &rb->text_data_ring;
+	struct prb_data_blk_lpos blk_lpos = to_desc(&rb->desc_ring, id)->text_blk_lpos;
 	struct prb_data_block *blk;
 	unsigned long head_lpos;
 	unsigned long next_lpos;
@@ -1197,16 +1216,16 @@ data_realloc(struct printk_ringbuffer *rb, unsigned int size,
 	bool wrapped;
 
 	/* Reallocation only works if @blk_lpos is the newest data block. */
-	head_lpos = atomic_long_read(&data_ring->head_lpos);
-	if (head_lpos != blk_lpos->next)
+	head_lpos = atomic_long_read(&rb->text_data_ring.head_lpos);
+	if (head_lpos != blk_lpos.next)
 		return NULL;
 
 	/* Keep track if @blk_lpos was a wrapping data block. */
-	wrapped = is_blk_wrapped(data_ring, blk_lpos->begin, blk_lpos->next);
+	wrapped = is_blk_wrapped(&rb->text_data_ring, blk_lpos.begin, blk_lpos.next);
 
 	blk_size = to_blk_size(size);
 
-	next_lpos = get_next_lpos(data_ring, blk_lpos->begin, blk_size);
+	next_lpos = get_next_lpos(&rb->text_data_ring, blk_lpos.begin, blk_size);
 
 	/*
 	 * Use the current data block when the size does not increase, i.e.
@@ -1216,20 +1235,12 @@ data_realloc(struct printk_ringbuffer *rb, unsigned int size,
 	 * the difference between the positions was bigger than the data
 	 * buffer size. The data block is reopened and can't get reused.
 	 */
-	if (!need_more_space(data_ring, head_lpos, next_lpos)) {
+	if (!need_more_space(&rb->text_data_ring, head_lpos, next_lpos)) {
 		if (wrapped)
-			blk = to_block(data_ring, 0);
+			blk = to_block(&rb->text_data_ring, 0);
 		else
-			blk = to_block(data_ring, blk_lpos->begin);
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_bidi_indexable(char *,
-				(unsigned long)blk + offsetof(struct prb_data_block, data),
-				size);
-		}
-#else
-		return &blk->data[0];
-#endif
+			blk = to_block(&rb->text_data_ring, blk_lpos.begin);
+		return prb_blk_data(blk, size);
 	}
 
 	/*
@@ -1240,66 +1251,43 @@ data_realloc(struct printk_ringbuffer *rb, unsigned int size,
 	 *
 	 * Specify failure when the check or the allocation fails.
 	 */
-	if (WARN_ON_ONCE(next_lpos - blk_lpos->begin > DATA_SIZE(data_ring)) ||
-	    !data_push_tail(rb, next_lpos - DATA_SIZE(data_ring))) {
+	if (WARN_ON_ONCE(next_lpos - blk_lpos.begin > DATA_SIZE(&rb->text_data_ring)) ||
+	    !data_push_tail(rb, next_lpos - DATA_SIZE(&rb->text_data_ring))) {
 		return NULL;
 	}
 
 	/* The memory barrier involvement is the same as data_alloc:A. */
-	if (!atomic_long_try_cmpxchg(&data_ring->head_lpos, &head_lpos,
+	if (!atomic_long_try_cmpxchg(&rb->text_data_ring.head_lpos, &head_lpos,
 				     next_lpos)) { /* LMM(data_realloc:A) */
 		return NULL;
 	}
 
-	blk = to_block(data_ring, blk_lpos->begin);
-
-	if (is_blk_wrapped(data_ring, blk_lpos->begin, next_lpos)) {
-		struct prb_data_block *old_blk = blk;
-
-		/* Wrapping data blocks store their data at the beginning. */
-		blk = to_block(data_ring, 0);
-
-		/*
-		 * Store the ID on the wrapped block for consistency.
-		 * The printk_ringbuffer does not actually use it.
-		 */
-		blk->id = id;
-
+	if (is_blk_wrapped(&rb->text_data_ring, blk_lpos.begin, next_lpos)) {
 		if (!wrapped) {
 			/*
 			 * Since the allocated space is now in the newly
 			 * created wrapping data block, copy the content
 			 * from the old data block.
 			 */
-#ifdef __SAFE_C__
-			__unsafe {
-				size_t copy_len = (blk_lpos->next - blk_lpos->begin) - sizeof(blk->id);
-				char *__bidi_indexable dst = __unsafe_forge_bidi_indexable(char *,
-					(unsigned long)blk + offsetof(struct prb_data_block, data),
-					copy_len);
-				const char *__bidi_indexable src = __unsafe_forge_bidi_indexable(const char *,
-					(unsigned long)old_blk + offsetof(struct prb_data_block, data),
-					copy_len);
-				memcpy(dst, src, copy_len);
-			}
-#else
-			memcpy(&blk->data[0], &old_blk->data[0],
-			       (blk_lpos->next - blk_lpos->begin) - sizeof(blk->id));
-#endif
+			prb_copy_wrapped_data(&rb->text_data_ring, blk_lpos.begin,
+					      (blk_lpos.next - blk_lpos.begin) - sizeof(blk->id));
 		}
+
+		/* Wrapping data blocks store their data at the beginning. */
+		blk = to_block(&rb->text_data_ring, 0);
+
+		/*
+		 * Store the ID on the wrapped block for consistency.
+		 * The printk_ringbuffer does not actually use it.
+		 */
+		blk->id = id;
+	} else {
+		blk = to_block(&rb->text_data_ring, blk_lpos.begin);
 	}
 
-	blk_lpos->next = next_lpos;
+	to_desc(&rb->desc_ring, id)->text_blk_lpos.next = next_lpos;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(char *,
-			(unsigned long)blk + offsetof(struct prb_data_block, data),
-			size);
-	}
-#else
-	return &blk->data[0];
-#endif
+	return prb_blk_data(blk, size);
 }
 
 /* Return the number of bytes used by a data block. */
@@ -1331,9 +1319,9 @@ static unsigned int space_used(struct prb_data_ring *data_ring,
  * values to possibly detect bugs in the writer code. A WARN_ON_ONCE() is
  * triggered if an internal error is detected.
  */
-static const u8 *__safec_nullable get_data_ptr(struct prb_data_ring *data_ring,
-					       struct prb_data_blk_lpos *blk_lpos,
-					       unsigned int *data_size)
+__unsafe static const u8 *__safec_nullable get_data_ptr(struct prb_data_ring *data_ring,
+						      struct prb_data_blk_lpos *blk_lpos,
+						      unsigned int *data_size)
 {
 	struct prb_data_block *db;
 
@@ -1347,9 +1335,7 @@ static const u8 *__safec_nullable get_data_ptr(struct prb_data_ring *data_ring,
 		if (blk_lpos->begin == EMPTY_LINE_LPOS &&
 		    blk_lpos->next == EMPTY_LINE_LPOS) {
 			*data_size = 0;
-			__unsafe {
-				return __unsafe_forge_single(const u8 *, "");
-			}
+			return __unsafe_forge_single(const u8 *, "");
 		}
 
 		/* Data lost, invalid, or otherwise unavailable. */
@@ -1395,10 +1381,8 @@ static const u8 *__safec_nullable get_data_ptr(struct prb_data_ring *data_ring,
 		return NULL;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(const u8 *,
-			(unsigned long)db + offsetof(struct prb_data_block, data));
-	}
+	return __unsafe_forge_single(const u8 *,
+		(unsigned long)db + offsetof(struct prb_data_block, data));
 #else
 	return (const u8 *)&db->data[0];
 #endif
@@ -1502,26 +1486,26 @@ static struct prb_desc *__safec_nullable desc_reopen_last(struct prb_desc_ring *
 bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 			 struct printk_record *r, u32 caller_id, unsigned int max_size)
 {
-	struct prb_desc_ring *desc_ring = &rb->desc_ring;
 	struct printk_info *info;
 	unsigned int data_size;
 	unsigned int buf_size;
 	char *__safec_nullable text_buf = NULL;
+	struct prb_data_blk_lpos blk_lpos;
 	struct prb_desc *d;
 	unsigned long id;
 
 	local_irq_save(e->irqflags);
 
 	/* Transition the newest descriptor back to the reserved state. */
-	d = desc_reopen_last(desc_ring, caller_id, &id);
+	d = desc_reopen_last(&rb->desc_ring, caller_id, &id);
 	if (!d) {
 		local_irq_restore(e->irqflags);
 		goto fail_reopen;
 	}
 
 	/* Now the writer has exclusive access: LMM(prb_reserve_in_last:A) */
-
-	info = to_info(desc_ring, id);
+	blk_lpos = d->text_blk_lpos;
+	info = to_info(&rb->desc_ring, id);
 
 	/*
 	 * Set the @e fields here so that prb_commit() can be used if
@@ -1539,12 +1523,10 @@ bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer 
 		goto fail;
 
 	buf_size = r->text_buf_size;
-	if (BLK_DATALESS(&d->text_blk_lpos)) {
+	if (BLK_DATALESS(&blk_lpos)) {
 		if (WARN_ON_ONCE(info->text_len != 0)) {
-			__unsafe {
-				pr_warn_once("wrong text_len value (%hu, expecting 0)\n",
-					     info->text_len);
-			}
+			pr_warn_once("wrong text_len value (%hu, expecting 0)\n",
+				     info->text_len);
 			info->text_len = 0;
 		}
 
@@ -1554,9 +1536,9 @@ bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer 
 		if (buf_size > max_size)
 			goto fail;
 
-		text_buf = data_alloc(rb, buf_size, &d->text_blk_lpos, id);
+		text_buf = data_alloc(rb, buf_size, id);
 	} else {
-		if (!get_data_ptr(&rb->text_data_ring, &d->text_blk_lpos, &data_size))
+		if (!get_data_ptr(&rb->text_data_ring, &blk_lpos, &data_size))
 			goto fail;
 
 		/*
@@ -1565,10 +1547,8 @@ bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer 
 		 * block size.
 		 */
 		if (WARN_ON_ONCE(info->text_len > data_size)) {
-			__unsafe {
-				pr_warn_once("wrong text_len value (%hu, expecting <=%u)\n",
-					     info->text_len, data_size);
-			}
+			pr_warn_once("wrong text_len value (%hu, expecting <=%u)\n",
+				     info->text_len, data_size);
 			info->text_len = data_size;
 		}
 		buf_size += info->text_len;
@@ -1579,15 +1559,16 @@ bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer 
 		if (buf_size > max_size)
 			goto fail;
 
-		text_buf = data_realloc(rb, buf_size, &d->text_blk_lpos, id);
+		text_buf = data_realloc(rb, buf_size, id);
 	}
 	if (buf_size && !text_buf)
 		goto fail;
 
 	__safec_set(r->text_buf, r->text_buf_size, text_buf, buf_size);
-	r->info = info;
+	r->info = to_info(&rb->desc_ring, id);
 
-	e->text_space = space_used(&rb->text_data_ring, &d->text_blk_lpos);
+	blk_lpos = to_desc(&rb->desc_ring, id)->text_blk_lpos;
+	e->text_space = space_used(&rb->text_data_ring, &blk_lpos);
 
 	return true;
 fail:
@@ -1644,7 +1625,6 @@ static bool _prb_read_valid(struct printk_ringbuffer *rb, u64 *seq,
  */
 static void desc_update_last_finalized(struct printk_ringbuffer *rb)
 {
-	struct prb_desc_ring *desc_ring = &rb->desc_ring;
 	u64 old_seq = desc_last_finalized_seq(rb);
 	unsigned long oldval;
 	unsigned long newval;
@@ -1692,7 +1672,7 @@ try_again:
 	 *       CPU (which performs the release) must have previously seen
 	 *       _prb_commit:B.
 	 */
-	if (!atomic_long_try_cmpxchg_release(&desc_ring->last_finalized_seq,
+	if (!atomic_long_try_cmpxchg_release(&rb->desc_ring.last_finalized_seq,
 				&oldval, newval)) { /* LMM(desc_update_last_finalized:A) */
 		old_seq = __ulseq_to_u64seq(rb, oldval);
 		goto try_again;
@@ -1743,11 +1723,10 @@ static void desc_make_final(struct printk_ringbuffer *rb, unsigned long id)
 bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 		 struct printk_record *r)
 {
-	struct prb_desc_ring *desc_ring = &rb->desc_ring;
+	struct prb_data_blk_lpos blk_lpos;
 	struct printk_info *info;
 	unsigned int buf_size = r->text_buf_size;
 	char *__safec_nullable text_buf = NULL;
-	struct prb_desc *d;
 	unsigned long id;
 	u64 seq;
 
@@ -1769,8 +1748,7 @@ bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 		goto fail;
 	}
 
-	d = to_desc(desc_ring, id);
-	info = to_info(desc_ring, id);
+	info = to_info(&rb->desc_ring, id);
 
 	/*
 	 * All @info fields (except @seq) are cleared and must be filled in
@@ -1798,10 +1776,10 @@ bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 	 * See the "Bootstrap" comment block in printk_ringbuffer.h for
 	 * details about how the initializer bootstraps the descriptors.
 	 */
-	if (seq == 0 && DESC_INDEX(desc_ring, id) != 0)
-		info->seq = DESC_INDEX(desc_ring, id);
+	if (seq == 0 && DESC_INDEX(&rb->desc_ring, id) != 0)
+		info->seq = DESC_INDEX(&rb->desc_ring, id);
 	else
-		info->seq = seq + DESCS_COUNT(desc_ring);
+		info->seq = seq + DESCS_COUNT(&rb->desc_ring);
 
 	/*
 	 * New data is about to be reserved. Once that happens, previous
@@ -1812,7 +1790,7 @@ bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 	if (info->seq > 0)
 		desc_make_final(rb, DESC_ID(id - 1));
 
-	text_buf = data_alloc(rb, buf_size, &d->text_blk_lpos, id);
+	text_buf = data_alloc(rb, buf_size, id);
 	/* If text data allocation fails, a data-less record is committed. */
 	if (buf_size && !text_buf) {
 		prb_commit(e);
@@ -1821,10 +1799,11 @@ bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 	}
 
 	__safec_set(r->text_buf, r->text_buf_size, text_buf, buf_size);
-	r->info = info;
+	r->info = to_info(&rb->desc_ring, id);
 
+	blk_lpos = to_desc(&rb->desc_ring, id)->text_blk_lpos;
 	/* Record full text space used by record. */
-	e->text_space = space_used(&rb->text_data_ring, &d->text_blk_lpos);
+	e->text_space = space_used(&rb->text_data_ring, &blk_lpos);
 
 	return true;
 fail:
@@ -1835,10 +1814,18 @@ fail:
 }
 EXPORT_SYMBOL_IF_KUNIT(prb_reserve);
 
+static __always_inline struct printk_ringbuffer *
+prb_entry_rb(struct prb_reserved_entry *e)
+{
+	__unsafe {
+		return e->rb;
+	}
+}
+
 /* Commit the data (possibly finalizing it) and restore interrupts. */
 static void _prb_commit(struct prb_reserved_entry *e, unsigned long state_val)
 {
-	struct prb_desc_ring *desc_ring = &e->rb->desc_ring;
+	struct prb_desc_ring *desc_ring = &prb_entry_rb(e)->desc_ring;
 	struct prb_desc *d = to_desc(desc_ring, e->id);
 	unsigned long prev_state_val = DESC_SV(e->id, desc_reserved);
 
@@ -1894,7 +1881,6 @@ static void _prb_commit(struct prb_reserved_entry *e, unsigned long state_val)
  */
 void prb_commit(struct prb_reserved_entry *e)
 {
-	struct prb_desc_ring *desc_ring = &e->rb->desc_ring;
 	unsigned long head_id;
 
 	_prb_commit(e, desc_committed);
@@ -1904,9 +1890,9 @@ void prb_commit(struct prb_reserved_entry *e)
 	 * been allocated), extending the data for this record is no longer
 	 * allowed and therefore it must be finalized.
 	 */
-	head_id = atomic_long_read(&desc_ring->head_id); /* LMM(prb_commit:A) */
+	head_id = atomic_long_read(&prb_entry_rb(e)->desc_ring.head_id); /* LMM(prb_commit:A) */
 	if (head_id != e->id)
-		desc_make_final(e->rb, e->id);
+		desc_make_final(prb_entry_rb(e), e->id);
 }
 EXPORT_SYMBOL_IF_KUNIT(prb_commit);
 
@@ -1929,7 +1915,7 @@ void prb_final_commit(struct prb_reserved_entry *e)
 {
 	_prb_commit(e, desc_finalized);
 
-	desc_update_last_finalized(e->rb);
+	desc_update_last_finalized(prb_entry_rb(e));
 }
 
 /*
@@ -1968,6 +1954,19 @@ static unsigned int count_lines(const u8 *__safec_counted_by(text_size) text,
  * size to possibly detect bugs in the writer code. A WARN_ON_ONCE() is
  * triggered if an internal error is detected.
  */
+static __always_inline const u8 *__safec_counted_by(data_size)
+prb_forge_u8_array(const u8 *data_ptr, unsigned int data_size)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(const u8 *, data_ptr,
+						     data_size);
+	}
+#else
+	return data_ptr;
+#endif
+}
+
 static bool copy_data(struct prb_data_ring *data_ring,
 		      struct prb_data_blk_lpos *blk_lpos, u16 len,
 		      char *__safec_nullable __safec_counted_by_or_null(buf_size) buf,
@@ -1996,15 +1995,9 @@ static bool copy_data(struct prb_data_ring *data_ring,
 		return false;
 
 	{
-#ifdef __SAFE_C__
-		const u8 *__bidi_indexable data;
-		__unsafe {
-			data = __unsafe_forge_bidi_indexable(const u8 *,
-							     data_ptr, data_size);
-		}
-#else
-		const u8 *data = data_ptr;
-#endif
+		const u8 *__bidi_indexable data =
+			prb_forge_u8_array(data_ptr, data_size);
+
 		/* Caller interested in the line count? */
 		if (line_count)
 			*line_count = count_lines(data, len);
@@ -2076,19 +2069,19 @@ static int prb_read(struct printk_ringbuffer *rb, u64 seq,
 		    struct printk_record *__safec_nullable r,
 		    unsigned int *__safec_nullable line_count)
 {
-	struct prb_desc_ring *desc_ring = &rb->desc_ring;
-	struct printk_info *info = to_info(desc_ring, seq);
-	struct prb_desc *rdesc = to_desc(desc_ring, seq);
+	struct prb_desc *rdesc = to_desc(&rb->desc_ring, seq);
 	atomic_long_t *state_var = &rdesc->state_var;
+	struct printk_info *info;
 	struct prb_desc desc;
 	unsigned long id;
+	u16 text_len;
 	int err;
 
 	/* Extract the ID, used to specify the descriptor to read. */
 	id = DESC_ID(atomic_long_read(state_var));
 
 	/* Get a local copy of the correct descriptor (if available). */
-	err = desc_read_finalized_seq(desc_ring, id, seq, &desc);
+	err = desc_read_finalized_seq(&rb->desc_ring, id, seq, &desc);
 
 	/*
 	 * If @r is NULL, the caller is only interested in the availability
@@ -2097,18 +2090,30 @@ static int prb_read(struct printk_ringbuffer *rb, u64 seq,
 	if (err || !r)
 		return err;
 
+	info = to_info(&rb->desc_ring, seq);
+	text_len = info->text_len;
 	/* If requested, copy meta data. */
-	if (r->info)
-		memcpy(r->info, info, sizeof(*(r->info)));
+	if (r->info) {
+		__unsafe {
+			memcpy(r->info, info, sizeof(*(r->info)));
+		}
+	}
 
-	/* Copy text data. If it fails, this is a data-less record. */
-	if (!copy_data(&rb->text_data_ring, &desc.text_blk_lpos, info->text_len,
-		       r->text_buf, r->text_buf_size, line_count)) {
-		return -ENOENT;
+	{
+		bool copied;
+
+		__unsafe {
+			copied = copy_data(&rb->text_data_ring,
+					   &desc.text_blk_lpos, text_len,
+					   r->text_buf, r->text_buf_size,
+					   line_count);
+		}
+		if (!copied)
+			return -ENOENT;
 	}
 
 	/* Ensure the record is still finalized and has the same @seq. */
-	return desc_read_finalized_seq(desc_ring, id, seq, &desc);
+	return desc_read_finalized_seq(&rb->desc_ring, id, seq, &desc);
 }
 
 /* Get the sequence number of the tail descriptor. */
@@ -2172,7 +2177,6 @@ u64 prb_first_seq(struct printk_ringbuffer *rb)
  */
 u64 prb_next_reserve_seq(struct printk_ringbuffer *rb)
 {
-	struct prb_desc_ring *desc_ring = &rb->desc_ring;
 	unsigned long last_finalized_id;
 	atomic_long_t *state_var;
 	u64 last_finalized_seq;
@@ -2212,16 +2216,16 @@ try_again:
 	 *       (which performs the release) must have previously seen
 	 *       desc_read:C, which implies desc_reserve:D can be seen.
 	 */
-	head_id = atomic_long_read(&desc_ring->head_id); /* LMM(prb_next_reserve_seq:A) */
+	head_id = atomic_long_read(&rb->desc_ring.head_id); /* LMM(prb_next_reserve_seq:A) */
 
-	d = to_desc(desc_ring, last_finalized_seq);
+	d = to_desc(&rb->desc_ring, last_finalized_seq);
 	state_var = &d->state_var;
 
 	/* Extract the ID, used to specify the descriptor to read. */
 	last_finalized_id = DESC_ID(atomic_long_read(state_var));
 
 	/* Ensure @last_finalized_id is correct. */
-	err = desc_read_finalized_seq(desc_ring, last_finalized_id, last_finalized_seq, &desc);
+	err = desc_read_finalized_seq(&rb->desc_ring, last_finalized_id, last_finalized_seq, &desc);
 
 	if (err == -EINVAL) {
 		if (last_finalized_seq == 0) {
@@ -2233,7 +2237,7 @@ try_again:
 			 * Handle it separately to avoid a negative @diff
 			 * below.
 			 */
-			if (head_id == DESC0_ID(desc_ring->count_bits))
+			if (head_id == DESC0_ID(rb->desc_ring.count_bits))
 				return 0;
 
 			/*
@@ -2241,7 +2245,7 @@ try_again:
 			 * the descriptor ID of the first one (@seq=0) for
 			 * the @diff below.
 			 */
-			last_finalized_id = DESC0_ID(desc_ring->count_bits) + 1;
+			last_finalized_id = DESC0_ID(rb->desc_ring.count_bits) + 1;
 		} else {
 			/* Record must have been overwritten. Try again. */
 			goto try_again;
@@ -2475,48 +2479,45 @@ u64 prb_next_seq(struct printk_ringbuffer *rb)
  *
  * Context: Any context.
  */
+__unsafe static __always_inline void
+prb_init_desc_arrays(struct prb_desc *descs, struct printk_info *infos,
+		     unsigned int descbits)
+{
+#ifdef __SAFE_C__
+	struct prb_desc *__bidi_indexable d =
+		__unsafe_forge_bidi_indexable(struct prb_desc *, descs,
+			_DESCS_COUNT(descbits) * sizeof(*d));
+	struct printk_info *__bidi_indexable i =
+		__unsafe_forge_bidi_indexable(struct printk_info *, infos,
+			_DESCS_COUNT(descbits) * sizeof(*i));
+
+	memset(d, 0, _DESCS_COUNT(descbits) * sizeof(d[0]));
+	memset(i, 0, _DESCS_COUNT(descbits) * sizeof(i[0]));
+
+	atomic_long_set(&(d[_DESCS_COUNT(descbits) - 1].state_var), DESC0_SV(descbits));
+	d[_DESCS_COUNT(descbits) - 1].text_blk_lpos.begin = FAILED_LPOS;
+	d[_DESCS_COUNT(descbits) - 1].text_blk_lpos.next = FAILED_LPOS;
+
+	i[0].seq = -(u64)_DESCS_COUNT(descbits);
+	i[_DESCS_COUNT(descbits) - 1].seq = 0;
+#else
+	memset(descs, 0, _DESCS_COUNT(descbits) * sizeof(descs[0]));
+	memset(infos, 0, _DESCS_COUNT(descbits) * sizeof(infos[0]));
+
+	atomic_long_set(&(descs[_DESCS_COUNT(descbits) - 1].state_var), DESC0_SV(descbits));
+	descs[_DESCS_COUNT(descbits) - 1].text_blk_lpos.begin = FAILED_LPOS;
+	descs[_DESCS_COUNT(descbits) - 1].text_blk_lpos.next = FAILED_LPOS;
+
+	infos[0].seq = -(u64)_DESCS_COUNT(descbits);
+	infos[_DESCS_COUNT(descbits) - 1].seq = 0;
+#endif
+}
+
 void prb_init(struct printk_ringbuffer *rb,
 	      char *text_buf, unsigned int textbits,
 	      struct prb_desc *descs, unsigned int descbits,
 	      struct printk_info *infos)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		struct prb_desc *__bidi_indexable d =
-			__unsafe_forge_bidi_indexable(struct prb_desc *, descs,
-				_DESCS_COUNT(descbits) * sizeof(*d));
-		struct printk_info *__bidi_indexable i =
-			__unsafe_forge_bidi_indexable(struct printk_info *, infos,
-				_DESCS_COUNT(descbits) * sizeof(*i));
-
-		memset(d, 0, _DESCS_COUNT(descbits) * sizeof(d[0]));
-		memset(i, 0, _DESCS_COUNT(descbits) * sizeof(i[0]));
-
-		rb->desc_ring.count_bits = descbits;
-		rb->desc_ring.descs = descs;
-		rb->desc_ring.infos = infos;
-		atomic_long_set(&rb->desc_ring.head_id, DESC0_ID(descbits));
-		atomic_long_set(&rb->desc_ring.tail_id, DESC0_ID(descbits));
-		atomic_long_set(&rb->desc_ring.last_finalized_seq, 0);
-
-		rb->text_data_ring.size_bits = textbits;
-		rb->text_data_ring.data = text_buf;
-		atomic_long_set(&rb->text_data_ring.head_lpos, BLK0_LPOS(textbits));
-		atomic_long_set(&rb->text_data_ring.tail_lpos, BLK0_LPOS(textbits));
-
-		atomic_long_set(&rb->fail, 0);
-
-		atomic_long_set(&(d[_DESCS_COUNT(descbits) - 1].state_var), DESC0_SV(descbits));
-		d[_DESCS_COUNT(descbits) - 1].text_blk_lpos.begin = FAILED_LPOS;
-		d[_DESCS_COUNT(descbits) - 1].text_blk_lpos.next = FAILED_LPOS;
-
-		i[0].seq = -(u64)_DESCS_COUNT(descbits);
-		i[_DESCS_COUNT(descbits) - 1].seq = 0;
-	}
-#else
-	memset(descs, 0, _DESCS_COUNT(descbits) * sizeof(descs[0]));
-	memset(infos, 0, _DESCS_COUNT(descbits) * sizeof(infos[0]));
-
 	rb->desc_ring.count_bits = descbits;
 	rb->desc_ring.descs = descs;
 	rb->desc_ring.infos = infos;
@@ -2531,13 +2532,7 @@ void prb_init(struct printk_ringbuffer *rb,
 
 	atomic_long_set(&rb->fail, 0);
 
-	atomic_long_set(&(descs[_DESCS_COUNT(descbits) - 1].state_var), DESC0_SV(descbits));
-	descs[_DESCS_COUNT(descbits) - 1].text_blk_lpos.begin = FAILED_LPOS;
-	descs[_DESCS_COUNT(descbits) - 1].text_blk_lpos.next = FAILED_LPOS;
-
-	infos[0].seq = -(u64)_DESCS_COUNT(descbits);
-	infos[_DESCS_COUNT(descbits) - 1].seq = 0;
-#endif
+	prb_init_desc_arrays(descs, infos, descbits);
 }
 EXPORT_SYMBOL_IF_KUNIT(prb_init);
 

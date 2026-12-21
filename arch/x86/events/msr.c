@@ -47,18 +47,18 @@ static bool test_intel(int idx, void *data)
 	return true;
 }
 
-PMU_EVENT_ATTR_STRING(tsc,				attr_tsc,		"event=0x00"	);
-PMU_EVENT_ATTR_STRING(aperf,				attr_aperf,		"event=0x01"	);
-PMU_EVENT_ATTR_STRING(mperf,				attr_mperf,		"event=0x02"	);
-PMU_EVENT_ATTR_STRING(pperf,				attr_pperf,		"event=0x03"	);
-PMU_EVENT_ATTR_STRING(smi,				attr_smi,		"event=0x04"	);
-PMU_EVENT_ATTR_STRING(ptsc,				attr_ptsc,		"event=0x05"	);
-PMU_EVENT_ATTR_STRING(irperf,				attr_irperf,		"event=0x06"	);
-PMU_EVENT_ATTR_STRING(cpu_thermal_margin,		attr_therm,		"event=0x07"	);
-PMU_EVENT_ATTR_STRING(cpu_thermal_margin.snapshot,	attr_therm_snap,	"1"		);
-PMU_EVENT_ATTR_STRING(cpu_thermal_margin.unit,		attr_therm_unit,	"C"		);
+__unsafe PMU_EVENT_ATTR_STRING(tsc,				attr_tsc,		"event=0x00"	);
+__unsafe PMU_EVENT_ATTR_STRING(aperf,				attr_aperf,		"event=0x01"	);
+__unsafe PMU_EVENT_ATTR_STRING(mperf,				attr_mperf,		"event=0x02"	);
+__unsafe PMU_EVENT_ATTR_STRING(pperf,				attr_pperf,		"event=0x03"	);
+__unsafe PMU_EVENT_ATTR_STRING(smi,				attr_smi,		"event=0x04"	);
+__unsafe PMU_EVENT_ATTR_STRING(ptsc,				attr_ptsc,		"event=0x05"	);
+__unsafe PMU_EVENT_ATTR_STRING(irperf,				attr_irperf,		"event=0x06"	);
+__unsafe PMU_EVENT_ATTR_STRING(cpu_thermal_margin,		attr_therm,		"event=0x07"	);
+__unsafe PMU_EVENT_ATTR_STRING(cpu_thermal_margin.snapshot,	attr_therm_snap,	"1"		);
+__unsafe PMU_EVENT_ATTR_STRING(cpu_thermal_margin.unit,		attr_therm_unit,	"C"		);
 
-static unsigned long msr_mask;
+__unsafe static unsigned long msr_mask;
 
 PMU_EVENT_GROUP(events, aperf);
 PMU_EVENT_GROUP(events, mperf);
@@ -67,19 +67,23 @@ PMU_EVENT_GROUP(events, smi);
 PMU_EVENT_GROUP(events, ptsc);
 PMU_EVENT_GROUP(events, irperf);
 
-static struct attribute *attrs_therm[] = {
-	&attr_therm.attr.attr,
-	&attr_therm_snap.attr.attr,
-	&attr_therm_unit.attr.attr,
-	NULL,
+static const struct {
+	const struct attribute *_Unchecked attrs[4];
+} attrs_therm = {
+	{
+		&attr_therm.attr.attr,
+		&attr_therm_snap.attr.attr,
+		&attr_therm_unit.attr.attr,
+		NULL,
+	}
 };
 
-static struct attribute_group group_therm = {
-	.name  = "events",
-	.attrs = attrs_therm,
+__unsafe static struct attribute_group group_therm = {
+	.name = "events",
+	.attrs_const = attrs_therm.attrs,
 };
 
-static struct perf_msr msr[] = {
+__unsafe static struct perf_msr msr[] = {
 	[PERF_MSR_TSC]		= { .no_check = true,								},
 	[PERF_MSR_APERF]	= { MSR_IA32_APERF,		&group_aperf,		test_aperfmperf,	},
 	[PERF_MSR_MPERF]	= { MSR_IA32_MPERF,		&group_mperf,		test_aperfmperf,	},
@@ -90,48 +94,76 @@ static struct perf_msr msr[] = {
 	[PERF_MSR_THERM]	= { MSR_IA32_THERM_STATUS,	&group_therm,		test_therm_status,	},
 };
 
-static struct attribute *events_attrs[] = {
-	&attr_tsc.attr.attr,
-	NULL,
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} events_attrs = {
+	{
+		&attr_tsc.attr.attr,
+		NULL,
+	}
 };
 
-static struct attribute_group events_attr_group = {
+__unsafe static struct attribute_group events_attr_group = {
 	.name = "events",
-	.attrs = events_attrs,
+	.attrs_const = events_attrs.attrs,
 };
 
-PMU_FORMAT_ATTR(event, "config:0-63");
-static struct attribute *format_attrs[] = {
-	&format_attr_event.attr,
-	NULL,
+PMU_FORMAT_ATTR_SHOW(event, "config:0-63")
+__unsafe static struct device_attribute format_attr_event = __ATTR_RO(event);
+
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} format_attrs = {
+	{
+		&format_attr_event.attr,
+		NULL,
+	}
 };
-static struct attribute_group format_attr_group = {
+__unsafe static struct attribute_group format_attr_group = {
 	.name = "format",
-	.attrs = format_attrs,
+	.attrs_const = format_attrs.attrs,
 };
 
-static const struct attribute_group *attr_groups[] = {
-	&events_attr_group,
-	&format_attr_group,
-	NULL,
+__unsafe static struct {
+	const struct attribute_group *_Unchecked groups[3];
+} attr_groups = {
+	{
+		&events_attr_group,
+		&format_attr_group,
+		NULL,
+	}
 };
 
-static const struct attribute_group *attr_update[] = {
-	&group_aperf,
-	&group_mperf,
-	&group_pperf,
-	&group_smi,
-	&group_ptsc,
-	&group_irperf,
-	&group_therm,
-	NULL,
+__unsafe static struct {
+	const struct attribute_group *_Unchecked groups[8];
+} attr_update = {
+	{
+		&group_aperf,
+		&group_mperf,
+		&group_pperf,
+		&group_smi,
+		&group_ptsc,
+		&group_irperf,
+		&group_therm,
+		NULL,
+	}
 };
+
+__unsafe static __always_inline int msr_event_pmu_type(struct perf_event *event)
+{
+	return event->pmu->type;
+}
+
+__unsafe static __always_inline unsigned long msr_nospec_cfg(unsigned long cfg)
+{
+	return array_index_nospec(cfg, PERF_MSR_EVENT_MAX);
+}
 
 static int msr_event_init(struct perf_event *event)
 {
 	u64 cfg = event->attr.config;
 
-	if (event->attr.type != event->pmu->type)
+	if (event->attr.type != msr_event_pmu_type(event))
 		return -ENOENT;
 
 	/* unsupported modes and filters */
@@ -141,7 +173,7 @@ static int msr_event_init(struct perf_event *event)
 	if (cfg >= PERF_MSR_EVENT_MAX)
 		return -EINVAL;
 
-	cfg = array_index_nospec((unsigned long)cfg, PERF_MSR_EVENT_MAX);
+	cfg = msr_nospec_cfg((unsigned long)cfg);
 
 	if (!(msr_mask & (1 << cfg)))
 		return -EINVAL;
@@ -214,9 +246,9 @@ static int msr_event_add(struct perf_event *event, int flags)
 	return 0;
 }
 
-static struct pmu pmu_msr = {
+__unsafe static struct pmu pmu_msr = {
 	.task_ctx_nr	= perf_sw_context,
-	.attr_groups	= attr_groups,
+	.attr_groups	= attr_groups.groups,
 	.event_init	= msr_event_init,
 	.add		= msr_event_add,
 	.del		= msr_event_del,
@@ -224,7 +256,7 @@ static struct pmu pmu_msr = {
 	.stop		= msr_event_stop,
 	.read		= msr_event_update,
 	.capabilities	= PERF_PMU_CAP_NO_INTERRUPT | PERF_PMU_CAP_NO_EXCLUDE,
-	.attr_update	= attr_update,
+	.attr_update	= attr_update.groups,
 };
 
 static int __init msr_init(void)
@@ -235,7 +267,6 @@ static int __init msr_init(void)
 	}
 
 	msr_mask = perf_msr_probe(msr, PERF_MSR_EVENT_MAX, true, NULL);
-
 	perf_pmu_register(&pmu_msr, "msr", -1);
 
 	return 0;
