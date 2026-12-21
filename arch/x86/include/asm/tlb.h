@@ -20,15 +20,23 @@ static inline void tlb_flush(struct mmu_gather *tlb)
 		end = tlb->end;
 	}
 
-	flush_tlb_mm_range(tlb->mm, start, end, stride_shift, tlb->freed_tables);
-}
-
-static inline void invlpg(unsigned long addr)
-{
 	__unsafe {
-		asm volatile("invlpg (%0)" ::"r" (addr) : "memory");
+		flush_tlb_mm_range(tlb->mm, start, end, stride_shift,
+				   tlb->freed_tables);
 	}
 }
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void invlpg(unsigned long addr)
+{
+	asm volatile("invlpg (%0)" ::"r" (addr) : "memory");
+}
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 enum addr_stride {
 	PTE_STRIDE = 0,
@@ -80,9 +88,13 @@ enum addr_stride {
  * TLBSYNC is used to ensure that pending INVLPGB invalidations initiated from
  * this CPU have completed.
  */
-static inline void __invlpgb(unsigned long asid, unsigned long pcid,
-			     unsigned long addr, u16 nr_pages,
-			     enum addr_stride stride, u8 flags)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void __invlpgb(unsigned long asid, unsigned long pcid,
+				      unsigned long addr, u16 nr_pages,
+				      enum addr_stride stride, u8 flags)
 {
 	u64 rax = addr | flags | INVLPGB_FLAG_ASID;
 	u32 ecx = (stride << 31) | (nr_pages - 1);
@@ -92,9 +104,7 @@ static inline void __invlpgb(unsigned long asid, unsigned long pcid,
 	VM_WARN_ON_ONCE(addr & ~PAGE_MASK);
 
 	/* INVLPGB; supported in binutils >= 2.36. */
-	__unsafe {
-		asm volatile(".byte 0x0f, 0x01, 0xfe" :: "a" (rax), "c" (ecx), "d" (edx));
-	}
+	asm volatile(".byte 0x0f, 0x01, 0xfe" :: "a" (rax), "c" (ecx), "d" (edx));
 }
 
 static inline void __invlpgb_all(unsigned long asid, unsigned long pcid, u8 flags)
@@ -102,7 +112,7 @@ static inline void __invlpgb_all(unsigned long asid, unsigned long pcid, u8 flag
 	__invlpgb(asid, pcid, 0, 1, 0, flags);
 }
 
-static inline void __tlbsync(void)
+__unsafe static inline void __tlbsync(void)
 {
 	/*
 	 * TLBSYNC waits for INVLPGB instructions originating on the same CPU
@@ -113,18 +123,17 @@ static inline void __tlbsync(void)
 	cant_migrate();
 
 	/* TLBSYNC: supported in binutils >= 0.36. */
-	__unsafe {
-		asm volatile(".byte 0x0f, 0x01, 0xff" ::: "memory");
-	}
+	asm volatile(".byte 0x0f, 0x01, 0xff" ::: "memory");
 
 	if (!static_cpu_has_bug(X86_BUG_TLBI))
 		return;
 
 	/* TLBSYNC: supported in binutils >= 0.36. */
-	__unsafe {
-		asm volatile(".byte 0x0f, 0x01, 0xff" ::: "memory");
-	}
+	asm volatile(".byte 0x0f, 0x01, 0xff" ::: "memory");
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #else
 /* Some compilers (I'm looking at you clang!) simply can't do DCE */
 static inline void __invlpgb(unsigned long asid, unsigned long pcid,
@@ -151,7 +160,11 @@ static inline void invlpgb_flush_single_pcid_nosync(unsigned long pcid)
 }
 
 /* Flush all mappings, including globals, for all PCIDs. */
-static inline void invlpgb_flush_all(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void invlpgb_flush_all(void)
 {
 	/*
 	 * TLBSYNC at the end needs to make sure all flushes done on the
@@ -159,9 +172,10 @@ static inline void invlpgb_flush_all(void)
 	 * sure nothing gets migrated in-between but disable preemption
 	 * as it is cheaper.
 	 */
-	guard(preempt)();
+	preempt_disable();
 	__invlpgb_all(0, 0, INVLPGB_FLAG_INCLUDE_GLOBAL);
 	__tlbsync();
+	preempt_enable();
 }
 
 /* Flush addr, including globals, for all PCIDs. */
@@ -171,10 +185,14 @@ static inline void invlpgb_flush_addr_nosync(unsigned long addr, u16 nr)
 }
 
 /* Flush all mappings for all PCIDs except globals. */
-static inline void invlpgb_flush_all_nonglobals(void)
+__unsafe static inline void invlpgb_flush_all_nonglobals(void)
 {
-	guard(preempt)();
+	preempt_disable();
 	__invlpgb_all(0, 0, INVLPGB_MODE_ALL_NONGLOBALS);
 	__tlbsync();
+	preempt_enable();
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #endif /* _ASM_X86_TLB_H */

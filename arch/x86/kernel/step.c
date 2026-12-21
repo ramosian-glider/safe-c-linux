@@ -55,8 +55,13 @@ unsigned long convert_ip_to_linear(struct task_struct *child, struct pt_regs *re
 	return addr;
 }
 
-static int is_setting_trap_flag(struct task_struct *child, struct pt_regs *regs)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static int is_setting_trap_flag(struct task_struct *child)
 {
+	struct pt_regs *regs = task_pt_regs(child);
 	int i, copied;
 	unsigned char opcode[15];
 	unsigned long addr = convert_ip_to_linear(child, regs);
@@ -106,6 +111,9 @@ static int is_setting_trap_flag(struct task_struct *child, struct pt_regs *regs)
 	}
 	return 0;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /*
  * Enable single-stepping.  Return nonzero if user mode is not using TF itself.
@@ -155,7 +163,7 @@ static int enable_single_step(struct task_struct *child)
 	 * of a signal arriving right now or suchlike, we will lose
 	 * track of the fact that it really was "us" that set it.
 	 */
-	if (is_setting_trap_flag(child, regs)) {
+	if (is_setting_trap_flag(child)) {
 		clear_tsk_thread_flag(child, TIF_FORCED_TF);
 		return 0;
 	}

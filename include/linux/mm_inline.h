@@ -45,12 +45,13 @@ static __always_inline void __update_lru_size(struct lruvec *lruvec,
 				enum lru_list lru, enum zone_type zid,
 				long nr_pages)
 {
-	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
+	struct pglist_data *pgdat;
 
 	lockdep_assert_held(&lruvec->lru_lock);
 	WARN_ON_ONCE(nr_pages != (int)nr_pages);
 
 	mod_lruvec_state(lruvec, NR_LRU_BASE + lru, nr_pages);
+	pgdat = lruvec_pgdat(lruvec);
 	__mod_zone_page_state(&pgdat->node_zones[zid],
 				NR_ZONE_LRU_BASE + lru, nr_pages);
 }
@@ -440,14 +441,14 @@ static inline void folio_migrate_lru_refs(struct folio *new, const struct folio 
 #endif /* CONFIG_LRU_GEN */
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline struct list_head *
+static __always_inline struct list_head *
 __safec_folio_lru(struct folio *folio)
 {
-	return &folio->lru;
+	struct list_head *folio_lru;
+
+	__unsafe { folio_lru = &folio->lru; }
+	return folio_lru;
 }
-#pragma clang diagnostic pop
 #endif
 
 static __always_inline
@@ -689,10 +690,13 @@ static inline pte_marker copy_pte_marker(
 
 static inline bool vma_has_recency(const struct vm_area_struct *vma)
 {
+	bool noreuse;
+
 	if (vma->vm_flags & (VM_SEQ_READ | VM_RAND_READ))
 		return false;
 
-	if (vma->vm_file && (vma->vm_file->f_mode & FMODE_NOREUSE))
+	__unsafe { noreuse = vma->vm_file && (vma->vm_file->f_mode & FMODE_NOREUSE); }
+	if (noreuse)
 		return false;
 
 	return true;

@@ -50,13 +50,13 @@ DECLARE_BITMAP(phys_cpu_present_map, MAX_LOCAL_APIC) __read_mostly;
 u32 cpuid_to_apicid[] __ro_after_init = { [0 ... NR_CPUS - 1] = BAD_APICID, };
 
 /* Bitmaps to mark registered APICs at each topology domain */
-static struct { DECLARE_BITMAP(map, MAX_LOCAL_APIC); } apic_maps[TOPO_MAX_DOMAIN] __ro_after_init;
+__unsafe static struct { DECLARE_BITMAP(map, MAX_LOCAL_APIC); } apic_maps[TOPO_MAX_DOMAIN] __ro_after_init;
 
 /*
  * Keep track of assigned, disabled and rejected CPUs. Present assigned
  * with 1 as CPU #0 is reserved for the boot CPU.
  */
-static struct {
+__unsafe static struct {
 	unsigned int		nr_assigned_cpus;
 	unsigned int		nr_disabled_cpus;
 	unsigned int		nr_rejected_cpus;
@@ -114,11 +114,47 @@ static __init int topo_get_cpunr(u32 apic_id)
 	return topo_info.nr_assigned_cpus++;
 }
 
-static void topo_set_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void
+__safec_set_early_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
 {
 #if defined(CONFIG_SMP) || defined(CONFIG_X86_64)
 	early_per_cpu(x86_cpu_to_apicid, cpu) = apic_id;
 	early_per_cpu(x86_cpu_to_acpiid, cpu) = acpi_id;
+#endif
+}
+
+__unsafe static inline unsigned int
+__safec_bitmap_weight_from(unsigned long *map, unsigned int lvlid,
+			   unsigned int end)
+{
+	unsigned long *__bidi_indexable m =
+		__unsafe_forge_bidi_indexable(unsigned long *, map,
+			BITS_TO_LONGS(end) * sizeof(unsigned long));
+
+	return bitmap_weight_from(m, lvlid, end);
+}
+
+__unsafe static inline void __init __safec_init_cpu_masks_up(void)
+{
+	init_cpu_present(cpumask_of(0));
+	init_cpu_possible(cpumask_of(0));
+}
+
+#pragma clang diagnostic pop
+#endif
+
+static void topo_set_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
+{
+#ifdef __SAFE_C__
+	__safec_set_early_cpuids(cpu, apic_id, acpi_id);
+#else
+#if defined(CONFIG_SMP) || defined(CONFIG_X86_64)
+	early_per_cpu(x86_cpu_to_apicid, cpu) = apic_id;
+	early_per_cpu(x86_cpu_to_acpiid, cpu) = acpi_id;
+#endif
 #endif
 	set_cpu_present(cpu, true);
 }
@@ -209,15 +245,7 @@ static unsigned int topo_unit_count(u32 lvlid, enum x86_topology_domains at_leve
 	/* Calculate the exclusive end */
 	end = lvlid + (1U << x86_topo_system.dom_shifts[at_level]);
 #ifdef __SAFE_C__
-	{
-		unsigned long *__bidi_indexable m;
-
-		__unsafe {
-			m = __unsafe_forge_bidi_indexable(unsigned long *, map,
-				BITS_TO_LONGS(end) * sizeof(unsigned long));
-		}
-		return bitmap_weight_from(m, lvlid, end);
-	}
+	return __safec_bitmap_weight_from(map, lvlid, end);
 #else
 	return bitmap_weight_from(map, lvlid, end);
 #endif
@@ -420,7 +448,7 @@ void topology_hotunplug_apic(unsigned int cpu)
 #endif
 
 #ifdef CONFIG_X86_LOCAL_APIC
-static unsigned int max_possible_cpus __initdata = NR_CPUS;
+__unsafe static unsigned int max_possible_cpus __initdata = NR_CPUS;
 
 /**
  * topology_apply_cmdline_limits_early - Apply topology command line limits early
@@ -536,8 +564,12 @@ void __init topology_init_possible_cpus(void)
 	if (topo_info.nr_rejected_cpus)
 		pr_info("Rejected CPUs %u\n", topo_info.nr_rejected_cpus);
 
+#ifdef __SAFE_C__
+	__safec_init_cpu_masks_up();
+#else
 	init_cpu_present(cpumask_of(0));
 	init_cpu_possible(cpumask_of(0));
+#endif
 
 	/* Assign CPU numbers to non-present CPUs */
 	for (apicid = 0; disabled; disabled--, apicid++) {
@@ -566,17 +598,35 @@ void __init topology_init_possible_cpus(void)
  */
 void __init topology_reset_possible_cpus_up(void)
 {
+#ifdef __SAFE_C__
+	__safec_init_cpu_masks_up();
+#else
 	init_cpu_present(cpumask_of(0));
 	init_cpu_possible(cpumask_of(0));
+#endif
 
 	bitmap_zero(phys_cpu_present_map, MAX_LOCAL_APIC);
 	if (topo_info.boot_cpu_apic_id != BAD_APICID)
 		set_bit(topo_info.boot_cpu_apic_id, phys_cpu_present_map);
 }
 
-static int __init setup_possible_cpus(char *str)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void __init __safec_setup_possible_cpus(char *str)
 {
 	get_option(&str, &max_possible_cpus);
+}
+#pragma clang diagnostic pop
+#endif
+
+static int __init setup_possible_cpus(char *str)
+{
+#ifdef __SAFE_C__
+	__safec_setup_possible_cpus(str);
+#else
+	get_option(&str, &max_possible_cpus);
+#endif
 	return 0;
 }
 early_param("possible_cpus", setup_possible_cpus);

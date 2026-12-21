@@ -26,6 +26,46 @@
 /*
  * Align a virtual address to avoid aliasing in the I$ on AMD F15h.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool __safec_current_randomize(void)
+{
+	return current->flags & PF_RANDOMIZE;
+}
+
+__unsafe static __always_inline const char *__null_terminated
+__safec_cstr(char *s)
+{
+	return __unsafe_forge_null_terminated(const char *, s);
+}
+
+__unsafe static __always_inline unsigned long
+__safec_find_vma_gap(unsigned long addr)
+{
+	struct mm_struct *mm = current->mm;
+	struct vm_area_struct *vma = find_vma(mm, addr);
+
+	if (!vma)
+		return 0;
+	return vm_start_gap(vma);
+}
+
+__unsafe static __always_inline bool
+__safec_unmapped_topdown_hit(unsigned long addr, unsigned long len)
+{
+	struct mm_struct *mm = current->mm;
+	struct vm_area_struct *vma = find_vma(mm, addr);
+
+	return !vma || addr + len <= vm_start_gap(vma);
+}
+
+__unsafe static __always_inline bool __safec_exceeds_task_size(unsigned long len)
+{
+	return len > TASK_SIZE;
+}
+#else
+#define __safec_current_randomize() (current->flags & PF_RANDOMIZE)
+#endif
+
 static unsigned long get_align_mask(struct file *filp)
 {
 	if (filp && is_file_hugepages(filp))
@@ -34,7 +74,7 @@ static unsigned long get_align_mask(struct file *filp)
 	if (va_align.flags < 0 || !(va_align.flags & (2 - mmap_is_ia32())))
 		return 0;
 
-	if (!(current->flags & PF_RANDOMIZE))
+	if (!__safec_current_randomize())
 		return 0;
 
 	return va_align.mask;
@@ -78,7 +118,7 @@ static int __init control_va_addr_alignment(char *str)
 		return 1;
 
 #ifdef __SAFE_C__
-	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+	s = __safec_cstr(str);
 #endif
 	if (!strcmp(s, "32"))
 		va_align.flags = ALIGN_VA_32;
@@ -118,7 +158,7 @@ static void find_start_end(unsigned long addr, unsigned long flags,
 		   of playground for now. -AK */
 		*begin = 0x40000000;
 		*end = 0x80000000;
-		if (current->flags & PF_RANDOMIZE) {
+		if (__safec_current_randomize()) {
 			*begin = randomize_page(*begin, 0x02000000);
 		}
 		return;
@@ -144,7 +184,29 @@ arch_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
 		       unsigned long len, unsigned long pgoff,
 		       unsigned long flags, vm_flags_t vm_flags)
 {
-	struct mm_struct *mm = __safec_current_mm();
+#ifdef __SAFE_C__
+	struct vm_unmapped_area_info info = {};
+	unsigned long begin, end;
+
+	if (flags & MAP_FIXED)
+		return addr;
+
+	find_start_end(addr, flags, &begin, &end);
+
+	if (len > end)
+		return -ENOMEM;
+
+	if (addr) {
+		addr = PAGE_ALIGN(addr);
+		if (end - len >= addr) {
+			unsigned long gap = __safec_find_vma_gap(addr);
+
+			if (!gap || addr + len <= gap)
+				return addr;
+		}
+	}
+#else
+	struct mm_struct *mm = current->mm;
 	struct vm_area_struct *vma;
 	struct vm_unmapped_area_info info = {};
 	unsigned long begin, end;
@@ -164,6 +226,7 @@ arch_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
 		    (!vma || addr + len <= vm_start_gap(vma)))
 			return addr;
 	}
+#endif
 
 	info.length = len;
 	info.low_limit = begin;
@@ -186,8 +249,34 @@ arch_get_unmapped_area_topdown(struct file *__safec_nullable filp,
 			       unsigned long pgoff, unsigned long flags,
 			       vm_flags_t vm_flags)
 {
+#ifdef __SAFE_C__
+	unsigned long addr = addr0;
+	struct vm_unmapped_area_info info = {};
+
+	/* requested length too big for entire address space */
+	if (__safec_exceeds_task_size(len))
+		return -ENOMEM;
+
+	/* No address checking. See comment at mmap_address_hint_valid() */
+	if (flags & MAP_FIXED)
+		return addr;
+
+	/* for MAP_32BIT mappings we force the legacy mmap base */
+	if (!in_32bit_syscall() && (flags & MAP_32BIT))
+		goto bottomup;
+
+	/* requesting a specific address */
+	if (addr) {
+		addr &= PAGE_MASK;
+		if (!mmap_address_hint_valid(addr, len))
+			goto get_unmapped_area;
+
+		if (__safec_unmapped_topdown_hit(addr, len))
+			return addr;
+	}
+#else
 	struct vm_area_struct *vma;
-	struct mm_struct *mm = __safec_current_mm();
+	struct mm_struct *mm = current->mm;
 	unsigned long addr = addr0;
 	struct vm_unmapped_area_info info = {};
 
@@ -213,6 +302,7 @@ arch_get_unmapped_area_topdown(struct file *__safec_nullable filp,
 		if (!vma || addr + len <= vm_start_gap(vma))
 			return addr;
 	}
+#endif
 get_unmapped_area:
 
 	info.flags = VM_UNMAPPED_AREA_TOPDOWN;

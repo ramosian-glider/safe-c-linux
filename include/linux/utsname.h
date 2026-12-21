@@ -26,6 +26,9 @@ static inline void uts_proc_notify(enum uts_proc proc)
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct new_utsname *utsname(void)
 {
 	return &current->nsproxy->uts_ns->name;
@@ -36,6 +39,6 @@ static inline struct new_utsname *init_utsname(void)
 	return &init_uts_ns.name;
 }
 
-extern struct rw_semaphore uts_sem;
+__unsafe extern struct rw_semaphore uts_sem;
 
 #endif /* _LINUX_UTSNAME_H */

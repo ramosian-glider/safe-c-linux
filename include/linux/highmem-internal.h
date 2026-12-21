@@ -162,18 +162,58 @@ static inline bool is_kmap_addr(const void *x)
 }
 #else /* CONFIG_HIGHMEM */
 
-static inline struct page *kmap_to_page(void *addr)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct page *_Static
+__highmem_virt_to_page(void *addr)
 {
 	return virt_to_page(addr);
 }
 
-#ifdef __SAFE_C__
-static inline void *__sized_by(PAGE_SIZE) kmap(struct page *page)
+__unsafe static __always_inline struct page *_Static
+__highmem_pfn_to_page(unsigned long pfn)
 {
-	void *__ret;
+	return pfn_to_page(pfn);
+}
+
+__unsafe static __always_inline void *_Static __sized_by(PAGE_SIZE)
+__highmem_page_addr_sized(const struct page *page)
+{
+	return __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE);
+}
+
+__unsafe static __always_inline void *_Static
+__highmem_folio_addr_offset(const struct folio *folio, size_t offset)
+{
+	return __unsafe_forge_single(void *,
+		(unsigned long)folio_address(folio) + offset);
+}
+
+__unsafe static __always_inline void __highmem_preempt_enable(void)
+{
+	if (IS_ENABLED(CONFIG_PREEMPT_RT))
+		migrate_enable();
+	else
+		preempt_enable();
+}
+#pragma clang diagnostic pop
+#endif
+
+static inline struct page *_Static kmap_to_page(void *addr)
+{
+#ifdef __SAFE_C__
+	return __highmem_virt_to_page(addr);
+#else
+	return virt_to_page(addr);
+#endif
+}
+
+#ifdef __SAFE_C__
+static inline void *_Static __sized_by(PAGE_SIZE) kmap(struct page *page)
+{
 	might_sleep();
-	__unsafe { __ret = __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE); }
-	return __ret;
+	return __highmem_page_addr_sized(page);
 }
 #else
 static inline void *kmap(struct page *page)
@@ -194,38 +234,29 @@ static inline void kunmap(const struct page *page)
 }
 
 #ifdef __SAFE_C__
-static inline void *__sized_by(PAGE_SIZE) kmap_local_page(const struct page *page)
+static inline void *_Static __sized_by(PAGE_SIZE) kmap_local_page(const struct page *page)
 {
-	void *__ret;
-	__unsafe { __ret = __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE); }
-	return __ret;
+	return __highmem_page_addr_sized(page);
 }
 
-static inline void *__sized_by(PAGE_SIZE) kmap_local_page_try_from_panic(const struct page *page)
+static inline void *_Static __sized_by(PAGE_SIZE) kmap_local_page_try_from_panic(const struct page *page)
 {
-	void *__ret;
-	__unsafe { __ret = __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE); }
-	return __ret;
+	return __highmem_page_addr_sized(page);
 }
 
-static inline void *kmap_local_folio(const struct folio *folio, size_t offset)
+static inline void *_Static kmap_local_folio(const struct folio *folio, size_t offset)
 {
-	void *__single __ret;
-	__unsafe {
-		__ret = __unsafe_forge_single(void *,
-			(unsigned long)folio_address(folio) + offset);
-	}
-	return __ret;
+	return __highmem_folio_addr_offset(folio, offset);
 }
 
-static inline void *__sized_by(PAGE_SIZE) kmap_local_page_prot(const struct page *page, pgprot_t prot)
+static inline void *_Static __sized_by(PAGE_SIZE) kmap_local_page_prot(const struct page *page, pgprot_t prot)
 {
 	return kmap_local_page(page);
 }
 
-static inline void *__sized_by(PAGE_SIZE) kmap_local_pfn(unsigned long pfn)
+static inline void *_Static __sized_by(PAGE_SIZE) kmap_local_pfn(unsigned long pfn)
 {
-	return kmap_local_page(pfn_to_page(pfn));
+	return kmap_local_page(__highmem_pfn_to_page(pfn));
 }
 
 static inline void __kunmap_local(const void *addr)
@@ -235,16 +266,14 @@ static inline void __kunmap_local(const void *addr)
 #endif
 }
 
-static inline void *__sized_by(PAGE_SIZE) kmap_atomic(const struct page *page)
+static inline void *_Static __sized_by(PAGE_SIZE) kmap_atomic(const struct page *page)
 {
-	void *__ret;
 	if (IS_ENABLED(CONFIG_PREEMPT_RT))
 		migrate_disable();
 	else
 		preempt_disable();
 	pagefault_disable();
-	__unsafe { __ret = __unsafe_forge_bidi_indexable(void *, page_address(page), PAGE_SIZE); }
-	return __ret;
+	return __highmem_page_addr_sized(page);
 }
 #else
 static inline void *kmap_local_page(const struct page *page)
@@ -290,14 +319,20 @@ static inline void *kmap_atomic(const struct page *page)
 }
 #endif
 
-static inline void *kmap_atomic_prot(const struct page *page, pgprot_t prot)
+static inline void *_Static __safec_sized_by(PAGE_SIZE)
+kmap_atomic_prot(const struct page *page, pgprot_t prot)
 {
 	return kmap_atomic(page);
 }
 
-static inline void *kmap_atomic_pfn(unsigned long pfn)
+static inline void *_Static __safec_sized_by(PAGE_SIZE)
+kmap_atomic_pfn(unsigned long pfn)
 {
+#ifdef __SAFE_C__
+	return kmap_atomic(__highmem_pfn_to_page(pfn));
+#else
 	return kmap_atomic(pfn_to_page(pfn));
+#endif
 }
 
 static inline void __kunmap_atomic(const void *addr)
@@ -306,10 +341,14 @@ static inline void __kunmap_atomic(const void *addr)
 	kunmap_flush_on_unmap(PTR_ALIGN_DOWN(addr, PAGE_SIZE));
 #endif
 	pagefault_enable();
+#ifdef __SAFE_C__
+	__highmem_preempt_enable();
+#else
 	if (IS_ENABLED(CONFIG_PREEMPT_RT))
 		migrate_enable();
 	else
 		preempt_enable();
+#endif
 }
 
 static inline unsigned long nr_free_highpages(void) { return 0; }

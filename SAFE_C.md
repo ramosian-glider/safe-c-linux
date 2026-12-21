@@ -44,8 +44,8 @@ From the root of this kernel checkout:
 
 ### Safe C build (`-fsafe-c`, selective `-mllvm -safe-c-ownership=true`)
 
-Per-directory Makefiles opt `181` C translation units (out of `623` in this
-configuration) into full ownership checking (`-mllvm -safe-c-ownership=true` via
+Per-directory Makefiles opt `319` C translation units (out of `623` in this
+configuration, `51.2%`) into full ownership checking (`-mllvm -safe-c-ownership=true` via
 `SAFEC_OWNERSHIP_<unit>.o := y`), while remaining units compile with spatial
 bounds, nullability, and termination safety (`-mllvm -safe-c-ownership=false`):
 
@@ -148,9 +148,18 @@ reboot: machine restart
   the `safe-c-minboot.config` build graph are annotated with Safe C qualifiers,
   bounds attributes, `__unsafe` blocks for low-level casts/asm interfaces, and
   isolated legacy headers for `string`/`__section` macros.
+- **Defensive `_Nullable` guards for cross-function invariants:** Where a struct
+  field is legitimately nullable in general but guaranteed non-`NULL` by
+  caller-enforced invariants on a specific path, Safe C's intra-procedural
+  nullability checker still requires an explicit check before passing the field
+  to a `_Nonnull` callee. For example, `vm_area_struct::vm_file` is `_Nullable`
+  for anonymous VMAs, so file-backed-only helpers (`compat_set_vma_from_desc()`
+  in `mm/vma.h`, plus `vma_set_file()` and `__compat_vma_mmap()` in `mm/util.c`)
+  add defensive `NULL` checks before `fput()` to satisfy Safe C's type system
+  rather than to work around a kernel or compiler bug.
 - **Header isolation & ownership opt-in (`scripts/Makefile.lib`, per-subdir `Makefile`s):**
   `SAFEC_OWNERSHIP_<unit>.o := y` / `SAFEC_OWNERSHIP := y` enables
-  `-mllvm -safe-c-ownership=true` incrementally (`181` C units enabled); shared
+  `-mllvm -safe-c-ownership=true` incrementally (`319` C units enabled); shared
   headers isolate irreducible C globals/structs/pointer-to-pointer declarations
   at EOF under `#pragma clang safe_c legacy` while keeping scalar `extern`
   declarations annotated with `__unsafe extern` above `legacy`.

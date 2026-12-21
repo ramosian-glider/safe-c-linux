@@ -161,7 +161,7 @@ __mp_call_vm_ops_mprotect(struct vm_area_struct *vma, unsigned long nstart,
 	return 0;
 }
 
-__unsafe static __always_inline const struct folio *_Static
+static __always_inline const struct folio *_Static
 __mp_softleaf_to_folio(softleaf_t entry)
 {
 	return softleaf_to_folio(entry);

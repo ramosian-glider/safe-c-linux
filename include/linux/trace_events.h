@@ -133,12 +133,23 @@ enum print_line_t {
 
 enum print_line_t trace_handle_return(struct trace_seq *s);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline pid_t __safec_trace_current_pid(void)
+{
+	return current->pid;
+}
+#endif
+
 static inline void tracing_generic_entry_update(struct trace_entry *entry,
 						unsigned short type,
 						unsigned int trace_ctx)
 {
 	entry->preempt_count		= trace_ctx & 0xff;
+#ifdef __SAFE_C__
+	entry->pid			= __safec_trace_current_pid();
+#else
 	entry->pid			= current->pid;
+#endif
 	entry->type			= type;
 	entry->flags =			trace_ctx >> 16;
 }

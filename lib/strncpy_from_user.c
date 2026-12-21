@@ -37,12 +37,12 @@ __safec_user_read_begin(const char __user *src, unsigned long max)
 	return user_read_access_begin(rsrc, max);
 }
 
-__unsafe static __always_inline void __safec_user_read_end(void)
+static __always_inline void __safec_user_read_end(void)
 {
 	user_read_access_end();
 }
 
-__unsafe static __always_inline unsigned long
+static __always_inline unsigned long
 __safec_untagged_user_addr(const char __user *src)
 {
 	return (unsigned long)untagged_addr(src);

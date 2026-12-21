@@ -17,14 +17,12 @@ extern asmlinkage void asm_load_gs_index(u16 selector);
 /* Replace with "lkgs %di" once binutils support LKGS instruction */
 #define LKGS_DI _ASM_BYTES(0xf2,0x0f,0x00,0xf7)
 
-static inline void native_lkgs(unsigned int selector)
+__unsafe static inline void native_lkgs(unsigned int selector)
 {
 	u16 sel = selector;
-	__unsafe {
-		asm_inline volatile("1: " LKGS_DI
-				    _ASM_EXTABLE_TYPE_REG(1b, 1b, EX_TYPE_ZERO_REG, %k[sel])
-				    : [sel] "+D" (sel));
-	}
+	asm_inline volatile("1: " LKGS_DI
+			    _ASM_EXTABLE_TYPE_REG(1b, 1b, EX_TYPE_ZERO_REG, %k[sel])
+			    : [sel] "+D" (sel));
 }
 
 static inline void native_load_gs_index(unsigned int selector)

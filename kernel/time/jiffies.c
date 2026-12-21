@@ -30,7 +30,7 @@ static u64 jiffies_read(struct clocksource *cs)
  * requested HZ value. It is also not recommended
  * for "tick-less" systems.
  */
-static struct clocksource clocksource_jiffies = {
+__unsafe static struct clocksource clocksource_jiffies = {
 	.name			= "jiffies",
 	.rating			= 1, /* lowest valid rating*/
 	.read			= jiffies_read,
@@ -40,7 +40,12 @@ static struct clocksource clocksource_jiffies = {
 	.max_cycles		= 10,
 };
 
+#ifdef __SAFE_C__
+__cacheline_aligned_in_smp __unsafe raw_spinlock_t jiffies_lock =
+	__RAW_SPIN_LOCK_INITIALIZER(jiffies_lock);
+#else
 __cacheline_aligned_in_smp DEFINE_RAW_SPINLOCK(jiffies_lock);
+#endif
 __cacheline_aligned_in_smp seqcount_raw_spinlock_t jiffies_seq =
 	SEQCNT_RAW_SPINLOCK_ZERO(jiffies_seq, &jiffies_lock);
 
@@ -61,7 +66,7 @@ EXPORT_SYMBOL(get_jiffies_64);
 
 EXPORT_SYMBOL(jiffies);
 
-static bool cs_jiffies_registered __initdata;
+__unsafe static bool cs_jiffies_registered __initdata;
 
 struct clocksource * __init
 #ifndef __SAFE_C__
@@ -76,17 +81,27 @@ clocksource_default_clock(void)
 	return &clocksource_jiffies;
 }
 
-static struct clocksource refined_jiffies;
+__unsafe static struct clocksource refined_jiffies;
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_init_refined_jiffies(void)
+{
+	refined_jiffies = clocksource_jiffies;
+	refined_jiffies.name = "refined-jiffies";
+}
+#endif
 
 void __init register_refined_jiffies(long cycles_per_second)
 {
 	u64 nsec_per_tick, shift_hz;
 	long cycles_per_tick;
 
-	__unsafe {
-		refined_jiffies = clocksource_jiffies;
-	}
+#ifdef __SAFE_C__
+	__safec_init_refined_jiffies();
+#else
+	refined_jiffies = clocksource_jiffies;
 	refined_jiffies.name = "refined-jiffies";
+#endif
 	refined_jiffies.rating++;
 
 	/* Calc cycles per tick */

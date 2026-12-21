@@ -3,7 +3,7 @@
 #define _ASM_X86_CACHEINFO_H
 
 /* Kernel controls MTRR and/or PAT MSRs. */
-extern unsigned int memory_caching_control;
+__unsafe extern unsigned int memory_caching_control;
 #define CACHE_MTRR 0x01
 #define CACHE_PAT  0x02
 

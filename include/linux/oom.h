@@ -27,13 +27,13 @@ enum oom_constraint {
  */
 struct oom_control {
 	/* Used to determine cpuset */
-	struct zonelist *zonelist;
+	struct zonelist *_Unchecked zonelist;
 
 	/* Used to determine mempolicy */
-	const nodemask_t *__safec_nullable nodemask;
+	const nodemask_t *_Unchecked __safec_nullable nodemask;
 
 	/* Memory cgroup in which oom is invoked, or NULL for global oom */
-	struct mem_cgroup *memcg;
+	struct mem_cgroup *_Unchecked memcg;
 
 	/* Used to determine cpuset and node locality requirement */
 	const gfp_t gfp_mask;
@@ -46,34 +46,66 @@ struct oom_control {
 
 	/* Used by oom implementation, do not set */
 	unsigned long totalpages;
-	struct task_struct *chosen;
+	struct task_struct *_Unchecked chosen;
 	long chosen_points;
 
 	/* Used to print the constraint info. */
 	enum oom_constraint constraint;
 };
 
-extern struct mutex oom_lock;
-extern struct mutex oom_adj_mutex;
+__unsafe extern struct mutex oom_lock;
+__unsafe extern struct mutex oom_adj_mutex;
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __oom_set_current_origin(bool origin)
+{
+	current->signal->oom_flag_origin = origin;
+}
+#pragma clang diagnostic pop
+#endif
 
 static inline void set_current_oom_origin(void)
 {
+#ifdef __SAFE_C__
+	__unsafe { __oom_set_current_origin(true); }
+#else
 	current->signal->oom_flag_origin = true;
+#endif
 }
 
 static inline void clear_current_oom_origin(void)
 {
+#ifdef __SAFE_C__
+	__unsafe { __oom_set_current_origin(false); }
+#else
 	current->signal->oom_flag_origin = false;
+#endif
 }
 
 static inline bool oom_task_origin(const struct task_struct *p)
 {
+#ifdef __SAFE_C__
+	bool res;
+
+	__unsafe { res = p->signal->oom_flag_origin; }
+	return res;
+#else
 	return p->signal->oom_flag_origin;
+#endif
 }
 
 static inline bool tsk_is_oom_victim(struct task_struct * tsk)
 {
+#ifdef __SAFE_C__
+	bool res;
+
+	__unsafe { res = tsk->signal->oom_mm != NULL; }
+	return res;
+#else
 	return tsk->signal->oom_mm;
+#endif
 }
 
 /*

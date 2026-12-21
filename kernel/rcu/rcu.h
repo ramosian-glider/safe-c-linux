@@ -267,11 +267,15 @@ static inline void debug_rcu_head_unqueue(struct rcu_head *head)
 }
 #endif	/* #else !CONFIG_DEBUG_OBJECTS_RCU_HEAD */
 
+__unsafe static inline void __safec_rcu_kmem_dump_obj(struct rcu_head *rhp)
+{
+	kmem_dump_obj(rhp);
+}
+
 static inline void debug_rcu_head_callback(struct rcu_head *rhp)
 {
-	if (unlikely(!rhp->func)) {
-		__unsafe { kmem_dump_obj(rhp); }
-	}
+	if (unlikely(!rhp->func))
+		__safec_rcu_kmem_dump_obj(rhp);
 }
 
 static inline bool rcu_barrier_cb_is_done(struct rcu_head *rhp)
@@ -292,12 +296,12 @@ extern int rcu_cpu_stall_notifiers __unsafe;
 
 #ifdef CONFIG_RCU_STALL_COMMON
 
-extern int rcu_cpu_stall_ftrace_dump;
-extern int rcu_cpu_stall_suppress;
-extern int rcu_cpu_stall_timeout;
-extern int rcu_exp_cpu_stall_timeout;
-extern int rcu_cpu_stall_cputime;
-extern bool rcu_exp_stall_task_details __read_mostly;
+__unsafe extern int rcu_cpu_stall_ftrace_dump;
+__unsafe extern int rcu_cpu_stall_suppress;
+__unsafe extern int rcu_cpu_stall_timeout;
+__unsafe extern int rcu_exp_cpu_stall_timeout;
+__unsafe extern int rcu_cpu_stall_cputime;
+__unsafe extern bool rcu_exp_stall_task_details __read_mostly;
 int rcu_jiffies_till_stall_check(void);
 int rcu_exp_jiffies_till_stall_check(void);
 

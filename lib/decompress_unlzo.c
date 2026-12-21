@@ -39,18 +39,26 @@ static const unsigned char lzop_magic[] = {
 #define HEADER_SIZE_MAX       (9 + 7 + 1 + 8 + 8 + 4 + 1 + 255 + 4)
 
 #ifdef __SAFE_C__
-#define _unlzo_error(msg) do { __unsafe { error(__unsafe_forge_single(char *, (msg))); } } while (0)
+__unsafe static __always_inline void
+__safec_unlzo_error(void (*error)(char *x), const char *msg)
+{
+	error(__unsafe_forge_single(char *, msg));
+}
+#define _unlzo_error(msg) __safec_unlzo_error(error, (msg))
 #define _unlzo_single(T, p) __unsafe_forge_single(T, (p))
 #else
 #define _unlzo_error(msg) error((msg))
 #define _unlzo_single(T, p) ((T)(p))
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 STATIC inline long INIT parse_header(u8 *input, long *skip, long in_len)
 {
 	int l;
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 	u8 *__unsafe_indexable parse = (u8 *__unsafe_indexable)input;
 	u8 *__unsafe_indexable end = parse + in_len;
 #else
@@ -99,25 +107,190 @@ STATIC inline long INIT parse_header(u8 *input, long *skip, long in_len)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_unlzo_run(u8 *__safec_nullable input, long in_len,
+		  long (*__safec_nullable fill)(void *, unsigned long),
+		  long (*__safec_nullable flush)(void *, unsigned long),
+		  u8 *__safec_nullable output, long *__safec_nullable posp,
+		  void (*error)(char *x))
+{
+	u8 r = 0;
+	long skip = 0;
+	u32 src_len, dst_len;
+	size_t tmp;
+	u8 *__unsafe_indexable in_buf;
+	u8 *__unsafe_indexable in_buf_save;
+	u8 *__unsafe_indexable out_buf;
+	int ret = -1;
+
+	if (output) {
+		out_buf = output;
+	} else if (!flush) {
+		_unlzo_error("NULL output pointer and no flush function provided");
+		goto exit;
+	} else {
+		out_buf = malloc(LZO_BLOCK_SIZE);
+		if (!out_buf) {
+			_unlzo_error("Could not allocate output buffer");
+			goto exit;
+		}
+	}
+
+	if (input && fill) {
+		_unlzo_error("Both input pointer and fill function provided, don't know what to do");
+		goto exit_1;
+	} else if (input) {
+		in_buf = input;
+	} else if (!fill) {
+		_unlzo_error("NULL input pointer and missing fill function");
+		goto exit_1;
+	} else {
+		in_buf = malloc(lzo1x_worst_compress(LZO_BLOCK_SIZE));
+		if (!in_buf) {
+			_unlzo_error("Could not allocate input buffer");
+			goto exit_1;
+		}
+	}
+	in_buf_save = in_buf;
+
+	if (posp)
+		*posp = 0;
+
+	if (fill) {
+		in_buf += HEADER_SIZE_MAX;
+		in_len = fill(_unlzo_single(void *, in_buf), HEADER_SIZE_MAX);
+	}
+
+	if (!parse_header(_unlzo_single(u8 *, in_buf), &skip, in_len)) {
+		_unlzo_error("invalid header");
+		goto exit_2;
+	}
+	in_buf += skip;
+	in_len -= skip;
+
+	if (fill) {
+		memcpy(__unsafe_forge_bidi_indexable(void *, in_buf_save, in_len),
+		       __unsafe_forge_bidi_indexable(const void *, in_buf, in_len),
+		       in_len);
+		in_buf = in_buf_save;
+	}
+
+	if (posp)
+		*posp = skip;
+
+	for (;;) {
+		if (fill && in_len < 4) {
+			skip = fill(_unlzo_single(void *, in_buf + in_len), 4 - in_len);
+			if (skip > 0)
+				in_len += skip;
+		}
+		if (in_len < 4) {
+			_unlzo_error("file corrupted");
+			goto exit_2;
+		}
+		dst_len = get_unaligned_be32(_unlzo_single(const void *, in_buf));
+		in_buf += 4;
+		in_len -= 4;
+
+		if (dst_len == 0) {
+			if (posp)
+				*posp += 4;
+			break;
+		}
+
+		if (dst_len > LZO_BLOCK_SIZE) {
+			_unlzo_error("dest len longer than block size");
+			goto exit_2;
+		}
+
+		if (fill && in_len < 8) {
+			skip = fill(_unlzo_single(void *, in_buf + in_len), 8 - in_len);
+			if (skip > 0)
+				in_len += skip;
+		}
+		if (in_len < 8) {
+			_unlzo_error("file corrupted");
+			goto exit_2;
+		}
+		src_len = get_unaligned_be32(_unlzo_single(const void *, in_buf));
+		in_buf += 8;
+		in_len -= 8;
+
+		if (src_len <= 0 || src_len > dst_len) {
+			_unlzo_error("file corrupted");
+			goto exit_2;
+		}
+
+		if (fill && in_len < src_len) {
+			skip = fill(_unlzo_single(void *, in_buf + in_len), src_len - in_len);
+			if (skip > 0)
+				in_len += skip;
+		}
+		if (in_len < src_len) {
+			_unlzo_error("file corrupted");
+			goto exit_2;
+		}
+		tmp = dst_len;
+
+		if (unlikely(dst_len == src_len))
+			memcpy(__unsafe_forge_bidi_indexable(void *, out_buf, src_len),
+			       __unsafe_forge_bidi_indexable(const void *, in_buf, src_len),
+			       src_len);
+		else {
+			r = lzo1x_decompress_safe(_unlzo_single(u8 *, in_buf), src_len,
+						_unlzo_single(u8 *, out_buf), &tmp);
+
+			if (r != LZO_E_OK || dst_len != tmp) {
+				_unlzo_error("Compressed data violation");
+				goto exit_2;
+			}
+		}
+
+		if (flush && flush(_unlzo_single(void *, out_buf), dst_len) != dst_len)
+			goto exit_2;
+		if (output)
+			out_buf += dst_len;
+		if (posp)
+			*posp += src_len + 12;
+
+		in_buf += src_len;
+		in_len -= src_len;
+		if (fill) {
+			if (in_len > 0)
+				for (skip = 0; skip < in_len; ++skip)
+					in_buf_save[skip] = in_buf[skip];
+			in_buf = in_buf_save;
+		}
+	}
+
+	ret = 0;
+exit_2:
+	if (!input)
+		free(_unlzo_single(void *, in_buf_save));
+exit_1:
+	if (!output)
+		free(_unlzo_single(void *, out_buf));
+exit:
+	return ret;
+}
+#endif
+
 STATIC int INIT unlzo(u8 *input, long in_len,
 				long (*fill)(void *, unsigned long),
 				long (*flush)(void *, unsigned long),
 				u8 *output, long *posp,
 				void (*error) (char *x))
 {
+#ifdef __SAFE_C__
+	return __safec_unlzo_run(input, in_len, fill, flush, output, posp, error);
+#else
 	u8 r = 0;
 	long skip = 0;
 	u32 src_len, dst_len;
 	size_t tmp;
-#ifdef __SAFE_C__
-	__unsafe {
-	u8 *__unsafe_indexable in_buf;
-	u8 *__unsafe_indexable in_buf_save;
-	u8 *__unsafe_indexable out_buf;
-#else
 	{
 	u8 *in_buf, *in_buf_save, *out_buf;
-#endif
 	int ret = -1;
 
 	if (output) {
@@ -278,6 +451,7 @@ exit_1:
 exit:
 	return ret;
 	}
+#endif
 }
 
 #ifdef PREBOOT

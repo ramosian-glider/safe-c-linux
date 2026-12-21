@@ -28,9 +28,48 @@ struct va_alignment __read_mostly va_align = {
 	.flags = -1,
 };
 
-unsigned long task_size_32bit(void)
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned int __safec_current_personality(void)
+{
+	return current->personality;
+}
+
+__unsafe static __always_inline unsigned long __safec_ia32_page_offset(void)
 {
 	return IA32_PAGE_OFFSET;
+}
+
+__unsafe static __always_inline unsigned long __safec_task_size(void)
+{
+	return TASK_SIZE;
+}
+
+__unsafe static __always_inline unsigned long __safec_high_memory_addr(void)
+{
+	return (unsigned long)high_memory;
+}
+
+__unsafe static __always_inline unsigned long __safec_get_mmap_base(int is_legacy)
+{
+	struct mm_struct *mm = __safec_current_mm();
+
+#ifdef CONFIG_HAVE_ARCH_COMPAT_MMAP_BASES
+	if (in_32bit_syscall()) {
+		return is_legacy ? mm->mmap_compat_legacy_base
+				 : mm->mmap_compat_base;
+	}
+#endif
+	return is_legacy ? mm->mmap_legacy_base : mm->mmap_base;
+}
+#endif
+
+unsigned long task_size_32bit(void)
+{
+#ifdef __SAFE_C__
+	return __safec_ia32_page_offset();
+#else
+	return IA32_PAGE_OFFSET;
+#endif
 }
 
 unsigned long task_size_64bit(int full_addr_space)
@@ -41,7 +80,11 @@ unsigned long task_size_64bit(int full_addr_space)
 static unsigned long stack_maxrandom_size(unsigned long task_size)
 {
 	unsigned long max = 0;
+#ifdef __SAFE_C__
+	if (__safec_current_flags() & PF_RANDOMIZE) {
+#else
 	if (current->flags & PF_RANDOMIZE) {
+#endif
 		max = (-1UL) & __STACK_RND_MASK(task_size == task_size_32bit());
 		max <<= PAGE_SHIFT;
 	}
@@ -61,7 +104,11 @@ static unsigned long stack_maxrandom_size(unsigned long task_size)
 
 static int mmap_is_legacy(void)
 {
+#ifdef __SAFE_C__
+	if (__safec_current_personality() & ADDR_COMPAT_LAYOUT)
+#else
 	if (current->personality & ADDR_COMPAT_LAYOUT)
+#endif
 		return 1;
 
 	return sysctl_legacy_va_layout;
@@ -69,7 +116,11 @@ static int mmap_is_legacy(void)
 
 static unsigned long arch_rnd(unsigned int rndbits)
 {
+#ifdef __SAFE_C__
+	if (!(__safec_current_flags() & PF_RANDOMIZE))
+#else
 	if (!(current->flags & PF_RANDOMIZE))
+#endif
 		return 0;
 	return (get_random_long() & ((1UL << rndbits) - 1)) << PAGE_SHIFT;
 }
@@ -145,6 +196,9 @@ void arch_pick_mmap_layout(struct mm_struct *mm, const struct rlimit *rlim_stack
 
 unsigned long get_mmap_base(int is_legacy)
 {
+#ifdef __SAFE_C__
+	return __safec_get_mmap_base(is_legacy);
+#else
 	struct mm_struct *mm = __safec_current_mm();
 
 #ifdef CONFIG_HAVE_ARCH_COMPAT_MMAP_BASES
@@ -154,6 +208,7 @@ unsigned long get_mmap_base(int is_legacy)
 	}
 #endif
 	return is_legacy ? mm->mmap_legacy_base : mm->mmap_base;
+#endif
 }
 
 /**
@@ -196,7 +251,11 @@ unsigned long get_mmap_base(int is_legacy)
  */
 bool mmap_address_hint_valid(unsigned long addr, unsigned long len)
 {
+#ifdef __SAFE_C__
+	if (__safec_task_size() - len < addr)
+#else
 	if (TASK_SIZE - len < addr)
+#endif
 		return false;
 
 	return (addr > DEFAULT_MAP_WINDOW) == (addr + len > DEFAULT_MAP_WINDOW);
@@ -207,9 +266,13 @@ int valid_phys_addr_range(phys_addr_t addr, size_t count)
 {
 	unsigned long hm;
 
+#ifdef __SAFE_C__
+	hm = __safec_high_memory_addr();
+#else
 	__unsafe {
 		hm = (unsigned long)high_memory;
 	}
+#endif
 	return addr + count - 1 <= __pa(hm - 1);
 }
 

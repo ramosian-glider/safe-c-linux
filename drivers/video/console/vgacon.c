@@ -202,8 +202,10 @@ static const char *vgacon_startup(void)
 	    vga_si->orig_video_isVGA == VIDEO_TYPE_EFI) {
 	      no_vga:
 #ifdef CONFIG_DUMMY_CONSOLE
-		conswitchp = &dummy_con;
-		return conswitchp->con_startup();
+		__unsafe {
+			conswitchp = &dummy_con;
+			return conswitchp->con_startup();
+		}
 #else
 		return NULL;
 #endif
@@ -1279,7 +1281,9 @@ void vgacon_register_screen(struct screen_info *si)
 	if (!si || vga_si)
 		return;
 
-	conswitchp = &vga_con;
+	__unsafe {
+		conswitchp = &vga_con;
+	}
 	vga_si = si;
 }
 

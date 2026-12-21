@@ -11,6 +11,37 @@
 #include <linux/compat.h>
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int __safec_mnt_sb_flags(struct vfsmount *mnt)
+{
+	return mnt->mnt_sb->s_flags;
+}
+
+__unsafe static __always_inline bool
+__safec_has_statfs(struct dentry *dentry)
+{
+	return dentry->d_sb->s_op->statfs != NULL;
+}
+
+__unsafe static __always_inline int
+__safec_call_statfs(struct dentry *dentry, struct kstatfs *buf)
+{
+	return dentry->d_sb->s_op->statfs(dentry, buf);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+__safec_statfs_path_dentry(const struct path *path)
+{
+	return path->dentry;
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+__safec_statfs_path_mnt(const struct path *path)
+{
+	return path->mnt;
+}
+#endif
+
 static int flags_by_mnt(int mnt_flags)
 {
 	int flags = 0;
@@ -49,21 +80,34 @@ static int flags_by_sb(int s_flags)
 static int calculate_f_flags(struct vfsmount *mnt)
 {
 	return ST_VALID | flags_by_mnt(mnt->mnt_flags) |
+#ifdef __SAFE_C__
+		flags_by_sb(__safec_mnt_sb_flags(mnt));
+#else
 		flags_by_sb(mnt->mnt_sb->s_flags);
+#endif
 }
 
 static int statfs_by_dentry(struct dentry *dentry, struct kstatfs *buf)
 {
 	int retval;
 
+#ifdef __SAFE_C__
+	if (!__safec_has_statfs(dentry))
+		return -ENOSYS;
+#else
 	if (!dentry->d_sb->s_op->statfs)
 		return -ENOSYS;
+#endif
 
 	memset(buf, 0, sizeof(*buf));
 	retval = security_sb_statfs(dentry);
 	if (retval)
 		return retval;
+#ifdef __SAFE_C__
+	retval = __safec_call_statfs(dentry, buf);
+#else
 	retval = dentry->d_sb->s_op->statfs(dentry, buf);
+#endif
 	if (retval == 0 && buf->f_frsize == 0)
 		buf->f_frsize = buf->f_bsize;
 	return retval;
@@ -85,8 +129,13 @@ EXPORT_SYMBOL(vfs_get_fsid);
 
 int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
+#ifdef __SAFE_C__
+	struct dentry *__safec_nullable dentry = __safec_statfs_path_dentry(path);
+	struct vfsmount *__safec_nullable mnt = __safec_statfs_path_mnt(path);
+#else
 	struct dentry *__safec_nullable dentry = path->dentry;
 	struct vfsmount *__safec_nullable mnt = path->mnt;
+#endif
 	int error;
 
 	if (!dentry || !mnt)
@@ -103,6 +152,21 @@ int user_statfs(const char __user *pathname, struct kstatfs *st)
 	struct path path;
 	int error;
 	unsigned int lookup_flags = LOOKUP_FOLLOW|LOOKUP_AUTOMOUNT;
+#ifdef __SAFE_C__
+	struct filename *name = getname(pathname);
+retry:
+	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
+	if (!error) {
+		error = vfs_statfs(&path, st);
+		path_put(&path);
+		if (retry_estale(error, lookup_flags)) {
+			lookup_flags |= LOOKUP_REVAL;
+			goto retry;
+		}
+	}
+	putname(name);
+	return error;
+#else
 	CLASS(filename, name)(pathname);
 retry:
 	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
@@ -115,15 +179,35 @@ retry:
 		}
 	}
 	return error;
+#endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_fd_statfs(int fd, struct kstatfs *st)
+{
+	struct fd f = fdget_raw(fd);
+	int ret;
+
+	if (fd_empty(f))
+		return -EBADF;
+	ret = vfs_statfs(&fd_file(f)->f_path, st);
+	fdput(f);
+	return ret;
+}
+#endif
 
 int fd_statfs(int fd, struct kstatfs *st)
 {
+#ifdef __SAFE_C__
+	return __safec_fd_statfs(fd, st);
+#else
 	CLASS(fd_raw, f)(fd);
 
 	if (fd_empty(f))
 		return -EBADF;
 	return vfs_statfs(&fd_file(f)->f_path, st);
+#endif
 }
 
 static int do_statfs_native(struct kstatfs *st, struct statfs __user *p)
@@ -236,8 +320,33 @@ SYSCALL_DEFINE3(fstatfs64, unsigned int, fd, size_t, sz, struct statfs64 __user 
 	return error;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_vfs_ustat(dev_t dev, struct kstatfs *sbuf)
+{
+	struct super_block *s = user_get_super(dev, false);
+	struct dentry *__safec_nullable root;
+	int err;
+
+	if (!s)
+		return -EINVAL;
+
+	root = s->s_root;
+	if (!root) {
+		drop_super(s);
+		return -EINVAL;
+	}
+	err = statfs_by_dentry(root, sbuf);
+	drop_super(s);
+	return err;
+}
+#endif
+
 static int vfs_ustat(dev_t dev, struct kstatfs *sbuf)
 {
+#ifdef __SAFE_C__
+	return __safec_vfs_ustat(dev, sbuf);
+#else
 	struct super_block *s = user_get_super(dev, false);
 	struct dentry *__safec_nullable root;
 	int err;
@@ -252,6 +361,7 @@ static int vfs_ustat(dev_t dev, struct kstatfs *sbuf)
 	err = statfs_by_dentry(root, sbuf);
 	drop_super(s);
 	return err;
+#endif
 }
 
 SYSCALL_DEFINE2(ustat, unsigned, dev, struct ustat __user *, ubuf)

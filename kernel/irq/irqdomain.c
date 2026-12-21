@@ -1936,7 +1936,9 @@ int irq_domain_push_irq(struct irq_domain *domain, int virq, void *arg)
 	mutex_lock(&domain->root->mutex);
 
 	/* Copy the original irq_data. */
-	*parent_irq_data = *irq_data;
+	__unsafe {
+		*parent_irq_data = *irq_data;
+	}
 
 	/*
 	 * Overwrite the irq_data, which is embedded in struct irq_desc, with
@@ -1953,7 +1955,9 @@ int irq_domain_push_irq(struct irq_domain *domain, int virq, void *arg)
 	rv = irq_domain_alloc_irqs_hierarchy(domain, virq, 1, arg);
 	if (rv) {
 		/* Restore the original irq_data. */
-		*irq_data = *parent_irq_data;
+		__unsafe {
+			*irq_data = *parent_irq_data;
+		}
 		kfree(parent_irq_data);
 		goto error;
 	}
@@ -2026,7 +2030,9 @@ int irq_domain_pop_irq(struct irq_domain *domain, int virq)
 	irq_domain_free_irqs_hierarchy(domain, virq, 1);
 
 	/* Restore the original irq_data. */
-	*irq_data = *parent_irq_data;
+	__unsafe {
+		*irq_data = *parent_irq_data;
+	}
 
 	irq_domain_fix_revmap(irq_data);
 

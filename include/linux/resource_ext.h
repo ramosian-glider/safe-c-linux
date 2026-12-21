@@ -22,7 +22,7 @@ struct resource_win {
  */
 struct resource_entry {
 	struct list_head	node;
-	struct resource		*res;	/* In master (CPU) address space */
+	struct resource		*_Unchecked res;	/* In master (CPU) address space */
 	resource_size_t		offset;	/* Translation offset for bridge */
 	struct resource		__res;	/* Default storage for res */
 };
@@ -48,7 +48,7 @@ static inline void resource_list_del(struct resource_entry *entry)
 	list_del(&entry->node);
 }
 
-static inline void resource_list_free_entry(struct resource_entry *entry)
+__unsafe static inline void resource_list_free_entry(struct resource_entry *entry)
 {
 	kfree(entry);
 }
@@ -66,7 +66,7 @@ resource_list_destroy_entry(struct resource_entry *entry)
 #define resource_list_for_each_entry_safe(entry, tmp, list)	\
 	list_for_each_entry_safe((entry), (tmp), (list), node)
 
-static inline struct resource_entry *__safec_nullable
+__unsafe static inline struct resource_entry *__safec_nullable
 resource_list_first_type(struct list_head *list, unsigned long type)
 {
 	struct resource_entry *entry;

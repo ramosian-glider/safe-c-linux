@@ -328,6 +328,50 @@ typedef int __bitwise rmap_t;
 /* The anonymous (sub)page is exclusive to a single process. */
 #define RMAP_EXCLUSIVE		((__force rmap_t)BIT(0))
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline const struct page *
+__rmap_page_offset(const struct page *page, int off)
+{
+	return __unsafe_forge_single(const struct page *,
+		(unsigned long)page + (long)off * (long)sizeof(*page));
+}
+
+__unsafe static __always_inline struct anon_vma *
+__rmap_folio_anon_vma(const struct folio *folio)
+{
+	unsigned long mapping = (unsigned long)folio->mapping;
+
+	return __unsafe_forge_single(struct anon_vma *,
+		mapping - FOLIO_MAPPING_ANON);
+}
+
+__unsafe static __always_inline struct page *
+__rmap_folio_page(struct folio *folio, unsigned long n)
+{
+	return folio_page(folio, n);
+}
+
+__unsafe static __always_inline struct page *__bidi_indexable
+__rmap_pages_span(struct page *page, int nr_pages)
+{
+	return __unsafe_forge_bidi_indexable(struct page *, page,
+		(nr_pages > 0 ? (size_t)nr_pages : 1) * sizeof(*page));
+}
+
+__unsafe static __always_inline bool
+__rmap_folio_is_device_private(const struct folio *folio)
+{
+	return folio_is_device_private(folio);
+}
+#pragma clang diagnostic pop
+#else
+#define __rmap_folio_page(f, n) folio_page(f, n)
+#define __rmap_pages_span(page, nr_pages) (page)
+#define __rmap_folio_is_device_private(f) folio_is_device_private(f)
+#endif
+
 static __always_inline void __folio_rmap_sanity_checks(const struct folio *folio,
 		const struct page *page, int nr_pages, enum pgtable_level level)
 {
@@ -349,15 +393,7 @@ static __always_inline void __folio_rmap_sanity_checks(const struct folio *folio
 	VM_WARN_ON_ONCE(nr_pages <= 0);
 	VM_WARN_ON_FOLIO(page_folio(page) != folio, folio);
 #ifdef __SAFE_C__
-	{
-		const struct page *__end_page;
-
-		__unsafe {
-			__end_page = __unsafe_forge_single(const struct page *,
-				(unsigned long)page + (long)(nr_pages - 1) * (long)sizeof(*page));
-		}
-		VM_WARN_ON_FOLIO(page_folio(__end_page) != folio, folio);
-	}
+	VM_WARN_ON_FOLIO(page_folio(__rmap_page_offset(page, nr_pages - 1)) != folio, folio);
 #else
 	VM_WARN_ON_FOLIO(page_folio(page + nr_pages - 1) != folio, folio);
 #endif
@@ -403,12 +439,7 @@ static __always_inline void __folio_rmap_sanity_checks(const struct folio *folio
 	if (folio_test_anon(folio) && !folio_test_ksm(folio)) {
 		struct anon_vma *anon_vma;
 #ifdef __SAFE_C__
-		__unsafe {
-			unsigned long mapping = (unsigned long)folio->mapping;
-
-			anon_vma = __unsafe_forge_single(struct anon_vma *,
-				mapping - FOLIO_MAPPING_ANON);
-		}
+		anon_vma = __rmap_folio_anon_vma(folio);
 #else
 		unsigned long mapping = (unsigned long)folio->mapping;
 
@@ -459,10 +490,10 @@ static inline int hugetlb_try_dup_anon_rmap(struct folio *folio,
 	VM_WARN_ON_FOLIO(!folio_test_hugetlb(folio), folio);
 	VM_WARN_ON_FOLIO(!folio_test_anon(folio), folio);
 
-	if (PageAnonExclusive(folio_page(folio, 0))) {
+	if (PageAnonExclusive(__rmap_folio_page(folio, 0))) {
 		if (unlikely(folio_needs_cow_for_dma(vma, folio)))
 			return -EBUSY;
-		ClearPageAnonExclusive(folio_page(folio, 0));
+		ClearPageAnonExclusive(__rmap_folio_page(folio, 0));
 	}
 	atomic_inc(&folio->_entire_mapcount);
 	atomic_inc(&folio->_large_mapcount);
@@ -474,7 +505,7 @@ static inline int hugetlb_try_share_anon_rmap(struct folio *folio)
 {
 	VM_WARN_ON_FOLIO(!folio_test_hugetlb(folio), folio);
 	VM_WARN_ON_FOLIO(!folio_test_anon(folio), folio);
-	VM_WARN_ON_FOLIO(!PageAnonExclusive(folio_page(folio, 0)), folio);
+	VM_WARN_ON_FOLIO(!PageAnonExclusive(__rmap_folio_page(folio, 0)), folio);
 
 	/* Paired with the memory barrier in try_grab_folio(). */
 	if (IS_ENABLED(CONFIG_HAVE_GUP_FAST))
@@ -482,7 +513,7 @@ static inline int hugetlb_try_share_anon_rmap(struct folio *folio)
 
 	if (unlikely(folio_maybe_dma_pinned(folio)))
 		return -EBUSY;
-	ClearPageAnonExclusive(folio_page(folio, 0));
+	ClearPageAnonExclusive(__rmap_folio_page(folio, 0));
 
 	/*
 	 * This is conceptually a smp_wmb() paired with the smp_rmb() in
@@ -527,12 +558,8 @@ static __always_inline void __folio_dup_file_rmap(struct folio *folio,
 
 		if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT)) {
 #ifdef __SAFE_C__
-			struct page *__bidi_indexable __p;
-
-			__unsafe {
-				__p = __unsafe_forge_bidi_indexable(struct page *, page,
-					(nr_pages > 0 ? (size_t)nr_pages : 1) * sizeof(*page));
-			}
+			struct page *__bidi_indexable __p =
+				__rmap_pages_span(page, nr_pages);
 			do {
 				atomic_inc(&__p->_mapcount);
 			} while (__p++, --nr_pages > 0);
@@ -615,7 +642,7 @@ static __always_inline int __folio_try_dup_anon_rmap(struct folio *folio,
 	 * guarantee the pinned folio won't be randomly replaced in the
 	 * future on write faults.
 	 */
-	maybe_pinned = likely(!folio_is_device_private(folio)) &&
+	maybe_pinned = likely(!__rmap_folio_is_device_private(folio)) &&
 		       unlikely(folio_needs_cow_for_dma(src_vma, folio));
 
 	/*
@@ -627,12 +654,8 @@ static __always_inline int __folio_try_dup_anon_rmap(struct folio *folio,
 	case PGTABLE_LEVEL_PTE:
 #ifdef __SAFE_C__
 	{
-		struct page *__bidi_indexable __pages;
-
-		__unsafe {
-			__pages = __unsafe_forge_bidi_indexable(struct page *, page,
-				(nr_pages > 0 ? (size_t)nr_pages : 1) * sizeof(*page));
-		}
+		struct page *__bidi_indexable __pages =
+			__rmap_pages_span(page, nr_pages);
 		if (unlikely(maybe_pinned)) {
 			for (i = 0; i < nr_pages; i++)
 				if (PageAnonExclusive(&__pages[i]))
@@ -778,7 +801,7 @@ static __always_inline int __folio_try_share_anon_rmap(struct folio *folio,
 	__folio_rmap_sanity_checks(folio, page, nr_pages, level);
 
 	/* device private folios cannot get pinned via GUP. */
-	if (unlikely(folio_is_device_private(folio))) {
+	if (unlikely(__rmap_folio_is_device_private(folio))) {
 		ClearPageAnonExclusive(page);
 		return 0;
 	}

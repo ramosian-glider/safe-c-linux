@@ -257,13 +257,13 @@ static inline u32 btf_field_type_align(enum btf_field_type type)
 }
 
 #ifdef __SAFE_C__
-static inline void __bpf_unsafe_memcpy(void *dst, unsigned long dst_off,
-				       const void *src, unsigned long src_off,
-				       size_t sz)
+__unsafe static inline void __bpf_unsafe_memcpy(void *dst, unsigned long dst_off,
+						const void *src, unsigned long src_off,
+						size_t sz)
 {
 	if (!sz)
 		return;
-	__unsafe {
+	{
 		void *__bidi_indexable __dst =
 			__unsafe_forge_bidi_indexable(void *,
 						      (unsigned long)dst + dst_off,
@@ -276,12 +276,12 @@ static inline void __bpf_unsafe_memcpy(void *dst, unsigned long dst_off,
 	}
 }
 
-static inline void __bpf_unsafe_memset(void *dst, unsigned long dst_off,
-				       int val, size_t sz)
+__unsafe static inline void __bpf_unsafe_memset(void *dst, unsigned long dst_off,
+						int val, size_t sz)
 {
 	if (!sz)
 		return;
-	__unsafe {
+	{
 		void *__bidi_indexable __dst =
 			__unsafe_forge_bidi_indexable(void *,
 						      (unsigned long)dst + dst_off,
@@ -313,29 +313,37 @@ static inline bool btf_field_is_nmi_safe(enum btf_field_type type)
  * updates from BPF programs. Called from bpf syscall and mostly used with
  * size 8 or 16 bytes, so ask compiler to inline it.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_bpf_long_memcpy(void *dst, const void *src, u32 count)
+{
+	const long *__bidi_indexable lsrc =
+		__unsafe_forge_bidi_indexable(const long *, src,
+					      count * sizeof(long));
+	long *__bidi_indexable ldst =
+		__unsafe_forge_bidi_indexable(long *, dst,
+					      count * sizeof(long));
+
+	while (count--)
+		data_race(*ldst++ = *lsrc++);
+}
+#endif
+
 static inline void bpf_long_memcpy(void *dst, const void *src, u32 size)
 {
 #ifdef __SAFE_C__
-	const long *lsrc;
-	long *ldst;
-
 	size /= sizeof(long);
 	if (!size)
 		return;
-	__unsafe {
-		lsrc = __unsafe_forge_bidi_indexable(const long *, src,
-						     size * sizeof(long));
-		ldst = __unsafe_forge_bidi_indexable(long *, dst,
-						     size * sizeof(long));
-	}
+	__safec_bpf_long_memcpy(dst, src, size);
 #else
 	const long *lsrc = src;
 	long *ldst = dst;
 
 	size /= sizeof(long);
-#endif
 	while (size--)
 		data_race(*ldst++ = *lsrc++);
+#endif
 }
 
 /*
@@ -2364,22 +2372,18 @@ void bpf_prog_report_arena_violation(bool write, unsigned long addr, unsigned lo
 /* bpf_prog_run_array_sleepable moved below under safe_c legacy mode. */
 
 #else /* !CONFIG_BPF_SYSCALL */
-static inline struct bpf_prog *bpf_prog_get(u32 ufd)
+__unsafe static inline struct bpf_prog *bpf_prog_get(u32 ufd)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct bpf_prog *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct bpf_prog *,
+				     ERR_PTR(-EOPNOTSUPP));
 }
 
-static inline struct bpf_prog *bpf_prog_get_type_dev(u32 ufd,
-						     enum bpf_prog_type type,
-						     bool attach_drv)
+__unsafe static inline struct bpf_prog *bpf_prog_get_type_dev(u32 ufd,
+							      enum bpf_prog_type type,
+							      bool attach_drv)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct bpf_prog *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct bpf_prog *,
+				     ERR_PTR(-EOPNOTSUPP));
 }
 
 static inline void bpf_prog_add(struct bpf_prog *prog, int i)
@@ -2398,13 +2402,11 @@ static inline void bpf_prog_inc(struct bpf_prog *prog)
 {
 }
 
-static inline struct bpf_prog *__must_check
+__unsafe static inline struct bpf_prog *__must_check
 bpf_prog_inc_not_zero(struct bpf_prog *prog)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct bpf_prog *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct bpf_prog *,
+				     ERR_PTR(-EOPNOTSUPP));
 }
 
 static inline void bpf_link_init(struct bpf_link *link, enum bpf_link_type type,
@@ -2471,12 +2473,10 @@ static inline void bpf_token_put(struct bpf_token *token)
 {
 }
 
-static inline struct bpf_token *bpf_token_get_from_fd(u32 ufd)
+__unsafe static inline struct bpf_token *bpf_token_get_from_fd(u32 ufd)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct bpf_token *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct bpf_token *,
+				     ERR_PTR(-EOPNOTSUPP));
 }
 
 static inline int bpf_token_get_info_by_fd(struct bpf_token *token,
@@ -2549,13 +2549,11 @@ static inline int cpu_map_generic_redirect(struct bpf_cpu_map_entry *rcpu,
 	return -EOPNOTSUPP;
 }
 
-static inline struct bpf_prog *bpf_prog_get_type_path(const char *name,
+__unsafe static inline struct bpf_prog *bpf_prog_get_type_path(const char *name,
 				enum bpf_prog_type type)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct bpf_prog *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct bpf_prog *,
+				     ERR_PTR(-EOPNOTSUPP));
 }
 
 static inline int bpf_prog_test_run_xdp(struct bpf_prog *prog,
@@ -2597,12 +2595,10 @@ static inline void bpf_map_put(struct bpf_map *map)
 {
 }
 
-static inline struct bpf_prog *bpf_prog_by_id(u32 id)
+__unsafe static inline struct bpf_prog *bpf_prog_by_id(u32 id)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct bpf_prog *,
-					     ERR_PTR(-ENOTSUPP));
-	}
+	return __unsafe_forge_single(struct bpf_prog *,
+				     ERR_PTR(-ENOTSUPP));
 }
 
 /* btf_struct_access moved below under safe_c legacy mode. */
@@ -2688,7 +2684,7 @@ bpf_probe_read_kernel_common(void *dst, u32 size, const void *unsafe_ptr)
 
 void __bpf_free_used_btfs(struct btf_mod_pair *used_btfs, u32 len);
 
-static inline struct bpf_prog *bpf_prog_get_type(u32 ufd,
+__unsafe static inline struct bpf_prog *bpf_prog_get_type(u32 ufd,
 						 enum bpf_prog_type type)
 {
 	return bpf_prog_get_type_dev(ufd, type, false);
@@ -2800,12 +2796,10 @@ static inline bool bpf_prog_dev_bound_match(const struct bpf_prog *lhs, const st
 
 /* bpf_map_is_offloaded moved below under safe_c legacy mode. */
 
-static inline struct bpf_map *bpf_map_offload_map_alloc(union bpf_attr *attr)
+__unsafe static inline struct bpf_map *bpf_map_offload_map_alloc(union bpf_attr *attr)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct bpf_map *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct bpf_map *,
+				     ERR_PTR(-EOPNOTSUPP));
 }
 
 static inline void bpf_map_offload_map_free(struct bpf_map *map)

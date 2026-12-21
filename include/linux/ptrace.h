@@ -90,7 +90,11 @@ extern bool ptrace_may_access(struct task_struct *task, unsigned int mode);
 
 static inline int ptrace_reparented(struct task_struct *child)
 {
+#ifdef __SAFE_C__
+	__unsafe { return !same_thread_group(child->real_parent, child->parent); }
+#else
 	return !same_thread_group(child->real_parent, child->parent);
+#endif
 }
 
 static inline void ptrace_unlink(struct task_struct *child)
@@ -116,10 +120,16 @@ int generic_ptrace_pokedata(struct task_struct *tsk, unsigned long addr,
  * on @task, still held from when check_unsafe_exec() was called.
  */
 #ifdef __SAFE_C__
+__unsafe static __always_inline struct task_struct *__safec_nullable
+__safec_ptrace_parent(struct task_struct *task)
+{
+	return rcu_dereference(task->parent);
+}
+
 static inline struct task_struct *__safec_nullable ptrace_parent(struct task_struct *task)
 {
 	if (unlikely(task->ptrace))
-		return rcu_dereference(task->parent);
+		return __safec_ptrace_parent(task);
 	return (struct task_struct *__safec_nullable)0;
 }
 #else
@@ -155,7 +165,11 @@ static inline bool ptrace_event_enabled(struct task_struct *task, int event)
  *
  * Called without locks.
  */
+#ifdef __SAFE_C__
+__unsafe static inline void ptrace_event(int event, unsigned long message)
+#else
 static inline void ptrace_event(int event, unsigned long message)
+#endif
 {
 	if (unlikely(ptrace_event_enabled(current, event))) {
 		ptrace_notify((event << 8) | SIGTRAP, message);
@@ -177,14 +191,10 @@ static inline void ptrace_event(int event, unsigned long message)
  *
  * Called without locks.
  */
-static inline void ptrace_event_pid(int event, struct pid *pid)
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__safec_ptrace_event_pid_msg(struct pid *pid)
 {
-	/*
-	 * FIXME: There's a potential race if a ptracer in a different pid
-	 * namespace than parent attaches between computing message below and
-	 * when we acquire tasklist_lock in ptrace_stop().  If this happens,
-	 * the ptracer will get a bogus pid from PTRACE_GETEVENTMSG.
-	 */
 	unsigned long message = 0;
 	struct pid_namespace *ns;
 
@@ -193,9 +203,53 @@ static inline void ptrace_event_pid(int event, struct pid *pid)
 	if (ns)
 		message = pid_nr_ns(pid, ns);
 	rcu_read_unlock();
+	return message;
+}
+#endif
+
+static inline void ptrace_event_pid(int event, struct pid *pid)
+{
+	/*
+	 * FIXME: There's a potential race if a ptracer in a different pid
+	 * namespace than parent attaches between computing message below and
+	 * when we acquire tasklist_lock in ptrace_stop().  If this happens,
+	 * the ptracer will get a bogus pid from PTRACE_GETEVENTMSG.
+	 */
+#ifdef __SAFE_C__
+	unsigned long message = __safec_ptrace_event_pid_msg(pid);
+#else
+	unsigned long message = 0;
+	struct pid_namespace *ns;
+
+	rcu_read_lock();
+	ns = task_active_pid_ns(rcu_dereference(current->parent));
+	if (ns)
+		message = pid_nr_ns(pid, ns);
+	rcu_read_unlock();
+#endif
 
 	ptrace_event(event, message);
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_ptrace_link_current(struct task_struct *child, bool ptrace)
+{
+	if (unlikely(ptrace) && current->ptrace) {
+		child->ptrace = current->ptrace;
+		__ptrace_link(child, current->parent, current->ptracer_cred);
+		return true;
+	}
+	child->ptracer_cred = NULL;
+	return false;
+}
+
+__unsafe static __always_inline void
+__safec_ptrace_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+#endif
 
 /**
  * ptrace_init_task - initialize ptrace state for a new child
@@ -213,21 +267,27 @@ static inline void ptrace_init_task(struct task_struct *child, bool ptrace)
 	INIT_LIST_HEAD(&child->ptraced);
 	child->jobctl = 0;
 	child->ptrace = 0;
+#ifdef __SAFE_C__
+	__unsafe { child->parent = child->real_parent; }
+
+	if (__safec_ptrace_link_current(child, ptrace)) {
+		if (child->ptrace & PT_SEIZED)
+			task_set_jobctl_pending(child, JOBCTL_TRAP_STOP);
+		else
+			sigaddset(&child->pending.signal, SIGSTOP);
+	}
+#else
 	child->parent = child->real_parent;
 
 	if (unlikely(ptrace) && current->ptrace) {
 		child->ptrace = current->ptrace;
-		__unsafe { __ptrace_link(child, current->parent, current->ptracer_cred); }
+		__ptrace_link(child, current->parent, current->ptracer_cred);
 
 		if (child->ptrace & PT_SEIZED)
 			task_set_jobctl_pending(child, JOBCTL_TRAP_STOP);
 		else
 			sigaddset(&child->pending.signal, SIGSTOP);
 	}
-#ifdef __SAFE_C__
-	else
-		__unsafe { child->ptracer_cred = NULL; }
-#else
 	else
 		child->ptracer_cred = NULL;
 #endif
@@ -241,9 +301,15 @@ static inline void ptrace_init_task(struct task_struct *child, bool ptrace)
  */
 static inline void ptrace_release_task(struct task_struct *task)
 {
+#ifdef __SAFE_C__
+	__safec_ptrace_bug_on(!list_empty(&task->ptraced));
+	ptrace_unlink(task);
+	__safec_ptrace_bug_on(!list_empty(&task->ptrace_entry));
+#else
 	BUG_ON(!list_empty(&task->ptraced));
 	ptrace_unlink(task);
 	BUG_ON(!list_empty(&task->ptrace_entry));
+#endif
 }
 
 #ifndef force_successful_syscall_return
@@ -419,7 +485,11 @@ extern void sigaction_compat_abi(struct k_sigaction *act, struct k_sigaction *oa
 /*
  * ptrace report for syscall entry and exit looks identical.
  */
+#ifdef __SAFE_C__
+__unsafe static inline bool ptrace_report_syscall(unsigned long message)
+#else
 static inline bool ptrace_report_syscall(unsigned long message)
+#endif
 {
 	int ptrace = current->ptrace;
 	int signr;

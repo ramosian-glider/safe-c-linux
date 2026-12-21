@@ -84,7 +84,7 @@ enum vc_intensity;
  *		(optional)
  */
 struct consw {
-	struct module *__safec_nullable owner;
+	struct module *_Unchecked __safec_nullable owner;
 	const char *(*con_startup)(void);
 	void	(*con_init)(struct vc_data *vc, bool init);
 	void	(*con_deinit)(struct vc_data *vc);
@@ -122,8 +122,6 @@ struct consw {
 			bool blink, bool underline, bool reverse, bool italic);
 	void	(*__safec_nullable con_invert_region)(struct vc_data *vc, u16 *p, int count);
 };
-
-extern const struct consw *conswitchp;
 
 extern const struct consw dummy_con;	/* dummy console buffer */
 extern const struct consw vga_con;	/* VGA text console */
@@ -275,7 +273,7 @@ struct printk_buffers;
  */
 struct nbcon_context {
 	/* members set by caller */
-	struct console		*console;
+	struct console		*_Unchecked console;
 	unsigned int		spinwait_max_us;
 	enum nbcon_prio		prio;
 	unsigned int		allow_unsafe_takeover	: 1;
@@ -284,7 +282,7 @@ struct nbcon_context {
 	unsigned int		backlog			: 1;
 
 	/* members set by acquire */
-	struct printk_buffers	*pbufs;
+	struct printk_buffers	*_Unchecked pbufs;
 	u64			seq;
 };
 
@@ -300,7 +298,7 @@ struct nbcon_context {
  */
 struct nbcon_write_context {
 	struct nbcon_context	__private ctxt;
-	char			*outbuf;
+	char			*_Unchecked outbuf;
 	unsigned int		len;
 	bool			unsafe_takeover;
 #ifdef CONFIG_PRINTK_EXECUTION_CTX
@@ -355,7 +353,7 @@ struct console {
 	uint			ospeed;
 	u64			seq;
 	unsigned long		dropped;
-	void			*__safec_nullable data;
+	void			*_Unchecked __safec_nullable data;
 	struct hlist_node	node;
 
 	/* nbcon console specific members */
@@ -470,8 +468,8 @@ struct console {
 	struct nbcon_context	__private nbcon_device_ctxt;
 	atomic_long_t           __private nbcon_prev_seq;
 
-	struct printk_buffers	*__safec_nullable pbufs;
-	struct task_struct	*__safec_nullable kthread;
+	struct printk_buffers	*_Unchecked __safec_nullable pbufs;
+	struct task_struct	*_Unchecked __safec_nullable kthread;
 	struct rcuwait		rcuwait;
 	struct irq_work		irq_work;
 };
@@ -499,7 +497,7 @@ extern void console_srcu_read_unlock(int cookie);
 extern void console_list_lock(void);
 extern void console_list_unlock(void);
 
-extern struct hlist_head console_list;
+__unsafe extern struct hlist_head console_list;
 
 /**
  * console_srcu_read_flags - Locklessly read flags of a possibly registered
@@ -701,8 +699,7 @@ static inline void nbcon_braille_release(struct nbcon_write_context *wctxt) { }
 static inline bool nbcon_is_braille(struct console *con) { return false; }
 #endif
 
-extern int console_set_on_cmdline;
-extern struct console *__safec_nullable early_console;
+__unsafe extern int console_set_on_cmdline;
 
 enum con_flush_mode {
 	CONSOLE_FLUSH_PENDING,
@@ -731,7 +728,7 @@ extern void console_sysfs_notify(void);
 static inline void console_sysfs_notify(void)
 { }
 #endif
-extern bool console_suspend_enabled;
+__unsafe extern bool console_suspend_enabled;
 
 /* Suspend and resume console messages over PM events */
 extern void console_suspend_all(void);
@@ -748,7 +745,7 @@ void vcs_remove_sysfs(int index);
  * Increment ignore_console_lock_warning if you need to quiet
  * WARN_CONSOLE_UNLOCKED() for debugging purposes.
  */
-extern atomic_t ignore_console_lock_warning;
+__unsafe extern atomic_t ignore_console_lock_warning;
 
 DEFINE_LOCK_GUARD_0(console_lock, console_lock(), console_unlock());
 
@@ -757,5 +754,12 @@ extern void console_init(void);
 /* For deferred console takeover */
 void dummycon_register_output_notifier(struct notifier_block *nb);
 void dummycon_unregister_output_notifier(struct notifier_block *nb);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern const struct consw *conswitchp;
+extern struct console *__safec_nullable early_console;
 
 #endif /* _LINUX_CONSOLE_H */

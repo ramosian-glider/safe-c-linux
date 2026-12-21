@@ -328,12 +328,24 @@ static inline void hugetlb_zap_end(
 {
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __hugetlb_bug(void)
+{
+	BUG();
+}
+#pragma clang diagnostic pop
+#else
+#define __hugetlb_bug() BUG()
+#endif
+
 static inline int copy_hugetlb_page_range(struct mm_struct *dst,
 					  struct mm_struct *src,
 					  struct vm_area_struct *dst_vma,
 					  struct vm_area_struct *src_vma)
 {
-	BUG();
+	__hugetlb_bug();
 	return 0;
 }
 
@@ -341,7 +353,7 @@ static inline unsigned long move_hugetlb_page_tables(struct vm_area_struct *vma,
 		struct vm_area_struct *new_vma, unsigned long old_addr,
 		unsigned long new_addr, unsigned long len)
 {
-	BUG();
+	__hugetlb_bug();
 	return 0;
 }
 
@@ -397,7 +409,7 @@ static inline int hugetlb_mfill_atomic_pte(pte_t *dst_pte,
 					   uffd_flags_t flags,
 					   struct folio **foliop)
 {
-	BUG();
+	__hugetlb_bug();
 	return 0;
 }
 #endif /* CONFIG_USERFAULTFD */
@@ -440,14 +452,14 @@ static inline void __unmap_hugepage_range(struct mmu_gather *tlb,
 			unsigned long end, struct folio *__safec_nullable folio,
 			zap_flags_t zap_flags)
 {
-	BUG();
+	__hugetlb_bug();
 }
 
 static inline vm_fault_t hugetlb_fault(struct mm_struct *mm,
 			struct vm_area_struct *vma, unsigned long address,
 			unsigned int flags)
 {
-	BUG();
+	__hugetlb_bug();
 	return 0;
 }
 
@@ -464,7 +476,7 @@ static inline void hugetlb_split(struct vm_area_struct *vma, unsigned long addr)
 #ifndef pgd_write
 static inline int pgd_write(pgd_t pgd)
 {
-	BUG();
+	__hugetlb_bug();
 	return 0;
 }
 #endif
@@ -564,12 +576,19 @@ static inline struct hstate *hstate_inode(struct inode *i)
 #else /* !CONFIG_HUGETLBFS */
 
 #define is_file_hugepages(file)			false
-static inline struct file *
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline struct file *
 hugetlb_file_setup(const char *name, size_t size, vma_flags_t acctflag,
 		int creat_flags, int page_size_log)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static inline struct hstate *__safec_nullable hstate_inode(struct inode *i)
 {
@@ -1280,11 +1299,18 @@ static inline bool htlb_allow_alloc_fallback(enum migrate_reason reason)
 	return false;
 }
 
-static inline spinlock_t *huge_pte_lockptr(struct hstate *__safec_nullable h,
-					   struct mm_struct *mm, pte_t *__safec_nullable pte)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline spinlock_t *huge_pte_lockptr(struct hstate *__safec_nullable h,
+						   struct mm_struct *mm, pte_t *__safec_nullable pte)
 {
 	return &mm->page_table_lock;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static inline void hugetlb_count_init(struct mm_struct *mm)
 {
@@ -1402,6 +1428,7 @@ static inline pte_t *
 #endif
 hugetlb_walk(struct vm_area_struct *vma, unsigned long addr, unsigned long sz)
 {
+	struct mm_struct *mm;
 #if defined(CONFIG_HUGETLB_PMD_PAGE_TABLE_SHARING) && defined(CONFIG_LOCKDEP)
 	struct hugetlb_vma_lock *vma_lock = vma->vm_private_data;
 
@@ -1417,7 +1444,8 @@ hugetlb_walk(struct vm_area_struct *vma, unsigned long addr, unsigned long sz)
 			     !lockdep_is_held(
 				 &vma->vm_file->f_mapping->i_mmap_rwsem));
 #endif
-	return huge_pte_offset(vma->vm_mm, addr, sz);
+	__unsafe { mm = vma->vm_mm; }
+	return huge_pte_offset(mm, addr, sz);
 }
 
 #endif /* _LINUX_HUGETLB_H */

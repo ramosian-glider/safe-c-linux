@@ -40,29 +40,29 @@ struct ww_class {
 	atomic_long_t stamp;
 	struct lock_class_key acquire_key;
 	struct lock_class_key mutex_key;
-	const char *acquire_name;
-	const char *mutex_name;
+	const char *_Static acquire_name;
+	const char *_Static mutex_name;
 	unsigned int is_wait_die;
 };
 
 context_lock_struct(ww_mutex) {
 	struct WW_MUTEX_BASE base;
-	struct ww_acquire_ctx *__safec_nullable ctx;
+	struct ww_acquire_ctx *_Unchecked __safec_nullable ctx;
 #ifdef DEBUG_WW_MUTEXES
-	struct ww_class *ww_class;
+	struct ww_class *_Unchecked ww_class;
 #endif
 };
 
 context_lock_struct(ww_acquire_ctx) {
-	struct task_struct *task;
+	struct task_struct *_Unchecked task;
 	unsigned long stamp;
 	unsigned int acquired;
 	unsigned short wounded;
 	unsigned short is_wait_die;
 #ifdef DEBUG_WW_MUTEXES
 	unsigned int done_acquire;
-	struct ww_class *ww_class;
-	void *contending_lock;
+	struct ww_class *_Unchecked ww_class;
+	void *_Unchecked contending_lock;
 #endif
 #ifdef CONFIG_DEBUG_LOCK_ALLOC
 	struct lockdep_map dep_map;
@@ -140,11 +140,23 @@ static inline void ww_mutex_init(struct ww_mutex *lock,
  * before the memory is freed. It is recommended to allocate the context itself
  * on the stack.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_ww_set_task(struct ww_acquire_ctx *ctx)
+{
+	ctx->task = current;
+}
+#endif
+
 static inline void ww_acquire_init(struct ww_acquire_ctx *ctx,
 				   struct ww_class *ww_class)
 	__acquires(ctx) __no_context_analysis
 {
+#ifdef __SAFE_C__
+	__safec_ww_set_task(ctx);
+#else
 	ctx->task = current;
+#endif
 	ctx->stamp = atomic_long_inc_return_relaxed(&ww_class->stamp);
 	ctx->acquired = 0;
 	ctx->wounded = false;

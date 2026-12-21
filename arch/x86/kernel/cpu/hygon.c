@@ -95,6 +95,30 @@ static void srat_detect_node(struct cpuinfo_x86 *c)
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+hygon_set_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_cap(c, bit);
+}
+
+__unsafe static __always_inline void
+hygon_set_cpu_bug(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_bug(c, bit);
+}
+
+__unsafe static __always_inline void
+hygon_setup_force_cpu_cap(unsigned int bit)
+{
+	setup_force_cpu_cap(bit);
+}
+#else
+#define hygon_set_cpu_cap(c, bit)	set_cpu_cap(c, bit)
+#define hygon_set_cpu_bug(c, bit)	set_cpu_bug(c, bit)
+#define hygon_setup_force_cpu_cap(bit)	setup_force_cpu_cap(bit)
+#endif
+
 static void bsp_init_hygon(struct cpuinfo_x86 *c)
 {
 	if (cpu_has(c, X86_FEATURE_CONSTANT_TSC)) {
@@ -115,8 +139,8 @@ static void bsp_init_hygon(struct cpuinfo_x86 *c)
 		 * avoid RMW. If that faults, do not enable SSBD.
 		 */
 		if (!rdmsrq_safe(MSR_AMD64_LS_CFG, &x86_amd_ls_cfg_base)) {
-			setup_force_cpu_cap(X86_FEATURE_LS_CFG_SSBD);
-			setup_force_cpu_cap(X86_FEATURE_SSBD);
+			hygon_setup_force_cpu_cap(X86_FEATURE_LS_CFG_SSBD);
+			hygon_setup_force_cpu_cap(X86_FEATURE_SSBD);
 			x86_amd_ls_cfg_ssbd_mask = 1ULL << 10;
 		}
 	}
@@ -128,7 +152,7 @@ static void early_init_hygon(struct cpuinfo_x86 *c)
 {
 	u64 val;
 
-	set_cpu_cap(c, X86_FEATURE_K8);
+	hygon_set_cpu_cap(c, X86_FEATURE_K8);
 
 	rdmsrq_safe(MSR_AMD64_PATCH_LEVEL, &val);
 	c->microcode = (u32)val;
@@ -138,20 +162,20 @@ static void early_init_hygon(struct cpuinfo_x86 *c)
 	 * with P/T states and does not stop in deep C-states
 	 */
 	if (c->x86_power & (1 << 8)) {
-		set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
-		set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC);
+		hygon_set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
+		hygon_set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC);
 	}
 
 	/* Bit 12 of 8000_0007 edx is accumulated power mechanism. */
 	if (c->x86_power & BIT(12))
-		set_cpu_cap(c, X86_FEATURE_ACC_POWER);
+		hygon_set_cpu_cap(c, X86_FEATURE_ACC_POWER);
 
 	/* Bit 14 indicates the Runtime Average Power Limit interface. */
 	if (c->x86_power & BIT(14))
-		set_cpu_cap(c, X86_FEATURE_RAPL);
+		hygon_set_cpu_cap(c, X86_FEATURE_RAPL);
 
 #ifdef CONFIG_X86_64
-	set_cpu_cap(c, X86_FEATURE_SYSCALL32);
+	hygon_set_cpu_cap(c, X86_FEATURE_SYSCALL32);
 #endif
 
 #if defined(CONFIG_X86_LOCAL_APIC) && defined(CONFIG_PCI)
@@ -160,7 +184,7 @@ static void early_init_hygon(struct cpuinfo_x86 *c)
 	 * can safely set X86_FEATURE_EXTD_APICID unconditionally.
 	 */
 	if (boot_cpu_has(X86_FEATURE_APIC))
-		set_cpu_cap(c, X86_FEATURE_EXTD_APICID);
+		hygon_set_cpu_cap(c, X86_FEATURE_EXTD_APICID);
 #endif
 
 	/*
@@ -168,7 +192,7 @@ static void early_init_hygon(struct cpuinfo_x86 *c)
 	 * and VMMCALL.  VMMCALL is never executed except under virt, so
 	 * we can set it unconditionally.
 	 */
-	set_cpu_cap(c, X86_FEATURE_VMMCALL);
+	hygon_set_cpu_cap(c, X86_FEATURE_VMMCALL);
 }
 
 #define X86_MATCH_HYGON_MODEL_STEP_UCODE(model, step, ucode) \
@@ -205,7 +229,7 @@ static void init_hygon(struct cpuinfo_x86 *c)
 	if (c->x86 == 0x18 && (c->x86_model <= 0x06 || c->x86_model == 0x10))
 		fix_erratum_1386(c);
 
-	set_cpu_cap(c, X86_FEATURE_REP_GOOD);
+	hygon_set_cpu_cap(c, X86_FEATURE_REP_GOOD);
 
 	/*
 	 * XXX someone from Hygon needs to confirm this DTRT
@@ -213,8 +237,8 @@ static void init_hygon(struct cpuinfo_x86 *c)
 	init_spectral_chicken(c);
 	 */
 
-	set_cpu_cap(c, X86_FEATURE_ZEN);
-	set_cpu_cap(c, X86_FEATURE_CPB);
+	hygon_set_cpu_cap(c, X86_FEATURE_ZEN);
+	hygon_set_cpu_cap(c, X86_FEATURE_CPB);
 
 	cpu_detect_cache_sizes(c);
 
@@ -241,17 +265,17 @@ static void init_hygon(struct cpuinfo_x86 *c)
 			    MSR_AMD64_DE_CFG_LFENCE_SERIALIZE_BIT);
 
 		/* A serializing LFENCE stops RDTSC speculation */
-		set_cpu_cap(c, X86_FEATURE_LFENCE_RDTSC);
+		hygon_set_cpu_cap(c, X86_FEATURE_LFENCE_RDTSC);
 	}
 
 	/*
 	 * Hygon processors have APIC timer running in deep C states.
 	 */
-	set_cpu_cap(c, X86_FEATURE_ARAT);
+	hygon_set_cpu_cap(c, X86_FEATURE_ARAT);
 
 	/* Hygon CPUs don't reset SS attributes on SYSRET, Xen does. */
 	if (!cpu_feature_enabled(X86_FEATURE_XENPV))
-		set_cpu_bug(c, X86_BUG_SYSRET_SS_ATTRS);
+		hygon_set_cpu_bug(c, X86_BUG_SYSRET_SS_ATTRS);
 
 	check_null_seg_clears_base(c);
 
@@ -304,4 +328,12 @@ static const struct cpu_dev hygon_cpu_dev = {
 	.c_x86_vendor	= X86_VENDOR_HYGON,
 };
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct cpu_dev *_Unchecked dev;
+} __cpu_dev_hygon_cpu_dev __used __section(".x86_cpu_dev.init") = {
+	&hygon_cpu_dev,
+};
+#else
 cpu_dev_register(hygon_cpu_dev);
+#endif

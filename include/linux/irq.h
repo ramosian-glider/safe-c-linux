@@ -152,8 +152,8 @@ struct irq_common_data {
 #ifdef CONFIG_NUMA
 	unsigned int		node;
 #endif
-	void			*__safec_nullable handler_data;
-	struct msi_desc		*__safec_nullable msi_desc;
+	void			*_Unchecked __safec_nullable handler_data;
+	struct msi_desc		*_Unchecked __safec_nullable msi_desc;
 #ifdef CONFIG_SMP
 	cpumask_var_t		affinity;
 #endif
@@ -183,13 +183,13 @@ struct irq_data {
 	u32			mask;
 	unsigned int		irq;
 	irq_hw_number_t		hwirq;
-	struct irq_common_data	*common;
-	struct irq_chip		*__safec_nullable chip;
-	struct irq_domain	*__safec_nullable domain;
+	struct irq_common_data	*_Unchecked common;
+	struct irq_chip		*_Unchecked __safec_nullable chip;
+	struct irq_domain	*_Unchecked __safec_nullable domain;
 #ifdef	CONFIG_IRQ_DOMAIN_HIERARCHY
-	struct irq_data		*__safec_nullable parent_data;
+	struct irq_data		*_Unchecked __safec_nullable parent_data;
 #endif
-	void			*__safec_nullable chip_data;
+	void			*_Unchecked __safec_nullable chip_data;
 };
 
 /*
@@ -255,44 +255,44 @@ enum {
 
 static inline bool irqd_is_setaffinity_pending(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_SETAFFINITY_PENDING;
+	__unsafe { return __irqd_to_state(d) & IRQD_SETAFFINITY_PENDING; }
 }
 
 static inline bool irqd_is_per_cpu(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_PER_CPU;
+	__unsafe { return __irqd_to_state(d) & IRQD_PER_CPU; }
 }
 
 static inline bool irqd_can_balance(struct irq_data *d)
 {
-	return !(__irqd_to_state(d) & (IRQD_PER_CPU | IRQD_NO_BALANCING));
+	__unsafe { return !(__irqd_to_state(d) & (IRQD_PER_CPU | IRQD_NO_BALANCING)); }
 }
 
 static inline bool irqd_affinity_was_set(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_AFFINITY_SET;
+	__unsafe { return __irqd_to_state(d) & IRQD_AFFINITY_SET; }
 }
 
-static inline void irqd_mark_affinity_was_set(struct irq_data *d)
+__unsafe static inline void irqd_mark_affinity_was_set(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_AFFINITY_SET;
 }
 
 static inline bool irqd_trigger_type_was_set(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_DEFAULT_TRIGGER_SET;
+	__unsafe { return __irqd_to_state(d) & IRQD_DEFAULT_TRIGGER_SET; }
 }
 
 static inline u32 irqd_get_trigger_type(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_TRIGGER_MASK;
+	__unsafe { return __irqd_to_state(d) & IRQD_TRIGGER_MASK; }
 }
 
 /*
  * Must only be called inside irq_chip.irq_set_type() functions or
  * from the DT/ACPI setup code.
  */
-static inline void irqd_set_trigger_type(struct irq_data *d, u32 type)
+__unsafe static inline void irqd_set_trigger_type(struct irq_data *d, u32 type)
 {
 	__irqd_to_state(d) &= ~IRQD_TRIGGER_MASK;
 	__irqd_to_state(d) |= type & IRQD_TRIGGER_MASK;
@@ -301,141 +301,141 @@ static inline void irqd_set_trigger_type(struct irq_data *d, u32 type)
 
 static inline bool irqd_is_level_type(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_LEVEL;
+	__unsafe { return __irqd_to_state(d) & IRQD_LEVEL; }
 }
 
 /*
  * Must only be called of irqchip.irq_set_affinity() or low level
  * hierarchy domain allocation functions.
  */
-static inline void irqd_set_single_target(struct irq_data *d)
+__unsafe static inline void irqd_set_single_target(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_SINGLE_TARGET;
 }
 
 static inline bool irqd_is_single_target(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_SINGLE_TARGET;
+	__unsafe { return __irqd_to_state(d) & IRQD_SINGLE_TARGET; }
 }
 
-static inline void irqd_set_handle_enforce_irqctx(struct irq_data *d)
+__unsafe static inline void irqd_set_handle_enforce_irqctx(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_HANDLE_ENFORCE_IRQCTX;
 }
 
 static inline bool irqd_is_handle_enforce_irqctx(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_HANDLE_ENFORCE_IRQCTX;
+	__unsafe { return __irqd_to_state(d) & IRQD_HANDLE_ENFORCE_IRQCTX; }
 }
 
 static inline bool irqd_is_enabled_on_suspend(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_IRQ_ENABLED_ON_SUSPEND;
+	__unsafe { return __irqd_to_state(d) & IRQD_IRQ_ENABLED_ON_SUSPEND; }
 }
 
 static inline bool irqd_is_wakeup_set(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_WAKEUP_STATE;
+	__unsafe { return __irqd_to_state(d) & IRQD_WAKEUP_STATE; }
 }
 
 static inline bool irqd_irq_disabled(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_IRQ_DISABLED;
+	__unsafe { return __irqd_to_state(d) & IRQD_IRQ_DISABLED; }
 }
 
 static inline bool irqd_irq_masked(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_IRQ_MASKED;
+	__unsafe { return __irqd_to_state(d) & IRQD_IRQ_MASKED; }
 }
 
 static inline bool irqd_irq_inprogress(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_IRQ_INPROGRESS;
+	__unsafe { return __irqd_to_state(d) & IRQD_IRQ_INPROGRESS; }
 }
 
 static inline bool irqd_is_wakeup_armed(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_WAKEUP_ARMED;
+	__unsafe { return __irqd_to_state(d) & IRQD_WAKEUP_ARMED; }
 }
 
 static inline bool irqd_is_forwarded_to_vcpu(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_FORWARDED_TO_VCPU;
+	__unsafe { return __irqd_to_state(d) & IRQD_FORWARDED_TO_VCPU; }
 }
 
-static inline void irqd_set_forwarded_to_vcpu(struct irq_data *d)
+__unsafe static inline void irqd_set_forwarded_to_vcpu(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_FORWARDED_TO_VCPU;
 }
 
-static inline void irqd_clr_forwarded_to_vcpu(struct irq_data *d)
+__unsafe static inline void irqd_clr_forwarded_to_vcpu(struct irq_data *d)
 {
 	__irqd_to_state(d) &= ~IRQD_FORWARDED_TO_VCPU;
 }
 
 static inline bool irqd_affinity_is_managed(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_AFFINITY_MANAGED;
+	__unsafe { return __irqd_to_state(d) & IRQD_AFFINITY_MANAGED; }
 }
 
 static inline bool irqd_is_activated(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_ACTIVATED;
+	__unsafe { return __irqd_to_state(d) & IRQD_ACTIVATED; }
 }
 
-static inline void irqd_set_activated(struct irq_data *d)
+__unsafe static inline void irqd_set_activated(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_ACTIVATED;
 }
 
-static inline void irqd_clr_activated(struct irq_data *d)
+__unsafe static inline void irqd_clr_activated(struct irq_data *d)
 {
 	__irqd_to_state(d) &= ~IRQD_ACTIVATED;
 }
 
 static inline bool irqd_is_started(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_IRQ_STARTED;
+	__unsafe { return __irqd_to_state(d) & IRQD_IRQ_STARTED; }
 }
 
 static inline bool irqd_is_managed_and_shutdown(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_MANAGED_SHUTDOWN;
+	__unsafe { return __irqd_to_state(d) & IRQD_MANAGED_SHUTDOWN; }
 }
 
-static inline void irqd_set_can_reserve(struct irq_data *d)
+__unsafe static inline void irqd_set_can_reserve(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_CAN_RESERVE;
 }
 
-static inline void irqd_clr_can_reserve(struct irq_data *d)
+__unsafe static inline void irqd_clr_can_reserve(struct irq_data *d)
 {
 	__irqd_to_state(d) &= ~IRQD_CAN_RESERVE;
 }
 
 static inline bool irqd_can_reserve(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_CAN_RESERVE;
+	__unsafe { return __irqd_to_state(d) & IRQD_CAN_RESERVE; }
 }
 
-static inline void irqd_set_affinity_on_activate(struct irq_data *d)
+__unsafe static inline void irqd_set_affinity_on_activate(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_AFFINITY_ON_ACTIVATE;
 }
 
 static inline bool irqd_affinity_on_activate(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_AFFINITY_ON_ACTIVATE;
+	__unsafe { return __irqd_to_state(d) & IRQD_AFFINITY_ON_ACTIVATE; }
 }
 
-static inline void irqd_set_resend_when_in_progress(struct irq_data *d)
+__unsafe static inline void irqd_set_resend_when_in_progress(struct irq_data *d)
 {
 	__irqd_to_state(d) |= IRQD_RESEND_WHEN_IN_PROGRESS;
 }
 
 static inline bool irqd_needs_resend_when_in_progress(struct irq_data *d)
 {
-	return __irqd_to_state(d) & IRQD_RESEND_WHEN_IN_PROGRESS;
+	__unsafe { return __irqd_to_state(d) & IRQD_RESEND_WHEN_IN_PROGRESS; }
 }
 
 #undef __irqd_to_state
@@ -497,7 +497,7 @@ static inline irq_hw_number_t irqd_to_hwirq(struct irq_data *d)
  * @flags:		chip specific flags
  */
 struct irq_chip {
-	const char	*__safec_nullable name;
+	const char	*_Unchecked __safec_nullable name;
 	unsigned int	(*__safec_nullable irq_startup)(struct irq_data *data);
 	void		(*__safec_nullable irq_shutdown)(struct irq_data *data);
 	void		(*__safec_nullable irq_enable)(struct irq_data *data);
@@ -633,7 +633,7 @@ static inline void irq_move_irq(struct irq_data *data) { }
 static inline void irq_move_masked_irq(struct irq_data *data) { }
 #endif
 
-extern int no_irq_affinity;
+__unsafe extern int no_irq_affinity;
 
 #ifdef CONFIG_HARDIRQS_SW_RESEND
 int irq_set_parent(int irq, int parent_irq);
@@ -715,8 +715,8 @@ extern int noirqdebug_setup(char *str);
 extern bool can_request_irq(unsigned int irq, unsigned long irqflags);
 
 /* Dummy irq-chip implementations: */
-extern struct irq_chip no_irq_chip;
-extern struct irq_chip dummy_irq_chip;
+__unsafe extern struct irq_chip no_irq_chip;
+__unsafe extern struct irq_chip dummy_irq_chip;
 
 extern void
 irq_set_chip_and_handler_name(unsigned int irq, const struct irq_chip *__safec_nullable chip,
@@ -818,67 +818,51 @@ extern int irq_set_msi_desc_off(unsigned int irq_base, unsigned int irq_offset,
 				struct msi_desc *entry);
 extern struct irq_data *__safec_nullable irq_get_irq_data(unsigned int irq);
 
-static inline struct irq_chip *__safec_nullable irq_get_chip(unsigned int irq)
+__unsafe static inline struct irq_chip *__safec_nullable irq_get_chip(unsigned int irq)
 {
 	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? d->chip : NULL;
 }
 
-static inline struct irq_chip *irq_data_get_irq_chip(struct irq_data *d)
+__unsafe static inline struct irq_chip *irq_data_get_irq_chip(struct irq_data *d)
 {
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(struct irq_chip *, (unsigned long)d->chip); }
-#else
-	return d->chip;
-#endif
+	return __unsafe_forge_single(struct irq_chip *, (unsigned long)d->chip);
 }
 
-static inline void *__safec_nullable irq_get_chip_data(unsigned int irq)
+__unsafe static inline void *__safec_nullable irq_get_chip_data(unsigned int irq)
 {
 	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? d->chip_data : NULL;
 }
 
-static inline void *irq_data_get_irq_chip_data(struct irq_data *d)
+__unsafe static inline void *irq_data_get_irq_chip_data(struct irq_data *d)
 {
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(void *, (unsigned long)d->chip_data); }
-#else
-	return d->chip_data;
-#endif
+	return __unsafe_forge_single(void *, (unsigned long)d->chip_data);
 }
 
-static inline void *__safec_nullable irq_get_handler_data(unsigned int irq)
+__unsafe static inline void *__safec_nullable irq_get_handler_data(unsigned int irq)
 {
 	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? d->common->handler_data : NULL;
 }
 
-static inline void *irq_data_get_irq_handler_data(struct irq_data *d)
+__unsafe static inline void *irq_data_get_irq_handler_data(struct irq_data *d)
 {
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(void *, (unsigned long)d->common->handler_data); }
-#else
-	return d->common->handler_data;
-#endif
+	return __unsafe_forge_single(void *, (unsigned long)d->common->handler_data);
 }
 
-static inline struct msi_desc *__safec_nullable irq_get_msi_desc(unsigned int irq)
+__unsafe static inline struct msi_desc *__safec_nullable irq_get_msi_desc(unsigned int irq)
 {
 	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? d->common->msi_desc : NULL;
 }
 
-static inline struct msi_desc *irq_data_get_msi_desc(struct irq_data *d)
+__unsafe static inline struct msi_desc *irq_data_get_msi_desc(struct irq_data *d)
 {
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(struct msi_desc *, (unsigned long)d->common->msi_desc); }
-#else
-	return d->common->msi_desc;
-#endif
+	return __unsafe_forge_single(struct msi_desc *, (unsigned long)d->common->msi_desc);
 }
 
-static inline u32 irq_get_trigger_type(unsigned int irq)
+__unsafe static inline u32 irq_get_trigger_type(unsigned int irq)
 {
 	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 	return d ? irqd_get_trigger_type(d) : 0;
@@ -895,10 +879,10 @@ static inline int irq_common_data_get_node(struct irq_common_data *d)
 
 static inline int irq_data_get_node(struct irq_data *d)
 {
-	return irq_common_data_get_node(d->common);
+	__unsafe { return irq_common_data_get_node(d->common); }
 }
 
-static inline
+__unsafe static inline
 const struct cpumask *irq_data_get_affinity_mask(struct irq_data *d)
 {
 #ifdef CONFIG_SMP
@@ -908,28 +892,35 @@ const struct cpumask *irq_data_get_affinity_mask(struct irq_data *d)
 #endif
 }
 
-static inline void irq_data_update_affinity(struct irq_data *d,
-					    const struct cpumask *m)
-{
-#ifdef CONFIG_SMP
-	cpumask_copy(d->common->affinity, m);
-#endif
-}
-
-static inline const struct cpumask *__safec_nullable irq_get_affinity_mask(int irq)
+__unsafe static inline const struct cpumask *__safec_nullable irq_get_affinity_mask(int irq)
 {
 	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 
 	return d ? irq_data_get_affinity_mask(d) : NULL;
 }
 
+static inline void irq_data_update_affinity(struct irq_data *d,
+					    const struct cpumask *m)
+{
+#ifdef CONFIG_SMP
+	__unsafe { cpumask_copy(d->common->affinity, m); }
+#endif
+}
+
 #ifdef CONFIG_GENERIC_IRQ_EFFECTIVE_AFF_MASK
-static inline
+__unsafe static inline
 const struct cpumask *irq_data_get_effective_affinity_mask(struct irq_data *d)
 {
 	return d->common->effective_affinity;
 }
-static inline void irq_data_update_effective_affinity(struct irq_data *d,
+__unsafe static inline
+const struct cpumask *__safec_nullable irq_get_effective_affinity_mask(unsigned int irq)
+{
+	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
+
+	return d ? irq_data_get_effective_affinity_mask(d) : NULL;
+}
+__unsafe static inline void irq_data_update_effective_affinity(struct irq_data *d,
 						      const struct cpumask *m)
 {
 	cpumask_copy(d->common->effective_affinity, m);
@@ -939,20 +930,19 @@ static inline void irq_data_update_effective_affinity(struct irq_data *d,
 						      const struct cpumask *m)
 {
 }
-static inline
+__unsafe static inline
 const struct cpumask *irq_data_get_effective_affinity_mask(struct irq_data *d)
 {
 	return irq_data_get_affinity_mask(d);
 }
-#endif
-
-static inline
+__unsafe static inline
 const struct cpumask *__safec_nullable irq_get_effective_affinity_mask(unsigned int irq)
 {
 	struct irq_data *__safec_nullable d = irq_get_irq_data(irq);
 
 	return d ? irq_data_get_effective_affinity_mask(d) : NULL;
 }
+#endif
 
 unsigned int arch_dynirq_lower_bound(unsigned int from);
 
@@ -1038,7 +1028,7 @@ struct irq_chip_type {
 	irq_flow_handler_t	handler;
 	u32			type;
 	u32			mask_cache_priv;
-	u32			*mask_cache;
+	u32			*_Unchecked mask_cache;
 };
 
 /**
@@ -1074,7 +1064,7 @@ struct irq_chip_type {
  */
 struct irq_chip_generic {
 	raw_spinlock_t		lock;
-	void __iomem		*reg_base;
+	void __iomem		*_Unchecked reg_base;
 	u32			(*__safec_nullable reg_readl)(void __iomem *addr);
 	void			(*__safec_nullable reg_writel)(u32 val, void __iomem *addr);
 	void			(*__safec_nullable suspend)(struct irq_chip_generic *gc);
@@ -1085,10 +1075,10 @@ struct irq_chip_generic {
 	u32			wake_enabled;
 	u32			wake_active;
 	unsigned int		num_ct;
-	void			*__safec_nullable private;
+	void			*_Unchecked __safec_nullable private;
 	unsigned long		installed;
 	unsigned long		unused;
-	struct irq_domain	*__safec_nullable domain;
+	struct irq_domain	*_Unchecked __safec_nullable domain;
 	struct list_head	list;
 	struct irq_chip_type	chip_types[];
 };
@@ -1128,7 +1118,7 @@ struct irq_domain_chip_generic {
 	unsigned int		irq_flags_to_set;
 	enum irq_gc_flags	gc_flags;
 	void			(*__safec_nullable exit)(struct irq_chip_generic *gc);
-	struct irq_chip_generic	*gc[];
+	struct irq_chip_generic	*_Unchecked gc[];
 };
 
 /**
@@ -1147,7 +1137,7 @@ struct irq_domain_chip_generic {
  *			Allow to do some chip cleanup operation.
  */
 struct irq_domain_chip_generic_info {
-	const char		*name;
+	const char		*_Unchecked name;
 	irq_flow_handler_t	handler;
 	unsigned int		irqs_per_chip;
 	unsigned int		num_ct;
@@ -1222,7 +1212,7 @@ int __irq_alloc_domain_generic_chips(struct irq_domain *d, int irqs_per_chip,
 					 handler, clr, set, flags);	\
 })
 
-static inline void irq_free_generic_chip(struct irq_chip_generic *gc)
+__unsafe static inline void irq_free_generic_chip(struct irq_chip_generic *gc)
 {
 	kfree(gc);
 }
@@ -1235,24 +1225,19 @@ static inline void irq_destroy_generic_chip(struct irq_chip_generic *gc,
 	irq_free_generic_chip(gc);
 }
 
-static inline struct irq_chip_type *irq_data_get_chip_type(struct irq_data *d)
+__unsafe static inline struct irq_chip_type *irq_data_get_chip_type(struct irq_data *d)
 {
-	return container_of(d->chip, struct irq_chip_type, chip);
+	return container_of(irq_data_get_irq_chip(d), struct irq_chip_type, chip);
 }
 
 #define IRQ_MSK(n) (u32)((n) < 32 ? ((1 << (n)) - 1) : UINT_MAX)
 
 #ifdef __SAFE_C__
-static inline void __iomem *__irq_gc_reg_addr(struct irq_chip_generic *gc,
+__unsafe static inline void __iomem *__irq_gc_reg_addr(struct irq_chip_generic *gc,
 					      int reg_offset)
 {
-	void __iomem *__single __ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(void __iomem *,
-			(unsigned long)gc->reg_base + reg_offset);
-	}
-	return __ret;
+	return __unsafe_forge_single(void __iomem *,
+		(unsigned long)gc->reg_base + reg_offset);
 }
 
 static inline void irq_reg_writel(struct irq_chip_generic *gc,
@@ -1345,7 +1330,6 @@ int __init set_handle_irq(void (*handle_irq)(struct pt_regs *));
  * Allows interrupt handlers to find the irqchip that's been registered as the
  * top-level IRQ handler.
  */
-extern void (*handle_arch_irq)(struct pt_regs *) __ro_after_init;
 asmlinkage void generic_handle_arch_irq(struct pt_regs *regs);
 #else
 #ifndef set_handle_irq
@@ -1355,6 +1339,14 @@ asmlinkage void generic_handle_arch_irq(struct pt_regs *regs);
 		WARN_ON(1);			\
 	} while (0)
 #endif
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_GENERIC_IRQ_MULTI_HANDLER
+extern void (*handle_arch_irq)(struct pt_regs *) __ro_after_init;
 #endif
 
 #endif /* _LINUX_IRQ_H */

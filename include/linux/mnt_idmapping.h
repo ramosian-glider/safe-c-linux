@@ -24,10 +24,7 @@ static_assert(sizeof(vfsgid_t) == sizeof(kgid_t));
 static_assert(offsetof(vfsuid_t, val) == offsetof(kuid_t, val));
 static_assert(offsetof(vfsgid_t, val) == offsetof(kgid_t, val));
 
-__unsafe static inline bool is_valid_mnt_idmap(const struct mnt_idmap *idmap)
-{
-	return idmap != &nop_mnt_idmap && idmap != &invalid_mnt_idmap;
-}
+static inline bool is_valid_mnt_idmap(const struct mnt_idmap *idmap);
 
 #ifdef CONFIG_MULTIUSER
 static inline uid_t __vfsuid_val(vfsuid_t uid)
@@ -252,6 +249,11 @@ __unsafe static inline kgid_t mapped_fsgid(const struct mnt_idmap *idmap,
 #ifdef __SAFE_C__
 #pragma clang safe_c legacy
 #endif
+
+static inline bool is_valid_mnt_idmap(const struct mnt_idmap *idmap)
+{
+	return idmap != &nop_mnt_idmap && idmap != &invalid_mnt_idmap;
+}
 
 extern struct user_namespace init_user_ns;
 

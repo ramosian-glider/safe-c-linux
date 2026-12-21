@@ -98,29 +98,29 @@ struct ioapic_domain_cfg;
 /*
  * # of IO-APICs and # of IRQ routing registers
  */
-extern int nr_ioapics;
+__unsafe extern int nr_ioapics;
 
 extern int mpc_ioapic_id(int ioapic);
 extern unsigned int mpc_ioapic_addr(int ioapic);
 
 /* # of MP IRQ source entries */
-extern int mp_irq_entries;
+__unsafe extern int mp_irq_entries;
 
 /* MP IRQ source entries */
-extern struct mpc_intsrc mp_irqs[MAX_IRQ_SOURCES];
+__unsafe extern struct mpc_intsrc mp_irqs[MAX_IRQ_SOURCES];
 
 /* True if "noapic" boot option passed */
-extern bool ioapic_is_disabled;
+__unsafe extern bool ioapic_is_disabled;
 
 /* 1 if "noapic" boot option passed */
-extern int noioapicquirk;
+__unsafe extern int noioapicquirk;
 
 /* -1 if "noapic" boot option passed */
-extern int noioapicreroute;
+__unsafe extern int noioapicreroute;
 
-extern u32 gsi_top;
+__unsafe extern u32 gsi_top;
 
-extern unsigned long io_apic_irqs;
+__unsafe extern unsigned long io_apic_irqs;
 
 #define IO_APIC_IRQ(x) (((x) >= NR_IRQS_LEGACY) || ((1 << (x)) & io_apic_irqs))
 

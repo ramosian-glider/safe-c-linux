@@ -2,8 +2,8 @@
 #ifndef __X86_MM_INTERNAL_H
 #define __X86_MM_INTERNAL_H
 
-void *alloc_low_pages(unsigned int num);
-static inline void *alloc_low_page(void)
+void *_Static alloc_low_pages(unsigned int num);
+static inline void *_Static alloc_low_page(void)
 {
 	return alloc_low_pages(1);
 }
@@ -18,11 +18,11 @@ unsigned long kernel_physical_mapping_change(unsigned long start,
 					     unsigned long end,
 					     unsigned long page_size_mask);
 
-extern int after_bootmem;
+__unsafe extern int after_bootmem;
 
 void update_cache_mode_entry(unsigned entry, enum page_cache_mode cache);
 
-extern unsigned long tlb_single_page_flush_ceiling;
+__unsafe extern unsigned long tlb_single_page_flush_ceiling;
 
 #ifdef CONFIG_NUMA
 void __init x86_numa_init(void);

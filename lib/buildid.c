@@ -111,7 +111,7 @@ __unsafe static int freader_get_folio(struct freader *r, loff_t file_off)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __safec_freader_has_buf(const struct freader *r)
+static __always_inline bool __safec_freader_has_buf(const struct freader *r)
 {
 	return r->buf != NULL;
 }

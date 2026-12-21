@@ -25,6 +25,65 @@
  * instruction. Note that @size is internally rounded up to be cache
  * line size aligned.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_clwb_addr(unsigned long p)
+{
+	clwb(__unsafe_forge_single(volatile void *, p));
+}
+
+__unsafe static __always_inline unsigned long
+__safec_copy_to_nontemp(void *dst, const void __user *src, size_t size)
+{
+	unsigned long rc;
+
+	src = masked_user_access_begin(src);
+	rc = copy_to_nontemporal(dst, (__force const void *)src, size);
+	user_access_end();
+	return rc;
+}
+
+__unsafe static __always_inline void
+__safec_memcpy_ul(unsigned long dest, unsigned long source, size_t len)
+{
+	memcpy(__unsafe_forge_bidi_indexable(void *, dest, len),
+	       __unsafe_forge_bidi_indexable(const void *, source, len),
+	       len);
+}
+
+__unsafe static __always_inline void
+__safec_movnti_32(unsigned long dest, unsigned long source)
+{
+	asm("movq    (%0), %%r8\n"
+	    "movq   8(%0), %%r9\n"
+	    "movq  16(%0), %%r10\n"
+	    "movq  24(%0), %%r11\n"
+	    "movnti  %%r8,   (%1)\n"
+	    "movnti  %%r9,  8(%1)\n"
+	    "movnti %%r10, 16(%1)\n"
+	    "movnti %%r11, 24(%1)\n"
+	    :: "r" (source), "r" (dest)
+	    : "memory", "r8", "r9", "r10", "r11");
+}
+
+__unsafe static __always_inline void
+__safec_movnti_8(unsigned long dest, unsigned long source)
+{
+	asm("movq    (%0), %%r8\n"
+	    "movnti  %%r8,   (%1)\n"
+	    :: "r" (source), "r" (dest)
+	    : "memory", "r8");
+}
+
+__unsafe static __always_inline void
+__safec_movnti_4(unsigned long dest, unsigned long source)
+{
+	asm("movl    (%0), %%r8d\n"
+	    "movnti  %%r8d,   (%1)\n"
+	    :: "r" (source), "r" (dest)
+	    : "memory", "r8");
+}
+#endif
+
 static void clean_cache_range(unsigned long start, size_t size)
 {
 	u16 x86_clflush_size = boot_cpu_data.x86_clflush_size;
@@ -35,9 +94,7 @@ static void clean_cache_range(unsigned long start, size_t size)
 	for (p = start & ~clflush_mask;
 	     p < vend; p += x86_clflush_size)
 #ifdef __SAFE_C__
-		__unsafe {
-			clwb(__unsafe_forge_single(volatile void *, p));
-		}
+		__safec_clwb_addr(p);
 #else
 		clwb((void *)p);
 #endif
@@ -54,9 +111,13 @@ size_t copy_user_flushcache(void *dst, const void __user *src, size_t size)
 	unsigned long flushed, dest = (unsigned long) dst;
 	unsigned long rc;
 
+#ifdef __SAFE_C__
+	rc = __safec_copy_to_nontemp(dst, src, size);
+#else
 	src = masked_user_access_begin(src);
 	rc = copy_to_nontemporal(dst, (__force const void *)src, size);
 	user_access_end();
+#endif
 
 	/*
 	 * copy_to_nontemporal() uses non-temporal stores for the bulk
@@ -94,11 +155,7 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 		size_t len = min_t(size_t, rem, ALIGN(dest, 8) - dest);
 
 #ifdef __SAFE_C__
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *, dest, len),
-			       __unsafe_forge_bidi_indexable(const void *, source, len),
-			       len);
-		}
+		__safec_memcpy_ul(dest, source, len);
 #else
 		memcpy((void *) dest, (void *) source, len);
 #endif
@@ -112,6 +169,9 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 
 	/* 4x8 movnti loop */
 	while (rem >= 32) {
+#ifdef __SAFE_C__
+		__safec_movnti_32(dest, source);
+#else
 		__unsafe {
 			asm("movq    (%0), %%r8\n"
 			    "movq   8(%0), %%r9\n"
@@ -124,6 +184,7 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 			    :: "r" (source), "r" (dest)
 			    : "memory", "r8", "r9", "r10", "r11");
 		}
+#endif
 		dest += 32;
 		source += 32;
 		rem -= 32;
@@ -131,12 +192,16 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 
 	/* 1x8 movnti loop */
 	while (rem >= 8) {
+#ifdef __SAFE_C__
+		__safec_movnti_8(dest, source);
+#else
 		__unsafe {
 			asm("movq    (%0), %%r8\n"
 			    "movnti  %%r8,   (%1)\n"
 			    :: "r" (source), "r" (dest)
 			    : "memory", "r8");
 		}
+#endif
 		dest += 8;
 		source += 8;
 		rem -= 8;
@@ -144,12 +209,16 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 
 	/* 1x4 movnti loop */
 	while (rem >= 4) {
+#ifdef __SAFE_C__
+		__safec_movnti_4(dest, source);
+#else
 		__unsafe {
 			asm("movl    (%0), %%r8d\n"
 			    "movnti  %%r8d,   (%1)\n"
 			    :: "r" (source), "r" (dest)
 			    : "memory", "r8");
 		}
+#endif
 		dest += 4;
 		source += 4;
 		rem -= 4;
@@ -158,11 +227,7 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 	/* cache copy for remaining bytes */
 	if (rem) {
 #ifdef __SAFE_C__
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *, dest, rem),
-			       __unsafe_forge_bidi_indexable(const void *, source, rem),
-			       rem);
-		}
+		__safec_memcpy_ul(dest, source, rem);
 #else
 		memcpy((void *) dest, (void *) source, rem);
 #endif

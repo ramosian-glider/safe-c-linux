@@ -13,6 +13,30 @@
 
 #include <asm/entry-common.h>
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline unsigned long __safec_caller_addr0(void)
+{
+	return CALLER_ADDR0;
+}
+
+__unsafe static __always_inline unsigned long __safec_read_thread_flags(void)
+{
+	return read_thread_flags();
+}
+
+__unsafe static __always_inline bool __safec_is_idle_task(void)
+{
+	return is_idle_task(current);
+}
+#pragma clang diagnostic pop
+#else
+#define __safec_caller_addr0()		CALLER_ADDR0
+#define __safec_read_thread_flags()	read_thread_flags()
+#define __safec_is_idle_task()		is_idle_task(current)
+#endif
+
 /*
  * Define dummy _TIF work flags if not defined by the architecture or for
  * disabled functionality.
@@ -98,7 +122,7 @@ static __always_inline bool arch_in_rcu_eqs(void) { return false; }
 static __always_inline void enter_from_user_mode(struct pt_regs *regs)
 {
 	arch_enter_from_user_mode(regs);
-	lockdep_hardirqs_off(CALLER_ADDR0);
+	lockdep_hardirqs_off(__safec_caller_addr0());
 
 	CT_WARN_ON(__ct_state() != CT_STATE_USER);
 	user_exit_irqoff();
@@ -201,7 +225,7 @@ static __always_inline void __exit_to_user_mode_prepare(struct pt_regs *regs,
 	/* Flush pending rcuog wakeup before the last need_resched() check */
 	tick_nohz_user_enter_prepare();
 
-	ti_work = read_thread_flags();
+	ti_work = __safec_read_thread_flags();
 	if (unlikely(ti_work & work_mask)) {
 		if (!hrtimer_rearm_deferred_user_irq(&ti_work, work_mask))
 			ti_work = exit_to_user_mode_loop(regs, ti_work);
@@ -274,7 +298,7 @@ static __always_inline void exit_to_user_mode(void)
 
 	user_enter_irqoff();
 	arch_exit_to_user_mode();
-	lockdep_hardirqs_on(CALLER_ADDR0);
+	lockdep_hardirqs_on(__safec_caller_addr0());
 }
 
 /**
@@ -394,13 +418,13 @@ static __always_inline irqentry_state_t irqentry_enter_from_kernel_mode(struct p
 	 * this part when enabled.
 	 */
 	if (!IS_ENABLED(CONFIG_TINY_RCU) &&
-	    (is_idle_task(current) || arch_in_rcu_eqs())) {
+	    (__safec_is_idle_task() || arch_in_rcu_eqs())) {
 		/*
 		 * If RCU is not watching then the same careful
 		 * sequence vs. lockdep and tracing is required
 		 * as in irqentry_enter_from_user_mode().
 		 */
-		lockdep_hardirqs_off(CALLER_ADDR0);
+		lockdep_hardirqs_off(__safec_caller_addr0());
 		ct_irq_enter();
 		instrumentation_begin();
 		kmsan_unpoison_entry_regs(regs);
@@ -417,7 +441,7 @@ static __always_inline irqentry_state_t irqentry_enter_from_kernel_mode(struct p
 	 * already contains a warning when RCU is not watching, so no point
 	 * in having another one here.
 	 */
-	lockdep_hardirqs_off(CALLER_ADDR0);
+	lockdep_hardirqs_off(__safec_caller_addr0());
 	instrumentation_begin();
 	kmsan_unpoison_entry_regs(regs);
 	rcu_irq_enter_check_tick();
@@ -501,7 +525,7 @@ irqentry_exit_to_kernel_mode_after_preempt(struct pt_regs *regs, irqentry_state_
 			lockdep_hardirqs_on_prepare();
 			instrumentation_end();
 			ct_irq_exit();
-			lockdep_hardirqs_on(CALLER_ADDR0);
+			lockdep_hardirqs_on(__safec_caller_addr0());
 			return;
 		}
 

@@ -255,7 +255,7 @@ EXPORT_SYMBOL_GPL(__safec_timer_entry_static);
  */
 struct timer_base {
 	raw_spinlock_t		lock;
-	struct timer_list	*__safec_nullable running_timer;
+	struct timer_list	*_Unchecked __safec_nullable running_timer;
 #ifdef CONFIG_PREEMPT_RT
 	spinlock_t		expiry_lock;
 	atomic_t		timer_waiters;
@@ -891,6 +891,9 @@ void timer_init_key(struct timer_list *timer,
 }
 EXPORT_SYMBOL(timer_init_key);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void detach_timer(struct timer_list *timer, bool clear_pending)
 {
 	struct hlist_node *entry = &timer->entry;
@@ -900,9 +903,7 @@ static inline void detach_timer(struct timer_list *timer, bool clear_pending)
 	__hlist_del(entry);
 	if (clear_pending)
 		WRITE_ONCE(entry->pprev, NULL);
-	__unsafe {
-		entry->next = __unsafe_forge_single(struct hlist_node *, LIST_POISON2);
-	}
+	entry->next = __unsafe_forge_single(struct hlist_node *, LIST_POISON2);
 }
 
 static int detach_if_pending(struct timer_list *timer, struct timer_base *base,
@@ -922,6 +923,9 @@ static int detach_if_pending(struct timer_list *timer, struct timer_base *base,
 	return 1;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct timer_base *get_timer_cpu_base(u32 tflags, u32 cpu)
 {
 	int index = tflags & TIMER_PINNED ? BASE_LOCAL : BASE_GLOBAL;
@@ -936,6 +940,9 @@ static inline struct timer_base *get_timer_cpu_base(u32 tflags, u32 cpu)
 	return per_cpu_ptr(&timer_bases[index], cpu);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct timer_base *get_timer_this_cpu_base(u32 tflags)
 {
 	int index = tflags & TIMER_PINNED ? BASE_LOCAL : BASE_GLOBAL;
@@ -950,6 +957,9 @@ static inline struct timer_base *get_timer_this_cpu_base(u32 tflags)
 	return this_cpu_ptr(&timer_bases[index]);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct timer_base *get_timer_base(u32 tflags)
 {
 	return get_timer_cpu_base(tflags, tflags & TIMER_CPUMASK);
@@ -995,6 +1005,9 @@ static inline void forward_timer_base(struct timer_base *base)
  * When a timer is migrating then the TIMER_MIGRATING flag is set and we need
  * to wait until the migration is done.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static struct timer_base *lock_timer_base(struct timer_list *timer,
 					  unsigned long *flags)
 	__acquires(timer->base->lock)
@@ -1025,6 +1038,9 @@ static struct timer_base *lock_timer_base(struct timer_list *timer,
 #define MOD_TIMER_REDUCE		0x02
 #define MOD_TIMER_NOTPENDING		0x04
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline int
 __mod_timer(struct timer_list *timer, unsigned long expires, unsigned int options)
 {
@@ -1307,7 +1323,10 @@ EXPORT_SYMBOL(add_timer_global);
  *
  * See add_timer() for further details.
  */
-void add_timer_on(struct timer_list *timer, int cpu)
+#ifdef __SAFE_C__
+__unsafe
+#endif
+static __always_inline void __safec_add_timer_on(struct timer_list *timer, int cpu)
 {
 	struct timer_base *new_base, *base;
 	unsigned long flags;
@@ -1351,6 +1370,11 @@ void add_timer_on(struct timer_list *timer, int cpu)
 out_unlock:
 	raw_spin_unlock_irqrestore(&base->lock, flags);
 }
+
+void add_timer_on(struct timer_list *timer, int cpu)
+{
+	__safec_add_timer_on(timer, cpu);
+}
 EXPORT_SYMBOL_GPL(add_timer_on);
 
 /**
@@ -1368,6 +1392,9 @@ EXPORT_SYMBOL_GPL(add_timer_on);
  * * %0 - The timer was not pending
  * * %1 - The timer was pending and deactivated
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int __timer_delete(struct timer_list *timer, bool shutdown)
 {
 	struct timer_base *base;
@@ -1459,6 +1486,9 @@ EXPORT_SYMBOL_GPL(timer_shutdown);
  * * %1  - The timer was pending and deactivated
  * * %-1 - The timer callback function is running on a different CPU
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int __try_to_del_timer_sync(struct timer_list *timer, bool shutdown)
 {
 	struct timer_base *base;
@@ -1547,6 +1577,9 @@ static void timer_sync_wait_running(struct timer_base *base)
  * delete a timer preempted the softirq thread running the timer callback
  * function.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void del_timer_wait_running(struct timer_list *timer)
 {
 	u32 tf;
@@ -1774,6 +1807,15 @@ static void call_timer_fn(struct timer_list *timer,
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
+static __always_inline struct timer_list *
+__safec_hlist_first_timer(struct hlist_head *head)
+{
+	return hlist_entry(head->first, struct timer_list, entry);
+}
+
 static void expire_timers(struct timer_base *base, struct hlist_head *head)
 {
 	/*
@@ -1787,7 +1829,7 @@ static void expire_timers(struct timer_base *base, struct hlist_head *head)
 		struct timer_list *timer;
 		void (*fn)(struct timer_list *);
 
-		timer = hlist_entry(head->first, struct timer_list, entry);
+		timer = __safec_hlist_first_timer(head);
 
 		base->running_timer = timer;
 		detach_timer(timer, true);
@@ -2400,6 +2442,9 @@ static void __run_timer_base(struct timer_base *base)
 	timer_base_unlock_expiry(base);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void run_timer_base(int index)
 {
 	struct timer_base *base = this_cpu_ptr(&timer_bases[index]);
@@ -2425,6 +2470,9 @@ static __latent_entropy void run_timer_softirq(void)
 /*
  * Called by the local, per-CPU timer interrupt on SMP.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void run_local_timers(void)
 {
 	struct timer_base *base = this_cpu_ptr(&timer_bases[BASE_LOCAL]);
@@ -2477,12 +2525,20 @@ static void run_local_timers(void)
  * Called from the timer interrupt handler to charge one tick to the current
  * process.  user_tick is 1 if the tick is user time, 0 for system.
  */
-void update_process_times(int user_tick)
+#ifdef __SAFE_C__
+__unsafe
+#endif
+static __always_inline void __safec_account_process_tick(int user_tick)
 {
 	struct task_struct *p = current;
 
 	/* Note: this timer irq context must be accounted for as well. */
 	account_process_tick(p, user_tick);
+}
+
+void update_process_times(int user_tick)
+{
+	__safec_account_process_tick(user_tick);
 	run_local_timers();
 	rcu_sched_clock_irq(user_tick);
 #ifdef CONFIG_IRQ_WORK
@@ -2563,6 +2619,9 @@ int timers_dead_cpu(unsigned int cpu)
 
 #endif /* CONFIG_HOTPLUG_CPU */
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __init init_timer_cpu(int cpu)
 {
 	struct timer_base *base;

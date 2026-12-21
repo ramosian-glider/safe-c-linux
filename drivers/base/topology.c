@@ -388,13 +388,19 @@ topology_dev_to_cpu(struct device *dev)
 	return container_of(dev, struct cpu, dev);
 }
 
+__unsafe static __always_inline ssize_t
+topology_emit_cpu_capacity(char *buf, int cpu)
+{
+	return sysfs_emit(buf, "%lu\n", topology_get_cpu_scale(cpu));
+}
+
 static ssize_t cpu_capacity_show(struct device *dev,
 				 struct device_attribute *attr,
 				 char *buf)
 {
 	struct cpu *cpu = topology_dev_to_cpu(dev);
 
-	return sysfs_emit(buf, "%lu\n", topology_get_cpu_scale(cpu->dev.id));
+	return topology_emit_cpu_capacity(buf, cpu->dev.id);
 }
 
 __unsafe static DEVICE_ATTR_RO(cpu_capacity);

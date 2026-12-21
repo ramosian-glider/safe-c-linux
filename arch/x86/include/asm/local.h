@@ -16,38 +16,30 @@ typedef struct {
 #define local_read(l)	atomic_long_read(&(l)->a)
 #define local_set(l, i)	atomic_long_set(&(l)->a, (i))
 
-static inline void local_inc(local_t *l)
+__unsafe static inline void local_inc(local_t *l)
 {
-	__unsafe {
-		asm volatile(_ASM_INC "%0"
-			     : "+m" (l->a.counter));
-	}
+	asm volatile(_ASM_INC "%0"
+		     : "+m" (l->a.counter));
 }
 
-static inline void local_dec(local_t *l)
+__unsafe static inline void local_dec(local_t *l)
 {
-	__unsafe {
-		asm volatile(_ASM_DEC "%0"
-			     : "+m" (l->a.counter));
-	}
+	asm volatile(_ASM_DEC "%0"
+		     : "+m" (l->a.counter));
 }
 
-static inline void local_add(long i, local_t *l)
+__unsafe static inline void local_add(long i, local_t *l)
 {
-	__unsafe {
-		asm volatile(_ASM_ADD "%1,%0"
-			     : "+m" (l->a.counter)
-			     : "er" (i));
-	}
+	asm volatile(_ASM_ADD "%1,%0"
+		     : "+m" (l->a.counter)
+		     : "er" (i));
 }
 
-static inline void local_sub(long i, local_t *l)
+__unsafe static inline void local_sub(long i, local_t *l)
 {
-	__unsafe {
-		asm volatile(_ASM_SUB "%1,%0"
-			     : "+m" (l->a.counter)
-			     : "er" (i));
-	}
+	asm volatile(_ASM_SUB "%1,%0"
+		     : "+m" (l->a.counter)
+		     : "er" (i));
 }
 
 /**
@@ -59,7 +51,7 @@ static inline void local_sub(long i, local_t *l)
  * true if the result is zero, or false for all
  * other cases.
  */
-static inline bool local_sub_and_test(long i, local_t *l)
+__unsafe static inline bool local_sub_and_test(long i, local_t *l)
 {
 	return GEN_BINARY_RMWcc(_ASM_SUB, l->a.counter, e, "er", i);
 }
@@ -72,7 +64,7 @@ static inline bool local_sub_and_test(long i, local_t *l)
  * returns true if the result is 0, or false for all other
  * cases.
  */
-static inline bool local_dec_and_test(local_t *l)
+__unsafe static inline bool local_dec_and_test(local_t *l)
 {
 	return GEN_UNARY_RMWcc(_ASM_DEC, l->a.counter, e);
 }
@@ -85,7 +77,7 @@ static inline bool local_dec_and_test(local_t *l)
  * and returns true if the result is zero, or false for all
  * other cases.
  */
-static inline bool local_inc_and_test(local_t *l)
+__unsafe static inline bool local_inc_and_test(local_t *l)
 {
 	return GEN_UNARY_RMWcc(_ASM_INC, l->a.counter, e);
 }
@@ -99,7 +91,7 @@ static inline bool local_inc_and_test(local_t *l)
  * if the result is negative, or false when
  * result is greater than or equal to zero.
  */
-static inline bool local_add_negative(long i, local_t *l)
+__unsafe static inline bool local_add_negative(long i, local_t *l)
 {
 	return GEN_BINARY_RMWcc(_ASM_ADD, l->a.counter, s, "er", i);
 }
@@ -111,14 +103,12 @@ static inline bool local_add_negative(long i, local_t *l)
  *
  * Atomically adds @i to @l and returns @i + @l
  */
-static inline long local_add_return(long i, local_t *l)
+__unsafe static inline long local_add_return(long i, local_t *l)
 {
 	long __i = i;
-	__unsafe {
-		asm volatile(_ASM_XADD "%0, %1"
-			     : "+r" (i), "+m" (l->a.counter)
-			     : : "memory");
-	}
+	asm volatile(_ASM_XADD "%0, %1"
+		     : "+r" (i), "+m" (l->a.counter)
+		     : : "memory");
 	return i + __i;
 }
 

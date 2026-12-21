@@ -64,6 +64,9 @@
  * After a CPU has dirtied this many pages, balance_dirty_pages_ratelimited
  * will look to see if it needs to force writeback or throttling.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static long ratelimit_pages = 32;
 
 /* The following parameters are exported via /proc/sys/vm */
@@ -71,29 +74,44 @@ static long ratelimit_pages = 32;
 /*
  * Start background writeback (via writeback threads) at this percentage
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int dirty_background_ratio = 10;
 
 /*
  * dirty_background_bytes starts at 0 (disabled) so that it is a function of
  * dirty_background_ratio * the amount of dirtyable memory
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static unsigned long dirty_background_bytes;
 
 /*
  * free highmem will not be subtracted from the total free memory
  * for calculating free ratios if vm_highmem_is_dirtyable is true
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int vm_highmem_is_dirtyable;
 
 /*
  * The generator of dirty data starts writeback at this percentage
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int vm_dirty_ratio = 20;
 
 /*
  * vm_dirty_bytes starts at 0 (disabled) so that it is a function of
  * vm_dirty_ratio * the amount of dirtyable memory
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static unsigned long vm_dirty_bytes;
 
 /*
@@ -119,6 +137,265 @@ struct wb_domain global_wb_domain;
  */
 #define VM_COMPLETIONS_PERIOD_LEN (3*HZ)
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void
+__pw_init_gdtc(struct dirty_throttle_control *gdtc, struct bdi_writeback *wb)
+{
+	gdtc->wb = wb;
+#ifdef CONFIG_CGROUP_WRITEBACK
+	gdtc->dom = &global_wb_domain;
+#endif
+	gdtc->wb_completions = &wb->completions;
+}
+
+static __always_inline void
+__pw_init_gdtc_no_wb(struct dirty_throttle_control *gdtc)
+{
+#ifdef CONFIG_CGROUP_WRITEBACK
+	__unsafe { gdtc->dom = &global_wb_domain; }
+#else
+	(void)gdtc;
+#endif
+}
+
+static __always_inline void
+__pw_init_mdtc(struct dirty_throttle_control *mdtc, struct bdi_writeback *wb,
+	       struct dirty_throttle_control *gdtc)
+{
+#ifdef CONFIG_CGROUP_WRITEBACK
+	__unsafe {
+		mdtc->wb = wb;
+		mdtc->dom = mem_cgroup_wb_domain(wb);
+		mdtc->wb_completions = &wb->memcg_completions;
+		mdtc->gdtc = gdtc;
+	}
+#else
+	(void)mdtc;
+	(void)wb;
+	(void)gdtc;
+#endif
+}
+
+__unsafe static __always_inline struct bdi_writeback *
+__pw_dtc_wb(struct dirty_throttle_control *dtc)
+{
+	return dtc->wb;
+}
+
+__unsafe static __always_inline struct fprop_local_percpu *
+__pw_dtc_wb_completions(struct dirty_throttle_control *dtc)
+{
+	return dtc->wb_completions;
+}
+
+__unsafe static __always_inline unsigned int
+__pw_wb_max_prop_frac(struct bdi_writeback *wb)
+{
+	return wb->bdi->max_prop_frac;
+}
+
+__unsafe static __always_inline bool
+__pw_wb_is_strictlimit(struct bdi_writeback *wb)
+{
+	return wb->bdi->capabilities & BDI_CAP_STRICTLIMIT;
+}
+
+__unsafe static __always_inline void
+__pw_wb_bdi_ratios(struct bdi_writeback *wb, unsigned long *tot_bw,
+		   unsigned long long *min, unsigned long long *max)
+{
+	*tot_bw = atomic_long_read(&wb->bdi->tot_write_bandwidth);
+	*min = wb->bdi->min_ratio;
+	*max = wb->bdi->max_ratio;
+}
+
+__unsafe static __always_inline long
+__pw_wb_tot_bw_add_return(struct bdi_writeback *wb, long delta)
+{
+	return atomic_long_add_return(delta, &wb->bdi->tot_write_bandwidth);
+}
+
+__unsafe static __always_inline void
+__pw_wb_set_last_bdp_sleep(struct bdi_writeback *wb, unsigned long t)
+{
+	wb->bdi->last_bdp_sleep = t;
+}
+
+__unsafe static __always_inline bool __pw_current_is_rt_or_dl(void)
+{
+	return rt_or_dl_task(current);
+}
+
+__unsafe static __always_inline bool __pw_current_is_local_throttle(void)
+{
+	return current->flags & PF_LOCAL_THROTTLE;
+}
+
+__unsafe static __always_inline bool __pw_fatal_signal_pending(void)
+{
+	return fatal_signal_pending(current);
+}
+
+__unsafe static __always_inline void __pw_set_current_killable(void)
+{
+	__set_current_state(TASK_KILLABLE);
+}
+
+__unsafe static __always_inline unsigned long __pw_current_dirty_paused_when(void)
+{
+	return current->dirty_paused_when;
+}
+
+__unsafe static __always_inline void __pw_current_add_dirty_paused(long delta)
+{
+	current->dirty_paused_when += delta;
+	current->nr_dirtied = 0;
+}
+
+__unsafe static __always_inline int __pw_current_nr_dirtied_pause(void)
+{
+	return current->nr_dirtied_pause;
+}
+
+__unsafe static __always_inline void __pw_current_add_nr_dirtied_pause(unsigned long p)
+{
+	current->nr_dirtied_pause += p;
+}
+
+__unsafe static __always_inline void __pw_current_sub_nr_dirtied(long nr)
+{
+	current->nr_dirtied -= nr;
+}
+
+__unsafe static __always_inline void
+__pw_current_set_dirty_resume(unsigned long paused_when, int nr_pause)
+{
+	current->dirty_paused_when = paused_when;
+	current->nr_dirtied = 0;
+	current->nr_dirtied_pause = nr_pause;
+}
+
+__unsafe static __always_inline void
+__pw_current_reset_dirty(unsigned long paused_when)
+{
+	current->dirty_paused_when = paused_when;
+	current->nr_dirtied = 0;
+}
+
+__unsafe static __always_inline void __pw_warn_laptop_mode(void)
+{
+	pr_warn("%s: vm.laptop_mode is deprecated. Ignoring setting.\n",
+		current->comm);
+}
+
+__unsafe static __always_inline void __pw_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+static __always_inline void
+__pw_dom_set_dirty_limit(struct wb_domain *dom, unsigned long limit)
+{
+	__unsafe { dom->dirty_limit = limit; }
+}
+
+__unsafe static __always_inline void
+__pw_xas_init(struct xa_state *xas, struct address_space *mapping,
+	      pgoff_t index)
+{
+	xas->xa = &mapping->i_pages;
+	xas->xa_index = index;
+	xas->xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART);
+}
+
+__unsafe static __always_inline void
+__pw_fbatch_init(struct folio_batch *fbatch)
+{
+	folio_batch_init(fbatch);
+}
+
+__unsafe static __always_inline struct folio *__safec_nullable
+__pw_fbatch_next(struct folio_batch *fbatch)
+{
+	return folio_batch_next(fbatch);
+}
+
+__unsafe static __always_inline void
+__pw_fbatch_release(struct folio_batch *fbatch)
+{
+	folio_batch_release(fbatch);
+}
+
+__unsafe static __always_inline struct inode *
+__pw_mapping_host(struct address_space *mapping)
+{
+	return mapping->host;
+}
+
+__unsafe static __always_inline struct inode *__safec_nullable
+__pw_mapping_host_nullable(struct address_space *mapping)
+{
+	return mapping->host;
+}
+
+__unsafe static __always_inline void
+__pw_trace_wbc_writepage(struct writeback_control *wbc,
+			 struct address_space *mapping)
+{
+	trace_wbc_writepage(wbc, inode_to_bdi(mapping->host));
+}
+
+__unsafe static __always_inline int
+__pw_mapping_writepages(struct address_space *mapping,
+			struct writeback_control *wbc)
+{
+	if (mapping->a_ops->writepages)
+		return mapping->a_ops->writepages(mapping, wbc);
+	return 0;
+}
+
+__unsafe static __always_inline bool
+__pw_mapping_dirty_folio(struct address_space *mapping, struct folio *folio,
+			 bool *handled)
+{
+	if (mapping->a_ops->dirty_folio) {
+		*handled = true;
+		return mapping->a_ops->dirty_folio(mapping, folio);
+	}
+	*handled = false;
+	return false;
+}
+
+__unsafe static __always_inline void
+__pw_queue_bw_dwork(struct bdi_writeback *wb)
+{
+	if (bdi_wq && test_bit(WB_registered, &wb->state))
+		queue_delayed_work(bdi_wq, &wb->bw_dwork, BANDWIDTH_INTERVAL);
+}
+
+__unsafe static __always_inline void
+__pw_wb_put(struct bdi_writeback *wb)
+{
+	wb_put(wb);
+}
+
+__unsafe static __always_inline bool
+__pw_mapping_tagged(struct address_space *mapping, xa_mark_t tag)
+{
+	return mapping_tagged(mapping, tag);
+}
+
+__unsafe static __always_inline struct folio *
+__pw_folio_anchor_mapping(struct address_space *mapping, struct folio *folio)
+{
+	(void)mapping;
+	return __unsafe_forge_single(struct folio *, folio);
+}
+#pragma clang diagnostic pop
+#endif
+
 #ifdef CONFIG_CGROUP_WRITEBACK
 
 #define GDTC_INIT(__wb)		.wb = (__wb),				\
@@ -134,18 +411,39 @@ struct wb_domain global_wb_domain;
 
 static bool mdtc_valid(struct dirty_throttle_control *dtc)
 {
+#ifdef __SAFE_C__
+	bool valid;
+
+	__unsafe { valid = dtc->dom != NULL; }
+	return valid;
+#else
 	return dtc->dom;
+#endif
 }
 
 static struct wb_domain *dtc_dom(struct dirty_throttle_control *dtc)
 {
+#ifdef __SAFE_C__
+	struct wb_domain *dom;
+
+	__unsafe { dom = dtc->dom; }
+	return dom;
+#else
 	return dtc->dom;
+#endif
 }
 
 static struct dirty_throttle_control *__safec_nullable
 mdtc_gdtc(struct dirty_throttle_control *mdtc)
 {
+#ifdef __SAFE_C__
+	struct dirty_throttle_control *__safec_nullable gdtc;
+
+	__unsafe { gdtc = mdtc->gdtc; }
+	return gdtc;
+#else
 	return mdtc->gdtc;
+#endif
 }
 
 static struct fprop_local_percpu *__safec_nullable
@@ -158,9 +456,17 @@ static void wb_min_max_ratio(struct bdi_writeback *wb,
 			     unsigned long *minp, unsigned long *maxp)
 {
 	unsigned long this_bw = READ_ONCE(wb->avg_write_bandwidth);
+#ifdef __SAFE_C__
+	unsigned long tot_bw;
+	unsigned long long min;
+	unsigned long long max;
+
+	__unsafe { __pw_wb_bdi_ratios(wb, &tot_bw, &min, &max); }
+#else
 	unsigned long tot_bw = atomic_long_read(&wb->bdi->tot_write_bandwidth);
 	unsigned long long min = wb->bdi->min_ratio;
 	unsigned long long max = wb->bdi->max_ratio;
+#endif
 
 	/*
 	 * @wb may already be clean by the time control reaches here and
@@ -213,8 +519,17 @@ wb_memcg_completions(struct bdi_writeback *wb)
 static void wb_min_max_ratio(struct bdi_writeback *wb,
 			     unsigned long *minp, unsigned long *maxp)
 {
+#ifdef __SAFE_C__
+	unsigned long tot_bw;
+	unsigned long long min, max;
+
+	__unsafe { __pw_wb_bdi_ratios(wb, &tot_bw, &min, &max); }
+	*minp = min;
+	*maxp = max;
+#else
 	*minp = wb->bdi->min_ratio;
 	*maxp = wb->bdi->max_ratio;
+#endif
 }
 
 #endif	/* CONFIG_CGROUP_WRITEBACK */
@@ -358,7 +673,9 @@ static void domain_dirty_limits(struct dirty_throttle_control *dtc)
 	unsigned long bg_ratio = (dirty_background_ratio * PAGE_SIZE) / 100;
 	unsigned long thresh;
 	unsigned long bg_thresh;
+#ifndef __SAFE_C__
 	struct task_struct *tsk;
+#endif
 
 	/* gdtc is !NULL iff @dtc is for memcg domain */
 	if (gdtc) {
@@ -390,11 +707,21 @@ static void domain_dirty_limits(struct dirty_throttle_control *dtc)
 	else
 		bg_thresh = (bg_ratio * available_memory) / PAGE_SIZE;
 
+#ifdef __SAFE_C__
+	bool is_rt;
+
+	__unsafe { is_rt = __pw_current_is_rt_or_dl(); }
+	if (is_rt) {
+		bg_thresh += bg_thresh / 4 + global_wb_domain.dirty_limit / 32;
+		thresh += thresh / 4 + global_wb_domain.dirty_limit / 32;
+	}
+#else
 	tsk = current;
 	if (rt_or_dl_task(tsk)) {
 		bg_thresh += bg_thresh / 4 + global_wb_domain.dirty_limit / 32;
 		thresh += thresh / 4 + global_wb_domain.dirty_limit / 32;
 	}
+#endif
 	/*
 	 * Dirty throttling logic assumes the limits in page units fit into
 	 * 32-bits. This gives 16TB dirty limits max which is hopefully enough.
@@ -422,7 +749,13 @@ static void domain_dirty_limits(struct dirty_throttle_control *dtc)
  */
 void global_dirty_limits(unsigned long *pbackground, unsigned long *pdirty)
 {
+#ifdef __SAFE_C__
+	struct dirty_throttle_control gdtc = {};
+
+	__unsafe { __pw_init_gdtc_no_wb(&gdtc); }
+#else
 	struct dirty_throttle_control gdtc = { GDTC_INIT_NO_WB };
+#endif
 
 	gdtc.avail = global_dirtyable_memory();
 	domain_dirty_limits(&gdtc);
@@ -441,7 +774,9 @@ void global_dirty_limits(unsigned long *pbackground, unsigned long *pdirty)
 static unsigned long node_dirty_limit(struct pglist_data *pgdat)
 {
 	unsigned long node_memory = node_dirtyable_memory(pgdat);
+#ifndef __SAFE_C__
 	struct task_struct *tsk = current;
+#endif
 	unsigned long dirty;
 
 	if (vm_dirty_bytes)
@@ -450,8 +785,18 @@ static unsigned long node_dirty_limit(struct pglist_data *pgdat)
 	else
 		dirty = vm_dirty_ratio * node_memory / 100;
 
+#ifdef __SAFE_C__
+	{
+		bool is_rt;
+
+		__unsafe { is_rt = __pw_current_is_rt_or_dl(); }
+		if (is_rt)
+			dirty += dirty / 4;
+	}
+#else
 	if (rt_or_dl_task(tsk))
 		dirty += dirty / 4;
+#endif
 
 	/*
 	 * Dirty throttling logic assumes the limits in page units fit into
@@ -569,12 +914,40 @@ static void wb_domain_writeout_add(struct wb_domain *dom,
 	}
 }
 
+#if defined(__SAFE_C__) && defined(CONFIG_CGROUP_WRITEBACK)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void
+__pw_wb_cg_writeout_add(struct bdi_writeback *wb, unsigned int frac, long nr)
+{
+	struct wb_domain *cgdom = mem_cgroup_wb_domain(wb);
+
+	if (cgdom) {
+		struct fprop_local_percpu *compl = &wb->memcg_completions;
+
+		wb_domain_writeout_add(cgdom, compl, frac, nr);
+	}
+}
+#pragma clang diagnostic pop
+#endif
+
 /*
  * Increment @wb's writeout completion count and the global writeout
  * completion count. Called from __folio_end_writeback().
  */
 static inline void __wb_writeout_add(struct bdi_writeback *wb, long nr)
 {
+#ifdef __SAFE_C__
+	unsigned int frac;
+
+	__unsafe { frac = __pw_wb_max_prop_frac(wb); }
+	wb_stat_mod(wb, WB_WRITTEN, nr);
+	wb_domain_writeout_add(&global_wb_domain, &wb->completions,
+			       frac, nr);
+#ifdef CONFIG_CGROUP_WRITEBACK
+	__unsafe { __pw_wb_cg_writeout_add(wb, frac, nr); }
+#endif
+#else
 	struct wb_domain *cgdom;
 
 	wb_stat_mod(wb, WB_WRITTEN, nr);
@@ -589,7 +962,22 @@ static inline void __wb_writeout_add(struct bdi_writeback *wb, long nr)
 			wb_domain_writeout_add(cgdom, compl,
 					       wb->bdi->max_prop_frac, nr);
 	}
+#endif
 }
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct wb_domain *
+__pw_timer_wb_domain(struct timer_list *t)
+{
+	struct wb_domain *dom;
+
+	dom = timer_container_of(dom, t, period_timer);
+	return dom;
+}
+#pragma clang diagnostic pop
+#endif
 
 /*
  * On idle system, we can be called long after we scheduled because we use
@@ -597,7 +985,13 @@ static inline void __wb_writeout_add(struct bdi_writeback *wb, long nr)
  */
 static void writeout_period(struct timer_list *t)
 {
+#ifdef __SAFE_C__
+	struct wb_domain *dom;
+
+	__unsafe { dom = __pw_timer_wb_domain(t); }
+#else
 	struct wb_domain *dom = timer_container_of(dom, t, period_timer);
+#endif
 	int miss_periods = (jiffies - dom->period_time) /
 						 VM_COMPLETIONS_PERIOD_LEN;
 
@@ -614,13 +1008,32 @@ static void writeout_period(struct timer_list *t)
 	}
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __pw_wb_domain_zero(struct wb_domain *dom)
+{
+	memset(__unsafe_forge_bidi_indexable(void *, dom, sizeof(*dom)), 0,
+	       sizeof(*dom));
+}
+#pragma clang diagnostic pop
+#endif
+
 int wb_domain_init(struct wb_domain *dom, gfp_t gfp)
 {
+#ifdef __SAFE_C__
+	__unsafe { __pw_wb_domain_zero(dom); }
+
+	spin_lock_init(&dom->lock);
+
+	timer_setup(&dom->period_timer, writeout_period, TIMER_DEFERRABLE);
+#else
 	memset(dom, 0, sizeof(*dom));
 
 	spin_lock_init(&dom->lock);
 
 	__unsafe { timer_setup(&dom->period_timer, writeout_period, TIMER_DEFERRABLE); }
+#endif
 
 	dom->dirty_limit_tstamp = jiffies;
 
@@ -640,6 +1053,9 @@ void wb_domain_exit(struct wb_domain *dom)
  * registered backing devices, which, for obvious reasons, can not
  * exceed 100%.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static unsigned int bdi_min_ratio;
 
 static int bdi_check_pages_limit(unsigned long pages)
@@ -860,9 +1276,16 @@ static void domain_dirty_avail(struct dirty_throttle_control *dtc,
 			dtc->dirty += global_node_page_state(NR_WRITEBACK);
 	} else {
 		unsigned long filepages = 0, headroom = 0, writeback = 0;
+#ifdef __SAFE_C__
+		struct bdi_writeback *wb;
 
+		__unsafe { wb = __pw_dtc_wb(dtc); }
+		mem_cgroup_wb_stats(wb, &filepages, &headroom, &dtc->dirty,
+				    &writeback);
+#else
 		mem_cgroup_wb_stats(dtc->wb, &filepages, &headroom, &dtc->dirty,
 				    &writeback);
+#endif
 		if (include_writeback)
 			dtc->dirty += writeback;
 		mdtc_calc_avail(dtc, filepages, headroom);
@@ -897,18 +1320,33 @@ static unsigned long __wb_calc_thresh(struct dirty_throttle_control *dtc,
 				      unsigned long thresh)
 {
 	struct wb_domain *dom = dtc_dom(dtc);
+#ifdef __SAFE_C__
+	struct bdi_writeback *wb;
+	struct fprop_local_percpu *compl;
+	bool strict;
+#else
 	struct bdi_writeback *wb = dtc->wb;
+#endif
 	u64 threshold = thresh;
 	u64 wb_thresh;
 	u64 wb_max_thresh;
 	unsigned long numerator, denominator;
 	unsigned long wb_min_ratio, wb_max_ratio;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		wb = __pw_dtc_wb(dtc);
+		compl = __pw_dtc_wb_completions(dtc);
+	}
+	fprop_fraction_percpu(&dom->completions, compl,
+			      &numerator, &denominator);
+#else
 	/*
 	 * Calculate this wb's share of the thresh ratio.
 	 */
 	fprop_fraction_percpu(&dom->completions, dtc->wb_completions,
 			      &numerator, &denominator);
+#endif
 
 	wb_thresh = div_u64(threshold * (100 * BDI_RATIO_SCALE - bdi_min_ratio),
 			    100 * BDI_RATIO_SCALE);
@@ -927,7 +1365,12 @@ static unsigned long __wb_calc_thresh(struct dirty_throttle_control *dtc,
 	 * writes can rampup the threshold quickly.
 	 */
 	if (thresh > dtc->dirty) {
+#ifdef __SAFE_C__
+		__unsafe { strict = __pw_wb_is_strictlimit(wb); }
+		if (unlikely(strict))
+#else
 		if (unlikely(wb->bdi->capabilities & BDI_CAP_STRICTLIMIT))
+#endif
 			wb_thresh = max(wb_thresh, (thresh - dtc->dirty) / 100);
 		else
 			wb_thresh = max(wb_thresh, (thresh - dtc->dirty) / 8);
@@ -942,7 +1385,13 @@ static unsigned long __wb_calc_thresh(struct dirty_throttle_control *dtc,
 
 unsigned long wb_calc_thresh(struct bdi_writeback *wb, unsigned long thresh)
 {
+#ifdef __SAFE_C__
+	struct dirty_throttle_control gdtc = {};
+
+	__unsafe { __pw_init_gdtc(&gdtc, wb); }
+#else
 	struct dirty_throttle_control gdtc = { GDTC_INIT(wb) };
+#endif
 
 	domain_dirty_avail(&gdtc, true);
 	return __wb_calc_thresh(&gdtc, thresh);
@@ -950,8 +1399,18 @@ unsigned long wb_calc_thresh(struct bdi_writeback *wb, unsigned long thresh)
 
 unsigned long cgwb_calc_thresh(struct bdi_writeback *wb)
 {
+#ifdef __SAFE_C__
+	struct dirty_throttle_control gdtc = {};
+	struct dirty_throttle_control mdtc = {};
+
+	__unsafe {
+		__pw_init_gdtc_no_wb(&gdtc);
+		__pw_init_mdtc(&mdtc, wb, &gdtc);
+	}
+#else
 	struct dirty_throttle_control gdtc = { GDTC_INIT_NO_WB };
 	struct dirty_throttle_control mdtc = { MDTC_INIT(wb, &gdtc) };
+#endif
 
 	domain_dirty_avail(&gdtc, true);
 	domain_dirty_avail(&mdtc, true);
@@ -1068,6 +1527,23 @@ static long long pos_ratio_polynom(unsigned long setpoint,
  */
 static void wb_position_ratio(struct dirty_throttle_control *dtc)
 {
+#ifdef __SAFE_C__
+	struct bdi_writeback *wb;
+	unsigned long write_bw;
+	unsigned long freerun = dirty_freerun_ceiling(dtc->thresh, dtc->bg_thresh);
+	unsigned long limit = dtc->limit = hard_dirty_limit(dtc_dom(dtc), dtc->thresh);
+	unsigned long wb_thresh = dtc->wb_thresh;
+	unsigned long x_intercept;
+	unsigned long setpoint;		/* dirty pages' target balance point */
+	unsigned long wb_setpoint;
+	unsigned long span;
+	long long pos_ratio;		/* for scaling up/down the rate limit */
+	long x;
+	bool strict;
+
+	__unsafe { wb = __pw_dtc_wb(dtc); }
+	write_bw = READ_ONCE(wb->avg_write_bandwidth);
+#else
 	struct bdi_writeback *wb = dtc->wb;
 	unsigned long write_bw = READ_ONCE(wb->avg_write_bandwidth);
 	unsigned long freerun = dirty_freerun_ceiling(dtc->thresh, dtc->bg_thresh);
@@ -1079,6 +1555,7 @@ static void wb_position_ratio(struct dirty_throttle_control *dtc)
 	unsigned long span;
 	long long pos_ratio;		/* for scaling up/down the rate limit */
 	long x;
+#endif
 
 	dtc->pos_ratio = 0;
 
@@ -1116,7 +1593,12 @@ static void wb_position_ratio(struct dirty_throttle_control *dtc)
 	 * much earlier than global "freerun" is reached (~23MB vs. ~2.3GB
 	 * in the example above).
 	 */
+#ifdef __SAFE_C__
+	__unsafe { strict = __pw_wb_is_strictlimit(wb); }
+	if (unlikely(strict)) {
+#else
 	if (unlikely(wb->bdi->capabilities & BDI_CAP_STRICTLIMIT)) {
+#endif
 		long long wb_pos_ratio;
 
 		if (dtc->wb_dirty >= wb_thresh)
@@ -1272,8 +1754,15 @@ out:
 	avg = max(avg, 1LU);
 	if (wb_has_dirty_io(wb)) {
 		long delta = avg - wb->avg_write_bandwidth;
+#ifdef __SAFE_C__
+		long new_tot;
+
+		__unsafe { new_tot = __pw_wb_tot_bw_add_return(wb, delta); }
+		WARN_ON_ONCE(new_tot <= 0);
+#else
 		WARN_ON_ONCE(atomic_long_add_return(delta,
 					&wb->bdi->tot_write_bandwidth) <= 0);
+#endif
 	}
 	wb->write_bandwidth = bw;
 	WRITE_ONCE(wb->avg_write_bandwidth, avg);
@@ -1305,7 +1794,11 @@ static void update_dirty_limit(struct dirty_throttle_control *dtc)
 	}
 	return;
 update:
+#ifdef __SAFE_C__
+	__unsafe { __pw_dom_set_dirty_limit(dom, limit); }
+#else
 	dom->dirty_limit = limit;
+#endif
 }
 
 static void domain_update_dirty_limit(struct dirty_throttle_control *dtc,
@@ -1337,6 +1830,26 @@ static void wb_update_dirty_ratelimit(struct dirty_throttle_control *dtc,
 				      unsigned long dirtied,
 				      unsigned long elapsed)
 {
+#ifdef __SAFE_C__
+	struct bdi_writeback *wb;
+	unsigned long dirty = dtc->dirty;
+	unsigned long freerun = dirty_freerun_ceiling(dtc->thresh, dtc->bg_thresh);
+	unsigned long limit = hard_dirty_limit(dtc_dom(dtc), dtc->thresh);
+	unsigned long setpoint = (freerun + limit) / 2;
+	unsigned long write_bw;
+	unsigned long dirty_ratelimit;
+	unsigned long dirty_rate;
+	unsigned long task_ratelimit;
+	unsigned long balanced_dirty_ratelimit;
+	unsigned long step;
+	unsigned long x;
+	unsigned long shift;
+	bool strict;
+
+	__unsafe { wb = __pw_dtc_wb(dtc); }
+	write_bw = wb->avg_write_bandwidth;
+	dirty_ratelimit = wb->dirty_ratelimit;
+#else
 	struct bdi_writeback *wb = dtc->wb;
 	unsigned long dirty = dtc->dirty;
 	unsigned long freerun = dirty_freerun_ceiling(dtc->thresh, dtc->bg_thresh);
@@ -1350,6 +1863,7 @@ static void wb_update_dirty_ratelimit(struct dirty_throttle_control *dtc,
 	unsigned long step;
 	unsigned long x;
 	unsigned long shift;
+#endif
 
 	/*
 	 * The dirty rate will match the writeout rate in long term, except
@@ -1445,7 +1959,12 @@ static void wb_update_dirty_ratelimit(struct dirty_throttle_control *dtc,
 	 * Hence, to calculate "step" properly, we have to use wb_dirty as
 	 * "dirty" and wb_setpoint as "setpoint".
 	 */
+#ifdef __SAFE_C__
+	__unsafe { strict = __pw_wb_is_strictlimit(wb); }
+	if (unlikely(strict)) {
+#else
 	if (unlikely(wb->bdi->capabilities & BDI_CAP_STRICTLIMIT)) {
+#endif
 		dirty = dtc->wb_dirty;
 		setpoint = (dtc->wb_thresh + dtc->wb_bg_thresh) / 2;
 	}
@@ -1488,7 +2007,13 @@ static void __wb_update_bandwidth(struct dirty_throttle_control *gdtc,
 				  struct dirty_throttle_control *mdtc,
 				  bool update_ratelimit)
 {
+#ifdef __SAFE_C__
+	struct bdi_writeback *wb;
+
+	__unsafe { wb = __pw_dtc_wb(gdtc); }
+#else
 	struct bdi_writeback *wb = gdtc->wb;
+#endif
 	unsigned long now = jiffies;
 	unsigned long elapsed;
 	unsigned long dirtied;
@@ -1529,7 +2054,13 @@ static void __wb_update_bandwidth(struct dirty_throttle_control *gdtc,
 
 void wb_update_bandwidth(struct bdi_writeback *wb)
 {
+#ifdef __SAFE_C__
+	struct dirty_throttle_control gdtc = {};
+
+	__unsafe { __pw_init_gdtc(&gdtc, wb); }
+#else
 	struct dirty_throttle_control gdtc = { GDTC_INIT(wb) };
+#endif
 
 	__wb_update_bandwidth(&gdtc, NULL, false);
 }
@@ -1665,7 +2196,13 @@ static long wb_min_pause(struct bdi_writeback *wb,
 
 static inline void wb_dirty_limits(struct dirty_throttle_control *dtc)
 {
+#ifdef __SAFE_C__
+	struct bdi_writeback *wb;
+
+	__unsafe { wb = __pw_dtc_wb(dtc); }
+#else
 	struct bdi_writeback *wb = dtc->wb;
+#endif
 	unsigned long wb_reclaimable;
 
 	/*
@@ -1769,8 +2306,18 @@ static void wb_dirty_freerun(struct dirty_throttle_control *dtc,
 	 * LOCAL_THROTTLE tasks must not be throttled when below the per-wb
 	 * freerun ceiling.
 	 */
+#ifdef __SAFE_C__
+	{
+		bool is_local;
+
+		__unsafe { is_local = __pw_current_is_local_throttle(); }
+		if (!is_local)
+			return;
+	}
+#else
 	if (!(current->flags & PF_LOCAL_THROTTLE))
 		return;
+#endif
 
 	dtc->freerun = dtc->wb_dirty <
 		       dirty_freerun_ceiling(dtc->wb_thresh, dtc->wb_bg_thresh);
@@ -1808,6 +2355,36 @@ static void balance_wb_limits(struct dirty_throttle_control *dtc,
 static int balance_dirty_pages(struct bdi_writeback *wb,
 			       unsigned long pages_dirtied, unsigned int flags)
 {
+#ifdef __SAFE_C__
+	struct dirty_throttle_control gdtc_stor = {};
+	struct dirty_throttle_control mdtc_stor = {};
+	struct dirty_throttle_control * const gdtc = &gdtc_stor;
+	struct dirty_throttle_control *mdtc;
+	unsigned long sdtc_pos_ratio;
+	unsigned long sdtc_wb_dirty;
+	bool use_mdtc;
+	unsigned long nr_dirty;
+	long period;
+	long pause;
+	long max_pause;
+	long min_pause;
+	int nr_dirtied_pause;
+	unsigned long task_ratelimit;
+	unsigned long dirty_ratelimit;
+	bool strictlimit;
+	unsigned long start_time = jiffies;
+	int ret = 0;
+
+	__unsafe {
+		__pw_init_gdtc(&gdtc_stor, wb);
+		__pw_init_mdtc(&mdtc_stor, wb, &gdtc_stor);
+		strictlimit = __pw_wb_is_strictlimit(wb);
+	}
+	if (mdtc_valid(&mdtc_stor))
+		mdtc = &mdtc_stor;
+	else
+		mdtc = NULL;
+#else
 	struct dirty_throttle_control gdtc_stor = { GDTC_INIT(wb) };
 	struct dirty_throttle_control mdtc_stor = { MDTC_INIT(wb, &gdtc_stor) };
 	struct dirty_throttle_control * const gdtc = &gdtc_stor;
@@ -1826,6 +2403,7 @@ static int balance_dirty_pages(struct bdi_writeback *wb,
 	bool strictlimit = bdi->capabilities & BDI_CAP_STRICTLIMIT;
 	unsigned long start_time = jiffies;
 	int ret = 0;
+#endif
 
 	for (;;) {
 		unsigned long now = jiffies;
@@ -1858,11 +2436,15 @@ free_running:
 			intv = domain_poll_intv(gdtc, strictlimit);
 			m_intv = ULONG_MAX;
 
-			current->dirty_paused_when = now;
-			current->nr_dirtied = 0;
 			if (mdtc)
 				m_intv = domain_poll_intv(mdtc, strictlimit);
+#ifdef __SAFE_C__
+			__unsafe { __pw_current_set_dirty_resume(now, min(intv, m_intv)); }
+#else
+			current->dirty_paused_when = now;
+			current->nr_dirtied = 0;
 			current->nr_dirtied_pause = min(intv, m_intv);
+#endif
 			break;
 		}
 
@@ -1890,7 +2472,11 @@ free_running:
 		balance_wb_limits(gdtc, strictlimit);
 		if (gdtc->freerun)
 			goto free_running;
+#ifdef __SAFE_C__
+		use_mdtc = false;
+#else
 		sdtc = gdtc;
+#endif
 
 		if (mdtc) {
 			/*
@@ -1902,8 +2488,13 @@ free_running:
 			balance_wb_limits(mdtc, strictlimit);
 			if (mdtc->freerun)
 				goto free_running;
-			if (mdtc->pos_ratio < gdtc->pos_ratio)
+			if (mdtc->pos_ratio < gdtc->pos_ratio) {
+#ifdef __SAFE_C__
+				use_mdtc = true;
+#else
 				sdtc = mdtc;
+#endif
+			}
 		}
 
 		wb->dirty_exceeded = gdtc->dirty_exceeded ||
@@ -1914,9 +2505,22 @@ free_running:
 
 		/* throttle according to the chosen dtc */
 		dirty_ratelimit = READ_ONCE(wb->dirty_ratelimit);
+#ifdef __SAFE_C__
+		if (use_mdtc && mdtc) {
+			sdtc_pos_ratio = mdtc->pos_ratio;
+			sdtc_wb_dirty = mdtc->wb_dirty;
+		} else {
+			sdtc_pos_ratio = gdtc->pos_ratio;
+			sdtc_wb_dirty = gdtc->wb_dirty;
+		}
+		task_ratelimit = ((u64)dirty_ratelimit * sdtc_pos_ratio) >>
+							RATELIMIT_CALC_SHIFT;
+		max_pause = wb_max_pause(wb, sdtc_wb_dirty);
+#else
 		task_ratelimit = ((u64)dirty_ratelimit * sdtc->pos_ratio) >>
 							RATELIMIT_CALC_SHIFT;
 		max_pause = wb_max_pause(wb, sdtc->wb_dirty);
+#endif
 		min_pause = wb_min_pause(wb, max_pause,
 					 task_ratelimit, dirty_ratelimit,
 					 &nr_dirtied_pause);
@@ -1928,8 +2532,18 @@ free_running:
 		}
 		period = HZ * pages_dirtied / task_ratelimit;
 		pause = period;
+#ifdef __SAFE_C__
+		{
+			unsigned long paused_when;
+
+			__unsafe { paused_when = __pw_current_dirty_paused_when(); }
+			if (paused_when)
+				pause -= now - paused_when;
+		}
+#else
 		if (current->dirty_paused_when)
 			pause -= now - current->dirty_paused_when;
+#endif
 		/*
 		 * For less than 1s think time (ext3/4 may block the dirtier
 		 * for up to 800ms from time to time on 1-HDD; so does xfs,
@@ -1938,6 +2552,22 @@ free_running:
 		 * do a reset, as it may be a light dirtier.
 		 */
 		if (pause < min_pause) {
+#ifdef __SAFE_C__
+			if (use_mdtc && mdtc)
+				trace_balance_dirty_pages(wb, mdtc,
+							  dirty_ratelimit,
+							  task_ratelimit,
+							  pages_dirtied, period,
+							  min(pause, 0L),
+							  start_time);
+			else
+				trace_balance_dirty_pages(wb, gdtc,
+							  dirty_ratelimit,
+							  task_ratelimit,
+							  pages_dirtied, period,
+							  min(pause, 0L),
+							  start_time);
+#else
 			trace_balance_dirty_pages(wb,
 						  sdtc,
 						  dirty_ratelimit,
@@ -1946,6 +2576,20 @@ free_running:
 						  period,
 						  min(pause, 0L),
 						  start_time);
+#endif
+#ifdef __SAFE_C__
+			if (pause < -HZ) {
+				__unsafe { __pw_current_reset_dirty(now); }
+			} else if (period) {
+				__unsafe { __pw_current_add_dirty_paused(period); }
+			} else {
+				int cur_pause;
+
+				__unsafe { cur_pause = __pw_current_nr_dirtied_pause(); }
+				if (cur_pause <= pages_dirtied)
+					__unsafe { __pw_current_add_nr_dirtied_pause(pages_dirtied); }
+			}
+#else
 			if (pause < -HZ) {
 				current->dirty_paused_when = now;
 				current->nr_dirtied = 0;
@@ -1954,6 +2598,7 @@ free_running:
 				current->nr_dirtied = 0;
 			} else if (current->nr_dirtied_pause <= pages_dirtied)
 				current->nr_dirtied_pause += pages_dirtied;
+#endif
 			break;
 		}
 		if (unlikely(pause > max_pause)) {
@@ -1963,6 +2608,16 @@ free_running:
 		}
 
 pause:
+#ifdef __SAFE_C__
+		if (use_mdtc && mdtc)
+			trace_balance_dirty_pages(wb, mdtc, dirty_ratelimit,
+						  task_ratelimit, pages_dirtied,
+						  period, pause, start_time);
+		else
+			trace_balance_dirty_pages(wb, gdtc, dirty_ratelimit,
+						  task_ratelimit, pages_dirtied,
+						  period, pause, start_time);
+#else
 		trace_balance_dirty_pages(wb,
 					  sdtc,
 					  dirty_ratelimit,
@@ -1971,10 +2626,19 @@ pause:
 					  period,
 					  pause,
 					  start_time);
+#endif
 		if (flags & BDP_ASYNC) {
 			ret = -EAGAIN;
 			break;
 		}
+#ifdef __SAFE_C__
+		__unsafe {
+			__pw_set_current_killable();
+			__pw_wb_set_last_bdp_sleep(wb, jiffies);
+		}
+		io_schedule_timeout(pause);
+		__unsafe { __pw_current_set_dirty_resume(now + pause, nr_dirtied_pause); }
+#else
 		__set_current_state(TASK_KILLABLE);
 		bdi->last_bdp_sleep = jiffies;
 		io_schedule_timeout(pause);
@@ -1982,6 +2646,7 @@ pause:
 		current->dirty_paused_when = now + pause;
 		current->nr_dirtied = 0;
 		current->nr_dirtied_pause = nr_dirtied_pause;
+#endif
 
 		/*
 		 * This is typically equal to (dirty < thresh) and can also
@@ -2000,11 +2665,26 @@ pause:
 		 * more page. However wb_dirty has accounting errors.  So use
 		 * the larger and more IO friendly wb_stat_error.
 		 */
+#ifdef __SAFE_C__
+		if (sdtc_wb_dirty <= wb_stat_error())
+			break;
+#else
 		if (sdtc->wb_dirty <= wb_stat_error())
 			break;
+#endif
 
+#ifdef __SAFE_C__
+		{
+			bool fatal;
+
+			__unsafe { fatal = __pw_fatal_signal_pending(); }
+			if (fatal)
+				break;
+		}
+#else
 		if (fatal_signal_pending(current))
 			break;
+#endif
 	}
 	return ret;
 }
@@ -2027,6 +2707,45 @@ static DEFINE_PER_CPU(int, bdp_ratelimits);
  */
 DEFINE_PER_CPU(int, dirty_throttle_leaks) = 0;
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline int
+__pw_adjust_ratelimits(int *ratelimit_p)
+{
+	int ratelimit = *ratelimit_p;
+	int *p;
+
+	preempt_disable();
+	p = this_cpu_ptr(&bdp_ratelimits);
+	if (unlikely(current->nr_dirtied >= ratelimit))
+		*p = 0;
+	else if (unlikely(*p >= ratelimit_pages)) {
+		*p = 0;
+		ratelimit = 0;
+	}
+	p = this_cpu_ptr(&dirty_throttle_leaks);
+	if (*p > 0 && current->nr_dirtied < ratelimit) {
+		unsigned long nr_pages_dirtied;
+
+		nr_pages_dirtied = min(*p, ratelimit - current->nr_dirtied);
+		*p -= nr_pages_dirtied;
+		current->nr_dirtied += nr_pages_dirtied;
+	}
+	preempt_enable();
+	*ratelimit_p = ratelimit;
+	return current->nr_dirtied;
+}
+
+__unsafe static __always_inline void
+__pw_account_task_dirtied(long nr)
+{
+	current->nr_dirtied += nr;
+	__this_cpu_add(bdp_ratelimits, nr);
+}
+#pragma clang diagnostic pop
+#endif
+
 /**
  * balance_dirty_pages_ratelimited_flags - Balance dirty memory state.
  * @mapping: address_space which was dirtied.
@@ -2047,6 +2766,37 @@ DEFINE_PER_CPU(int, dirty_throttle_leaks) = 0;
 int balance_dirty_pages_ratelimited_flags(struct address_space *mapping,
 					unsigned int flags)
 {
+#ifdef __SAFE_C__
+	struct inode *inode;
+	struct backing_dev_info *bdi;
+	struct bdi_writeback *__safec_nullable wb = NULL;
+	int ratelimit;
+	int nr_dirtied;
+	int ret = 0;
+
+	__unsafe { inode = __pw_mapping_host(mapping); }
+	bdi = inode_to_bdi(inode);
+
+	if (!(bdi->capabilities & BDI_CAP_WRITEBACK))
+		return ret;
+
+	if (inode_cgwb_enabled(inode))
+		wb = wb_get_create_current(bdi, GFP_KERNEL);
+	if (!wb)
+		wb = &bdi->wb;
+
+	__unsafe { ratelimit = __pw_current_nr_dirtied_pause(); }
+	if (wb->dirty_exceeded)
+		ratelimit = min(ratelimit, 32 >> (PAGE_SHIFT - 10));
+
+	__unsafe { nr_dirtied = __pw_adjust_ratelimits(&ratelimit); }
+
+	if (unlikely(nr_dirtied >= ratelimit))
+		ret = balance_dirty_pages(wb, nr_dirtied, flags);
+
+	__unsafe { __pw_wb_put(wb); }
+	return ret;
+#else
 	struct inode *inode = mapping->host;
 	struct backing_dev_info *bdi = inode_to_bdi(inode);
 	struct bdi_writeback *wb = NULL;
@@ -2099,6 +2849,7 @@ int balance_dirty_pages_ratelimited_flags(struct address_space *mapping,
 
 	wb_put(wb);
 	return ret;
+#endif
 }
 EXPORT_SYMBOL_GPL(balance_dirty_pages_ratelimited_flags);
 
@@ -2126,7 +2877,13 @@ EXPORT_SYMBOL(balance_dirty_pages_ratelimited);
  */
 static void wb_bg_dirty_limits(struct dirty_throttle_control *dtc)
 {
+#ifdef __SAFE_C__
+	struct bdi_writeback *wb;
+
+	__unsafe { wb = __pw_dtc_wb(dtc); }
+#else
 	struct bdi_writeback *wb = dtc->wb;
+#endif
 
 	dtc->wb_bg_thresh = __wb_calc_thresh(dtc, dtc->bg_thresh);
 	if (dtc->wb_bg_thresh < 2 * wb_stat_error())
@@ -2160,8 +2917,18 @@ static bool domain_over_bg_thresh(struct dirty_throttle_control *dtc)
  */
 bool wb_over_bg_thresh(struct bdi_writeback *wb)
 {
+#ifdef __SAFE_C__
+	struct dirty_throttle_control gdtc = {};
+	struct dirty_throttle_control mdtc = {};
+
+	__unsafe {
+		__pw_init_gdtc(&gdtc, wb);
+		__pw_init_mdtc(&mdtc, wb, &gdtc);
+	}
+#else
 	struct dirty_throttle_control gdtc = { GDTC_INIT(wb) };
 	struct dirty_throttle_control mdtc = { MDTC_INIT(wb, &gdtc) };
+#endif
 
 	if (domain_over_bg_thresh(&gdtc))
 		return true;
@@ -2210,12 +2977,11 @@ static int dirty_writeback_centisecs_handler(const struct ctl_table *table, int 
 
 void writeback_set_ratelimit(void)
 {
-	struct wb_domain *dom = &global_wb_domain;
 	unsigned long background_thresh;
 	unsigned long dirty_thresh;
 
 	global_dirty_limits(&background_thresh, &dirty_thresh);
-	dom->dirty_limit = dirty_thresh;
+	global_wb_domain.dirty_limit = dirty_thresh;
 	ratelimit_pages = dirty_thresh / (num_online_cpus() * 32);
 	if (ratelimit_pages < 16)
 		ratelimit_pages = 16;
@@ -2229,6 +2995,9 @@ static int page_writeback_cpu_online(unsigned int cpu)
 
 #ifdef CONFIG_SYSCTL
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int laptop_mode;
 static int laptop_mode_handler(const struct ctl_table *table, int write,
 			       void *buffer, size_t *lenp, loff_t *ppos)
@@ -2237,11 +3006,7 @@ static int laptop_mode_handler(const struct ctl_table *table, int write,
 
 	if (!ret && write) {
 #ifdef __SAFE_C__
-		const char *__null_terminated comm;
-
-		__unsafe { comm = __unsafe_forge_null_terminated(const char *, current->comm); }
-		pr_warn("%s: vm.laptop_mode is deprecated. Ignoring setting.\n",
-			comm);
+		__unsafe { __pw_warn_laptop_mode(); }
 #else
 		pr_warn("%s: vm.laptop_mode is deprecated. Ignoring setting.\n",
 			current->comm);
@@ -2253,7 +3018,7 @@ static int laptop_mode_handler(const struct ctl_table *table, int write,
 
 /* this is needed for the proc_doulongvec_minmax of vm_dirty_bytes */
 #ifdef __SAFE_C__
-static unsigned long dirty_bytes_min = 2 * PAGE_SIZE;
+__unsafe static unsigned long dirty_bytes_min = 2 * PAGE_SIZE;
 #else
 static const unsigned long dirty_bytes_min = 2 * PAGE_SIZE;
 #endif
@@ -2348,7 +3113,11 @@ static const struct ctl_table vm_page_writeback_sysctls[] = {
  */
 void __init page_writeback_init(void)
 {
+#ifdef __SAFE_C__
+	__unsafe { __pw_bug_on(wb_domain_init(&global_wb_domain, GFP_KERNEL)); }
+#else
 	BUG_ON(wb_domain_init(&global_wb_domain, GFP_KERNEL));
+#endif
 
 	cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "mm/writeback:online",
 			  page_writeback_cpu_online, NULL);
@@ -2377,10 +3146,7 @@ void tag_pages_for_writeback(struct address_space *mapping,
 			     pgoff_t start, pgoff_t end)
 {
 #ifdef __SAFE_C__
-	struct xa_state xas = {
-		.xa = &mapping->i_pages,
-		.xa_index = start,
-	};
+	struct xa_state xas = {};
 	void *__single page;
 #else
 	XA_STATE(xas, &mapping->i_pages, start);
@@ -2389,7 +3155,7 @@ void tag_pages_for_writeback(struct address_space *mapping,
 	unsigned int tagged = 0;
 
 #ifdef __SAFE_C__
-	__unsafe { xas.xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART); }
+	__unsafe { __pw_xas_init(&xas, mapping, start); }
 #endif
 	xas_lock_irq(&xas);
 	xas_for_each_marked(&xas, page, end, PAGECACHE_TAG_DIRTY) {
@@ -2430,7 +3196,11 @@ static bool folio_prepare_writeback(struct address_space *mapping,
 			return false;
 		folio_wait_writeback(folio);
 	}
+#ifdef __SAFE_C__
+	__unsafe { __pw_bug_on(folio_test_writeback(folio)); }
+#else
 	BUG_ON(folio_test_writeback(folio));
+#endif
 
 	if (!folio_clear_dirty_for_io(folio))
 		return false;
@@ -2453,6 +3223,18 @@ writeback_get_folio(struct address_space *mapping,
 	struct folio *folio;
 
 retry:
+#ifdef __SAFE_C__
+	__unsafe { folio = __pw_fbatch_next(&wbc->fbatch); }
+	if (!folio) {
+		__unsafe { __pw_fbatch_release(&wbc->fbatch); }
+		cond_resched();
+		filemap_get_folios_tag(mapping, &wbc->index, wbc_end(wbc),
+				wbc_to_tag(wbc), &wbc->fbatch);
+		__unsafe { folio = __pw_fbatch_next(&wbc->fbatch); }
+		if (!folio)
+			return NULL;
+	}
+#else
 	folio = folio_batch_next(&wbc->fbatch);
 	if (!folio) {
 		folio_batch_release(&wbc->fbatch);
@@ -2463,6 +3245,7 @@ retry:
 		if (!folio)
 			return NULL;
 	}
+#endif
 
 	folio_lock(folio);
 	if (unlikely(!folio_prepare_writeback(mapping, wbc, folio))) {
@@ -2470,8 +3253,15 @@ retry:
 		goto retry;
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		__pw_trace_wbc_writepage(wbc, mapping);
+		return __pw_folio_anchor_mapping(mapping, folio);
+	}
+#else
 	trace_wbc_writepage(wbc, inode_to_bdi(mapping->host));
 	return folio;
+#endif
 }
 
 /**
@@ -2504,7 +3294,11 @@ struct folio *writeback_iter(struct address_space *mapping,
 		struct writeback_control *wbc, struct folio *folio, int *error)
 {
 	if (!folio) {
+#ifdef __SAFE_C__
+		__unsafe { __pw_fbatch_init(&wbc->fbatch); }
+#else
 		folio_batch_init(&wbc->fbatch);
+#endif
 		wbc->saved_err = *error = 0;
 
 		/*
@@ -2584,7 +3378,11 @@ struct folio *writeback_iter(struct address_space *mapping,
 done:
 	if (wbc->range_cyclic)
 		mapping->writeback_index = folio_next_index(folio);
+#ifdef __SAFE_C__
+	__unsafe { __pw_fbatch_release(&wbc->fbatch); }
+#else
 	folio_batch_release(&wbc->fbatch);
+#endif
 	return NULL;
 }
 EXPORT_SYMBOL_GPL(writeback_iter);
@@ -2596,6 +3394,17 @@ int do_writepages(struct address_space *mapping, struct writeback_control *wbc)
 
 	if (wbc->nr_to_write <= 0)
 		return 0;
+#ifdef __SAFE_C__
+	{
+		struct inode *inode;
+
+		__unsafe { inode = __pw_mapping_host(mapping); }
+		wb = inode_to_wb_wbc(inode, wbc);
+	}
+	wb_bandwidth_estimate_start(wb);
+	while (1) {
+		__unsafe { ret = __pw_mapping_writepages(mapping, wbc); }
+#else
 	wb = inode_to_wb_wbc(mapping->host, wbc);
 	wb_bandwidth_estimate_start(wb);
 	while (1) {
@@ -2604,6 +3413,7 @@ int do_writepages(struct address_space *mapping, struct writeback_control *wbc)
 		else
 			/* deal with chardevs and other special files */
 			ret = 0;
+#endif
 		if (ret != -ENOMEM || wbc->sync_mode != WB_SYNC_ALL)
 			break;
 
@@ -2646,7 +3456,13 @@ EXPORT_SYMBOL(noop_dirty_folio);
 static void folio_account_dirtied(struct folio *folio,
 		struct address_space *mapping)
 {
+#ifdef __SAFE_C__
+	struct inode *inode;
+
+	__unsafe { inode = __pw_mapping_host(mapping); }
+#else
 	struct inode *inode = mapping->host;
+#endif
 
 	trace_writeback_dirty_folio(folio, mapping);
 
@@ -2665,8 +3481,12 @@ static void folio_account_dirtied(struct folio *folio,
 		wb_stat_mod(wb, WB_RECLAIMABLE, nr);
 		wb_stat_mod(wb, WB_DIRTIED, nr);
 		task_io_account_write(nr * PAGE_SIZE);
+#ifdef __SAFE_C__
+		__unsafe { __pw_account_task_dirtied(nr); }
+#else
 		current->nr_dirtied += nr;
 		__this_cpu_add(bdp_ratelimits, nr);
+#endif
 
 		mem_cgroup_track_foreign_dirty(folio, wb);
 	}
@@ -2750,10 +3570,20 @@ bool filemap_dirty_folio(struct address_space *mapping, struct folio *folio)
 
 	__folio_mark_dirty(folio, mapping, !folio_has_attached_private(folio));
 
+#ifdef __SAFE_C__
+	{
+		struct inode *__safec_nullable host;
+
+		__unsafe { host = __pw_mapping_host_nullable(mapping); }
+		if (host)
+			__mark_inode_dirty(host, I_DIRTY_PAGES);
+	}
+#else
 	if (mapping->host) {
 		/* !PageAnon && !swapper_space */
 		__mark_inode_dirty(mapping->host, I_DIRTY_PAGES);
 	}
+#endif
 	return true;
 }
 EXPORT_SYMBOL(filemap_dirty_folio);
@@ -2781,12 +3611,22 @@ bool folio_redirty_for_writepage(struct writeback_control *wbc,
 	ret = mapping ? filemap_dirty_folio(mapping, folio) :
 			noop_dirty_folio(mapping, folio);
 	if (mapping && mapping_can_writeback(mapping)) {
+#ifdef __SAFE_C__
+		struct inode *inode;
+		struct bdi_writeback *wb;
+		struct wb_lock_cookie cookie = {};
+
+		__unsafe { inode = __pw_mapping_host(mapping); }
+		wb = unlocked_inode_to_wb_begin(inode, &cookie);
+		__unsafe { __pw_current_sub_nr_dirtied(nr); }
+#else
 		struct inode *inode = mapping->host;
 		struct bdi_writeback *wb;
 		struct wb_lock_cookie cookie = {};
 
 		wb = unlocked_inode_to_wb_begin(inode, &cookie);
 		current->nr_dirtied -= nr;
+#endif
 		node_stat_mod_folio(folio, NR_DIRTIED, -nr);
 		wb_stat_mod(wb, WB_DIRTIED, -nr);
 		unlocked_inode_to_wb_end(inode, &cookie);
@@ -2831,8 +3671,19 @@ bool folio_mark_dirty(struct folio *folio)
 		 */
 		if (folio_test_reclaim(folio))
 			folio_clear_reclaim(folio);
+#ifdef __SAFE_C__
+		{
+			bool handled;
+			bool res;
+
+			__unsafe { res = __pw_mapping_dirty_folio(mapping, folio, &handled); }
+			if (handled)
+				return res;
+		}
+#else
 		if (mapping->a_ops->dirty_folio)
 			return mapping->a_ops->dirty_folio(mapping, folio);
+#endif
 	}
 
 	return noop_dirty_folio(mapping, folio);
@@ -2878,10 +3729,17 @@ void __folio_cancel_dirty(struct folio *folio)
 	struct address_space *mapping = folio_mapping(folio);
 
 	if (mapping && mapping_can_writeback(mapping)) {
+#ifdef __SAFE_C__
+		struct inode *inode;
+#else
 		struct inode *inode = mapping->host;
+#endif
 		struct bdi_writeback *wb;
 		struct wb_lock_cookie cookie = {};
 
+#ifdef __SAFE_C__
+		__unsafe { inode = __pw_mapping_host(mapping); }
+#endif
 		wb = unlocked_inode_to_wb_begin(inode, &cookie);
 
 		if (folio_test_clear_dirty(folio))
@@ -2916,7 +3774,11 @@ bool folio_clear_dirty_for_io(struct folio *folio)
 	VM_BUG_ON_FOLIO(!folio_test_locked(folio), folio);
 
 	if (mapping && mapping_can_writeback(mapping)) {
+#ifdef __SAFE_C__
+		struct inode *inode;
+#else
 		struct inode *inode = mapping->host;
+#endif
 		struct bdi_writeback *wb;
 		struct wb_lock_cookie cookie = {};
 
@@ -2955,6 +3817,9 @@ bool folio_clear_dirty_for_io(struct folio *folio)
 		 * always locked coming in here, so we get the desired
 		 * exclusion.
 		 */
+#ifdef __SAFE_C__
+		__unsafe { inode = __pw_mapping_host(mapping); }
+#endif
 		wb = unlocked_inode_to_wb_begin(inode, &cookie);
 		if (folio_test_clear_dirty(folio)) {
 			long nr = folio_nr_pages(folio);
@@ -2989,10 +3854,12 @@ static void wb_inode_writeback_end(struct bdi_writeback *wb)
 	 * batched into one bandwidth update.
 	 */
 	spin_lock_irqsave(&wb->work_lock, flags);
-	__unsafe {
-		if (bdi_wq && test_bit(WB_registered, &wb->state))
-			queue_delayed_work(bdi_wq, &wb->bw_dwork, BANDWIDTH_INTERVAL);
-	}
+#ifdef __SAFE_C__
+	__unsafe { __pw_queue_bw_dwork(wb); }
+#else
+	if (bdi_wq && test_bit(WB_registered, &wb->state))
+		queue_delayed_work(bdi_wq, &wb->bw_dwork, BANDWIDTH_INTERVAL);
+#endif
 	spin_unlock_irqrestore(&wb->work_lock, flags);
 }
 
@@ -3003,7 +3870,13 @@ bool __folio_end_writeback(struct folio *folio)
 	bool ret;
 
 	if (mapping && mapping_use_writeback_tags(mapping)) {
+#ifdef __SAFE_C__
+		struct inode *inode;
+		struct inode *__safec_nullable host;
+		bool tagged;
+#else
 		struct inode *inode = mapping->host;
+#endif
 		struct bdi_writeback *wb;
 		unsigned long flags;
 
@@ -3012,14 +3885,27 @@ bool __folio_end_writeback(struct folio *folio)
 		__xa_clear_mark(&mapping->i_pages, __mm_folio_index(folio),
 					PAGECACHE_TAG_WRITEBACK);
 
+#ifdef __SAFE_C__
+		__unsafe { inode = __pw_mapping_host(mapping); }
+#endif
 		wb = inode_to_wb(inode);
 		wb_stat_mod(wb, WB_WRITEBACK, -nr);
 		__wb_writeout_add(wb, nr);
+#ifdef __SAFE_C__
+		__unsafe { tagged = __pw_mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK); }
+		if (!tagged) {
+			wb_inode_writeback_end(wb);
+			__unsafe { host = __pw_mapping_host_nullable(mapping); }
+			if (host)
+				sb_clear_inode_writeback(host);
+		}
+#else
 		if (!mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK)) {
 			wb_inode_writeback_end(wb);
 			if (mapping->host)
 				sb_clear_inode_writeback(mapping->host);
 		}
+#endif
 
 		xa_unlock_irqrestore(&mapping->i_pages, flags);
 	} else {
@@ -3044,26 +3930,34 @@ void __folio_start_writeback(struct folio *folio, bool keep_write)
 
 	if (mapping && mapping_use_writeback_tags(mapping)) {
 #ifdef __SAFE_C__
-		struct xa_state xas = {
-			.xa = &mapping->i_pages,
-			.xa_index = __mm_folio_index(folio),
-		};
+		struct xa_state xas = {};
+		struct inode *inode;
+		struct inode *__safec_nullable host;
 #else
 		XA_STATE(xas, &mapping->i_pages, folio->index);
-#endif
 		struct inode *inode = mapping->host;
+#endif
 		struct bdi_writeback *wb;
 		unsigned long flags;
 		bool on_wblist;
 
 #ifdef __SAFE_C__
-		__unsafe { xas.xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART); }
+		__unsafe {
+			__pw_xas_init(&xas, mapping, __mm_folio_index(folio));
+		}
 #endif
 		xas_lock_irqsave(&xas, flags);
 		xas_load(&xas);
 		folio_test_set_writeback(folio);
 
+#ifdef __SAFE_C__
+		__unsafe {
+			on_wblist = __pw_mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK);
+			inode = __pw_mapping_host(mapping);
+		}
+#else
 		on_wblist = mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK);
+#endif
 
 		xas_set_mark(&xas, PAGECACHE_TAG_WRITEBACK);
 		wb = inode_to_wb(inode);
@@ -3075,8 +3969,14 @@ void __folio_start_writeback(struct folio *folio, bool keep_write)
 			 * folios, so we don't necessarily have an inode to
 			 * track for sync.
 			 */
+#ifdef __SAFE_C__
+			__unsafe { host = __pw_mapping_host_nullable(mapping); }
+			if (host)
+				sb_mark_inode_writeback(host);
+#else
 			if (mapping->host)
 				sb_mark_inode_writeback(mapping->host);
+#endif
 		}
 
 		if (!folio_test_dirty(folio))

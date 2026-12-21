@@ -64,24 +64,177 @@ static DEFINE_PER_CPU(struct cpu_fbatches, cpu_fbatches) = {
 	.lock_irq = INIT_LOCAL_LOCK(lock_irq),
 };
 
-static inline void __folio_lruvec_relock_irqsave(struct folio *folio,
-		struct lruvec *__safec_nullable *lruvecp, unsigned long *flags)
+struct __folio_lruvec_box {
+	struct lruvec *__single _Unchecked __safec_nullable lruvec;
+	unsigned long flags;
+};
+
+#ifdef __SAFE_C__
+__unsafe static inline struct lruvec *__safec_nullable
+__folio_lruvec_get(const struct __folio_lruvec_box *box)
 {
-	__unsafe {
-		folio_lruvec_relock_irqsave(folio,
-			__unsafe_forge_single(struct lruvec **, lruvecp),
-			flags);
+	return __unsafe_forge_single(
+		struct lruvec *__safec_nullable, box->lruvec);
+}
+
+__unsafe static inline void __folio_lruvec_relock_irqsave(struct folio *folio,
+		struct __folio_lruvec_box *box)
+{
+	struct lruvec *__safec_nullable lruvec =
+		__unsafe_forge_single(struct lruvec *__safec_nullable,
+				      box->lruvec);
+
+	folio_lruvec_relock_irqsave(folio,
+		__unsafe_forge_single(struct lruvec **, &lruvec),
+		&box->flags);
+	box->lruvec = __unsafe_forge_single(
+		struct lruvec *__single _Unchecked __safec_nullable,
+		lruvec);
+}
+
+__unsafe static __always_inline unsigned long __folio_current_flags(void)
+{
+	return current->flags;
+}
+
+__unsafe static __always_inline bool __folio_has_cap_sys_resource(void)
+{
+	return has_capability_noaudit(current, CAP_SYS_RESOURCE);
+}
+
+__unsafe static __always_inline void
+__folio_fbatch_init(struct folio_batch *fbatch)
+{
+	folio_batch_init(fbatch);
+}
+
+__unsafe static __always_inline void
+__folio_fbatch_reinit(struct folio_batch *fbatch)
+{
+	folio_batch_reinit(fbatch);
+}
+
+__unsafe static __always_inline unsigned int
+__folio_fbatch_count(const struct folio_batch *fbatch)
+{
+	return folio_batch_count(fbatch);
+}
+
+__unsafe static __always_inline unsigned int
+__folio_fbatch_add(struct folio_batch *fbatch, struct folio *folio)
+{
+	return folio_batch_add(fbatch, folio);
+}
+
+__unsafe static __always_inline void
+__folio_fbatch_set_slot(struct folio_batch *fbatch, int idx,
+			struct folio *__safec_nullable folio)
+{
+	fbatch->folios[idx] = folio;
+}
+
+__unsafe static __always_inline struct folio_batch *_Static
+__folio_this_cpu_fbatch(struct folio_batch __percpu *fbatch)
+{
+	return this_cpu_ptr(fbatch);
+}
+
+__unsafe static __always_inline struct cpu_fbatches *_Static
+__folio_cpu_fbatches(int cpu)
+{
+	return &per_cpu(cpu_fbatches, cpu);
+}
+
+__unsafe static __always_inline struct folio_batch *_Static
+__folio_this_cpu_lru_add(void)
+{
+	return this_cpu_ptr(&cpu_fbatches.lru_add);
+}
+
+__unsafe static __always_inline unsigned int *__bidi_indexable
+__folio_refs_span(unsigned int *refs, unsigned char nr)
+{
+	return __unsafe_forge_bidi_indexable(unsigned int *,
+		refs, (size_t)nr * sizeof(*refs));
+}
+
+__unsafe static __always_inline struct encoded_page *_Static
+__folio_encoded_at(release_pages_arg arg, int nr, int idx)
+{
+	struct encoded_page **__bidi_indexable encoded =
+		__unsafe_forge_bidi_indexable(struct encoded_page **,
+			arg.encoded_pages,
+			(size_t)(nr > 0 ? nr : 1) * sizeof(*encoded));
+
+	return encoded[idx];
+}
+
+__unsafe static __always_inline bool
+__folio_is_xa_value(const struct folio *folio)
+{
+	return xa_is_value((const void *)folio);
+}
+
+static __always_inline bool
+__folio_fbatch_slot_eq(const struct folio_batch *fbatch, int idx,
+		       const struct folio *folio)
+{
+	__unsafe { return fbatch->folios[idx] == folio; }
+}
+#else
+static inline struct lruvec *__safec_nullable
+__folio_lruvec_get(const struct __folio_lruvec_box *box)
+{
+	return box->lruvec;
+}
+
+static inline void __folio_lruvec_relock_irqsave(struct folio *folio,
+		struct __folio_lruvec_box *box)
+{
+	folio_lruvec_relock_irqsave(folio, &box->lruvec, &box->flags);
+}
+
+#define __folio_current_flags()			(current->flags)
+#define __folio_has_cap_sys_resource()		has_capability_noaudit(current, CAP_SYS_RESOURCE)
+#define __folio_fbatch_init(f)			folio_batch_init(f)
+#define __folio_fbatch_reinit(f)		folio_batch_reinit(f)
+#define __folio_fbatch_count(f)			folio_batch_count(f)
+#define __folio_fbatch_add(fb, f)		folio_batch_add(fb, f)
+#define __folio_fbatch_set_slot(fb, idx, f)	((fb)->folios[idx] = (f))
+#define __folio_this_cpu_fbatch(fb)		this_cpu_ptr(fb)
+#define __folio_cpu_fbatches(cpu)		(&per_cpu(cpu_fbatches, cpu))
+#define __folio_this_cpu_lru_add()		this_cpu_ptr(&cpu_fbatches.lru_add)
+#define __folio_is_xa_value(p)			xa_is_value(p)
+#define __folio_fbatch_slot_eq(fb, idx, f)	((fb)->folios[idx] == (f))
+#endif
+
+static inline void __folio_lruvec_unlock_box(struct __folio_lruvec_box *box)
+{
+#ifdef __SAFE_C__
+	struct lruvec *__safec_nullable lruvec = __folio_lruvec_get(box);
+
+	if (lruvec) {
+		lruvec_unlock_irqrestore(lruvec, box->flags);
+		__unsafe { box->lruvec = NULL; }
 	}
+#else
+	if (box->lruvec) {
+		lruvec_unlock_irqrestore(box->lruvec, box->flags);
+		box->lruvec = NULL;
+	}
+#endif
 }
 
 static void __page_cache_release(struct folio *folio,
-				 struct lruvec *__safec_nullable *lruvecp,
-				 unsigned long *flagsp)
+				 struct __folio_lruvec_box *lruvec_box)
 {
 	if (folio_test_lru(folio)) {
-		__folio_lruvec_relock_irqsave(folio, lruvecp, flagsp);
-		if (*lruvecp)
-			lruvec_del_folio(*lruvecp, folio);
+		struct lruvec *__safec_nullable lruvec;
+
+		__folio_lruvec_relock_irqsave(folio, lruvec_box);
+		lruvec = __folio_lruvec_get(lruvec_box);
+		if (lruvec)
+			lruvec_del_folio(lruvec, folio);
 		__folio_clear_lru_flags(folio);
 	}
 }
@@ -92,16 +245,10 @@ static void __page_cache_release(struct folio *folio,
  */
 static void page_cache_release(struct folio *folio)
 {
-#ifdef __SAFE_C__
-	struct lruvec *__single __safec_nullable lruvec = 0;
-#else
-	struct lruvec *lruvec = NULL;
-#endif
-	unsigned long flags;
+	struct __folio_lruvec_box lruvec_box = { 0 };
 
-	__page_cache_release(folio, &lruvec, &flags);
-	if (lruvec)
-		lruvec_unlock_irqrestore(lruvec, flags);
+	__page_cache_release(folio, &lruvec_box);
+	__folio_lruvec_unlock_box(&lruvec_box);
 }
 
 void __folio_put(struct folio *folio)
@@ -129,7 +276,7 @@ bool folio_ref_count_over_limit_slowpath(const struct folio *folio,
 	if (ref_count >= FOLIO_REF_COUNT_ADMIN_LIMIT)
 		goto over_limit;
 	/* Background threads must not consume admin reserves. */
-	if (current->flags & PF_KTHREAD)
+	if (__folio_current_flags() & PF_KTHREAD)
 		goto over_limit;
 	/* Neither must interrupt contexts on behalf of the interrupted task. */
 	if (!in_task())
@@ -138,7 +285,7 @@ bool folio_ref_count_over_limit_slowpath(const struct folio *folio,
 	if (irqs_disabled())
 		goto over_limit;
 	/* Use the task's credentials, which filesystem overrides cannot change. */
-	if (has_capability_noaudit(current, CAP_SYS_RESOURCE))
+	if (__folio_has_cap_sys_resource())
 		return false;
 
 over_limit:
@@ -196,12 +343,7 @@ static void lru_add(struct lruvec *lruvec, struct folio *folio)
 static void folio_batch_move_lru(struct folio_batch *fbatch, move_fn_t move_fn)
 {
 	int i;
-#ifdef __SAFE_C__
-	struct lruvec *__single __safec_nullable lruvec = 0;
-#else
-	struct lruvec *lruvec = NULL;
-#endif
-	unsigned long flags = 0;
+	struct __folio_lruvec_box lruvec_box = { 0 };
 	struct folio_batch free_fbatch;
 	bool is_lru_add = (move_fn == lru_add);
 
@@ -210,10 +352,11 @@ static void folio_batch_move_lru(struct folio_batch *fbatch, move_fn_t move_fn)
 	 * this dedicated folio batch for temp storage and deferred cleanup.
 	 */
 	if (is_lru_add)
-		folio_batch_init(&free_fbatch);
+		__folio_fbatch_init(&free_fbatch);
 
-	for (i = 0; i < folio_batch_count(fbatch); i++) {
+	for (i = 0; i < __folio_fbatch_count(fbatch); i++) {
 		struct folio *folio = fbatch->folios[i];
+		struct lruvec *__safec_nullable lruvec;
 
 		/* block memcg migration while the folio moves between lru */
 		if (!is_lru_add && !folio_test_clear_lru(folio))
@@ -233,26 +376,20 @@ static void folio_batch_move_lru(struct folio_batch *fbatch, move_fn_t move_fn)
 			__folio_clear_active(folio);
 			__folio_clear_unevictable(folio);
 			folio_unqueue_deferred_split(folio);
-#ifdef __SAFE_C__
-			__unsafe {
-				fbatch->folios[i] = __unsafe_forge_single(struct folio *, 0);
-			}
-#else
-			fbatch->folios[i] = NULL;
-#endif
-			folio_batch_add(&free_fbatch, folio);
+			__folio_fbatch_set_slot(fbatch, i, NULL);
+			__folio_fbatch_add(&free_fbatch, folio);
 			continue;
 		}
 
-		__folio_lruvec_relock_irqsave(folio, &lruvec, &flags);
+		__folio_lruvec_relock_irqsave(folio, &lruvec_box);
+		lruvec = __folio_lruvec_get(&lruvec_box);
 		if (lruvec)
 			move_fn(lruvec, folio);
 
 		folio_set_lru(folio);
 	}
 
-	if (lruvec)
-		lruvec_unlock_irqrestore(lruvec, flags);
+	__folio_lruvec_unlock_box(&lruvec_box);
 
 	/* Cleanup filtered dead folios. */
 	if (is_lru_add) {
@@ -267,6 +404,7 @@ static void __folio_batch_add_and_move(struct folio_batch __percpu *fbatch,
 		struct folio *folio, move_fn_t move_fn, bool disable_irq)
 {
 	unsigned long flags = 0;
+	struct folio_batch *local_fbatch;
 
 	folio_get(folio);
 
@@ -275,9 +413,10 @@ static void __folio_batch_add_and_move(struct folio_batch __percpu *fbatch,
 	else
 		local_lock(&cpu_fbatches.lock);
 
-	if (!folio_batch_add(this_cpu_ptr(fbatch), folio) ||
+	local_fbatch = __folio_this_cpu_fbatch(fbatch);
+	if (!__folio_fbatch_add(local_fbatch, folio) ||
 			!folio_may_be_lru_cached(folio) || lru_cache_disabled())
-		folio_batch_move_lru(this_cpu_ptr(fbatch), move_fn);
+		folio_batch_move_lru(local_fbatch, move_fn);
 
 	if (disable_irq)
 		local_unlock_irqrestore(&cpu_fbatches.lock_irq, flags);
@@ -351,9 +490,9 @@ static void lru_activate(struct lruvec *lruvec, struct folio *folio)
 #ifdef CONFIG_SMP
 static void folio_activate_drain(int cpu)
 {
-	struct folio_batch *fbatch = &per_cpu(cpu_fbatches.lru_activate, cpu);
+	struct folio_batch *fbatch = &__folio_cpu_fbatches(cpu)->lru_activate;
 
-	if (folio_batch_count(fbatch))
+	if (__folio_fbatch_count(fbatch))
 		folio_batch_move_lru(fbatch, lru_activate);
 }
 
@@ -371,16 +510,32 @@ static inline void folio_activate_drain(int cpu)
 {
 }
 
-void folio_activate(struct folio *folio)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__folio_lru_activate_locked(struct folio *folio)
 {
 	struct lruvec *lruvec;
-
-	if (!folio_test_clear_lru(folio))
-		return;
 
 	lruvec = folio_lruvec_lock_irq(folio);
 	lru_activate(lruvec, folio);
 	lruvec_unlock_irq(lruvec);
+}
+#endif
+
+void folio_activate(struct folio *folio)
+{
+	if (!folio_test_clear_lru(folio))
+		return;
+
+#ifdef __SAFE_C__
+	__folio_lru_activate_locked(folio);
+#else
+	struct lruvec *lruvec;
+
+	lruvec = folio_lruvec_lock_irq(folio);
+	lru_activate(lruvec, folio);
+	lruvec_unlock_irq(lruvec);
+#endif
 	folio_set_lru(folio);
 }
 #endif
@@ -391,7 +546,7 @@ static void __lru_cache_activate_folio(struct folio *folio)
 	int i;
 
 	local_lock(&cpu_fbatches.lock);
-	fbatch = this_cpu_ptr(&cpu_fbatches.lru_add);
+	fbatch = __folio_this_cpu_lru_add();
 
 	/*
 	 * Search backwards on the optimistic assumption that the folio being
@@ -403,10 +558,8 @@ static void __lru_cache_activate_folio(struct folio *folio)
 	 * a folio is marked active just after it is added to the inactive
 	 * list causing accounting errors and BUG_ON checks to trigger.
 	 */
-	for (i = folio_batch_count(fbatch) - 1; i >= 0; i--) {
-		struct folio *batch_folio = fbatch->folios[i];
-
-		if (batch_folio == folio) {
+	for (i = __folio_fbatch_count(fbatch) - 1; i >= 0; i--) {
+		if (__folio_fbatch_slot_eq(fbatch, i, folio)) {
 			folio_set_active(folio);
 			break;
 		}
@@ -547,7 +700,7 @@ void folio_add_lru(struct folio *folio)
 	 * the second oldest generation.
 	 */
 	if (lru_gen_enabled() && !folio_test_unevictable(folio) &&
-	    lru_gen_in_fault() && !(current->flags & PF_MEMALLOC)) {
+	    lru_gen_in_fault() && !(__folio_current_flags() & PF_MEMALLOC)) {
 		if (folio_test_workingset(folio))
 			folio_set_active(folio);
 		else if (!folio_test_referenced(folio))
@@ -684,9 +837,9 @@ static void lru_lazyfree(struct lruvec *lruvec, struct folio *folio)
  */
 void lru_add_drain_cpu(int cpu)
 {
-	struct cpu_fbatches *fbatches = &per_cpu(cpu_fbatches, cpu);
+	struct cpu_fbatches *fbatches = __folio_cpu_fbatches(cpu);
 	struct folio_batch *fbatch = &fbatches->lru_add;
-	unsigned int nr_folios = folio_batch_count(fbatch);
+	unsigned int nr_folios = __folio_fbatch_count(fbatch);
 
 	if (nr_folios) {
 		folio_batch_move_lru(fbatch, lru_add);
@@ -695,7 +848,7 @@ void lru_add_drain_cpu(int cpu)
 
 	fbatch = &fbatches->lru_move_tail;
 	/* Disabling interrupts below acts as a compiler barrier. */
-	if (data_race(folio_batch_count(fbatch))) {
+	if (data_race(__folio_fbatch_count(fbatch))) {
 		unsigned long flags;
 
 		/* No harm done if a racing interrupt already did this */
@@ -705,15 +858,15 @@ void lru_add_drain_cpu(int cpu)
 	}
 
 	fbatch = &fbatches->lru_deactivate_file;
-	if (folio_batch_count(fbatch))
+	if (__folio_fbatch_count(fbatch))
 		folio_batch_move_lru(fbatch, lru_deactivate_file);
 
 	fbatch = &fbatches->lru_deactivate;
-	if (folio_batch_count(fbatch))
+	if (__folio_fbatch_count(fbatch))
 		folio_batch_move_lru(fbatch, lru_deactivate);
 
 	fbatch = &fbatches->lru_lazyfree;
-	if (folio_batch_count(fbatch))
+	if (__folio_fbatch_count(fbatch))
 		folio_batch_move_lru(fbatch, lru_lazyfree);
 
 	folio_activate_drain(cpu);
@@ -1046,22 +1199,16 @@ void lru_cache_disable(void)
 void folios_put_refs(struct folio_batch *folios, unsigned int *__safec_nullable refs)
 {
 	int i, j;
+	struct __folio_lruvec_box lruvec_box = { 0 };
 #ifdef __SAFE_C__
-	struct lruvec *__single __safec_nullable lruvec = 0;
 	unsigned int *__bidi_indexable ref_arr = 0;
 #else
-	struct lruvec *lruvec = NULL;
 	unsigned int *ref_arr = refs;
 #endif
-	unsigned long flags = 0;
 
 #ifdef __SAFE_C__
-	if (refs && folios->nr) {
-		__unsafe {
-			ref_arr = __unsafe_forge_bidi_indexable(unsigned int *,
-				refs, (size_t)folios->nr * sizeof(*refs));
-		}
-	}
+	if (refs && folios->nr)
+		ref_arr = __folio_refs_span(refs, folios->nr);
 #endif
 
 	for (i = 0, j = 0; i < folios->nr; i++) {
@@ -1076,10 +1223,7 @@ void folios_put_refs(struct folio_batch *folios, unsigned int *__safec_nullable 
 			continue;
 
 		if (folio_is_zone_device(folio)) {
-			if (lruvec) {
-				lruvec_unlock_irqrestore(lruvec, flags);
-				lruvec = NULL;
-			}
+			__folio_lruvec_unlock_box(&lruvec_box);
 			if (folio_ref_sub_and_test(folio, nr_refs))
 				free_zone_device_folio(folio);
 			continue;
@@ -1090,24 +1234,20 @@ void folios_put_refs(struct folio_batch *folios, unsigned int *__safec_nullable 
 
 		/* hugetlb has its own memcg */
 		if (folio_test_hugetlb(folio)) {
-			if (lruvec) {
-				lruvec_unlock_irqrestore(lruvec, flags);
-				lruvec = NULL;
-			}
+			__folio_lruvec_unlock_box(&lruvec_box);
 			free_huge_folio(folio);
 			continue;
 		}
 		folio_unqueue_deferred_split(folio);
-		__page_cache_release(folio, &lruvec, &flags);
+		__page_cache_release(folio, &lruvec_box);
 
 		if (j != i)
-			folios->folios[j] = folio;
+			__folio_fbatch_set_slot(folios, j, folio);
 		j++;
 	}
-	if (lruvec)
-		lruvec_unlock_irqrestore(lruvec, flags);
+	__folio_lruvec_unlock_box(&lruvec_box);
 	if (!j) {
-		folio_batch_reinit(folios);
+		__folio_fbatch_reinit(folios);
 		return;
 	}
 
@@ -1133,33 +1273,34 @@ void (release_pages)(release_pages_arg arg, int nr)
 {
 	struct folio_batch fbatch;
 	int refs[FOLIO_BATCH_SIZE];
-#ifdef __SAFE_C__
-	struct encoded_page **__bidi_indexable encoded;
-#else
+#ifndef __SAFE_C__
 	struct encoded_page **encoded = arg.encoded_pages;
 #endif
 	int i;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		encoded = __unsafe_forge_bidi_indexable(
-			struct encoded_page **, arg.encoded_pages,
-			(size_t)(nr > 0 ? nr : 1) * sizeof(*encoded));
-	}
-#endif
-
-	folio_batch_init(&fbatch);
+	__folio_fbatch_init(&fbatch);
 	for (i = 0; i < nr; i++) {
+#ifdef __SAFE_C__
+		struct encoded_page *ep = __folio_encoded_at(arg, nr, i);
+#else
+		struct encoded_page *ep = encoded[i];
+#endif
 		/* Turn any of the argument types into a folio */
-		struct folio *folio = page_folio(encoded_page_ptr(encoded[i]));
+		struct folio *folio = page_folio(encoded_page_ptr(ep));
 
 		/* Is our next entry actually "nr_pages" -> "nr_refs" ? */
 		refs[fbatch.nr] = 1;
-		if (unlikely(encoded_page_flags(encoded[i]) &
-			     ENCODED_PAGE_BIT_NR_PAGES_NEXT))
+		if (unlikely(encoded_page_flags(ep) &
+			     ENCODED_PAGE_BIT_NR_PAGES_NEXT)) {
+#ifdef __SAFE_C__
+			struct encoded_page *next_ep = __folio_encoded_at(arg, nr, ++i);
+			refs[fbatch.nr] = encoded_nr_pages(next_ep);
+#else
 			refs[fbatch.nr] = encoded_nr_pages(encoded[++i]);
+#endif
+		}
 
-		if (folio_batch_add(&fbatch, folio) > 0)
+		if (__folio_fbatch_add(&fbatch, folio) > 0)
 			continue;
 		folios_put_refs(&fbatch, refs);
 	}
@@ -1202,10 +1343,10 @@ void folio_batch_remove_exceptionals(struct folio_batch *fbatch)
 {
 	unsigned int i, j;
 
-	for (i = 0, j = 0; i < folio_batch_count(fbatch); i++) {
+	for (i = 0, j = 0; i < __folio_fbatch_count(fbatch); i++) {
 		struct folio *folio = fbatch->folios[i];
-		if (!xa_is_value(folio))
-			fbatch->folios[j++] = folio;
+		if (!__folio_is_xa_value(folio))
+			__folio_fbatch_set_slot(fbatch, j++, folio);
 	}
 	fbatch->nr = j;
 }

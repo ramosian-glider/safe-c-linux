@@ -34,6 +34,15 @@ obj-$(CONFIG_TIME_NS_VDSO)			+= namespace_vdso.o
 obj-$(CONFIG_TEST_CLOCKSOURCE_WATCHDOG)		+= clocksource-wdtest.o
 obj-$(CONFIG_TIME_KUNIT_TEST)			+= time_test.o
 
+SAFEC_OWNERSHIP_clockevents.o := y
+SAFEC_OWNERSHIP_hrtimer.o := y
+SAFEC_OWNERSHIP_jiffies.o := y
+SAFEC_OWNERSHIP_posix-stubs.o := y
+SAFEC_OWNERSHIP_sleep_timeout.o := y
+SAFEC_OWNERSHIP_tick-broadcast.o := y
+SAFEC_OWNERSHIP_time.o := y
 SAFEC_OWNERSHIP_timeconv.o := y
 SAFEC_OWNERSHIP_timecounter.o := y
+SAFEC_OWNERSHIP_timer.o := y
+SAFEC_OWNERSHIP_timer_list.o := y
 SAFEC_OWNERSHIP_vsyscall.o := y

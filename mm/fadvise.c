@@ -28,6 +28,41 @@
  * deactivate the pages and clear PG_Referenced.
  */
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct inode *
+__fadvise_file_inode(const struct file *file)
+{
+	return file_inode(file);
+}
+
+__unsafe static __always_inline int
+__fadvise_try_fop(struct file *file, loff_t offset, loff_t len, int advice,
+		  bool *handled)
+{
+	if (file->f_op->fadvise) {
+		*handled = true;
+		return file->f_op->fadvise(file, offset, len, advice);
+	}
+	*handled = false;
+	return 0;
+}
+
+__unsafe static __always_inline struct backing_dev_info *
+__fadvise_mapping_bdi(struct address_space *mapping)
+{
+	return inode_to_bdi(mapping->host);
+}
+
+__unsafe static __always_inline struct address_space *__safec_nullable
+__fadvise_file_mapping(const struct file *file)
+{
+	return file->f_mapping;
+}
+#pragma clang diagnostic pop
+#endif
+
 int generic_fadvise(struct file *file, loff_t offset, loff_t len, int advice)
 {
 	struct inode *inode;
@@ -38,15 +73,27 @@ int generic_fadvise(struct file *file, loff_t offset, loff_t len, int advice)
 	pgoff_t end_index;
 	unsigned long nrpages;
 
+#ifdef __SAFE_C__
+	__unsafe { inode = __fadvise_file_inode(file); }
+#else
 	inode = file_inode(file);
+#endif
 	if (S_ISFIFO(inode->i_mode))
 		return -ESPIPE;
 
+#ifdef __SAFE_C__
+	__unsafe { mapping = __fadvise_file_mapping(file); }
+#else
 	mapping = file->f_mapping;
+#endif
 	if (!mapping || len < 0 || offset < 0)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__unsafe { bdi = __fadvise_mapping_bdi(mapping); }
+#else
 	bdi = inode_to_bdi(mapping->host);
+#endif
 
 	if (IS_DAX(inode) || (bdi == &noop_backing_dev_info)) {
 		switch (advice) {
@@ -178,8 +225,17 @@ EXPORT_SYMBOL(generic_fadvise);
 
 int vfs_fadvise(struct file *file, loff_t offset, loff_t len, int advice)
 {
+#ifdef __SAFE_C__
+	bool handled;
+	int ret;
+
+	__unsafe { ret = __fadvise_try_fop(file, offset, len, advice, &handled); }
+	if (handled)
+		return ret;
+#else
 	if (file->f_op->fadvise)
 		return file->f_op->fadvise(file, offset, len, advice);
+#endif
 
 	return generic_fadvise(file, offset, len, advice);
 }

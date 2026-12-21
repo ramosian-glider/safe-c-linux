@@ -19,7 +19,7 @@
 extern const struct bus_type serio_bus;
 
 struct serio {
-	void *port_data;
+	void *_Unchecked port_data;
 
 	char name[32];
 	char phys[32];
@@ -38,7 +38,7 @@ struct serio {
 	int (*__safec_nullable start)(struct serio *);
 	void (*__safec_nullable stop)(struct serio *);
 
-	struct serio *__safec_nullable parent;
+	struct serio *_Unchecked __safec_nullable parent;
 	/* Entry in parent->children list */
 	struct list_head child_node;
 	struct list_head children;
@@ -49,7 +49,7 @@ struct serio {
 	 * serio->drv is accessed from interrupt handlers; when modifying
 	 * caller should acquire serio->drv_mutex and serio->lock.
 	 */
-	struct serio_driver *__safec_nullable drv;
+	struct serio_driver *_Unchecked __safec_nullable drv;
 	/* Protects serio->drv so attributes can pin current driver */
 	struct mutex drv_mutex;
 
@@ -61,14 +61,14 @@ struct serio {
 	 * For use by PS/2 layer when several ports share hardware and
 	 * may get indigestion when exposed to concurrent access (i8042).
 	 */
-	struct mutex *__safec_nullable ps2_cmd_mutex;
+	struct mutex *_Unchecked __safec_nullable ps2_cmd_mutex;
 };
 #define to_serio_port(d)	container_of(d, struct serio, dev)
 
 struct serio_driver {
-	const char *__safec_nullable description;
+	const char *_Unchecked __safec_nullable description;
 
-	const struct serio_device_id *__safec_nullable id_table;
+	const struct serio_device_id *_Unchecked __safec_nullable id_table;
 	bool manual_bind;
 
 	void (*__safec_nullable write_wakeup)(struct serio *);
@@ -130,19 +130,32 @@ static inline int serio_write(struct serio *serio, unsigned char data)
 
 static inline void serio_drv_write_wakeup(struct serio *serio)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (serio->drv && serio->drv->write_wakeup)
+			serio->drv->write_wakeup(serio);
+	}
+#else
 	if (serio->drv && serio->drv->write_wakeup)
 		serio->drv->write_wakeup(serio);
+#endif
 }
 
 /*
  * Use the following functions to manipulate serio's per-port
  * driver-specific data.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void *serio_get_drvdata(struct serio *serio)
 {
 	return dev_get_drvdata(&serio->dev);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void serio_set_drvdata(struct serio *serio, void *data)
 {
 	dev_set_drvdata(&serio->dev, data);

@@ -226,8 +226,10 @@ static void __init setup_real_mode(void)
 
 	trampoline_header->flags = 0;
 
-	trampoline_lock = &trampoline_header->lock;
-	*trampoline_lock = 0;
+	__unsafe {
+		trampoline_lock = &trampoline_header->lock;
+		*trampoline_lock = 0;
+	}
 
 	__unsafe {
 		trampoline_pgd = __unsafe_forge_bidi_indexable(

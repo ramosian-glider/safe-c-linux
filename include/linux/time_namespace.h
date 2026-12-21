@@ -126,7 +126,11 @@ static inline void put_time_ns(struct time_namespace *__safec_nullable ns)
 {
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline
+#else
 static inline
+#endif
 struct time_namespace *__safec_nullable
 copy_time_ns(u64 flags, struct user_namespace *user_ns,
 	     struct time_namespace *__safec_nullable old_ns)

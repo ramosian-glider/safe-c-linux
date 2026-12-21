@@ -14,23 +14,16 @@
 #define BIO_MAX_INLINE_VECS	UIO_MAXIOV
 
 struct queue_limits;
+struct folio_iter;
+struct bio_set;
+struct bio_list;
 
 static inline unsigned int bio_max_segs(unsigned int nr_segs)
 {
 	return min(nr_segs, BIO_MAX_VECS);
 }
 
-#ifdef __SAFE_C__
-static __always_inline struct bio_vec *__bio_io_vec(const struct bio *bio)
-{
-	struct bio_vec *vec;
-
-	__unsafe { vec = bio->bi_io_vec; }
-	return vec;
-}
-#else
-#define __bio_io_vec(bio)	((bio)->bi_io_vec)
-#endif
+/* __bio_io_vec moved below under safe_c legacy mode. */
 
 #define bio_iter_iovec(bio, iter)				\
 	bvec_iter_bvec(__bio_io_vec(bio), (iter))
@@ -73,77 +66,7 @@ static inline void bio_clear_flag(struct bio *bio, unsigned int bit)
 	bio->bi_flags &= ~(1U << bit);
 }
 
-/*
- * Check whether this bio carries any data or not. A NULL bio is allowed.
- */
-static inline bool bio_has_data(struct bio *__safec_nullable bio)
-{
-	if (bio &&
-	    bio->bi_iter.bi_size &&
-	    bio_op(bio) != REQ_OP_DISCARD &&
-	    bio_op(bio) != REQ_OP_SECURE_ERASE &&
-	    bio_op(bio) != REQ_OP_WRITE_ZEROES)
-		return true;
-
-	return false;
-}
-
-static inline bool bio_no_advance_iter(const struct bio *bio)
-{
-	return bio_op(bio) == REQ_OP_DISCARD ||
-	       bio_op(bio) == REQ_OP_SECURE_ERASE ||
-	       bio_op(bio) == REQ_OP_WRITE_ZEROES ||
-	       op_is_dmabuf(bio->bi_opf);
-}
-
-#ifdef __SAFE_C__
-static inline void *__safec_nullable bio_data(struct bio *__safec_nullable bio)
-{
-	if (bio_has_data(bio)) {
-		void *__single __ret;
-
-		__unsafe {
-			__ret = __unsafe_forge_single(void *,
-				(unsigned long)page_address(bio_page(bio)) +
-				bio_offset(bio));
-		}
-		return __ret;
-	}
-
-	return NULL;
-}
-#else
-static inline void *bio_data(struct bio *bio)
-{
-	if (bio_has_data(bio))
-		return page_address(bio_page(bio)) + bio_offset(bio);
-
-	return NULL;
-}
-#endif
-
-static inline bool bio_next_segment(const struct bio *bio,
-				    struct bvec_iter_all *iter)
-{
-	if (iter->idx >= bio->bi_vcnt)
-		return false;
-
-#ifdef __SAFE_C__
-	{
-		struct bio_vec *bvec;
-
-		__unsafe {
-			bvec = __unsafe_forge_single(struct bio_vec *,
-				(unsigned long)__bio_io_vec(bio) +
-				(unsigned long)iter->idx * sizeof(struct bio_vec));
-		}
-		bvec_advance(bvec, iter);
-	}
-#else
-	bvec_advance(&bio->bi_io_vec[iter->idx], iter);
-#endif
-	return true;
-}
+/* bio_has_data, bio_no_advance_iter, bio_data, bio_next_segment moved below under safe_c legacy mode. */
 
 /*
  * drivers should _never_ use the all version - the bio may have been split
@@ -152,34 +75,7 @@ static inline bool bio_next_segment(const struct bio *bio,
 #define bio_for_each_segment_all(bvl, bio, iter) \
 	for (bvl = bvec_init_iter_all(&iter); bio_next_segment((bio), &iter); )
 
-static inline void bio_advance_iter(const struct bio *bio,
-				    struct bvec_iter *iter, unsigned int bytes)
-{
-	iter->bi_sector += bytes >> 9;
-
-	if (bio_no_advance_iter(bio)) {
-		iter->bi_size -= bytes;
-		iter->bi_offset += bytes;
-	} else {
-		bvec_iter_advance(__bio_io_vec(bio), iter, bytes);
-		/* TODO: It is reasonable to complete bio with error here. */
-	}
-}
-
-/* @bytes should be less or equal to bvec[i->bi_idx].bv_len */
-static inline void bio_advance_iter_single(const struct bio *bio,
-					   struct bvec_iter *iter,
-					   unsigned int bytes)
-{
-	iter->bi_sector += bytes >> 9;
-
-	if (bio_no_advance_iter(bio)) {
-		iter->bi_size -= bytes;
-		iter->bi_offset += bytes;
-	} else {
-		bvec_iter_advance_single(__bio_io_vec(bio), iter, bytes);
-	}
-}
+/* bio_advance_iter and bio_advance_iter_single moved below under safe_c legacy mode. */
 
 void __bio_advance(struct bio *, unsigned bytes);
 
@@ -232,31 +128,7 @@ static inline void bio_advance(struct bio *bio, unsigned int nbytes)
 
 #define bio_iter_last(bvec, iter) ((iter).bi_size == (bvec).bv_len)
 
-static inline unsigned bio_segments(struct bio *bio)
-{
-	unsigned segs = 0;
-	struct bio_vec bv;
-	struct bvec_iter iter;
-
-	/*
-	 * We special case discard/write same/write zeroes, because they
-	 * interpret bi_size differently:
-	 */
-
-	switch (bio_op(bio)) {
-	case REQ_OP_DISCARD:
-	case REQ_OP_SECURE_ERASE:
-	case REQ_OP_WRITE_ZEROES:
-		return 0;
-	default:
-		break;
-	}
-
-	bio_for_each_segment(bv, bio, iter)
-		segs++;
-
-	return segs;
-}
+/* bio_segments moved below under safe_c legacy mode. */
 
 /*
  * get a reference to a bio, so it won't disappear. the intended use is
@@ -288,87 +160,9 @@ static inline void bio_cnt_set(struct bio *bio, unsigned int count)
 	atomic_set(&bio->__bi_cnt, count);
 }
 
-static inline struct bio_vec *bio_first_bvec_all(struct bio *bio)
-{
-	WARN_ON_ONCE(bio_flagged(bio, BIO_CLONED));
-	return __bio_io_vec(bio);
-}
+/* bio_first_bvec_all, bio_first_page_all, bio_first_folio_all moved below under safe_c legacy mode. */
 
-static inline struct page *bio_first_page_all(struct bio *bio)
-{
-	return bio_first_bvec_all(bio)->bv_page;
-}
-
-static inline struct folio *bio_first_folio_all(struct bio *bio)
-{
-	return page_folio(bio_first_page_all(bio));
-}
-
-/**
- * struct folio_iter - State for iterating all folios in a bio.
- * @folio: The current folio we're iterating.  NULL after the last folio.
- * @offset: The byte offset within the current folio.
- * @length: The number of bytes in this iteration (will not cross folio
- *	boundary).
- */
-struct folio_iter {
-	struct folio *__safec_nullable folio;
-	size_t offset;
-	size_t length;
-	/* private: for use by the iterator */
-	struct folio *_next;
-	size_t _seg_count;
-	int _i;
-};
-
-static inline void bio_first_folio(struct folio_iter *fi, struct bio *bio,
-				   int i)
-{
-	struct folio *folio;
-#ifdef __SAFE_C__
-	struct bio_vec *bvec = bio_first_bvec_all(bio);
-
-	if (unlikely(i >= bio->bi_vcnt)) {
-		fi->folio = NULL;
-		return;
-	}
-	__unsafe {
-		bvec = __unsafe_forge_single(struct bio_vec *,
-			(unsigned long)bvec + (long)i * (long)sizeof(*bvec));
-	}
-#else
-	struct bio_vec *bvec = bio_first_bvec_all(bio) + i;
-
-	if (unlikely(i >= bio->bi_vcnt)) {
-		fi->folio = NULL;
-		return;
-	}
-#endif
-
-	folio = bvec_folio(bvec);
-	fi->folio = folio;
-	fi->offset = bvec->bv_offset +
-			PAGE_SIZE * folio_page_idx(folio, bvec->bv_page);
-	fi->_seg_count = bvec->bv_len;
-	fi->length = min(folio_size(folio) - fi->offset, fi->_seg_count);
-	fi->_next = folio_next(folio);
-	fi->_i = i;
-}
-
-static inline void bio_next_folio(struct folio_iter *fi, struct bio *bio)
-{
-	fi->_seg_count -= fi->length;
-	if (fi->_seg_count) {
-		struct folio *folio = fi->_next;
-
-		fi->folio = folio;
-		fi->offset = 0;
-		fi->length = min(folio_size(folio), fi->_seg_count);
-		fi->_next = folio_next(folio);
-	} else {
-		bio_first_folio(fi, bio, fi->_i + 1);
-	}
-}
+/* struct folio_iter, bio_first_folio, and bio_next_folio moved below under safe_c legacy mode. */
 
 /**
  * bio_for_each_folio_all - Iterate over each folio in a bio.
@@ -423,13 +217,7 @@ struct bio *bio_alloc_clone(struct block_device *bdev, struct bio *bio_src,
 int bio_init_clone(struct block_device *bdev, struct bio *bio,
 		struct bio *bio_src, gfp_t gfp);
 
-extern struct bio_set fs_bio_set;
-
-static inline struct bio *bio_alloc(struct block_device *bdev,
-		unsigned short nr_vecs, blk_opf_t opf, gfp_t gfp_mask)
-{
-	return bio_alloc_bioset(bdev, nr_vecs, opf, gfp_mask, &fs_bio_set);
-}
+/* fs_bio_set and bio_alloc moved below under safe_c legacy mode. */
 
 void submit_bio(struct bio *bio);
 
@@ -497,17 +285,7 @@ static inline void bio_wouldblock_error(struct bio *bio)
 	bio_endio_status(bio, BLK_STS_AGAIN);
 }
 
-/*
- * Calculate number of bvec segments that should be allocated to fit data
- * pointed by @iter. If @iter is backed by a bvec or a dmabuf, the bvec array /
- * the dma map are going to be reused, and so no extra allocation is required.
- */
-static inline int bio_iov_vecs_to_alloc(struct iov_iter *iter, int max_segs)
-{
-	if (iov_iter_is_bvec(iter) || iov_iter_is_dmabuf_map(iter))
-		return 0;
-	return iov_iter_npages(iter, max_segs);
-}
+/* bio_iov_vecs_to_alloc moved below under safe_c legacy mode. */
 
 /**
  * bio_iov_bounce_nr_vecs - calculate number of bvecs for a bounce bio
@@ -536,11 +314,7 @@ struct request_queue;
 
 void bio_init(struct bio *bio, struct block_device *bdev, struct bio_vec *table,
 	      unsigned short max_vecs, blk_opf_t opf);
-static inline void bio_init_inline(struct bio *bio, struct block_device *bdev,
-	      unsigned short max_vecs, blk_opf_t opf)
-{
-	bio_init(bio, bdev, bio_inline_vecs(bio), max_vecs, opf);
-}
+/* bio_init_inline moved below under safe_c legacy mode. */
 extern void bio_uninit(struct bio *);
 void bio_reset(struct bio *bio, struct block_device *bdev, blk_opf_t opf);
 void bio_reuse(struct bio *bio, blk_opf_t opf);
@@ -628,6 +402,215 @@ static inline void blkcg_punt_bio_submit(struct bio *bio)
 }
 #endif	/* CONFIG_BLK_CGROUP */
 
+/* bio_set_dev moved below under safe_c legacy mode. */
+
+/* struct bio_list and its inline helpers moved below under safe_c legacy mode. */
+
+/*
+ * Increment chain count for the bio. Make sure the CHAIN flag update
+ * is visible before the raised count.
+ */
+static inline void bio_inc_remaining(struct bio *bio)
+{
+	bio_set_flag(bio, BIO_CHAIN);
+	smp_mb__before_atomic();
+	atomic_inc(&bio->__bi_remaining);
+}
+
+/* struct bio_set and bioset_initialized moved below under safe_c legacy mode. */
+#define BIO_POOL_SIZE 2
+
+static inline void bio_clear_polled(struct bio *bio)
+{
+	bio->bi_opf &= ~REQ_POLLED;
+}
+
+/* bio_is_zone_append moved below under safe_c legacy mode. */
+
+struct bio *blk_next_bio(struct bio *bio, struct block_device *bdev,
+		unsigned int nr_pages, blk_opf_t opf, gfp_t gfp);
+struct bio *bio_chain_and_submit(struct bio *prev, struct bio *new);
+
+struct bio *blk_alloc_discard_bio(struct block_device *bdev,
+		sector_t *sector, sector_t *nr_sects, gfp_t gfp_mask);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef __SAFE_C__
+static __always_inline struct bio_vec *__bio_io_vec(const struct bio *bio)
+{
+	struct bio_vec *vec;
+
+	__unsafe { vec = bio->bi_io_vec; }
+	return vec;
+}
+#else
+#define __bio_io_vec(bio)	((bio)->bi_io_vec)
+#endif
+
+/*
+ * Check whether this bio carries any data or not. A NULL bio is allowed.
+ */
+static inline bool bio_has_data(struct bio *__safec_nullable bio)
+{
+	if (bio &&
+	    bio->bi_iter.bi_size &&
+	    bio_op(bio) != REQ_OP_DISCARD &&
+	    bio_op(bio) != REQ_OP_SECURE_ERASE &&
+	    bio_op(bio) != REQ_OP_WRITE_ZEROES)
+		return true;
+
+	return false;
+}
+
+static inline bool bio_no_advance_iter(const struct bio *bio)
+{
+	return bio_op(bio) == REQ_OP_DISCARD ||
+	       bio_op(bio) == REQ_OP_SECURE_ERASE ||
+	       bio_op(bio) == REQ_OP_WRITE_ZEROES ||
+	       op_is_dmabuf(bio->bi_opf);
+}
+
+#ifdef __SAFE_C__
+static inline void *__safec_nullable bio_data(struct bio *__safec_nullable bio)
+{
+	if (bio_has_data(bio)) {
+		void *__single __ret;
+
+		__unsafe {
+			__ret = __unsafe_forge_single(void *,
+				(unsigned long)page_address(bio_page(bio)) +
+				bio_offset(bio));
+		}
+		return __ret;
+	}
+
+	return NULL;
+}
+#else
+static inline void *bio_data(struct bio *bio)
+{
+	if (bio_has_data(bio))
+		return page_address(bio_page(bio)) + bio_offset(bio);
+
+	return NULL;
+}
+#endif
+
+static inline bool bio_next_segment(const struct bio *bio,
+				    struct bvec_iter_all *iter)
+{
+	if (iter->idx >= bio->bi_vcnt)
+		return false;
+
+#ifdef __SAFE_C__
+	{
+		struct bio_vec *bvec;
+
+		__unsafe {
+			bvec = __unsafe_forge_single(struct bio_vec *,
+				(unsigned long)__bio_io_vec(bio) +
+				(unsigned long)iter->idx * sizeof(struct bio_vec));
+		}
+		bvec_advance(bvec, iter);
+	}
+#else
+	bvec_advance(&bio->bi_io_vec[iter->idx], iter);
+#endif
+	return true;
+}
+
+static inline void bio_advance_iter(const struct bio *bio,
+				    struct bvec_iter *iter, unsigned int bytes)
+{
+	iter->bi_sector += bytes >> 9;
+
+	if (bio_no_advance_iter(bio)) {
+		iter->bi_size -= bytes;
+		iter->bi_offset += bytes;
+	} else {
+		bvec_iter_advance(__bio_io_vec(bio), iter, bytes);
+		/* TODO: It is reasonable to complete bio with error here. */
+	}
+}
+
+/* @bytes should be less or equal to bvec[i->bi_idx].bv_len */
+static inline void bio_advance_iter_single(const struct bio *bio,
+					   struct bvec_iter *iter,
+					   unsigned int bytes)
+{
+	iter->bi_sector += bytes >> 9;
+
+	if (bio_no_advance_iter(bio)) {
+		iter->bi_size -= bytes;
+		iter->bi_offset += bytes;
+	} else {
+		bvec_iter_advance_single(__bio_io_vec(bio), iter, bytes);
+	}
+}
+
+static inline unsigned bio_segments(struct bio *bio)
+{
+	unsigned segs = 0;
+	struct bio_vec bv;
+	struct bvec_iter iter;
+
+	/*
+	 * We special case discard/write same/write zeroes, because they
+	 * interpret bi_size differently:
+	 */
+
+	switch (bio_op(bio)) {
+	case REQ_OP_DISCARD:
+	case REQ_OP_SECURE_ERASE:
+	case REQ_OP_WRITE_ZEROES:
+		return 0;
+	default:
+		break;
+	}
+
+	bio_for_each_segment(bv, bio, iter)
+		segs++;
+
+	return segs;
+}
+
+static inline struct bio_vec *bio_first_bvec_all(struct bio *bio)
+{
+	WARN_ON_ONCE(bio_flagged(bio, BIO_CLONED));
+	return __bio_io_vec(bio);
+}
+
+static inline struct page *bio_first_page_all(struct bio *bio)
+{
+	return bio_first_bvec_all(bio)->bv_page;
+}
+
+static inline struct folio *bio_first_folio_all(struct bio *bio)
+{
+	return page_folio(bio_first_page_all(bio));
+}
+
+/*
+ * Calculate number of bvec segments that should be allocated to fit data
+ * pointed by @iter. If @iter is backed by a bvec or a dmabuf, the bvec array /
+ * the dma map are going to be reused, and so no extra allocation is required.
+ */
+static inline int bio_iov_vecs_to_alloc(struct iov_iter *iter, int max_segs)
+{
+	if (iov_iter_is_bvec(iter) || iov_iter_is_dmabuf_map(iter))
+		return 0;
+	return iov_iter_npages(iter, max_segs);
+}
+
+static inline void bio_init_inline(struct bio *bio, struct block_device *bdev,
+	      unsigned short max_vecs, blk_opf_t opf)
+{
+	bio_init(bio, bdev, bio_inline_vecs(bio), max_vecs, opf);
+}
+
 static inline void bio_set_dev(struct bio *bio, struct block_device *bdev)
 {
 	bio_clear_flag(bio, BIO_REMAPPED);
@@ -635,6 +618,89 @@ static inline void bio_set_dev(struct bio *bio, struct block_device *bdev)
 		bio_clear_flag(bio, BIO_BPS_THROTTLED);
 	bio->bi_bdev = bdev;
 	bio_associate_blkg(bio);
+}
+
+/**
+ * bio_is_zone_append - is this a zone append bio?
+ * @bio:	bio to check
+ *
+ * Check if @bio is a zone append operation.  Core block layer code and end_io
+ * handlers must use this instead of an open coded REQ_OP_ZONE_APPEND check
+ * because the block layer can rewrite REQ_OP_ZONE_APPEND to REQ_OP_WRITE if
+ * it is not natively supported.
+ */
+static inline bool bio_is_zone_append(struct bio *bio)
+{
+	if (!IS_ENABLED(CONFIG_BLK_DEV_ZONED))
+		return false;
+	return bio_op(bio) == REQ_OP_ZONE_APPEND ||
+		bio_flagged(bio, BIO_EMULATES_ZONE_APPEND);
+}
+
+/**
+ * struct folio_iter - State for iterating all folios in a bio.
+ * @folio: The current folio we're iterating.  NULL after the last folio.
+ * @offset: The byte offset within the current folio.
+ * @length: The number of bytes in this iteration (will not cross folio
+ *	boundary).
+ */
+struct folio_iter {
+	struct folio *__safec_nullable folio;
+	size_t offset;
+	size_t length;
+	/* private: for use by the iterator */
+	struct folio *_next;
+	size_t _seg_count;
+	int _i;
+};
+
+static inline void bio_first_folio(struct folio_iter *fi, struct bio *bio,
+				   int i)
+{
+	struct folio *folio;
+#ifdef __SAFE_C__
+	struct bio_vec *bvec = bio_first_bvec_all(bio);
+
+	if (unlikely(i >= bio->bi_vcnt)) {
+		fi->folio = NULL;
+		return;
+	}
+	__unsafe {
+		bvec = __unsafe_forge_single(struct bio_vec *,
+			(unsigned long)bvec + (long)i * (long)sizeof(*bvec));
+	}
+#else
+	struct bio_vec *bvec = bio_first_bvec_all(bio) + i;
+
+	if (unlikely(i >= bio->bi_vcnt)) {
+		fi->folio = NULL;
+		return;
+	}
+#endif
+
+	folio = bvec_folio(bvec);
+	fi->folio = folio;
+	fi->offset = bvec->bv_offset +
+			PAGE_SIZE * folio_page_idx(folio, bvec->bv_page);
+	fi->_seg_count = bvec->bv_len;
+	fi->length = min(folio_size(folio) - fi->offset, fi->_seg_count);
+	fi->_next = folio_next(folio);
+	fi->_i = i;
+}
+
+static inline void bio_next_folio(struct folio_iter *fi, struct bio *bio)
+{
+	fi->_seg_count -= fi->length;
+	if (fi->_seg_count) {
+		struct folio *folio = fi->_next;
+
+		fi->folio = folio;
+		fi->offset = 0;
+		fi->length = min(folio_size(folio), fi->_seg_count);
+		fi->_next = folio_next(folio);
+	} else {
+		bio_first_folio(fi, bio, fi->_i + 1);
+	}
 }
 
 /*
@@ -789,24 +855,11 @@ static inline struct bio *bio_list_get(struct bio_list *bl)
 #endif
 
 /*
- * Increment chain count for the bio. Make sure the CHAIN flag update
- * is visible before the raised count.
- */
-static inline void bio_inc_remaining(struct bio *bio)
-{
-	bio_set_flag(bio, BIO_CHAIN);
-	smp_mb__before_atomic();
-	atomic_inc(&bio->__bi_remaining);
-}
-
-/*
  * bio_set is used to allow other portions of the IO system to
  * allocate their own private memory pools for bio and iovec structures.
  * These memory pools in turn all allocate from the bio_slab
  * and the bvec_slabs[].
  */
-#define BIO_POOL_SIZE 2
-
 struct bio_set {
 	struct kmem_cache *bio_slab;
 	unsigned int front_pad;
@@ -840,33 +893,12 @@ static inline bool bioset_initialized(struct bio_set *bs)
 	return bs->bio_slab != NULL;
 }
 
-static inline void bio_clear_polled(struct bio *bio)
+extern struct bio_set fs_bio_set;
+
+static inline struct bio *bio_alloc(struct block_device *bdev,
+		unsigned short nr_vecs, blk_opf_t opf, gfp_t gfp_mask)
 {
-	bio->bi_opf &= ~REQ_POLLED;
+	return bio_alloc_bioset(bdev, nr_vecs, opf, gfp_mask, &fs_bio_set);
 }
-
-/**
- * bio_is_zone_append - is this a zone append bio?
- * @bio:	bio to check
- *
- * Check if @bio is a zone append operation.  Core block layer code and end_io
- * handlers must use this instead of an open coded REQ_OP_ZONE_APPEND check
- * because the block layer can rewrite REQ_OP_ZONE_APPEND to REQ_OP_WRITE if
- * it is not natively supported.
- */
-static inline bool bio_is_zone_append(struct bio *bio)
-{
-	if (!IS_ENABLED(CONFIG_BLK_DEV_ZONED))
-		return false;
-	return bio_op(bio) == REQ_OP_ZONE_APPEND ||
-		bio_flagged(bio, BIO_EMULATES_ZONE_APPEND);
-}
-
-struct bio *blk_next_bio(struct bio *bio, struct block_device *bdev,
-		unsigned int nr_pages, blk_opf_t opf, gfp_t gfp);
-struct bio *bio_chain_and_submit(struct bio *prev, struct bio *new);
-
-struct bio *blk_alloc_discard_bio(struct block_device *bdev,
-		sector_t *sector, sector_t *nr_sects, gfp_t gfp_mask);
 
 #endif /* __LINUX_BIO_H */

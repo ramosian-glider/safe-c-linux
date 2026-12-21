@@ -41,7 +41,7 @@
 #define CREATE_TRACE_POINTS
 #include "vsyscall_trace.h"
 
-static enum { EMULATE, XONLY, NONE } vsyscall_mode __ro_after_init =
+__unsafe static enum { EMULATE, XONLY, NONE } vsyscall_mode __ro_after_init =
 #ifdef CONFIG_LEGACY_VSYSCALL_NONE
 	NONE;
 #elif defined(CONFIG_LEGACY_VSYSCALL_XONLY)
@@ -50,15 +50,56 @@ static enum { EMULATE, XONLY, NONE } vsyscall_mode __ro_after_init =
 	#error VSYSCALL config is broken
 #endif
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline const char *__null_terminated
+__safec_vsyscall_str(char *str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+
+__unsafe static inline void
+__safec_warn_bad_vsyscall(const char *level, const struct pt_regs *regs,
+			  const char *message)
+{
+	printk_ratelimited("%s%s[%d] %s ip:%lx cs:%x sp:%lx ax:%lx si:%lx di:%lx\n",
+			   level, current->comm, task_pid_nr(current),
+			   message, regs->ip, regs->cs,
+			   regs->sp, regs->ax, regs->si, regs->di);
+}
+
+__unsafe static inline bool
+__safec_write_ok_or_segv(unsigned long ptr, size_t size)
+{
+	void __user *__single uptr = __unsafe_forge_single(void __user *, ptr);
+
+	if (!access_ok(uptr, size)) {
+		struct thread_struct *thread = &current->thread;
+
+		thread->error_code	= X86_PF_USER | X86_PF_WRITE;
+		thread->cr2		= ptr;
+		thread->trap_nr		= X86_TRAP_PF;
+
+		force_sig_fault(SIGSEGV, SEGV_MAPERR, uptr);
+		return false;
+	}
+	return true;
+}
+
+__unsafe static __always_inline int
+__safec_get_user_sp(unsigned long *caller, unsigned long sp)
+{
+	return get_user(*caller, __unsafe_forge_single(unsigned long __user *, sp));
+}
+#pragma clang diagnostic pop
+#endif
+
 static int __init vsyscall_setup(char *str)
 {
 	if (str) {
 #ifdef __SAFE_C__
-		const char *__null_terminated s;
-
-		__unsafe {
-			s = __unsafe_forge_null_terminated(const char *, str);
-		}
+		const char *__null_terminated s = __safec_vsyscall_str(str);
 #else
 		const char *s = str;
 #endif
@@ -89,12 +130,14 @@ static void warn_bad_vsyscall(const char *level, struct pt_regs *regs,
 	if (!show_unhandled_signals)
 		return;
 
-	__unsafe {
-		printk_ratelimited("%s%s[%d] %s ip:%lx cs:%x sp:%lx ax:%lx si:%lx di:%lx\n",
-				   level, current->comm, task_pid_nr(current),
-				   message, regs->ip, regs->cs,
-				   regs->sp, regs->ax, regs->si, regs->di);
-	}
+#ifdef __SAFE_C__
+	__safec_warn_bad_vsyscall(level, regs, message);
+#else
+	printk_ratelimited("%s%s[%d] %s ip:%lx cs:%x sp:%lx ax:%lx si:%lx di:%lx\n",
+			   level, current->comm, task_pid_nr(current),
+			   message, regs->ip, regs->cs,
+			   regs->sp, regs->ax, regs->si, regs->di);
+#endif
 }
 
 static int addr_to_vsyscall_nr(unsigned long addr)
@@ -114,14 +157,10 @@ static int addr_to_vsyscall_nr(unsigned long addr)
 static bool write_ok_or_segv(unsigned long ptr, size_t size)
 {
 #ifdef __SAFE_C__
-	void __user *__single uptr;
-
-	__unsafe {
-		uptr = __unsafe_forge_single(void __user *, ptr);
-	}
+	return __safec_write_ok_or_segv(ptr, size);
 #else
 	void __user *uptr = (void __user *)ptr;
-#endif
+
 	if (!access_ok(uptr, size)) {
 		struct thread_struct *thread = &current->thread;
 
@@ -134,6 +173,7 @@ static bool write_ok_or_segv(unsigned long ptr, size_t size)
 	} else {
 		return true;
 	}
+#endif
 }
 
 static bool __emulate_vsyscall(struct pt_regs *regs, unsigned long address)
@@ -163,7 +203,11 @@ static bool __emulate_vsyscall(struct pt_regs *regs, unsigned long address)
 		goto sigsegv;
 	}
 
+#ifdef __SAFE_C__
+	if (__safec_get_user_sp(&caller, regs->sp) != 0) {
+#else
 	if (get_user(caller, (unsigned long __user *)regs->sp) != 0) {
+#endif
 		warn_bad_vsyscall(KERN_WARNING, regs,
 				  "vsyscall with bad stack (exploit attempt?)");
 		goto sigsegv;
@@ -333,10 +377,14 @@ static const char *gate_vma_name(struct vm_area_struct *vma)
 static const struct vm_operations_struct gate_vma_ops = {
 	.name = gate_vma_name,
 };
-static struct vm_area_struct gate_vma __ro_after_init = {
+__unsafe static struct vm_area_struct gate_vma __ro_after_init = {
 	.vm_start	= VSYSCALL_ADDR,
 	.vm_end		= VSYSCALL_ADDR + PAGE_SIZE,
+#ifdef __SAFE_C__
+	.vm_page_prot	= { _PAGE_PRESENT | _PAGE_USER | _PAGE_ACCESSED },
+#else
 	.vm_page_prot	= PAGE_READONLY_EXEC,
+#endif
 	.vm_flags	= VM_READ | VM_EXEC,
 	.vm_ops		= &gate_vma_ops,
 };
@@ -401,7 +449,7 @@ void __init set_vsyscall_pgtable_user_bits(pgd_t *root)
 
 void __init map_vsyscall(void)
 {
-	extern char __vsyscall_page;
+	__unsafe extern char __vsyscall_page;
 	unsigned long physaddr_vsyscall = __pa_symbol(&__vsyscall_page);
 
 	/*

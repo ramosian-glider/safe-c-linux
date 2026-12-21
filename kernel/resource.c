@@ -56,7 +56,14 @@ struct resource soft_reserve_resource = {
 	.flags	= IORESOURCE_MEM,
 };
 
-static DEFINE_RWLOCK(resource_lock);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT) && !defined(CONFIG_DEBUG_SPINLOCK)
+__unsafe static rwlock_t resource_lock = {
+	.raw_lock = __ARCH_RW_LOCK_UNLOCKED,
+	RW_DEP_MAP_INIT(resource_lock)
+};
+#else
+__unsafe static DEFINE_RWLOCK(resource_lock);
+#endif
 
 /*
  * Return the next node of @p in pre-order tree traversal.  If
@@ -1311,15 +1318,41 @@ resource_size_t resource_alignment(const struct resource *res)
  * release_region releases a matching busy region.
  */
 
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct wait_queue_head muxed_resource_wait = {
+	.lock = __SPIN_LOCK_INITIALIZER(muxed_resource_wait.lock),
+	.head = LIST_HEAD_INIT(muxed_resource_wait.head),
+};
+
+__unsafe static struct {
+	struct inode *_Unchecked __safec_nullable inode;
+} iomem_inode_box;
+
+__unsafe static __always_inline struct inode *__safec_nullable
+__safec_load_iomem_inode(void)
+{
+	return __unsafe_forge_single(struct inode *,
+				     smp_load_acquire(&iomem_inode_box.inode));
+}
+
+__unsafe static __always_inline void
+__safec_store_iomem_inode(struct inode *inode)
+{
+	smp_store_release(&iomem_inode_box.inode, inode);
+}
+#else
 static DECLARE_WAIT_QUEUE_HEAD(muxed_resource_wait);
 
 static struct inode *__safec_nullable iomem_inode;
+#define __safec_load_iomem_inode()	smp_load_acquire(&iomem_inode)
+#define __safec_store_iomem_inode(ino)	smp_store_release(&iomem_inode, (ino))
+#endif
 
 #ifdef CONFIG_IO_STRICT_DEVMEM
 static void revoke_iomem(struct resource *res)
 {
 	/* pairs with smp_store_release() in iomem_init_inode() */
-	struct inode *inode = smp_load_acquire(&iomem_inode);
+	struct inode *inode = __safec_load_iomem_inode();
 
 	/*
 	 * Check that the initialization has completed. Losing the race
@@ -1353,7 +1386,7 @@ static void revoke_iomem(struct resource *res) {}
 
 struct address_space *iomem_get_mapping(void)
 {
-	struct inode *inode = smp_load_acquire(&iomem_inode);
+	struct inode *inode = __safec_load_iomem_inode();
 
 	/*
 	 * This function is only called from file open paths, hence guaranteed
@@ -1825,7 +1858,7 @@ void devm_release_resource(struct device *dev, struct resource *new)
 EXPORT_SYMBOL(devm_release_resource);
 
 struct region_devres {
-	struct resource *parent;
+	struct resource *_Unchecked parent;
 	resource_size_t start;
 	resource_size_t n;
 };
@@ -1837,12 +1870,13 @@ static void devm_region_release(struct device *dev, void *res)
 
 	__unsafe {
 		this = res;
+		__release_region(this->parent, this->start, this->n);
 	}
 #else
 	struct region_devres *this = res;
-#endif
 
 	__release_region(this->parent, this->start, this->n);
+#endif
 }
 
 static int devm_region_match(struct device *dev, void *res, void *match_data)
@@ -1850,17 +1884,21 @@ static int devm_region_match(struct device *dev, void *res, void *match_data)
 #ifdef __SAFE_C__
 	struct region_devres *__single this;
 	struct region_devres *__single match;
+	bool eq;
 
 	__unsafe {
 		this = res;
 		match = match_data;
+		eq = this->parent == match->parent &&
+		     this->start == match->start && this->n == match->n;
 	}
+	return eq;
 #else
 	struct region_devres *this = res, *match = match_data;
-#endif
 
 	return this->parent == match->parent &&
 		this->start == match->start && this->n == match->n;
+#endif
 }
 
 struct resource *
@@ -1992,9 +2030,9 @@ int iomem_map_sanity_check(resource_size_t addr, unsigned long size)
 }
 
 #ifdef CONFIG_STRICT_DEVMEM
-static int strict_iomem_checks = 1;
+__unsafe static int strict_iomem_checks = 1;
 #else
-static int strict_iomem_checks;
+__unsafe static int strict_iomem_checks;
 #endif
 
 /*
@@ -2298,15 +2336,51 @@ static int iomem_fs_init_fs_context(struct fs_context *fc)
 	return init_pseudo(fc, DEVMEM_MAGIC) ? 0 : -ENOMEM;
 }
 
-static struct file_system_type iomem_fs_type = {
+__unsafe static struct file_system_type iomem_fs_type = {
 	.name		= "iomem",
 	.owner		= THIS_MODULE,
 	.init_fs_context = iomem_fs_init_fs_context,
 	.kill_sb	= kill_anon_super,
 };
 
+#ifdef __SAFE_C__
+__unsafe static struct {
+	struct vfsmount *_Unchecked __safec_nullable mnt;
+} iomem_vfs_mount_box;
+
+__unsafe static __always_inline int __safec_init_iomem_inode(void)
+{
+	__unsafe static int iomem_fs_cnt;
+	struct vfsmount *__single __safec_nullable mnt = NULL;
+	struct inode *inode;
+	int rc;
+
+	rc = simple_pin_fs(&iomem_fs_type, &mnt, &iomem_fs_cnt);
+	if (rc < 0) {
+		pr_err("Cannot mount iomem pseudo filesystem: %d\n", rc);
+		return rc;
+	}
+	iomem_vfs_mount_box.mnt = mnt;
+
+	inode = alloc_anon_inode(mnt->mnt_sb);
+	if (IS_ERR(inode)) {
+		rc = PTR_ERR(inode);
+		pr_err("Cannot allocate inode for iomem: %d\n", rc);
+		simple_release_fs(&mnt, &iomem_fs_cnt);
+		iomem_vfs_mount_box.mnt = mnt;
+		return rc;
+	}
+
+	__safec_store_iomem_inode(inode);
+	return 0;
+}
+#endif
+
 static int __init iomem_init_inode(void)
 {
+#ifdef __SAFE_C__
+	return __safec_init_iomem_inode();
+#else
 	__unsafe static struct vfsmount *iomem_vfs_mount;
 	__unsafe static int iomem_fs_cnt;
 	struct inode *inode;
@@ -2330,9 +2404,10 @@ static int __init iomem_init_inode(void)
 	 * Publish iomem revocation inode initialized.
 	 * Pairs with smp_load_acquire() in revoke_iomem().
 	 */
-	smp_store_release(&iomem_inode, inode);
+	__safec_store_iomem_inode(inode);
 
 	return 0;
+#endif
 }
 
 fs_initcall(iomem_init_inode);

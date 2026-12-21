@@ -399,32 +399,44 @@ EXPORT_SYMBOL_GPL(rcu_read_lock_any_held);
  *
  * Awaken the corresponding task now that a grace period has elapsed.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct rcu_synchronize *
+__safec_head_to_rcu_sync(struct rcu_head *head)
+{
+	return container_of(head, struct rcu_synchronize, head);
+}
+#else
+#define __safec_head_to_rcu_sync(head) container_of((head), struct rcu_synchronize, head)
+#endif
+
 void wakeme_after_rcu(struct rcu_head *head)
 {
 	struct rcu_synchronize *rcu;
 
-	rcu = container_of(head, struct rcu_synchronize, head);
+	rcu = __safec_head_to_rcu_sync(head);
 	complete(&rcu->completion);
 }
 EXPORT_SYMBOL_GPL(wakeme_after_rcu);
 
-void __wait_rcu_gp(bool checktiny, unsigned int state, int n, call_rcu_func_t *crcu_array,
-		   struct rcu_synchronize *rs_array)
+#ifdef __SAFE_C__
+__unsafe
+#endif
+static __always_inline void __safec_wait_rcu_gp(bool checktiny, unsigned int state, int n,
+						call_rcu_func_t _Unchecked *crcu_array,
+						struct rcu_synchronize *rs_array)
 {
 	int i;
 	int j;
 #ifdef __SAFE_C__
-	call_rcu_func_t *__bidi_indexable crcu_arr;
+	call_rcu_func_t _Unchecked *__bidi_indexable crcu_arr;
 	struct rcu_synchronize *__bidi_indexable rs_arr;
 
 	if (n <= 0)
 		return;
-	__unsafe {
-		crcu_arr = __unsafe_forge_bidi_indexable(call_rcu_func_t *,
-				crcu_array, (size_t)n * sizeof(*crcu_array));
-		rs_arr = __unsafe_forge_bidi_indexable(struct rcu_synchronize *,
-				rs_array, (size_t)n * sizeof(*rs_array));
-	}
+	crcu_arr = __unsafe_forge_bidi_indexable(call_rcu_func_t _Unchecked *,
+			crcu_array, (size_t)n * sizeof(*crcu_array));
+	rs_arr = __unsafe_forge_bidi_indexable(struct rcu_synchronize *,
+			rs_array, (size_t)n * sizeof(*rs_array));
 #else
 	call_rcu_func_t *crcu_arr = crcu_array;
 	struct rcu_synchronize *rs_arr = rs_array;
@@ -461,12 +473,32 @@ void __wait_rcu_gp(bool checktiny, unsigned int state, int n, call_rcu_func_t *c
 		}
 	}
 }
+
+void __wait_rcu_gp(bool checktiny, unsigned int state, int n,
+		   call_rcu_func_t _Unchecked *crcu_array,
+		   struct rcu_synchronize *rs_array)
+{
+	__safec_wait_rcu_gp(checktiny, state, n, crcu_array, rs_array);
+}
 EXPORT_SYMBOL_GPL(__wait_rcu_gp);
 
-void finish_rcuwait(struct rcuwait *w)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_finish_rcuwait(struct rcuwait *w)
 {
 	rcu_assign_pointer(w->task, NULL);
 	__set_current_state(TASK_RUNNING);
+}
+#else
+static __always_inline void __safec_finish_rcuwait(struct rcuwait *w)
+{
+	rcu_assign_pointer(w->task, NULL);
+	__set_current_state(TASK_RUNNING);
+}
+#endif
+
+void finish_rcuwait(struct rcuwait *w)
+{
+	__safec_finish_rcuwait(w);
 }
 EXPORT_SYMBOL_GPL(finish_rcuwait);
 

@@ -273,28 +273,24 @@ struct trace_buffer_desc {
 	char		__data[]; /* list of ring_buffer_desc */
 };
 
-static inline struct ring_buffer_desc *__next_ring_buffer_desc(struct ring_buffer_desc *desc)
+__unsafe static inline struct ring_buffer_desc *__next_ring_buffer_desc(struct ring_buffer_desc *desc)
 {
 	size_t len = struct_size(desc, page_va, desc->nr_page_va);
 
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct ring_buffer_desc *,
-					     (unsigned long)desc + len);
-	}
+	return __unsafe_forge_single(struct ring_buffer_desc *,
+				     (unsigned long)desc + len);
 #else
 	return (struct ring_buffer_desc *)((void *)desc + len);
 #endif
 }
 
-static inline struct ring_buffer_desc *__first_ring_buffer_desc(struct trace_buffer_desc *desc)
+__unsafe static inline struct ring_buffer_desc *__first_ring_buffer_desc(struct trace_buffer_desc *desc)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct ring_buffer_desc *,
-					     (unsigned long)desc +
-					     offsetof(struct trace_buffer_desc, __data));
-	}
+	return __unsafe_forge_single(struct ring_buffer_desc *,
+				     (unsigned long)desc +
+				     offsetof(struct trace_buffer_desc, __data));
 #else
 	return (struct ring_buffer_desc *)(&desc->__data[0]);
 #endif

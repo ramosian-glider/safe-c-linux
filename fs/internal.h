@@ -110,7 +110,11 @@ struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 				      const struct file *user_file);
 void backing_file_set_user_path(struct file *f, const struct path *path);
 
+#ifdef __SAFE_C__
+__unsafe static inline void file_put_write_access(struct file *file)
+#else
 static inline void file_put_write_access(struct file *file)
+#endif
 {
 	struct vfsmount *__safec_nullable mnt = file->f_path.mnt;
 
@@ -125,7 +129,11 @@ static inline void file_put_write_access(struct file *file)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void put_file_access(struct file *file)
+#else
 static inline void put_file_access(struct file *file)
+#endif
 {
 	if ((file->f_mode & (FMODE_READ | FMODE_WRITE)) == FMODE_READ) {
 		i_readcount_dec(file->f_inode);
@@ -327,7 +335,11 @@ void stashed_dentry_prune(struct dentry *dentry);
  *
  * Return: true if @path is the root of a mount, false if not.
  */
+#ifdef __SAFE_C__
+__unsafe static inline bool path_mounted(const struct path *path)
+#else
 static inline bool path_mounted(const struct path *path)
+#endif
 {
 	struct vfsmount *__safec_nullable mnt = path->mnt;
 

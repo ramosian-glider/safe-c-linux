@@ -406,9 +406,22 @@ static inline void softleaf_migration_sync(softleaf_t entry,
  *
  * Returns: Pointer to the struct page associated with the leaf entry's PFN.
  */
-static inline struct page *softleaf_to_page(softleaf_t entry)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct page *_Static
+__leafops_pfn_to_page(unsigned long pfn)
 {
-	struct page *page = pfn_to_page(softleaf_to_pfn(entry));
+	return pfn_to_page(pfn);
+}
+#pragma clang diagnostic pop
+#else
+#define __leafops_pfn_to_page(pfn) pfn_to_page(pfn)
+#endif
+
+static inline struct page *_Static softleaf_to_page(softleaf_t entry)
+{
+	struct page *_Static page = __leafops_pfn_to_page(softleaf_to_pfn(entry));
 
 	VM_WARN_ON_ONCE(!softleaf_has_pfn(entry));
 	if (softleaf_is_migration(entry))
@@ -423,9 +436,9 @@ static inline struct page *softleaf_to_page(softleaf_t entry)
  *
  * Returns: Pointer to the struct folio associated with the leaf entry's PFN.
  */
-static inline struct folio *softleaf_to_folio(softleaf_t entry)
+static inline struct folio *_Static softleaf_to_folio(softleaf_t entry)
 {
-	struct folio *folio = pfn_folio(softleaf_to_pfn(entry));
+	struct folio *_Static folio = pfn_folio(softleaf_to_pfn(entry));
 
 	VM_WARN_ON_ONCE(!softleaf_has_pfn(entry));
 	if (softleaf_is_migration(entry))
@@ -665,7 +678,7 @@ static inline bool pmd_is_valid_softleaf(pmd_t pmd)
  * Returns: the folio the softleaf entry references if this is a valid softleaf
  * entry, otherwise NULL.
  */
-static inline struct folio *__safec_nullable pmd_to_softleaf_folio(pmd_t pmd)
+static inline struct folio *_Static __safec_nullable pmd_to_softleaf_folio(pmd_t pmd)
 {
 	const softleaf_t entry = softleaf_from_pmd(pmd);
 

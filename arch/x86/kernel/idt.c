@@ -54,7 +54,7 @@
 
 #define IDT_TABLE_SIZE		(IDT_ENTRIES * sizeof(gate_desc))
 
-static bool idt_setup_done __initdata;
+__unsafe static bool idt_setup_done __initdata;
 
 /*
  * Early traps running on the DEFAULT_STACK because the other interrupt
@@ -173,9 +173,9 @@ static const __initconst struct idt_data apic_idts[] = {
 };
 
 /* Must be page-aligned because the real IDT is used in the cpu entry area */
-static gate_desc idt_table[IDT_ENTRIES] __page_aligned_bss;
+__unsafe static gate_desc idt_table[IDT_ENTRIES] __page_aligned_bss;
 
-static struct desc_ptr idt_descr __ro_after_init = {
+__unsafe static struct desc_ptr idt_descr __ro_after_init = {
 	.size		= IDT_TABLE_SIZE - 1,
 	.address	= (unsigned long) idt_table,
 };
@@ -276,6 +276,37 @@ void idt_entry_from_kvm(unsigned int vector)
 }
 #endif
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static void __init idt_map_in_cea(void)
+{
+	/*
+	 * Set the IDT descriptor to a fixed read-only location in the cpu
+	 * entry area, so that the "sidt" instruction will not leak the
+	 * location of the kernel, and to defend the IDT against arbitrary
+	 * memory write vulnerabilities.
+	 */
+	cea_set_pte(__unsafe_forge_single(void *, CPU_ENTRY_AREA_RO_IDT_VADDR),
+		    __pa_symbol(idt_table), PAGE_KERNEL_RO);
+	idt_descr.address = CPU_ENTRY_AREA_RO_IDT;
+}
+
+__unsafe static __always_inline const void *_Static
+__safec_irq_entry(int i)
+{
+	return __unsafe_forge_single(void *,
+		irq_entries_start + IDT_ALIGN * (i - FIRST_EXTERNAL_VECTOR));
+}
+
+__unsafe static __always_inline const void *_Static
+__safec_spurious_entry(int i)
+{
+	return __unsafe_forge_single(void *,
+		spurious_entries_start + IDT_ALIGN * (i - FIRST_SYSTEM_VECTOR));
+}
+#pragma clang diagnostic pop
+#else
 static void __init idt_map_in_cea(void)
 {
 	/*
@@ -284,12 +315,11 @@ static void __init idt_map_in_cea(void)
 	 * location of the kernel, and to defend the IDT against arbitrary
 	 * memory write vulnerabilities.
 	 */
-	__unsafe {
-		cea_set_pte(__unsafe_forge_single(void *, CPU_ENTRY_AREA_RO_IDT_VADDR),
-			    __pa_symbol(idt_table), PAGE_KERNEL_RO);
-	}
+	cea_set_pte((void *)CPU_ENTRY_AREA_RO_IDT_VADDR,
+		    __pa_symbol(idt_table), PAGE_KERNEL_RO);
 	idt_descr.address = CPU_ENTRY_AREA_RO_IDT;
 }
+#endif
 
 /**
  * idt_setup_apic_and_irq_gates - Setup APIC/SMP and normal interrupt gates
@@ -297,15 +327,17 @@ static void __init idt_map_in_cea(void)
 void __init idt_setup_apic_and_irq_gates(void)
 {
 	int i = FIRST_EXTERNAL_VECTOR;
-	void *__single entry;
+	const void *__single entry;
 
 	idt_setup_from_table(idt_table, apic_idts, ARRAY_SIZE(apic_idts), true);
 
 	for_each_clear_bit_from(i, system_vectors, FIRST_SYSTEM_VECTOR) {
-		__unsafe {
-			entry = __unsafe_forge_single(void *,
-				irq_entries_start + IDT_ALIGN * (i - FIRST_EXTERNAL_VECTOR));
-		}
+#ifdef __SAFE_C__
+		entry = __safec_irq_entry(i);
+#else
+		entry = (void *)(irq_entries_start +
+				 IDT_ALIGN * (i - FIRST_EXTERNAL_VECTOR));
+#endif
 		set_intr_gate(i, entry);
 	}
 
@@ -316,10 +348,12 @@ void __init idt_setup_apic_and_irq_gates(void)
 		 * system_vectors bitmap. Otherwise they show up in
 		 * /proc/interrupts.
 		 */
-		__unsafe {
-			entry = __unsafe_forge_single(void *,
-				spurious_entries_start + IDT_ALIGN * (i - FIRST_SYSTEM_VECTOR));
-		}
+#ifdef __SAFE_C__
+		entry = __safec_spurious_entry(i);
+#else
+		entry = (void *)(spurious_entries_start +
+				 IDT_ALIGN * (i - FIRST_SYSTEM_VECTOR));
+#endif
 		set_intr_gate(i, entry);
 	}
 #endif

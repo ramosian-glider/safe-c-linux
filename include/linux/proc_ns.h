@@ -14,26 +14,7 @@ struct path;
 struct task_struct;
 struct inode;
 
-struct proc_ns_operations {
-	const char *name;
-	const char *real_ns_name;
-	struct ns_common *(*get)(struct task_struct *task);
-	void (*put)(struct ns_common *ns);
-	int (*install)(struct nsset *nsset, struct ns_common *ns);
-	struct user_namespace *(*owner)(struct ns_common *ns);
-	struct ns_common *(*get_parent)(struct ns_common *ns);
-} __randomize_layout;
-
-extern const struct proc_ns_operations netns_operations;
-extern const struct proc_ns_operations utsns_operations;
-extern const struct proc_ns_operations ipcns_operations;
-extern const struct proc_ns_operations pidns_operations;
-extern const struct proc_ns_operations pidns_for_children_operations;
-extern const struct proc_ns_operations userns_operations;
-extern const struct proc_ns_operations mntns_operations;
-extern const struct proc_ns_operations cgroupns_operations;
-extern const struct proc_ns_operations timens_operations;
-extern const struct proc_ns_operations timens_for_children_operations;
+struct proc_ns_operations;
 
 /*
  * We always define these enumerators
@@ -66,5 +47,30 @@ static inline void proc_free_inum(unsigned int inum) {}
 #endif /* CONFIG_PROC_FS */
 
 #define get_proc_ns(inode) ((struct ns_common *)(inode)->i_private)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct proc_ns_operations {
+	const char *name;
+	const char *real_ns_name;
+	struct ns_common *(*get)(struct task_struct *task);
+	void (*put)(struct ns_common *ns);
+	int (*install)(struct nsset *nsset, struct ns_common *ns);
+	struct user_namespace *(*owner)(struct ns_common *ns);
+	struct ns_common *(*get_parent)(struct ns_common *ns);
+} __randomize_layout;
+
+extern const struct proc_ns_operations netns_operations;
+extern const struct proc_ns_operations utsns_operations;
+extern const struct proc_ns_operations ipcns_operations;
+extern const struct proc_ns_operations pidns_operations;
+extern const struct proc_ns_operations pidns_for_children_operations;
+extern const struct proc_ns_operations userns_operations;
+extern const struct proc_ns_operations mntns_operations;
+extern const struct proc_ns_operations cgroupns_operations;
+extern const struct proc_ns_operations timens_operations;
+extern const struct proc_ns_operations timens_for_children_operations;
 
 #endif /* _LINUX_PROC_NS_H */

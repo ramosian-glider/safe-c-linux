@@ -67,12 +67,12 @@ extern unsigned long long nr_context_switches(void);
 extern unsigned int kstat_irqs_cpu(unsigned int irq, int cpu);
 extern void kstat_incr_irq_this_cpu(unsigned int irq);
 
-static inline void kstat_incr_softirqs_this_cpu(unsigned int irq)
+__unsafe static inline void kstat_incr_softirqs_this_cpu(unsigned int irq)
 {
 	__this_cpu_inc(kstat.softirqs[irq]);
 }
 
-static inline unsigned int kstat_softirqs_cpu(unsigned int irq, int cpu)
+__unsafe static inline unsigned int kstat_softirqs_cpu(unsigned int irq, int cpu)
 {
        return kstat_cpu(cpu).softirqs[irq];
 }
@@ -104,7 +104,7 @@ extern unsigned int kstat_irqs_usr(unsigned int irq);
 /*
  * Number of interrupts per cpu, since bootup
  */
-static inline unsigned long kstat_cpu_irqs_sum(unsigned int cpu)
+__unsafe static inline unsigned long kstat_cpu_irqs_sum(unsigned int cpu)
 {
 	return kstat_cpu(cpu).irqs_sum;
 }
@@ -141,7 +141,7 @@ extern void kcpustat_irq_exit(u64 now);
 extern u64 kcpustat_field_idle(int cpu);
 extern u64 kcpustat_field_iowait(int cpu);
 
-static inline bool kcpustat_idle_dyntick(void)
+__unsafe static inline bool kcpustat_idle_dyntick(void)
 {
 	return __this_cpu_read(kernel_cpustat.idle_dyntick);
 }
@@ -149,11 +149,11 @@ static inline bool kcpustat_idle_dyntick(void)
 #endif /* !CONFIG_HAVE_VIRT_CPU_ACCOUNTING_IDLE */
 
 #else
-static inline u64 kcpustat_field_idle(int cpu)
+__unsafe static inline u64 kcpustat_field_idle(int cpu)
 {
 	return kcpustat_cpu(cpu).cpustat[CPUTIME_IDLE];
 }
-static inline u64 kcpustat_field_iowait(int cpu)
+__unsafe static inline u64 kcpustat_field_iowait(int cpu)
 {
 	return kcpustat_cpu(cpu).cpustat[CPUTIME_IOWAIT];
 }
@@ -168,7 +168,7 @@ extern u64 get_cpu_idle_time_us(int cpu, u64 *last_update_time);
 extern u64 get_cpu_iowait_time_us(int cpu, u64 *last_update_time);
 
 /* Fetch cputime values when vtime is disabled on a CPU */
-static inline u64 kcpustat_field_default(enum cpu_usage_stat usage, int cpu)
+__unsafe static inline u64 kcpustat_field_default(enum cpu_usage_stat usage, int cpu)
 {
 	if (usage == CPUTIME_IDLE)
 		return kcpustat_field_idle(cpu);
@@ -177,7 +177,7 @@ static inline u64 kcpustat_field_default(enum cpu_usage_stat usage, int cpu)
 	return kcpustat_cpu(cpu).cpustat[usage];
 }
 
-static inline void kcpustat_cpu_fetch_default(struct kernel_cpustat *dst, int cpu)
+__unsafe static inline void kcpustat_cpu_fetch_default(struct kernel_cpustat *dst, int cpu)
 {
 	*dst = kcpustat_cpu(cpu);
 	dst->cpustat[CPUTIME_IDLE] = kcpustat_field_idle(cpu);

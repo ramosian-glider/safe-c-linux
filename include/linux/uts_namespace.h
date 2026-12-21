@@ -10,12 +10,12 @@ extern struct user_namespace init_user_ns;
 
 struct uts_namespace {
 	struct new_utsname name;
-	struct user_namespace *user_ns;
-	struct ucounts *ucounts;
+	struct user_namespace *_Unchecked user_ns;
+	struct ucounts *_Unchecked ucounts;
 	struct ns_common ns;
 } __randomize_layout;
 
-extern struct uts_namespace init_uts_ns;
+extern struct uts_namespace init_uts_ns __unsafe;
 
 #ifdef CONFIG_UTS_NS
 static inline struct uts_namespace *to_uts_ns(struct ns_common *ns)
@@ -48,12 +48,14 @@ static inline void put_uts_ns(struct uts_namespace *ns)
 {
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct uts_namespace *copy_utsname(u64 flags,
 	struct user_namespace *user_ns, struct uts_namespace *old_ns)
 {
-	if (flags & CLONE_NEWUTS) {
-		__unsafe { return ERR_PTR(-EINVAL); }
-	}
+	if (flags & CLONE_NEWUTS)
+		return ERR_PTR(-EINVAL);
 
 	return old_ns;
 }

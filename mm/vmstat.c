@@ -1043,7 +1043,13 @@ unsigned long node_page_state_monotonic(struct pglist_data *pgdat,
  * nr_memmap_boot_pages: # of pages allocated by boot allocator
  * nr_memmap_pages: # of pages that were allocated by buddy allocator
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static atomic_long_t nr_memmap_boot_pages = ATOMIC_LONG_INIT(0);
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static atomic_long_t nr_memmap_pages = ATOMIC_LONG_INIT(0);
 
 void memmap_boot_pages_add(long delta)
@@ -1515,26 +1521,71 @@ const char * const vmstat_text[] = {
 #if (defined(CONFIG_DEBUG_FS) && defined(CONFIG_COMPACTION)) || \
      defined(CONFIG_PROC_FS)
 #ifdef __SAFE_C__
-static void *__vmstat_pgdat_to_void(pg_data_t *__single __safec_nullable pgdat)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void *
+__vmstat_frag_start(struct seq_file *m, loff_t *pos)
 {
-	__unsafe { return __unsafe_forge_single(void *, pgdat); }
+	pg_data_t *pgdat;
+	loff_t node = *pos;
+
+	(void)m;
+	for (pgdat = first_online_pgdat();
+	     pgdat && node;
+	     pgdat = next_online_pgdat(pgdat))
+		--node;
+
+	return __unsafe_forge_single(void *, pgdat);
 }
 
-static pg_data_t *__single __vmstat_void_to_pgdat(void *__single arg)
+__unsafe static __always_inline void *
+__vmstat_frag_next(struct seq_file *m, void *arg, loff_t *pos)
 {
-	__unsafe { return __unsafe_forge_single(pg_data_t *, arg); }
+	pg_data_t *pgdat = __unsafe_forge_single(pg_data_t *, arg);
+
+	(void)m;
+	(*pos)++;
+	return __unsafe_forge_single(void *, next_online_pgdat(pgdat));
 }
 
-static inline const char *__null_terminated __vmstat_overflow_prefix(bool overflow)
+__unsafe static __always_inline pg_data_t *__single
+__vmstat_void_to_pgdat(void *__single arg)
+{
+	return __unsafe_forge_single(pg_data_t *, arg);
+}
+
+__unsafe static __always_inline void
+__vmstat_walk_zone_zid(struct seq_file *m, pg_data_t *pgdat, int zid,
+		       bool assert_populated, bool nolock,
+		       void (*print)(struct seq_file *m, pg_data_t *, struct zone *))
+{
+	struct zone *zone = &pgdat->node_zones[zid];
+	unsigned long flags = 0;
+
+	if (assert_populated && !populated_zone(zone))
+		return;
+
+	if (!nolock)
+		spin_lock_irqsave(&zone->lock, flags);
+	print(m, pgdat, zone);
+	if (!nolock)
+		spin_unlock_irqrestore(&zone->lock, flags);
+}
+
+static inline const char *_Static __null_terminated __vmstat_overflow_prefix(bool overflow)
 {
 	if (overflow)
 		return ">";
 	return "";
 }
+#pragma clang diagnostic pop
 #endif
 
 static void *frag_start(struct seq_file *m, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __vmstat_frag_start(m, pos); }
+#else
 	pg_data_t *pgdat;
 	loff_t node = *pos;
 
@@ -1543,9 +1594,6 @@ static void *frag_start(struct seq_file *m, loff_t *pos)
 	     pgdat = next_online_pgdat(pgdat))
 		--node;
 
-#ifdef __SAFE_C__
-	return __vmstat_pgdat_to_void(pgdat);
-#else
 	return pgdat;
 #endif
 }
@@ -1553,10 +1601,7 @@ static void *frag_start(struct seq_file *m, loff_t *pos)
 static void *frag_next(struct seq_file *m, void *arg, loff_t *pos)
 {
 #ifdef __SAFE_C__
-	pg_data_t *pgdat = __vmstat_void_to_pgdat(arg);
-
-	(*pos)++;
-	return __vmstat_pgdat_to_void(next_online_pgdat(pgdat));
+	__unsafe { return __vmstat_frag_next(m, arg, pos); }
 #else
 	pg_data_t *pgdat = (pg_data_t *)arg;
 
@@ -1577,6 +1622,15 @@ static void walk_zones_in_node(struct seq_file *m, pg_data_t *pgdat,
 		bool assert_populated, bool nolock,
 		void (*print)(struct seq_file *m, pg_data_t *, struct zone *))
 {
+#ifdef __SAFE_C__
+	int zid;
+
+	for (zid = 0; zid < MAX_NR_ZONES; ++zid)
+		__unsafe {
+			__vmstat_walk_zone_zid(m, pgdat, zid,
+					       assert_populated, nolock, print);
+		}
+#else
 	struct zone *zone;
 	struct zone *node_zones = pgdat->node_zones;
 	unsigned long flags = 0;
@@ -1591,22 +1645,210 @@ static void walk_zones_in_node(struct seq_file *m, pg_data_t *pgdat,
 		if (!nolock)
 			spin_unlock_irqrestore(&zone->lock, flags);
 	}
+#endif
 }
 #endif
 
 #ifdef CONFIG_PROC_FS
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void
+__vmstat_seq_zone_hdr(struct seq_file *m, int node_id, const char *name)
+{
+	seq_printf(m, "Node %d, zone %8s ", node_id, name);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_ul(struct seq_file *m, const char *fmt, unsigned long val)
+{
+	seq_printf(m, fmt, val);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_pagetype_hdr(struct seq_file *m, int node_id, const char *name,
+			  const char *mtype_name)
+{
+	seq_printf(m, "Node %4d, zone %8s, type %12s ",
+		   node_id, name, mtype_name);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_pagetype_count(struct seq_file *m,
+			    const char *__null_terminated pfx,
+			    unsigned long cnt)
+{
+	seq_printf(m, "%s%6lu ", pfx, cnt);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_s43(struct seq_file *m, const char *s)
+{
+	seq_printf(m, "%-43s ", s);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_int(struct seq_file *m, const char *fmt, int v)
+{
+	seq_printf(m, fmt, v);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_s23(struct seq_file *m, const char *s)
+{
+	seq_printf(m, "\n%-23s", s);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_s12(struct seq_file *m, const char *s)
+{
+	seq_printf(m, "%12s ", s);
+}
+
+__unsafe static __always_inline struct page *_Static __safec_nullable
+__vmstat_pfn_to_online_page(unsigned long pfn)
+{
+	return pfn_to_online_page(pfn);
+}
+
+static __always_inline unsigned long
+__vmstat_count_freelist(struct free_area *area, int mtype, bool *overflow)
+{
+	unsigned long freecount = 0;
+	struct list_head *curr;
+
+	__unsafe {
+		list_for_each(curr, &area->free_list[mtype]) {
+			/*
+			 * Cap the free_list iteration because it might
+			 * be really large and we are under a spinlock
+			 * so a long time spent here could trigger a
+			 * hard lockup detector. Anyway this is a
+			 * debugging tool so knowing there is a handful
+			 * of pages of this order should be more than
+			 * sufficient.
+			 */
+			if (++freecount >= 100000) {
+				*overflow = true;
+				break;
+			}
+		}
+	}
+	return freecount;
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_stat_item(struct seq_file *m, const char *name, unsigned long pages)
+{
+	seq_printf(m, "\n      %-12s %lu", name, pages);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_zoneinfo_hdr(struct seq_file *m, int node_id, const char *name)
+{
+	seq_printf(m, "Node %d, zone %8s", node_id, name);
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_zoneinfo_pages(struct seq_file *m, struct zone *zone)
+{
+	seq_printf(m,
+		   "\n  pages free     %lu"
+		   "\n        boost    %lu"
+		   "\n        min      %lu"
+		   "\n        low      %lu"
+		   "\n        high     %lu"
+		   "\n        promo    %lu"
+		   "\n        spanned  %lu"
+		   "\n        present  %lu"
+		   "\n        managed  %lu"
+		   "\n        cma      %lu",
+		   zone_page_state(zone, NR_FREE_PAGES),
+		   zone->watermark_boost,
+		   min_wmark_pages(zone),
+		   low_wmark_pages(zone),
+		   high_wmark_pages(zone),
+		   promo_wmark_pages(zone),
+		   zone->spanned_pages,
+		   zone->present_pages,
+		   zone_managed_pages(zone),
+		   zone_cma_pages(zone));
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_zoneinfo_prot(struct seq_file *m, struct zone *zone)
+{
+	int i;
+
+	seq_printf(m, "\n        protection: (%ld", zone->lowmem_reserve[0]);
+	for (i = 1; i < ARRAY_SIZE(zone->lowmem_reserve); i++)
+		seq_printf(m, ", %ld", zone->lowmem_reserve[i]);
+	seq_putc(m, ')');
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_zoneinfo_pcp(struct seq_file *m, struct zone *zone, int cpu)
+{
+	struct per_cpu_pages *pcp = per_cpu_ptr(zone->per_cpu_pageset, cpu);
+	struct per_cpu_zonestat __maybe_unused *pzstats;
+
+	seq_printf(m,
+		   "\n    cpu: %i"
+		   "\n              count:    %i"
+		   "\n              high:     %i"
+		   "\n              batch:    %i"
+		   "\n              high_min: %i"
+		   "\n              high_max: %i",
+		   cpu,
+		   data_race(pcp->count),
+		   data_race(pcp->high),
+		   data_race(pcp->batch),
+		   data_race(pcp->high_min),
+		   data_race(pcp->high_max));
+#ifdef CONFIG_SMP
+	pzstats = per_cpu_ptr(zone->per_cpu_zonestats, cpu);
+	seq_printf(m, "\n  vm stats threshold: %d",
+		   data_race(pzstats->stat_threshold));
+#endif
+}
+
+__unsafe static __always_inline void
+__vmstat_seq_zoneinfo_tail(struct seq_file *m, pg_data_t *pgdat,
+			   struct zone *zone)
+{
+	seq_printf(m,
+		   "\n  node_unreclaimable:  %u"
+		   "\n  start_pfn:           %lu"
+		   "\n  reserved_highatomic: %lu"
+		   "\n  free_highatomic:     %lu",
+		   kswapd_test_hopeless(pgdat),
+		   zone->zone_start_pfn,
+		   zone->nr_reserved_highatomic,
+		   zone->nr_free_highatomic);
+}
+#pragma clang diagnostic pop
+#endif
+
 static void frag_show_print(struct seq_file *m, pg_data_t *pgdat,
 						struct zone *zone)
 {
 	int order;
 
+#ifdef __SAFE_C__
+	__unsafe { __vmstat_seq_zone_hdr(m, pgdat->node_id, zone->name); }
+#else
 	seq_printf(m, "Node %d, zone %8s ", pgdat->node_id, zone->name);
+#endif
 	for (order = 0; order < NR_PAGE_ORDERS; ++order)
 		/*
 		 * Access to nr_free is lockless as nr_free is used only for
 		 * printing purposes. Use data_race to avoid KCSAN warning.
 		 */
+#ifdef __SAFE_C__
+		__unsafe { __vmstat_seq_ul(m, "%6lu ", data_race(zone->free_area[order].nr_free)); }
+#else
 		seq_printf(m, "%6lu ", data_race(zone->free_area[order].nr_free));
+#endif
 	seq_putc(m, '\n');
 }
 
@@ -1616,7 +1858,9 @@ static void frag_show_print(struct seq_file *m, pg_data_t *pgdat,
 static int frag_show(struct seq_file *m, void *arg)
 {
 #ifdef __SAFE_C__
-	pg_data_t *pgdat = __vmstat_void_to_pgdat(arg);
+	pg_data_t *pgdat;
+
+	__unsafe { pgdat = __vmstat_void_to_pgdat(arg); }
 #else
 	pg_data_t *pgdat = (pg_data_t *)arg;
 #endif
@@ -1630,18 +1874,31 @@ static void pagetypeinfo_showfree_print(struct seq_file *m,
 	int order, mtype;
 
 	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++) {
+#ifdef __SAFE_C__
+		__unsafe {
+			__vmstat_seq_pagetype_hdr(m, pgdat->node_id,
+						  zone->name,
+						  migratetype_names[mtype]);
+		}
+#else
 		seq_printf(m, "Node %4d, zone %8s, type %12s ",
 					pgdat->node_id,
 					zone->name,
 					migratetype_names[mtype]);
+#endif
 		for (order = 0; order < NR_PAGE_ORDERS; ++order) {
 			unsigned long freecount = 0;
 			struct free_area *area;
+#ifndef __SAFE_C__
 			struct list_head *curr;
+#endif
 			bool overflow = false;
 
 			area = &(zone->free_area[order]);
 
+#ifdef __SAFE_C__
+			__unsafe { freecount = __vmstat_count_freelist(area, mtype, &overflow); }
+#else
 			list_for_each(curr, &area->free_list[mtype]) {
 				/*
 				 * Cap the free_list iteration because it might
@@ -1657,8 +1914,13 @@ static void pagetypeinfo_showfree_print(struct seq_file *m,
 					break;
 				}
 			}
+#endif
 #ifdef __SAFE_C__
-			seq_printf(m, "%s%6lu ", __vmstat_overflow_prefix(overflow), freecount);
+			__unsafe {
+				__vmstat_seq_pagetype_count(m,
+					__vmstat_overflow_prefix(overflow),
+					freecount);
+			}
 #else
 			seq_printf(m, "%s%6lu ", overflow ? ">" : "", freecount);
 #endif
@@ -1676,9 +1938,15 @@ static void pagetypeinfo_showfree(struct seq_file *m, pg_data_t *pgdat)
 	int order;
 
 	/* Print header */
+#ifdef __SAFE_C__
+	__unsafe { __vmstat_seq_s43(m, "Free pages count per migrate type at order"); }
+	for (order = 0; order < NR_PAGE_ORDERS; ++order)
+		__unsafe { __vmstat_seq_int(m, "%6d ", order); }
+#else
 	seq_printf(m, "%-43s ", "Free pages count per migrate type at order");
 	for (order = 0; order < NR_PAGE_ORDERS; ++order)
 		seq_printf(m, "%6d ", order);
+#endif
 	seq_putc(m, '\n');
 
 	walk_zones_in_node(m, pgdat, true, false, pagetypeinfo_showfree_print);
@@ -1696,7 +1964,11 @@ static void pagetypeinfo_showblockcount_print(struct seq_file *m,
 	for (pfn = start_pfn; pfn < end_pfn; pfn += pageblock_nr_pages) {
 		struct page *page;
 
+#ifdef __SAFE_C__
+		__unsafe { page = __vmstat_pfn_to_online_page(pfn); }
+#else
 		page = pfn_to_online_page(pfn);
+#endif
 		if (!page)
 			continue;
 
@@ -1710,9 +1982,15 @@ static void pagetypeinfo_showblockcount_print(struct seq_file *m,
 	}
 
 	/* Print counts */
+#ifdef __SAFE_C__
+	__unsafe { __vmstat_seq_zone_hdr(m, pgdat->node_id, zone->name); }
+	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++)
+		__unsafe { __vmstat_seq_ul(m, "%12lu ", count[mtype]); }
+#else
 	seq_printf(m, "Node %d, zone %8s ", pgdat->node_id, zone->name);
 	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++)
 		seq_printf(m, "%12lu ", count[mtype]);
+#endif
 	seq_putc(m, '\n');
 }
 
@@ -1721,9 +1999,15 @@ static void pagetypeinfo_showblockcount(struct seq_file *m, pg_data_t *pgdat)
 {
 	int mtype;
 
+#ifdef __SAFE_C__
+	__unsafe { __vmstat_seq_s23(m, "Number of blocks type "); }
+	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++)
+		__unsafe { __vmstat_seq_s12(m, migratetype_names[mtype]); }
+#else
 	seq_printf(m, "\n%-23s", "Number of blocks type ");
 	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++)
 		seq_printf(m, "%12s ", migratetype_names[mtype]);
+#endif
 	seq_putc(m, '\n');
 	walk_zones_in_node(m, pgdat, true, false,
 		pagetypeinfo_showblockcount_print);
@@ -1745,9 +2029,15 @@ static void pagetypeinfo_showmixedcount(struct seq_file *m, pg_data_t *pgdat)
 
 	drain_all_pages(NULL);
 
+#ifdef __SAFE_C__
+	__unsafe { __vmstat_seq_s23(m, "Number of mixed blocks "); }
+	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++)
+		__unsafe { __vmstat_seq_s12(m, migratetype_names[mtype]); }
+#else
 	seq_printf(m, "\n%-23s", "Number of mixed blocks ");
 	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++)
 		seq_printf(m, "%12s ", migratetype_names[mtype]);
+#endif
 	seq_putc(m, '\n');
 
 	walk_zones_in_node(m, pgdat, true, true,
@@ -1762,7 +2052,9 @@ static void pagetypeinfo_showmixedcount(struct seq_file *m, pg_data_t *pgdat)
 static int pagetypeinfo_show(struct seq_file *m, void *arg)
 {
 #ifdef __SAFE_C__
-	pg_data_t *pgdat = __vmstat_void_to_pgdat(arg);
+	pg_data_t *pgdat;
+
+	__unsafe { pgdat = __vmstat_void_to_pgdat(arg); }
 #else
 	pg_data_t *pgdat = (pg_data_t *)arg;
 #endif
@@ -1771,8 +2063,15 @@ static int pagetypeinfo_show(struct seq_file *m, void *arg)
 	if (!node_state(pgdat->node_id, N_MEMORY))
 		return 0;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		__vmstat_seq_int(m, "Page block order: %d\n", pageblock_order);
+		__vmstat_seq_ul(m, "Pages per block:  %lu\n", pageblock_nr_pages);
+	}
+#else
 	seq_printf(m, "Page block order: %d\n", pageblock_order);
 	seq_printf(m, "Pages per block:  %lu\n", pageblock_nr_pages);
+#endif
 	seq_putc(m, '\n');
 	pagetypeinfo_showfree(m, pgdat);
 	pagetypeinfo_showblockcount(m, pgdat);
@@ -1813,18 +2112,32 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 							struct zone *zone)
 {
 	int i;
+#ifdef __SAFE_C__
+	__unsafe { __vmstat_seq_zoneinfo_hdr(m, pgdat->node_id, zone->name); }
+#else
 	seq_printf(m, "Node %d, zone %8s", pgdat->node_id, zone->name);
+#endif
 	if (is_zone_first_populated(pgdat, zone)) {
-		seq_printf(m, "\n  per-node stats");
+		seq_puts(m, "\n  per-node stats");
 		for (i = 0; i < NR_VM_NODE_STAT_ITEMS; i++) {
 			unsigned long pages = node_page_state_pages(pgdat, i);
 
 			if (vmstat_item_print_in_thp(i))
 				pages /= HPAGE_PMD_NR;
+#ifdef __SAFE_C__
+			__unsafe { __vmstat_seq_stat_item(m, node_stat_name(i), pages); }
+#else
 			seq_printf(m, "\n      %-12s %lu", node_stat_name(i),
 				   pages);
+#endif
 		}
 	}
+#ifdef __SAFE_C__
+	__unsafe {
+		__vmstat_seq_zoneinfo_pages(m, zone);
+		__vmstat_seq_zoneinfo_prot(m, zone);
+	}
+#else
 	seq_printf(m,
 		   "\n  pages free     %lu"
 		   "\n        boost    %lu"
@@ -1853,6 +2166,7 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 	for (i = 1; i < ARRAY_SIZE(zone->lowmem_reserve); i++)
 		seq_printf(m, ", %ld", zone->lowmem_reserve[i]);
 	seq_putc(m, ')');
+#endif
 
 	/* If unpopulated, no other information is useful */
 	if (!populated_zone(zone)) {
@@ -1861,18 +2175,29 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 	}
 
 	for (i = 0; i < NR_VM_ZONE_STAT_ITEMS; i++)
+#ifdef __SAFE_C__
+		__unsafe { __vmstat_seq_stat_item(m, zone_stat_name(i), zone_page_state(zone, i)); }
+#else
 		seq_printf(m, "\n      %-12s %lu", zone_stat_name(i),
 			   zone_page_state(zone, i));
+#endif
 
 #ifdef CONFIG_NUMA
 	fold_vm_zone_numa_events(zone);
 	for (i = 0; i < NR_VM_NUMA_EVENT_ITEMS; i++)
+#ifdef __SAFE_C__
+		__unsafe { __vmstat_seq_stat_item(m, numa_stat_name(i), zone_numa_event_state(zone, i)); }
+#else
 		seq_printf(m, "\n      %-12s %lu", numa_stat_name(i),
 			   zone_numa_event_state(zone, i));
 #endif
+#endif
 
-	seq_printf(m, "\n  pagesets");
+	seq_puts(m, "\n  pagesets");
 	for_each_online_cpu(i) {
+#ifdef __SAFE_C__
+		__unsafe { __vmstat_seq_zoneinfo_pcp(m, zone, i); }
+#else
 		struct per_cpu_pages *pcp;
 		struct per_cpu_zonestat __maybe_unused *pzstats;
 
@@ -1900,7 +2225,11 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 		seq_printf(m, "\n  vm stats threshold: %d",
 				data_race(pzstats->stat_threshold));
 #endif
+#endif
 	}
+#ifdef __SAFE_C__
+	__unsafe { __vmstat_seq_zoneinfo_tail(m, pgdat, zone); }
+#else
 	seq_printf(m,
 		   "\n  node_unreclaimable:  %u"
 		   "\n  start_pfn:           %lu"
@@ -1910,6 +2239,7 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 		   zone->zone_start_pfn,
 		   zone->nr_reserved_highatomic,
 		   zone->nr_free_highatomic);
+#endif
 	seq_putc(m, '\n');
 }
 
@@ -1922,7 +2252,9 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 static int zoneinfo_show(struct seq_file *m, void *arg)
 {
 #ifdef __SAFE_C__
-	pg_data_t *pgdat = __vmstat_void_to_pgdat(arg);
+	pg_data_t *pgdat;
+
+	__unsafe { pgdat = __vmstat_void_to_pgdat(arg); }
 #else
 	pg_data_t *pgdat = (pg_data_t *)arg;
 #endif
@@ -1946,29 +2278,114 @@ static const struct seq_operations zoneinfo_op = {
 			  NR_VM_EVENT_ITEMS : 0))
 
 #ifdef __SAFE_C__
-static unsigned long *__single __vmstat_priv_at(struct seq_file *m, loff_t pos)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void *
+__vmstat_null_seq(struct seq_file *m)
 {
-	__unsafe {
-		unsigned long *__bidi_indexable base = __unsafe_forge_bidi_indexable(
-			unsigned long *, m->private, NR_VMSTAT_ITEMS * sizeof(unsigned long));
-
-		return &base[pos];
-	}
+	(void)m;
+	return __unsafe_forge_single(void *, 0);
 }
+
+__unsafe static __always_inline void *
+__vmstat_err_seq(struct seq_file *m, int err)
+{
+	(void)m;
+	return __unsafe_forge_single(void *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline unsigned long *__bidi_indexable __safec_nullable
+__vmstat_alloc_priv(struct seq_file *m)
+{
+	unsigned long *_Owned __bidi_indexable __safec_nullable v;
+
+	v = kmalloc_objs(unsigned long, NR_VMSTAT_ITEMS);
+	m->private = v;
+	return __unsafe_forge_bidi_indexable(unsigned long *, v,
+		v ? NR_VMSTAT_ITEMS * sizeof(unsigned long) : 0);
+}
+
+__unsafe static __always_inline unsigned long *__single
+__vmstat_priv_at(struct seq_file *m, loff_t pos)
+{
+	unsigned long *__bidi_indexable base = __unsafe_forge_bidi_indexable(
+		unsigned long *, m->private, NR_VMSTAT_ITEMS * sizeof(unsigned long));
+
+	return &base[pos];
+}
+
+__unsafe static __always_inline unsigned long *__single
+__vmstat_arg_to_ul(void *arg)
+{
+	return __unsafe_forge_single(unsigned long *, arg);
+}
+
+__unsafe static __always_inline unsigned long
+__vmstat_priv_off(struct seq_file *m, const unsigned long *l)
+{
+	return l - __unsafe_forge_bidi_indexable(unsigned long *, m->private,
+		NR_VMSTAT_ITEMS * sizeof(unsigned long));
+}
+
+__unsafe static __always_inline void
+__vmstat_free_priv(struct seq_file *m)
+{
+	kfree(m->private);
+	m->private = NULL;
+}
+#pragma clang diagnostic pop
 #endif
 
 static void *vmstat_start(struct seq_file *m, loff_t *pos)
 {
+#ifdef __SAFE_C__
+	unsigned long *__bidi_indexable __safec_nullable v;
+	size_t off = 0;
+	int i;
+
+	if (*pos >= NR_VMSTAT_ITEMS)
+		__unsafe { return __vmstat_null_seq(m); }
+
+	BUILD_BUG_ON(ARRAY_SIZE(vmstat_text) != NR_VMSTAT_ITEMS);
+	fold_vm_numa_events();
+	__unsafe { v = __vmstat_alloc_priv(m); }
+	if (!v)
+		__unsafe { return __vmstat_err_seq(m, -ENOMEM); }
+	for (i = 0; i < NR_VM_ZONE_STAT_ITEMS; i++)
+		v[off + i] = global_zone_page_state(i);
+	off += NR_VM_ZONE_STAT_ITEMS;
+
+#ifdef CONFIG_NUMA
+	for (i = 0; i < NR_VM_NUMA_EVENT_ITEMS; i++)
+		v[off + i] = global_numa_event_state(i);
+	off += NR_VM_NUMA_EVENT_ITEMS;
+#endif
+
+	for (i = 0; i < NR_VM_NODE_STAT_ITEMS; i++) {
+		v[off + i] = global_node_page_state_pages(i);
+		if (vmstat_item_print_in_thp(i))
+			v[off + i] /= HPAGE_PMD_NR;
+	}
+	off += NR_VM_NODE_STAT_ITEMS;
+
+	global_dirty_limits(&v[off + NR_DIRTY_BG_THRESHOLD],
+			    &v[off + NR_DIRTY_THRESHOLD]);
+	v[off + NR_MEMMAP_PAGES] = atomic_long_read(&nr_memmap_pages);
+	v[off + NR_MEMMAP_BOOT_PAGES] = atomic_long_read(&nr_memmap_boot_pages);
+	off += NR_VM_STAT_ITEMS;
+
+#ifdef CONFIG_VM_EVENT_COUNTERS
+	all_vm_events(&v[off]);
+	v[off + PGPGIN] /= 2;		/* sectors -> kbytes */
+	v[off + PGPGOUT] /= 2;
+#endif
+	__unsafe { return __vmstat_priv_at(m, *pos); }
+#else
 	unsigned long *v;
 	int i;
 
-	if (*pos >= NR_VMSTAT_ITEMS) {
-#ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(void *, 0); }
-#else
+	if (*pos >= NR_VMSTAT_ITEMS)
 		return NULL;
-#endif
-	}
 
 	BUILD_BUG_ON(ARRAY_SIZE(vmstat_text) != NR_VMSTAT_ITEMS);
 	fold_vm_numa_events();
@@ -2004,9 +2421,6 @@ static void *vmstat_start(struct seq_file *m, loff_t *pos)
 	v[PGPGIN] /= 2;		/* sectors -> kbytes */
 	v[PGPGOUT] /= 2;
 #endif
-#ifdef __SAFE_C__
-	return __vmstat_priv_at(m, *pos);
-#else
 	return (unsigned long *)m->private + *pos;
 #endif
 }
@@ -2016,13 +2430,13 @@ static void *vmstat_next(struct seq_file *m, void *arg, loff_t *pos)
 	(*pos)++;
 	if (*pos >= NR_VMSTAT_ITEMS) {
 #ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(void *, 0); }
+		__unsafe { return __vmstat_null_seq(m); }
 #else
 		return NULL;
 #endif
 	}
 #ifdef __SAFE_C__
-	return __vmstat_priv_at(m, *pos);
+	__unsafe { return __vmstat_priv_at(m, *pos); }
 #else
 	return (unsigned long *)m->private + *pos;
 #endif
@@ -2035,9 +2449,8 @@ static int vmstat_show(struct seq_file *m, void *arg)
 	unsigned long off;
 
 	__unsafe {
-		l = __unsafe_forge_single(unsigned long *, arg);
-		off = l - __unsafe_forge_bidi_indexable(unsigned long *, m->private,
-					NR_VMSTAT_ITEMS * sizeof(unsigned long));
+		l = __vmstat_arg_to_ul(arg);
+		off = __vmstat_priv_off(m, l);
 	}
 #else
 	unsigned long *l = arg;
@@ -2060,10 +2473,10 @@ static int vmstat_show(struct seq_file *m, void *arg)
 
 static void vmstat_stop(struct seq_file *m, void *arg)
 {
-	kfree(m->private);
 #ifdef __SAFE_C__
-	__unsafe { m->private = 0; }
+	__unsafe { __vmstat_free_priv(m); }
 #else
+	kfree(m->private);
 	m->private = NULL;
 #endif
 }
@@ -2154,9 +2567,14 @@ static void vmstat_update(struct work_struct *w)
 		 * to occur in the future. Keep on running the
 		 * update worker thread.
 		 */
-		queue_delayed_work_on(smp_processor_id(), mm_percpu_wq,
-				this_cpu_ptr(&vmstat_work),
-				round_jiffies_relative(sysctl_stat_interval));
+		{
+			struct workqueue_struct *wq = __mm_percpu_wq_get();
+
+			if (wq)
+				queue_delayed_work_on(smp_processor_id(), wq,
+						      this_cpu_ptr(&vmstat_work),
+						      round_jiffies_relative(sysctl_stat_interval));
+		}
 	}
 }
 
@@ -2226,7 +2644,10 @@ static DECLARE_DEFERRABLE_WORK(shepherd, vmstat_shepherd);
 
 void vmstat_flush_workqueue(void)
 {
-	flush_workqueue(mm_percpu_wq);
+	struct workqueue_struct *wq = __mm_percpu_wq_get();
+
+	if (wq)
+		flush_workqueue(wq);
 }
 
 static void vmstat_shepherd(struct work_struct *w)
@@ -2253,8 +2674,12 @@ static void vmstat_shepherd(struct work_struct *w)
 			if (cpu_is_isolated(cpu))
 				continue;
 
-			if (!work_busy(&dw->work) && need_update(cpu))
-				queue_delayed_work_on(cpu, mm_percpu_wq, dw, 0);
+			if (!work_busy(&dw->work) && need_update(cpu)) {
+				struct workqueue_struct *wq = __mm_percpu_wq_get();
+
+				if (wq)
+					queue_delayed_work_on(cpu, wq, dw, 0);
+			}
 		}
 
 		cond_resched();
@@ -2375,14 +2800,23 @@ static const struct ctl_table vmstat_table[] = {
 };
 #endif
 
-struct workqueue_struct *__safec_nullable mm_percpu_wq;
+#ifdef __SAFE_C__
+__unsafe struct mm_percpu_wq_box __mm_percpu_wq_box;
+#else
+struct workqueue_struct *mm_percpu_wq;
+#endif
 
 void __init init_mm_internals(void)
 {
 	int ret __maybe_unused;
 
+#ifdef __SAFE_C__
+	__mm_percpu_wq_set(alloc_workqueue("mm_percpu_wq",
+					   WQ_MEM_RECLAIM | WQ_PERCPU, 0));
+#else
 	mm_percpu_wq = alloc_workqueue("mm_percpu_wq",
 				       WQ_MEM_RECLAIM | WQ_PERCPU, 0);
+#endif
 
 #ifdef CONFIG_SMP
 	ret = cpuhp_setup_state_nocalls(CPUHP_MM_VMSTAT_DEAD, "mm/vmstat:dead",

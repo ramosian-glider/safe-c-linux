@@ -29,25 +29,59 @@ static const char * const si_names[] = {
  * If a kernel module calls sys_info() with "parameter == 0", then
  * this mask will be used.
  */
-static unsigned long kernel_si_mask;
+__unsafe static unsigned long kernel_si_mask;
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline const char *__bidi_indexable
+__safec_sysinfo_str(char *str)
+{
+	return __unsafe_forge_bidi_indexable(
+		const char *, str,
+		strlen(__unsafe_forge_null_terminated(const char *, str)) + 1);
+}
+
+__unsafe static __always_inline int
+__safec_sysinfo_append(char *__counted_by(rem) dst, size_t rem,
+		       const char *__null_terminated delim,
+		       const char *__null_terminated name)
+{
+	return scnprintf(dst, rem, "%s%s", delim, name);
+}
+
+__unsafe static __always_inline unsigned long *__safec_nullable
+__safec_ro_table_ulong(const struct ctl_table *ro_table)
+{
+	if (!ro_table->data)
+		return NULL;
+	return __unsafe_forge_single(unsigned long *, ro_table->data);
+}
+
+__unsafe static __always_inline void
+__safec_set_ctl_table(struct ctl_table *dst, const struct ctl_table *src,
+		      char *__bidi_indexable names, size_t maxlen)
+{
+	*dst = *src;
+	dst->data = names;
+	dst->maxlen = maxlen;
+}
+
+__unsafe static __always_inline void
+__safec_sysinfo_kfree(char *__bidi_indexable _Owned __safec_nullable buf)
+{
+	kfree((const void *)buf);
+}
+#endif
 
 /* Expecting string like "xxx_sys_info=tasks,mem,timers,locks,ftrace,..." */
 unsigned long sys_info_parse_param(char *str)
 {
 	unsigned long si_bits = 0;
 #ifdef __SAFE_C__
-	const char *__bidi_indexable p;
+	const char *__bidi_indexable p = __safec_sysinfo_str(str);
 #else
 	const char *p = str;
 #endif
 	int i;
-
-#ifdef __SAFE_C__
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(const char *, str,
-						  strlen(__unsafe_forge_null_terminated(const char *, str)) + 1);
-	}
-#endif
 	while (*p) {
 		const char *end = p;
 		size_t tok_len;
@@ -110,8 +144,13 @@ static int sys_info_read_handler(const struct ctl_table *table,
 
 	for_each_set_bit(i, &si_bits, ARRAY_SIZE(si_names)) {
 		if (*si_names[i]) {
+#ifdef __SAFE_C__
+			len += __safec_sysinfo_append(names + len, maxlen - len,
+						      delim, si_names[i]);
+#else
 			len += scnprintf(names + len, maxlen - len,
 					 "%s%s", delim, si_names[i]);
+#endif
 			delim = ",";
 		}
 	}
@@ -128,6 +167,39 @@ int sysctl_sys_info_handler(const struct ctl_table *ro_table, int write,
 	unsigned int i;
 	size_t maxlen;
 
+#ifdef __SAFE_C__
+	{
+		unsigned long *__safec_nullable ptr = __safec_ro_table_ulong(ro_table);
+		int ret;
+
+		if (!ptr)
+			return -EINVAL;
+		si_bits_global = ptr;
+
+		maxlen = 0;
+		for (i = 0; i < ARRAY_SIZE(si_names); i++)
+			maxlen += strlen(si_names[i]) + 1;
+
+		{
+			char *__bidi_indexable _Owned __safec_nullable names =
+				kzalloc(maxlen, GFP_KERNEL);
+
+			if (!names)
+				return -ENOMEM;
+
+			__safec_set_ctl_table(&table, ro_table, names, maxlen);
+
+			if (write)
+				ret = sys_info_write_handler(&table, buffer, lenp, ppos,
+							     names, si_bits_global);
+			else
+				ret = sys_info_read_handler(&table, buffer, lenp, ppos,
+							    names, maxlen, si_bits_global);
+			__safec_sysinfo_kfree(names);
+			return ret;
+		}
+	}
+#else
 	if (!ro_table->data)
 		return -EINVAL;
 
@@ -154,6 +226,7 @@ int sysctl_sys_info_handler(const struct ctl_table *ro_table, int write,
 	else
 		return sys_info_read_handler(&table, buffer, lenp, ppos,
 					     names, maxlen, si_bits_global);
+#endif
 }
 
 static const struct ctl_table sys_info_sysctls[] = {

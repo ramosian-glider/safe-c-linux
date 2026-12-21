@@ -32,35 +32,8 @@
  */
 #define SHMEM_F_MAPPING_FROZEN	BIT(2)
 
-struct shmem_inode_info {
-	spinlock_t		lock;
-	unsigned int		seals;		/* shmem seals */
-	unsigned long		flags;
-	unsigned long		alloced;	/* data pages alloced to file */
-	unsigned long		swapped;	/* subtotal assigned to swap */
-	union {
-	    struct offset_ctx	dir_offsets;	/* stable directory offsets */
-	    struct {
-		struct list_head shrinklist;	/* shrinkable hpage inodes */
-		struct list_head swaplist;	/* chain of maybes on swap */
-	    };
-	};
-	struct timespec64	i_crtime;	/* file creation time */
-	struct shared_policy	policy;		/* NUMA memory alloc policy */
-	struct list_head        xattrs;		/* list of xattrs */
-	pgoff_t			fallocend;	/* highest fallocate endindex */
-	unsigned int		fsflags;	/* for FS_IOC_[SG]ETFLAGS */
-	atomic_t		stop_eviction;	/* hold when working on inode */
-#ifdef CONFIG_TMPFS_QUOTA
-	struct dquot __rcu	*i_dquot[MAXQUOTAS];
-#endif
-	struct inode		vfs_inode;
-
-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
-	struct obj_cgroup	*shrinklist_objcg;
-	int			shrinklist_nid;
-#endif
-};
+/* struct shmem_inode_info moved below under safe_c legacy mode. */
+struct shmem_inode_info;
 
 #define SHMEM_FL_USER_VISIBLE		(FS_FL_USER_VISIBLE | FS_CASEFOLD_FL)
 #define SHMEM_FL_USER_MODIFIABLE \
@@ -87,8 +60,8 @@ struct shmem_sb_info {
 	bool full_inums;	    /* If i_ino should be uint or ino_t */
 	bool noswap;		    /* ignores VM reclaim / swap requests */
 	ino_t next_ino;		    /* The next per-sb inode number to use */
-	ino_t __percpu *__safec_nullable ino_batch;  /* The next per-cpu inode number to use */
-	struct mempolicy *__safec_nullable mpol;     /* default memory policy for mappings */
+	ino_t __percpu *_Unchecked __safec_nullable ino_batch;  /* The next per-cpu inode number to use */
+	struct mempolicy *_Unchecked __safec_nullable mpol;     /* default memory policy for mappings */
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	struct list_lru shrinklist; /* List of shrinkable inodes */
 #endif
@@ -96,10 +69,7 @@ struct shmem_sb_info {
 	struct simple_xattr_cache xa_cache;
 };
 
-static inline struct shmem_inode_info *SHMEM_I(struct inode *inode)
-{
-	return container_of(inode, struct shmem_inode_info, vfs_inode);
-}
+/* SHMEM_I moved below under safe_c legacy mode. */
 
 /*
  * Functions in mm/shmem.c called directly from elsewhere:
@@ -190,8 +160,7 @@ enum sgp_type {
 	SGP_FALLOC,	/* like SGP_WRITE, but make existing page Uptodate */
 };
 
-int shmem_get_folio(struct inode *inode, pgoff_t index, loff_t write_end,
-		struct folio **foliop, enum sgp_type sgp);
+/* shmem_get_folio moved below under safe_c legacy mode. */
 struct folio *shmem_read_folio_gfp(struct address_space *mapping,
 		pgoff_t index, gfp_t gfp);
 
@@ -207,6 +176,64 @@ static inline struct page *shmem_read_mapping_page(
 	return shmem_read_mapping_page_gfp(mapping, index,
 					mapping_gfp_mask(mapping));
 }
+
+/* shmem_freeze and shmem_fallocend moved below under safe_c legacy mode. */
+
+extern bool shmem_charge(struct inode *inode, long pages);
+
+/*
+ * Used space is stored as unsigned 64-bit value in bytes but
+ * quota core supports only signed 64-bit values so use that
+ * as a limit
+ */
+#define SHMEM_QUOTA_MAX_SPC_LIMIT 0x7fffffffffffffffLL /* 2^63-1 */
+#define SHMEM_QUOTA_MAX_INO_LIMIT 0x7fffffffffffffffLL
+
+#ifdef CONFIG_TMPFS_QUOTA
+extern const struct dquot_operations shmem_quota_operations;
+extern struct quota_format_type shmem_quota_format;
+#endif /* CONFIG_TMPFS_QUOTA */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct shmem_inode_info {
+	spinlock_t		lock;
+	unsigned int		seals;		/* shmem seals */
+	unsigned long		flags;
+	unsigned long		alloced;	/* data pages alloced to file */
+	unsigned long		swapped;	/* subtotal assigned to swap */
+	union {
+	    struct offset_ctx	dir_offsets;	/* stable directory offsets */
+	    struct {
+		struct list_head shrinklist;	/* shrinkable hpage inodes */
+		struct list_head swaplist;	/* chain of maybes on swap */
+	    };
+	};
+	struct timespec64	i_crtime;	/* file creation time */
+	struct shared_policy	policy;		/* NUMA memory alloc policy */
+	struct list_head        xattrs;		/* list of xattrs */
+	pgoff_t			fallocend;	/* highest fallocate endindex */
+	unsigned int		fsflags;	/* for FS_IOC_[SG]ETFLAGS */
+	atomic_t		stop_eviction;	/* hold when working on inode */
+#ifdef CONFIG_TMPFS_QUOTA
+	struct dquot __rcu	*i_dquot[MAXQUOTAS];
+#endif
+	struct inode		vfs_inode;
+
+#ifdef CONFIG_TRANSPARENT_HUGEPAGE
+	struct obj_cgroup	*shrinklist_objcg;
+	int			shrinklist_nid;
+#endif
+};
+
+static inline struct shmem_inode_info *SHMEM_I(struct inode *inode)
+{
+	return container_of(inode, struct shmem_inode_info, vfs_inode);
+}
+
+int shmem_get_folio(struct inode *inode, pgoff_t index, loff_t write_end,
+		struct folio **foliop, enum sgp_type sgp);
 
 /* Must be called with inode lock taken exclusive. */
 static inline void shmem_freeze(struct inode *inode, bool freeze)
@@ -228,20 +255,5 @@ static inline pgoff_t shmem_fallocend(struct inode *inode, pgoff_t eof)
 {
 	return max(eof, SHMEM_I(inode)->fallocend);
 }
-
-extern bool shmem_charge(struct inode *inode, long pages);
-
-/*
- * Used space is stored as unsigned 64-bit value in bytes but
- * quota core supports only signed 64-bit values so use that
- * as a limit
- */
-#define SHMEM_QUOTA_MAX_SPC_LIMIT 0x7fffffffffffffffLL /* 2^63-1 */
-#define SHMEM_QUOTA_MAX_INO_LIMIT 0x7fffffffffffffffLL
-
-#ifdef CONFIG_TMPFS_QUOTA
-extern const struct dquot_operations shmem_quota_operations;
-extern struct quota_format_type shmem_quota_format;
-#endif /* CONFIG_TMPFS_QUOTA */
 
 #endif

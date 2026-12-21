@@ -113,11 +113,31 @@ int simple_xattr_add_limited(struct simple_xattr_cache *cache,
 
 void simple_xattr_cache_cleanup(struct simple_xattr_cache *cache);
 
+#ifdef __SAFE_C__
+#define __XATTR_DEFINE_CLASS(_name, _type, _exit, _init, _init_args...)	\
+typedef _type class_##_name##_t;					\
+typedef _type lock_##_name##_t;						\
+__unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
+	__no_context_analysis						\
+{ _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
+static __always_inline _type class_##_name##_constructor(_init_args)	\
+	__no_context_analysis						\
+{ _type t = _init; return t; }
+
+__XATTR_DEFINE_CLASS(simple_xattr,
+		     struct simple_xattr *,
+		     if (!IS_ERR_OR_NULL(_T)) simple_xattr_free(_T),
+		     simple_xattr_alloc(value, size),
+		     const void *value, size_t size)
+
+#undef __XATTR_DEFINE_CLASS
+#else
 DEFINE_CLASS(simple_xattr,
 	     struct simple_xattr *,
 	     if (!IS_ERR_OR_NULL(_T)) simple_xattr_free(_T),
 	     simple_xattr_alloc(value, size),
 	     const void *value, size_t size)
+#endif
 
 #ifdef __SAFE_C__
 #pragma clang safe_c legacy

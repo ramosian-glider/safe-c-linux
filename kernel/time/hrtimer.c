@@ -106,7 +106,11 @@ static ktime_t __hrtimer_cb_get_time(clockid_t clock_id);
 
 DEFINE_PER_CPU(struct hrtimer_cpu_base, hrtimer_bases) =
 {
+#ifdef __SAFE_C__
+	.lock = __RAW_SPIN_LOCK_INITIALIZER(hrtimer_bases.lock),
+#else
 	.lock = __RAW_SPIN_LOCK_UNLOCKED(hrtimer_bases.lock),
+#endif
 	.clock_base = {
 		BASE_INIT(HRTIMER_BASE_MONOTONIC,	CLOCK_MONOTONIC),
 		BASE_INIT(HRTIMER_BASE_REALTIME,	CLOCK_REALTIME),
@@ -117,7 +121,11 @@ DEFINE_PER_CPU(struct hrtimer_cpu_base, hrtimer_bases) =
 		BASE_INIT(HRTIMER_BASE_BOOTTIME_SOFT,	CLOCK_BOOTTIME),
 		BASE_INIT(HRTIMER_BASE_TAI_SOFT,	CLOCK_TAI),
 	},
+#ifdef __SAFE_C__
+	.csd = { .func = retrigger_next_event, .info = NULL, },
+#else
 	.csd = CSD_INIT(retrigger_next_event, NULL)
+#endif
 };
 
 static inline bool hrtimer_base_is_online(struct hrtimer_cpu_base *base)
@@ -319,9 +327,17 @@ static inline struct hrtimer_clock_base *lock_hrtimer_base(const struct hrtimer 
 							   unsigned long *flags)
 	__acquires(&timer->base->cpu_base->lock)
 {
-	struct hrtimer_clock_base *base = timer->base;
+	struct hrtimer_clock_base *base;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		base = timer->base;
+		raw_spin_lock_irqsave(&base->cpu_base->lock, *flags);
+	}
+#else
+	base = timer->base;
 	raw_spin_lock_irqsave(&base->cpu_base->lock, *flags);
+#endif
 	return base;
 }
 
@@ -577,6 +593,9 @@ static ktime_t hrtimer_bases_next_event_without(struct hrtimer_cpu_base *cpu_bas
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static __always_inline struct hrtimer *clock_base_next_timer(struct hrtimer_clock_base *base)
 {
 	struct timerqueue_linked_node *next = timerqueue_linked_first(&base->active);
@@ -585,9 +604,13 @@ static __always_inline struct hrtimer *clock_base_next_timer(struct hrtimer_cloc
 }
 
 /* Find the base with the earliest expiry */
-static void hrtimer_bases_first(struct hrtimer_cpu_base *cpu_base,unsigned int active,
-				ktime_t *expires_next,
-				struct hrtimer *__single __safec_nullable *next_timer)
+#ifdef __SAFE_C__
+__unsafe
+#endif
+static struct hrtimer *__safec_nullable
+hrtimer_bases_first(struct hrtimer_cpu_base *cpu_base, unsigned int active,
+		    ktime_t *expires_next,
+		    struct hrtimer *__single __safec_nullable cur)
 {
 	struct hrtimer_clock_base *base;
 	ktime_t expires;
@@ -596,9 +619,10 @@ static void hrtimer_bases_first(struct hrtimer_cpu_base *cpu_base,unsigned int a
 		expires = ktime_sub(base->expires_next, base->offset);
 		if (expires < *expires_next) {
 			*expires_next = expires;
-			*next_timer = clock_base_next_timer(base);
+			cur = clock_base_next_timer(base);
 		}
 	}
+	return cur;
 }
 
 /*
@@ -621,8 +645,40 @@ static void hrtimer_bases_first(struct hrtimer_cpu_base *cpu_base,unsigned int a
  *  - HRTIMER_ACTIVE_SOFT, or
  *  - HRTIMER_ACTIVE_HARD.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline ktime_t
+__safec_pick_next_event(struct hrtimer_cpu_base *cpu_base, unsigned int active_mask)
+{
+	struct hrtimer *__single __safec_nullable next_timer = NULL;
+	ktime_t expires_next = KTIME_MAX;
+	unsigned int active;
+
+	if (!cpu_base->softirq_activated && (active_mask & HRTIMER_ACTIVE_SOFT)) {
+		active = cpu_base->active_bases & HRTIMER_ACTIVE_SOFT;
+		if (active)
+			next_timer = hrtimer_bases_first(cpu_base, active, &expires_next, next_timer);
+		cpu_base->softirq_next_timer = next_timer;
+	}
+
+	if (active_mask & HRTIMER_ACTIVE_HARD) {
+		active = cpu_base->active_bases & HRTIMER_ACTIVE_HARD;
+		if (active)
+			next_timer = hrtimer_bases_first(cpu_base, active, &expires_next, next_timer);
+		cpu_base->next_timer = next_timer;
+	}
+	return expires_next;
+}
+#endif
+
 static ktime_t __hrtimer_get_next_event(struct hrtimer_cpu_base *cpu_base, unsigned int active_mask)
 {
+#ifdef __SAFE_C__
+	ktime_t expires_next;
+
+	lockdep_assert_held(&cpu_base->lock);
+	expires_next = __safec_pick_next_event(cpu_base, active_mask);
+	return max(expires_next, 0);
+#else
 	struct hrtimer *__single __safec_nullable next_timer = NULL;
 	ktime_t expires_next = KTIME_MAX;
 	unsigned int active;
@@ -632,17 +688,18 @@ static ktime_t __hrtimer_get_next_event(struct hrtimer_cpu_base *cpu_base, unsig
 	if (!cpu_base->softirq_activated && (active_mask & HRTIMER_ACTIVE_SOFT)) {
 		active = cpu_base->active_bases & HRTIMER_ACTIVE_SOFT;
 		if (active)
-			hrtimer_bases_first(cpu_base, active, &expires_next, &next_timer);
+			next_timer = hrtimer_bases_first(cpu_base, active, &expires_next, next_timer);
 		cpu_base->softirq_next_timer = next_timer;
 	}
 
 	if (active_mask & HRTIMER_ACTIVE_HARD) {
 		active = cpu_base->active_bases & HRTIMER_ACTIVE_HARD;
 		if (active)
-			hrtimer_bases_first(cpu_base, active, &expires_next, &next_timer);
+			next_timer = hrtimer_bases_first(cpu_base, active, &expires_next, next_timer);
 		cpu_base->next_timer = next_timer;
 	}
 	return max(expires_next, 0);
+#endif
 }
 
 static ktime_t hrtimer_update_next_event(struct hrtimer_cpu_base *cpu_base)
@@ -810,8 +867,63 @@ static inline void hrtimer_switch_to_hres(void) { }
  * are optimized out it vanishes as well, i.e. no need for lots of
  * #ifdeffery.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_retrigger_next_event(void)
+{
+	struct hrtimer_cpu_base *base = this_cpu_ptr(&hrtimer_bases);
+
+	raw_spin_lock(&base->lock);
+	hrtimer_update_base(base);
+	if (hrtimer_hres_active(base))
+		hrtimer_force_reprogram(base, /* skip_equal */ false);
+	else
+		hrtimer_update_next_event(base);
+	raw_spin_unlock(&base->lock);
+}
+
+__unsafe static __always_inline void
+__safec_hrtimer_reprogram_on_cpu(struct hrtimer *timer,
+				 ktime_t expires, bool reprogram)
+{
+	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
+	struct hrtimer_clock_base *base = timer->base;
+	struct hrtimer_cpu_base *timer_cpu_base = base->cpu_base;
+
+	expires = ktime_sub(expires, base->offset);
+	/*
+	 * CLOCK_REALTIME timer might be requested with an absolute
+	 * expiry time which is less than base->offset. Set it to 0.
+	 */
+	if (expires < 0)
+		expires = 0;
+
+	if (timer->is_soft) {
+		if (timer_cpu_base->softirq_activated)
+			return;
+		if (!ktime_before(expires, timer_cpu_base->softirq_expires_next))
+			return;
+		timer_cpu_base->softirq_next_timer = timer;
+		timer_cpu_base->softirq_expires_next = expires;
+		if (!ktime_before(expires, timer_cpu_base->expires_next) || !reprogram)
+			return;
+	}
+
+	if (timer_cpu_base != cpu_base)
+		return;
+	if (expires >= cpu_base->expires_next)
+		return;
+	if (cpu_base->deferred_rearm)
+		return;
+	cpu_base->next_timer = timer;
+	__hrtimer_reprogram(cpu_base, expires);
+}
+#endif
+
 static void retrigger_next_event(void *__safec_nullable arg)
 {
+#ifdef __SAFE_C__
+	__safec_retrigger_next_event();
+#else
 	struct hrtimer_cpu_base *base = this_cpu_ptr(&hrtimer_bases);
 
 	/*
@@ -837,6 +949,7 @@ static void retrigger_next_event(void *__safec_nullable arg)
 		hrtimer_force_reprogram(base, /* skip_equal */ false);
 	else
 		hrtimer_update_next_event(base);
+#endif
 }
 
 /*
@@ -848,6 +961,13 @@ static void retrigger_next_event(void *__safec_nullable arg)
  */
 static void hrtimer_reprogram(struct hrtimer *timer, bool reprogram)
 {
+#ifdef __SAFE_C__
+	ktime_t expires = hrtimer_get_expires(timer);
+
+	WARN_ON_ONCE(expires < 0);
+
+	__safec_hrtimer_reprogram_on_cpu(timer, expires, reprogram);
+#else
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 	struct hrtimer_clock_base *base = timer->base;
 	ktime_t expires = hrtimer_get_expires(timer);
@@ -902,6 +1022,7 @@ static void hrtimer_reprogram(struct hrtimer *timer, bool reprogram)
 	cpu_base->next_timer = timer;
 
 	__hrtimer_reprogram(cpu_base, expires);
+#endif
 }
 
 static bool update_needs_ipi(struct hrtimer_cpu_base *cpu_base, unsigned int active)
@@ -977,6 +1098,33 @@ static bool update_needs_ipi(struct hrtimer_cpu_base *cpu_base, unsigned int act
  * in the tick, which obviously might be stopped, so this has to bring out
  * the remote CPU which might sleep in idle to get this sorted.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_check_cpu_ipi(int cpu, u64 bases, struct cpumask *mask)
+{
+	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&cpu_base->lock, flags);
+	if (update_needs_ipi(cpu_base, bases))
+		cpumask_set_cpu(cpu, mask);
+	raw_spin_unlock_irqrestore(&cpu_base->lock, flags);
+}
+
+__unsafe static __always_inline void
+__safec_smp_call_many(struct cpumask *mask)
+{
+	preempt_disable();
+	smp_call_function_many(mask, retrigger_next_event, NULL, 1);
+	preempt_enable();
+}
+#endif
+
+/*
+ * Clock realtime was set
+ *
+ * The regular ticks and timers are notified via clock_was_set_work()
+ */
 void clock_was_set(unsigned int bases)
 {
 	cpumask_var_t mask;
@@ -990,6 +1138,17 @@ void clock_was_set(unsigned int bases)
 	}
 
 	/* Avoid interrupting CPUs if possible */
+#ifdef __SAFE_C__
+	cpus_read_lock();
+	{
+		int cpu;
+
+		for_each_online_cpu(cpu)
+			__safec_check_cpu_ipi(cpu, bases, mask);
+		__safec_smp_call_many(mask);
+	}
+	cpus_read_unlock();
+#else
 	scoped_guard(cpus_read_lock) {
 		int cpu;
 
@@ -1003,6 +1162,7 @@ void clock_was_set(unsigned int bases)
 		scoped_guard(preempt)
 			smp_call_function_many(mask, retrigger_next_event, NULL, 1);
 	}
+#endif
 	free_cpumask_var(mask);
 
 out_timerfd:
@@ -1014,7 +1174,7 @@ static void clock_was_set_work(struct work_struct *work)
 	clock_was_set(CLOCK_SET_WALL);
 }
 
-static DECLARE_WORK(hrtimer_work, clock_was_set_work);
+__unsafe static DECLARE_WORK(hrtimer_work, clock_was_set_work);
 
 /*
  * Called from timekeeping code to reprogram the hrtimer interrupt device
@@ -1041,7 +1201,13 @@ void hrtimers_resume_local(void)
 static inline void unlock_hrtimer_base(const struct hrtimer *timer, unsigned long *flags)
 	__releases(&timer->base->cpu_base->lock)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		raw_spin_unlock_irqrestore(&timer->base->cpu_base->lock, *flags);
+	}
+#else
 	raw_spin_unlock_irqrestore(&timer->base->cpu_base->lock, *flags);
+#endif
 }
 
 /**
@@ -1122,6 +1288,13 @@ u64 hrtimer_forward(struct hrtimer *timer, ktime_t now, ktime_t interval)
 }
 EXPORT_SYMBOL_GPL(hrtimer_forward);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_set_base_active_bit(struct hrtimer_clock_base *base)
+{
+	base->cpu_base->active_bases |= 1 << base->index;
+}
+#endif
+
 /*
  * enqueue_hrtimer - internal function to (re)start a timer
  *
@@ -1136,9 +1309,16 @@ static bool enqueue_hrtimer(struct hrtimer *timer, struct hrtimer_clock_base *ba
 	lockdep_assert_held(&base->cpu_base->lock);
 
 	debug_activate(timer, mode, was_armed);
+#ifdef __SAFE_C__
+	__unsafe {
+		WARN_ON_ONCE(!base->cpu_base->online);
+	}
+	__safec_set_base_active_bit(base);
+#else
 	WARN_ON_ONCE(!base->cpu_base->online);
 
 	base->cpu_base->active_bases |= 1 << base->index;
+#endif
 
 	/* Pairs with the lockless read in hrtimer_is_queued() */
 	WRITE_ONCE(timer->is_queued, HRTIMER_STATE_ENQUEUED);
@@ -1165,9 +1345,75 @@ static inline void base_update_next_timer(struct hrtimer_clock_base *base)
  * reprogram to zero. This is useful, when the context does a reprogramming
  * anyway (e.g. timer interrupt)
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_remove_hrtimer_finish(struct hrtimer *timer, struct hrtimer_clock_base *base,
+			      bool newstate)
+{
+	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
+	bool was_first;
+
+	lockdep_assert_held(&cpu_base->lock);
+
+	if (!timer->is_queued)
+		return;
+
+	WRITE_ONCE(timer->is_queued, newstate);
+
+	was_first = !timerqueue_linked_prev(&timer->node);
+
+	if (!timerqueue_linked_del(&base->active, &timer->node))
+		cpu_base->active_bases &= ~(1 << base->index);
+
+	if (!was_first)
+		return;
+
+	base_update_next_timer(base);
+}
+
+__unsafe static __always_inline void
+__safec_remove_hrtimer_reprogram(struct hrtimer *timer, struct hrtimer_clock_base *base,
+				 bool newstate, bool reprogram)
+{
+	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
+	bool was_first;
+
+	lockdep_assert_held(&cpu_base->lock);
+
+	if (!timer->is_queued)
+		return;
+
+	WRITE_ONCE(timer->is_queued, newstate);
+
+	was_first = !timerqueue_linked_prev(&timer->node);
+
+	if (!timerqueue_linked_del(&base->active, &timer->node))
+		cpu_base->active_bases &= ~(1 << base->index);
+
+	if (!was_first)
+		return;
+
+	base_update_next_timer(base);
+
+	if (!reprogram || timer != cpu_base->next_timer || timer->is_lazy)
+		return;
+
+	if (cpu_base->deferred_rearm)
+		cpu_base->deferred_needs_update = true;
+	else
+		hrtimer_force_reprogram(cpu_base, /* skip_equal */ true);
+}
+#endif
+
 static void __remove_hrtimer(struct hrtimer *timer, struct hrtimer_clock_base *base,
 			     bool newstate, bool reprogram)
 {
+#ifdef __SAFE_C__
+	if (!reprogram)
+		__safec_remove_hrtimer_finish(timer, base, newstate);
+	else
+		__safec_remove_hrtimer_reprogram(timer, base, newstate, reprogram);
+#else
 	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
 	bool was_first;
 
@@ -1206,7 +1452,16 @@ static void __remove_hrtimer(struct hrtimer *timer, struct hrtimer_clock_base *b
 		cpu_base->deferred_needs_update = true;
 	else
 		hrtimer_force_reprogram(cpu_base, /* skip_equal */ true);
+#endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_is_local_base(const struct hrtimer_clock_base *base)
+{
+	return base->cpu_base == this_cpu_ptr(&hrtimer_bases);
+}
+#endif
 
 static inline bool remove_hrtimer(struct hrtimer *timer, struct hrtimer_clock_base *base,
 				  bool newstate)
@@ -1226,7 +1481,11 @@ static inline bool remove_hrtimer(struct hrtimer *timer, struct hrtimer_clock_ba
 		 * reprogramming happens in the interrupt handler. This is a
 		 * rare case and less expensive than a smp call.
 		 */
+#ifdef __SAFE_C__
+		reprogram = __safec_is_local_base(base);
+#else
 		reprogram = base->cpu_base == this_cpu_ptr(&hrtimer_bases);
+#endif
 
 		__remove_hrtimer(timer, base, newstate, reprogram);
 		return true;
@@ -1245,11 +1504,13 @@ static inline bool
 hrtimer_can_update_in_place(struct hrtimer *timer, struct hrtimer_clock_base *base, ktime_t expires)
 {
 	struct timerqueue_linked_node *next = timerqueue_linked_next(&timer->node);
-	struct timerqueue_linked_node *prev = timerqueue_linked_prev(&timer->node);
+	struct timerqueue_linked_node *prev;
 
 	/* If the new expiry goes behind the next timer, requeue is required */
 	if (next && expires > next->expires)
 		return false;
+
+	prev = timerqueue_linked_prev(&timer->node);
 
 	/* If this is the first timer, update in place */
 	if (!prev)
@@ -1293,7 +1554,11 @@ remove_and_enqueue_same_base(struct hrtimer *timer, struct hrtimer_clock_base *b
 	}
 
 	debug_activate(timer, mode, timer->is_queued);
+#ifdef __SAFE_C__
+	__safec_set_base_active_bit(base);
+#else
 	base->cpu_base->active_bases |= 1 << base->index;
+#endif
 
 	/* Pairs with the lockless read in hrtimer_is_queued() */
 	WRITE_ONCE(timer->is_queued, HRTIMER_STATE_ENQUEUED);
@@ -1342,8 +1607,15 @@ static void hrtimer_update_softirq_timer(struct hrtimer_cpu_base *cpu_base, bool
 	 * cpu_base->next_timer is recomputed by __hrtimer_get_next_event()
 	 * cpu_base->expires_next is only set by hrtimer_reprogram()
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		if (cpu_base->softirq_next_timer)
+			hrtimer_reprogram(cpu_base->softirq_next_timer, reprogram);
+	}
+#else
 	if (cpu_base->softirq_next_timer)
 		hrtimer_reprogram(cpu_base->softirq_next_timer, reprogram);
+#endif
 }
 
 #if defined(CONFIG_SMP) && defined(CONFIG_NO_HZ_COMMON)
@@ -1383,8 +1655,15 @@ static inline bool hrtimer_keep_base(struct hrtimer *timer, bool is_local, bool 
 				     bool is_pinned)
 {
 	/* If the timer is running the callback it has to stay on its CPU base. */
+#ifdef __SAFE_C__
+	__unsafe {
+		if (unlikely(timer->base->running == timer))
+			return true;
+	}
+#else
 	if (unlikely(timer->base->running == timer))
 		return true;
+#endif
 
 	return hrtimer_prefer_local(is_local, is_first, is_pinned);
 }
@@ -1395,9 +1674,70 @@ enum {
 	HRTIMER_REPROGRAM_FORCE,
 };
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 delta_ns,
+		       const enum hrtimer_mode mode, struct hrtimer_clock_base *base)
+{
+	struct hrtimer_cpu_base *this_cpu_base = this_cpu_ptr(&hrtimer_bases);
+	bool is_pinned, first, was_first, keep_base = false;
+	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
+
+	was_first = cpu_base->next_timer == timer;
+	is_pinned = !!(mode & HRTIMER_MODE_PINNED);
+
+	if (likely(this_cpu_base->online)) {
+		bool is_local = cpu_base == this_cpu_base;
+
+		keep_base = hrtimer_keep_base(timer, is_local, was_first, is_pinned);
+	}
+
+	if (mode & HRTIMER_MODE_REL)
+		tim = ktime_add_safe(tim, __hrtimer_cb_get_time(base->clockid));
+	tim = hrtimer_update_lowres(timer, tim, mode);
+
+	if (likely(keep_base)) {
+		first = remove_and_enqueue_same_base(timer, base, mode, tim, delta_ns);
+	} else {
+		bool was_armed = remove_hrtimer(timer, base, HRTIMER_STATE_ENQUEUED);
+
+		hrtimer_set_expires_range_ns(timer, tim, delta_ns);
+
+		base = switch_hrtimer_base(timer, base, is_pinned);
+		cpu_base = base->cpu_base;
+
+		first = enqueue_hrtimer(timer, base, mode, was_armed);
+	}
+
+	if (cpu_base->deferred_rearm) {
+		cpu_base->deferred_needs_update = true;
+		return HRTIMER_REPROGRAM_NONE;
+	}
+
+	if (!was_first || cpu_base != this_cpu_base) {
+		if (likely(hrtimer_base_is_online(this_cpu_base)))
+			return first ? HRTIMER_REPROGRAM : HRTIMER_REPROGRAM_NONE;
+
+		if (first)
+			smp_call_function_single_async(cpu_base->cpu, &cpu_base->csd);
+		return HRTIMER_REPROGRAM_NONE;
+	}
+
+	if (timer->is_lazy) {
+		if (cpu_base->expires_next <= hrtimer_get_expires(timer))
+			return HRTIMER_REPROGRAM_NONE;
+	}
+
+	return HRTIMER_REPROGRAM_FORCE;
+}
+#endif
+
 static int __hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 delta_ns,
 				    const enum hrtimer_mode mode, struct hrtimer_clock_base *base)
 {
+#ifdef __SAFE_C__
+	return __safec_start_range_ns(timer, tim, delta_ns, mode, base);
+#else
 	struct hrtimer_cpu_base *this_cpu_base = this_cpu_ptr(&hrtimer_bases);
 	bool is_pinned, first, was_first, keep_base = false;
 	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
@@ -1499,6 +1839,7 @@ static int __hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 delt
 	 * timer.
 	 */
 	return HRTIMER_REPROGRAM_FORCE;
+#endif
 }
 
 static int hrtimer_start_range_ns_common(struct hrtimer *timer, ktime_t tim,
@@ -1530,13 +1871,34 @@ static int hrtimer_start_range_ns_common(struct hrtimer *timer, ktime_t tim,
 void hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 delta_ns,
 			    const enum hrtimer_mode mode)
 {
-	struct hrtimer_clock_base *base;
+	struct hrtimer_clock_base *__maybe_unused base;
 	unsigned long flags;
 
 	debug_hrtimer_assert_init(timer);
 
 	base = lock_hrtimer_base(timer, &flags);
 
+#ifdef __SAFE_C__
+	{
+		int sw;
+
+		__unsafe {
+			sw = hrtimer_start_range_ns_common(timer, tim, delta_ns, mode, timer->base);
+		}
+		switch (sw) {
+		case HRTIMER_REPROGRAM:
+			hrtimer_reprogram(timer, true);
+			break;
+		case HRTIMER_REPROGRAM_FORCE:
+			__unsafe {
+				hrtimer_force_reprogram(timer->base->cpu_base, 1);
+			}
+			break;
+		case HRTIMER_REPROGRAM_NONE:
+			break;
+		}
+	}
+#else
 	switch (hrtimer_start_range_ns_common(timer, tim, delta_ns, mode, base)) {
 	case HRTIMER_REPROGRAM:
 		hrtimer_reprogram(timer, true);
@@ -1547,6 +1909,7 @@ void hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 delta_ns,
 	case HRTIMER_REPROGRAM_NONE:
 		break;
 	}
+#endif
 
 	unlock_hrtimer_base(timer, &flags);
 }
@@ -1554,6 +1917,26 @@ EXPORT_SYMBOL_GPL(hrtimer_start_range_ns);
 
 static inline bool hrtimer_check_user_timer(struct hrtimer *timer)
 {
+#ifdef __SAFE_C__
+	ktime_t expires;
+	bool expired;
+
+	expires = hrtimer_get_softexpires(timer);
+	__unsafe {
+		struct hrtimer_cpu_base *cpu_base = timer->base->cpu_base;
+
+		expires = ktime_sub(expires, timer->base->offset);
+		if (expires >= cpu_base->expires_next)
+			return true;
+		expired = expires <= ktime_get();
+		if (expired) {
+			debug_hrtimer_deactivate(timer);
+			__remove_hrtimer(timer, timer->base, HRTIMER_STATE_INACTIVE, false);
+			trace_hrtimer_start_expired(timer);
+		}
+	}
+	return !expired;
+#else
 	struct hrtimer_cpu_base *cpu_base = timer->base->cpu_base;
 	ktime_t expires;
 
@@ -1583,6 +1966,7 @@ static inline bool hrtimer_check_user_timer(struct hrtimer *timer)
 	__remove_hrtimer(timer, timer->base, HRTIMER_STATE_INACTIVE, false);
 	trace_hrtimer_start_expired(timer);
 	return false;
+#endif
 }
 
 /**
@@ -1603,7 +1987,7 @@ static inline bool hrtimer_check_user_timer(struct hrtimer *timer)
 bool hrtimer_start_range_ns_user(struct hrtimer *timer, ktime_t tim,
 				 u64 delta_ns, const enum hrtimer_mode mode)
 {
-	struct hrtimer_clock_base *base;
+	struct hrtimer_clock_base *__maybe_unused base;
 	unsigned long flags;
 	bool ret = true;
 
@@ -1611,6 +1995,30 @@ bool hrtimer_start_range_ns_user(struct hrtimer *timer, ktime_t tim,
 
 	base = lock_hrtimer_base(timer, &flags);
 
+#ifdef __SAFE_C__
+	{
+		int sw;
+
+		__unsafe {
+			sw = hrtimer_start_range_ns_common(timer, tim, delta_ns, mode, timer->base);
+		}
+		switch (sw) {
+		case HRTIMER_REPROGRAM:
+			ret = hrtimer_check_user_timer(timer);
+			if (ret)
+				hrtimer_reprogram(timer, true);
+			break;
+		case HRTIMER_REPROGRAM_FORCE:
+			ret = hrtimer_check_user_timer(timer);
+			__unsafe {
+				hrtimer_force_reprogram(timer->base->cpu_base, 1);
+			}
+			break;
+		case HRTIMER_REPROGRAM_NONE:
+			break;
+		}
+	}
+#else
 	switch (hrtimer_start_range_ns_common(timer, tim, delta_ns, mode, base)) {
 	case HRTIMER_REPROGRAM:
 		ret = hrtimer_check_user_timer(timer);
@@ -1628,6 +2036,7 @@ bool hrtimer_start_range_ns_user(struct hrtimer *timer, ktime_t tim,
 	case HRTIMER_REPROGRAM_NONE:
 		break;
 	}
+#endif
 
 	unlock_hrtimer_base(timer, &flags);
 	return ret;
@@ -1647,7 +2056,7 @@ EXPORT_SYMBOL_GPL(hrtimer_start_range_ns_user);
  */
 int hrtimer_try_to_cancel(struct hrtimer *timer)
 {
-	struct hrtimer_clock_base *base;
+	struct hrtimer_clock_base *__maybe_unused base;
 	unsigned long flags;
 	int ret = -1;
 
@@ -1662,11 +2071,21 @@ int hrtimer_try_to_cancel(struct hrtimer *timer)
 
 	base = lock_hrtimer_base(timer, &flags);
 
+#ifdef __SAFE_C__
+	if (!hrtimer_callback_running(timer)) {
+		__unsafe {
+			ret = remove_hrtimer(timer, timer->base, HRTIMER_STATE_INACTIVE);
+		}
+		if (ret)
+			trace_hrtimer_cancel(timer);
+	}
+#else
 	if (!hrtimer_callback_running(timer)) {
 		ret = remove_hrtimer(timer, base, HRTIMER_STATE_INACTIVE);
 		if (ret)
 			trace_hrtimer_cancel(timer);
 	}
+#endif
 
 	unlock_hrtimer_base(timer, &flags);
 
@@ -1902,9 +2321,35 @@ static ktime_t __hrtimer_cb_get_time(clockid_t clock_id)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_setup_timer_base(struct hrtimer *timer, int base)
+{
+	struct hrtimer_cpu_base *cpu_base = raw_cpu_ptr(&hrtimer_bases);
+
+	timer->base = &cpu_base->clock_base[base];
+}
+
+__unsafe static __always_inline void
+__safec_zero_hrtimer(struct hrtimer *timer)
+{
+	memset(__unsafe_forge_bidi_indexable(void *, timer, sizeof(struct hrtimer)), 0,
+	       sizeof(struct hrtimer));
+}
+#endif
+
 ktime_t hrtimer_cb_get_time(const struct hrtimer *timer)
 {
+#ifdef __SAFE_C__
+	clockid_t clockid;
+
+	__unsafe {
+		clockid = timer->base->clockid;
+	}
+	return __hrtimer_cb_get_time(clockid);
+#else
 	return __hrtimer_cb_get_time(timer->base->clockid);
+#endif
 }
 EXPORT_SYMBOL_GPL(hrtimer_cb_get_time);
 
@@ -1912,7 +2357,9 @@ static void __hrtimer_setup(struct hrtimer *timer, enum hrtimer_restart (*fn)(st
 			    clockid_t clock_id, enum hrtimer_mode mode)
 {
 	bool softtimer = !!(mode & HRTIMER_MODE_SOFT);
+#ifndef __SAFE_C__
 	struct hrtimer_cpu_base *cpu_base;
+#endif
 	int base;
 
 	/*
@@ -1924,9 +2371,13 @@ static void __hrtimer_setup(struct hrtimer *timer, enum hrtimer_restart (*fn)(st
 	if (IS_ENABLED(CONFIG_PREEMPT_RT) && !(mode & HRTIMER_MODE_HARD))
 		softtimer = true;
 
+#ifdef __SAFE_C__
+	__safec_zero_hrtimer(timer);
+#else
 	memset(timer, 0, sizeof(struct hrtimer));
 
 	cpu_base = raw_cpu_ptr(&hrtimer_bases);
+#endif
 
 	/*
 	 * POSIX magic: Relative CLOCK_REALTIME timers are not affected by
@@ -1941,7 +2392,11 @@ static void __hrtimer_setup(struct hrtimer *timer, enum hrtimer_restart (*fn)(st
 	timer->is_soft = softtimer;
 	timer->is_hard = !!(mode & HRTIMER_MODE_HARD);
 	timer->is_lazy = !!(mode & HRTIMER_MODE_LAZY_REARM);
+#ifdef __SAFE_C__
+	__safec_setup_timer_base(timer, base);
+#else
 	timer->base = &cpu_base->clock_base[base];
+#endif
 	timerqueue_linked_init(&timer->node);
 
 	if (WARN_ON_ONCE(!fn))
@@ -2001,7 +2456,9 @@ EXPORT_SYMBOL_GPL(hrtimer_setup_on_stack);
  *
  * It is important for this function to not return a false negative.
  */
-bool hrtimer_active(const struct hrtimer *timer)
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_hrtimer_active(const struct hrtimer *timer)
 {
 	struct hrtimer_clock_base *base;
 	unsigned int seq;
@@ -2016,6 +2473,28 @@ bool hrtimer_active(const struct hrtimer *timer)
 	} while (read_seqcount_retry(&base->seq, seq) || base != READ_ONCE(timer->base));
 
 	return false;
+}
+#endif
+
+bool hrtimer_active(const struct hrtimer *timer)
+{
+#ifdef __SAFE_C__
+	return __safec_hrtimer_active(timer);
+#else
+	struct hrtimer_clock_base *base;
+	unsigned int seq;
+
+	do {
+		base = READ_ONCE(timer->base);
+		seq = raw_read_seqcount_begin(&base->seq);
+
+		if (timer->is_queued || READ_ONCE(base->running) == timer)
+			return true;
+
+	} while (read_seqcount_retry(&base->seq, seq) || base != READ_ONCE(timer->base));
+
+	return false;
+#endif
 }
 EXPORT_SYMBOL_GPL(hrtimer_active);
 
@@ -2036,6 +2515,15 @@ EXPORT_SYMBOL_GPL(hrtimer_active);
  * a false negative if the read side got smeared over multiple consecutive
  * __run_hrtimer() invocations.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_base_set_running(struct hrtimer_clock_base *base,
+			 struct hrtimer *__safec_nullable timer)
+{
+	WRITE_ONCE(base->running, timer);
+}
+#endif
+
 static void __run_hrtimer(struct hrtimer_cpu_base *cpu_base, struct hrtimer_clock_base *base,
 			  struct hrtimer *timer, ktime_t now, unsigned long flags)
 	__must_hold(&cpu_base->lock)
@@ -2047,7 +2535,11 @@ static void __run_hrtimer(struct hrtimer_cpu_base *cpu_base, struct hrtimer_cloc
 	lockdep_assert_held(&cpu_base->lock);
 
 	debug_hrtimer_deactivate(timer);
+#ifdef __SAFE_C__
+	__safec_base_set_running(base, timer);
+#else
 	WRITE_ONCE(base->running, timer);
+#endif
 
 	/*
 	 * Separate the ->running assignment from the ->is_queued assignment.
@@ -2106,12 +2598,43 @@ static void __run_hrtimer(struct hrtimer_cpu_base *cpu_base, struct hrtimer_cloc
 	raw_write_seqcount_barrier(&base->seq);
 
 	WARN_ON_ONCE(base->running != timer);
+#ifdef __SAFE_C__
+	__safec_base_set_running(base, NULL);
+#else
 	WRITE_ONCE(base->running, NULL);
+#endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_run_queues_active(struct hrtimer_cpu_base *cpu_base, ktime_t now,
+			  unsigned long flags, unsigned int active_mask)
+{
+	unsigned int active = cpu_base->active_bases & active_mask;
+	struct hrtimer_clock_base *base;
+
+	for_each_active_base(base, cpu_base, active) {
+		ktime_t basenow = ktime_add(now, base->offset);
+		struct hrtimer *timer;
+
+		while ((timer = clock_base_next_timer(base))) {
+			if (basenow < hrtimer_get_softexpires(timer))
+				break;
+
+			__run_hrtimer(cpu_base, base, timer, basenow, flags);
+			if (active_mask == HRTIMER_ACTIVE_SOFT)
+				hrtimer_sync_wait_running(cpu_base, flags);
+		}
+	}
+}
+#endif
 
 static void __hrtimer_run_queues(struct hrtimer_cpu_base *cpu_base, ktime_t now,
 				 unsigned long flags, unsigned int active_mask)
 {
+#ifdef __SAFE_C__
+	__safec_run_queues_active(cpu_base, now, flags, active_mask);
+#else
 	unsigned int active = cpu_base->active_bases & active_mask;
 	struct hrtimer_clock_base *base;
 
@@ -2140,9 +2663,11 @@ static void __hrtimer_run_queues(struct hrtimer_cpu_base *cpu_base, ktime_t now,
 				hrtimer_sync_wait_running(cpu_base, flags);
 		}
 	}
+#endif
 }
 
-static __latent_entropy void hrtimer_run_softirq(void)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_hrtimer_run_softirq(void)
 {
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 	unsigned long flags;
@@ -2159,6 +2684,30 @@ static __latent_entropy void hrtimer_run_softirq(void)
 
 	raw_spin_unlock_irqrestore(&cpu_base->lock, flags);
 	hrtimer_cpu_base_unlock_expiry(cpu_base);
+}
+#endif
+
+static __latent_entropy void hrtimer_run_softirq(void)
+{
+#ifdef __SAFE_C__
+	__safec_hrtimer_run_softirq();
+#else
+	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
+	unsigned long flags;
+	ktime_t now;
+
+	hrtimer_cpu_base_lock_expiry(cpu_base);
+	raw_spin_lock_irqsave(&cpu_base->lock, flags);
+
+	now = hrtimer_update_base(cpu_base);
+	__hrtimer_run_queues(cpu_base, now, flags, HRTIMER_ACTIVE_SOFT);
+
+	cpu_base->softirq_activated = false;
+	hrtimer_update_softirq_timer(cpu_base, true);
+
+	raw_spin_unlock_irqrestore(&cpu_base->lock, flags);
+	hrtimer_cpu_base_unlock_expiry(cpu_base);
+#endif
 }
 
 #ifdef CONFIG_HIGH_RES_TIMERS
@@ -2287,11 +2836,43 @@ retry:
 
 #endif /* !CONFIG_HIGH_RES_TIMERS */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_hrtimer_run_queues(void)
+{
+	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
+	unsigned long flags;
+	ktime_t now;
+
+	if (hrtimer_hres_active(cpu_base))
+		return;
+
+	if (tick_check_oneshot_change(!hrtimer_is_hres_enabled())) {
+		hrtimer_switch_to_hres();
+		return;
+	}
+
+	raw_spin_lock_irqsave(&cpu_base->lock, flags);
+	now = hrtimer_update_base(cpu_base);
+
+	if (!ktime_before(now, cpu_base->softirq_expires_next)) {
+		cpu_base->softirq_expires_next = KTIME_MAX;
+		cpu_base->softirq_activated = true;
+		raise_timer_softirq(HRTIMER_SOFTIRQ);
+	}
+
+	__hrtimer_run_queues(cpu_base, now, flags, HRTIMER_ACTIVE_HARD);
+	raw_spin_unlock_irqrestore(&cpu_base->lock, flags);
+}
+#endif
+
 /*
  * Called from run_local_timers in hardirq context every jiffy
  */
 void hrtimer_run_queues(void)
 {
+#ifdef __SAFE_C__
+	__safec_hrtimer_run_queues();
+#else
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 	unsigned long flags;
 	ktime_t now;
@@ -2322,12 +2903,14 @@ void hrtimer_run_queues(void)
 
 	__hrtimer_run_queues(cpu_base, now, flags, HRTIMER_ACTIVE_HARD);
 	raw_spin_unlock_irqrestore(&cpu_base->lock, flags);
+#endif
 }
 
 /*
  * Sleep related functions:
  */
-static enum hrtimer_restart hrtimer_wakeup(struct hrtimer *timer)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_sleeper_wakeup(struct hrtimer *timer)
 {
 	struct hrtimer_sleeper *t = container_of(timer, struct hrtimer_sleeper, timer);
 	struct task_struct *task = hrtimer_sleeper_task_get(t);
@@ -2335,9 +2918,82 @@ static enum hrtimer_restart hrtimer_wakeup(struct hrtimer *timer)
 	hrtimer_sleeper_task_set(t, 0);
 	if (task)
 		wake_up_process(task);
+}
+#endif
+
+static enum hrtimer_restart hrtimer_wakeup(struct hrtimer *timer)
+{
+#ifdef __SAFE_C__
+	__safec_sleeper_wakeup(timer);
+#else
+	struct hrtimer_sleeper *t = container_of(timer, struct hrtimer_sleeper, timer);
+	struct task_struct *task = hrtimer_sleeper_task_get(t);
+
+	hrtimer_sleeper_task_set(t, 0);
+	if (task)
+		wake_up_process(task);
+#endif
 
 	return HRTIMER_NORESTART;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_set_current_state_val(unsigned int state)
+{
+	__set_current_state(state);
+}
+
+__unsafe static __always_inline void __safec_set_current_state_smp(unsigned int state)
+{
+	set_current_state(state);
+}
+
+__unsafe static __always_inline void __safec_sleeper_set_current(struct hrtimer_sleeper *sl)
+{
+	hrtimer_sleeper_task_set(sl, current);
+}
+
+__unsafe static __always_inline int
+__safec_nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
+{
+	switch (restart->nanosleep.type) {
+#ifdef CONFIG_COMPAT_32BIT_TIME
+	case TT_COMPAT:
+		if (put_old_timespec32(ts, restart->nanosleep.compat_rmtp))
+			return -EFAULT;
+		break;
+#endif
+	case TT_NATIVE:
+		if (put_timespec64(ts, restart->nanosleep.rmtp))
+			return -EFAULT;
+		break;
+	default:
+		BUG();
+	}
+	return -ERESTART_RESTARTBLOCK;
+}
+
+__unsafe static __always_inline u64 __safec_current_timer_slack(void)
+{
+	return current->timer_slack_ns;
+}
+
+__unsafe static __always_inline bool __safec_signal_pending_current(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static __always_inline enum timespec_type __safec_current_restart_type(void)
+{
+	return current->restart_block.nanosleep.type;
+}
+
+__unsafe static __always_inline int
+__safec_current_nanosleep_copyout(struct timespec64 *rmt)
+{
+	return nanosleep_copyout(&current->restart_block, rmt);
+}
+#endif
 
 /**
  * hrtimer_sleeper_start_expires - Start a hrtimer sleeper timer
@@ -2362,7 +3018,11 @@ void hrtimer_sleeper_start_expires(struct hrtimer_sleeper *sl, enum hrtimer_mode
 	/* If already expired, clear the task pointer and set current state to running */
 	if (!hrtimer_start_expires_user(&sl->timer, mode)) {
 		hrtimer_sleeper_task_set(sl, 0);
+#ifdef __SAFE_C__
+		__safec_set_current_state_val(TASK_RUNNING);
+#else
 		__set_current_state(TASK_RUNNING);
+#endif
 	}
 }
 EXPORT_SYMBOL_GPL(hrtimer_sleeper_start_expires);
@@ -2395,7 +3055,11 @@ static void __hrtimer_setup_sleeper(struct hrtimer_sleeper *sl, clockid_t clock_
 	}
 
 	__hrtimer_setup(&sl->timer, hrtimer_wakeup, clock_id, mode);
+#ifdef __SAFE_C__
+	__safec_sleeper_set_current(sl);
+#else
 	hrtimer_sleeper_task_set(sl, current);
+#endif
 }
 
 /**
@@ -2415,22 +3079,7 @@ EXPORT_SYMBOL_GPL(hrtimer_setup_sleeper_on_stack);
 int nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		switch (restart->nanosleep.type) {
-#ifdef CONFIG_COMPAT_32BIT_TIME
-		case TT_COMPAT:
-			if (put_old_timespec32(ts, restart->nanosleep.compat_rmtp))
-				return -EFAULT;
-			break;
-#endif
-		case TT_NATIVE:
-			if (put_timespec64(ts, restart->nanosleep.rmtp))
-				return -EFAULT;
-			break;
-		default:
-			BUG();
-		}
-	}
+	return __safec_nanosleep_copyout(restart, ts);
 #else
 	switch(restart->nanosleep.type) {
 #ifdef CONFIG_COMPAT_32BIT_TIME
@@ -2446,16 +3095,22 @@ int nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
 	default:
 		BUG();
 	}
-#endif
 	return -ERESTART_RESTARTBLOCK;
+#endif
 }
 
 static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mode)
 {
+#ifndef __SAFE_C__
 	struct restart_block *restart;
+#endif
 
 	do {
+#ifdef __SAFE_C__
+		__safec_set_current_state_smp(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
+#else
 		set_current_state(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
+#endif
 		hrtimer_sleeper_start_expires(t, mode);
 
 		if (likely(hrtimer_sleeper_task_get(t)))
@@ -2464,20 +3119,23 @@ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mod
 		hrtimer_cancel(&t->timer);
 		mode = HRTIMER_MODE_ABS;
 
+#ifdef __SAFE_C__
+	} while (hrtimer_sleeper_task_get(t) && !__safec_signal_pending_current());
+
+	__safec_set_current_state_val(TASK_RUNNING);
+#else
 	} while (hrtimer_sleeper_task_get(t) && !signal_pending(current));
 
 	__set_current_state(TASK_RUNNING);
+#endif
 
 	if (!hrtimer_sleeper_task_get(t))
 		return 0;
 
-	restart = &current->restart_block;
+#ifdef __SAFE_C__
 	{
-		enum timespec_type rtype;
+		enum timespec_type rtype = __safec_current_restart_type();
 
-		__unsafe {
-			rtype = restart->nanosleep.type;
-		}
 		if (rtype != TT_NONE) {
 			ktime_t rem = hrtimer_expires_remaining(&t->timer);
 			struct timespec64 rmt;
@@ -2486,9 +3144,22 @@ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mod
 				return 0;
 			rmt = ktime_to_timespec64(rem);
 
-			return nanosleep_copyout(restart, &rmt);
+			return __safec_current_nanosleep_copyout(&rmt);
 		}
 	}
+#else
+	restart = &current->restart_block;
+	if (restart->nanosleep.type != TT_NONE) {
+		ktime_t rem = hrtimer_expires_remaining(&t->timer);
+		struct timespec64 rmt;
+
+		if (rem <= 0)
+			return 0;
+		rmt = ktime_to_timespec64(rem);
+
+		return nanosleep_copyout(restart, &rmt);
+	}
+#endif
 	return -ERESTART_RESTARTBLOCK;
 }
 
@@ -2506,14 +3177,32 @@ static long __sched hrtimer_nanosleep_restart(struct restart_block *restart)
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_set_nanosleep_restart(struct hrtimer *timer)
+{
+	struct restart_block *restart = &current->restart_block;
+
+	restart->nanosleep.clockid = timer->base->clockid;
+	restart->nanosleep.expires = hrtimer_get_expires(timer);
+	set_restart_fn(restart, hrtimer_nanosleep_restart);
+}
+#endif
+
 long hrtimer_nanosleep(ktime_t rqtp, const enum hrtimer_mode mode, const clockid_t clockid)
 {
+#ifndef __SAFE_C__
 	struct restart_block *restart;
+#endif
 	struct hrtimer_sleeper t;
 	int ret;
 
 	hrtimer_setup_sleeper_on_stack(&t, clockid, mode);
+#ifdef __SAFE_C__
+	hrtimer_set_expires_range_ns(&t.timer, rqtp, __safec_current_timer_slack());
+#else
 	hrtimer_set_expires_range_ns(&t.timer, rqtp, current->timer_slack_ns);
+#endif
 	ret = do_nanosleep(&t, mode);
 	if (ret != -ERESTART_RESTARTBLOCK)
 		goto out;
@@ -2524,18 +3213,30 @@ long hrtimer_nanosleep(ktime_t rqtp, const enum hrtimer_mode mode, const clockid
 		goto out;
 	}
 
+#ifdef __SAFE_C__
+	__safec_set_nanosleep_restart(&t.timer);
+#else
 	restart = &current->restart_block;
-	__unsafe {
-		restart->nanosleep.clockid = t.timer.base->clockid;
-		restart->nanosleep.expires = hrtimer_get_expires(&t.timer);
-	}
+	restart->nanosleep.clockid = t.timer.base->clockid;
+	restart->nanosleep.expires = hrtimer_get_expires(&t.timer);
 	set_restart_fn(restart, hrtimer_nanosleep_restart);
+#endif
 out:
 	destroy_hrtimer_on_stack(&t.timer);
 	return ret;
 }
 
 #ifdef CONFIG_64BIT
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_setup_nanosleep_native(struct __kernel_timespec __user *__safec_nullable rmtp)
+{
+	current->restart_block.fn = do_no_restart_syscall;
+	current->restart_block.nanosleep.type = rmtp ? TT_NATIVE : TT_NONE;
+	current->restart_block.nanosleep.rmtp = rmtp;
+}
+#endif
 
 SYSCALL_DEFINE2(nanosleep, struct __kernel_timespec __user *, rqtp,
 		struct __kernel_timespec __user *, rmtp)
@@ -2548,17 +3249,29 @@ SYSCALL_DEFINE2(nanosleep, struct __kernel_timespec __user *, rqtp,
 	if (!timespec64_valid(&tu))
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__safec_setup_nanosleep_native(rmtp);
+#else
 	current->restart_block.fn = do_no_restart_syscall;
-	__unsafe {
-		current->restart_block.nanosleep.type = rmtp ? TT_NATIVE : TT_NONE;
-		current->restart_block.nanosleep.rmtp = rmtp;
-	}
+	current->restart_block.nanosleep.type = rmtp ? TT_NATIVE : TT_NONE;
+	current->restart_block.nanosleep.rmtp = rmtp;
+#endif
 	return hrtimer_nanosleep(timespec64_to_ktime(tu), HRTIMER_MODE_REL, CLOCK_MONOTONIC);
 }
 
 #endif
 
 #ifdef CONFIG_COMPAT_32BIT_TIME
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_setup_nanosleep_compat(struct old_timespec32 __user *__safec_nullable rmtp)
+{
+	current->restart_block.fn = do_no_restart_syscall;
+	current->restart_block.nanosleep.type = rmtp ? TT_COMPAT : TT_NONE;
+	current->restart_block.nanosleep.compat_rmtp = rmtp;
+}
+#endif
 
 SYSCALL_DEFINE2(nanosleep_time32, struct old_timespec32 __user *, rqtp,
 		struct old_timespec32 __user *, rmtp)
@@ -2571,17 +3284,19 @@ SYSCALL_DEFINE2(nanosleep_time32, struct old_timespec32 __user *, rqtp,
 	if (!timespec64_valid(&tu))
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	__safec_setup_nanosleep_compat(rmtp);
+#else
 	current->restart_block.fn = do_no_restart_syscall;
 	current->restart_block.nanosleep.type = rmtp ? TT_COMPAT : TT_NONE;
 	current->restart_block.nanosleep.compat_rmtp = rmtp;
+#endif
 	return hrtimer_nanosleep(timespec64_to_ktime(tu), HRTIMER_MODE_REL, CLOCK_MONOTONIC);
 }
 #endif
 
-/*
- * Functions related to boot-time initialization:
- */
-int hrtimers_prepare_cpu(unsigned int cpu)
+#ifdef __SAFE_C__
+__unsafe static __always_inline int __safec_prepare_cpu(unsigned int cpu)
 {
 	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
 
@@ -2598,8 +3313,52 @@ int hrtimers_prepare_cpu(unsigned int cpu)
 	return 0;
 }
 
+__unsafe static __always_inline int __safec_cpu_starting(void)
+{
+	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
+
+	cpu_base->active_bases = 0;
+	cpu_base->hres_active = false;
+	cpu_base->hang_detected = false;
+	cpu_base->next_timer = NULL;
+	cpu_base->softirq_next_timer = NULL;
+	cpu_base->expires_next = KTIME_MAX;
+	cpu_base->softirq_expires_next = KTIME_MAX;
+	cpu_base->softirq_activated = false;
+	cpu_base->online = true;
+	return 0;
+}
+#endif
+
+/*
+ * Functions related to boot-time initialization:
+ */
+int hrtimers_prepare_cpu(unsigned int cpu)
+{
+#ifdef __SAFE_C__
+	return __safec_prepare_cpu(cpu);
+#else
+	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
+
+	for (int i = 0; i < HRTIMER_MAX_CLOCK_BASES; i++) {
+		struct hrtimer_clock_base *clock_b = &cpu_base->clock_base[i];
+
+		clock_b->cpu_base = cpu_base;
+		seqcount_raw_spinlock_init(&clock_b->seq, &cpu_base->lock);
+		timerqueue_linked_init_head(&clock_b->active);
+	}
+
+	cpu_base->cpu = cpu;
+	hrtimer_cpu_base_init_expiry_lock(cpu_base);
+	return 0;
+#endif
+}
+
 int hrtimers_cpu_starting(unsigned int cpu)
 {
+#ifdef __SAFE_C__
+	return __safec_cpu_starting();
+#else
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 
 	/* Clear out any left over state from a CPU down operation */
@@ -2613,6 +3372,7 @@ int hrtimers_cpu_starting(unsigned int cpu)
 	cpu_base->softirq_activated = false;
 	cpu_base->online = true;
 	return 0;
+#endif
 }
 
 #ifdef CONFIG_HOTPLUG_CPU

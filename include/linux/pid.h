@@ -516,23 +516,12 @@ __unsafe static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, stru
 
 	return pid;
 }
+#pragma clang diagnostic pop
 
 static inline pid_t task_ppid_vnr(const struct task_struct *tsk)
 {
 	return task_ppid_nr_ns(tsk, NULL);
 }
-
-__unsafe static inline pid_t task_ppid_nr(const struct task_struct *tsk)
-{
-	return task_ppid_nr_ns(tsk, &init_pid_ns);
-}
-
-/* Obsolete, do not use: */
-__unsafe static inline pid_t task_pgrp_nr(struct task_struct *tsk)
-{
-	return task_pgrp_nr_ns(tsk, &init_pid_ns);
-}
-#pragma clang diagnostic pop
 #else
 static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
@@ -549,17 +538,6 @@ static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, struct pid_na
 static inline pid_t task_ppid_vnr(const struct task_struct *tsk)
 {
 	return task_ppid_nr_ns(tsk, NULL);
-}
-
-static inline pid_t task_ppid_nr(const struct task_struct *tsk)
-{
-	return task_ppid_nr_ns(tsk, &init_pid_ns);
-}
-
-/* Obsolete, do not use: */
-static inline pid_t task_pgrp_nr(struct task_struct *tsk)
-{
-	return task_pgrp_nr_ns(tsk, &init_pid_ns);
 }
 #endif
 
@@ -580,6 +558,17 @@ static inline int is_global_init(struct task_struct *tsk)
 #ifdef __SAFE_C__
 #pragma clang safe_c legacy
 #endif
+
+static inline pid_t task_ppid_nr(const struct task_struct *tsk)
+{
+	return task_ppid_nr_ns(tsk, &init_pid_ns);
+}
+
+/* Obsolete, do not use: */
+static inline pid_t task_pgrp_nr(struct task_struct *tsk)
+{
+	return task_pgrp_nr_ns(tsk, &init_pid_ns);
+}
 
 int pidfd_prepare(struct pid *pid, unsigned int flags, struct file **ret_file);
 void detach_pid(struct pid **pids, struct task_struct *task, enum pid_type);

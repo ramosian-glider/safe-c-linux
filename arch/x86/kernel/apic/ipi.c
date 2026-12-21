@@ -186,12 +186,27 @@ void __default_send_IPI_dest_field(unsigned int dest_mask, int vector,
 	native_apic_mem_write(APIC_ICR, __prepare_ICR(0, vector, dest_mode));
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline u32 __safec_cpu_to_apicid(unsigned int cpu)
+{
+	return per_cpu(x86_cpu_to_apicid, cpu);
+}
+
+__unsafe static __always_inline void __safec_send_IPI_single(int cpu, int vector)
+{
+	__apic_send_IPI_mask(cpumask_of(cpu), vector);
+}
+#else
+#define __safec_cpu_to_apicid(cpu) per_cpu(x86_cpu_to_apicid, cpu)
+#define __safec_send_IPI_single(cpu, vector) __apic_send_IPI_mask(cpumask_of(cpu), vector)
+#endif
+
 void default_send_IPI_single_phys(int cpu, int vector)
 {
 	unsigned long flags;
 
 	local_irq_save(flags);
-	__default_send_IPI_dest_field(per_cpu(x86_cpu_to_apicid, cpu),
+	__default_send_IPI_dest_field(__safec_cpu_to_apicid(cpu),
 				      vector, APIC_DEST_PHYSICAL);
 	local_irq_restore(flags);
 }
@@ -203,8 +218,8 @@ void default_send_IPI_mask_sequence_phys(const struct cpumask *mask, int vector)
 
 	local_irq_save(flags);
 	for_each_cpu(cpu, mask) {
-		__default_send_IPI_dest_field(per_cpu(x86_cpu_to_apicid,
-				cpu), vector, APIC_DEST_PHYSICAL);
+		__default_send_IPI_dest_field(__safec_cpu_to_apicid(cpu),
+					      vector, APIC_DEST_PHYSICAL);
 	}
 	local_irq_restore(flags);
 }
@@ -219,8 +234,8 @@ void default_send_IPI_mask_allbutself_phys(const struct cpumask *mask,
 	for_each_cpu(cpu, mask) {
 		if (cpu == this_cpu)
 			continue;
-		__default_send_IPI_dest_field(per_cpu(x86_cpu_to_apicid,
-				 cpu), vector, APIC_DEST_PHYSICAL);
+		__default_send_IPI_dest_field(__safec_cpu_to_apicid(cpu),
+					      vector, APIC_DEST_PHYSICAL);
 	}
 	local_irq_restore(flags);
 }
@@ -230,7 +245,7 @@ void default_send_IPI_mask_allbutself_phys(const struct cpumask *mask,
  */
 void default_send_IPI_single(int cpu, int vector)
 {
-	__apic_send_IPI_mask(cpumask_of(cpu), vector);
+	__safec_send_IPI_single(cpu, vector);
 }
 
 void default_send_IPI_allbutself(int vector)

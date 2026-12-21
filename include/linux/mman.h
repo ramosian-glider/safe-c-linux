@@ -73,17 +73,10 @@ static inline void mm_compute_batch(int overcommit_policy)
 
 unsigned long vm_memory_committed(void);
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
-__unsafe static inline void vm_acct_memory(long pages)
+static inline void vm_acct_memory(long pages)
 {
 	percpu_counter_add_batch(&vm_committed_as, pages, vm_committed_as_batch);
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 static inline void vm_unacct_memory(long pages)
 {

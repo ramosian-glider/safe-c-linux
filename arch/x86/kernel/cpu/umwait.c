@@ -16,24 +16,37 @@
  * Cache IA32_UMWAIT_CONTROL MSR. This is a systemwide control. By default,
  * umwait max time is 100000 in TSC-quanta and C0.2 is enabled
  */
-static u32 umwait_control_cached = UMWAIT_CTRL_VAL(100000, UMWAIT_C02_ENABLE);
+__unsafe static u32 umwait_control_cached = UMWAIT_CTRL_VAL(100000, UMWAIT_C02_ENABLE);
 
 /*
  * Cache the original IA32_UMWAIT_CONTROL MSR value which is configured by
  * hardware or BIOS before kernel boot.
  */
-static u32 orig_umwait_control_cached __ro_after_init;
+__unsafe static u32 orig_umwait_control_cached __ro_after_init;
 
 /*
  * Serialize access to umwait_control_cached and IA32_UMWAIT_CONTROL MSR in
  * the sysfs write functions.
  */
-static DEFINE_MUTEX(umwait_lock);
+#if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
+__unsafe static struct mutex umwait_lock = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(umwait_lock.wait_lock),
+	.first_waiter = NULL
+	__DEBUG_MUTEX_INITIALIZER(umwait_lock)
+	__DEP_MAP_MUTEX_INITIALIZER(umwait_lock)
+};
+#else
+__unsafe static DEFINE_MUTEX(umwait_lock);
+#endif
 
 static void umwait_update_control_msr(void *__safec_nullable unused)
 {
+	u32 ctrl;
+
 	lockdep_assert_irqs_disabled();
-	wrmsrq(MSR_IA32_UMWAIT_CONTROL, READ_ONCE(umwait_control_cached));
+	__unsafe { ctrl = READ_ONCE(umwait_control_cached); }
+	wrmsrq(MSR_IA32_UMWAIT_CONTROL, ctrl);
 }
 
 /*
@@ -65,13 +78,16 @@ static int umwait_cpu_online(unsigned int cpu)
  */
 static int umwait_cpu_offline(unsigned int cpu)
 {
+	u32 orig;
+
 	/*
 	 * This code is protected by the CPU hotplug already and
 	 * orig_umwait_control_cached is never changed after it caches
 	 * the original control MSR value in umwait_init(). So there
 	 * is no race condition here.
 	 */
-	wrmsrq(MSR_IA32_UMWAIT_CONTROL, orig_umwait_control_cached);
+	__unsafe { orig = orig_umwait_control_cached; }
+	wrmsrq(MSR_IA32_UMWAIT_CONTROL, orig);
 
 	return 0;
 }
@@ -95,7 +111,7 @@ static const struct syscore_ops umwait_syscore_ops = {
 	.resume	= umwait_syscore_resume,
 };
 
-static struct syscore umwait_syscore = {
+__unsafe static struct syscore umwait_syscore = {
 	.ops = &umwait_syscore_ops,
 };
 
@@ -122,7 +138,7 @@ static inline void umwait_update_control(u32 maxtime, bool c02_enable)
 	if (!c02_enable)
 		ctrl |= MSR_IA32_UMWAIT_CONTROL_C02_DISABLE;
 
-	WRITE_ONCE(umwait_control_cached, ctrl);
+	__unsafe { WRITE_ONCE(umwait_control_cached, ctrl); }
 	/* Propagate to all CPUs */
 	on_each_cpu(umwait_update_control_msr, NULL, 1);
 }
@@ -130,7 +146,9 @@ static inline void umwait_update_control(u32 maxtime, bool c02_enable)
 static ssize_t
 enable_c02_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	u32 ctrl = READ_ONCE(umwait_control_cached);
+	u32 ctrl;
+
+	__unsafe { ctrl = READ_ONCE(umwait_control_cached); }
 
 	return sprintf(buf, "%d\n", umwait_ctrl_c02_enabled(ctrl));
 }
@@ -147,22 +165,24 @@ static ssize_t enable_c02_store(struct device *dev,
 	if (ret)
 		return ret;
 
-	mutex_lock(&umwait_lock);
+	__unsafe { mutex_lock(&umwait_lock); }
 
-	ctrl = READ_ONCE(umwait_control_cached);
+	__unsafe { ctrl = READ_ONCE(umwait_control_cached); }
 	if (c02_enable != umwait_ctrl_c02_enabled(ctrl))
 		umwait_update_control(ctrl, c02_enable);
 
-	mutex_unlock(&umwait_lock);
+	__unsafe { mutex_unlock(&umwait_lock); }
 
 	return count;
 }
-static DEVICE_ATTR_RW(enable_c02);
+__unsafe static DEVICE_ATTR_RW(enable_c02);
 
 static ssize_t
 max_time_show(struct device *kobj, struct device_attribute *attr, char *buf)
 {
-	u32 ctrl = READ_ONCE(umwait_control_cached);
+	u32 ctrl;
+
+	__unsafe { ctrl = READ_ONCE(umwait_control_cached); }
 
 	return sprintf(buf, "%u\n", umwait_ctrl_max_time(ctrl));
 }
@@ -182,18 +202,38 @@ static ssize_t max_time_store(struct device *kobj,
 	if (max_time & ~MSR_IA32_UMWAIT_CONTROL_TIME_MASK)
 		return -EINVAL;
 
-	mutex_lock(&umwait_lock);
+	__unsafe { mutex_lock(&umwait_lock); }
 
-	ctrl = READ_ONCE(umwait_control_cached);
+	__unsafe { ctrl = READ_ONCE(umwait_control_cached); }
 	if (max_time != umwait_ctrl_max_time(ctrl))
 		umwait_update_control(max_time, umwait_ctrl_c02_enabled(ctrl));
 
-	mutex_unlock(&umwait_lock);
+	__unsafe { mutex_unlock(&umwait_lock); }
 
 	return count;
 }
-static DEVICE_ATTR_RW(max_time);
+__unsafe static DEVICE_ATTR_RW(max_time);
 
+#ifdef __SAFE_C__
+static const struct {
+	struct attribute *_Unchecked __safec_nullable attrs[3];
+} umwait_attrs_box = {
+	{
+		&dev_attr_enable_c02.attr,
+		&dev_attr_max_time.attr,
+		NULL
+	}
+};
+
+__unsafe static struct attribute_group umwait_attr_group __ro_after_init = {
+	.name = "umwait_control",
+};
+
+__unsafe static inline void umwait_bind_attrs(void)
+{
+	umwait_attr_group.attrs = (struct attribute **)umwait_attrs_box.attrs;
+}
+#else
 static struct attribute *umwait_attrs[] = {
 	&dev_attr_enable_c02.attr,
 	&dev_attr_max_time.attr,
@@ -204,6 +244,8 @@ static struct attribute_group umwait_attr_group = {
 	.attrs = umwait_attrs,
 	.name = "umwait_control",
 };
+#define umwait_bind_attrs() do {} while (0)
+#endif
 
 static int __init umwait_init(void)
 {
@@ -218,7 +260,7 @@ static int __init umwait_init(void)
 	 * changed. This is the only place where orig_umwait_control_cached
 	 * is modified.
 	 */
-	rdmsrq(MSR_IA32_UMWAIT_CONTROL, orig_umwait_control_cached);
+	__unsafe { rdmsrq(MSR_IA32_UMWAIT_CONTROL, orig_umwait_control_cached); }
 
 	ret = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "umwait:online",
 				umwait_cpu_online, umwait_cpu_offline);
@@ -230,15 +272,16 @@ static int __init umwait_init(void)
 		return ret;
 	}
 
-	register_syscore(&umwait_syscore);
+	__unsafe { register_syscore(&umwait_syscore); }
 
 	/*
 	 * Add umwait control interface. Ignore failure, so at least the
 	 * default values are set up in case the machine manages to boot.
 	 */
+	umwait_bind_attrs();
 	dev = bus_get_dev_root(&cpu_subsys);
 	if (dev) {
-		ret = sysfs_create_group(&dev->kobj, &umwait_attr_group);
+		__unsafe { ret = sysfs_create_group(&dev->kobj, &umwait_attr_group); }
 		put_device(dev);
 	}
 	return ret;

@@ -13,14 +13,14 @@
 
 struct ns_common;
 
-extern struct ns_tree_root cgroup_ns_tree;
-extern struct ns_tree_root ipc_ns_tree;
-extern struct ns_tree_root mnt_ns_tree;
-extern struct ns_tree_root net_ns_tree;
-extern struct ns_tree_root pid_ns_tree;
-extern struct ns_tree_root time_ns_tree;
-extern struct ns_tree_root user_ns_tree;
-extern struct ns_tree_root uts_ns_tree;
+__unsafe extern struct ns_tree_root cgroup_ns_tree;
+__unsafe extern struct ns_tree_root ipc_ns_tree;
+__unsafe extern struct ns_tree_root mnt_ns_tree;
+__unsafe extern struct ns_tree_root net_ns_tree;
+__unsafe extern struct ns_tree_root pid_ns_tree;
+__unsafe extern struct ns_tree_root time_ns_tree;
+__unsafe extern struct ns_tree_root user_ns_tree;
+__unsafe extern struct ns_tree_root uts_ns_tree;
 
 void ns_tree_node_init(struct ns_tree_node *node);
 void ns_tree_root_init(struct ns_tree_root *root);

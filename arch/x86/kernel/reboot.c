@@ -127,8 +127,9 @@ void __noreturn machine_real_restart(unsigned int type)
 #else
 #ifdef __SAFE_C__
 	{
-		struct real_mode_header *__safec_nullable rmh = real_mode_header;
+		struct real_mode_header *__safec_nullable rmh;
 
+		__unsafe { rmh = real_mode_header; }
 		if (rmh)
 			__unsafe {
 				asm volatile("ljmpl *%0" : :

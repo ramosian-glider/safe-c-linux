@@ -31,7 +31,11 @@ void unwind_deferred_cancel(struct unwind_work *work);
 
 void unwind_deferred_task_exit(struct task_struct *task);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void unwind_reset_info(void)
+#else
 static __always_inline void unwind_reset_info(void)
+#endif
 {
 	struct unwind_task_info *info = &current->unwind_info;
 	unsigned long bits = atomic_long_read(&info->unwind_mask);

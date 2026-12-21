@@ -10,3 +10,6 @@ obj-$(CONFIG_COMPAT_32)		+= vdso32-setup.o
 # vDSO directories
 obj-$(CONFIG_X86_64)		+= vdso64/
 obj-$(CONFIG_COMPAT_32)		+= vdso32/
+
+SAFEC_OWNERSHIP_extable.o := y
+SAFEC_OWNERSHIP_vma.o := y

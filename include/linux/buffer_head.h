@@ -58,17 +58,17 @@ struct address_space;
  */
 struct buffer_head {
 	unsigned long b_state;		/* buffer state bitmap (see above) */
-	struct buffer_head *b_this_page;/* circular list of page's buffers */
-	struct folio *b_folio;		/* the folio this bh is mapped to */
+	struct buffer_head *_Unchecked b_this_page;/* circular list of page's buffers */
+	struct folio *_Unchecked b_folio;		/* the folio this bh is mapped to */
 
 	sector_t b_blocknr;		/* start block number */
 	size_t b_size;			/* size of mapping */
-	char *b_data;			/* pointer to data within the page */
+	char *_Unchecked b_data;			/* pointer to data within the page */
 
-	struct block_device *b_bdev;
-	void *b_private;		/* reserved for bio_end_io */
+	struct block_device *_Unchecked b_bdev;
+	void *_Unchecked b_private;		/* reserved for bio_end_io */
 	struct list_head b_assoc_buffers; /* associated with another mapping */
-	struct mapping_metadata_bhs *b_mmb; /* head of the list of metadata bhs
+	struct mapping_metadata_bhs *_Unchecked b_mmb; /* head of the list of metadata bhs
 					     * this buffer is associated with */
 	atomic_t b_count;		/* users using this buffer_head */
 	spinlock_t b_uptodate_lock;	/* Used by the first bh in a page, to
@@ -169,7 +169,13 @@ static __always_inline int buffer_uptodate(const struct buffer_head *bh)
 
 static inline unsigned long bh_offset(const struct buffer_head *bh)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return (unsigned long)bh->b_data & (folio_size(bh->b_folio) - 1);
+	}
+#else
 	return (unsigned long)(bh)->b_data & (folio_size(bh->b_folio) - 1);
+#endif
 }
 
 /**
@@ -185,9 +191,17 @@ static inline unsigned long bh_offset(const struct buffer_head *bh)
  */
 static inline void *kmap_local_bh(const struct buffer_head *bh)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		if (!bh->b_folio)
+			return bh->b_data;
+		return kmap_local_folio(bh->b_folio, bh_offset(bh));
+	}
+#else
 	if (!bh->b_folio)
 		return bh->b_data;
 	return kmap_local_folio(bh->b_folio, bh_offset(bh));
+#endif
 }
 
 /**
@@ -221,7 +235,7 @@ struct buffer_head *folio_alloc_buffers(struct folio *folio, unsigned long size,
 struct buffer_head *create_empty_buffers(struct folio *folio,
 		unsigned long blocksize, unsigned long b_state);
 void end_buffer_read_sync(struct buffer_head *bh, int uptodate);
-bool bio_endio_bh(struct bio *bio, struct buffer_head **bhp);
+/* bio_endio_bh moved below under safe_c legacy mode. */
 
 /* Completion routines suitable for passing to bh_submit() */
 void bh_end_read(struct bio *bio);
@@ -234,7 +248,11 @@ void clean_bdev_aliases(struct block_device *bdev, sector_t block,
 			sector_t len);
 static inline void clean_bdev_bh_alias(struct buffer_head *bh)
 {
+#ifdef __SAFE_C__
+	__unsafe { clean_bdev_aliases(bh->b_bdev, bh->b_blocknr, 1); }
+#else
 	clean_bdev_aliases(bh->b_bdev, bh->b_blocknr, 1);
+#endif
 }
 
 void __wait_on_buffer(struct buffer_head *);
@@ -262,8 +280,7 @@ void write_boundary_block(struct block_device *bdev,
 			sector_t bblock, unsigned blocksize);
 int bh_uptodate_or_lock(struct buffer_head *bh);
 int __bh_read(struct buffer_head *bh, blk_opf_t op_flags, bool wait);
-void __bh_read_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)],
-		     blk_opf_t op_flags, bool force_lock);
+/* __bh_read_batch moved below under safe_c legacy mode. */
 
 /*
  * Generic address_space_operations implementations for buffer_head-backed
@@ -276,8 +293,7 @@ int __block_write_full_folio(struct inode *inode, struct folio *folio,
 		get_block_t *get_block, struct writeback_control *wbc);
 int block_read_full_folio(struct folio *, get_block_t *);
 bool block_is_partially_uptodate(struct folio *, size_t from, size_t count);
-int block_write_begin(struct address_space *mapping, loff_t pos, unsigned len,
-		struct folio **foliop, get_block_t *get_block);
+/* block_write_begin moved below under safe_c legacy mode. */
 int __block_write_begin(struct folio *folio, loff_t pos, unsigned len,
 		get_block_t *get_block);
 int block_write_end(loff_t pos, unsigned len, unsigned copied, struct folio *);
@@ -285,9 +301,7 @@ int generic_write_end(const struct kiocb *, struct address_space *,
 				loff_t, unsigned len, unsigned copied,
 				struct folio *, void *);
 void folio_zero_new_buffers(struct folio *folio, size_t from, size_t to);
-int cont_write_begin(const struct kiocb *, struct address_space *, loff_t,
-			unsigned, struct folio **, void **,
-			get_block_t *, loff_t *);
+/* cont_write_begin moved below under safe_c legacy mode. */
 int generic_cont_expand_simple(struct inode *inode, loff_t size);
 void block_commit_write(struct folio *folio, size_t from, size_t to);
 int block_page_mkwrite(struct vm_area_struct *vma, struct vm_fault *vmf,
@@ -371,10 +385,27 @@ static inline void bforget(struct buffer_head *bh)
  * Context: May sleep waiting for I/O.
  * Return: NULL if the block was unreadable.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct block_device *
+__safec_bh_sb_bdev(const struct super_block *sb)
+{
+	return sb->s_bdev;
+}
+
+__unsafe static __always_inline struct address_space *
+__safec_bh_bdev_mapping(const struct block_device *bdev)
+{
+	return bdev->bd_mapping;
+}
+#else
+#define __safec_bh_sb_bdev(sb) ((sb)->s_bdev)
+#define __safec_bh_bdev_mapping(bdev) ((bdev)->bd_mapping)
+#endif
+
 static inline
 struct buffer_head *sb_bread(struct super_block *sb, sector_t block)
 {
-	return __bread_gfp(sb->s_bdev, block, sb->s_blocksize, __GFP_MOVABLE);
+	return __bread_gfp(__safec_bh_sb_bdev(sb), block, sb->s_blocksize, __GFP_MOVABLE);
 }
 
 /**
@@ -394,7 +425,7 @@ struct buffer_head *sb_bread(struct super_block *sb, sector_t block)
 static inline
 struct buffer_head *sb_bread_unmovable(struct super_block *sb, sector_t block)
 {
-	return __bread_gfp(sb->s_bdev, block, sb->s_blocksize, 0);
+	return __bread_gfp(__safec_bh_sb_bdev(sb), block, sb->s_blocksize, 0);
 }
 
 /**
@@ -411,7 +442,7 @@ struct buffer_head *sb_bread_unmovable(struct super_block *sb, sector_t block)
 static inline
 void sb_breadahead(struct super_block *sb, sector_t block)
 {
-	__breadahead(sb->s_bdev, block, sb->s_blocksize);
+	__breadahead(__safec_bh_sb_bdev(sb), block, sb->s_blocksize);
 }
 
 static inline struct buffer_head *getblk_unmovable(struct block_device *bdev,
@@ -419,7 +450,7 @@ static inline struct buffer_head *getblk_unmovable(struct block_device *bdev,
 {
 	gfp_t gfp;
 
-	gfp = mapping_gfp_constraint(bdev->bd_mapping, ~__GFP_FS);
+	gfp = mapping_gfp_constraint(__safec_bh_bdev_mapping(bdev), ~__GFP_FS);
 	gfp |= __GFP_NOFAIL;
 
 	return bdev_getblk(bdev, block, size, gfp);
@@ -430,7 +461,7 @@ static inline struct buffer_head *__getblk(struct block_device *bdev,
 {
 	gfp_t gfp;
 
-	gfp = mapping_gfp_constraint(bdev->bd_mapping, ~__GFP_FS);
+	gfp = mapping_gfp_constraint(__safec_bh_bdev_mapping(bdev), ~__GFP_FS);
 	gfp |= __GFP_MOVABLE | __GFP_NOFAIL;
 
 	return bdev_getblk(bdev, block, size, gfp);
@@ -439,32 +470,36 @@ static inline struct buffer_head *__getblk(struct block_device *bdev,
 static inline struct buffer_head *sb_getblk(struct super_block *sb,
 		sector_t block)
 {
-	return __getblk(sb->s_bdev, block, sb->s_blocksize);
+	return __getblk(__safec_bh_sb_bdev(sb), block, sb->s_blocksize);
 }
 
 static inline struct buffer_head *sb_getblk_gfp(struct super_block *sb,
 		sector_t block, gfp_t gfp)
 {
-	return bdev_getblk(sb->s_bdev, block, sb->s_blocksize, gfp);
+	return bdev_getblk(__safec_bh_sb_bdev(sb), block, sb->s_blocksize, gfp);
 }
 
 static inline struct buffer_head *
 sb_find_get_block(struct super_block *sb, sector_t block)
 {
-	return __find_get_block(sb->s_bdev, block, sb->s_blocksize);
+	return __find_get_block(__safec_bh_sb_bdev(sb), block, sb->s_blocksize);
 }
 
 static inline struct buffer_head *
 sb_find_get_block_nonatomic(struct super_block *sb, sector_t block)
 {
-	return __find_get_block_nonatomic(sb->s_bdev, block, sb->s_blocksize);
+	return __find_get_block_nonatomic(__safec_bh_sb_bdev(sb), block, sb->s_blocksize);
 }
 
 static inline void
 map_bh(struct buffer_head *bh, struct super_block *sb, sector_t block)
 {
 	set_buffer_mapped(bh);
+#ifdef __SAFE_C__
+	__unsafe { bh->b_bdev = __safec_bh_sb_bdev(sb); }
+#else
 	bh->b_bdev = sb->s_bdev;
+#endif
 	bh->b_blocknr = block;
 	bh->b_size = sb->s_blocksize;
 }
@@ -512,16 +547,7 @@ static inline int bh_read(struct buffer_head *bh, blk_opf_t op_flags)
 	return __bh_read(bh, op_flags, true);
 }
 
-static inline void bh_read_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)])
-{
-	__bh_read_batch(nr, bhs, 0, true);
-}
-
-static inline void bh_readahead_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)],
-				      blk_opf_t op_flags)
-{
-	__bh_read_batch(nr, bhs, op_flags, false);
-}
+/* bh_read_batch and bh_readahead_batch moved below under safe_c legacy mode. */
 
 /**
  * __bread() - Read a block.
@@ -560,7 +586,11 @@ static inline __must_check
 struct buffer_head *get_nth_bh(struct buffer_head *bh, unsigned int count)
 {
 	while (count--)
+#ifdef __SAFE_C__
+		__unsafe { bh = bh->b_this_page; }
+#else
 		bh = bh->b_this_page;
+#endif
 	get_bh(bh);
 	return bh;
 }
@@ -591,4 +621,29 @@ static inline bool has_bh_in_lru(int cpu, void *dummy) { return false; }
 #define buffer_heads_over_limit 0
 
 #endif /* CONFIG_BUFFER_HEAD */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+bool bio_endio_bh(struct bio *bio, struct buffer_head **bhp);
+void __bh_read_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)],
+		     blk_opf_t op_flags, bool force_lock);
+int block_write_begin(struct address_space *mapping, loff_t pos, unsigned len,
+		struct folio **foliop, get_block_t *get_block);
+int cont_write_begin(const struct kiocb *, struct address_space *, loff_t,
+			unsigned, struct folio **, void **,
+			get_block_t *, loff_t *);
+
+static inline void bh_read_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)])
+{
+	__bh_read_batch(nr, bhs, 0, true);
+}
+
+static inline void bh_readahead_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)],
+				      blk_opf_t op_flags)
+{
+	__bh_read_batch(nr, bhs, op_flags, false);
+}
+
 #endif /* _LINUX_BUFFER_HEAD_H */

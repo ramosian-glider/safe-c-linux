@@ -53,7 +53,7 @@ struct uv_alloc_info {
 	int		limit;
 	int		blade;
 	unsigned long	offset;
-	char		*name;
+	char		*_Static name;
 
 };
 
@@ -75,14 +75,18 @@ struct irq_alloc_info {
 	u32			flags;
 	u32			devid;
 	irq_hw_number_t		hwirq;
-	const struct cpumask	*__safec_nullable mask;
-	struct msi_desc		*desc;
-	void			*data;
+	const struct cpumask	*_Static __safec_nullable mask;
+	struct msi_desc		*_Static desc;
+	void			*_Static data;
 
+#ifndef __SAFE_C__
 	union {
+#endif
 		struct ioapic_alloc_info	ioapic;
 		struct uv_alloc_info		uv;
+#ifndef __SAFE_C__
 	};
+#endif
 };
 
 struct irq_cfg {

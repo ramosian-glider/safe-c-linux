@@ -80,19 +80,28 @@ static inline u64 u64_stats_read(const u64_stats_t *p)
 }
 
 #ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __u64_stats_copy_unsafe(
+		void *__sized_by(len) dst, const void *__sized_by(len) src,
+		size_t len)
+{
+	u64 *__bidi_indexable __dst =
+		__unsafe_forge_bidi_indexable(u64 *, dst, len);
+	const local64_t *__bidi_indexable __src =
+		__unsafe_forge_bidi_indexable(const local64_t *, src, len);
+
+	for (size_t i = 0; i < len / sizeof(u64_stats_t); i++)
+		__dst[i] = local64_read(&__src[i]);
+}
+#pragma clang diagnostic pop
+
 static inline void *__sized_by(len) u64_stats_copy(void *__sized_by(len) dst,
 						    const void *__sized_by(len) src,
 						    size_t len)
 {
 	BUILD_BUG_ON(len % sizeof(u64_stats_t));
-	__unsafe {
-		u64 *__bidi_indexable __dst =
-			__unsafe_forge_bidi_indexable(u64 *, dst, len);
-		const local64_t *__bidi_indexable __src =
-			__unsafe_forge_bidi_indexable(const local64_t *, src, len);
-		for (size_t i = 0; i < len / sizeof(u64_stats_t); i++)
-			__dst[i] = local64_read(&__src[i]);
-	}
+	__u64_stats_copy_unsafe(dst, src, len);
 	return dst;
 }
 #else

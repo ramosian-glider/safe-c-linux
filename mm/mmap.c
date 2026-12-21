@@ -74,8 +74,436 @@ const int mmap_rnd_compat_bits_max = CONFIG_ARCH_MMAP_RND_COMPAT_BITS_MAX;
 int mmap_rnd_compat_bits __read_mostly = CONFIG_ARCH_MMAP_RND_COMPAT_BITS;
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool ignore_rlimit_data;
 core_param(ignore_rlimit_data, ignore_rlimit_data, bool, 0644);
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void
+__mmap_set_page_prot(struct vm_area_struct *vma, pgprot_t prot)
+{
+	WRITE_ONCE(vma->vm_page_prot, prot);
+}
+
+static __always_inline void
+__mmap_add_total_vm(struct mm_struct *mm, long npages)
+{
+	WRITE_ONCE(mm->total_vm, READ_ONCE(mm->total_vm) + npages);
+}
+
+__unsafe static __always_inline void
+__mmap_vma_iter_init(struct vma_iterator *vmi, const struct mm_struct *mm,
+		     unsigned long addr)
+{
+	vmi->mas.tree = (struct maple_tree *)&mm->mm_mt;
+	vmi->mas.index = addr;
+	vmi->mas.node = NULL;
+	vmi->mas.status = ma_start;
+}
+
+struct __mmap_vma_box {
+	struct vm_area_struct *_Unchecked __safec_nullable vma;
+};
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mmap_find_vma_prev(struct mm_struct *mm, unsigned long addr,
+		     struct __mmap_vma_box *box)
+{
+	box->vma = NULL;
+	return find_vma_prev(mm, addr, &box->vma);
+}
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mmap_box_vma(const struct __mmap_vma_box *box)
+{
+	return __unsafe_forge_single(struct vm_area_struct *__safec_nullable,
+				     box->vma);
+}
+
+static __always_inline void
+__mmap_set_pprev(struct vm_area_struct *_Unchecked __safec_nullable *pprev,
+		 struct vm_area_struct *__safec_nullable prev)
+{
+	__unsafe { *pprev = prev; }
+}
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mmap_entry_vma(void *entry)
+{
+	return __unsafe_forge_single(struct vm_area_struct *__safec_nullable, entry);
+}
+
+#ifdef CONFIG_COMPAT_BRK
+__unsafe static __always_inline bool __mmap_current_brk_randomized(void)
+{
+	return current->brk_randomized;
+}
+#endif
+
+__unsafe static __always_inline unsigned long __mmap_task_size(void)
+{
+	return TASK_SIZE;
+}
+
+__unsafe static __always_inline unsigned long
+__mmap_arch_get_mmap_end(unsigned long addr, unsigned long len,
+			 unsigned long flags)
+{
+	return arch_get_mmap_end(addr, len, flags);
+}
+
+__unsafe static __always_inline unsigned long __mmap_task_unmapped_base(void)
+{
+	return TASK_UNMAPPED_BASE;
+}
+
+__unsafe static __always_inline bool
+__mmap_read_implies_exec(unsigned long prot, struct file *__safec_nullable file)
+{
+	return (prot & PROT_READ) && (current->personality & READ_IMPLIES_EXEC) &&
+	       !(file && path_noexec(&file->f_path));
+}
+
+__unsafe static __always_inline struct inode *
+__mmap_file_inode(const struct file *file)
+{
+	return file_inode(file);
+}
+
+__unsafe static __always_inline fop_flags_t
+__mmap_file_fop_flags(const struct file *file)
+{
+	return file->f_op->fop_flags;
+}
+
+__unsafe static __always_inline bool
+__mmap_is_swapfile(const struct file *file)
+{
+	return IS_SWAPFILE(file->f_mapping->host);
+}
+
+__unsafe static __always_inline unsigned long
+__mmap_file_get_unmapped_area(struct file *file, unsigned long addr,
+			      unsigned long len, unsigned long pgoff,
+			      unsigned long flags, bool *handled)
+{
+	if (file->f_op->get_unmapped_area) {
+		*handled = true;
+		return file->f_op->get_unmapped_area(file, addr, len, pgoff, flags);
+	}
+	*handled = false;
+	return 0;
+}
+
+__unsafe static __always_inline bool __mmap_is_topdown(void)
+{
+	return mm_flags_test(MMF_TOPDOWN, __safec_current_mm());
+}
+
+__unsafe static __always_inline bool
+__mmap_parse_stack_guard(char *p, unsigned long *valp)
+{
+	char *__single endptr;
+
+	*valp = simple_strtoul(__unsafe_forge_null_terminated(const char *, p),
+			       &endptr, 10);
+	return !*endptr;
+}
+
+__unsafe static __always_inline void
+__mmap_warn_remap_deprecated(void)
+{
+	pr_warn_once("%s (%d) uses deprecated remap_file_pages() syscall. See Documentation/mm/remap_file_pages.rst.\n",
+		     current->comm, current->pid);
+}
+
+__unsafe static __always_inline void
+__mmap_warn_may_expand(unsigned long vmdata_bytes, unsigned long rlim_kb,
+		       bool ignore)
+{
+	pr_warn_once("%s (%d): VmData %lu exceed data ulimit %lu. Update limits%s.\n",
+		     current->comm, current->pid, vmdata_bytes, rlim_kb,
+		     ignore ? "" : " or use boot option ignore_rlimit_data");
+}
+
+static __always_inline struct file *__safec_nullable
+__mmap_vma_file(const struct vm_area_struct *vma)
+{
+	struct file *__safec_nullable f;
+
+	__unsafe { f = vma->vm_file; }
+	return f;
+}
+
+__unsafe static __always_inline bool __mmap_can_mmap_file(struct file *file)
+{
+	return can_mmap_file(file);
+}
+
+__unsafe static __always_inline struct file *_Owned
+__mmap_get_file_owned(struct file *file)
+{
+	return get_file(file);
+}
+
+__unsafe static __always_inline void
+__mmap_fput_owned(struct file *_Owned file)
+{
+	fput(file);
+}
+
+__unsafe static __always_inline void
+__mmap_get_file_ref(struct file *file)
+{
+	(void)get_file(file);
+}
+
+__unsafe static __always_inline void
+__mmap_sm_close(struct vm_area_struct *vma)
+{
+	const struct vm_special_mapping *sm =
+		__unsafe_forge_single(const struct vm_special_mapping *,
+				      vma->vm_private_data);
+
+	if (sm->close)
+		sm->close(sm, vma);
+}
+
+__unsafe static __always_inline const char *
+__mmap_sm_name(const struct vm_special_mapping *sm)
+{
+	return sm->name;
+}
+
+__unsafe static __always_inline int
+__mmap_sm_mremap(struct vm_area_struct *new_vma)
+{
+	struct vm_special_mapping *sm =
+		__unsafe_forge_single(struct vm_special_mapping *,
+				      new_vma->vm_private_data);
+
+	if (sm->mremap)
+		return sm->mremap(sm, new_vma);
+	return 0;
+}
+
+__unsafe static __always_inline bool
+__mmap_sm_fault(struct vm_fault *vmf, vm_fault_t *ret)
+{
+	struct vm_area_struct *vma = vmf->vma;
+	struct vm_special_mapping *sm =
+		__unsafe_forge_single(struct vm_special_mapping *,
+				      vma->vm_private_data);
+
+	if (sm->fault) {
+		*ret = sm->fault(sm, vma, vmf);
+		return true;
+	}
+	return false;
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+__mmap_vmf_vma(struct vm_fault *vmf)
+{
+	return vmf->vma;
+}
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mmap_anchor_mm(struct mm_struct *mm,
+		 struct vm_area_struct *__safec_nullable vma)
+{
+	(void)mm;
+	return __unsafe_forge_single(struct vm_area_struct *__safec_nullable,
+				     vma);
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+__mmap_anchor_nonnull_mm(struct mm_struct *mm, struct vm_area_struct *vma)
+{
+	(void)mm;
+	return __unsafe_forge_single(struct vm_area_struct *, vma);
+}
+
+__unsafe static __always_inline void
+__mmap_write_downgrade_keep(const struct mm_struct *mm)
+{
+	mmap_write_downgrade((struct mm_struct *)mm);
+}
+
+__unsafe static __always_inline int
+__mmap_brk_shrink(struct vma_iterator *vmi, struct mm_struct *mm,
+		  unsigned long newbrk, unsigned long oldbrk,
+		  unsigned long brk, struct list_head *uf)
+{
+	struct vm_area_struct *brkvma = vma_find(vmi, oldbrk);
+
+	if (!brkvma || brkvma->vm_start >= oldbrk)
+		return -1;
+	mm->brk = brk;
+	if (do_vmi_align_munmap(vmi, brkvma, mm, newbrk, oldbrk, uf, true))
+		return -1;
+	return 0;
+}
+
+__unsafe static __always_inline int
+__mmap_vmi_brk_flags(struct vma_iterator *vmi, unsigned long addr,
+		     unsigned long len, vma_flags_t vma_flags)
+{
+	struct vm_area_struct *vma = vma_prev(vmi);
+
+	return do_brk_flags(vmi, vma, addr, len, vma_flags);
+}
+
+__unsafe static __always_inline int
+__mmap_vmi_brk_expand(struct vma_iterator *vmi, unsigned long start_brk,
+		      unsigned long oldbrk, unsigned long len)
+{
+	struct vm_area_struct *brkvma = vma_prev_limit(vmi, start_brk);
+
+	return do_brk_flags(vmi, brkvma, oldbrk, len, EMPTY_VMA_FLAGS);
+}
+
+__unsafe static __always_inline struct vm_area_struct *_Owned __safec_nullable
+__mmap_vm_area_dup_owned(struct vm_area_struct *mpnt)
+{
+	return vm_area_dup(mpnt);
+}
+
+__unsafe static __always_inline void
+__mmap_vma_free_owned(struct vm_area_struct *_Owned vma)
+{
+	vm_area_free(vma);
+}
+
+__unsafe static __always_inline void
+__mmap_mpol_put_free_owned(struct vm_area_struct *_Owned vma)
+{
+	mpol_put(vma_policy(vma));
+	vm_area_free(vma);
+}
+
+__unsafe static __always_inline void
+__mmap_vma_commit_owned(struct vm_area_struct *_Owned vma)
+{
+	(void)vma;
+}
+
+__unsafe static __always_inline struct address_space *__safec_nullable
+__mmap_file_mapping(const struct file *file)
+{
+	return file->f_mapping;
+}
+
+__unsafe static __always_inline const struct vm_special_mapping *
+__mmap_sm_const(const struct vm_area_struct *vma)
+{
+	return __unsafe_forge_single(const struct vm_special_mapping *,
+				     vma->vm_private_data);
+}
+
+__unsafe static __always_inline struct vm_special_mapping *
+__mmap_sm(struct vm_area_struct *vma)
+{
+	return __unsafe_forge_single(struct vm_special_mapping *,
+				     vma->vm_private_data);
+}
+
+__unsafe static __always_inline bool
+__mmap_is_cur_mm(const struct vm_area_struct *vma)
+{
+	return current->mm == vma->vm_mm;
+}
+
+__unsafe static __always_inline struct page *__safec_nullable
+__mmap_sm_page_at(struct vm_special_mapping *sm, pgoff_t pgoff)
+{
+	struct page *__single *__unsafe_indexable cur = sm->pages;
+
+	for (; pgoff && *cur; ++cur)
+		pgoff--;
+	return *cur;
+}
+
+static __always_inline void
+__mmap_mt_clear_in_rcu(struct vma_iterator *vmi)
+{
+	__unsafe { mt_clear_in_rcu(vmi->mas.tree); }
+}
+
+static __always_inline void
+__mmap_mt_set_in_rcu(struct vma_iterator *vmi)
+{
+	__unsafe { mt_set_in_rcu(vmi->mas.tree); }
+}
+
+static __always_inline void
+__mmap_vma_set_mm(struct vm_area_struct *vma, struct mm_struct *mm)
+{
+	__unsafe { vma->vm_mm = mm; }
+}
+
+static __always_inline void
+__mmap_vma_clear_anon(struct vm_area_struct *vma)
+{
+	__unsafe { vma->anon_vma = NULL; }
+}
+
+__unsafe static __always_inline void
+__mmap_vma_ops_open(struct vm_area_struct *vma)
+{
+	if (vma->vm_ops && vma->vm_ops->open)
+		vma->vm_ops->open(vma);
+}
+
+__unsafe static __always_inline void
+__mmap_dup_open_and_rmap(struct vm_area_struct *tmp, struct vm_area_struct *mpnt)
+{
+	struct file *file;
+
+	__mmap_vma_ops_open(tmp);
+	file = tmp->vm_file;
+	if (file) {
+		struct address_space *mapping = file->f_mapping;
+
+		get_file(file);
+		if (mapping) {
+			i_mmap_lock_write(mapping);
+			if (vma_is_shared_maywrite(tmp))
+				mapping_allow_writable(mapping);
+			flush_dcache_mmap_lock(mapping);
+			mapping_rmap_tree_insert_after(tmp, mpnt, mapping);
+			flush_dcache_mmap_unlock(mapping);
+			i_mmap_unlock_write(mapping);
+		}
+	}
+}
+
+__unsafe static __always_inline vm_fault_t
+__mmap_special_mapping_fault(struct vm_fault *vmf)
+{
+	struct vm_area_struct *vma = vmf->vma;
+	struct vm_special_mapping *sm =
+		__unsafe_forge_single(struct vm_special_mapping *,
+				      vma->vm_private_data);
+	struct page *__safec_nullable page;
+
+	if (sm->fault)
+		return sm->fault(sm, vma, vmf);
+
+	page = __mmap_sm_page_at(sm, vmf->pgoff);
+	if (page) {
+		get_page(page);
+		vmf->page = page;
+		return 0;
+	}
+	return VM_FAULT_SIGBUS;
+}
+#pragma clang diagnostic pop
+#endif
 
 /* Update vma->vm_page_prot to reflect vma->vm_flags. */
 void vma_set_page_prot(struct vm_area_struct *vma)
@@ -89,7 +517,11 @@ void vma_set_page_prot(struct vm_area_struct *vma)
 		vm_page_prot = vma_pgprot_modify(vm_page_prot, vma_flags);
 	}
 	/* remove_protection_ptes reads vma->vm_page_prot without mmap_lock */
+#ifdef __SAFE_C__
+	__unsafe { __mmap_set_page_prot(vma, vm_page_prot); }
+#else
 	WRITE_ONCE(vma->vm_page_prot, vm_page_prot);
+#endif
 }
 
 /*
@@ -100,9 +532,9 @@ void vma_set_page_prot(struct vm_area_struct *vma)
  *
  * Return: 0 on success.
  */
-static int check_brk_limits(unsigned long addr, unsigned long len)
+static int check_brk_limits_mm(const struct mm_struct *mm,
+			       unsigned long addr, unsigned long len)
 {
-	const struct mm_struct *mm = __safec_current_mm();
 	const bool is_def_locked =
 		vma_flags_test(&mm->def_vma_flags, VMA_LOCKED_BIT);
 	unsigned long mapped_addr;
@@ -114,10 +546,29 @@ static int check_brk_limits(unsigned long addr, unsigned long len)
 	return mlock_future_ok(mm, is_def_locked, len) ? 0 : -EAGAIN;
 }
 
-SYSCALL_DEFINE1(brk, unsigned long, brk)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline int
+__mmap_check_brk_limits(unsigned long addr, unsigned long len)
+{
+	return check_brk_limits_mm(__safec_current_mm(), addr, len);
+}
+#pragma clang diagnostic pop
+#endif
+
+static int check_brk_limits(unsigned long addr, unsigned long len)
+{
+#ifdef __SAFE_C__
+	__unsafe { return __mmap_check_brk_limits(addr, len); }
+#else
+	return check_brk_limits_mm(__safec_current_mm(), addr, len);
+#endif
+}
+
+static unsigned long do_sys_brk_mm(struct mm_struct *mm, unsigned long brk)
 {
 	unsigned long newbrk, oldbrk, origbrk;
-	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *brkvma, *next = NULL;
 	unsigned long min_brk;
 	bool populate = false;
@@ -136,8 +587,13 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 	 * randomize_va_space to 2, which will still cause mm->start_brk
 	 * to be arbitrarily shifted
 	 */
+#ifdef __SAFE_C__
+	if (!__mmap_current_brk_randomized())
+		min_brk = mm->end_data;
+#else
 	if (!current->brk_randomized)
 		min_brk = mm->end_data;
+#endif
 #endif
 	if (brk < min_brk)
 		goto out;
@@ -162,6 +618,17 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 	/* Always allow shrinking brk. */
 	if (brk <= mm->brk) {
 		/* Search one past newbrk */
+#ifdef __SAFE_C__
+		int shrink_ret;
+
+		__mmap_vma_iter_init(&vmi, mm, newbrk);
+		__unsafe {
+			shrink_ret = __mmap_brk_shrink(&vmi, mm, newbrk, oldbrk,
+						       brk, &uf);
+		}
+		if (shrink_ret)
+			goto out;
+#else
 		vma_iter_init(&vmi, mm, newbrk);
 		brkvma = vma_find(&vmi, oldbrk);
 		if (!brkvma || brkvma->vm_start >= oldbrk)
@@ -175,6 +642,7 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 		if (do_vmi_align_munmap(&vmi, brkvma, mm, newbrk, oldbrk, &uf,
 					/* unlock = */ true))
 			goto out;
+#endif
 
 		goto success_unlocked;
 	}
@@ -186,16 +654,33 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 	 * Only check if the next VMA is within the stack_guard_gap of the
 	 * expansion area
 	 */
+#ifdef __SAFE_C__
+	__mmap_vma_iter_init(&vmi, mm, oldbrk);
+#else
 	vma_iter_init(&vmi, mm, oldbrk);
+#endif
 	next = vma_find(&vmi, newbrk + PAGE_SIZE + stack_guard_gap);
 	if (next && newbrk + PAGE_SIZE > vm_start_gap(next))
 		goto out;
 
+#ifdef __SAFE_C__
+	{
+		int brk_ret;
+
+		__unsafe {
+			brk_ret = __mmap_vmi_brk_expand(&vmi, mm->start_brk,
+							oldbrk, newbrk - oldbrk);
+		}
+		if (brk_ret < 0)
+			goto out;
+	}
+#else
 	brkvma = vma_prev_limit(&vmi, mm->start_brk);
 	/* Ok, looks good - let it rip. */
 	if (do_brk_flags(&vmi, brkvma, oldbrk, newbrk - oldbrk,
 			 EMPTY_VMA_FLAGS) < 0)
 		goto out;
+#endif
 
 	mm->brk = brk;
 	if (vma_flags_test(&mm->def_vma_flags, VMA_LOCKED_BIT))
@@ -215,6 +700,26 @@ out:
 	return origbrk;
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline unsigned long
+__mmap_enter_sys_brk(unsigned long brk)
+{
+	return do_sys_brk_mm(__safec_current_mm(), brk);
+}
+#pragma clang diagnostic pop
+#endif
+
+SYSCALL_DEFINE1(brk, unsigned long, brk)
+{
+#ifdef __SAFE_C__
+	__unsafe { return __mmap_enter_sys_brk(brk); }
+#else
+	return do_sys_brk_mm(__safec_current_mm(), brk);
+#endif
+}
+
 /*
  * If a hint addr is less than mmap_min_addr change hint to be as
  * low as possible but still greater than mmap_min_addr
@@ -222,8 +727,7 @@ out:
 static inline unsigned long round_hint_to_min(unsigned long hint)
 {
 	hint &= PAGE_MASK;
-	if (((void *)hint != NULL) &&
-	    (hint < mmap_min_addr))
+	if (hint && (hint < mmap_min_addr))
 		return PAGE_ALIGN(mmap_min_addr);
 	return hint;
 }
@@ -257,8 +761,18 @@ static inline u64 file_mmap_size_max(struct file *file, struct inode *inode)
 		return MAX_LFS_FILESIZE;
 
 	/* Special "we do even unsigned file positions" case */
+#ifdef __SAFE_C__
+	{
+		fop_flags_t fop_flags;
+
+		__unsafe { fop_flags = __mmap_file_fop_flags(file); }
+		if (fop_flags & FOP_UNSIGNED_OFFSET)
+			return 0;
+	}
+#else
 	if (file->f_op->fop_flags & FOP_UNSIGNED_OFFSET)
 		return 0;
+#endif
 
 	/* Yes, random drivers might want more. But I'm tired of buggy drivers */
 	return ULONG_MAX;
@@ -335,13 +849,13 @@ static inline bool file_mmap_ok(struct file *file, struct inode *inode,
  * Returns: Either an error, or the address at which the requested mapping has
  * been performed.
  */
-unsigned long do_mmap(struct file *file, unsigned long addr,
-			unsigned long len, unsigned long prot,
-			unsigned long flags, vma_flags_t vma_flags,
-			unsigned long pgoff, unsigned long *populate,
-			struct list_head *uf)
+static unsigned long do_mmap_mm(struct mm_struct *mm, struct file *file,
+				unsigned long addr, unsigned long len,
+				unsigned long prot, unsigned long flags,
+				vma_flags_t vma_flags, unsigned long pgoff,
+				unsigned long *populate,
+				struct list_head *__safec_nullable uf)
 {
-	struct mm_struct *mm = __safec_current_mm();
 	int pkey = 0;
 
 	*populate = 0;
@@ -357,9 +871,14 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 	 * (the exception is when the underlying filesystem is noexec
 	 *  mounted, in which case we don't add PROT_EXEC.)
 	 */
+#ifdef __SAFE_C__
+	if (__mmap_read_implies_exec(prot, file))
+		prot |= PROT_EXEC;
+#else
 	if ((prot & PROT_READ) && (current->personality & READ_IMPLIES_EXEC))
 		if (!(file && path_noexec(&file->f_path)))
 			prot |= PROT_EXEC;
+#endif
 
 	/* force arch specific MAP_FIXED handling in get_unmapped_area */
 	if (flags & MAP_FIXED_NOREPLACE)
@@ -429,6 +948,22 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 		return -EAGAIN;
 
 	if (file) {
+#ifdef __SAFE_C__
+		struct inode *inode;
+		fop_flags_t fop_flags;
+		bool is_swapfile;
+		unsigned long flags_mask;
+		int err;
+
+		__unsafe { inode = __mmap_file_inode(file); }
+		if (!file_mmap_ok(file, inode, pgoff, len))
+			return -EOVERFLOW;
+
+		flags_mask = LEGACY_MAP_MASK;
+		__unsafe { fop_flags = __mmap_file_fop_flags(file); }
+		if (fop_flags & FOP_MMAP_SYNC)
+			flags_mask |= MAP_SYNC;
+#else
 		struct inode *inode = file_inode(file);
 		unsigned long flags_mask;
 		int err;
@@ -439,6 +974,7 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 		flags_mask = LEGACY_MAP_MASK;
 		if (file->f_op->fop_flags & FOP_MMAP_SYNC)
 			flags_mask |= MAP_SYNC;
+#endif
 
 		switch (flags & MAP_TYPE) {
 		case MAP_SHARED:
@@ -457,8 +993,14 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 			if (prot & PROT_WRITE) {
 				if (!(file->f_mode & FMODE_WRITE))
 					return -EACCES;
+#ifdef __SAFE_C__
+				__unsafe { is_swapfile = __mmap_is_swapfile(file); }
+				if (is_swapfile)
+					return -ETXTBSY;
+#else
 				if (IS_SWAPFILE(file->f_mapping->host))
 					return -ETXTBSY;
+#endif
 			}
 
 			/*
@@ -482,8 +1024,18 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 				vma_flags_clear(&vma_flags, VMA_MAYEXEC_BIT);
 			}
 
+#ifdef __SAFE_C__
+			{
+				bool can_mmap;
+
+				__unsafe { can_mmap = __mmap_can_mmap_file(file); }
+				if (!can_mmap)
+					return -ENODEV;
+			}
+#else
 			if (!can_mmap_file(file))
 				return -ENODEV;
+#endif
 			if (vma_flags_can_grow(&vma_flags))
 				return -EINVAL;
 			break;
@@ -578,10 +1130,95 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 	return addr;
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline unsigned long
+__mmap_enter_do_mmap(struct file *file, unsigned long addr, unsigned long len,
+		     unsigned long prot, unsigned long flags,
+		     vma_flags_t vma_flags, unsigned long pgoff,
+		     unsigned long *populate, struct list_head *__safec_nullable uf)
+{
+	return do_mmap_mm(__safec_current_mm(), file, addr, len, prot, flags,
+			  vma_flags, pgoff, populate, uf);
+}
+
+__unsafe static __always_inline unsigned long
+__mmap_pgoff_fd(unsigned long addr, unsigned long len, unsigned long prot,
+		unsigned long flags, unsigned long fd, unsigned long pgoff)
+{
+	struct file *file;
+	unsigned long retval;
+
+	audit_mmap_fd(fd, flags);
+	file = fget(fd);
+	if (!file)
+		return -EBADF;
+	if (is_file_hugepages(file)) {
+		len = ALIGN(len, huge_page_size(hstate_file(file)));
+	} else if (unlikely(flags & MAP_HUGETLB)) {
+		fput(file);
+		return -EINVAL;
+	}
+	retval = vm_mmap_pgoff(file, addr, len, prot, flags, pgoff);
+	fput(file);
+	return retval;
+}
+
+__unsafe static __always_inline unsigned long
+__mmap_pgoff_hugetlb(unsigned long addr, unsigned long len, unsigned long prot,
+		     unsigned long flags, unsigned long pgoff)
+{
+	struct file *file;
+	struct hstate *hs;
+	unsigned long retval;
+
+	hs = hstate_sizelog((flags >> MAP_HUGE_SHIFT) & MAP_HUGE_MASK);
+	if (!hs)
+		return -EINVAL;
+
+	len = ALIGN(len, huge_page_size(hs));
+	file = hugetlb_file_setup(HUGETLB_ANON_FILE, len,
+			mk_vma_flags(VMA_NORESERVE_BIT),
+			HUGETLB_ANONHUGE_INODE,
+			(flags >> MAP_HUGE_SHIFT) & MAP_HUGE_MASK);
+	if (IS_ERR(file))
+		return PTR_ERR(file);
+	retval = vm_mmap_pgoff(file, addr, len, prot, flags, pgoff);
+	fput(file);
+	return retval;
+}
+#pragma clang diagnostic pop
+#endif
+
+unsigned long do_mmap(struct file *file, unsigned long addr,
+			unsigned long len, unsigned long prot,
+			unsigned long flags, vma_flags_t vma_flags,
+			unsigned long pgoff, unsigned long *populate,
+			struct list_head *__safec_nullable uf)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __mmap_enter_do_mmap(file, addr, len, prot, flags,
+					    vma_flags, pgoff, populate, uf);
+	}
+#else
+	return do_mmap_mm(__safec_current_mm(), file, addr, len, prot, flags,
+			  vma_flags, pgoff, populate, uf);
+#endif
+}
+
 unsigned long ksys_mmap_pgoff(unsigned long addr, unsigned long len,
 			      unsigned long prot, unsigned long flags,
 			      unsigned long fd, unsigned long pgoff)
 {
+#ifdef __SAFE_C__
+	if (!(flags & MAP_ANONYMOUS))
+		__unsafe { return __mmap_pgoff_fd(addr, len, prot, flags, fd, pgoff); }
+	if (flags & MAP_HUGETLB)
+		__unsafe { return __mmap_pgoff_hugetlb(addr, len, prot, flags, pgoff); }
+	return vm_mmap_pgoff(NULL, addr, len, prot, flags, pgoff);
+#else
 	struct file *file = NULL;
 	unsigned long retval;
 
@@ -621,6 +1258,7 @@ out_fput:
 	if (file)
 		fput(file);
 	return retval;
+#endif
 }
 
 SYSCALL_DEFINE6(mmap_pgoff, unsigned long, addr, unsigned long, len,
@@ -699,20 +1337,26 @@ unsigned long vm_unmapped_area(struct vm_unmapped_area_info *info)
  *
  * This function "knows" that -ENOMEM has the bits set.
  */
-unsigned long
-generic_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
-			  unsigned long len, unsigned long pgoff,
-			  unsigned long flags, vma_flags_t vma_flags)
+static unsigned long
+generic_get_unmapped_area_mm(struct mm_struct *mm,
+			     struct file *__safec_nullable filp,
+			     unsigned long addr, unsigned long len,
+			     unsigned long pgoff, unsigned long flags,
+			     vma_flags_t vma_flags)
 {
-	struct mm_struct *mm = __safec_current_mm();
 #ifdef __SAFE_C__
 	struct vm_area_struct *__single vma;
+	struct __mmap_vma_box prev_box = { 0 };
 	struct vm_area_struct *__single prev;
+	struct vm_unmapped_area_info info = {};
+	unsigned long mmap_end;
+
+	__unsafe { mmap_end = __mmap_arch_get_mmap_end(addr, len, flags); }
 #else
 	struct vm_area_struct *vma, *prev;
-#endif
 	struct vm_unmapped_area_info info = {};
 	const unsigned long mmap_end = arch_get_mmap_end(addr, len, flags);
+#endif
 
 	if (len > mmap_end - mmap_min_addr)
 		return -ENOMEM;
@@ -722,7 +1366,14 @@ generic_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr
 
 	if (addr) {
 		addr = PAGE_ALIGN(addr);
+#ifdef __SAFE_C__
+		__unsafe {
+			vma = __mmap_find_vma_prev(mm, addr, &prev_box);
+			prev = __mmap_box_vma(&prev_box);
+		}
+#else
 		vma = find_vma_prev(mm, addr, &prev);
+#endif
 		if (mmap_end - len >= addr && addr >= mmap_min_addr &&
 		    (!vma || addr + len <= vm_start_gap(vma)) &&
 		    (!prev || addr >= vm_end_gap(prev)))
@@ -736,6 +1387,37 @@ generic_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr
 	if (filp && is_file_hugepages(filp))
 		info.align_mask = huge_page_mask_align(filp);
 	return vm_unmapped_area(&info);
+}
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline unsigned long
+__mmap_enter_generic_get_unmapped(struct file *__safec_nullable filp,
+				  unsigned long addr, unsigned long len,
+				  unsigned long pgoff, unsigned long flags,
+				  vma_flags_t vma_flags)
+{
+	return generic_get_unmapped_area_mm(__safec_current_mm(), filp, addr,
+					    len, pgoff, flags, vma_flags);
+}
+#pragma clang diagnostic pop
+#endif
+
+unsigned long
+generic_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
+			  unsigned long len, unsigned long pgoff,
+			  unsigned long flags, vma_flags_t vma_flags)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __mmap_enter_generic_get_unmapped(filp, addr, len, pgoff,
+							 flags, vma_flags);
+	}
+#else
+	return generic_get_unmapped_area_mm(__safec_current_mm(), filp, addr,
+					    len, pgoff, flags, vma_flags);
+#endif
 }
 
 #ifndef HAVE_ARCH_UNMAPPED_AREA
@@ -753,21 +1435,26 @@ arch_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
  * This mmap-allocator allocates new areas top-down from below the
  * stack's low limit (the base):
  */
-unsigned long
-generic_get_unmapped_area_topdown(struct file *__safec_nullable filp,
-				  unsigned long addr,
-				  unsigned long len, unsigned long pgoff,
-				  unsigned long flags, vma_flags_t vma_flags)
+static unsigned long
+generic_get_unmapped_area_topdown_mm(struct mm_struct *mm,
+				     struct file *__safec_nullable filp,
+				     unsigned long addr, unsigned long len,
+				     unsigned long pgoff, unsigned long flags,
+				     vma_flags_t vma_flags)
 {
 #ifdef __SAFE_C__
 	struct vm_area_struct *__single vma;
+	struct __mmap_vma_box prev_box = { 0 };
 	struct vm_area_struct *__single prev;
+	struct vm_unmapped_area_info info = {};
+	unsigned long mmap_end;
+
+	__unsafe { mmap_end = __mmap_arch_get_mmap_end(addr, len, flags); }
 #else
 	struct vm_area_struct *vma, *prev;
-#endif
-	struct mm_struct *mm = __safec_current_mm();
 	struct vm_unmapped_area_info info = {};
 	const unsigned long mmap_end = arch_get_mmap_end(addr, len, flags);
+#endif
 
 	/* requested length too big for entire address space */
 	if (len > mmap_end - mmap_min_addr)
@@ -779,7 +1466,14 @@ generic_get_unmapped_area_topdown(struct file *__safec_nullable filp,
 	/* requesting a specific address */
 	if (addr) {
 		addr = PAGE_ALIGN(addr);
+#ifdef __SAFE_C__
+		__unsafe {
+			vma = __mmap_find_vma_prev(mm, addr, &prev_box);
+			prev = __mmap_box_vma(&prev_box);
+		}
+#else
 		vma = find_vma_prev(mm, addr, &prev);
+#endif
 		if (mmap_end - len >= addr && addr >= mmap_min_addr &&
 				(!vma || addr + len <= vm_start_gap(vma)) &&
 				(!prev || addr >= vm_end_gap(prev)))
@@ -804,12 +1498,51 @@ generic_get_unmapped_area_topdown(struct file *__safec_nullable filp,
 	if (offset_in_page(addr)) {
 		VM_BUG_ON(addr != -ENOMEM);
 		info.flags = 0;
+#ifdef __SAFE_C__
+		__unsafe { info.low_limit = __mmap_task_unmapped_base(); }
+#else
 		info.low_limit = TASK_UNMAPPED_BASE;
+#endif
 		info.high_limit = mmap_end;
 		addr = vm_unmapped_area(&info);
 	}
 
 	return addr;
+}
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline unsigned long
+__mmap_enter_generic_get_unmapped_topdown(struct file *__safec_nullable filp,
+					  unsigned long addr, unsigned long len,
+					  unsigned long pgoff, unsigned long flags,
+					  vma_flags_t vma_flags)
+{
+	return generic_get_unmapped_area_topdown_mm(__safec_current_mm(), filp,
+						    addr, len, pgoff, flags,
+						    vma_flags);
+}
+#pragma clang diagnostic pop
+#endif
+
+unsigned long
+generic_get_unmapped_area_topdown(struct file *__safec_nullable filp,
+				  unsigned long addr,
+				  unsigned long len, unsigned long pgoff,
+				  unsigned long flags, vma_flags_t vma_flags)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __mmap_enter_generic_get_unmapped_topdown(filp, addr, len,
+								 pgoff, flags,
+								 vma_flags);
+	}
+#else
+	return generic_get_unmapped_area_topdown_mm(__safec_current_mm(), filp,
+						    addr, len, pgoff, flags,
+						    vma_flags);
+#endif
 }
 
 #ifndef HAVE_ARCH_UNMAPPED_AREA_TOPDOWN
@@ -829,7 +1562,11 @@ unsigned long mm_get_unmapped_area_vmaflags(struct file *__safec_nullable filp,
 		unsigned long len, unsigned long pgoff, unsigned long flags,
 		vma_flags_t vma_flags)
 {
+#ifdef __SAFE_C__
+	if (__mmap_is_topdown())
+#else
 	if (mm_flags_test(MMF_TOPDOWN, __safec_current_mm()))
+#endif
 		return arch_get_unmapped_area_topdown(filp, addr, len, pgoff,
 				flags, vma_flags_to_legacy(vma_flags));
 	return arch_get_unmapped_area(filp, addr, len, pgoff, flags,
@@ -842,18 +1579,40 @@ __get_unmapped_area(struct file *__safec_nullable file, unsigned long addr,
 		    unsigned long flags, vma_flags_t vma_flags)
 {
 	unsigned long error = arch_mmap_check(addr, len, flags);
+#ifdef __SAFE_C__
+	unsigned long task_size;
+#endif
 	if (error)
 		return error;
 
 	/* Careful about overflows.. */
+#ifdef __SAFE_C__
+	__unsafe { task_size = __mmap_task_size(); }
+	if (len > task_size)
+		return -ENOMEM;
+#else
 	if (len > TASK_SIZE)
 		return -ENOMEM;
+#endif
 
 	/* Always treat pgoff as zero for anonymous memory. */
 	if (!file)
 		pgoff = 0;
 
 	if (file) {
+#ifdef __SAFE_C__
+		bool handled;
+
+		__unsafe {
+			addr = __mmap_file_get_unmapped_area(file, addr, len,
+							     pgoff, flags,
+							     &handled);
+		}
+		if (!handled)
+			addr = mm_get_unmapped_area_vmaflags(file, addr, len,
+							     pgoff, flags,
+							     vma_flags);
+#else
 		if (file->f_op->get_unmapped_area)
 			addr = file->f_op->get_unmapped_area(file, addr, len,
 							     pgoff, flags);
@@ -861,6 +1620,7 @@ __get_unmapped_area(struct file *__safec_nullable file, unsigned long addr,
 			addr = mm_get_unmapped_area_vmaflags(file, addr, len,
 							     pgoff, flags,
 							     vma_flags);
+#endif
 	} else if (flags & MAP_SHARED) {
 		/*
 		 * mmap_region() will call shmem_zero_setup() to create a file,
@@ -880,8 +1640,13 @@ __get_unmapped_area(struct file *__safec_nullable file, unsigned long addr,
 	if (IS_ERR_VALUE(addr))
 		return addr;
 
+#ifdef __SAFE_C__
+	if (addr > task_size - len)
+		return -ENOMEM;
+#else
 	if (addr > TASK_SIZE - len)
 		return -ENOMEM;
+#endif
 	if (offset_in_page(addr))
 		return -EINVAL;
 
@@ -919,7 +1684,7 @@ struct vm_area_struct *find_vma_intersection(struct mm_struct *mm,
 	{
 		void *__single entry = mt_find(&mm->mm_mt, &index, end_addr - 1);
 
-		__unsafe { return __unsafe_forge_single(struct vm_area_struct *, entry); }
+		__unsafe { return __mmap_entry_vma(entry); }
 	}
 #else
 	return mt_find(&mm->mm_mt, &index, end_addr - 1);
@@ -944,7 +1709,7 @@ struct vm_area_struct *find_vma(struct mm_struct *mm, unsigned long addr)
 	{
 		void *__single entry = mt_find(&mm->mm_mt, &index, ULONG_MAX);
 
-		__unsafe { return __unsafe_forge_single(struct vm_area_struct *, entry); }
+		__unsafe { return __mmap_entry_vma(entry); }
 	}
 #else
 	return mt_find(&mm->mm_mt, &index, ULONG_MAX);
@@ -967,16 +1732,33 @@ EXPORT_SYMBOL(find_vma);
  */
 struct vm_area_struct *__safec_nullable
 find_vma_prev(struct mm_struct *mm, unsigned long addr,
-			struct vm_area_struct *__safec_nullable *pprev)
+			struct vm_area_struct *_Unchecked __safec_nullable *pprev)
 {
 	struct vm_area_struct *vma;
+#ifdef __SAFE_C__
+	struct vma_iterator vmi;
+	struct vma_iterator prev_vmi;
+
+	__mmap_vma_iter_init(&vmi, mm, addr);
+	__mmap_vma_iter_init(&prev_vmi, mm, addr);
+	vma = vma_iter_load(&vmi);
+	vma_iter_load(&prev_vmi);
+	__mmap_set_pprev(pprev, vma_prev(&prev_vmi));
+#else
 	VMA_ITERATOR(vmi, mm, addr);
 
 	vma = vma_iter_load(&vmi);
 	*pprev = vma_prev(&vmi);
+#endif
+#ifdef __SAFE_C__
+	if (!vma)
+		vma = vma_next(&vmi);
+	__unsafe { return __mmap_anchor_mm(mm, vma); }
+#else
 	if (!vma)
 		vma = vma_next(&vmi);
 	return vma;
+#endif
 }
 
 /* enforced gap between the expanding stack and other mappings. */
@@ -986,19 +1768,18 @@ static int __init cmdline_parse_stack_guard_gap(char *p)
 {
 	unsigned long val;
 #ifdef __SAFE_C__
-	char *__single endptr;
+	bool ok;
 
-	__unsafe {
-		val = simple_strtoul(__unsafe_forge_null_terminated(const char *, p),
-				     &endptr, 10);
-	}
+	__unsafe { ok = __mmap_parse_stack_guard(p, &val); }
+	if (ok)
+		stack_guard_gap = val << PAGE_SHIFT;
 #else
 	char *endptr;
 
 	val = simple_strtoul(p, &endptr, 10);
-#endif
 	if (!*endptr)
 		stack_guard_gap = val << PAGE_SHIFT;
+#endif
 
 	return 1;
 }
@@ -1013,9 +1794,19 @@ int expand_stack_locked(struct vm_area_struct *vma, unsigned long address)
 struct vm_area_struct *find_extend_vma_locked(struct mm_struct *mm, unsigned long addr)
 {
 	struct vm_area_struct *vma, *prev;
+#ifdef __SAFE_C__
+	struct __mmap_vma_box prev_box = { 0 };
+#endif
 
 	addr &= PAGE_MASK;
+#ifdef __SAFE_C__
+	__unsafe {
+		vma = __mmap_find_vma_prev(mm, addr, &prev_box);
+		prev = __mmap_box_vma(&prev_box);
+	}
+#else
 	vma = find_vma_prev(mm, addr, &prev);
+#endif
 	if (vma && (vma->vm_start <= addr))
 		return vma;
 	if (!prev)
@@ -1079,6 +1870,7 @@ struct vm_area_struct *expand_stack(struct mm_struct *mm, unsigned long addr)
 {
 #ifdef __SAFE_C__
 	struct vm_area_struct *__single vma;
+	struct __mmap_vma_box prev_box = { 0 };
 	struct vm_area_struct *__single prev;
 #else
 	struct vm_area_struct *vma, *prev;
@@ -1088,24 +1880,46 @@ struct vm_area_struct *expand_stack(struct mm_struct *mm, unsigned long addr)
 	if (mmap_write_lock_killable(mm))
 		return NULL;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		vma = __mmap_find_vma_prev(mm, addr, &prev_box);
+		prev = __mmap_box_vma(&prev_box);
+	}
+#else
 	vma = find_vma_prev(mm, addr, &prev);
-	if (vma && vma->vm_start <= addr)
-		goto success;
-
-	if (prev && !vma_expand_up(prev, addr)) {
-		vma = prev;
-		goto success;
+#endif
+	if (vma && vma->vm_start <= addr) {
+#ifdef __SAFE_C__
+		__unsafe { __mmap_write_downgrade_keep(mm); }
+#else
+		mmap_write_downgrade(mm);
+#endif
+		return vma;
 	}
 
-	if (vma && !vma_expand_down(vma, addr))
-		goto success;
+	if (prev && !vma_expand_up(prev, addr)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			__mmap_write_downgrade_keep(mm);
+			return __mmap_anchor_mm(mm, prev);
+		}
+#else
+		mmap_write_downgrade(mm);
+		return prev;
+#endif
+	}
+
+	if (vma && !vma_expand_down(vma, addr)) {
+#ifdef __SAFE_C__
+		__unsafe { __mmap_write_downgrade_keep(mm); }
+#else
+		mmap_write_downgrade(mm);
+#endif
+		return vma;
+	}
 
 	mmap_write_unlock(mm);
 	return NULL;
-
-success:
-	mmap_write_downgrade(mm);
-	return vma;
 }
 
 /* do_munmap() - Wrapper function for non-maple tree aware do_munmap() calls.
@@ -1119,7 +1933,13 @@ success:
 int do_munmap(struct mm_struct *mm, unsigned long start, size_t len,
 	      struct list_head *uf)
 {
+#ifdef __SAFE_C__
+	struct vma_iterator vmi;
+
+	__mmap_vma_iter_init(&vmi, mm, start);
+#else
 	VMA_ITERATOR(vmi, mm, start);
+#endif
 
 	return do_vmi_munmap(&vmi, mm, start, len, uf, false);
 }
@@ -1140,25 +1960,22 @@ SYSCALL_DEFINE2(munmap, unsigned long, addr, size_t, len)
 /*
  * Emulation of deprecated remap_file_pages() syscall.
  */
-SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
-		unsigned long, prot, unsigned long, pgoff, unsigned long, flags)
+static long do_remap_file_pages_mm(struct mm_struct *mm, unsigned long start,
+				   unsigned long size, unsigned long prot,
+				   unsigned long pgoff, unsigned long flags)
 {
-
-	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma;
 	unsigned long populate = 0;
 	unsigned long ret = -EINVAL;
+#ifdef __SAFE_C__
+	struct file *_Owned file;
+#else
 	struct file *file;
+#endif
 	vm_flags_t vm_flags;
 
 #ifdef __SAFE_C__
-	{
-		const char *__null_terminated comm;
-
-		__unsafe { comm = __unsafe_forge_null_terminated(const char *, current->comm); }
-		pr_warn_once("%s (%d) uses deprecated remap_file_pages() syscall. See Documentation/mm/remap_file_pages.rst.\n",
-			     comm, current->pid);
-	}
+	__unsafe { __mmap_warn_remap_deprecated(); }
 #else
 	pr_warn_once("%s (%d) uses deprecated remap_file_pages() syscall. See Documentation/mm/remap_file_pages.rst.\n",
 		     current->comm, current->pid);
@@ -1203,13 +2020,23 @@ SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
 	/* Save vm_flags used to calculate prot and flags, and recheck later. */
 	vm_flags = vma->vm_flags;
 	{
+#ifdef __SAFE_C__
+		struct file *__safec_nullable vma_file;
+
+		__unsafe { vma_file = __mmap_vma_file(vma); }
+#else
 		struct file *__safec_nullable vma_file = vma->vm_file;
+#endif
 
 		if (!vma_file) {
 			mmap_read_unlock(mm);
 			return -EINVAL;
 		}
+#ifdef __SAFE_C__
+		__unsafe { file = __mmap_get_file_owned(vma_file); }
+#else
 		file = get_file(vma_file);
+#endif
 	}
 
 	mmap_read_unlock(mm);
@@ -1217,7 +2044,11 @@ SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
 	/* Call outside mmap_lock to be consistent with other callers. */
 	ret = security_mmap_file(file, prot, flags);
 	if (ret) {
+#ifdef __SAFE_C__
+		__unsafe { __mmap_fput_owned(file); }
+#else
 		fput(file);
+#endif
 		return ret;
 	}
 
@@ -1225,7 +2056,11 @@ SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
 
 	/* OK security check passed, take write lock + let it rip. */
 	if (mmap_write_lock_killable(mm)) {
+#ifdef __SAFE_C__
+		__unsafe { __mmap_fput_owned(file); }
+#else
 		fput(file);
+#endif
 		return -EINTR;
 	}
 
@@ -1237,20 +2072,57 @@ SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
 	/* Make sure things didn't change under us. */
 	if (vma->vm_flags != vm_flags)
 		goto out;
+#ifdef __SAFE_C__
+	{
+		struct file *__safec_nullable cur_file;
+
+		__unsafe { cur_file = __mmap_vma_file(vma); }
+		if (cur_file != file)
+			goto out;
+	}
+#else
 	if (vma->vm_file != file)
 		goto out;
+#endif
 
 	if (start + size > vma->vm_end) {
+#ifdef __SAFE_C__
+		struct vma_iterator vmi;
+		struct vm_area_struct *next;
+		unsigned long prev_end = vma->vm_end;
+
+		__mmap_vma_iter_init(&vmi, mm, vma->vm_end);
+#else
 		VMA_ITERATOR(vmi, mm, vma->vm_end);
 		struct vm_area_struct *next, *prev = vma;
+#endif
 
 		for_each_vma_range(vmi, next, start + size) {
 			/* hole between vmas ? */
+#ifdef __SAFE_C__
+			if (next->vm_start != prev_end)
+				goto out;
+#else
 			if (next->vm_start != prev->vm_end)
 				goto out;
+#endif
 
+#ifdef __SAFE_C__
+			{
+				struct file *__safec_nullable next_file;
+				struct file *__safec_nullable vma_f;
+
+				__unsafe {
+					next_file = __mmap_vma_file(next);
+					vma_f = __mmap_vma_file(vma);
+				}
+				if (next_file != vma_f)
+					goto out;
+			}
+#else
 			if (next->vm_file != vma->vm_file)
 				goto out;
+#endif
 
 			if (next->vm_flags != vma->vm_flags)
 				goto out;
@@ -1258,18 +2130,31 @@ SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
 			if (start + size <= next->vm_end)
 				break;
 
+#ifdef __SAFE_C__
+			prev_end = next->vm_end;
+#else
 			prev = next;
+#endif
 		}
 
 		if (!next)
 			goto out;
 	}
 
+#ifdef __SAFE_C__
+	ret = do_mmap_mm(mm, file, start, size,
+			 prot, flags, EMPTY_VMA_FLAGS, pgoff, &populate, NULL);
+#else
 	ret = do_mmap(vma->vm_file, start, size,
 			prot, flags, EMPTY_VMA_FLAGS, pgoff, &populate, NULL);
+#endif
 out:
 	mmap_write_unlock(mm);
+#ifdef __SAFE_C__
+	__unsafe { __mmap_fput_owned(file); }
+#else
 	fput(file);
+#endif
 	if (populate)
 		mm_populate(ret, populate);
 	if (!IS_ERR_VALUE(ret))
@@ -1277,17 +2162,48 @@ out:
 	return ret;
 }
 
-int vm_brk_flags(unsigned long addr, unsigned long request, bool is_exec)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline long
+__mmap_enter_remap_file_pages(unsigned long start, unsigned long size,
+			      unsigned long prot, unsigned long pgoff,
+			      unsigned long flags)
+{
+	return do_remap_file_pages_mm(__safec_current_mm(), start, size, prot,
+				      pgoff, flags);
+}
+#pragma clang diagnostic pop
+#endif
+
+SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
+		unsigned long, prot, unsigned long, pgoff, unsigned long, flags)
+{
+#ifdef __SAFE_C__
+	__unsafe { return __mmap_enter_remap_file_pages(start, size, prot, pgoff, flags); }
+#else
+	return do_remap_file_pages_mm(__safec_current_mm(), start, size, prot,
+				      pgoff, flags);
+#endif
+}
+
+static int vm_brk_flags_mm(struct mm_struct *mm, unsigned long addr,
+			   unsigned long request, bool is_exec)
 {
 	const vma_flags_t vma_flags = is_exec ?
 		mk_vma_flags(VMA_EXEC_BIT) : EMPTY_VMA_FLAGS;
-	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma = NULL;
 	unsigned long len;
 	int ret;
 	bool populate;
 	LIST_HEAD(uf);
+#ifdef __SAFE_C__
+	struct vma_iterator vmi;
+
+	__mmap_vma_iter_init(&vmi, mm, addr);
+#else
 	VMA_ITERATOR(vmi, mm, addr);
+#endif
 
 	len = PAGE_ALIGN(request);
 	if (len < request)
@@ -1306,8 +2222,12 @@ int vm_brk_flags(unsigned long addr, unsigned long request, bool is_exec)
 	if (ret)
 		goto munmap_failed;
 
+#ifdef __SAFE_C__
+	__unsafe { ret = __mmap_vmi_brk_flags(&vmi, addr, len, vma_flags); }
+#else
 	vma = vma_prev(&vmi);
 	ret = do_brk_flags(&vmi, vma, addr, len, vma_flags);
+#endif
 	populate = vma_flags_test(&mm->def_vma_flags, VMA_LOCKED_BIT);
 	mmap_write_unlock(mm);
 	userfaultfd_unmap_complete(mm, &uf);
@@ -1321,6 +2241,26 @@ limits_failed:
 	return ret;
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline int
+__mmap_enter_vm_brk_flags(unsigned long addr, unsigned long request, bool is_exec)
+{
+	return vm_brk_flags_mm(__safec_current_mm(), addr, request, is_exec);
+}
+#pragma clang diagnostic pop
+#endif
+
+int vm_brk_flags(unsigned long addr, unsigned long request, bool is_exec)
+{
+#ifdef __SAFE_C__
+	__unsafe { return __mmap_enter_vm_brk_flags(addr, request, is_exec); }
+#else
+	return vm_brk_flags_mm(__safec_current_mm(), addr, request, is_exec);
+#endif
+}
+
 static
 unsigned long tear_down_vmas(struct mm_struct *mm, struct vma_iterator *vmi,
 		struct vm_area_struct *vma, unsigned long end)
@@ -1330,6 +2270,28 @@ unsigned long tear_down_vmas(struct mm_struct *mm, struct vma_iterator *vmi,
 
 	mmap_assert_write_locked(mm);
 	vma_iter_set(vmi, vma->vm_end);
+#ifdef __SAFE_C__
+	{
+		struct vm_area_struct *cur;
+
+		if (vma_test(vma, VMA_ACCOUNT_BIT))
+			nr_accounted += vma_pages(vma);
+		vma_mark_detached(vma);
+		remove_vma(vma);
+		count++;
+		cond_resched();
+		cur = vma_next(vmi);
+		while (cur && cur->vm_end <= end) {
+			if (vma_test(cur, VMA_ACCOUNT_BIT))
+				nr_accounted += vma_pages(cur);
+			vma_mark_detached(cur);
+			remove_vma(cur);
+			count++;
+			cond_resched();
+			cur = vma_next(vmi);
+		}
+	}
+#else
 	do {
 		if (vma_test(vma, VMA_ACCOUNT_BIT))
 			nr_accounted += vma_pages(vma);
@@ -1339,6 +2301,7 @@ unsigned long tear_down_vmas(struct mm_struct *mm, struct vma_iterator *vmi,
 		cond_resched();
 		vma = vma_next(vmi);
 	} while (vma && vma->vm_end <= end);
+#endif
 
 	VM_WARN_ON_ONCE(count != mm->map_count);
 	return nr_accounted;
@@ -1350,8 +2313,17 @@ void exit_mmap(struct mm_struct *mm)
 	struct mmu_gather tlb;
 	struct vm_area_struct *vma;
 	unsigned long nr_accounted = 0;
+#ifdef __SAFE_C__
+	struct vma_iterator vmi;
+	struct vma_iterator first_vmi;
+	struct unmap_desc unmap;
+
+	__mmap_vma_iter_init(&vmi, mm, 0);
+	__mmap_vma_iter_init(&first_vmi, mm, 0);
+#else
 	VMA_ITERATOR(vmi, mm, 0);
 	struct unmap_desc unmap;
+#endif
 
 	/* mm's last user has gone, and its about to be pulled down */
 	mmu_notifier_release(mm);
@@ -1359,7 +2331,12 @@ void exit_mmap(struct mm_struct *mm)
 	mmap_read_lock(mm);
 	arch_exit_mmap(mm);
 
+#ifdef __SAFE_C__
+	vma_next(&vmi);
+	vma = vma_next(&first_vmi);
+#else
 	vma = vma_next(&vmi);
+#endif
 	if (!vma) {
 		/* Can happen if dup_mmap() received an OOM */
 		mmap_read_unlock(mm);
@@ -1419,18 +2396,11 @@ bool may_expand_vm(struct mm_struct *mm, const vma_flags_t *vma_flags,
 			return true;
 
 #ifdef __SAFE_C__
-		const char *__null_terminated comm;
-		const char *__null_terminated hint = ignore_rlimit_data ?
-			"" : " or use boot option ignore_rlimit_data";
-
 		__unsafe {
-			comm = __unsafe_forge_null_terminated(const char *, current->comm);
-			hint = __unsafe_forge_null_terminated(const char *, hint);
+			__mmap_warn_may_expand((mm->data_vm + npages) << PAGE_SHIFT,
+					       rlimit(RLIMIT_DATA),
+					       ignore_rlimit_data);
 		}
-		pr_warn_once("%s (%d): VmData %lu exceed data ulimit %lu. Update limits%s.\n",
-			     comm, current->pid,
-			     (mm->data_vm + npages) << PAGE_SHIFT,
-			     rlimit(RLIMIT_DATA), hint);
 #else
 		pr_warn_once("%s (%d): VmData %lu exceed data ulimit %lu. Update limits%s.\n",
 			     current->comm, current->pid,
@@ -1448,7 +2418,11 @@ bool may_expand_vm(struct mm_struct *mm, const vma_flags_t *vma_flags,
 
 void vm_stat_account(struct mm_struct *mm, vm_flags_t flags, long npages)
 {
+#ifdef __SAFE_C__
+	__unsafe { __mmap_add_total_vm(mm, npages); }
+#else
 	WRITE_ONCE(mm->total_vm, READ_ONCE(mm->total_vm)+npages);
+#endif
 
 	if (is_exec_mapping(flags))
 		mm->exec_vm += npages;
@@ -1468,15 +2442,13 @@ static vm_fault_t special_mapping_fault(struct vm_fault *vmf);
 static void special_mapping_close(struct vm_area_struct *vma)
 {
 #ifdef __SAFE_C__
-	const struct vm_special_mapping *__single sm;
-
-	__unsafe { sm = __unsafe_forge_single(const struct vm_special_mapping *, vma->vm_private_data); }
+	__unsafe { __mmap_sm_close(vma); }
 #else
 	const struct vm_special_mapping *sm = vma->vm_private_data;
-#endif
 
 	if (sm->close)
 		sm->close(sm, vma);
+#endif
 }
 
 static const char *special_mapping_name(struct vm_area_struct *vma)
@@ -1484,8 +2456,10 @@ static const char *special_mapping_name(struct vm_area_struct *vma)
 #ifdef __SAFE_C__
 	const struct vm_special_mapping *__single sm;
 
-	__unsafe { sm = __unsafe_forge_single(const struct vm_special_mapping *, vma->vm_private_data); }
-	return sm->name;
+	__unsafe {
+		sm = __mmap_sm_const(vma);
+		return __mmap_sm_name(sm);
+	}
 #else
 	return ((struct vm_special_mapping *)vma->vm_private_data)->name;
 #endif
@@ -1494,12 +2468,15 @@ static const char *special_mapping_name(struct vm_area_struct *vma)
 static int special_mapping_mremap(struct vm_area_struct *new_vma)
 {
 #ifdef __SAFE_C__
-	struct vm_special_mapping *__single sm;
+	bool same_mm;
 
-	__unsafe { sm = __unsafe_forge_single(struct vm_special_mapping *, new_vma->vm_private_data); }
+	__unsafe { same_mm = __mmap_is_cur_mm(new_vma); }
+	if (WARN_ON_ONCE(!same_mm))
+		return -EFAULT;
+
+	__unsafe { return __mmap_sm_mremap(new_vma); }
 #else
 	struct vm_special_mapping *sm = new_vma->vm_private_data;
-#endif
 
 	if (WARN_ON_ONCE(current->mm != new_vma->vm_mm))
 		return -EFAULT;
@@ -1508,6 +2485,7 @@ static int special_mapping_mremap(struct vm_area_struct *new_vma)
 		return sm->mremap(sm, new_vma);
 
 	return 0;
+#endif
 }
 
 static int special_mapping_split(struct vm_area_struct *vma, unsigned long addr)
@@ -1533,31 +2511,11 @@ static const struct vm_operations_struct special_mapping_vmops = {
 
 static vm_fault_t special_mapping_fault(struct vm_fault *vmf)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __mmap_special_mapping_fault(vmf); }
+#else
 	struct vm_area_struct *vma = vmf->vma;
 	pgoff_t pgoff;
-#ifdef __SAFE_C__
-	struct vm_special_mapping *__single sm;
-	struct page *__single __safec_nullable page = 0;
-
-	__unsafe { sm = __unsafe_forge_single(struct vm_special_mapping *, vma->vm_private_data); }
-
-	if (sm->fault)
-		return sm->fault(sm, vmf->vma, vmf);
-
-	__unsafe {
-		struct page *__single *__unsafe_indexable cur = sm->pages;
-
-		for (pgoff = vmf->pgoff; pgoff && *cur; ++cur)
-			pgoff--;
-		page = *cur;
-	}
-
-	if (page) {
-		get_page(page);
-		vmf->page = page;
-		return 0;
-	}
-#else
 	struct page **pages;
 	struct vm_special_mapping *sm = vma->vm_private_data;
 
@@ -1575,16 +2533,42 @@ static vm_fault_t special_mapping_fault(struct vm_fault *vmf)
 		vmf->page = page;
 		return 0;
 	}
-#endif
 
 	return VM_FAULT_SIGBUS;
+#endif
 }
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline bool
+__mmap_is_special_mapping(const struct vm_area_struct *vma,
+			  const struct vm_special_mapping *sm)
+{
+	return vma->vm_private_data == sm &&
+		vma->vm_ops == &special_mapping_vmops;
+}
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mmap_install_special(struct mm_struct *mm, unsigned long addr,
+		       unsigned long len, vm_flags_t vm_flags,
+		       const struct vm_special_mapping *spec)
+{
+	return __install_special_mapping(mm, addr, len, vm_flags, (void *)spec,
+					 &special_mapping_vmops);
+}
+#pragma clang diagnostic pop
+#endif
 
 bool vma_is_special_mapping(const struct vm_area_struct *vma,
 	const struct vm_special_mapping *sm)
 {
+#ifdef __SAFE_C__
+	__unsafe { return __mmap_is_special_mapping(vma, sm); }
+#else
 	return vma->vm_private_data == sm &&
 		vma->vm_ops == &special_mapping_vmops;
+#endif
 }
 
 /*
@@ -1601,10 +2585,14 @@ struct vm_area_struct *_install_special_mapping(
 	unsigned long addr, unsigned long len,
 	vm_flags_t vm_flags, const struct vm_special_mapping *spec)
 {
+#ifdef __SAFE_C__
 	__unsafe {
-		return __install_special_mapping(mm, addr, len, vm_flags, (void *)spec,
-						 &special_mapping_vmops);
+		return __mmap_install_special(mm, addr, len, vm_flags, spec);
 	}
+#else
+	return __install_special_mapping(mm, addr, len, vm_flags, (void *)spec,
+					 &special_mapping_vmops);
+#endif
 }
 
 #ifdef CONFIG_SYSCTL
@@ -1614,7 +2602,7 @@ int sysctl_legacy_va_layout;
 #endif
 
 #if defined(__SAFE_C__) && defined(CONFIG_HAVE_ARCH_MMAP_RND_BITS)
-static int __mmap_rnd_bits_min_sysctl __ro_after_init =
+__unsafe static int __mmap_rnd_bits_min_sysctl __ro_after_init =
 	CONFIG_ARCH_MMAP_RND_BITS_MIN;
 #endif
 
@@ -1840,7 +2828,13 @@ __latent_entropy int dup_mmap(struct mm_struct *mm, struct mm_struct *oldmm)
 	int retval;
 	unsigned long charge = 0;
 	LIST_HEAD(uf);
+#ifdef __SAFE_C__
+	struct vma_iterator vmi;
+
+	__mmap_vma_iter_init(&vmi, mm, 0);
+#else
 	VMA_ITERATOR(vmi, mm, 0);
+#endif
 
 	mmap_assert_write_locked(oldmm);
 	flush_cache_dup_mm(oldmm);
@@ -1858,20 +2852,33 @@ __latent_entropy int dup_mmap(struct mm_struct *mm, struct mm_struct *oldmm)
 	if (unlikely(retval))
 		goto out;
 
+#ifdef __SAFE_C__
+	unsigned long fail_end = ULONG_MAX;
+
+	__unsafe { __mmap_mt_clear_in_rcu(&vmi); }
+#else
 	mt_clear_in_rcu(vmi.mas.tree);
+#endif
 	for_each_vma(vmi, mpnt) {
+#ifdef __SAFE_C__
+		fail_end = mpnt->vm_start;
+#else
 		struct file *file;
+#endif
 
 		retval = vma_start_write_killable(mpnt);
 		if (retval < 0)
 			goto loop_out;
 		if (vma_test(mpnt, VMA_DONTCOPY_BIT)) {
+			vm_flags_t mpnt_flags = mpnt->vm_flags;
+			unsigned long mpnt_pages = vma_pages(mpnt);
+
 			retval = vma_iter_clear_gfp(&vmi, mpnt->vm_start,
 						    mpnt->vm_end, GFP_KERNEL);
 			if (retval)
 				goto loop_out;
 
-			vm_stat_account(mm, mpnt->vm_flags, -vma_pages(mpnt));
+			vm_stat_account(mm, mpnt_flags, -mpnt_pages);
 			continue;
 		}
 		charge = 0;
@@ -1883,6 +2890,60 @@ __latent_entropy int dup_mmap(struct mm_struct *mm, struct mm_struct *oldmm)
 			charge = len;
 		}
 
+#ifdef __SAFE_C__
+		{
+			struct vm_area_struct *_Owned __safec_nullable new_vma;
+			struct vm_area_struct *_Owned nonnull_vma;
+
+			__unsafe { new_vma = __mmap_vm_area_dup_owned(mpnt); }
+			if (!new_vma)
+				goto fail_nomem;
+			nonnull_vma = new_vma;
+			retval = vma_dup_policy(mpnt, nonnull_vma);
+			if (retval) {
+				__unsafe { __mmap_vma_free_owned(nonnull_vma); }
+				goto fail_nomem;
+			}
+			__mmap_vma_set_mm(nonnull_vma, mm);
+			retval = dup_userfaultfd(nonnull_vma, &uf);
+			if (retval) {
+				__unsafe { __mmap_mpol_put_free_owned(nonnull_vma); }
+				goto fail_nomem;
+			}
+
+			if (vma_test(nonnull_vma, VMA_WIPEONFORK_BIT)) {
+				__mmap_vma_clear_anon(nonnull_vma);
+			} else if (anon_vma_fork(nonnull_vma, mpnt)) {
+				__unsafe { __mmap_mpol_put_free_owned(nonnull_vma); }
+				goto fail_nomem;
+			}
+
+			struct vm_area_struct *old_mpnt;
+
+			vma_start_write(nonnull_vma);
+			vma_clear_flags_mask(nonnull_vma, VMA_LOCKED_MASK);
+			if (vma_is_hugetlb(nonnull_vma))
+				hugetlb_dup_vma_private(nonnull_vma);
+
+			__unsafe { old_mpnt = __mmap_anchor_nonnull_mm(oldmm, mpnt); }
+			vma_iter_bulk_store(&vmi, nonnull_vma);
+			mm->map_count++;
+
+			__unsafe { __mmap_dup_open_and_rmap(nonnull_vma, old_mpnt); }
+
+			if (!vma_test(nonnull_vma, VMA_WIPEONFORK_BIT))
+				retval = copy_page_range(nonnull_vma, old_mpnt);
+
+			__unsafe { __mmap_vma_commit_owned(nonnull_vma); }
+
+			if (retval) {
+				struct vm_area_struct *next_mpnt = vma_next(&vmi);
+
+				fail_end = next_mpnt ? next_mpnt->vm_start : ULONG_MAX;
+				goto loop_out;
+			}
+		}
+#else
 		tmp = vm_area_dup(mpnt);
 		if (!tmp)
 			goto fail_nomem;
@@ -1928,14 +2989,16 @@ __latent_entropy int dup_mmap(struct mm_struct *mm, struct mm_struct *oldmm)
 			struct address_space *mapping = file->f_mapping;
 
 			get_file(file);
-			i_mmap_lock_write(mapping);
-			if (vma_is_shared_maywrite(tmp))
-				mapping_allow_writable(mapping);
-			flush_dcache_mmap_lock(mapping);
-			/* insert tmp into the share list, just after mpnt */
-			mapping_rmap_tree_insert_after(tmp, mpnt, mapping);
-			flush_dcache_mmap_unlock(mapping);
-			i_mmap_unlock_write(mapping);
+			if (mapping) {
+				i_mmap_lock_write(mapping);
+				if (vma_is_shared_maywrite(tmp))
+					mapping_allow_writable(mapping);
+				flush_dcache_mmap_lock(mapping);
+				/* insert tmp into the share list, just after mpnt */
+				mapping_rmap_tree_insert_after(tmp, mpnt, mapping);
+				flush_dcache_mmap_unlock(mapping);
+				i_mmap_unlock_write(mapping);
+			}
 		}
 
 		if (!vma_test(tmp, VMA_WIPEONFORK_BIT))
@@ -1945,10 +3008,60 @@ __latent_entropy int dup_mmap(struct mm_struct *mm, struct mm_struct *oldmm)
 			mpnt = vma_next(&vmi);
 			goto loop_out;
 		}
+#endif
 	}
 	/* a new mm has just been created */
+#ifdef __SAFE_C__
+	fail_end = ULONG_MAX;
+#endif
 	retval = arch_dup_mmap(oldmm, mm);
 loop_out:
+#ifdef __SAFE_C__
+	{
+		vma_iter_free(&vmi);
+		if (!retval) {
+			__unsafe { __mmap_mt_set_in_rcu(&vmi); }
+			ksm_fork(mm, oldmm);
+			khugepaged_fork(mm, oldmm);
+		} else {
+			unsigned long end = mm->map_count ? fail_end : 0;
+
+			/* Hide mm from oom killer because the memory is being freed */
+			mm_flags_set(MMF_OOM_SKIP, mm);
+			if (end) {
+				struct vma_iterator first_vmi;
+				struct vm_area_struct *first_tmp;
+
+				__mmap_vma_iter_init(&first_vmi, mm, 0);
+				vma_iter_set(&vmi, 0);
+				vma_next(&vmi);
+				first_tmp = vma_next(&first_vmi);
+				if (first_tmp) {
+					UNMAP_STATE(unmap, &vmi, /* first = */ first_tmp,
+						    /* vma_start = */ 0, /* vma_end = */ end,
+						    /* prev = */ NULL, /* next = */ NULL);
+
+					/*
+					 * Don't iterate over vmas beyond the failure point for
+					 * both unmap_vma() and free_pgtables().
+					 */
+					unmap.tree_end = end;
+					flush_cache_mm(mm);
+					unmap_region(&unmap);
+					charge = tear_down_vmas(mm, &vmi, first_tmp, end);
+					vm_unacct_memory(charge);
+				}
+			}
+			__mt_destroy(&mm->mm_mt);
+			/*
+			 * The mm_struct is going to exit, but the locks will be dropped
+			 * first.  Set the mm_struct as unstable is advisable as it is
+			 * not fully initialised.
+			 */
+			mm_flags_set(MMF_UNSTABLE, mm);
+		}
+	}
+#else
 	vma_iter_free(&vmi);
 	if (!retval) {
 		mt_set_in_rcu(vmi.mas.tree);
@@ -2004,6 +3117,7 @@ loop_out:
 		 */
 		mm_flags_set(MMF_UNSTABLE, mm);
 	}
+#endif
 out:
 	mmap_write_unlock(mm);
 	flush_tlb_mm(oldmm);
@@ -2014,10 +3128,12 @@ out:
 		dup_userfaultfd_fail(&uf);
 	return retval;
 
+#ifndef __SAFE_C__
 fail_nomem_anon_vma_fork:
 	mpol_put(vma_policy(tmp));
 fail_nomem_policy:
 	vm_area_free(tmp);
+#endif
 fail_nomem:
 	retval = -ENOMEM;
 	vm_unacct_memory(charge);

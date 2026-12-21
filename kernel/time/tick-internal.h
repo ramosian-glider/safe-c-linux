@@ -20,8 +20,8 @@ struct timer_events {
 # define TICK_DO_TIMER_BOOT	-2
 
 DECLARE_PER_CPU(struct tick_device, tick_cpu_device);
-extern ktime_t tick_next_period;
-extern int tick_do_timer_cpu __read_mostly;
+__unsafe extern ktime_t tick_next_period;
+__unsafe extern int tick_do_timer_cpu __read_mostly;
 
 extern void tick_setup_periodic(struct clock_event_device *dev, int broadcast);
 extern void tick_handle_periodic(struct clock_event_device *dev);
@@ -118,10 +118,16 @@ extern void tick_clock_notify(void);
 extern int tick_check_oneshot_change(int allow_nohz);
 extern int tick_init_highres(void);
 #else /* !CONFIG_TICK_ONESHOT: */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline
 void tick_setup_oneshot(struct clock_event_device *newdev,
 			void (*handler)(struct clock_event_device *),
 			ktime_t nextevt) { BUG(); }
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void tick_resume_oneshot(void) { BUG(); }
 static inline int tick_program_event(ktime_t expires, int force) { return 0; }
 static inline void tick_oneshot_notify(void) { }
@@ -162,7 +168,7 @@ static inline void tick_nohz_init(void) { }
 extern void timers_update_nohz(void);
 extern u64 get_jiffies_update(unsigned long *basej);
 # ifdef CONFIG_SMP
-extern struct static_key_false timers_migration_enabled;
+__unsafe extern struct static_key_false timers_migration_enabled;
 extern void fetch_next_timer_interrupt_remote(unsigned long basej, u64 basem,
 					      struct timer_events *tevt,
 					      unsigned int cpu);

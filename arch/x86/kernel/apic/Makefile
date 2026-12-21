@@ -28,5 +28,7 @@ endif
 obj-$(CONFIG_X86_LOCAL_APIC)	+= probe_$(BITS).o
 
 SAFEC_OWNERSHIP_apic_noop.o := y
+SAFEC_OWNERSHIP_hw_nmi.o := y
 SAFEC_OWNERSHIP_init.o := y
+SAFEC_OWNERSHIP_ipi.o := y
 SAFEC_OWNERSHIP_probe_64.o := y

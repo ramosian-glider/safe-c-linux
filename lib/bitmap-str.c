@@ -53,7 +53,7 @@ __safec_memdup_user_str(const char __user *ubuf, unsigned int ulen, int *err)
 	return __unsafe_forge_null_terminated(const char *, buf);
 }
 
-__unsafe static __always_inline void
+static __always_inline void
 __safec_bm_kfree(const char *__null_terminated p)
 {
 	kfree((const void *)__null_terminated_to_indexable(p));
@@ -472,7 +472,7 @@ no_pattern:
  *   - ``-EOVERFLOW``: integer overflow in the input parameters
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void
+static __always_inline void
 __safec_bitmap_zero(unsigned long *maskp, int nbits)
 {
 	bitmap_zero(__safec_forge_bitmap_bidi(maskp, nbits), nbits);
@@ -627,7 +627,7 @@ __safec_forge_u32_bidi(unsigned long *maskp, int chunks)
 					     (size_t)chunks * sizeof(u32));
 }
 
-__unsafe static __always_inline void
+static __always_inline void
 __safec_bitmap_clear(unsigned long *maskp, int nmaskbits, int unset_bit)
 {
 	bitmap_clear(__safec_forge_bitmap_bidi(maskp, nmaskbits),

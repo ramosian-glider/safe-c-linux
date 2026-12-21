@@ -41,7 +41,7 @@ bool pvclock_read_retry(const struct pvclock_vcpu_time_info *src,
  * Scale a 64-bit delta by scaling and multiplying by a 32-bit fraction,
  * yielding a 64-bit result.
  */
-static __always_inline u64 pvclock_scale_delta(u64 delta, u32 mul_frac, int shift)
+__unsafe static __always_inline u64 pvclock_scale_delta(u64 delta, u32 mul_frac, int shift)
 {
 	u64 product;
 #ifdef __i386__
@@ -56,7 +56,6 @@ static __always_inline u64 pvclock_scale_delta(u64 delta, u32 mul_frac, int shif
 		delta <<= shift;
 
 #ifdef __i386__
-	__unsafe {
 	__asm__ (
 		"mul  %5       ; "
 		"mov  %4,%%eax ; "
@@ -67,16 +66,13 @@ static __always_inline u64 pvclock_scale_delta(u64 delta, u32 mul_frac, int shif
 		"adc  %5,%%edx ; "
 		: "=A" (product), "=r" (tmp1), "=r" (tmp2)
 		: "a" ((u32)delta), "1" ((u32)(delta >> 32)), "2" (mul_frac) );
-	}
 #elif defined(__x86_64__)
-	__unsafe {
 	__asm__ (
 		"mulq %[mul_frac] ; shrd $32, %[hi], %[lo]"
 		: [lo]"=a"(product),
 		  [hi]"=d"(tmp)
 		: "0"(delta),
 		  [mul_frac]"rm"((u64)mul_frac));
-	}
 #else
 #error implement me!
 #endif

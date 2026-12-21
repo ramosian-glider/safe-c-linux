@@ -35,6 +35,39 @@
 
 u16 invlpgb_count_max __ro_after_init = 1;
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+amd_set_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_cap(c, bit);
+}
+
+__unsafe static __always_inline void
+amd_set_cpu_bug(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_bug(c, bit);
+}
+
+__unsafe static __always_inline void
+amd_setup_force_cpu_cap(unsigned int bit)
+{
+	setup_force_cpu_cap(bit);
+}
+
+#define amd_setup_force_cpu_bug(bit) amd_setup_force_cpu_cap(bit)
+
+__unsafe static __always_inline void amd_mark_cache_incoherent(void)
+{
+	__this_cpu_write(cache_state_incoherent, true);
+}
+#else
+#define amd_set_cpu_cap(c, bit)		set_cpu_cap(c, bit)
+#define amd_set_cpu_bug(c, bit)		set_cpu_bug(c, bit)
+#define amd_setup_force_cpu_cap(bit)	setup_force_cpu_cap(bit)
+#define amd_setup_force_cpu_bug(bit)	setup_force_cpu_bug(bit)
+#define amd_mark_cache_incoherent()	__this_cpu_write(cache_state_incoherent, true)
+#endif
+
 static inline int rdmsrq_amd_safe(unsigned msr, u64 *p)
 {
 	u32 gprs[8] = { 0 };
@@ -414,19 +447,19 @@ static void tsa_init(struct cpuinfo_x86 *c)
 	if (cpu_has(c, X86_FEATURE_ZEN3) ||
 	    cpu_has(c, X86_FEATURE_ZEN4)) {
 		if (x86_match_min_microcode_rev(amd_tsa_microcode))
-			setup_force_cpu_cap(X86_FEATURE_VERW_CLEAR);
+			amd_setup_force_cpu_cap(X86_FEATURE_VERW_CLEAR);
 		else
 			pr_debug("%s: current revision: 0x%x\n",
 				 (const char *__null_terminated)__func__, c->microcode);
 	} else {
 		if (!cpu_has(c, X86_FEATURE_ZEN5)) {
-			setup_force_cpu_cap(X86_FEATURE_TSA_SQ_NO);
-			setup_force_cpu_cap(X86_FEATURE_TSA_L1_NO);
+			amd_setup_force_cpu_cap(X86_FEATURE_TSA_SQ_NO);
+			amd_setup_force_cpu_cap(X86_FEATURE_TSA_L1_NO);
 		}
 	}
 
 	if (!cpu_has(c, X86_FEATURE_ZEN5))
-		setup_force_cpu_cap(X86_FEATURE_TSA_FILL_NO);
+		amd_setup_force_cpu_cap(X86_FEATURE_TSA_FILL_NO);
 }
 
 static void bsp_init_amd(struct cpuinfo_x86 *c)
@@ -477,8 +510,8 @@ static void bsp_init_amd(struct cpuinfo_x86 *c)
 		 * avoid RMW. If that faults, do not enable SSBD.
 		 */
 		if (!rdmsrq_safe(MSR_AMD64_LS_CFG, &x86_amd_ls_cfg_base)) {
-			setup_force_cpu_cap(X86_FEATURE_LS_CFG_SSBD);
-			setup_force_cpu_cap(X86_FEATURE_SSBD);
+			amd_setup_force_cpu_cap(X86_FEATURE_LS_CFG_SSBD);
+			amd_setup_force_cpu_cap(X86_FEATURE_SSBD);
 			x86_amd_ls_cfg_ssbd_mask = 1ULL << bit;
 		}
 	}
@@ -491,13 +524,13 @@ static void bsp_init_amd(struct cpuinfo_x86 *c)
 		switch (c->x86_model) {
 		case 0x00 ... 0x2f:
 		case 0x50 ... 0x5f:
-			setup_force_cpu_cap(X86_FEATURE_ZEN1);
+			amd_setup_force_cpu_cap(X86_FEATURE_ZEN1);
 			break;
 		case 0x30 ... 0x4f:
 		case 0x60 ... 0x7f:
 		case 0x90 ... 0x91:
 		case 0xa0 ... 0xaf:
-			setup_force_cpu_cap(X86_FEATURE_ZEN2);
+			amd_setup_force_cpu_cap(X86_FEATURE_ZEN2);
 			break;
 		default:
 			goto warn;
@@ -508,11 +541,11 @@ static void bsp_init_amd(struct cpuinfo_x86 *c)
 		switch (c->x86_model) {
 		case 0x00 ... 0x0f:
 		case 0x20 ... 0x5f:
-			setup_force_cpu_cap(X86_FEATURE_ZEN3);
+			amd_setup_force_cpu_cap(X86_FEATURE_ZEN3);
 			break;
 		case 0x10 ... 0x1f:
 		case 0x60 ... 0xaf:
-			setup_force_cpu_cap(X86_FEATURE_ZEN4);
+			amd_setup_force_cpu_cap(X86_FEATURE_ZEN4);
 			break;
 		default:
 			goto warn;
@@ -525,13 +558,13 @@ static void bsp_init_amd(struct cpuinfo_x86 *c)
 		case 0x40 ... 0x4f:
 		case 0x60 ... 0x7f:
 		case 0xd0 ... 0xd7:
-			setup_force_cpu_cap(X86_FEATURE_ZEN5);
+			amd_setup_force_cpu_cap(X86_FEATURE_ZEN5);
 			break;
 		case 0x50 ... 0x5f:
 		case 0x80 ... 0xaf:
 		case 0xc0 ... 0xcf:
 		case 0xd8 ... 0xef:
-			setup_force_cpu_cap(X86_FEATURE_ZEN6);
+			amd_setup_force_cpu_cap(X86_FEATURE_ZEN6);
 			break;
 		default:
 			goto warn;
@@ -546,7 +579,7 @@ static void bsp_init_amd(struct cpuinfo_x86 *c)
 	tsa_init(c);
 
 	if (cpu_has(c, X86_FEATURE_GP_ON_USER_CPUID))
-		setup_force_cpu_cap(X86_FEATURE_CPUID_FAULT);
+		amd_setup_force_cpu_cap(X86_FEATURE_CPUID_FAULT);
 
 	return;
 
@@ -573,7 +606,7 @@ static void early_detect_mem_encrypt(struct cpuinfo_x86 *c)
 	 * see it set after that.
 	 */
 	if (c->extended_cpuid_level >= 0x8000001f && (cpuid_eax(0x8000001f) & BIT(0)))
-		__this_cpu_write(cache_state_incoherent, true);
+		amd_mark_cache_incoherent();
 
 	/*
 	 * BIOS support is required for SME and SEV.
@@ -628,7 +661,7 @@ static void early_init_amd(struct cpuinfo_x86 *c)
 	u64 val;
 
 	if (c->x86 >= 0xf)
-		set_cpu_cap(c, X86_FEATURE_K8);
+		amd_set_cpu_cap(c, X86_FEATURE_K8);
 
 	rdmsrq_safe(MSR_AMD64_PATCH_LEVEL, &val);
 	c->microcode = (u32)val;
@@ -638,26 +671,26 @@ static void early_init_amd(struct cpuinfo_x86 *c)
 	 * with P/T states and does not stop in deep C-states
 	 */
 	if (c->x86_power & (1 << 8)) {
-		set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
-		set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC);
+		amd_set_cpu_cap(c, X86_FEATURE_CONSTANT_TSC);
+		amd_set_cpu_cap(c, X86_FEATURE_NONSTOP_TSC);
 	}
 
 	/* Bit 12 of 8000_0007 edx is accumulated power mechanism. */
 	if (c->x86_power & BIT(12))
-		set_cpu_cap(c, X86_FEATURE_ACC_POWER);
+		amd_set_cpu_cap(c, X86_FEATURE_ACC_POWER);
 
 	/* Bit 14 indicates the Runtime Average Power Limit interface. */
 	if (c->x86_power & BIT(14))
-		set_cpu_cap(c, X86_FEATURE_RAPL);
+		amd_set_cpu_cap(c, X86_FEATURE_RAPL);
 
 #ifdef CONFIG_X86_64
-	set_cpu_cap(c, X86_FEATURE_SYSCALL32);
+	amd_set_cpu_cap(c, X86_FEATURE_SYSCALL32);
 #else
 	/*  Set MTRR capability flag if appropriate */
 	if (c->x86 == 5)
 		if (c->x86_model == 13 || c->x86_model == 9 ||
 		    (c->x86_model == 8 && c->x86_stepping >= 8))
-			set_cpu_cap(c, X86_FEATURE_K6_MTRR);
+			amd_set_cpu_cap(c, X86_FEATURE_K6_MTRR);
 #endif
 #if defined(CONFIG_X86_LOCAL_APIC) && defined(CONFIG_PCI)
 	/*
@@ -668,14 +701,14 @@ static void early_init_amd(struct cpuinfo_x86 *c)
 	 */
 	if (boot_cpu_has(X86_FEATURE_APIC)) {
 		if (c->x86 > 0x16)
-			set_cpu_cap(c, X86_FEATURE_EXTD_APICID);
+			amd_set_cpu_cap(c, X86_FEATURE_EXTD_APICID);
 		else if (c->x86 >= 0xf) {
 			/* check CPU config space for extended APIC ID */
 			unsigned int val;
 
 			val = read_pci_config(0, 24, 0, 0x68);
 			if ((val >> 17 & 0x3) == 0x3)
-				set_cpu_cap(c, X86_FEATURE_EXTD_APICID);
+				amd_set_cpu_cap(c, X86_FEATURE_EXTD_APICID);
 		}
 	}
 #endif
@@ -685,7 +718,7 @@ static void early_init_amd(struct cpuinfo_x86 *c)
 	 * and VMMCALL.  VMMCALL is never executed except under virt, so
 	 * we can set it unconditionally.
 	 */
-	set_cpu_cap(c, X86_FEATURE_VMMCALL);
+	amd_set_cpu_cap(c, X86_FEATURE_VMMCALL);
 
 	/* F16h erratum 793, CVE-2013-6885 */
 	if (c->x86 == 0x16 && c->x86_model <= 0xf)
@@ -695,10 +728,10 @@ static void early_init_amd(struct cpuinfo_x86 *c)
 
 	if (!cpu_has(c, X86_FEATURE_HYPERVISOR) && !cpu_has(c, X86_FEATURE_IBPB_BRTYPE)) {
 		if (c->x86 == 0x17 && boot_cpu_has(X86_FEATURE_AMD_IBPB))
-			setup_force_cpu_cap(X86_FEATURE_IBPB_BRTYPE);
+			amd_setup_force_cpu_cap(X86_FEATURE_IBPB_BRTYPE);
 		else if (c->x86 >= 0x19 && !wrmsrq_safe(MSR_IA32_PRED_CMD, PRED_CMD_SBPB)) {
-			setup_force_cpu_cap(X86_FEATURE_IBPB_BRTYPE);
-			setup_force_cpu_cap(X86_FEATURE_SBPB);
+			amd_setup_force_cpu_cap(X86_FEATURE_IBPB_BRTYPE);
+			amd_setup_force_cpu_cap(X86_FEATURE_SBPB);
 		}
 	}
 }
@@ -711,7 +744,7 @@ static void init_amd_k8(struct cpuinfo_x86 *c)
 	/* On C+ stepping K8 rep microcode works well for copy/memset */
 	level = cpuid_eax(1);
 	if ((level >= 0x0f48 && level < 0x0f50) || level >= 0x0f58)
-		set_cpu_cap(c, X86_FEATURE_REP_GOOD);
+		amd_set_cpu_cap(c, X86_FEATURE_REP_GOOD);
 
 	/*
 	 * Some BIOSes incorrectly force this feature, but only K8 revision D
@@ -739,7 +772,7 @@ static void init_amd_k8(struct cpuinfo_x86 *c)
 	 */
 	msr_set_bit(MSR_K7_HWCR, 6);
 #endif
-	set_cpu_bug(c, X86_BUG_SWAPGS_FENCE);
+	amd_set_cpu_bug(c, X86_BUG_SWAPGS_FENCE);
 
 	/*
 	 * Check models and steppings affected by erratum 400. This is
@@ -749,7 +782,7 @@ static void init_amd_k8(struct cpuinfo_x86 *c)
 	 */
 	if (c->x86_model > 0x41 ||
 	    (c->x86_model == 0x41 && c->x86_stepping >= 0x2))
-		setup_force_cpu_bug(X86_BUG_AMD_E400);
+		amd_setup_force_cpu_bug(X86_BUG_AMD_E400);
 }
 
 static void init_amd_gh(struct cpuinfo_x86 *c)
@@ -783,7 +816,7 @@ static void init_amd_gh(struct cpuinfo_x86 *c)
 	 */
 	msr_clear_bit(MSR_AMD64_BU_CFG2, 24);
 
-	set_cpu_bug(c, X86_BUG_AMD_TLB_MMATCH);
+	amd_set_cpu_bug(c, X86_BUG_AMD_TLB_MMATCH);
 
 	/*
 	 * Check models and steppings affected by erratum 400. This is
@@ -793,7 +826,7 @@ static void init_amd_gh(struct cpuinfo_x86 *c)
 	 */
 	if (c->x86_model > 0x2 ||
 	    (c->x86_model == 0x2 && c->x86_stepping >= 0x1))
-		setup_force_cpu_bug(X86_BUG_AMD_E400);
+		amd_setup_force_cpu_bug(X86_BUG_AMD_E400);
 }
 
 static void init_amd_ln(struct cpuinfo_x86 *c)
@@ -950,7 +983,7 @@ void init_spectral_chicken(struct cpuinfo_x86 *c)
 
 static void init_amd_zen_common(void)
 {
-	setup_force_cpu_cap(X86_FEATURE_ZEN);
+	amd_setup_force_cpu_cap(X86_FEATURE_ZEN);
 #ifdef CONFIG_NUMA
 	node_reclaim_distance = 32;
 #endif
@@ -965,11 +998,11 @@ static void init_amd_zen1(struct cpuinfo_x86 *c)
 
 		/* Erratum 1076: CPB feature bit not being set in CPUID. */
 		if (!cpu_has(c, X86_FEATURE_CPB))
-			set_cpu_cap(c, X86_FEATURE_CPB);
+			amd_set_cpu_cap(c, X86_FEATURE_CPB);
 	}
 
 	pr_notice_once("AMD Zen1 DIV0 bug detected. Disable SMT for full protection.\n");
-	setup_force_cpu_bug(X86_BUG_DIV0);
+	amd_setup_force_cpu_bug(X86_BUG_DIV0);
 
 	/*
 	 * Turn off the Instructions Retired free counter on machines that are
@@ -1039,7 +1072,7 @@ static void init_amd_zen3(struct cpuinfo_x86 *c)
 		 * BTC_NO bit.
 		 */
 		if (!cpu_has(c, X86_FEATURE_BTC_NO))
-			set_cpu_cap(c, X86_FEATURE_BTC_NO);
+			amd_set_cpu_cap(c, X86_FEATURE_BTC_NO);
 	}
 }
 
@@ -1083,7 +1116,7 @@ static void init_amd_zen5(struct cpuinfo_x86 *c)
 
 	if (cpu_has(c, X86_FEATURE_INVLPGB) &&
 	    !cpu_has(c, X86_FEATURE_TLBSYNC_SFW_NO))
-		set_cpu_bug(c, X86_BUG_TLBI);
+		amd_set_cpu_bug(c, X86_BUG_TLBI);
 }
 
 static void init_amd(struct cpuinfo_x86 *c)
@@ -1093,11 +1126,11 @@ static void init_amd(struct cpuinfo_x86 *c)
 	early_init_amd(c);
 
 	if (c->x86 >= 0x10)
-		set_cpu_cap(c, X86_FEATURE_REP_GOOD);
+		amd_set_cpu_cap(c, X86_FEATURE_REP_GOOD);
 
 	/* AMD FSRM also implies FSRS */
 	if (cpu_has(c, X86_FEATURE_FSRM))
-		set_cpu_cap(c, X86_FEATURE_FSRS);
+		amd_set_cpu_cap(c, X86_FEATURE_FSRS);
 
 	/* K6s reports MCEs but don't actually have all the MSRs */
 	if (c->x86 < 6)
@@ -1137,7 +1170,7 @@ static void init_amd(struct cpuinfo_x86 *c)
 	 * without a XSaveErPtr feature
 	 */
 	if ((c->x86 >= 6) && (!cpu_has(c, X86_FEATURE_XSAVEERPTR)))
-		set_cpu_bug(c, X86_BUG_FXSAVE_LEAK);
+		amd_set_cpu_bug(c, X86_BUG_FXSAVE_LEAK);
 
 	cpu_detect_cache_sizes(c);
 
@@ -1164,7 +1197,7 @@ static void init_amd(struct cpuinfo_x86 *c)
 			    MSR_AMD64_DE_CFG_LFENCE_SERIALIZE_BIT);
 
 		/* A serializing LFENCE stops RDTSC speculation */
-		set_cpu_cap(c, X86_FEATURE_LFENCE_RDTSC);
+		amd_set_cpu_cap(c, X86_FEATURE_LFENCE_RDTSC);
 	}
 
 	/*
@@ -1172,16 +1205,16 @@ static void init_amd(struct cpuinfo_x86 *c)
 	 * running in deep C states.
 	 */
 	if (c->x86 > 0x11)
-		set_cpu_cap(c, X86_FEATURE_ARAT);
+		amd_set_cpu_cap(c, X86_FEATURE_ARAT);
 
 	/* 3DNow or LM implies PREFETCHW */
 	if (!cpu_has(c, X86_FEATURE_3DNOWPREFETCH))
 		if (cpu_has(c, X86_FEATURE_3DNOW) || cpu_has(c, X86_FEATURE_LM))
-			set_cpu_cap(c, X86_FEATURE_3DNOWPREFETCH);
+			amd_set_cpu_cap(c, X86_FEATURE_3DNOWPREFETCH);
 
 	/* AMD CPUs don't reset SS attributes on SYSRET, Xen does. */
 	if (!cpu_feature_enabled(X86_FEATURE_XENPV))
-		set_cpu_bug(c, X86_BUG_SYSRET_SS_ATTRS);
+		amd_set_cpu_bug(c, X86_BUG_SYSRET_SS_ATTRS);
 
 	/* Enable the Instructions Retired free counter */
 	if (cpu_has(c, X86_FEATURE_IRPERF))
@@ -1308,7 +1341,15 @@ static const struct cpu_dev amd_cpu_dev = {
 	.c_x86_vendor	= X86_VENDOR_AMD,
 };
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct cpu_dev *_Unchecked dev;
+} __cpu_dev_amd_cpu_dev __used __section(".x86_cpu_dev.init") = {
+	&amd_cpu_dev,
+};
+#else
 cpu_dev_register(amd_cpu_dev);
+#endif
 
 static DEFINE_PER_CPU_READ_MOSTLY(unsigned long[4], amd_dr_addr_mask);
 
@@ -1318,6 +1359,90 @@ static const unsigned int amd_msr_dr_addr_masks[] = {
 	MSR_F16H_DR1_ADDR_MASK + 1,
 	MSR_F16H_DR1_ADDR_MASK + 2
 };
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__safec_read_amd_dr_mask(int cpu, unsigned int dr)
+{
+	return per_cpu(amd_dr_addr_mask, cpu)[dr];
+}
+
+__unsafe static __always_inline void
+__safec_write_amd_dr_mask(int cpu, unsigned int dr, unsigned long mask)
+{
+	per_cpu(amd_dr_addr_mask, cpu)[dr] = mask;
+}
+
+__unsafe static __always_inline unsigned long
+__safec_read_this_amd_dr_mask(unsigned int dr)
+{
+	return per_cpu(amd_dr_addr_mask[dr], smp_processor_id());
+}
+
+__unsafe static __always_inline void __safec_zenbleed_check_this_cpu(void)
+{
+	zen2_zenbleed_check(&cpu_data(smp_processor_id()));
+}
+
+__unsafe static __always_inline bool
+__safec_read_clear_s5_reset_status(u32 *out)
+{
+	void __iomem *__single __safec_nullable addr;
+	u32 value;
+
+	addr = ioremap(FCH_PM_BASE + FCH_PM_S5_RESET_STATUS, sizeof(value));
+	if (!addr)
+		return false;
+
+	value = ioread32(addr);
+	if (value == U32_MAX) {
+		iounmap(addr);
+		return false;
+	}
+
+	iowrite32(value, addr);
+	iounmap(addr);
+	*out = value;
+	return true;
+}
+
+__unsafe static __always_inline void
+__safec_dmi_scan_additional(const struct dmi_header *d)
+{
+	const struct dmi_a_info *__single info =
+		__unsafe_forge_single(const struct dmi_a_info *, d);
+	const u8 *__bidi_indexable bytes;
+	const u8 *__bidi_indexable next;
+	const u8 *__bidi_indexable end;
+
+	if (info->header.type != DMI_ENTRY_ADDITIONAL ||
+	    info->header.length < DMI_A_INFO_MIN_SIZE ||
+	    info->count < 1)
+		return;
+
+	bytes = __unsafe_forge_bidi_indexable(const u8 *, d, info->header.length);
+	next = bytes + sizeof(*info);
+	end  = bytes + info->header.length;
+
+	do {
+		const struct dmi_a_info_entry *__single entry =
+			__unsafe_forge_single(const struct dmi_a_info_entry *, next);
+		const char *__null_terminated string_ptr;
+
+		if (!entry->length)
+			return;
+
+		string_ptr = dmi_string_nosave(&info->header, entry->str_num);
+
+		if (!strncmp(string_ptr, "AGESA", 5)) {
+			pr_info("AGESA: %s\n", string_ptr);
+			break;
+		}
+
+		next += entry->length;
+	} while (end - next >= DMI_A_INFO_ENT_MIN_SIZE);
+}
+#endif
 
 void amd_set_dr_addr_mask(unsigned long mask, unsigned int dr)
 {
@@ -1329,11 +1454,19 @@ void amd_set_dr_addr_mask(unsigned long mask, unsigned int dr)
 	if (WARN_ON_ONCE(dr >= ARRAY_SIZE(amd_msr_dr_addr_masks)))
 		return;
 
+#ifdef __SAFE_C__
+	if (__safec_read_amd_dr_mask(cpu, dr) == mask)
+		return;
+
+	wrmsrq(amd_msr_dr_addr_masks[dr], mask);
+	__safec_write_amd_dr_mask(cpu, dr, mask);
+#else
 	if (per_cpu(amd_dr_addr_mask, cpu)[dr] == mask)
 		return;
 
 	wrmsrq(amd_msr_dr_addr_masks[dr], mask);
 	per_cpu(amd_dr_addr_mask, cpu)[dr] = mask;
+#endif
 }
 
 unsigned long amd_get_dr_addr_mask(unsigned int dr)
@@ -1344,15 +1477,23 @@ unsigned long amd_get_dr_addr_mask(unsigned int dr)
 	if (WARN_ON_ONCE(dr >= ARRAY_SIZE(amd_msr_dr_addr_masks)))
 		return 0;
 
+#ifdef __SAFE_C__
+	return __safec_read_this_amd_dr_mask(dr);
+#else
 	return per_cpu(amd_dr_addr_mask[dr], smp_processor_id());
+#endif
 }
 EXPORT_SYMBOL_FOR_KVM(amd_get_dr_addr_mask);
 
 static void zenbleed_check_cpu(void *unused)
 {
+#ifdef __SAFE_C__
+	__safec_zenbleed_check_this_cpu();
+#else
 	struct cpuinfo_x86 *c = &cpu_data(smp_processor_id());
 
 	zen2_zenbleed_check(c);
+#endif
 }
 
 void amd_check_microcode(void)
@@ -1389,7 +1530,6 @@ static const char * const s5_reset_reason_txt[] = {
 
 static __init int print_s5_reset_status_mmio(void)
 {
-	void __iomem *__single __safec_nullable addr;
 	u32 value;
 	int i;
 
@@ -1397,28 +1537,37 @@ static __init int print_s5_reset_status_mmio(void)
 	    cpu_feature_enabled(X86_FEATURE_HYPERVISOR))
 		return 0;
 
-	addr = ioremap(FCH_PM_BASE + FCH_PM_S5_RESET_STATUS, sizeof(value));
-	if (!addr)
+#ifdef __SAFE_C__
+	if (!__safec_read_clear_s5_reset_status(&value))
 		return 0;
+#else
+	{
+		void __iomem *__single __safec_nullable addr;
 
-	value = ioread32(addr);
+		addr = ioremap(FCH_PM_BASE + FCH_PM_S5_RESET_STATUS, sizeof(value));
+		if (!addr)
+			return 0;
 
-	/* Value with "all bits set" is an error response and should be ignored. */
-	if (value == U32_MAX) {
+		value = ioread32(addr);
+
+		/* Value with "all bits set" is an error response and should be ignored. */
+		if (value == U32_MAX) {
+			iounmap(addr);
+			return 0;
+		}
+
+		/*
+		 * Clear all reason bits so they won't be retained if the next reset
+		 * does not update the register. Besides, some bits are never cleared by
+		 * hardware so it's software's responsibility to clear them.
+		 *
+		 * Writing the value back effectively clears all reason bits as they are
+		 * write-1-to-clear.
+		 */
+		iowrite32(value, addr);
 		iounmap(addr);
-		return 0;
 	}
-
-	/*
-	 * Clear all reason bits so they won't be retained if the next reset
-	 * does not update the register. Besides, some bits are never cleared by
-	 * hardware so it's software's responsibility to clear them.
-	 *
-	 * Writing the value back effectively clears all reason bits as they are
-	 * write-1-to-clear.
-	 */
-	iowrite32(value, addr);
-	iounmap(addr);
+#endif
 
 	for (i = 0; i < ARRAY_SIZE(s5_reset_reason_txt); i++) {
 		if (!(value & BIT(i)))
@@ -1440,40 +1589,7 @@ static void __init dmi_scan_additional(const struct dmi_header *d, void *p)
 	if (!IS_ENABLED(CONFIG_DMI))
 		return;
 
-	__unsafe {
-		const struct dmi_a_info *__single info =
-			__unsafe_forge_single(const struct dmi_a_info *, d);
-		const u8 *__bidi_indexable bytes;
-		const u8 *__bidi_indexable next;
-		const u8 *__bidi_indexable end;
-
-		if (info->header.type != DMI_ENTRY_ADDITIONAL ||
-		    info->header.length < DMI_A_INFO_MIN_SIZE ||
-		    info->count < 1)
-			return;
-
-		bytes = __unsafe_forge_bidi_indexable(const u8 *, d, info->header.length);
-		next = bytes + sizeof(*info);
-		end  = bytes + info->header.length;
-
-		do {
-			const struct dmi_a_info_entry *__single entry =
-				__unsafe_forge_single(const struct dmi_a_info_entry *, next);
-			const char *__null_terminated string_ptr;
-
-			if (!entry->length)
-				return;
-
-			string_ptr = dmi_string_nosave(&info->header, entry->str_num);
-
-			if (!strncmp(string_ptr, "AGESA", 5)) {
-				pr_info("AGESA: %s\n", string_ptr);
-				break;
-			}
-
-			next += entry->length;
-		} while (end - next >= DMI_A_INFO_ENT_MIN_SIZE);
-	}
+	__safec_dmi_scan_additional(d);
 #else
 	struct dmi_a_info *info = (struct dmi_a_info *)d;
 	void *next, *end;

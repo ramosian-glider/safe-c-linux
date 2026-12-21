@@ -14,7 +14,7 @@
 struct x86_topology_system x86_topo_system __ro_after_init;
 EXPORT_SYMBOL_GPL(x86_topo_system);
 
-unsigned int __amd_nodes_per_pkg __ro_after_init;
+unsigned int __amd_nodes_per_pkg __unsafe __ro_after_init;
 EXPORT_SYMBOL_GPL(__amd_nodes_per_pkg);
 
 /* CPUs which are the primary SMT threads */
@@ -65,8 +65,51 @@ const char *get_topology_cpu_type_name(struct cpuinfo_x86 *c)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned int __safec_cpuid_leaf4_ncores(void)
+{
+	struct {
+		u32	cache_type	:  5,
+			unused		: 21,
+			ncores		:  6;
+	} eax;
+
+	cpuid_subleaf_reg(4, 0, CPUID_EAX, &eax);
+	if (!eax.cache_type)
+		return 1;
+
+	return eax.ncores + 1;
+}
+
+__unsafe static __always_inline void
+__safec_cpuid_leaf1_ebx(u8 *nproc, u8 *apicid)
+{
+	struct {
+		u32	unused0		: 16,
+			nproc		:  8,
+			apicid		:  8;
+	} ebx;
+
+	cpuid_leaf_reg(1, CPUID_EBX, &ebx);
+	*nproc = ebx.nproc;
+	*apicid = ebx.apicid;
+}
+
+__unsafe static __always_inline struct topo_scan
+__safec_topo_scan_init(struct cpuinfo_x86 *c)
+{
+	return (struct topo_scan){ .c = c };
+}
+#endif
+
 static unsigned int parse_num_cores_legacy(struct cpuinfo_x86 *c)
 {
+#ifdef __SAFE_C__
+	if (c->cpuid_level < 4)
+		return 1;
+
+	return __safec_cpuid_leaf4_ncores();
+#else
 	struct {
 		u32	cache_type	:  5,
 			unused		: 21,
@@ -81,6 +124,7 @@ static unsigned int parse_num_cores_legacy(struct cpuinfo_x86 *c)
 		return 1;
 
 	return eax.ncores + 1;
+#endif
 }
 
 static void parse_legacy(struct topo_scan *tscan)
@@ -128,11 +172,15 @@ static void parse_topology(struct topo_scan *tscan, bool early)
 		.cpu_type		= TOPO_CPU_TYPE_UNKNOWN,
 	};
 	struct cpuinfo_x86 *c = tscan->c;
+#ifdef __SAFE_C__
+	u8 nproc, apicid;
+#else
 	struct {
 		u32	unused0		: 16,
 			nproc		:  8,
 			apicid		:  8;
 	} ebx;
+#endif
 
 	c->topo = topo_defaults;
 
@@ -140,8 +188,13 @@ static void parse_topology(struct topo_scan *tscan, bool early)
 		return;
 
 	/* Preset Initial APIC ID from CPUID leaf 1 */
+#ifdef __SAFE_C__
+	__safec_cpuid_leaf1_ebx(&nproc, &apicid);
+	c->topo.initial_apicid = apicid;
+#else
 	cpuid_leaf_reg(1, CPUID_EBX, &ebx);
 	c->topo.initial_apicid = ebx.apicid;
+#endif
 
 	/*
 	 * The initial invocation from early_identify_cpu() happens before
@@ -157,7 +210,11 @@ static void parse_topology(struct topo_scan *tscan, bool early)
 	if (!IS_ENABLED(CONFIG_SMP))
 		return;
 
+#ifdef __SAFE_C__
+	tscan->ebx1_nproc_shift = get_count_order(nproc);
+#else
 	tscan->ebx1_nproc_shift = get_count_order(ebx.nproc);
+#endif
 
 	switch (c->x86_vendor) {
 	case X86_VENDOR_AMD:
@@ -208,7 +265,11 @@ static void topo_set_ids(struct topo_scan *tscan, bool early)
 void cpu_parse_topology(struct cpuinfo_x86 *c)
 {
 	unsigned int dom, cpu = smp_processor_id();
+#ifdef __SAFE_C__
+	struct topo_scan tscan = __safec_topo_scan_init(c);
+#else
 	struct topo_scan tscan = { .c = c, };
+#endif
 
 	parse_topology(&tscan, false);
 
@@ -236,7 +297,11 @@ void cpu_parse_topology(struct cpuinfo_x86 *c)
 
 void __init cpu_init_topology(struct cpuinfo_x86 *c)
 {
+#ifdef __SAFE_C__
+	struct topo_scan tscan = __safec_topo_scan_init(c);
+#else
 	struct topo_scan tscan = { .c = c, };
+#endif
 	unsigned int dom, sft;
 
 	parse_topology(&tscan, true);
@@ -258,5 +323,5 @@ void __init cpu_init_topology(struct cpuinfo_x86 *c)
 	 * AMD systems have Nodes per package which cannot be mapped to
 	 * APIC ID.
 	 */
-	__amd_nodes_per_pkg = tscan.amd_nodes_per_pkg;
+	__unsafe { __amd_nodes_per_pkg = tscan.amd_nodes_per_pkg; }
 }

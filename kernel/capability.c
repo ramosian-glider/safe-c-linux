@@ -435,6 +435,44 @@ bool capable_noaudit(int cap)
 EXPORT_SYMBOL(capable_noaudit);
 #endif /* CONFIG_MULTIUSER */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_file_security_capable(const struct file *file,
+			      struct user_namespace *ns, int cap)
+{
+	return security_capable(file->f_cred, ns, cap, CAP_OPT_NONE);
+}
+
+__unsafe static __always_inline bool
+__safec_privileged_wrt_inode_uidgid(struct user_namespace *ns,
+				    const struct mnt_idmap *idmap,
+				    const struct inode *inode)
+{
+	return vfsuid_has_mapping(ns, i_uid_into_vfsuid(idmap, inode)) &&
+	       vfsgid_has_mapping(ns, i_gid_into_vfsgid(idmap, inode));
+}
+
+__unsafe static __always_inline bool
+__safec_capable_wrt_inode_uidgid(const struct mnt_idmap *idmap,
+				 const struct inode *inode, int cap)
+{
+	struct user_namespace *ns = current_user_ns();
+
+	return ns_capable(ns, cap) &&
+	       privileged_wrt_inode_uidgid(ns, idmap, inode);
+}
+
+__unsafe static __always_inline int
+__safec_ptracer_security_capable(struct task_struct *tsk,
+				 struct user_namespace *ns)
+{
+	const struct cred *cred = rcu_dereference(tsk->ptracer_cred);
+
+	return cred ? security_capable(cred, ns, CAP_SYS_PTRACE,
+				       CAP_OPT_NOAUDIT) : 0;
+}
+#endif
+
 /**
  * file_ns_capable - Determine if the file's opener had a capability in effect
  * @file:  The file we want to check
@@ -454,8 +492,13 @@ bool file_ns_capable(const struct file *file, struct user_namespace *ns,
 	if (WARN_ON_ONCE(!cap_valid(cap)))
 		return false;
 
+#ifdef __SAFE_C__
+	if (__safec_file_security_capable(file, ns, cap) == 0)
+		return true;
+#else
 	if (security_capable(file->f_cred, ns, cap, CAP_OPT_NONE) == 0)
 		return true;
+#endif
 
 	return false;
 }
@@ -473,8 +516,12 @@ bool privileged_wrt_inode_uidgid(struct user_namespace *ns,
 				 const struct mnt_idmap *idmap,
 				 const struct inode *inode)
 {
+#ifdef __SAFE_C__
+	return __safec_privileged_wrt_inode_uidgid(ns, idmap, inode);
+#else
 	return vfsuid_has_mapping(ns, i_uid_into_vfsuid(idmap, inode)) &&
 	       vfsgid_has_mapping(ns, i_gid_into_vfsgid(idmap, inode));
+#endif
 }
 
 /**
@@ -490,10 +537,14 @@ bool privileged_wrt_inode_uidgid(struct user_namespace *ns,
 bool capable_wrt_inode_uidgid(const struct mnt_idmap *idmap,
 			      const struct inode *inode, int cap)
 {
+#ifdef __SAFE_C__
+	return __safec_capable_wrt_inode_uidgid(idmap, inode, cap);
+#else
 	struct user_namespace *ns = current_user_ns();
 
 	return ns_capable(ns, cap) &&
 	       privileged_wrt_inode_uidgid(ns, idmap, inode);
+#endif
 }
 EXPORT_SYMBOL(capable_wrt_inode_uidgid);
 
@@ -508,13 +559,19 @@ EXPORT_SYMBOL(capable_wrt_inode_uidgid);
 bool ptracer_capable(struct task_struct *tsk, struct user_namespace *ns)
 {
 	int ret = 0;  /* An absent tracer adds no restrictions */
+#ifndef __SAFE_C__
 	const struct cred *cred;
+#endif
 
 	rcu_read_lock();
+#ifdef __SAFE_C__
+	ret = __safec_ptracer_security_capable(tsk, ns);
+#else
 	cred = rcu_dereference(tsk->ptracer_cred);
 	if (cred)
 		ret = security_capable(cred, ns, CAP_SYS_PTRACE,
 				       CAP_OPT_NOAUDIT);
+#endif
 	rcu_read_unlock();
 	return (ret == 0);
 }

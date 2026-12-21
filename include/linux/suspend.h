@@ -143,9 +143,9 @@ struct platform_s2idle_ops {
 };
 
 #ifdef CONFIG_SUSPEND
-extern suspend_state_t pm_suspend_target_state;
-extern suspend_state_t mem_sleep_current;
-extern suspend_state_t mem_sleep_default;
+__unsafe extern suspend_state_t pm_suspend_target_state;
+__unsafe extern suspend_state_t mem_sleep_current;
+__unsafe extern suspend_state_t mem_sleep_default;
 
 /**
  * suspend_set_ops - set platform dependent suspend operations
@@ -154,7 +154,7 @@ extern suspend_state_t mem_sleep_default;
 extern void suspend_set_ops(const struct platform_suspend_ops *ops);
 extern int suspend_valid_only_mem(suspend_state_t state);
 
-extern unsigned int pm_suspend_global_flags;
+__unsafe extern unsigned int pm_suspend_global_flags;
 
 #define PM_SUSPEND_FLAG_FW_SUSPEND	BIT(0)
 #define PM_SUSPEND_FLAG_FW_RESUME	BIT(1)
@@ -244,7 +244,7 @@ enum s2idle_states {
 	S2IDLE_STATE_WAKE,      /* Wake up from suspend-to-idle. */
 };
 
-extern enum s2idle_states __read_mostly s2idle_state;
+__unsafe extern enum s2idle_states __read_mostly s2idle_state;
 
 static inline bool idle_should_enter_s2idle(void)
 {
@@ -275,7 +275,7 @@ extern void arch_suspend_disable_irqs(void);
 extern void arch_suspend_enable_irqs(void);
 
 extern int pm_suspend(suspend_state_t state);
-extern bool sync_on_suspend_enabled;
+__unsafe extern bool sync_on_suspend_enabled;
 #else /* !CONFIG_SUSPEND */
 #define suspend_valid_only_mem	NULL
 
@@ -307,11 +307,7 @@ static inline bool pm_suspend_in_progress(void)
  * atomically during the resume from disk, because the page frames they have
  * occupied before the suspend are in use.
  */
-struct pbe {
-	void *address;		/* address of the copy */
-	void *orig_address;	/* original address of a page */
-	struct pbe *next;
-};
+struct pbe;
 
 /**
  * struct platform_hibernation_ops - hibernation platform support
@@ -388,13 +384,12 @@ extern unsigned long get_safe_page(gfp_t gfp_mask);
 extern asmlinkage int swsusp_arch_suspend(void);
 extern asmlinkage int swsusp_arch_resume(void);
 
-extern u32 swsusp_hardware_signature;
+__unsafe extern u32 swsusp_hardware_signature;
 extern void hibernation_set_ops(const struct platform_hibernation_ops *ops);
 extern int hibernate(void);
 extern bool system_entering_hibernation(void);
 extern bool hibernation_available(void);
 asmlinkage int swsusp_save(void);
-extern struct pbe *restore_pblist;
 int pfn_is_nosave(unsigned long pfn);
 
 int hibernate_quiet_exec(int (*func)(void *data), void *data);
@@ -441,7 +436,7 @@ static inline int is_hibernate_resume_dev(dev_t dev) { return 0; }
 #define PM_RESTORE_PREPARE	0x0005 /* Going to restore a saved image */
 #define PM_POST_RESTORE		0x0006 /* Restore failed */
 
-extern struct mutex system_transition_mutex;
+__unsafe extern struct mutex system_transition_mutex;
 
 #ifdef CONFIG_PM_SLEEP
 void save_processor_state(void);
@@ -463,7 +458,7 @@ void pm_restore_gfp_mask(void);
 }
 
 /* drivers/base/power/wakeup.c */
-extern bool events_check_enabled;
+__unsafe extern bool events_check_enabled;
 
 static inline bool pm_suspended_storage(void)
 {
@@ -524,8 +519,8 @@ static inline bool pm_hibernate_is_recovering(void) { return false; }
 #endif /* !CONFIG_PM_SLEEP */
 
 #ifdef CONFIG_PM_SLEEP_DEBUG
-extern bool pm_print_times_enabled;
-extern bool pm_debug_messages_on;
+__unsafe extern bool pm_print_times_enabled;
+__unsafe extern bool pm_debug_messages_on;
 extern bool pm_debug_messages_should_print(void);
 static inline int pm_dyn_debug_messages_on(void)
 {
@@ -604,5 +599,19 @@ enum suspend_stat_step {
 
 void dpm_save_failed_dev(const char *name);
 void dpm_save_failed_step(enum suspend_stat_step step);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct pbe {
+	void *address;		/* address of the copy */
+	void *orig_address;	/* original address of a page */
+	struct pbe *next;
+};
+
+#ifdef CONFIG_HIBERNATION
+extern struct pbe *restore_pblist;
+#endif
 
 #endif /* _LINUX_SUSPEND_H */

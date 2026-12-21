@@ -359,12 +359,24 @@ static inline void __tlb_adjust_range(struct mmu_gather *tlb,
 	tlb->end = max(tlb->end, address + range_size);
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline unsigned long __safec_tlb_task_size(void)
+{
+	return TASK_SIZE;
+}
+#pragma clang diagnostic pop
+#else
+#define __safec_tlb_task_size() TASK_SIZE
+#endif
+
 static inline void __tlb_reset_range(struct mmu_gather *tlb)
 {
 	if (tlb->fullmm) {
 		tlb->start = tlb->end = ~0;
 	} else {
-		tlb->start = TASK_SIZE;
+		tlb->start = __safec_tlb_task_size();
 		tlb->end = 0;
 	}
 	tlb->freed_tables = 0;

@@ -16,3 +16,6 @@ obj-$(CONFIG_GENERIC_IRQ_ENTRY) 	+= common.o
 obj-$(CONFIG_GENERIC_SYSCALL) 		+= syscall-common.o
 obj-$(CONFIG_SYSCALL_USER_DISPATCH)	+= syscall_user_dispatch.o
 obj-$(CONFIG_VIRT_XFER_TO_GUEST_WORK)	+= virt.o
+
+SAFEC_OWNERSHIP_common.o := y
+SAFEC_OWNERSHIP_syscall-common.o := y

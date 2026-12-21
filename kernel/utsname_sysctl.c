@@ -41,6 +41,23 @@ static void *get_uts(const struct ctl_table *table, size_t len)
  *	Special case of dostring for the UTS structure. This has locks
  *	to observe. Should this be in kernel/sys.c ????
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_init_uts_table(struct ctl_table *dst, const struct ctl_table *src,
+		       char *data)
+{
+	memcpy(dst, src, sizeof(*dst));
+	dst->data = data;
+}
+
+__unsafe static __always_inline void
+__safec_table_poll_notify(const struct ctl_table *table)
+{
+	if (table->poll)
+		proc_sys_poll_notify(table->poll);
+}
+#endif
+
 static int proc_do_uts_string(const struct ctl_table *table, int write,
 		  void *buffer, size_t *lenp, loff_t *ppos)
 {
@@ -48,8 +65,12 @@ static int proc_do_uts_string(const struct ctl_table *table, int write,
 	int r;
 	char tmp_data[__NEW_UTS_LEN + 1];
 
+#ifdef __SAFE_C__
+	__safec_init_uts_table(&uts_table, table, tmp_data);
+#else
 	memcpy(&uts_table, table, sizeof(uts_table));
 	uts_table.data = tmp_data;
+#endif
 
 	/*
 	 * Buffer the value in tmp_data so that proc_dostring() can be called
@@ -73,8 +94,12 @@ static int proc_do_uts_string(const struct ctl_table *table, int write,
 		down_write(&uts_sem);
 		memcpy(get_uts(table, sizeof(tmp_data)), tmp_data, sizeof(tmp_data));
 		up_write(&uts_sem);
+#ifdef __SAFE_C__
+		__safec_table_poll_notify(table);
+#else
 		if (table->poll)
 			proc_sys_poll_notify(table->poll);
+#endif
 	}
 
 	return r;
@@ -83,8 +108,25 @@ static int proc_do_uts_string(const struct ctl_table *table, int write,
 #define proc_do_uts_string NULL
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static struct ctl_table_poll hostname_poll = {
+	.event = ATOMIC_INIT(0),
+	.wait = {
+		.lock = __SPIN_LOCK_INITIALIZER(hostname_poll.wait.lock),
+		.head = LIST_HEAD_INIT(hostname_poll.wait.head),
+	},
+};
+__unsafe static struct ctl_table_poll domainname_poll = {
+	.event = ATOMIC_INIT(0),
+	.wait = {
+		.lock = __SPIN_LOCK_INITIALIZER(domainname_poll.wait.lock),
+		.head = LIST_HEAD_INIT(domainname_poll.wait.head),
+	},
+};
+#else
 static DEFINE_CTL_TABLE_POLL(hostname_poll);
 static DEFINE_CTL_TABLE_POLL(domainname_poll);
+#endif
 
 // Note: update 'enum uts_proc' to match any changes to this table
 static const struct ctl_table uts_kern_table[] = {
@@ -139,12 +181,26 @@ static const struct ctl_table uts_kern_table[] = {
  * Notify userspace about a change in a certain entry of uts_kern_table,
  * identified by the parameter proc.
  */
-void uts_proc_notify(enum uts_proc proc)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_uts_proc_notify(enum uts_proc proc)
 {
 	const struct ctl_table *table = &uts_kern_table[proc];
 
 	if (table->poll)
 		proc_sys_poll_notify(table->poll);
+}
+#endif
+
+void uts_proc_notify(enum uts_proc proc)
+{
+#ifdef __SAFE_C__
+	__safec_uts_proc_notify(proc);
+#else
+	const struct ctl_table *table = &uts_kern_table[proc];
+
+	if (table->poll)
+		proc_sys_poll_notify(table->poll);
+#endif
 }
 #endif
 

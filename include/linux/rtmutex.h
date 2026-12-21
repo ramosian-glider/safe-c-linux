@@ -18,12 +18,12 @@
 #include <linux/rbtree_types.h>
 #include <linux/spinlock_types_raw.h>
 
-extern int max_lock_depth;
+__unsafe extern int max_lock_depth;
 
 struct rt_mutex_base {
 	raw_spinlock_t		wait_lock;
 	struct rb_root_cached   waiters __guarded_by(&wait_lock);
-	struct task_struct	*__safec_nullable owner  __guarded_by(&wait_lock);
+	struct task_struct	*_Unchecked __safec_nullable owner  __guarded_by(&wait_lock);
 };
 
 #define __RT_MUTEX_BASE_INITIALIZER(rtbasename)				\
@@ -39,6 +39,9 @@ struct rt_mutex_base {
  *
  * Returns true if the mutex is locked, false if unlocked.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline bool rt_mutex_base_is_locked(struct rt_mutex_base *lock)
 {
 	return data_race(READ_ONCE(lock->owner) != 0);

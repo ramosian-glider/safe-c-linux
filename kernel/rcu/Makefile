@@ -17,4 +17,7 @@ obj-$(CONFIG_TREE_RCU) += tree.o
 obj-$(CONFIG_TINY_RCU) += tiny.o
 obj-$(CONFIG_RCU_NEED_SEGCBLIST) += rcu_segcblist.o
 
+SAFEC_OWNERSHIP_srcutiny.o := y
 SAFEC_OWNERSHIP_sync.o := y
+SAFEC_OWNERSHIP_tiny.o := y
+SAFEC_OWNERSHIP_update.o := y

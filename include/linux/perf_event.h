@@ -507,7 +507,7 @@ static inline void perf_arch_fetch_caller_regs(struct pt_regs *regs, unsigned lo
  * NOTE: assumes @regs is otherwise already 0 filled; this is important for
  * things like PERF_SAMPLE_REGS_INTR.
  */
-static inline void perf_fetch_caller_regs(struct pt_regs *regs)
+__unsafe static inline void perf_fetch_caller_regs(struct pt_regs *regs)
 {
 	perf_arch_fetch_caller_regs(regs, CALLER_ADDR0);
 }
@@ -526,7 +526,7 @@ DECLARE_PER_CPU(struct pt_regs, __perf_regs[4]);
  * which is guaranteed by us not actually scheduling inside other swevents
  * because those disable preemption.
  */
-static __always_inline void __perf_sw_event_sched(u32 event_id, u64 nr, u64 addr)
+__unsafe static __always_inline void __perf_sw_event_sched(u32 event_id, u64 nr, u64 addr)
 {
 	struct pt_regs *regs = this_cpu_ptr(&__perf_regs[0]);
 

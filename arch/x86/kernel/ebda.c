@@ -53,6 +53,13 @@
 #define BIOS_START_MIN		0x20000U	/* 128K, less than this is insane */
 #define BIOS_START_MAX		0x9f000U	/* 640K, absolute maximum */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline u16 __safec_read_bios_ram_kb(void)
+{
+	return *(const unsigned short *)__va(BIOS_RAM_SIZE_KB_PTR);
+}
+#endif
+
 void __init reserve_bios_regions(void)
 {
 	unsigned int bios_start, ebda_start;
@@ -72,7 +79,7 @@ void __init reserve_bios_regions(void)
 	 * firmware area starts:
 	 */
 #ifdef __SAFE_C__
-	__unsafe { bios_start = *(const unsigned short *)__va(BIOS_RAM_SIZE_KB_PTR); }
+	bios_start = __safec_read_bios_ram_kb();
 #else
 	bios_start = *(unsigned short *)__va(BIOS_RAM_SIZE_KB_PTR);
 #endif

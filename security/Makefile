@@ -29,3 +29,5 @@ obj-$(CONFIG_SECURITY_IPE)		+= ipe/
 
 # Object integrity file lists
 obj-$(CONFIG_INTEGRITY)			+= integrity/
+
+SAFEC_OWNERSHIP_min_addr.o := y

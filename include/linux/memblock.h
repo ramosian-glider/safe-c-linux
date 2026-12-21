@@ -23,7 +23,11 @@ extern unsigned long min_low_pfn;
 /*
  * highest page
  */
+#ifdef __SAFE_C__
+__unsafe extern unsigned long max_pfn;
+#else
 extern unsigned long max_pfn;
+#endif
 /*
  * highest possible page
  */
@@ -426,27 +430,27 @@ static __always_inline phys_addr_t memblock_phys_alloc(phys_addr_t size,
 					 MEMBLOCK_ALLOC_ACCESSIBLE);
 }
 
-void *__safec_nullable memblock_alloc_try_nid_raw(phys_addr_t size, phys_addr_t align,
+void *_Static __safec_nullable memblock_alloc_try_nid_raw(phys_addr_t size, phys_addr_t align,
 				 phys_addr_t min_addr, phys_addr_t max_addr,
 				 int nid);
-void *__safec_nullable memblock_alloc_try_nid(phys_addr_t size, phys_addr_t align,
+void *_Static __safec_nullable memblock_alloc_try_nid(phys_addr_t size, phys_addr_t align,
 			     phys_addr_t min_addr, phys_addr_t max_addr,
 			     int nid);
-void *__safec_nullable memblock_alloc_hugetlb(phys_addr_t size, int nid, bool exact_nid);
+void *_Static __safec_nullable memblock_alloc_hugetlb(phys_addr_t size, int nid, bool exact_nid);
 
-static __always_inline void *__safec_nullable memblock_alloc(phys_addr_t size, phys_addr_t align)
+static __always_inline void *_Static __safec_nullable memblock_alloc(phys_addr_t size, phys_addr_t align)
 {
 	return memblock_alloc_try_nid(size, align, MEMBLOCK_LOW_LIMIT,
 				      MEMBLOCK_ALLOC_ACCESSIBLE, NUMA_NO_NODE);
 }
 
-void *__memblock_alloc_or_panic(phys_addr_t size, phys_addr_t align,
+void *_Static __memblock_alloc_or_panic(phys_addr_t size, phys_addr_t align,
 				const char *func);
 
 #define memblock_alloc_or_panic(size, align)    \
 	 __memblock_alloc_or_panic(size, align, __func__)
 
-static inline void *__safec_nullable memblock_alloc_raw(phys_addr_t size,
+static inline void *_Static __safec_nullable memblock_alloc_raw(phys_addr_t size,
 					       phys_addr_t align)
 {
 	return memblock_alloc_try_nid_raw(size, align, MEMBLOCK_LOW_LIMIT,
@@ -454,7 +458,7 @@ static inline void *__safec_nullable memblock_alloc_raw(phys_addr_t size,
 					  NUMA_NO_NODE);
 }
 
-static __always_inline void *__safec_nullable memblock_alloc_from(phys_addr_t size,
+static __always_inline void *_Static __safec_nullable memblock_alloc_from(phys_addr_t size,
 						phys_addr_t align,
 						phys_addr_t min_addr)
 {
@@ -462,14 +466,14 @@ static __always_inline void *__safec_nullable memblock_alloc_from(phys_addr_t si
 				      MEMBLOCK_ALLOC_ACCESSIBLE, NUMA_NO_NODE);
 }
 
-static inline void *__safec_nullable memblock_alloc_low(phys_addr_t size,
+static inline void *_Static __safec_nullable memblock_alloc_low(phys_addr_t size,
 					       phys_addr_t align)
 {
 	return memblock_alloc_try_nid(size, align, MEMBLOCK_LOW_LIMIT,
 				      ARCH_LOW_ADDRESS_LIMIT, NUMA_NO_NODE);
 }
 
-static inline void *__safec_nullable memblock_alloc_node(phys_addr_t size,
+static inline void *_Static __safec_nullable memblock_alloc_node(phys_addr_t size,
 						phys_addr_t align, int nid)
 {
 	return memblock_alloc_try_nid(size, align, MEMBLOCK_LOW_LIMIT,

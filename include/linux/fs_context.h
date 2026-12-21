@@ -130,19 +130,26 @@ extern struct fs_context *vfs_dup_fs_context(struct fs_context *fc);
 extern int vfs_parse_fs_param(struct fs_context *fc, struct fs_parameter *param);
 extern int vfs_parse_fs_qstr(struct fs_context *fc, const char *key,
 				const struct qstr *__safec_nullable value);
+#ifdef __SAFE_C__
+__unsafe static inline int __safec_vfs_parse_fs_string(struct fs_context *fc,
+						       const char *key,
+						       const char *value)
+{
+	size_t len = strlen(value);
+	const char *__bidi_indexable s = __unsafe_null_terminated_to_indexable(value);
+	struct qstr q = QSTR_LEN((const unsigned char *)s, len);
+
+	return vfs_parse_fs_qstr(fc, key, &q);
+}
+#endif
+
 static inline int vfs_parse_fs_string(struct fs_context *fc, const char *key,
 			       const char *__safec_nullable value)
 {
 #ifdef __SAFE_C__
 	if (!value)
 		return vfs_parse_fs_qstr(fc, key, NULL);
-	{
-		size_t len = strlen(value);
-		const char *__bidi_indexable s = __unsafe_null_terminated_to_indexable(value);
-		struct qstr q = QSTR_LEN((const unsigned char *)s, len);
-
-		return vfs_parse_fs_qstr(fc, key, &q);
-	}
+	return __safec_vfs_parse_fs_string(fc, key, value);
 #else
 	return vfs_parse_fs_qstr(fc, key, value ? &QSTR(value) : NULL);
 #endif

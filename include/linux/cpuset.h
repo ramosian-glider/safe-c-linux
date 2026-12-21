@@ -279,8 +279,9 @@ static inline void dl_rebuild_rd_accounting(void)
 
 static inline void rebuild_sched_domains(void)
 {
-	guard(cpus_read_lock)();
+	cpus_read_lock();
 	partition_sched_domains(1, NULL, NULL);
+	cpus_read_unlock();
 }
 
 static inline void cpuset_reset_sched_domains(void)

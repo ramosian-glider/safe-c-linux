@@ -19,8 +19,64 @@
 #include <linux/unaligned.h>
 
 #ifdef __SAFE_C__
-#define _unlz4_error(fn, msg) \
-	do { __unsafe { (fn)(__unsafe_forge_single(char *, msg)); } } while (0)
+__unsafe static __always_inline void
+__safec_unlz4_error(void (*fn)(char *x), const char *msg)
+{
+	fn(__unsafe_forge_single(char *, msg));
+}
+
+__unsafe static __always_inline u8 *_Owned __safec_nullable
+__safec_unlz4_malloc(size_t size)
+{
+	return large_malloc(size);
+}
+
+__unsafe static __always_inline void
+__safec_unlz4_free(u8 *_Owned __safec_nullable ptr)
+{
+	large_free(ptr);
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable __safec_nullable
+__safec_unlz4_pick_inp(u8 *__safec_nullable input, const u8 *__safec_nullable alloc,
+		       long in_len, size_t alloc_len)
+{
+	if (input)
+		return __unsafe_forge_bidi_indexable(u8 *, input, in_len > 0 ? in_len : 0);
+	return alloc ? __unsafe_forge_bidi_indexable(u8 *, alloc, alloc_len) : NULL;
+}
+
+__unsafe static __always_inline u8 *__safec_nullable
+__safec_unlz4_pick_outp(u8 *__safec_nullable output, size_t out_off,
+			const u8 *__safec_nullable alloc)
+{
+	if (output)
+		return __unsafe_forge_single(u8 *, (unsigned long)output + out_off);
+	return __unsafe_forge_single(u8 *__safec_nullable, alloc);
+}
+
+static __always_inline u32
+__safec_unlz4_get_le32(const u8 *p)
+{
+	return get_unaligned_le32(p);
+}
+
+__unsafe static __always_inline int
+__safec_lz4_decompress_fast(const u8 *src, u8 *dst, size_t dst_len)
+{
+	return LZ4_decompress_fast(
+		__unsafe_forge_null_terminated(const char *, src),
+		__unsafe_forge_single(char *, dst), dst_len);
+}
+
+__unsafe static __always_inline int
+__safec_lz4_decompress_safe(const u8 *src, u8 *dst, size_t src_len, size_t dst_len)
+{
+	return LZ4_decompress_safe(
+		__unsafe_forge_null_terminated(const char *, src),
+		__unsafe_forge_single(char *, dst), src_len, dst_len);
+}
+#define _unlz4_error(fn, msg) __safec_unlz4_error((fn), (msg))
 #else
 #define _unlz4_error(fn, msg) (fn)(msg)
 #endif
@@ -44,9 +100,18 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 	int ret = -1;
 	size_t chunksize = 0;
 	size_t uncomp_chunksize = LZ4_DEFAULT_UNCOMPRESSED_CHUNK_SIZE;
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable __safec_nullable inp_picked;
+	u8 *__bidi_indexable inp;
+	u8 *_Owned __safec_nullable inp_alloc = NULL;
+	u8 *_Owned __safec_nullable out_alloc = NULL;
+	size_t out_off = 0;
+	u8 *__safec_nullable cur_out;
+#else
 	u8 *inp;
 	u8 *inp_start;
 	u8 *outp;
+#endif
 	long size = in_len;
 #ifdef PREBOOT
 	size_t out_len = get_unaligned_le32(input + in_len);
@@ -55,47 +120,85 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 
 
 	if (output) {
+#ifndef __SAFE_C__
 		outp = output;
+#endif
 	} else if (!flush) {
 		_unlz4_error(error, "NULL output pointer and no flush function provided");
 		goto exit_0;
 	} else {
+#ifdef __SAFE_C__
+		out_alloc = __safec_unlz4_malloc(uncomp_chunksize);
+		if (!out_alloc) {
+			_unlz4_error(error, "Could not allocate output buffer");
+			goto exit_0;
+		}
+#else
 		outp = large_malloc(uncomp_chunksize);
 		if (!outp) {
 			_unlz4_error(error, "Could not allocate output buffer");
 			goto exit_0;
 		}
+#endif
 	}
 
 	if (input && fill) {
 		_unlz4_error(error, "Both input pointer and fill function provided,");
 		goto exit_1;
 	} else if (input) {
+#ifndef __SAFE_C__
 		inp = input;
+#endif
 	} else if (!fill) {
 		_unlz4_error(error, "NULL input pointer and missing fill function");
 		goto exit_1;
 	} else {
+#ifdef __SAFE_C__
+		inp_alloc = __safec_unlz4_malloc(LZ4_compressBound(uncomp_chunksize));
+		if (!inp_alloc) {
+			_unlz4_error(error, "Could not allocate input buffer");
+			goto exit_1;
+		}
+#else
 		inp = large_malloc(LZ4_compressBound(uncomp_chunksize));
 		if (!inp) {
 			_unlz4_error(error, "Could not allocate input buffer");
 			goto exit_1;
 		}
+#endif
 	}
+#ifndef __SAFE_C__
 	inp_start = inp;
+#else
+	inp_picked = __safec_unlz4_pick_inp(input, inp_alloc, size,
+					    LZ4_compressBound(uncomp_chunksize));
+	if (!inp_picked)
+		goto exit_2;
+	inp = inp_picked;
+#endif
 
 	if (posp)
 		*posp = 0;
 
 	if (fill) {
+#ifdef __SAFE_C__
+		if (!inp_alloc)
+			goto exit_2;
+		size = fill(inp_alloc, 4);
+#else
 		size = fill(inp, 4);
+#endif
 		if (size < 4) {
 			_unlz4_error(error, "data corrupted");
 			goto exit_2;
 		}
 	}
 
+#ifdef __SAFE_C__
+	chunksize = __safec_unlz4_get_le32(inp);
+#else
 	chunksize = get_unaligned_le32(inp);
+#endif
 	if (chunksize == ARCHIVE_MAGICNUMBER) {
 		if (!fill) {
 			inp += 4;
@@ -112,7 +215,13 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 	for (;;) {
 
 		if (fill) {
+#ifdef __SAFE_C__
+			if (!inp_alloc)
+				goto exit_2;
+			size = fill(inp_alloc, 4);
+#else
 			size = fill(inp, 4);
+#endif
 			if (size == 0)
 				break;
 			if (size < 4) {
@@ -124,7 +233,11 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 			goto exit_3;
 		}
 
-		chunksize = get_unaligned_le32(inp);
+	#ifdef __SAFE_C__
+	chunksize = __safec_unlz4_get_le32(inp);
+#else
+	chunksize = get_unaligned_le32(inp);
+#endif
 		if (chunksize == ARCHIVE_MAGICNUMBER) {
 			if (!fill) {
 				inp += 4;
@@ -155,7 +268,13 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 				_unlz4_error(error, "chunk length is longer than allocated");
 				goto exit_2;
 			}
+#ifdef __SAFE_C__
+			if (!inp_alloc)
+				goto exit_2;
+			size = fill(inp_alloc, chunksize);
+#else
 			size = fill(inp, chunksize);
+#endif
 			if (size < chunksize) {
 				_unlz4_error(error, "data corrupted");
 				goto exit_2;
@@ -168,22 +287,26 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 		} else
 			dest_len = out_len;
 
-		__unsafe {
-			ret = LZ4_decompress_fast(
-				__unsafe_forge_null_terminated(const char *, inp),
-				__unsafe_forge_single(char *, outp),
-				dest_len);
-		}
+#ifdef __SAFE_C__
+		cur_out = __safec_unlz4_pick_outp(output, out_off, out_alloc);
+		if (!cur_out)
+			goto exit_2;
+		ret = __safec_lz4_decompress_fast(inp, cur_out, dest_len);
+#else
+		ret = LZ4_decompress_fast(inp, outp, dest_len);
+#endif
 		chunksize = ret;
 #else
 		dest_len = uncomp_chunksize;
 
-		__unsafe {
-			ret = LZ4_decompress_safe(
-				__unsafe_forge_null_terminated(const char *, inp),
-				__unsafe_forge_single(char *, outp),
-				chunksize, dest_len);
-		}
+#ifdef __SAFE_C__
+		cur_out = __safec_unlz4_pick_outp(output, out_off, out_alloc);
+		if (!cur_out)
+			goto exit_2;
+		ret = __safec_lz4_decompress_safe(inp, cur_out, chunksize, dest_len);
+#else
+		ret = LZ4_decompress_safe(inp, outp, chunksize, dest_len);
+#endif
 		dest_len = ret;
 #endif
 		if (ret < 0) {
@@ -192,10 +315,17 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 		}
 
 		ret = -1;
+#ifdef __SAFE_C__
+		if (flush && flush(cur_out, dest_len) != dest_len)
+			goto exit_2;
+		if (output)
+			out_off += dest_len;
+#else
 		if (flush && flush(outp, dest_len) != dest_len)
 			goto exit_2;
 		if (output)
 			outp += dest_len;
+#endif
 		if (posp)
 			*posp += chunksize;
 
@@ -215,11 +345,19 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 exit_3:
 	ret = 0;
 exit_2:
+#ifdef __SAFE_C__
+	if (inp_alloc)
+		__safec_unlz4_free(inp_alloc);
+exit_1:
+	if (out_alloc)
+		__safec_unlz4_free(out_alloc);
+#else
 	if (!input)
 		large_free(inp_start);
 exit_1:
 	if (!output)
 		large_free(outp);
+#endif
 exit_0:
 	return ret;
 }

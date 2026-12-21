@@ -90,12 +90,18 @@ static inline u32 sig_prepare_pkru(void)
 /*
  * Determine which stack to use..
  */
+#ifdef __SAFE_C__
+__unsafe void __user *
+get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
+	     void __user *_Unchecked __safec_nullable *fpstate)
+#else
 void __user *
 get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
 	     void __user *__safec_nullable *fpstate)
+#endif
 {
-	struct k_sigaction *ka = &ksig->ka;
 	int ia32_frame = is_ia32_frame(ksig);
+	struct k_sigaction *ka = &ksig->ka;
 	/* Default to using normal stack */
 	bool nested_altstack = on_sig_stack(regs->sp);
 	bool entering_altstack = false;
@@ -240,28 +246,36 @@ get_sigframe(struct ksignal *ksig, struct pt_regs *regs, size_t frame_size,
  */
 
 /* max_frame_size tells userspace the worst case signal stack size. */
-static unsigned long __ro_after_init max_frame_size;
-static unsigned int __ro_after_init fpu_default_state_size;
+__unsafe static unsigned long __ro_after_init max_frame_size;
+__unsafe static unsigned int __ro_after_init fpu_default_state_size;
 
 static int __init init_sigframe_size(void)
 {
-	fpu_default_state_size = fpu__get_fpstate_size();
+	unsigned int def_sz = fpu__get_fpstate_size();
+	unsigned long max_sz;
 
-	max_frame_size = MAX_FRAME_SIGINFO_UCTXT_SIZE + MAX_FRAME_PADDING;
-
-	max_frame_size += fpu_default_state_size + MAX_XSAVE_PADDING;
+	max_sz = MAX_FRAME_SIGINFO_UCTXT_SIZE + MAX_FRAME_PADDING;
+	max_sz += def_sz + MAX_XSAVE_PADDING;
 
 	/* Userspace expects an aligned size. */
-	max_frame_size = round_up(max_frame_size, FRAME_ALIGNMENT);
+	max_sz = round_up(max_sz, FRAME_ALIGNMENT);
 
-	pr_info("max sigframe size: %lu\n", max_frame_size);
+	__unsafe {
+		fpu_default_state_size = def_sz;
+		max_frame_size = max_sz;
+	}
+
+	pr_info("max sigframe size: %lu\n", max_sz);
 	return 0;
 }
 early_initcall(init_sigframe_size);
 
 unsigned long get_sigframe_size(void)
 {
-	return max_frame_size;
+	unsigned long max_sz;
+
+	__unsafe { max_sz = max_frame_size; }
+	return max_sz;
 }
 
 static int
@@ -283,27 +297,90 @@ setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_save_v86_state(struct pt_regs *regs)
+{
+	save_v86_state(__unsafe_forge_single(struct kernel_vm86_regs *, regs),
+		       VM86_SIGNAL);
+}
+
+__unsafe static __always_inline int
+__safec_syscall_get_nr(const struct pt_regs *regs)
+{
+	return syscall_get_nr(current, regs);
+}
+
+__unsafe static __always_inline long
+__safec_syscall_get_error(const struct pt_regs *regs)
+{
+	return syscall_get_error(current, regs);
+}
+
+__unsafe static __always_inline bool __safec_test_singlestep(void)
+{
+	return test_thread_flag(TIF_SINGLESTEP);
+}
+
+__unsafe static __always_inline void __safec_disable_singlestep(void)
+{
+	user_disable_single_step(current);
+}
+
+__unsafe static __always_inline void __safec_clear_current_fpu_user_states(void)
+{
+	fpu__clear_user_states(x86_task_fpu(current));
+}
+
+#ifdef CONFIG_IA32_EMULATION
+__unsafe static __always_inline bool __safec_is_compat_restart(void)
+{
+	return !!(current->restart_block.arch_data & TS_COMPAT);
+}
+#endif
+
+__unsafe static __always_inline void
+__safec_log_signal_fault(const struct pt_regs *regs, const void __user *frame,
+			 const char *where)
+{
+	struct task_struct *me = current;
+
+	if (show_unhandled_signals && printk_ratelimit()) {
+		printk("%s"
+		       "%s[%d] bad frame in %s frame:%p ip:%lx sp:%lx orax:%lx",
+		       task_pid_nr(current) > 1 ? KERN_INFO : KERN_EMERG,
+		       me->comm, me->pid, where, frame,
+		       regs->ip, regs->sp, regs->orig_ax);
+		print_vma_addr(KERN_CONT " in ", regs->ip);
+		pr_cont("\n");
+	}
+}
+#endif
+
 static void
 handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 {
 	bool stepping, failed;
+#ifndef __SAFE_C__
 	struct fpu *fpu = x86_task_fpu(current);
+#endif
 
 #ifdef __SAFE_C__
 	if (v8086_mode(regs))
-		__unsafe {
-			save_v86_state(__unsafe_forge_single(struct kernel_vm86_regs *, regs),
-				       VM86_SIGNAL);
-		}
+		__safec_save_v86_state(regs);
+
+	/* Are we from a system call? */
+	if (__safec_syscall_get_nr(regs) != -1) {
+		/* If so, check system call restarting.. */
+		switch (__safec_syscall_get_error(regs)) {
 #else
 	if (v8086_mode(regs))
 		save_v86_state((struct kernel_vm86_regs *) regs, VM86_SIGNAL);
-#endif
 
 	/* Are we from a system call? */
 	if (syscall_get_nr(current, regs) != -1) {
 		/* If so, check system call restarting.. */
 		switch (syscall_get_error(current, regs)) {
+#endif
 		case -ERESTART_RESTARTBLOCK:
 		case -ERESTARTNOHAND:
 			regs->ax = -EINTR;
@@ -327,9 +404,15 @@ handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 	 * so that register information in the sigcontext is correct and
 	 * then notify the tracer before entering the signal handler.
 	 */
+#ifdef __SAFE_C__
+	stepping = __safec_test_singlestep();
+	if (stepping)
+		__safec_disable_singlestep();
+#else
 	stepping = test_thread_flag(TIF_SINGLESTEP);
 	if (stepping)
 		user_disable_single_step(current);
+#endif
 
 	failed = (setup_rt_frame(ksig, regs) < 0);
 	if (!failed) {
@@ -347,7 +430,11 @@ handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 		/*
 		 * Ensure the signal handler starts with the new fpu state.
 		 */
+#ifdef __SAFE_C__
+		__safec_clear_current_fpu_user_states();
+#else
 		fpu__clear_user_states(fpu);
+#endif
 	}
 	signal_setup_done(failed, ksig, stepping);
 }
@@ -355,7 +442,11 @@ handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 static inline unsigned long get_nr_restart_syscall(const struct pt_regs *regs)
 {
 #ifdef CONFIG_IA32_EMULATION
+#ifdef __SAFE_C__
+	if (__safec_is_compat_restart())
+#else
 	if (current->restart_block.arch_data & TS_COMPAT)
+#endif
 		return __NR_ia32_restart_syscall;
 #endif
 #ifdef CONFIG_X86_X32_ABI
@@ -381,9 +472,15 @@ void arch_do_signal_or_restart(struct pt_regs *regs)
 	}
 
 	/* Did we come from a system call? */
+#ifdef __SAFE_C__
+	if (__safec_syscall_get_nr(regs) != -1) {
+		/* Restart the system call - no handlers present */
+		switch (__safec_syscall_get_error(regs)) {
+#else
 	if (syscall_get_nr(current, regs) != -1) {
 		/* Restart the system call - no handlers present */
 		switch (syscall_get_error(current, regs)) {
+#endif
 		case -ERESTARTNOHAND:
 		case -ERESTARTSYS:
 		case -ERESTARTNOINTR:
@@ -407,9 +504,12 @@ void arch_do_signal_or_restart(struct pt_regs *regs)
 
 #ifdef __SAFE_C__
 void signal_fault(struct pt_regs *regs, const void __user *frame, const char *where)
+{
+	__safec_log_signal_fault(regs, frame, where);
+	force_sig(SIGSEGV);
+}
 #else
 void signal_fault(struct pt_regs *regs, const void __user *frame, char *where)
-#endif
 {
 	struct task_struct *me = current;
 
@@ -427,23 +527,52 @@ void signal_fault(struct pt_regs *regs, const void __user *frame, char *where)
 
 	force_sig(SIGSEGV);
 }
+#endif
 
 #ifdef CONFIG_DYNAMIC_SIGFRAME
 #ifdef CONFIG_STRICT_SIGALTSTACK_SIZE
-static bool strict_sigaltstack_size __ro_after_init = true;
+__unsafe static bool strict_sigaltstack_size __ro_after_init = true;
 #else
-static bool strict_sigaltstack_size __ro_after_init = false;
+__unsafe static bool strict_sigaltstack_size __ro_after_init = false;
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int __safec_parse_strict_sas(char *arg)
+{
+	return kstrtobool(__unsafe_forge_null_terminated(const char *, arg),
+			  &strict_sigaltstack_size) == 0;
+}
+
+__unsafe static __always_inline bool
+__safec_sigaltstack_size_valid(size_t ss_size)
+{
+	unsigned long fsize = max_frame_size - fpu_default_state_size;
+	u64 mask;
+
+	lockdep_assert_held(&current->sighand->siglock);
+
+	if (!fpu_state_size_dynamic() && !strict_sigaltstack_size)
+		return true;
+
+	fsize += x86_task_fpu(current->group_leader)->perm.__user_state_size;
+	if (likely(ss_size > fsize))
+		return true;
+
+	if (strict_sigaltstack_size)
+		return ss_size > fsize;
+
+	mask = x86_task_fpu(current->group_leader)->perm.__state_perm;
+	if (mask & XFEATURE_MASK_USER_DYNAMIC)
+		return ss_size > fsize;
+
+	return true;
+}
 #endif
 
 static int __init strict_sas_size(char *arg)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated s;
-
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, arg);
-	}
-	return kstrtobool(s, &strict_sigaltstack_size) == 0;
+	return __safec_parse_strict_sas(arg);
 #else
 	return kstrtobool(arg, &strict_sigaltstack_size) == 0;
 #endif
@@ -470,6 +599,9 @@ __setup("strict_sas_size", strict_sas_size);
  */
 bool sigaltstack_size_valid(size_t ss_size)
 {
+#ifdef __SAFE_C__
+	return __safec_sigaltstack_size_valid(ss_size);
+#else
 	unsigned long fsize = max_frame_size - fpu_default_state_size;
 	u64 mask;
 
@@ -490,5 +622,6 @@ bool sigaltstack_size_valid(size_t ss_size)
 		return ss_size > fsize;
 
 	return true;
+#endif
 }
 #endif /* CONFIG_DYNAMIC_SIGFRAME */

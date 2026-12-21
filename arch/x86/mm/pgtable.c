@@ -40,10 +40,13 @@ __safec_pgd_array(pgd_t *pgd)
 					     PTRS_PER_PGD * sizeof(pgd_t));
 }
 
-__unsafe static __always_inline pmd_t *
-__safec_pgd_page_pmd(pgd_t pgd)
+__unsafe static __always_inline void
+__safec_free_pgd_pmd(struct mm_struct *mm, pgd_t pgd)
 {
-	return __unsafe_forge_single(pmd_t *, pgd_page_vaddr(pgd));
+	pmd_t *__single pmd = __unsafe_forge_single(pmd_t *, pgd_page_vaddr(pgd));
+
+	paravirt_release_pmd(pgd_val(pgd) >> PAGE_SHIFT);
+	pmd_free(mm, pmd);
 }
 
 __unsafe static __always_inline void
@@ -57,11 +60,13 @@ __safec_copy_pmd_table(pmd_t *dst, pgd_t pgd)
 	memcpy(d, s, sizeof(pmd_t) * PTRS_PER_PMD);
 }
 
-__unsafe static __always_inline bool
+static __always_inline bool
 __safec_ptep_test_and_clear_young(pte_t *ptep)
 {
-	return test_and_clear_bit(_PAGE_BIT_ACCESSED,
-				  (unsigned long *)&ptep->pte);
+	__unsafe {
+		return test_and_clear_bit(_PAGE_BIT_ACCESSED,
+					  (unsigned long *)&ptep->pte);
+	}
 }
 
 __unsafe static __always_inline void __safec_pgtable_bug(void)
@@ -232,11 +237,13 @@ struct pgtable_pmd_vec {
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static inline void
+static inline void
 __safec_init_pmd_vec(struct pgtable_pmd_vec *vec, void *_Unchecked pmds,
 		     int count)
 {
-	vec->pmds_addr = (unsigned long)pmds;
+	__unsafe {
+		vec->pmds_addr = (unsigned long)pmds;
+	}
 	vec->count = count;
 }
 #pragma clang diagnostic pop
@@ -344,16 +351,17 @@ static void mop_up_one_pmd(struct mm_struct *mm, pgd_t *pgdp)
 	pgd_t pgd = *pgdp;
 
 	if (pgd_val(pgd) != 0) {
-#ifdef __SAFE_C__
-		pmd_t *__single pmd = __safec_pgd_page_pmd(pgd);
-#else
-		pmd_t *pmd = (pmd_t *)pgd_page_vaddr(pgd);
-#endif
-
 		pgd_clear(pgdp);
+#ifdef __SAFE_C__
+		__safec_free_pgd_pmd(mm, pgd);
+#else
+		{
+			pmd_t *pmd = (pmd_t *)pgd_page_vaddr(pgd);
 
-		paravirt_release_pmd(pgd_val(pgd) >> PAGE_SHIFT);
-		pmd_free(mm, pmd);
+			paravirt_release_pmd(pgd_val(pgd) >> PAGE_SHIFT);
+			pmd_free(mm, pmd);
+		}
+#endif
 		mm_dec_nr_pmds(mm);
 	}
 }

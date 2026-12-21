@@ -54,6 +54,27 @@
 /*
  * Head entry for the doubly linked miscdevice list
  */
+#ifdef __SAFE_C__
+__unsafe static struct list_head misc_list = LIST_HEAD_INIT(misc_list);
+__unsafe static struct mutex misc_mtx = {
+	.owner = ATOMIC_LONG_INIT(0),
+	.wait_lock = __RAW_SPIN_LOCK_INITIALIZER(misc_mtx.wait_lock),
+	.first_waiter = NULL,
+	__DEBUG_MUTEX_INITIALIZER(misc_mtx)
+	__DEP_MAP_MUTEX_INITIALIZER(misc_mtx)
+};
+
+/*
+ * Assigned numbers.
+ */
+__unsafe static struct ida misc_minors_ida = {
+	.xa = {
+		.xa_lock = __SPIN_LOCK_INITIALIZER(misc_minors_ida.xa.xa_lock),
+		.xa_flags = IDA_INIT_FLAGS,
+		.xa_head = NULL,
+	},
+};
+#else
 static LIST_HEAD(misc_list);
 static DEFINE_MUTEX(misc_mtx);
 
@@ -61,6 +82,7 @@ static DEFINE_MUTEX(misc_mtx);
  * Assigned numbers.
  */
 static DEFINE_IDA(misc_minors_ida);
+#endif
 
 static int misc_minor_alloc(int minor)
 {
@@ -82,17 +104,32 @@ static void misc_minor_free(int minor)
 }
 
 #ifdef CONFIG_PROC_FS
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void *misc_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	mutex_lock(&misc_mtx);
-	__unsafe { return seq_list_start(&misc_list, *pos); }
+	return seq_list_start(&misc_list, *pos);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void *misc_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	__unsafe { return seq_list_next(v, &misc_list, pos); }
+	return seq_list_next(v, &misc_list, pos);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int __safec_misc_seq_show(struct seq_file *seq, void *v)
+{
+	const struct miscdevice *p = list_entry(v, struct miscdevice, list);
+
+	seq_printf(seq, "%3i %s\n", p->minor, p->name ? p->name : "");
+	return 0;
+}
+#endif
 static void misc_seq_stop(struct seq_file *seq, void *v)
 {
 	mutex_unlock(&misc_mtx);
@@ -100,10 +137,14 @@ static void misc_seq_stop(struct seq_file *seq, void *v)
 
 static int misc_seq_show(struct seq_file *seq, void *v)
 {
+#ifdef __SAFE_C__
+	return __safec_misc_seq_show(seq, v);
+#else
 	const struct miscdevice *p = list_entry(v, struct miscdevice, list);
 
 	seq_printf(seq, "%3i %s\n", p->minor, p->name ? p->name : "");
 	return 0;
+#endif
 }
 
 
@@ -115,8 +156,68 @@ static const struct seq_operations misc_seq_ops = {
 };
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int __safec_iminor(const struct inode *inode)
+{
+	return iminor(inode);
+}
+
+__unsafe static __always_inline void __safec_request_misc_module(int minor)
+{
+	request_module("char-major-%d-%d", MISC_MAJOR, minor);
+}
+
+__unsafe static __always_inline int __safec_misc_call_open(struct inode *inode, struct file *file)
+{
+	return file->f_op->open ? file->f_op->open(inode, file) : 0;
+}
+
+__unsafe static __always_inline bool __safec_misc_try_open(int minor, struct file *file)
+{
+	struct miscdevice *c = NULL, *iter;
+	const struct file_operations *new_fops = NULL;
+
+	list_for_each_entry(iter, &misc_list, list) {
+		if (iter->minor != minor)
+			continue;
+		c = iter;
+		new_fops = fops_get(iter->fops);
+		break;
+	}
+	if (!new_fops)
+		return false;
+
+	file->private_data = c;
+	replace_fops(file, new_fops);
+	return true;
+}
+#endif
+
 static int misc_open(struct inode *inode, struct file *file)
 {
+#ifdef __SAFE_C__
+	int minor = __safec_iminor(inode);
+	int err = -ENODEV;
+
+	mutex_lock(&misc_mtx);
+
+	if (!__safec_misc_try_open(minor, file)) {
+		if (minor < MISC_DYNAMIC_MINOR) {
+			mutex_unlock(&misc_mtx);
+			__safec_request_misc_module(minor);
+			mutex_lock(&misc_mtx);
+			if (!__safec_misc_try_open(minor, file))
+				goto fail;
+		} else {
+			goto fail;
+		}
+	}
+
+	err = __safec_misc_call_open(inode, file);
+fail:
+	mutex_unlock(&misc_mtx);
+	return err;
+#else
 	int minor = iminor(inode);
 	struct miscdevice *c = NULL, *iter;
 	int err = -ENODEV;
@@ -164,23 +265,35 @@ static int misc_open(struct inode *inode, struct file *file)
 fail:
 	mutex_unlock(&misc_mtx);
 	return err;
+#endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline char *__safec_misc_devnode(const struct device *dev, umode_t *mode)
+{
+	const struct miscdevice *__single c = dev_get_drvdata(dev);
+
+	if (mode && c->mode)
+		*mode = c->mode;
+	if (c->nodename)
+		return kstrdup(c->nodename, GFP_KERNEL);
+	return NULL;
+}
+#endif
 
 static char *misc_devnode(const struct device *dev, umode_t *mode)
 {
 #ifdef __SAFE_C__
-	const struct miscdevice *__single c;
-
-	__unsafe { c = dev_get_drvdata(dev); }
+	return __safec_misc_devnode(dev, mode);
 #else
 	const struct miscdevice *c = dev_get_drvdata(dev);
-#endif
 
 	if (mode && c->mode)
 		*mode = c->mode;
 	if (c->nodename)
 		return kstrdup(c->nodename, GFP_KERNEL);
 	__unsafe { return NULL; }
+#endif
 }
 
 static const struct class misc_class = {
@@ -212,6 +325,40 @@ static const struct file_operations misc_fops = {
  *	failure.
  */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool __safec_misc_minor_in_list(int minor)
+{
+	struct miscdevice *c;
+
+	list_for_each_entry(c, &misc_list, list) {
+		if (c->minor == minor)
+			return true;
+	}
+	return false;
+}
+
+__unsafe static __always_inline void __safec_misc_err_minor(struct miscdevice *misc)
+{
+	pr_err("Invalid fixed minor %d for miscdevice '%s'\n",
+	       misc->minor, misc->name);
+}
+
+__unsafe static __always_inline int
+__safec_misc_create_device(struct miscdevice *misc, dev_t dev, bool is_dynamic)
+{
+	misc->this_device =
+		device_create_with_groups(&misc_class, misc->parent, dev,
+					  misc, misc->groups, "%s", misc->name);
+	if (IS_ERR(misc->this_device)) {
+		misc_minor_free(misc->minor);
+		if (is_dynamic)
+			misc->minor = MISC_DYNAMIC_MINOR;
+		return PTR_ERR(misc->this_device);
+	}
+	return 0;
+}
+#endif
+
 int misc_register(struct miscdevice *misc)
 {
 	dev_t dev;
@@ -219,8 +366,12 @@ int misc_register(struct miscdevice *misc)
 	bool is_dynamic = (misc->minor == MISC_DYNAMIC_MINOR);
 
 	if (misc->minor > MISC_DYNAMIC_MINOR) {
+#ifdef __SAFE_C__
+		__safec_misc_err_minor(misc);
+#else
 		pr_err("Invalid fixed minor %d for miscdevice '%s'\n",
 		       misc->minor, misc->name);
+#endif
 		return -EINVAL;
 	}
 
@@ -237,8 +388,15 @@ int misc_register(struct miscdevice *misc)
 		}
 		misc->minor = i;
 	} else {
-		struct miscdevice *c;
 		int i;
+
+#ifdef __SAFE_C__
+		if (__safec_misc_minor_in_list(misc->minor)) {
+			err = -EBUSY;
+			goto out;
+		}
+#else
+		struct miscdevice *c;
 
 		list_for_each_entry(c, &misc_list, list) {
 			if (c->minor == misc->minor) {
@@ -246,6 +404,7 @@ int misc_register(struct miscdevice *misc)
 				goto out;
 			}
 		}
+#endif
 
 		i = misc_minor_alloc(misc->minor);
 		if (i < 0) {
@@ -256,11 +415,14 @@ int misc_register(struct miscdevice *misc)
 
 	dev = MKDEV(MISC_MAJOR, misc->minor);
 
-	__unsafe {
-		misc->this_device =
-			device_create_with_groups(&misc_class, misc->parent, dev,
-						  misc, misc->groups, "%s", misc->name);
-	}
+#ifdef __SAFE_C__
+	err = __safec_misc_create_device(misc, dev, is_dynamic);
+	if (err)
+		goto out;
+#else
+	misc->this_device =
+		device_create_with_groups(&misc_class, misc->parent, dev,
+					  misc, misc->groups, "%s", misc->name);
 	if (IS_ERR(misc->this_device)) {
 		misc_minor_free(misc->minor);
 		if (is_dynamic) {
@@ -269,6 +431,7 @@ int misc_register(struct miscdevice *misc)
 		err = PTR_ERR(misc->this_device);
 		goto out;
 	}
+#endif
 
 	/*
 	 * Add it to the front, so that later devices can "override"

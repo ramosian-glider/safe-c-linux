@@ -36,4 +36,5 @@ CFLAGS_trace.o		:= -I$(src)
 obj-$(CONFIG_TRACING)	+= trace.o
 
 SAFEC_OWNERSHIP_map.o := y
+SAFEC_OWNERSHIP_topology.o := y
 SAFEC_OWNERSHIP_transport_class.o := y

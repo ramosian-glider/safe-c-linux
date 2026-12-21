@@ -17,14 +17,26 @@
 #include <linux/sched.h>
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline struct file *__safec_nullable
+static __always_inline struct file *__safec_nullable
 __safec_msync_vma_file(const struct vm_area_struct *vma)
 {
-	return vma->vm_file;
+	struct file *__safec_nullable file;
+
+	__unsafe { file = vma->vm_file; }
+	return file;
 }
-#pragma clang diagnostic pop
+
+__unsafe static __always_inline struct file *_Owned
+__msync_get_file_owned(struct file *file)
+{
+	return get_file(file);
+}
+
+__unsafe static __always_inline void
+__msync_fput_owned(struct file *_Owned file)
+{
+	fput(file);
+}
 #endif
 
 /*
@@ -41,10 +53,10 @@ __safec_msync_vma_file(const struct vm_area_struct *vma)
  * So by _not_ starting I/O in MS_ASYNC we provide complete flexibility to
  * applications.
  */
-SYSCALL_DEFINE3(msync, unsigned long, start, size_t, len, int, flags)
+static long do_msync_mm(struct mm_struct *mm, unsigned long start,
+			size_t len, int flags)
 {
 	unsigned long end;
-	struct mm_struct *mm = __safec_current_mm();
 	struct vm_area_struct *vma;
 	int unmapped_error = 0;
 	int error = -EINVAL;
@@ -106,10 +118,18 @@ SYSCALL_DEFINE3(msync, unsigned long, start, size_t, len, int, flags)
 		start = vma->vm_end;
 		if ((flags & MS_SYNC) && file &&
 				(vma->vm_flags & VM_SHARED)) {
+#ifdef __SAFE_C__
+			struct file *_Owned f = __msync_get_file_owned(file);
+
+			mmap_read_unlock(mm);
+			error = vfs_fsync_range(f, fstart, fend, 1);
+			__msync_fput_owned(f);
+#else
 			get_file(file);
 			mmap_read_unlock(mm);
 			error = vfs_fsync_range(file, fstart, fend, 1);
 			fput(file);
+#endif
 			if (error || start >= end)
 				goto out;
 			mmap_read_lock(mm);
@@ -126,4 +146,21 @@ out_unlock:
 	mmap_read_unlock(mm);
 out:
 	return error ? : unmapped_error;
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline long
+__msync_enter(unsigned long start, size_t len, int flags)
+{
+	return do_msync_mm(__safec_current_mm(), start, len, flags);
+}
+#endif
+
+SYSCALL_DEFINE3(msync, unsigned long, start, size_t, len, int, flags)
+{
+#ifdef __SAFE_C__
+	return __msync_enter(start, len, flags);
+#else
+	return do_msync_mm(__safec_current_mm(), start, len, flags);
+#endif
 }

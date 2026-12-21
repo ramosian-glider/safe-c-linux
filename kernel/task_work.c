@@ -291,12 +291,6 @@ bool task_work_cancel(struct task_struct *task, struct callback_head *cb)
  * it exits. In the latter case task_work_add() can no longer add the
  * new work after task_work_run() returns.
  */
-__unsafe static __always_inline struct callback_head *__safec_nullable
-__safec_cb_next(struct callback_head *work)
-{
-	return work->next;
-}
-
 __unsafe static __always_inline struct callback_head *__safec_nullable _Unchecked
 __safec_task_work_run_next_batch(void)
 {
@@ -331,7 +325,7 @@ void task_work_run(void)
 			break;
 
 		do {
-			next = __safec_cb_next(work);
+			__unsafe { next = work->next; }
 			work->func(work);
 			work = next;
 			cond_resched();

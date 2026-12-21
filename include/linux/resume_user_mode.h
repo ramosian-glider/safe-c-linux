@@ -38,22 +38,55 @@ static inline void set_notify_resume(struct task_struct *task)
  *
  * Called without locks.
  */
-static inline void resume_user_mode_work(struct pt_regs *regs)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __safec_clear_tif_notify_resume(void)
 {
 	clear_thread_flag(TIF_NOTIFY_RESUME);
+}
+
+__unsafe static __always_inline bool __safec_task_work_pending(void)
+{
+	return task_work_pending(current);
+}
+
+#ifdef CONFIG_KEYS_REQUEST_CACHE
+__unsafe static __always_inline void __safec_put_cached_requested_key(void)
+{
+	if (unlikely(current->cached_requested_key)) {
+		key_put(current->cached_requested_key);
+		current->cached_requested_key = NULL;
+	}
+}
+#endif
+#pragma clang diagnostic pop
+#else
+#define __safec_clear_tif_notify_resume() clear_thread_flag(TIF_NOTIFY_RESUME)
+#define __safec_task_work_pending() task_work_pending(current)
+#ifdef CONFIG_KEYS_REQUEST_CACHE
+#define __safec_put_cached_requested_key() do {				\
+	if (unlikely(current->cached_requested_key)) {			\
+		key_put(current->cached_requested_key);			\
+		current->cached_requested_key = NULL;			\
+	}								\
+} while (0)
+#endif
+#endif
+
+static inline void resume_user_mode_work(struct pt_regs *regs)
+{
+	__safec_clear_tif_notify_resume();
 	/*
 	 * This barrier pairs with task_work_add()->set_notify_resume() after
 	 * hlist_add_head(task->task_works);
 	 */
 	smp_mb__after_atomic();
-	if (unlikely(task_work_pending(current)))
+	if (unlikely(__safec_task_work_pending()))
 		task_work_run();
 
 #ifdef CONFIG_KEYS_REQUEST_CACHE
-	if (unlikely(current->cached_requested_key)) {
-		key_put(current->cached_requested_key);
-		current->cached_requested_key = NULL;
-	}
+	__safec_put_cached_requested_key();
 #endif
 
 	mem_cgroup_handle_over_high(GFP_KERNEL);

@@ -40,14 +40,32 @@ EXPORT_SYMBOL(_copy_to_user);
  *  * 1: The buffer was full of zero bytes.
  *  * -EFAULT: access to userspace failed.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_user_read_access_begin(uintptr_t faddr, size_t size)
+{
+	return user_read_access_begin(
+		__unsafe_forge_single(const void __user *, faddr), size);
+}
+
+__unsafe static __always_inline int
+__safec_unsafe_get_ulong(unsigned long *val, uintptr_t faddr)
+{
+	unsigned long __user *__single up =
+		__unsafe_forge_single(unsigned long __user *, faddr);
+	unsafe_get_user(*val, up, err_fault);
+	return 0;
+err_fault:
+	return -EFAULT;
+}
+#endif
+
 int check_zeroed_user(const void __user *from, size_t size)
 {
 	unsigned long val;
 	uintptr_t align = (uintptr_t) from % sizeof(unsigned long);
 #ifdef __SAFE_C__
 	uintptr_t faddr = (uintptr_t)from;
-	const void __user *__single aligned_from;
-	unsigned long __user *__single up;
 #endif
 
 	if (unlikely(size == 0))
@@ -57,16 +75,11 @@ int check_zeroed_user(const void __user *from, size_t size)
 	faddr -= align;
 	size += align;
 
-	__unsafe {
-		aligned_from = __unsafe_forge_single(const void __user *, faddr);
-	}
-	if (!user_read_access_begin(aligned_from, size))
+	if (!__safec_user_read_access_begin(faddr, size))
 		return -EFAULT;
 
-	__unsafe {
-		up = __unsafe_forge_single(unsigned long __user *, faddr);
-	}
-	unsafe_get_user(val, up, err_fault);
+	if (__safec_unsafe_get_ulong(&val, faddr))
+		goto err_fault;
 	if (align)
 		val &= ~aligned_byte_mask(align);
 
@@ -77,10 +90,8 @@ int check_zeroed_user(const void __user *from, size_t size)
 		faddr += sizeof(unsigned long);
 		size -= sizeof(unsigned long);
 
-		__unsafe {
-			up = __unsafe_forge_single(unsigned long __user *, faddr);
-		}
-		unsafe_get_user(val, up, err_fault);
+		if (__safec_unsafe_get_ulong(&val, faddr))
+			goto err_fault;
 	}
 #else
 	from -= align;

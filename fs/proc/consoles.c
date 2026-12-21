@@ -9,6 +9,67 @@
 #include <linux/seq_file.h>
 #include <linux/tty_driver.h>
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct console *__single
+__safec_v_to_console(void *v)
+{
+	return (struct console *)v;
+}
+
+__unsafe static __always_inline void *
+__safec_console_start(struct seq_file *m, loff_t pos)
+{
+	struct console *__safec_nullable __single con;
+	loff_t off = 0;
+
+	(void)m;
+	for_each_console(con)
+		if (off++ == pos)
+			break;
+
+	return __unsafe_forge_single(void *, con);
+}
+
+__unsafe static __always_inline void *
+__safec_console_next(struct seq_file *m, void *v)
+{
+	struct console *__single con = (struct console *)v;
+
+	(void)m;
+	return __unsafe_forge_single(void *,
+		hlist_entry_safe(con->node.next, struct console, node));
+}
+
+__unsafe static __always_inline void
+__safec_console_seq_setwidth(struct seq_file *m, int width)
+{
+	seq_setwidth(m, width);
+}
+
+__unsafe static __always_inline void
+__safec_console_seq_printf_name(struct seq_file *m, const char *__bidi_indexable name,
+				short index)
+{
+	seq_printf(m, "%s%d",
+		   __unsafe_forge_null_terminated(const char *, name), index);
+}
+
+__unsafe static __always_inline void
+__safec_console_seq_printf_flags(struct seq_file *m, char r, char w, char u,
+				 const char *__bidi_indexable flags)
+{
+	seq_printf(m, "%c%c%c (%s)", r, w, u,
+		   __unsafe_forge_null_terminated(const char *, flags));
+}
+
+__unsafe static __always_inline void
+__safec_console_seq_printf_dev(struct seq_file *m, unsigned int maj,
+			       unsigned int min)
+{
+	seq_printf(m, " %4d:%d", maj, min);
+}
+#endif
+
 /*
  * This is handler for /proc/consoles
  */
@@ -28,11 +89,7 @@ static int show_console_dev(struct seq_file *m, void *v)
 	};
 	char flags[ARRAY_SIZE(con_flags) + 1];
 #ifdef __SAFE_C__
-	struct console *__single con;
-
-	__unsafe {
-		con = (struct console *)v;
-	}
+	struct console *__single con = __safec_v_to_console(v);
 #else
 	struct console *con = v;
 #endif
@@ -63,24 +120,36 @@ static int show_console_dev(struct seq_file *m, void *v)
 			con_flags[a].name : ' ';
 	flags[a] = 0;
 
+#ifdef __SAFE_C__
+	__safec_console_seq_setwidth(m, 21 - 1);
+#else
 	seq_setwidth(m, 21 - 1);
+#endif
 #ifdef __SAFE_C__
 	{
 		char name[sizeof(con->name)];
 
 		memcpy(name, con->name, sizeof(name));
 		name[sizeof(name) - 1] = '\0';
-		seq_printf(m, "%s%d", name, con->index);
+		__safec_console_seq_printf_name(m, name, con->index);
 	}
 #else
 	seq_printf(m, "%s%d", con->name, con->index);
 #endif
 	seq_pad(m, ' ');
+#ifdef __SAFE_C__
+	__safec_console_seq_printf_flags(m, con->read ? 'R' : '-',
+					 ((con->flags & CON_NBCON) || con->write) ? 'W' : '-',
+					 con->unblank ? 'U' : '-', flags);
+	if (dev)
+		__safec_console_seq_printf_dev(m, MAJOR(dev), MINOR(dev));
+#else
 	seq_printf(m, "%c%c%c (%s)", con->read ? 'R' : '-',
 		   ((con->flags & CON_NBCON) || con->write) ? 'W' : '-',
 		   con->unblank ? 'U' : '-', flags);
 	if (dev)
 		seq_printf(m, " %4d:%d", MAJOR(dev), MINOR(dev));
+#endif
 
 	seq_putc(m, '\n');
 	return 0;
@@ -89,6 +158,15 @@ static int show_console_dev(struct seq_file *m, void *v)
 static void *c_start(struct seq_file *m, loff_t *pos)
 	__acquires(&console_mutex)
 {
+#ifdef __SAFE_C__
+	/*
+	 * Hold the console_list_lock to guarantee safe traversal of the
+	 * console list. SRCU cannot be used because there is no
+	 * place to store the SRCU cookie.
+	 */
+	console_list_lock();
+	return __safec_console_start(m, *pos);
+#else
 	struct console *__safec_nullable __single con;
 	loff_t off = 0;
 
@@ -105,19 +183,14 @@ static void *c_start(struct seq_file *m, loff_t *pos)
 	__unsafe {
 		return __unsafe_forge_single(void *, con);
 	}
+#endif
 }
 
 static void *c_next(struct seq_file *m, void *v, loff_t *pos)
 {
 #ifdef __SAFE_C__
-	struct console *__single con;
-
-	__unsafe {
-		con = (struct console *)v;
-		++*pos;
-		return __unsafe_forge_single(void *,
-			hlist_entry_safe(con->node.next, struct console, node));
-	}
+	++*pos;
+	return __safec_console_next(m, v);
 #else
 	struct console *con = v;
 

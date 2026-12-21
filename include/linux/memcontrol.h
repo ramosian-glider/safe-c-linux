@@ -1219,11 +1219,19 @@ static inline void mem_cgroup_migrate(struct folio *old, struct folio *new)
 {
 }
 
-static inline struct lruvec *mem_cgroup_lruvec(const struct mem_cgroup *__safec_nullable memcg,
-					       struct pglist_data *pgdat)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline struct lruvec *mem_cgroup_lruvec(
+					const struct mem_cgroup *__safec_nullable memcg,
+					struct pglist_data *pgdat)
 {
 	return &pgdat->__lruvec;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static inline struct lruvec *folio_lruvec(const struct folio *folio)
 {
@@ -1515,7 +1523,11 @@ static inline void mem_cgroup_flush_workqueue(void) { }
 static inline int mem_cgroup_init(void) { return 0; }
 #endif /* CONFIG_MEMCG */
 
-static inline struct lruvec *__safec_nullable parent_lruvec(const struct lruvec *lruvec)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline struct lruvec *__safec_nullable parent_lruvec(const struct lruvec *lruvec)
 {
 	struct mem_cgroup *memcg;
 
@@ -1527,6 +1539,9 @@ static inline struct lruvec *__safec_nullable parent_lruvec(const struct lruvec 
 		return NULL;
 	return mem_cgroup_lruvec(memcg, lruvec_pgdat(lruvec));
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static inline void lruvec_lock_irq(struct lruvec *lruvec)
 {
@@ -1586,7 +1601,11 @@ static inline bool folio_matches_lruvec(const struct folio *folio,
 }
 
 /* Don't lock again iff page's lruvec locked */
-static inline struct lruvec *folio_lruvec_relock_irq(const struct folio *folio,
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline struct lruvec *folio_lruvec_relock_irq(const struct folio *folio,
 		struct lruvec *locked_lruvec)
 {
 	if (locked_lruvec) {
@@ -1598,6 +1617,9 @@ static inline struct lruvec *folio_lruvec_relock_irq(const struct folio *folio,
 
 	return folio_lruvec_lock_irq(folio);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 
 

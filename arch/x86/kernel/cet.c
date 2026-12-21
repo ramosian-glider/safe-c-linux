@@ -48,12 +48,72 @@ static void do_unexpected_cp(struct pt_regs *regs, unsigned long error_code)
 		  mode, cp_err_string(error_code));
 }
 
+#ifdef __SAFE_C__
+__unsafe static struct ratelimit_state cpf_rate = {
+	.lock		= __RAW_SPIN_LOCK_INITIALIZER(cpf_rate.lock),
+	.interval	= DEFAULT_RATELIMIT_INTERVAL,
+	.burst		= DEFAULT_RATELIMIT_BURST,
+};
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void __safec_record_user_cp_fault(unsigned long error_code)
+{
+	struct task_struct *tsk = current;
+
+	tsk->thread.error_code = error_code;
+	tsk->thread.trap_nr = X86_TRAP_CP;
+}
+
+__unsafe static inline bool __safec_should_log_user_cp_fault(void)
+{
+	struct task_struct *tsk = current;
+
+	return show_unhandled_signals && unhandled_signal(tsk, SIGSEGV) &&
+	       __ratelimit(&cpf_rate);
+}
+
+__unsafe static inline void __safec_cpf_log(const struct pt_regs *regs,
+					    unsigned long ssp,
+					    unsigned long error_code)
+{
+	struct task_struct *tsk = current;
+
+	pr_emerg("%s[%d] control protection ip:%lx sp:%lx ssp:%lx error:%lx(%s)%s",
+		 tsk->comm, task_pid_nr(tsk), regs->ip, regs->sp, ssp,
+		 error_code, cp_err_string(error_code),
+		 error_code & CP_ENCL ? " in enclave" : "");
+}
+
+__unsafe static inline void __safec_force_cp_fault(void)
+{
+	force_sig_fault(SIGSEGV, SEGV_CPERR,
+			__unsafe_forge_single(void __user *, 0));
+}
+
+__unsafe static inline void __safec_pr_missing_endbr(const struct pt_regs *regs)
+{
+	pr_err("Missing ENDBR: %pS\n", (void *)instruction_pointer(regs));
+}
+
+__unsafe static inline void __noreturn __safec_bug(void)
+{
+	BUG();
+}
+
+__unsafe static inline const char *__null_terminated
+__safec_ibt_setup_str(char *str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+#pragma clang diagnostic pop
+#else
 static DEFINE_RATELIMIT_STATE(cpf_rate, DEFAULT_RATELIMIT_INTERVAL,
 			      DEFAULT_RATELIMIT_BURST);
+#endif
 
 static void do_user_cp_fault(struct pt_regs *regs, unsigned long error_code)
 {
-	struct task_struct *tsk;
 	unsigned long ssp;
 
 	/*
@@ -66,32 +126,53 @@ static void do_user_cp_fault(struct pt_regs *regs, unsigned long error_code)
 
 	cond_local_irq_enable(regs);
 
-	tsk = current;
-	tsk->thread.error_code = error_code;
-	tsk->thread.trap_nr = X86_TRAP_CP;
+#ifdef __SAFE_C__
+	__safec_record_user_cp_fault(error_code);
 
 	/* Ratelimit to prevent log spamming. */
-	if (show_unhandled_signals && unhandled_signal(tsk, SIGSEGV) &&
-	    __ratelimit(&cpf_rate)) {
-		__unsafe {
-			pr_emerg("%s[%d] control protection ip:%lx sp:%lx ssp:%lx error:%lx(%s)%s",
-				 tsk->comm, task_pid_nr(tsk),
-				 regs->ip, regs->sp, ssp, error_code,
-				 cp_err_string(error_code),
-				 error_code & CP_ENCL ? " in enclave" : "");
-		}
+	if (__safec_should_log_user_cp_fault()) {
+		__safec_cpf_log(regs, ssp, error_code);
 		print_vma_addr(KERN_CONT " in ", regs->ip);
 		pr_cont("\n");
 	}
 
-	__unsafe {
-		force_sig_fault(SIGSEGV, SEGV_CPERR,
-				__unsafe_forge_single(void __user *, 0));
+	__safec_force_cp_fault();
+#else
+	{
+		struct task_struct *tsk = current;
+
+		tsk->thread.error_code = error_code;
+		tsk->thread.trap_nr = X86_TRAP_CP;
+
+		/* Ratelimit to prevent log spamming. */
+		if (show_unhandled_signals && unhandled_signal(tsk, SIGSEGV) &&
+		    __ratelimit(&cpf_rate)) {
+			pr_emerg("%s[%d] control protection ip:%lx sp:%lx ssp:%lx error:%lx(%s)%s",
+				 tsk->comm, task_pid_nr(tsk), regs->ip, regs->sp, ssp,
+				 error_code, cp_err_string(error_code),
+				 error_code & CP_ENCL ? " in enclave" : "");
+			print_vma_addr(KERN_CONT " in ", regs->ip);
+			pr_cont("\n");
+		}
 	}
+
+	force_sig_fault(SIGSEGV, SEGV_CPERR, NULL);
+#endif
 	cond_local_irq_disable(regs);
 }
 
-static __ro_after_init bool ibt_fatal = true;
+__unsafe static __ro_after_init bool ibt_fatal = true;
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void __safec_ibt_warn(struct pt_regs *regs)
+{
+	__warn(__FILE__, __LINE__, __unsafe_forge_single(void *, regs->ip),
+	       TAINT_WARN, regs, NULL);
+}
+#pragma clang diagnostic pop
+#endif
 
 /*
  * By definition, all missing-ENDBRANCH #CPs are a result of WFE && !ENDBR.
@@ -134,27 +215,32 @@ static void do_kernel_cp_fault(struct pt_regs *regs, unsigned long error_code)
 		return;
 	}
 
+#ifdef __SAFE_C__
+	__safec_pr_missing_endbr(regs);
+	if (!ibt_fatal) {
+		printk(KERN_DEFAULT CUT_HERE);
+		__safec_ibt_warn(regs);
+		ibt_clear_fred_wfe(regs);
+		return;
+	}
+	__safec_bug();
+#else
 	pr_err("Missing ENDBR: %pS\n", (void *)instruction_pointer(regs));
 	if (!ibt_fatal) {
 		printk(KERN_DEFAULT CUT_HERE);
-		__unsafe {
-			__warn(__FILE__, __LINE__, __unsafe_forge_single(void *, regs->ip),
-			       TAINT_WARN, regs, NULL);
-		}
+		__warn(__FILE__, __LINE__, (void *)regs->ip,
+		       TAINT_WARN, regs, NULL);
 		ibt_clear_fred_wfe(regs);
 		return;
 	}
 	BUG();
+#endif
 }
 
 static int __init ibt_setup(char *str)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated s;
-
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
+	const char *__null_terminated s = __safec_ibt_setup_str(str);
 #else
 	const char *s = str;
 #endif

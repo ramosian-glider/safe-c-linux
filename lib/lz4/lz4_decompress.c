@@ -64,6 +64,9 @@
  * Note that it is important for performance that this function really get inlined,
  * in order to remove useless branches during compilation optimization.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static FORCE_INLINE int LZ4_decompress_generic(
 	 const char * const src,
 	 char * const dst,
@@ -88,7 +91,7 @@ static FORCE_INLINE int LZ4_decompress_generic(
 	 )
 {
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 		const BYTE *__unsafe_indexable ip = (const BYTE *__unsafe_indexable)src;
 		const BYTE *__unsafe_indexable const iend = ip + srcSize;
 
@@ -775,15 +778,25 @@ int LZ4_decompress_safe_partial(const char *src, char *dst,
 				      noDict, (BYTE *)dst, NULL, 0);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline const BYTE *
+__safec_lz4_ptr_sub(char *dest, size_t off)
+{
+	return __unsafe_forge_single(const BYTE *, (unsigned long)dest - off);
+}
+
+__unsafe static __always_inline const BYTE *
+__safec_lz4_dict(const void *dictStart)
+{
+	return __unsafe_forge_single(const BYTE *, dictStart);
+}
+#endif
+
 int LZ4_decompress_fast(const char *source, char *dest, int originalSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix;
+	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, 64 * KB);
 
-	__unsafe {
-		lowPrefix = __unsafe_forge_single(const BYTE *,
-			(unsigned long)dest - 64 * KB);
-	}
 	return LZ4_decompress_generic(source, dest, 0, originalSize,
 				      endOnOutputSize, decode_full_block,
 				      withPrefix64k, lowPrefix, NULL, 0);
@@ -801,12 +814,8 @@ static int LZ4_decompress_safe_withPrefix64k(const char *source, char *dest,
 				      int compressedSize, int maxOutputSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix;
+	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, 64 * KB);
 
-	__unsafe {
-		lowPrefix = __unsafe_forge_single(const BYTE *,
-			(unsigned long)dest - 64 * KB);
-	}
 	return LZ4_decompress_generic(source, dest,
 				      compressedSize, maxOutputSize,
 				      endOnInputSize, decode_full_block,
@@ -826,12 +835,8 @@ static int LZ4_decompress_safe_withSmallPrefix(const char *source, char *dest,
 					       size_t prefixSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix;
+	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, prefixSize);
 
-	__unsafe {
-		lowPrefix = __unsafe_forge_single(const BYTE *,
-			(unsigned long)dest - prefixSize);
-	}
 	return LZ4_decompress_generic(source, dest,
 				      compressedSize, maxOutputSize,
 				      endOnInputSize, decode_full_block,
@@ -850,9 +855,8 @@ static int LZ4_decompress_safe_forceExtDict(const char *source, char *dest,
 					    const void *dictStart, size_t dictSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *ds;
+	const BYTE *ds = __safec_lz4_dict(dictStart);
 
-	__unsafe { ds = __unsafe_forge_single(const BYTE *, dictStart); }
 	return LZ4_decompress_generic(source, dest,
 				      compressedSize, maxOutputSize,
 				      endOnInputSize, decode_full_block,
@@ -872,9 +876,8 @@ static int LZ4_decompress_fast_extDict(const char *source, char *dest,
 				       const void *dictStart, size_t dictSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *ds;
+	const BYTE *ds = __safec_lz4_dict(dictStart);
 
-	__unsafe { ds = __unsafe_forge_single(const BYTE *, dictStart); }
 	return LZ4_decompress_generic(source, dest,
 				      0, originalSize,
 				      endOnOutputSize, decode_full_block,
@@ -901,14 +904,9 @@ int LZ4_decompress_safe_doubleDict(const char *source, char *dest,
 				   const void *dictStart, size_t dictSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix;
-	const BYTE *ds;
+	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, prefixSize);
+	const BYTE *ds = __safec_lz4_dict(dictStart);
 
-	__unsafe {
-		lowPrefix = __unsafe_forge_single(const BYTE *,
-			(unsigned long)dest - prefixSize);
-		ds = __unsafe_forge_single(const BYTE *, dictStart);
-	}
 	return LZ4_decompress_generic(source, dest,
 				      compressedSize, maxOutputSize,
 				      endOnInputSize, decode_full_block,
@@ -928,14 +926,9 @@ int LZ4_decompress_fast_doubleDict(const char *source, char *dest,
 				   const void *dictStart, size_t dictSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix;
-	const BYTE *ds;
+	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, prefixSize);
+	const BYTE *ds = __safec_lz4_dict(dictStart);
 
-	__unsafe {
-		lowPrefix = __unsafe_forge_single(const BYTE *,
-			(unsigned long)dest - prefixSize);
-		ds = __unsafe_forge_single(const BYTE *, dictStart);
-	}
 	return LZ4_decompress_generic(source, dest,
 				      0, originalSize,
 				      endOnOutputSize, decode_full_block,
@@ -951,20 +944,125 @@ int LZ4_decompress_fast_doubleDict(const char *source, char *dest,
 
 /* ===== streaming decompression functions ===== */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_lz4_set_stream_decode(LZ4_streamDecode_t *LZ4_streamDecode,
+			      const char *dictionary, int dictSize)
+{
+	LZ4_streamDecode_t_internal *lz4sd =
+		&LZ4_streamDecode->internal_donotuse;
+
+	lz4sd->prefixSize = (size_t)dictSize;
+	lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
+		(unsigned long)dictionary + dictSize);
+	lz4sd->externalDict = __unsafe_forge_single(const uint8_t *, 0);
+	lz4sd->extDictSize = 0;
+	return 1;
+}
+
+__unsafe static __always_inline int
+__safec_lz4_decompress_safe_continue(LZ4_streamDecode_t *LZ4_streamDecode,
+	const char *source, char *dest, int compressedSize, int maxOutputSize)
+{
+	LZ4_streamDecode_t_internal *lz4sd =
+		&LZ4_streamDecode->internal_donotuse;
+	int result;
+
+	if (lz4sd->prefixSize == 0) {
+		assert(lz4sd->extDictSize == 0);
+		result = LZ4_decompress_safe(source, dest,
+			compressedSize, maxOutputSize);
+		if (result <= 0)
+			return result;
+		lz4sd->prefixSize = result;
+		lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
+			(unsigned long)dest + result);
+	} else if (lz4sd->prefixEnd == (BYTE *)dest) {
+		if (lz4sd->prefixSize >= 64 * KB - 1)
+			result = LZ4_decompress_safe_withPrefix64k(source, dest,
+				compressedSize, maxOutputSize);
+		else if (lz4sd->extDictSize == 0)
+			result = LZ4_decompress_safe_withSmallPrefix(source,
+				dest, compressedSize, maxOutputSize,
+				lz4sd->prefixSize);
+		else
+			result = LZ4_decompress_safe_doubleDict(source, dest,
+				compressedSize, maxOutputSize,
+				lz4sd->prefixSize,
+				lz4sd->externalDict, lz4sd->extDictSize);
+		if (result <= 0)
+			return result;
+		lz4sd->prefixSize += result;
+		lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
+			(unsigned long)lz4sd->prefixEnd + result);
+	} else {
+		lz4sd->extDictSize = lz4sd->prefixSize;
+		lz4sd->externalDict = __unsafe_forge_single(const BYTE *,
+			(unsigned long)lz4sd->prefixEnd - lz4sd->extDictSize);
+		result = LZ4_decompress_safe_forceExtDict(source, dest,
+			compressedSize, maxOutputSize,
+			lz4sd->externalDict, lz4sd->extDictSize);
+		if (result <= 0)
+			return result;
+		lz4sd->prefixSize = result;
+		lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
+			(unsigned long)dest + result);
+	}
+
+	return result;
+}
+
+__unsafe static __always_inline int
+__safec_lz4_decompress_fast_continue(LZ4_streamDecode_t *LZ4_streamDecode,
+	const char *source, char *dest, int originalSize)
+{
+	LZ4_streamDecode_t_internal *lz4sd =
+		&LZ4_streamDecode->internal_donotuse;
+	int result;
+
+	if (lz4sd->prefixSize == 0) {
+		assert(lz4sd->extDictSize == 0);
+		result = LZ4_decompress_fast(source, dest, originalSize);
+		if (result <= 0)
+			return result;
+		lz4sd->prefixSize = originalSize;
+		lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
+			(unsigned long)dest + originalSize);
+	} else if (lz4sd->prefixEnd == (BYTE *)dest) {
+		if (lz4sd->prefixSize >= 64 * KB - 1 ||
+		    lz4sd->extDictSize == 0)
+			result = LZ4_decompress_fast(source, dest,
+						     originalSize);
+		else
+			result = LZ4_decompress_fast_doubleDict(source, dest,
+				originalSize, lz4sd->prefixSize,
+				lz4sd->externalDict, lz4sd->extDictSize);
+		if (result <= 0)
+			return result;
+		lz4sd->prefixSize += originalSize;
+		lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
+			(unsigned long)lz4sd->prefixEnd + originalSize);
+	} else {
+		lz4sd->extDictSize = lz4sd->prefixSize;
+		lz4sd->externalDict = __unsafe_forge_single(const BYTE *,
+			(unsigned long)lz4sd->prefixEnd - lz4sd->extDictSize);
+		result = LZ4_decompress_fast_extDict(source, dest,
+			originalSize, lz4sd->externalDict, lz4sd->extDictSize);
+		if (result <= 0)
+			return result;
+		lz4sd->prefixSize = originalSize;
+		lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
+			(unsigned long)dest + originalSize);
+	}
+	return result;
+}
+#endif
+
 int LZ4_setStreamDecode(LZ4_streamDecode_t *LZ4_streamDecode,
 	const char *dictionary, int dictSize)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		LZ4_streamDecode_t_internal *lz4sd =
-			&LZ4_streamDecode->internal_donotuse;
-
-		lz4sd->prefixSize = (size_t)dictSize;
-		lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
-			(unsigned long)dictionary + dictSize);
-		lz4sd->externalDict = __unsafe_forge_single(const uint8_t *, 0);
-		lz4sd->extDictSize = 0;
-	}
+	return __safec_lz4_set_stream_decode(LZ4_streamDecode, dictionary, dictSize);
 #else
 	LZ4_streamDecode_t_internal *lz4sd =
 		&LZ4_streamDecode->internal_donotuse;
@@ -991,61 +1089,9 @@ int LZ4_decompress_safe_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 	const char *source, char *dest, int compressedSize, int maxOutputSize)
 {
 #ifdef __SAFE_C__
-	LZ4_streamDecode_t_internal *lz4sd;
-	int result;
-
-	__unsafe { lz4sd = &LZ4_streamDecode->internal_donotuse; }
-
-	if (lz4sd->prefixSize == 0) {
-		assert(lz4sd->extDictSize == 0);
-		result = LZ4_decompress_safe(source, dest,
-			compressedSize, maxOutputSize);
-		if (result <= 0)
-			return result;
-		lz4sd->prefixSize = result;
-		__unsafe {
-			lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
-				(unsigned long)dest + result);
-		}
-	} else if (lz4sd->prefixEnd == (BYTE *)dest) {
-		if (lz4sd->prefixSize >= 64 * KB - 1)
-			result = LZ4_decompress_safe_withPrefix64k(source, dest,
-				compressedSize, maxOutputSize);
-		else if (lz4sd->extDictSize == 0)
-			result = LZ4_decompress_safe_withSmallPrefix(source,
-				dest, compressedSize, maxOutputSize,
-				lz4sd->prefixSize);
-		else
-			result = LZ4_decompress_safe_doubleDict(source, dest,
-				compressedSize, maxOutputSize,
-				lz4sd->prefixSize,
-				lz4sd->externalDict, lz4sd->extDictSize);
-		if (result <= 0)
-			return result;
-		lz4sd->prefixSize += result;
-		__unsafe {
-			lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
-				(unsigned long)lz4sd->prefixEnd + result);
-		}
-	} else {
-		lz4sd->extDictSize = lz4sd->prefixSize;
-		__unsafe {
-			lz4sd->externalDict = __unsafe_forge_single(const BYTE *,
-				(unsigned long)lz4sd->prefixEnd - lz4sd->extDictSize);
-		}
-		result = LZ4_decompress_safe_forceExtDict(source, dest,
-			compressedSize, maxOutputSize,
-			lz4sd->externalDict, lz4sd->extDictSize);
-		if (result <= 0)
-			return result;
-		lz4sd->prefixSize = result;
-		__unsafe {
-			lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
-				(unsigned long)dest + result);
-		}
-	}
-
-	return result;
+	return __safec_lz4_decompress_safe_continue(LZ4_streamDecode, source,
+						    dest, compressedSize,
+						    maxOutputSize);
 #else
 	LZ4_streamDecode_t_internal *lz4sd =
 		&LZ4_streamDecode->internal_donotuse;
@@ -1102,54 +1148,8 @@ int LZ4_decompress_fast_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 	const char *source, char *dest, int originalSize)
 {
 #ifdef __SAFE_C__
-	LZ4_streamDecode_t_internal *lz4sd;
-	int result;
-
-	__unsafe { lz4sd = &LZ4_streamDecode->internal_donotuse; }
-
-	if (lz4sd->prefixSize == 0) {
-		assert(lz4sd->extDictSize == 0);
-		result = LZ4_decompress_fast(source, dest, originalSize);
-		if (result <= 0)
-			return result;
-		lz4sd->prefixSize = originalSize;
-		__unsafe {
-			lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
-				(unsigned long)dest + originalSize);
-		}
-	} else if (lz4sd->prefixEnd == (BYTE *)dest) {
-		if (lz4sd->prefixSize >= 64 * KB - 1 ||
-		    lz4sd->extDictSize == 0)
-			result = LZ4_decompress_fast(source, dest,
-						     originalSize);
-		else
-			result = LZ4_decompress_fast_doubleDict(source, dest,
-				originalSize, lz4sd->prefixSize,
-				lz4sd->externalDict, lz4sd->extDictSize);
-		if (result <= 0)
-			return result;
-		lz4sd->prefixSize += originalSize;
-		__unsafe {
-			lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
-				(unsigned long)lz4sd->prefixEnd + originalSize);
-		}
-	} else {
-		lz4sd->extDictSize = lz4sd->prefixSize;
-		__unsafe {
-			lz4sd->externalDict = __unsafe_forge_single(const BYTE *,
-				(unsigned long)lz4sd->prefixEnd - lz4sd->extDictSize);
-		}
-		result = LZ4_decompress_fast_extDict(source, dest,
-			originalSize, lz4sd->externalDict, lz4sd->extDictSize);
-		if (result <= 0)
-			return result;
-		lz4sd->prefixSize = originalSize;
-		__unsafe {
-			lz4sd->prefixEnd = __unsafe_forge_single(const BYTE *,
-				(unsigned long)dest + originalSize);
-		}
-	}
-	return result;
+	return __safec_lz4_decompress_fast_continue(LZ4_streamDecode, source,
+						    dest, originalSize);
 #else
 	LZ4_streamDecode_t_internal *lz4sd = &LZ4_streamDecode->internal_donotuse;
 	int result;
@@ -1188,31 +1188,49 @@ int LZ4_decompress_fast_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__safec_lz4_dict_ends_at_dest(const char *dictStart, int dictSize, char *dest)
+{
+	const char *ds_end = __unsafe_forge_single(const char *,
+		(unsigned long)dictStart + dictSize);
+	return ds_end == dest;
+}
+
+__unsafe static __always_inline int
+__safec_lz4_safe_force_ext(const char *source, char *dest, int compressedSize,
+			   int maxOutputSize, const char *dictStart, size_t dictSize)
+{
+	return LZ4_decompress_safe_forceExtDict(source, dest, compressedSize,
+		maxOutputSize, __unsafe_forge_single(const void *, dictStart), dictSize);
+}
+
+__unsafe static __always_inline int
+__safec_lz4_fast_ext(const char *source, char *dest, int originalSize,
+			   const char *dictStart, size_t dictSize)
+{
+	return LZ4_decompress_fast_extDict(source, dest, originalSize,
+		__unsafe_forge_single(const void *, dictStart), dictSize);
+}
+#endif
+
 int LZ4_decompress_safe_usingDict(const char *source, char *dest,
 				  int compressedSize, int maxOutputSize,
 				  const char *dictStart, int dictSize)
 {
 #ifdef __SAFE_C__
-	const char *ds_end;
-	const void *__single ds;
-
 	if (dictSize == 0)
 		return LZ4_decompress_safe(source, dest,
 					   compressedSize, maxOutputSize);
-	__unsafe {
-		ds_end = __unsafe_forge_single(const char *,
-			(unsigned long)dictStart + dictSize);
-		ds = __unsafe_forge_single(const void *, dictStart);
-	}
-	if (ds_end == dest) {
+	if (__safec_lz4_dict_ends_at_dest(dictStart, dictSize, dest)) {
 		if (dictSize >= 64 * KB - 1)
 			return LZ4_decompress_safe_withPrefix64k(source, dest,
 				compressedSize, maxOutputSize);
 		return LZ4_decompress_safe_withSmallPrefix(source, dest,
 			compressedSize, maxOutputSize, dictSize);
 	}
-	return LZ4_decompress_safe_forceExtDict(source, dest,
-		compressedSize, maxOutputSize, ds, dictSize);
+	return __safec_lz4_safe_force_ext(source, dest,
+		compressedSize, maxOutputSize, dictStart, dictSize);
 #else
 	if (dictSize == 0)
 		return LZ4_decompress_safe(source, dest,
@@ -1234,21 +1252,12 @@ int LZ4_decompress_fast_usingDict(const char *source, char *dest,
 				  const char *dictStart, int dictSize)
 {
 #ifdef __SAFE_C__
-	const char *ds_end;
-	const void *__single ds;
-
-	if (dictSize == 0)
-		return LZ4_decompress_fast(source, dest, originalSize);
-	__unsafe {
-		ds_end = __unsafe_forge_single(const char *,
-			(unsigned long)dictStart + dictSize);
-		ds = __unsafe_forge_single(const void *, dictStart);
-	}
-	if (ds_end == dest)
+	if (dictSize == 0 ||
+	    __safec_lz4_dict_ends_at_dest(dictStart, dictSize, dest))
 		return LZ4_decompress_fast(source, dest, originalSize);
 
-	return LZ4_decompress_fast_extDict(source, dest, originalSize,
-		ds, dictSize);
+	return __safec_lz4_fast_ext(source, dest, originalSize,
+		dictStart, dictSize);
 #else
 	if (dictSize == 0 || dictStart + dictSize == dest)
 		return LZ4_decompress_fast(source, dest, originalSize);

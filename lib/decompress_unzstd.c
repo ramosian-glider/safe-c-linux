@@ -78,8 +78,50 @@
 #include <linux/zstd.h>
 
 #ifdef __SAFE_C__
-#define _unzstd_error(fn, msg) \
-	do { __unsafe { (fn)(__unsafe_forge_single(char *, msg)); } } while (0)
+__unsafe static __always_inline void
+__safec_unzstd_error(void (*fn)(char *x), const char *msg)
+{
+	fn(__unsafe_forge_single(char *, msg));
+}
+
+__unsafe static __always_inline void *_Owned __safec_nullable
+__safec_unzstd_malloc(size_t size)
+{
+	return large_malloc(size);
+}
+
+__unsafe static __always_inline void
+__safec_unzstd_free(void *_Owned __safec_nullable ptr)
+{
+	large_free(ptr);
+}
+
+static __always_inline zstd_dctx *__safec_nullable
+__safec_zstd_init_dctx(void *wksp, size_t wksp_size)
+{
+	return zstd_init_dctx(wksp, wksp_size);
+}
+
+static __always_inline zstd_dstream *__safec_nullable
+__safec_zstd_init_dstream(void *wksp, size_t window_size, size_t wksp_size)
+{
+	return zstd_init_dstream(window_size, wksp, wksp_size);
+}
+
+static __always_inline size_t
+__safec_zstd_get_frame_header(zstd_frame_header *header, const unsigned char *src,
+			      size_t size)
+{
+	return zstd_get_frame_header(header, src, size);
+}
+
+__unsafe static __always_inline unsigned char *__safec_nullable
+__safec_unzstd_pick_buf(unsigned char *__safec_nullable buf,
+			const void *__safec_nullable alloc)
+{
+	return alloc ? __unsafe_forge_single(unsigned char *, alloc) : buf;
+}
+#define _unzstd_error(fn, msg) __safec_unzstd_error((fn), (msg))
 #else
 #define _unzstd_error(fn, msg) (fn)(msg)
 #endif
@@ -134,11 +176,11 @@ static int INIT decompress_single(const u8 *in_buf, long in_len, u8 *out_buf,
 				  void (*error)(char *x))
 {
 	const size_t wksp_size = zstd_dctx_workspace_bound();
-	void *__safec_nullable wksp = large_malloc(wksp_size);
 #ifdef __SAFE_C__
-	zstd_dctx *__safec_nullable dctx;
-	__unsafe { dctx = zstd_init_dctx(wksp, wksp_size); }
+	void *_Owned __single __safec_nullable wksp = __safec_unzstd_malloc(wksp_size);
+	zstd_dctx *__safec_nullable dctx = wksp ? __safec_zstd_init_dctx(wksp, wksp_size) : NULL;
 #else
+	void *wksp = large_malloc(wksp_size);
 	zstd_dctx *dctx = zstd_init_dctx(wksp, wksp_size);
 #endif
 	int err;
@@ -170,7 +212,11 @@ static int INIT decompress_single(const u8 *in_buf, long in_len, u8 *out_buf,
 	err = 0;
 out:
 	if (wksp != NULL)
+#ifdef __SAFE_C__
+		__safec_unzstd_free(wksp);
+#else
 		large_free(wksp);
+#endif
 	return err;
 }
 
@@ -184,9 +230,17 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	zstd_in_buffer in;
 	zstd_out_buffer out;
 	zstd_frame_header header;
+#ifdef __SAFE_C__
+	void *_Owned __single __safec_nullable in_allocated = NULL;
+	void *_Owned __single __safec_nullable out_allocated = NULL;
+	void *_Owned __single __safec_nullable wksp = NULL;
+	unsigned char *__safec_nullable cur_in;
+	unsigned char *__safec_nullable cur_out;
+#else
 	void *__safec_nullable in_allocated = NULL;
 	void *__safec_nullable out_allocated = NULL;
 	void *__safec_nullable wksp = NULL;
+#endif
 	size_t wksp_size;
 	zstd_dstream *__safec_nullable dstream;
 	int err;
@@ -219,15 +273,35 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	 * ZSTD_IOBUF_SIZE large.
 	 */
 	if (in_buf == NULL) {
+#ifdef __SAFE_C__
+		in_allocated = __safec_unzstd_malloc(ZSTD_IOBUF_SIZE);
+		if (in_allocated == NULL) {
+			_unzstd_error(error, "Out of memory while allocating input buffer");
+			err = -1;
+			goto out;
+		}
+		in_len = 0;
+#else
 		in_allocated = large_malloc(ZSTD_IOBUF_SIZE);
 		if (in_allocated == NULL) {
 			_unzstd_error(error, "Out of memory while allocating input buffer");
 			err = -1;
 			goto out;
 		}
-		__unsafe { in_buf = __unsafe_forge_single(unsigned char *, in_allocated); }
+		in_buf = in_allocated;
 		in_len = 0;
+#endif
 	}
+#ifdef __SAFE_C__
+	cur_in = __safec_unzstd_pick_buf(in_buf, in_allocated);
+	if (!cur_in) {
+		err = -1;
+		goto out;
+	}
+	/* Read the first chunk, since we need to decode the frame header. */
+	if (fill != NULL)
+		in_len = fill(cur_in, ZSTD_IOBUF_SIZE);
+#else
 	if (!in_buf) {
 		err = -1;
 		goto out;
@@ -235,28 +309,48 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	/* Read the first chunk, since we need to decode the frame header. */
 	if (fill != NULL)
 		in_len = fill(in_buf, ZSTD_IOBUF_SIZE);
+#endif
 	if (in_len < 0) {
 		_unzstd_error(error, "ZSTD-compressed data is truncated");
 		err = -1;
 		goto out;
 	}
 	/* Set the first non-empty input buffer. */
+#ifdef __SAFE_C__
+	in.src = cur_in;
+#else
 	in.src = in_buf;
+#endif
 	in.pos = 0;
 	in.size = in_len;
 	/* Allocate the output buffer if we are using flush(). */
 	if (flush != NULL) {
+#ifdef __SAFE_C__
+		out_allocated = __safec_unzstd_malloc(ZSTD_IOBUF_SIZE);
+		if (out_allocated == NULL) {
+			_unzstd_error(error, "Out of memory while allocating output buffer");
+			err = -1;
+			goto out;
+		}
+		out_len = ZSTD_IOBUF_SIZE;
+#else
 		out_allocated = large_malloc(ZSTD_IOBUF_SIZE);
 		if (out_allocated == NULL) {
 			_unzstd_error(error, "Out of memory while allocating output buffer");
 			err = -1;
 			goto out;
 		}
-		__unsafe { out_buf = __unsafe_forge_single(unsigned char *, out_allocated); }
+		out_buf = out_allocated;
 		out_len = ZSTD_IOBUF_SIZE;
+#endif
 	}
 	/* Set the output buffer. */
+#ifdef __SAFE_C__
+	cur_out = __safec_unzstd_pick_buf(out_buf, out_allocated);
+	out.dst = cur_out;
+#else
 	out.dst = out_buf;
+#endif
 	out.pos = 0;
 	out.size = out_len;
 
@@ -267,7 +361,11 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	 * (8 MB), so it is important to use the actual value so as not to
 	 * waste memory when it is smaller.
 	 */
+#ifdef __SAFE_C__
+	ret = __safec_zstd_get_frame_header(&header, cur_in, in.size);
+#else
 	ret = zstd_get_frame_header(&header, in.src, in.size);
+#endif
 	err = handle_zstd_error(ret, error);
 	if (err)
 		goto out;
@@ -287,8 +385,13 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	 * required.
 	 */
 	wksp_size = zstd_dstream_workspace_bound(header.windowSize);
+#ifdef __SAFE_C__
+	wksp = __safec_unzstd_malloc(wksp_size);
+	dstream = wksp ? __safec_zstd_init_dstream(wksp, header.windowSize, wksp_size) : NULL;
+#else
 	wksp = large_malloc(wksp_size);
-	__unsafe { dstream = zstd_init_dstream(header.windowSize, wksp, wksp_size); }
+	dstream = zstd_init_dstream(header.windowSize, wksp, wksp_size);
+#endif
 	if (dstream == NULL) {
 		_unzstd_error(error, "Out of memory while allocating ZSTD_DStream");
 		err = -1;
@@ -311,7 +414,11 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 		if (in.pos == in.size) {
 			if (in_pos != NULL)
 				*in_pos += in.pos;
+#ifdef __SAFE_C__
+			in_len = fill ? fill(cur_in, ZSTD_IOBUF_SIZE) : -1;
+#else
 			in_len = fill ? fill(in_buf, ZSTD_IOBUF_SIZE) : -1;
+#endif
 			if (in_len < 0) {
 				_unzstd_error(error, "ZSTD-compressed data is truncated");
 				err = -1;
@@ -341,12 +448,21 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 
 	err = 0;
 out:
+#ifdef __SAFE_C__
+	if (in_allocated != NULL)
+		__safec_unzstd_free(in_allocated);
+	if (out_allocated != NULL)
+		__safec_unzstd_free(out_allocated);
+	if (wksp != NULL)
+		__safec_unzstd_free(wksp);
+#else
 	if (in_allocated != NULL)
 		large_free(in_allocated);
 	if (out_allocated != NULL)
 		large_free(out_allocated);
 	if (wksp != NULL)
 		large_free(wksp);
+#endif
 	return err;
 }
 

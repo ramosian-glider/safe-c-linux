@@ -40,7 +40,7 @@ struct rcu_head *rcu_cblist_dequeue(struct rcu_cblist *rclp);
  * So it is often the case that rcu_segcblist_n_cbs() should be used
  * instead.
  */
-static inline bool rcu_segcblist_empty(struct rcu_segcblist *rsclp)
+__unsafe static inline bool rcu_segcblist_empty(struct rcu_segcblist *rsclp)
 {
 	return !READ_ONCE(rsclp->head);
 }
@@ -100,7 +100,7 @@ static inline bool rcu_segcblist_is_offloaded(struct rcu_segcblist *rsclp)
  * rcu_segcblist structure empty of callbacks?  (The specified
  * segment might well contain callbacks.)
  */
-static inline bool rcu_segcblist_restempty(struct rcu_segcblist *rsclp, int seg)
+__unsafe static inline bool rcu_segcblist_restempty(struct rcu_segcblist *rsclp, int seg)
 {
 	return !READ_ONCE(*READ_ONCE(rsclp->tails[seg]));
 }

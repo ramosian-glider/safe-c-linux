@@ -24,12 +24,26 @@
 
 #ifdef arch_trigger_cpumask_backtrace
 /* For reliability, we're prepared to waste bits here. */
-static DECLARE_BITMAP(backtrace_mask, NR_CPUS) __read_mostly;
+__unsafe static DECLARE_BITMAP(backtrace_mask, NR_CPUS) __read_mostly;
 
 /* "in progress" flag of arch_trigger_cpumask_backtrace */
-static unsigned long backtrace_flag;
+__unsafe static unsigned long backtrace_flag;
 
 #define NMI_BT_TIMEOUT_SEC	10
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_nmi_put_cpu(void)
+{
+	put_cpu();
+}
+
+__unsafe static __always_inline void
+__safec_nmi_warn_idle(int cpu, struct pt_regs *regs)
+{
+	pr_warn("NMI backtrace for cpu %d skipped: idling at %pS\n",
+		cpu, (void *)instruction_pointer(regs));
+}
+#endif
 
 /*
  * When raise() is called it will be passed a pointer to the
@@ -48,7 +62,11 @@ void nmi_trigger_cpumask_backtrace(const cpumask_t *mask,
 		 * If there is already a trigger_all_cpu_backtrace() in progress
 		 * (backtrace_flag == 1), don't output double cpu dump infos.
 		 */
+#ifdef __SAFE_C__
+		__safec_nmi_put_cpu();
+#else
 		put_cpu();
+#endif
 		return;
 	}
 
@@ -94,11 +112,15 @@ void nmi_trigger_cpumask_backtrace(const cpumask_t *mask,
 	printk_trigger_flush();
 
 	clear_bit_unlock(0, &backtrace_flag);
+#ifdef __SAFE_C__
+	__safec_nmi_put_cpu();
+#else
 	put_cpu();
+#endif
 }
 
 // Dump stacks even for idle CPUs.
-static bool backtrace_idle;
+__unsafe static bool backtrace_idle;
 module_param(backtrace_idle, bool, 0644);
 
 bool nmi_cpu_backtrace(struct pt_regs *regs)
@@ -113,8 +135,12 @@ bool nmi_cpu_backtrace(struct pt_regs *regs)
 		 */
 		printk_cpu_sync_get_irqsave(flags);
 		if (!READ_ONCE(backtrace_idle) && regs && cpu_in_idle(instruction_pointer(regs))) {
+#ifdef __SAFE_C__
+			__safec_nmi_warn_idle(cpu, regs);
+#else
 			pr_warn("NMI backtrace for cpu %d skipped: idling at %pS\n",
 				cpu, (void *)instruction_pointer(regs));
+#endif
 		} else {
 			pr_warn("NMI backtrace for cpu %d\n", cpu);
 			if (regs)

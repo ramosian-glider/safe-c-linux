@@ -3,6 +3,20 @@
 #include <linux/fs.h>
 #include <linux/fs_stack.h>
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline loff_t
+__safec_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+
+__unsafe static __always_inline void
+__safec_i_size_write(struct inode *inode, loff_t i_size)
+{
+	i_size_write(inode, i_size);
+}
+#endif
+
 /* does _NOT_ require i_rwsem to be held.
  *
  * This function cannot be inlined since i_size_{read,write} is rather
@@ -19,7 +33,11 @@ void fsstack_copy_inode_size(struct inode *dst, struct inode *src)
 	 * that here, and prefer to avoid nesting locks than attempt to keep
 	 * i_size and i_blocks in sync together.
 	 */
+#ifdef __SAFE_C__
+	i_size = __safec_i_size_read(src);
+#else
 	i_size = i_size_read(src);
+#endif
 
 	/*
 	 * But on 32-bit, we ought to make an effort to keep the two halves of
@@ -52,7 +70,11 @@ void fsstack_copy_inode_size(struct inode *dst, struct inode *src)
 	 */
 	if (sizeof(i_size) > sizeof(long) || sizeof(i_blocks) > sizeof(long))
 		spin_lock(&dst->i_lock);
+#ifdef __SAFE_C__
+	__safec_i_size_write(dst, i_size);
+#else
 	i_size_write(dst, i_size);
+#endif
 	dst->i_blocks = i_blocks;
 	if (sizeof(i_size) > sizeof(long) || sizeof(i_blocks) > sizeof(long))
 		spin_unlock(&dst->i_lock);
@@ -66,9 +88,13 @@ void fsstack_copy_attr_all(struct inode *dest, const struct inode *src)
 	dest->i_uid = src->i_uid;
 	dest->i_gid = src->i_gid;
 	dest->i_rdev = src->i_rdev;
+#ifdef __SAFE_C__
+	fsstack_copy_attr_times(dest, src);
+#else
 	inode_set_atime_to_ts(dest, inode_get_atime(src));
 	inode_set_mtime_to_ts(dest, inode_get_mtime(src));
 	inode_set_ctime_to_ts(dest, inode_get_ctime(src));
+#endif
 	dest->i_blkbits = src->i_blkbits;
 	dest->i_flags = src->i_flags;
 	set_nlink(dest, src->i_nlink);

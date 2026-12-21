@@ -17,6 +17,17 @@
 #include <linux/utsname.h>
 #include <linux/proc_ns.h>
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline ssize_t
+__safec_copy_early_hostname(char *arg, size_t bufsize)
+{
+	const char *__null_terminated s =
+		__unsafe_forge_null_terminated(const char *, arg);
+
+	return strscpy(init_uts_ns.name.nodename, s, bufsize);
+}
+#endif
+
 static int __init early_hostname(char *arg)
 {
 	size_t bufsize = sizeof(init_uts_ns.name.nodename);
@@ -26,16 +37,9 @@ static int __init early_hostname(char *arg)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	{
-		const char *__null_terminated s;
-
-		__unsafe {
-			s = __unsafe_forge_null_terminated(const char *, arg);
-		}
-		if (strscpy(init_uts_ns.name.nodename, s, bufsize) < 0)
-			pr_warn("hostname parameter exceeds %zu characters and will be truncated\n",
-				maxlen);
-	}
+	if (__safec_copy_early_hostname(arg, bufsize) < 0)
+		pr_warn("hostname parameter exceeds %zu characters and will be truncated\n",
+			maxlen);
 #else
 	if (strscpy(init_uts_ns.name.nodename, arg, bufsize) < 0)
 		pr_warn("hostname parameter exceeds %zu characters and will be truncated\n",

@@ -43,8 +43,8 @@ void x86_spec_ctrl_restore_host(u64 guest_virt_spec_ctrl)
 }
 
 /* AMD specific Speculative Store Bypass MSR data */
-extern u64 x86_amd_ls_cfg_base;
-extern u64 x86_amd_ls_cfg_ssbd_mask;
+__unsafe extern u64 x86_amd_ls_cfg_base;
+__unsafe extern u64 x86_amd_ls_cfg_ssbd_mask;
 
 static inline u64 ssbd_tif_to_spec_ctrl(u64 tifn)
 {
@@ -72,14 +72,19 @@ static inline unsigned long stibp_spec_ctrl_to_tif(u64 spec_ctrl)
 
 static inline u64 ssbd_tif_to_amd_ls_cfg(u64 tifn)
 {
-	return (tifn & _TIF_SSBD) ? x86_amd_ls_cfg_ssbd_mask : 0ULL;
+	u64 mask;
+
+	if (!(tifn & _TIF_SSBD))
+		return 0ULL;
+	__unsafe { mask = x86_amd_ls_cfg_ssbd_mask; }
+	return mask;
 }
 
 /*
  * This can be used in noinstr functions & should only be called in bare
  * metal context.
  */
-static __always_inline void __update_spec_ctrl(u64 val)
+__unsafe static __always_inline void __update_spec_ctrl(u64 val)
 {
 	__this_cpu_write(x86_spec_ctrl_current, val);
 	native_wrmsrq(MSR_IA32_SPEC_CTRL, val);
@@ -94,6 +99,6 @@ static inline void speculative_store_bypass_ht_init(void) { }
 extern void speculation_ctrl_update(unsigned long tif);
 extern void speculation_ctrl_update_current(void);
 
-extern bool itlb_multihit_kvm_mitigation;
+__unsafe extern bool itlb_multihit_kvm_mitigation;
 
 #endif

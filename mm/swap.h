@@ -36,7 +36,7 @@ struct swap_io_ctx;
 #define swap_entry_order(order)	0
 #endif
 
-extern struct swap_info_struct *swap_info[MAX_SWAPFILES];
+/* swap_info moved below under safe_c legacy mode. */
 
 /*
  * We use this to track usage of a cluster. A cluster is a block of swap disk
@@ -56,13 +56,13 @@ struct swap_cluster_info {
 	u16 count;
 	u8 flags;
 	u8 order;
-	atomic_long_t __rcu *table;	/* Swap table entries, see mm/swap_table.h */
-	unsigned int *extend_table;	/* For large swap count, protected by ci->lock */
+	atomic_long_t __rcu *_Unchecked table;	/* Swap table entries, see mm/swap_table.h */
+	unsigned int *_Unchecked extend_table;	/* For large swap count, protected by ci->lock */
 #ifdef CONFIG_MEMCG
-	struct swap_memcg_table *memcg_table;	/* Swap table entries' cgroup record */
+	struct swap_memcg_table *_Unchecked memcg_table;	/* Swap table entries' cgroup record */
 #endif
 #if !SWAP_TABLE_HAS_ZEROFLAG
-	unsigned long *zero_bitmap;
+	unsigned long *_Unchecked zero_bitmap;
 #endif
 	struct list_head list;
 };
@@ -80,7 +80,7 @@ enum swap_cluster_flags {
 	CLUSTER_FLAG_MAX,
 };
 
-extern int vm_swappiness;
+__unsafe extern int vm_swappiness;
 
 static inline int mem_cgroup_swappiness(const struct mem_cgroup *__safec_nullable memcg)
 {
@@ -502,5 +502,10 @@ extern const struct swap_ops swap_bdev_ops;
 
 int shmem_writeout(struct swap_io_ctx *ctx, struct folio *folio,
 		struct list_head *__safec_nullable folio_list);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern struct swap_info_struct *swap_info[MAX_SWAPFILES];
 
 #endif /* _MM_SWAP_H */

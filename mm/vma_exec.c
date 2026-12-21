@@ -12,6 +12,96 @@
 #include "vma_internal.h"
 #include "vma.h"
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __vma_exec_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+static __always_inline void
+__vma_exec_vma_iter_init(struct vma_iterator *vmi, struct mm_struct *mm,
+			 unsigned long addr)
+{
+	__unsafe {
+		vmi->mas.tree = &mm->mm_mt;
+		vmi->mas.index = addr;
+		vmi->mas.node = NULL;
+		vmi->mas.status = ma_start;
+	}
+}
+
+__unsafe static __always_inline void
+__vma_exec_init_vmg(struct vma_merge_struct *vmg, struct mm_struct *mm,
+		    struct vma_iterator *vmi, unsigned long start,
+		    unsigned long end, struct vm_area_struct *vma)
+{
+	*vmg = (struct vma_merge_struct) {
+		.mm = mm,
+		.vmi = vmi,
+		.start = start,
+		.end = end,
+		.vma_flags = EMPTY_VMA_FLAGS,
+		.pgoff = vma_start_pgoff(vma),
+		.anon_pgoff = vma_start_anon_pgoff(vma),
+		.state = VMA_MERGE_START,
+	};
+}
+
+__unsafe static __always_inline int
+__vma_exec_setup_stack_vma(struct mm_struct *mm,
+			   struct vm_area_struct *_Unchecked *vmap,
+			   unsigned long *top_mem_p, vma_flags_t flags)
+{
+	struct vm_area_struct *vma;
+	int err;
+
+	vma = vm_area_alloc(mm);
+	if (!vma)
+		return -ENOMEM;
+
+	if (mmap_write_lock_killable(mm)) {
+		err = -EINTR;
+		goto err_free;
+	}
+
+	err = ksm_execve(mm);
+	if (err)
+		goto err_ksm;
+
+	vma_flags_set_mask(&flags, VMA_STACK_FLAGS);
+	vma_set_anonymous(vma);
+
+	vma->vm_end = STACK_TOP_MAX;
+	vma->vm_start = vma->vm_end - PAGE_SIZE;
+	if (pgtable_supports_soft_dirty())
+		vma_flags_set(&flags, VMA_SOFTDIRTY_BIT);
+	vma->flags = flags;
+	vma->vm_page_prot = vma_get_page_prot(vma);
+
+	err = insert_vm_struct(mm, vma);
+	if (err)
+		goto err;
+
+	mm->stack_vm = mm->total_vm = 1;
+	mmap_write_unlock(mm);
+	*vmap = vma;
+	*top_mem_p = vma->vm_end - sizeof(void *);
+	return 0;
+
+err:
+	ksm_exit(mm);
+err_ksm:
+	mmap_write_unlock(mm);
+err_free:
+	*vmap = NULL;
+	vm_area_free(vma);
+	return err;
+}
+#pragma clang diagnostic pop
+#endif
+
 /*
  * Relocate a VMA downwards by shift bytes. There cannot be any VMAs between
  * this VMA and its relocated range, which will now reside at [vma->vm_start -
@@ -33,6 +123,25 @@ int relocate_vma_down(struct vm_area_struct *vma, unsigned long shift)
 	 * 5) Shrink the vma to cover only the new range.
 	 */
 
+#ifdef __SAFE_C__
+	struct mm_struct *mm;
+	unsigned long old_start = vma->vm_start;
+	unsigned long old_end = vma->vm_end;
+	unsigned long length = old_end - old_start;
+	unsigned long new_start = old_start - shift;
+	unsigned long new_end = old_end - shift;
+	struct vma_iterator vmi;
+	struct vma_merge_struct vmg;
+	struct vm_area_struct *next;
+	struct mmu_gather tlb;
+
+	__unsafe {
+		mm = vma->vm_mm;
+		__vma_exec_vma_iter_init(&vmi, mm, new_start);
+		__vma_exec_init_vmg(&vmg, mm, &vmi, new_start, old_end, vma);
+	}
+	PAGETABLE_MOVE(pmc, vma, vma, old_start, new_start, length);
+#else
 	struct mm_struct *mm = vma->vm_mm;
 	unsigned long old_start = vma->vm_start;
 	unsigned long old_end = vma->vm_end;
@@ -45,8 +154,13 @@ int relocate_vma_down(struct vm_area_struct *vma, unsigned long shift)
 	struct vm_area_struct *next;
 	struct mmu_gather tlb;
 	PAGETABLE_MOVE(pmc, vma, vma, old_start, new_start, length);
+#endif
 
+#ifdef __SAFE_C__
+	__unsafe { __vma_exec_bug_on(new_start > new_end); }
+#else
 	BUG_ON(new_start > new_end);
+#endif
 
 	/*
 	 * ensure there are no vmas between where we want to go
@@ -109,6 +223,19 @@ int relocate_vma_down(struct vm_area_struct *vma, unsigned long shift)
  * maximum addressable location in the stack (that is capable of storing a
  * system word of data).
  */
+#ifdef __SAFE_C__
+int create_init_stack_vma(struct mm_struct *mm,
+			  struct vm_area_struct *_Unchecked *vmap,
+			  unsigned long *top_mem_p)
+{
+	vma_flags_t flags = VMA_STACK_INCOMPLETE_SETUP;
+
+	/* VMA_STACK_FLAGS and VMA_STACK_INCOMPLETE_SETUP must not overlap. */
+	VM_WARN_ON_ONCE(vma_flags_test_any_mask(&flags, VMA_STACK_FLAGS));
+
+	__unsafe { return __vma_exec_setup_stack_vma(mm, vmap, top_mem_p, flags); }
+}
+#else
 int create_init_stack_vma(struct mm_struct *mm, struct vm_area_struct **vmap,
 			  unsigned long *top_mem_p)
 {
@@ -167,7 +294,8 @@ err:
 err_ksm:
 	mmap_write_unlock(mm);
 err_free:
-	__unsafe { *vmap = NULL; }
+	*vmap = NULL;
 	vm_area_free(vma);
 	return err;
 }
+#endif

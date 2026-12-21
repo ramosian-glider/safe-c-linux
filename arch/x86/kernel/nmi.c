@@ -105,8 +105,10 @@ static u64 nmi_longest_ns = 1 * NSEC_PER_MSEC;
 
 static int __init nmi_warning_debugfs(void)
 {
-	debugfs_create_u64("nmi_longest_ns", 0644,
-			arch_debugfs_dir, &nmi_longest_ns);
+	__unsafe {
+		debugfs_create_u64("nmi_longest_ns", 0644,
+				arch_debugfs_dir, &nmi_longest_ns);
+	}
 	return 0;
 }
 fs_initcall(nmi_warning_debugfs);

@@ -16,8 +16,8 @@
  * @level_list:	Per level lists of tmigr groups
  */
 struct tmigr_hierarchy {
-	struct cpumask		*cpumask;
-	struct tmigr_group	*root;
+	struct cpumask		*_Unchecked cpumask;
+	struct tmigr_group	*_Unchecked root;
 	unsigned long		capacity;
 	struct list_head	node;
 	struct list_head	level_list[];
@@ -78,7 +78,7 @@ struct tmigr_event {
  */
 struct tmigr_group {
 	raw_spinlock_t		lock;
-	struct tmigr_group	*parent;
+	struct tmigr_group	*_Unchecked parent;
 	struct tmigr_event	groupevt;
 	u64			next_expiry;
 	struct timerqueue_head	events;
@@ -120,7 +120,7 @@ struct tmigr_cpu {
 	bool			available;
 	bool			idle;
 	bool			remote;
-	struct tmigr_group	*tmgroup;
+	struct tmigr_group	*_Unchecked tmgroup;
 	u8			groupmask;
 	u64			wakeup;
 	struct tmigr_event	cpuevt;

@@ -205,21 +205,19 @@ static FORCE_INLINE void LZ4_copy8(void *dst, const void *src)
  * customized variant of memcpy,
  * which can overwrite up to 7 bytes beyond dstEnd
  */
-static FORCE_INLINE void LZ4_wildCopy(void *dstPtr,
+__unsafe static FORCE_INLINE void LZ4_wildCopy(void *dstPtr,
 	const void *srcPtr, void *dstEnd)
 {
-	__unsafe {
-		BYTE *__unsafe_indexable d = (BYTE *__unsafe_indexable)dstPtr;
-		const BYTE *__unsafe_indexable s = (const BYTE *__unsafe_indexable)srcPtr;
-		BYTE *__unsafe_indexable const e = (BYTE *__unsafe_indexable)dstEnd;
+	BYTE *__unsafe_indexable d = (BYTE *__unsafe_indexable)dstPtr;
+	const BYTE *__unsafe_indexable s = (const BYTE *__unsafe_indexable)srcPtr;
+	BYTE *__unsafe_indexable const e = (BYTE *__unsafe_indexable)dstEnd;
 
-		do {
-			LZ4_copy8(__unsafe_forge_single(void *, d),
-				  __unsafe_forge_single(const void *, s));
-			d += 8;
-			s += 8;
-		} while (d < e);
-	}
+	do {
+		LZ4_copy8(__unsafe_forge_single(void *, d),
+			  __unsafe_forge_single(const void *, s));
+		d += 8;
+		s += 8;
+	} while (d < e);
 }
 
 static FORCE_INLINE unsigned int LZ4_NbCommonBytes(register size_t val)
@@ -231,55 +229,53 @@ static FORCE_INLINE unsigned int LZ4_NbCommonBytes(register size_t val)
 #endif
 }
 
-static FORCE_INLINE unsigned int LZ4_count(
+__unsafe static FORCE_INLINE unsigned int LZ4_count(
 	const BYTE *pIn,
 	const BYTE *pMatch,
 	const BYTE *pInLimit)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		const BYTE *__unsafe_indexable in = (const BYTE *__unsafe_indexable)pIn;
-		const BYTE *__unsafe_indexable match = (const BYTE *__unsafe_indexable)pMatch;
-		const BYTE *__unsafe_indexable const inLimit = (const BYTE *__unsafe_indexable)pInLimit;
-		const BYTE *__unsafe_indexable const pStart = in;
+	const BYTE *__unsafe_indexable in = (const BYTE *__unsafe_indexable)pIn;
+	const BYTE *__unsafe_indexable match = (const BYTE *__unsafe_indexable)pMatch;
+	const BYTE *__unsafe_indexable const inLimit = (const BYTE *__unsafe_indexable)pInLimit;
+	const BYTE *__unsafe_indexable const pStart = in;
 
-		while (likely(in < inLimit - (STEPSIZE - 1))) {
-			size_t const diff =
-				LZ4_read_ARCH(__unsafe_forge_single(const void *, match)) ^
-				LZ4_read_ARCH(__unsafe_forge_single(const void *, in));
+	while (likely(in < inLimit - (STEPSIZE - 1))) {
+		size_t const diff =
+			LZ4_read_ARCH(__unsafe_forge_single(const void *, match)) ^
+			LZ4_read_ARCH(__unsafe_forge_single(const void *, in));
 
-			if (!diff) {
-				in += STEPSIZE;
-				match += STEPSIZE;
-				continue;
-			}
-
-			in += LZ4_NbCommonBytes(diff);
-
-			return (unsigned int)(in - pStart);
+		if (!diff) {
+			in += STEPSIZE;
+			match += STEPSIZE;
+			continue;
 		}
 
-#if LZ4_ARCH64
-		if ((in < (inLimit - 3))
-			&& (LZ4_read32(__unsafe_forge_single(const void *, match)) ==
-			    LZ4_read32(__unsafe_forge_single(const void *, in)))) {
-			in += 4;
-			match += 4;
-		}
-#endif
-
-		if ((in < (inLimit - 1))
-			&& (LZ4_read16(__unsafe_forge_single(const void *, match)) ==
-			    LZ4_read16(__unsafe_forge_single(const void *, in)))) {
-			in += 2;
-			match += 2;
-		}
-
-		if ((in < inLimit) && (*match == *in))
-			in++;
+		in += LZ4_NbCommonBytes(diff);
 
 		return (unsigned int)(in - pStart);
 	}
+
+#if LZ4_ARCH64
+	if ((in < (inLimit - 3))
+		&& (LZ4_read32(__unsafe_forge_single(const void *, match)) ==
+		    LZ4_read32(__unsafe_forge_single(const void *, in)))) {
+		in += 4;
+		match += 4;
+	}
+#endif
+
+	if ((in < (inLimit - 1))
+		&& (LZ4_read16(__unsafe_forge_single(const void *, match)) ==
+		    LZ4_read16(__unsafe_forge_single(const void *, in)))) {
+		in += 2;
+		match += 2;
+	}
+
+	if ((in < inLimit) && (*match == *in))
+		in++;
+
+	return (unsigned int)(in - pStart);
 #else
 	const BYTE *const pStart = pIn;
 

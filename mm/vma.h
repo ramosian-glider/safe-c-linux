@@ -228,8 +228,8 @@ static inline void unmap_pgtable_init(struct unmap_desc *unmap,
 			__n ? __n->vm_start : USER_PGTABLES_CEILING; }),       \
 		.vma_start = _vma_start,                                       \
 		.vma_end = _vma_end,                                           \
-		.tree_end = ({ struct vm_area_struct *__safec_nullable __n = (_next); \
-			__n ? __n->vm_start : USER_PGTABLES_CEILING; }),       \
+		.tree_end = ({ struct vm_area_struct *__safec_nullable __n2 = (_next); \
+			__n2 ? __n2->vm_start : USER_PGTABLES_CEILING; }),       \
 		.tree_reset = _vma->vm_end,                                    \
 		.mm_wr_locked = true,                                          \
 	}
@@ -275,12 +275,57 @@ static inline pgoff_t vmg_end_pgoff(const struct vma_merge_struct *vmg)
  *
  * Returns: true if @vma has an anonymous reverse mapping, otherwise false.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void *
+__vma_to_void(struct vm_area_struct *vma)
+{
+	return vma;
+}
+
+__unsafe static __always_inline void *__safec_nullable
+__vma_to_void_nullable(struct vm_area_struct *__safec_nullable vma)
+{
+	return vma;
+}
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__vma_from_mas(void *__safec_nullable entry)
+{
+	return (struct vm_area_struct *)entry;
+}
+
+__unsafe static __always_inline bool __vma_current_has_mdwe(void)
+{
+	struct mm_struct *__safec_nullable mm = current->mm;
+
+	return mm && mm_flags_test(MMF_HAS_MDWE, mm);
+}
+#pragma clang diagnostic pop
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline bool
+__vma_has_anon_rmap_raw(const struct vm_area_struct *vma)
+{
+	return data_race(vma->anon_vma) != NULL;
+}
+#pragma clang diagnostic pop
+#endif
+
 static inline bool vma_has_anon_rmap(const struct vm_area_struct *vma)
 {
 	if (vma_is_attached(vma))
 		vma_assert_stabilised(vma);
 	/* KCSAN gets confused about the optimistic check. Silence it. */
+#ifdef __SAFE_C__
+	__unsafe { return __vma_has_anon_rmap_raw(vma); }
+#else
 	return data_race(vma->anon_vma);
+#endif
 }
 
 static inline void assert_sane_pgoff(struct vm_area_struct *vma, pgoff_t pgoff)
@@ -399,12 +444,7 @@ static inline int vma_iter_store_gfp(struct vma_iterator *vmi,
 
 	__mas_set_range(&vmi->mas, vma->vm_start, vma->vm_end - 1);
 #ifdef __SAFE_C__
-	{
-		void *__single __vma;
-
-		__unsafe { __vma = vma; }
-		mas_store_gfp(&vmi->mas, __vma, gfp);
-	}
+	mas_store_gfp(&vmi->mas, __vma_to_void(vma), gfp);
 #else
 	mas_store_gfp(&vmi->mas, vma, gfp);
 #endif
@@ -420,7 +460,11 @@ static inline int vma_iter_store_gfp(struct vma_iterator *vmi,
  * f_op->mmap() but which might have an underlying file system which implements
  * f_op->mmap_prepare().
  */
-static inline void compat_set_vma_from_desc(struct vm_area_struct *vma,
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void compat_set_vma_from_desc(struct vm_area_struct *vma,
 		struct vm_area_desc *desc)
 {
 	/*
@@ -443,6 +487,9 @@ static inline void compat_set_vma_from_desc(struct vm_area_struct *vma,
 	vma->vm_ops = desc->vm_ops;
 	vma->vm_private_data = desc->private_data;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 int
 do_vmi_align_munmap(struct vma_iterator *vmi, struct vm_area_struct *vma,
@@ -620,10 +667,7 @@ static inline pgprot_t vma_pgprot_modify(pgprot_t oldprot, vma_flags_t vma_flags
 static inline struct vm_area_struct *__safec_nullable vma_prev_limit(struct vma_iterator *vmi,
 						    unsigned long min)
 {
-	struct vm_area_struct *__safec_nullable __ret;
-
-	__unsafe { __ret = (struct vm_area_struct *)mas_prev(&vmi->mas, min); }
-	return __ret;
+	return __vma_from_mas(mas_prev(&vmi->mas, min));
 }
 #else
 static inline struct vm_area_struct *vma_prev_limit(struct vma_iterator *vmi,
@@ -685,19 +729,13 @@ static inline void vma_iter_reset(struct vma_iterator *vmi)
 static inline
 struct vm_area_struct *__safec_nullable vma_iter_prev_range_limit(struct vma_iterator *vmi, unsigned long min)
 {
-	struct vm_area_struct *__safec_nullable __ret;
-
-	__unsafe { __ret = (struct vm_area_struct *)mas_prev_range(&vmi->mas, min); }
-	return __ret;
+	return __vma_from_mas(mas_prev_range(&vmi->mas, min));
 }
 
 static inline
 struct vm_area_struct *__safec_nullable vma_iter_next_range_limit(struct vma_iterator *vmi, unsigned long max)
 {
-	struct vm_area_struct *__safec_nullable __ret;
-
-	__unsafe { __ret = (struct vm_area_struct *)mas_next_range(&vmi->mas, max); }
-	return __ret;
+	return __vma_from_mas(mas_next_range(&vmi->mas, max));
 }
 #else
 static inline
@@ -732,10 +770,7 @@ static inline int vma_iter_prealloc(struct vma_iterator *vmi,
 		struct vm_area_struct *__safec_nullable vma)
 {
 #ifdef __SAFE_C__
-	void *__single __safec_nullable __vma;
-
-	__unsafe { __vma = vma; }
-	return mas_preallocate(&vmi->mas, __vma, GFP_KERNEL);
+	return mas_preallocate(&vmi->mas, __vma_to_void_nullable(vma), GFP_KERNEL);
 #else
 	return mas_preallocate(&vmi->mas, vma, GFP_KERNEL);
 #endif
@@ -749,10 +784,7 @@ static inline void vma_iter_clear(struct vma_iterator *vmi)
 #ifdef __SAFE_C__
 static inline struct vm_area_struct *__safec_nullable vma_iter_load(struct vma_iterator *vmi)
 {
-	struct vm_area_struct *__safec_nullable __ret;
-
-	__unsafe { __ret = (struct vm_area_struct *)mas_walk(&vmi->mas); }
-	return __ret;
+	return __vma_from_mas(mas_walk(&vmi->mas));
 }
 #else
 static inline struct vm_area_struct *vma_iter_load(struct vma_iterator *vmi)
@@ -788,12 +820,7 @@ static inline void vma_iter_store_overwrite(struct vma_iterator *vmi,
 
 	__mas_set_range(&vmi->mas, vma->vm_start, vma->vm_end - 1);
 #ifdef __SAFE_C__
-	{
-		void *__single __vma;
-
-		__unsafe { __vma = vma; }
-		mas_store_prealloc(&vmi->mas, __vma);
-	}
+	mas_store_prealloc(&vmi->mas, __vma_to_void(vma));
 #else
 	mas_store_prealloc(&vmi->mas, vma);
 #endif
@@ -820,10 +847,7 @@ static inline unsigned long vma_iter_end(struct vma_iterator *vmi)
 static inline
 struct vm_area_struct *__safec_nullable vma_iter_prev_range(struct vma_iterator *vmi)
 {
-	struct vm_area_struct *__safec_nullable __ret;
-
-	__unsafe { __ret = (struct vm_area_struct *)mas_prev_range(&vmi->mas, 0); }
-	return __ret;
+	return __vma_from_mas(mas_prev_range(&vmi->mas, 0));
 }
 #else
 static inline
@@ -902,11 +926,17 @@ int relocate_vma_down(struct vm_area_struct *vma, unsigned long shift);
 static inline bool map_deny_write_exec(const vma_flags_t *old,
 				       const vma_flags_t *new)
 {
+#ifdef __SAFE_C__
+	/* If MDWE is disabled, we have nothing to deny. */
+	if (!__vma_current_has_mdwe())
+		return false;
+#else
 	struct mm_struct *mm = current->mm;
 
 	/* If MDWE is disabled, we have nothing to deny. */
 	if (!mm || !mm_flags_test(MMF_HAS_MDWE, mm))
 		return false;
+#endif
 
 	/* If the new VMA is not executable, we have nothing to deny. */
 	if (!vma_flags_test(new, VMA_EXEC_BIT))
@@ -943,6 +973,12 @@ struct vm_area_struct *__install_special_mapping(struct mm_struct *mm,
 		vm_flags_t vm_flags, void *priv,
 		const struct vm_operations_struct *ops);
 
+#ifdef CONFIG_MMU
+int create_init_stack_vma(struct mm_struct *mm,
+			  struct vm_area_struct *_Unchecked *vmap,
+			  unsigned long *top_mem_p);
+#endif
+
 #ifdef __SAFE_C__
 #pragma clang safe_c legacy
 #endif
@@ -965,10 +1001,5 @@ struct vm_area_struct *__safec_nullable vma_iter_next_rewind(struct vma_iterator
 
 	return next;
 }
-
-#ifdef CONFIG_MMU
-int create_init_stack_vma(struct mm_struct *mm, struct vm_area_struct **vmap,
-			  unsigned long *top_mem_p);
-#endif
 
 #endif	/* __MM_VMA_H */

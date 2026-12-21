@@ -139,11 +139,6 @@ static inline void mm_reset_untag_mask(struct mm_struct *mm)
 extern void mm_init_global_asid(struct mm_struct *mm);
 extern void mm_free_global_asid(struct mm_struct *mm);
 
-__unsafe static inline void __safec_mm_init_context_lock(struct mm_struct *mm)
-{
-	mutex_init(&mm->context.lock);
-}
-
 /*
  * Init a new mm.  Used on mm copies, like at fork()
  * and on mm's that are brand-new, like at execve().
@@ -152,7 +147,7 @@ __unsafe static inline void __safec_mm_init_context_lock(struct mm_struct *mm)
 static inline int init_new_context(struct task_struct *tsk,
 				   struct mm_struct *mm)
 {
-	__safec_mm_init_context_lock(mm);
+	__unsafe { mutex_init(&mm->context.lock); }
 
 	mm->context.ctx_id = atomic64_inc_return(&last_mm_ctx_id);
 	atomic64_set(&mm->context.tlb_gen, 0);

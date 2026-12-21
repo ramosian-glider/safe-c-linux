@@ -78,13 +78,15 @@ __unsafe static inline void vdso_init_rng_slot(void)
 #endif
 }
 
-__unsafe static inline void vdso_init_arch_slot(void)
+static inline void vdso_init_arch_slot(void)
 {
 #ifdef CONFIG_ARCH_HAS_VDSO_ARCH_DATA
-	struct vdso_arch_data *__single kdata =
-		page_address((struct page *)vdso_page_at(VDSO_ARCH_PAGES_START));
-	*kdata = vdso_init_arch_data;
-	vdso_k_arch_data = kdata;
+	__unsafe {
+		struct vdso_arch_data *__single kdata =
+			page_address((struct page *)vdso_page_at(VDSO_ARCH_PAGES_START));
+		*kdata = vdso_init_arch_data;
+		vdso_k_arch_data = kdata;
+	}
 #endif
 }
 

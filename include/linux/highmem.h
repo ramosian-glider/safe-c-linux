@@ -34,7 +34,7 @@
  * mapping slot available the function blocks until a slot is released via
  * kunmap().
  */
-static inline void *__safec_sized_by(PAGE_SIZE) kmap(struct page *page);
+static inline void *_Static __safec_sized_by(PAGE_SIZE) kmap(struct page *page);
 
 /**
  * kunmap - Unmap the virtual address mapped by kmap()
@@ -51,7 +51,7 @@ static inline void kunmap(const struct page *page);
  *
  * Returns: The page which is mapped to @addr.
  */
-static inline struct page *kmap_to_page(void *addr);
+static inline struct page *_Static kmap_to_page(void *addr);
 
 /**
  * kmap_flush_unused - Flush all unused kmap mappings in order to
@@ -93,7 +93,7 @@ static inline void kmap_flush_unused(void);
  * disabling migration in order to keep the virtual address stable across
  * preemption. No caller of kmap_local_page() can rely on this side effect.
  */
-static inline void *__safec_sized_by(PAGE_SIZE) kmap_local_page(const struct page *page);
+static inline void *_Static __safec_sized_by(PAGE_SIZE) kmap_local_page(const struct page *page);
 
 /**
  * kmap_local_folio - Map a page in this folio for temporary usage
@@ -129,7 +129,7 @@ static inline void *__safec_sized_by(PAGE_SIZE) kmap_local_page(const struct pag
  * Context: Can be invoked from any context.
  * Return: The virtual address of @offset.
  */
-static inline void *kmap_local_folio(const struct folio *folio, size_t offset);
+static inline void *_Static kmap_local_folio(const struct folio *folio, size_t offset);
 
 /**
  * kmap_atomic - Atomically map a page for temporary usage - Deprecated!
@@ -176,7 +176,7 @@ static inline void *kmap_local_folio(const struct folio *folio, size_t offset);
  * kunmap_atomic(vaddr2);
  * kunmap_atomic(vaddr1);
  */
-static inline void *__safec_sized_by(PAGE_SIZE) kmap_atomic(const struct page *page);
+static inline void *_Static __safec_sized_by(PAGE_SIZE) kmap_atomic(const struct page *page);
 
 /* Highmem related interfaces for management code */
 static inline unsigned long nr_free_highpages(void);
@@ -364,33 +364,92 @@ static inline bool tag_clear_highpages(struct page *page, int numpages,
 void zero_user_segments(struct page *page, unsigned start1, unsigned end1,
 		unsigned start2, unsigned end2);
 #else
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __highmem_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline void *_Static __bidi_indexable
+__highmem_kmap_local_page_span(struct page *page, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(void *, kmap_local_page(page), size);
+}
+
+__unsafe static __always_inline struct page *_Static
+__highmem_page_at(struct page *page, unsigned int i)
+{
+	return __unsafe_forge_single(struct page *,
+		(unsigned long)page + (unsigned long)i * sizeof(struct page));
+}
+
+__unsafe static __always_inline char *_Static __bidi_indexable
+__highmem_kmap_local_chars(struct page *page)
+{
+	return __unsafe_forge_bidi_indexable(char *, kmap_local_page(page), PAGE_SIZE);
+}
+
+__unsafe static __always_inline char *_Static __bidi_indexable
+__highmem_kmap_local_folio_chars(struct folio *folio, size_t offset, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(char *,
+		kmap_local_folio(folio, offset), size);
+}
+
+__unsafe static __always_inline const char *_Static __bidi_indexable
+__highmem_kmap_local_folio_cchars(const struct folio *folio, size_t offset, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(const char *,
+		kmap_local_folio(folio, offset), size);
+}
+
+__unsafe static __always_inline void *__bidi_indexable
+__highmem_forge_void_buf(void *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(void *, p, len);
+}
+
+__unsafe static __always_inline const void *__bidi_indexable
+__highmem_forge_cvoid_buf(const void *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const void *, p, len);
+}
+
+__unsafe static __always_inline char *__bidi_indexable
+__highmem_forge_char_buf(char *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(char *, p, len);
+}
+
+__unsafe static __always_inline const char *__bidi_indexable
+__highmem_forge_cchar_buf(const char *p, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const char *, p, len);
+}
+#pragma clang diagnostic pop
+#endif
+
 static inline void zero_user_segments(struct page *page,
 		unsigned start1, unsigned end1,
 		unsigned start2, unsigned end2)
 {
 #ifdef __SAFE_C__
-	void *kaddr;
+	void *__bidi_indexable kaddr;
 	unsigned int i;
 
-	BUG_ON(end1 > page_size(page) || end2 > page_size(page));
-	__unsafe {
-		kaddr = __unsafe_forge_bidi_indexable(void *, kmap_local_page(page), page_size(page));
-		if (end1 > start1)
-			memset(kaddr + start1, 0, end1 - start1);
+	__highmem_bug_on(end1 > page_size(page) || end2 > page_size(page));
+	kaddr = __highmem_kmap_local_page_span(page, page_size(page));
+	if (end1 > start1)
+		memset(kaddr + start1, 0, end1 - start1);
 
-		if (end2 > start2)
-			memset(kaddr + start2, 0, end2 - start2);
-	}
+	if (end2 > start2)
+		memset(kaddr + start2, 0, end2 - start2);
 
 	kunmap_local(kaddr);
-	for (i = 0; i < compound_nr(page); i++) {
-		struct page *__p;
-		__unsafe {
-			__p = __unsafe_forge_single(struct page *,
-				(unsigned long)page + (unsigned long)i * sizeof(struct page));
-			flush_dcache_page(__p);
-		}
-	}
+	for (i = 0; i < compound_nr(page); i++)
+		flush_dcache_page(__highmem_page_at(page, i));
 #else
 	void *kaddr = kmap_local_page(page);
 	unsigned int i;
@@ -530,13 +589,9 @@ static inline void memcpy_page(struct page *dst_page, size_t dst_off,
 			       size_t len)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable dst;
-	char *__bidi_indexable src;
+	char *__bidi_indexable dst = __highmem_kmap_local_chars(dst_page);
+	char *__bidi_indexable src = __highmem_kmap_local_chars(src_page);
 
-	__unsafe {
-		dst = __unsafe_forge_bidi_indexable(char *, kmap_local_page(dst_page), PAGE_SIZE);
-		src = __unsafe_forge_bidi_indexable(char *, kmap_local_page(src_page), PAGE_SIZE);
-	}
 	VM_BUG_ON(dst_off + len > PAGE_SIZE || src_off + len > PAGE_SIZE);
 	memcpy(dst + dst_off, src + src_off, len);
 	kunmap_local(src);
@@ -560,18 +615,11 @@ static inline void memcpy_folio(struct folio *dst_folio, size_t dst_off,
 
 	do {
 #ifdef __SAFE_C__
-		char *__bidi_indexable dst;
-		const char *__bidi_indexable src;
+		char *__bidi_indexable dst = __highmem_kmap_local_folio_chars(
+			dst_folio, dst_off, folio_size(dst_folio) - dst_off);
+		const char *__bidi_indexable src = __highmem_kmap_local_folio_cchars(
+			src_folio, src_off, folio_size(src_folio) - src_off);
 		size_t chunk = len;
-
-		__unsafe {
-			dst = __unsafe_forge_bidi_indexable(char *,
-				kmap_local_folio(dst_folio, dst_off),
-				folio_size(dst_folio) - dst_off);
-			src = __unsafe_forge_bidi_indexable(const char *,
-				kmap_local_folio(src_folio, src_off),
-				folio_size(src_folio) - src_off);
-		}
 #else
 		char *dst = kmap_local_folio(dst_folio, dst_off);
 		const char *src = kmap_local_folio(src_folio, src_off);
@@ -598,9 +646,7 @@ static inline void memset_page(struct page *page, size_t offset, int val,
 			       size_t len)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable addr;
-
-	__unsafe { addr = __unsafe_forge_bidi_indexable(char *, kmap_local_page(page), PAGE_SIZE); }
+	char *__bidi_indexable addr = __highmem_kmap_local_chars(page);
 #else
 	char *addr = kmap_local_page(page);
 #endif
@@ -614,13 +660,9 @@ static inline void memcpy_from_page(char *to, struct page *page,
 				    size_t offset, size_t len)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable from;
-	void *__bidi_indexable __to;
+	char *__bidi_indexable from = __highmem_kmap_local_chars(page);
+	void *__bidi_indexable __to = __highmem_forge_void_buf(to, len);
 
-	__unsafe {
-		from = __unsafe_forge_bidi_indexable(char *, kmap_local_page(page), PAGE_SIZE);
-		__to = __unsafe_forge_bidi_indexable(void *, to, len);
-	}
 	VM_BUG_ON(offset + len > PAGE_SIZE);
 	memcpy(__to, from + offset, len);
 	kunmap_local(from);
@@ -637,13 +679,9 @@ static inline void memcpy_to_page(struct page *page, size_t offset,
 				  const void *from, size_t len)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable to;
-	const void *__bidi_indexable __from;
+	char *__bidi_indexable to = __highmem_kmap_local_chars(page);
+	const void *__bidi_indexable __from = __highmem_forge_cvoid_buf(from, len);
 
-	__unsafe {
-		to = __unsafe_forge_bidi_indexable(char *, kmap_local_page(page), PAGE_SIZE);
-		__from = __unsafe_forge_bidi_indexable(const void *, from, len);
-	}
 	VM_BUG_ON(offset + len > PAGE_SIZE);
 	memcpy(to + offset, __from, len);
 	flush_dcache_page(page);
@@ -661,9 +699,7 @@ static inline void memcpy_to_page(struct page *page, size_t offset,
 static inline void memzero_page(struct page *page, size_t offset, size_t len)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable addr;
-
-	__unsafe { addr = __unsafe_forge_bidi_indexable(char *, kmap_local_page(page), PAGE_SIZE); }
+	char *__bidi_indexable addr = __highmem_kmap_local_chars(page);
 #else
 	char *addr = kmap_local_page(page);
 #endif
@@ -685,22 +721,15 @@ static inline void memcpy_from_folio(char *to, struct folio *folio,
 		size_t offset, size_t len)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable __to;
-
-	__unsafe { __to = __unsafe_forge_bidi_indexable(char *, to, len); }
+	char *__bidi_indexable __to = __highmem_forge_char_buf(to, len);
 #endif
 	VM_BUG_ON(offset + len > folio_size(folio));
 
 	do {
 #ifdef __SAFE_C__
-		const char *__bidi_indexable from;
+		const char *__bidi_indexable from = __highmem_kmap_local_folio_cchars(
+			folio, offset, folio_size(folio) - offset);
 		size_t chunk = len;
-
-		__unsafe {
-			from = __unsafe_forge_bidi_indexable(const char *,
-				kmap_local_folio(folio, offset),
-				folio_size(folio) - offset);
-		}
 #else
 		const char *from = kmap_local_folio(folio, offset);
 		size_t chunk = len;
@@ -736,22 +765,15 @@ static inline void memcpy_to_folio(struct folio *folio, size_t offset,
 		const char *from, size_t len)
 {
 #ifdef __SAFE_C__
-	const char *__bidi_indexable __from;
-
-	__unsafe { __from = __unsafe_forge_bidi_indexable(const char *, from, len); }
+	const char *__bidi_indexable __from = __highmem_forge_cchar_buf(from, len);
 #endif
 	VM_BUG_ON(offset + len > folio_size(folio));
 
 	do {
 #ifdef __SAFE_C__
-		char *__bidi_indexable to;
+		char *__bidi_indexable to = __highmem_kmap_local_folio_chars(
+			folio, offset, folio_size(folio) - offset);
 		size_t chunk = len;
-
-		__unsafe {
-			to = __unsafe_forge_bidi_indexable(char *,
-				kmap_local_folio(folio, offset),
-				folio_size(folio) - offset);
-		}
 #else
 		char *to = kmap_local_folio(folio, offset);
 		size_t chunk = len;
@@ -792,15 +814,16 @@ static inline void memcpy_to_folio(struct folio *folio, size_t offset,
  *
  * Return: An address which can be passed to kunmap_local().
  */
-static inline __must_check void *folio_zero_tail(struct folio *folio,
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline __must_check void *folio_zero_tail(struct folio *folio,
 		size_t offset, void *kaddr)
 {
 	size_t len = folio_size(folio) - offset;
-#ifdef __SAFE_C__
-	void *__bidi_indexable __kaddr;
-	void *__single __ret;
+	void *__bidi_indexable __kaddr =
+		__unsafe_forge_bidi_indexable(void *, kaddr, len);
 
-	__unsafe { __kaddr = __unsafe_forge_bidi_indexable(void *, kaddr, len); }
 	if (folio_test_partial_kmap(folio)) {
 		size_t max = PAGE_SIZE - offset_in_page(offset);
 
@@ -810,19 +833,22 @@ static inline __must_check void *folio_zero_tail(struct folio *folio,
 			len -= max;
 			offset += max;
 			max = PAGE_SIZE;
-			__unsafe {
-				__kaddr = __unsafe_forge_bidi_indexable(void *,
-					kmap_local_folio(folio, offset), len);
-			}
+			__kaddr = __unsafe_forge_bidi_indexable(void *,
+				kmap_local_folio(folio, offset), len);
 		}
 	}
 
 	memset(__kaddr, 0, len);
 	flush_dcache_folio(folio);
 
-	__unsafe { __ret = __unsafe_forge_single(void *, __kaddr); }
-	return __ret;
+	return __unsafe_forge_single(void *, __kaddr);
+}
+#pragma clang diagnostic pop
 #else
+static inline __must_check void *folio_zero_tail(struct folio *folio,
+		size_t offset, void *kaddr)
+{
+	size_t len = folio_size(folio) - offset;
 	if (folio_test_partial_kmap(folio)) {
 		size_t max = PAGE_SIZE - offset_in_page(offset);
 
@@ -840,8 +866,8 @@ static inline __must_check void *folio_zero_tail(struct folio *folio,
 	flush_dcache_folio(folio);
 
 	return kaddr;
-#endif
 }
+#endif
 
 /**
  * folio_fill_tail - Copy some data to a folio and pad with zeroes.
@@ -859,15 +885,11 @@ static inline void folio_fill_tail(struct folio *folio, size_t offset,
 		const char *from, size_t len)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable to;
-	const char *__bidi_indexable __from;
+	char *__bidi_indexable to = __highmem_kmap_local_folio_chars(
+		folio, offset, folio_size(folio) - offset);
+	const char *__bidi_indexable __from = __highmem_forge_cchar_buf(from, len);
+	void *__single __to_tail;
 
-	__unsafe {
-		to = __unsafe_forge_bidi_indexable(char *,
-			kmap_local_folio(folio, offset),
-			folio_size(folio) - offset);
-		__from = __unsafe_forge_bidi_indexable(const char *, from, len);
-	}
 	VM_BUG_ON(offset + len > folio_size(folio));
 
 	if (folio_test_partial_kmap(folio)) {
@@ -880,23 +902,14 @@ static inline void folio_fill_tail(struct folio *folio, size_t offset,
 			__from += max;
 			offset += max;
 			max = PAGE_SIZE;
-			__unsafe {
-				to = __unsafe_forge_bidi_indexable(char *,
-					kmap_local_folio(folio, offset),
-					folio_size(folio) - offset);
-			}
+			to = __highmem_kmap_local_folio_chars(
+				folio, offset, folio_size(folio) - offset);
 		}
 	}
 
 	memcpy(to, __from, len);
-#ifdef __SAFE_C__
-	{
-		void *__single __to_tail = folio_zero_tail(folio, offset + len, to + len);
-		kunmap_local(__to_tail);
-	}
-#else
-	kunmap_local(folio_zero_tail(folio, offset + len, to + len));
-#endif
+	__to_tail = folio_zero_tail(folio, offset + len, to + len);
+	kunmap_local(__to_tail);
 #else
 	char *to = kmap_local_folio(folio, offset);
 
@@ -939,14 +952,9 @@ static inline size_t memcpy_from_file_folio(char *to, struct folio *folio,
 {
 	size_t offset = offset_in_folio(folio, pos);
 #ifdef __SAFE_C__
-	char *__bidi_indexable from;
+	const char *__bidi_indexable from = __highmem_kmap_local_folio_cchars(
+		folio, offset, folio_size(folio) - offset);
 	void *__bidi_indexable __to;
-
-	__unsafe {
-		from = __unsafe_forge_bidi_indexable(char *,
-			kmap_local_folio(folio, offset),
-			folio_size(folio) - offset);
-	}
 #else
 	char *from = kmap_local_folio(folio, offset);
 #endif
@@ -958,7 +966,7 @@ static inline size_t memcpy_from_file_folio(char *to, struct folio *folio,
 		len = min(len, folio_size(folio) - offset);
 
 #ifdef __SAFE_C__
-	__unsafe { __to = __unsafe_forge_bidi_indexable(void *, to, len); }
+	__to = __highmem_forge_void_buf(to, len);
 	memcpy(__to, from, len);
 #else
 	memcpy(to, from, len);

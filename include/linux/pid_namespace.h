@@ -104,12 +104,12 @@ static inline int pidns_memfd_noexec_scope(struct pid_namespace *__safec_nullabl
 	return 0;
 }
 
-static inline struct pid_namespace *copy_pid_ns(u64 flags,
+__unsafe static inline struct pid_namespace *copy_pid_ns(u64 flags,
 	struct user_namespace *user_ns, struct pid_namespace *ns)
 {
 	if (flags & CLONE_NEWPID) {
 #ifdef __SAFE_C__
-		__unsafe { ns = (struct pid_namespace *)ERR_PTR(-EINVAL); }
+		ns = (struct pid_namespace *)ERR_PTR(-EINVAL);
 #else
 		ns = ERR_PTR(-EINVAL);
 #endif
@@ -121,7 +121,7 @@ static inline void put_pid_ns(struct pid_namespace *ns)
 {
 }
 
-static inline void zap_pid_ns_processes(struct pid_namespace *ns)
+__unsafe static inline void zap_pid_ns_processes(struct pid_namespace *ns)
 {
 	BUG();
 }

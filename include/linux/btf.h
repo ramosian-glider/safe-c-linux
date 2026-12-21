@@ -287,34 +287,17 @@ static inline bool btf_type_is_small_int(const struct btf_type *t)
 }
 
 #ifdef __SAFE_C__
-#define __btf_trailing_single(t, elem_type)				\
-({									\
-	elem_type *__single __ret;					\
-	__unsafe {							\
-		__ret = __unsafe_forge_single(elem_type *,		\
-			(unsigned long)(t) + sizeof(*(t)));		\
-	}								\
-	__ret;								\
-})
-
-#define __btf_trailing_array(t, elem_type)				\
-({									\
-	const struct btf_type *__t = (t);				\
-	elem_type *__bidi_indexable __ret;				\
-	__unsafe {							\
-		__ret = __unsafe_forge_bidi_indexable(elem_type *,	\
-			(unsigned long)__t + sizeof(*__t),		\
-			(size_t)BTF_INFO_VLEN(__t->info) *		\
-			sizeof(elem_type));				\
-	}								\
-	__ret;								\
-})
+__unsafe static __always_inline u32 __safec_btf_int_word(const struct btf_type *t)
+{
+	return *__unsafe_forge_single(const u32 *,
+				      (unsigned long)t + sizeof(*t));
+}
 #endif
 
 static inline u8 btf_int_encoding(const struct btf_type *t)
 {
 #ifdef __SAFE_C__
-	return BTF_INT_ENCODING(*__btf_trailing_single(t, const u32));
+	return BTF_INT_ENCODING(__safec_btf_int_word(t));
 #else
 	return BTF_INT_ENCODING(*(u32 *)(t + 1));
 #endif
@@ -368,26 +351,34 @@ static inline u64 btf_enum64_value(const struct btf_enum64 *e)
 	return ((u64)e->val_hi32 << 32) | e->val_lo32;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline struct btf_loc_param *btf_loc_param(const struct btf_type *t)
+{
+	return __unsafe_forge_single(struct btf_loc_param *,
+				     (unsigned long)t + sizeof(*t));
+}
+
+__unsafe static inline __u32 *__bidi_indexable btf_loc_proto_params(const struct btf_type *t)
+{
+	return __unsafe_forge_bidi_indexable(__u32 *,
+					     (unsigned long)t + sizeof(*t),
+					     (size_t)BTF_INFO_VLEN(t->info) *
+					     sizeof(__u32));
+}
+
+__unsafe static inline struct btf_loc *__bidi_indexable btf_type_loc_secinfo(const struct btf_type *t)
+{
+	return __unsafe_forge_bidi_indexable(struct btf_loc *,
+					     (unsigned long)t + sizeof(*t),
+					     (size_t)BTF_INFO_VLEN(t->info) *
+					     sizeof(struct btf_loc));
+}
+#else
 static inline struct btf_loc_param *btf_loc_param(const struct btf_type *t)
 {
-#ifdef __SAFE_C__
-	return __btf_trailing_single(t, struct btf_loc_param);
-#else
 	return (struct btf_loc_param *)(t + 1);
-#endif
 }
 
-#ifdef __SAFE_C__
-static inline __u32 *__bidi_indexable btf_loc_proto_params(const struct btf_type *t)
-{
-	return __btf_trailing_array(t, __u32);
-}
-
-static inline struct btf_loc *__bidi_indexable btf_type_loc_secinfo(const struct btf_type *t)
-{
-	return __btf_trailing_array(t, struct btf_loc);
-}
-#else
 static inline __u32 *btf_loc_proto_params(const struct btf_type *t)
 {
 	return (__u32 *)(t + 1);
@@ -424,7 +415,7 @@ static inline bool btf_is_ptr(const struct btf_type *t)
 static inline u8 btf_int_offset(const struct btf_type *t)
 {
 #ifdef __SAFE_C__
-	return BTF_INT_OFFSET(*__btf_trailing_single(t, const u32));
+	return BTF_INT_OFFSET(__safec_btf_int_word(t));
 #else
 	return BTF_INT_OFFSET(*(u32 *)(t + 1));
 #endif
@@ -433,7 +424,7 @@ static inline u8 btf_int_offset(const struct btf_type *t)
 static inline __u8 btf_int_bits(const struct btf_type *t)
 {
 #ifdef __SAFE_C__
-	return BTF_INT_BITS(*__btf_trailing_single(t, const __u32));
+	return BTF_INT_BITS(__safec_btf_int_word(t));
 #else
 	return BTF_INT_BITS(*(__u32 *)(t + 1));
 #endif
@@ -534,9 +525,12 @@ static inline u32 __btf_member_bitfield_size(const struct btf_type *struct_type,
 }
 
 #ifdef __SAFE_C__
-static inline struct btf_member *__bidi_indexable btf_members(const struct btf_type *t)
+__unsafe static inline struct btf_member *__bidi_indexable btf_members(const struct btf_type *t)
 {
-	return __btf_trailing_array(t, struct btf_member);
+	return __unsafe_forge_bidi_indexable(struct btf_member *,
+					     (unsigned long)t + sizeof(*t),
+					     (size_t)BTF_INFO_VLEN(t->info) *
+					     sizeof(struct btf_member));
 }
 #else
 static inline struct btf_member *btf_members(const struct btf_type *t)
@@ -560,40 +554,57 @@ static inline u32 btf_member_bitfield_size(const struct btf_type *t, u32 member_
 }
 
 #ifdef __SAFE_C__
-static inline const struct btf_member *__bidi_indexable btf_type_member(const struct btf_type *t)
+__unsafe static inline const struct btf_member *__bidi_indexable btf_type_member(const struct btf_type *t)
 {
-	return __btf_trailing_array(t, const struct btf_member);
+	return __unsafe_forge_bidi_indexable(const struct btf_member *,
+					     (unsigned long)t + sizeof(*t),
+					     (size_t)BTF_INFO_VLEN(t->info) *
+					     sizeof(struct btf_member));
 }
 
-static inline struct btf_array *btf_array(const struct btf_type *t)
+__unsafe static inline struct btf_array *btf_array(const struct btf_type *t)
 {
-	return __btf_trailing_single(t, struct btf_array);
+	return __unsafe_forge_single(struct btf_array *,
+				     (unsigned long)t + sizeof(*t));
 }
 
-static inline struct btf_enum *__bidi_indexable btf_enum(const struct btf_type *t)
+__unsafe static inline struct btf_enum *__bidi_indexable btf_enum(const struct btf_type *t)
 {
-	return __btf_trailing_array(t, struct btf_enum);
+	return __unsafe_forge_bidi_indexable(struct btf_enum *,
+					     (unsigned long)t + sizeof(*t),
+					     (size_t)BTF_INFO_VLEN(t->info) *
+					     sizeof(struct btf_enum));
 }
 
-static inline struct btf_enum64 *__bidi_indexable btf_enum64(const struct btf_type *t)
+__unsafe static inline struct btf_enum64 *__bidi_indexable btf_enum64(const struct btf_type *t)
 {
-	return __btf_trailing_array(t, struct btf_enum64);
+	return __unsafe_forge_bidi_indexable(struct btf_enum64 *,
+					     (unsigned long)t + sizeof(*t),
+					     (size_t)BTF_INFO_VLEN(t->info) *
+					     sizeof(struct btf_enum64));
 }
 
-static inline const struct btf_var_secinfo *__bidi_indexable btf_type_var_secinfo(
+__unsafe static inline const struct btf_var_secinfo *__bidi_indexable btf_type_var_secinfo(
 		const struct btf_type *t)
 {
-	return __btf_trailing_array(t, const struct btf_var_secinfo);
+	return __unsafe_forge_bidi_indexable(const struct btf_var_secinfo *,
+					     (unsigned long)t + sizeof(*t),
+					     (size_t)BTF_INFO_VLEN(t->info) *
+					     sizeof(struct btf_var_secinfo));
 }
 
-static inline struct btf_param *__bidi_indexable btf_params(const struct btf_type *t)
+__unsafe static inline struct btf_param *__bidi_indexable btf_params(const struct btf_type *t)
 {
-	return __btf_trailing_array(t, struct btf_param);
+	return __unsafe_forge_bidi_indexable(struct btf_param *,
+					     (unsigned long)t + sizeof(*t),
+					     (size_t)BTF_INFO_VLEN(t->info) *
+					     sizeof(struct btf_param));
 }
 
-static inline struct btf_decl_tag *btf_decl_tag(const struct btf_type *t)
+__unsafe static inline struct btf_decl_tag *btf_decl_tag(const struct btf_type *t)
 {
-	return __btf_trailing_single(t, struct btf_decl_tag);
+	return __unsafe_forge_single(struct btf_decl_tag *,
+				     (unsigned long)t + sizeof(*t));
 }
 #else
 static inline const struct btf_member *btf_type_member(const struct btf_type *t)
@@ -633,58 +644,66 @@ static inline struct btf_decl_tag *btf_decl_tag(const struct btf_type *t)
 }
 #endif
 
-static inline int btf_id_cmp_func(const void *a, const void *b)
-{
 #ifdef __SAFE_C__
-	__unsafe {
-		const int *__single pa = __unsafe_forge_single(const int *, a);
-		const int *__single pb = __unsafe_forge_single(const int *, b);
-
-		return *pa - *pb;
-	}
-#else
-	const int *pa = a, *pb = b;
+__unsafe static inline int btf_id_cmp_func(const void *a, const void *b)
+{
+	const int *__single pa = __unsafe_forge_single(const int *, a);
+	const int *__single pb = __unsafe_forge_single(const int *, b);
 
 	return *pa - *pb;
-#endif
+}
+
+__unsafe static __always_inline bool
+__safec_btf_id_set_contains(const struct btf_id_set *set, u32 id)
+{
+	const u32 *__bidi_indexable ids =
+		__unsafe_forge_bidi_indexable(const u32 *,
+					      (unsigned long)set +
+					      offsetof(struct btf_id_set, ids),
+					      set->cnt * sizeof(u32));
+
+	return bsearch(&id, ids, set->cnt, sizeof(u32), btf_id_cmp_func) != NULL;
 }
 
 static inline bool btf_id_set_contains(const struct btf_id_set *set, u32 id)
 {
-#ifdef __SAFE_C__
 	if (!set->cnt)
 		return false;
-	__unsafe {
-		const u32 *__bidi_indexable ids =
-			__unsafe_forge_bidi_indexable(const u32 *,
-						      (unsigned long)set +
-						      offsetof(struct btf_id_set, ids),
-						      set->cnt * sizeof(u32));
-
-		return bsearch(&id, ids, set->cnt, sizeof(u32), btf_id_cmp_func) != NULL;
-	}
-#else
-	return bsearch(&id, set->ids, set->cnt, sizeof(u32), btf_id_cmp_func) != NULL;
-#endif
+	return __safec_btf_id_set_contains(set, id);
 }
 
-#ifdef __SAFE_C__
+__unsafe static __always_inline void *__safec_nullable
+__safec_btf_id_set8_contains(const struct btf_id_set8 *set, u32 id)
+{
+	size_t pair_sz = sizeof(struct { u32 id; u32 flags; });
+	const void *__bidi_indexable pairs =
+		__unsafe_forge_bidi_indexable(const void *,
+					      (unsigned long)set +
+					      offsetof(struct btf_id_set8, pairs),
+					      set->cnt * pair_sz);
+
+	return bsearch(&id, pairs, set->cnt, pair_sz, btf_id_cmp_func);
+}
+
 static inline void *__safec_nullable btf_id_set8_contains(const struct btf_id_set8 *set, u32 id)
 {
 	if (!set->cnt)
 		return NULL;
-	__unsafe {
-		size_t pair_sz = sizeof(struct { u32 id; u32 flags; });
-		const void *__bidi_indexable pairs =
-			__unsafe_forge_bidi_indexable(const void *,
-						      (unsigned long)set +
-						      offsetof(struct btf_id_set8, pairs),
-						      set->cnt * pair_sz);
-
-		return bsearch(&id, pairs, set->cnt, pair_sz, btf_id_cmp_func);
-	}
+	return __safec_btf_id_set8_contains(set, id);
 }
 #else
+static inline int btf_id_cmp_func(const void *a, const void *b)
+{
+	const int *pa = a, *pb = b;
+
+	return *pa - *pb;
+}
+
+static inline bool btf_id_set_contains(const struct btf_id_set *set, u32 id)
+{
+	return bsearch(&id, set->ids, set->cnt, sizeof(u32), btf_id_cmp_func) != NULL;
+}
+
 static inline void *btf_id_set8_contains(const struct btf_id_set8 *set, u32 id)
 {
 	return bsearch(&id, set->pairs, set->cnt, sizeof(set->pairs[0]), btf_id_cmp_func);

@@ -444,12 +444,12 @@ int pt_regs_offset(struct pt_regs *regs, int regno)
 	return -EDOM;
 }
 
-__unsafe static inline void __safec_warn_invalid_reg_type(enum reg_type type)
+static inline void __safec_warn_invalid_reg_type(enum reg_type type)
 {
 	pr_err_ratelimited("invalid register type: %d\n", type);
 }
 
-__unsafe static inline void __safec_warn_invalid_reg(void)
+static inline void __safec_warn_invalid_reg(void)
 {
 	WARN_ONCE(1, "decoded an instruction with an invalid register");
 }

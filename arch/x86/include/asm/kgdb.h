@@ -78,11 +78,9 @@ enum regnames {
 #define NUMREGBYTES		((17 * 8) + (5 * 4))
 #endif /* ! CONFIG_X86_32 */
 
-static inline void arch_kgdb_breakpoint(void)
+__unsafe static inline void arch_kgdb_breakpoint(void)
 {
-	__unsafe {
-		asm("   int $3");
-	}
+	asm("   int $3");
 }
 #define BREAK_INSTR_SIZE	1
 #define CACHE_FLUSH_IS_SAFE	1

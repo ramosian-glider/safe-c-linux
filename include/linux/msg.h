@@ -10,8 +10,8 @@ struct msg_msg {
 	struct list_head m_list;
 	long m_type;
 	size_t m_ts;		/* message text size */
-	struct msg_msgseg *next;
-	void *security;
+	struct msg_msgseg *_Unchecked next;
+	void *_Unchecked security;
 	/* the actual message follows immediately */
 };
 

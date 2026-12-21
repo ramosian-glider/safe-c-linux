@@ -464,7 +464,9 @@ static void early_console_register(struct console *con, int keep_early)
 		con->flags &= ~CON_BOOT;
 	else
 		con->flags |= CON_BOOT;
-	early_console = con;
+	__unsafe {
+		early_console = con;
+	}
 	register_console(con);
 }
 
@@ -476,8 +478,10 @@ static int __init setup_early_printk(char *raw_buf)
 	if (!raw_buf)
 		return 0;
 
-	if (early_console)
-		return 0;
+	__unsafe {
+		if (early_console)
+			return 0;
+	}
 
 	buf = early_as_cstr(raw_buf);
 	keep = (strstr(buf, "keep") != NULL);

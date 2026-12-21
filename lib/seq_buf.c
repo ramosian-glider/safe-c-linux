@@ -23,17 +23,107 @@
 #include <linux/seq_buf.h>
 
 #ifdef __SAFE_C__
-static __always_inline char *__bidi_indexable seq_buf_ptr(struct seq_buf *s)
+__unsafe static __always_inline char *__bidi_indexable seq_buf_ptr(struct seq_buf *s)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(char *, s->buffer, s->size);
+	return __unsafe_forge_bidi_indexable(char *, s->buffer, s->size);
+}
+
+__unsafe static __always_inline unsigned int __safec_seq_buf_used(struct seq_buf *s)
+{
+	return seq_buf_used(s);
+}
+
+__unsafe static __always_inline void __safec_seq_buf_set_overflow(struct seq_buf *s)
+{
+	seq_buf_set_overflow(s);
+}
+
+__unsafe static __always_inline void __safec_seq_buf_commit(struct seq_buf *s, int cnt)
+{
+	seq_buf_commit(s, cnt);
+}
+
+__unsafe static __always_inline bool __safec_seq_buf_has_overflowed(struct seq_buf *s)
+{
+	return seq_buf_has_overflowed(s);
+}
+
+__unsafe static __always_inline const char *__null_terminated
+__safec_seq_buf_str(struct seq_buf *s)
+{
+	return seq_buf_str(s);
+}
+
+__unsafe static __always_inline int
+__safec_seq_buf_print_seq(struct seq_file *m, struct seq_buf *s, unsigned int len)
+{
+	return seq_write(m, s->buffer, len);
+}
+
+__unsafe static __always_inline int
+__safec_seq_vsnprintf(struct seq_buf *s, const char *fmt, va_list args)
+{
+	return vsnprintf(seq_buf_ptr(s) + s->len, s->size - s->len, fmt, args);
+}
+
+static __always_inline int __safec_str_ptrdiff(const char *a, const char *b)
+{
+	return (unsigned long)a - (unsigned long)b;
+}
+
+__unsafe static __always_inline void
+__safec_seq_buf_memcpy_str(struct seq_buf *s, const char *str, size_t len)
+{
+	memcpy(seq_buf_ptr(s) + s->len,
+	       __unsafe_forge_bidi_indexable(const char *, str, len), len);
+}
+
+__unsafe static __always_inline void
+__safec_seq_buf_memcpy_raw(struct seq_buf *s, const void *mem, size_t len)
+{
+	memcpy(seq_buf_ptr(s) + s->len,
+	       __unsafe_forge_bidi_indexable(const void *, mem, len), len);
+}
+
+__unsafe static __always_inline const unsigned char *__bidi_indexable
+__safec_seq_hex_bytes(const void *mem, unsigned int len)
+{
+	return __unsafe_forge_bidi_indexable(const unsigned char *, mem, len);
+}
+
+__unsafe static __always_inline char *__bidi_indexable __safec_nullable
+__safec_seq_buf_get_buf(struct seq_buf *s, size_t *sizep)
+{
+	char *buf;
+
+	*sizep = seq_buf_get_buf(s, &buf);
+	return buf ? __unsafe_forge_bidi_indexable(char *, buf, *sizep) : NULL;
+}
+
+__unsafe static __always_inline int
+__safec_seq_mangle_path_len(char *__bidi_indexable buf, const struct path *path,
+			    size_t size, const char *esc)
+{
+	char *__single p = d_path(path, buf, size);
+
+	if (!IS_ERR(p)) {
+		char *__single end = seq_mangle_path(buf,
+			__unsafe_forge_null_terminated(const char *, p), esc);
+		if (end)
+			return (unsigned long)end - (unsigned long)buf;
 	}
+	return -1;
 }
 #else
 static __always_inline char *seq_buf_ptr(struct seq_buf *s)
 {
 	return s->buffer;
 }
+#define __safec_seq_buf_used(s)			seq_buf_used(s)
+#define __safec_seq_buf_set_overflow(s)		seq_buf_set_overflow(s)
+#define __safec_seq_buf_commit(s, cnt)		seq_buf_commit((s), (cnt))
+#define __safec_seq_buf_has_overflowed(s)	seq_buf_has_overflowed(s)
+#define __safec_seq_buf_str(s)			seq_buf_str(s)
 #endif
 #include <linux/seq_file.h>
 #include <linux/sprintf.h>
@@ -63,9 +153,13 @@ static bool seq_buf_can_fit(struct seq_buf *s, size_t len)
  */
 int seq_buf_print_seq(struct seq_file *m, struct seq_buf *s)
 {
-	unsigned int len = seq_buf_used(s);
+	unsigned int len = __safec_seq_buf_used(s);
 
+#ifdef __SAFE_C__
+	return __safec_seq_buf_print_seq(m, s, len);
+#else
 	return seq_write(m, s->buffer, len);
+#endif
 }
 
 /**
@@ -85,7 +179,11 @@ int seq_buf_vprintf(struct seq_buf *s, const char *fmt, va_list args)
 	WARN_ON(s->size == 0);
 
 	if (s->len < s->size) {
+#ifdef __SAFE_C__
+		len = __safec_seq_vsnprintf(s, fmt, args);
+#else
 		len = vsnprintf(seq_buf_ptr(s) + s->len, s->size - s->len, fmt, args);
+#endif
 		if (s->len + len < s->size) {
 			s->len += len;
 			return 0;
@@ -93,7 +191,7 @@ int seq_buf_vprintf(struct seq_buf *s, const char *fmt, va_list args)
 		/* vsnprintf() wrote as much as fits, so none of it is stale */
 		s->len = s->size;
 	}
-	seq_buf_set_overflow(s);
+	__safec_seq_buf_set_overflow(s);
 	return -1;
 }
 
@@ -106,6 +204,9 @@ int seq_buf_vprintf(struct seq_buf *s, const char *fmt, va_list args)
  *
  * Returns: zero on success, -1 on overflow.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int seq_buf_printf(struct seq_buf *s, const char *fmt, ...)
 {
 	va_list ap;
@@ -140,7 +241,7 @@ void seq_buf_do_printk(struct seq_buf *s, const char *lvl)
 	if (s->size == 0 || s->len == 0)
 		return;
 
-	start = seq_buf_str(s);
+	start = __safec_seq_buf_str(s);
 	while ((lf = strchr(start, '\n'))) {
 		const char *__null_terminated next;
 		int len;
@@ -149,9 +250,7 @@ void seq_buf_do_printk(struct seq_buf *s, const char *lvl)
 			break;
 		next = lf + 1;
 #ifdef __SAFE_C__
-		__unsafe {
-			len = (unsigned long)lf - (unsigned long)start + 1;
-		}
+		len = __safec_str_ptrdiff(lf, start) + 1;
 #else
 		len = lf - start + 1;
 #endif
@@ -199,7 +298,7 @@ int seq_buf_bprintf(struct seq_buf *s, const char *fmt, const u32 *binary)
 		/* bstr_printf() wrote as much as fits, so none of it is stale */
 		s->len = s->size;
 	}
-	seq_buf_set_overflow(s);
+	__safec_seq_buf_set_overflow(s);
 	return -1;
 }
 #endif /* CONFIG_BINARY_PRINTF */
@@ -225,11 +324,11 @@ int seq_buf_puts(struct seq_buf *s, const char *str)
 	len += 1;
 
 	if (seq_buf_can_fit(s, len)) {
-		__unsafe {
-			memcpy(seq_buf_ptr(s) + s->len,
-			       __unsafe_forge_bidi_indexable(const char *, str, len),
-			       len);
-		}
+#ifdef __SAFE_C__
+		__safec_seq_buf_memcpy_str(s, str, len);
+#else
+		memcpy(seq_buf_ptr(s) + s->len, str, len);
+#endif
 		/* Don't count the trailing null byte against the capacity */
 		s->len += len - 1;
 		return 0;
@@ -239,7 +338,7 @@ int seq_buf_puts(struct seq_buf *s, const char *str)
 		strscpy(seq_buf_ptr(s) + s->len, str, s->size - s->len);
 		s->len = s->size;
 	}
-	seq_buf_set_overflow(s);
+	__safec_seq_buf_set_overflow(s);
 	return -1;
 }
 EXPORT_SYMBOL_GPL(seq_buf_puts);
@@ -261,7 +360,7 @@ int seq_buf_putc(struct seq_buf *s, unsigned char c)
 		seq_buf_ptr(s)[s->len++] = c;
 		return 0;
 	}
-	seq_buf_set_overflow(s);
+	__safec_seq_buf_set_overflow(s);
 	return -1;
 }
 EXPORT_SYMBOL_GPL(seq_buf_putc);
@@ -283,32 +382,24 @@ int seq_buf_putmem(struct seq_buf *s, const void *mem, unsigned int len)
 	WARN_ON(s->size == 0);
 
 	if (seq_buf_can_fit(s, len)) {
-		__unsafe {
-			memcpy(seq_buf_ptr(s) + s->len,
-			       __unsafe_forge_bidi_indexable(const void *, mem,
-							     len),
-			       len);
-		}
+#ifdef __SAFE_C__
+		__safec_seq_buf_memcpy_raw(s, mem, len);
+#else
+		memcpy(seq_buf_ptr(s) + s->len, mem, len);
+#endif
 		s->len += len;
 		return 0;
 	}
 	/* Copy what fits, so the buffer never holds stale bytes */
 	if (s->len < s->size) {
 #ifdef __SAFE_C__
-		size_t avail = s->size - s->len;
-
-		__unsafe {
-			memcpy(seq_buf_ptr(s) + s->len,
-			       __unsafe_forge_bidi_indexable(const void *, mem,
-							     avail),
-			       avail);
-		}
+		__safec_seq_buf_memcpy_raw(s, mem, s->size - s->len);
 #else
 		memcpy(seq_buf_ptr(s) + s->len, mem, s->size - s->len);
 #endif
 		s->len = s->size;
 	}
-	seq_buf_set_overflow(s);
+	__safec_seq_buf_set_overflow(s);
 	return -1;
 }
 EXPORT_SYMBOL_GPL(seq_buf_putmem);
@@ -333,12 +424,7 @@ int seq_buf_putmem_hex(struct seq_buf *s, const void *mem,
 {
 	unsigned char hex[HEX_CHARS];
 #ifdef __SAFE_C__
-	const unsigned char *__bidi_indexable data;
-
-	__unsafe {
-		data = __unsafe_forge_bidi_indexable(const unsigned char *,
-						     mem, len);
-	}
+	const unsigned char *__bidi_indexable data = __safec_seq_hex_bytes(mem, len);
 #else
 	const unsigned char *data = mem;
 #endif
@@ -366,7 +452,7 @@ int seq_buf_putmem_hex(struct seq_buf *s, const void *mem,
 		hex[j++] = ' ';
 
 		seq_buf_putmem(s, hex, j);
-		if (seq_buf_has_overflowed(s))
+		if (__safec_seq_buf_has_overflowed(s))
 			return -1;
 
 		len -= start_len;
@@ -388,26 +474,21 @@ EXPORT_SYMBOL_GPL(seq_buf_putmem_hex);
  */
 int seq_buf_path(struct seq_buf *s, const struct path *path, const char *esc)
 {
-	char *__bidi_indexable __safec_nullable buf;
+#ifdef __SAFE_C__
+	size_t size;
+	char *__bidi_indexable __safec_nullable buf =
+		__safec_seq_buf_get_buf(s, &size);
+#else
+	char *buf;
 	size_t size = seq_buf_get_buf(s, &buf);
+#endif
 	int res = -1;
 
 	WARN_ON(s->size == 0);
 
 	if (buf && size) {
 #ifdef __SAFE_C__
-		char *__single p = d_path(path, buf, size);
-		if (!IS_ERR(p)) {
-			char *__single end;
-
-			__unsafe {
-				end = seq_mangle_path(buf,
-					__unsafe_forge_null_terminated(const char *, p),
-					esc);
-				if (end)
-					res = (unsigned long)end - (unsigned long)buf;
-			}
-		}
+		res = __safec_seq_mangle_path_len(buf, path, size, esc);
 #else
 		char *p = d_path(path, buf, size);
 		if (!IS_ERR(p)) {
@@ -417,7 +498,7 @@ int seq_buf_path(struct seq_buf *s, const struct path *path, const char *esc)
 		}
 #endif
 	}
-	seq_buf_commit(s, res);
+	__safec_seq_buf_commit(s, res);
 
 	return res;
 }
@@ -453,7 +534,7 @@ int seq_buf_to_user(struct seq_buf *s, char __user *ubuf, size_t start, int cnt)
 	if (!cnt)
 		return 0;
 
-	len = seq_buf_used(s);
+	len = __safec_seq_buf_used(s);
 
 	if (len <= start)
 		return -EBUSY;
@@ -467,6 +548,31 @@ int seq_buf_to_user(struct seq_buf *s, char __user *ubuf, size_t start, int cnt)
 
 	return cnt - ret;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline const char *__null_terminated
+__safec_hex_line_cstr(const unsigned char *__bidi_indexable linebuf)
+{
+	return __unsafe_forge_null_terminated(const char *, linebuf);
+}
+
+static __always_inline int
+__safec_seq_buf_hex_line(struct seq_buf *s, const char *prefix_str,
+			 int prefix_type, const u8 *__bidi_indexable ptr,
+			 int i, const char *__null_terminated cstr)
+{
+	switch (prefix_type) {
+	case DUMP_PREFIX_ADDRESS:
+		return seq_buf_printf(s, "%s%p: %s\n",
+				      prefix_str, ptr + i, cstr);
+	case DUMP_PREFIX_OFFSET:
+		return seq_buf_printf(s, "%s%.8x: %s\n",
+				      prefix_str, i, cstr);
+	default:
+		return seq_buf_printf(s, "%s%s\n", prefix_str, cstr);
+	}
+}
+#endif
 
 /**
  * seq_buf_hex_dump - print formatted hex dump into the sequence buffer
@@ -498,11 +604,7 @@ int seq_buf_hex_dump(struct seq_buf *s, const char *prefix_str, int prefix_type,
 		     const void *buf, size_t len, bool ascii)
 {
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable ptr;
-
-	__unsafe {
-		ptr = __unsafe_forge_bidi_indexable(const u8 *, buf, len);
-	}
+	const u8 *__bidi_indexable ptr = __safec_seq_hex_bytes(buf, len);
 #else
 	const u8 *ptr = buf;
 #endif
@@ -520,6 +622,11 @@ int seq_buf_hex_dump(struct seq_buf *s, const char *prefix_str, int prefix_type,
 		hex_dump_to_buffer(ptr + i, linelen, rowsize, groupsize,
 				   linebuf, sizeof(linebuf), ascii);
 
+#ifdef __SAFE_C__
+		ret = __safec_seq_buf_hex_line(s, prefix_str, prefix_type,
+					       ptr, i,
+					       __safec_hex_line_cstr(linebuf));
+#else
 		switch (prefix_type) {
 		case DUMP_PREFIX_ADDRESS:
 			ret = seq_buf_printf(s, "%s%p: %s\n",
@@ -533,6 +640,7 @@ int seq_buf_hex_dump(struct seq_buf *s, const char *prefix_str, int prefix_type,
 			ret = seq_buf_printf(s, "%s%s\n", prefix_str, linebuf);
 			break;
 		}
+#endif
 		if (ret)
 			return ret;
 	}

@@ -41,11 +41,6 @@ void __weak arch_do_signal_or_restart(struct pt_regs *regs) { }
 #endif
 #define TIF_SLICE_EXT_DENY	(EXIT_TO_USER_MODE_WORK & ~TIF_SLICE_EXT_SCHED)
 
-__unsafe static __always_inline unsigned long __safec_read_thread_flags(void)
-{
-	return read_thread_flags();
-}
-
 __unsafe static __always_inline void __safec_klp_update_patch_state(void)
 {
 	klp_update_patch_state(current);

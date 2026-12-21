@@ -16,9 +16,85 @@
 #include <linux/sched.h>
 #include "internal.h"
 
-static bool range_contains_unmapped(unsigned long start, unsigned long end)
+#ifdef __SAFE_C__
+static __always_inline void
+__mseal_vma_iter_init(struct vma_iterator *vmi, struct mm_struct *mm,
+		      unsigned long addr)
 {
-	VMA_ITERATOR(vmi, __safec_current_mm(), start);
+	__unsafe {
+		vmi->mas.tree = &mm->mm_mt;
+		vmi->mas.index = addr;
+		vmi->mas.node = NULL;
+		vmi->mas.status = ma_start;
+	}
+}
+
+__unsafe static __always_inline bool __mseal_current_has_mmap_page_zero(void)
+{
+	return !!(current->personality & MMAP_PAGE_ZERO);
+}
+
+__unsafe static __always_inline void __mseal_warn_seal_zero(int err)
+{
+	pr_warn_ratelimited("pid=%d, couldn't seal address 0, ret=%d.\n",
+			    task_pid_nr(current), err);
+}
+
+static __always_inline struct vm_area_struct *__safec_nullable
+__mseal_get_prev(struct vm_area_struct *_Unchecked __safec_nullable *pprev)
+{
+	struct vm_area_struct *__safec_nullable p;
+
+	__unsafe { p = *pprev; }
+	return p;
+}
+
+static __always_inline void
+__mseal_set_prev(struct vm_area_struct *_Unchecked __safec_nullable *pprev,
+		 struct vm_area_struct *__safec_nullable vma)
+{
+	__unsafe { *pprev = vma; }
+}
+
+__unsafe static __always_inline bool
+__mseal_is_err_vma(const struct vm_area_struct *vma)
+{
+	return IS_ERR(vma);
+}
+
+__unsafe static __always_inline long
+__mseal_ptr_err_vma(const struct vm_area_struct *vma)
+{
+	return PTR_ERR(vma);
+}
+
+static __always_inline struct vm_area_struct *
+__mseal_vma_modify_flags(struct vm_area_struct *vma,
+			 struct vma_iterator *_Unchecked vmi,
+			 struct vm_area_struct *__safec_nullable prev,
+			 unsigned long start, unsigned long end,
+			 vma_flags_t *new_vma_flags)
+{
+	struct vm_area_struct *res;
+
+	__unsafe {
+		res = vma_modify_flags(vmi, prev, vma, start, end,
+				       new_vma_flags);
+	}
+	return res;
+}
+#endif
+
+static bool range_contains_unmapped(struct mm_struct *mm,
+				    unsigned long start, unsigned long end)
+{
+#ifdef __SAFE_C__
+	struct vma_iterator vmi;
+
+	__mseal_vma_iter_init(&vmi, mm, start);
+#else
+	VMA_ITERATOR(vmi, mm, start);
+#endif
 	unsigned long prev_end = start;
 	struct vm_area_struct *vma;
 
@@ -32,18 +108,36 @@ static bool range_contains_unmapped(unsigned long start, unsigned long end)
 	return prev_end < end;
 }
 
-static int __mseal_range(unsigned long start, unsigned long end)
+static int __mseal_range(struct mm_struct *mm,
+			 unsigned long start, unsigned long end)
 {
-	VMA_ITERATOR(vmi, __safec_current_mm(), start);
+#ifdef __SAFE_C__
+	struct vma_iterator vmi;
+	struct vm_area_struct *vma;
+	struct vm_area_struct *__single _Unchecked __safec_nullable prev = NULL;
+
+	__mseal_vma_iter_init(&vmi, mm, start);
+#else
+	VMA_ITERATOR(vmi, mm, start);
 	struct vm_area_struct *vma, *prev;
+#endif
 
 	/* We know there are no gaps so this will be non-NULL. */
 	vma = vma_iter_load(&vmi);
 	if (unlikely(!vma))
 		return -ENOMEM;
+#ifdef __SAFE_C__
+	if (start > vma->vm_start) {
+		__mseal_set_prev(&prev, vma);
+		(void)vma_prev(&vmi);
+	} else {
+		__mseal_set_prev(&prev, vma_prev(&vmi));
+	}
+#else
 	prev = vma_prev(&vmi);
 	if (start > vma->vm_start)
 		prev = vma;
+#endif
 
 	for_each_vma_range(vmi, vma, end) {
 		const unsigned long curr_start = max(vma->vm_start, start);
@@ -54,34 +148,64 @@ static int __mseal_range(unsigned long start, unsigned long end)
 
 			vma_flags_set(&vma_flags, VMA_SEALED_BIT);
 
+#ifdef __SAFE_C__
+			vma = __mseal_vma_modify_flags(vma, &vmi,
+					       __mseal_get_prev(&prev),
+					       curr_start, curr_end,
+					       &vma_flags);
+			if (__mseal_is_err_vma(vma))
+				return __mseal_ptr_err_vma(vma);
+#else
 			vma = vma_modify_flags(&vmi, prev, vma, curr_start,
 					       curr_end, &vma_flags);
 			if (IS_ERR(vma))
 				return PTR_ERR(vma);
+#endif
 			vma_start_write(vma);
 			vma_set_flags(vma, VMA_SEALED_BIT);
 		}
 
+#ifdef __SAFE_C__
+		__mseal_set_prev(&prev, vma);
+#else
 		prev = vma;
+#endif
 	}
 
 	return 0;
 }
 
-static int mseal_range(unsigned long start, unsigned long end)
+static int mseal_range_mm(struct mm_struct *mm,
+			  unsigned long start, unsigned long end)
 {
-	struct mm_struct *mm = __safec_current_mm();
 	int err;
 
 	err = mmap_write_lock_killable(mm);
 	if (err)
 		return err;
-	if (range_contains_unmapped(start, end))
+	if (range_contains_unmapped(mm, start, end))
 		err = -ENOMEM;
 	else
-		err = __mseal_range(start, end);
+		err = __mseal_range(mm, start, end);
 	mmap_write_unlock(mm);
 	return err;
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__mseal_enter(unsigned long start, unsigned long end)
+{
+	return mseal_range_mm(__safec_current_mm(), start, end);
+}
+#endif
+
+static int mseal_range(unsigned long start, unsigned long end)
+{
+#ifdef __SAFE_C__
+	return __mseal_enter(start, end);
+#else
+	return mseal_range_mm(__safec_current_mm(), start, end);
+#endif
 }
 
 /**
@@ -92,15 +216,21 @@ void mseal_mmap_page_zero(void)
 {
 	int err;
 
+#ifdef __SAFE_C__
+	if (WARN_ON_ONCE(!__mseal_current_has_mmap_page_zero()))
+#else
 	if (WARN_ON_ONCE(!(current->personality & MMAP_PAGE_ZERO)))
+#endif
 		return;
 
 	err = mseal_range(0, PAGE_SIZE);
 	if (err) {
-		__unsafe {
-			pr_warn_ratelimited("pid=%d, couldn't seal address 0, ret=%d.\n",
-					    task_pid_nr(current), err);
-		}
+#ifdef __SAFE_C__
+		__mseal_warn_seal_zero(err);
+#else
+		pr_warn_ratelimited("pid=%d, couldn't seal address 0, ret=%d.\n",
+				    task_pid_nr(current), err);
+#endif
 	}
 }
 

@@ -393,9 +393,9 @@ __unsafe static __always_inline void __safec_zero_unwind_info(struct unwind_task
 	memset(info, 0, sizeof(*info));
 }
 
-__unsafe static __always_inline void __safec_free_unwind_cache(struct unwind_task_info *info)
+static __always_inline void __safec_free_unwind_cache(struct unwind_task_info *info)
 {
-	kfree(info->cache);
+	__unsafe { kfree(info->cache); }
 }
 
 __unsafe static __always_inline void __safec_task_unwind_cancel(struct task_struct *task)

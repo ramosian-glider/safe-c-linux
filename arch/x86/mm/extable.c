@@ -13,6 +13,69 @@
 #include <asm/insn-eval.h>
 #include <asm/sgx.h>
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline unsigned long *
+__safec_pt_regs_nr(struct pt_regs *regs, int reg_offset)
+{
+	return __unsafe_forge_single(unsigned long *,
+				     (unsigned long)regs + reg_offset);
+}
+
+__unsafe static __always_inline int
+__safec_insn_decode_ip(struct insn *insn, unsigned long ip, int len)
+{
+	return insn_decode(insn, __unsafe_forge_single(void *, ip), len,
+			   INSN_MODE_KERN);
+}
+
+__unsafe static __always_inline unsigned long
+__safec_read_zeropad_ulong(unsigned long addr)
+{
+	return *__unsafe_forge_single(unsigned long *, addr);
+}
+
+__unsafe static __always_inline void
+__safec_warn_bad_fpu(const struct pt_regs *regs)
+{
+	WARN_ONCE(1, "Bad FPU state detected at %pB, reinitializing FPU registers.",
+		  (void *)instruction_pointer(regs));
+}
+
+__unsafe static __always_inline void
+__safec_warn_msr(const struct pt_regs *regs, bool wrmsr)
+{
+	if (wrmsr) {
+		pr_warn("unchecked MSR access error: WRMSR to 0x%x (tried to write 0x%08x%08x) at rIP: 0x%lx (%pS)\n",
+			(unsigned int)regs->cx, (unsigned int)regs->dx,
+			(unsigned int)regs->ax, regs->ip, (void *)regs->ip);
+	} else {
+		pr_warn("unchecked MSR access error: RDMSR from 0x%x at rIP: 0x%lx (%pS)\n",
+			(unsigned int)regs->cx, regs->ip, (void *)regs->ip);
+	}
+}
+
+__unsafe static __always_inline void __safec_clear_fs(void)
+{
+	if (cpu_feature_enabled(X86_BUG_NULL_SEG))
+		asm volatile ("mov %0, %%fs" : : "rm" (__USER_DS));
+	asm volatile ("mov %0, %%fs" : : "rm" (0));
+}
+
+__unsafe static __always_inline const struct exception_table_entry *_Static __safec_nullable
+__safec_search_exception_tables(unsigned long ip)
+{
+	return search_exception_tables(ip);
+}
+
+__unsafe static __always_inline void __noreturn __safec_bug(void)
+{
+	BUG();
+}
+#pragma clang diagnostic pop
+#endif
+
 static inline unsigned long *pt_regs_nr(struct pt_regs *regs, int nr)
 {
 	int reg_offset = pt_regs_offset(regs, nr);
@@ -21,10 +84,11 @@ static inline unsigned long *pt_regs_nr(struct pt_regs *regs, int nr)
 	if (WARN_ON_ONCE(reg_offset < 0))
 		return &__dummy;
 
-	__unsafe {
-		return __unsafe_forge_single(unsigned long *,
-					     (unsigned long)regs + reg_offset);
-	}
+#ifdef __SAFE_C__
+	return __safec_pt_regs_nr(regs, reg_offset);
+#else
+	return (unsigned long *)((unsigned long)regs + reg_offset);
+#endif
 }
 
 static inline unsigned long
@@ -72,16 +136,8 @@ static bool ex_handler_zeropad(const struct exception_table_entry *e,
 		return false;
 
 #ifdef __SAFE_C__
-	{
-		int rc;
-
-		__unsafe {
-			rc = insn_decode(&insn, __unsafe_forge_single(void *, regs->ip),
-					 len, INSN_MODE_KERN);
-		}
-		if (rc)
-			return false;
-	}
+	if (__safec_insn_decode_ip(&insn, regs->ip, len))
+		return false;
 #else
 	if (insn_decode(&insn, (void *) regs->ip, len, INSN_MODE_KERN))
 		return false;
@@ -107,9 +163,11 @@ static bool ex_handler_zeropad(const struct exception_table_entry *e,
 	if (!reg)
 		return false;
 
-	__unsafe {
-		*reg = *__unsafe_forge_single(unsigned long *, addr) >> (offset * 8);
-	}
+#ifdef __SAFE_C__
+	*reg = __safec_read_zeropad_ulong(addr) >> (offset * 8);
+#else
+	*reg = *(unsigned long *)addr >> (offset * 8);
+#endif
 	return ex_handler_default(e, regs);
 }
 
@@ -140,8 +198,12 @@ static bool ex_handler_sgx(const struct exception_table_entry *fixup,
 static bool ex_handler_fprestore(const struct exception_table_entry *fixup,
 				 struct pt_regs *regs)
 {
+#ifdef __SAFE_C__
+	__safec_warn_bad_fpu(regs);
+#else
 	WARN_ONCE(1, "Bad FPU state detected at %pB, reinitializing FPU registers.",
 		  (void *)instruction_pointer(regs));
+#endif
 
 	fpu_reset_from_exception_fixup();
 
@@ -185,15 +247,23 @@ static bool ex_handler_msr(const struct exception_table_entry *fixup,
 			   struct pt_regs *regs, bool wrmsr, bool safe, int reg)
 {
 	if (__ONCE_LITE_IF(!safe && wrmsr)) {
+#ifdef __SAFE_C__
+		__safec_warn_msr(regs, true);
+#else
 		pr_warn("unchecked MSR access error: WRMSR to 0x%x (tried to write 0x%08x%08x) at rIP: 0x%lx (%pS)\n",
 			(unsigned int)regs->cx, (unsigned int)regs->dx,
 			(unsigned int)regs->ax,  regs->ip, (void *)regs->ip);
+#endif
 		show_stack_regs(regs);
 	}
 
 	if (__ONCE_LITE_IF(!safe && !wrmsr)) {
+#ifdef __SAFE_C__
+		__safec_warn_msr(regs, false);
+#else
 		pr_warn("unchecked MSR access error: RDMSR from 0x%x at rIP: 0x%lx (%pS)\n",
 			(unsigned int)regs->cx, regs->ip, (void *)regs->ip);
+#endif
 		show_stack_regs(regs);
 	}
 
@@ -212,11 +282,13 @@ static bool ex_handler_msr(const struct exception_table_entry *fixup,
 static bool ex_handler_clear_fs(const struct exception_table_entry *fixup,
 				struct pt_regs *regs)
 {
-	__unsafe {
-		if (cpu_feature_enabled(X86_BUG_NULL_SEG))
-			asm volatile ("mov %0, %%fs" : : "rm" (__USER_DS));
-		asm volatile ("mov %0, %%fs" : : "rm" (0));
-	}
+#ifdef __SAFE_C__
+	__safec_clear_fs();
+#else
+	if (cpu_feature_enabled(X86_BUG_NULL_SEG))
+		asm volatile ("mov %0, %%fs" : : "rm" (__USER_DS));
+	asm volatile ("mov %0, %%fs" : : "rm" (0));
+#endif
 	return ex_handler_default(fixup, regs);
 }
 
@@ -311,7 +383,11 @@ static bool ex_handler_eretu(const struct exception_table_entry *fixup,
 
 int ex_get_fixup_type(unsigned long ip)
 {
+#ifdef __SAFE_C__
+	const struct exception_table_entry *e = __safec_search_exception_tables(ip);
+#else
 	const struct exception_table_entry *e = search_exception_tables(ip);
+#endif
 
 	return e ? FIELD_GET(EX_DATA_TYPE_MASK, e->data) : EX_TYPE_NONE;
 }
@@ -336,7 +412,11 @@ int fixup_exception(struct pt_regs *regs, int trapnr, unsigned long error_code,
 	}
 #endif
 
+#ifdef __SAFE_C__
+	e = __safec_search_exception_tables(regs->ip);
+#else
 	e = search_exception_tables(regs->ip);
+#endif
 	if (!e)
 		return 0;
 
@@ -389,10 +469,14 @@ int fixup_exception(struct pt_regs *regs, int trapnr, unsigned long error_code,
 		return ex_handler_eretu(e, regs, error_code);
 #endif
 	}
+#ifdef __SAFE_C__
+	__safec_bug();
+#else
 	BUG();
+#endif
 }
 
-extern unsigned int early_recursion_flag;
+__unsafe extern unsigned int early_recursion_flag;
 
 /* Restricted version used during very early boot */
 void __init early_fixup_exception(struct pt_regs *regs, int trapnr)
@@ -401,8 +485,22 @@ void __init early_fixup_exception(struct pt_regs *regs, int trapnr)
 	if (trapnr == X86_TRAP_NMI)
 		return;
 
-	if (early_recursion_flag > 2)
-		goto halt_loop;
+	{
+		unsigned int recursion;
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+		__unsafe {
+			recursion = early_recursion_flag;
+		}
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
+		if (recursion > 2)
+			goto halt_loop;
+	}
 
 	/*
 	 * Old CPUs leave the high bits of CS on the stack

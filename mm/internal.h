@@ -236,18 +236,100 @@ static inline pgoff_t __mm_folio_index(const struct folio *folio)
 {
 	__unsafe { return folio->index; }
 }
-static inline void *__safec_nullable folio_raw_mapping(const struct folio *folio)
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void *__safec_nullable folio_raw_mapping(const struct folio *folio)
 {
-	void *__single __safec_nullable __ret;
+	unsigned long mapping = (unsigned long)folio->mapping;
 
-	__unsafe {
-		unsigned long mapping = (unsigned long)folio->mapping;
-
-		__ret = __unsafe_forge_single(void *,
-					      mapping & ~FOLIO_MAPPING_FLAGS);
-	}
-	return __ret;
+	return __unsafe_forge_single(void *, mapping & ~FOLIO_MAPPING_FLAGS);
 }
+
+__unsafe static __always_inline int
+__mm_vfs_mmap(struct file *file, struct vm_area_struct *vma)
+{
+	return vfs_mmap(file, vma);
+}
+
+__unsafe static __always_inline struct page *_Static
+__mm_pfn_to_page(unsigned long pfn)
+{
+	return pfn_to_page(pfn);
+}
+
+__unsafe static __always_inline bool
+__mm_virt_is_pagetable(const void *p)
+{
+	return virt_addr_valid(p) && PageTable(virt_to_page(p));
+}
+
+__unsafe static __always_inline pte_t *
+__mm_pte_advance(pte_t *ptep, unsigned int nr)
+{
+	return __unsafe_forge_single(pte_t *,
+		(unsigned long)ptep + (unsigned long)nr * sizeof(pte_t));
+}
+
+__unsafe static __always_inline pte_t *__bidi_indexable
+__mm_pte_span(pte_t *start_ptep, int max_nr)
+{
+	return __unsafe_forge_bidi_indexable(pte_t *, start_ptep,
+		(max_nr > 0 ? (size_t)max_nr : 1) * sizeof(pte_t));
+}
+
+__unsafe static __always_inline void
+__mm_vmf_vma_end_read(struct vm_fault *vmf)
+{
+	vma_end_read(vmf->vma);
+}
+
+__unsafe static __always_inline struct folio *
+__mm_page_to_folio(struct page *page)
+{
+	return (struct folio *)page;
+}
+
+__unsafe static __always_inline void
+__mm_set_tail_mapping(struct page *tail)
+{
+	tail->mapping = __unsafe_forge_single(struct address_space *,
+					      TAIL_MAPPING);
+}
+
+__unsafe static __always_inline bool
+__mm_vma_is_dax(const struct vm_area_struct *vma)
+{
+	return vma_is_dax(vma);
+}
+
+__unsafe static __always_inline bool
+__mm_is_gate_vma(const struct vm_area_struct *vma)
+{
+	struct mm_struct *__safec_nullable mm = current->mm;
+
+	return mm && vma == get_gate_vma(mm);
+}
+
+static __always_inline unsigned long
+__mm_memparse(const char *size_str)
+{
+	char *_Unchecked __single endptr = NULL;
+	unsigned long ret;
+
+	__unsafe { ret = memparse(size_str, &endptr); }
+	return ret;
+}
+
+__unsafe static __always_inline void
+__mm_unlock_vma_i_mmap(struct vm_area_struct *vma)
+{
+	struct file *__safec_nullable file = vma->vm_file;
+
+	if (file)
+		i_mmap_unlock_write(file->f_mapping);
+}
+#pragma clang diagnostic pop
 #else
 #define __mm_folio_mapping(folio) ((folio)->mapping)
 #define __mm_folio_index(folio) ((folio)->index)
@@ -264,7 +346,12 @@ static inline void *folio_raw_mapping(const struct folio *folio)
  * it in an inconsistent state which makes the use of any hooks suspect, clear
  * them down by installing dummy empty hooks.
  */
-static inline void vma_close(struct vm_area_struct *vma)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static __always_inline void
+__mm_vma_close(struct vm_area_struct *vma)
 {
 	if (vma->vm_ops && vma->vm_ops->close) {
 		vma->vm_ops->close(vma);
@@ -275,6 +362,14 @@ static inline void vma_close(struct vm_area_struct *vma)
 		 */
 		vma->vm_ops = &vma_dummy_vm_ops;
 	}
+}
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
+
+static inline void vma_close(struct vm_area_struct *vma)
+{
+	__unsafe { __mm_vma_close(vma); }
 }
 
 /*
@@ -294,6 +389,13 @@ static inline int mmap_file(struct file *file, struct vm_area_struct *vma)
 	const vma_flags_t orig_flags = vma->flags;
 	int err;
 
+#ifdef __SAFE_C__
+	err = __mm_vfs_mmap(file, vma);
+	__unsafe {
+		if (unlikely(err || !vma->vm_ops))
+			vma->vm_ops = &vma_dummy_vm_ops;
+	}
+#else
 	err = vfs_mmap(file, vma);
 	/*
 	 * Either we tried to call the file hook for mmap() and an error arose
@@ -307,6 +409,7 @@ static inline int mmap_file(struct file *file, struct vm_area_struct *vma)
 	 */
 	if (unlikely(err || !vma->vm_ops))
 		vma->vm_ops = &vma_dummy_vm_ops;
+#endif
 	if (unlikely(err))
 		return err;
 
@@ -343,27 +446,30 @@ static inline void put_anon_vma(struct anon_vma *anon_vma)
 
 static inline void anon_vma_lock_write(struct anon_vma *anon_vma)
 {
-	down_write(&anon_vma->root->rwsem);
+	__unsafe { down_write(&anon_vma->root->rwsem); }
 }
 
 static inline void anon_vma_unlock_write(struct anon_vma *anon_vma)
 {
-	up_write(&anon_vma->root->rwsem);
+	__unsafe { up_write(&anon_vma->root->rwsem); }
 }
 
 static inline void anon_vma_lock_read(struct anon_vma *anon_vma)
 {
-	down_read(&anon_vma->root->rwsem);
+	__unsafe { down_read(&anon_vma->root->rwsem); }
 }
 
 static inline int anon_vma_trylock_read(struct anon_vma *anon_vma)
 {
-	return down_read_trylock(&anon_vma->root->rwsem);
+	int ret;
+
+	__unsafe { ret = down_read_trylock(&anon_vma->root->rwsem); }
+	return ret;
 }
 
 static inline void anon_vma_unlock_read(struct anon_vma *anon_vma)
 {
-	up_read(&anon_vma->root->rwsem);
+	__unsafe { up_read(&anon_vma->root->rwsem); }
 }
 
 struct anon_vma *__safec_nullable folio_get_anon_vma(const struct folio *folio);
@@ -465,6 +571,10 @@ static inline unsigned int folio_pte_batch_flags(struct folio *folio,
 
 	VM_WARN_ON_FOLIO(!pte_present(pte), folio);
 	VM_WARN_ON_FOLIO(!folio_test_large(folio) || max_nr < 1, folio);
+#ifdef __SAFE_C__
+	VM_WARN_ON_FOLIO(page_folio(__mm_pfn_to_page(pte_pfn(pte))) != folio, folio);
+	VM_WARN_ON(__mm_virt_is_pagetable(ptentp));
+#else
 	VM_WARN_ON_FOLIO(page_folio(pfn_to_page(pte_pfn(pte))) != folio, folio);
 	/*
 	 * Ensure this is a pointer to a copy not a pointer into a page table.
@@ -472,6 +582,7 @@ static inline unsigned int folio_pte_batch_flags(struct folio *folio,
 	 * that's fine because it also cannot be pointing into the page table.
 	 */
 	VM_WARN_ON(virt_addr_valid(ptentp) && PageTable(virt_to_page(ptentp)));
+#endif
 
 	/* Limit max_nr to the actual remaining PFNs in the folio we could batch. */
 	max_nr = min_t(unsigned long, max_nr,
@@ -480,10 +591,7 @@ static inline unsigned int folio_pte_batch_flags(struct folio *folio,
 	nr = pte_batch_hint(ptep, pte);
 	expected_pte = __pte_batch_clear_ignored(pte_advance_pfn(pte, nr), flags);
 #ifdef __SAFE_C__
-	__unsafe {
-		ptep = __unsafe_forge_single(pte_t *,
-			(unsigned long)ptep + (unsigned long)nr * sizeof(pte_t));
-	}
+	ptep = __mm_pte_advance(ptep, nr);
 #else
 	ptep = ptep + nr;
 #endif
@@ -504,10 +612,7 @@ static inline unsigned int folio_pte_batch_flags(struct folio *folio,
 		cur_nr = pte_batch_hint(ptep, pte);
 		expected_pte = pte_advance_pfn(expected_pte, cur_nr);
 #ifdef __SAFE_C__
-		__unsafe {
-			ptep = __unsafe_forge_single(pte_t *,
-				(unsigned long)ptep + (unsigned long)cur_nr * sizeof(pte_t));
-		}
+		ptep = __mm_pte_advance(ptep, cur_nr);
 #else
 		ptep += cur_nr;
 #endif
@@ -591,10 +696,7 @@ static inline int swap_pte_batch(pte_t *start_ptep, int max_nr, pte_t pte)
 
 	VM_WARN_ON(max_nr < 1);
 	VM_WARN_ON(!softleaf_is_swap(softleaf_from_pte(pte)));
-	__unsafe {
-		__start = __unsafe_forge_bidi_indexable(pte_t *, start_ptep,
-			(max_nr > 0 ? (size_t)max_nr : 1) * sizeof(pte_t));
-	}
+	__start = __mm_pte_span(start_ptep, max_nr);
 	end_ptep = __start + max_nr;
 	ptep = __start + 1;
 
@@ -631,13 +733,31 @@ static inline int swap_pte_batch(pte_t *start_ptep, int max_nr, pte_t pte)
 
 void __acct_reclaim_writeback(pg_data_t *pgdat, struct folio *folio,
 						int nr_throttled);
-static inline void acct_reclaim_writeback(struct folio *folio)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void
+__mm_acct_reclaim_writeback(struct folio *folio)
 {
 	pg_data_t *pgdat = folio_pgdat(folio);
 	int nr_throttled = atomic_read(&pgdat->nr_writeback_throttled);
 
 	if (nr_throttled)
 		__acct_reclaim_writeback(pgdat, folio, nr_throttled);
+}
+#pragma clang diagnostic pop
+#endif
+static inline void acct_reclaim_writeback(struct folio *folio)
+{
+#ifdef __SAFE_C__
+	__mm_acct_reclaim_writeback(folio);
+#else
+	pg_data_t *pgdat = folio_pgdat(folio);
+	int nr_throttled = atomic_read(&pgdat->nr_writeback_throttled);
+
+	if (nr_throttled)
+		__acct_reclaim_writeback(pgdat, folio, nr_throttled);
+#endif
 }
 
 static inline void wake_throttle_isolated(pg_data_t *pgdat)
@@ -655,8 +775,13 @@ static inline vm_fault_t vmf_anon_prepare(struct vm_fault *vmf)
 {
 	vm_fault_t ret = __vmf_anon_prepare(vmf);
 
-	if (unlikely(ret & VM_FAULT_RETRY))
+	if (unlikely(ret & VM_FAULT_RETRY)) {
+#ifdef __SAFE_C__
+		__mm_vmf_vma_end_read(vmf);
+#else
 		vma_end_read(vmf->vma);
+#endif
+	}
 	return ret;
 }
 
@@ -699,12 +824,19 @@ int folio_unmap_invalidate(struct address_space *mapping, struct folio *folio,
 
 void page_cache_ra_order(struct readahead_control *, struct file_ra_state *);
 void force_page_cache_ra(struct readahead_control *, unsigned long nr);
-static inline void force_page_cache_readahead(struct address_space *mapping,
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void force_page_cache_readahead(struct address_space *mapping,
 		struct file *file, pgoff_t index, unsigned long nr_to_read)
 {
 	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping, index);
 	force_page_cache_ra(&ractl, nr_to_read);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /*
  * Take two page table locks at the same level in address order such that
@@ -714,13 +846,16 @@ static inline void double_pt_lock(spinlock_t *ptl1, spinlock_t *ptl2)
 	__acquires(ptl1)
 	__acquires(ptl2)
 {
-	if (ptl1 > ptl2)
-		swap(ptl1, ptl2);
-	spin_lock(ptl1);
-	if (ptl1 != ptl2)
-		spin_lock_nested(ptl2, SINGLE_DEPTH_NESTING);
-	else
-		__acquire(ptl2);
+	if (ptl1 > ptl2) {
+		spin_lock(ptl2);
+		spin_lock_nested(ptl1, SINGLE_DEPTH_NESTING);
+	} else {
+		spin_lock(ptl1);
+		if (ptl1 != ptl2)
+			spin_lock_nested(ptl2, SINGLE_DEPTH_NESTING);
+		else
+			__acquire(ptl2);
+	}
 }
 
 static inline void double_pt_unlock(spinlock_t *ptl1, spinlock_t *ptl2)
@@ -786,8 +921,13 @@ static inline void set_pages_refcounted(struct page *page, unsigned long nr_page
 {
 	unsigned long pfn = page_to_pfn(page);
 
-	for (; nr_pages--; pfn++)
+	for (; nr_pages--; pfn++) {
+#ifdef __SAFE_C__
+		set_page_refcounted(__mm_pfn_to_page(pfn));
+#else
 		set_page_refcounted(pfn_to_page(pfn));
+#endif
+	}
 }
 
 /*
@@ -891,7 +1031,7 @@ static inline struct folio *__safec_nullable page_rmappable_folio(struct page *_
 
 	if (!page)
 		return NULL;
-	__unsafe { folio = (struct folio *)page; }
+	folio = __mm_page_to_folio(page);
 	if (folio_test_large(folio))
 		folio_set_large_rmappable(folio);
 	return folio;
@@ -910,9 +1050,7 @@ static inline struct folio *page_rmappable_folio(struct page *page)
 static inline void prep_compound_head(struct page *page, unsigned int order)
 {
 #ifdef __SAFE_C__
-	struct folio *folio;
-
-	__unsafe { folio = (struct folio *)page; }
+	struct folio *folio = __mm_page_to_folio(page);
 #else
 	struct folio *folio = (struct folio *)page;
 #endif
@@ -939,10 +1077,7 @@ static inline void prep_compound_tail(struct page *tail,
 		const struct page *head, unsigned int order)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		tail->mapping = __unsafe_forge_single(struct address_space *,
-						      TAIL_MAPPING);
-	}
+	__mm_set_tail_mapping(tail);
 	set_compound_head(tail, head, order);
 	{
 		unsigned long priv;
@@ -1229,13 +1364,15 @@ static inline unsigned long vma_anon_address(const struct vm_area_struct *vma,
 static inline unsigned long vma_address_end(struct page_vma_mapped_walk *pvmw)
 {
 	const pgoff_t pgoff_end = pvmw->pgoff + pvmw->nr_pages;
-	const struct vm_area_struct *vma = pvmw->vma;
+	const struct vm_area_struct *vma;
 	pgoff_t pgoff_vma_start;
 	unsigned long address;
 
 	/* Common case, plus ->pgoff is invalid for KSM */
 	if (pvmw->nr_pages == 1)
 		return pvmw->address + PAGE_SIZE;
+
+	__unsafe { vma = pvmw->vma; }
 
 	if (pvmw->pgoff_is_anon)
 		pgoff_vma_start = vma_start_anon_pgoff(vma);
@@ -1250,7 +1387,11 @@ static inline unsigned long vma_address_end(struct page_vma_mapped_walk *pvmw)
 	return address;
 }
 
-static inline struct file *__safec_nullable
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline struct file *__safec_nullable
 maybe_unlock_mmap_for_io(struct vm_fault *vmf, struct file *__safec_nullable fpin)
 {
 	int flags = vmf->flags;
@@ -1273,20 +1414,29 @@ maybe_unlock_mmap_for_io(struct vm_fault *vmf, struct file *__safec_nullable fpi
 	}
 	return fpin;
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static inline bool vma_supports_mlock(const struct vm_area_struct *vma)
 {
-	struct mm_struct *mm;
-
 	if (!vma_is_mm_backed(vma))
 		return false;
 	/* Core mm may discard droppable memory at any time. */
 	if (vma_test_single_mask(vma, VMA_DROPPABLE))
 		return false;
+#ifdef __SAFE_C__
+	if (__mm_vma_is_dax(vma) || vma_is_hugetlb(vma))
+		return false;
+	return !__mm_is_gate_vma(vma);
+#else
 	if (vma_is_dax(vma) || vma_is_hugetlb(vma))
 		return false;
-	mm = current->mm;
-	return !mm || vma != get_gate_vma(mm);
+	{
+		struct mm_struct *mm = current->mm;
+		return !mm || vma != get_gate_vma(mm);
+	}
+#endif
 }
 
 #else /* !CONFIG_MMU */
@@ -1408,10 +1558,13 @@ ssize_t splice_folio_into_pipe(struct pipe_inode_info *pipe,
 
 static inline bool vma_is_single_threaded_private(struct vm_area_struct *vma)
 {
+	bool ret;
+
 	if (vma->vm_flags & VM_SHARED)
 		return false;
 
-	return atomic_read(&vma->vm_mm->mm_users) == 1;
+	__unsafe { ret = atomic_read(&vma->vm_mm->mm_users) == 1; }
+	return ret;
 }
 
 #ifdef CONFIG_NUMA_BALANCING
@@ -1455,10 +1608,14 @@ static inline int get_order_from_str(const char *size_str,
 				     unsigned long valid_orders)
 {
 	unsigned long size;
-	char *__single endptr;
 	int order;
 
+#ifdef __SAFE_C__
+	size = __mm_memparse(size_str);
+#else
+	char *__single endptr;
 	size = memparse(size_str, &endptr);
+#endif
 
 	if (!is_power_of_2(size))
 		return -EINVAL;
@@ -1713,15 +1870,20 @@ static inline int io_remap_pfn_range_prepare(struct vm_area_desc *desc)
 static inline void maybe_rmap_unlock_action(struct vm_area_struct *vma,
 		struct mmap_action *action)
 {
-	struct file *__safec_nullable file;
-
 	if (!action->hide_from_rmap_until_complete)
 		return;
 
 	VM_WARN_ON_ONCE(vma_is_anonymous(vma));
-	file = vma->vm_file;
-	if (file)
-		i_mmap_unlock_write(file->f_mapping);
+#ifdef __SAFE_C__
+	__mm_unlock_vma_i_mmap(vma);
+#else
+	{
+		struct file *__safec_nullable file = vma->vm_file;
+
+		if (file)
+			i_mmap_unlock_write(file->f_mapping);
+	}
+#endif
 	action->hide_from_rmap_until_complete = false;
 }
 
@@ -1830,11 +1992,37 @@ __unsafe extern int min_free_kbytes;
 __unsafe extern int defrag_mode;
 
 #ifdef __SAFE_C__
+struct mm_percpu_wq_box {
+	struct workqueue_struct *_Unchecked __safec_nullable ptr;
+};
+__unsafe extern struct mm_percpu_wq_box __mm_percpu_wq_box;
+#define mm_percpu_wq (__mm_percpu_wq_box.ptr)
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct workqueue_struct *_Static __safec_nullable
+__mm_percpu_wq_get(void)
+{
+	return __unsafe_forge_single(struct workqueue_struct *__safec_nullable,
+				     __mm_percpu_wq_box.ptr);
+}
+
+__unsafe static __always_inline void
+__mm_percpu_wq_set(struct workqueue_struct *__safec_nullable wq)
+{
+	__mm_percpu_wq_box.ptr =
+		__unsafe_forge_single(struct workqueue_struct *_Unchecked __safec_nullable, wq);
+}
+#pragma clang diagnostic pop
+#else
+extern struct workqueue_struct *mm_percpu_wq;
+#endif
+
+#ifdef __SAFE_C__
 #pragma clang safe_c legacy
 #endif
 void pmd_install(struct mm_struct *mm, pmd_t *pmd,
 		 pgtable_t __safec_nullable *pte);
-extern struct workqueue_struct *__safec_nullable mm_percpu_wq;
 extern struct list_lru shadow_nodes;
 
 #endif	/* __MM_INTERNAL_H */

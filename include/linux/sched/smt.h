@@ -4,7 +4,7 @@
 
 #include <linux/static_key.h>
 
-extern struct static_key_false sched_smt_present;
+__unsafe extern struct static_key_false sched_smt_present;
 
 static __always_inline bool sched_smt_active(void)
 {

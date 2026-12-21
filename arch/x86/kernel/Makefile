@@ -181,10 +181,26 @@ ifeq ($(CONFIG_X86_64),y)
 	obj-y				+= vsmp_64.o
 endif
 
+SAFEC_OWNERSHIP_cet.o := y
+SAFEC_OWNERSHIP_ebda.o := y
+SAFEC_OWNERSHIP_head64.o := y
+SAFEC_OWNERSHIP_hw_breakpoint.o := y
 SAFEC_OWNERSHIP_i8237.o := y
+SAFEC_OWNERSHIP_idt.o := y
 SAFEC_OWNERSHIP_io_delay.o := y
+SAFEC_OWNERSHIP_ioport.o := y
+SAFEC_OWNERSHIP_irq_work.o := y
+SAFEC_OWNERSHIP_ksysfs.o := y
+SAFEC_OWNERSHIP_perf_regs.o := y
+SAFEC_OWNERSHIP_ptrace.o := y
 SAFEC_OWNERSHIP_resource.o := y
+SAFEC_OWNERSHIP_signal.o := y
+SAFEC_OWNERSHIP_signal_64.o := y
+SAFEC_OWNERSHIP_stacktrace.o := y
 SAFEC_OWNERSHIP_static_call.o := y
+SAFEC_OWNERSHIP_step.o := y
+SAFEC_OWNERSHIP_sys_x86_64.o := y
 SAFEC_OWNERSHIP_trace_clock.o := y
 SAFEC_OWNERSHIP_tsc_msr.o := y
 SAFEC_OWNERSHIP_tsc_sync.o := y
+SAFEC_OWNERSHIP_unwind_guess.o := y

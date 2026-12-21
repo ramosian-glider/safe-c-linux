@@ -75,7 +75,11 @@ enum x86_regset_64 {
 
 
 struct pt_regs_offset {
+#ifdef __SAFE_C__
+	const char *_Static __null_terminated __safec_nullable name;
+#else
 	const char *name;
+#endif
 	int offset;
 };
 
@@ -170,6 +174,145 @@ static inline bool invalid_selector(u16 value)
 	return unlikely(value != 0 && (value & SEGMENT_RPL_MASK) != USER_RPL);
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline bool
+__safec_is_current(const struct task_struct *task)
+{
+	return task == current;
+}
+
+__unsafe static __always_inline unsigned int
+__safec_read_seg(unsigned int offset)
+{
+	unsigned int seg = 0;
+
+	switch (offset) {
+	case offsetof(struct user_regs_struct, fs):
+		/* Older gas can't assemble movq %?s,%r?? */
+		asm("movl %%fs,%0" : "=r" (seg));
+		break;
+	case offsetof(struct user_regs_struct, gs):
+		asm("movl %%gs,%0" : "=r" (seg));
+		break;
+	case offsetof(struct user_regs_struct, ds):
+		asm("movl %%ds,%0" : "=r" (seg));
+		break;
+	case offsetof(struct user_regs_struct, es):
+		asm("movl %%es,%0" : "=r" (seg));
+		break;
+	}
+	return seg;
+}
+
+__unsafe static __always_inline struct membuf
+__safec_membuf_store_ulong(struct membuf to, unsigned long val)
+{
+	membuf_store(&to, val);
+	return to;
+}
+
+__unsafe static __always_inline unsigned long
+__safec_read_kbuf_ulong(const void *kbuf, unsigned int total, unsigned int off)
+{
+	const unsigned long *__bidi_indexable k =
+		__unsafe_forge_bidi_indexable(const unsigned long *, kbuf, total);
+
+	return k[off / sizeof(unsigned long)];
+}
+
+__unsafe static __always_inline int
+__safec_get_user_ulong(unsigned long *word, const void __user *ubuf,
+		       unsigned int total, unsigned int off)
+{
+	const unsigned long __user *__bidi_indexable u =
+		__unsafe_forge_bidi_indexable(const unsigned long __user *,
+					      ubuf, total);
+
+	return get_user(*word, u + off / sizeof(unsigned long));
+}
+
+__unsafe static __always_inline void
+__safec_ptrace_triggered(struct perf_event *bp)
+{
+	struct thread_struct *thread = &(current->thread);
+	int i;
+
+	/*
+	 * Store in the virtual DR6 register the fact that the breakpoint
+	 * was hit so the thread's debugger will see it.
+	 */
+	for (i = 0; i < HBP_NUM; i++) {
+		if (thread->ptrace_bps[i] == bp)
+			break;
+	}
+
+	thread->virtual_dr6 |= (DR_TRAP0 << i);
+}
+
+static __always_inline struct perf_event *__safec_nullable
+__safec_get_ptrace_bp(struct thread_struct *thread, int i)
+{
+	__unsafe {
+		return thread->ptrace_bps[i];
+	}
+}
+
+__unsafe static __always_inline unsigned long
+__safec_ptrace_get_bp_addr(struct thread_struct *thread, int n)
+{
+	int index = array_index_nospec(n, HBP_NUM);
+	struct perf_event *__safec_nullable bp = thread->ptrace_bps[index];
+
+	return bp ? bp->hw.info.address : 0;
+}
+
+static __always_inline struct io_bitmap *__safec_nullable
+__safec_io_bitmap(struct task_struct *target)
+{
+	__unsafe {
+		return target->thread.io_bitmap;
+	}
+}
+
+__unsafe static __always_inline int
+__safec_copy_regset_from_user(struct task_struct *target,
+			      const struct user_regset_view *view,
+			      unsigned int setno, unsigned int offset,
+			      unsigned int size, const void __user *data)
+{
+	return copy_regset_from_user(target, view, setno, offset, size, data);
+}
+
+__unsafe static __always_inline unsigned long __user *_Static
+__safec_user_ulong_ptr(unsigned long data)
+{
+	return __unsafe_forge_single(unsigned long __user *, data);
+}
+
+__unsafe static __always_inline int
+__safec_put_user_ulong(unsigned long tmp, unsigned long __user *datap)
+{
+	return put_user(tmp, datap);
+}
+
+__unsafe static __always_inline void
+__safec_send_sigtrap(struct pt_regs *regs, int error_code, int si_code)
+{
+	struct task_struct *tsk = current;
+
+	tsk->thread.trap_nr = X86_TRAP_DB;
+	tsk->thread.error_code = error_code;
+
+	/* Send us the fake SIGTRAP */
+	force_sig_fault(SIGTRAP, si_code,
+			user_mode(regs) ?
+			__unsafe_forge_single(void __user *, regs->ip) : NULL);
+}
+#pragma clang diagnostic pop
+#endif
+
 #ifdef CONFIG_X86_32
 
 #define FLAG_MASK		FLAG_MASK_32
@@ -251,33 +394,55 @@ static u16 get_segment_reg(struct task_struct *task, unsigned long offset)
 	/*
 	 * Returning the value truncates it to 16 bits.
 	 */
+#ifndef __SAFE_C__
 	unsigned int seg;
+#endif
 
 	switch (offset) {
 	case offsetof(struct user_regs_struct, fs):
+#ifdef __SAFE_C__
+		if (__safec_is_current(task))
+			return __safec_read_seg(offset);
+#else
 		if (task == current) {
 			/* Older gas can't assemble movq %?s,%r?? */
-			__unsafe { asm("movl %%fs,%0" : "=r" (seg)); }
+			asm("movl %%fs,%0" : "=r" (seg));
 			return seg;
 		}
+#endif
 		return task->thread.fsindex;
 	case offsetof(struct user_regs_struct, gs):
+#ifdef __SAFE_C__
+		if (__safec_is_current(task))
+			return __safec_read_seg(offset);
+#else
 		if (task == current) {
-			__unsafe { asm("movl %%gs,%0" : "=r" (seg)); }
+			asm("movl %%gs,%0" : "=r" (seg));
 			return seg;
 		}
+#endif
 		return task->thread.gsindex;
 	case offsetof(struct user_regs_struct, ds):
+#ifdef __SAFE_C__
+		if (__safec_is_current(task))
+			return __safec_read_seg(offset);
+#else
 		if (task == current) {
-			__unsafe { asm("movl %%ds,%0" : "=r" (seg)); }
+			asm("movl %%ds,%0" : "=r" (seg));
 			return seg;
 		}
+#endif
 		return task->thread.ds;
 	case offsetof(struct user_regs_struct, es):
+#ifdef __SAFE_C__
+		if (__safec_is_current(task))
+			return __safec_read_seg(offset);
+#else
 		if (task == current) {
-			__unsafe { asm("movl %%es,%0" : "=r" (seg)); }
+			asm("movl %%es,%0" : "=r" (seg));
 			return seg;
 		}
+#endif
 		return task->thread.es;
 
 	case offsetof(struct user_regs_struct, cs):
@@ -290,7 +455,11 @@ static u16 get_segment_reg(struct task_struct *task, unsigned long offset)
 static int set_segment_reg(struct task_struct *task,
 			   unsigned long offset, u16 value)
 {
+#ifdef __SAFE_C__
+	if (WARN_ON_ONCE(__safec_is_current(task)))
+#else
 	if (WARN_ON_ONCE(task == current))
+#endif
 		return -EIO;
 
 	/*
@@ -354,7 +523,7 @@ static unsigned long get_flags(struct task_struct *task)
 
 static int set_flags(struct task_struct *task, unsigned long value)
 {
-	struct pt_regs *regs = task_pt_regs(task);
+	struct pt_regs *regs;
 
 	/*
 	 * If the user value contains TF, mark that
@@ -366,6 +535,7 @@ static int set_flags(struct task_struct *task, unsigned long value)
 	else if (test_tsk_thread_flag(task, TIF_FORCED_TF))
 		value |= X86_EFLAGS_TF;
 
+	regs = task_pt_regs(task);
 	regs->flags = (regs->flags & ~FLAG_MASK) | (value & FLAG_MASK);
 
 	return 0;
@@ -435,8 +605,14 @@ static int genregs_get(struct task_struct *target,
 {
 	int reg;
 
-	for (reg = 0; to.left; reg++)
+	for (reg = 0; to.left; reg++) {
+#ifdef __SAFE_C__
+		to = __safec_membuf_store_ulong(to,
+				getreg(target, reg * sizeof(unsigned long)));
+#else
 		membuf_store(&to, getreg(target, reg * sizeof(unsigned long)));
+#endif
+	}
 	return 0;
 }
 
@@ -448,31 +624,42 @@ static int genregs_set(struct task_struct *target,
 	int ret = 0;
 	if (kbuf) {
 #ifdef __SAFE_C__
-		const unsigned long *__bidi_indexable k;
+		unsigned int total = count;
+		unsigned int off = 0;
 
-		__unsafe {
-			k = __unsafe_forge_bidi_indexable(const unsigned long *,
-							  kbuf, count);
+		while (count >= sizeof(unsigned long) && !ret) {
+			ret = putreg(target, pos,
+				     __safec_read_kbuf_ulong(kbuf, total, off));
+			off += sizeof(unsigned long);
+			count -= sizeof(unsigned long);
+			pos += sizeof(unsigned long);
 		}
 #else
 		const unsigned long *k = kbuf;
-#endif
 		while (count >= sizeof(*k) && !ret) {
 			ret = putreg(target, pos, *k++);
 			count -= sizeof(*k);
 			pos += sizeof(*k);
 		}
+#endif
 	} else {
 #ifdef __SAFE_C__
-		const unsigned long __user *__bidi_indexable u;
+		unsigned int total = count;
+		unsigned int off = 0;
 
-		__unsafe {
-			u = __unsafe_forge_bidi_indexable(const unsigned long __user *,
-							  ubuf, count);
+		while (count >= sizeof(unsigned long) && !ret) {
+			unsigned long word;
+
+			ret = __safec_get_user_ulong(&word, ubuf, total, off);
+			if (ret)
+				break;
+			ret = putreg(target, pos, word);
+			off += sizeof(unsigned long);
+			count -= sizeof(unsigned long);
+			pos += sizeof(unsigned long);
 		}
 #else
 		const unsigned long  __user *u = ubuf;
-#endif
 		while (count >= sizeof(*u) && !ret) {
 			unsigned long word;
 			ret = get_user(word, u++);
@@ -482,6 +669,7 @@ static int genregs_set(struct task_struct *target,
 			count -= sizeof(*u);
 			pos += sizeof(*u);
 		}
+#endif
 	}
 	return ret;
 }
@@ -490,6 +678,9 @@ static void ptrace_triggered(struct perf_event *bp,
 			     struct perf_sample_data *data,
 			     struct pt_regs *regs)
 {
+#ifdef __SAFE_C__
+	__safec_ptrace_triggered(bp);
+#else
 	int i;
 	struct thread_struct *thread = &(current->thread);
 
@@ -503,6 +694,7 @@ static void ptrace_triggered(struct perf_event *bp,
 	}
 
 	thread->virtual_dr6 |= (DR_TRAP0 << i);
+#endif
 }
 
 /*
@@ -510,14 +702,19 @@ static void ptrace_triggered(struct perf_event *bp,
  * build the dr7 value on top of their attributes.
  *
  */
-static unsigned long ptrace_get_dr7(struct perf_event *__safec_nullable *__safec_counted_by(HBP_NUM) bp)
+static unsigned long ptrace_get_dr7(struct thread_struct *thread)
 {
 	int i;
 	int dr7 = 0;
 	struct arch_hw_breakpoint *info;
 
 	for (i = 0; i < HBP_NUM; i++) {
-		struct perf_event *__safec_nullable ev = bp[i];
+#ifdef __SAFE_C__
+		struct perf_event *__safec_nullable ev =
+			__safec_get_ptrace_bp(thread, i);
+#else
+		struct perf_event *__safec_nullable ev = thread->ptrace_bps[i];
+#endif
 
 		if (ev && !ev->attr.disabled) {
 			info = counter_arch_bp(ev);
@@ -543,7 +740,11 @@ static int ptrace_fill_bp_fields(struct perf_event_attr *attr,
 	return err;
 }
 
-static struct perf_event *
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static struct perf_event *
 ptrace_register_breakpoint(struct task_struct *tsk, int len, int type,
 				unsigned long addr, bool disabled)
 {
@@ -555,14 +756,35 @@ ptrace_register_breakpoint(struct task_struct *tsk, int len, int type,
 
 	err = ptrace_fill_bp_fields(&attr, len, type, disabled);
 	if (err) {
-		__unsafe {
-			return __unsafe_forge_single(struct perf_event *, ERR_PTR(err));
-		}
+#ifdef __SAFE_C__
+		return __unsafe_forge_single(struct perf_event *, ERR_PTR(err));
+#else
+		return ERR_PTR(err);
+#endif
 	}
 
 	return register_user_hw_breakpoint(&attr, ptrace_triggered,
 						 NULL, tsk);
 }
+
+#ifdef __SAFE_C__
+__unsafe static int
+__safec_register_and_set_ptrace_bp(struct task_struct *tsk, int slot, int len,
+				   int type, unsigned long addr, bool disabled)
+{
+	struct perf_event *bp = ptrace_register_breakpoint(tsk, len, type,
+							   addr, disabled);
+
+	if (IS_ERR(bp))
+		return PTR_ERR(bp);
+
+	tsk->thread.ptrace_bps[slot] = bp;
+	return 0;
+}
+#endif
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static int ptrace_modify_breakpoint(struct perf_event *bp, int len, int type,
 					int disabled)
@@ -588,19 +810,31 @@ static int ptrace_write_dr7(struct task_struct *tsk, unsigned long data)
 	int i, rc, ret = 0;
 
 	data &= ~DR_CONTROL_RESERVED;
-	old_dr7 = ptrace_get_dr7(thread->ptrace_bps);
+	old_dr7 = ptrace_get_dr7(thread);
 
 restore:
 	rc = 0;
 	for (i = 0; i < HBP_NUM; i++) {
 		unsigned len, type;
 		bool disabled = !decode_dr7(data, i, &len, &type);
+#ifdef __SAFE_C__
+		struct perf_event *__safec_nullable bp =
+			__safec_get_ptrace_bp(&tsk->thread, i);
+#else
 		struct perf_event *bp = thread->ptrace_bps[i];
+#endif
 
 		if (!bp) {
 			if (disabled)
 				continue;
 
+#ifdef __SAFE_C__
+			rc = __safec_register_and_set_ptrace_bp(tsk, i, len,
+								type, 0,
+								disabled);
+			if (rc)
+				break;
+#else
 			bp = ptrace_register_breakpoint(tsk,
 					len, type, 0, disabled);
 			if (IS_ERR(bp)) {
@@ -609,6 +843,7 @@ restore:
 			}
 
 			thread->ptrace_bps[i] = bp;
+#endif
 			continue;
 		}
 
@@ -637,12 +872,15 @@ static unsigned long ptrace_get_debugreg(struct task_struct *tsk, int n)
 	unsigned long val = 0;
 
 	if (n < HBP_NUM) {
+#ifdef __SAFE_C__
+		val = __safec_ptrace_get_bp_addr(thread, n);
+#else
 		int index = array_index_nospec(n, HBP_NUM);
 		struct perf_event *__safec_nullable bp = thread->ptrace_bps[index];
 
-		if (bp) {
-			__unsafe { val = bp->hw.info.address; }
-		}
+		if (bp)
+			val = bp->hw.info.address;
+#endif
 	} else if (n == 6) {
 		val = thread->virtual_dr6 ^ DR6_RESERVED; /* Flip back to arch polarity */
 	} else if (n == 7) {
@@ -654,8 +892,13 @@ static unsigned long ptrace_get_debugreg(struct task_struct *tsk, int n)
 static int ptrace_set_breakpoint_addr(struct task_struct *tsk, int nr,
 				      unsigned long addr)
 {
+#ifdef __SAFE_C__
+	struct perf_event *__safec_nullable bp =
+		__safec_get_ptrace_bp(&tsk->thread, nr);
+#else
 	struct thread_struct *t = &tsk->thread;
 	struct perf_event *bp = t->ptrace_bps[nr];
+#endif
 	int err = 0;
 
 	if (!bp) {
@@ -670,6 +913,11 @@ static int ptrace_set_breakpoint_addr(struct task_struct *tsk, int nr,
 		 * writing for the user. And anyway this is the previous
 		 * behaviour.
 		 */
+#ifdef __SAFE_C__
+		err = __safec_register_and_set_ptrace_bp(tsk, nr,
+				X86_BREAKPOINT_LEN_1, X86_BREAKPOINT_WRITE,
+				addr, true);
+#else
 		bp = ptrace_register_breakpoint(tsk,
 				X86_BREAKPOINT_LEN_1, X86_BREAKPOINT_WRITE,
 				addr, true);
@@ -677,6 +925,7 @@ static int ptrace_set_breakpoint_addr(struct task_struct *tsk, int nr,
 			err = PTR_ERR(bp);
 		else
 			t->ptrace_bps[nr] = bp;
+#endif
 	} else {
 		struct perf_event_attr attr = bp->attr;
 
@@ -705,7 +954,7 @@ static int ptrace_set_debugreg(struct task_struct *tsk, int n,
 	} else if (n == 7) {
 		rc = ptrace_write_dr7(tsk, val);
 		if (!rc)
-			thread->ptrace_dr7 = val;
+			tsk->thread.ptrace_dr7 = val;
 	}
 	return rc;
 }
@@ -717,7 +966,11 @@ static int ptrace_set_debugreg(struct task_struct *tsk, int n,
 static int ioperm_active(struct task_struct *target,
 			 const struct user_regset *regset)
 {
+#ifdef __SAFE_C__
+	struct io_bitmap *iobm = __safec_io_bitmap(target);
+#else
 	struct io_bitmap *iobm = target->thread.io_bitmap;
+#endif
 
 	return iobm ? DIV_ROUND_UP(iobm->max, regset->size) : 0;
 }
@@ -726,7 +979,11 @@ static int ioperm_get(struct task_struct *target,
 		      const struct user_regset *regset,
 		      struct membuf to)
 {
+#ifdef __SAFE_C__
+	struct io_bitmap *iobm = __safec_io_bitmap(target);
+#else
 	struct io_bitmap *iobm = target->thread.io_bitmap;
+#endif
 
 	if (!iobm)
 		return -ENXIO;
@@ -745,10 +1002,10 @@ void ptrace_disable(struct task_struct *child)
 }
 
 #if defined CONFIG_X86_32 || defined CONFIG_IA32_EMULATION
-static const struct user_regset_view user_x86_32_view; /* Initialized below. */
+__unsafe static struct user_regset_view user_x86_32_view; /* Initialized below. */
 #endif
 #ifdef CONFIG_X86_64
-static const struct user_regset_view user_x86_64_view; /* Initialized below. */
+__unsafe static struct user_regset_view user_x86_64_view; /* Initialized below. */
 #endif
 
 long arch_ptrace(struct task_struct *child, long request,
@@ -756,11 +1013,7 @@ long arch_ptrace(struct task_struct *child, long request,
 {
 	int ret;
 #ifdef __SAFE_C__
-	unsigned long __user *__single datap;
-
-	__unsafe {
-		datap = __unsafe_forge_single(unsigned long __user *, data);
-	}
+	unsigned long __user *_Static __single datap = __safec_user_ulong_ptr(data);
 #else
 	unsigned long __user *datap = (unsigned long __user *)data;
 #endif
@@ -790,7 +1043,11 @@ long arch_ptrace(struct task_struct *child, long request,
 			addr -= offsetof(struct user, u_debugreg[0]);
 			tmp = ptrace_get_debugreg(child, addr / sizeof(data));
 		}
+#ifdef __SAFE_C__
+		ret = __safec_put_user_ulong(tmp, datap);
+#else
 		ret = put_user(tmp, datap);
+#endif
 		break;
 	}
 
@@ -817,11 +1074,19 @@ long arch_ptrace(struct task_struct *child, long request,
 					   datap);
 
 	case PTRACE_SETREGS:	/* Set all gp regs in the child. */
+#ifdef __SAFE_C__
+		return __safec_copy_regset_from_user(child,
+					     regset_view,
+					     REGSET_GENERAL,
+					     0, sizeof(struct user_regs_struct),
+					     datap);
+#else
 		return copy_regset_from_user(child,
 					     regset_view,
 					     REGSET_GENERAL,
 					     0, sizeof(struct user_regs_struct),
 					     datap);
+#endif
 
 	case PTRACE_GETFPREGS:	/* Get the child FPU state. */
 		return copy_regset_to_user(child,
@@ -831,11 +1096,19 @@ long arch_ptrace(struct task_struct *child, long request,
 					   datap);
 
 	case PTRACE_SETFPREGS:	/* Set the child FPU state. */
+#ifdef __SAFE_C__
+		return __safec_copy_regset_from_user(child,
+					     regset_view,
+					     REGSET_FP,
+					     0, sizeof(struct user_i387_struct),
+					     datap);
+#else
 		return copy_regset_from_user(child,
 					     regset_view,
 					     REGSET_FP,
 					     0, sizeof(struct user_i387_struct),
 					     datap);
+#endif
 
 #ifdef CONFIG_X86_32
 	case PTRACE_GETFPXREGS:	/* Get the child extended FPU state. */
@@ -1266,7 +1539,7 @@ long compat_arch_ptrace(struct task_struct *child, compat_long_t request,
 
 #ifdef CONFIG_X86_64
 
-static struct user_regset x86_64_regsets[] __ro_after_init = {
+__unsafe static struct user_regset x86_64_regsets[] __ro_after_init = {
 	[REGSET64_GENERAL] = {
 		USER_REGSET_NOTE_TYPE(PRSTATUS),
 		.n		= sizeof(struct user_regs_struct) / sizeof(long),
@@ -1313,10 +1586,13 @@ static struct user_regset x86_64_regsets[] __ro_after_init = {
 #endif
 };
 
-static const struct user_regset_view user_x86_64_view = {
-	.name = "x86_64", .e_machine = EM_X86_64,
-	.regsets = x86_64_regsets, .n = ARRAY_SIZE(x86_64_regsets)
-};
+__unsafe static struct user_regset_view user_x86_64_view __ro_after_init;
+
+static inline const struct user_regset_view *_Static
+__safec_user_x86_64_view(void)
+{
+	return &user_x86_64_view;
+}
 
 #else  /* CONFIG_X86_32 */
 
@@ -1327,7 +1603,7 @@ static const struct user_regset_view user_x86_64_view = {
 #endif	/* CONFIG_X86_64 */
 
 #if defined CONFIG_X86_32 || defined CONFIG_IA32_EMULATION
-static struct user_regset x86_32_regsets[] __ro_after_init = {
+__unsafe static struct user_regset x86_32_regsets[] __ro_after_init = {
 	[REGSET32_GENERAL] = {
 		USER_REGSET_NOTE_TYPE(PRSTATUS),
 		.n		= sizeof(struct user_regs_struct32) / sizeof(u32),
@@ -1382,17 +1658,45 @@ static struct user_regset x86_32_regsets[] __ro_after_init = {
 	},
 };
 
-static const struct user_regset_view user_x86_32_view = {
-	.name = "i386", .e_machine = EM_386,
-	.regsets = x86_32_regsets, .n = ARRAY_SIZE(x86_32_regsets)
-};
+__unsafe static struct user_regset_view user_x86_32_view __ro_after_init;
+
+static inline const struct user_regset_view *_Static
+__safec_user_x86_32_view(void)
+{
+	return &user_x86_32_view;
+}
 #endif
 
 /*
  * This represents bytes 464..511 in the memory layout exported through
  * the REGSET_XSTATE interface.
  */
-u64 xstate_fx_sw_bytes[USER_XSTATE_FX_SW_WORDS];
+__unsafe u64 xstate_fx_sw_bytes[USER_XSTATE_FX_SW_WORDS];
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static int __init x86_init_user_regset_views(void)
+{
+#ifdef CONFIG_X86_64
+	user_x86_64_view.name = "x86_64";
+	user_x86_64_view.e_machine = EM_X86_64;
+	user_x86_64_view.regsets = x86_64_regsets;
+	user_x86_64_view.n = ARRAY_SIZE(x86_64_regsets);
+#endif
+#if defined CONFIG_X86_32 || defined CONFIG_IA32_EMULATION
+	user_x86_32_view.name = "i386";
+	user_x86_32_view.e_machine = EM_386;
+	user_x86_32_view.regsets = x86_32_regsets;
+	user_x86_32_view.n = ARRAY_SIZE(x86_32_regsets);
+#endif
+	return 0;
+}
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
+early_initcall(x86_init_user_regset_views);
 
 void __init update_regset_xstate_info(unsigned int size, u64 xstate_mask)
 {
@@ -1430,26 +1734,27 @@ const struct user_regset_view *task_user_regset_view(struct task_struct *task)
 	if (!user_64bit_mode(task_pt_regs(task)))
 #endif
 #if defined CONFIG_X86_32 || defined CONFIG_IA32_EMULATION
-		return &user_x86_32_view;
+		return __safec_user_x86_32_view();
 #endif
 #ifdef CONFIG_X86_64
-	return &user_x86_64_view;
+	return __safec_user_x86_64_view();
 #endif
 }
 
 void send_sigtrap(struct pt_regs *regs, int error_code, int si_code)
 {
+#ifdef __SAFE_C__
+	__safec_send_sigtrap(regs, error_code, si_code);
+#else
 	struct task_struct *tsk = current;
 
 	tsk->thread.trap_nr = X86_TRAP_DB;
 	tsk->thread.error_code = error_code;
 
 	/* Send us the fake SIGTRAP */
-	__unsafe {
-		force_sig_fault(SIGTRAP, si_code,
-				user_mode(regs) ?
-				__unsafe_forge_single(void __user *, regs->ip) : NULL);
-	}
+	force_sig_fault(SIGTRAP, si_code,
+			user_mode(regs) ? (void __user *)regs->ip : NULL);
+#endif
 }
 
 void user_single_step_report(struct pt_regs *regs)

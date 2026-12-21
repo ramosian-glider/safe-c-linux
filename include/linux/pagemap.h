@@ -20,12 +20,19 @@ struct folio_batch;
 unsigned long invalidate_mapping_pages(struct address_space *mapping,
 					pgoff_t start, pgoff_t end);
 
-static inline void invalidate_remote_inode(struct inode *inode)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline void invalidate_remote_inode(struct inode *inode)
 {
 	if (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) ||
 	    S_ISLNK(inode->i_mode))
 		invalidate_mapping_pages(inode->i_mapping, 0, -1);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 int invalidate_inode_pages2(struct address_space *mapping);
 int invalidate_inode_pages2_range(struct address_space *mapping,
 		pgoff_t start, pgoff_t end);
@@ -120,7 +127,11 @@ static inline errseq_t filemap_sample_wb_err(struct address_space *mapping)
  * Grab the most current superblock-level errseq_t value for the given
  * struct file.
  */
-static inline errseq_t file_sample_sb_err(struct file *file)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline errseq_t file_sample_sb_err(struct file *file)
 {
 	struct dentry *__safec_nullable dentry = file->f_path.dentry;
 
@@ -134,11 +145,14 @@ static inline errseq_t file_sample_sb_err(struct file *file)
  * required to prevent further writes to this file until we're done setting
  * flags.
  */
-static inline int inode_drain_writes(struct inode *inode)
+__unsafe static inline int inode_drain_writes(struct inode *inode)
 {
 	inode_dio_wait(inode);
 	return filemap_write_and_wait(inode->i_mapping);
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 static inline bool mapping_empty(const struct address_space *mapping)
 {
@@ -166,6 +180,19 @@ static inline bool mapping_empty(const struct address_space *mapping)
  * refcount and the referenced bit, which will be elevated or set in
  * the process of adding new cache pages to an inode.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void *__safec_nullable
+__pagemap_xa_head(const struct address_space *mapping)
+{
+	return rcu_access_pointer(mapping->i_pages.xa_head);
+}
+#pragma clang diagnostic pop
+#else
+#define __pagemap_xa_head(m) rcu_access_pointer((m)->i_pages.xa_head)
+#endif
+
 static inline bool mapping_shrinkable(const struct address_space *mapping)
 {
 	void *__single __safec_nullable head;
@@ -179,7 +206,7 @@ static inline bool mapping_shrinkable(const struct address_space *mapping)
 		return true;
 
 	/* Cache completely empty? Shrink away. */
-	head = rcu_access_pointer(mapping->i_pages.xa_head);
+	head = __pagemap_xa_head(mapping);
 	if (!head)
 		return true;
 
@@ -238,6 +265,23 @@ enum mapping_flags {
  * mapping_set_error to record the error in the mapping so that it can be
  * reported when the application calls fsync(2).
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void
+__pagemap_set_sb_err(struct address_space *mapping, int error)
+{
+	if (mapping->host)
+		errseq_set(&mapping->host->i_sb->s_wb_err, error);
+}
+#pragma clang diagnostic pop
+#else
+#define __pagemap_set_sb_err(m, e) do {					\
+	if ((m)->host)							\
+		errseq_set(&(m)->host->i_sb->s_wb_err, (e));		\
+} while (0)
+#endif
+
 static inline void mapping_set_error(struct address_space *mapping, int error)
 {
 	if (likely(!error))
@@ -247,8 +291,7 @@ static inline void mapping_set_error(struct address_space *mapping, int error)
 	__filemap_set_wb_err(mapping, error);
 
 	/* Record it in superblock */
-	if (mapping->host)
-		errseq_set(&mapping->host->i_sb->s_wb_err, error);
+	__pagemap_set_sb_err(mapping, error);
 
 	/* Record it in flags for now, for legacy callers */
 	if (error == -ENOSPC)
@@ -580,23 +623,37 @@ static inline struct address_space *__safec_nullable folio_flush_mapping(struct 
  *
  * Do not call this for folios which aren't in the page cache.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline struct inode *folio_inode(struct folio *folio)
+{
+	struct address_space *__safec_nullable mapping = folio->mapping;
+
+	if (unlikely(!mapping))
+		__builtin_trap();
+	return mapping->host;
+}
+#pragma clang diagnostic pop
+#else
 static inline struct inode *folio_inode(struct folio *folio)
 {
-#ifdef __SAFE_C__
-	struct address_space *__safec_nullable mapping;
-	struct inode *__ret;
-
-	__unsafe {
-		mapping = folio->mapping;
-		if (unlikely(!mapping))
-			__builtin_trap();
-		__ret = mapping->host;
-	}
-	return __ret;
-#else
 	return folio->mapping->host;
-#endif
 }
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void *__safec_nullable
+__pagemap_folio_get_private(const struct folio *folio)
+{
+	return folio_get_private(folio);
+}
+#pragma clang diagnostic pop
+#else
+#define __pagemap_folio_get_private(f) folio_get_private(f)
+#endif
 
 /**
  * folio_attach_private - Attach private data to a folio.
@@ -626,7 +683,7 @@ static inline void folio_attach_private(struct folio *folio, void *data)
 static inline void *__safec_nullable folio_change_private(struct folio *folio, void *__safec_nullable data)
 {
 #ifdef __SAFE_C__
-	void *__single __safec_nullable old = folio_get_private(folio);
+	void *__single __safec_nullable old = __pagemap_folio_get_private(folio);
 
 	__unsafe { folio->private = data; }
 	return old;
@@ -650,7 +707,7 @@ static inline void *__safec_nullable folio_change_private(struct folio *folio, v
 static inline void *__safec_nullable folio_detach_private(struct folio *folio)
 {
 #ifdef __SAFE_C__
-	void *__single __safec_nullable data = folio_get_private(folio);
+	void *__single __safec_nullable data = __pagemap_folio_get_private(folio);
 
 	if (!data)
 		return NULL;
@@ -681,10 +738,10 @@ static inline void *__safec_nullable detach_page_private(struct page *page)
 }
 
 #ifdef CONFIG_NUMA
-struct folio *__safec_nullable filemap_alloc_folio_noprof(gfp_t gfp, unsigned int order,
+struct folio *_Owned __safec_nullable filemap_alloc_folio_noprof(gfp_t gfp, unsigned int order,
 		struct mempolicy *__safec_nullable policy);
 #else
-static inline struct folio *__safec_nullable filemap_alloc_folio_noprof(gfp_t gfp, unsigned int order,
+static inline struct folio *_Owned __safec_nullable filemap_alloc_folio_noprof(gfp_t gfp, unsigned int order,
 		struct mempolicy *__safec_nullable policy)
 {
 	return folio_alloc_noprof(gfp, order);
@@ -694,20 +751,24 @@ static inline struct folio *__safec_nullable filemap_alloc_folio_noprof(gfp_t gf
 #define filemap_alloc_folio(...)				\
 	alloc_hooks(filemap_alloc_folio_noprof(__VA_ARGS__))
 
-static inline struct page *__safec_nullable __page_cache_alloc(gfp_t gfp)
-{
 #ifdef __SAFE_C__
-	struct page *__safec_nullable __ret;
-	struct folio *__safec_nullable __folio = filemap_alloc_folio(gfp, 0, NULL);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline struct page *_Owned __safec_nullable __page_cache_alloc(gfp_t gfp)
+{
+	struct folio *_Owned __safec_nullable __folio = filemap_alloc_folio(gfp, 0, NULL);
 
 	if (!__folio)
 		return NULL;
-	__unsafe { __ret = &__folio->page; }
-	return __ret;
-#else
-	return &filemap_alloc_folio(gfp, 0, NULL)->page;
-#endif
+	return __unsafe_forge_single(struct page *_Owned, &__folio->page);
 }
+#pragma clang diagnostic pop
+#else
+static inline struct page *__safec_nullable __page_cache_alloc(gfp_t gfp)
+{
+	return &filemap_alloc_folio(gfp, 0, NULL)->page;
+}
+#endif
 
 static inline gfp_t readahead_gfp_mask(struct address_space *x)
 {
@@ -816,7 +877,11 @@ static inline struct folio *__filemap_get_folio(struct address_space *mapping,
  *
  * Return: A folio or an ERR_PTR.
  */
-static inline struct folio *write_begin_get_folio(const struct kiocb *iocb,
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static inline struct folio *write_begin_get_folio(const struct kiocb *iocb,
 		  struct address_space *mapping, pgoff_t index, size_t len)
 {
         fgf_t fgp_flags = FGP_WRITEBEGIN;
@@ -829,6 +894,9 @@ static inline struct folio *write_begin_get_folio(const struct kiocb *iocb,
         return __filemap_get_folio(mapping, index, fgp_flags,
                                    mapping_gfp_mask(mapping));
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 /**
  * filemap_get_folio - Find and get a folio.
@@ -1013,9 +1081,22 @@ static inline loff_t folio_next_pos(const struct folio *folio)
  *
  * Return: The page containing the file data for this index.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct page *
+__pagemap_folio_page(struct folio *folio, unsigned long n)
+{
+	return folio_page(folio, n);
+}
+#pragma clang diagnostic pop
+#else
+#define __pagemap_folio_page(f, n) folio_page(f, n)
+#endif
+
 static inline struct page *folio_file_page(struct folio *folio, pgoff_t index)
 {
-	return folio_page(folio, index & (folio_nr_pages(folio) - 1));
+	return __pagemap_folio_page(folio, index & (folio_nr_pages(folio) - 1));
 }
 
 /**
@@ -1426,14 +1507,27 @@ bool filemap_range_has_writeback(struct address_space *mapping,
  * Return: %true if the caller should do filemap_write_and_wait_range() before
  * doing O_DIRECT to a page in this range, %false otherwise.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline bool
+__pagemap_mapping_tagged(const struct address_space *mapping, xa_mark_t tag)
+{
+	return mapping_tagged(mapping, tag);
+}
+#pragma clang diagnostic pop
+#else
+#define __pagemap_mapping_tagged(m, t) mapping_tagged(m, t)
+#endif
+
 static inline bool filemap_range_needs_writeback(struct address_space *mapping,
 						 loff_t start_byte,
 						 loff_t end_byte)
 {
 	if (!mapping->nrpages)
 		return false;
-	if (!mapping_tagged(mapping, PAGECACHE_TAG_DIRTY) &&
-	    !mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK))
+	if (!__pagemap_mapping_tagged(mapping, PAGECACHE_TAG_DIRTY) &&
+	    !__pagemap_mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK))
 		return false;
 	return filemap_range_has_writeback(mapping, start_byte, end_byte);
 }
@@ -1488,10 +1582,23 @@ static inline unsigned long dir_pages(const struct inode *inode)
  * Return: the number of bytes in the folio up to EOF,
  * or -EFAULT if the folio was truncated.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline loff_t
+__pagemap_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+#pragma clang diagnostic pop
+#else
+#define __pagemap_i_size_read(i) i_size_read(i)
+#endif
+
 static inline ssize_t folio_mkwrite_check_truncate(const struct folio *folio,
 						   const struct inode *inode)
 {
-	loff_t size = i_size_read(inode);
+	loff_t size = __pagemap_i_size_read(inode);
 	pgoff_t index = size >> PAGE_SHIFT;
 	size_t offset = offset_in_folio(folio, size);
 

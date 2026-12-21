@@ -7,6 +7,67 @@
 #define GFP_PGTABLE_KERNEL	(GFP_KERNEL | __GFP_ZERO | __GFP_SKIP_KASAN)
 #define GFP_PGTABLE_USER	(GFP_PGTABLE_KERNEL | __GFP_ACCOUNT)
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline pte_t *_Static
+__pgalloc_ptdesc_pte(const struct ptdesc *ptdesc)
+{
+	return ptdesc_address(ptdesc);
+}
+
+__unsafe static __always_inline pmd_t *_Static
+__pgalloc_ptdesc_pmd(const struct ptdesc *ptdesc)
+{
+	return ptdesc_address(ptdesc);
+}
+
+__unsafe static __always_inline pud_t *_Static
+__pgalloc_ptdesc_pud(const struct ptdesc *ptdesc)
+{
+	return ptdesc_address(ptdesc);
+}
+
+__unsafe static __always_inline p4d_t *_Static
+__pgalloc_ptdesc_p4d(const struct ptdesc *ptdesc)
+{
+	return ptdesc_address(ptdesc);
+}
+
+__unsafe static __always_inline pgd_t *_Static
+__pgalloc_ptdesc_pgd(const struct ptdesc *ptdesc)
+{
+	return ptdesc_address(ptdesc);
+}
+
+__unsafe static __always_inline struct page *_Static
+__pgalloc_ptdesc_page(struct ptdesc *ptdesc)
+{
+	return ptdesc_page(ptdesc);
+}
+
+__unsafe static __always_inline struct ptdesc *_Static
+__pgalloc_page_ptdesc(struct page *page)
+{
+	return page_ptdesc(page);
+}
+
+__unsafe static __always_inline void __pgalloc_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+#pragma clang diagnostic pop
+#else
+#define __pgalloc_ptdesc_pte(pt)	((pte_t *)ptdesc_address(pt))
+#define __pgalloc_ptdesc_pmd(pt)	((pmd_t *)ptdesc_address(pt))
+#define __pgalloc_ptdesc_pud(pt)	((pud_t *)ptdesc_address(pt))
+#define __pgalloc_ptdesc_p4d(pt)	((p4d_t *)ptdesc_address(pt))
+#define __pgalloc_ptdesc_pgd(pt)	((pgd_t *)ptdesc_address(pt))
+#define __pgalloc_ptdesc_page(pt)	ptdesc_page(pt)
+#define __pgalloc_page_ptdesc(p)	page_ptdesc(p)
+#define __pgalloc_bug_on(cond)		BUG_ON(cond)
+#endif
+
 /**
  * __pte_alloc_one_kernel - allocate memory for a PTE-level kernel page table
  * @mm: the mm_struct of the current context
@@ -29,7 +90,7 @@ static inline pte_t *__safec_nullable __pte_alloc_one_kernel_noprof(struct mm_st
 
 	ptdesc_set_kernel(ptdesc);
 
-	__unsafe { return ptdesc_address(ptdesc); }
+	return __pgalloc_ptdesc_pte(ptdesc);
 }
 #define __pte_alloc_one_kernel(...)	alloc_hooks(__pte_alloc_one_kernel_noprof(__VA_ARGS__))
 
@@ -81,7 +142,7 @@ static inline pgtable_t __safec_nullable __pte_alloc_one_noprof(struct mm_struct
 		return NULL;
 	}
 
-	return ptdesc_page(ptdesc);
+	return __pgalloc_ptdesc_page(ptdesc);
 }
 #define __pte_alloc_one(...)	alloc_hooks(__pte_alloc_one_noprof(__VA_ARGS__))
 
@@ -113,7 +174,7 @@ static inline pgtable_t __safec_nullable pte_alloc_one_noprof(struct mm_struct *
  */
 static inline void pte_free(struct mm_struct *mm, struct page *pte_page)
 {
-	struct ptdesc *ptdesc = page_ptdesc(pte_page);
+	struct ptdesc *ptdesc = __pgalloc_page_ptdesc(pte_page);
 
 	pagetable_dtor_free(ptdesc);
 }
@@ -151,7 +212,7 @@ static inline pmd_t *__safec_nullable pmd_alloc_one_noprof(struct mm_struct *mm,
 	if (mm == &init_mm)
 		ptdesc_set_kernel(ptdesc);
 
-	__unsafe { return ptdesc_address(ptdesc); }
+	return __pgalloc_ptdesc_pmd(ptdesc);
 }
 #define pmd_alloc_one(...)	alloc_hooks(pmd_alloc_one_noprof(__VA_ARGS__))
 #endif
@@ -161,7 +222,7 @@ static inline void pmd_free(struct mm_struct *mm, pmd_t *pmd)
 {
 	struct ptdesc *ptdesc = virt_to_ptdesc(pmd);
 
-	BUG_ON((unsigned long)pmd & (PAGE_SIZE-1));
+	__pgalloc_bug_on((unsigned long)pmd & (PAGE_SIZE-1));
 	pagetable_dtor_free(ptdesc);
 }
 #endif
@@ -187,7 +248,7 @@ static inline pud_t *__safec_nullable __pud_alloc_one_noprof(struct mm_struct *m
 	if (mm == &init_mm)
 		ptdesc_set_kernel(ptdesc);
 
-	__unsafe { return ptdesc_address(ptdesc); }
+	return __pgalloc_ptdesc_pud(ptdesc);
 }
 #define __pud_alloc_one(...)	alloc_hooks(__pud_alloc_one_noprof(__VA_ARGS__))
 
@@ -212,7 +273,7 @@ static inline void __pud_free(struct mm_struct *mm, pud_t *pud)
 {
 	struct ptdesc *ptdesc = virt_to_ptdesc(pud);
 
-	BUG_ON((unsigned long)pud & (PAGE_SIZE-1));
+	__pgalloc_bug_on((unsigned long)pud & (PAGE_SIZE-1));
 	pagetable_dtor_free(ptdesc);
 }
 
@@ -244,7 +305,7 @@ static inline p4d_t *__safec_nullable __p4d_alloc_one_noprof(struct mm_struct *m
 	if (mm == &init_mm)
 		ptdesc_set_kernel(ptdesc);
 
-	__unsafe { return ptdesc_address(ptdesc); }
+	return __pgalloc_ptdesc_p4d(ptdesc);
 }
 #define __p4d_alloc_one(...)	alloc_hooks(__p4d_alloc_one_noprof(__VA_ARGS__))
 
@@ -260,7 +321,7 @@ static inline void __p4d_free(struct mm_struct *mm, p4d_t *p4d)
 {
 	struct ptdesc *ptdesc = virt_to_ptdesc(p4d);
 
-	BUG_ON((unsigned long)p4d & (PAGE_SIZE-1));
+	__pgalloc_bug_on((unsigned long)p4d & (PAGE_SIZE-1));
 	pagetable_dtor_free(ptdesc);
 }
 
@@ -291,7 +352,7 @@ static inline pgd_t *__safec_nullable __pgd_alloc_noprof(struct mm_struct *mm, u
 	if (mm == &init_mm)
 		ptdesc_set_kernel(ptdesc);
 
-	__unsafe { return ptdesc_address(ptdesc); }
+	return __pgalloc_ptdesc_pgd(ptdesc);
 }
 #define __pgd_alloc(...)	alloc_hooks(__pgd_alloc_noprof(__VA_ARGS__))
 
@@ -299,7 +360,7 @@ static inline void __pgd_free(struct mm_struct *mm, pgd_t *pgd)
 {
 	struct ptdesc *ptdesc = virt_to_ptdesc(pgd);
 
-	BUG_ON((unsigned long)pgd & (PAGE_SIZE-1));
+	__pgalloc_bug_on((unsigned long)pgd & (PAGE_SIZE-1));
 	pagetable_dtor_free(ptdesc);
 }
 

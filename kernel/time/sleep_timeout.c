@@ -17,14 +17,46 @@
  */
 struct process_timer {
 	struct timer_list timer;
-	struct task_struct *task;
+	struct task_struct *_Unchecked task;
 };
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_set_process_timer_task(struct process_timer *pt)
+{
+	pt->task = current;
+}
+
+__unsafe static __always_inline struct process_timer *__single
+__safec_process_timer_of(struct timer_list *t)
+{
+	return timer_container_of((struct process_timer *)NULL, t, timer);
+}
+
+__unsafe static __always_inline void __safec_set_current_state(unsigned int state)
+{
+	__set_current_state(state);
+}
+
+__unsafe static __always_inline bool __safec_signal_pending_current(void)
+{
+	return signal_pending(current);
+}
+#else
+#define __safec_process_timer_of(t)	timer_container_of((struct process_timer *)NULL, (t), timer)
+#define __safec_set_current_state(s)	__set_current_state(s)
+#define __safec_signal_pending_current() signal_pending(current)
+#endif
 
 static void process_timeout(struct timer_list *t)
 {
+#ifdef __SAFE_C__
+	struct process_timer *timeout = __safec_process_timer_of(t);
+#else
 	struct process_timer *timeout = timer_container_of(timeout, t, timer);
+#endif
 
-	wake_up_process(timeout->task);
+	__unsafe { wake_up_process(timeout->task); }
 }
 
 /**
@@ -86,14 +118,18 @@ signed long __sched schedule_timeout(signed long timeout)
 			pr_err("%s: wrong timeout value %lx\n",
 			       (const char *__null_terminated)__func__, timeout);
 			dump_stack();
-			__set_current_state(TASK_RUNNING);
+			__safec_set_current_state(TASK_RUNNING);
 			goto out;
 		}
 	}
 
 	expire = timeout + jiffies;
 
+#ifdef __SAFE_C__
+	__safec_set_process_timer_task(&timer);
+#else
 	timer.task = current;
+#endif
 	timer_setup_on_stack(&timer.timer, process_timeout, 0);
 	timer.timer.expires = expire;
 	add_timer(&timer.timer);
@@ -125,7 +161,7 @@ EXPORT_SYMBOL(schedule_timeout);
  */
 signed long __sched schedule_timeout_interruptible(signed long timeout)
 {
-	__set_current_state(TASK_INTERRUPTIBLE);
+	__safec_set_current_state(TASK_INTERRUPTIBLE);
 	return schedule_timeout(timeout);
 }
 EXPORT_SYMBOL(schedule_timeout_interruptible);
@@ -140,7 +176,7 @@ EXPORT_SYMBOL(schedule_timeout_interruptible);
  */
 signed long __sched schedule_timeout_killable(signed long timeout)
 {
-	__set_current_state(TASK_KILLABLE);
+	__safec_set_current_state(TASK_KILLABLE);
 	return schedule_timeout(timeout);
 }
 EXPORT_SYMBOL(schedule_timeout_killable);
@@ -155,7 +191,7 @@ EXPORT_SYMBOL(schedule_timeout_killable);
  */
 signed long __sched schedule_timeout_uninterruptible(signed long timeout)
 {
-	__set_current_state(TASK_UNINTERRUPTIBLE);
+	__safec_set_current_state(TASK_UNINTERRUPTIBLE);
 	return schedule_timeout(timeout);
 }
 EXPORT_SYMBOL(schedule_timeout_uninterruptible);
@@ -172,7 +208,7 @@ EXPORT_SYMBOL(schedule_timeout_uninterruptible);
  */
 signed long __sched schedule_timeout_idle(signed long timeout)
 {
-	__set_current_state(TASK_IDLE);
+	__safec_set_current_state(TASK_IDLE);
 	return schedule_timeout(timeout);
 }
 EXPORT_SYMBOL(schedule_timeout_idle);
@@ -197,7 +233,7 @@ int __sched schedule_hrtimeout_range_clock(ktime_t *__safec_nullable expires, u6
 	 * matter whether this is an absolute or a relative time.
 	 */
 	if (expires && *expires == 0) {
-		__set_current_state(TASK_RUNNING);
+		__safec_set_current_state(TASK_RUNNING);
 		return 0;
 	}
 
@@ -219,7 +255,7 @@ int __sched schedule_hrtimeout_range_clock(ktime_t *__safec_nullable expires, u6
 	hrtimer_cancel(&t.timer);
 	destroy_hrtimer_on_stack(&t.timer);
 
-	__set_current_state(TASK_RUNNING);
+	__safec_set_current_state(TASK_RUNNING);
 
 	return !hrtimer_sleeper_task_get(&t) ? 0 : -EINTR;
 }
@@ -336,7 +372,7 @@ unsigned long msleep_interruptible(unsigned int msecs)
 {
 	unsigned long timeout = msecs_to_jiffies(msecs);
 
-	while (timeout && !signal_pending(current))
+	while (timeout && !__safec_signal_pending_current())
 		timeout = schedule_timeout_interruptible(timeout);
 	return jiffies_to_msecs(timeout);
 }
@@ -369,7 +405,7 @@ void __sched usleep_range_state(unsigned long min, unsigned long max, unsigned i
 		delta = 0;
 
 	for (;;) {
-		__set_current_state(state);
+		__safec_set_current_state(state);
 		/* Do not return before the requested sleep time has elapsed */
 		if (!schedule_hrtimeout_range(&exp, delta, HRTIMER_MODE_ABS))
 			break;

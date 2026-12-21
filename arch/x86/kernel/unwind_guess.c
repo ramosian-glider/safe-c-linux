@@ -48,11 +48,20 @@ __unwind_guess_scan_stack(struct unwind_state *state)
 	return false;
 }
 
-__unsafe static __always_inline bool
+static __always_inline bool
 __unwind_guess_next_stack(struct unwind_state *state)
 {
-	return !get_stack_info(state->sp, state->task, &state->stack_info,
-			       &state->stack_mask);
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+	__unsafe {
+		return !get_stack_info(state->sp, state->task, &state->stack_info,
+				       &state->stack_mask);
+	}
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 }
 
 __unsafe static __always_inline void

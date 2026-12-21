@@ -31,6 +31,257 @@
 /* So that the fiemap access checks can't overflow on 32 bit machines. */
 #define FIEMAP_MAX_EXTENTS	(UINT_MAX / sizeof(struct fiemap_extent))
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct inode *
+__safec_ioctl_file_inode(struct file *filp)
+{
+	return file_inode(filp);
+}
+
+__unsafe static __always_inline loff_t
+__safec_ioctl_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+
+__unsafe static __always_inline int
+__safec_vfs_unlocked_ioctl(struct file *filp, unsigned int cmd,
+			   unsigned long arg)
+{
+	if (!filp->f_op->unlocked_ioctl)
+		return -ENOIOCTLCMD;
+	return filp->f_op->unlocked_ioctl(filp, cmd, arg);
+}
+
+__unsafe static __always_inline int
+__safec_get_user_int(int *val, const int __user *p)
+{
+	return get_user(*val, p);
+}
+
+__unsafe static __always_inline int
+__safec_put_user_int(int val, int __user *p)
+{
+	return put_user(val, p);
+}
+
+__unsafe static __always_inline void __safec_fibmap_warn(struct file *filp)
+{
+	struct super_block *sb = file_inode(filp)->i_sb;
+
+	pr_warn_ratelimited("[%s/%d] FS: %s File: %pD4 would truncate fibmap result\n",
+			    __unsafe_forge_null_terminated(const char *, current->comm),
+			    task_pid_nr(current),
+			    __unsafe_forge_null_terminated(const char *, sb->s_id),
+			    filp);
+}
+
+__unsafe static __always_inline long
+__safec_fiemap_copy_extent(struct fiemap_extent_info *fieinfo,
+			   const struct fiemap_extent *extent)
+{
+	struct fiemap_extent __user *__bidi_indexable dest =
+		__unsafe_forge_bidi_indexable(struct fiemap_extent __user *,
+					      fieinfo->fi_extents_start,
+					      (size_t)fieinfo->fi_extents_max *
+					      sizeof(*dest));
+
+	dest += fieinfo->fi_extents_mapped;
+	return copy_to_user(dest, extent, sizeof(*extent));
+}
+
+__unsafe static __always_inline u64
+__safec_inode_maxbytes(struct inode *inode)
+{
+	return inode->i_sb->s_maxbytes;
+}
+
+__unsafe static __always_inline int
+__safec_inode_write_and_wait(struct inode *inode)
+{
+	return filemap_write_and_wait(inode->i_mapping);
+}
+
+__unsafe static __always_inline bool
+__safec_has_fiemap(struct inode *inode)
+{
+	return inode->i_op->fiemap != NULL;
+}
+
+__unsafe static __always_inline void
+__safec_fiemap_set_start(struct fiemap_extent_info *fieinfo,
+			 struct fiemap __user *ufiemap)
+{
+	fieinfo->fi_extents_start =
+		__unsafe_forge_single(struct fiemap_extent __user *,
+				      (unsigned long)ufiemap +
+				      offsetof(struct fiemap, fm_extents));
+}
+
+__unsafe static __always_inline int
+__safec_call_fiemap(struct inode *inode, struct fiemap_extent_info *fieinfo,
+		    u64 start, u64 len)
+{
+	return inode->i_op->fiemap(inode, fieinfo, start, len);
+}
+
+__unsafe static __always_inline loff_t
+__safec_clone_fd_range(struct file *dst_file, unsigned long srcfd,
+		       u64 off, u64 olen, u64 destoff)
+{
+	struct fd src_file = fdget(srcfd);
+	loff_t cloned;
+
+	if (fd_empty(src_file))
+		return -EBADF;
+	cloned = vfs_clone_file_range(fd_file(src_file), off, dst_file, destoff,
+				      olen, 0);
+	fdput(src_file);
+	return cloned;
+}
+
+__unsafe static __always_inline int
+__safec_call_fasync(unsigned int fd, struct file *filp, int on)
+{
+	if (!filp->f_op->fasync)
+		return -ENOTTY;
+	return filp->f_op->fasync(fd, filp, on);
+}
+
+__unsafe static __always_inline int __safec_fsfreeze(struct file *filp)
+{
+	struct super_block *sb = file_inode(filp)->i_sb;
+
+	if (!ns_capable(sb->s_user_ns, CAP_SYS_ADMIN))
+		return -EPERM;
+
+	if (sb->s_op->freeze_fs == NULL && sb->s_op->freeze_super == NULL)
+		return -EOPNOTSUPP;
+
+	if (sb->s_op->freeze_super)
+		return sb->s_op->freeze_super(sb, FREEZE_HOLDER_USERSPACE, NULL);
+	return freeze_super(sb, FREEZE_HOLDER_USERSPACE, NULL);
+}
+
+__unsafe static __always_inline int __safec_fsthaw(struct file *filp)
+{
+	struct super_block *sb = file_inode(filp)->i_sb;
+
+	if (!ns_capable(sb->s_user_ns, CAP_SYS_ADMIN))
+		return -EPERM;
+
+	if (sb->s_op->thaw_super)
+		return sb->s_op->thaw_super(sb, FREEZE_HOLDER_USERSPACE, NULL);
+	return thaw_super(sb, FREEZE_HOLDER_USERSPACE, NULL);
+}
+
+__unsafe static __always_inline int
+__safec_get_user_u16_dest_count(u16 *count,
+				const struct file_dedupe_range __user *argp)
+{
+	return get_user(*count, &argp->dest_count);
+}
+
+__unsafe static __always_inline struct file_dedupe_range *_Owned __safec_nullable
+__safec_memdup_dedupe(const struct file_dedupe_range __user *argp,
+		      unsigned long size, int *err)
+{
+	struct file_dedupe_range *dup = memdup_user(argp, size);
+
+	if (IS_ERR(dup)) {
+		*err = PTR_ERR(dup);
+		return NULL;
+	}
+	return dup;
+}
+
+__unsafe static __always_inline void
+__safec_kfree_dedupe(struct file_dedupe_range *_Owned dup)
+{
+	kfree(dup);
+}
+
+__unsafe static __always_inline int
+__safec_get_sb_uuid(struct file *file, struct fsuuid2 *u)
+{
+	struct super_block *sb = file_inode(file)->i_sb;
+
+	if (!sb->s_uuid_len)
+		return -ENOTTY;
+
+	u->len = sb->s_uuid_len;
+	memcpy(&u->uuid[0], &sb->s_uuid, sb->s_uuid_len);
+	return 0;
+}
+
+__unsafe static __always_inline int
+__safec_get_sb_sysfs_path(struct file *file, struct fs_sysfs_path *u)
+{
+	struct super_block *sb = file_inode(file)->i_sb;
+
+	if (!strlen(sb->s_sysfs_name))
+		return -ENOTTY;
+
+	u->len = scnprintf(__unsafe_forge_single(char *, u->name),
+			   sizeof(u->name), "%s/%s", sb->s_type->name,
+			   __unsafe_forge_null_terminated(const char *,
+							  sb->s_sysfs_name));
+	return 0;
+}
+
+__unsafe static __always_inline void __user *_Static
+__safec_ioctl_voidp(unsigned long arg)
+{
+	return __unsafe_forge_single(void __user *, arg);
+}
+
+__unsafe static __always_inline int __user *_Static
+__safec_ioctl_intp(unsigned long arg)
+{
+	return __unsafe_forge_single(int __user *, arg);
+}
+
+__unsafe static __always_inline unsigned int __user *_Static
+__safec_ioctl_uintp(unsigned long arg)
+{
+	return __unsafe_forge_single(unsigned int __user *, arg);
+}
+
+__unsafe static __always_inline struct fiemap __user *_Static
+__safec_ioctl_fiemap(unsigned long arg)
+{
+	return __unsafe_forge_single(struct fiemap __user *, arg);
+}
+
+__unsafe static __always_inline struct file_clone_range __user *_Static
+__safec_ioctl_clone_range(unsigned long arg)
+{
+	return __unsafe_forge_single(struct file_clone_range __user *, arg);
+}
+
+__unsafe static __always_inline struct file_dedupe_range __user *_Static
+__safec_ioctl_dedupe_range(unsigned long arg)
+{
+	return __unsafe_forge_single(struct file_dedupe_range __user *, arg);
+}
+
+__unsafe static __always_inline int
+__safec_ioctl_figetbsz(struct inode *inode, int __user *p)
+{
+	if (!inode->i_sb->s_blocksize)
+		return -EINVAL;
+
+	return put_user(inode->i_sb->s_blocksize, p);
+}
+
+__unsafe static __always_inline int
+__safec_ioctl_fionread(struct file *filp, struct inode *inode, int __user *p)
+{
+	return put_user(clamp_t(loff_t, i_size_read(inode) - filp->f_pos,
+				INT_MIN, INT_MAX), p);
+}
+#endif
+
 /**
  * vfs_ioctl - call filesystem specific ioctl methods
  * @filp:	open file to invoke ioctl method on
@@ -46,27 +297,41 @@ static int vfs_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	int error = -ENOTTY;
 
+#ifdef __SAFE_C__
+	error = __safec_vfs_unlocked_ioctl(filp, cmd, arg);
+#else
 	if (!filp->f_op->unlocked_ioctl)
 		goto out;
 
 	error = filp->f_op->unlocked_ioctl(filp, cmd, arg);
+#endif
 	if (error == -ENOIOCTLCMD)
 		error = -ENOTTY;
+#ifndef __SAFE_C__
  out:
+#endif
 	return error;
 }
 
 static int ioctl_fibmap(struct file *filp, int __user *p)
 {
+#ifdef __SAFE_C__
+	struct inode *inode = __safec_ioctl_file_inode(filp);
+#else
 	struct inode *inode = file_inode(filp);
 	struct super_block *sb = inode->i_sb;
+#endif
 	int error, ur_block;
 	sector_t block;
 
 	if (!capable(CAP_SYS_RAWIO))
 		return -EPERM;
 
+#ifdef __SAFE_C__
+	error = __safec_get_user_int(&ur_block, p);
+#else
 	error = get_user(ur_block, p);
+#endif
 	if (error)
 		return error;
 
@@ -78,13 +343,13 @@ static int ioctl_fibmap(struct file *filp, int __user *p)
 
 	if (block > INT_MAX) {
 		error = -ERANGE;
-		__unsafe {
-			pr_warn_ratelimited("[%s/%d] FS: %s File: %pD4 would truncate fibmap result\n",
-					    __unsafe_forge_null_terminated(const char *, current->comm),
-					    task_pid_nr(current),
-					    __unsafe_forge_null_terminated(const char *, sb->s_id),
-					    filp);
-		}
+#ifdef __SAFE_C__
+		__safec_fibmap_warn(filp);
+#else
+		pr_warn_ratelimited("[%s/%d] FS: %s File: %pD4 would truncate fibmap result\n",
+				    current->comm, task_pid_nr(current),
+				    sb->s_id, filp);
+#endif
 	}
 
 	if (error)
@@ -92,7 +357,11 @@ static int ioctl_fibmap(struct file *filp, int __user *p)
 	else
 		ur_block = block;
 
+#ifdef __SAFE_C__
+	if (__safec_put_user_int(ur_block, p))
+#else
 	if (put_user(ur_block, p))
+#endif
 		error = -EFAULT;
 
 	return error;
@@ -148,18 +417,8 @@ int fiemap_fill_next_extent(struct fiemap_extent_info *fieinfo, u64 logical,
 	extent.fe_flags = flags;
 
 #ifdef __SAFE_C__
-	{
-		struct fiemap_extent __user *__bidi_indexable dest;
-
-		__unsafe {
-			dest = __unsafe_forge_bidi_indexable(struct fiemap_extent __user *,
-							     fieinfo->fi_extents_start,
-							     (size_t)fieinfo->fi_extents_max * sizeof(*dest));
-		}
-		dest += fieinfo->fi_extents_mapped;
-		if (copy_to_user(dest, &extent, sizeof(extent)))
-			return -EFAULT;
-	}
+	if (__safec_fiemap_copy_extent(fieinfo, &extent))
+		return -EFAULT;
 #else
 	dest += fieinfo->fi_extents_mapped;
 	if (copy_to_user(dest, &extent, sizeof(extent)))
@@ -189,7 +448,11 @@ EXPORT_SYMBOL(fiemap_fill_next_extent);
 int fiemap_prep(struct inode *inode, struct fiemap_extent_info *fieinfo,
 		u64 start, u64 *len, u32 supported_flags)
 {
+#ifdef __SAFE_C__
+	u64 maxbytes = __safec_inode_maxbytes(inode);
+#else
 	u64 maxbytes = inode->i_sb->s_maxbytes;
+#endif
 	u32 incompat_flags;
 	int ret = 0;
 
@@ -213,7 +476,11 @@ int fiemap_prep(struct inode *inode, struct fiemap_extent_info *fieinfo,
 	}
 
 	if (fieinfo->fi_flags & FIEMAP_FLAG_SYNC)
+#ifdef __SAFE_C__
+		ret = __safec_inode_write_and_wait(inode);
+#else
 		ret = filemap_write_and_wait(inode->i_mapping);
+#endif
 	return ret;
 }
 EXPORT_SYMBOL(fiemap_prep);
@@ -222,11 +489,20 @@ static int ioctl_fiemap(struct file *filp, struct fiemap __user *ufiemap)
 {
 	struct fiemap fiemap;
 	struct fiemap_extent_info fieinfo = { 0, };
+#ifdef __SAFE_C__
+	struct inode *inode = __safec_ioctl_file_inode(filp);
+#else
 	struct inode *inode = file_inode(filp);
+#endif
 	int error;
 
+#ifdef __SAFE_C__
+	if (!__safec_has_fiemap(inode))
+		return -EOPNOTSUPP;
+#else
 	if (!inode->i_op->fiemap)
 		return -EOPNOTSUPP;
+#endif
 
 	if (copy_from_user(&fiemap, ufiemap, sizeof(fiemap)))
 		return -EFAULT;
@@ -237,16 +513,16 @@ static int ioctl_fiemap(struct file *filp, struct fiemap __user *ufiemap)
 	fieinfo.fi_flags = fiemap.fm_flags;
 	fieinfo.fi_extents_max = fiemap.fm_extent_count;
 #ifdef __SAFE_C__
-	__unsafe {
-		fieinfo.fi_extents_start = __unsafe_forge_single(struct fiemap_extent __user *,
-								 (unsigned long)ufiemap + offsetof(struct fiemap, fm_extents));
-	}
+	__safec_fiemap_set_start(&fieinfo, ufiemap);
+
+	error = __safec_call_fiemap(inode, &fieinfo, fiemap.fm_start,
+				    fiemap.fm_length);
 #else
 	fieinfo.fi_extents_start = ufiemap->fm_extents;
-#endif
 
 	error = inode->i_op->fiemap(inode, &fieinfo, fiemap.fm_start,
 			fiemap.fm_length);
+#endif
 
 	fiemap.fm_flags = fieinfo.fi_flags;
 	fiemap.fm_mapped_extents = fieinfo.fi_extents_mapped;
@@ -259,6 +535,19 @@ static int ioctl_fiemap(struct file *filp, struct fiemap __user *ufiemap)
 static int ioctl_file_clone(struct file *dst_file, unsigned long srcfd,
 			    u64 off, u64 olen, u64 destoff)
 {
+#ifdef __SAFE_C__
+	loff_t cloned = __safec_clone_fd_range(dst_file, srcfd, off, olen,
+					       destoff);
+	int ret;
+
+	if (cloned < 0)
+		ret = cloned;
+	else if (olen && cloned != olen)
+		ret = -EINVAL;
+	else
+		ret = 0;
+	return ret;
+#else
 	CLASS(fd, src_file)(srcfd);
 	loff_t cloned;
 	int ret;
@@ -274,6 +563,7 @@ static int ioctl_file_clone(struct file *dst_file, unsigned long srcfd,
 	else
 		ret = 0;
 	return ret;
+#endif
 }
 
 static int ioctl_file_clone_range(struct file *file,
@@ -296,7 +586,11 @@ static int ioctl_file_clone_range(struct file *file,
  */
 static int ioctl_preallocate(struct file *filp, int mode, void __user *argp)
 {
+#ifdef __SAFE_C__
+	struct inode *inode = __safec_ioctl_file_inode(filp);
+#else
 	struct inode *inode = file_inode(filp);
+#endif
 	struct space_resv sr;
 
 	if (copy_from_user(&sr, argp, sizeof(sr)))
@@ -309,7 +603,11 @@ static int ioctl_preallocate(struct file *filp, int mode, void __user *argp)
 		sr.l_start += filp->f_pos;
 		break;
 	case SEEK_END:
+#ifdef __SAFE_C__
+		sr.l_start += __safec_ioctl_i_size_read(inode);
+#else
 		sr.l_start += i_size_read(inode);
+#endif
 		break;
 	default:
 		return -EINVAL;
@@ -325,7 +623,11 @@ static int ioctl_preallocate(struct file *filp, int mode, void __user *argp)
 static int compat_ioctl_preallocate(struct file *file, int mode,
 				    struct space_resv_32 __user *argp)
 {
+#ifdef __SAFE_C__
+	struct inode *inode = __safec_ioctl_file_inode(file);
+#else
 	struct inode *inode = file_inode(file);
+#endif
 	struct space_resv_32 sr;
 
 	if (copy_from_user(&sr, argp, sizeof(sr)))
@@ -338,7 +640,11 @@ static int compat_ioctl_preallocate(struct file *file, int mode,
 		sr.l_start += file->f_pos;
 		break;
 	case SEEK_END:
+#ifdef __SAFE_C__
+		sr.l_start += __safec_ioctl_i_size_read(inode);
+#else
 		sr.l_start += i_size_read(inode);
+#endif
 		break;
 	default:
 		return -EINVAL;
@@ -371,7 +677,11 @@ static int ioctl_fionbio(struct file *filp, int __user *argp)
 	unsigned int flag;
 	int on, error;
 
+#ifdef __SAFE_C__
+	error = __safec_get_user_int(&on, argp);
+#else
 	error = get_user(on, argp);
+#endif
 	if (error)
 		return error;
 	flag = O_NONBLOCK;
@@ -395,24 +705,35 @@ static int ioctl_fioasync(unsigned int fd, struct file *filp,
 	unsigned int flag;
 	int on, error;
 
+#ifdef __SAFE_C__
+	error = __safec_get_user_int(&on, argp);
+#else
 	error = get_user(on, argp);
+#endif
 	if (error)
 		return error;
 	flag = on ? FASYNC : 0;
 
 	/* Did FASYNC state change ? */
 	if ((flag ^ filp->f_flags) & FASYNC) {
+#ifdef __SAFE_C__
+		error = __safec_call_fasync(fd, filp, on);
+#else
 		if (filp->f_op->fasync)
 			/* fasync() adjusts filp->f_flags */
 			error = filp->f_op->fasync(fd, filp, on);
 		else
 			error = -ENOTTY;
+#endif
 	}
 	return error < 0 ? error : 0;
 }
 
 static int ioctl_fsfreeze(struct file *filp)
 {
+#ifdef __SAFE_C__
+	return __safec_fsfreeze(filp);
+#else
 	struct super_block *sb = file_inode(filp)->i_sb;
 
 	if (!ns_capable(sb->s_user_ns, CAP_SYS_ADMIN))
@@ -423,13 +744,6 @@ static int ioctl_fsfreeze(struct file *filp)
 		return -EOPNOTSUPP;
 
 	/* Freeze */
-#ifdef __SAFE_C__
-	__unsafe {
-		if (sb->s_op->freeze_super)
-			return sb->s_op->freeze_super(sb, FREEZE_HOLDER_USERSPACE, 0);
-		return freeze_super(sb, FREEZE_HOLDER_USERSPACE, 0);
-	}
-#else
 	if (sb->s_op->freeze_super)
 		return sb->s_op->freeze_super(sb, FREEZE_HOLDER_USERSPACE, NULL);
 	return freeze_super(sb, FREEZE_HOLDER_USERSPACE, NULL);
@@ -438,19 +752,15 @@ static int ioctl_fsfreeze(struct file *filp)
 
 static int ioctl_fsthaw(struct file *filp)
 {
+#ifdef __SAFE_C__
+	return __safec_fsthaw(filp);
+#else
 	struct super_block *sb = file_inode(filp)->i_sb;
 
 	if (!ns_capable(sb->s_user_ns, CAP_SYS_ADMIN))
 		return -EPERM;
 
 	/* Thaw */
-#ifdef __SAFE_C__
-	__unsafe {
-		if (sb->s_op->thaw_super)
-			return sb->s_op->thaw_super(sb, FREEZE_HOLDER_USERSPACE, 0);
-		return thaw_super(sb, FREEZE_HOLDER_USERSPACE, 0);
-	}
-#else
 	if (sb->s_op->thaw_super)
 		return sb->s_op->thaw_super(sb, FREEZE_HOLDER_USERSPACE, NULL);
 	return thaw_super(sb, FREEZE_HOLDER_USERSPACE, NULL);
@@ -461,11 +771,35 @@ static int ioctl_file_dedupe_range(struct file *file,
 				   struct file_dedupe_range __user *argp)
 {
 #ifdef __SAFE_C__
-	struct file_dedupe_range *__safec_nullable same = NULL;
-	struct file_dedupe_range *dup;
+	struct file_dedupe_range *_Owned __safec_nullable dup;
+	int ret;
+	unsigned long size;
+	u16 count;
+
+	if (__safec_get_user_u16_dest_count(&count, argp))
+		return -EFAULT;
+
+	size = size_add(sizeof(*dup),
+			size_mul(count, sizeof(struct file_dedupe_range_info)));
+	if (size > PAGE_SIZE)
+		return -ENOMEM;
+
+	dup = __safec_memdup_dedupe(argp, size, &ret);
+	if (!dup)
+		return ret;
+
+	dup->dest_count = count;
+	ret = vfs_dedupe_file_range(file, dup);
+	if (ret)
+		goto out_free;
+
+	if (copy_to_user(argp, dup, size))
+		ret = -EFAULT;
+out_free:
+	__safec_kfree_dedupe(dup);
+	return ret;
 #else
 	struct file_dedupe_range *same = NULL;
-#endif
 	int ret;
 	unsigned long size;
 	u16 count;
@@ -475,31 +809,12 @@ static int ioctl_file_dedupe_range(struct file *file,
 		goto out;
 	}
 
-#ifdef __SAFE_C__
-	size = size_add(sizeof(*same),
-			size_mul(count, sizeof(struct file_dedupe_range_info)));
-#else
 	size = struct_size(same, info, count);
-#endif
 	if (size > PAGE_SIZE) {
 		ret = -ENOMEM;
 		goto out;
 	}
 
-#ifdef __SAFE_C__
-	dup = memdup_user(argp, size);
-	if (IS_ERR(dup)) {
-		ret = PTR_ERR(dup);
-		goto out;
-	}
-	same = dup;
-	dup->dest_count = count;
-	ret = vfs_dedupe_file_range(file, dup);
-	if (ret)
-		goto out;
-
-	ret = copy_to_user(argp, dup, size);
-#else
 	same = memdup_user(argp, size);
 	if (IS_ERR(same)) {
 		ret = PTR_ERR(same);
@@ -513,22 +828,26 @@ static int ioctl_file_dedupe_range(struct file *file,
 		goto out;
 
 	ret = copy_to_user(argp, same, size);
-#endif
 	if (ret)
 		ret = -EFAULT;
 
 out:
-#ifdef __SAFE_C__
-	if (same)
-		kfree(same);
-#else
 	kfree(same);
-#endif
 	return ret;
+#endif
 }
 
 static int ioctl_getfsuuid(struct file *file, void __user *argp)
 {
+#ifdef __SAFE_C__
+	struct fsuuid2 u = {};
+	int err = __safec_get_sb_uuid(file, &u);
+
+	if (err)
+		return err;
+
+	return copy_to_user(argp, &u, sizeof(u)) ? -EFAULT : 0;
+#else
 	struct super_block *sb = file_inode(file)->i_sb;
 	struct fsuuid2 u = { .len = sb->s_uuid_len, };
 
@@ -538,10 +857,20 @@ static int ioctl_getfsuuid(struct file *file, void __user *argp)
 	memcpy(&u.uuid[0], &sb->s_uuid, sb->s_uuid_len);
 
 	return copy_to_user(argp, &u, sizeof(u)) ? -EFAULT : 0;
+#endif
 }
 
 static int ioctl_get_fs_sysfs_path(struct file *file, void __user *argp)
 {
+#ifdef __SAFE_C__
+	struct fs_sysfs_path u = {};
+	int err = __safec_get_sb_sysfs_path(file, &u);
+
+	if (err)
+		return err;
+
+	return copy_to_user(argp, &u, sizeof(u)) ? -EFAULT : 0;
+#else
 	struct super_block *sb = file_inode(file)->i_sb;
 
 	if (!strlen(sb->s_sysfs_name))
@@ -549,22 +878,14 @@ static int ioctl_get_fs_sysfs_path(struct file *file, void __user *argp)
 
 	struct fs_sysfs_path u = {};
 
-	__unsafe {
-		u.len = scnprintf(__unsafe_forge_single(char *, u.name),
-				  sizeof(u.name), "%s/%s", sb->s_type->name,
-				  __unsafe_forge_null_terminated(const char *, sb->s_sysfs_name));
-	}
+	u.len = scnprintf(u.name, sizeof(u.name), "%s/%s", sb->s_type->name,
+			  sb->s_sysfs_name);
 
 	return copy_to_user(argp, &u, sizeof(u)) ? -EFAULT : 0;
+#endif
 }
 
-#ifdef __SAFE_C__
-#define __ioctl_argp(type, p) ({				\
-	type __single __p;					\
-	__unsafe { __p = __unsafe_forge_single(type, p); }	\
-	__p;							\
-})
-#else
+#ifndef __SAFE_C__
 #define __ioctl_argp(type, p) ((type)(p))
 #endif
 
@@ -582,13 +903,12 @@ static int do_vfs_ioctl(struct file *filp, unsigned int fd,
 			unsigned int cmd, unsigned long arg)
 {
 #ifdef __SAFE_C__
-	void __user *__single argp;
-
-	__unsafe { argp = __unsafe_forge_single(void __user *, arg); }
+	void __user *_Static __single argp = __safec_ioctl_voidp(arg);
+	struct inode *inode = __safec_ioctl_file_inode(filp);
 #else
 	void __user *argp = (void __user *)arg;
-#endif
 	struct inode *inode = file_inode(filp);
+#endif
 
 	switch (cmd) {
 	case FIOCLEX:
@@ -600,10 +920,18 @@ static int do_vfs_ioctl(struct file *filp, unsigned int fd,
 		return 0;
 
 	case FIONBIO:
+#ifdef __SAFE_C__
+		return ioctl_fionbio(filp, __safec_ioctl_intp(arg));
+#else
 		return ioctl_fionbio(filp, __ioctl_argp(int __user *, argp));
+#endif
 
 	case FIOASYNC:
+#ifdef __SAFE_C__
+		return ioctl_fioasync(fd, filp, __safec_ioctl_intp(arg));
+#else
 		return ioctl_fioasync(fd, filp, __ioctl_argp(int __user *, argp));
+#endif
 
 	case FIOQSIZE:
 		if (S_ISDIR(inode->i_mode) ||
@@ -623,9 +951,16 @@ static int do_vfs_ioctl(struct file *filp, unsigned int fd,
 		return ioctl_fsthaw(filp);
 
 	case FS_IOC_FIEMAP:
+#ifdef __SAFE_C__
+		return ioctl_fiemap(filp, __safec_ioctl_fiemap(arg));
+#else
 		return ioctl_fiemap(filp, __ioctl_argp(struct fiemap __user *, argp));
+#endif
 
 	case FIGETBSZ: {
+#ifdef __SAFE_C__
+		return __safec_ioctl_figetbsz(inode, __safec_ioctl_intp(arg));
+#else
 		int __user *p = __ioctl_argp(int __user *, argp);
 
 		/* anon_bdev filesystems may not have a block size */
@@ -633,34 +968,58 @@ static int do_vfs_ioctl(struct file *filp, unsigned int fd,
 			return -EINVAL;
 
 		return put_user(inode->i_sb->s_blocksize, p);
+#endif
 	}
 
 	case FICLONE:
 		return ioctl_file_clone(filp, arg, 0, 0, 0);
 
 	case FICLONERANGE:
+#ifdef __SAFE_C__
+		return ioctl_file_clone_range(filp,
+					      __safec_ioctl_clone_range(arg));
+#else
 		return ioctl_file_clone_range(filp,
 			__ioctl_argp(struct file_clone_range __user *, argp));
+#endif
 
 	case FIDEDUPERANGE:
+#ifdef __SAFE_C__
+		return ioctl_file_dedupe_range(filp,
+					       __safec_ioctl_dedupe_range(arg));
+#else
 		return ioctl_file_dedupe_range(filp,
 			__ioctl_argp(struct file_dedupe_range __user *, argp));
+#endif
 
 	case FIONREAD: {
-		int __user *p = __ioctl_argp(int __user *, argp);
-
 		if (!S_ISREG(inode->i_mode) || IS_ANON_FILE(inode))
 			return vfs_ioctl(filp, cmd, arg);
 
+#ifdef __SAFE_C__
+		return __safec_ioctl_fionread(filp, inode,
+					      __safec_ioctl_intp(arg));
+#else
+		int __user *p = __ioctl_argp(int __user *, argp);
+
 		return put_user(clamp_t(loff_t, i_size_read(inode) - filp->f_pos,
 					INT_MIN, INT_MAX), p);
+#endif
 	}
 
 	case FS_IOC_GETFLAGS:
+#ifdef __SAFE_C__
+		return ioctl_getflags(filp, __safec_ioctl_uintp(arg));
+#else
 		return ioctl_getflags(filp, __ioctl_argp(unsigned int __user *, argp));
+#endif
 
 	case FS_IOC_SETFLAGS:
+#ifdef __SAFE_C__
+		return ioctl_setflags(filp, __safec_ioctl_uintp(arg));
+#else
 		return ioctl_setflags(filp, __ioctl_argp(unsigned int __user *, argp));
+#endif
 
 	case FS_IOC_FSGETXATTR:
 		return ioctl_fsgetxattr(filp, argp);
@@ -676,15 +1035,45 @@ static int do_vfs_ioctl(struct file *filp, unsigned int fd,
 
 	default:
 		if (S_ISREG(inode->i_mode) && !IS_ANON_FILE(inode))
+#ifdef __SAFE_C__
+			return file_ioctl(filp, cmd, __safec_ioctl_intp(arg));
+#else
 			return file_ioctl(filp, cmd, __ioctl_argp(int __user *, argp));
+#endif
 		break;
 	}
 
 	return -ENOIOCTLCMD;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_ksys_ioctl(unsigned int fd, unsigned int cmd, unsigned long arg)
+{
+	struct fd f = fdget(fd);
+	int error;
+
+	if (fd_empty(f))
+		return -EBADF;
+
+	error = security_file_ioctl(fd_file(f), cmd, arg);
+	if (error)
+		goto out;
+
+	error = do_vfs_ioctl(fd_file(f), fd, cmd, arg);
+	if (error == -ENOIOCTLCMD)
+		error = vfs_ioctl(fd_file(f), cmd, arg);
+out:
+	fdput(f);
+	return error;
+}
+#endif
+
 SYSCALL_DEFINE3(ioctl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
 {
+#ifdef __SAFE_C__
+	return __safec_ksys_ioctl(fd, cmd, arg);
+#else
 	CLASS(fd, f)(fd);
 	int error;
 
@@ -700,6 +1089,7 @@ SYSCALL_DEFINE3(ioctl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
 		error = vfs_ioctl(fd_file(f), cmd, arg);
 
 	return error;
+#endif
 }
 
 #ifdef CONFIG_COMPAT

@@ -83,20 +83,7 @@ typedef int (*ndctl_fn)(struct nvdimm_bus_descriptor *nd_desc,
 struct attribute_group;
 struct device_node;
 struct module;
-struct nvdimm_bus_descriptor {
-	const struct attribute_group **attr_groups;
-	unsigned long cmd_mask;
-	unsigned long dimm_family_mask;
-	unsigned long bus_family_mask;
-	struct module *module;
-	char *provider_name;
-	struct device_node *of_node;
-	ndctl_fn ndctl;
-	int (*flush_probe)(struct nvdimm_bus_descriptor *nd_desc);
-	int (*clear_to_send)(struct nvdimm_bus_descriptor *nd_desc,
-			struct nvdimm *nvdimm, unsigned int cmd, void *data);
-	const struct nvdimm_bus_fw_ops *fw_ops;
-};
+struct nvdimm_bus_descriptor;
 
 struct nd_cmd_desc {
 	int in_num;
@@ -116,12 +103,7 @@ struct nd_interleave_set {
 	guid_t type_guid;
 };
 
-struct nd_mapping_desc {
-	struct nvdimm *nvdimm;
-	u64 start;
-	u64 size;
-	int position;
-};
+struct nd_mapping_desc;
 
 struct bio;
 struct resource;
@@ -135,21 +117,7 @@ struct nd_region;
  */
 #define NVDIMM_FLUSH_ASYNC 1
 
-struct nd_region_desc {
-	struct resource *res;
-	struct nd_mapping_desc *mapping;
-	u16 num_mappings;
-	const struct attribute_group **attr_groups;
-	struct nd_interleave_set *nd_set;
-	void *provider_data;
-	int num_lanes;
-	int numa_node;
-	int target_node;
-	unsigned long flags;
-	int memregion;
-	struct device_node *of_node;
-	int (*flush)(struct nd_region *nd_region, struct bio *bio);
-};
+struct nd_region_desc;
 
 struct device;
 void *devm_nvdimm_memremap(struct device *dev, resource_size_t offset,
@@ -272,20 +240,6 @@ const char *nvdimm_name(struct nvdimm *nvdimm);
 struct kobject *nvdimm_kobj(struct nvdimm *nvdimm);
 unsigned long nvdimm_cmd_mask(struct nvdimm *nvdimm);
 void *nvdimm_provider_data(struct nvdimm *nvdimm);
-struct nvdimm *__nvdimm_create(struct nvdimm_bus *nvdimm_bus,
-		void *provider_data, const struct attribute_group **groups,
-		unsigned long flags, unsigned long cmd_mask, int num_flush,
-		struct resource *flush_wpq, const char *__safec_nullable dimm_id,
-		const struct nvdimm_security_ops *__safec_nullable sec_ops,
-		const struct nvdimm_fw_ops *__safec_nullable fw_ops);
-static inline struct nvdimm *nvdimm_create(struct nvdimm_bus *nvdimm_bus,
-		void *provider_data, const struct attribute_group **groups,
-		unsigned long flags, unsigned long cmd_mask, int num_flush,
-		struct resource *flush_wpq)
-{
-	return __nvdimm_create(nvdimm_bus, provider_data, groups, flags,
-			cmd_mask, num_flush, flush_wpq, NULL, NULL, NULL);
-}
 void nvdimm_delete(struct nvdimm *nvdimm);
 void nvdimm_region_delete(struct nd_region *nd_region);
 
@@ -314,15 +268,6 @@ int nvdimm_has_cache(struct nd_region *nd_region);
 int nvdimm_in_overwrite(struct nvdimm *nvdimm);
 bool is_nvdimm_sync(struct nd_region *nd_region);
 
-static inline int nvdimm_ctl(struct nvdimm *nvdimm, unsigned int cmd, void *buf,
-		unsigned int buf_len, int *cmd_rc)
-{
-	struct nvdimm_bus *nvdimm_bus = nvdimm_to_bus(nvdimm);
-	struct nvdimm_bus_descriptor *nd_desc = to_nd_desc(nvdimm_bus);
-
-	return nd_desc->ndctl(nd_desc, nvdimm, cmd, buf, buf_len, cmd_rc);
-}
-
 #ifdef CONFIG_ARCH_HAS_PMEM_API
 #define ARCH_MEMREMAP_PMEM MEMREMAP_WB
 void arch_wb_cache_pmem(void *addr, size_t size);
@@ -336,5 +281,71 @@ static inline void arch_invalidate_pmem(void *addr, size_t size)
 {
 }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct nvdimm_bus_descriptor {
+	const struct attribute_group **attr_groups;
+	unsigned long cmd_mask;
+	unsigned long dimm_family_mask;
+	unsigned long bus_family_mask;
+	struct module *module;
+	char *provider_name;
+	struct device_node *of_node;
+	ndctl_fn ndctl;
+	int (*flush_probe)(struct nvdimm_bus_descriptor *nd_desc);
+	int (*clear_to_send)(struct nvdimm_bus_descriptor *nd_desc,
+			struct nvdimm *nvdimm, unsigned int cmd, void *data);
+	const struct nvdimm_bus_fw_ops *fw_ops;
+};
+
+struct nd_mapping_desc {
+	struct nvdimm *nvdimm;
+	u64 start;
+	u64 size;
+	int position;
+};
+
+struct nd_region_desc {
+	struct resource *res;
+	struct nd_mapping_desc *mapping;
+	u16 num_mappings;
+	const struct attribute_group **attr_groups;
+	struct nd_interleave_set *nd_set;
+	void *provider_data;
+	int num_lanes;
+	int numa_node;
+	int target_node;
+	unsigned long flags;
+	int memregion;
+	struct device_node *of_node;
+	int (*flush)(struct nd_region *nd_region, struct bio *bio);
+};
+
+struct nvdimm *__nvdimm_create(struct nvdimm_bus *nvdimm_bus,
+		void *provider_data, const struct attribute_group **groups,
+		unsigned long flags, unsigned long cmd_mask, int num_flush,
+		struct resource *flush_wpq, const char *__safec_nullable dimm_id,
+		const struct nvdimm_security_ops *__safec_nullable sec_ops,
+		const struct nvdimm_fw_ops *__safec_nullable fw_ops);
+static inline struct nvdimm *nvdimm_create(struct nvdimm_bus *nvdimm_bus,
+		void *provider_data, const struct attribute_group **groups,
+		unsigned long flags, unsigned long cmd_mask, int num_flush,
+		struct resource *flush_wpq)
+{
+	return __nvdimm_create(nvdimm_bus, provider_data, groups, flags,
+			cmd_mask, num_flush, flush_wpq, NULL, NULL, NULL);
+}
+
+static inline int nvdimm_ctl(struct nvdimm *nvdimm, unsigned int cmd, void *buf,
+		unsigned int buf_len, int *cmd_rc)
+{
+	struct nvdimm_bus *nvdimm_bus = nvdimm_to_bus(nvdimm);
+	struct nvdimm_bus_descriptor *nd_desc = to_nd_desc(nvdimm_bus);
+
+	return nd_desc->ndctl(nd_desc, nvdimm, cmd, buf, buf_len, cmd_rc);
+}
 
 #endif /* __LIBNVDIMM_H__ */

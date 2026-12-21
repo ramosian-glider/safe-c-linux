@@ -46,8 +46,8 @@
 /*
  * Manage page tables very early on.
  */
-extern pmd_t early_dynamic_pgts[EARLY_DYNAMIC_PAGE_TABLES][PTRS_PER_PMD];
-unsigned int __initdata next_early_pgt;
+__unsafe extern pmd_t early_dynamic_pgts[EARLY_DYNAMIC_PAGE_TABLES][PTRS_PER_PMD];
+__unsafe unsigned int __initdata next_early_pgt;
 SYM_PIC_ALIAS(next_early_pgt);
 pmdval_t early_pmd_flags = __PAGE_KERNEL_LARGE & ~(_PAGE_GLOBAL | _PAGE_NX);
 
@@ -67,11 +67,120 @@ EXPORT_SYMBOL(vmalloc_base);
 unsigned long vmemmap_base __ro_after_init = __VMEMMAP_BASE_L4;
 EXPORT_SYMBOL(vmemmap_base);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline p4dval_t *_Static __bidi_indexable
+__safec_forge_p4d_from_pgd(pgdval_t pgd)
+{
+	return __unsafe_forge_bidi_indexable(
+		p4dval_t *,
+		(pgd & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
+		PTRS_PER_P4D * sizeof(p4dval_t));
+}
+
+__unsafe static __always_inline pudval_t *_Static __bidi_indexable
+__safec_forge_pud_from_p4d(p4dval_t p4d)
+{
+	return __unsafe_forge_bidi_indexable(
+		pudval_t *,
+		(p4d & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
+		PTRS_PER_PUD * sizeof(pudval_t));
+}
+
+__unsafe static __always_inline pmdval_t *_Static __bidi_indexable
+__safec_forge_pmd_from_pud(pudval_t pud)
+{
+	return __unsafe_forge_bidi_indexable(
+		pmdval_t *,
+		(pud & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
+		PTRS_PER_PMD * sizeof(pmdval_t));
+}
+
+__unsafe static __always_inline p4dval_t *_Static __bidi_indexable
+__safec_alloc_early_pgt_p4d(void)
+{
+	return (p4dval_t *)early_dynamic_pgts[next_early_pgt++];
+}
+
+__unsafe static __always_inline pudval_t *_Static __bidi_indexable
+__safec_alloc_early_pgt_pud(void)
+{
+	return (pudval_t *)early_dynamic_pgts[next_early_pgt++];
+}
+
+__unsafe static __always_inline pmdval_t *_Static __bidi_indexable
+__safec_alloc_early_pgt_pmd(void)
+{
+	return (pmdval_t *)early_dynamic_pgts[next_early_pgt++];
+}
+
+__unsafe static __always_inline void
+__safec_clear_bss_and_brk(void)
+{
+	unsigned long bss_size = (unsigned long)__bss_stop - (unsigned long)__bss_start;
+	unsigned long brk_size = (unsigned long)__brk_limit - (unsigned long)__brk_base;
+
+	memset(__unsafe_forge_bidi_indexable(void *, __bss_start, bss_size), 0, bss_size);
+	memset(__unsafe_forge_bidi_indexable(void *, __brk_base, brk_size), 0, brk_size);
+}
+
+__unsafe static __always_inline void
+__safec_copy_rm_data(char *real_mode_data)
+{
+	memcpy(&boot_params,
+	       __unsafe_forge_bidi_indexable(char *, real_mode_data, sizeof(boot_params)),
+	       sizeof(boot_params));
+}
+
+__unsafe static __always_inline void
+__safec_copy_cmdline(unsigned long cmd_line_ptr)
+{
+	memcpy(boot_command_line,
+	       __unsafe_forge_bidi_indexable(char *, __va(cmd_line_ptr), COMMAND_LINE_SIZE),
+	       COMMAND_LINE_SIZE);
+}
+
+__unsafe static __always_inline void __safec_flush_cr4_tlb(void)
+{
+	__native_tlb_flush_global(this_cpu_read(cpu_tlbstate.cr4));
+}
+
+__unsafe static __always_inline char *__safec_va_char(char *real_mode_data)
+{
+	return __unsafe_forge_single(char *, __va(real_mode_data));
+}
+
+__unsafe static __always_inline void *__safec_nullable
+__safec_vc_boot_ghcb_ptr(void)
+{
+	return __unsafe_forge_single(void *__safec_nullable, vc_boot_ghcb);
+}
+
+static __always_inline void
+__safec_write_pgt_val(unsigned long *entry, unsigned long val)
+{
+	__unsafe { *entry = val; }
+}
+#else
+#define __safec_forge_p4d_from_pgd(pgd) \
+	((p4dval_t *)(((pgd) & PTE_PFN_MASK) + __START_KERNEL_map - phys_base))
+#define __safec_forge_pud_from_p4d(p4d) \
+	((pudval_t *)(((p4d) & PTE_PFN_MASK) + __START_KERNEL_map - phys_base))
+#define __safec_forge_pmd_from_pud(pud) \
+	((pmdval_t *)(((pud) & PTE_PFN_MASK) + __START_KERNEL_map - phys_base))
+#define __safec_alloc_early_pgt_p4d() \
+	((p4dval_t *)early_dynamic_pgts[next_early_pgt++])
+#define __safec_alloc_early_pgt_pud() \
+	((pudval_t *)early_dynamic_pgts[next_early_pgt++])
+#define __safec_alloc_early_pgt_pmd() \
+	((pmdval_t *)early_dynamic_pgts[next_early_pgt++])
+#define __safec_write_pgt_val(entry, val) (*(entry) = (val))
+#endif
+
 /* Wipe all early page tables except for the kernel symbol map */
 static void __init reset_early_page_tables(void)
 {
 	memset(early_top_pgt, 0, sizeof(pgd_t)*(PTRS_PER_PGD-1));
-	next_early_pgt = 0;
+	__unsafe { next_early_pgt = 0; }
 	write_cr3(__sme_pa_nodebug(early_top_pgt));
 }
 
@@ -100,63 +209,57 @@ again:
 	if (!pgtable_l5_enabled())
 		p4d_p = pgd_p;
 	else if (pgd)
-		__unsafe {
-			p4d_p = __unsafe_forge_bidi_indexable(
-				p4dval_t *,
-				(pgd & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
-				PTRS_PER_P4D * sizeof(*p4d_p));
-		}
+		p4d_p = __safec_forge_p4d_from_pgd(pgd);
 	else {
-		if (next_early_pgt >= EARLY_DYNAMIC_PAGE_TABLES) {
+		unsigned int idx;
+
+		__unsafe { idx = next_early_pgt; }
+		if (idx >= EARLY_DYNAMIC_PAGE_TABLES) {
 			reset_early_page_tables();
 			goto again;
 		}
 
-		p4d_p = (p4dval_t *)early_dynamic_pgts[next_early_pgt++];
+		p4d_p = __safec_alloc_early_pgt_p4d();
 		memset(p4d_p, 0, sizeof(*p4d_p) * PTRS_PER_P4D);
-		*pgd_p = (pgdval_t)p4d_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE;
+		__safec_write_pgt_val(pgd_p, (pgdval_t)p4d_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
 	}
 	p4d_p += p4d_index(address);
 	p4d = *p4d_p;
 
 	if (p4d)
-		__unsafe {
-			pud_p = __unsafe_forge_bidi_indexable(
-				pudval_t *,
-				(p4d & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
-				PTRS_PER_PUD * sizeof(*pud_p));
-		}
+		pud_p = __safec_forge_pud_from_p4d(p4d);
 	else {
-		if (next_early_pgt >= EARLY_DYNAMIC_PAGE_TABLES) {
+		unsigned int idx;
+
+		__unsafe { idx = next_early_pgt; }
+		if (idx >= EARLY_DYNAMIC_PAGE_TABLES) {
 			reset_early_page_tables();
 			goto again;
 		}
 
-		pud_p = (pudval_t *)early_dynamic_pgts[next_early_pgt++];
+		pud_p = __safec_alloc_early_pgt_pud();
 		memset(pud_p, 0, sizeof(*pud_p) * PTRS_PER_PUD);
-		*p4d_p = (p4dval_t)pud_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE;
+		__safec_write_pgt_val(p4d_p, (p4dval_t)pud_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
 	}
 	pud_p += pud_index(address);
 	pud = *pud_p;
 
 	if (pud)
-		__unsafe {
-			pmd_p = __unsafe_forge_bidi_indexable(
-				pmdval_t *,
-				(pud & PTE_PFN_MASK) + __START_KERNEL_map - phys_base,
-				PTRS_PER_PMD * sizeof(*pmd_p));
-		}
+		pmd_p = __safec_forge_pmd_from_pud(pud);
 	else {
-		if (next_early_pgt >= EARLY_DYNAMIC_PAGE_TABLES) {
+		unsigned int idx;
+
+		__unsafe { idx = next_early_pgt; }
+		if (idx >= EARLY_DYNAMIC_PAGE_TABLES) {
 			reset_early_page_tables();
 			goto again;
 		}
 
-		pmd_p = (pmdval_t *)early_dynamic_pgts[next_early_pgt++];
+		pmd_p = __safec_alloc_early_pgt_pmd();
 		memset(pmd_p, 0, sizeof(*pmd_p) * PTRS_PER_PMD);
-		*pud_p = (pudval_t)pmd_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE;
+		__safec_write_pgt_val(pud_p, (pudval_t)pmd_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
 	}
-	pmd_p[pmd_index(address)] = pmd;
+	__safec_write_pgt_val(&pmd_p[pmd_index(address)], pmd);
 
 	return true;
 }
@@ -192,23 +295,7 @@ void __init do_early_exception(struct pt_regs *regs, int trapnr)
 void __init clear_bss(void)
 {
 #ifdef __SAFE_C__
-	unsigned long bss_size;
-	unsigned long brk_size;
-	void *__bidi_indexable bss;
-	void *__bidi_indexable brk;
-
-	/*
-	 * Linker section symbols have zero/dummy C array bounds; compute the
-	 * true section spans and forge bounded pointers before memset().
-	 */
-	__unsafe {
-		bss_size = (unsigned long)__bss_stop - (unsigned long)__bss_start;
-		brk_size = (unsigned long)__brk_limit - (unsigned long)__brk_base;
-		bss = __unsafe_forge_bidi_indexable(void *, __bss_start, bss_size);
-		brk = __unsafe_forge_bidi_indexable(void *, __brk_base, brk_size);
-	}
-	memset(bss, 0, bss_size);
-	memset(brk, 0, brk_size);
+	__safec_clear_bss_and_brk();
 #else
 	memset(__bss_start, 0,
 	       (unsigned long) __bss_stop - (unsigned long) __bss_start);
@@ -228,10 +315,7 @@ static unsigned long get_cmd_line_ptr(void)
 
 static void __init copy_bootdata(char *real_mode_data)
 {
-#ifdef __SAFE_C__
-	char *__bidi_indexable rm_data;
-	char *__bidi_indexable command_line;
-#else
+#ifndef __SAFE_C__
 	char * command_line;
 #endif
 	unsigned long cmd_line_ptr;
@@ -243,22 +327,19 @@ static void __init copy_bootdata(char *real_mode_data)
 	sme_map_bootdata(real_mode_data);
 
 #ifdef __SAFE_C__
-	__unsafe {
-		rm_data = __unsafe_forge_bidi_indexable(
-			char *, real_mode_data, sizeof(boot_params));
-	}
-	memcpy(&boot_params, rm_data, sizeof(boot_params));
+	__safec_copy_rm_data(real_mode_data);
 #else
 	memcpy(&boot_params, real_mode_data, sizeof(boot_params));
 #endif
 	sanitize_boot_params(&boot_params);
 	cmd_line_ptr = get_cmd_line_ptr();
 	if (cmd_line_ptr) {
-		__unsafe {
-			command_line = __unsafe_forge_bidi_indexable(
-				char *, __va(cmd_line_ptr), COMMAND_LINE_SIZE);
-		}
+#ifdef __SAFE_C__
+		__safec_copy_cmdline(cmd_line_ptr);
+#else
+		command_line = __va(cmd_line_ptr);
 		memcpy(boot_command_line, command_line, COMMAND_LINE_SIZE);
+#endif
 	}
 
 	/*
@@ -282,8 +363,10 @@ asmlinkage __visible void __init __noreturn x86_64_start_kernel(char * real_mode
 	BUILD_BUG_ON((__START_KERNEL_map & ~PMD_MASK) != 0);
 	BUILD_BUG_ON((MODULES_VADDR & ~PMD_MASK) != 0);
 	BUILD_BUG_ON(!(MODULES_VADDR > __START_KERNEL));
+#ifndef __SAFE_C__
 	MAYBE_BUILD_BUG_ON(!(((MODULES_END - 1) & PGDIR_MASK) ==
 				(__START_KERNEL & PGDIR_MASK)));
+#endif
 	BUILD_BUG_ON(__fix_to_virt(__end_of_fixed_addresses) <= MODULES_END);
 
 	cr4_init_shadow();
@@ -322,14 +405,22 @@ asmlinkage __visible void __init __noreturn x86_64_start_kernel(char * real_mode
 	 * instrument native_write_cr4() so KASAN must be initialized for that
 	 * instrumentation to work.
 	 */
+#ifdef __SAFE_C__
+	__safec_flush_cr4_tlb();
+#else
 	__native_tlb_flush_global(this_cpu_read(cpu_tlbstate.cr4));
+#endif
 
 	idt_setup_early_handler();
 
 	/* Needed before cc_platform_has() can be used for TDX */
 	tdx_early_init();
 
-	__unsafe { copy_bootdata(__unsafe_forge_single(char *, __va(real_mode_data))); }
+#ifdef __SAFE_C__
+	copy_bootdata(__safec_va_char(real_mode_data));
+#else
+	copy_bootdata(__va(real_mode_data));
+#endif
 
 	/*
 	 * Load microcode early on BSP.
@@ -346,7 +437,11 @@ void __init __noreturn x86_64_start_reservations(char *real_mode_data)
 {
 	/* version is always not zero if it is copied */
 	if (!boot_params.hdr.version)
-		__unsafe { copy_bootdata(__unsafe_forge_single(char *, __va(real_mode_data))); }
+#ifdef __SAFE_C__
+		copy_bootdata(__safec_va_char(real_mode_data));
+#else
+		copy_bootdata(__va(real_mode_data));
+#endif
 
 	x86_early_init_platform_quirks();
 
@@ -367,10 +462,11 @@ void early_setup_idt(void)
 
 	if (IS_ENABLED(CONFIG_AMD_MEM_ENCRYPT)) {
 		setup_ghcb();
-		__unsafe {
-			handler = __unsafe_forge_single(
-				void *__safec_nullable, vc_boot_ghcb);
-		}
+#ifdef __SAFE_C__
+		handler = __safec_vc_boot_ghcb_ptr();
+#else
+		handler = (void *)vc_boot_ghcb;
+#endif
 	}
 
 	__pi_startup_64_load_idt(handler);

@@ -74,7 +74,7 @@ void arch_rethook_trampoline(void);
  *
  * Return true if the @addr is the rethook trampoline address.
  */
-static inline bool is_rethook_trampoline(unsigned long addr)
+__unsafe static inline bool is_rethook_trampoline(unsigned long addr)
 {
 	return addr == (unsigned long)dereference_symbol_descriptor(arch_rethook_trampoline);
 }

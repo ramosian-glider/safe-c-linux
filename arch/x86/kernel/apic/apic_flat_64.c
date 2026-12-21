@@ -29,7 +29,7 @@ static int physflat_acpi_madt_oem_check(char *oem_id, char *oem_table_id)
 	return 1;
 }
 
-static struct apic apic_physflat __ro_after_init = {
+__unsafe static struct apic apic_physflat __ro_after_init = {
 
 	.name				= "physical flat",
 	.probe				= physflat_probe,
@@ -62,7 +62,16 @@ static struct apic apic_physflat __ro_after_init = {
 	.wait_icr_idle			= apic_mem_wait_icr_idle,
 	.safe_wait_icr_idle		= apic_mem_wait_icr_idle_timeout,
 };
+#ifdef __SAFE_C__
+static const struct {
+	const struct apic *_Unchecked drv;
+} __apicdrivers_apic_physflat __used __aligned(sizeof(struct apic *))
+	__section(".apicdrivers") = {
+	&apic_physflat,
+};
+#else
 apic_driver(apic_physflat);
+#endif
 
 struct apic *apic __ro_after_init = &apic_physflat;
 EXPORT_SYMBOL_GPL(apic);

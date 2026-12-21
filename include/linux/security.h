@@ -2177,7 +2177,7 @@ static inline void security_audit_rule_free(void *lsmrule)
 #endif /* CONFIG_AUDIT */
 
 #ifdef __SAFE_C__
-__unsafe static inline struct dentry *__safec_dentry_err_ptr(long err)
+__unsafe static inline struct dentry *_Static __safec_dentry_err_ptr(long err)
 {
 	return (struct dentry *)ERR_PTR(err);
 }

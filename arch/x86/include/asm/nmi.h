@@ -16,9 +16,9 @@ extern void release_evntsel_nmi(unsigned int);
 
 #endif /* CONFIG_X86_LOCAL_APIC */
 
-extern int unknown_nmi_panic;
-extern int panic_on_unrecovered_nmi;
-extern int panic_on_io_nmi;
+__unsafe extern int unknown_nmi_panic;
+__unsafe extern int panic_on_unrecovered_nmi;
+__unsafe extern int panic_on_io_nmi;
 
 /* NMI handler flags */
 #define NMI_FLAG_FIRST	1
@@ -53,7 +53,7 @@ struct nmiaction {
 	nmi_handler_t		handler;
 	u64			max_duration;
 	unsigned long		flags;
-	const char		*name;
+	const char		*_Static name;
 };
 
 /**

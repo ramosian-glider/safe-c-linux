@@ -32,7 +32,7 @@ struct boot_params_to_save {
 	unsigned int len;
 };
 
-static void sanitize_boot_params(struct boot_params *boot_params)
+__unsafe static void sanitize_boot_params(struct boot_params *boot_params)
 {
 	/* 
 	 * IMPORTANT NOTE TO BOOTLOADER AUTHORS: do not simply clear
@@ -48,9 +48,7 @@ static void sanitize_boot_params(struct boot_params *boot_params)
 	 * (or any other) individual field, or you will soon have
 	 * problems again.
 	 */
-	if (boot_params->sentinel)
-	__unsafe
-	{
+	if (boot_params->sentinel) {
 		static struct boot_params scratch;
 		char *__bidi_indexable bp_base = __unsafe_forge_bidi_indexable(
 			char *, boot_params, sizeof(*boot_params));

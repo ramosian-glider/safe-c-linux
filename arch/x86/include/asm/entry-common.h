@@ -56,6 +56,35 @@ static inline void arch_exit_work(unsigned long ti_work)
 		switch_fpu_return();
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#ifdef CONFIG_COMPAT
+__unsafe static __always_inline void __safec_clear_compat_status(void)
+{
+	current_thread_info()->status &= ~(TS_COMPAT | TS_I386_REGS_POKED);
+}
+#endif
+
+__unsafe static __always_inline bool __safec_read_ibpb_exit_to_user(void)
+{
+	return this_cpu_read(x86_ibpb_exit_to_user);
+}
+
+__unsafe static __always_inline void __safec_clear_ibpb_exit_to_user(void)
+{
+	this_cpu_write(x86_ibpb_exit_to_user, false);
+}
+#pragma clang diagnostic pop
+#else
+#ifdef CONFIG_COMPAT
+#define __safec_clear_compat_status() \
+	(current_thread_info()->status &= ~(TS_COMPAT | TS_I386_REGS_POKED))
+#endif
+#define __safec_read_ibpb_exit_to_user() this_cpu_read(x86_ibpb_exit_to_user)
+#define __safec_clear_ibpb_exit_to_user() this_cpu_write(x86_ibpb_exit_to_user, false)
+#endif
+
 static inline void arch_exit_to_user_mode_prepare(struct pt_regs *regs,
 						  unsigned long ti_work)
 {
@@ -78,14 +107,14 @@ static inline void arch_exit_to_user_mode_prepare(struct pt_regs *regs,
 	 * special case only applies after poking regs and before the
 	 * very next return to user mode.
 	 */
-	current_thread_info()->status &= ~(TS_COMPAT | TS_I386_REGS_POKED);
+	__safec_clear_compat_status();
 #endif
 
 	/* Avoid unnecessary reads of 'x86_ibpb_exit_to_user' */
 	if (cpu_feature_enabled(X86_FEATURE_IBPB_EXIT_TO_USER) &&
-	    this_cpu_read(x86_ibpb_exit_to_user)) {
+	    __safec_read_ibpb_exit_to_user()) {
 		indirect_branch_prediction_barrier();
-		this_cpu_write(x86_ibpb_exit_to_user, false);
+		__safec_clear_ibpb_exit_to_user();
 	}
 }
 #define arch_exit_to_user_mode_prepare arch_exit_to_user_mode_prepare

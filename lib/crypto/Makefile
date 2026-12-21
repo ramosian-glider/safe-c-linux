@@ -403,3 +403,4 @@ clean-files += arm64/sha256-core.S arm64/sha512-core.S
 SAFEC_OWNERSHIP_blake2s.o := y
 SAFEC_OWNERSHIP_chacha-block-generic.o := y
 SAFEC_OWNERSHIP_sha256.o := y
+SAFEC_OWNERSHIP_siphash.o := y

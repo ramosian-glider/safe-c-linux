@@ -37,7 +37,11 @@
  */
 struct wb_writeback_work {
 	long nr_pages;
+#ifdef __SAFE_C__
+	struct super_block *_Unchecked sb;
+#else
 	struct super_block *sb;
+#endif
 	enum writeback_sync_modes sync_mode;
 	unsigned int tagged_writepages:1;
 	unsigned int for_kupdate:1;
@@ -48,7 +52,11 @@ struct wb_writeback_work {
 	enum wb_reason reason;		/* why was writeback initiated? */
 
 	struct list_head list;		/* pending work list */
+#ifdef __SAFE_C__
+	struct wb_completion *_Unchecked done;	/* set if the caller waits */
+#else
 	struct wb_completion *done;	/* set if the caller waits */
+#endif
 };
 
 /*
@@ -61,7 +69,11 @@ struct wb_writeback_work {
  * timestamps written to disk after 12 hours, but in the worst case a
  * few inodes might not their timestamps updated for 24 hours.
  */
+#ifdef __SAFE_C__
+__unsafe static unsigned int dirtytime_expire_interval = 12 * 60 * 60;
+#else
 static unsigned int dirtytime_expire_interval = 12 * 60 * 60;
+#endif
 
 static inline struct inode *wb_inode(struct list_head *head)
 {
@@ -2681,7 +2693,7 @@ void wakeup_flusher_threads(enum wb_reason reason)
  */
 static void wakeup_dirtytime_writeback(struct work_struct *w);
 #ifdef __SAFE_C__
-static struct delayed_work dirtytime_work;
+__unsafe static struct delayed_work dirtytime_work;
 #else
 static DECLARE_DELAYED_WORK(dirtytime_work, wakeup_dirtytime_writeback);
 #endif
@@ -2720,7 +2732,7 @@ static int dirtytime_interval_handler(const struct ctl_table *table, int write,
 }
 
 #ifdef __SAFE_C__
-static int wb_sysctl_zero = 0;
+__unsafe static int wb_sysctl_zero = 0;
 #define WB_SYSCTL_ZERO	(&wb_sysctl_zero)
 #else
 #define WB_SYSCTL_ZERO	SYSCTL_ZERO

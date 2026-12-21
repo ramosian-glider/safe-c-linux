@@ -74,13 +74,13 @@ extern void __init swiotlb_update_mem_attributes(void);
 struct io_tlb_pool {
 	phys_addr_t start;
 	phys_addr_t end;
-	void *__unsafe_indexable __safec_nullable vaddr;
+	void *__unsafe_indexable _Unchecked __safec_nullable vaddr;
 	unsigned long nslabs;
 	bool late_alloc;
 	unsigned int nareas;
 	unsigned int area_nslabs;
-	struct io_tlb_area *__safec_counted_by_or_null(nareas) __safec_nullable areas;
-	struct io_tlb_slot *__safec_counted_by_or_null(nslabs) __safec_nullable slots;
+	struct io_tlb_area *_Unchecked __safec_counted_by_or_null(nareas) __safec_nullable areas;
+	struct io_tlb_slot *_Unchecked __safec_counted_by_or_null(nslabs) __safec_nullable slots;
 #ifdef CONFIG_SWIOTLB_DYNAMIC
 	struct list_head node;
 	struct rcu_work dyn_free;
@@ -114,7 +114,7 @@ struct io_tlb_pool {
 struct io_tlb_mem {
 	struct io_tlb_pool defpool;
 	unsigned long nslabs;
-	struct dentry *debugfs;
+	struct dentry *_Unchecked debugfs;
 	bool force_bounce;
 	bool for_alloc;
 	bool cc_shared;
@@ -146,10 +146,16 @@ struct io_tlb_pool *__safec_nullable __swiotlb_find_pool(struct device *dev, phy
  * * NULL if @paddr does not point into a bounce buffer. As such, this function
  *   can be used to determine if @paddr denotes a swiotlb bounce buffer.
  */
+__unsafe static inline struct io_tlb_mem *__safec_nullable
+__safec_dev_io_tlb_mem(struct device *dev)
+{
+	return dev->dma_io_tlb_mem;
+}
+
 static inline struct io_tlb_pool *__safec_nullable swiotlb_find_pool(struct device *dev,
 		phys_addr_t paddr)
 {
-	struct io_tlb_mem *mem = dev->dma_io_tlb_mem;
+	struct io_tlb_mem *__safec_nullable mem = __safec_dev_io_tlb_mem(dev);
 
 	if (!mem)
 		return NULL;
@@ -178,7 +184,7 @@ static inline struct io_tlb_pool *__safec_nullable swiotlb_find_pool(struct devi
 
 static inline bool is_swiotlb_force_bounce(struct device *dev)
 {
-	struct io_tlb_mem *mem = dev->dma_io_tlb_mem;
+	struct io_tlb_mem *__safec_nullable mem = __safec_dev_io_tlb_mem(dev);
 
 	return mem && mem->force_bounce;
 }
@@ -252,11 +258,11 @@ dma_addr_t swiotlb_map(struct device *dev, phys_addr_t phys,
 void __swiotlb_tbl_unmap_single(struct device *hwdev, phys_addr_t tlb_addr,
 		size_t mapping_size, enum dma_data_direction dir,
 		unsigned long attrs, struct io_tlb_pool *pool);
-static inline void swiotlb_tbl_unmap_single(struct device *dev,
+__unsafe static inline void swiotlb_tbl_unmap_single(struct device *dev,
 		phys_addr_t addr, size_t size, enum dma_data_direction dir,
 		unsigned long attrs)
 {
-	struct io_tlb_pool *pool = swiotlb_find_pool(dev, addr);
+	struct io_tlb_pool *__safec_nullable pool = swiotlb_find_pool(dev, addr);
 
 	if (unlikely(pool))
 		__swiotlb_tbl_unmap_single(dev, addr, size, dir, attrs, pool);
@@ -265,10 +271,10 @@ static inline void swiotlb_tbl_unmap_single(struct device *dev,
 void __swiotlb_sync_single_for_device(struct device *dev, phys_addr_t tlb_addr,
 		size_t size, enum dma_data_direction dir,
 		struct io_tlb_pool *pool);
-static inline void swiotlb_sync_single_for_device(struct device *dev,
+__unsafe static inline void swiotlb_sync_single_for_device(struct device *dev,
 		phys_addr_t addr, size_t size, enum dma_data_direction dir)
 {
-	struct io_tlb_pool *pool = swiotlb_find_pool(dev, addr);
+	struct io_tlb_pool *__safec_nullable pool = swiotlb_find_pool(dev, addr);
 
 	if (unlikely(pool))
 		__swiotlb_sync_single_for_device(dev, addr, size, dir, pool);
@@ -277,10 +283,10 @@ static inline void swiotlb_sync_single_for_device(struct device *dev,
 void __swiotlb_sync_single_for_cpu(struct device *dev, phys_addr_t tlb_addr,
 		size_t size, enum dma_data_direction dir,
 		struct io_tlb_pool *pool);
-static inline void swiotlb_sync_single_for_cpu(struct device *dev,
+__unsafe static inline void swiotlb_sync_single_for_cpu(struct device *dev,
 		phys_addr_t addr, size_t size, enum dma_data_direction dir)
 {
-	struct io_tlb_pool *pool = swiotlb_find_pool(dev, addr);
+	struct io_tlb_pool *__safec_nullable pool = swiotlb_find_pool(dev, addr);
 
 	if (unlikely(pool))
 		__swiotlb_sync_single_for_cpu(dev, addr, size, dir, pool);
@@ -295,7 +301,7 @@ bool swiotlb_free(struct device *dev, struct page *page, size_t size);
 void swiotlb_free_from_pool(struct device *dev,
 		phys_addr_t tlb_addr, struct io_tlb_pool *pool);
 
-static inline bool is_swiotlb_for_alloc(struct device *dev)
+__unsafe static inline bool is_swiotlb_for_alloc(struct device *dev)
 {
 	return dev->dma_io_tlb_mem->for_alloc;
 }

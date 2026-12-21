@@ -60,10 +60,13 @@ int __execute_only_pkey(struct mm_struct *mm)
 
 static inline bool vma_is_pkey_exec_only(struct vm_area_struct *vma)
 {
+	int exec_only;
+
 	/* Do this check first since the vm_flags should be hot */
 	if ((vma->vm_flags & VM_ACCESS_FLAGS) != VM_EXEC)
 		return false;
-	if (vma_pkey(vma) != vma->vm_mm->context.execute_only_pkey)
+	__unsafe { exec_only = vma->vm_mm->context.execute_only_pkey; }
+	if (vma_pkey(vma) != exec_only)
 		return false;
 
 	return true;
@@ -88,7 +91,7 @@ int __arch_override_mprotect_pkey(struct vm_area_struct *vma, int prot, int pkey
 	 * support in this mm.
 	 */
 	if (prot == PROT_EXEC) {
-		pkey = execute_only_pkey(vma->vm_mm);
+		__unsafe { pkey = execute_only_pkey(vma->vm_mm); }
 		if (pkey > 0)
 			return pkey;
 	} else if (vma_is_pkey_exec_only(vma)) {
@@ -136,6 +139,24 @@ static ssize_t init_pkru_read_file(struct file *file, char __user *user_buf,
 	return simple_read_from_buffer(user_buf, count, ppos, buf, len);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__safec_copy_from_user_buf(char *__safec_sized_by(len) buf,
+			   const char __user *user_buf, size_t len)
+{
+	return copy_from_user(__unsafe_forge_single(void *, buf),
+			      __unsafe_forge_single(const void __user *, user_buf),
+			      len);
+}
+
+__unsafe static __always_inline int
+__safec_kstrtouint_str(char *buf, unsigned int base, u32 *res)
+{
+	return kstrtouint(__unsafe_forge_null_terminated(const char *, buf),
+			  base, res);
+}
+#endif
+
 static ssize_t init_pkru_write_file(struct file *file,
 		 const char __user *user_buf, size_t count, loff_t *ppos)
 {
@@ -144,26 +165,23 @@ static ssize_t init_pkru_write_file(struct file *file,
 	u32 new_init_pkru;
 
 	len = min(count, sizeof(buf) - 1);
+#ifdef __SAFE_C__
+	if (__safec_copy_from_user_buf(buf, user_buf, len))
+		return -EFAULT;
+#else
 	__unsafe {
 		if (copy_from_user(__unsafe_forge_single(void *, buf),
 				   __unsafe_forge_single(const void __user *, user_buf),
 				   len))
 			return -EFAULT;
 	}
+#endif
 
 	/* Make the buffer a valid string that we can not overrun */
 	buf[len] = '\0';
 #ifdef __SAFE_C__
-	{
-		int rc;
-
-		__unsafe {
-			rc = kstrtouint(__unsafe_forge_null_terminated(const char *, buf),
-					0, &new_init_pkru);
-		}
-		if (rc)
-			return -EINVAL;
-	}
+	if (__safec_kstrtouint_str(buf, 0, &new_init_pkru))
+		return -EINVAL;
 #else
 	if (kstrtouint(buf, 0, &new_init_pkru))
 		return -EINVAL;
@@ -187,14 +205,28 @@ static const struct file_operations fops_init_pkru = {
 	.llseek = default_llseek,
 };
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_pkeys_debugfs_init(void)
+{
+	debugfs_create_file("init_pkru", S_IRUSR | S_IWUSR,
+			    arch_debugfs_dir, NULL, &fops_init_pkru);
+}
+#endif
+
 static int __init create_init_pkru_value(void)
 {
 	/* Do not expose the file if pkeys are not supported. */
 	if (!cpu_feature_enabled(X86_FEATURE_OSPKE))
 		return 0;
 
-	debugfs_create_file("init_pkru", S_IRUSR | S_IWUSR,
-			arch_debugfs_dir, NULL, &fops_init_pkru);
+#ifdef __SAFE_C__
+	__safec_pkeys_debugfs_init();
+#else
+	__unsafe {
+		debugfs_create_file("init_pkru", S_IRUSR | S_IWUSR,
+				    arch_debugfs_dir, NULL, &fops_init_pkru);
+	}
+#endif
 	return 0;
 }
 late_initcall(create_init_pkru_value);
@@ -203,13 +235,7 @@ static __init int setup_init_pkru(char *opt)
 {
 	u32 new_init_pkru;
 #ifdef __SAFE_C__
-	int rc;
-
-	__unsafe {
-		rc = kstrtouint(__unsafe_forge_null_terminated(const char *, opt),
-				0, &new_init_pkru);
-	}
-	if (rc)
+	if (__safec_kstrtouint_str(opt, 0, &new_init_pkru))
 		return 1;
 #else
 	if (kstrtouint(opt, 0, &new_init_pkru))

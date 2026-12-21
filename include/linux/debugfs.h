@@ -20,30 +20,10 @@
 
 struct device;
 struct file_operations;
-
-struct debugfs_blob_wrapper {
-	void *data;
-	unsigned long size;
-};
-
-struct debugfs_reg32 {
-	char *name;
-	unsigned long offset;
-};
-
-struct debugfs_regset32 {
-	const struct debugfs_reg32 *regs;
-	int nregs;
-	void __iomem *base;
-	struct device *dev;	/* Optional device for Runtime PM */
-};
-
-struct debugfs_u32_array {
-	u32 *array;
-	u32 n_elements;
-};
-
-extern struct dentry *__safec_nullable arch_debugfs_dir;
+struct debugfs_blob_wrapper;
+struct debugfs_reg32;
+struct debugfs_regset32;
+struct debugfs_u32_array;
 
 #define DEFINE_DEBUGFS_ATTRIBUTE_XSIGNED(__fops, __get, __set, __fmt, __is_signed)	\
 static int __fops ## _open(struct inode *inode, struct file *file)	\
@@ -200,8 +180,6 @@ void debugfs_create_atomic_t(const char *name, umode_t mode,
 			     struct dentry *__safec_nullable parent, atomic_t *value);
 void debugfs_create_bool(const char *name, umode_t mode, struct dentry *__safec_nullable parent,
 			 bool *value);
-void debugfs_create_str(const char *name, umode_t mode,
-			struct dentry *__safec_nullable parent, char *__safec_nullable *value);
 
 struct dentry *debugfs_create_blob(const char *name, umode_t mode,
 				  struct dentry *parent,
@@ -260,9 +238,9 @@ void debugfs_leave_cancellation(struct file *file,
  * want to duplicate the design decision mistakes of procfs and devfs again.
  */
 
-static inline struct dentry *__debugfs_stub_enodev(void)
+__unsafe static inline struct dentry *_Static __debugfs_stub_enodev(void)
 {
-	__unsafe { return ERR_PTR(-ENODEV); }
+	return ERR_PTR(-ENODEV);
 }
 
 static inline struct dentry *debugfs_lookup(const char *name,
@@ -407,11 +385,6 @@ static inline void debugfs_create_atomic_t(const char *name, umode_t mode,
 static inline void debugfs_create_bool(const char *name, umode_t mode,
 				       struct dentry *__safec_nullable parent, bool *value) { }
 
-static inline void debugfs_create_str(const char *name, umode_t mode,
-				      struct dentry *__safec_nullable parent,
-				      char *__safec_nullable *value)
-{ }
-
 static inline struct dentry *debugfs_create_blob(const char *name, umode_t mode,
 				  struct dentry *parent,
 				  struct debugfs_blob_wrapper *blob)
@@ -497,5 +470,44 @@ static inline void debugfs_create_xul(const char *name, umode_t mode,
 	else
 		debugfs_create_x64(name, mode, parent, (u64 *)value);
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct debugfs_blob_wrapper {
+	void *data;
+	unsigned long size;
+};
+
+struct debugfs_reg32 {
+	char *name;
+	unsigned long offset;
+};
+
+struct debugfs_regset32 {
+	const struct debugfs_reg32 *regs;
+	int nregs;
+	void __iomem *base;
+	struct device *dev;	/* Optional device for Runtime PM */
+};
+
+struct debugfs_u32_array {
+	u32 *array;
+	u32 n_elements;
+};
+
+extern struct dentry *__safec_nullable arch_debugfs_dir;
+
+#if defined(CONFIG_DEBUG_FS)
+void debugfs_create_str(const char *name, umode_t mode,
+			struct dentry *__safec_nullable parent,
+			char *__safec_nullable *value);
+#else
+static inline void debugfs_create_str(const char *name, umode_t mode,
+				      struct dentry *__safec_nullable parent,
+				      char *__safec_nullable *value)
+{ }
+#endif
 
 #endif

@@ -245,9 +245,16 @@ static inline int is_syscall_trace_event(struct trace_event_call *tp_event)
 
 #define SYSCALL_DEFINE_MAXARGS	6
 
+#if defined(__SAFE_C__) && defined(CONFIG_ARCH_HAS_SYSCALL_WRAPPER)
+#define SYSCALL_DEFINEx(x, sname, ...)				\
+	SYSCALL_METADATA(sname, x, __VA_ARGS__)			\
+	__unsafe static long __se_sys##sname(__MAP(x,__SC_LONG,__VA_ARGS__));\
+	__SYSCALL_DEFINEx(x, sname, __VA_ARGS__)
+#else
 #define SYSCALL_DEFINEx(x, sname, ...)				\
 	SYSCALL_METADATA(sname, x, __VA_ARGS__)			\
 	__SYSCALL_DEFINEx(x, sname, __VA_ARGS__)
+#endif
 
 #define __PROTECT(...) asmlinkage_protect(__VA_ARGS__)
 
@@ -1310,6 +1317,17 @@ static inline long ksys_lchown(const char __user *filename, uid_t user,
 int ksys_ftruncate(unsigned int fd, loff_t length, unsigned int flags);
 int ksys_truncate(const char __user *pathname, loff_t length);
 
+#ifdef __SAFE_C__
+__unsafe static inline unsigned int ksys_personality(unsigned int personality)
+{
+	unsigned int old = current->personality;
+
+	if (personality != 0xffffffff)
+		set_personality(personality);
+
+	return old;
+}
+#else
 static inline unsigned int ksys_personality(unsigned int personality)
 {
 	unsigned int old = current->personality;
@@ -1319,6 +1337,7 @@ static inline unsigned int ksys_personality(unsigned int personality)
 
 	return old;
 }
+#endif
 
 /* for __ARCH_WANT_SYS_IPC */
 long ksys_semtimedop(int semid, struct sembuf __user *tsops,

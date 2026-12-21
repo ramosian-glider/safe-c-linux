@@ -57,24 +57,57 @@ static const unsigned int pt_regs_offset[PERF_REG_X86_MAX] = {
 #endif
 };
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline struct x86_perf_regs *
+__safec_x86_perf_regs(struct pt_regs *regs)
+{
+	return container_of(regs, struct x86_perf_regs, regs);
+}
+
+#define DEFINE_PERF_REGS_READER(field)					\
+__unsafe static __always_inline u64					\
+__safec_perf_regs_##field(const struct x86_perf_regs *perf_regs,	\
+			  unsigned int idx)				\
+{									\
+	u64 *__unsafe_indexable r = perf_regs->field;			\
+	return r ? r[idx] : 0;						\
+}
+
+DEFINE_PERF_REGS_READER(egpr_regs)
+DEFINE_PERF_REGS_READER(xmm_regs)
+DEFINE_PERF_REGS_READER(opmask_regs)
+DEFINE_PERF_REGS_READER(h16zmm_regs)
+DEFINE_PERF_REGS_READER(ymmh_regs)
+DEFINE_PERF_REGS_READER(zmmh_regs)
+
+__unsafe static __always_inline u64
+__safec_perf_regs_ssp(const struct x86_perf_regs *perf_regs)
+{
+	return perf_regs->ssp ? *perf_regs->ssp : 0;
+}
+#pragma clang diagnostic pop
+#endif
+
 u64 perf_reg_value(struct pt_regs *regs, int idx)
 {
 	struct x86_perf_regs *perf_regs;
 
 	if (idx > PERF_REG_X86_R15) {
+#ifdef __SAFE_C__
+		perf_regs = __safec_x86_perf_regs(regs);
+#else
 		perf_regs = container_of(regs, struct x86_perf_regs, regs);
+#endif
 		if (perf_regs->abi == PERF_SAMPLE_REGS_ABI_NONE)
 			return 0;
 
 		if (perf_regs->abi & PERF_SAMPLE_REGS_ABI_SIMD) {
 			if (idx <= PERF_REG_X86_R31) {
 #ifdef __SAFE_C__
-				u64 *__unsafe_indexable r;
-
-				__unsafe { r = perf_regs->egpr_regs; }
-				if (!r)
-					return 0;
-				__unsafe { return r[idx - PERF_REG_X86_R16]; }
+				return __safec_perf_regs_egpr_regs(perf_regs,
+						idx - PERF_REG_X86_R16);
 #else
 				if (!perf_regs->egpr_regs)
 					return 0;
@@ -82,19 +115,19 @@ u64 perf_reg_value(struct pt_regs *regs, int idx)
 #endif
 			}
 			if (idx == PERF_REG_X86_SSP) {
+#ifdef __SAFE_C__
+				return __safec_perf_regs_ssp(perf_regs);
+#else
 				if (!perf_regs->ssp)
 					return 0;
 				return *perf_regs->ssp;
+#endif
 			}
 		} else {
 			if (idx >= PERF_REG_X86_XMM0 && idx < PERF_REG_X86_XMM_MAX) {
 #ifdef __SAFE_C__
-				u64 *__unsafe_indexable r;
-
-				__unsafe { r = perf_regs->xmm_regs; }
-				if (!r)
-					return 0;
-				__unsafe { return r[idx - PERF_REG_X86_XMM0]; }
+				return __safec_perf_regs_xmm_regs(perf_regs,
+						idx - PERF_REG_X86_XMM0);
 #else
 				if (!perf_regs->xmm_regs)
 					return 0;
@@ -116,8 +149,12 @@ u64 perf_reg_value(struct pt_regs *regs, int idx)
 u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 			u16 qwords_idx, bool pred)
 {
+#ifdef __SAFE_C__
+	struct x86_perf_regs *perf_regs = __safec_x86_perf_regs(regs);
+#else
 	struct x86_perf_regs *perf_regs =
 			container_of(regs, struct x86_perf_regs, regs);
+#endif
 
 	if (!(perf_regs->abi & PERF_SAMPLE_REGS_ABI_SIMD))
 		return 0;
@@ -127,14 +164,7 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 				 qwords_idx >= PERF_X86_OPMASK_QWORDS))
 			return 0;
 #ifdef __SAFE_C__
-		{
-			u64 *__unsafe_indexable r;
-
-			__unsafe { r = perf_regs->opmask_regs; }
-			if (!r)
-				return 0;
-			__unsafe { return r[idx]; }
-		}
+		return __safec_perf_regs_opmask_regs(perf_regs, idx);
 #else
 		if (!perf_regs->opmask_regs)
 			return 0;
@@ -148,15 +178,9 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 
 	if (idx >= PERF_X86_H16ZMM_BASE) {
 #ifdef __SAFE_C__
-		u64 *__unsafe_indexable r;
-
-		__unsafe { r = perf_regs->h16zmm_regs; }
-		if (!r)
-			return 0;
-		__unsafe {
-			return r[(idx - PERF_X86_H16ZMM_BASE) *
-				 PERF_X86_ZMM_QWORDS + qwords_idx];
-		}
+		return __safec_perf_regs_h16zmm_regs(perf_regs,
+				(idx - PERF_X86_H16ZMM_BASE) *
+				PERF_X86_ZMM_QWORDS + qwords_idx);
 #else
 		if (!perf_regs->h16zmm_regs)
 			return 0;
@@ -167,12 +191,8 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 
 	if (qwords_idx < PERF_X86_XMM_QWORDS) {
 #ifdef __SAFE_C__
-		u64 *__unsafe_indexable r;
-
-		__unsafe { r = perf_regs->xmm_regs; }
-		if (!r)
-			return 0;
-		__unsafe { return r[idx * PERF_X86_XMM_QWORDS + qwords_idx]; }
+		return __safec_perf_regs_xmm_regs(perf_regs,
+				idx * PERF_X86_XMM_QWORDS + qwords_idx);
 #else
 		if (!perf_regs->xmm_regs)
 			return 0;
@@ -181,15 +201,9 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 #endif
 	} else if (qwords_idx < PERF_X86_YMM_QWORDS) {
 #ifdef __SAFE_C__
-		u64 *__unsafe_indexable r;
-
-		__unsafe { r = perf_regs->ymmh_regs; }
-		if (!r)
-			return 0;
-		__unsafe {
-			return r[idx * PERF_X86_YMMH_QWORDS +
-				 qwords_idx - PERF_X86_XMM_QWORDS];
-		}
+		return __safec_perf_regs_ymmh_regs(perf_regs,
+				idx * PERF_X86_YMMH_QWORDS +
+				qwords_idx - PERF_X86_XMM_QWORDS);
 #else
 		if (!perf_regs->ymmh_regs)
 			return 0;
@@ -198,15 +212,9 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 #endif
 	} else if (qwords_idx < PERF_X86_ZMM_QWORDS) {
 #ifdef __SAFE_C__
-		u64 *__unsafe_indexable r;
-
-		__unsafe { r = perf_regs->zmmh_regs; }
-		if (!r)
-			return 0;
-		__unsafe {
-			return r[idx * PERF_X86_ZMMH_QWORDS +
-				 qwords_idx - PERF_X86_YMM_QWORDS];
-		}
+		return __safec_perf_regs_zmmh_regs(perf_regs,
+				idx * PERF_X86_ZMMH_QWORDS +
+				qwords_idx - PERF_X86_YMM_QWORDS);
 #else
 		if (!perf_regs->zmmh_regs)
 			return 0;
@@ -330,6 +338,64 @@ u64 perf_reg_abi(struct task_struct *task)
 
 static DEFINE_PER_CPU(struct pt_regs, nmi_user_regs);
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void
+__safec_perf_get_regs_user(struct perf_regs *regs_user, struct pt_regs *regs)
+{
+	struct pt_regs *regs_user_copy = this_cpu_ptr(&nmi_user_regs);
+	struct pt_regs *user_regs = task_pt_regs(current);
+
+	if (!in_nmi()) {
+		regs_user->regs = user_regs;
+		regs_user->abi = perf_reg_abi(current);
+		return;
+	}
+
+	if (regs->sp > (unsigned long)&user_regs->r11 &&
+	    regs->sp <= (unsigned long)(user_regs + 1)) {
+		regs_user->abi = PERF_SAMPLE_REGS_ABI_NONE;
+		regs_user->regs = NULL;
+		return;
+	}
+
+	regs_user_copy->ip = user_regs->ip;
+	regs_user_copy->ax = user_regs->ax;
+	regs_user_copy->cx = user_regs->cx;
+	regs_user_copy->dx = user_regs->dx;
+	regs_user_copy->si = user_regs->si;
+	regs_user_copy->di = user_regs->di;
+	regs_user_copy->r8 = user_regs->r8;
+	regs_user_copy->r9 = user_regs->r9;
+	regs_user_copy->r10 = user_regs->r10;
+	regs_user_copy->r11 = user_regs->r11;
+	regs_user_copy->orig_ax = user_regs->orig_ax;
+	regs_user_copy->flags = user_regs->flags;
+	regs_user_copy->sp = user_regs->sp;
+	regs_user_copy->cs = user_regs->cs;
+	regs_user_copy->ss = user_regs->ss;
+	regs_user_copy->bp = user_regs->bp;
+
+	regs_user_copy->bx = -1;
+	regs_user_copy->r12 = -1;
+	regs_user_copy->r13 = -1;
+	regs_user_copy->r14 = -1;
+	regs_user_copy->r15 = -1;
+
+	regs_user->abi = user_64bit_mode(user_regs) ?
+		PERF_SAMPLE_REGS_ABI_64 : PERF_SAMPLE_REGS_ABI_32;
+
+	regs_user->regs = regs_user_copy;
+}
+#pragma clang diagnostic pop
+
+void perf_get_regs_user(struct perf_regs *regs_user,
+			struct pt_regs *regs)
+{
+	__safec_perf_get_regs_user(regs_user, regs);
+}
+#else
 void perf_get_regs_user(struct perf_regs *regs_user,
 			struct pt_regs *regs)
 {
@@ -355,11 +421,7 @@ void perf_get_regs_user(struct perf_regs *regs_user,
 	if (regs->sp > (unsigned long)&user_regs->r11 &&
 	    regs->sp <= user_regs_end) {
 		regs_user->abi = PERF_SAMPLE_REGS_ABI_NONE;
-#ifdef __SAFE_C__
-		__unsafe { regs_user->regs = 0; }
-#else
 		regs_user->regs = NULL;
-#endif
 		return;
 	}
 
@@ -407,4 +469,5 @@ void perf_get_regs_user(struct perf_regs *regs_user,
 
 	regs_user->regs = regs_user_copy;
 }
+#endif
 #endif /* CONFIG_X86_32 */

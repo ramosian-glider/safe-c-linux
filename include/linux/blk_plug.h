@@ -8,8 +8,8 @@ struct blk_plug_cb;
 typedef void (*blk_plug_cb_fn)(struct blk_plug_cb *cb, bool from_schedule);
 
 struct rq_list {
-	struct request *head;
-	struct request *tail;
+	struct request *_Unchecked head;
+	struct request *_Unchecked tail;
 };
 
 #ifdef CONFIG_BLOCK

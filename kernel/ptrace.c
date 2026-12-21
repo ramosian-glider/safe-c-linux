@@ -145,8 +145,8 @@ void __ptrace_link(struct task_struct *child, struct task_struct *new_parent,
 }
 
 __unsafe static __always_inline void
-__safec_ptrace_link_current(struct task_struct *child,
-			    struct task_struct *new_parent)
+__safec_ptrace_link_current_cred(struct task_struct *child,
+				 struct task_struct *new_parent)
 {
 	__ptrace_link(child, new_parent, current_cred());
 }
@@ -159,7 +159,7 @@ __safec_ptrace_link_current(struct task_struct *child,
  */
 static void ptrace_link(struct task_struct *child, struct task_struct *new_parent)
 {
-	__safec_ptrace_link_current(child, new_parent);
+	__safec_ptrace_link_current_cred(child, new_parent);
 }
 
 /**

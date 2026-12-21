@@ -83,7 +83,8 @@
 /* For vma exec functions. */
 #ifdef __SAFE_C__
 #ifdef CONFIG_MMU
-int create_init_stack_vma(struct mm_struct *mm, struct vm_area_struct **vmap,
+int create_init_stack_vma(struct mm_struct *mm,
+			  struct vm_area_struct *_Unchecked *vmap,
 			  unsigned long *top_mem_p);
 int relocate_vma_down(struct vm_area_struct *vma, unsigned long shift);
 #endif
